@@ -104,6 +104,64 @@ ghci_bo_create(struct ghci_dev *dev, uint64_t size, uint32_t flags,
 }
 
 int
+ghci_bo_info(struct ghci_dev *dev, uint32_t handle,
+             struct drm_ghci_bo_info *info)
+{
+   struct drm_ghci_bo_info req = { .handle = handle };
+   int ret = ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_BO_INFO, &req);
+   if (ret)
+      return ret;
+
+   *info = req;
+   return 0;
+}
+
+int
+ghci_bo_wait(struct ghci_dev *dev, uint32_t handle, uint32_t flags,
+             int64_t timeout_ns)
+{
+   struct drm_ghci_bo_wait req = {
+      .handle = handle,
+      .flags = flags,
+      .timeout_ns = timeout_ns,
+   };
+   return ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_BO_WAIT, &req);
+}
+
+int
+ghci_bo_import_fd(struct ghci_dev *dev, int prime_fd, struct ghci_bo *bo)
+{
+   uint32_t handle = 0;
+   if (drmPrimeFDToHandle(dev->fd, prime_fd, &handle))
+      return -errno;
+
+   struct drm_ghci_bo_info info;
+   int ret = ghci_bo_info(dev, handle, &info);
+   if (ret) {
+      struct drm_gem_close close_req = { .handle = handle };
+      ghci_ioctl(dev->fd, DRM_IOCTL_GEM_CLOSE, &close_req);
+      return ret;
+   }
+
+   *bo = (struct ghci_bo) {
+      .handle = handle,
+      .flags = info.flags,
+      .size = info.size,
+      .gpu_addr = info.gpu_addr,
+   };
+   return 0;
+}
+
+int
+ghci_bo_export_fd(struct ghci_dev *dev, const struct ghci_bo *bo,
+                  uint32_t flags, int *prime_fd)
+{
+   if (drmPrimeHandleToFD(dev->fd, bo->handle, flags, prime_fd))
+      return -errno;
+   return 0;
+}
+
+int
 ghci_bo_map(struct ghci_dev *dev, struct ghci_bo *bo)
 {
    if (bo->map)
@@ -163,4 +221,78 @@ ghci_vm_destroy(struct ghci_dev *dev, uint32_t vm_id)
 {
    struct drm_ghci_vm_destroy req = { .vm_id = vm_id };
    return ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_VM_DESTROY, &req);
+}
+
+int
+ghci_vm_get_state(struct ghci_dev *dev, uint32_t vm_id, uint32_t *state)
+{
+   struct drm_ghci_vm_get_state req = { .vm_id = vm_id };
+   int ret = ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_VM_GET_STATE, &req);
+   if (ret)
+      return ret;
+
+   *state = req.state;
+   return 0;
+}
+
+int
+ghci_vm_bind(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,
+             const struct drm_ghci_vm_bind_op *ops, uint32_t op_count,
+             const struct drm_ghci_sync *in_syncs, uint32_t in_sync_count,
+             const struct drm_ghci_sync *out_syncs, uint32_t out_sync_count)
+{
+   struct drm_ghci_vm_bind req = {
+      .vm_id = vm_id,
+      .flags = flags,
+      .ops = {
+         .stride = sizeof(*ops),
+         .count = op_count,
+         .array = (uint64_t)(uintptr_t)ops,
+      },
+      .in_syncs = {
+         .stride = sizeof(*in_syncs),
+         .count = in_sync_count,
+         .array = (uint64_t)(uintptr_t)in_syncs,
+      },
+      .out_syncs = {
+         .stride = sizeof(*out_syncs),
+         .count = out_sync_count,
+         .array = (uint64_t)(uintptr_t)out_syncs,
+      },
+   };
+   return ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_VM_BIND, &req);
+}
+
+int
+ghci_submit(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,
+            const struct drm_ghci_submit_chunk *chunks, uint32_t chunk_count,
+            const struct drm_ghci_submit_bo *bos, uint32_t bo_count,
+            const struct drm_ghci_sync *in_syncs, uint32_t in_sync_count,
+            const struct drm_ghci_sync *out_syncs, uint32_t out_sync_count)
+{
+   struct drm_ghci_submit req = {
+      .vm_id = vm_id,
+      .flags = flags,
+      .chunks = {
+         .stride = sizeof(*chunks),
+         .count = chunk_count,
+         .array = (uint64_t)(uintptr_t)chunks,
+      },
+      .bos = {
+         .stride = sizeof(*bos),
+         .count = bo_count,
+         .array = (uint64_t)(uintptr_t)bos,
+      },
+      .in_syncs = {
+         .stride = sizeof(*in_syncs),
+         .count = in_sync_count,
+         .array = (uint64_t)(uintptr_t)in_syncs,
+      },
+      .out_syncs = {
+         .stride = sizeof(*out_syncs),
+         .count = out_sync_count,
+         .array = (uint64_t)(uintptr_t)out_syncs,
+      },
+   };
+   return ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_SUBMIT, &req);
 }

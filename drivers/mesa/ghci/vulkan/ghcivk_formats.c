@@ -161,12 +161,38 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
        info->tiling != VK_IMAGE_TILING_OPTIMAL)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
+   VkExternalMemoryHandleTypeFlags ext_handle_type = 0;
    vk_foreach_struct_const(stype, ext, info->pNext) {
       if (stype ==
           VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO) {
          const VkPhysicalDeviceExternalImageFormatInfo *e = (const void *)ext;
-         if (e->handleType)
+         ext_handle_type = e->handleType;
+         if (ext_handle_type &&
+             ext_handle_type != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT &&
+             ext_handle_type != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT)
             return VK_ERROR_FORMAT_NOT_SUPPORTED;
+      }
+   }
+
+   VkExternalImageFormatProperties *ext_props =
+      vk_find_struct(pImageFormatProperties->pNext,
+                     EXTERNAL_IMAGE_FORMAT_PROPERTIES);
+   if (ext_props) {
+      if (ext_handle_type) {
+         ext_props->externalMemoryProperties = (VkExternalMemoryProperties) {
+            .externalMemoryFeatures =
+               VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
+               VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT,
+            .exportFromImportedHandleTypes =
+               VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
+               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+            .compatibleHandleTypes =
+               VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
+               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+         };
+      } else {
+         ext_props->externalMemoryProperties =
+            (VkExternalMemoryProperties) { 0 };
       }
    }
 

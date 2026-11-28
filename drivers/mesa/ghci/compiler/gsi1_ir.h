@@ -62,6 +62,9 @@ struct gsi1_instr {
    /* word1 bits other than the register high bits and the immediate:
     * source modifiers, sat, hsel, sub. */
    uint32_t w1;
+   /* Register tuple widths for texture instructions (0 or 1 = scalar). */
+   uint8_t dst_regs;
+   uint8_t src0_regs;
 };
 
 struct gsi1_program {
@@ -73,6 +76,12 @@ struct gsi1_program {
     * the rasterizer fills before the program starts): value -> register,
     * or -1. */
    struct util_dynarray fixed;   /* int8_t, by value - GSI1_VALUE_BASE */
+
+   /* Consecutive register tuples (for tex dst/coords): tuple_head is
+    * GSI1_NONE for singletons and tuple heads, or the head value for
+    * subsequent elements; tuple_len is 1 for singletons or N for heads. */
+   struct util_dynarray tuple_head; /* uint32_t */
+   struct util_dynarray tuple_len;  /* uint8_t */
 
    /* Loops, as instruction ranges [first, last], for the live ranges. */
    struct util_dynarray loops;   /* struct gsi1_loop_range */

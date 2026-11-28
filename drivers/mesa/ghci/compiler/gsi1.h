@@ -61,6 +61,28 @@ struct gsi1_compile_options {
     * attribute location (1..4), which set the registers the vertex
     * fetcher fills (ghci.md 12.10.3); 0 takes the shader's type. */
    uint8_t attribute_components[16];
+
+   /* Constant-bank byte offset for descriptor set 0..3 bases (c[24..31]
+    * when 0, i.e. 96; 128 places them in c[32..39] to leave c[0..31]
+    * free for 128-byte push constants). */
+   uint32_t set_base_const_bytes;
+
+   /* Constant-bank byte offset for dynamic UBO/SSBO offsets (0 -> 160). */
+   uint32_t dynamic_offset_const_bytes;
+
+   /* Returns the dynamic offset index (0..15) for (set, binding), or -1. */
+   int (*dynamic_offset_index)(void *data, unsigned set, unsigned binding);
+
+   /* Maps (set, binding, array_idx) to HW Set 0 texture slot (0..15) or
+    * HW Set 1 sampler slot (0..15), returning < 0 if invalid. */
+   int (*tex_slot)(void *data, unsigned set, unsigned binding,
+                   unsigned array_idx);
+   int (*sampler_slot)(void *data, unsigned set, unsigned binding,
+                       unsigned array_idx);
+   void *slot_data;
+
+   bool has_subgroup;
+   bool has_msaa;
 };
 
 struct gsi1_shader_info {
@@ -76,6 +98,9 @@ struct gsi1_shader_info {
    bool fs_centroid;
    bool fs_depth_export;
    bool fs_discard;
+   /* Bitmasks of HW Set 0 texture slots and Set 1 sampler slots used. */
+   uint16_t tex_slots_used;
+   uint16_t sampler_slots_used;
    /* The instructions of the program. */
    unsigned instr_count;
 };

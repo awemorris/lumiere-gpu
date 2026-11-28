@@ -9,8 +9,7 @@
  * ghcivk_physical_device.c: a GHCI GPU found through its DRM render node.
  * The features, limits and memory come from the capability block that the
  * kernel read with CMD_QUERY_CAPS (ghci.md 3.2) and from the limits table
- * of ghci.md 8.6.  What the driver can not do yet is not advertised: the
- * driver grows its feature list as it grows.
+ * of ghci.md 8.6.
  */
 
 #include "ghcivk_private.h"
@@ -35,7 +34,39 @@ ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
                       struct vk_device_extension_table *ext)
 {
    *ext = (struct vk_device_extension_table) {
+      .KHR_bind_memory2 = true,
+      .KHR_copy_commands2 = true,
+      .KHR_create_renderpass2 = true,
+      .KHR_dedicated_allocation = true,
+      .KHR_descriptor_update_template = true,
+      .KHR_dynamic_rendering = true,
+      .KHR_external_fence = true,
+      .KHR_external_fence_fd = true,
+      .KHR_external_memory = true,
+      .KHR_external_memory_fd = true,
+      .KHR_external_semaphore = true,
+      .KHR_external_semaphore_fd = true,
+      .KHR_get_memory_requirements2 = true,
+      .KHR_image_format_list = true,
+      .KHR_maintenance1 = true,
+      .KHR_maintenance2 = true,
+      .KHR_maintenance3 = true,
+      .KHR_maintenance4 = true,
+      .KHR_maintenance5 = true,
+      .KHR_spirv_1_4 = true,
+      .KHR_swapchain = true,
+      .KHR_swapchain_mutable_format = true,
+      .KHR_synchronization2 = true,
+      .KHR_timeline_semaphore = true,
+      .KHR_uniform_buffer_standard_layout = true,
+      .EXT_custom_border_color = true,
+      .EXT_extended_dynamic_state = true,
+      .EXT_external_memory_dma_buf = true,
+      .EXT_host_query_reset = true,
+      .EXT_line_rasterization = true,
       .EXT_physical_device_drm = true,
+      .EXT_robustness2 = true,
+      .EXT_scalar_block_layout = true,
    };
 }
 
@@ -43,10 +74,49 @@ static void
 ghcivk_get_features(const struct ghcivk_physical_device *pdev,
                     struct vk_features *features)
 {
+   const struct ghci_dev *dev = &pdev->dev;
+   uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
+   uint32_t ext_feat = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   uint32_t ext_fmt = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FMT0);
+
    *features = (struct vk_features) {
       /* Required by Vulkan 1.0; the compiler bounds every buffer access by
        * its descriptor's size. */
       .robustBufferAccess = true,
+      .fullDrawIndexUint32 = true,
+      .independentBlend = (ext_feat & GHCI_EXT_FEAT_MRT_BLEND) != 0,
+      .sampleRateShading = (device_caps & GHCI_DEV_CAP_MSAA) != 0,
+      .dualSrcBlend = (device_caps & GHCI_DEV_CAP_DUAL_SOURCE) != 0,
+      .logicOp = (ext_feat & GHCI_EXT_FEAT_LOGIC_OP) != 0,
+      .multiDrawIndirect = (device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0,
+      .drawIndirectFirstInstance =
+         (device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0,
+      .depthClamp = true,
+      .depthBiasClamp = true,
+      .fillModeNonSolid = true,
+      .occlusionQueryPrecise = true,
+      .vertexPipelineStoresAndAtomics = true,
+      .fragmentStoresAndAtomics = true,
+      .shaderUniformBufferArrayDynamicIndexing = true,
+      .shaderStorageBufferArrayDynamicIndexing = true,
+      .textureCompressionBC = (ext_fmt & 0x7fu) == 0x7fu,
+      .textureCompressionETC2 = (ext_fmt & (1u << 7)) != 0,
+
+      /* Vulkan 1.2 / Extensions */
+      .uniformBufferStandardLayout = true,
+      .scalarBlockLayout = true,
+      .timelineSemaphore = true,
+      .hostQueryReset = true,
+      .dynamicRendering = true,
+      .maintenance4 = true,
+      .maintenance5 = true,
+      .synchronization2 = true,
+      .nullDescriptor = true,
+      .customBorderColors = true,
+      .customBorderColorWithoutFormat = true,
+      .rectangularLines = true,
+      .bresenhamLines = true,
+      .extendedDynamicState = true,
    };
 }
 
@@ -71,12 +141,15 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
    uint32_t gclk_hz = ghci_dev_caps(dev, GHCI_CAPS_WORD_GCLK_HZ);
    uint32_t max_mrt = GHCI_EXT_FEAT_MAX_MRT(feature);
    uint32_t lds_kb = GHCI_EXT_FEAT_LDS_KB(feature);
+   VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
 
    if (max_mrt == 0)
       max_mrt = 1;
+   if (device_caps & GHCI_DEV_CAP_MSAA)
+      samples |= VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
 
    *p = (struct vk_properties) {
-      .apiVersion = VK_MAKE_API_VERSION(0, 1, 0, VK_HEADER_VERSION),
+      .apiVersion = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION),
       .driverVersion = vk_get_driver_version(),
       .vendorID = vendor,
       .deviceID = device,
@@ -149,15 +222,15 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxFramebufferWidth = 16384,
       .maxFramebufferHeight = 16384,
       .maxFramebufferLayers = 1,
-      .framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .framebufferDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .framebufferStencilSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .framebufferNoAttachmentsSampleCounts = VK_SAMPLE_COUNT_1_BIT,
+      .framebufferColorSampleCounts = samples,
+      .framebufferDepthSampleCounts = samples,
+      .framebufferStencilSampleCounts = samples,
+      .framebufferNoAttachmentsSampleCounts = samples,
       .maxColorAttachments = max_mrt,
-      .sampledImageColorSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .sampledImageIntegerSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .sampledImageDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT,
-      .sampledImageStencilSampleCounts = VK_SAMPLE_COUNT_1_BIT,
+      .sampledImageColorSampleCounts = samples,
+      .sampledImageIntegerSampleCounts = samples,
+      .sampledImageDepthSampleCounts = samples,
+      .sampledImageStencilSampleCounts = samples,
       .storageImageSampleCounts = VK_SAMPLE_COUNT_1_BIT,
       .maxSampleMaskWords = 1,
       .timestampComputeAndGraphics = true,
@@ -176,8 +249,29 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .optimalBufferCopyRowPitchAlignment = 64,
       .nonCoherentAtomSize = 64,
 
+      /* Vulkan 1.1 / 1.2 / Extensions */
+      .subgroupSize = 32,
+      .subgroupSupportedStages = (feature & GHCI_EXT_FEAT_SUBGROUP)
+                                    ? (VK_SHADER_STAGE_VERTEX_BIT |
+                                       VK_SHADER_STAGE_FRAGMENT_BIT |
+                                       VK_SHADER_STAGE_COMPUTE_BIT)
+                                    : 0,
+      .subgroupSupportedOperations = (feature & GHCI_EXT_FEAT_SUBGROUP)
+                                        ? (VK_SUBGROUP_FEATURE_BASIC_BIT |
+                                           VK_SUBGROUP_FEATURE_VOTE_BIT |
+                                           VK_SUBGROUP_FEATURE_BALLOT_BIT |
+                                           VK_SUBGROUP_FEATURE_SHUFFLE_BIT |
+                                           VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT)
+                                        : 0,
+      .maxMemoryAllocationSize = 1ull << 30,
+      .maxBufferSize = 1ull << 30,
+      .maxCustomBorderColorSamplers = 16,
+      .lineSubPixelPrecisionBits = 4,
+
       /* VK_EXT_physical_device_drm */
-      .drmHasPrimary = false,
+      .drmHasPrimary = pdev->has_primary,
+      .drmPrimaryMajor = pdev->has_primary ? major(pdev->primary_dev) : 0,
+      .drmPrimaryMinor = pdev->has_primary ? minor(pdev->primary_dev) : 0,
       .drmHasRender = true,
       .drmRenderMajor = major(pdev->render_dev),
       .drmRenderMinor = minor(pdev->render_dev),
@@ -185,6 +279,9 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
 
    snprintf(p->deviceName, sizeof(p->deviceName), "GHCI GPU %04x:%04x",
             vendor, device);
+   snprintf(p->driverName, sizeof(p->driverName), "ghci");
+   snprintf(p->driverInfo, sizeof(p->driverInfo), "Mesa %s", PACKAGE_VERSION);
+   p->conformanceVersion = (VkConformanceVersion) { 0, 0, 0, 0 };
 
    char text[128];
    snprintf(text, sizeof(text), "ghci-pipeline-cache %s", MESA_GIT_SHA1);
@@ -248,9 +345,19 @@ ghcivk_physical_device_try_create(struct vk_instance *vk_instance,
    }
    pdev->render_dev = st.st_rdev;
 
+   if (drm_device->available_nodes & (1 << DRM_NODE_PRIMARY)) {
+      struct stat pst;
+      if (stat(drm_device->nodes[DRM_NODE_PRIMARY], &pst) == 0) {
+         pdev->has_primary = true;
+         pdev->primary_dev = pst.st_rdev;
+      }
+   }
+
    struct vk_physical_device_dispatch_table dispatch;
    vk_physical_device_dispatch_table_from_entrypoints(
       &dispatch, &ghcivk_physical_device_entrypoints, true);
+   vk_physical_device_dispatch_table_from_entrypoints(
+      &dispatch, &wsi_physical_device_entrypoints, false);
 
    struct vk_device_extension_table extensions;
    struct vk_features features;
@@ -286,6 +393,12 @@ ghcivk_physical_device_try_create(struct vk_instance *vk_instance,
    pdev->sync_types[1] = NULL;
    pdev->vk.supported_sync_types = pdev->sync_types;
 
+   result = ghcivk_wsi_init(pdev);
+   if (result != VK_SUCCESS) {
+      vk_physical_device_finish(&pdev->vk);
+      goto fail_alloc;
+   }
+
    vk_warn_non_conformant_implementation(GHCIVK_DRIVER_NAME);
 
    *out = &pdev->vk;
@@ -303,6 +416,7 @@ ghcivk_physical_device_destroy(struct vk_physical_device *vk_pdev)
    struct ghcivk_physical_device *pdev =
       container_of(vk_pdev, struct ghcivk_physical_device, vk);
 
+   ghcivk_wsi_finish(pdev);
    close(pdev->dev.fd);
    vk_physical_device_finish(&pdev->vk);
    vk_free(&pdev->vk.instance->alloc, pdev);
@@ -349,9 +463,23 @@ ghcivk_GetPhysicalDeviceExternalBufferProperties(
    const VkPhysicalDeviceExternalBufferInfo *pExternalBufferInfo,
    VkExternalBufferProperties *pExternalBufferProperties)
 {
-   /* External memory arrives with the memory objects. */
+   VkExternalMemoryFeatureFlags features = 0;
+   VkExternalMemoryHandleTypeFlags compat = 0;
+
+   if (pExternalBufferInfo->handleType ==
+          VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
+       pExternalBufferInfo->handleType ==
+          VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) {
+      features = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
+                 VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+      compat = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
+               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+   }
+
    pExternalBufferProperties->externalMemoryProperties =
       (VkExternalMemoryProperties) {
-         .compatibleHandleTypes = pExternalBufferInfo->handleType,
+         .externalMemoryFeatures = features,
+         .exportFromImportedHandleTypes = compat,
+         .compatibleHandleTypes = compat,
       };
 }

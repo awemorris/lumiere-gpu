@@ -5,27 +5,98 @@
  */
 
 /*
- * ghci_ioctl.c: the ioctls of include/uapi/drm/ghci_drm.h.  Job submission
- * and the binding of GPU virtual addresses come with the scheduler; until
- * then DRM_IOCTL_GHCI_SUBMIT and DRM_IOCTL_GHCI_VM_BIND fail with
- * EOPNOTSUPP.
+ * ghci_ioctl.c: the ioctls of include/uapi/drm/ghci_drm.h.
  */
 
+#include <linux/dma-fence-chain.h>
 #include <linux/dma-resv.h>
 #include <linux/ktime.h>
+#include <linux/overflow.h>
 #include <linux/sched.h>
+#include <linux/slab.h>
 #include <linux/uaccess.h>
 
 #include <drm/drm_drv.h>
+#include <drm/drm_exec.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_print.h>
+#include <drm/drm_syncobj.h>
 #include <drm/drm_utils.h>
 
 #include "ghci_drv.h"
 
 /* The most VMs one file may hold. */
 #define GHCI_VMS_PER_FILE	64u
+
+/* Reasonable caps on user-supplied obj arrays per ioctl. */
+#define GHCI_MAX_SUBMIT_BOS	4096u
+#define GHCI_MAX_BIND_OPS	4096u
+#define GHCI_MAX_SYNCS		1024u
+
+static int ghci_copy_obj_array(const struct drm_ghci_obj_array *arr,
+			       size_t elem_size, u32 max_count,
+			       void **out_buf)
+{
+	const char __user *uptr;
+	char *kbuf;
+	u32 i;
+
+	if (!arr->count) {
+		*out_buf = NULL;
+		return 0;
+	}
+
+	if (arr->count > max_count || arr->stride < elem_size ||
+	    arr->stride > PAGE_SIZE)
+		return -EINVAL;
+
+	kbuf = kvmalloc_array(arr->count, elem_size, GFP_KERNEL);
+	if (!kbuf)
+		return -ENOMEM;
+
+	uptr = u64_to_user_ptr(arr->array);
+	if (arr->stride == elem_size) {
+		if (copy_from_user(kbuf, uptr, (size_t)arr->count * elem_size)) {
+			kvfree(kbuf);
+			return -EFAULT;
+		}
+		*out_buf = kbuf;
+		return 0;
+	}
+
+	for (i = 0; i < arr->count; i++) {
+		u8 tail[64];
+		size_t rem = arr->stride - elem_size;
+		size_t off = elem_size;
+
+		if (copy_from_user(kbuf + (size_t)i * elem_size,
+				   uptr + (size_t)i * arr->stride, elem_size)) {
+			kvfree(kbuf);
+			return -EFAULT;
+		}
+
+		while (rem) {
+			size_t chunk = min(rem, sizeof(tail));
+
+			if (copy_from_user(tail,
+					   uptr + (size_t)i * arr->stride + off,
+					   chunk)) {
+				kvfree(kbuf);
+				return -EFAULT;
+			}
+			if (memchr_inv(tail, 0, chunk)) {
+				kvfree(kbuf);
+				return -EINVAL;
+			}
+			off += chunk;
+			rem -= chunk;
+		}
+	}
+
+	*out_buf = kbuf;
+	return 0;
+}
 
 static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 				struct drm_file *file)
@@ -52,11 +123,15 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 			.protection = ghci_protection(gdev),
 			.pci_vendor = gdev->pdev->vendor,
 			.pci_device = gdev->pdev->device,
-			.flags = gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ,
+			.flags = (gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ) |
+				 (gdev->has_display ?
+					  DRM_GHCI_DEV_INFO_DISPLAY : 0),
 			.caps_bytes = GHCI_CAPS_TOTAL_BYTES,
 			.gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ),
 			.max_chunks = GHCI_MAX_CHUNKS,
 			.max_chunk_dwords = GHCI_MAX_CHUNK_DWORDS,
+			.va_start = gdev->va_start,
+			.va_end = gdev->va_end,
 			.host_limit = gdev->host_limit,
 			.local_base = gdev->local_base,
 			.local_size = gdev->local_size,
@@ -90,7 +165,7 @@ static int ghci_ioctl_bo_create(struct drm_device *drm, void *data,
 	u64 addr = 0;
 	int ret;
 
-	if (!args->size || args->size > SIZE_MAX ||
+	if (!args->size || args->size > SIZE_MAX - PAGE_SIZE + 1 ||
 	    (args->flags & ~DRM_GHCI_BO_FLAGS))
 		return -EINVAL;
 
@@ -196,7 +271,7 @@ static int ghci_ioctl_bo_wait(struct drm_device *drm, void *data,
 
 	drm_gem_object_put(obj);
 	if (ret == 0)
-		return timeout ? -ETIMEDOUT : -EBUSY;
+		return (timeout || args->timeout_ns > 0) ? -ETIMEDOUT : -EBUSY;
 
 	return ret < 0 ? ret : 0;
 }
@@ -208,28 +283,33 @@ static int ghci_ioctl_vm_create(struct drm_device *drm, void *data,
 	struct drm_ghci_vm_create *args = data;
 	struct ghci_vm *vm;
 	u32 id;
+	int idx;
 	int ret;
 
 	if (args->flags)
 		return -EINVAL;
 
-	vm = kzalloc(sizeof(*vm), GFP_KERNEL);
-	if (!vm)
-		return -ENOMEM;
+	if (!drm_dev_enter(drm, &idx))
+		return -ENODEV;
 
-	vm->state = DRM_GHCI_VM_USABLE;
+	vm = ghci_vm_create(gfile, &ret);
+	if (!vm)
+		goto out_exit;
 
 	ret = xa_alloc(&gfile->vms, &id, vm, XA_LIMIT(1, GHCI_VMS_PER_FILE),
 		       GFP_KERNEL);
 	if (ret) {
-		kfree(vm);
-		return ret == -EBUSY ? -ENOSPC : ret;
+		ghci_vm_close(vm);
+		ret = ret == -EBUSY ? -ENOSPC : ret;
+		goto out_exit;
 	}
 
 	vm->id = id;
 	args->vm_id = id;
 
-	return 0;
+out_exit:
+	drm_dev_exit(idx);
+	return ret;
 }
 
 static int ghci_ioctl_vm_destroy(struct drm_device *drm, void *data,
@@ -246,7 +326,7 @@ static int ghci_ioctl_vm_destroy(struct drm_device *drm, void *data,
 	if (!vm)
 		return -ENOENT;
 
-	kfree(vm);
+	ghci_vm_close(vm);
 
 	return 0;
 }
@@ -267,10 +347,576 @@ static int ghci_ioctl_vm_get_state(struct drm_device *drm, void *data,
 	return vm ? 0 : -ENOENT;
 }
 
-static int ghci_ioctl_not_yet(struct drm_device *drm, void *data,
+struct ghci_out_sync {
+	struct drm_syncobj *syncobj;
+	struct dma_fence_chain *chain;
+	u64 point;
+};
+
+static int ghci_prepare_syncs(struct drm_file *file,
+			      struct ghci_job *job,
+			      const struct drm_ghci_sync *in_syncs, u32 n_in,
+			      const struct drm_ghci_sync *out_syncs, u32 n_out,
+			      struct ghci_out_sync **out_resolved)
+{
+	struct ghci_out_sync *resolved = NULL;
+	u32 i;
+	int ret;
+
+	for (i = 0; i < n_in; i++) {
+		struct dma_fence *fence;
+
+		if (in_syncs[i].flags)
+			return -EINVAL;
+
+		ret = drm_syncobj_find_fence(file, in_syncs[i].handle,
+					     in_syncs[i].point, 0, &fence);
+		if (ret)
+			return ret;
+
+		ret = drm_sched_job_add_dependency(&job->base, fence);
+		if (ret) {
+			dma_fence_put(fence);
+			return ret;
+		}
+	}
+
+	if (!n_out) {
+		*out_resolved = NULL;
+		return 0;
+	}
+
+	resolved = kcalloc(n_out, sizeof(*resolved), GFP_KERNEL);
+	if (!resolved)
+		return -ENOMEM;
+
+	for (i = 0; i < n_out; i++) {
+		if (out_syncs[i].flags) {
+			ret = -EINVAL;
+			goto err;
+		}
+
+		resolved[i].syncobj = drm_syncobj_find(file,
+						       out_syncs[i].handle);
+		if (!resolved[i].syncobj) {
+			ret = -ENOENT;
+			goto err;
+		}
+		resolved[i].point = out_syncs[i].point;
+		if (resolved[i].point) {
+			resolved[i].chain = dma_fence_chain_alloc();
+			if (!resolved[i].chain) {
+				ret = -ENOMEM;
+				goto err;
+			}
+		}
+	}
+
+	*out_resolved = resolved;
+	return 0;
+
+err:
+	for (i = 0; i < n_out; i++) {
+		if (resolved[i].chain)
+			dma_fence_chain_free(resolved[i].chain);
+		if (resolved[i].syncobj)
+			drm_syncobj_put(resolved[i].syncobj);
+	}
+	kfree(resolved);
+	return ret;
+}
+
+static void ghci_publish_out_syncs(struct ghci_out_sync *resolved, u32 n_out,
+				   struct dma_fence *fence)
+{
+	u32 i;
+
+	if (!resolved)
+		return;
+
+	for (i = 0; i < n_out; i++) {
+		if (resolved[i].point) {
+			drm_syncobj_add_point(resolved[i].syncobj,
+					      resolved[i].chain,
+					      fence, resolved[i].point);
+		} else {
+			drm_syncobj_replace_fence(resolved[i].syncobj, fence);
+		}
+		drm_syncobj_put(resolved[i].syncobj);
+	}
+	kfree(resolved);
+}
+
+static void ghci_free_out_syncs(struct ghci_out_sync *resolved, u32 n_out)
+{
+	u32 i;
+
+	if (!resolved)
+		return;
+
+	for (i = 0; i < n_out; i++) {
+		if (resolved[i].chain)
+			dma_fence_chain_free(resolved[i].chain);
+		if (resolved[i].syncobj)
+			drm_syncobj_put(resolved[i].syncobj);
+	}
+	kfree(resolved);
+}
+
+static struct ghci_vm *ghci_lookup_vm(struct ghci_file *gfile, u32 vm_id)
+{
+	struct ghci_vm *vm;
+
+	xa_lock(&gfile->vms);
+	vm = ghci_vm_get(xa_load(&gfile->vms, vm_id));
+	xa_unlock(&gfile->vms);
+
+	return vm;
+}
+
+static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 			      struct drm_file *file)
 {
-	return -EOPNOTSUPP;
+	struct ghci_device *gdev = to_ghci(drm);
+	struct ghci_file *gfile = file->driver_priv;
+	struct drm_ghci_vm_bind *args = data;
+	struct drm_ghci_vm_bind_op *ops = NULL;
+	struct drm_ghci_sync *in_syncs = NULL, *out_syncs = NULL;
+	struct ghci_out_sync *resolved_out = NULL;
+	struct dma_fence *finished = NULL;
+	struct ghci_vm *vm;
+	struct ghci_job *job = NULL;
+	int idx;
+	int ret;
+
+	if (!ghci_has_walker(gdev))
+		return -EOPNOTSUPP;
+
+	if (args->flags & ~DRM_GHCI_VM_BIND_ASYNC)
+		return -EINVAL;
+
+	if (!drm_dev_enter(drm, &idx))
+		return -ENODEV;
+
+	vm = ghci_lookup_vm(gfile, args->vm_id);
+	if (!vm) {
+		ret = -ENOENT;
+		goto out_exit;
+	}
+
+	if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+		ret = -EIO;
+		goto out_vm;
+	}
+
+	ret = ghci_copy_obj_array(&args->ops, sizeof(*ops), GHCI_MAX_BIND_OPS,
+				  (void **)&ops);
+	if (ret)
+		goto out_vm;
+
+	ret = ghci_copy_obj_array(&args->in_syncs, sizeof(*in_syncs),
+				  GHCI_MAX_SYNCS, (void **)&in_syncs);
+	if (ret)
+		goto out_ops;
+
+	ret = ghci_copy_obj_array(&args->out_syncs, sizeof(*out_syncs),
+				  GHCI_MAX_SYNCS, (void **)&out_syncs);
+	if (ret)
+		goto out_in;
+
+	job = ghci_job_alloc(vm, file, GHCI_JOB_VM_BIND);
+	if (IS_ERR(job)) {
+		ret = PTR_ERR(job);
+		job = NULL;
+		goto out_out;
+	}
+
+	ret = ghci_vm_bind_prepare(vm, file, ops, args->ops.count, job);
+	if (ret)
+		goto out_job;
+
+	ret = ghci_prepare_syncs(file, job,
+				 in_syncs, args->in_syncs.count,
+				 out_syncs, args->out_syncs.count,
+				 &resolved_out);
+	if (ret)
+		goto out_job;
+
+	/* Point of no return: apply VMA tree changes and submit. */
+	ghci_vm_bind_commit(vm, ops, args->ops.count, job);
+
+	drm_sched_job_arm(&job->base);
+	finished = dma_fence_get(&job->base.s_fence->finished);
+	ghci_publish_out_syncs(resolved_out, args->out_syncs.count, finished);
+	resolved_out = NULL;
+
+	drm_sched_entity_push_job(&job->base);
+	job = NULL;
+
+	ret = 0;
+	if (!(args->flags & DRM_GHCI_VM_BIND_ASYNC)) {
+		long wret = dma_fence_wait(finished, true);
+
+		if (wret < 0) {
+			ret = wret;
+		} else {
+			if (!(ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) &
+			      BIT(vm->session_id))) {
+				ghci_sched_queue_fault(gdev);
+				flush_work(&gdev->fault_work);
+			}
+
+			if (finished->error)
+				ret = finished->error;
+			else if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE)
+				ret = -ENOMEM;
+		}
+	}
+
+	dma_fence_put(finished);
+
+out_job:
+	ghci_free_out_syncs(resolved_out, args->out_syncs.count);
+	ghci_job_free_partial(job);
+out_out:
+	kvfree(out_syncs);
+out_in:
+	kvfree(in_syncs);
+out_ops:
+	kvfree(ops);
+out_vm:
+	ghci_vm_put(vm);
+out_exit:
+	drm_dev_exit(idx);
+	return ret;
+}
+
+static bool ghci_flat_opcode_allowed(u32 hdr)
+{
+	u32 op = GHCI_HEADER_OPCODE(hdr);
+
+	switch (op) {
+	case GHCI_CMD_VM_MAP:
+	case GHCI_CMD_VM_UNMAP:
+	case GHCI_CMD_SESSION_OPEN:
+	case GHCI_CMD_SESSION_CLOSE:
+	case GHCI_CMD_BIND_SESSION:
+	case GHCI_CMD_QUERY_CAPS:
+	case GHCI_CMD_FENCE:
+	case GHCI_CMD_WAIT_FENCE:
+	case GHCI_CMD_DISP_SET:
+	case GHCI_CMD_FLIP:
+		return false;
+	case GHCI_CMD_WRITE_TIMESTAMP:
+		/* flags[0] == 1 writes host physical DMA directly (primary only). */
+		return !(GHCI_HEADER_FLAGS(hdr) & 1u);
+	default:
+		return true;
+	}
+}
+
+static int ghci_validate_flat_packets(const u32 *pkts, u32 dwords)
+{
+	u32 pos = 0;
+
+	while (pos < dwords) {
+		u32 hdr = pkts[pos];
+		u32 len = GHCI_HEADER_DWORDS(hdr);
+
+		if (!len || len > dwords - pos)
+			return -EINVAL;
+		if (!ghci_flat_opcode_allowed(hdr))
+			return -EPERM;
+
+		pos += len;
+	}
+
+	return 0;
+}
+
+static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
+				      const struct drm_ghci_submit_chunk *in,
+				      u32 count, struct ghci_job *job)
+{
+	struct ghci_submit_chunk *chunks;
+	u32 i;
+	int ret;
+
+	if (!count)
+		return 0;
+
+	chunks = kcalloc(count, sizeof(*chunks), GFP_KERNEL);
+	if (!chunks)
+		return -ENOMEM;
+
+	job->chunks = chunks;
+	job->num_chunks = count;
+
+	for (i = 0; i < count; i++) {
+		if (in[i].flags || !in[i].dwords ||
+		    in[i].dwords > GHCI_MAX_CHUNK_DWORDS)
+			return -EINVAL;
+
+		chunks[i].addr = in[i].addr;
+		chunks[i].dwords = in[i].dwords;
+
+		if (ghci_has_walker(gdev)) {
+			u64 end;
+			u64 byte_len = (u64)in[i].dwords * sizeof(u32);
+
+			if (!IS_ALIGNED(in[i].addr, 64) ||
+			    check_add_overflow(in[i].addr, byte_len, &end) ||
+			    in[i].addr < gdev->va_start ||
+			    end > gdev->va_end)
+				return -EINVAL;
+		} else {
+			u32 *kbuf = kvmalloc_array(in[i].dwords, sizeof(u32),
+						   GFP_KERNEL);
+
+			if (!kbuf)
+				return -ENOMEM;
+
+			if (copy_from_user(kbuf, u64_to_user_ptr(in[i].addr),
+					   (size_t)in[i].dwords * sizeof(u32))) {
+				kvfree(kbuf);
+				return -EFAULT;
+			}
+			chunks[i].kbuf = kbuf;
+
+			ret = ghci_validate_flat_packets(kbuf, in[i].dwords);
+			if (ret)
+				return ret;
+		}
+	}
+
+	return 0;
+}
+
+static int ghci_prepare_submit_bos(struct ghci_device *gdev,
+				   struct drm_file *file,
+				   const struct drm_ghci_submit_bo *in_bos,
+				   u32 count, struct ghci_job *job,
+				   bool **out_writes)
+{
+	struct drm_gem_object **objs;
+	bool *writes;
+	u32 unique = 0;
+	u32 i, j;
+	int ret;
+
+	if (!count) {
+		*out_writes = NULL;
+		return 0;
+	}
+
+	objs = kcalloc(count, sizeof(*objs), GFP_KERNEL);
+	writes = kcalloc(count, sizeof(*writes), GFP_KERNEL);
+	if (!objs || !writes) {
+		kfree(objs);
+		kfree(writes);
+		return -ENOMEM;
+	}
+
+	for (i = 0; i < count; i++) {
+		struct drm_gem_object *obj;
+		bool is_write;
+
+		if (in_bos[i].flags & ~(DRM_GHCI_SUBMIT_BO_READ |
+					DRM_GHCI_SUBMIT_BO_WRITE)) {
+			ret = -EINVAL;
+			goto err;
+		}
+
+		obj = drm_gem_object_lookup(file, in_bos[i].handle);
+		if (!obj) {
+			ret = -ENOENT;
+			goto err;
+		}
+
+		if (!ghci_has_walker(gdev)) {
+			u64 addr;
+
+			ret = ghci_bo_gpu_addr(gdev, to_ghci_bo(obj), &addr);
+			if (ret) {
+				drm_gem_object_put(obj);
+				goto err;
+			}
+		}
+
+		is_write = !!(in_bos[i].flags & DRM_GHCI_SUBMIT_BO_WRITE);
+
+		for (j = 0; j < unique; j++) {
+			if (objs[j] == obj) {
+				writes[j] |= is_write;
+				drm_gem_object_put(obj);
+				obj = NULL;
+				break;
+			}
+		}
+		if (obj) {
+			objs[unique] = obj;
+			writes[unique] = is_write;
+			unique++;
+		}
+	}
+
+	job->bos = objs;
+	job->num_bos = unique;
+	*out_writes = writes;
+	return 0;
+
+err:
+	for (i = 0; i < unique; i++)
+		drm_gem_object_put(objs[i]);
+	kfree(objs);
+	kfree(writes);
+	return ret;
+}
+
+static int ghci_ioctl_submit(struct drm_device *drm, void *data,
+			     struct drm_file *file)
+{
+	struct ghci_device *gdev = to_ghci(drm);
+	struct ghci_file *gfile = file->driver_priv;
+	struct drm_ghci_submit *args = data;
+	struct drm_ghci_submit_chunk *in_chunks = NULL;
+	struct drm_ghci_submit_bo *in_bos = NULL;
+	struct drm_ghci_sync *in_syncs = NULL, *out_syncs = NULL;
+	struct ghci_out_sync *resolved_out = NULL;
+	struct ghci_vm *vm;
+	struct ghci_job *job = NULL;
+	bool *bo_writes = NULL;
+	struct drm_exec exec;
+	bool exec_init = false;
+	struct dma_fence *finished;
+	u32 i;
+	int idx;
+	int ret;
+
+	if (args->flags)
+		return -EINVAL;
+
+	if (!drm_dev_enter(drm, &idx))
+		return -ENODEV;
+
+	vm = ghci_lookup_vm(gfile, args->vm_id);
+	if (!vm) {
+		ret = -ENOENT;
+		goto out_exit;
+	}
+
+	if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+		ret = -EIO;
+		goto out_vm;
+	}
+
+	ret = ghci_copy_obj_array(&args->chunks, sizeof(*in_chunks),
+				  GHCI_MAX_CHUNKS, (void **)&in_chunks);
+	if (ret)
+		goto out_vm;
+
+	ret = ghci_copy_obj_array(&args->bos, sizeof(*in_bos),
+				  GHCI_MAX_SUBMIT_BOS, (void **)&in_bos);
+	if (ret)
+		goto out_chunks;
+
+	ret = ghci_copy_obj_array(&args->in_syncs, sizeof(*in_syncs),
+				  GHCI_MAX_SYNCS, (void **)&in_syncs);
+	if (ret)
+		goto out_bos;
+
+	ret = ghci_copy_obj_array(&args->out_syncs, sizeof(*out_syncs),
+				  GHCI_MAX_SYNCS, (void **)&out_syncs);
+	if (ret)
+		goto out_in;
+
+	job = ghci_job_alloc(vm, file, GHCI_JOB_SUBMIT);
+	if (IS_ERR(job)) {
+		ret = PTR_ERR(job);
+		job = NULL;
+		goto out_out;
+	}
+
+	ret = ghci_prepare_submit_chunks(gdev, in_chunks, args->chunks.count,
+					 job);
+	if (ret)
+		goto out_job;
+
+	ret = ghci_prepare_submit_bos(gdev, file, in_bos, args->bos.count,
+				      job, &bo_writes);
+	if (ret)
+		goto out_job;
+
+	ret = ghci_prepare_syncs(file, job,
+				 in_syncs, args->in_syncs.count,
+				 out_syncs, args->out_syncs.count,
+				 &resolved_out);
+	if (ret)
+		goto out_job;
+
+	if (job->num_bos) {
+		drm_exec_init(&exec, DRM_EXEC_INTERRUPTIBLE_WAIT, job->num_bos);
+		exec_init = true;
+
+		drm_exec_until_all_locked(&exec) {
+			for (i = 0; i < job->num_bos; i++) {
+				ret = drm_exec_prepare_obj(&exec, job->bos[i], 1);
+				drm_exec_retry_on_contention(&exec);
+				if (ret)
+					goto out_exec;
+			}
+		}
+
+		for (i = 0; i < job->num_bos; i++) {
+			ret = drm_sched_job_add_implicit_dependencies(&job->base,
+								      job->bos[i],
+								      bo_writes[i]);
+			if (ret)
+				goto out_exec;
+		}
+	}
+
+	/* Point of no return. */
+	drm_sched_job_arm(&job->base);
+	finished = &job->base.s_fence->finished;
+
+	for (i = 0; i < job->num_bos; i++) {
+		dma_resv_add_fence(job->bos[i]->resv, finished,
+				   bo_writes[i] ? DMA_RESV_USAGE_WRITE :
+						  DMA_RESV_USAGE_READ);
+	}
+
+	ghci_publish_out_syncs(resolved_out, args->out_syncs.count, finished);
+	resolved_out = NULL;
+
+	drm_sched_entity_push_job(&job->base);
+	job = NULL;
+
+	if (exec_init) {
+		drm_exec_fini(&exec);
+		exec_init = false;
+	}
+
+out_exec:
+	if (exec_init)
+		drm_exec_fini(&exec);
+out_job:
+	kfree(bo_writes);
+	ghci_free_out_syncs(resolved_out, args->out_syncs.count);
+	ghci_job_free_partial(job);
+out_out:
+	kvfree(out_syncs);
+out_in:
+	kvfree(in_syncs);
+out_bos:
+	kvfree(in_bos);
+out_chunks:
+	kvfree(in_chunks);
+out_vm:
+	ghci_vm_put(vm);
+out_exit:
+	drm_dev_exit(idx);
+	return ret;
 }
 
 #define GHCI_IOCTL(n, func) \
@@ -283,8 +929,8 @@ const struct drm_ioctl_desc ghci_ioctls[GHCI_NUM_IOCTLS] = {
 	GHCI_IOCTL(BO_INFO, bo_info),
 	GHCI_IOCTL(VM_CREATE, vm_create),
 	GHCI_IOCTL(VM_DESTROY, vm_destroy),
-	GHCI_IOCTL(VM_BIND, not_yet),
-	GHCI_IOCTL(SUBMIT, not_yet),
+	GHCI_IOCTL(VM_BIND, vm_bind),
+	GHCI_IOCTL(SUBMIT, submit),
 	GHCI_IOCTL(VM_GET_STATE, vm_get_state),
 	GHCI_IOCTL(BO_WAIT, bo_wait),
 };
@@ -310,7 +956,7 @@ void ghci_file_close(struct drm_device *drm, struct drm_file *file)
 	unsigned long id;
 
 	xa_for_each(&gfile->vms, id, vm)
-		kfree(vm);
+		ghci_vm_close(vm);
 	xa_destroy(&gfile->vms);
 	kfree(gfile);
 }

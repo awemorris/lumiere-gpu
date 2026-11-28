@@ -6,25 +6,24 @@
 
 /*
  * ghci_gem.c: buffer objects.  Every object is host memory from the GEM
- * shmem helper; the GPU reaches it by DMA (ghci.md 11.1).  In the flat
- * model (no GPU MMU) the GPU address of an object is its bus address, so
- * the object must be one run of bus addresses: the system IOMMU makes the
- * scattered pages one run of IOVA.  Without an IOMMU only an object whose
- * pages happen to be contiguous gets an address; contiguous allocation
- * (CMA) for such hosts is not written yet.
+ * shmem helper or, when flat/scanout requires a single contiguous bus run
+ * on hosts without a system IOMMU, coherent DMA memory (ghci.md 11.1).
  *
  * The CPU maps objects cached: the PCIe hosts the driver is for snoop the
  * CPU caches (ghci.md 11.4).
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/iosys-map.h>
 #include <linux/scatterlist.h>
+#include <linux/slab.h>
 
 #include <drm/drm_print.h>
 
 #include "ghci_drv.h"
 
 static void ghci_bo_free(struct drm_gem_object *obj);
+static int ghci_bo_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma);
 
 static const struct drm_gem_object_funcs ghci_gem_funcs = {
 	.free = ghci_bo_free,
@@ -34,9 +33,109 @@ static const struct drm_gem_object_funcs ghci_gem_funcs = {
 	.get_sg_table = drm_gem_shmem_object_get_sg_table,
 	.vmap = drm_gem_shmem_object_vmap,
 	.vunmap = drm_gem_shmem_object_vunmap,
-	.mmap = drm_gem_shmem_object_mmap,
+	.mmap = ghci_bo_mmap,
 	.vm_ops = &drm_gem_shmem_vm_ops,
 };
+
+static const struct vm_operations_struct ghci_gem_dma_vm_ops = {
+	.open = drm_gem_vm_open,
+	.close = drm_gem_vm_close,
+};
+
+static void ghci_bo_dma_free(struct drm_gem_object *obj)
+{
+	struct ghci_bo *bo = to_ghci_bo(obj);
+
+	if (bo->dma_sgt) {
+		sg_free_table(bo->dma_sgt);
+		kfree(bo->dma_sgt);
+		bo->dma_sgt = NULL;
+	}
+
+	if (bo->dma_vaddr)
+		dma_free_coherent(obj->dev->dev, obj->size, bo->dma_vaddr,
+				  bo->dma_addr);
+
+	mutex_destroy(&bo->lock);
+	drm_gem_object_release(obj);
+	kfree(bo);
+}
+
+static void ghci_bo_dma_print_info(struct drm_printer *p, unsigned int indent,
+				   const struct drm_gem_object *obj)
+{
+	const struct ghci_bo *bo = container_of(to_drm_gem_shmem_obj(obj),
+						struct ghci_bo, base);
+
+	drm_printf_indent(p, indent, "dma_addr=%pad size=%zu\n",
+			  &bo->dma_addr, obj->size);
+}
+
+static struct sg_table *ghci_bo_dma_get_sg_table(struct drm_gem_object *obj)
+{
+	struct ghci_bo *bo = to_ghci_bo(obj);
+	struct sg_table *sgt;
+	int ret;
+
+	sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
+	if (!sgt)
+		return ERR_PTR(-ENOMEM);
+
+	ret = dma_get_sgtable(obj->dev->dev, sgt, bo->dma_vaddr, bo->dma_addr,
+			      obj->size);
+	if (ret) {
+		kfree(sgt);
+		return ERR_PTR(ret);
+	}
+
+	return sgt;
+}
+
+static int ghci_bo_dma_vmap(struct drm_gem_object *obj, struct iosys_map *map)
+{
+	struct ghci_bo *bo = to_ghci_bo(obj);
+
+	iosys_map_set_vaddr(map, bo->dma_vaddr);
+	return 0;
+}
+
+static int ghci_bo_dma_mmap(struct drm_gem_object *obj,
+			    struct vm_area_struct *vma)
+{
+	struct ghci_bo *bo = to_ghci_bo(obj);
+	unsigned long start = drm_vma_node_start(&obj->vma_node);
+
+	if (bo->flags & DRM_GHCI_BO_NO_MMAP)
+		return -EPERM;
+
+	if (vma->vm_pgoff >= start)
+		vma->vm_pgoff -= start;
+
+	vm_flags_set(vma, VM_IO | VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
+	vma->vm_ops = &ghci_gem_dma_vm_ops;
+
+	return dma_mmap_coherent(obj->dev->dev, vma, bo->dma_vaddr,
+				 bo->dma_addr, obj->size);
+}
+
+static const struct drm_gem_object_funcs ghci_gem_dma_funcs = {
+	.free = ghci_bo_dma_free,
+	.print_info = ghci_bo_dma_print_info,
+	.get_sg_table = ghci_bo_dma_get_sg_table,
+	.vmap = ghci_bo_dma_vmap,
+	.mmap = ghci_bo_dma_mmap,
+	.vm_ops = &ghci_gem_dma_vm_ops,
+};
+
+static int ghci_bo_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma)
+{
+	struct ghci_bo *bo = to_ghci_bo(obj);
+
+	if (bo->flags & DRM_GHCI_BO_NO_MMAP)
+		return -EPERM;
+
+	return drm_gem_shmem_object_mmap(obj, vma);
+}
 
 static void ghci_bo_free(struct drm_gem_object *obj)
 {
@@ -47,7 +146,6 @@ static void ghci_bo_free(struct drm_gem_object *obj)
 	/* Frees the object too: the shmem object is the first member. */
 	drm_gem_shmem_free(&bo->base);
 }
-
 
 struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
 					      size_t size)
@@ -67,20 +165,107 @@ struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
 	return &bo->base.base;
 }
 
+static struct ghci_bo *ghci_bo_create_dma(struct ghci_device *gdev, size_t size,
+					  u32 flags)
+{
+	struct ghci_bo *bo;
+	int ret;
+
+	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
+	if (!bo)
+		return ERR_PTR(-ENOMEM);
+
+	mutex_init(&bo->lock);
+	bo->flags = flags;
+	bo->is_dma = true;
+	bo->base.base.funcs = &ghci_gem_dma_funcs;
+
+	ret = drm_gem_object_init(&gdev->drm, &bo->base.base, size);
+	if (ret) {
+		mutex_destroy(&bo->lock);
+		kfree(bo);
+		return ERR_PTR(ret);
+	}
+
+	bo->dma_vaddr = dma_alloc_coherent(gdev->drm.dev, size, &bo->dma_addr,
+					   GFP_KERNEL | __GFP_NOWARN);
+	if (!bo->dma_vaddr) {
+		mutex_destroy(&bo->lock);
+		drm_gem_object_release(&bo->base.base);
+		kfree(bo);
+		return ERR_PTR(-ENOMEM);
+	}
+
+	bo->gpu_addr = bo->dma_addr;
+	bo->gpu_mapped = true;
+
+	return bo;
+}
+
 struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 			       u32 flags)
 {
 	struct drm_gem_shmem_object *shmem;
 	struct ghci_bo *bo;
+	size_t aligned_size = PAGE_ALIGN(size);
+	u64 addr;
+	int ret;
 
-	shmem = drm_gem_shmem_create(&gdev->drm, size);
+	shmem = drm_gem_shmem_create(&gdev->drm, aligned_size);
 	if (IS_ERR(shmem))
 		return ERR_CAST(shmem);
 
 	bo = to_ghci_bo(&shmem->base);
 	bo->flags = flags;
 
+	/*
+	 * Flat objects (and scanout objects, which bypass the GPU MMU) need a
+	 * single contiguous DMA run.  Try shmem first (works under an IOMMU or
+	 * for single-page buffers), and fall back to coherent DMA allocation
+	 * when scattered pages cannot form a contiguous bus run.
+	 */
+	if (!ghci_has_walker(gdev) || (flags & DRM_GHCI_BO_SCANOUT)) {
+		if (!ghci_has_walker(gdev))
+			ret = ghci_bo_gpu_addr(gdev, bo, &addr);
+		else {
+			u32 pa;
+
+			ret = ghci_bo_scanout_addr(gdev, bo, &pa);
+		}
+		if (ret == -ENOSPC || ret == -ERANGE) {
+			drm_gem_object_put(&shmem->base);
+			return ghci_bo_create_dma(gdev, aligned_size, flags);
+		}
+		if (ret) {
+			drm_gem_object_put(&shmem->base);
+			return ERR_PTR(ret);
+		}
+	}
+
 	return bo;
+}
+
+static int ghci_sgt_contiguous_addr(struct sg_table *sgt, size_t size,
+				    u64 *addr)
+{
+	struct scatterlist *sg;
+	dma_addr_t start = 0;
+	u64 run = 0;
+	unsigned int i;
+
+	for_each_sgtable_dma_sg(sgt, sg, i) {
+		if (i == 0)
+			start = sg_dma_address(sg);
+		else if (sg_dma_address(sg) != start + run)
+			break;
+		run += sg_dma_len(sg);
+	}
+
+	if (run < size)
+		return -ENOSPC;
+
+	*addr = start;
+	return 0;
 }
 
 /*
@@ -91,11 +276,8 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr)
 {
 	struct drm_gem_object *obj = &bo->base.base;
-	struct scatterlist *sg;
 	struct sg_table *sgt;
-	dma_addr_t start = 0;
-	u64 run = 0;
-	unsigned int i;
+	u64 start = 0;
 	int ret = 0;
 
 	if (ghci_has_walker(gdev))
@@ -107,24 +289,24 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr)
 		goto out;
 	}
 
+	if (bo->is_dma) {
+		bo->gpu_addr = bo->dma_addr;
+		bo->gpu_mapped = true;
+		*addr = bo->gpu_addr;
+		goto out;
+	}
+
 	sgt = drm_gem_shmem_get_pages_sgt(&bo->base);
 	if (IS_ERR(sgt)) {
 		ret = PTR_ERR(sgt);
 		goto out;
 	}
 
-	for_each_sgtable_dma_sg(sgt, sg, i) {
-		if (i == 0)
-			start = sg_dma_address(sg);
-		else if (sg_dma_address(sg) != start + run)
-			break;
-		run += sg_dma_len(sg);
-	}
-	if (run < obj->size) {
+	ret = ghci_sgt_contiguous_addr(sgt, obj->size, &start);
+	if (ret) {
 		drm_dbg_driver(&gdev->drm,
 			       "object of %zu bytes is not one run of bus addresses\n",
 			       obj->size);
-		ret = -ENOSPC;
 		goto out;
 	}
 
@@ -135,5 +317,86 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr)
 out:
 	mutex_unlock(&bo->lock);
 
+	return ret;
+}
+
+/*
+ * DISP2 scanout addresses bypass the GPU MMU and must be a single contiguous
+ * 32-bit physical / bus address below HOST_LIMIT (ghci.md 13.2).
+ */
+int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u32 *pa)
+{
+	struct drm_gem_object *obj = &bo->base.base;
+	struct sg_table *sgt;
+	u64 start = 0;
+	int ret = 0;
+
+	mutex_lock(&bo->lock);
+	if (bo->is_dma) {
+		start = bo->dma_addr;
+	} else if (bo->gpu_mapped) {
+		start = bo->gpu_addr;
+	} else {
+		sgt = drm_gem_shmem_get_pages_sgt(&bo->base);
+		if (IS_ERR(sgt)) {
+			ret = PTR_ERR(sgt);
+			goto out;
+		}
+		ret = ghci_sgt_contiguous_addr(sgt, obj->size, &start);
+		if (ret)
+			goto out;
+	}
+
+	if (start + obj->size - 1 > U32_MAX ||
+	    (gdev->host_limit && start + obj->size > gdev->host_limit)) {
+		ret = -ERANGE;
+		goto out;
+	}
+
+	*pa = lower_32_bits(start);
+
+out:
+	mutex_unlock(&bo->lock);
+	return ret;
+}
+
+int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
+		    struct sg_table **out_sgt)
+{
+	struct sg_table *sgt;
+	int ret = 0;
+
+	mutex_lock(&bo->lock);
+	if (bo->is_dma) {
+		if (!bo->dma_sgt) {
+			sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
+			if (!sgt) {
+				ret = -ENOMEM;
+				goto out;
+			}
+			ret = sg_alloc_table(sgt, 1, GFP_KERNEL);
+			if (ret) {
+				kfree(sgt);
+				goto out;
+			}
+			sg_dma_address(sgt->sgl) = bo->dma_addr;
+			sg_dma_len(sgt->sgl) = bo->base.base.size;
+			sgt->nents = 1;
+			bo->dma_sgt = sgt;
+		}
+		*out_sgt = bo->dma_sgt;
+		goto out;
+	}
+
+	sgt = drm_gem_shmem_get_pages_sgt(&bo->base);
+	if (IS_ERR(sgt)) {
+		ret = PTR_ERR(sgt);
+		goto out;
+	}
+
+	*out_sgt = sgt;
+
+out:
+	mutex_unlock(&bo->lock);
 	return ret;
 }

@@ -286,11 +286,18 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	return 0;
 }
 
-static void ghci_irq_enable(struct ghci_device *gdev)
+void ghci_hw_update_irq_mask(struct ghci_device *gdev)
 {
 	gdev->irq_mask = GHCI_IRQ_FENCE | GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG;
-	ghci_write(gdev, GHCI_REG_IRQ_STATUS, ~0u);
+	if (gdev->has_display)
+		gdev->irq_mask |= GHCI_IRQ_DISPLAY;
 	ghci_write(gdev, GHCI_REG_IRQ_ENABLE, gdev->polled ? 0 : gdev->irq_mask);
+}
+
+static void ghci_irq_enable(struct ghci_device *gdev)
+{
+	ghci_write(gdev, GHCI_REG_IRQ_STATUS, ~0u);
+	ghci_hw_update_irq_mask(gdev);
 }
 
 /*
@@ -303,6 +310,7 @@ static void ghci_cp_run(struct ghci_device *gdev)
 
 	gdev->ring_dwords = gdev->ring_bytes / 4;
 	gdev->wptr = 0;
+	gdev->active_session = 0;
 	gdev->fence_emitted = 0;
 	WRITE_ONCE(*gdev->fence, cpu_to_le64(0));
 
@@ -319,6 +327,9 @@ static void ghci_cp_run(struct ghci_device *gdev)
 					 GHCI_CP_HEAP_BYTES));
 	}
 
+	if (gdev->wdt_cycles)
+		ghci_write(gdev, GHCI_REG_WDT_CYCLES, gdev->wdt_cycles);
+
 	ghci_irq_enable(gdev);
 	if (!gdev->polled)
 		ctrl |= GHCI_CTRL_IRQ_GLOBAL;
@@ -328,10 +339,10 @@ static void ghci_cp_run(struct ghci_device *gdev)
 	pci_set_master(gdev->pdev);
 	wmb();
 	ghci_write(gdev, GHCI_REG_CTRL, ctrl);
-	gdev->running = true;
+	WRITE_ONCE(gdev->running, true);
 }
 
-static void ghci_log_fault(struct ghci_device *gdev, const char *what)
+void ghci_hw_log_fault(struct ghci_device *gdev, const char *what)
 {
 	drm_err(&gdev->drm,
 		"%s: STATUS %08x CTRL %08x FAULT_INFO %08x FAULT_ADDR %08x%08x RPTR %u WPTR %u CP_PC %08x CP_STATUS %08x\n",
@@ -354,7 +365,7 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 {
 	bool stopped = true;
 
-	if (!gdev->running)
+	if (!READ_ONCE(gdev->running))
 		return true;
 
 	ghci_write(gdev, GHCI_REG_IRQ_ENABLE, 0);
@@ -368,9 +379,36 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
 	pci_clear_master(gdev->pdev);
-	gdev->running = false;
+	WRITE_ONCE(gdev->running, false);
 
 	return stopped;
+}
+
+int ghci_hw_reset_and_restart(struct ghci_device *gdev)
+{
+	bool stopped;
+
+	mutex_lock(&gdev->ring_lock);
+	stopped = ghci_cp_stop(gdev);
+	if (!stopped) {
+		mutex_unlock(&gdev->ring_lock);
+		return -EIO;
+	}
+
+	ghci_cp_run(gdev);
+	mutex_unlock(&gdev->ring_lock);
+
+	return 0;
+}
+
+void ghci_hw_close_local_window(struct ghci_device *gdev)
+{
+	if (!gdev->mem_regs)
+		return;
+
+	if (ghci_read(gdev, gdev->mem_regs + GHCI_MEM_WINDOW_CTRL) &
+	    GHCI_MEM_WINDOW_ENABLE)
+		ghci_write(gdev, gdev->mem_regs + GHCI_MEM_WINDOW_CTRL, 0);
 }
 
 /*
@@ -399,10 +437,15 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 	if (!status)
 		return IRQ_NONE;
 
+	if (status & GHCI_IRQ_DISPLAY)
+		ghci_disp_irq(gdev);
+
 	ghci_write(gdev, GHCI_REG_IRQ_STATUS, status);
 
-	if (status & GHCI_IRQ_FENCE)
+	if (status & GHCI_IRQ_FENCE) {
+		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
+	}
 
 	if (status & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
 		drm_err_ratelimited(&gdev->drm,
@@ -410,6 +453,7 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 				    status,
 				    ghci_read(gdev, GHCI_REG_FAULT_INFO));
 		wake_up_all(&gdev->fence_wq);
+		ghci_sched_queue_fault(gdev);
 	}
 
 	return IRQ_HANDLED;
@@ -452,7 +496,15 @@ int ghci_hw_init(struct ghci_device *gdev)
 	int ret;
 
 	init_waitqueue_head(&gdev->fence_wq);
+	spin_lock_init(&gdev->fence_lock);
+	INIT_LIST_HEAD(&gdev->pending_fences);
+	gdev->fence_context = dma_fence_context_alloc(1);
+
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
+	if (ret)
+		return ret;
+
+	ret = devm_mutex_init(gdev->drm.dev, &gdev->reset_lock);
 	if (ret)
 		return ret;
 
@@ -489,13 +541,13 @@ int ghci_hw_init(struct ghci_device *gdev)
 	ret = ghci_fence_wait(gdev, ghci_ring_emit_fence(gdev),
 			      GHCI_FIRST_FENCE_MS);
 	if (ret) {
-		ghci_log_fault(gdev, "first fence not written");
+		ghci_hw_log_fault(gdev, "first fence not written");
 		goto fail;
 	}
 
 	ret = ghci_ring_query_caps(gdev);
 	if (ret) {
-		ghci_log_fault(gdev, "capability block not written");
+		ghci_hw_log_fault(gdev, "capability block not written");
 		goto fail;
 	}
 	if (gdev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAPS_MAGIC) {
@@ -512,6 +564,12 @@ int ghci_hw_init(struct ghci_device *gdev)
 	/* The clock is known now. */
 	ghci_set_waits(gdev);
 	ghci_log_caps(gdev);
+
+	/* Close local window if there is no active boot framebuffer. */
+	if (!gdev->disp2_regs ||
+	    !(ghci_read(gdev, gdev->disp2_regs + GHCI_DC_CTRL) &
+	      GHCI_DC_CTRL_ENABLE))
+		ghci_hw_close_local_window(gdev);
 
 	return 0;
 

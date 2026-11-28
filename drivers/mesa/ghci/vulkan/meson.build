@@ -15,11 +15,18 @@ ghcivk_entrypoints = custom_target(
 )
 
 ghcivk_files = files(
+  'ghcivk_cmd_buffer.c',
+  'ghcivk_descriptor_set.c',
   'ghcivk_device.c',
   'ghcivk_formats.c',
   'ghcivk_image.c',
   'ghcivk_instance.c',
+  'ghcivk_memory.c',
   'ghcivk_physical_device.c',
+  'ghcivk_pipeline.c',
+  'ghcivk_query_pool.c',
+  'ghcivk_sampler.c',
+  'ghcivk_wsi.c',
 )
 
 libvulkan_ghci = shared_library(
@@ -28,9 +35,12 @@ libvulkan_ghci = shared_library(
   include_directories : [inc_include, inc_src],
   dependencies : [
     idep_ghci_common,
+    idep_gsi1,
     idep_mesautil,
+    idep_nir,
     idep_vulkan_runtime,
     idep_vulkan_util,
+    idep_vulkan_wsi,
     dep_libdrm,
   ],
   c_args : [no_override_init_args],
@@ -62,7 +72,7 @@ ghci_icd = custom_target(
   output : 'ghci_icd.' + vulkan_manifest_suffix,
   command : [
     prog_python, '@INPUT0@',
-    '--api-version', '1.0', '--xml', '@INPUT1@',
+    '--api-version', '1.2', '--xml', '@INPUT1@',
     '--sizeof-pointer', sizeof_pointer,
     '--icd-lib-path', vulkan_icd_lib_path,
     '--icd-filename', ghci_icd_file_name,
@@ -80,7 +90,7 @@ ghci_devenv_icd = custom_target(
   output : 'ghci_devenv_icd.@0@.json'.format(host_machine.cpu()),
   command : [
     prog_python, '@INPUT0@',
-    '--api-version', '1.0', '--xml', '@INPUT1@',
+    '--api-version', '1.2', '--xml', '@INPUT1@',
     '--sizeof-pointer', sizeof_pointer,
     '--icd-lib-path', meson.current_build_dir(),
     '--icd-filename', ghci_icd_file_name,

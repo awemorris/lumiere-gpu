@@ -12,7 +12,8 @@
 #
 
 obj-m += ghci.o
-ghci-y := ghci_drv.o ghci_gem.o ghci_hw.o ghci_ioctl.o ghci_ring.o
+ghci-y := ghci_disp.o ghci_drv.o ghci_gem.o ghci_hw.o ghci_ioctl.o \
+	  ghci_ring.o ghci_sched.o ghci_vm.o
 
 GHCI_HW_INCLUDE := $(if $(wildcard $(src)/hw/ghci_regs.h),$(src)/hw,$(src)/../../include)
 

@@ -24,12 +24,35 @@ static const struct vk_instance_extension_table ghcivk_instance_extensions = {
    .KHR_get_physical_device_properties2 = true,
    .EXT_debug_report = true,
    .EXT_debug_utils = true,
+   .KHR_surface = true,
+   .KHR_get_surface_capabilities2 = true,
+   .KHR_surface_maintenance1 = true,
+   .EXT_surface_maintenance1 = true,
+   .EXT_swapchain_colorspace = true,
+#ifdef VK_USE_PLATFORM_WAYLAND_KHR
+   .KHR_wayland_surface = true,
+#endif
+#ifdef VK_USE_PLATFORM_XCB_KHR
+   .KHR_xcb_surface = true,
+#endif
+#ifdef VK_USE_PLATFORM_XLIB_KHR
+   .KHR_xlib_surface = true,
+#endif
+#ifdef VK_USE_PLATFORM_DISPLAY_KHR
+   .KHR_display = true,
+   .KHR_get_display_properties2 = true,
+   .EXT_acquire_drm_display = true,
+   .EXT_direct_mode_display = true,
+#endif
+#ifdef VK_USE_PLATFORM_HEADLESS
+   .EXT_headless_surface = true,
+#endif
 };
 
 VKAPI_ATTR VkResult VKAPI_CALL
 ghcivk_EnumerateInstanceVersion(uint32_t *pApiVersion)
 {
-   *pApiVersion = VK_MAKE_API_VERSION(0, 1, 0, VK_HEADER_VERSION);
+   *pApiVersion = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION);
    return VK_SUCCESS;
 }
 
@@ -62,6 +85,8 @@ ghcivk_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    struct vk_instance_dispatch_table dispatch;
    vk_instance_dispatch_table_from_entrypoints(
       &dispatch, &ghcivk_instance_entrypoints, true);
+   vk_instance_dispatch_table_from_entrypoints(
+      &dispatch, &wsi_instance_entrypoints, false);
 
    VkResult result = vk_instance_init(&instance->vk,
                                       &ghcivk_instance_extensions, &dispatch,

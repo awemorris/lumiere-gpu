@@ -14,11 +14,13 @@
  * the fence page; sequences compare as signed 64-bit differences.
  *
  * When the function has no interrupt (the KC705's PCIe IP has neither MSI
- * nor INTx), waits poll the fence page.
+ * nor INTx), waits poll the fence page and an hrtimer advances pending
+ * dma_fence objects.
  */
 
 #include <linux/delay.h>
 #include <linux/jiffies.h>
+#include <linux/slab.h>
 
 #include <drm/drm_print.h>
 
@@ -26,6 +28,29 @@
 
 /* How long a writer waits for the CP to free room in the ring. */
 #define GHCI_RING_ROOM_MS	2000u
+
+static const char *ghci_fence_get_driver_name(struct dma_fence *fence)
+{
+	return DRM_GHCI_DRIVER_NAME;
+}
+
+static const char *ghci_fence_get_timeline_name(struct dma_fence *fence)
+{
+	return "ghci_ring";
+}
+
+static void ghci_fence_release(struct dma_fence *fence)
+{
+	struct ghci_hw_fence *hf = container_of(fence, struct ghci_hw_fence, base);
+
+	kfree_rcu(hf, base.rcu);
+}
+
+static const struct dma_fence_ops ghci_fence_ops = {
+	.get_driver_name = ghci_fence_get_driver_name,
+	.get_timeline_name = ghci_fence_get_timeline_name,
+	.release = ghci_fence_release,
+};
 
 static u32 ghci_ring_room(struct ghci_device *gdev)
 {
@@ -42,6 +67,8 @@ static int ghci_ring_wait_room(struct ghci_device *gdev, u32 need)
 	unsigned long end = jiffies + msecs_to_jiffies(GHCI_RING_ROOM_MS);
 
 	while (ghci_ring_room(gdev) < need) {
+		if (!READ_ONCE(gdev->running))
+			return -ENODEV;
 		if (time_after(jiffies, end))
 			return -ETIMEDOUT;
 		/* The doorbell lets the CP see what is already written. */
@@ -68,17 +95,18 @@ static int ghci_ring_pad(struct ghci_device *gdev)
 
 /*
  * Writes whole packets to the ring and rings the doorbell.  The packets
- * come from the kernel; their lengths are checked all the same, so that a
- * bad one can not leave the ring out of step with the CP.
+ * come from the kernel (or validated flat chunks); their lengths are
+ * checked all the same, so that a bad one cannot leave the ring out of
+ * step with the CP.
  */
-static int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
-				 u32 dwords)
+int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
+			  u32 dwords)
 {
 	u32 i = 0;
 	int ret;
 
 	lockdep_assert_held(&gdev->ring_lock);
-	if (!gdev->running)
+	if (!READ_ONCE(gdev->running))
 		return -ENODEV;
 
 	while (i < dwords) {
@@ -116,7 +144,7 @@ int ghci_ring_emit(struct ghci_device *gdev, const u32 *packets, u32 dwords)
 	return ret;
 }
 
-static void ghci_fence_packet(struct ghci_device *gdev, u32 *p, u64 seq)
+void ghci_fence_packet(struct ghci_device *gdev, u32 *p, u64 seq)
 {
 	u32 flags = GHCI_FENCE_FLAG_MEM_WRITE | GHCI_FENCE_FLAG_HOST_FLUSH;
 
@@ -150,6 +178,60 @@ u64 ghci_ring_emit_fence(struct ghci_device *gdev)
 	return seq;
 }
 
+/*
+ * Allocates and emits a tracked dma_fence for the scheduler.
+ * Returns a dma_fence reference owned by the caller, or an ERR_PTR.
+ */
+struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
+{
+	struct ghci_hw_fence *hf;
+	unsigned long flags;
+	u32 p[6];
+	u64 seq;
+	int ret;
+
+	lockdep_assert_held(&gdev->ring_lock);
+
+	hf = kzalloc(sizeof(*hf), GFP_KERNEL);
+	if (!hf)
+		return ERR_PTR(-ENOMEM);
+
+	seq = gdev->fence_emitted + 1;
+	dma_fence_init(&hf->base, &ghci_fence_ops, &gdev->fence_lock,
+		       gdev->fence_context, seq);
+	hf->seq = seq;
+
+	/*
+	 * Add to pending_fences before ringing the doorbell so an immediate
+	 * completion IRQ cannot miss it.
+	 */
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	list_add_tail(&hf->node, &gdev->pending_fences);
+	dma_fence_get(&hf->base);
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
+	ghci_fence_packet(gdev, p, seq);
+	ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+	if (ret) {
+		spin_lock_irqsave(&gdev->fence_lock, flags);
+		if (!hf->completed) {
+			list_del_init(&hf->node);
+			hf->completed = true;
+		}
+		spin_unlock_irqrestore(&gdev->fence_lock, flags);
+		dma_fence_put(&hf->base);
+		dma_fence_put(&hf->base);
+		return ERR_PTR(ret);
+	}
+
+	gdev->fence_emitted = seq;
+
+	if (gdev->polled)
+		ghci_sched_kick_poll(gdev);
+
+	return &hf->base;
+}
+
 u64 ghci_fence_read(struct ghci_device *gdev)
 {
 	__le64 v = READ_ONCE(*gdev->fence);
@@ -164,6 +246,46 @@ static bool ghci_fence_passed(struct ghci_device *gdev, u64 seq)
 	return (s64)(ghci_fence_read(gdev) - seq) >= 0;
 }
 
+void ghci_fence_process(struct ghci_device *gdev)
+{
+	struct ghci_hw_fence *hf, *tmp;
+	unsigned long flags;
+	u64 hw_seq;
+
+	if (!gdev->fence)
+		return;
+
+	hw_seq = ghci_fence_read(gdev);
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	list_for_each_entry_safe(hf, tmp, &gdev->pending_fences, node) {
+		if ((s64)(hw_seq - hf->seq) < 0)
+			break;
+		list_del_init(&hf->node);
+		hf->completed = true;
+		dma_fence_signal_locked(&hf->base);
+		dma_fence_put(&hf->base);
+	}
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+}
+
+void ghci_fence_abort_all(struct ghci_device *gdev, int err)
+{
+	struct ghci_hw_fence *hf, *tmp;
+	unsigned long flags;
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	list_for_each_entry_safe(hf, tmp, &gdev->pending_fences, node) {
+		list_del_init(&hf->node);
+		hf->completed = true;
+		if (err)
+			dma_fence_set_error(&hf->base, err);
+		dma_fence_signal_locked(&hf->base);
+		dma_fence_put(&hf->base);
+	}
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+}
+
 int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
 {
 	unsigned long end;
@@ -175,15 +297,25 @@ int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
 		long left = wait_event_timeout(gdev->fence_wq,
 					       ghci_fence_passed(gdev, seq),
 					       msecs_to_jiffies(timeout_ms));
-		return left ? 0 : -ETIMEDOUT;
+		if (left) {
+			ghci_fence_process(gdev);
+			return 0;
+		}
+		return -ETIMEDOUT;
 	}
 
 	end = jiffies + msecs_to_jiffies(timeout_ms);
 	while (!ghci_fence_passed(gdev, seq)) {
-		if (time_after(jiffies, end))
-			return ghci_fence_passed(gdev, seq) ? 0 : -ETIMEDOUT;
+		if (time_after(jiffies, end)) {
+			if (ghci_fence_passed(gdev, seq)) {
+				ghci_fence_process(gdev);
+				return 0;
+			}
+			return -ETIMEDOUT;
+		}
 		usleep_range(200, 1000);
 	}
+	ghci_fence_process(gdev);
 	return 0;
 }
 

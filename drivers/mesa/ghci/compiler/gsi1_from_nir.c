@@ -97,8 +97,28 @@ static uint32_t
 new_value(struct ctx *c)
 {
    int8_t none = -1;
+   uint32_t no_head = GSI1_NONE;
+   uint8_t one = 1;
    util_dynarray_append_typed(&c->p.fixed, int8_t, none);
+   util_dynarray_append_typed(&c->p.tuple_head, uint32_t, no_head);
+   util_dynarray_append_typed(&c->p.tuple_len, uint8_t, one);
    return GSI1_VALUE_BASE + c->p.value_count++;
+}
+
+static uint32_t
+new_tuple(struct ctx *c, unsigned n)
+{
+   uint32_t head = GSI1_VALUE_BASE + c->p.value_count;
+   for (unsigned i = 0; i < n; i++) {
+      int8_t none = -1;
+      uint32_t th = i == 0 ? GSI1_NONE : head;
+      uint8_t len = i == 0 ? (uint8_t)n : 1;
+      util_dynarray_append_typed(&c->p.fixed, int8_t, none);
+      util_dynarray_append_typed(&c->p.tuple_head, uint32_t, th);
+      util_dynarray_append_typed(&c->p.tuple_len, uint8_t, len);
+      c->p.value_count++;
+   }
+   return head;
 }
 
 static uint32_t
@@ -459,6 +479,7 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
    case nir_op_fge: emit_fp(c, GSI1_F7_FCMP, 0, d, b, a, 0); break;
 
    case nir_op_bcsel:
+   case nir_op_bitfield_select:
       /* sel: (a & b) | (~a & c), bitwise. */
       emit_r4(c, GSI1_OP_CUSTOM3, 0, d, a, b, s3, 0);
       break;
@@ -838,12 +859,41 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
       return;
 
    case nir_intrinsic_load_frag_coord: {
+      uint32_t w_ref = GSI1_ONE;
       if (nir_def_components_read(&intr->def) & 0x8) {
-         fail(c, "gsi1: gl_FragCoord.w");
-         return;
+         /* PT word 3 stores clip-space POS.w; sum(b_k * w_k) = w, so
+          * gl_FragCoord.w = 1 / w = rcp(sum(b_k * lda(3, k))). */
+         uint32_t acc = new_value(c);
+         uint32_t w0 = new_value(c);
+         emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_LDA, w0, GSI1_NONE,
+                GSI1_LDA(3u, 0u), 0);
+         emit_fp(c, GSI1_F7_FMUL, RM_RNE, acc, fixed_value(c, GSI1_IN_B0),
+                 w0, 0);
+         for (unsigned k = 1; k < 3; k++) {
+            uint32_t wk = new_value(c);
+            uint32_t n = new_value(c);
+            emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_LDA, wk, GSI1_NONE,
+                   GSI1_LDA(3u, k), 0);
+            emit_r4(c, GSI1_OP_MADD, RM_RNE, n,
+                    fixed_value(c, GSI1_IN_B0 + k), wk, acc, 0);
+            acc = n;
+         }
+         w_ref = new_value(c);
+         emit_c3(c, GSI1_F3_XU, GSI1_XU_RCP, w_ref, acc);
       }
       uint32_t ops[4] = { fixed_value(c, GSI1_IN_X), fixed_value(c, GSI1_IN_Y),
-                          fixed_value(c, GSI1_IN_Z), GSI1_ONE };
+                          fixed_value(c, GSI1_IN_Z), w_ref };
+      set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_load_point_coord: {
+      uint32_t ops[2] = { fixed_value(c, GSI1_IN_POINT_S),
+                          fixed_value(c, GSI1_IN_POINT_T) };
+      set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_load_primitive_id: {
+      uint32_t ops[1] = { GSI1_PRIM };
       set_operand(c, intr, ops);
       return;
    }
@@ -887,9 +937,78 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
       set_operand(c, intr, ops);
       return;
    }
+   case nir_intrinsic_ddx:
+   case nir_intrinsic_ddx_fine:
+   case nir_intrinsic_ddx_coarse:
+      for (unsigned i = 0; i < intr->def.num_components; i++) {
+         uint32_t d = def_value(c, &intr->def, i);
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d,
+                src_ref(c, intr->src[0], i), GSI1_NONE, SUB(GSI1_QD_DX));
+      }
+      return;
+   case nir_intrinsic_ddy:
+   case nir_intrinsic_ddy_fine:
+   case nir_intrinsic_ddy_coarse:
+      for (unsigned i = 0; i < intr->def.num_components; i++) {
+         uint32_t d = def_value(c, &intr->def, i);
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d,
+                src_ref(c, intr->src[0], i), GSI1_NONE, SUB(GSI1_QD_DY));
+      }
+      return;
    case nir_intrinsic_load_subgroup_invocation: {
       uint32_t ops[1] = { GSI1_LANE };
       set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_vote_any: {
+      if (!c->o->has_subgroup) {
+         fail(c, "gsi1: subgroup vote without CAP_SUBGROUP");
+         return;
+      }
+      uint32_t d = def_value(c, &intr->def, 0);
+      emit_c3(c, GSI1_F3_VOTE, 0, d, src_ref(c, intr->src[0], 0));
+      return;
+   }
+   case nir_intrinsic_vote_all: {
+      if (!c->o->has_subgroup) {
+         fail(c, "gsi1: subgroup vote without CAP_SUBGROUP");
+         return;
+      }
+      uint32_t d = def_value(c, &intr->def, 0);
+      emit_c3(c, GSI1_F3_VOTE, 1, d, src_ref(c, intr->src[0], 0));
+      return;
+   }
+   case nir_intrinsic_ballot: {
+      if (!c->o->has_subgroup || intr->def.num_components != 1) {
+         fail(c, "gsi1: ballot requires CAP_SUBGROUP and 1 component");
+         return;
+      }
+      uint32_t d = def_value(c, &intr->def, 0);
+      emit_c3(c, GSI1_F3_BALLOT, 0, d, src_ref(c, intr->src[0], 0));
+      return;
+   }
+   case nir_intrinsic_shuffle:
+   case nir_intrinsic_read_invocation:
+   case nir_intrinsic_shuffle_xor:
+   case nir_intrinsic_shuffle_up:
+   case nir_intrinsic_shuffle_down: {
+      if (!c->o->has_subgroup) {
+         fail(c, "gsi1: subgroup shuffle without CAP_SUBGROUP");
+         return;
+      }
+      unsigned sub = 0;
+      if (intr->intrinsic == nir_intrinsic_shuffle_xor)
+         sub = 1;
+      else if (intr->intrinsic == nir_intrinsic_shuffle_up)
+         sub = 2;
+      else if (intr->intrinsic == nir_intrinsic_shuffle_down)
+         sub = 3;
+      for (unsigned i = 0; i < intr->def.num_components; i++) {
+         uint32_t d = def_value(c, &intr->def, i);
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_SHFL, 0, d,
+                src_ref(c, intr->src[0], i), src_ref(c, intr->src[1], 0),
+                SUB(sub));
+      }
       return;
    }
 
@@ -956,6 +1075,222 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
    }
 }
 
+/* Textures -------------------------------------------------------------- */
+
+static void
+emit_tex(struct ctx *c, nir_tex_instr *tex)
+{
+   if (tex->texture_index >= 16 || tex->sampler_index >= 16) {
+      fail(c, "gsi1: texture/sampler slot %u/%u >= 16",
+           tex->texture_index, tex->sampler_index);
+      return;
+   }
+
+   c->info->tex_slots_used |= 1u << tex->texture_index;
+   uint32_t base_w1 = ((tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT) |
+                      ((tex->sampler_index & 0xfu) << GSI1_W1_SAMP_SLOT_SHIFT);
+
+   nir_src *coord_src = NULL;
+   uint32_t lod_ref = GSI1_ZERO;
+   uint32_t bias_ref = GSI1_ZERO;
+   uint32_t dref_ref = GSI1_NONE;
+   uint32_t ms_ref = GSI1_ZERO;
+   int8_t du = 0, dv = 0, dw = 0;
+
+   for (unsigned i = 0; i < tex->num_srcs; i++) {
+      switch (tex->src[i].src_type) {
+      case nir_tex_src_coord:
+         coord_src = &tex->src[i].src;
+         break;
+      case nir_tex_src_lod:
+         lod_ref = src_ref(c, tex->src[i].src, 0);
+         break;
+      case nir_tex_src_bias:
+         bias_ref = src_ref(c, tex->src[i].src, 0);
+         break;
+      case nir_tex_src_comparator:
+         dref_ref = src_ref(c, tex->src[i].src, 0);
+         break;
+      case nir_tex_src_ms_index:
+         ms_ref = src_ref(c, tex->src[i].src, 0);
+         break;
+      case nir_tex_src_offset: {
+         if (!nir_src_is_const(tex->src[i].src)) {
+            fail(c, "gsi1: non-constant texel offset");
+            return;
+         }
+         unsigned nc = tex->src[i].src.ssa->num_components;
+         du = (int8_t)nir_src_comp_as_int(tex->src[i].src, 0);
+         if (nc >= 2)
+            dv = (int8_t)nir_src_comp_as_int(tex->src[i].src, 1);
+         if (nc >= 3)
+            dw = (int8_t)nir_src_comp_as_int(tex->src[i].src, 2);
+         if (du < -8 || du > 7 || dv < -8 || dv > 7 || dw < -8 || dw > 7) {
+            fail(c, "gsi1: texel offset out of range [-8, 7]");
+            return;
+         }
+         break;
+      }
+      case nir_tex_src_min_lod:
+         /* Optional MinLod ignored or handled by sampler max/min_lod. */
+         break;
+      default:
+         fail(c, "gsi1: unsupported tex src type %d", tex->src[i].src_type);
+         return;
+      }
+   }
+
+   switch (tex->op) {
+   case nir_texop_txs: {
+      uint32_t wh = new_value(c);
+      emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, wh, lod_ref,
+             GSI1_TEXSZ_SIZE,
+             (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+      uint32_t w = def_value(c, &tex->def, 0);
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, w, wh, 0xffff, 0);
+      if (tex->def.num_components >= 2) {
+         if (tex->sampler_dim == GLSL_SAMPLER_DIM_1D && tex->is_array) {
+            uint32_t d = def_value(c, &tex->def, 1);
+            emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d, lod_ref,
+                   GSI1_TEXSZ_DEPTH,
+                   (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+         } else {
+            uint32_t h = def_value(c, &tex->def, 1);
+            emit(c, (struct gsi1_instr) {
+               .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM,
+               .funct3 = GSI1_F3_SRL, .dst = h,
+               .srcs = { wh, GSI1_NONE, GSI1_NONE }, .imm = 16,
+            });
+         }
+      }
+      if (tex->def.num_components >= 3) {
+         uint32_t d = def_value(c, &tex->def, 2);
+         emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d, lod_ref,
+                GSI1_TEXSZ_DEPTH,
+                (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+      }
+      return;
+   }
+   case nir_texop_query_levels: {
+      uint32_t d = def_value(c, &tex->def, 0);
+      emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d, GSI1_ZERO,
+             GSI1_TEXSZ_LEVELS,
+             (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+      return;
+   }
+   case nir_texop_texture_samples: {
+      if (!c->o->has_msaa) {
+         fail(c, "gsi1: textureSamples without CAP_MSAA");
+         return;
+      }
+      uint32_t d = def_value(c, &tex->def, 0);
+      emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d, GSI1_ZERO,
+             GSI1_TEXSZ_SAMPLES,
+             (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+      return;
+   }
+   default:
+      break;
+   }
+
+   if (!coord_src) {
+      fail(c, "gsi1: tex op %d without coordinates", tex->op);
+      return;
+   }
+
+   c->info->sampler_slots_used |= 1u << tex->sampler_index;
+
+   unsigned f3 = GSI1_F3_TEXB;
+   unsigned f7 = 0;
+   uint32_t rs2 = GSI1_ZERO;
+
+   switch (tex->op) {
+   case nir_texop_tex:
+      f3 = GSI1_F3_TEXB;
+      rs2 = GSI1_ZERO;
+      break;
+   case nir_texop_txb:
+      f3 = GSI1_F3_TEXB;
+      rs2 = bias_ref;
+      break;
+   case nir_texop_txl:
+      f3 = GSI1_F3_TEXL;
+      rs2 = lod_ref;
+      break;
+   case nir_texop_txf:
+   case nir_texop_txf_ms:
+      f3 = GSI1_F3_TEXF;
+      rs2 = (tex->op == nir_texop_txf_ms) ? ms_ref : lod_ref;
+      break;
+   case nir_texop_tg4:
+      f3 = GSI1_F3_TEXL;
+      f7 |= GSI1_TEX_F7_GATHER |
+            ((tex->component & 3u) << GSI1_TEX_F7_COMPONENT_SHIFT);
+      rs2 = GSI1_ZERO;
+      break;
+   case nir_texop_lod:
+      f3 = GSI1_F3_TEXB;
+      f7 |= GSI1_TEX_F7_QUERY_LOD;
+      rs2 = GSI1_ZERO;
+      break;
+   default:
+      fail(c, "gsi1: unsupported tex op %d", tex->op);
+      return;
+   }
+
+   uint32_t coord_vals[4] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
+   unsigned n_coords = 2;
+
+   if (tex->sampler_dim == GLSL_SAMPLER_DIM_1D) {
+      coord_vals[0] = src_ref(c, *coord_src, 0);
+      coord_vals[1] = (tex->op == nir_texop_txf) ? GSI1_ZERO : GSI1_HALF;
+      if (tex->is_array) {
+         coord_vals[2] = src_ref(c, *coord_src, 1);
+         n_coords = 3;
+         f7 |= GSI1_TEX_F7_THREE;
+      }
+   } else {
+      coord_vals[0] = src_ref(c, *coord_src, 0);
+      coord_vals[1] = src_ref(c, *coord_src, 1);
+      if (tex->is_array || tex->sampler_dim == GLSL_SAMPLER_DIM_3D ||
+          tex->sampler_dim == GLSL_SAMPLER_DIM_CUBE) {
+         coord_vals[2] = src_ref(c, *coord_src, 2);
+         n_coords = 3;
+         f7 |= GSI1_TEX_F7_THREE;
+      }
+   }
+
+   if (dref_ref != GSI1_NONE) {
+      coord_vals[n_coords++] = dref_ref;
+      f7 |= GSI1_TEX_F7_COMPARE;
+   }
+
+   uint32_t rs1_head = new_tuple(c, n_coords);
+   for (unsigned k = 0; k < n_coords; k++)
+      emit_mov(c, rs1_head + k, coord_vals[k]);
+
+   uint32_t rd_head = new_tuple(c, 4);
+   uint32_t w1 = base_w1 |
+                 (((uint32_t)du & 0xfu) << GSI1_W1_TEX_DU_SHIFT) |
+                 (((uint32_t)dv & 0xfu) << GSI1_W1_TEX_DV_SHIFT) |
+                 (((uint32_t)dw & 0xfu) << GSI1_W1_TEX_DW_SHIFT);
+
+   emit(c, (struct gsi1_instr) {
+      .form = GSI1_FORM_R,
+      .opcode = GSI1_OP_CUSTOM1,
+      .funct3 = f3,
+      .funct7 = f7,
+      .dst = rd_head,
+      .srcs = { rs1_head, rs2, GSI1_NONE },
+      .w1 = w1,
+      .dst_regs = 4,
+      .src0_regs = (uint8_t)n_coords,
+   });
+
+   for (unsigned i = 0; i < tex->def.num_components; i++)
+      def_refs(c, &tex->def)[i] = rd_head + i;
+}
+
 /* Control flow ---------------------------------------------------------- */
 
 static void emit_cf_list(struct ctx *c, struct exec_list *list);
@@ -1010,6 +1345,9 @@ emit_block(struct ctx *c, nir_block *block)
          break;
       case nir_instr_type_intrinsic:
          emit_intrinsic(c, nir_instr_as_intrinsic(instr));
+         break;
+      case nir_instr_type_tex:
+         emit_tex(c, nir_instr_as_tex(instr));
          break;
       case nir_instr_type_jump:
          emit_jump(c, nir_instr_as_jump(instr));
@@ -1181,6 +1519,8 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
 
    util_dynarray_init(&c.p.instrs, NULL);
    util_dynarray_init(&c.p.fixed, NULL);
+   util_dynarray_init(&c.p.tuple_head, NULL);
+   util_dynarray_init(&c.p.tuple_len, NULL);
    util_dynarray_init(&c.p.loops, NULL);
 
    nir_index_ssa_defs(impl);
@@ -1238,6 +1578,8 @@ out:
    free(c.bary);
    util_dynarray_fini(&c.p.instrs);
    util_dynarray_fini(&c.p.fixed);
+   util_dynarray_fini(&c.p.tuple_head);
+   util_dynarray_fini(&c.p.tuple_len);
    util_dynarray_fini(&c.p.loops);
    return ok;
 }

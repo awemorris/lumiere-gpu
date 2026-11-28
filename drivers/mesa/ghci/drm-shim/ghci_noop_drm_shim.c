@@ -12,26 +12,34 @@
  *
  *   LD_PRELOAD=.../libghci_noop_drm_shim.so vulkaninfo
  *
- * Buffer objects are host memory with a made-up flat GPU address; job
- * submissions do nothing.  The capability block is an example of a small
+ * Buffer objects are host memory with a made-up flat GPU address (or
+ * MMU mode when GHCI_SHIM_MMU=1); job submissions validate packets/BOs
+ * and signal out_syncs.  The capability block is an example of a small
  * GHCI configuration (one shader unit, one colour attachment), or the 768
  * bytes of the file named by GHCI_SHIM_CAPS, for example one written by
  * the kernel driver's debugfs.
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#include <c11/threads.h>
 #include <vulkan/vulkan_core.h>
 
 #include "drm-shim/drm_shim.h"
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
+#include "util/anon_file.h"
 #include "util/log.h"
 #include "util/u_math.h"
+
+extern ioctl_fn_t core_ioctls[];
 
 struct ghci_shim_bo {
    struct shim_bo base;
@@ -39,9 +47,22 @@ struct ghci_shim_bo {
    uint32_t flags;
 };
 
+struct ghci_shim_syncobj {
+   bool used;
+   bool signaled;
+   uint64_t point;
+};
+
+#define GHCI_SHIM_MAX_VMS      256u
+#define GHCI_SHIM_MAX_SYNCOBJS 1024u
+
 static uint32_t ghci_shim_caps[GHCI_CAPS_TOTAL_DWORDS];
 static uint64_t ghci_shim_next_addr = 0x100000;
-static uint32_t ghci_shim_next_vm = 1;
+static bool ghci_shim_mmu = false;
+
+static mtx_t ghci_shim_state_lock;
+static bool ghci_shim_vms[GHCI_SHIM_MAX_VMS];
+static struct ghci_shim_syncobj ghci_shim_syncobjs[GHCI_SHIM_MAX_SYNCOBJS];
 
 /* The per-format bits (ghci.md 3.2.5). */
 #define FMT_OPT(b)  ((uint32_t)(b))
@@ -72,9 +93,13 @@ ghci_shim_example_caps(uint32_t *c)
    c[GHCI_CAPS_WORD_DEVICE_CAPS] = GHCI_DEV_CAP_GSI1 |
                                    GHCI_DEV_CAP_SECONDARY_RING |
                                    GHCI_DEV_CAP_INDIRECT_DRAW |
+                                   GHCI_DEV_CAP_BLT |
                                    GHCI_DEV_CAP_DISP |
+                                   (ghci_shim_mmu ? GHCI_DEV_CAP_HW_WALKER : 0) |
                                    (8u << 8) | (1u << 16);
    c[GHCI_CAPS_WORD_EXT_CAP_FEATURE] = (1u << 16) | (16u << 20) |
+                                       GHCI_EXT_FEAT_LOGIC_OP |
+                                       GHCI_EXT_FEAT_FAST_CLEAR |
                                        GHCI_EXT_FEAT_HW_CURSOR;
    c[GHCI_CAPS_WORD_EXT_CAP_FMT0] = GHCI_EXT_FMT_TU_BILINEAR | (1u << 9) |
                                     (1u << 12);
@@ -94,8 +119,10 @@ ghci_shim_example_caps(uint32_t *c)
    f[VK_FORMAT_R8G8B8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
    f[VK_FORMAT_B8G8R8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
    f[VK_FORMAT_R5G6B5_UNORM_PACK16] = FMT_OPT(rt) | FMT_LIN(rt);
-   f[VK_FORMAT_D24_UNORM_S8_UINT] = FMT_OPT(F_DS | F_SAMPLED);
-   f[VK_FORMAT_D32_SFLOAT] = FMT_OPT(F_DS | F_SAMPLED);
+   f[VK_FORMAT_D24_UNORM_S8_UINT] = FMT_OPT(F_DS | F_SAMPLED) |
+                                    FMT_LIN(F_DS | F_SAMPLED);
+   f[VK_FORMAT_D32_SFLOAT] = FMT_OPT(F_DS | F_SAMPLED) |
+                             FMT_LIN(F_DS | F_SAMPLED);
    f[VK_FORMAT_R32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
                              FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
    f[VK_FORMAT_R32G32_SFLOAT] = FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
@@ -110,6 +137,9 @@ ghci_shim_example_caps(uint32_t *c)
 static void
 ghci_shim_load_caps(void)
 {
+   const char *mmu_env = getenv("GHCI_SHIM_MMU");
+   ghci_shim_mmu = mmu_env && atoi(mmu_env) != 0;
+
    const char *path = getenv("GHCI_SHIM_CAPS");
 
    ghci_shim_example_caps(ghci_shim_caps);
@@ -132,6 +162,320 @@ ghci_shim_fail(int error)
    return -1;
 }
 
+/* Syncobj tracking ------------------------------------------------------ */
+
+static void
+ghci_shim_signal_syncs(const struct drm_ghci_sync *syncs, uint32_t count)
+{
+   if (!syncs || !count)
+      return;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < count; i++) {
+      uint32_t h = syncs[i].handle;
+      if (h > 0 && h < GHCI_SHIM_MAX_SYNCOBJS && ghci_shim_syncobjs[h].used) {
+         ghci_shim_syncobjs[h].signaled = true;
+         if (syncs[i].point > ghci_shim_syncobjs[h].point)
+            ghci_shim_syncobjs[h].point = syncs[i].point;
+         else if (syncs[i].point == 0 && ghci_shim_syncobjs[h].point == 0)
+            ghci_shim_syncobjs[h].point = 1;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+}
+
+static int
+ghci_shim_syncobj_create(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_create *req = arg;
+
+   mtx_lock(&ghci_shim_state_lock);
+   uint32_t handle = 0;
+   for (uint32_t i = 1; i < GHCI_SHIM_MAX_SYNCOBJS; i++) {
+      if (!ghci_shim_syncobjs[i].used) {
+         handle = i;
+         ghci_shim_syncobjs[i].used = true;
+         ghci_shim_syncobjs[i].signaled =
+            !!(req->flags & DRM_SYNCOBJ_CREATE_SIGNALED);
+         ghci_shim_syncobjs[i].point = ghci_shim_syncobjs[i].signaled ? 1 : 0;
+         break;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+
+   if (!handle)
+      return ghci_shim_fail(ENOSPC);
+
+   req->handle = handle;
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_destroy(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_destroy *req = arg;
+
+   mtx_lock(&ghci_shim_state_lock);
+   if (req->handle > 0 && req->handle < GHCI_SHIM_MAX_SYNCOBJS &&
+       ghci_shim_syncobjs[req->handle].used) {
+      memset(&ghci_shim_syncobjs[req->handle], 0,
+             sizeof(ghci_shim_syncobjs[req->handle]));
+      mtx_unlock(&ghci_shim_state_lock);
+      return 0;
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return ghci_shim_fail(ENOENT);
+}
+
+static int
+ghci_shim_syncobj_wait(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_wait *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+
+   if (!req->count_handles)
+      return 0;
+
+   bool wait_all = !!(req->flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL);
+   bool ready = wait_all;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h == 0 || h >= GHCI_SHIM_MAX_SYNCOBJS ||
+          !ghci_shim_syncobjs[h].used) {
+         mtx_unlock(&ghci_shim_state_lock);
+         return ghci_shim_fail(ENOENT);
+      }
+      bool sig = ghci_shim_syncobjs[h].signaled;
+      if (wait_all) {
+         ready &= sig;
+      } else if (sig) {
+         ready = true;
+         req->first_signaled = i;
+         break;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+
+   if (!ready)
+      return ghci_shim_fail(ETIME);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_reset(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_array *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h > 0 && h < GHCI_SHIM_MAX_SYNCOBJS && ghci_shim_syncobjs[h].used) {
+         ghci_shim_syncobjs[h].signaled = false;
+         ghci_shim_syncobjs[h].point = 0;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_signal(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_array *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h > 0 && h < GHCI_SHIM_MAX_SYNCOBJS && ghci_shim_syncobjs[h].used) {
+         ghci_shim_syncobjs[h].signaled = true;
+         if (ghci_shim_syncobjs[h].point == 0)
+            ghci_shim_syncobjs[h].point = 1;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_timeline_signal(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_timeline_array *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+   const uint64_t *points = (const uint64_t *)(uintptr_t)req->points;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h > 0 && h < GHCI_SHIM_MAX_SYNCOBJS && ghci_shim_syncobjs[h].used) {
+         ghci_shim_syncobjs[h].signaled = true;
+         if (points[i] > ghci_shim_syncobjs[h].point)
+            ghci_shim_syncobjs[h].point = points[i];
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_timeline_wait(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_timeline_wait *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+   const uint64_t *points = (const uint64_t *)(uintptr_t)req->points;
+
+   if (!req->count_handles)
+      return 0;
+
+   bool wait_all = !!(req->flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL);
+   bool ready = wait_all;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h == 0 || h >= GHCI_SHIM_MAX_SYNCOBJS ||
+          !ghci_shim_syncobjs[h].used) {
+         mtx_unlock(&ghci_shim_state_lock);
+         return ghci_shim_fail(ENOENT);
+      }
+      bool sig = ghci_shim_syncobjs[h].point >= points[i] &&
+                 (points[i] > 0 || ghci_shim_syncobjs[h].signaled);
+      if (wait_all) {
+         ready &= sig;
+      } else if (sig) {
+         ready = true;
+         req->first_signaled = i;
+         break;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+
+   if (!ready)
+      return ghci_shim_fail(ETIME);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_query(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_timeline_array *req = arg;
+   const uint32_t *handles = (const uint32_t *)(uintptr_t)req->handles;
+   uint64_t *points = (uint64_t *)(uintptr_t)req->points;
+
+   mtx_lock(&ghci_shim_state_lock);
+   for (uint32_t i = 0; i < req->count_handles; i++) {
+      uint32_t h = handles[i];
+      if (h == 0 || h >= GHCI_SHIM_MAX_SYNCOBJS ||
+          !ghci_shim_syncobjs[h].used) {
+         mtx_unlock(&ghci_shim_state_lock);
+         return ghci_shim_fail(ENOENT);
+      }
+      points[i] = ghci_shim_syncobjs[h].point;
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_transfer(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_transfer *req = arg;
+
+   mtx_lock(&ghci_shim_state_lock);
+   if (req->src_handle == 0 || req->src_handle >= GHCI_SHIM_MAX_SYNCOBJS ||
+       !ghci_shim_syncobjs[req->src_handle].used ||
+       req->dst_handle == 0 || req->dst_handle >= GHCI_SHIM_MAX_SYNCOBJS ||
+       !ghci_shim_syncobjs[req->dst_handle].used) {
+      mtx_unlock(&ghci_shim_state_lock);
+      return ghci_shim_fail(ENOENT);
+   }
+   if (ghci_shim_syncobjs[req->src_handle].signaled) {
+      ghci_shim_syncobjs[req->dst_handle].signaled = true;
+      uint64_t pt = req->dst_point ? req->dst_point
+                                   : ghci_shim_syncobjs[req->src_handle].point;
+      if (pt > ghci_shim_syncobjs[req->dst_handle].point)
+         ghci_shim_syncobjs[req->dst_handle].point = pt;
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_handle_to_fd(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_handle *req = arg;
+   int sync_fd = os_create_anonymous_file(0, "ghci-shim-sync");
+   if (sync_fd < 0)
+      return ghci_shim_fail(ENOMEM);
+   req->fd = sync_fd;
+   return 0;
+}
+
+static int
+ghci_shim_syncobj_fd_to_handle(int fd, unsigned long request, void *arg)
+{
+   struct drm_syncobj_handle *req = arg;
+   struct drm_syncobj_create c = {
+      .flags = DRM_SYNCOBJ_CREATE_SIGNALED,
+   };
+   int ret = ghci_shim_syncobj_create(fd, DRM_IOCTL_SYNCOBJ_CREATE, &c);
+   if (ret)
+      return ret;
+   req->handle = c.handle;
+   return 0;
+}
+
+static int
+ghci_shim_prime_handle_to_fd(int fd, unsigned long request, void *arg)
+{
+   struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+   struct drm_prime_handle *req = arg;
+   struct shim_bo *bo = drm_shim_bo_lookup(shim_fd, req->handle);
+   if (!bo)
+      return ghci_shim_fail(ENOENT);
+   int dmabuf_fd = os_create_anonymous_file(bo->size, "ghci-shim-prime");
+   drm_shim_bo_put(bo);
+   if (dmabuf_fd < 0)
+      return ghci_shim_fail(ENOMEM);
+   req->fd = dmabuf_fd;
+   return 0;
+}
+
+static int
+ghci_shim_prime_fd_to_handle(int fd, unsigned long request, void *arg)
+{
+   struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+   struct drm_prime_handle *req = arg;
+   struct stat st;
+   uint64_t size = 4096;
+   if (fstat(req->fd, &st) == 0 && st.st_size > 0)
+      size = align64((uint64_t)st.st_size, 4096);
+
+   struct ghci_shim_bo *ghci_bo = calloc(1, sizeof(*ghci_bo));
+   if (!ghci_bo)
+      return ghci_shim_fail(ENOMEM);
+
+   int ret = drm_shim_bo_init(&ghci_bo->base, size);
+   if (ret) {
+      free(ghci_bo);
+      return ret;
+   }
+   mtx_lock(&ghci_shim_state_lock);
+   ghci_bo->gpu_addr = ghci_shim_mmu ? 0 : ghci_shim_next_addr;
+   if (!ghci_shim_mmu)
+      ghci_shim_next_addr += align64(size, 4096);
+   mtx_unlock(&ghci_shim_state_lock);
+
+   req->handle = drm_shim_bo_get_handle(shim_fd, &ghci_bo->base);
+   drm_shim_bo_put(&ghci_bo->base);
+   return 0;
+}
+
+/* GHCI driver ioctls ---------------------------------------------------- */
+
 static int
 ghci_shim_answer(struct drm_ghci_dev_query *q, const void *data, uint32_t size)
 {
@@ -150,17 +494,22 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
    case DRM_GHCI_DEV_QUERY_INFO: {
       const struct drm_ghci_dev_info info = {
          .ghci_version = GHCI_VERSION_VALUE,
-         .boot_caps = GHCI_BOOT_CAP_CP,
+         .boot_caps = GHCI_BOOT_CAP_CP |
+                      (ghci_shim_mmu ? GHCI_BOOT_CAP_HW_WALKER : 0),
          .device_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS],
          .ext_cap_feature = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE],
-         .address_mode = DRM_GHCI_ADDRESS_FLAT,
-         .protection = DRM_GHCI_PROTECTION_IOMMU,
+         .address_mode = ghci_shim_mmu ? DRM_GHCI_ADDRESS_MMU
+                                       : DRM_GHCI_ADDRESS_FLAT,
+         .protection = ghci_shim_mmu ? DRM_GHCI_PROTECTION_MMU
+                                     : DRM_GHCI_PROTECTION_IOMMU,
          .pci_vendor = 0x10ee,
          .pci_device = 0x7024,
          .caps_bytes = GHCI_CAPS_TOTAL_BYTES,
          .gclk_hz = ghci_shim_caps[GHCI_CAPS_WORD_GCLK_HZ],
          .max_chunks = 64,
          .max_chunk_dwords = 1u << 20,
+         .va_start = ghci_shim_mmu ? 0x100000ull : 0,
+         .va_end = ghci_shim_mmu ? 0x80000000ull : 0,
          .host_limit = 0x80000000ull,
       };
       return ghci_shim_answer(q, &info, sizeof(info));
@@ -186,9 +535,13 @@ ghci_shim_bo_create(int fd, unsigned long request, void *arg)
       return ghci_shim_fail(ENOMEM);
    uint64_t size = ALIGN_POT(create->size, 4096);
    drm_shim_bo_init(&bo->base, size);
-   bo->gpu_addr = ghci_shim_next_addr;
+   if (!ghci_shim_mmu) {
+      mtx_lock(&ghci_shim_state_lock);
+      bo->gpu_addr = ghci_shim_next_addr;
+      ghci_shim_next_addr += size;
+      mtx_unlock(&ghci_shim_state_lock);
+   }
    bo->flags = create->flags;
-   ghci_shim_next_addr += size;
 
    create->handle = drm_shim_bo_get_handle(shim_fd, &bo->base);
    create->gpu_addr = bo->gpu_addr;
@@ -227,27 +580,227 @@ ghci_shim_bo_info(int fd, unsigned long request, void *arg)
 }
 
 static int
+ghci_shim_bo_wait(int fd, unsigned long request, void *arg)
+{
+   struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+   struct drm_ghci_bo_wait *req = arg;
+
+   if (req->flags & ~DRM_GHCI_BO_WAIT_WRITE)
+      return ghci_shim_fail(EINVAL);
+
+   struct shim_bo *bo = drm_shim_bo_lookup(shim_fd, req->handle);
+   if (!bo)
+      return ghci_shim_fail(ENOENT);
+   drm_shim_bo_put(bo);
+   return 0;
+}
+
+static int
 ghci_shim_vm_create(int fd, unsigned long request, void *arg)
 {
    struct drm_ghci_vm_create *req = arg;
 
    if (req->flags)
       return ghci_shim_fail(EINVAL);
-   req->vm_id = ghci_shim_next_vm++;
+
+   mtx_lock(&ghci_shim_state_lock);
+   uint32_t vm_id = 0;
+   for (uint32_t i = 1; i < GHCI_SHIM_MAX_VMS; i++) {
+      if (!ghci_shim_vms[i]) {
+         ghci_shim_vms[i] = true;
+         vm_id = i;
+         break;
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+
+   if (!vm_id)
+      return ghci_shim_fail(ENOSPC);
+
+   req->vm_id = vm_id;
    return 0;
 }
 
 static int
-ghci_shim_noop(int fd, unsigned long request, void *arg)
+ghci_shim_vm_destroy(int fd, unsigned long request, void *arg)
 {
+   struct drm_ghci_vm_destroy *req = arg;
+
+   if (req->pad)
+      return ghci_shim_fail(EINVAL);
+
+   mtx_lock(&ghci_shim_state_lock);
+   if (req->vm_id == 0 || req->vm_id >= GHCI_SHIM_MAX_VMS ||
+       !ghci_shim_vms[req->vm_id]) {
+      mtx_unlock(&ghci_shim_state_lock);
+      return ghci_shim_fail(ENOENT);
+   }
+   ghci_shim_vms[req->vm_id] = false;
+   mtx_unlock(&ghci_shim_state_lock);
    return 0;
 }
 
 static int
-ghci_shim_unsupported(int fd, unsigned long request, void *arg)
+ghci_shim_vm_get_state(int fd, unsigned long request, void *arg)
 {
-   /* VM_BIND is for devices with a GPU MMU; the shim is flat. */
-   return ghci_shim_fail(EOPNOTSUPP);
+   struct drm_ghci_vm_get_state *req = arg;
+
+   mtx_lock(&ghci_shim_state_lock);
+   bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
+                ghci_shim_vms[req->vm_id];
+   mtx_unlock(&ghci_shim_state_lock);
+
+   if (!valid)
+      return ghci_shim_fail(ENOENT);
+
+   req->state = DRM_GHCI_VM_USABLE;
+   return 0;
+}
+
+static int
+ghci_shim_vm_bind(int fd, unsigned long request, void *arg)
+{
+   struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+   struct drm_ghci_vm_bind *req = arg;
+
+   if (!ghci_shim_mmu)
+      return ghci_shim_fail(EOPNOTSUPP);
+   if (req->flags & ~DRM_GHCI_VM_BIND_ASYNC)
+      return ghci_shim_fail(EINVAL);
+
+   mtx_lock(&ghci_shim_state_lock);
+   bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
+                ghci_shim_vms[req->vm_id];
+   mtx_unlock(&ghci_shim_state_lock);
+   if (!valid)
+      return ghci_shim_fail(ENOENT);
+
+   if (req->ops.count && req->ops.stride < sizeof(struct drm_ghci_vm_bind_op))
+      return ghci_shim_fail(EINVAL);
+
+   for (uint32_t i = 0; i < req->ops.count; i++) {
+      const struct drm_ghci_vm_bind_op *op =
+         (const struct drm_ghci_vm_bind_op *)((const uint8_t *)(uintptr_t)req->ops.array +
+                                               i * req->ops.stride);
+      if ((op->va & 4095) || (op->size & 4095) || !op->size)
+         return ghci_shim_fail(EINVAL);
+      if (op->op == DRM_GHCI_VM_BIND_OP_MAP) {
+         if (op->bo_offset & 4095)
+            return ghci_shim_fail(EINVAL);
+         struct shim_bo *bo = drm_shim_bo_lookup(shim_fd, op->handle);
+         if (!bo)
+            return ghci_shim_fail(ENOENT);
+         bool oob = op->bo_offset + op->size > bo->size;
+         drm_shim_bo_put(bo);
+         if (oob)
+            return ghci_shim_fail(EINVAL);
+      } else if (op->op != DRM_GHCI_VM_BIND_OP_UNMAP) {
+         return ghci_shim_fail(EINVAL);
+      }
+   }
+
+   if (req->out_syncs.count) {
+      const struct drm_ghci_sync *out =
+         (const struct drm_ghci_sync *)(uintptr_t)req->out_syncs.array;
+      ghci_shim_signal_syncs(out, req->out_syncs.count);
+   }
+
+   return 0;
+}
+
+static bool
+ghci_shim_flat_opcode_allowed(uint32_t hdr)
+{
+   uint32_t op = GHCI_HEADER_OPCODE(hdr);
+
+   switch (op) {
+   case GHCI_CMD_VM_MAP:
+   case GHCI_CMD_VM_UNMAP:
+   case GHCI_CMD_SESSION_OPEN:
+   case GHCI_CMD_SESSION_CLOSE:
+   case GHCI_CMD_BIND_SESSION:
+   case GHCI_CMD_QUERY_CAPS:
+   case GHCI_CMD_FENCE:
+   case GHCI_CMD_WAIT_FENCE:
+   case GHCI_CMD_DISP_SET:
+   case GHCI_CMD_FLIP:
+      return false;
+   case GHCI_CMD_WRITE_TIMESTAMP:
+      return !(GHCI_HEADER_FLAGS(hdr) & 1u);
+   default:
+      return true;
+   }
+}
+
+static int
+ghci_shim_submit(int fd, unsigned long request, void *arg)
+{
+   struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+   struct drm_ghci_submit *req = arg;
+
+   if (req->flags)
+      return ghci_shim_fail(EINVAL);
+
+   mtx_lock(&ghci_shim_state_lock);
+   bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
+                ghci_shim_vms[req->vm_id];
+   mtx_unlock(&ghci_shim_state_lock);
+   if (!valid)
+      return ghci_shim_fail(ENOENT);
+
+   if (req->chunks.count &&
+       req->chunks.stride < sizeof(struct drm_ghci_submit_chunk))
+      return ghci_shim_fail(EINVAL);
+   if (req->bos.count && req->bos.stride < sizeof(struct drm_ghci_submit_bo))
+      return ghci_shim_fail(EINVAL);
+
+   for (uint32_t i = 0; i < req->chunks.count; i++) {
+      const struct drm_ghci_submit_chunk *ch =
+         (const struct drm_ghci_submit_chunk *)((const uint8_t *)(uintptr_t)req->chunks.array +
+                                                i * req->chunks.stride);
+      if (ch->flags || !ch->dwords)
+         return ghci_shim_fail(EINVAL);
+
+      if (ghci_shim_mmu) {
+         if ((ch->addr & 63) || ch->addr < 0x100000ull ||
+             ch->addr + (uint64_t)ch->dwords * 4 > 0x80000000ull)
+            return ghci_shim_fail(EINVAL);
+      } else {
+         const uint32_t *pkts = (const uint32_t *)(uintptr_t)ch->addr;
+         if (!pkts)
+            return ghci_shim_fail(EFAULT);
+         uint32_t pos = 0;
+         while (pos < ch->dwords) {
+            uint32_t hdr = pkts[pos];
+            uint32_t len = GHCI_HEADER_DWORDS(hdr);
+            if (!len || len > ch->dwords - pos)
+               return ghci_shim_fail(EINVAL);
+            if (!ghci_shim_flat_opcode_allowed(hdr))
+               return ghci_shim_fail(EPERM);
+            pos += len;
+         }
+      }
+   }
+
+   for (uint32_t i = 0; i < req->bos.count; i++) {
+      const struct drm_ghci_submit_bo *bo_ref =
+         (const struct drm_ghci_submit_bo *)((const uint8_t *)(uintptr_t)req->bos.array +
+                                             i * req->bos.stride);
+      if (bo_ref->flags & ~(DRM_GHCI_SUBMIT_BO_READ | DRM_GHCI_SUBMIT_BO_WRITE))
+         return ghci_shim_fail(EINVAL);
+      struct shim_bo *bo = drm_shim_bo_lookup(shim_fd, bo_ref->handle);
+      if (!bo)
+         return ghci_shim_fail(ENOENT);
+      drm_shim_bo_put(bo);
+   }
+
+   if (req->out_syncs.count) {
+      const struct drm_ghci_sync *out =
+         (const struct drm_ghci_sync *)(uintptr_t)req->out_syncs.array;
+      ghci_shim_signal_syncs(out, req->out_syncs.count);
+   }
+
+   return 0;
 }
 
 static ioctl_fn_t ghci_shim_ioctls[] = {
@@ -256,17 +809,38 @@ static ioctl_fn_t ghci_shim_ioctls[] = {
    [DRM_GHCI_BO_MMAP_OFFSET] = ghci_shim_bo_mmap_offset,
    [DRM_GHCI_BO_INFO] = ghci_shim_bo_info,
    [DRM_GHCI_VM_CREATE] = ghci_shim_vm_create,
-   [DRM_GHCI_VM_DESTROY] = ghci_shim_noop,
-   [DRM_GHCI_VM_BIND] = ghci_shim_unsupported,
-   [DRM_GHCI_SUBMIT] = ghci_shim_noop,
-   [DRM_GHCI_VM_GET_STATE] = ghci_shim_noop,
-   [DRM_GHCI_BO_WAIT] = ghci_shim_noop,
+   [DRM_GHCI_VM_DESTROY] = ghci_shim_vm_destroy,
+   [DRM_GHCI_VM_BIND] = ghci_shim_vm_bind,
+   [DRM_GHCI_SUBMIT] = ghci_shim_submit,
+   [DRM_GHCI_VM_GET_STATE] = ghci_shim_vm_get_state,
+   [DRM_GHCI_BO_WAIT] = ghci_shim_bo_wait,
 };
 
 void
 drm_shim_driver_init(void)
 {
+   mtx_init(&ghci_shim_state_lock, mtx_plain);
    ghci_shim_load_caps();
+
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_CREATE)] = ghci_shim_syncobj_create;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY)] = ghci_shim_syncobj_destroy;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD)] =
+      ghci_shim_syncobj_handle_to_fd;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE)] =
+      ghci_shim_syncobj_fd_to_handle;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_WAIT)] = ghci_shim_syncobj_wait;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_TRANSFER)] = ghci_shim_syncobj_transfer;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_RESET)] = ghci_shim_syncobj_reset;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_SIGNAL)] = ghci_shim_syncobj_signal;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL)] =
+      ghci_shim_syncobj_timeline_signal;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT)] =
+      ghci_shim_syncobj_timeline_wait;
+   core_ioctls[_IOC_NR(DRM_IOCTL_SYNCOBJ_QUERY)] = ghci_shim_syncobj_query;
+   core_ioctls[_IOC_NR(DRM_IOCTL_PRIME_HANDLE_TO_FD)] =
+      ghci_shim_prime_handle_to_fd;
+   core_ioctls[_IOC_NR(DRM_IOCTL_PRIME_FD_TO_HANDLE)] =
+      ghci_shim_prime_fd_to_handle;
 
    shim_device.driver_name = DRM_GHCI_DRIVER_NAME;
    shim_device.driver_ioctls = ghci_shim_ioctls;

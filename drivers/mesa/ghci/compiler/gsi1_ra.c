@@ -76,11 +76,18 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
       struct gsi1_instr *in = gsi1_instr_at(p, i);
       if (in->form == GSI1_FORM_LABEL)
          continue;
-      if (gsi1_is_value(in->dst))
-         touch(&ranges[in->dst - GSI1_VALUE_BASE], i, true);
-      for (unsigned s = 0; s < 3; s++)
-         if (gsi1_is_value(in->srcs[s]))
-            touch(&ranges[in->srcs[s] - GSI1_VALUE_BASE], i, false);
+      if (gsi1_is_value(in->dst)) {
+         unsigned cnt = in->dst_regs ? in->dst_regs : 1;
+         for (unsigned k = 0; k < cnt; k++)
+            touch(&ranges[(in->dst - GSI1_VALUE_BASE) + k], i, true);
+      }
+      for (unsigned s = 0; s < 3; s++) {
+         if (gsi1_is_value(in->srcs[s])) {
+            unsigned cnt = (s == 0 && in->src0_regs) ? in->src0_regs : 1;
+            for (unsigned k = 0; k < cnt; k++)
+               touch(&ranges[(in->srcs[s] - GSI1_VALUE_BASE) + k], i, false);
+         }
+      }
    }
 
    /* Registers filled before the start are live from it. */
@@ -119,11 +126,24 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
       }
    }
 
-   /* First fit, by start. */
+   /* First fit, by start (allocating tuple heads with their members). */
+   unsigned nheads = util_dynarray_num_elements(&p->tuple_head, uint32_t);
    unsigned n = 0;
-   for (unsigned v = 0; v < nv; v++)
-      if (ranges[v].first >= 0 || ranges[v].last >= 0)
+   for (unsigned v = 0; v < nv; v++) {
+      if (v < nheads &&
+          *util_dynarray_element(&p->tuple_head, uint32_t, v) != GSI1_NONE)
+         continue;
+      uint8_t len = v < nheads
+                       ? *util_dynarray_element(&p->tuple_len, uint8_t, v)
+                       : 1;
+      bool used_any = false;
+      for (unsigned k = 0; k < len && v + k < nv; k++) {
+         if (ranges[v + k].first >= 0 || ranges[v + k].last >= 0)
+            used_any = true;
+      }
+      if (used_any)
          order[n++] = v;
+   }
    for (unsigned i = 1; i < n; i++) {
       unsigned v = order[i], j = i;
       while (j > 0 && ranges[order[j - 1]].first > ranges[v].first) {
@@ -134,28 +154,48 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
    }
 
    for (unsigned i = 0; i < n; i++) {
-      struct range *r = &ranges[order[i]];
+      unsigned v = order[i];
+      struct range *r = &ranges[v];
       if (r->reg >= 0) {
          used = MAX2(used, (unsigned)r->reg + 1);
          continue;
       }
-      uint64_t busy = 0;
-      for (unsigned j = 0; j < n; j++) {
-         const struct range *o = &ranges[order[j]];
-         if (o != r && o->reg >= 0 && overlaps(r, o))
-            busy |= 1ull << o->reg;
+      uint8_t len = v < nheads
+                       ? *util_dynarray_element(&p->tuple_len, uint8_t, v)
+                       : 1;
+      if (len == 0)
+         len = 1;
+      if (len > max_regs)
+         goto fail;
+
+      uint64_t busy[4] = { 0 };
+      for (unsigned c = 0; c < len; c++) {
+         const struct range *rc = &ranges[v + c];
+         for (unsigned j = 0; j < nv; j++) {
+            const struct range *o = &ranges[j];
+            if (o->reg >= 0 && overlaps(rc, o))
+               busy[c] |= 1ull << o->reg;
+         }
       }
       int reg = -1;
-      for (unsigned k = 0; k < max_regs; k++) {
-         if (!(busy & (1ull << k))) {
+      for (unsigned k = 0; k <= max_regs - len; k++) {
+         bool ok = true;
+         for (unsigned c = 0; c < len; c++) {
+            if (busy[c] & (1ull << (k + c))) {
+               ok = false;
+               break;
+            }
+         }
+         if (ok) {
             reg = k;
             break;
          }
       }
       if (reg < 0)
          goto fail;
-      r->reg = reg;
-      used = MAX2(used, (unsigned)reg + 1);
+      for (unsigned c = 0; c < len; c++)
+         ranges[v + c].reg = reg + c;
+      used = MAX2(used, (unsigned)reg + len);
    }
 
    for (unsigned i = 0; i < ni; i++) {

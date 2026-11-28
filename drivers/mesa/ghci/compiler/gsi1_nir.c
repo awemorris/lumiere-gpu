@@ -23,6 +23,7 @@
 
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
+#include "compiler/nir/nir_deref.h"
 #include "compiler/spirv/nir_spirv.h"
 
 static const nir_shader_compiler_options gsi1_options = {
@@ -90,10 +91,7 @@ gsi1_spirv_options(struct spirv_to_nir_options *o)
 
 /* Constant-bank bytes: push constants, then the set base addresses. */
 #define GSI1_SET_BASE_BYTES 96u
-
-struct descriptor_state {
-   const struct gsi1_compile_options *options;
-};
+#define GSI1_DYN_OFFSET_BASE_BYTES 160u
 
 static uint32_t
 binding_offset(const struct gsi1_compile_options *o, unsigned set,
@@ -102,6 +100,67 @@ binding_offset(const struct gsi1_compile_options *o, unsigned set,
    if (o->binding_offset)
       return o->binding_offset(o->binding_offset_data, set, binding);
    return binding * 16;
+}
+
+static bool
+find_resource_index(nir_def *def, unsigned *set_out, unsigned *binding_out)
+{
+   while (def && nir_def_instr(def)->type == nir_instr_type_intrinsic) {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(nir_def_instr(def));
+      if (intr->intrinsic == nir_intrinsic_vulkan_resource_index) {
+         *set_out = nir_intrinsic_desc_set(intr);
+         *binding_out = nir_intrinsic_binding(intr);
+         return true;
+      }
+      if (intr->intrinsic == nir_intrinsic_vulkan_resource_reindex) {
+         def = intr->src[0].ssa;
+         continue;
+      }
+      break;
+   }
+   return false;
+}
+
+static bool
+lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   const struct gsi1_compile_options *o = data;
+   nir_def *res;
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_vulkan_descriptor: {
+      /* The buffer's address, the first word of its descriptor. */
+      res = nir_load_global(b, 1, 32, intr->src[0].ssa, .align_mul = 4);
+      unsigned set = 0, binding = 0;
+      if (o->dynamic_offset_index &&
+          find_resource_index(intr->src[0].ssa, &set, &binding)) {
+         int dyn_idx = o->dynamic_offset_index(o->slot_data, set, binding);
+         if (dyn_idx >= 0) {
+            uint32_t dyn_base = o->dynamic_offset_const_bytes
+                                   ? o->dynamic_offset_const_bytes
+                                   : GSI1_DYN_OFFSET_BASE_BYTES;
+            nir_def *dyn_off =
+               nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0),
+                                      .base = dyn_base + 4u * dyn_idx,
+                                      .range = 4);
+            res = nir_iadd(b, res, dyn_off);
+         }
+      }
+      break;
+   }
+   case nir_intrinsic_get_ssbo_size:
+      /* GhciBufferDescriptor.size_bytes is at byte offset 8. */
+      res = nir_load_global(b, 1, 32, nir_iadd_imm(b, intr->src[0].ssa, 8),
+                            .align_mul = 4);
+      break;
+   default:
+      return false;
+   }
+
+   nir_def_replace(&intr->def, res);
+   return true;
 }
 
 static bool
@@ -116,9 +175,11 @@ lower_descriptor(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    case nir_intrinsic_vulkan_resource_index: {
       unsigned set = nir_intrinsic_desc_set(intr);
       unsigned binding = nir_intrinsic_binding(intr);
+      uint32_t set_base = o->set_base_const_bytes ? o->set_base_const_bytes
+                                                  : GSI1_SET_BASE_BYTES;
       nir_def *base =
          nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0),
-                                .base = GSI1_SET_BASE_BYTES + 8 * set,
+                                .base = set_base + 8 * set,
                                 .range = 4);
       res = nir_iadd(b, base,
                      nir_iadd_imm(b, nir_imul_imm(b, intr->src[0].ssa, 16),
@@ -129,16 +190,83 @@ lower_descriptor(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       res = nir_iadd(b, intr->src[0].ssa,
                      nir_imul_imm(b, intr->src[1].ssa, 16));
       break;
-   case nir_intrinsic_load_vulkan_descriptor:
-      /* The buffer's address, the first word of its descriptor. */
-      res = nir_load_global(b, 1, 32, intr->src[0].ssa, .align_mul = 4);
-      break;
    default:
       return false;
    }
 
    nir_def_replace(&intr->def, res);
    return true;
+}
+
+static bool
+resolve_tex_deref(nir_deref_instr *deref, unsigned *set_out,
+                  unsigned *binding_out, unsigned *arr_out)
+{
+   nir_deref_path path;
+   nir_deref_path_init(&path, deref, NULL);
+
+   bool ok = false;
+   if (path.path[0] && path.path[0]->deref_type == nir_deref_type_var &&
+       path.path[0]->var) {
+      *set_out = path.path[0]->var->data.descriptor_set;
+      *binding_out = path.path[0]->var->data.binding;
+      *arr_out = 0;
+      if (path.path[1] && path.path[1]->deref_type == nir_deref_type_array &&
+          nir_src_is_const(path.path[1]->arr.index)) {
+         *arr_out = nir_src_as_uint(path.path[1]->arr.index);
+      }
+      ok = true;
+   }
+
+   nir_deref_path_finish(&path);
+   return ok;
+}
+
+static bool
+lower_tex_derefs(nir_builder *b, nir_tex_instr *tex, void *data)
+{
+   const struct gsi1_compile_options *o = data;
+   bool progress = false;
+
+   int tex_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+   if (tex_src_idx >= 0) {
+      nir_deref_instr *deref = nir_src_as_deref(tex->src[tex_src_idx].src);
+      unsigned set = 0, binding = 0, arr = 0;
+      if (deref && resolve_tex_deref(deref, &set, &binding, &arr)) {
+         int slot = o->tex_slot
+                       ? o->tex_slot(o->slot_data, set, binding, arr)
+                       : (int)(binding + arr);
+         if (slot >= 0)
+            tex->texture_index = (unsigned)slot;
+      }
+      nir_tex_instr_remove_src(tex, tex_src_idx);
+      progress = true;
+   }
+
+   int samp_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref);
+   if (samp_src_idx >= 0) {
+      nir_deref_instr *deref = nir_src_as_deref(tex->src[samp_src_idx].src);
+      unsigned set = 0, binding = 0, arr = 0;
+      if (deref && resolve_tex_deref(deref, &set, &binding, &arr)) {
+         int slot = o->sampler_slot
+                       ? o->sampler_slot(o->slot_data, set, binding, arr)
+                       : (int)(binding + arr);
+         if (slot >= 0)
+            tex->sampler_index = (unsigned)slot;
+      }
+      nir_tex_instr_remove_src(tex, samp_src_idx);
+      progress = true;
+   }
+
+   return progress;
+}
+
+static bool
+lower_tex_derefs_instr(nir_builder *b, nir_instr *instr, void *data)
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+   return lower_tex_derefs(b, nir_instr_as_tex(instr), data);
 }
 
 static unsigned
@@ -221,9 +349,25 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    };
    NIR_PASS(_, nir, nir_lower_compute_system_values, &csv);
 
+   /* Textures. */
+   const nir_lower_tex_options tex_opts = {
+      .lower_txp = ~0u,
+      .lower_txp_array = true,
+      .lower_1d = true,
+      .lower_rect = true,
+      .lower_txd = true,
+      .lower_txs_lod = true,
+      .lower_txs_cube_array = true,
+   };
+   NIR_PASS(_, nir, nir_lower_tex, &tex_opts);
+   NIR_PASS(_, nir, nir_shader_instructions_pass, lower_tex_derefs_instr,
+            nir_metadata_control_flow, (void *)o);
+
    /* Memory. */
    NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_mem_shared,
             glsl_get_natural_size_align_bytes);
+   NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_descriptor_loads,
+            nir_metadata_control_flow, (void *)o);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_descriptor,
             nir_metadata_control_flow, (void *)o);
    NIR_PASS(_, nir, nir_lower_explicit_io,

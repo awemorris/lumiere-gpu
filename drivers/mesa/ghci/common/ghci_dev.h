@@ -72,12 +72,31 @@ struct ghci_bo {
 
 int ghci_bo_create(struct ghci_dev *dev, uint64_t size, uint32_t flags,
                    struct ghci_bo *bo);
+int ghci_bo_info(struct ghci_dev *dev, uint32_t handle,
+                 struct drm_ghci_bo_info *info);
+int ghci_bo_wait(struct ghci_dev *dev, uint32_t handle, uint32_t flags,
+                 int64_t timeout_ns);
+int ghci_bo_import_fd(struct ghci_dev *dev, int prime_fd, struct ghci_bo *bo);
+int ghci_bo_export_fd(struct ghci_dev *dev, const struct ghci_bo *bo,
+                      uint32_t flags, int *prime_fd);
 int ghci_bo_map(struct ghci_dev *dev, struct ghci_bo *bo);
 void ghci_bo_unmap(struct ghci_bo *bo);
 int ghci_bo_close(struct ghci_dev *dev, struct ghci_bo *bo);
 
 int ghci_vm_create(struct ghci_dev *dev, uint32_t *vm_id);
 int ghci_vm_destroy(struct ghci_dev *dev, uint32_t vm_id);
+int ghci_vm_get_state(struct ghci_dev *dev, uint32_t vm_id, uint32_t *state);
+int ghci_vm_bind(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,
+                 const struct drm_ghci_vm_bind_op *ops, uint32_t op_count,
+                 const struct drm_ghci_sync *in_syncs, uint32_t in_sync_count,
+                 const struct drm_ghci_sync *out_syncs,
+                 uint32_t out_sync_count);
+int ghci_submit(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,
+                const struct drm_ghci_submit_chunk *chunks,
+                uint32_t chunk_count, const struct drm_ghci_submit_bo *bos,
+                uint32_t bo_count, const struct drm_ghci_sync *in_syncs,
+                uint32_t in_sync_count, const struct drm_ghci_sync *out_syncs,
+                uint32_t out_sync_count);
 
 #ifdef __cplusplus
 }

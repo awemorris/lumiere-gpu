@@ -48,7 +48,8 @@ DEFINE_DRM_GEM_FOPS(ghci_fops);
 
 static const struct drm_driver ghci_drm_driver = {
 	.driver_features = DRIVER_GEM | DRIVER_RENDER | DRIVER_SYNCOBJ |
-			   DRIVER_SYNCOBJ_TIMELINE,
+			   DRIVER_SYNCOBJ_TIMELINE | DRIVER_MODESET |
+			   DRIVER_ATOMIC,
 	.open = ghci_file_open,
 	.postclose = ghci_file_close,
 	.ioctls = ghci_ioctls,
@@ -141,13 +142,34 @@ static int ghci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret)
 		return ret;
 
+	ret = ghci_vm_init_dev(gdev);
+	if (ret)
+		goto err_hw;
+
+	ret = ghci_sched_init(gdev);
+	if (ret)
+		goto err_hw;
+
+	ret = ghci_disp_init(gdev);
+	if (ret)
+		goto err_sched;
+
+	if (!gdev->has_display)
+		gdev->drm.driver_features &= ~(DRIVER_MODESET | DRIVER_ATOMIC);
+
 	ret = drm_dev_register(&gdev->drm, 0);
-	if (ret) {
-		ghci_hw_fini(gdev);
-		return ret;
-	}
+	if (ret)
+		goto err_disp;
 
 	return 0;
+
+err_disp:
+	ghci_disp_fini(gdev);
+err_sched:
+	ghci_sched_fini(gdev);
+err_hw:
+	ghci_hw_fini(gdev);
+	return ret;
 }
 
 static void ghci_remove(struct pci_dev *pdev)
@@ -155,6 +177,8 @@ static void ghci_remove(struct pci_dev *pdev)
 	struct ghci_device *gdev = pci_get_drvdata(pdev);
 
 	drm_dev_unplug(&gdev->drm);
+	ghci_disp_fini(gdev);
+	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);
 }
 
@@ -162,8 +186,12 @@ static void ghci_shutdown(struct pci_dev *pdev)
 {
 	struct ghci_device *gdev = pci_get_drvdata(pdev);
 
-	if (gdev)
-		ghci_hw_fini(gdev);
+	if (!gdev)
+		return;
+
+	ghci_disp_fini(gdev);
+	ghci_sched_fini(gdev);
+	ghci_hw_fini(gdev);
 }
 
 /* ATG1 reference board. */
