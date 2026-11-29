@@ -333,6 +333,13 @@ extern "C" {
 #define GHCI_EXT_FMT_BC5 (1u << 4)
 #define GHCI_EXT_FMT_BC6H (1u << 5)
 #define GHCI_EXT_FMT_BC7 (1u << 6)
+#define GHCI_EXT_FMT_ETC2 (1u << 7)
+#define GHCI_EXT_FMT_ASTC (1u << 8)
+#define GHCI_EXT_FMT_SRGB (1u << 9)
+#define GHCI_EXT_FMT_FFILT_FP16 (1u << 10)
+#define GHCI_EXT_FMT_FFILT_FP32 (1u << 11)
+#define GHCI_EXT_FMT_MAX_COLOR_ATTACHMENTS_SHIFT 12u
+#define GHCI_EXT_FMT_MAX_COLOR_ATTACHMENTS_MASK  (0xFu << 12)
 #define GHCI_EXT_FMT_TU_BILINEAR (1u << 16)
 #define GHCI_EXT_FMT_BLT_BLEND   (1u << 17)
 #define GHCI_EXT_FMT_BLT_TILE    (1u << 18)

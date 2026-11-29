@@ -15,6 +15,8 @@
 #ifndef GHCI_FRAME_H
 #define GHCI_FRAME_H
 
+#include <stdint.h>
+
 /* dword2 of a class V packet, and the flags word of a staged command. */
 #define GHCI_V_REPLY 0x1u	/* the sender wants a reply (the driver writes it) */
 #define GHCI_V_RESULT 0x2u	/* dword3 is the address of the packet's result record */
@@ -41,13 +43,13 @@
 #define GHCI_GPU_OP_VM_MAP 0x10110u
 #define GHCI_GPU_OP_VM_UNMAP 0x10111u
 
-/* VM_MAP / VM_UNMAP flags (docs/ghci.md section 11.2). */
-#define GHCI_VM_FLAG_READ       (1u << 0)
-#define GHCI_VM_FLAG_WRITE      (1u << 1)
-#define GHCI_VM_FLAG_EXEC       (1u << 2)
-#define GHCI_VM_FLAG_COHERENT   (1u << 3)
-#define GHCI_VM_FLAG_WC         (1u << 4)
-#define GHCI_VM_FLAG_LOCAL      (1u << 5)
+/* Legacy pre-1.0 VM_MAP / VM_UNMAP flags (renamed to avoid collision with ghci_cmd.h GHCI_VM_FLAG_*). */
+#define GHCI_LEGACY_VM_FLAG_READ       (1u << 0)
+#define GHCI_LEGACY_VM_FLAG_WRITE      (1u << 1)
+#define GHCI_LEGACY_VM_FLAG_EXEC       (1u << 2)
+#define GHCI_LEGACY_VM_FLAG_COHERENT   (1u << 3)
+#define GHCI_LEGACY_VM_FLAG_WC         (1u << 4)
+#define GHCI_LEGACY_VM_FLAG_LOCAL      (1u << 5)
 
 /* SESSION_OPEN flags and BUFFER_GRANT access (docs/ghci.md section 11.6). */
 #define GHCI_SESSION_PROTECTED 0x1u

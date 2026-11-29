@@ -494,9 +494,11 @@ endfunction
 /*
  * atg_fmt_feat_caps: the per-format capability word as reported in
  * CMD_QUERY_CAPS Word 32 + id.  BLIT_SRC / BLIT_DST (OPTIMAL [6]/[7],
- * LINEAR [15]/[16]) mean that CMD_BLIT / CMD_COPY_* executed by the BLT unit
- * can read / write the format, so they are 0 when the configuration has no
- * BLT (DEVICE_CAPS[29] CAP_BLT == 0; ghci.md 3.2.5, review item W11).
+ * LINEAR [15]/[16]) govern format-converting CMD_BLIT executed by the BLT
+ * unit, so they are 0 when the configuration has no BLT (DEVICE_CAPS[29]
+ * CAP_BLT == 0; ghci.md 3.2.5).  Raw element/block copies (CMD_COPY_IMAGE,
+ * CMD_COPY_BUFFER_TO_IMAGE, CMD_COPY_IMAGE_TO_BUFFER) are governed by the
+ * COPY capability (CAP_BLT == 1 and layout support), not by BLIT_SRC/BLIT_DST.
  * Shader-based blits are governed by SAMPLED and COLOR_ATTACHMENT.
  */
 function [22:0] atg_fmt_feat_caps;

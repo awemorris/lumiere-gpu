@@ -59,7 +59,7 @@ extern "C" {
 #define GHCI_CAP_WORD_DEVICE_VERSION    11u
 #define GHCI_CAP_WORD_MEM_CACHE_CFG     12u
 #define GHCI_CAP_WORD_PROT_CAPS         13u
-/* Word 14 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAP_WORD_SESSION_LIMITS    14u
 #define GHCI_CAP_WORD_FMT_LIMITS        15u
 #define GHCI_CAP_WORD_FMT_FIRST_REG     16u
 #define GHCI_CAP_WORD_FMT_COUNT         17u
@@ -93,7 +93,7 @@ extern "C" {
 #define GHCI_CAPS_DEVICE_VERSION        GHCI_CAP_WORD_DEVICE_VERSION
 #define GHCI_CAPS_MEM_CACHE_CFG         GHCI_CAP_WORD_MEM_CACHE_CFG
 #define GHCI_CAPS_PROT_CAPS             GHCI_CAP_WORD_PROT_CAPS
-/* Word 14 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAPS_SESSION_LIMITS        GHCI_CAP_WORD_SESSION_LIMITS
 #define GHCI_CAPS_FMT_LIMITS            GHCI_CAP_WORD_FMT_LIMITS
 #define GHCI_CAPS_FMT_FIRST_REG         GHCI_CAP_WORD_FMT_FIRST_REG
 #define GHCI_CAPS_FMT_COUNT_REG         GHCI_CAP_WORD_FMT_COUNT
@@ -228,7 +228,7 @@ extern "C" {
 #define GHCI_CAPS_WORD_DEVICE_VERSION   GHCI_CAP_WORD_DEVICE_VERSION
 #define GHCI_CAPS_WORD_MEM_CACHE_CFG    GHCI_CAP_WORD_MEM_CACHE_CFG
 #define GHCI_CAPS_WORD_PROT_CAPS        GHCI_CAP_WORD_PROT_CAPS
-/* Word 14 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAPS_WORD_SESSION_LIMITS   GHCI_CAP_WORD_SESSION_LIMITS
 #define GHCI_CAPS_WORD_FMT_LIMITS       GHCI_CAP_WORD_FMT_LIMITS
 #define GHCI_CAPS_WORD_FMT_FIRST_REG    GHCI_CAP_WORD_FMT_FIRST_REG
 #define GHCI_CAPS_WORD_FMT_COUNT_REG    GHCI_CAP_WORD_FMT_COUNT
@@ -372,6 +372,32 @@ extern "C" {
 #define GHCI_COMPARE_GEQUAL             6u
 #define GHCI_COMPARE_ALWAYS             7u
 
+#define GHCI_LOGIC_OP_CLEAR             0u
+#define GHCI_LOGIC_OP_AND               1u
+#define GHCI_LOGIC_OP_AND_REVERSE       2u
+#define GHCI_LOGIC_OP_COPY              3u
+#define GHCI_LOGIC_OP_AND_INVERTED      4u
+#define GHCI_LOGIC_OP_NO_OP             5u
+#define GHCI_LOGIC_OP_XOR               6u
+#define GHCI_LOGIC_OP_OR                7u
+#define GHCI_LOGIC_OP_NOR               8u
+#define GHCI_LOGIC_OP_EQUIV             9u
+#define GHCI_LOGIC_OP_INVERT            10u
+#define GHCI_LOGIC_OP_OR_REVERSE        11u
+#define GHCI_LOGIC_OP_COPY_INVERTED     12u
+#define GHCI_LOGIC_OP_OR_INVERTED       13u
+#define GHCI_LOGIC_OP_NAND              14u
+#define GHCI_LOGIC_OP_SET               15u
+
+#define GHCI_STENCIL_OP_KEEP            0u
+#define GHCI_STENCIL_OP_ZERO            1u
+#define GHCI_STENCIL_OP_REPLACE         2u
+#define GHCI_STENCIL_OP_INCR_CLAMP      3u
+#define GHCI_STENCIL_OP_DECR_CLAMP      4u
+#define GHCI_STENCIL_OP_INVERT          5u
+#define GHCI_STENCIL_OP_INCR_WRAP       6u
+#define GHCI_STENCIL_OP_DECR_WRAP       7u
+
 #define GHCI_BLEND_OP_ADD               0u
 #define GHCI_BLEND_OP_SUBTRACT          1u
 #define GHCI_BLEND_OP_REVERSE_SUBTRACT  2u
@@ -414,6 +440,8 @@ extern "C" {
 	 (((uint32_t)(binding) & 0x0Fu) << 8) | \
 	 (((uint32_t)(rate) & 0x01u) << 12) | \
 	 (((uint32_t)(offset) & 0x7FFFFu) << 13))
+#define GHCI_MAKE_VERTEX_ATTR(fmt, binding, rate, offset) \
+	GHCI_VERTEX_ATTR_PACK(fmt, binding, rate, offset)
 
 /*
  * ============================================================================
@@ -604,6 +632,20 @@ typedef struct GhciCmdBindPipeline {
 	uint32_t pso_gpu_va_hi;
 } GhciCmdBindPipeline;
 
+/* CMD_BIND_VERTEX_BUFFERS (0x21): 2 + 4 * binding_count dwords */
+typedef struct GhciVertexBufferBinding {
+	uint32_t buffer_va_lo;          /* 64-bit GPU VA [31:0] */
+	uint32_t buffer_va_hi;          /* 64-bit GPU VA [63:32] */
+	uint32_t size_bytes;            /* Buffer size in bytes */
+	uint32_t stride_bytes;          /* 0..4095, or GHCI_STRIDE_FROM_PSO (0xFFFFFFFF) for bindings 0..3 */
+} GhciVertexBufferBinding;
+
+typedef struct GhciCmdBindVertexBuffers {
+	uint32_t header;                /* GHCI_CMD_BIND_VERTEX_BUFFERS, dwords = 2 + 4 * binding_count */
+	uint32_t binding_range;         /* [15:0] first_binding, [31:16] binding_count */
+	/* Followed by binding_count GhciVertexBufferBinding entries */
+} GhciCmdBindVertexBuffers;
+
 /* CMD_BIND_INDEX_BUFFER (0x22): 4 dwords */
 typedef struct GhciCmdBindIndexBuffer {
 	uint32_t header;                /* GHCI_CMD_BIND_INDEX_BUFFER, size = 4 */
@@ -758,6 +800,16 @@ typedef struct GhciCmdDispatch {
 	uint32_t group_count_y;
 	uint32_t group_count_z;
 } GhciCmdDispatch;
+
+/* CMD_DISPATCH_INDIRECT (0x2E): 6 dwords */
+typedef struct GhciCmdDispatchIndirect {
+	uint32_t header;                /* GHCI_CMD_DISPATCH_INDIRECT, dwords = 6 */
+	uint32_t buffer_va_lo;          /* GPU VA of { uint32_t x, y, z; } [31:0] */
+	uint32_t buffer_va_hi;          /* GPU VA [63:32] */
+	uint32_t offset_bytes;          /* Byte offset into buffer (4-byte aligned) */
+	uint32_t reserved0;             /* Must be 0 */
+	uint32_t reserved1;             /* Must be 0 */
+} GhciCmdDispatchIndirect;
 
 /* CMD_BARRIER (0x31): 4 dwords */
 #define GHCI_STAGE_VF                   (1u << 0)
@@ -1034,12 +1086,12 @@ typedef struct GhciCmdQueryCaps {
  * ============================================================================
  */
 typedef struct GhciBufferDescriptor {
-	uint32_t base_address_lo;       /* 64-bit GPU VA base [31:0] */
-	uint32_t base_address_hi;       /* 64-bit GPU VA base [63:32] */
-	uint32_t size_bytes;            /* Buffer size in bytes */
-	uint16_t stride_bytes;          /* Element stride for texel buffer; 0 for raw/uniform */
-	uint8_t  format;                /* GhciFormat ID for texel buffer; 0 for storage/uniform */
-	uint8_t  flags;                 /* [0] ReadOnly, [1] Coherent */
+	uint32_t base_address_lo;       /* 0x00: 64-bit GPU VA base [31:0] (forms 64-bit base_address with base_address_hi) */
+	uint32_t base_address_hi;       /* 0x04: 64-bit GPU VA base [63:32] */
+	uint32_t size_bytes;            /* 0x08: Buffer size in bytes */
+	uint16_t stride_bytes;          /* 0x0C: Element stride for texel buffer; 0 for raw/uniform */
+	uint8_t  format;                /* 0x0E: GhciFormat ID for texel buffer; 0 for storage/uniform */
+	uint8_t  flags;                 /* 0x0F: [0] ReadOnly, [1] Coherent */
 } GhciBufferDescriptor;
 
 /*
@@ -1067,7 +1119,7 @@ typedef struct GhciColorAttachmentDesc {
 typedef struct GhciDepthStencilAttachmentDesc {
 	uint64_t depth_stencil_va;      /* 0x00: Depth/stencil GPU virtual address of subresource slice */
 	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (64-byte aligned, linear layout) */
-	uint8_t  format;                /* 0x0C: Depth/stencil GhciFormat (D16=0x70, D32F=0x72, D24S8=0x74) */
+	uint8_t  format;                /* 0x0C: Depth/stencil GhciFormat (D16=0x70, X8D24=0x71, D32F=0x72, S8=0x73, D24S8=0x74, D32FS8=0x75) */
 	uint8_t  ops;                   /* 0x0D: [1:0] DepthLoad, [3:2] DepthStore, [5:4] StencilLoad, [7:6] StencilStore */
 	uint8_t  mip_level;             /* 0x0E: Reserved (must be 0) */
 	uint8_t  base_array_layer;      /* 0x0F: Reserved (must be 0) */
@@ -1346,11 +1398,11 @@ typedef struct GhciDisplayState {
 	GhciDisplayModeDesc active_mode;/* 0x40..0x7F: Embedded 64-byte GhciDisplayModeDesc */
 } GhciDisplayState;
 
-/* CMD_DISP_QUERY_MODES (0x55) output header (16 bytes, followed by GhciDisplayModeDesc[]) */
+/* CMD_DISP_QUERY_MODES (0x55) output header (64 bytes, followed by 64B-aligned GhciDisplayModeDesc[]) */
 typedef struct GhciDisplayModesHeader {
 	uint32_t total_modes;           /* Total fixed modes supported by display */
 	uint32_t returned_modes;        /* Number of GhciDisplayModeDesc records written */
-	uint32_t reserved[2];           /* 0 */
+	uint32_t reserved[14];          /* 0 (padded to 64 bytes for 64B descriptor alignment) */
 } GhciDisplayModesHeader;
 
 /* Display Event Ring Record (32 bytes, 32-byte aligned) */
@@ -1367,6 +1419,7 @@ typedef struct GhciDisplayModesHeader {
 #define GHCI_DISP_ERR_SCANOUT_READ      1u
 #define GHCI_DISP_ERR_FLIP_RECORD_WRITE 2u
 #define GHCI_DISP_ERR_COMP_WRITE        3u
+#define GHCI_DISP_ERR_OUTPUT_WRITE      4u
 
 typedef struct GhciDisplayEventRecord {
 	uint64_t seq;                   /* 0x00: 1-based monotonic event sequence number */
@@ -1473,7 +1526,7 @@ typedef struct GhciCmdDispQueryModes {
 	uint32_t display_id;
 	uint32_t dst_pa_lo;             /* 64B-aligned PA for header + GhciDisplayModeDesc[] */
 	uint32_t dst_pa_hi;
-	uint32_t max_modes;             /* Max mode descriptors that fit after 16B header */
+	uint32_t max_modes;             /* Max mode descriptors that fit after 64B header */
 	uint32_t comp_pa_lo;
 	uint32_t comp_pa_hi;
 	uint32_t comp_val_lo;
@@ -1482,13 +1535,14 @@ typedef struct GhciCmdDispQueryModes {
 
 /* CMD_DISP_EVENT_SETUP (0x56): 7 dwords (28 bytes) */
 #define GHCI_DISP_EVENT_FLAG_ENABLE     (1u << 0)
+#define GHCI_DISP_EVENT_CFG_IRQ_ENABLE  (1u << 20) /* Raise IRQ_DISPLAY after event record becomes visible */
 
 typedef struct GhciCmdDispEventSetup {
 	uint32_t header;                /* opcode: GHCI_CMD_DISP_EVENT_SETUP, dwords: 7, flags */
 	uint32_t display_id;
 	uint32_t event_ring_pa_lo;      /* 64B-aligned PA when ENABLE == 1 */
 	uint32_t event_ring_pa_hi;
-	uint32_t ring_cfg;              /* [15:0] capacity_entries, [19:16] event_enable_mask, [31:20] 0 */
+	uint32_t ring_cfg;              /* [15:0] capacity_entries, [19:16] event_enable_mask, [20] irq_enable, [31:21] 0 */
 	uint32_t comp_pa_lo;            /* 8B-aligned PA for 64-bit setup_next_seq */
 	uint32_t comp_pa_hi;
 } GhciCmdDispEventSetup;
@@ -1506,6 +1560,78 @@ typedef struct GhciCmdDispI2cXfer {
 	uint32_t comp_val_lo;
 	uint32_t comp_val_hi;
 } GhciCmdDispI2cXfer;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(GhciVertexAttribute) == 4, "GhciVertexAttribute must be 4 bytes");
+_Static_assert(sizeof(GhciPipelineState) == 128, "GhciPipelineState must be 128 bytes");
+_Static_assert(sizeof(GhciTextureDescriptor) == 32, "GhciTextureDescriptor must be 32 bytes");
+_Static_assert(sizeof(GhciSamplerDescriptor) == 16, "GhciSamplerDescriptor must be 16 bytes");
+_Static_assert(sizeof(GhciBufferDescriptor) == 16, "GhciBufferDescriptor must be 16 bytes");
+_Static_assert(sizeof(GhciColorAttachmentDesc) == 16, "GhciColorAttachmentDesc must be 16 bytes");
+_Static_assert(sizeof(GhciDepthStencilAttachmentDesc) == 16, "GhciDepthStencilAttachmentDesc must be 16 bytes");
+_Static_assert(sizeof(GhciResolveAttachmentDesc) == 16, "GhciResolveAttachmentDesc must be 16 bytes");
+_Static_assert(sizeof(GhciRenderPassDesc) == 192, "GhciRenderPassDesc must be 192 bytes");
+_Static_assert(sizeof(GhciVertexBufferBinding) == 16, "GhciVertexBufferBinding must be 16 bytes");
+_Static_assert(sizeof(GhciCmdBindPipeline) == 12, "GhciCmdBindPipeline must be 12 bytes");
+_Static_assert(sizeof(GhciCmdBindVertexBuffers) == 8, "GhciCmdBindVertexBuffers must be 8 bytes");
+_Static_assert(sizeof(GhciCmdBindIndexBuffer) == 16, "GhciCmdBindIndexBuffer must be 16 bytes");
+_Static_assert(sizeof(GhciCmdBindDescriptorTable) == 16, "GhciCmdBindDescriptorTable must be 16 bytes");
+_Static_assert(sizeof(GhciCmdSetViewport) == 28, "GhciCmdSetViewport must be 28 bytes");
+_Static_assert(sizeof(GhciCmdSetScissor) == 20, "GhciCmdSetScissor must be 20 bytes");
+_Static_assert(sizeof(GhciCmdSetDynamicState) == 24, "GhciCmdSetDynamicState must be 24 bytes");
+_Static_assert(sizeof(GhciCmdDraw) == 20, "GhciCmdDraw must be 20 bytes");
+_Static_assert(sizeof(GhciCmdDrawIndexed) == 24, "GhciCmdDrawIndexed must be 24 bytes");
+_Static_assert(sizeof(GhciCmdDrawIndirect) == 28, "GhciCmdDrawIndirect must be 28 bytes");
+_Static_assert(sizeof(GhciCmdDrawIndirectCount) == 32, "GhciCmdDrawIndirectCount must be 32 bytes");
+_Static_assert(sizeof(GhciCmdDrawMeshTasks) == 16, "GhciCmdDrawMeshTasks must be 16 bytes");
+_Static_assert(sizeof(GhciCmdDispatch) == 16, "GhciCmdDispatch must be 16 bytes");
+_Static_assert(sizeof(GhciCmdDispatchIndirect) == 24, "GhciCmdDispatchIndirect must be 24 bytes");
+_Static_assert(sizeof(GhciCmdBarrier) == 16, "GhciCmdBarrier must be 16 bytes");
+_Static_assert(sizeof(GhciCmdExecuteCommands) == 16, "GhciCmdExecuteCommands must be 16 bytes");
+_Static_assert(sizeof(GhciCmdFence) == 24, "GhciCmdFence must be 24 bytes");
+_Static_assert(sizeof(GhciCmdQuery) == 16, "GhciCmdQuery must be 16 bytes");
+_Static_assert(sizeof(GhciCmdWriteMem) == 20, "GhciCmdWriteMem must be 20 bytes");
+_Static_assert(sizeof(GhciVmPtMemInfo) == 64, "GhciVmPtMemInfo must be 64 bytes");
+_Static_assert(sizeof(GhciCmdVmQueryPtMem) == 20, "GhciCmdVmQueryPtMem must be 20 bytes");
+_Static_assert(sizeof(GhciCmdMmuEnable) == 24, "GhciCmdMmuEnable must be 24 bytes");
+_Static_assert(sizeof(GhciVmMapComp) == 32, "GhciVmMapComp must be 32 bytes");
+_Static_assert(sizeof(GhciCmdVmMap) == 64, "GhciCmdVmMap must be 64 bytes");
+_Static_assert(sizeof(GhciVmUnmapEntry) == 16, "GhciVmUnmapEntry must be 16 bytes");
+_Static_assert(sizeof(GhciVmUnmapComp) == 16, "GhciVmUnmapComp must be 16 bytes");
+_Static_assert(sizeof(GhciCmdVmUnmap) == 48, "GhciCmdVmUnmap must be 48 bytes");
+_Static_assert(sizeof(GhciCmdSessionOpen) == 24, "GhciCmdSessionOpen must be 24 bytes");
+_Static_assert(sizeof(GhciCmdSessionClose) == 8, "GhciCmdSessionClose must be 8 bytes");
+_Static_assert(sizeof(GhciCmdBindSession) == 8, "GhciCmdBindSession must be 8 bytes");
+_Static_assert(sizeof(GhciCmdFaultLogSetup) == 28, "GhciCmdFaultLogSetup must be 28 bytes");
+_Static_assert(sizeof(GhciFaultRecord) == 32, "GhciFaultRecord must be 32 bytes");
+_Static_assert(sizeof(GhciCmdQueryCaps) == 20, "GhciCmdQueryCaps must be 20 bytes");
+_Static_assert(sizeof(GhciCmdBeginRenderPass) == 40, "GhciCmdBeginRenderPass must be 40 bytes");
+_Static_assert(sizeof(GhciCmdEndRenderPass) == 4, "GhciCmdEndRenderPass must be 4 bytes");
+_Static_assert(sizeof(GhciCmdLoadConst) == 12, "GhciCmdLoadConst must be 12 bytes");
+_Static_assert(sizeof(GhciCmdWaitFence) == 20, "GhciCmdWaitFence must be 20 bytes");
+_Static_assert(sizeof(GhciCmdWriteTimestamp) == 16, "GhciCmdWriteTimestamp must be 16 bytes");
+_Static_assert(sizeof(GhciCmdCopyBuffer) == 32, "GhciCmdCopyBuffer must be 32 bytes");
+_Static_assert(sizeof(GhciCmdCopyImage) == 44, "GhciCmdCopyImage must be 44 bytes");
+_Static_assert(sizeof(GhciCmdBlit) == 48, "GhciCmdBlit must be 48 bytes");
+_Static_assert(sizeof(GhciCmdFillBuffer) == 20, "GhciCmdFillBuffer must be 20 bytes");
+_Static_assert(sizeof(GhciCmdResolveImage) == 44, "GhciCmdResolveImage must be 44 bytes");
+_Static_assert(sizeof(GhciCmdCopyBufferToImage) == 40, "GhciCmdCopyBufferToImage must be 40 bytes");
+_Static_assert(sizeof(GhciCmdCopyImageToBuffer) == 40, "GhciCmdCopyImageToBuffer must be 40 bytes");
+_Static_assert(sizeof(GhciDisplayModeDesc) == 64, "GhciDisplayModeDesc must be 64 bytes");
+_Static_assert(sizeof(GhciDisplayState) == 128, "GhciDisplayState must be 128 bytes");
+_Static_assert(sizeof(GhciDisplayModesHeader) == 64, "GhciDisplayModesHeader must be 64 bytes");
+_Static_assert(sizeof(GhciDisplayEventRecord) == 32, "GhciDisplayEventRecord must be 32 bytes");
+_Static_assert(sizeof(GhciDisplayI2cBufHeader) == 4, "GhciDisplayI2cBufHeader must be 4 bytes");
+_Static_assert(sizeof(GhciFlipRecord) == 16, "GhciFlipRecord must be 16 bytes");
+_Static_assert(sizeof(GhciCmdDispSet) == 24, "GhciCmdDispSet must be 24 bytes");
+_Static_assert(sizeof(GhciCmdFlip) == 40, "GhciCmdFlip must be 40 bytes");
+_Static_assert(sizeof(GhciCmdDispSetMode) == 32, "GhciCmdDispSetMode must be 32 bytes");
+_Static_assert(sizeof(GhciCmdDispQueryState) == 36, "GhciCmdDispQueryState must be 36 bytes");
+_Static_assert(sizeof(GhciCmdDispSetCursor) == 16, "GhciCmdDispSetCursor must be 16 bytes");
+_Static_assert(sizeof(GhciCmdDispQueryModes) == 36, "GhciCmdDispQueryModes must be 36 bytes");
+_Static_assert(sizeof(GhciCmdDispEventSetup) == 28, "GhciCmdDispEventSetup must be 28 bytes");
+_Static_assert(sizeof(GhciCmdDispI2cXfer) == 40, "GhciCmdDispI2cXfer must be 40 bytes");
+#endif
 
 
 #ifdef __cplusplus

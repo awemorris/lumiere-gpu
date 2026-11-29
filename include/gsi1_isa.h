@@ -125,6 +125,10 @@
  * for a uniform texel buffer [8] and the bank word [23:16] that holds its
  * element count (the slot is then a 2D image 256 texels wide).
  */
+/*
+ * Legacy pre-1.0 4-bit texture slot mask (kind 5); GHCI 1.0 uses the 6-bit
+ * GSI1_W1_TEX_FIELD / GSI1_W1_SAMP_FIELD encodings (0..63).
+ */
 #define GSI1_TEX_SLOT_MASK 0xFu
 #define GSI1_TEX_BUFFER (1u << 8)
 #define GSI1_TEX_COUNT_SHIFT 16u
@@ -171,6 +175,10 @@
 #define GSI1_MASK 119u
 #define GSI1_VTX_INDEX 120u		/* gl_VertexIndex (system operand, N61) */
 #define GSI1_INST_INDEX 121u		/* gl_InstanceIndex (system operand, N61) */
+#define GSI1_INVID 122u			/* Invocation ID (GS/TCS) */
+#define GSI1_PATCH_VTX_IN 123u		/* Input patch vertex count (TCS) */
+#define GSI1_TESS_COORD_U 124u		/* Tessellation domain coordinate u (TES) */
+#define GSI1_TESS_COORD_V 125u		/* Tessellation domain coordinate v (TES) */
 #define GSI1_REGISTERS_MAX 63u		/* r0-r62 */
 
 /* The fragment warp's inputs (section 12.11). */
@@ -181,26 +189,33 @@
 #define GSI1_IN_X 4u			/* x + 0.5 */
 #define GSI1_IN_Y 5u			/* y + 0.5 */
 #define GSI1_IN_SAMPLE_MASK 6u
-#define GSI1_IN_CENTROID_B0 7u		/* r7-r9 with MS_CTRL[4] */
+#define GSI1_IN_CENTROID_B0 7u		/* r7-r9 with PSO dw15[16] (fs_centroid) */
 #define GSI1_IN_POINT_S 0u		/* a point's PointCoord (section 12.12) */
 #define GSI1_IN_POINT_T 1u
 
 /* Export targets (S immediate of exp). */
 #define GSI1_EXP_POS(c) (0x000u + (c))
 #define GSI1_EXP_POINT_SIZE 0x004u
+#define GSI1_EXP_LAYER 0x005u
+#define GSI1_EXP_VIEWPORT_INDEX 0x006u
+#define GSI1_EXP_PRIMITIVE_ID 0x007u
 #define GSI1_EXP_VARYING(w) (0x010u + (w))
 #define GSI1_EXP_COLOR(k, c) (0x100u + 16u * ((k) & 7u) + (c))
 #define GSI1_EXP_DEPTH 0x104u
 #define GSI1_EXP_SAMPLE_MASK 0x105u
 #define GSI1_EXP_COLOR0_SRC1(c) (0x108u + (c))
+#define GSI1_EXP_GEOM_EMIT 0x200u
+#define GSI1_EXP_GEOM_CUT 0x201u
 #define GSI1_COLOR_ATTACHMENTS 8u
 
 /*
  * lda's immediate (section 12.10.3): the PT word in [8:2] (varying w at
- * 4 + w; words 0-3 read clip-space POS.x..w) and the vertex in [1:0].
+ * 4 + w; words 0-3 read clip-space POS.x..w) and the 5-bit static vertex
+ * index in {imm[11:9], imm[1:0]} (0..31).
  * GHCI 1.0 supports 64 varying words (0-63, Vulkan's 64 output and input components).
  */
-#define GSI1_LDA(word, vertex) ((((word) & 0x7Fu) << 2) | ((vertex) & 3u))
+#define GSI1_LDA(word, vertex) \
+	((((word) & 0x7Fu) << 2) | ((vertex) & 3u) | ((((vertex) >> 2) & 7u) << 9))
 #define GSI1_PT_VARYING(w) (4u + (w))
 #define GSI1_VARYING_WORDS 64u
 
@@ -335,12 +350,17 @@
 
 /* LOAD and STORE: funct3. */
 #define GSI1_F3_LW 2u
+#define GSI1_F3_LD64 3u
 #define GSI1_F3_LWC 6u
 #define GSI1_F3_SW 2u
+#define GSI1_F3_SD64 3u
 
-/* STORE: the sub field (word1 [21:17]); sw.x is made by every EXEC lane (the warp's scratch memory). */
+/* LOAD and STORE: the sub field (word1 [21:17]). */
+#define GSI1_MEM_A32 0u
+#define GSI1_MEM_A64 2u
 #define GSI1_SW_PLAIN 0u
 #define GSI1_SW_X 1u
+#define GSI1_SW_A64 2u
 
 /* BRANCH: funct3 (warp branches; the offset counts instructions). */
 #define GSI1_F3_BANY 0u
@@ -378,6 +398,7 @@
 #define GSI1_F3_LDS 0u
 #define GSI1_F3_STS 1u
 #define GSI1_F3_ATOM 2u			/* R4, sub = GSI1_ATOM_* [| GSI1_ATOM_SHARED] */
+#define GSI1_F3_ATOM_A64 3u		/* R4, sub = GSI1_ATOM_* (64-bit EA {rs1+1, rs1}, global only) */
 #define GSI1_F3_FENCE 4u		/* I, imm GSI1_FENCE_* */
 #define GSI1_F3_BAR 5u
 #define GSI1_F3_WAIT 6u			/* I, imm cm | ct << 4 | cx << 8 */
