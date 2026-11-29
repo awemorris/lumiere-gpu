@@ -1,14 +1,23 @@
 /*
- * Lumiere GPU — Flat-Mode Packet Validator & Patch Unit Tests
+ * Lumiere GPU
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
  */
 
+/*
+ * Unit tests for flat-mode packet validation and address patching.
+ */
+
 #include "ghci_vidmm.h"
+
 #include <assert.h>
 #include <stdio.h>
 
+/*
+ * Exercises flat-mode packet validation, privilege rejection, and 64-bit
+ * relocation patching.
+ */
 int
 main(void)
 {
@@ -45,29 +54,39 @@ main(void)
 		GHCI_CMD_DISP_I2C_XFER,
 	};
 	uint32_t i;
+	uint32_t pkt[4];
 	uint32_t ts_host[4];
 	uint32_t ts_va[4];
 	GHCI_PATCH_LOC patch;
 
+	/* Verifies valid packets pass while zero-dword and overrun packets fail. */
 	assert(ghci_validate_flat_packets(valid_buf, 8u) == STATUS_SUCCESS);
 	assert(ghci_validate_flat_packets(zero_dw_buf, 2u) == STATUS_INVALID_PARAMETER);
 	assert(ghci_validate_flat_packets(overrun_buf, 2u) == STATUS_INVALID_PARAMETER);
 
+	/* Verifies every privileged or nested-execute opcode is rejected. */
 	for (i = 0; i < sizeof(forbidden_ops) / sizeof(forbidden_ops[0]); i++) {
-		uint32_t pkt[4] = {
-			GHCI_MAKE_HEADER(forbidden_ops[i], 4u, 0), 0u, 0u, 0u
-		};
+		pkt[0] = GHCI_MAKE_HEADER(forbidden_ops[i], 4u, 0);
+		pkt[1] = 0u;
+		pkt[2] = 0u;
+		pkt[3] = 0u;
 		assert(ghci_validate_flat_packets(pkt, 4u) == STATUS_PRIVILEGE_NOT_HELD);
 	}
 
+	/* Rejects CMD_WRITE_TIMESTAMP with HOST_PA, but allows GPUVA timestamps. */
 	ts_host[0] = GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4u, GHCI_TIMESTAMP_FLAG_HOST_PA);
-	ts_host[1] = ts_host[2] = ts_host[3] = 0;
+	ts_host[1] = 0u;
+	ts_host[2] = 0u;
+	ts_host[3] = 0u;
 	assert(ghci_validate_flat_packets(ts_host, 4u) == STATUS_PRIVILEGE_NOT_HELD);
 
 	ts_va[0] = GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4u, 0);
-	ts_va[1] = ts_va[2] = ts_va[3] = 0;
+	ts_va[1] = 0u;
+	ts_va[2] = 0u;
+	ts_va[3] = 0u;
 	assert(ghci_validate_flat_packets(ts_va, 4u) == STATUS_SUCCESS);
 
+	/* Verifies 64-bit split physical address patching into command dwords. */
 	patch.dword_offset = 1u;
 	patch.patch_hi_offset = 2u;
 	patch.alloc_phys_addr = 0x123456789ABC0000ULL;
@@ -78,5 +97,7 @@ main(void)
 	assert(ts_va[2] == 0x12345678u);
 
 	printf("test_flat_validator: ALL PASSED\n");
+
+	/* Succeeded: all flat validator tests passed. */
 	return 0;
 }

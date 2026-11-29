@@ -1,54 +1,95 @@
 /*
- * Lumiere GPU — WDDM 2.x VidMm Paging Operations (Transfer & UpdatePageTable)
+ * Lumiere GPU
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * WDDM 2.x VidMm paging operations (transfer and page-table update).
  */
 
 #include "ghci_vidmm.h"
 #include "ghci_ring.h"
 #include "ghci_pkt_emit.h"
 
+/*
+ * Copies a contiguous physical buffer range via CMD_COPY_BUFFER under Session 0.
+ */
 NTSTATUS
-ghci_vidmm_paging_transfer(GHCI_ADAPTER *a, uint64_t src_pa,
-			    uint64_t dst_pa, uint32_t size_bytes)
+ghci_vidmm_paging_transfer(
+	GHCI_ADAPTER *a,
+	uint64_t src_pa,
+	uint64_t dst_pa,
+	uint32_t size_bytes)
 {
 	uint32_t *pkt;
 	GhciPktWriter w;
 	uint32_t dwords;
+	NTSTATUS status;
 
-	if (!a || size_bytes == 0 || (size_bytes & 3u) != 0)
+	/* Rejects null adapters, empty transfers, or non-dword-aligned sizes. */
+	if (a == NULL || size_bytes == 0 || (size_bytes & 3u) != 0)
 		return STATUS_INVALID_PARAMETER;
 
+	/* Requires hardware BLT capability for DMA paging transfers. */
 	if (!a->cap_blt)
 		return STATUS_NOT_SUPPORTED;
 
-	/* Bind Session 0 for kernel paging transfer */
+	/* Binds kernel Session 0 before issuing the paging copy. */
 	dwords = sizeof(GhciCmdBindSession) / 4u;
 	pkt = ghci_ring_begin_packet(a, dwords);
-	if (!pkt)
+	if (pkt == NULL)
 		return STATUS_TIMEOUT;
+
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
 
+	/* Emits the physical-to-physical copy packet. */
 	dwords = sizeof(GhciCmdCopyBuffer) / 4u;
 	pkt = ghci_ring_begin_packet(a, dwords);
-	if (!pkt)
+	if (pkt == NULL)
 		return STATUS_TIMEOUT;
+
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_copy_buffer(&w, src_pa, dst_pa, size_bytes, 0, 0);
 
+	/* Submits the ring packets and waits for completion. */
 	ghci_ring_commit(a);
-	return ghci_ring_emit_fence_and_wait(a, NULL);
+	status = ghci_ring_emit_fence_and_wait(a, NULL);
+	if (!NT_SUCCESS(status))
+		return status;
+
+	/* Succeeded: paging transfer completed. */
+	return STATUS_SUCCESS;
 }
 
+/*
+ * Translates a VidMm page-table update into a shadow VMA map or unmap.
+ */
 NTSTATUS
-ghci_vidmm_update_page_table(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm,
-			      uint64_t gpu_va, uint64_t phys,
-			      uint64_t size, uint32_t vm_flags,
-			      uint8_t valid)
+ghci_vidmm_update_page_table(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *vm,
+	uint64_t gpu_va,
+	uint64_t phys,
+	uint64_t size,
+	uint32_t vm_flags,
+	uint8_t valid)
 {
-	if (valid)
-		return ghci_vm_map_range(a, vm, gpu_va, phys, size, vm_flags);
-	return ghci_vm_unmap_range(a, vm, gpu_va, size);
+	NTSTATUS status;
+
+	/* Maps or unmaps the virtual range depending on the PTE valid flag. */
+	if (valid != 0) {
+		status = ghci_vm_map_range(a, vm, gpu_va, phys, size, vm_flags);
+		if (!NT_SUCCESS(status))
+			return status;
+	} else {
+		status = ghci_vm_unmap_range(a, vm, gpu_va, size);
+		if (!NT_SUCCESS(status))
+			return status;
+	}
+
+	/* Succeeded: shadow VMA and hardware page table updated. */
+	return STATUS_SUCCESS;
 }

@@ -1,6 +1,12 @@
 /*
- * Lumiere GPU — Errno Compatibility Shim for zedBSD Compiler
+ * Lumiere GPU
+ * Copyright (C) 2026 Awe Morris
+ *
  * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * Errno compatibility shim for the zedBSD compiler.
  */
 
 #ifndef GHCI_COMPAT_UAPI_ERRNO_H
@@ -10,9 +16,9 @@
 
 #ifndef ENOTSUP
 #ifdef EOPNOTSUPP
-#define ENOTSUP EOPNOTSUPP
+#define ENOTSUP				EOPNOTSUPP
 #else
-#define ENOTSUP 95
+#define ENOTSUP				95
 #endif
 #endif
 
