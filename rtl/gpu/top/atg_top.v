@@ -952,6 +952,10 @@ module atg_top #(
 	assign inv = cp_inv | {4{prot_sw_inv}};
 	assign occ_clear = cp_occ_clear || prot_sw_inv;
 
+	wire        cp_desc_bind_valid, cp_desc_bind_cs, cp_desc_bind_kind, cp_desc_inval;
+	wire [2:0]  cp_desc_bind_set;
+	wire [63:0] cp_desc_bind_va;
+	wire [15:0] cp_desc_bind_size;
 	atg_cp #(
 		.ADDR_W(MC_ADDR_W),
 		.LINE_BYTES(LINE_BYTES),
@@ -1151,6 +1155,13 @@ module atg_top #(
 		.cpu_stall(cpu_stall),
 		.cpu_result(cpu_result),
 		.occ_count(occ_count), .occ_clear(cp_occ_clear),
+		.desc_bind_valid(cp_desc_bind_valid),
+		.desc_bind_cs(cp_desc_bind_cs),
+		.desc_bind_kind(cp_desc_bind_kind),
+		.desc_bind_set(cp_desc_bind_set),
+		.desc_bind_va(cp_desc_bind_va),
+		.desc_bind_size(cp_desc_bind_size),
+		.desc_inval(cp_desc_inval),
 		.d_we(cp_dc_d_we), .d_idx(cp_dc_d_idx), .d_wdata(cp_dc_d_wdata), .d_wmask(cp_dc_d_wmask),
 		.d_ridx(dc_d_ridx), .d_rdata(dc_d_rdata), .flip_valid(cp_dc_flip_valid),
 		.flip_plane(cp_dc_flip_plane), .flip_base(cp_dc_flip_base), .taken(dc_taken),
@@ -1989,6 +2000,10 @@ module atg_top #(
 		) tu (
 			.clk(clk), .rst_n(tu_rst_n_u), .st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
 			.inv(tu_inv1_u), .busy(tu_busy),
+			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
+			.desc_bind_kind(cp_desc_bind_kind), .desc_bind_set(cp_desc_bind_set),
+			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
+			.desc_inval(cp_desc_inval),
 			.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
 			.tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs),
 			.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),

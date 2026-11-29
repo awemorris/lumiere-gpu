@@ -55,6 +55,8 @@ module atg_tu_pipeline_tb;
 	atg_tu #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.inv(1'b0), .busy(busy),
+		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),
+		.desc_bind_set(3'd0), .desc_bind_va(64'd0), .desc_bind_size(16'd0), .desc_inval(1'b0),
 		.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
 		.tx_samp_slot(tx_slot), .tx_vs(tx_vs),
 		.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),

@@ -271,6 +271,13 @@ module atg_cp #(
 	input wire cpu_result,
 	input wire [39:0] occ_count,	/* the occlusion counter (atg_rop, QUERY) */
 	output wire occ_clear,
+	output wire desc_bind_valid,
+	output wire desc_bind_cs,
+	output wire desc_bind_kind,
+	output wire [2:0] desc_bind_set,
+	output wire [63:0] desc_bind_va,
+	output wire [15:0] desc_bind_size,
+	output wire desc_inval,
 
 	/* The DISP2 display controller (atg_dc; HAS_DISP), through atg_cp_disp. */
 	output wire d_we,
@@ -2586,7 +2593,14 @@ module atg_cp #(
 		.disp_enq_valid(s_disp_enq_valid),
 		.disp_enq_ready(s_disp_enq_ready),
 		.disp_pkt_invalid(s_disp_pkt_invalid),
-		.disp_pkt_absent(s_disp_pkt_absent)
+		.disp_pkt_absent(s_disp_pkt_absent),
+		.desc_bind_valid(desc_bind_valid),
+		.desc_bind_cs(desc_bind_cs),
+		.desc_bind_kind(desc_bind_kind),
+		.desc_bind_set(desc_bind_set),
+		.desc_bind_va(desc_bind_va),
+		.desc_bind_size(desc_bind_size),
+		.desc_inval(desc_inval)
 	);
 	assign u_tag = s_seq_fault_tag;
 
