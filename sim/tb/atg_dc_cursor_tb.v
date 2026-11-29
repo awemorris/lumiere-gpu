@@ -47,6 +47,7 @@ module atg_dc_cursor_tb;
 		.i_valid(i_valid), .i_ready(i_ready), .i_data(i_data),
 		.o_valid(o_valid), .o_ready(o_ready), .o_data(o_data),
 		.pos(pos), .show(show), .flip_valid(flip_valid), .flip_base(flip_base),
+		.flip_base_hi(32'd0), .flip_imm(1'b0),
 		.taken(taken), .taken_cancel(taken_cancel), .pending(pending),
 		.cursor_base(cursor_base), .idle(idle), .err(err),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),

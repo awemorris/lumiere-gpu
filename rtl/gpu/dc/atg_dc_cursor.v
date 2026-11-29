@@ -61,6 +61,8 @@ module atg_dc_cursor #(
 	/* Flips of plane 1 */
 	input wire flip_valid,
 	input wire [31:0] flip_base,
+	input wire [31:0] flip_base_hi,
+	input wire flip_imm,
 	output reg taken,
 	output reg taken_cancel,
 	output wire pending,
@@ -204,7 +206,9 @@ module atg_dc_cursor #(
 	reg used_lt4_r;
 	wire [NL_W:0] rq_inc, wr_inc;
 	wire [WS-1:0] up_inc;
-	wire [63:0] pend_base_ext = {32'd0, pend_base};
+	reg [31:0] pend_base_hi32;
+	reg pend_imm;
+	wire [63:0] pend_base_ext = {pend_base_hi32, pend_base};
 	wire [AW-1:0] rq_line;
 	wire [5:0] ld_co_unused;
 	wire ur_dec_co_unused;
@@ -785,8 +789,17 @@ module atg_dc_cursor #(
 	always @(posedge clk)
 		flip_base_q <= flip_base;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) pend_base_en_d1 <= 3'd0;
-		else        pend_base_en_d1 <= {3{pend_base_en_0}};
+		if (!rst_n) begin
+			pend_base_en_d1 <= 3'd0;
+			pend_base_hi32 <= 32'd0;
+			pend_imm <= 1'b0;
+		end else begin
+			pend_base_en_d1 <= {3{pend_base_en_0}};
+			if (flip_valid) begin
+				pend_base_hi32 <= flip_base_hi;
+				pend_imm <= flip_imm;
+			end
+		end
 	end
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -802,9 +815,9 @@ module atg_dc_cursor #(
 		end
 	end
 
-	wire cur_base_en_0 = st_is_ready_b[0] && frame_start;
-	wire cur_base_en_1 = st_is_ready_b[1] && frame_start;
-	wire cur_base_en_2 = st_is_ready_b[2] && frame_start;
+	wire cur_base_en_0 = st_is_ready_b[0] && (frame_start || pend_imm);
+	wire cur_base_en_1 = st_is_ready_b[1] && (frame_start || pend_imm);
+	wire cur_base_en_2 = st_is_ready_b[2] && (frame_start || pend_imm);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			cur_base_lo <= 16'd0;
@@ -824,6 +837,16 @@ module atg_dc_cursor #(
 	wire unused_pb_en_unused = pend_base_en_0 ^ pend_base_en_lo ^ pend_base_en_hi;
 `else
 	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pend_base_hi32 <= 32'd0;
+			pend_imm <= 1'b0;
+		end else if (flip_valid) begin
+			pend_base_hi32 <= flip_base_hi;
+			pend_imm <= flip_imm;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			pend_base_lo <= 16'd0;
 		else if (pend_base_en_lo)
@@ -837,7 +860,7 @@ module atg_dc_cursor #(
 			pend_base_hi <= flip_base[31:16];
 	end
 
-	wire cur_base_en = (st == S_READY) && !stop && frame_start;
+	wire cur_base_en = (st == S_READY) && !stop && (frame_start || pend_imm);
 	wire cur_base_en_lo, cur_base_en_hi;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_cbel (.I0(cur_base_en), .O(cur_base_en_lo));
@@ -995,7 +1018,7 @@ module atg_dc_cursor #(
 					img_ok <= 1'b0;
 					taken <= 1'b1;
 					taken_cancel <= 1'b1;
-				end else if (frame_start) begin
+				end else if (frame_start || pend_imm) begin
 					st <= S_IDLE;
 					st_idle_m <= 3'b111;
 					st_is_ready_b <= 3'd0;
@@ -1138,7 +1161,7 @@ module atg_dc_cursor #(
 					img_ok <= 1'b0;
 					taken <= 1'b1;
 					taken_cancel <= 1'b1;
-				end else if (frame_start) begin
+				end else if (frame_start || pend_imm) begin
 					st <= S_IDLE;
 					pend <= 1'b0;
 					img_ok <= !load_err;

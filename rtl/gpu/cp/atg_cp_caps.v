@@ -117,6 +117,7 @@ module atg_cp_caps #(
 	parameter HAS_CPU = 0,
 	parameter HAS_DBG = 0,
 	parameter HAS_SA = 0,
+	parameter HAS_BOOT_DISP = 0,
 	parameter [10:0] XCAP_MASK = 11'd0,
 	parameter [31:0] PERF_SRC = 32'hFFFF0801,
 	parameter RX_ENABLE_CPOLY = 1,
@@ -179,7 +180,9 @@ module atg_cp_caps #(
 		16'd0,
 		CALC_PA_ENC,
 		CALC_VA_ENC,
-		5'd0,
+		2'd0,
+		((HAS_BOOT_DISP != 0) && (HAS_DISP != 0)) ? 1'b1 : 1'b0,
+		2'd0,
 		HAS_PROT_EFF ? 1'b1 : 1'b0,
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,
 		1'b1
@@ -284,7 +287,6 @@ module atg_cp_caps #(
 	wire [10:0] eff_xcap = (XCAP_MASK != 11'd0) ? XCAP_MASK : (
 		11'h004 | 11'h008 |
 		(HAS_CPU != 0 ? 11'h020 : 11'h000) |
-		(HAS_DISP != 0 ? 11'h400 : 11'h000) |
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) |
 		11'h200 |

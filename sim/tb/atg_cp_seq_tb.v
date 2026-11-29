@@ -100,7 +100,9 @@ module atg_cp_seq_tb;
 		.occ_count(occ_count), .occ_clear(occ_clear),
 		.busy(busy), .cmd_active(cmd_active), .seq_st(seq_st),
 		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_tag(fault_tag),
-		.bound_session()
+		.bound_session(),
+		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
+		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);
 
 	wire [3:0] seq_st;
@@ -114,7 +116,7 @@ module atg_cp_seq_tb;
 		.mc_idle(1'b1), .mem_ready(1'b1),
 		.busy_in(busy_in[7:0]),
 		.ring_empty(1'b0), .ring_busy(1'b0), .cmd_active(cmd_active),
-		.wdt_hold(1'b0), .replay_busy(1'b0),
+		.wdt_hold(1'b0), .replay_busy(1'b0), .disp_reset_busy(1'b0),
 		.seq_st(seq_st), .f_busy(f_busy),
 		.mc_fault(1'b0), .mc_fault_client(8'd0), .mc_fault_addr(32'd0),
 		.mc_fault_write(1'b0), .mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
@@ -150,7 +152,9 @@ module atg_cp_seq_tb;
 		.f_valid(), .f_ready(1'b0), .f_op(), .f_addr(), .f_value(), .f_aux(), .f_irq(), .f_mem(), .f_flush(),
 		.f_busy(1'b0), .occ_count(40'd0), .occ_clear(), .busy(), .cmd_active(),
 		.fault(s_fault), .fault_kind(s_fault_kind), .fault_addr(), .fault_tag(),
-		.bound_session()
+		.bound_session(),
+		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
+		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);
 
 	/* An instance with HAS_HW_WALKER = 1, HAS_DISP = 1 */
@@ -180,7 +184,9 @@ module atg_cp_seq_tb;
 		.f_valid(), .f_ready(1'b1), .f_op(), .f_addr(), .f_value(), .f_aux(), .f_irq(), .f_mem(), .f_flush(),
 		.f_busy(1'b0), .occ_count(40'd0), .occ_clear(), .busy(), .cmd_active(),
 		.fault(w_fault), .fault_kind(w_fault_kind), .fault_addr(), .fault_tag(),
-		.bound_session()
+		.bound_session(),
+		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
+		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);
 
 	integer errors = 0;

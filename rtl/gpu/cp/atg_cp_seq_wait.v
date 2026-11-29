@@ -168,7 +168,7 @@ module atg_cp_seq_wait #(
 	wire p_eq_1       = (p == 8'd1);
 	wire pay_lc_ghci  = is_cmd_lc && !p_eq_1;
 	wire pay_lc       = pay_lc_std || pay_lc_ghci;
-	wire pay_flip     = !set_val && is_flip_i && p_lt_4;
+	wire pay_flip     = !is_ghci && !set_val && is_flip_i && p_lt_4;
 
 	wire [9:0] idx_raw  = {1'b0, GHCI_S_RAW | {5'd0, p[3:0]}};
 	wire [9:0] idx_dbg  = {1'b0, GHCI_S_DBG_MARK};

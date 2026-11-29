@@ -90,6 +90,7 @@ module atg_cp_ctl #(
 	input wire cmd_active,
 	input wire wdt_hold,	/* the count pauses (the CPU waits on its FIFO or memory) */
 	input wire replay_busy,
+	input wire disp_reset_busy,
 	input wire [3:0] seq_st,
 	input wire f_busy,
 	input wire mc_fault,
@@ -142,6 +143,10 @@ module atg_cp_ctl #(
 	output wire [7:0] fault_session_tag,
 	output reg [31:0] submit_epoch,
 	output reg [31:0] done_epoch,
+	output wire disp_reset_wait,
+	output wire disp_reset_pulse,
+	output wire cp_halted,
+	output wire cp_faulted,
 	output wire [ADDR_W-1:0] aperture_base,
 	output wire [ADDR_W-1:0] aperture_limit
 );
@@ -1484,8 +1489,8 @@ module atg_cp_ctl #(
 	wire to_halting_noh_c = st_not_flt_c && (lc_halting_c ? (ctrl_halt && (st == S_HALTING)) : ((st_idle_c || st_run_c) && ctrl_halt));
 	wire to_halted_noh_c  = st_not_flt_c && !lc_halting_c && st_halted_c && ctrl_halt;
 	wire to_faulted_noh_c = fault_abort_c || (st_not_flt_c && !lc_halting_c && st_faulted_c);
-	wire to_rswait_noh_c  = st_not_flt_c && !lc_halting_c && st_rswait_c && !mc_idle;
-	wire to_rspulse_noh_c = st_not_flt_c && !lc_halting_c && st_rswait_c && mc_idle;
+	wire to_rswait_noh_c  = st_not_flt_c && !lc_halting_c && st_rswait_c && !(mc_idle && !disp_reset_busy);
+	wire to_rspulse_noh_c = st_not_flt_c && !lc_halting_c && st_rswait_c && (mc_idle && !disp_reset_busy);
 	wire to_rsrep_noh_c   = st_not_flt_c && !lc_halting_c && (st_rspulse_c || (st_rsrep_c && replay_busy));
 	wire [2:0] st_pre_halt_c =
 		({3{to_run_noh_c}}     & S_RUN) |
@@ -1606,7 +1611,7 @@ module atg_cp_ctl #(
 				can_fault_nr  = 4'b0000;
 				halt_nr       = 3'b111;
 				st_is_run_nr  = 1'b0;
-				if (mc_idle) begin
+				if (mc_idle && !disp_reset_busy) begin
 					st_nr         = S_RS_PULSE;
 					lc_halting_nr = 1'b0;
 					lc_abort_nr   = 1'b1;
@@ -1783,11 +1788,15 @@ module atg_cp_ctl #(
 			else if (st == S_RS_PULSE)
 				sess_abort_pending_r <= 1'b0;
 
-			if ((st == S_RS_PULSE && sess_abort_pending_r) ||
+			if ((st == S_RS_PULSE) ||
 			    (!faulted && !(|busy_in) && mc_idle && (seq_st == 4'd0) && !submit_inc && !sess_abort_pending_r))
 				done_epoch <= submit_epoch;
 		end
 	end
+	assign disp_reset_wait = (st == S_RS_WAIT);
+	assign disp_reset_pulse = (st == S_RS_PULSE);
+	assign cp_halted = (st == S_HALTED);
+	assign cp_faulted = faulted;
 
 	/* Reads. */
 	wire [31:0] status = {12'd0, cp_state, 1'b0, quiesce, axi_stuck, mem_ready, ring_empty,

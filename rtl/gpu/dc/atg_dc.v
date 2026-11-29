@@ -46,7 +46,8 @@ module atg_dc #(
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter FIFO_LOG2 = 11,	/* Pixel FIFO depth (2048 words, ws001-p038: 13.8 us margin at 1080p@60Hz) */
 	parameter PX_FMT = 0,	/* The parallel output: 0 RGB888 (px_rgb = {r, g, b}), 1 YCbCr 4:2:2 16-bit (px_rgb = {8'd0, C, Y}, the KC705's ADV7511, atg_dc_ycc) */
-	parameter TEST_MODE = 0	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
+	parameter TEST_MODE = 0,	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
+	parameter [31:0] SCL_TIMEOUT_CYCLES = 32'd2500000	/* 25 ms at 100 MHz (atg_dc_i2c) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -105,7 +106,8 @@ module atg_dc #(
 );
 	wire enable, test_pattern, dc_reset, dma_idle, dma_done, dma_err;
 	wire [1:0] format;
-	wire [31:0] fb_stride, fb_size, fb_base, scan_sum, scan_words;
+	wire [31:0] fb_stride, fb_size, fb_base, fb_base_hi, cursor_base_hi, scan_sum, scan_words;
+	wire cur_imm;
 	wire [287:0] timing;
 	wire i2c_we;
 	wire [1:0] i2c_idx, i2c_ridx;
@@ -383,6 +385,7 @@ module atg_dc #(
 		.d_we(d_we_b0), .d_idx(d_idx_b0), .d_wdata(d_wdata_b0), .d_wmask(d_wmask_b0), .d_ridx(d_ridx_b0),
 		.d_rdata(regs_rdata),
 		.enable(enable), .test_pattern(test_pattern), .format(format), .fb_base(fb_base),
+		.fb_base_hi(fb_base_hi), .cursor_base_hi(cursor_base_hi), .cur_imm(cur_imm),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
 		.dc_reset(dc_reset),
 `ifdef SYNTH_ASIC
@@ -421,9 +424,9 @@ module atg_dc #(
 	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dma (
 		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
 `ifdef SYNTH_ASIC
-		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_stride(fb_stride),
+		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
 `else
-		.enable(enable_b), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_stride(fb_stride),
+		.enable(enable_b), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
 `endif
 		.fb_size(fb_size), .format(format_dma),
 		.px_valid(dma_px_valid), .px_ready(dma_px_ready), .px_data(dma_px_data),
@@ -461,6 +464,7 @@ module atg_dc #(
 			.o_valid(px_w_valid), .o_ready(px_w_ready), .o_data(px_w_data),
 			.pos(cur_pos), .show(cur_show),
 			.flip_valid(flip_valid_b1 && flip_plane_b1), .flip_base(flip_base),
+			.flip_base_hi(cursor_base_hi), .flip_imm(cur_imm),
 			.taken(taken[1]), .taken_cancel(taken_cancel[1]), .pending(pending[1]),
 			.cursor_base(cursor_base), .idle(cur_idle), .err(cur_err),
 			.req_valid(c_req_valid), .req_ready(c_req_ready), .req_write(c_req_write),
@@ -782,7 +786,7 @@ module atg_dc #(
 
 	generate
 	if (HAS_I2C != 0) begin : g_i2c
-		atg_dc_i2c i2c (
+		atg_dc_i2c #(.SCL_TIMEOUT_CYCLES(SCL_TIMEOUT_CYCLES)) i2c (
 			.clk(clk_g), .rst_n(g_rst_n), .i_we(i2c_we), .i_idx(i2c_idx), .i_ridx(i2c_ridx), .i_wdata(i2c_wdata),
 			.i_rdata(i2c_rdata), .scl_t(scl_t), .scl_i(scl_i), .sda_t(sda_t), .sda_i(sda_i)
 		);

@@ -19,6 +19,19 @@
 
 module atg_dc_mode_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_DC_CONNECTED = 17'h6C;
+	localparam [16:0] GHCI_DC_MODE_INDEX = 17'h80;
+	localparam [16:0] GHCI_DC_MODE_H0 = 17'h84;
+	localparam [16:0] GHCI_DC_MODE_H1 = 17'h88;
+	localparam [16:0] GHCI_DC_MODE_V0 = 17'h8C;
+	localparam [16:0] GHCI_DC_MODE_V1 = 17'h90;
+	localparam [16:0] GHCI_DC_MODE_CLOCK = 17'h94;
+	localparam [16:0] GHCI_DC_MODE_FLAGS = 17'h98;
+	localparam [16:0] GHCI_DC_CURSOR_BASE = 17'hA0;
+	localparam [16:0] GHCI_DC_CURSOR_POS = 17'hA4;
+	localparam [16:0] GHCI_DC_CURSOR_CTRL = 17'hA8;
+	localparam [16:0] GHCI_DC_STATUS = 17'h14;
+	localparam [16:0] GHCI_DC_TAKEN0 = 17'hB0;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;

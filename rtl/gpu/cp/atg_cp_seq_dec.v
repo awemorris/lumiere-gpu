@@ -30,6 +30,8 @@ module atg_cp_seq_dec #(
 	parameter [7:0] UNITS = 8'h03,	/* Present blocks, STATUS busy-bit order */
 	parameter HAS_VSYNC = 0,	/* WAIT_VSYNC is present */
 	parameter HAS_DISP = 0,	/* a DISP2 controller: DISP_SET and FLIP are present */
+	parameter HAS_CURSOR = 0,
+	parameter HAS_I2C = 0,
 	parameter HAS_HW_WALKER = 0,
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
@@ -175,7 +177,7 @@ module atg_cp_seq_dec #(
 
 	wire g_known_w = (g_hi1 && g_lo_0_8) || (g_hi2 && g_lo_0_14) ||
 	                 (g_hi3 && g_lo_0_7) || (g_hi4 && g_lo_0_6) ||
-	                 (g_hi5 && g_lo_0_1 && !hdr_fw);
+	                 (g_hi5 && g_lo_0_7 && !hdr_fw);
 
 	/* W01 §7.2: 0x10/0x11 always accepted; 0x12/0x13/0x16 gated on CAP_MMU || CAP_PROT; 0x17/0x18 gated on CAP_MMU. */
 	wire cap_iso = (HAS_HW_WALKER != 0) || (HAS_PROT != 0);
@@ -192,7 +194,11 @@ module atg_cp_seq_dec #(
 		(((glo == 4'h6) || (glo == 4'h7)) && !UNITS[4])
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
-	wire g_abs_h5 = g_hi5 && g_lo_0_1 && (HAS_DISP == 0);
+	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (
+		(HAS_DISP == 0) ||
+		((glo[2:0] == 3'd4) && (HAS_CURSOR == 0)) ||
+		((glo[2:0] == 3'd7) && (HAS_I2C == 0))
+	);
 	wire g_absent_w = g_abs_h1 || g_abs_h2_draw || g_abs_h2_mesh || g_abs_h2_disp ||
 	                  g_abs_h3 || g_abs_h4 || g_abs_h5;
 
@@ -230,7 +236,19 @@ module atg_cp_seq_dec #(
 		(gh0 && !gl3) || (gh1 && gl0),
 		(gh0 && (gl0 || gl2)) || (gh1 && (gl1 || gl2))
 	};
-	wire [3:0] g5_need_w = {1'b0, {3{(gh0 && gl1)}}};
+	reg [3:0] g5_need_w, g5_exp_dw_w;
+	always @(*) begin
+		case (glo[2:0])
+		3'd0: begin g5_need_w = 4'd5; g5_exp_dw_w = 4'd6; end
+		3'd1: begin g5_need_w = 4'd9; g5_exp_dw_w = 4'd10; end
+		3'd2: begin g5_need_w = 4'd7; g5_exp_dw_w = 4'd8; end
+		3'd3: begin g5_need_w = 4'd8; g5_exp_dw_w = 4'd9; end
+		3'd4: begin g5_need_w = 4'd3; g5_exp_dw_w = 4'd4; end
+		3'd5: begin g5_need_w = 4'd8; g5_exp_dw_w = 4'd9; end
+		3'd6: begin g5_need_w = 4'd6; g5_exp_dw_w = 4'd7; end
+		default: begin g5_need_w = 4'd9; g5_exp_dw_w = 4'd10; end
+		endcase
+	end
 
 	wire g1_short_w = (gh0 && ((gl0 && g_le_9) || (gl1 && g_le_7) || (gl2 && g_le_3) || (gl3 && g_le_1))) ||
 	                  (gh1 && ((gl0 && g_le_1) || (gl1 && g_le_4) || (gl2 && g_le_6) || (gl3 && g_le_4))) ||
@@ -245,16 +263,16 @@ module atg_cp_seq_dec #(
 	                  (gh1 && ((gl0 && g_le_4) || (!gl0 && g_le_3)));
 	wire g4_short_w = (gh0 && ((gl0 && g_le_7) || (gl1 && g_le_10) || (gl2 && g_le_11) || (gl3 && g_le_4))) ||
 	                  (gh1 && ((gl0 && g_le_10) || ((gl1 || gl2) && g_le_9)));
-	wire g5_short_w = (gh0 && gl1) && g_le_7;
+	wire g5_short_w = ghci_hi_nz || (gl != g5_exp_dw_w);
 
-	wire g_need_var = (g_hi2 && ((gh0 && gl1) || (gh2 && gl1) || (gh3 && gl1))) || (g_hi5 && (gh0 && gl0));
+	wire g_need_var = (g_hi2 && ((gh0 && gl1) || (gh2 && gl1) || (gh3 && gl1)));
 	wire [3:0] g_need_const4 =
 		({4{g_hi1}} & g1_need_w) | ({4{g_hi2}} & g2_need_w) | ({4{g_hi3}} & g3_need_w) |
 		({4{g_hi4}} & g4_need_w) | ({4{g_hi5}} & g5_need_w);
 	wire [7:0] g_need_w = g_need_var ? ghci_n : {4'd0, g_need_const4};
-	wire g_short_w = !ghci_hi_nz && ((g_hi1 && g1_short_w) || (g_hi2_lo && g2_short_lo) ||
+	wire g_short_w = (!ghci_hi_nz && ((g_hi1 && g1_short_w) || (g_hi2_lo && g2_short_lo) ||
 	                 (g_hi2_hi && g2_short_hi) || (g_hi3 && g3_short_w) ||
-	                 (g_hi4 && g4_short_w) || (g_hi5 && g5_short_w));
+	                 (g_hi4 && g4_short_w))) || (g_hi5 && g_lo_0_7 && !hdr_fw && !g_abs_h5 && g5_short_w);
 
 	/* Parallel flat legacy/vendor decode via direct hdr[31:24] bit checks (<= 8 cmos3). */
 	wire [5:0] sop = hdr[29:24];

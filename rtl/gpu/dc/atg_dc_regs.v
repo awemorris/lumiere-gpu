@@ -57,6 +57,9 @@ module atg_dc_regs #(
 	output wire test_pattern,
 	output wire [1:0] format,
 	output wire [31:0] fb_base,
+	output wire [31:0] fb_base_hi,
+	output wire [31:0] cursor_base_hi,
+	output wire cur_imm,
 	output wire [31:0] fb_stride,
 	output wire [31:0] fb_size,
 	output wire [287:0] timing,
@@ -170,6 +173,10 @@ module atg_dc_regs #(
 	localparam [5:0] I_I2C = GHCI_DC_I2C[7:2];
 	localparam [5:0] I_SCAN_SUM = GHCI_DC_SCAN_SUM[7:2];
 	localparam [5:0] I_SCAN_WORDS = GHCI_DC_SCAN_WORDS[7:2];
+	/* Internal 64-bit flip staging registers (written by atg_cp_disp) */
+	localparam [5:0] I_STG_BASE_HI = 6'h03;
+	localparam [5:0] I_STG_STRIDE  = 6'h17;
+	localparam [5:0] I_STG_META    = 6'h1E;
 
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg do_reset_q_lo0, do_reset_q_lo1, do_reset_q_hi0, do_reset_q_hi1;
@@ -352,6 +359,14 @@ module atg_dc_regs #(
 	reg [1:0] r_format;
 	reg [15:0] r_fb_base_lo, r_fb_base_hi;
 	wire [31:0] r_fb_base = {r_fb_base_hi, r_fb_base_lo};
+	reg [31:0] r_fb_base_hi32, r_fb_next_hi32;
+	reg [31:0] r_next_stride;
+	reg [1:0] r_next_fmt;
+	reg r_next_has_meta;
+	reg [31:0] r_stg_base_hi, r_stg_stride;
+	reg [4:0] r_stg_meta;
+	wire stg_pri_meta = r_stg_meta[2];
+	wire stg_imm      = r_stg_meta[3];
 	reg [15:0] r_fb_next_lo, r_fb_next_hi;
 	wire [31:0] r_fb_next = {r_fb_next_hi, r_fb_next_lo};
 	reg [15:0] r_stride_lo, r_stride_hi;
@@ -405,6 +420,9 @@ module atg_dc_regs #(
 	assign test_pattern = r_test;
 	assign format = r_format;
 	assign fb_base = r_fb_base;
+	assign fb_base_hi = r_fb_base_hi32;
+	assign cursor_base_hi = r_stg_meta[4] ? r_stg_base_hi : 32'd0;
+	assign cur_imm = stg_imm;
 	assign fb_stride = r_stride;
 	assign fb_size = r_size;
 	assign pclk_sel = r_pclk_sel[0];
@@ -725,87 +743,87 @@ module atg_dc_regs #(
 			w_next_wmask_q <= d_wmask;
 
 			if (vsync_pend_c0) r_fb_base_lo[6:0] <= fb_next_eff[6:0];
-			else if (flip_valid && !en_eff_c0) r_fb_base_lo[6:0] <= flip_base[6:0];
+			else if (flip_valid && (!en_eff_c0 || stg_imm)) r_fb_base_lo[6:0] <= flip_base[6:0];
 			else if (w_next_bq0) r_fb_base_lo[6:0] <= (r_fb_base_lo[6:0] & ~w_next_wmask_q[6:0]) | (w_next_wdata_q[6:0] & w_next_wmask_q[6:0]);
 
 			if (vsync_pend_c0) r_fb_base_lo[7] <= fb_next_eff[7];
-			else if (flip_valid && !en_eff_c1) r_fb_base_lo[7] <= flip_base[7];
+			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[7] <= flip_base[7];
 			else if (w_next_bq0) r_fb_base_lo[7] <= (r_fb_base_lo[7] & ~w_next_wmask_q[7]) | (w_next_wdata_q[7] & w_next_wmask_q[7]);
 
 			if (vsync_pend_c0) r_fb_base_lo[11:8] <= fb_next_eff[11:8];
-			else if (flip_valid && !en_eff_c1) r_fb_base_lo[11:8] <= flip_base[11:8];
+			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[11:8] <= flip_base[11:8];
 			else if (w_next_bq0) r_fb_base_lo[11:8] <= (r_fb_base_lo[11:8] & ~w_next_wmask_q[11:8]) | (w_next_wdata_q[11:8] & w_next_wmask_q[11:8]);
 
 			if (vsync_pend_c1) r_fb_base_lo[13:12] <= fb_next_eff[13:12];
-			else if (flip_valid && !en_eff_c1) r_fb_base_lo[13:12] <= flip_base[13:12];
+			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[13:12] <= flip_base[13:12];
 			else if (w_next_bq1) r_fb_base_lo[13:12] <= (r_fb_base_lo[13:12] & ~w_next_wmask_q[13:12]) | (w_next_wdata_q[13:12] & w_next_wmask_q[13:12]);
 
 			if (vsync_pend_c1) r_fb_base_lo[15:14] <= fb_next_eff[15:14];
-			else if (flip_valid && !en_eff_c2) r_fb_base_lo[15:14] <= flip_base[15:14];
+			else if (flip_valid && (!en_eff_c2 || stg_imm)) r_fb_base_lo[15:14] <= flip_base[15:14];
 			else if (w_next_bq1) r_fb_base_lo[15:14] <= (r_fb_base_lo[15:14] & ~w_next_wmask_q[15:14]) | (w_next_wdata_q[15:14] & w_next_wmask_q[15:14]);
 
 			if (vsync_pend_c1) r_fb_base_hi[4:0] <= fb_next_eff[20:16];
-			else if (flip_valid && !en_eff_c2) r_fb_base_hi[4:0] <= flip_base[20:16];
+			else if (flip_valid && (!en_eff_c2 || stg_imm)) r_fb_base_hi[4:0] <= flip_base[20:16];
 			else if (w_next_bq1) r_fb_base_hi[4:0] <= (r_fb_base_hi[4:0] & ~w_next_wmask_q[20:16]) | (w_next_wdata_q[20:16] & w_next_wmask_q[20:16]);
 
 			if (vsync_pend_c1) r_fb_base_hi[7:5] <= fb_next_eff[23:21];
-			else if (flip_valid && !en_eff_c3) r_fb_base_hi[7:5] <= flip_base[23:21];
+			else if (flip_valid && (!en_eff_c3 || stg_imm)) r_fb_base_hi[7:5] <= flip_base[23:21];
 			else if (w_next_bq2) r_fb_base_hi[7:5] <= (r_fb_base_hi[7:5] & ~w_next_wmask_q[23:21]) | (w_next_wdata_q[23:21] & w_next_wmask_q[23:21]);
 
 			if (vsync_pend_c2) r_fb_base_hi[10:8] <= fb_next_eff[26:24];
-			else if (flip_valid && !en_eff_c3) r_fb_base_hi[10:8] <= flip_base[26:24];
+			else if (flip_valid && (!en_eff_c3 || stg_imm)) r_fb_base_hi[10:8] <= flip_base[26:24];
 			else if (w_next_bq2) r_fb_base_hi[10:8] <= (r_fb_base_hi[10:8] & ~w_next_wmask_q[26:24]) | (w_next_wdata_q[26:24] & w_next_wmask_q[26:24]);
 
 			if (vsync_pend_c2) r_fb_base_hi[15:11] <= fb_next_eff[31:27];
-			else if (flip_valid && !en_eff_c4) r_fb_base_hi[15:11] <= flip_base[31:27];
+			else if (flip_valid && (!en_eff_c4 || stg_imm)) r_fb_base_hi[15:11] <= flip_base[31:27];
 			else if (w_next_bq2) r_fb_base_hi[15:11] <= (r_fb_base_hi[15:11] & ~w_next_wmask_q[31:27]) | (w_next_wdata_q[31:27] & w_next_wmask_q[31:27]);
 
-			if (flip_valid && en_eff_c5) r_fb_next_lo[6:0] <= flip_base[6:0];
+			if (flip_valid && en_eff_c5 && !stg_imm) r_fb_next_lo[6:0] <= flip_base[6:0];
 			else if (w_next_q0) r_fb_next_lo[6:0] <= (r_fb_next_lo[6:0] & ~w_next_wmask_q[6:0]) | (w_next_wdata_q[6:0] & w_next_wmask_q[6:0]);
 
-			if (flip_valid && en_eff_c6) r_fb_next_lo[10:7] <= flip_base[10:7];
+			if (flip_valid && en_eff_c6 && !stg_imm) r_fb_next_lo[10:7] <= flip_base[10:7];
 			else if (w_next_q0) r_fb_next_lo[10:7] <= (r_fb_next_lo[10:7] & ~w_next_wmask_q[10:7]) | (w_next_wdata_q[10:7] & w_next_wmask_q[10:7]);
 
-			if (flip_valid && en_eff_c6) r_fb_next_lo[12:11] <= flip_base[12:11];
+			if (flip_valid && en_eff_c6 && !stg_imm) r_fb_next_lo[12:11] <= flip_base[12:11];
 			else if (w_next_q1) r_fb_next_lo[12:11] <= (r_fb_next_lo[12:11] & ~w_next_wmask_q[12:11]) | (w_next_wdata_q[12:11] & w_next_wmask_q[12:11]);
 
-			if (flip_valid && en_eff_c7) r_fb_next_lo[15:13] <= flip_base[15:13];
+			if (flip_valid && en_eff_c7 && !stg_imm) r_fb_next_lo[15:13] <= flip_base[15:13];
 			else if (w_next_q1) r_fb_next_lo[15:13] <= (r_fb_next_lo[15:13] & ~w_next_wmask_q[15:13]) | (w_next_wdata_q[15:13] & w_next_wmask_q[15:13]);
 
-			if (flip_valid && en_eff_c7) r_fb_next_hi[2:0] <= flip_base[18:16];
+			if (flip_valid && en_eff_c7 && !stg_imm) r_fb_next_hi[2:0] <= flip_base[18:16];
 			else if (w_next_q1) r_fb_next_hi[2:0] <= (r_fb_next_hi[2:0] & ~w_next_wmask_q[18:16]) | (w_next_wdata_q[18:16] & w_next_wmask_q[18:16]);
 
-			if (flip_valid && en_eff_c8) r_fb_next_hi[5:3] <= flip_base[21:19];
+			if (flip_valid && en_eff_c8 && !stg_imm) r_fb_next_hi[5:3] <= flip_base[21:19];
 			else if (w_next_q1) r_fb_next_hi[5:3] <= (r_fb_next_hi[5:3] & ~w_next_wmask_q[21:19]) | (w_next_wdata_q[21:19] & w_next_wmask_q[21:19]);
 
-			if (flip_valid && en_eff_c8) r_fb_next_hi[8:6] <= flip_base[24:22];
+			if (flip_valid && en_eff_c8 && !stg_imm) r_fb_next_hi[8:6] <= flip_base[24:22];
 			else if (w_next_q2) r_fb_next_hi[8:6] <= (r_fb_next_hi[8:6] & ~w_next_wmask_q[24:22]) | (w_next_wdata_q[24:22] & w_next_wmask_q[24:22]);
 
-			if (flip_valid && en_eff_c9) r_fb_next_hi[15:9] <= flip_base[31:25];
+			if (flip_valid && en_eff_c9 && !stg_imm) r_fb_next_hi[15:9] <= flip_base[31:25];
 			else if (w_next_q2) r_fb_next_hi[15:9] <= (r_fb_next_hi[15:9] & ~w_next_wmask_q[31:25]) | (w_next_wdata_q[31:25] & w_next_wmask_q[31:25]);
 		end
 `else
 		end else begin
 			if (vsync_pend_lo)
 				r_fb_base_lo <= r_fb_next_lo;
-			else if (flip_valid_b0 && !en_eff_blo)
+			else if (flip_valid_b0 && (!en_eff_blo || stg_imm))
 				r_fb_base_lo <= flip_base[15:0];
 			else if (w_next_bl && !en_eff_blo)
 				r_fb_base_lo <= next_new[15:0];
 
 			if (vsync_pend_hi)
 				r_fb_base_hi <= r_fb_next_hi;
-			else if (flip_valid_b1 && !en_eff_bhi)
+			else if (flip_valid_b1 && (!en_eff_bhi || stg_imm))
 				r_fb_base_hi <= flip_base[31:16];
 			else if (w_next_bh && !en_eff_bhi)
 				r_fb_base_hi <= next_new[31:16];
 
-			if (flip_valid_n0 && en_eff_nlo)
+			if (flip_valid_n0 && en_eff_nlo && !stg_imm)
 				r_fb_next_lo <= flip_base[15:0];
 			else if (w_next_nl)
 				r_fb_next_lo <= next_new[15:0];
 
-			if (flip_valid_n1 && en_eff_nhi)
+			if (flip_valid_n1 && en_eff_nhi && !stg_imm)
 				r_fb_next_hi <= flip_base[31:16];
 			else if (w_next_nh)
 				r_fb_next_hi <= next_new[31:16];
@@ -827,6 +845,14 @@ module atg_dc_regs #(
 			r_test <= 1'b0;
 			r_output <= 1'b0;
 			r_format <= 2'd0;
+			r_fb_base_hi32 <= 32'd0;
+			r_fb_next_hi32 <= 32'd0;
+			r_next_stride <= 32'd0;
+			r_next_fmt <= 2'd0;
+			r_next_has_meta <= 1'b0;
+			r_stg_base_hi <= 32'd0;
+			r_stg_stride <= 32'd0;
+			r_stg_meta <= 5'd0;
 `ifndef SYNTH_ASIC
 			r_stride_lo <= 16'd0; r_stride_hi <= 16'd0;
 			r_size_lo <= 16'd0; r_size_hi <= 16'd0;
@@ -879,6 +905,7 @@ module atg_dc_regs #(
 			disp_irq_status <= 6'd0;
 `endif
 			pend <= 1'b0;
+			r_next_has_meta <= 1'b0;
 			if (pend && pend_cp) begin
 				taken <= 1'b1;
 				taken_cancel <= 1'b1;
@@ -907,9 +934,17 @@ module atg_dc_regs #(
 			if (d_we && idx == I_DC_IRQ_ENABLE)
 				disp_irq_enable <= (disp_irq_enable & ~d_wmask[5:0]) | wbits[5:0];
 `endif
+			/* Staging registers for 64-bit flip attributes. */
+			if (d_we && idx == I_STG_BASE_HI)
+				r_stg_base_hi <= (r_stg_base_hi & ~d_wmask_b0) | wbits_ctl;
+			if (d_we && idx == I_STG_STRIDE)
+				r_stg_stride <= (r_stg_stride & ~d_wmask_b0) | wbits_ctl;
+			if (d_we && idx == I_STG_META)
+				r_stg_meta <= (r_stg_meta & ~d_wmask_b0[4:0]) | wbits_ctl[4:0];
 			/* Plane 0. */
 			if (en_fall && pend) begin
 				pend <= 1'b0;
+				r_next_has_meta <= 1'b0;
 `ifdef SYNTH_ASIC
 				pend_c0 <= 1'b0; pend_c1 <= 1'b0;
 `endif
@@ -918,16 +953,34 @@ module atg_dc_regs #(
 					taken_cancel <= 1'b1;
 				end
 			end else if (flip_valid_ctl) begin
-				if (!en_eff_ctl) begin
+				if (!en_eff_ctl || stg_imm) begin
 					taken <= 1'b1;
+					pend <= 1'b0;
+					r_next_has_meta <= 1'b0;
+`ifdef SYNTH_ASIC
+					pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+`endif
+					if (stg_pri_meta) begin
+						r_fb_base_hi32 <= r_stg_base_hi;
+						r_format <= r_stg_meta[1:0];
+					end
 				end else begin
 					pend <= 1'b1;
 `ifdef SYNTH_ASIC
 					pend_c0 <= 1'b1; pend_c1 <= 1'b1;
 `endif
 					pend_cp <= 1'b1;
+					if (stg_pri_meta) begin
+						r_fb_next_hi32 <= r_stg_base_hi;
+						r_next_stride <= r_stg_stride;
+						r_next_fmt <= r_stg_meta[1:0];
+						r_next_has_meta <= 1'b1;
+					end else begin
+						r_next_has_meta <= 1'b0;
+					end
 				end
 			end else if (w_next_ctl) begin
+				r_next_has_meta <= 1'b0;
 				if (pend && pend_cp) begin
 					taken <= 1'b1;
 					taken_cancel <= 1'b1;
@@ -949,8 +1002,14 @@ module atg_dc_regs #(
 `ifdef SYNTH_ASIC
 				pend_c0 <= 1'b0; pend_c1 <= 1'b0;
 `endif
-				if (pend_cp)
+				if (pend_cp) begin
 					taken <= 1'b1;
+					if (r_next_has_meta) begin
+						r_fb_base_hi32 <= r_fb_next_hi32;
+						r_format <= r_next_fmt;
+						r_next_has_meta <= 1'b0;
+					end
+				end
 			end
 `ifdef SYNTH_ASIC
 			if (do_reset_q_dc) begin
@@ -1010,17 +1069,25 @@ module atg_dc_regs #(
 			if (d_we_ext_h && idx_ext_h == I_HDR_CTRL)
 				r_hdr_ctrl_hi <= (r_hdr_ctrl_hi & ~d_wmask_ext[31:16]) | wbits_ext[31:16];
 
-			if (!r_enable_l) begin
-				if (d_we_cfg_l && idx_cfg_l == I_FB_STRIDE)
+			if (flip_valid_ctl && (!en_eff_ctl || stg_imm) && stg_pri_meta) begin
+				r_stride_lo <= r_stg_stride[15:0];
+				r_stride_hi <= r_stg_stride[31:16];
+			end else if (!en_fall && ev_vsync && pend && pend_cp && r_next_has_meta) begin
+				r_stride_lo <= r_next_stride[15:0];
+				r_stride_hi <= r_next_stride[31:16];
+			end else begin
+				if (!r_enable_l && d_we_cfg_l && idx_cfg_l == I_FB_STRIDE)
 					r_stride_lo <= (r_stride_lo & ~d_wmask_cfg[15:0])  | wbits_cfg[15:0];
+				if (!r_enable_h && d_we_cfg_h && idx_cfg_h == I_FB_STRIDE)
+					r_stride_hi <= (r_stride_hi & ~d_wmask_cfg[31:16]) | wbits_cfg[31:16];
+			end
+			if (!r_enable_l) begin
 				if (d_we_cfg_l && idx_cfg_l == I_FB_SIZE)
 					r_size_lo <= (r_size_lo & ~d_wmask_cfg[15:0])  | wbits_cfg[15:0];
 				if (d_we_cfg && idx_cfg == I_PCLK_SEL)
 					r_pclk_sel <= (r_pclk_sel & ~d_wmask_cfg[3:0]) | wbits_cfg[3:0];
 			end
 			if (!r_enable_h) begin
-				if (d_we_cfg_h && idx_cfg_h == I_FB_STRIDE)
-					r_stride_hi <= (r_stride_hi & ~d_wmask_cfg[31:16]) | wbits_cfg[31:16];
 				if (d_we_cfg_h && idx_cfg_h == I_FB_SIZE)
 					r_size_hi <= (r_size_hi & ~d_wmask_cfg[31:16]) | wbits_cfg[31:16];
 			end
@@ -1190,7 +1257,13 @@ module atg_dc_regs #(
 				if (wm_p2_b2) r_hdr_ctrl_hi[7:0]  <= (r_hdr_ctrl_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
 				if (wm_p2_b3) r_hdr_ctrl_hi[15:8] <= (r_hdr_ctrl_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
 			end
-			if (!r_enable_c4 && d_we && d_idx == I_FB_STRIDE) begin
+			if (flip_valid && (!en_eff_c4 || stg_imm) && stg_pri_meta) begin
+				r_stride_lo <= r_stg_stride[15:0];
+				r_stride_hi <= r_stg_stride[31:16];
+			end else if (!en_fall && vsync_pend_c0 && pend_cp && r_next_has_meta) begin
+				r_stride_lo <= r_next_stride[15:0];
+				r_stride_hi <= r_next_stride[31:16];
+			end else if (!r_enable_c4 && d_we && d_idx == I_FB_STRIDE) begin
 				if (wm_b0) r_stride_lo[7:0]  <= (r_stride_lo[7:0]  & ~d_wmask[7:0])   | wbits_cfg_a[7:0];
 				if (wm_b1) r_stride_lo[15:8] <= (r_stride_lo[15:8] & ~d_wmask[15:8])  | wbits_cfg_a[15:8];
 				if (wm_b2) r_stride_hi[7:0]  <= (r_stride_hi[7:0]  & ~d_wmask[23:16]) | wbits_cfg_a[23:16];

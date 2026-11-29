@@ -126,7 +126,8 @@ module atg_ghci_tb;
 		.diag_cp_pc(32'h00000100),
 		.diag_cp_status(32'h00000002),
 		.diag_pipe_fsm(32'h00000003),
-		.cap_boot_caps(boot_caps)
+		.cap_boot_caps(boot_caps),
+		.disp_takeover(1'b0)
 	);
 
 	/* -------------------------------------------------------------
@@ -208,7 +209,10 @@ module atg_ghci_tb;
 		.u_active(1'b1),
 		.caps_r_idx(caps_r_idx),
 		.caps_r_data(caps_r_data),
-		.caps_fw_stall(1'b0)
+		.caps_fw_stall(1'b0),
+		.bound_session(),
+		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
+		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);
 
 	/* -------------------------------------------------------------

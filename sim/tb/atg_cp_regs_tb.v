@@ -117,7 +117,7 @@ module regs_bench #(
 		.dbg_rdata(32'd0), .state_rdata(state_rdata), .x_rdata(32'd0),
 		.perf_busy(perf_busy), .perf_reset(perf_reset), .win_en(win_en),
 		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
-		.cap_boot_caps(boot_caps)
+		.cap_boot_caps(boot_caps), .disp_takeover(1'b0)
 	);
 endmodule
 
@@ -464,8 +464,13 @@ module atg_cp_regs_tb;
 		if (errors == e0)
 			$display("PASS atg_cp_regs.ormux");
 		e0 = errors;
-		/* fmt: the list entry, FMT_INDEX window reads 0, format features via u_caps, LIMITS */
-		walk(3, 64'h0B0A03, {32'h200, 32'h140, 32'h160});
+		/* fmt: the list entry, FMT_INDEX window reads 0, format features via u_caps, LIMITS; 0x200+ unmapped */
+		walk(3, 64'h0B0A03, {32'h0, 32'h140, 32'h160});
+		wr(17'h00200, 32'hDEADBEEF, 4'b1111);
+		@(negedge clk);
+		reg_wr = 0;
+		expect0("fmt", 17'h00200, 32'd0);
+		expect0("fmt", 17'h00204, 32'd0);
 		fd = $fopen("sim/vec/fmt_info.txt", "r");
 		if (fd == 0) begin
 			errors = errors + 1;

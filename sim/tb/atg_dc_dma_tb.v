@@ -37,7 +37,7 @@ module atg_dc_dma_tb;
 
 	atg_dc_dma dut (
 		.clk(clk), .rst_n(rst_n), .clear(clear), .enable(enable), .frame_start(frame_start),
-		.fb_base(fb_base), .fb_stride(fb_stride), .fb_size(fb_size), .format(format),
+		.fb_base(fb_base), .fb_base_hi(32'd0), .fb_stride(fb_stride), .fb_size(fb_size), .format(format),
 		.px_valid(px_valid), .px_ready(px_ready), .px_data(px_data), .idle(idle),
 		.done(done), .err(err), .scan_sum(scan_sum), .scan_words(scan_words),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),

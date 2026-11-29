@@ -80,7 +80,14 @@ module atg_cp_regs #(
 	parameter DISP_OFFSET = 32'h00010000,	/* Where the DISP entry points (KC705 +0x10000) */
 	parameter PERF_SRC = 32'hFFFFFFFF,	/* PERF_SRC0..3 (byte n = PERF_SRCn) */
 	parameter [7:0] PROT_SLOTS = 8'd31,
-	parameter [15:0] PROT_GRANTS = 16'd8
+	parameter [15:0] PROT_GRANTS = 16'd8,
+	parameter HAS_BOOT_DISP = 0,
+	parameter [31:0] BOOT_DISP_FORMAT = 32'd0,
+	parameter [31:0] BOOT_DISP_WIDTH = 32'd0,
+	parameter [31:0] BOOT_DISP_HEIGHT = 32'd0,
+	parameter [31:0] BOOT_DISP_STRIDE = 32'd0,
+	parameter [31:0] BOOT_DISP_FB_OFFSET_LO = 32'd0,
+	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -137,7 +144,11 @@ module atg_cp_regs #(
 	input wire [31:0] diag_cp_status,
 	input wire [31:0] diag_pipe_fsm,
 	/* Capability input from atg_cp_caps */
-	input wire [31:0] cap_boot_caps
+	input wire [31:0] cap_boot_caps,
+	/* Display handover and timestamp (to atg_cp_disp) */
+	input wire disp_takeover,
+	output wire [31:0] timestamp_lo,
+	output wire [31:0] timestamp_hi
 );
 	`include "ghci_regs.vh"
 	/*
@@ -161,7 +172,6 @@ module atg_cp_regs #(
 	localparam [9:0] HCR_IDX_DIAG_CP_PC     = GHCI_REG_DIAG_CP_PC[11:2];     /* 29 (0x074) */
 	localparam [9:0] HCR_IDX_DIAG_CP_STATUS = GHCI_REG_DIAG_CP_STATUS[11:2]; /* 30 (0x078) */
 	localparam [16:0] GHCI_MEM_WINDOW_CTRL  = 17'h00010;	/* from the MEM capability's register offset */
-	localparam [16:0] GHCI_DISP2_BASE       = 17'h00200;	/* DISP2 window in the host registers */
 	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [11:0] MEM_OFF = 12'h1E0;	/* the MEM capability's registers */
@@ -170,7 +180,7 @@ module atg_cp_regs #(
 	localparam [0:0] HAS_WINDOW = XCAP_MASK[7] && WINDOW_BYTES != 32'd0;
 
 	wire waddr_page0 = (reg_waddr[16:10] == 7'd0);
-	wire waddr_in_win = waddr_page0 && (reg_waddr[9] || (reg_waddr[8] && (|reg_waddr[7:6])));
+	wire waddr_in_win = waddr_page0 && !reg_waddr[9] && reg_waddr[8] && (|reg_waddr[7:6]);
 
 	/* Shallow parallel case on reg_waddr[9:2] (<= 9 cmos3). */
 	wire wa_lo0 = (reg_waddr[1:0] == 2'b00);
@@ -255,6 +265,7 @@ module atg_cp_regs #(
 
 	reg [31:0] scratch;
 	reg win_q;
+	reg boot_disp_active_r;
 	reg [31:0] counter;
 	reg [31:0] counter_hi;
 	reg [127:0] perf;	/* PERF0..3, PERFn in bits 32n+31:32n */
@@ -380,6 +391,7 @@ module atg_cp_regs #(
 			counter_co_r0 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			counter_co_r1 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			win_q <= HAS_WINDOW;
+			boot_disp_active_r <= (HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
 			perf <= 128'd0;
 		end else begin
 			counter <= counter_n;
@@ -395,6 +407,8 @@ module atg_cp_regs #(
 				scratch[31:16] <= (scratch[31:16] & ~hcr_wmask[31:16]) | (hcr_wdata[31:16] & hcr_wmask[31:16]);
 			if (HAS_WINDOW && hcr_we && hcr_widx == I_WINDOW_CTRL && reg_wstrb[0])
 				win_q <= hcr_wdata[0];
+			if (disp_takeover)
+				boot_disp_active_r <= 1'b0;
 			for (i = 0; i < 8; i = i + 1)
 				if (perf_rst_b[i])
 					perf[i * 16 +: 16] <= 16'd0;
@@ -411,6 +425,7 @@ module atg_cp_regs #(
 			counter_co_r0 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			counter_co_r1 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			win_q <= HAS_WINDOW;
+			boot_disp_active_r <= (HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
 			perf <= 128'd0;
 		end else begin
 			counter <= counter_n;
@@ -426,6 +441,8 @@ module atg_cp_regs #(
 				scratch[31:16] <= (scratch[31:16] & ~hcr_wmask[31:16]) | (hcr_wdata[31:16] & hcr_wmask[31:16]);
 			if (HAS_WINDOW && hcr_we && hcr_widx == I_WINDOW_CTRL && reg_wstrb[0])
 				win_q <= hcr_wdata[0];
+			if (disp_takeover)
+				boot_disp_active_r <= 1'b0;
 			for (i = 0; i < 8; i = i + 1)
 				if (perf_rst_b[i])
 					perf[i * 16 +: 16] <= 16'd0;
@@ -442,6 +459,7 @@ module atg_cp_regs #(
 			counter_co_r0 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			counter_co_r1 <= (TIMESTAMP_INIT[31:0] == 32'hFFFF_FFFF);
 			win_q <= HAS_WINDOW;
+			boot_disp_active_r <= (HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
 			perf <= 128'd0;
 		end else begin
 			counter <= counter_n;
@@ -462,6 +480,8 @@ module atg_cp_regs #(
 `endif
 			if (HAS_WINDOW && hcr_we && hcr_widx == I_WINDOW_CTRL && reg_wstrb[0])
 				win_q <= hcr_wdata[0];
+			if (disp_takeover)
+				boot_disp_active_r <= 1'b0;
 `ifdef SYNTH_ASIC
 			for (i = 0; i < 8; i = i + 1)
 				if (perf_rst_q[i])
@@ -487,7 +507,7 @@ module atg_cp_regs #(
 			p0_ok = (addr[16:10] == 7'd0) && (addr[1:0] == 2'b00);
 			if (!p0_ok) begin
 				hcr_reg_rdec = {1'b0, HCR_IDX_INVALID};
-			end else if (|addr[9:8]) begin
+			end else if (addr[9:8] == 2'b01) begin
 				hcr_reg_rdec = {1'b1, addr[11:2]};
 			end else begin
 				case (addr[7:2])
@@ -786,6 +806,8 @@ module atg_cp_regs #(
 	assign hcr_ridx_disp = ridx_q_disp;
 `endif
 	assign win_en = win_q;
+	assign timestamp_lo = counter;
+	assign timestamp_hi = counter_hi;
 
 	/* The extended capability list: entry k's byte offset. */
 	function integer xcap_off;
@@ -805,7 +827,7 @@ module atg_cp_regs #(
 		8: xcap_ptr = {20'd0, MEM_OFF};
 		9: xcap_ptr = 32'h000001D0;	/* PROT: atg_cp_prot answers its registers */
 		10: xcap_ptr = 32'h00000140;
-		11: xcap_ptr = {15'd0, GHCI_DISP2_BASE};
+		11: xcap_ptr = 32'd0;
 		default: xcap_ptr = 32'd0;
 		endcase
 	endfunction
@@ -859,7 +881,15 @@ module atg_cp_regs #(
 		17'h001E8: own = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
 		17'h001EC: own = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 		17'h001F0: own = XCAP_MASK[7] ? {31'd0, win_q} : 32'd0;
-		default: own = (raddr_q >= 17'h00100) ? xcap_word(roff) : 32'd0;
+		GHCI_REG_BOOT_DISP_STATUS: own = (HAS_BOOT_DISP != 0) ? {30'd0, 1'b1, boot_disp_active_r} : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_FORMAT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FORMAT : 32'd0) : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_WIDTH: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_WIDTH : 32'd0) : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_HEIGHT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_HEIGHT : 32'd0) : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_STRIDE: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_STRIDE : 32'd0) : xcap_word(roff);
+		17'h00154: own = (HAS_BOOT_DISP != 0) ? 32'd0 : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_FB_OFFSET_LO: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_LO : 32'd0) : xcap_word(roff);
+		GHCI_REG_BOOT_DISP_FB_OFFSET_HI: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_HI : 32'd0) : xcap_word(roff);
+		default: own = (raddr_q >= 17'h00100 && raddr_q < 17'h00200) ? xcap_word(roff) : 32'd0;
 		endcase
 	end
 
@@ -895,9 +925,10 @@ module atg_cp_regs #(
 	function [31:0] calc_own_const;
 		input [11:0] roff_in;
 		input win_in;
+		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100) ? xcap_word(roff_in) : 32'd0;
+			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
@@ -908,14 +939,22 @@ module atg_cp_regs #(
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
 			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
+			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
+			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;
+			GHCI_REG_BOOT_DISP_HEIGHT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_HEIGHT : 32'd0;
+			GHCI_REG_BOOT_DISP_STRIDE: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_STRIDE : 32'd0;
+			17'h00154: if (HAS_BOOT_DISP != 0) v = 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_LO: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_LO : 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_HI: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_HI : 32'd0;
 			default: ;
 			endcase
 			calc_own_const = v;
 		end
 	endfunction
 
-	wire [31:0] own_const_lo_w = calc_own_const(roff_pre_lo, win_q);
-	wire [31:0] own_const_hi_w = calc_own_const(roff_pre_hi, win_q);
+	wire [31:0] own_const_lo_w = calc_own_const(roff_pre_lo, win_q, boot_disp_active_r);
+	wire [31:0] own_const_hi_w = calc_own_const(roff_pre_hi, win_q, boot_disp_active_r);
 
 	wire [31:0] prf_word_all = {
 		perf[{prf_idx_hi, 5'd0} + 16 +: 16],
@@ -1018,9 +1057,10 @@ module atg_cp_regs #(
 	function [31:0] calc_own_const;
 		input [11:0] roff_in;
 		input win_in;
+		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100) ? xcap_word(roff_in) : 32'd0;
+			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
@@ -1031,14 +1071,22 @@ module atg_cp_regs #(
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
 			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
+			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
+			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;
+			GHCI_REG_BOOT_DISP_HEIGHT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_HEIGHT : 32'd0;
+			GHCI_REG_BOOT_DISP_STRIDE: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_STRIDE : 32'd0;
+			17'h00154: if (HAS_BOOT_DISP != 0) v = 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_LO: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_LO : 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_HI: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_HI : 32'd0;
 			default: ;
 			endcase
 			calc_own_const = v;
 		end
 	endfunction
 
-	wire [31:0] own_const_lo_w = calc_own_const(roff_pre_lo, win_q);
-	wire [31:0] own_const_hi_w = calc_own_const(roff_pre_hi, win_q);
+	wire [31:0] own_const_lo_w = calc_own_const(roff_pre_lo, win_q, boot_disp_active_r);
+	wire [31:0] own_const_hi_w = calc_own_const(roff_pre_hi, win_q, boot_disp_active_r);
 
 	wire [31:0] prf_word_all = {
 		perf[{prf_idx_hi, 5'd0} + 16 +: 16],
@@ -1113,9 +1161,10 @@ module atg_cp_regs #(
 	function [31:0] calc_own_reg;
 		input [11:0] roff_in;
 		input win_in;
+		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100) ? xcap_word(roff_in) : 32'd0;
+			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
@@ -1126,6 +1175,14 @@ module atg_cp_regs #(
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
 			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
+			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
+			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;
+			GHCI_REG_BOOT_DISP_HEIGHT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_HEIGHT : 32'd0;
+			GHCI_REG_BOOT_DISP_STRIDE: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_STRIDE : 32'd0;
+			17'h00154: if (HAS_BOOT_DISP != 0) v = 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_LO: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_LO : 32'd0;
+			GHCI_REG_BOOT_DISP_FB_OFFSET_HI: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FB_OFFSET_HI : 32'd0;
 			default: ;
 			endcase
 			calc_own_reg = v;
@@ -1166,14 +1223,14 @@ module atg_cp_regs #(
 		end
 	end
 
-	wire [31:0] own_c_s0 = calc_own_reg({r_off_q0, 2'b00}, win_q);
-	wire [31:0] own_c_s1 = calc_own_reg({r_off_q1, 2'b00}, win_q);
-	wire [31:0] own_c_s2 = calc_own_reg({r_off_q2, 2'b00}, win_q);
-	wire [31:0] own_c_s3 = calc_own_reg({r_off_q3, 2'b00}, win_q);
-	wire [31:0] own_c_s4 = calc_own_reg({r_off_q4, 2'b00}, win_q);
-	wire [31:0] own_c_s5 = calc_own_reg({r_off_q5, 2'b00}, win_q);
-	wire [31:0] own_c_s6 = calc_own_reg({r_off_q6, 2'b00}, win_q);
-	wire [31:0] own_c_s7 = calc_own_reg({r_off_q7, 2'b00}, win_q);
+	wire [31:0] own_c_s0 = calc_own_reg({r_off_q0, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s1 = calc_own_reg({r_off_q1, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s2 = calc_own_reg({r_off_q2, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s3 = calc_own_reg({r_off_q3, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s4 = calc_own_reg({r_off_q4, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s5 = calc_own_reg({r_off_q5, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s6 = calc_own_reg({r_off_q6, 2'b00}, win_q, boot_disp_active_r);
+	wire [31:0] own_c_s7 = calc_own_reg({r_off_q7, 2'b00}, win_q, boot_disp_active_r);
 	wire [31:0] own_c_w  = {
 		own_c_s7[31:28], own_c_s6[27:24], own_c_s5[23:20], own_c_s4[19:16],
 		own_c_s3[15:12], own_c_s2[11:8],  own_c_s1[7:4],   own_c_s0[3:0]

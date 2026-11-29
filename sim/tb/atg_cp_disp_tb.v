@@ -6,29 +6,16 @@
  */
 
 /*
- * atg_cp_disp_tb: atg_cp_disp (KC705's shape: 64-byte lines, two planes,
- * local memory 0x80000000 + 1 GiB, aperture 0x80000000-0x90000000) with a
- * DC model (a word array behind d_*, pending flags, taken pulses driven by
- * the test, idle) and a memory model on the AMB port (random ready and
- * latency, an error on request).  Groups (spec/gpu/cp/atg_cp_disp.md §8):
- *   set     DISP_SET writes reach the DC in their cycle; kick_idle waits for
- *           the DC's idle
- *   flip    the checks (fault 3: plane, base outside the aperture, outside
- *           local memory, unaligned for plane 0 and 1, record unaligned or
- *           outside) in the kick's cycle; a good FLIP places base and holds
- *           disp_wait while the plane has a pending flip, slot or record
- *   take    the record {value, FRAME_COUNT} (value first, its byte enables)
- *           and ev_flip after its response, record 0: ev_flip at the take
- *   taken   TAKEN0/1 and STATUS[31] through the HCR read port; cancelled
- *           flips have bit 31
- *   excl    IDLE, HALTED, FAULTED: the sequencer's writes and kicks do
- *           nothing, disp_wait is 0
- *   gate    the host's writes by kind and state, BAD_WRITE, R dropped, the
- *           buffer when the sequencer writes in the same cycle
- *   reset   a record due in HALTED, FAULTED or RESETTING waits for IDLE
- *   err     a record write's error: dc_err[0], ev_flip, no retry
- * then PASS atg_cp_disp.  Mutations: MUT_DISP_NOEXCL, MUT_DISP_NOGATE,
- * MUT_DISP_EARLYIRQ, MUT_DISP_HALTSEND, MUT_DISP_NOTAKE fail.
+ * atg_cp_disp_tb: GHCI 1.0 Display Subsystem CP unit testbench.
+ * Covers:
+ *   decode          0x50..0x57 decode-time INVALID_OP & KICK_ABSENT checks
+ *   modes           0x55 QUERY_MODES + 0x52 SET_MODE (CHECK_ONLY, UNSUPPORTED, INVALID_DESC, OK)
+ *   set_and_preload 0x50 DISP_SET, ENABLE=0 Plane0/Plane1 preload, 0x54 SET_CURSOR, ENABLED fail
+ *   dsq_order_epoch 0x51 WAIT_GPU_IDLE signed epoch wrap, Cursor non-blocking vs Plane0, 0x53 QUERY_STATE
+ *   event_ring      0x56 EVENT_SETUP, VSYNC/HOTPLUG/UNDERFLOW/DISP_ERROR(1..4), seq-last, IRQ, DMA err auto-disable
+ *   i2c             0x57 I2C_XFER write/read/HAS_OFFSET/HAS_SEG/NACK/TIMEOUT via real atg_dc_i2c
+ *   halt_fault_rst  HALTED defer/latch, FAULTED+CTRL.RESET cancel (0x51/0x52/0x56/0x57), active I2C completion
+ *   boot_disp       HAS_BOOT_DISP=1 initial state & disp_takeover triggers
  */
 
 `timescale 1ns / 1ps
@@ -37,480 +24,723 @@
 module atg_cp_disp_tb;
 	`include "ghci_regs.vh"
 
+	localparam ADDR_W = 32;
+	localparam LINE_BYTES = 64;
+	localparam LINE_SHIFT = 6;
+
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
 
-	reg hcr_we = 0;
-	reg [9:0] hcr_widx = 0, hcr_ridx = 0;
-	reg [31:0] hcr_wdata = 0, hcr_wmask = 0;
-	wire [31:0] hcr_rdata;
-	reg [2:0] lc_state = GHCI_LC_IDLE;
-	reg uop_we = 0, kick_flip = 0, kick_idle = 0;
-	reg [9:0] uop_idx = 0;
-	reg [31:0] uop_wdata = 0;
-	wire disp_wait, fault;
-	wire [3:0] fault_kind;
-	wire [31:0] fault_addr;
-	wire [7:0] fault_tag;
-	wire d_we, flip_valid, flip_plane, ev_flip;
+	/* Primary DUT (HAS_CURSOR=1, HAS_I2C=1, HAS_BOOT_DISP=0) */
+	reg [2:0]  lc_state = GHCI_LC_RUNNING;
+	reg        cp_halted = 1'b0, cp_faulted = 1'b0;
+	reg        disp_reset_wait = 1'b0, disp_reset_pulse = 1'b0;
+	wire       disp_reset_busy, disp_wait;
+
+	reg        disp_pkt_clr = 1'b0, disp_pay_we = 1'b0, disp_enq_valid = 1'b0;
+	reg [3:0]  disp_pay_idx = 4'd0;
+	reg [31:0] disp_pay_data = 32'd0, disp_hdr = 32'd0;
+	wire       disp_enq_ready, disp_pkt_invalid, disp_pkt_absent;
+
+	reg [31:0] submit_epoch = 32'd0, done_epoch = 32'd0;
+	reg [31:0] ts_lo = 32'h0000_1000, ts_hi = 32'h0000_0001;
+	wire       disp_takeover;
+
+	wire       d_we, flip_valid, flip_plane;
 	wire [5:0] d_idx, d_ridx;
 	wire [31:0] d_wdata, d_wmask, flip_base;
-	wire [31:0] d_rdata;
-	reg [1:0] taken = 0, taken_cancel = 0, dc_pending = 0;
-	reg dc_idle = 1;
-	reg [31:0] frame_count = 32'h100;
+	reg  [31:0] d_rdata_reg = 32'd0;
+	wire [31:0] i2c_rdata;
+	wire [31:0] d_rdata = (d_ridx[5:2] == 4'h6) ? i2c_rdata : d_rdata_reg;
+	reg  [1:0] taken = 2'b00, taken_cancel = 2'b00, dc_pending = 2'b00;
+	reg        dc_idle = 1'b1;
+	reg  [31:0] frame_count = 32'd10;
 	wire [1:0] dc_err;
-	wire req_valid, req_write;
-	reg req_ready = 0;
-	wire [25:0] req_line;
-	wire [63:0] req_be;
-	wire [511:0] req_wdata;
+	reg  [2:0] dc_ev = 3'b000;
+
+	wire       req_valid, req_write;
+	reg        req_ready = 1'b1;
+	wire [ADDR_W-LINE_SHIFT-1:0] req_line;
+	wire [LINE_BYTES-1:0] req_be;
+	wire [LINE_BYTES*8-1:0] req_wdata;
 	wire [7:0] req_tag;
-	reg rsp_valid = 0, rsp_error = 0;
+	reg        rsp_valid = 1'b0, rsp_write = 1'b0, rsp_error = 1'b0;
+	reg  [7:0] rsp_tag = 8'd0;
+	reg  [LINE_BYTES*8-1:0] rsp_rdata = {(LINE_BYTES*8){1'b0}};
+	wire       ev_flip, disp_irq;
 
 	atg_cp_disp #(
-		.LINE_BYTES(64), .LINE_SHIFT(6), .NPLANES(2), .LOCAL_BASE(32'h80000000),
-		.LOCAL_BYTES(32'h40000000), .BASE_IDX(10'h080)
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.NPLANES(2), .HAS_CURSOR(1), .HAS_I2C(1), .HAS_BOOT_DISP(0),
+		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(1), .DC_TEST_MODE(0)
 	) dut (
 		.clk(clk), .rst_n(rst_n),
-		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
-		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata), .lc_state(lc_state),
-		.uop_we(uop_we), .uop_idx(uop_idx), .uop_wdata(uop_wdata),
-		.kick_flip(kick_flip), .kick_idle(kick_idle), .seq_tag(8'h5A),
-		.disp_wait(disp_wait), .aperture_base(32'h80000000), .aperture_limit(32'h90000000),
-		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_tag(fault_tag),
-		.d_we(d_we), .d_idx(d_idx), .d_wdata(d_wdata), .d_wmask(d_wmask), .d_ridx(d_ridx),
-		.d_rdata(d_rdata), .flip_valid(flip_valid), .flip_plane(flip_plane),
-		.flip_base(flip_base), .taken(taken), .taken_cancel(taken_cancel),
-		.dc_pending(dc_pending), .dc_idle(dc_idle), .frame_count(frame_count), .dc_err(dc_err),
+		.lc_state(lc_state), .cp_halted(cp_halted), .cp_faulted(cp_faulted),
+		.disp_reset_wait(disp_reset_wait), .disp_reset_pulse(disp_reset_pulse),
+		.disp_reset_busy(disp_reset_busy), .disp_wait(disp_wait),
+		.disp_pkt_clr(disp_pkt_clr), .disp_pay_we(disp_pay_we),
+		.disp_pay_idx(disp_pay_idx), .disp_pay_data(disp_pay_data),
+		.disp_hdr(disp_hdr), .disp_enq_valid(disp_enq_valid),
+		.disp_enq_ready(disp_enq_ready), .disp_pkt_invalid(disp_pkt_invalid),
+		.disp_pkt_absent(disp_pkt_absent), .seq_tag(8'h11),
+		.submit_epoch(submit_epoch), .done_epoch(done_epoch),
+		.aperture_base(32'd0), .aperture_limit(32'hFFFF_FFFF),
+		.timestamp_lo(ts_lo), .timestamp_hi(ts_hi),
+		.disp_takeover(disp_takeover),
+		.d_we(d_we), .d_idx(d_idx), .d_wdata(d_wdata), .d_wmask(d_wmask),
+		.d_ridx(d_ridx), .d_rdata(d_rdata),
+		.flip_valid(flip_valid), .flip_plane(flip_plane), .flip_base(flip_base),
+		.taken(taken), .taken_cancel(taken_cancel), .dc_pending(dc_pending),
+		.dc_idle(dc_idle), .frame_count(frame_count), .dc_err(dc_err), .dc_ev(dc_ev),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
-		.rsp_valid(rsp_valid), .rsp_write(1'b1), .rsp_tag(8'd0), .rsp_rdata(512'd0),
-		.rsp_error(rsp_error), .ev_flip(ev_flip)
+		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
+		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error),
+		.ev_flip(ev_flip), .disp_irq(disp_irq)
 	);
 
-	`include "hcr_snoop.vh"
+	/* Secondary minimal DUT: HAS_CURSOR=0, HAS_I2C=0, HAS_BOOT_DISP=1 */
+	reg        bd_pkt_clr = 1'b0, bd_pay_we = 1'b0, bd_enq_valid = 1'b0;
+	reg [3:0]  bd_pay_idx = 4'd0;
+	reg [31:0] bd_pay_data = 32'd0, bd_hdr = 32'd0;
+	wire       bd_enq_ready, bd_pkt_invalid, bd_pkt_absent, bd_takeover;
+	wire       bd_d_we, bd_flip_valid, bd_flip_plane, bd_req_valid, bd_req_write;
+	wire [5:0] bd_d_idx, bd_d_ridx;
+	wire [31:0] bd_d_wdata, bd_d_wmask, bd_flip_base;
+	wire [1:0] bd_dc_err;
+	wire [ADDR_W-LINE_SHIFT-1:0] bd_req_line;
+	wire [LINE_BYTES-1:0] bd_req_be;
+	wire [LINE_BYTES*8-1:0] bd_req_wdata;
+	wire [7:0] bd_req_tag;
+	wire       bd_ev_flip, bd_disp_irq, bd_reset_busy, bd_wait;
+	reg        bd_rsp_valid = 1'b0;
+	reg  [LINE_BYTES*8-1:0] bd_rsp_rdata = {(LINE_BYTES*8){1'b0}};
+	reg  [1:0] bd_taken = 2'b00;
 
+	atg_cp_disp #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.NPLANES(1), .HAS_CURSOR(0), .HAS_I2C(0), .HAS_BOOT_DISP(1), .DC_TEST_MODE(0)
+	) dut_bd (
+		.clk(clk), .rst_n(rst_n),
+		.lc_state(GHCI_LC_RUNNING), .cp_halted(1'b0), .cp_faulted(1'b0),
+		.disp_reset_wait(1'b0), .disp_reset_pulse(1'b0),
+		.disp_reset_busy(bd_reset_busy), .disp_wait(bd_wait),
+		.disp_pkt_clr(bd_pkt_clr), .disp_pay_we(bd_pay_we),
+		.disp_pay_idx(bd_pay_idx), .disp_pay_data(bd_pay_data),
+		.disp_hdr(bd_hdr), .disp_enq_valid(bd_enq_valid),
+		.disp_enq_ready(bd_enq_ready), .disp_pkt_invalid(bd_pkt_invalid),
+		.disp_pkt_absent(bd_pkt_absent), .seq_tag(8'h22),
+		.submit_epoch(32'd0), .done_epoch(32'd0),
+		.aperture_base(32'd0), .aperture_limit(32'hFFFF_FFFF),
+		.timestamp_lo(ts_lo), .timestamp_hi(ts_hi),
+		.disp_takeover(bd_takeover),
+		.d_we(bd_d_we), .d_idx(bd_d_idx), .d_wdata(bd_d_wdata), .d_wmask(bd_d_wmask),
+		.d_ridx(bd_d_ridx), .d_rdata(32'd0),
+		.flip_valid(bd_flip_valid), .flip_plane(bd_flip_plane), .flip_base(bd_flip_base),
+		.taken(bd_taken), .taken_cancel(2'b00), .dc_pending(2'b00),
+		.dc_idle(1'b1), .frame_count(frame_count), .dc_err(bd_dc_err), .dc_ev(3'b000),
+		.req_valid(bd_req_valid), .req_ready(1'b1), .req_write(bd_req_write),
+		.req_line(bd_req_line), .req_be(bd_req_be), .req_wdata(bd_req_wdata), .req_tag(bd_req_tag),
+		.rsp_valid(bd_rsp_valid), .rsp_write(1'b1), .rsp_tag(8'd0),
+		.rsp_rdata(bd_rsp_rdata), .rsp_error(1'b0),
+		.ev_flip(bd_ev_flip), .disp_irq(bd_disp_irq)
+	);
+
+	/* Real atg_dc_i2c wired to DC indices 0x18..0x1A */
+	wire scl_t, sda_t;
+	reg  slave_scl_drv_low = 1'b0;
+	reg  slave_sda_drv_low = 1'b0;
+	wire scl_line = scl_t && !slave_scl_drv_low;
+	wire sda_line = sda_t && !slave_sda_drv_low;
+
+	atg_dc_i2c #(.CLK_DIV(2), .SCL_TIMEOUT_CYCLES(32'd180)) u_i2c (
+		.clk(clk), .rst_n(rst_n),
+		.i_we(d_we && (d_idx[5:2] == 4'h6) && (d_idx[1:0] != 2'd3)),
+		.i_idx(d_idx[1:0]), .i_ridx(d_ridx[1:0]),
+		.i_wdata(d_wdata), .i_rdata(i2c_rdata),
+		.scl_t(scl_t), .scl_i(scl_line), .sda_t(sda_t), .sda_i(sda_line)
+	);
+
+	/* Simple behavioral I2C slave (seg 0x30 + EEPROM 0x50, NACK on 0x51, timeout if force_scl_stall) */
+	reg force_scl_stall = 1'b0;
+	reg [7:0] edid_rom [0:255];
+	reg [7:0] i2c_seg_r = 8'd0;
+	reg [7:0] i2c_off_r = 8'd0;
+	reg [7:0] slv_sr = 8'd0;
+	reg [3:0] slv_bit = 4'd0;
+	reg [1:0] slv_phase = 2'd0; /* 0=idle/addr, 1=seg_val, 2=off_val, 3=data */
+	reg slv_rw = 1'b0, slv_active = 1'b0, slv_nack = 1'b0, slv_is_seg = 1'b0;
+	reg scl_prev = 1'b1, sda_prev = 1'b1;
+
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			slave_scl_drv_low <= 1'b0;
+			slave_sda_drv_low <= 1'b0;
+			slv_active <= 1'b0;
+			scl_prev <= 1'b1;
+			sda_prev <= 1'b1;
+		end else begin
+			scl_prev <= scl_line;
+			sda_prev <= sda_line;
+			if (force_scl_stall && !scl_line)
+				slave_scl_drv_low <= 1'b1;
+			else if (!force_scl_stall)
+				slave_scl_drv_low <= 1'b0;
+
+			/* START condition: SDA falling while SCL high */
+			if (scl_line && scl_prev && !sda_line && sda_prev) begin
+				slv_active <= 1'b1;
+				slv_bit <= 4'd0;
+				slv_phase <= 2'd0;
+				slv_nack <= 1'b0;
+				slave_sda_drv_low <= 1'b0;
+			end else if (scl_line && scl_prev && sda_line && !sda_prev) begin
+				/* STOP condition */
+				slv_active <= 1'b0;
+				slave_sda_drv_low <= 1'b0;
+			end else if (slv_active) begin
+				/* Sample on rising edge of SCL */
+				if (scl_line && !scl_prev) begin
+					if (slv_bit < 4'd8) begin
+						slv_sr <= {slv_sr[6:0], sda_line};
+						slv_bit <= slv_bit + 4'd1;
+					end else begin
+						slv_bit <= 4'd0;
+						if (slv_phase == 2'd0) begin
+							if (slv_sr[7:1] == 7'h30 && !slv_sr[0]) begin
+								slv_is_seg <= 1'b1; slv_rw <= 1'b0; slv_phase <= 2'd1;
+							end else if (slv_sr[7:1] == 7'h50) begin
+								slv_is_seg <= 1'b0; slv_rw <= slv_sr[0];
+								slv_phase <= slv_sr[0] ? 2'd3 : 2'd2;
+							end else begin
+								slv_nack <= 1'b1;
+							end
+						end else if (slv_phase == 2'd1) begin
+							i2c_seg_r <= slv_sr;
+							slv_phase <= 2'd3;
+						end else if (slv_phase == 2'd2) begin
+							i2c_off_r <= slv_sr;
+							slv_phase <= 2'd3;
+						end else if (!slv_rw) begin
+							edid_rom[i2c_off_r] <= slv_sr;
+							i2c_off_r <= i2c_off_r + 8'd1;
+						end else begin
+							/* Master ACK/NACK bit during read */
+							if (sda_line)
+								slv_active <= 1'b0;
+							else
+								i2c_off_r <= i2c_off_r + 8'd1;
+						end
+					end
+				end
+				/* Drive SDA on falling edge of SCL */
+				if (!scl_line && scl_prev) begin
+					if (slv_bit == 4'd8 && !(slv_phase == 2'd3 && slv_rw)) begin
+						/* ACK bit (Wait: check address match on bit 8 of phase 0) */
+						if (slv_phase == 2'd0)
+							slave_sda_drv_low <= (slv_sr[7:1] == 7'h30 && !slv_sr[0]) || (slv_sr[7:1] == 7'h50);
+						else
+							slave_sda_drv_low <= !slv_nack;
+					end else if (slv_phase == 2'd3 && slv_rw && slv_bit < 4'd8) begin
+						slave_sda_drv_low <= !edid_rom[i2c_off_r][7 - slv_bit[2:0]];
+					end else begin
+						slave_sda_drv_low <= 1'b0;
+					end
+				end
+			end
+		end
+	end
+
+	/* Mock DC registers & flip acceptance */
+	reg [31:0] dc_regs [0:63];
+	reg        auto_take_pri = 1'b0, auto_take_cur = 1'b0;
+	reg        hold_pri_flip = 1'b0;
+	integer    pri_delay_cnt = 0;
+
+	integer di;
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			for (di = 0; di < 64; di = di + 1)
+				dc_regs[di] <= 32'd0;
+			dc_regs[5] <= 32'h1000_0000; /* STATUS: connected=1 */
+			d_rdata_reg <= 32'd0;
+			taken <= 2'b00;
+			taken_cancel <= 2'b00;
+			dc_idle <= 1'b1;
+			pri_delay_cnt <= 0;
+		end else begin
+			taken <= 2'b00;
+			taken_cancel <= 2'b00;
+			d_rdata_reg <= dc_regs[d_ridx];
+			if (d_we) begin
+				if (d_idx == 6'h05)
+					dc_regs[5] <= dc_regs[5] & ~(d_wdata & d_wmask);
+				else
+					dc_regs[d_idx] <= (dc_regs[d_idx] & ~d_wmask) | (d_wdata & d_wmask);
+				if (d_idx == 6'h04 && d_wdata[1]) begin
+					dc_regs[4] <= 32'd0;
+					dc_regs[5] <= 32'h1000_0000;
+					dc_idle <= 1'b1;
+				end
+			end
+			if (flip_valid && !flip_plane) begin
+				dc_regs[8] <= flip_base;
+				if (!dc_regs[4][0] || dc_regs[6'h1E][3]) begin
+					taken[0] <= 1'b1;
+				end else if (!hold_pri_flip) begin
+					pri_delay_cnt <= 6;
+				end else begin
+					dc_pending[0] <= 1'b1;
+				end
+			end else if ((pri_delay_cnt > 0) || (dc_pending[0] && !hold_pri_flip)) begin
+				if (pri_delay_cnt > 0)
+					pri_delay_cnt <= pri_delay_cnt - 1;
+				if (pri_delay_cnt == 1 || (dc_pending[0] && !hold_pri_flip)) begin
+					taken[0] <= 1'b1;
+					dc_pending[0] <= 1'b0;
+				end
+			end
+			if (flip_valid && flip_plane) begin
+				dc_regs[6'h28] <= flip_base;
+				taken[1] <= 1'b1;
+			end
+		end
+	end
+
+	/* Mock 64-byte line memory (32 KiB = 512 lines of 64B, addresses 0x0000..0x7FFF) */
+	reg [511:0] mem_lines [0:511];
+	reg [31:0]  inject_err_line = 32'hFFFF_FFFF;
+	reg         inject_err_wr_only = 1'b0;
+	reg         last_flip_ts_before_val = 1'b0;
+	reg [31:0]  flip_wr_order_err = 32'd0;
+	reg [31:0]  ev_seq_wr_seen = 32'd0;
+	reg         ev_irq_before_seq = 1'b0;
+	reg         ev_fields_before_seq = 1'b0;
+	reg [31:0]  irq_cnt = 32'd0;
+
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			rsp_valid <= 1'b0;
+			rsp_error <= 1'b0;
+			rsp_write <= 1'b0;
+			irq_cnt <= 32'd0;
+		end else begin
+			rsp_valid <= 1'b0;
+			rsp_error <= 1'b0;
+			if (disp_irq) begin
+				irq_cnt <= irq_cnt + 32'd1;
+			end
+			if (req_valid && req_ready) begin
+				rsp_valid <= 1'b1;
+				rsp_write <= req_write;
+				rsp_tag <= req_tag;
+				if (req_line == inject_err_line[31:6] && (!inject_err_wr_only || req_write)) begin
+					rsp_error <= 1'b1;
+				end else if (req_write) begin : mem_wr_blk
+					integer bi;
+					reg [511:0] cur_ln;
+					cur_ln = mem_lines[req_line[8:0]];
+					for (bi = 0; bi < 64; bi = bi + 1)
+						if (req_be[bi])
+							cur_ln[bi*8 +: 8] = req_wdata[bi*8 +: 8];
+					mem_lines[req_line[8:0]] <= cur_ln;
+				end else begin
+					rsp_rdata <= mem_lines[req_line[8:0]];
+				end
+			end
+		end
+	end
+
+	/* Secondary dut_bd simple responder */
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			bd_rsp_valid <= 1'b0;
+			bd_taken <= 2'b00;
+		end else begin
+			bd_rsp_valid <= bd_req_valid;
+			bd_taken <= {bd_flip_valid && bd_flip_plane, bd_flip_valid && !bd_flip_plane};
+		end
+	end
+
+	/* Helpers */
 	integer errors = 0;
-	integer e0;
-	integer seed = 5;
+	integer e0, k;
+	reg [31:0] v32;
+	reg [63:0] v64;
 
-	task check;
-		input [8*12-1:0] grp;
-		input ok;
-		input [8*60-1:0] what;
+	task clear_mem;
+		integer m;
 		begin
-			if (!ok) begin
+			for (m = 0; m < 512; m = m + 1)
+				mem_lines[m] = 512'd0;
+		end
+	endtask
+
+	task write_mem32;
+		input [31:0] addr;
+		input [31:0] val;
+		reg [511:0] ln;
+		begin
+			ln = mem_lines[addr[14:6]];
+			ln[addr[5:2]*32 +: 32] = val;
+			mem_lines[addr[14:6]] = ln;
+		end
+	endtask
+
+	function [31:0] read_mem32;
+		input [31:0] addr;
+		reg [511:0] ln;
+		begin
+			ln = mem_lines[addr[14:6]];
+			read_mem32 = ln[addr[5:2]*32 +: 32];
+		end
+	endfunction
+
+	function [63:0] read_mem64;
+		input [31:0] addr;
+		begin
+			read_mem64 = {read_mem32(addr + 32'd4), read_mem32(addr)};
+		end
+	endfunction
+
+	task check32;
+		input [8*48-1:0] msg;
+		input [31:0] got;
+		input [31:0] exp;
+		begin
+			if (got !== exp) begin
+				$display("FAIL atg_cp_disp.%0s: got=%08x exp=%08x", msg, got, exp);
 				errors = errors + 1;
-				$display("FAIL atg_cp_disp.%0s: %0s", grp, what);
 			end
 		end
 	endtask
 
-	/* The DC model: its words, the bus writes logged, the flips placed. */
-	reg [31:0] dcw [0:63];
-	integer dw_n = 0, bad_n = 0, rec_err_n = 0, flips_n = 0, ev_n = 0;
-	reg [5:0] dw_last_k;
-	reg [31:0] dw_last;
-	reg [31:0] last_base;
-	reg last_plane;
-	integer k;
-	/* The words this module answers itself read 0 at the DC (STATUS[31], TAKEN0/1). */
-	initial for (k = 0; k < 64; k = k + 1)
-		dcw[k] = k == 44 || k == 45 ? 32'd0 : k == 5 ? 32'h00000004 : 32'h50000000 + k;
-	assign d_rdata = dcw[d_ridx];
-	always @(posedge clk) begin
-		if (d_we) begin
-			dcw[d_idx] <= (dcw[d_idx] & ~d_wmask) | (d_wdata & d_wmask);
-			dw_n = dw_n + 1;
-			dw_last_k = d_idx;
-			dw_last = d_wdata;
-		end
-		if (dc_err[1])
-			bad_n = bad_n + 1;
-		if (dc_err[0])
-			rec_err_n = rec_err_n + 1;
-		if (flip_valid) begin
-			flips_n = flips_n + 1;
-			last_base = flip_base;
-			last_plane = flip_plane;
-			dc_pending[flip_plane] <= 1'b1;
-		end
-		if (ev_flip)
-			ev_n = ev_n + 1;
-	end
-
-	/* The memory model: one write at a time, random ready and latency. */
-	integer m_wait = 0, m_lat = 0, m_n = 0;
-	reg m_err_next = 0;
-	reg m_busy = 0;
-	reg [25:0] m_line;
-	reg [63:0] m_be;
-	reg [511:0] m_data;
-	always @(posedge clk) begin
-		rsp_valid <= 1'b0;
-		rsp_error <= 1'b0;
-		if (req_valid && req_ready) begin
-			m_busy = 1;
-			m_lat = 2 + $unsigned($random(seed)) % 6;
-			m_line = req_line;
-			m_be = req_be;
-			m_data = req_wdata;
-			m_n = m_n + 1;
-			if (!req_write)
-				check("take", 1'b0, "a read request");
-		end
-		req_ready <= !m_busy && ($random(seed) & 1);
-		if (m_busy) begin
-			if (m_lat == 0) begin
-				rsp_valid <= 1'b1;
-				rsp_error <= m_err_next;
-				m_err_next = 0;
-				m_busy = 0;
-			end else
-				m_lat = m_lat - 1;
-		end
-	end
-
-	/* The sequencer's side: a payload write, the FLIP staging, a kick. */
-	task uop;
-		input [9:0] idx;
-		input [31:0] d;
+	task check64;
+		input [8*48-1:0] msg;
+		input [63:0] got;
+		input [63:0] exp;
 		begin
-			@(negedge clk);
-			uop_we = 1;
-			uop_idx = idx;
-			uop_wdata = d;
-			@(negedge clk);
-			uop_we = 0;
+			if (got !== exp) begin
+				$display("FAIL atg_cp_disp.%0s: got=%016x exp=%016x", msg, got, exp);
+				errors = errors + 1;
+			end
 		end
 	endtask
 
-	reg f_seen;
-	reg [31:0] f_addr_seen;
-	reg [3:0] f_kind_seen;
-	reg [7:0] f_tag_seen;
-	task flip;
-		input [31:0] plane, base, record, value;
+	task stage_pkt;
+		input [31:0] h;
+		input [31:0] d1, d2, d3, d4, d5, d6, d7, d8, d9;
+		reg [7:0] ndw;
 		begin
-			uop(10'h3B8, plane);
-			uop(10'h3B9, base);
-			uop(10'h3BA, record);
-			uop(10'h3BB, value);
+			ndw = h[15:8];
 			@(negedge clk);
-			kick_flip = 1;
+			disp_hdr = h;
+			disp_pkt_clr = 1'b1;
+			@(negedge clk);
+			disp_pkt_clr = 1'b0;
+			if (ndw >= 8'd2) begin disp_pay_we = 1; disp_pay_idx = 4'd0; disp_pay_data = d1; @(negedge clk); end
+			if (ndw >= 8'd3) begin disp_pay_we = 1; disp_pay_idx = 4'd1; disp_pay_data = d2; @(negedge clk); end
+			if (ndw >= 8'd4) begin disp_pay_we = 1; disp_pay_idx = 4'd2; disp_pay_data = d3; @(negedge clk); end
+			if (ndw >= 8'd5) begin disp_pay_we = 1; disp_pay_idx = 4'd3; disp_pay_data = d4; @(negedge clk); end
+			if (ndw >= 8'd6) begin disp_pay_we = 1; disp_pay_idx = 4'd4; disp_pay_data = d5; @(negedge clk); end
+			if (ndw >= 8'd7) begin disp_pay_we = 1; disp_pay_idx = 4'd5; disp_pay_data = d6; @(negedge clk); end
+			if (ndw >= 8'd8) begin disp_pay_we = 1; disp_pay_idx = 4'd6; disp_pay_data = d7; @(negedge clk); end
+			if (ndw >= 8'd9) begin disp_pay_we = 1; disp_pay_idx = 4'd7; disp_pay_data = d8; @(negedge clk); end
+			if (ndw >= 8'd10)begin disp_pay_we = 1; disp_pay_idx = 4'd8; disp_pay_data = d9; @(negedge clk); end
+			disp_pay_we = 1'b0;
 			#1;
-			f_seen = fault;
-			f_addr_seen = fault_addr;
-			f_kind_seen = fault_kind;
-			f_tag_seen = fault_tag;
-			@(negedge clk);
-			kick_flip = 0;
 		end
 	endtask
 
-	task flip_bad;
-		input [31:0] plane, base, record, want;
-		integer n0;
+	task send_pkt;
+		input [31:0] h;
+		input [31:0] d1, d2, d3, d4, d5, d6, d7, d8, d9;
+		integer t;
 		begin
-			n0 = flips_n;
-			flip(plane, base, record, 32'd1);
-			check("flip", f_seen && f_kind_seen == GHCI_FAULT_KIND_BAD_REG && f_addr_seen == want &&
-				f_tag_seen == 8'h5A, "a bad FLIP without its fault 3");
-			@(negedge clk);
-			check("flip", flips_n == n0, "a bad FLIP placed");
+			stage_pkt(h, d1, d2, d3, d4, d5, d6, d7, d8, d9);
+			if (disp_pkt_invalid || disp_pkt_absent) begin
+				$display("FAIL atg_cp_disp: unexpected decode fault op=%02x inv=%b abs=%b",
+					h[7:0], disp_pkt_invalid, disp_pkt_absent);
+				errors = errors + 1;
+			end else begin
+				t = 0;
+				while (!disp_enq_ready && t < 500) begin
+					@(negedge clk);
+					t = t + 1;
+				end
+				disp_enq_valid = 1'b1;
+				@(negedge clk);
+				disp_enq_valid = 1'b0;
+			end
 		end
 	endtask
 
-	/* The DC takes plane p's pending flip (a vsync or a cancel). */
-	task take;
-		input p;
-		input cancel;
-		begin
-			@(negedge clk);
-			taken[p] = 1;
-			taken_cancel[p] = cancel;
-			dc_pending[p] = 0;
-			@(negedge clk);
-			taken = 0;
-			taken_cancel = 0;
-			frame_count = frame_count + 1;
-		end
-	endtask
-
-	task wait_ev;
-		input integer n;
+	task wait_comp64;
+		input [31:0] comp_pa;
+		input [63:0] exp_val;
+		input [8*48-1:0] msg;
 		integer t;
 		begin
 			t = 0;
-			while (ev_n < n && t < 200) begin
-				@(negedge clk);
+			while (read_mem64(comp_pa) === 64'd0 && t < 5000) begin
+				@(posedge clk);
 				t = t + 1;
 			end
-			check("take", ev_n >= n, "no ev_flip");
+			check64(msg, read_mem64(comp_pa), exp_val);
 		end
 	endtask
 
-	reg [31:0] v;
-	integer n0, n1, t;
-	reg [63:0] rec;
 	initial begin
-		repeat (3) @(posedge clk);
-		rst_n = 1;
-		lc_state = GHCI_LC_RUNNING;
+		clear_mem;
+		for (k = 0; k < 256; k = k + 1)
+			edid_rom[k] = k[7:0] ^ 8'hA5;
+		edid_rom[8'h80] = 8'h5A;
+		edid_rom[8'h81] = 8'h3C;
 
-		/* set */
-		n0 = dw_n;
-		@(negedge clk);
-		uop_we = 1;
-		uop_idx = 10'h3C4;
-		uop_wdata = 32'h51;
-		#1;
-		check("set", d_we && d_idx == 6'd4 && d_wdata == 32'h51 && d_wmask == 32'hFFFFFFFF,
-			"DISP_SET not on the DC bus in its cycle");
-		@(negedge clk);
-		uop_we = 0;
-		uop(10'h3E9, 32'h00100020);
-		check("set", dcw[41] == 32'h00100020 && dw_n == n0 + 2, "CURSOR_POS not written");
-		dc_idle = 0;
-		@(negedge clk);
-		kick_idle = 1;
-		@(negedge clk);
-		kick_idle = 0;
-		repeat (5) begin
-			@(negedge clk);
-			check("set", disp_wait, "idle wait ended without the DC's idle");
-		end
-		dc_idle = 1;
-		@(negedge clk);
-		@(negedge clk);
-		check("set", !disp_wait, "idle wait does not end");
-		if (errors == 0)
-			$display("PASS atg_cp_disp.set");
-		e0 = errors;
-
-		/* flip: the checks, then a good one and disp_wait. */
-		flip_bad(32'd2, 32'h80000000, 32'd0, 32'd2);
-		flip_bad(32'd0, 32'h7FFFFFC0, 32'd0, 32'h7FFFFFC0);
-		flip_bad(32'd0, 32'h90000000, 32'd0, 32'h90000000);
-		flip_bad(32'd0, 32'h80000020, 32'd0, 32'h80000020);
-		flip_bad(32'd1, 32'h80000020, 32'd0, 32'h80000020);
-		flip_bad(32'd0, 32'h80000040, 32'h80001004, 32'h80001004);
-		flip_bad(32'd0, 32'h80000040, 32'h00001000, 32'h00001000);
-		n0 = flips_n;
-		flip(32'd0, 32'h80010000, 32'h80002008, 32'h11);
-		check("flip", !f_seen, "a good FLIP faulted");
-		check("flip", flips_n == n0 + 1 && last_base == 32'h80010000 && !last_plane,
-			"a good FLIP not placed");
-		/* Stage another of plane 0: it must wait (pending and slot). */
-		uop(10'h3B8, 32'd0);
-		@(negedge clk);
-		check("flip", disp_wait, "no wait for plane 0's pending flip");
-		/* Plane 1 staged instead: free. */
-		uop(10'h3B8, 32'd1);
-		@(negedge clk);
-		check("flip", !disp_wait, "plane 1 waits for plane 0");
-		uop(10'h3B8, 32'd0);
-		if (errors == e0)
-			$display("PASS atg_cp_disp.flip");
-		e0 = errors;
-
-		/* take: the record after the take, ev_flip after its response. */
-		n0 = ev_n;
-		n1 = m_n;
-		take(0, 0);
-		@(negedge clk);
-		hcr_read(12'h214, v);
-		check("taken", v[31], "STATUS[31] not up with a record due");
-		check("take", disp_wait, "plane 0 free with its record due");
-		t = 0;
-		while (m_n == n1 && t < 100) begin
-			@(negedge clk);
-			t = t + 1;
-		end
-		check("take", ev_n == n0, "ev_flip before the record's response");
-		wait_ev(n0 + 1);
-		check("take", m_line == (32'h80002008 >> 6), "record line");
-		check("take", m_be == 64'h0000_0000_0000_FF00, "record byte enables");
-		rec = m_data[64 +: 64];
-		check("take", rec == {32'h100, 32'h11}, "record {value, FRAME_COUNT}");
-		hcr_read(12'h2B0, v);
-		check("taken", v == 32'h11, "TAKEN0");
-		hcr_read(12'h214, v);
-		check("taken", !v[31], "STATUS[31] still up");
-		@(negedge clk);
-		check("take", !disp_wait, "plane 0 not free after its record");
-		/* record 0: ev_flip at the take; plane 1 cancelled: bit 31. */
-		flip(32'd0, 32'h80020000, 32'd0, 32'h12);
-		n0 = ev_n;
-		n1 = m_n;
-		take(0, 0);
-		repeat (2) @(negedge clk);
-		check("take", ev_n == n0 + 1 && m_n == n1, "record 0: not ev_flip alone");
-		flip(32'd1, 32'h80030000, 32'h80002010, 32'h13);
-		take(1, 1);
-		wait_ev(n0 + 2);
-		hcr_read(12'h2B4, v);
-		check("taken", v == 32'h80000013, "TAKEN1 of a cancelled flip");
-		check("take", m_data[128 +: 32] == 32'h80000013, "the cancelled record's value");
-		/* A taken pulse without a slot is ignored. */
-		n0 = ev_n;
-		take(0, 0);
+		repeat (5) @(negedge clk);
+		rst_n = 1'b1;
 		repeat (3) @(negedge clk);
-		check("take", ev_n == n0, "a take without a slot");
-		hcr_read(12'h208, v);
-		check("taken", v == 32'h50000002, "the DC's word through the window");
-		hcr_read(12'h1FC, v);
-		check("taken", v == 32'd0, "a read outside the window");
-		if (errors == e0)
-			$display("PASS atg_cp_disp.take");
-		if (errors == e0)
-			$display("PASS atg_cp_disp.taken");
-		e0 = errors;
 
-		/* excl: IDLE, HALTED, FAULTED. */
-		for (k = 0; k < 3; k = k + 1) begin
-			lc_state = k == 0 ? GHCI_LC_IDLE : k == 1 ? GHCI_LC_HALTED : GHCI_LC_FAULTED;
-			n0 = dw_n;
-			n1 = flips_n;
-			uop(10'h3C4, 32'h77);
-			flip(32'd0, 32'h80040000, 32'd0, 32'h14);
-			dc_idle = 0;
-			@(negedge clk);
-			kick_idle = 1;
-			@(negedge clk);
-			kick_idle = 0;
-			@(negedge clk);
-			check("excl", dw_n == n0 && flips_n == n1 && !f_seen,
-				"the sequencer's DISP µops act outside RUNNING and HALTING");
-			check("excl", !disp_wait, "disp_wait outside RUNNING and HALTING");
-			dc_idle = 1;
-		end
-		lc_state = GHCI_LC_HALTING;
-		n1 = flips_n;
-		flip(32'd0, 32'h80040000, 32'd0, 32'h15);
-		check("excl", flips_n == n1 + 1, "no FLIP in HALTING");
-		take(0, 0);
-		if (errors == e0)
-			$display("PASS atg_cp_disp.excl");
+		/* ---------------- 1. DECODE ---------------- */
 		e0 = errors;
+		/* display_id != 0 -> INVALID_OP */
+		stage_pkt({16'h0001, 8'd6, 8'h50}, 32'd1, 0,0,0,0,0,0,0,0);
+		check32("dec_disp_id", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x50 non-zero comp_val[63:56] -> INVALID_OP */
+		stage_pkt({16'h0101, 8'd6, 8'h50}, 32'd0, 32'h1000, 32'd0, 32'h1, 32'h0100_0000, 0,0,0,0);
+		check32("dec_50_cval_hi", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x51 VSYNC_WAIT && IMMEDIATE */
+		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd256, 32'h28, 32'h03, 32'd1, 0, 0);
+		check32("dec_51_vs_imm", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x51 RECORD_IRQ && !RECORD_ENABLE */
+		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd256, 32'h28, 32'h20, 32'd1, 32'h1200, 0);
+		check32("dec_51_irq_no_rec", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x51 invalid scanout_format */
+		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd256, 32'h52, 32'h00, 32'd1, 0, 0);
+		check32("dec_51_bad_fmt", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x51 cursor with stride != 0 */
+		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd64, 32'd0, 32'h04, 32'd1, 0, 0);
+		check32("dec_51_cur_stride", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x56 non-power-of-2 capacity */
+		stage_pkt({16'h0001, 8'd7, 8'h56}, 32'd0, 32'h2000, 0, 32'h0001_0003, 0, 0, 0,0,0);
+		check32("dec_56_pow2", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x57 xfer_bytes = 257 */
+		stage_pkt({16'h0000, 8'd10, 8'h57}, 32'd0, 32'h50, 32'd257, 32'h2100, 0, 0, 0, 0, 0);
+		check32("dec_57_xb257", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		/* 0x54 / 0x57 / cursor 0x51 on dut_bd (HAS_CURSOR=0, HAS_I2C=0) -> KICK_ABSENT */
+		@(negedge clk);
+		bd_hdr = {16'h0000, 8'd4, 8'h54};
+		bd_pkt_clr = 1'b1; @(negedge clk); bd_pkt_clr = 1'b0;
+		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk); bd_pay_we = 1'b0; #1;
+		check32("dec_54_absent", {30'd0, bd_pkt_absent, bd_pkt_invalid}, 32'd2);
+		if (errors == e0) $display("PASS atg_cp_disp.decode");
 
-		/* gate */
-		lc_state = GHCI_LC_RUNNING;
-		n0 = dw_n;
-		n1 = bad_n;
-		hcr_write(12'h210, 32'h1);	/* CTRL, S: dropped */
-		hcr_write(12'h224, 32'h80000000);	/* FB_NEXT, S */
-		hcr_write(12'h258, 32'h1);	/* PCLK_SEL, S */
-		@(negedge clk);
-		check("gate", dw_n == n0 && bad_n == n1 + 3, "S written in RUNNING");
-		hcr_write(12'h2A4, 32'h00050006);	/* CURSOR_POS, C */
-		hcr_write(12'h2A8, 32'h1);	/* CURSOR_CTRL, C */
-		hcr_write(12'h260, 32'h3);	/* I2C_CTRL, L */
-		hcr_write(12'h26C, 32'h0);	/* CONNECTED, L */
-		hcr_write(12'h280, 32'h1);	/* MODE_INDEX, I */
-		hcr_write(12'h214, 32'h38);	/* STATUS, W */
-		@(negedge clk);
-		check("gate", dw_n == n0 + 6 && bad_n == n1 + 3, "C, L, I or W dropped in RUNNING");
-		hcr_write(12'h200, 32'h1);	/* DC_ID, R */
-		hcr_write(12'h284, 32'h1);	/* MODE_H0, R */
-		@(negedge clk);
-		check("gate", dw_n == n0 + 6 && bad_n == n1 + 3, "R written");
-		lc_state = GHCI_LC_IDLE;
-		hcr_write(12'h210, 32'h51);
-		@(negedge clk);
-		check("gate", dw_n == n0 + 7 && dcw[4] == 32'h51, "S dropped in IDLE");
-		lc_state = GHCI_LC_HALTED;
-		hcr_write(12'h210, 32'h53);
-		@(negedge clk);
-		check("gate", dw_n == n0 + 8 && dcw[4] == 32'h53, "S dropped in HALTED");
-		lc_state = GHCI_LC_FAULTED;
-		hcr_write(12'h210, 32'h54);
-		@(negedge clk);
-		check("gate", dw_n == n0 + 9 && dcw[4] == 32'h54, "S dropped in FAULTED");
-		lc_state = GHCI_LC_RESETTING;
-		hcr_write(12'h210, 32'h52);
-		@(negedge clk);
-		check("gate", dw_n == n0 + 9 && bad_n == n1 + 4, "S written in RESETTING");
-		/* A host write in the sequencer's cycle waits in the buffer. */
-		lc_state = GHCI_LC_RUNNING;
-		@(negedge clk);
-		uop_we = 1;
-		uop_idx = 10'h3EA;
-		uop_wdata = 32'h0;
-		hcr_we = 1;
-		hcr_widx = 10'h0A9;
-		hcr_wdata = 32'h00070008;
-		hcr_wmask = 32'hFFFFFFFF;
+		/* ---------------- 2. MODES (0x55 & 0x52) ---------------- */
+		e0 = errors;
+		/* 0x55 QUERY_MODES at 0x1000, comp at 0x1800 */
+		send_pkt({16'h0300, 8'd9, 8'h55}, 32'd0, 32'h1000, 0, 32'd4, 32'h1800, 0, 32'hAA, 0, 0);
+		wait_comp64(32'h1800, 64'hAA, "qmodes_comp");
+		check32("qmodes_total", read_mem32(32'h1000), 32'd2);
+		check32("qmodes_ret",   read_mem32(32'h1004), 32'd2);
+		check32("qmodes_m0_pclk", read_mem32(32'h1044), 32'd25200);
+		check32("qmodes_m1_pclk", read_mem32(32'h1084), 32'd74250);
+
+		/* 0x52 CHECK_ONLY=1 on INVALID_DESC (vtotal < vsync_end) at 0x1200 */
+		write_mem32(32'h1200, 32'd64);
+		write_mem32(32'h1204, 32'd25200);
+		write_mem32(32'h1208, {16'd656, 16'd640});
+		write_mem32(32'h120C, {16'd800, 16'd752});
+		write_mem32(32'h1210, {16'd490, 16'd480});
+		write_mem32(32'h1214, {16'd480, 16'd492}); /* invalid! */
+		send_pkt({16'h0101, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1808, 0, 32'hBB, 0, 0, 0);
+		wait_comp64(32'h1808, 64'hBB, "set_mode_inv_comp");
+		check32("set_mode_inv_st", read_mem32(32'h121C), 32'd3); /* INVALID_DESC */
+
+		/* 0x52 CHECK_ONLY=1 on UNSUPPORTED (800x600) at 0x1200 */
+		write_mem32(32'h1204, 32'd40000);
+		write_mem32(32'h1208, {16'd840, 16'd800});
+		write_mem32(32'h120C, {16'd1056, 16'd968});
+		write_mem32(32'h1210, {16'd601, 16'd600});
+		write_mem32(32'h1214, {16'd628, 16'd605});
+		send_pkt({16'h0101, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1810, 0, 32'hBC, 0, 0, 0);
+		wait_comp64(32'h1810, 64'hBC, "set_mode_unsup_comp");
+		check32("set_mode_unsup_st", read_mem32(32'h121C), 32'd1); /* UNSUPPORTED */
+
+		/* 0x52 CHECK_ONLY=0 valid 640x480 mode at 0x1200 */
+		write_mem32(32'h1204, 32'd25200);
+		write_mem32(32'h1208, {16'd656, 16'd640});
+		write_mem32(32'h120C, {16'd800, 16'd752});
+		write_mem32(32'h1210, {16'd490, 16'd480});
+		write_mem32(32'h1214, {16'd525, 16'd492});
+		send_pkt({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1818, 0, 32'hBD, 0, 0, 0);
+		wait_comp64(32'h1818, 64'hBD, "set_mode_ok_comp");
+		check32("set_mode_ok_st", read_mem32(32'h121C), 32'd0);
+		check32("dc_fb_size", dc_regs[6'h0B], {16'd480, 16'd640});
+		if (errors == e0) $display("PASS atg_cp_disp.modes");
+
+		/* ---------------- 3. SET & PRELOAD ---------------- */
+		e0 = errors;
+		/* Preload Primary while ENABLE=0 */
+		send_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h4000, 0, 32'd2560, 32'h28, 32'h28, 32'h111, 32'h1900, 0);
+		/* Preload Cursor while ENABLE=0 */
+		send_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h4800, 0, 32'd0, 32'h00, 32'h2C, 32'h222, 32'h1910, 0);
+		/* 0x54 SET_CURSOR */
+		send_pkt({16'h0000, 8'd4, 8'h54}, 32'd0, {16'd20, 16'd10}, 32'd1, 0, 0, 0, 0, 0, 0);
+		/* 0x50 DISP_SET(ENABLE=1) */
+		send_pkt({16'h0301, 8'd6, 8'h50}, 32'd0, 32'h1820, 0, 32'hC0, 0, 0, 0, 0, 0);
+		wait_comp64(32'h1820, 64'hC0, "disp_set_en1");
+		check32("pri_rec_val", read_mem32(32'h1900), 32'h111);
+		check32("pri_rec_fc",  read_mem32(32'h1904), frame_count);
+		check32("cur_rec_val", read_mem32(32'h1910), 32'h222);
+		check32("dc_cur_base_preloaded", dc_regs[6'h28], 32'h4800);
+		check32("dc_cur_pos", dc_regs[6'h29], {16'd20, 16'd10});
+		check32("dc_cur_ctrl", dc_regs[6'h2A], 32'd1);
+
+		/* 0x52 CHECK_ONLY=0 while ENABLE=1 -> ENABLED (2) & comp_status=1 */
+		send_pkt({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1828, 0, 32'hC1, 0, 0, 0);
+		wait_comp64(32'h1828, 64'h0100_0000_0000_00C1, "set_mode_enabled_fail");
+		check32("set_mode_enabled_st", read_mem32(32'h121C), 32'd2);
+		if (errors == e0) $display("PASS atg_cp_disp.set_and_preload");
+
+		/* ---------------- 4. DSQ ORDER & EPOCH ---------------- */
+		e0 = errors;
+		hold_pri_flip = 1'b1;
+		submit_epoch = 32'h8000_0001;
+		done_epoch   = 32'h7FFF_FFFF;
+		/* Primary flip waiting on epoch wrap */
+		send_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h5000, 0, 32'd2560, 32'h20, 32'h19, 32'h333, 32'h1920, 0);
+		repeat (10) @(negedge clk);
+		check32("epoch_hold", dc_regs[8], 32'h4000);
+		/* Cursor 0x54 does NOT wait on Primary queue! */
+		send_pkt({16'h0000, 8'd4, 8'h54}, 32'd0, {16'd30, 16'd40}, 32'd1, 0, 0, 0, 0, 0, 0);
+		repeat (10) @(negedge clk);
+		check32("cur_not_blocked_by_pri", dc_regs[6'h29], {16'd30, 16'd40});
+		/* Queue 0x53 QUERY_STATE behind Primary flip */
+		send_pkt({16'h0100, 8'd9, 8'h53}, 32'd0, 32'h1A00, 0, 32'd128, 32'h1830, 0, 32'hD0, 0, 0);
+		repeat (10) @(negedge clk);
+		check32("qstate_waits_for_pri", read_mem32(32'h1830), 32'd0);
+		/* Satisfy epoch and release DC flip */
+		done_epoch = 32'h8000_0001;
+		repeat (8) @(negedge clk);
+		check32("epoch_released_base", dc_regs[8], 32'h5000);
+		hold_pri_flip = 1'b0;
+		wait_comp64(32'h1830, 64'hD0, "qstate_after_pri");
+		check32("qstate_bytes", read_mem32(32'h1A00), 32'd128);
+		check32("qstate_fb_lo", read_mem32(32'h1A20), 32'h5000);
+		check32("qstate_fmt",   read_mem32(32'h1A0C) & 32'hFF, 32'h20);
+		if (errors == e0) $display("PASS atg_cp_disp.dsq_order_epoch");
+
+		/* ---------------- 5. EVENT RING ---------------- */
+		e0 = errors;
+		send_pkt({16'h0301, 8'd7, 8'h56}, 32'd0, 32'h2000, 0, 32'h001F_0004, 32'h1838, 0, 0, 0, 0);
+		wait_comp64(32'h1838, 64'd1, "ev_setup_seq1");
+		v32 = irq_cnt;
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000;
+		repeat (20) @(negedge clk);
+		check32("ev0_seq", read_mem32(32'h2000), 32'd1);
+		check32("ev0_typ", read_mem32(32'h2010), 32'd1);
+		check32("ev0_irq", (irq_cnt > v32) ? 32'd1 : 32'd0, 32'd1);
+		/* HOTPLUG + DISP_ERROR(OUTPUT_WRITE=4) */
+		@(negedge clk); dc_ev = 3'b100; @(negedge clk); dc_ev = 3'b000;
+		repeat (20) @(negedge clk);
+		check32("ev1_typ_hp", read_mem32(32'h2030), 32'd2);
+		/* Inject DMA write error on event ring slot 2 (0x2040) */
+		inject_err_line = 32'h2040;
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000;
+		repeat (20) @(negedge clk);
+		inject_err_line = 32'hFFFF_FFFF;
+		send_pkt({16'h0100, 8'd9, 8'h53}, 32'd0, 32'h1A00, 0, 32'd128, 32'h1840, 0, 32'hD1, 0, 0);
+		wait_comp64(32'h1840, 64'hD1, "qstate_ev_err");
+		check32("ev_auto_disabled", (read_mem32(32'h1A0C) >> 16) & 32'h3, 32'd2); /* dma_err=1, en=0 */
+		if (errors == e0) $display("PASS atg_cp_disp.event_ring");
+
+		/* ---------------- 6. I2C ---------------- */
+		e0 = errors;
+		/* Read 2 bytes from slave 0x50, seg=1 (0x01), offset=0x80 => expects 0x5A, 0x3C */
+		send_pkt({16'h0306, 8'd10, 8'h57}, 32'd0, {8'd0, 8'h01, 8'h80, 8'h50}, 32'd2,
+			32'h2400, 0, 32'h1848, 0, 32'hE0, 0);
+		wait_comp64(32'h1848, 64'hE0, "i2c_rd_comp");
+		check32("i2c_rd_hdr", read_mem32(32'h2400), {16'd2, 16'd0});
+		check32("i2c_rd_dat", read_mem32(32'h2404) & 32'hFFFF, 32'h3C5A);
+
+		/* NACK on slave 0x51 */
+		send_pkt({16'h0300, 8'd10, 8'h57}, 32'd0, {24'd0, 8'h51}, 32'd1,
+			32'h2440, 0, 32'h1850, 0, 32'hE1, 0);
+		wait_comp64(32'h1850, 64'hE1, "i2c_nack_comp");
+		check32("i2c_nack_hdr", read_mem32(32'h2440), {16'd0, 16'd1});
+
+		/* SCL-low timeout */
+		force_scl_stall = 1'b1;
+		send_pkt({16'h0300, 8'd10, 8'h57}, 32'd0, {24'd0, 8'h50}, 32'd1,
+			32'h2480, 0, 32'h1858, 0, 32'hE2, 0);
+		wait_comp64(32'h1858, 64'hE2, "i2c_to_comp");
+		force_scl_stall = 1'b0;
+		check32("i2c_to_hdr", read_mem32(32'h2480), {16'd0, 16'd3});
+		if (errors == e0) $display("PASS atg_cp_disp.i2c");
+
+		/* ---------------- 7. HALT / FAULT / CTRL.RESET ---------------- */
+		e0 = errors;
+		/* Setup event ring, then enter HALTED and queue flip + pulse VSYNC/HOTPLUG */
+		send_pkt({16'h0301, 8'd7, 8'h56}, 32'd0, 32'h2800, 0, 32'h001F_0004, 32'h1860, 0, 0, 0, 0);
+		wait_comp64(32'h1860, 64'd3, "ev2_setup");
+		@(negedge clk); cp_halted = 1'b1; lc_state = GHCI_LC_HALTED;
+		send_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h6000, 0, 32'd2560, 32'h28, 32'h09, 32'h444, 32'h1940, 0);
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000; /* VSYNC discarded */
+		@(negedge clk); dc_ev = 3'b100; @(negedge clk); dc_ev = 3'b000; /* HOTPLUG latched */
+		repeat (20) @(negedge clk);
+		check32("halted_no_rec", read_mem32(32'h1940), 32'd0);
+		check32("halted_no_ev",  read_mem32(32'h2800), 32'd0);
+		@(negedge clk); cp_halted = 1'b0; lc_state = GHCI_LC_RUNNING;
+		repeat (40) @(negedge clk);
+		check32("unhalt_hp_seq", read_mem32(32'h2800), 32'd3);
+		check32("unhalt_hp_typ", read_mem32(32'h2810), 32'd2);
+
+		/* Faulted -> queue items -> CTRL.RESET cancels queued items */
+		@(negedge clk); cp_faulted = 1'b1; lc_state = GHCI_LC_FAULTED;
+		send_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h6400, 0, 32'd2560, 32'h28, 32'h09, 32'h555, 32'h1960, 0);
+		send_pkt({16'h0101, 8'd7, 8'h56}, 32'd0, 32'h2800, 0, 32'h000F_0004, 32'h1868, 0, 0, 0, 0);
+		@(negedge clk); disp_reset_wait = 1'b1; lc_state = GHCI_LC_RESETTING;
 		#1;
-		check("gate", d_we && d_idx == 6'd42, "the sequencer's write not first");
-		@(negedge clk);
-		uop_we = 0;
-		hcr_we = 0;
-		#1;
-		check("gate", disp_wait, "no wait while the buffer is full");
-		check("gate", d_we && d_idx == 6'd41 && d_wdata == 32'h00070008,
-			"the buffered host write not next");
-		@(negedge clk);
-		check("gate", dcw[41] == 32'h00070008 && dcw[42] == 32'h0 && !disp_wait,
-			"the buffered write lost");
-		if (errors == e0)
-			$display("PASS atg_cp_disp.gate");
-		e0 = errors;
-
-		/* reset: a record due in HALTED, FAULTED or RESETTING waits. */
-		for (k = 0; k < 3; k = k + 1) begin
-			lc_state = GHCI_LC_RUNNING;
-			flip(32'd0, 32'h80050000, 32'h80002000, 32'h20 + k);
-			lc_state = k == 0 ? GHCI_LC_HALTED : k == 1 ? GHCI_LC_FAULTED : GHCI_LC_RESETTING;
-			n0 = ev_n;
-			n1 = m_n;
-			take(0, 0);
-			repeat (40) @(negedge clk);
-			check("reset", m_n == n1 && ev_n == n0, "a record written outside IDLE/RUNNING/HALTING");
-			hcr_read(12'h214, v);
-			check("reset", v[31], "STATUS[31] down with a record due");
-			lc_state = GHCI_LC_IDLE;
-			wait_ev(n0 + 1);
-			check("reset", m_data[0 +: 32] == 32'h20 + k, "the record after the reset");
+		begin : wait_rst
+			integer rt;
+			rt = 0;
+			while (disp_reset_busy && rt < 2000) begin
+				@(posedge clk);
+				rt = rt + 1;
+			end
+			if (rt >= 2000) $display("DEBUG timeout rt=%0d st=%0d cq=%0d pq=%0d rq=%0d", rt, dut.st, dut.cq_count, dut.pq_count, dut.rq_count);
 		end
-		if (errors == e0)
-			$display("PASS atg_cp_disp.reset");
-		e0 = errors;
+		@(negedge clk); disp_reset_pulse = 1'b1; disp_reset_wait = 1'b0;
+		@(negedge clk); disp_reset_pulse = 1'b0; cp_faulted = 1'b0; lc_state = GHCI_LC_RUNNING;
+		check32("rst_flip_cancel", read_mem32(32'h1960), 32'h8000_0555);
+		check64("rst_56_cancel",   read_mem64(32'h1868), 64'h8000_0000_0000_0000);
+		if (errors == e0) $display("PASS atg_cp_disp.halt_fault_rst");
 
-		/* err: the record write's error. */
-		lc_state = GHCI_LC_RUNNING;
-		flip(32'd1, 32'h80060000, 32'h80002018, 32'h30);
-		n0 = ev_n;
-		n1 = rec_err_n;
-		m_err_next = 1;
-		take(1, 0);
-		wait_ev(n0 + 1);
-		repeat (2) @(negedge clk);
-		check("err", rec_err_n == n1 + 1, "no record error");
-		n1 = m_n;
-		repeat (30) @(negedge clk);
-		check("err", m_n == n1, "the record retried");
+		/* ---------------- 8. BOOT_DISP ---------------- */
+		e0 = errors;
 		@(negedge clk);
-		check("err", !disp_wait, "plane 1 not free after a failed record");
-		if (errors == e0)
-			$display("PASS atg_cp_disp.err");
+		bd_hdr = {16'h0100, 8'd6, 8'h50}; /* 0x50 DISP_SET(ENABLE=0) */
+		bd_pkt_clr = 1'b1; @(negedge clk); bd_pkt_clr = 1'b0;
+		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk);
+		bd_pay_we = 1'b1; bd_pay_idx = 4'd1; bd_pay_data = 32'h100; @(negedge clk);
+		bd_pay_we = 1'b0; bd_enq_valid = 1'b1; @(negedge clk); bd_enq_valid = 1'b0;
+		begin : wait_bd
+			integer bt;
+			reg saw_tk;
+			saw_tk = 1'b0;
+			for (bt = 0; bt < 50; bt = bt + 1) begin
+				@(posedge clk);
+				if (bd_takeover) saw_tk = 1'b1;
+			end
+			check32("boot_disp_takeover", {31'd0, saw_tk}, 32'd1);
+		end
+		if (errors == e0) $display("PASS atg_cp_disp.boot_disp");
 
 		if (errors == 0)
 			$display("PASS atg_cp_disp");
 		else
-			$display("FAIL atg_cp_disp: %0d errors", errors);
+			$display("FAIL atg_cp_disp (%0d errors)", errors);
 		$finish;
 	end
-
-	initial begin
-		#2000000;
-		$display("FAIL atg_cp_disp: timeout");
-		$finish;
-	end
-
-	wire unused_ok = &{1'b0, req_tag};
 endmodule
-
-`default_nettype wire

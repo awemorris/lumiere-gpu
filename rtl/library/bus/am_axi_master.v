@@ -171,7 +171,9 @@ module am_axi_master #(
 	);
 
 	reg w_busy;
+`ifdef SYNTH_ASIC
 	(* keep = "true", dont_touch = "true" *) reg w_busy_ctl, w_busy_beat;
+`endif
 	reg [7:0] w_beat;
 	reg [LINE_BITS-1:0] w_buf;
 	reg [LINE_BYTES-1:0] w_be;
@@ -226,7 +228,11 @@ module am_axi_master #(
 		end
 	end
 
+`ifdef SYNTH_ASIC
 	wire wr_can = !halt && aw_skid_in_ready && !w_busy_ctl && wq_rdy[q_id] && !w_other;
+`else
+	wire wr_can = !halt && aw_skid_in_ready && !w_busy && wq_rdy[q_id] && !w_other;
+`endif
 	wire rd_can = !halt && ar_skid_in_ready && rq_rdy[q_id] && !r_other;
 
 	assign req_ready = !rst_active_r && (req_write ? wr_can : rd_can);

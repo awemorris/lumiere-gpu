@@ -56,6 +56,7 @@ module atg_dc_dma #(
 	input wire enable,
 	input wire frame_start,
 	input wire [31:0] fb_base,
+	input wire [31:0] fb_base_hi,
 	input wire [31:0] fb_stride,
 	input wire [31:0] fb_size,
 	input wire [1:0] format,
@@ -1246,7 +1247,7 @@ module atg_dc_dma #(
 			req_line_hi <= rq_cur_hi;
 	end
 
-	wire [63:0] fb_base_ext = {32'd0, fb_base};
+	wire [63:0] fb_base_ext = {fb_base_hi, fb_base};
 	wire [63:0] fb_stride_ext = {32'd0, fb_stride};
 `ifndef SYNTH_ASIC
 	wire [AW-1:0] rq_cur_src_lo = start_curl ? fb_base_ext[LINE_SHIFT +: AW] : rq_next_row_r;

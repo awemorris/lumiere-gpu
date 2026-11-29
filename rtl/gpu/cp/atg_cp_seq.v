@@ -58,6 +58,8 @@ module atg_cp_seq #(
 	parameter [7:0] UNITS = 8'h03,	/* Present blocks, STATUS busy-bit order */
 	parameter HAS_VSYNC = 0,	/* 1: a display's vsync reaches the CP (WAIT_VSYNC) */
 	parameter HAS_DISP = 0,	/* 1: a DISP2 controller (DISP_SET, FLIP; atg_cp_disp) */
+	parameter HAS_CURSOR = 0,
+	parameter HAS_I2C = 0,
 	parameter HAS_HW_WALKER = 0,
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
@@ -126,7 +128,17 @@ module atg_cp_seq #(
 	output wire [8:0] caps_r_idx,
 	input wire [31:0] caps_r_data,
 	input wire caps_fw_stall,
-	output reg [15:0] bound_session
+	output reg [15:0] bound_session,
+	/* GHCI 1.0 Display DSQ streaming interface (to atg_cp_disp) */
+	output wire disp_pkt_clr,
+	output wire disp_pay_we,
+	output wire [3:0] disp_pay_idx,
+	output wire [31:0] disp_pay_data,
+	output wire [31:0] disp_hdr,
+	output wire disp_enq_valid,
+	input wire disp_enq_ready,
+	input wire disp_pkt_invalid,
+	input wire disp_pkt_absent
 );
 	`include "ghci_regs.vh"
 
@@ -411,7 +423,7 @@ module atg_cp_seq #(
 		(hdr[7:0] >= 8'h10 && hdr[7:0] <= 8'h18) ||
 		(hdr[7:0] >= 8'h20 && hdr[7:0] <= 8'h37) ||
 		(hdr[7:0] >= 8'h40 && hdr[7:0] <= 8'h46) ||
-		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h51)
+		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57)
 	) && (hdr[15:8] >= 8'd1);
 	wire [7:0] ghci_n_comb = fn_dec8(hdr[15:8]);
 	wire ghci_sub_bo = 1'b0;
@@ -454,6 +466,8 @@ module atg_cp_seq #(
 		.UNITS(UNITS),
 		.HAS_VSYNC(HAS_VSYNC),
 		.HAS_DISP(HAS_DISP),
+		.HAS_CURSOR(HAS_CURSOR),
+		.HAS_I2C(HAS_I2C),
 		.HAS_HW_WALKER(HAS_HW_WALKER),
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
@@ -468,7 +482,8 @@ module atg_cp_seq #(
 		.pay_absent(pay_absent)
 	);
 
-	(* max_fanout = 16 *) reg is_set_r, is_dset_r, is_fence_cmd_r, is_fc_or_res_r, is_query_caps_r;
+	(* max_fanout = 16 *) reg is_set_r, is_dset_r, is_fence_cmd_r, is_fc_or_res_r, is_query_caps_r, is_disp_ghci_r;
+	reg [3:0] is_disp_ghci_rep;
 	reg is_set_r1, is_dset_r1, is_sopen_r1, is_sclose_r1, is_vmmap_r1, is_bsess_r, is_ghci_lc_r;
 	reg [8:0] lc_off_chk_r;
 	reg is_fop_fence_r, is_fop_res_q_r, is_wait_fence_r;
@@ -1107,6 +1122,20 @@ module atg_cp_seq #(
 	)) || (pay_chk_any_r && pay_bad_reg_r);
 `endif
 
+	assign disp_pkt_clr = st_is_dec_r && is_ghci_hdr_r && (hdr_r[7:3] == 5'b01010);
+	assign disp_pay_idx = p[3:0];
+	assign disp_pay_data = in_data;
+	assign disp_hdr = hdr_r;
+`ifdef SYNTH_ASIC
+	assign disp_pay_we = pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_rep[0] && is_disp_ghci_rep[0];
+`elsif SYNTH_KINTEX7
+	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+`else
+	assign disp_pay_we = pay_hold_n && pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+`endif
+
 	(* max_fanout = 16 *) reg uop_we_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] uop_we_state_r;
 	(* max_fanout = 16 *) reg [9:0] uop_idx_r;
@@ -1556,18 +1585,38 @@ module atg_cp_seq #(
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
 		((h_lo_dec[3:1] == 3'b011) && !UNITS[4]);
 	wire gh_abs4 = !h_lo_dec[3] && (h_lo_dec[2:0] != 3'd7) && !UNITS[1];
-	wire gh_abs5 = (h_lo_dec[3:1] == 3'd0) && (HAS_DISP == 0);
+	wire gh_abs5 = !h_lo_dec[3] && (
+		(HAS_DISP == 0) ||
+		((h_lo_dec[2:0] == 3'd4) && (HAS_CURSOR == 0)) ||
+		((h_lo_dec[2:0] == 3'd7) && (HAS_I2C == 0))
+	);
 	wire ghci_absent_op = (gh_r1 & gh_abs1) | (gh_r2 & gh_abs2) | (gh_r3 & gh_abs3) | (gh_r4 & gh_abs4) | (gh_r5 & gh_abs5);
 `ifdef SYNTH_ASIC
 	wire gh_bad_other = hdr_flt_r[7] || (hdr_flt_r[6] ? (hdr_flt_r[5] || !hdr_flt_r[4]) : (!hdr_flt_r[5] && !hdr_flt_r[4]));
+	wire [7:0] gh5_dw_dec = hdr_flt_r[15:8];
 `else
 	wire gh_bad_other = hdr_r[7] || (hdr_r[6] ? (hdr_r[5] || !hdr_r[4]) : (!hdr_r[5] && !hdr_r[4]));
+	wire [7:0] gh5_dw_dec = hdr_r[15:8];
 `endif
 	wire gh_bad1 = h_lo_dec[3] && (h_lo_dec[2:0] != 3'd0);
 	wire gh_bad2 = (h_lo_dec == 4'hf);
 	wire gh_bad3 = h_lo_dec[3];
 	wire gh_bad4 = h_lo_dec[3] || (h_lo_dec[2] && h_lo_dec[1] && h_lo_dec[0]);
-	wire gh_bad5 = |h_lo_dec[3:1];
+	wire gh_bad5 = h_lo_dec[3];
+	reg [3:0] gh5_exp_dw_w;
+	always @(*) begin
+		case (h_lo_dec[2:0])
+		3'd0: gh5_exp_dw_w = 4'd6;
+		3'd1: gh5_exp_dw_w = 4'd10;
+		3'd2: gh5_exp_dw_w = 4'd8;
+		3'd3: gh5_exp_dw_w = 4'd9;
+		3'd4: gh5_exp_dw_w = 4'd4;
+		3'd5: gh5_exp_dw_w = 4'd9;
+		3'd6: gh5_exp_dw_w = 4'd7;
+		default: gh5_exp_dw_w = 4'd10;
+		endcase
+	end
+	wire gh5_len_bad_w = gh_r5 && !h_lo_dec[3] && !gh_abs5 && ((|gh5_dw_dec[7:4]) || (gh5_dw_dec[3:0] != gh5_exp_dw_w));
 	wire gh_flt1 = gh_abs1 || gh_bad1;
 	wire gh_flt2 = gh_abs2 || gh_bad2;
 	wire gh_flt3 = gh_abs3 || gh_bad3;
@@ -1645,7 +1694,7 @@ module atg_cp_seq #(
 	wire std_fault_op  = hdr_flt_r[31] || (hdr_flt_r[30] ? s_v_fault : (s_c_absent || s_c_bad));
 	wire [3:0] std_min_v_w = (hdr_flt_r[29:24] == 6'd0) ? 4'd9 : ((hdr_flt_r[29:24] == 6'd1) ? 4'd1 : 4'd0);
 	wire [3:0] std_min_n   = hdr_flt_r[31] ? 4'd0 : (hdr_flt_r[30] ? std_min_v_w : (hdr_flt_r[29] ? 4'd0 : std_min_c_lo));
-	wire disp_op_hdr_c = is_ghci_hdr_r ? (hdr_flt_r[7:1] == 7'h28) :
+	wire disp_op_hdr_c = is_ghci_hdr_r ? (hdr_flt_r[7:3] == 5'b01010) :
 		(!hdr_flt_r[31] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd15 || hdr_flt_r[29:24] == 6'd16));
 `else
 	wire s_c_absent = !hdr_r[31] && !hdr_r[30] && !hdr_r[29] && s_c_absent_lo;
@@ -1654,7 +1703,7 @@ module atg_cp_seq #(
 	wire std_fault_op  = hdr_r[31] || (hdr_r[30] ? s_v_fault : (s_c_absent || s_c_bad));
 	wire [3:0] std_min_v_w = (hdr_r[29:24] == 6'd0) ? 4'd9 : ((hdr_r[29:24] == 6'd1) ? 4'd1 : 4'd0);
 	wire [3:0] std_min_n   = hdr_r[31] ? 4'd0 : (hdr_r[30] ? std_min_v_w : (hdr_r[29] ? 4'd0 : std_min_c_lo));
-	wire disp_op_hdr_c = is_ghci_hdr_r ? (hdr_r[7:1] == 7'h28) :
+	wire disp_op_hdr_c = is_ghci_hdr_r ? (hdr_r[7:3] == 5'b01010) :
 		(!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'd15 || hdr_r[29:24] == 6'd16));
 `endif
 
@@ -1992,6 +2041,14 @@ module atg_cp_seq #(
 `endif
 	assign seq_st = st_out_r;
 
+	wire disp_bad_w = disp_pkt_invalid || disp_pkt_absent;
+	wire [3:0] disp_exec_nx = disp_bad_w ? Q_DEAD : (disp_enq_ready ? Q_IDLE : Q_EXEC);
+`ifdef SYNTH_ASIC
+	assign disp_enq_valid = st_is_exec_r && !seq_abort_b[3] && !nop_rep[1] && is_disp_ghci_rep[1] && !disp_bad_w;
+`else
+	assign disp_enq_valid = st_is_exec_r && !seq_abort_b[3] && !nop_r && is_disp_ghci_r && !disp_bad_w;
+`endif
+
 	reg dec_fault_r2;
 `ifdef SYNTH_KINTEX7
 	wire pay_done_c;
@@ -2017,10 +2074,11 @@ module atg_cp_seq #(
 		.I0(bad_idx_comb), .I1(bad_inv_op_comb), .I2(nop_r), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
 	);
 
-	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r;
+	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
 	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
 		nop_r ? Q_IDLE :
-		(qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0));
+		is_query_caps_r ? (qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0)) :
+		disp_exec_nx;
 	wire [3:0] exec_nx_c;
 	genvar g_exn;
 	generate
@@ -2031,7 +2089,9 @@ module atg_cp_seq #(
 			);
 		end
 	endgenerate
-	wire exec_no_abort_idle = (nop_r || is_query_caps_r) ? (nop_r || (!qc_align_err && qc_zero_r)) : (exec_done_st_r == Q_IDLE);
+	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?
+		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
+		(exec_done_st_r == Q_IDLE);
 	wire exec_is_idle_c = exec_go_b[0] && !seq_abort_b[3] && exec_no_abort_idle;
 	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
 
@@ -2146,10 +2206,11 @@ module atg_cp_seq #(
 		.I0(bad_idx_comb), .I1(bad_inv_op_comb), .I2(nop_r), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
 	);
 
-	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r;
+	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
 	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
 		nop_r ? Q_IDLE :
-		(qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0));
+		is_query_caps_r ? (qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0)) :
+		disp_exec_nx;
 	wire [3:0] exec_nx_c;
 	genvar g_exn;
 	generate
@@ -2160,7 +2221,9 @@ module atg_cp_seq #(
 			);
 		end
 	endgenerate
-	wire exec_no_abort_idle = (nop_r || is_query_caps_r) ? (nop_r || (!qc_align_err && qc_zero_r)) : (exec_done_st_r == Q_IDLE);
+	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?
+		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
+		(exec_done_st_r == Q_IDLE);
 	wire exec_is_idle_c = exec_go_b[0] && !seq_abort_b[3] && exec_no_abort_idle;
 	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
 
@@ -2264,13 +2327,14 @@ module atg_cp_seq #(
 	wire pay_idle_pre = pay_pre_go && !pay_fault_c && p_is_last_r && nop_rep[0];
 	wire pay_exec_pre = pay_pre_go && !pay_fault_c && p_is_last_r && !nop_rep[0] && !is_barrier_r;
 
-	wire exec_spec_c = seq_abort_b[3] || nop_rep[1] || is_qcaps_rep_r[0];
+	wire exec_spec_c = seq_abort_b[3] || nop_rep[1] || is_qcaps_rep_r[0] || is_disp_ghci_rep[0];
 	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
 		nop_rep[1] ? Q_IDLE :
-		(qc_alerr_rep_r[0] ? Q_DEAD : (qc_zero_rep_r[0] ? Q_IDLE : Q_QCAPS_R0));
+		is_qcaps_rep_r[0] ? (qc_alerr_rep_r[0] ? Q_DEAD : (qc_zero_rep_r[0] ? Q_IDLE : Q_QCAPS_R0)) :
+		disp_exec_nx;
 	wire [3:0] exec_stay_nx = exec_spec_c ? exec_alt_nx : Q_EXEC;
 	wire exec_go_en = st_is_exec_r && !exec_spec_c && ego_ok;
-	wire exec_idle_alt = !seq_abort_b[3] && (nop_rep[1] || (is_qcaps_rep_r[0] && !qc_alerr_rep_r[0] && qc_zero_rep_r[0]));
+	wire exec_idle_alt = !seq_abort_b[3] && (nop_rep[1] || (is_qcaps_rep_r[0] && !qc_alerr_rep_r[0] && qc_zero_rep_r[0]) || (is_disp_ghci_rep[0] && !disp_bad_w && disp_enq_ready));
 	wire exec_idle_pre = st_is_exec_r && !exec_spec_c && ego_ok && exec_done_is_idle_r;
 `else
 	wire pay_fault_c = !nop_r && (bad_idx_comb || bad_inv_op_comb);
@@ -2281,13 +2345,14 @@ module atg_cp_seq #(
 	wire pay_idle_pre = pay_pre_go && !pay_fault_c && p_is_last_r && nop_r;
 	wire pay_exec_pre = pay_pre_go && !pay_fault_c && p_is_last_r && !nop_r && !is_barrier_r;
 
-	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r;
+	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
 	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
 		nop_r ? Q_IDLE :
-		(qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0));
+		is_query_caps_r ? (qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0)) :
+		disp_exec_nx;
 	wire [3:0] exec_stay_nx = exec_spec_c ? exec_alt_nx : Q_EXEC;
 	wire exec_go_en = st_is_exec_r && !exec_spec_c && ego_ok;
-	wire exec_idle_alt = !seq_abort_b[3] && (nop_r || (is_query_caps_r && !qc_align_err && qc_zero_r));
+	wire exec_idle_alt = !seq_abort_b[3] && (nop_r || (is_query_caps_r && !qc_align_err && qc_zero_r) || (is_disp_ghci_r && !disp_bad_w && disp_enq_ready));
 	wire exec_idle_pre = st_is_exec_r && !exec_spec_c && ego_ok && exec_done_is_idle_r;
 `endif
 
@@ -2518,6 +2583,7 @@ module atg_cp_seq #(
 			dec_short_r <= 1'b0;
 			dec_absent_r <= 1'b0;
 			h_zero_r <= 1'b0;
+			is_disp_ghci_r <= 1'b0;
 			is_query_r <= 1'b0;
 			is_dispatch_r <= 1'b0;
 			is_mesh_r <= 1'b0;
@@ -2566,6 +2632,7 @@ module atg_cp_seq #(
 			is_dset_rep <= 4'd0;
 			is_fc_cmd_rep <= 4'd0;
 			is_query_rep <= 4'd0;
+			is_disp_ghci_rep <= 4'd0;
 			nop_rep <= 8'd0;
 			hdr_dec_r <= 32'd0;
 			hdr_flt_r <= 32'd0;
@@ -2813,6 +2880,8 @@ module atg_cp_seq #(
 			end
 			if (st_dec_rep[25]) begin
 				is_query_caps_r <= !h_vendor_b && (h_op_b2 == CMD_QUERY_CAPS);
+				is_disp_ghci_r <= is_ghci_rep_r[5] && (h_op_b2[7:3] == 5'b01010);
+				is_disp_ghci_rep <= {4{is_ghci_rep_r[5] && (h_op_b2[7:3] == 5'b01010)}};
 				is_query_r <= !h_vendor_b && (h_op_b2 == OP_QUERY);
 				is_query_rep <= {4{!h_vendor_b && (h_op_b2 == OP_QUERY)}};
 				is_query_occ_r <= {5{!h_vendor_b && (h_op_b2 == OP_QUERY)}};
@@ -2870,8 +2939,8 @@ module atg_cp_seq #(
 				k_blt_dec_r    <= !h_vendor   && (h_op_b2 == OP_BLIT);
 				k_lc_dec_r     <= !h_vendor   && !is_ghci_rep_r[5] && (h_op_b2 == OP_LOAD_CONST);
 				k_perf_dec_r   <= !h_vendor   && (h_op_b2 == OP_PERF_RESET);
-				k_flip_dec_r   <= !h_vendor_b && (h_op_b2 == OP_FLIP);
-				k_disp_dec_r   <= !h_vendor_b && (h_op_b2 == OP_DISP_SET);
+				k_flip_dec_r   <= !h_vendor_b && !is_ghci_rep_r[5] && (h_op_b2 == OP_FLIP);
+				k_disp_dec_r   <= !h_vendor_b && !is_ghci_rep_r[5] && (h_op_b2 == OP_DISP_SET);
 				inv_prog_dec_r <= !h_vendor_b && (h_op_b2 == OP_LOAD_PROGRAM);
 				inv_inv_dec_r  <= !h_vendor_b && (h_op_b2 == OP_INVALIDATE);
 				is_cmd_fence_r <= !h_vendor_b && (h_op_b2 == CMD_FENCE);
@@ -2883,7 +2952,7 @@ module atg_cp_seq #(
 				disp_fw_fault_r <= disp_op_hdr_c && use_fw_b[4];
 				h_min_r <= 4'd0;
 				h_early_absent_r <= is_ghci_rep_r[11] ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= !is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0];
+				h_early_short_r <= (is_ghci_rep_r[11] && gh5_len_bad_w) || (!is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0]);
 			end
 			if (st_dec_rep[17]) begin
 				ghci_min_r <= ghci_min_n;
@@ -2921,6 +2990,7 @@ module atg_cp_seq #(
 			end
 			if (st_dec_b[8]) begin
 				is_query_caps_r <= !h_vendor && (h_op_b2 == CMD_QUERY_CAPS);
+				is_disp_ghci_r <= is_ghci_hdr_r && (h_op_b2[7:3] == 5'b01010);
 				is_query_r <= !h_vendor && (h_op_b2 == OP_QUERY);
 				is_dispatch_r <= !h_vendor && (h_op_b2 == OP_DISPATCH || h_op_b2 == CMD_DISPATCH || h_op_b2 == CMD_DRAW_MESH_TASKS);
 				is_mesh_r <= !h_vendor && (h_op_b2 == CMD_DRAW_MESH_TASKS);
@@ -2971,8 +3041,8 @@ module atg_cp_seq #(
 				k_blt_dec_r  <= !h_vendor && (h_op_b2 == OP_BLIT);
 				k_lc_dec_r   <= !h_vendor && !is_ghci_hdr_r && (h_op_b2 == OP_LOAD_CONST);
 				k_perf_dec_r <= !h_vendor && (h_op_b2 == OP_PERF_RESET);
-				k_flip_dec_r <= !h_vendor && (h_op_b2 == OP_FLIP);
-				k_disp_dec_r <= !h_vendor && (h_op_b2 == OP_DISP_SET);
+				k_flip_dec_r <= !h_vendor && !is_ghci_hdr_r && (h_op_b2 == OP_FLIP);
+				k_disp_dec_r <= !h_vendor && !is_ghci_hdr_r && (h_op_b2 == OP_DISP_SET);
 				inv_prog_dec_r <= !h_vendor && (h_op_b2 == OP_LOAD_PROGRAM);
 				inv_inv_dec_r  <= !h_vendor && (h_op_b2 == OP_INVALIDATE);
 				is_cmd_fence_r <= !h_vendor && (h_op_b2 == CMD_FENCE);
@@ -2992,7 +3062,7 @@ module atg_cp_seq #(
 				h_min_r <= 4'd0;
 `endif
 				h_early_absent_r <= is_ghci_hdr_r ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= !is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0];
+				h_early_short_r <= (is_ghci_hdr_r && gh5_len_bad_w) || (!is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0]);
 				ghci_min_r <= ghci_min_n;
 				std_min_r <= std_min_n;
 				h_nhi_z_r <= is_ghci_hdr_r ? (hdr_r[15:12] == 4'd0) : (hdr_r[7:4] == 4'd0);
@@ -3182,8 +3252,8 @@ module atg_cp_seq #(
 					post_nz_dec_r ? Q_POST : Q_IDLE;
 			end
 			if (st_is_dec2_b[13] && dec2_wait_b[13]) begin
-				exec_done_is_idle_r <= !nop_rep[4] && !is_qcaps_rep_r[4] && !fence_op_r && !is_wait_vsync_r && !post_nz_dec_r;
-				exec_done_is_freq_r <= !nop_rep[4] && !is_qcaps_rep_r[4] && fence_op_r;
+				exec_done_is_idle_r <= !nop_rep[4] && !is_qcaps_rep_r[4] && !is_disp_ghci_rep[2] && !fence_op_r && !is_wait_vsync_r && !post_nz_dec_r;
+				exec_done_is_freq_r <= !nop_rep[4] && !is_qcaps_rep_r[4] && !is_disp_ghci_rep[2] && fence_op_r;
 				exec_done_is_flush_r <= 1'b0;
 				exec_settle_r <= !fence_op_r && !is_wait_vsync_r && post_nz_dec_r;
 			end
@@ -3194,8 +3264,8 @@ module atg_cp_seq #(
 				exec_done_st_r <= fence_op_r ? Q_FREQ :
 					is_wait_vsync_r ? Q_VSYNC :
 					post_nz_dec_r ? Q_POST : Q_IDLE;
-				exec_done_is_idle_r <= !nop_r && !is_query_caps_r && !fence_op_r && !is_wait_vsync_r && !post_nz_dec_r;
-				exec_done_is_freq_r <= !nop_r && !is_query_caps_r && fence_op_r;
+				exec_done_is_idle_r <= !nop_r && !is_query_caps_r && !is_disp_ghci_r && !fence_op_r && !is_wait_vsync_r && !post_nz_dec_r;
+				exec_done_is_freq_r <= !nop_r && !is_query_caps_r && !is_disp_ghci_r && fence_op_r;
 				exec_done_is_flush_r <= 1'b0;
 				exec_settle_r <= !fence_op_r && !is_wait_vsync_r && post_nz_dec_r;
 				k_valid_r <= k_on_dec_r;
@@ -3273,7 +3343,7 @@ module atg_cp_seq #(
 				st_is_post_r <= post_nxt_w;
 				st_is_other_nobar_r <= 1'b0;
 				settle_p_pre = st_is_pay_r && !nop_rep[5] && !(bad_inv_op_comb || bad_idx_comb) && in_valid && !seq_abort && p_is_last_r;
-				settle_e_pre = st_is_exec_r && !seq_abort && !nop_rep[5] && !is_qcaps_rep_r[2] && exec_settle_r && ego_ok;
+				settle_e_pre = st_is_exec_r && !seq_abort && !nop_rep[5] && !is_qcaps_rep_r[2] && !is_disp_ghci_rep[3] && exec_settle_r && ego_ok;
 `else
 				pay_bad_w  = !nop_r && (bad_inv_op_comb || bad_idx_comb);
 				dec2_pay_w = st_is_dec2_r && dec2_wait_r && !dec_fault_r2 && !h_zero_r;
@@ -3290,7 +3360,7 @@ module atg_cp_seq #(
 				st_is_post_r <= post_nxt_w;
 				st_is_other_nobar_r <= 1'b0;
 				settle_p_pre = st_is_pay_r && !nop_r && !(bad_inv_op_comb || bad_idx_comb) && in_valid && !seq_abort && p_is_last_r;
-				settle_e_pre = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && exec_settle_r && ego_ok;
+				settle_e_pre = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && !is_disp_ghci_r && exec_settle_r && ego_ok;
 `endif
 				settle <= (settle_p_pre && pay_hold_n_g[7]) || (settle_e_pre && pb_all_ok);
 			end
@@ -3347,7 +3417,7 @@ module atg_cp_seq #(
 				st_is_post_r <= post_nxt_w;
 				st_is_other_nobar_r <= 1'b0;
 				settle_p_pre = st_is_pay_r && !nop_r && !(bad_inv_op_comb || bad_idx_comb) && in_valid && !seq_abort && p_is_last_r;
-				settle_e_pre = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && exec_settle_r && ego_ok;
+				settle_e_pre = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && !is_disp_ghci_r && exec_settle_r && ego_ok;
 				settle <= (settle_p_pre && pay_hold_n) || (settle_e_pre && pb_all_ok);
 			end
 `endif
@@ -3498,6 +3568,9 @@ module atg_cp_seq #(
 				if (!seq_abort_b[3] && !nop_rep[7] && is_qcaps_rep_r[3] && qc_alerr_rep_r[3]) begin
 					f_pulse_rep <= 7'h7F;
 					f_kind <= GHCI_FAULT_KIND_INVALID_OP;
+				end else if (!seq_abort_b[3] && !nop_rep[7] && is_disp_ghci_rep[3] && disp_bad_w) begin
+					f_pulse_rep <= 7'h7F;
+					f_kind <= disp_pkt_absent ? GHCI_FAULT_KIND_KICK_ABSENT : GHCI_FAULT_KIND_INVALID_OP;
 				end
 `else
 				if (seq_abort_b[3]) begin
@@ -3529,6 +3602,16 @@ module atg_cp_seq #(
 						qc_cur_addr_hi <= qc_addr_hi;
 						qc_word_sel_r <= 1'b0;
 						qc_r_rdy <= 1'b0;
+					end
+				end else if (is_disp_ghci_r) begin
+					if (disp_bad_w) begin
+						f_pulse_rep <= 7'h7F;
+						f_kind <= disp_pkt_absent ? GHCI_FAULT_KIND_KICK_ABSENT : GHCI_FAULT_KIND_INVALID_OP;
+`ifdef SYNTH_KINTEX7
+						st_is_pay_r <= 1'b0;
+`elsif SYNTH_KINTEX_ULTRASCALE
+						st_is_pay_r <= 1'b0;
+`endif
 					end
 				end else if (exec_go) begin
 `ifdef SYNTH_KINTEX7

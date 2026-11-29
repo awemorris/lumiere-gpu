@@ -197,7 +197,8 @@ module atg_cp_tb;
 		.diag_cp_pc(32'd0),
 		.diag_cp_status(32'd0),
 		.diag_pipe_fsm(32'd0),
-		.cap_boot_caps(def_boot_caps)
+		.cap_boot_caps(def_boot_caps),
+		.disp_takeover(1'b0)
 	);
 
 	/* -------------------------------------------------------------
@@ -275,7 +276,7 @@ module atg_cp_tb;
 		.dbg_rdata(32'd0), .state_rdata(32'd0), .x_rdata(32'd0),
 		.perf_busy(4'd0), .perf_reset(1'b0), .win_en(),
 		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
-		.cap_boot_caps(cust_boot_caps)
+		.cap_boot_caps(cust_boot_caps), .disp_takeover(1'b0)
 	);
 
 	/* -------------------------------------------------------------

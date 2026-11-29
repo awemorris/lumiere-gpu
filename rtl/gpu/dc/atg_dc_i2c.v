@@ -31,7 +31,8 @@
 `default_nettype none
 
 module atg_dc_i2c #(
-	parameter CLK_DIV = 250	/* gclk cycles per quarter SCL period (100 MHz → 100 kHz) */
+	parameter CLK_DIV = 250,	/* gclk cycles per quarter SCL period (100 MHz → 100 kHz) */
+	parameter [31:0] SCL_TIMEOUT_CYCLES = 32'd2500000	/* 25 ms SCL-low timeout at 100 MHz */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -147,6 +148,14 @@ module atg_dc_i2c #(
 	am_add #(.W(2)) a_q (.a(q), .b(2'd0), .ci(1'b1), .s(q_inc), .co(cnt_co_unused[1]));
 	am_sub #(.W(3)) s_bitn (.a(bitn), .b(3'd0), .bi(1'b1), .d(bitn_dec), .bo(cnt_co_unused[2]));
 
+	reg [23:0] scl_low_cnt;
+	reg timeout_r;
+	reg bus_err_r;
+	wire [23:0] scl_low_inc;
+	wire scl_low_co;
+	am_add #(.W(24)) a_scl_to (.a(scl_low_cnt), .b(24'd0), .ci(1'b1), .s(scl_low_inc), .co(scl_low_co));
+	wire scl_timed_out = busy && !scl_s && ({8'd0, scl_low_cnt} >= SCL_TIMEOUT_CYCLES);
+
 	/* What follows the byte: STOP, or the end of the command. */
 	wire [2:0] after_byte = c_stop ? S_STOP : S_IDLE;
 
@@ -168,10 +177,17 @@ module atg_dc_i2c #(
 			cmd <= 5'd0;
 			data <= 8'd0;
 			nack <= 1'b0;
+			timeout_r <= 1'b0;
+			bus_err_r <= 1'b0;
+			scl_low_cnt <= 24'd0;
 			held <= 1'b0;
 			scl_low <= 1'b0;
 			sda_low <= 1'b0;
 		end else begin
+			if (busy && !scl_s)
+				scl_low_cnt <= scl_low_inc;
+			else
+				scl_low_cnt <= 24'd0;
 			scl_low <= want_scl_low;
 			sda_low <= want_sda_low;
 			if (!busy_div)
@@ -242,7 +258,23 @@ module atg_dc_i2c #(
 `endif
 					data[bitn] <= sda_s;
 			end
-			if (tick_q) begin
+			if (!busy && i_we && i_idx == R_CTRL) begin
+				timeout_r <= 1'b0;
+				bus_err_r <= 1'b0;
+			end
+			if (scl_timed_out) begin
+				timeout_r <= 1'b1;
+				state <= S_IDLE;
+`ifdef SYNTH_ASIC
+				state_div <= S_IDLE;
+				state_dat <= S_IDLE;
+				state_q   <= S_IDLE;
+				busy_cmd  <= 1'b0;
+`endif
+				scl_low <= 1'b0;
+				sda_low <= 1'b0;
+				held <= 1'b0;
+			end else if (tick_q) begin
 `ifdef SYNTH_ASIC
 				if (q_q == 2'd2 && state_q == S_ACK && c_write)
 					nack <= sda_s;
@@ -313,6 +345,8 @@ module atg_dc_i2c #(
 `endif
 					end
 					default: begin
+						if (state == S_STOP && !sda_s)
+							bus_err_r <= 1'b1;
 						state <= S_IDLE;
 `ifdef SYNTH_ASIC
 						state_div <= S_IDLE;
@@ -330,9 +364,9 @@ module atg_dc_i2c #(
 
 	assign i_rdata = i_ridx == R_CTRL ? {27'd0, cmd} :
 		i_ridx == R_DATA ? {24'd0, data} :
-		i_ridx == R_STATUS ? {30'd0, nack, busy} : 32'd0;
+		i_ridx == R_STATUS ? {28'd0, bus_err_r, timeout_r, nack, busy} : 32'd0;
 
-	wire unused_ok = &{1'b0, i_wdata[31:5], cnt_co_unused};
+	wire unused_ok = &{1'b0, i_wdata[31:5], cnt_co_unused, scl_low_co};
 endmodule
 
 `default_nettype wire

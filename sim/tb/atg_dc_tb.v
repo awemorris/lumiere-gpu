@@ -23,6 +23,24 @@
 
 module atg_dc_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_DC_CTRL = 17'h10;
+	localparam [16:0] GHCI_DC_STATUS = 17'h14;
+	localparam [16:0] GHCI_DC_FB_BASE = 17'h20;
+	localparam [16:0] GHCI_DC_FB_STRIDE = 17'h28;
+	localparam [16:0] GHCI_DC_FB_SIZE = 17'h2C;
+	localparam [16:0] GHCI_DC_TIMING = 17'h30;
+	localparam [16:0] GHCI_DC_SYNC_POL = 17'h50;
+	localparam [16:0] GHCI_DC_FRAME_COUNT = 17'h54;
+	localparam [16:0] GHCI_DC_SCAN_WORDS = 17'h74;
+	localparam [16:0] GHCI_DC_CURSOR_BASE = 17'hA0;
+	localparam [16:0] GHCI_DC_CURSOR_POS = 17'hA4;
+	localparam [16:0] GHCI_DC_CURSOR_CTRL = 17'hA8;
+	localparam GHCI_DC_CTRL_ENABLE = 0;
+	localparam GHCI_DC_CTRL_RESET = 1;
+	localparam GHCI_DC_CTRL_FORMAT = 4;
+	localparam GHCI_DC_CTRL_OUTPUT = 6;
+	localparam GHCI_DC_ST_UNDERFLOW = 1;
+	localparam GHCI_DC_ST_READ_ERROR = 3;
 
 	reg clk = 1'b0, pclk = 1'b0;
 	reg rst_n = 1'b0, prst_n = 1'b0;

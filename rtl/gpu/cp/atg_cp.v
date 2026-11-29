@@ -135,7 +135,14 @@ module atg_cp #(
 	parameter RX_COARSE_SCAN = 0,
 	parameter ROP_FAST_CLEAR = 0,
 	parameter ROP_ENABLE_LOGICOP = 0,
-	parameter ROP_DUAL_SOURCE = 0
+	parameter ROP_DUAL_SOURCE = 0,
+	parameter HAS_BOOT_DISP = 0,
+	parameter [31:0] BOOT_DISP_FORMAT = 32'd0,
+	parameter [31:0] BOOT_DISP_WIDTH = 32'd0,
+	parameter [31:0] BOOT_DISP_HEIGHT = 32'd0,
+	parameter [31:0] BOOT_DISP_STRIDE = 32'd0,
+	parameter [31:0] BOOT_DISP_FB_OFFSET_LO = 32'd0,
+	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -299,30 +306,20 @@ module atg_cp #(
 	output wire [31:0] boot_caps
 );
 	`include "ghci_regs.vh"
-	/*
-	 * DISP2 window base: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
-	 * restore).  Module-local copies with the previous values keep the
-	 * current behavior until the follow-up GHCI 1.0 alignment steps.
-	 */
-	/* verilator lint_off UNUSEDPARAM */
-	localparam [16:0] GHCI_DISP2_BASE = 17'h00200;	/* DISP2 window in the host registers */
-	/* verilator lint_on UNUSEDPARAM */
-
 	localparam SLA_W = ADDR_W - LINE_SHIFT;
 	localparam SLB = LINE_BYTES * 8;
 	/* verilator lint_off WIDTHTRUNC */
 	localparam [3:0] LS4 = LINE_SHIFT;
 	/* verilator lint_on WIDTHTRUNC */
 	localparam [31:0] ISA = UNITS[6] ? 32'h47534931 : 32'd0;	/* "GSI1" */
-	/* Host extended capability list (only MEM 0x080, PROT 0x100, CPFW 0x020, DISP2 0x400) */
+	/* Host extended capability list (MEM 0x080, PROT 0x100, CPFW 0x020; legacy DISP2 0x400 removed in GHCI 1.0) */
 	localparam [10:0] XCAP_HOST = (HAS_CPU != 0 ? 11'h020 : 11'h000) |
-		(HAS_DISP != 0 ? 11'h400 : 11'h000) |
 		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
 
-	/* Capability block dw18 EXTCAP_PRESENT (all capabilities: DBG, PERF, VEND, CPFW, MEM, PROT, FMT, DISP2) */
+	/* Capability block dw18 EXTCAP_PRESENT (DBG, PERF, VEND, CPFW, MEM, PROT, FMT) */
 	localparam [10:0] XCAP_BLOCK = 11'h004 | 11'h008 | (HAS_CPU != 0 ? 11'h020 : 11'h000) |
-		(HAS_DISP != 0 ? 11'h400 : 11'h000) | (HAS_DBG != 0 ? 11'h002 : 11'h000) |
+		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) | 11'h200 |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
 
@@ -1172,6 +1169,7 @@ module atg_cp #(
 		.HAS_HW_WALKER(HAS_HW_WALKER),
 		.HAS_CPU(HAS_CPU),
 		.HAS_DBG(HAS_DBG),
+		.HAS_BOOT_DISP(HAS_BOOT_DISP),
 		.HAS_SA(UNITS[7]),
 		.XCAP_MASK(XCAP_BLOCK),
 		.PERF_SRC(32'hFFFF0801),
@@ -1207,7 +1205,8 @@ module atg_cp #(
 	);
 	assign boot_caps = s_boot_caps;
 
-	wire [31:0] s_disp_rdata;
+	wire s_disp_takeover;
+	wire [31:0] s_ts_lo, s_ts_hi;
 	atg_cp_regs #(
 		.GCLK_HZ(GCLK_HZ), .VENDOR_ID(VENDOR_ID), .DEVICE_ID(DEVICE_ID),
 		.DEVICE_VERSION(DEVICE_VERSION), .ISA_ID(ISA), .NATIVE_ISA_ID(ISA),
@@ -1227,6 +1226,13 @@ module atg_cp #(
 		.SU_LDS_KB(SU_LDS_KB),
 		.HAS_BLT(HAS_BLT),
 		.HAS_DISP(HAS_DISP),
+		.HAS_BOOT_DISP(HAS_BOOT_DISP),
+		.BOOT_DISP_FORMAT(BOOT_DISP_FORMAT),
+		.BOOT_DISP_WIDTH(BOOT_DISP_WIDTH),
+		.BOOT_DISP_HEIGHT(BOOT_DISP_HEIGHT),
+		.BOOT_DISP_STRIDE(BOOT_DISP_STRIDE),
+		.BOOT_DISP_FB_OFFSET_LO(BOOT_DISP_FB_OFFSET_LO),
+		.BOOT_DISP_FB_OFFSET_HI(BOOT_DISP_FB_OFFSET_HI),
 		.HAS_TU(HAS_TU),
 		.TU_BILINEAR(TU_BILINEAR),
 		.HAS_FFILT(HAS_FFILT),
@@ -1274,10 +1280,12 @@ module atg_cp #(
 		.alias_we(s_alias_we), .alias_idx(s_alias_idx), .alias_ridx(s_alias_ridx),
 		.ctl_rdata(s_ctl_rdata), .irq_rdata(s_irq_rdata), .ring_rdata(s_ring_rdata),
 		.fence_rdata(s_fence_rdata), .dbg_rdata(s_dbg_rdata), .state_rdata(s_state_rdata),
-		.x_rdata(x_rdata | s_disp_rdata), .perf_busy({2'd0, !mc_idle, blt_busy}),
+		.x_rdata(x_rdata), .perf_busy({2'd0, !mc_idle, blt_busy}),
 		.perf_reset(s_perf_reset), .win_en(win_en),
 		.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status), .diag_pipe_fsm(diag_pipe_fsm),
-		.cap_boot_caps(s_boot_caps)
+		.cap_boot_caps(s_boot_caps),
+		.disp_takeover(s_disp_takeover),
+		.timestamp_lo(s_ts_lo), .timestamp_hi(s_ts_hi)
 	);
 
 	/* Control: state machine, RESET order, watchdog, faults. */
@@ -1371,6 +1379,11 @@ module atg_cp #(
 	assign active_session = s_seq_bound_sess_16[3:0];
 	assign active_sess_id = s_seq_bound_sess_16;
 
+	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted;
+	assign s_disp_fault = 1'b0;
+	assign s_disp_fault_kind = 4'd0;
+	assign s_disp_fault_addr = 32'd0;
+	assign s_disp_fault_tag = 8'd0;
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
 		.LINE_SHIFT(LINE_SHIFT), .UNITS(UNITS), .NSRC(9),
@@ -1447,7 +1460,12 @@ module atg_cp #(
 		.ev_halted(s_ev_halted), .ev_fault(s_ev_fault), .ev_wdt(s_ev_wdt),
 		.fault_session_clear(fault_session_clear), .fault_session_tag(fault_session_tag),
 		.submit_epoch(submit_epoch), .done_epoch(done_epoch),
-		.aperture_base(aperture_base), .aperture_limit(aperture_limit)
+		.aperture_base(aperture_base), .aperture_limit(aperture_limit),
+		.disp_reset_busy(s_disp_reset_busy),
+		.disp_reset_wait(s_disp_reset_wait),
+		.disp_reset_pulse(s_disp_reset_pulse),
+		.cp_halted(s_cp_halted),
+		.cp_faulted(s_cp_faulted)
 	);
 
 	assign core_rst_n = s_core_rst_n;
@@ -2525,10 +2543,16 @@ module atg_cp #(
 `endif
 
 	wire s_seq_cs_mesh;
+	wire s_disp_pkt_clr, s_disp_pay_we, s_disp_enq_valid, s_disp_enq_ready;
+	wire s_disp_pkt_invalid, s_disp_pkt_absent;
+	wire [3:0] s_disp_pay_idx;
+	wire [31:0] s_disp_pay_data, s_disp_hdr;
 	atg_cp_seq #(
 		.UNITS(UNITS),
 		.HAS_VSYNC(HAS_VSYNC),
 		.HAS_DISP(HAS_DISP),
+		.HAS_CURSOR(DISP_PLANES > 1),
+		.HAS_I2C(DC_HAS_I2C),
 		.HAS_HW_WALKER(HAS_HW_WALKER),
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
@@ -2553,7 +2577,16 @@ module atg_cp #(
 		.caps_r_idx(s_seq_caps_r_idx),
 		.caps_r_data(s_caps_r_data),
 		.caps_fw_stall(caps_fw_stall_seq),
-		.bound_session(s_seq_bound_sess_16)
+		.bound_session(s_seq_bound_sess_16),
+		.disp_pkt_clr(s_disp_pkt_clr),
+		.disp_pay_we(s_disp_pay_we),
+		.disp_pay_idx(s_disp_pay_idx),
+		.disp_pay_data(s_disp_pay_data),
+		.disp_hdr(s_disp_hdr),
+		.disp_enq_valid(s_disp_enq_valid),
+		.disp_enq_ready(s_disp_enq_ready),
+		.disp_pkt_invalid(s_disp_pkt_invalid),
+		.disp_pkt_absent(s_disp_pkt_absent)
 	);
 	assign u_tag = s_seq_fault_tag;
 
@@ -2671,12 +2704,13 @@ module atg_cp #(
 
 	/* Interrupts and the debug port. */
 
+	wire s_disp_irq;
 	atg_cp_irq u_irq (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(s_core_rst_n),
 		.ctrl_irq_global(s_ctrl_irq_global),
 		.hcr_we(hcr_we_irq), .hcr_widx(hcr_widx_irq), .hcr_wdata(reg_wdata_irq),
 		.hcr_wmask(hcr_wmask_irq), .hcr_ridx(hcr_ridx_irq), .hcr_rdata(s_irq_rdata),
-		.ev({s_ev_halted, 1'b0, 1'b0, dc_irq_display, s_ev_wdt, s_ev_fault, cp_fence_ev}),
+		.ev({s_ev_halted, 1'b0, 1'b0, s_disp_irq, s_ev_wdt, s_ev_fault, cp_fence_ev}),
 		.irq(irq)
 	);
 
@@ -2693,45 +2727,67 @@ module atg_cp #(
 		.rsp_rdata(s_i_rsp_rdata), .rsp_error(rsp_err_b[2])
 	);
 
-	/* The DISP2 display controller's side (board reset). */
+	/* The GHCI 1.0 Display Controller side (DSQ, 0x50..0x57, Event Ring; board reset). */
 	generate
 	if (HAS_DISP != 0) begin : g_disp
 		atg_cp_disp #(
 			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.NPLANES(DISP_PLANES), .LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
-			.BASE_IDX(GHCI_DISP2_BASE[11:2])
+			.NPLANES(DISP_PLANES),
+			.HAS_CURSOR(DISP_PLANES > 1),
+			.HAS_I2C(DC_HAS_I2C),
+			.HAS_BOOT_DISP(HAS_BOOT_DISP),
+			.HAS_FMT_SRGB(HAS_FMT_SRGB),
+			.HAS_FMT_RGB565(HAS_FMT_RGB565),
+			.DC_TEST_MODE(DC_TEST_MODE),
+			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES)
 		) u_disp (
 			.clk(clk), .rst_n(rst_n),
-			.hcr_we(hcr_we_disp), .hcr_widx(hcr_widx_disp), .hcr_wdata(reg_wdata_disp),
-			.hcr_wmask(hcr_wmask_disp), .hcr_ridx(hcr_ridx_disp), .hcr_rdata(s_disp_rdata),
 			.lc_state(s_lc_state),
-			.uop_we(s_uop_we), .uop_idx(s_uop_idx), .uop_wdata(s_uop_wdata),
-			.kick_flip(s_kick_flip), .kick_idle(s_kick_idle), .seq_tag(s_seq_fault_tag),
-			.disp_wait(s_disp_wait), .aperture_base(aperture_base),
+			.cp_halted(s_cp_halted),
+			.cp_faulted(s_cp_faulted),
+			.disp_reset_wait(s_disp_reset_wait),
+			.disp_reset_pulse(s_disp_reset_pulse),
+			.disp_reset_busy(s_disp_reset_busy),
+			.disp_wait(s_disp_wait),
+			.disp_pkt_clr(s_disp_pkt_clr),
+			.disp_pay_we(s_disp_pay_we),
+			.disp_pay_idx(s_disp_pay_idx),
+			.disp_pay_data(s_disp_pay_data),
+			.disp_hdr(s_disp_hdr),
+			.disp_enq_valid(s_disp_enq_valid),
+			.disp_enq_ready(s_disp_enq_ready),
+			.disp_pkt_invalid(s_disp_pkt_invalid),
+			.disp_pkt_absent(s_disp_pkt_absent),
+			.seq_tag(s_seq_fault_tag),
+			.submit_epoch(submit_epoch),
+			.done_epoch(done_epoch),
+			.aperture_base(aperture_base),
 			.aperture_limit(aperture_limit),
-			.fault(s_disp_fault), .fault_kind(s_disp_fault_kind),
-			.fault_addr(s_disp_fault_addr), .fault_tag(s_disp_fault_tag),
+			.timestamp_lo(s_ts_lo),
+			.timestamp_hi(s_ts_hi),
+			.disp_takeover(s_disp_takeover),
 			.d_we(d_we), .d_idx(d_idx), .d_wdata(d_wdata), .d_wmask(d_wmask), .d_ridx(d_ridx),
 			.d_rdata(d_rdata), .flip_valid(flip_valid), .flip_plane(flip_plane),
 			.flip_base(flip_base), .taken(taken), .taken_cancel(taken_cancel),
 			.dc_pending(dc_pending), .dc_idle(dc_idle), .frame_count(frame_count),
-			.dc_err(dc_err),
+			.dc_err(dc_err), .dc_ev(dc_ev),
 			.req_valid(s_i_req_valid[3]), .req_ready(s_i_req_ready[3]),
 			.req_write(s_i_req_write[3]), .req_line(s_i_req_line[3*SLA_W +: SLA_W]),
 			.req_be(s_i_req_be[3*LINE_BYTES +: LINE_BYTES]),
 			.req_wdata(s_i_req_wdata[3*SLB +: SLB]), .req_tag(s_i_req_tag[3*8 +: 8]),
 			.rsp_valid(s_i_rsp_valid[3]), .rsp_write(s_i_rsp_write), .rsp_tag(s_i_rsp_tag),
 			.rsp_rdata(s_i_rsp_rdata), .rsp_error(s_i_rsp_error),
-			.ev_flip(s_ev_flip)
+			.ev_flip(s_ev_flip), .disp_irq(s_disp_irq)
 		);
 	end else begin : g_no_disp
-		assign s_disp_rdata = 32'd0;
+		assign s_disp_reset_busy = 1'b0;
 		assign s_disp_wait = 1'b0;
-		assign s_disp_fault = 1'b0;
-		assign s_disp_fault_kind = 4'd0;
-		assign s_disp_fault_addr = 32'd0;
-		assign s_disp_fault_tag = 8'd0;
+		assign s_disp_takeover = 1'b0;
+		assign s_disp_enq_ready = 1'b0;
+		assign s_disp_pkt_invalid = 1'b0;
+		assign s_disp_pkt_absent = 1'b0;
 		assign s_ev_flip = 1'b0;
+		assign s_disp_irq = 1'b0;
 		assign d_we = 1'b0;
 		assign d_idx = 6'd0;
 		assign d_wdata = 32'd0;
@@ -2748,7 +2804,10 @@ module atg_cp #(
 		assign s_i_req_wdata[3*SLB +: SLB] = {SLB{1'b0}};
 		assign s_i_req_tag[3*8 +: 8] = 8'd0;
 		wire unused_no_disp = &{1'b0, s_i_req_ready[3], s_i_rsp_valid[3], d_rdata, taken,
-			taken_cancel, dc_pending, dc_idle, frame_count, dc_ev, s_kick_flip, s_kick_idle};
+			taken_cancel, dc_pending, dc_idle, frame_count, dc_ev, s_kick_flip, s_kick_idle,
+			s_disp_pkt_clr, s_disp_pay_we, s_disp_pay_idx, s_disp_pay_data, s_disp_hdr,
+			s_disp_enq_valid, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted,
+			s_ts_lo, s_ts_hi};
 	end
 	endgenerate
 
@@ -2802,7 +2861,8 @@ module atg_cp #(
 		ind_first_instance, ind_first_index, ind_vertex_offset};
 
 	wire unused_ok = &{1'b0, busy_ext[1], s_i_rsp_tag, s_n_last, fw_last, s_queue_id, s_preempt_ev, unused_indirect,
-		dc_ev, cpu_result, s_retire, s_dbg_done, s_ev_flip,
+		dc_ev, dc_irq_display, cpu_result, s_retire, s_dbg_done, s_ev_flip, s_kick_flip, s_kick_idle,
+		hcr_we_disp, hcr_widx_disp, hcr_wmask_disp, reg_wdata_disp, hcr_ridx_disp,
 		s_f_addr[63:32], sb_re,
 		s_dma_req_valid, s_dma_empty, s_dma_busy,
 		s_dma_src_base, s_dma_dst_base, s_dma_src_row_stride, s_dma_dst_row_stride,
