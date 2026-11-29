@@ -1008,7 +1008,7 @@ module atg_tu_desc (
 	assign rd_row    = rd_row_vld_d2 ? rd_row_q : 2'd0;
 
 	wire unused_ok = &{1'b0, carry_unused[9], s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
-		pd_lo0_r[16:15], pd_lo1_r[16], pd_lo2_r[15:8], pd_hi0_r[16], pd_hi1_r[16:9],
+		pd_lo1_m_r[14:11], pd_lo1_h_r[12:5], pd_lo2_l_r[13:8], pd_lo2_m_r[9:2],
 		t_add_nc, wrh_add_nc, u_pd_add_nc, r_cp_hi[31:24], r_cp_hi[5:0],
 		ws_lo_full[10:8], hs_lo_full[10:8], dsh_lo_full[10:8],
 		ps_1_a[6:0], ps_1_b[6:0], ps_1_c[6:0], ps_1_d[6:0], ps_2_lo[6:0], ps_2_hi[6:0],

@@ -13,6 +13,7 @@
 
 `timescale 1ns / 1ps
 `default_nettype none
+/* verilator lint_off GENUNNAMED */
 
 module atg_tu_fma #(
 	parameter TW = 4
@@ -1008,4 +1009,5 @@ module atg_tu_fma #(
 		u_pc_t0_nc, u_pc_t1_nc, u_cp_t0_nc, u_cp_t1_nc, u_cp_nc, rm, noc};
 endmodule
 
+/* verilator lint_on GENUNNAMED */
 `default_nettype wire

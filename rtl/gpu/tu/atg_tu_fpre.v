@@ -24,6 +24,7 @@
 
 `timescale 1ns / 1ps
 `default_nettype none
+/* verilator lint_off GENUNNAMED */
 
 module atg_tu_fpre (
 	input wire clk,
@@ -708,4 +709,5 @@ module atg_tu_fpre (
 	wire unused_ok = &{1'b0, rst_n, unused_p4_tops, d_sm_co, t_sm_co, p16_nc, p24_nc, sam1_nc, t24_nc, w_nc, fa_nc, w5_add_nc, wp5_add_nc};
 endmodule
 
+/* verilator lint_on GENUNNAMED */
 `default_nettype wire

@@ -21,6 +21,7 @@
 
 `timescale 1ns / 1ps
 `default_nettype none
+/* verilator lint_off GENUNNAMED */
 
 module atg_tu_aniso #(
 	/* verilator lint_off UNUSEDPARAM */
@@ -1506,4 +1507,5 @@ module atg_tu_aniso #(
 
 endmodule
 
+/* verilator lint_on GENUNNAMED */
 `default_nettype wire

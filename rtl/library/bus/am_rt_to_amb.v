@@ -280,9 +280,9 @@ module am_rt_to_amb #(
 	always @(posedge clk or negedge rst_int_n) begin
 		if (!rst_int_n) begin
 			seed_ptr <= 7'd0;
+`ifdef SYNTH_ASIC
 			seed_done_q0 <= 1'b0;
 			seed_done_q1 <= 1'b0;
-`ifdef SYNTH_ASIC
 			seed_done_mtag <= 1'b0;
 			seed_done_mrt  <= 1'b0;
 `endif
@@ -295,9 +295,9 @@ module am_rt_to_amb #(
 			if (alloc_fire && !seed_done) begin
 				seed_ptr <= seed_next;
 				if (seed_next[6]) begin
+`ifdef SYNTH_ASIC
 					seed_done_q0 <= 1'b1;
 					seed_done_q1 <= 1'b1;
-`ifdef SYNTH_ASIC
 					seed_done_mtag <= 1'b1;
 					seed_done_mrt  <= 1'b1;
 `endif

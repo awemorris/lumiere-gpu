@@ -521,7 +521,11 @@ module am_axi_regs #(
 				b_valid <= 1'b0;
 
 			/* Ready updates for next cycle */
+`ifdef SYNTH_ASIC
 			if (aw_fire_b[2]) begin
+`else
+			if (aw_fire_b[0]) begin
+`endif
 				s_awready_q <= 1'b0;
 `ifdef SYNTH_ASIC
 				s_awready_q_b <= 6'd0;
@@ -540,7 +544,7 @@ module am_axi_regs #(
 				end
 			end
 `else
-			if (aw_fire_b[2]) begin
+			if (aw_fire_b[0]) begin
 				if (!w_buf_valid && !w_fire_b[4])
 					s_wready_q <= 1'b1;
 			end
@@ -732,7 +736,11 @@ module am_axi_regs #(
 
 			case (r_state)
 			R_IDLE: begin
+`ifdef SYNTH_ASIC
 				if (ar_fire_b[5]) begin
+`else
+				if (ar_fire_b[0]) begin
+`endif
 `ifndef SYNTH_ASIC
 					r_reg_raddr <= {s_araddr[ADDR_BITS-1:3], s_araddr[2] ? 3'b100 : 3'b000};
 					r_addr <= s_araddr;

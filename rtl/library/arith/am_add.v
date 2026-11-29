@@ -66,8 +66,10 @@ module am_add #(
 	if (W > 2 && W <= 128) begin : g_ks
 		localparam LG = (W <= 4) ? 2 : ((W <= 8) ? 3 : ((W <= 16) ? 4 : ((W <= 32) ? 5 : ((W <= 64) ? 6 : 7))));
 		wire [W-1:0] p_raw = a ^ b;
+		/* verilator lint_off UNOPTFLAT */
 		wire [W-1:0] g_lvl [0:LG];
 		wire [W-1:0] p_lvl [0:LG];
+		/* verilator lint_on UNOPTFLAT */
 		assign g_lvl[0][0] = (a[0] & b[0]) | (p_raw[0] & ci);
 		assign p_lvl[0][0] = 1'b0;
 		genvar gi, gst;
