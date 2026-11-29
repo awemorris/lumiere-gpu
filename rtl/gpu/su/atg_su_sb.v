@@ -188,6 +188,11 @@ module atg_su_sb #(
 	am_add #(.W(6)) u_add_rdp3 (.a(rd_in_p3), .b(6'd3), .ci(1'b0), .s(rd_p3), .co());
 	wire src5 = unit == ATG_UNIT_TEX && u_uop[ATG_UOP_THREE] && op[ATG_TEX_CFORM] &&
 		rs3_lt62;
+	wire tex_rmode = (unit == ATG_UNIT_TEX) && u_uop[ATG_UOP_SUB + 4];
+	wire [5:0] r_tex_src  = {u_uop[ATG_UOP_TEX_HI +: 2], u_uop[ATG_UOP_SUB +: 4]};
+	wire [5:0] r_samp_src = u_uop[ATG_UOP_SAMP_SLOT +: 6];
+	wire src6 = tex_rmode && (r_tex_src < 6'd63);
+	wire src7 = tex_rmode && (op[1:0] != 2'd2) && (op[1:0] != 2'd3) && (r_samp_src < 6'd63);
 	wire dst = wrd && rd_lt63;
 
 	/* Scoreboard entries, warp-major: {r0, r1, r2, r3, wide, cls}. */
@@ -333,9 +338,9 @@ module atg_su_sb #(
 		(* fsm_encoding = "none", max_fanout = 12 *) reg [1:0] st_issue;
 
 		/* Stage 0 -> 1 registers */
-		reg [5:0] r_rs1, r_rs2, r_rs3, r_rs1p, r_rs3p;
+		reg [5:0] r_rs1, r_rs2, r_rs3, r_rs1p, r_rs3p, r_tex_r, r_samp_r;
 		reg [5:0] r_rd, r_rd_p1, r_rd_p2, r_rd_p3;
-		reg       r_src1, r_src2, r_src3, r_src4, r_src5, r_dst;
+		reg       r_src1, r_src2, r_src3, r_src4, r_src5, r_src6, r_src7, r_dst;
 		reg       r_wide, r_is_long, r_need_e;
 		reg       r_is_wait, r_is_fence, r_is_end;
 		reg [2:0] r_cls;
@@ -927,6 +932,10 @@ module atg_su_sb #(
 				r_src3  <= src3;
 				r_src4  <= src4;
 				r_src5  <= src5;
+				r_src6  <= src6;
+				r_src7  <= src7;
+				r_tex_r  <= r_tex_src;
+				r_samp_r <= r_samp_src;
 			end
 			if (s0_we_4e) begin
 				r_dst       <= dst;
@@ -1166,7 +1175,9 @@ module atg_su_sb #(
 					r_ehit_r345[sj] <= w_ev_r_hit[sj] && (
 						(r_src3 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs3_e  : r_rs3_e1,  w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
 						(r_src4 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs1p_e : r_rs1p_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
-						(r_src5 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs3p_e : r_rs3p_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
+						(r_src5 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs3p_e : r_rs3p_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
+						(r_src6 && hit_entry(r_tex_r,  w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
+						(r_src7 && hit_entry(r_samp_r, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
 					);
 					r_ehit_w[sj] <= w_ev_r_hit[sj] && r_dst && (
 						(w_er0_r[sj*6 +: 6] == ((sj < (SB_ENTRIES / 2)) ? r_rd_e : r_rd_e1)) ||
@@ -1229,6 +1240,8 @@ module atg_su_sb #(
 						(r_src3 && (r_rs3_f  == f_rd[sm*7 +: 6])) ||
 						(r_src4 && (r_rs1p_f == f_rd[sm*7 +: 6])) ||
 						(r_src5 && (r_rs3p_f == f_rd[sm*7 +: 6])) ||
+						(r_src6 && (r_tex_r  == f_rd[sm*7 +: 6])) ||
+						(r_src7 && (r_samp_r == f_rd[sm*7 +: 6])) ||
 						(r_dst && r_is_long && (f_rd[sm*7 +: 6] != 6'h3F) && (
 							(f_rd[sm*7 +: 6] == r_rd_f) ||
 							(r_wide_f && (f_rd[sm*7 +: 6] == r_rd_p1_f || f_rd[sm*7 +: 6] == r_rd_p2_f || f_rd[sm*7 +: 6] == r_rd_p3_f))
@@ -1258,7 +1271,9 @@ module atg_su_sb #(
 						(((SHORT_LAT + 1 - sm) > G + 1) && (
 							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
 							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
-							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6]))
+							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6])) ||
+							(r_src6 && (r_tex_r  == c_rd[sm*6 +: 6])) ||
+							(r_src7 && (r_samp_r == c_rd[sm*6 +: 6]))
 						)) ||
 						(r_dst && r_is_long && (
 							(c_rd[sm*6 +: 6] == r_rd_c) ||
@@ -1273,7 +1288,9 @@ module atg_su_sb #(
 						(((SHORT_LAT + 1 - sm) > G + 1) && (
 							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
 							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
-							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6]))
+							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6])) ||
+							(r_src6 && (r_tex_r  == c_rd[sm*6 +: 6])) ||
+							(r_src7 && (r_samp_r == c_rd[sm*6 +: 6]))
 						)) ||
 						(r_dst && r_is_long && (
 							(c_rd[sm*6 +: 6] == r_rd_c) ||
@@ -1344,7 +1361,9 @@ module atg_su_sb #(
 				            (src2 && hit_entry(rs2[5:0], er0, er1, er2, er3, ewd)) ||
 				            (src3 && hit_entry(rs3[5:0], er0, er1, er2, er3, ewd)) ||
 				            (src4 && hit_entry(rs1p[5:0], er0, er1, er2, er3, ewd)) ||
-				            (src5 && hit_entry(rs3p[5:0], er0, er1, er2, er3, ewd));
+				            (src5 && hit_entry(rs3p[5:0], er0, er1, er2, er3, ewd)) ||
+				            (src6 && hit_entry(r_tex_src, er0, er1, er2, er3, ewd)) ||
+				            (src7 && hit_entry(r_samp_src, er0, er1, er2, er3, ewd));
 				wire whit = dst && (
 				            (er0 == rd[5:0]) ||
 				            (wide && (er0 == rd_p1 || er0 == rd_p2 || er0 == rd_p3)) ||
@@ -1400,7 +1419,9 @@ module atg_su_sb #(
 					if ((!BYPASS || is_long || !(f_pipe_alu[m] || f_pipe_fpu[m]) || (G < 4)) &&
 					    ((src1 && hit(rs1, f_rd[(m)*7 +: 7])) || (src2 && hit(rs2, f_rd[(m)*7 +: 7])) ||
 					    (src3 && hit(rs3, f_rd[(m)*7 +: 7])) || (src4 && hit(rs1p, f_rd[(m)*7 +: 7])) ||
-					    (src5 && hit(rs3p, f_rd[(m)*7 +: 7]))))
+					    (src5 && hit(rs3p, f_rd[(m)*7 +: 7])) ||
+					    (src6 && hit({1'b0, r_tex_src}, f_rd[(m)*7 +: 7])) ||
+					    (src7 && hit({1'b0, r_samp_src}, f_rd[(m)*7 +: 7]))))
 						hz_short_c = 1'b1;
 					if (dst && is_long && (f_rd[(m)*7 +: 7] < 7'd63) &&
 					    (hit(f_rd[(m)*7 +: 7], {1'b0, rd[5:0]}) ||
@@ -1419,7 +1440,9 @@ module atg_su_sb #(
 					    ((src1 && hit(rs1, {1'b0, c_rd[(m)*6 +: 6]})) ||
 					    (src2 && hit(rs2, {1'b0, c_rd[(m)*6 +: 6]})) || (src3 && hit(rs3, {1'b0, c_rd[(m)*6 +: 6]})) ||
 					    (src4 && hit(rs1p, {1'b0, c_rd[(m)*6 +: 6]})) ||
-					    (src5 && hit(rs3p, {1'b0, c_rd[(m)*6 +: 6]}))))
+					    (src5 && hit(rs3p, {1'b0, c_rd[(m)*6 +: 6]})) ||
+					    (src6 && hit({1'b0, r_tex_src}, {1'b0, c_rd[(m)*6 +: 6]})) ||
+					    (src7 && hit({1'b0, r_samp_src}, {1'b0, c_rd[(m)*6 +: 6]}))))
 						hz_short_c = 1'b1;
 					if (dst && is_long &&
 					    (c_rd[(m)*6 +: 6] == rd[5:0] ||
