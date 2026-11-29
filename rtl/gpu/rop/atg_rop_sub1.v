@@ -34,9 +34,6 @@ module atg_rop_sub1 #(
 	input wire [7:0]  i_x_eb,
 	output wire [31:0] o_r
 );
-	(* keep = "true", dont_touch = "true" *) wire rst_sync_lo = !rst_n;
-	(* keep = "true", dont_touch = "true" *) wire rst_sync_hi = !rst_n;
-
 	wire [11:0] en_s1a = {12{en}};
 	wire [9:0]  en_s1b = {10{en}};
 	wire [7:0]  en_s2  = {8{en}};
@@ -140,33 +137,20 @@ module atg_rop_sub1 #(
 	wire ea_ge_154 =  ea_cmp[7] && ( ea_cmp[6] ||  ea_cmp[5] || ( ea_cmp[4] &&  ea_cmp[3] && ( ea_cmp[2] ||  ea_cmp[1])));
 	wire dab_ge27_s1a = ea_le_100 || ea_ge_154;
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_s1a = x_le_1_buf[1] ? 8'd127 : eab;
-
 	wire [7:0] ea_m1, ea_p1, ea_p2;
 	wire eam1_bo_unused, eap1_co_unused, eap2_co_unused;
 	am_sub #(.W(8)) u_ea_m1 (.a(eab), .b(8'd1), .bi(1'b0), .d(ea_m1), .bo(eam1_bo_unused));
 	am_add #(.W(8)) u_ea_p1 (.a(eab), .b(8'd1), .ci(1'b0), .s(ea_p1), .co(eap1_co_unused));
 	am_add #(.W(8)) u_ea_p2 (.a(eab), .b(8'd2), .ci(1'b0), .s(ea_p2), .co(eap2_co_unused));
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_m1_s1a = x_le_1_buf[1] ? 8'd126 : ea_m1;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_p1_s1a = x_le_1_buf[2] ? 8'd128 : ea_p1;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_p2_s1a = x_le_1_buf[2] ? 8'd129 : ea_p2;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_s1a    = eab;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_m1_s1a = ea_m1;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_p1_s1a = ea_p1;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] ex_p2_s1a = ea_p2;
 
 	wire [23:0] m24 = {1'b1, ma};
 	wire sub_op_s1a   = sub_op_lo;
-	wire [23:0] m24_x = {sub_op_hi ? ~m24[23:12] : m24[23:12], sub_op_lo ? ~m24[11:0] : m24[11:0]};
-	(* keep = "true", dont_touch = "true" *) wire [26:0] shi_s1a;
-	assign shi_s1a[12:0]  = x_le_1_buf[3] ? {m24[9:0], 3'b000} : 13'd0;
-	assign shi_s1a[26:13] = x_le_1_buf[4] ? m24[23:10] : 14'h2000;
-	(* keep = "true", dont_touch = "true" *) wire [26:0] shi_x_s1a;
-	assign shi_x_s1a[12:0]  = x_le_1_buf[8] ? {m24_x[9:0], {3{sub_op_lo}}} : {13{sub_op_lo}};
-	assign shi_x_s1a[26:13] = x_le_1_buf[9] ? m24_x[23:10] : {~sub_op_hi, {13{sub_op_hi}}};
-
-	(* keep = "true", dont_touch = "true" *) wire [26:0] px_s1a;
-	assign px_s1a[13:0]  = x_le_1_buf[5] ? 14'd0    : {m24[10:0], 3'b000};
-	assign px_s1a[26:14] = x_le_1_buf[6] ? 13'h1000 : m24[23:11];
-
-	wire sx_s1a       = x_le_1_buf[7] ? 1'b0 : (!s_x);
+	wire sx_s1a       = !s_x;
 	wire is_close_s1a = (!s_x) && ((ea_cmp == 8'd126) || (ea_cmp == 8'd127));
 	wire [6:0] stk_gt_s1a, stk_eq_s1a;
 	genvar gsk;
@@ -177,20 +161,20 @@ module atg_rop_sub1 #(
 	end
 	endgenerate
 
-	/* Stage 1A -> Stage 1B Pipeline Registers */
+	/* Stage 1A -> Stage 1B Pipeline Registers (x_le_1 muxing deferred to Stage 1B/2 to cap x_le_1_raw fanout <= 14) */
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  r0a_dab0_oh_a0, r0a_dab0_oh_a1;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  r0a_dab0_oh_b0, r0a_dab0_oh_b1;
 	(* keep = "true", dont_touch = "true" *) reg [6:0]  r0a_dab1_7oh_a0, r0a_dab1_7oh_a1;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  r0a_dab1_7oh_b;
-	(* keep = "true", dont_touch = "true" *) reg        r0a_ge27_sub_a0, r0a_ge27_sub_a1, r0a_ge16_sub_b;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0]  r0a_dab_stk_lo;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [6:0]  r0a_stk_gt, r0a_stk_eq;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r0a_dab_ge27_a;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:0] r0a_shi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:0] r0a_shi_x;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:0] r0a_px;
-	(* keep = "true", dont_touch = "true" *) reg        r0a_sub_op_a, r0a_sub_op_b, r0a_sub_op_ci;
-	(* srl_style = "register" *) reg [7:0]  r0a_ex, r0a_ex_m1, r0a_ex_p1, r0a_ex_p2;
+	(* keep = "true", dont_touch = "true" *) reg [2:0]  r0a_dab42_b;
+	(* keep = "true", dont_touch = "true" *) reg        r0a_dab_ge27_b, r0a_ge27_sub_a0, r0a_ge27_sub_a1;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  r0a_dab_stk_lo;
+	(* keep = "true", dont_touch = "true" *) reg [6:0]  r0a_stk_gt, r0a_stk_eq;
+	(* keep = "true", dont_touch = "true" *) reg        r0a_dab_ge27_a;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] r0a_m24_shi, r0a_m24_shix, r0a_m24_px;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  r0a_xle1_shi, r0a_xle1_shix, r0a_xle1_px;
+	(* keep = "true", dont_touch = "true" *) reg        r0a_xle1_sx, r0a_xle1_ex;
+	(* keep = "true", dont_touch = "true" *) reg        r0a_sub_op_a, r0a_sub_op_b, r0a_sub_op_hi0, r0a_sub_op_hi0b, r0a_sub_op_hi1, r0a_sub_op_hi1b, r0a_sub_op_ci;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  r0a_ex, r0a_ex_m1, r0a_ex_p1, r0a_ex_p2;
 	(* srl_style = "register" *) reg        r0a_sx, r0a_sp, r0a_is_close;
 	(* srl_style = "register" *) reg [31:0] r0a_spv;
 
@@ -198,7 +182,43 @@ module atg_rop_sub1 #(
 	 * STAGE 2 (S1B): 1-hot Barrel Shift, Nibble Sticky, and Pre-inverted Sub
 	 *                (0 CARRY4s, <= 10 cmos3)
 	 * ========================================================================= */
-	wire [29:0] shi_s0_pad = {{3{r0a_sub_op_b}}, r0a_shi_x};
+	wire [6:0] dab1_7oh_a0_w = r0a_dab1_7oh_a0;
+	wire [6:0] dab1_7oh_a1_w = r0a_dab1_7oh_a1;
+	wire [3:0] dab1_7oh_b_w;
+	genvar gd7;
+	generate
+	for (gd7 = 0; gd7 < 4; gd7 = gd7 + 1) begin : g_d7_decb
+		assign dab1_7oh_b_w[gd7] = (!r0a_dab_ge27_b) && (r0a_dab42_b == gd7[2:0]);
+	end
+	endgenerate
+	wire r0a_ge27_sub_a0_w = r0a_ge27_sub_a0;
+	wire r0a_ge27_sub_a1_w = r0a_ge27_sub_a1;
+	wire r0a_ge16_sub_b  = (r0a_dab_ge27_b || r0a_dab42_b[2]) && r0a_sub_op_b;
+
+	wire [26:0] r0a_shi_mux, r0a_shix_mux, px_s1b_mux;
+	wire [26:0] shi_cand = {r0a_m24_shi, 3'b000};
+	wire [26:0] px_cand  = {r0a_m24_px, 3'b000};
+	genvar gxm;
+	generate
+	for (gxm = 0; gxm < 27; gxm = gxm + 1) begin : g_xle1_s1b
+		localparam integer XI = (gxm < 7) ? 0 : (gxm < 14) ? 1 : (gxm < 21) ? 2 : 3;
+		wire [26:0] shi_zero = 27'h4000000;
+		wire [26:0] px_one   = 27'h4000000;
+		assign r0a_shi_mux[gxm]  = r0a_xle1_shi[XI]  ? shi_cand[gxm]  : shi_zero[gxm];
+		if (gxm < 3) begin : g_sx_lo
+			assign r0a_shix_mux[gxm] = r0a_sub_op_hi0;
+		end else if (gxm == 26) begin : g_sx26
+			/* m24[23] == 1 always, so shix[26] == ~r0a_sub_op_b regardless of x_le_1 */
+			assign r0a_shix_mux[26] = ~r0a_sub_op_b;
+		end else begin : g_sxn
+			wire sub_hi_g = (gxm < 9) ? r0a_sub_op_hi0 : (gxm < 15) ? r0a_sub_op_hi0b : (gxm < 21) ? r0a_sub_op_hi1 : r0a_sub_op_hi1b;
+			assign r0a_shix_mux[gxm] = sub_hi_g ^ (r0a_xle1_shix[XI] & r0a_m24_shix[gxm - 3]);
+		end
+		assign px_s1b_mux[gxm]   = r0a_xle1_px[XI]   ? px_one[gxm]    : px_cand[gxm];
+	end
+	endgenerate
+
+	wire [29:0] shi_s0_pad = {{3{r0a_sub_op_b}}, r0a_shix_mux};
 	wire [26:0] shr_s0;
 	genvar gsi;
 	generate
@@ -234,7 +254,7 @@ module atg_rop_sub1 #(
 	wire [50:0] shr_s0_pad = {{24{r0a_sub_op_b}}, shr_s0};
 
 	/* Nibble sticky calculation for bits shifted out (k < r0a_dab_stk) */
-	wire [27:0] shi_pad = {1'b0, r0a_shi};
+	wire [27:0] shi_pad = {1'b0, r0a_shi_mux};
 	wire [6:0] stk_nib;
 	genvar gn;
 	generate
@@ -249,34 +269,35 @@ module atg_rop_sub1 #(
 	wire stk_lo  = |stk_nib[3:0];
 	wire stk_hi  = r0a_dab_ge27_a | (|stk_nib[6:4]);
 	wire stk_any = stk_lo | stk_hi;
-	wire sh0_x =
-		(r0a_dab1_7oh_a0[0] & shr_s0_pad[0])  | (r0a_dab1_7oh_a0[1] & shr_s0_pad[4])  |
-		(r0a_dab1_7oh_a0[2] & shr_s0_pad[8])  | (r0a_dab1_7oh_a0[3] & shr_s0_pad[12]) |
-		(r0a_dab1_7oh_a0[4] & shr_s0_pad[16]) | (r0a_dab1_7oh_a0[5] & shr_s0_pad[20]) |
-		(r0a_dab1_7oh_a0[6] & shr_s0_pad[24]);
+	wire sh0_lo =
+		((dab1_7oh_a0_w[0] & shr_s0_pad[0])  | (dab1_7oh_a0_w[1] & shr_s0_pad[4])) |
+		((dab1_7oh_a0_w[2] & shr_s0_pad[8])  | (dab1_7oh_a0_w[3] & shr_s0_pad[12]));
+	wire sh0_hi =
+		(dab1_7oh_a0_w[4] & shr_s0_pad[16]) |
+		((dab1_7oh_a0_w[5] & shr_s0_pad[20]) | (dab1_7oh_a0_w[6] & shr_s0_pad[24]));
 
 	wire [27:0] py_b_s1b;
-	assign py_b_s1b[0] = r0a_sub_op_a ? (sh0_x & ~stk_any) : (sh0_x | stk_any);
+	assign py_b_s1b[0] = (sh0_lo | sh0_hi | (!r0a_sub_op_a & stk_any)) & !(r0a_sub_op_a & stk_any);
 	genvar gpy;
 	generate
 	for (gpy = 1; gpy < 7; gpy = gpy + 1) begin : g_py_lo0
 		assign py_b_s1b[gpy] =
-			(((r0a_dab1_7oh_a0[0] & shr_s0_pad[gpy + 0])  | (r0a_dab1_7oh_a0[1] & shr_s0_pad[gpy + 4]))  |
-			 ((r0a_dab1_7oh_a0[2] & shr_s0_pad[gpy + 8])  | (r0a_dab1_7oh_a0[3] & shr_s0_pad[gpy + 12]))) |
-			(((r0a_dab1_7oh_a0[4] & shr_s0_pad[gpy + 16]) | (r0a_dab1_7oh_a0[5] & shr_s0_pad[gpy + 20])) |
-			 ((r0a_dab1_7oh_a0[6] & shr_s0_pad[gpy + 24]) | r0a_ge27_sub_a0));
+			(((dab1_7oh_a0_w[0] & shr_s0_pad[gpy + 0])  | (dab1_7oh_a0_w[1] & shr_s0_pad[gpy + 4]))  |
+			 ((dab1_7oh_a0_w[2] & shr_s0_pad[gpy + 8])  | (dab1_7oh_a0_w[3] & shr_s0_pad[gpy + 12]))) |
+			(((dab1_7oh_a0_w[4] & shr_s0_pad[gpy + 16]) | (dab1_7oh_a0_w[5] & shr_s0_pad[gpy + 20])) |
+			 ((dab1_7oh_a0_w[6] & shr_s0_pad[gpy + 24]) | r0a_ge27_sub_a0_w));
 	end
 	for (gpy = 7; gpy < 14; gpy = gpy + 1) begin : g_py_lo1
 		assign py_b_s1b[gpy] =
-			(((r0a_dab1_7oh_a1[0] & shr_s0_pad[gpy + 0])  | (r0a_dab1_7oh_a1[1] & shr_s0_pad[gpy + 4]))  |
-			 ((r0a_dab1_7oh_a1[2] & shr_s0_pad[gpy + 8])  | (r0a_dab1_7oh_a1[3] & shr_s0_pad[gpy + 12]))) |
-			(((r0a_dab1_7oh_a1[4] & shr_s0_pad[gpy + 16]) | (r0a_dab1_7oh_a1[5] & shr_s0_pad[gpy + 20])) |
-			 ((r0a_dab1_7oh_a1[6] & shr_s0_pad[gpy + 24]) | r0a_ge27_sub_a1));
+			(((dab1_7oh_a1_w[0] & shr_s0_pad[gpy + 0])  | (dab1_7oh_a1_w[1] & shr_s0_pad[gpy + 4]))  |
+			 ((dab1_7oh_a1_w[2] & shr_s0_pad[gpy + 8])  | (dab1_7oh_a1_w[3] & shr_s0_pad[gpy + 12]))) |
+			(((dab1_7oh_a1_w[4] & shr_s0_pad[gpy + 16]) | (dab1_7oh_a1_w[5] & shr_s0_pad[gpy + 20])) |
+			 ((dab1_7oh_a1_w[6] & shr_s0_pad[gpy + 24]) | r0a_ge27_sub_a1_w));
 	end
 	for (gpy = 14; gpy < 27; gpy = gpy + 1) begin : g_py_hi
 		assign py_b_s1b[gpy] =
-			((r0a_dab1_7oh_b[0] & shr_s0_pad[gpy + 0])  | (r0a_dab1_7oh_b[1] & shr_s0_pad[gpy + 4])) |
-			((r0a_dab1_7oh_b[2] & shr_s0_pad[gpy + 8])  | (r0a_dab1_7oh_b[3] & shr_s0_pad[gpy + 12])) |
+			((dab1_7oh_b_w[0] & shr_s0_pad[gpy + 0])  | (dab1_7oh_b_w[1] & shr_s0_pad[gpy + 4])) |
+			((dab1_7oh_b_w[2] & shr_s0_pad[gpy + 8])  | (dab1_7oh_b_w[3] & shr_s0_pad[gpy + 12])) |
 			r0a_ge16_sub_b;
 	end
 	endgenerate
@@ -287,7 +308,8 @@ module atg_rop_sub1 #(
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:0] r0b_px;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [27:0] r0b_py_b;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r0b_sub_op_ci;
-	(* srl_style = "register" *) reg [7:0]  r0b_ex, r0b_ex_m1, r0b_ex_p1, r0b_ex_p2;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r0b_xle1_ex;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r0b_ex, r0b_ex_m1, r0b_ex_p1, r0b_ex_p2;
 	(* srl_style = "register" *) reg        r0b_sx, r0b_sp, r0b_is_close;
 	(* srl_style = "register" *) reg [31:0] r0b_spv;
 
@@ -306,9 +328,11 @@ module atg_rop_sub1 #(
 	);
 
 	/* Replicated r0c_sum registers so Post-LUTs = 0 and Stage 4 fanout <= 12 */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [27:0] r0c_sum_far;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:0] r0c_sum_cl;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0]  r0c_sum_top_a, r0c_sum_top_b, r0c_sum_top_c;
+	(* keep = "true", dont_touch = "true" *) reg [27:0] r0c_sum_far;
+	(* keep = "true", dont_touch = "true" *) reg [26:0] r0c_sum_cl;
+	(* keep = "true", dont_touch = "true" *) reg [26:23] r0c_sum_cl_g6_grp, r0c_sum_cl_g6_oh, r0c_sum_cl_g6_in;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  r0c_sum_top_a0, r0c_sum_top_a1, r0c_sum_top_b0, r0c_sum_top_b1;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  r0c_sum_top_c, r0c_sum_top_e0, r0c_sum_top_e1;
 	(* srl_style = "register" *) reg [7:0]  r0c_ex, r0c_ex_m1, r0c_ex_p1, r0c_ex_p2;
 	(* srl_style = "register" *) reg        r0c_sx, r0c_sp, r0c_is_close;
 	(* srl_style = "register" *) reg [31:0] r0c_spv;
@@ -318,8 +342,10 @@ module atg_rop_sub1 #(
 	 *               (0 CARRY4s, <= 3 LUT levels)
 	 * ========================================================================= */
 	(* keep = "true", dont_touch = "true" *) wire [23:0] s1_m_far_pre;
-	assign s1_m_far_pre[11:0]  = r0c_sum_top_a[1] ? r0c_sum_far[15:4]  : r0c_sum_top_a[0] ? r0c_sum_far[14:3]  : r0c_sum_far[13:2];
-	assign s1_m_far_pre[23:12] = r0c_sum_top_b[1] ? r0c_sum_far[27:16] : r0c_sum_top_b[0] ? r0c_sum_far[26:15] : r0c_sum_far[25:14];
+	assign s1_m_far_pre[5:0]   = r0c_sum_top_a0[1] ? r0c_sum_far[9:4]   : r0c_sum_top_a0[0] ? r0c_sum_far[8:3]   : r0c_sum_far[7:2];
+	assign s1_m_far_pre[11:6]  = r0c_sum_top_a1[1] ? r0c_sum_far[15:10] : r0c_sum_top_a1[0] ? r0c_sum_far[14:9]  : r0c_sum_far[13:8];
+	assign s1_m_far_pre[17:12] = r0c_sum_top_b0[1] ? r0c_sum_far[21:16] : r0c_sum_top_b0[0] ? r0c_sum_far[20:15] : r0c_sum_far[19:14];
+	assign s1_m_far_pre[23:18] = r0c_sum_top_b1[1] ? r0c_sum_far[27:22] : r0c_sum_top_b1[0] ? r0c_sum_far[26:21] : r0c_sum_far[25:20];
 
 	(* keep = "true", dont_touch = "true" *) wire s1_inc_c = r0c_sum_far[3] && (r0c_sum_far[2] || r0c_sum_far[1] || r0c_sum_far[0] || r0c_sum_far[4]);
 	(* keep = "true", dont_touch = "true" *) wire s1_inc_n = r0c_sum_far[2] && (r0c_sum_far[1] || r0c_sum_far[0] || r0c_sum_far[3]);
@@ -341,15 +367,15 @@ module atg_rop_sub1 #(
 	(* keep = "true", dont_touch = "true" *) wire s1_mf_g4 = &s1_m_far_pre[23:20];
 	(* keep = "true", dont_touch = "true" *) wire s1_m_far_ov = s1_inc_far & s1_mf_g0 & s1_mf_g1 & s1_mf_g2 & s1_mf_g3 & s1_mf_g4;
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] s1_e_far_no_ov = r0c_sum_top_c[1] ? r0c_ex_p1 : r0c_sum_top_c[0] ? r0c_ex : r0c_ex_m1;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] s1_e_far_ov    = r0c_sum_top_c[1] ? r0c_ex_p2 : r0c_sum_top_c[0] ? r0c_ex_p1 : r0c_ex;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] s1_e_far_no_ov = r0c_sum_top_e0[1] ? r0c_ex_p1 : r0c_sum_top_e0[0] ? r0c_ex : r0c_ex_m1;
+	(* keep = "true", dont_touch = "true" *) wire [7:0] s1_e_far_ov    = r0c_sum_top_e1[1] ? r0c_ex_p2 : r0c_sum_top_e1[0] ? r0c_ex_p1 : r0c_ex;
 	(* keep = "true", dont_touch = "true" *) wire s1_ef_no_hi = &s1_e_far_no_ov[7:4];
 	(* keep = "true", dont_touch = "true" *) wire s1_ef_ov_hi = &s1_e_far_ov[7:4];
 	(* keep = "true", dont_touch = "true" *) wire s1_ov_no_ov   = s1_ef_no_hi & (&s1_e_far_no_ov[3:0]);
 	(* keep = "true", dont_touch = "true" *) wire s1_ov_with_ov = s1_ef_ov_hi & (&s1_e_far_ov[3:0]);
 
 	wire [27:0] s1_sum_ext = {r0c_sum_cl[26:0], 1'b0};
-	(* keep = "true", dont_touch = "true" *) wire [6:0] s1_g_act;
+	(* keep = "true", dont_touch = "true" *) wire [6:0] s1_g_act, s1_g_act_grp, s1_g_act_oh, s1_g_act_in;
 	(* keep = "true", dont_touch = "true" *) wire [1:0] s1_intra [0:6];
 
 	genvar g_s1_cl;
@@ -362,7 +388,6 @@ module atg_rop_sub1 #(
 	end
 	endgenerate
 
-	wire [6:0] s1_g_act_grp, s1_g_act_oh, s1_g_act_in;
 `ifdef SYNTH_KINTEX7
 	genvar g_ga;
 	generate
@@ -382,9 +407,9 @@ module atg_rop_sub1 #(
 	end
 	endgenerate
 `else
-	assign s1_g_act_grp = s1_g_act;
-	assign s1_g_act_oh  = s1_g_act;
-	assign s1_g_act_in  = s1_g_act;
+	assign s1_g_act_grp = {|r0c_sum_cl_g6_grp, s1_g_act[5:0]};
+	assign s1_g_act_oh  = {|r0c_sum_cl_g6_oh,  s1_g_act[5:0]};
+	assign s1_g_act_in  = {|r0c_sum_cl_g6_in,  s1_g_act[5:0]};
 `endif
 
 	(* keep = "true", dont_touch = "true" *) wire [2:0] s1_grp =
@@ -453,25 +478,25 @@ module atg_rop_sub1 #(
 		(s1_active_intra == 2'd1), (s1_active_intra == 2'd0)
 	};
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [13:1] r1_coarse_lo;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [20:11] r1_coarse_mid;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [26:18] r1_coarse_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [23:0] r1_m_far_pre;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [6:0]  r1_mf_p3;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_mf_p9_0, r1_mf_p18;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_inc_far_a;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_mf_g0, r1_mf_g1, r1_mf_g2, r1_mf_g3;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_m_far_ov_lo, r1_m_far_ov_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0]  r1_e_far_no_ov, r1_e_far_ov;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_ov_no_ov, r1_ov_with_ov;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [2:0]  r1_w_hi, r1_w_hi_m1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0]  r1_intra_lo_oh, r1_intra_mid_oh, r1_intra_hi_oh;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0]  r1_intra_exp;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_ex0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_sx_lo, r1_sx_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_sp_lo, r1_sp_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg        r1_is_close_lo, r1_is_close_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] r1_spv_lo, r1_spv_hi;
+	(* keep = "true", dont_touch = "true" *) reg [13:1] r1_coarse_lo;
+	(* keep = "true", dont_touch = "true" *) reg [20:11] r1_coarse_mid;
+	(* keep = "true", dont_touch = "true" *) reg [26:18] r1_coarse_hi;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] r1_m_far_pre;
+	(* keep = "true", dont_touch = "true" *) reg [6:0]  r1_mf_p3;
+	(* keep = "true", dont_touch = "true" *) reg        r1_mf_p9_0, r1_mf_p18;
+	(* keep = "true", dont_touch = "true" *) reg        r1_inc_far_a;
+	(* keep = "true", dont_touch = "true" *) reg        r1_mf_g0, r1_mf_g1, r1_mf_g2, r1_mf_g3;
+	(* keep = "true", dont_touch = "true" *) reg        r1_m_far_ov_lo, r1_m_far_ov_hi0, r1_m_far_ov_hi1;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  r1_e_far_no_ov, r1_e_far_ov;
+	(* keep = "true", dont_touch = "true" *) reg        r1_ov_no_ov, r1_ov_with_ov;
+	(* keep = "true", dont_touch = "true" *) reg [2:0]  r1_w_hi, r1_w_hi_m1;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  r1_intra_lo_oh, r1_intra_mid_oh, r1_intra_hi_oh;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  r1_intra_exp;
+	(* keep = "true", dont_touch = "true" *) reg        r1_ex0;
+	(* keep = "true", dont_touch = "true" *) reg        r1_sx_lo, r1_sx_hi;
+	(* keep = "true", dont_touch = "true" *) reg        r1_sp_lo0, r1_sp_lo1, r1_sp_hi0, r1_sp_hi1;
+	(* keep = "true", dont_touch = "true" *) reg        r1_is_close_lo, r1_is_close_hi;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r1_spv_lo, r1_spv_hi;
 
 	/* =========================================================================
 	 * STAGE 5 (S4): Dual-Path Close Shift + Pure-LUT Far Increment + Output Reg
@@ -537,9 +562,9 @@ module atg_rop_sub1 #(
 	wire [22:0] m_far = mf_a ^ mf_cy;
 	wire mfar_co_unused = mf_cy[22] & mf_a[22] & r1_mf_g0 & r1_mf_g1 & r1_mf_g2 & r1_mf_g3 & r1_mf_p3[2] & r1_mf_p3[5];
 
-	wire [7:0] e_far = r1_m_far_ov_hi ? r1_e_far_ov : r1_e_far_no_ov;
+	wire [7:0] e_far = r1_m_far_ov_hi0 ? r1_e_far_ov : r1_e_far_no_ov;
 	wire is_ov_far_lo = r1_m_far_ov_lo ? r1_ov_with_ov : r1_ov_no_ov;
-	wire is_ov_far_hi = r1_m_far_ov_hi ? r1_ov_with_ov : r1_ov_no_ov;
+	wire is_ov_far_hi = r1_m_far_ov_hi1 ? r1_ov_with_ov : r1_ov_no_ov;
 
 	wire [15:0] norm_far_lo = is_ov_far_lo ? 16'd0 : m_far[15:0];
 	wire [15:0] norm_far_hi = is_ov_far_hi ? {r1_sx_hi, 8'hFF, 7'd0} : {r1_sx_hi, e_far, m_far[22:16]};
@@ -550,14 +575,14 @@ module atg_rop_sub1 #(
 	wire [15:0] res_lo = r1_is_close_lo ? norm_close_lo : norm_far_lo;
 	wire [15:0] res_hi = r1_is_close_hi ? norm_close_hi : norm_far_hi;
 
-	wire [15:0] o_r_lo = r1_sp_lo ? r1_spv_lo : res_lo;
-	wire [15:0] o_r_hi = r1_sp_hi ? r1_spv_hi : res_hi;
+	wire [15:0] o_r_lo = {r1_sp_lo1 ? r1_spv_lo[15:8] : res_lo[15:8], r1_sp_lo0 ? r1_spv_lo[7:0] : res_lo[7:0]};
+	wire [15:0] o_r_hi = {r1_sp_hi1 ? r1_spv_hi[15:8] : res_hi[15:8], r1_sp_hi0 ? r1_spv_hi[7:0] : res_hi[7:0]};
 
 	reg [15:0] r2_out_lo;
 	reg [15:0] r2_out_hi;
 
-	always @(posedge clk or posedge rst_sync_lo) begin
-		if (rst_sync_lo) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			r2_out_lo <= 16'd0;
 		end else begin
 			if (en_s4[0])
@@ -567,8 +592,8 @@ module atg_rop_sub1 #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync_hi) begin
-		if (rst_sync_hi) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			r2_out_hi <= 16'd0;
 		end else begin
 			if (en_s4[2])
@@ -614,40 +639,44 @@ module atg_rop_sub1 #(
 				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd1),
 				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd0)
 			};
-			r0a_dab1_7oh_b <= {
-				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd3),
-				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd2),
-				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd1),
-				(!dab_ge27_s1a) && (dab_s1a[4:2] == 3'd0)
-			};
+			r0a_dab42_b     <= dab_s1a[4:2];
+			r0a_dab_ge27_b  <= dab_ge27_s1a;
 			r0a_ge27_sub_a0 <= dab_ge27_s1a && sub_op_s1a;
 			r0a_ge27_sub_a1 <= dab_ge27_s1a && sub_op_s1a;
-			r0a_ge16_sub_b  <= (dab_ge27_s1a || dab_s1a[4]) && sub_op_s1a;
-			r0a_dab_stk_lo <= dab_s1a[1:0];
-			r0a_stk_gt     <= stk_gt_s1a;
-			r0a_stk_eq     <= stk_eq_s1a;
+			r0a_dab_stk_lo  <= dab_s1a[1:0];
+			r0a_stk_gt      <= stk_gt_s1a;
+			r0a_stk_eq      <= stk_eq_s1a;
+			r0a_xle1_shi    <= {4{x_le_1_raw}};
+			r0a_xle1_shix   <= {4{x_le_1_raw}};
+			r0a_xle1_px     <= {4{x_le_1_raw}};
+			r0a_xle1_sx     <= x_le_1_raw;
+			r0a_xle1_ex     <= x_le_1_raw;
 		end
 		if (en_s1a[1]) begin
 			r0a_dab_ge27_a  <= dab_ge27_s1a;
 			r0a_sub_op_a    <= sub_op_s1a;
 			r0a_sub_op_b    <= sub_op_s1a;
+			r0a_sub_op_hi0  <= sub_op_s1a;
+			r0a_sub_op_hi0b <= sub_op_s1a;
+			r0a_sub_op_hi1  <= sub_op_s1a;
+			r0a_sub_op_hi1b <= sub_op_s1a;
 			r0a_sub_op_ci   <= sub_op_s1a;
 			r0a_sx          <= sx_s1a;
 			r0a_sp          <= sp_s1a;
 			r0a_is_close    <= is_close_s1a;
 		end
 		if (en_s1a[2]) begin
-			r0a_shi[13:0]   <= shi_s1a[13:0];
-			r0a_shi_x[13:0] <= shi_x_s1a[13:0];
+			r0a_m24_shi[11:0]  <= m24[11:0];
+			r0a_m24_shix[11:0] <= m24[11:0];
 		end
 		if (en_s1a[3])
-			r0a_px[13:0]   <= px_s1a[13:0];
+			r0a_m24_px[11:0]   <= m24[11:0];
 		if (en_s1a[4]) begin
-			r0a_shi[26:14]   <= shi_s1a[26:14];
-			r0a_shi_x[26:14] <= shi_x_s1a[26:14];
+			r0a_m24_shi[23:12]  <= m24[23:12];
+			r0a_m24_shix[23:12] <= m24[23:12];
 		end
 		if (en_s1a[5])
-			r0a_px[26:14]  <= px_s1a[26:14];
+			r0a_m24_px[23:12]  <= m24[23:12];
 		if (en_s1a[6]) begin
 			r0a_ex         <= ex_s1a;
 			r0a_ex_m1      <= ex_m1_s1a;
@@ -662,18 +691,19 @@ module atg_rop_sub1 #(
 			r0a_spv[31:16] <= spv_s1a[31:16];
 
 		if (en_s1b[0])
-			r0b_px[13:0]    <= r0a_px[13:0];
+			r0b_px[13:0]    <= px_s1b_mux[13:0];
 		if (en_s1b[1])
 			r0b_py_b[13:0]  <= py_b_s1b[13:0];
 		if (en_s1b[2])
-			r0b_px[26:14]   <= r0a_px[26:14];
+			r0b_px[26:14]   <= px_s1b_mux[26:14];
 		if (en_s1b[3])
 			r0b_py_b[27:14] <= py_b_s1b[27:14];
 		if (en_s1b[4]) begin
 			r0b_sub_op_ci <= r0a_sub_op_ci;
-			r0b_sx        <= r0a_sx;
+			r0b_sx        <= r0a_xle1_sx ? 1'b0 : r0a_sx;
 			r0b_sp        <= r0a_sp;
 			r0b_is_close  <= r0a_is_close;
+			r0b_xle1_ex   <= {4{r0a_xle1_ex}};
 		end
 		if (en_s1b[5]) begin
 			r0b_ex    <= r0a_ex;
@@ -694,23 +724,31 @@ module atg_rop_sub1 #(
 			r0c_sum_far[27:14] <= sum_s2[27:14];
 		if (en_s2[2])
 			r0c_sum_cl[13:0] <= sum_s2[13:0];
-		if (en_s2[3])
+		if (en_s2[3]) begin
 			r0c_sum_cl[26:14] <= sum_s2[26:14];
+			r0c_sum_cl_g6_grp <= sum_s2[26:23];
+			r0c_sum_cl_g6_oh  <= sum_s2[26:23];
+			r0c_sum_cl_g6_in  <= sum_s2[26:23];
+		end
 		if (en_s2[4]) begin
-			r0c_sum_top_a <= sum_s2[27:26];
-			r0c_sum_top_b <= sum_s2[27:26];
-			r0c_sum_top_c <= sum_s2[27:26];
+			r0c_sum_top_a0 <= sum_s2[27:26];
+			r0c_sum_top_a1 <= sum_s2[27:26];
+			r0c_sum_top_b0 <= sum_s2[27:26];
+			r0c_sum_top_b1 <= sum_s2[27:26];
+			r0c_sum_top_c  <= sum_s2[27:26];
+			r0c_sum_top_e0 <= sum_s2[27:26];
+			r0c_sum_top_e1 <= sum_s2[27:26];
 			r0c_sx        <= r0b_sx;
 			r0c_sp        <= r0b_sp;
 			r0c_is_close  <= r0b_is_close;
 		end
 		if (en_s2[5]) begin
-			r0c_ex    <= r0b_ex;
-			r0c_ex_m1 <= r0b_ex_m1;
+			r0c_ex    <= r0b_xle1_ex[0] ? 8'd127 : r0b_ex;
+			r0c_ex_m1 <= r0b_xle1_ex[1] ? 8'd126 : r0b_ex_m1;
 		end
 		if (en_s2[6]) begin
-			r0c_ex_p1 <= r0b_ex_p1;
-			r0c_ex_p2 <= r0b_ex_p2;
+			r0c_ex_p1 <= r0b_xle1_ex[2] ? 8'd128 : r0b_ex_p1;
+			r0c_ex_p2 <= r0b_xle1_ex[3] ? 8'd129 : r0b_ex_p2;
 		end
 		if (en_s2[7]) begin
 			r0c_spv <= r0b_spv;
@@ -736,11 +774,12 @@ module atg_rop_sub1 #(
 			r1_mf_g3            <= s1_mf_g3;
 		end
 		if (en_s3[4]) begin
-			r1_m_far_ov_lo <= s1_m_far_ov;
-			r1_m_far_ov_hi <= s1_m_far_ov;
-			r1_ov_no_ov    <= s1_ov_no_ov;
-			r1_ov_with_ov  <= s1_ov_with_ov;
-			r1_ex0         <= r0c_ex[0];
+			r1_m_far_ov_lo  <= s1_m_far_ov;
+			r1_m_far_ov_hi0 <= s1_m_far_ov;
+			r1_m_far_ov_hi1 <= s1_m_far_ov;
+			r1_ov_no_ov     <= s1_ov_no_ov;
+			r1_ov_with_ov   <= s1_ov_with_ov;
+			r1_ex0          <= r0c_ex[0];
 		end
 		if (en_s3[5]) begin
 			r1_e_far_no_ov <= s1_e_far_no_ov;
@@ -759,8 +798,10 @@ module atg_rop_sub1 #(
 		if (en_s3[8]) begin
 			r1_sx_lo       <= r0c_sx;
 			r1_sx_hi       <= r0c_sx;
-			r1_sp_lo       <= r0c_sp;
-			r1_sp_hi       <= r0c_sp;
+			r1_sp_lo0      <= r0c_sp;
+			r1_sp_lo1      <= r0c_sp;
+			r1_sp_hi0      <= r0c_sp;
+			r1_sp_hi1      <= r0c_sp;
 			r1_is_close_lo <= r0c_is_close;
 			r1_is_close_hi <= r0c_is_close;
 		end
@@ -772,8 +813,9 @@ module atg_rop_sub1 #(
 
 	assign o_r = {r2_out_hi, r2_out_lo};
 
-	wire unused_ok = &{1'b0, sum_co_unused, r1_m_far_pre[23], r1_sx_lo, en_s1a[11:10], en_s1b[9:9], en_s3[13:10],
-		dab1_bo_unused, dab2_bo_unused, eam1_bo_unused, eap1_co_unused, eap2_co_unused, mfar_co_unused};
+	wire unused_ok = &{1'b0, sum_co_unused, r1_m_far_pre[23], r1_sx_lo, r1_m_far_ov_hi1, en_s1a[11:10], en_s1b[9:9], en_s3[13:10],
+		dab1_bo_unused, dab2_bo_unused, eam1_bo_unused, eap1_co_unused, eap2_co_unused, mfar_co_unused,
+		r0a_m24_shi[0], r0a_m24_px[0]};
 endmodule
 
 `default_nettype wire

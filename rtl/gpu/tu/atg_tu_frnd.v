@@ -37,7 +37,7 @@ module atg_tu_frnd (
 	input wire [4:0] i_c5,
 	output reg [31:0] o_rn
 );
-	wire [5:0] p_nc;
+	wire [4:0] p_nc;
 
 	wire [48:0] x;
 	wire [64:0] y;
@@ -120,10 +120,13 @@ module atg_tu_frnd (
 
 	(* extract_reset = "no", shreg_extract = "no", max_fanout = 16 *) reg [80:0] np15, np16;
 	(* max_fanout = 16 *) reg [1:0] nc15, nc16;
-	(* keep = "true", max_fanout = 16 *) reg [6:0] lz16;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] lz16_ne, lz16_st_lo, lz16_st_hi;
+	(* keep = "true", dont_touch = "true" *) reg [6:0] lz16;
+	(* keep = "true", dont_touch = "true" *) reg [6:0] lz16_st_lo, lz16_st_hi;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] lz16_hi_b0, lz16_hi_b1, lz16_hi_b2, lz16_hi_b3;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] lz16_lo_s0, lz16_lo_s1, lz16_lo_s2, lz16_lo_s3;
 	(* extract_reset = "no" *) reg [13:0] nib_nz16;
-	(* max_fanout = 16 *) reg z16, z17;
+	(* keep = "true", dont_touch = "true" *) reg z16;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] z17_b;
 
 	wire [83:0] lzv = {np15, 3'b000};
 	(* keep = "true" *) wire [13:0] c_nz;
@@ -167,9 +170,16 @@ module atg_tu_frnd (
 		np16 <= np15;
 		nc16 <= nc15;
 		lz16 <= lz;
-		lz16_ne <= lz;
 		lz16_st_lo <= lz;
 		lz16_st_hi <= lz;
+		lz16_hi_b0 <= lz[6:3];
+		lz16_hi_b1 <= lz[6:3];
+		lz16_hi_b2 <= lz[6:3];
+		lz16_hi_b3 <= lz[6:3];
+		lz16_lo_s0 <= lz[2:0];
+		lz16_lo_s1 <= lz[2:0];
+		lz16_lo_s2 <= lz[2:0];
+		lz16_lo_s3 <= lz[2:0];
 		for (gi_fr = 0; gi_fr < 14; gi_fr = gi_fr + 1)
 			nib_nz16[gi_fr] <= |np15[gi_fr*4 +: 4];
 		z16 <= z15;
@@ -180,12 +190,64 @@ module atg_tu_frnd (
 		8'd135;
 	wire [7:0] eb81 = nc16 == 2'd1 ? 8'd200 : nc16 == 2'd2 ? 8'd130 : nc16 == 2'd3 ? 8'd128 :
 		8'd136;
-	wire [80:0] ny;
 	wire [7:0] ne0, ne1;
 
-	am_shift #(.W(81), .SW(7)) u_ny (.a(np16), .amt(lz16), .left(1'b1), .arith(1'b0), .y(ny));
-	am_sub #(.W(8)) u_ne0 (.a(eb80), .b({1'b0, lz16_ne}), .bi(1'b0), .d(ne0), .bo(p_nc[3]));
-	am_sub #(.W(8)) u_ne1 (.a(eb81), .b({1'b0, lz16_ne}), .bi(1'b0), .d(ne1), .bo(p_nc[4]));
+	/* 2-stage 81->25 bit shifter (zero raw arithmetic, max fanout <= 8, depth <= 10 FO4) */
+	function [7:0] sel_b11;
+		input [3:0] h;
+		input [87:0] p_ext;
+		begin
+			case (h)
+			4'd0:  sel_b11 = p_ext[87:80];
+			4'd1:  sel_b11 = p_ext[79:72];
+			4'd2:  sel_b11 = p_ext[71:64];
+			4'd3:  sel_b11 = p_ext[63:56];
+			4'd4:  sel_b11 = p_ext[55:48];
+			4'd5:  sel_b11 = p_ext[47:40];
+			4'd6:  sel_b11 = p_ext[39:32];
+			4'd7:  sel_b11 = p_ext[31:24];
+			4'd8:  sel_b11 = p_ext[23:16];
+			4'd9:  sel_b11 = p_ext[15:8];
+			default: sel_b11 = p_ext[7:0];
+			endcase
+		end
+	endfunction
+
+	/* Padded 88-bit source so B(0)=[80:73]..B(10)={np16[0],7'd0} and B(11..13)=0 */
+	wire [111:0] np16_pad = {np16, 31'd0};
+	wire [7:0] win_b3 = sel_b11(lz16_hi_b3, np16_pad[111:24]);
+	wire [7:0] win_b2 = sel_b11(lz16_hi_b2, np16_pad[103:16]);
+	wire [7:0] win_b1 = sel_b11(lz16_hi_b1, np16_pad[95:8]);
+	wire [7:0] win_b0 = sel_b11(lz16_hi_b0, np16_pad[87:0]);
+	wire [31:0] ny_win = {win_b3, win_b2, win_b1, win_b0};
+
+	function [6:0] sel_sh7;
+		input [2:0] l;
+		input [13:0] w;
+		begin
+			case (l)
+			3'd0: sel_sh7 = w[13:7];
+			3'd1: sel_sh7 = w[12:6];
+			3'd2: sel_sh7 = w[11:5];
+			3'd3: sel_sh7 = w[10:4];
+			3'd4: sel_sh7 = w[9:3];
+			3'd5: sel_sh7 = w[8:2];
+			3'd6: sel_sh7 = w[7:1];
+			default: sel_sh7 = w[6:0];
+			endcase
+		end
+	endfunction
+
+	/* 25 output bits [24:0] split across 4 bit-shift copies (max 7 loads each) */
+	wire [24:0] ny_top;
+	assign ny_top[24:18] = sel_sh7(lz16_lo_s3, ny_win[31:18]);
+	assign ny_top[17:11] = sel_sh7(lz16_lo_s2, ny_win[24:11]);
+	assign ny_top[10:4]  = sel_sh7(lz16_lo_s1, ny_win[17:4]);
+	wire [6:0] ny_top_lo = sel_sh7(lz16_lo_s0, {ny_win[10:0], 3'd0});
+	assign ny_top[3:0]   = ny_top_lo[6:3];
+
+	am_sub #(.W(8)) u_ne0 (.a(eb80), .b({1'b0, lz16}), .bi(1'b0), .d(ne0), .bo(p_nc[3]));
+	am_sub #(.W(8)) u_ne1 (.a(eb81), .b({1'b0, lz16}), .bi(1'b0), .d(ne1), .bo(p_nc[4]));
 
 	(* keep = "true" *) wire [13:0] b_term, lz_eq;
 	(* keep = "true" *) wire [12:0] nib_nz_term;
@@ -212,39 +274,45 @@ module atg_tu_frnd (
 	(* keep = "true" *) wire b_any  = |b_grp;
 	(* keep = "true" *) wire nz_any = |nz_grp;
 
-	(* extract_reset = "no", max_fanout = 16 *) reg [24:0] ny17;	/* bits 80:56 */
-	reg nst17;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [24:0] ny17_b0, ny17_b1, ny17_b2, ny17_b3;	/* bits 80:56 */
+	(* keep = "true", dont_touch = "true" *) reg [3:0] nst17_b;
 	(* max_fanout = 16 *) reg [7:0] ne0_17, ne1_17;
 	always @(posedge clk) begin
-		ny17 <= ny[80:56];
-		nst17 <= b_any || nz_any;
-		z17 <= z16;
-		ne0_17 <= ne0;
-		ne1_17 <= ne1;
+		ny17_b0 <= ny_top;
+		ny17_b1 <= ny_top;
+		ny17_b2 <= ny_top;
+		ny17_b3 <= ny_top;
+		nst17_b <= {4{b_any || nz_any}};
+		z17_b   <= {4{z16}};
+		ne0_17  <= ne0;
+		ne1_17  <= ne1;
 	end
 
-	wire [24:0] m;
+	wire [24:0] m_b0, m_b1, m_b2, m_b3;
+	wire [3:0] m_co_unused;
+	am_add #(.W(25)) u_m0 (.a({1'b0, ny17_b0[24:1]}), .b(25'd0),
+		.ci(ny17_b0[0] && (nst17_b[0] || ny17_b0[1])), .s(m_b0), .co(m_co_unused[0]));
+	am_add #(.W(25)) u_m1 (.a({1'b0, ny17_b1[24:1]}), .b(25'd0),
+		.ci(ny17_b1[0] && (nst17_b[1] || ny17_b1[1])), .s(m_b1), .co(m_co_unused[1]));
+	am_add #(.W(25)) u_m2 (.a({1'b0, ny17_b2[24:1]}), .b(25'd0),
+		.ci(ny17_b2[0] && (nst17_b[2] || ny17_b2[1])), .s(m_b2), .co(m_co_unused[2]));
+	am_add #(.W(25)) u_m3 (.a({1'b0, ny17_b3[24:1]}), .b(25'd0),
+		.ci(ny17_b3[0] && (nst17_b[3] || ny17_b3[1])), .s(m_b3), .co(m_co_unused[3]));
 
-	am_add #(.W(25)) u_m (.a({1'b0, ny17[24:1]}), .b(25'd0),
-		.ci(ny17[0] && (nst17 || ny17[1])), .s(m), .co(p_nc[5]));
-
-	(* keep = "true" *) wire m24_lo = m[24];
-	(* keep = "true" *) wire m24_hi = m[24];
-	(* keep = "true" *) wire z17_lo = z17;
-	(* keep = "true" *) wire z17_hi = z17;
-	wire [31:0] rn_lo_hi = {
-		1'b0,
-		m24_hi ? ne1_17 : ne0_17,
-		m24_hi ? m[23:17] : m[22:16],
-		m24_lo ? m[16:1]  : m[15:0]
-	};
+	wire [7:0] rn_b0 = m_b0[24] ? m_b0[8:1]   : m_b0[7:0];
+	wire [7:0] rn_b1 = m_b1[24] ? m_b1[16:9]  : m_b1[15:8];
+	wire [7:0] rn_b2 = m_b2[24] ? {ne1_17[0], m_b2[23:17]} : {ne0_17[0], m_b2[22:16]};
+	wire [7:0] rn_b3 = {1'b0, m_b3[24] ? ne1_17[7:1] : ne0_17[7:1]};
 
 	always @(posedge clk) begin
-		o_rn[15:0]  <= z17_lo ? 16'd0 : rn_lo_hi[15:0];
-		o_rn[31:16] <= z17_hi ? 16'd0 : rn_lo_hi[31:16];
+		o_rn[7:0]   <= z17_b[0] ? 8'd0 : rn_b0;
+		o_rn[15:8]  <= z17_b[1] ? 8'd0 : rn_b1;
+		o_rn[23:16] <= z17_b[2] ? 8'd0 : rn_b2;
+		o_rn[31:24] <= z17_b[3] ? 8'd0 : rn_b3;
 	end
 
-	wire unused_ok = &{1'b0, rst_n, p_nc, ny[55:0]};
+	wire unused_ok = &{1'b0, rst_n, p_nc, m_co_unused,
+		ny_top_lo[2:0], m_b0[23:9], m_b1[23:17], m_b1[7:0], m_b2[15:0], m_b3[23:0]};
 endmodule
 
 `default_nettype wire

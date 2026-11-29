@@ -202,6 +202,48 @@ module am_axi_split #(
 	assign s_awready = rst_n && (!aw_v || aw_go) && wq_in_ready && aw_id_ok;
 	assign aw_new = s_awvalid && s_awready;
 
+`ifdef SYNTH_ASIC
+	localparam integer AX_SLW = 12;
+	localparam integer AX_NSL = (AXW + AX_SLW - 1) / AX_SLW;
+	wire [AXW-1:0] aw_in_bus = {s_awid, s_awaddr, s_awlen, s_awsize, s_awburst, s_awcache, s_awprot};
+	(* keep = "true", dont_touch = "true" *) reg [AX_NSL-1:0] aw_v_sl;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] aw_t_sl [0:AX_NSL-1];
+	wire [AX_NSL-1:0] aw_go_sl, aw_new_sl;
+	genvar gaw;
+	generate
+		for (gaw = 0; gaw < AX_NSL; gaw = gaw + 1) begin : g_aw_sl
+			localparam integer LO = gaw * AX_SLW;
+			localparam integer HI = ((gaw + 1) * AX_SLW > AXW) ? (AXW - 1) : ((gaw + 1) * AX_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			assign aw_go_sl[gaw]  = aw_v_sl[gaw] && (aw_t_sl[gaw] == 2'd0 ? m0_awready : aw_t_sl[gaw] == 2'd1 ? m1_awready : 1'b1);
+			assign aw_new_sl[gaw] = s_awvalid && rst_n && (!aw_v_sl[gaw] || aw_go_sl[gaw]) && wq_in_ready && aw_id_ok;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					aw_v_sl[gaw] <= 1'b0;
+					aw_t_sl[gaw] <= 2'd0;
+					aw_p[LO +: SW] <= {SW{1'b0}};
+				end else if (aw_new_sl[gaw]) begin
+					aw_v_sl[gaw] <= 1'b1;
+					aw_t_sl[gaw] <= aw_t_in;
+					aw_p[LO +: SW] <= aw_in_bus[LO +: SW];
+				end else if (aw_go_sl[gaw]) begin
+					aw_v_sl[gaw] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			aw_v <= 1'b0;
+			aw_t <= 2'd0;
+		end else if (aw_new) begin
+			aw_v <= 1'b1;
+			aw_t <= aw_t_in;
+		end else if (aw_go) begin
+			aw_v <= 1'b0;
+		end
+	end
+`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			aw_v <= 1'b0;
@@ -215,6 +257,7 @@ module am_axi_split #(
 			aw_v <= 1'b0;
 		end
 	end
+`endif
 
 	assign {m0_awid, m0_awaddr, m0_awlen, m0_awsize, m0_awburst, m0_awcache, m0_awprot} = aw_p;
 	assign {m1_awid, m1_awaddr, m1_awlen, m1_awsize, m1_awburst, m1_awcache, m1_awprot} = aw_p;
@@ -273,7 +316,24 @@ module am_axi_split #(
 
 	am_arb3 barb (.clk(clk), .rst_n(rst_n), .v(b_v), .fire(b_done), .last(1'b1), .sel(b_sel));
 
+`ifdef SYNTH_ASIC
+	reg b_hold_r;
+	reg [1:0] b_hsel_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			b_hold_r <= 1'b0;
+			b_hsel_r <= 2'd0;
+		end else begin
+			b_hold_r <= 1'b0; /* last is 1: b_hold_r tracks !fire && shown only */
+			if (!b_done && s_bvalid)
+				b_hold_r <= 1'b1;
+			b_hsel_r <= b_sel;
+		end
+	end
+	assign s_bvalid = b_hold_r ? b_v[b_hsel_r] : (|b_v);
+`else
 	assign s_bvalid = b_sel == 2'd0 ? b_v[0] : b_sel == 2'd1 ? b_v[1] : b_v[2];
+`endif
 	assign s_bid = b_sel == 2'd0 ? m0_bid : b_sel == 2'd1 ? m1_bid : eb_id;
 	assign s_bresp = b_sel == 2'd0 ? m0_bresp : b_sel == 2'd1 ? m1_bresp : 2'b11;
 	assign m0_bready = s_bready && b_sel == 2'd0;
@@ -295,6 +355,46 @@ module am_axi_split #(
 	assign s_arready = rst_n && (!ar_v || ar_go) && ar_id_ok;
 	assign ar_new = s_arvalid && s_arready;
 
+`ifdef SYNTH_ASIC
+	wire [AXW-1:0] ar_in_bus = {s_arid, s_araddr, s_arlen, s_arsize, s_arburst, s_arcache, s_arprot};
+	(* keep = "true", dont_touch = "true" *) reg [AX_NSL-1:0] ar_v_sl;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] ar_t_sl [0:AX_NSL-1];
+	wire [AX_NSL-1:0] ar_go_sl, ar_new_sl;
+	genvar gar;
+	generate
+		for (gar = 0; gar < AX_NSL; gar = gar + 1) begin : g_ar_sl
+			localparam integer LO = gar * AX_SLW;
+			localparam integer HI = ((gar + 1) * AX_SLW > AXW) ? (AXW - 1) : ((gar + 1) * AX_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			assign ar_go_sl[gar]  = ar_v_sl[gar] && (ar_t_sl[gar] == 2'd0 ? m0_arready : ar_t_sl[gar] == 2'd1 ? m1_arready : !er_v);
+			assign ar_new_sl[gar] = s_arvalid && rst_n && (!ar_v_sl[gar] || ar_go_sl[gar]) && ar_id_ok;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					ar_v_sl[gar] <= 1'b0;
+					ar_t_sl[gar] <= 2'd0;
+					ar_p[LO +: SW] <= {SW{1'b0}};
+				end else if (ar_new_sl[gar]) begin
+					ar_v_sl[gar] <= 1'b1;
+					ar_t_sl[gar] <= ar_t_in;
+					ar_p[LO +: SW] <= ar_in_bus[LO +: SW];
+				end else if (ar_go_sl[gar]) begin
+					ar_v_sl[gar] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ar_v <= 1'b0;
+			ar_t <= 2'd0;
+		end else if (ar_new) begin
+			ar_v <= 1'b1;
+			ar_t <= ar_t_in;
+		end else if (ar_go) begin
+			ar_v <= 1'b0;
+		end
+	end
+`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			ar_v <= 1'b0;
@@ -308,6 +408,7 @@ module am_axi_split #(
 			ar_v <= 1'b0;
 		end
 	end
+`endif
 
 	assign {m0_arid, m0_araddr, m0_arlen, m0_arsize, m0_arburst, m0_arcache, m0_arprot} = ar_p;
 	assign {m1_arid, m1_araddr, m1_arlen, m1_arsize, m1_arburst, m1_arcache, m1_arprot} = ar_p;
@@ -326,7 +427,7 @@ module am_axi_split #(
 			er_v <= 1'b0;
 			er_id <= {ID_W{1'b0}};
 			er_left <= 8'd0;
-		end else if (ar_go && ar_t == T_ERR) begin
+		end else if (ar_go_err_l) begin
 			er_v <= 1'b1;
 			er_id <= arp_id;
 			er_left <= arp_len;
@@ -345,11 +446,127 @@ module am_axi_split #(
 
 	am_arb3 rarb (.clk(clk), .rst_n(rst_n), .v(r_v), .fire(r_fire), .last(s_rlast), .sel(r_sel));
 
+`ifdef SYNTH_ASIC
+	reg r_hold_r;
+	reg [1:0] r_hsel_r;
+	reg [2:0] r_prev_oh;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] er_left_e;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_hold_r  <= 1'b0;
+			r_hsel_r  <= 2'd0;
+			r_prev_oh <= 3'b100;
+			er_left_e <= 8'd0;
+		end else begin
+			r_hold_r <= r_fire ? !s_rlast : (r_hold_r || s_rvalid);
+			r_hsel_r <= r_sel;
+			if (r_done)
+				r_prev_oh <= {r_sel[1], !r_sel[1] && r_sel[0], !r_sel[1] && !r_sel[0]};
+			if (ar_go_err_e)
+				er_left_e[3:0] <= arp_len[3:0];
+			else if (er_beat && (er_left_e != 8'd0))
+				er_left_e[3:0] <= er_left_n[3:0];
+			if (ar_go_err_e2)
+				er_left_e[7:4] <= arp_len[7:4];
+			else if (er_beat && (er_left_e != 8'd0))
+				er_left_e[7:4] <= er_left_n[7:4];
+		end
+	end
+	wire [2:0] r_pick_oh;
+	assign r_pick_oh[0] = (r_prev_oh[2] && r_v[0]) || (r_prev_oh[1] && !r_v[2] && r_v[0]) || (r_prev_oh[0] && !r_v[1] && !r_v[2]);
+	assign r_pick_oh[1] = (r_prev_oh[0] && r_v[1]) || (r_prev_oh[2] && !r_v[0] && r_v[1]) || (r_prev_oh[1] && !r_v[2] && !r_v[0]);
+	assign r_pick_oh[2] = !(r_pick_oh[0] || r_pick_oh[1]);
+	wire [2:0] r_sel_oh = r_hold_r ? {r_hsel_r[1], !r_hsel_r[1] && r_hsel_r[0], !r_hsel_r[1] && !r_hsel_r[0]} : r_pick_oh;
+
+	assign s_rvalid = r_hold_r ? r_v[r_hsel_r] : (|r_v);
+	assign s_rid    = r_sel_oh[0] ? m0_rid    : r_sel_oh[1] ? m1_rid    : er_id;
+	assign s_rresp  = r_sel_oh[0] ? m0_rresp  : r_sel_oh[1] ? m1_rresp  : 2'b11;
+	assign s_rlast  = r_sel_oh[0] ? m0_rlast  : r_sel_oh[1] ? m1_rlast  : (er_left_e == 8'd0);
+
+	localparam integer RD_SLW  = 11;
+	localparam integer RD_NSL  = (D_W + RD_SLW - 1) / RD_SLW;
+	(* keep = "true", dont_touch = "true" *) reg [RD_NSL-1:0] r_hold_sl, r_hsel0_sl, r_hsel1_sl, er_v_sl;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_prev_sl [0:RD_NSL-1];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ar_v_er, er_v_er;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] ar_t_erd, ar_t_erl, ar_t_erle, ar_t_erle2;
+	wire ar_go_err_d  = ar_v_er[0] && !er_v_er[0] && (ar_t_erd   == T_ERR);
+	wire ar_go_err_l  = ar_v_er[1] && !er_v_er[1] && (ar_t_erl   == T_ERR);
+	wire ar_go_err_e  = ar_v_er[2] && !er_v_er[2] && (ar_t_erle  == T_ERR);
+	wire ar_go_err_e2 = ar_v_er[3] && !er_v_er[3] && (ar_t_erle2 == T_ERR);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ar_v_er    <= 4'd0;
+			er_v_er    <= 4'd0;
+			ar_t_erd   <= 2'd0;
+			ar_t_erl   <= 2'd0;
+			ar_t_erle  <= 2'd0;
+			ar_t_erle2 <= 2'd0;
+		end else begin
+			if (ar_new) begin
+				ar_v_er    <= 4'hF;
+				ar_t_erd   <= ar_t_in;
+				ar_t_erl   <= ar_t_in;
+				ar_t_erle  <= ar_t_in;
+				ar_t_erle2 <= ar_t_in;
+			end else if (ar_go) begin
+				ar_v_er <= 4'd0;
+			end
+			if (ar_go_err_d)  er_v_er[0] <= 1'b1;
+			else if (er_beat && (er_left_e == 8'd0)) er_v_er[0] <= 1'b0;
+			if (ar_go_err_l)  er_v_er[1] <= 1'b1;
+			else if (er_beat && (er_left_e == 8'd0)) er_v_er[1] <= 1'b0;
+			if (ar_go_err_e)  er_v_er[2] <= 1'b1;
+			else if (er_beat && (er_left_e == 8'd0)) er_v_er[2] <= 1'b0;
+			if (ar_go_err_e2) er_v_er[3] <= 1'b1;
+			else if (er_beat && (er_left_e == 8'd0)) er_v_er[3] <= 1'b0;
+		end
+	end
+	genvar grd;
+	generate
+		for (grd = 0; grd < RD_NSL; grd = grd + 1) begin : g_rdata_sl
+			localparam integer LO = grd * RD_SLW;
+			localparam integer HI = ((grd + 1) * RD_SLW > D_W) ? (D_W - 1) : ((grd + 1) * RD_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			wire rv2_s = er_v_sl[grd];
+			wire p0 = (r_prev_sl[grd][2] && r_v[0]) || (r_prev_sl[grd][1] && !rv2_s && r_v[0]) || (r_prev_sl[grd][0] && !r_v[1] && !rv2_s);
+			wire p1 = (r_prev_sl[grd][0] && r_v[1]) || (r_prev_sl[grd][2] && !r_v[0] && r_v[1]) || (r_prev_sl[grd][1] && !rv2_s && !r_v[0]);
+			wire sel0 = r_hold_sl[grd] ? r_hsel0_sl[grd] : p0;
+			wire sel1 = r_hold_sl[grd] ? r_hsel1_sl[grd] : p1;
+			wire sel2 = !(sel0 || sel1);
+			wire r_sv_s   = r_hold_sl[grd] ? (r_hsel0_sl[grd] ? r_v[0] : r_hsel1_sl[grd] ? r_v[1] : rv2_s) : (r_v[0] || r_v[1] || rv2_s);
+			wire r_last_s = sel0 ? m0_rlast : sel1 ? m1_rlast : (er_left_e == 8'd0);
+			wire r_fire_s = r_sv_s && s_rready;
+			wire r_done_s = r_fire_s && r_last_s;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					er_v_sl[grd]    <= 1'b0;
+					r_hold_sl[grd]  <= 1'b0;
+					r_hsel0_sl[grd] <= 1'b0;
+					r_hsel1_sl[grd] <= 1'b0;
+					r_prev_sl[grd]  <= 3'b100;
+				end else begin
+					if (ar_go_err_d)
+						er_v_sl[grd] <= 1'b1;
+					else if (er_beat && (er_left_e == 8'd0))
+						er_v_sl[grd] <= 1'b0;
+					r_hold_sl[grd]  <= r_fire_s ? !r_last_s : (r_hold_sl[grd] || r_sv_s);
+					r_hsel0_sl[grd] <= sel0;
+					r_hsel1_sl[grd] <= sel1;
+					if (r_done_s)
+						r_prev_sl[grd] <= {sel2, sel1, sel0};
+				end
+			end
+			assign s_rdata[LO +: SW] = ({SW{sel0}} & m0_rdata[LO +: SW]) |
+			                           ({SW{sel1}} & m1_rdata[LO +: SW]);
+		end
+	endgenerate
+`else
 	assign s_rvalid = r_sel == 2'd0 ? r_v[0] : r_sel == 2'd1 ? r_v[1] : r_v[2];
 	assign s_rid = r_sel == 2'd0 ? m0_rid : r_sel == 2'd1 ? m1_rid : er_id;
-	assign s_rdata = r_sel == 2'd0 ? m0_rdata : r_sel == 2'd1 ? m1_rdata : {D_W{1'b0}};
 	assign s_rresp = r_sel == 2'd0 ? m0_rresp : r_sel == 2'd1 ? m1_rresp : 2'b11;
 	assign s_rlast = r_sel == 2'd0 ? m0_rlast : r_sel == 2'd1 ? m1_rlast : er_left == 8'd0;
+	assign s_rdata = r_sel == 2'd0 ? m0_rdata : r_sel == 2'd1 ? m1_rdata : {D_W{1'b0}};
+`endif
 	assign m0_rready = s_rready && r_sel == 2'd0;
 	assign m1_rready = s_rready && r_sel == 2'd1;
 	assign er_beat = s_rready && r_sel == 2'd2 && er_v;

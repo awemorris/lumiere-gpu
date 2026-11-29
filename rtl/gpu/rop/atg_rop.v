@@ -155,8 +155,13 @@ module atg_rop #(
 	wire [LINE_BYTES-1:0] wb_req_be;
 	wire [LINE_BYTES*8-1:0] wb_req_wdata, wb_rsp_rdata;
 	wire [7:0] wb_req_tag, wb_rsp_tag;
+`ifdef SYNTH_KINTEX7
 	/* keep = "true" on rst_sync so its net name matches *rst* in asic-lint */
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	/* keep = "true" on rst_sync so its net name matches *rst* in asic-lint */
+	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+`endif
 	wire rst_n_net = rst_n;
 
 `ifdef SYNTH_KINTEX7
@@ -446,8 +451,8 @@ module atg_rop #(
 	wire occ_sum_co_u;
 	am_add #(.W(5)) u_add_pop16 (.a({1'b0, occ_p01}), .b({1'b0, occ_p23}), .ci(1'b0), .s(occ_sum), .co(occ_sum_co_u));
 	wire rop_pop_unused_ok = &{1'b0, d_pop_co_unused, occ_sum_co_u};
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			occ_v0 <= 1'b0;
 			occ_p01 <= 4'd0;
 			occ_p23 <= 4'd0;
@@ -512,13 +517,16 @@ module atg_rop #(
 	atg_rop_skid #(.W(512)) u_d1_skid (
 		.clk(clk), .rst_n(rst_n_net),
 		.in_valid(d_valid), .in_ready(unused_d1_skid_rdy), .in_data(d_color1),
-		.out_valid(unused_d1_skid_val), .out_ready(wb_d_skid_ready), .out_data(b_src1_skid)
+		.out_valid(unused_d1_skid_val), .out_ready(wb_d_skid_rdy_vec[0]), .out_data(b_src1_skid)
 	);
 
 	reg [511:0] b_src1_s1;
+	integer ibs1;
 	always @(posedge clk) begin
-		if (wb_d_skid_ready)
-			b_src1_s1 <= b_src1_skid;
+		for (ibs1 = 0; ibs1 < 32; ibs1 = ibs1 + 1) begin
+			if (wb_d_skid_rdy_vec[10 + ibs1])
+				b_src1_s1[16 * ibs1 +: 16] <= b_src1_skid[16 * ibs1 +: 16];
+		end
 	end
 `endif
 
@@ -550,8 +558,8 @@ module atg_rop #(
 	reg busy_r;
 	wire busy_fast_a = ms_busy || ds_busy || wb_busy || ex_valid;
 	wire busy_fast_b = dx_valid || occ_v0 || occ_inc_v;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			busy_r <= 1'b0;
 		else
 			busy_r <= order_busy || busy_fast_a || busy_fast_b;

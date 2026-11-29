@@ -61,6 +61,11 @@ module atg_dc_i2c #(
 	/* verilator lint_on WIDTHTRUNC */
 
 	reg [2:0] state;
+`ifdef SYNTH_ASIC
+	(* keep = "true" *) reg [2:0] state_div, state_dat, state_q;
+	(* keep = "true" *) reg [1:0] q_q;
+	(* keep = "true" *) reg busy_cmd;
+`endif
 	reg [1:0] q;
 	reg [DIV_W-1:0] div;
 	reg [2:0] bitn;
@@ -80,6 +85,16 @@ module atg_dc_i2c #(
 	wire c_read = cmd[3] && !cmd[2];	/* WRITE wins */
 	wire c_ack = cmd[4];
 	wire busy = state != S_IDLE;
+`ifdef SYNTH_ASIC
+	wire busy_div = state_div != S_IDLE;
+	wire busy_dat = state_dat != S_IDLE;
+	wire busy_q   = state_q   != S_IDLE;
+`else
+	wire busy_div = busy;
+	wire busy_dat = busy;
+	wire busy_q   = busy;
+	wire busy_cmd = busy;
+`endif
 
 	/* The lines of the current quarter (1 = drive low). */
 	reg want_scl_low, want_sda_low;
@@ -116,7 +131,11 @@ module atg_dc_i2c #(
 	/* A quarter ends after CLK_DIV cycles; one with SCL released waits for
 	 * SCL to be high first. */
 	wire stretch = !want_scl_low && !scl_s;
-	wire tick = busy && div == DIV_LAST && !stretch;
+	wire div_hit = (div == DIV_LAST) && !stretch;
+	wire tick = busy && div_hit;
+	wire tick_div = busy_div && div_hit;
+	wire tick_dat = busy_dat && div_hit;
+	wire tick_q   = busy_q   && div_hit;
 
 	/* The counters' next values: the divider, the quarter of the bit and the bit of the byte. */
 	wire [DIV_W-1:0] div_inc;
@@ -134,7 +153,16 @@ module atg_dc_i2c #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			state <= S_IDLE;
+`ifdef SYNTH_ASIC
+			state_div <= S_IDLE;
+			state_dat <= S_IDLE;
+			state_q   <= S_IDLE;
+			busy_cmd  <= 1'b0;
+`endif
 			q <= 2'd0;
+`ifdef SYNTH_ASIC
+			q_q <= 2'd0;
+`endif
 			div <= {DIV_W{1'b0}};
 			bitn <= 3'd7;
 			cmd <= 5'd0;
@@ -146,46 +174,150 @@ module atg_dc_i2c #(
 		end else begin
 			scl_low <= want_scl_low;
 			sda_low <= want_sda_low;
-			if (!busy) begin
+			if (!busy_div)
 				div <= {DIV_W{1'b0}};
+			else if (!stretch)
+				div <= tick_div ? {DIV_W{1'b0}} : div_inc;
+			if (!busy)
 				q <= 2'd0;
+			else if (tick)
+				q <= q_inc;
+`ifdef SYNTH_ASIC
+			if (!busy_q) begin
+				q_q <= 2'd0;
+				if (i_we && i_idx == R_CTRL)
+					bitn <= 3'd7;
+			end else if (tick_q) begin
+				q_q <= q_inc;
+			end
+`else
+			if (!busy_q && i_we && i_idx == R_CTRL)
+				bitn <= 3'd7;
+`endif
+			if (!busy_dat) begin
 				if (i_we && i_idx == R_DATA)
 					data <= i_wdata[7:0];
+			end
+`ifdef SYNTH_ASIC
+			if (!busy_cmd && i_we && i_idx == R_CTRL) begin
+				cmd <= i_wdata[4:0];
+				if (i_wdata[0] || i_wdata[2] || i_wdata[3] || i_wdata[1])
+					busy_cmd <= 1'b1;
+			end
+			if (!busy_div && i_we && i_idx == R_CTRL) begin
+				if (i_wdata[0]) state_div <= S_START;
+				else if (i_wdata[2] || i_wdata[3]) state_div <= S_BIT;
+				else if (i_wdata[1]) state_div <= S_STOP;
+			end
+			if (!busy_dat && i_we && i_idx == R_CTRL) begin
+				if (i_wdata[0]) state_dat <= S_START;
+				else if (i_wdata[2] || i_wdata[3]) state_dat <= S_BIT;
+				else if (i_wdata[1]) state_dat <= S_STOP;
+			end
+			if (!busy_q && i_we && i_idx == R_CTRL) begin
+				if (i_wdata[0]) state_q <= S_START;
+				else if (i_wdata[2] || i_wdata[3]) state_q <= S_BIT;
+				else if (i_wdata[1]) state_q <= S_STOP;
+			end
+			if (!busy && i_we && i_idx == R_CTRL) begin
+				if (i_wdata[0]) state <= S_START;
+				else if (i_wdata[2] || i_wdata[3]) state <= S_BIT;
+				else if (i_wdata[1]) state <= S_STOP;
+			end
+`else
+			if (!busy) begin
 				if (i_we && i_idx == R_CTRL) begin
 					cmd <= i_wdata[4:0];
-					bitn <= 3'd7;
-					if (i_wdata[0])
-						state <= S_START;
-					else if (i_wdata[2] || i_wdata[3])
-						state <= S_BIT;
-					else if (i_wdata[1])
-						state <= S_STOP;
+					if (i_wdata[0]) state <= S_START;
+					else if (i_wdata[2] || i_wdata[3]) state <= S_BIT;
+					else if (i_wdata[1]) state <= S_STOP;
 				end
-			end else if (!stretch) begin
-				div <= tick ? {DIV_W{1'b0}} : div_inc;
 			end
-			if (tick) begin
-				q <= q_inc;
+`endif
+			if (tick_dat) begin
+`ifdef SYNTH_ASIC
+				if (q_q == 2'd2 && state_dat == S_BIT && c_read)
+`else
 				if (q == 2'd2 && state == S_BIT && c_read)
+`endif
 					data[bitn] <= sda_s;
+			end
+			if (tick_q) begin
+`ifdef SYNTH_ASIC
+				if (q_q == 2'd2 && state_q == S_ACK && c_write)
+					nack <= sda_s;
+				if (q_q == 2'd3) begin
+					case (state_q)
+					S_START: begin
+						held <= 1'b1;
+						state_dat <= c_write || c_read ? S_BIT : after_byte;
+						state_q   <= c_write || c_read ? S_BIT : after_byte;
+					end
+					S_BIT: begin
+						bitn <= bitn_dec;
+						if (bitn == 3'd0) begin
+							state_dat <= S_ACK;
+							state_q   <= S_ACK;
+						end
+					end
+					S_ACK: begin
+						held <= 1'b0;
+						state_dat <= after_byte;
+						state_q   <= after_byte;
+					end
+					default: begin
+						held <= 1'b0;
+						state_dat <= S_IDLE;
+						state_q   <= S_IDLE;
+					end
+					endcase
+				end
+`else
 				if (q == 2'd2 && state == S_ACK && c_write)
 					nack <= sda_s;
 				if (q == 2'd3) begin
 					case (state)
+					S_START: held <= 1'b1;
+					S_BIT:   bitn <= bitn_dec;
+					S_ACK:   ;
+					default: held <= 1'b0;
+					endcase
+				end
+`endif
+			end
+			if (tick) begin
+				if (q == 2'd3) begin
+					case (state)
 					S_START: begin
-						held <= 1'b1;
 						state <= c_write || c_read ? S_BIT : after_byte;
+`ifdef SYNTH_ASIC
+						state_div <= c_write || c_read ? S_BIT : after_byte;
+						if (!c_write && !c_read && !c_stop)
+							busy_cmd <= 1'b0;
+`endif
 					end
 					S_BIT: begin
-						bitn <= bitn_dec;
-						if (bitn == 3'd0)
+						if (bitn == 3'd0) begin
 							state <= S_ACK;
+`ifdef SYNTH_ASIC
+							state_div <= S_ACK;
+`endif
+						end
 					end
-					S_ACK:
+					S_ACK: begin
 						state <= after_byte;
+`ifdef SYNTH_ASIC
+						state_div <= after_byte;
+						if (!c_stop)
+							busy_cmd <= 1'b0;
+`endif
+					end
 					default: begin
-						held <= 1'b0;
 						state <= S_IDLE;
+`ifdef SYNTH_ASIC
+						state_div <= S_IDLE;
+						busy_cmd  <= 1'b0;
+`endif
 					end
 					endcase
 				end

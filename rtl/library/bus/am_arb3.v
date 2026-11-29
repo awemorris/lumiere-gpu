@@ -27,6 +27,34 @@ module am_arb3 (
 	input wire last,
 	output wire [1:0] sel
 );
+`ifdef SYNTH_ASIC
+	reg hold;
+	reg [1:0] hsel;
+	reg [2:0] prev_oh;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			hold    <= 1'b0;
+			hsel    <= 2'd0;
+			prev_oh <= 3'b100;
+		end else begin
+`ifdef MUT_SPLIT_NOHOLD
+			hold <= !fire && shown;
+`else
+			hold <= fire ? !last : hold || shown;
+`endif
+			hsel <= sel;
+			if (fire && last)
+				prev_oh <= {sel[1], !sel[1] && sel[0], !sel[1] && !sel[0]};
+		end
+	end
+
+	wire pick_0 = (prev_oh[2] && v[0]) || (prev_oh[1] && !v[2] && v[0]) || (prev_oh[0] && !v[1] && !v[2]);
+	wire pick_1 = (prev_oh[0] && v[1]) || (prev_oh[2] && !v[0] && v[1]) || (prev_oh[1] && !v[2] && !v[0]);
+	wire [1:0] pick = {!(pick_0 || pick_1), pick_1};
+
+	assign sel = hold ? hsel : pick;
+	wire shown = hold ? v[hsel] : (|v);
+`else
 	reg hold;
 	reg [1:0] hsel, prev;
 	reg [1:0] pick;
@@ -58,6 +86,7 @@ module am_arb3 (
 				prev <= sel;
 		end
 	end
+`endif
 endmodule
 
 `default_nettype wire

@@ -165,32 +165,104 @@ module atg_cp_mmu #(
 		end
 	end
 
+	/* 2-stage registered fault capture pipeline (Rule 3 + fanout <= 16) */
+	localparam integer N_VA_SL     = (VA_BITS + 9) / 10;
+	localparam integer N_VA_S0_SL  = (VA_BITS + 5) / 6;
+	localparam integer N_PPN_SL    = (PPN_BITS + 11) / 12;
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fk;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fs;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fc;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_S0_SL-1:0] r_s0_mmu_fv_va;
+	reg [3:0]         r_s0_mmu_fk;
+	reg [3:0]         r_s0_mmu_fs;
+	reg [FC_W-1:0]    r_s0_mmu_fc;
+	reg [VA_BITS-1:0] r_s0_mmu_fa;
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_meta;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_va [0:N_VA_S0_SL-1];
+	reg [NUM_CLIENTS*4-1:0]       r_s0_brg_fs;
+	reg [NUM_CLIENTS*VA_BITS-1:0] r_s0_brg_fa;
+
+	integer s0v;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_s0_mmu_fv_ctl  <= 1'b0;
+			r_s0_mmu_fv_fk   <= 1'b0;
+			r_s0_mmu_fv_fs   <= 1'b0;
+			r_s0_mmu_fv_fc   <= 1'b0;
+			r_s0_mmu_fv_va   <= {N_VA_S0_SL{1'b0}};
+			r_s0_mmu_fk      <= 4'd0;
+			r_s0_mmu_fs      <= 4'd0;
+			r_s0_mmu_fc      <= {FC_W{1'b0}};
+			r_s0_mmu_fa      <= {VA_BITS{1'b0}};
+			r_s0_brg_fv_ctl  <= {NUM_CLIENTS{1'b0}};
+			r_s0_brg_fv_meta <= {NUM_CLIENTS{1'b0}};
+			for (s0v = 0; s0v < N_VA_S0_SL; s0v = s0v + 1)
+				r_s0_brg_fv_va[s0v] <= {NUM_CLIENTS{1'b0}};
+			r_s0_brg_fs      <= {(NUM_CLIENTS*4){1'b0}};
+			r_s0_brg_fa      <= {(NUM_CLIENTS*VA_BITS){1'b0}};
+		end else begin
+			r_s0_mmu_fv_ctl  <= mmu_fault_valid;
+			r_s0_mmu_fv_fk   <= mmu_fault_valid;
+			r_s0_mmu_fv_fs   <= mmu_fault_valid;
+			r_s0_mmu_fv_fc   <= mmu_fault_valid;
+			r_s0_mmu_fv_va   <= {N_VA_S0_SL{mmu_fault_valid}};
+			r_s0_mmu_fk      <= mmu_fault_kind;
+			r_s0_mmu_fs      <= mmu_fault_session;
+			r_s0_mmu_fc      <= mmu_fault_client;
+			r_s0_mmu_fa      <= mmu_fault_addr;
+			r_s0_brg_fv_ctl  <= brg_fault_valid;
+			r_s0_brg_fv_meta <= brg_fault_valid;
+			for (s0v = 0; s0v < N_VA_S0_SL; s0v = s0v + 1)
+				r_s0_brg_fv_va[s0v] <= brg_fault_valid;
+			r_s0_brg_fs      <= brg_fault_session;
+			r_s0_brg_fa      <= brg_fault_addr;
+		end
+	end
+
 	/* Priority select among bridge permission faults (lowest client wins) */
-	reg brg_any;
+	wire brg_any = |r_s0_brg_fv_ctl;
 	reg [FC_W-1:0] brg_cid;
-	reg [3:0] brg_sess;
-	reg [VA_BITS-1:0] brg_addr;
+	reg [3:0]      brg_sess;
 	integer bc;
 	always @(*) begin
-		brg_any  = 1'b0;
 		brg_cid  = {FC_W{1'b0}};
 		brg_sess = 4'd0;
-		brg_addr = {VA_BITS{1'b0}};
 		for (bc = NUM_CLIENTS - 1; bc >= 0; bc = bc - 1) begin
-			if (brg_fault_valid[bc]) begin
-				brg_any  = 1'b1;
+			if (r_s0_brg_fv_meta[bc]) begin
 				brg_cid  = bc[FC_W-1:0];
-				brg_sess = brg_fault_session[bc*4 +: 4];
-				brg_addr = brg_fault_addr[bc*VA_BITS +: VA_BITS];
+				brg_sess = r_s0_brg_fs[bc*4 +: 4];
 			end
 		end
 	end
 
-	wire any_fault = mmu_fault_valid || brg_any;
-	wire [3:0]  f_kind   = mmu_fault_valid ? mmu_fault_kind    : FAULT_PERM_VIOLATION;
-	wire [3:0]  f_sess   = mmu_fault_valid ? mmu_fault_session : brg_sess;
-	wire [FC_W-1:0] f_cl = mmu_fault_valid ? mmu_fault_client  : brg_cid;
-	wire [VA_BITS-1:0] f_va = mmu_fault_valid ? mmu_fault_addr : brg_addr;
+	wire [VA_BITS-1:0] brg_addr;
+	genvar gva;
+	generate
+		for (gva = 0; gva < N_VA_S0_SL; gva = gva + 1) begin : g_brg_va_sl
+			localparam integer VB = gva * 6;
+			localparam integer VW = (VB + 6 <= VA_BITS) ? 6 : (VA_BITS - VB);
+			reg [VW-1:0] va_sl;
+			wire [NUM_CLIENTS-1:0] brg_fv_cur = r_s0_brg_fv_va[gva];
+			integer bci;
+			always @(*) begin
+				va_sl = {VW{1'b0}};
+				for (bci = NUM_CLIENTS - 1; bci >= 0; bci = bci - 1) begin
+					if (brg_fv_cur[bci])
+						va_sl = r_s0_brg_fa[bci*VA_BITS + VB +: VW];
+				end
+			end
+			assign brg_addr[VB +: VW] = r_s0_mmu_fv_va[gva] ? r_s0_mmu_fa[VB +: VW] : va_sl;
+		end
+	endgenerate
+
+	wire s0_any_fault    = r_s0_mmu_fv_ctl || brg_any;
+	wire [3:0]  f_kind   = r_s0_mmu_fv_fk ? r_s0_mmu_fk : FAULT_PERM_VIOLATION;
+	wire [3:0]  f_sess   = r_s0_mmu_fv_fs ? r_s0_mmu_fs : brg_sess;
+	wire [FC_W-1:0] f_cl = r_s0_mmu_fv_fc ? r_s0_mmu_fc : brg_cid;
 
 	reg [7:0] f_mc_client;
 	integer mc_i;
@@ -204,16 +276,159 @@ module atg_cp_mmu #(
 
 	wire [7:0] f_cl8 = {{(8-FC_W){1'b0}}, f_cl};
 	wire [3:0] f_cl4 = f_cl8[3:0];
-	wire [63:0] root_comb64 = {r_root_hi, sb_wdata};
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_v;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_m;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_c;
+	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_r_st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_SL-1:0] r_s1_any_ctl_va;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_SL-1:0] r_s1_any_r_va;
+	reg [3:0]         r_s1_f_kind;
+	reg [3:0]         r_s1_f_sess;
+	reg [3:0]         r_s1_f_cl4;
+	reg [7:0]         r_s1_f_mc_client;
+	reg [VA_BITS-1:0] r_s1_f_va;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_s1_any_ctl_v   <= 1'b0;
+			r_s1_any_ctl_m   <= 1'b0;
+			r_s1_any_ctl_c   <= 1'b0;
+			r_s1_any_r_st    <= 1'b0;
+			r_s1_any_ctl_va  <= {N_VA_SL{1'b0}};
+			r_s1_any_r_va    <= {N_VA_SL{1'b0}};
+			r_s1_f_kind      <= 4'd0;
+			r_s1_f_sess      <= 4'd0;
+			r_s1_f_cl4       <= 4'd0;
+			r_s1_f_mc_client <= 8'd0;
+			r_s1_f_va        <= {VA_BITS{1'b0}};
+		end else begin
+			r_s1_any_ctl_v   <= s0_any_fault;
+			r_s1_any_ctl_m   <= s0_any_fault;
+			r_s1_any_ctl_c   <= s0_any_fault;
+			r_s1_any_r_st    <= s0_any_fault;
+			r_s1_any_ctl_va  <= {N_VA_SL{s0_any_fault}};
+			r_s1_any_r_va    <= {N_VA_SL{s0_any_fault}};
+			r_s1_f_kind      <= f_kind;
+			r_s1_f_sess      <= f_sess;
+			r_s1_f_cl4       <= f_cl4;
+			r_s1_f_mc_client <= f_mc_client;
+			r_s1_f_va        <= brg_addr;
+		end
+	end
+
+	/* Sub-bus write decode: 1-cycle registered low-fanout write-enable/payload FFs */
+	wire [63:0] root_comb64 = {r_root_hi, r_sb_wdata_pt};
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_sess;
+	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_flush;
+	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_root_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]          r_sb_we_root_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_PPN_SL-1:0] r_sb_we_root_pt;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]          r_sact_we_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_a;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_pt;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]          r_sb_wdata_ctl;
+
+	wire we_status = sb_we && (sb_idx == W_MMU_STATUS);
+
+	(* keep = "true" *) wire flt_c_n_a = ~fault_session_clear;
+	(* keep = "true" *) wire flt_c_n_b = ~fault_session_clear;
+	wire flt_clr_lo = !flt_c_n_a && (fault_session_tag[7:4] == 4'd0);
+	wire flt_clr_hi = !flt_c_n_b && (fault_session_tag[7:4] == 4'd0);
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_sb_we_sess     <= 1'b0;
+			r_sb_we_flush    <= 1'b0;
+			r_sb_we_root_ctl <= 1'b0;
+			r_sb_we_root_hi  <= 3'd0;
+			r_sb_we_root_pt  <= {N_PPN_SL{1'b0}};
+			r_sact_we_g      <= 4'd0;
+			r_sact_wdata_a   <= 10'd0;
+			r_sact_wdata_b   <= 10'd0;
+			r_sb_wdata_hi    <= 32'd0;
+			r_sb_wdata_pt    <= 32'd0;
+			r_sb_wdata_ctl   <= 8'd0;
+		end else begin
+			r_sb_we_sess     <= sb_we && (sb_idx == W_MMU_SESSION) && !sb_wdata[8] && !sb_wdata[9];
+			r_sb_we_flush    <= sb_we && (sb_idx == W_MMU_FLUSH);
+			r_sb_we_root_ctl <= sb_we && (sb_idx == W_MMU_ROOT_PT);
+			r_sb_we_root_hi  <= {3{sb_we && (sb_idx == W_MMU_ROOT_PT_HI)}};
+			r_sb_we_root_pt  <= {N_PPN_SL{sb_we && (sb_idx == W_MMU_ROOT_PT)}};
+			r_sact_we_g      <= {4{sb_we && (sb_idx == W_MMU_SESSION)}};
+			r_sact_wdata_a   <= sb_wdata[9:0];
+			r_sact_wdata_b   <= sb_wdata[9:0];
+			r_sb_wdata_hi    <= sb_wdata;
+			r_sb_wdata_pt    <= sb_wdata;
+			r_sb_wdata_ctl   <= sb_wdata[7:0];
+		end
+	end
+
+	wire sact_set_lo = r_sact_we_g[0] & r_sact_wdata_a[8];
+	wire sact_set_hi = r_sact_we_g[1] & r_sact_wdata_b[8];
+	wire sact_clr_lo = r_sact_we_g[2] & r_sact_wdata_a[9];
+	wire sact_clr_hi = r_sact_we_g[3] & r_sact_wdata_b[9];
+
+	genvar gsi;
+	generate
+		for (gsi = 1; gsi < 16; gsi = gsi + 1) begin : g_sact
+			wire is_sb_si  = (((gsi < 8) ? r_sact_wdata_a[3:0] : r_sact_wdata_b[3:0]) == gsi[3:0]);
+			wire is_flt_si = (fault_session_tag[3:0] == gsi[3:0]);
+			wire set_en = ((gsi < 8) ? sact_set_lo : sact_set_hi) & is_sb_si;
+			wire clr_sb = ((gsi < 8) ? sact_clr_lo : sact_clr_hi) & is_sb_si;
+			wire clr_fl = ((gsi < 8) ? flt_clr_lo : flt_clr_hi) & is_flt_si;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					r_session_active[gsi] <= 1'b0;
+				end else begin
+					if (clr_sb)
+						r_session_active[gsi] <= 1'b0;
+					else if (set_en)
+						r_session_active[gsi] <= 1'b1;
+					else if (clr_fl)
+						r_session_active[gsi] <= 1'b0;
+				end
+			end
+		end
+
+		for (gva = 0; gva < N_VA_SL; gva = gva + 1) begin : g_flt_va_sl
+			localparam integer VB = gva * 10;
+			localparam integer VW = (VB + 10 <= VA_BITS) ? 10 : (VA_BITS - VB);
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					ctl_fault_addr[VB +: VW] <= {VW{1'b0}};
+					r_fault_addr[VB +: VW]   <= {VW{1'b0}};
+				end else begin
+					if (r_s1_any_ctl_va[gva]) ctl_fault_addr[VB +: VW] <= r_s1_f_va[VB +: VW];
+					if (r_s1_any_r_va[gva])   r_fault_addr[VB +: VW]   <= r_s1_f_va[VB +: VW];
+				end
+			end
+		end
+	endgenerate
+
+	genvar gpp;
+	generate
+		for (gpp = 0; gpp < N_PPN_SL; gpp = gpp + 1) begin : g_root_pt_sl
+			localparam integer PB = gpp * 12;
+			localparam integer PW = (PB + 12 <= PPN_BITS) ? 12 : (PPN_BITS - PB);
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					cp_pt_root_base[PB +: PW] <= {PW{1'b0}};
+				else if (r_sb_we_root_pt[gpp])
+					cp_pt_root_base[PB +: PW] <= root_comb64[PB +: PW];
+			end
+		end
+	endgenerate
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r_session           <= 4'd0;
 			r_root_hi           <= 32'd0;
-			r_session_active    <= 15'd0;
 			cp_pt_root_we       <= 1'b0;
 			cp_pt_root_session  <= 4'd0;
-			cp_pt_root_base     <= {PPN_BITS{1'b0}};
 			cp_flush_trigger    <= 1'b0;
 			cp_flush_all        <= 1'b0;
 			cp_flush_session    <= 4'd0;
@@ -221,82 +436,81 @@ module atg_cp_mmu #(
 			r_fault_kind        <= 4'd0;
 			r_fault_sess        <= 4'd0;
 			r_fault_client      <= 4'd0;
-			r_fault_addr        <= {VA_BITS{1'b0}};
 			ctl_fault_valid     <= 1'b0;
 			ctl_fault_kind      <= 4'd0;
 			ctl_fault_session   <= 4'd0;
 			ctl_fault_mc_client <= 8'd0;
-			ctl_fault_addr      <= {VA_BITS{1'b0}};
 		end else begin
 			cp_pt_root_we    <= 1'b0;
 			cp_flush_trigger <= 1'b0;
-			ctl_fault_valid  <= any_fault;
+			ctl_fault_valid  <= r_s1_any_ctl_v;
 
-			if (any_fault) begin
-				ctl_fault_kind      <= f_kind;
-				ctl_fault_session   <= f_sess;
-				ctl_fault_mc_client <= f_mc_client;
-				ctl_fault_addr      <= f_va;
-
+			if (r_s1_any_ctl_m) begin
+				ctl_fault_kind    <= r_s1_f_kind;
+				ctl_fault_session <= r_s1_f_sess;
+			end
+			if (r_s1_any_ctl_c) begin
+				ctl_fault_mc_client <= r_s1_f_mc_client;
+			end
+			if (r_s1_any_r_st) begin
 				r_fault_valid  <= 1'b1;
-				r_fault_kind   <= f_kind;
-				r_fault_sess   <= f_sess;
-				r_fault_client <= f_cl4;
-				r_fault_addr   <= f_va;
+				r_fault_kind   <= r_s1_f_kind;
+				r_fault_sess   <= r_s1_f_sess;
+				r_fault_client <= r_s1_f_cl4;
+			end else if (we_status && sb_wdata[0]) begin
+				r_fault_valid <= 1'b0;
 			end
 
-			if (fault_session_clear && fault_session_tag[7:4] == 4'd0 && fault_session_tag[3:0] != 4'd0)
-				r_session_active[fault_session_tag[3:0]] <= 1'b0;
-
-			if (sb_we) begin
-				case (sb_idx)
-				W_MMU_SESSION: begin
-					if (!sb_wdata[8] && !sb_wdata[9])
-						r_session <= sb_wdata[3:0];
-					if (sb_wdata[8] && sb_wdata[3:0] != 4'd0)
-						r_session_active[sb_wdata[3:0]] <= 1'b1;
-					if (sb_wdata[9] && sb_wdata[3:0] != 4'd0)
-						r_session_active[sb_wdata[3:0]] <= 1'b0;
-				end
-				W_MMU_ROOT_PT_HI: r_root_hi <= sb_wdata;
-				W_MMU_ROOT_PT: begin
-					cp_pt_root_we      <= 1'b1;
-					cp_pt_root_session <= r_session;
-					cp_pt_root_base    <= root_comb64[PPN_BITS-1:0];
-				end
-				W_MMU_FLUSH: begin
-					cp_flush_trigger <= sb_wdata[0];
-					cp_flush_all     <= sb_wdata[1];
-					cp_flush_session <= sb_wdata[7:4];
-				end
-				W_MMU_STATUS: begin
-					if (sb_wdata[0] && !any_fault)
-						r_fault_valid <= 1'b0;
-				end
-				default: ;
-				endcase
+			if (r_sb_we_sess)
+				r_session <= r_sb_wdata_ctl[3:0];
+			if (r_sb_we_root_hi[0])
+				r_root_hi[10:0]  <= r_sb_wdata_hi[10:0];
+			if (r_sb_we_root_hi[1])
+				r_root_hi[21:11] <= r_sb_wdata_hi[21:11];
+			if (r_sb_we_root_hi[2])
+				r_root_hi[31:22] <= r_sb_wdata_hi[31:22];
+			if (r_sb_we_root_ctl) begin
+				cp_pt_root_we      <= 1'b1;
+				cp_pt_root_session <= r_session;
+			end
+			if (r_sb_we_flush) begin
+				cp_flush_trigger <= r_sb_wdata_ctl[0];
+				cp_flush_all     <= r_sb_wdata_ctl[1];
+				cp_flush_session <= r_sb_wdata_ctl[7:4];
 			end
 		end
 	end
 
 	wire [63:0] fault_va64 = {{(64-VA_BITS){1'b0}}, r_fault_addr};
+	wire [31:0] w_fault_va_hi = fault_va64[63:32];
+	wire [31:0] w_session     = {28'd0, r_session};
+	wire [31:0] w_inflight    = {16'd0, r_inflight_total};
+	wire [31:0] w_status      = {19'd0, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
+	wire [31:0] w_fault_va_lo = fault_va64[31:0];
 
-	always @(*) begin
-		sb_rdata = 32'd0;
-		if (sb_re) begin
-			case (sb_idx)
-			W_BOOT_CAPS:       sb_rdata = boot_caps;
-			W_MMU_FAULT_VA_HI: sb_rdata = fault_va64[63:32];
-			W_MMU_SESSION:     sb_rdata = {28'd0, r_session};
-			W_MMU_INFLIGHT:    sb_rdata = {16'd0, r_inflight_total};
-			W_MMU_STATUS:      sb_rdata = {19'd0, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
-			W_MMU_FAULT_VA:    sb_rdata = fault_va64[31:0];
-			W_DEVICE_CAPS:     sb_rdata = device_caps;
-			W_MMU_ROOT_PT_HI:  sb_rdata = r_root_hi;
-			default:           sb_rdata = 32'd0;
-			endcase
+	genvar gsb;
+	generate
+		for (gsb = 0; gsb < 4; gsb = gsb + 1) begin : g_sb_rd_byte
+			localparam integer SB_LO = gsb * 8;
+			(* keep = "true" *) wire sb_re_n_sl = ~sb_re;
+			(* keep = "true" *) wire [5:0] sb_idx_n_sl = ~sb_idx;
+			reg [7:0] rdata_b;
+			always @(*) begin
+				case (~sb_idx_n_sl)
+				W_BOOT_CAPS:       rdata_b = boot_caps[SB_LO +: 8];
+				W_MMU_FAULT_VA_HI: rdata_b = w_fault_va_hi[SB_LO +: 8];
+				W_MMU_SESSION:     rdata_b = w_session[SB_LO +: 8];
+				W_MMU_INFLIGHT:    rdata_b = w_inflight[SB_LO +: 8];
+				W_MMU_STATUS:      rdata_b = w_status[SB_LO +: 8];
+				W_MMU_FAULT_VA:    rdata_b = w_fault_va_lo[SB_LO +: 8];
+				W_DEVICE_CAPS:     rdata_b = device_caps[SB_LO +: 8];
+				W_MMU_ROOT_PT_HI:  rdata_b = r_root_hi[SB_LO +: 8];
+				default:           rdata_b = 8'd0;
+				endcase
+				sb_rdata[SB_LO +: 8] = sb_re_n_sl ? 8'd0 : rdata_b;
+			end
 		end
-	end
+	endgenerate
 
 	assign hcr_rdata = (hcr_ridx == HCR_IDX_SESSION_ACTIVE) ? {16'd0, r_session_active, 1'b0} : 32'd0;
 

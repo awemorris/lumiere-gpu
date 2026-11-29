@@ -23,7 +23,8 @@ module atg_noc_sub16 #(
 	parameter FW = 512,
 	parameter RFW = 534,
 	parameter RBIT1 = 12,
-	parameter RBIT2 = 14
+	parameter RBIT2 = 14,
+	parameter RSP_BP = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -74,7 +75,7 @@ module atg_noc_sub16 #(
 		assign rsp_idle = 1'b1;
 		wire unused_one = &{1'b0, clk, rst_n, flush};
 	end else if (N == 2) begin : g_two
-		atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_rt (
+		atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_rt (
 			.clk(clk), .rst_n(rst_n), .flush(flush),
 			.c0_req_valid(c_req_valid[0]), .c0_req_ready(c_req_ready[0]),
 			.c0_req_data(c_req_data[0*FW +: FW]), .c0_req_last(c_req_last[0]),
@@ -90,7 +91,7 @@ module atg_noc_sub16 #(
 			.rsp_idle(rsp_idle)
 		);
 	end else if (N == 3) begin : g_three
-		atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_rt (
+		atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_rt (
 			.clk(clk), .rst_n(rst_n), .flush(flush),
 			.c0_req_valid(c_req_valid[0]), .c0_req_ready(c_req_ready[0]),
 			.c0_req_data(c_req_data[0*FW +: FW]), .c0_req_last(c_req_last[0]),
@@ -110,7 +111,7 @@ module atg_noc_sub16 #(
 			.rsp_idle(rsp_idle)
 		);
 	end else if (N == 4) begin : g_four
-		atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_rt (
+		atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_rt (
 			.clk(clk), .rst_n(rst_n), .flush(flush),
 			.c0_req_valid(c_req_valid[0]), .c0_req_ready(c_req_ready[0]),
 			.c0_req_data(c_req_data[0*FW +: FW]), .c0_req_last(c_req_last[0]),
@@ -155,7 +156,7 @@ module atg_noc_sub16 #(
 				assign c_rsp_data[BASE*RFW +: RFW] = g_rsp_d[gg*RFW +: RFW];
 				assign g_rsp_idle[gg] = 1'b1;
 			end else if (KSZ == 2) begin : g_k2
-				atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2)) u_l2_rt2 (
+				atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2), .RSP_BP(RSP_BP)) u_l2_rt2 (
 					.clk(clk), .rst_n(rst_n), .flush(flush),
 					.c0_req_valid(c_req_valid[BASE+0]), .c0_req_ready(c_req_ready[BASE+0]),
 					.c0_req_data(c_req_data[(BASE+0)*FW +: FW]), .c0_req_last(c_req_last[BASE+0]),
@@ -171,7 +172,7 @@ module atg_noc_sub16 #(
 					.rsp_idle(g_rsp_idle[gg])
 				);
 			end else if (KSZ == 3) begin : g_k3
-				atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2)) u_l2_rt3 (
+				atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2), .RSP_BP(RSP_BP)) u_l2_rt3 (
 					.clk(clk), .rst_n(rst_n), .flush(flush),
 					.c0_req_valid(c_req_valid[BASE+0]), .c0_req_ready(c_req_ready[BASE+0]),
 					.c0_req_data(c_req_data[(BASE+0)*FW +: FW]), .c0_req_last(c_req_last[BASE+0]),
@@ -191,7 +192,7 @@ module atg_noc_sub16 #(
 					.rsp_idle(g_rsp_idle[gg])
 				);
 			end else begin : g_k4
-				atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2)) u_l2_rt4 (
+				atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT2), .RSP_BP(RSP_BP)) u_l2_rt4 (
 					.clk(clk), .rst_n(rst_n), .flush(flush),
 					.c0_req_valid(c_req_valid[BASE+0]), .c0_req_ready(c_req_ready[BASE+0]),
 					.c0_req_data(c_req_data[(BASE+0)*FW +: FW]), .c0_req_last(c_req_last[BASE+0]),
@@ -218,7 +219,7 @@ module atg_noc_sub16 #(
 		end
 
 		if (NG == 2) begin : g_l1_rt2
-			atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_l1 (
+			atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_l1 (
 				.clk(clk), .rst_n(rst_n), .flush(flush),
 				.c0_req_valid(g_req_v[0]), .c0_req_ready(g_req_r[0]),
 				.c0_req_data(g_req_d[0*FW +: FW]), .c0_req_last(g_req_l[0]),
@@ -234,7 +235,7 @@ module atg_noc_sub16 #(
 				.rsp_idle(l1_rsp_idle)
 			);
 		end else if (NG == 3) begin : g_l1_rt3
-			atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_l1 (
+			atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_l1 (
 				.clk(clk), .rst_n(rst_n), .flush(flush),
 				.c0_req_valid(g_req_v[0]), .c0_req_ready(g_req_r[0]),
 				.c0_req_data(g_req_d[0*FW +: FW]), .c0_req_last(g_req_l[0]),
@@ -254,7 +255,7 @@ module atg_noc_sub16 #(
 				.rsp_idle(l1_rsp_idle)
 			);
 		end else begin : g_l1_rt4
-			atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1)) u_l1 (
+			atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT1), .RSP_BP(RSP_BP)) u_l1 (
 				.clk(clk), .rst_n(rst_n), .flush(flush),
 				.c0_req_valid(g_req_v[0]), .c0_req_ready(g_req_r[0]),
 				.c0_req_data(g_req_d[0*FW +: FW]), .c0_req_last(g_req_l[0]),

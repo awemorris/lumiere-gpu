@@ -24,7 +24,7 @@
 module atg_blt_align #(
 	parameter LINE_BYTES = 64,
 	parameter LINE_SHIFT = 6,
-	parameter OFF_REPS = 8,
+	parameter OFF_REPS = 128,
 	parameter USE_DIRECT_OFF_REP = 0
 ) (
 	input wire [2 * LINE_BYTES * 8 - 1:0] in_data,
@@ -332,8 +332,8 @@ module atg_blt_align #(
 `else
 	/* ASIC 2-stage 8:1 -> 8:1 (64B) / 8:1 -> 4:1 (32B) one-hot mux cuts barrel shift to <= 10 cmos3. */
 	localparam S0_OUT_A     = (LINE_BYTES >= 64) ? (LINE_BYTES + 56) : (LINE_BYTES + 24);
-	localparam S0A_LEAF_CNT = (S0_OUT_A + 1) / 2;
-	localparam S1A_LEAF_CNT = (LINE_BYTES + 1) / 2;
+	localparam S0A_LEAF_CNT = S0_OUT_A;
+	localparam S1A_LEAF_CNT = LINE_BYTES;
 	wire [7:0] st0_b [0:S0_OUT_A-1];
 	wire [7:0] st2_b [0:LINE_BYTES-1];
 	wire [7:0] s0_oh [0:S0A_LEAF_CNT-1];
@@ -354,7 +354,7 @@ module atg_blt_align #(
 			};
 		end
 		for (i0 = 0; i0 < S0_OUT_A; i0 = i0 + 1) begin : g_stage0
-			wire [7:0] oh0 = s0_oh[i0 / 2];
+			wire [7:0] oh0 = s0_oh[i0];
 			assign st0_b[i0] =
 				(({8{oh0[7]}} & in_b[i0 + 7]) | ({8{oh0[6]}} & in_b[i0 + 6])) |
 				(({8{oh0[5]}} & in_b[i0 + 5]) | ({8{oh0[4]}} & in_b[i0 + 4])) |
@@ -378,7 +378,7 @@ module atg_blt_align #(
 				};
 			end
 			for (i1 = 0; i1 < LINE_BYTES; i1 = i1 + 1) begin : g_stage1
-				wire [7:0] oh1 = s1_oh[i1 / 2];
+				wire [7:0] oh1 = s1_oh[i1];
 				assign st2_b[i1] =
 					(({8{oh1[7]}} & st0_b[i1 + 56]) | ({8{oh1[6]}} & st0_b[i1 + 48])) |
 					(({8{oh1[5]}} & st0_b[i1 + 40]) | ({8{oh1[4]}} & st0_b[i1 + 32])) |
@@ -398,7 +398,7 @@ module atg_blt_align #(
 				};
 			end
 			for (i1 = 0; i1 < LINE_BYTES; i1 = i1 + 1) begin : g_stage1
-				wire [3:0] oh1 = s1_oh4[i1 / 2];
+				wire [3:0] oh1 = s1_oh4[i1];
 				assign st2_b[i1] =
 					(({8{oh1[3]}} & st0_b[i1 + 24]) | ({8{oh1[2]}} & st0_b[i1 + 16])) |
 					(({8{oh1[1]}} & st0_b[i1 + 8])  | ({8{oh1[0]}} & st0_b[i1]));

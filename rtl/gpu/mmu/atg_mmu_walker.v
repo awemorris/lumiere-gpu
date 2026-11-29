@@ -67,7 +67,19 @@ module atg_mmu_walker #(
 	localparam LEVELS = (ENTRY_SHIFT == 2) ? 2 : ((VPN_BITS <= 18) ? 2 : ((VPN_BITS <= 27) ? 3 : 4));
 	localparam [1:0] LAST_LVL = (LEVELS == 2) ? 2'd1 : ((LEVELS == 3) ? 2'd2 : 2'd3);
 
+	localparam integer N_BASE_SL = (PPN_BITS + 5) / 6;
+	localparam integer N_REQ_SL  = (PA_BITS + 11) / 12;
+	localparam integer N_OUT_SL  = (PPN_BITS + 11) / 12;
 	(* max_fanout = 16 *) reg [2:0] st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_busy;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_at;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_lo;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r_idle_idx;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_REQ_SL-1:0] r_idle_ce;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_REQ_SL-1:0] r_wait_ce;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_OUT_SL:0]   r_wait_out;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BASE_SL-1:0] r_idle_base;
 	(* max_fanout = 16 *) reg [1:0] r_lvl;
 	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0] r_access_type;
 	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0] r_access_type_f;
@@ -94,7 +106,7 @@ module atg_mmu_walker #(
 	(* max_fanout = 16 *) reg [9:0]           r_base_lo;
 	wire [PPN_BITS-1:0] r_base = {r_base_hi, r_base_lo};
 
-	assign busy = (st != ST_IDLE);
+	assign busy = r_busy;
 
 	/* Input register stage for memory response to decouple bus fanout */
 	(* max_fanout = 16 *) reg        r_rsp_valid;
@@ -127,53 +139,74 @@ module atg_mmu_walker #(
 	wire [35:0] vpn_pad   = {{(36-VPN_BITS){1'b0}}, vpn};
 	wire [35:0] r_vpn_pad = {{(36-VPN_BITS){1'b0}}, r_vpn};
 
-	/* Level index extraction */
-	reg [9:0] top_idx32;
-	reg [8:0] cur_idx64;
+	/* Level index extraction (split into <=5-bit slices for ff_fo <= 10) */
+	reg [4:0] top_idx32_lo, top_idx32_hi;
+	reg [4:0] cur_idx64_lo;
+	reg [3:0] cur_idx64_hi;
 	always @(*) begin
-		top_idx32 = 10'd0;
-		cur_idx64 = 9'd0;
+		top_idx32_lo = 5'd0;
+		top_idx32_hi = 5'd0;
+		cur_idx64_lo = 5'd0;
+		cur_idx64_hi = 4'd0;
 		if (ENTRY_SHIFT == 2) begin
-			top_idx32 = (st == ST_IDLE) ? vpn_pad[19:10] : r_vpn_pad[9:0];
+			top_idx32_lo = r_idle_idx[0] ? vpn_pad[14:10] : r_vpn_pad[4:0];
+			top_idx32_hi = r_idle_idx[1] ? vpn_pad[19:15] : r_vpn_pad[9:5];
 		end else begin
-			if (st == ST_IDLE) begin
+			if (r_idle_idx[0]) begin
 				if (LEVELS == 2)
-					cur_idx64 = vpn_pad[17:9];
+					cur_idx64_lo = vpn_pad[13:9];
 				else if (LEVELS == 3)
-					cur_idx64 = vpn_pad[26:18];
+					cur_idx64_lo = vpn_pad[22:18];
 				else
-					cur_idx64 = vpn_pad[35:27];
+					cur_idx64_lo = vpn_pad[31:27];
 			end else begin
 				if (LEVELS == 2)
-					cur_idx64 = r_vpn_pad[8:0];
+					cur_idx64_lo = r_vpn_pad[4:0];
 				else if (LEVELS == 3)
-					cur_idx64 = (r_lvl == 2'd0) ? r_vpn_pad[17:9] : r_vpn_pad[8:0];
+					cur_idx64_lo = (r_lvl == 2'd0) ? r_vpn_pad[13:9] : r_vpn_pad[4:0];
 				else
-					cur_idx64 = (r_lvl == 2'd0) ? r_vpn_pad[26:18] : ((r_lvl == 2'd1) ? r_vpn_pad[17:9] : r_vpn_pad[8:0]);
+					cur_idx64_lo = (r_lvl == 2'd0) ? r_vpn_pad[22:18] : ((r_lvl == 2'd1) ? r_vpn_pad[13:9] : r_vpn_pad[4:0]);
+			end
+			if (r_idle_idx[1]) begin
+				if (LEVELS == 2)
+					cur_idx64_hi = vpn_pad[17:14];
+				else if (LEVELS == 3)
+					cur_idx64_hi = vpn_pad[26:23];
+				else
+					cur_idx64_hi = vpn_pad[35:32];
+			end else begin
+				if (LEVELS == 2)
+					cur_idx64_hi = r_vpn_pad[8:5];
+				else if (LEVELS == 3)
+					cur_idx64_hi = (r_lvl == 2'd0) ? r_vpn_pad[17:14] : r_vpn_pad[8:5];
+				else
+					cur_idx64_hi = (r_lvl == 2'd0) ? r_vpn_pad[26:23] : ((r_lvl == 2'd1) ? r_vpn_pad[17:14] : r_vpn_pad[8:5]);
 			end
 		end
 	end
+	wire [9:0] top_idx32 = {top_idx32_hi, top_idx32_lo};
+	wire [8:0] cur_idx64 = {cur_idx64_hi, cur_idx64_lo};
 
-	wire [PPN_BITS-1:0] addr_base = (st == ST_IDLE) ? root_pt : pde_ppn;
+	wire [PPN_BITS-1:0] addr_base;
+	genvar gb;
+	generate
+		for (gb = 0; gb < N_BASE_SL; gb = gb + 1) begin : g_abase
+			localparam integer BB = gb * 6;
+			localparam integer BW = (BB + 6 <= PPN_BITS) ? 6 : (PPN_BITS - BB);
+			assign addr_base[BB +: BW] = r_idle_base[gb] ? root_pt[BB +: BW] : pde_ppn[BB +: BW];
+		end
+	endgenerate
 	wire [PA_BITS-1:0] next_req_addr = (ENTRY_SHIFT == 3) ?
 		{addr_base, cur_idx64, 3'b000} :
 		{addr_base, top_idx32, 2'b00};
 	wire is_last_lvl = (r_lvl == LAST_LVL);
 
-	/* Dedicated address register stage with decoupled byte enables (<= 16 fanout) */
-	wire ce_req_raw = (st == ST_IDLE && start_fsm) || (st == ST_WAIT && r_rsp_valid && pde_v && !is_last_lvl);
-	wire ce_req_hi, ce_req_lo;
+	/* Dedicated address register stage with decoupled <=12-bit enables (<= 16 fanout) */
 `ifdef SYNTH_KINTEX7
+	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && pde_v && !is_last_lvl);
+	wire ce_req_hi, ce_req_lo;
 	LUT1 #(.INIT(2'h2)) u_b_ce_hi (.I0(ce_req_raw), .O(ce_req_hi));
 	LUT1 #(.INIT(2'h2)) u_b_ce_lo (.I0(ce_req_raw), .O(ce_req_lo));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign ce_req_hi = ce_req_raw;
-	assign ce_req_lo = ce_req_raw;
-`else
-	assign ce_req_hi = ce_req_raw;
-	assign ce_req_lo = ce_req_raw;
-`endif
-
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int) begin
 			req_addr[PA_BITS-1:16] <= {(PA_BITS-16){1'b0}};
@@ -183,19 +216,59 @@ module atg_mmu_walker #(
 			if (ce_req_lo) req_addr[15:0]         <= next_req_addr[15:0];
 		end
 	end
-
-	/* Dedicated output register stage (<= 20 fanout) */
-	(* keep = "true", max_fanout = 16 *) wire ce_out = (st == ST_WAIT && is_last_lvl && r_rsp_valid && pte_v &&
-	             !((r_access_type == 2'd1 && !pte_w) || (r_access_type == 2'd2 && !pte_x)));
-
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && pde_v && !is_last_lvl);
+	wire ce_req_hi = ce_req_raw;
+	wire ce_req_lo = ce_req_raw;
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int) begin
-			out_pfn   <= {PPN_BITS{1'b0}};
-			out_flags <= 6'd0;
-		end else if (ce_out) begin
-			out_pfn   <= pte_ppn;
-			out_flags <= r_rsp_data[5:0];
+			req_addr[PA_BITS-1:16] <= {(PA_BITS-16){1'b0}};
+			req_addr[15:0]         <= 16'd0;
+		end else begin
+			if (ce_req_hi) req_addr[PA_BITS-1:16] <= next_req_addr[PA_BITS-1:16];
+			if (ce_req_lo) req_addr[15:0]         <= next_req_addr[15:0];
 		end
+	end
+`else
+	genvar grq;
+	generate
+		for (grq = 0; grq < N_REQ_SL; grq = grq + 1) begin : g_req_sl
+			localparam integer RB = grq * 12;
+			localparam integer RW = (RB + 12 <= PA_BITS) ? 12 : (PA_BITS - RB);
+			wire ce_req_sl = (r_idle_ce[grq] && start_fsm) || (r_wait_ce[grq] && r_rsp_valid && pde_v && !is_last_lvl);
+			always @(posedge clk_wlk or posedge rst_wlk_int) begin
+				if (rst_wlk_int)
+					req_addr[RB +: RW] <= {RW{1'b0}};
+				else if (ce_req_sl)
+					req_addr[RB +: RW] <= next_req_addr[RB +: RW];
+			end
+		end
+	endgenerate
+`endif
+
+	/* Dedicated output register stage (<= 12 fanout per slice) */
+	wire perm_ok_wlk = !((r_access_type == 2'd1 && !pte_w) || (r_access_type == 2'd2 && !pte_x));
+	genvar gpo;
+	generate
+		for (gpo = 0; gpo < N_OUT_SL; gpo = gpo + 1) begin : g_out_pfn_sl
+			localparam integer OB = gpo * 12;
+			localparam integer OW = (OB + 12 <= PPN_BITS) ? 12 : (PPN_BITS - OB);
+			wire ce_out_pfn = (r_wait_out[gpo] && is_last_lvl && r_rsp_valid && pte_v && perm_ok_wlk);
+			always @(posedge clk_wlk or posedge rst_wlk_int) begin
+				if (rst_wlk_int)
+					out_pfn[OB +: OW] <= {OW{1'b0}};
+				else if (ce_out_pfn)
+					out_pfn[OB +: OW] <= pte_ppn[OB +: OW];
+			end
+		end
+	endgenerate
+
+	wire ce_out_flg = (r_wait_out[N_OUT_SL] && is_last_lvl && r_rsp_valid && pte_v && perm_ok_wlk);
+	always @(posedge clk_wlk or posedge rst_wlk_int) begin
+		if (rst_wlk_int)
+			out_flags <= 6'd0;
+		else if (ce_out_flg)
+			out_flags <= r_rsp_data[5:0];
 	end
 
 	wire [1:0] next_lvl = (r_lvl == 2'd0) ? 2'd1 : ((r_lvl == 2'd1) ? 2'd2 : 2'd3);
@@ -204,7 +277,7 @@ module atg_mmu_walker #(
 		if (rst_wlk_int) begin
 			r_access_type   <= 2'd0;
 			r_access_type_f <= 2'd0;
-		end else if (st == ST_IDLE && start_meta_at) begin
+		end else if (r_idle_at && start_meta_at) begin
 			r_access_type   <= access_type;
 			r_access_type_f <= access_type;
 		end
@@ -213,14 +286,14 @@ module atg_mmu_walker #(
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int)
 			r_vpn_lo <= {VPN_MID{1'b0}};
-		else if (st == ST_IDLE && start_meta_lo)
+		else if (r_idle_lo && start_meta_lo)
 			r_vpn_lo <= vpn[VPN_MID-1:0];
 	end
 
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int)
 			r_vpn_hi <= {(VPN_BITS-VPN_MID){1'b0}};
-		else if (st == ST_IDLE && start_meta_hi)
+		else if (r_idle_hi && start_meta_hi)
 			r_vpn_hi <= vpn[VPN_BITS-1:VPN_MID];
 	end
 
@@ -229,9 +302,18 @@ module atg_mmu_walker #(
 			done          <= 1'b0;
 			fault         <= 1'b0;
 			st            <= ST_IDLE;
+			r_busy        <= 1'b0;
+			r_idle_at     <= 1'b1;
+			r_idle_lo     <= 1'b1;
+			r_idle_hi     <= 1'b1;
+			r_idle_idx    <= 2'b11;
+			r_idle_ce     <= {N_REQ_SL{1'b1}};
+			r_idle_base   <= {N_BASE_SL{1'b1}};
+			r_wait_ce     <= {N_REQ_SL{1'b0}};
+			r_wait_out    <= {(N_OUT_SL+1){1'b0}};
 			r_lvl         <= 2'd0;
 			req_valid     <= 1'b0;
-			fault_kind      <= FAULT_NONE;
+			fault_kind    <= FAULT_NONE;
 			r_base_hi     <= {(PPN_BITS-10){1'b0}};
 			r_base_lo     <= 10'd0;
 		end else begin
@@ -240,16 +322,27 @@ module atg_mmu_walker #(
 			case (st)
 			ST_IDLE: begin
 				if (start_fsm) begin
-					req_valid <= 1'b1;
-					r_lvl     <= 2'd0;
-					st        <= ST_READ;
+					req_valid   <= 1'b1;
+					r_lvl       <= 2'd0;
+					st          <= ST_READ;
+					r_busy      <= 1'b1;
+					r_idle_at   <= 1'b0;
+					r_idle_lo   <= 1'b0;
+					r_idle_hi   <= 1'b0;
+					r_idle_idx  <= 2'b00;
+					r_idle_ce   <= {N_REQ_SL{1'b0}};
+					r_idle_base <= {N_BASE_SL{1'b0}};
+					r_wait_ce   <= {N_REQ_SL{1'b0}};
+					r_wait_out  <= {(N_OUT_SL+1){1'b0}};
 				end
 			end
 
 			ST_READ: begin
 				if (req_valid && req_ready) begin
-					req_valid <= 1'b0;
-					st        <= ST_WAIT;
+					req_valid  <= 1'b0;
+					st         <= ST_WAIT;
+					r_wait_ce  <= {N_REQ_SL{1'b1}};
+					r_wait_out <= {(N_OUT_SL+1){1'b1}};
 				end
 			end
 
@@ -259,39 +352,74 @@ module atg_mmu_walker #(
 						if (!pde_v) begin
 							fault_kind <= FAULT_PAGE_FAULT;
 							st         <= ST_FAULT;
+							r_wait_ce  <= {N_REQ_SL{1'b0}};
+							r_wait_out <= {(N_OUT_SL+1){1'b0}};
 						end else begin
-							r_base_hi <= pde_ppn[PPN_BITS-1:10];
-							r_base_lo <= pde_ppn[9:0];
-							r_lvl     <= next_lvl;
-							req_valid <= 1'b1;
-							st        <= ST_READ;
+							r_base_hi  <= pde_ppn[PPN_BITS-1:10];
+							r_base_lo  <= pde_ppn[9:0];
+							r_lvl      <= next_lvl;
+							req_valid  <= 1'b1;
+							st         <= ST_READ;
+							r_wait_ce  <= {N_REQ_SL{1'b0}};
+							r_wait_out <= {(N_OUT_SL+1){1'b0}};
 						end
 					end else begin
 						if (!pte_v) begin
 							fault_kind <= FAULT_PAGE_FAULT;
 							st         <= ST_FAULT;
+							r_wait_ce  <= {N_REQ_SL{1'b0}};
+							r_wait_out <= {(N_OUT_SL+1){1'b0}};
 						end else if ((r_access_type_f == 2'd1 && !pte_w) ||
 						             (r_access_type_f == 2'd2 && !pte_x)) begin
 							fault_kind <= FAULT_PERM_VIOLATION;
 							st         <= ST_FAULT;
+							r_wait_ce  <= {N_REQ_SL{1'b0}};
+							r_wait_out <= {(N_OUT_SL+1){1'b0}};
 						end else begin
-							st <= ST_DONE;
+							st         <= ST_DONE;
+							r_wait_ce  <= {N_REQ_SL{1'b0}};
+							r_wait_out <= {(N_OUT_SL+1){1'b0}};
 						end
 					end
 				end
 			end
 
 			ST_DONE: begin
-				done <= 1'b1;
-				st   <= ST_IDLE;
+				done        <= 1'b1;
+				st          <= ST_IDLE;
+				r_busy      <= 1'b0;
+				r_idle_at   <= 1'b1;
+				r_idle_lo   <= 1'b1;
+				r_idle_hi   <= 1'b1;
+				r_idle_idx  <= 2'b11;
+				r_idle_ce   <= {N_REQ_SL{1'b1}};
+				r_idle_base <= {N_BASE_SL{1'b1}};
 			end
 
 			ST_FAULT: begin
-				fault <= 1'b1;
-				st    <= ST_IDLE;
+				fault       <= 1'b1;
+				st          <= ST_IDLE;
+				r_busy      <= 1'b0;
+				r_idle_at   <= 1'b1;
+				r_idle_lo   <= 1'b1;
+				r_idle_hi   <= 1'b1;
+				r_idle_idx  <= 2'b11;
+				r_idle_ce   <= {N_REQ_SL{1'b1}};
+				r_idle_base <= {N_BASE_SL{1'b1}};
 			end
 
-			default: st <= ST_IDLE;
+			default: begin
+				st          <= ST_IDLE;
+				r_busy      <= 1'b0;
+				r_idle_at   <= 1'b1;
+				r_idle_lo   <= 1'b1;
+				r_idle_hi   <= 1'b1;
+				r_idle_idx  <= 2'b11;
+				r_idle_ce   <= {N_REQ_SL{1'b1}};
+				r_idle_base <= {N_BASE_SL{1'b1}};
+				r_wait_ce   <= {N_REQ_SL{1'b0}};
+				r_wait_out  <= {(N_OUT_SL+1){1'b0}};
+			end
 			endcase
 		end
 	end

@@ -29,13 +29,33 @@ module atg_su_skid #(
 	input wire rst_n,
 
 	input wire in_valid,
-	(* keep = "true" *) output reg in_ready,
+	output wire in_ready,
 	input wire [WIDTH-1:0] in_data,
 
-	(* keep = "true" *) output reg out_valid,
+	output wire out_valid,
 	input wire out_ready,
 	output wire [WIDTH-1:0] out_data
 );
+`ifdef SYNTH_ASIC
+	am_skid #(
+		.WIDTH(WIDTH),
+		.RST_DATA(0)
+	) u_am_skid (
+		.clk(clk),
+		.rst_n(rst_n),
+		.in_valid(in_valid),
+		.in_ready(in_ready),
+		.in_data(in_data),
+		.out_valid(out_valid),
+		.out_ready(out_ready),
+		.out_data(out_data)
+	);
+`else
+	(* keep = "true" *) reg in_ready_r;
+	(* keep = "true" *) reg out_valid_r;
+	assign in_ready  = in_ready_r;
+	assign out_valid = out_valid_r;
+
 	localparam N_SL = (WIDTH + SL_S - 1) / SL_S;
 	localparam N_SK_GRP = N_SL;
 	localparam N_SK_G1  = (N_SK_GRP + 7) / 8;
@@ -127,26 +147,27 @@ module atg_su_skid #(
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			in_ready   <= 1'b1;
-			out_valid  <= 1'b0;
-			skid_valid <= 1'b0;
+			in_ready_r  <= 1'b1;
+			out_valid_r <= 1'b0;
+			skid_valid  <= 1'b0;
 		end else begin
 			if (skid_valid) begin
 				if (out_ready) begin
-					out_valid  <= 1'b1;
-					skid_valid <= 1'b0;
-					in_ready   <= 1'b1;
+					out_valid_r <= 1'b1;
+					skid_valid  <= 1'b0;
+					in_ready_r  <= 1'b1;
 				end
 			end else begin
-				if (out_ready || !out_valid) begin
-					out_valid <= in_valid;
-				end else if (in_valid && in_ready) begin
+				if (out_ready || !out_valid_r) begin
+					out_valid_r <= in_valid;
+				end else if (in_valid && in_ready_r) begin
 					skid_valid <= 1'b1;
-					in_ready   <= 1'b0;
+					in_ready_r <= 1'b0;
 				end
 			end
 		end
 	end
+`endif
 endmodule
 
 module atg_su_amb_mux #(

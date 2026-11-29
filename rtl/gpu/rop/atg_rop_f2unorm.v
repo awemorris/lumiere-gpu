@@ -27,7 +27,6 @@ module atg_rop_f2unorm #(
 	output wire [15:0] u
 );
 	localparam [15:0] ONES_CONST = (16'h0001 << W_CONST) - 16'h0001;
-	(* keep = "true" *) wire rst_sync = !rst_n;
 
 	wire [3:0] en_s1_buf = {4{en}};
 	wire [3:0] en_s2_buf = {4{en}};
@@ -68,10 +67,13 @@ module atg_rop_f2unorm #(
 	wire is_max_s1  = (!is_zero_s1) && exp_ge_127;
 
 	/* Stage 1 -> Stage 2 Pipeline Registers */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [35:0] r1_p;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0]  r1_sa_a, r1_sa_b;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0]  r1_sa1_a, r1_sa1_b;
-	reg r1_is_zero, r1_is_max;
+	(* keep = "true", dont_touch = "true" *) reg [35:0] r1_p;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] r1_sa_lo_rep;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] r1_sa_mid_rep;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  r1_sa_hi_rep;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  r1_sa1_a0, r1_sa1_a1, r1_sa1_a2;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  r1_sa1_b0, r1_sa1_b1, r1_sa1_b2, r1_sa1_b3;
+	(* keep = "true", dont_touch = "true" *) reg r1_is_zero, r1_is_max;
 
 	/* =========================================================================
 	 * STAGE 2: Alignment Shift ps = p >> sa, Guard Bit g = p[sa1], Nibble Sticky st
@@ -86,21 +88,24 @@ module atg_rop_f2unorm #(
 	genvar gsi;
 	generate
 	for (gsi = 0; gsi < 48; gsi = gsi + 1) begin : g_ps_s0
-		assign ps_s0[gsi] = (r1_sa_a[1:0] == 2'd0) ? p51[gsi] :
-		                    (r1_sa_a[1:0] == 2'd1) ? p51[gsi + 1] :
-		                    (r1_sa_a[1:0] == 2'd2) ? p51[gsi + 2] : p51[gsi + 3];
+		wire [1:0] sa_sel0 = r1_sa_lo_rep[2 * (gsi / 3) +: 2];
+		assign ps_s0[gsi] = (sa_sel0 == 2'd0) ? p51[gsi] :
+		                    (sa_sel0 == 2'd1) ? p51[gsi + 1] :
+		                    (sa_sel0 == 2'd2) ? p51[gsi + 2] : p51[gsi + 3];
 	end
 	for (gsi = 0; gsi < 36; gsi = gsi + 1) begin : g_ps_s1
-		assign ps_s1[gsi] = (r1_sa_a[3:2] == 2'd0) ? ps_s0[gsi] :
-		                    (r1_sa_a[3:2] == 2'd1) ? ps_s0[gsi + 4] :
-		                    (r1_sa_a[3:2] == 2'd2) ? ps_s0[gsi + 8] : ps_s0[gsi + 12];
+		wire [1:0] sa_sel1 = r1_sa_mid_rep[2 * (gsi / 3) +: 2];
+		assign ps_s1[gsi] = (sa_sel1 == 2'd0) ? ps_s0[gsi] :
+		                    (sa_sel1 == 2'd1) ? ps_s0[gsi + 4] :
+		                    (sa_sel1 == 2'd2) ? ps_s0[gsi + 8] : ps_s0[gsi + 12];
 	end
 	for (gsi = 0; gsi < 16; gsi = gsi + 1) begin : g_ps_s2
 		localparam integer IDX32 = (gsi < 4) ? (gsi + 32) : 35;
 		wire hi32 = (gsi < 4) ? ps_s1[IDX32] : 1'b0;
-		assign ps_s2[gsi] = (r1_sa_b[5:4] == 2'd0) ? ps_s1[gsi] :
-		                    (r1_sa_b[5:4] == 2'd1) ? ps_s1[gsi + 16] :
-		                    (r1_sa_b[5:4] == 2'd2) ? hi32 : 1'b0;
+		wire [1:0] sa_sel2 = r1_sa_hi_rep[2 * (gsi / 4) +: 2];
+		assign ps_s2[gsi] = (sa_sel2 == 2'd0) ? ps_s1[gsi] :
+		                    (sa_sel2 == 2'd1) ? ps_s1[gsi + 16] :
+		                    (sa_sel2 == 2'd2) ? hi32 : 1'b0;
 	end
 	endgenerate
 
@@ -110,20 +115,21 @@ module atg_rop_f2unorm #(
 	generate
 	for (gn = 0; gn < 9; gn = gn + 1) begin : g_guard_nib
 		wire [3:0] pn = r1_p[4 * gn +: 4];
-		assign g_nib[gn] = (r1_sa1_a[1:0] == 2'd0) ? pn[0] :
-		                   (r1_sa1_a[1:0] == 2'd1) ? pn[1] :
-		                   (r1_sa1_a[1:0] == 2'd2) ? pn[2] : pn[3];
+		wire [1:0] sa1_lo = (gn < 3) ? r1_sa1_a0[1:0] : (gn < 6) ? r1_sa1_a1[1:0] : r1_sa1_a2[1:0];
+		assign g_nib[gn] = (sa1_lo == 2'd0) ? pn[0] :
+		                   (sa1_lo == 2'd1) ? pn[1] :
+		                   (sa1_lo == 2'd2) ? pn[2] : pn[3];
 	end
 	endgenerate
-	(* keep = "true" *) wire g_grp0 = (r1_sa1_a[3:2] == 2'd0) ? g_nib[0] :
-	                                  (r1_sa1_a[3:2] == 2'd1) ? g_nib[1] :
-	                                  (r1_sa1_a[3:2] == 2'd2) ? g_nib[2] : g_nib[3];
-	(* keep = "true" *) wire g_grp1 = (r1_sa1_a[3:2] == 2'd0) ? g_nib[4] :
-	                                  (r1_sa1_a[3:2] == 2'd1) ? g_nib[5] :
-	                                  (r1_sa1_a[3:2] == 2'd2) ? g_nib[6] : g_nib[7];
-	wire g_s2 = (r1_sa1_a[5:4] == 2'd0) ? g_grp0 :
-	            (r1_sa1_a[5:4] == 2'd1) ? g_grp1 :
-	            (r1_sa1_a[5:2] == 4'd8) ? g_nib[8] : 1'b0;
+	(* keep = "true" *) wire g_grp0 = (r1_sa1_a0[3:2] == 2'd0) ? g_nib[0] :
+	                                  (r1_sa1_a0[3:2] == 2'd1) ? g_nib[1] :
+	                                  (r1_sa1_a0[3:2] == 2'd2) ? g_nib[2] : g_nib[3];
+	(* keep = "true" *) wire g_grp1 = (r1_sa1_a1[3:2] == 2'd0) ? g_nib[4] :
+	                                  (r1_sa1_a1[3:2] == 2'd1) ? g_nib[5] :
+	                                  (r1_sa1_a1[3:2] == 2'd2) ? g_nib[6] : g_nib[7];
+	wire g_s2 = (r1_sa1_a2[5:4] == 2'd0) ? g_grp0 :
+	            (r1_sa1_a2[5:4] == 2'd1) ? g_grp1 :
+	            (r1_sa1_a2[5:2] == 4'd8) ? g_nib[8] : 1'b0;
 
 	/* Nibble-based sticky bit st = (p48 & ~({48{1'b1}} << r1_sa1_b)) != 0 (3 LUT levels) */
 	(* keep = "true" *) wire [8:0] st_nib;
@@ -131,12 +137,13 @@ module atg_rop_f2unorm #(
 	for (gn = 0; gn < 9; gn = gn + 1) begin : g_st_nib
 		localparam [3:0] N_IDX = gn[3:0];
 		wire [3:0] pn = r1_p[4 * gn +: 4];
+		wire [5:0] sb = (gn < 2) ? r1_sa1_b0 : (gn < 4) ? r1_sa1_b1 : (gn < 7) ? r1_sa1_b2 : r1_sa1_b3;
 		(* keep = "true" *) wire nib_or = |pn;
-		(* keep = "true" *) wire nib_part = (r1_sa1_b[1:0] == 2'd0) ? 1'b0 :
-		                                    (r1_sa1_b[1:0] == 2'd1) ? pn[0] :
-		                                    (r1_sa1_b[1:0] == 2'd2) ? (|pn[1:0]) : (|pn[2:0]);
-		assign st_nib[gn] = (r1_sa1_b[5:2] > N_IDX) ? nib_or :
-		                    (r1_sa1_b[5:2] == N_IDX) ? nib_part : 1'b0;
+		(* keep = "true" *) wire nib_part = (sb[1:0] == 2'd0) ? 1'b0 :
+		                                    (sb[1:0] == 2'd1) ? pn[0] :
+		                                    (sb[1:0] == 2'd2) ? (|pn[1:0]) : (|pn[2:0]);
+		assign st_nib[gn] = (sb[5:2] > N_IDX) ? nib_or :
+		                    (sb[5:2] == N_IDX) ? nib_part : 1'b0;
 	end
 	endgenerate
 	wire st_lo_s2 = |st_nib[4:0];
@@ -178,50 +185,46 @@ module atg_rop_f2unorm #(
 	wire [15:0] u_s3 = r2_is_zero ? 16'd0 : r2_is_max ? ONES_CONST : r_s3;
 
 	reg [15:0] r3_u;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			r1_p       <= 36'd0;
-			r1_sa_a    <= 6'd0;
-			r1_sa_b    <= 6'd0;
-			r1_sa1_a   <= 6'd0;
-			r1_sa1_b   <= 6'd0;
-			r1_is_zero <= 1'b0;
-			r1_is_max  <= 1'b0;
-			r2_ps      <= 16'd0;
-			r2_g       <= 1'b0;
-			r2_st_lo   <= 1'b0;
-			r2_st_hi   <= 1'b0;
-			r2_is_zero <= 1'b0;
-			r2_is_max  <= 1'b0;
-			r3_u       <= 16'd0;
+	always @(posedge clk) begin
+		if (en_s1_buf[0])
+			r1_p[17:0] <= p_s1[17:0];
+		if (en_s1_buf[1])
+			r1_p[35:18] <= p_s1[35:18];
+		if (en_s1_buf[2]) begin
+			r1_sa_lo_rep  <= {16{sa_s1[1:0]}};
+			r1_sa_mid_rep <= {12{sa_s1[3:2]}};
+			r1_sa_hi_rep  <= {4{sa_s1[5:4]}};
+		end
+		if (en_s1_buf[3]) begin
+			r1_sa1_a0  <= sa1_s1;
+			r1_sa1_a1  <= sa1_s1;
+			r1_sa1_a2  <= sa1_s1;
+			r1_sa1_b0  <= sa1_s1;
+			r1_sa1_b1  <= sa1_s1;
+			r1_sa1_b2  <= sa1_s1;
+			r1_sa1_b3  <= sa1_s1;
+			r1_is_zero <= is_zero_s1;
+			r1_is_max  <= is_max_s1;
+		end
+		if (en_s2_buf[0])
+			r2_ps[7:0] <= ps_s2[7:0];
+		if (en_s2_buf[1])
+			r2_ps[15:8] <= ps_s2[15:8];
+		if (en_s2_buf[2]) begin
+			r2_g     <= g_s2;
+			r2_st_lo <= st_lo_s2;
+			r2_st_hi <= st_hi_s2;
+		end
+		if (en_s2_buf[3]) begin
+			r2_is_zero <= r1_is_zero;
+			r2_is_max  <= r1_is_max;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r3_u <= 16'd0;
 		end else begin
-			if (en_s1_buf[0])
-				r1_p[17:0] <= p_s1[17:0];
-			if (en_s1_buf[1])
-				r1_p[35:18] <= p_s1[35:18];
-			if (en_s1_buf[2]) begin
-				r1_sa_a  <= sa_s1;
-				r1_sa_b  <= sa_s1;
-			end
-			if (en_s1_buf[3]) begin
-				r1_sa1_a   <= sa1_s1;
-				r1_sa1_b   <= sa1_s1;
-				r1_is_zero <= is_zero_s1;
-				r1_is_max  <= is_max_s1;
-			end
-			if (en_s2_buf[0])
-				r2_ps[7:0] <= ps_s2[7:0];
-			if (en_s2_buf[1])
-				r2_ps[15:8] <= ps_s2[15:8];
-			if (en_s2_buf[2]) begin
-				r2_g     <= g_s2;
-				r2_st_lo <= st_lo_s2;
-				r2_st_hi <= st_hi_s2;
-			end
-			if (en_s2_buf[3]) begin
-				r2_is_zero <= r1_is_zero;
-				r2_is_max  <= r1_is_max;
-			end
 			if (en_s3_buf[0])
 				r3_u[7:0]  <= u_s3[7:0];
 			if (en_s3_buf[1])
@@ -231,7 +234,7 @@ module atg_rop_f2unorm #(
 
 	assign u = r3_u;
 
-	wire unused_ok = &{1'b0, p_bo_unused, sa_bo_unused, sa1_bo_unused, r1_sa_b[3:0], ps_s1[31:16]};
+	wire unused_ok = &{1'b0, p_bo_unused, sa_bo_unused, sa1_bo_unused, ps_s1[31:16]};
 endmodule
 
 `default_nettype wire

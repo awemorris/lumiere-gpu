@@ -70,7 +70,7 @@ module atg_vf #(
 	 * Per-submodule LUT1 fanout buffers for STATE broadcast (st_we, st_idx, st_wdata)
 	 * so top-level ports have fanout 4 and submodule internal fanouts do not sum.
 	 */
-	wire        st_we_ix, st_we_as, st_we_fx, st_we_cv;
+	wire        st_we_ix, st_we_as, st_we_fx, st_we_cv, draw_kick_ix, draw_kick_vc;
 	wire [8:0]  st_idx_ix, st_idx_as, st_idx_fx, st_idx_cv;
 	wire [31:0] st_wdata_ix, st_wdata_as, st_wdata_fx, st_wdata_cv;
 
@@ -85,16 +85,47 @@ module atg_vf #(
 		LUT1 #(.INIT(2'b10)) u_we_fx (.O(st_we_fx), .I0(st_we));
 		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 		LUT1 #(.INIT(2'b10)) u_we_cv (.O(st_we_cv), .I0(st_we));
+		assign draw_kick_ix = draw_kick;
+		assign draw_kick_vc = draw_kick;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign st_we_ix = st_we;
 		assign st_we_as = st_we;
 		assign st_we_fx = st_we;
 		assign st_we_cv = st_we;
+		assign draw_kick_ix = draw_kick;
+		assign draw_kick_vc = draw_kick;
 `else
-		assign st_we_ix = st_we;
-		assign st_we_as = st_we;
-		assign st_we_fx = st_we;
-		assign st_we_cv = st_we;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_we_r;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0]  st_idx_r [0:3];
+		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_wdata_r [0:3];
+		(* keep = "true", equivalent_register_removal = "no" *) reg        draw_kick_ix_r, draw_kick_vc_r;
+		always @(posedge clk or posedge rst_sync) begin
+			if (rst_sync) begin
+				st_we_r        <= 4'd0;
+				draw_kick_ix_r <= 1'b0;
+				draw_kick_vc_r <= 1'b0;
+			end else begin
+				st_we_r        <= {4{st_we}};
+				draw_kick_ix_r <= draw_kick;
+				draw_kick_vc_r <= draw_kick;
+			end
+		end
+		always @(posedge clk) begin
+			st_idx_r[0]   <= st_idx;
+			st_idx_r[1]   <= st_idx;
+			st_idx_r[2]   <= st_idx;
+			st_idx_r[3]   <= st_idx;
+			st_wdata_r[0] <= st_wdata;
+			st_wdata_r[1] <= st_wdata;
+			st_wdata_r[2] <= st_wdata;
+			st_wdata_r[3] <= st_wdata;
+		end
+		assign st_we_ix     = st_we_r[0];
+		assign st_we_as     = st_we_r[1];
+		assign st_we_fx     = st_we_r[2];
+		assign st_we_cv     = st_we_r[3];
+		assign draw_kick_ix = draw_kick_ix_r;
+		assign draw_kick_vc = draw_kick_vc_r;
 `endif
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_st_idx_buf
 `ifdef SYNTH_KINTEX7
@@ -112,10 +143,10 @@ module atg_vf #(
 			assign st_idx_fx[gb] = st_idx[gb];
 			assign st_idx_cv[gb] = st_idx[gb];
 `else
-			assign st_idx_ix[gb] = st_idx[gb];
-			assign st_idx_as[gb] = st_idx[gb];
-			assign st_idx_fx[gb] = st_idx[gb];
-			assign st_idx_cv[gb] = st_idx[gb];
+			assign st_idx_ix[gb] = st_idx_r[0][gb];
+			assign st_idx_as[gb] = st_idx_r[1][gb];
+			assign st_idx_fx[gb] = st_idx_r[2][gb];
+			assign st_idx_cv[gb] = st_idx_r[3][gb];
 `endif
 		end
 		for (gb = 0; gb < 32; gb = gb + 1) begin : g_st_wd_buf
@@ -134,10 +165,10 @@ module atg_vf #(
 			assign st_wdata_fx[gb] = st_wdata[gb];
 			assign st_wdata_cv[gb] = st_wdata[gb];
 `else
-			assign st_wdata_ix[gb] = st_wdata[gb];
-			assign st_wdata_as[gb] = st_wdata[gb];
-			assign st_wdata_fx[gb] = st_wdata[gb];
-			assign st_wdata_cv[gb] = st_wdata[gb];
+			assign st_wdata_ix[gb] = st_wdata_r[0][gb];
+			assign st_wdata_as[gb] = st_wdata_r[1][gb];
+			assign st_wdata_fx[gb] = st_wdata_r[2][gb];
+			assign st_wdata_cv[gb] = st_wdata_r[3][gb];
 `endif
 		end
 	endgenerate
@@ -171,12 +202,11 @@ module atg_vf #(
 	 * LUT1-buffered mux select (vmux_k_b[0..1], fanout <= 15) and buffered
 	 * response error/tag nets so Rule 2 (fanout <= 16) is strictly met.
 	 */
-	reg vmux_lock;
-	reg vmux_lock_k;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] vmux_lock_r, vmux_lock_k_r;
 	wire vmux_pick = !ix_req_valid && fx_req_valid;
 	wire vmux_any  = ix_req_valid || fx_req_valid;
-	wire vmux_k    = vmux_lock ? vmux_lock_k : vmux_pick;
-	wire [5:0] vmux_k_b;
+	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
+	wire [6:0] vmux_k_b;
 
 `ifdef SYNTH_KINTEX7
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
@@ -191,6 +221,7 @@ module atg_vf #(
 	LUT1 #(.INIT(2'b10)) u_vk4 (.O(vmux_k_b[4]), .I0(vmux_k));
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 	LUT1 #(.INIT(2'b10)) u_vk5 (.O(vmux_k_b[5]), .I0(vmux_k));
+	assign vmux_k_b[6] = vmux_k;
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 	LUT1 #(.INIT(2'b10)) u_re_ix (.O(ix_rsp_error), .I0(r_ix_rsp_error));
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
@@ -202,24 +233,27 @@ module atg_vf #(
 	assign vmux_k_b[3] = vmux_k;
 	assign vmux_k_b[4] = vmux_k;
 	assign vmux_k_b[5] = vmux_k;
+	assign vmux_k_b[6] = vmux_k;
 	assign ix_rsp_error = r_ix_rsp_error;
 	assign fx_rsp_error = r_fx_rsp_error;
 `else
-	assign vmux_k_b     = {6{vmux_k}};
+	for (gb = 0; gb < 7; gb = gb + 1) begin : g_vmux_k_rep
+		assign vmux_k_b[gb] = vmux_lock_r[gb] ? vmux_lock_k_r[gb] : vmux_pick;
+	end
 	assign ix_rsp_error = r_ix_rsp_error;
 	assign fx_rsp_error = r_fx_rsp_error;
 `endif
 
-	wire vmux_out_valid = vmux_lock ? 1'b1 : vmux_any;
+	wire vmux_out_valid = vmux_lock_r[0] ? 1'b1 : vmux_any;
 	wire vmux_out_ready;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			vmux_lock   <= 1'b0;
-			vmux_lock_k <= 1'b0;
+			vmux_lock_r   <= 7'd0;
+			vmux_lock_k_r <= 7'd0;
 		end else begin
-			vmux_lock   <= vmux_out_valid && !vmux_out_ready;
-			vmux_lock_k <= vmux_k;
+			vmux_lock_r   <= {7{vmux_out_valid && !vmux_out_ready}};
+			vmux_lock_k_r <= {7{vmux_k_b[6]}};
 		end
 	end
 
@@ -295,7 +329,7 @@ module atg_vf #(
 
 	atg_vf_index #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) index (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
-		.kick(draw_kick), .busy(index_busy),
+		.kick(draw_kick_ix), .busy(index_busy),
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.req_valid(ix_req_valid), .req_ready(ix_req_ready), .req_write(ix_req_write), .req_line(ix_req_line), .req_be(ix_req_be), .req_wdata(ix_req_wdata), .req_tag(ix_req_tag), .rsp_valid(ix_rsp_valid), .rsp_write(ix_rsp_write), .rsp_tag(ix_rsp_tag), .rsp_rdata(ix_rsp_rdata), .rsp_error(ix_rsp_error)
@@ -336,7 +370,7 @@ module atg_vf #(
 	wire [511:0] vc_hit_vdata;
 	wire [4:0] vc_hit_slot;
 	atg_vf_vc #(.NENTRIES(32), .VDATA_W(512), .SLOT_W(5)) vc (
-		.clk(clk), .rst_n(rst_n), .flush(draw_kick),
+		.clk(clk), .rst_n(rst_n), .flush(draw_kick_vc),
 		.lookup_valid(iv_valid), .lookup_index(iv_index),
 		.hit(vc_hit), .hit_vdata(vc_hit_vdata), .hit_slot(vc_hit_slot),
 		.commit_valid(1'b0), .commit_index(32'd0), .commit_vdata(512'd0)

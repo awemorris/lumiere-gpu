@@ -40,15 +40,21 @@ module am_fp_fma_p #(
 	wire sp = a[31] ^ b[31];
 	wire sc = c[31];
 	wire rdn = rm == 3'd2 || rm == 3'd6;
-	wire nan_a = a[30:23] == 8'hFF && a[22:0] != 0;
-	wire nan_b = b[30:23] == 8'hFF && b[22:0] != 0;
-	wire nan_c = !noc && c[30:23] == 8'hFF && c[22:0] != 0;
-	wire inf_a = a[30:23] == 8'hFF && a[22:0] == 0;
-	wire inf_b = b[30:23] == 8'hFF && b[22:0] == 0;
-	wire inf_c = !noc && c[30:23] == 8'hFF && c[22:0] == 0;
-	wire za = a[30:23] == 8'd0;
-	wire zb = b[30:23] == 8'd0;
-	wire zc = noc || c[30:23] == 8'd0;
+	wire a_mnz = (a0[7:0] != 8'd0) || (a0[15:8] != 8'd0) || (a0[22:16] != 7'd0);
+	wire b_mnz = (b0[7:0] != 8'd0) || (b0[15:8] != 8'd0) || (b0[22:16] != 7'd0);
+	wire c_mnz = (c0[7:0] != 8'd0) || (c0[15:8] != 8'd0) || (c0[22:16] != 7'd0);
+	wire ea_ff = (a0[30:23] == 8'hFF);
+	wire eb_ff = (b0[30:23] == 8'hFF);
+	wire ec_ff = !noc && (c0[30:23] == 8'hFF);
+	wire nan_a = ea_ff && a_mnz;
+	wire nan_b = eb_ff && b_mnz;
+	wire nan_c = ec_ff && c_mnz;
+	wire inf_a = ea_ff && !a_mnz;
+	wire inf_b = eb_ff && !b_mnz;
+	wire inf_c = ec_ff && !c_mnz;
+	wire za = (a0[30:23] == 8'd0);
+	wire zb = (b0[30:23] == 8'd0);
+	wire zc = noc || (c0[30:23] == 8'd0);
 	wire [23:0] mc = zc ? 24'd0 : {1'b1, c[22:0]};
 	wire [12:0] carry_unused;
 
@@ -64,52 +70,61 @@ module am_fp_fma_p #(
 	am_add #(.W(12)) u_c152 (.a({4'd0, c[30:23]}), .b(12'd152), .ci(1'b0), .s(c152_0),
 		.co(carry_unused[5]));
 
-	/* Special cases determined in Stage 0a0 */
-	wire spec_nan = nan_a || nan_b || nan_c || (inf_a && zb) || (inf_b && za);
-	wire spec_inf_ab = (inf_a || inf_b) && !spec_nan;
-	wire spec_inf_c = inf_c && !spec_nan && !spec_inf_ab;
-	wire spec_zero = (za || zb) && !spec_nan && !spec_inf_ab && !spec_inf_c;
-	wire spec_hit = spec_nan || spec_inf_ab || spec_inf_c || spec_zero;
-	wire [31:0] spec_res =
-		spec_nan ? 32'h7FC00000 :
-		spec_inf_ab ? (inf_c && sc != sp ? 32'h7FC00000 : {sp, 8'hFF, 23'd0}) :
-		spec_inf_c ? c :
-		(!zc ? c : noc ? {sp, 31'd0} : {rdn ? (sp | sc) : (sp & sc), 31'd0});
-
 	/* --- Stage 0a0 -> Stage 0a1 Pipeline Register (LAT >= 7) --- */
 	reg [47:0] r0a0_p;
 	reg [23:0] r0a0_mc;
-	reg        r0a0_zc, r0a0_sp, r0a0_sc, r0a0_rdn, r0a0_spec_hit;
+	reg        r0a0_zc, r0a0_sp, r0a0_sc, r0a0_rdn;
+	reg        r0a0_nan_any, r0a0_inf_ab, r0a0_inf_c, r0a0_za_zb;
 	reg [2:0]  r0a0_rm;
 	reg [11:0] r0a0_ab, r0a0_c150, r0a0_c101, r0a0_c152;
-	reg [31:0] r0a0_spec_res;
+	reg [31:0] r0a0_c;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r0a0_p <= 48'd0; r0a0_mc <= 24'd0; r0a0_zc <= 1'b0; r0a0_sp <= 1'b0;
-			r0a0_sc <= 1'b0; r0a0_rdn <= 1'b0; r0a0_spec_hit <= 1'b0; r0a0_rm <= 3'd0;
-			r0a0_ab <= 12'd0; r0a0_c150 <= 12'd0; r0a0_c101 <= 12'd0; r0a0_c152 <= 12'd0;
-			r0a0_spec_res <= 32'd0;
+			r0a0_sc <= 1'b0; r0a0_rdn <= 1'b0;
+			r0a0_nan_any <= 1'b0; r0a0_inf_ab <= 1'b0; r0a0_inf_c <= 1'b0; r0a0_za_zb <= 1'b0;
+			r0a0_rm <= 3'd0; r0a0_ab <= 12'd0; r0a0_c150 <= 12'd0; r0a0_c101 <= 12'd0; r0a0_c152 <= 12'd0;
+			r0a0_c <= 32'd0;
 		end else if (en) begin
 			r0a0_p <= p; r0a0_mc <= mc; r0a0_zc <= zc; r0a0_sp <= sp;
-			r0a0_sc <= sc; r0a0_rdn <= rdn; r0a0_spec_hit <= spec_hit; r0a0_rm <= rm;
-			r0a0_ab <= ab_0; r0a0_c150 <= c150_0; r0a0_c101 <= c101_0; r0a0_c152 <= c152_0;
-			r0a0_spec_res <= spec_res;
+			r0a0_sc <= sc; r0a0_rdn <= rdn;
+			r0a0_nan_any <= nan_a || nan_b || nan_c || (inf_a && zb) || (inf_b && za);
+			r0a0_inf_ab <= inf_a || inf_b;
+			r0a0_inf_c <= inf_c;
+			r0a0_za_zb <= za || zb;
+			r0a0_rm <= rm; r0a0_ab <= ab_0; r0a0_c150 <= c150_0; r0a0_c101 <= c101_0; r0a0_c152 <= c152_0;
+			r0a0_c <= c;
 		end
 	end
 
-	wire [47:0] p0a1        = (LAT >= 7) ? r0a0_p        : p;
-	wire [23:0] mc0a1       = (LAT >= 7) ? r0a0_mc       : mc;
-	wire        zc0a1       = (LAT >= 7) ? r0a0_zc       : zc;
-	wire        sp0a1       = (LAT >= 7) ? r0a0_sp       : sp;
-	wire        sc0a1       = (LAT >= 7) ? r0a0_sc       : sc;
-	wire        rdn0a1      = (LAT >= 7) ? r0a0_rdn      : rdn;
-	wire        spec_hit0a1 = (LAT >= 7) ? r0a0_spec_hit : spec_hit;
-	wire [2:0]  rm0a1       = (LAT >= 7) ? r0a0_rm       : rm;
-	wire [11:0] ab          = (LAT >= 7) ? r0a0_ab       : ab_0;
-	wire [11:0] c150        = (LAT >= 7) ? r0a0_c150     : c150_0;
-	wire [11:0] c101        = (LAT >= 7) ? r0a0_c101     : c101_0;
-	wire [11:0] c152        = (LAT >= 7) ? r0a0_c152     : c152_0;
-	wire [31:0] spec_res0a1 = (LAT >= 7) ? r0a0_spec_res : spec_res;
+	wire [47:0] p0a1        = (LAT >= 7) ? r0a0_p       : p;
+	wire [23:0] mc0a1       = (LAT >= 7) ? r0a0_mc      : mc;
+	wire        zc0a1       = (LAT >= 7) ? r0a0_zc      : zc;
+	wire        sp0a1       = (LAT >= 7) ? r0a0_sp      : sp;
+	wire        sc0a1       = (LAT >= 7) ? r0a0_sc      : sc;
+	wire        rdn0a1      = (LAT >= 7) ? r0a0_rdn     : rdn;
+	wire        nan_any0a1  = (LAT >= 7) ? r0a0_nan_any : (nan_a || nan_b || nan_c || (inf_a && zb) || (inf_b && za));
+	wire        inf_ab0a1   = (LAT >= 7) ? r0a0_inf_ab  : (inf_a || inf_b);
+	wire        inf_c0a1    = (LAT >= 7) ? r0a0_inf_c   : inf_c;
+	wire        za_zb0a1    = (LAT >= 7) ? r0a0_za_zb   : (za || zb);
+	wire [31:0] c0a1        = (LAT >= 7) ? r0a0_c       : c;
+	wire [2:0]  rm0a1       = (LAT >= 7) ? r0a0_rm      : rm;
+	wire [11:0] ab          = (LAT >= 7) ? r0a0_ab      : ab_0;
+	wire [11:0] c150        = (LAT >= 7) ? r0a0_c150    : c150_0;
+	wire [11:0] c101        = (LAT >= 7) ? r0a0_c101    : c101_0;
+	wire [11:0] c152        = (LAT >= 7) ? r0a0_c152    : c152_0;
+
+	wire spec_nan0a1   = nan_any0a1 || (inf_ab0a1 && inf_c0a1 && (sc0a1 != sp0a1));
+	wire spec_inf_ab0a = inf_ab0a1 && !spec_nan0a1;
+	wire spec_hit0a1   = spec_nan0a1 || inf_ab0a1 || inf_c0a1 || za_zb0a1;
+	wire spec_use_c    = !spec_nan0a1 && !inf_ab0a1 && (inf_c0a1 || (za_zb0a1 && !zc0a1));
+	wire spec_z_sign   = (!spec_nan0a1 && !inf_ab0a1 && !inf_c0a1 && za_zb0a1 && zc0a1) ?
+		(noc ? sp0a1 : (rdn0a1 ? (sp0a1 | sc0a1) : (sp0a1 & sc0a1))) : 1'b0;
+	wire [31:0] spec_res0a1;
+	assign spec_res0a1[31]    = spec_use_c ? c0a1[31] : (spec_inf_ab0a ? sp0a1 : spec_z_sign);
+	assign spec_res0a1[30:23] = spec_nan0a1 ? 8'hFF : spec_inf_ab0a ? 8'hFF : spec_use_c ? c0a1[30:23] : 8'd0;
+	assign spec_res0a1[22]    = spec_nan0a1 ? 1'b1 : spec_use_c ? c0a1[22] : 1'b0;
+	assign spec_res0a1[21:0]  = spec_use_c ? c0a1[21:0] : 22'd0;
 
 	wire [11:0] k_c, kadj_c, kp2_c;
 	wire [4:0] rs_c;
@@ -164,57 +179,83 @@ module am_fp_fma_p #(
 	/* --- Stage 0b0 -> Stage 0b1 Pipeline Register (LAT >= 16) --- */
 	reg [47:0] r0b_cs_p;
 	reg [23:0] r0b_cs_mc;
-	reg        r0b_cs_zc, r0b_cs_sp, r0b_cs_sc, r0b_cs_rdn, r0b_cs_spec_hit;
-	reg        r0b_cs_kbig, r0b_cs_kleft, r0b_cs_kright;
+	(* keep = "true" *) reg [9:0] r0b_cs_zc_v, r0b_cs_kbig_v, r0b_cs_kright_v, r0b_cs_kleft_cw_v;
+	reg        r0b_cs_zc_adj, r0b_cs_zc_same, r0b_cs_kbig_adj, r0b_cs_kleft_sh, r0b_cs_kleft_amt;
+	reg        r0b_cs_sp, r0b_cs_sc, r0b_cs_rdn, r0b_cs_spec_hit;
 	reg [2:0]  r0b_cs_rm;
 	reg [11:0] r0b_cs_ab, r0b_cs_kadj, r0b_cs_kp2;
 	reg [4:0]  r0b_cs_rs;
 	reg [31:0] r0b_cs_spec_res;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r0b_cs_p <= 48'd0; r0b_cs_mc <= 24'd0; r0b_cs_zc <= 1'b0; r0b_cs_sp <= 1'b0;
-			r0b_cs_sc <= 1'b0; r0b_cs_rdn <= 1'b0; r0b_cs_spec_hit <= 1'b0;
-			r0b_cs_kbig <= 1'b0; r0b_cs_kleft <= 1'b0; r0b_cs_kright <= 1'b0;
+			r0b_cs_p <= 48'd0; r0b_cs_mc <= 24'd0;
+			r0b_cs_zc_v <= 10'd0; r0b_cs_kbig_v <= 10'd0; r0b_cs_kright_v <= 10'd0;
+			r0b_cs_zc_adj <= 1'b0; r0b_cs_zc_same <= 1'b0; r0b_cs_kbig_adj <= 1'b0;
+			r0b_cs_kleft_sh <= 1'b0; r0b_cs_kleft_amt <= 1'b0; r0b_cs_kleft_cw_v <= 10'd0;
+			r0b_cs_sp <= 1'b0; r0b_cs_sc <= 1'b0; r0b_cs_rdn <= 1'b0; r0b_cs_spec_hit <= 1'b0;
 			r0b_cs_rm <= 3'd0; r0b_cs_ab <= 12'd0; r0b_cs_kadj <= 12'd0; r0b_cs_kp2 <= 12'd0;
 			r0b_cs_rs <= 5'd0; r0b_cs_spec_res <= 32'd0;
 		end else if (en) begin
-			r0b_cs_p <= p0b; r0b_cs_mc <= mc0b; r0b_cs_zc <= zc0b; r0b_cs_sp <= sp0b;
-			r0b_cs_sc <= sc0b; r0b_cs_rdn <= rdn0b; r0b_cs_spec_hit <= spec_hit0b;
-			r0b_cs_kbig <= kbig; r0b_cs_kleft <= kleft; r0b_cs_kright <= kright;
+			r0b_cs_p <= p0b; r0b_cs_mc <= mc0b;
+			r0b_cs_zc_v <= {10{zc0b}}; r0b_cs_kbig_v <= {10{kbig}}; r0b_cs_kright_v <= {10{kright}};
+			r0b_cs_zc_adj <= zc0b; r0b_cs_zc_same <= zc0b; r0b_cs_kbig_adj <= kbig;
+			r0b_cs_kleft_sh <= kleft; r0b_cs_kleft_amt <= kleft; r0b_cs_kleft_cw_v <= {10{kleft}};
+			r0b_cs_sp <= sp0b; r0b_cs_sc <= sc0b; r0b_cs_rdn <= rdn0b; r0b_cs_spec_hit <= spec_hit0b;
 			r0b_cs_rm <= rm0b; r0b_cs_ab <= ab0b; r0b_cs_kadj <= kadj; r0b_cs_kp2 <= kp2;
 			r0b_cs_rs <= rs; r0b_cs_spec_res <= spec_res0b;
 		end
 	end
 
-	wire [47:0] p0c        = (LAT >= 16) ? r0b_cs_p        : p0b;
-	wire [23:0] mc0c       = (LAT >= 16) ? r0b_cs_mc       : mc0b;
-	wire        zc0c       = (LAT >= 16) ? r0b_cs_zc       : zc0b;
-	wire        sp0c       = (LAT >= 16) ? r0b_cs_sp       : sp0b;
-	wire        sc0c       = (LAT >= 16) ? r0b_cs_sc       : sc0b;
-	wire        rdn0c      = (LAT >= 16) ? r0b_cs_rdn      : rdn0b;
-	wire        spec_hit0c = (LAT >= 16) ? r0b_cs_spec_hit : spec_hit0b;
-	wire        kbig_c     = (LAT >= 16) ? r0b_cs_kbig     : kbig;
-	wire        kleft_c    = (LAT >= 16) ? r0b_cs_kleft    : kleft;
-	wire        kright_c   = (LAT >= 16) ? r0b_cs_kright   : kright;
-	wire [2:0]  rm0c       = (LAT >= 16) ? r0b_cs_rm       : rm0b;
-	wire [11:0] ab0c       = (LAT >= 16) ? r0b_cs_ab       : ab0b;
-	wire [11:0] kadj_c2    = (LAT >= 16) ? r0b_cs_kadj     : kadj;
-	wire [11:0] kp2_c2     = (LAT >= 16) ? r0b_cs_kp2      : kp2;
-	wire [4:0]  rs_c2      = (LAT >= 16) ? r0b_cs_rs       : rs;
-	wire [31:0] spec_res0c = (LAT >= 16) ? r0b_cs_spec_res : spec_res0b;
+	wire [47:0] p0c        = (LAT >= 16) ? r0b_cs_p         : p0b;
+	wire [23:0] mc0c       = (LAT >= 16) ? r0b_cs_mc        : mc0b;
+	wire [9:0]  zc0c_v     = (LAT >= 16) ? r0b_cs_zc_v      : {10{zc0b}};
+	wire [9:0]  kbig_cv    = (LAT >= 16) ? r0b_cs_kbig_v    : {10{kbig}};
+	wire [9:0]  kright_cv  = (LAT >= 16) ? r0b_cs_kright_v  : {10{kright}};
+	wire        zc0c_adj   = (LAT >= 16) ? r0b_cs_zc_adj    : zc0b;
+	wire        zc0c_same  = (LAT >= 16) ? r0b_cs_zc_same   : zc0b;
+	wire        kbig_adj   = (LAT >= 16) ? r0b_cs_kbig_adj  : kbig;
+	wire        kleft_sh   = (LAT >= 16) ? r0b_cs_kleft_sh  : kleft;
+	wire        kleft_amt  = (LAT >= 16) ? r0b_cs_kleft_amt : kleft;
+	wire [9:0]  kleft_cw_v = (LAT >= 16) ? r0b_cs_kleft_cw_v : {10{kleft}};
+	wire        sp0c       = (LAT >= 16) ? r0b_cs_sp        : sp0b;
+	wire        sc0c       = (LAT >= 16) ? r0b_cs_sc        : sc0b;
+	wire        rdn0c      = (LAT >= 16) ? r0b_cs_rdn       : rdn0b;
+	wire        spec_hit0c = (LAT >= 16) ? r0b_cs_spec_hit  : spec_hit0b;
+	wire [2:0]  rm0c       = (LAT >= 16) ? r0b_cs_rm        : rm0b;
+	wire [11:0] ab0c       = (LAT >= 16) ? r0b_cs_ab        : ab0b;
+	wire [11:0] kadj_c2    = (LAT >= 16) ? r0b_cs_kadj      : kadj;
+	wire [11:0] kp2_c2     = (LAT >= 16) ? r0b_cs_kp2       : kp2;
+	wire [4:0]  rs_c2      = (LAT >= 16) ? r0b_cs_rs        : rs;
+	wire [31:0] spec_res0c = (LAT >= 16) ? r0b_cs_spec_res  : spec_res0b;
 
 	wire [76:0] cs;
-	am_shift #(.W(77), .SW(7)) u_cs (.a({53'd0, mc0c}), .amt(kleft_c ? kp2_c2[6:0] : {2'd0, rs_c2}), .left(kleft_c),
+	am_shift #(.W(77), .SW(7)) u_cs (.a({53'd0, mc0c}), .amt(kleft_amt ? kp2_c2[6:0] : {2'd0, rs_c2}), .left(kleft_sh),
 		.arith(1'b0), .y(cs));
 	/* the sticky bit: the bits of mc0c below rs_c2 */
 	wire [23:0] cmk;
 	am_shift #(.W(24), .SW(5), .DIR(2)) u_cmk (.a(24'hFFFFFF), .amt(rs_c2), .left(1'b1), .arith(1'b0), .y(cmk));
 	wire cst = |(mc0c & ~cmk);
-	wire [11:0] adj = !zc0c && kbig_c ? kadj_c2 : 12'd0;
-	wire [76:0] pw = !zc0c && kbig_c ? {76'd0, 1'b1} : {27'd0, p0c, 2'b00};
-	wire [76:0] cw = zc0c ? 77'd0 : kbig_c ? {2'b00, mc0c, 51'd0} : kleft_c ? cs : kright_c ? {cs[76:1], cs[0] | cst} : 77'd1;
+	wire [11:0] adj = !zc0c_adj && kbig_adj ? kadj_c2 : 12'd0;
+	wire [76:0] pw_norm = {27'd0, p0c, 2'b00};
+	wire [76:0] cw_big  = {2'b00, mc0c, 51'd0};
+	wire [76:0] pw, cw;
+	assign pw[0] = (!zc0c_v[0] && kbig_cv[0]) ? 1'b1 : pw_norm[0];
+	assign pw[7:1] = (!zc0c_v[0] && kbig_cv[0]) ? 7'd0 : pw_norm[7:1];
+	assign cw[0] = zc0c_v[0] ? 1'b0 : kbig_cv[0] ? cw_big[0] : kleft_cw_v[0] ? cs[0] : kright_cv[0] ? (cs[0] | cst) : 1'b1;
+	assign cw[7:1] = zc0c_v[0] ? 7'd0 : kbig_cv[0] ? cw_big[7:1] : (kleft_cw_v[0] || kright_cv[0]) ? cs[7:1] : 7'd0;
+	genvar g0c;
+	generate
+		for (g0c = 1; g0c < 9; g0c = g0c + 1) begin : g_cw_sl
+			assign pw[g0c*8 +: 8] = (!zc0c_v[g0c] && kbig_cv[g0c]) ? 8'd0 : pw_norm[g0c*8 +: 8];
+			assign cw[g0c*8 +: 8] = zc0c_v[g0c] ? 8'd0 : kbig_cv[g0c] ? cw_big[g0c*8 +: 8] :
+				(kleft_cw_v[g0c] || kright_cv[g0c]) ? cs[g0c*8 +: 8] : 8'd0;
+		end
+	endgenerate
+	assign pw[76:72] = (!zc0c_v[9] && kbig_cv[9]) ? 5'd0 : pw_norm[76:72];
+	assign cw[76:72] = zc0c_v[9] ? 5'd0 : kbig_cv[9] ? cw_big[76:72] :
+		(kleft_cw_v[9] || kright_cv[9]) ? cs[76:72] : 5'd0;
 	/* the sum: pw + cw, pw - cw or cw - pw (the larger first) */
-	wire same = zc0c || sp0c == sc0c;
+	wire same = zc0c_same || sp0c == sc0c;
 
 	/* --- Stage 0 -> Stage 1 Pipeline Register (LAT >= 2) --- */
 	reg [76:0] r0_pw;
@@ -281,32 +322,46 @@ module am_fp_fma_p #(
 	assign pge_gt_c[9] = s0_pw[76:72] >  s0_cw[76:72];
 	assign pge_eq_c[9] = s0_pw[76:72] == s0_cw[76:72];
 
+	wire pge_gt_0_1 = pge_gt_c[1] || (pge_eq_c[1] && pge_gt_c[0]);
+	wire pge_eq_0_1 = pge_eq_c[1] && pge_eq_c[0];
+	wire pge_g2_c = pge_gt_c[9] || (pge_eq_c[9] && pge_gt_c[8]);
+	wire pge_e2_c = pge_eq_c[9] && pge_eq_c[8];
+	wire pge_g1_c = pge_gt_c[7] || (pge_eq_c[7] && (pge_gt_c[6] || (pge_eq_c[6] && (pge_gt_c[5] || (pge_eq_c[5] && pge_gt_c[4])))));
+	wire pge_e1_c = &pge_eq_c[7:4];
+	wire pge_g0_c = pge_gt_c[3] || (pge_eq_c[3] && (pge_gt_c[2] || (pge_eq_c[2] && (pge_gt_0_1 || pge_eq_0_1))));
+	wire s0_pge_c = pge_g2_c || (pge_e2_c && (pge_g1_c || (pge_e1_c && pge_g0_c)));
+
 	/* --- Stage 1a0 -> Stage 1a1 Pipeline Register (LAT >= 13) --- */
-	reg [9:0]  r0b_gt, r0b_eq;
+	(* keep = "true" *) reg [12:0] r0b_pge_v, r0b_same_v;
+	reg        r0b_pge_sr, r0b_same_sr;
 	reg [76:0] r0b_pw, r0b_cw;
-	reg        r0b_same, r0b_sp, r0b_sc, r0b_rdn, r0b_spec_hit;
+	reg        r0b_sp, r0b_sc, r0b_rdn, r0b_spec_hit;
 	reg [11:0] r0b_ab, r0b_adj;
 	reg [2:0]  r0b_rm;
 	reg [31:0] r0b_spec_res;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r0b_gt <= 10'd0; r0b_eq <= 10'd0; r0b_pw <= 77'd0; r0b_cw <= 77'd0;
-			r0b_same <= 1'b0; r0b_sp <= 1'b0; r0b_sc <= 1'b0; r0b_rdn <= 1'b0;
+			r0b_pge_v <= 13'd0; r0b_same_v <= 13'd0; r0b_pge_sr <= 1'b0; r0b_same_sr <= 1'b0;
+			r0b_pw <= 77'd0; r0b_cw <= 77'd0;
+			r0b_sp <= 1'b0; r0b_sc <= 1'b0; r0b_rdn <= 1'b0;
 			r0b_spec_hit <= 1'b0; r0b_ab <= 12'd0; r0b_adj <= 12'd0; r0b_rm <= 3'd0;
 			r0b_spec_res <= 32'd0;
 		end else if (en) begin
-			r0b_gt <= pge_gt_c; r0b_eq <= pge_eq_c; r0b_pw <= s0_pw; r0b_cw <= s0_cw;
-			r0b_same <= s0_same; r0b_sp <= s0_sp; r0b_sc <= s0_sc; r0b_rdn <= s0_rdn;
+			r0b_pge_v <= {13{s0_pge_c}}; r0b_same_v <= {13{s0_same}};
+			r0b_pge_sr <= s0_pge_c; r0b_same_sr <= s0_same;
+			r0b_pw <= s0_pw; r0b_cw <= s0_cw;
+			r0b_sp <= s0_sp; r0b_sc <= s0_sc; r0b_rdn <= s0_rdn;
 			r0b_spec_hit <= s0_spec_hit; r0b_ab <= s0_ab; r0b_adj <= s0_adj; r0b_rm <= s0_rm;
 			r0b_spec_res <= s0_spec_res;
 		end
 	end
 
-	wire [9:0]  pge_gt_w     = (LAT >= 13) ? r0b_gt       : pge_gt_c;
-	wire [9:0]  pge_eq_w     = (LAT >= 13) ? r0b_eq       : pge_eq_c;
+	wire [12:0] s0_pge_v     = (LAT >= 13) ? r0b_pge_v    : {13{s0_pge_c}};
+	wire [12:0] s0b_same_v   = (LAT >= 13) ? r0b_same_v   : {13{s0_same}};
+	wire        s0_pge_sr    = (LAT >= 13) ? r0b_pge_sr   : s0_pge_c;
+	wire        s0b_same_sr  = (LAT >= 13) ? r0b_same_sr  : s0_same;
 	wire [76:0] s0b_pw       = (LAT >= 13) ? r0b_pw       : s0_pw;
 	wire [76:0] s0b_cw       = (LAT >= 13) ? r0b_cw       : s0_cw;
-	wire        s0b_same     = (LAT >= 13) ? r0b_same     : s0_same;
 	wire        s0b_sp       = (LAT >= 13) ? r0b_sp       : s0_sp;
 	wire        s0b_sc       = (LAT >= 13) ? r0b_sc       : s0_sc;
 	wire [11:0] s0b_ab       = (LAT >= 13) ? r0b_ab       : s0_ab;
@@ -316,17 +371,24 @@ module am_fp_fma_p #(
 	wire        s0b_spec_hit = (LAT >= 13) ? r0b_spec_hit : s0_spec_hit;
 	wire [31:0] s0b_spec_res = (LAT >= 13) ? r0b_spec_res : s0_spec_res;
 
-	wire pge_g2 = pge_gt_w[9] || (pge_eq_w[9] && pge_gt_w[8]);
-	wire pge_e2 = pge_eq_w[9] && pge_eq_w[8];
-	wire pge_g1 = pge_gt_w[7] || (pge_eq_w[7] && (pge_gt_w[6] || (pge_eq_w[6] && (pge_gt_w[5] || (pge_eq_w[5] && pge_gt_w[4])))));
-	wire pge_e1 = &pge_eq_w[7:4];
-	wire pge_g0 = pge_gt_w[3] || (pge_eq_w[3] && (pge_gt_w[2] || (pge_eq_w[2] && (pge_gt_w[1] || (pge_eq_w[1] && (pge_gt_w[0] || pge_eq_w[0]))))));
-	wire        s0_pge      = pge_g2 || (pge_e2 && (pge_g1 || (pge_e1 && pge_g0)));
-	wire [76:0] s0_op_a     = s0b_same || s0_pge ? s0b_pw : s0b_cw;
-	wire [76:0] s0_op_b     = s0b_same || s0_pge ? s0b_cw : s0b_pw;
-	wire        s0_op_sub   = !s0b_same;
-	wire [76:0] s0_op_bx    = s0_op_sub ? ~s0_op_b : s0_op_b;
-	wire        s0_sr       = s0b_same || s0_pge ? s0b_sp : s0b_sc;
+	wire [76:0] s0_op_a, s0_op_bx;
+	wire        s0_op_sub = !s0b_same_sr;
+	genvar gs0;
+	generate
+		for (gs0 = 0; gs0 < 12; gs0 = gs0 + 1) begin : g_s0_op
+			wire       sel_pw_s = s0b_same_v[gs0] || s0_pge_v[gs0];
+			wire       sub_s    = !s0b_same_v[gs0];
+			wire [5:0] b_s      = sel_pw_s ? s0b_cw[gs0*6 +: 6] : s0b_pw[gs0*6 +: 6];
+			assign s0_op_a[gs0*6 +: 6]  = sel_pw_s ? s0b_pw[gs0*6 +: 6] : s0b_cw[gs0*6 +: 6];
+			assign s0_op_bx[gs0*6 +: 6] = sub_s ? ~b_s : b_s;
+		end
+	endgenerate
+	wire       sel_pw_top = s0b_same_v[12] || s0_pge_v[12];
+	wire       sub_top    = !s0b_same_v[12];
+	wire [4:0] b_top      = sel_pw_top ? s0b_cw[76:72] : s0b_pw[76:72];
+	assign s0_op_a[76:72]  = sel_pw_top ? s0b_pw[76:72] : s0b_cw[76:72];
+	assign s0_op_bx[76:72] = sub_top ? ~b_top : b_top;
+	wire        s0_sr       = s0b_same_sr || s0_pge_sr ? s0b_sp : s0b_sc;
 
 	/* --- Stage 1a -> Stage 1b Pipeline Register (LAT >= 8) --- */
 	reg [76:0] r0c_op_a, r0c_op_bx;
@@ -686,18 +748,18 @@ module am_fp_fma_p #(
 			wire s3_m_carry_w = (&s2_m) && s3_up_w;
 			wire s3_lsb_w = s2_m[0] | ((s2_rm == 3'd5 || s2_rm == 3'd6) && (s2_g || s2_st));
 
-			reg        r3a_up, r3a_m_carry, r3a_sr, r3a_rdn, r3a_spec_hit, r3a_sum_nz;
+			reg        r3a_up, r3a_m_carry_lo, r3a_m_carry_hi, r3a_sr, r3a_rdn, r3a_spec_hit, r3a_sum_nz;
 			reg [23:0] r3a_m_in;
 			reg [11:0] r3a_er;
 			reg [2:0]  r3a_rm;
 			reg [31:0] r3a_spec_res;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
-					r3a_up <= 1'b0; r3a_m_carry <= 1'b0; r3a_sr <= 1'b0; r3a_rdn <= 1'b0;
+					r3a_up <= 1'b0; r3a_m_carry_lo <= 1'b0; r3a_m_carry_hi <= 1'b0; r3a_sr <= 1'b0; r3a_rdn <= 1'b0;
 					r3a_spec_hit <= 1'b0; r3a_sum_nz <= 1'b0; r3a_m_in <= 24'd0;
 					r3a_er <= 12'd0; r3a_rm <= 3'd0; r3a_spec_res <= 32'd0;
 				end else if (en) begin
-					r3a_up <= s3_up_w; r3a_m_carry <= s3_m_carry_w; r3a_sr <= s2_sr;
+					r3a_up <= s3_up_w; r3a_m_carry_lo <= s3_m_carry_w; r3a_m_carry_hi <= s3_m_carry_w; r3a_sr <= s2_sr;
 					r3a_rdn <= s2_rdn; r3a_spec_hit <= s2_spec_hit; r3a_sum_nz <= s2_sum_nz;
 					r3a_m_in <= {s2_m[23:1], s3_lsb_w}; r3a_er <= s2_er; r3a_rm <= s2_rm;
 					r3a_spec_res <= s2_spec_res;
@@ -708,39 +770,66 @@ module am_fp_fma_p #(
 			wire signed [11:0] er_3;
 			wire [1:0] rnd3_co;
 			am_add #(.W(25)) u_mr3 (.a({1'b0, r3a_m_in}), .b(25'd0), .ci(r3a_up), .s(mr0_3), .co(rnd3_co[0]));
-			am_add #(.W(12)) u_er3 (.a(r3a_er), .b(12'd0), .ci(r3a_m_carry), .s(er_3), .co(rnd3_co[1]));
-			wire [24:0] mr_3_w = r3a_m_carry ? {1'b0, 1'b1, 23'd0} : mr0_3;
+			am_add #(.W(12)) u_er3 (.a(r3a_er), .b(12'd0), .ci(r3a_m_carry_hi), .s(er_3), .co(rnd3_co[1]));
+			wire [24:0] mr_3_w;
+			assign mr_3_w[11:0]  = r3a_m_carry_lo ? 12'd0 : mr0_3[11:0];
+			assign mr_3_w[24:12] = r3a_m_carry_hi ? {1'b0, 1'b1, 11'd0} : mr0_3[24:12];
+			wire er3_ovf_0 = !r3a_er[11] && ((r3a_er[10:8] != 3'd0) || (&r3a_er[7:0]));
+			wire er3_ovf_1 = !r3a_er[11] && ((r3a_er[10:8] != 3'd0) || (&r3a_er[7:1]));
+			wire er3_ovf_w = r3a_m_carry_hi ? er3_ovf_1 : er3_ovf_0;
+			wire er3_udf_0 = r3a_er[11] || (r3a_er[10:0] == 11'd0);
+			wire er3_udf_1 = r3a_er[11];
+			wire er3_udf_w = r3a_m_carry_hi ? er3_udf_1 : er3_udf_0;
+			wire rnd3_max_w = (r3a_rm == 3'd1 || r3a_rm == 3'd5 || r3a_rm == 3'd6 ||
+				(r3a_rm == 3'd2 && !r3a_sr) || (r3a_rm == 3'd3 && r3a_sr));
 
-			reg [22:0]        r3b_mr;
-			reg signed [11:0] r3b_er;
-			reg               r3b_sr, r3b_rdn, r3b_spec_hit, r3b_sum_nz;
-			reg [2:0]         r3b_rm;
-			reg [31:0]        r3b_spec_res;
+			reg [22:0] r3b_mr;
+			reg [7:0]  r3b_er8;
+			(* keep = "true" *) reg [3:0] r3b_ovf_v, r3b_udf_v, r3b_sr_v, r3b_rdn_v, r3b_spec_hit_v, r3b_sum_nz_v, r3b_rnd_max_v;
+			reg [31:0] r3b_spec_res;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
-					r3b_mr <= 23'd0; r3b_er <= 12'sd0; r3b_sr <= 1'b0; r3b_rdn <= 1'b0;
-					r3b_spec_hit <= 1'b0; r3b_sum_nz <= 1'b0; r3b_rm <= 3'd0; r3b_spec_res <= 32'd0;
+					r3b_mr <= 23'd0; r3b_er8 <= 8'd0;
+					r3b_ovf_v <= 4'd0; r3b_udf_v <= 4'd0; r3b_sr_v <= 4'd0; r3b_rdn_v <= 4'd0;
+					r3b_spec_hit_v <= 4'd0; r3b_sum_nz_v <= 4'd0; r3b_rnd_max_v <= 4'd0;
+					r3b_spec_res <= 32'd0;
 				end else if (en) begin
-					r3b_mr <= mr_3_w[22:0]; r3b_er <= er_3; r3b_sr <= r3a_sr; r3b_rdn <= r3a_rdn;
-					r3b_spec_hit <= r3a_spec_hit; r3b_sum_nz <= r3a_sum_nz; r3b_rm <= r3a_rm;
+					r3b_mr <= mr_3_w[22:0]; r3b_er8 <= er_3[7:0];
+					r3b_ovf_v <= {4{er3_ovf_w}}; r3b_udf_v <= {4{er3_udf_w}};
+					r3b_sr_v <= {4{r3a_sr}}; r3b_rdn_v <= {4{r3a_rdn}};
+					r3b_spec_hit_v <= {4{r3a_spec_hit}}; r3b_sum_nz_v <= {4{r3a_sum_nz}};
+					r3b_rnd_max_v <= {4{rnd3_max_w}};
 					r3b_spec_res <= r3a_spec_res;
 				end
 			end
 
-			wire [22:0]        s3b_mr       = (LAT >= 15) ? r3b_mr       : mr_3_w[22:0];
-			wire signed [11:0] s3b_er       = (LAT >= 15) ? r3b_er       : er_3;
-			wire               s3b_sr       = (LAT >= 15) ? r3b_sr       : r3a_sr;
-			wire               s3b_rdn      = (LAT >= 15) ? r3b_rdn      : r3a_rdn;
-			wire               s3b_spec_hit = (LAT >= 15) ? r3b_spec_hit : r3a_spec_hit;
-			wire               s3b_sum_nz   = (LAT >= 15) ? r3b_sum_nz   : r3a_sum_nz;
-			wire [2:0]         s3b_rm       = (LAT >= 15) ? r3b_rm       : r3a_rm;
-			wire [31:0]        s3b_spec_res = (LAT >= 15) ? r3b_spec_res : r3a_spec_res;
+			wire [22:0] s3b_mr         = (LAT >= 15) ? r3b_mr         : mr_3_w[22:0];
+			wire [7:0]  s3b_er8        = (LAT >= 15) ? r3b_er8        : er_3[7:0];
+			wire [3:0]  s3b_ovf_v      = (LAT >= 15) ? r3b_ovf_v      : {4{er3_ovf_w}};
+			wire [3:0]  s3b_udf_v      = (LAT >= 15) ? r3b_udf_v      : {4{er3_udf_w}};
+			wire [3:0]  s3b_sr_v       = (LAT >= 15) ? r3b_sr_v       : {4{r3a_sr}};
+			wire [3:0]  s3b_rdn_v      = (LAT >= 15) ? r3b_rdn_v      : {4{r3a_rdn}};
+			wire [3:0]  s3b_spec_hit_v = (LAT >= 15) ? r3b_spec_hit_v : {4{r3a_spec_hit}};
+			wire [3:0]  s3b_sum_nz_v   = (LAT >= 15) ? r3b_sum_nz_v   : {4{r3a_sum_nz}};
+			wire [3:0]  s3b_rnd_max_v  = (LAT >= 15) ? r3b_rnd_max_v  : {4{rnd3_max_w}};
+			wire [31:0] s3b_spec_res   = (LAT >= 15) ? r3b_spec_res   : r3a_spec_res;
 
-			wire [31:0] rnd_3 = s3b_er >= 12'sd255 ?
-				(s3b_rm == 3'd1 || s3b_rm == 3'd5 || s3b_rm == 3'd6 || (s3b_rm == 3'd2 && !s3b_sr) || (s3b_rm == 3'd3 && s3b_sr) ?
-					{s3b_sr, 8'hFE, 23'h7FFFFF} : {s3b_sr, 8'hFF, 23'd0}) :
-				s3b_er <= 12'sd0 ? {s3b_sr, 31'd0} : {s3b_sr, s3b_er[7:0], s3b_mr};
-			wire [31:0] res_3 = s3b_spec_hit ? s3b_spec_res : (!s3b_sum_nz ? {s3b_rdn, 31'd0} : rnd_3);
+			wire [31:0] rnd_3;
+			assign rnd_3[31:24] = s3b_ovf_v[3] ? {s3b_sr_v[3], s3b_rnd_max_v[3] ? 7'h7F : 7'h7F} :
+				s3b_udf_v[3] ? {s3b_sr_v[3], 7'd0} : {s3b_sr_v[3], s3b_er8[7:1]};
+			assign rnd_3[23:16] = s3b_ovf_v[2] ? (s3b_rnd_max_v[2] ? 8'h7F : 8'h80) :
+				s3b_udf_v[2] ? 8'd0 : {s3b_er8[0], s3b_mr[22:16]};
+			assign rnd_3[15:8]  = s3b_ovf_v[1] ? {8{s3b_rnd_max_v[1]}} :
+				s3b_udf_v[1] ? 8'd0 : s3b_mr[15:8];
+			assign rnd_3[7:0]   = s3b_ovf_v[0] ? {8{s3b_rnd_max_v[0]}} :
+				s3b_udf_v[0] ? 8'd0 : s3b_mr[7:0];
+
+			wire [31:0] res_3;
+			assign res_3[31:24] = s3b_spec_hit_v[3] ? s3b_spec_res[31:24] : (!s3b_sum_nz_v[3] ? {s3b_rdn_v[3], 7'd0} : rnd_3[31:24]);
+			assign res_3[23:16] = s3b_spec_hit_v[2] ? s3b_spec_res[23:16] : (!s3b_sum_nz_v[2] ? 8'd0 : rnd_3[23:16]);
+			assign res_3[15:8]  = s3b_spec_hit_v[1] ? s3b_spec_res[15:8]  : (!s3b_sum_nz_v[1] ? 8'd0 : rnd_3[15:8]);
+			assign res_3[7:0]   = s3b_spec_hit_v[0] ? s3b_spec_res[7:0]   : (!s3b_sum_nz_v[0] ? 8'd0 : rnd_3[7:0]);
+			wire unused_rnd3_hi = &{1'b0, er_3[11:8]};
 
 			if (LAT >= 12) begin : g_out_reg
 				reg [31:0] r3_out;
@@ -754,7 +843,7 @@ module am_fp_fma_p #(
 			end else begin : g_out_comb
 				assign r = res_3;
 			end
-			wire unused_rnd3 = &{1'b0, rnd3_co, mr_3_w[24:23]};
+			wire unused_rnd3 = &{1'b0, rnd3_co, mr_3_w[24:23], unused_rnd3_hi};
 		end else begin : g_rnd_comb
 			wire [31:0] rnd;
 			am_fp_rnd #(.LAT(0)) u_rnd (.s(s2_sr), .e(s2_er), .m(s2_m), .g(s2_g), .st(s2_st), .rm(s2_rm), .r(rnd));

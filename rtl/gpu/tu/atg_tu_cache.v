@@ -75,7 +75,7 @@ module atg_tu_cache #(
 	localparam WW = LINE_SHIFT - 2;	/* word in the line */
 
 	localparam [3:0] IDLE          = 4'd0,
-	                 LANE_CHECK    = 4'd1,
+	                 IDLE_CAP      = 4'd1,
 	                 MREQ          = 4'd2,
 	                 MWAIT         = 4'd3,
 	                 MW_WRITE      = 4'd4,
@@ -85,7 +85,8 @@ module atg_tu_cache #(
 	                 OUT           = 4'd8,
 	                 LANE_TAG_RD   = 4'd9,
 	                 LANE_CMP      = 4'd10,
-	                 LANE_TAG_WAIT = 4'd11;
+	                 LANE_TAG_WAIT = 4'd11,
+	                 LANE_CHECK    = 4'd12;
 
 	localparam RAW_AW = IW + 2;
 	localparam NS     = LB / 64;
@@ -158,11 +159,12 @@ module atg_tu_cache #(
 	(* extract_reset = "no", ram_style = "registers" *) reg [WAYS-1:0] vld [0:NSETS-1];
 	(* extract_reset = "no", ram_style = "registers" *) reg [2:0] plru [0:NSETS-1];
 
-	(* keep = "true", max_fanout = 12 *) reg [11:0] st;
+	(* keep = "true", max_fanout = 12 *) reg [12:0] st;
+	reg st_idle_prep_r;
+	(* keep = "true", dont_touch = "true" *) reg ta_ready_r;
 	(* keep = "true", max_fanout = 12 *) reg tc_valid_r;
 	(* keep = "true" *) reg req_valid_r;
-	(* keep = "true", max_fanout = 12 *) reg [1:0] lane;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] lane_hi;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] lane;
 	reg drop;
 	(* keep = "true", extract_reset = "no" *) reg [ADDR_W-LINE_SHIFT-1:0] mline;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [IW-1:0] mline_set_v0, mline_set_v1, mline_set_v2, mline_set_v3;
@@ -396,11 +398,11 @@ module atg_tu_cache #(
 	endfunction
 
 	wire [1:0] nxt_lane = {lane[1] ^ lane[0], ~lane[0]};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] no_more_lanes_q;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] no_more_lanes_q;
 	wire no_more_next = (lane == 2'd0) ? (tc_mask[3:2] == 2'b00) :
 	                    (lane == 2'd1) ? !tc_mask[3] : 1'b1;
 
-	assign ta_ready = st[IDLE];
+	assign ta_ready = ta_ready_r;
 	assign tc_valid = tc_valid_r;
 	assign req_valid = req_valid_r;
 	assign req_write = 1'b0;
@@ -443,7 +445,17 @@ module atg_tu_cache #(
 			assign s3_vld4_cur = s3_vld4_q[0];
 		end
 	endgenerate
-	wire [1:0] fill_way = get_victim(mline_vld_cur, mline_plru_cur);
+	/* Flat 2-level SOP victim & PLRU update (<= 7 FO4) */
+	wire mv0 = mline_vld_cur[0], mv1 = mline_vld_cur[1], mv2 = mline_vld_cur[2], mv3 = mline_vld_cur[3];
+	wire mp0 = mline_plru_cur[0], mp1 = mline_plru_cur[1], mp2 = mline_plru_cur[2];
+	wire fill_way_1 = mv0 && mv1 && (!mv2 || !mv3 || mp0);
+	wire fill_way_0 = (mv0 && !mv1) || (mv0 && mv1 && mv2 && (!mv3 || (!mp0 && mp1) || (mp0 && mp2)));
+	wire [1:0] fill_way = {fill_way_1, fill_way_0};
+	wire [2:0] mw_plru_next = {
+		(!mv0 || !mv1) ? mp2 : (!mv2 ? 1'b1 : (!mv3 ? 1'b0 : (!mp0 ? mp2 : !mp2))),
+		(!mv0) ? 1'b1 : (!mv1 ? 1'b0 : ((!mv2 || !mv3 || mp0) ? mp1 : !mp1)),
+		!fill_way_1
+	};
 	wire [RAW_AW-1:0] b_waddr = {mline_set, fill_way};
 
 	/* Tag BRAMs: 4 slots x 4 ways (Clean single-cycle memory: 0 LUTs on ADDR and DOUT) */
@@ -509,176 +521,57 @@ module atg_tu_cache #(
 	end
 	endgenerate
 
-	/* Fanout-decoupled slice enables for wide registers */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_idle_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] cur_idle_ff;
-	wire ta_vld_b0, ta_vld_b1, ta_vld_b2, ta_vld_b3, ta_vld_b4, ta_vld_b5;
-	wire tc_rdy_b0, tc_rdy_b1, tc_rdy_b2, tc_rdy_b3, tc_rdy_b4;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb0 (.I0(ta_valid), .O(ta_vld_b0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb1 (.I0(ta_valid), .O(ta_vld_b1));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb2 (.I0(ta_valid), .O(ta_vld_b2));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb3 (.I0(ta_valid), .O(ta_vld_b3));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb4 (.I0(ta_valid), .O(ta_vld_b4));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvb5 (.I0(ta_valid), .O(ta_vld_b5));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trb0 (.I0(tc_ready), .O(tc_rdy_b0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trb1 (.I0(tc_ready), .O(tc_rdy_b1));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trb2 (.I0(tc_ready), .O(tc_rdy_b2));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trb3 (.I0(tc_ready), .O(tc_rdy_b3));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trb4 (.I0(tc_ready), .O(tc_rdy_b4));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign ta_vld_b0 = ta_valid;
-	assign ta_vld_b1 = ta_valid;
-	assign ta_vld_b2 = ta_valid;
-	assign ta_vld_b3 = ta_valid;
-	assign ta_vld_b4 = ta_valid;
-	assign ta_vld_b5 = ta_valid;
-	assign tc_rdy_b0 = tc_ready;
-	assign tc_rdy_b1 = tc_ready;
-	assign tc_rdy_b2 = tc_ready;
-	assign tc_rdy_b3 = tc_ready;
-	assign tc_rdy_b4 = tc_ready;
-`else
-	assign ta_vld_b0 = ta_valid;
-	assign ta_vld_b1 = ta_valid;
-	assign ta_vld_b2 = ta_valid;
-	assign ta_vld_b3 = ta_valid;
-	assign ta_vld_b4 = ta_valid;
-	assign ta_vld_b5 = ta_valid;
-	assign tc_rdy_b0 = tc_ready;
-	assign tc_rdy_b1 = tc_ready;
-	assign tc_rdy_b2 = tc_ready;
-	assign tc_rdy_b3 = tc_ready;
-	assign tc_rdy_b4 = tc_ready;
-`endif
-	(* keep = "true" *) wire [1:0] cur_idle_clr_ce = {st_is_idle_g[10] && ta_vld_b3, st_is_idle_g[11] && ta_vld_b3};
-	(* keep = "true" *) wire [31:0] ta_vld_g   = {{8{ta_vld_b3}}, {8{ta_vld_b2}}, {8{ta_vld_b1}}, {8{ta_vld_b0}}};
-	(* keep = "true" *) wire [7:0]  tex_clr_g  = {
-		st_is_idle_g[7] && ta_vld_g[7], st_is_idle_g[6] && ta_vld_g[6],
-		st_is_idle_g[5] && ta_vld_g[5], st_is_idle_g[4] && ta_vld_g[4],
-		st_is_idle_g[3] && ta_vld_g[3], st_is_idle_g[2] && ta_vld_g[2],
-		st_is_idle_g[1] && ta_vld_g[1], st_is_idle_g[0] && ta_vld_g[0]
-	};
-	(* keep = "true" *) wire [7:0]  tex_we_g;
-	(* keep = "true" *) wire [63:0] idle_ce_a;
-	(* dont_touch = "true" *) wire [7:0]  idle_ce_wts;
-	(* dont_touch = "true" *) wire [15:0] idle_ce_val;
-	(* dont_touch = "true" *) wire [15:0] idle_meta_ce;
-	(* keep = "true" *) wire [63:0] tex_clr_s;
-	(* keep = "true" *) wire [63:0] tex_we_s;
-	wire [3:0]  cur_step_g;
-	(* keep = "true" *) wire [19:0] cur_ce_s;
-	(* keep = "true" *) wire [19:0] cur_idle_s;
-	(* dont_touch = "true" *) wire [1:0]  nxt_lane_s [0:23];
+	/* Fanout-decoupled registered enables (dont_touch prevents opt_merge) */
+	(* keep = "true", dont_touch = "true" *) reg [3:0]        inv_l1_r;
+	(* keep = "true", dont_touch = "true" *) reg [NGRPS-1:0]  inv_l2_r;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]        inv_ctl_r;
+	(* keep = "true", dont_touch = "true" *) reg [13:0]       idle_prep_l1_r;
+	(* keep = "true", dont_touch = "true" *) reg [63:0]       st_cap_a_r;
+	(* keep = "true", dont_touch = "true" *) reg [63:0]       st_cap_clr_r;
+	(* keep = "true", dont_touch = "true" *) reg [63:0]       tex_we_r;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]        st_cap_wts_r;
+	(* keep = "true", dont_touch = "true" *) reg [15:0]       st_cap_val_r;
+	(* keep = "true", dont_touch = "true" *) reg [21:0]       st_cap_meta_r;
+	(* keep = "true", dont_touch = "true" *) reg [19:0]       st_cap_cur_r;
+	(* keep = "true", dont_touch = "true" *) reg [13:0]       st_mwait_r;
+	(* keep = "true", dont_touch = "true" *) reg [19:0]       cur_step_rd_r, cur_step_ex_r, cur_step_msk_r;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]        nxt_lane_r [0:23];
+	(* keep = "true", dont_touch = "true" *) reg [11:0]       mreq_ce_r;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]        rd_lane_lfetch_r;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]        st_lfetch_r;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  lchk_en;
+	(* keep = "true" *) wire [19:0] cur_ce_s;
+	(* keep = "true" *) wire [19:0] cur_step_g;
+
+	(* keep = "true", dont_touch = "true" *) reg [2:0]  lchk_en;
 	(* dont_touch = "true" *) wire [3:0]  lfetch_en = {4{st[LANE_WAIT]}};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] lchk_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  lwait_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2*REPS-1:0] lfetch_ce_rd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [REPS-1:0]   lfetch_ce_grp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0]       lfetch_ce_f;
-	(* dont_touch = "true" *) wire [5:0]  mreq_ce     = {6{st[MREQ]}};
-	(* dont_touch = "true" *) wire        mwait_ok_st = st[MWAIT] && rsp_valid && !rsp_error;
-	(* dont_touch = "true" *) wire        mwait_ok_we0 = st[MWAIT] && rsp_valid && !rsp_error;
-	(* dont_touch = "true" *) wire        mwait_ok_we1 = st[MWAIT] && rsp_valid && !rsp_error;
-	(* dont_touch = "true" *) wire        mwait_ok_we2 = st[MWAIT] && rsp_valid && !rsp_error;
+	(* keep = "true", dont_touch = "true" *) reg [28:0] lchk_ce;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  lwait_ce;
+	(* keep = "true", dont_touch = "true" *) reg [2*REPS-1:0] lfetch_ce_rd;
+	(* keep = "true", dont_touch = "true" *) reg [REPS-1:0]   lfetch_ce_grp;
+	(* keep = "true", dont_touch = "true" *) reg [11:0]       lfetch_ce_f;
+	wire        rsp_ok_w     = rsp_valid && !rsp_error;
+	(* dont_touch = "true" *) wire        mwait_ok_st  = st_mwait_r[0]  && rsp_ok_w;
+	(* dont_touch = "true" *) wire        mwait_ok_we0 = st_mwait_r[1]  && rsp_ok_w;
+	(* dont_touch = "true" *) wire        mwait_ok_we1 = st_mwait_r[2]  && rsp_ok_w;
+	(* dont_touch = "true" *) wire        mwait_ok_we2 = st_mwait_r[11] && rsp_ok_w;
+	(* dont_touch = "true" *) wire        mwait_ok_drp = st_mwait_r[12] && rsp_ok_w;
+	(* dont_touch = "true" *) wire        mwait_ok_pls = st_mwait_r[13] && rsp_ok_w;
 	(* dont_touch = "true" *) wire [REPS-1:0] mwait_ok_w;
 	(* dont_touch = "true" *) wire [REPS-1:0] mwait_ok_g;
 	(* dont_touch = "true" *) wire        mwait_err_a = st[MWAIT] && rsp_valid && rsp_error;
 	(* dont_touch = "true" *) wire        mwait_err_b = st[MWAIT] && rsp_valid && rsp_error;
 
-	wire [NGRPS+6:0] inv_b;
 	(* dont_touch = "true" *) wire [3:0] ce_lw_vld4 = {4{st[LANE_TAG_RD] && cur_mask}};
 	genvar gi;
 	generate
 	for (gi = 0; gi < REPS; gi = gi + 1) begin : g_mwait_ok
-		assign mwait_ok_w[gi] = st[MWAIT] && rsp_valid && !rsp_error;
-		assign mwait_ok_g[gi] = st[MWAIT] && rsp_valid && !rsp_error;
+		assign mwait_ok_w[gi] = st_mwait_r[3 + gi] && rsp_ok_w;
+		assign mwait_ok_g[gi] = st_mwait_r[7 + gi] && rsp_ok_w;
 	end
-	for (gi = 0; gi < 8; gi = gi + 1) begin : g_slice_8
-		assign idle_ce_wts[gi] = st_is_idle_g[8] && ta_vld_g[8];
-		assign tex_we_g[gi]    = st[LANE_EXTRACT] && (rd_lane == gi[2:1]);
-	end
-	for (gi = 0; gi < 16; gi = gi + 1) begin : g_slice_16v
-		assign idle_ce_val[gi] = st_is_idle_g[12 + (gi >> 2)] && ta_vld_g[12 + (gi >> 2)];
-	end
-	for (gi = 0; gi < 16; gi = gi + 1) begin : g_idle_meta
-		assign idle_meta_ce[gi] = st_is_idle_g[16 + gi] && ta_vld_g[16 + gi];
-	end
-	for (gi = 0; gi < 64; gi = gi + 1) begin : g_slice_64
-		assign idle_ce_a[gi] = st_is_idle_g[gi / 16] && ta_vld_g[gi / 16];
-		assign tex_clr_s[gi] = tex_clr_g[gi / 8];
-		assign tex_we_s[gi]  = tex_we_g[gi / 8];
-	end
-	for (gi = 0; gi < 4; gi = gi + 1) begin : g_step_4
-`ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
-		LUT4 #(.INIT(16'h4454)) u_cur_step (
-			.I0(no_more_lanes_q[3 + gi]),
-			.I1(st[LANE_EXTRACT]),
-			.I2(st[LANE_TAG_RD]),
-			.I3(cur_mask),
-			.O(cur_step_g[gi])
-		);
-`elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
-		LUT4 #(.INIT(16'h4454)) u_cur_step (
-			.I0(no_more_lanes_q[3 + gi]),
-			.I1(st[LANE_EXTRACT]),
-			.I2(st[LANE_TAG_RD]),
-			.I3(cur_mask),
-			.O(cur_step_g[gi])
-		);
-`else
-		assign cur_step_g[gi] = !no_more_lanes_q[3 + gi] && (st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask));
-`endif
-	end
-	for (gi = 0; gi < 20; gi = gi + 1) begin : g_slice_20
-`ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
-		LUT2 #(.INIT(4'b1000)) u_cur_idle (
-			.I0(cur_idle_ff[gi]),
-			.I1((gi < 10) ? ta_vld_b4 : ta_vld_b5),
-			.O(cur_idle_s[gi])
-		);
-		(* keep = "true", dont_touch = "true" *)
-		LUT2 #(.INIT(4'b1110)) u_cur_ce (
-			.I0(cur_idle_s[gi]),
-			.I1(cur_step_g[gi / 5]),
-			.O(cur_ce_s[gi])
-		);
-`elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
-		LUT2 #(.INIT(4'b1000)) u_cur_idle (
-			.I0(cur_idle_ff[gi]),
-			.I1((gi < 10) ? ta_vld_b4 : ta_vld_b5),
-			.O(cur_idle_s[gi])
-		);
-		(* keep = "true", dont_touch = "true" *)
-		LUT2 #(.INIT(4'b1110)) u_cur_ce (
-			.I0(cur_idle_s[gi]),
-			.I1(cur_step_g[gi / 5]),
-			.O(cur_ce_s[gi])
-		);
-`else
-		assign cur_idle_s[gi] = cur_idle_ff[gi] && ((gi < 10) ? ta_vld_b4 : ta_vld_b5);
-		assign cur_ce_s[gi]   = cur_idle_s[gi] || cur_step_g[gi / 5];
-`endif
-		assign nxt_lane_s[gi] = {lane[1] ^ lane[0], ~lane[0]};
-	end
-	for (gi = 0; gi < 4; gi = gi + 1) begin : g_nl_hi
-		assign nxt_lane_s[20 + gi] = {lane_hi[1] ^ lane_hi[0], ~lane_hi[0]};
-	end
-	for (gi = 0; gi < NGRPS + 7; gi = gi + 1) begin : g_inv_buf
-`ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
-		LUT1 #(.INIT(2'b10)) u_ibuf (.I0(inv), .O(inv_b[gi]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-		assign inv_b[gi] = inv;
-`else
-		assign inv_b[gi] = inv;
-`endif
+	for (gi = 0; gi < 20; gi = gi + 1) begin : g_cur_ce
+		assign cur_step_g[gi] = !no_more_lanes_q[4 + gi] && (cur_step_ex_r[gi] || (cur_step_rd_r[gi] && !cur_step_msk_r[gi]));
+		assign cur_ce_s[gi]   = st_cap_cur_r[gi] || cur_step_g[gi];
 	end
 	endgenerate
 
@@ -701,41 +594,41 @@ module atg_tu_cache #(
 
 		/* Slice-enabled wide input capture registers (fanout <= 8..16 per enable) */
 		for (j = 0; j < 64; j = j + 1) begin
-			if (idle_ce_a[j])
+			if (st_cap_a_r[j])
 				ta_addr_q[j*8 +: 8] <= ta_addr[j*8 +: 8];
 		end
 		for (j = 0; j < 8; j = j + 1) begin
-			if (idle_ce_wts[j])
+			if (st_cap_wts_r[j])
 				tc_wts[j*16 +: 16]   <= ta_wts[j*16 +: 16];
-			if (idle_ce_val[j*2 + 0])
+			if (st_cap_val_r[j*2 + 0])
 				tc_value[j*16 + 0 +: 8] <= ta_value[j*16 + 0 +: 8];
-			if (idle_ce_val[j*2 + 1])
+			if (st_cap_val_r[j*2 + 1])
 				tc_value[j*16 + 8 +: 8] <= ta_value[j*16 + 8 +: 8];
 		end
 		for (j = 0; j < 64; j = j + 1) begin
-			if (tex_clr_s[j])
+			if (st_cap_clr_r[j])
 				tc_texels[j*8 +: 8] <= 8'd0;
-			else if (tex_we_s[j])
+			else if (tex_we_r[j])
 				tc_texels[j*8 +: 8] <= tex_masked[j[3:2]][{j[1:0], 3'b000} +: 8];
 		end
 
-		if (idle_meta_ce[0]) tc_bord <= ta_bord;
-		if (idle_meta_ce[1]) begin
+		if (st_cap_meta_r[0]) tc_bord <= ta_bord;
+		if (st_cap_meta_r[1]) begin
 			for (j = 0; j < 8; j = j + 1)
 				tc_lo[{1'b0, j[2:0], 1'b0} +: 2] <= ta_addr[{1'b0, j[2:0], 5'b00000} +: 2];
 		end
-		if (idle_meta_ce[2]) begin
+		if (st_cap_meta_r[2]) begin
 			for (j = 8; j < 16; j = j + 1)
 				tc_lo[{j[3:0], 1'b0} +: 2] <= ta_addr[{j[3:0], 5'b00000} +: 2];
 		end
-		if (idle_meta_ce[3]) tc_tag <= ta_tag;
-		if (idle_meta_ce[4]) tc_ctl[7:0]   <= {ta_ctl[7:3], ta_ctl2_b[1], ta_ctl[1:0]};
-		if (idle_meta_ce[5]) tc_ctl[15:8]  <= ta_ctl[15:8];
-		if (idle_meta_ce[6]) tc_ctl[23:16] <= ta_ctl[23:16];
-		if (idle_meta_ce[7]) tc_ctl[31:24] <= ta_ctl[31:24];
-		if (idle_meta_ce[10]) tc_ctl[39:32] <= ta_ctl[39:32];
-		if (idle_meta_ce[11]) tc_ctl[47:40] <= ta_ctl[47:40];
-		if (idle_meta_ce[12]) begin
+		if (st_cap_meta_r[3]) tc_tag <= ta_tag;
+		if (st_cap_meta_r[4]) tc_ctl[7:0]   <= {ta_ctl[7:3], ta_ctl2_b[1], ta_ctl[1:0]};
+		if (st_cap_meta_r[5]) tc_ctl[15:8]  <= ta_ctl[15:8];
+		if (st_cap_meta_r[6]) tc_ctl[23:16] <= ta_ctl[23:16];
+		if (st_cap_meta_r[7]) tc_ctl[31:24] <= ta_ctl[31:24];
+		if (st_cap_meta_r[10]) tc_ctl[39:32] <= ta_ctl[39:32];
+		if (st_cap_meta_r[11]) tc_ctl[47:40] <= ta_ctl[47:40];
+		if (st_cap_meta_r[13]) begin
 			tc_ctl[49:48] <= ta_ctl[49:48];
 			tc_mask       <= ta_mask;
 			tc_last       <= ta_last;
@@ -858,49 +751,49 @@ module atg_tu_cache #(
 		end
 
 		if (cur_ce_s[0])
-			cur_a0[5:0] <= cur_idle_s[0] ? ta_addr[5:0] : ta_addr_q[{nxt_lane_s[0], 2'b00, 5'd0} +: 6];
+			cur_a0[5:0] <= st_cap_cur_r[0] ? ta_addr[5:0] : ta_addr_q[{nxt_lane_r[0], 2'b00, 5'd0} +: 6];
 		if (cur_ce_s[1])
-			cur_a0[7:6] <= cur_idle_s[1] ? ta_addr[7:6] : ta_addr_q[{nxt_lane_s[1], 2'b00, 5'd6} +: 2];
+			cur_a0[7:6] <= st_cap_cur_r[1] ? ta_addr[7:6] : ta_addr_q[{nxt_lane_r[1], 2'b00, 5'd6} +: 2];
 		if (cur_ce_s[5])
-			cur_a1[5:0] <= cur_idle_s[5] ? ta_addr[37:32] : ta_addr_q[{nxt_lane_s[5], 2'b01, 5'd0} +: 6];
+			cur_a1[5:0] <= st_cap_cur_r[5] ? ta_addr[37:32] : ta_addr_q[{nxt_lane_r[5], 2'b01, 5'd0} +: 6];
 		if (cur_ce_s[6])
-			cur_a1[7:6] <= cur_idle_s[6] ? ta_addr[39:38] : ta_addr_q[{nxt_lane_s[6], 2'b01, 5'd6} +: 2];
+			cur_a1[7:6] <= st_cap_cur_r[6] ? ta_addr[39:38] : ta_addr_q[{nxt_lane_r[6], 2'b01, 5'd6} +: 2];
 		if (cur_ce_s[10])
-			cur_a2[5:0] <= cur_idle_s[10] ? ta_addr[69:64] : ta_addr_q[{nxt_lane_s[10], 2'b10, 5'd0} +: 6];
+			cur_a2[5:0] <= st_cap_cur_r[10] ? ta_addr[69:64] : ta_addr_q[{nxt_lane_r[10], 2'b10, 5'd0} +: 6];
 		if (cur_ce_s[11])
-			cur_a2[7:6] <= cur_idle_s[11] ? ta_addr[71:70] : ta_addr_q[{nxt_lane_s[11], 2'b10, 5'd6} +: 2];
+			cur_a2[7:6] <= st_cap_cur_r[11] ? ta_addr[71:70] : ta_addr_q[{nxt_lane_r[11], 2'b10, 5'd6} +: 2];
 		if (cur_ce_s[15])
-			cur_a3[5:0] <= cur_idle_s[15] ? ta_addr[101:96] : ta_addr_q[{nxt_lane_s[15], 2'b11, 5'd0} +: 6];
+			cur_a3[5:0] <= st_cap_cur_r[15] ? ta_addr[101:96] : ta_addr_q[{nxt_lane_r[15], 2'b11, 5'd0} +: 6];
 		if (cur_ce_s[16])
-			cur_a3[7:6] <= cur_idle_s[16] ? ta_addr[103:102] : ta_addr_q[{nxt_lane_s[16], 2'b11, 5'd6} +: 2];
+			cur_a3[7:6] <= st_cap_cur_r[16] ? ta_addr[103:102] : ta_addr_q[{nxt_lane_r[16], 2'b11, 5'd6} +: 2];
 		for (j = 1; j < 3; j = j + 1) begin
 			if (cur_ce_s[1 + j])
-				cur_a0[j*8 +: 8] <= cur_idle_s[1 + j] ? ta_addr[0  + j*8 +: 8] : ta_addr_q[{nxt_lane_s[1 + j], 2'b00, j[1:0], 3'b000} +: 8];
+				cur_a0[j*8 +: 8] <= st_cap_cur_r[1 + j] ? ta_addr[0  + j*8 +: 8] : ta_addr_q[{nxt_lane_r[1 + j], 2'b00, j[1:0], 3'b000} +: 8];
 
 			if (cur_ce_s[6 + j])
-				cur_a1[j*8 +: 8] <= cur_idle_s[6 + j] ? ta_addr[32 + j*8 +: 8] : ta_addr_q[{nxt_lane_s[6 + j], 2'b01, j[1:0], 3'b000} +: 8];
+				cur_a1[j*8 +: 8] <= st_cap_cur_r[6 + j] ? ta_addr[32 + j*8 +: 8] : ta_addr_q[{nxt_lane_r[6 + j], 2'b01, j[1:0], 3'b000} +: 8];
 
 			if (cur_ce_s[11 + j])
-				cur_a2[j*8 +: 8] <= cur_idle_s[11 + j] ? ta_addr[64 + j*8 +: 8] : ta_addr_q[{nxt_lane_s[11 + j], 2'b10, j[1:0], 3'b000} +: 8];
+				cur_a2[j*8 +: 8] <= st_cap_cur_r[11 + j] ? ta_addr[64 + j*8 +: 8] : ta_addr_q[{nxt_lane_r[11 + j], 2'b10, j[1:0], 3'b000} +: 8];
 
 			if (cur_ce_s[16 + j])
-				cur_a3[j*8 +: 8] <= cur_idle_s[16 + j] ? ta_addr[96 + j*8 +: 8] : ta_addr_q[{nxt_lane_s[16 + j], 2'b11, j[1:0], 3'b000} +: 8];
+				cur_a3[j*8 +: 8] <= st_cap_cur_r[16 + j] ? ta_addr[96 + j*8 +: 8] : ta_addr_q[{nxt_lane_r[16 + j], 2'b11, j[1:0], 3'b000} +: 8];
 		end
 		if (cur_ce_s[4]) begin
-			cur_a0[27:24] <= cur_idle_s[4] ? ta_addr[27:24] : ta_addr_q[{nxt_lane_s[4],  2'b00, 5'd24} +: 4];
-			cur_a0[31:28] <= cur_idle_s[4] ? ta_addr[31:28] : ta_addr_q[{nxt_lane_s[20], 2'b00, 5'd28} +: 4];
+			cur_a0[27:24] <= st_cap_cur_r[4] ? ta_addr[27:24] : ta_addr_q[{nxt_lane_r[4],  2'b00, 5'd24} +: 4];
+			cur_a0[31:28] <= st_cap_cur_r[4] ? ta_addr[31:28] : ta_addr_q[{nxt_lane_r[20], 2'b00, 5'd28} +: 4];
 		end
 		if (cur_ce_s[9]) begin
-			cur_a1[27:24] <= cur_idle_s[9] ? ta_addr[59:56] : ta_addr_q[{nxt_lane_s[9],  2'b01, 5'd24} +: 4];
-			cur_a1[31:28] <= cur_idle_s[9] ? ta_addr[63:60] : ta_addr_q[{nxt_lane_s[21], 2'b01, 5'd28} +: 4];
+			cur_a1[27:24] <= st_cap_cur_r[9] ? ta_addr[59:56] : ta_addr_q[{nxt_lane_r[9],  2'b01, 5'd24} +: 4];
+			cur_a1[31:28] <= st_cap_cur_r[9] ? ta_addr[63:60] : ta_addr_q[{nxt_lane_r[21], 2'b01, 5'd28} +: 4];
 		end
 		if (cur_ce_s[14]) begin
-			cur_a2[27:24] <= cur_idle_s[14] ? ta_addr[91:88] : ta_addr_q[{nxt_lane_s[14], 2'b10, 5'd24} +: 4];
-			cur_a2[31:28] <= cur_idle_s[14] ? ta_addr[95:92] : ta_addr_q[{nxt_lane_s[22], 2'b10, 5'd28} +: 4];
+			cur_a2[27:24] <= st_cap_cur_r[14] ? ta_addr[91:88] : ta_addr_q[{nxt_lane_r[14], 2'b10, 5'd24} +: 4];
+			cur_a2[31:28] <= st_cap_cur_r[14] ? ta_addr[95:92] : ta_addr_q[{nxt_lane_r[22], 2'b10, 5'd28} +: 4];
 		end
 		if (cur_ce_s[19]) begin
-			cur_a3[27:24] <= cur_idle_s[19] ? ta_addr[123:120] : ta_addr_q[{nxt_lane_s[19], 2'b11, 5'd24} +: 4];
-			cur_a3[31:28] <= cur_idle_s[19] ? ta_addr[127:124] : ta_addr_q[{nxt_lane_s[23], 2'b11, 5'd28} +: 4];
+			cur_a3[27:24] <= st_cap_cur_r[19] ? ta_addr[123:120] : ta_addr_q[{nxt_lane_r[19], 2'b11, 5'd24} +: 4];
+			cur_a3[31:28] <= st_cap_cur_r[19] ? ta_addr[127:124] : ta_addr_q[{nxt_lane_r[23], 2'b11, 5'd28} +: 4];
 		end
 
 		if (lwait_ce[0]) begin
@@ -1012,52 +905,67 @@ module atg_tu_cache #(
 			if (lchk_ce[18 + 2*j]) f_braw_q[j][31:16] <= f_braw_q[0][31:16];
 		end
 
-		if (mreq_ce[0]) begin
-			mline_set_q     <= mline_set;
-			mline_set_s01_q <= mline_set;
-			fill_way_q      <= fill_way;
-		end
-		if (mreq_ce[1]) begin
-			mline_set_s23_q <= mline_set;
-			mw_plru_pre     <= update_plru(mline_plru_cur, fill_way);
+		if (mreq_ce_r[0])  mline_set_q     <= mline_set;
+		if (mreq_ce_r[1])  mline_set_s01_q <= mline_set;
+		if (mreq_ce_r[2])  fill_way_q      <= fill_way;
+		if (mreq_ce_r[3])  mline_set_s23_q <= mline_set;
+		if (mreq_ce_r[4])  mw_plru_pre     <= mw_plru_next;
+		if (mreq_ce_r[5]) begin
 			err_match_q[0]  <= (a0[ADDR_W-1:LINE_SHIFT] == mline);
 			err_match_q[1]  <= (a1[ADDR_W-1:LINE_SHIFT] == mline);
 			err_match_q[2]  <= (a2[ADDR_W-1:LINE_SHIFT] == mline);
 			err_match_q[3]  <= (a3[ADDR_W-1:LINE_SHIFT] == mline);
 		end
-		if (mreq_ce[2]) mline_tag_s01_q <= mline[ADDR_W-LINE_SHIFT-1 -: TW];
-		if (mreq_ce[3]) mline_tag_s23_q <= mline[ADDR_W-LINE_SHIFT-1 -: TW];
-		if (mreq_ce[4]) begin
-			b0_waddr_q <= b_waddr;
-			b1_waddr_q <= b_waddr;
-		end
-		if (mreq_ce[5]) begin
-			b2_waddr_q <= b_waddr;
-			b3_waddr_q <= b_waddr;
-		end
+		if (mreq_ce_r[6])  mline_tag_s01_q <= mline[ADDR_W-LINE_SHIFT-1 -: TW];
+		if (mreq_ce_r[7])  mline_tag_s23_q <= mline[ADDR_W-LINE_SHIFT-1 -: TW];
+		if (mreq_ce_r[8])  b0_waddr_q <= b_waddr;
+		if (mreq_ce_r[9])  b1_waddr_q <= b_waddr;
+		if (mreq_ce_r[10]) b2_waddr_q <= b_waddr;
+		if (mreq_ce_r[11]) b3_waddr_q <= b_waddr;
 
 		for (j = 0; j < REPS; j = j + 1) begin
 			if (mwait_ok_w[j]) begin
 				mw_vld_set_oh[j]     <= dec2to4(mline_set_q[1:0]);
 				mw_plru_set_oh[j]    <= dec2to4(mline_set_q[1:0]);
 				mw_way_oh[j]         <= dec2to4(fill_way_q);
-				drop_q_rep[j*4 +: 4] <= {4{drop || inv_b[NGRPS+1]}};
-				mw_plru_new[j]       <= mw_plru_pre;
 			end
+			if (mwait_ok_drp)
+				drop_q_rep[j*4 +: 4] <= {4{drop || inv_ctl_r[6] || inv}};
+			if (mwait_ok_pls)
+				mw_plru_new[j]       <= mw_plru_pre;
 		end
 	end
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			st <= 12'd1 << IDLE;
+			st <= 13'd1 << IDLE;
+			st_idle_prep_r <= 1'b0;
+			ta_ready_r     <= 1'b0;
+			inv_l1_r       <= 4'd0;
+			inv_l2_r       <= {NGRPS{1'b0}};
+			inv_ctl_r      <= 8'd0;
+			idle_prep_l1_r <= 14'd0;
+			st_cap_a_r     <= 64'd0;
+			st_cap_clr_r   <= 64'd0;
+			tex_we_r       <= 64'd0;
+			st_cap_wts_r   <= 8'd0;
+			st_cap_val_r   <= 16'd0;
+			st_cap_meta_r  <= 22'd0;
+			st_cap_cur_r   <= 20'd0;
+			st_mwait_r     <= 14'd0;
+			cur_step_rd_r  <= 20'd0;
+			cur_step_ex_r  <= 20'd0;
+			cur_step_msk_r <= 20'd0;
+			mreq_ce_r      <= 12'd0;
+			rd_lane_lfetch_r <= 4'd0;
+			st_lfetch_r    <= 4'd0;
+			for (j = 0; j < 24; j = j + 1)
+				nxt_lane_r[j] <= 2'd0;
 			tc_valid_r <= 1'b0;
-			st_is_idle_g <= 32'hFFFFFFFF;
-			cur_idle_ff <= 20'hFFFFF;
 			req_valid_r <= 1'b0;
 			lane <= 2'd0;
-			lane_hi <= 2'd0;
 			cur_mask <= 1'b0;
-			no_more_lanes_q <= 7'd0;
+			no_more_lanes_q <= 24'd0;
 			drop <= 1'b0;
 			slot_err <= 4'd0;
 			lchk_en <= 3'd0;
@@ -1115,7 +1023,10 @@ module atg_tu_cache #(
 			lfetch_ce_rd  <= {(2*REPS){lfetch_en[0]}};
 			lfetch_ce_grp <= {REPS{lfetch_en[1]}};
 			lfetch_ce_f   <= {{3{lfetch_en[3]}}, {3{lfetch_en[2]}}, {3{lfetch_en[1]}}, {3{lfetch_en[0]}}};
+			inv_l1_r  <= {4{inv}};
+			inv_ctl_r <= {8{inv}};
 			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
+				inv_l2_r[g_idx] <= inv_l1_r[g_idx >> 2];
 				lex_plru_grp_en0[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
 				lex_plru_grp_en1[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en1_w && (rd_set1_grp == g_idx[GRP_W-1:0]);
 				lex_plru_grp_en2[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en2_w && (rd_set2_grp == g_idx[GRP_W-1:0]);
@@ -1123,7 +1034,7 @@ module atg_tu_cache #(
 				mw_vld_grp_en[g_idx]    <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
 				mw_plru_grp_en[g_idx]   <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
 				for (k_idx = 0; k_idx < 4; k_idx = k_idx + 1) begin
-					if (inv_b[g_idx])
+					if (inv_l2_r[g_idx])
 						vld[g_idx*4 + k_idx] <= {WAYS{1'b0}};
 					else if (mw_vld_grp_en[g_idx] && mw_vld_set_oh[g_idx >> 2][k_idx]) begin
 						for (w_idx = 0; w_idx < WAYS; w_idx = w_idx + 1) begin
@@ -1134,81 +1045,126 @@ module atg_tu_cache #(
 				end
 			end
 
-			/* Flat parallel one-hot FSM transitions (<= 3 LUTs, no priority mux chain) */
-			st[IDLE]          <= (st[IDLE] && !idle_meta_ce[9]) || (st[OUT] && tc_rdy_b0);
-			st[1]             <= 1'b0;
+			/* Flat parallel one-hot FSM transitions with 2-cycle IDLE_PREP -> IDLE_CAP handshake */
+			st[IDLE]          <= (st[IDLE] && !ta_valid) || (st[OUT] && tc_ready);
+			st_idle_prep_r    <= st[IDLE] && ta_valid;
+			idle_prep_l1_r    <= {14{st[IDLE] && ta_valid}};
+			st[IDLE_CAP]      <= st_idle_prep_r;
+			ta_ready_r        <= st_idle_prep_r;
+			st_cap_a_r        <= {{16{idle_prep_l1_r[3]}}, {16{idle_prep_l1_r[2]}}, {16{idle_prep_l1_r[1]}}, {16{idle_prep_l1_r[0]}}};
+			st_cap_clr_r      <= {{16{idle_prep_l1_r[7]}}, {16{idle_prep_l1_r[6]}}, {16{idle_prep_l1_r[5]}}, {16{idle_prep_l1_r[4]}}};
+			st_cap_wts_r      <= {8{idle_prep_l1_r[8]}};
+			st_cap_val_r      <= {16{idle_prep_l1_r[9]}};
+			st_cap_meta_r     <= {{8{idle_prep_l1_r[13]}}, {14{idle_prep_l1_r[10]}}};
+			st_cap_cur_r      <= {{4{idle_prep_l1_r[12]}}, {16{idle_prep_l1_r[11]}}};
+
 			st[MREQ]          <= (st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready);
+			mreq_ce_r         <= {12{(st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready)}};
 			st[MWAIT]         <= (st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st);
+			st_mwait_r        <= {14{(st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st)}};
 			st[MW_WRITE]      <= mwait_ok_st;
 			st[LANE_WAIT]     <= st[LANE_CHECK] && !any_miss;
 			st[LANE_FETCH]    <= st[LANE_WAIT];
+			st_lfetch_r       <= {4{st[LANE_WAIT]}};
+			rd_lane_lfetch_r  <= {2{rd_lane}};
 			st[LANE_EXTRACT]  <= st[LANE_FETCH];
-			st[OUT]           <= (st[IDLE] && idle_meta_ce[9] && ta_ctl2_b[0]) ||
+			tex_we_r          <= {
+				{16{st_lfetch_r[3] && (rd_lane_lfetch_r[3:2] == 2'd3)}},
+				{16{st_lfetch_r[2] && (rd_lane_lfetch_r[3:2] == 2'd2)}},
+				{16{st_lfetch_r[1] && (rd_lane_lfetch_r[1:0] == 2'd1)}},
+				{16{st_lfetch_r[0] && (rd_lane_lfetch_r[1:0] == 2'd0)}}
+			};
+			st[OUT]           <= (st[IDLE_CAP] && ta_ctl2_b[0]) ||
 			                     (st[LANE_TAG_RD] && !cur_mask && no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && no_more_lanes_q[2]) ||
-			                     (st[OUT] && !tc_rdy_b0);
-			st[LANE_TAG_RD]   <= (st[IDLE] && idle_meta_ce[9] && !ta_ctl2_b[0]) ||
+			                     (st[OUT] && !tc_ready);
+			st[LANE_TAG_RD]   <= (st[IDLE_CAP] && !ta_ctl2_b[0]) ||
 			                     (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && !no_more_lanes_q[2]) ||
 			                     mwait_err_b || st[MW_WRITE];
+			cur_step_rd_r     <= {20{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
+			cur_step_ex_r     <= {20{st[LANE_FETCH]}};
+			cur_step_msk_r    <= {20{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
 			st[LANE_CMP]      <= st[LANE_TAG_WAIT];
 			st[LANE_CHECK]    <= st[LANE_CMP];
 			st[LANE_TAG_WAIT] <= st[LANE_TAG_RD] && cur_mask;
-			tc_valid_r        <= (st[IDLE] && idle_meta_ce[9] && ta_ctl2_b[0]) ||
+			tc_valid_r        <= (st[IDLE_CAP] && ta_ctl2_b[0]) ||
 			                     (st[LANE_TAG_RD] && !cur_mask && no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && no_more_lanes_q[2]) ||
-			                     (st[OUT] && !tc_rdy_b0);
+			                     (st[OUT] && !tc_ready);
 
-			if (st[IDLE] || st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]))
+			if (st_cap_meta_r[14]) begin
+				slot_err <= 4'd0;
+			end else if (st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[3]))
 				slot_err <= 4'd0;
 			else if (mwait_err_a)
 				slot_err <= slot_err | err_match_q;
 
-			if (st[IDLE] && idle_meta_ce[15]) begin
+			if (st_cap_meta_r[9]) begin
 				lane <= 2'd0;
-				lane_hi <= 2'd0;
 				cur_mask <= ta_mask[0];
-				no_more_lanes_q <= {7{ta_mask[3:1] == 3'b000}};
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
 				lane <= nxt_lane;
-				lane_hi <= nxt_lane;
 				cur_mask <= tc_mask[nxt_lane];
-				no_more_lanes_q <= {7{no_more_next}};
 			end
 
-			if (st[IDLE] && idle_meta_ce[13])
-				st_is_idle_g[15:0] <= 16'd0;
-			else if (st[OUT] && tc_rdy_b1)
-				st_is_idle_g[15:0] <= 16'hFFFF;
+			if (st_cap_meta_r[15]) begin
+				for (j = 0; j < 6; j = j + 1)
+					nxt_lane_r[j] <= 2'd1;
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				for (j = 0; j < 6; j = j + 1)
+					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+			end
 
-			if (st[IDLE] && idle_meta_ce[14])
-				st_is_idle_g[31:16] <= 16'd0;
-			else if (st[OUT] && tc_rdy_b2)
-				st_is_idle_g[31:16] <= 16'hFFFF;
+			if (st_cap_meta_r[16]) begin
+				for (j = 6; j < 12; j = j + 1)
+					nxt_lane_r[j] <= 2'd1;
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				for (j = 6; j < 12; j = j + 1)
+					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+			end
 
-			if (st[IDLE] && cur_idle_clr_ce[0])
-				cur_idle_ff[9:0] <= 10'd0;
-			else if (st[OUT] && tc_rdy_b3)
-				cur_idle_ff[9:0] <= 10'h3FF;
+			if (st_cap_meta_r[17]) begin
+				for (j = 12; j < 18; j = j + 1)
+					nxt_lane_r[j] <= 2'd1;
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				for (j = 12; j < 18; j = j + 1)
+					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+			end
 
-			if (st[IDLE] && cur_idle_clr_ce[1])
-				cur_idle_ff[19:10] <= 10'd0;
-			else if (st[OUT] && tc_rdy_b4)
-				cur_idle_ff[19:10] <= 10'h3FF;
+			if (st_cap_meta_r[18]) begin
+				for (j = 18; j < 24; j = j + 1)
+					nxt_lane_r[j] <= 2'd1;
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				for (j = 18; j < 24; j = j + 1)
+					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+			end
+
+			if (st_cap_meta_r[19]) begin
+				no_more_lanes_q[11:0] <= {12{ta_mask[3:1] == 3'b000}};
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				no_more_lanes_q[11:0] <= {12{no_more_next}};
+			end
+
+			if (st_cap_meta_r[20]) begin
+				no_more_lanes_q[23:12] <= {12{ta_mask[3:1] == 3'b000}};
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+				no_more_lanes_q[23:12] <= {12{no_more_next}};
+			end
 
 			if (st[LANE_TAG_WAIT]) begin
-				s0_vld_q <= inv_b[NGRPS+0] ? {WAYS{1'b0}} : s0_vld4_cur;
-				s1_vld_q <= inv_b[NGRPS+1] ? {WAYS{1'b0}} : s1_vld4_cur;
-				s2_vld_q <= inv_b[NGRPS+2] ? {WAYS{1'b0}} : s2_vld4_cur;
-				s3_vld_q <= inv_b[NGRPS+3] ? {WAYS{1'b0}} : s3_vld4_cur;
+				s0_vld_q <= (inv_ctl_r[0] || inv) ? {WAYS{1'b0}} : s0_vld4_cur;
+				s1_vld_q <= (inv_ctl_r[1] || inv) ? {WAYS{1'b0}} : s1_vld4_cur;
+				s2_vld_q <= (inv_ctl_r[2] || inv) ? {WAYS{1'b0}} : s2_vld4_cur;
+				s3_vld_q <= (inv_ctl_r[3] || inv) ? {WAYS{1'b0}} : s3_vld4_cur;
 			end
 
 			if (st[LANE_CMP]) begin
 				for (j = 0; j < WAYS; j = j + 1) begin
-					s0_hit_w_q[j] <= !inv_b[NGRPS+4] && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
-					s1_hit_w_q[j] <= !inv_b[NGRPS+4] && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
-					s2_hit_w_q[j] <= !inv_b[NGRPS+4] && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
-					s3_hit_w_q[j] <= !inv_b[NGRPS+4] && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
+					s0_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
+					s1_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
+					s2_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
+					s3_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
 				end
 				s0_need_q <= use_slot[0] && !border0 && !slot_err[0];
 				s1_need_q <= use_slot[1] && !border1 && !slot_err[1];
@@ -1217,7 +1173,7 @@ module atg_tu_cache #(
 			end
 
 			if (st[LANE_CHECK] && any_miss) begin
-				drop <= inv_b[NGRPS+1];
+				drop <= inv_ctl_r[6] || inv;
 				req_valid_r <= 1'b1;
 			end else if (st[MREQ] && req_ready) begin
 				req_valid_r <= 1'b0;
@@ -1247,19 +1203,19 @@ module atg_tu_cache #(
 				tag_we_s23_q <= {WAYS{1'b0}};
 			end
 
-			if (inv_b[NGRPS+0]) s0_vld_q <= {WAYS{1'b0}};
-			if (inv_b[NGRPS+1]) s1_vld_q <= {WAYS{1'b0}};
-			if (inv_b[NGRPS+2]) s2_vld_q <= {WAYS{1'b0}};
-			if (inv_b[NGRPS+3]) s3_vld_q <= {WAYS{1'b0}};
-			if (inv_b[NGRPS+4]) begin
+			if (inv_ctl_r[0]) s0_vld_q <= {WAYS{1'b0}};
+			if (inv_ctl_r[1]) s1_vld_q <= {WAYS{1'b0}};
+			if (inv_ctl_r[2]) s2_vld_q <= {WAYS{1'b0}};
+			if (inv_ctl_r[3]) s3_vld_q <= {WAYS{1'b0}};
+			if (inv_ctl_r[4]) begin
 				s0_hit_w_q <= {WAYS{1'b0}};
 				s1_hit_w_q <= {WAYS{1'b0}};
 			end
-			if (inv_b[NGRPS+6]) begin
+			if (inv_ctl_r[5]) begin
 				s2_hit_w_q <= {WAYS{1'b0}};
 				s3_hit_w_q <= {WAYS{1'b0}};
 			end
-			if (inv_b[NGRPS+5])
+			if (inv_ctl_r[6] || inv)
 				drop <= 1'b1;
 		end
 	end
@@ -1313,19 +1269,19 @@ module atg_tu_cache #(
 	always @(posedge clk) begin
 		if (ce_lw_vld4[0]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s0_vld4_q[g_idx] <= inv_b[NGRPS+0] ? {WAYS{1'b0}} : vld[vld4_s0_idx[g_idx]];
+				s0_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s0_idx[g_idx]];
 		end
 		if (ce_lw_vld4[1]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s1_vld4_q[g_idx] <= inv_b[NGRPS+1] ? {WAYS{1'b0}} : vld[vld4_s1_idx[g_idx]];
+				s1_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s1_idx[g_idx]];
 		end
 		if (ce_lw_vld4[2]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s2_vld4_q[g_idx] <= inv_b[NGRPS+2] ? {WAYS{1'b0}} : vld[vld4_s2_idx[g_idx]];
+				s2_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s2_idx[g_idx]];
 		end
 		if (ce_lw_vld4[3]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s3_vld4_q[g_idx] <= inv_b[NGRPS+3] ? {WAYS{1'b0}} : vld[vld4_s3_idx[g_idx]];
+				s3_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s3_idx[g_idx]];
 		end
 		if (st[LANE_CHECK] && any_miss) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1) begin
@@ -1342,21 +1298,26 @@ module atg_tu_cache #(
 
 	/* Datapath border and unpack control registers: free-running without reset */
 	always @(posedge clk) begin
-		if (st[IDLE] && idle_meta_ce[8]) begin
+		if (st_cap_meta_r[8]) begin
 			cur_bord0 <= ta_bord[0];
 			cur_bord1 <= ta_bord[1];
+		end else if (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[1]) begin
+			cur_bord0 <= tc_bord[{nxt_lane_r[0], 2'b00}];
+			cur_bord1 <= tc_bord[{nxt_lane_r[0], 2'b01}];
+		end else if (st[LANE_EXTRACT] && !no_more_lanes_q[1]) begin
+			cur_bord0 <= tc_bord[{nxt_lane_r[0], 2'b00}];
+			cur_bord1 <= tc_bord[{nxt_lane_r[0], 2'b01}];
+		end
+
+		if (st_cap_meta_r[21]) begin
 			cur_bord2 <= ta_bord[2];
 			cur_bord3 <= ta_bord[3];
 		end else if (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[1]) begin
-			cur_bord0 <= tc_bord[{nxt_lane, 2'b00}];
-			cur_bord1 <= tc_bord[{nxt_lane, 2'b01}];
-			cur_bord2 <= tc_bord[{nxt_lane, 2'b10}];
-			cur_bord3 <= tc_bord[{nxt_lane, 2'b11}];
+			cur_bord2 <= tc_bord[{nxt_lane_r[0], 2'b10}];
+			cur_bord3 <= tc_bord[{nxt_lane_r[0], 2'b11}];
 		end else if (st[LANE_EXTRACT] && !no_more_lanes_q[1]) begin
-			cur_bord0 <= tc_bord[{nxt_lane, 2'b00}];
-			cur_bord1 <= tc_bord[{nxt_lane, 2'b01}];
-			cur_bord2 <= tc_bord[{nxt_lane, 2'b10}];
-			cur_bord3 <= tc_bord[{nxt_lane, 2'b11}];
+			cur_bord2 <= tc_bord[{nxt_lane_r[0], 2'b10}];
+			cur_bord3 <= tc_bord[{nxt_lane_r[0], 2'b11}];
 		end
 
 		if (st[LANE_TAG_RD] && cur_mask) begin
@@ -1371,7 +1332,7 @@ module atg_tu_cache #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag,
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, st_cap_meta_r[12],
 	                   miss_slot, a0[ADDR_W-1:LINE_SHIFT], lsl, (NBANKS != 0)};
 endmodule
 

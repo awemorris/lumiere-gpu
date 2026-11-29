@@ -93,6 +93,7 @@ module atg_cpu #(
 	wire [7:0] fw_curr_state;
 	/* Core. */
 	wire fw_core_rst_n, core_run, core_stopped, core_irq;
+	wire [4:0] fw_core_run_rep;
 	wire core_fault;
 	wire [31:0] core_fault_pc;
 	wire i_en;
@@ -106,6 +107,8 @@ module atg_cpu #(
 	wire [31:0] m_addr, m_wdata, m_rdata;
 	/* Window sub-bus. */
 	wire [31:0] dma_rdata, fw_rdata;
+	wire [35:0] win_sb_idx_rep;
+	wire [31:0] win_sb_wdata_fw;
 	wire [5:0] pkt_slot;
 	/* Image load and DMA memory port. */
 	wire ld_start, ld_imem, ld_done, ld_error;
@@ -117,8 +120,13 @@ module atg_cpu #(
 
 	wire core_rst = rst_n && fw_core_rst_n;
 
+`ifdef SYNTH_ASIC
+	atg_cpu_core #(.HAS_RUN_REP(1)) core (
+		.clk(clk), .rst_n(core_rst), .run(core_run), .run_rep(fw_core_run_rep), .stopped(core_stopped), .irq(core_irq),
+`else
 	atg_cpu_core core (
-		.clk(clk), .rst_n(core_rst), .run(core_run), .stopped(core_stopped), .irq(core_irq),
+		.clk(clk), .rst_n(core_rst), .run(core_run), .run_rep(5'd0), .stopped(core_stopped), .irq(core_irq),
+`endif
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
 		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata),
 		.d_be(d_be), .d_ready(d_ready), .d_rdata(d_rdata),
@@ -143,7 +151,8 @@ module atg_cpu #(
 		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata), .d_be(d_be),
 		.d_ready(d_ready), .d_rdata(d_rdata),
 		.m_en(m_en), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_rdata(m_rdata),
-		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(win_sb_idx_rep),
+		.sb_wdata(sb_wdata), .sb_wdata_fw(win_sb_wdata_fw),
 		.dma_rdata(dma_rdata), .fw_rdata(fw_rdata | prot_rdata),
 		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag), .v_done(v_done),
 		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
@@ -154,9 +163,17 @@ module atg_cpu #(
 
 	assign stall = stall_win || dma_wait;
 
+`ifdef SYNTH_ASIC
+	atg_cpu_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .HAS_SB_REP(1)) dma (
+		.clk(clk), .rst_n(rst_n),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(win_sb_idx_rep),
+		.sb_wdata(sb_wdata), .sb_rdata(dma_rdata),
+`else
 	atg_cpu_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dma (
 		.clk(clk), .rst_n(rst_n),
-		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata), .sb_rdata(dma_rdata),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(36'd0),
+		.sb_wdata(sb_wdata), .sb_rdata(dma_rdata),
+`endif
 		.ld_start(ld_start), .ld_imem(ld_imem), .ld_addr(ld_addr), .ld_words(ld_words),
 		.ld_done(ld_done), .ld_error(ld_error),
 		.x_en(x_en), .x_we(x_we), .x_imem(x_imem), .x_addr(x_addr), .x_wdata(x_wdata),
@@ -172,10 +189,11 @@ module atg_cpu #(
 		.clk(clk), .rst_n(rst_n), .por_n(por_n),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
-		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata), .sb_rdata(fw_rdata),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx),
+		.sb_wdata(win_sb_wdata_fw), .sb_rdata(fw_rdata),
 		.ld_start(ld_start), .ld_imem(ld_imem), .ld_addr(ld_addr), .ld_words(ld_words),
 		.ld_done(ld_done), .ld_error(ld_error),
-		.core_rst_n(fw_core_rst_n), .core_run(core_run), .core_stopped(core_stopped),
+		.core_rst_n(fw_core_rst_n), .core_run(core_run), .core_run_rep(fw_core_run_rep), .core_stopped(core_stopped),
 		.core_fault(core_fault), .core_fault_pc(core_fault_pc),
 		.halt_req(halt_req), .open(open), .fault(fault), .fault_addr(fault_addr),
 		.fw_curr_state(fw_curr_state)

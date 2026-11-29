@@ -108,7 +108,68 @@ module am_amb_to_rt #(
 	wire go = data_phase || !hold;
 
 	assign t_req_valid = req_valid && go;
+`ifdef SYNTH_ASIC
+	localparam integer DP_SLW_LO = 8;
+	localparam integer DP_LO_END = ((EXTHW + DP_SLW_LO - 1) / DP_SLW_LO) * DP_SLW_LO;
+	localparam integer DP_NSL_LO = DP_LO_END / DP_SLW_LO;
+	localparam integer DP_SLW_HI = 16;
+	localparam integer DP_REM    = FW - DP_LO_END;
+	localparam integer DP_NSL_HI = (DP_REM + DP_SLW_HI - 1) / DP_SLW_HI;
+	localparam integer DP_NSL    = DP_NSL_LO + DP_NSL_HI;
+	localparam integer DP_GSZ    = 6;
+	localparam integer DP_NGRP   = (DP_NSL + DP_GSZ - 1) / DP_GSZ;
+	wire [FW-1:0] hdr_padded = {{(FW - EXTHW){1'b0}}, header};
+	(* keep = "true", dont_touch = "true" *) reg [DP_NGRP-1:0] data_phase_g;
+	(* keep = "true", dont_touch = "true" *) reg [DP_NSL-1:0]  data_phase_sl;
+	wire [DP_NGRP-1:0] g_go, g_req_v, g_fire;
+	genvar gg, gs;
+	generate
+		for (gg = 0; gg < DP_NGRP; gg = gg + 1) begin : g_dp_grp
+			assign g_go[gg]    = data_phase_g[gg] || !hold;
+			assign g_req_v[gg] = req_valid && g_go[gg];
+			assign g_fire[gg]  = g_req_v[gg] && t_req_ready;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					data_phase_g[gg] <= 1'b0;
+				else if (flush)
+					data_phase_g[gg] <= 1'b0;
+				else if (g_fire[gg])
+					data_phase_g[gg] <= !(data_phase_g[gg] || !req_write);
+			end
+		end
+		for (gs = 0; gs < DP_NSL_LO; gs = gs + 1) begin : g_dp_lo
+			localparam integer GIDX = gs / DP_GSZ;
+			localparam integer LO = gs * DP_SLW_LO;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					data_phase_sl[gs] <= 1'b0;
+				else if (flush)
+					data_phase_sl[gs] <= 1'b0;
+				else if (g_fire[GIDX])
+					data_phase_sl[gs] <= !(data_phase_g[GIDX] || !req_write);
+			end
+			assign t_req_data[LO +: DP_SLW_LO] = data_phase_sl[gs] ? req_wdata[LO +: DP_SLW_LO] : hdr_padded[LO +: DP_SLW_LO];
+		end
+		for (gs = 0; gs < DP_NSL_HI; gs = gs + 1) begin : g_dp_hi
+			localparam integer SLIDX = DP_NSL_LO + gs;
+			localparam integer GIDX  = SLIDX / DP_GSZ;
+			localparam integer LO = DP_LO_END + gs * DP_SLW_HI;
+			localparam integer HI = ((LO + DP_SLW_HI) > FW) ? (FW - 1) : (LO + DP_SLW_HI - 1);
+			localparam integer SW = HI - LO + 1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					data_phase_sl[SLIDX] <= 1'b0;
+				else if (flush)
+					data_phase_sl[SLIDX] <= 1'b0;
+				else if (g_fire[GIDX])
+					data_phase_sl[SLIDX] <= !(data_phase_g[GIDX] || !req_write);
+			end
+			assign t_req_data[LO +: SW] = data_phase_sl[SLIDX] ? req_wdata[LO +: SW] : {SW{1'b0}};
+		end
+	endgenerate
+`else
 	assign t_req_data = data_phase ? req_wdata : {{(FW - EXTHW){1'b0}}, header};
+`endif
 	assign t_req_last = data_phase || !req_write;
 	assign req_ready = t_req_ready && t_req_last && go;
 

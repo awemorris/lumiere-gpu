@@ -45,6 +45,60 @@ module atg_su_dec_tabc (
 
 	localparam [2:0] FM_N = 3'd0, FM_I = 3'd1, FM_S = 3'd2;
 
+	/* Pre-decoded f7 / sub predicates to keep def <= 12 cmos3 levels */
+	wire f7_hi5_z = (f7[6:2] == 5'd0);
+	wire f7_0     = f7_hi5_z && (f7[1:0] == 2'b00);
+	wire f7_2     = f7_hi5_z && (f7[1:0] == 2'b10);
+	wire f7_le1   = (f7[6:1] == 6'd0);
+	wire f7_le2   = f7_hi5_z && (f7[1:0] != 2'b11);
+	wire f7_le3   = f7_hi5_z;
+	wire f7_20    = (f7 == 7'h20);
+	wire f7_c1_0  = !f7[6] && !f7[4] && ((f7[3:2] == 2'd0) || (f7[1] && !f7[0]));
+	wire f7_c1_1  = !f7[6] && (f7[3:1] == 3'd0) && !(f7[4] && f7[0]);
+	wire sub_le5  = (sub <= 5'd5);
+	wire sub_le4  = (sub <= 5'd4);
+	wire sub_le6  = (sub <= 5'd6);
+	wire sub_le3  = (sub <= 5'd3);
+	wire sub_le1  = (sub <= 5'd1);
+
+	reg def_c0, def_c1, def_c2, def_c3;
+	always @(*) begin
+		case (f3)
+		3'd0, 3'd1, 3'd4, 3'd6: def_c0 = 1'b1;
+		3'd2: def_c0 = (sub[3:0] <= 4'd10);
+		3'd5, 3'd7: def_c0 = f7_0;
+		default: def_c0 = 1'b0;
+		endcase
+
+		case (f3)
+		3'd0: def_c1 = !sub[4] && f7_c1_0;
+		3'd1: def_c1 = !sub[4] && f7_c1_1;
+		3'd2: def_c1 = !sub[4] && (f7_0 || f7_20);
+		3'd3: def_c1 = !sub[4] && f7_0 && (rs2f[4:2] == 3'd0);
+		3'd4, 3'd5: def_c1 = 1'b1;
+		3'd6: def_c1 = f7_0 && sub_le5;
+		default: def_c1 = f7_0 && sub_le4;
+		endcase
+
+		case (f3)
+		3'd0, 3'd1, 3'd2: def_c2 = f7_0;
+		3'd3: def_c2 = (fmt2 == 2'd0);
+		3'd4: def_c2 = f7_le1;
+		3'd5: def_c2 = f7_le2;
+		3'd6: def_c2 = f7_le3;
+		default: def_c2 = f7_0 || f7_2 || (f7_le1 && f7[0] && sub_le1);
+		endcase
+
+		case (f3)
+		3'd0: def_c3 = (fmt2 == 2'd0);
+		3'd1: def_c3 = f7_0 && sub_le3;
+		3'd2, 3'd5, 3'd6: def_c3 = f7_0;
+		3'd3: def_c3 = f7_0 && sub_le6;
+		3'd4: def_c3 = f7_0 && sub_le1;
+		default: def_c3 = f7_0 && (sub == 5'd0);
+		endcase
+	end
+
 	always @(*) begin
 		def = 1'b0;
 		fmt = FM_N;
@@ -63,7 +117,7 @@ module atg_su_dec_tabc (
 		tex = 1'b0;
 		case (opc)
 		7'b0001011: begin	/* custom-0: memory, synchronisation */
-			def = f3 != 3'd3;
+			def = def_c0;
 			case (f3)
 			3'd0: begin
 				fmt = FM_I;
@@ -93,7 +147,6 @@ module atg_su_dec_tabc (
 				use3 = sub[3:0] == 4'd10;
 				wrd = 1'b1;
 				side = 1'b1;
-				def = sub[3:0] <= 4'd10;
 			end
 			3'd4: begin
 				fmt = FM_I;
@@ -103,7 +156,6 @@ module atg_su_dec_tabc (
 			3'd5: begin
 				unit = ATG_UNIT_EXEC;
 				op = ATG_EXEC_BAR;
-				def = f7 == 7'd0;
 			end
 			3'd6: begin
 				fmt = FM_I;
@@ -113,12 +165,12 @@ module atg_su_dec_tabc (
 			3'd7: begin
 				unit = ATG_UNIT_EXEC;
 				op = ATG_EXEC_END;
-				def = f7 == 7'd0;
 			end
 			default: ;
 			endcase
 		end
 		7'b0101011: begin	/* custom-1: texture, I/O, lanes */
+			def = def_c1;
 			case (f3)
 			3'd0, 3'd1, 3'd2: begin
 				/* texl funct7: [0] .c, [1] gather (texg, no rs2), [3:2] its
@@ -136,13 +188,6 @@ module atg_su_dec_tabc (
 				pair = 1'b1;
 				side = 1'b1;
 				tex = 1'b1;
-				case (f3)
-				3'd0: def = !f7[6] && !f7[4] && (f7[3:2] == 2'd0 || (f7[1] && !f7[0]));
-				3'd1: def = !f7[6] && (f7[4:0] == 5'd0 || f7[4:0] == 5'd1 ||
-					f7[4:0] == 5'h10);
-				default: def = f7 == 7'd0 || f7 == 7'h20;
-				endcase
-				def = def && !sub[4];
 			end
 			3'd3: begin
 				/* texsz: imm 0; texsz.l (the level count, no rs1): imm 1;
@@ -156,7 +201,6 @@ module atg_su_dec_tabc (
 				use1 = !rs2f[0];
 				wrd = 1'b1;
 				side = 1'b1;
-				def = !sub[4] && f7 == 7'd0 && rs2f[4:2] == 3'd0;
 			end
 			3'd4: begin
 				fmt = FM_S;
@@ -164,21 +208,18 @@ module atg_su_dec_tabc (
 				op = ATG_EXP_EXP;
 				use2 = 1'b1;
 				side = 1'b1;
-				def = 1'b1;
 			end
 			3'd5: begin
 				fmt = FM_I;
 				unit = ATG_UNIT_LDA;
 				op = ATG_LDA_LDA;
 				wrd = 1'b1;
-				def = 1'b1;
 			end
 			3'd6: begin
 				unit = ATG_UNIT_LANE;
 				op = ATG_LANE_QD;
 				use1 = 1'b1;
 				wrd = 1'b1;
-				def = f7 == 7'd0 && sub <= 5'd5;
 			end
 			default: begin
 				unit = ATG_UNIT_LANE;
@@ -187,11 +228,11 @@ module atg_su_dec_tabc (
 				use2 = 1'b1;
 				wrd = 1'b1;
 				need_sg = 1'b1;
-				def = f7 == 7'd0 && sub <= 5'd4;
 			end
 			endcase
 		end
 		7'b1011011: begin	/* custom-2: 16-bit packed */
+			def = def_c2;
 			unit = ATG_UNIT_PK;
 			cls = ATG_CLS_F;
 			use1 = 1'b1;
@@ -201,44 +242,36 @@ module atg_su_dec_tabc (
 			case (f3)
 			3'd0, 3'd1, 3'd2: begin
 				op = {6'd0, f3[1:0]};
-				def = f7 == 7'd0;
 			end
 			3'd3: begin
 				op = ATG_PK_FFMA2;
 				use3 = 1'b1;
-				def = fmt2 == 2'd0;
 			end
 			3'd4: begin
 				op = f7[0] ? ATG_PK_FMAX2 : ATG_PK_FMIN2;
-				def = f7[6:1] == 6'd0;
 			end
 			3'd5: begin
 				op = f7[1] ? (f7[0] ? ATG_PK_IADD2 + 8'd3 : ATG_PK_IADD2 + 8'd2) :
 					(f7[0] ? ATG_PK_IADD2 + 8'd1 : ATG_PK_IADD2);
-				def = f7 <= 7'd2;
 			end
 			3'd6: begin
 				op = f7[1] ? (f7[0] ? ATG_PK_FCMPLT2 + 8'd3 : ATG_PK_FCMPLT2 + 8'd2) :
 					(f7[0] ? ATG_PK_FCMPLT2 + 8'd1 : ATG_PK_FCMPLT2);
-				def = f7 <= 7'd3;
 			end
 			default: begin
 				case (f7)
 				7'd0: begin
 					op = ATG_PK_PACKH;
 					need_pk = 1'b0;
-					def = 1'b1;
 				end
 				7'd1: begin
 					op = ATG_PK_UNPACKH;
 					use2 = 1'b0;
 					need_pk = 1'b0;
-					def = sub <= 5'd1;
 				end
 				7'd2: begin
 					op = ATG_PK_SWAPH;
 					use2 = 1'b0;
-					def = 1'b1;
 				end
 				default: ;
 				endcase
@@ -246,6 +279,7 @@ module atg_su_dec_tabc (
 			endcase
 		end
 		7'b1111011: begin	/* custom-3: control, transcendentals, select, vote */
+			def = def_c3;
 			case (f3)
 			3'd0: begin
 				unit = ATG_UNIT_ALU;
@@ -254,7 +288,6 @@ module atg_su_dec_tabc (
 				use2 = 1'b1;
 				use3 = 1'b1;
 				wrd = 1'b1;
-				def = fmt2 == 2'd0;
 			end
 			3'd1: begin
 				unit = ATG_UNIT_EXEC;
@@ -262,18 +295,15 @@ module atg_su_dec_tabc (
 					(sub[0] ? ATG_EXEC_SET + 8'd1 : ATG_EXEC_SET);
 				use1 = sub != 5'd3;
 				wrd = sub == 5'd3;
-				def = f7 == 7'd0 && sub <= 5'd3;
 			end
 			3'd2: begin
 				unit = ATG_UNIT_EXEC;
 				op = ATG_EXEC_KILL;
 				use1 = 1'b1;
-				def = f7 == 7'd0;
 			end
 			3'd3: begin
 				use1 = 1'b1;
 				wrd = 1'b1;
-				def = f7 == 7'd0 && sub <= 5'd6;
 				if (sub == 5'd6) begin
 					unit = ATG_UNIT_FPU;
 					op = ATG_FPU_FRACT;
@@ -290,7 +320,6 @@ module atg_su_dec_tabc (
 				use1 = 1'b1;
 				wrd = 1'b1;
 				need_sg = 1'b1;
-				def = f7 == 7'd0 && sub <= 5'd1;
 			end
 			3'd5: begin
 				unit = ATG_UNIT_LANE;
@@ -298,16 +327,14 @@ module atg_su_dec_tabc (
 				use1 = 1'b1;
 				wrd = 1'b1;
 				need_sg = 1'b1;
-				def = f7 == 7'd0;
 			end
 			3'd6: begin
 				unit = ATG_UNIT_RQ;
 				op = ATG_RQ_SACTL;
 				use1 = 1'b1;
 				need_sa = 1'b1;
-				def = f7 == 7'd0;
 			end
-			default: def = f7 == 7'd0 && sub == 5'd0;	/* nop */
+			default: ;	/* nop */
 			endcase
 		end
 		default: ;

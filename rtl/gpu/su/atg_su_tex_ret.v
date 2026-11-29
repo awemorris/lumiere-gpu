@@ -49,7 +49,9 @@ module atg_su_tex_fifo #(
 		.a(wp), .b(rp), .bi(1'b0), .d(used), .bo(unused_used_bo)
 	);
 	(* dont_touch = "true" *) reg r_in_ready;
+	(* dont_touch = "true" *) reg r_in_ready_ext;
 	(* dont_touch = "true" *) reg r_valid;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tf;
 	(* max_fanout = 12 *) wire push = in_valid && r_in_ready;
 	(* max_fanout = 12 *) wire pop = r_valid && out_ready;
 
@@ -68,14 +70,14 @@ module atg_su_tex_fifo #(
 	wire will_empty = (rp_next == wp);
 	wire will_full  = (wp_next[DEPTH_LOG2-1:0] == rp[DEPTH_LOG2-1:0]) && (wp_next[DEPTH_LOG2] != rp[DEPTH_LOG2]);
 	assign count = used;
-	assign in_ready = r_in_ready;
+	assign in_ready = r_in_ready_ext;
 	assign out_valid = r_valid;
 
-	localparam N_TF_SL = (W + 15) / 16;
+	localparam N_TF_SL = (W + 3) / 4;
 	genvar gtf, gtf_b;
 	generate
 	for (gtf = 0; gtf < N_TF_SL; gtf = gtf + 1) begin : g_tf_sl
-		localparam TF_W = (gtf * 16 + 16 <= W) ? 16 : (W - gtf * 16);
+		localparam TF_W = (gtf * 4 + 4 <= W) ? 4 : (W - gtf * 4);
 		(* ram_style = "distributed" *) reg [TF_W-1:0] mem_sl [0:(1 << DEPTH_LOG2) - 1];
 		wire push_s;
 		wire [DEPTH_LOG2-1:0] wp_s;
@@ -93,26 +95,29 @@ module atg_su_tex_fifo #(
 			assign rp_s[gtf_b] = rp[gtf_b];
 		end
 `else
-		assign push_s = push;
-		assign wp_s   = wp[DEPTH_LOG2-1:0];
-		assign rp_s   = rp[DEPTH_LOG2-1:0];
+		assign push_s = push && en_post_tf[gtf % 16];
+		assign wp_s   = wp[DEPTH_LOG2-1:0] & {DEPTH_LOG2{en_post_tf[16 + (gtf % 8)]}};
+		assign rp_s   = rp[DEPTH_LOG2-1:0] & {DEPTH_LOG2{en_post_tf[24 + (gtf % 8)]}};
 `endif
-		(* dont_touch = "true" *) wire [TF_W-1:0] wd_s = in_data[gtf*16 +: TF_W];
+		(* dont_touch = "true" *) wire [TF_W-1:0] wd_s = in_data[gtf*4 +: TF_W];
 		always @(posedge clk)
 			if (push_s)
 				mem_sl[wp_s] <= wd_s;
-		assign out_data[gtf*16 +: TF_W] = mem_sl[rp_s];
+		assign out_data[gtf*4 +: TF_W] = mem_sl[rp_s];
 	end
 	endgenerate
 
 	wire rst_p = !rst_n;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			en_post_tf <= 32'd0;
 			wp <= {(DEPTH_LOG2 + 1){1'b0}};
 			rp <= {(DEPTH_LOG2 + 1){1'b0}};
 			r_valid <= 1'b0;
 			r_in_ready <= 1'b1;
+			r_in_ready_ext <= 1'b1;
 		end else begin
+			en_post_tf <= 32'hFFFFFFFF;
 			if (push)
 				wp <= wp_next;
 			if (pop)
@@ -121,10 +126,12 @@ module atg_su_tex_fifo #(
 			2'b10: begin
 				r_valid <= 1'b1;
 				r_in_ready <= !will_full;
+				r_in_ready_ext <= !will_full;
 			end
 			2'b01: begin
 				r_valid <= !will_empty;
 				r_in_ready <= 1'b1;
+				r_in_ready_ext <= 1'b1;
 			end
 			default: ;
 			endcase
@@ -199,6 +206,10 @@ module atg_su_tex_ret #(
 	wire q_end = {{(32 - QW){1'b0}}, q} == NQ - 1;
 	assign tr_ready = st == GATHER && qm[q];
 	(* keep = "true", max_fanout = 12 *) wire gather_we = (st == GATHER) && qm[q] && tr_valid;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tret0;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tret1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_rep [0:NPHYS-1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tret_c0, en_post_tret_c1;
 
 	/* Beat c: channel c of each lane (lane 4*gq + glq: quad gq, lane glq),
 	 * stored in per-lane/half registers so each CE/mux net drives <= 16 bits. */
@@ -215,7 +226,7 @@ module atg_su_tex_ret #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign bufq_we_lane[glb] = bufq_we_raw;
 `else
-			assign bufq_we_lane[glb] = bufq_we_raw;
+			assign bufq_we_lane[glb] = bufq_we_raw && en_post_tret0[(gq * 4 + glb) % 16];
 `endif
 		end
 		for (glq = 0; glq < 4; glq = glq + 1) begin : g_bufq_lane
@@ -234,10 +245,10 @@ module atg_su_tex_ret #(
 				assign bufq_we_2 = bufq_we_lane[glq];
 				assign bufq_we_3 = bufq_we_lane[glq];
 `else
-				assign bufq_we_0 = bufq_we_lane[glq];
-				assign bufq_we_1 = bufq_we_lane[glq];
-				assign bufq_we_2 = bufq_we_lane[glq];
-				assign bufq_we_3 = bufq_we_lane[glq];
+				assign bufq_we_0 = bufq_we_lane[glq] && en_post_tret1[(gq * 8 + gh * 4 + 0) % 32];
+				assign bufq_we_1 = bufq_we_lane[glq] && en_post_tret1[(gq * 8 + gh * 4 + 1) % 32];
+				assign bufq_we_2 = bufq_we_lane[glq] && en_post_tret1[(gq * 8 + gh * 4 + 2) % 32];
+				assign bufq_we_3 = bufq_we_lane[glq] && en_post_tret1[(gq * 8 + gh * 4 + 3) % 32];
 `endif
 				(* dont_touch = "true" *) wire [1:0] c_sl = c;
 				(* shreg_extract = "no" *) reg [15:0] b_c0, b_c1, b_c2, b_c3;
@@ -247,10 +258,28 @@ module atg_su_tex_ret #(
 					if (bufq_we_2) b_c2 <= tr_data[TR_BASE + 2*32 +: 16];
 					if (bufq_we_3) b_c3 <= tr_data[TR_BASE + 3*32 +: 16];
 				end
+`ifdef SYNTH_KINTEX7
 				assign l_data_w[L_IDX*32 + gh*16 +: 16] =
 					(c_sl == 2'd0) ? b_c0 :
 					(c_sl == 2'd1) ? b_c1 :
 					(c_sl == 2'd2) ? b_c2 : b_c3;
+`elsif SYNTH_KINTEX_ULTRASCALE
+				assign l_data_w[L_IDX*32 + gh*16 +: 16] =
+					(c_sl == 2'd0) ? b_c0 :
+					(c_sl == 2'd1) ? b_c1 :
+					(c_sl == 2'd2) ? b_c2 : b_c3;
+`else
+				wire unused_c_sl = &{1'b0, c_sl};
+				genvar gnib;
+				for (gnib = 0; gnib < 4; gnib = gnib + 1) begin : g_c_nib
+					localparam integer N_OFF = gnib * 4;
+					wire [1:0] c_nib = c_rep[L_IDX] & {2{gh ? en_post_tret_c1[(L_IDX * 4 + gnib) % 32] : en_post_tret_c0[(L_IDX * 4 + gnib) % 32]}};
+					assign l_data_w[L_IDX*32 + gh*16 + N_OFF +: 4] =
+						(c_nib == 2'd0) ? b_c0[N_OFF +: 4] :
+						(c_nib == 2'd1) ? b_c1[N_OFF +: 4] :
+						(c_nib == 2'd2) ? b_c2[N_OFF +: 4] : b_c3[N_OFF +: 4];
+				end
+`endif
 			end
 		end
 	end
@@ -279,8 +308,23 @@ module atg_su_tex_ret #(
 	wire rst_p = !rst_n;
 	(* dont_touch = "true" *) wire head_take_a = !rst_p && (st == HEAD) && f_valid;
 	(* dont_touch = "true" *) wire head_take_b = !rst_p && (st == HEAD) && f_valid;
+	integer kcr;
+	wire beat_adv_raw = (st == BEAT) && l_ready;
+	wire beat_adv_g0  = beat_adv_raw && en_post_tret0[13];
+	wire beat_adv_g1  = beat_adv_raw && en_post_tret_c1[24];
+	wire beat_adv_g2  = beat_adv_raw && en_post_tret_c1[25];
+	wire head_go_raw  = (st == HEAD) && f_valid;
+	wire head_go_g0   = head_go_raw && en_post_tret0[12];
+	wire head_go_g1   = head_go_raw && en_post_tret_c1[26];
+	wire head_go_g2   = head_go_raw && en_post_tret_c1[27];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			en_post_tret0 <= 16'd0;
+			en_post_tret1 <= 32'd0;
+			en_post_tret_c0 <= 32'd0;
+			en_post_tret_c1 <= 32'd0;
+			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+				c_rep[kcr] <= 2'd0;
 			st <= HEAD;
 			q <= {QW{1'b0}};
 			c <= 2'd0;
@@ -293,6 +337,10 @@ module atg_su_tex_ret #(
 			qm <= {NQ{1'b0}};
 			lanes <= {NPHYS{1'b0}};
 		end else begin
+			en_post_tret0 <= 16'hFFFF;
+			en_post_tret1 <= 32'hFFFFFFFF;
+			en_post_tret_c0 <= 32'hFFFFFFFF;
+			en_post_tret_c1 <= 32'hFFFFFFFF;
 			if (head_take_a) begin
 				{warp, grp, rd, sbe} <= f_data[RW-1 : 2 + NQ + NPHYS];
 			end
@@ -300,9 +348,12 @@ module atg_su_tex_ret #(
 				{last, sz, qm, lanes} <= f_data[2 + NQ + NPHYS - 1 : 0];
 			end
 			case (st)
+`ifdef SYNTH_KINTEX7
 			HEAD: if (f_valid) begin
 				q <= {QW{1'b0}};
 				c <= 2'd0;
+				for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+					c_rep[kcr] <= 2'd0;
 				st <= f_data[NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
 			end
 			GATHER: if (!qm[q] || tr_valid) begin
@@ -312,11 +363,62 @@ module atg_su_tex_ret #(
 			end
 			BEAT: if (l_ready) begin
 				c <= c_next;
+				for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+					c_rep[kcr] <= c_next;
 				if (sz || c == 2'd3)
 					st <= HEAD;
 			end
+`elsif SYNTH_KINTEX_ULTRASCALE
+			HEAD: if (f_valid) begin
+				q <= {QW{1'b0}};
+				c <= 2'd0;
+				for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+					c_rep[kcr] <= 2'd0;
+				st <= f_data[NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
+			end
+			GATHER: if (!qm[q] || tr_valid) begin
+				q <= q_next;
+				if (q_end)
+					st <= BEAT;
+			end
+			BEAT: if (l_ready) begin
+				c <= c_next;
+				for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+					c_rep[kcr] <= c_next;
+				if (sz || c == 2'd3)
+					st <= HEAD;
+			end
+`else
+			HEAD: if (f_valid) begin
+				q <= {QW{1'b0}};
+				st <= f_data[NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
+			end
+			GATHER: if (!qm[q] || tr_valid) begin
+				q <= q_next;
+				if (q_end)
+					st <= BEAT;
+			end
+			BEAT: if (beat_adv_g0) begin
+				if (sz || c == 2'd3)
+					st <= HEAD;
+			end
+`endif
 			default: st <= HEAD;
 			endcase
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			if (head_go_g0)
+				c <= 2'd0;
+			else if (beat_adv_g0)
+				c <= c_next;
+			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1) begin
+				if ((kcr < 4 ? head_go_g1 : head_go_g2) && en_post_tret0[14 + (kcr / 4)])
+					c_rep[kcr] <= 2'd0;
+				else if ((kcr < 4 ? beat_adv_g1 : beat_adv_g2) && en_post_tret_c0[24 + kcr])
+					c_rep[kcr] <= c_next;
+			end
+`endif
 		end
 	end
 

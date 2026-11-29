@@ -39,9 +39,9 @@ module atg_tu_wrap #(
 	wire [15:0] n_b, n_c;
 	wire [3:0]  n_d;
 	wire mode_a0_0, mode_a0_1;
+`ifdef SYNTH_KINTEX7
 	genvar gb;
 	generate
-`ifdef SYNTH_KINTEX7
 	for (gb = 0; gb < 16; gb = gb + 1) begin : g_n_buf
 		(* keep = "true", dont_touch = "true" *)
 		LUT1 #(.INIT(2'b10)) u_nbuf (.I0(n[gb]), .O(n_b[gb]));
@@ -56,16 +56,7 @@ module atg_tu_wrap #(
 	LUT1 #(.INIT(2'b10)) u_mbuf0 (.I0(mode[0]), .O(mode_a0_0));
 	(* keep = "true", dont_touch = "true" *)
 	LUT1 #(.INIT(2'b10)) u_mbuf1 (.I0(mode[0]), .O(mode_a0_1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	for (gb = 0; gb < 16; gb = gb + 1) begin : g_n_buf
-		assign n_b[gb] = n[gb];
-		assign n_c[gb] = n[gb];
-	end
-	for (gb = 0; gb < 4; gb = gb + 1) begin : g_nd_buf
-		assign n_d[gb] = n[gb];
-	end
-	assign mode_a0_0 = mode[0];
-	assign mode_a0_1 = mode[0];
+	endgenerate
 `else
 	assign n_b = n;
 	assign n_c = n;
@@ -73,7 +64,6 @@ module atg_tu_wrap #(
 	assign mode_a0_0 = mode[0];
 	assign mode_a0_1 = mode[0];
 `endif
-	endgenerate
 	wire [15:0] n_a = n;
 	wire [1:0] mode_b = mode;
 
@@ -134,19 +124,21 @@ module atg_tu_wrap #(
 	wire n_ge16_s0 = (n_c[15:4] != 12'd0);
 	wire n_ge8_s0  = (n_c[15:3] != 13'd0);
 
-	/* Stage 0 -> Stage 1 Pipeline Registers (when LAT >= 1) */
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16, extract_reset = "no" *) reg        r_lt_lo, r_lt_hi, r_lt_n_lo, r_lt_n_hi, r_ge_n_lo, r_ge_n_hi, r_ge_2n_lo, r_ge_2n_hi, r_n_ge16_lo, r_n_ge16_hi, r_n_ge8_lo, r_n_ge8_hi;
+	/* Stage 0 -> Stage 1 Pipeline Registers (when LAT >= 1, replicated per role for fanout <= 12) */
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [12:0] r_lt;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0]  r_ge_n;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_lt_n, r_ge_2n, r_n_ge16, r_n_ge8;
 	(* max_fanout = 16, extract_reset = "no" *) reg [15:0] r_mb0_add, r_mb0_sub, r_mb1_add, r_mb1_sub, r_mir, r_n1, r_i;
 	(* extract_reset = "no", rom_style = "distributed" *) reg [3:0]  r_m_small;
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16, extract_reset = "no" *) reg [1:0]  r_mode_lo, r_mode_hi;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0]  r_mode [0:4];
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r_lt_lo     <= 1'b0;     r_lt_hi     <= 1'b0;
-			r_lt_n_lo   <= 1'b0;     r_lt_n_hi   <= 1'b0;
-			r_ge_n_lo   <= 1'b0;     r_ge_n_hi   <= 1'b0;
-			r_ge_2n_lo  <= 1'b0;     r_ge_2n_hi  <= 1'b0;
-			r_n_ge16_lo <= 1'b0;     r_n_ge16_hi <= 1'b0;
-			r_n_ge8_lo  <= 1'b0;     r_n_ge8_hi  <= 1'b0;
+			r_lt     <= 13'd0;
+			r_lt_n   <= 4'd0;
+			r_ge_n   <= 5'd0;
+			r_ge_2n  <= 4'd0;
+			r_n_ge16 <= 4'd0;
+			r_n_ge8  <= 4'd0;
 			r_mb0_add   <= 16'd0;
 			r_mb0_sub   <= 16'd0;
 			r_mb1_add   <= 16'd0;
@@ -155,14 +147,14 @@ module atg_tu_wrap #(
 			r_n1        <= 16'd0;
 			r_i         <= 16'd0;
 			r_m_small   <= 4'd0;
-			r_mode_lo   <= 2'd0;     r_mode_hi   <= 2'd0;
+			r_mode[0]   <= 2'd0; r_mode[1] <= 2'd0; r_mode[2] <= 2'd0; r_mode[3] <= 2'd0; r_mode[4] <= 2'd0;
 		end else if (en) begin
-			r_lt_lo     <= lt;       r_lt_hi     <= lt;
-			r_lt_n_lo   <= lt_n_s0;  r_lt_n_hi   <= lt_n_s0;
-			r_ge_n_lo   <= ge_n_s0;  r_ge_n_hi   <= ge_n_s0;
-			r_ge_2n_lo  <= ge_2n_s0; r_ge_2n_hi  <= ge_2n_s0;
-			r_n_ge16_lo <= n_ge16_s0; r_n_ge16_hi <= n_ge16_s0;
-			r_n_ge8_lo  <= n_ge8_s0;  r_n_ge8_hi  <= n_ge8_s0;
+			r_lt     <= {13{lt}};
+			r_lt_n   <= {4{lt_n_s0}};
+			r_ge_n   <= {5{ge_n_s0}};
+			r_ge_2n  <= {4{ge_2n_s0}};
+			r_n_ge16 <= {4{n_ge16_s0}};
+			r_n_ge8  <= {4{n_ge8_s0}};
 			r_mb0_add   <= mb0_add[15:0];
 			r_mb0_sub   <= mb0_sub[15:0];
 			r_mb1_add   <= mb1_add[15:0];
@@ -171,46 +163,43 @@ module atg_tu_wrap #(
 			r_n1        <= n1;
 			r_i         <= i[15:0];
 			r_m_small   <= m_small_s0;
-			r_mode_lo   <= mode_b;     r_mode_hi   <= mode_b;
+			r_mode[0]   <= mode_b; r_mode[1] <= mode_b; r_mode[2] <= mode_b; r_mode[3] <= mode_b; r_mode[4] <= mode_b;
 		end
 	end
 
-	wire        s_lt_lo     = (LAT >= 1) ? r_lt_lo     : lt;
-	wire        s_lt_hi     = (LAT >= 1) ? r_lt_hi     : lt;
-	wire        s_lt_n_lo   = (LAT >= 1) ? r_lt_n_lo   : lt_n_s0;
-	wire        s_lt_n_hi   = (LAT >= 1) ? r_lt_n_hi   : lt_n_s0;
-	wire        s_ge_n_lo   = (LAT >= 1) ? r_ge_n_lo   : ge_n_s0;
-	wire        s_ge_n_hi   = (LAT >= 1) ? r_ge_n_hi   : ge_n_s0;
-	wire        s_ge_2n_lo  = (LAT >= 1) ? r_ge_2n_lo  : ge_2n_s0;
-	wire        s_ge_2n_hi  = (LAT >= 1) ? r_ge_2n_hi  : ge_2n_s0;
-	wire        s_p_ge16_lo = (LAT >= 1) ? (r_mode_lo[0] ? r_n_ge8_lo : r_n_ge16_lo) : (mode[0] ? n_ge8_s0 : n_ge16_s0);
-	wire        s_p_ge16_hi = (LAT >= 1) ? (r_mode_hi[0] ? r_n_ge8_hi : r_n_ge16_hi) : (mode[0] ? n_ge8_s0 : n_ge16_s0);
-	wire [15:0] s_mb0_add   = (LAT >= 1) ? r_mb0_add   : mb0_add[15:0];
-	wire [15:0] s_mb0_sub   = (LAT >= 1) ? r_mb0_sub   : mb0_sub[15:0];
-	wire [15:0] s_mb1_add   = (LAT >= 1) ? r_mb1_add   : mb1_add[15:0];
-	wire [15:0] s_mb1_sub   = (LAT >= 1) ? r_mb1_sub   : mb1_sub[15:0];
-	wire [15:0] s_mb0       = {s_lt_hi ? s_mb0_add[15:8] : s_mb0_sub[15:8], s_lt_lo ? s_mb0_add[7:0] : s_mb0_sub[7:0]};
-	wire [15:0] s_mb1       = {s_lt_hi ? s_mb1_add[15:8] : s_mb1_sub[15:8], s_lt_lo ? s_mb1_add[7:0] : s_mb1_sub[7:0]};
-	wire [15:0] s_mir       = (LAT >= 1) ? r_mir       : mir;
-	wire [15:0] s_n1        = (LAT >= 1) ? r_n1        : n1;
-	wire [15:0] s_i         = (LAT >= 1) ? r_i         : i[15:0];
-	wire [3:0]  s_m_small   = (LAT >= 1) ? r_m_small   : m_small_s0;
-	wire [1:0]  s_mode_lo   = (LAT >= 1) ? r_mode_lo   : mode;
-	wire [1:0]  s_mode_hi   = (LAT >= 1) ? r_mode_hi   : mode;
-
-	wire [15:0] rep_res = {
-		s_p_ge16_hi ? ((s_lt_hi || s_ge_n_hi)  ? s_mb0[15:8] : s_i[15:8]) : 8'd0,
-		s_p_ge16_lo ? ((s_lt_lo || s_ge_n_lo)  ? s_mb0[7:0]  : s_i[7:0])  : {4'd0, s_m_small}
-	};
-	wire [15:0] mir_res = {
-		s_p_ge16_hi ? ((s_lt_n_hi || s_ge_2n_hi) ? s_mb1[15:8] : s_lt_hi ? ~s_i[15:8] : s_ge_n_hi ? s_mir[15:8] : s_i[15:8]) : 8'd0,
-		s_p_ge16_lo ? ((s_lt_n_lo || s_ge_2n_lo) ? s_mb1[7:0]  : s_lt_lo ? ~s_i[7:0]  : s_ge_n_lo ? s_mir[7:0]  : s_i[7:0])  : {4'd0, s_m_small}
-	};
+	wire [12:0] s_lt     = (LAT >= 1) ? r_lt     : {13{lt}};
+	wire [3:0]  s_lt_n   = (LAT >= 1) ? r_lt_n   : {4{lt_n_s0}};
+	wire [4:0]  s_ge_n   = (LAT >= 1) ? r_ge_n   : {5{ge_n_s0}};
+	wire [3:0]  s_ge_2n  = (LAT >= 1) ? r_ge_2n  : {4{ge_2n_s0}};
+	wire [3:0]  s_p_ge16;
+	wire [15:0] s_mb0_add = (LAT >= 1) ? r_mb0_add : mb0_add[15:0];
+	wire [15:0] s_mb0_sub = (LAT >= 1) ? r_mb0_sub : mb0_sub[15:0];
+	wire [15:0] s_mb1_add = (LAT >= 1) ? r_mb1_add : mb1_add[15:0];
+	wire [15:0] s_mb1_sub = (LAT >= 1) ? r_mb1_sub : mb1_sub[15:0];
+	wire [15:0] s_mb0, s_mb1;
+	wire [15:0] s_mir     = (LAT >= 1) ? r_mir     : mir;
+	wire [15:0] s_n1      = (LAT >= 1) ? r_n1      : n1;
+	wire [15:0] s_i       = (LAT >= 1) ? r_i       : i[15:0];
+	wire [3:0]  s_m_small = (LAT >= 1) ? r_m_small : m_small_s0;
 
 	wire [16:0] w_out;
-	assign w_out[7:0]  = s_mode_lo == 2'd0 ? rep_res[7:0]  : s_mode_lo == 2'd1 ? mir_res[7:0]  : (s_lt_lo ? 8'd0 : s_ge_n_lo ? s_n1[7:0]  : s_i[7:0]);
-	assign w_out[15:8] = s_mode_hi == 2'd0 ? rep_res[15:8] : s_mode_hi == 2'd1 ? mir_res[15:8] : (s_lt_hi ? 8'd0 : s_ge_n_hi ? s_n1[15:8] : s_i[15:8]);
-	assign w_out[16]   = (s_mode_hi == 2'd0 || s_mode_hi == 2'd1) ? 1'b0 : (s_mode_hi[0] && (s_lt_hi || s_ge_n_hi));
+	genvar gn_w;
+	generate
+	for (gn_w = 0; gn_w < 4; gn_w = gn_w + 1) begin : g_wnib
+		wire [1:0] sm = (LAT >= 1) ? r_mode[gn_w] : mode;
+		assign s_p_ge16[gn_w] = (LAT >= 1) ? (sm[0] ? r_n_ge8[gn_w] : r_n_ge16[gn_w]) : (mode[0] ? n_ge8_s0 : n_ge16_s0);
+		assign s_mb0[gn_w*4 +: 4] = s_lt[gn_w] ? s_mb0_add[gn_w*4 +: 4] : s_mb0_sub[gn_w*4 +: 4];
+		assign s_mb1[gn_w*4 +: 4] = s_lt[gn_w] ? s_mb1_add[gn_w*4 +: 4] : s_mb1_sub[gn_w*4 +: 4];
+		wire [3:0] small_n = (gn_w == 0) ? s_m_small : 4'd0;
+		wire [3:0] rep_n = s_p_ge16[gn_w] ? ((s_lt[gn_w + 4] || s_ge_n[gn_w]) ? s_mb0[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]) : small_n;
+		wire [3:0] mir_n = s_p_ge16[gn_w] ? ((s_lt_n[gn_w] || s_ge_2n[gn_w]) ? s_mb1[gn_w*4 +: 4] :
+			s_lt[gn_w + 8] ? ~s_i[gn_w*4 +: 4] : s_ge_n[gn_w] ? s_mir[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]) : small_n;
+		assign w_out[gn_w*4 +: 4] = (sm == 2'd0) ? rep_n : (sm == 2'd1) ? mir_n :
+			(s_lt[gn_w + 4] ? 4'd0 : s_ge_n[gn_w] ? s_n1[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]);
+	end
+	endgenerate
+	wire [1:0] sm_top = (LAT >= 1) ? r_mode[4] : mode;
+	assign w_out[16] = (sm_top == 2'd0 || sm_top == 2'd1) ? 1'b0 : (sm_top[0] && (s_lt[12] || s_ge_n[4]));
 	assign w = w_out;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en} : 1'b0;

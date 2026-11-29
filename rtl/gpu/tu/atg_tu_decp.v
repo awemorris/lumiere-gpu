@@ -80,24 +80,31 @@ module atg_tu_decp (
 	/* Pass-through register for non-BC formats */
 	reg non_bc_valid;
 	reg [31:0] non_bc_rgba;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] is_bc_q;
+	wire non_bc_en = out_ready || !non_bc_valid;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			non_bc_valid <= 1'b0;
 			non_bc_rgba  <= 32'd0;
+			is_bc_q      <= 5'b11111;
 		end else begin
-			if (out_ready || !non_bc_valid) begin
+			if (non_bc_en) begin
 				non_bc_valid <= in_valid && !is_bc;
-				if (in_valid && !is_bc) begin
-					non_bc_rgba <= in_block[31:0];
-				end
+				non_bc_rgba  <= in_block[31:0];
+			end
+			if (in_valid && in_ready) begin
+				is_bc_q <= {5{is_bc}};
 			end
 		end
 	end
 
-	assign in_ready  = is_bc ? bc_in_ready : (out_ready || !non_bc_valid);
-	assign out_valid = is_bc ? bc_out_valid : non_bc_valid;
-	assign out_rgba  = is_bc ? bc_out_rgba : non_bc_rgba;
+	assign in_ready  = is_bc ? bc_in_ready : non_bc_en;
+	assign out_valid = is_bc_q[4] ? bc_out_valid : non_bc_valid;
+	assign out_rgba[7:0]   = is_bc_q[0] ? bc_out_rgba[7:0]   : non_bc_rgba[7:0];
+	assign out_rgba[15:8]  = is_bc_q[1] ? bc_out_rgba[15:8]  : non_bc_rgba[15:8];
+	assign out_rgba[23:16] = is_bc_q[2] ? bc_out_rgba[23:16] : non_bc_rgba[23:16];
+	assign out_rgba[31:24] = is_bc_q[3] ? bc_out_rgba[31:24] : non_bc_rgba[31:24];
 	assign out_fp16  = bc_out_fp16;
 
 endmodule

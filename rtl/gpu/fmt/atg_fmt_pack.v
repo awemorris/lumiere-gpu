@@ -107,7 +107,7 @@ module atg_fmt_pack #(
 				raw = 128'd0;
 				wr = 128'd0;
 				hit = (fmt == F);
-				if (hit) begin
+				if (hit || (N == 1)) begin
 					if (E0[41] && wm[0]) begin
 						raw = raw | ({96'd0, fsel(E0[40:39], c[31:0], un[15:0], hf[15:0]) & E0[38:7]} << P0);
 						wr = wr | ({96'd0, E0[38:7]} << P0);
@@ -150,6 +150,7 @@ module atg_fmt_pack #(
 
 	/* Stage 1 Pipeline Register / Stage 2 Tree inputs */
 	wire [256:0] in_s2 [0:N_MID-1];
+	wire [15:0]  in_s2_hit [0:N_MID-1];
 	genvar gk;
 	generate
 	if (LV == 0) begin : g_stage1_lv0
@@ -157,15 +158,21 @@ module atg_fmt_pack #(
 			wire [256:0] s1_val = v_leaf[0];
 			if (LAT == 2) begin : g_lat2
 				reg [256:0] reg_s1;
+				(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] reg_hit_s1;
 				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n)
+					if (!rst_n) begin
 						reg_s1 <= 257'd0;
-					else if (en)
+						reg_hit_s1 <= 16'd0;
+					end else if (en) begin
 						reg_s1 <= s1_val;
+						reg_hit_s1 <= {16{s1_val[0]}};
+					end
 				end
 				assign in_s2[gk] = reg_s1;
+				assign in_s2_hit[gk] = reg_hit_s1;
 			end else begin : g_lat0
 				assign in_s2[gk] = s1_val;
+				assign in_s2_hit[gk] = {16{s1_val[0]}};
 			end
 		end
 	end else begin : g_stage1_lvn
@@ -173,15 +180,21 @@ module atg_fmt_pack #(
 			wire [256:0] s1_val = g_tree1.g_l1[L_SPLIT].g_j1[gk].v;
 			if (LAT == 2) begin : g_lat2
 				reg [256:0] reg_s1;
+				(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] reg_hit_s1;
 				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n)
+					if (!rst_n) begin
 						reg_s1 <= 257'd0;
-					else if (en)
+						reg_hit_s1 <= 16'd0;
+					end else if (en) begin
 						reg_s1 <= s1_val;
+						reg_hit_s1 <= {16{s1_val[0]}};
+					end
 				end
 				assign in_s2[gk] = reg_s1;
+				assign in_s2_hit[gk] = reg_hit_s1;
 			end else begin : g_lat0
 				assign in_s2[gk] = s1_val;
+				assign in_s2_hit[gk] = {16{s1_val[0]}};
 			end
 		end
 	end
@@ -191,24 +204,37 @@ module atg_fmt_pack #(
 		for (gl = 1; gl <= REM; gl = gl + 1) begin : g_l2
 			for (gj = 0; gj < (N_MID >> gl); gj = gj + 1) begin : g_j2
 				wire [256:0] v;
+				wire [15:0]  vhit;
 				if (gl == 1) begin : g_a2
 					assign v = in_s2[2 * gj] | in_s2[2 * gj + 1];
+					assign vhit = in_s2_hit[2 * gj] | in_s2_hit[2 * gj + 1];
 				end else begin : g_b2
 					assign v = g_l2[gl - 1].g_j2[2 * gj].v | g_l2[gl - 1].g_j2[2 * gj + 1].v;
+					assign vhit = g_l2[gl - 1].g_j2[2 * gj].vhit | g_l2[gl - 1].g_j2[2 * gj + 1].vhit;
 				end
 			end
 		end
 	end
 
 	wire [256:0] all_s2;
+	wire [15:0]  all_s2_hit;
 	if (REM == 0) begin : g_all_rem0
 		assign all_s2 = in_s2[0];
+		assign all_s2_hit = in_s2_hit[0];
 	end else begin : g_all_rem
 		assign all_s2 = g_tree2.g_l2[REM].g_j2[0].v;
+		assign all_s2_hit = g_tree2.g_l2[REM].g_j2[0].vhit;
 	end
 	endgenerate
 
-	wire [255:0] o_next = all_s2[0] ? {~all_s2[256:129], all_s2[128:1]} : {{128{1'b1}}, 128'd0};
+	wire [255:0] o_next;
+	generate
+	for (gi = 0; gi < 16; gi = gi + 1) begin : g_out_sl
+		assign o_next[8*gi +: 8]       = all_s2_hit[gi] ? all_s2[1 + 8*gi +: 8]    : 8'd0;
+		assign o_next[128 + 8*gi +: 8] = all_s2_hit[gi] ? ~all_s2[129 + 8*gi +: 8] : 8'hFF;
+	end
+	endgenerate
+	wire unused_hit0 = all_s2[0];
 
 	/* Stage 2 Pipeline Register */
 	generate
@@ -226,7 +252,7 @@ module atg_fmt_pack #(
 	end
 	endgenerate
 
-	wire unused_ok = &{1'b0, clk, rst_n, en};
+	wire unused_ok = &{1'b0, clk, rst_n, en, unused_hit0};
 endmodule
 
 `default_nettype wire

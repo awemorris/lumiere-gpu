@@ -106,7 +106,11 @@ module atg_su_tex #(
 	(* dont_touch = "true" *) reg [1:0] st_d;
 	(* keep = "true", dont_touch = "true" *) reg [4*NQ-1:0] st_idle_ql;
 	(* keep = "true", dont_touch = "true" *) reg [4*NQ-1:0] st_dref_ql;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tex0, en_post_tex1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] en_post_tex_lo, en_post_tex_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [QW-1:0] q_rep_grp [0:7];
 	reg [QW-1:0] q, lastq;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [QW-1:0] q_ctrl;
 	reg [NPHYS-1:0] lanes;
 	reg [WARP_W-1:0] warp;
 	reg [GRP_W-1:0] grp;
@@ -135,6 +139,14 @@ module atg_su_tex #(
 	wire take = mine && x_ready;
 	wire take_idle = (st == IDLE) && rq_ready && mine;
 	wire take_dref = (st_c == DREF) && rq_ready && mine;
+	wire [19:0] rq_rdy_mine_g;
+	wire [3:0]  rq_rdy_mine_p = {4{rq_ready && mine}} & en_post_tex1[3:0];
+	genvar grm;
+	generate
+		for (grm = 0; grm < 20; grm = grm + 1) begin : g_rq_rdy_mine
+			assign rq_rdy_mine_g[grm] = rq_rdy_mine_p[grm / 5] && en_post_tex_lo[(grm * 2) % 40];
+		end
+	endgenerate
 	wire take_dref_b, take_dref_c;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tdrb (.I0(take_dref), .O(take_dref_b));
@@ -183,12 +195,12 @@ module atg_su_tex #(
 		assign th_l = three;
 		assign cf_l = cform;
 `else
-		assign q_lane_0 = q;
-		assign q_lane_1 = q;
+		assign q_lane_0 = {QW{1'b0}};
+		assign q_lane_1 = {QW{1'b0}};
 		assign ti_l = take_idle;
 		assign td_l = take_dref;
-		assign th_l = three;
-		assign cf_l = cform;
+		assign th_l = three && en_post_tex0[12 + gq_l];
+		assign cf_l = cform && en_post_tex0[8 + gq_l];
 `endif
 		for (ghw = 0; ghw < 10; ghw = ghw + 1) begin : g_qhw
 			localparam SL_IDX = gq_l * 10 + ghw;
@@ -225,15 +237,15 @@ module atg_su_tex #(
 				assign cf_s[gq_b] = cf_l;
 			end
 `else
-			assign q_sl_lo = (ghw < 5) ? q_lane_0 : q_lane_1;
-			assign q_sl_hi = (ghw < 5) ? q_lane_0 : q_lane_1;
+			assign q_sl_lo = q_rep_grp[SL_IDX / 5] & {QW{en_post_tex_lo[SL_IDX]}};
+			assign q_sl_hi = q_rep_grp[SL_IDX / 5] & {QW{en_post_tex_hi[SL_IDX]}};
 			genvar gq_a;
 			for (gq_a = 0; gq_a < NQ; gq_a = gq_a + 1) begin : g_q_asic_buf
-				assign ti_s[gq_a] = st_idle_ql[gq_a * 4 + gq_l] && rq_ready && mine;
-				assign td_s[gq_a] = st_dref_ql[gq_a * 4 + gq_l] && rq_ready && mine;
+				assign ti_s[gq_a] = st_idle_ql[gq_a * 4 + gq_l] && rq_rdy_mine_g[SL_IDX / 2] && en_post_tex_lo[SL_IDX];
+				assign td_s[gq_a] = st_dref_ql[gq_a * 4 + gq_l] && rq_rdy_mine_g[SL_IDX / 2] && en_post_tex_hi[SL_IDX];
+				assign th_s[gq_a] = th_l && en_post_tex_lo[(ghw * 4 + gq_a) % 40];
+				assign cf_s[gq_a] = cf_l && en_post_tex_hi[(ghw * 4 + gq_a) % 40];
 			end
-			assign th_s = {NQ{th_l}};
-			assign cf_s = {NQ{cf_l}};
 `endif
 			wire [NQ*16-1:0] crd_sl;
 
@@ -246,9 +258,13 @@ module atg_su_tex #(
 				wire [15:0] idle_d = (W_IDX == 0) ? xa_h :
 				                     (W_IDX == 1) ? xc_h :
 				                     (W_IDX == 2) ? xb_h : 16'd0;
-				wire [15:0] dref_d = (W_IDX == 3) ? (th_s[gqi] ? (cf_s[gqi] ? xc_h : 16'd0) : xa_h) :
-				                     (W_IDX == 4) ? (th_s[gqi] ? xa_h : 16'd0) :
-				                     crd_inst_r;
+				wire th_b0 = th_s[gqi] && en_post_tex_lo[(SL_IDX + gqi * 10 + 1) % 40];
+				wire th_b1 = th_s[gqi] && en_post_tex_hi[(SL_IDX + gqi * 10 + 1) % 40];
+				wire [7:0] dref_lo = (W_IDX == 3) ? (th_b0 ? (cf_s[gqi] ? xc_h[7:0]  : 8'd0) : xa_h[7:0]) :
+				                     (W_IDX == 4) ? (th_b0 ? xa_h[7:0]  : 8'd0) : crd_inst_r[7:0];
+				wire [7:0] dref_hi = (W_IDX == 3) ? (th_b1 ? (cf_s[gqi] ? xc_h[15:8] : 8'd0) : xa_h[15:8]) :
+				                     (W_IDX == 4) ? (th_b1 ? xa_h[15:8] : 8'd0) : crd_inst_r[15:8];
+				wire [15:0] dref_d = {dref_hi, dref_lo};
 				always @(posedge clk) begin
 					if (ti_s[gqi])
 						crd_inst_r <= idle_d;
@@ -279,7 +295,7 @@ module atg_su_tex #(
 		(NQ > 1 ? {{(32 - QW){1'b0}}, q} : 32'd0);
 	wire [QW-1:0] q_next;
 	wire qn_co_unused;
-	am_add #(.W(QW)) u_q (.a(q), .b({QW{1'b0}}), .ci(1'b1), .s(q_next), .co(qn_co_unused));
+	am_add #(.W(QW)) u_q (.a(q_ctrl), .b({QW{1'b0}}), .ci(1'b1), .s(q_next), .co(qn_co_unused));
 	wire [2:0] qnum = qn[2:0];
 	wire [5:0] wpad = {{(6 - WARP_W){1'b0}}, warp};
 	assign tx_tag = {3'd0, wpad[2:0], qnum, rd};
@@ -289,8 +305,56 @@ module atg_su_tex #(
 	(* dont_touch = "true" *) wire take_idle_b = !rst_p && take_idle;
 	(* dont_touch = "true" *) wire take_idle_c = !rst_p && take_idle;
 
+`ifdef SYNTH_KINTEX7
+	wire take_idle_b0 = take_idle;
+	wire take_idle_b1 = take_idle;
+	wire take_idle_c0 = take_idle;
+	wire take_idle_c1a = take_idle;
+	wire take_idle_c1b = take_idle;
+	wire take_dref_c0 = take_dref_c;
+	wire take_dref_c1a = take_dref_c;
+	wire take_dref_c1b = take_dref_c;
+	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
+	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
+	wire send_adv_0 = (st_b == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire take_idle_b0 = take_idle;
+	wire take_idle_b1 = take_idle;
+	wire take_idle_c0 = take_idle;
+	wire take_idle_c1a = take_idle;
+	wire take_idle_c1b = take_idle;
+	wire take_dref_c0 = take_dref_c;
+	wire take_dref_c1a = take_dref_c;
+	wire take_dref_c1b = take_dref_c;
+	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
+	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
+	wire send_adv_0 = (st_b == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
+`else
+	wire take_idle_b0 = (st_b == IDLE) && take_idle && en_post_tex1[4];
+	wire take_idle_b1 = (st_b == IDLE) && take_idle && en_post_tex1[5];
+	wire take_idle_c0 = (st_c == IDLE) && take_idle && en_post_tex1[6];
+	wire take_idle_c1a = (st_c == IDLE) && take_idle && en_post_tex1[7];
+	wire take_idle_c1b = (st_c == IDLE) && take_idle && en_post_tex1[13];
+	wire take_dref_c0 = (st_c == DREF) && take_dref_c && en_post_tex1[8];
+	wire take_dref_c1a = (st_c == DREF) && take_dref_c && en_post_tex1[9];
+	wire take_dref_c1b = (st_c == DREF) && take_dref_c && en_post_tex1[12];
+	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq) && en_post_tex1[14];
+	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq) && en_post_tex1[15];
+	wire send_adv_0   = (st_b == SEND) && (!tx_valid || tx_ready) && en_post_tex1[10];
+	wire send_adv_1   = (st_b == SEND) && (!tx_valid || tx_ready) && en_post_tex1[11];
+`endif
+
+	integer kqr;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			en_post_tex0 <= 16'd0;
+			en_post_tex1 <= 16'd0;
+			en_post_tex_lo <= 40'd0;
+			en_post_tex_hi <= 40'd0;
+			for (kqr = 0; kqr < 8; kqr = kqr + 1)
+				q_rep_grp[kqr] <= {QW{1'b0}};
 			st <= IDLE;
 			st_b <= IDLE;
 			st_c <= IDLE;
@@ -300,6 +364,7 @@ module atg_su_tex #(
 			lanes <= {NPHYS{1'b0}};
 			last <= 1'b0;
 			q <= {QW{1'b0}};
+			q_ctrl <= {QW{1'b0}};
 			lastq <= {QW{1'b0}};
 			warp <= {WARP_W{1'b0}};
 			grp <= {GRP_W{1'b0}};
@@ -310,6 +375,10 @@ module atg_su_tex #(
 			tx_samp_slot <= 4'd0;
 			tx_off <= 12'd0;
 		end else begin
+			en_post_tex0 <= 16'hFFFF;
+			en_post_tex1 <= 16'hFFFF;
+			en_post_tex_lo <= 40'hFFFFFFFFFF;
+			en_post_tex_hi <= 40'hFFFFFFFFFF;
 			if (take_idle_a) begin
 				warp <= x_warp;
 				grp <= x_grp;
@@ -324,11 +393,30 @@ module atg_su_tex #(
 			if (take_idle_c) begin
 				tx_off <= x_uop[ATG_UOP_IMM +: 12];
 			end
-			case (st_b)
-			IDLE: if (take_idle) begin
+			if (take_idle_b0) begin
 				last <= x_last;
 				q <= {QW{1'b0}};
+				q_ctrl <= {QW{1'b0}};
+				for (kqr = 0; kqr < 4; kqr = kqr + 1)
+					q_rep_grp[kqr] <= {QW{1'b0}};
+			end
+			if (take_idle_b1) begin
+				for (kqr = 4; kqr < 8; kqr = kqr + 1)
+					q_rep_grp[kqr] <= {QW{1'b0}};
 				lastq <= ql;
+			end
+			if (send_adv_0) begin
+				q <= q_next;
+				q_ctrl <= q_next;
+				for (kqr = 0; kqr < 4; kqr = kqr + 1)
+					q_rep_grp[kqr] <= q_next;
+			end
+			if (send_adv_1) begin
+				for (kqr = 4; kqr < 8; kqr = kqr + 1)
+					q_rep_grp[kqr] <= q_next;
+			end
+			case (st_b)
+			IDLE: if (take_idle) begin
 				if (wide) begin
 					st <= DREF;
 					st_b <= DREF;
@@ -357,7 +445,6 @@ module atg_su_tex #(
 				end
 			end
 			SEND: if (!tx_valid || tx_ready) begin
-				q <= q_next;
 				if (q == lastq) begin
 					st <= IDLE;
 					st_b <= IDLE;
@@ -372,28 +459,40 @@ module atg_su_tex #(
 				st_d <= IDLE;
 			end
 			endcase
-			case (st_c)
-			IDLE: if (take_idle) begin
+			if (take_idle_c0)
 				lanes <= exec;
+			if (take_idle_c1a) begin
 				if (wide) begin
-					st_idle_ql <= {(4*NQ){1'b0}};
-					st_dref_ql <= {(4*NQ){1'b1}};
+					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
+					st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};
 				end else if (qm != {NQ{1'b0}}) begin
-					st_idle_ql <= {(4*NQ){1'b0}};
+					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 				end
 			end
-			DREF: if (take_dref_c) begin
+			if (take_idle_c1b) begin
+				if (wide) begin
+					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
+					st_dref_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
+				end else if (qm != {NQ{1'b0}}) begin
+					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
+				end
+			end
+			if (take_dref_c0)
 				lanes <= exec;
-				st_dref_ql <= {(4*NQ){1'b0}};
+			if (take_dref_c1a) begin
+				st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 				if (qm == {NQ{1'b0}})
-					st_idle_ql <= {(4*NQ){1'b1}};
+					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};
 			end
-			SEND: if (!tx_valid || tx_ready) begin
-				if (q == lastq)
-					st_idle_ql <= {(4*NQ){1'b1}};
+			if (take_dref_c1b) begin
+				st_dref_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
+				if (qm == {NQ{1'b0}})
+					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
 			end
-			default: ;
-			endcase
+			if (send_last_clr_a)
+				st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};
+			if (send_last_clr_b)
+				st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
 		end
 	end
 

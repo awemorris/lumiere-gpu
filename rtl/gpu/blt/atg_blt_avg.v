@@ -303,6 +303,275 @@ module atg_blt_avg (
 	output wire [127:0] avg_only,
 	output wire [127:0] s0_only
 );
+`ifdef SYNTH_ASIC
+	/* Per-mode 4:2 CSA + direct CLA prefix adder + flat 1-hot (fmt,psl) mux (<= 13 cmos3). */
+	wire psl4 = (psl == 3'd4), psl3 = (psl == 3'd3), psl2 = (psl == 3'd2), psl1 = (psl == 3'd1), psl0 = (psl == 3'd0);
+	wire [127:0] s0_w = {
+		psl4 ? in_s[127:0] :
+		psl3 ? {in_s[319:256], in_s[63:0]} :
+		psl2 ? {in_s[415:384], in_s[287:256], in_s[159:128], in_s[31:0]} :
+		psl1 ? {64'd0, in_s[207:192], in_s[143:128], in_s[79:64], in_s[15:0]} :
+		psl0 ? {96'd0, in_s[103:96], in_s[71:64], in_s[39:32], in_s[7:0]} :
+		in_s[127:0]
+	};
+	assign s0_only = s0_w;
+
+	wire [127:0] f0_p0, f0_p1, f0_p2, f1_out, f6_out, f7_out;
+	genvar j;
+	generate
+		/* fmt=0, psl=0: 4 x 8-bit pixels */
+		for (j = 0; j < 4; j = j + 1) begin : g_f0_p0
+			wire [9:0] w0 = {2'd0, in_s[32*j + 0  +: 8]};
+			wire [9:0] w1 = {2'd0, in_s[32*j + 8  +: 8]};
+			wire [9:0] w2 = {2'd0, in_s[32*j + 16 +: 8]};
+			wire [9:0] w3 = {2'd0, in_s[32*j + 24 +: 8]};
+			wire [9:0] t = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[8:0], 1'b0};
+			wire [9:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[8:0], 1'b0};
+			wire c_add1 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]);
+			wire tie    = (s2[1] ^ c2[1]) & ~s2[0];
+			wire [7:0] a = s2[9:2], b = c2[9:2], h = a ^ b, g = a & b, p = a | b;
+			wire cin2   = c_add1 | (tie & h[0]);
+			wire [3:0] g1 = {g[7]|(p[7]&g[6]), g[5]|(p[5]&g[4]), g[3]|(p[3]&g[2]), g[1]|(p[1]&g[0])};
+			wire [3:0] p1 = {p[7]&p[6], p[5]&p[4], p[3]&p[2], p[1]&p[0]};
+			wire g2_0 = g1[1] | (p1[1] & g1[0]), p2_0 = p1[1] & p1[0];
+			wire g2_1 = g1[2] | (p1[2] & g1[1]), p2_1 = p1[2] & p1[1];
+			wire [7:1] cy;
+			assign cy[1] = g[0]  | (p[0]  & cin2);
+			assign cy[2] = g1[0] | (p1[0] & cin2);
+			assign cy[3] = g[2]  | (p[2]  & g1[0]) | (p[2] & p1[0] & cin2);
+			assign cy[4] = g2_0  | (p2_0  & cin2);
+			assign cy[5] = g[4]  | (p[4]  & g2_0)  | (p[4] & p2_0 & cin2);
+			assign cy[6] = g1[2] | (p1[2] & g2_0)  | (p1[2] & p2_0 & cin2);
+			assign cy[7] = g[6]  | (p[6]  & g2_1)  | (p[6] & p2_1 & g1[0]) | (p[6] & p2_1 & p1[0] & cin2);
+			assign f0_p0[8*j]        = ~tie & (h[0] ^ c_add1);
+			assign f0_p0[8*j+1 +: 7] = h[7:1] ^ cy;
+		end
+		assign f0_p0[127:32] = 96'd0;
+
+		/* fmt=0, psl=1: 8 x 8-bit channels */
+		for (j = 0; j < 8; j = j + 1) begin : g_f0_p1
+			localparam integer PP = j / 2;
+			localparam integer CH = j % 2;
+			wire [9:0] w0 = {2'd0, in_s[64*PP + 0  + 8*CH +: 8]};
+			wire [9:0] w1 = {2'd0, in_s[64*PP + 16 + 8*CH +: 8]};
+			wire [9:0] w2 = {2'd0, in_s[64*PP + 32 + 8*CH +: 8]};
+			wire [9:0] w3 = {2'd0, in_s[64*PP + 48 + 8*CH +: 8]};
+			wire [9:0] t = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[8:0], 1'b0};
+			wire [9:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[8:0], 1'b0};
+			wire c_add1 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]);
+			wire tie    = (s2[1] ^ c2[1]) & ~s2[0];
+			wire [7:0] a = s2[9:2], b = c2[9:2], h = a ^ b, g = a & b, p = a | b;
+			wire cin2   = c_add1 | (tie & h[0]);
+			wire [3:0] g1 = {g[7]|(p[7]&g[6]), g[5]|(p[5]&g[4]), g[3]|(p[3]&g[2]), g[1]|(p[1]&g[0])};
+			wire [3:0] p1 = {p[7]&p[6], p[5]&p[4], p[3]&p[2], p[1]&p[0]};
+			wire g2_0 = g1[1] | (p1[1] & g1[0]), p2_0 = p1[1] & p1[0];
+			wire g2_1 = g1[2] | (p1[2] & g1[1]), p2_1 = p1[2] & p1[1];
+			wire [7:1] cy;
+			assign cy[1] = g[0]  | (p[0]  & cin2);
+			assign cy[2] = g1[0] | (p1[0] & cin2);
+			assign cy[3] = g[2]  | (p[2]  & g1[0]) | (p[2] & p1[0] & cin2);
+			assign cy[4] = g2_0  | (p2_0  & cin2);
+			assign cy[5] = g[4]  | (p[4]  & g2_0)  | (p[4] & p2_0 & cin2);
+			assign cy[6] = g1[2] | (p1[2] & g2_0)  | (p1[2] & p2_0 & cin2);
+			assign cy[7] = g[6]  | (p[6]  & g2_1)  | (p[6] & p2_1 & g1[0]) | (p[6] & p2_1 & p1[0] & cin2);
+			assign f0_p1[8*j]        = ~tie & (h[0] ^ c_add1);
+			assign f0_p1[8*j+1 +: 7] = h[7:1] ^ cy;
+		end
+		assign f0_p1[127:64] = 64'd0;
+
+		/* fmt=0, psl=2: 16 x 8-bit channels */
+		for (j = 0; j < 16; j = j + 1) begin : g_f0_p2
+			localparam integer PP = j / 4;
+			localparam integer CH = j % 4;
+			wire [9:0] w0 = {2'd0, in_s[128*PP + 0  + 8*CH +: 8]};
+			wire [9:0] w1 = {2'd0, in_s[128*PP + 32 + 8*CH +: 8]};
+			wire [9:0] w2 = {2'd0, in_s[128*PP + 64 + 8*CH +: 8]};
+			wire [9:0] w3 = {2'd0, in_s[128*PP + 96 + 8*CH +: 8]};
+			wire [9:0] t = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[8:0], 1'b0};
+			wire [9:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[8:0], 1'b0};
+			wire c_add1 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]);
+			wire tie    = (s2[1] ^ c2[1]) & ~s2[0];
+			wire [7:0] a = s2[9:2], b = c2[9:2], h = a ^ b, g = a & b, p = a | b;
+			wire cin2   = c_add1 | (tie & h[0]);
+			wire [3:0] g1 = {g[7]|(p[7]&g[6]), g[5]|(p[5]&g[4]), g[3]|(p[3]&g[2]), g[1]|(p[1]&g[0])};
+			wire [3:0] p1 = {p[7]&p[6], p[5]&p[4], p[3]&p[2], p[1]&p[0]};
+			wire g2_0 = g1[1] | (p1[1] & g1[0]), p2_0 = p1[1] & p1[0];
+			wire g2_1 = g1[2] | (p1[2] & g1[1]), p2_1 = p1[2] & p1[1];
+			wire [7:1] cy;
+			assign cy[1] = g[0]  | (p[0]  & cin2);
+			assign cy[2] = g1[0] | (p1[0] & cin2);
+			assign cy[3] = g[2]  | (p[2]  & g1[0]) | (p[2] & p1[0] & cin2);
+			assign cy[4] = g2_0  | (p2_0  & cin2);
+			assign cy[5] = g[4]  | (p[4]  & g2_0)  | (p[4] & p2_0 & cin2);
+			assign cy[6] = g1[2] | (p1[2] & g2_0)  | (p1[2] & p2_0 & cin2);
+			assign cy[7] = g[6]  | (p[6]  & g2_1)  | (p[6] & p2_1 & g1[0]) | (p[6] & p2_1 & p1[0] & cin2);
+			assign f0_p2[8*j]        = ~tie & (h[0] ^ c_add1);
+			assign f0_p2[8*j+1 +: 7] = h[7:1] ^ cy;
+		end
+
+		/* fmt=1 (RGB565): 4 pixels x 3 channels (5,6,5) */
+		for (j = 0; j < 4; j = j + 1) begin : g_f1
+			wire [7:0] a0 = {3'd0, in_s[64*j + 0  +: 5]}, a1 = {3'd0, in_s[64*j + 16 +: 5]}, a2 = {3'd0, in_s[64*j + 32 +: 5]}, a3 = {3'd0, in_s[64*j + 48 +: 5]};
+			wire [7:0] at = a0 ^ a1, au = a2 ^ a3, ac = (a0 & a1) | (at & a2), aci = {ac[6:0], 1'b0}, asp = at ^ au;
+			wire [7:0] acv = (asp & aci) | (~asp & a3), as2 = asp ^ aci, ac2 = {acv[6:0], 1'b0};
+			wire ac_add1 = (as2[1] & ac2[1]) | ((as2[1] | ac2[1]) & as2[0]);
+			wire a_tie   = (as2[1] ^ ac2[1]) & ~as2[0];
+			wire [4:0] aaa = as2[6:2], aab = ac2[6:2], ah = aaa ^ aab, ag = aaa & aab, ap = aaa | aab;
+			wire acin2   = ac_add1 | (a_tie & ah[0]);
+			wire [1:0] ag1 = {ag[3]|(ap[3]&ag[2]), ag[1]|(ap[1]&ag[0])};
+			wire [1:0] ap1 = {ap[3]&ap[2], ap[1]&ap[0]};
+			wire [4:1] acy;
+			assign acy[1] = ag[0]  | (ap[0]  & acin2);
+			assign acy[2] = ag1[0] | (ap1[0] & acin2);
+			assign acy[3] = ag[2]  | (ap[2]  & ag1[0]) | (ap[2] & ap1[0] & acin2);
+			assign acy[4] = ag1[1] | (ap1[1] & ag1[0]) | (ap1[1] & ap1[0] & acin2);
+			assign f1_out[16*j]        = ~a_tie & (ah[0] ^ ac_add1);
+			assign f1_out[16*j+1 +: 4] = ah[4:1] ^ acy;
+
+			wire [7:0] b0 = {2'd0, in_s[64*j + 5  +: 6]}, b1 = {2'd0, in_s[64*j + 21 +: 6]}, b2 = {2'd0, in_s[64*j + 37 +: 6]}, b3 = {2'd0, in_s[64*j + 53 +: 6]};
+			wire [7:0] bt = b0 ^ b1, bu = b2 ^ b3, bc = (b0 & b1) | (bt & b2), bci = {bc[6:0], 1'b0}, bsp = bt ^ bu;
+			wire [7:0] bcv = (bsp & bci) | (~bsp & b3), bs2 = bsp ^ bci, bc2 = {bcv[6:0], 1'b0};
+			wire bc_add1 = (bs2[1] & bc2[1]) | ((bs2[1] | bc2[1]) & bs2[0]);
+			wire b_tie   = (bs2[1] ^ bc2[1]) & ~bs2[0];
+			wire [5:0] baa = bs2[7:2], bbb = bc2[7:2], bh = baa ^ bbb, bg = baa & bbb, bp = baa | bbb;
+			wire bcin2   = bc_add1 | (b_tie & bh[0]);
+			wire [2:0] bg1 = {bg[5]|(bp[5]&bg[4]), bg[3]|(bp[3]&bg[2]), bg[1]|(bp[1]&bg[0])};
+			wire [2:0] bp1 = {bp[5]&bp[4], bp[3]&bp[2], bp[1]&bp[0]};
+			wire bg2_0 = bg1[1] | (bp1[1] & bg1[0]), bp2_0 = bp1[1] & bp1[0];
+			wire [5:1] bcy;
+			assign bcy[1] = bg[0]  | (bp[0]  & bcin2);
+			assign bcy[2] = bg1[0] | (bp1[0] & bcin2);
+			assign bcy[3] = bg[2]  | (bp[2]  & bg1[0]) | (bp[2] & bp1[0] & bcin2);
+			assign bcy[4] = bg2_0  | (bp2_0  & bcin2);
+			assign bcy[5] = bg[4]  | (bp[4]  & bg2_0)  | (bp[4] & bp2_0 & bcin2);
+			assign f1_out[16*j+5]      = ~b_tie & (bh[0] ^ bc_add1);
+			assign f1_out[16*j+6 +: 5] = bh[5:1] ^ bcy;
+
+			wire [7:0] c0 = {3'd0, in_s[64*j + 11 +: 5]}, c1 = {3'd0, in_s[64*j + 27 +: 5]}, c2_w = {3'd0, in_s[64*j + 43 +: 5]}, c3 = {3'd0, in_s[64*j + 59 +: 5]};
+			wire [7:0] ct = c0 ^ c1, cu = c2_w ^ c3, cc = (c0 & c1) | (ct & c2_w), cci = {cc[6:0], 1'b0}, csp = ct ^ cu;
+			wire [7:0] ccv = (csp & cci) | (~csp & c3), cs2 = csp ^ cci, cc2 = {ccv[6:0], 1'b0};
+			wire cc_add1 = (cs2[1] & cc2[1]) | ((cs2[1] | cc2[1]) & cs2[0]);
+			wire c_tie   = (cs2[1] ^ cc2[1]) & ~cs2[0];
+			wire [4:0] caa = cs2[6:2], cab = cc2[6:2], ch = caa ^ cab, cg = caa & cab, cp = caa | cab;
+			wire ccin2   = cc_add1 | (c_tie & ch[0]);
+			wire [1:0] cg1 = {cg[3]|(cp[3]&cg[2]), cg[1]|(cp[1]&cg[0])};
+			wire [1:0] cp1 = {cp[3]&cp[2], cp[1]&cp[0]};
+			wire [4:1] ccy;
+			assign ccy[1] = cg[0]  | (cp[0]  & ccin2);
+			assign ccy[2] = cg1[0] | (cp1[0] & ccin2);
+			assign ccy[3] = cg[2]  | (cp[2]  & cg1[0]) | (cp[2] & cp1[0] & ccin2);
+			assign ccy[4] = cg1[1] | (cp1[1] & cg1[0]) | (cp1[1] & cp1[0] & ccin2);
+			assign f1_out[16*j+11]      = ~c_tie & (ch[0] ^ cc_add1);
+			assign f1_out[16*j+12 +: 4] = ch[4:1] ^ ccy;
+		end
+		assign f1_out[127:64] = 64'd0;
+
+		/* fmt=6 (UNORM2_10_10_10): 4 pixels x (10,10,10,2) */
+		for (j = 0; j < 16; j = j + 1) begin : g_f6
+			localparam integer PP = j / 4;
+			localparam integer CH = j % 4;
+			if (CH < 3) begin : g_f6_10
+				wire [11:0] w0 = {2'd0, in_s[128*PP + 0  + 10*CH +: 10]};
+				wire [11:0] w1 = {2'd0, in_s[128*PP + 32 + 10*CH +: 10]};
+				wire [11:0] w2 = {2'd0, in_s[128*PP + 64 + 10*CH +: 10]};
+				wire [11:0] w3 = {2'd0, in_s[128*PP + 96 + 10*CH +: 10]};
+				wire [11:0] t = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[10:0], 1'b0};
+				wire [11:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[10:0], 1'b0};
+				wire cin2 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]) | ((s2[1] ^ c2[1]) & ~s2[0] & (s2[2] ^ c2[2]));
+				wire [9:0] a = s2[11:2], b = c2[11:2], h = a ^ b, g = a & b, p = a | b;
+				wire [4:0] g1 = {g[9]|(p[9]&g[8]), g[7]|(p[7]&g[6]), g[5]|(p[5]&g[4]), g[3]|(p[3]&g[2]), g[1]|(p[1]&g[0])};
+				wire [4:0] p1 = {p[9]&p[8], p[7]&p[6], p[5]&p[4], p[3]&p[2], p[1]&p[0]};
+				wire g2_0 = g1[1] | (p1[1] & g1[0]), p2_0 = p1[1] & p1[0];
+				wire g2_1 = g1[2] | (p1[2] & g1[1]), p2_1 = p1[2] & p1[1];
+				wire g2_2 = g1[3] | (p1[3] & g1[2]), p2_2 = p1[3] & p1[2];
+				wire [9:0] cy;
+				assign cy[0] = cin2;
+				assign cy[1] = g[0]  | (p[0]  & cin2);
+				assign cy[2] = g1[0] | (p1[0] & cin2);
+				assign cy[3] = g[2]  | (p[2]  & g1[0]) | (p[2] & p1[0] & cin2);
+				assign cy[4] = g2_0  | (p2_0  & cin2);
+				assign cy[5] = g[4]  | (p[4]  & g2_0)  | (p[4] & p2_0 & cin2);
+				assign cy[6] = g1[2] | (p1[2] & g2_0)  | (p1[2] & p2_0 & cin2);
+				assign cy[7] = g[6]  | (p[6]  & g2_1)  | (p[6] & p2_1 & g1[0]) | (p[6] & p2_1 & p1[0] & cin2);
+				assign cy[8] = g2_2  | (p2_2  & g2_0)  | (p2_2 & p2_0 & cin2);
+				assign cy[9] = g[8]  | (p[8]  & g2_2)  | (p[8] & p2_2 & g2_0) | (p[8] & p2_2 & p2_0 & cin2);
+				assign f6_out[32*PP + 10*CH +: 10] = h ^ cy;
+			end else begin : g_f6_2
+				wire [3:0] w0 = {2'd0, in_s[128*PP + 30  +: 2]};
+				wire [3:0] w1 = {2'd0, in_s[128*PP + 62  +: 2]};
+				wire [3:0] w2 = {2'd0, in_s[128*PP + 94  +: 2]};
+				wire [3:0] w3 = {2'd0, in_s[128*PP + 126 +: 2]};
+				wire [3:0] t  = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[2:0], 1'b0};
+				wire [3:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[2:0], 1'b0};
+				wire cin2 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]) | ((s2[1] ^ c2[1]) & ~s2[0] & (s2[2] ^ c2[2]));
+				wire [1:0] q0, q1; wire qu0, qu1;
+				am_add #(.W(2)) a_2_0 (.a(s2[3:2]), .b(c2[3:2]), .ci(1'b0), .s(q0), .co(qu0));
+				am_add #(.W(2)) a_2_1 (.a(s2[3:2]), .b(c2[3:2]), .ci(1'b1), .s(q1), .co(qu1));
+				assign f6_out[32*PP + 30 +: 2] = cin2 ? q1 : q0;
+				wire u_f6_2 = qu0 & qu1;
+			end
+		end
+
+		/* fmt=7 (UNORM1555): 4 pixels x (5,5,5,1) */
+		for (j = 0; j < 16; j = j + 1) begin : g_f7
+			localparam integer PP = j / 4;
+			localparam integer CH = j % 4;
+			if (CH < 3) begin : g_f7_5
+				wire [7:0] w0 = {3'd0, in_s[64*PP + 0  + 5*CH +: 5]};
+				wire [7:0] w1 = {3'd0, in_s[64*PP + 16 + 5*CH +: 5]};
+				wire [7:0] w2 = {3'd0, in_s[64*PP + 32 + 5*CH +: 5]};
+				wire [7:0] w3 = {3'd0, in_s[64*PP + 48 + 5*CH +: 5]};
+				wire [7:0] t  = w0 ^ w1, u = w2 ^ w3, co = (w0 & w1) | (t & w2), ci = {co[6:0], 1'b0};
+				wire [7:0] sp = t ^ u, cv = (sp & ci) | (~sp & w3), s2 = sp ^ ci, c2 = {cv[6:0], 1'b0};
+				wire c_add1 = (s2[1] & c2[1]) | ((s2[1] | c2[1]) & s2[0]);
+				wire tie    = (s2[1] ^ c2[1]) & ~s2[0];
+				wire [4:0] a = s2[6:2], b = c2[6:2], h = a ^ b, g = a & b, p = a | b;
+				wire cin2   = c_add1 | (tie & h[0]);
+				wire [1:0] g1 = {g[3]|(p[3]&g[2]), g[1]|(p[1]&g[0])};
+				wire [1:0] p1 = {p[3]&p[2], p[1]&p[0]};
+				wire [4:1] cy;
+				assign cy[1] = g[0]  | (p[0]  & cin2);
+				assign cy[2] = g1[0] | (p1[0] & cin2);
+				assign cy[3] = g[2]  | (p[2]  & g1[0]) | (p[2] & p1[0] & cin2);
+				assign cy[4] = g1[1] | (p1[1] & g1[0]) | (p1[1] & p1[0] & cin2);
+				assign f7_out[16*PP + 5*CH]        = ~tie & (h[0] ^ c_add1);
+				assign f7_out[16*PP + 5*CH+1 +: 4] = h[4:1] ^ cy;
+			end else begin : g_f7_1
+				wire b0 = in_s[64*PP + 15];
+				wire b1 = in_s[64*PP + 31];
+				wire b2 = in_s[64*PP + 47];
+				wire b3 = in_s[64*PP + 63];
+				/* Round ties to even: +2 then >>2, tie 2 rounds to 0, 3/4 round to 1 -> at least 3 bits set */
+				assign f7_out[16*PP + 15] = (b3 & ((b2 & (b1 | b0)) | (b1 & b0))) | (b2 & b1 & b0);
+			end
+		end
+		assign f7_out[127:64] = 64'd0;
+	endgenerate
+
+	wire fm0 = (fmt == 3'd0), fm1 = (fmt == 3'd1), fm6 = (fmt == 3'd6), fm7 = (fmt == 3'd7);
+	wire fms = !(fm0 || fm1 || fm6 || fm7);
+	wire m_f0_p0 = fm0 && (psl[1:0] == 2'd0);
+	wire m_f0_p1 = fm0 && (psl[1:0] == 2'd1);
+	wire m_f0_p2 = fm0 && !((psl[1:0] == 2'd0) || (psl[1:0] == 2'd1));
+	/* Balanced 4-stage NAND/NOR mux tree (4 cmos3 for 7-way 1-hot select) */
+	wire [127:0] n_0 = ~({128{m_f0_p0}} & f0_p0);
+	wire [127:0] n_1 = ~({128{m_f0_p1}} & f0_p1);
+	wire [127:0] n_2 = ~({128{m_f0_p2}} & f0_p2);
+	wire [127:0] n_3 = ~({128{fm1}}     & f1_out);
+	wire [127:0] n_4 = ~({128{fm6}}     & f6_out);
+	wire [127:0] n_5 = ~({128{fm7}}     & f7_out);
+	wire [127:0] p_s =   ({128{fms}}     & s0_w);
+	wire [127:0] p_01 = ~(n_0 & n_1);
+	wire [127:0] p_23 = ~(n_2 & n_3);
+	wire [127:0] p_45 = ~(n_4 & n_5);
+	wire [127:0] q_03 = ~(p_01 | p_23);
+	wire [127:0] q_4s = ~(p_45 | p_s);
+	assign avg_only = ~q_03 | p_45;
+	always @(*) begin
+		out_p = ~(q_03 & q_4s);
+	end
+	wire unused_psl2 = psl[2];
+`else
 	wire [191:0] csa_s_w, csa_c_w;
 	wire [127:0] avg_w, s0_w;
 
@@ -332,6 +601,7 @@ module atg_blt_avg (
 		else
 			out_p = avg_w;
 	end
+`endif
 endmodule
 
 `default_nettype wire

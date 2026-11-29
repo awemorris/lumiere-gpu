@@ -60,7 +60,6 @@ module atg_rop_order (
 	/* spec/gpu/rop/atg_rop_order.md */
 	reg [15:0] next;	/* the oldest unretired number */
 	reg [15:0] issued;	/* numbers issued so far */
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
 
 	/* Pure-LUT 16-bit equality (3 bits per LUT6 -> 6 slices -> 1 LUT6 combine, 0 CARRY4s) */
 	(* keep = "true" *) wire [5:0] ex_eq3;
@@ -98,7 +97,19 @@ module atg_rop_order (
 	(* keep = "true", dont_touch = "true" *) reg r_ex_ready_port;
 	assign ex_ready = r_ex_ready_port;
 `else
-	assign ex_ready = r_ex_ready;
+	(* keep = "true", dont_touch = "true" *) reg r_ex_ready_port;
+	(* keep = "true", dont_touch = "true" *) reg [8:0] next0_rep;
+	(* keep = "true", dont_touch = "true" *) reg [8:0] r_ex_ready_grp, r_dx_ready_grp;
+	(* keep = "true", dont_touch = "true" *) reg [40:0] r_ex_ready_ok;
+	(* keep = "true", dont_touch = "true" *) reg [63:0] r_ex_ready_col;
+	assign ex_ready = r_ex_ready_port;
+	wire [8:0] ex_ok_rep;
+	genvar go_g;
+	generate
+	for (go_g = 0; go_g < 9; go_g = go_g + 1) begin : g_ex_ok_rep
+		assign ex_ok_rep[go_g] = (&ex_eq3[5:1]) && (ex_seq[2:0] == {next[2:1], next0_rep[go_g]});
+	end
+	endgenerate
 `endif
 	assign dx_ready = r_dx_ready;
 
@@ -201,16 +212,29 @@ module atg_rop_order (
 	endgenerate
 	assign q_in_aux[154:152] = ex_ok_buf[40] ? ex_aux[154:152] : dx_aux_val[154:152];
 `else
-	assign q_in_xy = r_ex_ready ? ex_xy : dx_xy;
-	assign q_in_mask = r_ex_ready ? ex_mask : dx_mask;
-	assign q_in_color = ex_take ? ex_color : 512'd0;
-	assign q_in_color1 = ex_take ? ex_color1 : 512'd0;
-	assign q_in_depth = r_ex_ready ? ex_depth : dx_depth;
-	assign q_in_dbg = !r_ex_ready;
-	/* the SU's beat (ex_aux); the direct path: one beat of attachment 0,
-	 * front, every sample of a covered lane, with the lane's depth (zexp) */
-	assign q_in_aux = r_ex_ready ? ex_aux : {3'd0, 1'b1, 1'b1, 1'b0, 1'b1, 128'd0, 4'hF, {4{dx_mask[3]}},
+	genvar g_qc;
+	generate
+	for (g_qc = 0; g_qc < 32; g_qc = g_qc + 1) begin : g_qcol_asic
+		assign q_in_color[16 * g_qc +: 16]  = r_ex_ready_col[g_qc]      ? ex_color[16 * g_qc +: 16]  : 16'd0;
+		assign q_in_color1[16 * g_qc +: 16] = r_ex_ready_col[32 + g_qc] ? ex_color1[16 * g_qc +: 16] : 16'd0;
+	end
+	for (g_qc = 0; g_qc < 4; g_qc = g_qc + 1) begin : g_qxy_asic
+		assign q_in_xy[8 * g_qc +: 8] = r_ex_ready_ok[g_qc] ? ex_xy[8 * g_qc +: 8] : dx_xy[8 * g_qc +: 8];
+	end
+	for (g_qc = 0; g_qc < 16; g_qc = g_qc + 1) begin : g_qdep_asic
+		assign q_in_depth[8 * g_qc +: 8] = r_ex_ready_ok[4 + g_qc] ? ex_depth[8 * g_qc +: 8] : dx_depth[8 * g_qc +: 8];
+	end
+	endgenerate
+	assign q_in_mask = r_ex_ready_ok[20] ? ex_mask : dx_mask;
+	assign q_in_dbg  = !r_ex_ready_ok[20];
+	wire [154:0] dx_aux_val = {3'd0, 1'b1, 1'b1, 1'b0, 1'b1, 128'd0, 4'hF, {4{dx_mask[3]}},
 		{4{dx_mask[2]}}, {4{dx_mask[1]}}, {4{dx_mask[0]}}};
+	generate
+	for (g_qc = 0; g_qc < 19; g_qc = g_qc + 1) begin : g_qaux_asic
+		assign q_in_aux[8 * g_qc +: 8] = r_ex_ready_ok[21 + g_qc] ? ex_aux[8 * g_qc +: 8] : dx_aux_val[8 * g_qc +: 8];
+	end
+	endgenerate
+	assign q_in_aux[154:152] = r_ex_ready_ok[40] ? ex_aux[154:152] : dx_aux_val[154:152];
 `endif
 
 	localparam integer Q_SKID_W = 32 + 4 + 512 + 512 + 128 + 1 + 155;
@@ -247,8 +271,9 @@ module atg_rop_order (
 	endgenerate
 	wire n1_co_unused = 1'b0;
 
-	always @(posedge clk or posedge rst_sync)
-		if (rst_sync) begin
+	integer go_k;
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n) begin
 			next <= 16'd0;
 			issued <= 16'd0;
 			r_ex_ready <= 1'b0;
@@ -256,6 +281,13 @@ module atg_rop_order (
 			r_ex_ready_port <= 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			r_ex_ready_port <= 1'b0;
+`else
+			r_ex_ready_port <= 1'b0;
+			next0_rep       <= 9'd0;
+			r_ex_ready_grp  <= 9'd0;
+			r_dx_ready_grp  <= 9'd0;
+			r_ex_ready_ok   <= 41'd0;
+			r_ex_ready_col  <= 64'd0;
 `endif
 			r_dx_ready <= 1'b0;
 		end else begin
@@ -264,6 +296,20 @@ module atg_rop_order (
 			r_ex_ready_port <= !r_ex_ready && !r_dx_ready && q_skid_in_ready && ex_ok;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			r_ex_ready_port <= !r_ex_ready && !r_dx_ready && q_skid_in_ready && ex_ok;
+`else
+			r_ex_ready_port <= !r_ex_ready_grp[0] && !r_dx_ready_grp[0] && q_skid_in_ready && ex_ok_rep[0];
+			for (go_k = 0; go_k < 9; go_k = go_k + 1) begin
+				r_ex_ready_grp[go_k] <= !r_ex_ready_grp[go_k] && !r_dx_ready_grp[go_k] && q_skid_in_ready && ex_ok_rep[go_k];
+				r_dx_ready_grp[go_k] <= !r_ex_ready_grp[go_k] && !r_dx_ready_grp[go_k] && q_skid_in_ready && !ex_ok_rep[go_k] && dx_ok;
+			end
+			for (go_k = 0; go_k < 41; go_k = go_k + 1) begin
+				r_ex_ready_ok[go_k] <= !r_ex_ready_grp[go_k / 5] && !r_dx_ready_grp[go_k / 5] && q_skid_in_ready && ex_ok_rep[go_k / 5];
+			end
+			for (go_k = 0; go_k < 64; go_k = go_k + 1) begin
+				r_ex_ready_col[go_k] <= !r_ex_ready_grp[go_k / 8] && !r_dx_ready_grp[go_k / 8] && q_skid_in_ready && ex_ok_rep[go_k / 8];
+			end
+			if ((ex_take && ex_last) || (dx_take && dx_last))
+				next0_rep <= {9{next1[0]}};
 `endif
 			r_dx_ready <= !r_ex_ready && !r_dx_ready && q_skid_in_ready && !ex_ok && dx_ok;
 			if (ord_valid)

@@ -57,37 +57,45 @@ module atg_dc_hdr #(
 	wire [9:0] m_in_r = in_r, m_in_g = in_g, m_in_b = in_b;
 `elsif SYNTH_ASIC
 	localparam HDR_LAT = 3;
-	reg [9:0] in_r_in_q, in_g_in_q, in_b_in_q;
+	(* keep = "true" *) reg [9:0] in_r_r_q, in_r_g_q, in_r_b_q;
+	(* keep = "true" *) reg [9:0] in_g_r_q, in_g_g_q, in_g_b_q;
+	(* keep = "true" *) reg [9:0] in_b_r_q, in_b_g_q, in_b_b_q;
 	reg hdr_en_in_q;
 	always @(posedge pclk) begin
-		in_r_in_q   <= in_r;
-		in_g_in_q   <= in_g;
-		in_b_in_q   <= in_b;
+		in_r_r_q <= in_r; in_r_g_q <= in_r; in_r_b_q <= in_r;
+		in_g_r_q <= in_g; in_g_g_q <= in_g; in_g_b_q <= in_g;
+		in_b_r_q <= in_b; in_b_g_q <= in_b; in_b_b_q <= in_b;
 		hdr_en_in_q <= hdr_en;
 	end
-	wire [9:0] m_in_r = in_r_in_q, m_in_g = in_g_in_q, m_in_b = in_b_in_q;
+	wire [9:0] m_in_r0 = in_r_r_q, m_in_g0 = in_g_r_q, m_in_b0 = in_b_r_q;
+	wire [9:0] m_in_r1 = in_r_g_q, m_in_g1 = in_g_g_q, m_in_b1 = in_b_g_q;
+	wire [9:0] m_in_r2 = in_r_b_q, m_in_g2 = in_g_b_q, m_in_b2 = in_b_b_q;
+	wire [9:0] m_in_r = in_r_r_q, m_in_g = in_g_g_q, m_in_b = in_b_b_q;
 `else
 	localparam HDR_LAT = 0;
 	wire [9:0] m_in_r = in_r, m_in_g = in_g, m_in_b = in_b;
+	wire [9:0] m_in_r0 = in_r, m_in_g0 = in_g, m_in_b0 = in_b;
+	wire [9:0] m_in_r1 = in_r, m_in_g1 = in_g, m_in_b1 = in_b;
+	wire [9:0] m_in_r2 = in_r, m_in_g2 = in_g, m_in_b2 = in_b;
 `endif
 
 	/* Multipliers for Row 0 (R) */
 	wire [21:0] p_r0, p_r1, p_r2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r0 (.clk(pclk), .en(1'b1), .a(m_in_r), .b(C00), .p(p_r0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r1 (.clk(pclk), .en(1'b1), .a(m_in_g), .b(C01), .p(p_r1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r2 (.clk(pclk), .en(1'b1), .a(m_in_b), .b(C02), .p(p_r2));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r0 (.clk(pclk), .en(1'b1), .a(m_in_r0), .b(C00), .p(p_r0));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r1 (.clk(pclk), .en(1'b1), .a(m_in_g0), .b(C01), .p(p_r1));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r2 (.clk(pclk), .en(1'b1), .a(m_in_b0), .b(C02), .p(p_r2));
 
 	/* Multipliers for Row 1 (G) */
 	wire [21:0] p_g0, p_g1, p_g2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g0 (.clk(pclk), .en(1'b1), .a(m_in_r), .b(C10), .p(p_g0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g1 (.clk(pclk), .en(1'b1), .a(m_in_g), .b(C11), .p(p_g1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g2 (.clk(pclk), .en(1'b1), .a(m_in_b), .b(C12), .p(p_g2));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g0 (.clk(pclk), .en(1'b1), .a(m_in_r1), .b(C10), .p(p_g0));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g1 (.clk(pclk), .en(1'b1), .a(m_in_g1), .b(C11), .p(p_g1));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g2 (.clk(pclk), .en(1'b1), .a(m_in_b1), .b(C12), .p(p_g2));
 
 	/* Multipliers for Row 2 (B) */
 	wire [21:0] p_b0, p_b1, p_b2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b0 (.clk(pclk), .en(1'b1), .a(m_in_r), .b(C20), .p(p_b0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b1 (.clk(pclk), .en(1'b1), .a(m_in_g), .b(C21), .p(p_b1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b2 (.clk(pclk), .en(1'b1), .a(m_in_b), .b(C22), .p(p_b2));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b0 (.clk(pclk), .en(1'b1), .a(m_in_r2), .b(C20), .p(p_b0));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b1 (.clk(pclk), .en(1'b1), .a(m_in_g2), .b(C21), .p(p_b1));
+	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b2 (.clk(pclk), .en(1'b1), .a(m_in_b2), .b(C22), .p(p_b2));
 
 `ifdef SYNTH_KINTEX7
 	reg [21:0] p_r0_q, p_r1_q, p_r2_q;
@@ -358,7 +366,8 @@ module atg_dc_hdr #(
 	reg [9:0] r_idx_q2, g_idx_q2, b_idx_q2;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
 	reg [9:0] in_r_q4, in_g_q4, in_b_q4;
-	reg hdr_en_q3, hdr_en_q4;
+	reg hdr_en_q3;
+	(* keep = "true" *) reg hdr_en_q4_r0, hdr_en_q4_r1, hdr_en_q4_g0, hdr_en_q4_g1, hdr_en_q4_b0, hdr_en_q4_b1;
 	always @(posedge pclk) begin
 		r_idx_q   <= r_idx;
 		g_idx_q   <= g_idx;
@@ -373,7 +382,12 @@ module atg_dc_hdr #(
 		in_r_q4   <= in_r_q3;
 		in_g_q4   <= in_g_q3;
 		in_b_q4   <= in_b_q3;
-		hdr_en_q4 <= hdr_en_q3;
+		hdr_en_q4_r0 <= hdr_en_q3;
+		hdr_en_q4_r1 <= hdr_en_q3;
+		hdr_en_q4_g0 <= hdr_en_q3;
+		hdr_en_q4_g1 <= hdr_en_q3;
+		hdr_en_q4_b0 <= hdr_en_q3;
+		hdr_en_q4_b1 <= hdr_en_q3;
 	end
 `endif
 
@@ -409,14 +423,13 @@ module atg_dc_hdr #(
 			out_b <= lut[b_idx_q];
 		end
 `elsif SYNTH_ASIC
-		end else if (!hdr_en_q4) begin
-			out_r <= in_r_q4;
-			out_g <= in_g_q4;
-			out_b <= in_b_q4;
 		end else begin
-			out_r <= lut[r_idx_q2];
-			out_g <= lut[g_idx_q2];
-			out_b <= lut[b_idx_q2];
+			out_r[4:0] <= hdr_en_q4_r0 ? lut[r_idx_q2][4:0] : in_r_q4[4:0];
+			out_r[9:5] <= hdr_en_q4_r1 ? lut[r_idx_q2][9:5] : in_r_q4[9:5];
+			out_g[4:0] <= hdr_en_q4_g0 ? lut[g_idx_q2][4:0] : in_g_q4[4:0];
+			out_g[9:5] <= hdr_en_q4_g1 ? lut[g_idx_q2][9:5] : in_g_q4[9:5];
+			out_b[4:0] <= hdr_en_q4_b0 ? lut[b_idx_q2][4:0] : in_b_q4[4:0];
+			out_b[9:5] <= hdr_en_q4_b1 ? lut[b_idx_q2][9:5] : in_b_q4[9:5];
 		end
 `else
 		end else if (!hdr_en) begin

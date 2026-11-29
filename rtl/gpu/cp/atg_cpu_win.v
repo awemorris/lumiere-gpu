@@ -63,7 +63,9 @@ module atg_cpu_win #(
 	output wire sb_we,
 	output wire sb_re,
 	output wire [5:0] sb_idx,
+	output wire [35:0] sb_idx_rep,
 	output wire [31:0] sb_wdata,
+	output wire [31:0] sb_wdata_fw,
 	input wire [31:0] dma_rdata,
 	input wire [31:0] fw_rdata,
 	/* Class V packet (from atg_cp_ring) */
@@ -121,23 +123,39 @@ module atg_cpu_win #(
 	localparam [2:0] S_ACK   = 3'd2;
 	localparam [2:0] S_SUB   = 3'd3;
 	localparam [2:0] S_SUB2  = 3'd4;
+	localparam [2:0] S_DMEM2 = 3'd5;
 
 	reg [2:0] state;
 	reg is_idle_r, ack_r, sub_cap_r, sub_rd_r, sb_we_r, sb_re_r;
-	reg [13:0] own_sel_r;
-	reg q_dmem, q_own, q_sub, q_write;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [20:0] is_idle_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  st_sub_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  sub_rd_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  ack_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_idx_lo0_r, q_idx_lo1_r, q_idx_hi0_r, q_idx_hi1_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_dmem_b, q_unmapped_b;
+	reg q_dmem_ctl, q_own;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_sub_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_write_b;
+	reg q_write_ctl;
 	reg [5:0] q_idx;
 	(* keep = "true" *) reg [5:0] sb_idx_r;
-	reg [31:0] q_wdata;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [35:0] sb_idx_rep_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] q_wdata_m, q_wdata_sb, q_wdata_sb_fw, q_wdata_uop;
 	reg [31:0] q_addr;
 	reg [3:0]  q_be;
 	reg [31:0] q_rdata;
-	reg [31:0] st_rdata_r;
 
-	wire in_dmem = d_addr[31:16] == 16'h0002;
-	wire in_win  = (d_addr[31:16] == 16'hF000) && (d_addr[15:8] == 8'h00);
+	wire [3:0] d_addr_hi_eq = {
+		(d_addr[31:28] == 4'hF),
+		(d_addr[27:24] == 4'h0),
+		(d_addr[23:20] == 4'h0),
+		(d_addr[19:16] == 4'h0)
+	};
+	wire in_dmem = (d_addr[31:28] == 4'h0) && d_addr_hi_eq[2] && d_addr_hi_eq[1] && (d_addr[19:16] == 4'h2);
+	wire in_win  = (&d_addr_hi_eq) && (d_addr[15:12] == 4'h0) && (d_addr[11:8] == 4'h0);
 	wire [5:0] idx = d_addr[7:2];
 	wire take = d_valid && is_idle_r;
+	wire [20:0] take_g = {21{d_valid}} & is_idle_g;
 	wire ack = ack_r;
 	wire sub_rd = sub_rd_r;
 
@@ -177,10 +195,12 @@ module atg_cpu_win #(
 	wire pkt_info = pkt && !done_pend;
 	wire [2:0] cause = {halt_req, fence_pend, pkt && !taken};
 
-	wire own_wr = ack && q_own && q_write;
-	wire own_rd = sub_rd && q_own && !q_write;
+	wire own_wr = ack && q_own && q_write_ctl;
+	wire own_rd = sub_rd && q_own && !q_write_ctl;
 
-	reg q_uop_r, q_uop_last_r;
+	reg q_uop_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] q_uop_s_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg q_uop_last_r, q_uop_last_s4, q_uop_last_c;
 	reg m_en_r;
 	reg [3:0] m_we_r;
 	reg [31:0] sub_rdata_r;
@@ -190,16 +210,22 @@ module atg_cpu_win #(
 
 	reg self_next;
 	reg uop_full_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] uop_full_s_r;
 	reg [UOP_DEPTH_LOG2:0] uop_free_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2:0] uop_free_g [0:2];
 	localparam [UOP_DEPTH_LOG2:0] DEPTH_M1 = DEPTH - 1;
 	localparam UDEPTH = 1 << UOP_DEPTH_LOG2;
 
-	/* Discrete FF-based UOP FIFO (eliminates Check 4 $mem_v2 & rp->uop_fifo deep paths). */
+	/* Byte-sliced 16x8 UOP FIFO RAMs with replicated pointers (ABITS+W=12 <= 16). */
 	reg [UOP_DEPTH_LOG2-1:0] uop_wp, uop_rp;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2-1:0] uop_wp_g [0:4];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2-1:0] uop_rp_g [0:4];
 	reg [UOP_DEPTH_LOG2:0] uop_cnt;
 	reg uop_valid_r;
-	wire uop_push_c = q_uop_r && !uop_full_r;
-	wire uop_pop_c  = uop_valid_r && fw_ready;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] uop_valid_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] uop_valid_p;
+	wire [9:0] uop_push_s;
+	wire [7:0] uop_pop_g = uop_valid_p & {8{fw_ready}};
 	assign f_valid = uop_valid_r;
 	assign f_ready = !uop_full_r;
 	assign f_count = uop_cnt;
@@ -219,32 +245,39 @@ module atg_cpu_win #(
 	am_add #(.W(UOP_DEPTH_LOG2 + 1)) u_uc_inc (
 		.a(uop_cnt), .b({{UOP_DEPTH_LOG2{1'b0}}, 1'b0}), .ci(1'b1), .s(uop_cnt_inc), .co(unused_uci_co)
 	);
-	wire uop_valid_n = uop_push_c ? 1'b1 :
-		(uop_pop_c ? (uop_cnt != {{UOP_DEPTH_LOG2{1'b0}}, 1'b1}) : uop_valid_r);
+	wire uop_valid_n = uop_push_s[7] ? 1'b1 :
+		(uop_pop_g[7] ? (uop_cnt != {{UOP_DEPTH_LOG2{1'b0}}, 1'b1}) : uop_valid_r);
 
-	wire [UDEPTH*40-1:0] uop_flat;
-	genvar gu;
+	wire [39:0] uop_wdata_bus = {self_next, pkt_slot, q_uop_last_s4, q_wdata_uop};
+	genvar gs, gq;
 	generate
-		for (gu = 0; gu < UDEPTH; gu = gu + 1) begin : g_uop
-			reg [39:0] entry;
+		for (gs = 0; gs < 5; gs = gs + 1) begin : g_uop_slice
+			reg [7:0] uop_mem [0:UDEPTH-1];
 			always @(posedge clk) begin
-				if (uop_push_c && (uop_wp == gu[UOP_DEPTH_LOG2-1:0]))
-					entry <= {self_next, pkt_slot, q_uop_last_r, q_wdata};
+				if (uop_push_s[gs])
+					uop_mem[uop_wp_g[gs]] <= uop_wdata_bus[gs*8 +: 8];
 			end
-			assign uop_flat[gu*40 +: 40] = entry;
+			wire [7:0] head_s = uop_mem[uop_rp_g[gs]];
+			if (gs < 4) begin : g_fw_d
+				assign fw_data[gs*8 +: 8] = head_s;
+			end else begin : g_fw_ctrl
+				assign {fw_side, fw_last} = head_s;
+			end
+		end
+		for (gq = 0; gq < 10; gq = gq + 1) begin : g_upush
+			assign uop_push_s[gq] = q_uop_s_r[gq] && !uop_full_s_r[gq];
 		end
 	endgenerate
-	reg [39:0] uop_head_c;
-	integer uo;
-	always @(*) begin
-		uop_head_c = 40'd0;
-		for (uo = 0; uo < UDEPTH; uo = uo + 1)
-			if (uop_rp == uo[UOP_DEPTH_LOG2-1:0])
-				uop_head_c = uop_flat[uo*40 +: 40];
-	end
-	assign {fw_side, fw_last, fw_data} = uop_head_c;
 
-	wire uop_full_n = uop_full_r ? !uop_pop_c : (uop_push_c && !uop_pop_c && (uop_free_r == {{UOP_DEPTH_LOG2{1'b0}}, 1'b1}));
+	wire uop_full_n = uop_full_r ? !uop_pop_g[7] : (uop_push_s[7] && !uop_pop_g[7] && (uop_free_r == {{UOP_DEPTH_LOG2{1'b0}}, 1'b1}));
+	wire [2:0] uop_full_n_g;
+	genvar gf;
+	generate
+		for (gf = 0; gf < 3; gf = gf + 1) begin : g_ufn
+			wire pop_g = uop_valid_g[gf] && fw_ready;
+			assign uop_full_n_g[gf] = uop_full_r ? !pop_g : (uop_push_s[8] && !pop_g && (uop_free_g[gf] == {{UOP_DEPTH_LOG2{1'b0}}, 1'b1}));
+		end
+	endgenerate
 	wire [UOP_DEPTH_LOG2:0] uop_free_dec, uop_free_inc;
 	wire unused_ufd_bo, unused_ufi_co, unused_f_count_ok;
 	assign unused_f_count_ok = &{1'b0, f_count, unused_uwp_co, unused_urp_co, unused_ucd_bo, unused_uci_co};
@@ -257,81 +290,146 @@ module atg_cpu_win #(
 
 	assign fw_valid = f_valid;
 	assign fw_active = pkt;
-	assign stall = ack_r && q_uop_r && uop_full_r;
+	assign stall = ack_g[0] && q_uop_r && uop_full_r;
 	wire unused_f_ready = f_ready;
 	assign irq = |(cause & irq_en);
 	assign st_ridx = st_idx;
-	assign d_ready = ack_r && !(q_uop_r && uop_full_r);
+	assign d_ready = ack_g[0] && !(q_uop_r && uop_full_r);
 
 	/* DMEM: registered enable/write-enable from take for Check 4 <= 1 depth. */
 	assign m_en = m_en_r;
 	assign m_we = m_we_r;
 	assign m_addr = {16'd0, q_addr[15:0]};
-	assign m_wdata = q_wdata;
+	assign m_wdata = q_wdata_m;
 
 	/* Sub-bus: registered sb_we_r, sb_re_r, and dedicated sb_idx_r for low fanout. */
 	assign sb_we = sb_we_r;
 	assign sb_re = sb_re_r;
 	assign sb_idx = sb_idx_r;
-	assign sb_wdata = q_wdata;
+	assign sb_idx_rep = sb_idx_rep_r;
+	assign sb_wdata = q_wdata_sb;
+	assign sb_wdata_fw = q_wdata_sb_fw;
 
-	wire [31:0] own_t0 = ({32{own_sel_r[0]}}  & v_addr) | ({32{own_sel_r[1]}}  & {16'd0, v_dwords});
-	wire [31:0] own_t1 = ({32{own_sel_r[2]}}  & {pkt_info, 23'd0, v_tag}) |
-		({32{own_sel_r[6]}}  & {{(31 - UOP_DEPTH_LOG2){1'b0}}, uop_free_r});
-	wire [31:0] own_t2 = ({32{own_sel_r[7]}}  & {22'd0, st_idx}) | ({32{own_sel_r[8]}}  & st_rdata_r);
-	wire [31:0] own_t3 = ({32{own_sel_r[9]}}  & fence_last)      | ({32{own_sel_r[10]}} & cycle);
-	wire [31:0] own_t4 = ({32{own_sel_r[12]}} & {29'd0, cause})   | ({32{own_sel_r[13]}} & {29'd0, irq_en});
-	wire [31:0] own_rdata_c = ((own_t0 | own_t1) | (own_t2 | own_t3)) | own_t4;
+	reg [15:0] own_lo;
+	always @(*) begin
+		case (q_idx_lo0_r)
+		4'h0:    own_lo[7:0] = v_addr[7:0];
+		4'h1:    own_lo[7:0] = v_dwords[7:0];
+		4'h2:    own_lo[7:0] = v_tag;
+		4'h6:    own_lo[7:0] = {{(7 - UOP_DEPTH_LOG2){1'b0}}, uop_free_r};
+		4'h7:    own_lo[7:0] = st_idx[7:0];
+		4'h8:    own_lo[7:0] = st_rdata[7:0];
+		4'h9:    own_lo[7:0] = fence_last[7:0];
+		4'hA:    own_lo[7:0] = cycle[7:0];
+		4'hC:    own_lo[7:0] = {5'd0, cause};
+		4'hD:    own_lo[7:0] = {5'd0, irq_en};
+		default: own_lo[7:0] = 8'd0;
+		endcase
+		case (q_idx_lo1_r)
+		4'h0:    own_lo[15:8] = v_addr[15:8];
+		4'h1:    own_lo[15:8] = v_dwords[15:8];
+		4'h7:    own_lo[15:8] = {6'd0, st_idx[9:8]};
+		4'h8:    own_lo[15:8] = st_rdata[15:8];
+		4'h9:    own_lo[15:8] = fence_last[15:8];
+		4'hA:    own_lo[15:8] = cycle[15:8];
+		default: own_lo[15:8] = 8'd0;
+		endcase
+	end
+	reg [15:0] own_hi;
+	always @(*) begin
+		case (q_idx_hi0_r)
+		4'h0:    own_hi[7:0] = v_addr[23:16];
+		4'h2:    own_hi[7:0] = 8'd0;
+		4'h8:    own_hi[7:0] = st_rdata[23:16];
+		4'h9:    own_hi[7:0] = fence_last[23:16];
+		4'hA:    own_hi[7:0] = cycle[23:16];
+		default: own_hi[7:0] = 8'd0;
+		endcase
+		case (q_idx_hi1_r)
+		4'h0:    own_hi[15:8] = v_addr[31:24];
+		4'h2:    own_hi[15:8] = {pkt_info, 7'd0};
+		4'h8:    own_hi[15:8] = st_rdata[31:24];
+		4'h9:    own_hi[15:8] = fence_last[31:24];
+		4'hA:    own_hi[15:8] = cycle[31:24];
+		default: own_hi[15:8] = 8'd0;
+		endcase
+	end
+	wire [31:0] own_rdata_c = {own_hi, own_lo};
 
 	always @(*) begin
-		if (q_write)
-			d_rdata = 32'd0;
-		else if (q_dmem)
-			d_rdata = m_rdata;
-		else
-			d_rdata = q_rdata;
+		d_rdata[7:0]   = (q_write_b[0] || q_unmapped_b[0]) ? 8'd0 : (q_dmem_b[0] ? m_rdata[7:0]   : q_rdata[7:0]);
+		d_rdata[15:8]  = (q_write_b[1] || q_unmapped_b[1]) ? 8'd0 : (q_dmem_b[1] ? m_rdata[15:8]  : q_rdata[15:8]);
+		d_rdata[23:16] = (q_write_b[2] || q_unmapped_b[2]) ? 8'd0 : (q_dmem_b[2] ? m_rdata[23:16] : q_rdata[23:16]);
+		d_rdata[31:24] = (q_write_b[3] || q_unmapped_b[3]) ? 8'd0 : (q_dmem_b[3] ? m_rdata[31:24] : q_rdata[31:24]);
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			q_idx <= 6'd0;
 			sb_idx_r <= 6'd0;
-			q_wdata <= 32'd0;
-			q_write <= 1'b0;
+			sb_idx_rep_r <= 36'd0;
+			q_idx_lo0_r <= 4'd0;
+			q_idx_lo1_r <= 4'd0;
+			q_idx_hi0_r <= 4'd0;
+			q_idx_hi1_r <= 4'd0;
+			q_wdata_m <= 32'd0;
+			q_wdata_sb <= 32'd0;
+			q_wdata_sb_fw <= 32'd0;
+			q_wdata_uop <= 32'd0;
 			q_addr <= 32'd0;
 			q_be <= 4'd0;
-		end else if (take) begin
-			q_idx <= idx;
-			sb_idx_r <= idx;
-			q_wdata <= d_wdata;
-			q_write <= d_write;
-			if (in_dmem)
-				q_addr <= d_addr;
-			q_be <= d_be;
+		end else begin
+			if (take_g[0])  begin q_idx <= idx; sb_idx_r <= idx; q_be <= d_be; end
+			if (take_g[1])  begin q_idx_lo0_r <= idx[3:0]; q_idx_lo1_r <= idx[3:0]; q_idx_hi0_r <= idx[3:0]; q_idx_hi1_r <= idx[3:0]; end
+			if (take_g[2])  q_wdata_m[15:0]      <= d_wdata[15:0];
+			if (take_g[3])  q_wdata_m[31:16]     <= d_wdata[31:16];
+			if (take_g[4])  q_wdata_sb[15:0]     <= d_wdata[15:0];
+			if (take_g[5])  q_wdata_sb[31:16]    <= d_wdata[31:16];
+			if (take_g[6])  q_wdata_uop[15:0]    <= d_wdata[15:0];
+			if (take_g[7])  q_wdata_uop[31:16]   <= d_wdata[31:16];
+			if (take_g[8])  q_addr[15:0]         <= d_addr[15:0];
+			if (take_g[9])  q_addr[31:16]        <= d_addr[31:16];
+			if (take_g[16]) sb_idx_rep_r[11:0]   <= {idx, idx};
+			if (take_g[17]) sb_idx_rep_r[23:12]  <= {idx, idx};
+			if (take_g[18]) sb_idx_rep_r[35:24]  <= {idx, idx};
+			if (take_g[19]) q_wdata_sb_fw[15:0]  <= d_wdata[15:0];
+			if (take_g[20]) q_wdata_sb_fw[31:16] <= d_wdata[31:16];
 		end
 	end
 
-	integer oi;
+	wire [1:0] q_uop_clr_g;
+	assign q_uop_clr_g[0] = ack_g[1] && !(q_uop_s_r[0] && uop_full_s_r[0]);
+	assign q_uop_clr_g[1] = ack_g[2] && !(q_uop_s_r[5] && uop_full_s_r[5]);
+
+	integer usi, ugi;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			state <= S_IDLE;
 			is_idle_r <= 1'b1;
+			is_idle_g <= 21'h1FFFFF;
 			ack_r <= 1'b0;
+			ack_g <= 8'd0;
 			sub_cap_r <= 1'b0;
 			sub_rd_r <= 1'b0;
+			sub_rd_g <= 4'd0;
 			sb_we_r <= 1'b0;
 			sb_re_r <= 1'b0;
-			own_sel_r <= 14'd0;
-			q_dmem <= 1'b0;
+			q_dmem_b <= 4'd0;
+			q_unmapped_b <= 4'd0;
+			q_dmem_ctl <= 1'b0;
 			q_own <= 1'b0;
-			q_sub <= 1'b0;
+			q_sub_b <= 4'd0;
+			q_write_b <= 4'd0;
+			q_write_ctl <= 1'b0;
 			q_uop_r <= 1'b0;
+			q_uop_s_r <= 10'd0;
 			q_uop_last_r <= 1'b0;
+			q_uop_last_s4 <= 1'b0;
+			q_uop_last_c <= 1'b0;
 			m_en_r <= 1'b0;
 			m_we_r <= 4'd0;
 			sub_rdata_r <= 32'd0;
 			q_rdata <= 32'd0;
-			st_rdata_r <= 32'd0;
 			st_idx <= 10'd0;
 			cycle <= 32'd0;
 			irq_en <= 3'd0;
@@ -344,92 +442,226 @@ module atg_cpu_win #(
 			pkt_slot <= 6'd0;
 			self_next <= 1'b0;
 			uop_full_r <= 1'b0;
+			uop_full_s_r <= 10'd0;
 			uop_free_r <= DEPTH;
+			for (ugi = 0; ugi < 3; ugi = ugi + 1)
+				uop_free_g[ugi] <= DEPTH;
 			uop_wp <= {UOP_DEPTH_LOG2{1'b0}};
 			uop_rp <= {UOP_DEPTH_LOG2{1'b0}};
+			for (usi = 0; usi < 5; usi = usi + 1) begin
+				uop_wp_g[usi] <= {UOP_DEPTH_LOG2{1'b0}};
+				uop_rp_g[usi] <= {UOP_DEPTH_LOG2{1'b0}};
+			end
 			uop_cnt <= {(UOP_DEPTH_LOG2 + 1){1'b0}};
 			uop_valid_r <= 1'b0;
+			uop_valid_g <= 3'd0;
+			uop_valid_p <= 8'd0;
+			st_sub_g <= 3'd0;
+			ack_g <= 8'd0;
 		end else begin
 			uop_full_r <= uop_full_n;
+			uop_full_s_r[3:0] <= {4{uop_full_n_g[0]}};
+			uop_full_s_r[7:4] <= {4{uop_full_n_g[1]}};
+			uop_full_s_r[9:8] <= {2{uop_full_n_g[2]}};
 			uop_valid_r <= uop_valid_n;
-			if (uop_push_c)
+			uop_valid_g <= {3{uop_valid_n}};
+			uop_valid_p <= {8{uop_valid_n}};
+			if (uop_push_s[5]) begin
 				uop_wp <= uop_wp_n;
-			if (uop_pop_c)
+				uop_wp_g[0] <= uop_wp_n;
+				uop_wp_g[1] <= uop_wp_n;
+			end
+			if (uop_push_s[6]) begin
+				uop_wp_g[2] <= uop_wp_n;
+				uop_wp_g[3] <= uop_wp_n;
+				uop_wp_g[4] <= uop_wp_n;
+			end
+			if (uop_pop_g[0]) begin
 				uop_rp <= uop_rp_n;
-			if (uop_push_c && !uop_pop_c)
+				uop_rp_g[0] <= uop_rp_n;
+				uop_rp_g[1] <= uop_rp_n;
+			end
+			if (uop_pop_g[1]) begin
+				uop_rp_g[2] <= uop_rp_n;
+				uop_rp_g[3] <= uop_rp_n;
+				uop_rp_g[4] <= uop_rp_n;
+			end
+			if (uop_push_s[7] && !uop_pop_g[5])
 				uop_cnt <= uop_cnt_inc;
-			else if (!uop_push_c && uop_pop_c)
+			else if (!uop_push_s[7] && uop_pop_g[5])
 				uop_cnt <= uop_cnt_dec;
-			if (uop_push_c && !uop_pop_c)
+			if (uop_push_s[7] && !uop_pop_g[6])
 				uop_free_r <= uop_free_dec;
-			else if (!uop_push_c && uop_pop_c)
+			else if (!uop_push_s[7] && uop_pop_g[6])
 				uop_free_r <= uop_free_inc;
+			for (ugi = 0; ugi < 3; ugi = ugi + 1) begin
+				if (uop_push_s[9] && !uop_pop_g[ugi])
+					uop_free_g[ugi] <= uop_free_dec;
+				else if (!uop_push_s[9] && uop_pop_g[ugi])
+					uop_free_g[ugi] <= uop_free_inc;
+			end
 			cycle <= cycle_n;
-			st_rdata_r <= st_rdata;
 			v_done <= 1'b0;
 			ev_result <= 1'b0;
 			m_en_r <= 1'b0;
 			m_we_r <= 4'd0;
 			sb_we_r <= 1'b0;
 			sb_re_r <= 1'b0;
-			if (take) begin
-				state <= in_dmem ? S_DMEM : (!d_write && in_win ? S_SUB : S_ACK);
-				is_idle_r <= 1'b0;
-				ack_r <= !in_dmem && !(!d_write && in_win);
-				sub_cap_r <= !in_dmem && !d_write && in_win;
-				sub_rd_r <= 1'b0;
-				sb_we_r <= !in_dmem && d_write && in_win && (idx[5] || idx[4]);
-				sb_re_r <= !in_dmem && !d_write && in_win && (idx[5] || idx[4]);
-				for (oi = 0; oi < 14; oi = oi + 1)
-					own_sel_r[oi] <= in_win && !idx[5] && !idx[4] && (idx[3:0] == oi[3:0]);
-				q_dmem <= in_dmem;
+			if (take_g[10]) begin
+				q_dmem_b <= {4{in_dmem}};
+				q_dmem_ctl <= in_dmem;
 				m_en_r <= in_dmem;
 				m_we_r <= (in_dmem && d_write) ? d_be : 4'd0;
+			end
+			if (take_g[11]) begin
 				q_own <= in_win && !idx[5] && !idx[4];
-				q_sub <= in_win && (idx[5] || idx[4]);
-				q_uop_r <= in_win && d_write && (idx[5:1] == 5'b00010);
+				q_sub_b <= {4{in_win && (idx[5] || idx[4])}};
 				q_uop_last_r <= idx[0];
-				if (!in_dmem && !in_win)
-					q_rdata <= 32'd0;
-			end else if (state == S_DMEM) begin
+				q_uop_last_s4 <= idx[0];
+				q_uop_last_c <= idx[0];
+				sb_we_r <= !in_dmem && d_write && in_win && (idx[5] || idx[4]);
+				sb_re_r <= !in_dmem && !d_write && in_win && (idx[5] || idx[4]);
+				st_sub_g <= {3{!in_dmem && !d_write && in_win}};
+			end else begin
+				st_sub_g <= 3'd0;
+			end
+			if (take_g[12]) begin
+				q_write_b <= {4{d_write}};
+				q_write_ctl <= d_write;
+				q_unmapped_b <= {4{!in_dmem && !in_win}};
+				q_uop_s_r[4:0] <= {5{in_win && d_write && (idx[5:1] == 5'b00010)}};
+			end else if (q_uop_clr_g[0]) begin
+				q_uop_s_r[4:0] <= 5'd0;
+			end
+			if (take_g[13])
+				q_uop_s_r[9:5] <= {5{in_win && d_write && (idx[5:1] == 5'b00010)}};
+			else if (q_uop_clr_g[1])
+				q_uop_s_r[9:5] <= 5'd0;
+			if (take_g[14]) begin
+				is_idle_g[7:0] <= 8'd0;
+				ack_g[3:0] <= {4{!in_dmem && !(!d_write && in_win)}};
+			end else begin
+				if (ack_g[5] && !stall)
+					is_idle_g[7:0] <= 8'hFF;
+				if (state == S_DMEM) begin
+`ifdef SYNTH_ASIC
+				end else if (state == S_DMEM2) begin
+					ack_g[3:0] <= 4'hF;
+`else
+					ack_g[3:0] <= 4'hF;
+`endif
+				end else if (sub_rd_g[1]) begin
+					ack_g[3:0] <= 4'hF;
+				end else if (ack_g[6] && !stall) begin
+					ack_g[3:0] <= 4'd0;
+				end
+			end
+			if (take_g[15]) begin
+				is_idle_g[20:8] <= 13'd0;
+				ack_g[7:4] <= {4{!in_dmem && !(!d_write && in_win)}};
+				sub_rd_g <= 4'd0;
+			end else begin
+				if (state == S_DMEM) begin
+`ifdef SYNTH_ASIC
+				end else if (state == S_DMEM2) begin
+					ack_g[7:4] <= 4'hF;
+`else
+					ack_g[7:4] <= 4'hF;
+`endif
+				end else if (sub_rd_g[1]) begin
+					ack_g[7:4] <= 4'hF;
+				end else if (ack_g[7] && !stall) begin
+					ack_g[7:4] <= 4'd0;
+				end
+				if (ack_g[4] && !stall)
+					is_idle_g[20:8] <= 13'h1FFF;
+				if (st_sub_g[2])
+					sub_rd_g <= 4'hF;
+				else if (sub_rd_g[0])
+					sub_rd_g <= 4'd0;
+			end
+
+			if (st_sub_g[0]) begin
+				sub_rdata_r[7:0]   <= q_sub_b[0] ? (dma_rdata[7:0]   | fw_rdata[7:0])   : own_rdata_c[7:0];
+				sub_rdata_r[15:8]  <= q_sub_b[1] ? (dma_rdata[15:8]  | fw_rdata[15:8])  : own_rdata_c[15:8];
+			end
+			if (st_sub_g[1]) begin
+				sub_rdata_r[23:16] <= q_sub_b[2] ? (dma_rdata[23:16] | fw_rdata[23:16]) : own_rdata_c[23:16];
+				sub_rdata_r[31:24] <= q_sub_b[3] ? (dma_rdata[31:24] | fw_rdata[31:24]) : own_rdata_c[31:24];
+			end
+
+			if (sub_rd_g[0])      q_rdata[7:0]   <= sub_rdata_r[7:0];
+			if (sub_rd_g[1])      q_rdata[15:8]  <= sub_rdata_r[15:8];
+			if (sub_rd_g[2])      q_rdata[23:16] <= sub_rdata_r[23:16];
+			if (sub_rd_g[3])      q_rdata[31:24] <= sub_rdata_r[31:24];
+
+			case (state)
+			S_IDLE: begin
+				if (d_valid) begin
+					is_idle_r <= 1'b0;
+					ack_r <= !in_dmem && !(!d_write && in_win);
+					sub_cap_r <= !in_dmem && !d_write && in_win;
+					sub_rd_r <= 1'b0;
+					q_uop_r <= in_win && d_write && (idx[5:1] == 5'b00010);
+					state <= in_dmem ? S_DMEM : (!d_write && in_win ? S_SUB : S_ACK);
+				end
+			end
+			S_DMEM: begin
+`ifdef SYNTH_ASIC
+				state <= S_DMEM2;
+`else
 				state <= S_ACK;
 				ack_r <= 1'b1;
-			end else if (state == S_SUB) begin
-				if (q_sub)
-					sub_rdata_r <= dma_rdata | fw_rdata;
+`endif
+			end
+`ifdef SYNTH_ASIC
+			S_DMEM2: begin
+				state <= S_ACK;
+				ack_r <= 1'b1;
+			end
+`endif
+			S_SUB: begin
 				state <= S_SUB2;
 				sub_cap_r <= 1'b0;
 				sub_rd_r <= 1'b1;
-			end else if (sub_rd) begin
-				q_rdata <= q_sub ? sub_rdata_r : own_rdata_c;
+			end
+			S_SUB2: begin
 				state <= S_ACK;
 				sub_rd_r <= 1'b0;
 				ack_r <= 1'b1;
-			end else if (ack && !stall) begin
-				q_uop_r <= 1'b0;
+			end
+			S_ACK: begin
+				if (!stall) begin
+					q_uop_r <= 1'b0;
+					state <= S_IDLE;
+					is_idle_r <= 1'b1;
+					ack_r <= 1'b0;
+				end
+			end
+			default: begin
 				state <= S_IDLE;
 				is_idle_r <= 1'b1;
-				ack_r <= 1'b0;
 			end
-			if (ack && q_write && own_sel_r[7])
-				st_idx <= q_wdata[9:0];
-			if (ack && q_write && own_sel_r[13])
-				irq_en <= q_wdata[2:0];
-			if (ack && q_write && own_sel_r[11])
+			endcase
+			if (ack && q_write_ctl && q_own && (q_idx == W_STATE_IDX))
+				st_idx <= q_wdata_m[9:0];
+			if (ack && q_write_ctl && q_own && (q_idx == W_IRQ_EN))
+				irq_en <= q_wdata_m[2:0];
+			if (ack && q_write_ctl && q_own && (q_idx == W_RESULT))
 				ev_result <= 1'b1;
 			if (fence_ev)
 				fence_pend <= 1'b1;
-			else if (ack && q_write && own_sel_r[12] && q_wdata[1])
+			else if (ack && q_write_ctl && q_own && (q_idx == W_IRQ) && q_wdata_m[1])
 				fence_pend <= 1'b0;
-			if (sub_rd && !q_write && own_sel_r[2] && pkt_info) begin
+			if (sub_rd && !q_write_ctl && q_own && (q_idx == W_PKT_INFO) && pkt_info) begin
 				taken <= 1'b1;
 				pkt_slot <= v_slot;
 			end
 			if (sb_we && q_idx == W_UOP_SELF)
-				self_next <= q_wdata[0];
-			else if (ack && q_uop_r && f_ready && q_uop_last_r)
+				self_next <= q_wdata_m[0];
+			else if (ack && q_uop_r && f_ready && q_uop_last_c)
 				self_next <= 1'b0;
-			if (ack && q_write && own_sel_r[3] && pkt)
+			if (ack && q_write_ctl && q_own && (q_idx == W_DONE) && pkt)
 				done_pend <= 1'b1;
 			if (done_pend && !f_valid) begin
 				v_done <= 1'b1;
@@ -443,7 +675,7 @@ module atg_cpu_win #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, d_addr[1:0]};
+	wire unused_ok = &{1'b0, d_addr[1:0], q_dmem_ctl, q_uop_last_r};
 	wire unused_cycle = &{1'b0, cycle_co};
 endmodule
 

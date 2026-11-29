@@ -87,29 +87,47 @@ module atg_warp_dist #(
 	/* ---- Vertex warp distributor (VF -> SU) ---- */
 	localparam [1:0] V_IDLE = 2'd0, V_WAIT_GNT = 2'd1, V_LOCKED = 2'd2;
 	reg [1:0]    vl_st;
-	reg [KW-1:0] vl_owner, vl_rr;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] vl_owner, vl_owner_b0, vl_owner_pb0, vl_owner_pb1;
+	reg [K-1:0]  vl_rr_ge_r;
 
+	/* Parallel unrotated 2-way RR arbiter over c_vl_avail */
+	wire [K-1:0] vl_avail_hi = c_vl_avail & vl_rr_ge_r;
+	wire [K-1:0] vl_win_lo_1h, vl_win_hi_1h;
+	assign vl_win_lo_1h[0] = c_vl_avail[0];
+	assign vl_win_hi_1h[0] = vl_avail_hi[0];
+	genvar gvk;
+	generate
+		for (gvk = 1; gvk < K; gvk = gvk + 1) begin : g_vl_pe
+			assign vl_win_lo_1h[gvk] = c_vl_avail[gvk]  && !(|c_vl_avail[gvk-1:0]);
+			assign vl_win_hi_1h[gvk] = vl_avail_hi[gvk] && !(|vl_avail_hi[gvk-1:0]);
+		end
+	endgenerate
+	wire         vl_any     = |c_vl_avail;
+	wire [K-1:0] vl_pick_oh = (|vl_avail_hi) ? vl_win_hi_1h : vl_win_lo_1h;
+	wire [K-1:0] vl_nrr_ge;
+	assign vl_nrr_ge[0] = vl_pick_oh[K - 1];
+	generate
+		for (gvk = 1; gvk < K; gvk = gvk + 1) begin : g_vl_nrr
+			assign vl_nrr_ge[gvk] = vl_pick_oh[K - 1] || (|vl_pick_oh[gvk-1:0]);
+		end
+	endgenerate
 	reg [KW-1:0] vl_pick;
-	reg          vl_any;
-	integer      vs, vi;
+	integer vpi;
 	always @(*) begin
 		vl_pick = {KW{1'b0}};
-		vl_any  = 1'b0;
-		for (vs = K - 1; vs >= 0; vs = vs - 1) begin
-			for (vi = 0; vi < K; vi = vi + 1) begin
-				if (vl_rr == vi[KW-1:0] && c_vl_avail[(vi + 1 + vs) % K]) begin
-					vl_pick = ((vi + 1 + vs) % K);
-					vl_any  = 1'b1;
-				end
-			end
-		end
+		for (vpi = 0; vpi < K; vpi = vpi + 1)
+			if (vl_pick_oh[vpi])
+				vl_pick = vpi[KW-1:0];
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			vl_st          <= V_IDLE;
 			vl_owner       <= {KW{1'b0}};
-			vl_rr          <= {KW{1'b0}};
+			vl_owner_b0    <= {KW{1'b0}};
+			vl_owner_pb0   <= {KW{1'b0}};
+			vl_owner_pb1   <= {KW{1'b0}};
+			vl_rr_ge_r     <= {K{1'b1}};
 			p_vl_avail     <= 1'b0;
 			p_vl_gnt       <= 1'b0;
 			p_vl_ptbase    <= 8'd0;
@@ -138,19 +156,22 @@ module atg_warp_dist #(
 			V_IDLE: begin
 				c_vl_req <= {K{1'b0}};
 				if (p_vl_req && vl_any) begin
-					vl_owner          <= vl_pick;
-					vl_rr             <= vl_pick;
-					c_vl_req[vl_pick] <= 1'b1;
-					vl_st             <= V_WAIT_GNT;
+					vl_owner     <= vl_pick;
+					vl_owner_b0  <= vl_pick;
+					vl_owner_pb0 <= vl_pick;
+					vl_owner_pb1 <= vl_pick;
+					vl_rr_ge_r   <= vl_nrr_ge;
+					c_vl_req     <= vl_pick_oh;
+					vl_st        <= V_WAIT_GNT;
 				end
 			end
 
 			V_WAIT_GNT: begin
 				if (c_vl_gnt[vl_owner]) begin
-					c_vl_req[vl_owner] <= 1'b0;
-					p_vl_gnt           <= 1'b1;
-					p_vl_ptbase        <= c_vl_ptbase[vl_owner*8 +: 8];
-					vl_st              <= V_LOCKED;
+					c_vl_req[vl_owner_b0] <= 1'b0;
+					p_vl_gnt              <= 1'b1;
+					p_vl_ptbase           <= {c_vl_ptbase[vl_owner_pb1*8 + 4 +: 4], c_vl_ptbase[vl_owner_pb0*8 +: 4]};
+					vl_st                 <= V_LOCKED;
 				end else if (!p_vl_req) begin
 					c_vl_req <= {K{1'b0}};
 					vl_st    <= V_IDLE;
@@ -158,8 +179,8 @@ module atg_warp_dist #(
 			end
 
 			V_LOCKED: begin
-				c_vl_we[vl_owner] <= p_vl_we;
-				c_vl_go[vl_owner] <= p_vl_go;
+				c_vl_we[vl_owner]    <= p_vl_we;
+				c_vl_go[vl_owner_b0] <= p_vl_go;
 				if (p_vl_go)
 					vl_st <= V_IDLE;
 			end
@@ -172,29 +193,43 @@ module atg_warp_dist #(
 	/* ---- Fragment warp distributor (RX -> SU) ---- */
 	localparam [1:0] F_IDLE = 2'd0, F_WAIT_GNT = 2'd1, F_LOCKED = 2'd2;
 	reg [1:0]    fl_st;
-	reg [KW-1:0] fl_owner, fl_rr;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] fl_owner, fl_owner_b0;
+	reg [K-1:0]  fl_rr_ge_r;
 
+	wire [K-1:0] fl_avail_hi = c_fl_avail & fl_rr_ge_r;
+	wire [K-1:0] fl_win_lo_1h, fl_win_hi_1h;
+	assign fl_win_lo_1h[0] = c_fl_avail[0];
+	assign fl_win_hi_1h[0] = fl_avail_hi[0];
+	generate
+		for (gvk = 1; gvk < K; gvk = gvk + 1) begin : g_fl_pe
+			assign fl_win_lo_1h[gvk] = c_fl_avail[gvk]  && !(|c_fl_avail[gvk-1:0]);
+			assign fl_win_hi_1h[gvk] = fl_avail_hi[gvk] && !(|fl_avail_hi[gvk-1:0]);
+		end
+	endgenerate
+	wire         fl_any     = |c_fl_avail;
+	wire [K-1:0] fl_pick_oh = (|fl_avail_hi) ? fl_win_hi_1h : fl_win_lo_1h;
+	wire [K-1:0] fl_nrr_ge;
+	assign fl_nrr_ge[0] = fl_pick_oh[K - 1];
+	generate
+		for (gvk = 1; gvk < K; gvk = gvk + 1) begin : g_fl_nrr
+			assign fl_nrr_ge[gvk] = fl_pick_oh[K - 1] || (|fl_pick_oh[gvk-1:0]);
+		end
+	endgenerate
 	reg [KW-1:0] fl_pick;
-	reg          fl_any;
-	integer      fs, fi;
+	integer fpi;
 	always @(*) begin
 		fl_pick = {KW{1'b0}};
-		fl_any  = 1'b0;
-		for (fs = K - 1; fs >= 0; fs = fs - 1) begin
-			for (fi = 0; fi < K; fi = fi + 1) begin
-				if (fl_rr == fi[KW-1:0] && c_fl_avail[(fi + 1 + fs) % K]) begin
-					fl_pick = ((fi + 1 + fs) % K);
-					fl_any  = 1'b1;
-				end
-			end
-		end
+		for (fpi = 0; fpi < K; fpi = fpi + 1)
+			if (fl_pick_oh[fpi])
+				fl_pick = fpi[KW-1:0];
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			fl_st        <= F_IDLE;
 			fl_owner     <= {KW{1'b0}};
-			fl_rr        <= {KW{1'b0}};
+			fl_owner_b0  <= {KW{1'b0}};
+			fl_rr_ge_r   <= {K{1'b1}};
 			p_fl_avail   <= 1'b0;
 			p_fl_gnt     <= 1'b0;
 			c_fl_req     <= {K{1'b0}};
@@ -227,18 +262,19 @@ module atg_warp_dist #(
 			F_IDLE: begin
 				c_fl_req <= {K{1'b0}};
 				if (p_fl_req && fl_any) begin
-					fl_owner          <= fl_pick;
-					fl_rr             <= fl_pick;
-					c_fl_req[fl_pick] <= 1'b1;
-					fl_st             <= F_WAIT_GNT;
+					fl_owner    <= fl_pick;
+					fl_owner_b0 <= fl_pick;
+					fl_rr_ge_r  <= fl_nrr_ge;
+					c_fl_req    <= fl_pick_oh;
+					fl_st       <= F_WAIT_GNT;
 				end
 			end
 
 			F_WAIT_GNT: begin
 				if (c_fl_gnt[fl_owner]) begin
-					c_fl_req[fl_owner] <= 1'b0;
-					p_fl_gnt           <= 1'b1;
-					fl_st              <= F_LOCKED;
+					c_fl_req[fl_owner_b0] <= 1'b0;
+					p_fl_gnt              <= 1'b1;
+					fl_st                 <= F_LOCKED;
 				end else if (!p_fl_req) begin
 					c_fl_req <= {K{1'b0}};
 					fl_st    <= F_IDLE;
@@ -246,9 +282,9 @@ module atg_warp_dist #(
 			end
 
 			F_LOCKED: begin
-				c_fl_we[fl_owner]    <= p_fl_we;
-				c_fl_pw_we[fl_owner] <= p_fl_pw_we;
-				c_fl_go[fl_owner]    <= p_fl_go;
+				c_fl_we[fl_owner]       <= p_fl_we;
+				c_fl_pw_we[fl_owner_b0] <= p_fl_pw_we;
+				c_fl_go[fl_owner_b0]    <= p_fl_go;
 				if (p_fl_go)
 					fl_st <= F_IDLE;
 			end

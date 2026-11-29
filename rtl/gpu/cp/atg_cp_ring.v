@@ -22,7 +22,8 @@ module atg_cp_ring #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter CLASS_V = 1	/* 1: class V packets go to the CPU; 0: fault kind 2 */
+	parameter CLASS_V = 1,	/* 1: class V packets go to the CPU; 0: fault kind 2 */
+	parameter HAS_HCR_REP = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -33,6 +34,7 @@ module atg_cp_ring #(
 	input wire [31:0] hcr_wdata,
 	input wire [31:0] hcr_wmask,
 	input wire [9:0] hcr_ridx,
+	input wire [59:0] hcr_ridx_rep,
 	output wire [31:0] hcr_rdata,
 	/* Control (from atg_cp_ctl) */
 	input wire run,
@@ -74,6 +76,7 @@ module atg_cp_ring #(
 	output wire preempt_ev,
 	/* Fault report to atg_cp_ctl (one source of its `src_*` vectors) */
 	output wire fault,
+	output wire [6:0] fault_rep,
 	output wire [3:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [7:0] fault_tag,
@@ -191,6 +194,39 @@ module atg_cp_ring #(
 	(* keep = "true", dont_touch = "true" *) wire ring_rst_high;
 	assign ring_core_rst_high = !core_rst_n;
 	assign ring_rst_high = !rst_n;
+`elsif SYNTH_ASIC
+	(* keep = "true" *) reg [4:0] size [0:2];
+	(* keep = "true" *) reg [4:0] size_m_lo [0:2];
+	(* keep = "true" *) reg [4:0] size_m_hi [0:2];
+	(* keep = "true" *) reg [4:0] size_n_lo [0:2];
+	(* keep = "true" *) reg [4:0] size_n_hi [0:2];
+	function [5:0] fn_inc6_pa;
+		input [5:0] a;
+		reg [5:0] s0_n, s1, s2_n;
+		begin
+			s0_n = ~(a    & {a[4:0],    1'b1});
+			s1   = ~(s0_n | {s0_n[3:0], 2'b00});
+			s2_n = ~(s1   & {s1[1:0],   4'hF});
+			fn_inc6_pa = a ^ {~s2_n[4:0], 1'b1};
+		end
+	endfunction
+	function [7:0] fn_dec3to8;
+		input [2:0] idx;
+		begin
+			fn_dec3to8 = {
+				idx == 3'd7, idx == 3'd6, idx == 3'd5, idx == 3'd4,
+				idx == 3'd3, idx == 3'd2, idx == 3'd1, idx == 3'd0
+			};
+		end
+	endfunction
+	function [3:0] fn_dec2to4;
+		input [1:0] idx;
+		begin
+			fn_dec2to4 = {
+				idx == 2'd3, idx == 2'd2, idx == 2'd1, idx == 2'd0
+			};
+		end
+	endfunction
 `else
 	reg [4:0] size [0:2];
 	reg [4:0] size_m_lo [0:2];
@@ -212,6 +248,7 @@ module atg_cp_ring #(
 	reg [31:0] dma_src_slice_stride_r, dma_dst_slice_stride_r;
 	reg [15:0] dma_copy_w_r, dma_copy_h_r, dma_copy_d_r;
 	reg dma_active;
+	(* keep = "true" *) reg dma_active_b;
 	reg dma_req_v;
 
 	/* Pure-Boolean alternating NAND/NOR prefix helpers (zero am_add/am_sub). */
@@ -1098,6 +1135,31 @@ module atg_cp_ring #(
 	wire [22:0] nwords_act = {nwords[aqid_b[9]][22:11], nwords[aqid_b[8]][10:0]};
 	wire [21:0] wptr_av_c  = {wptr[aqid_av_r1a][21:16], wptr[aqid_av_r1b][15:11], wptr[aqid_av_r0b][10:6], wptr[aqid_av_r0a][5:0]};
 	wire [21:0] mask_av_c  = {mask[aqid_av_r3][21:11], mask[aqid_av_r2][10:0]};
+`elsif SYNTH_ASIC
+	(* keep = "true" *) reg [1:0] aqid_f [0:28];
+	(* keep = "true" *) reg [3:0] preempt_pend_sr_r;
+	wire [21:0] wptr_act = {
+		wptr[aqid_f[3]][21:17], wptr[aqid_f[2]][16:11],
+		wptr[aqid_f[1]][10:6],  wptr[aqid_f[0]][5:0]
+	};
+	wire [21:0] rptr_act = {
+		rptr[aqid_f[7]][21:17], rptr[aqid_f[6]][16:11],
+		rptr[aqid_f[5]][10:6],  rptr[aqid_f[4]][5:0]
+	};
+	wire [63:0] base_act = {
+		32'd0,
+		base[aqid_f[13]][31:28], base[aqid_f[12]][27:24],
+		base[aqid_f[11]][23:18], base[aqid_f[10]][17:12],
+		base[aqid_f[9]][11:6],   base[aqid_f[8]][5:0]
+	};
+	wire [21:0] mask_act = {
+		mask[aqid_f[17]][21:17], mask[aqid_f[16]][16:11],
+		mask[aqid_f[15]][10:6],  mask[aqid_f[14]][5:0]
+	};
+	wire [22:0] nwords_act = {
+		nwords[aqid_f[21]][22:18], nwords[aqid_f[20]][17:12],
+		nwords[aqid_f[19]][11:6],  nwords[aqid_f[18]][5:0]
+	};
 `else
 	wire [21:0] wptr_act   = wptr[active_qid];
 	wire [21:0] rptr_act   = rptr[active_qid];
@@ -1115,6 +1177,15 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [1:0] rr_next1 = (active_qid == 2'd0) ? 2'd1 : ((active_qid == 2'd1) ? 2'd2 : 2'd0);
 	wire [1:0] rr_next2 = (active_qid == 2'd0) ? 2'd2 : ((active_qid == 2'd1) ? 2'd0 : 2'd1);
+`elsif SYNTH_ASIC
+	reg [1:0] rr_next1, rr_next2;
+	always @(*) begin
+		case (aqid_f[22])
+		2'd0: begin rr_next1 = 2'd1; rr_next2 = 2'd2; end
+		2'd1: begin rr_next1 = 2'd2; rr_next2 = 2'd0; end
+		default: begin rr_next1 = 2'd0; rr_next2 = 2'd1; end
+		endcase
+	end
 `else
 	wire [1:0] rr_next1 = {active_qid[0], ~active_qid[0] & ~active_qid[1]};
 	wire [1:0] rr_next2 = {~active_qid[0] & ~active_qid[1], active_qid[1]};
@@ -1149,6 +1220,17 @@ module atg_cp_ring #(
 	wire q0_empty_sel   = q0_empty_b[0];
 	wire q0_empty_sel_b = q0_empty_b[1];
 	wire preempt_act_sel = preempt_act_b[1];
+`elsif SYNTH_ASIC
+	reg [2:0] has_work_r;
+	reg q0_empty_r;
+	reg [1:0] q0_empty_rep, preempt_act_rep, aqid_nz_rep;
+	wire [2:0] hw_sel = has_work_r;
+	wire q0_empty_sel    = q0_empty_rep[0];
+	wire q0_empty_sel_b  = q0_empty_rep[1];
+	wire preempt_act_sel = preempt_act_rep[1];
+	wire [1:0] q0_empty_b    = q0_empty_rep;
+	wire [1:0] preempt_act_b = preempt_act_rep;
+	wire [1:0] aqid_nz_b     = aqid_nz_rep;
 `else
 	reg [2:0] has_work_r;
 	reg q0_empty_r;
@@ -1182,6 +1264,7 @@ module atg_cp_ring #(
 	end
 
 	(* max_fanout = 12, extract_enable = "no" *) reg [3:0] st;
+	(* keep = "true" *) reg [3:0] st_b;
 	(* dont_touch = "true" *) reg st_is_rsp_r, pf_st_is_rsp_r;
 	reg ret_n;	/* the read is for R_N (else R_HDR) */
 	(* max_fanout = 12, extract_enable = "no" *) reg [21:0] cur;	/* the header's dword index */
@@ -1384,6 +1467,53 @@ module atg_cp_ring #(
 			end
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	(* keep = "true" *) reg [2:0] pf_idx_rep [0:36];
+	(* keep = "true" *) reg [15:0] rsp_ok_tag0_rep, rsp_ok_tag1_rep;
+	reg rsp_is_tag0_r, rsp_is_tag1_r, rsp_is_tag2_r, rsp_is_tag3_r;
+	reg rsp_err_tag0_r, rsp_error_r;
+	reg [LINE_BYTES*8-1:0] rsp_rdata_r;
+	(* keep = "true" *) reg [35:0] st_is_rsp_rep, pf_st_is_rsp_rep;
+	(* keep = "true" *) reg [3:0] st_rreq_b, st_rrsp_b;
+	(* keep = "true" *) reg [7:2] pa_hdr_lo_rep_r;
+	(* keep = "true" *) reg [3:0] st_idle_age_r, hcr_we_age_r;
+	(* keep = "true" *) reg [15:0] st_is_idle_w4a, st_is_idle_w4b, st_rn_w4a, st_rn_w4b;
+	(* keep = "true" *) reg [15:0] hit_n_w4a, hit_n_w4b, k_eq_n_w4a, k_eq_n_w4b;
+	(* keep = "true" *) reg [15:0] st_is_idle_mt, st_rn_mt, hit_n_mt, k_eq_n_mt;
+	(* keep = "true" *) reg [3:0] pf_req_b, pf_rsp_b, pf_idle_b;
+	(* keep = "true" *) reg [3:0] rsp_tag0_rep, rsp_tag1_rep;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
+			rsp_ok_tag0_rep <= 16'd0;
+			rsp_ok_tag1_rep <= 16'd0;
+			rsp_is_tag0_r   <= 1'b0;
+			rsp_is_tag1_r   <= 1'b0;
+			rsp_is_tag2_r   <= 1'b0;
+			rsp_is_tag3_r   <= 1'b0;
+			rsp_err_tag0_r  <= 1'b0;
+			rsp_error_r     <= 1'b0;
+			rsp_rdata_r     <= {(LINE_BYTES*8){1'b0}};
+			rsp_tag0_rep    <= 4'd0;
+			rsp_tag1_rep    <= 4'd0;
+		end else begin
+			rsp_ok_tag0_rep <= {16{rsp_valid && (rsp_tag[1:0] == 2'd0) && !rsp_error}};
+			rsp_ok_tag1_rep <= {16{rsp_valid && (rsp_tag[1:0] == 2'd1) && !rsp_error}};
+			rsp_is_tag0_r   <= rsp_valid && (rsp_tag[1:0] == 2'd0);
+			rsp_is_tag1_r   <= rsp_valid && (rsp_tag[1:0] == 2'd1);
+			rsp_is_tag2_r   <= rsp_valid && (rsp_tag[1:0] == 2'd2);
+			rsp_is_tag3_r   <= rsp_valid && (rsp_tag[1:0] == 2'd3);
+			rsp_err_tag0_r  <= rsp_valid && (rsp_tag[1:0] == 2'd0) && rsp_error;
+			rsp_error_r     <= rsp_error;
+			rsp_rdata_r     <= rsp_rdata;
+			rsp_tag0_rep    <= {4{rsp_valid && (rsp_tag[1:0] == 2'd0)}};
+			rsp_tag1_rep    <= {4{rsp_valid && (rsp_tag[1:0] == 2'd1)}};
+		end
+	end
+	wire rsp_ok_tag1 = rsp_ok_tag1_rep[0];
+	wire rsp_ok_tag0 = rsp_ok_tag0_rep[0];
+	wire pf_wr_lo = pf_st_is_rsp_r && rsp_ok_tag1;
+	wire dm_wr_lo = st_is_rsp_r && rsp_ok_tag0;
+	(* keep = "true" *) reg [3:0] dm_wr_tag_r;
 `else
 	reg [2:0] pf_idx_r;
 	reg rsp_ok_tag0_r, rsp_ok_tag1_r;
@@ -1449,6 +1579,18 @@ module atg_cp_ring #(
 			assign pa_widx_hi[g_pwl] = pa_widx_r[1][g_pwl];
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa;
+	(* keep = "true" *) reg [3:0] w4_oh_r        [0:31];
+	(* keep = "true" *) reg [3:0] m4_oh_r        [0:7];
+	(* keep = "true" *) reg [3:0] t4_oh_r        [0:1];
+	(* keep = "true" *) reg [5:0] pa_low_rep     [0:1];
+	(* keep = "true" *) reg [2:0] pa_widx_mid_r  [0:3];
+	(* keep = "true" *) reg [2:0] pa_widx_rep    [0:40];
+	(* keep = "true" *) reg [5:0] pa_hdr_low_rep [0:15];
+	reg [WS-1:0] pa_word_gen;
+	reg [2:0]    pa_widx_gen;
+	wire [2:0] pa_widx_r = (LINE_BYTES == 32) ? pa_widx_rep[40] : pa_widx_gen;
 `else
 	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa;
 	reg [WS-1:0] pa_word_r [0:3];
@@ -1463,6 +1605,62 @@ module atg_cp_ring #(
 
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+	wire [LA_W-1:0] wr_line_mux;
+	assign wr_line_mux[6:0]       = (st_is_rsp_rep[32] && rsp_ok_tag0_rep[8])  ? want_line[6:0]       : pf_line[6:0];
+	assign wr_line_mux[13:7]      = (st_is_rsp_rep[33] && rsp_ok_tag0_rep[9])  ? want_line[13:7]      : pf_line[13:7];
+	assign wr_line_mux[20:14]     = (st_is_rsp_rep[34] && rsp_ok_tag0_rep[10]) ? want_line[20:14]     : pf_line[20:14];
+	assign wr_line_mux[LA_W-1:21] = (st_is_rsp_rep[35] && rsp_ok_tag0_rep[11]) ? want_line[LA_W-1:21] : pf_line[LA_W-1:21];
+
+	wire [7:0] bv_pf_hit, bv_dm_hit;
+	genvar g_bi, g_sl;
+	generate
+		if (LINE_BYTES == 32) begin : g_wr_32
+			for (g_sl = 0; g_sl < 32; g_sl = g_sl + 1) begin : g_sl_wr
+				wire pf_wr_sl = pf_st_is_rsp_rep[g_sl] && rsp_ok_tag1_rep[g_sl >> 2];
+				wire dm_wr_sl = st_is_rsp_rep[g_sl]    && rsp_ok_tag0_rep[g_sl >> 2];
+				for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_bi_wr
+					wire slice_we = (pf_wr_sl && (pf_idx_rep[g_sl] == g_bi[2:0])) ||
+					                (dm_wr_sl && (pa_widx_rep[g_sl] == g_bi[2:0]));
+					always @(posedge clk) begin
+						if (slice_we)
+							buf_data[g_bi][g_sl*8 +: 8] <= rsp_rdata_r[g_sl*8 +: 8];
+					end
+				end
+			end
+			for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_tag_bv_wr
+				wire pf_hit_t0 = pf_st_is_rsp_rep[32] && rsp_ok_tag1_rep[12] && (pf_idx_rep[32] == g_bi[2:0]);
+				wire dm_hit_t0 = st_is_rsp_rep[32]    && rsp_ok_tag0_rep[12] && (pa_widx_rep[32] == g_bi[2:0]);
+				wire pf_hit_t1 = pf_st_is_rsp_rep[33] && rsp_ok_tag1_rep[13] && (pf_idx_rep[33] == g_bi[2:0]);
+				wire dm_hit_t1 = st_is_rsp_rep[33]    && rsp_ok_tag0_rep[13] && (pa_widx_rep[33] == g_bi[2:0]);
+				wire pf_hit_t2 = pf_st_is_rsp_rep[34] && rsp_ok_tag1_rep[14] && (pf_idx_rep[34] == g_bi[2:0]);
+				wire dm_hit_t2 = st_is_rsp_rep[34]    && rsp_ok_tag0_rep[14] && (pa_widx_rep[34] == g_bi[2:0]);
+				wire pf_hit_t3 = pf_st_is_rsp_rep[35] && rsp_ok_tag1_rep[15] && (pf_idx_rep[35] == g_bi[2:0]);
+				wire dm_hit_t3 = st_is_rsp_rep[35]    && rsp_ok_tag0_rep[15] && (pa_widx_rep[35] == g_bi[2:0]);
+				assign bv_pf_hit[g_bi] = pf_wr_lo && (pf_idx_rep[36] == g_bi[2:0]);
+				assign bv_dm_hit[g_bi] = dm_wr_lo && (pa_widx_rep[36] == g_bi[2:0]);
+				always @(posedge clk) begin
+					if (pf_hit_t0 || dm_hit_t0) buf_tag[g_bi][6:0]       <= wr_line_mux[6:0];
+					if (pf_hit_t1 || dm_hit_t1) buf_tag[g_bi][13:7]      <= wr_line_mux[13:7];
+					if (pf_hit_t2 || dm_hit_t2) buf_tag[g_bi][20:14]     <= wr_line_mux[20:14];
+					if (pf_hit_t3 || dm_hit_t3) buf_tag[g_bi][LA_W-1:21] <= wr_line_mux[LA_W-1:21];
+				end
+			end
+		end else begin : g_wr_gen
+			for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_tag_bv_wr_g
+				wire pf_hit_w = pf_wr_lo && (pf_line[2:0] == g_bi[2:0]);
+				wire dm_hit_w = dm_wr_lo && (pa_widx_gen == g_bi[2:0]);
+				assign bv_pf_hit[g_bi] = pf_hit_w;
+				assign bv_dm_hit[g_bi] = dm_hit_w;
+				always @(posedge clk) begin
+					if (pf_hit_w || dm_hit_w) begin
+						buf_data[g_bi] <= rsp_rdata_r;
+						buf_tag[g_bi]  <= wr_line_mux;
+					end
+				end
+			end
+		end
+	endgenerate
 `else
 	wire [7:0] bv_pf_hit, bv_dm_hit;
 	genvar g_bi, g_sl;
@@ -1710,6 +1908,56 @@ module atg_cp_ring #(
 	reg [1:0] hdr_wait;
 	wire hit_n = hit_n_r;
 	wire hit = hit_n_r;
+`elsif SYNTH_ASIC
+	reg [LA_W-1:0] cur_tag_r;
+	reg cur_valid_r;
+	wire cur_hit_comb = cur_valid_r && (cur_tag_r == want_line);
+
+	/* 3-stage 4:1 -> 4:1 -> 4:1 read mux across 64 cache words (<= 12 cmos3, fo <= 16). */
+	wire [31:0] h4_byte [0:15];
+	wire [31:0] m4_word [0:3];
+	wire [31:0] want_data;
+	genvar g_h, g_m, g_hw, g_nb;
+	generate
+		if (LINE_BYTES == 32) begin : g_rd_32
+			for (g_h = 0; g_h < 16; g_h = g_h + 1) begin : gen_h4_word
+				localparam integer HLN = g_h >> 1;
+				localparam integer HHF = g_h & 1;
+				for (g_hw = 0; g_hw < 2; g_hw = g_hw + 1) begin : gen_h4_hw
+					wire [3:0] w4 = w4_oh_r[g_h*2 + g_hw];
+					assign h4_byte[g_h][g_hw*16 +: 16] =
+						({16{w4[0]}} & buf_data[HLN][(HHF*4 + 0)*32 + g_hw*16 +: 16]) |
+						({16{w4[1]}} & buf_data[HLN][(HHF*4 + 1)*32 + g_hw*16 +: 16]) |
+						({16{w4[2]}} & buf_data[HLN][(HHF*4 + 2)*32 + g_hw*16 +: 16]) |
+						({16{w4[3]}} & buf_data[HLN][(HHF*4 + 3)*32 + g_hw*16 +: 16]);
+				end
+			end
+			for (g_m = 0; g_m < 4; g_m = g_m + 1) begin : gen_m4_word
+				for (g_hw = 0; g_hw < 2; g_hw = g_hw + 1) begin : gen_m4_hw
+					wire [3:0] m4 = m4_oh_r[g_m*2 + g_hw];
+					assign m4_word[g_m][g_hw*16 +: 16] =
+						({16{m4[0]}} & h4_byte[g_m*4 + 0][g_hw*16 +: 16]) |
+						({16{m4[1]}} & h4_byte[g_m*4 + 1][g_hw*16 +: 16]) |
+						({16{m4[2]}} & h4_byte[g_m*4 + 2][g_hw*16 +: 16]) |
+						({16{m4[3]}} & h4_byte[g_m*4 + 3][g_hw*16 +: 16]);
+				end
+			end
+			for (g_nb = 0; g_nb < 2; g_nb = g_nb + 1) begin : gen_want_data
+				wire [3:0] t4 = t4_oh_r[g_nb];
+				assign want_data[g_nb*16 +: 16] =
+					({16{t4[0]}} & m4_word[0][g_nb*16 +: 16]) |
+					({16{t4[1]}} & m4_word[1][g_nb*16 +: 16]) |
+					({16{t4[2]}} & m4_word[2][g_nb*16 +: 16]) |
+					({16{t4[3]}} & m4_word[3][g_nb*16 +: 16]);
+			end
+		end else begin : g_rd_gen
+			assign want_data = buf_data[pa_widx_gen][{pa_word_gen, 5'd0} +: 32];
+		end
+	endgenerate
+	reg hit_n_r;
+	reg [1:0] hdr_wait;
+	wire hit_n = hit_n_r;
+	wire hit   = hit_n_r;
 `else
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
@@ -1829,21 +2077,27 @@ module atg_cp_ring #(
 	wire [2:0] doorbell_w = doorbell_w_r;
 `else
 	(* keep = "true" *) reg hcr_we_cfg;
+	(* keep = "true" *) reg [3:0] hcr_we_cfg_open_r;
 	(* keep = "true" *) reg [9:0] widx_a, widx_b;
 	(* keep = "true" *) reg [2:0] doorbell;
+	(* keep = "true" *) reg [3:0] doorbell0_rep;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			hcr_we_cfg <= 1'b0;
+			hcr_we_cfg_open_r <= 4'd0;
 			widx_a     <= 10'd0;
 			widx_b     <= 10'd0;
 			doorbell   <= 3'd0;
+			doorbell0_rep <= 4'd0;
 		end else begin
 			hcr_we_cfg <= hcr_we && (hcr_widx[9:6] == 4'd0);
+			hcr_we_cfg_open_r <= {4{hcr_we && (hcr_widx[9:6] == 4'd0) && open}};
 			widx_a     <= hcr_widx;
 			widx_b     <= hcr_widx;
 			doorbell[0] <= hcr_we && (hcr_widx[9:6] == 4'd0) && (hcr_widx[5:0] == I_WPTR0[5:0]);
 			doorbell[1] <= 1'b0;
 			doorbell[2] <= 1'b0;
+			doorbell0_rep <= {4{hcr_we && (hcr_widx[9:6] == 4'd0) && (hcr_widx[5:0] == I_WPTR0[5:0])}};
 		end
 	end
 	wire [2:0] doorbell_w = doorbell;
@@ -1894,6 +2148,19 @@ module atg_cp_ring #(
 	assign is_ghci_b[2] = is_ghci;
 	wire [1:0] h_class = is_ghci_b[0] ? 2'd0 : hdr_data[31:30];
 	wire [15:0] h_n = is_ghci_b[1] ? {8'd0, ghci_n} : (h_class[1] ? hdr_data[15:0] : {8'd0, hdr_data[7:0]});
+`elsif SYNTH_ASIC
+	reg [15:0] hdr_data_cmp_r;
+	wire [7:0] hdc_op7 = hdr_data_cmp_r[7:0];
+	wire hdc_10_15 = (hdc_op7[7:4] == 4'h1) && !hdc_op7[3] && !(hdc_op7[2] & hdc_op7[1]);
+	wire hdc_20_37 = (hdc_op7[7:5] == 3'b001) && !(hdc_op7[4] & hdc_op7[3]);
+	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
+	wire hdc_50_51 = (hdc_op7[7:1] == 7'b0101000);
+	wire is_ghci_cmp = (hdc_10_15 || hdc_20_37 || hdc_40_46 || hdc_50_51) && (|hdr_data_cmp_r[15:8]);
+	wire [1:0] h_class = is_ghci_cmp ? 2'd0 : hdr_data[31:30];
+	wire [15:0] h_n = {
+		is_ghci_cmp ? 8'd0   : (hdr_data[31] ? hdr_data[15:8] : 8'd0),
+		is_ghci     ? ghci_n : hdr_data[7:0]
+	};
 `else
 	wire [1:0] h_class = is_ghci ? 2'd0 : hdr_data[31:30];
 	wire [15:0] h_n = is_ghci ? {8'd0, ghci_n} : (h_class[1] ? hdr_data[15:0] : {8'd0, hdr_data[7:0]});
@@ -2037,6 +2304,67 @@ module atg_cp_ring #(
 	wire        rem_words_bo = rem_hi_s[7];
 	wire [8:0]  rem_lo8_p1_s = fn_inc9_k7({1'b0, rem_lo8_r[7:0]});
 	wire [22:0] rem_sub_a    = nwords_act_r;
+`elsif SYNTH_ASIC
+	reg [21:0] cur_av_r;
+	reg [21:0] wptr_act_r;
+	reg [21:0] mask_act_r;
+	reg [22:0] nwords_act_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			wptr_act_r   <= 22'd0;
+			mask_act_r   <= 22'd0;
+			nwords_act_r <= 23'd0;
+		end else begin
+			wptr_act_r   <= wptr_act;
+			mask_act_r   <= mask_act;
+			nwords_act_r <= nwords_act;
+		end
+	end
+
+	wire [15:0] av_lo15_w  = fn_add15_ci(wptr_act_r[14:0], ~cur_av_r[14:0], 1'b1);
+	wire [8:0]  av_hi0_w   = fn_add8_ci({1'b0, wptr_act_r[21:15]}, {1'b0, ~cur_av_r[21:15]}, 1'b0);
+	wire [8:0]  av_hi1_w   = fn_add8_ci({1'b0, wptr_act_r[21:15]}, {1'b0, ~cur_av_r[21:15]}, 1'b1);
+	wire [15:0] rem_lo15_w = fn_add15_ci(nwords_act_r[14:0], ~cur_av_r[14:0], 1'b0);
+	wire [8:0]  rem_hi0_w  = fn_add8_ci(nwords_act_r[22:15], {1'b1, ~cur_av_r[21:15]}, 1'b0);
+	wire [8:0]  rem_hi1_w  = fn_add8_ci(nwords_act_r[22:15], {1'b1, ~cur_av_r[21:15]}, 1'b1);
+
+	reg [15:0] av_lo15_r, rem_lo15_r;
+	reg        rem_lo15_c_r0, rem_lo15_c_r1;
+	reg [6:0]  av_hi0_r, av_hi1_r;
+	reg [8:0]  rem_hi0_r, rem_hi1_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			av_lo15_r     <= 16'd0;
+			av_hi0_r      <= 7'd0;
+			av_hi1_r      <= 7'd0;
+			rem_lo15_r    <= 16'd0;
+			rem_lo15_c_r0 <= 1'b0;
+			rem_lo15_c_r1 <= 1'b0;
+			rem_hi0_r     <= 9'd0;
+			rem_hi1_r     <= 9'd0;
+		end else begin
+			av_lo15_r     <= av_lo15_w;
+			av_hi0_r      <= av_hi0_w[6:0];
+			av_hi1_r      <= av_hi1_w[6:0];
+			rem_lo15_r    <= rem_lo15_w;
+			rem_lo15_c_r0 <= rem_lo15_w[15];
+			rem_lo15_c_r1 <= rem_lo15_w[15];
+			rem_hi0_r     <= rem_hi0_w;
+			rem_hi1_r     <= rem_hi1_w;
+		end
+	end
+
+	wire [21:0] avail = {(av_lo15_r[15] ? av_hi1_r : av_hi0_r), av_lo15_r[14:0]} & mask_act_r;
+	wire [22:0] rem_words_s   = {
+		rem_lo15_c_r1 ? rem_hi1_r[7:4] : rem_hi0_r[7:4],
+		rem_lo15_c_r0 ? rem_hi1_r[3:0] : rem_hi0_r[3:0],
+		rem_lo15_r[14:0]
+	};
+	wire        rem_words_bo  = ~(rem_lo15_r[15] ? rem_hi1_r[8] : rem_hi0_r[8]);
+	wire [8:0]  rem_lo8_p1_s  = fn_inc9({1'b0, rem_lo15_r[7:0]});
+	wire [21:0] avail_d = 22'd0;
+	wire [22:0] rem_sub_a = nwords_act_r;
+	wire        avail_bo = 1'b0;
 `else
 	reg [21:0] wptr_act_r;
 	reg [21:0] mask_act_r;
@@ -2190,6 +2518,30 @@ module atg_cp_ring #(
 	wire h_bad_words   = rem_words_bo_r ||
 		(is_ghci ? h_bad_ghci_w : (hdr_data[31] ? h_bad_c2_w : h_bad_lo_w));
 	wire h_bad_avail   = is_ghci ? h_bad_ghci_av : (hdr_data[31] ? h_bad_c2_av : h_bad_lo_av);
+	wire h_novf_words  = h_bad_words;
+	wire h_bad         = h_bad_words || h_bad_avail;
+	wire rem_lo8_p1_co_unused = 1'b0;
+`elsif SYNTH_ASIC
+	wire rem_hi_nz   = |rem_words_r[22:16];
+	wire rem_hi8_nz  = |rem_words_r[22:8];
+	wire av_hi_nz    = |avail_check[21:16];
+	wire av_hi8_nz   = |avail_check[21:8];
+	wire rem_hi_b_gt = fn_cmp_gt8(hdr_data_cmp_r[15:8], rem_words_r[15:8]);
+	wire rem_hi_b_eq = (hdr_data_cmp_r[15:8] == rem_words_r[15:8]);
+	wire rem_lo_b_gt = fn_cmp_gt8(hdr_data_cmp_r[7:0],  rem_words_r[7:0]);
+	wire av_hi_b_gt  = fn_cmp_gt8(hdr_data_cmp_r[15:8], avail_check[15:8]);
+	wire av_hi_b_eq  = (hdr_data_cmp_r[15:8] == avail_check[15:8]);
+	wire av_lo_b_gt  = fn_cmp_gt8(hdr_data_cmp_r[7:0],  avail_check[7:0]);
+	wire av_lo_b_ge  = av_lo_b_gt || (hdr_data_cmp_r[7:0] == avail_check[7:0]);
+	wire h_bad_ghci_w  = !rem_hi8_nz && fn_cmp_gt9({1'b0, hdr_data_cmp_r[15:8]}, rem_lo8_p1_r);
+	wire h_bad_c2_w    = !rem_hi_nz  && (rem_hi_b_gt || (rem_hi_b_eq && rem_lo_b_gt));
+	wire h_bad_lo_w    = !rem_hi8_nz && rem_lo_b_gt;
+	wire h_bad_ghci_av = !av_hi8_nz  && fn_cmp_gt8(hdr_data_cmp_r[15:8], avail_check[7:0]);
+	wire h_bad_c2_av   = !av_hi_nz   && (av_hi_b_gt || (av_hi_b_eq && av_lo_b_ge));
+	wire h_bad_lo_av   = !av_hi8_nz  && av_lo_b_ge;
+	wire h_bad_words   = rem_words_bo_r ||
+		(is_ghci_cmp ? h_bad_ghci_w : (hdr_data[31] ? h_bad_c2_w : h_bad_lo_w));
+	wire h_bad_avail   = is_ghci_cmp ? h_bad_ghci_av : (hdr_data[31] ? h_bad_c2_av : h_bad_lo_av);
 	wire h_novf_words  = h_bad_words;
 	wire h_bad         = h_bad_words || h_bad_avail;
 	wire rem_lo8_p1_co_unused = 1'b0;
@@ -2408,6 +2760,79 @@ module atg_cp_ring #(
 			if (rptr_we_q2) begin
 				rptr[2][10:0]  <= st_radv_b[2] ? p_end_r[10:0]  : saved_rptr[10:0];
 				rptr[2][21:11] <= st_radv_b[3] ? p_end_r[21:11] : saved_rptr[21:11];
+			end
+		end
+	end
+`elsif SYNTH_ASIC
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			has_work_r <= 3'd0;
+		else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r))
+			has_work_r <= 3'd0;
+		else
+			has_work_r <= has_work;
+	end
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
+			q0_empty_r   <= 1'b0;
+			q0_empty_rep <= 2'd0;
+		end else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r) || doorbell0_rep[3]) begin
+			q0_empty_r   <= 1'b0;
+			q0_empty_rep <= 2'd0;
+		end else begin
+			q0_empty_r   <= q_empty[0];
+			q0_empty_rep <= {2{q_empty[0]}};
+		end
+	end
+
+	reg [21:0] p_end_r;
+	(* keep = "true" *) reg [11:0] st_radv_f;
+	wire rptr_rst_en  = (st == R_CTX_REST_RSP) && rsp_is_tag3_r;
+	wire rptr_rst_enb = (st_b == R_CTX_REST_RSP) && rsp_is_tag3_r;
+	wire rptr_save_en = (st == R_CTX_SAVE_RSP) && rsp_is_tag2_r;
+	wire imm_rest_en  = (st == R_IDLE) && preempt_active && ctx_base_zero;
+	wire imm_rest_enb = (st_b == R_IDLE) && preempt_active && ctx_base_zero;
+	wire rptr_adv_q0_lo = (st == R_ADV)  && (aqid_f[22] == 2'd0);
+	wire rptr_adv_q0_hi = (st_b == R_ADV) && (aqid_f[23] == 2'd0);
+	wire rptr_adv_q1_lo = (st == R_ADV)  && (aqid_f[22] == 2'd1);
+	wire rptr_adv_q1_hi = (st_b == R_ADV) && (aqid_f[23] == 2'd1);
+	wire rptr_adv_q2_lo = (st == R_ADV)  && (aqid_f[22] == 2'd2);
+	wire rptr_adv_q2_hi = (st_b == R_ADV) && (aqid_f[23] == 2'd2);
+	wire rptr_we_q0_lo = rptr_adv_q0_lo || ((rptr_rst_en  || (imm_rest_en  && q0_empty_r)) && (interrupted_qid == 2'd0));
+	wire rptr_we_q0_hi = rptr_adv_q0_hi || ((rptr_rst_enb || (imm_rest_enb && q0_empty_r)) && (interrupted_qid == 2'd0));
+	wire rptr_we_q1_lo = rptr_adv_q1_lo || ((rptr_rst_en  || (imm_rest_en  && q0_empty_r)) && (interrupted_qid == 2'd1));
+	wire rptr_we_q1_hi = rptr_adv_q1_hi || ((rptr_rst_enb || (imm_rest_enb && q0_empty_r)) && (interrupted_qid == 2'd1));
+	wire rptr_we_q2_lo = rptr_adv_q2_lo || ((rptr_rst_en  || (imm_rest_en  && q0_empty_r)) && (interrupted_qid == 2'd2));
+	wire rptr_we_q2_hi = rptr_adv_q2_hi || ((rptr_rst_enb || (imm_rest_enb && q0_empty_r)) && (interrupted_qid == 2'd2));
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
+			rptr[0] <= 22'd0;
+			rptr[1] <= 22'd0;
+			rptr[2] <= 22'd0;
+		end else begin
+			if (rptr_we_q0_lo) begin
+				rptr[0][5:0]   <= st_radv_f[0]  ? p_end_r[5:0]   : saved_rptr[5:0];
+				rptr[0][10:6]  <= st_radv_f[1]  ? p_end_r[10:6]  : saved_rptr[10:6];
+			end
+			if (rptr_we_q0_hi) begin
+				rptr[0][16:11] <= st_radv_f[2]  ? p_end_r[16:11] : saved_rptr[16:11];
+				rptr[0][21:17] <= st_radv_f[3]  ? p_end_r[21:17] : saved_rptr[21:17];
+			end
+			if (rptr_we_q1_lo) begin
+				rptr[1][5:0]   <= st_radv_f[4]  ? p_end_r[5:0]   : saved_rptr[5:0];
+				rptr[1][10:6]  <= st_radv_f[5]  ? p_end_r[10:6]  : saved_rptr[10:6];
+			end
+			if (rptr_we_q1_hi) begin
+				rptr[1][16:11] <= st_radv_f[6]  ? p_end_r[16:11] : saved_rptr[16:11];
+				rptr[1][21:17] <= st_radv_f[7]  ? p_end_r[21:17] : saved_rptr[21:17];
+			end
+			if (rptr_we_q2_lo) begin
+				rptr[2][5:0]   <= st_radv_f[8]  ? p_end_r[5:0]   : saved_rptr[5:0];
+				rptr[2][10:6]  <= st_radv_f[9]  ? p_end_r[10:6]  : saved_rptr[10:6];
+			end
+			if (rptr_we_q2_hi) begin
+				rptr[2][16:11] <= st_radv_f[10] ? p_end_r[16:11] : saved_rptr[16:11];
+				rptr[2][21:17] <= st_radv_f[11] ? p_end_r[21:17] : saved_rptr[21:17];
 			end
 		end
 	end
@@ -2705,6 +3130,16 @@ module atg_cp_ring #(
 		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .O(nxt_hit_comb)
 	);
 	wire next_hit = next_hit_r;
+`elsif SYNTH_ASIC
+	reg [LA_W-1:0] next_line_r;
+	reg [LA_W-1:0] nxt_tag_r;
+	reg nxt_valid_r;
+	reg next_hit_r;
+	reg [2:0] nl_settle_r;
+	(* keep = "true" *) reg [2:0] next_idx_rep [0:4];
+	wire [2:0] next_idx = next_idx_rep[4];
+	wire nxt_hit_comb = nxt_valid_r && (nxt_tag_r == next_line_r);
+	wire next_hit = next_hit_r;
 `else
 	reg [LA_W-1:0] next_line_r;
 	reg [LA_W-1:0] nxt_tag_r;
@@ -2787,6 +3222,58 @@ module atg_cp_ring #(
 	wire [1:0] pf_line_we_b;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe0 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe1 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[1]));
+`elsif SYNTH_ASIC
+	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
+	reg pf_trigger_r0;
+	(* keep = "true" *) reg [9:0] pf_trigger_rep;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
+			pf_trigger_r0  <= 1'b0;
+			pf_trigger_rep <= 10'd0;
+		end else begin
+			pf_trigger_r0  <= pf_trigger;
+			pf_trigger_rep <= {10{pf_trigger}};
+		end
+	end
+	wire pf_start = pf_trigger_r0;
+	wire pa_we_hdr = (st == R_IDLE);
+	wire pa_we_adv = (st == R_N) && hit_n_r && n_ready && !k_eq_n;
+	wire save_rptr_raw = preempt_pending && (active_qid != 2'd0) && ((st == R_IDLE) || (st == R_ADV));
+	wire bvc_db = doorbell[aqid_f[24]];
+	wire hw_sel_act = (aqid_f[24] == 2'd0) ? hw_sel[0] : (aqid_f[24] == 2'd1) ? hw_sel[1] : hw_sel[2];
+	wire bvc_arb_idle = (st == R_IDLE) && !preempt_pending && !preempt_active && go_sel;
+	wire bvc_pre_rsp = (save_rptr_raw && ctx_base_zero) || imm_rest_en || (q0_empty_r && imm_rest_en) || rptr_save_en || rptr_rst_en;
+	wire bvc_arb_db = bvc_db || (bvc_arb_idle && !hw_sel_act);
+	wire bv_clr_fsm = bvc_arb_db || bvc_pre_rsp;
+	wire [7:0] bv_d_next = bv_clr_fsm ? 8'd0 : (buf_valid | bv_pf_hit | bv_dm_hit);
+	wire hn_hdr_en = (st == R_HDR) && (hdr_wait == 2'b01);
+	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
+	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
+	wire hit_n_next = hn_hdr_en ? cur_hit_comb : (hn_set_other ? 1'b1 : (hn_clr_other ? 1'b0 : hit_n_r));
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			hit_n_r <= 1'b0;
+		else
+			hit_n_r <= hit_n_next;
+	end
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
+			buf_valid  <= 8'd0;
+			next_hit_r <= 1'b0;
+		end else begin
+			buf_valid  <= bv_d_next;
+			next_hit_r <= bv_clr_fsm ? 1'b0 : nxt_hit_comb;
+		end
+	end
+	reg empty_r;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			empty_r <= 1'b1;
+		else if (doorbell[0] || doorbell[1] || doorbell[2])
+			empty_r <= 1'b0;
+		else
+			empty_r <= q_empty[0] && q_empty[1] && q_empty[2];
+	end
 `else
 	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	reg pf_trigger_r0;
@@ -2837,7 +3324,7 @@ module atg_cp_ring #(
 	end
 `endif
 
-	reg f_pulse;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] f_pulse_rep;
 	reg [3:0] f_kind;
 	reg [31:0] f_addr;
 	reg ret_pulse;
@@ -3116,7 +3603,8 @@ module atg_cp_ring #(
 	end
 `endif
 
-	assign fault = f_pulse;
+	assign fault = f_pulse_rep[0];
+	assign fault_rep = f_pulse_rep;
 	assign fault_kind = f_kind;
 	assign fault_addr = f_addr;
 	assign fault_tag = tag;
@@ -3221,6 +3709,39 @@ module atg_cp_ring #(
 	assign req_wdata = ctx_save_wdata;
 	assign req_tag   = r_req_tag;
 	wire ring_req_ready = req_ready;
+`elsif SYNTH_ASIC
+	(* keep = "true" *) reg [3:0] st_rreq_f, st_rcrr_f;
+	(* keep = "true" *) reg [9:0] st_rcsr_f;
+	(* keep = "true" *) reg [3:0] ctx_req_f;
+	wire ring_req_valid_c = ctx_req || demand_req || (pf_st == PF_REQ);
+	wire ring_req_ready;
+	wire [LA_W-1:0] ring_req_line_c;
+	assign ring_req_line_c[6:0]       = ctx_req_f[0] ? ctx_line[6:0]       : (st_rreq_f[0] ? want_line[6:0]       : pf_line[6:0]);
+	assign ring_req_line_c[13:7]      = ctx_req_f[1] ? ctx_line[13:7]      : (st_rreq_f[1] ? want_line[13:7]      : pf_line[13:7]);
+	assign ring_req_line_c[20:14]     = ctx_req_f[2] ? ctx_line[20:14]     : (st_rreq_f[2] ? want_line[20:14]     : pf_line[20:14]);
+	assign ring_req_line_c[LA_W-1:21] = ctx_req_f[3] ? ctx_line[LA_W-1:21] : (st_rreq_f[3] ? want_line[LA_W-1:21] : pf_line[LA_W-1:21]);
+	wire [LINE_BYTES-1:0] ring_req_be_c = {
+		{(LINE_BYTES-24){st_rcsr_f[3]}},
+		{8{st_rcsr_f[2]}},
+		{8{st_rcsr_f[1]}},
+		{8{st_rcsr_f[0]}}
+	};
+	wire [LINE_BYTES*8-1:0] ring_req_wdata_c;
+	assign ring_req_wdata_c[15:0]    = st_rcsr_f[4] ? ctx_save_wdata[15:0]    : 16'd0;
+	assign ring_req_wdata_c[31:16]   = st_rcsr_f[8] ? ctx_save_wdata[31:16]   : 16'd0;
+	assign ring_req_wdata_c[47:32]   = st_rcsr_f[5] ? ctx_save_wdata[47:32]   : 16'd0;
+	assign ring_req_wdata_c[63:48]   = st_rcsr_f[7] ? ctx_save_wdata[63:48]   : 16'd0;
+	assign ring_req_wdata_c[79:64]   = st_rcsr_f[6] ? ctx_save_wdata[79:64]   : 16'd0;
+	assign ring_req_wdata_c[95:80]   = st_rcsr_f[9] ? ctx_save_wdata[95:80]   : 16'd0;
+	assign ring_req_wdata_c[LINE_BYTES*8-1:96] = {(LINE_BYTES*8-96){1'b0}};
+	wire [7:0] ring_req_tag_c = st_rcsr_f[7] ? 8'd2 : (st_rcrr_f[0] ? 8'd3 : (demand_req ? 8'd0 : 8'd1));
+	am_skid #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
+		.clk(clk), .rst_n(core_rst_n),
+		.in_valid(ring_req_valid_c), .in_ready(ring_req_ready),
+		.in_data({ctx_save_req, ring_req_line_c, ring_req_be_c, ring_req_wdata_c, ring_req_tag_c}),
+		.out_valid(req_valid), .out_ready(req_ready),
+		.out_data({req_write, req_line, req_be, req_wdata, req_tag})
+	);
 `else
 	wire ring_req_valid_c = ctx_req || demand_req || (pf_st == PF_REQ);
 	wire ring_req_ready;
@@ -3568,6 +4089,31 @@ module atg_cp_ring #(
 				size_n_hi[2] <= dec_sz_r;
 			end
 `else
+`ifdef SYNTH_ASIC
+			if (hcr_we_cfg_open_r[0]) begin
+				if (widx_a == I_BASE0_LO || widx_a == I_BASE0)
+					base[0][15:0] <= ((base[0][15:0] & ~wmask_a[15:0]) | (wdata_a[15:0] & wmask_a[15:0])) & 16'hFFE0;
+			end
+			if (hcr_we_cfg_open_r[1]) begin
+				if (widx_a == I_BASE0_LO || widx_a == I_BASE0)
+					base[0][31:16] <= ((base[0][31:16] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]));
+			end
+			if (hcr_we_cfg_open_r[2]) begin
+				if (widx_a == I_BASE0_HI)
+					base[0][47:32] <= (base[0][47:32] & ~wmask_a[15:0]) | (wdata_a[15:0] & wmask_a[15:0]);
+			end
+			if (hcr_we_cfg_open_r[3]) begin
+				if (widx_a == I_BASE0_HI)
+					base[0][63:48] <= (base[0][63:48] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
+				if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
+					size[0]      <= dec_sz_r;
+					size_m_lo[0] <= dec_sz_r;
+					size_m_hi[0] <= dec_sz_r;
+					size_n_lo[0] <= dec_sz_r;
+					size_n_hi[0] <= dec_sz_r;
+				end
+			end
+`else
 			if (hcr_we_cfg) begin
 				if (open) begin
 					if (widx_a == I_BASE0_LO || widx_a == I_BASE0)
@@ -3583,6 +4129,7 @@ module atg_cp_ring #(
 					end
 				end
 			end
+`endif
 `endif
 		end
 	end
@@ -3818,6 +4365,34 @@ module atg_cp_ring #(
 		endcase
 	end
 	/* Fix R_CTX_SAVE_REQ transition separately since st_d_csr is for RSP */
+	wire [3:0] st_d_idle_b = idle_save_c ? R_CTX_SAVE_REQ :
+		(idle_rest_c ? R_CTX_REST_REQ : (idle_hdr_c ? R_HDR : R_IDLE));
+	wire [3:0] st_d_adv_b  = (preempt_pending && aqid_nz_b[1] && !ctx_base_zero) ? R_CTX_SAVE_REQ : R_IDLE;
+	reg [3:0] st_fin_b_c;
+	always @(*) begin
+		case (st_b)
+		R_IDLE:         st_fin_b_c = st_d_idle_b;
+		R_HDR:          st_fin_b_c = st_d_hdr;
+		R_N:            st_fin_b_c = st_d_n;
+		R_V:            st_fin_b_c = st_d_v;
+		R_ADV:          st_fin_b_c = st_d_adv_b;
+		R_REQ:          st_fin_b_c = st_d_req;
+		R_RSP:          st_fin_b_c = st_d_rsp;
+		R_FAULT:        st_fin_b_c = R_FAULT;
+		R_CTX_SAVE_REQ: st_fin_b_c = st_d_csr;
+		R_CTX_SAVE_RSP: st_fin_b_c = st_d_csr;
+		R_CTX_REST_REQ: st_fin_b_c = ring_req_ready ? R_CTX_REST_RSP : R_CTX_REST_REQ;
+		R_CTX_REST_RSP: st_fin_b_c = st_d_crr;
+		R_DEC:          st_fin_b_c = R_DEC2;
+		R_DEC2:         st_fin_b_c = st_d_dec2;
+		default:        st_fin_b_c = st_b;
+		endcase
+	end
+	wire [3:0] st_next_b     = (st_b == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_b_c;
+`ifndef SYNTH_ASIC
+	wire       nx_is_idle_b  = (st_next_b == R_IDLE);
+	wire       nx_is_adv_b   = (st_next_b == R_ADV);
+`endif
 	wire [3:0] st_next_final = (st == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_c;
 `endif
 `ifdef SYNTH_KINTEX7
@@ -3826,6 +4401,146 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
+`elsif SYNTH_ASIC
+	wire nx_is_idle_w =
+		(st == R_IDLE && !idle_save_c && !idle_rest_c && !idle_hdr_c) ||
+		(st == R_ADV && !(preempt_pending && aqid_nz_b[1] && !ctx_base_zero)) ||
+		(st == R_CTX_SAVE_RSP && rsp_is_tag2_r) ||
+		(st == R_CTX_REST_RSP && rsp_is_tag3_r);
+	wire nx_is_idle_b =
+		(st_b == R_IDLE && !idle_save_c && !idle_rest_c && !idle_hdr_c) ||
+		(st_b == R_ADV && !(preempt_pending && aqid_nz_b[1] && !ctx_base_zero)) ||
+		(st_b == R_CTX_SAVE_RSP && rsp_is_tag2_r) ||
+		(st_b == R_CTX_REST_RSP && rsp_is_tag3_r);
+	wire nx_is_n_w =
+		(st == R_N && hit_n && !(n_ready && k_eq_n)) ||
+		(st == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r != 2'd2) && (h_class_r != 2'd3)) ||
+		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && ret_n);
+	wire nx_is_adv_b =
+		(st_b == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r == 2'd3)) ||
+		(st_b == R_N && hit_n && n_ready && k_eq_n) ||
+		(st_b == R_V && v_done);
+	wire nx_is_dec2_w    = (st == R_DEC);
+	wire nx_is_csr_rsp_w = (st == R_CTX_SAVE_REQ && ring_req_ready) || (st == R_CTX_SAVE_RSP && !rsp_is_tag2_r);
+	wire nx_is_crr_rsp_w = (st == R_CTX_REST_REQ && ring_req_ready) || (st == R_CTX_REST_RSP && !rsp_is_tag3_r);
+	wire [3:0] st_nx_asic = st_next_final;
+	wire unused_st_nx_asic = &{1'b0, st_nx_asic};
+	wire nx_is_hdr_w =
+		(st == R_IDLE && idle_hdr_c) ||
+		(st == R_HDR && (hdr_wait != 2'b00)) ||
+		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && !ret_n);
+	wire nx_is_adv_w =
+		(st == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r == 2'd3)) ||
+		(st == R_N && hit_n && n_ready && k_eq_n) ||
+		(st == R_V && v_done);
+	wire nx_is_req_w =
+		(st == R_HDR && (hdr_wait == 2'b00) && (!hit_n_r || stale)) ||
+		(st == R_N && !hit_n) ||
+		(st == R_REQ && !ring_req_ready);
+	wire nx_is_rsp_w =
+		(st == R_REQ && ring_req_ready) ||
+		(st == R_RSP && !rsp_is_tag0_r);
+	wire nx_is_csr_w =
+		(st == R_IDLE && idle_save_c) ||
+		(st == R_ADV && preempt_pending && aqid_nz_b[1] && !ctx_base_zero) ||
+		(st == R_CTX_SAVE_REQ && !ring_req_ready);
+	wire nx_is_crr_w =
+		(st == R_IDLE && idle_rest_c) ||
+		(st == R_CTX_REST_REQ && !ring_req_ready);
+	wire nx_is_dec_w =
+		(st == R_HDR && (hdr_wait == 2'b00) && hit_n_r && !stale);
+
+	(* keep = "true" *) reg [7:0] st_rhdr_f;
+	(* keep = "true" *) reg [4:0] st_rdec_f;
+	(* keep = "true" *) reg [9:0] st_rdec2_f;
+	(* keep = "true" *) reg [7:0] st_cur_idle_f;
+	(* keep = "true" *) reg [1:0] st_idle_aq_f;
+	(* keep = "true" *) reg [3:0] st_idle_sr_f;
+	(* keep = "true" *) reg [3:0] st_adv_aq_f, st_csr_aq_f, st_crr_aq_f, st_adv_sr_f;
+	(* keep = "true" *) reg [12:0] st_is_idle_pa, st_rn_b, hit_n_pa_f, k_eq_n_pa_f;
+	(* keep = "true" *) reg [9:0] pf_idle_f;
+	(* keep = "true" *) reg [11:0] pa_hdr_age0_f, pa_hdr_age2_f;
+	(* keep = "true" *) reg [4:0] pa_hdr_age1_f;
+
+	wire [13:0] pa_adv_c;
+	wire [31:0] w4_oh_we;
+	wire [7:0]  m4_oh_we;
+	wire [1:0]  t4_oh_we;
+	wire [12:0] pa_low_we;
+	wire [3:0]  pa_full_we;
+	wire [5:0]  pa_nxt_low_d [0:12];
+	wire [3:0]  w4_oh_d [0:7];
+	wire [3:0]  m4_oh_d [0:3];
+	wire [3:0]  t4_oh_d [0:1];
+	genvar g_pa;
+	generate
+		for (g_pa = 0; g_pa < 13; g_pa = g_pa + 1) begin : g_pa_dom
+			assign pa_adv_c[g_pa]     = st_rn_b[g_pa] && hit_n_pa_f[g_pa] && n_ready && !k_eq_n_pa_f[g_pa];
+			wire [5:0] pa4_d          = fn_inc6_pa(pa_low_rep[g_pa & 1]);
+			wire [5:0] pnxt_d         = st_is_idle_pa[g_pa] ? pa_hdr_low_rep[g_pa] : pa4_d;
+			assign pa_nxt_low_d[g_pa] = pnxt_d;
+			assign pa_low_we[g_pa]    = st_is_idle_pa[g_pa] || pa_adv_c[g_pa];
+		end
+		assign pa_adv_c[13] = st_rn_b[12] && hit_n_pa_f[12] && n_ready && !k_eq_n_pa_f[12];
+		for (g_pa = 0; g_pa < 8; g_pa = g_pa + 1) begin : g_pa_w4
+			assign w4_oh_d[g_pa]        = fn_dec2to4(pa_nxt_low_d[g_pa][1:0]);
+			assign w4_oh_we[g_pa*4 + 0] = pa_low_we[g_pa];
+			assign w4_oh_we[g_pa*4 + 1] = pa_low_we[g_pa];
+			assign w4_oh_we[g_pa*4 + 2] = pa_low_we[g_pa];
+			assign w4_oh_we[g_pa*4 + 3] = pa_low_we[g_pa];
+		end
+		for (g_pa = 0; g_pa < 4; g_pa = g_pa + 1) begin : g_pa_m4
+			assign m4_oh_d[g_pa]        = fn_dec2to4(pa_nxt_low_d[8 + g_pa][3:2]);
+			assign m4_oh_we[g_pa*2 + 0] = pa_low_we[8 + g_pa];
+			assign m4_oh_we[g_pa*2 + 1] = pa_low_we[8 + g_pa];
+		end
+		for (g_pa = 0; g_pa < 2; g_pa = g_pa + 1) begin : g_pa_t4
+			assign t4_oh_d[g_pa]  = fn_dec2to4(pa_nxt_low_d[10 + g_pa][5:4]);
+			assign t4_oh_we[g_pa] = pa_low_we[10 + g_pa];
+		end
+		for (g_pa = 0; g_pa < 4; g_pa = g_pa + 1) begin : g_pa_full_we_g
+			assign pa_full_we[g_pa] = st_cur_idle_f[4 + g_pa] || pa_adv_c[g_pa];
+		end
+	endgenerate
+
+	wire [3:0] aq_ce_c, aq_set0_c, aq_seti_c;
+	wire [1:0] aq_d_c [0:3];
+	genvar g_aq;
+	generate
+		for (g_aq = 0; g_aq < 4; g_aq = g_aq + 1) begin : g_aq_grp
+			wire aq_adv0 = st_adv_aq_f[g_aq] && preempt_pending && ctx_base_zero && (aqid_f[g_aq] != 2'd0);
+			wire aq_idl0 = st_idle_aq_f[g_aq >> 1] && preempt_pending && ctx_base_zero && (aqid_f[g_aq] != 2'd0);
+			wire aq_sav0 = st_csr_aq_f[g_aq] && rsp_is_tag2_r;
+			assign aq_set0_c[g_aq] = aq_adv0 || aq_idl0 || aq_sav0;
+			wire aq_rsti = (st_idle_aq_f[g_aq >> 1] && preempt_active && q0_empty_r && ctx_base_zero && !(preempt_pending && (aqid_f[g_aq] != 2'd0))) ||
+			               (st_crr_aq_f[g_aq] && rsp_is_tag3_r);
+			assign aq_seti_c[g_aq] = aq_rsti;
+			wire aq_gon  = st_idle_aq_f[g_aq >> 1] && go_sel && !(preempt_pending && (aqid_f[g_aq] != 2'd0)) && !(preempt_active && q0_empty_r) &&
+			               !hw_sel[aqid_f[g_aq]] && (|hw_sel);
+			assign aq_ce_c[g_aq] = aq_set0_c[g_aq] || aq_seti_c[g_aq] || aq_gon;
+			assign aq_d_c[g_aq]  = ({2{~aq_set0_c[g_aq]}}) & (aq_seti_c[g_aq] ? interrupted_qid : next_qid);
+		end
+	endgenerate
+
+	wire [3:0] dm_rsp_set_c = st_rreq_b & {4{ring_req_ready}};
+	wire [3:0] dm_rsp_clr_c = st_rrsp_b & rsp_tag0_rep;
+	wire [3:0] pf_rsp_set_c = pf_req_b  & {4{ring_req_ready && !demand_req && !ctx_req}};
+	wire [3:0] pf_rsp_clr_c = pf_rsp_b  & rsp_tag1_rep;
+	wire pf_nx_idle_w = (pf_st == PF_IDLE) ? !pf_start : ((pf_st == PF_RSP) ? rsp_is_tag1_r : 1'b0);
+	wire pf_nx_req_w  = (pf_st == PF_IDLE) ? pf_start  : ((pf_st == PF_REQ) ? !(ring_req_ready && !demand_req && !ctx_req) : 1'b0);
+	wire pf_nx_rsp_w  = (pf_st == PF_REQ)  ? (ring_req_ready && !demand_req && !ctx_req) : ((pf_st == PF_RSP) ? !rsp_is_tag1_r : 1'b0);
+
+	wire [3:0] pf_nx_rsp_g, nx_rsp_g;
+	genvar g_rxg;
+	generate
+		for (g_rxg = 0; g_rxg < 4; g_rxg = g_rxg + 1) begin : g_rxg_blk
+			assign nx_rsp_g[g_rxg]    = (st_rreq_b[g_rxg] && ring_req_ready) || (st_rrsp_b[g_rxg] && !rsp_is_tag0_r);
+			assign pf_nx_rsp_g[g_rxg] = (pf_req_b[g_rxg] && ring_req_ready && !demand_req && !ctx_req) || (pf_rsp_b[g_rxg] && !rsp_is_tag1_r);
+		end
+	endgenerate
+
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n) begin
 `else
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
@@ -3841,8 +4556,9 @@ module atg_cp_ring #(
 			dma_wptr   <= 18'd0;
 			dma_rptr   <= 18'd0;
 			dma_sem    <= 32'd0;
-			dma_active <= 1'b0;
-			dma_req_v  <= 1'b0;
+			dma_active   <= 1'b0;
+			dma_active_b <= 1'b0;
+			dma_req_v    <= 1'b0;
 
 			active_qid      <= 2'd0;
 			aqid_av_r0a     <= 2'd0;
@@ -3860,6 +4576,10 @@ module atg_cp_ring #(
 			last_non_q0     <= 2'd1;
 
 			st        <= R_IDLE;
+			st_b      <= R_IDLE;
+`ifdef SYNTH_ASIC
+			preempt_pend_sr_r <= 4'd0;
+`endif
 			st_is_rsp_r <= 1'b0;
 			pf_st_is_rsp_r <= 1'b0;
 			ret_n     <= 1'b0;
@@ -3893,6 +4613,75 @@ module atg_cp_ring #(
 			cur_p1_hi_r <= 6'd0;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+			for (bi = 0; bi < 32; bi = bi + 1)
+				w4_oh_r[bi] <= 4'h1;
+			for (bi = 0; bi < 8; bi = bi + 1)
+				m4_oh_r[bi] <= 4'h1;
+			for (bi = 0; bi < 16; bi = bi + 1)
+				pa_hdr_low_rep[bi] <= 6'd0;
+			for (bi = 0; bi < 2; bi = bi + 1) begin
+				t4_oh_r[bi]    <= 4'h1;
+				pa_low_rep[bi] <= 6'd0;
+			end
+			for (bi = 0; bi < 4; bi = bi + 1)
+				pa_widx_mid_r[bi] <= 3'd0;
+			for (bi = 0; bi < 41; bi = bi + 1)
+				pa_widx_rep[bi] <= 3'd0;
+			pa_word_gen <= {WS{1'b0}};
+			pa_widx_gen <= 3'd0;
+			for (bi = 0; bi < 37; bi = bi + 1)
+				pf_idx_rep[bi] <= 3'd0;
+			for (bi = 0; bi < 5; bi = bi + 1)
+				next_idx_rep[bi] <= 3'd0;
+			for (bi = 0; bi < 29; bi = bi + 1)
+				aqid_f[bi] <= 2'd0;
+			preempt_act_rep <= 2'd0;
+			aqid_nz_rep     <= 2'd0;
+			st_is_rsp_rep    <= 36'd0;
+			pf_st_is_rsp_rep <= 36'd0;
+			st_is_idle_pa    <= 13'h1FFF;
+			st_rn_b          <= 13'd0;
+			st_rreq_b        <= 4'd0;
+			st_rrsp_b        <= 4'd0;
+			pa_hdr_lo_rep_r  <= 6'd0;
+			hcr_we_age_r     <= 4'd0;
+			pf_req_b         <= 4'd0;
+			pf_rsp_b         <= 4'd0;
+			pf_idle_b        <= 4'hF;
+			pf_idle_f        <= 10'h3FF;
+			st_rreq_f        <= 4'd0;
+			st_rcrr_f        <= 4'd0;
+			st_rcsr_f        <= 10'd0;
+			ctx_req_f        <= 4'd0;
+			st_radv_f        <= 12'd0;
+			st_rhdr_f        <= 8'd0;
+			st_rdec_f        <= 5'd0;
+			st_rdec2_f       <= 10'd0;
+			st_cur_idle_f    <= 8'hFF;
+			st_idle_aq_f     <= 2'h3;
+			st_adv_aq_f      <= 4'd0;
+			st_csr_aq_f      <= 4'd0;
+			st_crr_aq_f      <= 4'd0;
+			st_idle_sr_f     <= 4'hF;
+			st_adv_sr_f      <= 4'd0;
+			hit_n_pa_f       <= 13'd0;
+			k_eq_n_pa_f      <= 13'd0;
+			pa_hdr_age0_f    <= 12'hFFF;
+			pa_hdr_age1_f    <= 5'd0;
+			pa_hdr_age2_f    <= 12'd0;
+			hdr_data_cmp_r   <= 16'd0;
+			cur_av_r         <= 22'd0;
+			dm_wr_tag_r      <= 4'd0;
+			k_eq_n_r    <= 1'b0;
+			n_m1_r      <= 16'd0;
+			cur_tag_r   <= {LA_W{1'b0}};
+			cur_valid_r <= 1'b0;
+			hdr_wait    <= 2'b10;
+			next_line_r <= {LA_W{1'b0}};
+			nxt_tag_r   <= {LA_W{1'b0}};
+			nxt_valid_r <= 1'b0;
+			nl_settle_r <= 3'b000;
 `else
 			for (bi = 0; bi < 4; bi = bi + 1) begin
 				pa_word_r[bi] <= {WS{1'b0}};
@@ -3912,7 +4701,7 @@ module atg_cp_ring #(
 `endif
 			pf_st     <= PF_IDLE;
 			pf_line   <= {LA_W{1'b0}};
-			f_pulse   <= 1'b0;
+			f_pulse_rep   <= 7'd0;
 			f_kind    <= 4'd0;
 			f_addr    <= 32'd0;
 			ret_pulse <= 1'b0;
@@ -3952,11 +4741,110 @@ module atg_cp_ring #(
 			nl_settle_r <= 3'b000;
 `endif
 		end else begin
-			f_pulse       <= 1'b0;
+			f_pulse_rep   <= 7'd0;
 			ret_pulse     <= 1'b0;
 			preempt_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+			cur_tag_r[6:0]       <= buf_tag[pa_widx_rep[37]][6:0];
+			cur_tag_r[13:7]      <= buf_tag[pa_widx_rep[38]][13:7];
+			cur_tag_r[20:14]     <= buf_tag[pa_widx_rep[39]][20:14];
+			cur_tag_r[LA_W-1:21] <= buf_tag[pa_widx_rep[40]][LA_W-1:21];
+			cur_valid_r          <= buf_valid[pa_widx_rep[40]];
+			next_line_r          <= next_line;
+			next_idx_rep[0]      <= next_line[2:0];
+			next_idx_rep[1]      <= next_line[2:0];
+			next_idx_rep[2]      <= next_line[2:0];
+			next_idx_rep[3]      <= next_line[2:0];
+			next_idx_rep[4]      <= next_line[2:0];
+			nxt_tag_r[6:0]       <= buf_tag[next_idx_rep[0]][6:0];
+			nxt_tag_r[13:7]      <= buf_tag[next_idx_rep[1]][13:7];
+			nxt_tag_r[20:14]     <= buf_tag[next_idx_rep[2]][20:14];
+			nxt_tag_r[LA_W-1:21] <= buf_tag[next_idx_rep[3]][LA_W-1:21];
+			nxt_valid_r          <= buf_valid[next_idx_rep[4]];
+			nl_settle_r <= {1'b0, nl_settle_r[2:1]};
+			if (st_rhdr_f[0]) hdr_data[7:0]     <= want_data[7:0];
+			if (st_rhdr_f[4]) hdr_data[15:8]    <= want_data[15:8];
+			if (st_rhdr_f[1]) hdr_data[23:16]   <= want_data[23:16];
+			if (st_rhdr_f[5]) hdr_data[31:24]   <= want_data[31:24];
+			if (st_rhdr_f[2]) hdr_data_cmp_r[7:0]  <= want_data[7:0];
+			if (st_rhdr_f[6]) hdr_data_cmp_r[15:8] <= want_data[15:8];
+			if (st_rhdr_f[3]) k[7:0]            <= 8'd0;
+			if (st_rhdr_f[7]) k[15:8]           <= 8'd0;
+			if (st_rdec_f[0]) n                 <= h_n;
+			if (st_rdec_f[1]) tag               <= hdr_data[23:16];
+			if (st_rdec_f[4]) begin
+				cur_p1_hi_r   <= cur_p1_hi_w[5:0];
+				h_bad_words_r <= h_bad_words;
+				h_bad_avail_r <= h_bad_avail;
+				h_novf_r      <= h_novf;
+				h_class_r     <= h_class;
+			end
+			if (st_rdec2_f[0]) begin
+				k_eq_n_r      <= (n == 16'd0);
+				n_m1_r[7:0]   <= n_m1_s[7:0];
+			end
+			if (st_rdec2_f[1]) n_m1_r[15:8]  <= n_m1_s[15:8];
+			if (st_rdec2_f[2]) p_end_r[5:0]  <= p_end[5:0];
+			if (st_rdec2_f[3]) p_end_r[10:6] <= p_end[10:6];
+			if (st_rdec2_f[4]) p_end_r[16:11]<= p_end[16:11];
+			if (st_rdec2_f[5]) p_end_r[21:17]<= p_end[21:17];
+			if (preempt_pend_sr_r[0] && (aqid_f[25] != 2'd0)) begin
+				if (st_idle_sr_f[0] || st_adv_sr_f[0]) interrupted_qid  <= aqid_f[25];
+				if (st_idle_sr_f[0] || st_adv_sr_f[0]) saved_rptr[5:0]  <= st_idle_sr_f[0] ? rptr[aqid_f[25]][5:0]  : p_end_r[5:0];
+			end
+			if (preempt_pend_sr_r[1] && (aqid_f[26] != 2'd0)) begin
+				if (st_idle_sr_f[1] || st_adv_sr_f[1]) saved_rptr[10:6] <= st_idle_sr_f[1] ? rptr[aqid_f[26]][10:6] : p_end_r[10:6];
+			end
+			if (preempt_pend_sr_r[2] && (aqid_f[27] != 2'd0)) begin
+				if (st_idle_sr_f[2] || st_adv_sr_f[2]) saved_rptr[16:11] <= st_idle_sr_f[2] ? rptr[aqid_f[27]][16:11] : p_end_r[16:11];
+			end
+			if (preempt_pend_sr_r[3] && (aqid_f[28] != 2'd0)) begin
+				if (st_idle_sr_f[3] || st_adv_sr_f[3]) saved_rptr[21:17] <= st_idle_sr_f[3] ? rptr[aqid_f[28]][21:17] : p_end_r[21:17];
+			end
+			if (st_cur_idle_f[0]) cur[10:0]       <= rptr_act_r[10:0];
+			if (st_cur_idle_f[1]) cur[21:11]      <= rptr_act_r[21:11];
+			if (st_cur_idle_f[2]) cur_av_r[10:0]  <= rptr_act_r[10:0];
+			if (st_cur_idle_f[3]) cur_av_r[21:11] <= rptr_act_r[21:11];
+			if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) f_addr[7:0]   <= want_addr_ext[7:0];
+			if (st_rdec2_f[7] || (st_rrsp_b[1] && rsp_err_tag0_r)) f_addr[15:8]  <= want_addr_ext[15:8];
+			if (st_rdec2_f[8] || (st_rrsp_b[2] && rsp_err_tag0_r)) f_addr[23:16] <= want_addr_ext[23:16];
+			if (st_rdec2_f[9] || (st_rrsp_b[3] && rsp_err_tag0_r)) f_addr[31:24] <= want_addr_ext[31:24];
+			st_is_idle_pa    <= {13{nx_is_idle_w}};
+			st_rn_b          <= {13{nx_is_n_w}};
+			st_rreq_b        <= {4{nx_is_req_w}};
+			st_rreq_f        <= {4{nx_is_req_w}};
+			st_rcrr_f        <= {4{nx_is_crr_w}};
+			st_rcsr_f        <= {10{nx_is_csr_w}};
+			ctx_req_f        <= {4{nx_is_csr_w || nx_is_crr_w}};
+			st_radv_f        <= {12{nx_is_adv_w}};
+			st_rhdr_f        <= {8{nx_is_hdr_w}};
+			st_rdec_f        <= {5{nx_is_dec_w}};
+			st_rdec2_f       <= {10{nx_is_dec2_w}};
+			st_cur_idle_f    <= {8{nx_is_idle_b}};
+			st_idle_aq_f     <= {2{nx_is_idle_b}};
+			st_adv_aq_f      <= {4{nx_is_adv_w}};
+			st_csr_aq_f      <= {4{nx_is_csr_rsp_w}};
+			st_crr_aq_f      <= {4{nx_is_crr_rsp_w}};
+			st_idle_sr_f     <= {4{nx_is_idle_b}};
+			st_adv_sr_f      <= {4{nx_is_adv_b}};
+			hit_n_pa_f       <= {13{hit_n_next}};
+			k_eq_n_pa_f      <= {13{st_rdec2_f[0] ? (n == 16'd0) : (pa_we_adv ? ((k[15:8] == n_m1_r[15:8]) && (k[7:0] == n_m1_r[7:0])) : k_eq_n_r)}};
+			pf_idle_b        <= {4{pf_nx_idle_w}};
+			pf_idle_f        <= {10{pf_nx_idle_w}};
+			pf_req_b         <= {4{pf_nx_req_w}};
+			dm_wr_tag_r      <= 4'd0;
+			hcr_we_age_r     <= {4{hcr_we && (hcr_widx[9:6] == 4'd0) && open}};
+			begin : g_nx_rsp_grp
+				integer gi;
+				for (gi = 0; gi < 4; gi = gi + 1) begin : g_rg
+					st_rrsp_b[gi]               <= nx_rsp_g[gi];
+					st_is_rsp_rep[gi*9 +: 9]    <= {9{nx_rsp_g[gi]}};
+					pf_rsp_b[gi]                <= pf_nx_rsp_g[gi];
+					pf_st_is_rsp_rep[gi*9 +: 9] <= {9{pf_nx_rsp_g[gi]}};
+				end
+			end
 `else
 			cur_tag_r   <= buf_tag[pa_widx_r];
 			cur_valid_r <= buf_valid[pa_widx_r];
@@ -4141,6 +5029,69 @@ module atg_cp_ring #(
 				base_act_r[63:48] <= base_act[63:48];
 				rptr_act_r        <= rptr_act;
 			end
+`elsif SYNTH_ASIC
+			if (pa_hdr_age0_f[0])  base_act_r[7:0]   <= base_act[7:0];
+			if (pa_hdr_age0_f[1])  base_act_r[15:8]  <= base_act[15:8];
+			if (pa_hdr_age0_f[2])  base_act_r[23:16] <= base_act[23:16];
+			if (pa_hdr_age0_f[3])  base_act_r[31:24] <= base_act[31:24];
+			if (pa_hdr_age0_f[4])  base_act_r[39:32] <= base_act[39:32];
+			if (pa_hdr_age0_f[5])  base_act_r[47:40] <= base_act[47:40];
+			if (pa_hdr_age0_f[6])  base_act_r[55:48] <= base_act[55:48];
+			if (pa_hdr_age0_f[7])  base_act_r[63:56] <= base_act[63:56];
+			if (pa_hdr_age0_f[8])  rptr_act_r[5:0]   <= rptr_act[5:0];
+			if (pa_hdr_age0_f[9])  rptr_act_r[10:6]  <= rptr_act[10:6];
+			if (pa_hdr_age0_f[10]) rptr_act_r[16:11] <= rptr_act[16:11];
+			if (pa_hdr_age0_f[11]) rptr_act_r[21:17] <= rptr_act[21:17];
+			if ((st_b != R_IDLE) || hcr_we_age_r[0]) begin
+				pa_hdr_age         <= 2'd0;
+				pa_hdr_age0_f[5:0] <= 6'h3F;
+			end else if (pa_hdr_age0_f[11]) begin
+				pa_hdr_age         <= 2'd1;
+				pa_hdr_age0_f[5:0] <= 6'd0;
+			end
+			if ((st_b != R_IDLE) || hcr_we_age_r[1])
+				pa_hdr_age0_f[11:6] <= 6'h3F;
+			else if (pa_hdr_age0_f[11])
+				pa_hdr_age0_f[11:6] <= 6'd0;
+			if ((st_b != R_IDLE) || hcr_we_age_r[2])
+				pa_hdr_age1_f <= 5'd0;
+			else if (pa_hdr_age0_f[11])
+				pa_hdr_age1_f <= 5'h1F;
+			else if (pa_hdr_age1_f[2])
+				pa_hdr_age1_f <= 5'd0;
+			if ((st_b != R_IDLE) || hcr_we_age_r[3])
+				pa_hdr_age2_f <= 12'd0;
+			else if (pa_hdr_age1_f[2])
+				pa_hdr_age2_f <= 12'hFFF;
+			else if (pa_hdr_age2_f[7]) begin
+				pa_hdr_age    <= 2'd3;
+				pa_hdr_age2_f <= 12'd0;
+			end
+			if (pa_hdr_age1_f[0])
+				pa_hdr_lo_r[9:0]   <= {ph_s0, base_act_r[1:0]};
+			if (pa_hdr_age1_f[3])
+				pa_hdr_lo_rep_r    <= ph_s0[5:0];
+			if (pa_hdr_age1_f[1]) begin
+				pa_hdr_lo_r[17:10] <= ph_c0 ? ph_s1_1 : ph_s1_0;
+				pa_hdr_lo_r[23:18] <= ph_c1 ? ph_s2_1 : ph_s2_0;
+				pa_hdr_c2_r0       <= ph_c2;
+				pa_hdr_c2_r1       <= ph_c2;
+			end
+			if (pa_hdr_age1_f[2])
+				base_hi_r     <= base_act_r[ADDR_W-1:24];
+			if (pa_hdr_age1_f[4])
+				base_hi_inc_r <= base_hi_inc[ADDR_W-25:0];
+			if (pa_hdr_age2_f[0])  pa_hdr_r[11:0]        <= pa_hdr_lo_r[11:0];
+			if (pa_hdr_age2_f[1])  pa_hdr_r[23:12]       <= pa_hdr_lo_r[23:12];
+			if (pa_hdr_age2_f[2])  pa_hdr_r[ADDR_W-1:24] <= ph_hi_mux;
+			if (pa_hdr_age2_f[3])  for (bi = 0;  bi < 2;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[4])  for (bi = 2;  bi < 4;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[5])  for (bi = 4;  bi < 6;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[6])  for (bi = 6;  bi < 8;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[8])  for (bi = 8;  bi < 10; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[9])  for (bi = 10; bi < 12; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[10]) for (bi = 12; bi < 14; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[11]) for (bi = 14; bi < 16; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
 `else
 			if (pa_hdr_age == 2'd0) begin
 				base_act_r <= base_act;
@@ -4176,11 +5127,18 @@ module atg_cp_ring #(
 `endif
 
 			/* Doorbells */
+`ifdef SYNTH_ASIC
+			if (doorbell0_rep[0]) wptr[0][10:0]  <= wptr_new0[10:0];
+			if (doorbell0_rep[1]) wptr[0][21:11] <= wptr_new0[21:11];
+			if (doorbell0_rep[2] && (active_qid == 2'd0))
+				stale <= 1'b1;
+`else
 			if (doorbell_w[0]) begin
 				wptr[0] <= wptr_new0;
 				if (active_qid == 2'd0)
 					stale <= 1'b1;
 			end
+`endif
 			if (doorbell_w[1]) begin
 				wptr[1] <= wptr_new1;
 				if (active_qid == 2'd1)
@@ -4215,25 +5173,33 @@ module atg_cp_ring #(
 `endif
 
 			if (!dma_active && (dma_wptr != dma_rptr) && go) begin
-				dma_active <= 1'b1;
-				dma_req_v  <= 1'b1;
+				dma_active   <= 1'b1;
+				dma_active_b <= 1'b1;
+				dma_req_v    <= 1'b1;
 			end else if (dma_req_v && dma_req_ready) begin
-				dma_req_v  <= 1'b0;
+				dma_req_v    <= 1'b0;
 			end
 
 			if (dma_active && dma_done) begin
-				dma_active <= 1'b0;
-				dma_rptr   <= dma_rptr_next;
+				dma_active    <= 1'b0;
+				dma_active_b  <= 1'b0;
+				dma_rptr[8:0] <= dma_rptr_next[8:0];
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 				dma_sem    <= dma_sem_next;
 `endif
 			end
+			if (dma_active_b && dma_done)
+				dma_rptr[17:9] <= dma_rptr_next[17:9];
 
 			/* Auto-preempt when Queue 0 receives work during Queue 1/2 execution */
-			if (preempt_auto && hw_sel[0] && (active_qid != 2'd0) && !preempt_active)
-				preempt_pending <= 1'b1;
+			if (preempt_auto && hw_sel[0] && (active_qid != 2'd0) && !preempt_active) begin
+				preempt_pending   <= 1'b1;
+`ifdef SYNTH_ASIC
+				preempt_pend_sr_r <= 4'hF;
+`endif
+			end
 
 			if (step)
 				step_pend <= 1'b1;
@@ -4248,6 +5214,7 @@ module atg_cp_ring #(
 				if (pf_start) begin
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
 `else
 					pf_line <= next_line;
 `endif
@@ -4276,6 +5243,9 @@ module atg_cp_ring #(
 			st <= st_fin_c;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			st <= st_fin_c;
+`elsif SYNTH_ASIC
+			st   <= st_next_final;
+			st_b <= st_next_final;
 `else
 			st <= st_next_final;
 `endif
@@ -4286,10 +5256,15 @@ module atg_cp_ring #(
 						/* Instant shadow context switch */
 						preempt_saved   <= 1'b1;
 						preempt_pending <= 1'b0;
+`ifdef SYNTH_ASIC
+						preempt_pend_sr_r <= 4'd0;
+`endif
 						preempt_active  <= 1'b1;
 						preempt_pulse   <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+						preempt_act_rep <= 2'b11;
 `else
 						active_qid      <= 2'd0;
 						aqid_av_r0a     <= 2'd0;
@@ -4309,6 +5284,8 @@ module atg_cp_ring #(
 						preempt_pulse   <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+						preempt_act_rep <= 2'b00;
 `else
 						active_qid      <= interrupted_qid;
 						aqid_av_r0a     <= interrupted_qid;
@@ -4328,6 +5305,7 @@ module atg_cp_ring #(
 						/* Arbiter switches to next active queue */
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
 `else
 						active_qid  <= next_qid;
 						aqid_av_r0a <= next_qid;
@@ -4363,7 +5341,7 @@ module atg_cp_ring #(
 
 			R_DEC2: begin
 				if (h_bad_words_r || h_bad_avail_r || h_novf_r) begin
-					f_pulse <= 1'b1;
+					f_pulse_rep <= 7'h7F;
 					f_kind  <= h_novf_r ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG;
 				end
 			end
@@ -4389,10 +5367,15 @@ module atg_cp_ring #(
 					if (ctx_base_zero) begin
 						preempt_saved   <= 1'b1;
 						preempt_pending <= 1'b0;
+`ifdef SYNTH_ASIC
+						preempt_pend_sr_r <= 4'd0;
+`endif
 						preempt_active  <= 1'b1;
 						preempt_pulse   <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+						preempt_act_rep <= 2'b11;
 `else
 						active_qid      <= 2'd0;
 						aqid_av_r0a     <= 2'd0;
@@ -4416,7 +5399,7 @@ module atg_cp_ring #(
 				if (rsp_is_tag0_r) begin
 					st_is_rsp_r <= 1'b0;
 					if (rsp_error_r) begin
-						f_pulse <= 1'b1;
+						f_pulse_rep <= 7'h7F;
 						f_kind  <= GHCI_FAULT_KIND_AXI_ERROR;
 					end else begin
 						hdr_wait <= 2'b00;
@@ -4431,10 +5414,15 @@ module atg_cp_ring #(
 				if (rsp_is_tag2_r) begin
 					preempt_saved   <= 1'b1;
 					preempt_pending <= 1'b0;
+`ifdef SYNTH_ASIC
+					preempt_pend_sr_r <= 4'd0;
+`endif
 					preempt_active  <= 1'b1;
 					preempt_pulse   <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+					preempt_act_rep <= 2'b11;
 `else
 					active_qid      <= 2'd0;
 					aqid_av_r0a     <= 2'd0;
@@ -4457,6 +5445,8 @@ module atg_cp_ring #(
 					preempt_pulse         <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+					preempt_act_rep       <= 2'b00;
 `else
 					active_qid            <= interrupted_qid;
 					aqid_av_r0a           <= interrupted_qid;
@@ -4550,6 +5540,55 @@ module atg_cp_ring #(
 				pf_idx_r      <= next_line_r[2:0];
 			end
 			if (pf_line_we_b[1] && pf_trigger_r1) pf_line[LA_W-1:14] <= next_line_r[LA_W-1:14];
+`elsif SYNTH_ASIC
+			if (aq_ce_c[0]) begin
+				active_qid <= aq_d_c[0];
+				for (bi = 0; bi < 6; bi = bi + 1) aqid_f[bi] <= aq_d_c[0];
+				aqid_nz_rep <= {2{aq_d_c[0] != 2'd0}};
+			end
+			if (aq_ce_c[1]) for (bi = 6;  bi < 14; bi = bi + 1) aqid_f[bi] <= aq_d_c[1];
+			if (aq_ce_c[2]) for (bi = 14; bi < 22; bi = bi + 1) aqid_f[bi] <= aq_d_c[2];
+			if (aq_ce_c[3]) for (bi = 22; bi < 29; bi = bi + 1) aqid_f[bi] <= aq_d_c[3];
+			if (pa_adv_c[0])
+				k[7:0]   <= k_n[7:0];
+			if (pa_adv_c[13]) begin
+				k[15:8]  <= k_n[15:8];
+				k_eq_n_r <= (k[15:8] == n_m1_r[15:8]) && (k[7:0] == n_m1_r[7:0]);
+				if (&want_word)
+					nl_settle_r <= 3'b111;
+			end
+			if (pa_full_we[0]) pa[7:0]        <= st_cur_idle_f[4] ? pa_hdr[7:0]        : pa_4[7:0];
+			if (pa_full_we[1]) pa[15:8]       <= st_cur_idle_f[5] ? pa_hdr[15:8]       : pa_4[15:8];
+			if (pa_full_we[2]) pa[23:16]      <= st_cur_idle_f[6] ? pa_hdr[23:16]      : pa_4[23:16];
+			if (pa_full_we[3]) pa[ADDR_W-1:24]<= st_cur_idle_f[7] ? pa_hdr[ADDR_W-1:24]: pa_4[ADDR_W-1:24];
+			if (pa_we_hdr || pa_we_adv) begin
+				pa_word_gen <= pa_we_hdr ? pa_hdr[LINE_SHIFT-1:2] : pa_4[LINE_SHIFT-1:2];
+				pa_widx_gen <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
+			end
+			for (bi = 0; bi < 32; bi = bi + 1) begin
+				if (w4_oh_we[bi]) w4_oh_r[bi] <= w4_oh_d[bi >> 2];
+			end
+			for (bi = 0; bi < 8; bi = bi + 1) begin
+				if (m4_oh_we[bi]) m4_oh_r[bi] <= m4_oh_d[bi >> 1];
+			end
+			for (bi = 0; bi < 2; bi = bi + 1) begin
+				if (t4_oh_we[bi]) t4_oh_r[bi] <= t4_oh_d[bi];
+			end
+			if (pa_low_we[8])  pa_low_rep[0] <= pa_nxt_low_d[8];
+			if (pa_low_we[9])  pa_low_rep[1] <= pa_nxt_low_d[9];
+			for (bi = 0; bi < 4; bi = bi + 1)
+				pa_widx_mid_r[bi] <= pa_low_rep[bi >> 1][5:3];
+			for (bi = 0; bi < 37; bi = bi + 1)
+				pa_widx_rep[bi] <= pa_widx_mid_r[bi & 3];
+			for (bi = 37; bi < 41; bi = bi + 1) begin
+				if (pa_low_we[12]) pa_widx_rep[bi] <= pa_nxt_low_d[12][5:3];
+			end
+			for (bi = 0; bi < 37; bi = bi + 1) begin
+				if (pf_idle_f[bi >> 2] && pf_trigger_rep[bi >> 2])
+					pf_idx_rep[bi] <= next_idx_rep[bi >> 3];
+			end
+			if (pf_idle_f[0] && pf_trigger_rep[0]) pf_line[13:0]      <= next_line_r[13:0];
+			if (pf_idle_f[1] && pf_trigger_rep[1]) pf_line[LA_W-1:14] <= next_line_r[LA_W-1:14];
 `else
 			if (pa_we_adv) begin
 				k        <= k_n;
@@ -4625,6 +5664,46 @@ module atg_cp_ring #(
 		ring_lo_ok[1] ? (rrd_p0[31:16] | rrd_p1[31:16]) : 16'd0,
 		ring_lo_ok[0] ? (rrd_p0[15:0]  | rrd_p1[15:0])  : 16'd0
 	};
+`elsif SYNTH_ASIC
+	wire [9:0] rr_s0 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[9:0]   : hcr_ridx;
+	wire [9:0] rr_s1 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[19:10] : hcr_ridx;
+	wire [9:0] rr_s2 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[29:20] : hcr_ridx;
+	wire [9:0] rr_s3 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[39:30] : hcr_ridx;
+	wire [9:0] rr_s4 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[49:40] : hcr_ridx;
+	wire [9:0] rr_s5 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[59:50] : hcr_ridx;
+	assign hcr_rdata[5:0] =
+		(rr_s0 == I_BASE0_LO || rr_s0 == I_BASE0) ? base[0][5:0] :
+		(rr_s0 == I_BASE0_HI) ? base[0][37:32] :
+		(rr_s0 == I_SIZE0) ? size0_enc_r[5:0] :
+		(rr_s0 == I_WPTR0) ? wptr[0][5:0] :
+		(rr_s0 == I_RPTR0) ? rptr[0][5:0] : 6'd0;
+	assign hcr_rdata[11:6] =
+		(rr_s1 == I_BASE0_LO || rr_s1 == I_BASE0) ? base[0][11:6] :
+		(rr_s1 == I_BASE0_HI) ? base[0][43:38] :
+		(rr_s1 == I_SIZE0) ? size0_enc_r[11:6] :
+		(rr_s1 == I_WPTR0) ? wptr[0][11:6] :
+		(rr_s1 == I_RPTR0) ? rptr[0][11:6] : 6'd0;
+	assign hcr_rdata[17:12] =
+		(rr_s2 == I_BASE0_LO || rr_s2 == I_BASE0) ? base[0][17:12] :
+		(rr_s2 == I_BASE0_HI) ? base[0][49:44] :
+		(rr_s2 == I_SIZE0) ? size0_enc_r[17:12] :
+		(rr_s2 == I_WPTR0) ? wptr[0][17:12] :
+		(rr_s2 == I_RPTR0) ? rptr[0][17:12] : 6'd0;
+	assign hcr_rdata[23:18] =
+		(rr_s3 == I_BASE0_LO || rr_s3 == I_BASE0) ? base[0][23:18] :
+		(rr_s3 == I_BASE0_HI) ? base[0][55:50] :
+		(rr_s3 == I_SIZE0) ? size0_enc_r[23:18] :
+		(rr_s3 == I_WPTR0) ? {2'd0, wptr[0][21:18]} :
+		(rr_s3 == I_RPTR0) ? {2'd0, rptr[0][21:18]} : 6'd0;
+	assign hcr_rdata[27:24] =
+		(rr_s4 == I_BASE0_LO || rr_s4 == I_BASE0) ? base[0][27:24] :
+		(rr_s4 == I_BASE0_HI) ? base[0][59:56] :
+		(rr_s4 == I_SIZE0) ? size0_enc_r[27:24] : 4'd0;
+	assign hcr_rdata[31:28] =
+		(rr_s5 == I_BASE0_LO || rr_s5 == I_BASE0) ? base[0][31:28] :
+		(rr_s5 == I_BASE0_HI) ? base[0][63:60] :
+		(rr_s5 == I_SIZE0) ? size0_enc_r[31:28] : 4'd0;
+	wire unused_ring_hcr_rep = &{1'b0, hcr_ridx_rep};
 `else
 	assign hcr_rdata =
 		(hcr_ridx == I_BASE0_LO || hcr_ridx == I_BASE0) ? base[0][31:0] :

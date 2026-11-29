@@ -64,121 +64,77 @@ module atg_tu_cube_edge #(
 	wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
 	wire oj_lo_s0 = v_in[16];
 	wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
+	wire oi_s0 = oi_lo_s0 || oi_hi_s0;
+	wire oj_s0 = oj_lo_s0 || oj_hi_s0;
+	wire [1:0] e_s0 = oi_s0 ? {1'b0, oi_hi_s0} : {1'b1, oj_hi_s0};
 
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_oi_lo, r_oi_hi, r_oj_lo, r_oj_hi;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_n1, r_n1u, r_n1v, r_u, r_v;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0]  r_face;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r_oi_lo <= 1'b0;
-			r_oi_hi <= 1'b0;
-			r_oj_lo <= 1'b0;
-			r_oj_hi <= 1'b0;
-			r_n1    <= 16'd0;
-			r_n1u   <= 16'd0;
-			r_n1v   <= 16'd0;
-			r_u     <= 16'd0;
-			r_v     <= 16'd0;
-			r_face  <= 3'd0;
-		end else if (en) begin
-			r_oi_lo <= oi_lo_s0;
-			r_oi_hi <= oi_hi_s0;
-			r_oj_lo <= oj_lo_s0;
-			r_oj_hi <= oj_hi_s0;
-			r_n1    <= n1;
-			r_n1u   <= n1u;
-			r_n1v   <= n1v;
-			r_u     <= u_in[15:0];
-			r_v     <= v_in[15:0];
-			r_face  <= face_in;
-		end
-	end
-
-	wire        oi_lo = (LAT >= 1) ? r_oi_lo : oi_lo_s0;
-	wire        oi_hi = (LAT >= 1) ? r_oi_hi : oi_hi_s0;
-	wire        oj_lo = (LAT >= 1) ? r_oj_lo : oj_lo_s0;
-	wire        oj_hi = (LAT >= 1) ? r_oj_hi : oj_hi_s0;
-	wire [15:0] s_n1  = (LAT >= 1) ? r_n1    : n1;
-	wire [15:0] s_n1u = (LAT >= 1) ? r_n1u   : n1u;
-	wire [15:0] s_n1v = (LAT >= 1) ? r_n1v   : n1v;
-	wire [15:0] s_u   = (LAT >= 1) ? r_u     : u_in[15:0];
-	wire [15:0] s_v   = (LAT >= 1) ? r_v     : v_in[15:0];
-	wire [2:0]  s_f   = (LAT >= 1) ? r_face  : face_in;
-
-	wire oi = oi_lo || oi_hi;
-	wire oj = oj_lo || oj_hi;
-
-	/* Edge index: 0: u < 0, 1: u >= size, 2: v < 0, 3: v >= size */
-	wire [1:0] e = oi ? {1'b0, oi_hi} : {1'b1, oj_hi};
-	wire [15:0] a = oi ? s_v : s_u;
-	wire [15:0] n1a = oi ? s_n1v : s_n1u;
-
-	/* 12-edge adjacent face and coordinate mapping table */
-	reg [2:0] g;
-	reg [1:0] xi, xj;
-
+	reg [2:0] g_s0;
+	reg [1:0] xi_s0, xj_s0;
 	always @(*) begin
-		case ({s_f, e})
-		5'b000_00: {g, xi, xj} = {3'd4, 2'd1, 2'd2};
-		5'b000_01: {g, xi, xj} = {3'd5, 2'd0, 2'd2};
-		5'b000_10: {g, xi, xj} = {3'd2, 2'd1, 2'd3};
-		5'b000_11: {g, xi, xj} = {3'd3, 2'd1, 2'd2};
+		case ({face_in, e_s0})
+		5'b000_00: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd1, 2'd2};
+		5'b000_01: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd0, 2'd2};
+		5'b000_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd1, 2'd3};
+		5'b000_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd1, 2'd2};
 
-		5'b001_00: {g, xi, xj} = {3'd5, 2'd1, 2'd2};
-		5'b001_01: {g, xi, xj} = {3'd4, 2'd0, 2'd2};
-		5'b001_10: {g, xi, xj} = {3'd2, 2'd0, 2'd2};
-		5'b001_11: {g, xi, xj} = {3'd3, 2'd0, 2'd3};
+		5'b001_00: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd1, 2'd2};
+		5'b001_01: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd0, 2'd2};
+		5'b001_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd0, 2'd2};
+		5'b001_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd0, 2'd3};
 
-		5'b010_00: {g, xi, xj} = {3'd1, 2'd2, 2'd0};
-		5'b010_01: {g, xi, xj} = {3'd0, 2'd3, 2'd0};
-		5'b010_10: {g, xi, xj} = {3'd5, 2'd3, 2'd0};
-		5'b010_11: {g, xi, xj} = {3'd4, 2'd2, 2'd0};
+		5'b010_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd2, 2'd0};
+		5'b010_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd3, 2'd0};
+		5'b010_10: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd3, 2'd0};
+		5'b010_11: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd2, 2'd0};
 
-		5'b011_00: {g, xi, xj} = {3'd1, 2'd3, 2'd1};
-		5'b011_01: {g, xi, xj} = {3'd0, 2'd2, 2'd1};
-		5'b011_10: {g, xi, xj} = {3'd4, 2'd2, 2'd1};
-		5'b011_11: {g, xi, xj} = {3'd5, 2'd3, 2'd1};
+		5'b011_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd3, 2'd1};
+		5'b011_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd2, 2'd1};
+		5'b011_10: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd2, 2'd1};
+		5'b011_11: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd3, 2'd1};
 
-		5'b100_00: {g, xi, xj} = {3'd1, 2'd1, 2'd2};
-		5'b100_01: {g, xi, xj} = {3'd0, 2'd0, 2'd2};
-		5'b100_10: {g, xi, xj} = {3'd2, 2'd2, 2'd1};
-		5'b100_11: {g, xi, xj} = {3'd3, 2'd2, 2'd0};
+		5'b100_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd1, 2'd2};
+		5'b100_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd0, 2'd2};
+		5'b100_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd2, 2'd1};
+		5'b100_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd2, 2'd0};
 
-		5'b101_00: {g, xi, xj} = {3'd0, 2'd1, 2'd2};
-		5'b101_01: {g, xi, xj} = {3'd1, 2'd0, 2'd2};
-		5'b101_10: {g, xi, xj} = {3'd2, 2'd3, 2'd0};
-		default:   {g, xi, xj} = {3'd3, 2'd3, 2'd1};
+		5'b101_00: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd1, 2'd2};
+		5'b101_01: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd0, 2'd2};
+		5'b101_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd3, 2'd0};
+		default:   {g_s0, xi_s0, xj_s0} = {3'd3, 2'd3, 2'd1};
 		endcase
 	end
 
-	wire [15:0] ri = (xi == 2'd0) ? 16'd0 :
-	                 (xi == 2'd1) ? s_n1 :
-	                 (xi == 2'd2) ? a : n1a;
-	wire [15:0] rj = (xj == 2'd0) ? 16'd0 :
-	                 (xj == 2'd1) ? s_n1 :
-	                 (xj == 2'd2) ? a : n1a;
+	wire [15:0] a_s0   = oi_s0 ? v_in[15:0] : u_in[15:0];
+	wire [15:0] n1a_s0 = oi_s0 ? n1v        : n1u;
+	wire [15:0] ci_s0  = oi_lo_s0 ? 16'd0 : n1;
+	wire [15:0] cj_s0  = oj_lo_s0 ? 16'd0 : n1;
+	wire [15:0] ri_s0  = (xi_s0 == 2'd0) ? 16'd0 : (xi_s0 == 2'd1) ? n1 : (xi_s0 == 2'd2) ? a_s0 : n1a_s0;
+	wire [15:0] rj_s0  = (xj_s0 == 2'd0) ? 16'd0 : (xj_s0 == 2'd1) ? n1 : (xj_s0 == 2'd2) ? a_s0 : n1a_s0;
+	wire [2:0]  comb_face = (oi_s0 && oj_s0) ? face_in : (!oi_s0 && !oj_s0) ? face_in : g_s0;
+	wire [15:0] comb_u    = (oi_s0 && oj_s0) ? ci_s0   : (!oi_s0 && !oj_s0) ? u_in[15:0] : ri_s0;
+	wire [15:0] comb_v    = (oi_s0 && oj_s0) ? cj_s0   : (!oi_s0 && !oj_s0) ? v_in[15:0] : rj_s0;
 
-	/* Corner clamping fallback */
-	wire [15:0] ci = oi_lo ? 16'd0 : s_n1;
-	wire [15:0] cj = oj_lo ? 16'd0 : s_n1;
-
-	always @(*) begin
-		if (oi && oj) begin
-			face_out_r = s_f;
-			u_out_r = ci;
-			v_out_r = cj;
-		end else if (!oi && !oj) begin
-			face_out_r = s_f;
-			u_out_r = s_u;
-			v_out_r = s_v;
-		end else begin
-			face_out_r = g;
-			u_out_r = ri;
-			v_out_r = rj;
+	reg [2:0]  r_face_out;
+	reg [15:0] r_u_out, r_v_out;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_face_out <= 3'd0;
+			r_u_out    <= 16'd0;
+			r_v_out    <= 16'd0;
+		end else if (en) begin
+			r_face_out <= comb_face;
+			r_u_out    <= comb_u;
+			r_v_out    <= comb_v;
 		end
 	end
 
-	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en} : 1'b0;
+	always @(*) begin
+		face_out_r = (LAT >= 1) ? r_face_out : comb_face;
+		u_out_r    = (LAT >= 1) ? r_u_out    : comb_u;
+		v_out_r    = (LAT >= 1) ? r_v_out    : comb_v;
+	end
+
+	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en, r_face_out, r_u_out, r_v_out} : 1'b0;
 	wire unused_ok = &{1'b0, sub_bo_unused, u_cmp_d, v_cmp_d, unused_lat0};
 
 	end else begin : g_stub

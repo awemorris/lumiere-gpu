@@ -104,6 +104,16 @@ module atg_cp_regs #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	output wire [9:0] hcr_ridx_ctl,
 	output wire [9:0] hcr_ridx_ring,
+`elsif SYNTH_ASIC
+	output wire [9:0] hcr_ridx_ctl,
+	output wire [29:0] hcr_ridx_ctl_rep,
+	output wire [9:0] hcr_ridx_ring,
+	output wire [59:0] hcr_ridx_ring_rep,
+	output wire [9:0] hcr_ridx_fence,
+	output wire [29:0] hcr_ridx_fence_rep,
+	output wire [9:0] hcr_ridx_irq,
+	output wire [9:0] hcr_ridx_dbg,
+	output wire [9:0] hcr_ridx_disp,
 `endif
 	/* STATE alias (0x1000-0x1BFC, to atg_cp_state) */
 	output wire alias_we,
@@ -139,38 +149,46 @@ module atg_cp_regs #(
 	wire waddr_page0 = (reg_waddr[16:10] == 7'd0);
 	wire waddr_in_win = waddr_page0 && (reg_waddr[9] || (reg_waddr[8] && (|reg_waddr[7:6])));
 
-	/* {is_valid_non_scratch, is_named, widx[9:0]} decoded directly from reg_waddr[9:0]. */
-	function [11:0] hcr_reg_wdec_page0;
-		input [9:0] addr10;
-		case (addr10)
-		GHCI_REG_CTRL[9:0]:          hcr_reg_wdec_page0 = {2'b11, HCR_IDX_CTRL};
-		GHCI_REG_FAULT_INFO[9:0]:    hcr_reg_wdec_page0 = {2'b11, HCR_IDX_FAULT_INFO};
-		GHCI_REG_RING_BASE_LO[9:0]:  hcr_reg_wdec_page0 = {2'b11, HCR_IDX_RING_BASE_LO};
-		GHCI_REG_RING_BASE_HI[9:0]:  hcr_reg_wdec_page0 = {2'b11, HCR_IDX_RING_BASE_HI};
-		GHCI_REG_RING_SIZE[9:0]:     hcr_reg_wdec_page0 = {2'b11, HCR_IDX_RING_SIZE};
-		GHCI_REG_RING_WPTR[9:0]:     hcr_reg_wdec_page0 = {2'b11, HCR_IDX_RING_WPTR};
-		GHCI_REG_IRQ_STATUS[9:0]:    hcr_reg_wdec_page0 = {2'b11, HCR_IDX_IRQ_STATUS};
-		GHCI_REG_IRQ_ENABLE[9:0]:    hcr_reg_wdec_page0 = {2'b11, HCR_IDX_IRQ_ENABLE};
-		GHCI_REG_IRQ_SET[9:0]:       hcr_reg_wdec_page0 = {2'b11, HCR_IDX_IRQ_SET};
-		GHCI_REG_SCRATCH[9:0]:       hcr_reg_wdec_page0 = {2'b01, HCR_IDX_SCRATCH};
-		GHCI_REG_WDT_CYCLES[9:0]:    hcr_reg_wdec_page0 = {2'b11, HCR_IDX_WDT_CYCLES};
-		GHCI_REG_CP_HEAP_BASE[9:0]:  hcr_reg_wdec_page0 = {2'b11, HCR_IDX_CP_HEAP_BASE};
-		GHCI_REG_CP_HEAP_LIMIT[9:0]: hcr_reg_wdec_page0 = {2'b11, HCR_IDX_CP_HEAP_LIMIT};
-		GHCI_LEGACY_FENCE_LAST[9:0]: hcr_reg_wdec_page0 = {2'b11, HCR_IDX_FENCE_LAST};
-		default:                     hcr_reg_wdec_page0 = {2'b00, HCR_IDX_INVALID};
+	/* Shallow parallel case on reg_waddr[9:2] (<= 9 cmos3). */
+	wire wa_lo0 = (reg_waddr[1:0] == 2'b00);
+	wire waddr_page0_lo = waddr_page0 && wa_lo0;
+	reg [11:0] wdec_p0;
+	always @(*) begin
+		case (reg_waddr[9:2])
+		GHCI_REG_CTRL[9:2]:          wdec_p0 = {2'b11, HCR_IDX_CTRL};
+		GHCI_REG_FAULT_INFO[9:2]:    wdec_p0 = {2'b11, HCR_IDX_FAULT_INFO};
+		GHCI_REG_RING_BASE_LO[9:2]:  wdec_p0 = {2'b11, HCR_IDX_RING_BASE_LO};
+		GHCI_REG_RING_BASE_HI[9:2]:  wdec_p0 = {2'b11, HCR_IDX_RING_BASE_HI};
+		GHCI_REG_RING_SIZE[9:2]:     wdec_p0 = {2'b11, HCR_IDX_RING_SIZE};
+		GHCI_REG_RING_WPTR[9:2]:     wdec_p0 = {2'b11, HCR_IDX_RING_WPTR};
+		GHCI_REG_IRQ_STATUS[9:2]:    wdec_p0 = {2'b11, HCR_IDX_IRQ_STATUS};
+		GHCI_REG_IRQ_ENABLE[9:2]:    wdec_p0 = {2'b11, HCR_IDX_IRQ_ENABLE};
+		GHCI_REG_IRQ_SET[9:2]:       wdec_p0 = {2'b11, HCR_IDX_IRQ_SET};
+		GHCI_REG_SCRATCH[9:2]:       wdec_p0 = {2'b01, HCR_IDX_SCRATCH};
+		GHCI_REG_WDT_CYCLES[9:2]:    wdec_p0 = {2'b11, HCR_IDX_WDT_CYCLES};
+		GHCI_REG_CP_HEAP_BASE[9:2]:  wdec_p0 = {2'b11, HCR_IDX_CP_HEAP_BASE};
+		GHCI_REG_CP_HEAP_LIMIT[9:2]: wdec_p0 = {2'b11, HCR_IDX_CP_HEAP_LIMIT};
+		GHCI_LEGACY_FENCE_LAST[9:2]: wdec_p0 = {2'b11, HCR_IDX_FENCE_LAST};
+		default:                     wdec_p0 = {2'b00, HCR_IDX_INVALID};
 		endcase
-	endfunction
-
-	wire [11:0] wdec_p0 = hcr_reg_wdec_page0(reg_waddr[9:0]);
-	wire widx_named_ok    = waddr_page0 && wdec_p0[11];
-	wire widx_named_sel   = waddr_page0 && wdec_p0[10];
+	end
+	wire widx_named_ok    = waddr_page0_lo && wdec_p0[11];
+	wire widx_named_sel   = waddr_page0_lo && wdec_p0[10];
+`ifndef SYNTH_ASIC
 	wire [9:0] widx_named = wdec_p0[9:0];
+`endif
 	wire hcr_we_ok = waddr_in_win || widx_named_ok;
 
 	/* Writes. */
 	assign hcr_we = reg_wr && hcr_we_ok;
+`ifdef SYNTH_ASIC
+	wire hcr_widx_valid = waddr_in_win || widx_named_sel;
+	assign hcr_widx[9:8] = hcr_widx_valid ? 2'b00 : 2'b11;
+	assign hcr_widx[7:0] = hcr_widx_valid ? reg_waddr[9:2] : 8'hFF;
+`else
 	assign hcr_widx = widx_named_sel ? widx_named :
 		(waddr_in_win ? {2'b00, reg_waddr[9:2]} : HCR_IDX_INVALID);
+`endif
 	assign hcr_wdata = reg_wdata;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire regs_rst_high;
@@ -232,7 +250,19 @@ module atg_cp_regs #(
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pc (.I0(regs_rst_high), .I1(perf_clear_raw), .O(perf_rst_b[g_pc]));
 		end
 	endgenerate
+`ifdef SYNTH_ASIC
+	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			perf_rst_q <= 8'hFF;
+		else
+			perf_rst_q <= {8{perf_reset}};
+	end
 	wire perf_clear = perf_clear_raw;
+`else
+	wire perf_clear = perf_clear_raw;
+`endif
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [1:0] scratch_we_b;
 	assign scratch_we_b[0] = is_scratch_wr;
@@ -245,9 +275,33 @@ module atg_cp_regs #(
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pc (.I0(regs_rst_high), .I1(perf_clear_raw), .O(perf_rst_b[g_pc]));
 		end
 	endgenerate
+`ifdef SYNTH_ASIC
+	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			perf_rst_q <= 8'hFF;
+		else
+			perf_rst_q <= {8{perf_reset}};
+	end
 	wire perf_clear = perf_clear_raw;
 `else
 	wire perf_clear = perf_clear_raw;
+`endif
+`else
+`ifdef SYNTH_ASIC
+	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			perf_rst_q <= 8'hFF;
+		else
+			perf_rst_q <= {8{perf_reset}};
+	end
+	wire perf_clear = perf_clear_raw;
+`else
+	wire perf_clear = perf_clear_raw;
+`endif
 `endif
 	integer i;
 
@@ -262,8 +316,10 @@ module atg_cp_regs #(
 			p3 = p2 & {p2[27:0], 4'hF};
 			p4 = p3 & {p3[23:0], 8'hFF};
 			c_in[0] = 1'b1;
-			c_in[15:1] = p4[14:0];
-			c_in[31:16] = p4[30:15] & {16{p4[15]}};
+			c_in[7:1]   = p4[6:0];
+			c_in[15:8]  = p4[14:7];
+			c_in[23:16] = p4[22:15] & {8{p4[15]}};
+			c_in[31:24] = p4[30:23] & {8{p4[23] & p4[15]}};
 			co = p4[31] & p4[15];
 			fn_inc32_co = {co, a ^ c_in};
 		end
@@ -374,51 +430,86 @@ module atg_cp_regs #(
 				counter_hi[15:0] <= counter_hi_n[15:0];
 			if (counter_co_r1)
 				counter_hi[31:16] <= counter_hi_n[31:16];
+`ifdef SYNTH_ASIC
+			if (is_scr_wr_b[0]) scratch[7:0]   <= reg_wdata[7:0];
+			if (is_scr_wr_b[1]) scratch[15:8]  <= reg_wdata[15:8];
+			if (is_scr_wr_b[2]) scratch[23:16] <= reg_wdata[23:16];
+			if (is_scr_wr_b[3]) scratch[31:24] <= reg_wdata[31:24];
+`else
 			if (is_scratch_wr)
 				scratch <= (scratch & ~hcr_wmask) | (hcr_wdata & hcr_wmask);
+`endif
 			if (HAS_WINDOW && hcr_we && hcr_widx == I_WINDOW_CTRL && reg_wstrb[0])
 				win_q <= hcr_wdata[0];
+`ifdef SYNTH_ASIC
+			for (i = 0; i < 8; i = i + 1)
+				if (perf_rst_q[i])
+					perf[i * 16 +: 16] <= 16'd0;
+				else
+					perf[i * 16 +: 16] <= perf_n[i * 16 +: 16];
+`else
 			for (i = 0; i < 4; i = i + 1)
 				if (perf_clear)
 					perf[i * 32 +: 32] <= 32'd0;
 				else
 					perf[i * 32 +: 32] <= perf_n[i * 32 +: 32];
+`endif
 		end
 	end
 `endif
 
+	/* {is_valid, ridx[9:0]} in parallel: factor addr[16:10]==0 && addr[1:0]==0 so case checks 8b only (<= 9 cmos3). */
+	function [10:0] hcr_reg_rdec;
+		input [16:0] addr;
+		reg p0_ok;
+		begin
+			p0_ok = (addr[16:10] == 7'd0) && (addr[1:0] == 2'b00);
+			if (!p0_ok) begin
+				hcr_reg_rdec = {1'b0, HCR_IDX_INVALID};
+			end else if (|addr[9:8]) begin
+				hcr_reg_rdec = {1'b1, addr[11:2]};
+			end else begin
+				case (addr[7:2])
+				GHCI_REG_MAGIC[7:2]:          hcr_reg_rdec = {1'b1, HCR_IDX_MAGIC};
+				GHCI_REG_VERSION[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_VERSION};
+				GHCI_REG_BOOT_CAPS[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_BOOT_CAPS};
+				GHCI_REG_EXTCAP_PTR[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_EXTCAP_PTR};
+				GHCI_REG_STATUS[7:2]:         hcr_reg_rdec = {1'b1, HCR_IDX_STATUS};
+				GHCI_REG_CTRL[7:2]:           hcr_reg_rdec = {1'b1, HCR_IDX_CTRL};
+				GHCI_REG_FAULT_INFO[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_INFO};
+				GHCI_REG_FAULT_ADDR_LO[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_ADDR_LO};
+				GHCI_REG_FAULT_ADDR_HI[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_ADDR_HI};
+				GHCI_REG_RING_BASE_LO[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_RING_BASE_LO};
+				GHCI_REG_RING_BASE_HI[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_RING_BASE_HI};
+				GHCI_REG_RING_SIZE[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_RING_SIZE};
+				GHCI_REG_RING_WPTR[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_RING_WPTR};
+				GHCI_REG_RING_RPTR[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_RING_RPTR};
+				GHCI_REG_IRQ_STATUS[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_STATUS};
+				GHCI_REG_IRQ_ENABLE[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_ENABLE};
+				GHCI_REG_IRQ_SET[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_SET};
+				GHCI_REG_SCRATCH[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_SCRATCH};
+				GHCI_REG_WDT_CYCLES[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_WDT_CYCLES};
+				GHCI_REG_CP_HEAP_BASE[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_BASE};
+				GHCI_REG_CP_HEAP_LIMIT[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_LIMIT};
+				GHCI_REG_SESSION_ACTIVE[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_SESSION_ACTIVE};
+				GHCI_REG_TIMESTAMP_LO[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_LO};
+				GHCI_REG_TIMESTAMP_HI[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_HI};
+				GHCI_LEGACY_FENCE_LAST[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FENCE_LAST};
+				GHCI_REG_DIAG_CP_PC[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_DIAG_CP_PC};
+				GHCI_REG_DIAG_CP_STATUS[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_DIAG_CP_STATUS};
+				default:                      hcr_reg_rdec = {1'b0, HCR_IDX_INVALID};
+				endcase
+			end
+		end
+	endfunction
+
 	function [9:0] hcr_reg_ridx;
 		input [16:0] addr;
-		case (addr)
-		GHCI_REG_MAGIC:          hcr_reg_ridx = HCR_IDX_MAGIC;
-		GHCI_REG_VERSION:        hcr_reg_ridx = HCR_IDX_VERSION;
-		GHCI_REG_BOOT_CAPS:      hcr_reg_ridx = HCR_IDX_BOOT_CAPS;
-		GHCI_REG_EXTCAP_PTR:     hcr_reg_ridx = HCR_IDX_EXTCAP_PTR;
-		GHCI_REG_STATUS:         hcr_reg_ridx = HCR_IDX_STATUS;
-		GHCI_REG_CTRL:           hcr_reg_ridx = HCR_IDX_CTRL;
-		GHCI_REG_FAULT_INFO:     hcr_reg_ridx = HCR_IDX_FAULT_INFO;
-		GHCI_REG_FAULT_ADDR_LO:  hcr_reg_ridx = HCR_IDX_FAULT_ADDR_LO;
-		GHCI_REG_FAULT_ADDR_HI:  hcr_reg_ridx = HCR_IDX_FAULT_ADDR_HI;
-		GHCI_REG_RING_BASE_LO:   hcr_reg_ridx = HCR_IDX_RING_BASE_LO;
-		GHCI_REG_RING_BASE_HI:   hcr_reg_ridx = HCR_IDX_RING_BASE_HI;
-		GHCI_REG_RING_SIZE:      hcr_reg_ridx = HCR_IDX_RING_SIZE;
-		GHCI_REG_RING_WPTR:      hcr_reg_ridx = HCR_IDX_RING_WPTR;
-		GHCI_REG_RING_RPTR:      hcr_reg_ridx = HCR_IDX_RING_RPTR;
-		GHCI_REG_IRQ_STATUS:     hcr_reg_ridx = HCR_IDX_IRQ_STATUS;
-		GHCI_REG_IRQ_ENABLE:     hcr_reg_ridx = HCR_IDX_IRQ_ENABLE;
-		GHCI_REG_IRQ_SET:        hcr_reg_ridx = HCR_IDX_IRQ_SET;
-		GHCI_REG_SCRATCH:        hcr_reg_ridx = HCR_IDX_SCRATCH;
-		GHCI_REG_WDT_CYCLES:     hcr_reg_ridx = HCR_IDX_WDT_CYCLES;
-		GHCI_REG_CP_HEAP_BASE:   hcr_reg_ridx = HCR_IDX_CP_HEAP_BASE;
-		GHCI_REG_CP_HEAP_LIMIT:  hcr_reg_ridx = HCR_IDX_CP_HEAP_LIMIT;
-		GHCI_REG_SESSION_ACTIVE: hcr_reg_ridx = HCR_IDX_SESSION_ACTIVE;
-		GHCI_REG_TIMESTAMP_LO:   hcr_reg_ridx = HCR_IDX_TIMESTAMP_LO;
-		GHCI_REG_TIMESTAMP_HI:   hcr_reg_ridx = HCR_IDX_TIMESTAMP_HI;
-		GHCI_LEGACY_FENCE_LAST:  hcr_reg_ridx = HCR_IDX_FENCE_LAST;
-		GHCI_REG_DIAG_CP_PC:     hcr_reg_ridx = HCR_IDX_DIAG_CP_PC;
-		GHCI_REG_DIAG_CP_STATUS: hcr_reg_ridx = HCR_IDX_DIAG_CP_STATUS;
-		default:                 hcr_reg_ridx = (addr >= 17'h00100 && addr <= 17'h003FF) ? addr[11:2] : HCR_IDX_INVALID;
-		endcase
+		reg [10:0] dec;
+		begin
+			dec = hcr_reg_rdec(addr);
+			hcr_reg_ridx = dec[9:0];
+		end
 	endfunction
 
 	/* Reads: the registered index, answered the next cycle. */
@@ -430,6 +521,13 @@ module atg_cp_regs #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl;
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ring;
+`elsif SYNTH_ASIC
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl, ridx_q_ctl_1, ridx_q_ctl_2;
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ring, ridx_q_ring_1, ridx_q_ring_2, ridx_q_ring_3, ridx_q_ring_4, ridx_q_ring_5;
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_fence, ridx_q_fence_1, ridx_q_fence_2;
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_irq;
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_dbg;
+	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_disp;
 `endif
 	reg [16:0] raddr_q;
 	reg rd_hcr_q;
@@ -541,25 +639,113 @@ module atg_cp_regs #(
 		end
 	end
 `else
-	wire [9:0] ridx_c = hcr_reg_ridx(reg_raddr);
-	wire rd_hcr_c = (ridx_c != HCR_IDX_INVALID);
+	function [9:0] hcr_reg_ridx_lo;
+		input [16:0] addr;
+		reg p0_ok;
+		reg [5:0] idx_lo;
+		begin
+			p0_ok = (addr[16:10] == 7'd0) && (addr[1:0] == 2'b00);
+			case (addr[7:2])
+			GHCI_REG_MAGIC[7:2]:          idx_lo = HCR_IDX_MAGIC[5:0];
+			GHCI_REG_VERSION[7:2]:        idx_lo = HCR_IDX_VERSION[5:0];
+			GHCI_REG_BOOT_CAPS[7:2]:      idx_lo = HCR_IDX_BOOT_CAPS[5:0];
+			GHCI_REG_EXTCAP_PTR[7:2]:     idx_lo = HCR_IDX_EXTCAP_PTR[5:0];
+			GHCI_REG_STATUS[7:2]:         idx_lo = HCR_IDX_STATUS[5:0];
+			GHCI_REG_CTRL[7:2]:           idx_lo = HCR_IDX_CTRL[5:0];
+			GHCI_REG_FAULT_INFO[7:2]:     idx_lo = HCR_IDX_FAULT_INFO[5:0];
+			GHCI_REG_FAULT_ADDR_LO[7:2]:  idx_lo = HCR_IDX_FAULT_ADDR_LO[5:0];
+			GHCI_REG_FAULT_ADDR_HI[7:2]:  idx_lo = HCR_IDX_FAULT_ADDR_HI[5:0];
+			GHCI_REG_RING_BASE_LO[7:2]:   idx_lo = HCR_IDX_RING_BASE_LO[5:0];
+			GHCI_REG_RING_BASE_HI[7:2]:   idx_lo = HCR_IDX_RING_BASE_HI[5:0];
+			GHCI_REG_RING_SIZE[7:2]:      idx_lo = HCR_IDX_RING_SIZE[5:0];
+			GHCI_REG_RING_WPTR[7:2]:      idx_lo = HCR_IDX_RING_WPTR[5:0];
+			GHCI_REG_RING_RPTR[7:2]:      idx_lo = HCR_IDX_RING_RPTR[5:0];
+			GHCI_REG_IRQ_STATUS[7:2]:     idx_lo = HCR_IDX_IRQ_STATUS[5:0];
+			GHCI_REG_IRQ_ENABLE[7:2]:     idx_lo = HCR_IDX_IRQ_ENABLE[5:0];
+			GHCI_REG_IRQ_SET[7:2]:        idx_lo = HCR_IDX_IRQ_SET[5:0];
+			GHCI_REG_SCRATCH[7:2]:        idx_lo = HCR_IDX_SCRATCH[5:0];
+			GHCI_REG_WDT_CYCLES[7:2]:     idx_lo = HCR_IDX_WDT_CYCLES[5:0];
+			GHCI_REG_CP_HEAP_BASE[7:2]:   idx_lo = HCR_IDX_CP_HEAP_BASE[5:0];
+			GHCI_REG_CP_HEAP_LIMIT[7:2]:  idx_lo = HCR_IDX_CP_HEAP_LIMIT[5:0];
+			GHCI_REG_SESSION_ACTIVE[7:2]: idx_lo = HCR_IDX_SESSION_ACTIVE[5:0];
+			GHCI_REG_TIMESTAMP_LO[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_LO[5:0];
+			GHCI_REG_TIMESTAMP_HI[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_HI[5:0];
+			GHCI_LEGACY_FENCE_LAST[7:2]:  idx_lo = HCR_IDX_FENCE_LAST[5:0];
+			GHCI_REG_DIAG_CP_PC[7:2]:     idx_lo = HCR_IDX_DIAG_CP_PC[5:0];
+			GHCI_REG_DIAG_CP_STATUS[7:2]: idx_lo = HCR_IDX_DIAG_CP_STATUS[5:0];
+			default:                      idx_lo = HCR_IDX_INVALID[5:0];
+			endcase
+			hcr_reg_ridx_lo = {!p0_ok, 1'b0, addr[9:8], idx_lo};
+		end
+	endfunction
+	wire [10:0] rdec_c = hcr_reg_rdec(reg_raddr);
+	wire [9:0] ridx_c = rdec_c[9:0];
+	wire [9:0] ridx_lo_c = hcr_reg_ridx_lo(reg_raddr);
+	wire rd_hcr_c = rdec_c[10];
+	wire p0_ok_c = (reg_raddr[16:10] == 7'd0) && (reg_raddr[1:0] == 2'b00);
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_p0_ok_q_r, rd_state_q_r, rd_hcr_ring_q_r, rd_hcr_ctl_q_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rd_hcr_lo_q_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] rd_hcr_hi_q_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sel_scr_q, sel_cnt_q, sel_pc_q, sel_st_q, sel_cnthi_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			ridx_q <= 10'd0;
 			ridx_q_ext <= 10'd0;
-			raddr_q <= 17'd0;
+`ifdef SYNTH_ASIC
+			ridx_q_ctl <= 10'd0;
+			ridx_q_ctl_1 <= 10'd0;
+			ridx_q_ctl_2 <= 10'd0;
+			ridx_q_ring <= 10'd0;
+			ridx_q_ring_1 <= 10'd0;
+			ridx_q_ring_2 <= 10'd0;
+			ridx_q_ring_3 <= 10'd0;
+			ridx_q_ring_4 <= 10'd0;
+			ridx_q_ring_5 <= 10'd0;
+			ridx_q_fence <= 10'd0;
+			ridx_q_fence_1 <= 10'd0;
+			ridx_q_fence_2 <= 10'd0;
+			ridx_q_irq <= 10'd0;
+			ridx_q_dbg <= 10'd0;
+			ridx_q_disp <= 10'd0;
+`endif
 			rd_hcr_q <= 1'b0;
 			rd_hcr_lo_q <= 1'b0;
 			rd_hcr_hi_q <= 1'b0;
 			rd_state_q <= 1'b0;
+			r_p0_ok_q_r <= 4'd0;
+			rd_hcr_lo_q_r <= 8'd0;
+			rd_hcr_ring_q_r <= 4'd0;
+			rd_hcr_ctl_q_r <= 4'd0;
+			rd_hcr_hi_q_r <= 2'd0;
+			rd_state_q_r <= 4'd0;
 		end else if (reg_rd) begin
-			raddr_q <= reg_raddr;
-			ridx_q <= ridx_c;
 			ridx_q_ext <= ridx_c;
-			rd_hcr_q <= rd_hcr_c;
-			rd_hcr_lo_q <= rd_hcr_c && (ridx_c[9:6] == 4'd0);
-			rd_hcr_hi_q <= rd_hcr_c && (ridx_c[9:6] != 4'd0);
+`ifdef SYNTH_ASIC
+			ridx_q_ctl <= ridx_lo_c;
+			ridx_q_ctl_1 <= ridx_lo_c;
+			ridx_q_ctl_2 <= ridx_lo_c;
+			ridx_q_ring <= ridx_lo_c;
+			ridx_q_ring_1 <= ridx_lo_c;
+			ridx_q_ring_2 <= ridx_lo_c;
+			ridx_q_ring_3 <= ridx_lo_c;
+			ridx_q_ring_4 <= ridx_lo_c;
+			ridx_q_ring_5 <= ridx_lo_c;
+			ridx_q_fence <= ridx_lo_c;
+			ridx_q_fence_1 <= ridx_lo_c;
+			ridx_q_fence_2 <= ridx_lo_c;
+			ridx_q_irq <= ridx_lo_c;
+			ridx_q_dbg <= ridx_lo_c;
+			ridx_q_disp <= {!p0_ok_c, reg_raddr[10:2]};
+`endif
+			rd_hcr_q <= 1'b0;
+			rd_hcr_lo_q <= 1'b0;
+			rd_hcr_hi_q <= 1'b0;
 			rd_state_q <= 1'b0;
+			r_p0_ok_q_r <= {4{p0_ok_c}};
+			rd_hcr_lo_q_r <= {8{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
+			rd_hcr_ring_q_r <= {4{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
+			rd_hcr_ctl_q_r <= {4{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
+			rd_hcr_hi_q_r <= {2{rd_hcr_c && (ridx_c[9:6] != 4'd0)}};
+			rd_state_q_r <= 4'd0;
 		end
 	end
 `endif
@@ -571,6 +757,16 @@ module atg_cp_regs #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign hcr_ridx_ctl = ridx_q_ctl;
 	assign hcr_ridx_ring = ridx_q_ring;
+`elsif SYNTH_ASIC
+	assign hcr_ridx_ctl = ridx_q_ctl;
+	assign hcr_ridx_ctl_rep = {ridx_q_ctl_2, ridx_q_ctl_1, ridx_q_ctl};
+	assign hcr_ridx_ring = ridx_q_ring;
+	assign hcr_ridx_ring_rep = {ridx_q_ring_5, ridx_q_ring_4, ridx_q_ring_3, ridx_q_ring_2, ridx_q_ring_1, ridx_q_ring};
+	assign hcr_ridx_fence = ridx_q_fence;
+	assign hcr_ridx_fence_rep = {ridx_q_fence_2, ridx_q_fence_1, ridx_q_fence};
+	assign hcr_ridx_irq = ridx_q_irq;
+	assign hcr_ridx_dbg = ridx_q_dbg;
+	assign hcr_ridx_disp = ridx_q_disp;
 `endif
 	assign win_en = win_q;
 
@@ -924,27 +1120,74 @@ module atg_cp_regs #(
 		end
 	endfunction
 
-	wire [11:0] roff_pre = {reg_raddr[11:2], 2'b00};
-	wire [31:0] own_c_d = calc_own_reg(roff_pre, win_q);
-	reg [31:0] own_a_q, own_b_q, own_c_q;
+	wire [7:0] roff_pre_lo = {reg_raddr[7:2], 2'b00};
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] r_off_q0, r_off_q1, r_off_q2, r_off_q3, r_off_q4, r_off_q5, r_off_q6, r_off_q7;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			own_a_q <= 32'd0;
-			own_b_q <= 32'd0;
-			own_c_q <= 32'd0;
+			sel_scr_q   <= 2'd0;
+			sel_cnt_q   <= 2'd0;
+			sel_pc_q    <= 2'd0;
+			sel_st_q    <= 2'd0;
+			sel_cnthi_q <= 2'd0;
+			r_off_q0    <= 10'd0;
+			r_off_q1    <= 10'd0;
+			r_off_q2    <= 10'd0;
+			r_off_q3    <= 10'd0;
+			r_off_q4    <= 10'd0;
+			r_off_q5    <= 10'd0;
+			r_off_q6    <= 10'd0;
+			r_off_q7    <= 10'd0;
 		end else if (reg_rd) begin
-			own_a_q <= ({5'd0, roff_pre} == GHCI_REG_SCRATCH) ? scratch :
-			           ({5'd0, roff_pre} == GHCI_REG_TIMESTAMP_LO) ? counter : 32'd0;
-			own_b_q <= ({5'd0, roff_pre} == GHCI_REG_DIAG_CP_PC) ? diag_cp_pc :
-			           ({5'd0, roff_pre} == GHCI_REG_DIAG_CP_STATUS) ? diag_cp_status :
-			           ({5'd0, roff_pre} == GHCI_REG_TIMESTAMP_HI) ? counter_hi : 32'd0;
-			own_c_q <= own_c_d;
+			sel_scr_q   <= {2{(roff_pre_lo == GHCI_REG_SCRATCH[7:0])}};
+			sel_cnt_q   <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_LO[7:0])}};
+			sel_pc_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_PC[7:0])}};
+			sel_st_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_STATUS[7:0])}};
+			sel_cnthi_q <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_HI[7:0])}};
+			r_off_q0    <= reg_raddr[11:2];
+			r_off_q1    <= reg_raddr[11:2];
+			r_off_q2    <= reg_raddr[11:2];
+			r_off_q3    <= reg_raddr[11:2];
+			r_off_q4    <= reg_raddr[11:2];
+			r_off_q5    <= reg_raddr[11:2];
+			r_off_q6    <= reg_raddr[11:2];
+			r_off_q7    <= reg_raddr[11:2];
 		end
 	end
 
-	wire [31:0] hcr_lo_rdata = rd_hcr_lo_q ? ((ctl_rdata | ring_rdata) | (irq_rdata | fence_rdata | dbg_rdata)) : 32'd0;
-	wire [31:0] own_or_x = rd_hcr_q ? ((own_a_q | own_b_q) | (own_c_q | (rd_hcr_hi_q ? x_rdata : 32'd0))) : 32'd0;
-	assign reg_rdata = rd_state_q ? state_rdata : (hcr_lo_rdata | own_or_x);
+	wire [31:0] own_c_s0 = calc_own_reg({r_off_q0, 2'b00}, win_q);
+	wire [31:0] own_c_s1 = calc_own_reg({r_off_q1, 2'b00}, win_q);
+	wire [31:0] own_c_s2 = calc_own_reg({r_off_q2, 2'b00}, win_q);
+	wire [31:0] own_c_s3 = calc_own_reg({r_off_q3, 2'b00}, win_q);
+	wire [31:0] own_c_s4 = calc_own_reg({r_off_q4, 2'b00}, win_q);
+	wire [31:0] own_c_s5 = calc_own_reg({r_off_q5, 2'b00}, win_q);
+	wire [31:0] own_c_s6 = calc_own_reg({r_off_q6, 2'b00}, win_q);
+	wire [31:0] own_c_s7 = calc_own_reg({r_off_q7, 2'b00}, win_q);
+	wire [31:0] own_c_w  = {
+		own_c_s7[31:28], own_c_s6[27:24], own_c_s5[23:20], own_c_s4[19:16],
+		own_c_s3[15:12], own_c_s2[11:8],  own_c_s1[7:4],   own_c_s0[3:0]
+	};
+
+	genvar gi_rb;
+	generate
+		for (gi_rb = 0; gi_rb < 4; gi_rb = gi_rb + 1) begin : g_rb_rd
+			localparam integer RLO = gi_rb * 8;
+			wire [7:0] own_sel_b = rd_hcr_lo_q_r[4 + gi_rb] ? (
+				(sel_scr_q[gi_rb >> 1]   ? scratch[RLO +: 8]        : 8'd0) |
+				(sel_cnt_q[gi_rb >> 1]   ? counter[RLO +: 8]        : 8'd0) |
+				(sel_pc_q[gi_rb >> 1]    ? diag_cp_pc[RLO +: 8]     : 8'd0) |
+				(sel_st_q[gi_rb >> 1]    ? diag_cp_status[RLO +: 8] : 8'd0) |
+				(sel_cnthi_q[gi_rb >> 1] ? counter_hi[RLO +: 8]     : 8'd0)) : 8'd0;
+			wire [7:0] hcr_other_lo_b = rd_hcr_lo_q_r[gi_rb] ?
+				(irq_rdata[RLO +: 8] | fence_rdata[RLO +: 8] | dbg_rdata[RLO +: 8]) : 8'd0;
+			wire [7:0] hix_b = rd_hcr_hi_q_r[gi_rb >> 1] ? x_rdata[RLO +: 8] : 8'd0;
+			wire [7:0] non_cr_b = rd_state_q_r[gi_rb] ? state_rdata[RLO +: 8] : (hcr_other_lo_b | own_sel_b | hix_b);
+			wire [7:0] cr_ctl_n  = ~({8{rd_hcr_ctl_q_r[gi_rb]}}  & ctl_rdata[RLO +: 8]);
+			wire [7:0] cr_ring_n = ~({8{rd_hcr_ring_q_r[gi_rb]}} & ring_rdata[RLO +: 8]);
+			wire [7:0] cr_own_n  = ~({8{r_p0_ok_q_r[gi_rb]}}     & own_c_w[RLO +: 8]);
+			assign reg_rdata[RLO +: 8] = ~((~non_cr_b) & cr_ctl_n & cr_ring_n & cr_own_n);
+		end
+	endgenerate
+	wire unused_asic_rd = &{1'b0, rd_hcr_q, rd_hcr_lo_q, rd_hcr_hi_q, rd_state_q};
 `endif
 
 	wire unused_ok = &{1'b0, reg_waddr[1:0], reg_raddr[1:0], inc_co, raddr_q[1:0],

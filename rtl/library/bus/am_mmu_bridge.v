@@ -155,13 +155,179 @@ module am_mmu_bridge #(
 	wire [7:0] next_inflight;
 	wire unused_cnt_co;
 
+`ifdef SYNTH_ASIC
+	wire [7:0] inf_p1, inf_m1;
+	wire unused_cp_co, unused_cm_bo;
+	am_add #(.W(8)) u_cnt_p1 (.a(r_inflight), .b(8'd1), .ci(1'b0), .s(inf_p1), .co(unused_cp_co));
+	am_sub #(.W(8)) u_cnt_m1 (.a(r_inflight), .b(8'd1), .bi(1'b0), .d(inf_m1), .bo(unused_cm_bo));
+	assign next_inflight = cnt_sub ? inf_m1 : inf_p1;
+	assign unused_cnt_co = unused_cp_co ^ unused_cm_bo;
+
+	localparam integer QWD_SLW = 8;
+	localparam integer QWD_NSL = (LINE_BITS + QWD_SLW - 1) / QWD_SLW;
+	localparam integer QBE_NSL = (LINE_BYTES + QWD_SLW - 1) / QWD_SLW;
+	localparam integer RD_NSL  = (LINE_BITS + QWD_SLW - 1) / QWD_SLW;
+	localparam integer Q_ALL   = QWD_NSL + QBE_NSL;
+	localparam integer Q_GSZ   = 4;
+	localparam integer Q_NGRP  = (Q_ALL + Q_GSZ - 1) / Q_GSZ;
+	localparam integer Q_TSZ   = 3;
+	localparam integer Q_NTOP  = (Q_NGRP + Q_TSZ - 1) / Q_TSZ;
+
+	(* keep = "true", dont_touch = "true" *) reg [Q_NTOP-1:0]  u_rdy_t, st_xlat_t, st_mcreq_t, st_err_t;
+	(* keep = "true", dont_touch = "true" *) reg [Q_NGRP-1:0]  u_rdy_g, st_xlat_g, st_mcreq_g, st_err_g;
+	(* keep = "true", dont_touch = "true" *) reg [QWD_NSL-1:0] u_rdy_wd;
+	(* keep = "true", dont_touch = "true" *) reg [QBE_NSL-1:0] u_rdy_be;
+	(* keep = "true", dont_touch = "true" *) reg [RD_NSL-1:0]  st_err_sl;
+	(* keep = "true", dont_touch = "true" *) reg [RD_NSL-1:0]  u_rsp_zero_sl;
+	(* keep = "true", dont_touch = "true" *) reg               u_rsp_valid_sub;
+	(* keep = "true", dont_touch = "true" *) reg               u_rdy_ctl0, u_rdy_ctl1, u_rdy_ctl2, u_rdy_ctl3, st_xlat_ctl0, st_xlat_ctl1, st_xlat_ctl2, st_xlat_ctl3;
+	(* keep = "true", dont_touch = "true" *) reg               u_rdy_meta0, u_rdy_meta1;
+	reg [LINE_BITS-1:0] u_rsp_rdata_raw;
+	wire [Q_NTOP-1:0]  clr_busy_t, xlat_err_t, xlat_ok_t;
+	wire [Q_NGRP-1:0]  clr_busy_g, xlat_err_g, xlat_ok_g;
+
+	wire cnt_en_asic  = u_take ^ u_rsp_valid_sub;
+	wire cnt_sub_asic = u_rsp_valid_sub;
+
+	genvar qt, qg, qw, qb, qr;
+	generate
+		for (qt = 0; qt < Q_NTOP; qt = qt + 1) begin : g_qrdy_top
+			assign xlat_err_t[qt] = st_xlat_t[qt] && (mmu_fault || (mmu_ack && !perm_ok));
+			assign xlat_ok_t[qt]  = st_xlat_t[qt] && mmu_ack && perm_ok;
+			assign clr_busy_t[qt] = (st_mcreq_t[qt] && m_req_ready) || (st_err_t[qt] && !m_rsp_valid);
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					u_rdy_t[qt]    <= 1'b1;
+					st_xlat_t[qt]  <= 1'b0;
+					st_mcreq_t[qt] <= 1'b0;
+					st_err_t[qt]   <= 1'b0;
+				end else begin
+					if (u_rdy_t[qt] && u_req_valid) begin
+						u_rdy_t[qt]   <= 1'b0;
+						st_xlat_t[qt] <= 1'b1;
+					end else if (xlat_err_t[qt]) begin
+						st_xlat_t[qt] <= 1'b0;
+						st_err_t[qt]  <= 1'b1;
+					end else if (xlat_ok_t[qt]) begin
+						st_xlat_t[qt]  <= 1'b0;
+						st_mcreq_t[qt] <= 1'b1;
+					end else if (clr_busy_t[qt]) begin
+						st_mcreq_t[qt] <= 1'b0;
+						st_err_t[qt]   <= 1'b0;
+						u_rdy_t[qt]    <= 1'b1;
+					end
+				end
+			end
+		end
+		for (qg = 0; qg < Q_NGRP; qg = qg + 1) begin : g_qrdy_grp
+			localparam integer TIDX = qg / Q_TSZ;
+			assign xlat_err_g[qg] = st_xlat_g[qg] && xlat_err_t[TIDX];
+			assign xlat_ok_g[qg]  = st_xlat_g[qg] && xlat_ok_t[TIDX];
+			assign clr_busy_g[qg] = (st_mcreq_g[qg] && clr_busy_t[TIDX]) || (st_err_g[qg] && clr_busy_t[TIDX]);
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					u_rdy_g[qg]    <= 1'b1;
+					st_xlat_g[qg]  <= 1'b0;
+					st_mcreq_g[qg] <= 1'b0;
+					st_err_g[qg]   <= 1'b0;
+				end else begin
+					if (u_rdy_g[qg] && u_req_valid) begin
+						u_rdy_g[qg]   <= 1'b0;
+						st_xlat_g[qg] <= 1'b1;
+					end else if (xlat_err_g[qg]) begin
+						st_xlat_g[qg] <= 1'b0;
+						st_err_g[qg]  <= 1'b1;
+					end else if (xlat_ok_g[qg]) begin
+						st_xlat_g[qg]  <= 1'b0;
+						st_mcreq_g[qg] <= 1'b1;
+					end else if (clr_busy_g[qg]) begin
+						st_mcreq_g[qg] <= 1'b0;
+						st_err_g[qg]   <= 1'b0;
+						u_rdy_g[qg]    <= 1'b1;
+					end
+				end
+			end
+		end
+		for (qw = 0; qw < QWD_NSL; qw = qw + 1) begin : g_qwd
+			localparam integer GIDX = qw / Q_GSZ;
+			localparam integer LO = qw * QWD_SLW;
+			localparam integer HI = ((qw + 1) * QWD_SLW > LINE_BITS) ? (LINE_BITS - 1) : ((qw + 1) * QWD_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					u_rdy_wd[qw] <= 1'b1;
+					q_wdata[LO +: SW] <= {SW{1'b0}};
+				end else begin
+					if (u_rdy_wd[qw]) begin
+						if (u_req_valid)
+							u_rdy_wd[qw] <= 1'b0;
+					end else if (clr_busy_g[GIDX]) begin
+						u_rdy_wd[qw] <= 1'b1;
+					end
+					if (u_rdy_wd[qw])
+						q_wdata[LO +: SW] <= u_req_wdata[LO +: SW];
+				end
+			end
+		end
+		for (qb = 0; qb < QBE_NSL; qb = qb + 1) begin : g_qbe
+			localparam integer GIDX = (QWD_NSL + qb) / Q_GSZ;
+			localparam integer LO = qb * QWD_SLW;
+			localparam integer HI = ((qb + 1) * QWD_SLW > LINE_BYTES) ? (LINE_BYTES - 1) : ((qb + 1) * QWD_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					u_rdy_be[qb] <= 1'b1;
+					q_be[LO +: SW] <= {SW{1'b0}};
+				end else begin
+					if (u_rdy_be[qb]) begin
+						if (u_req_valid)
+							u_rdy_be[qb] <= 1'b0;
+					end else if (clr_busy_g[GIDX]) begin
+						u_rdy_be[qb] <= 1'b1;
+					end
+					if (u_rdy_be[qb])
+						q_be[LO +: SW] <= u_req_be[LO +: SW];
+				end
+			end
+		end
+		for (qr = 0; qr < RD_NSL; qr = qr + 1) begin : g_ursp_rd
+			localparam integer GIDX = qr / Q_GSZ;
+			localparam integer LO = qr * QWD_SLW;
+			localparam integer HI = ((qr + 1) * QWD_SLW > LINE_BITS) ? (LINE_BITS - 1) : ((qr + 1) * QWD_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					st_err_sl[qr] <= 1'b0;
+					u_rsp_zero_sl[qr] <= 1'b0;
+					u_rsp_rdata_raw[LO +: SW] <= {SW{1'b0}};
+				end else begin
+					if (xlat_err_g[GIDX])
+						st_err_sl[qr] <= 1'b1;
+					else if (st_err_g[GIDX] && clr_busy_g[GIDX])
+						st_err_sl[qr] <= 1'b0;
+					if (m_rsp_valid || st_err_sl[qr])
+						u_rsp_zero_sl[qr] <= !m_rsp_valid && st_err_sl[qr];
+					if (m_rsp_valid)
+						u_rsp_rdata_raw[LO +: SW] <= m_rsp_rdata[LO +: SW];
+				end
+			end
+			always @(*)
+				u_rsp_rdata[LO +: SW] = u_rsp_zero_sl[qr] ? {SW{1'b0}} : u_rsp_rdata_raw[LO +: SW];
+		end
+	endgenerate
+	wire cnt_en_use  = cnt_en_asic;
+	wire cnt_sub_use = cnt_sub_asic;
+`else
+	wire cnt_en_use  = cnt_en;
+	wire cnt_sub_use = cnt_sub;
 	am_addsub #(.W(8), .USE_DSP(0)) u_cnt_addsub (
 		.a(r_inflight),
 		.b(8'd1),
-		.sub(cnt_sub),
+		.sub(cnt_sub_use),
 		.s(next_inflight),
 		.co(unused_cnt_co)
 	);
+`endif
 	assign inflight_cnt = r_inflight;
 
 	always @(posedge clk or negedge rst_n) begin
@@ -176,8 +342,23 @@ module am_mmu_bridge #(
 			q_write            <= 1'b0;
 			q_exec             <= 1'b0;
 			q_va               <= {VA_BITS{1'b0}};
+`ifndef SYNTH_ASIC
 			q_be               <= {LINE_BYTES{1'b0}};
 			q_wdata            <= {LINE_BITS{1'b0}};
+			u_rsp_rdata        <= {LINE_BITS{1'b0}};
+`else
+			u_rsp_valid_sub <= 1'b0;
+			u_rdy_ctl0      <= 1'b1;
+			u_rdy_ctl1      <= 1'b1;
+			u_rdy_ctl2      <= 1'b1;
+			u_rdy_ctl3      <= 1'b1;
+			u_rdy_meta0     <= 1'b1;
+			u_rdy_meta1     <= 1'b1;
+			st_xlat_ctl0    <= 1'b0;
+			st_xlat_ctl1    <= 1'b0;
+			st_xlat_ctl2    <= 1'b0;
+			st_xlat_ctl3    <= 1'b0;
+`endif
 			q_tag              <= 8'd0;
 			q_sess             <= 4'd0;
 			q_chk              <= 1'b0;
@@ -187,26 +368,115 @@ module am_mmu_bridge #(
 			u_rsp_valid        <= 1'b0;
 			u_rsp_write        <= 1'b0;
 			u_rsp_tag          <= 8'd0;
-			u_rsp_rdata        <= {LINE_BITS{1'b0}};
 			u_rsp_error        <= 1'b0;
 			r_inflight         <= 8'd0;
 		end else begin
 			perm_fault_valid <= 1'b0;
 
-			if (cnt_en)
+			if (cnt_en_use)
 				r_inflight <= next_inflight;
 
 			/* Response path: real MC response beats synthetic error response */
 			u_rsp_valid <= u_rsp_next_v;
+`ifdef SYNTH_ASIC
+			u_rsp_valid_sub <= u_rsp_next_v;
+			if (u_rdy_ctl0 && u_req_valid) begin
+				u_rdy_ctl0   <= 1'b0;
+				st_xlat_ctl0 <= 1'b1;
+				q_va[7:0]    <= next_va[7:0];
+			end else if (st_xlat_ctl0) begin
+				if (mmu_fault)
+					st_xlat_ctl0 <= 1'b0;
+				else if (mmu_ack) begin
+					st_xlat_ctl0 <= 1'b0;
+					if (perm_ok)
+						q_pa_line[8:0] <= mmu_pa64[LINE_SHIFT +: 9];
+					else
+						perm_fault_addr[7:0] <= q_va[7:0];
+				end
+			end else if (clr_busy_t[0]) begin
+				u_rdy_ctl0 <= 1'b1;
+			end
+			if (u_rdy_ctl1 && u_req_valid) begin
+				u_rdy_ctl1    <= 1'b0;
+				st_xlat_ctl1  <= 1'b1;
+				q_va[15:8]    <= next_va[15:8];
+			end else if (st_xlat_ctl1) begin
+				if (mmu_fault)
+					st_xlat_ctl1 <= 1'b0;
+				else if (mmu_ack) begin
+					st_xlat_ctl1 <= 1'b0;
+					if (perm_ok)
+						q_pa_line[17:9] <= mmu_pa64[LINE_SHIFT+9 +: 9];
+					else
+						perm_fault_addr[15:8] <= q_va[15:8];
+				end
+			end else if (clr_busy_t[1]) begin
+				u_rdy_ctl1 <= 1'b1;
+			end
+			if (u_rdy_ctl2 && u_req_valid) begin
+				u_rdy_ctl2    <= 1'b0;
+				st_xlat_ctl2  <= 1'b1;
+				q_va[23:16]   <= next_va[23:16];
+			end else if (st_xlat_ctl2) begin
+				if (mmu_fault)
+					st_xlat_ctl2 <= 1'b0;
+				else if (mmu_ack) begin
+					st_xlat_ctl2 <= 1'b0;
+					if (perm_ok)
+						q_pa_line[26:18] <= mmu_pa64[LINE_SHIFT+18 +: 9];
+					else
+						perm_fault_addr[23:16] <= q_va[23:16];
+				end
+			end else if (clr_busy_t[0]) begin
+				u_rdy_ctl2 <= 1'b1;
+			end
+			if (u_rdy_ctl3 && u_req_valid) begin
+				u_rdy_ctl3         <= 1'b0;
+				st_xlat_ctl3       <= 1'b1;
+				q_va[VA_BITS-1:24] <= next_va[VA_BITS-1:24];
+			end else if (st_xlat_ctl3) begin
+				if (mmu_fault)
+					st_xlat_ctl3 <= 1'b0;
+				else if (mmu_ack) begin
+					st_xlat_ctl3 <= 1'b0;
+					if (perm_ok)
+						q_pa_line[MC_LA_W-1:27] <= mmu_pa64[LINE_SHIFT+27 +: (MC_LA_W-27)];
+					else
+						perm_fault_addr[VA_BITS-1:24] <= q_va[VA_BITS-1:24];
+				end
+			end else if (clr_busy_t[1]) begin
+				u_rdy_ctl3 <= 1'b1;
+			end
+			if (u_rdy_meta0 && u_req_valid) begin
+				u_rdy_meta0 <= 1'b0;
+				q_tag       <= u_req_tag;
+				q_chk       <= u_req_chk;
+				q_tbl       <= u_req_tbl;
+			end else if (clr_busy_t[0]) begin
+				u_rdy_meta0 <= 1'b1;
+			end
+			if (u_rdy_meta1 && u_req_valid) begin
+				u_rdy_meta1 <= 1'b0;
+				q_sess      <= u_req_session;
+				q_slot      <= u_req_slot;
+			end else if (clr_busy_t[1]) begin
+				u_rdy_meta1 <= 1'b1;
+			end
+`endif
 			if (m_rsp_valid) begin
 				u_rsp_write <= m_rsp_write;
 				u_rsp_tag   <= m_rsp_tag;
+`ifndef SYNTH_ASIC
 				u_rsp_rdata <= m_rsp_rdata;
+`endif
 				u_rsp_error <= m_rsp_error;
 			end else if (send_err) begin
 				u_rsp_write <= q_write;
 				u_rsp_tag   <= q_tag;
+`ifndef SYNTH_ASIC
 				u_rsp_rdata <= {LINE_BITS{1'b0}};
+`endif
 				u_rsp_error <= 1'b1;
 			end
 
@@ -217,6 +487,7 @@ module am_mmu_bridge #(
 					mmu_req_valid <= 1'b1;
 					q_write       <= u_req_write;
 					q_exec        <= u_req_exec;
+`ifndef SYNTH_ASIC
 					q_va          <= next_va;
 					q_be          <= u_req_be;
 					q_wdata       <= u_req_wdata;
@@ -225,6 +496,7 @@ module am_mmu_bridge #(
 					q_chk         <= u_req_chk;
 					q_tbl         <= u_req_tbl;
 					q_slot        <= u_req_slot;
+`endif
 					st            <= ST_XLAT;
 				end
 			end
@@ -238,10 +510,14 @@ module am_mmu_bridge #(
 					if (!perm_ok) begin
 						perm_fault_valid   <= 1'b1;
 						perm_fault_session <= q_sess;
+`ifndef SYNTH_ASIC
 						perm_fault_addr    <= q_va;
+`endif
 						st                 <= ST_ERR_RSP;
 					end else begin
+`ifndef SYNTH_ASIC
 						q_pa_line   <= mmu_pa64[LINE_SHIFT +: MC_LA_W];
+`endif
 						m_req_valid <= 1'b1;
 						st          <= ST_MC_REQ;
 					end

@@ -93,8 +93,13 @@ module atg_ex_rt #(
 		end
 	endgenerate
 
-	/* Registered grant stage: breaks c_ex_next == seq -> RR -> mux -> am_skid (25 cmos3 -> <= 11 cmos3). */
+	/* 2-stage registered grant fanout tree:
+	 * Stage G1 latches winner into N_TOP=10 copies of g1_oh_top (<= 11 sinks);
+	 * Stage G2 unconditionally pipelines g1_oh_top into N_SL=114 copies of grant_oh_rep
+	 * (<= 12 sinks per g1 copy, <= 12 mux bits per grant_oh_rep slice). */
 	wire [K-1:0] cand = sk_match_next;
+	reg          g1_v_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g1_v_rep;
 	reg          grant_v_r;
 	reg [K-1:0]  grant_oh_r;
 	reg [K-1:0]  rr_ge_r;
@@ -113,11 +118,11 @@ module atg_ex_rt #(
 	wire         any_hi        = |cand_hi;
 	wire [K-1:0] next_grant_oh = any_hi ? win_hi_1h : win_lo_1h;
 
-	wire [K-1:0] next_rr_ge;
-	assign next_rr_ge[0] = next_grant_oh[K - 1];
+	wire [K-1:0] cur_rr_ge;
+	assign cur_rr_ge[0] = grant_oh_r[K - 1];
 	generate
 		for (gk = 1; gk < K; gk = gk + 1) begin : g_ex_nrr
-			assign next_rr_ge[gk] = next_grant_oh[K - 1] || (|next_grant_oh[gk-1:0]);
+			assign cur_rr_ge[gk] = grant_oh_r[K - 1] || (|grant_oh_r[gk-1:0]);
 		end
 	endgenerate
 
@@ -133,40 +138,19 @@ module atg_ex_rt #(
 		end
 	endgenerate
 
-	localparam integer SL_W = 8;
+	localparam integer SL_W = 12;
 	localparam integer N_SL = (EX_W + SL_W - 1) / SL_W;
-	localparam integer N_M1 = (N_SL + 11) / 12;
-	wire [N_M1*K-1:0] sel_m1;
-	genvar gm1, gmk;
-	generate
-		for (gm1 = 0; gm1 < N_M1; gm1 = gm1 + 1) begin : g_ex_m1
-			for (gmk = 0; gmk < K; gmk = gmk + 1) begin : g_m1_k
-`ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m1 (.I0(grant_oh_r[gmk]), .O(sel_m1[gm1*K + gmk]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign sel_m1[gm1*K + gmk] = grant_oh_r[gmk];
-`else
-				assign sel_m1[gm1*K + gmk] = grant_oh_r[gmk];
-`endif
-			end
-		end
-	endgenerate
+	localparam integer N_TOP = (N_SL + 11) / 12;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP*K-1:0] g1_oh_top;
+	reg [K-1:0] g1_oh_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL*K-1:0] grant_oh_rep;
 	wire [EX_W-1:0] mux_ex;
 	genvar gs;
 	generate
 		for (gs = 0; gs < N_SL; gs = gs + 1) begin : g_ex_mux
 			localparam integer B0 = gs * SL_W;
 			localparam integer BW = (B0 + SL_W <= EX_W) ? SL_W : (EX_W - B0);
-			(* keep = "true" *) wire [K-1:0] sel_oh_sl;
-			for (gk = 0; gk < K; gk = gk + 1) begin : g_sel_buf
-`ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_sel (.I0(sel_m1[(gs / 12)*K + gk]), .O(sel_oh_sl[gk]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign sel_oh_sl[gk] = sel_m1[(gs / 12)*K + gk];
-`else
-				assign sel_oh_sl[gk] = sel_m1[(gs / 12)*K + gk];
-`endif
-			end
+			wire [K-1:0] sel_oh_sl = grant_oh_rep[gs*K +: K];
 			reg [BW-1:0] sl_v;
 			integer mi;
 			always @(*) begin
@@ -179,23 +163,40 @@ module atg_ex_rt #(
 		end
 	endgenerate
 
+	integer gm_r, gs_r;
+	always @(posedge clk) begin
+		for (gs_r = 0; gs_r < N_SL; gs_r = gs_r + 1)
+			grant_oh_rep[gs_r*K +: K] <= g1_oh_top[(gs_r / 12)*K +: K];
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			g1_v_r     <= 1'b0;
+			g1_v_rep   <= 4'd0;
+			g1_oh_r    <= {K{1'b0}};
+			g1_oh_top  <= {(N_TOP*K){1'b0}};
 			grant_v_r  <= 1'b0;
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
 			c_ex_next  <= 16'd0;
 		end else begin
-			c_ex_next <= p_ex_next;
-			if (!grant_v_r) begin
-				if (any_cand) begin
-					grant_v_r  <= 1'b1;
-					grant_oh_r <= next_grant_oh;
-					rr_ge_r    <= next_rr_ge;
-				end
+			c_ex_next  <= p_ex_next;
+			grant_oh_r <= g1_oh_r;
+			if (!g1_v_r) begin
+				g1_v_r   <= any_cand;
+				g1_v_rep <= {4{any_cand}};
+				g1_oh_r  <= next_grant_oh;
+				for (gm_r = 0; gm_r < N_TOP; gm_r = gm_r + 1)
+					if (!g1_v_rep[gm_r % 4])
+						g1_oh_top[gm_r*K +: K] <= next_grant_oh;
+				grant_v_r <= 1'b0;
+			end else if (!grant_v_r) begin
+				grant_v_r <= 1'b1;
 			end else if (fire && pick_last) begin
-				grant_v_r  <= 1'b0;
-				grant_oh_r <= {K{1'b0}};
+				g1_v_r    <= 1'b0;
+				g1_v_rep  <= 4'd0;
+				grant_v_r <= 1'b0;
+				rr_ge_r   <= cur_rr_ge;
 			end
 		end
 	end
@@ -219,12 +220,160 @@ module atg_ex_rt_skid #(
 	input wire clk,
 	input wire rst_n,
 	input wire in_valid,
-	(* keep = "true" *) output reg in_ready,
+	(* keep = "true" *) output wire in_ready,
 	input wire [WIDTH-1:0] in_data,
-	(* keep = "true" *) output reg out_valid,
+	(* keep = "true" *) output wire out_valid,
 	input wire out_ready,
 	output wire [WIDTH-1:0] out_data
 );
+`ifdef SYNTH_ASIC
+	generate
+	if (WIDTH <= 840) begin : g_am_skid
+		am_skid #(.WIDTH(WIDTH), .RST_DATA(0)) u_am_skid (
+			.clk(clk),
+			.rst_n(rst_n),
+			.in_valid(in_valid),
+			.in_ready(in_ready),
+			.in_data(in_data),
+			.out_valid(out_valid),
+			.out_ready(out_ready),
+			.out_data(out_data)
+		);
+	end else begin : g_wide_skid
+		localparam integer SL_W   = 6;
+		localparam integer FULL_SL = WIDTH / SL_W;
+		localparam integer REM_W   = WIDTH % SL_W;
+		localparam integer SKID_SL = FULL_SL + ((REM_W > 0) ? 1 : 0);
+		localparam integer GRP_SZ  = 2;
+		localparam integer N_GRP   = (SKID_SL + GRP_SZ - 1) / GRP_SZ;
+		localparam integer Q_SZ    = 4;
+		localparam integer N_QUAD  = (N_GRP + Q_SZ - 1) / Q_SZ;
+		localparam integer TOP_SZ  = 5;
+		localparam integer N_TOP   = (N_QUAD + TOP_SZ - 1) / TOP_SZ;
+
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
+		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
+
+		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
+		wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
+		wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy, g_set_skid, g_clr_skid;
+		wire [SKID_SL-1:0] load_out_v, load_skid_v;
+
+		genvar gt, gq, gg, gs;
+		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
+			assign t_skid_rdy[gt] = skid_valid_t[gt] && out_ready;
+			assign t_pass_ok[gt]  = out_ready || !out_valid_t[gt];
+			assign t_in_rdy[gt]   = in_valid && in_ready_t[gt];
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					skid_valid_t[gt] <= 1'b0;
+					out_valid_t[gt]  <= 1'b0;
+					in_ready_t[gt]   <= 1'b1;
+				end else begin
+					if (t_skid_rdy[gt]) begin
+						out_valid_t[gt]  <= 1'b1;
+						skid_valid_t[gt] <= 1'b0;
+						in_ready_t[gt]   <= 1'b1;
+					end else if (!skid_valid_t[gt] && t_pass_ok[gt]) begin
+						out_valid_t[gt] <= in_valid;
+					end else if (!skid_valid_t[gt] && t_in_rdy[gt]) begin
+						skid_valid_t[gt] <= 1'b1;
+						in_ready_t[gt]   <= 1'b0;
+					end
+				end
+			end
+		end
+		for (gq = 0; gq < N_QUAD; gq = gq + 1) begin : g_quad
+			localparam integer TIDX = gq / TOP_SZ;
+			assign q_skid_rdy[gq] = t_skid_rdy[TIDX] && skid_valid_q[gq];
+			assign q_pass_ok[gq]  = t_pass_ok[TIDX] || !out_valid_q[gq];
+			assign q_in_rdy[gq]   = t_in_rdy[TIDX] && in_ready_q[gq];
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					skid_valid_q[gq] <= 1'b0;
+					out_valid_q[gq]  <= 1'b0;
+					in_ready_q[gq]   <= 1'b1;
+				end else begin
+					if (q_skid_rdy[gq]) begin
+						out_valid_q[gq]  <= 1'b1;
+						skid_valid_q[gq] <= 1'b0;
+						in_ready_q[gq]   <= 1'b1;
+					end else if (!skid_valid_q[gq] && q_pass_ok[gq]) begin
+						out_valid_q[gq] <= t_in_rdy[TIDX];
+					end else if (!skid_valid_q[gq] && q_in_rdy[gq]) begin
+						skid_valid_q[gq] <= 1'b1;
+						in_ready_q[gq]   <= 1'b0;
+					end
+				end
+			end
+		end
+		for (gg = 0; gg < N_GRP; gg = gg + 1) begin : g_grp
+			localparam integer QIDX = gg / Q_SZ;
+			assign g_skid_rdy[gg] = q_skid_rdy[QIDX] && skid_valid_g[gg];
+			assign g_pass_ok[gg]  = q_pass_ok[QIDX] || !out_valid_g[gg];
+			assign g_in_rdy[gg]   = q_in_rdy[QIDX] && in_ready_g[gg];
+			assign g_set_skid[gg] = !skid_valid_g[gg] && !g_pass_ok[gg] && g_in_rdy[gg];
+			assign g_clr_skid[gg] = g_skid_rdy[gg];
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					skid_valid_g[gg] <= 1'b0;
+					out_valid_g[gg]  <= 1'b0;
+					in_ready_g[gg]   <= 1'b1;
+				end else begin
+					if (g_clr_skid[gg]) begin
+						out_valid_g[gg]  <= 1'b1;
+						skid_valid_g[gg] <= 1'b0;
+						in_ready_g[gg]   <= 1'b1;
+					end else if (!skid_valid_g[gg] && g_pass_ok[gg]) begin
+						out_valid_g[gg] <= q_in_rdy[QIDX];
+					end else if (g_set_skid[gg]) begin
+						skid_valid_g[gg] <= 1'b1;
+						in_ready_g[gg]   <= 1'b0;
+					end
+				end
+			end
+		end
+		for (gs = 0; gs < SKID_SL; gs = gs + 1) begin : g_sl
+			localparam integer B0   = gs * SL_W;
+			localparam integer BW   = (B0 + SL_W <= WIDTH) ? SL_W : (WIDTH - B0);
+			localparam integer GIDX = gs / GRP_SZ;
+			assign load_out_v[gs]  = (g_skid_rdy[GIDX] && skid_valid_sl[gs]) ||
+				(!skid_valid_sl[gs] && g_in_rdy[GIDX] && g_pass_ok[GIDX]);
+			assign load_skid_v[gs] = g_in_rdy[GIDX] && in_ready_sl[gs];
+			always @(posedge clk) begin
+				if (load_out_v[gs])
+					out_d_r[B0 +: BW] <= skid_valid_sl[gs] ? skid_d_r[B0 +: BW] : in_data[B0 +: BW];
+				if (load_skid_v[gs])
+					skid_d_r[B0 +: BW] <= in_data[B0 +: BW];
+			end
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					skid_valid_sl[gs] <= 1'b0;
+					in_ready_sl[gs]   <= 1'b1;
+				end else begin
+					if (g_clr_skid[GIDX]) begin
+						skid_valid_sl[gs] <= 1'b0;
+						in_ready_sl[gs]   <= 1'b1;
+					end else if (g_set_skid[GIDX]) begin
+						skid_valid_sl[gs] <= 1'b1;
+						in_ready_sl[gs]   <= 1'b0;
+					end
+				end
+			end
+		end
+		assign out_valid = out_valid_t[0];
+		assign in_ready  = in_ready_t[0];
+		assign out_data  = out_d_r;
+	end
+	endgenerate
+	wire unused_sl_s = (SL_S != 0);
+`else
+	reg in_ready_r, out_valid_r;
+	assign in_ready  = in_ready_r;
+	assign out_valid = out_valid_r;
 	localparam N_SL = (WIDTH + SL_S - 1) / SL_S;
 	localparam N_G1 = (N_SL + 11) / 12;
 	localparam N_G0 = (N_G1 + 11) / 12;
@@ -314,23 +463,24 @@ module atg_ex_rt_skid #(
 	reg skid_valid_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			out_valid    <= 1'b0;
+			out_valid_r  <= 1'b0;
 			skid_valid_r <= 1'b0;
-			in_ready     <= 1'b1;
+			in_ready_r   <= 1'b1;
 		end else if (skid_valid_r) begin
 			if (out_ready) begin
 				skid_valid_r <= 1'b0;
-				in_ready     <= 1'b1;
+				in_ready_r   <= 1'b1;
 			end
-		end else if (in_valid && out_valid && !out_ready) begin
+		end else if (in_valid && out_valid_r && !out_ready) begin
 			skid_valid_r <= 1'b1;
-			in_ready     <= 1'b0;
-		end else if (in_valid && !out_valid) begin
-			out_valid <= 1'b1;
+			in_ready_r   <= 1'b0;
+		end else if (in_valid && !out_valid_r) begin
+			out_valid_r <= 1'b1;
 		end else if (out_ready && !in_valid) begin
-			out_valid <= 1'b0;
+			out_valid_r <= 1'b0;
 		end
 	end
+`endif
 endmodule
 
 `default_nettype wire

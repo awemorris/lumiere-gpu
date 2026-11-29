@@ -105,19 +105,36 @@ module atg_su_lda #(
 
 	/* The primitive maps. */
 	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lda0, en_post_lda1, en_post_lda2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			en_post_lda0 <= 16'd0;
+			en_post_lda1 <= 16'd0;
+			en_post_lda2 <= 16'd0;
+		end else begin
+			en_post_lda0 <= 16'hFFFF;
+			en_post_lda1 <= 16'hFFFF;
+			en_post_lda2 <= 16'hFFFF;
+		end
+	end
 	(* dont_touch = "true" *) wire scrub_i = scrub;
 	wire [NWARPS*24-1:0] pmap;
 	wire map_we = pw_we && pw_addr == 12'hFFF;
 	genvar gpm;
 	generate
 		for (gpm = 0; gpm < NWARPS; gpm = gpm + 1) begin : g_pmap_w
-			(* dont_touch = "true" *) wire pm_we_s  = map_we && (pw_warp == gpm[WARP_W-1:0]);
+			wire pm_we_b0 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 0];
+			wire pm_we_b1 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 1];
+			wire pm_we_b2 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 2];
 			reg [23:0] pmap_w_r;
 			always @(posedge clk or posedge rst_p) begin
-				if (rst_p)
+				if (rst_p) begin
 					pmap_w_r <= 24'd0;
-				else if (pm_we_s)
-					pmap_w_r <= pw_data[23:0];
+				end else begin
+					if (pm_we_b0) pmap_w_r[7:0]   <= pw_data[7:0];
+					if (pm_we_b1) pmap_w_r[15:8]  <= pw_data[15:8];
+					if (pm_we_b2) pmap_w_r[23:16] <= pw_data[23:16];
+				end
 			end
 			assign pmap[gpm*24 +: 24] = pmap_w_r;
 		end
@@ -173,43 +190,53 @@ module atg_su_lda #(
 	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
 	assign scrub_busy = sc_on;
-	(* max_fanout = 12 *) reg t_we_r;
-	(* max_fanout = 12 *) reg [AW-1:0] t_wa_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] t_we_c0, t_we_c1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [AW-1:0] t_wa_r0, t_wa_r1;
 	reg sc_last_r;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [15:0] t_wd_lo_r, t_wd_hi_r;
 	wire [31:0] t_wd_r = {t_wd_hi_r, t_wd_lo_r};
+	wire wd_zero_b0 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[0];
+	wire wd_zero_b1 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[1];
+	wire wd_zero_b2 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[2];
+	wire wd_zero_b3 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[3];
+	wire sc_on_st = sc_on && en_post_lda1[5];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			t_we_r <= 1'b0;
-			t_wa_r <= {AW{1'b0}};
+			t_we_c0 <= 4'd0;
+			t_we_c1 <= 4'd0;
+			t_wa_r0 <= {AW{1'b0}};
+			t_wa_r1 <= {AW{1'b0}};
 			sc_last_r <= (DEPTH <= 1);
 			t_wd_lo_r <= 16'd0;
 			t_wd_hi_r <= 16'd0;
 		end else begin
 			if (scrub_we) begin
-				t_we_r <= 1'b1;
-				t_wa_r <= {AW{1'b0}};
+				t_we_c0 <= 4'hF;
+				t_we_c1 <= 4'hF;
+				t_wa_r0 <= {AW{1'b0}};
+				t_wa_r1 <= {AW{1'b0}};
 				sc_last_r <= (DEPTH <= 1);
-			end else if (sc_on) begin
-				t_wa_r <= sc_a_next;
-				if (sc_last_r)
-					t_we_r <= 1'b0;
-				else begin
-					t_we_r <= 1'b1;
+			end else if (sc_on_st) begin
+				t_wa_r0 <= sc_a_next;
+				t_wa_r1 <= sc_a_next;
+				if (sc_last_r) begin
+					t_we_c0 <= 4'd0;
+					t_we_c1 <= 4'd0;
+				end else begin
+					t_we_c0 <= 4'hF;
+					t_we_c1 <= 4'hF;
 					sc_last_r <= ({{(32-AW){1'b0}}, sc_a} == DEPTH - 2);
 				end
 			end else begin
-				t_we_r <= tab_we;
-				t_wa_r <= waddr[AW-1:0];
+				t_we_c0 <= {4{tab_we}};
+				t_we_c1 <= {4{tab_we}};
+				t_wa_r0 <= waddr[AW-1:0];
+				t_wa_r1 <= waddr[AW-1:0];
 			end
-			if (wd_zero_lo)
-				t_wd_lo_r <= 16'd0;
-			else
-				t_wd_lo_r <= pw_data[15:0];
-			if (wd_zero_hi)
-				t_wd_hi_r <= 16'd0;
-			else
-				t_wd_hi_r <= pw_data[31:16];
+			t_wd_lo_r[7:0]  <= wd_zero_b0 ? 8'd0 : pw_data[7:0];
+			t_wd_lo_r[15:8] <= wd_zero_b1 ? 8'd0 : pw_data[15:8];
+			t_wd_hi_r[7:0]  <= wd_zero_b2 ? 8'd0 : pw_data[23:16];
+			t_wd_hi_r[15:8] <= wd_zero_b3 ? 8'd0 : pw_data[31:24];
 		end
 	end
 
@@ -251,15 +278,23 @@ module atg_su_lda #(
 `endif
 	(* max_fanout = 12 *) wire [WARP_W-1:0] c_warp = x_ready_w ? x_warp_ctl : l_warp;
 	(* max_fanout = 12 *) wire [GRP_W-1:0] c_grp = x_ready_w ? x_grp : l_grp;
-	reg [23:0] x_map;
-	integer mi;
-	always @(*) begin
-		x_map = pmap[23:0];
-		for (mi = 1; mi < NWARPS; mi = mi + 1)
-			if (x_warp_map == mi[WARP_W-1:0])
-				x_map = pmap[mi*24 +: 24];
-	end
-	(* max_fanout = 12 *) wire [23:0] c_map = x_ready_w ? x_map : l_map;
+	wire [23:0] c_map;
+	genvar gmn;
+	generate
+		for (gmn = 0; gmn < 6; gmn = gmn + 1) begin : g_cmap_n
+			wire [WARP_W-1:0] x_warp_mn = x_warp_map & {WARP_W{en_post_lda2[gmn]}};
+			wire xr_mn = x_ready_w && en_post_lda2[6 + gmn];
+			reg [3:0] x_map_n;
+			integer min_i;
+			always @(*) begin
+				x_map_n = pmap[gmn*4 +: 4];
+				for (min_i = 1; min_i < NWARPS; min_i = min_i + 1)
+					if (x_warp_mn == min_i[WARP_W-1:0])
+						x_map_n = pmap[min_i*24 + gmn*4 +: 4];
+			end
+			assign c_map[gmn*4 +: 4] = xr_mn ? x_map_n : l_map[gmn*4 +: 4];
+		end
+	endgenerate
 	(* max_fanout = 12 *) wire [8:0] c_imm = x_ready_w ? x_uop[ATG_UOP_IMM +: 9] : l_imm;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -273,8 +308,10 @@ module atg_su_lda #(
 				l_warp <= x_warp_ctl;
 				l_grp <= x_grp;
 				l_imm <= x_uop[ATG_UOP_IMM +: 9];
-				l_map <= x_map;
 			end
+			if (take && en_post_lda2[12]) l_map[7:0]   <= c_map[7:0];
+			if (take && en_post_lda2[13]) l_map[15:8]  <= c_map[15:8];
+			if (take && en_post_lda2[14]) l_map[23:16] <= c_map[23:16];
 			if (NR > 1 && (take || !x_ready_w))
 				ph <= ph_next;
 		end
@@ -293,13 +330,16 @@ module atg_su_lda #(
 	/* The copies: registered read address raddr_r + synchronous BRAM read rq + fabric rq_pipe (Rule 4). */
 	reg [NC*32-1:0] rq;
 	(* dont_touch = "true" *) reg [NC*32-1:0] rq_pipe;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NC-1:0] rq_ok, rq_ok_pipe;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NC-1:0] rq_ok_lo, rq_ok_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rq_ok_p0, rq_ok_p1;
 	genvar q;
 	generate
 	for (q = 0; q < NC; q = q + 1) begin : g_copy
 		reg [31:0] m [0:DEPTH-1];
 		reg [AW-1:0] raddr_r;
 		reg rok_r;
+		wire [3:0] t_we_q = (q == 0) ? t_we_c0 : t_we_c1;
+		wire [AW-1:0] t_wa_q = (q == 0) ? t_wa_r0 : t_wa_r1;
 		wire [31:0] qi = qbase | q;
 `ifdef MUT_LDA_PHASE
 		wire [31:0] qm = ({{(32-GRP_W){1'b0}}, c_grp} * NQ) | q;
@@ -377,19 +417,23 @@ module atg_su_lda #(
 			assign rok_next = rok && {29'd0, prim} < PRIMS;
 		end
 		always @(posedge clk) begin
-			if (t_we_r)
-				m[t_wa_r] <= t_wd_r;
+			if (t_we_q[0]) m[t_wa_q][7:0]   <= t_wd_r[7:0];
+			if (t_we_q[1]) m[t_wa_q][15:8]  <= t_wd_r[15:8];
+			if (t_we_q[2]) m[t_wa_q][23:16] <= t_wd_r[23:16];
+			if (t_we_q[3]) m[t_wa_q][31:24] <= t_wd_r[31:24];
 			rq[32 * q +: 32] <= m[raddr_r];
 		end
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
 				raddr_r <= {AW{1'b0}};
 				rok_r <= 1'b0;
-				rq_ok[q] <= 1'b0;
+				rq_ok_lo[q] <= 1'b0;
+				rq_ok_hi[q] <= 1'b0;
 			end else begin
 				raddr_r <= raddr_next;
 				rok_r <= rok_next;
-				rq_ok[q] <= rok_r;
+				rq_ok_lo[q] <= rok_r;
+				rq_ok_hi[q] <= rok_r;
 			end
 		end
 		wire unused_q = &{1'b0, qi, raddr};
@@ -401,10 +445,17 @@ module atg_su_lda #(
 	end
 
 	always @(posedge clk or posedge rst_p) begin
-		if (rst_p)
-			rq_ok_pipe <= {NC{1'b0}};
-		else
-			rq_ok_pipe <= rq_ok;
+		if (rst_p) begin
+			rq_ok_p0 <= 16'd0;
+			rq_ok_p1 <= 16'd0;
+		end else begin
+			rq_ok_p0[7:0]  <= {8{rq_ok_lo[0]}};
+			rq_ok_p0[15:8] <= {8{rq_ok_hi[0]}};
+			if (NC > 1) begin
+				rq_ok_p1[7:0]  <= {8{rq_ok_lo[1]}};
+				rq_ok_p1[15:8] <= {8{rq_ok_hi[1]}};
+			end
+		end
 	end
 
 	/* The reads of a group gathered: read cycle p's data is in rq_pipe 3 cycles after ph. */
@@ -425,11 +476,10 @@ module atg_su_lda #(
 	genvar c, gs;
 	generate
 	for (c = 0; c < NC; c = c + 1) begin : g_last
-		(* dont_touch = "true" *) wire [7:0] rq_ok_sl;
 		wire [127:0] rq_rep = {4{rq_pipe[32 * c +: 32]}};
-		for (gs = 0; gs < 8; gs = gs + 1) begin : g_last_sl
-			assign rq_ok_sl[gs] = rq_ok_pipe[c];
-			assign y[128 * ((NR - 1) * NC + c) + gs * 16 +: 16] = rq_ok_sl[gs] ? rq_rep[gs * 16 +: 16] : 16'd0;
+		for (gs = 0; gs < 16; gs = gs + 1) begin : g_last_sl
+			wire rq_ok_b = (c == 0) ? rq_ok_p0[gs] : rq_ok_p1[gs];
+			assign y[128 * ((NR - 1) * NC + c) + gs * 8 +: 8] = rq_ok_b ? rq_rep[gs * 8 +: 8] : 8'd0;
 		end
 	end
 	if (NR > 1) begin : g_buf
@@ -440,14 +490,14 @@ module atg_su_lda #(
 			localparam [PW-1:0] PV = p;
 			for (c = 0; c < NC; c = c + 1) begin : g_c
 				wire [127:0] rq_rep_b = {4{rq_pipe[32 * c +: 32]}};
-				for (gs = 0; gs < 8; gs = gs + 1) begin : g_ybuf_sl
-					(* dont_touch = "true" *) wire ybuf_we_s = (rph == PV);
-					(* dont_touch = "true" *) wire ybuf_ok_s = rq_ok_pipe[c];
-					(* shreg_extract = "no" *) reg [15:0] ybuf_sl_r;
+				for (gs = 0; gs < 16; gs = gs + 1) begin : g_ybuf_sl
+					wire ybuf_we_s = (rph == PV) && en_post_lda1[gs];
+					wire ybuf_ok_s = (c == 0) ? rq_ok_p0[gs] : rq_ok_p1[gs];
+					(* shreg_extract = "no" *) reg [7:0] ybuf_sl_r;
 					always @(posedge clk)
 						if (ybuf_we_s)
-							ybuf_sl_r <= ybuf_ok_s ? rq_rep_b[gs * 16 +: 16] : 16'd0;
-					assign ybuf[128 * (p * NC + c) + gs * 16 +: 16] = ybuf_sl_r;
+							ybuf_sl_r <= ybuf_ok_s ? rq_rep_b[gs * 8 +: 8] : 8'd0;
+					assign ybuf[128 * (p * NC + c) + gs * 8 +: 8] = ybuf_sl_r;
 				end
 			end
 		end
@@ -458,19 +508,32 @@ module atg_su_lda #(
 	endgenerate
 
 	/* SHORT_LAT stages of the group's control; stage 0 is registered from x_*. */
+	localparam integer N_PVS = (DW / 8 + 7) / 8;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [SHORT_LAT-1:0] pipe_v;
 	(* shreg_extract = "no", keep = "true" *) reg [7:0] pipe_v_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_PVS-1:0] pipe_v_s;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [DW/8-1:0] pv_sl_r;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [EW-2:0] pipe_d [0:SHORT_LAT-1];
-	integer k;
+	integer k, kpvs;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			pipe_v <= {SHORT_LAT{1'b0}};
 			pipe_v_rep <= 8'd0;
+			pipe_v_s <= {N_PVS{1'b0}};
+			pv_sl_r <= {(DW/8){1'b0}};
 		end else begin
 			pipe_v[0] <= take;
 			for (k = 1; k < SHORT_LAT; k = k + 1)
 				pipe_v[k] <= pipe_v[k-1];
 			pipe_v_rep <= (SHORT_LAT > 1) ? {8{pipe_v[SHORT_LAT-2]}} : {8{take}};
+			if (SHORT_LAT > 3)
+				pipe_v_s <= {N_PVS{pipe_v[SHORT_LAT-4]}};
+			else if (SHORT_LAT > 2)
+				pipe_v_s <= {N_PVS{pipe_v[SHORT_LAT-3]}};
+			else
+				pipe_v_s <= {N_PVS{take}};
+			for (kpvs = 0; kpvs < DW / 8; kpvs = kpvs + 1)
+				pv_sl_r[kpvs] <= pipe_v_s[kpvs / 8];
 		end
 	end
 	always @(posedge clk) begin
@@ -485,28 +548,21 @@ module atg_su_lda #(
 	if (LD > 0) begin : g_dp
 		wire [DW-1:0] dp_out;
 		genvar gdps;
-		for (gdps = 0; gdps < DW / 16; gdps = gdps + 1) begin : g_dp_sl
-			wire pv_sl;
-`ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dpv (.I0(pipe_v[SHORT_LAT-2]), .O(pv_sl));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign pv_sl = pipe_v[SHORT_LAT-2];
-`else
-			assign pv_sl = pipe_v[SHORT_LAT-2];
-`endif
-			(* shreg_extract = "no" *) reg [15:0] dp_sl [0:LD-1];
+		for (gdps = 0; gdps < DW / 8; gdps = gdps + 1) begin : g_dp_sl
+			wire pv_sl = pv_sl_r[gdps];
+			(* shreg_extract = "no" *) reg [7:0] dp_sl [0:LD-1];
 			integer kd;
 			always @(posedge clk) begin
 				if (LD == 1) begin
-					dp_sl[0] <= pv_sl ? y[gdps*16 +: 16] : 16'd0;
+					dp_sl[0] <= pv_sl ? y[gdps*8 +: 8] : 8'd0;
 				end else begin
-					dp_sl[0] <= y[gdps*16 +: 16];
+					dp_sl[0] <= y[gdps*8 +: 8];
 					for (kd = 1; kd < LD - 1; kd = kd + 1)
 						dp_sl[kd] <= dp_sl[kd-1];
-					dp_sl[LD-1] <= pv_sl ? dp_sl[LD-2] : 16'd0;
+					dp_sl[LD-1] <= pv_sl ? dp_sl[LD-2] : 8'd0;
 				end
 			end
-			assign dp_out[gdps*16 +: 16] = dp_sl[LD-1];
+			assign dp_out[gdps*8 +: 8] = dp_sl[LD-1];
 		end
 		assign y_final = dp_out;
 	end else begin : g_nodp

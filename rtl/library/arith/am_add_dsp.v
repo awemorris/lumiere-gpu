@@ -41,6 +41,8 @@ module am_add_dsp #(
 	/* synthesis syn_resources = "dsp" */
 	wire [W:0] sum = {1'b0, a} + {1'b0, b} + {{W{1'b0}}, ci};
 	assign {co, s} = sum;
+`elsif SYNTH_ASIC
+	am_add #(.W(W)) u_add_asic (.a(a), .b(b), .ci(ci), .s(s), .co(co));
 `else
 	assign {co, s} = {1'b0, a} + {1'b0, b} + {{W{1'b0}}, ci};
 `endif

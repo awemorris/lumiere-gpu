@@ -602,6 +602,116 @@ module atg_cp #(
 	assign open_ring = s_open;
 	assign open_state = s_open;
 	assign open_out = s_open;
+`elsif SYNTH_ASIC
+	wire [1:0] blt_err_b = {2{blt_error}};
+	wire [1:0] cpu_fault_b = {2{cpu_fault}};
+	wire [2:0] rsp_err_b = {3{s_i_rsp_error}};
+	wire [1:0] x_fault_b0 = {2{x_fault[0]}};
+	wire [1:0] x_fault_b1 = {2{x_fault[1]}};
+	wire [1:0] fw_act_b = {2{fw_active}};
+	wire [1:0] ring_fault_b = {2{s_ring_fault}};
+	wire [1:0] seq_fault_b = {2{s_seq_fault}};
+	wire [1:0] fence_fault_b;
+	wire mc_flush_state = s_mc_flush_rep[0];
+	wire open_ring = s_open;
+	wire open_state = s_open;
+	wire open_out = s_open;
+	(* keep = "true" *) reg hcr_we_ctl, hcr_we_fence, hcr_we_dbg, hcr_we_disp, hcr_we_irq;
+	wire hcr_we_ring = s_hcr_we;
+	wire [9:0] s_hcr_ridx_ctl, s_hcr_ridx_ring, s_hcr_ridx_fence, s_hcr_ridx_irq, s_hcr_ridx_dbg, s_hcr_ridx_disp;
+	wire [29:0] s_hcr_ridx_ctl_rep, s_hcr_ridx_fence_rep;
+	wire [59:0] s_hcr_ridx_ring_rep;
+	wire [9:0] hcr_ridx_ctl = s_hcr_ridx_ctl;
+	wire [9:0] hcr_ridx_ring = s_hcr_ridx_ring;
+	wire [9:0] hcr_ridx_fence = s_hcr_ridx_fence;
+	wire [9:0] hcr_ridx_dbg = s_hcr_ridx_dbg;
+	wire [9:0] hcr_ridx_disp = s_hcr_ridx_disp;
+	wire [9:0] hcr_ridx_irq = s_hcr_ridx_irq;
+	(* keep = "true" *) reg [9:0] hcr_widx_ctl, hcr_widx_fence, hcr_widx_dbg, hcr_widx_disp, hcr_widx_irq;
+	wire [9:0] hcr_widx_ring = s_hcr_widx;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] hcr_wstrb_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] hcr_wstrb_fence, hcr_wstrb_dbg, hcr_wstrb_irq, hcr_wstrb_disp;
+	wire [31:0] hcr_wmask_ctl   = {
+		{2{hcr_wstrb_ctl[15]}}, {2{hcr_wstrb_ctl[14]}}, {2{hcr_wstrb_ctl[13]}}, {2{hcr_wstrb_ctl[12]}},
+		{2{hcr_wstrb_ctl[11]}}, {2{hcr_wstrb_ctl[10]}}, {2{hcr_wstrb_ctl[9]}},  {2{hcr_wstrb_ctl[8]}},
+		{2{hcr_wstrb_ctl[7]}},  {2{hcr_wstrb_ctl[6]}},  {2{hcr_wstrb_ctl[5]}},  {2{hcr_wstrb_ctl[4]}},
+		{2{hcr_wstrb_ctl[3]}},  {2{hcr_wstrb_ctl[2]}},  {2{hcr_wstrb_ctl[1]}},  {2{hcr_wstrb_ctl[0]}}
+	};
+	wire [31:0] hcr_wmask_fence = {{4{hcr_wstrb_fence[7]}}, {4{hcr_wstrb_fence[6]}}, {4{hcr_wstrb_fence[5]}}, {4{hcr_wstrb_fence[4]}}, {4{hcr_wstrb_fence[3]}}, {4{hcr_wstrb_fence[2]}}, {4{hcr_wstrb_fence[1]}}, {4{hcr_wstrb_fence[0]}}};
+	wire [31:0] hcr_wmask_dbg   = {{4{hcr_wstrb_dbg[7]}},   {4{hcr_wstrb_dbg[6]}},   {4{hcr_wstrb_dbg[5]}},   {4{hcr_wstrb_dbg[4]}},   {4{hcr_wstrb_dbg[3]}},   {4{hcr_wstrb_dbg[2]}},   {4{hcr_wstrb_dbg[1]}},   {4{hcr_wstrb_dbg[0]}}};
+	wire [31:0] hcr_wmask_irq   = {{4{hcr_wstrb_irq[7]}},   {4{hcr_wstrb_irq[6]}},   {4{hcr_wstrb_irq[5]}},   {4{hcr_wstrb_irq[4]}},   {4{hcr_wstrb_irq[3]}},   {4{hcr_wstrb_irq[2]}},   {4{hcr_wstrb_irq[1]}},   {4{hcr_wstrb_irq[0]}}};
+	wire [31:0] hcr_wmask_disp  = {{4{hcr_wstrb_disp[7]}},  {4{hcr_wstrb_disp[6]}},  {4{hcr_wstrb_disp[5]}},  {4{hcr_wstrb_disp[4]}},  {4{hcr_wstrb_disp[3]}},  {4{hcr_wstrb_disp[2]}},  {4{hcr_wstrb_disp[1]}},  {4{hcr_wstrb_disp[0]}}};
+	wire [31:0] hcr_wmask_ring  = s_hcr_wmask;
+	wire [31:0] reg_wdata_regs  = reg_wdata;
+	wire [31:0] reg_wdata_ring  = s_hcr_wdata;
+	(* keep = "true" *) reg [31:0] reg_wdata_ctl, reg_wdata_fence, reg_wdata_dbg, reg_wdata_irq, reg_wdata_state, reg_wdata_disp;
+	wire [3:0] reg_wstrb_regs   = reg_wstrb;
+	wire [16:0] reg_waddr_regs  = reg_waddr;
+	(* keep = "true" *) reg alias_we_state;
+	(* keep = "true" *) reg [9:0] alias_idx_state;
+	wire [7:0] reg_wstrb_rep2 = {
+		reg_wstrb[3], reg_wstrb[3],
+		reg_wstrb[2], reg_wstrb[2],
+		reg_wstrb[1], reg_wstrb[1],
+		reg_wstrb[0], reg_wstrb[0]
+	};
+	wire [15:0] reg_wstrb_rep4 = {
+		{4{reg_wstrb[3]}},
+		{4{reg_wstrb[2]}},
+		{4{reg_wstrb[1]}},
+		{4{reg_wstrb[0]}}
+	};
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			hcr_we_ctl      <= 1'b0;
+			hcr_we_fence    <= 1'b0;
+			hcr_we_dbg      <= 1'b0;
+			hcr_we_disp     <= 1'b0;
+			hcr_we_irq      <= 1'b0;
+			hcr_widx_ctl    <= 10'd0;
+			hcr_widx_fence  <= 10'd0;
+			hcr_widx_dbg    <= 10'd0;
+			hcr_widx_disp   <= 10'd0;
+			hcr_widx_irq    <= 10'd0;
+			hcr_wstrb_ctl   <= 16'd0;
+			hcr_wstrb_fence <= 8'd0;
+			hcr_wstrb_dbg   <= 8'd0;
+			hcr_wstrb_irq   <= 8'd0;
+			hcr_wstrb_disp  <= 8'd0;
+			reg_wdata_ctl   <= 32'd0;
+			reg_wdata_fence <= 32'd0;
+			reg_wdata_dbg   <= 32'd0;
+			reg_wdata_irq   <= 32'd0;
+			reg_wdata_state <= 32'd0;
+			reg_wdata_disp  <= 32'd0;
+			alias_we_state  <= 1'b0;
+			alias_idx_state <= 10'd0;
+		end else begin
+			hcr_we_ctl      <= s_hcr_we && (s_hcr_widx[9:6] == 4'd0);
+			hcr_we_fence    <= s_hcr_we && (s_hcr_widx == 10'd28);
+			hcr_we_dbg      <= s_hcr_we;
+			hcr_we_disp     <= s_hcr_we;
+			hcr_we_irq      <= s_hcr_we;
+			hcr_widx_ctl    <= s_hcr_widx;
+			hcr_widx_fence  <= (s_hcr_widx == 10'd28) ? 10'd28 : 10'd0;
+			hcr_widx_dbg    <= s_hcr_widx;
+			hcr_widx_disp   <= s_hcr_widx;
+			hcr_widx_irq    <= s_hcr_widx;
+			hcr_wstrb_ctl   <= reg_wstrb_rep4;
+			hcr_wstrb_fence <= reg_wstrb_rep2;
+			hcr_wstrb_dbg   <= reg_wstrb_rep2;
+			hcr_wstrb_irq   <= reg_wstrb_rep2;
+			hcr_wstrb_disp  <= reg_wstrb_rep2;
+			reg_wdata_ctl   <= s_hcr_wdata;
+			reg_wdata_fence <= s_hcr_wdata;
+			reg_wdata_dbg   <= s_hcr_wdata;
+			reg_wdata_irq   <= s_hcr_wdata;
+			reg_wdata_state <= s_hcr_wdata;
+			reg_wdata_disp  <= s_hcr_wdata;
+			alias_we_state  <= s_alias_we;
+			alias_idx_state <= s_alias_idx;
+		end
+	end
 `else
 	wire [1:0] blt_err_b = {2{blt_error}};
 	wire [1:0] cpu_fault_b = {2{cpu_fault}};
@@ -883,6 +993,37 @@ module atg_cp #(
 			end
 		end
 	end
+`elsif SYNTH_ASIC
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] caps_fw_stall_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg caps_fw_stall_ridx_lo, caps_fw_stall_ridx_hi;
+	reg [8:0] s_caps_r_idx_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			caps_index <= 9'd0;
+			caps_data <= 32'd0;
+			caps_fw_stall <= 1'b0;
+			caps_fw_stall_ridx_lo <= 1'b0;
+			caps_fw_stall_ridx_hi <= 1'b0;
+			caps_fw_stall_b <= 3'd0;
+			s_caps_r_idx_r <= 9'd0;
+		end else begin
+			caps_fw_stall <= 1'b0;
+			caps_fw_stall_ridx_lo <= 1'b0;
+			caps_fw_stall_ridx_hi <= 1'b0;
+			caps_fw_stall_b <= 3'd0;
+			if (sb_we && (sb_idx == 6'h34)) begin
+				caps_index <= sb_wdata[8:0];
+				caps_fw_stall <= 1'b1;
+				caps_fw_stall_ridx_lo <= 1'b1;
+				caps_fw_stall_ridx_hi <= 1'b1;
+				caps_fw_stall_b <= 3'h7;
+			end
+			s_caps_r_idx_r <= s_seq_caps_r_idx;
+			if (caps_fw_stall_b[0]) caps_data[10:0]  <= s_caps_r_data[10:0];
+			if (caps_fw_stall_b[1]) caps_data[21:11] <= s_caps_r_data[21:11];
+			if (caps_fw_stall_b[2]) caps_data[31:22] <= s_caps_r_data[31:22];
+		end
+	end
 `else
 	reg [8:0] s_caps_r_idx_r;
 	always @(posedge clk or negedge rst_n) begin
@@ -931,6 +1072,11 @@ module atg_cp #(
 			);
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	wire [8:0] s_caps_r_idx = {
+		caps_fw_stall_ridx_hi ? caps_index[8:5] : s_caps_r_idx_r[8:5],
+		caps_fw_stall_ridx_lo ? caps_index[4:0] : s_caps_r_idx_r[4:0]
+	};
 `else
 	wire [8:0] s_caps_r_idx = s_caps_r_idx_r;
 `endif
@@ -1098,6 +1244,12 @@ module atg_cp #(
 		.hcr_ridx_ctl(s_hcr_ridx_ctl), .hcr_ridx_ring(s_hcr_ridx_ring),
 `elsif SYNTH_KINTEX_ULTRASCALE
 		.hcr_ridx_ctl(s_hcr_ridx_ctl), .hcr_ridx_ring(s_hcr_ridx_ring),
+`elsif SYNTH_ASIC
+		.hcr_ridx_ctl(s_hcr_ridx_ctl), .hcr_ridx_ctl_rep(s_hcr_ridx_ctl_rep),
+		.hcr_ridx_ring(s_hcr_ridx_ring), .hcr_ridx_ring_rep(s_hcr_ridx_ring_rep),
+		.hcr_ridx_fence(s_hcr_ridx_fence), .hcr_ridx_fence_rep(s_hcr_ridx_fence_rep),
+		.hcr_ridx_irq(s_hcr_ridx_irq),
+		.hcr_ridx_dbg(s_hcr_ridx_dbg), .hcr_ridx_disp(s_hcr_ridx_disp),
 `endif
 		.alias_we(s_alias_we), .alias_idx(s_alias_idx), .alias_ridx(s_alias_ridx),
 		.ctl_rdata(s_ctl_rdata), .irq_rdata(s_irq_rdata), .ring_rdata(s_ring_rdata),
@@ -1111,6 +1263,7 @@ module atg_cp #(
 	/* Control: state machine, RESET order, watchdog, faults. */
 	wire s_run, s_halt, s_step, s_open, s_quiesce, s_mc_flush, s_ctrl_irq_global;
 	wire [3:0] s_mc_flush_rep;
+	wire [2:0] s_mc_flush_state_rep;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire s_core_rst_n;
 `else
@@ -1126,6 +1279,17 @@ module atg_cp #(
 	wire s_lock_fault;
 	wire s_dbg_done, s_dbg_busy;
 	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
+	wire [6:0] s_ring_fault_rep, s_seq_fault_rep, s_fence_fault_rep;
+	wire [62:0] s_src_fault_rep;
+	genvar g_sfr;
+	generate
+		for (g_sfr = 0; g_sfr < 7; g_sfr = g_sfr + 1) begin : g_sf_rep_pack
+			assign s_src_fault_rep[g_sfr*9 +: 9] = {
+				s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0],
+				s_fence_fault_rep[g_sfr], s_lock_fault, s_seq_fault_rep[g_sfr], s_ring_fault_rep[g_sfr]
+			};
+		end
+	endgenerate
 	assign fence_fault_b = {2{s_fence_fault}};
 	wire [3:0] s_ring_fault_kind, s_seq_fault_kind, s_fence_fault_kind, s_disp_fault_kind;
 	wire [31:0] s_ring_fault_addr, s_seq_fault_addr, s_fence_fault_addr, s_disp_fault_addr;
@@ -1200,11 +1364,24 @@ module atg_cp #(
 		.C_SU(C_SU),
 		.HAS_PROT(HAS_PROT),
 		.HAS_HW_WALKER(HAS_HW_WALKER),
-		.VA_BITS(VA_BITS)
+		.VA_BITS(VA_BITS),
+`ifdef SYNTH_ASIC
+		.HAS_HCR_REP(1),
+		.HAS_SF_REP(1)
+`else
+		.HAS_HCR_REP(0),
+		.HAS_SF_REP(0)
+`endif
 	) u_ctl (
 		.clk(clk), .rst_n(rst_n),
 		.hcr_we(hcr_we_ctl), .hcr_widx(hcr_widx_ctl), .hcr_wdata(reg_wdata_ctl),
-		.hcr_wmask(hcr_wmask_ctl), .hcr_ridx(hcr_ridx_ctl), .hcr_rdata(s_ctl_rdata),
+		.hcr_wmask(hcr_wmask_ctl), .hcr_ridx(hcr_ridx_ctl),
+`ifdef SYNTH_ASIC
+		.hcr_ridx_rep(s_hcr_ridx_ctl_rep),
+`else
+		.hcr_ridx_rep(30'd0),
+`endif
+		.hcr_rdata(s_ctl_rdata),
 		.mc_idle(mc_idle), .mem_ready(mem_ready),
 		.busy_in({busy_ext[7:2], blt_busy, cp_busy0_ctl}),
 		.ring_empty(s_ring_empty), .ring_busy(ring_busy_ctl), .cmd_active(s_cmd_active || v_valid),
@@ -1221,6 +1398,11 @@ module atg_cp #(
 		.wdt_tag(wdt_tag),
 		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0], fence_fault_b[0],
 			s_lock_fault, seq_fault_b[0], ring_fault_b[0]}),
+`ifdef SYNTH_ASIC
+		.src_fault_rep(s_src_fault_rep),
+`else
+		.src_fault_rep(63'd0),
+`endif
 		.src_kind({s_disp_fault_kind, x_fault_kind[7:4], blt_error_kind, GHCI_FAULT_KIND_INVALID_OP,
 			su_fault_kind, s_fence_fault_kind, GHCI_FAULT_KIND_LOCKED_REG, s_seq_fault_kind,
 			s_ring_fault_kind}),
@@ -1229,9 +1411,9 @@ module atg_cp #(
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], s_seq_fault_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, s_seq_fault_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
-		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep),
+		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep), .mc_flush_state_rep(s_mc_flush_state_rep),
 		.core_rst_n(s_core_rst_n), .open(s_open), .cp_state(s_cp_state), .lc_state(s_lc_state),
-		.lc_halting_o(lc_halting), .lc_halted_o(lc_halted), .lc_abort_o(s_seq_abort),
+		.lc_halting_o(lc_halting), .lc_halted_o(lc_halted), .lc_abort_o(s_seq_abort), .lc_abort_seq_o(s_seq_abort_seq),
 		.host_kick(s_host_kick), .step(s_step),
 		.ev_halted(s_ev_halted), .ev_fault(s_ev_fault), .ev_wdt(s_ev_wdt),
 		.fault_session_clear(fault_session_clear), .fault_session_tag(fault_session_tag),
@@ -1247,18 +1429,35 @@ module atg_cp #(
 
 	/* The state register file. */
 	wire s_uop_we;
+	wire [11:0] s_uop_we_state_rep;
 	wire [9:0] s_uop_idx;
 	wire [31:0] s_uop_wdata;
 
-	atg_cp_state u_state (
+	atg_cp_state #(
+`ifdef SYNTH_ASIC
+		.HAS_WE_REP(1),
+		.HAS_REPLAY_REP(1)
+`else
+		.HAS_WE_REP(0),
+		.HAS_REPLAY_REP(0)
+`endif
+	) u_state (
 		.clk(clk), .rst_n(rst_n),
 		.alias_we(alias_we_state), .alias_idx(alias_idx_state), .alias_wdata(reg_wdata_state),
 		.alias_ridx(s_alias_ridx), .alias_rdata(s_state_rdata),
-		.uop_we(s_uop_we && s_uop_idx[9:8] != 2'b11), .uop_idx(s_uop_idx),
+`ifdef SYNTH_ASIC
+		.uop_we(s_uop_we && s_uop_idx[9:8] != 2'b11), .uop_we_rep(s_uop_we_state_rep), .uop_idx(s_uop_idx),
+`else
+		.uop_we(s_uop_we && s_uop_idx[9:8] != 2'b11), .uop_we_rep(12'd0), .uop_idx(s_uop_idx),
+`endif
 		.uop_wdata(s_uop_wdata), .open(open_state), .blt_busy(blt_busy), .lock_fault(s_lock_fault),
 		.st_we(s_st_we), .st_idx(s_st_idx), .st_wdata(s_st_wdata),
 		.cpu_ridx(cpu_st_ridx), .cpu_rdata(cpu_st_rdata),
-		.replay(mc_flush_state), .replay_busy(s_replay_busy)
+`ifdef SYNTH_ASIC
+		.replay(mc_flush_state), .replay_rep(s_mc_flush_state_rep), .replay_busy(s_replay_busy)
+`else
+		.replay(mc_flush_state), .replay_rep(3'd0), .replay_busy(s_replay_busy)
+`endif
 	);
 
 	/* The CP's memory users behind MC client 0: ring, fence, dbg, the records (DISP2). */
@@ -1517,6 +1716,214 @@ module atg_cp #(
 	assign s_i_rsp_tag = {2'b00, rsp_tag[5:0]};
 	assign s_i_rsp_rdata = rsp_rdata;
 	assign s_i_rsp_error = rsp_error;
+`elsif SYNTH_ASIC
+	localparam integer AMB_PW = 1 + SLA_W + LINE_BYTES + SLB + 8;
+	localparam integer AMB_SL_W = 6;
+	localparam integer AMB_NSL = (AMB_PW + AMB_SL_W - 1) / AMB_SL_W;
+	localparam integer AMB_GRP_SZ = 2;
+	localparam integer AMB_NGRP = (AMB_NSL + AMB_GRP_SZ - 1) / AMB_GRP_SZ;
+	localparam integer AMB_TOP_SZ = 4;
+	localparam integer AMB_NTOP = (AMB_NGRP + AMB_TOP_SZ - 1) / AMB_TOP_SZ;
+
+	wire [4*AMB_PW-1:0] amb_in_d;
+	genvar gm_a;
+	generate
+		for (gm_a = 0; gm_a < 4; gm_a = gm_a + 1) begin : g_amb_pack
+			localparam [1:0] GM_A_ID = gm_a;
+			assign amb_in_d[gm_a*AMB_PW +: AMB_PW] = {
+				s_i_req_write[gm_a],
+				s_i_req_line[gm_a*SLA_W +: SLA_W],
+				s_i_req_be[gm_a*LINE_BYTES +: LINE_BYTES],
+				s_i_req_wdata[gm_a*SLB +: SLB],
+				GM_A_ID,
+				s_i_req_tag[gm_a*8 +: 6]
+			};
+		end
+	endgenerate
+	wire unused_amb_tag = &{1'b0,
+		s_i_req_tag[7:6], s_i_req_tag[15:14], s_i_req_tag[23:22], s_i_req_tag[31:30]};
+
+	wire amb_any = |s_i_req_valid;
+	wire [1:0] amb_pick = {
+		!s_i_req_valid[0] && !s_i_req_valid[1] && (s_i_req_valid[2] || s_i_req_valid[3]),
+		(!s_i_req_valid[0] && s_i_req_valid[1]) ||
+			(!s_i_req_valid[0] && !s_i_req_valid[1] && !s_i_req_valid[2] && s_i_req_valid[3])
+	};
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg amb_lock_c, amb_lk0_c, amb_lk1_c;
+	(* keep = "true", equivalent_register_removal = "no" *) reg amb_out_v_c, amb_skid_v_c, amb_in_rdy_c;
+	wire amb_c_inv = amb_lock_c || amb_any;
+	wire [1:0] amb_c_k = amb_lock_c ? {amb_lk1_c, amb_lk0_c} : amb_pick;
+	wire amb_c_skid_rdy = req_ready && amb_skid_v_c;
+	wire amb_c_pass_ok  = req_ready || !amb_out_v_c;
+	wire amb_c_in_rdy   = amb_c_inv && amb_in_rdy_c;
+	wire amb_c_set_skid = !amb_skid_v_c && !amb_c_pass_ok && amb_c_in_rdy;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			amb_lock_c   <= 1'b0;
+			amb_lk0_c    <= 1'b0;
+			amb_lk1_c    <= 1'b0;
+			amb_out_v_c  <= 1'b0;
+			amb_skid_v_c <= 1'b0;
+			amb_in_rdy_c <= 1'b1;
+		end else begin
+			amb_lock_c <= amb_c_inv && !amb_in_rdy_c;
+			amb_lk0_c  <= amb_c_k[0];
+			amb_lk1_c  <= amb_c_k[1];
+			if (amb_c_skid_rdy) begin
+				amb_out_v_c  <= 1'b1;
+				amb_skid_v_c <= 1'b0;
+				amb_in_rdy_c <= 1'b1;
+			end else if (!amb_skid_v_c && amb_c_pass_ok) begin
+				amb_out_v_c  <= amb_c_in_rdy;
+			end else if (amb_c_set_skid) begin
+				amb_skid_v_c <= 1'b1;
+				amb_in_rdy_c <= 1'b0;
+			end
+		end
+	end
+
+	assign req_valid = amb_out_v_c;
+	genvar gm_r;
+	generate
+		for (gm_r = 0; gm_r < 4; gm_r = gm_r + 1) begin : g_amb_rdy
+			localparam [1:0] GM_R_ID = gm_r;
+			assign s_i_req_ready[gm_r] = amb_c_in_rdy && (amb_c_k == GM_R_ID);
+		end
+	endgenerate
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [AMB_NTOP-1:0] amb_lock_t, amb_lk0_t, amb_lk1_t;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [AMB_NTOP-1:0] amb_out_v_t, amb_skid_v_t, amb_in_rdy_t;
+	wire [AMB_NTOP-1:0] amb_t_inv, amb_t_k0, amb_t_k1;
+	wire [AMB_NTOP-1:0] amb_t_skid_rdy, amb_t_pass_ok, amb_t_in_rdy, amb_t_set_skid, amb_t_next_lock;
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [AMB_NGRP-1:0] amb_out_v_g, amb_skid_v_g, amb_in_rdy_g;
+	wire [AMB_NGRP-1:0] amb_g_skid_rdy, amb_g_pass_ok, amb_g_in_rdy, amb_g_set_skid;
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [AMB_NSL-1:0] amb_lock_sl, amb_lk0_sl, amb_lk1_sl, amb_skid_v_sl;
+	reg [AMB_PW-1:0] amb_out_d_r, amb_skid_d_r;
+
+	genvar gt_a, gg_a, gs_a;
+	generate
+		for (gt_a = 0; gt_a < AMB_NTOP; gt_a = gt_a + 1) begin : g_amb_top
+			assign amb_t_inv[gt_a]       = amb_lock_t[gt_a] || amb_any;
+			assign amb_t_k0[gt_a]        = amb_lock_t[gt_a] ? amb_lk0_t[gt_a] : amb_pick[0];
+			assign amb_t_k1[gt_a]        = amb_lock_t[gt_a] ? amb_lk1_t[gt_a] : amb_pick[1];
+			assign amb_t_skid_rdy[gt_a]  = req_ready && amb_skid_v_t[gt_a];
+			assign amb_t_pass_ok[gt_a]   = req_ready || !amb_out_v_t[gt_a];
+			assign amb_t_in_rdy[gt_a]    = amb_t_inv[gt_a] && amb_in_rdy_t[gt_a];
+			assign amb_t_set_skid[gt_a]  = !amb_skid_v_t[gt_a] && !amb_t_pass_ok[gt_a] && amb_t_in_rdy[gt_a];
+			assign amb_t_next_lock[gt_a] = amb_t_inv[gt_a] && !amb_in_rdy_t[gt_a];
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					amb_lock_t[gt_a]   <= 1'b0;
+					amb_lk0_t[gt_a]    <= 1'b0;
+					amb_lk1_t[gt_a]    <= 1'b0;
+					amb_out_v_t[gt_a]  <= 1'b0;
+					amb_skid_v_t[gt_a] <= 1'b0;
+					amb_in_rdy_t[gt_a] <= 1'b1;
+				end else begin
+					amb_lock_t[gt_a] <= amb_t_next_lock[gt_a];
+					amb_lk0_t[gt_a]  <= amb_t_k0[gt_a];
+					amb_lk1_t[gt_a]  <= amb_t_k1[gt_a];
+					if (amb_t_skid_rdy[gt_a]) begin
+						amb_out_v_t[gt_a]  <= 1'b1;
+						amb_skid_v_t[gt_a] <= 1'b0;
+						amb_in_rdy_t[gt_a] <= 1'b1;
+					end else if (!amb_skid_v_t[gt_a] && amb_t_pass_ok[gt_a]) begin
+						amb_out_v_t[gt_a]  <= amb_t_in_rdy[gt_a];
+					end else if (amb_t_set_skid[gt_a]) begin
+						amb_skid_v_t[gt_a] <= 1'b1;
+						amb_in_rdy_t[gt_a] <= 1'b0;
+					end
+				end
+			end
+		end
+
+		for (gg_a = 0; gg_a < AMB_NGRP; gg_a = gg_a + 1) begin : g_amb_grp
+			localparam integer GT = gg_a / AMB_TOP_SZ;
+			assign amb_g_skid_rdy[gg_a] = amb_t_skid_rdy[GT] && amb_skid_v_g[gg_a];
+			assign amb_g_pass_ok[gg_a]  = amb_t_pass_ok[GT] || !amb_out_v_g[gg_a];
+			assign amb_g_in_rdy[gg_a]   = amb_t_in_rdy[GT] && amb_in_rdy_g[gg_a];
+			assign amb_g_set_skid[gg_a] = !amb_skid_v_g[gg_a] && !amb_g_pass_ok[gg_a] && amb_g_in_rdy[gg_a];
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					amb_out_v_g[gg_a]  <= 1'b0;
+					amb_skid_v_g[gg_a] <= 1'b0;
+					amb_in_rdy_g[gg_a] <= 1'b1;
+				end else begin
+					if (amb_g_skid_rdy[gg_a]) begin
+						amb_out_v_g[gg_a]  <= 1'b1;
+						amb_skid_v_g[gg_a] <= 1'b0;
+						amb_in_rdy_g[gg_a] <= 1'b1;
+					end else if (!amb_skid_v_g[gg_a] && amb_g_pass_ok[gg_a]) begin
+						amb_out_v_g[gg_a]  <= amb_g_in_rdy[gg_a];
+					end else if (amb_g_set_skid[gg_a]) begin
+						amb_skid_v_g[gg_a] <= 1'b1;
+						amb_in_rdy_g[gg_a] <= 1'b0;
+					end
+				end
+			end
+		end
+
+		for (gs_a = 0; gs_a < AMB_NSL; gs_a = gs_a + 1) begin : g_amb_sl
+			localparam integer GG = gs_a / AMB_GRP_SZ;
+			localparam integer GT = GG / AMB_TOP_SZ;
+			localparam integer LO = gs_a * AMB_SL_W;
+			localparam integer HI = ((gs_a + 1) * AMB_SL_W > AMB_PW) ? (AMB_PW - 1) : ((gs_a + 1) * AMB_SL_W - 1);
+			localparam integer SW = HI - LO + 1;
+
+			wire [1:0] k_sl = amb_lock_sl[gs_a] ?
+				{amb_lk1_sl[gs_a], amb_lk0_sl[gs_a]} : {amb_t_k1[GT], amb_t_k0[GT]};
+			wire [SW-1:0] d0_sl = amb_in_d[0*AMB_PW + LO +: SW];
+			wire [SW-1:0] d1_sl = amb_in_d[1*AMB_PW + LO +: SW];
+			wire [SW-1:0] d2_sl = amb_in_d[2*AMB_PW + LO +: SW];
+			wire [SW-1:0] d3_sl = amb_in_d[3*AMB_PW + LO +: SW];
+			wire [SW-1:0] mux_lo = k_sl[0] ? d1_sl : d0_sl;
+			wire [SW-1:0] mux_hi = k_sl[0] ? d3_sl : d2_sl;
+			wire [SW-1:0] sel_sl = k_sl[1] ? mux_hi : mux_lo;
+
+			wire load_out_sl  = (amb_g_skid_rdy[GG] && amb_skid_v_sl[gs_a]) ||
+				(!amb_skid_v_sl[gs_a] && amb_g_in_rdy[GG] && amb_g_pass_ok[GG]);
+			wire load_skid_sl = !amb_skid_v_sl[gs_a] && amb_g_set_skid[GG];
+			wire [SW-1:0] next_out_sl = amb_skid_v_sl[gs_a] ? amb_skid_d_r[LO +: SW] : sel_sl;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					amb_lock_sl[gs_a]       <= 1'b0;
+					amb_lk0_sl[gs_a]        <= 1'b0;
+					amb_lk1_sl[gs_a]        <= 1'b0;
+					amb_skid_v_sl[gs_a]     <= 1'b0;
+					amb_out_d_r[LO +: SW]   <= {SW{1'b0}};
+					amb_skid_d_r[LO +: SW]  <= {SW{1'b0}};
+				end else begin
+					amb_lock_sl[gs_a] <= amb_t_next_lock[GT];
+					amb_lk0_sl[gs_a]  <= k_sl[0];
+					amb_lk1_sl[gs_a]  <= k_sl[1];
+					if (amb_g_skid_rdy[GG])
+						amb_skid_v_sl[gs_a] <= 1'b0;
+					else if (amb_g_set_skid[GG])
+						amb_skid_v_sl[gs_a] <= 1'b1;
+					if (load_out_sl)
+						amb_out_d_r[LO +: SW] <= next_out_sl;
+					if (load_skid_sl)
+						amb_skid_d_r[LO +: SW] <= sel_sl;
+				end
+			end
+		end
+	endgenerate
+
+	assign {req_write, req_line, req_be, req_wdata, req_tag} = amb_out_d_r;
+
+	assign s_i_rsp_valid[0] = rsp_valid && (rsp_tag[7:6] == 2'd0);
+	assign s_i_rsp_valid[1] = rsp_valid && (rsp_tag[7:6] == 2'd1);
+	assign s_i_rsp_valid[2] = rsp_valid && (rsp_tag[7:6] == 2'd2);
+	assign s_i_rsp_valid[3] = rsp_valid && (rsp_tag[7:6] == 2'd3);
+	assign s_i_rsp_write    = rsp_write;
+	assign s_i_rsp_tag      = {2'b00, rsp_tag[5:0]};
+	assign s_i_rsp_rdata    = rsp_rdata;
+	assign s_i_rsp_error    = rsp_error;
 `else
 	wire amb_req_valid, amb_req_ready, amb_req_write;
 	wire [SLA_W-1:0] amb_req_line;
@@ -1574,11 +1981,22 @@ module atg_cp #(
 
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-		.CLASS_V(HAS_CPU != 0)
+		.CLASS_V(HAS_CPU != 0),
+`ifdef SYNTH_ASIC
+		.HAS_HCR_REP(1)
+`else
+		.HAS_HCR_REP(0)
+`endif
 	) u_ring (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(s_core_rst_n),
 		.hcr_we(hcr_we_ring), .hcr_widx(hcr_widx_ring), .hcr_wdata(reg_wdata_ring),
-		.hcr_wmask(hcr_wmask_ring), .hcr_ridx(hcr_ridx_ring), .hcr_rdata(s_ring_rdata),
+		.hcr_wmask(hcr_wmask_ring), .hcr_ridx(hcr_ridx_ring),
+`ifdef SYNTH_ASIC
+		.hcr_ridx_rep(s_hcr_ridx_ring_rep),
+`else
+		.hcr_ridx_rep(60'd0),
+`endif
+		.hcr_rdata(s_ring_rdata),
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag),
@@ -1591,7 +2009,7 @@ module atg_cp #(
 		.dma_done(1'b0), .dma_empty(s_dma_empty), .dma_busy(s_dma_busy),
 		.empty(s_ring_empty), .retire(s_retire), .busy(s_ring_busy),
 		.queue_id(s_queue_id), .preempt_ev(s_preempt_ev),
-		.fault(s_ring_fault), .fault_kind(s_ring_fault_kind), .fault_addr(s_ring_fault_addr),
+		.fault(s_ring_fault), .fault_rep(s_ring_fault_rep), .fault_kind(s_ring_fault_kind), .fault_addr(s_ring_fault_addr),
 		.fault_tag(s_ring_fault_tag),
 		.req_valid(s_i_req_valid[0]), .req_ready(s_i_req_ready[0]),
 		.req_write(s_i_req_write[0]), .req_line(s_i_req_line[0*SLA_W +: SLA_W]),
@@ -1721,6 +2139,41 @@ module atg_cp #(
 	assign s_n_ready_raw = rs_in_ready;
 	assign s_n_valid     = rs_out_valid;
 	assign s_n_data      = rs_out_data;
+`elsif SYNTH_ASIC
+	reg        rs_in_ready;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rs_out_valid_b, rs_skid_valid_b;
+	reg [31:0] rs_out_data, rs_skid_data;
+	wire [7:0] rs_load_out_b = {8{s_n_ready}} | ~rs_out_valid_b;
+	wire       rs_stall_g    = rs_skid_valid_b[0] || (rs_out_valid_b[0] && s_n_valid_raw && rs_in_ready);
+	genvar gi_rs;
+	generate
+		for (gi_rs = 0; gi_rs < 8; gi_rs = gi_rs + 1) begin : g_rs_b
+			always @(posedge clk or negedge s_core_rst_n) begin
+				if (!s_core_rst_n) begin
+					rs_out_valid_b[gi_rs]  <= 1'b0;
+					rs_skid_valid_b[gi_rs] <= 1'b0;
+					rs_out_data[gi_rs*4 +: 4]  <= 4'd0;
+					rs_skid_data[gi_rs*4 +: 4] <= 4'd0;
+				end else begin
+					rs_skid_valid_b[gi_rs] <= !s_n_ready && rs_stall_g;
+					rs_out_valid_b[gi_rs]  <= rs_skid_valid_b[gi_rs] || s_n_valid_raw || (rs_out_valid_b[gi_rs] && !s_n_ready);
+					if (rs_load_out_b[gi_rs])
+						rs_out_data[gi_rs*4 +: 4] <= rs_skid_valid_b[gi_rs] ? rs_skid_data[gi_rs*4 +: 4] : s_n_data_raw[gi_rs*4 +: 4];
+					if (!rs_skid_valid_b[gi_rs])
+						rs_skid_data[gi_rs*4 +: 4] <= s_n_data_raw[gi_rs*4 +: 4];
+				end
+			end
+		end
+	endgenerate
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n)
+			rs_in_ready <= 1'b1;
+		else
+			rs_in_ready <= s_n_ready || !rs_stall_g;
+	end
+	assign s_n_ready_raw = rs_in_ready;
+	assign s_n_valid     = rs_out_valid_b[0];
+	assign s_n_data      = rs_out_data;
 `else
 	reg        rs_in_ready, rs_out_valid, rs_skid_valid;
 	reg [31:0] rs_out_data, rs_skid_data;
@@ -1757,7 +2210,7 @@ module atg_cp #(
 	wire [1:0] s_f_op;
 	wire [63:0] s_f_addr;
 	wire [31:0] s_f_value, s_f_aux;
-	wire lc_halting, lc_halted, s_seq_abort;
+	wire lc_halting, lc_halted, s_seq_abort, s_seq_abort_seq;
 	wire unused_lc_st = &{1'b0, s_lc_state};
 
 	reg step_active;
@@ -1953,6 +2406,58 @@ module atg_cp #(
 	assign s_fw_valid = fw_out_valid;
 	assign s_fw_data  = fw_out_data;
 	assign s_fw_side  = fw_out_side;
+`elsif SYNTH_ASIC
+	reg        fw_in_ready;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] fw_out_valid_b, fw_skid_valid_b;
+	reg [31:0] fw_out_data, fw_skid_data;
+	reg [6:0]  fw_out_side, fw_skid_side;
+	wire [9:0] fw_load_out_b = {10{s_fw_ready}} | ~fw_out_valid_b;
+	wire       fw_stall_g    = fw_skid_valid_b[0] || (fw_out_valid_b[0] && fw_valid && fw_in_ready);
+	genvar gi_fw;
+	generate
+		for (gi_fw = 0; gi_fw < 8; gi_fw = gi_fw + 1) begin : g_fw_b
+			always @(posedge clk or negedge s_core_rst_n) begin
+				if (!s_core_rst_n) begin
+					fw_out_valid_b[gi_fw]  <= 1'b0;
+					fw_skid_valid_b[gi_fw] <= 1'b0;
+					fw_out_data[gi_fw*4 +: 4]  <= 4'd0;
+					fw_skid_data[gi_fw*4 +: 4] <= 4'd0;
+				end else begin
+					fw_skid_valid_b[gi_fw] <= !s_fw_ready && fw_stall_g;
+					fw_out_valid_b[gi_fw]  <= fw_skid_valid_b[gi_fw] || fw_valid || (fw_out_valid_b[gi_fw] && !s_fw_ready);
+					if (fw_load_out_b[gi_fw])
+						fw_out_data[gi_fw*4 +: 4] <= fw_skid_valid_b[gi_fw] ? fw_skid_data[gi_fw*4 +: 4] : fw_data[gi_fw*4 +: 4];
+					if (!fw_skid_valid_b[gi_fw])
+						fw_skid_data[gi_fw*4 +: 4] <= fw_data[gi_fw*4 +: 4];
+				end
+			end
+		end
+	endgenerate
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			fw_in_ready          <= 1'b1;
+			fw_out_valid_b[9:8]  <= 2'd0;
+			fw_skid_valid_b[9:8] <= 2'd0;
+			fw_out_side          <= 7'd0;
+			fw_skid_side         <= 7'd0;
+		end else begin
+			fw_skid_valid_b[9:8] <= {2{!s_fw_ready && fw_stall_g}};
+			fw_in_ready          <=  s_fw_ready || !fw_stall_g;
+			fw_out_valid_b[9:8]  <= fw_skid_valid_b[9:8] | {2{fw_valid}} | (fw_out_valid_b[9:8] & {2{!s_fw_ready}});
+			if (fw_load_out_b[8])
+				fw_out_side[3:0] <= fw_skid_valid_b[8] ? fw_skid_side[3:0] : fw_side[3:0];
+			if (fw_load_out_b[9])
+				fw_out_side[6:4] <= fw_skid_valid_b[9] ? fw_skid_side[6:4] : fw_side[6:4];
+			if (!fw_skid_valid_b[8])
+				fw_skid_side[3:0] <= fw_side[3:0];
+			if (!fw_skid_valid_b[9])
+				fw_skid_side[6:4] <= fw_side[6:4];
+		end
+	end
+	assign fw_ready   = fw_in_ready;
+	assign s_fw_valid = fw_out_valid_b[0];
+	assign s_fw_data  = fw_out_data;
+	assign s_fw_side  = fw_out_side;
 `else
 	reg        fw_in_ready, fw_out_valid, fw_skid_valid;
 	reg [31:0] fw_out_data, fw_skid_data;
@@ -2000,8 +2505,8 @@ module atg_cp #(
 		.clk(clk), .rst_n(s_core_rst_n),
 		.n_valid(s_n_valid), .n_ready(s_n_ready), .n_data(s_n_data),
 		.fw_valid(s_fw_valid), .fw_ready(s_fw_ready), .fw_data(s_fw_data),
-		.fw_active(fw_act_b[0]), .fw_side(s_fw_side), .halt(s_seq_halt), .seq_abort(s_seq_abort),
-		.uop_we(s_uop_we), .uop_idx(s_uop_idx), .uop_wdata(s_uop_wdata),
+		.fw_active(fw_act_b[0]), .fw_side(s_fw_side), .halt(s_seq_halt), .seq_abort(s_seq_abort_seq),
+		.uop_we(s_uop_we), .uop_we_state_rep(s_uop_we_state_rep), .uop_idx(s_uop_idx), .uop_wdata(s_uop_wdata),
 		.kick(s_kick), .kick_code(s_kick_code), .cs_mesh(s_seq_cs_mesh), .inv(s_seq_inv),
 		.busy_in({s_disp_wait, busy_ext[7:2], blt_busy, busy_ext[0]}), .vsync(vsync),
 		.l2_flush_done(l2_flush_done), .l2_idle(l2_idle),
@@ -2010,7 +2515,7 @@ module atg_cp #(
 		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_busy(s_f_busy),
 		.occ_count(occ_count), .occ_clear(s_seq_occ_clear),
 		.busy(s_seq_busy), .cmd_active(s_cmd_active), .seq_st(s_seq_st),
-		.fault(s_seq_fault), .fault_kind(s_seq_fault_kind), .fault_addr(s_seq_fault_addr),
+		.fault(s_seq_fault), .fault_rep(s_seq_fault_rep), .fault_kind(s_seq_fault_kind), .fault_addr(s_seq_fault_addr),
 		.fault_tag(s_seq_fault_tag),
 		.u_fw(u_fw), .u_side(u_side), .u_req(u_req), .u_ok(u_ok), .u_active(u_active),
 		.caps_r_idx(s_seq_caps_r_idx),
@@ -2099,16 +2604,29 @@ module atg_cp #(
 	assign cp_fence_ev = s_ev_fence;
 `endif
 
-	atg_cp_fence #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) u_fence (
+	atg_cp_fence #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+`ifdef SYNTH_ASIC
+		.HAS_HCR_REP(1)
+`else
+		.HAS_HCR_REP(0)
+`endif
+	) u_fence (
 		.clk(clk), .rst_n(s_core_rst_n),
 		.hcr_we(hcr_we_fence), .hcr_widx(hcr_widx_fence), .hcr_wdata(reg_wdata_fence),
-		.hcr_wmask(hcr_wmask_fence), .hcr_ridx(hcr_ridx_fence), .hcr_rdata(s_fence_rdata),
+		.hcr_wmask(hcr_wmask_fence), .hcr_ridx(hcr_ridx_fence),
+`ifdef SYNTH_ASIC
+		.hcr_ridx_rep(s_hcr_ridx_fence_rep),
+`else
+		.hcr_ridx_rep(30'd0),
+`endif
+		.hcr_rdata(s_fence_rdata),
 		.f_valid(s_f_valid), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr[ADDR_W-1:0]),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
 		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_chk(f_chk),
 		.f_slot(f_slot), .f_busy(s_f_busy),
 		.ev_fence(s_ev_fence), .fence_last(cp_fence_last),
-		.fault(s_fence_fault), .fault_kind(s_fence_fault_kind),
+		.fault(s_fence_fault), .fault_rep(s_fence_fault_rep), .fault_kind(s_fence_fault_kind),
 		.fault_addr(s_fence_fault_addr), .fault_tag(s_fence_fault_tag),
 		.req_valid(s_i_req_valid[1]), .req_ready(s_i_req_ready[1]),
 		.req_write(s_i_req_write[1]), .req_line(s_i_req_line[1*SLA_W +: SLA_W]),
