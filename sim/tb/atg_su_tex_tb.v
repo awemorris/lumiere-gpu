@@ -69,7 +69,7 @@ module atg_su_tex_run #(
 	wire [DW-1:0] l_data;
 	wire [NPHYS-1:0] l_lanes;
 	wire [2:0] l_sbe, l_cls;
-	wire [5:0] tx_slot;
+	wire [15:0] tx_slot;
 	wire [3:0] tx_mask;
 	wire [639:0] tx_coord;
 	wire [11:0] tx_off;

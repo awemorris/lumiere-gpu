@@ -29,7 +29,7 @@ module atg_tu_pipeline_tb;
 
 	reg tx_valid = 1'b0;
 	reg [7:0] tx_op = 0;
-	reg [5:0] tx_slot = 0;
+	reg [15:0] tx_slot = 0;
 	reg [3:0] tx_mask = 4'hF;
 	reg tx_vs = 1'b0;
 	reg [639:0] tx_coord = 0;
@@ -58,7 +58,7 @@ module atg_tu_pipeline_tb;
 		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),
 		.desc_bind_set(3'd0), .desc_bind_va(64'd0), .desc_bind_size(16'd0), .desc_inval(1'b0),
 		.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
-		.tx_samp_slot(tx_slot), .tx_vs(tx_vs),
+		.tx_samp_slot(tx_slot), .tx_cs(1'b0), .tx_vs(tx_vs),
 		.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),
 		.tx_last(tx_last),
 		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_tag(tr_tag), .tr_data(tr_data),

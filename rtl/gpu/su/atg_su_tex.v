@@ -77,9 +77,10 @@ module atg_su_tex #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output reg [7:0] tx_op,
-	output reg [5:0] tx_slot,
-	output reg [5:0] tx_samp_slot,
+	output reg [15:0] tx_slot,
+	output reg [15:0] tx_samp_slot,
 	output reg tx_vs,	/* a vertex warp's request (the vertex stage's slots) */
+	output reg tx_cs,	/* a compute warp's request (compute bind point) */
 	output wire [3:0] tx_mask,
 	output wire [639:0] tx_coord,
 	output reg [11:0] tx_off,
@@ -96,7 +97,7 @@ module atg_su_tex #(
 	localparam NQ = NPHYS / 4;	/* quads in a lane group */
 	localparam QW = NQ > 1 ? $clog2(NQ) : 1;
 	localparam QS = $clog2(NQ);	/* the quad number's bits in a group (0 for NPHYS 4) */
-	localparam [1:0] IDLE = 2'd0, SEND = 2'd1, DREF = 2'd2;
+	localparam [1:0] IDLE = 2'd0, SEND = 2'd1, DREF = 2'd2, RMODE = 2'd3;
 
 	wire rst_p = !rst_n;
 
@@ -121,8 +122,25 @@ module atg_su_tex #(
 	wire cform = x_uop[ATG_UOP_OP + ATG_TEX_CFORM];
 	wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 	wire wide = cform || three;	/* two operand passes */
+	wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
+	wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
+	wire rmode_pass = rmode && !is_texsz;
 	wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
 	wire rq_ready;
+
+	/* First active EXEC lane's low 16 bits for uniform Register-mode .idx */
+	reg [15:0] rm_xa, rm_xb;
+	integer rli;
+	always @(*) begin
+		rm_xa = x_a[15:0];
+		rm_xb = x_b[15:0];
+		for (rli = NPHYS - 1; rli >= 0; rli = rli - 1) begin
+			if (exec[rli]) begin
+				rm_xa = x_a[rli*32 +: 16];
+				rm_xb = x_b[rli*32 +: 16];
+			end
+		end
+	end
 
 	/* Which quads of the group have EXEC lanes, and the last of them. */
 	reg [NQ-1:0] qm;
@@ -139,6 +157,7 @@ module atg_su_tex #(
 	wire take = mine && x_ready;
 	wire take_idle = (st == IDLE) && rq_ready && mine;
 	wire take_dref = (st_c == DREF) && rq_ready && mine;
+	wire take_rmode = (st_c == RMODE) && rq_ready && mine;
 	wire [19:0] rq_rdy_mine_g;
 	wire [3:0]  rq_rdy_mine_p = {4{rq_ready && mine}} & en_post_tex1[3:0];
 	genvar grm;
@@ -159,9 +178,9 @@ module atg_su_tex #(
 	assign take_dref_c = take_dref;
 `endif
 	/* The record goes to the return half with the group's last pass. */
-	wire push = take && (st_c == DREF || !wide);
+	wire push = take && (rmode_pass ? (st_c == RMODE) : (st_c == DREF || !wide));
 
-	assign x_ready = (st_c == IDLE || st_c == DREF) && rq_ready;
+	assign x_ready = (st_c == IDLE || st_c == DREF || st_c == RMODE) && rq_ready;
 	wire [3:0] qmask = lanes[q*4 +: 4];
 	assign tx_valid = st_d == SEND && qmask != 4'd0;
 	assign tx_mask = qmask;
@@ -370,9 +389,10 @@ module atg_su_tex #(
 			grp <= {GRP_W{1'b0}};
 			rd <= 7'd0;
 			tx_vs <= 1'b0;
+			tx_cs <= 1'b0;
 			tx_op <= 8'd0;
-			tx_slot <= 6'd0;
-			tx_samp_slot <= 6'd0;
+			tx_slot <= 16'd0;
+			tx_samp_slot <= 16'd0;
 			tx_off <= 12'd0;
 		end else begin
 			en_post_tex0 <= 16'hFFFF;
@@ -384,11 +404,17 @@ module atg_su_tex #(
 				grp <= x_grp;
 				rd <= x_uop[ATG_UOP_RD +: 7];
 				tx_vs <= x_info[17:16] == 2'd0;
+				tx_cs <= x_info[17:16] == 2'd2;
 			end
 			if (take_idle_b) begin
 				tx_op <= {1'b0, x_uop[ATG_UOP_OP +: 7]};
-				tx_slot <= {x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
-				tx_samp_slot <= x_uop[ATG_UOP_SAMP_SLOT +: 6];
+				if (!rmode) begin
+					tx_slot <= {10'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
+					tx_samp_slot <= {10'd0, x_uop[ATG_UOP_SAMP_SLOT +: 6]};
+				end else if (is_texsz) begin
+					tx_slot <= rm_xb;
+					tx_samp_slot <= 16'd0;
+				end
 			end
 			if (take_idle_c) begin
 				tx_off <= x_uop[ATG_UOP_IMM +: 12];
@@ -422,6 +448,11 @@ module atg_su_tex #(
 					st_b <= DREF;
 					st_c <= DREF;
 					st_d <= DREF;
+				end else if (rmode_pass) begin
+					st <= RMODE;
+					st_b <= RMODE;
+					st_c <= RMODE;
+					st_d <= RMODE;
 				end else if (qm != {NQ{1'b0}}) begin
 					st <= SEND;
 					st_b <= SEND;
@@ -430,6 +461,28 @@ module atg_su_tex #(
 				end
 			end
 			DREF: if (take_dref_b) begin
+				last <= x_last;
+				lastq <= ql;
+				if (rmode_pass) begin
+					st <= RMODE;
+					st_b <= RMODE;
+					st_c <= RMODE;
+					st_d <= RMODE;
+				end else if (qm != {NQ{1'b0}}) begin
+					st <= SEND;
+					st_b <= SEND;
+					st_c <= SEND;
+					st_d <= SEND;
+				end else begin
+					st <= IDLE;
+					st_b <= IDLE;
+					st_c <= IDLE;
+					st_d <= IDLE;
+				end
+			end
+			RMODE: if (take_rmode) begin
+				tx_slot <= rm_xa;
+				tx_samp_slot <= rm_xb;
 				last <= x_last;
 				lastq <= ql;
 				if (qm != {NQ{1'b0}}) begin
@@ -465,7 +518,7 @@ module atg_su_tex #(
 				if (wide) begin
 					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 					st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};
-				end else if (qm != {NQ{1'b0}}) begin
+				end else if (rmode_pass || qm != {NQ{1'b0}}) begin
 					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 				end
 			end
@@ -473,7 +526,7 @@ module atg_su_tex #(
 				if (wide) begin
 					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
 					st_dref_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
-				end else if (qm != {NQ{1'b0}}) begin
+				end else if (rmode_pass || qm != {NQ{1'b0}}) begin
 					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
 				end
 			end
@@ -481,13 +534,18 @@ module atg_su_tex #(
 				lanes <= exec;
 			if (take_dref_c1a) begin
 				st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
-				if (qm == {NQ{1'b0}})
+				if (!rmode_pass && qm == {NQ{1'b0}})
 					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};
 			end
 			if (take_dref_c1b) begin
 				st_dref_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b0}};
-				if (qm == {NQ{1'b0}})
+				if (!rmode_pass && qm == {NQ{1'b0}})
 					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
+			end
+			if (take_rmode) begin
+				lanes <= exec;
+				if (qm == {NQ{1'b0}})
+					st_idle_ql <= {(4*NQ){1'b1}};
 			end
 			if (send_last_clr_a)
 				st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b1}};

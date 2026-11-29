@@ -151,9 +151,10 @@ module atg_tu #(
 	input wire tx_valid,
 	output wire tx_ready,
 	input wire [7:0] tx_op,
-	input wire [5:0] tx_slot,
-	input wire [5:0] tx_samp_slot,
+	input wire [15:0] tx_slot,
+	input wire [15:0] tx_samp_slot,
 	input wire tx_vs,
+	input wire tx_cs,
 	input wire [3:0] tx_mask,
 	input wire [639:0] tx_coord,
 	input wire [11:0] tx_off,
@@ -215,8 +216,8 @@ module atg_tu #(
 
 	reg [3:0]  dt_st;
 	reg [7:0]  dt_op;
-	reg [5:0]  dt_slot, dt_samp;
-	reg        dt_vs;
+	reg [15:0] dt_slot, dt_samp;
+	reg        dt_vs, dt_cs;
 	reg [3:0]  dt_mask;
 	reg [639:0] dt_coord;
 	reg [11:0] dt_off;
@@ -227,24 +228,25 @@ module atg_tu #(
 	reg [127:0] dt_samp_raw;
 	reg        dt_tex_valid, dt_samp_valid;
 	reg        dt_tex_vs, dt_samp_vs;
-	reg [5:0]  dt_tex_idx, dt_samp_idx;
+	reg        dt_tex_cs, dt_samp_cs;
+	reg [15:0] dt_tex_idx, dt_samp_idx;
 
-	wire use_mem_desc = desc_table_mode || (!legacy_desc_wr && (tx_slot >= 6'd16 || tx_samp_slot >= 6'd16));
+	wire use_mem_desc = desc_table_mode || (!legacy_desc_wr && (tx_slot >= 16'd16 || tx_samp_slot >= 16'd16));
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
 	wire [18:0] dt_tex_sz_need, dt_samp_sz_need;
 	wire dt_tsz_co_un, dt_ssz_co_un;
-	am_add #(.W(19)) u_dt_tsz (.a({12'd0, tx_slot, 1'b0}), .b(19'd2), .ci(1'b0), .s(dt_tex_sz_need), .co(dt_tsz_co_un));
-	am_add #(.W(19)) u_dt_ssz (.a({13'd0, tx_samp_slot}), .b(19'd1), .ci(1'b0), .s(dt_samp_sz_need), .co(dt_ssz_co_un));
-	wire dt_tex_null_in  = (tex_tbl_va[0][0] == 64'd0) || (dt_tex_sz_need > {3'd0, tex_tbl_sz[0][0]});
-	wire dt_samp_null_in = dt_need_samp && ((samp_tbl_va[0][0] == 64'd0) || (dt_samp_sz_need > {3'd0, samp_tbl_sz[0][0]}));
-	wire dt_tex_hit_in   = dt_tex_valid && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
-	wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
+	am_add #(.W(19)) u_dt_tsz (.a({5'd0, tx_slot[12:0], 1'b0}), .b(19'd2), .ci(1'b0), .s(dt_tex_sz_need), .co(dt_tsz_co_un));
+	am_add #(.W(19)) u_dt_ssz (.a({6'd0, tx_samp_slot[12:0]}), .b(19'd1), .ci(1'b0), .s(dt_samp_sz_need), .co(dt_ssz_co_un));
+	wire dt_tex_null_in  = (tex_tbl_va[tx_cs][tx_slot[15:13]] == 64'd0) || (dt_tex_sz_need > {3'd0, tex_tbl_sz[tx_cs][tx_slot[15:13]]});
+	wire dt_samp_null_in = dt_need_samp && ((samp_tbl_va[tx_cs][tx_samp_slot[15:13]] == 64'd0) || (dt_samp_sz_need > {3'd0, samp_tbl_sz[tx_cs][tx_samp_slot[15:13]]}));
+	wire dt_tex_hit_in   = dt_tex_valid && (dt_tex_cs == tx_cs) && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
+	wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
 
 	wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ);
 	wire [63:0] dt_tex_byte_addr, dt_samp_byte_addr;
 	wire dt_tba_co_un, dt_sba_co_un;
-	am_add #(.W(64)) u_dt_tba (.a(tex_tbl_va[0][0]),  .b({53'd0, dt_slot, 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
-	am_add #(.W(64)) u_dt_sba (.a(samp_tbl_va[0][0]), .b({54'd0, dt_samp, 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
+	am_add #(.W(64)) u_dt_tba (.a(tex_tbl_va[dt_cs][dt_slot[15:13]]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
+	am_add #(.W(64)) u_dt_sba (.a(samp_tbl_va[dt_cs][dt_samp[15:13]]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
 	wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ) ? dt_tex_byte_addr : dt_samp_byte_addr;
 	wire [2:0] dt_wr_cnt_next;
 	wire dt_wrc_co_un;
@@ -330,9 +332,10 @@ module atg_tu #(
 				end
 			dt_st         <= DT_IDLE;
 			dt_op         <= 8'd0;
-			dt_slot       <= 6'd0;
-			dt_samp       <= 6'd0;
+			dt_slot       <= 16'd0;
+			dt_samp       <= 16'd0;
 			dt_vs         <= 1'b0;
+			dt_cs         <= 1'b0;
 			dt_mask       <= 4'd0;
 			dt_coord      <= 640'd0;
 			dt_off        <= 12'd0;
@@ -345,8 +348,10 @@ module atg_tu #(
 			dt_samp_valid <= 1'b0;
 			dt_tex_vs     <= 1'b0;
 			dt_samp_vs    <= 1'b0;
-			dt_tex_idx    <= 6'd0;
-			dt_samp_idx   <= 6'd0;
+			dt_tex_cs     <= 1'b0;
+			dt_samp_cs    <= 1'b0;
+			dt_tex_idx    <= 16'd0;
+			dt_samp_idx   <= 16'd0;
 		end else begin
 			if (st_we && ((st_idx >= {1'b0, GHCI_S_TU} && st_idx < 10'h190) || (st_idx[9:8] == GHCI_S_TU_VS[9:8])))
 				legacy_desc_wr <= 1'b1;
@@ -374,6 +379,7 @@ module atg_tu #(
 				dt_slot  <= tx_slot;
 				dt_samp  <= tx_samp_slot;
 				dt_vs    <= tx_vs;
+				dt_cs    <= tx_cs;
 				dt_mask  <= tx_mask;
 				dt_coord <= tx_coord;
 				dt_off   <= tx_off;
@@ -397,6 +403,7 @@ module atg_tu #(
 				dt_tex_raw   <= rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
 				dt_tex_valid <= 1'b1;
 				dt_tex_vs    <= dt_vs;
+				dt_tex_cs    <= dt_cs;
 				dt_tex_idx   <= dt_slot;
 				dt_wr_cnt    <= 3'd0;
 				dt_st        <= DT_TEX_WR;
@@ -404,7 +411,7 @@ module atg_tu #(
 			DT_TEX_WR: begin
 				if (dt_wr_cnt == 3'd5) begin
 					dt_wr_cnt <= 3'd0;
-					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp)))
+					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp)))
 						dt_st <= DT_SAMP_REQ;
 					else
 						dt_st <= DT_WAIT_DESC;
@@ -418,6 +425,7 @@ module atg_tu #(
 				dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
 				dt_samp_valid <= 1'b1;
 				dt_samp_vs    <= dt_vs;
+				dt_samp_cs    <= dt_cs;
 				dt_samp_idx   <= dt_samp;
 				dt_wr_cnt     <= 3'd0;
 				dt_st         <= DT_SAMP_WR;
@@ -451,8 +459,8 @@ module atg_tu #(
 		.clk(clk), .rst_n(rst_n), .st_we(dt_st_we ? 1'b1 : st_we), .st_idx(dt_st_we ? dt_st_idx : st_idx), .st_wdata(dt_st_we ? dt_st_wdata : st_wdata),
 		.desc_busy(desc_busy),
 		.tx_valid(addr_tx_valid), .tx_ready(addr_tx_ready), .tx_op((dt_st == DT_ISSUE) ? dt_op : tx_op),
-		.tx_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_slot),
-		.tx_samp_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_samp_slot),
+		.tx_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_slot[5:0]),
+		.tx_samp_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_samp_slot[5:0]),
 		.tx_vs((dt_st == DT_ISSUE) ? dt_vs : tx_vs), .tx_mask((dt_st == DT_ISSUE) ? dt_mask : tx_mask),
 		.tx_coord((dt_st == DT_ISSUE) ? dt_coord : tx_coord), .tx_off((dt_st == DT_ISSUE) ? dt_off : tx_off),
 		.tx_tag((dt_st == DT_ISSUE) ? dt_tag : tx_tag),

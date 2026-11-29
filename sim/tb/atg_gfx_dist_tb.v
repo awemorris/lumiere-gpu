@@ -73,7 +73,7 @@ module atg_gfx_dist_tb;
 	wire [K*512-1:0] c_tr_data;
 	wire             p_tx_v, p_tx_vs, p_tx_last, p_tr_r;
 	wire [7:0]       p_tx_op;
-	wire [5:0]       p_tx_slot, p_tx_samp;
+	wire [15:0]       p_tx_slot, p_tx_samp;
 	wire [3:0]       p_tx_mask;
 	wire [639:0]     p_tx_coord;
 	wire [11:0]      p_tx_off;
