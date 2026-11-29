@@ -834,7 +834,7 @@ The canonical GHCI 1.0 structured command set is defined authoritatively by this
 | `0x27` | `CMD_DRAW` | 5 | `NUM_SU > 0` | Direct non-indexed primitive draw |
 | `0x28` | `CMD_DRAW_INDEXED` | 6 | `NUM_SU > 0` | Indexed primitive draw |
 | `0x29` | `CMD_DRAW_INDIRECT` | 7 or 8 | `CAP_INDIRECT_DRAW` | MultiDrawIndirect (7 dw when `header.flags[1] == 0`; 8 dw with count buffer when `header.flags[1] == 1`) |
-| `0x2A` | `CMD_DRAW_MESH_TASKS` | 4 | `CAP_MESH_SHADER` | Dispatches task/mesh workgroups ($X, Y, Z$) |
+| `0x2A` | `CMD_DRAW_MESH_TASKS` | 4 | `CAP_MESH_SHADER` | Dispatches mesh workgroups ($X, Y, Z$) |
 | `0x2B` | `CMD_BEGIN_RENDER_PASS` | 10 | `NUM_SU > 0` | Binds framebuffer via 192-byte `GhciRenderPassDesc` |
 | `0x2C` | `CMD_END_RENDER_PASS` | 1 | `NUM_SU > 0` | Ends active render pass and executes attachment StoreOps |
 | `0x2D` | `CMD_LOAD_CONST` | 3+N | `NUM_SU > 0` | Loads $N$ dwords into constant bank $c[0..511]$ |
@@ -885,7 +885,7 @@ via DMA/AXI and configures the hardware pipeline in 1–2 cycles.
 - `dword 2`: `pso_gpu_va[63:32]`
 - **Independent Graphics and Compute Bind Points**:
   - The CP maintains two independent active pipeline state registers in hardware: `ACTIVE_GRAPHICS_PSO` and `ACTIVE_COMPUTE_PSO`.
-  - When `CMD_BIND_PIPELINE` references a graphics PSO (`vs_code_va != 0 || ms_code_va != 0 || fs_code_va != 0 || (has_ext_stages && (tcs_code_va != 0 || tes_code_va != 0 || gs_code_va != 0))`), it configures `ACTIVE_GRAPHICS_PSO`. An FS-only PSO (`vs_code_va == 0 && ms_code_va == 0 && fs_code_va != 0`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - When `CMD_BIND_PIPELINE` references a graphics PSO (requires **exactly one** of `vs_code_va != 0` or `ms_code_va != 0`, not both; and `has_ext_stages && (tcs_code_va != 0 || tes_code_va != 0 || gs_code_va != 0)` requires `vs_code_va != 0 && ms_code_va == 0`), it configures `ACTIVE_GRAPHICS_PSO`. Any other graphics stage combination (including FS-only `vs_code_va == 0 && ms_code_va == 0 && fs_code_va != 0`, both `vs_code_va` and `ms_code_va` non-zero, or GS/TCS/TES without `vs_code_va`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - When `CMD_BIND_PIPELINE` references a compute PSO (`cs_code_va != 0`), it configures `ACTIVE_COMPUTE_PSO`.
   - If both graphics stage VAs (including `fs_code_va`) and `cs_code_va` are non-zero, or if all code VAs are zero, the CP raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - Standalone Task shaders (`ts_code_va`) are not supported in GHCI 1.0 (`ms_code_va` addresses Mesh shaders; `SHADER_STAGES[0]` reads `0` in 1.0).
@@ -1329,7 +1329,7 @@ Initializes Session 0's initial page table and enables the MMU (6 dwords, 24 byt
 - CP initializes `[init_pt_pa, init_pt_pa + info.init_pt_bytes)` (initialized contents are implementation-defined), installs it for Session 0, invalidates all TLBs, enables the MMU (`MMU = ON`), and creates Session 0 (`0x0000`). Mappings made for all sessions (`0xFFFF`) apply to Session 0 like any other session.
 
 #### `CMD_DRAW_MESH_TASKS` (0x2A)
-Dispatches task/mesh shader workgroups (4 dwords, 16 bytes):
+Dispatches mesh shader workgroups (4 dwords, 16 bytes):
 - `dword 0`: Header (`opcode = 0x2A`, `dwords = 4`)
 - `dword 1`: `group_count_x`
 - `dword 2`: `group_count_y`
@@ -1557,7 +1557,7 @@ When `flags[16]` (`has_ext_stages`) is 1, the Command Processor fetches a 256-by
 | `0xB4..0xFF` | dw45-63 | `reserved[19]` | 19 × 4 B | Reserved for future pipeline extensions (ray tracing, amplification, etc.); must be 0 |
 
 **Shader Stage Entry Points:**
-`vs_code_va`, `fs_code_va`, `cs_code_va`, and `ms_code_va` are 64-bit GPU virtual addresses pointing directly to the first executable instruction of each shader program (no container or reflection headers). When `flags[16]` is set, `tcs_code_va`, `tes_code_va`, and `gs_code_va` specify entry points for extended stages. For Mesh/Task shaders (`ms_code_va`), the register allocation limit is governed by `used_regs_cs` (dw13 `[23:16]`).
+`vs_code_va`, `fs_code_va`, `cs_code_va`, and `ms_code_va` are 64-bit GPU virtual addresses pointing directly to the first executable instruction of each shader program (no container or reflection headers). When `flags[16]` is set, `tcs_code_va`, `tes_code_va`, and `gs_code_va` specify entry points for extended stages. For Mesh shaders (`ms_code_va`), the register allocation limit is governed by `used_regs_cs` (dw13 `[23:16]`).
 
 **State Encodings (include/ghci_cmd.h):**
 - **Topology (`flags[2:0]`)**: `0`: `POINT`, `1`: `LINE`, `2`: `LINE_STRIP`, `3`: `TRIANGLE`, `4`: `TRIANGLE_STRIP`, `7`: `PATCH_LIST` (tessellation patch primitive). Conforming GHCI hardware does NOT natively execute triangle fans or other unlisted topologies in `flags[2:0]`; submitting an unlisted topology raises `GHCI_FAULT_KIND_INVALID_OP` (drivers emulate unsupported topologies such as triangle fans via index buffer expansion). Geometry shader adjacency topologies (lines/triangles with adjacency) are configured authoritatively via `GhciPipelineStateExt.gs_state.input_topology`.
@@ -2268,7 +2268,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   Volume I: Unprivileged ISA, version 20240411: RV32I, "M", "F", "Zfa",
   "Zbb"). It does not claim RISC-V compatibility.
 - Optional capabilities and ISA execution features are reported through `CMD_QUERY_CAPS`:
-  - `CMD_QUERY_CAPS` Word 2 (`GHCI_CAP_WORD_DEVICE_CAPS`): `bit 6` packed fp16/int16 arithmetic (`GHCI_CAP_FP16`), `bit 7` native GSI1 core (`GHCI_CAP_GSI1`), `bits [15:8]` physical lanes per SU (`PHYS_LANES`), `bits [23:16]` number of Shader Units (`NUM_SU`), `bit 24` memory protection (`CAP_PROT`), `bit 25` float texture filter (`CAP_TEX_FFILT`), `bit 26` ROP packer (`CAP_ROP_PACK`), `bit 27` task shaders, `bit 28` mesh shaders, `bit 31` multisampling (`CAP_MSAA`).
+  - `CMD_QUERY_CAPS` Word 2 (`GHCI_CAP_WORD_DEVICE_CAPS`): `bit 6` packed fp16/int16 arithmetic (`GHCI_CAP_FP16`), `bit 7` native GSI1 core (`GHCI_CAP_GSI1`), `bits [15:8]` physical lanes per SU (`PHYS_LANES`), `bits [23:16]` number of Shader Units (`NUM_SU`), `bit 24` memory protection (`CAP_PROT`), `bit 25` float texture filter (`CAP_TEX_FFILT`), `bit 26` ROP packer (`CAP_ROP_PACK`), `bit 27` reserved (`0`), `bit 28` mesh shaders, `bit 31` multisampling (`CAP_MSAA`).
   - `CMD_QUERY_CAPS` Word 3 (`GHCI_CAP_WORD_EXT_CAP_FEATURE`): Rendering capabilities, address widths, `[19:16] MAX_MRT`, `[27:20] CAP_LDS_SIZE_KB`, `[28] CAP_FP16`, `[29] CAP_SUBGROUP`.
   - `CMD_QUERY_CAPS` Word 5 (`GHCI_CAP_WORD_RESIDENT_WARPS`): `[15:0]` Maximum resident warp capacity across all Shader Units (`[23:16]` register count per thread).
 - **Architectural Capability Mapping for GSI1 Core**:
@@ -2525,11 +2525,10 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
 - **Shared memory (LDS):** `lds`/`sts`/`atoms` with byte addresses, word
   aligned, wrapping at the LDS size; `bar` synchronizes all warps of a
   workgroup regardless of per-lane `EXEC` (and `qd*` ignores `EXEC`).
-  - Wrap range: a workgroup's LDS address wraps modulo the LDS range
-    allocated to that workgroup (`lds_bytes` of the pipeline, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= CAP_LDS_SIZE_KB * 1024`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds`/`sts`/`atoms` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an
-    access never reaches the LDS of another workgroup. An implementation
-    that runs only one workgroup at a time on a Shader Unit may instead wrap
-    at the Shader Unit's whole LDS (`LDS_BYTES`).
+  - Wrap range:
+    - For **CS and MS**, a workgroup's LDS address wraps modulo `lds_bytes` (`GhciPipelineState.compute_lds_and_flags[15:0]`, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= CAP_LDS_SIZE_KB * 1024`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds`/`sts`/`atoms` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an access never reaches the LDS of another workgroup. An implementation that runs only one workgroup at a time on a Shader Unit may instead wrap at the Shader Unit's whole LDS (`LDS_BYTES`).
+    - For **TCS and TES**, the LDS window is `patch_bytes = tess_state.patch_stride_128b * 128` (§12.10.4), wrapping within `patch_bytes` (`patch_stride_128b == 0` on `lds`/`sts`/`atoms` raises `GHCI_FAULT_KIND_INVALID_OP`).
+    - For **GS**, LDS allocation and management are implementation-defined.
   - Session isolation: LDS contents written by a workgroup of one session
     are never readable by a workgroup of another session (for example the
     implementation clears the LDS to zero before a different session's
@@ -2642,7 +2641,7 @@ In GHCI 1.0, shader programs are submitted as **pure, raw executable machine cod
   - Instructions are 64-bit little-endian, strictly 8-byte aligned in memory.
 - **Pipeline & Execution Configuration via PSO / Commands**:
   - All metadata previously stored in container headers is now statically configured through the Pipeline State Object (`GhciPipelineState`, §8.2, dw13–15):
-    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`, operand 63 is reserved `rq`). Valid `used_regs` values are 1..63. For Mesh/Task shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
+    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`, operand 63 is reserved `rq`). Valid `used_regs` values are 1..63. For Mesh shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
     - **Workgroup Dimensions ($X, Y, Z$)**: For compute shaders, local workgroup sizes are encoded in `GhciPipelineState.compute_local_size` (dw14: `[9:0] x`, `[19:10] y`, `[29:20] z`). Hardware physical limits are {256, 256, 64} and max 256 total invocations.
     - **LDS Allocation**: Shared memory size allocated per workgroup is configured in `GhciPipelineState.compute_lds_and_flags` (dw15: `[15:0] lds_bytes`, up to `CAP_LDS_SIZE_KB * 1024` bytes).
     - **Execution Flags**: Pipeline features (`[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard`) are specified in dw15.
