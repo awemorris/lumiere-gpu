@@ -111,8 +111,8 @@ module atg_su_fabric_n2 #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output wire [7:0] tx_op,
-	output wire [3:0] tx_slot,
-	output wire [3:0] tx_samp_slot,
+	output wire [5:0] tx_slot,
+	output wire [5:0] tx_samp_slot,
 	output wire tx_vs,
 	output wire [3:0] tx_mask,
 	output wire [639:0] tx_coord,
@@ -235,7 +235,7 @@ module atg_su_fabric_n2 #(
 
 	wire [1:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [15:0] c_tx_op;
-	wire [7:0] c_tx_slot, c_tx_samp, c_tx_mask;
+	wire [11:0] c_tx_slot, c_tx_samp; wire [7:0] c_tx_mask;
 	wire [1279:0] c_tx_coord;
 	wire [23:0] c_tx_off;
 	wire [31:0] c_tx_tag, c_tr_tag;
@@ -292,7 +292,7 @@ module atg_su_fabric_n2 #(
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0), .pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(c_pt_exp_v[0]), .pt_exp_ready(c_pt_exp_r[0]), .pt_exp_packed(c_pt_exp_d[0*PT_W +: PT_W]),
 		.tx_valid(c_tx_v[0]), .tx_ready(c_tx_r[0]), .tx_op(c_tx_op[0*8 +: 8]),
-		.tx_slot(c_tx_slot[0*4 +: 4]), .tx_samp_slot(c_tx_samp[0*4 +: 4]), .tx_vs(c_tx_vs[0]),
+		.tx_slot(c_tx_slot[0*6 +: 6]), .tx_samp_slot(c_tx_samp[0*6 +: 6]), .tx_vs(c_tx_vs[0]),
 		.tx_mask(c_tx_mask[0*4 +: 4]), .tx_coord(c_tx_coord[0*640 +: 640]), .tx_off(c_tx_off[0*12 +: 12]),
 		.tx_tag(c_tx_tag[0*16 +: 16]), .tx_last(c_tx_l[0]),
 		.tr_valid(c_tr_v[0]), .tr_ready(c_tr_r[0]), .tr_tag(c_tr_tag[0*16 +: 16]),
@@ -345,7 +345,7 @@ module atg_su_fabric_n2 #(
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0), .pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(c_pt_exp_v[1]), .pt_exp_ready(c_pt_exp_r[1]), .pt_exp_packed(c_pt_exp_d[1*PT_W +: PT_W]),
 		.tx_valid(c_tx_v[1]), .tx_ready(c_tx_r[1]), .tx_op(c_tx_op[1*8 +: 8]),
-		.tx_slot(c_tx_slot[1*4 +: 4]), .tx_samp_slot(c_tx_samp[1*4 +: 4]), .tx_vs(c_tx_vs[1]),
+		.tx_slot(c_tx_slot[1*6 +: 6]), .tx_samp_slot(c_tx_samp[1*6 +: 6]), .tx_vs(c_tx_vs[1]),
 		.tx_mask(c_tx_mask[1*4 +: 4]), .tx_coord(c_tx_coord[1*640 +: 640]), .tx_off(c_tx_off[1*12 +: 12]),
 		.tx_tag(c_tx_tag[1*16 +: 16]), .tx_last(c_tx_l[1]),
 		.tr_valid(c_tr_v[1]), .tr_ready(c_tr_r[1]), .tr_tag(c_tr_tag[1*16 +: 16]),
@@ -494,8 +494,8 @@ module atg_su_fabric_n2 #(
 	end else begin : g_n2_notu
 		assign tx_valid = 1'b0;
 		assign tx_op = 8'd0;
-		assign tx_slot = 4'd0;
-		assign tx_samp_slot = 4'd0;
+		assign tx_slot = 6'd0;
+		assign tx_samp_slot = 6'd0;
 		assign tx_vs = 1'b0;
 		assign tx_mask = 4'd0;
 		assign tx_coord = 640'd0;

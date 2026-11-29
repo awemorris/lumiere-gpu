@@ -73,7 +73,8 @@ module atg_gfx_dist_tb;
 	wire [K*512-1:0] c_tr_data;
 	wire             p_tx_v, p_tx_vs, p_tx_last, p_tr_r;
 	wire [7:0]       p_tx_op;
-	wire [3:0]       p_tx_slot, p_tx_samp, p_tx_mask;
+	wire [5:0]       p_tx_slot, p_tx_samp;
+	wire [3:0]       p_tx_mask;
 	wire [639:0]     p_tx_coord;
 	wire [11:0]      p_tx_off;
 	wire [15:0]      p_tx_tag;
@@ -84,7 +85,7 @@ module atg_gfx_dist_tb;
 	atg_tx_rt #(.K(K), .TBIT(14)) u_tx (
 		.clk(clk), .rst_n(rst_n),
 		.c_tx_valid(c_tx_v), .c_tx_ready(c_tx_r), .c_tx_op({K{8'h01}}),
-		.c_tx_slot({K{4'd0}}), .c_tx_samp_slot({K{4'd0}}), .c_tx_vs(c_tx_vs),
+		.c_tx_slot({K{6'd0}}), .c_tx_samp_slot({K{6'd0}}), .c_tx_vs(c_tx_vs),
 		.c_tx_mask({K{4'hF}}), .c_tx_coord({(K*640){1'b0}}), .c_tx_off({K{12'd0}}),
 		.c_tx_tag(c_tx_tag), .c_tx_last(c_tx_last),
 		.c_tr_valid(c_tr_v), .c_tr_ready(c_tr_r), .c_tr_tag(c_tr_tag), .c_tr_data(c_tr_data), .c_tr_last(c_tr_last),

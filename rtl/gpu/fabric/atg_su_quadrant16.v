@@ -104,8 +104,8 @@ module atg_su_quadrant16 #(
 	output wire p_tx_valid,
 	input wire p_tx_ready,
 	output wire [7:0] p_tx_op,
-	output wire [3:0] p_tx_slot,
-	output wire [3:0] p_tx_samp_slot,
+	output wire [5:0] p_tx_slot,
+	output wire [5:0] p_tx_samp_slot,
 	output wire p_tx_vs,
 	output wire [3:0] p_tx_mask,
 	output wire [639:0] p_tx_coord,
@@ -212,7 +212,7 @@ module atg_su_quadrant16 #(
 
 	wire [3:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [31:0] c_tx_op;
-	wire [15:0] c_tx_slot, c_tx_samp, c_tx_mask;
+	wire [23:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
 	wire [2559:0] c_tx_coord;
 	wire [47:0] c_tx_off;
 	wire [63:0] c_tx_tag, c_tr_tag;
@@ -274,7 +274,7 @@ module atg_su_quadrant16 #(
 		.p_fl_go(c_fl_go[0]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[0]), .p_pt_exp_ready(c_pt_exp_r[0]), .p_pt_exp_data(c_pt_exp_d[0*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[0]), .p_tx_ready(c_tx_r[0]), .p_tx_op(c_tx_op[0*8 +: 8]),
-		.p_tx_slot(c_tx_slot[0*4 +: 4]), .p_tx_samp_slot(c_tx_samp[0*4 +: 4]), .p_tx_vs(c_tx_vs[0]),
+		.p_tx_slot(c_tx_slot[0*6 +: 6]), .p_tx_samp_slot(c_tx_samp[0*6 +: 6]), .p_tx_vs(c_tx_vs[0]),
 		.p_tx_mask(c_tx_mask[0*4 +: 4]), .p_tx_coord(c_tx_coord[0*640 +: 640]), .p_tx_off(c_tx_off[0*12 +: 12]),
 		.p_tx_tag(c_tx_tag[0*16 +: 16]), .p_tx_last(c_tx_l[0]),
 		.p_tr_valid(c_tr_v[0]), .p_tr_ready(c_tr_r[0]), .p_tr_tag(c_tr_tag[0*16 +: 16]),
@@ -325,7 +325,7 @@ module atg_su_quadrant16 #(
 		.p_fl_go(c_fl_go[1]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[1]), .p_pt_exp_ready(c_pt_exp_r[1]), .p_pt_exp_data(c_pt_exp_d[1*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[1]), .p_tx_ready(c_tx_r[1]), .p_tx_op(c_tx_op[1*8 +: 8]),
-		.p_tx_slot(c_tx_slot[1*4 +: 4]), .p_tx_samp_slot(c_tx_samp[1*4 +: 4]), .p_tx_vs(c_tx_vs[1]),
+		.p_tx_slot(c_tx_slot[1*6 +: 6]), .p_tx_samp_slot(c_tx_samp[1*6 +: 6]), .p_tx_vs(c_tx_vs[1]),
 		.p_tx_mask(c_tx_mask[1*4 +: 4]), .p_tx_coord(c_tx_coord[1*640 +: 640]), .p_tx_off(c_tx_off[1*12 +: 12]),
 		.p_tx_tag(c_tx_tag[1*16 +: 16]), .p_tx_last(c_tx_l[1]),
 		.p_tr_valid(c_tr_v[1]), .p_tr_ready(c_tr_r[1]), .p_tr_tag(c_tr_tag[1*16 +: 16]),
@@ -376,7 +376,7 @@ module atg_su_quadrant16 #(
 		.p_fl_go(c_fl_go[2]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[2]), .p_pt_exp_ready(c_pt_exp_r[2]), .p_pt_exp_data(c_pt_exp_d[2*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[2]), .p_tx_ready(c_tx_r[2]), .p_tx_op(c_tx_op[2*8 +: 8]),
-		.p_tx_slot(c_tx_slot[2*4 +: 4]), .p_tx_samp_slot(c_tx_samp[2*4 +: 4]), .p_tx_vs(c_tx_vs[2]),
+		.p_tx_slot(c_tx_slot[2*6 +: 6]), .p_tx_samp_slot(c_tx_samp[2*6 +: 6]), .p_tx_vs(c_tx_vs[2]),
 		.p_tx_mask(c_tx_mask[2*4 +: 4]), .p_tx_coord(c_tx_coord[2*640 +: 640]), .p_tx_off(c_tx_off[2*12 +: 12]),
 		.p_tx_tag(c_tx_tag[2*16 +: 16]), .p_tx_last(c_tx_l[2]),
 		.p_tr_valid(c_tr_v[2]), .p_tr_ready(c_tr_r[2]), .p_tr_tag(c_tr_tag[2*16 +: 16]),
@@ -427,7 +427,7 @@ module atg_su_quadrant16 #(
 		.p_fl_go(c_fl_go[3]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[3]), .p_pt_exp_ready(c_pt_exp_r[3]), .p_pt_exp_data(c_pt_exp_d[3*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[3]), .p_tx_ready(c_tx_r[3]), .p_tx_op(c_tx_op[3*8 +: 8]),
-		.p_tx_slot(c_tx_slot[3*4 +: 4]), .p_tx_samp_slot(c_tx_samp[3*4 +: 4]), .p_tx_vs(c_tx_vs[3]),
+		.p_tx_slot(c_tx_slot[3*6 +: 6]), .p_tx_samp_slot(c_tx_samp[3*6 +: 6]), .p_tx_vs(c_tx_vs[3]),
 		.p_tx_mask(c_tx_mask[3*4 +: 4]), .p_tx_coord(c_tx_coord[3*640 +: 640]), .p_tx_off(c_tx_off[3*12 +: 12]),
 		.p_tx_tag(c_tx_tag[3*16 +: 16]), .p_tx_last(c_tx_l[3]),
 		.p_tr_valid(c_tr_v[3]), .p_tr_ready(c_tr_r[3]), .p_tr_tag(c_tr_tag[3*16 +: 16]),
@@ -544,8 +544,8 @@ module atg_su_quadrant16 #(
 	end else begin : g_q16_notu
 		assign p_tx_valid = 1'b0;
 		assign p_tx_op = 8'd0;
-		assign p_tx_slot = 4'd0;
-		assign p_tx_samp_slot = 4'd0;
+		assign p_tx_slot = 6'd0;
+		assign p_tx_samp_slot = 6'd0;
 		assign p_tx_vs = 1'b0;
 		assign p_tx_mask = 4'd0;
 		assign p_tx_coord = 640'd0;

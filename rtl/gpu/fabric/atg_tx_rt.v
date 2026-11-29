@@ -29,8 +29,8 @@ module atg_tx_rt #(
 	input wire [K-1:0] c_tx_valid,
 	output wire [K-1:0] c_tx_ready,
 	input wire [K*8-1:0] c_tx_op,
-	input wire [K*4-1:0] c_tx_slot,
-	input wire [K*4-1:0] c_tx_samp_slot,
+	input wire [K*6-1:0] c_tx_slot,
+	input wire [K*6-1:0] c_tx_samp_slot,
 	input wire [K-1:0] c_tx_vs,
 	input wire [K*4-1:0] c_tx_mask,
 	input wire [K*640-1:0] c_tx_coord,
@@ -48,8 +48,8 @@ module atg_tx_rt #(
 	output wire p_tx_valid,
 	input wire p_tx_ready,
 	output wire [7:0] p_tx_op,
-	output wire [3:0] p_tx_slot,
-	output wire [3:0] p_tx_samp_slot,
+	output wire [5:0] p_tx_slot,
+	output wire [5:0] p_tx_samp_slot,
 	output wire p_tx_vs,
 	output wire [3:0] p_tx_mask,
 	output wire [639:0] p_tx_coord,
@@ -64,7 +64,7 @@ module atg_tx_rt #(
 	input wire p_tr_last
 );
 	localparam KW    = (K > 2) ? 2 : 1;
-	localparam TX_W  = 8 + 4 + 4 + 1 + 4 + 640 + 12 + 16 + 1; /* 690 bits */
+	localparam TX_W  = 8 + 6 + 6 + 1 + 4 + 640 + 12 + 16 + 1; /* 694 bits */
 	localparam TR_W  = 16 + 512 + 1;                          /* 529 bits */
 
 	localparam integer SL_W = 12;
@@ -88,8 +88,8 @@ module atg_tx_rt #(
 			end
 			wire [TX_W-1:0] in_vec = {
 				c_tx_op[gk*8 +: 8],
-				c_tx_slot[gk*4 +: 4],
-				c_tx_samp_slot[gk*4 +: 4],
+				c_tx_slot[gk*6 +: 6],
+				c_tx_samp_slot[gk*6 +: 6],
 				c_tx_vs[gk],
 				c_tx_mask[gk*4 +: 4],
 				c_tx_coord[gk*640 +: 640],

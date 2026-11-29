@@ -77,8 +77,8 @@ module atg_su_tex #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output reg [7:0] tx_op,
-	output reg [3:0] tx_slot,
-	output reg [3:0] tx_samp_slot,
+	output reg [5:0] tx_slot,
+	output reg [5:0] tx_samp_slot,
 	output reg tx_vs,	/* a vertex warp's request (the vertex stage's slots) */
 	output wire [3:0] tx_mask,
 	output wire [639:0] tx_coord,
@@ -371,8 +371,8 @@ module atg_su_tex #(
 			rd <= 7'd0;
 			tx_vs <= 1'b0;
 			tx_op <= 8'd0;
-			tx_slot <= 4'd0;
-			tx_samp_slot <= 4'd0;
+			tx_slot <= 6'd0;
+			tx_samp_slot <= 6'd0;
 			tx_off <= 12'd0;
 		end else begin
 			en_post_tex0 <= 16'hFFFF;
@@ -387,8 +387,8 @@ module atg_su_tex #(
 			end
 			if (take_idle_b) begin
 				tx_op <= {1'b0, x_uop[ATG_UOP_OP +: 7]};
-				tx_slot <= x_uop[ATG_UOP_SUB +: 4];
-				tx_samp_slot <= x_uop[ATG_UOP_SAMP_SLOT +: 4];
+				tx_slot <= {x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
+				tx_samp_slot <= x_uop[ATG_UOP_SAMP_SLOT +: 6];
 			end
 			if (take_idle_c) begin
 				tx_off <= x_uop[ATG_UOP_IMM +: 12];

@@ -42,8 +42,8 @@ module atg_tu_addr #(
 	input wire tx_valid,
 	output wire tx_ready,
 	input wire [7:0] tx_op,
-	input wire [3:0] tx_slot,
-	input wire [3:0] tx_samp_slot,
+	input wire [5:0] tx_slot,
+	input wire [5:0] tx_samp_slot,
 	input wire tx_vs,	/* a vertex warp's: the vertex stage's slots */
 	input wire [3:0] tx_mask,
 	input wire [639:0] tx_coord,
@@ -951,13 +951,13 @@ module atg_tu_addr #(
 			if (idle_meta_ce[1]) opr[5:3]  <= tx_op[5:3];
 			if (idle_meta_ce[2]) opr[7:6]  <= tx_op[7:6];
 			if (idle_meta_ce[3]) begin
-				slot       <= {tx_vs, tx_slot};
-				slot_bram0 <= {tx_vs, tx_slot};
-				slot_bram1 <= {tx_vs, tx_slot};
+				slot       <= {tx_vs, tx_slot[3:0]};
+				slot_bram0 <= {tx_vs, tx_slot[3:0]};
+				slot_bram1 <= {tx_vs, tx_slot[3:0]};
 			end
 			if (idle_meta_ce[4]) begin
-				samp_slot <= {tx_vs, tx_samp_slot};
-				samp_slot_bram <= {tx_vs, tx_samp_slot};
+				samp_slot <= {tx_vs, tx_samp_slot[3:0]};
+				samp_slot_bram <= {tx_vs, tx_samp_slot[3:0]};
 				ta_mask   <= tx_mask;
 				ta_last   <= tx_last;
 			end

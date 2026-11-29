@@ -29,7 +29,8 @@ module atg_tu_pipeline_tb;
 
 	reg tx_valid = 1'b0;
 	reg [7:0] tx_op = 0;
-	reg [3:0] tx_slot = 0, tx_mask = 4'hF;
+	reg [5:0] tx_slot = 0;
+	reg [3:0] tx_mask = 4'hF;
 	reg tx_vs = 1'b0;
 	reg [639:0] tx_coord = 0;
 	reg [11:0] tx_off = 0;
@@ -139,7 +140,7 @@ module atg_tu_pipeline_tb;
 		for (i = 0; i < NUM_QUADS; i = i + 1) begin
 			tx_valid <= 1'b1;
 			tx_op <= 8'd0; /* texl */
-			tx_slot <= i[0] ? 4'd1 : 4'd0; /* alternate slot 0 and slot 1 */
+			tx_slot <= i[0] ? 6'd1 : 6'd0; /* alternate slot 0 and slot 1 */
 			tx_vs <= 1'b0;
 			tx_mask <= 4'hF;
 			/* coordinate (u=0.5, v=0.5) */

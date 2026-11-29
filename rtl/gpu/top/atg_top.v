@@ -1651,7 +1651,7 @@ module atg_top #(
 	/* SU 0 ↔ TU. */
 	wire su_tx_valid, su_tx_ready, su_tx_last;
 	wire [7:0] su_tx_op;
-	wire [3:0] su_tx_slot, su_tx_samp_slot, su_tx_mask;
+	wire [5:0] su_tx_slot, su_tx_samp_slot; wire [3:0] su_tx_mask;
 	wire su_tx_vs;
 	wire [639:0] su_tx_coord;
 	wire [11:0] su_tx_off;
@@ -1661,7 +1661,7 @@ module atg_top #(
 	wire [511:0] tu_tr_data;
 	wire tx_valid, tx_ready, tx_last, tr_valid, tr_ready, tr_last;
 	wire [7:0] tx_op;
-	wire [3:0] tx_slot, tx_samp_slot, tx_mask;
+	wire [5:0] tx_slot, tx_samp_slot; wire [3:0] tx_mask;
 	wire tx_vs;
 	wire [639:0] tx_coord;
 	wire [11:0] tx_off;
@@ -2232,7 +2232,8 @@ module atg_top #(
 
 		wire [NSU_V-1:0] su_tx_valid_v, su_tx_ready_v, su_tx_vs_v, su_tx_last_v;
 		wire [NSU_V*8-1:0] su_tx_op_v;
-		wire [NSU_V*4-1:0] su_tx_slot_v, su_tx_samp_slot_v, su_tx_mask_v;
+		wire [NSU_V*6-1:0] su_tx_slot_v, su_tx_samp_slot_v;
+		wire [NSU_V*4-1:0] su_tx_mask_v;
 		wire [NSU_V*640-1:0] su_tx_coord_v;
 		wire [NSU_V*12-1:0] su_tx_off_v;
 		wire [NSU_V*16-1:0] su_tx_tag_v;
@@ -2267,7 +2268,7 @@ module atg_top #(
 		wire [7:0] s_vl_ptbase, s_pt_done;
 		wire [31:0] s_pt_rdata, s_ex_xy, s_sa_ctl_data;
 		wire [7:0] s_tx_op;
-		wire [3:0] s_tx_slot, s_tx_samp_slot, s_tx_mask, s_ex_mask;
+		wire [5:0] s_tx_slot, s_tx_samp_slot; wire [3:0] s_tx_mask, s_ex_mask;
 		wire s_tx_vs;
 		wire [639:0] s_tx_coord;
 		wire [11:0] s_tx_off;
@@ -2384,8 +2385,8 @@ module atg_top #(
 		};
 		assign su_tx_valid_v[k] = s_tx_valid;
 		assign su_tx_op_v[k*8 +: 8] = s_tx_op;
-		assign su_tx_slot_v[k*4 +: 4] = s_tx_slot;
-		assign su_tx_samp_slot_v[k*4 +: 4] = s_tx_samp_slot;
+		assign su_tx_slot_v[k*6 +: 6] = s_tx_slot;
+		assign su_tx_samp_slot_v[k*6 +: 6] = s_tx_samp_slot;
 		assign su_tx_vs_v[k] = s_tx_vs;
 		assign su_tx_mask_v[k*4 +: 4] = s_tx_mask;
 		assign su_tx_coord_v[k*640 +: 640] = s_tx_coord;
@@ -2459,8 +2460,8 @@ module atg_top #(
 		assign su_tx_valid = su_tx_valid_v[0];
 		assign su_tx_ready_v[0] = su_tx_ready;
 		assign su_tx_op = su_tx_op_v[7:0];
-		assign su_tx_slot = su_tx_slot_v[3:0];
-		assign su_tx_samp_slot = su_tx_samp_slot_v[3:0];
+		assign su_tx_slot = su_tx_slot_v[5:0];
+		assign su_tx_samp_slot = su_tx_samp_slot_v[5:0];
 		assign su_tx_vs = su_tx_vs_v[0];
 		assign su_tx_mask = su_tx_mask_v[3:0];
 		assign su_tx_coord = su_tx_coord_v[639:0];
@@ -2761,7 +2762,7 @@ module atg_top #(
 				);
 			end else begin : g_tu_l2
 				wire [NG-1:0] w_tx_v, w_tx_r, w_tx_vs, w_tx_l;
-				wire [NG*8-1:0] w_tx_op; wire [NG*4-1:0] w_tx_slot, w_tx_samp, w_tx_mask;
+				wire [NG*8-1:0] w_tx_op; wire [NG*6-1:0] w_tx_slot, w_tx_samp; wire [NG*4-1:0] w_tx_mask;
 				wire [NG*640-1:0] w_tx_coord; wire [NG*12-1:0] w_tx_off; wire [NG*16-1:0] w_tx_tag;
 				wire [NG-1:0] w_tr_v, w_tr_r, w_tr_l;
 				wire [NG*16-1:0] w_tr_tag; wire [NG*512-1:0] w_tr_data;
@@ -2785,8 +2786,8 @@ module atg_top #(
 						assign w_tx_v[gg] = su_tx_valid_v[GB];
 						assign su_tx_ready_v[GB] = w_tx_r[gg];
 						assign w_tx_op[gg*8 +: 8] = su_tx_op_v[GB*8 +: 8];
-						assign w_tx_slot[gg*4 +: 4] = su_tx_slot_v[GB*4 +: 4];
-						assign w_tx_samp[gg*4 +: 4] = su_tx_samp_slot_v[GB*4 +: 4];
+						assign w_tx_slot[gg*6 +: 6] = su_tx_slot_v[GB*6 +: 6];
+						assign w_tx_samp[gg*6 +: 6] = su_tx_samp_slot_v[GB*6 +: 6];
 						assign w_tx_vs[gg] = su_tx_vs_v[GB];
 						assign w_tx_mask[gg*4 +: 4] = su_tx_mask_v[GB*4 +: 4];
 						assign w_tx_coord[gg*640 +: 640] = su_tx_coord_v[GB*640 +: 640];
@@ -2802,8 +2803,8 @@ module atg_top #(
 						atg_tx_rt #(.K(GS), .TBIT(12)) u_txrt_l2 (
 							.clk(clk), .rst_n(core_rst_n),
 							.c_tx_valid(su_tx_valid_v[GB +: GS]), .c_tx_ready(su_tx_ready_v[GB +: GS]),
-							.c_tx_op(su_tx_op_v[GB*8 +: GS*8]), .c_tx_slot(su_tx_slot_v[GB*4 +: GS*4]),
-							.c_tx_samp_slot(su_tx_samp_slot_v[GB*4 +: GS*4]), .c_tx_vs(su_tx_vs_v[GB +: GS]),
+							.c_tx_op(su_tx_op_v[GB*8 +: GS*8]), .c_tx_slot(su_tx_slot_v[GB*6 +: GS*6]),
+							.c_tx_samp_slot(su_tx_samp_slot_v[GB*6 +: GS*6]), .c_tx_vs(su_tx_vs_v[GB +: GS]),
 							.c_tx_mask(su_tx_mask_v[GB*4 +: GS*4]), .c_tx_coord(su_tx_coord_v[GB*640 +: GS*640]),
 							.c_tx_off(su_tx_off_v[GB*12 +: GS*12]), .c_tx_tag(su_tx_tag_v[GB*16 +: GS*16]),
 							.c_tx_last(su_tx_last_v[GB +: GS]),
@@ -2811,7 +2812,7 @@ module atg_top #(
 							.c_tr_tag(su_tr_tag_v[GB*16 +: GS*16]), .c_tr_data(su_tr_data_v[GB*512 +: GS*512]),
 							.c_tr_last(su_tr_last_v[GB +: GS]),
 							.p_tx_valid(w_tx_v[gg]), .p_tx_ready(w_tx_r[gg]), .p_tx_op(w_tx_op[gg*8 +: 8]),
-							.p_tx_slot(w_tx_slot[gg*4 +: 4]), .p_tx_samp_slot(w_tx_samp[gg*4 +: 4]),
+							.p_tx_slot(w_tx_slot[gg*6 +: 6]), .p_tx_samp_slot(w_tx_samp[gg*6 +: 6]),
 							.p_tx_vs(w_tx_vs[gg]), .p_tx_mask(w_tx_mask[gg*4 +: 4]),
 							.p_tx_coord(w_tx_coord[gg*640 +: 640]), .p_tx_off(w_tx_off[gg*12 +: 12]),
 							.p_tx_tag(w_tx_tag[gg*16 +: 16]), .p_tx_last(w_tx_l[gg]),
@@ -2824,8 +2825,8 @@ module atg_top #(
 		end else begin : g_sp_notu
 			assign su_tx_valid = 1'b0;
 			assign su_tx_op = 8'd0;
-			assign su_tx_slot = 4'd0;
-			assign su_tx_samp_slot = 4'd0;
+			assign su_tx_slot = 6'd0;
+			assign su_tx_samp_slot = 6'd0;
 			assign su_tx_vs = 1'b0;
 			assign su_tx_mask = 4'd0;
 			assign su_tx_coord = 640'd0;
@@ -3222,8 +3223,8 @@ module atg_top #(
 		assign pt_done = 8'd0;
 		assign su_tx_valid = 1'b0;
 		assign su_tx_op = 8'd0;
-		assign su_tx_slot = 4'd0;
-		assign su_tx_samp_slot = 4'd0;
+		assign su_tx_slot = 6'd0;
+		assign su_tx_samp_slot = 6'd0;
 		assign su_tx_vs = 1'b0;
 		assign su_tx_mask = 4'd0;
 		assign su_tx_coord = 640'd0;

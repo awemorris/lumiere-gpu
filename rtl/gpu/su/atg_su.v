@@ -435,8 +435,8 @@ module atg_su #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output wire [7:0] tx_op,
-	output wire [3:0] tx_slot,
-	output wire [3:0] tx_samp_slot,
+	output wire [5:0] tx_slot,
+	output wire [5:0] tx_samp_slot,
 	output wire tx_vs,
 	output wire [3:0] tx_mask,
 	output wire [639:0] tx_coord,
@@ -1521,8 +1521,8 @@ module atg_su #(
 			assign tex_l_cls = 3'd0;
 			assign tx_valid = 1'b0;
 			assign tx_op = 8'd0;
-			assign tx_slot = 4'd0;
-			assign tx_samp_slot = 4'd0;
+			assign tx_slot = 6'd0;
+			assign tx_samp_slot = 6'd0;
 			assign tx_vs = 1'b0;
 			assign tx_mask = 4'd0;
 			assign tx_coord = 640'd0;

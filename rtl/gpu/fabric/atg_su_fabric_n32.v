@@ -111,8 +111,8 @@ module atg_su_fabric_n32 #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output wire [7:0] tx_op,
-	output wire [3:0] tx_slot,
-	output wire [3:0] tx_samp_slot,
+	output wire [5:0] tx_slot,
+	output wire [5:0] tx_samp_slot,
 	output wire tx_vs,
 	output wire [3:0] tx_mask,
 	output wire [639:0] tx_coord,
@@ -251,7 +251,7 @@ module atg_su_fabric_n32 #(
 
 	wire [7:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [63:0] c_tx_op;
-	wire [31:0] c_tx_slot, c_tx_samp, c_tx_mask;
+	wire [47:0] c_tx_slot, c_tx_samp; wire [31:0] c_tx_mask;
 	wire [8*640-1:0] c_tx_coord;
 	wire [95:0] c_tx_off;
 	wire [127:0] c_tx_tag, c_tr_tag;
@@ -297,7 +297,7 @@ module atg_su_fabric_n32 #(
 
 	wire [3:0] p_tx_v, p_tx_r, p_tx_vs, p_tx_l, p_tr_v, p_tr_r, p_tr_l;
 	wire [31:0] p_tx_op;
-	wire [15:0] p_tx_slot, p_tx_samp, p_tx_mask;
+	wire [23:0] p_tx_slot, p_tx_samp; wire [15:0] p_tx_mask;
 	wire [4*640-1:0] p_tx_coord;
 	wire [47:0] p_tx_off;
 	wire [63:0] p_tx_tag, p_tr_tag;
@@ -353,7 +353,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[0]), .p_fl_mask(p_fl_mask0), .p_fl_info(p_fl_info0),
 		.p_pt_exp_valid(c_pt_exp_v[0]), .p_pt_exp_ready(c_pt_exp_r[0]), .p_pt_exp_data(c_pt_exp_d[0*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[0]), .p_tx_ready(c_tx_r[0]), .p_tx_op(c_tx_op[0*8 +: 8]),
-		.p_tx_slot(c_tx_slot[0*4 +: 4]), .p_tx_samp_slot(c_tx_samp[0*4 +: 4]), .p_tx_vs(c_tx_vs[0]),
+		.p_tx_slot(c_tx_slot[0*6 +: 6]), .p_tx_samp_slot(c_tx_samp[0*6 +: 6]), .p_tx_vs(c_tx_vs[0]),
 		.p_tx_mask(c_tx_mask[0*4 +: 4]), .p_tx_coord(c_tx_coord[0*640 +: 640]), .p_tx_off(c_tx_off[0*12 +: 12]),
 		.p_tx_tag(c_tx_tag[0*16 +: 16]), .p_tx_last(c_tx_l[0]),
 		.p_tr_valid(c_tr_v[0]), .p_tr_ready(c_tr_r[0]), .p_tr_tag(c_tr_tag[0*16 +: 16]),
@@ -404,7 +404,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[1]), .p_fl_mask(p_fl_mask0), .p_fl_info(p_fl_info0),
 		.p_pt_exp_valid(c_pt_exp_v[1]), .p_pt_exp_ready(c_pt_exp_r[1]), .p_pt_exp_data(c_pt_exp_d[1*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[1]), .p_tx_ready(c_tx_r[1]), .p_tx_op(c_tx_op[1*8 +: 8]),
-		.p_tx_slot(c_tx_slot[1*4 +: 4]), .p_tx_samp_slot(c_tx_samp[1*4 +: 4]), .p_tx_vs(c_tx_vs[1]),
+		.p_tx_slot(c_tx_slot[1*6 +: 6]), .p_tx_samp_slot(c_tx_samp[1*6 +: 6]), .p_tx_vs(c_tx_vs[1]),
 		.p_tx_mask(c_tx_mask[1*4 +: 4]), .p_tx_coord(c_tx_coord[1*640 +: 640]), .p_tx_off(c_tx_off[1*12 +: 12]),
 		.p_tx_tag(c_tx_tag[1*16 +: 16]), .p_tx_last(c_tx_l[1]),
 		.p_tr_valid(c_tr_v[1]), .p_tr_ready(c_tr_r[1]), .p_tr_tag(c_tr_tag[1*16 +: 16]),
@@ -454,7 +454,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[2]), .p_fl_mask(p_fl_mask2), .p_fl_info(p_fl_info2),
 		.p_pt_exp_valid(c_pt_exp_v[2]), .p_pt_exp_ready(c_pt_exp_r[2]), .p_pt_exp_data(c_pt_exp_d[2*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[2]), .p_tx_ready(c_tx_r[2]), .p_tx_op(c_tx_op[2*8 +: 8]),
-		.p_tx_slot(c_tx_slot[2*4 +: 4]), .p_tx_samp_slot(c_tx_samp[2*4 +: 4]), .p_tx_vs(c_tx_vs[2]),
+		.p_tx_slot(c_tx_slot[2*6 +: 6]), .p_tx_samp_slot(c_tx_samp[2*6 +: 6]), .p_tx_vs(c_tx_vs[2]),
 		.p_tx_mask(c_tx_mask[2*4 +: 4]), .p_tx_coord(c_tx_coord[2*640 +: 640]), .p_tx_off(c_tx_off[2*12 +: 12]),
 		.p_tx_tag(c_tx_tag[2*16 +: 16]), .p_tx_last(c_tx_l[2]),
 		.p_tr_valid(c_tr_v[2]), .p_tr_ready(c_tr_r[2]), .p_tr_tag(c_tr_tag[2*16 +: 16]),
@@ -504,7 +504,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[3]), .p_fl_mask(p_fl_mask2), .p_fl_info(p_fl_info2),
 		.p_pt_exp_valid(c_pt_exp_v[3]), .p_pt_exp_ready(c_pt_exp_r[3]), .p_pt_exp_data(c_pt_exp_d[3*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[3]), .p_tx_ready(c_tx_r[3]), .p_tx_op(c_tx_op[3*8 +: 8]),
-		.p_tx_slot(c_tx_slot[3*4 +: 4]), .p_tx_samp_slot(c_tx_samp[3*4 +: 4]), .p_tx_vs(c_tx_vs[3]),
+		.p_tx_slot(c_tx_slot[3*6 +: 6]), .p_tx_samp_slot(c_tx_samp[3*6 +: 6]), .p_tx_vs(c_tx_vs[3]),
 		.p_tx_mask(c_tx_mask[3*4 +: 4]), .p_tx_coord(c_tx_coord[3*640 +: 640]), .p_tx_off(c_tx_off[3*12 +: 12]),
 		.p_tx_tag(c_tx_tag[3*16 +: 16]), .p_tx_last(c_tx_l[3]),
 		.p_tr_valid(c_tr_v[3]), .p_tr_ready(c_tr_r[3]), .p_tr_tag(c_tr_tag[3*16 +: 16]),
@@ -554,7 +554,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[4]), .p_fl_mask(p_fl_mask1), .p_fl_info(p_fl_info1),
 		.p_pt_exp_valid(c_pt_exp_v[4]), .p_pt_exp_ready(c_pt_exp_r[4]), .p_pt_exp_data(c_pt_exp_d[4*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[4]), .p_tx_ready(c_tx_r[4]), .p_tx_op(c_tx_op[4*8 +: 8]),
-		.p_tx_slot(c_tx_slot[4*4 +: 4]), .p_tx_samp_slot(c_tx_samp[4*4 +: 4]), .p_tx_vs(c_tx_vs[4]),
+		.p_tx_slot(c_tx_slot[4*6 +: 6]), .p_tx_samp_slot(c_tx_samp[4*6 +: 6]), .p_tx_vs(c_tx_vs[4]),
 		.p_tx_mask(c_tx_mask[4*4 +: 4]), .p_tx_coord(c_tx_coord[4*640 +: 640]), .p_tx_off(c_tx_off[4*12 +: 12]),
 		.p_tx_tag(c_tx_tag[4*16 +: 16]), .p_tx_last(c_tx_l[4]),
 		.p_tr_valid(c_tr_v[4]), .p_tr_ready(c_tr_r[4]), .p_tr_tag(c_tr_tag[4*16 +: 16]),
@@ -604,7 +604,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[5]), .p_fl_mask(p_fl_mask1), .p_fl_info(p_fl_info1),
 		.p_pt_exp_valid(c_pt_exp_v[5]), .p_pt_exp_ready(c_pt_exp_r[5]), .p_pt_exp_data(c_pt_exp_d[5*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[5]), .p_tx_ready(c_tx_r[5]), .p_tx_op(c_tx_op[5*8 +: 8]),
-		.p_tx_slot(c_tx_slot[5*4 +: 4]), .p_tx_samp_slot(c_tx_samp[5*4 +: 4]), .p_tx_vs(c_tx_vs[5]),
+		.p_tx_slot(c_tx_slot[5*6 +: 6]), .p_tx_samp_slot(c_tx_samp[5*6 +: 6]), .p_tx_vs(c_tx_vs[5]),
 		.p_tx_mask(c_tx_mask[5*4 +: 4]), .p_tx_coord(c_tx_coord[5*640 +: 640]), .p_tx_off(c_tx_off[5*12 +: 12]),
 		.p_tx_tag(c_tx_tag[5*16 +: 16]), .p_tx_last(c_tx_l[5]),
 		.p_tr_valid(c_tr_v[5]), .p_tr_ready(c_tr_r[5]), .p_tr_tag(c_tr_tag[5*16 +: 16]),
@@ -654,7 +654,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[6]), .p_fl_mask(p_fl_mask3), .p_fl_info(p_fl_info3),
 		.p_pt_exp_valid(c_pt_exp_v[6]), .p_pt_exp_ready(c_pt_exp_r[6]), .p_pt_exp_data(c_pt_exp_d[6*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[6]), .p_tx_ready(c_tx_r[6]), .p_tx_op(c_tx_op[6*8 +: 8]),
-		.p_tx_slot(c_tx_slot[6*4 +: 4]), .p_tx_samp_slot(c_tx_samp[6*4 +: 4]), .p_tx_vs(c_tx_vs[6]),
+		.p_tx_slot(c_tx_slot[6*6 +: 6]), .p_tx_samp_slot(c_tx_samp[6*6 +: 6]), .p_tx_vs(c_tx_vs[6]),
 		.p_tx_mask(c_tx_mask[6*4 +: 4]), .p_tx_coord(c_tx_coord[6*640 +: 640]), .p_tx_off(c_tx_off[6*12 +: 12]),
 		.p_tx_tag(c_tx_tag[6*16 +: 16]), .p_tx_last(c_tx_l[6]),
 		.p_tr_valid(c_tr_v[6]), .p_tr_ready(c_tr_r[6]), .p_tr_tag(c_tr_tag[6*16 +: 16]),
@@ -704,7 +704,7 @@ module atg_su_fabric_n32 #(
 		.p_fl_go(c_fl_go[7]), .p_fl_mask(p_fl_mask3), .p_fl_info(p_fl_info3),
 		.p_pt_exp_valid(c_pt_exp_v[7]), .p_pt_exp_ready(c_pt_exp_r[7]), .p_pt_exp_data(c_pt_exp_d[7*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[7]), .p_tx_ready(c_tx_r[7]), .p_tx_op(c_tx_op[7*8 +: 8]),
-		.p_tx_slot(c_tx_slot[7*4 +: 4]), .p_tx_samp_slot(c_tx_samp[7*4 +: 4]), .p_tx_vs(c_tx_vs[7]),
+		.p_tx_slot(c_tx_slot[7*6 +: 6]), .p_tx_samp_slot(c_tx_samp[7*6 +: 6]), .p_tx_vs(c_tx_vs[7]),
 		.p_tx_mask(c_tx_mask[7*4 +: 4]), .p_tx_coord(c_tx_coord[7*640 +: 640]), .p_tx_off(c_tx_off[7*12 +: 12]),
 		.p_tx_tag(c_tx_tag[7*16 +: 16]), .p_tx_last(c_tx_l[7]),
 		.p_tr_valid(c_tr_v[7]), .p_tr_ready(c_tr_r[7]), .p_tr_tag(c_tr_tag[7*16 +: 16]),
@@ -1141,13 +1141,13 @@ module atg_su_fabric_n32 #(
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_wn (
 			.clk(clk), .rst_n(rst_n),
 			.c_tx_valid(c_tx_v[1:0]), .c_tx_ready(c_tx_r[1:0]), .c_tx_op(c_tx_op[0*16 +: 16]),
-			.c_tx_slot(c_tx_slot[0*8 +: 8]), .c_tx_samp_slot(c_tx_samp[0*8 +: 8]), .c_tx_vs(c_tx_vs[1:0]),
+			.c_tx_slot(c_tx_slot[0*12 +: 12]), .c_tx_samp_slot(c_tx_samp[0*12 +: 12]), .c_tx_vs(c_tx_vs[1:0]),
 			.c_tx_mask(c_tx_mask[0*8 +: 8]), .c_tx_coord(c_tx_coord[0*640 +: 2*640]), .c_tx_off(c_tx_off[0*24 +: 24]),
 			.c_tx_tag(c_tx_tag[0*32 +: 32]), .c_tx_last(c_tx_l[1:0]),
 			.c_tr_valid(c_tr_v[1:0]), .c_tr_ready(c_tr_r[1:0]), .c_tr_tag(c_tr_tag[0*32 +: 32]),
 			.c_tr_data(c_tr_data[0*512 +: 2*512]), .c_tr_last(c_tr_l[1:0]),
 			.p_tx_valid(p_tx_v[0]), .p_tx_ready(p_tx_r[0]), .p_tx_op(p_tx_op[0*8 +: 8]),
-			.p_tx_slot(p_tx_slot[0*4 +: 4]), .p_tx_samp_slot(p_tx_samp[0*4 +: 4]), .p_tx_vs(p_tx_vs[0]),
+			.p_tx_slot(p_tx_slot[0*6 +: 6]), .p_tx_samp_slot(p_tx_samp[0*6 +: 6]), .p_tx_vs(p_tx_vs[0]),
 			.p_tx_mask(p_tx_mask[0*4 +: 4]), .p_tx_coord(p_tx_coord[0*640 +: 640]), .p_tx_off(p_tx_off[0*12 +: 12]),
 			.p_tx_tag(p_tx_tag[0*16 +: 16]), .p_tx_last(p_tx_l[0]),
 			.p_tr_valid(p_tr_v[0]), .p_tr_ready(p_tr_r[0]), .p_tr_tag(p_tr_tag[0*16 +: 16]),
@@ -1156,13 +1156,13 @@ module atg_su_fabric_n32 #(
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_en (
 			.clk(clk), .rst_n(rst_n),
 			.c_tx_valid(c_tx_v[5:4]), .c_tx_ready(c_tx_r[5:4]), .c_tx_op(c_tx_op[4*8 +: 16]),
-			.c_tx_slot(c_tx_slot[4*4 +: 8]), .c_tx_samp_slot(c_tx_samp[4*4 +: 8]), .c_tx_vs(c_tx_vs[5:4]),
+			.c_tx_slot(c_tx_slot[4*6 +: 12]), .c_tx_samp_slot(c_tx_samp[4*6 +: 12]), .c_tx_vs(c_tx_vs[5:4]),
 			.c_tx_mask(c_tx_mask[4*4 +: 8]), .c_tx_coord(c_tx_coord[4*640 +: 2*640]), .c_tx_off(c_tx_off[4*12 +: 24]),
 			.c_tx_tag(c_tx_tag[4*16 +: 32]), .c_tx_last(c_tx_l[5:4]),
 			.c_tr_valid(c_tr_v[5:4]), .c_tr_ready(c_tr_r[5:4]), .c_tr_tag(c_tr_tag[4*16 +: 32]),
 			.c_tr_data(c_tr_data[4*512 +: 2*512]), .c_tr_last(c_tr_l[5:4]),
 			.p_tx_valid(p_tx_v[1]), .p_tx_ready(p_tx_r[1]), .p_tx_op(p_tx_op[1*8 +: 8]),
-			.p_tx_slot(p_tx_slot[1*4 +: 4]), .p_tx_samp_slot(p_tx_samp[1*4 +: 4]), .p_tx_vs(p_tx_vs[1]),
+			.p_tx_slot(p_tx_slot[1*6 +: 6]), .p_tx_samp_slot(p_tx_samp[1*6 +: 6]), .p_tx_vs(p_tx_vs[1]),
 			.p_tx_mask(p_tx_mask[1*4 +: 4]), .p_tx_coord(p_tx_coord[1*640 +: 640]), .p_tx_off(p_tx_off[1*12 +: 12]),
 			.p_tx_tag(p_tx_tag[1*16 +: 16]), .p_tx_last(p_tx_l[1]),
 			.p_tr_valid(p_tr_v[1]), .p_tr_ready(p_tr_r[1]), .p_tr_tag(p_tr_tag[1*16 +: 16]),
@@ -1171,13 +1171,13 @@ module atg_su_fabric_n32 #(
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_ws (
 			.clk(clk), .rst_n(rst_n),
 			.c_tx_valid(c_tx_v[3:2]), .c_tx_ready(c_tx_r[3:2]), .c_tx_op(c_tx_op[2*8 +: 16]),
-			.c_tx_slot(c_tx_slot[2*4 +: 8]), .c_tx_samp_slot(c_tx_samp[2*4 +: 8]), .c_tx_vs(c_tx_vs[3:2]),
+			.c_tx_slot(c_tx_slot[2*6 +: 12]), .c_tx_samp_slot(c_tx_samp[2*6 +: 12]), .c_tx_vs(c_tx_vs[3:2]),
 			.c_tx_mask(c_tx_mask[2*4 +: 8]), .c_tx_coord(c_tx_coord[2*640 +: 2*640]), .c_tx_off(c_tx_off[2*12 +: 24]),
 			.c_tx_tag(c_tx_tag[2*16 +: 32]), .c_tx_last(c_tx_l[3:2]),
 			.c_tr_valid(c_tr_v[3:2]), .c_tr_ready(c_tr_r[3:2]), .c_tr_tag(c_tr_tag[2*16 +: 32]),
 			.c_tr_data(c_tr_data[2*512 +: 2*512]), .c_tr_last(c_tr_l[3:2]),
 			.p_tx_valid(p_tx_v[2]), .p_tx_ready(p_tx_r[2]), .p_tx_op(p_tx_op[2*8 +: 8]),
-			.p_tx_slot(p_tx_slot[2*4 +: 4]), .p_tx_samp_slot(p_tx_samp[2*4 +: 4]), .p_tx_vs(p_tx_vs[2]),
+			.p_tx_slot(p_tx_slot[2*6 +: 6]), .p_tx_samp_slot(p_tx_samp[2*6 +: 6]), .p_tx_vs(p_tx_vs[2]),
 			.p_tx_mask(p_tx_mask[2*4 +: 4]), .p_tx_coord(p_tx_coord[2*640 +: 640]), .p_tx_off(p_tx_off[2*12 +: 12]),
 			.p_tx_tag(p_tx_tag[2*16 +: 16]), .p_tx_last(p_tx_l[2]),
 			.p_tr_valid(p_tr_v[2]), .p_tr_ready(p_tr_r[2]), .p_tr_tag(p_tr_tag[2*16 +: 16]),
@@ -1186,13 +1186,13 @@ module atg_su_fabric_n32 #(
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_es (
 			.clk(clk), .rst_n(rst_n),
 			.c_tx_valid(c_tx_v[7:6]), .c_tx_ready(c_tx_r[7:6]), .c_tx_op(c_tx_op[6*8 +: 16]),
-			.c_tx_slot(c_tx_slot[6*4 +: 8]), .c_tx_samp_slot(c_tx_samp[6*4 +: 8]), .c_tx_vs(c_tx_vs[7:6]),
+			.c_tx_slot(c_tx_slot[6*6 +: 12]), .c_tx_samp_slot(c_tx_samp[6*6 +: 12]), .c_tx_vs(c_tx_vs[7:6]),
 			.c_tx_mask(c_tx_mask[6*4 +: 8]), .c_tx_coord(c_tx_coord[6*640 +: 2*640]), .c_tx_off(c_tx_off[6*12 +: 24]),
 			.c_tx_tag(c_tx_tag[6*16 +: 32]), .c_tx_last(c_tx_l[7:6]),
 			.c_tr_valid(c_tr_v[7:6]), .c_tr_ready(c_tr_r[7:6]), .c_tr_tag(c_tr_tag[6*16 +: 32]),
 			.c_tr_data(c_tr_data[6*512 +: 2*512]), .c_tr_last(c_tr_l[7:6]),
 			.p_tx_valid(p_tx_v[3]), .p_tx_ready(p_tx_r[3]), .p_tx_op(p_tx_op[3*8 +: 8]),
-			.p_tx_slot(p_tx_slot[3*4 +: 4]), .p_tx_samp_slot(p_tx_samp[3*4 +: 4]), .p_tx_vs(p_tx_vs[3]),
+			.p_tx_slot(p_tx_slot[3*6 +: 6]), .p_tx_samp_slot(p_tx_samp[3*6 +: 6]), .p_tx_vs(p_tx_vs[3]),
 			.p_tx_mask(p_tx_mask[3*4 +: 4]), .p_tx_coord(p_tx_coord[3*640 +: 640]), .p_tx_off(p_tx_off[3*12 +: 12]),
 			.p_tx_tag(p_tx_tag[3*16 +: 16]), .p_tx_last(p_tx_l[3]),
 			.p_tr_valid(p_tr_v[3]), .p_tr_ready(p_tr_r[3]), .p_tr_tag(p_tr_tag[3*16 +: 16]),
@@ -1214,11 +1214,11 @@ module atg_su_fabric_n32 #(
 			.p_tr_data(tr_data), .p_tr_last(tr_last)
 		);
 	end else begin : g_n32_notu
-		assign tx_valid = 1'b0; assign tx_op = 8'd0; assign tx_slot = 4'd0; assign tx_samp_slot = 4'd0;
+		assign tx_valid = 1'b0; assign tx_op = 8'd0; assign tx_slot = 6'd0; assign tx_samp_slot = 6'd0;
 		assign tx_vs = 1'b0; assign tx_mask = 4'd0; assign tx_coord = 640'd0; assign tx_off = 12'd0;
 		assign tx_tag = 16'd0; assign tx_last = 1'b0; assign tr_ready = 1'b1;
 		assign c_tx_r = 8'd0; assign c_tr_v = 8'd0; assign c_tr_tag = 128'd0; assign c_tr_data = 4096'd0; assign c_tr_l = 8'd0;
-		assign p_tx_v = 4'd0; assign p_tx_r = 4'd0; assign p_tx_op = 32'd0; assign p_tx_slot = 16'd0;
+		assign p_tx_v = 4'd0; assign p_tx_r = 4'd0; assign p_tx_op = 32'd0; assign p_tx_slot = 24'd0;
 		assign p_tx_samp = 16'd0; assign p_tx_vs = 4'd0; assign p_tx_mask = 16'd0; assign p_tx_coord = {(4*640){1'b0}};
 		assign p_tx_off = 48'd0; assign p_tx_tag = 64'd0; assign p_tx_l = 4'd0;
 		assign p_tr_v = 4'd0; assign p_tr_r = 4'd0; assign p_tr_tag = 64'd0; assign p_tr_data = {(4*512){1'b0}}; assign p_tr_l = 4'd0;

@@ -69,7 +69,8 @@ module atg_su_tex_run #(
 	wire [DW-1:0] l_data;
 	wire [NPHYS-1:0] l_lanes;
 	wire [2:0] l_sbe, l_cls;
-	wire [3:0] tx_slot, tx_mask;
+	wire [5:0] tx_slot;
+	wire [3:0] tx_mask;
 	wire [639:0] tx_coord;
 	wire [11:0] tx_off;
 	wire [15:0] tx_tag;
@@ -105,7 +106,8 @@ module atg_su_tex_run #(
 
 	/* Expected quads (send) and groups (ret), in order. */
 	reg [7:0] q_op [0:4095];
-	reg [3:0] q_slot [0:4095], q_mask [0:4095];
+	reg [5:0] q_slot [0:4095];
+	reg [3:0] q_mask [0:4095];
 	reg [639:0] q_crd [0:4095];
 	reg [11:0] q_off [0:4095];
 	reg [15:0] q_tag [0:4095];
@@ -281,7 +283,7 @@ module atg_su_tex_run #(
 						qn = g * NQ + q;
 						tag = {3'd0, 1'b0, warp, qn, rd};
 						q_op[qw] = op;
-						q_slot[qw] = slot;
+						q_slot[qw] = {2'd0, slot};
 						q_mask[qw] = ex[q*4 +: 4];
 						q_crd[qw] = crd;
 						q_off[qw] = offs;
