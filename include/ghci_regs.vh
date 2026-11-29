@@ -213,7 +213,7 @@ localparam GHCI_DEV_CAP_GSI1           = 7;
 localparam GHCI_DEV_CAP_PROT           = 24;	/* CAP_PROT (only when CAP_MMU == 0) */
 localparam GHCI_DEV_CAP_TEX_FFILT      = 25;
 localparam GHCI_DEV_CAP_ROP_PACK       = 26;
-localparam GHCI_DEV_CAP_TASK_SHADER    = 27;
+localparam GHCI_DEV_CAP_TASK_SHADER    = 27; /* Reserved (0 in GHCI 1.0) */
 localparam GHCI_DEV_CAP_MESH_SHADER    = 28;
 localparam GHCI_DEV_CAP_BLT            = 29;
 localparam GHCI_DEV_CAP_DISP           = 30;
@@ -337,7 +337,7 @@ localparam [3:0] GHCI_FAULT_STAGE_VS  = 4'd0;
 localparam [3:0] GHCI_FAULT_STAGE_FS  = 4'd1;
 localparam [3:0] GHCI_FAULT_STAGE_CS  = 4'd2;
 localparam [3:0] GHCI_FAULT_STAGE_MS  = 4'd3;
-localparam [3:0] GHCI_FAULT_STAGE_TS  = 4'd4;
+localparam [3:0] GHCI_FAULT_STAGE_TS  = 4'd4; /* Reserved in GHCI 1.0 */
 localparam [3:0] GHCI_FAULT_STAGE_TCS = 4'd5;
 localparam [3:0] GHCI_FAULT_STAGE_TES = 4'd6;
 localparam [3:0] GHCI_FAULT_STAGE_GS  = 4'd7;

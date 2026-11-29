@@ -192,7 +192,7 @@ extern "C" {
 #define GHCI_DEV_CAP_PROT           (1u << 24) /* 1 = Physical-range PROT table present (only when CAP_MMU == 0); mirrors BOOT_CAPS[2] */
 #define GHCI_DEV_CAP_TEX_FFILT      (1u << 25) /* 1 = Hardware floating-point texture filter present */
 #define GHCI_DEV_CAP_ROP_PACK       (1u << 26) /* 1 = ROP integer/float RT packer present */
-#define GHCI_DEV_CAP_TASK_SHADER    (1u << 27) /* 1 = Task Shader stage supported */
+#define GHCI_DEV_CAP_TASK_SHADER    (1u << 27) /* Reserved (0 in GHCI 1.0; standalone Task shaders unsupported) */
 #define GHCI_DEV_CAP_MESH_SHADER    (1u << 28) /* 1 = Mesh Shader stage supported */
 #define GHCI_DEV_CAP_BLT            (1u << 29) /* 1 = Blitter 2D engine present */
 #define GHCI_DEV_CAP_DISP           (1u << 30) /* 1 = Display subsystem present */
@@ -291,7 +291,7 @@ extern "C" {
 #define GHCI_FAULT_STAGE_FS      1u
 #define GHCI_FAULT_STAGE_CS      2u
 #define GHCI_FAULT_STAGE_MS      3u
-#define GHCI_FAULT_STAGE_TS      4u
+#define GHCI_FAULT_STAGE_TS      4u      /* Reserved in GHCI 1.0 (formerly Task Shader) */
 #define GHCI_FAULT_STAGE_TCS     5u
 #define GHCI_FAULT_STAGE_TES     6u
 #define GHCI_FAULT_STAGE_GS      7u
@@ -350,7 +350,7 @@ extern "C" {
 
 /* SHADER_STAGES bits (Capability Block Word 19: GHCI_CAP_WORD_SHADER_STAGES) */
 /* Note: Bits [0] and [1] mirror DEVICE_CAPS[27] and DEVICE_CAPS[28] for unified stage query */
-#define GHCI_STAGE_CAP_TASK_SHADER       (1u << 0)  /* 1 = Task Shader supported (mirrors DEVICE_CAPS[27]) */
+#define GHCI_STAGE_CAP_TASK_SHADER       (1u << 0)  /* Reserved (0 in GHCI 1.0; mirrors DEVICE_CAPS[27]) */
 #define GHCI_STAGE_CAP_MESH_SHADER       (1u << 1)  /* 1 = Mesh Shader supported (mirrors DEVICE_CAPS[28]) */
 #define GHCI_STAGE_CAP_GEOMETRY_SHADER   (1u << 2)  /* 1 = Geometry Shader supported */
 #define GHCI_STAGE_CAP_TESSELLATION      (1u << 3)  /* 1 = Tessellation supported */

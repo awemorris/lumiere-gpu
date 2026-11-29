@@ -509,7 +509,7 @@ typedef struct GhciPipelineState {
 	uint64_t vs_code_va;            /* dw0-1: Vertex Shader instruction base */
 	uint64_t fs_code_va;            /* dw2-3: Fragment Shader instruction base */
 	uint64_t cs_code_va;            /* dw4-5: Compute Shader instruction base */
-	uint64_t ms_code_va;            /* dw6-7: Mesh/task Shader instruction base */
+	uint64_t ms_code_va;            /* dw6-7: Mesh Shader instruction base (standalone Task shaders unsupported in GHCI 1.0) */
 
 	/* 0x20: Pipeline Creation Flags & Rasterizer State */
 	uint32_t flags;                 /* dw8: [2:0] topology, [3] prim restart, [4] depth clamp, [5] logic op enable, [9:6] logic op opcode, [10] alpha to coverage, [11] sample shading, [15:12] sample mask, [16] has_ext_stages */
@@ -821,7 +821,7 @@ typedef struct GhciCmdDispatchIndirect {
 #define GHCI_STAGE_TCS                  (1u << 6)
 #define GHCI_STAGE_TES                  (1u << 7)
 #define GHCI_STAGE_GS                   (1u << 8)
-#define GHCI_STAGE_TS                   (1u << 9)
+#define GHCI_STAGE_TS                   (1u << 9)  /* Reserved (0 in GHCI 1.0) */
 #define GHCI_STAGE_MS                   (1u << 10)
 
 #define GHCI_BARRIER_FLAG_WAIT_IDLE        (1u << 0)

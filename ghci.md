@@ -293,7 +293,7 @@ GHCI provides structured hardware capability discovery through early boot flags 
 | [15:12] | PA_BITS_ENC | Supported Host physical address / IOVA width offset encoding ($PA = 40 + \text{raw}$: `0x0` = 40-bit, `0x8` = 48-bit; all other encodings are reserved) |
 | [31:16] | - | Reserved (reads 0) |
 
-If `BOOT_CAPS` or `CMD_QUERY_CAPS` Word 3 (`EXT_CAP_FEATURE`) reports a reserved `VA_BITS_ENC` or `PA_BITS_ENC` encoding, or if the encodings between `BOOT_CAPS` and `EXT_CAP_FEATURE` disagree, the driver MUST fail device attach.
+If `BOOT_CAPS` or `CMD_QUERY_CAPS` Word 3 (`EXT_CAP_FEATURE`) reports a reserved `VA_BITS_ENC` or `PA_BITS_ENC` encoding, if the encodings between `BOOT_CAPS` and `EXT_CAP_FEATURE` disagree, or if `MEM_VRAM_SIZE != 0 && CAP_MMU == 0` (§11.6), the driver MUST fail device attach.
 
 #### 3.2.1 DEVICE_CAPS (Capability Block Word 2) — Architectural Capabilities & Topologies
 
@@ -314,7 +314,7 @@ Detailed execution unit topologies, optional rendering features, and stage exten
 | [24] | CAP_PROT | Mirrors `BOOT_CAPS[2]` (`CAP_PROT`): 1 = Physical-range protection table (`PROT`) hardware present (only when `CAP_MMU == 0`); 0 = `PROT` hardware absent |
 | [25] | CAP_TEX_FFILT | 1 = Floating-point linear texture filtering supported; 0 = UNORM8 bilinear filter only |
 | [26] | CAP_ROP_PACK | 1 = Hardware render-target format packing supported for non-blended integer and 32-bit float attachments; 0 = Unsupported |
-| [27] | CAP_TASK_SHADER | 1 = Task Shader stage supported |
+| [27] | CAP_TASK_SHADER | Reserved (`0` in GHCI 1.0; standalone Task shaders unsupported) |
 | [28] | CAP_MESH_SHADER | 1 = Mesh Shader stage supported |
 | [29] | CAP_BLT | 1 = Hardware 2D blitter engine present (`CMD_COPY_*`, `CMD_BLIT`); when 0, transfers/clears are executed by driver via shaders |
 | [30] | CAP_DISP | 1 = Display subsystem present (command-ring driven via opcodes `0x50..0x57`, §13) |
@@ -385,7 +385,7 @@ Provides summary hardware texture and blitter capability flags via `CMD_QUERY_CA
 In GHCI 1.0, pipeline stage capabilities and physical limits are queried authoritatively via structured command `CMD_QUERY_CAPS` rather than consuming scarce MMIO address space. The driver accesses:
 
 1. **Word 19: `GHCI_CAP_WORD_SHADER_STAGES`**:
-   - `[0]`: `CAP_TASK_SHADER` — 1 = Task Shader stage supported (mirrors `DEVICE_CAPS[27]`).
+   - `[0]`: `CAP_TASK_SHADER` — Reserved (`0` in GHCI 1.0; mirrors `DEVICE_CAPS[27]`).
    - `[1]`: `CAP_MESH_SHADER` — 1 = Mesh Shader stage supported (mirrors `DEVICE_CAPS[28]`).
    - `[2]`: `CAP_GEOMETRY_SHADER` — 1 = Geometry Shader stage supported. Requires `CAP_LDS_SIZE_KB >= 16`.
    - `[3]`: `CAP_TESSELLATION` — 1 = Tessellation stages (TCS/TES) supported. Requires `CAP_LDS_SIZE_KB >= 16`.
@@ -522,9 +522,10 @@ The driver observes lifecycle states via `STATUS` and `CTRL`:
 - **Whole-Device Fault**:
   - When `CAP_MMU == 0` and `CAP_PROT == 0`, there is no session isolation (Session 0 is the only context); any fault halts the entire device and asserts `STATUS.FAULTED`.
   - When `CAP_MMU == 1` or `CAP_PROT == 1`, `STATUS.FAULTED` (bit 2) is asserted ONLY upon fatal whole-device failures: bus interconnect deadlock (`AXI_STUCK`), primary command ring framing corruption, DMA bus error while writing `GhciFaultRecord` (`0x16`), illegal operations within Session 0 (kernel session), or unrecoverable hardware pipeline hang. Faults in client sessions (`0x0001..0xFFFE`) NEVER assert `STATUS.FAULTED`, even if only one client session is open or all client sessions have faulted.
-  - **Primary-Ring Fault Attribution Rule (Normative)**:
-    - Framing errors (`GHCI_FAULT_KIND_BAD_REG`) and any fault in a privileged opcode (`0x10..0x18`, `0x33..0x34`, `0x35` with `flags[0] == 1`, `0x50..0x57`) are charged to **Session 0** (`0x0000`) and are **fatal** (asserting `STATUS.FAULTED`).
-    - Faults in GPU-work opcodes (`0x20..0x2E`, `0x30..0x32`, `0x35` with `flags[0] == 0`, `0x36..0x37`, `0x3C`, `0x40..0x46`) are charged to the **currently bound session** (`CMD_BIND_SESSION`; Session 0 if `0x0000` is bound, or the client session if `0x0001..0xFFFE` is bound).
+  - **Primary-Ring Fault Attribution Rule (Normative, primary ring only)**:
+    - For primary-ring packets only: framing errors (`GHCI_FAULT_KIND_BAD_REG`) and any fault in a privileged opcode (`0x10..0x18`, `0x33..0x34`, `0x35` with `flags[0] == 1`, `0x50..0x57`) are charged to **Session 0** (`0x0000`) and are **fatal** (asserting `STATUS.FAULTED`).
+    - For primary-ring packets only: faults in GPU-work opcodes (`0x20..0x2E`, `0x30..0x32`, `0x35` with `flags[0] == 0`, `0x36..0x37`, `0x3C`, `0x40..0x46`) are charged to the **currently bound session** (`CMD_BIND_SESSION`; Session 0 if `0x0000` is bound, or the client session if `0x0001..0xFFFE` is bound).
+    - Every fault raised while executing a secondary command buffer (`CMD_EXECUTE_COMMANDS` — forbidden-opcode `PROT_FAULT`, nested `INVALID_OP`, framing/straddling `BAD_REG`, and secondary-buffer fetch faults) is charged to the **currently bound session**.
   - When `STATUS.FAULTED` is asserted, the CP halts all pipeline blocks and asserts `STATUS.QUIESCE`. Recovery requires a full device reset via `CTRL.RESET = 1`.
 
 ### 3.4 IRQ_STATUS and IRQ_ENABLE (0x038, 0x03C)
@@ -574,7 +575,7 @@ $$\text{irq} = \text{CTRL.IRQ\_GLOBAL} \ \&\& \ ((\text{IRQ\_STATUS} \ \& \ \tex
   - `1`: Fragment Shader (`FS`)
   - `2`: Compute Shader (`CS`)
   - `3`: Mesh Shader (`MS`)
-  - `4`: Task Shader (`TS`)
+  - `4`: Reserved in GHCI 1.0 (formerly Task Shader `TS`)
   - `5`: Tessellation Control Shader (`TCS`)
   - `6`: Tessellation Evaluation Shader (`TES`)
   - `7`: Geometry Shader (`GS`)
@@ -623,7 +624,7 @@ In GHCI 1.0, the contents of the `CPFW` window and how CP firmware is loaded or 
 - `0x1D4` (`PROT_TABLE_BYTES`, RO): Required byte size of the protection table (`0` when `CAP_PROT == 0`).
 - `0x1D8` (`PROT_TABLE_LO`, RW): `[0] ENABLE` (`1` = protection table active, `0` = disabled and address ignored), `[11:1]` reserved `0`, `[31:12]` 4 KiB-aligned GPU physical address `[31:12]`. Writable only in `IDLE` with zero open client sessions. The table memory is allocated in host memory and zero-filled by the driver before `ENABLE = 1`; its contents are then written only by the CP (§11.6).
 - `0x1DC` (`PROT_TABLE_HI`, RW): Protection table GPU physical address `[63:32]`. Writable only in `IDLE` with zero open client sessions (§11.6).
-- `CAP_PROT == 1` is permitted only when `CAP_MMU == 0`; an implementation with an MMU reports `CAP_PROT == 0` and reads `0x1D0..0x1DF` as `0`.
+- `CAP_PROT == 1` is permitted only when `CAP_MMU == 0` (and therefore UMA-only, since `MEM_VRAM_SIZE != 0` requires `CAP_MMU == 1`, §11.6); an implementation with an MMU reports `CAP_PROT == 0` and reads `0x1D0..0x1DF` as `0`.
 
 **Format Capability Discovery (`CMD_QUERY_CAPS`).** Format properties are queried authoritatively via structured command `CMD_QUERY_CAPS` (§7.3) into a host-allocated memory buffer:
 - **Capability Block Word 4**: `EXT_CAP_FMT0` bitmap shortcut.
@@ -648,7 +649,7 @@ GHCI 1.0 defines the driver-visible execution lifecycle observed via `STATUS` an
 **Normative Register Lock Table (`LOCKED_REG`, Kind 7)**:
 A host MMIO write to a locked register is dropped, latches `FAULT_INFO{KIND=7, UNIT=CP}` and `FAULT_SESSION=0`, and raises `IRQ_FAULT`, but does **NOT** set `STATUS.FAULTED`:
 - `RING_BASE_LO` (`0x024`), `RING_BASE_HI` (`0x028`), `RING_SIZE` (`0x02C`): writable in `IDLE` only; locked outside `IDLE`.
-- `PROT_TABLE_LO` (`0x1D8`), `PROT_TABLE_HI` (`0x1DC`): writable in `IDLE` only when no client session is open (`SESSION_ACTIVE == 0`); locked outside `IDLE` or while any client session is open.
+- `PROT_TABLE_LO` (`0x1D8`), `PROT_TABLE_HI` (`0x1DC`): writable in `IDLE` only when no client session is open (including faulted client sessions not yet closed); locked outside `IDLE` or while any client session is open.
 - `WDT_CYCLES` (`0x048`): writable in `IDLE` and `RUNNING`.
 
 A reset (`CTRL.RESET = 1`):
@@ -884,9 +885,9 @@ via DMA/AXI and configures the hardware pipeline in 1–2 cycles.
 - `dword 2`: `pso_gpu_va[63:32]`
 - **Independent Graphics and Compute Bind Points**:
   - The CP maintains two independent active pipeline state registers in hardware: `ACTIVE_GRAPHICS_PSO` and `ACTIVE_COMPUTE_PSO`.
-  - When `CMD_BIND_PIPELINE` references a graphics PSO (`vs_code_va != 0 || ms_code_va != 0 || (has_ext_stages && (tcs_code_va != 0 || tes_code_va != 0 || gs_code_va != 0))`), it configures `ACTIVE_GRAPHICS_PSO`.
+  - When `CMD_BIND_PIPELINE` references a graphics PSO (`vs_code_va != 0 || ms_code_va != 0 || fs_code_va != 0 || (has_ext_stages && (tcs_code_va != 0 || tes_code_va != 0 || gs_code_va != 0))`), it configures `ACTIVE_GRAPHICS_PSO`. An FS-only PSO (`vs_code_va == 0 && ms_code_va == 0 && fs_code_va != 0`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - When `CMD_BIND_PIPELINE` references a compute PSO (`cs_code_va != 0`), it configures `ACTIVE_COMPUTE_PSO`.
-  - If both graphics stage VAs and `cs_code_va` are non-zero, or if all code VAs are zero, the CP raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - If both graphics stage VAs (including `fs_code_va`) and `cs_code_va` are non-zero, or if all code VAs are zero, the CP raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - Standalone Task shaders (`ts_code_va`) are not supported in GHCI 1.0 (`ms_code_va` addresses Mesh shaders; `SHADER_STAGES[0]` reads `0` in 1.0).
   - Binding a compute pipeline does NOT disturb, overwrite, or invalidate active graphics pipeline state, and vice versa. Subsequent `CMD_DRAW*` packets use `ACTIVE_GRAPHICS_PSO`, and `CMD_DISPATCH` packets use `ACTIVE_COMPUTE_PSO`.
 - **Extended Stages Prefetch**:
@@ -1034,7 +1035,7 @@ Configures framebuffer attachments and hardware clear operations for a render pa
 - `dword 2`: `render_pass_desc_va_hi` (64-bit GPU virtual address of `GhciRenderPassDesc` [63:32])
 - `dword 3`: `render_area_offset` (`[15:0] x`, `[31:16] y`)
 - `dword 4`: `render_area_extent` (`[15:0] width`, `[31:16] height`)
-- `dword 5`: `color_clear_rgba` (Packed 32-bit RGBA8 or float clear color for attachment 0; when `clear_color_table_va == 0`, converted from IEEE fp32 / packed RGBA8 per attachment format)
+- `dword 5`: `color_clear_rgba` (Clear color for attachment 0 when `clear_color_table_va == 0`: packed `RGBA8` converted for 4-channel and packed formats such as `R8G8B8A8`, `B8G8R8A8`, `RGB565`, `A2B10G10R10`, etc.; raw 32-bit value for single-channel `R32_*`; multi-channel formats with `> 8` bits/channel such as `RGBA16F`, `RGBA32F`, `RGBA16I`, `RGBA32I`, `RG16*`, `RG32*`, etc. require `clear_color_table_va != 0` and raise `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`)
 - `dword 6`: `depth_clear_value` (32-bit IEEE fp32 depth clear value, converted to the depth attachment's format)
 - `dword 7`: `stencil_clear_value` (`[7:0]` stencil clear value)
 - `dword 8`: `flags` / `clear_flags` (Hardware clear bitmask and execution flags):
@@ -1056,7 +1057,7 @@ Dispatches compute workgroups.
 Enforces execution ordering and cache/TLB consistency between pipeline stages (4 dwords, 16 bytes).
 
 - `dword 0`: Header (`opcode = 0x31`, `dwords = 4`)
-- `dword 1`: `src_stage_mask` (GHCI pipeline stages to drain before proceeding: VF 0x1, VS 0x2, FS 0x4, CS 0x8, ROP 0x10, BLT 0x20, TCS 0x40, TES 0x80, GS 0x100, TS 0x200, MS 0x400)
+- `dword 1`: `src_stage_mask` (GHCI pipeline stages to drain before proceeding: VF 0x1, VS 0x2, FS 0x4, CS 0x8, ROP 0x10, BLT 0x20, TCS 0x40, TES 0x80, GS 0x100, bit 9 reserved `0` [formerly TS], MS 0x400)
 - `dword 2`: `dst_stage_mask` (GHCI pipeline stages blocked until barrier resolves; same stage bitmask encoding)
 - `dword 3`: `flags` (Cache flush/invalidation and execution stall operations, matching `include/ghci_cmd.h`):
   - `bit 0`: `GHCI_BARRIER_FLAG_WAIT_IDLE` (0x1) — Complete pipeline stall until all in-flight units are idle
@@ -1154,7 +1155,7 @@ Latches the 64-bit constant-rate `TIMESTAMP` counter (whose frequency is reporte
 - `dword 8`: `dst_xy` (`[15:0] dst_x`, `[31:16] dst_y`)
 - `dword 9`: `extent` (`[15:0] width`, `[31:16] height`)
 - `dword 10`: `format_and_flags` (`[7:0] format` (`GhciFormat`), `[8] src_tiled`, `[9] dst_tiled`, `[31:10] reserved (0)`)
-- *Subresource Addressing & Scope*: The driver computes `slice_va = image_base_va + mip_offset + (layer * slice_pitch_bytes)` (or `z * slice_pitch_bytes` for 3D slices) and submits `slice_va` directly; `src_xy` and `dst_xy` are 2D offsets on that slice (3D volume copies issue one `CMD_COPY_IMAGE` per Z slice). `CMD_COPY_IMAGE` operates on matching single-sample or matching-sample-count surfaces; overlapping source and destination regions are undefined.
+- *Subresource Addressing & Scope*: The driver computes `slice_va = image_base_va + mip_offset + (layer * slice_pitch_bytes)` (or `+ z * plane_bytes_l` for 3D slices, §8.5.2) and submits `slice_va` directly; `src_xy` and `dst_xy` are 2D offsets on that slice (3D volume copies issue one `CMD_COPY_IMAGE` per Z slice). `CMD_COPY_IMAGE` operates on matching single-sample or matching-sample-count surfaces; overlapping source and destination regions are undefined.
 - *Compressed Format Units*: For block-compressed formats (BC1..BC7, ETC2/EAC), all 2D coordinates (`src_xy`, `dst_xy`, `image_offset_xy`) and dimensions (`width`, `height`) across image transfer packets (`CMD_COPY_IMAGE`, `CMD_COPY_BUFFER_TO_IMAGE`, `CMD_COPY_IMAGE_TO_BUFFER`) are specified in **texels** and must be integer multiples of the format's block dimensions (4 texels for 4x4 compressed blocks), or `offset + extent` must equal the subresource edge (`w_l` or `h_l`). Pitches for compressed formats are in bytes per block row.
 
 #### `CMD_BLIT` (0x42)
@@ -1166,10 +1167,11 @@ Image copy with scaling and format conversion via hardware Blitter (12 dwords, 4
 - `dword 4`: `dst_va[63:32]`
 - `dword 5`: `src_pitch` (Source surface row pitch in bytes)
 - `dword 6`: `dst_pitch` (Destination surface row pitch in bytes)
-- `dword 7`: `src_min_xy` (`[15:0] x0`, `[31:16] y0`, inclusive)
-- `dword 8`: `src_max_xy` (`[15:0] x1`, `[31:16] y1`, exclusive; `x1 < x0` or `y1 < y0` mirrors along that axis)
-- `dword 9`: `dst_min_xy` (`[15:0] x0`, `[31:16] y0`, inclusive)
-- `dword 10`: `dst_max_xy` (`[15:0] x1`, `[31:16] y1`, exclusive; `x1 < x0` or `y1 < y0` mirrors along that axis)
+- `dword 7`: `src_min_xy` (`[15:0] x0`, `[31:16] y0`)
+- `dword 8`: `src_max_xy` (`[15:0] x1`, `[31:16] y1`)
+- `dword 9`: `dst_min_xy` (`[15:0] x0`, `[31:16] y0`)
+- `dword 10`: `dst_max_xy` (`[15:0] x1`, `[31:16] y1`)
+  Each axis spans `[min(x0, x1), max(x0, x1))` (`min` inclusive, `max` exclusive), and mirrors along that axis when `x1 < x0` (or `y1 < y0`).
 - `dword 11`: `formats_and_filter` (`[7:0] src_format` (`GhciFormat`), `[15:8] dst_format` (`GhciFormat`), `[16] filter` (0: Nearest, 1: Linear), `[17] src_tiled`, `[18] dst_tiled`, `[31:19] reserved (0)`)
 - *Blit Rules & Capability (`CAP_BLT_SCALE`)*: `src_format` must have `BLIT_SRC == 1` and `dst_format` must have `BLIT_DST == 1` in the respective layout (a compressed `_BLK` destination format raises `GHCI_FAULT_KIND_INVALID_OP`). Linear filtering (`filter == 1`) on integer (`UINT`/`SINT`) formats raises `GHCI_FAULT_KIND_INVALID_OP`. sRGB <-> linear and UNORM/SNORM/float conversions follow standard IEC 61966-2-1 / normalized conversion rules. Arbitrary resolution scaling in `CMD_BLIT` ($|src\_extent| \ne |dst\_extent|$) requires hardware 2D scaling support (`EXT_CAP_FEATURE[31]` `CAP_BLT_SCALE = 1`); when `CAP_BLT_SCALE = 0`, `CMD_BLIT` supports 1:1 direct rectangular copies only, while scaling blits are executed by the driver via 3D pipeline draw passes.
 
@@ -1182,7 +1184,7 @@ Fills buffer range with 32-bit pattern (5 dwords, 20 bytes):
 - `dword 4`: `pattern_data`
 
 #### `CMD_RESOLVE_IMAGE` (0x44)
-Resolves a multisample (2x or 4x MSAA, requires `CAP_MSAA`) image attachment slice to a single-sample (1x) destination image slice (11 dwords, 44 bytes):
+Resolves a multisample (2x or 4x MSAA, requires `CAP_MSAA == 1`; `CAP_MSAA == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT`) image attachment slice to a single-sample (1x) destination image slice (11 dwords, 44 bytes):
 - `dword 0`: Header (`opcode = 0x44`, `dwords = 11`)
 - `dword 1`: `src_va[31:0]` (64-bit session GPU VA of source MSAA slice)
 - `dword 2`: `src_va[63:32]`
@@ -1198,7 +1200,7 @@ Resolves a multisample (2x or 4x MSAA, requires `CAP_MSAA`) image attachment sli
 
 #### `CMD_COPY_BUFFER_TO_IMAGE` (0x45)
 Transfers linear buffer data to an image surface slice (10 dwords, 40 bytes):
-- `dword 0`: Header (`opcode = 0x45`, `dwords = 10`, `flags[1:0]`: aspect selector for combined depth/stencil `D24S8`/`D32S8`: `0` = full interleaved element, `1` = depth only, `2` = stencil only, `3` reserved -> `INVALID_OP`; `flags[15:2]` reserved `0`)
+- `dword 0`: Header (`opcode = 0x45`, `dwords = 10`, `flags[1:0]`: aspect selector for combined depth/stencil `D24S8`/`D32S8`: `0` = full interleaved element, `1` = depth only, `2` = stencil only, `3` reserved -> `INVALID_OP`; `flags[1:0] != 0` on a non-combined format raises `GHCI_FAULT_KIND_INVALID_OP`; `flags[15:2]` reserved `0`). Buffer packing for aspect-only copies: `D24S8` depth-only uses 4B/texel (`[23:0]` depth, `[31:24]` `0` on read / ignored on write); `D32S8` depth-only uses 4B `fp32`; stencil-only uses 1B/texel (`[7:0]`).
 - `dword 1`: `src_buffer_va[31:0]` (64-bit session GPU VA of linear buffer)
 - `dword 2`: `src_buffer_va[63:32]`
 - `dword 3`: `dst_image_va[31:0]` (64-bit session GPU VA of destination image slice)
@@ -1211,7 +1213,7 @@ Transfers linear buffer data to an image surface slice (10 dwords, 40 bytes):
 
 #### `CMD_COPY_IMAGE_TO_BUFFER` (0x46)
 Transfers an image surface slice to a linear buffer (10 dwords, 40 bytes):
-- `dword 0`: Header (`opcode = 0x46`, `dwords = 10`, `flags[1:0]`: aspect selector for combined depth/stencil `D24S8`/`D32S8`: `0` = full interleaved element, `1` = depth only, `2` = stencil only, `3` reserved -> `INVALID_OP`; `flags[15:2]` reserved `0`)
+- `dword 0`: Header (`opcode = 0x46`, `dwords = 10`, `flags[1:0]`: aspect selector for combined depth/stencil `D24S8`/`D32S8`: `0` = full interleaved element, `1` = depth only, `2` = stencil only, `3` reserved -> `INVALID_OP`; `flags[1:0] != 0` on a non-combined format raises `GHCI_FAULT_KIND_INVALID_OP`; `flags[15:2]` reserved `0`). Buffer packing for aspect-only copies matches `CMD_COPY_BUFFER_TO_IMAGE` (`0x45`).
 - `dword 1`: `src_image_va[31:0]` (64-bit session GPU VA of source image slice)
 - `dword 2`: `src_image_va[63:32]`
 - `dword 3`: `dst_buffer_va[31:0]` (64-bit session GPU VA of destination linear buffer)
@@ -1365,7 +1367,7 @@ Writes a 32-bit or 64-bit immediate value to a session GPU virtual address (5 dw
 - `dword 0`: Header (`opcode = 0x3C`, `dwords = 5`, `flags = hdr[31:16]`):
   - `flags[1:0]` `stage`:
     - `0` (`GHCI_WRITE_MEM_STAGE_TOP`): Executes at top of pipe, after the bus write responses for all prior CP-issued memory writes (`CMD_WRITE_TIMESTAMP`, `CMD_END_QUERY`, earlier `CMD_WRITE_MEM`, and `CMD_FENCE`) have completed.
-    - `1` (`GHCI_WRITE_MEM_STAGE_BOTTOM`): Synchronous bottom-of-pipe write. Waits for all prior GPU work (VF, SU, RX, TU, ROP, BLT) to complete (and flushes dirty GPU L1/L2 caches to the point of coherence if `flags[3] == 1`) before issuing the write, and stalls subsequent packets until the write's bus response completes.
+    - `1` (`GHCI_WRITE_MEM_STAGE_BOTTOM`): Synchronous bottom-of-pipe write. Waits for all prior GPU work (VF, SU, RX, TU, ROP, BLT) to complete (and flushes dirty GPU L1/L2 caches to the point of coherence if `flags[3] == 1`) before issuing the write, and stalls subsequent packets until the write's bus response completes. Even when `FLUSH_CACHES == 0`, the `CMD_WRITE_MEM` write itself is always written through to its target and acknowledged before the packet retires.
     - `2`, `3`: Reserved; raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - `flags[2]` `WRITE_64` (`GHCI_WRITE_MEM_FLAG_64`): `0` = 32-bit write (`value_lo` written to `dst_va`; `dword 4` `value_hi` is ignored by hardware, software writes `0`); `1` = 64-bit write (`{value_hi, value_lo}` written to `dst_va`).
   - `flags[3]` `FLUSH_CACHES` (`GHCI_WRITE_MEM_FLAG_FLUSH_CACHES`): `0` = no cache flush; `1` = flushes dirty GPU L1/L2 caches to the point of coherence before issuing the write (identical guarantee to `CMD_FENCE.HOST_FLUSH`, §11.5). Specifying `stage == 0 (TOP)` with `FLUSH_CACHES == 1` is illegal and raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
@@ -1524,7 +1526,7 @@ bytes) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
 | `0x00` | dw0-1 | `vs_code_va` | uint64_t | Vertex Shader instruction base (64-bit GPU VA) |
 | `0x08` | dw2-3 | `fs_code_va` | uint64_t | Fragment Shader instruction base (64-bit GPU VA) |
 | `0x10` | dw4-5 | `cs_code_va` | uint64_t | Compute Shader instruction base (64-bit GPU VA) |
-| `0x18` | dw6-7 | `ms_code_va` | uint64_t | Mesh / Task Shader instruction base (64-bit GPU VA) |
+| `0x18` | dw6-7 | `ms_code_va` | uint64_t | Mesh Shader instruction base (64-bit GPU VA; standalone Task shaders unsupported in GHCI 1.0) |
 | `0x20` | dw8 | `flags` | uint32_t | `[2:0]` topology, `[3]` primitive restart, `[4]` depth clamp, `[5]` logic op enable, `[9:6]` logic op opcode (`0..15`), `[10]` alpha to coverage, `[11]` sample shading, `[15:12]` sample mask, `[16]` has_ext_stages (1 = 256-byte GhciPipelineStateExt, dw32..63 active) |
 | `0x24` | dw9 | `raster_state` | uint32_t | `[1:0]` cull mode, `[2]` front face CW, `[4:3]` polygon mode, `[5]` depth bias enable, `[13:6]` line width (8-bit fixed-point: 16 = 1.0) |
 | `0x28` | dw10 | `depth_stencil_state` | uint32_t | `[0]` depth test, `[1]` depth write, `[4:2]` depth op, `[5]` stencil test, `[8:6]` front fail op, `[11:9]` front pass op, `[14:12]` front depth fail op, `[17:15]` front compare op, `[20:18]` back fail op, `[23:21]` back pass op, `[26:24]` back depth fail op, `[29:27]` back compare op, `[30]` separate back stencil enable |
@@ -1600,7 +1602,7 @@ A compact 32-byte structure describing a texture resource:
 | `0x0E` | `format` | uint8_t | `GhciFormat` code (encodes sRGB, UNORM/SNORM/INT/FLOAT directly; e.g. `R8G8B8A8_UNORM = 0x20`, `B8G8R8A8_UNORM = 0x28`, `R5G6B5_UNORM_P16 = 0x02`, `D24_UNORM_S8_UINT = 0x74`, `D32_SFLOAT = 0x72`, BC1..7 = `0x80..0x8F`, ETC2 = `0x90..0x99`) |
 | `0x0F` | `mip_levels` | uint8_t | Number of mipmap levels (`1..MAX_MIP_LEVELS` reported in `CMD_QUERY_CAPS` Word 27`[3:0]`; `0` or `> MAX_MIP_LEVELS` raises `INVALID_OP`) |
 | `0x10` | `row_pitch_bytes` | uint32_t | Level 0 texel row pitch in bytes: must be `0` (reserved) or equal to the normative level 0 row bytes computed per §8.5.2 (mismatch raises `INVALID_OP`). |
-| `0x14` | `slice_pitch_bytes`| uint32_t | Layer stride in bytes between 1D/2D/Cube array layers (sum of all mip levels in one layer), or level 0 slice bytes for 3D |
+| `0x14` | `slice_pitch_bytes`| uint32_t | Layer stride in bytes between 1D/2D/Cube array layers (sum of all mip levels in one layer), or level 0 slice bytes for 3D: must be `0` (reserved) or equal to the computed value per §8.5.2 (mismatch raises `INVALID_OP`). |
 | `0x18` | `sample_count` | uint8_t | MSAA sample count (1, 2, or 4; `> 1` requires `CAP_MSAA`, `mip_levels == 1`, `dimension == 1` (2D), `TILED == 0`, and non-block format, else `INVALID_OP`) |
 | `0x19` | `dimension` | uint8_t | 0=1D, 1=2D, 2=3D, 3=CubeMap |
 | `0x1A` | `flags` | uint16_t | `[0]` `TILED` (`0`=Linear, `1`=Optimal Tiled; `1` requires `FMT[format].OPTIMAL != 0`, else `INVALID_OP`); `[1]` reserved (`0`, sRGB comes solely from `format`); `[2]` `STENCIL_ASPECT` (`1`=sample stencil aspect of depth-stencil format); `[4:3]` `ROW_ALIGN_LOG2` (row width alignment in texels: `2^ROW_ALIGN_LOG2` texels); `[5]` `ARRAY` (`1`=arrayed 1D/2D/Cube); `[15:6]` reserved (`0`) |
@@ -1717,7 +1719,7 @@ typedef struct GhciRenderPassDesc {
 - **Clear Value Resolution**:
   - If `clear_color_table_va` is non-zero, attachments $0..7$ read their 128-bit clear colors directly from `clear_color_table_va[i]` (`{ float32[4] / int32[4] / uint32[4] }`), providing complete support for floating-point and integer formats.
   - If `clear_color_table_va` is zero:
-    - **Color Attachment 0**: Always cleared using `CMD_BEGIN_RENDER_PASS.color_clear_rgba`. Interpretation is determined strictly by Attachment 0's `format`: packed 4×8-bit (`[7:0] R, [15:8] G, [23:16] B, [31:24] A`) for 8-bit unorm/snorm/srgb formats; single-channel 32-bit float or integer clear value for `R32_*` formats.
+    - **Color Attachment 0**: Always cleared using `CMD_BEGIN_RENDER_PASS.color_clear_rgba`: packed `RGBA8` (`[7:0] R, [15:8] G, [23:16] B, [31:24] A`) converted for 4-channel and packed formats (`R8G8B8A8`, `B8G8R8A8`, `RGB565`, `A2B10G10R10`, etc.); raw 32-bit float or integer value for single-channel `R32_*` formats; multi-channel formats with `> 8` bits/channel (`RGBA16F`, `RGBA32F`, `RGBA16I`, `RGBA32I`, `RG16*`, `RG32*`, etc.) require `clear_color_table_va != 0` and raise `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`.
     - **Color Attachments 1..7**: Automatically cleared to all zeros (0.0f / integer 0 / transparent black) according to their respective format.
   - Depth buffer: Cleared with `CMD_BEGIN_RENDER_PASS.depth_clear_value`.
   - Stencil buffer: Cleared with `CMD_BEGIN_RENDER_PASS.stencil_clear_value`.
@@ -1725,7 +1727,7 @@ typedef struct GhciRenderPassDesc {
 - **Attachment Write-Bounds Guarantee**: Hardware ROP rendering, MSAA sample memory writes, `CMD_BEGIN_RENDER_PASS` hardware clears, and `GhciRenderPassDesc.resolve` automatic resolves NEVER write outside the render pass dimensions ($0 \le x < \text{width}$, $0 \le y < \text{height}$) and each bound attachment's `row_pitch_bytes` stride. Fast-clear metadata is strictly on-chip and is never written to off-chip memory.
 
 #### Descriptor Table Persistence & Dynamic Binding
-- Texture and sampler descriptor tables bound to sets `0..7` via `CMD_BIND_DESCRIPTOR_TABLE` remain active per bind point (`Graphics` vs. `Compute`) and persist across draws/dispatches until explicitly rebound or invalidated (`CMD_SESSION_CLOSE` / `CTRL.RESET`).
+- Texture and sampler descriptor tables bound to sets `0..7` via `CMD_BIND_DESCRIPTOR_TABLE` remain active per bind point (`Graphics` vs. `Compute`) and persist across draws/dispatches until explicitly rebound or reset (`CMD_BIND_SESSION`, `CMD_SESSION_CLOSE`, or `CTRL.RESET`).
 - Shaders access descriptor entries directly:
   - Textures and samplers: Sampled via GSI1 `texl`, `texg`, `texb`, `texqlod`, `texf`, `texsz` instructions (§12.9) using the single 6-bit `.idx` encoding (`w1[21] I/R`: Set 0 static immediate `0..63`, or GPR `{set_id[2:0], index[12:0]}` across sets `0..7`).
   - Uniform / storage buffers: Descriptor table addresses are placed in the constant bank (`CMD_LOAD_CONST`) and read via `lw`, `ld.64`, or `.a64` instructions, or constants read directly via `lwc rd, imm(rs1)`.
@@ -1740,7 +1742,7 @@ The on-chip Shader Unit constant bank provides 512 32-bit words ($c[0..511]$):
 - **Extended Constant Loading**: Any region of $c[0..511]$ can be loaded via `CMD_LOAD_CONST(offset_dwords, count_dwords, data...)` prior to draw/dispatch; shaders read $c[32..511]$ via `lwc rd, imm(rs1)`.
 - **Bank Scope (one bank, not per bind point)**: Unlike descriptor tables, the constant bank is a single bank shared by the `Graphics` and `Compute` bind points. When the driver alternates between draws and dispatches, it reloads (via `CMD_LOAD_CONST`) whatever push constants and table addresses the next bind point needs.
 - **Load Ordering**: `CMD_LOAD_CONST` takes effect only for draws and dispatches submitted after it; draws and dispatches submitted earlier (including ones still executing) observe the values from before the load (CP waits for the earlier shader work before updating the bank).
-- **Session Isolation**: Constant values loaded under one session are never readable by another session (direct operands or `lwc`) after `CMD_BIND_SESSION` switches sessions; for example the implementation clears the bank to zero on a session switch. How this is guaranteed is implementation-defined. Within one session the bank keeps its contents across draws and dispatches until reloaded.
+- **Session Isolation**: `CMD_BIND_SESSION` deterministically clears the constant bank to `0`, so constant values loaded under one session are never readable by another session (direct operands or `lwc`). Within one session the bank keeps its contents across draws and dispatches until reloaded.
 
 #### Dual-Source Blending & State Encodings
 - **Dual-Source Blending Export**: In dual-source blending pipelines (`CAP_DUAL_SOURCE = 1`), the fragment shader exports primary color (`SRC0`) to export targets `0x100..0x103` (`GHCI_EXP_COLOR(0, c)`) and secondary blend color (`SRC1`) to export targets `0x108..0x10B` (`GHCI_EXP_COLOR0_SRC1(c)`) using the `exp` instruction (§12.5, §12.10.3). When `CAP_DUAL_SOURCE == 0`, exports to `0x108..0x10B` are silently discarded by hardware (no fault).
@@ -1894,9 +1896,9 @@ Drivers querying GHCI 1.0 architectural limits use the following hardware parame
   $$\text{(int64\_t)}(\text{current\_seq} - \text{wait\_seq}) \ge 0$$
   This protects against wrap-around without requiring 32-bit folding.
 - A fence command has two visibility levels controlled by `GHCI_FENCE_FLAG_HOST_FLUSH` (`flags[2]`):
-  - **`HOST_FLUSH == 0`**: the GPU writes the 64-bit sequence value only after every earlier command — blits, draws and dispatches included — has finished and its writes are visible to GPU agents (the L2 point of coherence).
-  - **`HOST_FLUSH == 1`**: the GPU additionally flushes all dirty GPU caches to host/system memory and waits for every write response before issuing the fence write, guaranteeing visibility to the host and system. The driver MUST set `HOST_FLUSH = 1` on fences polled by the host.
-  - The FENCE interrupt (`IRQ_FENCE`) is raised only after the fence write's own response has been acknowledged.
+  - **`HOST_FLUSH == 0`**: the GPU issues the fence write only after every earlier command — blits, draws and dispatches included — has finished and its writes are visible to GPU agents (the L2 point of coherence).
+  - **`HOST_FLUSH == 1`**: the GPU additionally flushes all dirty GPU caches to host/system memory and waits for every write response before issuing the fence write, guaranteeing visibility to the host and system. The driver MUST set `HOST_FLUSH = 1` on any fence after which the host reads GPU-written output (whether polled or IRQ-waited).
+  - In both cases, the fence value write itself is always written through to its target and acknowledged before `IRQ_FENCE` is raised (`HOST_FLUSH` governs only earlier GPU writes).
 - Fence memory resides in host system memory (`fence_addr`, 64-bit host DMA address / IOVA) or local DRAM (within $[\text{MEM\_VRAM\_BASE}, \text{MEM\_VRAM\_BASE} + \text{MEM\_VRAM\_SIZE})$, §11.3).
 - `CMD_FENCE` flags: `[0]` `GHCI_FENCE_FLAG_IRQ` (raise `IRQ_STATUS[0]`), `[1]` `GHCI_FENCE_FLAG_MEM_WRITE` (write 64-bit sequence to memory; if 0, memory write is omitted), `[2]` `GHCI_FENCE_FLAG_HOST_FLUSH` (flush GPU dirty caches to host/system memory).
 - **Ordering:** when `HOST_FLUSH == 1`, the fence write reaches the host only after every earlier GPU write is visible there (section 11.5).
@@ -1905,7 +1907,7 @@ Drivers querying GHCI 1.0 architectural limits use the following hardware parame
 
 - The interrupt line is asserted by: $\text{CTRL.IRQ\_GLOBAL} \ \&\& \ ((\text{IRQ\_STATUS} \ \& \ \text{IRQ\_ENABLE}) \ne 0)$.
 - The handler reads `IRQ_STATUS`, clears handled bits by writing them back (W1C), and unmasks.
-- Display interrupts (`IRQ_DISPLAY`, bit 3) are raised upon display command completion (`COMP_IRQ`), flip record completion (`RECORD_IRQ`), or display event ring delivery (§13.2). The handler clears `IRQ_STATUS[3]` via W1C.
+- Display interrupts (`IRQ_DISPLAY`, bit 3) are raised upon display command completion (`COMP_IRQ`), flip record completion (`RECORD_IRQ`), or display event ring delivery when `ring_cfg[20] == 1` (§13.2). The handler clears `IRQ_STATUS[3]` via W1C.
 
 10. Faults, watchdog, quiesce and reset
 ---------------------------------------
@@ -2192,11 +2194,11 @@ Session IDs are 16 bits: `0x0000` (`GHCI_SESSION_KERNEL`) is Session 0, created 
   - **Every session ALWAYS has its own private page table hierarchy**: Session 0 is initialized via `CMD_MMU_ENABLE`, and each client session is initialized from the driver-supplied `init_pt_pa`/`init_pt_bytes` via `CMD_SESSION_OPEN` (and freed on `CMD_SESSION_CLOSE` or `CTRL.RESET`).
   - Mappings made with `session_id == 0xFFFF` are visible at the same `gpu_va` in every session, including sessions opened later.
   - Every client session fault is isolated to that session (`STATUS.FAULTED` is NOT set).
-- **Physical-Range Protection (`CAP_MMU == 0`, `CAP_PROT == 1`)**:
-  - Addresses are flat physical (`gpu_va == phys`). Each 4 KiB granule of the aperture has an owner recorded by the CP in the `PROT` table; client sessions reach only the ranges they own, ranges granted to them, and `PUBLIC` ranges (read only).
+- **Physical-Range Protection (`CAP_MMU == 0`, `CAP_PROT == 1`, UMA-only)**:
+  - Permitted only on UMA configurations (`MEM_VRAM_SIZE == 0`, since `MEM_VRAM_SIZE != 0` requires `CAP_MMU == 1`). Addresses are flat physical (`gpu_va == phys`). Each 4 KiB granule of the aperture has an owner recorded by the CP in the `PROT` table; client sessions reach only the ranges they own, ranges granted to them, and `PUBLIC` ranges (read only).
   - Client sessions can be opened only while `PROT_TABLE_LO.ENABLE == 1` (otherwise `CMD_SESSION_OPEN` raises `INVALID_OP`, so no session appears to exist without protection).
   - Every client session fault is isolated to that session (`STATUS.FAULTED` is NOT set).
-- **On-Chip State Isolation**: Isolation between sessions also covers on-chip state that shaders can read: LDS contents (§12.8) and the constant bank (§8.4) written under one session are never readable by another session's work. How this is guaranteed (for example clearing to zero on a session switch) is implementation-defined.
+- **On-Chip State Isolation**: Isolation between sessions also covers on-chip state that shaders can read: `CMD_BIND_SESSION` deterministically clears the constant bank (§8.4) to `0`, and LDS contents (§12.8) written under one session are never readable by another session's work (how LDS scrubbing is guaranteed is implementation-defined).
 
 **`VM_MAP` / `VM_UNMAP` / `SESSION_OPEN` Edge Cases & Fault Semantics**:
 - **Completion-Record-Only Execution Errors (`CMD_VM_MAP` / `CMD_VM_UNMAP`)**:
@@ -2524,7 +2526,7 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   aligned, wrapping at the LDS size; `bar` synchronizes all warps of a
   workgroup regardless of per-lane `EXEC` (and `qd*` ignores `EXEC`).
   - Wrap range: a workgroup's LDS address wraps modulo the LDS range
-    allocated to that workgroup (`lds_bytes` of the pipeline, §8.2; `lds_bytes` must be `0` or a power of two, and `lds_bytes == 0` disables LDS or wraps at `0`, while non-power-of-two `lds_bytes` raises `INVALID_OP` at `CMD_BIND_PIPELINE`), so an
+    allocated to that workgroup (`lds_bytes` of the pipeline, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= CAP_LDS_SIZE_KB * 1024`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds`/`sts`/`atoms` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an
     access never reaches the LDS of another workgroup. An implementation
     that runs only one workgroup at a time on a Shader Unit may instead wrap
     at the Shader Unit's whole LDS (`LDS_BYTES`).
@@ -2704,7 +2706,7 @@ Vertex shaders write output values to the Post-Transform Buffer (PT) using the `
 | `0x005` | `LAYER` | Render Layer (`uint32`, layered rendering) | Primitive Header |
 | `0x006` | `VIEWPORT_INDEX` | Viewport Index (`uint32`, multi-viewport) | Primitive Header |
 | `0x007` | `PRIMITIVE_ID` | Primitive ID output (`uint32`, Geometry Shader output) | Primitive Header |
-| `0x008 .. 0x00F` | *Reserved* | Reserved by hardware (`exp` to reserved targets raises `GHCI_FAULT_KIND_INVALID_OP`) | - |
+| `0x008 .. 0x00F` | *Reserved* | Reserved by hardware (`exp` to any reserved target or to a target not defined for the current shader stage raises `GHCI_FAULT_KIND_INVALID_OP`, e.g., FS `0x106`/`0x107`/`0x10C+`, VS->`0x100`, non-GS->`0x200`/`0x201`) | - |
 | `0x010 + w` ($w = 0..63$) | `VARYING(w)` | Varying output word $w$ ($0 \le w \le 63$) | PT Word $4 + w$ |
 | `0x200` | `EMIT_VERTEX` / `EXP_MESH` | GS: emits vertex to primitive buffer. MS: Meshlet primitive/vertex export. Stream Out (Transform Feedback) export requires `Word 19 [4] CAP_STREAM_OUT = 1` | LDS / Stream Out |
 | `0x201` | `END_PRIMITIVE` | GS: terminates current primitive strip cut | LDS metadata |
@@ -2798,11 +2800,11 @@ Shaders access workgroup, invocation, grid, and tessellation coordinates directl
 | `125` | `tess_v` | Tessellation Evaluation domain coordinate $v$ |
 | `126-127` | *reserved* | Reserved (read 0; domain coordinate $w$ is computed by compiler as $1.0 - u - v$ in triangle domain) |
 
-#### 12.10.4 Mesh, Task, Geometry Shader, and Tessellation Contracts (Optional Extensions)
+#### 12.10.4 Mesh, Geometry Shader, and Tessellation Contracts (Optional Extensions)
 
-When enabled via `DEVICE_CAPS` (`CAP_MESH_SHADER` / `CAP_TASK_SHADER`) or Capability Block Word 19 (`CAP_GEOMETRY_SHADER` / `CAP_TESSELLATION`, with limits reported in Word 20 `GHCI_CAP_WORD_STAGE_LIMITS`), drivers and compilers MUST adhere to the following ABI and memory contracts. Binding a 256-byte extended PSO (`GhciPipelineState.flags[16] == 1`, `GHCI_PSO_FLAG_HAS_EXT_STAGES`) or drawing with `GHCI_TOPOLOGY_PATCH_LIST` when the required stage capability (`CAP_GEOMETRY_SHADER` or `CAP_TESSELLATION`) is 0 raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
+When enabled via `DEVICE_CAPS` (`CAP_MESH_SHADER`) or Capability Block Word 19 (`CAP_GEOMETRY_SHADER` / `CAP_TESSELLATION`, with limits reported in Word 20 `GHCI_CAP_WORD_STAGE_LIMITS`; `CAP_TASK_SHADER` is reserved `0` and standalone Task shaders are unsupported in GHCI 1.0), drivers and compilers MUST adhere to the following ABI and memory contracts. Binding a 256-byte extended PSO (`GhciPipelineState.flags[16] == 1`, `GHCI_PSO_FLAG_HAS_EXT_STAGES`) or drawing with `GHCI_TOPOLOGY_PATCH_LIST` when the required stage capability (`CAP_GEOMETRY_SHADER` or `CAP_TESSELLATION`) is 0 raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
 
-1. **Mesh & Task Shaders (`CAP_MESH_SHADER` / `CAP_TASK_SHADER`)**:
+1. **Mesh Shaders (`CAP_MESH_SHADER`)**:
    - Dispatched via `CMD_DRAW_MESH_TASKS` (0x2A), using the core 128-byte `GhciPipelineState` (`ms_code_va` in dw6–7, register limit via `used_regs_cs` in dw13, and workgroup dimensions via `compute_local_size` in dw14).
 2. **Geometry Shader ABI & Spill Ring Contract**:
    - **Operands & Exports**: Invocation ID is supplied in GSI1 operand `122` and primitive ID in `113`. For each emitted vertex, the shader writes clip-space position (`0x000..0x003`), system outputs (`0x005` Layer, `0x006` Viewport Index, `0x007` Primitive ID), and varyings (`0x010 + w`) via `exp`, and then commits the vertex with `exp target 0x200` (`EMIT_VERTEX`); strip cuts use `exp target 0x201` (`END_PRIMITIVE`).
@@ -2999,7 +3001,7 @@ During **`HALTED`** (`CTRL.HALT = 1`) and **`STATUS.FAULTED`**, the display subs
 - **Flip Behavior When `ENABLE == 0`**:
   - Both a **Plane 0** `CMD_FLIP` and a **Plane 1 (Cursor)** `CMD_FLIP` submitted while `ENABLE == 0` are taken **immediately** (Plane 0 updates `active_fb_base`, `active_fb_stride_bytes`, `scanout_format`, sets `HAS_IMAGE = 1`; Plane 1 updates the cursor image address and sets `HAS_CURSOR_IMAGE = 1`; both write `GhciFlipRecord` if enabled and raise `IRQ_DISPLAY` if `RECORD_IRQ == 1`), so a driver can preload both primary and cursor framebuffers before turning scanout on.
 - **`ENABLE` Transition `1 -> 0` and `1 -> 1`** (`CMD_DISP_SET`):
-  - `1 -> 0` stops scanout at frame end, cancels any pending Plane 0/1 flips, and **preserves** both `HAS_IMAGE` (active Plane 0 address/stride/format) and `HAS_CURSOR_IMAGE` (plus cursor position/visibility).
+  - `1 -> 0` stops scanout at frame end and **preserves** both `HAS_IMAGE` (active Plane 0 address/stride/format) and `HAS_CURSOR_IMAGE` (plus cursor position/visibility). (Because Control-queue commands only start after all prior flips have completed and later flips queue behind them, no prior flip is pending when `CMD_DISP_SET` runs.)
   - `1 -> 1` is a no-op except that `TEST_PATTERN` takes effect at the next frame boundary.
   - The completion of `CMD_DISP_SET(ENABLE = 0)` (the `comp_pa` write and `COMP_IRQ`) and the start of the next Control-queue command occur only **after** scanout has stopped and every issued scanout and cursor memory read has completed (the display DMA is idle). After observing the completion, the driver may free or reuse the memory of the previously scanned-out images.
 - **`ENABLE` Transition `0 -> 1`** (`CMD_DISP_SET` with `ENABLE == 1`):
@@ -3007,7 +3009,7 @@ During **`HALTED`** (`CTRL.HALT = 1`) and **`STATUS.FAULTED`**, the display subs
   - If a valid mode is configured, starts scanout on the next frame boundary and clears sticky `UNDERFLOW`. If `HAS_IMAGE == 1`, scanout displays the preserved Plane 0 image; if no Plane 0 image has ever been taken (`HAS_IMAGE == 0`), scanout proceeds and outputs black (`TEST_PATTERN == 1` outputs the test pattern).
 - **Soft Display Reset (`CMD_DISP_SET` with `RESET == 1`)**:
   - If `RESET == 1` and `ENABLE == 1` are both set, `RESET` is applied before `ENABLE` (so `ENABLE` fails with `INVALID_STATE` because `RESET` clears the active mode).
-  - Disables scanout (`ENABLE = 0`), clears `TEST_PATTERN = 0`, cancels all pending flips, resets `frame_count = 0`, hides the cursor (`CURSOR_VISIBLE = 0`), clears both `HAS_IMAGE = 0` and `HAS_CURSOR_IMAGE = 0` (`active_fb_base = 0`, `active_fb_stride_bytes = 0`), and resets `active_mode` to the unset state (`struct_bytes = 64`, `mode_id = 0xFFFFFFFF`, all other fields `0`).
+  - Disables scanout (`ENABLE = 0`), clears `TEST_PATTERN = 0`, resets `frame_count = 0`, hides the cursor (`CURSOR_VISIBLE = 0`), clears both `HAS_IMAGE = 0` and `HAS_CURSOR_IMAGE = 0` (`active_fb_base = 0`, `active_fb_stride_bytes = 0`), and resets `active_mode` to the unset state (`struct_bytes = 64`, `mode_id = 0xFFFFFFFF`, all other fields `0`) (no prior flip is pending when `CMD_DISP_SET` runs).
 
 #### Host Panic Scanout Constraints
 Display scanout continues displaying the last-taken image across `CTRL.HALT` (`HALTED`), `STATUS.FAULTED`, and `CTRL.RESET` (including GPU resets). During a host panic, the host CPU can draw directly to the currently displayed scanout image **only if** that image resides in host memory, **or** resides inside the host-visible local memory window (`MEM_WINDOW_SIZE > 0`) while the window is open (`MEM_WINDOW_CTRL.ENABLE == 1`). The display controller supports scanning out images directly from host memory. The host determines the physical address, stride, and format of the currently displayed image from `CMD_DISP_QUERY_STATE` (`active_fb_base`, `active_fb_stride_bytes`, `scanout_format`) or from the last completed `CMD_FLIP` remembered by the driver.
@@ -3095,7 +3097,7 @@ Nothing else changes.
 | Identification | Base class 03h (display controller), subclass 02h (3D controller), or 80h when it has a display controller without VGA compatibility. Generic GHCI drivers may optionally discover conforming devices via **PCI Vendor-Specific Capability `0x09`** (`"GHCI"`, layout below; VSEC `0x000B` and DVSEC `0x0023` are not used). Implementations that cannot place Capability `0x09` in lower PCI configuration space may use implementer-assigned or provisional Vendor/Device IDs (drivers may match those IDs individually; a generic driver is not guaranteed to discover devices lacking Capability `0x09`). In all cases, a driver confirms GHCI by `GHCI_MAGIC` and `GHCI_VERSION` at offset 0 of BAR0 (no programming-interface value is assigned) |
 | BAR0 | 32-bit, non-prefetchable memory, 128 KiB: the register window of section 3 |
 | BAR2 (optional) | Memory, 32-bit or 64-bit (the BAR's type bits say which; no GHCI capability): the local window, WINDOW_SIZE bytes rounded up to a power of two. The window covers the boot framebuffer only (§11.3 rule 4, §13.3); BARs never expose all of VRAM, and an OS driver uses BAR2 only for boot framebuffer takeover and host panic scanout. Prefetchable is recommended (it may then be mapped write-combining; section 11.1) but not required |
-| Interrupts | MSI or MSI-X with one vector, or INTx as a fallback. The device sends a message when CTRL.IRQ_GLOBAL == 1 and OR(IRQ_STATUS & IRQ_ENABLE) goes from 0 to 1, and again after a write to IRQ_STATUS or IRQ_ENABLE that leaves it 1. INTx carries the level itself. Display completion and event-ring notifications consolidate into `IRQ_STATUS[3]` (`GHCI_IRQ_DISPLAY`): the one vector covers them |
+| Interrupts | MSI or MSI-X with one vector, or INTx as a fallback. The device sends a message when CTRL.IRQ_GLOBAL == 1 and OR(IRQ_STATUS & IRQ_ENABLE) goes from 0 to 1, and again after a write to IRQ_STATUS or IRQ_ENABLE that leaves it 1. INTx carries the level itself. Display completion and event-ring notifications (when `ring_cfg[20] == 1`) consolidate into `IRQ_STATUS[3]` (`GHCI_IRQ_DISPLAY`): the one vector covers them |
 | Expansion ROM BAR (optional) | Optional PCIe Expansion ROM BAR containing an EFI GOP (Graphics Output Protocol) driver for pre-OS boot console display. When present, GOP accesses ONLY MMIO (`BOOT_CAPS`, `MEM_WINDOW_CTRL`, `BOOT_DISP` at `0x140..0x15F`) and the BAR2 local window (`BOOT_CAPS[5] == 1`); GOP never initializes a command ring, MMU, or interrupts (§13.3) |
 | DMA | The GPU makes no memory access until Bus Master Enable is set in the PCIe command register. GPU host addresses (section 11.2) are PCIe bus addresses. The driver limits the device DMA mask to `MEM_HOST_LIMIT` so that no host bus address falls in the VRAM range (§11.3 rules 2–3). No Snoop is not set in version 1; the fence write and the interrupt message do not use Relaxed Ordering (section 11.5) |
 | Reset | CTRL.RESET is GHCI's reset (section 10). A function-level reset, where supported, resets the whole function, the display controller included |
