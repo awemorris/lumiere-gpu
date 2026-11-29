@@ -122,12 +122,41 @@ module atg_mc_tree #(
 
 	/* Crossbar leaf signals */
 	wire [NX-1:0] leaf_req_valid;
+	wire [NX-1:0] leaf_req_valid_b;
+	wire [NX-1:0] leaf_req_valid_c;
 	wire [NX-1:0] leaf_req_ready;
 	wire [NX*FW-1:0] leaf_req_data;
 	wire [NX-1:0] leaf_req_last;
 	wire [NX-1:0] leaf_rsp_valid;
 	wire [NX-1:0] leaf_rsp_ready;
 	wire [NX*RFW-1:0] leaf_rsp_data;
+
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	/* ASIC flush distribution tree (PORT_IN flush FO <= 8 even at NCLIENT=16) */
+	(* keep = "true", dont_touch = "true" *) reg [4:0] flush_q0;
+	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_cross_q;
+	(* keep = "true", dont_touch = "true" *) reg [4*NX-1:0]    flush_leaf_q;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_mid_q, flush_mid_leaf_q, flush_req_sk_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			flush_q0         <= 5'd0;
+			flush_cross_q    <= {NCLIENT{1'b0}};
+			flush_leaf_q     <= {(4*NX){1'b0}};
+			flush_mid_q      <= 4'd0;
+			flush_mid_leaf_q <= 4'd0;
+			flush_req_sk_q   <= 4'd0;
+		end else begin
+			flush_q0         <= {5{flush}};
+			flush_cross_q    <= {NCLIENT{flush_q0[0]}};
+			flush_leaf_q     <= {(4*NX){flush_q0[1]}};
+			flush_mid_q      <= {4{flush_q0[2]}};
+			flush_req_sk_q   <= {4{flush_q0[3]}};
+			flush_mid_leaf_q <= {4{flush_q0[4]}};
+		end
+	end
+`endif
+`endif
 
 	genvar c;
 	generate
@@ -186,6 +215,8 @@ module atg_mc_tree #(
 			wire go_c = data_phase || !hold[c];
 
 			assign leaf_req_valid[J] = c_req_valid[c] && go_c;
+			assign leaf_req_valid_b[J] = leaf_req_valid[J];
+			assign leaf_req_valid_c[J] = leaf_req_valid[J];
 			assign leaf_req_last[J]  = data_phase || !c_req_write[c];
 			assign c_req_ready[c]    = leaf_req_ready[J] && leaf_req_last[J] && go_c;
 
@@ -253,15 +284,17 @@ module atg_mc_tree #(
 				.out_valid(leaf_req_valid[J]), .out_ready(leaf_req_ready[J]),
 				.out_data({leaf_req_last[J], leaf_req_data[J*FW +: FW]})
 			);
+			assign leaf_req_valid_b[J] = leaf_req_valid[J];
+			assign leaf_req_valid_c[J] = leaf_req_valid[J];
 `else
 			wire pre_req_valid, pre_req_ready, pre_req_last;
 			wire [FW-1:0] pre_req_data;
-			am_amb_to_rt #(
+			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
 			) leaf_cross (
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(flush_cross_q[c]), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
 				.req_write(c_req_write[c]), .req_line(c_req_line[c*LA_W +: LA_W]),
 				.req_be(c_req_be[c*LINE_BYTES +: LINE_BYTES]),
@@ -277,13 +310,31 @@ module atg_mc_tree #(
 				.t_rsp_valid(leaf_rsp_valid[J]), .t_rsp_ready(leaf_rsp_ready[J]),
 				.t_rsp_data(leaf_rsp_data[J*RFW +: RFW])
 			);
-			am_skid #(.WIDTH(FW + 1)) u_leaf_skid (
-				.clk(clk), .rst_n(rst_n && !flush),
-				.in_valid(pre_req_valid), .in_ready(pre_req_ready),
-				.in_data({pre_req_last, pre_req_data}),
-				.out_valid(leaf_req_valid[J]), .out_ready(leaf_req_ready[J]),
-				.out_data({leaf_req_last[J], leaf_req_data[J*FW +: FW]})
-			);
+			/* 4-lane leaf skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
+			localparam integer N_LSK = 4;
+			localparam integer LSK_W = (FW + 1 + N_LSK - 1) / N_LSK;
+			wire [FW:0] pre_req_vec = {pre_req_last, pre_req_data};
+			wire [FW:0] leaf_req_vec;
+			wire [N_LSK-1:0] leaf_sk_v, pre_sk_r;
+			assign pre_req_ready = pre_sk_r[0];
+			assign leaf_req_valid[J] = leaf_sk_v[0];
+			assign leaf_req_valid_b[J] = leaf_sk_v[1];
+			assign leaf_req_valid_c[J] = leaf_sk_v[2];
+			assign leaf_req_last[J] = leaf_req_vec[FW];
+			assign leaf_req_data[J*FW +: FW] = leaf_req_vec[FW-1:0];
+			genvar gls;
+			for (gls = 0; gls < N_LSK; gls = gls + 1) begin : g_lsk
+				localparam integer LB0 = gls * LSK_W;
+				localparam integer LBW = (LB0 + LSK_W <= FW + 1) ? LSK_W : (FW + 1 - LB0);
+				atg_mc_skid #(.WIDTH(LBW), .RST_DATA(0)) u_leaf_skid (
+					.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[4*J + gls]),
+					.in_valid(pre_req_valid), .in_ready(pre_sk_r[gls]), .in_ready_b(), .in_ready_c(),
+					.in_data(pre_req_vec[LB0 +: LBW]),
+					.out_valid(leaf_sk_v[gls]), .out_valid_b(), .out_ready(leaf_req_ready[J]),
+					.out_data(leaf_req_vec[LB0 +: LBW])
+				);
+			end
+			wire unused_lsk = &{1'b0, leaf_sk_v[N_LSK-1], pre_sk_r[N_LSK-1:1]};
 `endif
 		end
 	end
@@ -578,84 +629,168 @@ module atg_mc_tree #(
 		end
 	end
 `else
-	reg locked;
-	reg [NX-1:0] locked_oh;
-	reg [NX-1:0] rr_ge_r;
-
-	wire [NX-1:0] norm_hi = norm_req & rr_ge_r;
-	wire [NX-1:0] prio_1h, norm_hi_1h, norm_lo_1h;
-
-	generate
-		for (j = 0; j < NX; j = j + 1) begin : g_arb_1h
-			if (j == 0) begin : g_j0
-				assign prio_1h[0]    = prio_req[0];
-				assign norm_hi_1h[0] = norm_hi[0];
-				assign norm_lo_1h[0] = norm_req[0];
-			end else begin : g_jn
-				assign prio_1h[j]    = prio_req[j] && !(|prio_req[j-1:0]);
-				assign norm_hi_1h[j] = norm_hi[j]  && !(|norm_hi[j-1:0]);
-				assign norm_lo_1h[j] = norm_req[j] && !(|norm_req[j-1:0]);
-			end
-		end
-	endgenerate
-
-	wire has_prio    = |prio_req;
-	wire has_norm_hi = |norm_hi;
-	wire has_norm_lo = |norm_req;
-
-	wire [NX-1:0] new_oh   = has_prio ? prio_1h : (has_norm_hi ? norm_hi_1h : norm_lo_1h);
-	wire [NX-1:0] grant_oh = locked ? locked_oh : new_oh;
-	wire grant_v = locked ? (|(locked_oh & leaf_req_valid)) : (has_prio || has_norm_lo);
-
-	wire [NX-1:0] next_rr_ge;
-	generate
-		for (j = 0; j < NX; j = j + 1) begin : g_nrr
-			if (j == 0) begin : g_nrr0
-				assign next_rr_ge[0] = grant_oh[NX-1];
-			end else begin : g_nrrn
-				assign next_rr_ge[j] = grant_oh[NX-1] || (|grant_oh[j-1:0]);
-			end
-		end
-	endgenerate
-
 	wire skid_in_ready;
-	wire skid_fire = grant_v && skid_in_ready;
-
-	reg [FW-1:0] grant_data;
-	integer gj;
-	always @(*) begin
-		grant_data = {FW{1'b0}};
-		for (gj = 0; gj < NX; gj = gj + 1)
-			grant_data = grant_data | ({FW{grant_oh[gj]}} & leaf_req_data[gj*FW +: FW]);
-	end
-
-	wire grant_last = |(grant_oh & leaf_req_last);
+	wire [3:0] skid_in_ready_g;
+	wire [FW-1:0] grant_data;
+	wire grant_v;
+	wire grant_last;
 
 	generate
-		for (j = 0; j < NX; j = j + 1) begin : g_rdy
-			assign leaf_req_ready[j] = grant_oh[j] && (!locked || leaf_req_valid[j]) && skid_in_ready;
-		end
-	endgenerate
+	if (NX == 1) begin : g_arb_nx1
+		assign grant_v           = leaf_req_valid[0];
+		assign grant_last        = leaf_req_last[0];
+		assign grant_data        = leaf_req_data[FW-1:0];
+		assign leaf_req_ready[0] = skid_in_ready;
+	end else begin : g_arb_nxn
+		/* 4 replicated mid-groups x 8 leaf slices (SL_W = 8 -> FO <= 12, depth <= 11) */
+		localparam integer N_MID = 4;
+		localparam integer SL_PER_MID = 8;
+		localparam integer SL_W = (FW + (N_MID * SL_PER_MID) - 1) / (N_MID * SL_PER_MID);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			locked    <= 1'b0;
-			locked_oh <= {NX{1'b0}};
-			rr_ge_r   <= {NX{1'b1}};
-		end else if (flush) begin
-			locked    <= 1'b0;
-			locked_oh <= {NX{1'b0}};
-			rr_ge_r   <= {NX{1'b1}};
-		end else if (skid_fire) begin
-			if (!grant_last) begin
-				locked    <= 1'b1;
-				locked_oh <= grant_oh;
-			end else begin
-				locked  <= 1'b0;
-				rr_ge_r <= next_rr_ge;
+		wire [N_MID-1:0] gv_gm, gl_gm;
+		genvar gm, glf, gs;
+		for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
+			(* keep = "true", dont_touch = "true" *) reg locked_m, locked_ma, locked_mb;
+			(* keep = "true", dont_touch = "true" *) reg [NX-1:0] locked_oh_m, locked_oh_mb, rr_ge_m;
+			(* keep = "true", dont_touch = "true" *) reg [3:0] flush_leaf_g;
+			(* keep = "true", dont_touch = "true" *) reg flush_mid_self;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					flush_leaf_g   <= 4'd0;
+					flush_mid_self <= 1'b0;
+				end else begin
+					flush_leaf_g   <= {4{flush_mid_leaf_q[gm]}};
+					flush_mid_self <= flush_mid_q[gm];
+				end
+			end
+
+			wire rdy_m = skid_in_ready_g[gm];
+			wire [NX-1:0] norm_hi_m = norm_req & rr_ge_m;
+			wire [NX-1:0] prio_1h_m, norm_hi_1h_m, norm_lo_1h_m;
+			for (gs = 0; gs < NX; gs = gs + 1) begin : g_arb_1h
+				if (gs == 0) begin : g_j0
+					assign prio_1h_m[0]    = prio_req[0];
+					assign norm_hi_1h_m[0] = norm_hi_m[0];
+					assign norm_lo_1h_m[0] = norm_req[0];
+				end else begin : g_jn
+					assign prio_1h_m[gs]    = prio_req[gs]    && !(|prio_req[gs-1:0]);
+					assign norm_hi_1h_m[gs] = norm_hi_m[gs]   && !(|norm_hi_m[gs-1:0]);
+					assign norm_lo_1h_m[gs] = norm_req[gs]    && !(|norm_req[gs-1:0]);
+				end
+			end
+
+			wire has_prio_m    = |prio_req;
+			wire has_norm_hi_m = |norm_hi_m;
+			wire has_norm_lo_m = |norm_req;
+
+			wire [NX-1:0] new_oh_m    = prio_1h_m | ({NX{!has_prio_m}} & (norm_hi_1h_m | ({NX{!has_norm_hi_m}} & norm_lo_1h_m)));
+			wire [NX-1:0] grant_oh_m  = locked_m ? locked_oh_m  : new_oh_m;
+			wire [NX-1:0] grant_oh_mb = locked_m ? locked_oh_mb : new_oh_m;
+			wire [NX-1:0] mid_lv = (gm < 2) ? leaf_req_valid_b : leaf_req_valid_c;
+			wire grant_v_m    = locked_m  ? (|(locked_oh_m  & mid_lv)) : (has_prio_m || has_norm_lo_m);
+			wire grant_v_la   = locked_ma ? (|(locked_oh_m  & mid_lv)) : (has_prio_m || has_norm_lo_m);
+			wire grant_v_lb   = locked_mb ? (|(locked_oh_mb & mid_lv)) : (has_prio_m || has_norm_lo_m);
+			wire grant_last_m = |(grant_oh_m & leaf_req_last);
+			wire grant_last_b = |(grant_oh_mb & leaf_req_last);
+			wire skid_fire_m  = grant_v_m  && rdy_m;
+			wire skid_fire_l0 = grant_v_la && rdy_m;
+			wire skid_fire_l1 = grant_v_lb && rdy_m;
+			wire upd_oh_l0    = grant_v_la && rdy_m && !grant_last_m;
+			wire upd_oh_l1    = grant_v_la && rdy_m && !grant_last_m;
+			wire upd_oh_l2    = grant_v_lb && rdy_m && !grant_last_b;
+			wire upd_oh_l3    = grant_v_lb && rdy_m && !grant_last_b;
+
+			wire [NX-1:0] next_rr_ge_m;
+			for (gs = 0; gs < NX; gs = gs + 1) begin : g_nrr
+				if (gs == 0) begin : g_nrr0
+					assign next_rr_ge_m[0] = grant_oh_m[NX-1];
+				end else begin : g_nrrn
+					assign next_rr_ge_m[gs] = grant_oh_m[NX-1] || (|grant_oh_m[gs-1:0]);
+				end
+			end
+
+			assign gv_gm[gm] = grant_v_m;
+			assign gl_gm[gm] = grant_last_m;
+			if (gm == 0) begin : g_rdy_drv
+				for (gs = 0; gs < NX; gs = gs + 1) begin : g_rdy
+					assign leaf_req_ready[gs] = grant_oh_mb[gs] && (!locked_m || leaf_req_valid_c[gs]) && skid_in_ready_g[gs & 3];
+				end
+			end
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					locked_m     <= 1'b0;
+					locked_ma    <= 1'b0;
+					locked_mb    <= 1'b0;
+					locked_oh_m  <= {NX{1'b0}};
+					locked_oh_mb <= {NX{1'b0}};
+					rr_ge_m      <= {NX{1'b1}};
+				end else if (flush_mid_self) begin
+					locked_m     <= 1'b0;
+					locked_ma    <= 1'b0;
+					locked_mb    <= 1'b0;
+					locked_oh_m  <= {NX{1'b0}};
+					locked_oh_mb <= {NX{1'b0}};
+					rr_ge_m      <= {NX{1'b1}};
+				end else if (skid_fire_m) begin
+					if (!grant_last_m) begin
+						locked_m     <= 1'b1;
+						locked_ma    <= 1'b1;
+						locked_mb    <= 1'b1;
+						locked_oh_m  <= grant_oh_m;
+						locked_oh_mb <= grant_oh_m;
+					end else begin
+						locked_m  <= 1'b0;
+						locked_ma <= 1'b0;
+						locked_mb <= 1'b0;
+						rr_ge_m   <= next_rr_ge_m;
+					end
+				end
+			end
+
+			for (glf = 0; glf < SL_PER_MID; glf = glf + 1) begin : g_leaf
+				localparam integer S_IDX = gm * SL_PER_MID + glf;
+				localparam integer B0 = S_IDX * SL_W;
+				localparam integer BW = (B0 + SL_W <= FW) ? SL_W : ((B0 < FW) ? (FW - B0) : 0);
+				if (BW > 0) begin : g_sact
+					(* keep = "true", dont_touch = "true" *) reg locked_l;
+					(* keep = "true", dont_touch = "true" *) reg [NX-1:0] locked_oh_l;
+					wire [NX-1:0] src_oh_l = (glf < 4) ? grant_oh_m : grant_oh_mb;
+					wire [NX-1:0] pick_oh_l = locked_l ? locked_oh_l : src_oh_l;
+					wire gl_l     = (glf < 4) ? grant_last_m : grant_last_b;
+					wire sf_l     = (glf < 4) ? skid_fire_l0 : skid_fire_l1;
+					wire upd_oh_l = (glf < 2) ? upd_oh_l0 : ((glf < 4) ? upd_oh_l1 : ((glf < 6) ? upd_oh_l2 : upd_oh_l3));
+					wire fl_l     = flush_leaf_g[glf >> 1];
+					always @(posedge clk or negedge rst_n) begin
+						if (!rst_n) begin
+							locked_l    <= 1'b0;
+							locked_oh_l <= {NX{1'b0}};
+						end else if (fl_l) begin
+							locked_l    <= 1'b0;
+							locked_oh_l <= {NX{1'b0}};
+						end else begin
+							if (sf_l)
+								locked_l <= !gl_l;
+							if (upd_oh_l)
+								locked_oh_l <= src_oh_l;
+						end
+					end
+					reg [BW-1:0] slice_mux;
+					integer mx_s;
+					always @(*) begin
+						slice_mux = {BW{1'b0}};
+						for (mx_s = 0; mx_s < NX; mx_s = mx_s + 1)
+							slice_mux = slice_mux | ({BW{pick_oh_l[mx_s]}} & leaf_req_data[mx_s*FW + B0 +: BW]);
+					end
+					assign grant_data[B0 +: BW] = slice_mux;
+				end
 			end
 		end
+		assign grant_v    = gv_gm[0];
+		assign grant_last = gl_gm[0];
+		wire unused_gm = &{1'b0, gv_gm[N_MID-1:1], gl_gm[N_MID-1:1]};
 	end
+	endgenerate
 `endif
 
 	/* Flat crossbar request path with skid buffer */
@@ -828,13 +963,32 @@ module atg_mc_tree #(
 		end
 	endgenerate
 `else
-	am_skid #(.WIDTH(FW + 1)) u_req_skid (
-		.clk(clk), .rst_n(rst_n && !flush),
-		.in_valid(grant_v), .in_ready(skid_in_ready),
-		.in_data({grant_last, grant_data}),
-		.out_valid(r_req_valid), .out_ready(r_req_ready),
-		.out_data({r_req_last, r_req_data})
-	);
+	/* 4-lane root request skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
+	localparam integer N_RSK = 4;
+	localparam integer RSK_W = (FW + 1 + N_RSK - 1) / N_RSK;
+	wire [FW:0] req_sk_in = {grant_last, grant_data};
+	wire [FW:0] req_sk_out;
+	wire [N_RSK-1:0] req_sk_ir, req_sk_ov;
+	assign skid_in_ready   = req_sk_ir[0];
+	assign skid_in_ready_g = req_sk_ir;
+	assign r_req_valid   = req_sk_ov[0];
+	assign r_req_last    = req_sk_out[FW];
+	assign r_req_data    = req_sk_out[FW-1:0];
+	genvar grs;
+	generate
+		for (grs = 0; grs < N_RSK; grs = grs + 1) begin : g_req_sk
+			localparam integer RB0 = grs * RSK_W;
+			localparam integer RBW = (RB0 + RSK_W <= FW + 1) ? RSK_W : (FW + 1 - RB0);
+			atg_mc_skid #(.WIDTH(RBW), .RST_DATA(0)) u_req_skid (
+				.clk(clk), .rst_n(rst_n), .flush(flush_req_sk_q[grs]),
+				.in_valid(grant_v), .in_ready(req_sk_ir[grs]), .in_ready_b(), .in_ready_c(),
+				.in_data(req_sk_in[RB0 +: RBW]),
+				.out_valid(req_sk_ov[grs]), .out_valid_b(), .out_ready(r_req_ready),
+				.out_data(req_sk_out[RB0 +: RBW])
+			);
+		end
+	endgenerate
+	wire unused_rsk = &{1'b0, req_sk_ir[N_RSK-1:1], req_sk_ov[N_RSK-1:1]};
 `endif
 
 	/* Flat crossbar response path with 1-cycle registered demux */
@@ -867,16 +1021,15 @@ module atg_mc_tree #(
 	end
 `else
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+		if (!rst_n)
 			rsp_reg_v <= 1'b0;
-			rsp_reg_data <= {RFW{1'b0}};
-		end else if (flush) begin
+		else if (flush)
 			rsp_reg_v <= 1'b0;
-			rsp_reg_data <= {RFW{1'b0}};
-		end else begin
+		else
 			rsp_reg_v <= r_rsp_valid;
-			rsp_reg_data <= r_rsp_data;
-		end
+	end
+	always @(posedge clk) begin
+		rsp_reg_data <= r_rsp_data;
 	end
 `endif
 

@@ -117,38 +117,60 @@ module atg_tu_fx32 #(
 	assign carry_unused[2:0] = {2'd0, unused_cla_top};
 
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 2, reset-free datapath) */
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [9:0]  r0_k_a, r0_k_b, r0_k_c;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [9:0]  r0_nk_a, r0_nk_b, r0_nk_c, r0_nk_d;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] r0_f_l, r0_f_r, r0_f_s;
+	wire kl_s0 = !k_s0[9] && k_s0[8:3] == 6'd0;
+	wire kr_s0 = k_s0[9] && nk_s0[9:5] == 5'd0 && (nk_s0[4:3] != 2'b11);
+	wire ovf_k_s0 = !k_s0[9] && k_s0[8:3] != 6'd0;
+
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [9:0]  r0_k_a, r0_k_b;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [9:0]  r0_k_chk0, r0_k_chk1, r0_k_chk2;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [9:0]  r0_nk_a, r0_nk_b, r0_nk_c, r0_nk_d, r0_nk_chk0, r0_nk_chk1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r0_f_l, r0_f_r, r0_f_s;
 	always @(posedge clk) begin
 		if (en) begin
-			r0_k_a  <= k_s0;
-			r0_k_b  <= k_s0;
-			r0_k_c  <= k_s0;
-			r0_nk_a <= nk_s0;
-			r0_nk_b <= nk_s0;
-			r0_nk_c <= nk_s0;
-			r0_nk_d <= nk_s0;
-			r0_f_l  <= f;
-			r0_f_r  <= f;
-			r0_f_s  <= f;
+			r0_k_a     <= k_s0;
+			r0_k_b     <= k_s0;
+			r0_k_chk0  <= k_s0;
+			r0_k_chk1  <= k_s0;
+			r0_k_chk2  <= k_s0;
+			r0_nk_a    <= nk_s0;
+			r0_nk_b    <= nk_s0;
+			r0_nk_c    <= nk_s0;
+			r0_nk_d    <= nk_s0;
+			r0_nk_chk0 <= nk_s0;
+			r0_nk_chk1 <= nk_s0;
+			r0_f_l     <= f;
+			r0_f_r     <= f;
+			r0_f_s     <= f;
 		end
 	end
 
-	wire [9:0]  k_a    = (LAT >= 2) ? r0_k_a  : k_s0;
-	wire [9:0]  k_b    = (LAT >= 2) ? r0_k_b  : k_s0;
-	wire [9:0]  k      = (LAT >= 2) ? r0_k_c  : k_s0;
-	wire [9:0]  nk_a   = (LAT >= 2) ? r0_nk_a : nk_s0;
-	wire [9:0]  nk_b   = (LAT >= 2) ? r0_nk_b : nk_s0;
-	wire [9:0]  nk     = (LAT >= 2) ? r0_nk_c : nk_s0;
-	wire [9:0]  nk_st1 = (LAT >= 2) ? r0_nk_d : nk_s0;
-	wire [31:0] f_s_l  = (LAT >= 2) ? r0_f_l  : f;
-	wire [31:0] f_s_r  = (LAT >= 2) ? r0_f_r  : f;
-	wire [31:0] f_s    = (LAT >= 2) ? r0_f_s  : f;
+	wire [9:0]  k_a     = (LAT >= 2) ? r0_k_a     : k_s0;
+	wire [9:0]  k_b     = (LAT >= 2) ? r0_k_b     : k_s0;
+	wire [9:0]  k_chk0  = (LAT >= 2) ? r0_k_chk0  : k_s0;
+	wire [9:0]  k_chk1  = (LAT >= 2) ? r0_k_chk1  : k_s0;
+	wire [9:0]  k_chk2  = (LAT >= 2) ? r0_k_chk2  : k_s0;
+	wire [9:0]  nk_a    = (LAT >= 2) ? r0_nk_a    : nk_s0;
+	wire [9:0]  nk_b    = (LAT >= 2) ? r0_nk_b    : nk_s0;
+	wire [9:0]  nk      = (LAT >= 2) ? r0_nk_c    : nk_s0;
+	wire [9:0]  nk_st1  = (LAT >= 2) ? r0_nk_d    : nk_s0;
+	wire [9:0]  nk_chk0 = (LAT >= 2) ? r0_nk_chk0 : nk_s0;
+	wire [9:0]  nk_chk1 = (LAT >= 2) ? r0_nk_chk1 : nk_s0;
+	wire [31:0] f_s_l   = (LAT >= 2) ? r0_f_l     : f;
+	wire [31:0] f_s_r   = (LAT >= 2) ? r0_f_r     : f;
+	wire [31:0] f_s     = (LAT >= 2) ? r0_f_s     : f;
 
-	(* keep = "true" *) wire [3:0] kl_s = {4{!k[9] && k[8:3] == 6'd0}};	/* a left shift (0 <= k < 8) */
-	(* keep = "true" *) wire [3:0] kr_s = {4{k[9] && nk[9:5] == 5'd0 && (nk[4:3] != 2'b11)}};	/* a right shift (-24 < k < 0) */
-	wire kr_st = k[9] && nk[9:5] == 5'd0 && (nk[4:3] != 2'b11);
+	wire kl_c0 = (LAT >= 2) ? (!k_chk0[9] && k_chk0[8:3] == 6'd0) : kl_s0;
+	wire kl_c1 = (LAT >= 2) ? (!k_chk1[9] && k_chk1[8:3] == 6'd0) : kl_s0;
+	wire kl_c2 = (LAT >= 2) ? (!k_chk2[9] && k_chk2[8:3] == 6'd0) : kl_s0;
+	wire kl_c3 = (LAT >= 2) ? (!k_a[9]    && k_a[8:3]    == 6'd0) : kl_s0;
+	wire kr_c0 = (LAT >= 2) ? (k_chk0[9] && nk_chk0[9:5] == 5'd0 && (nk_chk0[4:3] != 2'b11)) : kr_s0;
+	wire kr_c1 = (LAT >= 2) ? (k_chk1[9] && nk_chk1[9:5] == 5'd0 && (nk_chk1[4:3] != 2'b11)) : kr_s0;
+	wire kr_c2 = (LAT >= 2) ? (k_chk2[9] && nk_a[9:5]    == 5'd0 && (nk_a[4:3]    != 2'b11)) : kr_s0;
+	wire kr_c3 = (LAT >= 2) ? (k_a[9]    && nk_b[9:5]    == 5'd0 && (nk_b[4:3]    != 2'b11)) : kr_s0;
+	wire [7:0] kl_s  = {{2{kl_c3}}, {2{kl_c2}}, {2{kl_c1}}, {2{kl_c0}}};
+	wire [7:0] kr_s  = {{2{kr_c3}}, {2{kr_c2}}, {2{kr_c1}}, {2{kr_c0}}};
+	wire       kr_st = (LAT >= 2) ? (k_chk2[9] && nk_chk0[9:5] == 5'd0 && (nk_chk0[4:3] != 2'b11)) : kr_s0;
+	wire       ovf_k = (LAT >= 2) ? (!k_chk2[9] && k_chk2[8:3] != 6'd0) : ovf_k_s0;
 	wire [31:0] qs_l_lo, qs_l_hi, qs_r_lo, qs_r_hi;
 	am_shift #(.W(32), .SW(3)) u_qs_l_lo (.a({8'd0, 1'b1, f_s_l[22:0]}), .amt(k_a[2:0]), .left(1'b1),
 		.arith(1'b0), .y(qs_l_lo));
@@ -180,17 +202,18 @@ module atg_tu_fx32 #(
 		assign st_nib[gb_st] = (nib_gt[gb_st] && nib_all) || ((nk_st1[4:2] == gb_st[2:0]) && nib_part);
 	end
 	endgenerate
-	wire st = (k[9] && !kr_st) || (kr_st && (|st_nib));
-	wire [31:0] qv_s0 = {
-		kl_s[3] ? qs_l[31:24] : kr_s[3] ? qs_r[31:24] : 8'd0,
-		kl_s[2] ? qs_l[23:16] : kr_s[2] ? qs_r[23:16] : 8'd0,
-		kl_s[1] ? qs_l[15:8]  : kr_s[1] ? qs_r[15:8]  : 8'd0,
-		kl_s[0] ? qs_l[7:0]   : kr_s[0] ? qs_r[7:0]   : 8'd0
-	};
+	wire st = (nk[9] ? 1'b0 : (!kr_st || (|st_nib)));
+	wire [31:0] qv_s0;
+	genvar gqv;
+	generate
+	for (gqv = 0; gqv < 8; gqv = gqv + 1) begin : g_qv_nib
+		assign qv_s0[gqv*4 +: 4] = kl_s[gqv] ? qs_l[gqv*4 +: 4] : kr_s[gqv] ? qs_r[gqv*4 +: 4] : 4'd0;
+	end
+	endgenerate
 	wire st_s0 = st;
 	wire sign_s0 = f_s[31];
 	wire zero_s0 = (f_s[30:23] == 8'd0) || (f_s[30:23] == 8'hFF && f_s[22:0] != 23'd0);
-	wire ovf_s0  = (f_s[30:23] == 8'hFF) || (!k[9] && k[8:3] != 6'd0);
+	wire ovf_s0  = (f_s[30:23] == 8'hFF) || ovf_k;
 
 	wire neg_ci_s0 = sign_s0 && !st_s0;
 	wire use_r_s0  = !zero_s0 && !ovf_s0 &&  sign_s0;

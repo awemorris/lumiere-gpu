@@ -180,6 +180,30 @@ module atg_mc_noc #(
 	wire [NX-1:0] leaf_rsp_ready;
 	wire [NX*RFW-1:0] leaf_rsp_data;
 
+	/* Flush distribution FFs (PORT_IN flush FO <= 4 at any NCLIENT) */
+	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_q0;
+	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_leaf_q;
+	(* keep = "true", dont_touch = "true" *) reg [2:0]         flush_sub_q;
+	(* keep = "true", dont_touch = "true" *) reg               flush_root_q;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_sreq_q, flush_srsp_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			flush_q0     <= 4'd0;
+			flush_leaf_q <= {NCLIENT{1'b0}};
+			flush_sub_q  <= 3'd0;
+			flush_root_q <= 1'b0;
+			flush_sreq_q <= 4'd0;
+			flush_srsp_q <= 4'd0;
+		end else begin
+			flush_q0     <= {4{flush}};
+			flush_leaf_q <= {NCLIENT{flush_q0[0]}};
+			flush_sub_q  <= {3{flush_q0[1]}};
+			flush_root_q <= flush_q0[2];
+			flush_sreq_q <= {4{flush_q0[3]}};
+			flush_srsp_q <= {4{flush_q0[3]}};
+		end
+	end
+
 	genvar c;
 	generate
 	for (c = 0; c < NCLIENT; c = c + 1) begin : g_client
@@ -187,15 +211,15 @@ module atg_mc_noc #(
 		localparam [3:0] C4_HI = c[11:8];
 		if (SPLIT_ROOT && c == ROOT_CLIENT) begin : g_split_leaf
 			wire rc_rsp_ready_unused;
-			am_amb_to_rt #(
+			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
 			) leaf_split (
 `ifdef MUT_MC_NOKEEP
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[c]), .hold(hold[c]),
 `else
-				.clk(clk), .rst_n(rst_n), .flush(flush && !(ROOT_KEEP != 0)),
+				.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[c] && !(ROOT_KEEP != 0)),
 				.hold(hold[c]),
 `endif
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
@@ -217,12 +241,12 @@ module atg_mc_noc #(
 			wire unused_rc_rdy = rc_rsp_ready_unused;
 		end else begin : g_tree_leaf
 			localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;
-			am_amb_to_rt #(
+			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
 			) leaf_noc (
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[c]), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
 				.req_write(c_req_write[c]), .req_line(c_req_line[c*LA_W +: LA_W]),
 				.req_be(c_req_be[c*LINE_BYTES +: LINE_BYTES]),
@@ -250,21 +274,42 @@ module atg_mc_noc #(
 	end
 
 	if (NX == 1) begin : g_single
-		am_skid #(.WIDTH(FW + 1), .RST_DATA(0)) u_req_skid (
-			.clk(clk), .rst_n(rst_n && !flush),
-			.in_valid(leaf_req_valid[0]), .in_ready(leaf_req_ready[0]),
-			.in_data({leaf_req_last[0], leaf_req_data[FW-1:0]}),
-			.out_valid(r_req_valid), .out_ready(r_req_ready),
-			.out_data({r_req_last, r_req_data})
-		);
-		am_skid #(.WIDTH(RFW), .RST_DATA(0)) u_rsp_skid (
-			.clk(clk), .rst_n(rst_n && !flush),
-			.in_valid(r_rsp_valid), .in_ready(r_rsp_ready),
-			.in_data(r_rsp_data),
-			.out_valid(leaf_rsp_valid[0]), .out_ready(leaf_rsp_ready[0]),
-			.out_data(leaf_rsp_data[RFW-1:0])
-		);
+		/* 4-lane skids for single-leaf NoC (WIDTH <= 67 -> N_GRP <= 6, zero FO > 16) */
+		localparam integer N_NL = 4;
+		localparam integer N_REQ_W = (FW + 1 + N_NL - 1) / N_NL;
+		wire [FW:0] s_req_vec = {leaf_req_last[0], leaf_req_data[FW-1:0]};
+		wire [FW:0] r_req_vec;
+		wire [N_NL-1:0] srq_ir, srq_ov;
+		reg           srsp_v_q;
+		reg [RFW-1:0] srsp_d_q;
+		assign leaf_req_ready[0] = srq_ir[0];
+		assign r_req_valid       = srq_ov[0];
+		assign r_req_last        = r_req_vec[FW];
+		assign r_req_data        = r_req_vec[FW-1:0];
+		assign r_rsp_ready       = 1'b1;
+		assign leaf_rsp_valid[0] = srsp_v_q;
+		assign leaf_rsp_data     = srsp_d_q;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) srsp_v_q <= 1'b0;
+			else        srsp_v_q <= flush_srsp_q[0] ? 1'b0 : r_rsp_valid;
+		end
+		always @(posedge clk) begin
+			srsp_d_q <= r_rsp_data;
+		end
+		genvar gnl;
+		for (gnl = 0; gnl < N_NL; gnl = gnl + 1) begin : g_nl
+			localparam integer Q0 = gnl * N_REQ_W;
+			localparam integer QW = (Q0 + N_REQ_W <= FW + 1) ? N_REQ_W : (FW + 1 - Q0);
+			atg_mc_skid #(.WIDTH(QW), .RST_DATA(0)) u_req_skid (
+				.clk(clk), .rst_n(rst_n), .flush(flush_sreq_q[gnl]),
+				.in_valid(leaf_req_valid[0]), .in_ready(srq_ir[gnl]), .in_ready_b(), .in_ready_c(),
+				.in_data(s_req_vec[Q0 +: QW]),
+				.out_valid(srq_ov[gnl]), .out_valid_b(), .out_ready(r_req_ready),
+				.out_data(r_req_vec[Q0 +: QW])
+			);
+		end
 		assign rsp_idle = !leaf_rsp_valid[0];
+		wire unused_nl = &{1'b0, srq_ir[N_NL-1:1], srq_ov[N_NL-1:1], flush_srsp_q[3:1]};
 	end else begin : g_tree
 		wire ff_req_v, ff_req_r, ff_req_l, ff_rsp_v, ff_rsp_r, ff_idle;
 		wire [FW-1:0] ff_req_d;
@@ -279,12 +324,13 @@ module atg_mc_noc #(
 		wire [RFW-1:0] se_rsp_d;
 
 		wire root_idle;
+		wire unused_fl_s = &{1'b0, flush_sreq_q, flush_srsp_q};
 
 		if (N_FF > 0) begin : g_ff
 			atg_noc_sub16 #(
-				.N(N_FF), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2)
+				.N(N_FF), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2), .RSP_BP(0)
 			) u_sub_ff (
-				.clk(clk), .rst_n(rst_n), .flush(flush),
+				.clk(clk), .rst_n(rst_n), .flush(flush_sub_q[0]),
 				.c_req_valid(leaf_req_valid[1 +: N_FF]),
 				.c_req_ready(leaf_req_ready[1 +: N_FF]),
 				.c_req_data(leaf_req_data[1*FW +: N_FF*FW]),
@@ -309,9 +355,9 @@ module atg_mc_noc #(
 		if (N_SU_W > 0) begin : g_su_w
 			localparam SW_BASE = 1 + N_FF;
 			atg_noc_sub16 #(
-				.N(N_SU_W), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2)
+				.N(N_SU_W), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2), .RSP_BP(0)
 			) u_sub_su_w (
-				.clk(clk), .rst_n(rst_n), .flush(flush),
+				.clk(clk), .rst_n(rst_n), .flush(flush_sub_q[1]),
 				.c_req_valid(leaf_req_valid[SW_BASE +: N_SU_W]),
 				.c_req_ready(leaf_req_ready[SW_BASE +: N_SU_W]),
 				.c_req_data(leaf_req_data[SW_BASE*FW +: N_SU_W*FW]),
@@ -336,9 +382,9 @@ module atg_mc_noc #(
 		if (N_SU_E > 0) begin : g_su_e
 			localparam SE_BASE = 1 + N_FF + N_SU_W;
 			atg_noc_sub16 #(
-				.N(N_SU_E), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2)
+				.N(N_SU_E), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2), .RSP_BP(0)
 			) u_sub_su_e (
-				.clk(clk), .rst_n(rst_n), .flush(flush),
+				.clk(clk), .rst_n(rst_n), .flush(flush_sub_q[2]),
 				.c_req_valid(leaf_req_valid[SE_BASE +: N_SU_E]),
 				.c_req_ready(leaf_req_ready[SE_BASE +: N_SU_E]),
 				.c_req_data(leaf_req_data[SE_BASE*FW +: N_SU_E*FW]),
@@ -360,8 +406,8 @@ module atg_mc_noc #(
 			wire unused_se = &{1'b0, se_req_r, se_rsp_v, se_rsp_d};
 		end
 
-		atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0)) u_rt_root (
-			.clk(clk), .rst_n(rst_n), .flush(flush),
+		atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0), .RSP_BP(0)) u_rt_root (
+			.clk(clk), .rst_n(rst_n), .flush(flush_root_q),
 			.c0_req_valid(leaf_req_valid[0]), .c0_req_ready(leaf_req_ready[0]),
 			.c0_req_data(leaf_req_data[0*FW +: FW]), .c0_req_last(leaf_req_last[0]),
 			.c1_req_valid(ff_req_v), .c1_req_ready(ff_req_r),

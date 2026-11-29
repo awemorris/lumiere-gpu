@@ -278,42 +278,34 @@ module atg_tu #(
 	wire order_out_valid, order_out_ready;
 	wire [4:0] order_count;
 
-	/* Inline 16-entry order storage (2-way banked mem for <= 17 FO) + registered head copies */
+	/* Inline 16-entry order storage (8-way banked mem for fanout <= 9) + registered head copies */
 	(* keep = "true" *) wire rst_sync = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ord_wp_a, ord_wp_b, ord_rp_a, ord_rp_b;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ord_wp [0:7];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ord_rp [0:7];
 	reg [4:0] ord_cnt_r;
 	reg       ord_valid_r;
 	wire order_in_ready = !ord_cnt_r[4];
 	assign order_out_valid = ord_valid_r;
 	assign order_count = ord_cnt_r;
-	wire [3:0] ord_wp_next_a = ord_wp_a ^ {&ord_wp_a[2:0], &ord_wp_a[1:0], ord_wp_a[0], 1'b1};
-	wire [3:0] ord_wp_next_b = ord_wp_b ^ {&ord_wp_b[2:0], &ord_wp_b[1:0], ord_wp_b[0], 1'b1};
-	wire [3:0] ord_rp_next_a = ord_rp_a ^ {&ord_rp_a[2:0], &ord_rp_a[1:0], ord_rp_a[0], 1'b1};
-	wire [3:0] ord_rp_next_b = ord_rp_b ^ {&ord_rp_b[2:0], &ord_rp_b[1:0], ord_rp_b[0], 1'b1};
 	wire [4:0] ord_cnt_inc = ord_cnt_r ^ {&ord_cnt_r[3:0], &ord_cnt_r[2:0], &ord_cnt_r[1:0], ord_cnt_r[0], 1'b1};
 	wire [4:0] ord_cnt_dec = ord_cnt_r ^ {!(&ord_cnt_r[3:0]) ? 1'b0 : 1'b1,
 	                                      (ord_cnt_r[2:0] == 3'd0), (ord_cnt_r[1:0] == 2'd0), !ord_cnt_r[0], 1'b1};
 	wire order_push = order_in_valid && order_in_ready;
 	wire order_pop  = order_out_valid && order_out_ready;
-	(* keep = "true" *) wire order_push_a = order_push;
-	(* keep = "true" *) wire order_push_b = order_push;
-	(* keep = "true" *) wire order_pop_a0 = order_pop;
-	(* keep = "true" *) wire order_pop_a1 = order_pop;
-	(* keep = "true" *) wire order_pop_rp = order_pop;
-	(* keep = "true" *) wire order_pop_b  = order_pop;
+	integer gbi;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			ord_wp_a    <= 4'd0;
-			ord_wp_b    <= 4'd0;
-			ord_rp_a    <= 4'd0;
-			ord_rp_b    <= 4'd0;
+			for (gbi = 0; gbi < 8; gbi = gbi + 1) begin
+				ord_wp[gbi] <= 4'd0;
+				ord_rp[gbi] <= 4'd0;
+			end
 			ord_cnt_r   <= 5'd0;
 			ord_valid_r <= 1'b0;
 		end else begin
-			if (order_push_a) ord_wp_a <= ord_wp_next_a;
-			if (order_push_b) ord_wp_b <= ord_wp_next_b;
-			if (order_pop_rp) ord_rp_a <= ord_rp_next_a;
-			if (order_pop_b)  ord_rp_b <= ord_rp_next_b;
+			for (gbi = 0; gbi < 8; gbi = gbi + 1) begin
+				if (order_push) ord_wp[gbi] <= ord_wp[gbi] ^ {&ord_wp[gbi][2:0], &ord_wp[gbi][1:0], ord_wp[gbi][0], 1'b1};
+				if (order_pop)  ord_rp[gbi] <= ord_rp[gbi] ^ {&ord_rp[gbi][2:0], &ord_rp[gbi][1:0], ord_rp[gbi][0], 1'b1};
+			end
 			if (order_push && !order_pop) begin
 				ord_cnt_r   <= ord_cnt_inc;
 				ord_valid_r <= 1'b1;
@@ -324,31 +316,33 @@ module atg_tu #(
 			end
 		end
 	end
-	wire [33:0] ord_path_rep;
-	(* keep = "true" *) wire ord_take_new_a0 = (!ord_valid_r && order_push_a) || (order_pop_a0 && (ord_cnt_r == 5'd1) && order_push_a);
-	(* keep = "true" *) wire ord_take_new_a1 = (!ord_valid_r && order_push_a) || (order_pop_a1 && (ord_cnt_r == 5'd1) && order_push_a);
-	(* keep = "true" *) wire ord_take_new_b  = (!ord_valid_r && order_push_b) || (order_pop_b  && (ord_cnt_r == 5'd1) && order_push_b);
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] ord_mem_a, ord_mem_b;
-	always @(posedge clk) begin
-		if (order_push_a) ord_mem_a[ord_wp_a] <= f32;
-		if (order_push_b) ord_mem_b[ord_wp_b] <= f32;
-	end
-	genvar gof;
+	wire [67:0] ord_path_rep;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ord_mem [0:7];
+	genvar gb, gof;
 	generate
-		for (gof = 0; gof < 34; gof = gof + 1) begin : g_ord_rep
-			wire take_n = (gof < 9) ? ord_take_new_a0 : (gof < 17) ? ord_take_new_a1 : ord_take_new_b;
-			wire pop_n  = (gof < 9) ? order_pop_a0    : (gof < 17) ? order_pop_a1    : order_pop_b;
-			wire mem_rd = (gof < 17) ? ord_mem_a[ord_rp_next_a] : ord_mem_b[ord_rp_next_b];
-			(* keep = "true", dont_touch = "true" *) reg head_bit;
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync)
-					head_bit <= 1'b0;
-				else if (take_n)
-					head_bit <= f32;
-				else if (pop_n)
-					head_bit <= mem_rd;
+		for (gb = 0; gb < 8; gb = gb + 1) begin : g_ord_bank
+			wire [3:0] wp_n = ord_wp[gb];
+			wire [3:0] rp_n = ord_rp[gb] ^ {&ord_rp[gb][2:0], &ord_rp[gb][1:0], ord_rp[gb][0], 1'b1};
+			wire       mem_rd = ord_mem[gb][rp_n];
+			wire       take_n = (!ord_valid_r && order_push) || (order_pop && (ord_cnt_r == 5'd1) && order_push);
+			always @(posedge clk) begin
+				if (order_push) ord_mem[gb][wp_n] <= f32;
 			end
-			assign ord_path_rep[gof] = head_bit;
+			for (gof = 0; gof < 9; gof = gof + 1) begin : g_ord_rep
+				localparam integer BIT_IDX = gb * 9 + gof;
+				if (BIT_IDX < 68) begin : g_bit
+					(* keep = "true", dont_touch = "true" *) reg head_bit;
+					always @(posedge clk or posedge rst_sync) begin
+						if (rst_sync)
+							head_bit <= 1'b0;
+						else if (take_n)
+							head_bit <= f32;
+						else if (order_pop)
+							head_bit <= mem_rd;
+					end
+					assign ord_path_rep[BIT_IDX] = head_bit;
+				end
+			end
 		end
 	endgenerate
 
@@ -392,17 +386,18 @@ module atg_tu #(
 	end
 	endgenerate
 
-	/* In-order return based on order_fifo (using replicated scalar FFs per 16b slice) */
-	wire cur_is_f32 = ord_path_rep[33];
+	/* In-order return based on order_fifo (using replicated scalar FFs per 8b slice) */
+	wire cur_is_f32 = ord_path_rep[66];
 	genvar gs;
 	generate
-	for (gs = 0; gs < 32; gs = gs + 1) begin : g_tr_mux
-		assign tr_data[gs*16 +: 16] = ord_path_rep[gs] ? f_tr_data[gs*16 +: 16] : u_tr_data[gs*16 +: 16];
+	for (gs = 0; gs < 64; gs = gs + 1) begin : g_tr_mux
+		assign tr_data[gs*8 +: 8] = ord_path_rep[gs] ? f_tr_data[gs*8 +: 8] : u_tr_data[gs*8 +: 8];
 	end
 	endgenerate
-	assign tr_valid = order_out_valid && (ord_path_rep[33] ? f_tr_valid : u_tr_valid);
-	assign tr_tag   = ord_path_rep[32] ? f_tr_tag : u_tr_tag;
-	assign tr_last  = ord_path_rep[33] ? f_tr_last : u_tr_last;
+	assign tr_valid = order_out_valid && (ord_path_rep[66] ? f_tr_valid : u_tr_valid);
+	assign tr_tag[7:0]  = ord_path_rep[64] ? f_tr_tag[7:0]  : u_tr_tag[7:0];
+	assign tr_tag[15:8] = ord_path_rep[67] ? f_tr_tag[15:8] : u_tr_tag[15:8];
+	assign tr_last  = ord_path_rep[65] ? f_tr_last : u_tr_last;
 
 	wire tr_fire = tr_valid && tr_ready;
 	assign u_tr_ready = order_out_valid && !cur_is_f32 && tr_ready;

@@ -35,7 +35,8 @@ module atg_cp_fence #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter POLL = 64	/* WAIT_FENCE: cycles between two reads */
+	parameter POLL = 64,	/* WAIT_FENCE: cycles between two reads */
+	parameter HAS_HCR_REP = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -45,6 +46,7 @@ module atg_cp_fence #(
 	input wire [31:0] hcr_wdata,
 	input wire [31:0] hcr_wmask,
 	input wire [9:0] hcr_ridx,
+	input wire [29:0] hcr_ridx_rep,
 	output wire [31:0] hcr_rdata,
 	/* Requests (from atg_cp_seq) */
 	input wire f_valid,
@@ -65,6 +67,7 @@ module atg_cp_fence #(
 	output wire [31:0] fence_last,
 	/* Fault report to atg_cp_ctl (one source of its `src_*` vectors) */
 	output wire fault,
+	output wire [6:0] fault_rep,
 	output wire [3:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [7:0] fault_tag,
@@ -101,6 +104,7 @@ module atg_cp_fence #(
 	(* max_fanout = 16 *) reg [2:0] st;
 	(* max_fanout = 16 *) reg [1:0] op;
 	reg [ADDR_W-1:0] addr;
+	reg [31:0] fault_addr_r;
 	reg [31:0] value;
 	reg [31:0] aux;
 	reg irq_on;
@@ -237,10 +241,10 @@ module atg_cp_fence #(
 		end
 	endgenerate
 `else
-	wire [WS-1:0] fword_b0 = word;
-	wire [WS-1:0] fword_b1 = word;
-	wire [WS-1:0] fword_b2 = word;
-	wire [WS-1:0] fword_b3 = word;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fw_l1_lo_r [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fw_l2_lo_r [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg       fw_l1_hi_r [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fw_l2_hi_r [0:7];
 `endif
 
 	(* dont_touch = "true" *) reg f_ready_r;
@@ -269,8 +273,18 @@ module atg_cp_fence #(
 	reg f_busy_r;
 	reg req_valid_r;
 	reg st_is_rsp_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] st_is_rsp_rep;
 	reg st_is_idle_r;
 	reg st_is_req_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] st_idle_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_idle_go_a0_r, st_idle_go_b0_r, st_idle_go_c0_r, st_idle_go_m_r, st_idle_go_nm_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_req_rd8_r, st_req_f0_r, st_req_fc_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_req_l1_r, st_req_l2_r, st_req_h1_r, st_req_h2_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_rsp_rd8_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] fw_sel_rep;
+	reg [31:0] val_w_hi_r;
+	reg [31:0] last_a_r, last_b_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] last_tog_b_r, last_mux_lo_b_r, last_mux_hi_b_r;
 	assign f_busy = f_busy_r;
 	assign req_valid = req_valid_r;
 `endif
@@ -304,7 +318,18 @@ module atg_cp_fence #(
 		end
 	endgenerate
 `else
-	assign req_wdata = (f_wide_wdata_r || op == 2'd1) ? {(LINE_BYTES / 8){aux, value}} : {(LINE_BYTES / 4){value}};
+	localparam integer NW_PAIR_ASIC = LINE_BYTES / 8;
+	genvar g_wa;
+	generate
+		for (g_wa = 0; g_wa < NW_PAIR_ASIC; g_wa = g_wa + 1) begin : g_fwa
+			wire [31:0] v_use = (g_wa < (NW_PAIR_ASIC / 2)) ? value : val_w_hi_r;
+			assign req_wdata[g_wa*64 +: 32] = v_use;
+			assign req_wdata[g_wa*64 + 32 +: 8] = fw_sel_rep[g_wa*4 + 0] ? aux[7:0]   : v_use[7:0];
+			assign req_wdata[g_wa*64 + 40 +: 8] = fw_sel_rep[g_wa*4 + 1] ? aux[15:8]  : v_use[15:8];
+			assign req_wdata[g_wa*64 + 48 +: 8] = fw_sel_rep[g_wa*4 + 2] ? aux[23:16] : v_use[23:16];
+			assign req_wdata[g_wa*64 + 56 +: 8] = fw_sel_rep[g_wa*4 + 3] ? aux[31:24] : v_use[31:24];
+		end
+	endgenerate
 `endif
 	/* FENCE: the word (or 8-byte pair if f_wide); RESULT: the 8-byte pair (8-byte aligned). */
 	reg [LINE_BYTES-1:0] be_word, be_pair;
@@ -314,10 +339,16 @@ module atg_cp_fence #(
 			be_word[bw*4 +: 4] = {{(32 - WS){1'b0}}, f_word_in} == bw ? 4'hF : 4'h0;
 			be_pair[bw*4 +: 4] = {{(33 - WS){1'b0}}, f_word_in[WS-1:1]} == bw / 2 ? 4'hF : 4'h0;
 		end
+`ifdef SYNTH_KINTEX7
 	(* max_fanout = 16 *) reg [LINE_BYTES-1:0] req_be_r;
 	assign req_be = req_be_r;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) reg [LINE_BYTES-1:0] req_be_r;
+	assign req_be = req_be_r;
+`endif
 	assign req_tag = 8'd0;
 
+`ifdef SYNTH_KINTEX7
 	wire [31:0] mem_lo = {
 		rsp_rdata[{fword_b3, 2'd3, 3'd0} +: 8],
 		rsp_rdata[{fword_b2, 2'd2, 3'd0} +: 8],
@@ -330,6 +361,60 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
 		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] mem_lo = {
+		rsp_rdata[{fword_b3, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b2, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b0, 5'd0} +: 8]
+	};
+	wire [31:0] mem_hi = {
+		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
+	};
+`else
+	/* Balanced 4:1 -> 4:1 byte extraction from rsp_rdata with per-nibble FF selects (fo <= 8). */
+	localparam integer NW = LINE_BYTES / 4;
+	wire [31:0] mem_lo;
+	wire [31:0] mem_hi;
+	genvar g_mb, g_m4, g_mn, g_mk;
+	generate
+		for (g_mb = 0; g_mb < 4; g_mb = g_mb + 1) begin : g_mem_b
+			for (g_mn = 0; g_mn < 2; g_mn = g_mn + 1) begin : g_mem_n
+				wire [1:0] s1_lo = fw_l1_lo_r[g_mb*2 + g_mn];
+				wire [1:0] s2_lo = fw_l2_lo_r[g_mb*2 + g_mn];
+				wire       s1_hi = fw_l1_hi_r[g_mb*2 + g_mn];
+				wire [1:0] s2_hi = fw_l2_hi_r[g_mb*2 + g_mn];
+				wire [3:0] l1_lo [0:3];
+				wire [3:0] l1_hi [0:3];
+				for (g_m4 = 0; g_m4 < 4; g_m4 = g_m4 + 1) begin : g_l1m
+					wire [3:0] d [0:3];
+					for (g_mk = 0; g_mk < 4; g_mk = g_mk + 1) begin : g_l1d
+						if ((g_m4*4 + g_mk) < NW) begin : g_in
+							assign d[g_mk] = rsp_rdata[((g_m4*4 + g_mk)*4 + g_mb)*8 + g_mn*4 +: 4];
+						end else begin : g_pad
+							assign d[g_mk] = 4'd0;
+						end
+					end
+					assign l1_lo[g_m4] = (s1_lo == 2'd0) ? d[0] :
+					                     (s1_lo == 2'd1) ? d[1] :
+					                     (s1_lo == 2'd2) ? d[2] : d[3];
+					assign l1_hi[g_m4] = s1_hi ? d[3] : d[1];
+				end
+				assign mem_lo[g_mb*8 + g_mn*4 +: 4] =
+					(s2_lo == 2'd0) ? l1_lo[0] :
+					(s2_lo == 2'd1) ? l1_lo[1] :
+					(s2_lo == 2'd2) ? l1_lo[2] : l1_lo[3];
+				assign mem_hi[g_mb*8 + g_mn*4 +: 4] =
+					(s2_hi == 2'd0) ? l1_hi[0] :
+					(s2_hi == 2'd1) ? l1_hi[1] :
+					(s2_hi == 2'd2) ? l1_hi[2] : l1_hi[3];
+			end
+		end
+	endgenerate
+`endif
 	wire [63:0] mem_qword = {mem_hi, mem_lo};
 	reg [63:0] mem_qword_r;
 	(* max_fanout = 16 *) reg f_wide_cmp_r;
@@ -494,13 +579,20 @@ module atg_cp_fence #(
 
 `ifdef SYNTH_KINTEX7
 	assign fault = st == F_RSP && rsp_valid && rsp_error;
+	assign fault_rep = {7{st == F_RSP && rsp_valid && rsp_error}};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign fault = st == F_RSP && rsp_valid && rsp_error;
+	assign fault_rep = {7{st == F_RSP && rsp_valid && rsp_error}};
 `else
 	assign fault = st_is_rsp_r && rsp_valid && rsp_error;
+	assign fault_rep = {7{rsp_valid && rsp_error}} & st_is_rsp_rep;
 `endif
 	assign fault_kind = GHCI_FAULT_KIND_FENCE_ERROR;
+`ifdef SYNTH_ASIC
+	assign fault_addr = fault_addr_r;
+`else
 	assign fault_addr = addr[31:0];
+`endif
 	assign fault_tag = 8'd0;
 `ifdef SYNTH_KINTEX7
 	wire st_idle_c0, st_idle_c1, st_idle_c2;
@@ -517,6 +609,7 @@ module atg_cp_fence #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv6 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[6]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv7 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[7]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv8 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[8]));
+	wire [31:0] last_out_w = last;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire st_idle_c0, st_idle_c1, st_idle_c2;
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h01)) u_fidle0 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(st_idle_c0));
@@ -532,15 +625,64 @@ module atg_cp_fence #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv6 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[6]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv7 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[7]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv8 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[8]));
-`endif
-
-	reg ev_fence_pulse;
-	assign ev_fence = ((st == F_RSP) && rsp_valid && !rsp_error && (op == 2'd0) && irq_on) || ev_fence_pulse;
-	assign fence_last = last;
-
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] last_out_w = last;
 `else
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_is_rsp_a_r, st_is_rsp_b_r, st_is_rsp_c_r, is_read_a_r, is_read_b_r, is_read_c_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_nomem_a_r, st_nomem_b_r, st_nomem_c_r, st_chk2_a_r, st_chk2_b_r, st_chk2_c_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_rsp_f0_b_r, st_nomem_f0_b_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg st_rsp_f0_c_r, st_nomem_f0_c_r;
+	wire f_go_a0 = st_idle_go_a0_r && f_valid;
+	wire f_go_b0 = st_idle_go_b0_r && f_valid;
+	wire f_go_c0 = st_idle_go_c0_r && f_valid;
+	wire f_go_mem = st_idle_go_m_r && f_valid && ((f_op != 2'd0) || f_mem);
+	wire f_go_nomem = st_idle_go_nm_r && f_valid && (f_op == 2'd0) && !f_mem;
+	wire ret_idle_a = st_nomem_a_r || (st_is_rsp_a_r && rsp_valid && !rsp_error && !is_read_a_r) || (st_chk2_a_r && passed_chk_w);
+	wire ret_idle_b = st_nomem_b_r || (st_is_rsp_b_r && rsp_valid && !rsp_error && !is_read_b_r) || (st_chk2_b_r && passed_chk_w);
+	wire ret_idle_c = st_nomem_c_r || (st_is_rsp_c_r && rsp_valid && !rsp_error && !is_read_c_r) || (st_chk2_c_r && passed_chk_w);
+	wire last_we_host = hcr_we && last_host_idx_ok;
+	wire [7:0] lwf_b_w;
+	wire lwf_c_w  = (st_rsp_f0_c_r  && rsp_valid && !rsp_error) || st_nomem_f0_c_r;
+	wire [7:0] last_we_b;
+	genvar g_fb;
+	generate
+		for (g_fb = 0; g_fb < 8; g_fb = g_fb + 1) begin : g_last_fb
+			localparam integer BYTE_IDX = g_fb >> 1;
+			assign lwf_b_w[g_fb]   = (st_rsp_f0_b_r[g_fb] && rsp_valid && !rsp_error) || st_nomem_f0_b_r[g_fb];
+			assign last_we_b[g_fb] = lwf_b_w[g_fb] || (last_we_host && (|hcr_wmask[BYTE_IDX*8 +: 8]));
+		end
+	endgenerate
+	wire [31:0] last_out_w = {
+		last_mux_hi_b_r[3] ? last_a_r[31:28] : last_b_r[31:28],
+		last_mux_lo_b_r[3] ? last_a_r[27:24] : last_b_r[27:24],
+		last_mux_hi_b_r[2] ? last_a_r[23:20] : last_b_r[23:20],
+		last_mux_lo_b_r[2] ? last_a_r[19:16] : last_b_r[19:16],
+		last_mux_hi_b_r[1] ? last_a_r[15:12] : last_b_r[15:12],
+		last_mux_lo_b_r[1] ? last_a_r[11:8]  : last_b_r[11:8],
+		last_mux_hi_b_r[0] ? last_a_r[7:4]   : last_b_r[7:4],
+		last_mux_lo_b_r[0] ? last_a_r[3:0]   : last_b_r[3:0]
+	};
+	wire [NW-1:0] req_be_dw_w;
+	wire [7:0] be_pair_hit_w;
+	wire [NW-1:0] be_word_hit_w;
+	wire f_be_zero_w = (f_op == 2'd2);
+	wire f_be_pair_w = f_64 || (f_op == 2'd1);
+	genvar g_be;
+	generate
+		for (g_be = 0; g_be < (NW / 2); g_be = g_be + 1) begin : g_bep
+			assign be_pair_hit_w[g_be] = (f_word_in[WS-1:1] == g_be);
+		end
+		for (g_be = (NW / 2); g_be < 8; g_be = g_be + 1) begin : g_bep_pad
+			assign be_pair_hit_w[g_be] = 1'b0;
+		end
+		for (g_be = 0; g_be < NW; g_be = g_be + 1) begin : g_bew
+			assign be_word_hit_w[g_be] = be_pair_hit_w[g_be >> 1] && (f_word_in[0] == g_be[0]);
+			assign req_be_dw_w[g_be] = !f_be_zero_w && (f_be_pair_w ? be_pair_hit_w[g_be >> 1] : be_word_hit_w[g_be]);
+			assign req_be[g_be*4 +: 4] = {4{req_be_dw_r[g_be]}};
+		end
+	endgenerate
+	(* keep = "true" *) reg [NW-1:0] req_be_dw_r;
+
 	reg [2:0] next_st_c;
 	always @(*) begin
 		next_st_c = st;
@@ -571,6 +713,10 @@ module atg_cp_fence #(
 	wire last_host_idx_ok = (hcr_widx[9:5] == 5'd0) && (hcr_widx[4:0] == I_LAST[4:0]);
 `endif
 
+	reg ev_fence_pulse;
+	assign ev_fence = ((st == F_RSP) && rsp_valid && !rsp_error && (op == 2'd0) && irq_on) || ev_fence_pulse;
+	assign fence_last = last_out_w;
+
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high) begin
@@ -583,13 +729,62 @@ module atg_cp_fence #(
 			f_busy_r <= 1'b0;
 			req_valid_r <= 1'b0;
 			st_is_rsp_r <= 1'b0;
+			st_is_rsp_rep <= 7'd0;
 			st_is_idle_r <= 1'b1;
 			st_is_req_r <= 1'b0;
+			st_idle_rep <= 15'h7FFF;
+			st_idle_go_a0_r <= 1'b1;
+			st_idle_go_b0_r <= 1'b1;
+			st_idle_go_c0_r <= 1'b1;
+			st_idle_go_m_r <= 1'b1;
+			st_idle_go_nm_r <= 1'b1;
+			st_req_rd8_r <= 1'b0;
+			st_req_f0_r <= 1'b0;
+			st_req_fc_r <= 1'b0;
+			st_req_l1_r <= 1'b0;
+			st_req_l2_r <= 1'b0;
+			st_req_h1_r <= 1'b0;
+			st_req_h2_r <= 1'b0;
+			st_rsp_rd8_rep <= 8'd0;
+			st_rsp_f0_b_r <= 8'd0;
+			st_rsp_f0_c_r <= 1'b0;
+			st_nomem_f0_b_r <= 8'd0;
+			st_nomem_f0_c_r <= 1'b0;
+			st_is_rsp_a_r <= 1'b0;
+			st_is_rsp_b_r <= 1'b0;
+			st_is_rsp_c_r <= 1'b0;
+			is_read_a_r <= 1'b0;
+			is_read_b_r <= 1'b0;
+			is_read_c_r <= 1'b0;
+			st_nomem_a_r <= 1'b0;
+			st_nomem_b_r <= 1'b0;
+			st_nomem_c_r <= 1'b0;
+			st_chk2_a_r <= 1'b0;
+			st_chk2_b_r <= 1'b0;
+			st_chk2_c_r <= 1'b0;
+			fw_sel_rep <= 32'd0;
+			val_w_hi_r <= 32'd0;
+			last_a_r <= 32'd0;
+			last_b_r <= 32'd0;
+			last_tog_b_r <= 4'd0;
+			last_mux_lo_b_r <= 4'd0;
+			last_mux_hi_b_r <= 4'd0;
+			begin : g_fw_rst
+				integer fi;
+				for (fi = 0; fi < 8; fi = fi + 1) begin
+					fw_l1_lo_r[fi] <= 2'd0;
+					fw_l2_lo_r[fi] <= 2'd0;
+					fw_l1_hi_r[fi] <= 1'b0;
+					fw_l2_hi_r[fi] <= 2'd0;
+				end
+			end
+			req_be_dw_r <= {NW{1'b0}};
 `endif
 			st <= F_IDLE;
 			f_ready_r <= 1'b1;
 			op <= 2'd0;
 			addr <= {ADDR_W{1'b0}};
+			fault_addr_r <= 32'd0;
 			value <= 32'd0;
 			aux <= 32'd0;
 			irq_on <= 1'b0;
@@ -626,7 +821,6 @@ module atg_cp_fence #(
 			p64_hi_eq_r <= 1'b0;
 			p64_lo_lt_r <= 1'b0;
 `endif
-			req_be_r <= {LINE_BYTES{1'b0}};
 			mem_qword_r <= 64'd0;
 		end else begin
 `ifdef SYNTH_KINTEX7
@@ -667,22 +861,130 @@ module atg_cp_fence #(
 			f_busy_r <= !(st_is_idle_r && !f_valid) && (st != F_NOMEM) &&
 				!((st == F_RSP) && rsp_valid && (rsp_error || !is_read)) &&
 				!((st == F_CHECK2) && passed_chk_w) && (st != F_DEAD);
-			req_valid_r <= (st_is_req_r && !req_ready) ||
-				(st_is_idle_r && f_valid && ((f_op != 2'd0) || f_mem)) ||
-				((st == F_GAP) && (gap <= 8'd1));
+			req_valid_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
 			st_is_rsp_r <= (st_is_req_r && req_ready) || ((st == F_RSP) && !rsp_valid);
-			st_is_idle_r <= (st_is_idle_r && !f_valid) || (st == F_NOMEM) ||
-				((st == F_RSP) && rsp_valid && !rsp_error && !is_read) ||
-				((st == F_CHECK2) && passed_chk_w);
-			st_is_req_r <= (st_is_req_r && !req_ready) ||
-				(st_is_idle_r && f_valid && ((f_op != 2'd0) || f_mem)) ||
-				((st == F_GAP) && (gap <= 8'd1));
-			if (last_we_fence)
-				last <= value;
-			else if (hcr_we && last_host_idx_ok)
-				last <= last_host_wval;
-			if (mem_word_we)
-				mem_qword_r <= mem_qword;
+			st_is_rsp_rep <= {7{(st_is_req_r && req_ready) || ((st == F_RSP) && !rsp_valid)}};
+			st_is_rsp_a_r <= (st_is_req_r && req_ready) || ((st == F_RSP) && !rsp_valid);
+			st_is_rsp_b_r <= (st_is_req_r && req_ready) || ((st == F_RSP) && !rsp_valid);
+			st_is_rsp_c_r <= (st_is_req_r && req_ready) || ((st == F_RSP) && !rsp_valid);
+			st_is_idle_r <= ret_idle_a || (st_is_idle_r && !f_valid);
+			st_is_req_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_rd8_r <= (st_req_rd8_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_f0_r  <= (st_req_f0_r  && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_fc_r  <= (st_req_fc_r  && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_l1_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_l2_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_h1_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_req_h2_r <= (st_is_req_r && !req_ready) || f_go_mem || ((st == F_GAP) && (gap <= 8'd1));
+			st_idle_go_a0_r <= ret_idle_a || (st_idle_go_a0_r && !f_valid);
+			st_idle_go_b0_r <= ret_idle_b || (st_idle_go_b0_r && !f_valid);
+			st_idle_go_c0_r <= ret_idle_c || (st_idle_go_c0_r && !f_valid);
+			st_idle_go_m_r <= ret_idle_c || (st_idle_go_m_r && !f_valid);
+			st_idle_go_nm_r <= ret_idle_c || (st_idle_go_nm_r && !f_valid);
+			st_nomem_a_r <= f_go_nomem;
+			st_nomem_b_r <= f_go_nomem;
+			st_nomem_c_r <= f_go_nomem;
+			st_nomem_f0_b_r <= {8{f_go_nomem}};
+			st_nomem_f0_c_r <= f_go_nomem;
+			st_chk2_a_r <= (st == F_CHECK);
+			st_chk2_b_r <= (st == F_CHECK);
+			st_chk2_c_r <= (st == F_CHECK);
+			if (f_go_a0)
+				st_idle_rep[6:0]  <= 7'd0;
+			else if (ret_idle_a)
+				st_idle_rep[6:0]  <= 7'h7F;
+			if (f_go_b0)
+				st_idle_rep[11:7] <= 5'd0;
+			else if (ret_idle_b)
+				st_idle_rep[11:7] <= 5'h1F;
+			if (f_go_c0)
+				st_idle_rep[14:12] <= 3'd0;
+			else if (ret_idle_c)
+				st_idle_rep[14:12] <= 3'h7;
+
+			if (st_req_rd8_r && req_ready)
+				st_rsp_rd8_rep <= {8{is_read}};
+			else if (st_is_rsp_a_r && rsp_valid)
+				st_rsp_rd8_rep <= 8'd0;
+			if (st_req_f0_r && req_ready)
+				st_rsp_f0_b_r <= {8{(op == 2'd0)}};
+			else if (st_is_rsp_a_r && rsp_valid)
+				st_rsp_f0_b_r <= 8'd0;
+			if (st_req_fc_r && req_ready)
+				st_rsp_f0_c_r <= (op == 2'd0);
+			else if (st_is_rsp_a_r && rsp_valid)
+				st_rsp_f0_c_r <= 1'b0;
+
+			if (st_idle_rep[0]) begin
+				op <= f_op;
+				f_wide_r <= f_64;
+				f_wide_cmp_r <= f_64;
+				is_read_a_r <= (f_op == 2'd2);
+				is_read_b_r <= (f_op == 2'd2);
+				is_read_c_r <= (f_op == 2'd2);
+				irq_on <= f_irq;
+				req_chk <= f_chk;
+				req_slot <= f_slot;
+			end
+			if (st_idle_rep[1])  addr[15:0] <= (f_64 || (f_op == 2'd1)) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
+			if (st_idle_rep[2])  addr[ADDR_W-1:16] <= {{(ADDR_W-32){1'b0}}, f_addr[31:16]};
+			if (st_idle_rep[12]) fault_addr_r[10:0]  <= (f_64 || (f_op == 2'd1)) ? {f_addr[10:3], 3'b000} : {f_addr[10:2], 2'b00};
+			if (st_idle_rep[13]) fault_addr_r[21:11] <= f_addr[21:11];
+			if (st_idle_rep[14]) fault_addr_r[31:22] <= f_addr[31:22];
+			if (st_idle_rep[3])  value[15:0]  <= f_value[15:0];
+			if (st_idle_rep[4])  value[31:16] <= f_value[31:16];
+			if (st_idle_rep[5])  val_w_hi_r[15:0]  <= f_value[15:0];
+			if (st_idle_rep[6])  val_w_hi_r[31:16] <= f_value[31:16];
+			if (st_idle_rep[7])  aux[15:0]  <= f_aux[15:0];
+			if (st_idle_rep[8])  aux[31:16] <= f_aux[31:16];
+			if (st_idle_rep[9])  req_be_dw_r[NW-1:0] <= req_be_dw_w[NW-1:0];
+			if (st_idle_rep[10]) fw_sel_rep[15:0]    <= {16{(f_64 || (f_op[1] ^ f_op[0]))}};
+			if (st_idle_rep[11]) fw_sel_rep[31:16]   <= {16{(f_64 || (f_op[1] ^ f_op[0]))}};
+
+			if (st_req_l1_r) begin : g_fw_l1
+				integer fi;
+				for (fi = 0; fi < 8; fi = fi + 1) fw_l1_lo_r[fi] <= word[1:0];
+			end
+			if (st_req_l2_r) begin : g_fw_l2
+				integer fi;
+				for (fi = 0; fi < 8; fi = fi + 1) fw_l2_lo_r[fi] <= {{(4-WS){1'b0}}, word[WS-1:2]};
+			end
+			if (st_req_h1_r) begin : g_fw_h1
+				integer fi;
+				for (fi = 0; fi < 8; fi = fi + 1) fw_l1_hi_r[fi] <= word[1];
+			end
+			if (st_req_h2_r) begin : g_fw_h2
+				integer fi;
+				for (fi = 0; fi < 8; fi = fi + 1) fw_l2_hi_r[fi] <= {{(4-WS){1'b0}}, word[WS-1:2]};
+			end
+
+			begin : g_last_upd_asic
+				integer lb, ln;
+				for (lb = 0; lb < 4; lb = lb + 1) begin
+					if (last_we_b[lb*2])
+						last_tog_b_r[lb] <= !last_tog_b_r[lb];
+					if (last_we_b[lb*2])
+						last_mux_lo_b_r[lb] <= !last_mux_lo_b_r[lb];
+					if (last_we_b[lb*2 + 1])
+						last_mux_hi_b_r[lb] <= !last_mux_hi_b_r[lb];
+					for (ln = 0; ln < 2; ln = ln + 1) begin
+						if (last_we_b[lb*2 + ln] && !last_tog_b_r[lb])
+							last_a_r[(lb*2 + ln)*4 +: 4] <= lwf_b_w[lb*2 + ln] ? value[(lb*2 + ln)*4 +: 4] :
+								((last_b_r[(lb*2 + ln)*4 +: 4] & ~hcr_wmask[(lb*2 + ln)*4 +: 4]) |
+								 (hcr_wdata[(lb*2 + ln)*4 +: 4] & hcr_wmask[(lb*2 + ln)*4 +: 4]));
+						if (last_we_b[lb*2 + ln] && last_tog_b_r[lb])
+							last_b_r[(lb*2 + ln)*4 +: 4] <= lwf_b_w[lb*2 + ln] ? value[(lb*2 + ln)*4 +: 4] :
+								((last_a_r[(lb*2 + ln)*4 +: 4] & ~hcr_wmask[(lb*2 + ln)*4 +: 4]) |
+								 (hcr_wdata[(lb*2 + ln)*4 +: 4] & hcr_wmask[(lb*2 + ln)*4 +: 4]));
+					end
+				end
+			end
+			begin : g_mq_upd_asic
+				integer mb;
+				for (mb = 0; mb < 8; mb = mb + 1) begin
+					if (st_rsp_rd8_rep[mb]) mem_qword_r[mb*8 +: 8] <= mem_qword[mb*8 +: 8];
+				end
+			end
 `endif
 			ev_fence_pulse <= (st == F_IDLE) && f_valid && (f_op == 2'd0) && !f_mem && f_irq;
 `ifdef SYNTH_KINTEX7
@@ -764,18 +1066,7 @@ module atg_cp_fence #(
 					req_slot <= f_slot;
 					f_ready_r <= 1'b0;
 `else
-				if (f_valid) begin
-					op <= f_op;
-					f_wide_r <= f_64;
-					f_wide_wdata_r <= f_64;
-					f_wide_cmp_r <= f_64;
-					req_be_r <= (f_op == 2'd2) ? {LINE_BYTES{1'b0}} : (f_64 || f_op == 2'd1) ? be_pair : be_word;
-					addr <= (f_64 || f_op == 2'd1) ? {f_addr[ADDR_W-1:3], 3'b000} : {f_addr[ADDR_W-1:2], 2'b00};
-					value <= f_value;
-					aux <= f_aux;
-					irq_on <= f_irq;
-					req_chk <= f_chk;
-					req_slot <= f_slot;
+				if (f_go_a0) begin
 					f_ready_r <= 1'b0;
 `endif
 					if ((f_op == 2'd0) && !f_mem) begin
@@ -861,11 +1152,20 @@ module atg_cp_fence #(
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000002)) u_sl0 (.I0(sel_last_pre), .I1(hcr_ridx[6]), .I2(hcr_ridx[7]), .I3(hcr_ridx[8]), .I4(hcr_ridx[9]), .O(sel_last_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000002)) u_sl1 (.I0(sel_last_pre), .I1(hcr_ridx[6]), .I2(hcr_ridx[7]), .I3(hcr_ridx[8]), .I4(hcr_ridx[9]), .O(sel_last_b[1]));
 	assign hcr_rdata = {sel_last_b[1] ? last[31:16] : 16'd0, sel_last_b[0] ? last[15:0] : 16'd0};
+`elsif SYNTH_ASIC
+	wire [9:0] rf_s0 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[9:0]   : hcr_ridx;
+	wire [9:0] rf_s1 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[19:10] : hcr_ridx;
+	wire [9:0] rf_s2 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[29:20] : hcr_ridx;
+	assign hcr_rdata = {
+		(rf_s2 == I_LAST) ? last_out_w[31:22] : 10'd0,
+		(rf_s1 == I_LAST) ? last_out_w[21:11] : 11'd0,
+		(rf_s0 == I_LAST) ? last_out_w[10:0]  : 11'd0
+	};
 `else
-	assign hcr_rdata = (hcr_ridx == I_LAST) ? last : 32'd0;
+	assign hcr_rdata = (hcr_ridx == I_LAST) ? last_out_w : 32'd0;
 `endif
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag, gap_bo, f_addr[2:0], hcr_ridx[9:6], f_flush};
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, gap_bo, f_addr[2:0], hcr_ridx[9:6], hcr_ridx_rep, f_flush, fault_addr_r};
 endmodule
 
 `default_nettype wire

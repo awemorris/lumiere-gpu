@@ -36,38 +36,50 @@ module atg_tu_layer #(
 	wire kin_s0 = !k_s0[8] && k_s0 >= 9'd1 && k_s0 <= 9'd24;
 
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 3) */
-	(* max_fanout = 12 *) reg [8:0]  r0_k, r0_k_rb, r0_k_sb;
-	reg        r0_kin_q_lo, r0_kin_q_hi, r0_kin_rb, r0_kin_sb;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  r0_k, r0_k_rb_a, r0_k_rb_b, r0_k_sb_a, r0_k_sb_b;
+	(* keep = "true", dont_touch = "true" *) reg        r0_kin_q_lo, r0_kin_q_hi, r0_kin_rb_a, r0_kin_rb_b, r0_kin_sb_a, r0_kin_sb_b;
 	reg [31:0] r0_f;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			r0_k        <= 9'd0;
-			r0_k_rb     <= 9'd0;
-			r0_k_sb     <= 9'd0;
+			r0_k_rb_a   <= 9'd0;
+			r0_k_rb_b   <= 9'd0;
+			r0_k_sb_a   <= 9'd0;
+			r0_k_sb_b   <= 9'd0;
 			r0_kin_q_lo <= 1'b0;
 			r0_kin_q_hi <= 1'b0;
-			r0_kin_rb   <= 1'b0;
-			r0_kin_sb   <= 1'b0;
+			r0_kin_rb_a <= 1'b0;
+			r0_kin_rb_b <= 1'b0;
+			r0_kin_sb_a <= 1'b0;
+			r0_kin_sb_b <= 1'b0;
 			r0_f        <= 32'd0;
 		end else if (en) begin
 			r0_k        <= k_s0;
-			r0_k_rb     <= k_s0;
-			r0_k_sb     <= k_s0;
+			r0_k_rb_a   <= k_s0;
+			r0_k_rb_b   <= k_s0;
+			r0_k_sb_a   <= k_s0;
+			r0_k_sb_b   <= k_s0;
 			r0_kin_q_lo <= kin_s0;
 			r0_kin_q_hi <= kin_s0;
-			r0_kin_rb   <= kin_s0;
-			r0_kin_sb   <= kin_s0;
+			r0_kin_rb_a <= kin_s0;
+			r0_kin_rb_b <= kin_s0;
+			r0_kin_sb_a <= kin_s0;
+			r0_kin_sb_b <= kin_s0;
 			r0_f        <= f;
 		end
 	end
 
 	wire [8:0]  k        = (LAT >= 3) ? r0_k        : k_s0;
-	wire [8:0]  k_rb     = (LAT >= 3) ? r0_k_rb     : k_s0;
-	wire [8:0]  k_sb     = (LAT >= 3) ? r0_k_sb     : k_s0;
+	wire [8:0]  k_rb_a   = (LAT >= 3) ? r0_k_rb_a   : k_s0;
+	wire [8:0]  k_rb_b   = (LAT >= 3) ? r0_k_rb_b   : k_s0;
+	wire [8:0]  k_sb_a   = (LAT >= 3) ? r0_k_sb_a   : k_s0;
+	wire [8:0]  k_sb_b   = (LAT >= 3) ? r0_k_sb_b   : k_s0;
 	wire        kin_q_lo = (LAT >= 3) ? r0_kin_q_lo : kin_s0;
 	wire        kin_q_hi = (LAT >= 3) ? r0_kin_q_hi : kin_s0;
-	wire        kin_rb   = (LAT >= 3) ? r0_kin_rb   : kin_s0;
-	wire        kin_sb   = (LAT >= 3) ? r0_kin_sb   : kin_s0;
+	wire        kin_rb_a = (LAT >= 3) ? r0_kin_rb_a : kin_s0;
+	wire        kin_rb_b = (LAT >= 3) ? r0_kin_rb_b : kin_s0;
+	wire        kin_sb_a = (LAT >= 3) ? r0_kin_sb_a : kin_s0;
+	wire        kin_sb_b = (LAT >= 3) ? r0_kin_sb_b : kin_s0;
 	wire [31:0] f_s      = (LAT >= 3) ? r0_f        : f;
 
 	am_shift #(.W(24), .SW(5)) u_qs (.a({1'b1, f_s[22:0]}), .amt(k[4:0]), .left(1'b0), .arith(1'b0),
@@ -75,18 +87,105 @@ module atg_tu_layer #(
 	wire [11:0] q_lo = kin_q_lo ? qs[11:0]  : 12'd0;
 	wire [11:0] q_hi = kin_q_hi ? qs[23:12] : 12'd0;
 	wire [23:0] q = {q_hi, q_lo};
-	reg round_bit, sticky_bit;
-	integer b;
+	reg round_lo, round_hi;
 	always @(*) begin
-		round_bit = 1'b0;
-		sticky_bit = 1'b0;
-		for (b = 0; b < 24; b = b + 1) begin
-			if (kin_rb && b + 1 == {23'd0, k_rb})
-				round_bit = (b == 23 || f_s[b]);
-			if (kin_sb && b + 1 < {23'd0, k_sb} && (b == 23 || f_s[b]))
-				sticky_bit = 1'b1;
+		if (!kin_rb_a) begin
+			round_lo = 1'b0;
+		end else begin
+			case (k_rb_a[4:0])
+			5'd1:  round_lo = f_s[0];
+			5'd2:  round_lo = f_s[1];
+			5'd3:  round_lo = f_s[2];
+			5'd4:  round_lo = f_s[3];
+			5'd5:  round_lo = f_s[4];
+			5'd6:  round_lo = f_s[5];
+			5'd7:  round_lo = f_s[6];
+			5'd8:  round_lo = f_s[7];
+			5'd9:  round_lo = f_s[8];
+			5'd10: round_lo = f_s[9];
+			5'd11: round_lo = f_s[10];
+			5'd12: round_lo = f_s[11];
+			default: round_lo = 1'b0;
+			endcase
+		end
+		if (!kin_rb_b) begin
+			round_hi = 1'b0;
+		end else begin
+			case (k_rb_b[4:0])
+			5'd13: round_hi = f_s[12];
+			5'd14: round_hi = f_s[13];
+			5'd15: round_hi = f_s[14];
+			5'd16: round_hi = f_s[15];
+			5'd17: round_hi = f_s[16];
+			5'd18: round_hi = f_s[17];
+			5'd19: round_hi = f_s[18];
+			5'd20: round_hi = f_s[19];
+			5'd21: round_hi = f_s[20];
+			5'd22: round_hi = f_s[21];
+			5'd23: round_hi = f_s[22];
+			5'd24: round_hi = 1'b1;
+			default: round_hi = 1'b0;
+			endcase
 		end
 	end
+	wire round_bit = round_lo | round_hi;
+	wire unused_k_rb = &{1'b0, k_rb_a[8:5], k_rb_b[8:5]};
+
+	/* Kogge-Stone log-depth prefix-OR (depth 5 OR2 levels) + split mux for sticky_bit */
+	wire [22:0] st_p1, st_p2, st_p3, st_p4, st_pref;
+	genvar gst;
+	generate
+	for (gst = 0; gst < 23; gst = gst + 1) begin : g_stpref
+		assign st_p1[gst]   = (gst >= 1)  ? (f_s[gst]   | f_s[gst - 1])  : f_s[gst];
+		assign st_p2[gst]   = (gst >= 2)  ? (st_p1[gst] | st_p1[gst - 2]) : st_p1[gst];
+		assign st_p3[gst]   = (gst >= 4)  ? (st_p2[gst] | st_p2[gst - 4]) : st_p2[gst];
+		assign st_p4[gst]   = (gst >= 8)  ? (st_p3[gst] | st_p3[gst - 8]) : st_p3[gst];
+		assign st_pref[gst] = (gst >= 16) ? (st_p4[gst] | st_p4[gst - 16]) : st_p4[gst];
+	end
+	endgenerate
+
+	reg sticky_lo, sticky_hi;
+	always @(*) begin
+		if (!kin_sb_a) begin
+			sticky_lo = 1'b0;
+		end else begin
+			case (k_sb_a[4:0])
+			5'd2:  sticky_lo = st_pref[0];
+			5'd3:  sticky_lo = st_pref[1];
+			5'd4:  sticky_lo = st_pref[2];
+			5'd5:  sticky_lo = st_pref[3];
+			5'd6:  sticky_lo = st_pref[4];
+			5'd7:  sticky_lo = st_pref[5];
+			5'd8:  sticky_lo = st_pref[6];
+			5'd9:  sticky_lo = st_pref[7];
+			5'd10: sticky_lo = st_pref[8];
+			5'd11: sticky_lo = st_pref[9];
+			5'd12: sticky_lo = st_pref[10];
+			5'd13: sticky_lo = st_pref[11];
+			default: sticky_lo = 1'b0;
+			endcase
+		end
+		if (!kin_sb_b) begin
+			sticky_hi = 1'b0;
+		end else begin
+			case (k_sb_b[4:0])
+			5'd14: sticky_hi = st_pref[12];
+			5'd15: sticky_hi = st_pref[13];
+			5'd16: sticky_hi = st_pref[14];
+			5'd17: sticky_hi = st_pref[15];
+			5'd18: sticky_hi = st_pref[16];
+			5'd19: sticky_hi = st_pref[17];
+			5'd20: sticky_hi = st_pref[18];
+			5'd21: sticky_hi = st_pref[19];
+			5'd22: sticky_hi = st_pref[20];
+			5'd23: sticky_hi = st_pref[21];
+			5'd24: sticky_hi = st_pref[22];
+			default: sticky_hi = 1'b0;
+			endcase
+		end
+	end
+	wire sticky_bit = sticky_lo | sticky_hi;
+	wire unused_k_sb = &{1'b0, k_sb_a[8:5], k_sb_b[8:5]};
 
 	/* Pipeline register when LAT >= 1 */
 	reg [23:0] r_q;
@@ -158,31 +257,32 @@ module atg_tu_layer #(
 	am_sub #(.W(16)) u_cmp (.a(s2_tv[15:0]), .b(s2_cnt), .bi(1'b0), .d(cmp_d_unused), .bo(cmp_bo));
 	wire tv_ge_cnt = (s2_tv[24:16] != 9'd0) || !cmp_bo;
 
-	/* Stage 2 -> Stage 3 Pipeline Registers (when LAT >= 3) */
+	/* Stage 2 -> Stage 3 Pipeline Registers (when LAT >= 3, replicated select bits for fanout <= 8) */
 	(* max_fanout = 16 *) reg [15:0] r3_tv;
 	(* max_fanout = 16 *) reg [15:0] r3_c1;
-	(* max_fanout = 16 *) reg        r3_zero_neg;
-	(* max_fanout = 16 *) reg        r3_ovf;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r3_zero_neg;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r3_ovf;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			r3_tv       <= 16'd0;
 			r3_c1       <= 16'd0;
-			r3_zero_neg <= 1'b0;
-			r3_ovf      <= 1'b0;
+			r3_zero_neg <= 2'd0;
+			r3_ovf      <= 2'd0;
 		end else if (en) begin
 			r3_tv       <= s2_tv[15:0];
 			r3_c1       <= s2_c1;
-			r3_zero_neg <= s2_zero_neg;
-			r3_ovf      <= s2_k_ovf || tv_ge_cnt;
+			r3_zero_neg <= {2{s2_zero_neg}};
+			r3_ovf      <= {2{s2_k_ovf || tv_ge_cnt}};
 		end
 	end
 
-	wire [15:0] s3_tv       = (LAT >= 3) ? r3_tv       : s2_tv[15:0];
-	wire [15:0] s3_c1       = (LAT >= 3) ? r3_c1       : s2_c1;
-	wire        s3_zero_neg = (LAT >= 3) ? r3_zero_neg : s2_zero_neg;
-	wire        s3_ovf      = (LAT >= 3) ? r3_ovf      : (s2_k_ovf || tv_ge_cnt);
+	wire [15:0] s3_tv          = (LAT >= 3) ? r3_tv       : s2_tv[15:0];
+	wire [15:0] s3_c1          = (LAT >= 3) ? r3_c1       : s2_c1;
+	wire [1:0]  s3_zero_neg    = (LAT >= 3) ? r3_zero_neg : {2{s2_zero_neg}};
+	wire [1:0]  s3_ovf         = (LAT >= 3) ? r3_ovf      : {2{s2_k_ovf || tv_ge_cnt}};
 
-	assign l = s3_zero_neg ? 16'd0 : s3_ovf ? s3_c1 : s3_tv;
+	assign l[7:0]  = s3_zero_neg[0] ? 8'd0 : s3_ovf[0] ? s3_c1[7:0]  : s3_tv[7:0];
+	assign l[15:8] = s3_zero_neg[1] ? 8'd0 : s3_ovf[1] ? s3_c1[15:8] : s3_tv[15:8];
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en} : 1'b0;
 	wire unused_ok = &{1'b0, unused_lat0, cmp_d_unused};

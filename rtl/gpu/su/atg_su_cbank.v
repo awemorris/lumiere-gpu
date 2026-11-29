@@ -117,8 +117,33 @@ module atg_su_cbank #(
 		DRAIN = 4'd5, DRAIN2 = 4'd6, BEAT = 4'd7, DRAIN3 = 4'd8;
 
 	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_cb0, en_post_cb1, en_post_cb2, en_post_cb3, en_post_cb4, en_post_cb5;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			en_post_cb0 <= 16'd0;
+			en_post_cb1 <= 16'd0;
+			en_post_cb2 <= 16'd0;
+			en_post_cb3 <= 16'd0;
+			en_post_cb4 <= 16'd0;
+			en_post_cb5 <= 16'd0;
+		end else begin
+			en_post_cb0 <= 16'hFFFF;
+			en_post_cb1 <= 16'hFFFF;
+			en_post_cb2 <= 16'hFFFF;
+			en_post_cb3 <= 16'hFFFF;
+			en_post_cb4 <= 16'hFFFF;
+			en_post_cb5 <= 16'hFFFF;
+		end
+	end
 	reg [31:0] bank [0:CONST_WORDS-1];
 	(* max_fanout = 12 *) reg [3:0] st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_sh, st_sh2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_lwait_g, st_acc_r, lc_pend_r, lc_pend_s;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_idle_v, st_lwr_v, st_lwr_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [LB/8-1:0] st_lwait_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] cb_idle_res_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] st_idle_c, lc_pend_c;
+	(* keep = "true", equivalent_register_removal = "no" *) reg lc_pend_d;
 	reg req_valid_r;
 	(* max_fanout = 12 *) reg valid, lc_pend;
 	reg [31:0] s_region, s_addr, s_words;
@@ -127,6 +152,7 @@ module atg_su_cbank #(
 	reg nw_clamp_eq1_r;
 	/* Load. */
 	(* max_fanout = 12 *) reg [31:0] ladr;	/* byte address of the next word */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [32*WW-1:0] lwo_bits;
 	(* max_fanout = 12 *) reg [CW:0] wi, nw;	/* next word, words */
 	reg [CW:0] wi_rem;
 	reg wi_last_r, wi_lt32_r;
@@ -142,20 +168,31 @@ module atg_su_cbank #(
 	reg rlast;
 	(* dont_touch = "true" *) reg [SBE_W:0] rsbe;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [LW-1:0] li, pli, pli_d, pli_d2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_ra0, li_ra1, li_ra2, li_ra3;
 	(* shreg_extract = "no", max_fanout = 12 *) reg pval, pval_d, pval_d2;
 	(* dont_touch = "true" *) reg [CW-1:0] ra_r;
 	reg [31:0] q;
 	(* dont_touch = "true" *) reg [31:0] q_pipe;
 	wire [95:0] crq;
 	reg b_we_r, cw_we_r, st_idle_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] b_we_b;
 	(* dont_touch = "true" *) reg [CW-1:0] b_wa_r;
 	reg [4:0] cw_wa_r;
 	reg [31:0] b_wd_r;
 
 	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK;
+	wire mine_r0 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && en_post_cb1[8];
+	wire mine_r1 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && en_post_cb1[9];
 	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
 	wire [WW-1:0] lwo = ladr[2 +: WW];
-	wire [31:0] lword = lbuf[lwo*32 +: 32];
+	wire [31:0] lword;
+	genvar glwb;
+	generate
+		for (glwb = 0; glwb < 32; glwb = glwb + 1) begin : g_lword_bit
+			wire [WW-1:0] lwo_s = lwo_bits[glwb*WW +: WW];
+			assign lword[glwb] = lbuf[{lwo_s, glwb[4:0]}];
+		end
+	endgenerate
 	assign x_ready = st_idle_r && !lc_pend && !lc_kick && !b_we_r;
 
 	wire sc_on_raw, sc_on_busy, sc_on;
@@ -196,6 +233,14 @@ module atg_su_cbank #(
 	wire [4:0] cw_wa_next = scrub_ctl ? 5'd0 : sc_on ? sc_a_next[4:0] : wi[4:0];
 	wire valid_next = inv ? 1'b0 :
 		(st == IDLE && lc_pend && s_region_z_r && s_words_nz_r) ? 1'b1 : valid;
+	wire [3:0] valid_next_g;
+	genvar gvng;
+	generate
+		for (gvng = 0; gvng < 4; gvng = gvng + 1) begin : g_vn_g
+			assign valid_next_g[gvng] = !inv &&
+				(((st == IDLE) && lc_pend && s_region_z_r && s_words_nz_r && en_post_cb4[12 + gvng]) ? 1'b1 : valid);
+		end
+	endgenerate
 
 	/* Sliced distributed RAM cw (8 x 4-bit slices) so each address/WE net drives <= 12 RAM primitives */
 	wire [14:0] cr_idx_g [0:3];
@@ -312,61 +357,38 @@ module atg_su_cbank #(
 	generate
 	for (gcl = 0; gcl < NPHYS; gcl = gcl + 1) begin : g_cb_res
 		(* shreg_extract = "no" *) reg [CW-1:0] ridx_l;
-		wire ridx_we_l;
-`ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rxwe (.I0((st == IDLE) && !lc_pend && mine), .O(ridx_we_l));
-`elsif SYNTH_KINTEX_ULTRASCALE
-		assign ridx_we_l = (st == IDLE) && !lc_pend && mine;
-`else
-		assign ridx_we_l = (st == IDLE) && !lc_pend && mine;
-`endif
+		wire ridx_we_l = st_idle_c[gcl] && !lc_pend_c[gcl] && ((gcl < 4) ? mine_r0 : mine_r1);
 		always @(posedge clk)
 			if (ridx_we_l)
 				ridx_l <= xidx[gcl*CW +: CW];
 		assign ridx[gcl*CW +: CW] = ridx_l;
-		for (gch = 0; gch < 2; gch = gch + 1) begin : g_cb_res_h
-			(* shreg_extract = "no", dont_touch = "true" *) reg [15:0] res_h;
-			(* dont_touch = "true" *) reg valid_res_h;
-			wire res_clr_h, res_we_h;
-`ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rclr (.I0(res_clr_lane[gcl]),                     .O(res_clr_h));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwe  (.I0(pval_d2 && (pli_d2 == gcl[LW-1:0])), .O(res_we_h));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign res_clr_h = res_clr_lane[gcl];
-			assign res_we_h = pval_d2 && (pli_d2 == gcl[LW-1:0]);
-`else
-			assign res_clr_h = res_clr_lane[gcl];
-			assign res_we_h  = pval_d2 && (pli_d2 == gcl[LW-1:0]);
-`endif
+		for (gch = 0; gch < 4; gch = gch + 1) begin : g_cb_res_b
+			(* shreg_extract = "no", dont_touch = "true" *) reg [7:0] res_b;
+			(* dont_touch = "true" *) reg valid_res_b;
+			wire res_clr_b = cb_idle_res_r[gcl*4 + gch];
+			wire res_we_b  = pval_d2 && (pli_d2 == gcl[LW-1:0]) && en_post_cb4[gch];
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p)
-					valid_res_h <= 1'b0;
+					valid_res_b <= 1'b0;
 				else
-					valid_res_h <= valid_next;
+					valid_res_b <= valid_next_g[gcl / 2];
 			end
 			always @(posedge clk) begin
-				if (res_clr_h)
-					res_h <= 16'd0;
-				else if (res_we_h)
-					res_h <= valid_res_h ? q_pipe[gch*16 +: 16] : 16'd0;
+				if (res_clr_b)
+					res_b <= 8'd0;
+				else if (res_we_b)
+					res_b <= valid_res_b ? q_pipe[gch*8 +: 8] : 8'd0;
 			end
-			assign res[gcl*32 + gch*16 +: 16] = res_h;
+			assign res[gcl*32 + gch*8 +: 8] = res_b;
 		end
 	end
-	for (gcl = 0; gcl < LB / 16; gcl = gcl + 1) begin : g_cb_lbuf
-		(* shreg_extract = "no", dont_touch = "true" *) reg [15:0] lbuf_s;
-		wire lbuf_we_s;
-`ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lbwe (.I0((gcl < 8) ? lbuf_we_h0 : lbuf_we_h1), .O(lbuf_we_s));
-`elsif SYNTH_KINTEX_ULTRASCALE
-		assign lbuf_we_s = (gcl < 8) ? lbuf_we_h0 : lbuf_we_h1;
-`else
-		assign lbuf_we_s = (gcl < 8) ? lbuf_we_h0 : lbuf_we_h1;
-`endif
+	for (gcl = 0; gcl < LB / 8; gcl = gcl + 1) begin : g_cb_lbuf
+		(* shreg_extract = "no", dont_touch = "true" *) reg [7:0] lbuf_b;
+		wire lbuf_we_b = st_lwait_rep[gcl];
 		always @(posedge clk)
-			if (lbuf_we_s)
-				lbuf_s <= rsp_rdata[gcl*16 +: 16];
-		assign lbuf[gcl*16 +: 16] = lbuf_s;
+			if (lbuf_we_b)
+				lbuf_b <= rsp_rdata[gcl*8 +: 8];
+		assign lbuf[gcl*8 +: 8] = lbuf_b;
 	end
 	for (gcl = 0; gcl < 6; gcl = gcl + 1) begin : g_cb_crq
 		(* shreg_extract = "no", dont_touch = "true" *) reg [15:0] crq_s;
@@ -443,21 +465,81 @@ module atg_su_cbank #(
 	assign s_wrd_we_lo0 = st_we && (st_idx == GHCI_S_LC_WORDS);
 	assign s_wrd_we_lo1 = st_we && (st_idx == GHCI_S_LC_WORDS);
 	assign s_wrd_we_hi  = st_we && (st_idx == GHCI_S_LC_WORDS);
-	assign ladr_we_b    = {4{(st == IDLE && lc_pend) || (st == LWR)}};
+	assign ladr_we_b    = {
+		((st_idle_v[3] && lc_pend_r[3]) || st_lwr_v[3]) && en_post_cb2[7],
+		((st_idle_v[2] && lc_pend_r[2]) || st_lwr_v[2]) && en_post_cb2[6],
+		((st_idle_v[1] && lc_pend_r[1]) || st_lwr_v[1]) && en_post_cb2[5],
+		((st_idle_v[0] && lc_pend_r[0]) || st_lwr_v[0]) && en_post_cb2[4]
+	};
 `endif
-	wire [31:0] ladr_mux = (st == IDLE) ? {s_addr[31:2], 2'b00} : ladr_next;
+	wire [31:0] ladr_mux_r = {
+		st_idle_v[3] ? s_addr[31:24] : ladr_next[31:24],
+		st_idle_v[2] ? s_addr[23:16] : ladr_next[23:16],
+		st_idle_v[1] ? s_addr[15:8]  : ladr_next[15:8],
+		st_idle_v[0] ? {s_addr[7:2], 2'b00} : ladr_next[7:0]
+	};
+	wire [WW-1:0] ladr_mux_w0 = st_idle_v[4] ? s_addr[2 +: WW] : ladr_next[2 +: WW];
+	wire [WW-1:0] ladr_mux_w1 = st_idle_v[5] ? s_addr[2 +: WW] : ladr_next[2 +: WW];
+	wire [WW-1:0] ladr_mux_w2 = st_idle_v[6] ? s_addr[2 +: WW] : ladr_next[2 +: WW];
+	wire [7:0] ladr_we_w;
+	genvar glwe;
+	generate
+		for (glwe = 0; glwe < 8; glwe = glwe + 1) begin : g_lwe_w
+			if (glwe < 3) begin : g_lw0
+				assign ladr_we_w[glwe] = ((st_idle_v[4] && lc_pend_d) || st_lwr_v[4]) && en_post_cb0[8 + glwe];
+			end else if (glwe < 6) begin : g_lw1
+				assign ladr_we_w[glwe] = ((st_idle_v[5] && lc_pend_d) || st_lwr_v[5]) && en_post_cb0[8 + glwe];
+			end else begin : g_lw2
+				assign ladr_we_w[glwe] = ((st_idle_v[6] && lc_pend_d) || st_lwr_v[6]) && en_post_cb0[8 + glwe];
+			end
+		end
+	endgenerate
 
+	integer klw, klw_b;
 	always @(posedge clk) begin
-		if (ladr_we_b[0]) ladr[7:0]   <= ladr_mux[7:0];
-		if (ladr_we_b[1]) ladr[15:8]  <= ladr_mux[15:8];
-		if (ladr_we_b[2]) ladr[23:16] <= ladr_mux[23:16];
-		if (ladr_we_b[3]) ladr[31:24] <= ladr_mux[31:24];
+		if (ladr_we_b[0]) ladr[7:0]   <= ladr_mux_r[7:0];
+		if (ladr_we_b[1]) ladr[15:8]  <= ladr_mux_r[15:8];
+		if (ladr_we_b[2]) ladr[23:16] <= ladr_mux_r[23:16];
+		if (ladr_we_b[3]) ladr[31:24] <= ladr_mux_r[31:24];
+		for (klw = 0; klw < 8; klw = klw + 1) begin
+			if (ladr_we_w[klw]) begin
+				for (klw_b = 0; klw_b < 4; klw_b = klw_b + 1)
+					lwo_bits[(klw*4 + klw_b)*WW +: WW] <= (klw < 3) ? ladr_mux_w0 : (klw < 6) ? ladr_mux_w1 : ladr_mux_w2;
+			end
+		end
 	end
 
+	wire [NPHYS-1:0] cb_take_ln, cb_beat_ln;
+	genvar gctb;
+	generate
+		for (gctb = 0; gctb < NPHYS; gctb = gctb + 1) begin : g_cb_tk_ln
+			assign cb_take_ln[gctb] = st_idle_c[gctb] && !lc_pend_c[gctb] && mine && en_post_cb3[gctb];
+			assign cb_beat_ln[gctb] = (st == BEAT) && l_ready && en_post_cb3[8 + gctb];
+		end
+	endgenerate
+	wire cb_mine_idle = st_idle_v[7] && !lc_pend_d && mine;
+	wire cb_mine_ce0 = cb_mine_idle && en_post_cb1[10];
+	wire cb_mine_ce1 = cb_mine_idle && en_post_cb1[11];
+	wire cb_mine_ce2 = cb_mine_idle && en_post_cb1[12];
+	integer kcb;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			st <= IDLE;
+			st_sh <= IDLE;
+			st_sh2 <= IDLE;
 			st_idle_r <= 1'b1;
+			st_idle_v <= 8'hFF;
+			st_lwr_v  <= 8'd0;
+			st_lwr_r  <= 8'd0;
+			st_acc_r  <= 4'd0;
+			st_idle_c <= {NPHYS{1'b1}};
+			lc_pend_c <= {NPHYS{1'b0}};
+			lc_pend_d <= 1'b0;
+			lc_pend_r <= 4'd0;
+			lc_pend_s <= 4'd0;
+			st_lwait_g <= 4'd0;
+			st_lwait_rep <= {(LB/8){1'b0}};
+			cb_idle_res_r <= {(NPHYS*4){1'b1}};
 			req_valid_r <= 1'b0;
 			valid <= 1'b0;
 			lc_pend <= 1'b0;
@@ -472,6 +554,10 @@ module atg_su_cbank #(
 			pval_d <= 1'b0;
 			pval_d2 <= 1'b0;
 			li <= {LW{1'b0}};
+			li_ra0 <= {LW{1'b0}};
+			li_ra1 <= {LW{1'b0}};
+			li_ra2 <= {LW{1'b0}};
+			li_ra3 <= {LW{1'b0}};
 			pli <= {LW{1'b0}};
 			pli_d <= {LW{1'b0}};
 			pli_d2 <= {LW{1'b0}};
@@ -489,6 +575,14 @@ module atg_su_cbank #(
 			rlast <= 1'b0;
 			rsbe <= {(SBE_W+1){1'b0}};
 		end else begin
+			for (kcb = 0; kcb < NPHYS; kcb = kcb + 1) begin
+				if (cb_take_ln[kcb])
+					cb_idle_res_r[kcb*4 +: 4] <= 4'd0;
+				else if (cb_beat_ln[kcb])
+					cb_idle_res_r[kcb*4 +: 4] <= 4'hF;
+			end
+			for (kcb = 0; kcb < LB / 8; kcb = kcb + 1)
+				st_lwait_rep[kcb] <= st_lwait_g[kcb / 8];
 			if (s_reg_we_lo) s_region[15:0]  <= st_wdata[15:0];
 			if (s_reg_we_hi) s_region[31:16] <= st_wdata[31:16];
 			if (s_adr_we_lo)  s_addr[15:0]    <= st_wdata[15:0];
@@ -501,22 +595,166 @@ module atg_su_cbank #(
 			s_words_nz_r   <= (s_words != 32'd0);
 			nw_clamp_r     <= nw_clamp;
 			nw_clamp_eq1_r <= (nw_clamp == {{CW{1'b0}}, 1'b1});
-			if (lc_kick)
-				lc_pend <= 1'b1;
+			if (lc_kick) begin
+				lc_pend   <= 1'b1;
+				lc_pend_d <= 1'b1;
+			end
+			if (lc_kick && en_post_cb5[2])
+				lc_pend_r <= 4'hF;
+			if (lc_kick && en_post_cb5[3])
+				lc_pend_s <= 4'hF;
+			if (lc_kick && en_post_cb5[4])
+				lc_pend_c <= {NPHYS{1'b1}};
+			if (cb_mine_ce0) lanes <= x_mask[NPHYS-1:0];
+			if (cb_mine_ce1) rrd <= x_uop[ATG_UOP_RD +: 7];
+			if (cb_mine_ce2) begin
+				rwarp <= x_warp;
+				rwarp_ws <= x_warp;
+				rgrp <= x_grp;
+				rlast <= x_last;
+				rsbe <= x_sbe;
+			end
 			pval <= 1'b0;
 			pval_d <= pval;
 			pval_d2 <= pval_d;
 			pli_d <= pli;
 			pli_d2 <= pli_d;
+			if (st_idle_v[7] && lc_pend_s[0])
+				wi <= {(CW+1){1'b0}};
+			else if (st_lwr_r[0])
+				wi <= wi_next;
+			if (st_idle_v[7] && lc_pend_s[1])
+				wi_rem[6:0] <= nw_clamp_r[6:0];
+			else if (st_lwr_r[1])
+				wi_rem[6:0] <= wi_rem_next[6:0];
+			if (st_idle_v[7] && lc_pend_s[2]) begin
+				wi_rem[CW:7] <= nw_clamp_r[CW:7];
+				wi_last_r    <= nw_clamp_eq1_r;
+			end else if (st_lwr_r[4]) begin
+				wi_rem[CW:7] <= wi_rem_next[CW:7];
+				wi_last_r    <= (wi_rem == {{(CW-1){1'b0}}, 2'd2});
+			end
+			if (st_idle_v[7] && lc_pend_s[3])
+				wi_lt32_r <= 1'b1;
+			else if (st_lwr_r[5])
+				wi_lt32_r <= (wi[CW:5] == {(CW-4){1'b0}}) && (wi[4:0] != 5'h1F);
+			if (st_idle_v[7] && !lc_pend_r[2] && mine) begin
+				li     <= {LW{1'b0}};
+				li_ra0 <= {LW{1'b0}};
+				li_ra1 <= {LW{1'b0}};
+			end else if (st_acc_r[0]) begin
+				li     <= li_next;
+				li_ra0 <= li_next;
+				li_ra1 <= li_next;
+			end
+			if (st_idle_v[7] && !lc_pend_r[3] && mine) begin
+				li_ra2 <= {LW{1'b0}};
+				li_ra3 <= {LW{1'b0}};
+			end else if (st_acc_r[1]) begin
+				li_ra2 <= li_next;
+				li_ra3 <= li_next;
+			end
+			case (st_sh)
+			IDLE:
+				if (lc_pend_r[0]) begin
+					lc_pend_d <= lc_kick && en_post_cb5[2];
+					lc_pend_r <= {4{lc_kick && en_post_cb5[2]}};
+					lc_pend_s <= {4{lc_kick && en_post_cb5[3]}};
+					if (s_region_z_r && s_words_nz_r) begin
+						st_sh <= LREQ;
+						st_idle_v <= 8'd0;
+					end
+				end else if (mine) begin
+					st_sh <= x_mask[NPHYS-1:0] == {NPHYS{1'b0}} ? BEAT : ACCESS;
+					st_idle_v <= 8'd0;
+				end
+			LREQ: if (req_ready) begin
+				st_sh <= LWAIT;
+				st_lwait_g <= 4'hF;
+			end
+			LWAIT: if (rsp_valid) begin
+				st_sh <= rsp_error ? IDLE : LWR;
+				st_lwait_g <= 4'd0;
+				st_lwr_v <= {8{!rsp_error}};
+				st_idle_v <= {8{rsp_error}};
+			end
+			LWR: begin
+				if (wi_last_r) begin
+					st_sh <= IDLE;
+					st_lwr_v <= 8'd0;
+					st_idle_v <= 8'hFF;
+				end else if (&lwo) begin
+					st_sh <= LREQ;
+					st_lwr_v <= 8'd0;
+				end
+			end
+			ACCESS: if ({{(32-LW){1'b0}}, li} == NPHYS - 1)
+				st_sh <= DRAIN;
+			DRAIN: st_sh <= DRAIN2;
+			DRAIN2: st_sh <= DRAIN3;
+			DRAIN3: st_sh <= BEAT;
+			BEAT: if (l_ready) begin
+				st_sh <= IDLE;
+				st_idle_v <= 8'hFF;
+			end
+			default: begin
+				st_sh <= IDLE;
+				st_lwr_v <= 8'd0;
+				st_idle_v <= 8'hFF;
+			end
+			endcase
+			case (st_sh2)
+			IDLE:
+				if (lc_pend_r[1]) begin
+					lc_pend_c <= {NPHYS{lc_kick && en_post_cb5[4]}};
+					if (s_region_z_r && s_words_nz_r) begin
+						st_sh2 <= LREQ;
+						st_idle_c <= {NPHYS{1'b0}};
+					end
+				end else if (mine) begin
+					st_sh2 <= x_mask[NPHYS-1:0] == {NPHYS{1'b0}} ? BEAT : ACCESS;
+					st_acc_r  <= {4{(x_mask[NPHYS-1:0] != {NPHYS{1'b0}})}};
+					st_idle_c <= {NPHYS{1'b0}};
+				end
+			LREQ: if (req_ready) st_sh2 <= LWAIT;
+			LWAIT: if (rsp_valid) begin
+				st_sh2 <= rsp_error ? IDLE : LWR;
+				st_lwr_r <= {8{!rsp_error}};
+				st_idle_c <= {NPHYS{rsp_error}};
+			end
+			LWR: begin
+				if (wi_last_r) begin
+					st_sh2 <= IDLE;
+					st_lwr_r <= 8'd0;
+					st_idle_c <= {NPHYS{1'b1}};
+				end else if (&lwo) begin
+					st_sh2 <= LREQ;
+					st_lwr_r <= 8'd0;
+				end
+			end
+			ACCESS: if ({{(32-LW){1'b0}}, li} == NPHYS - 1) begin
+				st_sh2 <= DRAIN;
+				st_acc_r <= 4'd0;
+			end
+			DRAIN: st_sh2 <= DRAIN2;
+			DRAIN2: st_sh2 <= DRAIN3;
+			DRAIN3: st_sh2 <= BEAT;
+			BEAT: if (l_ready) begin
+				st_sh2 <= IDLE;
+				st_idle_c <= {NPHYS{1'b1}};
+			end
+			default: begin
+				st_sh2 <= IDLE;
+				st_acc_r <= 4'd0;
+				st_lwr_r <= 8'd0;
+				st_idle_c <= {NPHYS{1'b1}};
+			end
+			endcase
 			case (st)
 			IDLE:
 				if (lc_pend) begin
-					lc_pend <= lc_kick;
-					wi <= {(CW+1){1'b0}};
+					lc_pend   <= lc_kick && en_post_cb5[5];
 					nw <= nw_clamp_r;
-					wi_rem <= nw_clamp_r;
-					wi_last_r <= nw_clamp_eq1_r;
-					wi_lt32_r <= 1'b1;
 					if (s_region_z_r && s_words_nz_r) begin
 						valid <= 1'b1;
 						st <= LREQ;
@@ -524,14 +762,6 @@ module atg_su_cbank #(
 						req_valid_r <= 1'b1;
 					end
 				end else if (mine) begin
-					lanes <= x_mask[NPHYS-1:0];
-					rrd <= x_uop[ATG_UOP_RD +: 7];
-					rwarp <= x_warp;
-					rwarp_ws <= x_warp;
-					rgrp <= x_grp;
-					rlast <= x_last;
-					rsbe <= x_sbe;
-					li <= {LW{1'b0}};
 					st <= x_mask[NPHYS-1:0] == {NPHYS{1'b0}} ? BEAT : ACCESS;
 					st_idle_r <= 1'b0;
 				end
@@ -544,10 +774,6 @@ module atg_su_cbank #(
 				st_idle_r <= rsp_error;
 			end
 			LWR: begin
-				wi <= wi_next;
-				wi_rem <= wi_rem_next;
-				wi_last_r <= (wi_rem == {{(CW-1){1'b0}}, 2'd2});
-				wi_lt32_r <= (wi[CW:5] == {(CW-4){1'b0}}) && (wi[4:0] != 5'h1F);
 				if (wi_last_r) begin
 					st <= IDLE;
 					st_idle_r <= 1'b1;
@@ -559,8 +785,8 @@ module atg_su_cbank #(
 			ACCESS: begin
 				pval <= lanes[li];
 				pli <= li;
-				li <= li_next;
-				ra_r <= ridx[li*CW +: CW];
+				ra_r <= {ridx[{li_ra3, 3'd6} +: (CW-6)], ridx[{li_ra2, 3'd4} +: 2],
+				         ridx[{li_ra1, 3'd2} +: 2],      ridx[{li_ra0, 3'd0} +: 2]};
 				if ({{(32-LW){1'b0}}, li} == NPHYS - 1)
 					st <= DRAIN;
 			end
@@ -581,7 +807,7 @@ module atg_su_cbank #(
 		end
 	end
 
-	wire b_wd_we_raw = (st == LWR);
+	wire b_wd_we_raw = st_lwr_v[7];
 	wire [3:0] b_wd_we_b;
 	wire [3:0] b_wd_zero_b;
 	genvar gbw;
@@ -591,11 +817,11 @@ module atg_su_cbank #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_bwd_we (.O(b_wd_we_b[gbw]), .I0(b_wd_we_raw));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_bwd_z  (.O(b_wd_zero_b[gbw]), .I0(scrub_wd || sc_on));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign b_wd_we_b[gbw] = b_wd_we_raw;
-			assign b_wd_zero_b[gbw] = scrub_wd || sc_on;
+			assign b_wd_we_b[gbw] = b_wd_we_raw && en_post_cb0[gbw];
+			assign b_wd_zero_b[gbw] = (scrub_wd || sc_on) && en_post_cb1[gbw];
 `else
-			assign b_wd_we_b[gbw] = b_wd_we_raw;
-			assign b_wd_zero_b[gbw] = scrub_wd || sc_on;
+			assign b_wd_we_b[gbw] = b_wd_we_raw && en_post_cb0[gbw];
+			assign b_wd_zero_b[gbw] = (scrub_wd || sc_on) && en_post_cb1[gbw];
 `endif
 		end
 	endgenerate
@@ -626,36 +852,52 @@ module atg_su_cbank #(
 		end
 	end
 
+	wire sc_on_b  = sc_on && en_post_cb5[0];
+	wire sc_on_cw = sc_on && en_post_cb5[1];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			b_we_r  <= 1'b0;
+			b_we_b  <= 4'd0;
 			cw_we_r <= 1'b0;
 			b_wa_r  <= {CW{1'b0}};
 			cw_wa_r <= 5'd0;
-		end else if (scrub_ctl) begin
-			b_we_r  <= 1'b1;
-			cw_we_r <= 1'b1;
-			b_wa_r  <= {CW{1'b0}};
-			cw_wa_r <= 5'd0;
-		end else if (sc_on) begin
-			b_we_r  <= !sc_done;
-			cw_we_r <= !sc_done && ({{(32-CW){1'b0}}, sc_a_next} < 32);
-			b_wa_r  <= sc_a_next;
-			cw_wa_r <= sc_a_next[4:0];
-		end else if (st == LWR) begin
-			b_we_r  <= 1'b1;
-			cw_we_r <= wi < 32;
-			b_wa_r  <= wi[CW-1:0];
-			cw_wa_r <= wi[4:0];
 		end else begin
-			b_we_r  <= 1'b0;
-			cw_we_r <= 1'b0;
+			if (scrub_ctl) begin
+				b_we_r <= 1'b1;
+				b_we_b <= 4'hF;
+				b_wa_r <= {CW{1'b0}};
+			end else if (sc_on_b) begin
+				b_we_r <= !sc_done;
+				b_we_b <= {4{!sc_done}};
+				b_wa_r <= sc_a_next;
+			end else if (st_lwr_r[2]) begin
+				b_we_r <= 1'b1;
+				b_we_b <= 4'hF;
+				b_wa_r <= wi[CW-1:0];
+			end else begin
+				b_we_r <= 1'b0;
+				b_we_b <= 4'd0;
+			end
+			if (scrub_ctl) begin
+				cw_we_r <= 1'b1;
+				cw_wa_r <= 5'd0;
+			end else if (sc_on_cw) begin
+				cw_we_r <= !sc_done && ({{(32-CW){1'b0}}, sc_a_next} < 32);
+				cw_wa_r <= sc_a_next[4:0];
+			end else if (st_lwr_r[3]) begin
+				cw_we_r <= wi < 32;
+				cw_wa_r <= wi[4:0];
+			end else begin
+				cw_we_r <= 1'b0;
+			end
 		end
 	end
 
 	always @(posedge clk) begin
-		if (b_we_r)
-			bank[b_wa_r] <= b_wd_r;
+		if (b_we_b[0]) bank[b_wa_r][7:0]   <= b_wd_r[7:0];
+		if (b_we_b[1]) bank[b_wa_r][15:8]  <= b_wd_r[15:8];
+		if (b_we_b[2]) bank[b_wa_r][23:16] <= b_wd_r[23:16];
+		if (b_we_b[3]) bank[b_wa_r][31:24] <= b_wd_r[31:24];
 	end
 
 	/* The bank's registered read + dedicated fabric output register (Rule 4). */

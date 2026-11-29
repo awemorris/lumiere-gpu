@@ -44,9 +44,13 @@ module atg_tu_lod #(
 
 	wire rst_inv = !rst_n;
 
-	/* Delay cs, ct, w0, h0, d0 for LAT >= 4 to match u_fx pipeline (reset-free datapath) */
+	/* Delay cs, ct, w0, h0, d0, cube, ax for LAT >= 4 to match u_fx pipeline (reset-free datapath) */
 	(* extract_reset = "no" *) reg [80:0] r_cs, r_ct, r2_cs, r2_ct;
 	(* extract_reset = "no" *) reg [15:0] r_w0_in, r_h0_in, r_d0_in, r2_w0_in, r2_h0_in, r2_d0_in;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_cube_fa, r2_cube_fa;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_ax0_fa, r2_ax0_fa;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_ax_n, r2_ax_n;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_cube_n, r2_cube_n;
 	always @(posedge clk) begin
 		if (en) begin
 			r_cs     <= cs;
@@ -54,11 +58,19 @@ module atg_tu_lod #(
 			r_w0_in  <= w0;
 			r_h0_in  <= h0;
 			r_d0_in  <= d0;
-			r2_cs    <= r_cs;
-			r2_ct    <= r_ct;
-			r2_w0_in <= r_w0_in;
-			r2_h0_in <= r_h0_in;
-			r2_d0_in <= r_d0_in;
+			r_cube_fa <= {12{cube && !ax[1]}};
+			r_ax0_fa  <= {12{ax[0]}};
+			r_ax_n    <= {4{ax[1]}};
+			r_cube_n  <= {2{ax[0] && !cube}};
+			r2_cs     <= r_cs;
+			r2_ct     <= r_ct;
+			r2_w0_in  <= r_w0_in;
+			r2_h0_in  <= r_h0_in;
+			r2_d0_in  <= r_d0_in;
+			r2_cube_fa <= r_cube_fa;
+			r2_ax0_fa  <= r_ax0_fa;
+			r2_ax_n    <= r_ax_n;
+			r2_cube_n  <= r_cube_n;
 		end
 	end
 
@@ -67,6 +79,10 @@ module atg_tu_lod #(
 	wire [15:0] w0_in = (LAT >= 5) ? r2_w0_in : (LAT >= 4) ? r_w0_in : w0;
 	wire [15:0] h0_in = (LAT >= 5) ? r2_h0_in : (LAT >= 4) ? r_h0_in : h0;
 	wire [15:0] d0_in = (LAT >= 5) ? r2_d0_in : (LAT >= 4) ? r_d0_in : d0;
+	wire [11:0] cube_fa_in = (LAT >= 5) ? r2_cube_fa : (LAT >= 4) ? r_cube_fa : {12{cube && !ax[1]}};
+	wire [11:0] ax0_fa_in  = (LAT >= 5) ? r2_ax0_fa  : (LAT >= 4) ? r_ax0_fa  : {12{ax[0]}};
+	wire [3:0]  ax_n_in    = (LAT >= 5) ? r2_ax_n    : (LAT >= 4) ? r_ax_n    : {4{ax[1]}};
+	wire [1:0]  cube_n_in  = (LAT >= 5) ? r2_cube_n  : (LAT >= 4) ? r_cube_n  : {2{ax[0] && !cube}};
 
 	/* The axis' fixed-point lane values: floor(x × 2^16), or the cube's
 	 * >> 8, and its size. */
@@ -77,8 +93,8 @@ module atg_tu_lod #(
 		wire [31:0] fx;
 		wire [3:0] ax1_in_s  = {4{ax[1]}};
 		wire [3:0] ax0_in_s  = {4{ax[0]}};
-		wire [3:0] cube_fa_s = {4{cube && !ax[1]}};
-		wire [3:0] ax0_fa_s  = {4{ax[0]}};
+		wire [3:0] cube_fa_s = cube_fa_in[gi*4 +: 4];
+		wire [3:0] ax0_fa_s  = ax0_fa_in[gi*4 +: 4];
 		wire [31:0] f_in = {
 			ax1_in_s[3] ? w[gi*32 + 24 +: 8] : ax0_in_s[3] ? v[gi*32 + 24 +: 8] : u[gi*32 + 24 +: 8],
 			ax1_in_s[2] ? w[gi*32 + 16 +: 8] : ax0_in_s[2] ? v[gi*32 + 16 +: 8] : u[gi*32 + 16 +: 8],
@@ -110,7 +126,10 @@ module atg_tu_lod #(
 		assign fa_comb[gi*32 + 24 +: 8] = cube_fa_s[3] ? (ax0_fa_s[3] ? ct_ext[31:24] : cs_ext[31:24]) : fx[31:24];
 	end
 	endgenerate
-	wire [15:0] n_comb = ax[1] ? d0_in : ax[0] && !cube ? h0_in : w0_in;
+	wire [15:0] n_comb = {
+		ax_n_in[3] ? d0_in[15:8] : cube_n_in[1] ? h0_in[15:8] : w0_in[15:8],
+		ax_n_in[0] ? d0_in[7:0]  : cube_n_in[0] ? h0_in[7:0]  : w0_in[7:0]
+	};
 	wire [3:0] n_nib_nz;
 	wire [1:0] n_nib_hi [0:3];
 	genvar gnn;
@@ -129,14 +148,16 @@ module atg_tu_lod #(
 	/* --- Stage 0A -> Stage 0B Pipeline Registers (LAT >= 2) --- */
 	(* extract_reset = "no" *) reg [95:0] r_fa;
 	(* extract_reset = "no" *) reg [15:0] r_n0;
-	(* extract_reset = "no" *) reg [3:0]  r_p_n;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_p_n [0:9];
 	reg        r_is3d0;
 
+	integer j_l;
 	always @(posedge clk) begin
 		if (en) begin
 			r_fa  <= fa_comb;
 			r_n0  <= n_comb;
-			r_p_n <= p_n_comb;
+			for (j_l = 0; j_l < 10; j_l = j_l + 1)
+				r_p_n[j_l] <= p_n_comb;
 		end
 	end
 	always @(posedge clk or posedge rst_inv) begin
@@ -146,10 +167,19 @@ module atg_tu_lod #(
 			r_is3d0 <= is3d;
 	end
 
-	wire [95:0] fa       = (LAT >= 2) ? r_fa    : fa_comb;
-	wire [15:0] n        = (LAT >= 2) ? r_n0    : n_comb;
-	wire [3:0]  p_n      = (LAT >= 2) ? r_p_n   : p_n_comb;
-	wire        is3d_s0b = (LAT >= 2) ? r_is3d0 : is3d;
+	wire [95:0] fa       = (LAT >= 2) ? r_fa     : fa_comb;
+	wire [15:0] n        = (LAT >= 2) ? r_n0     : n_comb;
+	wire [3:0]  p_n_0_lo = (LAT >= 2) ? r_p_n[0] : p_n_comb;
+	wire [3:0]  p_n_0_hi = (LAT >= 2) ? r_p_n[1] : p_n_comb;
+	wire [3:0]  p_n_1_lo = (LAT >= 2) ? r_p_n[2] : p_n_comb;
+	wire [3:0]  p_n_1_hi = (LAT >= 2) ? r_p_n[3] : p_n_comb;
+	wire [3:0]  p_n_2_lo = (LAT >= 2) ? r_p_n[4] : p_n_comb;
+	wire [3:0]  p_n_2_hi = (LAT >= 2) ? r_p_n[5] : p_n_comb;
+	wire [3:0]  p_n_3_lo = (LAT >= 2) ? r_p_n[6] : p_n_comb;
+	wire [3:0]  p_n_3_hi = (LAT >= 2) ? r_p_n[7] : p_n_comb;
+	wire [3:0]  p_n_c_lo = (LAT >= 2) ? r_p_n[8] : p_n_comb;
+	wire [3:0]  p_n_c_hi = (LAT >= 2) ? r_p_n[9] : p_n_comb;
+	wire        is3d_s0b = (LAT >= 2) ? r_is3d0  : is3d;
 
 	/* The axis: the lanes' differences to lane 0, the larger magnitude mx */
 	wire [32:0] d1, d2, m1, m2;
@@ -164,24 +194,36 @@ module atg_tu_lod #(
 	generate
 	for (gmn = 0; gmn < 4; gmn = gmn + 1) begin : g_mn
 		wire [11:0] nq = n_ext[gmn*4 +: 12];
-		assign m_n_g[gmn] = (p_n[1:0] == 2'd3) ? nq[10:3] :
-		                    (p_n[1:0] == 2'd2) ? nq[9:2]  :
-		                    (p_n[1:0] == 2'd1) ? nq[8:1]  : nq[7:0];
+		wire [1:0] pn_lo = (gmn == 0) ? p_n_0_lo[1:0] : (gmn == 1) ? p_n_1_lo[1:0] : (gmn == 2) ? p_n_2_lo[1:0] : p_n_3_lo[1:0];
+		wire [1:0] pn_hi = (gmn == 0) ? p_n_0_hi[1:0] : (gmn == 1) ? p_n_1_hi[1:0] : (gmn == 2) ? p_n_2_hi[1:0] : p_n_3_hi[1:0];
+		assign m_n_g[gmn][3:0] = (pn_lo == 2'd3) ? nq[6:3] :
+		                         (pn_lo == 2'd2) ? nq[5:2] :
+		                         (pn_lo == 2'd1) ? nq[4:1] : nq[3:0];
+		assign m_n_g[gmn][7:4] = (pn_hi == 2'd3) ? nq[10:7] :
+		                         (pn_hi == 2'd2) ? nq[9:6]  :
+		                         (pn_hi == 2'd1) ? nq[8:5]  : nq[7:4];
 	end
 	endgenerate
-	wire [7:0] m_n_comb = p_n[3] ? (p_n[2] ? m_n_g[3] : m_n_g[2]) :
-	                               (p_n[2] ? m_n_g[1] : m_n_g[0]);
-	wire [13:0] nl2_comb = {2'b00, p_n, m_n_comb};
+	wire [7:0] m_n_comb = {
+		p_n_c_hi[3] ? (p_n_c_hi[2] ? m_n_g[3][7:4] : m_n_g[2][7:4]) :
+		              (p_n_c_hi[2] ? m_n_g[1][7:4] : m_n_g[0][7:4]),
+		p_n_c_lo[3] ? (p_n_c_lo[2] ? m_n_g[3][3:0] : m_n_g[2][3:0]) :
+		              (p_n_c_lo[2] ? m_n_g[1][3:0] : m_n_g[0][3:0])
+	};
+	wire [13:0] nl2_comb = {2'b00, p_n_c_lo, m_n_comb};
 
 	/* Stage 0B1 -> Stage 0B2 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_d1, r_d2;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] r_d1_sgn_r, r_d2_sgn_r;
 	(* extract_reset = "no" *) reg [13:0] r_nl2;
 	reg        r_is3d_b1;
 	always @(posedge clk) begin
 		if (en) begin
-			r_d1  <= d1;
-			r_d2  <= d2;
-			r_nl2 <= nl2_comb;
+			r_d1       <= d1;
+			r_d2       <= d2;
+			r_d1_sgn_r <= {6{d1[32]}};
+			r_d2_sgn_r <= {6{d2[32]}};
+			r_nl2      <= nl2_comb;
 		end
 	end
 	always @(posedge clk or posedge rst_inv) begin
@@ -205,8 +247,7 @@ module atg_tu_lod #(
 	generate
 	for (gm = 0; gm < 2; gm = gm + 1) begin : g_abs
 		wire [32:0] md = m_in[gm];
-		(* keep = "true" *) wire m_s_lo = md[32];
-		(* keep = "true" *) wire m_s_hi = md[32];
+		wire [5:0] m_s_r = (LAT >= 5) ? ((gm == 0) ? r_d1_sgn_r : r_d2_sgn_r) : {6{md[32]}};
 		wire [32:0] m_neg_in = ~md;
 		wire [7:0]  m_z4;
 		for (gn = 0; gn < 8; gn = gn + 1) begin : g_mz
@@ -236,7 +277,14 @@ module atg_tu_lod #(
 			assign m_neg[gn*4 + 3] = mn[3] ^ (mc && mn[2] && mn[1] && mn[0]);
 		end
 		assign m_neg[32] = m_neg_in[32] ^ m_cin[8];
-		assign m_out[gm] = {m_s_hi ? m_neg[32:16] : md[32:16], m_s_lo ? m_neg[15:0] : md[15:0]};
+		assign m_out[gm] = {
+			m_s_r[5] ? m_neg[32:28] : md[32:28],
+			m_s_r[4] ? m_neg[27:24] : md[27:24],
+			m_s_r[3] ? m_neg[23:18] : md[23:18],
+			m_s_r[2] ? m_neg[17:12] : md[17:12],
+			m_s_r[1] ? m_neg[11:6]  : md[11:6],
+			m_s_r[0] ? m_neg[5:0]   : md[5:0]
+		};
 	end
 	endgenerate
 	assign m1 = m_out[0];
@@ -276,7 +324,7 @@ module atg_tu_lod #(
 
 	/* Stage 0B3 -> Stage 0B4 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_m1_b3, r_m2_b3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_m1_ge_m2_lo, r_m1_ge_m2_hi0, r_m1_ge_m2_hi1;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r_m1_ge_m2_r;
 	(* srl_style = "register", extract_reset = "no" *) reg [16:0] r_nbias_b3;
 	reg        r_is3d_b3;
 	always @(posedge clk) begin
@@ -288,22 +336,23 @@ module atg_tu_lod #(
 	end
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			r_m1_ge_m2_lo  <= 1'b0;
-			r_m1_ge_m2_hi0 <= 1'b0;
-			r_m1_ge_m2_hi1 <= 1'b0;
-			r_is3d_b3      <= 1'b0;
+			r_m1_ge_m2_r <= 8'd0;
+			r_is3d_b3    <= 1'b0;
 		end else if (en) begin
-			r_m1_ge_m2_lo  <= !m_cmp_bo;
-			r_m1_ge_m2_hi0 <= !m_cmp_bo;
-			r_m1_ge_m2_hi1 <= !m_cmp_bo;
-			r_is3d_b3      <= is3d_b2;
+			r_m1_ge_m2_r <= {8{!m_cmp_bo}};
+			r_is3d_b3    <= is3d_b2;
 		end
 	end
 
 	wire [32:0] s0_mx = (LAT >= 5) ? {
-		r_m1_ge_m2_hi1 ? r_m1_b3[32:24] : r_m2_b3[32:24],
-		r_m1_ge_m2_hi0 ? r_m1_b3[23:16] : r_m2_b3[23:16],
-		r_m1_ge_m2_lo  ? r_m1_b3[15:0]  : r_m2_b3[15:0]
+		r_m1_ge_m2_r[7] ? r_m1_b3[32:28] : r_m2_b3[32:28],
+		r_m1_ge_m2_r[6] ? r_m1_b3[27:24] : r_m2_b3[27:24],
+		r_m1_ge_m2_r[5] ? r_m1_b3[23:20] : r_m2_b3[23:20],
+		r_m1_ge_m2_r[4] ? r_m1_b3[19:16] : r_m2_b3[19:16],
+		r_m1_ge_m2_r[3] ? r_m1_b3[15:12] : r_m2_b3[15:12],
+		r_m1_ge_m2_r[2] ? r_m1_b3[11:8]  : r_m2_b3[11:8],
+		r_m1_ge_m2_r[1] ? r_m1_b3[7:4]   : r_m2_b3[7:4],
+		r_m1_ge_m2_r[0] ? r_m1_b3[3:0]   : r_m2_b3[3:0]
 	} : (!m_cmp_bo ? s_m1 : s_m2);
 	wire [16:0] s0_nbias    = (LAT >= 5) ? r_nbias_b3 : s_nbias_b2;
 	wire        s0_is3d_out = (LAT >= 5) ? r_is3d_b3  : is3d_b2;
@@ -354,18 +403,24 @@ module atg_tu_lod #(
 	wire mx_zero_comb = (s1_mx == 33'd0);
 
 	/* Stage 1A -> Stage 1B Pipeline Registers (when LAT >= 5) */
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [5:0]  r1a_p_mx_0, r1a_p_mx_1, r1a_p_mx_2, r1a_p_mx_3, r1a_p_mx_c;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [6:0] r1a_p_mx_0, r1a_p_mx_1, r1a_p_mx_2, r1a_p_mx_3;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [6:0] r1a_p_mx_4, r1a_p_mx_5, r1a_p_mx_6, r1a_p_mx_7;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [5:1] r1a_p_mx_c;
 	(* extract_reset = "no" *) reg [32:0] r1a_mx;
 	reg        r1a_mx_zero;
 	(* srl_style = "register", extract_reset = "no" *) reg [16:0] r1a_nbias;
 	reg        r1a_is3d;
 	always @(posedge clk) begin
 		if (en) begin
-			r1a_p_mx_0 <= p_mx_w;
-			r1a_p_mx_1 <= p_mx_w;
-			r1a_p_mx_2 <= p_mx_w;
-			r1a_p_mx_3 <= p_mx_w;
-			r1a_p_mx_c <= p_mx_w;
+			r1a_p_mx_0 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_1 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_2 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_3 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_4 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_5 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_6 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_7 <= {p_mx_w[0], p_mx_w};
+			r1a_p_mx_c <= p_mx_w[5:1];
 			r1a_mx     <= s1_mx;
 			r1a_nbias  <= s1_nbias;
 		end
@@ -380,62 +435,52 @@ module atg_tu_lod #(
 		end
 	end
 
-	wire [5:0]  s1b_p_mx_0  = (LAT >= 5) ? r1a_p_mx_0  : p_mx_w;
-	wire [5:0]  s1b_p_mx_1  = (LAT >= 5) ? r1a_p_mx_1  : p_mx_w;
-	wire [5:0]  s1b_p_mx_2  = (LAT >= 5) ? r1a_p_mx_2  : p_mx_w;
-	wire [5:0]  s1b_p_mx_3  = (LAT >= 5) ? r1a_p_mx_3  : p_mx_w;
-	wire [5:0]  s1b_p_mx_c  = (LAT >= 5) ? r1a_p_mx_c  : p_mx_w;
+	wire [6:0]  s1b_p_mx_0  = (LAT >= 5) ? r1a_p_mx_0  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_1  = (LAT >= 5) ? r1a_p_mx_1  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_2  = (LAT >= 5) ? r1a_p_mx_2  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_3  = (LAT >= 5) ? r1a_p_mx_3  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_4  = (LAT >= 5) ? r1a_p_mx_4  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_5  = (LAT >= 5) ? r1a_p_mx_5  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_6  = (LAT >= 5) ? r1a_p_mx_6  : {p_mx_w[0], p_mx_w};
+	wire [6:0]  s1b_p_mx_7  = (LAT >= 5) ? r1a_p_mx_7 : {p_mx_w[0], p_mx_w};
+	wire [5:0]  s1b_p_mx_c  = (LAT >= 5) ? {r1a_p_mx_c, r1a_p_mx_0[0]} : p_mx_w;
 	wire [32:0] s1b_mx      = (LAT >= 5) ? r1a_mx      : s1_mx;
 	wire        s1b_mx_zero = (LAT >= 5) ? r1a_mx_zero : mx_zero_comb;
 	wire [16:0] s1b_nbias   = (LAT >= 5) ? r1a_nbias   : s1_nbias;
 	wire        s1b_is3d    = (LAT >= 5) ? r1a_is3d    : s1_is3d;
 
 	wire [40:0] mx_ext = {s1b_mx, 8'd0};
-	function [1:0] sel_mx2;
-		input [33:0] sl;
-		input [5:0]  idx;
-		case (idx)
-		6'd0:  sel_mx2 = sl[1:0];
-		6'd1:  sel_mx2 = sl[2:1];
-		6'd2:  sel_mx2 = sl[3:2];
-		6'd3:  sel_mx2 = sl[4:3];
-		6'd4:  sel_mx2 = sl[5:4];
-		6'd5:  sel_mx2 = sl[6:5];
-		6'd6:  sel_mx2 = sl[7:6];
-		6'd7:  sel_mx2 = sl[8:7];
-		6'd8:  sel_mx2 = sl[9:8];
-		6'd9:  sel_mx2 = sl[10:9];
-		6'd10: sel_mx2 = sl[11:10];
-		6'd11: sel_mx2 = sl[12:11];
-		6'd12: sel_mx2 = sl[13:12];
-		6'd13: sel_mx2 = sl[14:13];
-		6'd14: sel_mx2 = sl[15:14];
-		6'd15: sel_mx2 = sl[16:15];
-		6'd16: sel_mx2 = sl[17:16];
-		6'd17: sel_mx2 = sl[18:17];
-		6'd18: sel_mx2 = sl[19:18];
-		6'd19: sel_mx2 = sl[20:19];
-		6'd20: sel_mx2 = sl[21:20];
-		6'd21: sel_mx2 = sl[22:21];
-		6'd22: sel_mx2 = sl[23:22];
-		6'd23: sel_mx2 = sl[24:23];
-		6'd24: sel_mx2 = sl[25:24];
-		6'd25: sel_mx2 = sl[26:25];
-		6'd26: sel_mx2 = sl[27:26];
-		6'd27: sel_mx2 = sl[28:27];
-		6'd28: sel_mx2 = sl[29:28];
-		6'd29: sel_mx2 = sl[30:29];
-		6'd30: sel_mx2 = sl[31:30];
-		6'd31: sel_mx2 = sl[32:31];
-		6'd32: sel_mx2 = sl[33:32];
-		default: sel_mx2 = 2'd0;
-		endcase
+	function sel_mx1;
+		input [32:0] sl;
+		input [6:0]  idx;
+		reg [15:0] s1;
+		reg [7:0]  s2;
+		reg [3:0]  s3;
+		reg [1:0]  s4;
+		integer k;
+		begin
+			for (k = 0; k < 8; k = k + 1) begin
+				s1[k]     = idx[0] ? sl[2*k + 1]  : sl[2*k];
+				s1[8 + k] = idx[6] ? sl[2*k + 17] : sl[2*k + 16];
+			end
+			for (k = 0; k < 8; k = k + 1)
+				s2[k] = idx[1] ? s1[2*k + 1] : s1[2*k];
+			for (k = 0; k < 4; k = k + 1)
+				s3[k] = idx[2] ? s2[2*k + 1] : s2[2*k];
+			s4[0] = idx[3] ? s3[1] : s3[0];
+			s4[1] = idx[3] ? s3[3] : s3[2];
+			sel_mx1 = idx[5] ? sl[32] : (idx[4] ? s4[1] : s4[0]);
+		end
 	endfunction
 	wire [7:0] m_mx_comb = {
-		sel_mx2(mx_ext[39:6], s1b_p_mx_3),
-		sel_mx2(mx_ext[37:4], s1b_p_mx_2),
-		sel_mx2(mx_ext[35:2], s1b_p_mx_1),
-		sel_mx2(mx_ext[33:0], s1b_p_mx_0)
+		sel_mx1(mx_ext[39:7], s1b_p_mx_7),
+		sel_mx1(mx_ext[38:6], s1b_p_mx_6),
+		sel_mx1(mx_ext[37:5], s1b_p_mx_5),
+		sel_mx1(mx_ext[36:4], s1b_p_mx_4),
+		sel_mx1(mx_ext[35:3], s1b_p_mx_3),
+		sel_mx1(mx_ext[34:2], s1b_p_mx_2),
+		sel_mx1(mx_ext[33:1], s1b_p_mx_1),
+		sel_mx1(mx_ext[32:0], s1b_p_mx_0)
 	};
 	wire [13:0] l2_mx_comb = {s1b_p_mx_c, m_mx_comb};
 
@@ -472,26 +517,29 @@ module atg_tu_lod #(
 
 	/* Stage 1C -> Stage 1D Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [16:0] r1c_lsum;
-	reg        r1c_mx_zero;
-	reg        r1c_is3d;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r1c_mx_zero;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r1c_is3d;
 	always @(posedge clk) begin
 		if (en) r1c_lsum <= lsum;
 	end
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			r1c_mx_zero <= 1'b0;
-			r1c_is3d    <= 1'b0;
+			r1c_mx_zero <= 2'd0;
+			r1c_is3d    <= 2'd0;
 		end else if (en) begin
-			r1c_mx_zero <= s1c_mx_zero;
-			r1c_is3d    <= s1c_is3d;
+			r1c_mx_zero <= {2{s1c_mx_zero}};
+			r1c_is3d    <= {2{s1c_is3d}};
 		end
 	end
 
-	wire [16:0] s1d_lsum    = (LAT >= 5) ? r1c_lsum    : lsum;
-	wire        s1d_mx_zero = (LAT >= 5) ? r1c_mx_zero : s1c_mx_zero;
-	wire        s1d_is3d    = (LAT >= 5) ? r1c_is3d    : s1c_is3d;
+	wire [16:0] s1d_lsum      = (LAT >= 5) ? r1c_lsum    : lsum;
+	wire [1:0]  s1d_mx_zero_r = (LAT >= 5) ? r1c_mx_zero : {2{s1c_mx_zero}};
+	wire [1:0]  s1d_is3d_r    = (LAT >= 5) ? r1c_is3d    : {2{s1c_is3d}};
 
-	wire signed [16:0] lam_comb = ax[1] && !s1d_is3d ? LAM_MIN : s1d_mx_zero ? LAM_MIN : s1d_lsum;
+	wire signed [16:0] lam_comb = {
+		(ax[1] && !s1d_is3d_r[1]) ? LAM_MIN[16:9] : s1d_mx_zero_r[1] ? LAM_MIN[16:9] : s1d_lsum[16:9],
+		(ax[1] && !s1d_is3d_r[0]) ? LAM_MIN[8:0]  : s1d_mx_zero_r[0] ? LAM_MIN[8:0]  : s1d_lsum[8:0]
+	};
 
 	/* --- Stage 1 -> Output Pipeline Register (LAT >= 3) --- */
 	(* extract_reset = "no" *) reg signed [16:0] r_lam;

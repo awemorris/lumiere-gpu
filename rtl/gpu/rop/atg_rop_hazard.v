@@ -37,12 +37,11 @@ module atg_rop_hazard #(
 	input wire release_valid,
 	input wire [3:0] release_id
 );
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
-
 	reg [NUM_ENTRIES-1:0] valid;
+	(* keep = "true", dont_touch = "true" *) reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
 
-	/* Buffer release_valid, release_id, and alloc_tag into 2 halves (8 entries each) so fanout <= 16 */
+	/* Buffer release_valid, release_id, and alloc_tag */
 	wire [1:0] rel_v_buf;
 	wire [3:0] rel_id_buf [0:1];
 	wire [TAG_W-1:0] alloc_tag_buf [0:1];
@@ -126,20 +125,61 @@ module atg_rop_hazard #(
 	end
 	endgenerate
 `else
+	/* Balanced CAM compare + speculative valid-free tag write (gate_fo <= 16) */
+	wire [3:0] rel_lo_w;
+	wire [3:0] rel_hi_w;
+	wire [15:0] rel_hit_w;
+	wire [15:0] busy_s [0:3];
+	wire [15:0] free_s [0:3];
+	wire [7:0]  grp_p2_s [0:3];
+	wire [3:0]  grp_busy_n_s [0:3];
+	wire [15:0] hit_ent_n;
+	genvar gc, gl;
 	generate
-	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
-		localparam H_IDX = i / 8;
-		wire [32:0] tag_pad = {{(33-TAG_W){1'b0}}, tag[i]};
-		wire [32:0] alloc_tag_pad = {{(33-TAG_W){1'b0}}, alloc_tag_buf[H_IDX]};
-
-		(* keep = "true" *) wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
-		assign i_val_vec[i] = i_val;
-		assign empty[i] = !valid[i] || (rel_v_buf[H_IDX] && (rel_id_buf[H_IDX] == i[3:0]));
-		wire [10:0] eq_all;
-		for (gs = 0; gs < 11; gs = gs + 1) begin : g_slice
-			assign eq_all[gs] = (tag_pad[gs*3 +: 3] == alloc_tag_pad[gs*3 +: 3]);
+	for (gl = 0; gl < 4; gl = gl + 1) begin : g_rel_dec
+		assign rel_lo_w[gl] = (release_id[1:0] == gl[1:0]);
+		assign rel_hi_w[gl] = release_valid && (release_id[3:2] == gl[1:0]);
+	end
+	for (gl = 0; gl < 16; gl = gl + 1) begin : g_rel_hit
+		assign rel_hit_w[gl] = rel_lo_w[gl % 4] & rel_hi_w[gl / 4];
+	end
+	for (gc = 0; gc < 4; gc = gc + 1) begin : g_pri_cp
+		for (gl = 0; gl < 16; gl = gl + 1) begin : g_bf
+			wire vbit = (gc == 0) ? valid[gl] : (gc == 1) ? valid_s1[gl] : (gc == 2) ? valid_s2[gl] : valid_s3[gl];
+			assign free_s[gc][gl] = !vbit || rel_hit_w[gl];
+			assign busy_s[gc][gl] = !free_s[gc][gl];
 		end
-		assign hit_ent[i] = i_val & (&eq_all);
+		for (gl = 0; gl < 4; gl = gl + 1) begin : g_gb
+			assign grp_p2_s[gc][2*gl+0] = !(free_s[gc][4*gl+0] | free_s[gc][4*gl+1]);
+			assign grp_p2_s[gc][2*gl+1] = !(free_s[gc][4*gl+2] | free_s[gc][4*gl+3]);
+			assign grp_busy_n_s[gc][gl] = !(grp_p2_s[gc][2*gl+0] & grp_p2_s[gc][2*gl+1]);
+		end
+	end
+	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
+		wire [32:0] tag_pad  = {{(33-TAG_W){1'b0}}, tag[i]};
+		wire [32:0] atag_pad = {{(33-TAG_W){1'b0}}, alloc_tag};
+
+		assign i_val_vec[i] = busy_s[0][i];
+		assign empty[i]     = free_s[0][i];
+
+		wire [32:0] eq_bit = ~(tag_pad ^ atag_pad);
+		wire [14:0] eq2_n;
+		for (gs = 0; gs < 15; gs = gs + 1) begin : g_eq2
+			assign eq2_n[gs] = !(eq_bit[2*gs] & eq_bit[2*gs+1]);
+		end
+		wire eq_top_n = !(eq_bit[30] & eq_bit[31]);
+		wire [5:0] eq6 = {
+			!(eq_top_n | !eq_bit[32] | !busy_s[0][i]),
+			!(eq2_n[12] | eq2_n[13] | eq2_n[14]),
+			!(eq2_n[9]  | eq2_n[10] | eq2_n[11]),
+			!(eq2_n[6]  | eq2_n[7]  | eq2_n[8]),
+			!(eq2_n[3]  | eq2_n[4]  | eq2_n[5]),
+			!(eq2_n[0]  | eq2_n[1]  | eq2_n[2])
+		};
+		wire eq18_0_n = !(eq6[0] & eq6[1] & eq6[2]);
+		wire eq18_1_n = !(eq6[3] & eq6[4] & eq6[5]);
+		assign hit_ent_n[i] = eq18_0_n | eq18_1_n;
+		assign hit_ent[i]   = !(eq18_0_n | eq18_1_n);
 	end
 	endgenerate
 `endif
@@ -251,26 +291,39 @@ module atg_rop_hazard #(
 		else                 alloc_id[1:0] = grp_id_flat[7:6];
 	end
 
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	/* Split 8+8 balanced reduction using negative hit_ent_n directly */
+	wire [4:0] hm3;
+	genvar gm;
+	for (gm = 0; gm < 5; gm = gm + 1) begin : g_hm3
+		assign hm3[gm] = !(hit_ent_n[3*gm] & hit_ent_n[3*gm+1] & hit_ent_n[3*gm+2]);
+	end
+	wire q0_n = !(hm3[0] | hm3[1] | hm3[2]);
+	wire q1_n = !(hm3[3] | hm3[4] | !hit_ent_n[15]);
+`endif
+`endif
+
 	localparam S0_W = 11;
 	localparam S1_W = 11;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_ent
 		localparam G_IDX = i / 4;
+		localparam L_IDX = i % 4;
 		localparam H_IDX = i / 8;
+`ifdef SYNTH_KINTEX7
 		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
 		/* Level 4: single 6-input LUT6 computes next valid[i] */
 		(* keep = "true" *) wire val_next_i =
 			(alloc_valid && !grp_hit_int[0] && !grp_hit_int[1] && !grp_hit_int[2] && slot_sel_i) ||
 			i_val_vec[i];
-
-`ifdef SYNTH_KINTEX7
 		wire [2:0] we_tag_buf;
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_we_buf
 			(* keep = "true", dont_touch = "true" *)
 			LUT1 #(.INIT(2'b10)) u_we (.O(we_tag_buf[gb]), .I0(slot_sel_i));
 		end
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync)
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				valid[i] <= 1'b0;
 			else
 				valid[i] <= val_next_i;
@@ -284,12 +337,17 @@ module atg_rop_hazard #(
 				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
+		/* Level 4: single 6-input LUT6 computes next valid[i] */
+		(* keep = "true" *) wire val_next_i =
+			(alloc_valid && !grp_hit_int[0] && !grp_hit_int[1] && !grp_hit_int[2] && slot_sel_i) ||
+			i_val_vec[i];
 		wire [2:0] we_tag_buf;
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_we_buf
 			assign we_tag_buf[gb] = slot_sel_i;
 		end
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync)
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				valid[i] <= 1'b0;
 			else
 				valid[i] <= val_next_i;
@@ -303,19 +361,55 @@ module atg_rop_hazard #(
 				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 `else
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
-				valid[i] <= 1'b0;
-				tag[i] <= {TAG_W{1'b0}};
+		/* Shannon-expanded val_next_s0 and speculative free-slot we_t0/1/2 (gate_fo <= 16) */
+		wire ppre_ok_0 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? !grp_busy_n_s[0][0] : (G_IDX == 2) ? !(grp_busy_n_s[0][0] | grp_busy_n_s[0][1]) : !(grp_busy_n_s[0][0] | grp_busy_n_s[0][1] | grp_busy_n_s[0][2]);
+		wire lpre_ok_0 = (L_IDX == 0) ? 1'b1 : (L_IDX == 1) ? !free_s[0][4*G_IDX] : (L_IDX == 2) ? !(free_s[0][4*G_IDX] | free_s[0][4*G_IDX+1]) : !(free_s[0][4*G_IDX] | free_s[0][4*G_IDX+1] | free_s[0][4*G_IDX+2]);
+		wire sgo0_pre  = ppre_ok_0 & lpre_ok_0;
+
+		wire ppre_ok_1 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? !grp_busy_n_s[1][0] : (G_IDX == 2) ? !(grp_busy_n_s[1][0] | grp_busy_n_s[1][1]) : !(grp_busy_n_s[1][0] | grp_busy_n_s[1][1] | grp_busy_n_s[1][2]);
+		wire lpre_ok_1 = (L_IDX == 0) ? 1'b1 : (L_IDX == 1) ? !free_s[1][4*G_IDX] : (L_IDX == 2) ? !(free_s[1][4*G_IDX] | free_s[1][4*G_IDX+1]) : !(free_s[1][4*G_IDX] | free_s[1][4*G_IDX+1] | free_s[1][4*G_IDX+2]);
+		wire we_t1     = free_s[1][i] & ppre_ok_1 & lpre_ok_1;
+
+		wire ppre_ok_2 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? !grp_busy_n_s[2][0] : (G_IDX == 2) ? !(grp_busy_n_s[2][0] | grp_busy_n_s[2][1]) : !(grp_busy_n_s[2][0] | grp_busy_n_s[2][1] | grp_busy_n_s[2][2]);
+		wire lpre_ok_2 = (L_IDX == 0) ? 1'b1 : (L_IDX == 1) ? !free_s[2][4*G_IDX] : (L_IDX == 2) ? !(free_s[2][4*G_IDX] | free_s[2][4*G_IDX+1]) : !(free_s[2][4*G_IDX] | free_s[2][4*G_IDX+1] | free_s[2][4*G_IDX+2]);
+		wire we_t2     = free_s[2][i] & ppre_ok_2 & lpre_ok_2;
+
+		wire ppre_ok_3 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? !grp_busy_n_s[3][0] : (G_IDX == 2) ? !(grp_busy_n_s[3][0] | grp_busy_n_s[3][1]) : !(grp_busy_n_s[3][0] | grp_busy_n_s[3][1] | grp_busy_n_s[3][2]);
+		wire lpre_ok_3 = (L_IDX == 0) ? 1'b1 : (L_IDX == 1) ? !free_s[3][4*G_IDX] : (L_IDX == 2) ? !(free_s[3][4*G_IDX] | free_s[3][4*G_IDX+1]) : !(free_s[3][4*G_IDX] | free_s[3][4*G_IDX+1] | free_s[3][4*G_IDX+2]);
+		wire we_t0     = free_s[3][i] & ppre_ok_3 & lpre_ok_3;
+
+		wire sgo0_av     = sgo0_pre & alloc_valid;
+		wire go_av_n     = !(sgo0_av & q0_n & q1_n);
+		wire val_next_s0 = !(!busy_s[0][i] & go_av_n);
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				valid[i]    <= 1'b0;
+				valid_s1[i] <= 1'b0;
+				valid_s2[i] <= 1'b0;
+				valid_s3[i] <= 1'b0;
 			end else begin
-				valid[i] <= val_next_i;
-				if (alloc_valid && !grp_hit_int[0] && !grp_hit_int[1] && !grp_hit_int[2] && slot_sel_i)
-					tag[i] <= alloc_tag_buf[H_IDX];
+				valid[i]    <= val_next_s0;
+				valid_s1[i] <= val_next_s0;
+				valid_s2[i] <= val_next_s0;
+				valid_s3[i] <= val_next_s0;
 			end
+		end
+		always @(posedge clk) begin
+			if (we_t0)
+				tag[i][S0_W-1:0]         <= alloc_tag[S0_W-1:0];
+			if (we_t1)
+				tag[i][S0_W+S1_W-1:S0_W] <= alloc_tag[S0_W+S1_W-1:S0_W];
+			if (we_t2)
+				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag[TAG_W-1:S0_W+S1_W];
 		end
 `endif
 	end
 	endgenerate
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire unused_haz_asic = &{1'b0, grp_hit_int, grp_sel, loc_sel, rel_v_buf, rel_id_buf[0], rel_id_buf[1], alloc_tag_buf[0], alloc_tag_buf[1]};
+`endif
+`endif
 endmodule
 
 /*
@@ -331,14 +425,16 @@ module atg_rop_hazard_pipe #(
 	input wire rst_n,
 
 	input wire pre_load,
-	input wire [28:0] pre_load_vec,
+	input wire [42:0] pre_load_vec,
 	input wire [TAG_W-1:0] pre_tag,
-	input wire di_load,
+	input wire [TAG_W-1:0] pre_tag_b,
+	input wire [1:0] di_load_vec,
 	input wire [TAG_W-1:0] di_pre_tag,
 
 	input wire alloc_valid,
 	output wire alloc_ready,
 	input wire [TAG_W-1:0] alloc_tag,
+	input wire [TAG_W-1:0] alloc_tag_self,
 	output reg [3:0] alloc_id,
 	output wire [2:0] o_grp_hit,
 
@@ -351,7 +447,7 @@ module atg_rop_hazard_pipe #(
 	output wire o_vhit_any,
 	output wire [3:0] o_vhit_id,
 	output wire o_haz_clear,
-	output wire [4:0] o_haz_clear_rep,
+	output wire [11:0] o_haz_clear_rep,
 	output wire o_cam_full,
 	output wire [11:0] o_cam_full_rep,
 	output wire [11:0] o_hv_clear_rep,
@@ -363,9 +459,8 @@ module atg_rop_hazard_pipe #(
 	output wire [11:0] o_vhit_a_rep
 );
 	localparam integer N_HREP = 12;
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
-
 	reg [NUM_ENTRIES-1:0] valid;
+	(* keep = "true", dont_touch = "true" *) reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
 	reg r_vhit_a;
 	reg [3:0] r_vhit_aid;
@@ -379,7 +474,7 @@ module atg_rop_hazard_pipe #(
 		|r_vhit_oh[3:0]
 	};
 	reg r_cam_full;
-	(* keep = "true", dont_touch = "true" *) reg [N_HREP-1:0] r_vhit_a_rep, r_cam_full_rep;
+	(* keep = "true", dont_touch = "true" *) reg [N_HREP-1:0] r_vhit_a_rep, r_vhit_a_n_rep, r_cam_full_rep;
 	(* keep = "true", dont_touch = "true" *) reg [NUM_ENTRIES-1:0] r_vhit_oh_rep [0:N_HREP-1];
 	(* keep = "true", dont_touch = "true" *) reg [NUM_ENTRIES-1:0] r_vhit_a_oh_rep [0:N_HREP-1];
 	(* keep = "true", dont_touch = "true" *) reg [NUM_ENTRIES-1:0] r_rel_oh_rep [0:N_HREP-1];
@@ -406,13 +501,7 @@ module atg_rop_hazard_pipe #(
 
 	wire [TAG_W-1:0] alloc_tag_buf [0:1];
 	wire [TAG_W-1:0] pre_tag_buf [0:2];
-`ifdef SYNTH_KINTEX7
-	wire [28:0] pre_load_buf = pre_load_vec;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire [28:0] pre_load_buf = pre_load_vec;
-`else
-	wire [3:0] pre_load_buf;
-`endif
+	wire [42:0] pre_load_buf = pre_load_vec;
 	genvar gh, gb;
 	generate
 	for (gh = 0; gh < 2; gh = gh + 1) begin : g_atag_buf
@@ -440,16 +529,9 @@ module atg_rop_hazard_pipe #(
 			assign pre_tag_buf[gh][gb] = pre_tag[gb];
 		end
 `else
-		assign pre_tag_buf[gh] = pre_tag;
+		assign pre_tag_buf[gh] = (gh == 0) ? pre_tag : pre_tag_b;
 `endif
 	end
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
-	for (gh = 0; gh < 4; gh = gh + 1) begin : g_pld_buf
-		assign pre_load_buf[gh] = pre_load;
-	end
-`endif
 	endgenerate
 
 `ifdef SYNTH_KINTEX7
@@ -574,7 +656,7 @@ module atg_rop_hazard_pipe #(
 	wire eq_alloc = &eq_self3;
 `else
 	wire [32:0] pre_pad_self = {{(33-TAG_W){1'b0}}, pre_tag_buf[2]};
-	wire [32:0] alloc_pad_self = {{(33-TAG_W){1'b0}}, alloc_tag_buf[0]};
+	wire [32:0] alloc_pad_self = {{(33-TAG_W){1'b0}}, alloc_tag_self};
 	wire [32:0] eq_self_diff = pre_pad_self ^ alloc_pad_self;
 	wire [10:0] eqs3;
 	generate
@@ -766,9 +848,7 @@ module atg_rop_hazard_pipe #(
 		assign o_arel_or0_rep[grc] = a16_k;
 		assign o_arel_or1_rep[grc] = 1'b0;
 		assign o_vhit_a_rep[grc]   = r_vhit_a_rep[grc];
-		if (grc < 5) begin : g_hcr
-			assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] && (hv_clear || m16_k || (r_vhit_a_rep[grc] && a16_k));
-		end
+		assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] && (hv_clear || m16_k || (r_vhit_a_rep[grc] && a16_k));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		wire [3:0] v4_k;
 		for (grb = 0; grb < 4; grb = grb + 1) begin : g_hv4_k
@@ -829,61 +909,49 @@ module atg_rop_hazard_pipe #(
 		assign o_arel_or0_rep[grc] = a16_k;
 		assign o_arel_or1_rep[grc] = 1'b0;
 		assign o_vhit_a_rep[grc]   = r_vhit_a_rep[grc];
-		if (grc < 5) begin : g_hcr
-			assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] && (hv_clear || m16_k || (r_vhit_a_rep[grc] && a16_k));
-		end
+		assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] && (hv_clear || m16_k || (r_vhit_a_rep[grc] && a16_k));
 `else
-		wire [7:0] v2_n;
-		wire [3:0] v4;
-		wire [1:0] v8_n;
-		for (grb = 0; grb < 8; grb = grb + 1) begin : g_hv2
-			assign v2_n[grb] = !(r_vhit_oh_rep[grc][2*grb] | r_vhit_oh_rep[grc][2*grb+1]);
+		wire [4:0] v3_n;
+		for (grb = 0; grb < 5; grb = grb + 1) begin : g_hv3
+			assign v3_n[grb] = !(r_vhit_oh_rep[grc][3*grb] | r_vhit_oh_rep[grc][3*grb+1] | r_vhit_oh_rep[grc][3*grb+2]);
 		end
-		for (grb = 0; grb < 4; grb = grb + 1) begin : g_hv4
-			assign v4[grb] = !(v2_n[2*grb] & v2_n[2*grb+1]);
-		end
-		for (grb = 0; grb < 2; grb = grb + 1) begin : g_hv8
-			assign v8_n[grb] = !(v4[2*grb] | v4[2*grb+1]);
-		end
-		wire v16 = !(v8_n[0] & v8_n[1]);
-		wire hv_clear = !(v16 | r_vhit_a_rep[grc]);
+		wire v15_r_n = !r_vhit_oh_rep[grc][15];
+		wire v9_0 = !(v3_n[0] & v3_n[1] & v3_n[2]);
+		wire v9_1 = !(v3_n[3] & v3_n[4] & v15_r_n);
+		wire v16  = v9_0 | v9_1;
+		wire hv_clear = !(v9_0 | v9_1 | r_vhit_a_rep[grc]);
 
-		wire [15:0] vm_n;
-		wire [7:0]  m2;
-		wire [3:0]  m4_n;
-		wire [1:0]  m8;
-		wire [15:0] va_n;
-		wire [7:0]  a2;
-		wire [3:0]  a4_n;
-		wire [1:0]  a8;
+		wire [15:0] vm_n, va_n;
+		wire [4:0]  m3, a3;
 		for (grb = 0; grb < 16; grb = grb + 1) begin : g_rm1
 			assign vm_n[grb] = !(r_vhit_oh_rep[grc][grb] & r_rel_oh_rep[grc][grb]);
 			assign va_n[grb] = !(r_vhit_a_oh_rep[grc][grb] & r_rel_oh_rep[grc][grb]);
 		end
-		for (grb = 0; grb < 8; grb = grb + 1) begin : g_rm2
-			assign m2[grb] = !(vm_n[2*grb] & vm_n[2*grb+1]);
-			assign a2[grb] = !(va_n[2*grb] & va_n[2*grb+1]);
+		for (grb = 0; grb < 5; grb = grb + 1) begin : g_rm3
+			assign m3[grb] = !(vm_n[3*grb] & vm_n[3*grb+1] & vm_n[3*grb+2]);
+			assign a3[grb] = !(va_n[3*grb] & va_n[3*grb+1] & va_n[3*grb+2]);
 		end
-		for (grb = 0; grb < 4; grb = grb + 1) begin : g_rm4
-			assign m4_n[grb] = !(m2[2*grb] | m2[2*grb+1]);
-			assign a4_n[grb] = !(a2[2*grb] | a2[2*grb+1]);
-		end
-		for (grb = 0; grb < 2; grb = grb + 1) begin : g_rm8
-			assign m8[grb] = !(m4_n[2*grb] & m4_n[2*grb+1]);
-			assign a8[grb] = !(a4_n[2*grb] & a4_n[2*grb+1]);
-		end
+		wire m6_n = !(m3[0] | m3[1] | m3[2]);
+		wire m10_n = !(m3[3] | m3[4] | !vm_n[15]);
+		wire a6_n = !(a3[0] | a3[1] | a3[2]);
+		wire a10_n = !(a3[3] | a3[4] | !va_n[15]);
+		wire m16_w  = !(m6_n & m10_n);
+		wire a16_w  = !(a6_n & a10_n);
+		wire a6_p   = !(a6_n  | r_vhit_a_n_rep[grc]);
+		wire a10_p  = !(a10_n | r_vhit_a_n_rep[grc]);
+		wire c0_n   = !(hv_clear | m16_w);
+		wire c1_n   = !(a6_p | a10_p);
 
 		assign o_cam_full_rep[grc] = r_cam_full_rep[grc];
 		assign o_hv_clear_rep[grc] = hv_clear;
 		assign o_v16_rep[grc]      = v16;
-		assign o_vrel_or0_rep[grc] = m8[0];
-		assign o_vrel_or1_rep[grc] = m8[1];
-		assign o_arel_or0_rep[grc] = a8[0];
-		assign o_arel_or1_rep[grc] = a8[1];
+		assign o_vrel_or0_rep[grc] = !m6_n;
+		assign o_vrel_or1_rep[grc] = !m10_n;
+		assign o_arel_or0_rep[grc] = !a6_n;
+		assign o_arel_or1_rep[grc] = !a10_n;
 		assign o_vhit_a_rep[grc]   = r_vhit_a_rep[grc];
-		if (grc < 5) begin : g_hcr
-			assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] && (hv_clear || m8[0] || m8[1] || (r_vhit_a_rep[grc] && (a8[0] || a8[1])));
-		end
+		assign o_haz_clear_rep[grc] = !(r_cam_full_rep[grc] | (c0_n & c1_n));
+		wire unused_a16_w = a16_w;
 `endif
 	end
 	endgenerate
@@ -907,20 +975,22 @@ module atg_rop_hazard_pipe #(
 		else                 alloc_id[1:0] = grp_id_flat[7:6];
 	end
 
-	wire alloc_go = alloc_valid && !haz_tag_hit && !cam_full;
-	wire [1:0] alloc_go_buf;
+	wire [4:0] alloc_go_buf_asic;
+	assign alloc_go_buf_asic[0] = alloc_valid && o_haz_clear_rep[0];
+	assign alloc_go_buf_asic[1] = alloc_valid && o_haz_clear_rep[1];
+	assign alloc_go_buf_asic[2] = alloc_valid && o_haz_clear_rep[2];
+	assign alloc_go_buf_asic[3] = alloc_valid && o_haz_clear_rep[3];
+	assign alloc_go_buf_asic[4] = alloc_valid && o_haz_clear_rep[4];
+	wire alloc_go = alloc_go_buf_asic[4];
+	wire [1:0] alloc_go_buf = alloc_go_buf_asic[1:0];
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag0 (.O(alloc_go_buf[0]), .I0(alloc_go));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag1 (.O(alloc_go_buf[1]), .I0(alloc_go));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign alloc_go_buf[0] = alloc_go;
-	assign alloc_go_buf[1] = alloc_go;
-`else
-	assign alloc_go_buf = {2{alloc_go}};
+	wire [1:0] alloc_go_k7;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag0 (.O(alloc_go_k7[0]), .I0(alloc_go));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag1 (.O(alloc_go_k7[1]), .I0(alloc_go));
 `endif
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			r_cam_full <= 1'b0;
 			r_cam_full_rep <= {N_HREP{1'b0}};
 		end else begin
@@ -937,17 +1007,18 @@ module atg_rop_hazard_pipe #(
 	endgenerate
 
 	(* keep = "true" *) wire alloc_hit_w = alloc_go && eq_alloc;
-	wire unused_rel_ports = &{1'b0, nrel_grp_hit, slot_nrel, eq_cur, release_valid, release_id, release_oh, next_release_valid, next_release_id, pre_load};
+	wire unused_rel_ports = &{1'b0, nrel_grp_hit, slot_nrel, eq_cur, release_valid, release_id, release_oh, next_release_valid, next_release_id, pre_load, alloc_go_buf, pre_load_buf[42:41]};
 	integer k_vh, k_rp;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			r_di_oh      <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a     <= 1'b0;
-			r_vhit_aid   <= 4'd0;
-			r_vhit_oh    <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a_oh  <= {NUM_ENTRIES{1'b0}};
-			r_rel_oh     <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a_rep <= {N_HREP{1'b0}};
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_di_oh        <= {NUM_ENTRIES{1'b0}};
+			r_vhit_a       <= 1'b0;
+			r_vhit_aid     <= 4'd0;
+			r_vhit_oh      <= {NUM_ENTRIES{1'b0}};
+			r_vhit_a_oh    <= {NUM_ENTRIES{1'b0}};
+			r_rel_oh       <= {NUM_ENTRIES{1'b0}};
+			r_vhit_a_rep   <= {N_HREP{1'b0}};
+			r_vhit_a_n_rep <= {N_HREP{1'b1}};
 			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
 				r_vhit_oh_rep[k_rp]   <= {NUM_ENTRIES{1'b0}};
 				r_vhit_a_oh_rep[k_rp] <= {NUM_ENTRIES{1'b0}};
@@ -957,10 +1028,14 @@ module atg_rop_hazard_pipe #(
 			r_rel_oh <= next_release_oh;
 			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1)
 				r_rel_oh_rep[k_rp] <= next_release_oh;
-			if (di_load)
-				r_di_oh <= di_hit_vec;
+			if (di_load_vec[0])
+				r_di_oh[7:0] <= di_hit_vec[7:0];
 			else
-				r_di_oh <= r_di_oh & ~r_rel_oh;
+				r_di_oh[7:0] <= r_di_oh[7:0] & ~r_rel_oh[7:0];
+			if (di_load_vec[1])
+				r_di_oh[15:8] <= di_hit_vec[15:8];
+			else
+				r_di_oh[15:8] <= r_di_oh[15:8] & ~r_rel_oh[15:8];
 `ifdef SYNTH_KINTEX7
 			if (pre_load_buf[24]) begin
 				r_vhit_a     <= alloc_hit_w;
@@ -988,8 +1063,10 @@ module atg_rop_hazard_pipe #(
 						r_vhit_oh[k_vh] <= 1'b0;
 				end
 			end
-			if (pre_load_buf[26])
-				r_vhit_a_oh <= slot_sel_vec;
+			if (pre_load_buf[24])
+				r_vhit_a_oh[7:0] <= slot_sel_vec[7:0];
+			if (pre_load_buf[25])
+				r_vhit_a_oh[15:8] <= slot_sel_vec[15:8];
 			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
 				if (pre_load_buf[k_rp])
 					r_vhit_oh_rep[k_rp] <= cur_hit_vec;
@@ -1029,8 +1106,10 @@ module atg_rop_hazard_pipe #(
 						r_vhit_oh[k_vh] <= 1'b0;
 				end
 			end
-			if (pre_load_buf[26])
-				r_vhit_a_oh <= slot_sel_vec;
+			if (pre_load_buf[24])
+				r_vhit_a_oh[7:0] <= slot_sel_vec[7:0];
+			if (pre_load_buf[25])
+				r_vhit_a_oh[15:8] <= slot_sel_vec[15:8];
 			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
 				if (pre_load_buf[k_rp])
 					r_vhit_oh_rep[k_rp] <= cur_hit_vec;
@@ -1044,31 +1123,69 @@ module atg_rop_hazard_pipe #(
 					r_vhit_a_oh_rep[k_rp] <= slot_sel_vec;
 			end
 `else
-			if (pre_load_buf[0]) begin
+			if (pre_load_buf[24]) begin
 				r_vhit_a     <= alloc_hit_w;
 				r_vhit_aid   <= alloc_id;
-				r_vhit_oh    <= cur_hit_vec;
-				r_vhit_a_oh  <= slot_sel_vec;
-				r_vhit_a_rep <= {N_HREP{alloc_hit_w}};
-				for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
-					r_vhit_oh_rep[k_rp]   <= cur_hit_vec;
-					r_vhit_a_oh_rep[k_rp] <= slot_sel_vec;
+			end else if (eq_rel_a) begin
+				r_vhit_a <= 1'b0;
+			end
+			if (pre_load_buf[27]) begin
+				r_vhit_a_rep[5:0]   <= {6{alloc_hit_w}};
+				r_vhit_a_n_rep[5:0] <= {6{!alloc_hit_w}};
+			end else if (eq_rel_a) begin
+				for (k_rp = 0; k_rp < 6; k_rp = k_rp + 1) begin
+					r_vhit_a_rep[k_rp]   <= 1'b0;
+					r_vhit_a_n_rep[k_rp] <= 1'b1;
 				end
-			end else begin
-				if (eq_rel_a)
-					r_vhit_a <= 1'b0;
-				for (k_vh = 0; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
+			end
+			if (pre_load_buf[28]) begin
+				r_vhit_a_rep[11:6]   <= {6{alloc_hit_w}};
+				r_vhit_a_n_rep[11:6] <= {6{!alloc_hit_w}};
+			end else if (eq_rel_a) begin
+				for (k_rp = 6; k_rp < N_HREP; k_rp = k_rp + 1) begin
+					r_vhit_a_rep[k_rp]   <= 1'b0;
+					r_vhit_a_n_rep[k_rp] <= 1'b1;
+				end
+			end
+			if (pre_load_buf[25])
+				r_vhit_oh[7:0] <= cur_hit_vec[7:0];
+			else begin
+				for (k_vh = 0; k_vh < 8; k_vh = k_vh + 1) begin
 					if (r_rel_oh[k_vh])
 						r_vhit_oh[k_vh] <= 1'b0;
 				end
-				for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
-					if (eq_rel_a)
-						r_vhit_a_rep[k_rp] <= 1'b0;
-					for (k_vh = 0; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
+			end
+			if (pre_load_buf[26])
+				r_vhit_oh[15:8] <= cur_hit_vec[15:8];
+			else begin
+				for (k_vh = 8; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
+					if (r_rel_oh[k_vh])
+						r_vhit_oh[k_vh] <= 1'b0;
+				end
+			end
+			if (pre_load_buf[41])
+				r_vhit_a_oh[7:0] <= slot_sel_vec[7:0];
+			if (pre_load_buf[42])
+				r_vhit_a_oh[15:8] <= slot_sel_vec[15:8];
+			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
+				if (pre_load_buf[k_rp])
+					r_vhit_oh_rep[k_rp][7:0] <= cur_hit_vec[7:0];
+				else begin
+					for (k_vh = 0; k_vh < 8; k_vh = k_vh + 1) begin
 						if (r_rel_oh[k_vh])
 							r_vhit_oh_rep[k_rp][k_vh] <= 1'b0;
 					end
 				end
+				if (pre_load_buf[29 + k_rp])
+					r_vhit_oh_rep[k_rp][15:8] <= cur_hit_vec[15:8];
+				else begin
+					for (k_vh = 8; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
+						if (r_rel_oh[k_vh])
+							r_vhit_oh_rep[k_rp][k_vh] <= 1'b0;
+					end
+				end
+				if (pre_load_buf[12 + k_rp])
+					r_vhit_a_oh_rep[k_rp] <= slot_sel_vec;
 			end
 `endif
 		end
@@ -1090,15 +1207,20 @@ module atg_rop_hazard_pipe #(
 		(* keep = "true" *) wire val_next_i = alloc_slot_i || i_val_vec[i];
 `else
 		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
-		wire alloc_slot_i = alloc_go_buf[H_IDX] && slot_sel_i;
+		wire alloc_slot_i = alloc_go_buf_asic[H_IDX] && slot_sel_i;
 		wire val_next_i = alloc_slot_i || i_val_vec[i];
 `endif
 
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync)
-				valid[i] <= 1'b0;
-			else
-				valid[i] <= val_next_i;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				valid[i]    <= 1'b0;
+				valid_s1[i] <= 1'b0;
+				valid_s2[i] <= 1'b0;
+			end else begin
+				valid[i]    <= val_next_i;
+				valid_s1[i] <= val_next_i;
+				valid_s2[i] <= val_next_i;
+			end
 		end
 
 `ifdef SYNTH_KINTEX7
@@ -1129,11 +1251,25 @@ module atg_rop_hazard_pipe #(
 				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 `else
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync)
-				tag[i] <= {TAG_W{1'b0}};
-			else if (alloc_go_buf[H_IDX] && slot_sel_i)
-				tag[i] <= alloc_tag_buf[H_IDX];
+		wire [3:0] em1_g = ~valid_s1[4*G_IDX +: 4];
+		wire [3:0] em2_g = ~valid_s2[4*G_IDX +: 4];
+		wire g1_full0 = &valid_s1[3:0];
+		wire g1_full1 = &valid_s1[7:4];
+		wire g1_full2 = &valid_s1[11:8];
+		wire g2_full0 = &valid_s2[3:0];
+		wire g2_full1 = &valid_s2[7:4];
+		wire g2_full2 = &valid_s2[11:8];
+		wire gsel1 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? g1_full0 : (G_IDX == 2) ? (g1_full0 & g1_full1) : (g1_full0 & g1_full1 & g1_full2);
+		wire gsel2 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? g2_full0 : (G_IDX == 2) ? (g2_full0 & g2_full1) : (g2_full0 & g2_full1 & g2_full2);
+		wire lsel1 = (i % 4 == 0) ? em1_g[0] : (i % 4 == 1) ? (!em1_g[0] && em1_g[1]) : (i % 4 == 2) ? (!em1_g[0] && !em1_g[1] && em1_g[2]) : (!em1_g[0] && !em1_g[1] && !em1_g[2] && em1_g[3]);
+		wire lsel2 = (i % 4 == 0) ? em2_g[0] : (i % 4 == 1) ? (!em2_g[0] && em2_g[1]) : (i % 4 == 2) ? (!em2_g[0] && !em2_g[1] && em2_g[2]) : (!em2_g[0] && !em2_g[1] && !em2_g[2] && em2_g[3]);
+		always @(posedge clk) begin
+			if (alloc_slot_i)
+				tag[i][S0_W-1:0] <= alloc_tag_buf[H_IDX][S0_W-1:0];
+			if (alloc_go_buf_asic[2] && gsel1 && lsel1)
+				tag[i][S0_W+S1_W-1:S0_W] <= alloc_tag_buf[H_IDX][S0_W+S1_W-1:S0_W];
+			if (alloc_go_buf_asic[3] && gsel2 && lsel2)
+				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 `endif
 	end

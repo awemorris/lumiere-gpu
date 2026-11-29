@@ -116,23 +116,56 @@ module atg_su_lds #(
 	assign scrub_ctl = scrub;
 `else
 	assign scrub_sc  = scrub;
-	assign scrub_we  = scrub;
-	assign scrub_ctl = scrub;
+	assign scrub_we  = scrub && en_post_lds6[12];
+	assign scrub_ctl = scrub && en_post_lds6[13];
 `endif
+	wire scrub_li = scrub && en_post_lds6[14];
+	wire scrub_wd = scrub && en_post_lds6[15];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds7, en_post_lds8, en_post_lds9;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			en_post_lds7 <= 16'd0;
+			en_post_lds8 <= 16'd0;
+			en_post_lds9 <= 16'd0;
+		end else begin
+			en_post_lds7 <= 16'hFFFF;
+			en_post_lds8 <= 16'hFFFF;
+			en_post_lds9 <= 16'hFFFF;
+		end
+	end
 	wire lds_take_raw = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r;
-	wire lds_take_g0, lds_take_g1;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltk_g0 (.I0(lds_take_raw), .O(lds_take_g0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltk_g1 (.I0(lds_take_raw), .O(lds_take_g1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign lds_take_g0 = lds_take_raw;
-	assign lds_take_g1 = lds_take_raw;
-`else
-	assign lds_take_g0 = lds_take_raw;
-	assign lds_take_g1 = lds_take_raw;
-`endif
+	wire lds_take_g0  = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds0[10];
+	wire lds_take_g1  = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds0[11];
+	wire lds_take_li0 = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds8[0];
+	wire lds_take_li1 = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds8[1];
+	wire lds_idle_chk_0 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[12];
+	wire lds_idle_chk_1 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[13];
+	wire lds_idle_chk_2 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[14];
+	wire lds_idle_chk_3 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[15];
 	(* max_fanout = 12 *) reg [2:0] st;
-	(* keep = "true", dont_touch = "true" *) reg [NPHYS-1:0] lds_idle_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] st_idle_m, st_beat_m, ram_we_m;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] lds_idle_a;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] lds_idle_d, lds_idle_c, lds_idle_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds0, en_post_lds1, en_post_lds2, en_post_lds3, en_post_lds4, en_post_lds5, en_post_lds6;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			en_post_lds0 <= 16'd0;
+			en_post_lds1 <= 16'd0;
+			en_post_lds2 <= 16'd0;
+			en_post_lds3 <= 16'd0;
+			en_post_lds4 <= 16'd0;
+			en_post_lds5 <= 16'd0;
+			en_post_lds6 <= 16'd0;
+		end else begin
+			en_post_lds0 <= 16'hFFFF;
+			en_post_lds1 <= 16'hFFFF;
+			en_post_lds2 <= 16'hFFFF;
+			en_post_lds3 <= 16'hFFFF;
+			en_post_lds4 <= 16'hFFFF;
+			en_post_lds5 <= 16'hFFFF;
+			en_post_lds6 <= 16'hFFFF;
+		end
+	end
 	wire [NPHYS*AW-1:0] radr;
 	wire [DW-1:0] rdat, rcmp, res;
 	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes;
@@ -140,22 +173,31 @@ module atg_su_lds #(
 	wire [31:0] atom_b = {atom_b_hi, atom_b_lo};
 	wire [31:0] atom_c = {atom_c_hi, atom_c_lo};
 	(* max_fanout = 12 *) reg rsts, ratom, rwrd;
+	(* keep = "true", equivalent_register_removal = "no" *) reg ratom_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] ratom_v;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_acc_v;
 	(* max_fanout = 12 *) reg [2:0] aph;
 	(* max_fanout = 12 *) reg [3:0] rsub;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rsub_w0, rsub_w1, rsub_w2, rsub_w3, rsub_a0, rsub_a1, rsub_a2, rsub_a3, rsub_s0, rsub_s1, rsub_s2, rsub_s3, rsub_s4, rsub_s5, rsub_s6, rsub_s7;
 	reg [6:0] rrd;
 	reg [WARP_W-1:0] rwarp;
 	reg [GRP_W-1:0] rgrp;
 	reg rlast;
 	reg [SBE_W:0] rsbe;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [LW-1:0] li, pli_1, pli_2, pli_3;
-	(* shreg_extract = "no", keep = "true" *) reg [LW-1:0] li_radr, li_lane, li_rdat_lo, li_rdat_hi, li_rcmp_lo, li_rcmp_hi, li_atom;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_radr, li_lane, li_lane1, li_lane2, li_lane3, li_lane4, li_atom;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rdat_s0, li_rdat_s1, li_rdat_s2, li_rdat_s3, li_rdat_s4, li_rdat_s5, li_rdat_s6, li_rdat_s7;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rdat_s8, li_rdat_s9, li_rdat_s10, li_rdat_s11, li_rdat_s12, li_rdat_s13, li_rdat_s14, li_rdat_s15;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rcmp_s0, li_rcmp_s1, li_rcmp_s2, li_rcmp_s3, li_rcmp_s4, li_rcmp_s5, li_rcmp_s6, li_rcmp_s7;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rcmp_s8, li_rcmp_s9, li_rcmp_s10, li_rcmp_s11, li_rcmp_s12, li_rcmp_s13, li_rcmp_s14, li_rcmp_s15;
 	reg [NPHYS-1:0] li_radr_oh;
 	(* dont_touch = "true" *) reg [NPHYS-1:0] li_radr_oh_hi;
-	reg sc_done_r;
+	reg sc_done_r, sc_done_addr_r;
 	reg [31:0] asum_r, w_other_r;
 	(* shreg_extract = "no", max_fanout = 12 *) reg pval_1, pval_2, pval_3;
 	reg [AW-1:0] ram_addr_r;
 	(* max_fanout = 12 *) reg ram_we_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ram_we_b;
 	wire [31:0] ram_wd_r;
 	reg [31:0] q;
 	(* dont_touch = "true" *) reg [31:0] q_pipe;
@@ -163,7 +205,9 @@ module atg_su_lds #(
 	(* max_fanout = 12 *) wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LDS;
 	(* max_fanout = 12 *) wire is_sts = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_STS;
 	(* max_fanout = 12 *) wire is_atom = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_ATOM;
-	wire [NPHYS-1:0] xl = is_sts || is_atom ? x_mask[2*NPHYS-1:NPHYS] : x_mask[NPHYS-1:0];
+	wire use_xmask_hi_a = (is_sts || is_atom) && en_post_lds5[8];
+	wire [NPHYS-1:0] xl = use_xmask_hi_a ? x_mask[2*NPHYS-1:NPHYS] : x_mask[NPHYS-1:0];
+	wire xl_zero = (is_sts || is_atom) ? (x_mask[2*NPHYS-1:NPHYS] == {NPHYS{1'b0}}) : (x_mask[NPHYS-1:0] == {NPHYS{1'b0}});
 	(* max_fanout = 12 *) wire [31:0] imm = is_atom ? 32'd0 : x_uop[ATG_UOP_IMM +: 32];
 	/* Lane li's word address (parallel 4-lane group tree using pre-decoded 1-hot li_radr_oh). */
 	localparam integer NG_ADR = (NPHYS >= 32) ? 8 : (NPHYS >= 16) ? 4 : (NPHYS >= 8) ? 2 : 1;
@@ -191,63 +235,51 @@ module atg_su_lds #(
 			a_mux = a_mux | a_grp[ga*AW +: AW];
 	end
 	(* max_fanout = 12 *) wire [AW-1:0] a = a_mux;
-	(* max_fanout = 12 *) wire lane_on = lanes[li_lane];
+	(* max_fanout = 12 *) wire lane_on   = lanes[li_lane];
+	wire lane_on_b = lanes[li_lane1];
+	wire lane_on_d = lanes[li_lane2];
+	wire lane_on_c = lanes[li_lane3];
+	wire lane_on_e = lanes[li_lane4];
 	/* An atom lane's read-modify-write uses q_pipe (dedicated fabric register after BRAM q). */
-	wire [LW-1:0] li_rdat_lo0, li_rdat_lo1, li_rdat_hi0, li_rdat_hi1;
-	wire [LW-1:0] li_rcmp_lo0, li_rcmp_lo1, li_rcmp_hi0, li_rcmp_hi1;
-`ifdef SYNTH_KINTEX7
-	genvar glrb;
-	generate
-		for (glrb = 0; glrb < LW; glrb = glrb + 1) begin : g_lird_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrdl0 (.I0(li_rdat_lo[glrb]), .O(li_rdat_lo0[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrdl1 (.I0(li_rdat_lo[glrb]), .O(li_rdat_lo1[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrdh0 (.I0(li_rdat_hi[glrb]), .O(li_rdat_hi0[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrdh1 (.I0(li_rdat_hi[glrb]), .O(li_rdat_hi1[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrcl0 (.I0(li_rcmp_lo[glrb]), .O(li_rcmp_lo0[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrcl1 (.I0(li_rcmp_lo[glrb]), .O(li_rcmp_lo1[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrch0 (.I0(li_rcmp_hi[glrb]), .O(li_rcmp_hi0[glrb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lrch1 (.I0(li_rcmp_hi[glrb]), .O(li_rcmp_hi1[glrb]));
-		end
-	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
-	genvar glrb;
-	generate
-		for (glrb = 0; glrb < LW; glrb = glrb + 1) begin : g_lird_buf
-			assign li_rdat_lo0[glrb] = li_rdat_lo[glrb];
-			assign li_rdat_lo1[glrb] = li_rdat_lo[glrb];
-			assign li_rdat_hi0[glrb] = li_rdat_hi[glrb];
-			assign li_rdat_hi1[glrb] = li_rdat_hi[glrb];
-			assign li_rcmp_lo0[glrb] = li_rcmp_lo[glrb];
-			assign li_rcmp_lo1[glrb] = li_rcmp_lo[glrb];
-			assign li_rcmp_hi0[glrb] = li_rcmp_hi[glrb];
-			assign li_rcmp_hi1[glrb] = li_rcmp_hi[glrb];
-		end
-	endgenerate
-`else
-	assign li_rdat_lo0 = li_rdat_lo;
-	assign li_rdat_lo1 = li_rdat_lo;
-	assign li_rdat_hi0 = li_rdat_hi;
-	assign li_rdat_hi1 = li_rdat_hi;
-	assign li_rcmp_lo0 = li_rcmp_lo;
-	assign li_rcmp_lo1 = li_rcmp_lo;
-	assign li_rcmp_hi0 = li_rcmp_hi;
-	assign li_rcmp_hi1 = li_rcmp_hi;
-`endif
 	wire [31:0] cur_rdat = {
-		rdat[{li_rdat_hi1, 5'd24} +: 8], rdat[{li_rdat_hi0, 5'd16} +: 8],
-		rdat[{li_rdat_lo1, 5'd8}  +: 8], rdat[{li_rdat_lo0, 5'd0}  +: 8]
+		rdat[{li_rdat_s15, 5'd30} +: 2], rdat[{li_rdat_s14, 5'd28} +: 2],
+		rdat[{li_rdat_s13, 5'd26} +: 2], rdat[{li_rdat_s12, 5'd24} +: 2],
+		rdat[{li_rdat_s11, 5'd22} +: 2], rdat[{li_rdat_s10, 5'd20} +: 2],
+		rdat[{li_rdat_s9,  5'd18} +: 2], rdat[{li_rdat_s8,  5'd16} +: 2],
+		rdat[{li_rdat_s7,  5'd14} +: 2], rdat[{li_rdat_s6,  5'd12} +: 2],
+		rdat[{li_rdat_s5,  5'd10} +: 2], rdat[{li_rdat_s4,  5'd8}  +: 2],
+		rdat[{li_rdat_s3,  5'd6}  +: 2], rdat[{li_rdat_s2,  5'd4}  +: 2],
+		rdat[{li_rdat_s1,  5'd2}  +: 2], rdat[{li_rdat_s0,  5'd0}  +: 2]
 	};
 	wire [31:0] cur_rcmp = {
-		rcmp[{li_rcmp_hi1, 5'd24} +: 8], rcmp[{li_rcmp_hi0, 5'd16} +: 8],
-		rcmp[{li_rcmp_lo1, 5'd8}  +: 8], rcmp[{li_rcmp_lo0, 5'd0}  +: 8]
+		rcmp[{li_rcmp_s15, 5'd30} +: 2], rcmp[{li_rcmp_s14, 5'd28} +: 2],
+		rcmp[{li_rcmp_s13, 5'd26} +: 2], rcmp[{li_rcmp_s12, 5'd24} +: 2],
+		rcmp[{li_rcmp_s11, 5'd22} +: 2], rcmp[{li_rcmp_s10, 5'd20} +: 2],
+		rcmp[{li_rcmp_s9,  5'd18} +: 2], rcmp[{li_rcmp_s8,  5'd16} +: 2],
+		rcmp[{li_rcmp_s7,  5'd14} +: 2], rcmp[{li_rcmp_s6,  5'd12} +: 2],
+		rcmp[{li_rcmp_s5,  5'd10} +: 2], rcmp[{li_rcmp_s4,  5'd8}  +: 2],
+		rcmp[{li_rcmp_s3,  5'd6}  +: 2], rcmp[{li_rcmp_s2,  5'd4}  +: 2],
+		rcmp[{li_rcmp_s1,  5'd2}  +: 2], rcmp[{li_rcmp_s0,  5'd0}  +: 2]
 	};
 	wire [15:0] asum_lo_s, asum_hi_s;
 	wire        asum_lo_co, asum_hi_co_unused;
 	(* dont_touch = "true" *) reg  [15:0] asum_lo_r;
 	(* dont_touch = "true" *) reg         asum_cy_r;
-	wire        atom_is_sub = (rsub == 4'd5);
-	wire [31:0] atom_b_as = atom_is_sub ? ~atom_b : atom_b;
-	am_add #(.W(16)) u_asum_lo (.a(q_pipe[15:0]),  .b(atom_b_as[15:0]),  .ci(atom_is_sub), .s(asum_lo_s), .co(asum_lo_co));
+	wire [7:0] atom_is_sub_n = {
+		(rsub_s7 == 4'd5), (rsub_s6 == 4'd5), (rsub_s5 == 4'd5), (rsub_s4 == 4'd5),
+		(rsub_s3 == 4'd5), (rsub_s2 == 4'd5), (rsub_s1 == 4'd5), (rsub_s0 == 4'd5)
+	};
+	wire [31:0] atom_b_as = {
+		atom_is_sub_n[7] ? ~atom_b[31:28] : atom_b[31:28],
+		atom_is_sub_n[6] ? ~atom_b[27:24] : atom_b[27:24],
+		atom_is_sub_n[5] ? ~atom_b[23:20] : atom_b[23:20],
+		atom_is_sub_n[4] ? ~atom_b[19:16] : atom_b[19:16],
+		atom_is_sub_n[3] ? ~atom_b[15:12] : atom_b[15:12],
+		atom_is_sub_n[2] ? ~atom_b[11:8]  : atom_b[11:8],
+		atom_is_sub_n[1] ? ~atom_b[7:4]   : atom_b[7:4],
+		atom_is_sub_n[0] ? ~atom_b[3:0]   : atom_b[3:0]
+	};
+	am_add #(.W(16)) u_asum_lo (.a(q_pipe[15:0]),  .b(atom_b_as[15:0]),  .ci(atom_is_sub_n[0]), .s(asum_lo_s), .co(asum_lo_co));
 	am_add #(.W(16)) u_asum_hi (.a(q_pipe[31:16]), .b(atom_b_as[31:16]), .ci(asum_cy_r),   .s(asum_hi_s), .co(asum_hi_co_unused));
 	wire [31:0] asum = {asum_hi_s, asum_lo_r};
 
@@ -287,20 +319,33 @@ module atg_su_lds #(
 `ifdef MUT_LDS_ATOM_RAW
 	wire atom_active = 1'b0;
 `else
-	wire atom_active = ratom && lane_on;
+	wire atom_active   = ratom_v[0] && lane_on;
+	wire atom_active_b = ratom_v[1] && lane_on_b;
+	wire atom_active_d = ratom_v[2] && lane_on_d;
+	wire atom_active_c = ratom_v[3] && lane_on_c;
+	wire atom_active_e = ratom_v[4] && lane_on_e;
+	wire atom_active_f = atom_active_e && en_post_lds5[15];
 `endif
 	assign x_ready = st == IDLE && !ram_we_r;
 
 	/* Session protection scrub counter. */
-	wire sc_on;
-	wire [AW-1:0] sc_a;
+	wire sc_on, sc_on2, sc_on3;
+	wire [AW-1:0] sc_a, sc_a2_unused, sc_a3_unused;
 
 	atg_su_scrub #(.DEPTH(NW), .AW(AW)) sc (
 		.clk(clk), .rst_n(rst_n), .start(scrub_sc), .on(sc_on), .a(sc_a)
 	);
+	atg_su_scrub #(.DEPTH(NW), .AW(AW)) sc2 (
+		.clk(clk), .rst_n(rst_n), .start(scrub && en_post_lds7[0]), .on(sc_on2), .a(sc_a2_unused)
+	);
+	atg_su_scrub #(.DEPTH(NW), .AW(AW)) sc3 (
+		.clk(clk), .rst_n(rst_n), .start(scrub && en_post_lds7[1]), .on(sc_on3), .a(sc_a3_unused)
+	);
 
-	/* The word addresses of the group on x_*: (rs1 + imm) / 4, its low AW bits. */
-	(* dont_touch = "true" *) wire lds_atom_base = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3);
+	wire [AW+1:0] imm_raw = is_atom ? {(AW+2){1'b0}} : x_uop[ATG_UOP_IMM +: AW+2];
+	wire [AW+1:0] imm_hi  = imm_raw & {en_post_lds0[AW+1:0]};
+	(* dont_touch = "true" *) wire lds_atom_base_lo = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3) && en_post_lds9[8];
+	(* dont_touch = "true" *) wire lds_atom_base_hi = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3) && en_post_lds9[9];
 	wire [NPHYS*AW-1:0] xadr;
 	genvar l, glh;
 	generate
@@ -317,7 +362,7 @@ module atg_su_lds #(
 				assign imm_l[gbimm] = imm[gbimm];
 			end
 `else
-			assign imm_l = imm[AW+1:0];
+			assign imm_l = (l < (NPHYS / 2)) ? imm_raw : imm_hi;
 `endif
 			wire [AW+1:0] ba;
 			wire co_unused;
@@ -326,106 +371,72 @@ module atg_su_lds #(
 			assign xadr[l*AW +: AW] = ba[AW+1:2];
 			wire unused_b = &{1'b0, ba[1:0]};
 
-			wire lds_take_l;
-`ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_a (.I0((l < NPHYS/2) ? lds_take_g0 : lds_take_g1), .O(lds_take_l));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign lds_take_l = (l < NPHYS/2) ? lds_take_g0 : lds_take_g1;
-`else
-			assign lds_take_l  = lds_idle_rep[l];
-`endif
+			wire lds_take_l = lds_idle_a[l];
 			(* shreg_extract = "no" *) reg [AW-1:0] radr_l_r;
 			always @(posedge clk)
 				if (lds_take_l)
 					radr_l_r <= xadr[l*AW +: AW];
 			assign radr[l*AW +: AW] = radr_l_r;
 
-			for (glh = 0; glh < 2; glh = glh + 1) begin : g_lds_half
-				wire lds_take_dat, lds_take_cmp, lds_take_res;
-`ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_dat (.I0(lds_take_l), .O(lds_take_dat));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_cmp (.I0(lds_take_l), .O(lds_take_cmp));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_res (.I0(lds_take_l), .O(lds_take_res));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign lds_take_dat = lds_take_l;
-				assign lds_take_cmp = lds_take_l;
-				assign lds_take_res = lds_take_l;
-`else
-				assign lds_take_dat = lds_take_l;
-				assign lds_take_cmp = lds_take_l;
-				assign lds_take_res = lds_take_l;
-`endif
-				wire lds_atom_we_h = lds_atom_base && lanes[l] && (li == l[LW-1:0]);
-				wire lds_rd_we_h   = pval_3 && (pli_3 == l[LW-1:0]);
-				(* dont_touch = "true" *) wire lds_q_we_h = lds_rd_we_h || lds_atom_we_h;
-				(* shreg_extract = "no" *) reg [15:0] rdat_h_r, rcmp_h_r, res_h_r;
+			for (glh = 0; glh < 4; glh = glh + 1) begin : g_lds_byte
+				wire lds_take_dat = lds_idle_d[l*4 + glh];
+				wire lds_take_cmp = lds_idle_c[l*4 + glh];
+				wire lds_take_res = lds_idle_r[l*4 + glh];
+				wire lds_atom_we_b = (((l < (NPHYS / 2)) ? lds_atom_base_lo : lds_atom_base_hi) && en_post_lds2[4 + glh]) && lanes[l] && (li == l[LW-1:0]);
+				wire lds_rd_we_b   = (pval_3 && ((l < (NPHYS / 2)) ? en_post_lds2[glh] : en_post_lds9[glh])) && (pli_3 == l[LW-1:0]);
+				wire lds_q_we_b = lds_rd_we_b || lds_atom_we_b;
+				(* shreg_extract = "no" *) reg [7:0] rdat_b_r, rcmp_b_r, res_b_r;
 				always @(posedge clk) begin
 					if (lds_take_dat)
-						rdat_h_r <= x_b[l*32 + glh*16 +: 16];
+						rdat_b_r <= x_b[l*32 + glh*8 +: 8];
 					if (lds_take_cmp)
-						rcmp_h_r <= x_c[l*32 + glh*16 +: 16];
+						rcmp_b_r <= x_c[l*32 + glh*8 +: 8];
 					if (lds_take_res)
-						res_h_r <= 16'd0;
-					else if (lds_q_we_h)
-						res_h_r <= q_pipe[glh*16 +: 16];
+						res_b_r <= 8'd0;
+					else if (lds_q_we_b)
+						res_b_r <= q_pipe[glh*8 +: 8];
 				end
-				assign rdat[l*32 + glh*16 +: 16] = rdat_h_r;
-				assign rcmp[l*32 + glh*16 +: 16] = rcmp_h_r;
-				assign res[l*32 + glh*16 +: 16]  = res_h_r;
+				assign rdat[l*32 + glh*8 +: 8] = rdat_b_r;
+				assign rcmp[l*32 + glh*8 +: 8] = rcmp_b_r;
+				assign res[l*32 + glh*8 +: 8]  = res_b_r;
 			end
 		end
 
-		for (glh = 0; glh < 2; glh = glh + 1) begin : g_wd_half
-			(* dont_touch = "true" *) wire [3:0] rsub_h = rsub;
-			(* dont_touch = "true" *) wire use_old_h = use_old_flat;
-			wire [15:0] old_h = q_pipe[glh*16 +: 16];
-			wire [15:0] b_h   = atom_b[glh*16 +: 16];
-			(* dont_touch = "true" *) wire [15:0] w_other_h =
-				(rsub_h == 4'd0) ? (old_h & b_h) :
-				(rsub_h == 4'd1) ? (old_h | b_h) :
-				(rsub_h == 4'd2) ? (old_h ^ b_h) :
-				(use_old_h ? old_h : b_h);
-			wire wd_zero_h, wd_atom_h, wd_sts_h, is_addsub_h, wr_atom_en_0, wr_atom_en_1;
-`ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ias  (.I0(rsub_h == 4'd4 || rsub_h == 4'd5),                    .O(is_addsub_h));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdz  (.I0(scrub_we || sc_on),                                .O(wd_zero_h));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wda  (.I0((st == ACCESS) && atom_active && (aph == 3'd5)),       .O(wd_atom_h));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wds  (.I0((st == ACCESS) && !atom_active && !ratom && rsts && lane_on), .O(wd_sts_h));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wrat0 (.I0((st == ACCESS) && atom_active && (aph == 3'd4)),      .O(wr_atom_en_0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wrat1 (.I0((st == ACCESS) && atom_active && (aph == 3'd4)),      .O(wr_atom_en_1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign is_addsub_h = rsub_h == 4'd4 || rsub_h == 4'd5;
-			assign wd_zero_h = scrub_we || sc_on;
-			assign wd_atom_h = (st == ACCESS) && atom_active && (aph == 3'd5);
-			assign wd_sts_h = (st == ACCESS) && !atom_active && !ratom && rsts && lane_on;
-			assign wr_atom_en_0 = (st == ACCESS) && atom_active && (aph == 3'd4);
-			assign wr_atom_en_1 = (st == ACCESS) && atom_active && (aph == 3'd4);
-`else
-			assign is_addsub_h = (rsub_h == 4'd4 || rsub_h == 4'd5);
-			assign wd_zero_h = scrub_we || sc_on;
-			assign wd_atom_h = (st == ACCESS) && atom_active && (aph == 3'd5);
-			assign wd_sts_h  = (st == ACCESS) && !atom_active && !ratom && rsts && lane_on;
-			assign wr_atom_en_0 = (st == ACCESS) && atom_active && (aph == 3'd4);
-			assign wr_atom_en_1 = (st == ACCESS) && atom_active && (aph == 3'd4);
-`endif
-			wire [15:0] w_atom_h = is_addsub_h ? asum_r[glh*16 +: 16] : w_other_r[glh*16 +: 16];
-			(* shreg_extract = "no", dont_touch = "true" *) reg [15:0] ram_wd_h_r;
+		for (glh = 0; glh < 4; glh = glh + 1) begin : g_wd_byte
+			wire [3:0] rsub_wb = (glh == 0) ? rsub_w0 : (glh == 1) ? rsub_w1 : (glh == 2) ? rsub_w2 : rsub_w3;
+			wire [3:0] rsub_ab = (glh == 0) ? rsub_a0 : (glh == 1) ? rsub_a1 : (glh == 2) ? rsub_a2 : rsub_a3;
+			wire use_old_b = use_old_flat && en_post_lds3[glh];
+			wire [7:0] old_b = q_pipe[glh*8 +: 8];
+			wire [7:0] b_b   = atom_b[glh*8 +: 8];
+			wire [7:0] w_other_b =
+				(rsub_wb == 4'd0) ? (old_b & b_b) :
+				(rsub_wb == 4'd1) ? (old_b | b_b) :
+				(rsub_wb == 4'd2) ? (old_b ^ b_b) :
+				(use_old_b ? old_b : b_b);
+			wire is_addsub_b  = (rsub_ab == 4'd4) || (rsub_ab == 4'd5);
+			wire wd_zero_b    = (scrub_wd || sc_on2) && en_post_lds3[4 + glh];
+			wire wd_atom_b    = st_acc_v[0] && atom_active_b && (aph == 3'd5) && en_post_lds3[4 + glh];
+			wire wd_sts_b     = st_acc_v[0] && !atom_active_b && !ratom_b && rsts && lane_on_b && en_post_lds3[8 + glh];
+			wire wr_atom_en_0 = st_acc_v[1] && atom_active_b && (aph == 3'd4) && en_post_lds3[12 + glh];
+			wire wr_atom_en_1 = st_acc_v[1] && atom_active_b && (aph == 3'd4) && en_post_lds2[8 + glh];
+			wire [7:0] w_atom_b = is_addsub_b ? asum_r[glh*8 +: 8] : w_other_r[glh*8 +: 8];
+			(* shreg_extract = "no", dont_touch = "true" *) reg [7:0] ram_wd_b_r;
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p)
-					ram_wd_h_r <= 16'd0;
-				else if (wd_zero_h)
-					ram_wd_h_r <= 16'd0;
-				else if (wd_atom_h)
-					ram_wd_h_r <= w_atom_h;
-				else if (wd_sts_h)
-					ram_wd_h_r <= cur_rdat[glh*16 +: 16];
+					ram_wd_b_r <= 8'd0;
+				else if (wd_zero_b)
+					ram_wd_b_r <= 8'd0;
+				else if (wd_atom_b)
+					ram_wd_b_r <= w_atom_b;
+				else if (wd_sts_b)
+					ram_wd_b_r <= cur_rdat[glh*8 +: 8];
 			end
-			assign ram_wd_r[glh*16 +: 16] = ram_wd_h_r;
+			assign ram_wd_r[glh*8 +: 8] = ram_wd_b_r;
 			always @(posedge clk) begin
 				if (wr_atom_en_0)
-					asum_r[glh*16 +: 16]    <= asum[glh*16 +: 16];
+					asum_r[glh*8 +: 8]    <= asum[glh*8 +: 8];
 				if (wr_atom_en_1)
-					w_other_r[glh*16 +: 16] <= w_other_h;
+					w_other_r[glh*8 +: 8] <= w_other_b;
 			end
 		end
 	endgenerate
@@ -451,6 +462,86 @@ module atg_su_lds #(
 `else
 	assign li_next_b = li_next;
 `endif
+	wire [LW-1:0] li_next_s [0:7];
+	genvar glns;
+	generate
+		for (glns = 0; glns < 8; glns = glns + 1) begin : g_li_nxt_s
+			assign li_next_s[glns] = li_next & {LW{en_post_lds5[glns]}};
+		end
+	endgenerate
+	wire lds_acc_step_dat0 = !scrub_li && !sc_on2 && st_acc_v[0] && (!atom_active_d || (aph == 3'd6));
+	wire lds_acc_step_dat1 = !scrub_li && !sc_on2 && st_acc_v[1] && (!atom_active_d || (aph == 3'd6));
+	wire lds_acc_step_cmp0 = !scrub_li && !sc_on2 && st_acc_v[2] && (!atom_active_c || (aph == 3'd6));
+	wire lds_acc_step_cmp1 = !scrub_li && !sc_on2 && st_acc_v[3] && (!atom_active_c || (aph == 3'd6));
+	wire lds_acc_step_raw0 = !scrub_li && !sc_on3 && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[2];
+	wire lds_acc_step_raw1 = !scrub_li && !sc_on3 && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[3];
+	wire lds_li_ok_oh      = !scrub_li && !sc_on2 && en_post_lds8[5];
+	wire lds_li_ok_g0      = !scrub_li && !sc_on2 && en_post_lds8[6];
+	wire lds_li_ok_g1      = !scrub_li && !sc_on2 && en_post_lds8[7];
+	wire lds_li_ok_tk      = !scrub_li && !sc_on2 && en_post_lds8[8];
+	wire lds_li_ok_bt      = !scrub_li && !sc_on2 && en_post_lds8[9];
+	wire lds_wd_ok_tk      = !scrub_wd && !sc_on3 && en_post_lds8[10];
+	wire lds_wd_ok_bt      = !scrub_wd && !sc_on3 && en_post_lds8[11];
+	wire lds_bt_a_en       = (st == BEAT) && l_ready && en_post_lds8[12];
+	wire lds_bt_b_en       = (st == BEAT) && l_ready && en_post_lds8[13];
+	wire lds_li_clr_oh0   = lds_li_ok_oh && lds_idle_chk_0 && en_post_lds5[10];
+	wire lds_li_clr_oh1   = lds_li_ok_oh && lds_idle_chk_1 && en_post_lds5[11];
+	wire lds_li_inc_oh0   = lds_acc_step_raw1 && en_post_lds5[12];
+	wire lds_li_inc_oh1   = lds_acc_step_raw1 && en_post_lds5[13];
+
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			li_radr_oh    <= {{(NPHYS-1){1'b0}}, 1'b1};
+			li_radr_oh_hi <= {{(NPHYS-1){1'b0}}, 1'b1};
+		end else begin
+			if (lds_li_clr_oh0)
+				li_radr_oh <= {{(NPHYS-1){1'b0}}, 1'b1};
+			else if (lds_li_inc_oh0)
+				li_radr_oh <= {li_radr_oh[NPHYS-2:0], 1'b0};
+			if (lds_li_clr_oh1)
+				li_radr_oh_hi <= {{(NPHYS-1){1'b0}}, 1'b1};
+			else if (lds_li_inc_oh1)
+				li_radr_oh_hi <= {li_radr_oh_hi[NPHYS-2:0], 1'b0};
+		end
+	end
+
+	wire [7:0] lds_li_clr_g, lds_li_inc_g;
+	genvar glig;
+	generate
+		for (glig = 0; glig < 8; glig = glig + 1) begin : g_li_en
+			assign lds_li_clr_g[glig] = ((glig < 4) ? lds_li_ok_g0 : lds_li_ok_g1) && lds_idle_chk_2 && en_post_lds4[glig];
+			assign lds_li_inc_g[glig] = ((glig < 2) ? lds_acc_step_dat0 : (glig < 4) ? lds_acc_step_dat1 : (glig < 6) ? lds_acc_step_cmp0 : lds_acc_step_cmp1) && en_post_lds4[8 + glig];
+		end
+	endgenerate
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			li_rdat_s0  <= {LW{1'b0}}; li_rdat_s1  <= {LW{1'b0}}; li_rdat_s2  <= {LW{1'b0}}; li_rdat_s3  <= {LW{1'b0}};
+			li_rdat_s4  <= {LW{1'b0}}; li_rdat_s5  <= {LW{1'b0}}; li_rdat_s6  <= {LW{1'b0}}; li_rdat_s7  <= {LW{1'b0}};
+			li_rdat_s8  <= {LW{1'b0}}; li_rdat_s9  <= {LW{1'b0}}; li_rdat_s10 <= {LW{1'b0}}; li_rdat_s11 <= {LW{1'b0}};
+			li_rdat_s12 <= {LW{1'b0}}; li_rdat_s13 <= {LW{1'b0}}; li_rdat_s14 <= {LW{1'b0}}; li_rdat_s15 <= {LW{1'b0}};
+			li_rcmp_s0  <= {LW{1'b0}}; li_rcmp_s1  <= {LW{1'b0}}; li_rcmp_s2  <= {LW{1'b0}}; li_rcmp_s3  <= {LW{1'b0}};
+			li_rcmp_s4  <= {LW{1'b0}}; li_rcmp_s5  <= {LW{1'b0}}; li_rcmp_s6  <= {LW{1'b0}}; li_rcmp_s7  <= {LW{1'b0}};
+			li_rcmp_s8  <= {LW{1'b0}}; li_rcmp_s9  <= {LW{1'b0}}; li_rcmp_s10 <= {LW{1'b0}}; li_rcmp_s11 <= {LW{1'b0}};
+			li_rcmp_s12 <= {LW{1'b0}}; li_rcmp_s13 <= {LW{1'b0}}; li_rcmp_s14 <= {LW{1'b0}}; li_rcmp_s15 <= {LW{1'b0}};
+		end else begin
+			if (lds_li_clr_g[0]) begin li_rdat_s0 <= {LW{1'b0}}; li_rdat_s1 <= {LW{1'b0}}; li_rdat_s2 <= {LW{1'b0}}; li_rdat_s3 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[0]) begin li_rdat_s0 <= li_next_s[0]; li_rdat_s1 <= li_next_s[0]; li_rdat_s2 <= li_next_s[0]; li_rdat_s3 <= li_next_s[0]; end
+			if (lds_li_clr_g[1]) begin li_rdat_s4 <= {LW{1'b0}}; li_rdat_s5 <= {LW{1'b0}}; li_rdat_s6 <= {LW{1'b0}}; li_rdat_s7 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[1]) begin li_rdat_s4 <= li_next_s[1]; li_rdat_s5 <= li_next_s[1]; li_rdat_s6 <= li_next_s[1]; li_rdat_s7 <= li_next_s[1]; end
+			if (lds_li_clr_g[2]) begin li_rdat_s8 <= {LW{1'b0}}; li_rdat_s9 <= {LW{1'b0}}; li_rdat_s10 <= {LW{1'b0}}; li_rdat_s11 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[2]) begin li_rdat_s8 <= li_next_s[2]; li_rdat_s9 <= li_next_s[2]; li_rdat_s10 <= li_next_s[2]; li_rdat_s11 <= li_next_s[2]; end
+			if (lds_li_clr_g[3]) begin li_rdat_s12 <= {LW{1'b0}}; li_rdat_s13 <= {LW{1'b0}}; li_rdat_s14 <= {LW{1'b0}}; li_rdat_s15 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[3]) begin li_rdat_s12 <= li_next_s[3]; li_rdat_s13 <= li_next_s[3]; li_rdat_s14 <= li_next_s[3]; li_rdat_s15 <= li_next_s[3]; end
+			if (lds_li_clr_g[4]) begin li_rcmp_s0 <= {LW{1'b0}}; li_rcmp_s1 <= {LW{1'b0}}; li_rcmp_s2 <= {LW{1'b0}}; li_rcmp_s3 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[4]) begin li_rcmp_s0 <= li_next_s[4]; li_rcmp_s1 <= li_next_s[4]; li_rcmp_s2 <= li_next_s[4]; li_rcmp_s3 <= li_next_s[4]; end
+			if (lds_li_clr_g[5]) begin li_rcmp_s4 <= {LW{1'b0}}; li_rcmp_s5 <= {LW{1'b0}}; li_rcmp_s6 <= {LW{1'b0}}; li_rcmp_s7 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[5]) begin li_rcmp_s4 <= li_next_s[5]; li_rcmp_s5 <= li_next_s[5]; li_rcmp_s6 <= li_next_s[5]; li_rcmp_s7 <= li_next_s[5]; end
+			if (lds_li_clr_g[6]) begin li_rcmp_s8 <= {LW{1'b0}}; li_rcmp_s9 <= {LW{1'b0}}; li_rcmp_s10 <= {LW{1'b0}}; li_rcmp_s11 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[6]) begin li_rcmp_s8 <= li_next_s[6]; li_rcmp_s9 <= li_next_s[6]; li_rcmp_s10 <= li_next_s[6]; li_rcmp_s11 <= li_next_s[6]; end
+			if (lds_li_clr_g[7]) begin li_rcmp_s12 <= {LW{1'b0}}; li_rcmp_s13 <= {LW{1'b0}}; li_rcmp_s14 <= {LW{1'b0}}; li_rcmp_s15 <= {LW{1'b0}}; end
+			else if (lds_li_inc_g[7]) begin li_rcmp_s12 <= li_next_s[7]; li_rcmp_s13 <= li_next_s[7]; li_rcmp_s14 <= li_next_s[7]; li_rcmp_s15 <= li_next_s[7]; end
+		end
+	end
 
 	wire [AW-1:0] sc_a_next;
 	wire sc_a_co_unused;
@@ -458,50 +549,97 @@ module atg_su_lds #(
 
 	assign scrub_busy = sc_on;
 
-	wire lds_idle_ce_a0, lds_idle_ce_a1, lds_idle_ce_b;
-	wire atom_bc_ce_raw = !scrub_ctl && !sc_on && (st == ACCESS) && atom_active && (aph == 3'd0);
-	wire atom_bc_ce_0, atom_bc_ce_1, atom_bc_ce_2, atom_bc_ce_3;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldicea0 (.I0(lds_take_raw), .O(lds_idle_ce_a0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldicea1 (.I0(lds_take_raw), .O(lds_idle_ce_a1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldiceb  (.I0(lds_take_raw), .O(lds_idle_ce_b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_atb0  (.I0(atom_bc_ce_raw), .O(atom_bc_ce_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_atb1  (.I0(atom_bc_ce_raw), .O(atom_bc_ce_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_atc0  (.I0(atom_bc_ce_raw), .O(atom_bc_ce_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_atc1  (.I0(atom_bc_ce_raw), .O(atom_bc_ce_3));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign lds_idle_ce_a0 = lds_take_raw;
-	assign lds_idle_ce_a1 = lds_take_raw;
-	assign lds_idle_ce_b = lds_take_raw;
-	assign atom_bc_ce_0 = atom_bc_ce_raw;
-	assign atom_bc_ce_1 = atom_bc_ce_raw;
-	assign atom_bc_ce_2 = atom_bc_ce_raw;
-	assign atom_bc_ce_3 = atom_bc_ce_raw;
-`else
-	assign lds_idle_ce_a0 = lds_take_raw;
-	assign lds_idle_ce_a1 = lds_take_raw;
-	assign lds_idle_ce_b  = lds_take_raw;
-	assign atom_bc_ce_0 = atom_bc_ce_raw;
-	assign atom_bc_ce_1 = atom_bc_ce_raw;
-	assign atom_bc_ce_2 = atom_bc_ce_raw;
-	assign atom_bc_ce_3 = atom_bc_ce_raw;
-`endif
+	wire lds_idle_ce_a0, lds_idle_ce_a0b, lds_idle_ce_a1_0, lds_idle_ce_a1_1, lds_idle_ce_a1_2, lds_idle_ce_b0, lds_idle_ce_b1;
+	wire atom_bc_ce_raw = !scrub_ctl && !sc_on && st_acc_v[2] && atom_active_b && (aph == 3'd0);
+	wire atom_bc_ce_0 = atom_bc_ce_raw && en_post_lds1[0];
+	wire atom_bc_ce_1 = atom_bc_ce_raw && en_post_lds1[1];
+	wire atom_bc_ce_2 = atom_bc_ce_raw && en_post_lds1[2];
+	wire atom_bc_ce_3 = atom_bc_ce_raw && en_post_lds1[3];
+	wire atom_bc_ce_4 = atom_bc_ce_raw && en_post_lds1[4];
+	wire atom_bc_ce_5 = atom_bc_ce_raw && en_post_lds1[5];
+	wire atom_bc_ce_6 = atom_bc_ce_raw && en_post_lds1[6];
+	wire atom_bc_ce_7 = atom_bc_ce_raw && en_post_lds1[7];
+	assign lds_idle_ce_a0   = lds_take_raw && en_post_lds1[8];
+	assign lds_idle_ce_a0b  = lds_take_raw && en_post_lds5[14];
+	assign lds_idle_ce_a1_0 = lds_take_raw && en_post_lds1[9];
+	assign lds_idle_ce_a1_1 = lds_take_raw && en_post_lds1[12];
+	wire lds_idle_ce_a1_3   = lds_take_raw && en_post_lds9[11];
+	assign lds_idle_ce_a1_2 = lds_take_raw && en_post_lds1[13];
+	assign lds_idle_ce_b0   = lds_take_raw && en_post_lds1[10];
+	assign lds_idle_ce_b1   = lds_take_raw && en_post_lds1[11];
+	wire rsub_s_raw = st_acc_v[0] && (aph == 3'd0);
+	wire rsub_s_en0 = rsub_s_raw && en_post_lds6[3];
+	wire rsub_s_en1 = rsub_s_raw && en_post_lds7[0];
+	wire rsub_s_en2 = rsub_s_raw && en_post_lds7[1];
+	wire rsub_s_en3 = rsub_s_raw && en_post_lds5[9];
+	wire ram_addr_lds_en = st_acc_v[2] && ((atom_active_f && ((aph == 3'd0) || (aph == 3'd5))) || (!atom_active_f && !ratom));
+	wire ram_addr_lds_lo = !scrub_we && !sc_on && ram_addr_lds_en && en_post_lds6[12];
+	wire ram_addr_lds_hi = !scrub_we && !sc_on && ram_addr_lds_en && en_post_lds6[13];
+	wire ram_addr_sc_lo  = sc_on && !sc_done_addr_r && en_post_lds6[14];
+	wire ram_addr_sc_hi  = sc_on && !sc_done_addr_r && en_post_lds6[15];
+	wire lds_we_lds = st_acc_v[1] && ((atom_active_f && (aph == 3'd5)) || (!atom_active_f && !ratom && rsts && lane_on));
+	wire lds_we_all = scrub_wd || (!scrub_wd && sc_on3 && !sc_done_r && en_post_lds8[14]) || (!scrub_wd && !sc_on3 && lds_we_lds && en_post_lds8[15]);
+	wire lds_we_b = lds_we_all && en_post_lds0[8];
+	wire lds_we_m = lds_we_all && en_post_lds0[9];
+	wire [NPHYS-1:0] lds_take_ln_a, lds_take_ln_b, lds_take_ln_c, lds_beat_ln_a, lds_beat_ln_b, lds_beat_ln_c;
+	genvar glt;
+	generate
+		for (glt = 0; glt < NPHYS; glt = glt + 1) begin : g_lds_tk_ln
+			wire tk_raw_a = lds_li_ok_tk && st_idle_m[glt] && mine && !ram_we_m[glt];
+			wire tk_raw_b = lds_wd_ok_tk && st_idle_m[glt] && mine && !ram_we_m[glt];
+			wire bt_raw_a = lds_li_ok_bt && st_beat_m[glt] && lds_bt_a_en;
+			wire bt_raw_b = lds_wd_ok_bt && st_beat_m[glt] && lds_bt_b_en;
+			assign lds_take_ln_a[glt] = tk_raw_a && en_post_lds6[4 + (glt % 4)];
+			assign lds_take_ln_b[glt] = tk_raw_b && en_post_lds6[8 + (glt % 4)];
+			assign lds_take_ln_c[glt] = tk_raw_b && en_post_lds7[4 + (glt % 4)];
+			assign lds_beat_ln_a[glt] = bt_raw_a && en_post_lds7[8 + (glt % 4)];
+			assign lds_beat_ln_b[glt] = bt_raw_b && en_post_lds7[12 + (glt % 4)];
+			assign lds_beat_ln_c[glt] = bt_raw_b && en_post_lds7[4 + (glt % 4)];
+		end
+	endgenerate
 
+	wire atom_aph3_raw = !scrub_ctl && !sc_on && st_acc_v[3] && atom_active_b && (aph == 3'd3);
+	wire atom_aph3_a0  = atom_aph3_raw && en_post_lds6[0];
+	wire atom_aph3_a1  = atom_aph3_raw && en_post_lds6[1];
+	wire atom_aph3_c   = atom_aph3_raw && en_post_lds6[2];
+	always @(posedge clk) begin
+		if (atom_aph3_a0)
+			asum_lo_r[7:0] <= asum_lo_s[7:0];
+		if (atom_aph3_a1) begin
+			asum_lo_r[15:8] <= asum_lo_s[15:8];
+			asum_cy_r       <= asum_lo_co;
+		end
+		if (atom_aph3_c) begin
+			cmp_eq_b_r     <= cmp_eq_b;
+			cmp_lt_b_r     <= cmp_lt_b;
+			cmp_eq_r       <= cmp_eq_w;
+			cmp_sign_xor_r <= (q_pipe[31] != atom_b[31]);
+			cmp_old31_r    <= q_pipe[31];
+		end
+	end
+
+	integer kln;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			st <= IDLE;
-			lds_idle_rep <= {NPHYS{1'b1}};
+			st_idle_m <= {NPHYS{1'b1}};
+			st_beat_m <= {NPHYS{1'b0}};
+			st_acc_v  <= 4'd0;
+			ram_we_m  <= {NPHYS{1'b0}};
+			lds_idle_a <= {NPHYS{1'b1}};
+			lds_idle_d <= {(NPHYS*4){1'b1}};
+			lds_idle_c <= {(NPHYS*4){1'b1}};
+			lds_idle_r <= {(NPHYS*4){1'b1}};
 			li <= {LW{1'b0}};
 			li_radr <= {LW{1'b0}};
 			li_lane <= {LW{1'b0}};
-			li_rdat_lo <= {LW{1'b0}};
-			li_rdat_hi <= {LW{1'b0}};
-			li_rcmp_lo <= {LW{1'b0}};
-			li_rcmp_hi <= {LW{1'b0}};
+			li_lane1 <= {LW{1'b0}};
+			li_lane2 <= {LW{1'b0}};
+			li_lane3 <= {LW{1'b0}};
+			li_lane4 <= {LW{1'b0}};
 			li_atom <= {LW{1'b0}};
-			li_radr_oh <= {{(NPHYS-1){1'b0}}, 1'b1};
-			li_radr_oh_hi <= {{(NPHYS-1){1'b0}}, 1'b1};
 			sc_done_r <= 1'b0;
+			sc_done_addr_r <= 1'b0;
 			pli_1 <= {LW{1'b0}};
 			pli_2 <= {LW{1'b0}};
 			pli_3 <= {LW{1'b0}};
@@ -511,24 +649,52 @@ module atg_su_lds #(
 			aph <= 3'd0;
 			ram_addr_r <= {AW{1'b0}};
 			ram_we_r <= 1'b0;
+			ram_we_b <= 4'd0;
 			lanes <= {NPHYS{1'b0}};
 			rsts <= 1'b0;
 			ratom <= 1'b0;
+			ratom_b <= 1'b0;
+			ratom_v <= 5'd0;
 			rwrd <= 1'b0;
 			rsub <= 4'd0;
+			rsub_w0 <= 4'd0; rsub_w1 <= 4'd0; rsub_w2 <= 4'd0; rsub_w3 <= 4'd0;
+			rsub_a0 <= 4'd0; rsub_a1 <= 4'd0; rsub_a2 <= 4'd0; rsub_a3 <= 4'd0;
+			rsub_s0 <= 4'd0; rsub_s1 <= 4'd0; rsub_s2 <= 4'd0; rsub_s3 <= 4'd0;
+			rsub_s4 <= 4'd0; rsub_s5 <= 4'd0; rsub_s6 <= 4'd0; rsub_s7 <= 4'd0;
 			rrd <= 7'd0;
 			rwarp <= {WARP_W{1'b0}};
 			rgrp <= {GRP_W{1'b0}};
 			rlast <= 1'b0;
 			rsbe <= {(SBE_W+1){1'b0}};
 		end else begin
+			for (kln = 0; kln < NPHYS; kln = kln + 1) begin
+				if (lds_take_ln_a[kln]) begin
+					lds_idle_a[kln] <= 1'b0;
+					lds_idle_d[kln*4 +: 4] <= 4'd0;
+				end else if (lds_beat_ln_a[kln]) begin
+					lds_idle_a[kln] <= 1'b1;
+					lds_idle_d[kln*4 +: 4] <= 4'hF;
+				end
+				if (lds_take_ln_b[kln])
+					lds_idle_c[kln*4 +: 4] <= 4'd0;
+				else if (lds_beat_ln_b[kln])
+					lds_idle_c[kln*4 +: 4] <= 4'hF;
+				if (lds_take_ln_c[kln])
+					lds_idle_r[kln*4 +: 4] <= 4'd0;
+				else if (lds_beat_ln_c[kln])
+					lds_idle_r[kln*4 +: 4] <= 4'hF;
+			end
 			if (lds_idle_ce_a0) begin
 				lanes <= xl;
 				rsts <= is_sts;
-				ratom <= is_atom;
 				rwrd <= x_uop[ATG_UOP_WRD];
 			end
-			if (lds_idle_ce_a1) begin
+			if (lds_idle_ce_a0b) begin
+				ratom <= is_atom;
+				ratom_b <= is_atom;
+				ratom_v <= {5{is_atom}};
+			end
+			if (lds_idle_ce_a1_0) begin
 				rsub <= x_uop[ATG_UOP_SUB +: 4];
 				rsub_is_sgt_r    <= (x_uop[ATG_UOP_SUB +: 4] == 4'd6);
 				rsub_is_slt_r    <= (x_uop[ATG_UOP_SUB +: 4] == 4'd7);
@@ -538,8 +704,39 @@ module atg_su_lds #(
 				rsub_is_const1_r <= x_uop[ATG_UOP_SUB + 3] &&
 					(x_uop[ATG_UOP_SUB + 2] || (x_uop[ATG_UOP_SUB + 1] && x_uop[ATG_UOP_SUB + 0]));
 			end
-			if (lds_idle_ce_b) begin
+			if (lds_idle_ce_a1_1) begin
+				rsub_w0 <= x_uop[ATG_UOP_SUB +: 4];
+				rsub_w1 <= x_uop[ATG_UOP_SUB +: 4];
+			end
+			if (lds_idle_ce_a1_3) begin
+				rsub_w2 <= x_uop[ATG_UOP_SUB +: 4];
+				rsub_w3 <= x_uop[ATG_UOP_SUB +: 4];
+			end
+			if (lds_idle_ce_a1_2) begin
+				rsub_a0 <= x_uop[ATG_UOP_SUB +: 4];
+				rsub_a1 <= x_uop[ATG_UOP_SUB +: 4];
+				rsub_a2 <= x_uop[ATG_UOP_SUB +: 4];
+				rsub_a3 <= x_uop[ATG_UOP_SUB +: 4];
+			end
+			if (rsub_s_en0) begin
+				rsub_s0 <= rsub;
+				rsub_s1 <= rsub;
+			end
+			if (rsub_s_en1) begin
+				rsub_s2 <= rsub;
+				rsub_s3 <= rsub;
+			end
+			if (rsub_s_en2) begin
+				rsub_s4 <= rsub;
+				rsub_s5 <= rsub;
+			end
+			if (rsub_s_en3) begin
+				rsub_s6 <= rsub;
+				rsub_s7 <= rsub;
+			end
+			if (lds_idle_ce_b0)
 				rrd <= x_uop[ATG_UOP_RD +: 7];
+			if (lds_idle_ce_b1) begin
 				rwarp <= x_warp;
 				rgrp <= x_grp;
 				rlast <= x_last;
@@ -552,101 +749,100 @@ module atg_su_lds #(
 			pli_2 <= pli_1;
 			pli_3 <= pli_2;
 			ram_we_r <= 1'b0;
-			sc_done_r <= !scrub_we && sc_on && ({{(32-AW){1'b0}}, sc_a_next} == NW - 1);
+			ram_we_m <= {NPHYS{1'b0}};
+			ram_we_b <= 4'd0;
+			sc_done_r      <= !scrub_we && sc_on && ({{(32-AW){1'b0}}, sc_a_next} == NW - 1);
+			sc_done_addr_r <= !scrub_we && sc_on && ({{(32-AW){1'b0}}, sc_a_next} == NW - 1);
 
-			if (scrub_we) begin
+			if (lds_take_li0) begin
+				li <= {LW{1'b0}};
+				li_radr <= {LW{1'b0}};
+				li_lane <= {LW{1'b0}};
+				li_lane1 <= {LW{1'b0}};
+			end else if (lds_acc_step_raw0) begin
+				li <= li_next;
+				li_radr <= li_next;
+				li_lane <= li_next;
+				li_lane1 <= li_next;
+			end
+			if (lds_take_li1) begin
+				li_lane2 <= {LW{1'b0}};
+				li_lane3 <= {LW{1'b0}};
+				li_lane4 <= {LW{1'b0}};
+				li_atom  <= {LW{1'b0}};
+			end else if (lds_acc_step_dat0) begin
+				li_lane2 <= li_next;
+				li_lane3 <= li_next;
+				li_lane4 <= li_next;
+				li_atom  <= li_next;
+			end
+			if (lds_we_b) begin
 				ram_we_r <= 1'b1;
-				ram_addr_r <= {AW{1'b0}};
-			end else if (sc_on) begin
-				if (!sc_done_r) begin
-					ram_we_r <= 1'b1;
-					ram_addr_r <= sc_a_next;
-				end
-			end else begin
+				ram_we_b <= 4'hF;
+			end
+			if (lds_we_m)
+				ram_we_m <= {NPHYS{1'b1}};
+			if (scrub_we)
+				ram_addr_r[4:0] <= 5'd0;
+			else if (ram_addr_sc_lo)
+				ram_addr_r[4:0] <= sc_a_next[4:0];
+			else if (ram_addr_lds_lo)
+				ram_addr_r[4:0] <= a[4:0];
+			if (scrub_we)
+				ram_addr_r[AW-1:5] <= {(AW-5){1'b0}};
+			else if (ram_addr_sc_hi)
+				ram_addr_r[AW-1:5] <= sc_a_next[AW-1:5];
+			else if (ram_addr_lds_hi)
+				ram_addr_r[AW-1:5] <= a[AW-1:5];
+			if (lds_li_ok_oh && lds_idle_chk_3 && en_post_lds7[3]) begin
+				st_idle_m <= {NPHYS{1'b0}};
+			end else if (!scrub_li && !sc_on2 && en_post_lds7[3] && (st == BEAT) && l_ready) begin
+				st_idle_m <= {NPHYS{1'b1}};
+			end
+			if (lds_li_ok_bt && lds_idle_chk_3 && en_post_lds8[4]) begin
+				st_beat_m <= {NPHYS{xl_zero}};
+			end else if (!scrub_li && !sc_on2 && en_post_lds8[4] && (st == DRAIN3)) begin
+				st_beat_m <= {NPHYS{1'b1}};
+			end else if (!scrub_li && !sc_on2 && en_post_lds8[4] && (st == BEAT) && l_ready) begin
+				st_beat_m <= {NPHYS{1'b0}};
+			end
+			if (!scrub_we && !sc_on && en_post_lds7[2]) begin
 				case (st)
-				IDLE: if (mine && !ram_we_r) begin
-					li <= {LW{1'b0}};
-					li_radr <= {LW{1'b0}};
-					li_lane <= {LW{1'b0}};
-					li_rdat_lo <= {LW{1'b0}};
-					li_rdat_hi <= {LW{1'b0}};
-					li_rcmp_lo <= {LW{1'b0}};
-					li_rcmp_hi <= {LW{1'b0}};
-					li_atom <= {LW{1'b0}};
-					li_radr_oh <= {{(NPHYS-1){1'b0}}, 1'b1};
-			li_radr_oh_hi <= {{(NPHYS-1){1'b0}}, 1'b1};
+				IDLE: if (mine && !ram_we_r && en_post_lds7[4]) begin
 					aph <= 3'd0;
-					st <= xl == {NPHYS{1'b0}} ? BEAT : ACCESS;
-					lds_idle_rep <= {NPHYS{1'b0}};
+					st <= xl_zero ? BEAT : ACCESS;
+					st_acc_v  <= {4{!xl_zero}};
 				end
-				ACCESS: if (atom_active) begin
+				ACCESS: if (atom_active && en_post_lds9[10]) begin
 					case (aph)
-					3'd0: begin
-						ram_addr_r <= a;
-						aph <= 3'd1;
-					end
+					3'd0: aph <= 3'd1;
 					3'd1: aph <= 3'd2;
 					3'd2: aph <= 3'd3;
-					3'd3: begin
-						asum_lo_r  <= asum_lo_s;
-						asum_cy_r  <= asum_lo_co;
-						cmp_eq_b_r <= cmp_eq_b;
-						cmp_lt_b_r <= cmp_lt_b;
-						cmp_eq_r   <= cmp_eq_w;
-						cmp_sign_xor_r <= (q_pipe[31] != atom_b[31]);
-						cmp_old31_r    <= q_pipe[31];
-						aph <= 3'd4;
-					end
+					3'd3: aph <= 3'd4;
 					3'd4: aph <= 3'd5;
-					3'd5: begin
-						ram_we_r <= 1'b1;
-						ram_addr_r <= a;
-						aph <= 3'd6;
-					end
+					3'd5: aph <= 3'd6;
 					default: begin
 						aph <= 3'd0;
-						li <= li_next;
-						li_radr <= li_next;
-						li_lane <= li_next;
-						li_rdat_lo <= li_next_b;
-						li_rdat_hi <= li_next_b;
-						li_rcmp_lo <= li_next_b;
-						li_rcmp_hi <= li_next_b;
-						li_atom <= li_next_b;
-						li_radr_oh <= {li_radr_oh[NPHYS-2:0], 1'b0};
-						li_radr_oh_hi <= {li_radr_oh_hi[NPHYS-2:0], 1'b0};
-						if ({{(32-LW){1'b0}}, li_atom} == NPHYS - 1)
+						if ({{(32-LW){1'b0}}, li_atom} == NPHYS - 1) begin
 							st <= DRAIN1;
+							st_acc_v <= 4'd0;
+						end
 					end
 					endcase
 				end else begin
-					if (!ratom) begin
-						ram_addr_r <= a;
-						if (rsts && lane_on)
-							ram_we_r <= 1'b1;
-					end
 					aph <= 3'd0;
 					pval_1 <= lane_on && !rsts && !ratom;
 					pli_1 <= li;
-					li <= li_next;
-					li_radr <= li_next;
-					li_lane <= li_next;
-					li_rdat_lo <= li_next_b;
-					li_rdat_hi <= li_next_b;
-					li_rcmp_lo <= li_next_b;
-					li_rcmp_hi <= li_next_b;
-					li_atom <= li_next_b;
-					li_radr_oh <= {li_radr_oh[NPHYS-2:0], 1'b0};
-					li_radr_oh_hi <= {li_radr_oh_hi[NPHYS-2:0], 1'b0};
-					if ({{(32-LW){1'b0}}, li_atom} == NPHYS - 1)
+					if ({{(32-LW){1'b0}}, li_atom} == NPHYS - 1) begin
 						st <= DRAIN1;
+						st_acc_v <= 4'd0;
+					end
 				end
 				DRAIN1: st <= DRAIN2;
 				DRAIN2: st <= DRAIN3;
 				DRAIN3: st <= BEAT;
 				default: if (l_ready) begin
 					st <= IDLE;
-					lds_idle_rep <= {NPHYS{1'b1}};
 				end
 				endcase
 			end
@@ -655,16 +851,22 @@ module atg_su_lds #(
 
 	/* Datapath atomic operands: free-running without reset */
 	always @(posedge clk) begin
-		if (atom_bc_ce_0) atom_b_lo <= cur_rdat[15:0];
-		if (atom_bc_ce_1) atom_b_hi <= cur_rdat[31:16];
-		if (atom_bc_ce_2) atom_c_lo <= cur_rcmp[15:0];
-		if (atom_bc_ce_3) atom_c_hi <= cur_rcmp[31:16];
+		if (atom_bc_ce_0) atom_b_lo[7:0]  <= cur_rdat[7:0];
+		if (atom_bc_ce_1) atom_b_lo[15:8] <= cur_rdat[15:8];
+		if (atom_bc_ce_2) atom_b_hi[7:0]  <= cur_rdat[23:16];
+		if (atom_bc_ce_3) atom_b_hi[15:8] <= cur_rdat[31:24];
+		if (atom_bc_ce_4) atom_c_lo[7:0]  <= cur_rcmp[7:0];
+		if (atom_bc_ce_5) atom_c_lo[15:8] <= cur_rcmp[15:8];
+		if (atom_bc_ce_6) atom_c_hi[7:0]  <= cur_rcmp[23:16];
+		if (atom_bc_ce_7) atom_c_hi[15:8] <= cur_rcmp[31:24];
 	end
 
 	/* Port A: Registered address + dedicated fabric output register q_pipe (Rule 4). */
 	always @(posedge clk) begin
-		if (ram_we_r)
-			ram[ram_addr_r] <= ram_wd_r;
+		if (ram_we_b[0]) ram[ram_addr_r][7:0]   <= ram_wd_r[7:0];
+		if (ram_we_b[1]) ram[ram_addr_r][15:8]  <= ram_wd_r[15:8];
+		if (ram_we_b[2]) ram[ram_addr_r][23:16] <= ram_wd_r[23:16];
+		if (ram_we_b[3]) ram[ram_addr_r][31:24] <= ram_wd_r[31:24];
 		q <= ram[ram_addr_r];
 		q_pipe <= q;
 	end
@@ -685,12 +887,12 @@ module atg_su_lds #(
 	assign l_rd = rrd;
 	assign l_data = res;
 	assign l_lanes = lanes;
-	assign l_wr = ratom ? rwrd : !rsts;
+	assign l_wr = ratom_b ? rwrd : !rsts;
 	assign l_last = rlast;
 	assign l_sbe = rsbe;
 	assign l_cls = ATG_CLS_M;
 
-	wire unused_ok = &{1'b0, x_pc, x_info, x_uop, imm, x_a, sc_a_co_unused, (NWARPS != 0)};
+	wire unused_ok = &{1'b0, x_pc, x_info, x_uop, imm, x_a, rsub, sc_a_co_unused, sc_a2_unused, sc_a3_unused, en_post_lds7, en_post_lds9, (NWARPS != 0)};
 endmodule
 
 `default_nettype wire

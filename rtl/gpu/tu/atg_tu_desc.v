@@ -99,7 +99,7 @@ module atg_tu_desc (
 
 	(* keep = "true" *) wire rst_inv = !rst_n;
 
-	/* Clean single-cycle BRAMs for slot words 0-7 (rd_slot/rd_samp_slot port and cs port) */
+	/* Clean single-cycle BRAMs for slot words 0-7 (rd_slot/rd_samp_slot port and cs port), sliced W+ADDR_W <= 16 */
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_b_base, wslot_b_size, wslot_b_img, wslot_b_str;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_b_samp, wslot_b_lod, wslot_b_fmt, wslot_b_row;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_b_cs_size, wslot_b_cs_img, wslot_b_cs_fmt, wslot_b_cs_row;
@@ -109,9 +109,10 @@ module atg_tu_desc (
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_fmt_lo, wslot_fmt_hi, wslot_row_lo, wslot_row_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_v4_lo, wslot_v4_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_base_lo_b, wslot_base_hi_b;
-	(* extract_reset = "no", max_fanout = 16 *) reg [31:0] wdata_q;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_base_q, we_size_q, we_img_q, we_str_q, we_samp_q, we_lod_q, we_fmt_q, we_row_q;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_size_cs_q, we_img_cs_q, we_fmt_cs_q, we_row_cs_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] wdata_q_a, wdata_q_b;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0] we_base_q, we_size_q, we_img_q, we_str_q, we_samp_q, we_lod_q, we_size_cs_q, we_img_cs_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0] we_fmt_q, we_fmt_cs_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_row_q, we_row_cs_q;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_base_vlo0, we_base_vlo1, we_base_vhi0, we_base_vhi1;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_size_vlo, we_size_vhi, we_img_vlo, we_img_vhi, we_str_vlo, we_str_vhi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_samp_vlo, we_samp_vhi, we_lod_vlo, we_lod_vhi, we_fmt_vlo, we_fmt_vhi, we_row_vlo, we_row_vhi;
@@ -128,11 +129,13 @@ module atg_tu_desc (
 	(* keep = "true", extract_reset = "no" *) reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
 	(* keep = "true", extract_reset = "no" *) reg [20:0] rd_fmt_q;
 	(* keep = "true", extract_reset = "no" *) reg [1:0]  rd_row_q;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_base, rd_slot_d1_size, rd_slot_d1_img, rd_slot_d1_str;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_samp, rd_slot_d1_lod, rd_slot_d1_fmt, rd_slot_d1_row;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_off, rd_slot_d1_pl;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_base_lo, rd_slot_d1_base_hi, rd_slot_d1_size_lo, rd_slot_d1_size_hi;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_img_lo,  rd_slot_d1_img_hi,  rd_slot_d1_str_lo,  rd_slot_d1_str_hi;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_samp_lo, rd_slot_d1_samp_hi, rd_slot_d1_lod_lo,  rd_slot_d1_lod_hi;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_fmt_lo,  rd_slot_d1_fmt_hi,  rd_slot_d1_row_lo,  rd_slot_d1_row_hi;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_op, rd_slot_d2_off_lo, rd_slot_d2_off_hi;
 	reg rd_row_vld_d2;
-	reg rd_off_vld_d1,  rd_off_vld_d2;
+	reg rd_off_vld_d2;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg rd_base_vld_d2_lo, rd_base_vld_d2_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg rd_size_vld_d2_lo, rd_size_vld_d2_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg rd_img_vld_d2_lo,  rd_img_vld_d2_hi;
@@ -143,66 +146,49 @@ module atg_tu_desc (
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] rd_loff_en_lo, rd_loff_en_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] rd_pl_en_lo,   rd_pl_en_hi;
 
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_base (
-		.clk(clk), .we(we_base_q), .waddr(wslot_b_base), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_size (
-		.clk(clk), .we(we_size_q), .waddr(wslot_b_size), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_img (
-		.clk(clk), .we(we_img_q), .waddr(wslot_b_img), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_str (
-		.clk(clk), .we(we_str_q), .waddr(wslot_b_str), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_samp (
-		.clk(clk), .we(we_samp_q), .waddr(wslot_b_samp), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_lod (
-		.clk(clk), .we(we_lod_q), .waddr(wslot_b_lod), .wdata(wdata_q),
-		.re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata)
-	);
-	am_bram_sdp #(.W(21), .ADDR_W(5)) u_bram_fmt (
-		.clk(clk), .we(we_fmt_q), .waddr(wslot_b_fmt), .wdata(wdata_q[20:0]),
-		.re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata)
-	);
-	am_bram_sdp #(.W(2), .ADDR_W(5)) u_bram_row (
-		.clk(clk), .we(we_row_q), .waddr(wslot_b_row), .wdata(wdata_q[GHCI_TROW_ALIGN +: 2]),
-		.re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata)
-	);
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_0 (.clk(clk), .we(we_base_q[0]), .waddr(wslot_b_base), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_1 (.clk(clk), .we(we_base_q[1]), .waddr(wslot_b_base), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_base_2 (.clk(clk), .we(we_base_q[2]), .waddr(wslot_b_base), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_0 (.clk(clk), .we(we_size_q[0]), .waddr(wslot_b_size), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_1 (.clk(clk), .we(we_size_q[1]), .waddr(wslot_b_size), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_size_2 (.clk(clk), .we(we_size_q[2]), .waddr(wslot_b_size), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_img_0  (.clk(clk), .we(we_img_q[0]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_img_1  (.clk(clk), .we(we_img_q[1]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_img_2  (.clk(clk), .we(we_img_q[2]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_str_0  (.clk(clk), .we(we_str_q[0]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_str_1  (.clk(clk), .we(we_str_q[1]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_str_2  (.clk(clk), .we(we_str_q[2]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_0 (.clk(clk), .we(we_samp_q[0]), .waddr(wslot_b_samp), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_1 (.clk(clk), .we(we_samp_q[1]), .waddr(wslot_b_samp), .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_samp_2 (.clk(clk), .we(we_samp_q[2]), .waddr(wslot_b_samp), .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_0  (.clk(clk), .we(we_lod_q[0]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_1  (.clk(clk), .we(we_lod_q[1]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_lod_2  (.clk(clk), .we(we_lod_q[2]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_fmt_0  (.clk(clk), .we(we_fmt_q[0]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[10:0]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_fmt_1  (.clk(clk), .we(we_fmt_q[1]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[20:11]));
+	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_row    (.clk(clk), .we(we_row_q),     .waddr(wslot_b_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata));
 
 	/* Second read port for cs (used by level offset calculation in S_LOAD) */
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_cs_size (
-		.clk(clk), .we(we_size_cs_q), .waddr(wslot_b_cs_size), .wdata(wdata_q),
-		.re(1'b1), .raddr(cs_bram), .rdata(cs_size_rdata)
-	);
-	am_bram_sdp #(.W(32), .ADDR_W(5)) u_bram_cs_img (
-		.clk(clk), .we(we_img_cs_q), .waddr(wslot_b_cs_img), .wdata(wdata_q),
-		.re(1'b1), .raddr(cs_bram), .rdata(cs_img_rdata)
-	);
-	am_bram_sdp #(.W(21), .ADDR_W(5)) u_bram_cs_fmt (
-		.clk(clk), .we(we_fmt_cs_q), .waddr(wslot_b_cs_fmt), .wdata(wdata_q[20:0]),
-		.re(1'b1), .raddr(cs_bram), .rdata(cs_fmt_rdata)
-	);
-	am_bram_sdp #(.W(2), .ADDR_W(5)) u_bram_cs_row (
-		.clk(clk), .we(we_row_cs_q), .waddr(wslot_b_cs_row), .wdata(wdata_q[GHCI_TROW_ALIGN +: 2]),
-		.re(1'b1), .raddr(cs_bram), .rdata(cs_row_rdata)
-	);
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_size_0 (.clk(clk), .we(we_size_cs_q[0]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_size_1 (.clk(clk), .we(we_size_cs_q[1]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_size_2 (.clk(clk), .we(we_size_cs_q[2]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_img_0  (.clk(clk), .we(we_img_cs_q[0]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_0), .rdata(cs_img_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_img_1  (.clk(clk), .we(we_img_cs_q[1]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_img_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_img_2  (.clk(clk), .we(we_img_cs_q[2]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_img_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_fmt_0  (.clk(clk), .we(we_fmt_cs_q[0]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[10:0]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_fmt_1  (.clk(clk), .we(we_fmt_cs_q[1]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[20:11]));
+	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_cs_row    (.clk(clk), .we(we_row_cs_q),     .waddr(wslot_b_cs_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_row_rdata));
 
-	/* Clean single-cycle BRAMs for d_off and d_plane (4 parallel read ports) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] b_we_off_q, b_we_pl_q;
-	(* extract_reset = "no" *) reg [8:0] b_waddr_off_q;
-	(* extract_reset = "no" *) reg [8:0] b_waddr_pl_q;
-	(* extract_reset = "no" *) reg [25:0] b_wdata_off_q;
-	(* extract_reset = "no" *) reg [25:0] b_wdata_pl_q;
+	/* Clean single-cycle BRAMs for d_off and d_plane (4 parallel read ports), sliced W+ADDR_W <= 15 */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] b_we_off0_q, b_we_off1_q, b_we_off2_q, b_we_off3_q;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] b_we_pl0_q,  b_we_pl1_q,  b_we_pl2_q,  b_we_pl3_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [8:0] b_waddr_off_r [0:3];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [8:0] b_waddr_pl_r  [0:3];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [25:0] b_wdata_off_q [0:1];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [25:0] b_wdata_pl_q  [0:1];
 
-	(* extract_reset = "no" *) reg [8:0] raddr_off0_q, raddr_off1_q, raddr_off2_q, raddr_off3_q;
-	(* extract_reset = "no" *) reg [8:0] raddr_pl0_q,  raddr_pl1_q,  raddr_pl2_q,  raddr_pl3_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [8:0] raddr_off0_q, raddr_off1_q, raddr_off2_q, raddr_off3_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [8:0] raddr_pl0_q,  raddr_pl1_q,  raddr_pl2_q,  raddr_pl3_q;
 	(* extract_reset = "no" *) reg [3:0] rlvl0_d1, rlvl1_d1, rlvl2_d1, rlvl3_d1;
 
 	wire [25:0] bram_off0_rdata, bram_off1_rdata, bram_off2_rdata, bram_off3_rdata;
@@ -210,56 +196,58 @@ module atg_tu_desc (
 	(* keep = "true", extract_reset = "no" *) reg [25:0] rd_off0_q, rd_off1_q, rd_off2_q, rd_off3_q;
 	(* keep = "true", extract_reset = "no" *) reg [25:0] rd_pl0_q,  rd_pl1_q,  rd_pl2_q,  rd_pl3_q;
 
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_off0 (
-		.clk(clk), .we(b_we_off_q[0]), .waddr(b_waddr_off_q), .wdata(b_wdata_off_q),
-		.re(1'b1), .raddr(raddr_off0_q), .rdata(bram_off0_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_off1 (
-		.clk(clk), .we(b_we_off_q[1]), .waddr(b_waddr_off_q), .wdata(b_wdata_off_q),
-		.re(1'b1), .raddr(raddr_off1_q), .rdata(bram_off1_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_off2 (
-		.clk(clk), .we(b_we_off_q[2]), .waddr(b_waddr_off_q), .wdata(b_wdata_off_q),
-		.re(1'b1), .raddr(raddr_off2_q), .rdata(bram_off2_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_off3 (
-		.clk(clk), .we(b_we_off_q[3]), .waddr(b_waddr_off_q), .wdata(b_wdata_off_q),
-		.re(1'b1), .raddr(raddr_off3_q), .rdata(bram_off3_rdata)
-	);
-
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_pl0 (
-		.clk(clk), .we(b_we_pl_q[0]), .waddr(b_waddr_pl_q), .wdata(b_wdata_pl_q),
-		.re(1'b1), .raddr(raddr_pl0_q), .rdata(bram_pl0_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_pl1 (
-		.clk(clk), .we(b_we_pl_q[1]), .waddr(b_waddr_pl_q), .wdata(b_wdata_pl_q),
-		.re(1'b1), .raddr(raddr_pl1_q), .rdata(bram_pl1_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_pl2 (
-		.clk(clk), .we(b_we_pl_q[2]), .waddr(b_waddr_pl_q), .wdata(b_wdata_pl_q),
-		.re(1'b1), .raddr(raddr_pl2_q), .rdata(bram_pl2_rdata)
-	);
-	am_bram_sdp #(.W(26), .ADDR_W(9)) u_bram_pl3 (
-		.clk(clk), .we(b_we_pl_q[3]), .waddr(b_waddr_pl_q), .wdata(b_wdata_pl_q),
-		.re(1'b1), .raddr(raddr_pl3_q), .rdata(bram_pl3_rdata)
-	);
-	wire [4:0] s_fs_hi;
-	wire [6:0] carry_unused;
-	am_sub #(.W(5)) u_s_fs (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi), .bo(carry_unused[0]));
+	wire [19:0] b_we_off_pack = {b_we_off3_q, b_we_off2_q, b_we_off1_q, b_we_off0_q};
+	wire [19:0] b_we_pl_pack  = {b_we_pl3_q,  b_we_pl2_q,  b_we_pl1_q,  b_we_pl0_q};
+	wire [103:0] bram_off_pack, bram_pl_pack;
+	assign {bram_off3_rdata, bram_off2_rdata, bram_off1_rdata, bram_off0_rdata} = bram_off_pack;
+	assign {bram_pl3_rdata,  bram_pl2_rdata,  bram_pl1_rdata,  bram_pl0_rdata}  = bram_pl_pack;
+	wire [35:0] raddr_off_pack = {raddr_off3_q, raddr_off2_q, raddr_off1_q, raddr_off0_q};
+	wire [35:0] raddr_pl_pack  = {raddr_pl3_q,  raddr_pl2_q,  raddr_pl1_q,  raddr_pl0_q};
+	genvar gb;
+	generate
+	for (gb = 0; gb < 4; gb = gb + 1) begin : g_op_bram
+		wire [4:0] we_o = b_we_off_pack[gb*5 +: 5];
+		wire [4:0] we_p = b_we_pl_pack[gb*5 +: 5];
+		wire [8:0] ra_o = raddr_off_pack[gb*9 +: 9];
+		wire [8:0] ra_p = raddr_pl_pack[gb*9 +: 9];
+		wire [25:0] wd_o = b_wdata_off_q[gb / 2];
+		wire [25:0] wd_p = b_wdata_pl_q[gb / 2];
+		wire [25:0] rd_o, rd_p;
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_0 (.clk(clk), .we(we_o[0]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[5:0]),   .re(1'b1), .raddr(ra_o), .rdata(rd_o[5:0]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_1 (.clk(clk), .we(we_o[1]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[11:6]),  .re(1'b1), .raddr(ra_o), .rdata(rd_o[11:6]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_2 (.clk(clk), .we(we_o[2]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[17:12]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[17:12]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_3 (.clk(clk), .we(we_o[3]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[23:18]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[23:18]));
+		am_bram_sdp #(.W(2), .ADDR_W(9)) u_off_4 (.clk(clk), .we(we_o[4]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[25:24]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[25:24]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_0  (.clk(clk), .we(we_p[0]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[5:0]),   .re(1'b1), .raddr(ra_p), .rdata(rd_p[5:0]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_1  (.clk(clk), .we(we_p[1]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[11:6]),  .re(1'b1), .raddr(ra_p), .rdata(rd_p[11:6]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_2  (.clk(clk), .we(we_p[2]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[17:12]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[17:12]));
+		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_3  (.clk(clk), .we(we_p[3]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[23:18]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[23:18]));
+		am_bram_sdp #(.W(2), .ADDR_W(9)) u_pl_4  (.clk(clk), .we(we_p[4]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[25:24]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[25:24]));
+		assign bram_off_pack[gb*26 +: 26] = rd_o;
+		assign bram_pl_pack[gb*26 +: 26]  = rd_p;
+	end
+	endgenerate
+	wire [4:0] s_fs_hi, s_fs_hi_1, s_fs_hi_2;
+	wire [9:0] carry_unused;
+	am_sub #(.W(5)) u_s_fs   (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi),   .bo(carry_unused[0]));
+	am_sub #(.W(5)) u_s_fs_1 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_1), .bo(carry_unused[7]));
+	am_sub #(.W(5)) u_s_fs_2 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_2), .bo(carry_unused[8]));
 	wire in_fs = !st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (st_idx[6] || st_idx[5] || st_idx[4])));
 	(* dont_touch = "true" *) wire in_vs_a = st_idx[9:8] == GHCI_S_TU_VS[9:8];
 	(* dont_touch = "true" *) wire in_vs_b = st_idx[9:8] == GHCI_S_TU_VS[9:8];
+	(* dont_touch = "true" *) wire in_vs_c = st_idx[9:8] == GHCI_S_TU_VS[9:8];
+	(* dont_touch = "true" *) wire in_vs_d = st_idx[9:8] == GHCI_S_TU_VS[9:8];
 	wire in_tu = st_we && (in_fs || in_vs_a);
 	(* dont_touch = "true" *) wire in_tu_a = in_tu;
 	(* dont_touch = "true" *) wire in_tu_b = in_tu;
 	/* The slot (vertex: 16-31) and the word. */
 	wire [8:0] s_off = in_vs_b ? {1'b1, st_idx[7:0]} : {1'b0, s_fs_hi[3:0], st_idx[3:0]};
-	(* dont_touch = "true" *) wire [4:0] wslot_d_a0 = s_off[8:4];
-	(* dont_touch = "true" *) wire [4:0] wslot_d_a1 = s_off[8:4];
-	(* dont_touch = "true" *) wire [4:0] wslot_d_b0 = s_off[8:4];
-	(* dont_touch = "true" *) wire [4:0] wslot_d_b1 = s_off[8:4];
-	(* dont_touch = "true" *) wire [4:0] wslot_d_vlo = s_off[8:4];
-	(* dont_touch = "true" *) wire [4:0] wslot_d_vhi = s_off[8:4];
+	(* dont_touch = "true" *) wire [4:0] wslot_d_a0  = s_off[8:4];
+	(* dont_touch = "true" *) wire [4:0] wslot_d_a1  = in_vs_c ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_1[3:0]};
+	(* dont_touch = "true" *) wire [4:0] wslot_d_b0  = in_vs_d ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_2[3:0]};
+	(* dont_touch = "true" *) wire [4:0] wslot_d_b1  = wslot_d_a1;
+	(* dont_touch = "true" *) wire [4:0] wslot_d_vlo = wslot_d_a0;
+	(* dont_touch = "true" *) wire [4:0] wslot_d_vhi = wslot_d_b0;
 	wire mark = in_tu_b && (s_off[3:0] == GHCI_TEX_SIZE || s_off[3:0] == GHCI_TEX_IMAGE ||
 		s_off[3:0] == GHCI_TEX_FORMAT || s_off[3:0] == GHCI_TEX_ROW);
 
@@ -275,11 +263,15 @@ module atg_tu_desc (
 	(* max_fanout = 16 *) reg [3:0] st;
 	reg [31:0] dirty;
 	(* max_fanout = 16 *) reg r_busy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_0, cs_1, cs_2, cs_3, cs_bram;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_0_lo, cs_0_hi, cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi, cs_bram_0, cs_bram_1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_clr_lo0, cs_vld_clr_lo1, cs_vld_clr_hi0, cs_vld_clr_hi1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_off_lo, cs_vld_off_hi, cs_waddr_off, cs_waddr_pl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_off_lo0, cs_vld_off_lo1, cs_vld_off_hi0, cs_vld_off_hi1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_waddr_off_01, cs_waddr_off_23, cs_waddr_pl_01, cs_waddr_pl_23;
 	(* max_fanout = 16 *) reg [3:0] cl;
-	(* extract_reset = "no" *) reg [31:0] acc;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] cl_ws_r [0:1];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] cl_hs_r [0:1];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] cl_dsh_r [0:1];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] acc;
 
 	/* Registers for pipelined calculation (1 level per cycle in S_RUN) */
 	(* keep = "true", extract_reset = "no" *) reg [31:0] r_sz_raw;
@@ -295,31 +287,57 @@ module atg_tu_desc (
 	(* keep = "true", max_fanout = 16, rom_style = "distributed" *) reg [20:0] r_fmt;
 	(* extract_reset = "no", max_fanout = 16 *) reg [1:0]  r_row;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no", rom_style = "distributed" *) reg [6:0] r_clay_a, r_clay_b0, r_clay_c;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no", rom_style = "distributed" *) reg [3:0] r_clay_b0_4, r_clay_c_3, r_clay_c_is1;
-	(* extract_reset = "no", max_fanout = 10, rom_style = "distributed" *) reg [6:0] r_clay_b1;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [5:0] r_clay_b0_4;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no", rom_style = "distributed" *) reg [3:0] r_clay_c_3, r_clay_c_is1;
+	(* extract_reset = "no", keep = "true", dont_touch = "true", rom_style = "distributed" *) reg [2:0] r_clay_b1_r [0:6];
+	(* extract_reset = "no", max_fanout = 10, rom_style = "distributed" *) reg [3:0] r_clay_b1_hi;
 
-	reg [11:0] v_p;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] v_p9_s;
-	(* extract_reset = "no", srl_style = "register" *) reg [3:0]  cl_p  [0:12];
-	(* extract_reset = "no", srl_style = "register" *) reg [3:0]  cl1_p [0:12];
+	reg [14:0] v_p;
+	(* keep = "true", dont_touch = "true" *) reg v_p13_a, v_p13_b, v_p13_c;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] v_p9_we_off, v_p9_we_pl, v_p9_wa_off, v_p9_wa_pl, v_p9_wd_off, v_p9_wd_pl, v_p9_acc;
+	(* keep = "true", dont_touch = "true" *) reg v_p9_drain;
+	(* extract_reset = "no", srl_style = "register" *) reg [3:0] cl_p  [0:16];
+	(* extract_reset = "no", srl_style = "register" *) reg [3:0] cl1_p [0:16];
 
 	(* extract_reset = "no" *) reg [15:0] r_w0, r_h0, r_cnt;
 	(* extract_reset = "no" *) reg r_is3d;
 	(* extract_reset = "no" *) reg [15:0] r_w;
-	(* extract_reset = "no" *) reg [15:0] r_h, r_h1;
-	(* extract_reset = "no", srl_style = "register" *) reg [15:0] r_dl, r_dl1, r_dl2, r_dl3, r_dl3b, r_dl4, r_dl5, r_dl6, r_dl6b;
-	(* extract_reset = "no" *) reg [15:0] r_tw;
-	(* extract_reset = "no" *) reg [15:0] r_th;
-	(* extract_reset = "no" *) reg [16:0] r_wr;
+	(* extract_reset = "no" *) reg [15:0] r_h, r_h1_unused;
+	(* extract_reset = "no", srl_style = "register" *) reg [15:0] r_dl, r_dl1, r_dl2, r_dl3, r_dl3b, r_dl4, r_dl4b, r_dl4c, r_dl5, r_dl6;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] r_dl6b_l0, r_dl6b_l1, r_dl6b_l2, r_dl6b_m0, r_dl6b_m1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_dl6b_h0, r_dl6b_h1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_dl6b_t;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_tw_lo, r_tw_hi;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] r_th_l0, r_th_l1, r_th_m0, r_th_m1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_th_h0, r_th_h1;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [16:0] r_wr_lo, r_wr_hi;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] r_h1_l0, r_h1_l1, r_h1_m0, r_h1_m1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_h1_h0, r_h1_h1;
 
+	(* extract_reset = "no" *) reg [13:0] t_ll_r, t_lm_r, t_hl_r, t_hm_r;
+	(* extract_reset = "no" *) reg [11:0] t_lh_r, t_hh_r;
+	(* extract_reset = "no" *) reg [25:0] t_cs_s_r, t_cs_c_r;
+	(* extract_reset = "no" *) reg [5:0]  t_ll_lo_r;
+	(* extract_reset = "no" *) reg [14:0] wrh_ll_r, wrh_lm_r;
+	(* extract_reset = "no" *) reg [12:0] wrh_lh_r;
+	(* extract_reset = "no" *) reg [13:0] wrh_hl_r, wrh_hm_r;
+	(* extract_reset = "no" *) reg [11:0] wrh_hh_r;
+	(* extract_reset = "no" *) reg [26:0] wrh_cs_s_r, wrh_cs_c_r;
+	(* extract_reset = "no" *) reg [5:0]  wrh_ll_lo_r;
+	(* extract_reset = "no" *) reg [14:0] pd_lo0_l_r, pd_lo0_m_r, pd_lo1_l_r, pd_lo1_m_r;
+	(* extract_reset = "no" *) reg [12:0] pd_lo0_h_r, pd_lo1_h_r;
+	(* extract_reset = "no" *) reg [13:0] pd_lo2_l_r;
+	(* extract_reset = "no" *) reg [9:0]  pd_lo2_m_r;
+	(* extract_reset = "no" *) reg [19:0] pd_sum_a_r, pd_sum_b_r;
+	(* extract_reset = "no" *) reg [5:0]  pd_lo0_lo_r;
 	(* extract_reset = "no" *) reg [31:0] r_t;
 	(* extract_reset = "no" *) reg [28:0] r_t5;
 	(* extract_reset = "no" *) reg [32:0] r_wrh;
 	(* extract_reset = "no" *) reg [33:0] r_ps;
 	(* extract_reset = "no" *) reg [33:0] r_p_in;
 	(* extract_reset = "no" *) reg        r_p_b63;
-	(* extract_reset = "no" *) reg [31:0] r_cp;
-	(* extract_reset = "no", srl_style = "register" *) reg [25:0] r_cp7, r_cp8, r_cp9, r_cp10;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] r_cp_lo, r_cp_hi;
+	(* extract_reset = "no", srl_style = "register" *) reg [25:0] r_cp7, r_cp8, r_cp9, r_cp10, r_cp11, r_cp12;
 	(* extract_reset = "no" *) reg [31:0] r_pd;
 
 	/* Fast 3-level 6-input-bounded priority encoder for lowest marked slot (<= 4 LUTs) */
@@ -347,9 +365,27 @@ module atg_tu_desc (
 
 	/* Stage S_DIM combinational logic (from r_w0, r_h0, r_cnt, r_is3d, cl) */
 	wire [15:0] ws, hs, dsh;
-	am_shift #(.W(16), .SW(4)) u_ws (.a(r_w0), .amt(cl), .left(1'b0), .arith(1'b0), .y(ws));
-	am_shift #(.W(16), .SW(4)) u_hs (.a(r_h0), .amt(cl), .left(1'b0), .arith(1'b0), .y(hs));
-	am_shift #(.W(16), .SW(4)) u_dsh (.a(r_cnt), .amt(cl), .left(1'b0), .arith(1'b0), .y(dsh));
+	am_shift #(.W(8), .SW(4)) u_ws_hi (.a(r_w0[15:8]), .amt(cl_ws_r[1]), .left(1'b0), .arith(1'b0), .y(ws[15:8]));
+	wire [10:0] ws_lo_pre = (cl_ws_r[0][3:2] == 2'd0) ? r_w0[10:0] :
+	                        (cl_ws_r[0][3:2] == 2'd1) ? r_w0[14:4] :
+	                        (cl_ws_r[0][3:2] == 2'd2) ? {3'd0, r_w0[15:8]} : {7'd0, r_w0[15:12]};
+	wire [10:0] ws_lo_full;
+	am_shift #(.W(11), .SW(3)) u_ws_lo (.a(ws_lo_pre), .amt({1'b0, cl_ws_r[0][1:0]}), .left(1'b0), .arith(1'b0), .y(ws_lo_full));
+	assign ws[7:0] = ws_lo_full[7:0];
+	am_shift #(.W(8), .SW(4)) u_hs_hi (.a(r_h0[15:8]), .amt(cl_hs_r[1]), .left(1'b0), .arith(1'b0), .y(hs[15:8]));
+	wire [10:0] hs_lo_pre = (cl_hs_r[0][3:2] == 2'd0) ? r_h0[10:0] :
+	                        (cl_hs_r[0][3:2] == 2'd1) ? r_h0[14:4] :
+	                        (cl_hs_r[0][3:2] == 2'd2) ? {3'd0, r_h0[15:8]} : {7'd0, r_h0[15:12]};
+	wire [10:0] hs_lo_full;
+	am_shift #(.W(11), .SW(3)) u_hs_lo (.a(hs_lo_pre), .amt({1'b0, cl_hs_r[0][1:0]}), .left(1'b0), .arith(1'b0), .y(hs_lo_full));
+	assign hs[7:0] = hs_lo_full[7:0];
+	am_shift #(.W(8), .SW(4)) u_dsh_hi (.a(r_cnt[15:8]), .amt(cl_dsh_r[1]), .left(1'b0), .arith(1'b0), .y(dsh[15:8]));
+	wire [10:0] dsh_lo_pre = (cl_dsh_r[0][3:2] == 2'd0) ? r_cnt[10:0] :
+	                         (cl_dsh_r[0][3:2] == 2'd1) ? r_cnt[14:4] :
+	                         (cl_dsh_r[0][3:2] == 2'd2) ? {3'd0, r_cnt[15:8]} : {7'd0, r_cnt[15:12]};
+	wire [10:0] dsh_lo_full;
+	am_shift #(.W(11), .SW(3)) u_dsh_lo (.a(dsh_lo_pre), .amt({1'b0, cl_dsh_r[0][1:0]}), .left(1'b0), .arith(1'b0), .y(dsh_lo_full));
+	assign dsh[7:0] = dsh_lo_full[7:0];
 	wire [15:0] w = ws == 16'd0 ? 16'd1 : ws;
 	wire [15:0] h = hs == 16'd0 ? 16'd1 : hs;
 	wire [6:0] clay = layout(r_img, r_fmt, r_row);
@@ -367,25 +403,90 @@ module atg_tu_desc (
 	am_add #(.W(16)) u_th (.a({2'b00, r_h[15:2]}), .b(16'd0), .ci(r_h[1:0] != 2'd0), .s(th), .co(carry_unused[3]));
 	wire [15:0] dl = !r_is3d || dsh == 16'd0 ? 16'd1 : dsh;
 
-	/* Stage 2..4: am_mul instances (LAT=3 -> <= 12 cmos3) */
+	/* Stage 2..4: am_mul instances split <= 9x6 (LAT=3 -> <= 9 cmos3, FO <= 12); Stage 5: registered CSA; Stage 6: am_add -> r_t/r_wrh */
+	wire [13:0] t_ll_w, t_lm_w, t_hl_w, t_hm_w;
+	wire [11:0] t_lh_w, t_hh_w;
 	wire [31:0] t_w;
+	wire [14:0] wrh_ll_w, wrh_lm_w;
+	wire [12:0] wrh_lh_w;
+	wire [13:0] wrh_hl_w, wrh_hm_w;
+	wire [11:0] wrh_hh_w;
 	wire [32:0] wrh_w;
-	am_mul #(.AW(16), .BW(16), .LAT(3)) u_t (.clk(clk), .en(1'b1), .a(r_tw), .b(r_th), .p(t_w));
-	am_mul #(.AW(17), .BW(16), .LAT(3)) u_wrh (.clk(clk), .en(1'b1), .a(r_wr), .b(r_h1), .p(wrh_w));
+	wire t_add_nc, wrh_add_nc;
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_t_ll (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_l0), .p(t_ll_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_t_lm (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_m0), .p(t_lm_w));
+	am_mul #(.AW(8), .BW(4), .LAT(3)) u_t_lh (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_h0), .p(t_lh_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_t_hl (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_l1), .p(t_hl_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_t_hm (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_m1), .p(t_hm_w));
+	am_mul #(.AW(8), .BW(4), .LAT(3)) u_t_hh (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_h1), .p(t_hh_w));
+	wire [25:0] t_p0 = {t_hh_r, 6'd0, t_ll_r[13:6]};
+	wire [25:0] t_p1 = {12'd0, t_lm_r};
+	wire [25:0] t_p2 = {10'd0, t_hl_r, 2'd0};
+	wire [25:0] t_p3 = {8'd0,  t_lh_r, 6'd0};
+	wire [25:0] t_p4 = {4'd0,  t_hm_r, 8'd0};
+	wire [25:0] t_x01 = t_p0 ^ t_p1;
+	wire [25:0] t_x23 = t_p2 ^ t_p3;
+	wire [25:0] t_co0 = (t_p0 & t_p1) | (t_x01 & t_p2);
+	wire [25:0] t_ci0 = {t_co0[24:0], 1'b0};
+	wire [25:0] t_sp  = t_x01 ^ t_x23;
+	wire [25:0] t_co1 = (t_sp & t_ci0) | (~t_sp & t_p3);
+	wire [25:0] t_s4  = t_sp ^ t_ci0;
+	wire [25:0] t_c4  = {t_co1[24:0], 1'b0};
+	wire [25:0] t_cs_s = t_s4 ^ t_c4 ^ t_p4;
+	wire [25:0] t_cs_c = (t_s4 & t_c4) | (t_s4 & t_p4) | (t_c4 & t_p4);
+	am_add #(.W(26)) u_t_add (.a(t_cs_s_r), .b(t_cs_c_r), .ci(1'b0), .s(t_w[31:6]), .co(t_add_nc));
+	assign t_w[5:0] = t_ll_lo_r;
 
-	/* Stage 5..6: plane size calculation */
-	(* dont_touch = "true" *) wire [3:0] clay4_s    = r_clay_b0_4;
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_wrh_ll (.clk(clk), .en(1'b1), .a(r_wr_lo[8:0]),  .b(r_h1_l0), .p(wrh_ll_w));
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_wrh_lm (.clk(clk), .en(1'b1), .a(r_wr_lo[8:0]),  .b(r_h1_m0), .p(wrh_lm_w));
+	am_mul #(.AW(9), .BW(4), .LAT(3)) u_wrh_lh (.clk(clk), .en(1'b1), .a(r_wr_lo[8:0]),  .b(r_h1_h0), .p(wrh_lh_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_wrh_hl (.clk(clk), .en(1'b1), .a(r_wr_hi[16:9]), .b(r_h1_l1), .p(wrh_hl_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_wrh_hm (.clk(clk), .en(1'b1), .a(r_wr_hi[16:9]), .b(r_h1_m1), .p(wrh_hm_w));
+	am_mul #(.AW(8), .BW(4), .LAT(3)) u_wrh_hh (.clk(clk), .en(1'b1), .a(r_wr_hi[16:9]), .b(r_h1_h1), .p(wrh_hh_w));
+	wire [26:0] wrh_p0 = {wrh_hh_r, 6'd0, wrh_ll_r[14:6]};
+	wire [26:0] wrh_p1 = {12'd0, wrh_lm_r};
+	wire [26:0] wrh_p2 = {10'd0, wrh_hl_r, 3'd0};
+	wire [26:0] wrh_p3 = {8'd0,  wrh_lh_r, 6'd0};
+	wire [26:0] wrh_p4 = {4'd0,  wrh_hm_r, 9'd0};
+	wire [26:0] wrh_x01 = wrh_p0 ^ wrh_p1;
+	wire [26:0] wrh_x23 = wrh_p2 ^ wrh_p3;
+	wire [26:0] wrh_co0 = (wrh_p0 & wrh_p1) | (wrh_x01 & wrh_p2);
+	wire [26:0] wrh_ci0 = {wrh_co0[25:0], 1'b0};
+	wire [26:0] wrh_sp  = wrh_x01 ^ wrh_x23;
+	wire [26:0] wrh_co1 = (wrh_sp & wrh_ci0) | (~wrh_sp & wrh_p3);
+	wire [26:0] wrh_s4  = wrh_sp ^ wrh_ci0;
+	wire [26:0] wrh_c4  = {wrh_co1[25:0], 1'b0};
+	wire [26:0] wrh_cs_s = wrh_s4 ^ wrh_c4 ^ wrh_p4;
+	wire [26:0] wrh_cs_c = (wrh_s4 & wrh_c4) | (wrh_s4 & wrh_p4) | (wrh_c4 & wrh_p4);
+	am_add #(.W(27)) u_wrh_add (.a(wrh_cs_s_r), .b(wrh_cs_c_r), .ci(1'b0), .s(wrh_w[32:6]), .co(wrh_add_nc));
+	assign wrh_w[5:0] = wrh_ll_lo_r;
+
+	/* Stage 6..7: plane size calculation */
+	(* dont_touch = "true" *) wire [5:0] clay4_s    = r_clay_b0_4;
 	(* dont_touch = "true" *) wire [3:0] clay3_s    = r_clay_c_3;
 	(* dont_touch = "true" *) wire [3:0] clay_is1_s = r_clay_c_is1;
 	wire [33:0] ps_in = {
-		clay4_s[3] ? {2'b00, r_t[31:25]} : {1'b0, r_wrh[32:25]},
-		clay4_s[2] ? r_t[24:17]          : r_wrh[24:17],
-		clay4_s[1] ? r_t[16:9]           : r_wrh[16:9],
-		clay4_s[0] ? r_t[8:0]            : r_wrh[8:0]
+		clay4_s[5] ? {2'b00, r_t[31:29]} : {1'b0, r_wrh[32:29]},
+		clay4_s[4] ? r_t[28:25]          : r_wrh[28:25],
+		clay4_s[3] ? r_t[24:17]          : r_wrh[24:17],
+		clay4_s[2] ? r_t[16:9]           : r_wrh[16:9],
+		clay4_s[1] ? r_t[8:5]            : r_wrh[8:5],
+		clay4_s[0] ? r_t[4:0]            : r_wrh[4:0]
 	};
 	wire [33:0] ps, p;
-	am_shift #(.W(34), .SW(3)) u_ps (.a(ps_in),
-		.amt(r_clay_b1[2:0]), .left(1'b1), .arith(1'b0), .y(ps));
+	wire [11:0] ps_0;
+	wire [10:0] ps_1_a;
+	wire [9:0]  ps_1_b, ps_1_c;
+	wire [8:0]  ps_1_d;
+	wire [11:0] ps_2_lo, ps_2_hi;
+	am_shift #(.W(12), .SW(3)) u_ps0    (.a(ps_in[11:0]),  .amt(r_clay_b1_r[0]), .left(1'b1), .arith(1'b0), .y(ps_0));
+	am_shift #(.W(11), .SW(3)) u_ps1_a  (.a(ps_in[15:5]),  .amt(r_clay_b1_r[1]), .left(1'b1), .arith(1'b0), .y(ps_1_a));
+	am_shift #(.W(10), .SW(3)) u_ps1_b  (.a(ps_in[18:9]),  .amt(r_clay_b1_r[3]), .left(1'b1), .arith(1'b0), .y(ps_1_b));
+	am_shift #(.W(10), .SW(3)) u_ps1_c  (.a(ps_in[21:12]), .amt(r_clay_b1_r[5]), .left(1'b1), .arith(1'b0), .y(ps_1_c));
+	am_shift #(.W(9),  .SW(3)) u_ps1_d  (.a(ps_in[23:15]), .amt(r_clay_b1_r[6]), .left(1'b1), .arith(1'b0), .y(ps_1_d));
+	am_shift #(.W(12), .SW(3)) u_ps2_lo (.a(ps_in[28:17]), .amt(r_clay_b1_r[2]), .left(1'b1), .arith(1'b0), .y(ps_2_lo));
+	am_shift #(.W(12), .SW(3)) u_ps2_hi (.a(ps_in[33:22]), .amt(r_clay_b1_r[4]), .left(1'b1), .arith(1'b0), .y(ps_2_hi));
+	assign ps = {ps_2_hi[11:7], ps_2_lo[11:7], ps_1_d[8:7], ps_1_c[9:7], ps_1_b[9:7], ps_1_a[10:7], ps_0};
 	wire [33:0] t5_1 = {r_t5[28:0], 5'd0};
 	wire [33:0] t5_2 = {r_t5[27:0], 6'd0};
 	wire [33:0] p_in = {
@@ -398,9 +499,43 @@ module atg_tu_desc (
 		.b(r_p_b63 ? 34'd63 : 34'd0), .ci(1'b0), .s(p), .co(carry_unused[4]));
 	wire [31:0] cp_w = {p[31:6], 6'd0};
 
-	/* Stage 7..9: plane x depth (LAT=3 -> <= 12 cmos3) */
-	wire [47:0] pd_w;
-	am_mul #(.AW(32), .BW(16), .LAT(3)) u_pd (.clk(clk), .en(1'b1), .a(r_cp), .b(r_dl6b), .p(pd_w));
+	/* Stage 9..11: plane x depth split <= 9x6 (LAT=3); Stage 12: registered CSA; Stage 13: 20b am_add -> r_pd */
+	wire [14:0] pd_lo0_l_w, pd_lo0_m_w, pd_lo1_l_w, pd_lo1_m_w;
+	wire [12:0] pd_lo0_h_w, pd_lo1_h_w;
+	wire [13:0] pd_lo2_l_w;
+	wire [9:0]  pd_lo2_m_w;
+	wire [31:0] pd_w;
+	wire u_pd_add_nc;
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_pd_lo0_l (.clk(clk), .en(1'b1), .a(r_cp_lo[14:6]),  .b(r_dl6b_l0), .p(pd_lo0_l_w));
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_pd_lo0_m (.clk(clk), .en(1'b1), .a(r_cp_lo[14:6]),  .b(r_dl6b_m0), .p(pd_lo0_m_w));
+	am_mul #(.AW(9), .BW(4), .LAT(3)) u_pd_lo0_h (.clk(clk), .en(1'b1), .a(r_cp_lo[14:6]),  .b(r_dl6b_h0), .p(pd_lo0_h_w));
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_pd_lo1_l (.clk(clk), .en(1'b1), .a(r_cp_lo[23:15]), .b(r_dl6b_l1), .p(pd_lo1_l_w));
+	am_mul #(.AW(9), .BW(6), .LAT(3)) u_pd_lo1_m (.clk(clk), .en(1'b1), .a(r_cp_lo[23:15]), .b(r_dl6b_m1), .p(pd_lo1_m_w));
+	am_mul #(.AW(9), .BW(4), .LAT(3)) u_pd_lo1_h (.clk(clk), .en(1'b1), .a(r_cp_lo[23:15]), .b(r_dl6b_h1), .p(pd_lo1_h_w));
+	am_mul #(.AW(8), .BW(6), .LAT(3)) u_pd_lo2_l (.clk(clk), .en(1'b1), .a(r_cp_hi[31:24]), .b(r_dl6b_l2), .p(pd_lo2_l_w));
+	am_mul #(.AW(8), .BW(2), .LAT(3)) u_pd_lo2_m (.clk(clk), .en(1'b1), .a(r_cp_hi[31:24]), .b(r_dl6b_t),  .p(pd_lo2_m_w));
+	wire [19:0] pd_v0 = {pd_lo2_l_r[7:0], 3'd0, pd_lo0_l_r[14:6]};
+	wire [19:0] pd_v1 = {pd_lo2_m_r[1:0], 3'd0, pd_lo0_m_r};
+	wire [19:0] pd_v2 = {1'b0, pd_lo0_h_r, 6'd0};
+	wire [19:0] pd_v3 = {2'd0, pd_lo1_l_r, 3'd0};
+	wire [19:0] pd_v4 = {pd_lo1_m_r[10:0], 9'd0};
+	wire [19:0] pd_v5 = {pd_lo1_h_r[4:0],  15'd0};
+	wire [19:0] pd_sa = pd_v0 ^ pd_v1 ^ pd_v2;
+	wire [19:0] pd_ca_raw = (pd_v0 & pd_v1) | (pd_v0 & pd_v2) | (pd_v1 & pd_v2);
+	wire [19:0] pd_ca = {pd_ca_raw[18:0], 1'b0};
+	wire [19:0] pd_sb = pd_v3 ^ pd_v4 ^ pd_v5;
+	wire [19:0] pd_cb_raw = (pd_v3 & pd_v4) | (pd_v3 & pd_v5) | (pd_v4 & pd_v5);
+	wire [19:0] pd_cb = {pd_cb_raw[18:0], 1'b0};
+	wire [19:0] pd_x01 = pd_sa ^ pd_ca;
+	wire [19:0] pd_x23 = pd_sb ^ pd_cb;
+	wire [19:0] pd_co0 = (pd_sa & pd_ca) | (pd_x01 & pd_sb);
+	wire [19:0] pd_ci0 = {pd_co0[18:0], 1'b0};
+	wire [19:0] pd_sp  = pd_x01 ^ pd_x23;
+	wire [19:0] pd_co1 = (pd_sp & pd_ci0) | (~pd_sp & pd_cb);
+	wire [19:0] pd_sum_a = pd_sp ^ pd_ci0;
+	wire [19:0] pd_sum_b = {pd_co1[18:0], 1'b0};
+	am_add #(.W(20)) u_pd_add (.a(pd_sum_a_r), .b(pd_sum_b_r), .ci(1'b0), .s(pd_w[31:12]), .co(u_pd_add_nc));
+	assign pd_w[11:0] = {pd_lo0_lo_r, 6'd0};
 
 	/* Stage S_ACC: accumulation and level step */
 	wire [31:0] nacc;
@@ -410,26 +545,12 @@ module atg_tu_desc (
 
 	/* the slot taken (cs in S_LOAD) and the slot marked (wslot_v4), one-hot */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] load_clr_s;
-	(* keep = "true", equivalent_register_removal = "no" *) reg acc_clr_lo_q, acc_clr_hi_q;
-	wire done_lo0, done_lo1, done_hi0, done_hi1;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] acc_clr_q;
+	(* keep = "true", dont_touch = "true" *) reg done_lo0, done_lo1, done_hi0, done_hi1;
 	wire idle_load_w = (st == S_IDLE) && dirty_nz && !mark && !mark_q_lo;
-	wire done_w      = (st == S_DONE);
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dl0 (.I0(done_w), .O(done_lo0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dl1 (.I0(done_w), .O(done_lo1));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dh0 (.I0(done_w), .O(done_hi0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dh1 (.I0(done_w), .O(done_hi1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign done_lo0 = done_w;
-	assign done_lo1 = done_w;
-	assign done_hi0 = done_w;
-	assign done_hi1 = done_w;
-`else
-	assign done_lo0 = done_w; assign done_lo1 = done_w;
-	assign done_hi0 = done_w; assign done_hi1 = done_w;
-`endif
+	wire done_next_w = (st == S_DRAIN) && v_p9_drain && (cl_p[16] == 4'd12);
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] ce_lw;
-	(* dont_touch = "true" *) wire [7:0] ce_lf = {8{st == S_LOAD_FMT}};
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] ce_lf;
 	wire we_base_d = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE);
 	wire we_size_d = in_tu_a && (s_off[3:0] == GHCI_TEX_SIZE);
 	wire we_img_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_IMAGE);
@@ -466,13 +587,22 @@ module atg_tu_desc (
 			st <= S_IDLE;
 			dirty <= 32'd0;
 			r_busy <= 1'b0;
-			cs_0 <= 5'd0; cs_1 <= 5'd0; cs_2 <= 5'd0; cs_3 <= 5'd0; cs_bram <= 5'd0;
+			cs_0_lo <= 5'd0; cs_0_hi <= 5'd0;
+			cs_1_lo <= 5'd0; cs_1_hi <= 5'd0;
+			cs_2_lo <= 5'd0; cs_2_hi <= 5'd0;
+			cs_3_lo <= 5'd0; cs_3_hi <= 5'd0;
+			cs_bram_0 <= 5'd0; cs_bram_1 <= 5'd0;
 			cs_vld_clr_lo0 <= 5'd0; cs_vld_clr_lo1 <= 5'd0; cs_vld_clr_hi0 <= 5'd0; cs_vld_clr_hi1 <= 5'd0;
-			cs_vld_off_lo <= 5'd0; cs_vld_off_hi <= 5'd0; cs_waddr_off <= 5'd0; cs_waddr_pl <= 5'd0;
+			cs_vld_off_lo0 <= 5'd0; cs_vld_off_lo1 <= 5'd0; cs_vld_off_hi0 <= 5'd0; cs_vld_off_hi1 <= 5'd0;
+			cs_waddr_off_01 <= 5'd0; cs_waddr_off_23 <= 5'd0;
+			cs_waddr_pl_01  <= 5'd0; cs_waddr_pl_23  <= 5'd0;
 			cl <= 4'd0;
-			we_base_q <= 1'b0; we_size_q <= 1'b0; we_img_q <= 1'b0; we_str_q <= 1'b0;
-			we_samp_q <= 1'b0; we_lod_q  <= 1'b0; we_fmt_q <= 1'b0; we_row_q <= 1'b0;
-			we_size_cs_q <= 1'b0; we_img_cs_q <= 1'b0; we_fmt_cs_q <= 1'b0; we_row_cs_q <= 1'b0;
+			cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
+			cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
+			cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
+			we_base_q <= 3'd0; we_size_q <= 3'd0; we_img_q <= 3'd0; we_str_q <= 3'd0;
+			we_samp_q <= 3'd0; we_lod_q  <= 3'd0; we_fmt_q <= 2'd0; we_row_q <= 1'b0;
+			we_size_cs_q <= 3'd0; we_img_cs_q <= 3'd0; we_fmt_cs_q <= 2'd0; we_row_cs_q <= 1'b0;
 			we_base_vlo0 <= 1'b0; we_base_vlo1 <= 1'b0; we_base_vhi0 <= 1'b0; we_base_vhi1 <= 1'b0;
 			we_size_vlo <= 1'b0; we_size_vhi <= 1'b0;
 			we_img_vlo  <= 1'b0; we_img_vhi  <= 1'b0;
@@ -499,31 +629,38 @@ module atg_tu_desc (
 			rd_lod_vld_d2_lo  <= 1'b0; rd_lod_vld_d2_hi  <= 1'b0;
 			rd_fmt_vld_d2_0   <= 1'b0; rd_fmt_vld_d2_1   <= 1'b0; rd_fmt_vld_d2_2 <= 1'b0;
 			rd_row_vld_d2     <= 1'b0;
-			rd_off_vld_d1     <= 1'b0; rd_off_vld_d2     <= 1'b0;
+			rd_off_vld_d2     <= 1'b0;
 			rd_loff_en_lo  <= 4'd0; rd_loff_en_hi     <= 4'd0;
 			rd_pl_en_lo    <= 4'd0; rd_pl_en_hi       <= 4'd0;
-			v_p        <= 12'd0;
-			v_p9_s     <= 8'd0;
+			v_p        <= 15'd0;
+			v_p13_a <= 1'b0; v_p13_b <= 1'b0; v_p13_c <= 1'b0;
+			v_p9_we_off <= 4'd0; v_p9_we_pl <= 4'd0;
+			v_p9_wa_off <= 4'd0; v_p9_wa_pl <= 4'd0;
+			v_p9_wd_off <= 4'd0; v_p9_wd_pl <= 4'd0;
+			v_p9_acc    <= 4'd0; v_p9_drain <= 1'b0;
 			r_fmt      <= 21'd0;
-			acc_clr_lo_q <= 1'b0;
-			acc_clr_hi_q <= 1'b0;
+			acc_clr_q  <= 4'd0;
+			done_lo0 <= 1'b0; done_lo1 <= 1'b0; done_hi0 <= 1'b0; done_hi1 <= 1'b0;
 			load_clr_s <= 5'd0;
 			ce_lw      <= 7'd0;
-			b_we_off_q <= 4'd0;
-			b_we_pl_q  <= 4'd0;
+			ce_lf      <= 6'd0;
+			b_we_off0_q <= 5'd0; b_we_off1_q <= 5'd0; b_we_off2_q <= 5'd0; b_we_off3_q <= 5'd0;
+			b_we_pl0_q  <= 5'd0; b_we_pl1_q  <= 5'd0; b_we_pl2_q  <= 5'd0; b_we_pl3_q  <= 5'd0;
 		end else begin
-			acc_clr_lo_q <= (st == S_LOAD_WAIT);
-			acc_clr_hi_q <= (st == S_LOAD_WAIT);
+			acc_clr_q  <= {4{(st == S_LOAD_WAIT)}};
+			done_lo0 <= done_next_w; done_lo1 <= done_next_w;
+			done_hi0 <= done_next_w; done_hi1 <= done_next_w;
 			load_clr_s   <= {5{(st == S_IDLE) && dirty_nz && !mark && !mark_q_lo}};
 			ce_lw        <= {7{load_clr_s[2]}};
-			we_base_q <= we_base_d; we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
-			we_size_q <= we_size_d; we_size_cs_q <= we_size_d; we_size_vlo <= we_size_d; we_size_vhi <= we_size_d;
-			we_img_q  <= we_img_d;  we_img_cs_q  <= we_img_d;  we_img_vlo  <= we_img_d;  we_img_vhi  <= we_img_d;
-			we_str_q  <= we_str_d;  we_str_vlo  <= we_str_d;  we_str_vhi  <= we_str_d;
-			we_samp_q <= we_samp_d; we_samp_vlo <= we_samp_d; we_samp_vhi <= we_samp_d;
-			we_lod_q  <= we_lod_d;  we_lod_vlo  <= we_lod_d;  we_lod_vhi  <= we_lod_d;
-			we_fmt_q  <= we_fmt_d;  we_fmt_cs_q  <= we_fmt_d;  we_fmt_vlo  <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
-			we_row_q  <= we_row_d;  we_row_cs_q  <= we_row_d;  we_row_vlo  <= we_row_d;  we_row_vhi  <= we_row_d;
+			ce_lf        <= {6{(st == S_LOAD_WAIT)}};
+			we_base_q <= {3{we_base_d}}; we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
+			we_size_q <= {3{we_size_d}}; we_size_cs_q <= {3{we_size_d}}; we_size_vlo <= we_size_d; we_size_vhi <= we_size_d;
+			we_img_q  <= {3{we_img_d}};  we_img_cs_q  <= {3{we_img_d}};  we_img_vlo  <= we_img_d;  we_img_vhi  <= we_img_d;
+			we_str_q  <= {3{we_str_d}};  we_str_vlo  <= we_str_d;  we_str_vhi  <= we_str_d;
+			we_samp_q <= {3{we_samp_d}}; we_samp_vlo <= we_samp_d; we_samp_vhi <= we_samp_d;
+			we_lod_q  <= {3{we_lod_d}};  we_lod_vlo  <= we_lod_d;  we_lod_vhi  <= we_lod_d;
+			we_fmt_q  <= {2{we_fmt_d}};  we_fmt_cs_q  <= {2{we_fmt_d}};  we_fmt_vlo  <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
+			we_row_q  <= we_row_d;       we_row_cs_q  <= we_row_d;       we_row_vlo  <= we_row_d;  we_row_vhi  <= we_row_d;
 			mark_q_lo <= mark;
 			mark_q_hi <= mark;
 
@@ -537,8 +674,8 @@ module atg_tu_desc (
 				if (we_lod_vlo  && (wslot_lod_lo  == o[4:0])) lod_vld[o]  <= 1'b1;
 				if (we_fmt_vlo  && (wslot_fmt_lo  == o[4:0])) fmt_vld[o]  <= 1'b1;
 				if (we_row_vlo  && (wslot_row_lo  == o[4:0])) row_vld[o]  <= 1'b1;
-				if (done_lo0    && (cs_vld_off_lo == o[4:0]) && (o < 8))  off_vld[o] <= 1'b1;
-				if (done_lo1    && (cs_vld_off_lo == o[4:0]) && (o >= 8)) off_vld[o] <= 1'b1;
+				if (done_lo0    && (cs_vld_off_lo0 == o[4:0]) && (o < 8))  off_vld[o] <= 1'b1;
+				if (done_lo1    && (cs_vld_off_lo1 == o[4:0]) && (o >= 8)) off_vld[o] <= 1'b1;
 			end
 			for (o = 16; o < 32; o = o + 1) begin
 				if (o < 24 ? (we_base_vhi0 && (wslot_base_hi   == o[4:0]))
@@ -550,19 +687,29 @@ module atg_tu_desc (
 				if (we_lod_vhi  && (wslot_lod_hi  == o[4:0])) lod_vld[o]  <= 1'b1;
 				if (we_fmt_vhi  && (wslot_fmt_hi  == o[4:0])) fmt_vld[o]  <= 1'b1;
 				if (we_row_vhi  && (wslot_row_hi  == o[4:0])) row_vld[o]  <= 1'b1;
-				if (done_hi0    && (cs_vld_off_hi == o[4:0]) && (o < 24)) off_vld[o] <= 1'b1;
-				if (done_hi1    && (cs_vld_off_hi == o[4:0]) && (o >= 24)) off_vld[o] <= 1'b1;
+				if (done_hi0    && (cs_vld_off_hi0 == o[4:0]) && (o < 24)) off_vld[o] <= 1'b1;
+				if (done_hi1    && (cs_vld_off_hi1 == o[4:0]) && (o >= 24)) off_vld[o] <= 1'b1;
 			end
 
-			rd_base_vld_d2_lo <= base_vld[rd_slot_d1_base]; rd_base_vld_d2_hi <= base_vld[rd_slot_d1_base];
-			rd_size_vld_d2_lo <= size_vld[rd_slot_d1_size]; rd_size_vld_d2_hi <= size_vld[rd_slot_d1_size];
-			rd_img_vld_d2_lo  <= img_vld[rd_slot_d1_img];   rd_img_vld_d2_hi  <= img_vld[rd_slot_d1_img];
-			rd_str_vld_d2_lo  <= str_vld[rd_slot_d1_str];   rd_str_vld_d2_hi0 <= str_vld[rd_slot_d1_str];  rd_str_vld_d2_hi1 <= str_vld[rd_slot_d1_str];
-			rd_samp_vld_d2_lo <= samp_vld[rd_slot_d1_samp]; rd_samp_vld_d2_hi0 <= samp_vld[rd_slot_d1_samp]; rd_samp_vld_d2_hi1 <= samp_vld[rd_slot_d1_samp];
-			rd_lod_vld_d2_lo  <= lod_vld[rd_slot_d1_lod];   rd_lod_vld_d2_hi  <= lod_vld[rd_slot_d1_lod];
-			rd_fmt_vld_d2_0   <= fmt_vld[rd_slot_d1_fmt];   rd_fmt_vld_d2_1   <= fmt_vld[rd_slot_d1_fmt]; rd_fmt_vld_d2_2 <= fmt_vld[rd_slot_d1_fmt];
-			rd_row_vld_d2     <= row_vld[rd_slot_d1_row];
-			rd_off_vld_d1     <= off_vld[rd_slot_d1_off];   rd_off_vld_d2     <= rd_off_vld_d1;
+			rd_base_vld_d2_lo <= rd_slot_d1_base_lo[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
+			rd_base_vld_d2_hi <= rd_slot_d1_base_hi[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
+			rd_size_vld_d2_lo <= rd_slot_d1_size_lo[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
+			rd_size_vld_d2_hi <= rd_slot_d1_size_hi[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
+			rd_img_vld_d2_lo  <= rd_slot_d1_img_lo[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
+			rd_img_vld_d2_hi  <= rd_slot_d1_img_hi[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
+			rd_str_vld_d2_lo  <= rd_slot_d1_str_lo[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
+			rd_str_vld_d2_hi0 <= rd_slot_d1_str_hi[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
+			rd_str_vld_d2_hi1 <= rd_slot_d1_str_hi[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
+			rd_samp_vld_d2_lo <= rd_slot_d1_samp_lo[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
+			rd_samp_vld_d2_hi0<= rd_slot_d1_samp_hi[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
+			rd_samp_vld_d2_hi1<= rd_slot_d1_samp_hi[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
+			rd_lod_vld_d2_lo  <= rd_slot_d1_lod_lo[4]  ? lod_vld[{1'b1,  rd_slot_d1_lod_hi[3:0]}]  : lod_vld[{1'b0,  rd_slot_d1_lod_lo[3:0]}];
+			rd_lod_vld_d2_hi  <= rd_slot_d1_lod_hi[4]  ? lod_vld[{1'b1,  rd_slot_d1_lod_hi[3:0]}]  : lod_vld[{1'b0,  rd_slot_d1_lod_lo[3:0]}];
+			rd_fmt_vld_d2_0   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
+			rd_fmt_vld_d2_1   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
+			rd_fmt_vld_d2_2   <= rd_slot_d1_fmt_hi[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
+			rd_row_vld_d2     <= rd_slot_d1_row_lo[4]  ? row_vld[{1'b1,  rd_slot_d1_row_hi[3:0]}]  : row_vld[{1'b0,  rd_slot_d1_row_lo[3:0]}];
+			rd_off_vld_d2     <= rd_slot_d2_off_lo[4]  ? off_vld[{1'b1,  rd_slot_d2_off_hi[3:0]}]  : off_vld[{1'b0,  rd_slot_d2_off_lo[3:0]}];
 
 			rd_loff_en_lo[0] <= (rlvl0_d1 != 4'd0) && rd_off_vld_d2;
 			rd_loff_en_hi[0] <= (rlvl0_d1 != 4'd0) && rd_off_vld_d2;
@@ -579,13 +726,27 @@ module atg_tu_desc (
 
 			dirty <= (dirty & ~clr) | set;
 			r_busy <= in_tu_b || mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
-			b_we_off_q <= {4{v_p9_s[6]}};
-			b_we_pl_q  <= {4{v_p9_s[6]}};
+			b_we_off0_q <= {5{v_p9_we_off[0]}};
+			b_we_off1_q <= {5{v_p9_we_off[1]}};
+			b_we_off2_q <= {5{v_p9_we_off[2]}};
+			b_we_off3_q <= {5{v_p9_we_off[3]}};
+			b_we_pl0_q  <= {5{v_p9_we_pl[0]}};
+			b_we_pl1_q  <= {5{v_p9_we_pl[1]}};
+			b_we_pl2_q  <= {5{v_p9_we_pl[2]}};
+			b_we_pl3_q  <= {5{v_p9_we_pl[3]}};
 
-			v_p    <= {v_p[10:0], st == S_RUN};
-			v_p9_s <= {8{v_p[11]}};
-			if (ce_lf[6]) r_fmt[15:0]  <= cs_fmt_vld_lo  ? r_fmt_raw[15:0]  : 16'd0;
-			if (ce_lf[7]) r_fmt[20:16] <= cs_fmt_vld_hi  ? r_fmt_raw[20:16] : 5'd0;
+			v_p     <= {v_p[13:0], st == S_RUN};
+			v_p13_a <= v_p[14]; v_p13_b <= v_p[14]; v_p13_c <= v_p[14];
+			v_p9_we_off <= {4{v_p13_a}};
+			v_p9_we_pl  <= {4{v_p13_a}};
+			v_p9_wa_off <= {4{v_p13_b}};
+			v_p9_wa_pl  <= {4{v_p13_b}};
+			v_p9_wd_off <= {4{v_p13_c}};
+			v_p9_wd_pl  <= {4{v_p13_c}};
+			v_p9_acc    <= {4{v_p13_a}};
+			v_p9_drain  <= v_p13_b;
+			if (ce_lf[4]) r_fmt[15:0]  <= cs_fmt_vld_lo  ? r_fmt_raw[15:0]  : 16'd0;
+			if (ce_lf[5]) r_fmt[20:16] <= cs_fmt_vld_hi  ? r_fmt_raw[20:16] : 5'd0;
 
 			cs_vld_clr_lo0 <= lo;
 			cs_vld_clr_lo1 <= lo;
@@ -594,33 +755,39 @@ module atg_tu_desc (
 
 			case (st)
 			S_IDLE: if (idle_load_w) begin
-				cs_0    <= lo;
-				cs_bram <= lo;
+				cs_0_lo <= lo; cs_0_hi <= lo;
+				cs_bram_0 <= lo; cs_bram_1 <= lo;
 				st <= S_LOAD;
 			end
 			S_LOAD: begin
-				cs_1 <= cs_0;
-				cs_2 <= cs_0;
-				cs_3 <= cs_0;
+				cs_1_lo <= cs_0_lo; cs_1_hi <= cs_0_hi;
+				cs_2_lo <= cs_0_lo; cs_2_hi <= cs_0_hi;
+				cs_3_lo <= cs_0_lo; cs_3_hi <= cs_0_hi;
+				cs_vld_off_lo0 <= cs_0_lo; cs_vld_off_lo1 <= cs_0_lo;
+				cs_vld_off_hi0 <= cs_0_hi; cs_vld_off_hi1 <= cs_0_hi;
+				cs_waddr_off_01 <= cs_0_lo; cs_waddr_off_23 <= cs_0_hi;
+				cs_waddr_pl_01  <= cs_0_lo; cs_waddr_pl_23  <= cs_0_hi;
 				cl <= 4'd0;
+				cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
+				cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
+				cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
 				st <= S_LOAD_WAIT;
 			end
 			S_LOAD_WAIT: begin
-				cs_vld_off_lo <= cs_1;
-				cs_vld_off_hi <= cs_1;
-				cs_waddr_off  <= cs_2;
-				cs_waddr_pl   <= cs_2;
 				st <= S_LOAD_FMT;
 			end
 			S_LOAD_FMT:  st <= S_LOAD_B;
 			S_LOAD_B:    st <= S_RUN;
 			S_RUN: begin
 				cl <= cl1;
+				cl_ws_r[0] <= cl1; cl_ws_r[1] <= cl1;
+				cl_hs_r[0] <= cl1; cl_hs_r[1] <= cl1;
+				cl_dsh_r[0] <= cl1; cl_dsh_r[1] <= cl1;
 				if (cl == 4'd12)
 					st <= S_DRAIN;
 			end
 			S_DRAIN: begin
-				if (v_p9_s[6] && cl_p[12] == 4'd12)
+				if (done_next_w)
 					st <= S_DONE;
 			end
 			S_DONE: st <= S_IDLE;
@@ -651,7 +818,8 @@ module atg_tu_desc (
 		wslot_fmt_lo  <= wslot_d_b1; wslot_fmt_hi  <= wslot_d_b1;
 		wslot_row_lo  <= wslot_d_b1; wslot_row_hi  <= wslot_d_b1;
 		wslot_v4_lo   <= wslot_d_vlo; wslot_v4_hi  <= wslot_d_vhi;
-		wdata_q  <= st_wdata;
+		wdata_q_a <= st_wdata;
+		wdata_q_b <= st_wdata;
 
 		rd_base_q <= bram_base_rdata;
 		rd_size_q <= bram_size_rdata;
@@ -662,25 +830,26 @@ module atg_tu_desc (
 		rd_fmt_q  <= bram_fmt_rdata;
 		rd_row_q  <= bram_row_rdata;
 
-		rd_slot_d1_base <= rd_slot;
-		rd_slot_d1_size <= rd_slot;
-		rd_slot_d1_img  <= rd_slot;
-		rd_slot_d1_str  <= rd_slot;
-		rd_slot_d1_samp <= rd_samp_slot;
-		rd_slot_d1_lod  <= rd_slot;
-		rd_slot_d1_fmt  <= rd_slot;
-		rd_slot_d1_row  <= rd_slot;
-		rd_slot_d1_off  <= rd_slot;
-		rd_slot_d1_pl   <= rd_slot;
+		rd_slot_d1_base_lo <= rd_slot; rd_slot_d1_base_hi <= rd_slot;
+		rd_slot_d1_size_lo <= rd_slot; rd_slot_d1_size_hi <= rd_slot;
+		rd_slot_d1_img_lo  <= rd_slot; rd_slot_d1_img_hi  <= rd_slot;
+		rd_slot_d1_str_lo  <= rd_slot; rd_slot_d1_str_hi  <= rd_slot;
+		rd_slot_d1_samp_lo <= rd_samp_slot; rd_slot_d1_samp_hi <= rd_samp_slot;
+		rd_slot_d1_lod_lo  <= rd_slot; rd_slot_d1_lod_hi  <= rd_slot;
+		rd_slot_d1_fmt_lo  <= rd_slot; rd_slot_d1_fmt_hi  <= rd_slot;
+		rd_slot_d1_row_lo  <= rd_slot; rd_slot_d1_row_hi  <= rd_slot;
+		rd_slot_d1_op      <= rd_slot;
+		rd_slot_d2_off_lo  <= rd_slot_d1_op;
+		rd_slot_d2_off_hi  <= rd_slot_d1_op;
 
-		raddr_off0_q <= {rd_slot_d1_off, rd_level};
-		raddr_off1_q <= {rd_slot_d1_off, rd_level1};
-		raddr_off2_q <= {rd_slot_d1_off, rd_level2};
-		raddr_off3_q <= {rd_slot_d1_off, rd_level3};
-		raddr_pl0_q  <= {rd_slot_d1_pl,  rd_level};
-		raddr_pl1_q  <= {rd_slot_d1_pl,  rd_level1};
-		raddr_pl2_q  <= {rd_slot_d1_pl,  rd_level2};
-		raddr_pl3_q  <= {rd_slot_d1_pl,  rd_level3};
+		raddr_off0_q <= {rd_slot_d1_op, rd_level};
+		raddr_off1_q <= {rd_slot_d1_op, rd_level1};
+		raddr_off2_q <= {rd_slot_d1_op, rd_level2};
+		raddr_off3_q <= {rd_slot_d1_op, rd_level3};
+		raddr_pl0_q  <= {rd_slot_d1_op, rd_level};
+		raddr_pl1_q  <= {rd_slot_d1_op, rd_level1};
+		raddr_pl2_q  <= {rd_slot_d1_op, rd_level2};
+		raddr_pl3_q  <= {rd_slot_d1_op, rd_level3};
 		rlvl0_d1 <= raddr_off0_q[3:0];
 		rlvl1_d1 <= raddr_off1_q[3:0];
 		rlvl2_d1 <= raddr_off2_q[3:0];
@@ -696,58 +865,95 @@ module atg_tu_desc (
 
 		cl_p[0]  <= cl;
 		cl1_p[0] <= cl1;
-		for (pi = 1; pi < 13; pi = pi + 1) begin
+		for (pi = 1; pi < 17; pi = pi + 1) begin
 			cl_p[pi]  <= cl_p[pi - 1];
 			cl1_p[pi] <= cl1_p[pi - 1];
 		end
-		r_w     <= w;
-		r_h     <= h;
-		r_dl    <= dl;
-		r_tw    <= tw;
-		r_th    <= th;
-		r_wr    <= wr;
-		r_h1    <= r_h;
-		r_dl1   <= r_dl;
-		r_dl2   <= r_dl1;
-		r_dl3   <= r_dl2;
-		r_dl3b  <= r_dl3;
-		r_dl4   <= r_dl3b;
-		r_t     <= t_w;
-		r_wrh   <= wrh_w;
-		r_dl5   <= r_dl4;
-		r_ps    <= ps;
-		r_t5    <= r_t[28:0];
-		r_dl6   <= r_dl5;
-		r_p_in  <= p_in;
-		r_p_b63 <= !(clay3_s[0] && !clay_is1_s[0]);
-		r_dl6b  <= r_dl6;
-		r_cp    <= cp_w;
-		r_cp7   <= r_cp[31:6];
-		r_cp8   <= r_cp7;
-		r_cp9   <= r_cp8;
-		r_cp10  <= r_cp9;
-		r_pd    <= pd_w[31:0];
+		r_w      <= w;
+		r_h      <= h;
+		r_dl     <= dl;
+		r_tw_lo  <= tw; r_tw_hi <= tw;
+		r_th_l0  <= th[5:0];   r_th_l1 <= th[5:0];
+		r_th_m0  <= th[11:6];  r_th_m1 <= th[11:6];
+		r_th_h0  <= th[15:12]; r_th_h1 <= th[15:12];
+		r_wr_lo  <= wr; r_wr_hi <= wr;
+		r_h1_l0  <= r_h[5:0];   r_h1_l1 <= r_h[5:0];
+		r_h1_m0  <= r_h[11:6];  r_h1_m1 <= r_h[11:6];
+		r_h1_h0  <= r_h[15:12]; r_h1_h1 <= r_h[15:12];
+		r_h1_unused <= 16'd0;
+		r_dl1    <= r_dl;
+		r_dl2    <= r_dl1;
+		r_dl3    <= r_dl2;
+		r_dl3b   <= r_dl3;
+		r_dl4    <= r_dl3b;
+		r_dl4b   <= r_dl4;
+		r_dl4c   <= r_dl4b;
+		t_ll_r   <= t_ll_w;   t_lm_r   <= t_lm_w;   t_lh_r   <= t_lh_w;
+		t_hl_r   <= t_hl_w;   t_hm_r   <= t_hm_w;   t_hh_r   <= t_hh_w;
+		t_cs_s_r <= t_cs_s;   t_cs_c_r <= {t_cs_c[24:0], 1'b0}; t_ll_lo_r <= t_ll_r[5:0];
+		wrh_ll_r <= wrh_ll_w; wrh_lm_r <= wrh_lm_w; wrh_lh_r <= wrh_lh_w;
+		wrh_hl_r <= wrh_hl_w; wrh_hm_r <= wrh_hm_w; wrh_hh_r <= wrh_hh_w;
+		wrh_cs_s_r <= wrh_cs_s; wrh_cs_c_r <= {wrh_cs_c[25:0], 1'b0}; wrh_ll_lo_r <= wrh_ll_r[5:0];
+		r_t      <= t_w;
+		r_wrh    <= wrh_w;
+		r_dl5    <= r_dl4c;
+		r_ps     <= ps;
+		r_t5     <= r_t[28:0];
+		r_dl6    <= r_dl5;
+		r_p_in   <= p_in;
+		r_p_b63  <= !(clay3_s[0] && !clay_is1_s[0]);
+		r_dl6b_l0 <= r_dl6[5:0];
+		r_dl6b_l1 <= r_dl6[5:0];
+		r_dl6b_l2 <= r_dl6[5:0];
+		r_dl6b_m0 <= r_dl6[11:6];
+		r_dl6b_m1 <= r_dl6[11:6];
+		r_dl6b_h0 <= r_dl6[15:12];
+		r_dl6b_h1 <= r_dl6[15:12];
+		r_dl6b_t  <= r_dl6[7:6];
+		r_cp_lo  <= cp_w;
+		r_cp_hi  <= cp_w;
+		r_cp7    <= r_cp_lo[31:6];
+		r_cp8    <= r_cp7;
+		r_cp9    <= r_cp8;
+		r_cp10   <= r_cp9;
+		r_cp11   <= r_cp10;
+		r_cp12   <= r_cp11;
+		pd_lo0_l_r <= pd_lo0_l_w; pd_lo0_m_r <= pd_lo0_m_w; pd_lo0_h_r <= pd_lo0_h_w;
+		pd_lo1_l_r <= pd_lo1_l_w; pd_lo1_m_r <= pd_lo1_m_w; pd_lo1_h_r <= pd_lo1_h_w;
+		pd_lo2_l_r <= pd_lo2_l_w; pd_lo2_m_r <= pd_lo2_m_w;
+		pd_sum_a_r <= pd_sum_a;   pd_sum_b_r <= pd_sum_b;   pd_lo0_lo_r <= pd_lo0_l_r[5:0];
+		r_pd     <= pd_w;
 
 		if (ce_lw[6]) begin
-			cs_size_vld_lo <= size_vld[cs_0];
-			cs_size_vld_hi <= size_vld[cs_0];
-			cs_img_vld_lo  <= img_vld[cs_1];
-			cs_img_vld_hi  <= img_vld[cs_1];
-			cs_fmt_vld_lo  <= fmt_vld[cs_2];
-			cs_fmt_vld_hi  <= fmt_vld[cs_2];
-			cs_row_vld_q   <= row_vld[cs_3];
+			cs_size_vld_lo <= cs_0_lo[4] ? size_vld[{1'b1, cs_0_hi[3:0]}] : size_vld[{1'b0, cs_0_lo[3:0]}];
+			cs_size_vld_hi <= cs_0_hi[4] ? size_vld[{1'b1, cs_0_hi[3:0]}] : size_vld[{1'b0, cs_0_lo[3:0]}];
+			cs_img_vld_lo  <= cs_1_lo[4] ? img_vld[{1'b1,  cs_1_hi[3:0]}] : img_vld[{1'b0,  cs_1_lo[3:0]}];
+			cs_img_vld_hi  <= cs_1_hi[4] ? img_vld[{1'b1,  cs_1_hi[3:0]}] : img_vld[{1'b0,  cs_1_lo[3:0]}];
+			cs_fmt_vld_lo  <= cs_2_lo[4] ? fmt_vld[{1'b1,  cs_2_hi[3:0]}] : fmt_vld[{1'b0,  cs_2_lo[3:0]}];
+			cs_fmt_vld_hi  <= cs_2_hi[4] ? fmt_vld[{1'b1,  cs_2_hi[3:0]}] : fmt_vld[{1'b0,  cs_2_lo[3:0]}];
+			cs_row_vld_q   <= cs_3_lo[4] ? row_vld[{1'b1,  cs_3_hi[3:0]}] : row_vld[{1'b0,  cs_3_lo[3:0]}];
 		end
-		if (acc_clr_lo_q) acc[15:0]  <= 16'd0;
-		else if (v_p9_s[0]) acc[15:0] <= nacc[15:0];
-		if (acc_clr_hi_q) acc[31:16] <= 16'd0;
-		else if (v_p9_s[1]) acc[31:16] <= nacc[31:16];
+		if (acc_clr_q[0]) acc[7:0]   <= 8'd0; else if (v_p9_acc[0]) acc[7:0]   <= nacc[7:0];
+		if (acc_clr_q[1]) acc[15:8]  <= 8'd0; else if (v_p9_acc[1]) acc[15:8]  <= nacc[15:8];
+		if (acc_clr_q[2]) acc[23:16] <= 8'd0; else if (v_p9_acc[2]) acc[23:16] <= nacc[23:16];
+		if (acc_clr_q[3]) acc[31:24] <= 8'd0; else if (v_p9_acc[3]) acc[31:24] <= nacc[31:24];
 
-		if (v_p9_s[2]) b_waddr_off_q <= {cs_waddr_off, cl1_p[12]};
-		if (v_p9_s[7]) b_waddr_pl_q  <= {cs_waddr_pl,  cl_p[12]};
-		if (v_p9_s[3]) b_wdata_off_q[12:0]  <= nacc[18:6];
-		if (v_p9_s[4]) b_wdata_off_q[25:13] <= nacc[31:19];
-		if (v_p9_s[5]) b_wdata_pl_q[12:0]   <= r_cp10[12:0];
-		if (v_p9_s[6]) b_wdata_pl_q[25:13]  <= r_cp10[25:13];
+		if (v_p9_wa_off[0]) b_waddr_off_r[0] <= {cs_waddr_off_01, cl1_p[16]};
+		if (v_p9_wa_off[1]) b_waddr_off_r[1] <= {cs_waddr_off_01, cl1_p[16]};
+		if (v_p9_wa_off[2]) b_waddr_off_r[2] <= {cs_waddr_off_23, cl1_p[16]};
+		if (v_p9_wa_off[3]) b_waddr_off_r[3] <= {cs_waddr_off_23, cl1_p[16]};
+		if (v_p9_wa_pl[0])  b_waddr_pl_r[0]  <= {cs_waddr_pl_01,  cl_p[16]};
+		if (v_p9_wa_pl[1])  b_waddr_pl_r[1]  <= {cs_waddr_pl_01,  cl_p[16]};
+		if (v_p9_wa_pl[2])  b_waddr_pl_r[2]  <= {cs_waddr_pl_23,  cl_p[16]};
+		if (v_p9_wa_pl[3])  b_waddr_pl_r[3]  <= {cs_waddr_pl_23,  cl_p[16]};
+		if (v_p9_wd_off[0]) b_wdata_off_q[0][12:0]  <= nacc[18:6];
+		if (v_p9_wd_off[1]) b_wdata_off_q[1][12:0]  <= nacc[18:6];
+		if (v_p9_wd_off[2]) b_wdata_off_q[0][25:13] <= nacc[31:19];
+		if (v_p9_wd_off[3]) b_wdata_off_q[1][25:13] <= nacc[31:19];
+		if (v_p9_wd_pl[0])  b_wdata_pl_q[0][12:0]   <= r_cp12[12:0];
+		if (v_p9_wd_pl[1])  b_wdata_pl_q[1][12:0]   <= r_cp12[12:0];
+		if (v_p9_wd_pl[2])  b_wdata_pl_q[0][25:13]  <= r_cp12[25:13];
+		if (v_p9_wd_pl[3])  b_wdata_pl_q[1][25:13]  <= r_cp12[25:13];
 
 		/* Unconditional BRAM output capture registers (0 LUTs post-RAM for Rule 4 clean) */
 		r_sz_raw  <= cs_size_rdata;
@@ -758,19 +964,26 @@ module atg_tu_desc (
 		if (ce_lf[0]) r_sz[15:0]   <= cs_size_vld_lo ? r_sz_raw[15:0]   : 16'd0;
 		if (ce_lf[1]) r_sz[31:16]  <= cs_size_vld_hi ? r_sz_raw[31:16]  : 16'd0;
 		if (ce_lf[2]) r_img[7:0]   <= cs_img_vld_lo  ? r_img_raw[7:0]   : 8'd0;
-		if (ce_lf[3]) r_img[15:8]  <= cs_img_vld_lo  ? r_img_raw[15:8]  : 8'd0;
-		if (ce_lf[4]) r_img[23:16] <= cs_img_vld_hi  ? r_img_raw[23:16] : 8'd0;
-		if (ce_lf[5]) r_img[31:24] <= cs_img_vld_hi  ? r_img_raw[31:24] : 8'd0;
-		if (ce_lf[7]) r_row        <= cs_row_vld_q   ? r_row_raw        : 2'd0;
+		if (ce_lf[2]) r_img[15:8]  <= cs_img_vld_lo  ? r_img_raw[15:8]  : 8'd0;
+		if (ce_lf[3]) r_img[23:16] <= cs_img_vld_hi  ? r_img_raw[23:16] : 8'd0;
+		if (ce_lf[3]) r_img[31:24] <= cs_img_vld_hi  ? r_img_raw[31:24] : 8'd0;
+		if (ce_lf[5]) r_row        <= cs_row_vld_q   ? r_row_raw        : 2'd0;
 
 		r_w0  <= r_sz[15:0] == 16'd0 ? 16'd1 : r_sz[15:0];
 		r_h0  <= r_sz[31:16] == 16'd0 ? 16'd1 : r_sz[31:16];
 		r_cnt <= r_img[GHCI_IMG_COUNT +: 16] == 16'd0 ? 16'd1 : r_img[GHCI_IMG_COUNT +: 16];
-		r_clay_a     <= clay;
-		r_clay_b0    <= clay;
-		r_clay_b1    <= clay;
-		r_clay_c     <= clay;
-		r_clay_b0_4  <= {4{clay[4]}};
+		r_clay_a       <= clay;
+		r_clay_b0      <= clay;
+		r_clay_b1_r[0] <= clay[2:0];
+		r_clay_b1_r[1] <= clay[2:0];
+		r_clay_b1_r[2] <= clay[2:0];
+		r_clay_b1_r[3] <= clay[2:0];
+		r_clay_b1_r[4] <= clay[2:0];
+		r_clay_b1_r[5] <= clay[2:0];
+		r_clay_b1_r[6] <= clay[2:0];
+		r_clay_b1_hi   <= clay[6:3];
+		r_clay_c       <= clay;
+		r_clay_b0_4  <= {6{clay[4]}};
 		r_clay_c_3   <= {4{clay[3]}};
 		r_clay_c_is1 <= {4{clay[2:0] == 3'd1}};
 		r_is3d       <= r_img[GHCI_IMG_TYPE +: 3] == 3'd2;
@@ -794,9 +1007,14 @@ module atg_tu_desc (
 	assign rd_fmt    = {rd_fmt_vld_d2_2 ? rd_fmt_q[20:14] : 7'd0, rd_fmt_vld_d2_1 ? rd_fmt_q[13:7] : 7'd0, rd_fmt_vld_d2_0 ? rd_fmt_q[6:0] : 7'd0};
 	assign rd_row    = rd_row_vld_d2 ? rd_row_q : 2'd0;
 
-	wire unused_ok = &{1'b0, s_fs_hi[4], pd_w[47:32], nacc[5:0], acc[5:0],
-		p[33:32], p[5:0], r_t[31:29], r_cp[5:0], r_clay_a[4:0], r_clay_b0,
-		r_clay_b1[6:3], r_clay_c, load_clr_s[2], ce_lw[5:0]};
+	wire unused_ok = &{1'b0, carry_unused[9], s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
+		pd_lo0_r[16:15], pd_lo1_r[16], pd_lo2_r[15:8], pd_hi0_r[16], pd_hi1_r[16:9],
+		t_add_nc, wrh_add_nc, u_pd_add_nc, r_cp_hi[31:24], r_cp_hi[5:0],
+		ws_lo_full[10:8], hs_lo_full[10:8], dsh_lo_full[10:8],
+		ps_1_a[6:0], ps_1_b[6:0], ps_1_c[6:0], ps_1_d[6:0], ps_2_lo[6:0], ps_2_hi[6:0],
+		nacc[5:0], acc[5:0], r_h1_unused, cs_3_hi[4],
+		p[33:32], p[5:0], r_t[31:29], r_cp_lo[5:0], r_clay_a[4:0], r_clay_b0,
+		r_clay_b1_hi, r_clay_c, load_clr_s[2], ce_lw[5:0]};
 endmodule
 
 `default_nettype wire

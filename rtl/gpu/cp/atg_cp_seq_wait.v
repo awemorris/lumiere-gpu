@@ -46,8 +46,11 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_cp_seq_wait (
+module atg_cp_seq_wait #(
+	parameter HAS_GHCI_B = 0
+) (
 	input wire is_ghci,
+	input wire is_ghci_b,
 	input wire vendor,
 	input wire [7:0] op,
 	input wire [7:0] flags,
@@ -248,7 +251,8 @@ module atg_cp_seq_wait (
 		({8{gop_desc}}              & B_TUW) |
 		({8{gop_rxrop}}             & B_RXROP) |
 		({8{gop_su}}                & B_SU);
-	wire [7:0] pre_lo = is_ghci ? pre_ghci_lo : pre_std_lo;
+	wire is_ghci_pre = HAS_GHCI_B ? is_ghci_b : is_ghci;
+	wire [7:0] pre_lo = is_ghci_pre ? pre_ghci_lo : pre_std_lo;
 
 	always @(*) begin
 		pre   = {!is_ghci && sop_flip, pre_lo};

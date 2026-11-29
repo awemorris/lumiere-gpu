@@ -18,7 +18,9 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_cpu_alu (
+module atg_cpu_alu #(
+	parameter NO_SHIFT = 0
+) (
 	input wire [3:0] op,
 	input wire [31:0] a,
 	input wire [31:0] b,
@@ -73,38 +75,57 @@ module atg_cpu_alu (
 	wire        sum_co   = sum_res[32];
 	wire        diff_co  = diff_res[32];
 
-	/* Direct 2-mux cascade shifter (sh[2:0] 3-stage 2:1 -> sh[4:3] 2-stage 2:1, shallowest cmos3). */
-	reg [31:0] sl1, sl2, sl4, sl8, sh_left;
-	reg [31:0] srl1, srl2, srl4, srl8, sh_srl;
-	reg [31:0] sra1, sra2, sra4, sra8, sh_sra;
-	integer si;
-	always @(*) begin
-		for (si = 0; si < 32; si = si + 1) begin
-			sl1[si]  = sh[0] ? ((si >= 1) ? a[si-1] : 1'b0) : a[si];
-			srl1[si] = sh[0] ? ((si + 1 < 32) ? a[si+1] : 1'b0) : a[si];
-			sra1[si] = sh[0] ? ((si + 1 < 32) ? a[si+1] : a[31]) : a[si];
+	wire op_add   = (op == OP_ADD);
+	wire op_sub   = (op == OP_SUB);
+	wire op_sll   = (op == OP_SLL);
+	wire op_slt   = (op == OP_SLT);
+	wire op_sltu  = (op == OP_SLTU);
+	wire op_xor   = (op == OP_XOR);
+	wire op_srl   = (op == OP_SRL);
+	wire op_sra   = (op == OP_SRA);
+	wire op_or    = (op == OP_OR);
+	wire op_and   = (op == OP_AND);
+	wire op_passb = (op == OP_PASS_B);
+	wire op_shr   = op_srl || op_sra;
+	wire r_fill   = op_sra && a[31];
+
+	/* Unified 2-mux cascade shifter (omitted when NO_SHIFT=1 because core runs byte-sliced shifters). */
+	reg [31:0] sh_left;
+	reg [31:0] sh_right;
+	generate
+	if (NO_SHIFT == 0) begin : g_sh
+		reg [31:0] sl1, sl2, sl4, sl8;
+		reg [31:0] sr1, sr2, sr4, sr8;
+		integer si;
+		always @(*) begin
+			for (si = 0; si < 32; si = si + 1) begin
+				sl1[si] = sh[0] ? ((si >= 1) ? a[si-1] : 1'b0) : a[si];
+				sr1[si] = sh[0] ? ((si + 1 < 32) ? a[si+1] : r_fill) : a[si];
+			end
+			for (si = 0; si < 32; si = si + 1) begin
+				sl2[si] = sh[1] ? ((si >= 2) ? sl1[si-2] : 1'b0) : sl1[si];
+				sr2[si] = sh[1] ? ((si + 2 < 32) ? sr1[si+2] : r_fill) : sr1[si];
+			end
+			for (si = 0; si < 32; si = si + 1) begin
+				sl4[si] = sh[2] ? ((si >= 4) ? sl2[si-4] : 1'b0) : sl2[si];
+				sr4[si] = sh[2] ? ((si + 4 < 32) ? sr2[si+4] : r_fill) : sr2[si];
+			end
+			for (si = 0; si < 32; si = si + 1) begin
+				sl8[si] = sh[3] ? ((si >= 8) ? sl4[si-8] : 1'b0) : sl4[si];
+				sr8[si] = sh[3] ? ((si + 8 < 32) ? sr4[si+8] : r_fill) : sr4[si];
+			end
+			for (si = 0; si < 32; si = si + 1) begin
+				sh_left[si]  = sh[4] ? ((si >= 16) ? sl8[si-16] : 1'b0) : sl8[si];
+				sh_right[si] = sh[4] ? ((si + 16 < 32) ? sr8[si+16] : r_fill) : sr8[si];
+			end
 		end
-		for (si = 0; si < 32; si = si + 1) begin
-			sl2[si]  = sh[1] ? ((si >= 2) ? sl1[si-2] : 1'b0) : sl1[si];
-			srl2[si] = sh[1] ? ((si + 2 < 32) ? srl1[si+2] : 1'b0) : srl1[si];
-			sra2[si] = sh[1] ? ((si + 2 < 32) ? sra1[si+2] : a[31]) : sra1[si];
-		end
-		for (si = 0; si < 32; si = si + 1) begin
-			sl4[si]  = sh[2] ? ((si >= 4) ? sl2[si-4] : 1'b0) : sl2[si];
-			srl4[si] = sh[2] ? ((si + 4 < 32) ? srl2[si+4] : 1'b0) : srl2[si];
-			sra4[si] = sh[2] ? ((si + 4 < 32) ? sra2[si+4] : a[31]) : sra2[si];
-		end
-		for (si = 0; si < 32; si = si + 1) begin
-			sl8[si]  = sh[3] ? ((si >= 8) ? sl4[si-8] : 1'b0) : sl4[si];
-			srl8[si] = sh[3] ? ((si + 8 < 32) ? srl4[si+8] : 1'b0) : srl4[si];
-			sra8[si] = sh[3] ? ((si + 8 < 32) ? sra4[si+8] : a[31]) : sra4[si];
-		end
-		for (si = 0; si < 32; si = si + 1) begin
-			sh_left[si] = sh[4] ? ((si >= 16) ? sl8[si-16] : 1'b0) : sl8[si];
-			sh_srl[si]  = sh[4] ? ((si + 16 < 32) ? srl8[si+16] : 1'b0) : srl8[si];
-			sh_sra[si]  = sh[4] ? ((si + 16 < 32) ? sra8[si+16] : a[31]) : sra8[si];
+	end else begin : g_nosh
+		always @(*) begin
+			sh_left  = 32'd0;
+			sh_right = 32'd0;
 		end
 	end
+	endgenerate
 
 	wire [3:0] eq_b = {
 		a[31:24] == b[31:24],
@@ -117,19 +138,7 @@ module atg_cpu_alu (
 	/* Signed: different signs -> a's sign; equal signs -> the unsigned result. */
 	assign lt = (a[31] != b[31]) ? a[31] : ltu;
 
-	wire op_add   = (op == OP_ADD);
-	wire op_sub   = (op == OP_SUB);
-	wire op_sll   = (op == OP_SLL);
-	wire op_slt   = (op == OP_SLT);
-	wire op_sltu  = (op == OP_SLTU);
-	wire op_xor   = (op == OP_XOR);
-	wire op_srl   = (op == OP_SRL);
-	wire op_sra   = (op == OP_SRA);
-	wire op_or    = (op == OP_OR);
-	wire op_and   = (op == OP_AND);
-	wire op_passb = (op == OP_PASS_B);
-
-	wire [31:0] y_shift = ({32{op_sll}} & sh_left) | ({32{op_srl}} & sh_srl) | ({32{op_sra}} & sh_sra);
+	wire [31:0] y_shift = ({32{op_sll}} & sh_left) | ({32{op_shr}} & sh_right);
 	wire [31:0] y_logic = ({32{op_xor}} & (a ^ b)) | ({32{op_or}} & (a | b)) |
 	                      ({32{op_and}} & (a & b)) | ({32{op_passb}} & b);
 	wire [31:0] y_cmp   = {31'd0, (op_slt & lt) | (op_sltu & ltu)};

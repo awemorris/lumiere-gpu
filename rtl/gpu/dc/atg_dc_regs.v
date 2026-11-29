@@ -62,6 +62,12 @@ module atg_dc_regs #(
 	output wire [287:0] timing,
 	output wire pclk_sel,
 	output wire dc_reset,
+`ifdef SYNTH_ASIC
+	output reg enable_cur,
+	output reg enable_dma,
+	output reg dc_reset_cur,
+	output reg dc_reset_mode,
+`endif
 	/* Plane 0's flips (from atg_cp_disp) */
 	input wire flip_valid,
 	input wire [31:0] flip_base,
@@ -130,7 +136,12 @@ module atg_dc_regs #(
 	localparam [5:0] I_SCAN_SUM = GHCI_DC_SCAN_SUM[7:2];
 	localparam [5:0] I_SCAN_WORDS = GHCI_DC_SCAN_WORDS[7:2];
 
+`ifdef SYNTH_ASIC
+	(* keep = "true" *) reg do_reset_q_lo0, do_reset_q_lo1, do_reset_q_hi0, do_reset_q_hi1;
+	(* keep = "true" *) reg do_reset_q_dc, do_reset_q_en, do_reset_q_st;
+`else
 	(* keep = "true" *) reg do_reset_q;
+`endif
 
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", DONT_TOUCH = "TRUE" *) wire regs_rst_high;
@@ -238,6 +249,27 @@ module atg_dc_regs #(
 	wire r_enable_l, r_enable_h;
 	assign r_enable_l = r_enable;
 	assign r_enable_h = r_enable;
+`elsif SYNTH_ASIC
+	(* keep = "true" *) wire rst_high = !rst_n;
+	wire [31:0] d_wdata_b0 = d_wdata, d_wdata_b1 = d_wdata, d_wdata_b2 = d_wdata;
+	wire [31:0] d_wmask_b0 = d_wmask, d_wmask_b1 = d_wmask, d_wmask_b2 = d_wmask;
+	wire [5:0] idx_ctl = d_idx, idx_cfg = d_idx, idx_cfg_l = d_idx, idx_cfg_h = d_idx;
+	wire [5:0] idx_ext_l = d_idx, idx_ext_h = d_idx;
+	wire d_we_ctl = d_we, d_we_cfg = d_we, d_we_cfg_l = d_we, d_we_cfg_h = d_we;
+	wire d_we_ext_l = d_we, d_we_ext_h = d_we;
+	wire flip_valid_b0 = flip_valid, flip_valid_b1 = flip_valid;
+	wire flip_valid_n0 = flip_valid, flip_valid_n1 = flip_valid;
+	wire flip_valid_ctl = flip_valid;
+	wire w_next_bl = d_we && (d_idx == I_FB_NEXT);
+	wire w_next_bh = w_next_bl;
+	wire w_next_nl = w_next_bl;
+	wire w_next_nh = w_next_bh;
+	wire w_next_ctl = w_next_bl;
+	wire r_enable_l = r_enable, r_enable_h = r_enable;
+	wire wm_b0 = |d_wmask[7:0];
+	wire wm_b1 = |d_wmask[15:8];
+	wire wm_b2 = |d_wmask[23:16];
+	wire wm_b3 = |d_wmask[31:24];
 `else
 	(* keep = "true" *) wire rst_high = !rst_n;
 	wire [31:0] d_wdata_b0 = d_wdata, d_wdata_b1 = d_wdata, d_wdata_b2 = d_wdata;
@@ -276,6 +308,12 @@ module atg_dc_regs #(
 	localparam [5:0] I_FLIP_READY = ATG_DC_FLIP_READY[7:2];
 
 	reg r_enable, r_test, r_output;
+`ifdef SYNTH_ASIC
+	(* keep = "true" *) reg r_enable_c0, r_enable_c1, r_enable_c2, r_enable_c3, r_enable_c4, r_enable_c5;
+	(* keep = "true" *) reg r_enable_c6, r_enable_c7, r_enable_c8, r_enable_c9;
+	(* keep = "true" *) reg r_enable_rd, r_enable_ctl, r_enable_wq;
+	(* keep = "true" *) reg pend_c0, pend_c1;
+`endif
 	reg [1:0] r_format;
 	reg [15:0] r_fb_base_lo, r_fb_base_hi;
 	wire [31:0] r_fb_base = {r_fb_base_hi, r_fb_base_lo};
@@ -347,18 +385,49 @@ module atg_dc_regs #(
 	wire do_reset = w_ctrl && d_wmask[GHCI_DC_CTRL_RESET] && d_wdata[GHCI_DC_CTRL_RESET];
 
 	always @(posedge clk or posedge rst_high) begin
-		if (rst_high)
+		if (rst_high) begin
+`ifdef SYNTH_ASIC
+			do_reset_q_lo0  <= 1'b0;
+			do_reset_q_lo1  <= 1'b0;
+			do_reset_q_hi0  <= 1'b0;
+			do_reset_q_hi1  <= 1'b0;
+			do_reset_q_dc   <= 1'b0;
+			do_reset_q_en   <= 1'b0;
+			do_reset_q_st   <= 1'b0;
+		end else begin
+			do_reset_q_lo0  <= do_reset;
+			do_reset_q_lo1  <= do_reset;
+			do_reset_q_hi0  <= do_reset;
+			do_reset_q_hi1  <= do_reset;
+			do_reset_q_dc   <= do_reset;
+			do_reset_q_en   <= do_reset;
+			do_reset_q_st   <= do_reset;
+		end
+`else
 			do_reset_q <= 1'b0;
-		else
+		end else begin
 			do_reset_q <= do_reset;
+		end
+`endif
 	end
 
 	(* keep = "true" *) reg dc_reset_q;
 	always @(posedge clk or posedge rst_high) begin
-		if (rst_high)
+		if (rst_high) begin
 			dc_reset_q <= 1'b0;
-		else
+`ifdef SYNTH_ASIC
+			dc_reset_cur  <= 1'b0;
+			dc_reset_mode <= 1'b0;
+`endif
+		end else begin
+`ifdef SYNTH_ASIC
+			dc_reset_q    <= (reset_left != 6'd0) || do_reset_q_dc;
+			dc_reset_cur  <= (reset_left != 6'd0) || do_reset_q_dc;
+			dc_reset_mode <= (reset_left != 6'd0) || do_reset_q_dc;
+`else
 			dc_reset_q <= (reset_left != 6'd0) || do_reset_q;
+`endif
+		end
 	end
 	assign dc_reset = dc_reset_q;
 	assign pending = pend;
@@ -390,6 +459,26 @@ module atg_dc_regs #(
 	genvar gtw;
 	generate
 		for (gtw = 0; gtw < 9; gtw = gtw + 1) begin : g_twrite
+`ifdef SYNTH_ASIC
+			wire we_t_b0 = d_we && (d_idx == (I_TIMING + gtw)) && !r_enable_c0;
+			wire we_t_b1 = d_we && (d_idx == (I_TIMING + gtw)) && !r_enable_c1;
+			wire we_t_b2 = d_we && (d_idx == (I_TIMING + gtw)) && !r_enable_c2;
+			wire we_t_b3 = d_we && (d_idx == (I_TIMING + gtw)) && !r_enable_c3;
+			integer tb;
+			always @(posedge clk or posedge rst_high) begin
+				if (rst_high) begin
+					r_timing_lo[gtw] <= 16'd0;
+					r_timing_hi[gtw] <= 16'd0;
+				end else begin
+					for (tb = 0; tb < 8; tb = tb + 1) begin
+						if (we_t_b0 && d_wmask[tb])      r_timing_lo[gtw][tb]     <= d_wdata[tb];
+						if (we_t_b1 && d_wmask[8 + tb])  r_timing_lo[gtw][8 + tb] <= d_wdata[8 + tb];
+						if (we_t_b2 && d_wmask[16 + tb]) r_timing_hi[gtw][tb]     <= d_wdata[16 + tb];
+						if (we_t_b3 && d_wmask[24 + tb]) r_timing_hi[gtw][8 + tb] <= d_wdata[24 + tb];
+					end
+				end
+			end
+`else
 			(* keep = "true" *) wire we_t_l = d_we_cfg_l && (idx_cfg_l == (I_TIMING + gtw)) && !r_enable_l;
 			(* keep = "true" *) wire we_t_h = d_we_cfg_h && (idx_cfg_h == (I_TIMING + gtw)) && !r_enable_h;
 			always @(posedge clk or posedge rst_high) begin
@@ -403,6 +492,7 @@ module atg_dc_regs #(
 						r_timing_hi[gtw] <= (r_timing_hi[gtw] & ~d_wmask_cfg[31:16]) | wbits_cfg[31:16];
 				end
 			end
+`endif
 		end
 	endgenerate
 	wire [11:0] idx_bo_unused;
@@ -429,6 +519,19 @@ module atg_dc_regs #(
 	assign en_eff_nlo = en_eff;
 	assign en_eff_nhi = en_eff;
 	assign en_eff_ctl = en_eff;
+`elsif SYNTH_ASIC
+	wire en_eff_c0 = r_enable_c0 && !en_fall;
+	wire en_eff_c1 = r_enable_c1 && !en_fall;
+	wire en_eff_c2 = r_enable_c2 && !en_fall;
+	wire en_eff_c3 = r_enable_c3 && !en_fall;
+	wire en_eff_c4 = r_enable_c4 && !en_fall;
+	wire en_eff_c5 = r_enable_c5 && !en_fall;
+	wire en_eff_c6 = r_enable_c6 && !en_fall;
+	wire en_eff_c7 = r_enable_c7 && !en_fall;
+	wire en_eff_c8 = r_enable_c8 && !en_fall;
+	wire en_eff_c9 = r_enable_c9 && !en_fall;
+	wire en_eff_ctl = r_enable_ctl && !en_fall;
+	wire en_eff_wq  = r_enable_wq  && !en_fall;
 `else
 	wire en_eff_blo = en_eff, en_eff_bhi = en_eff, en_eff_nlo = en_eff, en_eff_nhi = en_eff, en_eff_ctl = en_eff;
 `endif
@@ -441,6 +544,9 @@ module atg_dc_regs #(
 	wire [15:0] frame_inc_lo, frame_inc_hi;
 	wire frame_co_lo;
 	reg frame_hi_inc_q;
+`ifdef SYNTH_ASIC
+	(* keep = "true" *) reg frame_hi_inc_q0, frame_hi_inc_q1;
+`endif
 
 	am_sub #(.W(6)) s_reset (.a(reset_left), .b(6'd0), .bi(1'b1), .d(reset_dec), .bo(idx_bo_unused[2]));
 	am_add #(.W(16)) a_frame_l (.a(r_frame_count_lo), .b(16'd0), .ci(1'b1), .s(frame_inc_lo), .co(frame_co_lo));
@@ -463,6 +569,29 @@ module atg_dc_regs #(
 		if (rst_high) begin
 			r_frame_count_lo <= 16'd0;
 			frame_hi_inc_q   <= 1'b0;
+`ifdef SYNTH_ASIC
+			frame_hi_inc_q0  <= 1'b0;
+			frame_hi_inc_q1  <= 1'b0;
+		end else begin
+			if (do_reset_q_lo0)
+				r_frame_count_lo[7:0] <= 8'd0;
+			else if (ev_vsync_lo)
+				r_frame_count_lo[7:0] <= frame_inc_lo[7:0];
+			if (do_reset_q_lo1)
+				r_frame_count_lo[15:8] <= 8'd0;
+			else if (ev_vsync_lo)
+				r_frame_count_lo[15:8] <= frame_inc_lo[15:8];
+			if (do_reset_q_lo0) begin
+				frame_hi_inc_q  <= 1'b0;
+				frame_hi_inc_q0 <= 1'b0;
+				frame_hi_inc_q1 <= 1'b0;
+			end else begin
+				frame_hi_inc_q  <= ev_vsync_lo && (&r_frame_count_lo);
+				frame_hi_inc_q0 <= ev_vsync_lo && (&r_frame_count_lo);
+				frame_hi_inc_q1 <= ev_vsync_lo && (&r_frame_count_lo);
+			end
+		end
+`else
 		end else if (do_reset_q) begin
 			r_frame_count_lo <= 16'd0;
 			frame_hi_inc_q   <= 1'b0;
@@ -471,15 +600,29 @@ module atg_dc_regs #(
 				r_frame_count_lo <= frame_inc_lo;
 			frame_hi_inc_q <= ev_vsync_lo && (&r_frame_count_lo);
 		end
+`endif
 	end
 
 	always @(posedge clk or posedge rst_high) begin
 		if (rst_high)
 			r_frame_count_hi <= 16'd0;
+`ifdef SYNTH_ASIC
+		else begin
+			if (do_reset_q_hi0)
+				r_frame_count_hi[7:0] <= 8'd0;
+			else if (frame_hi_inc_q0)
+				r_frame_count_hi[7:0] <= frame_inc_hi[7:0];
+			if (do_reset_q_hi1)
+				r_frame_count_hi[15:8] <= 8'd0;
+			else if (frame_hi_inc_q1)
+				r_frame_count_hi[15:8] <= frame_inc_hi[15:8];
+		end
+`else
 		else if (do_reset_q)
 			r_frame_count_hi <= 16'd0;
 		else if (frame_hi_inc_q)
 			r_frame_count_hi <= frame_inc_hi;
+`endif
 	end
 	wire w_status = d_we && idx == I_STATUS;
 	wire [3:0] st_clear = w_status ? {wbits[GHCI_DC_ST_BAD_WRITE], wbits[GHCI_DC_ST_RECORD_ERROR],
@@ -506,6 +649,20 @@ module atg_dc_regs #(
 	wire vsync_pend_lo, vsync_pend_hi;
 	assign vsync_pend_lo = vsync_pend;
 	assign vsync_pend_hi = vsync_pend;
+`elsif SYNTH_ASIC
+	wire vsync_pend_c0 = ev_vsync_hi && pend_c0;
+	wire vsync_pend_c1 = ev_vsync_hi && pend_c1;
+	wire vsync_pend_c2 = ev_vsync_hi && pend;
+	wire w_next_hit = d_we && (d_idx == I_FB_NEXT);
+	(* keep = "true" *) reg w_next_q0, w_next_q1, w_next_q2;
+	(* keep = "true" *) reg w_next_bq0, w_next_bq1, w_next_bq2;
+	reg [31:0] w_next_wdata_q, w_next_wmask_q;
+	wire [31:0] fb_next_eff = {
+		w_next_q2 ? ((r_fb_next_hi[15:6] & ~w_next_wmask_q[31:22]) | (w_next_wdata_q[31:22] & w_next_wmask_q[31:22])) : r_fb_next_hi[15:6],
+		w_next_q1 ? ((r_fb_next_hi[5:0]  & ~w_next_wmask_q[21:16]) | (w_next_wdata_q[21:16] & w_next_wmask_q[21:16])) : r_fb_next_hi[5:0],
+		w_next_q1 ? ((r_fb_next_lo[15:11] & ~w_next_wmask_q[15:11]) | (w_next_wdata_q[15:11] & w_next_wmask_q[15:11])) : r_fb_next_lo[15:11],
+		w_next_q0 ? ((r_fb_next_lo[10:0] & ~w_next_wmask_q[10:0])  | (w_next_wdata_q[10:0]  & w_next_wmask_q[10:0]))  : r_fb_next_lo[10:0]
+	};
 `else
 	wire vsync_pend_lo = vsync_pend;
 	wire vsync_pend_hi = vsync_pend;
@@ -517,6 +674,82 @@ module atg_dc_regs #(
 			r_fb_base_hi <= 16'd0;
 			r_fb_next_lo <= 16'd0;
 			r_fb_next_hi <= 16'd0;
+`ifdef SYNTH_ASIC
+			w_next_q0      <= 1'b0; w_next_q1 <= 1'b0; w_next_q2 <= 1'b0;
+			w_next_bq0     <= 1'b0; w_next_bq1 <= 1'b0; w_next_bq2 <= 1'b0;
+			w_next_wdata_q <= 32'd0;
+			w_next_wmask_q <= 32'd0;
+		end else begin
+			w_next_q0      <= w_next_hit && !(flip_valid && en_eff_wq);
+			w_next_q1      <= w_next_hit && !(flip_valid && en_eff_wq);
+			w_next_q2      <= w_next_hit && !(flip_valid && en_eff_wq);
+			w_next_bq0     <= w_next_hit && !en_eff_wq && !flip_valid;
+			w_next_bq1     <= w_next_hit && !en_eff_wq && !flip_valid;
+			w_next_bq2     <= w_next_hit && !en_eff_wq && !flip_valid;
+			w_next_wdata_q <= d_wdata;
+			w_next_wmask_q <= d_wmask;
+
+			if (vsync_pend_c0) r_fb_base_lo[6:0] <= fb_next_eff[6:0];
+			else if (flip_valid && !en_eff_c0) r_fb_base_lo[6:0] <= flip_base[6:0];
+			else if (w_next_bq0) r_fb_base_lo[6:0] <= (r_fb_base_lo[6:0] & ~w_next_wmask_q[6:0]) | (w_next_wdata_q[6:0] & w_next_wmask_q[6:0]);
+
+			if (vsync_pend_c0) r_fb_base_lo[7] <= fb_next_eff[7];
+			else if (flip_valid && !en_eff_c1) r_fb_base_lo[7] <= flip_base[7];
+			else if (w_next_bq0) r_fb_base_lo[7] <= (r_fb_base_lo[7] & ~w_next_wmask_q[7]) | (w_next_wdata_q[7] & w_next_wmask_q[7]);
+
+			if (vsync_pend_c0) r_fb_base_lo[11:8] <= fb_next_eff[11:8];
+			else if (flip_valid && !en_eff_c1) r_fb_base_lo[11:8] <= flip_base[11:8];
+			else if (w_next_bq0) r_fb_base_lo[11:8] <= (r_fb_base_lo[11:8] & ~w_next_wmask_q[11:8]) | (w_next_wdata_q[11:8] & w_next_wmask_q[11:8]);
+
+			if (vsync_pend_c1) r_fb_base_lo[13:12] <= fb_next_eff[13:12];
+			else if (flip_valid && !en_eff_c1) r_fb_base_lo[13:12] <= flip_base[13:12];
+			else if (w_next_bq1) r_fb_base_lo[13:12] <= (r_fb_base_lo[13:12] & ~w_next_wmask_q[13:12]) | (w_next_wdata_q[13:12] & w_next_wmask_q[13:12]);
+
+			if (vsync_pend_c1) r_fb_base_lo[15:14] <= fb_next_eff[15:14];
+			else if (flip_valid && !en_eff_c2) r_fb_base_lo[15:14] <= flip_base[15:14];
+			else if (w_next_bq1) r_fb_base_lo[15:14] <= (r_fb_base_lo[15:14] & ~w_next_wmask_q[15:14]) | (w_next_wdata_q[15:14] & w_next_wmask_q[15:14]);
+
+			if (vsync_pend_c1) r_fb_base_hi[4:0] <= fb_next_eff[20:16];
+			else if (flip_valid && !en_eff_c2) r_fb_base_hi[4:0] <= flip_base[20:16];
+			else if (w_next_bq1) r_fb_base_hi[4:0] <= (r_fb_base_hi[4:0] & ~w_next_wmask_q[20:16]) | (w_next_wdata_q[20:16] & w_next_wmask_q[20:16]);
+
+			if (vsync_pend_c1) r_fb_base_hi[7:5] <= fb_next_eff[23:21];
+			else if (flip_valid && !en_eff_c3) r_fb_base_hi[7:5] <= flip_base[23:21];
+			else if (w_next_bq2) r_fb_base_hi[7:5] <= (r_fb_base_hi[7:5] & ~w_next_wmask_q[23:21]) | (w_next_wdata_q[23:21] & w_next_wmask_q[23:21]);
+
+			if (vsync_pend_c2) r_fb_base_hi[10:8] <= fb_next_eff[26:24];
+			else if (flip_valid && !en_eff_c3) r_fb_base_hi[10:8] <= flip_base[26:24];
+			else if (w_next_bq2) r_fb_base_hi[10:8] <= (r_fb_base_hi[10:8] & ~w_next_wmask_q[26:24]) | (w_next_wdata_q[26:24] & w_next_wmask_q[26:24]);
+
+			if (vsync_pend_c2) r_fb_base_hi[15:11] <= fb_next_eff[31:27];
+			else if (flip_valid && !en_eff_c4) r_fb_base_hi[15:11] <= flip_base[31:27];
+			else if (w_next_bq2) r_fb_base_hi[15:11] <= (r_fb_base_hi[15:11] & ~w_next_wmask_q[31:27]) | (w_next_wdata_q[31:27] & w_next_wmask_q[31:27]);
+
+			if (flip_valid && en_eff_c5) r_fb_next_lo[6:0] <= flip_base[6:0];
+			else if (w_next_q0) r_fb_next_lo[6:0] <= (r_fb_next_lo[6:0] & ~w_next_wmask_q[6:0]) | (w_next_wdata_q[6:0] & w_next_wmask_q[6:0]);
+
+			if (flip_valid && en_eff_c6) r_fb_next_lo[10:7] <= flip_base[10:7];
+			else if (w_next_q0) r_fb_next_lo[10:7] <= (r_fb_next_lo[10:7] & ~w_next_wmask_q[10:7]) | (w_next_wdata_q[10:7] & w_next_wmask_q[10:7]);
+
+			if (flip_valid && en_eff_c6) r_fb_next_lo[12:11] <= flip_base[12:11];
+			else if (w_next_q1) r_fb_next_lo[12:11] <= (r_fb_next_lo[12:11] & ~w_next_wmask_q[12:11]) | (w_next_wdata_q[12:11] & w_next_wmask_q[12:11]);
+
+			if (flip_valid && en_eff_c7) r_fb_next_lo[15:13] <= flip_base[15:13];
+			else if (w_next_q1) r_fb_next_lo[15:13] <= (r_fb_next_lo[15:13] & ~w_next_wmask_q[15:13]) | (w_next_wdata_q[15:13] & w_next_wmask_q[15:13]);
+
+			if (flip_valid && en_eff_c7) r_fb_next_hi[2:0] <= flip_base[18:16];
+			else if (w_next_q1) r_fb_next_hi[2:0] <= (r_fb_next_hi[2:0] & ~w_next_wmask_q[18:16]) | (w_next_wdata_q[18:16] & w_next_wmask_q[18:16]);
+
+			if (flip_valid && en_eff_c8) r_fb_next_hi[5:3] <= flip_base[21:19];
+			else if (w_next_q1) r_fb_next_hi[5:3] <= (r_fb_next_hi[5:3] & ~w_next_wmask_q[21:19]) | (w_next_wdata_q[21:19] & w_next_wmask_q[21:19]);
+
+			if (flip_valid && en_eff_c8) r_fb_next_hi[8:6] <= flip_base[24:22];
+			else if (w_next_q2) r_fb_next_hi[8:6] <= (r_fb_next_hi[8:6] & ~w_next_wmask_q[24:22]) | (w_next_wdata_q[24:22] & w_next_wmask_q[24:22]);
+
+			if (flip_valid && en_eff_c9) r_fb_next_hi[15:9] <= flip_base[31:25];
+			else if (w_next_q2) r_fb_next_hi[15:9] <= (r_fb_next_hi[15:9] & ~w_next_wmask_q[31:25]) | (w_next_wdata_q[31:25] & w_next_wmask_q[31:25]);
+		end
+`else
 		end else begin
 			if (vsync_pend_lo)
 				r_fb_base_lo <= r_fb_next_lo;
@@ -542,32 +775,45 @@ module atg_dc_regs #(
 			else if (w_next_nh)
 				r_fb_next_hi <= next_new[31:16];
 		end
+`endif
 	end
 
 	always @(posedge clk or posedge rst_high) begin
 		if (rst_high) begin
 			taken <= 1'b0;
 			taken_cancel <= 1'b0;
+`ifndef SYNTH_ASIC
 			ev_error <= 1'b0;
+`endif
 			r_enable <= 1'b0;
+`ifdef SYNTH_ASIC
+			pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+`endif
 			r_test <= 1'b0;
 			r_output <= 1'b0;
 			r_format <= 2'd0;
+`ifndef SYNTH_ASIC
 			r_stride_lo <= 16'd0; r_stride_hi <= 16'd0;
 			r_size_lo <= 16'd0; r_size_hi <= 16'd0;
 
 			r_pclk_sel <= 4'd0;
+`endif
+`ifndef SYNTH_ASIC
 			st_underflow <= 1'b0;
 			st_rd_err <= 1'b0;
 			st_rec_err <= 1'b0;
 			st_bad <= 1'b0;
+`endif
 			pend <= 1'b0;
 			pend_cp <= 1'b0;
+`ifndef SYNTH_ASIC
 			err_frame <= 1'b0;
 			reset_left <= 6'd0;
+`endif
 			r_hdr_en <= 1'b0;
 			r_vrr_en <= 1'b0;
 			r_plane2_en <= 1'b0;
+`ifndef SYNTH_ASIC
 			r_plane2_base_lo <= 16'd0; r_plane2_base_hi <= 16'd0;
 			r_plane2_pos_lo <= 16'd0; r_plane2_pos_hi <= 16'd0;
 			r_plane2_size_lo <= 16'd0; r_plane2_size_hi <= 16'd0;
@@ -575,24 +821,29 @@ module atg_dc_regs #(
 			r_plane2_colorkey_lo <= 16'd0; r_plane2_colorkey_hi <= 16'd0;
 			r_vrr_ctrl_lo <= 16'd0; r_vrr_ctrl_hi <= 16'd0;
 			r_hdr_ctrl_lo <= 16'd0; r_hdr_ctrl_hi <= 16'd0;
+`endif
 			r_flip_ready <= 1'b0;
+`ifndef SYNTH_ASIC
 			disp_irq_status <= 6'd0;
 			disp_irq_enable <= 6'd0;
 			connected_q <= 1'b1;
 			ev_hotplug_q <= 1'b0;
+`endif
 		end else if (do_reset) begin
 			taken <= 1'b0;
 			taken_cancel <= 1'b0;
-			ev_error <= 1'b0;
 			r_enable <= 1'b0;
+`ifndef SYNTH_ASIC
+			ev_error <= 1'b0;
 			st_underflow <= 1'b0;
 			st_rd_err <= 1'b0;
 			st_rec_err <= 1'b0;
 			st_bad <= 1'b0;
 			err_frame <= 1'b0;
 			reset_left <= RESET_CYCLES;
-			pend <= 1'b0;
 			disp_irq_status <= 6'd0;
+`endif
+			pend <= 1'b0;
 			if (pend && pend_cp) begin
 				taken <= 1'b1;
 				taken_cancel <= 1'b1;
@@ -600,6 +851,7 @@ module atg_dc_regs #(
 		end else begin
 			taken <= 1'b0;
 			taken_cancel <= 1'b0;
+`ifndef SYNTH_ASIC
 			ev_error <= 1'b0;
 			if (reset_left != 6'd0)
 				reset_left <= reset_dec;
@@ -619,9 +871,13 @@ module atg_dc_regs #(
 			disp_irq_status <= (disp_irq_status & ~(d_we && idx == I_DC_IRQ_STATUS ? wbits[5:0] : 6'd0)) | disp_ev;
 			if (d_we && idx == I_DC_IRQ_ENABLE)
 				disp_irq_enable <= (disp_irq_enable & ~d_wmask[5:0]) | wbits[5:0];
+`endif
 			/* Plane 0. */
 			if (en_fall && pend) begin
 				pend <= 1'b0;
+`ifdef SYNTH_ASIC
+				pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+`endif
 				if (pend_cp) begin
 					taken <= 1'b1;
 					taken_cancel <= 1'b1;
@@ -631,6 +887,9 @@ module atg_dc_regs #(
 					taken <= 1'b1;
 				end else begin
 					pend <= 1'b1;
+`ifdef SYNTH_ASIC
+					pend_c0 <= 1'b1; pend_c1 <= 1'b1;
+`endif
 					pend_cp <= 1'b1;
 				end
 			end else if (w_next_ctl) begin
@@ -640,21 +899,37 @@ module atg_dc_regs #(
 				end
 				if (!en_eff_ctl) begin
 					pend <= 1'b0;
+`ifdef SYNTH_ASIC
+					pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+`endif
 				end else begin
 					pend <= 1'b1;
+`ifdef SYNTH_ASIC
+					pend_c0 <= 1'b1; pend_c1 <= 1'b1;
+`endif
 					pend_cp <= 1'b0;
 				end
 			end else if (ev_vsync && pend) begin
 				pend <= 1'b0;
+`ifdef SYNTH_ASIC
+				pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+`endif
 				if (pend_cp)
 					taken <= 1'b1;
 			end
+`ifdef SYNTH_ASIC
+			if (do_reset_q_dc) begin
+				pend_c0 <= 1'b0; pend_c1 <= 1'b0;
+			end
+`endif
 
 			r_flip_ready <= (d_we && idx == I_FLIP_READY && wbits[0]) || flip_valid_ctl || w_next_ctl;
 			if (w_ctrl) begin
+`ifndef SYNTH_ASIC
 				/* ENABLE rising clears the sticky underflow. */
 				if (ctrl_new[GHCI_DC_CTRL_ENABLE] && !r_enable)
 					st_underflow <= 1'b0;
+`endif
 				r_enable <= ctrl_new[GHCI_DC_CTRL_ENABLE];
 				r_test <= ctrl_new[GHCI_DC_CTRL_TEST_PATTERN];
 				if (!fmt_bad)
@@ -664,6 +939,7 @@ module atg_dc_regs #(
 				r_vrr_en <= ctrl_new[ATG_DC_CTRL_VRR];
 				r_plane2_en <= ctrl_new[ATG_DC_CTRL_PLANE2];
 			end
+`ifndef SYNTH_ASIC
 			if (d_we_ext_l && idx_ext_l == I_PLANE2_BASE)
 				r_plane2_base_lo <= (r_plane2_base_lo & ~d_wmask_ext[15:0])  | wbits_ext[15:0];
 			if (d_we_ext_h && idx_ext_h == I_PLANE2_BASE)
@@ -713,13 +989,198 @@ module atg_dc_regs #(
 				if (d_we_cfg_h && idx_cfg_h == I_FB_SIZE)
 					r_size_hi <= (r_size_hi & ~d_wmask_cfg[31:16]) | wbits_cfg[31:16];
 			end
+`endif
 		end
 	end
+
+`ifdef SYNTH_ASIC
+	wire en_rise_clr = w_ctrl && ctrl_new[GHCI_DC_CTRL_ENABLE] && !r_enable;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			ev_error        <= 1'b0;
+			st_underflow    <= 1'b0;
+			st_rd_err       <= 1'b0;
+			st_rec_err      <= 1'b0;
+			st_bad          <= 1'b0;
+			err_frame       <= 1'b0;
+			reset_left      <= 6'd0;
+			disp_irq_status <= 6'd0;
+			disp_irq_enable <= 6'd0;
+			connected_q     <= 1'b1;
+			ev_hotplug_q    <= 1'b0;
+		end else begin
+			ev_error <= 1'b0;
+			if (do_reset_q_dc)
+				reset_left <= RESET_CYCLES - 6'd1;
+			else if (reset_left != 6'd0)
+				reset_left <= reset_dec;
+			if (do_reset_q_st) begin
+				st_underflow    <= 1'b0;
+				st_rd_err       <= 1'b0;
+				st_rec_err      <= 1'b0;
+				st_bad          <= 1'b0;
+				err_frame       <= 1'b0;
+				disp_irq_status <= 6'd0;
+			end else begin
+				st_underflow <= !en_rise_clr && ((st_underflow && !st_clear[0]) || ev_underflow);
+				st_rd_err    <= (st_rd_err && !st_clear[1]) || rd_err;
+				st_rec_err   <= (st_rec_err && !st_clear[2]) || dc_err[0];
+				st_bad       <= (st_bad && !st_clear[3]) || bad_now;
+				if (err_now && !err_frame) begin
+					ev_error  <= 1'b1;
+					err_frame <= r_enable;
+				end else if (ev_vsync || !r_enable) begin
+					err_frame <= 1'b0;
+				end
+				disp_irq_status <= (disp_irq_status & ~(d_we && idx == I_DC_IRQ_STATUS ? wbits[5:0] : 6'd0)) | disp_ev;
+			end
+			connected_q  <= connected;
+			ev_hotplug_q <= ev_hotplug_pulse;
+			if (d_we && idx == I_DC_IRQ_ENABLE) begin
+				for (k = 0; k < 6; k = k + 1)
+					if (d_wmask[k]) disp_irq_enable[k] <= d_wdata[k];
+			end
+		end
+	end
+`endif
+
+`ifdef SYNTH_ASIC
+	/* Separate ASIC configuration write block (no do_reset fanout, <=8-FF byte-lane enables). */
+	/* Register pipeline for extended PLANE2/VRR/HDR config (keeps d_we/d_wmask fanout <= 16). */
+	reg        d_we_p2_q;
+	reg [2:0]  d_idx_p2_q;
+	reg [31:0] d_wdata_p2_q, d_wmask_p2_q;
+	wire [31:0] wbits_p2_q = d_wdata_p2_q & d_wmask_p2_q;
+	wire wm_p2_b0 = |d_wmask_p2_q[7:0];
+	wire wm_p2_b1 = |d_wmask_p2_q[15:8];
+	wire wm_p2_b2 = |d_wmask_p2_q[23:16];
+	wire wm_p2_b3 = |d_wmask_p2_q[31:24];
+	wire [31:0] wbits_cfg_a = d_wdata & d_wmask;
+	wire r_en_next_rep  = (do_reset || do_reset_q_en) ? 1'b0 : (w_ctrl ? ctrl_new[GHCI_DC_CTRL_ENABLE] : r_enable);
+	wire r_en_next_cfg  = do_reset_q_en ? 1'b0 : (w_ctrl ? ctrl_new[GHCI_DC_CTRL_ENABLE] : r_enable);
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_enable_c0  <= 1'b0; r_enable_c1  <= 1'b0; r_enable_c2  <= 1'b0; r_enable_c3  <= 1'b0;
+			r_enable_c4  <= 1'b0; r_enable_c5  <= 1'b0; r_enable_c6  <= 1'b0; r_enable_c7  <= 1'b0;
+			r_enable_c8  <= 1'b0; r_enable_c9  <= 1'b0;
+			r_enable_rd  <= 1'b0; r_enable_ctl <= 1'b0; r_enable_wq  <= 1'b0;
+			enable_cur   <= 1'b0; enable_dma   <= 1'b0;
+		end else begin
+			r_enable_c0  <= r_en_next_cfg;
+			r_enable_c1  <= r_en_next_cfg;
+			r_enable_c2  <= r_en_next_cfg;
+			r_enable_c3  <= r_en_next_cfg;
+			r_enable_c4  <= r_en_next_cfg;
+			r_enable_c5  <= r_en_next_cfg;
+			r_enable_c6  <= r_en_next_cfg;
+			r_enable_c7  <= r_en_next_cfg;
+			r_enable_c8  <= r_en_next_cfg;
+			r_enable_c9  <= r_en_next_cfg;
+			r_enable_rd  <= r_en_next_cfg;
+			r_enable_ctl <= r_en_next_rep;
+			r_enable_wq  <= r_en_next_cfg;
+			enable_cur   <= r_en_next_rep;
+			enable_dma   <= r_en_next_rep;
+		end
+	end
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			d_we_p2_q            <= 1'b0;
+			d_idx_p2_q           <= 3'd0;
+			d_wdata_p2_q         <= 32'd0;
+			d_wmask_p2_q         <= 32'd0;
+			r_stride_lo          <= 16'd0;
+			r_stride_hi          <= 16'd0;
+			r_size_lo            <= 16'd0;
+			r_size_hi            <= 16'd0;
+			r_pclk_sel           <= 4'd0;
+			r_plane2_base_lo     <= 16'd0;
+			r_plane2_base_hi     <= 16'd0;
+			r_plane2_pos_lo      <= 16'd0;
+			r_plane2_pos_hi      <= 16'd0;
+			r_plane2_size_lo     <= 16'd0;
+			r_plane2_size_hi     <= 16'd0;
+			r_plane2_ctrl_lo     <= 16'd0;
+			r_plane2_ctrl_hi     <= 16'd0;
+			r_plane2_colorkey_lo <= 16'd0;
+			r_plane2_colorkey_hi <= 16'd0;
+			r_vrr_ctrl_lo        <= 16'd0;
+			r_vrr_ctrl_hi        <= 16'd0;
+			r_hdr_ctrl_lo        <= 16'd0;
+			r_hdr_ctrl_hi        <= 16'd0;
+		end else begin
+			d_we_p2_q    <= d_we && (d_idx[5:3] == 3'b110) && (d_idx[2:0] != 3'd7);
+			d_idx_p2_q   <= d_idx[2:0];
+			d_wdata_p2_q <= d_wdata;
+			d_wmask_p2_q <= d_wmask;
+			if (d_we_p2_q && d_idx_p2_q == I_PLANE2_BASE[2:0]) begin
+				if (wm_p2_b0) r_plane2_base_lo[7:0]  <= (r_plane2_base_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_plane2_base_lo[15:8] <= (r_plane2_base_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_plane2_base_hi[7:0]  <= (r_plane2_base_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_plane2_base_hi[15:8] <= (r_plane2_base_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_PLANE2_POS[2:0]) begin
+				if (wm_p2_b0) r_plane2_pos_lo[7:0]  <= (r_plane2_pos_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_plane2_pos_lo[15:8] <= (r_plane2_pos_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_plane2_pos_hi[7:0]  <= (r_plane2_pos_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_plane2_pos_hi[15:8] <= (r_plane2_pos_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_PLANE2_SIZE[2:0]) begin
+				if (wm_p2_b0) r_plane2_size_lo[7:0]  <= (r_plane2_size_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_plane2_size_lo[15:8] <= (r_plane2_size_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_plane2_size_hi[7:0]  <= (r_plane2_size_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_plane2_size_hi[15:8] <= (r_plane2_size_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_PLANE2_CTRL[2:0]) begin
+				if (wm_p2_b0) r_plane2_ctrl_lo[7:0]  <= (r_plane2_ctrl_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_plane2_ctrl_lo[15:8] <= (r_plane2_ctrl_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_plane2_ctrl_hi[7:0]  <= (r_plane2_ctrl_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_plane2_ctrl_hi[15:8] <= (r_plane2_ctrl_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_PLANE2_COLORKEY[2:0]) begin
+				if (wm_p2_b0) r_plane2_colorkey_lo[7:0]  <= (r_plane2_colorkey_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_plane2_colorkey_lo[15:8] <= (r_plane2_colorkey_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_plane2_colorkey_hi[7:0]  <= (r_plane2_colorkey_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_plane2_colorkey_hi[15:8] <= (r_plane2_colorkey_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_VRR_CTRL[2:0]) begin
+				if (wm_p2_b0) r_vrr_ctrl_lo[7:0]  <= (r_vrr_ctrl_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_vrr_ctrl_lo[15:8] <= (r_vrr_ctrl_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_vrr_ctrl_hi[7:0]  <= (r_vrr_ctrl_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_vrr_ctrl_hi[15:8] <= (r_vrr_ctrl_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (d_we_p2_q && d_idx_p2_q == I_HDR_CTRL[2:0]) begin
+				if (wm_p2_b0) r_hdr_ctrl_lo[7:0]  <= (r_hdr_ctrl_lo[7:0]  & ~d_wmask_p2_q[7:0])   | wbits_p2_q[7:0];
+				if (wm_p2_b1) r_hdr_ctrl_lo[15:8] <= (r_hdr_ctrl_lo[15:8] & ~d_wmask_p2_q[15:8])  | wbits_p2_q[15:8];
+				if (wm_p2_b2) r_hdr_ctrl_hi[7:0]  <= (r_hdr_ctrl_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
+				if (wm_p2_b3) r_hdr_ctrl_hi[15:8] <= (r_hdr_ctrl_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
+			end
+			if (!r_enable_c4 && d_we && d_idx == I_FB_STRIDE) begin
+				if (wm_b0) r_stride_lo[7:0]  <= (r_stride_lo[7:0]  & ~d_wmask[7:0])   | wbits_cfg_a[7:0];
+				if (wm_b1) r_stride_lo[15:8] <= (r_stride_lo[15:8] & ~d_wmask[15:8])  | wbits_cfg_a[15:8];
+				if (wm_b2) r_stride_hi[7:0]  <= (r_stride_hi[7:0]  & ~d_wmask[23:16]) | wbits_cfg_a[23:16];
+				if (wm_b3) r_stride_hi[15:8] <= (r_stride_hi[15:8] & ~d_wmask[31:24]) | wbits_cfg_a[31:24];
+			end
+			if (!r_enable_c5 && d_we && d_idx == I_FB_SIZE) begin
+				if (wm_b0) r_size_lo[7:0]  <= (r_size_lo[7:0]  & ~d_wmask[7:0])   | wbits_cfg_a[7:0];
+				if (wm_b1) r_size_lo[15:8] <= (r_size_lo[15:8] & ~d_wmask[15:8])  | wbits_cfg_a[15:8];
+				if (wm_b2) r_size_hi[7:0]  <= (r_size_hi[7:0]  & ~d_wmask[23:16]) | wbits_cfg_a[23:16];
+				if (wm_b3) r_size_hi[15:8] <= (r_size_hi[15:8] & ~d_wmask[31:24]) | wbits_cfg_a[31:24];
+			end
+			if (!r_enable_rd && d_we && d_idx == I_PCLK_SEL && wm_b0)
+				r_pclk_sel <= (r_pclk_sel & ~d_wmask[3:0]) | wbits_cfg_a[3:0];
+		end
+	end
+`endif
 
 	/* The I2C window 0x60..0x68. Writes and reads use independent indices. */
 	assign i2c_we = d_we && idx[5:2] == I_I2C[5:2] && idx[1:0] != 2'd3;
 	assign i2c_idx = idx[1:0];
+`ifdef SYNTH_ASIC
+	assign i2c_ridx = ridx_b0_m1[1:0];
+`else
 	assign i2c_ridx = d_ridx[1:0];
+`endif
 	assign i2c_wdata = d_wdata;
 
 	/* Reads: Split into 8-bit lanes and smaller sub-cases with kept LUT1 buffers (Rule 2 fanout <= 16). */
@@ -775,6 +1236,28 @@ module atg_dc_regs #(
 			assign ridx_b3_hi[gri] = d_ridx[gri];
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	(* keep = "true" *) reg [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_hi;
+	(* keep = "true" *) reg [5:0] ridx_b1_lo, ridx_b1_m0, ridx_b1_hi;
+	(* keep = "true" *) reg [5:0] ridx_b2_lo, ridx_b2_m0, ridx_b2_hi;
+	(* keep = "true" *) reg [5:0] ridx_b3_lo, ridx_b3_m0, ridx_b3_hi;
+	wire [5:0] ridx_b0_m1 = ridx_b0_m0;
+	wire [5:0] ridx_b1_m1 = ridx_b1_m0;
+	wire [5:0] ridx_b2_m1 = ridx_b2_m0;
+	wire [5:0] ridx_b3_m1 = ridx_b3_m0;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			ridx_b0_lo <= 6'd0; ridx_b0_m0 <= 6'd0; ridx_b0_hi <= 6'd0;
+			ridx_b1_lo <= 6'd0; ridx_b1_m0 <= 6'd0; ridx_b1_hi <= 6'd0;
+			ridx_b2_lo <= 6'd0; ridx_b2_m0 <= 6'd0; ridx_b2_hi <= 6'd0;
+			ridx_b3_lo <= 6'd0; ridx_b3_m0 <= 6'd0; ridx_b3_hi <= 6'd0;
+		end else begin
+			ridx_b0_lo <= d_ridx; ridx_b0_m0 <= d_ridx; ridx_b0_hi <= d_ridx;
+			ridx_b1_lo <= d_ridx; ridx_b1_m0 <= d_ridx; ridx_b1_hi <= d_ridx;
+			ridx_b2_lo <= d_ridx; ridx_b2_m0 <= d_ridx; ridx_b2_hi <= d_ridx;
+			ridx_b3_lo <= d_ridx; ridx_b3_m0 <= d_ridx; ridx_b3_hi <= d_ridx;
+		end
+	end
 `else
 	wire [5:0] ridx_b0_lo = d_ridx, ridx_b0_m0 = d_ridx, ridx_b0_m1 = d_ridx, ridx_b0_hi = d_ridx;
 	wire [5:0] ridx_b1_lo = d_ridx, ridx_b1_m0 = d_ridx, ridx_b1_m1 = d_ridx, ridx_b1_hi = d_ridx;

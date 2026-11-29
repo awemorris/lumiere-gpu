@@ -52,14 +52,19 @@ module atg_blt_favg (
 		FH0 = 4'd4, FH1 = 4'd5, FH2 = 4'd6, FH3 = 4'd7, COMMIT = 4'd8, OUT = 4'd9;
 	localparam [31:0] ONE = 32'h3F800000, QUARTER = 32'h3E800000;
 
-	reg [3:0] st;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] st, st_out_r;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] st_idle_sin;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r_clr_out;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r_out_e_sel, r_out_h_sel;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  r_out_w_sel, r_out_a_sel;
+	(* keep = "true", dont_touch = "true" *) reg        r_out_commit_e, r_out_commit_h, r_out_commit_w;
 	reg [511:0] s_in;
-	(* max_fanout = 16 *) reg [2:0] m_fmt, m_psl;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] m_fmt, m_fmt_c, m_psl, m_psl_c;
 	reg [2:0] m_n;
-	(* max_fanout = 16 *) reg [1:0] p;		/* the pixel */
-	(* max_fanout = 16 *) reg [2:0] j;		/* its channel */
-	reg [2:0] step_d;
-	(* max_fanout = 16 *) reg [1:0] step;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] p, p_c;		/* the pixel */
+	(* keep = "true", dont_touch = "true" *) reg [2:0] j, j_c, j_a, j_c_i;		/* its channel */
+	(* keep = "true", dont_touch = "true" *) reg [1:0] step, step_c, step_i, step_f0, step_f1, step_s;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] step_fa_rep;
 	reg [4:0] fma_wait;
 	reg [31:0] r01, r23, sm, r_final;
 	reg [31:0] r_fa, r_fb, r_fc;
@@ -76,9 +81,12 @@ module atg_blt_favg (
 	reg [3:0]  r_ha_lz0, r_hc_lz0;
 	reg [4:0]  r_ha_exp0, r_hc_exp0;
 	(* equivalent_register_removal = "no" *) reg [15:0] ca_sl_rep, cc_sl_rep;
-	reg [5:0] ia_s_r, ic_s_r;
-	reg [4:0] ia_h_r, ic_h_r;
-	reg [3:0] ia_f_r, ic_f_r;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] ia_s_rep, ic_s_rep;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] ia_h_ra_rep, ia_h_rb_rep, ic_h_ra_rep, ic_h_rb_rep;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ia_f_ra, ia_f_rb, ia_f_rc, ia_f_rd;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ic_f_ra, ic_f_rb, ic_f_rc, ic_f_rd;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ia_f_ra2, ia_f_rb2, ia_f_rc2, ia_f_rd2;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] ic_f_ra2, ic_f_rb2, ic_f_rc2, ic_f_rd2;
 	reg [2:0] cpp_last_r, n_last_r;
 
 	/* The pixel's bytes, 2^psl in 5 bits (0 from 32 bytes), by table. */
@@ -103,31 +111,32 @@ module atg_blt_favg (
 	/* Steps 0 and 1 add two samples each: (s0 + s1), then (s2 + s3); only
 	 * those two samples are decoded. */
 `ifdef MUT_FAVG_PAIR
-	wire [1:0] sn_a = step == 2'd1 ? 2'd2 : 2'd0;
-	wire [1:0] sn_c = step == 2'd1 ? 2'd1 : 2'd2;
+	wire [1:0] sn_a = step_i == 2'd1 ? 2'd2 : 2'd0;
+	wire [1:0] sn_c = step_i == 2'd1 ? 2'd1 : 2'd2;
 `else
-	wire [1:0] sn_a = step == 2'd1 ? 2'd2 : 2'd0;
-	wire [1:0] sn_c = step == 2'd1 ? 2'd3 : 2'd1;
+	wire [1:0] sn_a = step_i == 2'd1 ? 2'd2 : 2'd0;
+	wire [1:0] sn_c = step_i == 2'd1 ? 2'd3 : 2'd1;
 `endif
-	wire [5:0] ta_sh, tc_sh, ta_ps, tc_ps, ia_s, ic_s;
-	wire [4:0] ia_h, ic_h;
-	wire [3:0] ia_f, ic_f;
-	wire [5:0] idx_co_unused;
+	wire [5:0] ia_s = {p, sn_a, j_a[1:0]};
+	wire [5:0] ic_s = {p, sn_c, j_c_i[1:0]};
+	wire [4:0] ia_h = (m_psl == 3'd1) ? {1'b0, p, sn_a} :
+	                  (m_psl == 3'd2) ? {p, sn_a, j_a[0]} : {p[0], sn_a, j_a[1:0]};
+	wire [4:0] ic_h = (m_psl == 3'd1) ? {1'b0, p, sn_c} :
+	                  (m_psl == 3'd2) ? {p, sn_c, j_c_i[0]} : {p[0], sn_c, j_c_i[1:0]};
+	wire [3:0] ia_f = (m_psl == 3'd2) ? {p, sn_a} :
+	                  (m_psl == 3'd3) ? {p[0], sn_a, j_a[0]} : {sn_a, j_a[1:0]};
+	wire [3:0] ic_f = (m_psl == 3'd2) ? {p, sn_c} :
+	                  (m_psl == 3'd3) ? {p[0], sn_c, j_c_i[0]} : {sn_c, j_c_i[1:0]};
+	wire [5:0] idx_co_unused = 6'd0;
+	wire [1:0] ta_ps = 2'd0, tc_ps = 2'd0;
 
-	am_shift #(.W(6), .SW(3)) h_ta (.a({2'd0, p, sn_a}), .amt(m_psl), .left(1'b1), .arith(1'b0), .y(ta_sh));
-	am_shift #(.W(6), .SW(3)) h_tc (.a({2'd0, p, sn_c}), .amt(m_psl), .left(1'b1), .arith(1'b0), .y(tc_sh));
-	assign ta_ps = (m_psl > 3'd4) ? 6'd0 : ta_sh;
-	assign tc_ps = (m_psl > 3'd4) ? 6'd0 : tc_sh;
-	am_add #(.W(6)) a_ias (.a({p, sn_a, 2'b00}), .b({3'd0, j}), .ci(1'b0), .s(ia_s), .co(idx_co_unused[0]));
-	am_add #(.W(6)) a_ics (.a({p, sn_c, 2'b00}), .b({3'd0, j}), .ci(1'b0), .s(ic_s), .co(idx_co_unused[1]));
-	am_add #(.W(5)) a_iah (.a(ta_ps[5:1]), .b({2'd0, j}), .ci(1'b0), .s(ia_h), .co(idx_co_unused[2]));
-	am_add #(.W(5)) a_ich (.a(tc_ps[5:1]), .b({2'd0, j}), .ci(1'b0), .s(ic_h), .co(idx_co_unused[3]));
-	am_add #(.W(4)) a_iaf (.a(ta_ps[5:2]), .b({1'd0, j}), .ci(1'b0), .s(ia_f), .co(idx_co_unused[4]));
-	am_add #(.W(4)) a_icf (.a(tc_ps[5:2]), .b({1'd0, j}), .ci(1'b0), .s(ic_f), .co(idx_co_unused[5]));
-
-	/* Sample sn of channel j of pixel p: Stage 1 selects 128b chunk (with replicated selector); Stage 2 extracts; Stage 3 decodes in 2 cycles. */
-	wire [1:0] chk_a_n = (m_fmt == 3'd3) ? ia_s[5:4] : (m_fmt == 3'd4) ? ia_h[4:3] : ia_f[3:2];
-	wire [1:0] chk_c_n = (m_fmt == 3'd3) ? ic_s[5:4] : (m_fmt == 3'd4) ? ic_h[4:3] : ic_f[3:2];
+	/* Direct 4-cmos3 chunk select (no ripple carry across p+sn_a+j since j < 2^(psl-fmt_off)). */
+	wire [1:0] chk_a_n = (m_fmt == 3'd3) ? p :
+	                     (m_fmt == 3'd4) ? ((m_psl == 3'd1) ? {1'b0, p[1]} : (m_psl == 3'd2) ? p : {p[0], sn_a[1]}) :
+	                                       ((m_psl == 3'd2) ? p : (m_psl == 3'd3) ? {p[0], sn_a[1]} : sn_a);
+	wire [1:0] chk_c_n = (m_fmt == 3'd3) ? p :
+	                     (m_fmt == 3'd4) ? ((m_psl == 3'd1) ? {1'b0, p[1]} : (m_psl == 3'd2) ? p : {p[0], sn_c[1]}) :
+	                                       ((m_psl == 3'd2) ? p : (m_psl == 3'd3) ? {p[0], sn_c[1]} : sn_c);
 	wire [127:0] raw_xa_128, raw_xc_128;
 	genvar gc128;
 	generate
@@ -154,12 +163,46 @@ module atg_blt_favg (
 		end
 	endgenerate
 
-	wire [31:0] raw_xa = (m_fmt == 3'd3) ? {24'd0, r_xa_128[{ia_s_r[3:0], 3'b000} +: 8]} :
-	                     (m_fmt == 3'd4) ? {16'd0, r_xa_128[{ia_h_r[2:0], 4'b0000} +: 16]} :
-	                                       r_xa_128[{ia_f_r[1:0], 5'b00000} +: 32];
-	wire [31:0] raw_xc = (m_fmt == 3'd3) ? {24'd0, r_xc_128[{ic_s_r[3:0], 3'b000} +: 8]} :
-	                     (m_fmt == 3'd4) ? {16'd0, r_xc_128[{ic_h_r[2:0], 4'b0000} +: 16]} :
-	                                       r_xc_128[{ic_f_r[1:0], 5'b00000} +: 32];
+	wire [31:0] raw_xa, raw_xc;
+	genvar grx;
+	generate
+		for (grx = 0; grx < 8; grx = grx + 1) begin : g_rx_b0
+			wire [3:0] ia_s_l = ia_s_rep[grx*4 +: 4];
+			wire [3:0] ic_s_l = ic_s_rep[grx*4 +: 4];
+			wire [2:0] ia_ha_l = ia_h_ra_rep[(grx/2)*3 +: 3];
+			wire [2:0] ia_hb_l = ia_h_rb_rep[(grx/2)*3 +: 3];
+			wire [2:0] ic_ha_l = ic_h_ra_rep[(grx/2)*3 +: 3];
+			wire [2:0] ic_hb_l = ic_h_rb_rep[(grx/2)*3 +: 3];
+			wire [1:0] ia_fa_l = (grx < 4) ? ia_f_ra[1:0] : ia_f_ra2[1:0];
+			wire [1:0] ia_fb_l = (grx < 4) ? ia_f_rb[1:0] : ia_f_rb2[1:0];
+			wire [1:0] ic_fa_l = (grx < 4) ? ic_f_ra[1:0] : ic_f_ra2[1:0];
+			wire [1:0] ic_fb_l = (grx < 4) ? ic_f_rb[1:0] : ic_f_rb2[1:0];
+			assign raw_xa[grx] = (m_fmt == 3'd3) ? r_xa_128[{ia_s_l, 3'b000} + grx] :
+			                     (m_fmt == 3'd4) ? r_xa_128[{ia_ha_l, 4'b0000} + grx] :
+			                                       r_xa_128[{ia_fa_l, 5'b00000} + grx];
+			assign raw_xa[8+grx] = (m_fmt == 3'd3) ? 1'b0 :
+			                       (m_fmt == 3'd4) ? r_xa_128[{ia_hb_l, 4'b0000} + 8 + grx] :
+			                                         r_xa_128[{ia_fb_l, 5'b00000} + 8 + grx];
+			assign raw_xc[grx] = (m_fmt == 3'd3) ? r_xc_128[{ic_s_l, 3'b000} + grx] :
+			                     (m_fmt == 3'd4) ? r_xc_128[{ic_ha_l, 4'b0000} + grx] :
+			                                       r_xc_128[{ic_fa_l, 5'b00000} + grx];
+			assign raw_xc[8+grx] = (m_fmt == 3'd3) ? 1'b0 :
+			                       (m_fmt == 3'd4) ? r_xc_128[{ic_hb_l, 4'b0000} + 8 + grx] :
+			                                         r_xc_128[{ic_fb_l, 5'b00000} + 8 + grx];
+		end
+	endgenerate
+	assign raw_xa[19:16] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xa_128[{ia_f_rc[1:0],  5'b00000} + 16 +: 4];
+	assign raw_xa[23:20] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xa_128[{ia_f_rc2[1:0], 5'b00000} + 20 +: 4];
+	assign raw_xa[27:24] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xa_128[{ia_f_rd[1:0],  5'b00000} + 24 +: 4];
+	assign raw_xa[31:28] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xa_128[{ia_f_rd2[1:0], 5'b00000} + 28 +: 4];
+	assign raw_xc[19:16] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xc_128[{ic_f_rc[1:0],  5'b00000} + 16 +: 4];
+	assign raw_xc[23:20] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xc_128[{ic_f_rc2[1:0], 5'b00000} + 20 +: 4];
+	assign raw_xc[27:24] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xc_128[{ic_f_rd[1:0],  5'b00000} + 24 +: 4];
+	assign raw_xc[31:28] = (m_fmt == 3'd3 || m_fmt == 3'd4) ? 4'd0 : r_xc_128[{ic_f_rd2[1:0], 5'b00000} + 28 +: 4];
+	wire [31:0] unused_if_hi = {ia_f_ra[3:2], ia_f_rb[3:2], ia_f_rc[3:2], ia_f_rd[3:2],
+	                            ic_f_ra[3:2], ic_f_rb[3:2], ic_f_rc[3:2], ic_f_rd[3:2],
+	                            ia_f_ra2[3:2], ia_f_rb2[3:2], ia_f_rc2[3:2], ia_f_rd2[3:2],
+	                            ic_f_ra2[3:2], ic_f_rb2[3:2], ic_f_rc2[3:2], ic_f_rd2[3:2]};
 
 	/* 2-stage fp16 -> fp32 with denormal normalization (<= 8 cmos3 per stage). */
 	function [3:0] fp16_lz;
@@ -220,13 +263,31 @@ module atg_blt_favg (
 
 	reg        fh0_sign_r, fh0_ef_r, fh0_mnz_r, fh0_ge113_r, fh0_gt142_r, fh0_le101_r;
 	reg [11:0] fh0_q_r;
-	reg [4:0]  fh0_sh_r, fh0_sh1_r;
+	(* keep = "true", dont_touch = "true" *) reg [74:0] fh0_sh_rep;
+	(* keep = "true", dont_touch = "true" *) reg [29:0] fh0_sh1_rep;
+	(* keep = "true", dont_touch = "true" *) reg [4:0]  fh0_sh1_rc;
 	wire [7:0] fh_ex_w;
-	wire [23:0] fh_ds_w, fh_hi_w;
+	wire [14:0] fh_ds_lo_w;
+	wire [23:0] fh_hi_w;
+	wire [7:0]  fh_ds_top_unused = 8'd0;
 	am_sub #(.W(8)) u_fh_ex (.a(r_final[30:23]), .b(fh0_q_r[11] ? 8'd111 : 8'd112), .bi(1'b0),
 		.d(fh_ex_w), .bo(fh_co_unused[3]));
-	am_shift #(.W(24), .SW(5), .DIR(1)) u_fh_ds (.a(fh_m), .amt(fh0_sh_r), .left(1'b0), .arith(1'b0), .y(fh_ds_w));
-	am_shift #(.W(24), .SW(5), .DIR(2)) u_fh_hi (.a({24{1'b1}}), .amt(fh0_sh1_r), .left(1'b1), .arith(1'b0), .y(fh_hi_w));
+	genvar gds;
+	generate
+		for (gds = 0; gds < 15; gds = gds + 1) begin : g_fh_ds
+			wire [23:0] ds_b;
+			am_shift #(.W(24), .SW(5), .DIR(1)) u_fh_ds (.a(fh_m), .amt(fh0_sh_rep[gds*5 +: 5]), .left(1'b0), .arith(1'b0), .y(ds_b));
+			assign fh_ds_lo_w[gds] = ds_b[gds];
+		end
+	endgenerate
+	genvar ghi;
+	generate
+		for (ghi = 0; ghi < 24; ghi = ghi + 1) begin : g_fh_hi
+			wire [4:0] sh1_l = fh0_sh1_rep[(ghi/4)*5 +: 5];
+			assign fh_hi_w[ghi] = (ghi[4:0] >= sh1_l);
+		end
+	endgenerate
+	wire [23:0] fh_hi_unused = 24'd0;
 
 	reg [7:0]  fh1_ex_r;
 	reg [14:0] fh1_ds_r;
@@ -287,8 +348,8 @@ module atg_blt_favg (
 		end
 	endgenerate
 
-	assign i_ready = st == IDLE;
-	assign o_valid = st == OUT;
+	assign i_ready = (st_out_r == IDLE);
+	assign o_valid = (st_out_r == OUT);
 
 	/* The channel's result goes in, at its place in the output (as the samples' places, sample 0). */
 	wire take = (st == COMMIT) || (st == ENC && e_valid);
@@ -299,23 +360,21 @@ module atg_blt_favg (
 
 	am_add #(.W(3)) a_j (.a(j), .b(3'd0), .ci(1'b1), .s(j_inc), .co(out_co_unused[0]));
 	am_add #(.W(2)) a_p (.a(p), .b(2'd0), .ci(1'b1), .s(p_inc), .co(out_co_unused[1]));
-	am_add #(.W(2)) a_step (.a(step), .b(2'd0), .ci(1'b1), .s(step_inc), .co(out_co_unused[2]));
+	am_add #(.W(2)) a_step (.a(step_c), .b(2'd0), .ci(1'b1), .s(step_inc), .co(out_co_unused[2]));
 
-	wire [2:0] h_idx = (m_psl == 3'd1) ? {1'b0, p} :
-	                   (m_psl == 3'd2) ? {p, j[0]} :
-	                   {p[0], j[1:0]};
-	wire [1:0] w_idx = (m_psl == 3'd2) ? p :
-	                   (m_psl == 3'd3) ? {p[0], j[0]} :
-	                   j[1:0];
+	wire [2:0] h_idx = (m_psl_c == 3'd1) ? {1'b0, p_c} :
+	                   (m_psl_c == 3'd2) ? {p_c, j_c[0]} :
+	                   {p_c[0], j_c[1:0]};
+	wire [1:0] w_idx = (m_psl_c == 3'd2) ? p_c :
+	                   (m_psl_c == 3'd3) ? {p_c[0], j_c[0]} :
+	                   j_c[1:0];
 
-	/* Datapath registers without rst_n on CE (cuts Check 5 & Rule 2 s_in CE fanout). */
-	wire s_in_load = (st == IDLE) && i_valid;
+	/* Datapath s_in captures in_s continuously while in IDLE; freezes on IDLE->RUN edge (zero i_valid/i_ready FO). */
 	genvar gsin;
 	generate
 		for (gsin = 0; gsin < 32; gsin = gsin + 1) begin : g_sin_sl
-			(* keep = "true" *) wire s_in_ce = s_in_load;
 			always @(posedge clk) begin
-				if (s_in_ce)
+				if (st_idle_sin[gsin])
 					s_in[gsin*16 +: 16] <= in_s[gsin*16 +: 16];
 			end
 		end
@@ -350,14 +409,36 @@ module atg_blt_favg (
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			st <= IDLE;
+			st_out_r <= IDLE;
+			st_idle_sin <= 32'hFFFFFFFF;
+			r_clr_out <= 16'd0;
+			r_out_e_sel <= 16'd0;
+			r_out_h_sel <= 16'd0;
+			r_out_w_sel <= 4'd0;
+			r_out_a_sel <= 4'd0;
+			r_out_commit_e <= 1'b0;
+			r_out_commit_h <= 1'b0;
+			r_out_commit_w <= 1'b0;
 			m_fmt <= 3'd0;
+			m_fmt_c <= 3'd0;
 			m_psl <= 3'd0;
+			m_psl_c <= 3'd0;
 			m_n <= 3'd0;
 			cpp_last_r <= 3'd0;
 			n_last_r <= 3'd0;
 			p <= 2'd0;
+			p_c <= 2'd0;
 			j <= 3'd0;
+			j_c <= 3'd0;
+			j_a <= 3'd0;
+			j_c_i <= 3'd0;
 			step <= 2'd0;
+			step_c <= 2'd0;
+			step_i <= 2'd0;
+			step_f0 <= 2'd0;
+			step_f1 <= 2'd0;
+			step_s <= 2'd0;
+			step_fa_rep <= 8'd0;
 			fma_wait <= 5'd0;
 			r01 <= 32'd0;
 			r23 <= 32'd0;
@@ -369,12 +450,16 @@ module atg_blt_favg (
 			r_fc <= 32'd0;
 			r_xa <= 32'd0;
 			r_xc <= 32'd0;
-			ia_s_r <= 6'd0;
-			ic_s_r <= 6'd0;
-			ia_h_r <= 5'd0;
-			ic_h_r <= 5'd0;
-			ia_f_r <= 4'd0;
-			ic_f_r <= 4'd0;
+			ia_s_rep <= 32'd0;
+			ic_s_rep <= 32'd0;
+			ia_h_ra_rep <= 12'd0;
+			ia_h_rb_rep <= 12'd0;
+			ic_h_ra_rep <= 12'd0;
+			ic_h_rb_rep <= 12'd0;
+			ia_f_ra <= 4'd0; ia_f_rb <= 4'd0; ia_f_rc <= 4'd0; ia_f_rd <= 4'd0;
+			ic_f_ra <= 4'd0; ic_f_rb <= 4'd0; ic_f_rc <= 4'd0; ic_f_rd <= 4'd0;
+			ia_f_ra2 <= 4'd0; ia_f_rb2 <= 4'd0; ia_f_rc2 <= 4'd0; ia_f_rd2 <= 4'd0;
+			ic_f_ra2 <= 4'd0; ic_f_rb2 <= 4'd0; ic_f_rc2 <= 4'd0; ic_f_rd2 <= 4'd0;
 			ca_sl_rep <= 16'd0;
 			cc_sl_rep <= 16'd0;
 			fh0_sign_r <= 1'b0;
@@ -384,8 +469,9 @@ module atg_blt_favg (
 			fh0_gt142_r <= 1'b0;
 			fh0_le101_r <= 1'b0;
 			fh0_q_r <= 12'd0;
-			fh0_sh_r <= 5'd0;
-			fh0_sh1_r <= 5'd0;
+			fh0_sh_rep <= 75'd0;
+			fh0_sh1_rep <= 30'd0;
+			fh0_sh1_rc <= 5'd0;
 			fh1_ex_r <= 8'd0;
 			fh1_ds_r <= 15'd0;
 			fh1_hi_r <= 24'd0;
@@ -396,28 +482,52 @@ module atg_blt_favg (
 			fh_r <= 16'd0;
 			out_p <= 128'd0;
 		end else begin
+			r_clr_out <= 16'd0;
+			r_out_commit_e <= 1'b0;
+			r_out_commit_h <= 1'b0;
+			r_out_commit_w <= 1'b0;
 			case (st)
 			IDLE: if (i_valid) begin
 				m_fmt <= fmt;
+				m_fmt_c <= fmt;
 				m_psl <= psl;
+				m_psl_c <= psl;
 				m_n <= npx;
 				cpp_last_r <= cpp_last_in;
 				n_last_r <= n_last_in;
 				p <= 2'd0;
+				p_c <= 2'd0;
 				j <= 3'd0;
+				j_c <= 3'd0;
+				j_a <= 3'd0;
+				j_c_i <= 3'd0;
 				step <= 2'd0;
+				step_c <= 2'd0;
+				step_i <= 2'd0;
+				step_f0 <= 2'd0;
+				step_f1 <= 2'd0;
+				step_s <= 2'd0;
+				step_fa_rep <= 8'd0;
 				fma_wait <= 5'd0;
 				st <= RUN;
+				st_out_r <= RUN;
+				st_idle_sin <= 32'd0;
 			end
 			RUN: begin
 				case (fma_wait)
 				5'd0: begin
-					ia_s_r <= ia_s;
-					ic_s_r <= ic_s;
-					ia_h_r <= ia_h;
-					ic_h_r <= ic_h;
-					ia_f_r <= ia_f;
-					ic_f_r <= ic_f;
+					if (step_c == 2'd0 && p_c == 2'd0 && j_c == 3'd0)
+						r_clr_out <= 16'hFFFF;
+					ia_s_rep <= {8{ia_s[3:0]}};
+					ic_s_rep <= {8{ic_s[3:0]}};
+					ia_h_ra_rep <= {4{ia_h[2:0]}};
+					ia_h_rb_rep <= {4{ia_h[2:0]}};
+					ic_h_ra_rep <= {4{ic_h[2:0]}};
+					ic_h_rb_rep <= {4{ic_h[2:0]}};
+					ia_f_ra <= ia_f; ia_f_rb <= ia_f; ia_f_rc <= ia_f; ia_f_rd <= ia_f;
+					ic_f_ra <= ic_f; ic_f_rb <= ic_f; ic_f_rc <= ic_f; ic_f_rd <= ic_f;
+					ia_f_ra2 <= ia_f; ia_f_rb2 <= ia_f; ia_f_rc2 <= ia_f; ia_f_rd2 <= ia_f;
+					ic_f_ra2 <= ic_f; ic_f_rb2 <= ic_f; ic_f_rc2 <= ic_f; ic_f_rd2 <= ic_f;
 					ca_sl_rep <= {8{chk_a_n}};
 					cc_sl_rep <= {8{chk_c_n}};
 					fma_wait <= 5'd1;
@@ -445,11 +555,19 @@ module atg_blt_favg (
 				end
 				5'd6: begin : b_load_fma
 					reg [31:0] nxt_fa;
-					nxt_fa = step[1] ? (step[0] ? sm : r01) : r_dec_a;
+					reg [1:0] sfa0, sfa1, sfa2, sfa3;
+					sfa0 = step_fa_rep[1:0];
+					sfa1 = step_fa_rep[3:2];
+					sfa2 = step_fa_rep[5:4];
+					sfa3 = step_fa_rep[7:6];
+					nxt_fa[ 7: 0] = sfa0[1] ? (sfa0[0] ? sm[ 7: 0] : r01[ 7: 0]) : r_dec_a[ 7: 0];
+					nxt_fa[15: 8] = sfa1[1] ? (sfa1[0] ? sm[15: 8] : r01[15: 8]) : r_dec_a[15: 8];
+					nxt_fa[23:16] = sfa2[1] ? (sfa2[0] ? sm[23:16] : r01[23:16]) : r_dec_a[23:16];
+					nxt_fa[31:24] = sfa3[1] ? (sfa3[0] ? sm[31:24] : r01[31:24]) : r_dec_a[31:24];
 					r_fa <= nxt_fa;
 					r_fa_nrm <= (nxt_fa[30:23] != 8'd0);
-					r_fb <= step == 2'd3 ? QUARTER : ONE;
-					r_fc <= step[1] ? (step[0] ? 32'h80000000 : r23) : r_dec_c;
+					r_fb <= step_f0 == 2'd3 ? QUARTER : ONE;
+					r_fc <= step_f1[1] ? (step_f1[0] ? 32'h80000000 : r23) : r_dec_c;
 					fma_wait <= 5'd7;
 				end
 				5'd7:  fma_wait <= 5'd8;
@@ -470,24 +588,51 @@ module atg_blt_favg (
 				5'd22: fma_wait <= 5'd23;
 				5'd23: begin
 					fma_wait <= 5'd0;
-					if (step == 2'd0) begin
+					if (step_s == 2'd0) begin
 						r01 <= fr;
 						step <= step_inc;
-					end else if (step == 2'd1) begin
+						step_c <= step_inc;
+						step_i <= step_inc;
+						step_f0 <= step_inc;
+						step_f1 <= step_inc;
+						step_s <= step_inc;
+						step_fa_rep <= {4{step_inc}};
+					end else if (step_s == 2'd1) begin
 						r23 <= fr;
 						step <= step_inc;
-					end else if (step == 2'd2) begin
+						step_c <= step_inc;
+						step_i <= step_inc;
+						step_f0 <= step_inc;
+						step_f1 <= step_inc;
+						step_s <= step_inc;
+						step_fa_rep <= {4{step_inc}};
+					end else if (step_s == 2'd2) begin
 						sm <= fr;
 						step <= step_inc;
+						step_c <= step_inc;
+						step_i <= step_inc;
+						step_f0 <= step_inc;
+						step_f1 <= step_inc;
+						step_s <= step_inc;
+						step_fa_rep <= {4{step_inc}};
 					end else begin
 						r_final <= fr;
 						step <= 2'd0;
-						if (m_fmt == 3'd3)
+						step_c <= 2'd0;
+						step_i <= 2'd0;
+						step_f0 <= 2'd0;
+						step_f1 <= 2'd0;
+						step_s <= 2'd0;
+						step_fa_rep <= 8'd0;
+						if (m_fmt_c == 3'd3) begin
 							st <= ENC_START;
-						else if (m_fmt == 3'd4)
+						end else if (m_fmt_c == 3'd4) begin
 							st <= FH0;
-						else
+						end else begin
 							st <= COMMIT;
+							r_out_commit_w <= 1'b1;
+							r_out_w_sel <= (4'd1 << w_idx);
+						end
 					end
 				end
 				default: fma_wait <= 5'd0;
@@ -501,15 +646,16 @@ module atg_blt_favg (
 				fh0_gt142_r <= (r_final[30:23] > 8'd142);
 				fh0_le101_r <= (r_final[30:23] <= 8'd101);
 				fh0_q_r     <= fh_q_w;
-				fh0_sh_r    <= fh_sh_w;
-				fh0_sh1_r   <= fh_sh1_w;
+				fh0_sh_rep  <= {15{fh_sh_w}};
+				fh0_sh1_rep <= {6{fh_sh1_w}};
+				fh0_sh1_rc  <= fh_sh1_w;
 				st <= FH1;
 			end
 			FH1: begin
 				fh1_ex_r <= fh_ex_w;
-				fh1_ds_r <= fh_ds_w[14:0];
+				fh1_ds_r <= fh_ds_lo_w;
 				fh1_hi_r <= fh_hi_w;
-				fh1_g_r  <= fh_m[fh0_sh1_r];
+				fh1_g_r  <= fh_m[fh0_sh1_rc];
 				st <= FH2;
 			end
 			FH2: begin
@@ -521,43 +667,71 @@ module atg_blt_favg (
 			FH3: begin
 				fh_r <= fh_mux_w;
 				st <= COMMIT;
+				r_out_commit_h <= 1'b1;
+				r_out_h_sel <= (16'd1 << {1'b0, h_idx});
 			end
 			ENC_START: begin
 				st <= ENC;
+				r_out_e_sel <= (16'd1 << {p_c, j_c[1:0]});
+				for (k = 0; k < 4; k = k + 1)
+					r_out_a_sel[k] <= (lastj && lastp && (k < m_n));
 			end
 			ENC: ;
 			COMMIT: ;
 			default: if (o_ready) begin
 				st <= IDLE;
-				out_p <= 128'd0;
+				st_out_r <= IDLE;
+				st_idle_sin <= 32'hFFFFFFFF;
 			end
 			endcase
+			for (k = 0; k < 16; k = k + 1) begin
+				if (r_clr_out[k])
+					out_p[8*k +: 8] <= 8'd0;
+			end
+			if (st == ENC && e_valid) begin
+				for (k = 0; k < 16; k = k + 1)
+					if (r_out_e_sel[k]) out_p[8*k +: 8] <= e_code;
+				for (k = 0; k < 4; k = k + 1)
+					if (r_out_a_sel[k]) out_p[8*(4*k+3) +: 8] <= aq_r[8*k +: 8];
+			end
+			if (r_out_commit_h) begin
+				for (k = 0; k < 8; k = k + 1)
+					if (r_out_h_sel[k]) out_p[16*k +: 16] <= fh;
+			end
+			if (r_out_commit_w) begin
+				for (k = 0; k < 4; k = k + 1)
+					if (r_out_w_sel[k]) out_p[32*k +: 32] <= r_final;
+			end
 			if (take) begin
 				fma_wait <= 5'd0;
-				if (m_fmt == 3'd3)
-					out_p[8 * {p, j[1:0]} +: 8] <= e_code;
-				else if (m_fmt == 3'd4)
-					out_p[16 * h_idx +: 16] <= fh;
-				else
-					out_p[32 * w_idx +: 32] <= r_final;
 				j <= lastj ? 3'd0 : j_inc;
-				if (lastj)
+				j_c <= lastj ? 3'd0 : j_inc;
+				j_a <= lastj ? 3'd0 : j_inc;
+				j_c_i <= lastj ? 3'd0 : j_inc;
+				if (lastj) begin
 					p <= p_inc;
+					p_c <= p_inc;
+				end
 				step <= 2'd0;
+				step_c <= 2'd0;
+				step_i <= 2'd0;
+				step_f0 <= 2'd0;
+				step_f1 <= 2'd0;
+				step_s <= 2'd0;
+				step_fa_rep <= 8'd0;
 				if (lastj && lastp) begin
 					st <= OUT;
-					if (m_fmt == 3'd3)
-						for (k = 0; k < 4; k = k + 1)
-							if (k < m_n)
-								out_p[8 * (4 * k + 3) +: 8] <= aq_r[8 * k +: 8];
-				end else
+					st_out_r <= OUT;
+				end else begin
 					st <= RUN;
+				end
 			end
 		end
 	end
 
 	wire unused_ok = &{1'b0, e_ready, idx_co_unused, last_co_unused, out_co_unused, fh_co_unused, h2f_co_unused,
-		fh_ds_w[23:15], ta_ps[0], tc_ps[0], m_n, ps_in[0]};
+		fh_ds_top_unused, fh_hi_unused, unused_if_hi, step, ia_h[4:3], ic_h[4:3],
+		r_out_commit_e, r_out_h_sel[15:8], ta_ps[0], tc_ps[0], m_n, ps_in[0]};
 endmodule
 
 `default_nettype wire

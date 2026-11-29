@@ -452,12 +452,55 @@ module atg_mc_cnt #(
 
 	wire dec_t = done_s && !done_keep_s;
 
+	/*
+	 * Split pend_n / chk_nx into 5-bit KS on [3:0] using tk_eff_lo = dec ? tk_m1 : tk_val
+	 * and parallel 4-bit inc/dec on [7:4]: zero 8-bit carry before KS, <= 11 cmos3.
+	 */
+	function [3:0] fn_inc4;
+		input [3:0] x;
+		reg [3:0] s1, s2;
+		begin
+			s1 = x & {x[2:0], 1'b1};
+			s2 = s1 & {s1[1:0], 2'b11};
+			fn_inc4 = x ^ {s2[2:0], 1'b1};
+		end
+	endfunction
+
+	function [3:0] fn_dec4;
+		input [3:0] x;
+		reg [3:0] z, s1, s2;
+		begin
+			z  = ~x;
+			s1 = z & {z[2:0], 1'b1};
+			s2 = s1 & {s1[1:0], 2'b11};
+			fn_dec4 = x ^ {s2[2:0], 1'b1};
+		end
+	endfunction
+
 	wire [3:0] tk_val = fn_uncomp10(tk_cp_r);
 	wire [3:0] ck_val = fn_uncomp10(ck_cp_r);
-	wire [7:0] pend_eff = fn_dec8_cond(pend, dec_t);
-	wire [7:0] chk_eff  = fn_dec8_cond(chk_n, done_chk_s);
-	wire [7:0] pend_n   = fn_ks8(pend_eff, {4'd0, tk_val});
-	wire [7:0] chk_nx   = fn_ks8(chk_eff,  {4'd0, ck_val});
+
+	wire       pend_bor0   = dec_t && (pend[3:0] == 4'd0);
+	wire [3:0] pend_sub_lo = dec_t ? fn_dec4(pend[3:0]) : pend[3:0];
+	wire [4:0] pend_lo_s5  = fn_ks5({1'b0, pend_sub_lo}, {1'b0, tk_val});
+	wire [3:0] pend_hi_p0  = pend[7:4];
+	wire [3:0] pend_hi_p1  = fn_inc4(pend[7:4]);
+	wire [3:0] pend_hi_m1  = fn_dec4(pend[7:4]);
+	wire [3:0] pend_hi_c1  = pend_bor0 ? pend_hi_p0 : pend_hi_p1;
+	wire [3:0] pend_hi_c0  = pend_bor0 ? pend_hi_m1 : pend_hi_p0;
+	wire [3:0] pend_hi_v   = pend_lo_s5[4] ? pend_hi_c1 : pend_hi_c0;
+	wire [7:0] pend_n      = {pend_hi_v, pend_lo_s5[3:0]};
+
+	wire       chk_bor0    = done_chk_s && (chk_n[3:0] == 4'd0);
+	wire [3:0] chk_sub_lo  = done_chk_s ? fn_dec4(chk_n[3:0]) : chk_n[3:0];
+	wire [4:0] chk_lo_s5   = fn_ks5({1'b0, chk_sub_lo}, {1'b0, ck_val});
+	wire [3:0] chk_hi_p0   = chk_n[7:4];
+	wire [3:0] chk_hi_p1   = fn_inc4(chk_n[7:4]);
+	wire [3:0] chk_hi_m1   = fn_dec4(chk_n[7:4]);
+	wire [3:0] chk_hi_c1   = chk_bor0 ? chk_hi_p0 : chk_hi_p1;
+	wire [3:0] chk_hi_c0   = chk_bor0 ? chk_hi_m1 : chk_hi_p0;
+	wire [3:0] chk_hi_v    = chk_lo_s5[4] ? chk_hi_c1 : chk_hi_c0;
+	wire [7:0] chk_nx      = {chk_hi_v, chk_lo_s5[3:0]};
 
 	/* unit_nx: low 6b CSA+KS computes [3:0] + carry/borrow {-1,0,+1} into precomputed [9:4] */
 	wire [5:0] ut_s_w = (NCLIENT <= 10) ? {4'd0, ut_cp_r[1:0]} : 6'd0;

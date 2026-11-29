@@ -46,10 +46,11 @@ module am_axi_idtrack #(
 			reg [1:0] d;
 			wire up = take && take_id == GID;
 			wire dn = done && done_id == GID;
-			wire [CNT_W-1:0] c_n;
-			wire co;
+			wire [CNT_W-1:0] c_p1, c_m1;
+			wire co_p1, bo_m1;
 
-			am_addsub #(.W(CNT_W)) cs (.a(c), .b({{(CNT_W-1){1'b0}}, 1'b1}), .sub(dn), .s(c_n), .co(co));
+			am_add #(.W(CNT_W)) u_cp1 (.a(c), .b({{(CNT_W-1){1'b0}}, 1'b1}), .ci(1'b0), .s(c_p1), .co(co_p1));
+			am_sub #(.W(CNT_W)) u_cm1 (.a(c), .b({{(CNT_W-1){1'b0}}, 1'b1}), .bi(1'b0), .d(c_m1), .bo(bo_m1));
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
@@ -57,7 +58,7 @@ module am_axi_idtrack #(
 					d <= 2'd0;
 				end else begin
 					if (up != dn)
-						c <= c_n;
+						c <= dn ? c_m1 : c_p1;
 					if (up)
 						d <= take_dst;
 				end
@@ -66,7 +67,7 @@ module am_axi_idtrack #(
 			assign cnt_v[gi*CNT_W +: CNT_W] = c;
 			assign dst_v[gi*2 +: 2] = d;
 
-			wire unused_co = &{1'b0, co};
+			wire unused_co = &{1'b0, co_p1, bo_m1};
 		end
 	endgenerate
 

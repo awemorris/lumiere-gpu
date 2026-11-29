@@ -174,7 +174,7 @@ module atg_dc_plane2 #(
 	localparam P2_MUL_LAT = 2;
 `elsif SYNTH_ASIC
 	localparam P2_MUL_LAT = 3;
-	reg [8:0] diff_u_q, diff_v_q;
+	(* keep = "true" *) reg [8:0] diff_u_g_q, diff_u_b_q, diff_v_r_q, diff_v_g_q;
 	reg [7:0] ov_y_q, ov_y_s1, ov_y_s2, ov_y_s3;
 	reg [23:0] ov_rgb_s0, ov_rgb_s1, ov_rgb_s2, ov_rgb_s3, ov_rgb_s4, ov_rgb_s5, ov_rgb_s6;
 	reg [23:0] prim_rgb_s0, prim_rgb_s1, prim_rgb_s2, prim_rgb_s3, prim_rgb_s4, prim_rgb_s5, prim_rgb_s6;
@@ -182,8 +182,8 @@ module atg_dc_plane2 #(
 	reg in_box_s1, in_box_s2, in_box_s3, in_box_s4, in_box_s5, in_box_s6;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			diff_u_q <= 9'd0;
-			diff_v_q <= 9'd0;
+			diff_u_g_q <= 9'd0; diff_u_b_q <= 9'd0;
+			diff_v_r_q <= 9'd0; diff_v_g_q <= 9'd0;
 			ov_y_q   <= 8'd0;
 			ov_y_s1  <= 8'd0;
 			ov_y_s2  <= 8'd0;
@@ -193,8 +193,8 @@ module atg_dc_plane2 #(
 			in_box_s1 <= 1'b0; in_box_s2 <= 1'b0; in_box_s3 <= 1'b0;
 			in_box_s4 <= 1'b0; in_box_s5 <= 1'b0; in_box_s6 <= 1'b0;
 		end else begin
-			diff_u_q <= diff_u;
-			diff_v_q <= diff_v;
+			diff_u_g_q <= diff_u; diff_u_b_q <= diff_u;
+			diff_v_r_q <= diff_v; diff_v_g_q <= diff_v;
 			ov_y_q   <= ov_y;
 			ov_y_s1  <= ov_y_q;
 			ov_y_s2  <= ov_y_s1;
@@ -216,33 +216,58 @@ module atg_dc_plane2 #(
 `endif
 
 `ifdef SYNTH_ASIC
-	wire [8:0] m_diff_u = diff_u_q;
-	wire [8:0] m_diff_v = diff_v_q;
+	wire [8:0] m_diff_u_g = diff_u_g_q, m_diff_u_b = diff_u_b_q;
+	wire [8:0] m_diff_v_r = diff_v_r_q, m_diff_v_g = diff_v_g_q;
 	wire [7:0] m_ov_y   = ov_y_s3;
 `else
-	wire [8:0] m_diff_u = diff_u;
-	wire [8:0] m_diff_v = diff_v;
+	wire [8:0] m_diff_u_g = diff_u, m_diff_u_b = diff_u;
+	wire [8:0] m_diff_v_r = diff_v, m_diff_v_g = diff_v;
 	wire [7:0] m_ov_y   = ov_y;
 `endif
 
 	wire [18:0] p_rv, p_gu, p_gv, p_bu;
 	/* Signed multipliers */
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv (.clk(clk), .en(1'b1), .a(m_diff_v), .b(10'sd359),  .p(p_rv));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gu (.clk(clk), .en(1'b1), .a(m_diff_u), .b(-10'sd88),  .p(p_gu));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv (.clk(clk), .en(1'b1), .a(m_diff_v), .b(-10'sd183), .p(p_gv));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_bu (.clk(clk), .en(1'b1), .a(m_diff_u), .b(10'sd454),  .p(p_bu));
+`ifdef SYNTH_ASIC
+	wire [14:0] p_rv_lo, p_rv_hi;
+	wire [15:0] p_gv_lo;
+	wire [12:0] p_gv_hi;
+	am_mul #(.AW(5), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv_l (.clk(clk), .en(1'b1), .a({1'b0, m_diff_v_r[3:0]}), .b(10'sd359),  .p(p_rv_lo));
+	am_mul #(.AW(5), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv_h (.clk(clk), .en(1'b1), .a(m_diff_v_r[8:4]),         .b(10'sd359),  .p(p_rv_hi));
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gu   (.clk(clk), .en(1'b1), .a(m_diff_u_g),               .b(-10'sd88),  .p(p_gu));
+	am_mul #(.AW(6), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv_l (.clk(clk), .en(1'b1), .a({1'b0, m_diff_v_g[4:0]}), .b(-10'sd183), .p(p_gv_lo));
+	am_mul #(.AW(3), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv_h (.clk(clk), .en(1'b1), .a(m_diff_v_g[7:5]),         .b(-10'sd183), .p(p_gv_hi));
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_bu   (.clk(clk), .en(1'b1), .a(m_diff_u_b),               .b(10'sd454),  .p(p_bu));
+	assign p_rv = 19'd0;
+	assign p_gv = 19'd0;
+`else
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv (.clk(clk), .en(1'b1), .a(m_diff_v_r), .b(10'sd359),  .p(p_rv));
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gu (.clk(clk), .en(1'b1), .a(m_diff_u_g), .b(-10'sd88),  .p(p_gu));
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv (.clk(clk), .en(1'b1), .a(m_diff_v_g), .b(-10'sd183), .p(p_gv));
+	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_bu (.clk(clk), .en(1'b1), .a(m_diff_u_b), .b(10'sd454),  .p(p_bu));
+`endif
 
 	wire [18:0] y_scaled = {3'd0, m_ov_y, 8'd0};
 
 `ifdef SYNTH_ASIC
-	/* Stage 4: YUV CSA & register operands; Stages 5-6: split 8+8+3 addition (<= 10 cmos3/stage) */
+	/* Stage 4: YUV 3:2 / 4:2 CSA & register operands; Stages 5-6: split 8+8+3 addition (<= 10 cmos3/stage) */
 	/* verilator lint_off UNUSEDSIGNAL */
-	wire [18:0] g_csa_c_w = (y_scaled & p_gu) | (y_scaled & p_gv) | (p_gu & p_gv);
-	wire [18:0] g_csa_s_w = y_scaled ^ p_gu ^ p_gv;
+	wire [18:0] p_rv_lo_ext = {{4{p_rv_lo[14]}}, p_rv_lo};
+	wire [18:0] p_rv_hi_ext = {p_rv_hi, 4'd0};
+	wire [18:0] r_csa_c_w = (y_scaled & p_rv_lo_ext) | (y_scaled & p_rv_hi_ext) | (p_rv_lo_ext & p_rv_hi_ext);
+	wire [18:0] r_csa_s_w = y_scaled ^ p_rv_lo_ext ^ p_rv_hi_ext;
+	wire [18:0] p_gv_lo_ext = {{3{p_gv_lo[15]}}, p_gv_lo};
+	wire [18:0] p_gv_hi_ext = {p_gv_hi[12], p_gv_hi, 5'd0};
+	wire unused_dvg8 = m_diff_v_g[8];
+	wire [18:0] g_csa1_c_w = (y_scaled & p_gu) | (y_scaled & p_gv_lo_ext) | (p_gu & p_gv_lo_ext);
+	wire [18:0] g_csa1_s_w = y_scaled ^ p_gu ^ p_gv_lo_ext;
+	wire [18:0] g_csa1_c_sh = {g_csa1_c_w[17:0], 1'b0};
+	wire [18:0] g_csa_c_w = (g_csa1_s_w & g_csa1_c_sh) | (g_csa1_s_w & p_gv_hi_ext) | (g_csa1_c_sh & p_gv_hi_ext);
+	wire [18:0] g_csa_s_w = g_csa1_s_w ^ g_csa1_c_sh ^ p_gv_hi_ext;
+	wire unused_p_rv_gv = &{1'b0, p_rv, p_gv};
 	reg [18:0] r_a_s4, r_b_s4, g_s_s4, g_c_s4, b_a_s4, b_b_s4;
 	always @(posedge clk) begin
-		r_a_s4 <= y_scaled;
-		r_b_s4 <= p_rv;
+		r_a_s4 <= r_csa_s_w;
+		r_b_s4 <= {r_csa_c_w[17:0], 1'b0};
 		g_s_s4 <= g_csa_s_w;
 		g_c_s4 <= {g_csa_c_w[17:0], 1'b0};
 		b_a_s4 <= y_scaled;
@@ -279,16 +304,24 @@ module atg_dc_plane2 #(
 	/* verilator lint_on UNUSEDSIGNAL */
 
 	reg [10:0] r_raw_hi_q, g_raw_hi_q, b_raw_hi_q;
+	(* keep = "true" *) reg yuv_mode_r, yuv_mode_g, yuv_mode_b;
 	always @(posedge clk) begin
 		r_raw_hi_q <= {r_co16 ? r_top1 : r_top0, r_mid_w};
 		g_raw_hi_q <= {g_co16 ? g_top1 : g_top0, g_mid_w};
 		b_raw_hi_q <= {b_co16 ? b_top1 : b_top0, b_mid_w};
+		yuv_mode_r <= yuv_mode;
+		yuv_mode_g <= yuv_mode;
+		yuv_mode_b <= yuv_mode;
 	end
 
 	wire [7:0] r_yuv = r_raw_hi_q[10] ? 8'd0 : (r_raw_hi_q[9:8] != 2'd0 ? 8'hFF : r_raw_hi_q[7:0]);
 	wire [7:0] g_yuv = g_raw_hi_q[10] ? 8'd0 : (g_raw_hi_q[9:8] != 2'd0 ? 8'hFF : g_raw_hi_q[7:0]);
 	wire [7:0] b_yuv = b_raw_hi_q[10] ? 8'd0 : (b_raw_hi_q[9:8] != 2'd0 ? 8'hFF : b_raw_hi_q[7:0]);
-	wire [23:0] sel_ov_rgb = yuv_mode ? {r_yuv, g_yuv, b_yuv} : ov_rgb_s6;
+	wire [23:0] sel_ov_rgb = {
+		yuv_mode_r ? r_yuv : ov_rgb_s6[23:16],
+		yuv_mode_g ? g_yuv : ov_rgb_s6[15:8],
+		yuv_mode_b ? b_yuv : ov_rgb_s6[7:0]
+	};
 `else
 	/* verilator lint_off UNUSEDSIGNAL */
 	wire [18:0] r_raw, g_raw, b_raw;
@@ -393,54 +426,95 @@ module atg_dc_plane2 #(
 	wire alpha_bo_unused;
 	am_sub #(.W(8)) s_inv_alpha (.a(8'hFF), .b(p2_alpha), .bi(1'b0), .d(inv_alpha), .bo(alpha_bo_unused));
 `ifdef SYNTH_ASIC
-	reg [7:0] inv_alpha_q;
-	reg [7:0] p2_alpha_q;
+	(* keep = "true" *) reg [7:0] inv_alpha_r, inv_alpha_g, inv_alpha_b;
+	(* keep = "true" *) reg [7:0] p2_alpha_r, p2_alpha_g, p2_alpha_b;
 	reg [23:0] p2_sel_ov_rgb_q, p2_prim_rgb_q;
 	reg active_overlay_q, b_prim_v_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			inv_alpha_q <= 8'd0;
-			p2_alpha_q <= 8'd0;
+			inv_alpha_r <= 8'd0; inv_alpha_g <= 8'd0; inv_alpha_b <= 8'd0;
+			p2_alpha_r  <= 8'd0; p2_alpha_g  <= 8'd0; p2_alpha_b  <= 8'd0;
 			p2_sel_ov_rgb_q <= 24'd0;
 			p2_prim_rgb_q <= 24'd0;
 			active_overlay_q <= 1'b0;
 			b_prim_v_q <= 1'b0;
 		end else begin
-			inv_alpha_q <= inv_alpha;
-			p2_alpha_q <= p2_alpha;
+			inv_alpha_r <= inv_alpha; inv_alpha_g <= inv_alpha; inv_alpha_b <= inv_alpha;
+			p2_alpha_r  <= p2_alpha;  p2_alpha_g  <= p2_alpha;  p2_alpha_b  <= p2_alpha;
 			p2_sel_ov_rgb_q <= p2_sel_ov_rgb;
 			p2_prim_rgb_q <= p2_prim_rgb;
 			active_overlay_q <= active_overlay;
 			b_prim_v_q <= prim_v_s7;
 		end
 	end
-	wire [7:0] b_alpha = p2_alpha_q;
-	wire [7:0] b_inv_alpha = inv_alpha_q;
+	wire [7:0] b_alpha = p2_alpha_r;
+	wire [7:0] b_alpha_r = p2_alpha_r, b_alpha_g = p2_alpha_g, b_alpha_b = p2_alpha_b;
+	wire [7:0] b_inv_alpha_r = inv_alpha_r, b_inv_alpha_g = inv_alpha_g, b_inv_alpha_b = inv_alpha_b;
 	wire [23:0] b_sel_ov_rgb = p2_sel_ov_rgb_q;
 	wire [23:0] b_prim_rgb = p2_prim_rgb_q;
 	wire b_active_overlay = active_overlay_q;
 `else
 	wire [7:0] b_alpha = p2_alpha;
-	wire [7:0] b_inv_alpha = inv_alpha;
+	wire [7:0] b_alpha_r = p2_alpha, b_alpha_g = p2_alpha, b_alpha_b = p2_alpha;
+	wire [7:0] b_inv_alpha_r = inv_alpha, b_inv_alpha_g = inv_alpha, b_inv_alpha_b = inv_alpha;
 	wire [23:0] b_sel_ov_rgb = p2_sel_ov_rgb;
 	wire [23:0] b_prim_rgb = p2_prim_rgb;
 	wire b_active_overlay = active_overlay;
 `endif
 
+`ifdef SYNTH_ASIC
+	/* Split 8x8 multiplies into 8x3 + 8x3 + 8x2 LAT=3 products (FO <= 12, cmos3 <= 11).
+	 * Compressed in the existing p_r/g/b_q and Stage-12 CSA pipeline with zero extra latency. */
+	wire [10:0] p_r_ov_m0, p_r_ov_m1, p_r_pr_m0, p_r_pr_m1;
+	wire [9:0]  p_r_ov_m2, p_r_pr_m2;
+	wire [10:0] p_g_ov_m0, p_g_ov_m1, p_g_pr_m0, p_g_pr_m1;
+	wire [9:0]  p_g_ov_m2, p_g_pr_m2;
+	wire [10:0] p_b_ov_m0, p_b_ov_m1, p_b_pr_m0, p_b_pr_m1;
+	wire [9:0]  p_b_ov_m2, p_b_pr_m2;
+
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_r_ov_0   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[18:16]), .p(p_r_ov_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_r_ov_1   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[21:19]), .p(p_r_ov_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_r_ov_2   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[23:22]), .p(p_r_ov_m2));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_r_prim_0 (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[18:16]),   .p(p_r_pr_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_r_prim_1 (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[21:19]),   .p(p_r_pr_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_r_prim_2 (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[23:22]),   .p(p_r_pr_m2));
+
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_g_ov_0   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[10:8]),  .p(p_g_ov_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_g_ov_1   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[13:11]), .p(p_g_ov_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_g_ov_2   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[15:14]), .p(p_g_ov_m2));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_g_prim_0 (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[10:8]),    .p(p_g_pr_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_g_prim_1 (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[13:11]),   .p(p_g_pr_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_g_prim_2 (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[15:14]),   .p(p_g_pr_m2));
+
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_b_ov_0   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[2:0]),   .p(p_b_ov_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_b_ov_1   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[5:3]),   .p(p_b_ov_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_b_ov_2   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[7:6]),   .p(p_b_ov_m2));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_b_prim_0 (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[2:0]),     .p(p_b_pr_m0));
+	am_mul #(.AW(8), .BW(3), .SIGNED(0), .LAT(3)) u_mul_b_prim_1 (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[5:3]),     .p(p_b_pr_m1));
+	am_mul #(.AW(8), .BW(2), .SIGNED(0), .LAT(3)) u_mul_b_prim_2 (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[7:6]),     .p(p_b_pr_m2));
+
+	wire [15:0] p_r_ov   = {5'd0, p_r_ov_m0};
+	wire [15:0] p_r_prim = {5'd0, p_r_pr_m0};
+	wire [15:0] p_g_ov   = {5'd0, p_g_ov_m0};
+	wire [15:0] p_g_prim = {5'd0, p_g_pr_m0};
+	wire [15:0] p_b_ov   = {5'd0, p_b_ov_m0};
+	wire [15:0] p_b_prim = {5'd0, p_b_pr_m0};
+`else
 	/* Red channel blending */
 	wire [15:0] p_r_ov, p_r_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_ov   (.clk(clk), .en(1'b1), .a(b_alpha),     .b(b_sel_ov_rgb[23:16]), .p(p_r_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha), .b(b_prim_rgb[23:16]),   .p(p_r_prim));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_ov   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[23:16]), .p(p_r_ov));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[23:16]),   .p(p_r_prim));
 
 	/* Green channel blending */
 	wire [15:0] p_g_ov, p_g_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_ov   (.clk(clk), .en(1'b1), .a(b_alpha),     .b(b_sel_ov_rgb[15:8]),  .p(p_g_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha), .b(b_prim_rgb[15:8]),    .p(p_g_prim));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_ov   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[15:8]),  .p(p_g_ov));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[15:8]),    .p(p_g_prim));
 
 	/* Blue channel blending */
 	wire [15:0] p_b_ov, p_b_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_ov   (.clk(clk), .en(1'b1), .a(b_alpha),     .b(b_sel_ov_rgb[7:0]),   .p(p_b_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha), .b(b_prim_rgb[7:0]),     .p(p_b_prim));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_ov   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[7:0]),   .p(p_b_ov));
+	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[7:0]),     .p(p_b_prim));
+`endif
 
 `ifdef SYNTH_KINTEX7
 	(* max_fanout = 16 *) reg [15:0] p_r_ov_q, p_r_prim_q;
@@ -505,24 +579,42 @@ module atg_dc_plane2 #(
 	wire [7:0]  d_alpha = alpha_q2;
 	wire d_active_overlay = active_overlay_q2;
 `elsif SYNTH_ASIC
-	reg [15:0] p_r_ov_q, p_r_prim_q;
-	reg [15:0] p_g_ov_q, p_g_prim_q;
-	reg [15:0] p_b_ov_q, p_b_prim_q;
+	reg [15:0] p_r_ov_s_q, p_r_ov_c_q, p_r_pr_s_q, p_r_pr_c_q;
+	reg [15:0] p_g_ov_s_q, p_g_ov_c_q, p_g_pr_s_q, p_g_pr_c_q;
+	reg [15:0] p_b_ov_s_q, p_b_ov_c_q, p_b_pr_s_q, p_b_pr_c_q;
+	wire [15:0] r_ov_m0e = {5'd0, p_r_ov_m0}, r_ov_m1e = {2'd0, p_r_ov_m1, 3'd0}, r_ov_m2e = {p_r_ov_m2, 6'd0};
+	wire [15:0] r_pr_m0e = {5'd0, p_r_pr_m0}, r_pr_m1e = {2'd0, p_r_pr_m1, 3'd0}, r_pr_m2e = {p_r_pr_m2, 6'd0};
+	wire [15:0] g_ov_m0e = {5'd0, p_g_ov_m0}, g_ov_m1e = {2'd0, p_g_ov_m1, 3'd0}, g_ov_m2e = {p_g_ov_m2, 6'd0};
+	wire [15:0] g_pr_m0e = {5'd0, p_g_pr_m0}, g_pr_m1e = {2'd0, p_g_pr_m1, 3'd0}, g_pr_m2e = {p_g_pr_m2, 6'd0};
+	wire [15:0] b_ov_m0e = {5'd0, p_b_ov_m0}, b_ov_m1e = {2'd0, p_b_ov_m1, 3'd0}, b_ov_m2e = {p_b_ov_m2, 6'd0};
+	wire [15:0] b_pr_m0e = {5'd0, p_b_pr_m0}, b_pr_m1e = {2'd0, p_b_pr_m1, 3'd0}, b_pr_m2e = {p_b_pr_m2, 6'd0};
+	/* verilator lint_off UNUSEDSIGNAL */
+	wire [15:0] r_ov_cw = (r_ov_m0e & r_ov_m1e) | (r_ov_m0e & r_ov_m2e) | (r_ov_m1e & r_ov_m2e);
+	wire [15:0] r_pr_cw = (r_pr_m0e & r_pr_m1e) | (r_pr_m0e & r_pr_m2e) | (r_pr_m1e & r_pr_m2e);
+	wire [15:0] g_ov_cw = (g_ov_m0e & g_ov_m1e) | (g_ov_m0e & g_ov_m2e) | (g_ov_m1e & g_ov_m2e);
+	wire [15:0] g_pr_cw = (g_pr_m0e & g_pr_m1e) | (g_pr_m0e & g_pr_m2e) | (g_pr_m1e & g_pr_m2e);
+	wire [15:0] b_ov_cw = (b_ov_m0e & b_ov_m1e) | (b_ov_m0e & b_ov_m2e) | (b_ov_m1e & b_ov_m2e);
+	wire [15:0] b_pr_cw = (b_pr_m0e & b_pr_m1e) | (b_pr_m0e & b_pr_m2e) | (b_pr_m1e & b_pr_m2e);
+	wire unused_mul_p = &{1'b0, p_r_ov, p_r_prim, p_g_ov, p_g_prim, p_b_ov, p_b_prim};
+	/* verilator lint_on UNUSEDSIGNAL */
 	reg [23:0] sel_ov_rgb_q1, prim_rgb_q1, sel_ov_rgb_q2, prim_rgb_q2, sel_ov_rgb_q3, prim_rgb_q3;
 	reg [7:0] alpha_q1, alpha_q2, alpha_q3;
 	reg active_overlay_q1, active_overlay_q2, active_overlay_q3;
 	reg prim_v_q1, prim_v_q2, prim_v_q3;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			p_r_ov_q <= 16'd0; p_r_prim_q <= 16'd0;
-			p_g_ov_q <= 16'd0; p_g_prim_q <= 16'd0;
-			p_b_ov_q <= 16'd0; p_b_prim_q <= 16'd0;
+			p_r_ov_s_q <= 16'd0; p_r_ov_c_q <= 16'd0; p_r_pr_s_q <= 16'd0; p_r_pr_c_q <= 16'd0;
+			p_g_ov_s_q <= 16'd0; p_g_ov_c_q <= 16'd0; p_g_pr_s_q <= 16'd0; p_g_pr_c_q <= 16'd0;
+			p_b_ov_s_q <= 16'd0; p_b_ov_c_q <= 16'd0; p_b_pr_s_q <= 16'd0; p_b_pr_c_q <= 16'd0;
 			active_overlay_q1 <= 1'b0; active_overlay_q2 <= 1'b0; active_overlay_q3 <= 1'b0;
 			prim_v_q1 <= 1'b0; prim_v_q2 <= 1'b0; prim_v_q3 <= 1'b0;
 		end else begin
-			p_r_ov_q <= p_r_ov; p_r_prim_q <= p_r_prim;
-			p_g_ov_q <= p_g_ov; p_g_prim_q <= p_g_prim;
-			p_b_ov_q <= p_b_ov; p_b_prim_q <= p_b_prim;
+			p_r_ov_s_q <= r_ov_m0e ^ r_ov_m1e ^ r_ov_m2e; p_r_ov_c_q <= {r_ov_cw[14:0], 1'b0};
+			p_r_pr_s_q <= r_pr_m0e ^ r_pr_m1e ^ r_pr_m2e; p_r_pr_c_q <= {r_pr_cw[14:0], 1'b0};
+			p_g_ov_s_q <= g_ov_m0e ^ g_ov_m1e ^ g_ov_m2e; p_g_ov_c_q <= {g_ov_cw[14:0], 1'b0};
+			p_g_pr_s_q <= g_pr_m0e ^ g_pr_m1e ^ g_pr_m2e; p_g_pr_c_q <= {g_pr_cw[14:0], 1'b0};
+			p_b_ov_s_q <= b_ov_m0e ^ b_ov_m1e ^ b_ov_m2e; p_b_ov_c_q <= {b_ov_cw[14:0], 1'b0};
+			p_b_pr_s_q <= b_pr_m0e ^ b_pr_m1e ^ b_pr_m2e; p_b_pr_c_q <= {b_pr_cw[14:0], 1'b0};
 			active_overlay_q1 <= b_active_overlay;
 			active_overlay_q2 <= active_overlay_q1;
 			active_overlay_q3 <= active_overlay_q2;
@@ -536,9 +628,6 @@ module atg_dc_plane2 #(
 		prim_rgb_q1   <= b_prim_rgb;   prim_rgb_q2   <= prim_rgb_q1;   prim_rgb_q3   <= prim_rgb_q2;
 		alpha_q1      <= b_alpha;      alpha_q2      <= alpha_q1;      alpha_q3      <= alpha_q2;
 	end
-	wire [15:0] d_r_ov = p_r_ov_q, d_r_prim = p_r_prim_q;
-	wire [15:0] d_g_ov = p_g_ov_q, d_g_prim = p_g_prim_q;
-	wire [15:0] d_b_ov = p_b_ov_q, d_b_prim = p_b_prim_q;
 	wire [23:0] d_sel_ov_rgb = sel_ov_rgb_q3, d_prim_rgb = prim_rgb_q3;
 	wire [7:0]  d_alpha = alpha_q3;
 	wire d_active_overlay = active_overlay_q3;
@@ -552,26 +641,44 @@ module atg_dc_plane2 #(
 `endif
 
 `ifdef SYNTH_ASIC
-	/* Stage 12: Blend CSA; Stages 13-14: split 8+8 addition; Stage 15: out_rgb mux */
+	/* Stage 12: Blend 5:2 CSA (ov_s+ov_c + pr_s+pr_c + 128); Stages 13-14: split 8+8 addition */
 	/* verilator lint_off UNUSEDSIGNAL */
-	wire [16:0] csa_r_c_w = ({1'b0, d_r_ov} & {1'b0, d_r_prim}) | ({1'b0, d_r_ov} & 17'd128) | ({1'b0, d_r_prim} & 17'd128);
-	wire [16:0] csa_g_c_w = ({1'b0, d_g_ov} & {1'b0, d_g_prim}) | ({1'b0, d_g_ov} & 17'd128) | ({1'b0, d_g_prim} & 17'd128);
-	wire [16:0] csa_b_c_w = ({1'b0, d_b_ov} & {1'b0, d_b_prim}) | ({1'b0, d_b_ov} & 17'd128) | ({1'b0, d_b_prim} & 17'd128);
-	wire [16:0] csa_r_s_w = {1'b0, d_r_ov} ^ {1'b0, d_r_prim} ^ 17'd128;
-	wire [16:0] csa_g_s_w = {1'b0, d_g_ov} ^ {1'b0, d_g_prim} ^ 17'd128;
-	wire [16:0] csa_b_s_w = {1'b0, d_b_ov} ^ {1'b0, d_b_prim} ^ 17'd128;
+	wire [16:0] r_a1_s = {1'b0, p_r_ov_s_q} ^ {1'b0, p_r_ov_c_q} ^ {1'b0, p_r_pr_s_q};
+	wire [16:0] r_a1_c = ({1'b0, p_r_ov_s_q} & {1'b0, p_r_ov_c_q}) | ({1'b0, p_r_ov_s_q} & {1'b0, p_r_pr_s_q}) | ({1'b0, p_r_ov_c_q} & {1'b0, p_r_pr_s_q});
+	wire [16:0] r_a2_s = r_a1_s ^ {r_a1_c[15:0], 1'b0} ^ {1'b0, p_r_pr_c_q};
+	wire [16:0] r_a2_c = (r_a1_s & {r_a1_c[15:0], 1'b0}) | (r_a1_s & {1'b0, p_r_pr_c_q}) | ({r_a1_c[15:0], 1'b0} & {1'b0, p_r_pr_c_q});
+	wire [16:0] csa_r_s_w = r_a2_s ^ {r_a2_c[15:0], 1'b0} ^ 17'd128;
+	wire [16:0] csa_r_c_w = (r_a2_s & {r_a2_c[15:0], 1'b0}) | (r_a2_s & 17'd128) | ({r_a2_c[15:0], 1'b0} & 17'd128);
+
+	wire [16:0] g_a1_s = {1'b0, p_g_ov_s_q} ^ {1'b0, p_g_ov_c_q} ^ {1'b0, p_g_pr_s_q};
+	wire [16:0] g_a1_c = ({1'b0, p_g_ov_s_q} & {1'b0, p_g_ov_c_q}) | ({1'b0, p_g_ov_s_q} & {1'b0, p_g_pr_s_q}) | ({1'b0, p_g_ov_c_q} & {1'b0, p_g_pr_s_q});
+	wire [16:0] g_a2_s = g_a1_s ^ {g_a1_c[15:0], 1'b0} ^ {1'b0, p_g_pr_c_q};
+	wire [16:0] g_a2_c = (g_a1_s & {g_a1_c[15:0], 1'b0}) | (g_a1_s & {1'b0, p_g_pr_c_q}) | ({g_a1_c[15:0], 1'b0} & {1'b0, p_g_pr_c_q});
+	wire [16:0] csa_g_s_w = g_a2_s ^ {g_a2_c[15:0], 1'b0} ^ 17'd128;
+	wire [16:0] csa_g_c_w = (g_a2_s & {g_a2_c[15:0], 1'b0}) | (g_a2_s & 17'd128) | ({g_a2_c[15:0], 1'b0} & 17'd128);
+
+	wire [16:0] b_a1_s = {1'b0, p_b_ov_s_q} ^ {1'b0, p_b_ov_c_q} ^ {1'b0, p_b_pr_s_q};
+	wire [16:0] b_a1_c = ({1'b0, p_b_ov_s_q} & {1'b0, p_b_ov_c_q}) | ({1'b0, p_b_ov_s_q} & {1'b0, p_b_pr_s_q}) | ({1'b0, p_b_ov_c_q} & {1'b0, p_b_pr_s_q});
+	wire [16:0] b_a2_s = b_a1_s ^ {b_a1_c[15:0], 1'b0} ^ {1'b0, p_b_pr_c_q};
+	wire [16:0] b_a2_c = (b_a1_s & {b_a1_c[15:0], 1'b0}) | (b_a1_s & {1'b0, p_b_pr_c_q}) | ({b_a1_c[15:0], 1'b0} & {1'b0, p_b_pr_c_q});
+	wire [16:0] csa_b_s_w = b_a2_s ^ {b_a2_c[15:0], 1'b0} ^ 17'd128;
+	wire [16:0] csa_b_c_w = (b_a2_s & {b_a2_c[15:0], 1'b0}) | (b_a2_s & 17'd128) | ({b_a2_c[15:0], 1'b0} & 17'd128);
 
 	reg [15:0] csa_r_s_s12, csa_r_c_s12, csa_g_s_s12, csa_g_c_s12, csa_b_s_s12, csa_b_c_s12;
 	reg [23:0] s12_sel_ov_rgb, s12_prim_rgb, s13_sel_ov_rgb, s13_prim_rgb, s14_sel_ov_rgb, s14_prim_rgb;
-	reg [7:0]  s12_alpha, s13_alpha, s14_alpha;
-	reg s12_active_overlay, s13_active_overlay, s14_active_overlay;
+	reg [7:0]  s12_alpha, s13_alpha;
+	(* keep = "true" *) reg [7:0] s14_alpha_r, s14_alpha_g, s14_alpha_b;
+	reg s12_active_overlay, s13_active_overlay;
+	(* keep = "true" *) reg s14_act_r, s14_act_g, s14_act_b;
 	reg s12_prim_v, s13_prim_v, s14_prim_v;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			s12_active_overlay <= 1'b0; s13_active_overlay <= 1'b0; s14_active_overlay <= 1'b0;
+			s12_active_overlay <= 1'b0; s13_active_overlay <= 1'b0;
+			s14_act_r <= 1'b0; s14_act_g <= 1'b0; s14_act_b <= 1'b0;
 			s12_prim_v <= 1'b0; s13_prim_v <= 1'b0; s14_prim_v <= 1'b0;
 		end else begin
-			s12_active_overlay <= d_active_overlay; s13_active_overlay <= s12_active_overlay; s14_active_overlay <= s13_active_overlay;
+			s12_active_overlay <= d_active_overlay; s13_active_overlay <= s12_active_overlay;
+			s14_act_r <= s13_active_overlay; s14_act_g <= s13_active_overlay; s14_act_b <= s13_active_overlay;
 			s12_prim_v <= prim_v_q3; s13_prim_v <= s12_prim_v; s14_prim_v <= s13_prim_v;
 		end
 	end
@@ -581,7 +688,8 @@ module atg_dc_plane2 #(
 		csa_b_s_s12 <= csa_b_s_w[15:0]; csa_b_c_s12 <= {csa_b_c_w[14:0], 1'b0};
 		s12_sel_ov_rgb <= d_sel_ov_rgb; s13_sel_ov_rgb <= s12_sel_ov_rgb; s14_sel_ov_rgb <= s13_sel_ov_rgb;
 		s12_prim_rgb   <= d_prim_rgb;   s13_prim_rgb   <= s12_prim_rgb;   s14_prim_rgb   <= s13_prim_rgb;
-		s12_alpha      <= d_alpha;      s13_alpha      <= s12_alpha;      s14_alpha      <= s13_alpha;
+		s12_alpha      <= d_alpha;      s13_alpha      <= s12_alpha;
+		s14_alpha_r    <= s13_alpha;    s14_alpha_g    <= s13_alpha;    s14_alpha_b    <= s13_alpha;
 	end
 
 	wire [7:0] tot_r_lo_un, tot_g_lo_un, tot_b_lo_un;
@@ -612,9 +720,9 @@ module atg_dc_plane2 #(
 		sum_b_top_q <= sum_b_hi_w;
 	end
 
-	wire [7:0] r_blend = (s14_alpha == 8'hFF) ? s14_sel_ov_rgb[23:16] : ((s14_alpha == 8'h00) ? s14_prim_rgb[23:16] : sum_r_top_q);
-	wire [7:0] g_blend = (s14_alpha == 8'hFF) ? s14_sel_ov_rgb[15:8]  : ((s14_alpha == 8'h00) ? s14_prim_rgb[15:8]  : sum_g_top_q);
-	wire [7:0] b_blend = (s14_alpha == 8'hFF) ? s14_sel_ov_rgb[7:0]   : ((s14_alpha == 8'h00) ? s14_prim_rgb[7:0]   : sum_b_top_q);
+	wire [7:0] r_blend = (s14_alpha_r == 8'hFF) ? s14_sel_ov_rgb[23:16] : ((s14_alpha_r == 8'h00) ? s14_prim_rgb[23:16] : sum_r_top_q);
+	wire [7:0] g_blend = (s14_alpha_g == 8'hFF) ? s14_sel_ov_rgb[15:8]  : ((s14_alpha_g == 8'h00) ? s14_prim_rgb[15:8]  : sum_g_top_q);
+	wire [7:0] b_blend = (s14_alpha_b == 8'hFF) ? s14_sel_ov_rgb[7:0]   : ((s14_alpha_b == 8'h00) ? s14_prim_rgb[7:0]   : sum_b_top_q);
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -622,10 +730,9 @@ module atg_dc_plane2 #(
 			out_valid <= 1'b0;
 		end else begin
 			out_valid <= s14_prim_v;
-			if (!s14_active_overlay)
-				out_rgb <= s14_prim_rgb;
-			else
-				out_rgb <= {r_blend, g_blend, b_blend};
+			out_rgb[23:16] <= s14_act_r ? r_blend : s14_prim_rgb[23:16];
+			out_rgb[15:8]  <= s14_act_g ? g_blend : s14_prim_rgb[15:8];
+			out_rgb[7:0]   <= s14_act_b ? b_blend : s14_prim_rgb[7:0];
 		end
 	end
 `else

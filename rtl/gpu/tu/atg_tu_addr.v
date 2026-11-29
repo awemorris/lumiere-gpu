@@ -122,9 +122,9 @@ module atg_tu_addr #(
 
 	wire rst_inv = !rst_n;
 
-	(* max_fanout = 12 *) reg [50:0] st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_is_idle_crd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_is_idle_wd1;
+	(* keep = "true", dont_touch = "true" *) reg [50:0] st;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] st_is_idle_crd;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] st_is_idle_wd1;
 	(* max_fanout = 12 *) reg [3:0] pas;	/* {column, row, level, slice} */
 	(* max_fanout = 12 *) reg [7:0] opr;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_op_texb, r_op_texl, r_gather_ctl, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
@@ -140,6 +140,7 @@ module atg_tu_addr #(
 	reg       r_cnt_zero;
 	reg [2:0] r_jnext;
 	reg [1:0] r_jlane;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r_jlane_mux [0:11];
 	(* max_fanout = 12 *) reg [4:0] slot;
 	(* max_fanout = 12 *) reg [4:0] samp_slot;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] slot_bram0, slot_bram1;
@@ -392,23 +393,23 @@ module atg_tu_addr #(
 	wire jfix = job == 3'd1 || job == 3'd2;
 	wire [2:0] jnext = job == 3'd0 && !cb_lod ? 3'd3 : job == 3'd2 && !cb_lane ? 3'd6 : job1;
 
-	wire [1:0] jlane_xl = jlane;
-	wire [1:0] jlane_xh = jlane;
-	wire [1:0] jlane_yl = jlane;
-	wire [1:0] jlane_yh = jlane;
-	wire [1:0] jlane_zl = jlane;
-	wire [1:0] jlane_zh = jlane;
 	wire [31:0] jcrd_x = {
-		jlane_xh[1] ? (jlane_xh[0] ? r_foot_x[3][31:16] : r_foot_x[2][31:16]) : (jlane_xh[0] ? r_foot_x[1][31:16] : r_foot_x[0][31:16]),
-		jlane_xl[1] ? (jlane_xl[0] ? r_foot_x[3][15:0]  : r_foot_x[2][15:0])  : (jlane_xl[0] ? r_foot_x[1][15:0]  : r_foot_x[0][15:0])
+		r_jlane_mux[1][1] ? (r_jlane_mux[1][0] ? r_foot_x[3][31:24] : r_foot_x[2][31:24]) : (r_jlane_mux[1][0] ? r_foot_x[1][31:24] : r_foot_x[0][31:24]),
+		r_jlane_mux[0][1] ? (r_jlane_mux[0][0] ? r_foot_x[3][23:16] : r_foot_x[2][23:16]) : (r_jlane_mux[0][0] ? r_foot_x[1][23:16] : r_foot_x[0][23:16]),
+		r_jlane_mux[3][1] ? (r_jlane_mux[3][0] ? r_foot_x[3][15:8]  : r_foot_x[2][15:8])  : (r_jlane_mux[3][0] ? r_foot_x[1][15:8]  : r_foot_x[0][15:8]),
+		r_jlane_mux[2][1] ? (r_jlane_mux[2][0] ? r_foot_x[3][7:0]   : r_foot_x[2][7:0])   : (r_jlane_mux[2][0] ? r_foot_x[1][7:0]   : r_foot_x[0][7:0])
 	};
 	wire [31:0] jcrd_y = {
-		jlane_yh[1] ? (jlane_yh[0] ? r_foot_y[3][31:16] : r_foot_y[2][31:16]) : (jlane_yh[0] ? r_foot_y[1][31:16] : r_foot_y[0][31:16]),
-		jlane_yl[1] ? (jlane_yl[0] ? r_foot_y[3][15:0]  : r_foot_y[2][15:0])  : (jlane_yl[0] ? r_foot_y[1][15:0]  : r_foot_y[0][15:0])
+		r_jlane_mux[5][1] ? (r_jlane_mux[5][0] ? r_foot_y[3][31:24] : r_foot_y[2][31:24]) : (r_jlane_mux[5][0] ? r_foot_y[1][31:24] : r_foot_y[0][31:24]),
+		r_jlane_mux[4][1] ? (r_jlane_mux[4][0] ? r_foot_y[3][23:16] : r_foot_y[2][23:16]) : (r_jlane_mux[4][0] ? r_foot_y[1][23:16] : r_foot_y[0][23:16]),
+		r_jlane_mux[7][1] ? (r_jlane_mux[7][0] ? r_foot_y[3][15:8]  : r_foot_y[2][15:8])  : (r_jlane_mux[7][0] ? r_foot_y[1][15:8]  : r_foot_y[0][15:8]),
+		r_jlane_mux[6][1] ? (r_jlane_mux[6][0] ? r_foot_y[3][7:0]   : r_foot_y[2][7:0])   : (r_jlane_mux[6][0] ? r_foot_y[1][7:0]   : r_foot_y[0][7:0])
 	};
 	wire [31:0] jcrd_z = {
-		jlane_zh[1] ? (jlane_zh[0] ? r_foot_z[3][31:16] : r_foot_z[2][31:16]) : (jlane_zh[0] ? r_foot_z[1][31:16] : r_foot_z[0][31:16]),
-		jlane_zl[1] ? (jlane_zl[0] ? r_foot_z[3][15:0]  : r_foot_z[2][15:0])  : (jlane_zl[0] ? r_foot_z[1][15:0]  : r_foot_z[0][15:0])
+		r_jlane_mux[9][1]  ? (r_jlane_mux[9][0]  ? r_foot_z[3][31:24] : r_foot_z[2][31:24]) : (r_jlane_mux[9][0]  ? r_foot_z[1][31:24] : r_foot_z[0][31:24]),
+		r_jlane_mux[8][1]  ? (r_jlane_mux[8][0]  ? r_foot_z[3][23:16] : r_foot_z[2][23:16]) : (r_jlane_mux[8][0]  ? r_foot_z[1][23:16] : r_foot_z[0][23:16]),
+		r_jlane_mux[11][1] ? (r_jlane_mux[11][0] ? r_foot_z[3][15:8]  : r_foot_z[2][15:8])  : (r_jlane_mux[11][0] ? r_foot_z[1][15:8]  : r_foot_z[0][15:8]),
+		r_jlane_mux[10][1] ? (r_jlane_mux[10][0] ? r_foot_z[3][7:0]   : r_foot_z[2][7:0])   : (r_jlane_mux[10][0] ? r_foot_z[1][7:0]   : r_foot_z[0][7:0])
 	};
 	wire c_bsy;
 	wire [2:0] c_face;
@@ -702,7 +703,12 @@ module atg_tu_addr #(
 			                  lay_texf_cube ? (r_sfl_gt5[gl]    ? 16'd5      : sfl[15:0]) :
 			                  lay_norm_arr  ? lyr : 16'd0;
 			assign lay_w[gl] = lay;
-			am_mul #(.AW(32), .BW(16), .LAT(2)) u_lstr (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl]), .p(lstr_l[gl]));
+			wire [39:0] lstr_lo_w, lstr_hi_w;
+			wire        lstr_sum_co_u;
+			am_mul #(.AW(32), .BW(8), .LAT(2)) u_lstr_lo (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][7:0]),  .p(lstr_lo_w));
+			am_mul #(.AW(32), .BW(8), .LAT(2)) u_lstr_hi (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][15:8]), .p(lstr_hi_w));
+			am_add #(.W(32)) u_lstr_sum (.a(lstr_lo_w[31:0]), .b({lstr_hi_w[23:0], 8'd0}), .ci(1'b0), .s(lstr_l[gl][31:0]), .co(lstr_sum_co_u));
+			assign lstr_l[gl][47:32] = {15'd0, lstr_sum_co_u & |{lstr_lo_w[39:32], lstr_hi_w[39:24]}};
 			am_add #(.W(32)) u_lb1 (.a(r_base), .b(r_lstr[gl]), .ci(1'b0), .s(lb1_w), .co(lb1_co_unused[gl]));
 		end else begin : g_no_lyr_str
 			assign cnt1 = 16'd0;
@@ -806,12 +812,12 @@ module atg_tu_addr #(
 	(* dont_touch = "true" *) wire [1:0]  la2d_en = {2{st[LA2C2]}};
 	(* dont_touch = "true" *) wire [3:0]  lb3_en = {4{st[LB2F]}};
 	(* dont_touch = "true" *) wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [32:0] wdesc1_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [52:0] wdesc2_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] lb3_ce_a;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  lb3_ce_wts;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  lb3_ce_val;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        lb3_ce_bord;
+	(* keep = "true", dont_touch = "true" *) reg [32:0] wdesc1_ce;
+	(* keep = "true", dont_touch = "true" *) reg [52:0] wdesc2_ce;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] lb3_ce_a;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  lb3_ce_wts;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  lb3_ce_val;
+	(* keep = "true", dont_touch = "true" *) reg        lb3_ce_bord;
 	genvar gs;
 	generate
 	for (gs = 0; gs < 8; gs = gs + 1) begin : g_ce_grp
@@ -828,10 +834,10 @@ module atg_tu_addr #(
 	end
 	endgenerate
 
-	/* Fanout-decoupled state enables (<= 16 FFs per enable flip-flop) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] ld_desc_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] dec_desc_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] dec_desc2_ce;
+	/* Fanout-decoupled registered state enables (<= 16 FFs per enable flip-flop, dont_touch) */
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ld_desc_ce;
+	(* keep = "true", dont_touch = "true" *) reg [28:0] dec_desc_ce;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] dec_desc2_ce;
 
 	(* dont_touch = "true" *) wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
 	(* dont_touch = "true" *) wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
@@ -841,32 +847,30 @@ module atg_tu_addr #(
 	(* dont_touch = "true" *) wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
 	(* dont_touch = "true" *) wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
 
-	(* dont_touch = "true" *) wire [4:0]  la0_ce    = {5{st[LA0]}};
+	(* keep = "true", dont_touch = "true" *) reg [4:0]  la0_ce;
 	(* dont_touch = "true" *) wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
-	(* dont_touch = "true" *) wire [7:0]  la0bf_ce  = {8{st[LA0BF]}};
-	(* dont_touch = "true" *) wire [7:0]  la0bg_ce  = {8{st[LA0BG]}};
-	(* dont_touch = "true" *) wire [5:0]  la0bh_ce  = {6{st[LA0BH]}};
-	(* dont_touch = "true" *) wire [1:0]  la0bi_ce  = {2{st[LA0BI]}};
-	(* dont_touch = "true" *) wire [1:0]  la0bj_ce  = {2{st[LA0BJ]}};
-	(* dont_touch = "true" *) wire        la0bk_ce  = st[LA0BK];
-	(* dont_touch = "true" *) wire [7:0]  la0c_ce   = {8{st[LA0C]}};
-	(* dont_touch = "true" *) wire [1:0]  la0c2_g   = {2{st[LA0C2]}};
-	(* dont_touch = "true" *) wire [11:0] la0c2_ce  = {{6{la0c2_g[1]}}, {6{la0c2_g[0]}}};
-	(* dont_touch = "true" *) wire [7:0]  la0d_ce   = {8{st[LA0D]}};
-	(* dont_touch = "true" *) wire [1:0]  la0e_g    = {2{st[LA0E]}};
-	(* dont_touch = "true" *) wire [11:0] la0e_ce   = {{6{la0e_g[1]}}, {6{la0e_g[0]}}};
-	(* dont_touch = "true" *) wire [7:0]  la0e2_ce  = {8{st[LA0E2]}};
-	(* dont_touch = "true" *) wire        la0f_ce   = st[LA0F];
-	(* dont_touch = "true" *) wire [7:0]  la0g_ce   = {8{st[LA0G]}};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  la0b_hi_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] la0bb_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] la0bc_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] la1a_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] la1_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0bf_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0bg_ce;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  la0bh_ce;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  la0bi_ce;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  la0bj_ce;
+	(* keep = "true", dont_touch = "true" *) reg        la0bk_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0c_ce;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] la0c2_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0d_ce;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] la0e_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0e2_ce;
+	(* keep = "true", dont_touch = "true" *) reg        la0f_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0g_ce;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0b_hi_ce;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] la0bb_ce;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] la0bc_ce;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] la1a_ce;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] la1_ce;
 	(* dont_touch = "true" *) wire [1:0]  la1ba_g   = {2{st[LA1BA]}};
 	(* dont_touch = "true" *) wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [17:0] la1b_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] la2d_ce;
+	(* keep = "true", dont_touch = "true" *) reg [17:0] la1b_ce;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] la2d_ce;
 
 	integer k, si;
 	always @(posedge clk or posedge rst_inv) begin
@@ -889,6 +893,8 @@ module atg_tu_addr #(
 			r_cnt_zero <= 1'b0;
 			r_jnext <= 3'd0;
 			r_jlane <= 2'd0;
+			for (k = 0; k < 12; k = k + 1)
+				r_jlane_mux[k] <= 2'd0;
 			r_tfmt <= 21'd0;
 			slot <= 5'd0;
 			slot_bram0 <= 5'd0;
@@ -914,6 +920,20 @@ module atg_tu_addr #(
 			ld_desc_ce   <= 16'd0;
 			dec_desc_ce  <= 29'd0;
 			dec_desc2_ce <= 16'd0;
+			la0_ce       <= 5'd0;
+			la0bf_ce     <= 8'd0;
+			la0bg_ce     <= 8'd0;
+			la0bh_ce     <= 6'd0;
+			la0bi_ce     <= 2'd0;
+			la0bj_ce     <= 2'd0;
+			la0bk_ce     <= 1'b0;
+			la0c_ce      <= 8'd0;
+			la0c2_ce     <= 12'd0;
+			la0d_ce      <= 8'd0;
+			la0e_ce      <= 12'd0;
+			la0e2_ce     <= 8'd0;
+			la0f_ce      <= 1'b0;
+			la0g_ce      <= 8'd0;
 			la0b_hi_ce   <= 8'd0;
 			la0bb_ce     <= 16'd0;
 			la0bc_ce     <= 12'd0;
@@ -1021,6 +1041,20 @@ module atg_tu_addr #(
 			ld_desc_ce   <= {{8{ld_desc_en[1]}}, {8{ld_desc_en[0]}}};
 			dec_desc_ce  <= {{15{dec_desc_en[1]}}, {14{dec_desc_en[0]}}};
 			dec_desc2_ce <= {16{st[DECODE_DESC]}};
+			la0_ce       <= {5{(st[DECODE_DESC2] && !(n_lod || n_lane)) || (st[CWAIT] && cwait_rdy[3] && (r_jnext == 3'd6))}};
+			la0bf_ce     <= {8{st[LA0BE]}};
+			la0bg_ce     <= {8{st[LA0BF]}};
+			la0bh_ce     <= {6{st[LA0BH2]}};
+			la0bi_ce     <= {2{st[LA0BH]}};
+			la0bj_ce     <= {2{st[LA0BI]}};
+			la0bk_ce     <= st[LA0BJ];
+			la0c_ce      <= {8{st[LA0BK]}};
+			la0c2_ce     <= {12{st[LA0C]}};
+			la0d_ce      <= {8{(st[LA0BG] && !r_op_texb) || st[LA0C2]}};
+			la0e_ce      <= {12{st[LA0D]}};
+			la0e2_ce     <= {8{st[LA0E]}};
+			la0f_ce      <= st[LA0E2];
+			la0g_ce      <= {8{st[LA0F]}};
 			la0b_hi_ce   <= {8{st[LA0]}};
 			la0bb_ce     <= {16{st[LA0B]}};
 			la0bc_ce     <= {{6{la0bc_en[1]}}, {6{la0bc_en[0]}}};
@@ -1100,9 +1134,14 @@ module atg_tu_addr #(
 				depf <= 1'b0;
 				mipf <= 1'b0;
 				job  <= 3'd0;
+				for (k = 0; k < 12; k = k + 1)
+					r_jlane_mux[k] <= 2'd0;
 			end else begin
-				if (st[CWAIT] && cwait_rdy[3])
+				if (st[CWAIT] && cwait_rdy[3]) begin
 					job <= r_jnext;
+					for (k = 0; k < 12; k = k + 1)
+						r_jlane_mux[k] <= (r_jnext[2] || r_jnext == 3'd3) ? (r_jnext[1:0] ^ 2'b10) : r_jnext[1:0];
+				end
 				if (st[LB3]) begin
 					linq <= (r_lin[0] && ta_mask[0]) || (r_lin[1] && ta_mask[1]) ||
 					        (r_lin[2] && ta_mask[2]) || (r_lin[3] && ta_mask[3]);

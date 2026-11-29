@@ -92,6 +92,23 @@ module atg_dc_mode #(
 			assign ridx_h[grm] = d_ridx[grm];
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	reg [5:0] ridx_b0_q, ridx_b1_q, ridx_b2_q, ridx_b3_q;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			ridx_b0_q <= 6'd0;
+			ridx_b1_q <= 6'd0;
+			ridx_b2_q <= 6'd0;
+			ridx_b3_q <= 6'd0;
+		end else begin
+			ridx_b0_q <= d_ridx;
+			ridx_b1_q <= d_ridx;
+			ridx_b2_q <= d_ridx;
+			ridx_b3_q <= d_ridx;
+		end
+	end
+	wire [5:0] ridx_l = ridx_b0_q;
+	wire [5:0] ridx_h = ridx_b2_q;
 `else
 	wire [5:0] ridx_l = d_ridx;
 	wire [5:0] ridx_h = d_ridx;
@@ -120,6 +137,11 @@ module atg_dc_mode #(
 	wire w_pos_lo, w_pos_hi;
 	assign w_pos_lo = w_pos;
 	assign w_pos_hi = w_pos;
+`elsif SYNTH_ASIC
+	wire w_pos_b0 = w_pos && (|d_wmask[7:0]);
+	wire w_pos_b1 = w_pos && (|d_wmask[15:8]);
+	wire w_pos_b2 = w_pos && (|d_wmask[23:16]);
+	wire w_pos_b3 = w_pos && (|d_wmask[31:24]);
 `else
 	wire w_pos_lo = w_pos;
 	wire w_pos_hi = w_pos;
@@ -146,6 +168,29 @@ module atg_dc_mode #(
 		end
 	end
 
+`ifdef SYNTH_ASIC
+	always @(posedge clk or posedge mode_rst_lo) begin
+		if (mode_rst_lo) begin
+			r_pos_lo <= 16'd0;
+		end else begin
+			if (w_pos_b0)
+				r_pos_lo[7:0]  <= (r_pos_lo[7:0]  & ~d_wmask[7:0])  | wbits[7:0];
+			if (w_pos_b1)
+				r_pos_lo[15:8] <= (r_pos_lo[15:8] & ~d_wmask[15:8]) | wbits[15:8];
+		end
+	end
+
+	always @(posedge clk or posedge mode_rst_hi) begin
+		if (mode_rst_hi) begin
+			r_pos_hi <= 16'd0;
+		end else begin
+			if (w_pos_b2)
+				r_pos_hi[7:0]  <= (r_pos_hi[7:0]  & ~d_wmask[23:16]) | wbits[23:16];
+			if (w_pos_b3)
+				r_pos_hi[15:8] <= (r_pos_hi[15:8] & ~d_wmask[31:24]) | wbits[31:24];
+		end
+	end
+`else
 	always @(posedge clk or posedge mode_rst_lo) begin
 		if (mode_rst_lo)
 			r_pos_lo <= 16'd0;
@@ -159,6 +204,7 @@ module atg_dc_mode #(
 		else if (w_pos_hi)
 			r_pos_hi <= (r_pos_hi & ~d_wmask[31:16]) | wbits[31:16];
 	end
+`endif
 
 	/* The mode table: H0, H1, V0, V1, CLOCK (kHz), FLAGS. */
 	reg [31:0] m_h0, m_h1, m_v0, m_v1, m_clock, m_flags;
@@ -207,6 +253,71 @@ module atg_dc_mode #(
 	reg [15:0] d_rdata_lo, d_rdata_hi;
 	assign d_rdata = {d_rdata_hi, d_rdata_lo};
 
+`ifdef SYNTH_ASIC
+	wire [5:0] ridx_b0 = ridx_b0_q;
+	wire [5:0] ridx_b1 = ridx_b1_q;
+	wire [5:0] ridx_b2 = ridx_b2_q;
+	wire [5:0] ridx_b3 = ridx_b3_q;
+
+	always @(*) begin
+		case (ridx_b0)
+		I_CONNECTED: d_rdata_lo[7:0] = {7'd0, r_connected};
+		I_MODE_INDEX: d_rdata_lo[7:0] = {5'd0, r_mode};
+		GHCI_DC_MODE_H0[7:2]: d_rdata_lo[7:0] = m_h0[7:0];
+		GHCI_DC_MODE_H1[7:2]: d_rdata_lo[7:0] = m_h1[7:0];
+		GHCI_DC_MODE_V0[7:2]: d_rdata_lo[7:0] = m_v0[7:0];
+		GHCI_DC_MODE_V1[7:2]: d_rdata_lo[7:0] = m_v1[7:0];
+		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_lo[7:0] = m_clock[7:0];
+		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_lo[7:0] = m_flags[7:0];
+		I_CURSOR_BASE: d_rdata_lo[7:0] = cursor_base[7:0];
+		I_CURSOR_POS: d_rdata_lo[7:0] = r_pos_lo[7:0];
+		I_CURSOR_CTRL: d_rdata_lo[7:0] = {7'd0, r_show};
+		default: d_rdata_lo[7:0] = 8'd0;
+		endcase
+	end
+
+	always @(*) begin
+		case (ridx_b1)
+		GHCI_DC_MODE_H0[7:2]: d_rdata_lo[15:8] = m_h0[15:8];
+		GHCI_DC_MODE_H1[7:2]: d_rdata_lo[15:8] = m_h1[15:8];
+		GHCI_DC_MODE_V0[7:2]: d_rdata_lo[15:8] = m_v0[15:8];
+		GHCI_DC_MODE_V1[7:2]: d_rdata_lo[15:8] = m_v1[15:8];
+		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_lo[15:8] = m_clock[15:8];
+		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_lo[15:8] = m_flags[15:8];
+		I_CURSOR_BASE: d_rdata_lo[15:8] = cursor_base[15:8];
+		I_CURSOR_POS: d_rdata_lo[15:8] = r_pos_lo[15:8];
+		default: d_rdata_lo[15:8] = 8'd0;
+		endcase
+	end
+
+	always @(*) begin
+		case (ridx_b2)
+		GHCI_DC_MODE_H0[7:2]: d_rdata_hi[7:0] = m_h0[23:16];
+		GHCI_DC_MODE_H1[7:2]: d_rdata_hi[7:0] = m_h1[23:16];
+		GHCI_DC_MODE_V0[7:2]: d_rdata_hi[7:0] = m_v0[23:16];
+		GHCI_DC_MODE_V1[7:2]: d_rdata_hi[7:0] = m_v1[23:16];
+		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_hi[7:0] = m_clock[23:16];
+		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_hi[7:0] = m_flags[23:16];
+		I_CURSOR_BASE: d_rdata_hi[7:0] = cursor_base[23:16];
+		I_CURSOR_POS: d_rdata_hi[7:0] = r_pos_hi[7:0];
+		default: d_rdata_hi[7:0] = 8'd0;
+		endcase
+	end
+
+	always @(*) begin
+		case (ridx_b3)
+		GHCI_DC_MODE_H0[7:2]: d_rdata_hi[15:8] = m_h0[31:24];
+		GHCI_DC_MODE_H1[7:2]: d_rdata_hi[15:8] = m_h1[31:24];
+		GHCI_DC_MODE_V0[7:2]: d_rdata_hi[15:8] = m_v0[31:24];
+		GHCI_DC_MODE_V1[7:2]: d_rdata_hi[15:8] = m_v1[31:24];
+		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_hi[15:8] = m_clock[31:24];
+		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_hi[15:8] = m_flags[31:24];
+		I_CURSOR_BASE: d_rdata_hi[15:8] = cursor_base[31:24];
+		I_CURSOR_POS: d_rdata_hi[15:8] = r_pos_hi[15:8];
+		default: d_rdata_hi[15:8] = 8'd0;
+		endcase
+	end
+`else
 	always @(*) begin
 		case (ridx_l)
 		I_CONNECTED: d_rdata_lo = {15'd0, r_connected};
@@ -240,6 +351,7 @@ module atg_dc_mode #(
 		default: d_rdata_hi = 16'd0;
 		endcase
 	end
+`endif
 endmodule
 
 `default_nettype wire

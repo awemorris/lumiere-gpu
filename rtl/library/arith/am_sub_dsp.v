@@ -41,6 +41,8 @@ module am_sub_dsp #(
 	/* synthesis syn_resources = "dsp" */
 	wire [W:0] diff = {1'b0, a} - {1'b0, b} - {{W{1'b0}}, bi};
 	assign {bo, d} = diff;
+`elsif SYNTH_ASIC
+	am_sub #(.W(W)) u_sub_asic (.a(a), .b(b), .bi(bi), .d(d), .bo(bo));
 `else
 	assign {bo, d} = {1'b0, a} - {1'b0, b} - {{W{1'b0}}, bi};
 `endif

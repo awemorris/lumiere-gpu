@@ -148,19 +148,27 @@ module am_axi_gate #(
 	assign s_bvalid = w_open ? m_bvalid : w_bpend;
 	assign m_bready = w_open && s_bready;
 
-	/* The counts: +1 and -1 in one adder each. */
-	wire [CNT_W-1:0] w_cnt_n;
-	wire [CNT_W:0] w_lead_n;
-	wire w_cnt_co, w_lead_co;	/* the counts stay in range */
+	/* The counts: precompute +1/-1 in parallel with handshakes. */
+	wire [CNT_W-1:0] w_cnt_p1, w_cnt_m1;
+	wire [CNT_W:0]   w_lead_p1, w_lead_m1;
+	wire [1:0] w_cnt_co_u, w_lead_co_u;
 
-	am_add #(.W(CNT_W)) w_cnt_add (
-		.a(w_cnt), .b({{(CNT_W - 1){b_take && !aw_take}}, aw_take ^ b_take}), .ci(1'b0),
-		.s(w_cnt_n), .co(w_cnt_co)
+	am_add #(.W(CNT_W)) w_cnt_add_p (
+		.a(w_cnt), .b({{(CNT_W - 1){1'b0}}, 1'b1}), .ci(1'b0), .s(w_cnt_p1), .co(w_cnt_co_u[0])
 	);
-	am_add #(.W(CNT_W + 1)) w_lead_add (
-		.a(w_lead), .b({{CNT_W{aw_take && !w_first}}, aw_take ^ w_first}), .ci(1'b0),
-		.s(w_lead_n), .co(w_lead_co)
+	am_sub #(.W(CNT_W)) w_cnt_sub_m (
+		.a(w_cnt), .b({{(CNT_W - 1){1'b0}}, 1'b1}), .bi(1'b0), .d(w_cnt_m1), .bo(w_cnt_co_u[1])
 	);
+	am_add #(.W(CNT_W + 1)) w_lead_add_p (
+		.a(w_lead), .b({{CNT_W{1'b0}}, 1'b1}), .ci(1'b0), .s(w_lead_p1), .co(w_lead_co_u[0])
+	);
+	am_sub #(.W(CNT_W + 1)) w_lead_sub_m (
+		.a(w_lead), .b({{CNT_W{1'b0}}, 1'b1}), .bi(1'b0), .d(w_lead_m1), .bo(w_lead_co_u[1])
+	);
+	wire [CNT_W-1:0] w_cnt_n  = (aw_take ^ b_take)  ? (aw_take ? w_cnt_p1  : w_cnt_m1)  : w_cnt;
+	wire [CNT_W:0]   w_lead_n = (aw_take ^ w_first) ? (w_first ? w_lead_p1 : w_lead_m1) : w_lead;
+	wire w_cnt_co = w_cnt_co_u[0] ^ w_cnt_co_u[1];
+	wire w_lead_co = w_lead_co_u[0] ^ w_lead_co_u[1];
 
 	/* Nothing in flight, nothing offered, nothing begun: the mode may change. */
 	wire w_idle = w_cnt == {CNT_W{1'b0}} && w_lead == {(CNT_W + 1){1'b0}} && !w_mid &&
@@ -226,20 +234,57 @@ module am_axi_gate #(
 	assign s_arready = r_open ? ar_ok_open && m_arready : ar_ok_closed;
 
 	assign s_rid = r_open ? m_rid : r_id;
+`ifdef SYNTH_ASIC
+	localparam integer RD_SLW = 16;
+	localparam integer RD_NSL = (D_W + RD_SLW - 1) / RD_SLW;
+	localparam integer RD_HALF = RD_NSL / 2;
+	(* keep = "true", dont_touch = "true" *) reg [RD_NSL-1:0] r_open_sl;
+	(* keep = "true", dont_touch = "true" *) reg ar_hold_c;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			ar_hold_c <= 1'b0;
+		else
+			ar_hold_c <= m_arvalid && !m_arready;
+	end
+	wire r_open_we0 = (r_cnt == {CNT_W{1'b0}}) && !ar_take && !ar_hold;
+	wire r_open_we1 = (r_cnt == {CNT_W{1'b0}}) && !ar_take && !ar_hold_c;
+	genvar grd;
+	generate
+		for (grd = 0; grd < RD_NSL; grd = grd + 1) begin : g_rdata_sl
+			localparam integer LO = grd * RD_SLW;
+			localparam integer HI = ((grd + 1) * RD_SLW > D_W) ? (D_W - 1) : ((grd + 1) * RD_SLW - 1);
+			localparam integer SW = HI - LO + 1;
+			wire sl_we = (grd < RD_HALF) ? r_open_we0 : r_open_we1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					r_open_sl[grd] <= OPEN_AT_RESET;
+				else if (sl_we)
+					r_open_sl[grd] <= en;
+			end
+			assign s_rdata[LO +: SW] = r_open_sl[grd] ? m_rdata[LO +: SW] : {SW{1'b0}};
+		end
+	endgenerate
+`else
 	assign s_rdata = r_open ? m_rdata : {D_W{1'b0}};
+`endif
 	assign s_rresp = r_open ? m_rresp : 2'b00;
 	assign s_rlast = r_open ? m_rlast : r_last_here;
 	assign s_rvalid = r_open ? m_rvalid : r_busy;
 	assign m_rready = r_open && s_rready;
 
-	wire [CNT_W-1:0] r_cnt_n;
+	wire [CNT_W-1:0] r_cnt_p1, r_cnt_m1;
 	wire [7:0] r_beat_n;
-	wire r_cnt_co, r_beat_co;
+	wire [1:0] r_cnt_co_u;
+	wire r_beat_co;
 
-	am_add #(.W(CNT_W)) r_cnt_add (
-		.a(r_cnt), .b({{(CNT_W - 1){rl_take && !ar_take}}, ar_take ^ rl_take}), .ci(1'b0),
-		.s(r_cnt_n), .co(r_cnt_co)
+	am_add #(.W(CNT_W)) r_cnt_add_p (
+		.a(r_cnt), .b({{(CNT_W - 1){1'b0}}, 1'b1}), .ci(1'b0), .s(r_cnt_p1), .co(r_cnt_co_u[0])
 	);
+	am_sub #(.W(CNT_W)) r_cnt_sub_m (
+		.a(r_cnt), .b({{(CNT_W - 1){1'b0}}, 1'b1}), .bi(1'b0), .d(r_cnt_m1), .bo(r_cnt_co_u[1])
+	);
+	wire [CNT_W-1:0] r_cnt_n = (ar_take ^ rl_take) ? (ar_take ? r_cnt_p1 : r_cnt_m1) : r_cnt;
+	wire r_cnt_co = r_cnt_co_u[0] ^ r_cnt_co_u[1];
 	am_add #(.W(8)) r_beat_add (
 		.a(r_beat), .b(8'd1), .ci(1'b0), .s(r_beat_n), .co(r_beat_co)
 	);

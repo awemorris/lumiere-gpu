@@ -67,7 +67,8 @@ module atg_mc_prot #(
 	parameter PLB = 4,	/* PLB lines */
 	parameter PLB_W = 2,	/* clog2(PLB) */
 	parameter NGRANT = 8,
-	parameter GIDX_W = 3	/* clog2(NGRANT) */
+	parameter GIDX_W = 3,	/* clog2(NGRANT) */
+	parameter ROOT_KEEP = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -170,12 +171,16 @@ module atg_mc_prot #(
 	wire [GW:0] g1_w = lim_up[ADDR_W:12];
 
 	reg [GW-1:0] g0_r;
+	(* keep = "true", dont_touch = "true" *) reg [GW-1:0] g0_plb_r;
 	reg [GW:0] g1_r;
 	reg [ADDR_W-1:0] tbase_s1, tbase_r;
+	(* keep = "true", dont_touch = "true" *) reg [ADDR_W-1:0] tbase_w_r;
+	reg [LA_W:0] tbase_line_ceil_r;
 	reg tb_on_s1, tb_on_r;
 	reg [GW:0] g_diff_s2;
 	reg [ADDR_W:0] tbytes_s3;
 	reg [ADDR_W:0] tend_r;
+	reg [LA_W+1:0] tend_line_ceil_r;
 
 	/* The table's bytes: one per granule of [G0, G1), rounded up to 4 KiB. */
 	wire [GW:0] g_diff;
@@ -195,28 +200,48 @@ module atg_mc_prot #(
 	am_add #(.W(ADDR_W+1)) tend_add (
 		.a({1'b0, tbase_s1}), .b(tbytes_s3), .ci(1'b0), .s(tend), .co(tend_co)
 	);
+	wire [LA_W:0] tbase_line_ceil_w;
+	wire tbase_ceil_co;
+	am_add #(.W(LA_W+1)) tbase_ceil_add (
+		.a({1'b0, tbase_s1[ADDR_W-1:LINE_SHIFT]}), .b({(LA_W+1){1'b0}}),
+		.ci(|tbase_s1[LINE_SHIFT-1:0]), .s(tbase_line_ceil_w), .co(tbase_ceil_co)
+	);
+	wire [LA_W+1:0] tend_line_ceil_w;
+	wire tend_ceil_co;
+	am_add #(.W(LA_W+2)) tend_ceil_add (
+		.a({1'b0, tend[ADDR_W:LINE_SHIFT]}), .b({(LA_W+2){1'b0}}),
+		.ci(|tend[LINE_SHIFT-1:0]), .s(tend_line_ceil_w), .co(tend_ceil_co)
+	);
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			g0_r <= {GW{1'b0}};
+			g0_plb_r <= {GW{1'b0}};
 			g1_r <= {(GW+1){1'b0}};
 			tbase_s1 <= {ADDR_W{1'b0}};
 			tbase_r <= {ADDR_W{1'b0}};
+			tbase_w_r <= {ADDR_W{1'b0}};
+			tbase_line_ceil_r <= {(LA_W+1){1'b0}};
 			tb_on_s1 <= 1'b0;
 			tb_on_r <= 1'b0;
 			g_diff_s2 <= {(GW+1){1'b0}};
 			tbytes_s3 <= {(ADDR_W+1){1'b0}};
 			tend_r <= {(ADDR_W+1){1'b0}};
+			tend_line_ceil_r <= {(LA_W+2){1'b0}};
 		end else begin
 			g0_r <= g0_w;
+			g0_plb_r <= g0_w;
 			g1_r <= g1_w;
 			tbase_s1 <= tbase;
 			tbase_r <= tbase_s1;
+			tbase_w_r <= tbase_s1;
+			tbase_line_ceil_r <= tbase_line_ceil_w;
 			tb_on_s1 <= P && (tbase != {ADDR_W{1'b0}});
 			tb_on_r <= tb_on_s1;
 			g_diff_s2 <= g_diff;
 			tbytes_s3 <= tbytes;
 			tend_r <= tend;
+			tend_line_ceil_r <= tend_line_ceil_w;
 		end
 	end
 
@@ -226,29 +251,49 @@ module atg_mc_prot #(
 
 	localparam integer CMP_NC = (ADDR_W + 1 + 4) / 5;
 
-	/* A write into the table without tbl (with HAS_PROT and a table); chunked compare <= 8 cmos3. */
+	/* Balanced 3-level 4-bit nibble unsigned compare (<= 5 cmos3 for <= 33 bits). */
 	function cmp_lt_chunked;
 		input [ADDR_W:0] lhs;
 		input [ADDR_W:0] rhs;
+		reg [7:0] lt_c, eq_c;
+		reg [3:0] lt_2, eq_2;
+		reg [1:0] lt_4, eq_4;
+		reg       lt_lo, eq_lo, lt_msb;
 		integer ci, bi, ri;
-		reg [4:0] lc, rc;
-		reg res;
+		reg [3:0] lc, rc;
 		begin
-			res = 1'b0;
-			for (ci = 0; ci < CMP_NC; ci = ci + 1) begin
-				bi = ci * 5;
-				lc = 5'd0;
-				rc = 5'd0;
-				for (ri = 0; ri < 5; ri = ri + 1) begin
+			lt_c = 8'd0;
+			eq_c = 8'hFF;
+			for (ci = 0; ci < 8; ci = ci + 1) begin
+				bi = ci * 4;
+				lc = 4'd0;
+				rc = 4'd0;
+				for (ri = 0; ri < 4; ri = ri + 1) begin
 					if ((bi + ri) <= ADDR_W) begin
 						lc[ri] = lhs[bi + ri];
 						rc[ri] = rhs[bi + ri];
 					end
 				end
-				if (lc != rc)
-					res = (lc < rc);
+				lt_c[ci] = (lc < rc);
+				eq_c[ci] = (lc == rc);
 			end
-			cmp_lt_chunked = res;
+			for (ci = 0; ci < 4; ci = ci + 1) begin
+				lt_2[ci] = lt_c[2*ci+1] || (eq_c[2*ci+1] && lt_c[2*ci]);
+				eq_2[ci] = eq_c[2*ci+1] && eq_c[2*ci];
+			end
+			for (ci = 0; ci < 2; ci = ci + 1) begin
+				lt_4[ci] = lt_2[2*ci+1] || (eq_2[2*ci+1] && lt_2[2*ci]);
+				eq_4[ci] = eq_2[2*ci+1] && eq_2[2*ci];
+			end
+			lt_lo = lt_4[1] || (eq_4[1] && lt_4[0]);
+			eq_lo = eq_4[1] && eq_4[0];
+			if (ADDR_W >= 32) begin
+				lt_msb = (!lhs[32] && rhs[32]);
+				cmp_lt_chunked = lt_msb || ((lhs[32] == rhs[32]) && lt_lo);
+			end else begin
+				cmp_lt_chunked = lt_lo;
+			end
+			if (eq_lo && 1'b0) cmp_lt_chunked = 1'b0;
 		end
 	endfunction
 
@@ -273,13 +318,29 @@ module atg_mc_prot #(
 	wire [LA_W-1:0] d_line = line_of(d_head[20+RW +: LAW]);
 
 	wire [GW-1:0] a_g = a_line[LA_W-1:GS];
-	wire a_rng = tb_on && a_g >= g0 && {1'b0, a_g} < g1;
+	wire [ADDR_W:0] a_g_ext = {{(ADDR_W+1-GW){1'b0}}, a_g};
+	wire [ADDR_W:0] g0_ext  = {{(ADDR_W+1-GW){1'b0}}, g0};
+	wire [ADDR_W:0] g1_ext  = {{(ADDR_W-GW){1'b0}}, g1};
+	wire a_rng = tb_on && !cmp_lt_chunked(a_g_ext, g0_ext) && cmp_lt_chunked(a_g_ext, g1_ext);
 	wire [GW-1:0] a_idx;
 	wire a_idx_bo;
 	am_sub #(.W(GW)) a_idx_sub (.a(a_g), .b(g0), .bi(1'b0), .d(a_idx), .bo(a_idx_bo));
 
+	wire [LA_W:0] a_line_ext = {1'b0, a_line};
+	wire [LA_W:0] a_sub_tb_unused, a_sub_te_unused;
+	wire a_lt_tb_bo, a_lt_te_bo;
+	am_sub #(.W(LA_W+1)) a_tb_sub (.a(a_line_ext), .b(tbase_line_ceil_r), .bi(1'b0), .d(a_sub_tb_unused), .bo(a_lt_tb_bo));
+	am_sub #(.W(LA_W+1)) a_te_sub (.a(a_line_ext), .b(tend_line_ceil_r[LA_W:0]), .bi(1'b0), .d(a_sub_te_unused), .bo(a_lt_te_bo));
+	wire a_ge_tb = !a_lt_tb_bo;
+	wire a_lt_te = tend_line_ceil_r[LA_W+1] || a_lt_te_bo;
+
 	wire a_inside = a_ap && !a_head[2];
-	wire a_tw = tw_bad_of(a_head, a_line);
+`ifdef MUT_PROT_TBL
+	wire a_tw = 1'b0;
+`else
+	wire a_tw = tb_on && a_head[1] && !a_head[HW] && a_ge_tb && a_lt_te;
+`endif
+	wire unused_tw_fn = tb_on && (&{1'b0, tw_bad_of(a_head, a_line)});
 `ifdef MUT_PROT_NOCHK
 	wire a_chk = 1'b0;
 `else
@@ -290,99 +351,251 @@ module atg_mc_prot #(
 	wire d_on = HAS_DC != 0 && d_valid;
 	wire d_inside = d_ap && !d_head[2];
 
-	/* ------------------------------------------------ J and P */
+	/* ------------------------------------------------ J, P, D_r, AD_r */
 
-	reg j_v, j_write_r;
+	localparam integer SL_W = 7;
+	localparam integer N_SL = (LB + SL_W - 1) / SL_W;
+	localparam integer N_GRP = 10;
+	localparam integer SL_PER_GRP = (N_SL + N_GRP - 1) / N_GRP;
+	localparam integer HD_SL_W = 7;
+	localparam integer N_HD_SL = (HPW + LA_W + HD_SL_W - 1) / HD_SL_W;
+	localparam integer HD_PER_GRP = (N_HD_SL + N_GRP - 1) / N_GRP;
+	localparam [GW-1:0] GW_ZERO = {GW{1'b0}};
+
+	/* Hierarchy-preserved probes at module scope for testbench compatibility */
+	wire j_v, p_v, p_walk, sel_w;
+	wire [7:0] p_client;
+
+	generate
+	if (!P && HAS_DC == 0) begin : g_bypass
+		/* Zero-overhead pass-through when protection and DC are both disabled */
+		wire g_sel = !err_busy && a_valid && a_inside;
+		assign j_v      = 1'b0;
+		assign p_v      = 1'b0;
+		assign p_walk   = 1'b0;
+		assign sel_w    = 1'b0;
+		assign p_client = 8'd0;
+		assign g_valid  = g_sel;
+		assign g_write  = a_head[1];
+		assign g_line   = a_line;
+		assign g_be     = a_head[20+RW+LAW +: LINE_BYTES];
+		assign g_wdata  = a_data;
+		assign g_user   = {a_head[20 +: RW], a_head[19:4]};
+		assign bad      = !err_busy && a_valid && !a_inside;
+		assign bad_head = a_head[HPW-1:0];
+		assign bad_line = a_line;
+		assign bad_prot = 1'b0;
+		assign bad_mem  = 1'b0;
+		assign done     = (!err_busy && a_valid && a_inside && g_ready) ||
+			(!err_busy && a_valid && !a_inside);
+		assign done_chk = 1'b0;
+		assign a_take   = done;
+		assign d_take   = 1'b0;
+		assign inv_pending = 1'b0;
+		wire unused_byp = &{1'b0, d_valid, d_head, d_data, d_ap, d_on, d_inside, d_line,
+			w_valid, w_error, w_rdata, tbase, inv_valid, inv_g, inv_n, gw_valid, gw_idx, gw_data,
+			a_idx, a_idx_bo, a_rng, a_tw, a_chk, a_direct, a_isbad, a_head,
+			g0_r, g0_plb_r, g1_r, tbase_r, tbase_w_r, tb_on_r, tend_r, tbase_line_ceil_r, tend_line_ceil_r,
+			tbase_ceil_co, tend_ceil_co, a_sub_tb_unused, a_sub_te_unused, unused_tw_fn,
+			lim_up, tgran, tend, lim_up_co, g_diff_bo, tgran_co, tend_co, aperture_base[11:0]};
+	end else begin : g_prot_en
+
+	(* keep = "true", dont_touch = "true" *) reg [12:0] flush_r0;
+	(* keep = "true", dont_touch = "true" *) reg [41:0] flush_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			flush_r0 <= 13'd0;
+			flush_r  <= 42'd0;
+		end else begin
+			flush_r0 <= {13{flush}};
+			flush_r  <= {{2{flush_r0[4]}}, {10{flush_r0[3]}}, {10{flush_r0[2]}}, {10{flush_r0[1]}}, {10{flush_r0[0]}}};
+		end
+	end
+
+	/* State signals (aliased out to module-level wires for testbench visibility) */
+	reg j_v_r, j_write_r;
 	reg [HPW-1:0] j_head;
 	reg [LB-1:0] j_data;
 	reg [LA_W-1:0] j_line;
 	reg [GW-1:0] j_idx, p_idx;
 	reg j_rng, p_rng;
-	reg p_v, p_walk, p_stale, p_err, p_write_r, inv_pend;
+	reg p_v_r, p_walk_r, p_stale, p_err, p_write_r, inv_pend;
 	reg [HPW-1:0] p_head;
 	reg [LB-1:0] p_data;
 	reg [LA_W-1:0] p_line;
+	assign j_v = j_v_r;
+	assign p_v = p_v_r;
+	assign p_walk = p_walk_r;
 
-	/* Stage 1 pipeline registers (decouples J/P muxing from PLB & CAM lookup) */
-	reg s1_v, s1_src_p, s1_p_err, s1_rng, s1_write;
-	reg [HPW-1:0] s1_head;
-	reg [LB-1:0] s1_data;
-	reg [LA_W-1:0] s1_line;
-	reg [GW-1:0] s1_idx;
+	/* Registered D and A_direct input buffers (isolates combinational D/A from wide muxes) */
+	reg d_r_v, d_r_inside, d_go_r, d_bad_r;
+	reg [HPW-1:0] d_r_head;
+	reg [LB-1:0]  d_r_data;
+	reg [LA_W-1:0] d_r_line;
 
-	/* Stage 0->1 invalidation & w_valid skid tracking */
-	reg inv_v_r, p_chk_inv_r;
-	reg w_hld_v, w_hld_err;
+	reg ad_r_v, ad_r_inside, ad_r_tw, ad_r_chk, ad_go_r, ad_bad_r;
+	reg [HPW-1:0] ad_r_head;
+	reg [LB-1:0]  ad_r_data;
+	reg [LA_W-1:0] ad_r_line;
+
+	/* 3-stage lookup pipeline decoupling J/P mux -> 2-cycle PLB/CAM -> j2 */
+	reg s1a_v, s1a_src_p, s1a_p_err, s1a_write;
+	reg [5:0] s1a_slot;
+	reg [GW-1:0] s1a_g;
+	reg [TAGW-1:0] s1a_tag;
+	reg [LINE_SHIFT-1:0] s1a_byte;
+
+	reg s1b_v, s1b_src_p, s1b_p_err;
+	reg [5:0] s1b_slot;
+
+	reg s1c_v, s1c_src_p, s1c_p_err, s1c_cap;
+	reg [5:0] s1c_slot;
+	(* keep = "true", dont_touch = "true" *) reg s1c_cap_m, s1c_cap_gw, s1c_cap_gw_u, s1c_sp_d, s1c_perr_u;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] s1c_rng_c;
+	reg s1c_ok_r, s1c_ref_r, s1c_miss_r;
+	(* keep = "true", dont_touch = "true" *) reg s1c_miss_gw_r, s1c_miss_gw_u_r;
+	reg [7:0] s1c_b;
+	reg s1c_hit, s1c_cam;
+
+	/* Invalidations (2-cycle PLB inv), fill (1-cycle), CAM write (2-cycle), walk skid */
+	reg inv_v_r1, inv_v_r2, gw_v_r, gw_v_r2, fill_raw_r;
+	reg chg_rev_r, chg_prev_r;
+	reg p_chk_inv_r1, p_chk_inv_r2;
+	reg w_hld_v, w_hld_err, w_hld_go_r;
 	reg [LB-1:0] w_hld_data;
 
-	/* ------------------------------------------- Stage 2 registers */
-
+	/* Stage 2 judgement state (pre-evaluated go flags in s1c -> <= 12 cmos3!) */
 	reg j2_v;
 	reg j2_src_p;
 	reg j2_p_err;
-	reg j2_write_r;
-	reg [HPW-1:0] j2_head;
-	reg [LB-1:0] j2_data;
-	reg [LA_W-1:0] j2_line;
-	reg [GW-1:0] j2_idx;
-	reg j2_rng;
-	reg [7:0] j2_b;
-	reg j2_hit;
-	reg j2_cam;
+	reg j2_ok_r;
+	reg j2_ref_r;
+	reg j2_miss_r;
+	reg j2_go_axi_r, j2_go_bad_r, j2_go_walk_r, j2_go_j2p_r;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] j2_miss_q, j2_go_axi_q, j2_go_bad_q, j2_go_walk_q, j2_go_j2p_q;
+
+	/* Replicated control FFs keeping arbiter/mux cone fanout <= 14 */
+	(* keep = "true", dont_touch = "true" *) reg [27:0] p_v_c;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  j_v_c;
+	(* keep = "true", dont_touch = "true" *) reg [34:0] j2_v_c;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  p_walk_c;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] s1a_v_c, s1b_v_c;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] s1c_v_c;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  s1a_sp_c, s1b_sp_c, s1c_sp_c, j2_sp_c;
+	(* keep = "true", dont_touch = "true" *) reg        s1b_sp_b, s1c_sp_b;
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] s1c_sp_grp;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] chg_prev_c, p_stale_c, w_hld_go_c;
+	(* keep = "true", dont_touch = "true" *) reg       chg_rev_qb, chg_rev_qc, chg_rev_qd;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] inv_v_r1_c, gw_v_r_c;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] d_go_c, d_bad_c, d_yield_q;
+	reg [LB-1:0] a_data_q0, a_data_q1;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] j_cap_m;
+	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0] j_cap_s;
 
 	wire [7:0] a_client = a_head[19:12];
 	wire [7:0] j_client = j_head[19:12];
-	wire [7:0] p_client = p_head[19:12];
-	wire [7:0] s1_client = s1_head[19:12];
-	wire [7:0] j2_client = j2_head[19:12];
+	assign p_client = p_head[19:12];
+	wire [7:0] ad_r_client = ad_r_head[19:12];
+	wire [7:0] j2_client = j2_src_p ? p_client : j_client;
 
-	/* Stage 1 arbiter: P when ready, else J. */
-	wire j1_has_p = p_v && !p_walk && !(s1_v && s1_src_p) && !(j2_v && j2_src_p);
-	wire j_blocked = (p_v && p_client == j_client) || (s1_v && s1_src_p && s1_client == j_client);
-	wire j1_has_j = j_v && !j_blocked && !(s1_v && !s1_src_p) && !(j2_v && !j2_src_p);
+	/* Lookup arbiter: P when ready, else J (at most 1 of P and 1 of J in s1*+j2) */
+	wire p_in_pipe = (s1a_v && s1a_src_p) || (s1b_v && s1b_src_p) ||
+		(s1c_v && s1c_src_p) || (j2_v && j2_src_p);
+	wire j_in_pipe = (s1a_v && !s1a_src_p) || (s1b_v && !s1b_src_p) ||
+		(s1c_v && !s1c_src_p) || (j2_v && !j2_src_p);
+	wire j1_has_p = p_v && !p_walk && !p_in_pipe;
+	wire j_blocked = (p_v && p_client == j_client);
+	wire j1_has_j = j_v && !j_blocked && !j_in_pipe;
 	wire src_p = j1_has_p;
 	wire j1_valid = P && (j1_has_p || j1_has_j);
 
-	wire [HPW-1:0] j1_head = src_p ? p_head : j_head;
-	wire [LA_W-1:0] j1_line = src_p ? p_line : j_line;
-	wire j1_write = src_p ? p_write_r : j_write_r;
-	wire j1_rng = src_p ? p_rng : j_rng;
-	wire [GW-1:0] j1_idx = src_p ? p_idx : j_idx;
+	wire [8:0] p_in_pipe_g, j1_has_p_g, src_p_g;
+	wire [3:0] j_in_pipe_g, j1_has_j_g, j1_valid_g, j1_adv_g;
+	wire s1a_adv_raw = s1a_v && !chg && !s1b_v && !s1c_v;
+	genvar gc_s1;
+	for (gc_s1 = 0; gc_s1 < 9; gc_s1 = gc_s1 + 1) begin : g_s1a_ctrl
+		assign p_in_pipe_g[gc_s1] = (s1a_v_c[gc_s1] && s1a_sp_c[gc_s1]) || (s1b_v_c[gc_s1] && s1b_sp_c[gc_s1]) ||
+			(s1c_v_c[gc_s1] && s1c_sp_c[gc_s1]) || (j2_v_c[gc_s1] && j2_sp_c[gc_s1]);
+		assign j1_has_p_g[gc_s1]  = p_v_c[gc_s1] && !p_walk_c[gc_s1] && !p_in_pipe_g[gc_s1];
+		assign src_p_g[gc_s1]     = j1_has_p_g[gc_s1];
+		if (gc_s1 < 4) begin : g_s1a_adv
+			assign j_in_pipe_g[gc_s1] = (s1a_v_c[gc_s1] && !s1a_sp_c[gc_s1]) || (s1b_v_c[gc_s1] && !s1b_sp_c[gc_s1]) ||
+				(s1c_v_c[gc_s1] && !s1c_sp_c[gc_s1]) || (j2_v_c[gc_s1] && !j2_sp_c[gc_s1]);
+			assign j1_has_j_g[gc_s1]  = j_v_c[gc_s1] && !j_blocked && !j_in_pipe_g[gc_s1];
+			assign j1_valid_g[gc_s1]  = P && (j1_has_p_g[gc_s1] || j1_has_j_g[gc_s1]);
+			assign j1_adv_g[gc_s1]    = j1_valid_g[gc_s1] && (!s1a_v_c[gc_s1] || s1a_adv_raw);
+		end
+	end
 
-	/* Stage 1 lookup inputs (all pure FFs from s1_*) */
-	wire [5:0] s_slot = s1_head[HW+1 +: 6];
-	wire [GW-1:0] s_g = s1_line[LA_W-1:GS];
-	wire s_write = s1_write;
-	wire [TAGW-1:0] s_tag = s1_idx[GW-1:LINE_SHIFT];
-	wire [LINE_SHIFT-1:0] s_byte = s1_idx[LINE_SHIFT-1:0];
+	wire [5:0] j1_slot  = src_p_g[0] ? p_head[HW+1 +: 6] : j_head[HW+1 +: 6];
+	wire [GW-1:0] j1_g;
+	assign j1_g[4:0]      = src_p_g[1] ? p_line[LA_W-1-GW+5:GS]     : j_line[LA_W-1-GW+5:GS];
+	assign j1_g[9:5]      = src_p_g[2] ? p_line[LA_W-1-GW+10:GS+5]  : j_line[LA_W-1-GW+10:GS+5];
+	assign j1_g[14:10]    = src_p_g[3] ? p_line[LA_W-1-GW+15:GS+10] : j_line[LA_W-1-GW+15:GS+10];
+	assign j1_g[GW-1:15]  = src_p_g[4] ? p_line[LA_W-1:GS+15]       : j_line[LA_W-1:GS+15];
+	wire j1_write         = src_p_g[1] ? p_write_r : j_write_r;
+	wire [TAGW-1:0] j1_tag;
+	assign j1_tag[4:0]       = src_p_g[5] ? p_idx[LINE_SHIFT +: 5]       : j_idx[LINE_SHIFT +: 5];
+	assign j1_tag[9:5]       = src_p_g[6] ? p_idx[LINE_SHIFT+5 +: 5]     : j_idx[LINE_SHIFT+5 +: 5];
+	assign j1_tag[TAGW-1:10] = src_p_g[7] ? p_idx[GW-1:LINE_SHIFT+10]    : j_idx[GW-1:LINE_SHIFT+10];
+	wire [LINE_SHIFT-1:0] j1_byte = src_p_g[8] ? p_idx[LINE_SHIFT-1:0] : j_idx[LINE_SHIFT-1:0];
 
-	/* The PLB (the walk's line: p_tag, below). */
+	/* Stage 1a drives PLB and CAM inputs from pure FFs */
+	wire [5:0] s_slot         = s1a_slot;
+	wire [GW-1:0] s_g         = s1a_g;
+	wire s_write              = s1a_write;
+	wire [TAGW-1:0] s_tag     = s1a_tag;
+	wire [LINE_SHIFT-1:0] s_byte = s1a_byte;
+
+	/* The PLB and CAM */
 	wire pl_hit, p_inv;
 	wire [7:0] s_b;
 	wire [TAGW-1:0] p_tag;
 	wire fill, fill_raw;
 	wire s_cam;
 
-	wire w_v_eff = !inv_valid && (w_valid || w_hld_v);
-	wire w_err_eff = w_hld_v ? w_hld_err : w_error;
-	wire [LB-1:0] w_rdata_eff = w_hld_v ? w_hld_data : w_rdata;
+	wire inv_busy   = inv_valid || inv_v_r1_c[2];
+	wire inv_busy_0 = inv_valid || inv_v_r1_c[0];
+	wire inv_busy_1 = inv_valid || inv_v_r1_c[1];
+	wire w_v_eff    = !inv_busy && (w_valid || w_hld_v);
+	wire w_err_eff  = w_hld_v ? w_hld_err : w_error;
 
-	generate
+	/* Replicated slice-tree enable & select signals for wide datapaths (FF/gate FO <= 16) */
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] d_r_v_g, ad_r_v_g, j_v_g, p_v_g, w_hld_v_g, w_hld_m_g;
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] sel_j2_g, sel_j2p_g, sel_j2_hg, sel_j2p_hg;
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] flush_ga, flush_gb, flush_gc, flush_gd;
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] flush_ge, flush_gf, flush_gg, flush_gh;
+	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0]  d_r_v_sl, ad_r_v_sl, p_v_sl, w_hld_v_sl, w_hld_m_sl;
+	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0]  sel_d_sl, sel_j2_sl, sel_j2p_sl;
+	(* keep = "true", dont_touch = "true" *) reg [N_HD_SL-1:0] d_r_v_hd, ad_r_v_hd, j_v_hd, p_v_hd;
+	(* keep = "true", dont_touch = "true" *) reg [N_HD_SL-1:0] sel_d_hd, sel_j2_hd, sel_j2p_hd;
+
+	wire [LB-1:0] w_rdata_eff;
+	genvar gw_sl;
+	for (gw_sl = 0; gw_sl < N_SL; gw_sl = gw_sl + 1) begin : g_wr_mux
+		localparam integer B0 = gw_sl * SL_W;
+		localparam integer BW = (B0 + SL_W <= LB) ? SL_W : (LB - B0);
+		assign w_rdata_eff[B0 +: BW] = w_hld_m_sl[gw_sl] ?
+			w_hld_data[B0 +: BW] : w_rdata[B0 +: BW];
+	end
+
 	if (P) begin : g_prot
+		wire [LB-1:0] pl_data_unused;
 		atg_mc_plb #(
 			.PLB(PLB), .PLB_W(PLB_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .GW(GW),
 			.TAGW(TAGW)
 		) plb (
-			.clk(clk), .rst_n(rst_n), .flush(flush), .en(P), .g0(g0), .tag(s_tag),
-			.byte_idx(s_byte), .hit(pl_hit), .data(), .byte_data(s_b),
+			.clk(clk), .rst_n(rst_n), .flush(flush_r[28]), .en(P), .g0(g0_plb_r), .tag(s_tag),
+			.byte_idx(s_byte), .hit(pl_hit), .data(pl_data_unused), .byte_data(s_b),
 			.fill(fill), .fill_data_en(fill_raw), .fill_tag(p_tag), .fill_data(w_rdata_eff),
 			.inv_valid(inv_valid), .inv_g(inv_g), .inv_n(inv_n), .w_tag(p_tag), .w_inv(p_inv)
 		);
+		wire unused_pl_data = &{1'b0, pl_data_unused};
 
 		wire s_cam_lo;
 		wire [63:0] sg_ext = {{(64-GW){1'b0}}, s_g};
 		atg_mc_grant #(.NGRANT(NGRANT), .IDX_W(GIDX_W)) cam (
-			.clk(clk), .rst_n(rst_n), .flush(flush),
+			.clk(clk), .rst_n(rst_n), .flush(flush_r[29]),
 			.w_valid(P && gw_valid), .w_idx(gw_idx), .w_data(gw_data),
 			.slot(s_slot), .g(sg_ext[19:0]), .write(s_write), .hit(s_cam_lo)
 		);
@@ -396,45 +609,100 @@ module atg_mc_prot #(
 		assign s_b = 8'd0;
 		assign p_inv = 1'b0;
 		assign s_cam = 1'b0;
-		wire unused_no_prot = &{1'b0, fill, s_tag, s_byte, w_rdata, inv_valid, inv_g, inv_n,
+		wire unused_no_prot = &{1'b0, fill, s_tag, s_byte, inv_valid, inv_g, inv_n,
 			gw_valid, gw_idx, gw_data, s_slot, s_g, s_write};
 	end
-	endgenerate
 
-	/* Stage 2 evaluation */
-	wire j2_write = j2_write_r;
-	wire [5:0] j2_slot = j2_head[HW+1 +: 6];
+	/* Stage 1c pre-evaluation directly on PLB/CAM outputs; muxed from registered copy if stalled */
+	wire       s1c_write_e = s1c_sp_d ? p_write_r : j_write_r;
+	wire       s1c_rng_e   = s1c_sp_d ? p_rng : j_rng;
+	wire [5:0] s1c_slot_e  = s1c_slot;
+	wire [2:0] s1c_eq2_w;
+	assign s1c_eq2_w[0] = (s_b[1:0] == s1c_slot_e[1:0]);
+	assign s1c_eq2_w[1] = (s_b[3:2] == s1c_slot_e[3:2]);
+	assign s1c_eq2_w[2] = (s_b[5:4] == s1c_slot_e[5:4]);
 `ifdef MUT_PROT_RO
-	wire s_own = j2_slot != 6'd0 && j2_b[5:0] == j2_slot;
+	wire s1c_own_w = (s1c_slot_e != 6'd0) && (&s1c_eq2_w);
 `else
-	wire s_own = j2_slot != 6'd0 && j2_b[5:0] == j2_slot && !(j2_write && j2_b[6]);
+	wire s1c_own_w = (s1c_slot_e != 6'd0) && (&s1c_eq2_w) && !(s1c_write_e && s_b[6]);
 `endif
-	wire s_pub = j2_b[7] && !j2_write;
+	wire s1c_pub_w  = s_b[7] && !s1c_write_e;
+	wire s1c_ok_w   = s1c_rng_e && (s_cam || (pl_hit && (s1c_own_w || s1c_pub_w)));
+	wire s1c_ref_w  = !s1c_rng_e || (pl_hit && !s1c_own_w && !s1c_pub_w && !s_cam);
+	wire s1c_miss_w    = s1c_rng_c[0] && !s_cam && !pl_hit;
+	wire s1c_miss_w_w  = s1c_rng_c[1] && !s_cam && !pl_hit;
+	wire s1c_miss_w_gl = s1c_rng_c[2] && !s_cam && !pl_hit;
+	wire s1c_miss_w_gu = s1c_rng_c[3] && !s_cam && !pl_hit;
+	wire s1c_ok        = s1c_cap ? s1c_ok_r : s1c_ok_w;
+	wire s1c_ref       = s1c_cap_m ? s1c_ref_r : s1c_ref_w;
+	wire s1c_miss      = s1c_cap_m ? s1c_miss_r : s1c_miss_w;
+	wire s1c_miss_wlk  = s1c_cap_m ? s1c_miss_r : s1c_miss_w_w;
+	wire s1c_miss_gw   = s1c_cap_gw   ? s1c_miss_gw_r   : s1c_miss_w_gl;
+	wire s1c_miss_gw_u = s1c_cap_gw_u ? s1c_miss_gw_u_r : s1c_miss_w_gu;
 
-	wire s_ok = j2_rng && (j2_cam || j2_hit && (s_own || s_pub));
-	wire s_refuse = !j2_rng || j2_hit && !s_own && !s_pub && !j2_cam;
-	wire s_miss = !s_ok && !s_refuse;
+	/* Stage 2 evaluation (pure FFs j2_ok_r / j2_ref_r / j2_miss_r) */
+	wire s_ok     = j2_ok_r;
+	wire s_refuse = j2_ref_r;
+	wire s_miss   = j2_miss_r;
+	wire chg_nw        = inv_valid || gw_valid || chg_prev_r || (P && !p_stale && w_hld_go_r);
+	wire fill_raw_w_en = P && !p_stale && !w_hld_v && !w_error;
+	wire fill_raw_w    = fill_raw_w_en && w_valid;
+	wire fill_raw_fast = (P && !p_stale && w_hld_go_r) || fill_raw_w;
 
 `ifdef MUT_PROT_RECHECK
 	wire chg = 1'b0;
 	wire chg_rev = 1'b0;
+	wire chg_rev_b = 1'b0;
+	wire chg_rev_c = 1'b0;
+	wire chg_rev_d = 1'b0;
+	wire n_chg = 1'b1;
+	wire [7:0] n_chg_g = 8'hFF;
+	wire chg_nw_eff = 1'b0;
+	wire inv_gw_n = 1'b1;
 `else
-	wire chg_rev = inv_valid || inv_v_r || gw_valid;
-	wire chg = fill_raw || chg_rev;
+	wire chg_rev = inv_valid || gw_valid || chg_rev_r;
+	wire chg_rev_b = inv_valid || gw_valid || chg_rev_qb;
+	wire chg_rev_c = inv_valid || gw_valid || chg_rev_qc;
+	wire chg_rev_d = inv_valid || gw_valid || chg_rev_qd;
+	wire chg     = chg_nw || fill_raw_w;
+	wire n_chg   = !chg_nw && (!fill_raw_w_en || !w_valid);
+	wire [7:0] n_chg_g;
+	genvar gnc;
+	for (gnc = 0; gnc < 8; gnc = gnc + 1) begin : g_nchg
+		wire chg_nw_l  = inv_valid || gw_valid || chg_prev_c[gnc] || (P && !p_stale_c[gnc] && w_hld_go_c[gnc]);
+		wire fill_nw_l = (P && !p_stale_c[gnc] && !w_hld_v && !w_error) && w_valid;
+		assign n_chg_g[gnc] = !chg_nw_l && !fill_nw_l;
+	end
+	wire chg_nw_eff = chg_nw;
+	wire inv_gw_n   = !(inv_valid || gw_valid);
 `endif
 
-	wire x_valid = P && !chg && j2_v;
-	/* fill_raw only inserts new PLB grants and never revokes an already-checked hit/refuse in j2 */
+	wire x_valid  = P && n_chg_g[0] && j2_v;
 	wire x_rev_ok = P && !chg_rev && j2_v;
-	wire x_axi = x_rev_ok && !(j2_src_p && j2_p_err) && s_ok;
-	wire x_bad = x_rev_ok && (j2_src_p && j2_p_err || s_refuse);
-	wire x_walk = x_valid && j2_src_p && !j2_p_err && s_miss;
-	wire j_to_p = x_valid && !j2_src_p && s_miss && !p_v;
+	wire x_axi    = x_rev_ok && j2_go_axi_r;
+	wire x_bad    = x_rev_ok && j2_go_bad_r;
+	wire x_walk   = x_valid && j2_go_walk_r;
+	wire j_to_p   = x_valid && j2_go_j2p_r && !p_v_c[9];
+	wire j_to_p_b = P && n_chg_g[4] && j2_v && j2_go_j2p_r && !p_v_c[24];
+	wire j_to_p_c = P && n_chg_g[5] && j2_v && j2_go_j2p_r && !p_v_c[25];
 
-	wire a_blocked = (j_v && j_client == a_client) || (s1_v && s1_client == a_client) ||
-		(p_v && p_client == a_client) || (j2_v && j2_client == a_client);
-	wire a_axi = a_valid && a_direct && !a_isbad && !a_blocked;
-	wire a_bad = a_valid && a_direct && a_isbad && !a_blocked;
+	/* 2-bit chunked client ordering checks (<= 5 cmos3) */
+	wire [3:0] eq_ad_c, eq_j_c, eq_p_c;
+	genvar gcc;
+	for (gcc = 0; gcc < 4; gcc = gcc + 1) begin : g_cli_eq
+		assign eq_ad_c[gcc] = (ad_r_client[gcc*2 +: 2] == a_client[gcc*2 +: 2]);
+		assign eq_j_c[gcc]  = (j_client[gcc*2 +: 2]    == a_client[gcc*2 +: 2]);
+		assign eq_p_c[gcc]  = (p_client[gcc*2 +: 2]    == a_client[gcc*2 +: 2]);
+	end
+	wire j_eq_01 = eq_j_c[0] && eq_j_c[1];
+	wire j_eq_23 = eq_j_c[2] && eq_j_c[3];
+	wire p_eq_01 = eq_p_c[0] && eq_p_c[1];
+	wire p_eq_23 = eq_p_c[2] && eq_p_c[3];
+	wire a_blocked_jp_a = (j_v_c[0] && j_eq_01 && j_eq_23) || (p_v_c[9] && p_eq_01 && p_eq_23);
+	wire a_blocked_jp_b = (j_v_c[1] && j_eq_01 && j_eq_23) || (p_v_c[10] && p_eq_01 && p_eq_23);
+	wire a_blocked_jp_c = (j_v_c[6] && j_eq_01 && j_eq_23) || (p_v_c[26] && p_eq_01 && p_eq_23);
+	wire a_blocked_jp_d = (j_v_c[7] && j_eq_01 && j_eq_23) || (p_v_c[27] && p_eq_01 && p_eq_23);
+	wire a_blocked = (ad_r_v && (eq_ad_c[0] && eq_ad_c[1]) && (eq_ad_c[2] && eq_ad_c[3])) || a_blocked_jp_b;
 
 	/* --------------------------------------------- the selection */
 
@@ -443,198 +711,953 @@ module atg_mc_prot #(
 
 	assign p_tag = p_idx[GW-1:LINE_SHIFT];
 	am_add #(.W(LA_W)) w_line_add (
-		.a(tbase_r[ADDR_W-1:LINE_SHIFT]), .b({{(LA_W-TAGW){1'b0}}, p_tag}), .ci(1'b0),
+		.a(tbase_w_r[ADDR_W-1:LINE_SHIFT]), .b({{(LA_W-TAGW){1'b0}}, p_tag}), .ci(1'b0),
 		.s(w_line), .co(w_line_co)
 	);
 
-	/* The AXI request: D, the walk, J or P, A. */
-	wire sel_d = d_on && d_inside;
-	wire sel_w = !sel_d && x_walk;
-	wire sel_x = !sel_d && !sel_w && x_axi;
-	wire sel_a = !sel_d && !sel_w && !sel_x && a_axi;
+	/* Priorities: D_r, then walk, then J/P (j2), then A_direct (ad_r; waits when j2_v=1). */
+	wire sel_d = d_go_r;
+	assign sel_w = !d_r_v && x_walk;
+	wire sel_x = !d_r_v && x_axi;
+	wire sel_a = !d_r_v && !j2_v_c[9] && ad_go_r;
 	assign g_valid = !err_busy && (sel_d || sel_w || sel_x || sel_a);
-	wire g_fire = g_valid && g_ready;
 
-	wire [LB-1:0] g_head = sel_d ? d_head : sel_x ? {{(LB-HPW){1'b0}}, j2_head} : a_head;
-	assign g_write = !sel_w && g_head[1];
-	assign g_line = sel_w ? w_line : sel_d ? d_line : sel_x ? j2_line : a_line;
-	assign g_be = g_head[20+RW+LAW +: LINE_BYTES];
-	assign g_wdata = sel_d ? d_data : sel_x ? j2_data : a_data;
-	assign g_user = sel_w ? {{RW{1'b0}}, 8'hFF, 8'h00} : {g_head[20 +: RW], g_head[19:4]};
+	wire bd_d = d_bad_r;
+	wire bd_x = !d_r_v && x_bad;
+	wire bd_a = !d_r_v && !j2_v_c[10] && ad_bad_r;
+	assign bad = !err_busy && (bd_d || bd_x || bd_a);
 
-	/* The refusal: D, J or P, A; only when no AXI grant is made. */
-	wire bd_d = d_on && !d_inside;
-	wire bd_x = !bd_d && x_bad;
-	wire bd_a = !bd_d && !bd_x && a_bad;
-	assign bad = !err_busy && !g_fire && (bd_d || bd_x || bd_a);
-	wire [LB-1:0] b_head = bd_d ? d_head : bd_x ? {{(LB-HPW){1'b0}}, j2_head} : a_head;
-	assign bad_head = b_head[HPW-1:0];
-	assign bad_line = bd_d ? d_line : bd_x ? j2_line : a_line;
-	assign bad_prot = bd_x && !(j2_src_p && j2_p_err) || bd_a && a_inside;
-	assign bad_mem = bd_x && j2_src_p && j2_p_err;
+	/* Pure FF-sliced wide muxes for g_wdata, g_head, g_line, bad_head, bad_line */
+	wire [HPW-1:0]  g_head_w, bad_head_w;
+	wire [LA_W-1:0] g_line_w, bad_line_w;
+	wire [HPW+LA_W-1:0] d_hl   = {d_r_line,  d_r_head};
+	wire [HPW+LA_W-1:0] p_hl   = {p_line,    p_head};
+	wire [HPW+LA_W-1:0] j_hl   = {j_line,    j_head};
+	wire [HPW+LA_W-1:0] ad_hl  = {ad_r_line, ad_r_head};
+	wire [HPW+LA_W-1:0] x_hl_w, g_hl_w;
 
-	wire fired_x = g_fire && sel_x || bad && bd_x;
-	wire fired_a = g_fire && sel_a || bad && bd_a;
-	assign d_take = g_fire && sel_d || bad && bd_d;
-	assign done = g_fire && !sel_w || bad;
-	assign done_chk = fired_x || fired_a && a_chk;
+	genvar gms;
+	for (gms = 0; gms < N_SL; gms = gms + 1) begin : g_wdata_mux
+		localparam integer B0 = gms * SL_W;
+		localparam integer BW = (B0 + SL_W <= LB) ? SL_W : (LB - B0);
+		wire [BW-1:0] x_wd = sel_j2p_sl[gms] ? p_data[B0 +: BW] : j_data[B0 +: BW];
+		assign g_wdata[B0 +: BW] = sel_d_sl[gms] ? d_r_data[B0 +: BW] :
+			(sel_j2_sl[gms] ? x_wd : ad_r_data[B0 +: BW]);
+	end
+	for (gms = 0; gms < N_HD_SL; gms = gms + 1) begin : g_hl_mux
+		localparam integer B0 = gms * HD_SL_W;
+		localparam integer BW = (B0 + HD_SL_W <= HPW + LA_W) ? HD_SL_W : (HPW + LA_W - B0);
+		assign x_hl_w[B0 +: BW] = sel_j2p_hd[gms] ? p_hl[B0 +: BW] : j_hl[B0 +: BW];
+		assign g_hl_w[B0 +: BW] = sel_d_hd[gms] ? d_hl[B0 +: BW] :
+			(sel_j2_hd[gms] ? x_hl_w[B0 +: BW] : ad_hl[B0 +: BW]);
+	end
 
-	wire j2_done = fired_x || (g_fire && sel_w) || j_to_p;
-	wire s1_advance = s1_v && !chg && (!j2_v || j2_done);
-	wire j1_advance = j1_valid && !chg && (!s1_v || s1_advance);
+	assign g_head_w   = g_hl_w[HPW-1:0];
+	assign g_line_w   = g_hl_w[HPW +: LA_W];
+	assign bad_head_w = g_head_w;
+	assign bad_line_w = g_line_w;
 
-	wire j_leave = fired_x && !j2_src_p || j_to_p;
-	wire a_to_j = P && a_valid && !a_direct && !j_v;
-	assign a_take = fired_a || a_to_j;
+	/* Replicated walk-grant select slices so sel_w gate_fo <= 12 across g_line & g_user */
+	localparam integer W_L_SL = 7;
+	localparam integer N_WL_SL = (LA_W + W_L_SL - 1) / W_L_SL;
+	localparam integer U_W = 16 + RW;
+	localparam integer U_SL_W = 12;
+	localparam integer N_U_SL = (U_W + U_SL_W - 1) / U_SL_W;
+	(* keep = "true", dont_touch = "true" *) reg [N_WL_SL-1:0] dr_vw_l, j2_gw_l;
+	(* keep = "true", dont_touch = "true" *) reg [N_U_SL-1:0]  dr_vw_u, j2_gw_u;
+	wire [LA_W-1:0] g_line_mux_w;
+	wire [U_W-1:0]  g_user_mux_w;
+	wire [U_W-1:0]  g_user_nom = {g_head_w[20 +: RW], g_head_w[19:4]};
+	wire [U_W-1:0]  g_user_wlk = {{RW{1'b0}}, 8'hFF, 8'h00};
+
+	genvar gws;
+	for (gws = 0; gws < N_WL_SL; gws = gws + 1) begin : g_wl_mux
+		localparam integer B0 = gws * W_L_SL;
+		localparam integer BW = (B0 + W_L_SL <= LA_W) ? W_L_SL : (LA_W - B0);
+		wire sel_w_l = !dr_vw_l[gws] && P && n_chg_g[1] && j2_v_c[22 + gws] && j2_gw_l[gws];
+		assign g_line_mux_w[B0 +: BW] = sel_w_l ? w_line[B0 +: BW] : g_line_w[B0 +: BW];
+	end
+	for (gws = 0; gws < N_U_SL; gws = gws + 1) begin : g_wu_mux
+		localparam integer B0 = gws * U_SL_W;
+		localparam integer BW = (B0 + U_SL_W <= U_W) ? U_SL_W : (U_W - B0);
+		wire sel_w_u = !dr_vw_u[gws] && P && n_chg_g[1] && j2_v_c[26 + gws] && j2_gw_u[gws];
+		assign g_user_mux_w[B0 +: BW] = sel_w_u ? g_user_wlk[B0 +: BW] : g_user_nom[B0 +: BW];
+	end
+
+	assign g_write  = !sel_w && g_head_w[1];
+	assign g_line   = g_line_mux_w;
+	assign g_be     = g_head_w[20+RW+LAW +: LINE_BYTES];
+	assign g_user   = g_user_mux_w;
+
+	assign bad_head = bad_head_w;
+	assign bad_line = bad_line_w;
+	assign bad_prot = bd_x && !(j2_src_p && j2_p_err) || bd_a && ad_r_inside;
+	assign bad_mem  = bd_x && j2_src_p && j2_p_err;
+
+	wire d_r_take = !err_busy && ((d_go_r && g_ready) || d_bad_r);
+	wire [2:0] d_r_take_g;
+	genvar gd;
+	for (gd = 0; gd < 3; gd = gd + 1) begin : g_dr_tk
+		assign d_r_take_g[gd] = !err_busy && ((d_go_c[gd] && g_ready) || d_bad_c[gd]);
+	end
+	wire ad_r_take  = !err_busy && !d_r_v && !j2_v_c[11] && ((ad_go_r && g_ready) || ad_bad_r);
+	wire fired_x    = !d_r_v && !err_busy && ((g_ready && x_axi) || x_bad);
+	assign d_take   = (HAS_DC != 0) && d_on && !d_r_v && !d_yield_q[0];
+	wire d_or_a_go  = d_go_r || (!d_r_v && !j2_v_c[9] && ad_go_r);
+	assign done     = !err_busy && ((g_ready && (d_or_a_go || (!d_r_v && x_axi))) || bd_d || bd_x || bd_a);
+	assign done_chk = fired_x || (ad_r_take && ad_r_chk);
+
+	/* Direct next-cycle j2 completion without sel_w/sel_x/g_valid/g_fire chaining */
+	wire j2_fin_aw  = P && !d_r_v && !err_busy && g_ready && ((!chg_rev && j2_go_axi_r) || (!chg_nw_eff && j2_go_walk_r));
+	wire j2_fin_bad = P && !d_r_v && !err_busy && !chg_rev && j2_go_bad_r;
+	wire j2_fin_p_a = P && !p_v_c[10] && !chg_nw_eff && j2_go_j2p_r;
+	wire j2_done    = j2_v && (j2_fin_aw || j2_fin_bad || j2_fin_p_a);
+	wire j2_fin_p_b = P && !p_v_c[11] && !chg_nw_eff && j2_go_j2p_r;
+	wire j2_free    = !j2_v_c[11];
+	wire s1c_to_j2_raw      = s1c_v && j2_free;
+	wire s1c_to_j2_raw_s1c  = s1c_v_c[0] && !j2_v_c[0];
+	wire s1c_to_j2_raw_s1c2 = s1c_v_c[1] && !j2_v_c[1];
+	wire s1c_to_j2_raw_gw   = s1c_v_c[2] && !j2_v_c[2];
+	wire s1c_to_j2_raw_q    = s1c_v_c[3] && !j2_v_c[3];
+	wire s1c_to_j2     = s1c_to_j2_raw && n_chg_g[2];
+	wire s1c_to_j2_a   = s1c_v_c[9]  && !j2_v_c[9]  && n_chg_g[2];
+	wire s1c_to_j2_b   = s1c_v_c[10] && !j2_v_c[10] && n_chg_g[2];
+	wire s1c_to_j2_c   = s1c_v_c[11] && !j2_v_c[11] && n_chg_g[3];
+	wire s1a_adv_raw_c = s1a_v && !s1b_v && !s1c_v;
+	wire j1_adv_raw_c  = j1_valid && (!s1a_v || s1a_adv_raw_c);
+
+	wire j_leave_j2p_pre = P && !p_v_c[26] && j2_v && j2_go_j2p_r && (!fill_raw_w_en || !w_valid) &&
+		!chg_prev_c[5] && !(P && !p_stale_c[5] && w_hld_go_c[5]);
+	wire j_leave_axi_pre = P && !j2_src_p && !d_r_v && !err_busy && j2_v &&
+		((g_ready && j2_go_axi_r) || j2_go_bad_r) && !chg_rev_r;
+	wire j_leave = inv_gw_n && (j_leave_j2p_pre || j_leave_axi_pre);
+
+	wire j_leave_j2p_c = P && !p_v_c[27] && j2_v_c[30] && j2_go_j2p_q[1] && (!fill_raw_w_en || !w_valid) &&
+		!chg_prev_c[4] && !(P && !p_stale_c[4] && w_hld_go_c[4]);
+	wire j_leave_axi_c = P && !j2_sp_c[0] && !d_r_v_g[9] && !err_busy && j2_v_c[30] &&
+		((g_ready && j2_go_axi_q[1]) || j2_go_bad_q[1]) && !chg_rev_qb;
+	wire j_leave_c = inv_gw_n && (j_leave_j2p_c || j_leave_axi_c);
+
+	wire j_leave_j2p_ga = P && !p_v_c[25] && j2_v_c[29] && j2_go_j2p_q[2] && (!fill_raw_w_en || !w_valid) &&
+		!chg_prev_c[3] && !(P && !p_stale_c[3] && w_hld_go_c[3]);
+	wire j_leave_axi_ga = P && !j2_sp_c[1] && !d_r_v_g[8] && !err_busy && j2_v_c[29] &&
+		((g_ready && j2_go_axi_q[2]) || j2_go_bad_q[2]) && !chg_rev_qc;
+	wire j_leave_ga = inv_gw_n && (j_leave_j2p_ga || j_leave_axi_ga);
+
+	wire j_leave_j2p_gb = P && !p_v_c[24] && j2_v_c[28] && j2_go_j2p_r && (!fill_raw_w_en || !w_valid) &&
+		!chg_prev_c[2] && !(P && !p_stale_c[2] && w_hld_go_c[2]);
+	wire j_leave_axi_gb = P && !j2_sp_c[2] && !d_r_v_g[7] && !err_busy && j2_v_c[28] &&
+		((g_ready && j2_go_axi_r) || j2_go_bad_r) && !chg_rev_qd;
+	wire j_leave_gb = inv_gw_n && (j_leave_j2p_gb || j_leave_axi_gb);
+	wire a_to_ad = a_valid && a_direct && !a_blocked_jp_a && !ad_r_v;
+	wire a_to_j  = P && a_valid && !a_direct && !a_blocked && !j_v_c[2];
+	assign a_take = a_to_ad || a_to_j;
 
 	/* ------------------------------------------- invalidation */
 
 	assign fill_raw = P && w_v_eff && !w_err_eff && !p_stale;
-	wire w_stale = p_stale || (inv_v_r && p_inv);
-	assign fill = fill_raw && !(inv_v_r && p_inv);
+	wire w_stale = p_stale || (inv_v_r2 && p_inv);
+	assign fill = fill_raw && !(inv_v_r2 && p_inv);
 	assign inv_pending = inv_pend;
 
 	/* ------------------------------------------- Pipeline control */
 
+	/* Payload registers captured unconditionally without !chg gating (bounded depth & fanout) */
+	always @(posedge clk) begin
+		if (j1_adv_g[0]) begin
+			s1a_slot     <= j1_slot;
+			s1a_g[4:0]   <= j1_g[4:0];
+			s1a_write    <= j1_write;
+		end
+		if (j1_adv_g[1]) begin
+			s1a_g[14:5]  <= j1_g[14:5];
+			s1a_src_p    <= src_p_g[4];
+			s1a_p_err    <= src_p_g[4] && p_err;
+		end
+		if (j1_adv_g[2]) begin
+			s1a_g[GW-1:15] <= j1_g[GW-1:15];
+			s1a_tag[6:0]   <= j1_tag[6:0];
+		end
+		if (j1_adv_g[3]) begin
+			s1a_tag[TAGW-1:7] <= j1_tag[TAGW-1:7];
+			s1a_byte          <= j1_byte;
+		end
+		if (s1a_v && !s1b_v && !s1c_v) begin
+			s1b_src_p <= s1a_src_p;
+			s1b_sp_b  <= s1a_src_p;
+			s1b_p_err <= s1a_p_err;
+			s1b_slot  <= s1a_slot;
+		end
+		if (s1b_v_c[1]) begin
+			s1c_src_p  <= s1b_src_p;
+			s1c_sp_d   <= s1b_src_p;
+			s1c_sp_b   <= s1b_src_p;
+			s1c_sp_grp <= {N_GRP{s1b_sp_b}};
+			s1c_p_err  <= s1b_p_err;
+		end
+		if (s1b_v_c[2]) begin
+			s1c_slot   <= s1b_slot;
+			s1c_perr_u <= s1b_p_err;
+			s1c_rng_c  <= {4{s1b_src_p ? p_rng : j_rng}};
+		end
+		if (s1c_v && !s1c_cap && !s1c_to_j2_raw) begin
+			s1c_b           <= s_b;
+			s1c_hit         <= pl_hit;
+			s1c_cam         <= s_cam;
+			s1c_ok_r        <= s1c_ok_w;
+			s1c_ref_r       <= s1c_ref_w;
+			s1c_miss_r      <= s1c_miss_w;
+			s1c_miss_gw_r   <= s1c_miss_w_gl;
+			s1c_miss_gw_u_r <= s1c_miss_w_gu;
+		end
+		if (s1c_to_j2_raw) begin
+			j2_src_p     <= s1c_sp_b;
+			j2_p_err     <= s1c_p_err;
+			j2_ok_r      <= s1c_ok;
+			j2_ref_r     <= s1c_ref;
+			j2_miss_r    <= s1c_miss;
+			j2_go_axi_r  <= s1c_ok && !(s1c_sp_b && s1c_p_err);
+			j2_go_bad_r  <= (s1c_sp_b && s1c_p_err) || s1c_ref;
+			j2_go_walk_r <= s1c_sp_b && !s1c_p_err && s1c_miss_wlk;
+			j2_go_j2p_r  <= !s1c_sp_b && s1c_miss;
+		end
+		if (s1c_to_j2_raw_q) begin
+			j2_miss_q[1:0]    <= {2{s1c_miss}};
+			j2_go_axi_q[1:0]  <= {2{s1c_ok && !(s1c_sp_c[4] && s1c_p_err)}};
+			j2_go_bad_q[1:0]  <= {2{(s1c_sp_c[4] && s1c_p_err) || s1c_ref}};
+			j2_go_walk_q[1:0] <= {2{s1c_sp_c[4] && !s1c_p_err && s1c_miss_wlk}};
+			j2_go_j2p_q[1:0]  <= {2{!s1c_sp_c[4] && s1c_miss}};
+		end
+		if (s1c_to_j2_raw_gw) begin
+			j2_miss_q[2]    <= s1c_miss;
+			j2_go_axi_q[2]  <= s1c_ok && !(s1c_sp_c[5] && s1c_p_err);
+			j2_go_bad_q[2]  <= (s1c_sp_c[5] && s1c_p_err) || s1c_ref;
+			j2_go_walk_q[2] <= s1c_sp_c[5] && !s1c_p_err && s1c_miss_wlk;
+			j2_go_j2p_q[2]  <= !s1c_sp_c[5] && s1c_miss;
+		end
+	end
+
+	wire ad_avail_bad = a_valid && !ad_r_v && (!a_inside || a_tw);
+	wire ad_avail_go  = a_valid && !ad_r_v && !a_chk && a_inside && !a_tw;
+	wire ad_set_bad   = ad_avail_bad && !a_blocked_jp_a;
+	wire ad_set_go    = ad_avail_go  && !a_blocked_jp_a;
+
+	wire non_d_wait_c = ad_r_v || (P && j2_v && (j2_go_bad_r || j2_go_axi_r));
+	wire d_yield_hold = non_d_wait_c && ((d_on && d_head[1]) || g_ready || ad_bad_r || (P && j2_v && j2_go_bad_r));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			s1_v <= 1'b0;
-			j2_v <= 1'b0;
-			inv_v_r <= 1'b0;
-			p_chk_inv_r <= 1'b0;
-			w_hld_v <= 1'b0;
-			w_hld_err <= 1'b0;
-		end else if (flush || !P) begin
-			s1_v <= 1'b0;
-			j2_v <= 1'b0;
-			inv_v_r <= 1'b0;
-			p_chk_inv_r <= 1'b0;
-			w_hld_v <= 1'b0;
+			d_r_v        <= 1'b0;
+			d_go_r       <= 1'b0;
+			d_bad_r      <= 1'b0;
+			d_go_c       <= 3'd0;
+			d_bad_c      <= 3'd0;
+			d_yield_q    <= 3'd0;
+		end else if (flush_r[0] && (ROOT_KEEP == 0)) begin
+			d_r_v        <= 1'b0;
+			d_go_r       <= 1'b0;
+			d_bad_r      <= 1'b0;
+			d_go_c       <= 3'd0;
+			d_bad_c      <= 3'd0;
+			d_yield_q    <= 3'd0;
 		end else begin
-			inv_v_r <= inv_valid;
-			p_chk_inv_r <= p_walk && inv_valid;
-			if (inv_valid && w_valid) begin
-				w_hld_v <= 1'b1;
-				w_hld_err <= w_error;
-			end else if (w_hld_v) begin
-				w_hld_v <= 1'b0;
+			d_r_v    <= (d_r_v && !d_r_take) || (!d_r_v && !d_yield_q[0] && d_on && (HAS_DC != 0));
+			d_go_r   <= (d_go_r && !d_r_take) || (!d_r_v && !d_yield_q[0] && d_on && (HAS_DC != 0) && d_inside);
+			d_bad_r  <= (d_bad_r && !d_r_take) || (!d_r_v && !d_yield_q[0] && d_on && (HAS_DC != 0) && !d_inside);
+			d_go_c   <= {3{(d_go_r && !d_r_take) || (!d_r_v && !d_yield_q[0] && d_on && (HAS_DC != 0) && d_inside)}};
+			d_bad_c  <= {3{(d_bad_r && !d_r_take) || (!d_r_v && !d_yield_q[0] && d_on && (HAS_DC != 0) && !d_inside)}};
+			if (HAS_DC == 0)
+				d_yield_q <= 3'd0;
+			else if (d_r_v && d_r_take)
+				d_yield_q <= {3{d_yield_hold}};
+			else if ((!d_r_v && done) || !d_yield_hold)
+				d_yield_q <= 3'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ad_r_v       <= 1'b0;
+			ad_go_r      <= 1'b0;
+			ad_bad_r     <= 1'b0;
+		end else if (flush_r[0]) begin
+			ad_r_v       <= 1'b0;
+			ad_go_r      <= 1'b0;
+			ad_bad_r     <= 1'b0;
+		end else begin
+			ad_r_v   <= (ad_r_v && !ad_r_take) || ad_set_go || ad_set_bad;
+			ad_go_r  <= (ad_go_r && !ad_r_take) || ad_set_go;
+			ad_bad_r <= (ad_bad_r && !ad_r_take) || ad_set_bad;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			s1a_v        <= 1'b0;
+			s1b_v        <= 1'b0;
+			s1c_v        <= 1'b0;
+			s1c_cap      <= 1'b0;
+			s1c_cap_m    <= 1'b0;
+			s1c_cap_gw   <= 1'b0;
+			s1c_cap_gw_u <= 1'b0;
+			j2_v         <= 1'b0;
+			w_hld_v      <= 1'b0;
+			w_hld_err    <= 1'b0;
+			w_hld_go_r   <= 1'b0;
+		end else if (flush_r[5]) begin
+			s1a_v        <= 1'b0;
+			s1b_v        <= 1'b0;
+			s1c_v        <= 1'b0;
+			s1c_cap      <= 1'b0;
+			s1c_cap_m    <= 1'b0;
+			s1c_cap_gw   <= 1'b0;
+			s1c_cap_gw_u <= 1'b0;
+			j2_v         <= 1'b0;
+			w_hld_v      <= 1'b0;
+			w_hld_go_r   <= 1'b0;
+		end else begin
+			if (inv_busy_0 && w_valid && !w_hld_v) begin
+				w_hld_v    <= 1'b1;
+				w_hld_err  <= w_error;
+				w_hld_go_r <= !w_error;
+			end else if (!inv_busy_0 && w_hld_v) begin
+				w_hld_v    <= 1'b0;
+				w_hld_go_r <= 1'b0;
 			end
 
 			if (chg) begin
-				s1_v <= 1'b0;
-			end else if (j1_advance) begin
-				s1_v <= 1'b1;
-				s1_src_p <= src_p;
-				s1_p_err <= src_p && p_err;
-				s1_head <= j1_head;
-				s1_data <= src_p ? p_data : j_data;
-				s1_line <= j1_line;
-				s1_idx <= j1_idx;
-				s1_rng <= j1_rng;
-				s1_write <= j1_write;
-			end else if (s1_advance) begin
-				s1_v <= 1'b0;
+				s1a_v        <= 1'b0;
+				s1b_v        <= 1'b0;
+				s1c_v        <= 1'b0;
+				s1c_cap      <= 1'b0;
+				s1c_cap_m    <= 1'b0;
+				s1c_cap_gw   <= 1'b0;
+				s1c_cap_gw_u <= 1'b0;
+			end else begin
+				if (j1_adv_raw_c)
+					s1a_v <= 1'b1;
+				else if (s1a_adv_raw_c)
+					s1a_v <= 1'b0;
+
+				if (s1a_adv_raw_c)
+					s1b_v <= 1'b1;
+				else if (s1b_v)
+					s1b_v <= 1'b0;
+
+				if (s1b_v) begin
+					s1c_v        <= 1'b1;
+					s1c_cap      <= 1'b0;
+					s1c_cap_m    <= 1'b0;
+					s1c_cap_gw   <= 1'b0;
+					s1c_cap_gw_u <= 1'b0;
+				end else if (s1c_to_j2_raw_s1c) begin
+					s1c_v        <= 1'b0;
+					s1c_cap      <= 1'b0;
+					s1c_cap_m    <= 1'b0;
+					s1c_cap_gw   <= 1'b0;
+					s1c_cap_gw_u <= 1'b0;
+				end else if (s1c_v && !s1c_cap) begin
+					s1c_cap      <= 1'b1;
+					s1c_cap_m    <= 1'b1;
+					s1c_cap_gw   <= 1'b1;
+					s1c_cap_gw_u <= 1'b1;
+				end
 			end
 
-			if (j2_v && (chg_rev || (fill_raw && !(s_ok || s_refuse)))) begin
+			if (j2_v && (chg_rev || ((fill_raw_fast || fill_raw_r) && j2_miss_r)))
 				j2_v <= 1'b0;
-			end else if (s1_advance) begin
+			else if (s1c_to_j2)
 				j2_v <= 1'b1;
-				j2_src_p <= s1_src_p;
-				j2_p_err <= s1_p_err;
-				j2_write_r <= s1_write;
-				j2_head <= s1_head;
-				j2_data <= s1_data;
-				j2_line <= s1_line;
-				j2_idx <= s1_idx;
-				j2_rng <= s1_rng;
-				j2_b <= s_b;
-				j2_hit <= pl_hit;
-				j2_cam <= s_cam;
-			end else if (j2_done) begin
+			else if (j2_done)
 				j2_v <= 1'b0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			inv_v_r1     <= 1'b0;
+			inv_v_r2     <= 1'b0;
+			gw_v_r       <= 1'b0;
+			gw_v_r2      <= 1'b0;
+			chg_rev_r    <= 1'b0;
+			chg_rev_qb   <= 1'b0;
+			chg_rev_qc   <= 1'b0;
+			chg_rev_qd   <= 1'b0;
+			chg_prev_r   <= 1'b0;
+			fill_raw_r   <= 1'b0;
+			p_chk_inv_r1 <= 1'b0;
+			p_chk_inv_r2 <= 1'b0;
+			chg_prev_c   <= 8'd0;
+			inv_v_r1_c   <= 4'd0;
+			gw_v_r_c     <= 4'd0;
+			p_stale_c    <= 8'd0;
+			w_hld_go_c   <= 8'd0;
+		end else begin
+			inv_v_r1     <= flush_r[35] ? 1'b0 : inv_valid;
+			inv_v_r1_c   <= flush_r[35] ? 4'd0 : {4{inv_valid}};
+			inv_v_r2     <= flush_r[35] ? 1'b0 : inv_v_r1;
+			gw_v_r       <= flush_r[34] ? 1'b0 : gw_valid;
+			gw_v_r_c     <= flush_r[34] ? 4'd0 : {4{gw_valid}};
+			gw_v_r2      <= flush_r[34] ? 1'b0 : gw_v_r;
+			chg_rev_r    <= flush_r[36] ? 1'b0 : (inv_valid || inv_v_r1_c[3] || gw_valid || gw_v_r_c[0]);
+			chg_rev_qb   <= flush_r[36] ? 1'b0 : (inv_valid || inv_v_r1_c[3] || gw_valid || gw_v_r_c[0]);
+			chg_rev_qc   <= flush_r[36] ? 1'b0 : (inv_valid || inv_v_r1_c[3] || gw_valid || gw_v_r_c[0]);
+			chg_rev_qd   <= flush_r[36] ? 1'b0 : (inv_valid || inv_v_r1_c[3] || gw_valid || gw_v_r_c[0]);
+			chg_prev_r   <= flush_r[36] ? 1'b0 : (inv_valid || inv_v_r1 || gw_valid || gw_v_r_c[1] || fill_raw_fast);
+			chg_prev_c[3:0] <= flush_r[36] ? 4'd0 : {4{inv_valid || inv_v_r1 || gw_valid || gw_v_r_c[1] || fill_raw_fast}};
+			chg_prev_c[7:4] <= flush_r[36] ? 4'd0 : {4{inv_valid || inv_v_r1_c[1] || gw_valid || gw_v_r_c[2] || fill_raw_fast}};
+			fill_raw_r   <= flush_r[35] ? 1'b0 : fill_raw;
+			p_chk_inv_r1 <= flush_r[35] ? 1'b0 : (p_walk && inv_valid);
+			p_chk_inv_r2 <= flush_r[35] ? 1'b0 : p_chk_inv_r1;
+
+			if (flush_r[40])
+				p_stale_c <= 8'd0;
+			else if (!d_r_v && !err_busy && g_ready && x_walk)
+				p_stale_c <= 8'd0;
+			else if (p_chk_inv_r2 && p_inv)
+				p_stale_c <= 8'hFF;
+
+			if (flush_r[41])
+				w_hld_go_c[3:0] <= 4'd0;
+			else if (inv_busy_0 && w_valid && !w_hld_v)
+				w_hld_go_c[3:0] <= {4{!w_error}};
+			else if (!inv_busy_0 && w_hld_v)
+				w_hld_go_c[3:0] <= 4'd0;
+
+			if (flush_r[41])
+				w_hld_go_c[7:4] <= 4'd0;
+			else if (inv_busy_1 && w_valid && !w_hld_v)
+				w_hld_go_c[7:4] <= {4{!w_error}};
+			else if (!inv_busy_1 && w_hld_v)
+				w_hld_go_c[7:4] <= 4'd0;
+		end
+	end
+
+	/* Replicated control FFs keeping <= 12 FFs per flush_r bit */
+	wire p_walk_set_nw = P && !err_busy && g_ready && !d_r_v && !chg_nw_eff && j2_v && j2_go_walk_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			p_v_c    <= 28'd0;
+			p_walk_c <= 9'd0;
+			j_v_c    <= 8'd0;
+			s1a_v_c  <= 12'd0;
+			s1b_v_c  <= 12'd0;
+			s1c_v_c  <= 16'd0;
+			j2_v_c   <= 35'd0;
+			s1a_sp_c <= 9'd0;
+			s1b_sp_c <= 9'd0;
+			s1c_sp_c <= 9'd0;
+			j2_sp_c  <= 9'd0;
+		end else begin
+			if (flush_r[1]) begin
+				p_walk_c <= 9'd0;
+			end else if (w_v_eff) begin
+				p_walk_c <= 9'd0;
+			end else if (p_walk_set_nw) begin
+				p_walk_c <= 9'h1FF;
+			end
+			if (flush_r[2]) begin
+				p_v_c[7:0] <= 8'd0;
+			end else begin
+				if (fired_x && j2_src_p) p_v_c[7:0] <= 8'd0;
+				if (j_to_p)              p_v_c[7:0] <= 8'hFF;
+			end
+			if (flush_r[3]) begin
+				p_v_c[17:8] <= 10'd0;
+			end else begin
+				if (fired_x && j2_src_p) p_v_c[17:8] <= 10'd0;
+				if (j_to_p_b)            p_v_c[17:8] <= 10'h3FF;
+			end
+			if (flush_r[38]) begin
+				p_v_c[27:18] <= 10'd0;
+			end else begin
+				if (fired_x && j2_src_p) p_v_c[27:18] <= 10'd0;
+				if (j_to_p_c)            p_v_c[27:18] <= 10'h3FF;
+			end
+
+			if (flush_r[34]) begin
+				j_v_c <= 8'd0;
+			end else begin
+				if (j_leave_c) j_v_c <= 8'd0;
+				if (a_to_j)    j_v_c <= 8'hFF;
+			end
+
+			if (flush_r[30]) begin
+				s1a_v_c <= 12'd0;
+			end else if (chg) begin
+				s1a_v_c <= 12'd0;
+			end else if (j1_adv_raw_c) begin
+				s1a_v_c  <= 12'hFFF;
+				s1a_sp_c <= {9{src_p}};
+			end else if (s1a_adv_raw_c) begin
+				s1a_v_c <= 12'd0;
+			end
+
+			if (flush_r[7]) begin
+				s1b_v_c <= 12'd0;
+			end else if (chg) begin
+				s1b_v_c <= 12'd0;
+			end else if (s1a_adv_raw_c) begin
+				s1b_v_c  <= 12'hFFF;
+				s1b_sp_c <= {9{s1a_src_p}};
+			end else if (s1b_v) begin
+				s1b_v_c <= 12'd0;
+			end
+
+			if (flush_r[31]) begin
+				s1c_v_c[5:0] <= 6'd0;
+			end else if (chg) begin
+				s1c_v_c[5:0] <= 6'd0;
+			end else if (s1b_v) begin
+				s1c_v_c[5:0]  <= 6'h3F;
+				s1c_sp_c[5:0] <= {6{s1b_src_p}};
+			end else if (s1c_to_j2_raw_s1c) begin
+				s1c_v_c[5:0] <= 6'd0;
+			end
+
+			if (flush_r[39]) begin
+				s1c_v_c[15:6] <= 10'd0;
+			end else if (!n_chg_g[7]) begin
+				s1c_v_c[15:6] <= 10'd0;
+			end else if (s1b_v_c[9]) begin
+				s1c_v_c[15:6] <= 10'h3FF;
+				s1c_sp_c[8:6] <= {3{s1b_src_p}};
+			end else if (s1c_to_j2_raw_s1c2) begin
+				s1c_v_c[15:6] <= 10'd0;
+			end
+
+			if (flush_r[6]) begin
+				j2_v_c[10:0] <= 11'd0;
+			end else if (j2_v && (chg_rev || ((fill_raw_fast || fill_raw_r) && j2_miss_r))) begin
+				j2_v_c[10:0] <= 11'd0;
+			end else if (s1c_to_j2_a) begin
+				j2_v_c[10:0] <= 11'h7FF;
+			end else if (j2_done) begin
+				j2_v_c[10:0] <= 11'd0;
+			end
+
+			if (s1c_to_j2_b)
+				j2_sp_c <= {9{s1c_sp_c[6]}};
+
+			if (flush_r[32]) begin
+				j2_v_c[21:11] <= 11'd0;
+				j2_v_c[31]    <= 1'b0;
+			end else if (j2_v && (chg_rev_b || ((fill_raw_fast || fill_raw_r) && j2_miss_q[0]))) begin
+				j2_v_c[21:11] <= 11'd0;
+				j2_v_c[31]    <= 1'b0;
+			end else if (s1c_to_j2_c) begin
+				j2_v_c[21:11] <= 11'h7FF;
+				j2_v_c[31]    <= 1'b1;
+			end else if (j2_v && (
+				(P && !d_r_v_g[7] && !err_busy && g_ready && ((!chg_rev_b && j2_go_axi_q[0]) || (!chg_nw_eff && j2_go_walk_q[0]))) ||
+				(P && !d_r_v_g[7] && !err_busy && !chg_rev_b && j2_go_bad_q[0]) ||
+				(P && !p_v_c[10] && !chg_nw_eff && j2_go_j2p_q[0]))) begin
+				j2_v_c[21:11] <= 11'd0;
+				j2_v_c[31]    <= 1'b0;
+			end
+
+			if (flush_r[33]) begin
+				j2_v_c[30:22] <= 9'd0;
+				j2_v_c[34:32] <= 3'd0;
+			end else if (j2_v && (chg_rev_b || ((fill_raw_fast || fill_raw_r) && j2_miss_q[0]))) begin
+				j2_v_c[30:22] <= 9'd0;
+				j2_v_c[34:32] <= 3'd0;
+			end else if (s1c_to_j2_d) begin
+				j2_v_c[30:22] <= 9'h1FF;
+				j2_v_c[34:32] <= 3'h7;
+			end else if (j2_v && (
+				(P && !d_r_v_g[8] && !err_busy && g_ready && ((!chg_rev_b && j2_go_axi_q[0]) || (!chg_nw_eff && j2_go_walk_q[0]))) ||
+				(P && !d_r_v_g[8] && !err_busy && !chg_rev_b && j2_go_bad_q[0]) ||
+				(P && !p_v_c[11] && !chg_nw_eff && j2_go_j2p_q[0]))) begin
+				j2_v_c[30:22] <= 9'd0;
+				j2_v_c[34:32] <= 3'd0;
 			end
 		end
 	end
 
-	always @(posedge clk) begin
-		if (inv_valid && w_valid)
-			w_hld_data <= w_rdata;
+	/* Replicated control trees updating d_r/ad_r/j/p/w_hld valid slices & mux select slices */
+	wire d_r_set_a   = !d_yield_q[1] && d_on && (HAS_DC != 0);
+	wire d_r_set_b   = !d_yield_q[2] && d_on && (HAS_DC != 0);
+	wire ad_r_set_a  = a_valid && a_direct && !a_blocked_jp_c;
+	wire ad_r_set_b  = a_valid && a_direct && !a_blocked_jp_d;
+	wire ad_r_clr_c  = ad_r_take;
+	wire j_set_c_a   = P && a_valid && !a_direct && !a_blocked_jp_c && !(ad_r_v && (eq_ad_c[0] && eq_ad_c[1]) && (eq_ad_c[2] && eq_ad_c[3]));
+	wire j_set_c_b   = P && a_valid && !a_direct && !a_blocked_jp_d && !(ad_r_v && (eq_ad_c[0] && eq_ad_c[1]) && (eq_ad_c[2] && eq_ad_c[3]));
+	wire j_clr_c     = j_leave_ga;
+	wire j_clr_cb    = j_leave_gb;
+	wire p_set_c_a   = P && n_chg_g[4] && j2_v_c[30] && j2_go_j2p_r && !p_v_c[27];
+	wire p_set_c_b   = P && n_chg_g[5] && j2_v_c[29] && j2_go_j2p_r && !p_v_c[25];
+	wire p_clr_c     = fired_x && j2_src_p;
+	wire inv_busy_3  = inv_valid || inv_v_r1_c[3];
+	wire wh_set_c_a  = inv_busy_3 && w_valid;
+	wire wh_set_c_b  = inv_busy_1 && w_valid;
+	wire wh_clr_c_a  = !inv_busy_3;
+	wire wh_clr_c_b  = !inv_busy_1;
+
+	wire s1c_to_j2_d = s1c_v_c[12] && !j2_v_c[31] && n_chg_g[3];
+	wire j2_set_c_a  = s1c_v_c[13] && !j2_v_c[32] && n_chg_g[6];
+	wire j2_set_c_b  = s1c_v_c[14] && !j2_v_c[33] && n_chg_g[7];
+	wire j2_set_pa   = s1c_v_c[15] && !j2_v_c[34] && n_chg_g[6];
+	wire j2_set_pb   = s1c_v_c[12] && !j2_v_c[31] && n_chg_g[7];
+
+	wire [4:0] j2_clr_base_q;
+	wire [1:0] j2_clr_base_h;
+	genvar gjb;
+	for (gjb = 0; gjb < 5; gjb = gjb + 1) begin : g_j2_base
+		localparam integer JB_IDX = (gjb < 3) ? 1 : 2;
+		localparam integer CS_IDX = (gjb < 3) ? 6 : 7;
+		wire chg_r_b = (gjb < 3) ? chg_rev_c : chg_rev_d;
+`ifdef MUT_PROT_RECHECK
+		wire chg_nw_b = 1'b0;
+`else
+		wire chg_nw_b = inv_valid || gw_valid || chg_prev_c[CS_IDX] || (P && !p_stale_c[CS_IDX] && w_hld_go_c[CS_IDX]);
+`endif
+		wire j2_fin_aw_q  = P && !d_r_v_g[gjb] && !err_busy && g_ready && ((!chg_r_b && j2_go_axi_q[JB_IDX]) || (!chg_nw_b && j2_go_walk_q[JB_IDX]));
+		wire j2_fin_bad_q = P && !d_r_v_g[gjb] && !err_busy && !chg_r_b && j2_go_bad_q[JB_IDX];
+		wire j2_fin_p_b   = P && !p_v_c[14 + gjb] && !chg_nw_b && j2_go_j2p_q[JB_IDX];
+		assign j2_clr_base_q[gjb] = chg_r_b || ((fill_raw_fast || fill_raw_r) && j2_miss_q[JB_IDX]) || j2_fin_aw_q || j2_fin_bad_q || j2_fin_p_b;
+	end
+	for (gjb = 0; gjb < 2; gjb = gjb + 1) begin : g_j2_hbase
+`ifdef MUT_PROT_RECHECK
+		wire chg_nw_hb = 1'b0;
+`else
+		wire chg_nw_hb = inv_valid || gw_valid || chg_prev_c[7] || (P && !p_stale_c[7] && w_hld_go_c[7]);
+`endif
+		wire j2_fin_aw_hq  = P && !d_r_v_g[5 + gjb] && !err_busy && g_ready && ((!chg_rev_d && j2_go_axi_q[2]) || (!chg_nw_hb && j2_go_walk_q[2]));
+		wire j2_fin_bad_hq = P && !d_r_v_g[5 + gjb] && !err_busy && !chg_rev_d && j2_go_bad_q[2];
+		wire j2_fin_p_hb   = P && !p_v_c[20 + gjb] && !chg_nw_hb && j2_go_j2p_q[2];
+		assign j2_clr_base_h[gjb] = chg_rev_d || ((fill_raw_fast || fill_raw_r) && j2_miss_q[2]) || j2_fin_aw_hq || j2_fin_bad_hq || j2_fin_p_hb;
 	end
 
-	/* ------------------------------------------- J and P registers */
+	wire [N_GRP-1:0] j2_clr_mux, j2_clr_hmux;
+	genvar gjm;
+	for (gjm = 0; gjm < N_GRP; gjm = gjm + 1) begin : g_j2_clr
+		assign j2_clr_mux[gjm]  = j2_v_c[12 + gjm] && j2_clr_base_q[gjm >> 1];
+		assign j2_clr_hmux[gjm] = j2_v_c[12 + ((gjm + 4) & 7)] && j2_clr_base_h[gjm / 5];
+	end
+
+	genvar gg_v, gs_v;
+	for (gg_v = 0; gg_v < N_GRP; gg_v = gg_v + 1) begin : g_rep_grp
+			wire fl_g_src_a = flush_r[8 + gg_v];
+			wire fl_g_src_b = flush_r[18 + gg_v];
+			wire j2_clr_gg  = j2_clr_mux[gg_v];
+			wire j2_clr_hg  = j2_clr_hmux[gg_v];
+			wire d_set_g   = !d_r_v_g[gg_v] && ((gg_v < 5) ? d_r_set_a : d_r_set_b);
+			wire d_clr_g   =  d_r_v_g[gg_v] && d_r_take_g[gg_v >> 2];
+			wire ad_set_g  = !ad_r_v_g[gg_v] && ((gg_v < 5) ? ad_r_set_a : ad_r_set_b);
+			wire ad_clr_g  =  ad_r_v_g[gg_v] && ad_r_clr_c;
+			wire j_set_g   = !j_v_g[gg_v] && ((gg_v < 5) ? j_set_c_a : j_set_c_b);
+			wire j_clr_g   =  j_v_g[gg_v] && ((gg_v < 5) ? j_clr_c : j_clr_cb);
+			wire p_set_g   = !p_v_g[gg_v] && ((gg_v < 5) ? p_set_c_a : p_set_c_b);
+			wire p_clr_g   =  p_v_g[gg_v] && p_clr_c;
+			wire wh_set_g  = !w_hld_v_g[gg_v] && ((gg_v < 5) ? wh_set_c_a : wh_set_c_b);
+			wire wh_clr_g  =  w_hld_v_g[gg_v] && wh_clr_c_a;
+			wire whm_set_g = !w_hld_m_g[gg_v] && ((gg_v < 5) ? wh_set_c_a : wh_set_c_b);
+			wire whm_clr_g =  w_hld_m_g[gg_v] && wh_clr_c_b;
+
+			wire sj2_set_g  = !sel_j2_g[gg_v]  && ((gg_v < 5) ? j2_set_c_a : j2_set_c_b);
+			wire sj2p_set_g = !sel_j2p_g[gg_v] && ((gg_v < 5) ? j2_set_pa  : j2_set_pb);
+			wire sj2_clr_g  = j2_clr_gg;
+			wire sj2_set_hg  = !sel_j2_hg[gg_v]  && ((gg_v < 5) ? j2_set_c_b : j2_set_c_a);
+			wire sj2p_set_hg = !sel_j2p_hg[gg_v] && ((gg_v < 5) ? j2_set_pb  : j2_set_pa);
+			wire sj2_clr_hg  = j2_clr_hg;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					flush_ga[gg_v]   <= 1'b0;
+					flush_gb[gg_v]   <= 1'b0;
+					flush_gc[gg_v]   <= 1'b0;
+					flush_gd[gg_v]   <= 1'b0;
+					flush_ge[gg_v]   <= 1'b0;
+					flush_gf[gg_v]   <= 1'b0;
+					flush_gg[gg_v]   <= 1'b0;
+					flush_gh[gg_v]   <= 1'b0;
+					d_r_v_g[gg_v]    <= 1'b0;
+					ad_r_v_g[gg_v]   <= 1'b0;
+					j_v_g[gg_v]      <= 1'b0;
+					p_v_g[gg_v]      <= 1'b0;
+					w_hld_v_g[gg_v]  <= 1'b0;
+					w_hld_m_g[gg_v]  <= 1'b0;
+					sel_j2_g[gg_v]   <= 1'b0;
+					sel_j2p_g[gg_v]  <= 1'b0;
+					sel_j2_hg[gg_v]  <= 1'b0;
+					sel_j2p_hg[gg_v] <= 1'b0;
+				end else begin
+					flush_ga[gg_v]   <= flush_r0[5];
+					flush_gb[gg_v]   <= flush_r0[6];
+					flush_gc[gg_v]   <= flush_r0[7];
+					flush_gd[gg_v]   <= flush_r0[8];
+					flush_ge[gg_v]   <= flush_r0[9];
+					flush_gf[gg_v]   <= flush_r0[10];
+					flush_gg[gg_v]   <= flush_r0[11];
+					flush_gh[gg_v]   <= flush_r0[12];
+					if (fl_g_src_a && (ROOT_KEEP == 0)) begin
+						d_r_v_g[gg_v]   <= 1'b0;
+					end else begin
+						if (d_clr_g)       d_r_v_g[gg_v]   <= 1'b0;
+						else if (d_set_g)  d_r_v_g[gg_v]   <= 1'b1;
+					end
+					if (fl_g_src_a) begin
+						ad_r_v_g[gg_v]  <= 1'b0;
+						j_v_g[gg_v]     <= 1'b0;
+						p_v_g[gg_v]     <= 1'b0;
+					end else begin
+						if (ad_clr_g)      ad_r_v_g[gg_v]  <= 1'b0;
+						else if (ad_set_g) ad_r_v_g[gg_v]  <= 1'b1;
+						if (j_set_g)       j_v_g[gg_v]     <= 1'b1;
+						else if (j_clr_g)  j_v_g[gg_v]     <= 1'b0;
+						if (p_set_g)       p_v_g[gg_v]     <= 1'b1;
+						else if (p_clr_g)  p_v_g[gg_v]     <= 1'b0;
+					end
+					if (fl_g_src_b) begin
+						w_hld_v_g[gg_v] <= 1'b0;
+						w_hld_m_g[gg_v] <= 1'b0;
+						sel_j2_g[gg_v]  <= 1'b0;
+						sel_j2p_g[gg_v] <= 1'b0;
+						sel_j2_hg[gg_v]  <= 1'b0;
+						sel_j2p_hg[gg_v] <= 1'b0;
+					end else begin
+						if (wh_set_g)      w_hld_v_g[gg_v] <= 1'b1;
+						else if (wh_clr_g) w_hld_v_g[gg_v] <= 1'b0;
+						if (whm_set_g)     w_hld_m_g[gg_v] <= 1'b1;
+						else if (whm_clr_g) w_hld_m_g[gg_v] <= 1'b0;
+						if (sj2_set_g)     sel_j2_g[gg_v]  <= 1'b1;
+						else if (sj2_clr_g) sel_j2_g[gg_v] <= 1'b0;
+						if (sj2p_set_g)    sel_j2p_g[gg_v] <= 1'b1;
+						else if (sj2_clr_g) sel_j2p_g[gg_v] <= 1'b0;
+						if (sj2_set_hg)     sel_j2_hg[gg_v]  <= 1'b1;
+						else if (sj2_clr_hg) sel_j2_hg[gg_v] <= 1'b0;
+						if (sj2p_set_hg)    sel_j2p_hg[gg_v] <= 1'b1;
+						else if (sj2_clr_hg) sel_j2p_hg[gg_v] <= 1'b0;
+					end
+				end
+			end
+
+			for (gs_v = 0; gs_v < SL_PER_GRP; gs_v = gs_v + 1) begin : g_sl_v
+				localparam integer SL = gg_v * SL_PER_GRP + gs_v;
+				if (SL < N_SL) begin : g_sl_act
+					always @(posedge clk or negedge rst_n) begin
+						if (!rst_n) begin
+							d_r_v_sl[SL]   <= 1'b0;
+							ad_r_v_sl[SL]  <= 1'b0;
+							j_cap_s[SL]    <= 1'b0;
+							p_v_sl[SL]     <= 1'b0;
+							w_hld_v_sl[SL] <= 1'b0;
+							w_hld_m_sl[SL] <= 1'b0;
+							sel_d_sl[SL]   <= 1'b0;
+							sel_j2_sl[SL]  <= 1'b0;
+							sel_j2p_sl[SL] <= 1'b0;
+						end else begin
+							d_r_v_sl[SL]   <= (flush_ga[gg_v] && (ROOT_KEEP == 0)) ? 1'b0 : ((d_r_v_sl[SL]  && !d_clr_g)  || d_set_g);
+							ad_r_v_sl[SL]  <= flush_gb[gg_v] ? 1'b0 : ((ad_r_v_sl[SL] && !ad_clr_g) || ad_set_g);
+							j_cap_s[SL]    <= flush_gc[gg_v] ? 1'b0 : j_cap_m[SL & 3];
+							p_v_sl[SL]     <= flush_gd[gg_v] ? 1'b0 : ((p_v_sl[SL]    && !p_clr_g)  || p_set_g);
+							w_hld_v_sl[SL] <= flush_ge[gg_v] ? 1'b0 : ((w_hld_v_sl[SL] && !wh_clr_g) || wh_set_g);
+							w_hld_m_sl[SL] <= flush_gf[gg_v] ? 1'b0 : ((w_hld_m_sl[SL] && !whm_clr_g) || whm_set_g);
+							sel_d_sl[SL]   <= (flush_gg[gg_v] && (ROOT_KEEP == 0)) ? 1'b0 : ((sel_d_sl[SL]  && !d_clr_g)  || d_set_g);
+							sel_j2_sl[SL]  <= flush_gh[gg_v] ? 1'b0 : ((sel_j2_sl[SL] && !sj2_clr_g) || sj2_set_g);
+							if (sj2p_set_g)
+								sel_j2p_sl[SL] <= s1c_sp_grp[gg_v];
+						end
+					end
+				end
+			end
+
+			for (gs_v = 0; gs_v < HD_PER_GRP; gs_v = gs_v + 1) begin : g_hd_v
+				localparam integer HSL = gg_v * HD_PER_GRP + gs_v;
+				if (HSL < N_HD_SL) begin : g_hd_act
+					always @(posedge clk or negedge rst_n) begin
+						if (!rst_n) begin
+							d_r_v_hd[HSL]   <= 1'b0;
+							ad_r_v_hd[HSL]  <= 1'b0;
+							j_v_hd[HSL]     <= 1'b0;
+							p_v_hd[HSL]     <= 1'b0;
+							sel_d_hd[HSL]   <= 1'b0;
+							sel_j2_hd[HSL]  <= 1'b0;
+							sel_j2p_hd[HSL] <= 1'b0;
+						end else begin
+							d_r_v_hd[HSL]  <= (flush_ga[gg_v] && (ROOT_KEEP == 0)) ? 1'b0 : ((d_r_v_hd[HSL]  && !d_clr_g)  || d_set_g);
+							ad_r_v_hd[HSL] <= flush_gb[gg_v] ? 1'b0 : ((ad_r_v_hd[HSL] && !ad_clr_g) || ad_set_g);
+							j_v_hd[HSL]    <= flush_gc[gg_v] ? 1'b0 : ((j_v_hd[HSL]    && !j_clr_g)  || j_set_g);
+							p_v_hd[HSL]    <= flush_gd[gg_v] ? 1'b0 : ((p_v_hd[HSL]    && !p_clr_g)  || p_set_g);
+							sel_d_hd[HSL]  <= (flush_gg[gg_v] && (ROOT_KEEP == 0)) ? 1'b0 : ((sel_d_hd[HSL]  && !d_clr_g) || d_set_g);
+							sel_j2_hd[HSL] <= flush_gh[gg_v] ? 1'b0 : ((sel_j2_hd[HSL] && !sj2_clr_hg) || sj2_set_hg);
+							if (sj2p_set_hg)
+								sel_j2p_hd[HSL] <= s1c_sp_grp[gg_v];
+						end
+					end
+				end
+			end
+		end
+
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				j_cap_m <= 4'd0;
+			else if (flush_r[40])
+				j_cap_m <= 4'd0;
+			else
+				j_cap_m <= {4{a_to_j}};
+		end
+
+		/* Sliced data payload registers gated ONLY by pure FFs (<= 8 FFs per slice FF) */
+		for (gw_sl = 0; gw_sl < N_SL; gw_sl = gw_sl + 1) begin : g_data_sl
+			localparam integer B0 = gw_sl * SL_W;
+			localparam integer BW = (B0 + SL_W <= LB) ? SL_W : (LB - B0);
+			always @(posedge clk) begin
+				a_data_q0[B0 +: BW] <= a_data[B0 +: BW];
+				a_data_q1[B0 +: BW] <= a_data_q0[B0 +: BW];
+				if (!d_r_v_sl[gw_sl])
+					d_r_data[B0 +: BW] <= d_data[B0 +: BW];
+				if (!ad_r_v_sl[gw_sl])
+					ad_r_data[B0 +: BW] <= a_data[B0 +: BW];
+				if (j_cap_s[gw_sl])
+					j_data[B0 +: BW] <= a_data_q1[B0 +: BW];
+				if (!p_v_sl[gw_sl])
+					p_data[B0 +: BW] <= j_data[B0 +: BW];
+				if (!w_hld_v_sl[gw_sl])
+					w_hld_data[B0 +: BW] <= w_rdata[B0 +: BW];
+			end
+		end
+
+		/* Sliced header + line registers gated ONLY by pure FFs */
+		wire [HPW+LA_W-1:0] d_hl_in = {d_line, d_head[HPW-1:0]};
+		wire [HPW+LA_W-1:0] a_hl_in = {a_line, a_head[HPW-1:0]};
+		reg  [HPW+LA_W-1:0] d_hl_r, ad_hl_r, j_hl_r, p_hl_r;
+		for (gw_sl = 0; gw_sl < N_HD_SL; gw_sl = gw_sl + 1) begin : g_hl_sl
+			localparam integer B0 = gw_sl * HD_SL_W;
+			localparam integer BW = (B0 + HD_SL_W <= HPW + LA_W) ? HD_SL_W : (HPW + LA_W - B0);
+			always @(posedge clk) begin
+				if (!d_r_v_hd[gw_sl])
+					d_hl_r[B0 +: BW] <= d_hl_in[B0 +: BW];
+				if (!ad_r_v_hd[gw_sl])
+					ad_hl_r[B0 +: BW] <= a_hl_in[B0 +: BW];
+				if (!j_v_hd[gw_sl])
+					j_hl_r[B0 +: BW] <= a_hl_in[B0 +: BW];
+				if (!p_v_hd[gw_sl])
+					p_hl_r[B0 +: BW] <= j_hl_r[B0 +: BW];
+			end
+		end
+
+	/* Aliases keeping hierarchical names valid (driven by sliced header/line regs) */
+	always @(*) begin
+		d_r_head  = d_hl_r[HPW-1:0];
+		d_r_line  = d_hl_r[HPW +: LA_W];
+		ad_r_head = ad_hl_r[HPW-1:0];
+		ad_r_line = ad_hl_r[HPW +: LA_W];
+		j_head    = j_hl_r[HPW-1:0];
+		j_line    = j_hl_r[HPW +: LA_W];
+		p_head    = p_hl_r[HPW-1:0];
+		p_line    = p_hl_r[HPW +: LA_W];
+	end
+
+	always @(posedge clk) begin
+		if (!d_r_v)
+			d_r_inside <= d_inside;
+		if (!ad_r_v) begin
+			ad_r_inside <= a_inside;
+			ad_r_tw     <= a_tw;
+			ad_r_chk    <= a_chk;
+		end
+		if (!j_v_c[3])
+			j_idx[GW/2-1:0] <= a_idx[GW/2-1:0];
+		if (!j_v_c[4])
+			j_idx[GW-1:GW/2] <= a_idx[GW-1:GW/2];
+		if (!j_v_c[5]) begin
+			j_rng     <= a_rng;
+			j_write_r <= a_head[1] || rmw_of(a_head[19:12]);
+		end
+		if (!p_v_c[12])
+			p_idx[GW/2-1:0] <= j_idx[GW/2-1:0];
+		if (!p_v_c[13])
+			p_idx[GW-1:GW/2] <= j_idx[GW-1:GW/2];
+		if (!p_v_c[11]) begin
+			p_rng     <= j_rng;
+			p_write_r <= j_write_r;
+		end
+	end
+
+	/* ------------------------------------------- J and P control */
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			j_v <= 1'b0;
-			p_v <= 1'b0;
-			p_walk <= 1'b0;
-			p_stale <= 1'b0;
-			p_err <= 1'b0;
+			j_v_r    <= 1'b0;
+			p_v_r    <= 1'b0;
+			p_walk_r <= 1'b0;
+			p_stale  <= 1'b0;
+			p_err    <= 1'b0;
 			inv_pend <= 1'b0;
-		end else if (flush || !P) begin
-			j_v <= 1'b0;
-			p_v <= 1'b0;
-			p_walk <= 1'b0;
-			p_stale <= 1'b0;
-			p_err <= 1'b0;
+		end else if (flush_r[4]) begin
+			j_v_r    <= 1'b0;
+			p_v_r    <= 1'b0;
+			p_walk_r <= 1'b0;
+			p_stale  <= 1'b0;
+			p_err    <= 1'b0;
 			inv_pend <= 1'b0;
 		end else begin
 			if (j_leave)
-				j_v <= 1'b0;
+				j_v_r <= 1'b0;
 			if (a_to_j)
-				j_v <= 1'b1;
+				j_v_r <= 1'b1;
 			if (fired_x && j2_src_p) begin
-				p_v <= 1'b0;
+				p_v_r    <= 1'b0;
 				inv_pend <= 1'b0;
 			end
 			if (j_to_p) begin
-				p_v <= 1'b1;
+				p_v_r <= 1'b1;
 				p_err <= 1'b0;
 			end
-			if (g_fire && sel_w) begin
-				p_walk <= 1'b1;
-				p_stale <= 1'b0;
+			if (!d_r_v && !err_busy && g_ready && x_walk) begin
+				p_walk_r <= 1'b1;
+				p_stale  <= 1'b0;
 			end
 			if (p_walk && inv_valid) begin
 				inv_pend <= 1'b1;
-			end else if (p_chk_inv_r) begin
+			end else if (p_chk_inv_r2) begin
 				if (p_inv)
 					p_stale <= 1'b1;
-				else if (!p_stale && !(fired_x && j2_src_p) && !(w_v_eff && !w_stale))
+				else if (!p_stale)
 					inv_pend <= 1'b0;
 			end
 			if (w_v_eff) begin
-				p_walk <= 1'b0;
-				p_err <= w_err_eff;
+				p_walk_r <= 1'b0;
+				p_err    <= w_err_eff;
 				if (!w_stale)
 					inv_pend <= 1'b0;
 			end
 		end
 	end
 
-	always @(posedge clk) begin
-		if (a_to_j) begin
-			j_head <= a_head[HPW-1:0];
-			j_data <= a_data;
-			j_line <= a_line;
-			j_idx <= a_idx;
-			j_rng <= a_rng;
-			j_write_r <= a_head[1] || rmw_of(a_head[19:12]);
-		end
-		if (j_to_p) begin
-			p_head <= j2_head;
-			p_data <= j2_data;
-			p_line <= j2_line;
-			p_idx <= j2_idx;
-			p_rng <= j2_rng;
-			p_write_r <= j2_write_r;
+	/* Keep replicated g_line/g_user sel_w helper FFs synchronized without bloating flush_r */
+	integer gjw;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			dr_vw_l <= {N_WL_SL{1'b0}};
+			j2_gw_l <= {N_WL_SL{1'b0}};
+			dr_vw_u <= {N_U_SL{1'b0}};
+			j2_gw_u <= {N_U_SL{1'b0}};
+		end else begin
+			dr_vw_l <= {N_WL_SL{(d_r_v && !d_r_take) || (!d_r_v && !d_yield_q[1] && d_on && (HAS_DC != 0))}};
+			for (gjw = 0; gjw < N_WL_SL; gjw = gjw + 1) begin
+				if (s1c_to_j2_raw_gw)
+					j2_gw_l[gjw] <= s1c_sp_b && !s1c_p_err && s1c_miss_gw;
+			end
+
+			dr_vw_u <= {N_U_SL{(d_r_v && !d_r_take) || (!d_r_v && !d_yield_q[1] && d_on && (HAS_DC != 0))}};
+			for (gjw = 0; gjw < N_U_SL; gjw = gjw + 1) begin
+				if (s1c_to_j2_raw_s1c2)
+					j2_gw_u[gjw] <= s1c_sp_grp[9] && !s1c_perr_u && s1c_miss_gw_u;
+			end
 		end
 	end
 
-	wire unused_ok = &{1'b0, a_head, d_head, g_head, b_head, j_head, s1_head, lim_up, tgran,
-		p_idx, tend, a_idx_bo, w_line_co, lim_up_co, g_diff_bo, tgran_co, tend_co,
-		j2_head, j2_idx, aperture_base[11:0], inv_v_r};
+	wire unused_ok = &{1'b0, a_head, d_head, g_head_w, bad_head_w, j_head, p_head, d_r_head,
+		ad_r_head, ad_r_tw, ad_r_line, d_r_inside, ad_r_inside, j2_ok_r, j2_ref_r, s_ok, s_refuse, s_miss,
+		lim_up, tgran, p_idx, tend, a_idx_bo, w_line_co, gw_v_r2, x_valid, chg_rev_r, fill_raw_r,
+		lim_up_co, g_diff_bo, tgran_co, tend_co, aperture_base[11:0], inv_v_r2,
+		tbase_ceil_co, tend_ceil_co, a_sub_tb_unused, a_sub_te_unused, unused_tw_fn,
+		s1c_b, s1c_hit, s1c_cam, s1c_src_p, n_chg, gw_v_r_c, j2_fin_p_b,
+		j2_v_c[30:29], s1c_to_j2, j1_adv_raw_c, g0_r, g0_plb_r, GW_ZERO, a_take, d_take};
+	end
+	endgenerate
 endmodule
 
 `default_nettype wire

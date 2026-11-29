@@ -179,10 +179,13 @@ module atg_su_sb #(
 	wire src3 = u_uop[ATG_UOP_USE3] && rs3_lt63;
 	wire src4 = pair && rs1_lt62;
 	/* A texture .3 form with Dref also reads rs1+3 (rs3 + 1). */
+	wire [5:0] rd_in_p1 = rd[5:0] & {6{en_post_sb_top5[12]}};
+	wire [5:0] rd_in_p2 = rd[5:0] & {6{en_post_sb_top5[13]}};
+	wire [5:0] rd_in_p3 = rd[5:0] & {6{en_post_sb_top5[14]}};
 	wire [5:0] rd_p1, rd_p2, rd_p3;
-	am_add #(.W(6)) u_add_rdp1 (.a(rd[5:0]), .b(6'd1), .ci(1'b0), .s(rd_p1), .co());
-	am_add #(.W(6)) u_add_rdp2 (.a(rd[5:0]), .b(6'd2), .ci(1'b0), .s(rd_p2), .co());
-	am_add #(.W(6)) u_add_rdp3 (.a(rd[5:0]), .b(6'd3), .ci(1'b0), .s(rd_p3), .co());
+	am_add #(.W(6)) u_add_rdp1 (.a(rd_in_p1), .b(6'd1), .ci(1'b0), .s(rd_p1), .co());
+	am_add #(.W(6)) u_add_rdp2 (.a(rd_in_p2), .b(6'd2), .ci(1'b0), .s(rd_p2), .co());
+	am_add #(.W(6)) u_add_rdp3 (.a(rd_in_p3), .b(6'd3), .ci(1'b0), .s(rd_p3), .co());
 	wire src5 = unit == ATG_UNIT_TEX && u_uop[ATG_UOP_SUB + 4] && op[ATG_TEX_CFORM] &&
 		rs3_lt62;
 	wire dst = wrd && rd_lt63;
@@ -210,13 +213,16 @@ module atg_su_sb #(
 		.co()
 	);
 	wire [NE_W-1:0] rel_idx = {rel_w, rel_sbe[SBE_W-1:0]};
-	reg [NE-1:0] ev_comb;
+	wire [3:0] rel_e_q = {4{rel_e}} & en_post_sb_top4[14:11];
+	wire [NE-1:0] rel_clr_mask;
+	genvar gre;
+	generate
+		for (gre = 0; gre < NE; gre = gre + 1) begin : g_rel_clr
+			assign rel_clr_mask[gre] = rel_e_q[gre / 4] && (rel_idx == gre[NE_W-1:0]);
+		end
+	endgenerate
+	wire [NE-1:0] ev_comb = e_valid & ~rel_clr_mask;
 	integer n;
-	always @(*) begin
-		ev_comb = e_valid;
-		if (rel_e)
-			ev_comb[rel_idx] = 1'b0;
-	end
 	wire [NE-1:0] ev = (FAST_REL != 0) ? ev_comb : e_valid;
 
 	/* Check if register x matches entry (single register or wide 4-register window). */
@@ -231,6 +237,7 @@ module atg_su_sb #(
 
 	/* Short writers: issued and not past atg_su_opd (in order), then counting in shift register. */
 	reg [NIF-1:0]        f_valid;
+	(* dont_touch = "true", equivalent_register_removal = "no" *) reg [NIF-1:0] f_valid_warp, f_valid_rd_lo, f_valid_rd_hi, f_valid_pipe;
 	reg [NIF*WARP_W-1:0] f_warp;
 	reg [NIF*7-1:0]      f_rd;
 	reg [NIF-1:0]        f_short;
@@ -335,16 +342,16 @@ module atg_su_sb #(
 		reg [11:0] r_imm12;
 		reg [WARP_W-1:0] r_warp;
 
-		wire [5:0] r_rs1_e, r_rs1_f;
-		wire [5:0] r_rs2_e, r_rs2_f;
-		wire [5:0] r_rs3_e, r_rs3_f;
-		wire [5:0] r_rs1p_e, r_rs1p_f;
-		wire [5:0] r_rs3p_e, r_rs3p_f;
-		wire [5:0] r_rd_e, r_rd_f, r_rd_o;
-		wire [5:0] r_rd_p1_e, r_rd_p1_f, r_rd_p1_o;
-		wire [5:0] r_rd_p2_e, r_rd_p2_f, r_rd_p2_o;
-		wire [5:0] r_rd_p3_e, r_rd_p3_f, r_rd_p3_o;
-		wire       r_wide_e, r_wide_f, r_wide_o;
+		wire [5:0] r_rs1_e, r_rs1_f, r_rs1_c;
+		wire [5:0] r_rs2_e, r_rs2_f, r_rs2_c;
+		wire [5:0] r_rs3_e, r_rs3_f, r_rs3_c;
+		wire [5:0] r_rs1p_e, r_rs1p_f, r_rs1p_c;
+		wire [5:0] r_rs3p_e, r_rs3p_f, r_rs3p_c;
+		wire [5:0] r_rd_e, r_rd_f, r_rd_c, r_rd_o;
+		wire [5:0] r_rd_p1_e, r_rd_p1_f, r_rd_p1_c, r_rd_p1_o;
+		wire [5:0] r_rd_p2_e, r_rd_p2_f, r_rd_p2_c, r_rd_p2_o;
+		wire [5:0] r_rd_p3_e, r_rd_p3_f, r_rd_p3_c, r_rd_p3_o;
+		wire       r_wide_e, r_wide_f, r_wide_c, r_wide_o;
 
 		wire [WARP_W-1:0] r_warp_e, r_warp_f, r_warp_c, r_warp_c1, r_warp_w;
 
@@ -356,29 +363,39 @@ module atg_su_sb #(
 		for (gsb_b = 0; gsb_b < 6; gsb_b = gsb_b + 1) begin : g_sb_rbuf
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs1e  (.I0(r_rs1[gsb_b]),   .O(r_rs1_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs1f  (.I0(r_rs1[gsb_b]),   .O(r_rs1_f[gsb_b]));
+			assign r_rs1_c[gsb_b] = r_rs1_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs2e  (.I0(r_rs2[gsb_b]),   .O(r_rs2_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs2f  (.I0(r_rs2[gsb_b]),   .O(r_rs2_f[gsb_b]));
+			assign r_rs2_c[gsb_b] = r_rs2_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs3e  (.I0(r_rs3[gsb_b]),   .O(r_rs3_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs3f  (.I0(r_rs3[gsb_b]),   .O(r_rs3_f[gsb_b]));
+			assign r_rs3_c[gsb_b] = r_rs3_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs1pe (.I0(r_rs1p[gsb_b]),  .O(r_rs1p_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs1pf (.I0(r_rs1p[gsb_b]),  .O(r_rs1p_f[gsb_b]));
+			assign r_rs1p_c[gsb_b] = r_rs1p_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs3pe (.I0(r_rs3p[gsb_b]),  .O(r_rs3p_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rs3pf (.I0(r_rs3p[gsb_b]),  .O(r_rs3p_f[gsb_b]));
+			assign r_rs3p_c[gsb_b] = r_rs3p_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rde   (.I0(r_rd[gsb_b]),    .O(r_rd_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdf   (.I0(r_rd[gsb_b]),    .O(r_rd_f[gsb_b]));
+			assign r_rd_c[gsb_b] = r_rd_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdo   (.I0(r_rd[gsb_b]),    .O(r_rd_o[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp1e (.I0(r_rd_p1[gsb_b]), .O(r_rd_p1_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp1f (.I0(r_rd_p1[gsb_b]), .O(r_rd_p1_f[gsb_b]));
+			assign r_rd_p1_c[gsb_b] = r_rd_p1_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp1o (.I0(r_rd_p1[gsb_b]), .O(r_rd_p1_o[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp2e (.I0(r_rd_p2[gsb_b]), .O(r_rd_p2_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp2f (.I0(r_rd_p2[gsb_b]), .O(r_rd_p2_f[gsb_b]));
+			assign r_rd_p2_c[gsb_b] = r_rd_p2_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp2o (.I0(r_rd_p2[gsb_b]), .O(r_rd_p2_o[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp3e (.I0(r_rd_p3[gsb_b]), .O(r_rd_p3_e[gsb_b]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp3f (.I0(r_rd_p3[gsb_b]), .O(r_rd_p3_f[gsb_b]));
+			assign r_rd_p3_c[gsb_b] = r_rd_p3_f[gsb_b];
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdp3o (.I0(r_rd_p3[gsb_b]), .O(r_rd_p3_o[gsb_b]));
 		end
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwde (.I0(r_wide), .O(r_wide_e));
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwdf (.I0(r_wide), .O(r_wide_f));
+		assign r_wide_c = r_wide_f;
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwdo (.I0(r_wide), .O(r_wide_o));
 		for (gsb_b = 0; gsb_b < WARP_W; gsb_b = gsb_b + 1) begin : g_sb_wbuf
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwe (.I0(r_warp[gsb_b]), .O(r_warp_e[gsb_b]));
@@ -396,29 +413,39 @@ module atg_su_sb #(
 		for (gsb_b = 0; gsb_b < 6; gsb_b = gsb_b + 1) begin : g_sb_rbuf
 			assign r_rs1_e[gsb_b] = r_rs1[gsb_b];
 			assign r_rs1_f[gsb_b] = r_rs1[gsb_b];
+			assign r_rs1_c[gsb_b] = r_rs1[gsb_b];
 			assign r_rs2_e[gsb_b] = r_rs2[gsb_b];
 			assign r_rs2_f[gsb_b] = r_rs2[gsb_b];
+			assign r_rs2_c[gsb_b] = r_rs2[gsb_b];
 			assign r_rs3_e[gsb_b] = r_rs3[gsb_b];
 			assign r_rs3_f[gsb_b] = r_rs3[gsb_b];
+			assign r_rs3_c[gsb_b] = r_rs3[gsb_b];
 			assign r_rs1p_e[gsb_b] = r_rs1p[gsb_b];
 			assign r_rs1p_f[gsb_b] = r_rs1p[gsb_b];
+			assign r_rs1p_c[gsb_b] = r_rs1p[gsb_b];
 			assign r_rs3p_e[gsb_b] = r_rs3p[gsb_b];
 			assign r_rs3p_f[gsb_b] = r_rs3p[gsb_b];
+			assign r_rs3p_c[gsb_b] = r_rs3p[gsb_b];
 			assign r_rd_e[gsb_b] = r_rd[gsb_b];
 			assign r_rd_f[gsb_b] = r_rd[gsb_b];
+			assign r_rd_c[gsb_b] = r_rd[gsb_b];
 			assign r_rd_o[gsb_b] = r_rd[gsb_b];
 			assign r_rd_p1_e[gsb_b] = r_rd_p1[gsb_b];
 			assign r_rd_p1_f[gsb_b] = r_rd_p1[gsb_b];
+			assign r_rd_p1_c[gsb_b] = r_rd_p1[gsb_b];
 			assign r_rd_p1_o[gsb_b] = r_rd_p1[gsb_b];
 			assign r_rd_p2_e[gsb_b] = r_rd_p2[gsb_b];
 			assign r_rd_p2_f[gsb_b] = r_rd_p2[gsb_b];
+			assign r_rd_p2_c[gsb_b] = r_rd_p2[gsb_b];
 			assign r_rd_p2_o[gsb_b] = r_rd_p2[gsb_b];
 			assign r_rd_p3_e[gsb_b] = r_rd_p3[gsb_b];
 			assign r_rd_p3_f[gsb_b] = r_rd_p3[gsb_b];
+			assign r_rd_p3_c[gsb_b] = r_rd_p3[gsb_b];
 			assign r_rd_p3_o[gsb_b] = r_rd_p3[gsb_b];
 		end
 		assign r_wide_e = r_wide;
 		assign r_wide_f = r_wide;
+		assign r_wide_c = r_wide;
 		assign r_wide_o = r_wide;
 		for (gsb_b = 0; gsb_b < WARP_W; gsb_b = gsb_b + 1) begin : g_sb_wbuf
 			assign r_warp_e[gsb_b] = r_warp[gsb_b];
@@ -432,27 +459,44 @@ module atg_su_sb #(
 			assign w_ev_r_free[gsb_b] = w_ev_r[gsb_b];
 		end
 `else
-		assign r_rs1_e = r_rs1; assign r_rs1_f = r_rs1;
-		assign r_rs2_e = r_rs2; assign r_rs2_f = r_rs2;
-		assign r_rs3_e = r_rs3; assign r_rs3_f = r_rs3;
-		assign r_rs1p_e = r_rs1p; assign r_rs1p_f = r_rs1p;
-		assign r_rs3p_e = r_rs3p; assign r_rs3p_f = r_rs3p;
-		assign r_rd_e = r_rd; assign r_rd_f = r_rd; assign r_rd_o = r_rd;
-		assign r_rd_p1_e = r_rd_p1; assign r_rd_p1_f = r_rd_p1; assign r_rd_p1_o = r_rd_p1;
-		assign r_rd_p2_e = r_rd_p2; assign r_rd_p2_f = r_rd_p2; assign r_rd_p2_o = r_rd_p2;
-		assign r_rd_p3_e = r_rd_p3; assign r_rd_p3_f = r_rd_p3; assign r_rd_p3_o = r_rd_p3;
-		assign r_wide_e = r_wide; assign r_wide_f = r_wide; assign r_wide_o = r_wide;
+		reg [5:0] r_rs1_e_r, r_rs1_e1_r, r_rs1_f_r, r_rs1_c_r, r_rs2_e_r, r_rs2_e1_r, r_rs2_f_r, r_rs2_c_r, r_rs3_e_r, r_rs3_e1_r, r_rs3_f_r, r_rs3_c_r;
+		reg [5:0] r_rs1p_e_r, r_rs1p_e1_r, r_rs1p_f_r, r_rs1p_c_r, r_rs3p_e_r, r_rs3p_e1_r, r_rs3p_f_r, r_rs3p_c_r;
+		reg [5:0] r_rd_e_r, r_rd_e1_r, r_rd_f_r, r_rd_c_r;
+		wire [5:0] r_rd_e1 = r_rd_e1_r, r_rs1_e1 = r_rs1_e1_r, r_rs2_e1 = r_rs2_e1_r, r_rs3_e1 = r_rs3_e1_r, r_rs1p_e1 = r_rs1p_e1_r, r_rs3p_e1 = r_rs3p_e1_r;
+		reg [5:0] r_rd_p1_e_r, r_rd_p1_f_r, r_rd_p1_c_r;
+		reg [5:0] r_rd_p2_e_r, r_rd_p2_f_r, r_rd_p2_c_r;
+		reg [5:0] r_rd_p3_e_r, r_rd_p3_f_r, r_rd_p3_c_r;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] r_rd_ob, r_rd_p1_ob, r_rd_p2_ob, r_rd_p3_ob;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  r_wide_ob;
+		reg r_wide_e_r, r_wide_f_r, r_wide_c_r;
+		reg [WARP_W-1:0] r_warp_e_r, r_warp_f_r, r_warp_c_r, r_warp_c1_r, r_warp_w_r;
+		reg [SB_ENTRIES-1:0] w_ev_r_hit_r, w_ev_r_free_r, w_ev_r_alloc_r, w_ev_r_alloc_hi_r;
 
-		assign r_warp_e = r_warp;
-		assign r_warp_f = r_warp;
-		assign r_warp_c  = r_warp;
-		assign r_warp_c1 = r_warp;
-		assign r_warp_w = r_warp;
+		assign r_rs1_e = r_rs1_e_r;   assign r_rs1_f = r_rs1_f_r;   assign r_rs1_c = r_rs1_c_r;
+		assign r_rs2_e = r_rs2_e_r;   assign r_rs2_f = r_rs2_f_r;   assign r_rs2_c = r_rs2_c_r;
+		assign r_rs3_e = r_rs3_e_r;   assign r_rs3_f = r_rs3_f_r;   assign r_rs3_c = r_rs3_c_r;
+		assign r_rs1p_e = r_rs1p_e_r; assign r_rs1p_f = r_rs1p_f_r; assign r_rs1p_c = r_rs1p_c_r;
+		assign r_rs3p_e = r_rs3p_e_r; assign r_rs3p_f = r_rs3p_f_r; assign r_rs3p_c = r_rs3p_c_r;
+		assign r_rd_e = r_rd_e_r;     assign r_rd_f = r_rd_f_r;     assign r_rd_c = r_rd_c_r;     assign r_rd_o = r_rd_ob[5:0];
+		assign r_rd_p1_e = r_rd_p1_e_r; assign r_rd_p1_f = r_rd_p1_f_r; assign r_rd_p1_c = r_rd_p1_c_r; assign r_rd_p1_o = r_rd_p1_ob[5:0];
+		assign r_rd_p2_e = r_rd_p2_e_r; assign r_rd_p2_f = r_rd_p2_f_r; assign r_rd_p2_c = r_rd_p2_c_r; assign r_rd_p2_o = r_rd_p2_ob[5:0];
+		assign r_rd_p3_e = r_rd_p3_e_r; assign r_rd_p3_f = r_rd_p3_f_r; assign r_rd_p3_c = r_rd_p3_c_r; assign r_rd_p3_o = r_rd_p3_ob[5:0];
+		assign r_wide_e = r_wide_e_r; assign r_wide_f = r_wide_f_r; assign r_wide_c = r_wide_c_r; assign r_wide_o = r_wide_ob[0];
 
-		assign w_ev_r_hit   = w_ev_r;
-		assign w_ev_r_free  = w_ev_r;
+		assign r_warp_e = r_warp_e_r;
+		assign r_warp_f = r_warp_f_r;
+		assign r_warp_c  = r_warp_c_r;
+		assign r_warp_c1 = r_warp_c1_r;
+		assign r_warp_w = r_warp_w_r;
+
+		assign w_ev_r_hit   = w_ev_r_hit_r;
+		assign w_ev_r_free  = w_ev_r_free_r;
 `endif
+`ifndef SYNTH_ASIC
 		assign w_ev_r_alloc = w_ev_r;
+`else
+		assign w_ev_r_alloc = w_ev_r_alloc_r;
+`endif
 
 		reg [SB_ENTRIES*6-1:0] w_er0_r, w_er1_r, w_er2_r, w_er3_r;
 		reg [SB_ENTRIES-1:0]   w_ewd_r;
@@ -491,15 +535,23 @@ module atg_su_sb #(
 		wire no_issue_s2 = ill || is_nop || is_wait || replay_eff_s2;
 		wire fast_ready_s2 = ill || is_nop || is_wait;
 
+		(* dont_touch = "true" *) reg [15:0] en_post_sb0, en_post_sb1, en_post_sb2, en_post_sb3, en_post_sb4, en_post_sb5, en_post_sb6;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_sb_top2;
+		(* dont_touch = "true", equivalent_register_removal = "no" *) reg [1:0] st_issue_s0 [0:5];
+		(* dont_touch = "true", equivalent_register_removal = "no" *) reg [1:0] st_issue_s1 [0:3];
+		wire s2_en = (st_issue == 2'd2);
+
+		wire s0_we_0, s0_we_0e, s0_we_0h, s0_we_0f, s0_we_0c, s0_we_0d, s0_we_0g, s0_we_1, s0_we_1e, s0_we_1h, s0_we_1f, s0_we_1c, s0_we_1d, s0_we_2, s0_we_2e, s0_we_2h, s0_we_2f;
+		wire s0_we_3, s0_we_3e, s0_we_3f, s0_we_4, s0_we_4e, s0_we_4f, s0_we_5, s0_we_5b, s0_we_6, s0_we_7, s0_we_7b, s0_we_7b2, s0_we_7b3, s0_we_7c;
+		wire s0_we_o0, s0_we_o1, s0_we_o2, s0_we_o3, s0_we_p0, s0_we_p1, s0_we_p2, s0_we_p3;
+		wire s0_we_8a, s0_we_8b, s0_we_8c, s0_we_8d, s0_we_9a, s0_we_9b, s0_we_9c, s0_we_9d;
+		wire s0_we_10a, s0_we_10b, s0_we_10c, s0_we_10d, s0_we_11a, s0_we_11b, s0_we_11c, s0_we_11d;
+		wire s0_we_cnt, s0_we_cnt_a, s0_we_cnt_b;
+
+		wire s1_we_0, s1_we_1, s1_we_2a, s1_we_2b, s1_we_2c, s1_we_2d;
+		wire s1_we_3a, s1_we_3b, s1_we_3c, s1_we_3d, s1_we_4, s1_we_5, s1_we_5b, s1_we_6, s1_we_6b;
 		wire s0_en = u_valid && (st_issue == 2'd0) && !rst_p;
 		wire s1_en = u_valid && (st_issue == 2'd1) && !rst_p;
-		wire s2_en = u_valid && (st_issue == 2'd2) && !rst_p;
-
-		wire s0_we_0, s0_we_1, s0_we_2, s0_we_3, s0_we_4, s0_we_5, s0_we_6, s0_we_7;
-		wire s0_we_8a, s0_we_8b, s0_we_9a, s0_we_9b, s0_we_10a, s0_we_10b, s0_we_11a, s0_we_11b;
-		wire s0_we_cnt;
-
-		wire s1_we_0, s1_we_1, s1_we_2a, s1_we_2b, s1_we_3a, s1_we_3b, s1_we_4, s1_we_5, s1_we_6;
 
 `ifdef SYNTH_KINTEX7
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s0w0   (.I0(s0_en), .O(s0_we_0));
@@ -556,71 +608,258 @@ module atg_su_sb #(
 		assign s1_we_5 = s1_en;
 		assign s1_we_6 = s1_en;
 `else
-		assign s0_we_0   = s0_en;
-		assign s0_we_1   = s0_en;
-		assign s0_we_2   = s0_en;
-		assign s0_we_3   = s0_en;
-		assign s0_we_4   = s0_en;
-		assign s0_we_5   = s0_en;
-		assign s0_we_6   = s0_en;
-		assign s0_we_7   = s0_en;
-		assign s0_we_8a  = s0_en;
-		assign s0_we_8b  = s0_en;
-		assign s0_we_9a  = s0_en;
-		assign s0_we_9b  = s0_en;
-		assign s0_we_10a = s0_en;
-		assign s0_we_10b = s0_en;
-		assign s0_we_11a = s0_en;
-		assign s0_we_11b = s0_en;
-		assign s0_we_cnt = s0_en;
+		wire st_s0_eq0 = (st_issue_s0[0] == 2'd0);
+		wire st_s0_eq1 = (st_issue_s0[1] == 2'd0);
+		wire st_s0_eq2 = (st_issue_s0[2] == 2'd0);
+		wire st_s0_eq3 = (st_issue_s0[3] == 2'd0);
+		wire st_s0_eq4 = (st_issue_s0[4] == 2'd0);
+		wire st_s0_eq5 = (st_issue_s0[5] == 2'd0);
+		wire st_s1_eq0 = (st_issue_s1[0] == 2'd1);
+		wire st_s1_eq1 = (st_issue_s1[1] == 2'd1);
+		wire st_s1_eq2 = (st_issue_s1[2] == 2'd1);
+		wire st_s1_eq3 = (st_issue_s1[3] == 2'd1);
 
-		assign s1_we_0   = s1_en;
-		assign s1_we_1   = s1_en;
-		assign s1_we_2a  = s1_en;
-		assign s1_we_2b  = s1_en;
-		assign s1_we_3a  = s1_en;
-		assign s1_we_3b  = s1_en;
-		assign s1_we_4   = s1_en;
-		assign s1_we_5   = s1_en;
-		assign s1_we_6   = s1_en;
+		assign s0_we_0     = st_s0_eq0 && en_post_sb0[0];
+		assign s0_we_0e    = st_s0_eq0 && en_post_sb0[1];
+		assign s0_we_0h    = st_s0_eq0 && en_post_sb4[7];
+		assign s0_we_0f    = st_s0_eq0 && en_post_sb0[2];
+		assign s0_we_0c    = st_s0_eq0 && en_post_sb4[0];
+		assign s0_we_0d    = st_s0_eq0 && en_post_sb4[2];
+		assign s0_we_0g    = st_s0_eq0 && en_post_sb4[3];
+		assign s0_we_1     = st_s0_eq0 && en_post_sb0[3];
+		assign s0_we_1e    = st_s0_eq0 && en_post_sb0[4];
+		assign s0_we_1h    = st_s0_eq0 && en_post_sb4[5];
+		assign s0_we_1f    = st_s0_eq0 && en_post_sb0[5];
+		assign s0_we_1c    = st_s0_eq1 && en_post_sb4[1];
+		assign s0_we_1d    = st_s0_eq1 && en_post_sb4[4];
+		assign s0_we_2     = st_s0_eq1 && en_post_sb0[6];
+		assign s0_we_2e    = st_s0_eq1 && en_post_sb0[7];
+		assign s0_we_2h    = st_s0_eq1 && en_post_sb4[6];
+		assign s0_we_2f    = st_s0_eq1 && en_post_sb0[8];
+		assign s0_we_3     = st_s0_eq1 && en_post_sb0[9];
+		assign s0_we_3e    = st_s0_eq1 && en_post_sb0[10];
+		assign s0_we_3f    = st_s0_eq1 && en_post_sb0[11];
+		assign s0_we_4     = st_s0_eq2 && en_post_sb0[12];
+		assign s0_we_4e    = st_s0_eq2 && en_post_sb0[13];
+		assign s0_we_4f    = st_s0_eq2 && en_post_sb0[14];
+		assign s0_we_5     = st_s0_eq2 && en_post_sb0[15];
+		assign s0_we_5b    = st_s0_eq2 && en_post_sb1[0];
+		assign s0_we_6     = st_s0_eq2 && en_post_sb1[1];
+		assign s0_we_7     = st_s0_eq2 && en_post_sb1[2];
+		assign s0_we_7c    = st_s0_eq2 && en_post_sb4[8];
+		assign s0_we_7b    = st_s0_eq3 && en_post_sb1[3];
+		assign s0_we_7b2   = st_s0_eq3 && en_post_sb6[15];
+		assign s0_we_7b3   = st_s0_eq3 && en_post_sb_top2[6];
+		assign s0_we_o0    = st_s0_eq3 && en_post_sb1[4];
+		assign s0_we_o1    = st_s0_eq3 && en_post_sb1[5];
+		assign s0_we_o2    = st_s0_eq3 && en_post_sb1[6];
+		assign s0_we_o3    = st_s0_eq3 && en_post_sb1[7];
+		assign s0_we_p0    = st_s0_eq3 && en_post_sb1[8];
+		assign s0_we_p1    = st_s0_eq3 && en_post_sb1[9];
+		assign s0_we_p2    = st_s0_eq4 && en_post_sb1[10];
+		assign s0_we_p3    = st_s0_eq4 && en_post_sb1[11];
+		assign s0_we_8a    = st_s0_eq4 && en_post_sb1[12];
+		assign s0_we_8c    = st_s0_eq4 && en_post_sb4[9];
+		assign s0_we_8b    = st_s0_eq4 && en_post_sb1[13];
+		assign s0_we_8d    = st_s0_eq4 && en_post_sb4[10];
+		assign s0_we_9a    = st_s0_eq4 && en_post_sb1[14];
+		assign s0_we_9c    = st_s0_eq4 && en_post_sb4[11];
+		assign s0_we_9b    = st_s0_eq4 && en_post_sb1[15];
+		assign s0_we_9d    = st_s0_eq4 && en_post_sb4[12];
+		assign s0_we_10a   = st_s0_eq5 && en_post_sb2[0];
+		assign s0_we_10c   = st_s0_eq5 && en_post_sb4[13];
+		assign s0_we_10b   = st_s0_eq5 && en_post_sb2[1];
+		assign s0_we_10d   = st_s0_eq5 && en_post_sb4[14];
+		assign s0_we_11a   = st_s0_eq5 && en_post_sb2[2];
+		assign s0_we_11c   = st_s0_eq5 && en_post_sb4[15];
+		assign s0_we_11b   = st_s0_eq5 && en_post_sb2[3];
+		assign s0_we_11d   = st_s0_eq5 && en_post_sb3[5];
+		assign s0_we_cnt   = st_s0_eq5 && en_post_sb2[4];
+		assign s0_we_cnt_a = st_s0_eq5 && en_post_sb3[6];
+		assign s0_we_cnt_b = st_s0_eq5 && en_post_sb2[5];
+
+		assign s1_we_0  = st_s1_eq0 && en_post_sb2[6];
+		assign s1_we_1  = st_s1_eq0 && en_post_sb2[7];
+		assign s1_we_2a = st_s1_eq0 && en_post_sb2[8];
+		assign s1_we_2b = st_s1_eq0 && en_post_sb2[9];
+		assign s1_we_2c = st_s1_eq1 && en_post_sb2[10];
+		assign s1_we_2d = st_s1_eq1 && en_post_sb2[11];
+		assign s1_we_3a = st_s1_eq1 && en_post_sb2[12];
+		assign s1_we_3b = st_s1_eq1 && en_post_sb2[13];
+		assign s1_we_3c = st_s1_eq2 && en_post_sb2[14];
+		assign s1_we_3d = st_s1_eq2 && en_post_sb2[15];
+		assign s1_we_4  = st_s1_eq2 && en_post_sb3[0];
+		assign s1_we_5  = st_s1_eq3 && en_post_sb3[1];
+		assign s1_we_5b = st_s1_eq3 && en_post_sb3[2];
+		assign s1_we_6  = st_s1_eq3 && en_post_sb3[3];
+		assign s1_we_6b = st_s1_eq3 && en_post_sb3[4];
 `endif
-
 
 		integer sw, sj, sm;
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
-				st_issue <= 2'd0;
+				st_issue    <= 2'd0;
+				for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd0;
+				for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd0;
+				en_post_sb0 <= 16'd0;
+				en_post_sb1 <= 16'd0;
+				en_post_sb2 <= 16'd0;
+				en_post_sb3 <= 16'd0;
+				en_post_sb4 <= 16'd0;
+				en_post_sb5 <= 16'd0;
+				en_post_sb6 <= 16'd0;
+				en_post_sb_top2 <= 16'd0;
 			end else begin
+				en_post_sb0 <= 16'hFFFF;
+				en_post_sb1 <= 16'hFFFF;
+				en_post_sb2 <= 16'hFFFF;
+				en_post_sb3 <= 16'hFFFF;
+				en_post_sb4 <= 16'hFFFF;
+				en_post_sb5 <= 16'hFFFF;
+				en_post_sb6 <= 16'hFFFF;
+				en_post_sb_top2 <= 16'hFFFF;
 				if (!u_valid) begin
 					st_issue <= 2'd0;
+					for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd0;
+					for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd0;
 				end else if (st_issue == 2'd0) begin
 					st_issue <= 2'd1;
+					for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd1;
+					for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd1;
 				end else if (st_issue == 2'd1) begin
 					st_issue <= 2'd2;
+					for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd2;
+					for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd2;
 				end else if (st_issue == 2'd2) begin
 					st_issue <= 2'd3;
+					for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd3;
+					for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd3;
 				end else begin
 					st_issue <= 2'd0;
+					for (sw = 0; sw < 6; sw = sw + 1) st_issue_s0[sw] <= 2'd0;
+					for (sw = 0; sw < 4; sw = sw + 1) st_issue_s1[sw] <= 2'd0;
 				end
 			end
 		end
 
+		wire [WARP_W-1:0] uw_g0    = u_warp & {WARP_W{en_post_sb6[0]}};
+		wire [WARP_W-1:0] uw_g1    = u_warp & {WARP_W{en_post_sb6[1]}};
+		wire [WARP_W-1:0] uw_7     = uw_g0 & {WARP_W{en_post_sb5[0]}};
+		wire [WARP_W-1:0] uw_7c    = uw_g0 & {WARP_W{en_post_sb5[12]}};
+		wire [WARP_W-1:0] uw_7b    = uw_g0 & {WARP_W{en_post_sb5[1]}};
+		wire [WARP_W-1:0] uw_7b2   = uw_g0 & {WARP_W{en_post_sb_top2[4]}};
+		wire [WARP_W-1:0] uw_7b3   = uw_g1 & {WARP_W{en_post_sb_top2[5]}};
+		wire [WARP_W-1:0] uw_8a    = uw_g0 & {WARP_W{en_post_sb5[2]}};
+		wire [WARP_W-1:0] uw_8c    = uw_g0 & {WARP_W{en_post_sb5[13]}};
+		wire [WARP_W-1:0] uw_8b    = uw_g0 & {WARP_W{en_post_sb5[3]}};
+		wire [WARP_W-1:0] uw_8d    = uw_g0 & {WARP_W{en_post_sb5[14]}};
+		wire [WARP_W-1:0] uw_9a    = uw_g0 & {WARP_W{en_post_sb5[4]}};
+		wire [WARP_W-1:0] uw_9c    = uw_g0 & {WARP_W{en_post_sb5[15]}};
+		wire [WARP_W-1:0] uw_9b    = uw_g0 & {WARP_W{en_post_sb5[5]}};
+		wire [WARP_W-1:0] uw_9d    = uw_g0 & {WARP_W{en_post_sb6[8]}};
+		wire [WARP_W-1:0] uw_10a   = uw_g1 & {WARP_W{en_post_sb5[6]}};
+		wire [WARP_W-1:0] uw_10c   = uw_g1 & {WARP_W{en_post_sb6[9]}};
+		wire [WARP_W-1:0] uw_10b   = uw_g1 & {WARP_W{en_post_sb5[7]}};
+		wire [WARP_W-1:0] uw_10d   = uw_g1 & {WARP_W{en_post_sb6[10]}};
+		wire [WARP_W-1:0] uw_11a   = uw_g1 & {WARP_W{en_post_sb5[8]}};
+		wire [WARP_W-1:0] uw_11c   = uw_g1 & {WARP_W{en_post_sb6[11]}};
+		wire [WARP_W-1:0] uw_11b   = uw_g1 & {WARP_W{en_post_sb5[9]}};
+		wire [WARP_W-1:0] uw_11d   = uw_g1 & {WARP_W{en_post_sb6[12]}};
+		wire [WARP_W-1:0] uw_cnt   = uw_g1 & {WARP_W{en_post_sb5[10]}};
+		wire [WARP_W-1:0] uw_cnt_a = uw_g1 & {WARP_W{en_post_sb6[13]}};
+		wire [WARP_W-1:0] uw_cnt_b = uw_g1 & {WARP_W{en_post_sb5[11]}};
+		wire [5:0] rd_b0    = rd[5:0] & {6{en_post_sb6[2]}};
+		wire [5:0] rd_b1    = rd[5:0] & {6{en_post_sb6[3]}};
+		wire [5:0] rd_c_in  = rd[5:0] & {6{en_post_sb6[14]}};
+		wire [5:0] rd_p1_b0 = rd_p1   & {6{en_post_sb_top2[0]}};
+		wire [5:0] rd_p1_b1 = rd_p1   & {6{en_post_sb_top2[1]}};
+		wire [5:0] rd_p1_c  = rd_p1   & {6{en_post_sb_top2[2]}};
+		wire [5:0] rd_p3_c  = rd_p3   & {6{en_post_sb_top2[3]}};
+		wire [5:0] rd_p2_b0 = rd_p2   & {6{en_post_sb6[4]}};
+		wire [5:0] rd_p2_b1 = rd_p2   & {6{en_post_sb6[5]}};
+		wire [5:0] rd_p3_b0 = rd_p3   & {6{en_post_sb6[6]}};
+		wire [5:0] rd_p3_b1 = rd_p3   & {6{en_post_sb6[7]}};
+		wire unused_sb_post = &{1'b0, u_warp_ev, u_warp_r0, u_warp_r1, u_warp_r2, u_warp_r3, u_warp_cnt, en_post_sb_top2[15:7]};
 		always @(posedge clk) begin
 			if (s0_we_0) begin
-				r_rs1  <= rs1[5:0];
-				r_rs2  <= rs2[5:0];
+				r_rs1 <= rs1[5:0];
+				r_rs2 <= rs2[5:0];
+			end
+			if (s0_we_0e) begin
+				r_rs1_e_r <= rs1[5:0];
+				r_rs2_e_r <= rs2[5:0];
+			end
+			if (s0_we_0h) begin
+				r_rs1_e1_r <= rs1[5:0];
+				r_rs2_e1_r <= rs2[5:0];
+			end
+			if (s0_we_0f) begin
+				r_rs1_f_r <= rs1[5:0];
+				r_rs2_f_r <= rs2[5:0];
+			end
+			if (s0_we_0c) begin
+				r_rs1_c_r  <= rs1[5:0];
+				r_rs2_c_r  <= rs2[5:0];
+			end
+			if (s0_we_0d) begin
+				r_rs3_c_r  <= rs3[5:0];
+				r_rs1p_c_r <= rs1p_lo;
+			end
+			if (s0_we_0g) begin
+				r_rs3p_c_r <= rs3p_lo;
 			end
 			if (s0_we_1) begin
 				r_rs3  <= rs3[5:0];
 				r_rs1p <= rs1p_lo;
 			end
+			if (s0_we_1e) begin
+				r_rs3_e_r  <= rs3[5:0];
+				r_rs1p_e_r <= rs1p_lo;
+			end
+			if (s0_we_1h) begin
+				r_rs3_e1_r  <= rs3[5:0];
+				r_rs1p_e1_r <= rs1p_lo;
+			end
+			if (s0_we_1f) begin
+				r_rs3_f_r  <= rs3[5:0];
+				r_rs1p_f_r <= rs1p_lo;
+			end
+			if (s0_we_1c) begin
+				r_rd_c_r    <= rd_c_in;
+				r_rd_p1_c_r <= rd_p1_c;
+			end
+			if (s0_we_1d) begin
+				r_rd_p2_c_r <= rd_p2;
+				r_rd_p3_c_r <= rd_p3_c;
+				r_wide_c_r  <= wide;
+			end
 			if (s0_we_2) begin
 				r_rs3p <= rs3p_lo;
-				r_rd   <= rd[5:0];
+				r_rd   <= rd_b0;
+			end
+			if (s0_we_2e) begin
+				r_rs3p_e_r <= rs3p_lo;
+				r_rd_e_r   <= rd_b0;
+			end
+			if (s0_we_2h) begin
+				r_rs3p_e1_r <= rs3p_lo;
+				r_rd_e1_r   <= rd_b0;
+			end
+			if (s0_we_2f) begin
+				r_rs3p_f_r <= rs3p_lo;
+				r_rd_f_r   <= rd_b0;
 			end
 			if (s0_we_3) begin
 				r_rd_p1 <= rd_p1;
 				r_rd_p2 <= rd_p2;
+			end
+			if (s0_we_3e) begin
+				r_rd_p1_e_r <= rd_p1;
+				r_rd_p2_e_r <= rd_p2;
+			end
+			if (s0_we_3f) begin
+				r_rd_p1_f_r <= rd_p1;
+				r_rd_p2_f_r <= rd_p2;
 			end
 			if (s0_we_4) begin
 				r_rd_p3 <= rd_p3;
@@ -629,11 +868,27 @@ module atg_su_sb #(
 				r_src3  <= src3;
 				r_src4  <= src4;
 				r_src5  <= src5;
-				r_dst   <= dst;
-				r_wide  <= wide;
-				r_is_long <= is_long;
-				r_need_e  <= need_e;
 			end
+			if (s0_we_4e) begin
+				r_rd_p3_e_r <= rd_p3;
+				r_dst       <= dst;
+				r_wide      <= wide;
+				r_wide_e_r  <= wide;
+				r_wide_f_r  <= wide;
+				r_is_long   <= is_long;
+				r_need_e    <= need_e;
+			end
+			if (s0_we_4f) begin
+				r_rd_p3_f_r <= rd_p3;
+			end
+			if (s0_we_o0) begin r_rd_ob[0*6 +: 6] <= rd_b1; r_rd_p1_ob[0*6 +: 6] <= rd_p1_b0; end
+			if (s0_we_o1) begin r_rd_ob[1*6 +: 6] <= rd_b1; r_rd_p1_ob[1*6 +: 6] <= rd_p1_b0; end
+			if (s0_we_o2) begin r_rd_ob[2*6 +: 6] <= rd_b1; r_rd_p1_ob[2*6 +: 6] <= rd_p1_b1; end
+			if (s0_we_o3) begin r_rd_ob[3*6 +: 6] <= rd_b1; r_rd_p1_ob[3*6 +: 6] <= rd_p1_b1; end
+			if (s0_we_p0) begin r_rd_p2_ob[0*6 +: 6] <= rd_p2_b0; r_rd_p3_ob[0*6 +: 6] <= rd_p3_b0; r_wide_ob[0] <= wide; end
+			if (s0_we_p1) begin r_rd_p2_ob[1*6 +: 6] <= rd_p2_b0; r_rd_p3_ob[1*6 +: 6] <= rd_p3_b0; r_wide_ob[1] <= wide; end
+			if (s0_we_p2) begin r_rd_p2_ob[2*6 +: 6] <= rd_p2_b1; r_rd_p3_ob[2*6 +: 6] <= rd_p3_b1; r_wide_ob[2] <= wide; end
+			if (s0_we_p3) begin r_rd_p2_ob[3*6 +: 6] <= rd_p2_b1; r_rd_p3_ob[3*6 +: 6] <= rd_p3_b1; r_wide_ob[3] <= wide; end
 			if (s0_we_5) begin
 				r_is_wait  <= is_wait;
 				r_is_fence <= is_fence;
@@ -642,78 +897,181 @@ module atg_su_sb #(
 				r_warp     <= u_warp_r;
 				r_rel_s1   <= rel_valid && (rel_warp == u_warp_r);
 			end
+			if (s0_we_5b) begin
+				r_warp_e_r  <= u_warp_r;
+				r_warp_f_r  <= u_warp_r;
+				r_warp_c_r  <= u_warp_r;
+				r_warp_c1_r <= u_warp_r;
+				r_warp_w_r  <= u_warp_r;
+			end
 			if (s0_we_6) begin
 				r_imm12 <= imm[11:0];
 			end
 			if (s0_we_7) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_ev == sw[WARP_W-1:0]) begin
-						w_ev_r  <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
-						w_ewd_r <= e_wide[sw*SB_ENTRIES +: SB_ENTRIES];
+					if (uw_7 == sw[WARP_W-1:0]) begin
+						w_ev_r       <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+						w_ev_r_hit_r <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+					end
+				end
+			end
+			if (s0_we_7c) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_7c == sw[WARP_W-1:0]) begin
+						w_ev_r_free_r <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+					end
+				end
+			end
+			if (s0_we_7b) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_7b == sw[WARP_W-1:0]) begin
+						w_ev_r_alloc_r    <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+					end
+				end
+			end
+			if (s0_we_7b2) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_7b2 == sw[WARP_W-1:0]) begin
+						w_ev_r_alloc_hi_r <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+					end
+				end
+			end
+			if (s0_we_7b3) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_7b3 == sw[WARP_W-1:0]) begin
+						w_ewd_r           <= e_wide[sw*SB_ENTRIES +: SB_ENTRIES];
 					end
 				end
 			end
 			if (s0_we_8a) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r0 == sw[WARP_W-1:0]) begin
-						w_er0_r[SB_ENTRIES*3-1:0] <= e_r0[sw*SB_ENTRIES*6 +: SB_ENTRIES*3];
+					if (uw_8a == sw[WARP_W-1:0]) begin
+						w_er0_r[SB_ENTRIES*3/2-1:0] <= e_r0[sw*SB_ENTRIES*6 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_8c) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_8c == sw[WARP_W-1:0]) begin
+						w_er0_r[SB_ENTRIES*3-1:SB_ENTRIES*3/2] <= e_r0[sw*SB_ENTRIES*6 + SB_ENTRIES*3/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_8b) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r0 == sw[WARP_W-1:0]) begin
-						w_er0_r[SB_ENTRIES*6-1:SB_ENTRIES*3] <= e_r0[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3];
+					if (uw_8b == sw[WARP_W-1:0]) begin
+						w_er0_r[SB_ENTRIES*9/2-1:SB_ENTRIES*3] <= e_r0[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_8d) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_8d == sw[WARP_W-1:0]) begin
+						w_er0_r[SB_ENTRIES*6-1:SB_ENTRIES*9/2] <= e_r0[sw*SB_ENTRIES*6 + SB_ENTRIES*9/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_9a) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r1 == sw[WARP_W-1:0]) begin
-						w_er1_r[SB_ENTRIES*3-1:0] <= e_r1[sw*SB_ENTRIES*6 +: SB_ENTRIES*3];
+					if (uw_9a == sw[WARP_W-1:0]) begin
+						w_er1_r[SB_ENTRIES*3/2-1:0] <= e_r1[sw*SB_ENTRIES*6 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_9c) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_9c == sw[WARP_W-1:0]) begin
+						w_er1_r[SB_ENTRIES*3-1:SB_ENTRIES*3/2] <= e_r1[sw*SB_ENTRIES*6 + SB_ENTRIES*3/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_9b) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r1 == sw[WARP_W-1:0]) begin
-						w_er1_r[SB_ENTRIES*6-1:SB_ENTRIES*3] <= e_r1[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3];
+					if (uw_9b == sw[WARP_W-1:0]) begin
+						w_er1_r[SB_ENTRIES*9/2-1:SB_ENTRIES*3] <= e_r1[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_9d) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_9d == sw[WARP_W-1:0]) begin
+						w_er1_r[SB_ENTRIES*6-1:SB_ENTRIES*9/2] <= e_r1[sw*SB_ENTRIES*6 + SB_ENTRIES*9/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_10a) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r2 == sw[WARP_W-1:0]) begin
-						w_er2_r[SB_ENTRIES*3-1:0] <= e_r2[sw*SB_ENTRIES*6 +: SB_ENTRIES*3];
+					if (uw_10a == sw[WARP_W-1:0]) begin
+						w_er2_r[SB_ENTRIES*3/2-1:0] <= e_r2[sw*SB_ENTRIES*6 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_10c) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_10c == sw[WARP_W-1:0]) begin
+						w_er2_r[SB_ENTRIES*3-1:SB_ENTRIES*3/2] <= e_r2[sw*SB_ENTRIES*6 + SB_ENTRIES*3/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_10b) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r2 == sw[WARP_W-1:0]) begin
-						w_er2_r[SB_ENTRIES*6-1:SB_ENTRIES*3] <= e_r2[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3];
+					if (uw_10b == sw[WARP_W-1:0]) begin
+						w_er2_r[SB_ENTRIES*9/2-1:SB_ENTRIES*3] <= e_r2[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_10d) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_10d == sw[WARP_W-1:0]) begin
+						w_er2_r[SB_ENTRIES*6-1:SB_ENTRIES*9/2] <= e_r2[sw*SB_ENTRIES*6 + SB_ENTRIES*9/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_11a) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r3 == sw[WARP_W-1:0]) begin
-						w_er3_r[SB_ENTRIES*3-1:0] <= e_r3[sw*SB_ENTRIES*6 +: SB_ENTRIES*3];
+					if (uw_11a == sw[WARP_W-1:0]) begin
+						w_er3_r[SB_ENTRIES*3/2-1:0] <= e_r3[sw*SB_ENTRIES*6 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_11c) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_11c == sw[WARP_W-1:0]) begin
+						w_er3_r[SB_ENTRIES*3-1:SB_ENTRIES*3/2] <= e_r3[sw*SB_ENTRIES*6 + SB_ENTRIES*3/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_11b) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_r3 == sw[WARP_W-1:0]) begin
-						w_er3_r[SB_ENTRIES*6-1:SB_ENTRIES*3] <= e_r3[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3];
+					if (uw_11b == sw[WARP_W-1:0]) begin
+						w_er3_r[SB_ENTRIES*9/2-1:SB_ENTRIES*3] <= e_r3[sw*SB_ENTRIES*6 + SB_ENTRIES*3 +: SB_ENTRIES*3/2];
+					end
+				end
+			end
+			if (s0_we_11d) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_11d == sw[WARP_W-1:0]) begin
+						w_er3_r[SB_ENTRIES*6-1:SB_ENTRIES*9/2] <= e_r3[sw*SB_ENTRIES*6 + SB_ENTRIES*9/2 +: SB_ENTRIES*3/2];
 					end
 				end
 			end
 			if (s0_we_cnt) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
-					if (u_warp_cnt == sw[WARP_W-1:0]) begin
+					if (uw_cnt == sw[WARP_W-1:0]) begin
 						w_rcm_r <= cm[sw*CNT_W +: CNT_W];
+					end
+				end
+			end
+			if (s0_we_cnt_a) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_cnt_a == sw[WARP_W-1:0]) begin
 						w_rct_r <= ct[sw*CNT_W +: CNT_W];
+					end
+				end
+			end
+			if (s0_we_cnt_b) begin
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (uw_cnt_b == sw[WARP_W-1:0]) begin
 						w_rcx_r <= cx[sw*CNT_W +: CNT_W];
 					end
 				end
@@ -723,18 +1081,18 @@ module atg_su_sb #(
 				r_rel_s2 <= r_rel_s1 || (rel_valid && (rel_warp == r_warp_w));
 				for (sj = 0; sj < SB_ENTRIES; sj = sj + 1) begin
 					r_ehit_r12[sj] <= w_ev_r_hit[sj] && (
-						(r_src1 && hit_entry(r_rs1_e, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
-						(r_src2 && hit_entry(r_rs2_e, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
+						(r_src1 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs1_e : r_rs1_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
+						(r_src2 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs2_e : r_rs2_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
 					);
 					r_ehit_r345[sj] <= w_ev_r_hit[sj] && (
-						(r_src3 && hit_entry(r_rs3_e,  w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
-						(r_src4 && hit_entry(r_rs1p_e, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
-						(r_src5 && hit_entry(r_rs3p_e, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
+						(r_src3 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs3_e  : r_rs3_e1,  w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
+						(r_src4 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs1p_e : r_rs1p_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj])) ||
+						(r_src5 && hit_entry((sj < (SB_ENTRIES / 2)) ? r_rs3p_e : r_rs3p_e1, w_er0_r[sj*6 +: 6], w_er1_r[sj*6 +: 6], w_er2_r[sj*6 +: 6], w_er3_r[sj*6 +: 6], w_ewd_r[sj]))
 					);
 					r_ehit_w[sj] <= w_ev_r_hit[sj] && r_dst && (
-						(w_er0_r[sj*6 +: 6] == r_rd_e) ||
+						(w_er0_r[sj*6 +: 6] == ((sj < (SB_ENTRIES / 2)) ? r_rd_e : r_rd_e1)) ||
 						(r_wide_e && (w_er0_r[sj*6 +: 6] == r_rd_p1_e || w_er0_r[sj*6 +: 6] == r_rd_p2_e || w_er0_r[sj*6 +: 6] == r_rd_p3_e)) ||
-						(w_ewd_r[sj] && (r_rd_e == w_er1_r[sj*6 +: 6] || r_rd_e == w_er2_r[sj*6 +: 6] || r_rd_e == w_er3_r[sj*6 +: 6]))
+						(w_ewd_r[sj] && (((sj < (SB_ENTRIES / 2)) ? r_rd_e : r_rd_e1) == w_er1_r[sj*6 +: 6] || ((sj < (SB_ENTRIES / 2)) ? r_rd_e : r_rd_e1) == w_er2_r[sj*6 +: 6] || ((sj < (SB_ENTRIES / 2)) ? r_rd_e : r_rd_e1) == w_er3_r[sj*6 +: 6]))
 					);
 				end
 			end
@@ -751,40 +1109,44 @@ module atg_su_sb #(
 				);
 			end
 			if (s1_we_2a) begin
-				for (sw = 0; sw < NE/2; sw = sw + 1) begin
-					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] &&
-						(w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) &&
-						(r_warp_e == sw[NE_W-1:SBE_W]);
-				end
+				for (sw = 0; sw < NE/4; sw = sw + 1)
+					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
 			end
 			if (s1_we_2b) begin
-				for (sw = NE/2; sw < NE; sw = sw + 1) begin
-					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] &&
-						(w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) &&
-						(r_warp_e == sw[NE_W-1:SBE_W]);
-				end
+				for (sw = NE/4; sw < NE/2; sw = sw + 1)
+					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
+			end
+			if (s1_we_2c) begin
+				for (sw = NE/2; sw < (3*NE)/4; sw = sw + 1)
+					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
+			end
+			if (s1_we_2d) begin
+				for (sw = (3*NE)/4; sw < NE; sw = sw + 1)
+					r_alloc_mask[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
 			end
 			if (s1_we_3a) begin
-				for (sw = 0; sw < NE/2; sw = sw + 1) begin
-					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] &&
-						(w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) &&
-						(r_warp_e == sw[NE_W-1:SBE_W]);
-				end
+				for (sw = 0; sw < NE/4; sw = sw + 1)
+					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc_hi_r[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
 			end
 			if (s1_we_3b) begin
-				for (sw = NE/2; sw < NE; sw = sw + 1) begin
-					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc[sw[SBE_W-1:0]] &&
-						(w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) &&
-						(r_warp_e == sw[NE_W-1:SBE_W]);
-				end
+				for (sw = NE/4; sw < NE/2; sw = sw + 1)
+					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc_hi_r[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
+			end
+			if (s1_we_3c) begin
+				for (sw = NE/2; sw < (3*NE)/4; sw = sw + 1)
+					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc_hi_r[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
+			end
+			if (s1_we_3d) begin
+				for (sw = (3*NE)/4; sw < NE; sw = sw + 1)
+					r_alloc_mask_hi[sw] <= r_need_e && !w_ev_r_alloc_hi_r[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp_e == sw[NE_W-1:SBE_W]);
 			end
 			if (s1_we_4) begin
 				for (sm = 0; sm < NIF; sm = sm + 1) begin
-					r_f_hit_r12[sm] <= f_valid[sm] && f_short[sm] && (f_warp[sm*WARP_W +: WARP_W] == r_warp_f) && !f_rd[sm*7 + 6] && (
+					r_f_hit_r12[sm] <= f_valid_warp[sm] && f_short[sm] && (f_warp[sm*WARP_W +: WARP_W] == r_warp_f) && !f_rd[sm*7 + 6] && (
 						(r_src1 && (r_rs1_f == f_rd[sm*7 +: 6])) ||
 						(r_src2 && (r_rs2_f == f_rd[sm*7 +: 6]))
 					);
-					r_f_hit_r345w[sm] <= f_valid[sm] && f_short[sm] && (f_warp[sm*WARP_W +: WARP_W] == r_warp_f) && !f_rd[sm*7 + 6] && (
+					r_f_hit_r345w[sm] <= f_valid_warp[sm] && f_short[sm] && (f_warp[sm*WARP_W +: WARP_W] == r_warp_f) && !f_rd[sm*7 + 6] && (
 						(r_src3 && (r_rs3_f  == f_rd[sm*7 +: 6])) ||
 						(r_src4 && (r_rs1p_f == f_rd[sm*7 +: 6])) ||
 						(r_src5 && (r_rs3p_f == f_rd[sm*7 +: 6])) ||
@@ -796,24 +1158,47 @@ module atg_su_sb #(
 				end
 			end
 			if (s1_we_5) begin
-				for (sm = 0; sm < NSC; sm = sm + 1) begin
+				for (sm = 0; sm < NSC/2; sm = sm + 1) begin
 					r_c_hit_r12[sm] <= c_valid[sm] && (c_warp[sm*WARP_W +: WARP_W] == r_warp_c) && ((SHORT_LAT + 1 - sm) > G + 1) && (
-						(r_src1 && (r_rs1_f == c_rd[sm*6 +: 6])) ||
-						(r_src2 && (r_rs2_f == c_rd[sm*6 +: 6]))
+						(r_src1 && (r_rs1_c == c_rd[sm*6 +: 6])) ||
+						(r_src2 && (r_rs2_c == c_rd[sm*6 +: 6]))
+					);
+				end
+			end
+			if (s1_we_5b) begin
+				for (sm = NSC/2; sm < NSC; sm = sm + 1) begin
+					r_c_hit_r12[sm] <= c_valid[sm] && (c_warp[sm*WARP_W +: WARP_W] == r_warp_c) && ((SHORT_LAT + 1 - sm) > G + 1) && (
+						(r_src1 && (r_rs1_c == c_rd[sm*6 +: 6])) ||
+						(r_src2 && (r_rs2_c == c_rd[sm*6 +: 6]))
 					);
 				end
 			end
 			if (s1_we_6) begin
-				for (sm = 0; sm < NSC; sm = sm + 1) begin
+				for (sm = 0; sm < NSC/2; sm = sm + 1) begin
 					r_c_hit_r345w[sm] <= c_valid[sm] && (c_warp[sm*WARP_W +: WARP_W] == r_warp_c1) && (
 						(((SHORT_LAT + 1 - sm) > G + 1) && (
-							(r_src3 && (r_rs3_f  == c_rd[sm*6 +: 6])) ||
-							(r_src4 && (r_rs1p_f == c_rd[sm*6 +: 6])) ||
-							(r_src5 && (r_rs3p_f == c_rd[sm*6 +: 6]))
+							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
+							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
+							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6]))
 						)) ||
 						(r_dst && r_is_long && (
-							(c_rd[sm*6 +: 6] == r_rd_f) ||
-							(r_wide_f && (c_rd[sm*6 +: 6] == r_rd_p1_f || c_rd[sm*6 +: 6] == r_rd_p2_f || c_rd[sm*6 +: 6] == r_rd_p3_f))
+							(c_rd[sm*6 +: 6] == r_rd_c) ||
+							(r_wide_c && (c_rd[sm*6 +: 6] == r_rd_p1_c || c_rd[sm*6 +: 6] == r_rd_p2_c || c_rd[sm*6 +: 6] == r_rd_p3_c))
+						))
+					);
+				end
+			end
+			if (s1_we_6b) begin
+				for (sm = NSC/2; sm < NSC; sm = sm + 1) begin
+					r_c_hit_r345w[sm] <= c_valid[sm] && (c_warp[sm*WARP_W +: WARP_W] == r_warp_c1) && (
+						(((SHORT_LAT + 1 - sm) > G + 1) && (
+							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
+							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
+							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6]))
+						)) ||
+						(r_dst && r_is_long && (
+							(c_rd[sm*6 +: 6] == r_rd_c) ||
+							(r_wide_c && (c_rd[sm*6 +: 6] == r_rd_p1_c || c_rd[sm*6 +: 6] == r_rd_p2_c || c_rd[sm*6 +: 6] == r_rd_p3_c))
 						))
 					);
 				end
@@ -995,7 +1380,7 @@ module atg_su_sb #(
 	assign i_sbe = need_e ? free_e : {(SBE_W+1){1'b1}};
 
 	wire issued_cand = !no_issue && i_ready;
-	assign fb_valid = u_valid && u_ready;
+	assign fb_valid = u_valid_fb && u_ready;
 	assign fb_warp = u_warp_out;
 	wire ill_eff = (FAST_REL == 0) ? pipe_ill_st3 : ill;
 	wire wc_kind_eff = (FAST_REL == 0) ? pipe_wc_kind_st3 : wc_kind;
@@ -1030,81 +1415,125 @@ module atg_su_sb #(
 		end
 	end
 
-	wire [5:0] e_wr_r0, e_wr_r1, e_wr_r2, e_wr_r3;
-	wire       e_wr_wide;
+	(* dont_touch = "true" *) reg [15:0] en_post_sb_top, en_post_sb_bot;
+	(* dont_touch = "true" *) reg [15:0] en_post_sb_rd;
+	(* dont_touch = "true" *) reg [15:0] en_post_sb_top3, en_post_sb_top4, en_post_sb_top5;
+	wire [23:0] e_wr_r0_b, e_wr_r1_b, e_wr_r2_b, e_wr_r3_b;
+	wire [3:0]  e_wr_wide_b;
 	(* dont_touch = "true" *) wire [NE-1:0] alloc_e_en;
-	(* dont_touch = "true" *) wire [NE-1:0] alloc_e_en_hi;
+	(* dont_touch = "true" *) wire [NE-1:0] alloc_e_en_hi, alloc_e_en_hi2;
 	wire [NE-1:0] alloc_v_en;
-	wire u_valid_al0, u_valid_al1;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uval0 (.I0(u_valid), .O(u_valid_al0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uval1 (.I0(u_valid), .O(u_valid_al1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign u_valid_al0 = u_valid;
-	assign u_valid_al1 = u_valid;
-`else
-	assign u_valid_al0 = u_valid;
-	assign u_valid_al1 = u_valid;
-`endif
+	wire u_valid_g0 = u_valid && en_post_sb_top4[8];
+	wire u_valid_g1 = u_valid && en_post_sb_top4[9];
+	wire u_valid_g2 = u_valid && en_post_sb_top4[10];
+	wire [3:0] u_valid_al_b     = {4{u_valid_g0}} & en_post_sb_top[3:0];
+	wire [3:0] u_valid_al_hi_b  = {4{u_valid_g1}} & en_post_sb_bot[15:12];
+	wire [7:0] u_valid_al_hi2_b = {8{u_valid_g2}} & en_post_sb_top4[7:0];
+	wire u_valid_wr = u_valid && en_post_sb_bot[11];
+	wire u_valid_fb = u_valid && en_post_sb_rd[10];
+	wire [3:0] go_gate_b        = {4{go_gate}} & en_post_sb_top[7:4];
+	wire [3:0] go_gate_hi_b     = {4{go_gate}} & {en_post_sb_bot[10:7]};
+	wire [3:0] go_gate_hi2_b    = {4{go_gate}} & en_post_sb_top3[11:8];
+	wire [3:0] issued_long_b    = {4{issued_long}} & en_post_sb_top[11:8];
 	genvar gqe;
 	generate
 	if (FAST_REL == 0) begin : g_ewr_pipe
-		assign e_wr_r0   = g_pipe_issue.r_rd_o;
-		assign e_wr_r1   = g_pipe_issue.r_rd_p1_o;
-		assign e_wr_r2   = g_pipe_issue.r_rd_p2_o;
-		assign e_wr_r3   = g_pipe_issue.r_rd_p3_o;
-		assign e_wr_wide = g_pipe_issue.r_wide_o;
+`ifdef SYNTH_ASIC
+		assign e_wr_r0_b   = g_pipe_issue.r_rd_ob;
+		assign e_wr_r1_b   = g_pipe_issue.r_rd_p1_ob;
+		assign e_wr_r2_b   = g_pipe_issue.r_rd_p2_ob;
+		assign e_wr_r3_b   = g_pipe_issue.r_rd_p3_ob;
+		assign e_wr_wide_b = g_pipe_issue.r_wide_ob;
+`else
+		assign e_wr_r0_b   = {4{g_pipe_issue.r_rd_o}};
+		assign e_wr_r1_b   = {4{g_pipe_issue.r_rd_p1_o}};
+		assign e_wr_r2_b   = {4{g_pipe_issue.r_rd_p2_o}};
+		assign e_wr_r3_b   = {4{g_pipe_issue.r_rd_p3_o}};
+		assign e_wr_wide_b = {4{g_pipe_issue.r_wide_o}};
+`endif
 		for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
-			assign alloc_e_en[gqe]    = u_valid_al0 && go_gate && g_pipe_issue.r_alloc_mask[gqe];
-			assign alloc_e_en_hi[gqe] = u_valid_al1 && go_gate && g_pipe_issue.r_alloc_mask_hi[gqe];
-			assign alloc_v_en[gqe]    = issued_long && g_pipe_issue.r_alloc_mask[gqe];
+			localparam integer BK = (gqe * 4) / NE;
+			localparam integer BK8 = (gqe * 8) / NE;
+			assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
+			assign alloc_e_en_hi[gqe]  = u_valid_al_hi_b[BK] && go_gate_hi_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
+			assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
+			assign alloc_v_en[gqe]     = issued_long_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
 		end
 	end else begin : g_ewr_comb
-		assign e_wr_r0   = rd[5:0];
-		assign e_wr_r1   = rd_p1;
-		assign e_wr_r2   = rd_p2;
-		assign e_wr_r3   = rd_p3;
-		assign e_wr_wide = wide;
+		assign e_wr_r0_b   = {4{rd[5:0]}};
+		assign e_wr_r1_b   = {4{rd_p1}};
+		assign e_wr_r2_b   = {4{rd_p2}};
+		assign e_wr_r3_b   = {4{rd_p3}};
+		assign e_wr_wide_b = {4{wide}};
 		for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
-			assign alloc_e_en[gqe]    = u_valid_al0 && go_gate && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
-			assign alloc_e_en_hi[gqe] = u_valid_al1 && go_gate && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
-			assign alloc_v_en[gqe]    = alloc && (alloc_idx == gqe[NE_W-1:0]);
+			localparam integer BK = (gqe * 4) / NE;
+			localparam integer BK8 = (gqe * 8) / NE;
+			assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
+			assign alloc_e_en_hi[gqe]  = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
+			assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
+			assign alloc_v_en[gqe]     = alloc && (alloc_idx == gqe[NE_W-1:0]);
 		end
 	end
 	endgenerate
 
-	wire x_end_ctl, x_end_w, x_end_rd0, x_end_rd1;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xectl (.I0(x_end), .O(x_end_ctl));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xew   (.I0(x_end), .O(x_end_w));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xerd0 (.I0(x_end), .O(x_end_rd0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xerd1 (.I0(x_end), .O(x_end_rd1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign x_end_ctl = x_end;
-	assign x_end_w = x_end;
-	assign x_end_rd0 = x_end;
-	assign x_end_rd1 = x_end;
-`else
-	assign x_end_ctl = x_end;
-	assign x_end_w   = x_end;
-	assign x_end_rd0 = x_end;
-	assign x_end_rd1 = x_end;
-`endif
+	wire x_end_ctl, x_end_alu, x_end_fpu, x_end_sh, x_end_w0, x_end_w1;
+	wire x_end_fv, x_end_fw, x_end_frl, x_end_frh, x_end_fp;
+	wire [NIF-1:0] x_end_rd_lo;
+	wire [5:0] x_end_rd_hi;
+	wire issued_fv, issued_fw, issued_frl, issued_frh, issued_fp;
+	assign x_end_ctl   = x_end && en_post_sb_top[12];
+	assign x_end_alu   = x_end && en_post_sb_top[13];
+	assign x_end_fpu   = x_end && en_post_sb_top[14];
+	assign x_end_sh    = x_end && en_post_sb_top[15];
+	assign x_end_w0    = x_end && en_post_sb_bot[0];
+	assign x_end_w1    = x_end && en_post_sb_bot[1];
+	assign x_end_fv    = x_end && en_post_sb_rd[12];
+	assign x_end_fw    = x_end && en_post_sb_rd[13];
+	assign x_end_frl   = x_end && en_post_sb_rd[14];
+	assign x_end_frh   = x_end && en_post_sb_rd[15];
+	assign x_end_fp    = x_end && en_post_sb_top3[0];
+	assign x_end_rd_lo = {NIF{x_end}} & en_post_sb_top5[NIF-1:0];
+	assign x_end_rd_hi = {6{x_end}} & en_post_sb_rd[5:0];
+	assign issued_fv   = issued && en_post_sb_top3[3];
+	assign issued_fw   = issued && en_post_sb_top3[4];
+	assign issued_frl  = issued && en_post_sb_top3[5];
+	assign issued_frh  = issued && en_post_sb_top3[6];
+	assign issued_fp   = issued && en_post_sb_top3[7];
+	wire [3:0] rd_fq_lo0 = rd[3:0] & {4{en_post_sb_rd[6]}};
+	wire [3:0] rd_fq_lo1 = rd[3:0] & {4{en_post_sb_rd[7]}};
+	wire [2:0] rd_fq_hi0 = rd[6:4] & {3{en_post_sb_rd[8]}};
+	wire [2:0] rd_fq_hi1 = rd[6:4] & {3{en_post_sb_rd[9]}};
 
 	integer q;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			en_post_sb_top  <= 16'd0;
+			en_post_sb_bot  <= 16'd0;
+			en_post_sb_rd   <= 16'd0;
+			en_post_sb_top3 <= 16'd0;
+			en_post_sb_top4 <= 16'd0;
+			en_post_sb_top5 <= 16'd0;
 			e_valid <= {NE{1'b0}};
 			cm <= {(NWARPS*CNT_W){1'b0}};
 			ct <= {(NWARPS*CNT_W){1'b0}};
 			cx <= {(NWARPS*CNT_W){1'b0}};
-			f_valid    <= {NIF{1'b0}};
+			f_valid       <= {NIF{1'b0}};
+			f_valid_warp  <= {NIF{1'b0}};
+			f_valid_rd_lo <= {NIF{1'b0}};
+			f_valid_rd_hi <= {NIF{1'b0}};
+			f_valid_pipe  <= {NIF{1'b0}};
 			f_pipe_alu <= {NIF{1'b0}};
 			f_pipe_fpu <= {NIF{1'b0}};
 			c_valid    <= {NSC{1'b0}};
 			c_pipe_alu <= {NSC{1'b0}};
 			c_pipe_fpu <= {NSC{1'b0}};
 		end else begin
+			en_post_sb_top  <= 16'hFFFF;
+			en_post_sb_bot  <= 16'hFFFF;
+			en_post_sb_rd   <= 16'hFFFF;
+			en_post_sb_top3 <= 16'hFFFF;
+			en_post_sb_top4 <= 16'hFFFF;
+			en_post_sb_top5 <= 16'hFFFF;
 			for (q = 0; q < NE; q = q + 1) begin
 				if (alloc_v_en[q])
 					e_valid[q] <= 1'b1;
@@ -1124,37 +1553,51 @@ module atg_su_sb #(
 				c_pipe_fpu[q] <= c_pipe_fpu[q-1];
 			end
 
-			f_valid <= x_end_ctl ?
-				(issued ? f_valid : {1'b0, f_valid[NIF-1:1]}) :
-				(issued ? {f_valid[NIF-2:0], 1'b1} : f_valid);
+			f_valid <= x_end_fv ?
+				(issued_fv ? f_valid : {1'b0, f_valid[NIF-1:1]}) :
+				(issued_fv ? {f_valid[NIF-2:0], 1'b1} : f_valid);
+			f_valid_warp <= x_end_fw ?
+				(issued_fw ? f_valid_warp : {1'b0, f_valid_warp[NIF-1:1]}) :
+				(issued_fw ? {f_valid_warp[NIF-2:0], 1'b1} : f_valid_warp);
+			f_valid_rd_lo <= x_end_frl ?
+				(issued_frl ? f_valid_rd_lo : {1'b0, f_valid_rd_lo[NIF-1:1]}) :
+				(issued_frl ? {f_valid_rd_lo[NIF-2:0], 1'b1} : f_valid_rd_lo);
+			f_valid_rd_hi <= x_end_frh ?
+				(issued_frh ? f_valid_rd_hi : {1'b0, f_valid_rd_hi[NIF-1:1]}) :
+				(issued_frh ? {f_valid_rd_hi[NIF-2:0], 1'b1} : f_valid_rd_hi);
+			f_valid_pipe <= x_end_fp ?
+				(issued_fp ? f_valid_pipe : {1'b0, f_valid_pipe[NIF-1:1]}) :
+				(issued_fp ? {f_valid_pipe[NIF-2:0], 1'b1} : f_valid_pipe);
 
 			for (q = 0; q < NIF - 1; q = q + 1) begin
-				f_pipe_alu[q] <= x_end_ctl ?
-					(f_valid[q+1] ? f_pipe_alu[q+1] : (unit == ATG_UNIT_ALU)) :
-					(f_valid[q]   ? f_pipe_alu[q]   : (unit == ATG_UNIT_ALU));
-				f_pipe_fpu[q] <= x_end_ctl ?
-					(f_valid[q+1] ? f_pipe_fpu[q+1] : (unit == ATG_UNIT_FPU)) :
-					(f_valid[q]   ? f_pipe_fpu[q]   : (unit == ATG_UNIT_FPU));
+				f_pipe_alu[q] <= x_end_alu ?
+					(f_valid_pipe[q+1] ? f_pipe_alu[q+1] : (unit == ATG_UNIT_ALU)) :
+					(f_valid_pipe[q]   ? f_pipe_alu[q]   : (unit == ATG_UNIT_ALU));
+				f_pipe_fpu[q] <= x_end_fpu ?
+					(f_valid_pipe[q+1] ? f_pipe_fpu[q+1] : (unit == ATG_UNIT_FPU)) :
+					(f_valid_pipe[q]   ? f_pipe_fpu[q]   : (unit == ATG_UNIT_FPU));
 			end
-			f_pipe_alu[NIF-1] <= x_end_ctl ?
+			f_pipe_alu[NIF-1] <= x_end_alu ?
 				(unit == ATG_UNIT_ALU) :
-				(f_valid[NIF-1] ? f_pipe_alu[NIF-1] : (unit == ATG_UNIT_ALU));
-			f_pipe_fpu[NIF-1] <= x_end_ctl ?
+				(f_valid_pipe[NIF-1] ? f_pipe_alu[NIF-1] : (unit == ATG_UNIT_ALU));
+			f_pipe_fpu[NIF-1] <= x_end_fpu ?
 				(unit == ATG_UNIT_FPU) :
-				(f_valid[NIF-1] ? f_pipe_fpu[NIF-1] : (unit == ATG_UNIT_FPU));
+				(f_valid_pipe[NIF-1] ? f_pipe_fpu[NIF-1] : (unit == ATG_UNIT_FPU));
 		end
 	end
 
 	always @(posedge clk) begin
 		for (q = 0; q < NE; q = q + 1) begin
 			if (alloc_e_en[q]) begin
-				e_r0[q*6 +: 6] <= e_wr_r0;
-				e_r1[q*6 +: 6] <= e_wr_r1;
+				e_r0[q*6 +: 6] <= e_wr_r0_b[((q*4)/NE)*6 +: 6];
+				e_r1[q*6 +: 6] <= e_wr_r1_b[((q*4)/NE)*6 +: 6];
 			end
 			if (alloc_e_en_hi[q]) begin
-				e_r2[q*6 +: 6] <= e_wr_r2;
-				e_r3[q*6 +: 6] <= e_wr_r3;
-				e_wide[q]      <= e_wr_wide;
+				e_r2[q*6 +: 6] <= e_wr_r2_b[((q*4)/NE)*6 +: 6];
+				e_wide[q]      <= e_wr_wide_b[(q*4)/NE];
+			end
+			if (alloc_e_en_hi2[q]) begin
+				e_r3[q*6 +: 6] <= e_wr_r3_b[((q*4)/NE)*6 +: 6];
 			end
 		end
 
@@ -1166,19 +1609,23 @@ module atg_su_sb #(
 		end
 
 		for (q = 0; q < NIF - 1; q = q + 1) begin
-			f_warp[q*WARP_W +: WARP_W] <= x_end_w ?
-				(f_valid[q+1] ? f_warp[(q+1)*WARP_W +: WARP_W] : u_warp_r) :
-				(f_valid[q]   ? f_warp[q*WARP_W +: WARP_W]     : u_warp_r);
-			f_rd[q*7 +: 7] <= ((q < (NIF / 2)) ? x_end_rd0 : x_end_rd1) ?
-				(f_valid[q+1] ? f_rd[(q+1)*7 +: 7] : rd) :
-				(f_valid[q]   ? f_rd[q*7 +: 7]     : rd);
-			f_short[q] <= x_end_ctl ?
-				(f_valid[q+1] ? f_short[q+1] : short_w) :
-				(f_valid[q]   ? f_short[q]   : short_w);
+			f_warp[q*WARP_W +: WARP_W] <= ((q < (NIF / 2)) ? x_end_w0 : x_end_w1) ?
+				(f_valid_warp[q+1] ? f_warp[(q+1)*WARP_W +: WARP_W] : u_warp_r) :
+				(f_valid_warp[q]   ? f_warp[q*WARP_W +: WARP_W]     : u_warp_r);
+			f_rd[q*7 +: 4] <= x_end_rd_lo[q] ?
+				(f_valid_rd_lo[q+1] ? f_rd[(q+1)*7 +: 4] : ((q < 6) ? rd_fq_lo0 : rd_fq_lo1)) :
+				(f_valid_rd_lo[q]   ? f_rd[q*7 +: 4]     : ((q < 6) ? rd_fq_lo0 : rd_fq_lo1));
+			f_rd[q*7 + 4 +: 3] <= x_end_rd_hi[q / 2] ?
+				(f_valid_rd_hi[q+1] ? f_rd[(q+1)*7 + 4 +: 3] : ((q < 6) ? rd_fq_hi0 : rd_fq_hi1)) :
+				(f_valid_rd_hi[q]   ? f_rd[q*7 + 4 +: 3]     : ((q < 6) ? rd_fq_hi0 : rd_fq_hi1));
+			f_short[q] <= x_end_sh ?
+				(f_valid_warp[q+1] ? f_short[q+1] : short_w) :
+				(f_valid_warp[q]   ? f_short[q]   : short_w);
 		end
-		f_warp[(NIF-1)*WARP_W +: WARP_W] <= (x_end_w || !f_valid[NIF-1])   ? u_warp_r : f_warp[(NIF-1)*WARP_W +: WARP_W];
-		f_rd[(NIF-1)*7 +: 7]             <= (x_end_rd1 || !f_valid[NIF-1]) ? rd       : f_rd[(NIF-1)*7 +: 7];
-		f_short[NIF-1]                   <= (x_end_ctl || !f_valid[NIF-1]) ? short_w  : f_short[NIF-1];
+		f_warp[(NIF-1)*WARP_W +: WARP_W] <= (x_end_w1 || !f_valid_warp[NIF-1]) ? u_warp_r : f_warp[(NIF-1)*WARP_W +: WARP_W];
+		f_rd[(NIF-1)*7 +: 4]             <= (x_end_rd_lo[NIF-1] || !f_valid_rd_lo[NIF-1]) ? rd_fq_lo1 : f_rd[(NIF-1)*7 +: 4];
+		f_rd[(NIF-1)*7 + 4 +: 3]         <= (x_end_rd_hi[5] || !f_valid_rd_hi[NIF-1]) ? rd_fq_hi1 : f_rd[(NIF-1)*7 + 4 +: 3];
+		f_short[NIF-1]                   <= (x_end_sh || !f_valid_warp[NIF-1]) ? short_w  : f_short[NIF-1];
 	end
 
 	reg any_c;
@@ -1196,7 +1643,7 @@ module atg_su_sb #(
 	generate
 		for (gw_r = 0; gw_r < NWARPS; gw_r = gw_r + 1) begin : g_wr
 			wire [SB_ENTRIES-1:0] w_ev = e_valid[gw_r * SB_ENTRIES +: SB_ENTRIES];
-			wire w_u_hold = u_valid && (u_warp_w == gw_r[WARP_W-1:0]) && !i_valid;
+			wire w_u_hold = u_valid_wr && (u_warp_w == gw_r[WARP_W-1:0]) && !i_valid;
 			wire w_rdy = !(|w_ev) && !w_u_hold;
 
 			always @(posedge clk or posedge rst_p) begin
@@ -1209,7 +1656,7 @@ module atg_su_sb #(
 		end
 	endgenerate
 
-	wire unused_ok = &{1'b0, imm[31:12], u_uop, alloc, alloc_idx};
+	wire unused_ok = &{1'b0, imm[31:12], u_uop, alloc, alloc_idx, en_post_sb_rd[11], en_post_sb_bot[5:2], en_post_sb_top3[15:12], en_post_sb_top3[2:1], en_post_sb_top4[15], en_post_sb_top5[15]};
 endmodule
 
 `default_nettype wire

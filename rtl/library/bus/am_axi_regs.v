@@ -173,6 +173,37 @@ module am_axi_regs #(
 			assign w_step_b[gi] = w_step_any;
 		end
 	endgenerate
+`elsif SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) reg [11:0] s_wready_q_sl;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] s_awready_q_b;
+	(* keep = "true", dont_touch = "true" *) reg [10:0] w_state_c;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] w_last_q_c;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] w_state_d;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] aw_full_d;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] w_buf_valid_d;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] w_hi_only_d;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] w_last_q_d;
+	(* keep = "true", dont_touch = "true" *) reg aw_full_ctl, aw_full_b, aw_full_rdy;
+	(* keep = "true", dont_touch = "true" *) reg w_buf_valid_ctl, w_buf_valid_b;
+	wire [11:0] w_fire_b;
+	wire [5:0] aw_fire_b;
+	wire [4:0] w_sel_up_b;
+	wire [4:0] w_step_b;
+	genvar gi;
+	generate
+		for (gi = 0; gi < 12; gi = gi + 1) begin : g_wf_buf
+			assign w_fire_b[gi] = s_wvalid && s_wready_q_sl[gi];
+		end
+		for (gi = 0; gi < 6; gi = gi + 1) begin : g_awf_buf
+			assign aw_fire_b[gi] = s_awvalid && s_awready_q_b[gi];
+		end
+		for (gi = 0; gi < 5; gi = gi + 1) begin : g_wst_buf
+			wire ws_lo = (w_state_d[gi] == W_IDLE) && aw_full_d[gi] && w_buf_valid_d[gi];
+			wire ws_hi = (w_state_d[gi] == W_UPPER);
+			assign w_step_b[gi]   = ws_lo || ws_hi;
+			assign w_sel_up_b[gi] = ws_hi || (ws_lo && w_hi_only_d[gi]);
+		end
+	endgenerate
 `else
 	wire [4:0] w_fire_b = {5{w_fire}};
 	wire [1:0] aw_fire_b = {2{aw_fire}};
@@ -198,14 +229,76 @@ module am_axi_regs #(
 			r_reg_waddr <= {ADDR_BITS{1'b0}};
 			r_reg_wdata <= 32'd0;
 			r_reg_wstrb <= 4'd0;
+`ifdef SYNTH_ASIC
+			s_wready_q_sl <= 12'd0;
+			s_awready_q_b <= 6'd0;
+			w_state_c <= 11'd0;
+			w_last_q_c <= 3'd0;
+			w_state_d <= 5'd0;
+			aw_full_d <= 5'd0;
+			w_buf_valid_d <= 5'd0;
+			w_hi_only_d <= 5'd0;
+			w_last_q_d <= 5'd0;
+			aw_full_ctl <= 1'b0;
+			aw_full_b <= 1'b0;
+			aw_full_rdy <= 1'b0;
+			w_buf_valid_ctl <= 1'b0;
+			w_buf_valid_b <= 1'b0;
+`endif
 		end else begin
+`ifdef SYNTH_ASIC
+			if (aw_fire_b[0])
+				aw_addr[7:0] <= s_awaddr[7:0];
+			if (aw_fire_b[1])
+				aw_addr[ADDR_BITS-1:8] <= s_awaddr[ADDR_BITS-1:8];
+			if (aw_fire_b[2]) begin
+				aw_full <= 1'b1;
+				aw_full_ctl <= 1'b1;
+				aw_full_b <= 1'b1;
+				aw_full_rdy <= 1'b1;
+			end
+			if (aw_fire_b[4])
+				aw_id <= s_awid;
+			if (aw_fire_b[3])
+				aw_full_d <= 5'h1F;
+`else
 			if (aw_fire_b[0])
 				aw_addr <= s_awaddr;
 			if (aw_fire_b[1]) begin
 				aw_full <= 1'b1;
 				aw_id <= s_awid;
 			end
+`endif
 
+`ifdef SYNTH_ASIC
+			if (w_fire_b[0]) w_data_q[7:0]   <= s_wdata[7:0];
+			if (w_fire_b[1]) w_data_q[15:8]  <= s_wdata[15:8];
+			if (w_fire_b[2]) w_data_q[23:16] <= s_wdata[23:16];
+			if (w_fire_b[3]) w_data_q[31:24] <= s_wdata[31:24];
+			if (w_fire_b[4]) w_data_q[39:32] <= s_wdata[39:32];
+			if (w_fire_b[5]) w_data_q[47:40] <= s_wdata[47:40];
+			if (w_fire_b[6]) w_data_q[55:48] <= s_wdata[55:48];
+			if (w_fire_b[7]) w_data_q[63:56] <= s_wdata[63:56];
+			if (w_fire_b[8]) begin
+				w_strb_q <= s_wstrb;
+				w_last_q <= s_wlast;
+				w_buf_valid <= 1'b1;
+				s_wready_q <= 1'b0;
+			end
+			if (w_fire_b[9]) begin
+				w_last_q_d <= {5{s_wlast}};
+				w_hi_only_d <= {5{(s_wstrb[3:0] == 4'b0000) && (s_wstrb[7:4] != 4'b0000)}};
+				w_last_q_c <= {3{s_wlast}};
+			end
+			if (w_fire_b[10]) begin
+				w_buf_valid_d <= 5'h1F;
+				w_buf_valid_ctl <= 1'b1;
+				w_buf_valid_b <= 1'b1;
+				s_wready_q_sl[5:0] <= 6'd0;
+			end
+			if (w_fire_b[11])
+				s_wready_q_sl[11:6] <= 6'd0;
+`else
 			if (w_fire_b[0]) w_data_q[15:0]  <= s_wdata[15:0];
 			if (w_fire_b[1]) w_data_q[31:16] <= s_wdata[31:16];
 			if (w_fire_b[2]) w_data_q[47:32] <= s_wdata[47:32];
@@ -216,7 +309,157 @@ module am_axi_regs #(
 				w_buf_valid <= 1'b1;
 				s_wready_q <= 1'b0;
 			end
+`endif
 
+`ifdef SYNTH_ASIC
+			case (w_state_c[0])
+			W_IDLE: begin
+				if (aw_full && w_buf_valid) begin
+					r_reg_wr <= w_has_strb;
+					r_reg_waddr[7:0] <= {aw_addr[7:3], w_hi_only ? 3'b100 : 3'b000};
+				end else begin
+					r_reg_wr <= 1'b0;
+				end
+			end
+			W_UPPER: begin
+				r_reg_wr <= 1'b1;
+				r_reg_waddr[7:0] <= {aw_addr[7:3], 3'b100};
+			end
+			endcase
+
+			case (w_state_c[7])
+			W_IDLE: begin
+				if (aw_full_ctl && w_buf_valid_ctl)
+					r_reg_waddr[ADDR_BITS-1:8] <= aw_addr[ADDR_BITS-1:8];
+			end
+			W_UPPER: begin
+				r_reg_waddr[ADDR_BITS-1:8] <= aw_addr[ADDR_BITS-1:8];
+			end
+			endcase
+
+			case (w_state_c[1])
+			W_IDLE: begin
+				if (aw_full && w_buf_valid) begin
+					if (w_both)
+						w_state <= W_UPPER;
+				end
+			end
+			W_UPPER: begin
+				w_state <= W_IDLE;
+			end
+			endcase
+
+			case (w_state_c[9])
+			W_IDLE: begin
+				if (aw_full_ctl && w_buf_valid_ctl && w_both) begin
+					w_state_d <= 5'h1F;
+					w_state_c[4:0] <= 5'h1F;
+				end
+			end
+			W_UPPER: begin
+				w_state_d <= 5'd0;
+				w_state_c[4:0] <= 5'd0;
+			end
+			endcase
+
+			case (w_state_c[10])
+			W_IDLE: begin
+				if (aw_full_b && w_buf_valid_b && w_both)
+					w_state_c[10:5] <= 6'h3F;
+			end
+			W_UPPER: begin
+				w_state_c[10:5] <= 6'd0;
+			end
+			endcase
+
+			case (w_state_c[6])
+			W_IDLE: begin
+				if (aw_full && w_buf_valid && !w_both) begin
+					w_buf_valid <= 1'b0;
+					w_buf_valid_d <= 5'd0;
+					w_buf_valid_ctl <= 1'b0;
+					w_buf_valid_b <= 1'b0;
+				end
+			end
+			W_UPPER: begin
+				w_buf_valid <= 1'b0;
+				w_buf_valid_d <= 5'd0;
+				w_buf_valid_ctl <= 1'b0;
+				w_buf_valid_b <= 1'b0;
+			end
+			endcase
+
+			case (w_state_c[2])
+			W_IDLE: begin
+				if (aw_full_ctl && w_buf_valid_ctl && !w_both && w_last_q_c[0]) begin
+					aw_full <= 1'b0;
+					aw_full_d <= 5'd0;
+					aw_full_ctl <= 1'b0;
+					aw_full_rdy <= 1'b0;
+				end
+			end
+			W_UPPER: begin
+				if (w_last_q_c[0]) begin
+					aw_full <= 1'b0;
+					aw_full_d <= 5'd0;
+					aw_full_ctl <= 1'b0;
+					aw_full_rdy <= 1'b0;
+				end
+			end
+			endcase
+
+			case (w_state_c[4])
+			W_IDLE: begin
+				if (aw_full_b && w_buf_valid_b && !w_both && w_last_q_c[2]) begin
+					aw_full_b <= 1'b0;
+					b_valid <= 1'b1;
+				end
+			end
+			W_UPPER: begin
+				if (w_last_q_c[2]) begin
+					aw_full_b <= 1'b0;
+					b_valid <= 1'b1;
+				end
+			end
+			endcase
+
+			case (w_state_c[5])
+			W_IDLE: begin
+				if (aw_full_b && w_buf_valid_b && !w_both && w_last_q_c[2])
+					b_id[ID_W-1:ID_W/2] <= aw_id[ID_W-1:ID_W/2];
+			end
+			W_UPPER: begin
+				if (w_last_q_c[2])
+					b_id[ID_W-1:ID_W/2] <= aw_id[ID_W-1:ID_W/2];
+			end
+			endcase
+
+			case (w_state_c[8])
+			W_IDLE: begin
+				if (aw_full_ctl && w_buf_valid_b && !w_both && w_last_q_c[2])
+					b_id[(ID_W/2)-1:0] <= aw_id[(ID_W/2)-1:0];
+			end
+			W_UPPER: begin
+				if (w_last_q_c[2])
+					b_id[(ID_W/2)-1:0] <= aw_id[(ID_W/2)-1:0];
+			end
+			endcase
+
+			case (w_state_c[3])
+			W_IDLE: begin
+				if (aw_full_rdy && w_buf_valid && !w_both && !w_last_q_c[1]) begin
+					s_wready_q <= 1'b1;
+					s_wready_q_sl <= 12'hFFF;
+				end
+			end
+			W_UPPER: begin
+				if (!w_last_q_c[1]) begin
+					s_wready_q <= 1'b1;
+					s_wready_q_sl <= 12'hFFF;
+				end
+			end
+			endcase
+`else
 			case (w_state)
 			W_IDLE: begin
 				if (aw_full && w_buf_valid) begin
@@ -252,25 +495,56 @@ module am_axi_regs #(
 				end
 			end
 			endcase
+`endif
 
+`ifdef SYNTH_ASIC
+			if (w_step_b[0]) r_reg_wdata[7:0]   <= w_sel_up_b[0] ? w_data_q[39:32] : w_data_q[7:0];
+			else             r_reg_wdata[7:0]   <= 8'd0;
+			if (w_step_b[1]) r_reg_wdata[15:8]  <= w_sel_up_b[1] ? w_data_q[47:40] : w_data_q[15:8];
+			else             r_reg_wdata[15:8]  <= 8'd0;
+			if (w_step_b[2]) r_reg_wdata[23:16] <= w_sel_up_b[2] ? w_data_q[55:48] : w_data_q[23:16];
+			else             r_reg_wdata[23:16] <= 8'd0;
+			if (w_step_b[3]) r_reg_wdata[31:24] <= w_sel_up_b[3] ? w_data_q[63:56] : w_data_q[31:24];
+			else             r_reg_wdata[31:24] <= 8'd0;
+			if (w_step_b[4]) r_reg_wstrb        <= w_sel_up_b[4] ? w_strb_q[7:4]   : w_strb_q[3:0];
+			else             r_reg_wstrb        <= 4'd0;
+`else
 			if (w_step_b[0]) r_reg_wdata[15:0]  <= w_sel_up_b[0] ? w_data_q[47:32] : w_data_q[15:0];
 			else             r_reg_wdata[15:0]  <= 16'd0;
 			if (w_step_b[1]) r_reg_wdata[31:16] <= w_sel_up_b[1] ? w_data_q[63:48] : w_data_q[31:16];
 			else             r_reg_wdata[31:16] <= 16'd0;
 			if (w_step_b[2]) r_reg_wstrb        <= w_sel_up_b[0] ? w_strb_q[7:4]   : w_strb_q[3:0];
 			else             r_reg_wstrb        <= 4'd0;
+`endif
 
 			if (b_valid && s_bready)
 				b_valid <= 1'b0;
 
 			/* Ready updates for next cycle */
-			if (aw_fire_b[1]) begin
+			if (aw_fire_b[2]) begin
 				s_awready_q <= 1'b0;
-				if (!w_buf_valid && !w_fire_b[4])
-					s_wready_q <= 1'b1;
+`ifdef SYNTH_ASIC
+				s_awready_q_b <= 6'd0;
+`endif
 			end else if (!aw_full && (!b_valid || s_bready) && (w_state == W_IDLE)) begin
 				s_awready_q <= 1'b1;
+`ifdef SYNTH_ASIC
+				s_awready_q_b <= 6'h3F;
+`endif
 			end
+`ifdef SYNTH_ASIC
+			if (aw_fire_b[5]) begin
+				if (!w_buf_valid_ctl && !w_fire_b[11]) begin
+					s_wready_q <= 1'b1;
+					s_wready_q_sl <= 12'hFFF;
+				end
+			end
+`else
+			if (aw_fire_b[2]) begin
+				if (!w_buf_valid && !w_fire_b[4])
+					s_wready_q <= 1'b1;
+			end
+`endif
 		end
 	end
 
@@ -313,11 +587,20 @@ module am_axi_regs #(
 	assign reg_rd = r_reg_rd;
 	assign reg_raddr = r_reg_raddr;
 
-	wire [LEN_W-1:0] r_left_n;
-	wire unused_rl_bo;
+	wire [LEN_W-1:0] r_left_n, r_left_nb;
+	wire unused_rl_bo, unused_rlb_bo;
 	am_sub #(.W(LEN_W)) u_r_left (
 		.a(r_left), .b({LEN_W{1'b0}}), .bi(1'b1), .d(r_left_n), .bo(unused_rl_bo)
 	);
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) reg [LEN_W-1:0] r_left_b;
+	am_sub #(.W(LEN_W)) u_r_left_b (
+		.a(r_left_b), .b({LEN_W{1'b0}}), .bi(1'b1), .d(r_left_nb), .bo(unused_rlb_bo)
+	);
+`else
+	assign r_left_nb = r_left_n;
+	assign unused_rlb_bo = 1'b0;
+`endif
 
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire [1:0] ar_fire_b;
@@ -349,6 +632,35 @@ module am_axi_regs #(
 	assign r_data_we_b[3] = r_is_fd;
 	assign r_fh_sel_b[0] = r_is_fh;
 	assign r_fh_sel_b[1] = r_is_fh;
+`elsif SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_state_d [0:9];
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_state_l [0:3];
+	(* keep = "true", dont_touch = "true" *) reg s_arready_q_b0, s_arready_q_b1, s_arready_q_b2, s_arready_q_b3, s_arready_q_b4, s_arready_q_b5, s_arready_q_b6, s_arready_q_b7, s_arready_q_b8;
+	(* keep = "true", dont_touch = "true" *) reg [6:0] r_valid_sl, r_last_q_sl;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_state_ctl, r_state_al0, r_state_al1, r_state_al2, r_state_ah0, r_state_ah1, r_state_id, r_state_lb;
+	wire [8:0] ar_fire_b;
+	wire [3:0] r_dlo_we_b;
+	wire [7:0] r_data_we_b;
+	wire [3:0] r_fh_sel_b;
+	assign ar_fire_b[0] = s_arvalid && s_arready_q_b0;
+	assign ar_fire_b[1] = s_arvalid && s_arready_q_b1;
+	assign ar_fire_b[2] = s_arvalid && s_arready_q_b2;
+	assign ar_fire_b[3] = s_arvalid && s_arready_q_b3;
+	assign ar_fire_b[4] = s_arvalid && s_arready_q_b4;
+	assign ar_fire_b[5] = s_arvalid && s_arready_q_b5;
+	assign ar_fire_b[6] = s_arvalid && s_arready_q_b6;
+	assign ar_fire_b[7] = s_arvalid && s_arready_q_b7;
+	assign ar_fire_b[8] = s_arvalid && s_arready_q_b8;
+	genvar gri;
+	generate
+		for (gri = 0; gri < 4; gri = gri + 1) begin : g_rdlo
+			assign r_dlo_we_b[gri] = (r_state_l[gri] == R_FETCH_LO);
+			assign r_fh_sel_b[gri] = (r_state_d[gri] == R_FETCH_HI);
+		end
+		for (gri = 0; gri < 8; gri = gri + 1) begin : g_rdata_we
+			assign r_data_we_b[gri] = (r_state_d[gri] == R_FETCH_HI) || (r_state_d[gri] == R_FETCH_LO_HI);
+		end
+	endgenerate
 `else
 	wire [1:0] ar_fire_b   = {2{ar_fire}};
 	wire [1:0] r_dlo_we_b  = {2{r_is_fl}};
@@ -369,32 +681,95 @@ module am_axi_regs #(
 			r_data_lo <= 32'd0;
 			r_reg_rd <= 1'b0;
 			r_reg_raddr <= {ADDR_BITS{1'b0}};
+`ifdef SYNTH_ASIC
+			s_arready_q_b0 <= 1'b0;
+			s_arready_q_b1 <= 1'b0;
+			s_arready_q_b2 <= 1'b0;
+			s_arready_q_b3 <= 1'b0;
+			s_arready_q_b4 <= 1'b0;
+			s_arready_q_b5 <= 1'b0;
+			s_arready_q_b6 <= 1'b0;
+			s_arready_q_b7 <= 1'b0;
+			s_arready_q_b8 <= 1'b0;
+			r_left_b    <= {LEN_W{1'b0}};
+			r_valid_sl  <= 7'd0;
+			r_last_q_sl <= 7'd0;
+			r_state_ctl <= R_IDLE;
+			r_state_al0 <= R_IDLE;
+			r_state_al1 <= R_IDLE;
+			r_state_al2 <= R_IDLE;
+			r_state_ah0 <= R_IDLE;
+			r_state_ah1 <= R_IDLE;
+			r_state_id  <= R_IDLE;
+			r_state_lb  <= R_IDLE;
+			r_state_d[0] <= R_IDLE; r_state_d[1] <= R_IDLE; r_state_d[2] <= R_IDLE; r_state_d[3] <= R_IDLE;
+			r_state_d[4] <= R_IDLE; r_state_d[5] <= R_IDLE; r_state_d[6] <= R_IDLE; r_state_d[7] <= R_IDLE;
+			r_state_d[8] <= R_IDLE; r_state_d[9] <= R_IDLE;
+			r_state_l[0] <= R_IDLE; r_state_l[1] <= R_IDLE; r_state_l[2] <= R_IDLE; r_state_l[3] <= R_IDLE;
+`endif
 		end else begin
+`ifdef SYNTH_ASIC
+			if (r_dlo_we_b[0]) r_data_lo[7:0]   <= reg_rdata[7:0];
+			if (r_dlo_we_b[1]) r_data_lo[15:8]  <= reg_rdata[15:8];
+			if (r_dlo_we_b[2]) r_data_lo[23:16] <= reg_rdata[23:16];
+			if (r_dlo_we_b[3]) r_data_lo[31:24] <= reg_rdata[31:24];
+			if (r_data_we_b[0]) r_data[7:0]   <= r_fh_sel_b[0] ? reg_rdata[7:0]   : r_data_lo[7:0];
+			if (r_data_we_b[1]) r_data[15:8]  <= r_fh_sel_b[1] ? reg_rdata[15:8]  : r_data_lo[15:8];
+			if (r_data_we_b[2]) r_data[23:16] <= r_fh_sel_b[2] ? reg_rdata[23:16] : r_data_lo[23:16];
+			if (r_data_we_b[3]) r_data[31:24] <= r_fh_sel_b[3] ? reg_rdata[31:24] : r_data_lo[31:24];
+			if (r_data_we_b[4]) r_data[39:32] <= reg_rdata[7:0];
+			if (r_data_we_b[5]) r_data[47:40] <= reg_rdata[15:8];
+			if (r_data_we_b[6]) r_data[55:48] <= reg_rdata[23:16];
+			if (r_data_we_b[7]) r_data[63:56] <= reg_rdata[31:24];
+`else
 			if (r_dlo_we_b[0]) r_data_lo[15:0]  <= reg_rdata[15:0];
 			if (r_dlo_we_b[1]) r_data_lo[31:16] <= reg_rdata[31:16];
 			if (r_data_we_b[0]) r_data[15:0]  <= r_fh_sel_b[0] ? reg_rdata[15:0]  : r_data_lo[15:0];
 			if (r_data_we_b[1]) r_data[31:16] <= r_fh_sel_b[1] ? reg_rdata[31:16] : r_data_lo[31:16];
 			if (r_data_we_b[2]) r_data[47:32] <= reg_rdata[15:0];
 			if (r_data_we_b[3]) r_data[63:48] <= reg_rdata[31:16];
+`endif
 
 			case (r_state)
 			R_IDLE: begin
-				if (ar_fire_b[0]) begin
-					r_addr <= s_araddr;
-					r_reg_rd <= 1'b1;
+				if (ar_fire_b[5]) begin
+`ifndef SYNTH_ASIC
 					r_reg_raddr <= {s_araddr[ADDR_BITS-1:3], s_araddr[2] ? 3'b100 : 3'b000};
-					r_state <= s_araddr[2] ? R_WAIT_HI : R_WAIT_LO;
-					s_arready_q <= 1'b0;
-				end else if (!r_valid) begin
-					r_reg_rd <= 1'b0;
-					s_arready_q <= 1'b1;
-				end else begin
-					r_reg_rd <= 1'b0;
-				end
-				if (ar_fire_b[1]) begin
+					r_addr <= s_araddr;
 					r_id <= s_arid;
 					r_left <= s_arlen;
 					r_last_q <= (s_arlen == {LEN_W{1'b0}});
+`endif
+					r_reg_rd <= 1'b1;
+					r_state <= s_araddr[2] ? R_WAIT_HI : R_WAIT_LO;
+					s_arready_q <= 1'b0;
+`ifdef SYNTH_ASIC
+					s_arready_q_b0 <= 1'b0;
+					s_arready_q_b1 <= 1'b0;
+					s_arready_q_b2 <= 1'b0;
+					s_arready_q_b3 <= 1'b0;
+					s_arready_q_b4 <= 1'b0;
+					s_arready_q_b5 <= 1'b0;
+					s_arready_q_b6 <= 1'b0;
+					s_arready_q_b7 <= 1'b0;
+					s_arready_q_b8 <= 1'b0;
+`endif
+				end else if (!r_valid) begin
+					r_reg_rd <= 1'b0;
+					s_arready_q <= 1'b1;
+`ifdef SYNTH_ASIC
+					s_arready_q_b0 <= 1'b1;
+					s_arready_q_b1 <= 1'b1;
+					s_arready_q_b2 <= 1'b1;
+					s_arready_q_b3 <= 1'b1;
+					s_arready_q_b4 <= 1'b1;
+					s_arready_q_b5 <= 1'b1;
+					s_arready_q_b6 <= 1'b1;
+					s_arready_q_b7 <= 1'b1;
+					s_arready_q_b8 <= 1'b1;
+`endif
+				end else begin
+					r_reg_rd <= 1'b0;
 				end
 			end
 			R_WAIT_HI: begin
@@ -405,10 +780,15 @@ module am_axi_regs #(
 				r_reg_rd <= 1'b0;
 				r_state <= R_IDLE;
 				r_valid <= 1'b1;
+`ifdef SYNTH_ASIC
+				r_valid_sl <= 7'h7F;
+`endif
 			end
 			R_WAIT_LO: begin
 				r_reg_rd <= 1'b1;
+`ifndef SYNTH_ASIC
 				r_reg_raddr <= {r_addr[ADDR_BITS-1:3], 3'b100};
+`endif
 				r_state <= R_FETCH_LO;
 			end
 			R_FETCH_LO: begin
@@ -419,6 +799,9 @@ module am_axi_regs #(
 				r_reg_rd <= 1'b0;
 				r_state <= R_IDLE;
 				r_valid <= 1'b1;
+`ifdef SYNTH_ASIC
+				r_valid_sl <= 7'h7F;
+`endif
 			end
 			default: begin
 				r_reg_rd <= 1'b0;
@@ -426,6 +809,33 @@ module am_axi_regs #(
 			end
 			endcase
 
+`ifdef SYNTH_ASIC
+			if (r_valid_sl[0] && s_rready) begin
+				if (r_last_q_sl[0]) begin
+					r_valid <= 1'b0;
+					s_arready_q <= 1'b1;
+					s_arready_q_b0 <= 1'b1;
+					s_arready_q_b1 <= 1'b1;
+				end else begin
+					r_valid <= 1'b0;
+					r_reg_rd <= 1'b1;
+					r_state <= r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				end
+			end
+			if (r_valid_sl[1] && s_rready && !r_last_q_sl[1])
+				r_left <= r_left_n;
+			if (r_valid_sl[5] && s_rready && !r_last_q_sl[5])
+				r_left_b <= r_left_nb;
+			if (r_valid_sl[2] && s_rready) begin
+				r_valid_sl <= 7'd0;
+				if (!r_last_q_sl[2]) begin
+					r_last_q <= (r_left_nb == {LEN_W{1'b0}});
+					r_last_q_sl[2:0] <= {3{(r_left_nb == {LEN_W{1'b0}})}};
+				end
+			end
+			if (r_valid_sl[3] && s_rready && !r_last_q_sl[3])
+				r_last_q_sl[6:3] <= {4{(r_left_nb == {LEN_W{1'b0}})}};
+`else
 			if (r_valid && s_rready) begin
 				if (r_last_q) begin
 					r_valid <= 1'b0;
@@ -439,6 +849,135 @@ module am_axi_regs #(
 					r_state <= r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
 				end
 			end
+`endif
+`ifdef SYNTH_ASIC
+			if (r_valid_sl[4] && s_rready && r_last_q_sl[4]) begin
+				s_arready_q_b2 <= 1'b1;
+				s_arready_q_b3 <= 1'b1;
+				s_arready_q_b4 <= 1'b1;
+				s_arready_q_b5 <= 1'b1;
+				s_arready_q_b6 <= 1'b1;
+				s_arready_q_b7 <= 1'b1;
+				s_arready_q_b8 <= 1'b1;
+			end
+			if (r_state_id == R_IDLE && ar_fire_b[2]) begin
+				r_id <= s_arid;
+				r_left <= s_arlen;
+			end
+			if (r_state_lb == R_IDLE && ar_fire_b[6]) begin
+				r_left_b <= s_arlen;
+				r_last_q <= (s_arlen == {LEN_W{1'b0}});
+				r_last_q_sl <= {7{(s_arlen == {LEN_W{1'b0}})}};
+			end
+			case (r_state_al0)
+			R_IDLE:    if (ar_fire_b[0]) begin r_addr[7:0] <= s_araddr[7:0]; r_reg_raddr[3:0] <= {s_araddr[3], s_araddr[2] ? 3'b100 : 3'b000}; end
+			R_WAIT_LO: r_reg_raddr[3:0] <= {r_addr[3], 3'b100};
+			default: ;
+			endcase
+			if (r_valid_sl[0] && s_rready && !r_last_q_sl[0])
+				r_reg_raddr[3:0] <= {r_addr[3], r_addr[2] ? 3'b100 : 3'b000};
+
+			case (r_state_al1)
+			R_IDLE:    if (ar_fire_b[7]) r_addr[ADDR_BITS-1:8] <= s_araddr[ADDR_BITS-1:8];
+			default: ;
+			endcase
+			case (r_state_al2)
+			R_IDLE:    if (ar_fire_b[8]) r_reg_raddr[7:4] <= s_araddr[7:4];
+			R_WAIT_LO: r_reg_raddr[7:4] <= r_addr[7:4];
+			default: ;
+			endcase
+			if (r_valid_sl[1] && s_rready && !r_last_q_sl[1])
+				r_reg_raddr[7:4] <= r_addr[7:4];
+
+			case (r_state_ah0)
+			R_IDLE:    if (ar_fire_b[3]) r_reg_raddr[11:8] <= s_araddr[11:8];
+			R_WAIT_LO: r_reg_raddr[11:8] <= r_addr[11:8];
+			default: ;
+			endcase
+			if (r_valid_sl[2] && s_rready && !r_last_q_sl[2])
+				r_reg_raddr[11:8] <= r_addr[11:8];
+
+			case (r_state_ah1)
+			R_IDLE:    if (ar_fire_b[4]) r_reg_raddr[ADDR_BITS-1:12] <= s_araddr[ADDR_BITS-1:12];
+			R_WAIT_LO: r_reg_raddr[ADDR_BITS-1:12] <= r_addr[ADDR_BITS-1:12];
+			default: ;
+			endcase
+			if (r_valid_sl[3] && s_rready && !r_last_q_sl[3])
+				r_reg_raddr[ADDR_BITS-1:12] <= r_addr[ADDR_BITS-1:12];
+
+			begin : b_rstate_rep
+				integer k;
+				reg [2:0] nxt_rstate_a, nxt_rstate_a2, nxt_rstate_b, nxt_rstate_b2, nxt_rstate_c;
+				case (r_state_ctl)
+				R_IDLE:        nxt_rstate_a = ar_fire_b[5] ? (s_araddr[2] ? R_WAIT_HI : R_WAIT_LO) : R_IDLE;
+				R_WAIT_HI:     nxt_rstate_a = R_FETCH_HI;
+				R_FETCH_HI:    nxt_rstate_a = R_IDLE;
+				R_WAIT_LO:     nxt_rstate_a = R_FETCH_LO;
+				R_FETCH_LO:    nxt_rstate_a = R_FETCH_LO_HI;
+				R_FETCH_LO_HI: nxt_rstate_a = R_IDLE;
+				default:       nxt_rstate_a = R_IDLE;
+				endcase
+				if (r_valid_sl[4] && s_rready && !r_last_q_sl[4])
+					nxt_rstate_a = r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				case (r_state_id)
+				R_IDLE:        nxt_rstate_a2 = ar_fire_b[2] ? (s_araddr[2] ? R_WAIT_HI : R_WAIT_LO) : R_IDLE;
+				R_WAIT_HI:     nxt_rstate_a2 = R_FETCH_HI;
+				R_FETCH_HI:    nxt_rstate_a2 = R_IDLE;
+				R_WAIT_LO:     nxt_rstate_a2 = R_FETCH_LO;
+				R_FETCH_LO:    nxt_rstate_a2 = R_FETCH_LO_HI;
+				R_FETCH_LO_HI: nxt_rstate_a2 = R_IDLE;
+				default:       nxt_rstate_a2 = R_IDLE;
+				endcase
+				if (r_valid_sl[5] && s_rready && !r_last_q_sl[5])
+					nxt_rstate_a2 = r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				case (r_state_d[8])
+				R_IDLE:        nxt_rstate_b = ar_fire_b[0] ? (s_araddr[2] ? R_WAIT_HI : R_WAIT_LO) : R_IDLE;
+				R_WAIT_HI:     nxt_rstate_b = R_FETCH_HI;
+				R_FETCH_HI:    nxt_rstate_b = R_IDLE;
+				R_WAIT_LO:     nxt_rstate_b = R_FETCH_LO;
+				R_FETCH_LO:    nxt_rstate_b = R_FETCH_LO_HI;
+				R_FETCH_LO_HI: nxt_rstate_b = R_IDLE;
+				default:       nxt_rstate_b = R_IDLE;
+				endcase
+				if (r_valid_sl[2] && s_rready && !r_last_q_sl[2])
+					nxt_rstate_b = r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				case (r_state_d[9])
+				R_IDLE:        nxt_rstate_b2 = ar_fire_b[3] ? (s_araddr[2] ? R_WAIT_HI : R_WAIT_LO) : R_IDLE;
+				R_WAIT_HI:     nxt_rstate_b2 = R_FETCH_HI;
+				R_FETCH_HI:    nxt_rstate_b2 = R_IDLE;
+				R_WAIT_LO:     nxt_rstate_b2 = R_FETCH_LO;
+				R_FETCH_LO:    nxt_rstate_b2 = R_FETCH_LO_HI;
+				R_FETCH_LO_HI: nxt_rstate_b2 = R_IDLE;
+				default:       nxt_rstate_b2 = R_IDLE;
+				endcase
+				if (r_valid_sl[6] && s_rready && !r_last_q_sl[6])
+					nxt_rstate_b2 = r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				case (r_state_l[0])
+				R_IDLE:        nxt_rstate_c = ar_fire_b[1] ? (s_araddr[2] ? R_WAIT_HI : R_WAIT_LO) : R_IDLE;
+				R_WAIT_HI:     nxt_rstate_c = R_FETCH_HI;
+				R_FETCH_HI:    nxt_rstate_c = R_IDLE;
+				R_WAIT_LO:     nxt_rstate_c = R_FETCH_LO;
+				R_FETCH_LO:    nxt_rstate_c = R_FETCH_LO_HI;
+				R_FETCH_LO_HI: nxt_rstate_c = R_IDLE;
+				default:       nxt_rstate_c = R_IDLE;
+				endcase
+				if (r_valid_sl[3] && s_rready && !r_last_q_sl[3])
+					nxt_rstate_c = r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
+				r_state_ctl <= nxt_rstate_a;
+				r_state_al0 <= nxt_rstate_a;
+				r_state_al1 <= nxt_rstate_a;
+				r_state_al2 <= nxt_rstate_a;
+				r_state_ah0 <= nxt_rstate_a2;
+				r_state_ah1 <= nxt_rstate_a2;
+				r_state_id  <= nxt_rstate_a2;
+				r_state_lb  <= nxt_rstate_a2;
+				for (k = 0; k < 4; k = k + 1) r_state_d[k] <= nxt_rstate_b;
+				r_state_d[8] <= nxt_rstate_b;
+				for (k = 4; k < 8; k = k + 1) r_state_d[k] <= nxt_rstate_b2;
+				r_state_d[9] <= nxt_rstate_b2;
+				for (k = 0; k < 4; k = k + 1) r_state_l[k] <= nxt_rstate_c;
+			end
+`endif
 		end
 	end
 

@@ -27,83 +27,116 @@ module atg_tu_cube_sc (
 );
 	wire rst_inv = !rst_n;
 
-	/* Stage 1 (P0 -> P1): sh = e - em, k = em - e */
-	wire [8:0] sh_w, k_w;
-	wire [3:0] carry_unused;
-	am_sub #(.W(9)) u_sh (.a({1'b0, v[30:23]}), .b({1'b0, em}), .bi(1'b0), .d(sh_w), .bo(carry_unused[0]));
-	am_sub #(.W(9)) u_k (.a({1'b0, em}), .b({1'b0, v[30:23]}), .bi(1'b0), .d(k_w), .bo(carry_unused[1]));
+	/* Stage 1 (P0 -> P1): sh = e - em, k = em - e, direct sh_gt2 via 3:2 CSA (e - em - 3 >= 0) */
+	wire [8:0] sh_w, k_w_a, k_w_b;
+	wire [9:0] sh_gt2_sum;
+	wire [5:0] carry_unused;
+	am_sub #(.W(9)) u_sh  (.a({1'b0, v[30:23]}), .b({1'b0, em}), .bi(1'b0), .d(sh_w),  .bo(carry_unused[0]));
+	am_sub #(.W(9)) u_ka  (.a({1'b0, em}), .b({1'b0, v[30:23]}), .bi(1'b0), .d(k_w_a), .bo(carry_unused[1]));
+	am_sub #(.W(9)) u_kb  (.a({1'b0, em}), .b({1'b0, v[30:23]}), .bi(1'b0), .d(k_w_b), .bo(carry_unused[5]));
+	wire [9:0] gt2_a = {2'b00, v[30:23]};
+	wire [9:0] gt2_b = {2'b11, ~em};
+	wire [9:0] gt2_c = 10'h3FE;
+	wire [9:0] gt2_s = gt2_a ^ gt2_b ^ gt2_c;
+	wire [9:0] gt2_k = {(gt2_a[8:0] & gt2_b[8:0]) | (gt2_a[8:0] & gt2_c[8:0]) | (gt2_b[8:0] & gt2_c[8:0]), 1'b0};
+	am_add #(.W(10)) u_sh_gt2 (.a(gt2_s), .b(gt2_k), .ci(1'b0), .s(sh_gt2_sum), .co(carry_unused[4]));
+	wire sh_gt2_w = !sh_gt2_sum[9];
+	wire v_zero_w = (v[30:23] == 8'd0);
+	wire k_lt24_w = (k_w_a[8:5] == 4'd0) && !(k_w_a[4] && k_w_a[3]);
+	wire [1:0] q_mode_w = v_zero_w ? 2'd0 : sh_gt2_w ? 2'd1 : !sh_w[8] ? 2'd2 : k_lt24_w ? 2'd3 : 2'd0;
 
 	reg [31:0] v_p1;
 	reg neg_p1;
-	reg [8:0] sh_p1, k_p1_st0, k_p1_st1;
-	(* max_fanout = 12 *) reg [8:0] k_p1_sh_lo, k_p1_sh_hi;
-	reg v_zero_p1, sh_gt2_p1, k_lt24_p1;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] sh_p1_lo_r [0:3];
+	(* keep = "true", dont_touch = "true" *) reg [1:0] q_mode_p1_r [0:3];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] sh_p1_8_r, v_zero_p1_r, sh_gt2_p1_r, k_lt24_p1_r;
+	reg [8:0] k_p1_st0, k_p1_st1;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] k_p1_hi_r [0:11];
+	(* keep = "true", dont_touch = "true" *) reg [2:0] k_p1_lo_r [0:26];
 	reg [26:0] m3_p1;
+	integer j_sc;
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			v_p1 <= 32'd0;
 			neg_p1 <= 1'b0;
-			sh_p1 <= 9'd0;
-			k_p1_sh_lo <= 9'd0;
-			k_p1_sh_hi <= 9'd0;
+			sh_p1_8_r <= 4'd0;
+			v_zero_p1_r <= 4'd0;
+			sh_gt2_p1_r <= 4'd0;
+			k_lt24_p1_r <= 4'd0;
+			for (j_sc = 0; j_sc < 4; j_sc = j_sc + 1) begin
+				sh_p1_lo_r[j_sc] <= 2'd0;
+				q_mode_p1_r[j_sc] <= 2'd0;
+			end
+			for (j_sc = 0; j_sc < 12; j_sc = j_sc + 1)
+				k_p1_hi_r[j_sc]  <= 2'd0;
+			for (j_sc = 0; j_sc < 27; j_sc = j_sc + 1)
+				k_p1_lo_r[j_sc]  <= 3'd0;
 			k_p1_st0 <= 9'd0;
 			k_p1_st1 <= 9'd0;
-			v_zero_p1 <= 1'b0;
-			sh_gt2_p1 <= 1'b0;
-			k_lt24_p1 <= 1'b0;
 			m3_p1 <= 27'd0;
 		end else begin
 			v_p1 <= v;
 			neg_p1 <= neg;
-			sh_p1 <= sh_w;
-			k_p1_sh_lo <= k_w;
-			k_p1_sh_hi <= k_w;
-			k_p1_st0 <= k_w;
-			k_p1_st1 <= k_w;
-			v_zero_p1 <= v[30:23] == 8'd0;
-			sh_gt2_p1 <= !sh_w[8] && ((|sh_w[7:2]) || (sh_w[1] && sh_w[0]));
-			k_lt24_p1 <= (k_w[8:5] == 4'd0) && !(k_w[4] && k_w[3]);
+			sh_p1_8_r <= {4{sh_w[8]}};
+			v_zero_p1_r <= {4{v_zero_w}};
+			sh_gt2_p1_r <= {4{sh_gt2_w}};
+			k_lt24_p1_r <= {4{k_lt24_w}};
+			for (j_sc = 0; j_sc < 4; j_sc = j_sc + 1) begin
+				sh_p1_lo_r[j_sc] <= sh_w[1:0];
+				q_mode_p1_r[j_sc] <= q_mode_w;
+			end
+			for (j_sc = 0; j_sc < 12; j_sc = j_sc + 1)
+				k_p1_hi_r[j_sc]  <= (j_sc < 6) ? k_w_a[4:3] : k_w_b[4:3];
+			for (j_sc = 0; j_sc < 27; j_sc = j_sc + 1)
+				k_p1_lo_r[j_sc]  <= (j_sc < 14) ? k_w_a[2:0] : k_w_b[2:0];
+			k_p1_st0 <= k_w_a;
+			k_p1_st1 <= k_w_b;
 			m3_p1 <= m3;
 		end
 	end
 
-	/* Stage 2 (P1 -> P2): barrel shift and sticky bit */
-	wire [26:0] qs_r_lo, qs_r_hi;
-	am_shift #(.W(27), .SW(5)) u_qs_lo (
-		.a({3'd0, 1'b1, v_p1[22:0]}),
-		.amt(k_p1_sh_lo[4:0]),
-		.left(1'b0), .arith(1'b0), .y(qs_r_lo)
-	);
-	am_shift #(.W(27), .SW(5)) u_qs_hi (
-		.a({3'd0, 1'b1, v_p1[22:0]}),
-		.amt(k_p1_sh_hi[4:0]),
-		.left(1'b0), .arith(1'b0), .y(qs_r_hi)
-	);
-	wire [26:0] qs_r = {qs_r_hi[26:14], qs_r_lo[13:0]};
-	wire [1:0] sh_lo = sh_p1[1:0];
-	wire [1:0] sh_hi = sh_p1[1:0];
-	wire [26:0] qs_l_0 = {3'd0, 1'b1, v_p1[22:0]};
-	wire [26:0] qs_l_1 = {2'd0, 1'b1, v_p1[22:0], 1'b0};
-	wire [26:0] qs_l_2 = {1'd0, 1'b1, v_p1[22:0], 2'b00};
+	/* Stage 2 (P1 -> P2): 4x 7-bit 2-stage sliced right shift and sticky bit (FO <= 12) */
+	wire [26:0] qs_r;
+	wire [23:0] v_mant = {1'b1, v_p1[22:0]};
+	genvar gqs, gqb;
+	generate
+	for (gqs = 0; gqs < 4; gqs = gqs + 1) begin : g_qs_sl
+		localparam integer QBASE = gqs * 7;
+		localparam integer QW    = (gqs == 3) ? 6 : 7;
+		wire [QW+6:0] qc_win;
+		for (gqb = 0; gqb < QW + 7; gqb = gqb + 1) begin : g_qc
+			localparam integer QBIT = QBASE + gqb;
+			wire [1:0] khi = k_p1_hi_r[gqs*3 + ((gqb >= 10) ? 2 : (gqb >= 5) ? 1 : 0)];
+			assign qc_win[gqb] =
+				(khi == 2'd0) ? ((QBIT      < 24) ? v_mant[QBIT]      : 1'b0) :
+				(khi == 2'd1) ? ((QBIT + 8  < 24) ? v_mant[QBIT + 8]  : 1'b0) :
+				(khi == 2'd2) ? ((QBIT + 16 < 24) ? v_mant[QBIT + 16] : 1'b0) :
+				                1'b0;
+		end
+		for (gqb = 0; gqb < QW; gqb = gqb + 1) begin : g_qf
+			assign qs_r[QBASE + gqb] = qc_win[gqb + {1'b0, k_p1_lo_r[QBASE + gqb]}];
+		end
+	end
+	endgenerate
+	wire [26:0] qs_l_0 = {3'd0, v_mant};
+	wire [26:0] qs_l_1 = {2'd0, v_mant, 1'b0};
+	wire [26:0] qs_l_2 = {1'd0, v_mant, 2'b00};
 	wire [26:0] qs_l = {
-		(sh_hi == 2'd0) ? qs_l_0[26:14] : (sh_hi == 2'd1) ? qs_l_1[26:14] : qs_l_2[26:14],
-		(sh_lo == 2'd0) ? qs_l_0[13:0]  : (sh_lo == 2'd1) ? qs_l_1[13:0]  : qs_l_2[13:0]
+		(sh_p1_lo_r[3] == 2'd0) ? qs_l_0[26:21] : (sh_p1_lo_r[3] == 2'd1) ? qs_l_1[26:21] : qs_l_2[26:21],
+		(sh_p1_lo_r[2] == 2'd0) ? qs_l_0[20:14] : (sh_p1_lo_r[2] == 2'd1) ? qs_l_1[20:14] : qs_l_2[20:14],
+		(sh_p1_lo_r[1] == 2'd0) ? qs_l_0[13:7]  : (sh_p1_lo_r[1] == 2'd1) ? qs_l_1[13:7]  : qs_l_2[13:7],
+		(sh_p1_lo_r[0] == 2'd0) ? qs_l_0[6:0]   : (sh_p1_lo_r[0] == 2'd1) ? qs_l_1[6:0]   : qs_l_2[6:0]
 	};
-
-	wire [3:0] vz_s   = {4{v_zero_p1}};
-	wire [3:0] sgt2_s = {4{sh_gt2_p1}};
-	wire [3:0] sh8_s  = {4{sh_p1[8]}};
-	wire [3:0] k24_s  = {4{k_lt24_p1}};
 
 	wire [26:0] q_w = {
-		vz_s[3] ? 6'd0 : sgt2_s[3] ? m3_p1[26:21] : !sh8_s[3] ? qs_l[26:21] : k24_s[3] ? qs_r[26:21] : 6'd0,
-		vz_s[2] ? 7'd0 : sgt2_s[2] ? m3_p1[20:14] : !sh8_s[2] ? qs_l[20:14] : k24_s[2] ? qs_r[20:14] : 7'd0,
-		vz_s[1] ? 7'd0 : sgt2_s[1] ? m3_p1[13:7]  : !sh8_s[1] ? qs_l[13:7]  : k24_s[1] ? qs_r[13:7]  : 7'd0,
-		vz_s[0] ? 7'd0 : sgt2_s[0] ? m3_p1[6:0]   : !sh8_s[0] ? qs_l[6:0]   : k24_s[0] ? qs_r[6:0]   : 7'd0
+		(q_mode_p1_r[3] == 2'd1) ? m3_p1[26:21] : (q_mode_p1_r[3] == 2'd2) ? qs_l[26:21] : (q_mode_p1_r[3] == 2'd3) ? qs_r[26:21] : 6'd0,
+		(q_mode_p1_r[2] == 2'd1) ? m3_p1[20:14] : (q_mode_p1_r[2] == 2'd2) ? qs_l[20:14] : (q_mode_p1_r[2] == 2'd3) ? qs_r[20:14] : 7'd0,
+		(q_mode_p1_r[1] == 2'd1) ? m3_p1[13:7]  : (q_mode_p1_r[1] == 2'd2) ? qs_l[13:7]  : (q_mode_p1_r[1] == 2'd3) ? qs_r[13:7]  : 7'd0,
+		(q_mode_p1_r[0] == 2'd1) ? m3_p1[6:0]   : (q_mode_p1_r[0] == 2'd2) ? qs_l[6:0]   : (q_mode_p1_r[0] == 2'd3) ? qs_r[6:0]   : 7'd0
 	};
 	/* Parallel 6-nibble sticky evaluation (<= 7 cmos3, zero comparison loops) */
-	wire [23:0] st_v_pad = {1'b1, v_p1[22:0]};
+	wire [23:0] st_v_pad = v_mant;
 	wire [5:0]  st_nib;
 	wire [5:0]  st_nib_gt;
 	assign st_nib_gt[0] = |k_p1_st0[4:2];
@@ -124,103 +157,114 @@ module atg_tu_cube_sc (
 		assign st_nib[gb_st] = (st_nib_gt[gb_st] && nib_all) || ((k_sel[4:2] == gb_st[2:0]) && nib_part);
 	end
 	endgenerate
-	wire sticky_w = !v_zero_p1 && !sh_gt2_p1 && sh_p1[8] && (!k_lt24_p1 || (|st_nib));
+	wire sticky_w = !v_zero_p1_r[0] && !sh_gt2_p1_r[0] && sh_p1_8_r[0] && (!k_lt24_p1_r[0] || (|st_nib));
 	wire unused_k_st_hi = &{1'b0, k_p1_st0[8:5], k_p1_st1[8:5]};
 
-	reg [26:0] q_p2, m3_p2;
+	(* keep = "true", dont_touch = "true" *) reg [26:0] q_p2_a0, q_p2_a1, q_p2_b0, q_p2_b1, m3_p2_a0, m3_p2_a1, m3_p2_b0, m3_p2_b1;
 	reg sticky_p2, ng_p2, v_zero_p2;
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			q_p2 <= 27'd0;
-			m3_p2 <= 27'd0;
+			q_p2_a0  <= 27'd0; q_p2_a1  <= 27'd0; q_p2_b0  <= 27'd0; q_p2_b1  <= 27'd0;
+			m3_p2_a0 <= 27'd0; m3_p2_a1 <= 27'd0; m3_p2_b0 <= 27'd0; m3_p2_b1 <= 27'd0;
 			sticky_p2 <= 1'b0;
 			ng_p2 <= 1'b0;
 			v_zero_p2 <= 1'b0;
 		end else begin
-			q_p2 <= q_w;
-			m3_p2 <= m3_p1;
+			q_p2_a0  <= q_w; q_p2_a1  <= q_w; q_p2_b0  <= q_w; q_p2_b1  <= q_w;
+			m3_p2_a0 <= m3_p1; m3_p2_a1 <= m3_p1; m3_p2_b0 <= m3_p1; m3_p2_b1 <= m3_p1;
 			sticky_p2 <= sticky_w;
 			ng_p2 <= v_p1[31] ^ neg_p1;
-			v_zero_p2 <= v_zero_p1;
+			v_zero_p2 <= v_zero_p1_r[0];
 		end
 	end
 
-	/* Stage 3 (P2 -> P3): clamp q <= m3 */
-	wire [26:0] qm_d_unused;
-	wire qm_bo;
-	am_sub #(.W(27)) u_qm (.a(m3_p2), .b(q_p2), .bi(1'b0), .d(qm_d_unused), .bo(qm_bo));
-	wire gt_m3_lo = qm_bo;
-	wire gt_m3_hi = qm_bo;
+	/* Stage 3 (P2 -> P3): 4-way split clamp q <= m3 (FO <= 14 per comparator copy) */
+	wire [26:0] qm_d_a0, qm_d_a1, qm_d_b0, qm_d_b1;
+	wire qm_bo_a0, qm_bo_a1, qm_bo_b0, qm_bo_b1;
+	am_sub #(.W(27)) u_qm_a0 (.a(m3_p2_a0), .b(q_p2_a0), .bi(1'b0), .d(qm_d_a0), .bo(qm_bo_a0));
+	am_sub #(.W(27)) u_qm_a1 (.a(m3_p2_a1), .b(q_p2_a1), .bi(1'b0), .d(qm_d_a1), .bo(qm_bo_a1));
+	am_sub #(.W(27)) u_qm_b0 (.a(m3_p2_b0), .b(q_p2_b0), .bi(1'b0), .d(qm_d_b0), .bo(qm_bo_b0));
+	am_sub #(.W(27)) u_qm_b1 (.a(m3_p2_b1), .b(q_p2_b1), .bi(1'b0), .d(qm_d_b1), .bo(qm_bo_b1));
 	wire [26:0] q_c = {
-		gt_m3_hi ? m3_p2[26:14] : q_p2[26:14],
-		gt_m3_lo ? m3_p2[13:0]  : q_p2[13:0]
+		qm_bo_b1 ? m3_p2_b1[26:21] : q_p2_b1[26:21],
+		qm_bo_b0 ? m3_p2_b0[20:14] : q_p2_b0[20:14],
+		qm_bo_a1 ? m3_p2_a1[13:7]  : q_p2_a1[13:7],
+		qm_bo_a0 ? m3_p2_a0[6:0]   : q_p2_a0[6:0]
 	};
 
-	reg [26:0] q_p3, m3_p3;
-	reg sticky_p3, ng_p3_lo, ng_p3_hi, v_zero_p3;
+	wire [26:0] m3_m1_w;
+	wire m3_m1_nc;
+	am_sub #(.W(27)) u_m3_m1 (.a(m3_p2_a0), .b(27'd0), .bi(1'b1), .d(m3_m1_w), .bo(m3_m1_nc));
+
+	reg [26:0] q_p3, m3_p3, m3_m1_p3;
+	reg sticky_p3, v_zero_p3;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] ng_p3_r;
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			q_p3 <= 27'd0;
 			m3_p3 <= 27'd0;
+			m3_m1_p3 <= 27'd0;
 			sticky_p3 <= 1'b0;
-			ng_p3_lo <= 1'b0;
-			ng_p3_hi <= 1'b0;
+			ng_p3_r <= 5'd0;
 			v_zero_p3 <= 1'b0;
 		end else begin
 			q_p3 <= q_c;
-			m3_p3 <= m3_p2;
+			m3_p3 <= m3_p2_a0;
+			m3_m1_p3 <= m3_m1_w;
 			sticky_p3 <= sticky_p2;
-			ng_p3_lo <= ng_p2;
-			ng_p3_hi <= ng_p2;
+			ng_p3_r <= {5{ng_p2}};
 			v_zero_p3 <= v_zero_p2;
 		end
 	end
 
-	/* Stage 4 (P3 -> P4): qst = q + sticky, r = m3 +/- q */
-	wire [26:0] qst_w, r_w;
-	am_add #(.W(27)) u_qst (.a(q_p3), .b(27'd0), .ci(sticky_p3), .s(qst_w), .co(carry_unused[2]));
+	/* Stage 4 (P3 -> P4): r = m3 +/- q and fast qst_lt_m3 = ((q + sticky) < m3) (<= 12 FO4) */
+	wire [26:0] r_w, mq_d_w;
+	wire mq_bo_w;
+	am_sub #(.W(27)) u_mq_cmp (.a(m3_p3), .b(q_p3), .bi(1'b1), .d(mq_d_w), .bo(mq_bo_w));
+	wire qp1_eq_m3 = (q_p3 == m3_m1_p3);
+	wire qst_lt_m3_w = !mq_bo_w && !(sticky_p3 && qp1_eq_m3);
+	wire [26:0] q_rin_w = {
+		ng_p3_r[4] ? ~q_p3[26:21] : q_p3[26:21],
+		ng_p3_r[3] ? ~q_p3[20:14] : q_p3[20:14],
+		ng_p3_r[2] ? ~q_p3[13:7]  : q_p3[13:7],
+		ng_p3_r[1] ? ~q_p3[6:0]   : q_p3[6:0]
+	};
 	am_add #(.W(27)) u_r (
 		.a(m3_p3),
-		.b({ng_p3_hi ? ~q_p3[26:14] : q_p3[26:14], ng_p3_lo ? ~q_p3[13:0] : q_p3[13:0]}),
-		.ci(ng_p3_lo && !sticky_p3),
+		.b(q_rin_w),
+		.ci(ng_p3_r[0] && !sticky_p3),
 		.s(r_w),
 		.co(carry_unused[3])
 	);
 
-	reg [26:0] qst_p4, r_p4, m3_p4;
-	reg [3:0] ng_p4, v_zero_p4;
+	reg [26:0] r_p4, m3_p4;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] zero_r_p4, v_zero_p4_r;
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			qst_p4 <= 27'd0;
 			r_p4 <= 27'd0;
 			m3_p4 <= 27'd0;
-			ng_p4 <= 4'd0;
-			v_zero_p4 <= 4'd0;
+			zero_r_p4 <= 4'd0;
+			v_zero_p4_r <= 4'd0;
 		end else begin
-			qst_p4 <= qst_w;
 			r_p4 <= r_w;
 			m3_p4 <= m3_p3;
-			ng_p4 <= {4{ng_p3_lo}};
-			v_zero_p4 <= {4{v_zero_p3}};
+			zero_r_p4 <= {4{(ng_p3_r[0] && !qst_lt_m3_w)}};
+			v_zero_p4_r <= {4{v_zero_p3}};
 		end
 	end
 
-	/* Stage 5 (P4): final mux */
-	wire [26:0] qst_cmp_unused;
-	wire qst_lt_m3;
-	am_sub #(.W(27)) u_qst_cmp (.a(qst_p4), .b(m3_p4), .bi(1'b0), .d(qst_cmp_unused), .bo(qst_lt_m3));
-	wire [3:0] qst_lt_m3_s = {4{qst_lt_m3}};
+	/* Stage 5 (P4): final 1-FO4 mux (FO <= 7) */
 	wire [26:0] o_mux;
-	assign o_mux[6:0]   = v_zero_p4[0] ? m3_p4[6:0]   : (ng_p4[0] && !qst_lt_m3_s[0]) ? 7'd0 : r_p4[6:0];
-	assign o_mux[13:7]  = v_zero_p4[1] ? m3_p4[13:7]  : (ng_p4[1] && !qst_lt_m3_s[1]) ? 7'd0 : r_p4[13:7];
-	assign o_mux[20:14] = v_zero_p4[2] ? m3_p4[20:14] : (ng_p4[2] && !qst_lt_m3_s[2]) ? 7'd0 : r_p4[20:14];
-	assign o_mux[26:21] = v_zero_p4[3] ? m3_p4[26:21] : (ng_p4[3] && !qst_lt_m3_s[3]) ? 6'd0 : r_p4[26:21];
+	assign o_mux[6:0]   = v_zero_p4_r[0] ? m3_p4[6:0]   : zero_r_p4[0] ? 7'd0 : r_p4[6:0];
+	assign o_mux[13:7]  = v_zero_p4_r[1] ? m3_p4[13:7]  : zero_r_p4[1] ? 7'd0 : r_p4[13:7];
+	assign o_mux[20:14] = v_zero_p4_r[2] ? m3_p4[20:14] : zero_r_p4[2] ? 7'd0 : r_p4[20:14];
+	assign o_mux[26:21] = v_zero_p4_r[3] ? m3_p4[26:21] : zero_r_p4[3] ? 6'd0 : r_p4[26:21];
 	assign o = o_mux;
 
-	wire unused_ok = &{1'b0, unused_k_st_hi, carry_unused, sh_p1[7:2], k_p1_sh_lo[8:5], k_p1_sh_hi[8:5], qs_r_lo[26:14], qs_r_hi[13:0], qm_d_unused, qst_cmp_unused};
+	wire unused_ok = &{1'b0, unused_k_st_hi, carry_unused, qm_d_a0, qm_d_a1, qm_d_b0, qm_d_b1, mq_d_w, m3_m1_nc, sh_gt2_sum[8:0]};
 endmodule
 
 `default_nettype wire

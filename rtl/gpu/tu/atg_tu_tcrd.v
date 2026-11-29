@@ -179,8 +179,8 @@ module atg_tu_tcrd #(
 	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d3, r_un1_d3, r_un0_d4, r_un1_d4;
 	(* extract_reset = "no" *) reg signed [30:0] r_s2_pu, r_s2_pv, r_s2_pw;
 	(* extract_reset = "no" *) reg signed [27:0] r_s2_qu, r_s2_qv;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] r_cube_u_b, r_cube_v_b, r_cube_u_b2, r_cube_v_b2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] r_unn_u_b, r_unn_v_b, r_unn_u_b2, r_unn_v_b2;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_cube_u_b, r_cube_v_b, r_cube_u_b2, r_cube_v_b2;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_unn_u_b, r_unn_v_b, r_unn_u_b2, r_unn_v_b2;
 	always @(posedge clk) begin
 		if (en) begin
 			r_un0_d3 <= r_un0_d2;
@@ -196,19 +196,19 @@ module atg_tu_tcrd #(
 	end
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
-			r_cube_u_b  <= 3'd0;
-			r_cube_v_b  <= 3'd0;
-			r_unn_u_b   <= 3'd0;
-			r_unn_v_b   <= 3'd0;
-			r_cube_u_b2 <= 3'd0;
-			r_cube_v_b2 <= 3'd0;
-			r_unn_u_b2  <= 3'd0;
-			r_unn_v_b2  <= 3'd0;
+			r_cube_u_b  <= 6'd0;
+			r_cube_v_b  <= 6'd0;
+			r_unn_u_b   <= 6'd0;
+			r_unn_v_b   <= 6'd0;
+			r_cube_u_b2 <= 6'd0;
+			r_cube_v_b2 <= 6'd0;
+			r_unn_u_b2  <= 6'd0;
+			r_unn_v_b2  <= 6'd0;
 		end else if (en) begin
-			r_cube_u_b  <= {3{r_cube_d2}};
-			r_cube_v_b  <= {3{r_cube_d2}};
-			r_unn_u_b   <= {3{r_unn_d2}};
-			r_unn_v_b   <= {3{r_unn_d2}};
+			r_cube_u_b  <= {6{r_cube_d2}};
+			r_cube_v_b  <= {6{r_cube_d2}};
+			r_unn_u_b   <= {6{r_unn_d2}};
+			r_unn_v_b   <= {6{r_unn_d2}};
 			r_cube_u_b2 <= r_cube_u_b;
 			r_cube_v_b2 <= r_cube_v_b;
 			r_unn_u_b2  <= r_unn_u_b;
@@ -223,22 +223,28 @@ module atg_tu_tcrd #(
 	wire signed [27:0] s2_qv    = (LAT >= 2) ? r_s2_qv : qv[43:16];
 	wire signed [29:0] s2_un0   = (LAT >= 2) ? r_un0_d4 : un0_val;
 	wire signed [29:0] s2_un1   = (LAT >= 2) ? r_un1_d4 : un1_val;
-	wire [2:0] s2_cube_u_b = (LAT >= 2) ? r_cube_u_b2 : {3{final_cube}};
-	wire [2:0] s2_cube_v_b = (LAT >= 2) ? r_cube_v_b2 : {3{final_cube}};
-	wire [2:0] s2_unn_u_b  = (LAT >= 2) ? r_unn_u_b2  : {3{final_unn}};
-	wire [2:0] s2_unn_v_b  = (LAT >= 2) ? r_unn_v_b2  : {3{final_unn}};
+	wire [5:0] s2_cube_u_b = (LAT >= 2) ? r_cube_u_b2 : {6{final_cube}};
+	wire [5:0] s2_cube_v_b = (LAT >= 2) ? r_cube_v_b2 : {6{final_cube}};
+	wire [5:0] s2_unn_u_b  = (LAT >= 2) ? r_unn_u_b2  : {6{final_unn}};
+	wire [5:0] s2_unn_v_b  = (LAT >= 2) ? r_unn_v_b2  : {6{final_unn}};
 
 	wire [30:0] qu_ext  = {{3{s2_qu[27]}}, s2_qu};
 	wire [30:0] qv_ext  = {{3{s2_qv[27]}}, s2_qv};
 	wire [30:0] un0_ext = {s2_un0[29], s2_un0};
 	wire [30:0] un1_ext = {s2_un1[29], s2_un1};
 
-	assign cu[9:0]   = s2_cube_u_b[0] ? qu_ext[9:0]   : s2_unn_u_b[0] ? un0_ext[9:0]   : s2_pu[9:0];
-	assign cu[19:10] = s2_cube_u_b[1] ? qu_ext[19:10] : s2_unn_u_b[1] ? un0_ext[19:10] : s2_pu[19:10];
-	assign cu[30:20] = s2_cube_u_b[2] ? qu_ext[30:20] : s2_unn_u_b[2] ? un0_ext[30:20] : s2_pu[30:20];
-	assign cv[9:0]   = s2_cube_v_b[0] ? qv_ext[9:0]   : s2_unn_v_b[0] ? un1_ext[9:0]   : s2_pv[9:0];
-	assign cv[19:10] = s2_cube_v_b[1] ? qv_ext[19:10] : s2_unn_v_b[1] ? un1_ext[19:10] : s2_pv[19:10];
-	assign cv[30:20] = s2_cube_v_b[2] ? qv_ext[30:20] : s2_unn_v_b[2] ? un1_ext[30:20] : s2_pv[30:20];
+	assign cu[4:0]   = s2_cube_u_b[0] ? qu_ext[4:0]   : s2_unn_u_b[0] ? un0_ext[4:0]   : s2_pu[4:0];
+	assign cu[9:5]   = s2_cube_u_b[1] ? qu_ext[9:5]   : s2_unn_u_b[1] ? un0_ext[9:5]   : s2_pu[9:5];
+	assign cu[14:10] = s2_cube_u_b[2] ? qu_ext[14:10] : s2_unn_u_b[2] ? un0_ext[14:10] : s2_pu[14:10];
+	assign cu[19:15] = s2_cube_u_b[3] ? qu_ext[19:15] : s2_unn_u_b[3] ? un0_ext[19:15] : s2_pu[19:15];
+	assign cu[24:20] = s2_cube_u_b[4] ? qu_ext[24:20] : s2_unn_u_b[4] ? un0_ext[24:20] : s2_pu[24:20];
+	assign cu[30:25] = s2_cube_u_b[5] ? qu_ext[30:25] : s2_unn_u_b[5] ? un0_ext[30:25] : s2_pu[30:25];
+	assign cv[4:0]   = s2_cube_v_b[0] ? qv_ext[4:0]   : s2_unn_v_b[0] ? un1_ext[4:0]   : s2_pv[4:0];
+	assign cv[9:5]   = s2_cube_v_b[1] ? qv_ext[9:5]   : s2_unn_v_b[1] ? un1_ext[9:5]   : s2_pv[9:5];
+	assign cv[14:10] = s2_cube_v_b[2] ? qv_ext[14:10] : s2_unn_v_b[2] ? un1_ext[14:10] : s2_pv[14:10];
+	assign cv[19:15] = s2_cube_v_b[3] ? qv_ext[19:15] : s2_unn_v_b[3] ? un1_ext[19:15] : s2_pv[19:15];
+	assign cv[24:20] = s2_cube_v_b[4] ? qv_ext[24:20] : s2_unn_v_b[4] ? un1_ext[24:20] : s2_pv[24:20];
+	assign cv[30:25] = s2_cube_v_b[5] ? qv_ext[30:25] : s2_unn_v_b[5] ? un1_ext[30:25] : s2_pv[30:25];
 	assign cw = s2_pw;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en} : 1'b0;

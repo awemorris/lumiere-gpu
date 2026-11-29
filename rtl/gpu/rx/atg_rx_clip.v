@@ -35,7 +35,12 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *) module atg_rx_clip #(
+`ifdef SYNTH_ASIC
+module atg_rx_clip_asic #(
+`else
+(* keep_hierarchy = "yes" *)
+module atg_rx_clip #(
+`endif
 	parameter ENABLE_CPOLY = 1,
 	parameter ENABLE_MULTIVIEWPORT = 0
 ) (
@@ -43,6 +48,11 @@
 	input wire rst_n,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
+`ifdef SYNTH_ASIC
+	input wire [7:0] st_we_v,
+	input wire [3:0] raw_kick_v,
+	output wire [95:0] cl_valid_v,
+`endif
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
 	input wire raw_kick,
@@ -77,10 +87,80 @@
 	 * DEPTH_CLAMP 0x059, RAST_MODE[6], VIEWPORT_IDX 0x065, and DRAW_RAW's words
 	 * 0x1E0-0x1E8 (x, y, z of each vertex). */
 	(* extract_reset = "no" *) reg [31:0] rw [0:8];
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) reg [95:0] r_cl_valid_v;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  r_cl_valid_rep;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  r_cl_is_out;
+	(* keep = "true" *) wire nx_cl_is_out = (nx_st_w == S_OUT);
+	assign cl_valid_v = r_cl_valid_v;
+	genvar gcl;
+	generate
+		for (gcl = 0; gcl < 8; gcl = gcl + 1) begin : g_clv_chunk
+			(* keep = "true" *) wire clv_nxt_k = r_cl_is_out[gcl] ? !(r_cl_valid_rep[gcl] && cl_ready) : r_cl_valid_rep[gcl];
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					r_cl_valid_v[12 * gcl +: 12] <= 12'd0;
+					r_cl_valid_rep[gcl]          <= 1'b0;
+					r_cl_is_out[gcl]             <= 1'b0;
+				end else begin
+					r_cl_valid_v[12 * gcl +: 12] <= {12{clv_nxt_k}};
+					r_cl_valid_rep[gcl]          <= clv_nxt_k;
+					r_cl_is_out[gcl]             <= nx_cl_is_out;
+				end
+			end
+		end
+	endgenerate
+	(* keep = "true", dont_touch = "true" *) reg [8:0] r_rw_hit_b0, r_rw_hit_b1, r_rw_hit_b2, r_rw_hit_b3;
+	(* keep = "true", dont_touch = "true" *) reg [8:0] r_rw_fwd_b0, r_rw_fwd_b1, r_rw_fwd_b2, r_rw_fwd_b3;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r_rw_wdata_wr, r_rw_wdata_fwd;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_st_we_rw;
+	wire [31:0] rw_eff [0:8];
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) begin
+			r_rw_hit_b0 <= 9'd0; r_rw_hit_b1 <= 9'd0; r_rw_hit_b2 <= 9'd0; r_rw_hit_b3 <= 9'd0;
+			r_rw_fwd_b0 <= 9'd0; r_rw_fwd_b1 <= 9'd0; r_rw_fwd_b2 <= 9'd0; r_rw_fwd_b3 <= 9'd0;
+			r_st_we_rw  <= 4'd0;
+		end else begin
+			r_st_we_rw <= st_we_v[3:0];
+			for (s_idx = 0; s_idx < 9; s_idx = s_idx + 1) begin
+				if (s_idx < 5) begin
+					r_rw_hit_b0[s_idx] <= st_we_v[0] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b1[s_idx] <= st_we_v[1] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b2[s_idx] <= st_we_v[2] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b3[s_idx] <= st_we_v[3] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b0[s_idx] <= st_we_v[0] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b1[s_idx] <= st_we_v[1] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b2[s_idx] <= st_we_v[2] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b3[s_idx] <= st_we_v[3] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+				end else begin
+					r_rw_hit_b0[s_idx] <= st_we_v[4] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b1[s_idx] <= st_we_v[5] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b2[s_idx] <= st_we_v[6] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_hit_b3[s_idx] <= st_we_v[7] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b0[s_idx] <= st_we_v[4] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b1[s_idx] <= st_we_v[5] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b2[s_idx] <= st_we_v[6] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+					r_rw_fwd_b3[s_idx] <= st_we_v[7] && (st_idx == GHCI_S_RAW + s_idx[8:0]);
+				end
+			end
+		end
+	end
+	always @(posedge clk) begin
+		if (st_we_v[0]) r_rw_wdata_wr[7:0]   <= st_wdata[7:0];
+		if (st_we_v[1]) r_rw_wdata_wr[15:8]  <= st_wdata[15:8];
+		if (st_we_v[2]) r_rw_wdata_wr[23:16] <= st_wdata[23:16];
+		if (st_we_v[3]) r_rw_wdata_wr[31:24] <= st_wdata[31:24];
+		if (st_we_v[4]) r_rw_wdata_fwd[7:0]   <= st_wdata[7:0];
+		if (st_we_v[5]) r_rw_wdata_fwd[15:8]  <= st_wdata[15:8];
+		if (st_we_v[6]) r_rw_wdata_fwd[23:16] <= st_wdata[23:16];
+		if (st_we_v[7]) r_rw_wdata_fwd[31:24] <= st_wdata[31:24];
+	end
+`endif
 	wire [127:0] r_vp;
 	wire [127:0] vp = r_vp;
 
 	reg [1:0] dc;
+	reg r_p_near, r_p_far;
 	reg discard;
 	integer s_idx;
 
@@ -96,19 +176,51 @@
 `ifdef SYNTH_KINTEX7
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwl (.I0(rw_hit), .O(rw_hit_lo));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwh (.I0(rw_hit), .O(rw_hit_hi));
-`elsif SYNTH_KINTEX_ULTRASCALE
-		assign rw_hit_lo = rw_hit;
-		assign rw_hit_hi = rw_hit;
-`else
-		assign rw_hit_lo = rw_hit;
-		assign rw_hit_hi = rw_hit;
-`endif
 		always @(posedge clk) begin
 			if (rw_hit_lo)
 				rw[g_rw][15:0] <= st_wdata_rw[15:0];
 			if (rw_hit_hi)
 				rw[g_rw][31:16] <= st_wdata_rw[31:16];
 		end
+`elsif SYNTH_KINTEX_ULTRASCALE
+		assign rw_hit_lo = rw_hit;
+		assign rw_hit_hi = rw_hit;
+		always @(posedge clk) begin
+			if (rw_hit_lo)
+				rw[g_rw][15:0] <= st_wdata_rw[15:0];
+			if (rw_hit_hi)
+				rw[g_rw][31:16] <= st_wdata_rw[31:16];
+		end
+`else
+`ifdef SYNTH_ASIC
+		always @(posedge clk) begin
+			if (r_rw_hit_b0[g_rw]) rw[g_rw][7:0]   <= r_rw_wdata_wr[7:0];
+			if (r_rw_hit_b1[g_rw]) rw[g_rw][15:8]  <= r_rw_wdata_wr[15:8];
+			if (r_rw_hit_b2[g_rw]) rw[g_rw][23:16] <= r_rw_wdata_wr[23:16];
+			if (r_rw_hit_b3[g_rw]) rw[g_rw][31:24] <= r_rw_wdata_wr[31:24];
+		end
+		assign rw_eff[g_rw] = {
+			r_rw_fwd_b3[g_rw] ? r_rw_wdata_fwd[31:24] : rw[g_rw][31:24],
+			r_rw_fwd_b2[g_rw] ? r_rw_wdata_fwd[23:16] : rw[g_rw][23:16],
+			r_rw_fwd_b1[g_rw] ? r_rw_wdata_fwd[15:8]  : rw[g_rw][15:8],
+			r_rw_fwd_b0[g_rw] ? r_rw_wdata_fwd[7:0]   : rw[g_rw][7:0]
+		};
+		wire unused_rw_hit = &{1'b0, rw_hit, r_st_we_rw};
+`else
+		assign rw_hit_lo = rw_hit;
+		assign rw_hit_hi = rw_hit;
+		always @(posedge clk) begin
+			if (rw_hit_lo) begin
+				rw[g_rw][7:0]  <= st_wdata_rw[7:0];
+				rw[g_rw][15:8] <= st_wdata_rw[15:8];
+			end
+			if (rw_hit_hi) begin
+				rw[g_rw][23:16] <= st_wdata_rw[23:16];
+				rw[g_rw][31:24] <= st_wdata_rw[31:24];
+			end
+		end
+`endif
+`endif
 	end
 
 	/* 16-entry multi-viewport path: unused under GHCI 1.0 (maxViewports=1); retained for unit tests/future extensions. */
@@ -190,6 +302,7 @@
 	end else begin : g_vp_single
 		(* extract_reset = "no" *) reg [127:0] r_vp_single;
 		assign r_vp = r_vp_single;
+`ifdef SYNTH_KINTEX7
 		for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice
 			localparam [8:0] VP_WORD_ADDR = GHCI_S_VIEWPORT + (g_vs / 2);
 			localparam integer HI = (g_vs % 2) * 16;
@@ -202,24 +315,77 @@
 					r_vp_single[16 * g_vs +: 16] <= st_wdata_vp[g_vs];
 			end
 		end
+`elsif SYNTH_KINTEX_ULTRASCALE
+		for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice
+			localparam [8:0] VP_WORD_ADDR = GHCI_S_VIEWPORT + (g_vs / 2);
+			localparam integer HI = (g_vs % 2) * 16;
+			(* keep = "true", dont_touch = "true" *) wire vp_s_we = st_we && (st_idx == VP_WORD_ADDR);
+			assign st_wdata_vp[g_vs] = st_wdata[HI +: 16];
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync)
+					r_vp_single[16 * g_vs +: 16] <= 16'd0;
+				else if (vp_s_we)
+					r_vp_single[16 * g_vs +: 16] <= st_wdata_vp[g_vs];
+			end
+		end
+`else
+		for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice
+			localparam [8:0] VP_WORD_ADDR = GHCI_S_VIEWPORT + (g_vs / 2);
+			localparam integer HI = (g_vs % 2) * 16;
+`ifdef SYNTH_ASIC
+			(* keep = "true", dont_touch = "true" *) wire vp_s_we_l = st_we_v[g_vs] && (st_idx == VP_WORD_ADDR);
+			(* keep = "true", dont_touch = "true" *) wire vp_s_we_h = st_we_v[(g_vs + 4) % 8] && (st_idx == VP_WORD_ADDR);
+`else
+			(* keep = "true", dont_touch = "true" *) wire vp_s_we_l = st_we && (st_idx == VP_WORD_ADDR);
+			(* keep = "true", dont_touch = "true" *) wire vp_s_we_h = st_we && (st_idx == VP_WORD_ADDR);
+`endif
+			assign st_wdata_vp[g_vs] = st_wdata[HI +: 16];
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					r_vp_single[16 * g_vs +: 8]     <= 8'd0;
+					r_vp_single[16 * g_vs + 8 +: 8] <= 8'd0;
+				end else begin
+					if (vp_s_we_l) r_vp_single[16 * g_vs +: 8]     <= st_wdata_vp[g_vs][7:0];
+					if (vp_s_we_h) r_vp_single[16 * g_vs + 8 +: 8] <= st_wdata_vp[g_vs][15:8];
+				end
+			end
+		end
+`endif
 	end
 	endgenerate
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			dc      <= 2'd0;
-			discard <= 1'b0;
+			dc       <= 2'd0;
+			r_p_near <= 1'b1;
+			r_p_far  <= 1'b0;
+			discard  <= 1'b0;
 		end else begin
-			if (st_we) begin
-				if (st_idx == GHCI_S_DEPTH_CLAMP)
-					dc <= st_wdata[1:0];
+`ifdef SYNTH_ASIC
+			if (st_we_v[7]) begin
+				if (st_idx == GHCI_S_DEPTH_CLAMP) begin
+					dc       <= st_wdata[1:0];
+					r_p_near <= !st_wdata[1] || !st_wdata[0];
+					r_p_far  <= st_wdata[1] && !st_wdata[0];
+				end
 				if (st_idx == GHCI_S_RAST_MODE)
 					discard <= st_wdata[6];
 			end
+`else
+			if (st_we) begin
+				if (st_idx == GHCI_S_DEPTH_CLAMP) begin
+					dc       <= st_wdata[1:0];
+					r_p_near <= !st_wdata[1] || !st_wdata[0];
+					r_p_far  <= st_wdata[1] && !st_wdata[0];
+				end
+				if (st_idx == GHCI_S_RAST_MODE)
+					discard <= st_wdata[6];
+			end
+`endif
 		end
 	end
 
-	wire p_near = !dc[1] || !dc[0];
+	wire p_near = r_p_near;
 `ifdef MUT_FARCLIP
 	localparam [6:0] PL_MUT = 7'b1111011;	/* the TB's mutation check: no far plane */
 `elsif MUT_WCLIP
@@ -227,7 +393,8 @@
 `else
 	localparam [6:0] PL_MUT = 7'b1111111;
 `endif
-	wire p_far = dc[1] && !dc[0];
+	wire p_far = r_p_far;
+	wire [1:0] unused_dc_w = dc;
 
 	localparam [2:0] S_IDLE = 3'd0, S_READ = 3'd1, S_TRIV = 3'd2, S_LOAD = 3'd3,
 		S_CMD = 3'd4, S_CWAIT = 3'd5, S_EMIT = 3'd6, S_OUT = 3'd7;
@@ -259,6 +426,9 @@
 	(* max_fanout = 16 *) reg [2:0] es;	/* EMIT: read step */
 	integer k;
 
+	(* keep = "true", dont_touch = "true" *) reg [2:0] st_vv [0:3];
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_rd_v_vv;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_rd_k3_vv [0:3];
 	wire [31:0] pt_rdata_b = pt_rdata;
 	genvar g_v, g_w;
 	generate
@@ -270,13 +440,6 @@
 `ifdef SYNTH_KINTEX7
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_vvwl (.I0(vvw_hit), .O(vvw_hit_lo));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_vvwh (.I0(vvw_hit), .O(vvw_hit_hi));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign vvw_hit_lo = vvw_hit;
-			assign vvw_hit_hi = vvw_hit;
-`else
-			assign vvw_hit_lo = vvw_hit;
-			assign vvw_hit_hi = vvw_hit;
-`endif
 			always @(posedge clk or posedge rst_sync) begin
 				if (rst_sync) begin
 					vv_pos[g_v][32 * g_w +: 16]      <= 16'd0;
@@ -286,6 +449,36 @@
 					if (vvw_hit_hi) vv_pos[g_v][32 * g_w + 16 +: 16] <= pt_rdata_b[31:16];
 				end
 			end
+`elsif SYNTH_KINTEX_ULTRASCALE
+			assign vvw_hit_lo = vvw_hit;
+			assign vvw_hit_hi = vvw_hit;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					vv_pos[g_v][32 * g_w +: 16]      <= 16'd0;
+					vv_pos[g_v][32 * g_w + 16 +: 16] <= 16'd0;
+				end else begin
+					if (vvw_hit_lo) vv_pos[g_v][32 * g_w +: 16]      <= pt_rdata_b[15:0];
+					if (vvw_hit_hi) vv_pos[g_v][32 * g_w + 16 +: 16] <= pt_rdata_b[31:16];
+				end
+			end
+`else
+			assign vvw_hit_lo = vvw_hit;
+			assign vvw_hit_hi = vvw_hit;
+			wire vvw_hit_b0 = (st_vv[0] == S_READ) && r_rd_v_vv[0] && (r_rd_k3_vv[0] == WK);
+			wire vvw_hit_b1 = (st_vv[1] == S_READ) && r_rd_v_vv[1] && (r_rd_k3_vv[1] == WK);
+			wire vvw_hit_b2 = (st_vv[2] == S_READ) && r_rd_v_vv[2] && (r_rd_k3_vv[2] == WK);
+			wire vvw_hit_b3 = (st_vv[3] == S_READ) && r_rd_v_vv[3] && (r_rd_k3_vv[3] == WK);
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					vv_pos[g_v][32 * g_w +: 32] <= 32'd0;
+				end else begin
+					if (vvw_hit_b0) vv_pos[g_v][32 * g_w +: 8]       <= pt_rdata_b[7:0];
+					if (vvw_hit_b1) vv_pos[g_v][32 * g_w + 8 +: 8]   <= pt_rdata_b[15:8];
+					if (vvw_hit_b2) vv_pos[g_v][32 * g_w + 16 +: 8]  <= pt_rdata_b[23:16];
+					if (vvw_hit_b3) vv_pos[g_v][32 * g_w + 24 +: 8]  <= pt_rdata_b[31:24];
+				end
+			end
+`endif
 		end
 	end
 	endgenerate
@@ -419,14 +612,16 @@
 	reg [2:0] r_t0;
 	reg r_accept, r_guard;
 
-	/* The polygon (ld_data sliced into 14 x 16-bit slices for bounded fanout) */
+	/* The polygon (ld_data sliced into 32 x 7-bit slices for bounded fanout <= 14) */
 	reg ld_we;
 	reg [3:0] r_ld_idx;
 	assign ld_idx = r_ld_idx;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_ld_sel_s [0:13];
-	(* keep = "true", dont_touch = "true" *) reg [13:0] r_ld_we_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_ld_sel_s [0:31];
+	(* keep = "true", dont_touch = "true" *) reg [31:0] r_ld_we_s;
+	(* keep = "true", dont_touch = "true" *) reg r_ld_we_fsm;
 	(* extract_reset = "no" *) reg [223:0] ld_data;
 	reg cmd_valid;
+	(* keep = "true", dont_touch = "true" *) reg cmd_valid_cp;
 	reg [2:0] cmd_plane;
 	wire cmd_ready, cp_done;
 	wire [3:0] n_out;
@@ -435,12 +630,12 @@
 
 	genvar g_s;
 	generate
-	for (g_s = 0; g_s < 14; g_s = g_s + 1) begin : g_ld_slice
-		wire [15:0] ld_mux = (r_ld_sel_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
-			((r_ld_sel_s[g_s] == 2'd1) ? vv1[16 * g_s +: 16] : vv2[16 * g_s +: 16]);
+	for (g_s = 0; g_s < 32; g_s = g_s + 1) begin : g_ld_slice
+		wire [6:0] ld_mux = (r_ld_sel_s[g_s] == 2'd0) ? vv0[7 * g_s +: 7] :
+			((r_ld_sel_s[g_s] == 2'd1) ? vv1[7 * g_s +: 7] : vv2[7 * g_s +: 7]);
 		always @(posedge clk) begin
 			if (r_ld_we_s[g_s])
-				ld_data[16 * g_s +: 16] <= ld_mux;
+				ld_data[7 * g_s +: 7] <= ld_mux;
 		end
 	end
 	endgenerate
@@ -457,7 +652,7 @@
 	if (ENABLE_CPOLY != 0) begin : gen_cpoly
 		atg_rx_cpoly cpoly (.clk(clk), .rst_n(rst_n), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
 			.ld_data(ld_data), .ld_n({2'd0, nv}), .ld_line(r_ld_line),
-			.cmd_valid(cmd_valid), .cmd_ready(cmd_ready), .cmd_plane(cmd_plane),
+			.cmd_valid(cmd_valid_cp), .cmd_ready(cmd_ready), .cmd_plane(cmd_plane),
 			.cmd_first(first), .done(cp_done), .n_out(n_out), .rd_idx(rd_idx),
 			.rd_data(rd_data));
 	end else begin : gen_no_cpoly
@@ -478,45 +673,51 @@
 	end
 
 	/*
-	 * Sliced o0, o1, o2 output primitive registers (14 slices x 16 bits):
+	 * Sliced o0, o1, o2 output primitive registers (32 slices x 7 bits -> fanout <= 14):
 	 *   r_osel{0,1,2}_s: 0 = EMPTY, 1 = RAW, 2 = VV, 3 = RD (rd_data)
 	 *   r_ovv{1,2}_s:    0 = (vv0, vv0, vv0), 1 = (vv0, vv1, vv1), 2 = (vv0, vv1, vv2)
 	 */
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_osel0_s [0:13];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_osel1_s [0:13];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_osel2_s [0:13];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_ovv1_s [0:13];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_ovv2_s [0:13];
-	(* keep = "true", dont_touch = "true" *) reg [13:0] r_owe0_s, r_owe1_s, r_owe2_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [63:0] r_osel0_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [63:0] r_osel1_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [63:0] r_osel2_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [63:0] r_ovv1_s;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [63:0] r_ovv2_s;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] r_owe0_s, r_owe1_s, r_owe2_s;
 
+`ifdef SYNTH_ASIC
+	wire [223:0] raw_o0 = {64'd0, ONE, ONE, rw_eff[2], rw_eff[1], rw_eff[0]};
+	wire [223:0] raw_o1 = {32'd0, ONE, 32'd0, ONE, rw_eff[5], rw_eff[4], rw_eff[3]};
+	wire [223:0] raw_o2 = {ONE, 64'd0, ONE, rw_eff[8], rw_eff[7], rw_eff[6]};
+`else
 	wire [223:0] raw_o0 = {64'd0, ONE, ONE, rw[2], rw[1], rw[0]};
 	wire [223:0] raw_o1 = {32'd0, ONE, 32'd0, ONE, rw[5], rw[4], rw[3]};
 	wire [223:0] raw_o2 = {ONE, 64'd0, ONE, rw[8], rw[7], rw[6]};
+`endif
 
 	generate
-	for (g_s = 0; g_s < 14; g_s = g_s + 1) begin : g_out_slice
-		wire [15:0] vv_o0 = vv0[16 * g_s +: 16];
-		(* keep = "true" *) wire [15:0] vv_o1 = (r_ovv1_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] : vv1[16 * g_s +: 16];
-		(* keep = "true" *) wire [15:0] vv_o2 = (r_ovv2_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
-			((r_ovv2_s[g_s] == 2'd1) ? vv1[16 * g_s +: 16] : vv2[16 * g_s +: 16]);
+	for (g_s = 0; g_s < 32; g_s = g_s + 1) begin : g_out_slice
+		wire [6:0] vv_o0 = vv0[7 * g_s +: 7];
+		(* keep = "true" *) wire [6:0] vv_o1 = (r_ovv1_s[2 * g_s +: 2] == 2'd0) ? vv0[7 * g_s +: 7] : vv1[7 * g_s +: 7];
+		(* keep = "true" *) wire [6:0] vv_o2 = (r_ovv2_s[2 * g_s +: 2] == 2'd0) ? vv0[7 * g_s +: 7] :
+			((r_ovv2_s[2 * g_s +: 2] == 2'd1) ? vv1[7 * g_s +: 7] : vv2[7 * g_s +: 7]);
 
-		(* keep = "true" *) wire [15:0] mux_o0 = (r_osel0_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
-			((r_osel0_s[g_s] == 2'd1) ? raw_o0[16 * g_s +: 16] :
-			((r_osel0_s[g_s] == 2'd2) ? vv_o0 : rd_data[16 * g_s +: 16]));
-		(* keep = "true" *) wire [15:0] mux_o1 = (r_osel1_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
-			((r_osel1_s[g_s] == 2'd1) ? raw_o1[16 * g_s +: 16] :
-			((r_osel1_s[g_s] == 2'd2) ? vv_o1 : rd_data[16 * g_s +: 16]));
-		(* keep = "true" *) wire [15:0] mux_o2 = (r_osel2_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
-			((r_osel2_s[g_s] == 2'd1) ? raw_o2[16 * g_s +: 16] :
-			((r_osel2_s[g_s] == 2'd2) ? vv_o2 : rd_data[16 * g_s +: 16]));
+		(* keep = "true" *) wire [6:0] mux_o0 = (r_osel0_s[2 * g_s +: 2] == 2'd0) ? EMPTY[7 * g_s +: 7] :
+			((r_osel0_s[2 * g_s +: 2] == 2'd1) ? raw_o0[7 * g_s +: 7] :
+			((r_osel0_s[2 * g_s +: 2] == 2'd2) ? vv_o0 : rd_data[7 * g_s +: 7]));
+		(* keep = "true" *) wire [6:0] mux_o1 = (r_osel1_s[2 * g_s +: 2] == 2'd0) ? EMPTY[7 * g_s +: 7] :
+			((r_osel1_s[2 * g_s +: 2] == 2'd1) ? raw_o1[7 * g_s +: 7] :
+			((r_osel1_s[2 * g_s +: 2] == 2'd2) ? vv_o1 : rd_data[7 * g_s +: 7]));
+		(* keep = "true" *) wire [6:0] mux_o2 = (r_osel2_s[2 * g_s +: 2] == 2'd0) ? EMPTY[7 * g_s +: 7] :
+			((r_osel2_s[2 * g_s +: 2] == 2'd1) ? raw_o2[7 * g_s +: 7] :
+			((r_osel2_s[2 * g_s +: 2] == 2'd2) ? vv_o2 : rd_data[7 * g_s +: 7]));
 
 		always @(posedge clk) begin
 			if (r_owe0_s[g_s])
-				o0[16 * g_s +: 16] <= mux_o0;
+				o0[7 * g_s +: 7] <= mux_o0;
 			if (r_owe1_s[g_s])
-				o1[16 * g_s +: 16] <= mux_o1;
+				o1[7 * g_s +: 7] <= mux_o1;
 			if (r_owe2_s[g_s])
-				o2[16 * g_s +: 16] <= mux_o2;
+				o2[7 * g_s +: 7] <= mux_o2;
 		end
 	end
 	endgenerate
@@ -544,10 +745,21 @@
 	assign busy = (st != S_IDLE);
 
 	/* Pre-computed next control signals for ld_data and o0/o1/o2 slices */
-	wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd3);
-	wire ld_trig_load = (st == S_LOAD) && !ld_we && !r_ld_we_s[0] && (ld1 < {2'd0, nv});
-	wire ld_we_nxt = ld_trig_triv || ld_trig_load;
-	wire [1:0] ld_sel_nxt = (st == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
+	(* keep = "true", dont_touch = "true" *) reg [2:0] st_sl_a0, st_sl_a1, st_sl_a2;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] st_sl_b0, st_sl_b1, st_sl_b2;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] st_sl_c0, st_sl_c1, st_sl_c2;
+	wire ld_trig_triv_a = (st_sl_a0 == S_TRIV) && (triv_step == 3'd3);
+	wire ld_trig_triv_b = (st_sl_b0 == S_TRIV) && (triv_step == 3'd3);
+	wire ld_trig_triv_c = (st_sl_c0 == S_TRIV) && (triv_step == 3'd3);
+	wire ld_trig_load_a = (st_sl_a0 == S_LOAD) && !ld_we && !r_ld_we_s[0]  && (ld1 < {2'd0, nv});
+	wire ld_trig_load_b = (st_sl_b0 == S_LOAD) && !ld_we && !r_ld_we_s[11] && (ld1 < {2'd0, nv});
+	wire ld_trig_load_c = (st_sl_c0 == S_LOAD) && !ld_we && !r_ld_we_s[22] && (ld1 < {2'd0, nv});
+	wire ld_we_nxt_a = ld_trig_triv_a || ld_trig_load_a;
+	wire ld_we_nxt_b = ld_trig_triv_b || ld_trig_load_b;
+	wire ld_we_nxt_c = ld_trig_triv_c || ld_trig_load_c;
+	wire [1:0] ld_sel_nxt_a = (st_sl_a0 == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
+	wire [1:0] ld_sel_nxt_b = (st_sl_b0 == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
+	wire [1:0] ld_sel_nxt_c = (st_sl_c0 == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
 
 	wire rk_ent_lo, rk_ent_hi, rk_trig, rk_fsm;
 	wire cr_st, cr_pl, cr_val;
@@ -568,72 +780,133 @@
 	assign cr_pl = cmd_ready;
 	assign cr_val = cmd_ready;
 `else
+`ifdef SYNTH_ASIC
+	assign rk_ent_lo = raw_kick_v[0];
+	assign rk_ent_hi = raw_kick_v[1];
+	assign rk_trig   = raw_kick_v[2];
+	assign rk_fsm    = raw_kick_v[3];
+	(* keep = "true" *) wire rk_trig_a = raw_kick_v[2];
+	(* keep = "true" *) wire rk_trig_b = raw_kick_v[2];
+	(* keep = "true" *) wire rk_trig_c = raw_kick_v[2];
+	assign cr_st = cmd_ready; assign cr_pl = cmd_ready; assign cr_val = cmd_ready;
+
+	(* keep = "true" *) wire out_raw_trig_a = (st_sl_a0 == S_IDLE) && rk_trig_a;
+	(* keep = "true" *) wire out_raw_trig_b = (st_sl_b0 == S_IDLE) && rk_trig_b;
+	(* keep = "true" *) wire out_raw_trig_c = (st_sl_c0 == S_IDLE) && rk_trig_c;
+	wire out_disc_trig_a = (st_sl_a0 == S_IDLE) && !rk_trig_a && prim_valid && discard;
+	wire out_disc_trig_b = (st_sl_b0 == S_IDLE) && !rk_trig_b && prim_valid && discard;
+	wire out_disc_trig_c = (st_sl_c0 == S_IDLE) && !rk_trig_c && prim_valid && discard;
+`else
 	assign rk_ent_lo = raw_kick; assign rk_ent_hi = raw_kick;
 	assign rk_trig = raw_kick; assign rk_fsm = raw_kick;
 	assign cr_st = cmd_ready; assign cr_pl = cmd_ready; assign cr_val = cmd_ready;
 `endif
+`endif
 
-	wire out_raw_trig   = (st == S_IDLE) && rk_trig;
-	wire out_disc_trig  = (st == S_IDLE) && !rk_trig && prim_valid && discard;
-	wire out_pt_ok      = (st == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
-	wire out_pt_drop    = (st == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
-	wire out_triv_acc   = (st == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && r_accept;
-	wire out_poly_drop  = !ENABLE_CPOLY && (st == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept;
-	wire out_cwait_drop = (st == S_CWAIT) && cp_done && (n_out == 4'd0);
-	wire out_all_trig   = out_raw_trig || out_disc_trig || out_pt_ok || out_pt_drop || out_triv_acc || out_poly_drop || out_cwait_drop;
+`ifndef SYNTH_ASIC
+	wire out_raw_trig_a = (st_sl_a0 == S_IDLE) && rk_trig;
+	wire out_raw_trig_b = (st_sl_b0 == S_IDLE) && rk_trig;
+	wire out_raw_trig_c = (st_sl_c0 == S_IDLE) && rk_trig;
+	wire out_disc_trig_a = (st_sl_a0 == S_IDLE) && !rk_trig && prim_valid && discard;
+	wire out_disc_trig_b = (st_sl_b0 == S_IDLE) && !rk_trig && prim_valid && discard;
+	wire out_disc_trig_c = (st_sl_c0 == S_IDLE) && !rk_trig && prim_valid && discard;
+`endif
+	wire out_pt_ok_a    = (st_sl_a0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire out_pt_ok_b    = (st_sl_b0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire out_pt_ok_c    = (st_sl_c0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire out_pt_drop_a  = (st_sl_a0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
+	wire out_pt_drop_b  = (st_sl_b0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
+	wire out_pt_drop_c  = (st_sl_c0 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
+	wire out_triv_acc_a = (st_sl_a0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && r_accept;
+	wire out_triv_acc_b = (st_sl_b0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && r_accept;
+	wire out_triv_acc_c = (st_sl_c0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && r_accept;
+	wire out_poly_drop_a = !ENABLE_CPOLY && (st_sl_a0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept;
+	wire out_poly_drop_b = !ENABLE_CPOLY && (st_sl_b0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept;
+	wire out_poly_drop_c = !ENABLE_CPOLY && (st_sl_c0 == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept;
+	wire out_cwait_drop_a = (st_sl_a0 == S_CWAIT) && cp_done && (n_out == 4'd0);
+	wire out_cwait_drop_b = (st_sl_b0 == S_CWAIT) && cp_done && (n_out == 4'd0);
+	wire out_cwait_drop_c = (st_sl_c0 == S_CWAIT) && cp_done && (n_out == 4'd0);
+	wire out_all_trig_a = out_raw_trig_a || out_disc_trig_a || out_pt_ok_a || out_pt_drop_a || out_triv_acc_a || out_poly_drop_a || out_cwait_drop_a;
+	wire out_all_trig_b = out_raw_trig_b || out_disc_trig_b || out_pt_ok_b || out_pt_drop_b || out_triv_acc_b || out_poly_drop_b || out_cwait_drop_b;
+	wire out_all_trig_c = out_raw_trig_c || out_disc_trig_c || out_pt_ok_c || out_pt_drop_c || out_triv_acc_c || out_poly_drop_c || out_cwait_drop_c;
 
-	wire [1:0] osel_nxt_0 = (st == S_EMIT) ? 2'd3 :
-		(out_raw_trig ? 2'd1 : ((out_pt_ok || out_triv_acc) ? 2'd2 : 2'd0));
-	wire [1:0] osel_nxt_1 = (st == S_EMIT) ? 2'd3 :
-		(out_raw_trig ? 2'd1 : ((out_pt_ok || out_triv_acc) ? 2'd2 : 2'd0));
-	wire [1:0] osel_nxt_2 = (st == S_EMIT) ? 2'd3 :
-		(out_raw_trig ? 2'd1 : ((out_pt_ok || out_triv_acc) ? 2'd2 : 2'd0));
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_lo_0 = osel_nxt_0;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_hi_0 = osel_nxt_0;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_lo_1 = osel_nxt_1;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_hi_1 = osel_nxt_1;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_lo_2 = osel_nxt_2;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] osel_nxt_hi_2 = osel_nxt_2;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] ovv_nxt_lo  = out_pt_ok ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	(* keep = "true", dont_touch = "true" *) wire [1:0] ovv_nxt_hi  = out_pt_ok ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire owe0_nxt = out_all_trig || (st == S_EMIT && es == 3'd1);
-	wire owe1_nxt = out_all_trig || (st == S_EMIT && es == 3'd2);
-	wire owe2_nxt = out_all_trig || (st == S_EMIT && es == 3'd3);
+	wire [1:0] osel0_nxt_a = (st_sl_a0 == S_EMIT) ? 2'd3 : (out_raw_trig_a ? 2'd1 : ((out_pt_ok_a || out_triv_acc_a) ? 2'd2 : 2'd0));
+	wire [1:0] osel0_nxt_b = (st_sl_b0 == S_EMIT) ? 2'd3 : (out_raw_trig_b ? 2'd1 : ((out_pt_ok_b || out_triv_acc_b) ? 2'd2 : 2'd0));
+	wire [1:0] osel0_nxt_c = (st_sl_c0 == S_EMIT) ? 2'd3 : (out_raw_trig_c ? 2'd1 : ((out_pt_ok_c || out_triv_acc_c) ? 2'd2 : 2'd0));
+	wire [1:0] osel1_nxt_a = (st_sl_a1 == S_EMIT) ? 2'd3 : (out_raw_trig_a ? 2'd1 : ((out_pt_ok_a || out_triv_acc_a) ? 2'd2 : 2'd0));
+	wire [1:0] osel1_nxt_b = (st_sl_b1 == S_EMIT) ? 2'd3 : (out_raw_trig_b ? 2'd1 : ((out_pt_ok_b || out_triv_acc_b) ? 2'd2 : 2'd0));
+	wire [1:0] osel1_nxt_c = (st_sl_c1 == S_EMIT) ? 2'd3 : (out_raw_trig_c ? 2'd1 : ((out_pt_ok_c || out_triv_acc_c) ? 2'd2 : 2'd0));
+	wire [1:0] osel2_nxt_a = (st_sl_a2 == S_EMIT) ? 2'd3 : (out_raw_trig_a ? 2'd1 : ((out_pt_ok_a || out_triv_acc_a) ? 2'd2 : 2'd0));
+	wire [1:0] osel2_nxt_b = (st_sl_b2 == S_EMIT) ? 2'd3 : (out_raw_trig_b ? 2'd1 : ((out_pt_ok_b || out_triv_acc_b) ? 2'd2 : 2'd0));
+	wire [1:0] osel2_nxt_c = (st_sl_c2 == S_EMIT) ? 2'd3 : (out_raw_trig_c ? 2'd1 : ((out_pt_ok_c || out_triv_acc_c) ? 2'd2 : 2'd0));
+	wire [1:0] ovv1_nxt_a = out_pt_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv1_nxt_b = out_pt_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv1_nxt_c = out_pt_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv2_nxt_a = ((st_sl_a2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv2_nxt_b = ((st_sl_b2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv2_nxt_c = ((st_sl_c2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire owe0_nxt_a = out_all_trig_a || (st_sl_a0 == S_EMIT && es == 3'd1);
+	wire owe0_nxt_b = out_all_trig_b || (st_sl_b0 == S_EMIT && es == 3'd1);
+	wire owe0_nxt_c = out_all_trig_c || (st_sl_c0 == S_EMIT && es == 3'd1);
+	wire owe1_nxt_a = out_all_trig_a || (st_sl_a1 == S_EMIT && es == 3'd2);
+	wire owe1_nxt_b = out_all_trig_b || (st_sl_b1 == S_EMIT && es == 3'd2);
+	wire owe1_nxt_c = out_all_trig_c || (st_sl_c1 == S_EMIT && es == 3'd2);
+	wire owe2_nxt_a = out_all_trig_a || (st_sl_a2 == S_EMIT && es == 3'd3);
+	wire owe2_nxt_b = out_all_trig_b || (st_sl_b2 == S_EMIT && es == 3'd3);
+	wire owe2_nxt_c = out_all_trig_c || (st_sl_c2 == S_EMIT && es == 3'd3);
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			r_ld_we_s <= 14'd0;
-			r_owe0_s  <= 14'd0;
-			r_owe1_s  <= 14'd0;
-			r_owe2_s  <= 14'd0;
-			for (s_idx = 0; s_idx < 14; s_idx = s_idx + 1) begin
+			r_ld_we_s   <= 32'd0;
+			r_ld_we_fsm <= 1'b0;
+			r_owe0_s    <= 32'd0;
+			r_owe1_s    <= 32'd0;
+			r_owe2_s    <= 32'd0;
+			for (s_idx = 0; s_idx < 32; s_idx = s_idx + 1) begin
 				r_ld_sel_s[s_idx] <= 2'd0;
-				r_osel0_s[s_idx]  <= 2'd0;
-				r_osel1_s[s_idx]  <= 2'd0;
-				r_osel2_s[s_idx]  <= 2'd0;
-				r_ovv1_s[s_idx]   <= 2'd0;
-				r_ovv2_s[s_idx]   <= 2'd0;
+				r_osel0_s[2 * s_idx +: 2]  <= 2'd0;
+				r_osel1_s[2 * s_idx +: 2]  <= 2'd0;
+				r_osel2_s[2 * s_idx +: 2]  <= 2'd0;
+				r_ovv1_s[2 * s_idx +: 2]   <= 2'd0;
+				r_ovv2_s[2 * s_idx +: 2]   <= 2'd0;
 			end
 		end else begin
-			r_ld_we_s <= {14{ld_we_nxt}};
-			r_owe0_s  <= {14{owe0_nxt}};
-			r_owe1_s  <= {14{owe1_nxt}};
-			r_owe2_s  <= {14{owe2_nxt}};
-			for (s_idx = 0; s_idx < 7; s_idx = s_idx + 1) begin
-				r_ld_sel_s[s_idx] <= ld_sel_nxt;
-				r_osel0_s[s_idx]  <= osel_nxt_lo_0;
-				r_osel1_s[s_idx]  <= osel_nxt_lo_1;
-				r_osel2_s[s_idx]  <= osel_nxt_lo_2;
-				r_ovv1_s[s_idx]   <= ovv_nxt_lo;
-				r_ovv2_s[s_idx]   <= ovv_nxt_lo;
+			r_ld_we_s[10:0]  <= {11{ld_we_nxt_a}};
+			r_ld_we_s[21:11] <= {11{ld_we_nxt_b}};
+			r_ld_we_s[31:22] <= {10{ld_we_nxt_c}};
+			r_ld_we_fsm      <= ld_we_nxt_a;
+			r_owe0_s[10:0]   <= {11{owe0_nxt_a}};
+			r_owe0_s[21:11]  <= {11{owe0_nxt_b}};
+			r_owe0_s[31:22]  <= {10{owe0_nxt_c}};
+			r_owe1_s[10:0]   <= {11{owe1_nxt_a}};
+			r_owe1_s[21:11]  <= {11{owe1_nxt_b}};
+			r_owe1_s[31:22]  <= {10{owe1_nxt_c}};
+			r_owe2_s[10:0]   <= {11{owe2_nxt_a}};
+			r_owe2_s[21:11]  <= {11{owe2_nxt_b}};
+			r_owe2_s[31:22]  <= {10{owe2_nxt_c}};
+			for (s_idx = 0; s_idx < 11; s_idx = s_idx + 1) begin
+				r_ld_sel_s[s_idx] <= ld_sel_nxt_a;
+				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_a;
+				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_a;
+				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_a;
+				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_a;
+				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_a;
 			end
-			for (s_idx = 7; s_idx < 14; s_idx = s_idx + 1) begin
-				r_ld_sel_s[s_idx] <= ld_sel_nxt;
-				r_osel0_s[s_idx]  <= osel_nxt_hi_0;
-				r_osel1_s[s_idx]  <= osel_nxt_hi_1;
-				r_osel2_s[s_idx]  <= osel_nxt_hi_2;
-				r_ovv1_s[s_idx]   <= ovv_nxt_hi;
-				r_ovv2_s[s_idx]   <= ovv_nxt_hi;
+			for (s_idx = 11; s_idx < 22; s_idx = s_idx + 1) begin
+				r_ld_sel_s[s_idx] <= ld_sel_nxt_b;
+				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_b;
+				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_b;
+				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_b;
+				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_b;
+				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_b;
+			end
+			for (s_idx = 22; s_idx < 32; s_idx = s_idx + 1) begin
+				r_ld_sel_s[s_idx] <= ld_sel_nxt_c;
+				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_c;
+				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_c;
+				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_c;
+				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_c;
+				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_c;
 			end
 		end
 	end
@@ -659,17 +932,46 @@
 		end
 	end
 
+	wire pl_load_en = (st == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept && (ENABLE_CPOLY != 0);
+	wire pl_clr_en  = (st == S_CMD)  && cmd_valid && cr_pl;
+
+	(* keep = "true" *) wire [2:0] nx_st_idle  = rk_fsm ? S_OUT : (prim_valid ? (discard ? S_OUT : S_READ) : S_IDLE);
+	(* keep = "true" *) wire [2:0] nx_st_read  = (rd_v3 && rd_k3 == rd_lim_m1) ? S_TRIV : S_READ;
+	(* keep = "true" *) wire [2:0] nx_st_triv  = (triv_step == 3'd4) ? ((kind == 2'd0 || r_accept || !ENABLE_CPOLY) ? S_OUT : S_LOAD) : S_TRIV;
+	(* keep = "true" *) wire       ld_not_done = r_ld_we_fsm || ld_we || (kind == 2'd1 && r_ld_idx == 4'd0) || (kind == 2'd2 && r_ld_idx[3:1] == 3'd0);
+	(* keep = "true" *) wire [2:0] nx_st_load  = ld_not_done ? S_LOAD : S_CMD;
+	(* keep = "true" *) wire [2:0] nx_st_cmd   = cmd_valid ? (cr_st ? S_CWAIT : S_CMD) : ((pl == 7'd0) ? S_EMIT : S_CMD);
+	(* keep = "true" *) wire [2:0] nx_st_cwait = cp_done ? ((n_out == 4'd0) ? S_OUT : S_CMD) : S_CWAIT;
+	(* keep = "true" *) wire [2:0] nx_st_emit  = (es == 3'd4) ? S_OUT : S_EMIT;
+	(* keep = "true" *) wire [2:0] nx_st_out   = (cl_valid && cl_ready) ? (ofl ? S_IDLE : S_EMIT) : S_OUT;
+	(* keep = "true" *) wire [2:0] nx_st_01    = st[0] ? nx_st_read  : nx_st_idle;
+	(* keep = "true" *) wire [2:0] nx_st_23    = st[0] ? nx_st_load  : nx_st_triv;
+	(* keep = "true" *) wire [2:0] nx_st_45    = st[0] ? nx_st_cwait : nx_st_cmd;
+	(* keep = "true" *) wire [2:0] nx_st_67    = st[0] ? nx_st_out   : nx_st_emit;
+	(* keep = "true" *) wire [2:0] nx_st_lo    = st[1] ? nx_st_23 : nx_st_01;
+	(* keep = "true" *) wire [2:0] nx_st_hi    = st[1] ? nx_st_67 : nx_st_45;
+	wire [2:0] nx_st_w     = st[2] ? nx_st_hi : nx_st_lo;
+
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			r_rd_v    <= 3'b000;
-			r_rd_k1   <= 4'd0;
-			r_rd_k2   <= 4'd0;
-			r_rd_k3   <= 4'd0;
+			r_rd_v     <= 3'b000;
+			r_rd_v_vv  <= 4'b0000;
+			r_rd_k1    <= 4'd0;
+			r_rd_k2    <= 4'd0;
+			r_rd_k3    <= 4'd0;
+			for (k = 0; k < 4; k = k + 1) begin
+				st_vv[k]      <= S_IDLE;
+				r_rd_k3_vv[k] <= 4'd0;
+			end
+			st_sl_a0  <= S_IDLE; st_sl_a1 <= S_IDLE; st_sl_a2 <= S_IDLE;
+			st_sl_b0  <= S_IDLE; st_sl_b1 <= S_IDLE; st_sl_b2 <= S_IDLE;
+			st_sl_c0  <= S_IDLE; st_sl_c1 <= S_IDLE; st_sl_c2 <= S_IDLE;
 			ld_we     <= 1'b0;
 			st        <= S_IDLE;
 			cl_valid  <= 1'b0;
 			cl_last   <= 1'b0;
-			cmd_valid <= 1'b0;
+			cmd_valid    <= 1'b0;
+			cmd_valid_cp <= 1'b0;
 			triv_step <= 3'd0;
 			r_t0      <= 3'd0;
 			r_accept  <= 1'b0;
@@ -689,39 +991,48 @@
 			es        <= 3'd0;
 			rd_idx    <= 4'd0;
 		end else begin
-			r_rd_v  <= {r_rd_v[1:0], pt_rd};
-			r_rd_k1 <= rd_n;
-			r_rd_k2 <= r_rd_k1;
-			r_rd_k3 <= r_rd_k2;
-			ld_we   <= 1'b0;
+			r_rd_v    <= {r_rd_v[1:0], pt_rd};
+			r_rd_v_vv <= {4{r_rd_v[1]}};
+			r_rd_k1   <= rd_n;
+			r_rd_k2   <= r_rd_k1;
+			r_rd_k3   <= r_rd_k2;
+			for (k = 0; k < 4; k = k + 1)
+				r_rd_k3_vv[k] <= r_rd_k2;
+			ld_we     <= 1'b0;
+			if (pl_load_en)
+				pl <= {{4{r_guard}}, p_far, p_near, 1'b1} & PL_MUT;
+			else if (pl_clr_en)
+				pl[cmd_plane] <= 1'b0;
+			st <= nx_st_w;
+			st_sl_a0 <= nx_st_w; st_sl_a1 <= nx_st_w; st_sl_a2 <= nx_st_w;
+			st_sl_b0 <= nx_st_w; st_sl_b1 <= nx_st_w; st_sl_b2 <= nx_st_w;
+			st_sl_c0 <= nx_st_w; st_sl_c1 <= nx_st_w; st_sl_c2 <= nx_st_w;
+			for (k = 0; k < 4; k = k + 1)
+				st_vv[k] <= nx_st_w;
 			case (st)
-		S_IDLE:
+		S_IDLE: begin
+			ofl <= 1'b1;
+			rd_n <= 4'd0;
 			if (rk_fsm) begin
 				fl <= 3'd0;
-				ofl <= 1'b1;
 				last <= 1'b1;
 				raw <= 1'b1;
 				kind <= 2'd2;
-				st <= S_OUT;
 			end else if (prim_valid) begin
 				fl <= prim_free;
-				ofl <= 1'b1;
 				last <= prim_last;
 				raw <= 1'b0;
 				kind <= prim_vtx[25:24] == 2'd3 ? 2'd2 : prim_vtx[25:24];
-				rd_n <= 4'd0;
 				if (discard) begin
 					kind <= 2'd2;
-					st <= S_OUT;
-				end else
-					st <= S_READ;
+				end
 			end
+		end
 		S_READ: begin
 			if (pt_rd)
 				rd_n <= rd_n1;
 			if (rd_v3 && rd_k3 == rd_lim_m1) begin
 				triv_step <= 3'd0;
-				st <= S_TRIV;
 			end
 		end
 		S_TRIV: begin
@@ -740,45 +1051,34 @@
 					/* a point: planes 0-2 only */
 					if (r_t0[1:0] != 2'b11)
 						kind <= 2'd2;
-					st <= S_OUT;
-				end else if (r_accept) begin
-					st <= S_OUT;
-				end else if (!ENABLE_CPOLY) begin
+				end else if (!r_accept && !ENABLE_CPOLY) begin
 					kind <= 2'd2;
-					st <= S_OUT;
-				end else begin
-					pl <= {{4{r_guard}}, p_far, p_near, 1'b1} & PL_MUT;
+				end else if (!r_accept) begin
 					first <= 1'b1;
 					ld_we <= 1'b1;
 					r_ld_idx <= 4'd0;
-					st <= S_LOAD;
 				end
 			end
 		end
 		S_LOAD:
-			if (r_ld_we_s[0]) begin
+			if (r_ld_we_fsm) begin
 				ld_we <= 1'b1;
 				r_ld_idx <= ld1;
-			end else if (!ld_we && !((kind == 2'd1 && r_ld_idx == 4'd0) || (kind == 2'd2 && r_ld_idx[3:1] == 3'd0))) begin
-				st <= S_CMD;
 			end
 		S_CMD:
 			if (cmd_valid) begin
 				if (cr_val) begin
-					cmd_valid <= 1'b0;
+					cmd_valid    <= 1'b0;
+			cmd_valid_cp <= 1'b0;
 					first <= 1'b0;
 				end
-				if (cr_pl)
-					pl[cmd_plane] <= 1'b0;
-				if (cr_st)
-					st <= S_CWAIT;
 			end else if (pl == 7'd0) begin
 				np <= n_out;
 				ti <= 4'd1;
 				es <= 3'd0;
-				st <= S_EMIT;
 			end else begin
-				cmd_valid <= 1'b1;
+				cmd_valid    <= 1'b1;
+				cmd_valid_cp <= 1'b1;
 				cmd_plane <= pnext;
 			end
 		S_CWAIT:
@@ -786,9 +1086,7 @@
 				if (n_out == 4'd0) begin
 					kind <= 2'd2;
 					ofl <= 1'b1;
-					st <= S_OUT;
-				end else
-					st <= S_CMD;
+				end
 			end
 		S_EMIT: begin
 			/* read v0, v_ti, v_ti+1 (a line: v0, v1, v1); rd_data is the
@@ -797,18 +1095,14 @@
 			rd_idx <= es == 3'd0 ? 4'd0 : es == 3'd1 || kind == 2'd1 ? ti : ti1;
 			if (es == 3'd4) begin
 				ofl <= kind == 2'd1 || ti2 == np;
-				st <= S_OUT;
 			end
 		end
 		default:	/* S_OUT */
 			if (cl_valid && cl_ready) begin
 				cl_valid <= 1'b0;
-				if (ofl)
-					st <= S_IDLE;
-				else begin
+				if (!ofl) begin
 					ti <= ti1;
 					es <= 3'd0;
-					st <= S_EMIT;
 				end
 			end else begin
 				cl_valid <= 1'b1;
@@ -817,6 +1111,56 @@
 		endcase
 		end
 	end
+`ifdef SYNTH_ASIC
+	wire unused_asic_clip = &{1'b0, st_we, raw_kick, rk_trig};
+`endif
 endmodule
+
+`ifdef SYNTH_ASIC
+(* keep_hierarchy = "yes" *)
+module atg_rx_clip #(
+	parameter ENABLE_CPOLY = 1,
+	parameter ENABLE_MULTIVIEWPORT = 0
+) (
+	input wire clk,
+	input wire rst_n,
+	input wire st_we,
+	input wire [8:0] st_idx,
+	input wire [31:0] st_wdata,
+	input wire raw_kick,
+	input wire prim_valid,
+	output wire prim_ready,
+	input wire [25:0] prim_vtx,
+	input wire [2:0] prim_free,
+	input wire prim_last,
+	output wire pt_rd,
+	output wire [7:0] pt_idx,
+	output wire [6:0] pt_word,
+	input wire [31:0] pt_rdata,
+	input wire pt_busy,
+	output wire pt_active,
+	output wire cl_valid,
+	input wire cl_ready,
+	output wire [701:0] cl_tri,
+	output wire cl_last,
+	output wire busy
+);
+	wire [95:0] unused_cl_v;
+	atg_rx_clip_asic #(
+		.ENABLE_CPOLY(ENABLE_CPOLY),
+		.ENABLE_MULTIVIEWPORT(ENABLE_MULTIVIEWPORT)
+	) u_clip (
+		.clk(clk), .rst_n(rst_n),
+		.st_we(st_we), .st_we_v({8{st_we}}), .raw_kick_v({4{raw_kick}}), .cl_valid_v(unused_cl_v),
+		.st_idx(st_idx), .st_wdata(st_wdata), .raw_kick(raw_kick),
+		.prim_valid(prim_valid), .prim_ready(prim_ready), .prim_vtx(prim_vtx),
+		.prim_free(prim_free), .prim_last(prim_last),
+		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+		.pt_busy(pt_busy), .pt_active(pt_active),
+		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_last(cl_last), .busy(busy)
+	);
+	wire unused_wrap = &{1'b0, unused_cl_v};
+endmodule
+`endif
 
 `default_nettype wire

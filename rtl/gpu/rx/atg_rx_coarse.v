@@ -24,8 +24,11 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+`ifndef SYNTH_ASIC
 (* keep_hierarchy = "yes" *)
+`endif
 module atg_rx_coarse (
+
 	input wire clk,
 	input wire rst_n,
 
@@ -50,7 +53,12 @@ module atg_rx_coarse (
 	input wire [47:0] lowm2,
 
 	/* Coarse tile output to Fine Rasterizer */
-	output reg tile_valid,
+	(* keep = "true", dont_touch = "true" *) output reg tile_valid,
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) output reg [23:0] tile_valid_b,
+	(* keep = "true", dont_touch = "true" *) output reg [4:0]  tile_last_b,
+	output wire [9:0] busy_b,
+`endif
 	input wire tile_ready,
 	output reg [15:0] tile_x,
 	output reg [15:0] tile_y,
@@ -58,7 +66,7 @@ module atg_rx_coarse (
 	output wire [47:0] tile_e1,
 	output wire [47:0] tile_e2,
 	output reg tile_trivial,
-	output reg tile_last,
+	(* keep = "true", dont_touch = "true" *) output reg tile_last,
 	output wire busy
 );
 	localparam [2:0] S_IDLE = 3'd0, S_INIT = 3'd1, S_WALK = 3'd2, S_EVAL = 3'd3, S_STEP = 3'd4, S_WAIT = 3'd5, S_INIT2 = 3'd6;
@@ -80,7 +88,41 @@ module atg_rx_coarse (
 	assign we_txy_idle_h = (st_c1 == S_IDLE) && tri_valid;
 `else
 	(* keep = "true", dont_touch = "true" *) wire coarse_rst_sync = !rst_n;
-	(* fsm_encoding = "none" *) reg [2:0] st;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] st_idle;
+	(* keep = "true", dont_touch = "true" *) reg [9:0]  st_busy_b;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] st_init0;
+	(* keep = "true", dont_touch = "true" *) reg [17:0] st_init1;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] st_init;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  st_init2;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  st_walk;
+	(* keep = "true", dont_touch = "true" *) reg [20:0] st_eval;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] st_step;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  st_wait;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] st_wadv;
+	(* keep = "true", dont_touch = "true" *) reg [17:0] bx0_0_rep, by0_0_rep;
+	(* keep = "true", dont_touch = "true" *) reg bx0_b0, bx0_b1, by0_b0, by0_b1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] r_emax_eo_47;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] r_tile_outside_fsm_a, r_last_tile_fsm_a;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_tile_outside_fsm_b;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] r_last_tile_fsm_b;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] r_row_end_mx_hi;
+	(* keep = "true", dont_touch = "true" *) reg r_tx_lt_bx0, r_ty_lt_by0;
+	(* keep = "true", dont_touch = "true" *) reg r_row_end_tx_l, r_row_end_tx_h, r_row_end_ty;
+	(* keep = "true", dont_touch = "true" *) reg r_tile_outside_tv, r_tile_outside_tv_b, r_tile_outside_tv_c, r_tile_outside_txy;
+	(* keep = "true", dont_touch = "true" *) reg r_last_tile_tl, r_last_tile_txy;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] tile_x_re;
+	(* keep = "true", dont_touch = "true" *) reg r_row_end_tx_rl, r_row_end_tx_rh;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  we_init2_dmax, we_init2_dmin;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] we_init2_er, we_init2_ec;
+	(* keep = "true", dont_touch = "true" *) reg [9:0]  we_walk_emax;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  we_walk_emin, we_walk_ec, we_walk_er;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  we_walk_lm;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  we_walk_txy;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  st_eval_bx;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  st_step_tv;
+	(* keep = "true", dont_touch = "true" *) reg [2:0]  st_wait_tv;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  st_step_txy;
+	(* keep = "true", dont_touch = "true" *) reg [2:0]  st_wait_txy;
 `endif
 
 	(* extract_reset = "no" *) reg [15:0] bx0, by0, bx1, by1;
@@ -298,72 +340,101 @@ module atg_rx_coarse (
 			assign cadd_s[ge][2*gb2 +: 2] = cb_0_11[gb2] ? s2_1[gb2] : s2_0[gb2];
 		end
 
-		/* [23:12] speculative on c12 (<= 10 cmos3) */
-		wire [11:6] cb_m0, cb_m1;
+		/* 6-bit carry-select across [47:12] so every carry drives <= 6 bits (<= 11 cmos3, fo <= 12) */
+		wire [8:6] cb_m0, cb_m1;
 		assign cb_m0[6]  = 1'b0;
 		assign cb_m0[7]  = g2[6];
 		assign cb_m0[8]  = g2[7] | (p2[7] & g2[6]);
-		assign cb_m0[9]  = g6[2];
-		assign cb_m0[10] = g2[9]  | (p2[9]  & g6[2]);
-		assign cb_m0[11] = g2[10] | (p2[10] & g2[9]) | (p2[10] & p2[9] & g6[2]);
 		assign cb_m1[6]  = 1'b1;
 		assign cb_m1[7]  = g2[6] | p2[6];
 		assign cb_m1[8]  = g2[7] | (p2[7] & (g2[6] | p2[6]));
-		assign cb_m1[9]  = g6[2] | p6[2];
-		assign cb_m1[10] = g2[9]  | (p2[9]  & (g6[2] | p6[2]));
-		assign cb_m1[11] = g2[10] | (p2[10] & g2[9]) | (p2[10] & p2[9] & (g6[2] | p6[2]));
-		wire [23:12] mid_0, mid_1;
-		for (gb2 = 6; gb2 < 12; gb2 = gb2 + 1) begin : g_sm
-			assign mid_0[2*gb2 +: 2] = cb_m0[gb2] ? s2_1[gb2] : s2_0[gb2];
-			assign mid_1[2*gb2 +: 2] = cb_m1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		wire [17:12] mid_l0, mid_l1;
+		for (gb2 = 6; gb2 < 9; gb2 = gb2 + 1) begin : g_sml
+			assign mid_l0[2*gb2 +: 2] = cb_m0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign mid_l1[2*gb2 +: 2] = cb_m1[gb2] ? s2_1[gb2] : s2_0[gb2];
 		end
-		assign cadd_s[ge][23:12] = c12 ? mid_1 : mid_0;
+		assign cadd_s[ge][17:12] = c12 ? mid_l1 : mid_l0;
 
-		/* [47:24] speculative on c24 = 0 and c24 = 1 (<= 12 cmos3) */
-		wire [23:12] cb_hi0, cb_hi1;
-		wire c36_0 = g12[2];
-		wire c36_1 = g12[2] | p12[2];
-		assign cb_hi0[12] = 1'b0;
-		assign cb_hi0[13] = g2[12];
-		assign cb_hi0[14] = g2[13] | (p2[13] & g2[12]);
-		assign cb_hi0[15] = g6[4];
-		assign cb_hi0[16] = g2[15] | (p2[15] & g6[4]);
-		assign cb_hi0[17] = g2[16] | (p2[16] & g2[15]) | (p2[16] & p2[15] & g6[4]);
-		assign cb_hi0[18] = c36_0;
-		assign cb_hi0[19] = g2[18] | (p2[18] & c36_0);
-		assign cb_hi0[20] = g2[19] | (p2[19] & g2[18]) | (p2[19] & p2[18] & c36_0);
-		wire g22_21 = g2[22] | (p2[22] & g2[21]);
-		wire p22_21 = p2[22] & p2[21];
-		wire c42_0 = g6[6]  | (p6[6]  & c36_0);
-		assign cb_hi0[21] = c42_0;
-		assign cb_hi0[22] = g2[21] | (p2[21] & c42_0);
-		assign cb_hi0[23] = g22_21 | (p22_21 & c42_0);
-
-		wire c30_1 = g6[4] | p6[4];
-		assign cb_hi1[12] = 1'b1;
-		assign cb_hi1[13] = g2[12] | p2[12];
-		assign cb_hi1[14] = g2[13] | (p2[13] & (g2[12] | p2[12]));
-		assign cb_hi1[15] = c30_1;
-		assign cb_hi1[16] = g2[15] | (p2[15] & c30_1);
-		assign cb_hi1[17] = g2[16] | (p2[16] & g2[15]) | (p2[16] & p2[15] & c30_1);
-		assign cb_hi1[18] = c36_1;
-		assign cb_hi1[19] = g2[18] | (p2[18] & c36_1);
-		assign cb_hi1[20] = g2[19] | (p2[19] & g2[18]) | (p2[19] & p2[18] & c36_1);
-		wire c42_1 = g6[6]  | (p6[6]  & c36_1);
-		assign cb_hi1[21] = c42_1;
-		assign cb_hi1[22] = g2[21] | (p2[21] & c42_1);
-		assign cb_hi1[23] = g22_21 | (p22_21 & c42_1);
-
-		wire [47:24] hi_0, hi_1;
-		for (gb2 = 12; gb2 < 24; gb2 = gb2 + 1) begin : g_sh
-			assign hi_0[2*gb2 +: 2] = cb_hi0[gb2] ? s2_1[gb2] : s2_0[gb2];
-			assign hi_1[2*gb2 +: 2] = cb_hi1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		wire c18 = g6[2] | (p6[2] & c12);
+		wire [11:9] cb_mh0, cb_mh1;
+		assign cb_mh0[9]  = 1'b0;
+		assign cb_mh0[10] = g2[9];
+		assign cb_mh0[11] = g2[10] | (p2[10] & g2[9]);
+		assign cb_mh1[9]  = 1'b1;
+		assign cb_mh1[10] = g2[9] | p2[9];
+		assign cb_mh1[11] = g2[10] | (p2[10] & (g2[9] | p2[9]));
+		wire [23:18] mid_h0, mid_h1;
+		for (gb2 = 9; gb2 < 12; gb2 = gb2 + 1) begin : g_smh
+			assign mid_h0[2*gb2 +: 2] = cb_mh0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign mid_h1[2*gb2 +: 2] = cb_mh1[gb2] ? s2_1[gb2] : s2_0[gb2];
 		end
-		assign cadd_s[ge][47:24] = c24 ? hi_1 : hi_0;
+		assign cadd_s[ge][23:18] = c18 ? mid_h1 : mid_h0;
+
+		wire [14:12] cb_hl0, cb_hl1;
+		assign cb_hl0[12] = 1'b0;
+		assign cb_hl0[13] = g2[12];
+		assign cb_hl0[14] = g2[13] | (p2[13] & g2[12]);
+		assign cb_hl1[12] = 1'b1;
+		assign cb_hl1[13] = g2[12] | p2[12];
+		assign cb_hl1[14] = g2[13] | (p2[13] & (g2[12] | p2[12]));
+		wire [29:24] hi_l0, hi_l1;
+		for (gb2 = 12; gb2 < 15; gb2 = gb2 + 1) begin : g_shl
+			assign hi_l0[2*gb2 +: 2] = cb_hl0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign hi_l1[2*gb2 +: 2] = cb_hl1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		end
+		assign cadd_s[ge][29:24] = c24 ? hi_l1 : hi_l0;
+
+		wire c30 = g6[4] | (p6[4] & c24);
+		wire [17:15] cb_hh0, cb_hh1;
+		assign cb_hh0[15] = 1'b0;
+		assign cb_hh0[16] = g2[15];
+		assign cb_hh0[17] = g2[16] | (p2[16] & g2[15]);
+		assign cb_hh1[15] = 1'b1;
+		assign cb_hh1[16] = g2[15] | p2[15];
+		assign cb_hh1[17] = g2[16] | (p2[16] & (g2[15] | p2[15]));
+		wire [35:30] hi_h0, hi_h1;
+		for (gb2 = 15; gb2 < 18; gb2 = gb2 + 1) begin : g_shh
+			assign hi_h0[2*gb2 +: 2] = cb_hh0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign hi_h1[2*gb2 +: 2] = cb_hh1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		end
+		assign cadd_s[ge][35:30] = c30 ? hi_h1 : hi_h0;
+
+		wire c36 = g12[2] | (p12[2] & c24);
+		wire c42_g = g6[6] | (p6[6] & g12[2]);
+		wire c42_p = p6[6] & p12[2];
+		wire c42   = c42_g | (c42_p & c24);
+		wire [20:18] cb_tl0, cb_tl1;
+		assign cb_tl0[18] = 1'b0;
+		assign cb_tl0[19] = g2[18];
+		assign cb_tl0[20] = g2[19] | (p2[19] & g2[18]);
+		assign cb_tl1[18] = 1'b1;
+		assign cb_tl1[19] = g2[18] | p2[18];
+		assign cb_tl1[20] = g2[19] | (p2[19] & (g2[18] | p2[18]));
+		wire [41:36] top_l0, top_l1;
+		for (gb2 = 18; gb2 < 21; gb2 = gb2 + 1) begin : g_stl
+			assign top_l0[2*gb2 +: 2] = cb_tl0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign top_l1[2*gb2 +: 2] = cb_tl1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		end
+		assign cadd_s[ge][41:36] = c36 ? top_l1 : top_l0;
+
+		wire [23:21] cb_th0, cb_th1;
+		assign cb_th0[21] = 1'b0;
+		assign cb_th0[22] = g2[21];
+		assign cb_th0[23] = g2[22] | (p2[22] & g2[21]);
+		assign cb_th1[21] = 1'b1;
+		assign cb_th1[22] = g2[21] | p2[21];
+		assign cb_th1[23] = g2[22] | (p2[22] & (g2[21] | p2[21]));
+		wire [47:42] top_h0, top_h1;
+		for (gb2 = 21; gb2 < 24; gb2 = gb2 + 1) begin : g_sth
+			assign top_h0[2*gb2 +: 2] = cb_th0[gb2] ? s2_1[gb2] : s2_0[gb2];
+			assign top_h1[2*gb2 +: 2] = cb_th1[gb2] ? s2_1[gb2] : s2_0[gb2];
+		end
+		assign cadd_s[ge][47:42] = c42 ? top_h1 : top_h0;
 		assign cadd_co_un[ge]    = (&u2_0) & (&u2_1) & g12[3] & p12[3];
 	end
 	endgenerate
 	assign eval_carry_unused    = {6{&cadd_co_un}};
+	assign cadd_co_un[20:18]    = 3'b000;
 	assign step_carry_unused    = 6'd0;
 	assign init_carry_unused    = 6'd0;
 	assign init_ab8_carry_unused = ab_co_un;
@@ -371,6 +442,7 @@ module atg_rx_coarse (
 
 	/* Any edge where E_max is further outside than lowm reach means all sample points are outside */
 	wire [2:0] edge_outside;
+	wire [2:0] edge_outside_b;
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_edge_out
 		wire [47:0] eo_or = r_emax[ge] | lm[ge];
@@ -385,10 +457,12 @@ module atg_rx_coarse (
 		end
 		wire eo_27 = &eo_and9[2:0];
 		wire eo_21 = eo_and9[4] & eo_and9[3] & eo_and3[15];
-		assign edge_outside[ge] = r_emax[ge][47] && !(eo_27 && eo_21);
+		assign edge_outside[ge]   = r_emax[ge][47]   && !(eo_27 && eo_21);
+		assign edge_outside_b[ge] = r_emax_eo_47[ge] && !(eo_27 && eo_21);
 	end
 	endgenerate
-	wire tile_outside = |edge_outside;
+	wire tile_outside   = |edge_outside;
+	wire tile_outside_b = |edge_outside_b;
 
 	/* All edges where E_min > lowm means all sample points in tile are unconditionally inside */
 	wire [2:0] inside_bo;
@@ -450,6 +524,13 @@ module atg_rx_coarse (
 	wire [1:0] coord_carry_unused;
 	am_add #(.W(16)) u_tx_next (.a(tile_x), .b(16'd8), .ci(1'b0), .s(tx_next), .co(coord_carry_unused[0]));
 	am_add #(.W(16)) u_ty_next (.a(tile_y), .b(16'd8), .ci(1'b0), .s(ty_next), .co(coord_carry_unused[1]));
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire [15:0] tx_next_re;
+	wire tx_re_co_un;
+	am_add #(.W(16)) u_tx_next_re (.a(tile_x_re), .b(16'd8), .ci(1'b0), .s(tx_next_re), .co(tx_re_co_un));
+`endif
+`endif
 
 	wire row_end_lt, last_tile_lt, tx_lt_bx0, tx_gt_bx1, ty_lt_by0, ty_gt_by1;
 `ifdef SYNTH_KINTEX7
@@ -473,13 +554,18 @@ module atg_rx_coarse (
 `else
 	function automatic lt16_u;
 		input [15:0] a, b;
+		reg [7:0] lt2, eq2;
 		reg [3:0] lt4, eq4;
 		reg [1:0] lt8, eq8;
-		integer k4;
+		integer k2;
 		begin
-			for (k4 = 0; k4 < 4; k4 = k4 + 1) begin
-				lt4[k4] = (a[4*k4 +: 4] < b[4*k4 +: 4]);
-				eq4[k4] = (a[4*k4 +: 4] == b[4*k4 +: 4]);
+			for (k2 = 0; k2 < 8; k2 = k2 + 1) begin
+				lt2[k2] = (~a[2*k2+1] & b[2*k2+1]) | ((a[2*k2+1] ~^ b[2*k2+1]) & (~a[2*k2] & b[2*k2]));
+				eq2[k2] = (a[2*k2 +: 2] == b[2*k2 +: 2]);
+			end
+			for (k2 = 0; k2 < 4; k2 = k2 + 1) begin
+				lt4[k2] = lt2[2*k2+1] | (eq2[2*k2+1] & lt2[2*k2]);
+				eq4[k2] = eq2[2*k2+1] & eq2[2*k2];
 			end
 			lt8[0] = lt4[1] | (eq4[1] & lt4[0]);
 			eq8[0] = eq4[1] & eq4[0];
@@ -497,10 +583,18 @@ module atg_rx_coarse (
 	wire unused_cmp_d = 1'b0;
 `endif
 	wire row_end = !row_end_lt;
-	wire last_tile = row_end && !last_tile_lt;
+	wire last_tile_a = row_end_re[0] && !last_tile_lt;
+	wire last_tile_b = row_end_re[1] && !lt16_u(r_ty_next, by1);
+	wire last_tile   = row_end && !last_tile_lt;
 
 	/* Check if tile is fully within bounding box (no scissor/bbox clipping of corners) */
+`ifdef SYNTH_KINTEX7
 	wire tile_in_bbox = !tx_lt_bx0 && !tx_gt_bx1 && !ty_lt_by0 && !ty_gt_by1;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire tile_in_bbox = !tx_lt_bx0 && !tx_gt_bx1 && !ty_lt_by0 && !ty_gt_by1;
+`else
+	wire tile_in_bbox = !r_tx_lt_bx0 && !tx_gt_bx1 && !r_ty_lt_by0 && !ty_gt_by1;
+`endif
 	wire trivial_fast = !r_emin[0][47] && !r_emin[1][47] && !r_emin[2][47] && tile_in_bbox;
 	wire is_trivial = trivial_fast && (&in_ok);
 
@@ -543,11 +637,16 @@ module atg_rx_coarse (
 `else
 	(* extract_reset = "no" *) reg [47:0] r_init_e_sub [0:2];
 	(* extract_reset = "no" *) reg [15:0] r_init_er_lo [0:2];
-	(* extract_reset = "no" *) reg        r_init_bo16  [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_bo16_lo [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_bo16_hi [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_bo16_c0 [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_bo16_c1 [0:2];
 	(* extract_reset = "no" *) reg [15:0] r_init_m0    [0:2];
 	(* extract_reset = "no" *) reg [15:0] r_init_m1    [0:2];
-	(* extract_reset = "no" *) reg        r_init_mbo0  [0:2];
-	(* extract_reset = "no" *) reg        r_init_mbo1  [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_mbo0_lo [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_mbo0_hi [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_mbo1_lo [0:2];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_init_mbo1_hi [0:2];
 	(* extract_reset = "no" *) reg [15:0] r_init_h0    [0:2];
 	(* extract_reset = "no" *) reg [15:0] r_init_h1    [0:2];
 `endif
@@ -749,8 +848,15 @@ module atg_rx_coarse (
 		assign init_h0_w[ge] = {ih_b8_0 ? ih_hi1 : ih_hi0, ih_lo0};
 		assign init_h1_w[ge] = {ih_b8_1 ? ih_hi1 : ih_hi0, ih_lo1};
 
-		wire bo32_w = r_init_bo16[ge] ? r_init_mbo1[ge] : r_init_mbo0[ge];
-		assign init_er[ge] = {bo32_w ? r_init_h1[ge] : r_init_h0[ge], r_init_bo16[ge] ? r_init_m1[ge] : r_init_m0[ge], r_init_er_lo[ge]};
+		wire bo32_lo_w = r_init_bo16_c0[ge] ? r_init_mbo1_lo[ge] : r_init_mbo0_lo[ge];
+		wire bo32_hi_w = r_init_bo16_c1[ge] ? r_init_mbo1_hi[ge] : r_init_mbo0_hi[ge];
+		assign init_er[ge] = {
+			bo32_hi_w ? r_init_h1[ge][15:8] : r_init_h0[ge][15:8],
+			bo32_lo_w ? r_init_h1[ge][7:0]  : r_init_h0[ge][7:0],
+			r_init_bo16_hi[ge] ? r_init_m1[ge][15:8] : r_init_m0[ge][15:8],
+			r_init_bo16_lo[ge] ? r_init_m1[ge][7:0]  : r_init_m0[ge][7:0],
+			r_init_er_lo[ge]
+		};
 		assign init_er_carry_unused[ge] = (&ih_u0) & (&ih_u1) & ih_g4[3] & ih_p4[3];
 `endif
 	end
@@ -764,8 +870,14 @@ module atg_rx_coarse (
 	assign tri_ready = (st_c1 == S_IDLE);
 	assign busy = (st_c1 != S_IDLE);
 `else
-	assign tri_ready = (st == S_IDLE);
-	assign busy = (st != S_IDLE);
+`ifdef SYNTH_ASIC
+	assign tri_ready = st_idle[8];
+	assign busy = !st_idle[15];
+	assign busy_b = st_busy_b | st_init0[11:2];
+`else
+	assign tri_ready = st_idle[9];
+	assign busy = !st_idle[9];
+`endif
 `endif
 
 `ifdef SYNTH_KINTEX7
@@ -1038,15 +1150,200 @@ module atg_rx_coarse (
 			end
 		end
 	endgenerate
+`elsif SYNTH_KINTEX_ULTRASCALE
+	/* already handled in SYNTH_KINTEX_ULTRASCALE branch above */
+`else
+	(* keep = "true", dont_touch = "true" *) reg [15:0] bx1_re [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r_tx_next_re [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [2:0] we_tx_re_0, we_tx_re_1;
+	(* keep = "true", dont_touch = "true" *) reg [23:0] r_row_end_er_sl, r_row_end_ec_sl, r_row_end_mx_sl;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] r_tile_outside_e, r_last_tile_e;
+	wire [5:0] row_end_re;
+	genvar gre;
+	generate
+		for (gre = 0; gre < 6; gre = gre + 1) begin : g_re_re
+			assign row_end_re[gre] = lt16_u(r_tx_next_re[gre], bx1_re[gre]) ? 1'b0 : 1'b1;
+		end
+	endgenerate
+
+	wire f_bx_ok_w = lt16_u(bbox_min_x, bbox_max_x) && lt16_u(bbox_min_y, bbox_max_y);
+
+	function automatic [11:0] idle_grp15_fn;
+		input integer idx;
+		integer a, b, rem, done;
+		begin
+			if (idx < 105) begin
+				rem = idx;
+				a = 0;
+				done = 0;
+				for (b = 0; b < 14; b = b + 1) begin
+					if (done == 0) begin
+						if (rem >= (14 - b)) begin
+							rem = rem - (14 - b);
+							a = b + 1;
+						end else begin
+							done = 1;
+						end
+					end
+				end
+				b = a + 1 + rem;
+				idle_grp15_fn = {a[3:0], b[3:0], 4'd15};
+			end else begin
+				a = idx - 105;
+				idle_grp15_fn = {a[3:0], 4'd15, 4'd15};
+			end
+		end
+	endfunction
+
+	wire [110:0] we_id;
+	genvar gid, g16, g24, gcs;
+	generate
+		for (gid = 0; gid < 111; gid = gid + 1) begin : g_we_id
+			localparam [11:0] ID_SEL = idle_grp15_fn(gid);
+			assign we_id[gid] = st_idle[ID_SEL[11:8]] && st_idle[ID_SEL[7:4]];
+		end
+
+		/* 16-bit slice enables for single-if arrays (a8, b8, ab8, lm: 9 slices each) */
+		for (g16 = 0; g16 < 9; g16 = g16 + 1) begin : g_as16
+			localparam integer E16 = g16 / 3;
+			localparam integer S16 = g16 % 3;
+			wire [15:0] in_a8_w = (E16 == 0) ? e0_a8[S16*16 +: 16] : (E16 == 1) ? e1_a8[S16*16 +: 16] : e2_a8[S16*16 +: 16];
+			wire [15:0] in_b8_w = (E16 == 0) ? e0_b8[S16*16 +: 16] : (E16 == 1) ? e1_b8[S16*16 +: 16] : e2_b8[S16*16 +: 16];
+			wire [15:0] in_lm_w = (E16 == 0) ? lowm0[S16*16 +: 16] : (E16 == 1) ? lowm1[S16*16 +: 16] : lowm2[S16*16 +: 16];
+			wire we_ilm_w = we_id[27 + g16] || we_walk_lm[g16 * 6 / 9];
+			wire bx0_s0 = bx0_0_rep[E16 * 6 + 2 * S16];
+			wire by0_s0 = by0_0_rep[E16 * 6 + 2 * S16];
+			wire bx0_s1 = bx0_0_rep[E16 * 6 + 2 * S16 + 1];
+			wire by0_s1 = by0_0_rep[E16 * 6 + 2 * S16 + 1];
+			wire [7:0] ies_w0 = ({8{bx0_s0 & by0_s0}} & ab8[E16][S16*16 +: 8]) |
+				({8{bx0_s0 & ~by0_s0}} & a8[E16][S16*16 +: 8]) |
+				({8{~bx0_s0 & by0_s0}} & b8[E16][S16*16 +: 8]);
+			wire [7:0] ies_w1 = ({8{bx0_s1 & by0_s1}} & ab8[E16][S16*16+8 +: 8]) |
+				({8{bx0_s1 & ~by0_s1}} & a8[E16][S16*16+8 +: 8]) |
+				({8{~bx0_s1 & by0_s1}} & b8[E16][S16*16+8 +: 8]);
+			always @(posedge clk) begin
+				if (we_id[g16])      a8[E16][S16*16 +: 16]  <= in_a8_w;
+				if (we_id[9 + g16])  b8[E16][S16*16 +: 16]  <= in_b8_w;
+				if (we_id[18 + g16]) ab8[E16][S16*16 +: 16] <= init_ab8_comb[E16][S16*16 +: 16];
+				if (we_ilm_w)        lm[E16][S16*16 +: 16]  <= in_lm_w;
+				if (st_init1[g16])     r_init_e_sub[E16][S16*16 +: 8]   <= ies_w0;
+				if (st_init1[9 + g16]) r_init_e_sub[E16][S16*16+8 +: 8] <= ies_w1;
+				r_dx_p[E16][S16*16 +: 16] <= dx_p[E16][S16*16 +: 16];
+				r_dx_m[E16][S16*16 +: 16] <= dx_m[E16][S16*16 +: 16];
+				r_dy_p[E16][S16*16 +: 16] <= dy_p[E16][S16*16 +: 16];
+				r_dy_m[E16][S16*16 +: 16] <= dy_m[E16][S16*16 +: 16];
+				if (we_init2_dmax[g16]) d_max[E16][S16*16 +: 16] <= init_dmax[E16][S16*16 +: 16];
+				if (we_init2_dmin[g16]) d_min[E16][S16*16 +: 16] <= init_dmin[E16][S16*16 +: 16];
+				if (we_walk_emax[g16])
+					r_emax[E16][S16*16 +: 16] <= e_max[E16][S16*16 +: 16];
+				if (we_walk_emin[g16]) r_emin[E16][S16*16 +: 16]    <= e_min[E16][S16*16 +: 16];
+				if (we_walk_ec[g16])   r_ec_next[E16][S16*16 +: 16] <= ec_next[E16][S16*16 +: 16];
+				if (we_walk_er[g16])   r_er_next[E16][S16*16 +: 16] <= er_next[E16][S16*16 +: 16];
+			end
+		end
+
+		/* 6-bit slice enables for multi-branch er, ec (24 independent slices -> <= 13 loads/gate) */
+		for (g24 = 0; g24 < 24; g24 = g24 + 1) begin : g_as24
+			localparam integer E24 = g24 / 8;
+			localparam integer S24 = g24 % 8;
+			wire [5:0] in_er_w = (E24 == 0) ? e0_er[S24*6 +: 6] : (E24 == 1) ? e1_er[S24*6 +: 6] : e2_er[S24*6 +: 6];
+			wire step_out_w = st_step[g24] && !r_last_tile_e[g24 / 2] && r_tile_outside_e[g24 / 2];
+			wire wait_out_w = st_wadv[g24 / 2] && !r_last_tile_e[g24 / 2];
+			wire we_step_er_w = (step_out_w || wait_out_w) && r_row_end_er_sl[g24];
+			wire we_step_ec_w = step_out_w || wait_out_w;
+			wire we_er_id_w = we_id[36 + (g24 / 2) + (((g24 % 2) != 0) ? 49 : 0)];
+			wire we_ec_id_w = we_id[48 + (g24 / 2) + (((g24 % 2) != 0) ? 49 : 0)];
+			always @(posedge clk) begin
+				if (we_er_id_w)
+					er[E24][S24*6 +: 6] <= in_er_w;
+				else if (we_init2_er[g24])
+					er[E24][S24*6 +: 6] <= init_er[E24][S24*6 +: 6];
+				else if (we_step_er_w)
+					er[E24][S24*6 +: 6] <= r_er_next[E24][S24*6 +: 6];
+
+				if (we_ec_id_w)
+					ec[E24][S24*6 +: 6] <= in_er_w;
+				else if (we_init2_ec[g24])
+					ec[E24][S24*6 +: 6] <= init_er[E24][S24*6 +: 6];
+				else if (we_step_ec_w)
+					ec[E24][S24*6 +: 6] <= (((g24 % 2) != 0) ? r_row_end_mx_hi[g24] : r_row_end_mx_sl[g24]) ? r_er_next[E24][S24*6 +: 6] : r_ec_next[E24][S24*6 +: 6];
+			end
+		end
+
+		for (gcs = 0; gcs < 3; gcs = gcs + 1) begin : g_asic_neg
+			wire [11:0] a8s_in = (gcs == 0) ? {12{e0_a8[47]}} : (gcs == 1) ? {12{e1_a8[47]}} : {12{e2_a8[47]}};
+			wire [11:0] b8s_in = (gcs == 0) ? {12{e0_b8[47]}} : (gcs == 1) ? {12{e1_b8[47]}} : {12{e2_b8[47]}};
+			wire emax47_in = (gcs == 0) ? e_max[0][47] : (gcs == 1) ? e_max[1][47] : e_max[2][47];
+			always @(posedge clk) begin
+				if (we_walk_emax[9]) r_emax_eo_47[gcs] <= emax47_in;
+				if (we_id[73 + gcs]) a8_neg_rep[gcs] <= a8s_in;
+				if (we_id[76 + gcs]) b8_neg_rep[gcs] <= b8s_in;
+				r_init_er_lo[gcs] <= init_lo_d[gcs];
+				r_init_m0[gcs]    <= init_m0_w[gcs];
+				r_init_m1[gcs]    <= init_m1_w[gcs];
+				r_init_h0[gcs]    <= init_h0_w[gcs];
+				r_init_h1[gcs]    <= init_h1_w[gcs];
+				r_init_bo16_lo[gcs] <= init_lo_bo[gcs];
+				r_init_bo16_hi[gcs] <= init_lo_bo[gcs];
+				r_init_bo16_c0[gcs] <= init_lo_bo[gcs];
+				r_init_bo16_c1[gcs] <= init_lo_bo[gcs];
+				r_init_mbo0_lo[gcs] <= init_mbo0_w[gcs];
+				r_init_mbo0_hi[gcs] <= init_mbo0_w[gcs];
+				r_init_mbo1_lo[gcs] <= init_mbo1_w[gcs];
+				r_init_mbo1_hi[gcs] <= init_mbo1_w[gcs];
+			end
+		end
+	endgenerate
+
+	always @(posedge clk) begin
+		if (we_id[60]) bx0 <= bbox_min_x;
+		if (we_id[61]) by0 <= bbox_min_y;
+		if (we_id[62]) bx1 <= bbox_max_x;
+		if (we_id[63]) by1 <= bbox_max_y;
+		for (k = 0; k < 6; k = k + 1) begin
+			if (we_id[64 + k]) bx1_re[k] <= bbox_max_x;
+		end
+		if (we_id[70])  bx0_b0 <= bbox_min_x[0];
+		if (we_id[71])  bx0_b1 <= bbox_min_x[0];
+		if (we_id[72])  by0_b0 <= bbox_min_y[0];
+		if (we_id[109]) by0_b1 <= bbox_min_y[0];
+		if (st_init0[8])  bx0_0_rep[5:0]   <= {6{bx0[0]}};
+		if (st_init0[9])  by0_0_rep[5:0]   <= {6{by0[0]}};
+		if (st_init0[10]) begin
+			bx0_0_rep[11:6]  <= {6{bx0_b0}};
+			bx0_0_rep[17:12] <= {6{bx0_b1}};
+		end
+		if (st_init0[11]) begin
+			by0_0_rep[11:6]  <= {6{by0_b0}};
+			by0_0_rep[17:12] <= {6{by0_b1}};
+		end
+
+		for (k = 0; k < 3; k = k + 1) begin
+			if (we_tx_re_0[k]) begin
+				r_tx_next_re[2*k][7:0]     <= tx_next_re[7:0];
+				r_tx_next_re[2*k + 1][7:0] <= tx_next_re[7:0];
+			end
+			if (we_tx_re_1[k]) begin
+				r_tx_next_re[2*k][15:8]     <= tx_next_re[15:8];
+				r_tx_next_re[2*k + 1][15:8] <= tx_next_re[15:8];
+			end
+		end
+
+		if (we_walk_txy[0]) r_tx_next[7:0]  <= tx_next[7:0];
+		if (we_walk_txy[1]) r_tx_next[15:8] <= tx_next[15:8];
+		if (we_walk_txy[2]) r_ty_next[7:0]  <= ty_next[7:0];
+		if (we_walk_txy[3]) r_ty_next[15:8] <= ty_next[15:8];
+	end
 `endif
 
+`ifdef SYNTH_KINTEX7
 	reg [2:0] next_st;
 	always @(*) begin
 		next_st = st;
 		case (st)
 		S_IDLE: begin
 			if (tri_valid) begin
-				if (bbox_max_x > bbox_min_x && bbox_max_y > bbox_min_y)
+				if (lt16_u(bbox_min_x, bbox_max_x) && lt16_u(bbox_min_y, bbox_max_y))
 					next_st = S_INIT;
 				else
 					next_st = S_IDLE;
@@ -1073,33 +1370,140 @@ module atg_rx_coarse (
 		default: next_st = S_IDLE;
 		endcase
 	end
+`elsif SYNTH_KINTEX_ULTRASCALE
+	reg [2:0] next_st;
+	always @(*) begin
+		next_st = st;
+		case (st)
+		S_IDLE: begin
+			if (tri_valid) begin
+				if (lt16_u(bbox_min_x, bbox_max_x) && lt16_u(bbox_min_y, bbox_max_y))
+					next_st = S_INIT;
+				else
+					next_st = S_IDLE;
+			end
+		end
+		S_INIT:  next_st = S_INIT2;
+		S_INIT2: next_st = S_WALK;
+		S_WALK: next_st = S_EVAL;
+		S_EVAL: next_st = S_STEP;
+		S_STEP: begin
+			if (r_tile_outside) begin
+				if (r_last_tile) next_st = S_IDLE;
+				else next_st = S_WALK;
+			end else begin
+				next_st = S_WAIT;
+			end
+		end
+		S_WAIT: begin
+			if (tile_ready) begin
+				if (r_last_tile) next_st = S_IDLE;
+				else next_st = S_WALK;
+			end
+		end
+		default: next_st = S_IDLE;
+		endcase
+	end
+`endif
 
 	always @(posedge clk or posedge coarse_rst_sync) begin
 		if (coarse_rst_sync) begin
-			st <= S_IDLE;
 `ifdef SYNTH_KINTEX7
+			st <= S_IDLE;
 			st_c0 <= S_IDLE;
 			st_c1 <= S_IDLE;
 			st_c2 <= S_IDLE;
 			st_c3 <= S_IDLE;
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st <= S_IDLE;
 			st_c0 <= S_IDLE;
 			st_c1 <= S_IDLE;
 			st_c2 <= S_IDLE;
 			st_c3 <= S_IDLE;
+`else
+			st_idle <= 16'hFFFF;
+			st_busy_b <= 10'd0;
+			st_init0 <= 12'd0; st_init1 <= 18'd0;
+			st_init <= 12'd0; st_init2 <= 4'd0; st_walk <= 6'd0; st_eval <= 21'd0; st_step <= 24'd0; st_wait <= 4'd0; st_wadv <= 12'd0;
+			st_eval_bx <= 2'd0; st_step_tv <= 6'd0; st_wait_tv <= 3'd0; st_step_txy <= 4'd0; st_wait_txy <= 3'd0;
+			we_tx_re_0 <= 3'd0; we_tx_re_1 <= 3'd0;
+			we_init2_dmax <= 9'd0; we_init2_dmin <= 9'd0; we_init2_er <= 24'd0; we_init2_ec <= 24'd0;
+			we_walk_emax <= 10'd0; we_walk_emin <= 9'd0; we_walk_ec <= 9'd0; we_walk_er <= 9'd0;
+			we_walk_lm <= 6'd0; we_walk_txy <= 4'd0;
 `endif
 		end else begin
-			st <= next_st;
 `ifdef SYNTH_KINTEX7
+			st <= next_st;
 			st_c0 <= next_st;
 			st_c1 <= next_st;
 			st_c2 <= next_st;
 			st_c3 <= next_st;
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st <= next_st;
 			st_c0 <= next_st;
 			st_c1 <= next_st;
 			st_c2 <= next_st;
 			st_c3 <= next_st;
+`else
+			for (k = 0; k < 16; k = k + 1) begin
+				st_idle[k] <= (st_idle[k] && !(tri_valid && f_bx_ok_w)) ||
+				              (st_step[k % 12] && r_tile_outside_fsm_a[k % 5] && r_last_tile_fsm_a[k % 5]) ||
+				              (st_wadv[k % 12] && r_last_tile_fsm_b[k % 12]);
+			end
+			for (k = 0; k < 10; k = k + 1) begin
+				st_busy_b[k] <= st_init0[2 + k] ||
+				                (st_busy_b[k] && !(st_step[12 + k] && r_tile_outside_fsm_b[k % 4] && r_last_tile_fsm_b[6 + (k % 6)]) &&
+				                                 !(st_wadv[k] && r_last_tile_fsm_b[6 + (k % 6)]));
+			end
+			for (k = 0; k < 12; k = k + 1) begin
+				st_init0[k] <= st_idle[k] && tri_valid && f_bx_ok_w;
+				st_init[k]  <= st_init1[k];
+			end
+			for (k = 0; k < 18; k = k + 1)
+				st_init1[k] <= st_init0[k % 12];
+			for (k = 0; k < 4; k = k + 1)
+				st_init2[k] <= st_init[k];
+			for (k = 0; k < 6; k = k + 1)
+				st_walk[k] <= st_init2[k % 4] ||
+				              (st_step[k] && r_tile_outside_fsm_a[k % 5] && !r_last_tile_fsm_a[k % 5]) ||
+				              (st_wadv[k] && !r_last_tile_fsm_b[k]);
+			for (k = 0; k < 21; k = k + 1)
+				st_eval[k] <= st_walk[k % 6];
+			for (k = 0; k < 24; k = k + 1)
+				st_step[k] <= st_eval[k % 12];
+			for (k = 0; k < 12; k = k + 1)
+				st_wadv[k] <= st_wait[k / 6] && tile_ready;
+			st_wait[0]  <= (st_step[0] && !r_tile_outside_fsm_a[0]) || (st_wait[0] && !tile_ready);
+			st_wait[1]  <= (st_step[1] && !r_tile_outside_fsm_a[1]) || (st_wait[1] && !tile_ready);
+			st_wait[2]  <= (st_step[2] && !r_tile_outside_fsm_a[2]) || (st_wait[2] && !tile_ready);
+			st_wait[3]  <= (st_step[3] && !r_tile_outside_fsm_a[3]) || (st_wait[3] && !tile_ready);
+			st_eval_bx  <= {2{st_walk[4]}};
+			st_step_tv  <= {6{st_eval[0]}};
+			st_wait_tv  <= 3'd0;
+			st_step_txy <= {4{st_eval[1]}};
+			st_wait_txy <= 3'd0;
+
+			for (k = 0; k < 9; k = k + 1) begin
+				we_init2_dmax[k] <= st_init[k % 2];
+				we_init2_dmin[k] <= st_init[2 + (k % 2)];
+				we_walk_emax[k]  <= st_init2[0] || (st_step[0] && r_tile_outside_fsm_a[0] && !r_last_tile_fsm_a[0]) || (st_wadv[6] && !r_last_tile_fsm_b[6]);
+				we_walk_emin[k]  <= st_init2[1] || (st_step[1] && r_tile_outside_fsm_a[1] && !r_last_tile_fsm_a[1]) || (st_wadv[7] && !r_last_tile_fsm_b[7]);
+				we_walk_ec[k]    <= st_init2[2] || (st_step[2] && r_tile_outside_fsm_a[2] && !r_last_tile_fsm_a[2]) || (st_wadv[8] && !r_last_tile_fsm_b[8]);
+				we_walk_er[k]    <= st_init2[3] || (st_step[3] && r_tile_outside_fsm_a[3] && !r_last_tile_fsm_a[3]) || (st_wadv[9] && !r_last_tile_fsm_b[9]);
+			end
+			we_walk_emax[9] <= st_init2[0] || (st_step[0] && r_tile_outside_fsm_a[0] && !r_last_tile_fsm_a[0]) || (st_wadv[6] && !r_last_tile_fsm_b[6]);
+			for (k = 0; k < 24; k = k + 1) begin
+				we_init2_er[k] <= st_init[4 + (k / 12)];
+				we_init2_ec[k] <= st_init[6 + (k / 12)];
+			end
+			for (k = 0; k < 3; k = k + 1) begin
+				we_tx_re_0[k] <= st_init2[0] || (st_step[4] && r_tile_outside_fsm_a[4] && !r_last_tile_fsm_a[4]) || (st_wadv[3] && !r_last_tile_fsm_b[10]);
+				we_tx_re_1[k] <= st_init2[1] || (st_step[5] && r_tile_outside_fsm_a[4] && !r_last_tile_fsm_a[4]) || (st_wadv[4] && !r_last_tile_fsm_b[11]);
+			end
+			for (k = 0; k < 4; k = k + 1)
+				we_walk_txy[k] <= st_init2[2] || (st_step[6] && r_tile_outside_fsm_a[4] && !r_last_tile_fsm_a[4]) || (st_wadv[5] && !r_last_tile_fsm_b[10]);
+			for (k = 0; k < 6; k = k + 1)
+				we_walk_lm[k]  <= st_init2[3] || (st_step[7] && r_tile_outside_fsm_a[4] && !r_last_tile_fsm_a[4]) || (st_wadv[10] && !r_last_tile_fsm_b[11]);
 `endif
 		end
 	end
@@ -1107,12 +1511,27 @@ module atg_rx_coarse (
 	always @(posedge clk or posedge coarse_rst_sync) begin
 		if (coarse_rst_sync) begin
 			tile_valid <= 1'b0;
+`ifdef SYNTH_ASIC
+			tile_valid_b <= 24'd0;
+			tile_last_b  <= 5'd0;
+`endif
 			tile_last <= 1'b0;
 			tile_trivial <= 1'b0;
 			r_row_end <= 1'b0;
 			r_tile_outside <= 1'b0;
 			r_is_trivial <= 1'b0;
 			r_last_tile <= 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			r_tx_lt_bx0 <= 1'b0; r_ty_lt_by0 <= 1'b0;
+			r_row_end_tx_l <= 1'b0; r_row_end_tx_h <= 1'b0; r_row_end_tx_rl <= 1'b0; r_row_end_tx_rh <= 1'b0; r_row_end_ty <= 1'b0;
+			r_row_end_er_sl <= 24'd0; r_row_end_ec_sl <= 24'd0; r_row_end_mx_sl <= 24'd0; r_row_end_mx_hi <= 24'd0;
+			r_tile_outside_fsm_a <= 5'd0; r_tile_outside_fsm_b <= 4'd0; r_tile_outside_tv <= 1'b0; r_tile_outside_tv_b <= 1'b0; r_tile_outside_tv_c <= 1'b0; r_tile_outside_txy <= 1'b0;
+			r_tile_outside_e <= 12'd0;
+			r_last_tile_fsm_a <= 5'd0; r_last_tile_fsm_b <= 12'd0; r_last_tile_tl <= 1'b0; r_last_tile_txy <= 1'b0;
+			r_last_tile_e <= 12'd0;
+`endif
 		end else begin
 `ifdef SYNTH_KINTEX7
 			if (st_c0 == S_IDLE) begin
@@ -1201,134 +1620,144 @@ module atg_rx_coarse (
 				end
 			end
 `else
-			case (st)
-			S_IDLE: begin
+			if (st_idle[14]) begin
 				tile_valid <= 1'b0;
-				tile_last <= 1'b0;
-				if (tri_valid) begin
-					bx0 <= bbox_min_x;
-					by0 <= bbox_min_y;
-					bx1 <= bbox_max_x;
-					by1 <= bbox_max_y;
-					r_init_e_sub[0] <= (bbox_min_x[0] && bbox_min_y[0]) ? init_ab8_comb[0] : (bbox_min_x[0] ? e0_a8 : (bbox_min_y[0] ? e0_b8 : 48'd0));
-					r_init_e_sub[1] <= (bbox_min_x[0] && bbox_min_y[0]) ? init_ab8_comb[1] : (bbox_min_x[0] ? e1_a8 : (bbox_min_y[0] ? e1_b8 : 48'd0));
-					r_init_e_sub[2] <= (bbox_min_x[0] && bbox_min_y[0]) ? init_ab8_comb[2] : (bbox_min_x[0] ? e2_a8 : (bbox_min_y[0] ? e2_b8 : 48'd0));
-					/* Align tile origin to bounding box origin */
-					tile_x <= {bbox_min_x[15:1], 1'b0};
-					tile_y <= {bbox_min_y[15:1], 1'b0};
-					a8[0] <= e0_a8; b8[0] <= e0_b8; er[0] <= e0_er; ec[0] <= e0_er;
-					a8[1] <= e1_a8; b8[1] <= e1_b8; er[1] <= e1_er; ec[1] <= e1_er;
-					a8[2] <= e2_a8; b8[2] <= e2_b8; er[2] <= e2_er; ec[2] <= e2_er;
-					a8_neg_rep[0] <= {12{e0_a8[47]}}; b8_neg_rep[0] <= {12{e0_b8[47]}};
-					a8_neg_rep[1] <= {12{e1_a8[47]}}; b8_neg_rep[1] <= {12{e1_b8[47]}};
-					a8_neg_rep[2] <= {12{e2_a8[47]}}; b8_neg_rep[2] <= {12{e2_b8[47]}};
-					ab8[0] <= init_ab8_comb[0];
-					ab8[1] <= init_ab8_comb[1];
-					ab8[2] <= init_ab8_comb[2];
-					lm[0] <= lowm0;
-					lm[1] <= lowm1;
-					lm[2] <= lowm2;
-				end
-			end
-
-			S_INIT: begin
-				for (k = 0; k < 3; k = k + 1) begin
-					r_dx_p[k] <= dx_p[k];
-					r_dx_m[k] <= dx_m[k];
-					r_dy_p[k] <= dy_p[k];
-					r_dy_m[k] <= dy_m[k];
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
-					r_init_er_lo[k]  <= init_lo_d[k];
-					r_init_bo16[k]   <= init_lo_bo[k];
-					r_init_m0[k]     <= init_m0_w[k];
-					r_init_m1[k]     <= init_m1_w[k];
-					r_init_mbo0[k]   <= init_mbo0_w[k];
-					r_init_mbo1[k]   <= init_mbo1_w[k];
-					r_init_h0[k]     <= init_h0_w[k];
-					r_init_h1[k]     <= init_h1_w[k];
-`endif
-				end
-				lm[0] <= lowm0;
-				lm[1] <= lowm1;
-				lm[2] <= lowm2;
-			end
-
-			S_INIT2: begin
-				for (k = 0; k < 3; k = k + 1) begin
-					d_max[k] <= init_dmax[k];
-					d_min[k] <= init_dmin[k];
-					er[k]    <= init_er[k];
-					ec[k]    <= init_er[k];
-				end
-			end
-
-			S_WALK: begin
-				for (k = 0; k < 3; k = k + 1) begin
-					r_emax[k]    <= e_max[k];
-					r_emin[k]    <= e_min[k];
-					r_ec_next[k] <= ec_next[k];
-					r_er_next[k] <= er_next[k];
-					lm[k]        <= (k == 0) ? lowm0 : (k == 1) ? lowm1 : lowm2;
-				end
-				r_tx_next <= tx_next;
-				r_ty_next <= ty_next;
-			end
-
-			S_EVAL: begin
-				r_tile_outside <= tile_outside;
-				r_is_trivial <= is_trivial;
-				r_last_tile <= last_tile;
-				r_row_end <= row_end;
-			end
-
-			S_STEP: begin
-				if (r_tile_outside) begin
-					if (!r_last_tile) begin
-						if (r_row_end) begin
-							tile_x <= {bx0[15:1], 1'b0};
-							tile_y <= r_ty_next;
-							for (k = 0; k < 3; k = k + 1) begin
-								er[k] <= r_er_next[k];
-								ec[k] <= r_er_next[k];
-							end
-						end else begin
-							tile_x <= r_tx_next;
-							for (k = 0; k < 3; k = k + 1)
-								ec[k] <= r_ec_next[k];
-						end
-					end
-				end else begin
-					tile_valid <= 1'b1;
+				tile_last  <= 1'b0;
+			end else if (st_step_tv[0]) begin
+				if (!r_tile_outside_tv) begin
+					tile_valid   <= 1'b1;
 					tile_trivial <= r_is_trivial;
-					tile_last <= r_last_tile;
+					tile_last    <= r_last_tile_tl;
 				end
-			end
-
-			S_WAIT: begin
+			end else if (st_wait[0]) begin
 				if (tile_ready) begin
 					tile_valid <= 1'b0;
-					if (r_last_tile) begin
+					if (r_last_tile_tl)
 						tile_last <= 1'b0;
-					end else begin
-						if (r_row_end) begin
-							tile_x <= {bx0[15:1], 1'b0};
-							tile_y <= r_ty_next;
-							for (k = 0; k < 3; k = k + 1) begin
-								er[k] <= r_er_next[k];
-								ec[k] <= r_er_next[k];
-							end
-						end else begin
-							tile_x <= r_tx_next;
-							for (k = 0; k < 3; k = k + 1)
-								ec[k] <= r_ec_next[k];
-						end
-					end
 				end
 			end
-			default: begin end
-			endcase
+`ifdef SYNTH_ASIC
+			if (st_idle[13]) begin
+				tile_valid_b[7:0] <= 8'd0;
+			end else if (st_step_tv[1] && !r_tile_outside_tv) begin
+				tile_valid_b[7:0] <= 8'hFF;
+			end else if (st_wait[1] && tile_ready) begin
+				tile_valid_b[7:0] <= 8'd0;
+			end
+			if (st_idle[14]) begin
+				tile_valid_b[15:8] <= 8'd0;
+			end else if (st_step_tv[2] && !r_tile_outside_tv_b) begin
+				tile_valid_b[15:8] <= 8'hFF;
+			end else if (st_wait[2] && tile_ready) begin
+				tile_valid_b[15:8] <= 8'd0;
+			end
+			if (st_idle[15]) begin
+				tile_valid_b[18:16] <= 3'd0;
+				tile_last_b[2:0]    <= 3'd0;
+			end else if (st_step_tv[3] && !r_tile_outside_tv_b) begin
+				tile_valid_b[18:16] <= 3'b111;
+				tile_last_b[2:0]    <= {3{r_last_tile_tl}};
+			end else if (st_wait[3] && tile_ready) begin
+				tile_valid_b[18:16] <= 3'd0;
+				if (r_last_tile_tl)
+					tile_last_b[2:0] <= 3'd0;
+			end
+			if (st_idle[12]) begin
+				tile_valid_b[23:19] <= 5'd0;
+			end else if (st_step_tv[5] && !r_tile_outside_tv_c) begin
+				tile_valid_b[23:19] <= 5'h1F;
+			end else if (st_wait[2] && tile_ready) begin
+				tile_valid_b[23:19] <= 5'd0;
+			end
+			if (st_idle[15]) begin
+				tile_last_b[4:3] <= 2'd0;
+			end else if (st_step_tv[5] && !r_tile_outside_tv_c) begin
+				tile_last_b[4:3] <= {2{r_last_tile_tl}};
+			end else if (st_wait[0] && tile_ready && r_last_tile_tl) begin
+				tile_last_b[4:3] <= 2'd0;
+			end
+`endif
+
+			if (we_id[79]) tile_x[7:0]     <= {bbox_min_x[7:1], 1'b0};
+			if (we_id[80]) tile_x[15:8]    <= bbox_min_x[15:8];
+			if (we_id[81]) tile_x_re[7:0]  <= {bbox_min_x[7:1], 1'b0};
+			if (we_id[82]) tile_x_re[15:8] <= bbox_min_x[15:8];
+			if (we_id[83]) tile_y[7:0]     <= {bbox_min_y[7:1], 1'b0};
+			if (we_id[84]) tile_y[15:8]    <= bbox_min_y[15:8];
+			if (st_eval_bx[0]) begin
+				r_tx_lt_bx0 <= tx_lt_bx0;
+				r_ty_lt_by0 <= ty_lt_by0;
+			end
+			if (st_eval[2]) begin
+				r_tile_outside_txy <= tile_outside;
+				r_last_tile_txy    <= last_tile;
+				r_row_end_tx_l     <= row_end;
+				r_row_end_tx_h     <= row_end;
+				r_row_end_tx_rl    <= row_end;
+				r_row_end_tx_rh    <= row_end;
+				r_row_end_ty       <= row_end;
+			end
+			if (st_eval[3]) begin
+				r_tile_outside       <= tile_outside_b;
+				r_tile_outside_fsm_a <= {5{tile_outside_b}};
+				r_tile_outside_tv    <= tile_outside_b;
+				r_tile_outside_tv_b  <= tile_outside_b;
+				r_tile_outside_tv_c  <= tile_outside_b;
+				r_is_trivial         <= is_trivial;
+			end
+			if (st_eval[4]) begin
+				r_tile_outside_fsm_b   <= {4{tile_outside_b}};
+				r_last_tile_fsm_b[5:0] <= {6{last_tile_a}};
+			end
+			if (st_eval[5])
+				r_last_tile_fsm_b[11:6] <= {6{last_tile_a}};
+			if (st_eval[6])
+				r_tile_outside_e        <= {12{tile_outside}};
+			if (st_eval[7])
+				r_last_tile_e           <= {12{last_tile_b}};
+			if (st_eval[13])
+				r_row_end               <= row_end;
+			if (st_eval[12]) begin
+				r_last_tile       <= last_tile;
+				r_last_tile_fsm_a <= {5{last_tile}};
+			end
+			if (st_eval[20])
+				r_last_tile_tl    <= last_tile;
+			for (k = 0; k < 4; k = k + 1) begin
+				if (st_eval[8 + k]) begin
+					r_row_end_er_sl[6*k +: 6] <= {row_end_re[5], row_end_re[4], row_end_re[3], row_end_re[2], row_end_re[1], row_end_re[0]};
+					r_row_end_ec_sl[6*k +: 6] <= {row_end_re[5], row_end_re[4], row_end_re[3], row_end_re[2], row_end_re[1], row_end_re[0]};
+				end
+				if (st_eval[16 + k]) begin
+					r_row_end_mx_sl[6*k +: 6] <= {row_end_re[5], row_end_re[4], row_end_re[3], row_end_re[2], row_end_re[1], row_end_re[0]};
+					r_row_end_mx_hi[6*k +: 6] <= {row_end_re[5], row_end_re[4], row_end_re[3], row_end_re[2], row_end_re[1], row_end_re[0]};
+				end
+			end
+
+			if ((st_step_txy[0] && r_tile_outside_txy && !r_last_tile_txy) ||
+			    (st_wadv[10] && !r_last_tile_txy))
+				tile_x[7:0] <= r_row_end_tx_l ? {bx0[7:1], 1'b0} : r_tx_next[7:0];
+			if ((st_step_txy[1] && r_tile_outside_txy && !r_last_tile_txy) ||
+			    (st_wadv[11] && !r_last_tile_txy))
+				tile_x[11:8] <= r_row_end_tx_h ? bx0[11:8] : r_tx_next[11:8];
+			if ((st_step_txy[3] && r_tile_outside_txy && !r_last_tile_txy) ||
+			    (st_wadv[1] && !r_last_tile_txy))
+				tile_x[15:12] <= r_row_end_tx_h ? bx0[15:12] : r_tx_next[15:12];
+			if ((st_step_txy[2] && r_tile_outside_txy && !r_last_tile_txy) ||
+			    (st_wadv[3] && !r_last_tile_txy))
+				tile_x_re[7:0] <= r_row_end_tx_rl ? {bx0[7:1], 1'b0} : r_tx_next_re[0][7:0];
+			if ((st_step_txy[2] && r_tile_outside_txy && !r_last_tile_txy) ||
+			    (st_wadv[4] && !r_last_tile_txy))
+				tile_x_re[15:8] <= r_row_end_tx_rh ? bx0[15:8] : r_tx_next_re[0][15:8];
+			if ((st_step_tv[1] && r_tile_outside_txy && !r_last_tile_txy && r_row_end_ty) ||
+			    (st_wadv[8] && !r_last_tile_txy && r_row_end_ty))
+				tile_y[7:0] <= r_ty_next[7:0];
+			if ((st_step_tv[2] && r_tile_outside_txy && !r_last_tile_txy && r_row_end_ty) ||
+			    (st_wadv[9] && !r_last_tile_txy && r_row_end_ty))
+				tile_y[11:8] <= r_ty_next[11:8];
+			if ((st_step_tv[3] && r_tile_outside_txy && !r_last_tile_txy && r_row_end_ty) ||
+			    (st_wadv[2] && !r_last_tile_txy && r_row_end_ty))
+				tile_y[15:12] <= r_ty_next[15:12];
 `endif
 		end
 	end

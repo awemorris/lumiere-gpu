@@ -382,53 +382,42 @@ module atg_cp_caps #(
 	/* Format query port */
 	assign fmt_val = calc_fmt_word(fmt_idx);
 
-	/* Parameter-constant ROM for format dwords (indexed by r_idx[7:0], valid 32..188) */
-	(* rom_style = "distributed" *) reg [31:0] caps_fmt_rom [0:255];
+	/* Unified parameter-constant ROM for all dwords (0..18, 32..188, zero elsewhere). */
+	(* rom_style = "distributed" *) reg [31:0] caps_rom [0:511];
 	integer ci;
 	initial begin
-		for (ci = 0; ci < 256; ci = ci + 1)
-			caps_fmt_rom[ci] = 32'd0;
+		for (ci = 0; ci < 512; ci = ci + 1)
+			caps_rom[ci] = 32'd0;
+		caps_rom[0]  = 32'h50414347;	/* BLOCK_ID ("GCAP") */
+		caps_rom[1]  = {16'd192, 16'd1};	/* BLOCK_INFO: 192 dwords, version 1 */
+		caps_rom[2]  = calc_device_caps;
+		caps_rom[3]  = calc_ext_cap_feature;
+		caps_rom[4]  = calc_ext_cap_fmt0;
+		caps_rom[5]  = {8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
+		caps_rom[6]  = NATIVE_ISA_ID;
+		caps_rom[7]  = GCLK_HZ;
+		caps_rom[8]  = VENDOR_ID;
+		caps_rom[9]  = DEVICE_ID;
+		caps_rom[10] = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
+		caps_rom[11] = DEVICE_VERSION;
+		caps_rom[12] = calc_mem_cache_cfg;
+		caps_rom[13] = calc_prot_caps;
+		caps_rom[14] = PERF_SRC;
+		caps_rom[15] = {28'd0, MRT_COUNT[3:0]};
+		caps_rom[16] = 32'd32;	/* FMT_FIRST */
+		caps_rom[17] = 32'd157;	/* FMT_COUNT */
+		caps_rom[18] = calc_extcap_present;
 		for (ci = 0; ci < 32; ci = ci + 1) begin
-			caps_fmt_rom[{3'd1, ci[4:0]}] = calc_fmt_word({3'd0, ci[4:0]});
-			caps_fmt_rom[{3'd2, ci[4:0]}] = calc_fmt_word({3'd1, ci[4:0]});
-			caps_fmt_rom[{3'd3, ci[4:0]}] = calc_fmt_word({3'd2, ci[4:0]});
-			caps_fmt_rom[{3'd4, ci[4:0]}] = calc_fmt_word({3'd3, ci[4:0]});
-			caps_fmt_rom[{3'd5, ci[4:0]}] = calc_fmt_word({3'd4, ci[4:0]});
+			caps_rom[{4'd1, ci[4:0]}] = calc_fmt_word({3'd0, ci[4:0]});
+			caps_rom[{4'd2, ci[4:0]}] = calc_fmt_word({3'd1, ci[4:0]});
+			caps_rom[{4'd3, ci[4:0]}] = calc_fmt_word({3'd2, ci[4:0]});
+			caps_rom[{4'd4, ci[4:0]}] = calc_fmt_word({3'd3, ci[4:0]});
+			caps_rom[{4'd5, ci[4:0]}] = calc_fmt_word({3'd4, ci[4:0]});
 		end
 	end
 
-	wire [31:0] fmt_rom_word = caps_fmt_rom[r_idx[7:0]];
-
-	/* Block dwords multiplexer */
 	always @(*) begin
-		if (r_idx[8]) begin
-			r_data = 32'd0;
-		end else if (r_idx[7:5] == 3'd0) begin
-			case (r_idx[4:0])
-			5'd0:  r_data = 32'h50414347;	/* BLOCK_ID ("GCAP") */
-			5'd1:  r_data = {16'd192, 16'd1};	/* BLOCK_INFO: 192 dwords, version 1 */
-			5'd2:  r_data = calc_device_caps;
-			5'd3:  r_data = calc_ext_cap_feature;
-			5'd4:  r_data = calc_ext_cap_fmt0;
-			5'd5:  r_data = {8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
-			5'd6:  r_data = NATIVE_ISA_ID;
-			5'd7:  r_data = GCLK_HZ;
-			5'd8:  r_data = VENDOR_ID;
-			5'd9:  r_data = DEVICE_ID;
-			5'd10: r_data = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
-			5'd11: r_data = DEVICE_VERSION;
-			5'd12: r_data = calc_mem_cache_cfg;
-			5'd13: r_data = calc_prot_caps;
-			5'd14: r_data = PERF_SRC;
-			5'd15: r_data = {28'd0, MRT_COUNT[3:0]};
-			5'd16: r_data = 32'd32;	/* FMT_FIRST */
-			5'd17: r_data = 32'd157;	/* FMT_COUNT */
-			5'd18: r_data = calc_extcap_present;
-			default: r_data = 32'd0;	/* dw 19..31 reserved */
-			endcase
-		end else begin
-			r_data = fmt_rom_word;	/* dw 32..188 populated, 189..255 zero */
-		end
+		r_data = caps_rom[r_idx];
 	end
 
 	wire unused_ok = &{1'b0, clk, rst_n};

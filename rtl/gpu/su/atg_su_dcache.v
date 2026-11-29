@@ -76,12 +76,35 @@ module atg_su_dcache #(
 	localparam LA_HI = LA_W - LA_LO;
 	localparam LB_HALF = LB / 2;
 	localparam N_SL = LB / 16;
+	localparam N_BSL = LB / 8;
+	localparam N_NSL = LB / 4;
+	localparam HB = LB_HALF / 8;
 	localparam V_SL = (NL >= 8) ? (NL / 8) : 1;
 	localparam V_SW = NL / V_SL;
 	localparam N_TEQ = (TW + 2) / 3;
 
 	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_dc0, en_post_dc1, en_post_dc2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			en_post_dc0 <= 16'd0;
+			en_post_dc1 <= 16'd0;
+			en_post_dc2 <= 16'd0;
+		end else begin
+			en_post_dc0 <= 16'hFFFF;
+			en_post_dc1 <= 16'hFFFF;
+			en_post_dc2 <= 16'hFFFF;
+		end
+	end
 	(* max_fanout = 12 *) reg [2:0] st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_idle_ctl, st_mreq_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_resp_ctl, st_hwait_ctl, st_mwait_ctl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] st_mreq_cap;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BSL-1:0] st_idle_bs, st_mwait_bs;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BSL-1:0] q_write_bs;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] q_write_h;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [V_SL-1:0] st_mwait_v, q_write_v, q_drop_v;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_NSL-1:0] r_hit_n;
 	wire [NL-1:0] valid;
 	reg [TW0-1:0] tags_0 [0:NL-1];
 	reg [TW1-1:0] tags_1 [0:NL-1];
@@ -198,17 +221,16 @@ module atg_su_dcache #(
 			assign q_teq_g[gteq] = (q_tag_rd[TB +: TW_C] == q_tag_in[TB +: TW_C]);
 		end
 	endgenerate
-	wire [1:0] val_u_pair = {
-		valid[{1'b1, u_idx_v1[IW-2:0]}],
-		valid[{1'b0, u_idx_v0[IW-2:0]}]
-	};
-	wire val_u = val_u_pair[u_idx_v0[IW-1]];
+	wire [V_SL-1:0] val_u_g, val_q_g;
+	wire val_u = (V_SL > 1) ? val_u_g[u_req_line[IW-1:3]] : val_u_g[0];
+	wire val_q = (V_SL > 1) ? val_q_g[q_idx_r0_r[IW-1:3]] : val_q_g[0];
 	(* keep = "true" *) wire u_hit_lo = val_u && (&u_teq_g[N_TEQ/2-1:0]);
 	(* keep = "true" *) wire u_hit_hi = &u_teq_g[N_TEQ-1:N_TEQ/2];
 	wire u_hit = u_hit_lo && u_hit_hi;
-	(* keep = "true" *) wire q_hit_lo = valid[q_idx_v] && (&q_teq_g[N_TEQ/2-1:0]);
+	(* keep = "true" *) wire q_hit_lo = val_q && (&q_teq_g[N_TEQ/2-1:0]);
 	(* keep = "true" *) wire q_hit_hi = &q_teq_g[N_TEQ-1:N_TEQ/2];
 	wire q_hit = q_hit_lo && q_hit_hi;
+	wire unused_uv_pair = &{1'b0, u_idx_v0, u_idx_v1, q_idx_v};
 	wire u_req_valid_ctl;
 	wire u_req_valid_sl0;
 	wire u_req_valid_sl1;
@@ -236,7 +258,6 @@ module atg_su_dcache #(
 	reg [LB_HALF-1:0] d_q_lo, d_q_hi;
 	(* dont_touch = "true" *) reg [LB-1:0] d_q_pipe;
 	(* max_fanout = 12 *) reg r_hit;	/* the response is d_q_pipe (a read hit) */
-	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0] r_hit_s;
 	always @(posedge clk) begin
 		if (take_d_lo)
 			d_q_lo <= data_lo[u_req_line[IW-1:0]];
@@ -282,48 +303,57 @@ module atg_su_dcache #(
 	genvar gsl, gvs, gvi;
 	generate
 		for (gsl = 0; gsl < N_SL; gsl = gsl + 1) begin : g_dc_sl
-			(* shreg_extract = "no" *) reg [15:0] q_wdata_sl, r_rdata_sl, dc_wdata_r_sl;
+			(* shreg_extract = "no" *) reg [7:0] q_wdata_lo, q_wdata_hi, r_rdata_lo, r_rdata_hi, dc_wdata_r_lo, dc_wdata_r_hi;
 			(* shreg_extract = "no" *) reg [1:0] q_be_sl;
-			(* keep = "true", max_fanout = 12 *) wire take_sl = (st == IDLE) && ((gsl < 8) ? u_req_valid_sl0 : u_req_valid_sl1);
-			(* keep = "true", max_fanout = 12 *) wire rsp_sl = (st == MWAIT) && ((gsl < (N_SL / 2)) ? mrspv_sl0 : mrspv_sl1);
-			(* keep = "true", max_fanout = 12 *) wire r_hit_sl = r_hit_s[gsl];
-			(* keep = "true", max_fanout = 12 *) wire q_wr_sl = q_write;
+			wire take_lo  = st_idle_bs[gsl*2];
+			wire take_hi  = st_idle_bs[gsl*2 + 1];
+			wire mwait_lo = st_mwait_bs[gsl*2];
+			wire mwait_hi = st_mwait_bs[gsl*2 + 1];
+			wire q_wr_lo  = q_write_bs[gsl*2];
+			wire q_wr_hi  = q_write_bs[gsl*2 + 1];
 			always @(posedge clk) begin
-				if (take_sl) begin
-					q_wdata_sl <= u_req_wdata[gsl*16 +: 16];
-					q_be_sl    <= u_req_be[gsl*2 +: 2];
+				if (take_lo) begin
+					q_wdata_lo <= u_req_wdata[gsl*16 +: 8];
+					q_be_sl[0] <= u_req_be[gsl*2];
 				end
-				if (rsp_sl) begin
-					r_rdata_sl    <= m_rsp_rdata[gsl*16 +: 16];
-					dc_wdata_r_sl <= q_wr_sl ? merged[gsl*16 +: 16] : m_rsp_rdata[gsl*16 +: 16];
+				if (take_hi) begin
+					q_wdata_hi <= u_req_wdata[gsl*16 + 8 +: 8];
+					q_be_sl[1] <= u_req_be[gsl*2 + 1];
+				end
+				if (mwait_lo) begin
+					r_rdata_lo    <= m_rsp_rdata[gsl*16 +: 8];
+					dc_wdata_r_lo <= q_wr_lo ? merged[gsl*16 +: 8] : m_rsp_rdata[gsl*16 +: 8];
+				end
+				if (mwait_hi) begin
+					r_rdata_hi    <= m_rsp_rdata[gsl*16 + 8 +: 8];
+					dc_wdata_r_hi <= q_wr_hi ? merged[gsl*16 + 8 +: 8] : m_rsp_rdata[gsl*16 + 8 +: 8];
 				end
 			end
-			assign q_wdata[gsl*16 +: 16] = q_wdata_sl;
-			assign q_be[gsl*2 +: 2]      = q_be_sl;
-			assign r_rdata[gsl*16 +: 16] = r_rdata_sl;
-			assign dc_wdata_r[gsl*16 +: 16] = dc_wdata_r_sl;
-			assign merged[gsl*16 +: 8] = q_be_sl[0] ? q_wdata_sl[7:0] : q_old[gsl*16 +: 8];
-			assign merged[gsl*16 + 8 +: 8] = q_be_sl[1] ? q_wdata_sl[15:8] : q_old[gsl*16 + 8 +: 8];
-			assign dc_wdata_in[gsl*16 +: 16] = dc_wdata_r_sl;
-			assign u_rsp_rdata[gsl*16 +: 16] = r_hit_sl ? d_q_pipe[gsl*16 +: 16] : r_rdata_sl;
+			assign q_wdata[gsl*16 +: 16]     = {q_wdata_hi, q_wdata_lo};
+			assign q_be[gsl*2 +: 2]          = q_be_sl;
+			assign r_rdata[gsl*16 +: 16]     = {r_rdata_hi, r_rdata_lo};
+			assign dc_wdata_r[gsl*16 +: 16]  = {dc_wdata_r_hi, dc_wdata_r_lo};
+			assign merged[gsl*16 +: 8]       = q_be_sl[0] ? q_wdata_lo : q_old[gsl*16 +: 8];
+			assign merged[gsl*16 + 8 +: 8]   = q_be_sl[1] ? q_wdata_hi : q_old[gsl*16 + 8 +: 8];
+			assign dc_wdata_in[gsl*16 +: 16] = {dc_wdata_r_hi, dc_wdata_r_lo};
+			assign u_rsp_rdata[gsl*16 + 0 +: 4]  = r_hit_n[gsl*4 + 0] ? d_q_pipe[gsl*16 + 0 +: 4]  : r_rdata_lo[3:0];
+			assign u_rsp_rdata[gsl*16 + 4 +: 4]  = r_hit_n[gsl*4 + 1] ? d_q_pipe[gsl*16 + 4 +: 4]  : r_rdata_lo[7:4];
+			assign u_rsp_rdata[gsl*16 + 8 +: 4]  = r_hit_n[gsl*4 + 2] ? d_q_pipe[gsl*16 + 8 +: 4]  : r_rdata_hi[3:0];
+			assign u_rsp_rdata[gsl*16 + 12 +: 4] = r_hit_n[gsl*4 + 3] ? d_q_pipe[gsl*16 + 12 +: 4] : r_rdata_hi[7:4];
 		end
 		for (gvs = 0; gvs < V_SL; gvs = gvs + 1) begin : g_val_sl
-			wire [IW-1:0] q_idx_v_sl;
-`ifdef SYNTH_KINTEX7
-			genvar gqvb;
-			for (gqvb = 0; gqvb < IW; gqvb = gqvb + 1) begin : g_qv_sl
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qvs (.I0(q_idx_v_wr[gqvb]), .O(q_idx_v_sl[gqvb]));
+			wire [2:0] u_idx_g = u_req_line[2:0] & {3{en_post_dc0[gvs % 16]}};
+			assign val_u_g[gvs] = valid[gvs*V_SW + u_idx_g];
+			reg [IW-1:0] q_idx_v_sl_r;
+			always @(posedge clk or posedge rst_p) begin
+				if (rst_p)
+					q_idx_v_sl_r <= {IW{1'b0}};
+				else if (st_mreq_cap[8 + (gvs / 2)])
+					q_idx_v_sl_r <= (gvs < 4) ? q_idx_r0_r : q_idx_r1_r;
 			end
-`elsif SYNTH_KINTEX_ULTRASCALE
-			genvar gqvb;
-			for (gqvb = 0; gqvb < IW; gqvb = gqvb + 1) begin : g_qv_sl
-				assign q_idx_v_sl[gqvb] = q_idx_v_wr[gqvb];
-			end
-`else
-			assign q_idx_v_sl = q_idx_v_wr;
-`endif
-			wire [35:0] q_idx_pad = {{(36-IW){1'b0}}, q_idx_v_sl};
-			(* keep = "true", max_fanout = 12 *) wire v_set_sl = (st == MWAIT) && ((gvs < (V_SL / 2)) ? mrspv_v0 : mrspv_v1) && !m_rsp_error && !q_drop && !q_write &&
+			assign val_q_g[gvs] = valid[gvs*V_SW + q_idx_v_sl_r[2:0]];
+			wire [35:0] q_idx_pad = {{(36-IW){1'b0}}, q_idx_v_sl_r};
+			(* keep = "true", max_fanout = 12 *) wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
 				(q_idx_pad[35:3] == gvs);
 			wire inv_v_sl;
 `ifdef SYNTH_KINTEX7
@@ -331,7 +361,7 @@ module atg_su_dcache #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign inv_v_sl = (gvs < (V_SL / 2)) ? inv_v0 : inv_v1;
 `else
-			assign inv_v_sl = inv;
+			assign inv_v_sl = inv && en_post_dc1[gvs % 16];
 `endif
 			for (gvi = 0; gvi < V_SW; gvi = gvi + 1) begin : g_val_bit
 				reg valid_bit;
@@ -349,24 +379,30 @@ module atg_su_dcache #(
 	endgenerate
 
 	(* keep = "true", dont_touch = "true" *) reg wr_tag_pend_0, wr_tag_pend_1, wr_tag_pend_2, wr_tag_pend_3;
-	(* keep = "true", dont_touch = "true" *) reg wr_data_pend_lo, wr_data_pend_hi;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [HB-1:0] wr_data_pend_lo_b, wr_data_pend_hi_b;
 	wire wr_tag_next  = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && !q_write;
 	wire wr_data_next = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && (!q_write || q_hit);
+	wire wr_data_next_l0 = wr_data_next && en_post_dc0[8];
+	wire wr_data_next_l1 = wr_data_next && en_post_dc0[9];
+	wire wr_data_next_h0 = wr_data_next && en_post_dc0[10];
+	wire wr_data_next_h1 = wr_data_next && en_post_dc0[11];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			wr_tag_pend_0   <= 1'b0;
-			wr_tag_pend_1   <= 1'b0;
-			wr_tag_pend_2   <= 1'b0;
-			wr_tag_pend_3   <= 1'b0;
-			wr_data_pend_lo <= 1'b0;
-			wr_data_pend_hi <= 1'b0;
+			wr_tag_pend_0     <= 1'b0;
+			wr_tag_pend_1     <= 1'b0;
+			wr_tag_pend_2     <= 1'b0;
+			wr_tag_pend_3     <= 1'b0;
+			wr_data_pend_lo_b <= {HB{1'b0}};
+			wr_data_pend_hi_b <= {HB{1'b0}};
 		end else begin
-			wr_tag_pend_0   <= wr_tag_next;
-			wr_tag_pend_1   <= wr_tag_next;
-			wr_tag_pend_2   <= wr_tag_next;
-			wr_tag_pend_3   <= wr_tag_next;
-			wr_data_pend_lo <= wr_data_next;
-			wr_data_pend_hi <= wr_data_next;
+			wr_tag_pend_0     <= wr_tag_next;
+			wr_tag_pend_1     <= wr_tag_next;
+			wr_tag_pend_2     <= wr_tag_next;
+			wr_tag_pend_3     <= wr_tag_next;
+			wr_data_pend_lo_b[HB/2-1:0]  <= {(HB/2){wr_data_next_l0}};
+			wr_data_pend_lo_b[HB-1:HB/2] <= {(HB - HB/2){wr_data_next_l1}};
+			wr_data_pend_hi_b[HB/2-1:0]  <= {(HB/2){wr_data_next_h0}};
+			wr_data_pend_hi_b[HB-1:HB/2] <= {(HB - HB/2){wr_data_next_h1}};
 		end
 	end
 	always @(posedge clk) begin
@@ -378,11 +414,18 @@ module atg_su_dcache #(
 			tags_2[q_idx_w2_r] <= q_line[IW + TW0 + TW1 +: TW2];
 		if (wr_tag_pend_3)
 			tags_3[q_idx_w3_r] <= q_line[IW + TW0 + TW1 + TW2 +: TW3];
-		if (wr_data_pend_lo)
-			data_lo[q_idx_d_lo] <= dc_wdata_in[LB_HALF-1:0];
-		if (wr_data_pend_hi)
-			data_hi[q_idx_d_hi] <= dc_wdata_in[LB-1:LB_HALF];
 	end
+	genvar gdh;
+	generate
+		for (gdh = 0; gdh < HB; gdh = gdh + 1) begin : g_dc_wr_b
+			always @(posedge clk) begin
+				if (wr_data_pend_lo_b[gdh])
+					data_lo[q_idx_d_lo][gdh*8 +: 8] <= dc_wdata_in[gdh*8 +: 8];
+				if (wr_data_pend_hi_b[gdh])
+					data_hi[q_idx_d_hi][gdh*8 +: 8] <= dc_wdata_in[LB_HALF + gdh*8 +: 8];
+			end
+		end
+	endgenerate
 
 	wire dc_idle_ce_0, dc_idle_ce_1, dc_idle_ce_2, dc_idle_ce_3, dc_idle_ce_4, dc_idle_ce_5;
 `ifdef SYNTH_KINTEX7
@@ -393,29 +436,74 @@ module atg_su_dcache #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce4 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_4));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce5 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_5));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign dc_idle_ce_0 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_1 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_2 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_3 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_4 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_5 = (st == IDLE) && u_req_valid_ctl;
+	assign dc_idle_ce_0 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[9];
+	assign dc_idle_ce_1 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[10];
+	assign dc_idle_ce_2 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[11];
+	assign dc_idle_ce_3 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[12];
+	assign dc_idle_ce_4 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[7];
+	assign dc_idle_ce_5 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[8];
 `else
-	assign dc_idle_ce_0 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_1 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_2 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_3 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_4 = (st == IDLE) && u_req_valid_ctl;
-	assign dc_idle_ce_5 = (st == IDLE) && u_req_valid_ctl;
+	assign dc_idle_ce_0 = (st == IDLE) && en_post_dc1[9];
+	assign dc_idle_ce_1 = (st == IDLE) && en_post_dc1[10];
+	assign dc_idle_ce_2 = (st == IDLE) && en_post_dc1[11];
+	assign dc_idle_ce_3 = (st == IDLE) && en_post_dc1[12];
+	assign dc_idle_ce_4 = (st == IDLE) && en_post_dc1[7];
+	assign dc_idle_ce_5 = (st == IDLE) && en_post_dc1[8];
 `endif
 
+	wire take_ctl = (st == IDLE) && u_req_valid_ctl;
+	wire take_a   = take_ctl && en_post_dc0[12];
+	wire take_b   = take_ctl && en_post_dc0[13];
+	wire [3:0] take_s = {
+		take_a && en_post_dc2[3],
+		take_a && en_post_dc2[2],
+		take_a && en_post_dc2[1],
+		take_a && en_post_dc2[0]
+	};
+	(* keep = "true" *) wire [3:0] take_bs = {
+		take_b && en_post_dc2[7],
+		take_b && en_post_dc2[6],
+		take_b && en_post_dc2[5],
+		take_b && en_post_dc2[4]
+	};
+	wire mreq_go = (st == MREQ) && m_req_ready;
+	wire mrsp_go = (st == MWAIT) && mrspv_ctl;
+	(* keep = "true" *) wire [3:0] mreq_go_bs = {
+		mreq_go && en_post_dc2[11],
+		mreq_go && en_post_dc2[10],
+		mreq_go && en_post_dc2[9],
+		mreq_go && en_post_dc2[8]
+	};
+	(* keep = "true" *) wire [3:0] mrsp_go_bs = {
+		mrsp_go && en_post_dc2[15],
+		mrsp_go && en_post_dc2[14],
+		mrsp_go && en_post_dc2[13],
+		mrsp_go && en_post_dc2[12]
+	};
+	wire take_hit_1 = !u_req_write && u_hit && en_post_dc1[13];
+	wire take_hit_2 = !u_req_write && u_hit && en_post_dc1[14];
+	integer krh, kbs;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			st <= IDLE;
+			st_idle_ctl  <= 5'h1F;
+			st_resp_ctl  <= 8'd0;
+			st_mreq_ctl  <= 5'd0;
+			st_mreq_cap  <= 12'd0;
+			st_mwait_ctl <= 8'd0;
+			st_hwait_ctl <= 8'd0;
+			st_idle_bs  <= {N_BSL{1'b1}};
+			st_mwait_bs <= {N_BSL{1'b0}};
+			q_write_bs  <= {N_BSL{1'b0}};
+			q_write_h   <= 4'd0;
+			st_mwait_v  <= {V_SL{1'b0}};
+			q_write_v   <= {V_SL{1'b0}};
+			q_drop_v    <= {V_SL{1'b0}};
 			q_drop <= 1'b0;
 			r_write <= 1'b0;
 			r_error <= 1'b0;
 			r_hit <= 1'b0;
-			r_hit_s <= {N_SL{1'b0}};
+			r_hit_n <= {N_NSL{1'b0}};
 			q_line_lo <= {LA_LO{1'b0}};
 			q_line_hi <= {LA_HI{1'b0}};
 			q_write <= 1'b0;
@@ -435,35 +523,94 @@ module atg_su_dcache #(
 				q_line_lo <= u_req_line_reg[LA_LO-1:0];
 				q_write   <= u_req_write;
 			end
+			if (st_idle_ctl[4])
+				q_write_h <= {4{u_req_write}};
 			if (dc_idle_ce_1) begin
 				q_line_hi <= u_req_line_reg[LA_W-1:LA_LO];
 			end
 			if (dc_idle_ce_2) begin
 				q_tag <= u_req_tag;
-				q_idx_d_lo  <= u_req_line_reg[IW-1:0];
-				q_idx_d_hi  <= u_req_line_reg[IW-1:0];
 			end
 			if (dc_idle_ce_3) begin
 				q_idx_r0_r <= u_req_line_reg[IW-1:0];
 				q_idx_r1_r <= u_req_line_reg[IW-1:0];
-				q_idx_r2_r <= u_req_line_reg[IW-1:0];
 			end
-			if (dc_idle_ce_4) begin
-				q_idx_r3_r <= u_req_line_reg[IW-1:0];
-				q_idx_w0_r <= u_req_line_reg[IW-1:0];
-				q_idx_w1_r <= u_req_line_reg[IW-1:0];
+			if (st_mreq_cap[4]) begin
+				q_idx_r2_r <= q_idx_r0_r;
+				q_idx_r3_r <= q_idx_r1_r;
 			end
-			if (dc_idle_ce_5) begin
-				q_idx_w2_r <= u_req_line_reg[IW-1:0];
-				q_idx_w3_r <= u_req_line_reg[IW-1:0];
+			if (st_mreq_cap[5]) begin
+				q_idx_w0_r <= q_idx_r0_r;
+				q_idx_w1_r <= q_idx_r1_r;
 			end
+			if (st_mreq_cap[6]) begin
+				q_idx_w2_r <= q_idx_r0_r;
+				q_idx_w3_r <= q_idx_r1_r;
+			end
+			if (st_mreq_cap[7]) begin
+				q_idx_d_lo <= q_idx_r0_r;
+				q_idx_d_hi <= q_idx_r1_r;
+			end
+			if (st_mreq_cap[3])
+				q_write_v <= {V_SL{q_write_h[0]}};
+			for (kbs = 0; kbs < N_BSL; kbs = kbs + 1) begin
+				if (st_mreq_cap[kbs / ((N_BSL + 3) / 4)])
+					q_write_bs[kbs] <= q_write_h[kbs / ((N_BSL + 3) / 4)];
+				if (take_bs[kbs / ((N_BSL + 3) / 4)])
+					st_idle_bs[kbs] <= 1'b0;
+				else if (st_resp_ctl[kbs / ((N_BSL + 3) / 4)])
+					st_idle_bs[kbs] <= 1'b1;
+				if (mreq_go_bs[kbs / ((N_BSL + 3) / 4)])
+					st_mwait_bs[kbs] <= 1'b1;
+				else if (mrsp_go_bs[kbs / ((N_BSL + 3) / 4)])
+					st_mwait_bs[kbs] <= 1'b0;
+			end
+			for (krh = 0; krh < N_NSL; krh = krh + 1) begin
+				if (st_hwait_ctl[krh / ((N_NSL + 4) / 5)])
+					r_hit_n[krh] <= 1'b1;
+				else if (st_mwait_ctl[krh / ((N_NSL + 7) / 8)])
+					r_hit_n[krh] <= 1'b0;
+			end
+			if (take_s[0]) begin
+				q_drop   <= 1'b0;
+				q_drop_v <= {V_SL{1'b0}};
+			end else if (inv_ctl) begin
+				q_drop   <= 1'b1;
+				q_drop_v <= {V_SL{1'b1}};
+			end
+			if (take_s[1]) begin
+				st_idle_ctl <= 5'd0;
+			end else if (st_resp_ctl[0]) begin
+				st_idle_ctl <= 5'h1F;
+			end
+			if (take_s[1]) begin
+				st_hwait_ctl <= {8{take_hit_1}};
+			end else if (st_hwait_ctl[4]) begin
+				st_hwait_ctl <= 8'd0;
+			end
+			if (st_hwait_ctl[5] || (st_mwait_ctl[7] && mrspv_ctl)) begin
+				st_resp_ctl <= 8'hFF;
+			end else if (st_resp_ctl[1]) begin
+				st_resp_ctl <= 8'd0;
+			end
+			if (take_s[3])
+				st_mreq_ctl <= {5{!take_hit_2}};
+			else if (st_mreq_ctl[4] && m_req_ready)
+				st_mreq_ctl <= 5'd0;
+			if (st_mreq_ctl[0]) begin
+				st_mreq_cap <= 12'hFFF;
+				if (m_req_ready)
+					st_mwait_ctl <= 8'hFF;
+			end else begin
+				st_mreq_cap <= 12'd0;
+			end
+			if (!take_s[1] && !st_hwait_ctl[6] && st_mwait_ctl[7] && mrspv_ctl)
+				st_mwait_ctl <= 8'd0;
 			case (st)
-			IDLE: if (take) begin
-				q_drop <= 1'b0;
+			IDLE: if (take_s[2]) begin
 				r_write <= u_req_write;
 				r_error <= 1'b0;
 				r_hit <= !u_req_write && u_hit;
-				r_hit_s <= {N_SL{!u_req_write && u_hit}};
 				if (!u_req_write && u_hit)
 					st <= HIT_WAIT;
 				else
@@ -471,17 +618,18 @@ module atg_su_dcache #(
 			end
 			HIT_WAIT:
 				st <= RESP;
-			MREQ: if (m_req_ready)
+			MREQ: if (m_req_ready) begin
 				st <= MWAIT;
+				st_mwait_v <= {V_SL{1'b1}};
+			end
 			MWAIT: if (mrspv_ctl) begin
 				r_error <= m_rsp_error;
 				st <= RESP;
+				st_mwait_v <= {V_SL{1'b0}};
 			end
-			default: st <= IDLE;
+			default:
+				st <= IDLE;
 			endcase
-			if (inv_ctl) begin
-				q_drop <= 1'b1;
-			end
 		end
 	end
 

@@ -32,25 +32,46 @@ module atg_su_scrub #(
 
 	(* dont_touch = "true" *) reg on_int;
 	reg a_last_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] en_post_sc;
 	(* dont_touch = "true" *) wire rst_p = !rst_n;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			en_post_sc <= 4'd0;
+		else
+			en_post_sc <= 4'hF;
+	end
+	wire start_on  = start && en_post_sc[0];
+	wire start_ctl = start && en_post_sc[1];
+	wire start_alo = start && en_post_sc[2];
+	wire start_ahi = start && en_post_sc[3];
+	localparam integer A_LO = (AW > 4) ? (AW / 2) : AW;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			on <= 1'b0;
 			on_int <= 1'b0;
 			a <= {AW{1'b0}};
 			a_last_r <= (DEPTH <= 1);
-		end else if (start) begin
-			on <= 1'b1;
-			on_int <= 1'b1;
-			a <= {AW{1'b0}};
-			a_last_r <= (DEPTH <= 1);
-		end else if (on_int) begin
-			if (a_last_r) begin
+		end else begin
+			if (start_on) begin
+				on <= 1'b1;
+				on_int <= 1'b1;
+			end else if (on_int && a_last_r) begin
 				on <= 1'b0;
 				on_int <= 1'b0;
-			end else begin
-				a <= a_next;
+			end
+			if (start_ctl)
+				a_last_r <= (DEPTH <= 1);
+			else if (on_int && !a_last_r)
 				a_last_r <= ({{(32-AW){1'b0}}, a} == DEPTH - 2);
+			if (start_alo)
+				a[A_LO-1:0] <= {A_LO{1'b0}};
+			else if (on_int && !a_last_r)
+				a[A_LO-1:0] <= a_next[A_LO-1:0];
+			if (AW > A_LO) begin
+				if (start_ahi)
+					a[AW-1:A_LO] <= {(AW-A_LO){1'b0}};
+				else if (on_int && !a_last_r)
+					a[AW-1:A_LO] <= a_next[AW-1:A_LO];
 			end
 		end
 	end

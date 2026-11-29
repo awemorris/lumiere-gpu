@@ -126,6 +126,209 @@ module am_fp_mul #(
 
 			wire unused_clk = &{1'b0, clk, v1_w};
 		end else begin : g_lat4
+`ifdef SYNTH_ASIC
+			/* ASIC 13-FO4 LAT=4: 3-stage CSA/CPA am_mul(LAT=3) in parallel with speculative e+0/1/2 + 0-adder Stage 4 */
+			reg r_v1, r_sp1, r_s1;
+			reg [31:0] r_spv1;
+			reg [9:0] r_e1;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					r_v1 <= 1'b0;
+				else
+					r_v1 <= i_valid;
+			end
+
+			always @(posedge clk) begin
+				r_sp1  <= sp1_w;
+				r_spv1 <= spv1_w;
+				r_s1   <= s1_w;
+				r_e1   <= e1_w;
+			end
+
+			wire [47:0] p_mul;
+			am_mul #(.AW(24), .BW(24), .LAT(3)) u_p3 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p_mul));
+
+			wire [9:0] e2_p1_w, e2_p2_w;
+			wire [1:0] e2_co_unused;
+			am_add #(.W(10)) u_e2_p1 (.a(r_e1), .b(10'd1), .ci(1'b0), .s(e2_p1_w), .co(e2_co_unused[0]));
+			am_add #(.W(10)) u_e2_p2 (.a(r_e1), .b(10'd2), .ci(1'b0), .s(e2_p2_w), .co(e2_co_unused[1]));
+
+			reg r_v2, r_sp2, r_s2;
+			reg [31:0] r_spv2;
+			reg [9:0] r_e2_0, r_e2_1, r_e2_2;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					r_v2 <= 1'b0;
+				else
+					r_v2 <= r_v1;
+			end
+
+			always @(posedge clk) begin
+				r_sp2  <= r_sp1;
+				r_spv2 <= r_spv1;
+				r_s2   <= r_s1;
+				r_e2_0 <= r_e1;
+				r_e2_1 <= e2_p1_w;
+				r_e2_2 <= e2_p2_w;
+			end
+
+			wire ge255_0_w = !r_e2_0[9] && (r_e2_0[8] || (&r_e2_0[7:0]));
+			wire ge255_1_w = !r_e2_1[9] && (r_e2_1[8] || (&r_e2_1[7:0]));
+			wire ge255_2_w = !r_e2_2[9] && (r_e2_2[8] || (&r_e2_2[7:0]));
+			wire le0_0_w   =  r_e2_0[9] || !(|r_e2_0[8:0]);
+			wire le0_1_w   =  r_e2_1[9] || !(|r_e2_1[8:0]);
+			wire le0_2_w   =  r_e2_2[9] || !(|r_e2_2[8:0]);
+			wire nrm0_w    = !r_sp2 && !ge255_0_w && !le0_0_w;
+			wire nrm1_w    = !r_sp2 && !ge255_1_w && !le0_1_w;
+			wire nrm2_w    = !r_sp2 && !ge255_2_w && !le0_2_w;
+
+			reg r_v3;
+			(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] r_sp3_v, r_sp3_c;
+			(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_s3_v;
+			(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] r_nrm3_0, r_nrm3_1, r_nrm3_2;
+			reg [31:0] r_spv3;
+			reg [7:0] r_e3_0, r_e3_1, r_e3_2;
+			reg r_ge255_0, r_ge255_1, r_ge255_2;
+			reg r_le0_0,   r_le0_1,   r_le0_2;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					r_v3 <= 1'b0;
+				else
+					r_v3 <= r_v2;
+			end
+
+			always @(posedge clk) begin
+				r_sp3_v   <= {6{r_sp2}};
+				r_sp3_c   <= {6{r_sp2}};
+				r_nrm3_0  <= {3{nrm0_w}};
+				r_nrm3_1  <= {3{nrm1_w}};
+				r_nrm3_2  <= {3{nrm2_w}};
+				r_spv3    <= r_spv2;
+				r_s3_v    <= {4{r_s2}};
+				r_e3_0    <= r_e2_0[7:0];
+				r_e3_1    <= r_e2_1[7:0];
+				r_e3_2    <= r_e2_2[7:0];
+				r_ge255_0 <= ge255_0_w;
+				r_ge255_1 <= ge255_1_w;
+				r_ge255_2 <= ge255_2_w;
+				r_le0_0   <= le0_0_w;
+				r_le0_1   <= le0_1_w;
+				r_le0_2   <= le0_2_w;
+			end
+
+			/* Stage 4: parallel prefix RNE increment for both p47=0 and p47=1 (<= 11 cmos3) */
+			wire st_lo4 = |p_mul[21:0];
+			wire up4_0  = p_mul[22] && (st_lo4 || p_mul[23]);
+			wire up4_1  = p_mul[23] && (p_mul[22] || st_lo4 || p_mul[24]);
+
+			wire [22:0] mp0 = p_mul[45:23];
+			wire [22:0] mp1 = p_mul[46:24];
+			wire [5:0]  g4_0, g4_1;
+			wire [6:0]  p4_0, p4_1;
+			wire [22:0] msk4_0, msk4_1;
+			assign p4_0[0] = 1'b1;
+			assign p4_1[0] = 1'b1;
+			genvar gi_m4;
+			for (gi_m4 = 0; gi_m4 < 5; gi_m4 = gi_m4 + 1) begin : g_m4_inc
+				assign g4_0[gi_m4] = &mp0[gi_m4*4 +: 4];
+				assign p4_0[gi_m4 + 1] = &g4_0[gi_m4:0];
+				assign msk4_0[gi_m4*4 + 0] = p4_0[gi_m4];
+				assign msk4_0[gi_m4*4 + 1] = p4_0[gi_m4] & mp0[gi_m4*4 + 0];
+				assign msk4_0[gi_m4*4 + 2] = p4_0[gi_m4] & (&mp0[gi_m4*4 + 1 : gi_m4*4 + 0]);
+				assign msk4_0[gi_m4*4 + 3] = p4_0[gi_m4] & (&mp0[gi_m4*4 + 2 : gi_m4*4 + 0]);
+
+				assign g4_1[gi_m4] = &mp1[gi_m4*4 +: 4];
+				assign p4_1[gi_m4 + 1] = &g4_1[gi_m4:0];
+				assign msk4_1[gi_m4*4 + 0] = p4_1[gi_m4];
+				assign msk4_1[gi_m4*4 + 1] = p4_1[gi_m4] & mp1[gi_m4*4 + 0];
+				assign msk4_1[gi_m4*4 + 2] = p4_1[gi_m4] & (&mp1[gi_m4*4 + 1 : gi_m4*4 + 0]);
+				assign msk4_1[gi_m4*4 + 3] = p4_1[gi_m4] & (&mp1[gi_m4*4 + 2 : gi_m4*4 + 0]);
+			end
+			assign g4_0[5] = &mp0[22:20];
+			assign p4_0[6] = &g4_0[5:0];
+			assign msk4_0[20] = p4_0[5];
+			assign msk4_0[21] = p4_0[5] & mp0[20];
+			assign msk4_0[22] = p4_0[5] & (&mp0[21:20]);
+
+			assign g4_1[5] = &mp1[22:20];
+			assign p4_1[6] = &g4_1[5:0];
+			assign msk4_1[20] = p4_1[5];
+			assign msk4_1[21] = p4_1[5] & mp1[20];
+			assign msk4_1[22] = p4_1[5] & (&mp1[21:20]);
+
+			/* ovf4_eff = p_mul[47] ? (&p_mul[46:23]) : (&p_mul[45:22]) (~5 cmos3) */
+			wire ovf4_eff = (&p_mul[45:23]) && (p_mul[47] ? p_mul[46] : p_mul[22]);
+
+			wire [7:0] b3_0 = r_sp3_v[3] ? r_spv3[31:24] :
+				{r_s3_v[3], (r_ge255_0 ? 7'h7F : !r_le0_0 ? r_e3_0[7:1] : 7'd0)};
+			wire [7:0] b3_1 = r_sp3_v[4] ? r_spv3[31:24] :
+				{r_s3_v[1], (r_ge255_1 ? 7'h7F : !r_le0_1 ? r_e3_1[7:1] : 7'd0)};
+			wire [7:0] b3_2 = r_sp3_v[5] ? r_spv3[31:24] :
+				{r_s3_v[0], (r_ge255_2 ? 7'h7F : !r_le0_2 ? r_e3_2[7:1] : 7'd0)};
+			wire e0_0 = r_sp3_v[2] ? r_spv3[23] : (r_ge255_0 ? 1'b1 : !r_le0_0 ? r_e3_0[0] : 1'b0);
+			wire e0_1 = r_sp3_v[1] ? r_spv3[23] : (r_ge255_1 ? 1'b1 : !r_le0_1 ? r_e3_1[0] : 1'b0);
+			wire e0_2 = r_sp3_v[0] ? r_spv3[23] : (r_ge255_2 ? 1'b1 : !r_le0_2 ? r_e3_2[0] : 1'b0);
+
+			wire [7:0] b3_ov0 = p_mul[47] ? b3_1 : b3_0;
+			wire [7:0] b3_ov1 = p_mul[47] ? b3_2 : b3_1;
+			wire       e0_ov0 = p_mul[47] ? e0_1 : e0_0;
+			wire       e0_ov1 = p_mul[47] ? e0_2 : e0_1;
+
+			wire [2:0] nrm_ov0 = p_mul[47] ? r_nrm3_1 : r_nrm3_0;
+			wire [2:0] nrm_ov1 = p_mul[47] ? r_nrm3_2 : r_nrm3_1;
+			wire [2:0] nrm_b   = ovf4_eff ? nrm_ov1 : nrm_ov0;
+
+			wire [22:0] m_inc0_4 = mp0 ^ msk4_0;
+			wire [22:0] m_inc1_4 = mp1 ^ msk4_1;
+			wire [2:0]  up0_c = {3{up4_0}} & ~r_sp3_c[2:0];
+			wire [2:0]  up1_c = {3{up4_1}} & ~r_sp3_c[2:0];
+			wire [22:0] m_rnd0_4 = {
+				up0_c[2] ? m_inc0_4[22:16] : mp0[22:16],
+				up0_c[1] ? m_inc0_4[15:8]  : mp0[15:8],
+				up0_c[0] ? m_inc0_4[7:0]   : mp0[7:0]
+			};
+			wire [22:0] m_rnd1_4 = {
+				up1_c[2] ? m_inc1_4[22:16] : mp1[22:16],
+				up1_c[1] ? m_inc1_4[15:8]  : mp1[15:8],
+				up1_c[0] ? m_inc1_4[7:0]   : mp1[7:0]
+			};
+			wire [22:0] m_4   = p_mul[47] ? m_rnd1_4 : m_rnd0_4;
+			wire unused_sp_m  = r_s3_v[2] ^ p4_0[6] ^ p4_1[6];
+			wire [31:0] or4_w = {
+				(ovf4_eff ? b3_ov1 : b3_ov0),
+				(ovf4_eff ? e0_ov1 : e0_ov0),
+				(r_sp3_c[3] ? r_spv3[22:16] : nrm_b[2] ? m_4[22:16] : 7'd0),
+				(r_sp3_c[4] ? r_spv3[15:8]  : nrm_b[1] ? m_4[15:8]  : 8'd0),
+				(r_sp3_c[5] ? r_spv3[7:0]   : nrm_b[0] ? m_4[7:0]   : 8'd0)
+			};
+
+			reg r_ovalid;
+			reg [31:0] r_or;
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					r_ovalid <= 1'b0;
+				else
+					r_ovalid <= r_v3;
+			end
+
+			always @(posedge clk) begin
+				r_or <= or4_w;
+			end
+
+			assign o_valid = r_ovalid;
+			assign o_r     = r_or;
+
+			assign v1 = 1'b0; assign sp1 = 1'b0; assign spv1 = 32'd0; assign s1 = 1'b0; assign e1 = 10'd0;
+			assign ma1 = 24'd0; assign mb1 = 24'd0;
+			assign v2 = 1'b0; assign sp2 = 1'b0; assign spv2 = 32'd0; assign s2 = 1'b0; assign e2 = 10'd0; assign p2 = 48'd0;
+			assign v3 = 1'b0; assign sp3 = 1'b0; assign spv3 = 32'd0; assign s3 = 1'b0; assign g3 = 1'b0; assign st3 = 1'b0;
+			assign e3 = 10'd0; assign m3 = 24'd0;
+			wire unused_lat4_asic = &{1'b0, e2_co_unused, v1_w, o_valid_comb, o_r_comb, e2n, m3_w, g3_w, st3_w, e3_w, m, e};
+`else
 			reg r_v1;
 			reg r_sp1, r_s1;
 			reg [31:0] r_spv1;
@@ -235,6 +438,7 @@ module am_fp_mul #(
 			assign o_r = r_or;
 
 			wire unused_lat4 = &{1'b0, v1_w, o_valid_comb};
+`endif
 		end
 	endgenerate
 endmodule

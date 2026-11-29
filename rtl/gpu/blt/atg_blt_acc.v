@@ -56,6 +56,23 @@ module atg_blt_acc #(
 	assign go_ce0 = go;
 	assign go_ce1 = go;
 `else
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) wire [1:0] go_n_lvl0 = {~go, ~go};
+	(* keep = "true", dont_touch = "true" *) wire [9:0] go_b_n = {10{1'b0}} | {
+		~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1],
+		~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0]
+	};
+	assign go_my    = go_b_n[0];
+	assign go_idle  = go_b_n[1];
+	assign go_ms0   = go_b_n[2];
+	assign go_ms1   = go_b_n[3];
+	assign go_ms_ce = go_b_n[4];
+	assign go_hi    = go_b_n[5];
+	assign go_r0    = go_b_n[6];
+	assign go_r1    = go_b_n[7];
+	assign go_ce0   = go_b_n[8];
+	assign go_ce1   = go_b_n[9];
+`else
 	assign go_my = go;
 	assign go_idle = go;
 	assign go_ms0 = go;
@@ -66,6 +83,7 @@ module atg_blt_acc #(
 	assign go_r1 = go;
 	assign go_ce0 = go;
 	assign go_ce1 = go;
+`endif
 `endif
 
 	reg [15:0] my_lo;
@@ -82,6 +100,25 @@ module atg_blt_acc #(
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [WHI-1:0] r_hi;
 	assign r = {r_hi, r_lo};
 
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true" *) reg idle_my_r, idle_my0_r, idle_ms_r, idle_r0_r, idle_r1_r;
+	(* keep = "true", dont_touch = "true" *) reg [9:0] idle_mux_r;
+	(* keep = "true", dont_touch = "true" *) reg my0_r0, my0_r1, my0_r2, my0_r3;
+	(* keep = "true", dont_touch = "true" *) wire go_r00_w = ~go_n_lvl0[0];
+	(* keep = "true", dont_touch = "true" *) wire go_r01_w = ~go_n_lvl0[0];
+	(* keep = "true", dont_touch = "true" *) wire go_r10_w = ~go_n_lvl0[1];
+	(* keep = "true", dont_touch = "true" *) wire go_r11_w = ~go_n_lvl0[1];
+	wire step = !idle_q;
+	(* keep = "true" *) wire ce_my  = go_my || !idle_my_r;
+	(* keep = "true" *) wire ce_my0 = go_my || !idle_my0_r;
+	(* keep = "true" *) wire ce_ms0 = go_ms0 || !idle_my_r;
+	(* keep = "true" *) wire ce_ms1 = go_ms_ce || !idle_ms_r;
+	(* keep = "true" *) wire ce_hi  = go_hi || !idle_ms_r;
+	(* keep = "true" *) wire ce_r00 = go_ce0 || (!idle_r0_r && my0_r0) || add;
+	(* keep = "true" *) wire ce_r01 = go_ce0 || (!idle_r0_r && my0_r1) || add;
+	(* keep = "true" *) wire ce_r10 = go_ce1 || (!idle_r1_r && my0_r2) || add;
+	(* keep = "true" *) wire ce_r11 = go_ce1 || (!idle_r1_r && my0_r3) || add;
+`else
 	wire step = !idle_q;
 	(* keep = "true" *) wire ce_my = go_my || step;
 	(* keep = "true" *) wire ce_ms0 = go_ms0 || step;
@@ -89,6 +126,7 @@ module atg_blt_acc #(
 	(* keep = "true" *) wire ce_hi = go_hi || step;
 	(* keep = "true" *) wire ce_r0 = go_ce0 || (step && my_lo[0]) || add;
 	(* keep = "true" *) wire ce_r1 = go_ce1 || (step && my_lo[0]) || add;
+`endif
 	wire idle_lo, idle_hi;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ilo (.I0(idle_q), .O(idle_lo));
@@ -104,7 +142,23 @@ module atg_blt_acc #(
 	/* One adder for both sums (a step of the multiply, or the final add: never in one cycle). */
 	wire [W-1:0] sum;
 	wire sum_co_unused;
+`ifdef SYNTH_ASIC
+	wire [W-1:0] b_mux = {
+		idle_mux_r[9]  ? d[W-1:28]  : ms[W-1:28],
+		idle_mux_r[8]  ? d[27:24]   : ms[27:24],
+		idle_mux_r[7]  ? d[23:20]   : ms[23:20],
+		idle_mux_r[6]  ? d[19:16]   : ms[19:16],
+		idle_mux_r[5]  ? d[15:12]   : ms[15:12],
+		idle_mux_r[4]  ? d[11:10]   : ms[11:10],
+		idle_mux_r[3]  ? d[9:8]     : ms[9:8],
+		idle_mux_r[2]  ? d[7:6]     : ms[7:6],
+		idle_mux_r[1]  ? d[5:4]     : ms[5:4],
+		idle_mux_r[0]  ? d[3:0]     : ms[3:0]
+	};
+	wire unused_idle_lh = &{1'b0, idle_lo, idle_hi, go_r0, go_r1};
+`else
 	wire [W-1:0] b_mux = {idle_hi ? d[W-1:16] : ms[W-1:16], idle_lo ? d[15:0] : ms[15:0]};
+`endif
 
 	am_add #(.W(W)) a_sum (.a(r), .b(b_mux), .ci(1'b0), .s(sum), .co(sum_co_unused));
 
@@ -113,18 +167,55 @@ module atg_blt_acc #(
 			my_lo <= 16'd0;
 			my_hi <= 1'b0;
 			idle_q <= 1'b1;
+`ifdef SYNTH_ASIC
+			idle_my_r  <= 1'b1;
+			idle_my0_r <= 1'b1;
+			idle_ms_r  <= 1'b1;
+			idle_r0_r  <= 1'b1;
+			idle_r1_r  <= 1'b1;
+			idle_mux_r <= 10'h3FF;
+			my0_r0 <= 1'b0;
+			my0_r1 <= 1'b0;
+			my0_r2 <= 1'b0;
+			my0_r3 <= 1'b0;
+`endif
 		end else begin
 			if (ce_my) begin
 				my_lo[14:0] <= go_my ? y[14:0] : my_lo[15:1];
 				my_hi <= go_my ? y[16] : 1'b0;
 			end
+`ifdef SYNTH_ASIC
+			if (ce_my0) begin
+				my0_r0 <= go_my ? y[0] : my_lo[1];
+				my0_r1 <= go_my ? y[0] : my_lo[1];
+				my0_r2 <= go_my ? y[0] : my_lo[1];
+				my0_r3 <= go_my ? y[0] : my_lo[1];
+			end
+`endif
 			if (ce_ms0) begin
 				my_lo[15] <= go_ms0 ? y[15] : my_hi;
 			end
-			if (go_idle)
+			if (go_idle) begin
 				idle_q <= 1'b0;
-			else if (step)
+`ifdef SYNTH_ASIC
+				idle_my_r  <= 1'b0;
+				idle_my0_r <= 1'b0;
+				idle_ms_r  <= 1'b0;
+				idle_r0_r  <= 1'b0;
+				idle_r1_r  <= 1'b0;
+				idle_mux_r <= 10'd0;
+`endif
+			end else if (step) begin
 				idle_q <= !my_hi && (my_lo[15:1] == 15'd0);
+`ifdef SYNTH_ASIC
+				idle_my_r  <= !my_hi && (my_lo[15:1] == 15'd0);
+				idle_my0_r <= !my_hi && (my_lo[15:1] == 15'd0);
+				idle_ms_r  <= !my_hi && (my_lo[15:1] == 15'd0);
+				idle_r0_r  <= !my_hi && (my_lo[15:1] == 15'd0);
+				idle_r1_r  <= !my_hi && (my_lo[15:1] == 15'd0);
+				idle_mux_r <= {10{!my_hi && (my_lo[15:1] == 15'd0)}};
+`endif
+			end
 		end
 	end
 
@@ -137,20 +228,39 @@ module atg_blt_acc #(
 		end else begin
 			if (ce_ms1)
 				ms_lo[15:1] <= go_ms1 ? s[15:1] : ms_lo[14:0];
-			ms_lo[0] <= go_ms1 ? s[0] : (step ? 1'b0 : ms_lo[0]);
+`ifdef SYNTH_ASIC
+			ms_lo[0] <= go_ms1 ? s[0] : (!idle_ms_r ? 1'b0 : ms_lo[0]);
+`else
+			ms_lo[0] <= go_ms1 ? s[0] : (!idle_q ? 1'b0 : ms_lo[0]);
+`endif
 
 			if (ce_hi)
 				ms_hi <= go_hi ? s[W-1:16] : {ms_hi[WHI-2:0], ms_lo[15]};
 
+`ifdef SYNTH_ASIC
+			if (ce_r00)
+				r_lo[7:0]    <= go_r00_w ? b[7:0]    : sum[7:0];
+			if (ce_r01)
+				r_lo[15:8]   <= go_r01_w ? b[15:8]   : sum[15:8];
+			if (ce_r10)
+				r_hi[7:0]    <= go_r10_w ? b[23:16]  : sum[23:16];
+			if (ce_r11)
+				r_hi[WHI-1:8] <= go_r11_w ? b[W-1:24] : sum[W-1:24];
+`else
 			if (ce_r0)
 				r_lo <= go_r0 ? b[15:0] : sum[15:0];
 
 			if (ce_r1)
 				r_hi <= go_r1 ? b[W-1:16] : sum[W-1:16];
+`endif
 		end
 	end
 
+`ifdef SYNTH_ASIC
+	wire unused_ok = &{1'b0, sum_co_unused, unused_idle_lh};
+`else
 	wire unused_ok = &{1'b0, sum_co_unused};
+`endif
 endmodule
 
 `default_nettype wire

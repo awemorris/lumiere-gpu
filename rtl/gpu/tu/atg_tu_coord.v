@@ -41,8 +41,9 @@ module atg_tu_coord #(
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [9:0]  r0_k_a, r0_k_b0, r0_k_b1, r0_k_c, r0_k_d;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [9:0]  r0_nk_a, r0_nk_b, r0_nk_c;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] r0_f_l0, r0_f_l1, r0_f_r0, r0_f_r1, r0_f_s;
-	(* extract_reset = "no" *) reg [20:0] r0_qs_hi_p;
-	(* extract_reset = "no" *) reg r0_kl_lo, r0_kl_hi, r0_kr_lo, r0_kr_hi, r0_kr_st;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r0_k_hi_lo0, r0_k_hi_lo1, r0_k_hi_hi0, r0_k_hi_hi1;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r0_kl_r, r0_kr_r;
+	(* extract_reset = "no" *) reg r0_kr_st;
 	reg [1:0]  r0_mode;
 	/* Direct 8-bit exponent bounds (e in [126,150] for kl, [103,125] for kr) in parallel with u_k/u_nk */
 	wire [7:0] e_s0 = f[30:23];
@@ -50,19 +51,11 @@ module atg_tu_coord #(
 	             ((e_s0[7:3] == 5'b10010) && (e_s0[2:0] != 3'd7));
 	wire kr_s0 = (e_s0 == 8'd103) || (e_s0[7:3] == 5'b01101) || (e_s0[7:3] == 5'b01110) ||
 	             ((e_s0[7:3] == 5'b01111) && (e_s0[2:0] <= 3'd5));
-	/* Stage-0 k[4:3] decode from exponent e_s0[7,4:1] (5 inputs = 1 LUT each) to precompute qs_hi_p before Stage 1 */
+	/* Stage-0 k[4:3] decode from exponent e_s0[7,4:1] (5 inputs = 1 LUT each) */
 	wire k_hi_0_s0 = !e_s0[7] || (!e_s0[4] && !e_s0[3] && (!e_s0[2] || !e_s0[1]));
 	wire k_hi_1_s0 = e_s0[7] && !e_s0[4] && ((e_s0[3:1] == 3'b011) || (e_s0[3:2] == 2'b10) || (e_s0[3:1] == 3'b110));
 	wire k_hi_2_s0 = e_s0[7] && ((e_s0[4:1] == 4'b0111) || (e_s0[4:2] == 3'b100) || (e_s0[4:1] == 4'b1010));
-	(* keep = "true" *) wire [1:0] k_hi_s0_lo = {!k_hi_0_s0 && !k_hi_1_s0, k_hi_1_s0 || (!k_hi_0_s0 && !k_hi_2_s0)};
-	(* keep = "true" *) wire [1:0] k_hi_s0_hi = {!k_hi_0_s0 && !k_hi_1_s0, k_hi_1_s0 || (!k_hi_0_s0 && !k_hi_2_s0)};
-	wire [20:0] qs_hi_p_s0;
-	assign qs_hi_p_s0[10:0] = (k_hi_s0_lo == 2'd0) ? f[18:8] :
-	                          (k_hi_s0_lo == 2'd1) ? f[10:0] :
-	                          (k_hi_s0_lo == 2'd2) ? {f[2:0], 8'd0} : 11'd0;
-	assign qs_hi_p_s0[20:11] = (k_hi_s0_hi == 2'd0) ? {5'd0, 1'b1, f[22:19]} :
-	                           (k_hi_s0_hi == 2'd1) ? f[20:11] :
-	                           (k_hi_s0_hi == 2'd2) ? f[12:3] : {f[4:0], 5'd0};
+	wire [1:0] k_hi_w = {!k_hi_0_s0 && !k_hi_1_s0, k_hi_1_s0 || (!k_hi_0_s0 && !k_hi_2_s0)};
 	always @(posedge clk) begin
 		if (en) begin
 			r0_k_a  <= k_s0;
@@ -73,17 +66,18 @@ module atg_tu_coord #(
 			r0_nk_a <= nk_s0;
 			r0_nk_b <= nk_s0;
 			r0_nk_c <= nk_s0;
-			r0_kl_lo <= kl_s0;
-			r0_kl_hi <= kl_s0;
-			r0_kr_lo <= kr_s0;
-			r0_kr_hi <= kr_s0;
+			r0_kl_r  <= {4{kl_s0}};
+			r0_kr_r  <= {4{kr_s0}};
 			r0_kr_st <= kr_s0;
 			r0_f_l0 <= f;
 			r0_f_l1 <= f;
 			r0_f_r0 <= f;
 			r0_f_r1 <= f;
 			r0_f_s  <= f;
-			r0_qs_hi_p <= qs_hi_p_s0;
+			r0_k_hi_lo0 <= k_hi_w;
+			r0_k_hi_lo1 <= k_hi_w;
+			r0_k_hi_hi0 <= k_hi_w;
+			r0_k_hi_hi1 <= k_hi_w;
 		end
 	end
 	always @(posedge clk or negedge rst_n) begin
@@ -108,21 +102,8 @@ module atg_tu_coord #(
 	wire [31:0] f_s    = (LAT >= 2) ? r0_f_s  : f;
 	wire [1:0]  mode_s = (LAT >= 2) ? r0_mode : mode;
 
-	(* dont_touch = "true" *) wire kl_lo = (LAT >= 2) ? r0_kl_lo : kl_s0;
-	wire kl_lo0, kl_lo1;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_kl0 (.I0(kl_lo), .O(kl_lo0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_kl1 (.I0(kl_lo), .O(kl_lo1));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign kl_lo0 = kl_lo;
-	assign kl_lo1 = kl_lo;
-`else
-	assign kl_lo0 = kl_lo;
-	assign kl_lo1 = kl_lo;
-`endif
-	(* dont_touch = "true" *) wire kl_hi = (LAT >= 2) ? r0_kl_hi : kl_s0;
-	(* dont_touch = "true" *) wire kr_lo = (LAT >= 2) ? r0_kr_lo : kr_s0;
-	(* dont_touch = "true" *) wire kr_hi = (LAT >= 2) ? r0_kr_hi : kr_s0;
+	wire [3:0] kl_v = (LAT >= 2) ? r0_kl_r : {4{kl_s0}};
+	wire [3:0] kr_v = (LAT >= 2) ? r0_kr_r : {4{kr_s0}};
 	wire kr_st = (LAT >= 2) ? r0_kr_st : kr_s0;
 	wire [14:0] sh3_lo_15;
 	wire [14:0] qs_l_lo_15 = (k_a[4:3] == 2'd0) ? sh3_lo_15 :
@@ -131,7 +112,23 @@ module atg_tu_coord #(
 	wire [28:0] qs_r_lo, qs_r_hi;
 	am_shift #(.W(15), .SW(3)) u_qs_l_lo (.a(f_s_l0[14:0]), .amt(k_a[2:0]), .left(1'b1),
 		.arith(1'b0), .y(sh3_lo_15));
-	wire [20:0] qs_hi_p = (LAT >= 2) ? r0_qs_hi_p : qs_hi_p_s0;
+	wire [1:0] k_hi_s0_lo0 = (LAT >= 2) ? r0_k_hi_lo0 : k_hi_w;
+	wire [1:0] k_hi_s0_lo1 = (LAT >= 2) ? r0_k_hi_lo1 : k_hi_w;
+	wire [1:0] k_hi_s0_hi0 = (LAT >= 2) ? r0_k_hi_hi0 : k_hi_w;
+	wire [1:0] k_hi_s0_hi1 = (LAT >= 2) ? r0_k_hi_hi1 : k_hi_w;
+	wire [20:0] qs_hi_p;
+	assign qs_hi_p[5:0] = (k_hi_s0_lo0 == 2'd0) ? f_s_l1[13:8] :
+	                      (k_hi_s0_lo0 == 2'd1) ? f_s_l1[5:0]  :
+	                      (k_hi_s0_lo0 == 2'd2) ? 6'd0 : 6'd0;
+	assign qs_hi_p[10:6] = (k_hi_s0_lo1 == 2'd0) ? f_s_l1[18:14] :
+	                       (k_hi_s0_lo1 == 2'd1) ? f_s_l1[10:6] :
+	                       (k_hi_s0_lo1 == 2'd2) ? {f_s_l1[2:0], 2'd0} : 5'd0;
+	assign qs_hi_p[15:11] = (k_hi_s0_hi0 == 2'd0) ? {5'd0} :
+	                        (k_hi_s0_hi0 == 2'd1) ? f_s_l1[15:11] :
+	                        (k_hi_s0_hi0 == 2'd2) ? f_s_l1[7:3] : {f_s_l1[4:0]};
+	assign qs_hi_p[20:16] = (k_hi_s0_hi1 == 2'd0) ? {1'b1, f_s_l1[22:19]} :
+	                        (k_hi_s0_hi1 == 2'd1) ? f_s_l1[20:16] :
+	                        (k_hi_s0_hi1 == 2'd2) ? f_s_l1[12:8] : 5'd0;
 	am_shift #(.W(14), .SW(3)) u_qs_l_hi0 (.a(qs_hi_p[13:0]), .amt(k_b0[2:0]), .left(1'b1),
 		.arith(1'b0), .y(qs_l_hi0));
 	am_shift #(.W(14), .SW(3)) u_qs_l_hi1 (.a(qs_hi_p[20:7]), .amt(k_b1[2:0]), .left(1'b1),
@@ -141,7 +138,7 @@ module atg_tu_coord #(
 	am_shift #(.W(29), .SW(5)) u_qs_r_hi (.a({5'd0, 1'b1, f_s_r1[22:0]}), .amt(nk_b[4:0]), .left(1'b0),
 		.arith(1'b0), .y(qs_r_hi));
 	wire [28:0] qs_l = {qs_l_hi1[13:7], qs_l_hi0[13:7], qs_l_lo_15};
-	wire unused_qs_l = &{1'b0, f_s_l0[22:15], f_s_l1, qs_l_hi0[6:0], qs_l_hi1[6:0], k_hi[9:0], k_b0[9:3], k_b1[9:3]};
+	wire unused_qs_l = &{1'b0, f_s_l0[22:15], f_s_l1[31:23], qs_l_hi0[6:0], qs_l_hi1[6:0], k_hi[9:0], k_b0[9:3], k_b1[9:3]};
 	wire [28:0] qs_r = {5'd0, qs_r_hi[23:12], qs_r_lo[11:0]};
 	/* Nibble-parallel sticky computation replacing 23-step sequential OR loop */
 	wire [23:0] f_s_pad = {1'b0, f_s[22:0]};
@@ -166,19 +163,22 @@ module atg_tu_coord #(
 	endgenerate
 	wire st = (k[9] && !kr_st) || (kr_st && (|st_nib));
 	wire [14:0] q_lo = {
-		kl_lo1 ? qs_l[14:8] : kr_lo ? qs_r[14:8] : 7'd0,
-		kl_lo0 ? qs_l[7:0]  : kr_lo ? qs_r[7:0]  : 8'd0
+		kl_v[1] ? qs_l[14:8] : kr_v[1] ? qs_r[14:8] : 7'd0,
+		kl_v[0] ? qs_l[7:0]  : kr_v[0] ? qs_r[7:0]  : 8'd0
 	};
-	wire [13:0] q_hi = kl_hi ? qs_l[28:15] : kr_hi ? qs_r[28:15] : 14'd0;
+	wire [13:0] q_hi = {
+		kl_v[3] ? qs_l[28:22] : kr_v[3] ? qs_r[28:22] : 7'd0,
+		kl_v[2] ? qs_l[21:15] : kr_v[2] ? qs_r[21:15] : 7'd0
+	};
 	wire [28:0] q = {q_hi, q_lo};
 	wire nan_0 = (f_s[30:23] == 8'hFF && f_s[22:0] != 23'd0);
-	wire k_ge25_0 = (!k[9] && !kl_lo1);
+	wire k_ge25_0 = (!k[9] && !kl_v[1]);
 
 	/* Stage 1 Pipeline Registers (LAT >= 1) */
 	reg [14:0] r_q_lo;
 	reg [13:0] r_q_hi;
 	reg r_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_sign_lo, r_sign_hi;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_sign_r;
 	reg [7:0] r_exp;
 	reg r_nan;
 	reg r_k_ge25;
@@ -189,8 +189,7 @@ module atg_tu_coord #(
 			r_q_lo    <= 15'd0;
 			r_q_hi    <= 14'd0;
 			r_st      <= 1'b0;
-			r_sign_lo <= 1'b0;
-			r_sign_hi <= 1'b0;
+			r_sign_r  <= 6'd0;
 			r_exp     <= 8'd0;
 			r_nan     <= 1'b0;
 			r_k_ge25  <= 1'b0;
@@ -199,8 +198,7 @@ module atg_tu_coord #(
 			r_q_lo    <= q_lo;
 			r_q_hi    <= q_hi;
 			r_st      <= st;
-			r_sign_lo <= f_s[31];
-			r_sign_hi <= f_s[31];
+			r_sign_r  <= {6{f_s[31]}};
 			r_exp     <= f_s[30:23];
 			r_nan     <= nan_0;
 			r_k_ge25  <= k_ge25_0;
@@ -210,8 +208,8 @@ module atg_tu_coord #(
 
 	wire [28:0] s_q      = (LAT >= 1) ? {r_q_hi, r_q_lo} : q;
 	wire        s_st     = (LAT >= 1) ? r_st      : st;
-	wire s_sign_lo = (LAT >= 1) ? r_sign_lo : f_s[31];
-	wire s_sign_hi = (LAT >= 1) ? r_sign_hi : f_s[31];
+	wire [5:0]  s_sign_v = (LAT >= 1) ? r_sign_r  : {6{f_s[31]}};
+	wire s_sign_lo = s_sign_v[5];
 	wire [7:0]  s_exp    = (LAT >= 1) ? r_exp     : f_s[30:23];
 	wire        s_nan    = (LAT >= 1) ? r_nan     : nan_0;
 	wire        s_k_ge25 = (LAT >= 1) ? r_k_ge25  : k_ge25_0;
@@ -255,8 +253,11 @@ module atg_tu_coord #(
 		assign tv_s_pad[gtv*4 + 3] = tn[3] ^ (tc && tv_lo3_all1[gtv]);
 	end
 	endgenerate
-	assign tv_s1[14:0]  = s_sign_lo ? tv_s_pad[14:0]  : s_q[14:0];
-	assign tv_s1[29:15] = s_sign_hi ? tv_s_pad[29:15] : {1'b0, s_q[28:15]};
+	assign tv_s1[5:0]   = s_sign_v[0] ? tv_s_pad[5:0]   : s_q[5:0];
+	assign tv_s1[11:6]  = s_sign_v[1] ? tv_s_pad[11:6]  : s_q[11:6];
+	assign tv_s1[17:12] = s_sign_v[2] ? tv_s_pad[17:12] : s_q[17:12];
+	assign tv_s1[23:18] = s_sign_v[3] ? tv_s_pad[23:18] : s_q[23:18];
+	assign tv_s1[29:24] = s_sign_v[4] ? tv_s_pad[29:24] : {1'b0, s_q[28:24]};
 	wire unused_tv_pad = &{1'b0, tv_s_pad[31:30], tv_nib_all1[7]};
 
 	/* Check tv_s1[15:0] != 0 directly from s_q[15:0] without waiting for tv_s1 carry chain */
@@ -267,28 +268,39 @@ module atg_tu_coord #(
 	reg        r2_tv_lo16_nz;
 	reg        r2_sign, r2_nan, r2_k_ge25;
 	reg [7:0]  r2_exp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r2_mode_0, r2_mode_1, r2_mode_2;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] r2_zero_nan_r, r2_wrap_zero_r, r2_exp_ge131_r, r2_sign_r;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r2_mode_r [0:4];
+	wire s_zero_nan  = (s_exp == 8'd0 || s_nan);
+	wire s_wrap_zero = (s_exp == 8'hFF || s_k_ge25);
+	wire s_exp_ge131 = s_exp[7] && (s_exp[6:2] != 5'd0 || s_exp[1:0] == 2'b11);
+	integer j_c;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r2_tv         <= 30'd0;
-			r2_tv_lo16_nz <= 1'b0;
-			r2_sign       <= 1'b0;
-			r2_nan        <= 1'b0;
-			r2_k_ge25     <= 1'b0;
-			r2_exp        <= 8'd0;
-			r2_mode_0     <= 2'd0;
-			r2_mode_1     <= 2'd0;
-			r2_mode_2     <= 2'd0;
+			r2_tv          <= 30'd0;
+			r2_tv_lo16_nz  <= 1'b0;
+			r2_sign        <= 1'b0;
+			r2_nan         <= 1'b0;
+			r2_k_ge25      <= 1'b0;
+			r2_exp         <= 8'd0;
+			r2_zero_nan_r  <= 5'd0;
+			r2_wrap_zero_r <= 5'd0;
+			r2_exp_ge131_r <= 5'd0;
+			r2_sign_r      <= 5'd0;
+			for (j_c = 0; j_c < 5; j_c = j_c + 1)
+				r2_mode_r[j_c] <= 2'd0;
 		end else if (en) begin
-			r2_tv         <= tv_s1;
-			r2_tv_lo16_nz <= tv_lo16_nz_w;
-			r2_sign       <= s_sign_lo;
-			r2_nan        <= s_nan;
-			r2_k_ge25     <= s_k_ge25;
-			r2_exp        <= s_exp;
-			r2_mode_0     <= s_mode;
-			r2_mode_1     <= s_mode;
-			r2_mode_2     <= s_mode;
+			r2_tv          <= tv_s1;
+			r2_tv_lo16_nz  <= tv_lo16_nz_w;
+			r2_sign        <= s_sign_lo;
+			r2_nan         <= s_nan;
+			r2_k_ge25      <= s_k_ge25;
+			r2_exp         <= s_exp;
+			r2_zero_nan_r  <= {5{s_zero_nan}};
+			r2_wrap_zero_r <= {5{s_wrap_zero}};
+			r2_exp_ge131_r <= {5{s_exp_ge131}};
+			r2_sign_r      <= {5{s_sign_lo}};
+			for (j_c = 0; j_c < 5; j_c = j_c + 1)
+				r2_mode_r[j_c] <= s_mode;
 		end
 	end
 
@@ -297,37 +309,46 @@ module atg_tu_coord #(
 	wire        f_nan    = (LAT >= 2) ? r2_nan    : s_nan;
 	wire        f_k_ge25 = (LAT >= 2) ? r2_k_ge25 : s_k_ge25;
 	wire [7:0]  f_exp    = (LAT >= 2) ? r2_exp    : s_exp;
-	wire [1:0]  f_mode_0 = (LAT >= 2) ? r2_mode_0 : s_mode;
-	wire [1:0]  f_mode_1 = (LAT >= 2) ? r2_mode_1 : s_mode;
-	wire [1:0]  f_mode_2 = (LAT >= 2) ? r2_mode_2 : s_mode;
 
 	wire [24:0] t = tv[24:0];
 	wire signed [29:0] tvs = tv;
 	wire tv_lo24_nz = (LAT >= 2) ? (r2_tv_lo16_nz || (tvs[23:16] != 8'd0)) : (tvs[23:0] != 24'd0);
 	wire tv_lt_min = tvs[29] && !tvs[28];
 	wire tv_gt_max = !tvs[29] && (tvs[28] && tvs[27:24] != 4'd0 && (tvs[27:24] != 4'd1 || tv_lo24_nz));
-	wire exp_ge131 = f_exp[7] && (f_exp[6:2] != 5'd0 || f_exp[1:0] == 2'b11);
-	(* keep = "true" *) wire [2:0] zero_nan_b  = {3{(f_exp == 8'd0 || f_nan)}};
-	(* keep = "true" *) wire [2:0] clamp_min_b = {3{(exp_ge131 ? f_sign : tv_lt_min)}};
-	(* keep = "true" *) wire [2:0] clamp_max_b = {3{(exp_ge131 ? !f_sign : tv_gt_max)}};
-	(* keep = "true" *) wire [2:0] wrap_zero_b = {3{(f_exp == 8'hFF || f_k_ge25)}};
+	wire [4:0] zn_v = (LAT >= 2) ? r2_zero_nan_r  : {5{(f_exp == 8'd0 || f_nan)}};
+	wire [4:0] wz_v = (LAT >= 2) ? r2_wrap_zero_r : {5{(f_exp == 8'hFF || f_k_ge25)}};
+	wire [4:0] e1_v = (LAT >= 2) ? r2_exp_ge131_r : {5{(f_exp[7] && (f_exp[6:2] != 5'd0 || f_exp[1:0] == 2'b11))}};
+	wire [4:0] sg_v = (LAT >= 2) ? r2_sign_r      : {5{f_sign}};
 	wire [29:0] c_min = -30'sd268435456;
 	wire [29:0] c_max =  30'sd285212672;
-	wire [29:0] c_wrap = {5'd0, f_mode_2[0] ? t[24] : 1'b0, t[23:0]};
+	wire [1:0] fm0 = (LAT >= 2) ? r2_mode_r[0] : s_mode;
+	wire [1:0] fm1 = (LAT >= 2) ? r2_mode_r[1] : s_mode;
+	wire [1:0] fm2 = (LAT >= 2) ? r2_mode_r[2] : s_mode;
+	wire [1:0] fm3 = (LAT >= 2) ? r2_mode_r[3] : s_mode;
+	wire [1:0] fm4 = (LAT >= 2) ? r2_mode_r[4] : s_mode;
+	wire [29:0] c_wrap = {5'd0, fm4[0] ? t[24] : 1'b0, t[23:0]};
 
-	assign c[9:0]   = zero_nan_b[0] ? 10'd0 :
-		f_mode_0[1] ? (clamp_min_b[0] ? c_min[9:0]   : clamp_max_b[0] ? c_max[9:0]   : tvs[9:0])   :
-		wrap_zero_b[0] ? 10'd0 : c_wrap[9:0];
-	assign c[19:10] = zero_nan_b[1] ? 10'd0 :
-		f_mode_1[1] ? (clamp_min_b[1] ? c_min[19:10] : clamp_max_b[1] ? c_max[19:10] : tvs[19:10]) :
-		wrap_zero_b[1] ? 10'd0 : c_wrap[19:10];
-	assign c[29:20] = zero_nan_b[2] ? 10'd0 :
-		f_mode_2[1] ? (clamp_min_b[2] ? c_min[29:20] : clamp_max_b[2] ? c_max[29:20] : tvs[29:20]) :
-		wrap_zero_b[2] ? 10'd0 : c_wrap[29:20];
+	wire [4:0] c_clamp_min = {
+		e1_v[4] ? sg_v[4] : tv_lt_min, e1_v[3] ? sg_v[3] : tv_lt_min,
+		e1_v[2] ? sg_v[2] : tv_lt_min, e1_v[1] ? sg_v[1] : tv_lt_min,
+		e1_v[0] ? sg_v[0] : tv_lt_min
+	};
+	wire [4:0] c_clamp_max = {
+		e1_v[4] ? !sg_v[4] : tv_gt_max, e1_v[3] ? !sg_v[3] : tv_gt_max,
+		e1_v[2] ? !sg_v[2] : tv_gt_max, e1_v[1] ? !sg_v[1] : tv_gt_max,
+		e1_v[0] ? !sg_v[0] : tv_gt_max
+	};
+	assign c[5:0]   = zn_v[0] ? 6'd0 : fm0[1] ? ((c_clamp_min[0] || c_clamp_max[0]) ? 6'd0 : tvs[5:0])   : wz_v[0] ? 6'd0 : c_wrap[5:0];
+	assign c[11:6]  = zn_v[1] ? 6'd0 : fm1[1] ? ((c_clamp_min[1] || c_clamp_max[1]) ? 6'd0 : tvs[11:6])  : wz_v[1] ? 6'd0 : c_wrap[11:6];
+	assign c[17:12] = zn_v[2] ? 6'd0 : fm2[1] ? ((c_clamp_min[2] || c_clamp_max[2]) ? 6'd0 : tvs[17:12]) : wz_v[2] ? 6'd0 : c_wrap[17:12];
+	assign c[23:18] = zn_v[3] ? 6'd0 : fm3[1] ? ((c_clamp_min[3] || c_clamp_max[3]) ? 6'd0 : tvs[23:18]) : wz_v[3] ? 6'd0 : c_wrap[23:18];
+	assign c[29:24] = zn_v[4] ? 6'd0 : fm4[1] ? (c_clamp_min[4] ? c_min[29:24] : c_clamp_max[4] ? c_max[29:24] : tvs[29:24]) : wz_v[4] ? 6'd0 : c_wrap[29:24];
+	wire unused_coord_s = &{1'b0, fm0[0], fm1[0], fm2[0], fm3[0], c_min[23:0], c_max[23:0]};
+	/* c[29:0] already assigned above */
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en, f_s_l0[31:23], f_s_l1[31:23], f_s_r0[31:23], f_s_r1[31:23]} :
 	                                &{1'b0, f_s_l0[31:23], f_s_l1[31:23], f_s_r0[31:23], f_s_r1[31:23]};
-	wire unused_ok = &{1'b0, carry_unused_0, carry_unused_1, unused_lat0, k_a[9:5], k_b0[9:5], k_b1[9:5], nk_a[9:5], nk_b[9:5], unused_qs_l, qs_r_lo[28:12], qs_r_hi[28:24], qs_r_hi[11:0]};
+	wire unused_ok = &{1'b0, carry_unused_0, carry_unused_1, unused_lat0, unused_coord_s, k_a[9:5], k_b0[9:5], k_b1[9:5], nk_a[9:5], nk_b[9:5], unused_qs_l, qs_r_lo[28:12], qs_r_hi[28:24], qs_r_hi[11:0]};
 endmodule
 
 `default_nettype wire

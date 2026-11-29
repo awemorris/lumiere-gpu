@@ -13,7 +13,9 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+`ifndef SYNTH_ASIC
 (* keep_hierarchy = "yes" *)
+`endif
 module atg_rx_skid #(
 	parameter W = 32
 ) (
@@ -21,36 +23,56 @@ module atg_rx_skid #(
 	input wire rst_n,
 
 	input wire in_valid,
-	output reg in_ready,
+	output wire in_ready,
 	input wire [W-1:0] in_data,
 
-	output reg out_valid,
+	output wire out_valid,
 	input wire out_ready,
 	output wire [W-1:0] out_data
 );
+`ifdef SYNTH_ASIC
+	am_skid #(
+		.W(W),
+		.WIDTH(W),
+		.RST_DATA(0)
+	) u_asic_skid (
+		.clk(clk),
+		.rst_n(rst_n),
+		.in_valid(in_valid),
+		.in_ready(in_ready),
+		.in_data(in_data),
+		.out_valid(out_valid),
+		.out_ready(out_ready),
+		.out_data(out_data)
+	);
+`else
+	reg r_in_ready;
+	reg r_out_valid;
 	reg skid_valid;
+	assign in_ready = r_in_ready;
+	assign out_valid = r_out_valid;
 
-	wire load_out_raw = skid_valid ? out_ready : (in_valid && (out_ready || !out_valid));
-	wire load_skid_raw = in_valid && in_ready && !out_ready && out_valid;
+	wire load_out_raw = skid_valid ? out_ready : (in_valid && (out_ready || !r_out_valid));
+	wire load_skid_raw = in_valid && r_in_ready && !out_ready && r_out_valid;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			in_ready   <= 1'b1;
-			out_valid  <= 1'b0;
+			r_in_ready   <= 1'b1;
+			r_out_valid  <= 1'b0;
 			skid_valid <= 1'b0;
 		end else begin
 			if (skid_valid) begin
 				if (out_ready) begin
-					out_valid  <= 1'b1;
+					r_out_valid  <= 1'b1;
 					skid_valid <= 1'b0;
-					in_ready   <= 1'b1;
+					r_in_ready   <= 1'b1;
 				end
 			end else begin
-				if (out_ready || !out_valid) begin
-					out_valid <= in_valid;
-				end else if (in_valid && in_ready) begin
+				if (out_ready || !r_out_valid) begin
+					r_out_valid <= in_valid;
+				end else if (in_valid && r_in_ready) begin
 					skid_valid <= 1'b1;
-					in_ready   <= 1'b0;
+					r_in_ready   <= 1'b0;
 				end
 			end
 		end
@@ -130,6 +152,7 @@ module atg_rx_skid #(
 			end
 		end
 	endgenerate
+`endif
 
 endmodule
 
