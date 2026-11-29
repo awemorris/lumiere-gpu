@@ -117,6 +117,7 @@ module atg_cp_seq_wait #(
 	localparam [7:0] CMD_BARRIER               = 8'h31;
 	localparam [7:0] CMD_EXECUTE_COMMANDS      = 8'h32;
 	localparam [7:0] CMD_FENCE                 = 8'h33;
+	localparam [7:0] CMD_WRITE_MEM             = 8'h3C;
 
 	localparam [7:0] VOP_DRAW_RAW = 8'd0;
 	localparam [7:0] VOP_DBG_MARK = 8'd1;
@@ -237,6 +238,7 @@ module atg_cp_seq_wait #(
 	wire gop_su      = op_ok && ((op[5:0] == CMD_DISPATCH[5:0]) || (op[5:0] == CMD_DRAW_MESH_TASKS[5:0]));
 	wire gop_bar     = op_ok && (op[5:0] == CMD_BARRIER[5:0]);
 	wire gop_fence   = op_ok && (op[5:0] == CMD_FENCE[5:0]);
+	wire gop_wmem    = op_ok && (op[5:0] == CMD_WRITE_MEM[5:0]);
 
 	wire pre_all_std = sop_fence || sop_res || (sop_qry && !flags[0])
 `ifndef MUT_DISP_NOWAIT
@@ -253,7 +255,7 @@ module atg_cp_seq_wait #(
 		({8{pre_bar_std}} & bar_mask);
 	wire [7:0] pre_ghci_lo =
 		({8{gop_vb_ib || gop_draw}} & B_VF) |
-		({8{gop_fence}}             & B_ALL) |
+		({8{gop_fence || gop_wmem}}  & B_ALL) |
 		({8{gop_bar}}               & bar_mask) |
 		({8{gop_pipe}}              & B_PROGW) |
 		({8{gop_desc}}              & B_TUW) |
@@ -265,7 +267,7 @@ module atg_cp_seq_wait #(
 
 	always @(*) begin
 		pre   = {!is_ghci && sop_flip, pre_lo};
-		pre_f = (!is_ghci && (sop_ssig || sop_swait || sop_res || (sop_qry && !flags[0]))) || (is_ghci && gop_fence);
+		pre_f = (!is_ghci && (sop_ssig || sop_swait || sop_res || (sop_qry && !flags[0]))) || (is_ghci && (gop_fence || gop_wmem));
 		post  = (!is_ghci && sop_dset && flags[0]) ? B_DISP :
 			{1'b0, ({8{!is_ghci && sop_blit && flags[0]}} & B_BLT) | ({8{(!is_ghci && sop_lc) || (is_ghci && gop_lc)}} & B_SU)};
 	end

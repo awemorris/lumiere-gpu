@@ -110,6 +110,7 @@ module atg_cp_seq_dec #(
 	localparam [7:0] CMD_WRITE_TIMESTAMP       = 8'h35;
 	localparam [7:0] CMD_BEGIN_QUERY           = 8'h36;
 	localparam [7:0] CMD_END_QUERY             = 8'h37;
+	localparam [7:0] CMD_WRITE_MEM             = 8'h3C;
 
 	localparam [7:0] CMD_COPY_BUFFER           = 8'h40;
 	localparam [7:0] CMD_COPY_IMAGE            = 8'h41;
@@ -176,7 +177,7 @@ module atg_cp_seq_dec #(
 	wire g_lo_0_1  = !glo[3] && !glo[2] && !glo[1];
 
 	wire g_known_w = (g_hi1 && g_lo_0_8) || (g_hi2 && g_lo_0_14) ||
-	                 (g_hi3 && g_lo_0_7) || (g_hi4 && g_lo_0_6) ||
+	                 (g_hi3 && (g_lo_0_7 || (glo == 4'hC))) || (g_hi4 && g_lo_0_6) ||
 	                 (g_hi5 && g_lo_0_7 && !hdr_fw);
 
 	/* W01 §7.2: 0x10/0x11 always accepted; 0x12/0x13/0x16 gated on CAP_MMU || CAP_PROT; 0x17/0x18 gated on CAP_MMU. */
@@ -194,11 +195,7 @@ module atg_cp_seq_dec #(
 		(((glo == 4'h6) || (glo == 4'h7)) && !UNITS[4])
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
-	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (
-		(HAS_DISP == 0) ||
-		((glo[2:0] == 3'd4) && (HAS_CURSOR == 0)) ||
-		((glo[2:0] == 3'd7) && (HAS_I2C == 0))
-	);
+	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (HAS_DISP == 0);
 	wire g_absent_w = g_abs_h1 || g_abs_h2_draw || g_abs_h2_mesh || g_abs_h2_disp ||
 	                  g_abs_h3 || g_abs_h4 || g_abs_h5;
 
@@ -226,7 +223,7 @@ module atg_cp_seq_dec #(
 	};
 	wire [3:0] g3_need_w = {
 		1'b0,
-		(gh0 && gl3) || (gh1 && gl0),
+		(gh0 && gl3) || (gh1 && gl0) || (gh3 && gl0),
 		(gh0 && !gl3) || (gh1 && !gl0),
 		!glo[3] && !(gh1 && gl0)
 	};
@@ -272,7 +269,8 @@ module atg_cp_seq_dec #(
 	wire [7:0] g_need_w = g_need_var ? ghci_n : {4'd0, g_need_const4};
 	wire g_short_w = (!ghci_hi_nz && ((g_hi1 && g1_short_w) || (g_hi2_lo && g2_short_lo) ||
 	                 (g_hi2_hi && g2_short_hi) || (g_hi3 && g3_short_w) ||
-	                 (g_hi4 && g4_short_w))) || (g_hi5 && g_lo_0_7 && !hdr_fw && !g_abs_h5 && g5_short_w);
+	                 (g_hi4 && g4_short_w))) || (g_hi5 && g_lo_0_7 && !hdr_fw && !g_abs_h5 && g5_short_w) ||
+	                 (g_hi3 && (glo == 4'hC) && (ghci_hi_nz || (gl != 4'd4)));
 
 	/* Parallel flat legacy/vendor decode via direct hdr[31:24] bit checks (<= 8 cmos3). */
 	wire [5:0] sop = hdr[29:24];

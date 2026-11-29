@@ -189,6 +189,7 @@ module atg_cp_seq #(
 	localparam [7:0] CMD_EXECUTE_COMMANDS      = 8'h32;
 	localparam [7:0] CMD_FENCE                 = 8'h33;
 	localparam [7:0] CMD_WAIT_FENCE            = 8'h34;
+	localparam [7:0] CMD_WRITE_MEM             = 8'h3C;
 	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [7:0] VOP_DRAW_RAW = 8'd0;
@@ -422,6 +423,7 @@ module atg_cp_seq #(
 	wire is_ghci_hdr_comb = (
 		(hdr[7:0] >= 8'h10 && hdr[7:0] <= 8'h18) ||
 		(hdr[7:0] >= 8'h20 && hdr[7:0] <= 8'h37) ||
+		(hdr[7:0] == 8'h3C) ||
 		(hdr[7:0] >= 8'h40 && hdr[7:0] <= 8'h46) ||
 		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57)
 	) && (hdr[15:8] >= 8'd1);
@@ -486,7 +488,9 @@ module atg_cp_seq #(
 	reg [3:0] is_disp_ghci_rep;
 	reg is_set_r1, is_dset_r1, is_sopen_r1, is_sclose_r1, is_vmmap_r1, is_bsess_r, is_ghci_lc_r;
 	reg [8:0] lc_off_chk_r;
-	reg is_fop_fence_r, is_fop_res_q_r, is_wait_fence_r;
+	reg is_fop_fence_r, is_fop_res_q_r, is_wait_fence_r, is_write_mem_r;
+	reg [3:0] wm_flags_r;
+	reg wm_hdr_bad_r;
 	(* max_fanout = 16 *) reg is_dispatch_r, is_mesh_r, is_load_const_r, is_draw_raw_r, is_barrier_r;
 	assign cs_mesh = is_mesh_r;
 
@@ -1093,7 +1097,8 @@ module atg_cp_seq #(
 		(is_bsess_r && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
 		(is_vmmap_r1 && p_is_0_r && (in_data[31:16] != 16'd0)) ||
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
-		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c);
+		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c) ||
+		(is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (in_data[2:0] != 3'd0) : (in_data[1:0] != 2'd0))));
 	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
 	wire bad_absent_comb = 1'b0;
 
@@ -1389,7 +1394,7 @@ module atg_cp_seq #(
 
 	wire is_query = !vendor && op == OP_QUERY;
 	wire fence_op = !vendor && (op == OP_FENCE || op == OP_WAIT_FENCE || op == OP_RESULT ||
-		(op == OP_QUERY && !flags[0]) || op == CMD_FENCE || op == CMD_WAIT_FENCE);
+		(op == OP_QUERY && !flags[0]) || op == CMD_FENCE || op == CMD_WAIT_FENCE || op == CMD_WRITE_MEM);
 	wire [3:0] is_q_b;
 	wire [1:0] is_fc_b;
 	wire [1:0] is_fcr_b;
@@ -1538,10 +1543,10 @@ module atg_cp_seq #(
 		is_qc_req_fx_b1_r ? qc_w1[15:8]  : (is_q_b_r[9]  ? 8'd0          : (is_fcr_b_r[1] ? a2[15:8]  : 8'd0)),
 		is_qc_req_fx_b0_r ? qc_w1[7:0]   : (is_q_b_r[8]  ? occ_q[39:32]  : (is_fcr_b_r[0] ? a2[7:0]   : 8'd0))
 	};
-	assign f_irq = is_qc_req_fop_r ? 1'b0 : (is_fc_b_r[4] ? fence_flags[0] : flags[0]);
-	assign f_mem = is_qc_req_fop_r ? 1'b1 : (is_fc_b_r[4] ? fence_flags[1] : 1'b1);
+	assign f_irq = (is_qc_req_fop_r || is_write_mem_r) ? 1'b0 : (is_fc_b_r[4] ? fence_flags[0] : flags[0]);
+	assign f_mem = (is_qc_req_fop_r || is_write_mem_r) ? 1'b1 : (is_fc_b_r[4] ? fence_flags[1] : 1'b1);
 	assign f_flush = f_flush_r;
-	assign f_64 = is_fc_b_r[4] || is_qc_req_f64_r;
+	assign f_64 = is_write_mem_r ? wm_flags_r[2] : (is_fc_b_r[4] || is_qc_req_f64_r);
 `else
 	assign f_aux = {
 		is_qc_req_fx_b3_r ? qc_w1[31:24] : (is_q_b[3] ? 8'd0          : (is_fcr_b[1] ? a2[31:24] : 8'd0)),
@@ -1549,10 +1554,10 @@ module atg_cp_seq #(
 		is_qc_req_fx_b1_r ? qc_w1[15:8]  : (is_q_b[2] ? 8'd0          : (is_fcr_b[0] ? a2[15:8]  : 8'd0)),
 		is_qc_req_fx_b0_r ? qc_w1[7:0]   : (is_q_b[2] ? occ_q[39:32]  : (is_fcr_b[0] ? a2[7:0]   : 8'd0))
 	};
-	assign f_irq = is_qc_req_fop_r ? 1'b0 : (is_fence_cmd_r ? fence_flags[0] : flags[0]);
-	assign f_mem = is_qc_req_fop_r ? 1'b1 : (is_fence_cmd_r ? fence_flags[1] : 1'b1);
+	assign f_irq = (is_qc_req_fop_r || is_write_mem_r) ? 1'b0 : (is_fence_cmd_r ? fence_flags[0] : flags[0]);
+	assign f_mem = (is_qc_req_fop_r || is_write_mem_r) ? 1'b1 : (is_fence_cmd_r ? fence_flags[1] : 1'b1);
 	assign f_flush = f_flush_r;
-	assign f_64 = is_fence_cmd_r || is_qc_req_f64_r;
+	assign f_64 = is_write_mem_r ? wm_flags_r[2] : (is_fence_cmd_r || is_qc_req_f64_r);
 `endif
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] f_pulse_rep;
@@ -1596,7 +1601,7 @@ module atg_cp_seq #(
 `endif
 	wire gh_bad1 = h_lo_dec[3] && (h_lo_dec[2:0] != 3'd0);
 	wire gh_bad2 = (h_lo_dec == 4'hf);
-	wire gh_bad3 = h_lo_dec[3];
+	wire gh_bad3 = h_lo_dec[3] && (h_lo_dec != 4'hC);
 	wire gh_bad4 = h_lo_dec[3] || (h_lo_dec[2] && h_lo_dec[1] && h_lo_dec[0]);
 	wire gh_bad5 = h_lo_dec[3];
 	reg [3:0] gh5_exp_dw_w;
@@ -1637,7 +1642,7 @@ module atg_cp_seq #(
 		h_lo_dec[0] ? (h_lo_dec[3] & !h_lo_dec[2] & h_lo_dec[1]) : !((!h_lo_dec[2] & h_lo_dec[1]) | (h_lo_dec[3] & h_lo_dec[2] & !h_lo_dec[1])),
 		!h_lo_dec[3] & ((h_lo_dec[2] & h_lo_dec[0]) | (!h_lo_dec[1] & !h_lo_dec[0]))
 	};
-	wire [3:0] gm_r3 = {1'b0, !h_lo_dec[3], (h_lo_dec == 4'h3), (h_lo_dec == 4'h4)};
+	wire [3:0] gm_r3 = {1'b0, !h_lo_dec[3] || (h_lo_dec == 4'hC), (h_lo_dec == 4'h3), (h_lo_dec == 4'h4)};
 	wire [3:0] gm_r4 = {
 		!h_lo_dec[3] && (h_lo_dec[2:0] != 3'd3) && (h_lo_dec[2:0] != 3'd7),
 		(h_lo_dec == 4'h2) || (h_lo_dec == 4'h3),
@@ -2536,6 +2541,9 @@ module atg_cp_seq #(
 			bound_session <= 16'd0;
 			is_fop_fence_r <= 1'b0;
 			is_fop_res_q_r <= 1'b0;
+			is_write_mem_r <= 1'b0;
+			wm_flags_r <= 4'd0;
+			wm_hdr_bad_r <= 1'b0;
 			is_wait_fence_r <= 1'b0;
 			h_early_fault_r <= 1'b0;
 			ghci_fault_r <= 1'b0;
@@ -2853,10 +2861,13 @@ module atg_cp_seq #(
 				is_sclose_r1 <= !h_vendor && (h_op_b == CMD_SESSION_CLOSE);
 				is_vmmap_r1 <= !h_vendor && ((h_op_b == CMD_VM_MAP) || (h_op_b == CMD_VM_UNMAP));
 				is_bsess_r <= !h_vendor && (h_op_b == CMD_BIND_SESSION);
-				is_fence_cmd_r <= (h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+				is_fence_cmd_r <= (h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == CMD_WRITE_MEM);
 				is_fop_fence_r <= is_ghci_rep_r[8] ? (hdr_dec_r[7:0] == 8'd5 || hdr_dec_r[7:0] == CMD_FENCE) :
 					(!hdr_dec_r[30] && (hdr_dec_r[29:24] == 6'd5 || hdr_dec_r[29:24] == 6'h33));
-				is_fop_res_q_r <= !h_vendor_a && (h_op_b == OP_RESULT || h_op_b == OP_QUERY);
+				is_fop_res_q_r <= !h_vendor_a && (h_op_b == OP_RESULT || h_op_b == OP_QUERY || h_op_b == CMD_WRITE_MEM);
+				is_write_mem_r <= !h_vendor_a && (h_op_b == CMD_WRITE_MEM);
+				wm_flags_r <= hdr_r[19:16];
+				wm_hdr_bad_r <= (hdr_r[31:20] != 12'd0) || (hdr_r[17:16] >= 2'd2) || (!hdr_r[16] && hdr_r[19]);
 				is_wait_fence_r <= !h_vendor_a && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end
 			if (st_dec_rep[14]) begin
@@ -2948,7 +2959,7 @@ module atg_cp_seq #(
 				disp_fw_fault_r <= disp_op_hdr_c && use_fw_b[4];
 				h_min_r <= 4'd0;
 				h_early_absent_r <= is_ghci_rep_r[11] ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= (is_ghci_rep_r[11] && gh5_len_bad_w) || (!is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0]);
+				h_early_short_r <= (is_ghci_rep_r[11] && (gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)))) || (!is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0]);
 			end
 			if (st_dec_rep[17]) begin
 				ghci_min_r <= ghci_min_n;
@@ -2978,10 +2989,13 @@ module atg_cp_seq #(
 				is_sclose_r1 <= !h_vendor && (h_op_b == CMD_SESSION_CLOSE);
 				is_vmmap_r1 <= !h_vendor && ((h_op_b == CMD_VM_MAP) || (h_op_b == CMD_VM_UNMAP));
 				is_bsess_r <= !h_vendor && (h_op_b == CMD_BIND_SESSION);
-				is_fence_cmd_r <= (h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+				is_fence_cmd_r <= (h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == CMD_WRITE_MEM);
 				is_fop_fence_r <= is_ghci_hdr_r ? (hdr_r[7:0] == 8'd5 || hdr_r[7:0] == CMD_FENCE) :
 					(!hdr_r[30] && (hdr_r[29:24] == 6'd5 || hdr_r[29:24] == 6'h33));
-				is_fop_res_q_r <= !h_vendor && (h_op_b == OP_RESULT || h_op_b == OP_QUERY);
+				is_fop_res_q_r <= !h_vendor && (h_op_b == OP_RESULT || h_op_b == OP_QUERY || h_op_b == CMD_WRITE_MEM);
+				is_write_mem_r <= !h_vendor && (h_op_b == CMD_WRITE_MEM);
+				wm_flags_r <= hdr_r[19:16];
+				wm_hdr_bad_r <= (hdr_r[31:20] != 12'd0) || (hdr_r[17:16] >= 2'd2) || (!hdr_r[16] && hdr_r[19]);
 				is_wait_fence_r <= !h_vendor && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end
 			if (st_dec_b[8]) begin
@@ -3058,7 +3072,7 @@ module atg_cp_seq #(
 				h_min_r <= 4'd0;
 `endif
 				h_early_absent_r <= is_ghci_hdr_r ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= (is_ghci_hdr_r && gh5_len_bad_w) || (!is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0]);
+				h_early_short_r <= (is_ghci_hdr_r && (gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)))) || (!is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0]);
 				ghci_min_r <= ghci_min_n;
 				std_min_r <= std_min_n;
 				h_nhi_z_r <= is_ghci_hdr_r ? (hdr_r[15:12] == 4'd0) : (hdr_r[7:4] == 4'd0);
@@ -3201,8 +3215,25 @@ module atg_cp_seq #(
 					exec_settle_r <= 1'b0;
 				end
 			end
+			if (pay_hold_n && (pay_pre_go && is_write_mem_r && p_is_3_r)) begin
+				if (wm_flags_r[0] && wm_flags_r[3]) begin
+					inv_code_r <= 4'b1111;
+					exec_done_st_r <= Q_FLUSH;
+					exec_done_is_idle_r <= 1'b0;
+					exec_done_is_freq_r <= 1'b0;
+					exec_done_is_flush_r <= 1'b1;
+					exec_settle_r <= 1'b1;
+				end else begin
+					inv_code_r <= 4'd0;
+					exec_done_st_r <= Q_FREQ;
+					exec_done_is_idle_r <= 1'b0;
+					exec_done_is_freq_r <= 1'b1;
+					exec_done_is_flush_r <= 1'b0;
+					exec_settle_r <= 1'b0;
+				end
+			end
 			if (st_dec2_b[0]) begin
-				is_fc_or_res_r <= !vendor && (op == CMD_FENCE || op == CMD_WAIT_FENCE || op == OP_RESULT || op == CMD_QUERY_CAPS);
+				is_fc_or_res_r <= !vendor && (op == CMD_FENCE || op == CMD_WAIT_FENCE || op == OP_RESULT || op == CMD_QUERY_CAPS || op == CMD_WRITE_MEM);
 `ifdef SYNTH_ASIC
 				is_allowed_op_r <= !is_ghci_rep_r[12] ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0])) :
 					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE));
@@ -3219,7 +3250,7 @@ module atg_cp_seq #(
 				inv_code_dec_r <= inv_code_dec;
 			end
 			if (st_dec2_b[1]) begin
-				pre_r <= pre;
+				pre_r <= (is_write_mem_r && !wm_flags_r[0]) ? 9'd0 : pre;
 				pre_f_r <= pre_f;
 			end
 			if (st_dec2_b[2]) begin

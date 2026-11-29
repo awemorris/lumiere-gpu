@@ -932,6 +932,8 @@ module atg_cp_ring #(
 	reg [3:0] prio_mode;
 	reg preempt_pulse;
 	reg [1:0] last_non_q0;
+	reg size0_bad_r;
+	reg run_prev_r;
 
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) reg [31:0] wdata_a, wdata_b, wdata_c, wdata_d;
@@ -2110,13 +2112,13 @@ module atg_cp_ring #(
 	/* Header decode (from registered hdr_data) — flat 3-LUT decode */
 	wire [7:0] hd_op7 = hdr_data[7:0];
 	wire hd_10_18 = (hd_op7[7:4] == 4'h1) && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]));
-	wire hd_20_37 = (hd_op7[7:5] == 3'b001) && !(hd_op7[4] & hd_op7[3]);
+	wire hd_20_37 = (hd_op7[7:5] == 3'b001) && (!(hd_op7[4] & hd_op7[3]) || (hd_op7 == 8'h3C));
 	wire hd_40_46 = (hd_op7[7:3] == 5'b01000) && !(&hd_op7[2:0]);
 	wire hd_50_57 = (hd_op7[7:3] == 5'b01010);
 `ifdef SYNTH_KINTEX7
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
-	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
+	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && (!(hd_op7[4] & hd_op7[3]) || (hd_op7 == 8'h3C))));
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
@@ -2124,7 +2126,7 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
-	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
+	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && (!(hd_op7[4] & hd_op7[3]) || (hd_op7 == 8'h3C))));
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
@@ -3959,7 +3961,10 @@ module atg_cp_ring #(
 			pm_strict_r <= 1'b0;
 			pm_rr_r     <= 1'b0;
 			preempt_auto <= 1'b0;
+			size0_bad_r <= 1'b0;
+			run_prev_r <= 1'b0;
 		end else begin
+			run_prev_r <= run;
 			pm_strict_r <= (prio_mode == 4'd1);
 			pm_rr_r     <= (prio_mode == 4'd2);
 `ifdef SYNTH_KINTEX7
@@ -4120,6 +4125,8 @@ module atg_cp_ring #(
 						base[0][31:0] <= ((base[0][31:0] & ~wmask_a) | (wdata_a & wmask_a)) & 32'hFFFFFFE0;
 					if (widx_a == I_BASE0_HI)
 						base[0][63:32] <= (base[0][63:32] & ~wmask_a) | (wdata_a & wmask_a);
+					if (widx_b == I_SIZE0 && wmask_c[0])
+						size0_bad_r <= !dec_sz_nz_r;
 					if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
 						size[0]      <= dec_sz_r;
 						size_m_lo[0] <= dec_sz_r;
@@ -4539,9 +4546,16 @@ module atg_cp_ring #(
 		end
 	endgenerate
 
+	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
+	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || base[0][5]);
+
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `else
+	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
+	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || base[0][5]);
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `endif
@@ -4741,7 +4755,13 @@ module atg_cp_ring #(
 			nl_settle_r <= 3'b000;
 `endif
 		end else begin
-			f_pulse_rep   <= 7'd0;
+			if ((wptr0_oob || run_cfg_bad) && (st != R_FAULT)) begin
+				f_pulse_rep <= 7'h7F;
+				f_kind      <= GHCI_FAULT_KIND_KICK_ABSENT;
+				f_addr      <= 32'd0;
+			end else begin
+				f_pulse_rep <= 7'd0;
+			end
 			ret_pulse     <= 1'b0;
 			preempt_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
