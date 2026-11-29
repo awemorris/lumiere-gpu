@@ -381,7 +381,7 @@ module atg_cp_caps_tb;
 		check_val(fmt0_full[17], 1'b1, "dw4 EXT_CAP_FMT0[17] BLT_BLEND");
 		check_val(fmt0_full[16], 1'b1, "dw4 EXT_CAP_FMT0[16] TU_BILINEAR");
 		check_val(fmt0_full[15:12], 4'd4, "dw4 EXT_CAP_FMT0[15:12] MAX_MRT");
-		check_val(fmt0_full[11], 1'b0, "dw4 EXT_CAP_FMT0[11] must be 0");
+		check_val(fmt0_full[11], 1'b1, "dw4 EXT_CAP_FMT0[11] FFILT_FP32");
 		check_val(fmt0_full[10], 1'b1, "dw4 EXT_CAP_FMT0[10] FFILT_FP16");
 		check_val(fmt0_full[9], 1'b1, "dw4 EXT_CAP_FMT0[9] SRGB");
 		check_val(fmt0_full[31:23], 9'd0, "dw4 EXT_CAP_FMT0[31:23] must be 0");
@@ -449,19 +449,29 @@ module atg_cp_caps_tb;
 		r_idx = 9'd17; #1;
 		check_val(r_data_full, 32'd160, "dw17 FMT_COUNT");
 
-		/* dw 18: EXTCAP_PRESENT (bit n = capability ID n present) */
+		/* dw 18: Reserved 0 (port xcap_* kept for internal XCAP decode check) */
 		r_idx = 9'd18; #1;
-		check_val(r_data_full, xcap_full, "dw18 EXTCAP_PRESENT matches port");
-		check_val(xcap_full[3], 1'b1, "dw18 EXTCAP bit 3 PERF");
-		check_val(xcap_full[4], 1'b1, "dw18 EXTCAP bit 4 VEND");
-		check_val(xcap_full[10], 1'b1, "dw18 EXTCAP bit 10 FMT");
-		check_val(xcap_full[8], 1'b0, "dw18 EXTCAP bit 8 MEM (absent when LOCAL_BYTES=0)");
-		check_val(xcap_full[9], 1'b0, "dw18 EXTCAP bit 9 PROT (absent when HAS_PROT=0)");
+		check_val(r_data_full, 32'd0, "dw18 reserved 0");
+		check_val(xcap_full[3], 1'b1, "xcap port bit 3 PERF");
+		check_val(xcap_full[4], 1'b1, "xcap port bit 4 VEND");
+		check_val(xcap_full[10], 1'b1, "xcap port bit 10 FMT");
+		check_val(xcap_full[8], 1'b0, "xcap port bit 8 MEM (absent when LOCAL_BYTES=0)");
+		check_val(xcap_full[9], 1'b0, "xcap port bit 9 PROT (absent when HAS_PROT=0)");
 
-		/* dw 19..31: Reserved (must be 0) */
-		r_idx = 9'd19; #1; check_val(r_data_full, 32'd0, "dw19 reserved 0");
-		r_idx = 9'd25; #1; check_val(r_data_full, 32'd0, "dw25 reserved 0");
-		r_idx = 9'd31; #1; check_val(r_data_full, 32'd0, "dw31 reserved 0");
+		/* dw 19..31: Extended stage/display/desc/tex/timestamp capabilities */
+		r_idx = 9'd19; #1; check_val(r_data_full, 32'd0, "dw19 SHADER_STAGES (MESH=0)");
+		r_idx = 9'd20; #1; check_val(r_data_full, 32'd0, "dw20 STAGE_LIMITS 0");
+		r_idx = 9'd21; #1; check_val(r_data_full, 32'd0, "dw21 DISP_PCLK_MIN_KHZ 0");
+		r_idx = 9'd22; #1; check_val(r_data_full, 32'd0, "dw22 DISP_PCLK_MAX_KHZ 0");
+		r_idx = 9'd23; #1; check_val(r_data_full, 32'h022C0000, "dw23 DISP_PCLK_INFO");
+		r_idx = 9'd24; #1; check_val(r_data_full, {16'd2200, 16'd1920}, "dw24 DISP_LIMITS_H");
+		r_idx = 9'd25; #1; check_val(r_data_full, {16'd1125, 16'd1080}, "dw25 DISP_LIMITS_V");
+		r_idx = 9'd26; #1; check_val(r_data_full, 32'h000D2008, "dw26 DESC_LIMITS");
+		r_idx = 9'd27; #1; check_val(r_data_full, {16'd16384, 12'd2047, 4'd13}, "dw27 TEX_LIMITS");
+		r_idx = 9'd28; #1; check_val(r_data_full, 32'h00010101, "dw28 DISP_MIN_H_BLANK");
+		r_idx = 9'd29; #1; check_val(r_data_full, 32'h00010101, "dw29 DISP_MIN_V_BLANK");
+		r_idx = 9'd30; #1; check_val(r_data_full, 32'd200000000, "dw30 TIMESTAMP_HZ");
+		r_idx = 9'd31; #1; check_val(r_data_full, 32'd2048, "dw31 TEX_LIMITS_3D");
 
 		/* ------------------------------------------------------------- */
 		/* Test 2: Full configuration format table (dw 32..191)          */

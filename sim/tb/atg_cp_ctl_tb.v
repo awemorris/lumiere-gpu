@@ -73,6 +73,7 @@ module atg_cp_ctl_tb;
 		.mc_fault_req_tag(mc_fault_req_tag), .mc_fault_sess_id(mc_fault_sess_id),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
 		.mmu_fault_session(4'd0), .mmu_fault_sess_id(mmu_fault_sess_id), .mmu_fault_addr(32'd0),
+		.prot_sess_open(1'b0),
 		.wdt_tag(wdt_tag), .active_sess_id(active_sess_id), .submit_pulse(submit_pulse),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx), .hcr_ridx_rep(30'd0), .hcr_rdata(hcr_rdata),
@@ -112,6 +113,7 @@ module atg_cp_ctl_tb;
 		.mc_fault_req_tag(8'd0), .mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
 		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.prot_sess_open(1'b0),
 		.wdt_tag(8'd0), .active_sess_id(16'd0), .submit_pulse(1'b0),
 		.hcr_we(1'b0), .hcr_widx(10'd0), .hcr_wdata(32'd0), .hcr_wmask(32'd0),
 		.hcr_ridx(GHCI_REG_FAULT_INFO[11:2]), .hcr_ridx_rep(30'd0), .hcr_rdata(nocpu_rdata),
@@ -509,37 +511,52 @@ module atg_cp_ctl_tb;
 			$display("PASS atg_cp_ctl.wdt");
 		e0 = errors;
 
-		/* locked: writes in IDLE are fine; writes in RUNNING trigger LOCKED fault. */
+		/* Legacy CP_HEAP_BASE/LIMIT (0x050/0x054): read 0 and ignore writes (never LOCKED_REG). */
 		hcr_write(GHCI_REG_CP_HEAP_BASE[11:0], 32'h00100000);
 		hcr_write(GHCI_REG_CP_HEAP_LIMIT[11:0], 32'h00200000);
+		hcr_read(GHCI_REG_CP_HEAP_BASE[11:0], v);
+		if (v !== 32'd0) begin errors = errors + 1; $display("FAIL atg_cp_ctl.heap_base_zero: got %h", v); end
+		hcr_read(GHCI_REG_CP_HEAP_LIMIT[11:0], v);
+		if (v !== 32'd0) begin errors = errors + 1; $display("FAIL atg_cp_ctl.heap_limit_zero: got %h", v); end
 		expect_info("locked_idle", 32'd0, 32'd0);
 
 		ctrl(32'd1 << GHCI_CTRL_RUN);
 		expect_state("locked_run", LC_RUNNING);
 
-		/* HEAP_BASE in RUNNING -> LOCKED fault */
-		hcr_write(GHCI_REG_CP_HEAP_BASE[11:0], 32'h0);
-		expect_info("locked_heap_base", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
-		do_reset();
+		/* CP_HEAP_BASE/LIMIT in RUNNING: ignored, no fault */
+		hcr_write(GHCI_REG_CP_HEAP_BASE[11:0], 32'h12340000);
+		hcr_write(GHCI_REG_CP_HEAP_LIMIT[11:0], 32'h56780000);
+		expect_info("heap_no_fault", 32'd0, 32'd0);
+		expect_state("heap_still_running", LC_RUNNING);
 
-		ctrl(32'd1 << GHCI_CTRL_RUN);
-		hcr_write(GHCI_REG_CP_HEAP_LIMIT[11:0], 32'h0);
-		expect_info("locked_heap_limit", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
-		do_reset();
+		/* WDT_CYCLES writable in RUNNING without fault */
+		hcr_write(GHCI_REG_WDT_CYCLES[11:0], 32'h00000ABC);
+		hcr_read(GHCI_REG_WDT_CYCLES[11:0], v);
+		if (v !== 32'h00000ABC) begin errors = errors + 1; $display("FAIL atg_cp_ctl.wdt_run: got %h", v); end
+		expect_info("wdt_no_fault", 32'd0, 32'd0);
 
-		ctrl(32'd1 << GHCI_CTRL_RUN);
+		/* RING_BASE_LO/HI, RING_SIZE in RUNNING -> non-fatal LOCKED_REG (stays RUNNING) */
 		hcr_write(GHCI_REG_RING_BASE_LO[11:0], 32'h1000);
 		expect_info("locked_ring_base_lo", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
-		do_reset();
+		expect_state("locked_nonfatal_run", LC_RUNNING);
+		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
 
-		ctrl(32'd1 << GHCI_CTRL_RUN);
 		hcr_write(GHCI_REG_RING_BASE_HI[11:0], 32'h0);
 		expect_info("locked_ring_base_hi", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
-		do_reset();
+		expect_state("locked_nonfatal_run2", LC_RUNNING);
+		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
 
-		ctrl(32'd1 << GHCI_CTRL_RUN);
 		hcr_write(GHCI_REG_RING_SIZE[11:0], 32'd12);
 		expect_info("locked_ring_size", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
+		expect_state("locked_nonfatal_run3", LC_RUNNING);
+		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
+
+		/* RING_BASE_LO locked in HALTED too (outside IDLE) */
+		ctrl((32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_HALT));
+		expect_state("locked_halted", LC_HALTED);
+		hcr_write(GHCI_REG_RING_BASE_LO[11:0], 32'h2000);
+		expect_info("locked_ring_halted", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
+		expect_state("locked_nonfatal_halted", LC_HALTED);
 		do_reset();
 
 		if (errors == e0)
@@ -556,6 +573,9 @@ module atg_cp_ctl_tb;
 		@(negedge clk);
 		mc_fault = 0;
 		expect_info("u4_blt_mc", {11'd0, 1'b0, 4'd0, 8'd0, GHCI_FAULT_UNIT_BLT, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20004000);
+		/* FAULT_INFO W1C must clear FAULT_ADDR and re-arm latch */
+		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
+		expect_info("u4_blt_w1c_clr", 32'd0, 32'd0);
 		do_reset();
 
 		/* 2. VF MC error reports UNIT 1 */

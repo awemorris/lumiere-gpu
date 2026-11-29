@@ -923,7 +923,7 @@ module atg_top #(
 	wire [31:0] cpu_st_rdata, cp_fence_last, cpu_hcr_rdata, cpu_fault_addr;
 	wire [31:0] diag_cp_pc, diag_cp_status, diag_pipe_fsm;
 	wire [3:0] blt_fsm, mc_fsm, vf_fsm, rx_fsm, rop_fsm;
-	wire cp_fence_ev, cp_halt, cp_open, cpu_fault, cpu_stall, cpu_result;
+	wire cp_fence_ev, cp_halt, cp_open, cp_idle, cpu_fault, cpu_stall, cpu_result;
 	wire [39:0] occ_count;	/* atg_rop's occlusion counter, for QUERY */
 	wire occ_clear, cp_occ_clear;
 	/* The sequencer's µop and the CPU's window, for atg_cp_prot. */
@@ -931,6 +931,7 @@ module atg_top #(
 	wire u_fw, u_ok, u_active, f_chk;
 	wire prot_kick_ok;	/* KICK: the units are session 0's */
 	wire [7:0] prot_wdt_tag;	/* a watchdog fault's job tag */
+	wire prot_any_open;
 	wire [1:0] u_req;
 	wire [7:0] u_tag;
 	wire [5:0] f_slot, v_slot;
@@ -953,6 +954,8 @@ module atg_top #(
 		.HAS_CPU(HAS_CPU),
 		.HAS_DISP(HAS_DISP),
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
+		.DC_HAS_I2C(DC_HAS_I2C),
+		.DC_TEST_MODE(DC_TEST_MODE),
 		.DC_CLIENT(C_DC8),
 		.HAS_DBG(HAS_JTAG),
 		.PACKED(NSU != 0 && SU_PACKED != 0),
@@ -1126,6 +1129,8 @@ module atg_top #(
 		.cp_fence_ev(cp_fence_ev),
 		.cp_halt(cp_halt),
 		.cp_open(cp_open),
+		.cp_idle(cp_idle),
+		.prot_sess_open(prot_any_open),
 		.cpu_fault(cpu_fault),
 		.cpu_fault_addr(cpu_fault_addr),
 		.cpu_stall(cpu_stall),
@@ -1465,7 +1470,8 @@ module atg_top #(
 			.ADDR_W(MC_ADDR_W), .SLOTS(PROT_SLOTS[7:0]), .GRANTS(PROT_GRANTS[15:0]),
 			.GIDX_W(PROT_GIDX_W)
 		) prot (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_n), .por_rst_n(rst_n),
+			.cp_idle(cp_idle), .any_sess_open(prot_any_open),
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 			.hcr_ridx(hcr_ridx), .hcr_rdata(prot_hcr_rdata),
 			.aperture_base(aperture_base), .aperture_limit(aperture_limit),
@@ -1499,6 +1505,7 @@ module atg_top #(
 		assign mc_fault_tag = f_tag;
 		wire unused_p = &{1'b0, sb_re};
 	end else begin : g_no_prot
+		assign prot_any_open = 1'b0;
 		assign prot_hcr_rdata = 32'd0;
 		assign prot_sb_rdata = 32'd0;
 		assign v_slot = 6'd0;

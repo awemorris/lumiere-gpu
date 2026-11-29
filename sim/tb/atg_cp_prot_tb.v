@@ -37,6 +37,9 @@
 module atg_cp_prot_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
+	reg por_rst_n = 1'b0;
+	reg cp_idle = 1'b1;
+	wire any_sess_open;
 	always #5 clk = !clk;
 
 	reg hcr_we = 1'b0;
@@ -44,7 +47,7 @@ module atg_cp_prot_tb;
 	reg [31:0] hcr_wdata = 32'd0;
 	reg [9:0] hcr_ridx = 10'd0;
 	wire [31:0] hcr_rdata;
-	reg [31:0] ap_base = 32'h00000800, ap_limit = 32'h40000000;
+	reg [39:0] ap_base = 40'h0000000800, ap_limit = 40'h0040000000;
 	reg sb_we = 1'b0;
 	reg [5:0] sb_idx = 6'd0;
 	reg [31:0] sb_wdata = 32'd0;
@@ -61,9 +64,9 @@ module atg_cp_prot_tb;
 	wire sw_inv, scrub;
 	reg scrub_busy = 1'b0;
 	wire [5:0] prot_unit;
-	wire [31:0] tbase;
+	wire [39:0] tbase;
 	wire inv_valid, gw_valid;
-	wire [19:0] inv_g;
+	wire [27:0] inv_g;
 	wire [31:0] inv_n;
 	wire [5:0] gw_idx;
 	wire [49:0] gw_data;
@@ -72,8 +75,9 @@ module atg_cp_prot_tb;
 	wire kick_ok;
 	reg su_kick = 1'b0;
 
-	atg_cp_prot #(.SLOTS(8'd31), .GRANTS(16'd64), .GIDX_W(6)) dut (
-		.clk(clk), .rst_n(rst_n),
+	atg_cp_prot #(.ADDR_W(40), .SLOTS(8'd31), .GRANTS(16'd64), .GIDX_W(6)) dut (
+		.clk(clk), .rst_n(rst_n), .por_rst_n(por_rst_n),
+		.cp_idle(cp_idle), .any_sess_open(any_sess_open),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
 		.hcr_wmask(32'hFFFFFFFF), .hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
 		.aperture_base(ap_base), .aperture_limit(ap_limit),
@@ -92,7 +96,7 @@ module atg_cp_prot_tb;
 
 	integer errors = 0, before;
 	integer n_inv = 0, n_scrub = 0, n_inv_mc = 0, n_gw = 0;
-	reg [19:0] last_inv_g;
+	reg [27:0] last_inv_g;
 	reg [31:0] last_inv_n;
 	reg [49:0] last_gw;
 	reg [5:0] last_gw_idx;
@@ -237,25 +241,53 @@ module atg_cp_prot_tb;
 	initial begin
 		before = 0;
 		repeat (4) @(posedge clk);
+		por_rst_n = 1'b1;
 		rst_n = 1'b1;
 		repeat (4) @(posedge clk);
 
 		/* regs */
 		hr(12'h1D0, v);
 		check(v == {16'd64, 8'd12, 8'd31}, "PROT_CAPS");
-		hr(12'h1D8, v);
+		hr(12'h1D4, v);
 		/* [0x800, 0x40000000): G0 0, G1 0x40000: 0x40000 bytes. */
 		check(v == 32'h00040000, "PROT_TABLE_BYTES");
-		hw(12'h1D4, 32'h00123456);
-		hr(12'h1D4, v);
-		check(v == 32'h00123000, "PROT_TABLE aligned");
+		/* HI before LO, ENABLE bit, alignment */
+		hw(12'h1DC, 32'h00000012);
+		check(dut.tbase == 40'd0, "HI alone does not enable");
+		hw(12'h1D8, 32'h00123457);
+		hr(12'h1D8, v);
+		check(v == 32'h00123001, "PROT_TABLE_LO aligned + EN");
+		hr(12'h1DC, v);
+		check(v == 32'h00000012, "PROT_TABLE_HI readback");
+		check(dut.tbase == 40'h12_00123000, "tbase HI+LO latched");
 		sr(6'h2E, v);
 		check(v[1:0] == 2'b11 && v[13:8] == 6'd31 && v[31:16] == 16'd64, "PROT_INFO");
-		hw(12'h1D4, 32'h00200000);
+		/* Locked outside IDLE */
+		cp_idle = 1'b0;
+		hw(12'h1D8, 32'h00300000);
+		hr(12'h1D8, v);
+		check(v == 32'h00123001, "PROT_TABLE_LO locked outside IDLE");
+		cp_idle = 1'b1;
+		/* CTRL.RESET clears ENABLE while keeping address */
+		@(negedge clk);
+		rst_n = 1'b0;
+		repeat (2) @(posedge clk);
+		rst_n = 1'b1;
+		repeat (2) @(posedge clk);
+		hr(12'h1D8, v);
+		check(v == 32'h00123000, "PROT_TABLE_LO addr kept, EN=0 after RESET");
+		hr(12'h1DC, v);
+		check(v == 32'h00000012, "PROT_TABLE_HI kept after RESET");
+		check(dut.tbase == 40'd0, "tbase 0 when EN=0");
+		/* Re-enable with HI=0, LO=0x00200001; lock while session open (active or faulted unclosed) */
+		hw(12'h1DC, 32'd0);
+		hw(12'h1D8, 32'h00200001);
 		sw(6'h28, {18'd0, 6'd3, 8'd5});	/* tag 5 -> slot 3 */
-		hw(12'h1D4, 32'h00300000);
-		hr(12'h1D4, v);
-		check(v == 32'h00200000, "PROT_TABLE locked");
+		repeat (4) @(posedge clk);
+		check(any_sess_open == 1'b1, "any_sess_open set");
+		hw(12'h1D8, 32'h00300001);
+		hr(12'h1D8, v);
+		check(v == 32'h00200001, "PROT_TABLE locked");
 		sr(6'h30, v);
 		check(v == 32'd0, "PROT_G0");
 		sr(6'h31, v);

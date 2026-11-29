@@ -30,8 +30,20 @@
  *  dw 15: FMT_LIMITS ([3:0] colour attachments = MRT_COUNT)
  *  dw 16: FMT_FIRST (32)
  *  dw 17: FMT_COUNT (160)
- *  dw 18: EXTCAP_PRESENT (bit n = capability ID n present)
- *  dw 19..31: Reserved (0)
+ *  dw 18: Reserved (0)
+ *  dw 19: SHADER_STAGES
+ *  dw 20: STAGE_LIMITS (0)
+ *  dw 21: DISP_PCLK_MIN_KHZ (0)
+ *  dw 22: DISP_PCLK_MAX_KHZ (0)
+ *  dw 23: DISP_PCLK_INFO
+ *  dw 24: DISP_LIMITS_H
+ *  dw 25: DISP_LIMITS_V
+ *  dw 26: DESC_LIMITS
+ *  dw 27: TEX_LIMITS
+ *  dw 28: DISP_MIN_H_BLANK
+ *  dw 29: DISP_MIN_V_BLANK
+ *  dw 30: TIMESTAMP_HZ
+ *  dw 31: TEX_LIMITS_3D
  *  dw 32..191: FMT[v] (GhciFormat v = 0..159 capabilities:
  *               [8:0] OPTIMAL, [17:9] LINEAR,
  *               [21:18] BUFFER, [22] SCANOUT, [31:23] 0)
@@ -73,6 +85,9 @@ module atg_cp_caps #(
 	parameter BLT_TILE = 1,
 	parameter HAS_DISP = 0,
 	parameter DC_HAS_CURSOR = 0,
+	parameter DC_HAS_I2C = 0,
+	parameter DC_TEST_MODE = 0,
+	parameter [31:0] TIMESTAMP_HZ = 32'd0,
 	parameter HAS_TU = 0,
 	parameter TU_BILINEAR = 0,
 	parameter HAS_FFILT = 0,
@@ -223,7 +238,7 @@ module atg_cp_caps #(
 		((HAS_BLT != 0) && (BLT_BLEND != 0)) ? 1'b1 : 1'b0,       /* [17] BLT_BLEND */
 		((HAS_TU != 0) && (TU_BILINEAR != 0)) ? 1'b1 : 1'b0,      /* [16] TU_BILINEAR */
 		MRT_COUNT[3:0],                            /* [15:12] MAX_MRT */
-		1'b0,                                      /* [11] reserved (0 in ATG1) */
+		(HAS_FFILT != 0) ? 1'b1 : 1'b0,            /* [11] FFILT_FP32 */
 		(HAS_FFILT != 0) ? 1'b1 : 1'b0,            /* [10] FFILT_FP16 */
 		(HAS_FMT_SRGB != 0) ? 1'b1 : 1'b0,         /* [9] SRGB */
 		1'b0,                                      /* [8] ASTC */
@@ -418,7 +433,48 @@ module atg_cp_caps #(
 	/* Format query port */
 	assign fmt_val = calc_fmt_word(fmt_idx);
 
-	/* Unified parameter-constant ROM for all dwords (0..18, 32..188, zero elsewhere). */
+	/* Extended Words 19..31 */
+	wire [31:0] calc_shader_stages = {
+		27'd0,
+		1'b0,                                      /* [4] STREAM_OUT */
+		1'b0,                                      /* [3] TESSELLATION */
+		1'b0,                                      /* [2] GEOMETRY_SHADER */
+		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [1] MESH_SHADER */
+		1'b0                                       /* [0] TASK_SHADER (reserved 0) */
+	};
+	wire [31:0] calc_disp_pclk_info = (HAS_DISP != 0) ? {
+		(DC_TEST_MODE != 0) ? 8'd1 : 8'd2,         /* [31:24] FIXED_MODE_COUNT */
+		3'd1,                                      /* [23:21] DISPLAY_COUNT */
+		(DC_HAS_I2C != 0) ? 1'b1 : 1'b0,           /* [20] HAS_I2C */
+		1'b1,                                      /* [19] HAS_SENSE */
+		(DC_HAS_CURSOR != 0) ? 1'b1 : 1'b0,        /* [18] HAS_CURSOR */
+		1'b0,                                      /* [17] TMDS_SCRAMBLE */
+		1'b0,                                      /* [16] ARBITRARY_PCLK */
+		16'd0                                      /* [15:0] TOL_PPM */
+	} : 32'd0;
+	wire [31:0] calc_disp_limits_h = (HAS_DISP != 0) ? {16'd2200, 16'd1920} : 32'd0;
+	wire [31:0] calc_disp_limits_v = (HAS_DISP != 0) ? {16'd1125, 16'd1080} : 32'd0;
+	wire [31:0] calc_disp_min_h_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
+	wire [31:0] calc_disp_min_v_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
+	wire [31:0] calc_desc_limits = {
+		11'd0,                                     /* [31:21] reserved */
+		1'b0,                                      /* [20] CAP_NON_UNIFORM_TEX_IDX */
+		4'd13,                                     /* [19:16] INDEX_BITS */
+		8'd32,                                     /* [15:8] DESC_CACHE_ENTRIES */
+		8'd8                                       /* [7:0] MAX_DESCRIPTOR_SETS */
+	};
+	wire [31:0] calc_tex_limits = {
+		((HAS_TU != 0) && (NSU != 0)) ? 16'd16384 : 16'd0,                          /* [31:16] MAX_TEX_EXTENT */
+		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_ARRAY != 0)) ? 12'd2047 : 12'd0,   /* [15:4] MAX_ARRAY_LAYERS_M1 */
+		((HAS_TU != 0) && (NSU != 0)) ? 4'd13 : 4'd1                                /* [3:0] MAX_MIP_LEVELS */
+	};
+	wire [31:0] calc_timestamp_hz = (TIMESTAMP_HZ != 32'd0) ? TIMESTAMP_HZ : GCLK_HZ;
+	wire [31:0] calc_tex_limits_3d = {
+		16'd0,
+		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 16'd2048 : 16'd0  /* [15:0] MAX_TEX_DEPTH_3D */
+	};
+
+	/* Unified parameter-constant ROM for all dwords (0..31, 32..191, zero elsewhere). */
 	(* rom_style = "distributed" *) reg [31:0] caps_rom [0:511];
 	integer ci;
 	initial begin
@@ -442,7 +498,20 @@ module atg_cp_caps #(
 		caps_rom[15] = {28'd0, MRT_COUNT[3:0]};
 		caps_rom[16] = 32'd32;	/* FMT_FIRST */
 		caps_rom[17] = 32'd160;	/* FMT_COUNT */
-		caps_rom[18] = calc_extcap_present;
+		caps_rom[18] = 32'd0;	/* Reserved (0 in GHCI 1.0) */
+		caps_rom[19] = calc_shader_stages;
+		caps_rom[20] = 32'd0;	/* STAGE_LIMITS (GS/Tess unsupported) */
+		caps_rom[21] = 32'd0;	/* DISP_PCLK_MIN_KHZ (ARBITRARY_PCLK == 0) */
+		caps_rom[22] = 32'd0;	/* DISP_PCLK_MAX_KHZ (ARBITRARY_PCLK == 0) */
+		caps_rom[23] = calc_disp_pclk_info;
+		caps_rom[24] = calc_disp_limits_h;
+		caps_rom[25] = calc_disp_limits_v;
+		caps_rom[26] = calc_desc_limits;
+		caps_rom[27] = calc_tex_limits;
+		caps_rom[28] = calc_disp_min_h_blank;
+		caps_rom[29] = calc_disp_min_v_blank;
+		caps_rom[30] = calc_timestamp_hz;
+		caps_rom[31] = calc_tex_limits_3d;
 		for (ci = 0; ci < 32; ci = ci + 1) begin
 			caps_rom[{4'd1, ci[4:0]}] = calc_fmt_word({3'd0, ci[4:0]});
 			caps_rom[{4'd2, ci[4:0]}] = calc_fmt_word({3'd1, ci[4:0]});

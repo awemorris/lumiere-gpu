@@ -59,6 +59,9 @@ module atg_cp_prot #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire por_rst_n,
+	input wire cp_idle,
+	output wire any_sess_open,
 
 	/* Host registers (atg_cp_regs' snoop bus). */
 	input wire hcr_we,
@@ -96,7 +99,7 @@ module atg_cp_prot #(
 	output reg [5:0] prot_unit,
 
 	/* The MC (atg_mc_prot). */
-	output reg [ADDR_W-1:0] tbase,
+	output wire [ADDR_W-1:0] tbase,
 	output wire inv_valid,
 	output reg [ADDR_W-13:0] inv_g,
 	output reg [31:0] inv_n,
@@ -122,9 +125,10 @@ module atg_cp_prot #(
 	`include "ghci_regs.vh"
 
 	localparam GW = ADDR_W - 12;
-	localparam [9:0] I_CAPS = REG_OFF[11:2];
-	localparam [9:0] I_TABLE = REG_OFF[11:2] + 10'd1;
-	localparam [9:0] I_TBYTES = REG_OFF[11:2] + 10'd2;
+	localparam [9:0] I_CAPS     = REG_OFF[11:2];
+	localparam [9:0] I_TBYTES   = REG_OFF[11:2] + 10'd1;
+	localparam [9:0] I_TABLE_LO = REG_OFF[11:2] + 10'd2;
+	localparam [9:0] I_TABLE_HI = REG_OFF[11:2] + 10'd3;
 
 	localparam [5:0] W_SLOT = 6'h28;
 	localparam [5:0] W_INV_G = 6'h29;
@@ -213,8 +217,7 @@ module atg_cp_prot #(
 				map_v_b[gsi][{1'b0, fc_tag_v0_c_r[gsi]}];
 			assign sw_mv_cur_8[gsi] =
 				(sw_bank_v0_r[gsi] && (sw_tag_v0_b_r[gsi] == w_tag[4:0])) ? sw_slot_nz_b[gsi] :
-				(fc_bank_v0_r[gsi] && (fc_tag_v0_b_r[gsi] == w_tag[4:0])) ? 1'b0 :
-				map_v_b[gsi][w_tag[4:0]];
+				(map_v_b[gsi][w_tag[4:0]] | map_flt_b[gsi][w_tag[4:0]]);
 			assign u_mv_cur_8[gsi] =
 				(sw_bank_v0_r[gsi] && (sw_tag_v0_b_r[gsi] == u_tag[4:0])) ? sw_slot_nz_b[8 + gsi] :
 				(fc_bank_v0_r[gsi] && (fc_tag_v0_b_r[gsi] == u_tag[4:0])) ? 1'b0 :
@@ -513,6 +516,8 @@ module atg_cp_prot #(
 					if (fc_en_sf_r[fr_i] && (fc_slot_sf_r[fr_i] == {fr_i[2:0], fc_i[2:0]}))
 						slot_faulted[fr_i*8 + fc_i] <= 1'b1;
 					if (sw_go_sf_r[fr_i] && sw_slot_nz_sf_r[fr_i] && (sw_slot_sf_r[fr_i] == {fr_i[2:0], fc_i[2:0]}))
+						slot_faulted[fr_i*8 + fc_i] <= 1'b0;
+					else if (sw_go_sf_r[fr_i] && (w_old_tv_r[fr_i] == {fr_i[2:0], fc_i[2:0]}) && (sw_slot_sf_r[fr_i] != {fr_i[2:0], fc_i[2:0]}))
 						slot_faulted[fr_i*8 + fc_i] <= 1'b0;
 				end
 			end
@@ -997,10 +1002,25 @@ module atg_cp_prot #(
 		end
 	end
 	wire [63:0] sb_wdata64 = {32'd0, sb_wdata};
-	wire [63:0] tbase_wmask = {32'd0, hcr_wmask};
-	wire [63:0] tbase_wdata = {32'd0, hcr_wdata};
-	wire [ADDR_W-1:0] tbase_next = (tbase & ~tbase_wmask[ADDR_W-1:0]) |
-		(tbase_wdata[ADDR_W-1:0] & tbase_wmask[ADDR_W-1:0]);
+	localparam [63:0] ADDR_MASK = {{(64-ADDR_W){1'b0}}, {ADDR_W{1'b1}}};
+	reg [19:0] tbase_lo_r;
+	reg [31:0] tbase_hi_r;
+	reg [31:0] tbase_hi_live_r;
+	reg prot_en_r;
+
+	wire any_sess_open_w = (|tag_v[63:1]) || (n_slots != 7'd0);
+	assign any_sess_open = any_sess_open_w;
+
+	wire [63:0] tbase_full_w = prot_en_r ? {tbase_hi_live_r, tbase_lo_r, 12'd0} : 64'd0;
+	assign tbase = tbase_full_w[ADDR_W-1:0];
+
+	wire [19:0] tbase_lo_next =
+		((tbase_lo_r & ~hcr_wmask[31:12]) | (hcr_wdata[31:12] & hcr_wmask[31:12])) &
+		ADDR_MASK[31:12];
+	wire [31:0] tbase_hi_next =
+		((tbase_hi_r & ~hcr_wmask) | (hcr_wdata & hcr_wmask)) &
+		ADDR_MASK[63:32];
+
 	wire [63:0] tbase_ext = {{(64-ADDR_W){1'b0}}, tbase};
 	wire [63:0] tbytes_ext = {{(64-ADDR_W){1'b0}}, tbytes_r};
 	wire [63:0] g0_ext = {{(64-GW){1'b0}}, g0_r};
@@ -1011,13 +1031,33 @@ module atg_cp_prot #(
 	reg [19:0] gbase;
 	reg [20:0] glimit;
 	reg [9:0] gctl;
+
+	wire prot_tbl_wr_ok0 = hcr_we && cp_idle && !any_sess_open_w && !sw_go_tb0_r;
+	wire prot_tbl_wr_ok1 = hcr_we && cp_idle && !any_sess_open_w && !sw_go_tb1_r;
+
+	/* Table address registers survive CTRL.RESET (por_rst_n only); HI latches live on LO write. */
+	always @(posedge clk or negedge por_rst_n) begin
+		if (!por_rst_n) begin
+			tbase_lo_r      <= 20'd0;
+			tbase_hi_r      <= 32'd0;
+			tbase_hi_live_r <= 32'd0;
+		end else begin
+			if (prot_tbl_wr_ok1 && hcr_widx == I_TABLE_HI)
+				tbase_hi_r <= tbase_hi_next;
+			if (prot_tbl_wr_ok0 && hcr_widx == I_TABLE_LO) begin
+				tbase_lo_r      <= tbase_lo_next;
+				tbase_hi_live_r <= tbase_hi_r;
+			end
+		end
+	end
+
 	assign inv_valid = inv_p;
 	assign gw_valid = gw_p;
 	assign gw_data = {glimit, gbase, gctl[2], gctl[1], gctl[9:4], gctl[0]};
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			tbase <= {ADDR_W{1'b0}};
+			prot_en_r <= 1'b0;
 			sw_go_tb0_r <= 1'b0;
 			sw_go_tb1_r <= 1'b0;
 			inv_p <= 1'b0;
@@ -1033,10 +1073,8 @@ module atg_cp_prot #(
 			sw_go_tb1_r <= slot_wr;
 			inv_p <= 1'b0;
 			gw_p <= 1'b0;
-			if (hcr_we && hcr_widx == I_TABLE && n_slots == 7'd0 && !sw_go_tb0_r)
-				tbase[19:12] <= tbase_next[19:12];
-			if (hcr_we && hcr_widx == I_TABLE && n_slots == 7'd0 && !sw_go_tb1_r)
-				tbase[ADDR_W-1:20] <= tbase_next[ADDR_W-1:20];
+			if (prot_tbl_wr_ok0 && hcr_widx == I_TABLE_LO && hcr_wmask[0])
+				prot_en_r <= hcr_wdata[0];
 			if (sb_we) begin
 				case (sb_idx)
 				W_INV_G: inv_g <= sb_wdata64[GW-1:0];
@@ -1096,9 +1134,10 @@ module atg_cp_prot #(
 		hcr_rdata = 32'd0;
 		case (hcr_ridx)
 		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {25'd0, active_sess_cnt};
-		I_CAPS: hcr_rdata = {GRANTS, 8'd12, SLOTS};
-		I_TABLE: hcr_rdata = tbase_ext[31:0];
-		I_TBYTES: hcr_rdata = tbytes_ext[31:0];
+		I_CAPS:     hcr_rdata = {GRANTS, 8'd12, SLOTS};
+		I_TBYTES:   hcr_rdata = tbytes_ext[31:0];
+		I_TABLE_LO: hcr_rdata = {tbase_lo_r, 11'd0, prot_en_r};
+		I_TABLE_HI: hcr_rdata = tbase_hi_r;
 		default: ;
 		endcase
 		sb_rdata = 32'd0;
@@ -1112,12 +1151,11 @@ module atg_cp_prot #(
 		endcase
 	end
 
-	wire unused_ok = &{1'b0, hcr_wdata, SLOTS[7:6], gctl[3], aperture_base[11:0],
+	wire unused_ok = &{1'b0, hcr_wdata, hcr_wmask[11:1], SLOTS[7:6], gctl[3], aperture_base[11:0],
 		ns_inc_co, ns_dec_co, sw_co, lim_co, span_bo, tg_co, g_span_r[GW], sw_tag_hi_rep[7:6],
-		w_old_raw2, w_old_raw3, w_old_raw4, w_old_raw5, tbase_next[11:0],
+		w_old_raw2, w_old_raw3, w_old_raw4, w_old_raw5, ADDR_MASK[11:0], tbase_full_w[63:ADDR_W],
 		sw_slot_nz_b[15:2], ac_co1, ac_co2, ac_co3, ac_co4,
-		sb_wdata64[63:32], tbase_wmask[63:32], tbase_wdata[63:32],
-		tbase_ext[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
+		sb_wdata64[63:32], tbase_ext[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
 endmodule
 
 `default_nettype wire

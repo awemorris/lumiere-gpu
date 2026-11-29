@@ -37,6 +37,12 @@
 
 module atg_top_prot_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
+	localparam [16:0] GHCI_EXTCAP                = 17'h0000C;
+	localparam [16:0] GHCI_LEGACY_APERTURE_BASE  = 17'h00028;
+	localparam [16:0] GHCI_LEGACY_APERTURE_LIMIT = 17'h0002C;
+	localparam [16:0] GHCI_LEGACY_FENCE_LAST     = 17'h00070;
+	localparam [7:0]  GHCI_XCAP_PROT             = 8'd9;
 
 	localparam IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex";
 	localparam DMEM = "fw/cp/images/atg1-cp-kc705.dmem.hex";
@@ -203,15 +209,18 @@ module atg_top_prot_tb;
 		end
 		v = prot;
 		check(prot != 32'd0, "PROT in the list");
-		host_read(prot[16:0] + GHCI_PROT_CAPS, v);
+		host_read(GHCI_REG_PROT_CAPS, v);
 		check(v == {16'd64, 8'd12, 8'd31}, "PROT_CAPS");
 		host_write(GHCI_LEGACY_APERTURE_BASE, 32'h00001000);
 		host_write(GHCI_LEGACY_APERTURE_LIMIT, 32'h00100000);
-		host_read(prot[16:0] + GHCI_PROT_TABLE_BYTES, v);
+		host_read(GHCI_REG_PROT_TABLE_BYTES, v);
 		check(v == 32'h00001000, "PROT_TABLE_BYTES");
-		host_write(prot[16:0] + GHCI_PROT_TABLE, 32'h000F0123);
-		host_read(prot[16:0] + GHCI_PROT_TABLE, v);
-		check(v == 32'h000F0000, "PROT_TABLE");
+		host_write(GHCI_REG_PROT_TABLE_HI, 32'h00000012);
+		host_write(GHCI_REG_PROT_TABLE_LO, 32'h000F0123);
+		host_read(GHCI_REG_PROT_TABLE_LO, v);
+		check(v == 32'h000F0001, "PROT_TABLE_LO");
+		host_read(GHCI_REG_PROT_TABLE_HI, v);
+		check(v == 32'h00000012, "PROT_TABLE_HI");
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
 		n = 0;
 		v = 32'd1 << GHCI_CTRL_RESET;
@@ -219,23 +228,25 @@ module atg_top_prot_tb;
 			host_read(GHCI_CTRL, v);
 			n = n + 1;
 		end
-		host_read(prot[16:0] + GHCI_PROT_TABLE, v);
-		check(v == 32'd0, "PROT_TABLE after RESET");
+		host_read(GHCI_REG_PROT_TABLE_LO, v);
+		check(v == 32'h000F0000, "PROT_TABLE_LO after RESET");
+		host_read(GHCI_REG_PROT_TABLE_HI, v);
+		check(v == 32'h00000012, "PROT_TABLE_HI after RESET");
+		host_write(GHCI_REG_PROT_TABLE_HI, 32'd0);
 		group("regs");
 
 		/* own: the driver's order, the sessions, each session's work in its memory. */
 		bring_up;
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v == 32'h00000001, "SESSION_ACTIVE initial == 1");
-		ring_open(TAG_A, 32'd1, 0);
-		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'h00000009, 32'hFFFFFFFF, 2000);
+		check(v == 32'd0, "SESSION_ACTIVE initial == 0");
+		ring_open(TAG_A, 32'd0, 0);
+		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'd1, 32'hFFFFFFFF, 2000);
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v == 32'h00000009, "SESSION_ACTIVE after open(TAG_A=3) == 0x9");
-		ring_open(TAG_B, 32'd1, 1);
-		ring_open(TAG_C, 32'd0, 2);
-		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'h00000049, 32'hFFFFFFFF, 2000);
+		check(v == 32'd1, "SESSION_ACTIVE after open(TAG_A=3) == 1");
+		ring_open(TAG_B, 32'd0, 1);
+		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'd2, 32'hFFFFFFFF, 2000);
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v == 32'h00000049, "SESSION_ACTIVE after open(TAG_A=3, TAG_B=6, TAG_C=7) == 0x49 (C is unprotected)");
+		check(v == 32'd2, "SESSION_ACTIVE after open(TAG_A=3, TAG_B=6) == 2");
 		frame_begin;
 		memory(0, 64'h100, AREA_B, 32'd0);
 		buffer(1, 64'h200, 64'h100, 64'h0);
@@ -243,7 +254,7 @@ module atg_top_prot_tb;
 		fill(4, 64'h400, 64'h200, DATA_B);
 		frame_run(TAG_B, 9);
 		check(mem.peek32(RING_RESULT) == 0 && mem.peek32(RING_RESULT + 8) == 0 &&
-		      mem.peek32(RING_RESULT + 16) == 0 && mem.peek32(RING_RESULT + 56) == 0, "HEAP, the opens");
+		      mem.peek32(RING_RESULT + 56) == 0, "HEAP, the opens");
 		check(results_ok(9), "B's frame");
 		v = mem.peek32(AREA_B + 32'h1FFC);
 		check(mem.peek32(AREA_B) == DATA_B && v == DATA_B, "B's fill");
@@ -275,14 +286,16 @@ module atg_top_prot_tb;
 		ring_frame(TAG_A, 8);
 		ring_fence(TAG_A);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_session_fault(TAG_A);
+		wait_session_fault(32'd1);
 		host_read(GHCI_STATUS, v);
 		check(v[GHCI_STATUS_FAULTED] == 1'b0, "STATUS.FAULTED == 0 on session fault");
 		check(v[GHCI_STATUS_RUNNING] == 1'b1, "STATUS.RUNNING == 1 on session fault");
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v[TAG_A] == 1'b0, "SESSION_ACTIVE cleared for faulted session");
+		check(v == 32'd1, "SESSION_ACTIVE decremented for faulted session");
 		host_read(GHCI_FAULT_INFO, v);
-		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[15:8] == TAG_A, "FAULT_INFO of the copy");
+		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT, "FAULT_INFO of the copy");
+		host_read(GHCI_REG_FAULT_SESSION, v);
+		check(v == {24'd0, TAG_A}, "FAULT_SESSION of the copy");
 		check(mem.peek32(AREA_A) == DATA_A, "a is not written");
 
 		/* N05 test: subsequent work in faulted session A is NOP, fence completes */
@@ -295,28 +308,57 @@ module atg_top_prot_tb;
 		wait_reg(GHCI_LEGACY_FENCE_LAST, fence_value, 32'hFFFFFFFF, 40000);
 		check(mem.peek32(AREA_A) == DATA_A, "N05: subsequent copy in faulted session A did not modify memory");
 		host_read(GHCI_FAULT_INFO, v);
-		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[15:8] == TAG_A, "FAULT_INFO unchanged (first-fault latch)");
+		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT, "FAULT_INFO unchanged (first-fault latch)");
+		host_read(GHCI_REG_FAULT_SESSION, w);
+		check(w == {24'd0, TAG_A}, "FAULT_SESSION unchanged (first-fault latch)");
 		/* Clear FAULT_INFO via W1C */
 		host_write(GHCI_REG_FAULT_INFO, v);
 		host_read(GHCI_REG_FAULT_INFO, v);
 		check(v == 32'd0, "FAULT_INFO cleared via W1C");
+		host_read(GHCI_REG_FAULT_SESSION, v);
+		check(v == 32'd0, "FAULT_SESSION cleared via W1C");
+		host_read(GHCI_REG_FAULT_ADDR_LO, v);
+		check(v == 32'd0, "FAULT_ADDR_LO cleared via W1C");
 
 		ring_close(TAG_B, 1);
-		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'h00000001, 32'hFFFFFFFF, 2000);
+		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'd0, 32'hFFFFFFFF, 2000);
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v == 32'h00000001, "SESSION_ACTIVE after fault and close(B) == 0x1");
+		check(v == 32'd0, "SESSION_ACTIVE after fault and close(B) == 0");
+		/* Faulted unclosed session A still locks PROT_TABLE_LO even in IDLE -> non-fatal LOCKED_REG */
+		host_write(GHCI_REG_CTRL, 32'd0);
+		wait_reg(GHCI_REG_STATUS, 32'd0, 32'h000F0001, 40000);
+		host_write(GHCI_REG_PROT_TABLE_LO, 32'h000E0001);
+		host_read(GHCI_REG_FAULT_INFO, v);
+		check(v[3:0] == GHCI_FAULT_KIND_LOCKED_REG && v[7:4] == GHCI_FAULT_UNIT_CP, "LOCKED_REG with faulted unclosed session");
+		host_read(GHCI_REG_FAULT_SESSION, v);
+		check(v == 32'd0, "LOCKED_REG sets FAULT_SESSION == 0");
+		host_read(GHCI_REG_STATUS, v);
+		check(v[2] == 1'b0, "LOCKED_REG did not enter FAULTED");
+		host_read(GHCI_REG_PROT_TABLE_LO, v);
+		check(v == (TABLE | (32'd1 << GHCI_PROT_TABLE_ENABLE)), "PROT_TABLE_LO unchanged while faulted session open");
+		host_write(GHCI_REG_FAULT_INFO, 32'hFFFFFFFF);
+		/* Closing faulted session A allows PROT_TABLE_LO write in IDLE */
+		host_write(GHCI_REG_CTRL, 32'd1 << GHCI_CTRL_RUN);
+		ring_close(TAG_A, 0);
+		host_write(GHCI_REG_CTRL, 32'd0);
+		wait_reg(GHCI_REG_STATUS, 32'd0, 32'h000F0001, 40000);
+		host_write(GHCI_REG_PROT_TABLE_LO, 32'h000E0001);
+		host_read(GHCI_REG_PROT_TABLE_LO, v);
+		check(v == 32'h000E0001, "PROT_TABLE_LO writable once faulted session closed");
+		host_write(GHCI_REG_PROT_TABLE_LO, TABLE | (32'd1 << GHCI_PROT_TABLE_ENABLE));
+		host_read(GHCI_REG_FAULT_INFO, v);
+		check(v == 32'd0, "no fault on PROT_TABLE_LO write after faulted session closed");
 		group("refuse");
 
 		/* grant: RESET, the driver's order again, then GRANT(A, read, b) before A's frame. */
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
 		wait_state(4'd0);
 		bring_up;
-		ring_open(TAG_A, 32'd1, 0);
-		ring_open(TAG_B, 32'd1, 1);
-		ring_open(TAG_C, 32'd0, 2);
-		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'h00000049, 32'hFFFFFFFF, 2000);
+		ring_open(TAG_A, 32'd0, 0);
+		ring_open(TAG_B, 32'd0, 1);
+		wait_reg(GHCI_REG_SESSION_ACTIVE, 32'd2, 32'hFFFFFFFF, 2000);
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v == 32'h00000049, "SESSION_ACTIVE after open(TAG_A=3, TAG_B=6, TAG_C=7) == 0x49 (C is unprotected)");
+		check(v == 32'd2, "SESSION_ACTIVE after open(TAG_A=3, TAG_B=6) == 2");
 		frame_begin;
 		memory(0, 64'h100, AREA_B, 32'd0);
 		frame_run(TAG_B, 1);
@@ -338,8 +380,8 @@ module atg_top_prot_tb;
 		buffer(4, 64'h202, 64'h101, 64'h0);
 		pool(6, 64'h300);
 		copy(7, 64'h402, 64'h202, 64'h200);
-		frame_run(TAG_C, 12);
-		check(results_ok(12) && mem.peek32(AREA_C) == DATA_B, "C copies b unchecked");
+		frame_run(8'd0, 12);
+		check(results_ok(12) && mem.peek32(AREA_C) == DATA_B, "Session 0 copies b unchecked");
 		ring_grant(TAG_A, AREA_B, 4);
 		ring_revoke(TAG_A, AREA_B, 5);
 		frame_begin;
@@ -356,15 +398,17 @@ module atg_top_prot_tb;
 		ring_frame(TAG_A, 5);
 		ring_fence(TAG_A);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_session_fault(TAG_A);
+		wait_session_fault(32'd1);
 		host_read(GHCI_STATUS, v);
 		check(v[GHCI_STATUS_FAULTED] == 1'b0, "STATUS.FAULTED == 0 on session fault after revoke");
 		check(v[GHCI_STATUS_RUNNING] == 1'b1, "STATUS.RUNNING == 1 on session fault after revoke");
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v[TAG_A] == 1'b0, "SESSION_ACTIVE cleared after revoke fault");
+		check(v == 32'd1, "SESSION_ACTIVE decremented after revoke fault");
 		host_read(GHCI_FAULT_INFO, v);
-		check(mem.peek32(RING_RESULT + 48) == 0 && v[3:0] == GHCI_FAULT_KIND_PERM_FAULT &&
-		      v[15:8] == TAG_A, "FAULT_INFO after the revoke");
+		check(mem.peek32(RING_RESULT + 48) == 0 && v[3:0] == GHCI_FAULT_KIND_PERM_FAULT,
+		      "FAULT_INFO after the revoke");
+		host_read(GHCI_REG_FAULT_SESSION, v);
+		check(v == {24'd0, TAG_A}, "FAULT_SESSION after the revoke");
 		group("revoke");
 
 		if (errors == 0)

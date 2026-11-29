@@ -2024,7 +2024,7 @@ module atg_cp_ring #(
 			doorbell_r   <= 3'd0;
 			doorbell_w_r <= 3'd0;
 		end else begin
-			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open}};
+			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open && !halt}};
 			hcr_we_cfg_b[4]   <= hcr_we_lo64;
 			hcr_we_db         <= hcr_we_lo64;
 			hcr_we_dma        <= hcr_we_lo64;
@@ -2058,7 +2058,7 @@ module atg_cp_ring #(
 			doorbell_r   <= 3'd0;
 			doorbell_w_r <= 3'd0;
 		end else begin
-			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open}};
+			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open && !halt}};
 			hcr_we_cfg_b[4]   <= hcr_we_lo64;
 			hcr_we_db         <= hcr_we_lo64;
 			hcr_we_dma        <= hcr_we_lo64;
@@ -2091,7 +2091,7 @@ module atg_cp_ring #(
 			doorbell0_rep <= 4'd0;
 		end else begin
 			hcr_we_cfg <= hcr_we && (hcr_widx[9:6] == 4'd0);
-			hcr_we_cfg_open_r <= {4{hcr_we && (hcr_widx[9:6] == 4'd0) && open}};
+			hcr_we_cfg_open_r <= {4{hcr_we && (hcr_widx[9:6] == 4'd0) && open && !halt}};
 			widx_a     <= hcr_widx;
 			widx_b     <= hcr_widx;
 			doorbell[0] <= hcr_we && (hcr_widx[9:6] == 4'd0) && (hcr_widx[5:0] == I_WPTR0[5:0]);
@@ -5097,7 +5097,7 @@ module atg_cp_ring #(
 				base_act_r <= base_act;
 				rptr_act_r <= rptr_act;
 			end
-			if (st != R_IDLE || (hcr_we_cfg && open)) begin
+			if (st != R_IDLE || (hcr_we_cfg && open && !halt)) begin
 				pa_hdr_age <= 2'd0;
 			end else begin
 				case (pa_hdr_age)

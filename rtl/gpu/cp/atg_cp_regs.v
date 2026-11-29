@@ -149,8 +149,6 @@ module atg_cp_regs #(
 	localparam [16:0] GHCI_REG_EXTCAP_PTR     = 17'h0000C;
 	localparam [16:0] GHCI_REG_IRQ_SET        = 17'h00040;
 	localparam [16:0] GHCI_REG_SCRATCH        = 17'h00044;
-	localparam [16:0] GHCI_REG_CP_HEAP_BASE   = 17'h00050;
-	localparam [16:0] GHCI_REG_CP_HEAP_LIMIT  = 17'h00054;
 	localparam [16:0] GHCI_REG_TIMESTAMP_HI   = 17'h00060;
 	localparam [16:0] GHCI_LEGACY_FENCE_LAST  = 17'h00070;
 	localparam [16:0] GHCI_REG_DIAG_CP_PC     = 17'h00074;
@@ -158,8 +156,6 @@ module atg_cp_regs #(
 	localparam [9:0] HCR_IDX_EXTCAP_PTR     = GHCI_REG_EXTCAP_PTR[11:2];     /* 3  (0x00C) */
 	localparam [9:0] HCR_IDX_IRQ_SET        = GHCI_REG_IRQ_SET[11:2];        /* 16 (0x040) */
 	localparam [9:0] HCR_IDX_SCRATCH        = GHCI_REG_SCRATCH[11:2];        /* 17 (0x044) */
-	localparam [9:0] HCR_IDX_CP_HEAP_BASE   = GHCI_REG_CP_HEAP_BASE[11:2];   /* 20 (0x050) */
-	localparam [9:0] HCR_IDX_CP_HEAP_LIMIT  = GHCI_REG_CP_HEAP_LIMIT[11:2];  /* 21 (0x054) */
 	localparam [9:0] HCR_IDX_TIMESTAMP_HI   = GHCI_REG_TIMESTAMP_HI[11:2];   /* 24 (0x060) */
 	localparam [9:0] HCR_IDX_FENCE_LAST     = GHCI_LEGACY_FENCE_LAST[11:2];  /* 28 (0x070) */
 	localparam [9:0] HCR_IDX_DIAG_CP_PC     = GHCI_REG_DIAG_CP_PC[11:2];     /* 29 (0x074) */
@@ -193,8 +189,6 @@ module atg_cp_regs #(
 		GHCI_REG_IRQ_SET[9:2]:       wdec_p0 = {2'b11, HCR_IDX_IRQ_SET};
 		GHCI_REG_SCRATCH[9:2]:       wdec_p0 = {2'b01, HCR_IDX_SCRATCH};
 		GHCI_REG_WDT_CYCLES[9:2]:    wdec_p0 = {2'b11, HCR_IDX_WDT_CYCLES};
-		GHCI_REG_CP_HEAP_BASE[9:2]:  wdec_p0 = {2'b11, HCR_IDX_CP_HEAP_BASE};
-		GHCI_REG_CP_HEAP_LIMIT[9:2]: wdec_p0 = {2'b11, HCR_IDX_CP_HEAP_LIMIT};
 		GHCI_LEGACY_FENCE_LAST[9:2]: wdec_p0 = {2'b11, HCR_IDX_FENCE_LAST};
 		default:                     wdec_p0 = {2'b00, HCR_IDX_INVALID};
 		endcase
@@ -516,8 +510,6 @@ module atg_cp_regs #(
 				GHCI_REG_IRQ_SET[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_SET};
 				GHCI_REG_SCRATCH[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_SCRATCH};
 				GHCI_REG_WDT_CYCLES[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_WDT_CYCLES};
-				GHCI_REG_CP_HEAP_BASE[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_BASE};
-				GHCI_REG_CP_HEAP_LIMIT[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_LIMIT};
 				GHCI_REG_SESSION_ACTIVE[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_SESSION_ACTIVE};
 				GHCI_REG_FAULT_SESSION[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_SESSION};
 				GHCI_REG_TIMESTAMP_HI[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_HI};
@@ -608,7 +600,7 @@ module atg_cp_regs #(
 			if (reg_rd_b[2]) begin
 				rd_hcr_q <= rd_hcr_next;
 				rd_hcr_lo_q <= rd_hcr_next && (ridx_next[9:6] == 4'd0);
-				rd_hcr_hi_q <= rd_hcr_next && (ridx_next[9:6] != 4'd0);
+				rd_hcr_hi_q <= rd_hcr_next && ((ridx_next[9:6] != 4'd0) || (ridx_next == HCR_IDX_SESSION_ACTIVE));
 			end
 			if (reg_rd_b[3]) rd_state_q <= 1'b0;
 		end
@@ -660,7 +652,7 @@ module atg_cp_regs #(
 			if (reg_rd_b[2]) begin
 				rd_hcr_q <= rd_hcr_next;
 				rd_hcr_lo_q <= rd_hcr_next && (ridx_next[9:6] == 4'd0);
-				rd_hcr_hi_q <= rd_hcr_next && (ridx_next[9:6] != 4'd0);
+				rd_hcr_hi_q <= rd_hcr_next && ((ridx_next[9:6] != 4'd0) || (ridx_next == HCR_IDX_SESSION_ACTIVE));
 			end
 			if (reg_rd_b[3]) rd_state_q <= 1'b0;
 		end
@@ -692,8 +684,6 @@ module atg_cp_regs #(
 			GHCI_REG_IRQ_SET[7:2]:        idx_lo = HCR_IDX_IRQ_SET[5:0];
 			GHCI_REG_SCRATCH[7:2]:        idx_lo = HCR_IDX_SCRATCH[5:0];
 			GHCI_REG_WDT_CYCLES[7:2]:     idx_lo = HCR_IDX_WDT_CYCLES[5:0];
-			GHCI_REG_CP_HEAP_BASE[7:2]:   idx_lo = HCR_IDX_CP_HEAP_BASE[5:0];
-			GHCI_REG_CP_HEAP_LIMIT[7:2]:  idx_lo = HCR_IDX_CP_HEAP_LIMIT[5:0];
 			GHCI_REG_SESSION_ACTIVE[7:2]: idx_lo = HCR_IDX_SESSION_ACTIVE[5:0];
 			GHCI_REG_FAULT_SESSION[7:2]:  idx_lo = HCR_IDX_FAULT_SESSION[5:0];
 			GHCI_REG_TIMESTAMP_HI[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_HI[5:0];
@@ -771,7 +761,7 @@ module atg_cp_regs #(
 			rd_hcr_lo_q_r <= {8{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
 			rd_hcr_ring_q_r <= {4{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
 			rd_hcr_ctl_q_r <= {4{rd_hcr_c && (ridx_c[9:6] == 4'd0)}};
-			rd_hcr_hi_q_r <= {2{rd_hcr_c && (ridx_c[9:6] != 4'd0)}};
+			rd_hcr_hi_q_r <= {2{rd_hcr_c && ((ridx_c[9:6] != 4'd0) || (ridx_c == HCR_IDX_SESSION_ACTIVE))}};
 			rd_state_q_r <= 4'd0;
 		end
 	end

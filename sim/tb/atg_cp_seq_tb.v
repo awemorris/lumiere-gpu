@@ -121,6 +121,7 @@ module atg_cp_seq_tb;
 		.wdt_tag(8'd0), .mc_fault_req_tag(8'd0), .mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
 		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.prot_sess_open(1'b0),
 		.active_sess_id(16'd0), .submit_pulse(1'b0),
 		.src_fault(8'd0), .src_fault_rep(56'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0), .src_stage(32'd0),
 		.run(), .halt(), .ctrl_irq_global(), .quiesce(), .mc_flush(), .mc_flush_rep(),
@@ -1236,6 +1237,17 @@ module atg_cp_seq_tb;
 		compare("cmd_load_const_512");
 		if (errors == e0)
 			$display("PASS atg_cp_seq.cmd_load_const_512");
+
+		/* 0x2D CMD_LOAD_CONST packet-length mismatch -> GHCI_FAULT_KIND_BAD_REG (Kind 3) */
+		e0 = errors;
+		push(1'b0, {8'd0, 8'hA5, 8'd5, 8'h2D}, 1'b0); /* dwords=5, count=3 expects 6 */
+		push(1'b0, 32'd0, 1'b0);
+		push(1'b0, 32'd3, 1'b0);
+		push(1'b0, 32'hAAAAAAAA, 1'b0);
+		push(1'b0, 32'hBBBBBBBB, 1'b1);
+		expect_fault("cmd_load_const_len_bad", GHCI_FAULT_KIND_BAD_REG, 32'hAAAAAAAA);
+		if (errors == e0)
+			$display("PASS atg_cp_seq.cmd_load_const_len_bad");
 
 		if (errors == 0)
 			$display("PASS atg_cp_seq");

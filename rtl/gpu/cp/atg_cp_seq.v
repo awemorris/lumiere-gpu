@@ -1055,7 +1055,7 @@ module atg_cp_seq #(
 	assign qca_ce_hi = qca_exec_en || qca_wait_en;
 `endif
 
-	reg pay_chk_any_r, pay_inv_op_r;
+	reg pay_chk_any_r, pay_inv_op_r, pay_bad_reg_r;
 	wire [9:0] lc_end_chk;
 	wire lc_end_co;
 	am_add #(.W(10)) u_lc_end (
@@ -1066,8 +1066,10 @@ module atg_cp_seq #(
 	am_add #(.W(8)) u_lc_need (
 		.a({2'd0, in_data[5:0]}), .b(8'd2), .ci(1'b0), .s(lc_need_n), .co(lc_need_co)
 	);
-	wire lc_cnt_bad_c = (in_data[31:6] != 26'd0) || (in_data[5:0] == 6'd0) ||
-		(in_data[5] && (|in_data[4:0])) || (lc_end_chk[9] && (|lc_end_chk[8:0])) || (n != lc_need_n);
+	wire lc_val_bad_c = (in_data[31:6] != 26'd0) || (in_data[5:0] == 6'd0) ||
+		(in_data[5] && (|in_data[4:0])) || (lc_end_chk[9] && (|lc_end_chk[8:0]));
+	wire lc_len_bad_c = (n != lc_need_n);
+	wire pay_bad_reg_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_c;
 	wire pay_inv_op_c =
 		(is_sopen_r1 && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
 		(is_sopen_r1 && p_is_1_r && pay_nz32_c) ||
@@ -1076,31 +1078,33 @@ module atg_cp_seq #(
 		(is_bsess_r && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
 		(is_vmmap_r1 && p_is_0_r && (in_data[31:16] != 16'd0)) ||
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
-		(is_ghci_lc_r && p_is_1_r && lc_cnt_bad_c);
+		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c);
 	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
 	wire bad_absent_comb = 1'b0;
 
 `ifdef SYNTH_KINTEX7
-	wire bad_idx_comb;
+	wire bad_idx_lut;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF8880000)) u_bad_idx (
 		.I0(pay_set_bad_r), .I1(is_set_r1),
 		.I2(pay_dset_bad_r), .I3(is_dset_r1),
 		.I4(pay_chk_v_r),
-		.O(bad_idx_comb)
+		.O(bad_idx_lut)
 	);
+	wire bad_idx_comb = bad_idx_lut || (pay_chk_any_r && pay_bad_reg_r);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire bad_idx_comb;
+	wire bad_idx_lut;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF8880000)) u_bad_idx (
 		.I0(pay_set_bad_r), .I1(is_set_r1),
 		.I2(pay_dset_bad_r), .I3(is_dset_r1),
 		.I4(pay_chk_v_r),
-		.O(bad_idx_comb)
+		.O(bad_idx_lut)
 	);
+	wire bad_idx_comb = bad_idx_lut || (pay_chk_any_r && pay_bad_reg_r);
 `else
-	wire bad_idx_comb = pay_chk_v_r && (
+	wire bad_idx_comb = (pay_chk_v_r && (
 		(is_set_r1 && pay_set_bad_r) ||
 		(is_dset_r1 && pay_dset_bad_r)
-	);
+	)) || (pay_chk_any_r && pay_bad_reg_r);
 `endif
 
 	(* max_fanout = 16 *) reg uop_we_r;
@@ -1118,6 +1122,7 @@ module atg_cp_seq #(
 			pay_chk_p0_r <= 1'b0;
 			pay_chk_any_r <= 1'b0;
 			pay_inv_op_r <= 1'b0;
+			pay_bad_reg_r <= 1'b0;
 			pay_set_bad_r <= 1'b0;
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
@@ -1130,6 +1135,7 @@ module atg_cp_seq #(
 			pay_chk_p0_r <= pay_go_ok_g[0] && p_is_0_rep[0];
 			pay_chk_any_r <= pay_go_ok_g[0];
 			pay_inv_op_r <= pay_inv_op_c;
+			pay_bad_reg_r <= pay_bad_reg_c;
 			pay_set_bad_r <= pay_set_bad_c;
 			pay_dset_bad_r <= pay_dset_bad_c;
 			pay_nz32_r <= pay_nz32_c;
@@ -1146,6 +1152,7 @@ module atg_cp_seq #(
 			pay_chk_p0_r <= 1'b0;
 			pay_chk_any_r <= 1'b0;
 			pay_inv_op_r <= 1'b0;
+			pay_bad_reg_r <= 1'b0;
 			pay_set_bad_r <= 1'b0;
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
@@ -1176,6 +1183,7 @@ module atg_cp_seq #(
 			pay_chk_any_r <= pay_hold_n && pay_pre_go;
 `endif
 			pay_inv_op_r <= pay_inv_op_c;
+			pay_bad_reg_r <= pay_bad_reg_c;
 			pay_set_bad_r <= pay_set_bad_c;
 			pay_dset_bad_r <= pay_dset_bad_c;
 			pay_nz32_r <= pay_nz32_c;

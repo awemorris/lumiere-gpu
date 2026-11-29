@@ -379,7 +379,7 @@ module atg_cp_tb;
 		.fault_session_clear(), .fault_session_tag(), .wdt_tag(8'd0),
 		.f_chk(1'b0), .f_slot(6'd0),
 		.cpu_st_ridx(10'd0), .cpu_st_rdata(), .cp_fence_last(), .cp_fence_ev(),
-		.cp_halt(), .cp_open(), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
+		.cp_halt(), .cp_open(), .cp_idle(), .prot_sess_open(1'b0), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
 		.cpu_stall(1'b0), .cpu_result(1'b0),
 		.occ_count(40'd0), .occ_clear(),
 		.d_we(), .d_idx(), .d_wdata(), .d_wmask(), .d_ridx(), .d_rdata(32'd0),

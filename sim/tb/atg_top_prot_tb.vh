@@ -32,23 +32,23 @@ task wait_state;
 	end
 endtask
 
-/* Waits until SESSION_ACTIVE[tag] becomes 0 and FAULT_INFO is populated. */
+/* Waits until SESSION_ACTIVE reads expect_active and FAULT_INFO is populated. */
 task wait_session_fault;
-	input [7:0] tag;
+	input [31:0] expect_active;
 	reg [31:0] act, info;
 	integer polls;
 	begin
 		polls = 0;
 		host_read(GHCI_REG_SESSION_ACTIVE, act);
 		host_read(GHCI_FAULT_INFO, info);
-		while ((act[tag] != 1'b0 || info == 32'd0) && polls < 40000) begin
+		while ((act != expect_active || info == 32'd0) && polls < 40000) begin
 			host_read(GHCI_REG_SESSION_ACTIVE, act);
 			host_read(GHCI_FAULT_INFO, info);
 			polls = polls + 1;
 		end
-		if (act[tag] != 1'b0 || info == 32'd0) begin
+		if (act != expect_active || info == 32'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_top_prot: waiting for session %0d fault (act=%h, info=%h)", tag, act, info);
+			$display("FAIL atg_top_prot: waiting for session fault (act=%h, info=%h)", act, info);
 		end
 	end
 endtask
@@ -98,10 +98,11 @@ task bring_up;
 		host_write(GHCI_LEGACY_FENCE_LAST, fence_value);
 		host_write(GHCI_CPFW_CTRL, 32'd1 << GHCI_CPFW_CTRL_RUN);
 		wait_reg(GHCI_CPFW_STATUS, 32'h0201, 32'hFF09, 80000);	/* the boot clears 64 KiB of DMEM at most */
-		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 		for (i = 0; i < 1024; i = i + 1)
 			mem.poke32(TABLE + i * 4, 32'd0);
-		host_write(prot[16:0] + GHCI_PROT_TABLE, TABLE);
+		host_write(GHCI_REG_PROT_TABLE_HI, 32'd0);
+		host_write(GHCI_REG_PROT_TABLE_LO, TABLE | (32'd1 << GHCI_PROT_TABLE_ENABLE));
+		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 		for (i = 0; i < 16; i = i + 1)
 			mem.poke32(RING_RESULT + i * 4, NO_RESULT);
 		ring_put({2'b10, 6'd0, 8'd0, 16'd8});
@@ -172,7 +173,7 @@ task ring_close;
 	input [7:0] tag;
 	input integer slot;
 	begin
-		ring_put({2'b10, 6'd0, tag, 16'd4});
+		ring_put({2'b10, 6'd0, 8'd0, 16'd4});
 		ring_put(32'h00010101);
 		ring_put(32'd2);
 		ring_put(RING_RESULT + slot * 8);

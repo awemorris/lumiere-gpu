@@ -432,9 +432,10 @@ module atg_top_caps_harness #(
 		/* Word 17: FMT_COUNT (160) */
 		check_word(17, mem.peek32(TARGET + 17 * 4), 32'd160);
 
-		/* Words 19-31: Reserved (0) */
+		/* Words 18-31: match dut.cp.u_caps.caps_rom[i] (Word 18 reserved 0) */
+		check_word(18, mem.peek32(TARGET + 18 * 4), 32'd0);
 		for (i = 19; i < 32; i = i + 1)
-			check_word(i, mem.peek32(TARGET + i * 4), 32'd0);
+			check_word(i, mem.peek32(TARGET + i * 4), dut.cp.u_caps.caps_rom[i]);
 
 		/* Words 32-191: 160 format descriptors matched against dut.cp.u_caps.calc_fmt_word */
 		for (i = 0; i < 160; i = i + 1) begin

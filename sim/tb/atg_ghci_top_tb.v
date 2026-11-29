@@ -409,24 +409,24 @@ module ghci_probe #(
 			end
 		end
 
-		/* 3. Item 9: Write ordering check for RING_BASE_LO preservation across CP_HEAP_BASE write */
+		/* 3. Item 9: Write ordering check for RING_BASE_LO across reserved 0x050 write (ignored) */
 		host_write(GHCI_REG_RING_BASE_LO, 32'h12345000);
 		host_read(GHCI_REG_RING_BASE_LO, val);
 		check32("RING_BASE_LO initial write/read", val, 32'h12345000);
 
-		host_write(GHCI_REG_CP_HEAP_BASE, 32'h80010000);
-		host_read(GHCI_REG_CP_HEAP_BASE, val);
-		check32("CP_HEAP_BASE write/read", val, 32'h80010000);
+		host_write(17'h00050, 32'h80010000);
+		host_read(17'h00050, val);
+		check32("Reserved 0x050 write ignored / reads 0", val, 32'd0);
 
 		host_read(GHCI_REG_RING_BASE_LO, val);
-		check32("RING_BASE_LO preserved after HEAP write", val, 32'h12345000);
+		check32("RING_BASE_LO preserved after 0x050 write", val, 32'h12345000);
 
 		/* 4. Legacy APERTURE_BASE (0x060) write ignored */
 		host_write(17'h00060, 32'h55AA55AA);
 		host_read(17'h00060, val);
 		check32("Legacy 0x060 write ignored (TIMESTAMP_HI reads 0)", val, 32'd0);
-		host_read(GHCI_REG_CP_HEAP_BASE, val);
-		check32("CP_HEAP_BASE unchanged by 0x060 write", val, 32'h80010000);
+		host_read(17'h00050, val);
+		check32("0x050 remains 0 after 0x060 write", val, 32'd0);
 
 		/* -------------------------------------------------------------
 		 * 5. Item 5: Page 0 Crosstalk Test (混ざりの試験)
@@ -440,8 +440,8 @@ module ghci_probe #(
 		host_write(GHCI_REG_IRQ_ENABLE,    32'h00000007);
 		host_write(GHCI_REG_SCRATCH,       32'hDEADBEEF);
 		host_write(GHCI_REG_WDT_CYCLES,    32'h0000CAFE);
-		host_write(GHCI_REG_CP_HEAP_BASE,  32'h80010000);
-		host_write(GHCI_REG_CP_HEAP_LIMIT, 32'h90010000);
+		host_write(17'h00050,              32'h80010000);
+		host_write(17'h00054,              32'h90010000);
 
 		/* Read back all 64 offsets in 0x000..0x0FC and verify each returns strictly its own value */
 		$display("--- Testing all 64 dwords in Page 0 (0x000..0x0FC) for crosstalk ---");
@@ -475,8 +475,8 @@ module ghci_probe #(
 			17'h00044: check32("Offset 0x044 (SCRATCH)", val, 32'hDEADBEEF);
 			17'h00048: check32("Offset 0x048 (WDT_CYCLES)", val, 32'h0000CAFE);
 			17'h0004C: check32("Offset 0x04C (RESIDENT_WARPS)", val, 32'd0);
-			17'h00050: check32("Offset 0x050 (CP_HEAP_BASE)", val, 32'h80010000);
-			17'h00054: check32("Offset 0x054 (CP_HEAP_LIMIT)", val, 32'h90010000);
+			17'h00050: check32("Offset 0x050 (reserved 0)", val, 32'd0);
+			17'h00054: check32("Offset 0x054 (reserved 0)", val, 32'd0);
 			17'h00058: check32("Offset 0x058 (SESSION_ACTIVE)", val, 32'h00000001);
 			17'h0005C: begin /* TIMESTAMP_LO */
 				if (val == 32'd0) begin
@@ -1053,16 +1053,16 @@ module ghci_probe #(
 		host_write(GHCI_REG_RING_SIZE, 32'h00020000);    /* Attempt write while running */
 		#50;
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS.FAULTED on locked write", {31'd0, val[GHCI_STATUS_FAULTED_BIT]}, 32'd1);
-		check32("STATUS.CP_STATE on locked write is FAULT (7)", {28'd0, val[19:16]}, 32'd7);
+		check32("STATUS.FAULTED == 0 on non-fatal locked write", {31'd0, val[GHCI_STATUS_FAULTED_BIT]}, 32'd0);
+		check32("STATUS.RUNNING == 1 on non-fatal locked write", {31'd0, val[GHCI_STATUS_RUNNING_BIT]}, 32'd1);
 		host_read(GHCI_REG_FAULT_INFO, val);
 		check32("FAULT_INFO kind 7 (LOCKED_REG)", {28'd0, val[3:0]}, 32'd7);
 		check32("FAULT_INFO unit 0 (CP)", {28'd0, val[7:4]}, 32'd0);
 		host_read(GHCI_REG_RING_SIZE, val);
 		check32("RING_SIZE unchanged by locked write", val, 32'h00010000);
 
-		/* FAULTED: any packet appended to the ring is not executed */
-		$display("--- Testing X1: Ring packet queued while FAULTED is not executed ---");
+		/* Non-fatal LOCKED_REG: packet appended to the ring still executes */
+		$display("--- Testing X1: Ring continues executing after non-fatal LOCKED_REG ---");
 		mem.poke32(32'h00004100, 32'h00000633);
 		mem.poke32(32'h00004104, 32'h00008030);
 		mem.poke32(32'h00004108, 32'h00000000);
@@ -1075,8 +1075,8 @@ module ghci_probe #(
 		host_write(GHCI_REG_RING_WPTR, w0 + 32'd6);
 		repeat (30) #50;
 		host_read(GHCI_REG_RING_RPTR, val);
-		check32("RPTR does not advance while FAULTED", val, w0);
-		check32("Memory not written while FAULTED", mem.peek32(32'h00008030), 32'd0);
+		check32("RPTR advances after non-fatal LOCKED_REG", val, w0 + 32'd6);
+		check32("Memory written after non-fatal LOCKED_REG", mem.peek32(32'h00008030), 32'hDEADBEEF);
 
 		$display("--- Testing R3: FAULT_INFO W1C and TIMESTAMP_HI increment ---");
 		/* W1C clears kind [3:0] */

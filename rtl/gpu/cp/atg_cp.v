@@ -59,6 +59,8 @@ module atg_cp #(
 	parameter HAS_VSYNC = 0,	/* vsync is connected (CAPS[10], WAIT_VSYNC) */
 	parameter HAS_DISP = 0,	/* a DISP2 display controller (atg_dc in atg_top): CAPS[3], the DISP2 capability, atg_cp_disp */
 	parameter DISP_PLANES = 2,	/* its planes: 2 with the cursor plane */
+	parameter DC_HAS_I2C = 0,	/* ADV7511 I2C master present (atg_dc) */
+	parameter DC_TEST_MODE = 0,	/* 1: simulation test mode (1 fixed mode) */
 	parameter [7:0] DC_CLIENT = 8'hFF,	/* its MC client (refusals are not device faults) */
 	parameter HAS_DBG = 0,	/* a debug bridge outside the host bus (JTAG; the DBG capability) */
 	parameter PACKED = 0,	/* the SU has the packed arithmetic (CAPS[28]) */
@@ -254,6 +256,8 @@ module atg_cp #(
 	output wire cp_fence_ev,
 	output wire cp_halt,
 	output wire cp_open,
+	output wire cp_idle,
+	input wire prot_sess_open,
 	input wire cpu_fault,
 	input wire [31:0] cpu_fault_addr,
 	input wire cpu_stall,
@@ -1139,6 +1143,8 @@ module atg_cp #(
 		.BLT_TILE(BLT_TILE),
 		.HAS_DISP(HAS_DISP),
 		.DC_HAS_CURSOR(DISP_PLANES > 1),
+		.DC_HAS_I2C(DC_HAS_I2C),
+		.DC_TEST_MODE(DC_TEST_MODE),
 		.HAS_TU(HAS_TU),
 		.TU_BILINEAR(TU_BILINEAR),
 		.HAS_FFILT(HAS_FFILT),
@@ -1415,6 +1421,7 @@ module atg_cp #(
 		.mmu_fault_client(mmu_fault_client), .mmu_fault_session(mmu_fault_session),
 		.mmu_fault_sess_id(mmu_fault_sess_id),
 		.mmu_fault_addr(mmu_fault_addr),
+		.prot_sess_open(prot_sess_open),
 		.wdt_tag(wdt_tag),
 		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : s_seq_bound_sess_16),
 		.submit_pulse(blt_kick_r || draw_kick_r || cs_kick_r || raw_kick_r),
@@ -1449,6 +1456,7 @@ module atg_cp #(
 	assign l2_flush = s_f_flush;
 	assign cp_halt = s_halt;
 	assign cp_open = open_out;
+	assign cp_idle = (s_cp_state == 4'd0);
 
 	/* The state register file. */
 	wire s_uop_we;
