@@ -445,9 +445,9 @@ module atg_cp_caps_tb;
 		r_idx = 9'd16; #1;
 		check_val(r_data_full, 32'd32, "dw16 FMT_FIRST");
 
-		/* dw 17: FMT_COUNT (157) */
+		/* dw 17: FMT_COUNT (160) */
 		r_idx = 9'd17; #1;
-		check_val(r_data_full, 32'd157, "dw17 FMT_COUNT");
+		check_val(r_data_full, 32'd160, "dw17 FMT_COUNT");
 
 		/* dw 18: EXTCAP_PRESENT (bit n = capability ID n present) */
 		r_idx = 9'd18; #1;
@@ -464,36 +464,36 @@ module atg_cp_caps_tb;
 		r_idx = 9'd31; #1; check_val(r_data_full, 32'd0, "dw31 reserved 0");
 
 		/* ------------------------------------------------------------- */
-		/* Test 2: Full configuration format table (dw 32..188)          */
+		/* Test 2: Full configuration format table (dw 32..191)          */
 		/* ------------------------------------------------------------- */
-		/* Format 4 (R5G6B5_UNORM_PACK16, dw 36):
-		 * OPTIMAL = 0x0CF, LINEAR = 0x0CF, BUFFER = 0 => 0x00019ECF */
-		r_idx = 9'd36; fmt_idx = 8'd4; #1;
-		check_val(r_data_full, 32'h00019ECF, "dw36 (FMT 4 R5G6B5)");
-		check_val(fmt_val_full, 32'h00019ECF, "fmt_val port for FMT 4");
+		/* Format 0x02 (R5G6B5_UNORM_P16, dw 34):
+		 * OPTIMAL = 0x0CF, LINEAR = 0x0CF, BUFFER = 0, SCANOUT = 1 => 0x00419ECF */
+		r_idx = 9'd34; fmt_idx = 8'h02; #1;
+		check_val(r_data_full, 32'h00419ECF, "dw34 (FMT 0x02 R5G6B5)");
+		check_val(fmt_val_full, 32'h00419ECF, "fmt_val port for FMT 0x02");
 
-		/* Format 37 (R8G8B8A8_UNORM, dw 69):
-		 * OPTIMAL = 0x0EF, LINEAR = 0x0EF, BUFFER bit 3 (VERTEX) = 1 => 0x0021DEEF */
-		r_idx = 9'd69; fmt_idx = 8'd37; #1;
-		check_val(r_data_full, 32'h0021DEEF, "dw69 (FMT 37 RGBA8_UNORM)");
-		check_val(fmt_val_full, 32'h0021DEEF, "fmt_val port for FMT 37");
+		/* Format 0x20 (R8G8B8A8_UNORM, dw 64):
+		 * OPTIMAL = 0x0CF, LINEAR = 0x1CF, BUFFER = 0xA (STORAGE_TEXEL|VERTEX), SCANOUT = 1 => 0x006B9ECF */
+		r_idx = 9'd64; fmt_idx = 8'h20; #1;
+		check_val(r_data_full, 32'h006B9ECF, "dw64 (FMT 0x20 RGBA8_UNORM)");
+		check_val(fmt_val_full, 32'h006B9ECF, "fmt_val port for FMT 0x20");
 
-		/* Format 43 (R8G8B8A8_SRGB, dw 75):
-		 * OPTIMAL = 0x0CF, LINEAR = 0x0CF, BUFFER = 0 => 0x00019ECF */
-		r_idx = 9'd75; fmt_idx = 8'd43; #1;
-		check_val(r_data_full, 32'h00019ECF, "dw75 (FMT 43 RGBA8_SRGB)");
-		check_val(fmt_val_full, 32'h00019ECF, "fmt_val port for FMT 43");
+		/* Format 0x24 (R8G8B8A8_SRGB, dw 68):
+		 * OPTIMAL = 0x0CF, LINEAR = 0x0CF, BUFFER = 0, SCANOUT = 1 => 0x00419ECF */
+		r_idx = 9'd68; fmt_idx = 8'h24; #1;
+		check_val(r_data_full, 32'h00419ECF, "dw68 (FMT 0x24 RGBA8_SRGB)");
+		check_val(fmt_val_full, 32'h00419ECF, "fmt_val port for FMT 0x24");
 
-		/* Format 124 (D16_UNORM, dw 156):
-		 * OPTIMAL = 0x053, LINEAR = 0x053, BUFFER = 0 => 0x0000A653 */
-		r_idx = 9'd156; fmt_idx = 8'd124; #1;
-		check_val(r_data_full, 32'h0000A653, "dw156 (FMT 124 D16_UNORM)");
-		check_val(fmt_val_full, 32'h0000A653, "fmt_val port for FMT 124");
+		/* Format 0x70 (D16_UNORM, dw 144):
+		 * OPTIMAL = 0x053, LINEAR = 0x053, BUFFER = 0, SCANOUT = 0 => 0x0000A653 */
+		r_idx = 9'd144; fmt_idx = 8'h70; #1;
+		check_val(r_data_full, 32'h0000A653, "dw144 (FMT 0x70 D16_UNORM)");
+		check_val(fmt_val_full, 32'h0000A653, "fmt_val port for FMT 0x70");
 
-		/* dw 189..191: Padding (must be 0) */
-		r_idx = 9'd189; #1; check_val(r_data_full, 32'd0, "dw189 padding 0");
-		r_idx = 9'd190; #1; check_val(r_data_full, 32'd0, "dw190 padding 0");
-		r_idx = 9'd191; #1; check_val(r_data_full, 32'd0, "dw191 padding 0");
+		/* dw 186..191: Unpopulated standard slots 0x9A..0x9F (must be 0) */
+		r_idx = 9'd189; #1; check_val(r_data_full, 32'd0, "dw189 unpopulated 0");
+		r_idx = 9'd190; #1; check_val(r_data_full, 32'd0, "dw190 unpopulated 0");
+		r_idx = 9'd191; #1; check_val(r_data_full, 32'd0, "dw191 unpopulated 0");
 
 		/* dw >= 192: Out of bounds (must be 0) */
 		r_idx = 9'd192; #1; check_val(r_data_full, 32'd0, "dw192 out of bounds 0");
@@ -510,18 +510,17 @@ module atg_cp_caps_tb;
 		check_val(fmt0_no_tu[21], 1'b0, "no_tu FMT0[21] TEX_CUBE is 0");
 		check_val(fmt0_no_tu[22], 1'b0, "no_tu FMT0[22] TEX_TRILINEAR is 0");
 
-		/* Formats under HAS_TU=0:
-		 * SAMPLE(0), FILTER(1), BLIT_SRC(6) masked to 0, BLIT_DST(7) follows HAS_ROP */
-		/* Format 4: flags 0x0CF -> 0x08C => (0x08C << 9) | 0x08C = 0x0001188C */
-		r_idx = 9'd36; fmt_idx = 8'd4; #1;
-		check_val(r_data_no_tu, 32'h0001188C, "no_tu dw36 (FMT 4)");
-		check_val(fmt_val_no_tu, 32'h0001188C, "no_tu fmt_val for FMT 4");
+		/* Formats under HAS_TU=0 (dut_no_tu has HAS_BLT=0, NSU=0, HAS_DISP=0):
+		 * SAMPLE(0), FILTER(1) masked to 0 */
+		/* Format 0x02 (R5G6B5): OPTIMAL = 0x00C, LINEAR = 0x00C => 0x0000180C */
+		r_idx = 9'd34; fmt_idx = 8'h02; #1;
+		check_val(r_data_no_tu, 32'h0000180C, "no_tu dw34 (FMT 0x02)");
+		check_val(fmt_val_no_tu, 32'h0000180C, "no_tu fmt_val for FMT 0x02");
 
-		/* Format 37: flags 0x0EF -> 0x0AC (VERTEX and BLIT_DST preserved),
-		 * BUFFER bit 3 (dw bit 21) preserved => (1<<21) | (0x0AC << 9) | 0x0AC = 0x002158AC */
-		r_idx = 9'd69; fmt_idx = 8'd37; #1;
-		check_val(r_data_no_tu, 32'h002158AC, "no_tu dw69 (FMT 37)");
-		check_val(fmt_val_no_tu, 32'h002158AC, "no_tu fmt_val for FMT 37");
+		/* Format 0x20 (RGBA8_UNORM): OPTIMAL = 0x00C, LINEAR = 0x00C, BUFFER_VERTEX(21) = 1 => 0x0020180C */
+		r_idx = 9'd64; fmt_idx = 8'h20; #1;
+		check_val(r_data_no_tu, 32'h0020180C, "no_tu dw64 (FMT 0x20)");
+		check_val(fmt_val_no_tu, 32'h0020180C, "no_tu fmt_val for FMT 0x20");
 
 		/* ------------------------------------------------------------- */
 		/* Test 4: HAS_ROP = 0 (raster operations disabled)               */
@@ -531,26 +530,26 @@ module atg_cp_caps_tb;
 		check_val(dev_caps_no_rop[5], 1'b0, "no_rop DEVICE_CAPS[5] DUAL_SRC is 0");
 		check_val(feat_no_rop[8], 1'b0, "no_rop EXT_CAP_FEATURE[8] DUAL_SRC is 0");
 
-		/* Formats under HAS_ROP=0:
-		 * COLOR(2), BLEND(3), DEPTH(4), BLIT_DST(7) masked to 0 */
-		/* Format 4: flags 0x0CF -> 0x043 => (0x043 << 9) | 0x043 = 0x00008643 */
-		r_idx = 9'd36; fmt_idx = 8'd4; #1;
-		check_val(r_data_no_rop, 32'h00008643, "no_rop dw36 (FMT 4)");
-		check_val(fmt_val_no_rop, 32'h00008643, "no_rop fmt_val for FMT 4");
+		/* Formats under HAS_ROP=0 (dut_no_rop has HAS_BLT=0, NSU=0, HAS_DISP=0):
+		 * COLOR(2), BLEND(3), DEPTH(4) masked to 0 */
+		/* Format 0x02 (R5G6B5): OPTIMAL = 0x003, LINEAR = 0x003 => 0x00000603 */
+		r_idx = 9'd34; fmt_idx = 8'h02; #1;
+		check_val(r_data_no_rop, 32'h00000603, "no_rop dw34 (FMT 0x02)");
+		check_val(fmt_val_no_rop, 32'h00000603, "no_rop fmt_val for FMT 0x02");
 
-		/* Format 124 (Depth): flags 0x0D3 -> 0x043 => 0x00008643 */
-		r_idx = 9'd156; fmt_idx = 8'd124; #1;
-		check_val(r_data_no_rop, 32'h00008643, "no_rop dw156 (FMT 124 Depth)");
+		/* Format 0x70 (D16_UNORM): OPTIMAL = 0x003, LINEAR = 0x003 => 0x00000603 */
+		r_idx = 9'd144; fmt_idx = 8'h70; #1;
+		check_val(r_data_no_rop, 32'h00000603, "no_rop dw144 (FMT 0x70 Depth)");
 
 		/* ------------------------------------------------------------- */
 		/* Test 5: HAS_VF = 0 (vertex fetch disabled)                    */
 		/* ------------------------------------------------------------- */
-		/* Formats under HAS_VF=0:
-		 * VERTEX_BUFFER masked in OPTIMAL(bit 5), LINEAR(bit 5), BUFFER(bit 21) */
-		/* Format 37: flags 0x0EF -> 0x0CF, BUFFER 0 => 0x00019ECF */
-		r_idx = 9'd69; fmt_idx = 8'd37; #1;
-		check_val(r_data_no_vf, 32'h00019ECF, "no_vf dw69 (FMT 37 VERTEX masked)");
-		check_val(fmt_val_no_vf, 32'h00019ECF, "no_vf fmt_val for FMT 37");
+		/* Formats under HAS_VF=0 (dut_no_vf has HAS_BLT=0, NSU=0, HAS_DISP=0):
+		 * BUFFER_VERTEX(21) masked to 0 */
+		/* Format 0x20 (RGBA8_UNORM): OPTIMAL = 0x00F, LINEAR = 0x00F, BUFFER = 0 => 0x00001E0F */
+		r_idx = 9'd64; fmt_idx = 8'h20; #1;
+		check_val(r_data_no_vf, 32'h00001E0F, "no_vf dw64 (FMT 0x20 VERTEX masked)");
+		check_val(fmt_val_no_vf, 32'h00001E0F, "no_vf fmt_val for FMT 0x20");
 
 		/* ------------------------------------------------------------- */
 		/* Test 6: HAS_FMT_SRGB = 0 (sRGB formats disabled)              */
@@ -558,53 +557,49 @@ module atg_cp_caps_tb;
 		/* EXT_CAP_FMT0: bit 9 SRGB = 0 */
 		check_val(fmt0_no_srgb[9], 1'b0, "no_srgb EXT_CAP_FMT0[9] SRGB is 0");
 
-		/* Formats 43, 50, 57, 148, 150, 152 all bits must be 0 */
-		r_idx = 9'd32 + 9'd43; fmt_idx = 8'd43; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 43 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 43 is 0");
+		/* Formats 0x24, 0x2C, 0x91, 0x93, 0x95 all bits must be 0 */
+		r_idx = 9'd32 + 9'h24; fmt_idx = 8'h24; #1;
+		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x24 is 0");
+		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x24 is 0");
 
-		r_idx = 9'd32 + 9'd50; fmt_idx = 8'd50; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 50 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 50 is 0");
+		r_idx = 9'd32 + 9'h2C; fmt_idx = 8'h2C; #1;
+		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x2C is 0");
+		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x2C is 0");
 
-		r_idx = 9'd32 + 9'd57; fmt_idx = 8'd57; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 57 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 57 is 0");
+		r_idx = 9'd32 + 9'h91; fmt_idx = 8'h91; #1;
+		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x91 is 0");
+		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x91 is 0");
 
-		r_idx = 9'd32 + 9'd148; fmt_idx = 8'd148; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 148 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 148 is 0");
+		r_idx = 9'd32 + 9'h93; fmt_idx = 8'h93; #1;
+		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x93 is 0");
+		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x93 is 0");
 
-		r_idx = 9'd32 + 9'd150; fmt_idx = 8'd150; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 150 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 150 is 0");
+		r_idx = 9'd32 + 9'h95; fmt_idx = 8'h95; #1;
+		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x95 is 0");
+		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x95 is 0");
 
-		r_idx = 9'd32 + 9'd152; fmt_idx = 8'd152; #1;
-		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 152 is 0");
-		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 152 is 0");
-
-		/* Non-SRGB format 37 must still be valid */
-		r_idx = 9'd32 + 9'd37; fmt_idx = 8'd37; #1;
-		check_val(r_data_no_srgb, 32'h0021DEEF, "no_srgb FMT 37 still non-zero");
-		check_val(fmt_val_no_srgb, 32'h0021DEEF, "no_srgb fmt_val 37 still non-zero");
+		/* Non-SRGB format 0x20 must still be valid */
+		r_idx = 9'd32 + 9'h20; fmt_idx = 8'h20; #1;
+		check_val(r_data_no_srgb, 32'h00201E0F, "no_srgb FMT 0x20 still non-zero");
+		check_val(fmt_val_no_srgb, 32'h00201E0F, "no_srgb fmt_val 0x20 still non-zero");
 
 		/* ------------------------------------------------------------- */
 		/* Test 7: HAS_FMT_RGB565 = 0 (RGB565 formats disabled)          */
 		/* ------------------------------------------------------------- */
-		/* Formats 3, 4, 8 all bits must be 0 */
-		r_idx = 9'd32 + 9'd3; fmt_idx = 8'd3; #1;
-		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 3 is 0");
+		/* Formats 0x01, 0x02, 0x03 all bits must be 0 */
+		r_idx = 9'd32 + 9'h01; fmt_idx = 8'h01; #1;
+		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 0x01 is 0");
 
-		r_idx = 9'd32 + 9'd4; fmt_idx = 8'd4; #1;
-		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 4 is 0");
-		check_val(fmt_val_no_rgb565, 32'd0, "no_rgb565 fmt_val 4 is 0");
+		r_idx = 9'd32 + 9'h02; fmt_idx = 8'h02; #1;
+		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 0x02 is 0");
+		check_val(fmt_val_no_rgb565, 32'd0, "no_rgb565 fmt_val 0x02 is 0");
 
-		r_idx = 9'd32 + 9'd8; fmt_idx = 8'd8; #1;
-		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 8 is 0");
+		r_idx = 9'd32 + 9'h03; fmt_idx = 8'h03; #1;
+		check_val(r_data_no_rgb565, 32'd0, "no_rgb565 FMT 0x03 is 0");
 
-		/* Non-RGB565 format 37 must still be valid */
-		r_idx = 9'd32 + 9'd37; #1;
-		check_val(r_data_no_rgb565, 32'h0021DEEF, "no_rgb565 FMT 37 still non-zero");
+		/* Non-RGB565 format 0x20 must still be valid */
+		r_idx = 9'd32 + 9'h20; #1;
+		check_val(r_data_no_rgb565, 32'h00201E0F, "no_rgb565 FMT 0x20 still non-zero");
 
 		/* ------------------------------------------------------------- */
 		/* Test 8: Texture dimension features (EXT_CAP_FMT0)             */

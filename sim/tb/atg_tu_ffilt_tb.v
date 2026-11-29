@@ -23,6 +23,7 @@
 `default_nettype none
 
 module atg_tu_ffilt_tb;
+	`include "atg_vk_to_ghci.vh"
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
@@ -102,7 +103,7 @@ module atg_tu_ffilt_tb;
 				tc_texels <= tex;
 				tc_wts <= wts;
 				tc_mask <= mask;
-				tc_ctl <= ctl;
+				tc_ctl <= {ctl[49:35], vk_to_ghci(ctl[34:27]), ctl[26:0]};
 				tc_bord <= bord;
 				tc_lo <= lo;
 				tc_tag <= $random(seed);
@@ -129,7 +130,7 @@ module atg_tu_ffilt_tb;
 				tc_texels <= tex;
 				tc_wts <= wts;
 				tc_mask <= mask;
-				tc_ctl <= ctl;
+				tc_ctl <= {ctl[49:35], vk_to_ghci(ctl[34:27]), ctl[26:0]};
 				tc_bord <= bord;
 				tc_lo <= lo;
 				tc_tag <= tag;

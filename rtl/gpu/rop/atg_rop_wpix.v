@@ -985,7 +985,7 @@ module atg_rop_wpix #(
 	for (grt = 0; grt < 8; grt = grt + 1) begin : g_cfg
 		wire [7:0] fsel_k = fmts[8 * grt +: 8];
 		wire [7:0] vk_comb = (grt == 0 && fsel_k == 8'd0) ?
-			(fmt0 == 2'd0 ? 8'd44 : fmt0 == 2'd1 ? 8'd37 : 8'd4) : fsel_k;
+			(fmt0 == 2'd0 ? 8'h28 : fmt0 == 2'd1 ? 8'h20 : 8'h02) : fsel_k;
 
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [7:0] r_vk_s0_a;
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [7:0] r_vk_s0_b;
@@ -994,8 +994,8 @@ module atg_rop_wpix #(
 		(* keep = "true", dont_touch = "true" *) reg r_ms4_s0;
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
-				r_vk_s0_a <= 8'd44;
-				r_vk_s0_b <= 8'd44;
+				r_vk_s0_a <= 8'h28;
+				r_vk_s0_b <= 8'h28;
 				r_wm_s0 <= 4'hF;
 				r_bl_s0 <= 23'd0;
 				r_ms4_s0 <= 1'b0;
@@ -1015,11 +1015,11 @@ module atg_rop_wpix #(
 		wire [2:0] psl_k = {ps_k[4], ps_k[3] | ps_k[2], ps_k[3] | ps_k[1]};
 		wire [3:0] cmask_k = inf_k[8:6] >= 3'd4 ? 4'hF : inf_k[8:6] == 3'd3 ? 4'h7 :
 			inf_k[8:6] == 3'd2 ? 4'h3 : 4'h1;
-		wire p_u8_k = r_vk_s0_b == 8'd44 || r_vk_s0_b == 8'd37 || r_vk_s0_b == 8'd51 || r_vk_s0_b == 8'd4 ||
-			r_vk_s0_b == 8'd9 || r_vk_s0_b == 8'd16 || r_vk_s0_b == 8'd8;
+		wire p_u8_k = r_vk_s0_b == 8'h28 || r_vk_s0_b == 8'h20 || r_vk_s0_b == 8'h02 ||
+			r_vk_s0_b == 8'h10 || r_vk_s0_b == 8'h18 || r_vk_s0_b == 8'h03;
 		wire p_f32_k = (ENABLE_FBLEND != 0) &&
-			(r_vk_s0_b == 8'd43 || r_vk_s0_b == 8'd50 || r_vk_s0_b == 8'd57 || r_vk_s0_b == 8'd64 ||
-			 r_vk_s0_b == 8'd76 || r_vk_s0_b == 8'd83 || r_vk_s0_b == 8'd97);
+			(r_vk_s0_b == 8'h24 || r_vk_s0_b == 8'h2C || r_vk_s0_b == 8'h04 ||
+			 r_vk_s0_b == 8'h34 || r_vk_s0_b == 8'h3C || r_vk_s0_b == 8'h44);
 		wire [1:0] path_k = p_u8_k ? 2'd0 : p_f32_k ? 2'd1 : 2'd2;
 		wire [3:0] segl_k = r_ms4_s0 ?
 			(ps_k[4] ? 4'd7 : ps_k[3] ? 4'd6 : ps_k[2] ? 4'd5 : ps_k[1] ? 4'd4 : 4'd3) :
@@ -1073,7 +1073,7 @@ module atg_rop_wpix #(
 
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
-				r_vk <= 8'd44;
+				r_vk <= 8'h28;
 				r_ps <= 5'd4;
 				r_psl <= 3'd2;
 				r_path <= 2'd0;
@@ -1575,9 +1575,9 @@ module atg_rop_wpix #(
 	integer is, is2;
 	always @(posedge wpix_act_clk or negedge rst_n) begin
 		if (!rst_n) begin
-			vk <= 8'd44;
-			vk_pack_a <= 8'd44;
-			vk_pack_b <= 8'd44;
+			vk <= 8'h28;
+			vk_pack_a <= 8'h28;
+			vk_pack_b <= 8'h28;
 			ps <= 5'd4;
 			for (is = 0; is < 4; is = is + 1) begin
 				psl_slot[is] <= 3'd2;
@@ -2665,11 +2665,11 @@ module atg_rop_wpix #(
 	end
 	endgenerate
 
-	/* Pipelined Path 2 format packer (24 integer and 32-bit float formats, <= 2 LUT levels per stage) */
+	/* Pipelined Path 2 format packer (22 integer and 32-bit float formats + 2 unused slots, <= 2 LUT levels per stage) */
 	localparam integer N_P2 = 24;
-	localparam [191:0] P2F = {8'd109, 8'd108, 8'd107, 8'd103, 8'd102, 8'd101, 8'd100, 8'd99, 8'd98,
-		8'd96, 8'd95, 8'd82, 8'd81, 8'd75, 8'd74, 8'd68, 8'd56, 8'd55, 8'd42, 8'd41, 8'd21, 8'd20,
-		8'd14, 8'd13};
+	localparam [191:0] P2F = {8'hFF, 8'hFF, 8'h6C, 8'h6B, 8'h6A, 8'h5C, 8'h5B, 8'h5A, 8'h54, 8'h53,
+		8'h52, 8'h43, 8'h42, 8'h3B, 8'h3A, 8'h33, 8'h32, 8'h05, 8'h23, 8'h22, 8'h1B, 8'h1A,
+		8'h13, 8'h12};
 
 	function [192*N_P2-1:0] ptab_p2;
 		input integer unused_n;
@@ -2707,7 +2707,7 @@ module atg_rop_wpix #(
 		localparam [7:0] F = P2F[8 * gi +: 8];
 		wire [7:0] vk_cur = (gi < 12) ? vk_pack_a : vk_pack_b;
 		wire [3:0] wm_cur = (gi < 12) ? wm_a : wm_b;
-		wire hit_i = (vk_cur == F);
+		wire hit_i = (F != 8'hFF) && (vk_cur == F);
 		wire [3:0] hit_wm_i;
 `ifdef SYNTH_KINTEX7
 		for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm

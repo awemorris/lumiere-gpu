@@ -23,6 +23,7 @@
 `default_nettype none
 
 module atg_rop_blend_tb;
+	`include "atg_vk_to_ghci.vh"
 	localparam N = 3000;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -176,7 +177,11 @@ module atg_rop_blend_tb;
 			code = $fscanf(fd, "%c", tag);
 			if (tag == "S") begin
 				code = $fscanf(fd, " %h %h\n", sidx, sval);
-				st_put(sidx, sval);
+				if (sidx == 9'h07D || sidx == 9'h1BC)
+					st_put(sidx, {vk_to_ghci(sval[31:24]), vk_to_ghci(sval[23:16]),
+						vk_to_ghci(sval[15:8]), vk_to_ghci(sval[7:0])});
+				else
+					st_put(sidx, sval);
 			end else if (tag == "Q") begin
 				code = $fscanf(fd, " %d %d", sect, rt);
 				for (j = 0; j < 20; j = j + 1) begin

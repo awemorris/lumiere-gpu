@@ -44,6 +44,7 @@
 `endif
 
 module atg_tu_addr_tb;
+	`include "atg_vk_to_ghci.vh"
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
@@ -132,7 +133,8 @@ module atg_tu_addr_tb;
 								x_wts[l*32 +: 32], x_value[l*32 +: 32]);
 						gerrs = gerrs + 1;
 					end
-				if (ta_ctl !== x_ctl || ta_tag !== tag || ta_mask !== mask || ta_last !== last) begin
+				if (ta_ctl !== {x_ctl[49:35], vk_to_ghci(x_ctl[34:27]), x_ctl[26:0]} ||
+				    ta_tag !== tag || ta_mask !== mask || ta_last !== last) begin
 					if (gerrs < 10)
 						$display("FAIL atg_tu_addr: quad %0d: ctl %h tag %h mask %h last %b, model %h %h %h %b",
 							nq, ta_ctl, ta_tag, ta_mask, ta_last, x_ctl, tag, mask, last);
@@ -168,7 +170,11 @@ module atg_tu_addr_tb;
 				code = $fscanf(fd, "%h %h\n", sidx, sval);
 				st_we <= 1'b1;
 				st_idx <= sidx;
-				st_wdata <= sval;
+				if (((sidx >= 10'h090 && sidx < 10'h190) ||
+				     (sidx >= 10'h290 && sidx < 10'h390)) && sidx[3:0] == 4'h6)
+					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
+				else
+					st_wdata <= sval;
 				@(posedge clk);
 				st_we <= 1'b0;
 			end else if (kind == "Q") begin

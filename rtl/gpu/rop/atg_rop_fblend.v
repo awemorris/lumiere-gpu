@@ -9,8 +9,8 @@
  * atg_rop_fblend: the fp32 blend path of the render output: blending, the
  * write mask and the packing of one beat (four pixels of one attachment)
  * for the colour formats that the 8-bit path does not take: the sRGB
- * formats (VkFormat 43, 50, 57), A2B10G10R10_UNORM (64) and R16, R16G16,
- * R16G16B16A16_SFLOAT (76, 83, 97).
+ * formats (GhciFormat 0x24, 0x2C), A2B10G10R10_UNORM (0x04) and R16, R16G16,
+ * R16G16B16A16_SFLOAT (0x34, 0x3C, 0x44).
  *
  * Deep-pipelined stream architecture (throughput: 1 beat/cycle, latency: 23 cycles)
  * compliant with ASIC 5nm 1.5 GHz timing, primitive budget (<= 4 LUTs/stage,
@@ -43,7 +43,7 @@ module atg_rop_fblend (
 	`include "atg_rop_fdec.vh"
 
 	localparam [31:0] ONE = 32'h3F800000;
-	localparam [55:0] PFF = {8'd97, 8'd83, 8'd76, 8'd64, 8'd57, 8'd50, 8'd43};
+	localparam [55:0] PFF = {8'hFF, 8'h44, 8'h3C, 8'h34, 8'h04, 8'h2C, 8'h24};
 
 	/* Pipeline control: output stage holds when o_valid && !o_ready */
 	wire pipe_stall = o_valid && !o_ready;
@@ -239,8 +239,8 @@ module atg_rop_fblend (
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] r_in_da_sel2  [0:3];
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] r_in_da_sel3  [0:3];
 
-	wire in_known_w = (i_fmt_ctrl_b == 8'd43) || (i_fmt_ctrl_b == 8'd50) || (i_fmt_ctrl_b == 8'd57) ||
-	                  (i_fmt_ctrl_b == 8'd64) || (i_fmt_ctrl_b == 8'd76) || (i_fmt_ctrl_b == 8'd83) || (i_fmt_ctrl_b == 8'd97);
+	wire in_known_w = (i_fmt_ctrl_b == 8'h24) || (i_fmt_ctrl_b == 8'h2C) ||
+	                  (i_fmt_ctrl_b == 8'h04) || (i_fmt_ctrl_b == 8'h34) || (i_fmt_ctrl_b == 8'h3C) || (i_fmt_ctrl_b == 8'h44);
 
 	/* Precompute constant & source clamp flags in STAGE IN (<= 3 LUT levels from i_src / i_const) */
 	(* keep = "true" *) wire [3:0] in_k_many;
@@ -344,17 +344,17 @@ module atg_rop_fblend (
 	for (gl = 0; gl < 4; gl = gl + 1) begin : g_in_fdec_l
 		wire [7:0] fb0 = i_fmt_b0[gl];
 		wire [7:0] fb1 = i_fmt_b1[gl];
-		(* keep = "true" *) wire f_fixed_a = (fb0 == 8'd43) || (fb0 == 8'd50) || (fb0 == 8'd57) || (fb0 == 8'd64);
-		(* keep = "true" *) wire f_fixed_b = (fb1 == 8'd43) || (fb1 == 8'd50) || (fb1 == 8'd57) || (fb1 == 8'd64);
-		(* keep = "true" *) wire f_43_57   = (fb0 == 8'd43) || (fb0 == 8'd57);
-		(* keep = "true" *) wire f_50      = (fb0 == 8'd50);
-		(* keep = "true" *) wire f_srgb    = (fb0 == 8'd43) || (fb0 == 8'd50) || (fb0 == 8'd57);
-		(* keep = "true" *) wire f_64_a    = (fb0 == 8'd64);
-		(* keep = "true" *) wire f_64_b    = (fb1 == 8'd64);
-		(* keep = "true" *) wire f_hf0     = (fb1 == 8'd76) || (fb1 == 8'd83) || (fb1 == 8'd97);
-		(* keep = "true" *) wire f_hf1     = (fb1 == 8'd83) || (fb1 == 8'd97);
-		(* keep = "true" *) wire f_97      = (fb1 == 8'd97);
-		(* keep = "true" *) wire f_76_83   = (fb1 == 8'd76) || (fb1 == 8'd83);
+		(* keep = "true" *) wire f_fixed_a = (fb0 == 8'h24) || (fb0 == 8'h2C) || (fb0 == 8'h04);
+		(* keep = "true" *) wire f_fixed_b = (fb1 == 8'h24) || (fb1 == 8'h2C) || (fb1 == 8'h04);
+		(* keep = "true" *) wire f_43_57   = (fb0 == 8'h24);
+		(* keep = "true" *) wire f_50      = (fb0 == 8'h2C);
+		(* keep = "true" *) wire f_srgb    = (fb0 == 8'h24) || (fb0 == 8'h2C);
+		(* keep = "true" *) wire f_64_a    = (fb0 == 8'h04);
+		(* keep = "true" *) wire f_64_b    = (fb1 == 8'h04);
+		(* keep = "true" *) wire f_hf0     = (fb1 == 8'h34) || (fb1 == 8'h3C) || (fb1 == 8'h44);
+		(* keep = "true" *) wire f_hf1     = (fb1 == 8'h3C) || (fb1 == 8'h44);
+		(* keep = "true" *) wire f_97      = (fb1 == 8'h44);
+		(* keep = "true" *) wire f_76_83   = (fb1 == 8'h34) || (fb1 == 8'h3C);
 		integer ic_f;
 		always @(posedge clk) begin
 			if (pe_leaf[1 + gl]) begin
@@ -1660,56 +1660,56 @@ module atg_rop_fblend (
 			always @(*) begin
 				pk_raw_n0_q = 64'd0;
 				case (fmt_raw_lo_q)
-				8'd43, 8'd57: pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_8 : 8'd0, wm_raw_n0_q[2] ? srgb2 : 8'd0, wm_raw_n0_q[1] ? srgb1 : 8'd0, wm_raw_n0_q[0] ? srgb0 : 8'd0};
-				8'd50:        pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_8 : 8'd0, wm_raw_n0_q[0] ? srgb0 : 8'd0, wm_raw_n0_q[1] ? srgb1 : 8'd0, wm_raw_n0_q[2] ? srgb2 : 8'd0};
-				8'd64:        pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_2 : 2'd0, wm_raw_n0_q[2] ? un2 : 10'd0, wm_raw_n0_q[1] ? un1 : 10'd0, wm_raw_n0_q[0] ? un0 : 10'd0};
-				8'd76:        pk_raw_n0_q       = {48'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
-				8'd83:        pk_raw_n0_q       = {32'd0, wm_raw_n0_q[1] ? hf1 : 16'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
-				8'd97:        pk_raw_n0_q       = {wm_raw_n0_q[3] ? hf3 : 16'd0, wm_raw_n0_q[2] ? hf2 : 16'd0, wm_raw_n0_q[1] ? hf1 : 16'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
-				default:      pk_raw_n0_q       = 64'd0;
+				8'h24:   pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_8 : 8'd0, wm_raw_n0_q[2] ? srgb2 : 8'd0, wm_raw_n0_q[1] ? srgb1 : 8'd0, wm_raw_n0_q[0] ? srgb0 : 8'd0};
+				8'h2C:   pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_8 : 8'd0, wm_raw_n0_q[0] ? srgb0 : 8'd0, wm_raw_n0_q[1] ? srgb1 : 8'd0, wm_raw_n0_q[2] ? srgb2 : 8'd0};
+				8'h04:   pk_raw_n0_q[31:0] = {wm_raw_n0_q[3] ? un3_2 : 2'd0, wm_raw_n0_q[2] ? un2 : 10'd0, wm_raw_n0_q[1] ? un1 : 10'd0, wm_raw_n0_q[0] ? un0 : 10'd0};
+				8'h34:   pk_raw_n0_q       = {48'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
+				8'h3C:   pk_raw_n0_q       = {32'd0, wm_raw_n0_q[1] ? hf1 : 16'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
+				8'h44:   pk_raw_n0_q       = {wm_raw_n0_q[3] ? hf3 : 16'd0, wm_raw_n0_q[2] ? hf2 : 16'd0, wm_raw_n0_q[1] ? hf1 : 16'd0, wm_raw_n0_q[0] ? hf0 : 16'd0};
+				default: pk_raw_n0_q       = 64'd0;
 				endcase
 				pk_raw_n1_q = 64'd0;
 				case (fmt_raw_lo_q)
-				8'd43, 8'd57: pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_8 : 8'd0, wm_raw_n1_q[2] ? srgb2 : 8'd0, wm_raw_n1_q[1] ? srgb1 : 8'd0, wm_raw_n1_q[0] ? srgb0 : 8'd0};
-				8'd50:        pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_8 : 8'd0, wm_raw_n1_q[0] ? srgb0 : 8'd0, wm_raw_n1_q[1] ? srgb1 : 8'd0, wm_raw_n1_q[2] ? srgb2 : 8'd0};
-				8'd64:        pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_2 : 2'd0, wm_raw_n1_q[2] ? un2 : 10'd0, wm_raw_n1_q[1] ? un1 : 10'd0, wm_raw_n1_q[0] ? un0 : 10'd0};
-				8'd76:        pk_raw_n1_q       = {48'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
-				8'd83:        pk_raw_n1_q       = {32'd0, wm_raw_n1_q[1] ? hf1 : 16'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
-				8'd97:        pk_raw_n1_q       = {wm_raw_n1_q[3] ? hf3 : 16'd0, wm_raw_n1_q[2] ? hf2 : 16'd0, wm_raw_n1_q[1] ? hf1 : 16'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
-				default:      pk_raw_n1_q       = 64'd0;
+				8'h24:   pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_8 : 8'd0, wm_raw_n1_q[2] ? srgb2 : 8'd0, wm_raw_n1_q[1] ? srgb1 : 8'd0, wm_raw_n1_q[0] ? srgb0 : 8'd0};
+				8'h2C:   pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_8 : 8'd0, wm_raw_n1_q[0] ? srgb0 : 8'd0, wm_raw_n1_q[1] ? srgb1 : 8'd0, wm_raw_n1_q[2] ? srgb2 : 8'd0};
+				8'h04:   pk_raw_n1_q[31:0] = {wm_raw_n1_q[3] ? un3_2 : 2'd0, wm_raw_n1_q[2] ? un2 : 10'd0, wm_raw_n1_q[1] ? un1 : 10'd0, wm_raw_n1_q[0] ? un0 : 10'd0};
+				8'h34:   pk_raw_n1_q       = {48'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
+				8'h3C:   pk_raw_n1_q       = {32'd0, wm_raw_n1_q[1] ? hf1 : 16'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
+				8'h44:   pk_raw_n1_q       = {wm_raw_n1_q[3] ? hf3 : 16'd0, wm_raw_n1_q[2] ? hf2 : 16'd0, wm_raw_n1_q[1] ? hf1 : 16'd0, wm_raw_n1_q[0] ? hf0 : 16'd0};
+				default: pk_raw_n1_q       = 64'd0;
 				endcase
 				pk_raw_hi_q = 64'd0;
 				case (fmt_raw_hi_q)
-				8'd43, 8'd57: pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_8 : 8'd0, wm_raw_hi_q[2] ? srgb2 : 8'd0, wm_raw_hi_q[1] ? srgb1 : 8'd0, wm_raw_hi_q[0] ? srgb0 : 8'd0};
-				8'd50:        pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_8 : 8'd0, wm_raw_hi_q[0] ? srgb0 : 8'd0, wm_raw_hi_q[1] ? srgb1 : 8'd0, wm_raw_hi_q[2] ? srgb2 : 8'd0};
-				8'd64:        pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_2 : 2'd0, wm_raw_hi_q[2] ? un2 : 10'd0, wm_raw_hi_q[1] ? un1 : 10'd0, wm_raw_hi_q[0] ? un0 : 10'd0};
-				8'd76:        pk_raw_hi_q       = {48'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
-				8'd83:        pk_raw_hi_q       = {32'd0, wm_raw_hi_q[1] ? hf1 : 16'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
-				8'd97:        pk_raw_hi_q       = {wm_raw_hi_q[3] ? hf3 : 16'd0, wm_raw_hi_q[2] ? hf2 : 16'd0, wm_raw_hi_q[1] ? hf1 : 16'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
-				default:      pk_raw_hi_q       = 64'd0;
+				8'h24:   pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_8 : 8'd0, wm_raw_hi_q[2] ? srgb2 : 8'd0, wm_raw_hi_q[1] ? srgb1 : 8'd0, wm_raw_hi_q[0] ? srgb0 : 8'd0};
+				8'h2C:   pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_8 : 8'd0, wm_raw_hi_q[0] ? srgb0 : 8'd0, wm_raw_hi_q[1] ? srgb1 : 8'd0, wm_raw_hi_q[2] ? srgb2 : 8'd0};
+				8'h04:   pk_raw_hi_q[31:0] = {wm_raw_hi_q[3] ? un3_2 : 2'd0, wm_raw_hi_q[2] ? un2 : 10'd0, wm_raw_hi_q[1] ? un1 : 10'd0, wm_raw_hi_q[0] ? un0 : 10'd0};
+				8'h34:   pk_raw_hi_q       = {48'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
+				8'h3C:   pk_raw_hi_q       = {32'd0, wm_raw_hi_q[1] ? hf1 : 16'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
+				8'h44:   pk_raw_hi_q       = {wm_raw_hi_q[3] ? hf3 : 16'd0, wm_raw_hi_q[2] ? hf2 : 16'd0, wm_raw_hi_q[1] ? hf1 : 16'd0, wm_raw_hi_q[0] ? hf0 : 16'd0};
+				default: pk_raw_hi_q       = 64'd0;
 				endcase
 			end
 
 			always @(*) begin
 				pk_keep_lo_q = {64{1'b1}};
 				case (fmt_keep_lo_q)
-				8'd43, 8'd57: pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 8'd0 : 8'hFF, wm_keep_lo_q[2] ? 8'd0 : 8'hFF, wm_keep_lo_q[1] ? 8'd0 : 8'hFF, wm_keep_lo_q[0] ? 8'd0 : 8'hFF};
-				8'd50:        pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 8'd0 : 8'hFF, wm_keep_lo_q[0] ? 8'd0 : 8'hFF, wm_keep_lo_q[1] ? 8'd0 : 8'hFF, wm_keep_lo_q[2] ? 8'd0 : 8'hFF};
-				8'd64:        pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 2'd0 : 2'b11, wm_keep_lo_q[2] ? 10'd0 : 10'h3FF, wm_keep_lo_q[1] ? 10'd0 : 10'h3FF, wm_keep_lo_q[0] ? 10'd0 : 10'h3FF};
-				8'd76:        pk_keep_lo_q       = {48'hFFFF_FFFF_FFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
-				8'd83:        pk_keep_lo_q       = {32'hFFFF_FFFF, wm_keep_lo_q[1] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
-				8'd97:        pk_keep_lo_q       = {wm_keep_lo_q[3] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[2] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[1] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
-				default:      pk_keep_lo_q       = {64{1'b1}};
+				8'h24:   pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 8'd0 : 8'hFF, wm_keep_lo_q[2] ? 8'd0 : 8'hFF, wm_keep_lo_q[1] ? 8'd0 : 8'hFF, wm_keep_lo_q[0] ? 8'd0 : 8'hFF};
+				8'h2C:   pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 8'd0 : 8'hFF, wm_keep_lo_q[0] ? 8'd0 : 8'hFF, wm_keep_lo_q[1] ? 8'd0 : 8'hFF, wm_keep_lo_q[2] ? 8'd0 : 8'hFF};
+				8'h04:   pk_keep_lo_q[31:0] = {wm_keep_lo_q[3] ? 2'd0 : 2'b11, wm_keep_lo_q[2] ? 10'd0 : 10'h3FF, wm_keep_lo_q[1] ? 10'd0 : 10'h3FF, wm_keep_lo_q[0] ? 10'd0 : 10'h3FF};
+				8'h34:   pk_keep_lo_q       = {48'hFFFF_FFFF_FFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
+				8'h3C:   pk_keep_lo_q       = {32'hFFFF_FFFF, wm_keep_lo_q[1] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
+				8'h44:   pk_keep_lo_q       = {wm_keep_lo_q[3] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[2] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[1] ? 16'd0 : 16'hFFFF, wm_keep_lo_q[0] ? 16'd0 : 16'hFFFF};
+				default: pk_keep_lo_q       = {64{1'b1}};
 				endcase
 				pk_keep_hi_q = {64{1'b1}};
 				case (fmt_keep_hi_q)
-				8'd43, 8'd57: pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 8'd0 : 8'hFF, wm_keep_hi_q[2] ? 8'd0 : 8'hFF, wm_keep_hi_q[1] ? 8'd0 : 8'hFF, wm_keep_hi_q[0] ? 8'd0 : 8'hFF};
-				8'd50:        pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 8'd0 : 8'hFF, wm_keep_hi_q[0] ? 8'd0 : 8'hFF, wm_keep_hi_q[1] ? 8'd0 : 8'hFF, wm_keep_hi_q[2] ? 8'd0 : 8'hFF};
-				8'd64:        pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 2'd0 : 2'b11, wm_keep_hi_q[2] ? 10'd0 : 10'h3FF, wm_keep_hi_q[1] ? 10'd0 : 10'h3FF, wm_keep_hi_q[0] ? 10'd0 : 10'h3FF};
-				8'd76:        pk_keep_hi_q       = {48'hFFFF_FFFF_FFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
-				8'd83:        pk_keep_hi_q       = {32'hFFFF_FFFF, wm_keep_hi_q[1] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
-				8'd97:        pk_keep_hi_q       = {wm_keep_hi_q[3] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[2] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[1] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
-				default:      pk_keep_hi_q       = {64{1'b1}};
+				8'h24:   pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 8'd0 : 8'hFF, wm_keep_hi_q[2] ? 8'd0 : 8'hFF, wm_keep_hi_q[1] ? 8'd0 : 8'hFF, wm_keep_hi_q[0] ? 8'd0 : 8'hFF};
+				8'h2C:   pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 8'd0 : 8'hFF, wm_keep_hi_q[0] ? 8'd0 : 8'hFF, wm_keep_hi_q[1] ? 8'd0 : 8'hFF, wm_keep_hi_q[2] ? 8'd0 : 8'hFF};
+				8'h04:   pk_keep_hi_q[31:0] = {wm_keep_hi_q[3] ? 2'd0 : 2'b11, wm_keep_hi_q[2] ? 10'd0 : 10'h3FF, wm_keep_hi_q[1] ? 10'd0 : 10'h3FF, wm_keep_hi_q[0] ? 10'd0 : 10'h3FF};
+				8'h34:   pk_keep_hi_q       = {48'hFFFF_FFFF_FFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
+				8'h3C:   pk_keep_hi_q       = {32'hFFFF_FFFF, wm_keep_hi_q[1] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
+				8'h44:   pk_keep_hi_q       = {wm_keep_hi_q[3] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[2] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[1] ? 16'd0 : 16'hFFFF, wm_keep_hi_q[0] ? 16'd0 : 16'hFFFF};
+				default: pk_keep_hi_q       = {64{1'b1}};
 				endcase
 			end
 

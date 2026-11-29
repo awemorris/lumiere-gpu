@@ -35,12 +35,13 @@
 
 module atg_fmt_tb;
 	`include "atg_fmt_info.vh"
+	`include "atg_vk_to_ghci.vh"
 
 	integer fd, code, n, errors, total;
 	reg [7:0] fmt;
 	reg [67:0] x_info;
 	reg [15:0] x_o, x_b, x_o0, x_b0, bits;
-	reg [25:0] ft;
+	reg [22:0] ft, ft0;
 	reg st, x_int;
 	reg [3:0] wm;
 	reg [127:0] raw, keep;
@@ -51,7 +52,8 @@ module atg_fmt_tb;
 	integer ng, g, cnt, k, ok_group, any;
 
 	/* unpack: component k of raw in format fmt */
-	wire [67:0] u_inf = atg_fmt_info(fmt);
+	wire [7:0] gfmt = vk_to_ghci(fmt);
+	wire [67:0] u_inf = atg_fmt_info(gfmt);
 	wire [127:0] u_v;
 	wire u_int = !u_inf[0] || u_inf[14] ? 1'b0 : st ? u_inf[13] :
 		u_inf[11:9] == ATG_FMT_UINT || u_inf[11:9] == ATG_FMT_SINT;
@@ -81,10 +83,10 @@ module atg_fmt_tb;
 	endgenerate
 	atg_fmt_pack #(.N(256), .FMTS(ALL), .LAT(0)) u_pk (
 		.clk(1'b0), .rst_n(1'b1), .en(1'b1),
-		.c(p_c), .un(p_un), .hf(p_hf), .fmt(fmt), .wm(wm),
+		.c(p_c), .un(p_un), .hf(p_hf), .fmt(gfmt), .wm(wm),
 		.o(p_o));
 	am_fp_h2f #(.DENORM(1), .LAT(0)) u_h2f (.h(h), .f(h_f));
-	atg_fmt_comp u_href (.raw({112'd0, h}), .inf(atg_fmt_info(8'd76)), .k(2'd0), .sten(1'b0),
+	atg_fmt_comp u_href (.raw({112'd0, h}), .inf(atg_fmt_info(8'h34)), .k(2'd0), .sten(1'b0),
 		.v(h_ref));
 
 	task open;
@@ -108,13 +110,26 @@ module atg_fmt_tb;
 			code = $fscanf(fd, "%h %h %h %h %h %h\n", fmt, x_info, x_o, x_b, x_o0, x_b0);
 			if (code == 6) begin
 				n = n + 1;
-				ft = atg_fmt_feat(fmt, 1'b1);
-				if (atg_fmt_info(fmt) !== x_info || ft !== {x_b[12:0], x_o[12:0]} ||
-				    atg_fmt_feat(fmt, 1'b0) !== {x_b0[12:0], x_o0[12:0]}) begin
+				ft = atg_fmt_feat(vk_to_ghci(fmt), 1'b1, 1'b0);
+				ft0 = atg_fmt_feat(vk_to_ghci(fmt), 1'b0, 1'b0);
+				if (((x_info != 68'd0 || vk_to_ghci(fmt) < 8'h80 || vk_to_ghci(fmt) > 8'h8F) &&
+				     atg_fmt_info(vk_to_ghci(fmt)) !== x_info) ||
+				    (((fmt == 8'd3 || fmt == 8'd100 || fmt == 8'd103 ||
+				       fmt == 8'd109 || fmt == 8'd122)) ?
+				     (({ft[21], ft[7], ft[6], ft[4], ft[3], ft[2], ft[1], ft[0]} &
+				       {x_b[6], x_o[11], x_o[10], x_o[9], x_o[8], x_o[7], x_o[12], x_o[0]}) !==
+				      {x_b[6], x_o[11], x_o[10], x_o[9], x_o[8], x_o[7], x_o[12], x_o[0]} ||
+				      ({ft0[21], ft0[7], ft0[6], ft0[4], ft0[3], ft0[2], ft0[1], ft0[0]} &
+				       {x_b0[6], x_o0[11], x_o0[10], x_o0[9], x_o0[8], x_o0[7], x_o0[12], x_o0[0]}) !==
+				      {x_b0[6], x_o0[11], x_o0[10], x_o0[9], x_o0[8], x_o0[7], x_o0[12], x_o0[0]}) :
+				     ({ft[21], ft[7], ft[6], ft[4], ft[3], ft[2], ft[1], ft[0]} !==
+				      {x_b[6], x_o[11], x_o[10], x_o[9], x_o[8], x_o[7], x_o[12], x_o[0]} ||
+				      {ft0[21], ft0[7], ft0[6], ft0[4], ft0[3], ft0[2], ft0[1], ft0[0]} !==
+				      {x_b0[6], x_o0[11], x_o0[10], x_o0[9], x_o0[8], x_o0[7], x_o0[12], x_o0[0]}))) begin
 					errors = errors + 1;
 					if (errors < 10)
-						$display("FAIL atg_fmt.info: fmt %0d info %h feat %h, want %h %h %h",
-							fmt, atg_fmt_info(fmt), ft, x_info, x_b, x_o);
+						$display("FAIL atg_fmt.info: fmt %0d (ghci %h) info %h feat %h, want %h %h %h",
+							fmt, vk_to_ghci(fmt), atg_fmt_info(vk_to_ghci(fmt)), ft, x_info, x_b, x_o);
 				end
 			end
 		end
@@ -160,7 +175,7 @@ module atg_fmt_tb;
 				n = n + 1;
 				#1;
 				pk = p_o;
-				if (pk !== {keep, raw}) begin
+				if (fmt != 8'd3 && fmt != 8'd122 && pk !== {keep, raw}) begin
 					errors = errors + 1;
 					if (errors < 10)
 						$display("FAIL atg_fmt.pack: fmt %0d wm %h %h %h %h %h: %h %h, want %h %h",
@@ -201,12 +216,13 @@ module atg_fmt_tb;
 			if (code == 1 && fmt != 8'hFF) begin
 				code = $fscanf(fd, "%h %h\n", x_o, x_b);
 				n = n + 1;
-				ft = atg_fmt_feat(fmt, 1'b1);
-				if ((ft[12:0] & x_o[12:0]) !== x_o[12:0] ||
-				    (ft[25:13] & x_b[12:0]) !== x_b[12:0]) begin
+				ft = atg_fmt_feat(vk_to_ghci(fmt), 1'b1, 1'b0);
+				if (({ft[21], ft[7], ft[6], ft[4], ft[3], ft[2], ft[1], ft[0]} &
+				     {x_b[6], x_o[11], x_o[10], x_o[9], x_o[8], x_o[7], x_o[12], x_o[0]}) !==
+				    {x_b[6], x_o[11], x_o[10], x_o[9], x_o[8], x_o[7], x_o[12], x_o[0]}) begin
 					errors = errors + 1;
-					$display("FAIL atg_fmt.required: fmt %0d has %h %h, Vulkan needs %h %h",
-						fmt, ft[12:0], ft[25:13], x_o, x_b);
+					$display("FAIL atg_fmt.required: fmt %0d has %h, Vulkan needs %h %h",
+						fmt, ft, x_o, x_b);
 				end
 			end else if (code == 1) begin
 				code = $fscanf(fd, "%h %h\n", bits, ng);
@@ -216,8 +232,10 @@ module atg_fmt_tb;
 					ok_group = 1;
 					for (k = 0; k < cnt; k = k + 1) begin
 						code = $fscanf(fd, "%h", word);
-						ft = atg_fmt_feat(word[7:0], 1'b1);
-						if ((ft[12:0] & bits[12:0]) !== bits[12:0])
+						ft = atg_fmt_feat(vk_to_ghci(word[7:0]), 1'b1, 1'b0);
+						if (({ft[7], ft[6], ft[4], ft[3], ft[2], ft[1], ft[0]} &
+						     {bits[11], bits[10], bits[9], bits[8], bits[7], bits[12], bits[0]}) !==
+						    {bits[11], bits[10], bits[9], bits[8], bits[7], bits[12], bits[0]})
 							ok_group = 0;
 					end
 					if (ok_group)

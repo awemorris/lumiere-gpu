@@ -16,6 +16,7 @@
 
 module atg_fmt_pack_tb;
 	`include "atg_fmt_info.vh"
+	`include "atg_vk_to_ghci.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -103,7 +104,7 @@ module atg_fmt_pack_tb;
 			code = $fscanf(fd, "%h %h %h %h %h %h %h %h\n",
 				v_fmt, v_wm, v_c0, v_c1, v_c2, v_c3, v_raw, v_keep);
 			if (code == 8) begin
-				in_fmt <= v_fmt;
+				in_fmt <= (v_fmt == 8'd3 || v_fmt == 8'd122) ? 8'hFF : vk_to_ghci(v_fmt);
 				in_wm <= v_wm;
 				in_c <= {v_c3, v_c2, v_c1, v_c0};
 
@@ -124,7 +125,7 @@ module atg_fmt_pack_tb;
 
 				want_q[0] <= {v_keep, v_raw};
 				vld_q[0]  <= 1'b1;
-				fmt_q[0]  <= v_fmt;
+				fmt_q[0]  <= (v_fmt == 8'd3 || v_fmt == 8'd122) ? 8'hFF : vk_to_ghci(v_fmt);
 				n = n + 1;
 			end
 		end
@@ -159,7 +160,7 @@ module atg_fmt_pack_tb;
 		/* Test pipeline freeze (en = 0) */
 		begin : b_freeze
 			reg [255:0] frozen_out;
-			in_fmt <= 8'd37; // RGBA8_UNORM
+			in_fmt <= 8'h20; // RGBA8_UNORM
 			in_wm <= 4'hF;
 			in_c <= {32'h3F800000, 32'h3F800000, 32'h3F800000, 32'h3F800000};
 			@(posedge clk);

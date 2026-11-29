@@ -46,6 +46,7 @@ module atg_rop_ms_tbc #(
 	output reg fin
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam LA_W = 32 - LINE_SHIFT;
 	localparam [31:0] RT_BASE = 32'h1000, DS_BASE = 32'h5000;
 

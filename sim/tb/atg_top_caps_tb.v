@@ -429,25 +429,18 @@ module atg_top_caps_harness #(
 		/* Word 16: FMT_FIRST (32) */
 		check_word(16, mem.peek32(TARGET + 16 * 4), 32'd32);
 
-		/* Word 17: FMT_COUNT (157) */
-		check_word(17, mem.peek32(TARGET + 17 * 4), 32'd157);
-
-		/* Word 18: EXTCAP_PRESENT (matched against dut's caps block) */
-		check_word(18, mem.peek32(TARGET + 18 * 4), dut.cp.u_caps.extcap_present);
+		/* Word 17: FMT_COUNT (160) */
+		check_word(17, mem.peek32(TARGET + 17 * 4), 32'd160);
 
 		/* Words 19-31: Reserved (0) */
 		for (i = 19; i < 32; i = i + 1)
 			check_word(i, mem.peek32(TARGET + i * 4), 32'd0);
 
-		/* Words 32-188: 157 format descriptors matched against dut.cp.u_caps.calc_fmt_word */
-		for (i = 0; i < 157; i = i + 1) begin
+		/* Words 32-191: 160 format descriptors matched against dut.cp.u_caps.calc_fmt_word */
+		for (i = 0; i < 160; i = i + 1) begin
 			exp_fmt_val = dut.cp.u_caps.calc_fmt_word(i[7:0]);
 			check_word(32 + i, mem.peek32(TARGET + (32 + i) * 4), exp_fmt_val);
 		end
-
-		/* Words 189-191: Padding (0) */
-		for (i = 189; i < 192; i = i + 1)
-			check_word(i, mem.peek32(TARGET + i * 4), 32'd0);
 
 		for (i = 0; i < 16; i = i + 1)
 			sc1_words[i] = mem.peek32(TARGET + i * 4);

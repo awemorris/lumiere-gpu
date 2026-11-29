@@ -34,6 +34,8 @@ module atg_rop_mrt_tbc #(
 	output reg fin
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
+	`include "atg_vk_to_ghci.vh"
 	localparam LA_W = 32 - LINE_SHIFT;
 	localparam [31:0] RT_REG = 32'h2000;
 
@@ -131,7 +133,8 @@ module atg_rop_mrt_tbc #(
 					code = $fscanf(fd, " %h", nw);
 					st_put(GHCI_S_MS_CTRL, ms4[0] ? 32'd2 : 32'd0);
 					st_put(GHCI_S_ROP_CTRL, ctrl);
-					st_put(GHCI_S_RT_FORMATS, fmts);
+					st_put(GHCI_S_RT_FORMATS, {vk_to_ghci(fmts[31:24]), vk_to_ghci(fmts[23:16]),
+						vk_to_ghci(fmts[15:8]), vk_to_ghci(fmts[7:0])});
 					st_put(GHCI_S_RT_FORMAT, fmt0);
 					st_put(GHCI_S_BLEND, bl[0]);
 					for (k = 1; k < 4; k = k + 1)

@@ -315,8 +315,8 @@ module atg_tu_ffront (
 	wire [67:0] e_inf_u2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
 		atg_fmt_c(7'd0, 6'd11), atg_fmt_c(7'd16, 6'd11), atg_fmt_c(7'd0, 6'd0),
 		atg_fmt_c(7'd0, 6'd0));
-	wire [67:0] e_inf_43 = atg_fmt_info(8'd43);
-	wire [67:0] e_inf_37 = atg_fmt_info(8'd37);
+	wire [67:0] e_inf_43 = atg_fmt_info(8'h24);
+	wire [67:0] e_inf_37 = atg_fmt_info(8'h20);
 	(* keep = "true" *) wire [1:0] ek_s = e_kind;
 	wire [67:0] e_inf =
 		ek_s[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s[0] ? e_inf_43 : e_inf_37;

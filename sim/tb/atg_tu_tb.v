@@ -64,6 +64,7 @@ module atg_tu_tb_run #(
 	output reg [31:0] errs,
 	output reg [31:0] nq
 );
+	`include "atg_vk_to_ghci.vh"
 	localparam LB = LINE_BYTES * 8;
 
 	reg st_we = 1'b0;
@@ -215,7 +216,11 @@ module atg_tu_tb_run #(
 					@(posedge clk);
 				st_we <= 1'b1;
 				st_idx <= sidx;
-				st_wdata <= sval;
+				if (((sidx >= 10'h090 && sidx < 10'h190) ||
+				     (sidx >= 10'h290 && sidx < 10'h390)) && sidx[3:0] == 4'h6)
+					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
+				else
+					st_wdata <= sval;
 				@(posedge clk);
 				st_we <= 1'b0;
 			end else if (kind == "Q") begin

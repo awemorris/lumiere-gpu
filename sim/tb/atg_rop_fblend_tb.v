@@ -19,6 +19,7 @@
 `default_nettype none
 
 module atg_rop_fblend_tb;
+	`include "atg_vk_to_ghci.vh"
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
@@ -87,7 +88,7 @@ module atg_rop_fblend_tb;
 					x_keep[64 * j +: 64] = w64;
 				end
 				code = $fscanf(fd, "%c", tag);
-				i_fmt = fmt;
+				i_fmt = vk_to_ghci(fmt[7:0]);
 				i_blend = bl[22:0];
 				i_wm = wmv[3:0];
 				i_lanes = ln[3:0];
@@ -130,7 +131,7 @@ module atg_rop_fblend_tb;
 		repeat (30) @(posedge clk);
 
 		/* Continuous streaming burst throughput check (1 beat/cycle, 100% throughput) */
-		i_fmt = 8'd43;
+		i_fmt = 8'h24;
 		i_blend = 23'h000001;
 		i_wm = 4'hF;
 		i_lanes = 4'hF;

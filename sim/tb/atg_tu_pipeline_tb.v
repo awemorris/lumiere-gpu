@@ -119,7 +119,7 @@ module atg_tu_pipeline_tb;
 		write_st(10'h093, 32'h00000040); /* STRIDE */
 		write_st(10'h094, 32'h00000000); /* SAMPLER: nearest, clamp */
 		write_st(10'h095, 32'h00000000); /* LOD */
-		write_st(10'h096, 32'h0000002b); /* FORMAT: VkFormat 43 = R8G8B8A8_UNORM */
+		write_st(10'h096, 32'h00000020); /* FORMAT: GhciFormat 0x20 = R8G8B8A8_UNORM */
 		write_st(10'h097, 32'h00000000); /* ROW */
 
 		/* Configure Slot 1: FP16 (R16G16B16A16_SFLOAT) */
@@ -129,7 +129,7 @@ module atg_tu_pipeline_tb;
 		write_st(10'h0a3, 32'h00000080); /* STRIDE */
 		write_st(10'h0a4, 32'h00000000); /* SAMPLER: nearest, clamp */
 		write_st(10'h0a5, 32'h00000000); /* LOD */
-		write_st(10'h0a6, 32'h00000061); /* FORMAT: VkFormat 97 = R16G16B16A16_SFLOAT */
+		write_st(10'h0a6, 32'h00000044); /* FORMAT: GhciFormat 0x44 = R16G16B16A16_SFLOAT */
 		write_st(10'h0a7, 32'h00000000); /* ROW */
 
 		while (busy) @(posedge clk);

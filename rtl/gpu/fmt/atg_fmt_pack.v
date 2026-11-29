@@ -20,7 +20,7 @@
 
 module atg_fmt_pack #(
 	parameter integer N = 1,		/* the formats */
-	parameter [8*N-1:0] FMTS = 8'd37,	/* VkFormat i at 8 i */
+	parameter [8*N-1:0] FMTS = 8'h20,	/* GhciFormat i at 8 i */
 	parameter integer LAT = 2		/* 0: combinational, 2: 2-stage pipeline */
 ) (
 	input wire clk,

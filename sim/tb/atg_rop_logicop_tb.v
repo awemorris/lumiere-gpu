@@ -210,8 +210,8 @@ module atg_rop_logicop_tb;
 		/* Reset write mask to all 1s for all 4 RTs (0xFFFF) */
 		st_put(9'h07C, 32'hFFFF);
 
-		/* RT_FORMATS: all RGBA8 (VkFormat 37 = 0x25) */
-		st_put(9'h07D, 32'h25252525);
+		/* RT_FORMATS: all RGBA8 (GhciFormat 0x20) */
+		st_put(9'h07D, 32'h20202020);
 
 		/*
 		 * Configure RTs:
@@ -309,8 +309,8 @@ module atg_rop_logicop_tb;
 			end
 		end
 
-		/* 4.2: R8 (VkFormat 9) */
-		st_put(9'h07D, 32'h00000009);
+		/* 4.2: R8 (GhciFormat 0x10) */
+		st_put(9'h07D, 32'h00000010);
 		for (iter = 0; iter < 30; iter = iter + 1) begin
 			for (l = 0; l < 4; l = l + 1) begin
 				s_byte = $dist_uniform(seed, 0, 255);
@@ -338,8 +338,8 @@ module atg_rop_logicop_tb;
 			end
 		end
 
-		/* 4.3: RG8 (VkFormat 16 = 0x10) */
-		st_put(9'h07D, 32'h00000010);
+		/* 4.3: RG8 (GhciFormat 0x18) */
+		st_put(9'h07D, 32'h00000018);
 		for (iter = 0; iter < 30; iter = iter + 1) begin
 			for (l = 0; l < 4; l = l + 1) begin
 				s_byte = $dist_uniform(seed, 0, 255);

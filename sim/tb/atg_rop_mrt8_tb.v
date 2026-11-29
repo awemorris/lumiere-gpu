@@ -22,6 +22,7 @@
 
 module atg_rop_mrt8_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LINE_BYTES = 32;
 	localparam LINE_SHIFT = 5;
@@ -233,9 +234,9 @@ module atg_rop_mrt8_tb;
 		st_put(GHCI_S_RT7_BASE, 32'h00008000);
 		st_put(GHCI_S_RT7_STRIDE, 32'd256);
 
-		/* Formats: RT0-3 = RGBA8 (VkFormat 37 = 0x25), RT4-7 = RGBA8 */
-		st_put(GHCI_S_RT_FORMATS, 32'h25252525);
-		st_put(GHCI_S_RT_FORMATS1, 32'h25252525);
+		/* Formats: RT0-3 = RGBA8 (GhciFormat 0x20), RT4-7 = RGBA8 */
+		st_put(GHCI_S_RT_FORMATS, 32'h20202020);
+		st_put(GHCI_S_RT_FORMATS1, 32'h20202020);
 
 		/* Write mask: all 8 attachments RGBA enabled (4 bits each = 32'hFFFFFFFF) */
 		st_put(GHCI_S_WRITE_MASK, 32'hFFFFFFFF);
@@ -255,7 +256,7 @@ module atg_rop_mrt8_tb;
 			fail("config base");
 		if (dut_wb.wpix.stride[0] !== 32'd256 || dut_wb.wpix.stride[7] !== 32'd256)
 			fail("config stride");
-		if (dut_wb.wpix.fmts !== 64'h2525252525252525)
+		if (dut_wb.wpix.fmts !== 64'h2020202020202020)
 			fail("config fmts");
 		if (dut_wb.wpix.wms !== 32'hFFFFFFFF)
 			fail("config wms");
@@ -339,8 +340,8 @@ module atg_rop_mrt8_tb;
 		 */
 		ec = errors;
 
-		/* Reconfigure RT4 and RT5 format to R8_UNORM (9 = 0x09) */
-		st_put(GHCI_S_RT_FORMATS1, {8'd37, 8'd37, 8'd09, 8'd09});
+		/* Reconfigure RT4 and RT5 format to R8_UNORM (0x10) */
+		st_put(GHCI_S_RT_FORMATS1, {8'h20, 8'h20, 8'h10, 8'h10});
 
 		/* Render to RT4 and RT5 at coordinate (x=0, y=0) */
 		send_beat(3'd4, 32'h00000000, make_col(32'h3F800000, 32'h0, 32'h0, 32'h0)); /* R=1.0 -> 0xFF */

@@ -166,18 +166,17 @@ module atg_vf_fetch_tb;
 		endcase
 	endfunction
 
-	/* Bytes of the VkFormats the test uses (Vulkan's sizes); 1
-	 * (R4G4_UNORM_PACK8, which the GPU does not have), 200 (no format) and
-	 * 147 (a compressed block) read 4 bytes. */
+	/* Bytes of the GhciFormats the test uses; 0xA0 (unpopulated),
+	 * 0xFF (GHCI_FMT_INVALID) and 0x90 (a compressed block) read 4 bytes. */
 	function [4:0] vksize;
 		input [7:0] f;
 		case (f)
-		8'd9, 8'd14: vksize = 5'd1;			/* R8_UNORM, R8_SINT */
-		8'd16, 8'd21, 8'd70, 8'd124: vksize = 5'd2;	/* R8G8, R16_UNORM, D16 */
-		8'd91, 8'd97, 8'd101: vksize = 5'd8;		/* R16G16B16A16, R32G32 */
-		8'd104, 8'd105, 8'd106: vksize = 5'd12;	/* R32G32B32 */
-		8'd107, 8'd109: vksize = 5'd16;		/* R32G32B32A32 */
-		default: vksize = 5'd4;	/* 37, 44, 56, 64, 77, 98, 100, 129; 1, 147, 200 */
+		8'h10, 8'h13: vksize = 5'd1;			/* R8_UNORM, R8_SINT */
+		8'h18, 8'h1B, 8'h30, 8'h70: vksize = 5'd2;	/* R8G8, R16_UNORM, D16 */
+		8'h40, 8'h44, 8'h5A: vksize = 5'd8;		/* R16G16B16A16, R32G32 */
+		8'h62, 8'h63, 8'h64: vksize = 5'd12;	/* R32G32B32 */
+		8'h6A, 8'h6C: vksize = 5'd16;		/* R32G32B32A32 */
+		default: vksize = 5'd4;	/* 0x20, 0x28, 0x23, 0x04, 0x38, 0x52, 0x54, 0x74; 0xA0, 0x90, 0xFF */
 		endcase
 	endfunction
 
@@ -299,7 +298,7 @@ module atg_vf_fetch_tb;
 					if (r2[16] && r2[17])
 						a_dst[k] = 8'd0;	/* r0, one component: still enabled */
 				end else if (mode == 3 && a_dst[k] != 8'd0)
-					a_vk[k] = 8'd104 + {6'd0, r2[17:16] % 2'd3};
+					a_vk[k] = 8'h62 + {6'd0, r2[17:16] % 2'd3};
 				if (mode == 1 && r2[18])
 					/* near stride * R + size, R a small element */
 					a_lim[k] = 32'h80000000 | (a_stride[k] * ($unsigned(r2[23:20]) % 8) +
@@ -407,12 +406,12 @@ module atg_vf_fetch_tb;
 
 		irange = 100;
 		nreq = 0;
-		vks[0] = 8'd9; vks[1] = 8'd16; vks[2] = 8'd37; vks[3] = 8'd44; vks[4] = 8'd64;
-		vks[5] = 8'd70; vks[6] = 8'd77; vks[7] = 8'd91; vks[8] = 8'd98; vks[9] = 8'd101;
-		vks[10] = 8'd104; vks[11] = 8'd107; vks[12] = 8'd100; vks[13] = 8'd106;
-		vks[14] = 8'd109; vks[15] = 8'd129; vks[16] = 8'd200; vks[17] = 8'd147;
-		vks[18] = 8'd14; vks[19] = 8'd21; vks[20] = 8'd97; vks[21] = 8'd56;
-		vks[22] = 8'd124; vks[23] = 8'd1;
+		vks[0] = 8'h10; vks[1] = 8'h18; vks[2] = 8'h20; vks[3] = 8'h28; vks[4] = 8'h04;
+		vks[5] = 8'h30; vks[6] = 8'h38; vks[7] = 8'h40; vks[8] = 8'h52; vks[9] = 8'h5A;
+		vks[10] = 8'h62; vks[11] = 8'h6A; vks[12] = 8'h54; vks[13] = 8'h64;
+		vks[14] = 8'h6C; vks[15] = 8'h74; vks[16] = 8'hFF; vks[17] = 8'h90;
+		vks[18] = 8'h13; vks[19] = 8'h1B; vks[20] = 8'h44; vks[21] = 8'h23;
+		vks[22] = 8'h70; vks[23] = 8'hA0;
 		for (w = 0; w < 12; w = w + 1) begin
 			setup(1'b0, w == 0 ? 0 : 1 + w, 0);
 			warp(w == 1 ? 32 : 1 + ($unsigned($random(seed)) % 32));

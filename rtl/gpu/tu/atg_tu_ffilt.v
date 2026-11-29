@@ -68,7 +68,6 @@ module atg_tu_ffilt (
 		LOAD1 = 3'd4, DRAIN = 3'd5, FIN = 3'd6, LOAD = 3'd7;
 	/* A step's kind */
 	localparam [1:0] OP_FMA = 2'd0, OP_BYP = 2'd1, OP_GATH = 2'd2;
-	wire [2:0] u_ifmt_nc;
 	wire [3:0] u_inc_nc;	/* the carries not used */
 	wire [2:0] u_kf_inc_nc;
 	wire u_inc_d_nc, u_inc_e_nc, u_kf_inc_d_nc;
@@ -128,9 +127,7 @@ module atg_tu_ffilt (
 		default: gsw_l = swz[11:9];
 		endcase
 	end
-	wire [3:0] ifmt_l;	/* atg_tu_etc's format: VkFormat - 147 */
-
-	am_sub #(.W(4)) u_ifmt (.a(vkf[3:0]), .b(4'd3), .bi(1'b0), .d(ifmt_l), .bo(u_ifmt_nc[0]));
+	wire [3:0] ifmt_l = vkf[3:0];	/* atg_tu_etc's format: GhciFormat[3:0] (0x90..0x99 -> 0..9) */
 
 	/* The quad's constants, registered in LOAD (the same in every pass). */
 	(* extract_reset = "no", max_fanout = 16 *) reg [67:0] inf_q;
@@ -1333,7 +1330,7 @@ module atg_tu_ffilt (
 		if (!load1_ce_r[29]) mask_fin_r[63:48]  <= {4{mask_fin_b_r}};
 	end
 
-	wire unused_ok = &{1'b0, u_ifmt_nc, u_inc_nc, u_c_f_nc, u_c_g_nc, u_c_h_nc, u_kf_inc_nc, gpos_q[4:0], ctl[33:23], ctl[16],
+	wire unused_ok = &{1'b0, u_inc_nc, u_c_f_nc, u_c_g_nc, u_c_h_nc, u_kf_inc_nc, gpos_q[4:0], ctl[33:23], ctl[16],
 		ctl[20:19], ctl[12:8], ctl[3:1], vkf[7:4], f_cvld, f_ctag, f_rvld, f_rtag,
 		fma_vld_9, fma_tag_9, wrv, wrv_pre, aid_pre, load_ce_r[6],
 		cur_nxt_b[3], cur_nxt_c[3], cur_nxt_d[3:2], cur_nxt_e[3:2],

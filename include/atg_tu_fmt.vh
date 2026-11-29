@@ -14,7 +14,7 @@
  *       (TEX_FORMAT[7:0] = 0: TEX_IMAGE's format, as before CAPS[30]);
  *       [4] none (a value without the sampled feature: read as (0, 0, 0,
  *       1)); [5] a colour format of the 8-bit path (R8, R8G8, R8G8B8A8,
- *       B8G8R8A8, A8B8G8R8 UNORM); [6] linear filtering (the format's
+ *       B8G8R8A8 UNORM); [6] linear filtering (the format's
  *       FILTER_LINEAR feature; not the stencil aspect); [7] depth (a depth
  *       format read for its depth); [8] the stencil aspect (TEX_FORMAT[8]
  *       of D24_UNORM_S8_UINT); [9] the 8-bit path's format bit (BGRA8 or
@@ -52,9 +52,9 @@ function [12:0] tu_fcls;
 			tu_fcls = {8'd0, 2'b10, 3'd2};
 		else
 			tu_fcls = {tf_i[14], tf_s || tf_i[11:9] == ATG_FMT_UINT || tf_i[11:9] == ATG_FMT_SINT,
-				tf_v == 8'd124, tf_v == 8'd44 || tf_v == 8'd126, tf_s, tf_i[12] && !tf_s,
+				tf_v == 8'h70, tf_v == 8'h28 || tf_v == 8'h72, tf_s, tf_i[12] && !tf_s,
 				tf_ft[1] && !tf_s,
-				tf_v == 8'd9 || tf_v == 8'd16 || tf_v == 8'd37 || tf_v == 8'd44 || tf_v == 8'd51,
+				tf_v == 8'h10 || tf_v == 8'h18 || tf_v == 8'h20 || tf_v == 8'h28,
 				2'b00, tf_p};
 	end
 endfunction

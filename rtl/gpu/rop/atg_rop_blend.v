@@ -59,12 +59,12 @@ module atg_rop_blend #(
 	function [2:0] fcode;
 		input [7:0] vk;
 		case (vk)
-		8'd44: fcode = F_BGRA8;
-		8'd37, 8'd51: fcode = F_RGBA8;
-		8'd4: fcode = F_565;
-		8'd9: fcode = F_R8;
-		8'd16: fcode = F_RG8;
-		8'd8: fcode = F_1555;
+		8'h28: fcode = F_BGRA8;
+		8'h20: fcode = F_RGBA8;
+		8'h02: fcode = F_565;
+		8'h10: fcode = F_R8;
+		8'h18: fcode = F_RG8;
+		8'h03: fcode = F_1555;
 		default: fcode = F_NONE;
 		endcase
 	endfunction

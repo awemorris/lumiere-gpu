@@ -24,6 +24,7 @@
 `default_nettype none
 
 module atg_vf_conv_tb;
+	`include "atg_vk_to_ghci.vh"
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
@@ -141,7 +142,7 @@ module atg_vf_conv_tb;
 					b_raw[j] = raw;
 					b_oob[j] = oob != 0;
 					st_put(9'h031 + 2 * k, {12'd0, fmt, 16'd4});
-					st_put(9'h1C0 + k, {vk, 16'd0, dst});
+					st_put(9'h1C0 + k, {vk_to_ghci(vk), 16'd0, dst});
 				end
 				for (j = 0; j < n; j = j + 1) begin
 					af_valid <= 1'b1;

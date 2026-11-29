@@ -32,6 +32,7 @@
 
 module atg_rop_beat_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam [31:0] RT0 = 32'h1000, RT1 = 32'h1400, RT3 = 32'h1800, DS = 32'h3000;
 	localparam [31:0] HALF = 32'h3F000000, QUART = 32'h3E800000, TQ = 32'h3F400000,
 		TENTH = 32'h3DCCCCCD, ONE = 32'h3F800000;
@@ -150,7 +151,7 @@ module atg_rop_beat_tb;
 			mem.poke(DS + 4 * i, HALF);
 		for (i = 0; i < 1024; i = i + 1)
 			old[i] = mem.peek(32'h1000 + 4 * i);
-		st(GHCI_S_RT_FORMATS, {8'd107, 8'd0, 8'd98, 8'd37});
+		st(GHCI_S_RT_FORMATS, {8'h6A, 8'h00, 8'h52, 8'h20});
 		st(GHCI_S_RT_BASE, RT0);
 		st(GHCI_S_RT_STRIDE, 32'd64);
 		st(GHCI_S_RT1_BASE, RT1);

@@ -750,11 +750,11 @@ module atg_vf_conv (
 	(* ram_style = "registers" *) reg [7:0] c_vk;
 	reg c_oob;
 
-	wire [7:0] vk_eff0 = (s1_vk_0 != 8'd0) ? s1_vk_0 : 8'd97;
-	wire [7:0] vk_eff1 = (s1_vk_1 != 8'd0) ? s1_vk_1 : 8'd97;
-	wire [7:0] vk_eff2 = (s1_vk_2 != 8'd0) ? s1_vk_2 : 8'd97;
-	wire [7:0] vk_eff3 = (s1_vk_3 != 8'd0) ? s1_vk_3 : 8'd97;
-	wire [7:0] vk_eff4 = (s1_vk_4 != 8'd0) ? s1_vk_4 : 8'd97;
+	wire [7:0] vk_eff0 = (s1_vk_0 != 8'd0) ? s1_vk_0 : 8'h44;
+	wire [7:0] vk_eff1 = (s1_vk_1 != 8'd0) ? s1_vk_1 : 8'h44;
+	wire [7:0] vk_eff2 = (s1_vk_2 != 8'd0) ? s1_vk_2 : 8'h44;
+	wire [7:0] vk_eff3 = (s1_vk_3 != 8'd0) ? s1_vk_3 : 8'h44;
+	wire [7:0] vk_eff4 = (s1_vk_4 != 8'd0) ? s1_vk_4 : 8'h44;
 
 	wire [67:0] raw_inf0 = atg_fmt_info(vk_eff0);
 	wire [67:0] raw_inf1 = atg_fmt_info(vk_eff1);

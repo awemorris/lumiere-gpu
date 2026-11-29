@@ -296,8 +296,8 @@ module atg_tu_filter #(
 		if (rdy_s[55])
 			ctl19_r[15:8] <= {8{tc_ctl[19]}};
 		if (rdy_s[56]) begin
-			is_r8_lo_r     <= {4{tc_ctl[34:27] == 8'd9}};
-			is_r8_rg8_hi_r <= {8{(tc_ctl[34:27] == 8'd9) || (tc_ctl[34:27] == 8'd16)}};
+			is_r8_lo_r     <= {4{tc_ctl[34:27] == 8'h10}};
+			is_r8_rg8_hi_r <= {8{(tc_ctl[34:27] == 8'h10) || (tc_ctl[34:27] == 8'h18)}};
 		end
 		if (rdy_s[50])
 			ctl_hi[47:32] <= tc_ctl[47:32];
@@ -418,7 +418,7 @@ module atg_tu_filter #(
 		.clk(clk), .rst_n(rst_n), .i_vw({vw1[31:1], vw1_0_pre_r}), .i_vw0_b(vw1[0]),
 		.i_t24_a(vw1_t24_a_r), .i_t24_b(vw1_t24_b_r), .i_t24_c(vw1_t24_c_r), .i_exp_b(vw1_exp_b_r), .i_exp_c(vw1_exp_c_r),
 		.i_lt(lt1), .i_wl(wl1), .i_bil(ctl1_bil_r), .i_p17(ctl1[17]),
-		.i_p18(ctl1[18]), .i_d32(ctl1_d32_r), .i_d16(ctl1[34:27] == 8'd124), .i_op(ctl1[12:10]),
+		.i_p18(ctl1[18]), .i_d32(ctl1_d32_r), .i_d16(ctl1[34:27] == 8'h70), .i_op(ctl1[12:10]),
 		.o_ok(ok), .o_w0(w5_ch[0]), .o_w1(w5_ch[1]), .o_w2(w5_ch[2]), .o_w3(w5_ch[3]), .o_wp(wp5), .o_fa(fa5)
 	);
 

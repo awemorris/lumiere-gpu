@@ -1378,7 +1378,7 @@ function [31:0] atg_rop_fblend_unpack_ch;
     begin
         case (gc)
         2'd0: begin
-            srgb_in = (fmt == 8'd50) ? raw64[23:16] : raw64[7:0];
+            srgb_in = (fmt == 8'h2C) ? raw64[23:16] : raw64[7:0];
             u10_in  = raw64[9:0];
             hf_in   = raw64[15:0];
         end
@@ -1388,7 +1388,7 @@ function [31:0] atg_rop_fblend_unpack_ch;
             hf_in   = raw64[31:16];
         end
         2'd2: begin
-            srgb_in = (fmt == 8'd50) ? raw64[7:0] : raw64[23:16];
+            srgb_in = (fmt == 8'h2C) ? raw64[7:0] : raw64[23:16];
             u10_in  = raw64[29:20];
             hf_in   = raw64[47:32];
         end
@@ -1406,21 +1406,21 @@ function [31:0] atg_rop_fblend_unpack_ch;
         hf_val   = atg_half_to_f32(hf_in);
 
         case (fmt)
-        8'd43, 8'd50, 8'd57: begin
+        8'h24, 8'h2C: begin
             atg_rop_fblend_unpack_ch = (gc == 2'd3) ? u8_val : srgb_val;
         end
-        8'd64: begin
+        8'h04: begin
             atg_rop_fblend_unpack_ch = (gc == 2'd3) ? u2_val : u10_val;
         end
-        8'd76: begin
+        8'h34: begin
             atg_rop_fblend_unpack_ch = (gc == 2'd0) ? hf_val :
                                        (gc == 2'd3) ? 32'h3F800000 : 32'd0;
         end
-        8'd83: begin
+        8'h3C: begin
             atg_rop_fblend_unpack_ch = (gc == 2'd0 || gc == 2'd1) ? hf_val :
                                        (gc == 2'd3) ? 32'h3F800000 : 32'd0;
         end
-        8'd97: begin
+        8'h44: begin
             atg_rop_fblend_unpack_ch = hf_val;
         end
         default: atg_rop_fblend_unpack_ch = 32'd0;
