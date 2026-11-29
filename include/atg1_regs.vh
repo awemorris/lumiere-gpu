@@ -204,6 +204,8 @@ localparam [8:0] GHCI_S_GRID_Z = 9'h1EB;
 localparam [8:0] GHCI_S_LC_REGION = 9'h1EC;	/* LOAD_CONST */
 localparam [8:0] GHCI_S_LC_ADDR = 9'h1ED;
 localparam [8:0] GHCI_S_LC_WORDS = 9'h1EE;
+localparam [8:0] GHCI_S_LC_OFFSET = 9'h1EF;	/* CMD_LOAD_CONST (0x2D) bank word offset */
+localparam [8:0] GHCI_S_LC_DATA = 9'h1F0;	/* CMD_LOAD_CONST (0x2D) inline data dword */
 localparam [8:0] GHCI_S_DBG_MARK = 9'h1FF;
 
 /* BLT_OP[1:0] and the option bits. */

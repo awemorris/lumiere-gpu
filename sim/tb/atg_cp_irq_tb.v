@@ -17,6 +17,7 @@
 
 module atg_cp_irq_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_REG_IRQ_SET = 17'h00040;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;

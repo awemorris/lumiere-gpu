@@ -99,12 +99,16 @@ module atg_cp_ctl #(
 	input wire mc_fault_mem,	/* a protection table read failed: kind 5 */
 	input wire [7:0] mc_fault_tag,
 	input wire [7:0] mc_fault_req_tag,
+	input wire [15:0] mc_fault_sess_id,
 	input wire mmu_fault,
 	input wire [3:0] mmu_fault_kind,
 	input wire [7:0] mmu_fault_client,
 	input wire [3:0] mmu_fault_session,
+	input wire [15:0] mmu_fault_sess_id,
 	input wire [VA_BITS-1:0] mmu_fault_addr,
 	input wire [7:0] wdt_tag,	/* the job tag of a watchdog fault */
+	input wire [15:0] active_sess_id,
+	input wire submit_pulse,
 	input wire [NSRC-1:0] src_fault,
 	input wire [7*NSRC-1:0] src_fault_rep,
 	input wire [NSRC*4-1:0] src_kind,
@@ -134,6 +138,8 @@ module atg_cp_ctl #(
 	output wire ev_wdt,
 	output wire fault_session_clear,
 	output wire [7:0] fault_session_tag,
+	output reg [31:0] submit_epoch,
+	output reg [31:0] done_epoch,
 	output wire [ADDR_W-1:0] aperture_base,
 	output wire [ADDR_W-1:0] aperture_limit
 );
@@ -164,12 +170,13 @@ module atg_cp_ctl #(
 	localparam [2:0] S_RS_PULSE = 3'd6;
 	localparam [2:0] S_RS_REPLAY = 3'd7;
 
-	localparam [9:0] I_STATUS       = HCR_IDX_STATUS;
-	localparam [9:0] I_CTRL         = HCR_IDX_CTRL;
-	localparam [9:0] I_FAULT_INFO   = HCR_IDX_FAULT_INFO;
-	localparam [9:0] I_FAULT_ADDR   = HCR_IDX_FAULT_ADDR_LO;
-	localparam [9:0] I_FAULT_ADDR_HI= HCR_IDX_FAULT_ADDR_HI;
-	localparam [9:0] I_WDT          = HCR_IDX_WDT_CYCLES;
+	localparam [9:0] I_STATUS        = HCR_IDX_STATUS;
+	localparam [9:0] I_CTRL          = HCR_IDX_CTRL;
+	localparam [9:0] I_FAULT_INFO    = HCR_IDX_FAULT_INFO;
+	localparam [9:0] I_FAULT_ADDR    = HCR_IDX_FAULT_ADDR_LO;
+	localparam [9:0] I_FAULT_ADDR_HI = HCR_IDX_FAULT_ADDR_HI;
+	localparam [9:0] I_FAULT_SESSION = HCR_IDX_FAULT_SESSION;
+	localparam [9:0] I_WDT           = HCR_IDX_WDT_CYCLES;
 	localparam [9:0] I_HEAP_BASE    = HCR_IDX_CP_HEAP_BASE;
 	localparam [9:0] I_HEAP_LIMIT   = HCR_IDX_CP_HEAP_LIMIT;
 	localparam [9:0] I_RING_BASE_LO = HCR_IDX_RING_BASE_LO;
@@ -207,6 +214,8 @@ module atg_cp_ctl #(
 	(* max_fanout = 16 *) reg [31:0] fault_addr;
 	reg [31:0] fault_addr_hi;
 	(* max_fanout = 16 *) reg [31:0] fault_info;
+	reg [15:0] fault_session;
+	reg sess_abort_pending_r;
 	reg [31:0] wdt_count;
 	reg [33:0] stuck_count;
 	/* The watchdog's and AXI_STUCK's counts + 1 (alternating NAND/NOR prefix, <= 6 cmos3). */
@@ -794,6 +803,7 @@ module atg_cp_ctl #(
 	reg f_mc_nz_r, f_s0_nz_r, f_s1_nz_r, f_s2_nz_r;
 	reg f_mc_tag_nz_r, f_host_tag_nz_r, f_s0_tag_nz_r, f_s1_tag_nz_r, f_s2_tag_nz_r;
 	reg [31:0] f_mc_info_r, f_mc_addr_r, f_mc_addr_hi_r;
+	reg [15:0] f_mc_sess_id_r, f_other_sess_id_r;
 	reg [3:0] f_host_kind_r;
 	reg [7:0] f_host_tag_r;
 	reg [31:0] f_s0_info_r, f_s1_info_r, f_s2_info_r;
@@ -829,6 +839,9 @@ module atg_cp_ctl #(
 	wire f_mc_nz_c = |f_mc_info_c;
 `endif
 	wire [7:0] f_host_tag_c = (kick_bad || kick_absent || locked_bad) ? 8'd0 : wdt_tag;
+	wire [15:0] f_mc_sess_id_c = mmu_flt_b[0] ?
+		((|mmu_fault_sess_id) ? mmu_fault_sess_id : {12'd0, mmu_fault_session}) :
+		((|mc_fault_sess_id) ? mc_fault_sess_id : {8'd0, mc_fault_tag});
 
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
@@ -858,6 +871,8 @@ module atg_cp_ctl #(
 			f_mc_info_r <= 32'd0;
 			f_mc_addr_r <= 32'd0;
 			f_mc_addr_hi_r <= 32'd0;
+			f_mc_sess_id_r <= 16'd0;
+			f_other_sess_id_r <= 16'd0;
 			f_host_kind_r <= 4'd0;
 			f_host_tag_r <= 8'd0;
 			f_s0_info_r <= 32'd0;
@@ -877,6 +892,8 @@ module atg_cp_ctl #(
 			f_mc_tag_nz_r <= |f_mc_info_c[15:8];
 			f_mc_addr_r <= bus_fault_addr_ext[31:0];
 			f_mc_addr_hi_r <= bus_fault_addr_ext[63:32];
+			f_mc_sess_id_r <= f_mc_sess_id_c;
+			f_other_sess_id_r <= active_sess_id;
 
 `ifdef SYNTH_ASIC
 			f_host_v_r <= {14{kick_bad || kick_absent || locked_bad || wdt_fire}};
@@ -1000,7 +1017,11 @@ module atg_cp_ctl #(
 		f_host_v_r[1] ? f_host_tag_nz_r :
 		f_s0_v_r[1]   ? f_s0_tag_nz_r :
 		f_s1_v_r[1]   ? f_s1_tag_nz_r : (f_s2_v_r[1] && f_s2_tag_nz_r);
-	wire is_session_fault = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && win_tag_nz_c;
+	wire [15:0] n_fault_sess =
+		f_mc_v_r[1] ? f_mc_sess_id_r :
+		(win_tag_nz_c ? ((|f_other_sess_id_r) ? f_other_sess_id_r : {8'd0, win_tag}) :
+		((!f_host_v_r[1] && (|f_other_sess_id_r)) ? f_other_sess_id_r : 16'd0));
+	wire is_session_fault = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (win_tag_nz_c || (|n_fault_sess));
 	reg fault_session_clear_r;
 	reg [7:0] fault_session_tag_r;
 	always @(posedge clk or posedge rst_ctl_int) begin
@@ -1255,6 +1276,7 @@ module atg_cp_ctl #(
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
 			fault_info  <= 32'd0;
+			fault_session <= 16'd0;
 `ifdef SYNTH_ASIC
 			fault_info_nz_rep <= 3'd0;
 `else
@@ -1265,6 +1287,9 @@ module atg_cp_ctl #(
 			wdt_count   <= 32'd0;
 			stuck_count <= 34'd0;
 		end else begin
+			if (fault_rst_b[0]) fault_session <= 16'd0;
+			else if (tf_buf[0]) fault_session <= n_fault_sess;
+			else if (wr_fi_b[0] && !(|(fault_info & ~(hcr_wdata & hcr_wmask)))) fault_session <= 16'd0;
 `ifdef SYNTH_ASIC
 			if (fault_rst_b[0])
 				fault_info_nz_rep <= 3'd0;
@@ -1282,11 +1307,11 @@ module atg_cp_ctl #(
 			else if (wr_fi_b[0]) fault_info[7:4] <= fault_info[7:4] & ~(hcr_wdata[7:4] & hcr_wmask[7:4]);
 
 			if (fault_rst_b[2]) fault_info[11:8] <= 4'd0;
-			else if (tf_buf[3]) fault_info[11:8] <= n_info[11:8];
+			else if (tf_buf[3]) fault_info[11:8] <= 4'd0;
 			else if (wr_fi_b[1]) fault_info[11:8] <= fault_info[11:8] & ~(hcr_wdata[11:8] & hcr_wmask[11:8]);
 
 			if (fault_rst_b[2]) fault_info[15:12] <= 4'd0;
-			else if (tf_buf[4]) fault_info[15:12] <= n_info[15:12];
+			else if (tf_buf[4]) fault_info[15:12] <= 4'd0;
 			else if (wr_fi_b[1]) fault_info[15:12] <= fault_info[15:12] & ~(hcr_wdata[15:12] & hcr_wmask[15:12]);
 
 			if (fault_rst_b[3]) fault_info[19:16] <= 4'd0;
@@ -1365,7 +1390,7 @@ module atg_cp_ctl #(
 			else if (wr_fi_b[0]) fault_info[7:0] <= fault_info[7:0] & ~(hcr_wdata[7:0] & hcr_wmask[7:0]);
 
 			if (fault_rst_b[1]) fault_info[15:8] <= 8'd0;
-			else if (tf_buf[1]) fault_info[15:8] <= n_info[15:8];
+			else if (tf_buf[1]) fault_info[15:8] <= 8'd0;
 			else if (wr_fi_b[0]) fault_info[15:8] <= fault_info[15:8] & ~(hcr_wdata[15:8] & hcr_wmask[15:8]);
 
 			if (fault_rst_b[2]) fault_info[23:16] <= 8'd0;
@@ -1769,17 +1794,34 @@ module atg_cp_ctl #(
 
 	wire axi_stuck_clr_w = (st == S_RS_PULSE) && !(wr_reset && !resetting) && !(take_fault_st && !is_session_fault);
 	wire axi_stuck_ge_w  = fn_cmp_ge32(stuck_count[33:2], wdt_cycles);
+	wire [31:0] submit_epoch_n = fn_inc32(submit_epoch);
+	wire submit_inc = submit_pulse && !faulted;
 	reg axi_stuck_set_r;
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
 			axi_stuck       <= 1'b0;
 			axi_stuck_set_r <= 1'b0;
+			submit_epoch    <= 32'd0;
+			done_epoch      <= 32'd0;
+			sess_abort_pending_r <= 1'b0;
 		end else begin
 			axi_stuck_set_r <= halt_int && !mc_idle_stuck_r && axi_stuck_ge_w;
 			if (axi_stuck_clr_w)
 				axi_stuck <= 1'b0;
 			else if (axi_stuck_set_r)
 				axi_stuck <= 1'b1;
+
+			if (submit_inc)
+				submit_epoch <= submit_epoch_n;
+
+			if (take_fault_st && is_session_fault)
+				sess_abort_pending_r <= 1'b1;
+			else if (st == S_RS_PULSE)
+				sess_abort_pending_r <= 1'b0;
+
+			if ((st == S_RS_PULSE && sess_abort_pending_r) ||
+			    (!faulted && !(|busy_in) && mc_idle && (seq_st == 4'd0) && !submit_inc && !sess_abort_pending_r))
+				done_epoch <= submit_epoch;
 		end
 	end
 
@@ -1788,7 +1830,7 @@ module atg_cp_ctl #(
 		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, run && !halt};
 
 `ifdef SYNTH_KINTEX7
-	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_wdt, sel_hbase, sel_hlim, sel_status;
+	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_fsess, sel_wdt, sel_hbase, sel_hlim, sel_status;
 	genvar g_cs;
 	generate
 		for (g_cs = 0; g_cs < 2; g_cs = g_cs + 1) begin : g_ctl_sel
@@ -1797,6 +1839,7 @@ module atg_cp_ctl #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_INFO[5:0]))    u_sfinfo(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_finfo[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR[5:0]))    u_sfaddr(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddr[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR_HI[5:0])) u_sfaddh(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddh[g_cs]));
+			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_SESSION[5:0])) u_sfsess(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_fsess[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_WDT[5:0]))           u_swdt  (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_wdt[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_HEAP_BASE[5:0]))     u_shbase(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_hbase[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_HEAP_LIMIT[5:0]))    u_shlim (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_hlim[g_cs]));
@@ -1814,8 +1857,8 @@ module atg_cp_ctl #(
 		({16{sel_faddh[0]}} & fault_addr_hi[15:0])  | ({16{sel_wdt[0]}} & wdt_cycles[15:0])  | ({16{sel_hbase[0]}} & heap_base[15:0])
 	};
 	wire [31:0] rd_p2 = {
-		({16{sel_hlim[1]}}  & heap_limit[31:16]) | ({16{sel_status[1]}} & status[31:16]),
-		({16{sel_hlim[0]}}  & heap_limit[15:0])  | ({16{sel_status[0]}} & status[15:0])
+		({16{sel_hlim[1]}}  & heap_limit[31:16]) | ({16{sel_status[1]}} & status[31:16]) | ({16{sel_fsess[1]}} & 16'd0),
+		({16{sel_hlim[0]}}  & heap_limit[15:0])  | ({16{sel_status[0]}} & status[15:0]) | ({16{sel_fsess[0]}} & fault_session)
 	};
 
 	assign hcr_rdata = {
@@ -1824,7 +1867,7 @@ module atg_cp_ctl #(
 	};
 	wire [31:0] unused_ctl_rd_unused = 32'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_wdt, sel_hbase, sel_hlim, sel_status;
+	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_fsess, sel_wdt, sel_hbase, sel_hlim, sel_status;
 	genvar g_cs;
 	generate
 		for (g_cs = 0; g_cs < 2; g_cs = g_cs + 1) begin : g_ctl_sel
@@ -1833,6 +1876,7 @@ module atg_cp_ctl #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_INFO[5:0]))    u_sfinfo(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_finfo[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR[5:0]))    u_sfaddr(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddr[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR_HI[5:0])) u_sfaddh(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddh[g_cs]));
+			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_SESSION[5:0])) u_sfsess(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_fsess[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_WDT[5:0]))           u_swdt  (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_wdt[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_HEAP_BASE[5:0]))     u_shbase(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_hbase[g_cs]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_HEAP_LIMIT[5:0]))    u_shlim (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_hlim[g_cs]));
@@ -1850,8 +1894,8 @@ module atg_cp_ctl #(
 		({16{sel_faddh[0]}} & fault_addr_hi[15:0])  | ({16{sel_wdt[0]}} & wdt_cycles[15:0])  | ({16{sel_hbase[0]}} & heap_base[15:0])
 	};
 	wire [31:0] rd_p2 = {
-		({16{sel_hlim[1]}}  & heap_limit[31:16]) | ({16{sel_status[1]}} & status[31:16]),
-		({16{sel_hlim[0]}}  & heap_limit[15:0])  | ({16{sel_status[0]}} & status[15:0])
+		({16{sel_hlim[1]}}  & heap_limit[31:16]) | ({16{sel_status[1]}} & status[31:16]) | ({16{sel_fsess[1]}} & 16'd0),
+		({16{sel_hlim[0]}}  & heap_limit[15:0])  | ({16{sel_status[0]}} & status[15:0]) | ({16{sel_fsess[0]}} & fault_session)
 	};
 
 	assign hcr_rdata = {
@@ -1873,6 +1917,7 @@ module atg_cp_ctl #(
 		I_FAULT_INFO:    rd_lo = fault_info[10:0];
 		I_FAULT_ADDR:    rd_lo = fault_addr[10:0];
 		I_FAULT_ADDR_HI: rd_lo = fault_addr_hi[10:0];
+		I_FAULT_SESSION: rd_lo = fault_session[10:0];
 		I_WDT:           rd_lo = wdt_cycles[10:0];
 		I_HEAP_BASE:     rd_lo = heap_base[10:0];
 		I_HEAP_LIMIT:    rd_lo = heap_limit[10:0];
@@ -1884,6 +1929,7 @@ module atg_cp_ctl #(
 		I_FAULT_INFO:    rd_mi = fault_info[21:11];
 		I_FAULT_ADDR:    rd_mi = fault_addr[21:11];
 		I_FAULT_ADDR_HI: rd_mi = fault_addr_hi[21:11];
+		I_FAULT_SESSION: rd_mi = {6'd0, fault_session[15:11]};
 		I_WDT:           rd_mi = wdt_cycles[21:11];
 		I_HEAP_BASE:     rd_mi = heap_base[21:11];
 		I_HEAP_LIMIT:    rd_mi = heap_limit[21:11];
@@ -1895,6 +1941,7 @@ module atg_cp_ctl #(
 		I_FAULT_INFO:    rd_hi = fault_info[31:22];
 		I_FAULT_ADDR:    rd_hi = fault_addr[31:22];
 		I_FAULT_ADDR_HI: rd_hi = fault_addr_hi[31:22];
+		I_FAULT_SESSION: rd_hi = 10'd0;
 		I_WDT:           rd_hi = wdt_cycles[31:22];
 		I_HEAP_BASE:     rd_hi = heap_base[31:22];
 		I_HEAP_LIMIT:    rd_hi = heap_limit[31:22];
@@ -1913,6 +1960,7 @@ module atg_cp_ctl #(
 		I_FAULT_INFO:    rd = fault_info;
 		I_FAULT_ADDR:    rd = fault_addr;
 		I_FAULT_ADDR_HI: rd = fault_addr_hi;
+		I_FAULT_SESSION: rd = {16'd0, fault_session};
 		I_WDT:           rd = wdt_cycles;
 		I_HEAP_BASE:     rd = heap_base;
 		I_HEAP_LIMIT:    rd = heap_limit;

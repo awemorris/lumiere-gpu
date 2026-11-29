@@ -20,6 +20,7 @@
  */
 
 #include "fw.h"
+#include "ghci_cmd.h"
 #include "ghci_frame.h"
 #include "hw.h"
 
@@ -46,6 +47,7 @@
  */
 struct prot_session {
 	uint32_t tag;
+	uint32_t hw_tag;
 	uint32_t slot;
 	uint32_t granules;
 	uint32_t sweep;
@@ -160,10 +162,25 @@ fw_prot_slot(
 }
 
 /*
+ * Gives the 8-bit hardware tag mapped for a protected session (0: none).
+ */
+uint32_t
+fw_prot_hw_tag(
+	uint32_t tag)
+{
+	struct prot_session *session;
+
+	session = prot_session_of(tag);
+	if (session == NULL)
+		return 0;
+	return session->hw_tag;
+}
+
+/*
  * Opens a protected session: takes a slot and maps the tag to it.
  *
- * Returns 0, -1 without the capability or for tag 0, -2 without the table,
- * or -3 when every slot is in use.
+ * Returns 0, -1 without the capability or for invalid/duplicate tag,
+ * -2 without the table, or -3 when every slot is in use.
  */
 int
 fw_prot_open(
@@ -172,9 +189,16 @@ fw_prot_open(
 	struct prot_session *session;
 	uint32_t slot;
 	uint32_t tried;
+	uint32_t hw_tag;
+	uint32_t cand;
+	int used;
 
-	/* Session 0 is the driver's own; a GPU without protection has none. */
-	if (!prot_present || tag == 0)
+	/* Session 0 and 0xFFFF are never client sessions; a GPU without protection has none. */
+	if (!prot_present || tag == 0u || tag >= 0xFFFFu)
+		return -1;
+
+	/* Do not open duplicate tag. */
+	if (prot_session_of(tag) != NULL)
 		return -1;
 
 	/* The table must be lent first. */
@@ -193,15 +217,47 @@ fw_prot_open(
 	if (tried > prot_slots)
 		return -3;
 
+	/* Pick an unused 8-bit HW tag (1..255), preferring tag itself when <= 255. */
+	hw_tag = 0;
+	if (tag <= 255u) {
+		used = 0;
+		for (tried = 1u; tried <= prot_slots; tried++) {
+			if (prot_sessions[tried].slot != 0 && prot_sessions[tried].hw_tag == tag) {
+				used = 1;
+				break;
+			}
+		}
+		if (!used)
+			hw_tag = tag;
+	}
+	if (hw_tag == 0u) {
+		for (cand = 1u; cand <= 255u; cand++) {
+			used = 0;
+			for (tried = 1u; tried <= prot_slots; tried++) {
+				if (prot_sessions[tried].slot != 0 && prot_sessions[tried].hw_tag == cand) {
+					used = 1;
+					break;
+				}
+			}
+			if (!used) {
+				hw_tag = cand;
+				break;
+			}
+		}
+	}
+	if (hw_tag == 0u)
+		return -3;
+
 	/* The session, with no granules and no grants yet. */
 	session = &prot_sessions[slot];
 	memset(session, 0, sizeof(*session));
 	session->tag = tag;
+	session->hw_tag = hw_tag;
 	session->slot = slot;
 	prot_last_slot = slot;
 
-	/* SLOT_MAP: the tag's work is checked for the slot from here. */
-	hw_write(HW_PROT_SLOT, (slot << 8) | tag);
+	/* SLOT_MAP: hw_tag -> slot and 16-bit logical session_id. */
+	hw_write(HW_PROT_SLOT, ((tag & 0xFFFFu) << 16) | (slot << 8) | hw_tag);
 
 	/* Succeeded: the session is protected. */
 	return 0;
@@ -459,9 +515,10 @@ fw_prot_close(
 			prot_cam_write(index, 0, 0, 0, 0);
 	}
 
-	/* SLOT_MAP: the tag is unchecked again, and the slot's data in the units is foreign. */
-	hw_write(HW_PROT_SLOT, tag);
+	/* SLOT_MAP: the hw_tag is unchecked again, and the slot's data in the units is foreign. */
+	hw_write(HW_PROT_SLOT, session->hw_tag);
 	session->slot = 0;
+	session->hw_tag = 0;
 	session->tag = 0;
 }
 
@@ -673,4 +730,281 @@ prot_cam_write(
 			control |= HW_PROT_GCTL_WRITE;
 	}
 	hw_write(HW_PROT_GCTL, control);
+}
+
+/*
+ * Validates physical-mode VM_MAP / VM_UNMAP range against PROT aperture [G0, G1).
+ * Returns 0 and sets *first, *count on success, or -1 on invalid/unregistered range.
+ */
+static int
+prot_vm_range(
+	uint64_t gpu_va,
+	uint64_t phys_addr,
+	int check_eq,
+	uint64_t size_bytes,
+	uint32_t *first,
+	uint32_t *count)
+{
+	uint32_t tbase;
+	uint32_t g0;
+	uint32_t g1;
+	uint32_t f;
+	uint32_t c;
+
+	tbase = hw_read(HW_PROT_TBASE);
+	if (tbase == 0)
+		return -1;
+	if (check_eq && gpu_va != phys_addr)
+		return -1;
+	if ((gpu_va >> 32) != 0ull || (size_bytes >> 32) != 0ull)
+		return -1;
+	if (prot_range_of((uint32_t)gpu_va, (uint32_t)size_bytes, &f, &c) != 0)
+		return -1;
+
+	g0 = hw_read(HW_PROT_G0);
+	g1 = hw_read(HW_PROT_G1);
+	if (f < g0 || f + c > g1 || f + c < f)
+		return -1;
+
+	*first = f;
+	*count = c;
+	return 0;
+}
+
+/*
+ * W01: Records CP-owned PROT table ownership / grant for CMD_VM_MAP (CAP_MMU==0, CAP_PROT==1).
+ * Returns GHCI_VM_MAP_OK (0), GHCI_VM_MAP_COLLISION (2),
+ * GHCI_VM_MAP_INVALID_SESSION (3), GHCI_VM_MAP_NO_GRANT (4), or < 0 on FW error.
+ */
+int
+fw_prot_vm_map(
+	uint32_t session_id,
+	uint32_t flags,
+	uint64_t gpu_va,
+	uint64_t phys_addr,
+	uint64_t size_bytes)
+{
+	struct prot_session *session;
+	uint32_t first;
+	uint32_t count;
+	uint32_t tbase;
+	uint32_t g0;
+	uint32_t index;
+	uint32_t end;
+	uint32_t line;
+	uint32_t byte;
+	uint32_t mode;
+	uint32_t old;
+	uint32_t owner;
+	uint32_t val;
+	uint32_t slot;
+	int write_perm;
+	int need_grant;
+	int changed;
+	int error;
+
+	if (!prot_present)
+		return FW_VK_ERROR_FEATURE_NOT_PRESENT;
+	if (session_id > GHCI_SESSION_ALL)
+		return GHCI_VM_MAP_INVALID_SESSION;
+	if ((flags & ~(GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE)) != 0u ||
+	    (flags & GHCI_VM_FLAG_READ) == 0u)
+		return FW_VK_ERROR_INITIALIZATION_FAILED;
+	if (prot_vm_range(gpu_va, phys_addr, 1, size_bytes, &first, &count) != 0)
+		return FW_VK_ERROR_INITIALIZATION_FAILED;
+
+	if (session_id == GHCI_SESSION_KERNEL)
+		return GHCI_VM_MAP_OK;
+
+	write_perm = ((flags & GHCI_VM_FLAG_WRITE) != 0u) ? 1 : 0;
+	if (session_id == GHCI_SESSION_ALL && write_perm)
+		return GHCI_VM_MAP_COLLISION;
+
+	session = NULL;
+	slot = 0u;
+	if (session_id != GHCI_SESSION_ALL) {
+		session = prot_session_of(session_id);
+		if (session == NULL)
+			return GHCI_VM_MAP_INVALID_SESSION;
+		slot = session->slot;
+	}
+
+	tbase = hw_read(HW_PROT_TBASE);
+	g0 = hw_read(HW_PROT_G0);
+
+	/* Pass 1: inspect range for collisions or shared READ-only grant needs. */
+	need_grant = 0;
+	index = first - g0;
+	end = index + count;
+	while (index < end) {
+		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
+		if (fw_dma_read(line, prot_line, 1) != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
+		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			index++;
+			old = prot_line[byte];
+			if (session_id == GHCI_SESSION_ALL) {
+				if ((old & PROT_PUBLIC) == 0u && (old & PROT_OWNER) != 0u)
+					return GHCI_VM_MAP_COLLISION;
+			} else if (old != 0u) {
+				owner = old & (PROT_PUBLIC | PROT_OWNER);
+				if (owner != slot) {
+					if (write_perm)
+						return GHCI_VM_MAP_COLLISION;
+					if ((old & PROT_PUBLIC) == 0u)
+						need_grant = 1;
+				}
+			}
+		}
+	}
+
+	/* Allocate READ-only grant in CAM before mutating any table byte. */
+	if (need_grant) {
+		error = fw_prot_grant(session_id, GHCI_GRANT_READ,
+				      (uint32_t)gpu_va, (uint32_t)size_bytes);
+		if (error == -2)
+			return GHCI_VM_MAP_NO_GRANT;
+		if (error != 0)
+			return FW_VK_ERROR_INITIALIZATION_FAILED;
+	}
+
+	/* Pass 2: claim unowned bytes / update own bytes (PUBLIC for 0xFFFF). */
+	val = (session_id == GHCI_SESSION_ALL) ?
+		(PROT_PUBLIC | PROT_READ_ONLY) :
+		(slot | (write_perm ? 0u : PROT_READ_ONLY));
+	error = 0;
+	index = first - g0;
+	while (index < end && error == 0) {
+		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
+		error = fw_dma_read(line, prot_line, 1);
+		if (error != 0)
+			break;
+		changed = 0;
+		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			index++;
+			old = prot_line[byte];
+			if (session_id == GHCI_SESSION_ALL) {
+				if (old != val) {
+					prot_line[byte] = (uint8_t)val;
+					changed = 1;
+				}
+			} else if (old == 0u) {
+				prot_line[byte] = (uint8_t)val;
+				changed = 1;
+				session->granules++;
+			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == slot && old != val) {
+				prot_line[byte] = (uint8_t)val;
+				changed = 1;
+			}
+		}
+		if (changed) {
+			mode = fw_dma_mode(FW_DMA_TBL);
+			error = fw_dma_write(line, prot_line, 1);
+			(void)fw_dma_mode(mode);
+		}
+	}
+	prot_invalidate(first, count);
+	if (error != 0) {
+		if (session != NULL)
+			session->sweep = 1u;
+		return FW_VK_ERROR_DEVICE_LOST;
+	}
+	return GHCI_VM_MAP_OK;
+}
+
+/*
+ * W01: Removes PROT ownership / grants / PUBLIC marking for CMD_VM_UNMAP (CAP_MMU==0, CAP_PROT==1).
+ * Returns GHCI_VM_UNMAP_OK (0), GHCI_VM_UNMAP_INVALID_SESSION (2), or < 0 on FW error.
+ */
+int
+fw_prot_vm_unmap(
+	uint32_t session_id,
+	uint32_t flags,
+	uint64_t gpu_va,
+	uint64_t size_bytes)
+{
+	struct prot_session *session;
+	uint32_t first;
+	uint32_t count;
+	uint32_t tbase;
+	uint32_t g0;
+	uint32_t index;
+	uint32_t end;
+	uint32_t line;
+	uint32_t byte;
+	uint32_t mode;
+	uint32_t old;
+	int changed;
+	int error;
+
+	(void)flags;
+
+	if (!prot_present)
+		return FW_VK_ERROR_FEATURE_NOT_PRESENT;
+	if (session_id > GHCI_SESSION_ALL)
+		return GHCI_VM_UNMAP_INVALID_SESSION;
+	if (prot_vm_range(gpu_va, gpu_va, 0, size_bytes, &first, &count) != 0)
+		return FW_VK_ERROR_INITIALIZATION_FAILED;
+
+	if (session_id == GHCI_SESSION_KERNEL)
+		return GHCI_VM_UNMAP_OK;
+
+	session = NULL;
+	if (session_id != GHCI_SESSION_ALL) {
+		session = prot_session_of(session_id);
+		if (session == NULL)
+			return GHCI_VM_UNMAP_INVALID_SESSION;
+	}
+
+	if (fw_prot_drain() != 0)
+		return FW_VK_ERROR_DEVICE_LOST;
+
+	if (session != NULL) {
+		for (index = 0u; index < prot_grants; index++) {
+			if (prot_cam[index].slot == session->slot &&
+			    prot_cam[index].first == first &&
+			    prot_cam[index].end == first + count)
+				prot_cam_write(index, 0u, 0u, 0u, 0u);
+		}
+	}
+
+	tbase = hw_read(HW_PROT_TBASE);
+	g0 = hw_read(HW_PROT_G0);
+	error = 0;
+	index = first - g0;
+	end = index + count;
+	while (index < end && error == 0) {
+		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
+		error = fw_dma_read(line, prot_line, 1);
+		if (error != 0)
+			break;
+		changed = 0;
+		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			index++;
+			old = prot_line[byte];
+			if (session_id == GHCI_SESSION_ALL) {
+				if ((old & PROT_PUBLIC) != 0u) {
+					prot_line[byte] = 0u;
+					changed = 1;
+				}
+			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == session->slot) {
+				prot_line[byte] = 0u;
+				changed = 1;
+				if (session->granules > 0u)
+					session->granules--;
+			}
+		}
+		if (changed) {
+			mode = fw_dma_mode(FW_DMA_TBL);
+			error = fw_dma_write(line, prot_line, 1);
+			(void)fw_dma_mode(mode);
+		}
+	}
+	prot_invalidate(first, count);
+	if (error != 0) {
+		if (session != NULL)
+			session->sweep = 1u;
+		return FW_VK_ERROR_DEVICE_LOST;
+	}
+	return GHCI_VM_UNMAP_OK;
 }

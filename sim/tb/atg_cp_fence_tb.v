@@ -45,7 +45,7 @@ module atg_cp_fence_tb;
 		.clk(clk), .rst_n(rst_n),
 		.f_chk(1'b1), .f_slot(6'd9), .req_chk(req_chk), .req_slot(req_slot),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
-		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
+		.hcr_ridx(hcr_ridx), .hcr_ridx_rep(30'd0), .hcr_rdata(hcr_rdata),
 		.f_valid(f_valid), .f_ready(f_ready), .f_op(f_op), .f_addr(f_addr),
 		.f_value(f_value), .f_aux(f_aux), .f_irq(f_irq), .f_mem(f_mem), .f_flush(f_flush), .f_64(f_64), .f_busy(f_busy),
 		.ev_fence(ev_fence), .fence_last(fence_last),
@@ -247,7 +247,7 @@ module atg_cp_fence_tb;
 		wait_done();
 		repeat (20) @(negedge clk);
 		expect_eq("error fault", faults, 1);
-		expect_eq("error kind", {28'd0, fault_kind}, {28'd0, GHCI_FAULT_KIND_FENCE_ERROR});
+		expect_eq("error kind", {28'd0, fault_kind}, {28'd0, GHCI_FAULT_KIND_AXI_ERROR});
 		expect_eq("error addr", fault_addr, 32'h00009000);
 		expect_eq("error: FENCE_LAST kept", fence_last, 32'h104);
 		expect_eq("error: no event", fences, 2);

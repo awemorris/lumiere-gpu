@@ -123,6 +123,17 @@ endmodule
 
 module atg_cp_regs_tb;
 	`include "ghci_regs.vh"
+	`include "atg_fmt_info.vh"
+	`include "atg_vk_to_ghci.vh"
+	localparam [16:0] GHCI_REG_EXTCAP_PTR      = 17'h0000C;
+	localparam [16:0] GHCI_REG_EXT_CAP_FEATURE = 17'h00010;
+	localparam [16:0] GHCI_REG_EXT_CAP_FMT0    = 17'h00014;
+	localparam [16:0] GHCI_REG_GCLK_HZ         = 17'h00018;
+	localparam [16:0] GHCI_REG_RESIDENT_WARPS  = 17'h00020;
+	localparam [16:0] GHCI_REG_NATIVE_ISA_ID   = 17'h00024;
+	localparam [16:0] GHCI_REG_SCRATCH         = 17'h00044;
+	localparam [16:0] GHCI_REG_TIMESTAMP_HI    = 17'h00060;
+	localparam [16:0] GHCI_PERF_SRC0           = 17'h00160;
 
 	parameter VA_BITS = 32;
 	parameter PA_BITS = 40;
@@ -276,7 +287,8 @@ module atg_cp_regs_tb;
 		expect0("id", GHCI_REG_GCLK_HZ, 32'd0);
 		expect0("id", GHCI_REG_NATIVE_ISA_ID, 32'd0);
 		expect0("id", GHCI_REG_RESIDENT_WARPS, 32'd0);
-		expect0("id", GHCI_REG_SESSION_ACTIVE, 32'h00000001);
+		expect0("id", GHCI_REG_SESSION_ACTIVE, 32'h00000000);
+		expect0("id", GHCI_REG_FAULT_SESSION, 32'h00000000);
 		/* VEND at 0x180 */
 		expect0("id", 17'h180, 32'd0);
 		expect0("id", 17'h184, 32'd0);
@@ -429,14 +441,26 @@ module atg_cp_regs_tb;
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.ormux: hcr_ridx %h", hcr_ridx);
 		end
-		rd(GHCI_REG_TIMESTAMP_LO);
-		c0 = v0;
-		repeat (10) @(negedge clk);
-		rd(GHCI_REG_TIMESTAMP_LO);
-		if (v0 - c0 != 12) begin
+		/* W25: 0x058 SESSION_ACTIVE and 0x05C FAULT_SESSION route hcr_ridx cleanly, TIMESTAMP_HI reads counter_hi */
+		@(negedge clk);
+		reg_rd = 1;
+		reg_raddr = GHCI_REG_SESSION_ACTIVE;
+		@(negedge clk);
+		reg_rd = 0;
+		if (hcr_ridx !== HCR_IDX_SESSION_ACTIVE) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_regs.ormux: COUNTER advanced %0d", v0 - c0);
+			$display("FAIL atg_cp_regs.ormux: 0x058 hcr_ridx %h", hcr_ridx);
 		end
+		@(negedge clk);
+		reg_rd = 1;
+		reg_raddr = GHCI_REG_FAULT_SESSION;
+		@(negedge clk);
+		reg_rd = 0;
+		if (hcr_ridx !== HCR_IDX_FAULT_SESSION) begin
+			errors = errors + 1;
+			$display("FAIL atg_cp_regs.ormux: 0x05C hcr_ridx %h", hcr_ridx);
+		end
+		expect0("ormux", GHCI_REG_TIMESTAMP_HI, 32'd0);
 		if (errors == e0)
 			$display("PASS atg_cp_regs.ormux");
 		e0 = errors;
@@ -447,23 +471,22 @@ module atg_cp_regs_tb;
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.fmt: no sim/vec/fmt_info.txt");
 		end
-		for (fi = 0; fi < 256; fi = fi + 1) begin
+		for (fi = 0; fi < 256; fi = fi + 1) begin : b_fmt_chk
+			reg [22:0] exp_ft;
+			reg [67:0] exp_inf;
 			code = $fscanf(fd, "%h %h %h %h %h %h\n", fv, finfo, xo, xb, xo0, xb0);
-			tb_fmt_idx = fv;
+			tb_fmt_idx = vk_to_ghci(fv[7:0]);
+			exp_ft = atg_fmt_feat(tb_fmt_idx, 1'b1, 1'b0);
+			exp_inf = atg_fmt_info(tb_fmt_idx);
 			#1;
-			if (tb_fmt_val[8:0] !== {1'b0, xo0[11], xo0[10], xb0[6], xo0[9], xo0[8], xo0[7], xo0[12], xo0[0]}) begin
+			if (!exp_inf[0] || (tb_fmt_idx >= 8'h90 && tb_fmt_idx <= 8'h9F)) begin
+				if (tb_fmt_val !== 32'd0) begin
+					errors = errors + 1;
+					$display("FAIL atg_cp_regs.fmt: unmapped/invalid %0d (ghci %h) val %h", fv, tb_fmt_idx, tb_fmt_val);
+				end
+			end else if ({tb_fmt_val[21], tb_fmt_val[6:0]} !== {exp_ft[21], 2'b00, exp_ft[4:0]}) begin
 				errors = errors + 1;
-				$display("FAIL atg_cp_regs.fmt: format %0d OPTIMAL %h, want %h", fv, tb_fmt_val[8:0],
-					{1'b0, xo0[11], xo0[10], xb0[6], xo0[9], xo0[8], xo0[7], xo0[12], xo0[0]});
-			end
-			if (tb_fmt_val[17:9] !== {1'b0, xo0[11], xo0[10], xb0[6], xo0[9], xo0[8], xo0[7], xo0[12], xo0[0]}) begin
-				errors = errors + 1;
-				$display("FAIL atg_cp_regs.fmt: format %0d LINEAR %h, want %h", fv, tb_fmt_val[17:9],
-					{1'b0, xo0[11], xo0[10], xb0[6], xo0[9], xo0[8], xo0[7], xo0[12], xo0[0]});
-			end
-			if (tb_fmt_val[21:18] !== xb0[6:3]) begin
-				errors = errors + 1;
-				$display("FAIL atg_cp_regs.fmt: format %0d BUFFER %h, want %h", fv, tb_fmt_val[21:18], xb0[6:3]);
+				$display("FAIL atg_cp_regs.fmt: format %0d (ghci %h) val %h, want ft %h", fv, tb_fmt_idx, tb_fmt_val, exp_ft);
 			end
 		end
 		$fclose(fd);

@@ -19,6 +19,9 @@
 
 module atg_cp_dbg_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_DBG_ADDR   = 17'h00160;
+	localparam [16:0] GHCI_DBG_DATA   = 17'h00164;
+	localparam [16:0] GHCI_DBG_STATUS = 17'h00168;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;

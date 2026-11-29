@@ -78,7 +78,7 @@ module atg_su_cbank_tb;
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
-	reg [31:0] cref [0:255];
+	reg [31:0] cref [0:511];
 	integer seed, i, j, l, n, err_l, err_r, words, base;
 
 	task state;
@@ -116,7 +116,7 @@ module atg_su_cbank_tb;
 				end
 			end
 			if (region == 0)
-				for (j = 0; j < 256; j = j + 1)
+				for (j = 0; j < 512; j = j + 1)
 					if (j < w)
 						cref[j] = mem.peek(addr + 4 * j);
 		end
@@ -185,7 +185,7 @@ module atg_su_cbank_tb;
 				end
 				for (l = 0; l < NPHYS; l = l + 1)
 					if (x_mask[l] && l_data[l*32 +: 32] !== (zero ? 32'd0 :
-					    cref[(x_a[l*32 +: 32] + x_uop[ATG_UOP_IMM +: 32]) % 256])) begin
+					    cref[(x_a[l*32 +: 32] + x_uop[ATG_UOP_IMM +: 32]) % 512])) begin
 						$display("FAIL atg_su_cbank: lwc lane %0d %h", l, l_data[l*32 +: 32]);
 						err_r = err_r + 1;
 					end
@@ -202,16 +202,16 @@ module atg_su_cbank_tb;
 		err_r = 0;
 		for (i = 0; i < 2048; i = i + 1)
 			mem.poke(4 * i, $random(seed));
-		for (i = 0; i < 256; i = i + 1)
+		for (i = 0; i < 512; i = i + 1)
 			cref[i] = 32'd0;
 		repeat (3) @(posedge clk);
 		rst_n = 1'b1;
 		for (i = 0; i < 12; i = i + 1) begin
 			base = ($unsigned($random(seed)) % 512) * 4;
-			words = i == 0 ? 256 : i == 1 ? 300 : i == 2 ? 1 : 1 + $unsigned($random(seed)) % 256;
+			words = i == 0 ? 512 : i == 1 ? 600 : i == 2 ? 1 : 1 + $unsigned($random(seed)) % 512;
 			load(0, base, words);
-			for (j = 0; j < 256; j = j + 1)
-				if (dut.bank[j] !== cref[j] && j < (words > 256 ? 256 : words)) begin
+			for (j = 0; j < 512; j = j + 1)
+				if (dut.bank[j] !== cref[j] && j < (words > 512 ? 512 : words)) begin
 					if (err_l < 10)
 						$display("FAIL atg_su_cbank: load %0d word %0d %h want %h", i, j,
 							dut.bank[j], cref[j]);
@@ -219,6 +219,25 @@ module atg_su_cbank_tb;
 				end
 			check(1'b0);
 		end
+		/* Direct CMD_LOAD_CONST write path (0x1EF/0x1F0) up to word 511 and c[0..31]. */
+		state(9'h1EF, 32'd500);
+		for (j = 0; j < 12; j = j + 1) begin
+			cref[500 + j] = 32'hA500_0000 ^ (500 + j);
+			state(9'h1F0, cref[500 + j]);
+		end
+		state(9'h1EF, 32'd4);
+		for (j = 0; j < 4; j = j + 1) begin
+			cref[4 + j] = 32'h5A00_0000 ^ (4 + j);
+			state(9'h1F0, cref[4 + j]);
+		end
+		@(posedge clk);
+		@(posedge clk);
+		for (j = 500; j < 512; j = j + 1)
+			if (dut.bank[j] !== cref[j]) begin
+				$display("FAIL atg_su_cbank: direct high bank[%0d]=%h want %h", j, dut.bank[j], cref[j]);
+				err_l = err_l + 1;
+			end
+		check(1'b0);
 		/* Region 1: nothing changes. */
 		load(1, 0, 16);
 		check(1'b0);

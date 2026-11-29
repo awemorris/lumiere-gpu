@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "../fw.h"
+#include "ghci_cmd.h"
 #include "ghci_frame.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
@@ -153,7 +154,7 @@ test_case(
 static void
 open_session(void)
 {
-	uint32_t args[4];
+	uint32_t args[9];
 
 	host_reset();
 	start_firmware();
@@ -174,7 +175,7 @@ static void
 open_protected(
 	uint32_t slots)
 {
-	uint32_t args[4];
+	uint32_t args[9];
 
 	host_reset();
 	host_prot_enable(slots, 64);
@@ -182,11 +183,11 @@ open_protected(
 	fw_prot_init();
 	start_firmware();
 	args[0] = TAG;
-	args[1] = GHCI_SESSION_PROTECTED;
+	args[1] = 0;
 	args[2] = 0;
 	args[3] = 0;
 	host_ring(TAG, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0, "GHCI_SESSION_OPEN PROTECTED");
+	host_check(host_ring_result() == 0, "GHCI_SESSION_OPEN CAP_PROT");
 }
 
 /* The firmware's state from start-up, and the heap lent. */
@@ -2152,7 +2153,7 @@ test_mmu(void)
 	before = host_failures;
 	open_session();
 
-	/* 0. Flat physical mode (HW_WALKER=0): VM_MAP, VM_UNMAP and SESSION_OPEN (tag>=1) return KICK_ABSENT (§11.6). */
+	/* 0. Flat physical mode (CAP_MMU=0, CAP_PROT=0): VM_MAP/VM_UNMAP accepted (W01 0xFFFF no-op), SESSION_OPEN absent. */
 	host_walker_enable(0);
 	fw_mmu_init();
 
@@ -2161,12 +2162,17 @@ test_mmu(void)
 	args[2] = 0; /* reserved */
 	args[3] = 0x40000000u;
 	args[4] = 0;
-	args[5] = 0x10000000u;
+	args[5] = 0x40000000u;
 	args[6] = 0;
 	args[7] = 0x2000u;
 	args[8] = 0;
 	host_ring(TAG, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "VM_MAP absent");
+	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_INVALID_SESSION, "VM_MAP flat invalid session");
+
+	args[0] = GHCI_SESSION_ALL;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0, "VM_MAP flat 0xFFFF no-op");
 
 	args[0] = TAG;
 	args[1] = 0;
@@ -2176,7 +2182,12 @@ test_mmu(void)
 	args[5] = 0x1000u;
 	args[6] = 0;
 	host_ring(TAG, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "VM_UNMAP absent");
+	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_UNMAP_INVALID_SESSION, "VM_UNMAP flat invalid session");
+
+	args[0] = GHCI_SESSION_ALL;
+	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
+	host_check(host_ring_result() == 0, "VM_UNMAP flat 0xFFFF no-op");
 
 	args[0] = 6;
 	args[1] = 0;
@@ -2188,6 +2199,23 @@ test_mmu(void)
 	/* Restore HW_WALKER present */
 	host_walker_enable(1);
 	fw_mmu_init();
+
+	/* W25: reject 0x0000 and 0xFFFF in SESSION_OPEN / SESSION_CLOSE */
+	args[0] = GHCI_SESSION_KERNEL;
+	args[1] = 0;
+	args[2] = 0;
+	args[3] = 0;
+	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
+	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN 0x0000 rejected");
+	args[0] = GHCI_SESSION_ALL;
+	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
+	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN 0xFFFF rejected");
+	args[0] = GHCI_SESSION_KERNEL;
+	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
+	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_CLOSE 0x0000 rejected");
+	args[0] = GHCI_SESSION_ALL;
+	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
+	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_CLOSE 0xFFFF rejected");
 
 	/* 1. Map 2 pages (8 KiB) at GPU VA 0x40000000 -> PA 0x10000000 */
 	args[0] = TAG;
@@ -2231,6 +2259,42 @@ test_mmu(void)
 	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
 	host_check(host_ring_result() == 0, "SESSION_CLOSE frees MMU tables");
 
+	/* 5. W25 + W01: 16-bit logical session ID (0x1234) and 0xFFFF all-sessions VM_MAP/VM_UNMAP */
+	args[0] = 0x1234u;
+	args[1] = 0;
+	args[2] = 0;
+	args[3] = 0;
+	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
+	host_check(host_ring_result() == 0 && fw_mmu_hw_slot(0x1234u) != 0u, "SESSION_OPEN 16-bit ID 0x1234");
+	args[0] = GHCI_SESSION_ALL;
+	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
+	args[2] = 0;
+	args[3] = 0x40010000u;
+	args[4] = 0;
+	args[5] = 0x10010000u;
+	args[6] = 0;
+	args[7] = 0x1000u;
+	args[8] = 0;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0, "VM_MAP 0xFFFF all-sessions");
+	args[0] = 0x1234u;
+	args[3] = 0x40020000u;
+	args[5] = 0x10020000u;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0, "VM_MAP 16-bit ID 0x1234");
+	args[0] = GHCI_SESSION_ALL;
+	args[1] = 0;
+	args[2] = 0;
+	args[3] = 0x40010000u;
+	args[4] = 0;
+	args[5] = 0x1000u;
+	args[6] = 0;
+	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
+	host_check(host_ring_result() == 0, "VM_UNMAP 0xFFFF all-sessions");
+	args[0] = 0x1234u;
+	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
+	host_check(host_ring_result() == 0 && fw_mmu_hw_slot(0x1234u) == 0u, "SESSION_CLOSE 16-bit ID 0x1234");
+
 	(void)test_case("mmu", before);
 }
 
@@ -2246,7 +2310,7 @@ static void
 test_protection(void)
 {
 	static const uint32_t entries[] = { 7, 0, 0, 2 };
-	uint32_t args[4];
+	uint32_t args[9];
 	uint32_t slot;
 	uint32_t other;
 	uint32_t index;
@@ -2260,15 +2324,18 @@ test_protection(void)
 
 	before = host_failures;
 
-	/* No table: the open fails (INITIALIZATION_FAILED); tag 0 never opens PROTECTED. */
+	/* No table: the open fails (INITIALIZATION_FAILED); flags[0] reserved; tag 0/0xFFFF never open. */
 	host_reset();
 	host_prot_enable(2, 64);
 	fw_prot_init();
 	start_firmware();
 	args[0] = TAG;
-	args[1] = GHCI_SESSION_PROTECTED;
+	args[1] = 1u; /* reserved bit 0 must be rejected */
 	args[2] = 0;
 	args[3] = 0;
+	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
+	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN flags[0] reserved");
+	args[1] = 0;
 	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
 	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "PROTECTED without the table");
 	host_check(!fw_session_is_open(TAG), "the session is not open");
@@ -2425,10 +2492,96 @@ test_protection(void)
 	host_check(table_count(slot) == 0 && host_prot_cam(slot, 0, 0) == 0 && host_prot_slot(TAG) == 0, "the close");
 	host_check(host_prot_byte(MEMORY_BASE + 0x20000u) == other, "the other session's byte");
 
-	/* The slot comes back last: the next open takes the other free one first. */
-	args[0] = TAG + 2u;
-	args[1] = GHCI_SESSION_PROTECTED;
+	/* The slot comes back last: open 16-bit logical session 0x1234 and test W01 PROT VM_MAP / VM_UNMAP. */
+	args[0] = 0x1234u;
+	args[1] = 0;
+	args[2] = 0;
+	args[3] = 0;
 	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0 && host_prot_slot(TAG + 2u) == slot, "the freed slot reused");
+	host_check(host_ring_result() == 0 && host_prot_slot(0x1234u) == slot, "the freed slot reused for 0x1234");
+
+	/* W01 PROT VM_MAP: claim own writable range */
+	args[0] = 0x1234u;
+	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
+	args[2] = 0;
+	args[3] = MEMORY_BASE + 0x50000u;
+	args[4] = 0;
+	args[5] = MEMORY_BASE + 0x50000u;
+	args[6] = 0;
+	args[7] = 0x1000u;
+	args[8] = 0;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x50000u) == slot,
+		   "PROT VM_MAP own WRITE");
+
+	/* W01 PROT VM_MAP 0xFFFF READ-only -> PUBLIC | READ_ONLY; WRITE -> COLLISION */
+	args[0] = GHCI_SESSION_ALL;
+	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
+	args[3] = MEMORY_BASE + 0x51000u;
+	args[5] = MEMORY_BASE + 0x51000u;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_COLLISION, "PROT VM_MAP 0xFFFF WRITE collision");
+	args[1] = GHCI_VM_FLAG_READ;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x51000u) == 0xC0u,
+		   "PROT VM_MAP 0xFFFF PUBLIC");
+
+	/* W01 foreign WRITE collision, then foreign READ-only grant, then NO_GRANT = 4 when CAM full */
+	args[0] = TAG + 1u;
+	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
+	args[3] = MEMORY_BASE + 0x50000u;
+	args[5] = MEMORY_BASE + 0x50000u;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_COLLISION, "PROT VM_MAP foreign WRITE collision");
+	args[1] = GHCI_VM_FLAG_READ;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == 0 && host_prot_cam(other, MEMORY_BASE + 0x50000u, 0x1000) == 1u,
+		   "PROT VM_MAP foreign READ grant");
+
+	/* Fill all remaining CAM entries (62 free out of 64) and verify NO_GRANT == 4 */
+	for (index = 0u; index < 62u; index++) {
+		args[0] = TAG + 1u;
+		args[1] = GHCI_VM_FLAG_READ;
+		args[3] = MEMORY_BASE + 0x50000u;
+		args[5] = MEMORY_BASE + 0x50000u;
+		host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+		if (host_ring_result() != 0)
+			break;
+	}
+	host_check(index == 62u, "CAM filled to 64 grants");
+	args[0] = TAG + 1u;
+	args[1] = GHCI_VM_FLAG_READ;
+	args[3] = MEMORY_BASE + 0x50000u;
+	args[5] = MEMORY_BASE + 0x50000u;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_NO_GRANT, "PROT VM_MAP NO_GRANT=4");
+
+	/* Invalid session ID in VM_MAP */
+	args[0] = 0x9999u;
+	args[1] = GHCI_VM_FLAG_READ;
+	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
+	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
+		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_INVALID_SESSION, "PROT VM_MAP INVALID_SESSION");
+
+	/* PROT VM_UNMAP clears 0xFFFF PUBLIC and own range */
+	args[0] = GHCI_SESSION_ALL;
+	args[1] = 0;
+	args[2] = 0;
+	args[3] = MEMORY_BASE + 0x51000u;
+	args[4] = 0;
+	args[5] = 0x1000u;
+	args[6] = 0;
+	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
+	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x51000u) == 0u,
+		   "PROT VM_UNMAP 0xFFFF");
+	args[0] = 0x1234u;
+	args[3] = MEMORY_BASE + 0x50000u;
+	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
+	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x50000u) == 0u,
+		   "PROT VM_UNMAP own");
+
 	(void)test_case("prot", before);
 }

@@ -112,6 +112,7 @@ module atg_cp_seq_wait #(
 	localparam [7:0] CMD_DRAW_INDEXED          = 8'h28;
 	localparam [7:0] CMD_DRAW_INDIRECT         = 8'h29;
 	localparam [7:0] CMD_DRAW_MESH_TASKS       = 8'h2a;
+	localparam [7:0] CMD_LOAD_CONST            = 8'h2d;
 	localparam [7:0] CMD_DISPATCH              = 8'h30;
 	localparam [7:0] CMD_BARRIER               = 8'h31;
 	localparam [7:0] CMD_EXECUTE_COMMANDS      = 8'h32;
@@ -162,13 +163,18 @@ module atg_cp_seq_wait #(
 	wire pay_raw      = is_draw_raw && p_lt_9;
 	wire pay_dbg      = is_dbg_mark_i && p_eq_0;
 	wire pay_disp     = is_dispatch && p_lt_3;
-	wire pay_lc       = is_load_const && p_lt_3;
+	wire pay_lc_std   = !is_ghci && is_load_const && p_lt_3;
+	wire is_cmd_lc    = is_ghci && !vendor && (op[5:0] == CMD_LOAD_CONST[5:0]);
+	wire p_eq_1       = (p == 8'd1);
+	wire pay_lc_ghci  = is_cmd_lc && !p_eq_1;
+	wire pay_lc       = pay_lc_std || pay_lc_ghci;
 	wire pay_flip     = !set_val && is_flip_i && p_lt_4;
 
 	wire [9:0] idx_raw  = {1'b0, GHCI_S_RAW | {5'd0, p[3:0]}};
 	wire [9:0] idx_dbg  = {1'b0, GHCI_S_DBG_MARK};
 	wire [9:0] idx_disp = {1'b0, p[1:0] == 2'd0 ? GHCI_S_GRID_X : p[1:0] == 2'd1 ? S_GRID_Y : S_GRID_Z};
-	wire [9:0] idx_lc   = {1'b0, GHCI_S_LC_REGION | {7'd0, p[1:0]}};
+	wire [9:0] idx_lc   = pay_lc_ghci ? {1'b0, p_eq_0 ? GHCI_S_LC_OFFSET : GHCI_S_LC_DATA} :
+		{1'b0, GHCI_S_LC_REGION | {7'd0, p[1:0]}};
 	wire [9:0] idx_flip = {8'b11101110, p[1:0]};
 
 	/* Parallel range checks for s9 (avoids 6-deep comparator chain) */
@@ -226,6 +232,7 @@ module atg_cp_seq_wait #(
 	wire gop_vb_ib   = op_ok && ((op[5:0] == CMD_BIND_VERTEX_BUFFERS[5:0]) || (op[5:0] == CMD_BIND_INDEX_BUFFER[5:0]));
 	wire gop_desc    = op_ok && (op[5:0] == CMD_BIND_DESCRIPTOR_TABLE[5:0]);
 	wire gop_rxrop   = op_ok && ((op[5:0] == CMD_SET_VIEWPORT[5:0]) || (op[5:0] == CMD_SET_SCISSOR[5:0]) || (op[5:0] == CMD_SET_DYNAMIC_STATE[5:0]));
+	wire gop_lc      = op_ok && (op[5:0] == CMD_LOAD_CONST[5:0]);
 	wire gop_draw    = op_ok && ((op[5:0] == CMD_DRAW[5:0]) || (op[5:0] == CMD_DRAW_INDEXED[5:0]) || (op[5:0] == CMD_DRAW_INDIRECT[5:0]));
 	wire gop_su      = op_ok && ((op[5:0] == CMD_DISPATCH[5:0]) || (op[5:0] == CMD_DRAW_MESH_TASKS[5:0]));
 	wire gop_bar     = op_ok && (op[5:0] == CMD_BARRIER[5:0]);
@@ -251,6 +258,7 @@ module atg_cp_seq_wait #(
 		({8{gop_pipe}}              & B_PROGW) |
 		({8{gop_desc}}              & B_TUW) |
 		({8{gop_rxrop}}             & B_RXROP) |
+		({8{gop_lc}}                & B_LCPRE) |
 		({8{gop_su}}                & B_SU);
 	wire is_ghci_pre = HAS_GHCI_B ? is_ghci_b : is_ghci;
 	wire [7:0] pre_lo = is_ghci_pre ? pre_ghci_lo : pre_std_lo;
@@ -259,7 +267,7 @@ module atg_cp_seq_wait #(
 		pre   = {!is_ghci && sop_flip, pre_lo};
 		pre_f = (!is_ghci && (sop_ssig || sop_swait || sop_res || (sop_qry && !flags[0]))) || (is_ghci && gop_fence);
 		post  = (!is_ghci && sop_dset && flags[0]) ? B_DISP :
-			{1'b0, ({8{!is_ghci && sop_blit && flags[0]}} & B_BLT) | ({8{!is_ghci && sop_lc}} & B_SU)};
+			{1'b0, ({8{!is_ghci && sop_blit && flags[0]}} & B_BLT) | ({8{(!is_ghci && sop_lc) || (is_ghci && gop_lc)}} & B_SU)};
 	end
 endmodule
 

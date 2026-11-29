@@ -27,6 +27,13 @@
 
 module atg_top_mmu_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
+	localparam [16:0] GHCI_EXTCAP                = 17'h0000C;
+	localparam [16:0] GHCI_LEGACY_APERTURE_BASE  = 17'h00028;
+	localparam [16:0] GHCI_LEGACY_APERTURE_LIMIT = 17'h0002C;
+	localparam [16:0] GHCI_LEGACY_FENCE_LAST     = 17'h00070;
+	localparam [16:0] GHCI_PROT_TABLE            = 17'h00008;
+	localparam [7:0]  GHCI_XCAP_PROT             = 8'd9;
 
 	localparam IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex";
 	localparam DMEM = "fw/cp/images/atg1-cp-kc705.dmem.hex";
@@ -422,20 +429,23 @@ module atg_top_mmu_tb;
 	endtask
 
 	task wait_session_fault;
-		input [7:0] tag;
-		reg [31:0] act, info;
+		input [15:0] sess_id;
+		input [31:0] exp_active;
+		reg [31:0] act, info, fsess;
 		integer polls;
 		begin
 			polls = 0;
 			host_read(GHCI_REG_SESSION_ACTIVE, act);
 			host_read(GHCI_FAULT_INFO, info);
-			while ((act[tag] != 1'b0 || info == 32'd0) && polls < 40000) begin
+			while ((act[15:0] != exp_active[15:0] || info == 32'd0) && polls < 40000) begin
 				host_read(GHCI_REG_SESSION_ACTIVE, act);
 				host_read(GHCI_FAULT_INFO, info);
 				polls = polls + 1;
 			end
+			host_read(GHCI_REG_FAULT_SESSION, fsess);
 			v = info;
-			check(act[tag] == 1'b0 && info != 32'd0, "session fault captured");
+			check(act[15:0] == exp_active[15:0] && info != 32'd0 && fsess[15:0] == sess_id,
+				"session fault captured");
 		end
 	endtask
 
@@ -468,7 +478,7 @@ module atg_top_mmu_tb;
 		v = mem.peek32(RING_RESULT);
 		check(v == 32'd0, "SESSION_OPEN(TAG_A)");
 		host_read(GHCI_REG_SESSION_ACTIVE, v);
-		check(v[TAG_A] == 1'b1, "SESSION_ACTIVE[TAG_A]");
+		check(v == 32'd1, "SESSION_ACTIVE == 1 after TAG_A open");
 
 		ring_vm_map({24'd0, TAG_A}, VM_FLAG_R | VM_FLAG_W, 64'h0000_0000_8000_0000,
 			PA_HI_BASE + 48'h2000, 64'h2000, 1);
@@ -564,13 +574,13 @@ module atg_top_mmu_tb;
 		ring_put({1'b0, 1'b0, 6'd2, TAG_A, 8'd0, 8'd0});
 		ring_fence(TAG_A);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_session_fault(TAG_A);
+		wait_session_fault({8'd0, TAG_A}, 32'd0);
 
 		host_read(GHCI_STATUS, v);
 		check(v[GHCI_STATUS_FAULTED] == 1'b0 && v[GHCI_STATUS_RUNNING] == 1'b1, "GPU running after RO perm fault");
 		host_read(GHCI_FAULT_INFO, v);
-		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[7:4] == GHCI_FAULT_UNIT_BLT && v[15:8] == TAG_A,
-			"FAULT_INFO BLT PERM_FAULT TAG_A");
+		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[7:4] == GHCI_FAULT_UNIT_BLT && v[15:8] == 8'd0,
+			"FAULT_INFO BLT PERM_FAULT TAG_A (bits 15:8 == 0)");
 		host_write(GHCI_REG_FAULT_INFO, v);	/* W1C clear */
 		v = mem_hi.peek32(32'h4000);
 		check(v == 32'hA5A5_5A5A, "RO page mem_hi untouched");
@@ -599,20 +609,20 @@ module atg_top_mmu_tb;
 		ring_put(32'd1);
 		ring_fence(TAG_B);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_session_fault(TAG_B);
+		wait_session_fault({8'd0, TAG_B}, 32'd0);
 
 		host_read(GHCI_STATUS, v);
 		check(v[GHCI_STATUS_FAULTED] == 1'b0 && v[GHCI_STATUS_RUNNING] == 1'b1, "GPU running after SU NX fault");
 		host_read(GHCI_FAULT_INFO, v);
-		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[7:4] == GHCI_FAULT_UNIT_SU && v[15:8] == TAG_B,
-			"FAULT_INFO SU PERM_FAULT TAG_B");
+		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT && v[7:4] == GHCI_FAULT_UNIT_SU && v[15:8] == 8'd0,
+			"FAULT_INFO SU PERM_FAULT TAG_B (bits 15:8 == 0)");
 		host_write(GHCI_REG_FAULT_INFO, v);
 		group("su_exec_perm_fault");
 
-		/* 6. unmap_s0_fault: Session 0 map -> write -> VM_UNMAP -> PAGE_FAULT + STATUS.FAULTED */
+		/* 6. unmap_s0_fault: Session 0 (implicit kernel) map -> write -> VM_UNMAP -> PAGE_FAULT + STATUS.FAULTED */
 		ring_open(8'd0, 32'd0, 6);
 		v = mem.peek32(RING_RESULT + 48);
-		check(v == 32'd0, "SESSION_OPEN(0)");
+		check(v != 32'd0, "SESSION_OPEN(0) rejected per W25");
 		ring_vm_map(32'd0, VM_FLAG_R | VM_FLAG_W, 64'h0000_0000_8004_0000,
 			PA_HI_BASE + 48'h6000, 64'h1000, 7);
 		v = mem.peek32(RING_RESULT + 56);

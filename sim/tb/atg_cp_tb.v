@@ -96,6 +96,8 @@
 
 module atg_cp_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_REG_EXT_CAP_FMT0    = 17'h00080;
+	localparam [16:0] GHCI_REG_EXT_CAP_FEATURE = 17'h00084;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -355,8 +357,10 @@ module atg_cp_tb;
 		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
 		.mc_fault_client(8'd0), .mc_fault_addr(32'd0), .mc_fault_write(1'b0),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0), .mc_fault_req_tag(8'd0),
+		.mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
-		.mmu_fault_session(4'd0), .mmu_fault_addr(32'd0),
+		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.active_sess_id_ext(16'd0),
 		.st_we(), .st_idx(), .st_wdata(),
 		.blt_kick(), .blt_busy(1'b0), .blt_error(1'b0), .blt_error_kind(4'd0),
 		.req_valid(cp_req_valid), .req_ready(cp_req_ready), .req_write(cp_req_write),
@@ -724,6 +728,29 @@ module atg_cp_tb;
 		cp_host_read(GHCI_REG_EXT_CAP_FMT0, val);
 		if (val !== 32'd0) begin
 			$display("FAIL: MMIO 0x080 returned 0x%08h, expected 0", val);
+			errors = errors + 1;
+		end
+		/* W25: Word 14 SESSION_LIMITS == 31 (HAS_PROT=1), 0x058 SESSION_ACTIVE == 0, 0x05C FAULT_SESSION == 0 */
+		begin : b_w25_chk
+			reg [31:0] fw_val14;
+			sb_write(6'h34, 32'd14);
+			@(posedge clk);
+			sb_read(6'h35, fw_val14);
+			if (fw_val14 !== 32'd31) begin
+				$display("FAIL: Firmware read word 14 SESSION_LIMITS: 0x%08h != 31", fw_val14);
+				errors = errors + 1;
+			end else begin
+				$display("PASS: Firmware read word 14 SESSION_LIMITS = 31");
+			end
+		end
+		cp_host_read(GHCI_REG_SESSION_ACTIVE, val);
+		if (val !== 32'd0) begin
+			$display("FAIL: MMIO 0x058 SESSION_ACTIVE returned 0x%08h, expected 0", val);
+			errors = errors + 1;
+		end
+		cp_host_read(GHCI_REG_FAULT_SESSION, val);
+		if (val !== 32'd0) begin
+			$display("FAIL: MMIO 0x05C FAULT_SESSION returned 0x%08h, expected 0", val);
 			errors = errors + 1;
 		end
 

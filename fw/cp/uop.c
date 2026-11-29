@@ -84,9 +84,21 @@ fw_emit_begin(
 	struct fw_object *cmdbuf,
 	uint32_t tag)
 {
+	uint32_t hw_tag;
+
+	if (tag == 0u) {
+		hw_tag = 0u;
+	} else {
+		hw_tag = fw_prot_hw_tag(tag);
+		if (hw_tag == 0u)
+			hw_tag = fw_mmu_hw_slot(tag);
+		if (hw_tag == 0u)
+			hw_tag = tag & 0xFFu;
+	}
+
 	/* A new target, nothing built yet, no failure. */
 	emit_cmdbuf = cmdbuf;
-	emit_tag = tag;
+	emit_tag = hw_tag;
 	emit_count = 0;
 	emit_pairs = 0;
 	emit_failed = 0;

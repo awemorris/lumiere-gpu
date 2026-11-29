@@ -430,7 +430,6 @@ cmd_session_open(
 	uint32_t tag;
 	uint32_t flags;
 	uint64_t limit;
-	int present;
 	int error;
 
 	/* The arguments. */
@@ -447,21 +446,14 @@ cmd_session_open(
 		return;
 	}
 
-	/* PROTECTED is the only flag; it needs the PROT capability and is never session 0's. */
-	if ((flags & ~GHCI_SESSION_PROTECTED) != 0 || tag > 255u) {
+	/* W25/W01: flags[0] is reserved (must be 0); valid client IDs are 0x0001..0xFFFE. */
+	if (flags != 0u || tag == GHCI_SESSION_KERNEL || tag >= GHCI_SESSION_ALL) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
-	if (!fw_mmu_walker_present() && !fw_prot_present() && tag >= 1u) {
+	if (!fw_mmu_walker_present() && !fw_prot_present()) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
-	}
-	if ((flags & GHCI_SESSION_PROTECTED) != 0) {
-		present = fw_prot_present();
-		if (!present || tag == 0) {
-			command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-			return;
-		}
 	}
 
 	/* A session is opened once; the slots may be used up. */
@@ -474,8 +466,8 @@ cmd_session_open(
 		return;
 	}
 
-	/* A protected session takes a slot; without the table or a slot it is not opened. */
-	if ((flags & GHCI_SESSION_PROTECTED) != 0) {
+	/* Under CAP_PROT (CAP_MMU==0), every client session uses a CP-assigned PROT slot. */
+	if (fw_prot_present()) {
 		error = fw_prot_open(tag);
 		if (error != 0) {
 			fw_session_close(tag);
@@ -508,19 +500,23 @@ cmd_session_close(
 		return;
 	}
 
+	/* W25: reject 0x0000 and 0xFFFF in SESSION_CLOSE. */
+	if (tag == GHCI_SESSION_KERNEL || tag >= GHCI_SESSION_ALL) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
+
 	/*
 	 * After its work (a protected session's drain): its objects, whose
 	 * memory and visible blocks leave the protection table as they go, then
 	 * the rest of its protection (a sweep when its bytes are not all gone,
 	 * its grants, its slot).  Closing a closed session does nothing.
 	 */
-	if (tag <= 255u) {
-		if (fw_prot_slot(tag) != 0)
-			(void)fw_prot_drain();
-		fw_session_close(tag);
-		fw_prot_close(tag);
-		fw_mmu_session_close(tag);
-	}
+	if (fw_prot_slot(tag) != 0)
+		(void)fw_prot_drain();
+	fw_session_close(tag);
+	fw_prot_close(tag);
+	fw_mmu_session_close(tag);
 }
 
 /* GHCI_HEAP: [u64 GPU address][u64 bytes][u32 warps]; a packet in the ring only, no session open. */
@@ -795,19 +791,40 @@ cmd_vm_map(
 		return;
 	}
 
-	if (!fw_mmu_walker_present()) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
+	if (fw_mmu_walker_present()) {
+		error = fw_mmu_map(session_id, flags, gpu_va, phys_addr, size_bytes);
+	} else if (fw_prot_present()) {
+		error = fw_prot_vm_map(session_id, flags, gpu_va, phys_addr, size_bytes);
+	} else {
+		/* W01: flat physical mode accepts only GHCI_SESSION_ALL with READ|WRITE and gpu_va == phys. */
+		if ((gpu_va & 0xFFFu) != 0 || (phys_addr & 0xFFFu) != 0 ||
+		    (size_bytes & 0xFFFu) != 0 || size_bytes == 0 ||
+		    gpu_va != phys_addr ||
+		    flags != (GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE)) {
+			error = FW_VK_ERROR_INITIALIZATION_FAILED;
+		} else if (session_id != GHCI_SESSION_ALL) {
+			error = GHCI_VM_MAP_INVALID_SESSION;
+		} else {
+			error = GHCI_VM_MAP_OK;
+		}
 	}
 
-	error = fw_mmu_map(session_id, flags, gpu_va, phys_addr, size_bytes);
-	if (error != FW_VK_SUCCESS)
+	if (error == 0) {
+		command->status = FW_VK_SUCCESS;
+		command->aux = GHCI_VM_MAP_OK;
+	} else if (error > 0) {
+		command->aux = (uint32_t)error;
+		command->status = (error == GHCI_VM_MAP_NO_GRANT) ?
+			FW_VK_ERROR_OUT_OF_DEVICE_MEMORY :
+			FW_VK_ERROR_INITIALIZATION_FAILED;
+	} else {
 		command->status = error;
+	}
 }
 
 /*
  * GHCI_GPU_OP_VM_UNMAP: [u32 session][u32 flags][u32 reserved][u64 gpu_va][u64 size];
- * autonomous virtual memory unmapping with race-free drain and TLB flush.
+ * autonomous virtual memory unmapping (MMU), PROT unmap, or flat no-op.
  */
 static void
 cmd_vm_unmap(
@@ -835,12 +852,26 @@ cmd_vm_unmap(
 		return;
 	}
 
-	if (!fw_mmu_walker_present()) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
+	if (fw_mmu_walker_present()) {
+		error = fw_mmu_unmap(session_id, flags, gpu_va, size_bytes);
+	} else if (fw_prot_present()) {
+		error = fw_prot_vm_unmap(session_id, flags, gpu_va, size_bytes);
+	} else {
+		if ((gpu_va & 0xFFFu) != 0 || (size_bytes & 0xFFFu) != 0 || size_bytes == 0)
+			error = FW_VK_ERROR_INITIALIZATION_FAILED;
+		else if (session_id != GHCI_SESSION_ALL && session_id != GHCI_SESSION_KERNEL)
+			error = GHCI_VM_UNMAP_INVALID_SESSION;
+		else
+			error = GHCI_VM_UNMAP_OK;
 	}
 
-	error = fw_mmu_unmap(session_id, flags, gpu_va, size_bytes);
-	if (error != FW_VK_SUCCESS)
+	if (error == 0) {
+		command->status = FW_VK_SUCCESS;
+		command->aux = GHCI_VM_UNMAP_OK;
+	} else if (error > 0) {
+		command->aux = (uint32_t)error;
+		command->status = FW_VK_ERROR_INITIALIZATION_FAILED;
+	} else {
 		command->status = error;
+	}
 }

@@ -31,6 +31,7 @@ module atg_cp_seq_dec #(
 	parameter HAS_VSYNC = 0,	/* WAIT_VSYNC is present */
 	parameter HAS_DISP = 0,	/* a DISP2 controller: DISP_SET and FLIP are present */
 	parameter HAS_HW_WALKER = 0,
+	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
 	parameter HAS_SECONDARY_RING = 0
 ) (
@@ -79,6 +80,9 @@ module atg_cp_seq_dec #(
 	localparam [7:0] CMD_SESSION_CLOSE         = 8'h13;
 	localparam [7:0] CMD_BIND_SESSION          = 8'h14;
 	localparam [7:0] CMD_QUERY_CAPS            = 8'h15;
+	localparam [7:0] CMD_FAULT_LOG_SETUP       = 8'h16;
+	localparam [7:0] CMD_VM_QUERY_PT_MEM       = 8'h17;
+	localparam [7:0] CMD_MMU_ENABLE            = 8'h18;
 
 	localparam [7:0] CMD_BIND_PIPELINE         = 8'h20;
 	localparam [7:0] CMD_BIND_VERTEX_BUFFERS   = 8'h21;
@@ -163,17 +167,22 @@ module atg_cp_seq_dec #(
 	wire g_hi5 = !hdr[7] &&  hdr[6] && (hdr[5:4] == 2'd1);
 	wire [3:0] glo = hdr[3:0];
 
-	wire g_lo_0_5  = !glo[3] && (!glo[2] || !glo[1]);
+	wire g_lo_0_8  = !glo[3] || !(glo[2] | glo[1] | glo[0]);
 	wire g_lo_0_6  = !glo[3] && !(glo[2] && glo[1] && glo[0]);
 	wire g_lo_0_7  = !glo[3];
 	wire g_lo_0_14 = !(glo[3] && glo[2] && glo[1] && glo[0]);
 	wire g_lo_0_1  = !glo[3] && !glo[2] && !glo[1];
 
-	wire g_known_w = (g_hi1 && g_lo_0_5) || (g_hi2 && g_lo_0_14) ||
+	wire g_known_w = (g_hi1 && g_lo_0_8) || (g_hi2 && g_lo_0_14) ||
 	                 (g_hi3 && g_lo_0_7) || (g_hi4 && g_lo_0_6) ||
 	                 (g_hi5 && g_lo_0_1 && !hdr_fw);
 
-	wire g_abs_h1 = g_hi1 && !glo[3] && !glo[2] && !glo[1] && (HAS_HW_WALKER == 0);
+	/* W01 §7.2: 0x10/0x11 always accepted; 0x12/0x13/0x16 gated on CAP_MMU || CAP_PROT; 0x17/0x18 gated on CAP_MMU. */
+	wire cap_iso = (HAS_HW_WALKER != 0) || (HAS_PROT != 0);
+	wire g_abs_h1 = g_hi1 && (
+		(((glo == 4'h2) || (glo == 4'h3) || (glo == 4'h6)) && !cap_iso) ||
+		(((glo == 4'h7) || (glo == 4'h8)) && (HAS_HW_WALKER == 0))
+	);
 	wire g_abs_h2_draw = g_hi2 && (glo[3:2] == 2'b01) && (glo[1:0] != 2'b11) && !UNITS[2];
 	wire g_abs_h2_mesh = g_hi2 && (glo == 4'hA) && (!UNITS[6] || HAS_MESH == 0);
 	wire g_abs_h2_disp = g_hi2 && ((glo == 4'hD) || (glo == 4'hE)) && !UNITS[6];
@@ -199,15 +208,15 @@ module atg_cp_seq_dec #(
 
 	wire [3:0] g1_need_w = {
 		gh0 && gl0,
-		(gh0 && gl1) || (gh1 && gl1),
-		gh0 && (gl1 || gl2),
-		gh0 || (gh1 && gl0)
+		(gh0 && gl1) || (gh1 && (gl1 || gl2 || gl3)) || (gh2 && gl0),
+		(gh0 && (gl1 || gl2)) || (gh1 && gl2),
+		gh0 || (gh1 && (gl0 || gl1)) || (gh2 && gl0)
 	};
 	wire [3:0] g2_need_w = {
 		gh2 && gl3,
 		gh1 || (gh2 && gl0) || (gh3 && gl2),
-		(gh0 && !gl1) || (gh1 && gl0) || (gh2 && gl2),
-		(gh0 && glo[1]) || (gh1 && gl2) || (gh2 && (gl0 || glo[1])) || (gh3 && gl2)
+		(gh0 && !gl1) || (gh1 && gl0) || (gh2 && gl2) || (gh3 && gl1),
+		(gh0 && glo[1]) || (gh1 && gl2) || (gh2 && (gl0 || glo[1])) || (gh3 && (gl1 || gl2))
 	};
 	wire [3:0] g3_need_w = {
 		1'b0,
@@ -224,11 +233,12 @@ module atg_cp_seq_dec #(
 	wire [3:0] g5_need_w = {1'b0, {3{(gh0 && gl1)}}};
 
 	wire g1_short_w = (gh0 && ((gl0 && g_le_9) || (gl1 && g_le_7) || (gl2 && g_le_3) || (gl3 && g_le_1))) ||
-	                  (gh1 && ((gl0 && g_le_1) || (gl1 && g_le_4)));
+	                  (gh1 && ((gl0 && g_le_1) || (gl1 && g_le_4) || (gl2 && g_le_6) || (gl3 && g_le_4))) ||
+	                  (gh2 && gl0 && g_le_5);
 	wire g2_short_lo = (gh0 && ((gl0 && g_le_2) || (glo[1] && g_le_3))) ||
 	                   (gh1 && (gl0 ? g_le_6 : (gl2 ? g_le_5 : g_le_4)));
 	wire g2_short_hi = (gh2 && ((gl0 && g_le_5) || (gl2 && g_le_3) || (gl3 && g_le_9))) ||
-	                   (gh3 && gl2 && g_le_5);
+	                   (gh3 && ((gl1 && g_le_3) || (gl2 && g_le_5)));
 	wire g_hi2_lo = g_hi2 && !glo[3];
 	wire g_hi2_hi = g_hi2 &&  glo[3];
 	wire g3_short_w = (gh0 && ((gl3 && g_le_5) || (!gl3 && g_le_3))) ||
@@ -330,7 +340,6 @@ module atg_cp_seq_dec #(
 	/* The payload's index or offset dwords. */
 	wire is_set = !vendor && op == OP_SET_REG;
 	wire is_dset = !vendor && op == OP_DISP_SET;
-	wire is_sopen = !vendor && op == CMD_SESSION_OPEN;
 	wire [7:0] off = in_data[7:0];
 	wire off_ok = in_data[31:8] == 24'd0 && off[1:0] == 2'd0 &&
 		(off == 8'h10 || off == 8'h28 || off == 8'h2C || (off >= 8'h30 && off <= 8'h50) ||
@@ -339,9 +348,9 @@ module atg_cp_seq_dec #(
 	assign pay_bad = !p[0] && (is_set && (in_data[31:10] != 22'd0 || in_data[9:8] == 2'b11) ||
 		is_dset && !off_ok);
 
-	assign pay_absent = (HAS_HW_WALKER == 0) && is_sopen && (p == 8'd0) && (in_data != 32'd0);
+	assign pay_absent = 1'b0;
 
-	wire unused_ok = &{1'b0, hdr[23:8], ghci_n_bo, h_n[0]};
+	wire unused_ok = &{1'b0, hdr[23:8], ghci_n_bo, h_n[0], op == CMD_SESSION_OPEN};
 endmodule
 
 `default_nettype wire

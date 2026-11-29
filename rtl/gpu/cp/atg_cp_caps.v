@@ -98,6 +98,7 @@ module atg_cp_caps #(
 	parameter HAS_INDIRECT_DRAW = 0,
 	parameter HAS_SECONDARY_RING = 0,
 	parameter HAS_HW_WALKER = 0,
+	parameter [15:0] MAX_SESSIONS = 16'd0,
 	parameter HAS_CPU = 0,
 	parameter HAS_DBG = 0,
 	parameter HAS_SA = 0,
@@ -116,7 +117,7 @@ module atg_cp_caps #(
 
 	/* Read port for block words (index 0..191) */
 	input wire [8:0] r_idx,
-	output reg [31:0] r_data,
+	output wire [31:0] r_data,
 
 	/* Constant / direct outputs */
 	output wire [31:0] boot_caps,
@@ -148,13 +149,23 @@ module atg_cp_caps #(
 	localparam [31:0] RAW_PA_ENC = (PA_BITS >= 40) ? (PA_BITS - 40) : 0;
 	localparam [3:0] CALC_PA_ENC = RAW_PA_ENC[3:0];
 
+	/* Effective PROT and MAX_SESSIONS (W01/W25: PROT only when MMU==0) */
+	localparam HAS_PROT_EFF = (HAS_PROT != 0) && (HAS_HW_WALKER == 0);
+	localparam [15:0] AUTO_MAX_SESSIONS =
+		(HAS_HW_WALKER != 0) ? 16'd15 :
+		HAS_PROT_EFF         ? {8'd0, PROT_SLOTS} :
+		                       16'd0;
+	localparam [15:0] EFF_MAX_SESSIONS =
+		((HAS_HW_WALKER == 0) && !HAS_PROT_EFF) ? 16'd0 :
+		((MAX_SESSIONS != 16'd0) ? MAX_SESSIONS : AUTO_MAX_SESSIONS);
+
 	/* BOOT_CAPS */
 	wire [31:0] calc_boot_caps = {
 		16'd0,
 		CALC_PA_ENC,
 		CALC_VA_ENC,
 		5'd0,
-		(HAS_PROT != 0) ? 1'b1 : 1'b0,
+		HAS_PROT_EFF ? 1'b1 : 1'b0,
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,
 		1'b1
 	};
@@ -168,7 +179,7 @@ module atg_cp_caps #(
 		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [27] TASK (mirrors MESH) */
 		((HAS_ROP_PACK != 0) && (HAS_ROP != 0)) ? 1'b1 : 1'b0, /* [26] ROP_PACK */
 		(HAS_FFILT != 0) ? 1'b1 : 1'b0,             /* [25] FFILT */
-		(HAS_PROT != 0) ? 1'b1 : 1'b0,             /* [24] PROT */
+		HAS_PROT_EFF ? 1'b1 : 1'b0,                /* [24] PROT */
 		NSU[7:0],                                  /* [23:16] NUM_SU */
 		SU_NPHYS[7:0],                             /* [15:8] PHYS_LANES */
 		1'b1,                                      /* [7] GSI1 (Fixed 1) */
@@ -252,7 +263,7 @@ module atg_cp_caps #(
 	wire [31:0] calc_mem_cache_cfg = eff_mem_cache_cfg;
 
 	/* Session protection caps */
-	wire [31:0] calc_prot_caps = (HAS_PROT != 0) ? {PROT_GRANTS[15:0], 8'd12, PROT_SLOTS[7:0]} : 32'd0;
+	wire [31:0] calc_prot_caps = HAS_PROT_EFF ? {PROT_GRANTS[15:0], 8'd12, PROT_SLOTS[7:0]} : 32'd0;
 
 	/* Capability presence mask (dw 18: bit n = capability ID n present) */
 	wire [10:0] eff_xcap = (XCAP_MASK != 11'd0) ? XCAP_MASK : (
@@ -262,7 +273,7 @@ module atg_cp_caps #(
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) |
 		11'h200 |
-		(HAS_PROT != 0 ? 11'h100 : 11'h000) |
+		(HAS_PROT_EFF ? 11'h100 : 11'h000) |
 		(HAS_SA != 0 ? 11'h040 : 11'h000)
 	);
 	wire [31:0] calc_extcap_present = {20'd0, eff_xcap, 1'b0};
@@ -427,7 +438,7 @@ module atg_cp_caps #(
 		caps_rom[11] = DEVICE_VERSION;
 		caps_rom[12] = calc_mem_cache_cfg;
 		caps_rom[13] = calc_prot_caps;
-		caps_rom[14] = PERF_SRC;
+		caps_rom[14] = {16'd0, EFF_MAX_SESSIONS};
 		caps_rom[15] = {28'd0, MRT_COUNT[3:0]};
 		caps_rom[16] = 32'd32;	/* FMT_FIRST */
 		caps_rom[17] = 32'd160;	/* FMT_COUNT */
@@ -441,9 +452,7 @@ module atg_cp_caps #(
 		end
 	end
 
-	always @(*) begin
-		r_data = caps_rom[r_idx];
-	end
+	assign r_data = caps_rom[r_idx];
 
 	wire unused_ok = &{1'b0, clk, rst_n};
 endmodule

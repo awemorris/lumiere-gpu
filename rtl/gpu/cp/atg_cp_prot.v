@@ -108,7 +108,9 @@ module atg_cp_prot #(
 	/* Faults. */
 	input wire [5:0] fault_slot,
 	output wire [7:0] fault_tag,
+	output wire [15:0] fault_session_id,
 	output wire [7:0] unit_tag,
+	output wire [15:0] unit_session_id,
 	output wire [7:0] wdt_tag,
 	input wire fault_clear_en,
 	input wire [7:0] fault_clear_tag,
@@ -143,16 +145,19 @@ module atg_cp_prot #(
 	reg [63:0] slot_faulted;
 	reg [63:0] tag_v;
 	reg [7:0] tag_d [0:63];
+	reg [15:0] sess_id_d [0:63];
 	reg [6:0] n_slots;
 
 	wire [7:0] w_tag = sb_wdata[7:0];
 	wire [5:0] w_slot = sb_wdata[13:8];
+	wire [15:0] w_sess_id = (sb_wdata[31:16] != 16'd0) ? sb_wdata[31:16] : {8'd0, w_tag};
 	wire slot_wr = sb_we && sb_idx == W_SLOT && w_tag != 8'd0;
 
 	/* Stage-1 registered W_SLOT pipeline + 4 mirrored 8x32x6b SRAMs (ABITS+W=11 <= 16, RD_ADDR port_fo=8). */
 	reg sw_go_r, sw_slot_nz_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg sw_go_r0, sw_go_r1, sw_go_r2;
 	reg [7:0] sw_tag_r;
+	reg [15:0] sw_sess_id_r, sw_td_sess_ft0_r, tgt_sess_r, unit_sess_r;
 	reg [5:0] sw_slot_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_v_r, sw_slot_u_r, sw_slot_fc_r, sw_slot_sw_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_sw0_r, sw_slot_sw1_r, sw_slot_sw2_r;
@@ -197,30 +202,25 @@ module atg_cp_prot #(
 	reg [5:0] fc_map_d_8 [0:7];
 	reg [5:0] v_map_d_8 [0:7];
 	reg [5:0] u_map_d_8 [0:7];
-	reg [7:0] fc_mv_8;
-	always @(*) begin : b_fc_mv
-		integer si;
-		for (si = 0; si < 8; si = si + 1) begin
-			fc_mv_8[si] = fc_tag_v_hi_r[si] ?
-				map_v_b[si][{1'b1, fc_tag_v1_c_r[si]}] :
-				map_v_b[si][{1'b0, fc_tag_v0_c_r[si]}];
-		end
-	end
+	wire [7:0] fc_mv_8;
 	/* Pre-compute bank-parallel sw_mv_cur_8[7:0] and u_mv_cur_8[7:0] so Stage-1 uses 32:1 mux + 2:1 bypass only (depth <= 10). */
-	reg [7:0] sw_mv_cur_8, u_mv_cur_8;
-	always @(*) begin : b_sw_mv8
-		integer si;
-		for (si = 0; si < 8; si = si + 1) begin
-			sw_mv_cur_8[si] =
-				(sw_bank_v0_r[si] && (sw_tag_v0_b_r[si] == w_tag[4:0])) ? sw_slot_nz_b[si] :
-				(fc_bank_v0_r[si] && (fc_tag_v0_b_r[si] == w_tag[4:0])) ? 1'b0 :
-				map_v_b[si][w_tag[4:0]];
-			u_mv_cur_8[si] =
-				(sw_bank_v0_r[si] && (sw_tag_v0_b_r[si] == u_tag[4:0])) ? sw_slot_nz_b[8 + si] :
-				(fc_bank_v0_r[si] && (fc_tag_v0_b_r[si] == u_tag[4:0])) ? 1'b0 :
-				map_v_b[si][u_tag[4:0]];
+	wire [7:0] sw_mv_cur_8, u_mv_cur_8;
+	genvar gsi;
+	generate
+		for (gsi = 0; gsi < 8; gsi = gsi + 1) begin : g_prot_mv8
+			assign fc_mv_8[gsi] = fc_tag_v_hi_r[gsi] ?
+				map_v_b[gsi][{1'b1, fc_tag_v1_c_r[gsi]}] :
+				map_v_b[gsi][{1'b0, fc_tag_v0_c_r[gsi]}];
+			assign sw_mv_cur_8[gsi] =
+				(sw_bank_v0_r[gsi] && (sw_tag_v0_b_r[gsi] == w_tag[4:0])) ? sw_slot_nz_b[gsi] :
+				(fc_bank_v0_r[gsi] && (fc_tag_v0_b_r[gsi] == w_tag[4:0])) ? 1'b0 :
+				map_v_b[gsi][w_tag[4:0]];
+			assign u_mv_cur_8[gsi] =
+				(sw_bank_v0_r[gsi] && (sw_tag_v0_b_r[gsi] == u_tag[4:0])) ? sw_slot_nz_b[8 + gsi] :
+				(fc_bank_v0_r[gsi] && (fc_tag_v0_b_r[gsi] == u_tag[4:0])) ? 1'b0 :
+				map_v_b[gsi][u_tag[4:0]];
 		end
-	end
+	endgenerate
 	wire [5:0] w_old_raw0 = sw_map_d_8[sw_tag_hi_rep[2:0]];
 	wire [5:0] w_old_raw1 = sw_map_d_8[sw_tag_hi_b0];
 	wire [5:0] w_old_raw2 = sw_map_d_8[sw_tag_hi_b1];
@@ -259,8 +259,11 @@ module atg_cp_prot #(
 	wire ft_clr_w = ft_clr_en_r && (w_old_ft_r == fault_slot);
 	wire ft_show_old_w = !ft_hit_w && !ft_clr_w && tag_v[fault_slot];
 	wire [7:0] ft_tag_d_w = tag_d[fault_slot];
+	wire [15:0] ft_sess_d_w = sess_id_d[fault_slot];
 	assign fault_tag = ft_hit_w ? sw_td_tag_ft0_r : (ft_show_old_w ? ft_tag_d_w : 8'd0);
+	assign fault_session_id = ft_hit_w ? sw_td_sess_ft0_r : (ft_show_old_w ? ft_sess_d_w : 16'd0);
 	assign unit_tag = unit_tag_v_r ? unit_tag_r : 8'd0;
+	assign unit_session_id = unit_tag_v_r ? unit_sess_r : 16'd0;
 
 	/* Pipelined fault_clear decode (fanout <= 16, depth <= 8). */
 	reg fc_en_r, fc_en_r2;
@@ -354,6 +357,7 @@ module atg_cp_prot #(
 			w_old_ft_r <= 6'd0;
 			sw_slot_ft0_r <= 6'd0; sw_slot_ft1_r <= 6'd0; sw_slot_ft2_r <= 6'd0;
 			sw_td_tag_ft0_r <= 8'd0; sw_td_tag_ft1_r <= 8'd0; sw_td_tag_ft2_r <= 8'd0;
+			sw_sess_id_r <= 16'd0; sw_td_sess_ft0_r <= 16'd0;
 			for (fi = 0; fi < 8; fi = fi + 1) begin
 				w_old_tv_r[fi] <= 6'd0;
 				sw_slot_tv_r[fi] <= 6'd0;
@@ -374,6 +378,7 @@ module atg_cp_prot #(
 			sw_go_r0     <= slot_wr; sw_go_r1 <= slot_wr; sw_go_r2 <= slot_wr;
 			sw_slot_nz_r <= slot_wr && (w_slot != 6'd0);
 			sw_tag_r     <= w_tag;
+			sw_sess_id_r <= w_sess_id;
 			sw_slot_r    <= w_slot;
 			sw_slot_v_r  <= w_slot; sw_slot_u_r <= w_slot; sw_slot_fc_r <= w_slot; sw_slot_sw_r <= w_slot;
 			sw_slot_sw0_r <= w_slot; sw_slot_sw1_r <= w_slot; sw_slot_sw2_r <= w_slot;
@@ -429,6 +434,7 @@ module atg_cp_prot #(
 			w_old_ft_r      <= w_old;
 			sw_slot_ft0_r   <= sw_slot_v_r; sw_slot_ft1_r <= sw_slot_fc_r; sw_slot_ft2_r <= sw_slot_u_r;
 			sw_td_tag_ft0_r <= sw_tag_r;  sw_td_tag_ft1_r <= sw_tag_r; sw_td_tag_ft2_r <= sw_tag_r;
+			sw_td_sess_ft0_r <= sw_sess_id_r;
 			for (fi = 0; fi < 8; fi = fi + 1) begin
 				w_old_tv_r[fi]      <= w_old;
 				sw_slot_tv_r[fi]    <= (fi < 4) ? sw_slot_v_r  : sw_slot_sw_r;
@@ -532,17 +538,19 @@ module atg_cp_prot #(
 					tag_d[fb_i*8 + fc_i] <= sw_td_tag_r[fb_i >> 1];
 			end
 		end
+		if (ft_hit_en_r)
+			sess_id_d[sw_slot_ft0_r] <= sw_td_sess_ft0_r;
 	end
 
 	/* Pipelined v_tag -> v_slot (2 stages: 8x32x6b SRAM + 8:1 mux, depth <= 11, port_fo <= 8). */
-	reg [7:0] v_mv_8;
-	always @(*) begin : b_v_mv
-		integer vi;
-		for (vi = 0; vi < 8; vi = vi + 1)
-			v_mv_8[vi] = v_tag_q1_s_r[vi] ?
-				map_v_b[vi][{1'b1, v_tag_q1_1_b[vi]}] :
-				map_v_b[vi][{1'b0, v_tag_q1_0_b[vi]}];
-	end
+	wire [7:0] v_mv_8;
+	generate
+		for (gsi = 0; gsi < 8; gsi = gsi + 1) begin : g_prot_vmv
+			assign v_mv_8[gsi] = v_tag_q1_s_r[gsi] ?
+				map_v_b[gsi][{1'b1, v_tag_q1_1_b[gsi]}] :
+				map_v_b[gsi][{1'b0, v_tag_q1_0_b[gsi]}];
+		end
+	endgenerate
 	reg [5:0] v_slot_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -582,15 +590,14 @@ module atg_cp_prot #(
 	reg u_in_stable_1, u_in_stable_2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] u_in_stable_2_b;
 
-	reg [7:0] u_mf_8;
-	always @(*) begin : b_u_mvf
-		integer ui;
-		for (ui = 0; ui < 8; ui = ui + 1) begin
-			u_mf_8[ui] = u_tag_q1_f_s_r[ui] ?
-				map_flt_b[ui][{1'b1, u_tag_q1_f1_b[ui]}] :
-				map_flt_b[ui][{1'b0, u_tag_q1_f0_b[ui]}];
+	wire [7:0] u_mf_8;
+	generate
+		for (gsi = 0; gsi < 8; gsi = gsi + 1) begin : g_prot_umf
+			assign u_mf_8[gsi] = u_tag_q1_f_s_r[gsi] ?
+				map_flt_b[gsi][{1'b1, u_tag_q1_f1_b[gsi]}] :
+				map_flt_b[gsi][{1'b0, u_tag_q1_f0_b[gsi]}];
 		end
-	end
+	endgenerate
 	wire u_in_clr_w = !slot_wr && !sw_go_r && !fault_clear_en && !fc_en_r;
 	wire u_in_eq_0 = (u_tag == u_tag_q1)   && (u_fw == u_fw_q1)      && (u_side == u_side_q1)   && u_in_clr_w;
 	wire u_in_eq_1 = (u_tag == u_tag_q1_a) && (u_fw == u_fw_q1_a)    && (u_side == u_side_q1_a) && u_in_clr_w;
@@ -637,17 +644,16 @@ module atg_cp_prot #(
 
 	am_add #(.W(2)) sw_add (.a(sw_cnt), .b(2'd0), .ci(1'b1), .s(sw_cnt_n), .co(sw_co));
 
-	reg [7:0] sgt_cmp_8, pug_a_cmp_8, pug_b_cmp_8, rsg_cmp_8, pug_sw_cmp_8;
-	always @(*) begin : b_cmp_gone_8
-		integer gi;
-		for (gi = 0; gi < 8; gi = gi + 1) begin
-			sgt_cmp_8[gi]    = (sw_map_d_8[gi] == tgt_sw_r);
-			pug_a_cmp_8[gi]  = (sw_map_d_8[gi] == prot_unit_m0_r);
-			pug_b_cmp_8[gi]  = (sw_map_d_8[gi] == prot_unit_m1_r);
-			pug_sw_cmp_8[gi] = (sw_map_d_8[gi] == prot_unit_sw_r);
-			rsg_cmp_8[gi]    = (sw_map_d_8[gi] == r_slot_m0_r);
+	wire [7:0] sgt_cmp_8, pug_a_cmp_8, pug_b_cmp_8, rsg_cmp_8, pug_sw_cmp_8;
+	generate
+		for (gsi = 0; gsi < 8; gsi = gsi + 1) begin : g_prot_cmp8
+			assign sgt_cmp_8[gsi]    = (sw_map_d_8[gsi] == tgt_sw_r);
+			assign pug_a_cmp_8[gsi]  = (sw_map_d_8[gsi] == prot_unit_m0_r);
+			assign pug_b_cmp_8[gsi]  = (sw_map_d_8[gsi] == prot_unit_m1_r);
+			assign pug_sw_cmp_8[gsi] = (sw_map_d_8[gsi] == prot_unit_sw_r);
+			assign rsg_cmp_8[gsi]    = (sw_map_d_8[gsi] == r_slot_m0_r);
 		end
-	end
+	endgenerate
 	wire sgt_v_w    = (tgt_sw_r != 6'd0) && (tgt_sw_r != sw_slot_sw1_r);
 	wire pug_a_v_w  = (prot_unit_m0_r != 6'd0) && (prot_unit_m0_r != sw_slot_sw0_r);
 	wire pug_b_v_w  = (prot_unit_m1_r != 6'd0) && (prot_unit_m1_r != sw_slot_sw1_r);
@@ -669,6 +675,8 @@ module atg_cp_prot #(
 	wire ut_zero_w   = !ut_r1_hit_w && !ut_ft_hit_w && (ut_ft_clr_w || !tgt_v_r);
 	wire [7:0] ut_bind_core_w = ut_r1_hit_w ? sw_tag_r :
 		(ut_ft_hit_w ? sw_td_tag_ft0_r : (ut_zero_w ? 8'd0 : tgt_bank_mux_w));
+	wire [15:0] ut_sess_core_w = ut_r1_hit_w ? sw_sess_id_r :
+		(ut_ft_hit_w ? sw_td_sess_ft0_r : (ut_zero_w ? 16'd0 : tgt_sess_r));
 	wire stc_bind_w = (st_c == S_INV && !scrub_need) || (st_c == S_SWAIT && sw_cnt_c == 2'd2 && !scrub_busy);
 	wire sw_r1_pu_w = sw_go_r1 && sw_slot_nz_w3 && (sw_slot_r == prot_unit_sw_r);
 	wire [3:0] tgt_v_q_w = {
@@ -759,6 +767,8 @@ module atg_cp_prot #(
 			prot_unit <= 6'd0;
 			prot_unit_m0_r <= 6'd0; prot_unit_m1_r <= 6'd0; prot_unit_sw_r <= 6'd0;
 			unit_tag_r <= 8'd0;
+			unit_sess_r <= 16'd0;
+			tgt_sess_r <= 16'd0;
 			unit_tag_v_r <= 1'b0;
 			wdt_tag_v_r <= 1'b0;
 			tgt <= 6'd0;
@@ -898,6 +908,7 @@ module atg_cp_prot #(
 			end
 			tgt_v_r <= (sw_go_ft_r && sw_slot_nz_ft_r && (sw_slot_ft0_r == tgt_sw_r)) ? 1'b1 :
 			           (sw_go_ft_r && (w_old_ft_r != 6'd0) && (w_old_ft_r != sw_slot_ft0_r) && (w_old_ft_r == tgt_sw_r)) ? 1'b0 : tgt_v_c;
+			tgt_sess_r <= (ft_hit_en_r && (sw_slot_ft0_r == tgt_sw_r)) ? sw_td_sess_ft0_r : sess_id_d[tgt_sw_r];
 			if (st_a == S_INV && !scrub_need || st_a == S_SWAIT && sw_cnt_a == 2'd2 && !scrub_busy) begin
 				prot_unit <= tgt_st_r;
 				prot_unit_m0_r <= tgt_st_r;
@@ -908,10 +919,13 @@ module atg_cp_prot #(
 				prot_unit_m1_r <= tgt_st_r;
 				prot_unit_sw_r <= tgt_st_r;
 			end
-			if (stc_bind_w)
-				unit_tag_r <= ut_bind_core_w;
-			else if (sw_r1_pu_w)
-				unit_tag_r <= sw_tag_r;
+			if (stc_bind_w) begin
+				unit_tag_r  <= ut_bind_core_w;
+				unit_sess_r <= ut_sess_core_w;
+			end else if (sw_r1_pu_w) begin
+				unit_tag_r  <= sw_tag_r;
+				unit_sess_r <= sw_sess_id_r;
+			end
 
 			if (pu_gone) begin
 				unit_tag_v_r <= 1'b0;
@@ -1043,10 +1057,45 @@ module atg_cp_prot #(
 		end
 	end
 
+	function [2:0] pop4;
+		input [3:0] b;
+		case (b)
+		4'h0: pop4 = 3'd0;
+		4'h1, 4'h2, 4'h4, 4'h8: pop4 = 3'd1;
+		4'h3, 4'h5, 4'h6, 4'h9, 4'hA, 4'hC: pop4 = 3'd2;
+		4'h7, 4'hB, 4'hD, 4'hE: pop4 = 3'd3;
+		4'hF: pop4 = 3'd4;
+		endcase
+	endfunction
+
+	wire [63:0] active_slot_vec = {tag_v[63:1] & ~slot_faulted[63:1], 1'b0};
+	wire [3:0] ac_s1 [0:7];
+	wire [4:0] ac_s2 [0:3];
+	wire [5:0] ac_s3 [0:1];
+	wire [6:0] active_sess_cnt;
+	wire [7:0] ac_co1;
+	wire [3:0] ac_co2;
+	wire [1:0] ac_co3;
+	wire ac_co4;
+	genvar gac;
+	generate
+		for (gac = 0; gac < 8; gac = gac + 1) begin : g_ac1
+			am_add #(.W(4)) u_ac1 (.a({1'b0, pop4(active_slot_vec[gac*8 +: 4])}),
+				.b({1'b0, pop4(active_slot_vec[gac*8 + 4 +: 4])}), .ci(1'b0), .s(ac_s1[gac]), .co(ac_co1[gac]));
+		end
+		for (gac = 0; gac < 4; gac = gac + 1) begin : g_ac2
+			am_add #(.W(5)) u_ac2 (.a({1'b0, ac_s1[2*gac]}), .b({1'b0, ac_s1[2*gac+1]}), .ci(1'b0), .s(ac_s2[gac]), .co(ac_co2[gac]));
+		end
+		for (gac = 0; gac < 2; gac = gac + 1) begin : g_ac3
+			am_add #(.W(6)) u_ac3 (.a({1'b0, ac_s2[2*gac]}), .b({1'b0, ac_s2[2*gac+1]}), .ci(1'b0), .s(ac_s3[gac]), .co(ac_co3[gac]));
+		end
+	endgenerate
+	am_add #(.W(7)) u_ac4 (.a({1'b0, ac_s3[0]}), .b({1'b0, ac_s3[1]}), .ci(1'b0), .s(active_sess_cnt), .co(ac_co4));
+
 	always @(*) begin
 		hcr_rdata = 32'd0;
 		case (hcr_ridx)
-		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {16'd0, map_v_b[0][15:1], 1'b1};
+		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {25'd0, active_sess_cnt};
 		I_CAPS: hcr_rdata = {GRANTS, 8'd12, SLOTS};
 		I_TABLE: hcr_rdata = tbase_ext[31:0];
 		I_TBYTES: hcr_rdata = tbytes_ext[31:0];
@@ -1066,7 +1115,7 @@ module atg_cp_prot #(
 	wire unused_ok = &{1'b0, hcr_wdata, SLOTS[7:6], gctl[3], aperture_base[11:0],
 		ns_inc_co, ns_dec_co, sw_co, lim_co, span_bo, tg_co, g_span_r[GW], sw_tag_hi_rep[7:6],
 		w_old_raw2, w_old_raw3, w_old_raw4, w_old_raw5, tbase_next[11:0],
-		sw_slot_nz_b[15:2],
+		sw_slot_nz_b[15:2], ac_co1, ac_co2, ac_co3, ac_co4,
 		sb_wdata64[63:32], tbase_wmask[63:32], tbase_wdata[63:32],
 		tbase_ext[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
 endmodule

@@ -2109,14 +2109,14 @@ module atg_cp_ring #(
 
 	/* Header decode (from registered hdr_data) — flat 3-LUT decode */
 	wire [7:0] hd_op7 = hdr_data[7:0];
-	wire hd_10_15 = (hd_op7[7:4] == 4'h1) && !hd_op7[3] && !(hd_op7[2] & hd_op7[1]);
+	wire hd_10_18 = (hd_op7[7:4] == 4'h1) && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]));
 	wire hd_20_37 = (hd_op7[7:5] == 3'b001) && !(hd_op7[4] & hd_op7[3]);
 	wire hd_40_46 = (hd_op7[7:3] == 5'b01000) && !(&hd_op7[2:0]);
 	wire hd_50_51 = (hd_op7[7:1] == 7'b0101000);
 `ifdef SYNTH_KINTEX7
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
-	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && !hd_op7[3] && !(hd_op7[2] & hd_op7[1])) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
+	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3] && !hd_op7[2] && !hd_op7[1]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
@@ -2124,13 +2124,13 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
-	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && !hd_op7[3] && !(hd_op7[2] & hd_op7[1])) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
+	wire hd_t_low  = hd_pa_00 && ((!hd_op7[5] && hd_op7[4] && (!hd_op7[3] || !(hd_op7[2] | hd_op7[1] | hd_op7[0]))) || (hd_op7[5] && !(hd_op7[4] & hd_op7[3])));
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3] && !hd_op7[2] && !hd_op7[1]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
 	wire is_ghci = (hd_t_low || hd_t_high) && (hd_nz_lo || hd_nz_hi);
 `else
-	wire is_ghci = (hd_10_15 || hd_20_37 || hd_40_46 || hd_50_51) && (|hdr_data[15:8]);
+	wire is_ghci = (hd_10_18 || hd_20_37 || hd_40_46 || hd_50_51) && (|hdr_data[15:8]);
 `endif
 	wire [7:0] ghci_n = fn_dec8(hdr_data[15:8]);
 	wire ghci_n_bo = 1'b0;
@@ -2151,11 +2151,11 @@ module atg_cp_ring #(
 `elsif SYNTH_ASIC
 	reg [15:0] hdr_data_cmp_r;
 	wire [7:0] hdc_op7 = hdr_data_cmp_r[7:0];
-	wire hdc_10_15 = (hdc_op7[7:4] == 4'h1) && !hdc_op7[3] && !(hdc_op7[2] & hdc_op7[1]);
+	wire hdc_10_18 = (hdc_op7[7:4] == 4'h1) && (!hdc_op7[3] || !(hdc_op7[2] | hdc_op7[1] | hdc_op7[0]));
 	wire hdc_20_37 = (hdc_op7[7:5] == 3'b001) && !(hdc_op7[4] & hdc_op7[3]);
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_51 = (hdc_op7[7:1] == 7'b0101000);
-	wire is_ghci_cmp = (hdc_10_15 || hdc_20_37 || hdc_40_46 || hdc_50_51) && (|hdr_data_cmp_r[15:8]);
+	wire is_ghci_cmp = (hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_51) && (|hdr_data_cmp_r[15:8]);
 	wire [1:0] h_class = is_ghci_cmp ? 2'd0 : hdr_data[31:30];
 	wire [15:0] h_n = {
 		is_ghci_cmp ? 8'd0   : (hdr_data[31] ? hdr_data[15:8] : 8'd0),

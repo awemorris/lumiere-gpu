@@ -196,12 +196,12 @@ fw_heap_alloc_aligned(
 	uint32_t after;
 	uint32_t first;
 
-	/* The session pays for the lines. */
-	session = heap_session_of(tag);
-	if (session == NULL || bytes == 0)
+	/* The session pays for the lines (session 0 is kernel). */
+	session = (tag != 0u) ? heap_session_of(tag) : NULL;
+	if ((tag != 0u && session == NULL) || bytes == 0)
 		return 0;
 	lines = (bytes + FW_LINE_BYTES - 1u) / FW_LINE_BYTES;
-	if (session->limit != 0 && session->used + lines > session->limit)
+	if (session != NULL && session->limit != 0 && session->used + lines > session->limit)
 		return 0;
 
 	/* The first extent with room for the block after its aligned start. */
@@ -233,7 +233,8 @@ fw_heap_alloc_aligned(
 	}
 
 	/* The session holds them. */
-	session->used += lines;
+	if (session != NULL)
+		session->used += lines;
 
 	/* Succeeded: the block's address. */
 	return heap_base + first * FW_LINE_BYTES;
@@ -315,6 +316,10 @@ fw_session_is_open(
 	uint32_t tag)
 {
 	struct heap_session *session;
+
+	/* Kernel session 0 is always implicitly open. */
+	if (tag == 0u)
+		return 1;
 
 	/* The tag's slot. */
 	session = heap_session_of(tag);

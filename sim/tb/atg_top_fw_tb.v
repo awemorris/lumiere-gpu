@@ -51,6 +51,11 @@ module atg_top_fw_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
+	localparam [16:0] GHCI_REG_EXTCAP_PTR    = 17'h0000C;
+	localparam [16:0] GHCI_LEGACY_FENCE_LAST = 17'h00070;
+	localparam [7:0]  GHCI_XCAP_CPFW         = 8'd6;
+	localparam        GHCI_STATUS_STATE      = 16;
 
 	integer seed;
 	reg [16:0] h_awaddr = 0;
@@ -173,6 +178,7 @@ module atg_top_fw_harness #(
 		begin
 			errors = errors + 1;
 			$display("FAIL atg_top_fw(%0s): %0s", NAME, what);
+			$fflush;
 		end
 	endtask
 
@@ -187,6 +193,7 @@ module atg_top_fw_harness #(
 				errors = errors + 1;
 				$display("FAIL atg_top_fw(%0s): reg %h = %h, expected %h (mask %h)", NAME,
 					off, got, want, mask);
+				$fflush;
 			end
 		end
 	endtask
@@ -209,6 +216,7 @@ module atg_top_fw_harness #(
 				errors = errors + 1;
 				$display("FAIL atg_top_fw(%0s): reg %h stays %h, waiting for %h (mask %h)", NAME,
 					off, got, want, mask);
+				$fflush;
 			end
 		end
 	endtask
@@ -344,6 +352,7 @@ module atg_top_fw_harness #(
 			expect_reg(GHCI_RING_RPTR, wp, 32'hFFFFFFFF);
 			$display("info atg_top_fw(%0s): %0s: %0d cycles to the fence", NAME, what,
 				($time - t0) / 10);
+			$fflush;
 		end
 	endtask
 
@@ -595,7 +604,7 @@ module atg_top_fw_harness #(
 		ring_fence;
 		doorbell_and_wait("class V frame, 12 rec");
 		expect_mem(RING_RESULT, 32'd0, "GHCI_HEAP status");
-		expect_mem(RING_RESULT + 8, 32'd0, "GHCI_SESSION_OPEN status");
+		expect_mem(RING_RESULT + 8, VK_FEATURE_NOT_PRESENT, "GHCI_SESSION_OPEN(0) rejected per W25");
 
 		/* The two areas are equal, and as the model says. */
 		for (k = 0; k < AREA_BYTES / 4; k = k + 1) begin
@@ -730,7 +739,7 @@ module atg_top_fw_harness #(
 		ring_fence;
 		doorbell_and_wait("reloaded frame");
 		expect_mem(RING_RESULT, 32'd0, "reloaded GHCI_HEAP status");
-		expect_mem(RING_RESULT + 8, 32'd0, "reloaded GHCI_SESSION_OPEN status");
+		expect_mem(RING_RESULT + 8, VK_FEATURE_NOT_PRESENT, "reloaded GHCI_SESSION_OPEN(0) rejected per W25");
 		expect_result(0, 32'd0, 32'd0);
 		expect_mem(FRAME_RESULT + 4, 32'd1, "reloaded frame records");
 		if (errors == 0)

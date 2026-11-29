@@ -31,11 +31,11 @@ module atg_cp_state_tb;
 		.clk(clk), .rst_n(rst_n),
 		.alias_we(alias_we), .alias_idx(alias_idx), .alias_wdata(alias_wdata),
 		.alias_ridx(alias_ridx), .alias_rdata(alias_rdata),
-		.uop_we(uop_we), .uop_idx(uop_idx), .uop_wdata(uop_wdata),
+		.uop_we(uop_we), .uop_we_rep(12'd0), .uop_idx(uop_idx), .uop_wdata(uop_wdata),
 		.open(open), .blt_busy(blt_busy), .lock_fault(lock_fault),
 		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.cpu_ridx(cpu_ridx), .cpu_rdata(cpu_rdata),
-		.replay(replay), .replay_busy(replay_busy)
+		.replay(replay), .replay_rep(3'd0), .replay_busy(replay_busy)
 	);
 
 	integer errors = 0;

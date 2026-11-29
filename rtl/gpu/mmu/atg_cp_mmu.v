@@ -80,14 +80,23 @@ module atg_cp_mmu #(
 	output reg ctl_fault_valid,
 	output reg [3:0] ctl_fault_kind,
 	output reg [3:0] ctl_fault_session,
+	output reg [15:0] ctl_fault_sess_id,
 	output reg [7:0] ctl_fault_mc_client,
 	output reg [VA_BITS-1:0] ctl_fault_addr,
 
-	/* Session active HCR readback when HAS_PROT=0 & HAS_HW_WALKER=1 */
+	/* Session active HCR readback & SU scrub handshake when HAS_PROT=0 & HAS_HW_WALKER=1 */
 	input wire [9:0] hcr_ridx,
 	output wire [31:0] hcr_rdata,
 	input wire fault_session_clear,
-	input wire [7:0] fault_session_tag
+	input wire [7:0] fault_session_tag,
+	input wire [1:0] u_req,
+	input wire [3:0] active_session,
+	input wire drain_ok,
+	input wire scrub_busy,
+	input wire su_kick,
+	output wire u_ok,
+	output wire su_scrub,
+	output wire [15:0] active_sess_id
 );
 	`include "ghci_regs.vh"
 	localparam [5:0] W_BOOT_CAPS       = 6'h36;
@@ -106,6 +115,12 @@ module atg_cp_mmu #(
 	reg [3:0]  r_session;
 	reg [31:0] r_root_hi;
 	reg [15:1] r_session_active;
+	reg [15:0] r_slot_sess_id [0:15];
+	reg [15:0] r_sact_sess_id;
+	localparam [1:0] MS_IDLE = 2'd0, MS_DRAIN = 2'd1, MS_SCRUB = 2'd2, MS_WAIT = 2'd3;
+	reg [1:0]  mmu_sc_st, mmu_sw_cnt;
+	reg        r_resid_valid, r_resid_dirty;
+	reg [3:0]  r_resid_sess;
 
 	reg        r_fault_valid;
 	reg [3:0]  r_fault_kind;
@@ -349,6 +364,7 @@ module atg_cp_mmu #(
 			r_sact_we_g      <= 4'd0;
 			r_sact_wdata_a   <= 10'd0;
 			r_sact_wdata_b   <= 10'd0;
+			r_sact_sess_id   <= 16'd0;
 			r_sb_wdata_hi    <= 32'd0;
 			r_sb_wdata_pt    <= 32'd0;
 			r_sb_wdata_ctl   <= 8'd0;
@@ -361,6 +377,7 @@ module atg_cp_mmu #(
 			r_sact_we_g      <= {4{sb_we && (sb_idx == W_MMU_SESSION)}};
 			r_sact_wdata_a   <= sb_wdata[9:0];
 			r_sact_wdata_b   <= sb_wdata[9:0];
+			r_sact_sess_id   <= (sb_wdata[31:16] != 16'd0) ? sb_wdata[31:16] : {12'd0, sb_wdata[3:0]};
 			r_sb_wdata_hi    <= sb_wdata;
 			r_sb_wdata_pt    <= sb_wdata;
 			r_sb_wdata_ctl   <= sb_wdata[7:0];
@@ -383,13 +400,17 @@ module atg_cp_mmu #(
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					r_session_active[gsi] <= 1'b0;
+					r_slot_sess_id[gsi]   <= 16'd0;
 				end else begin
-					if (clr_sb)
+					if (clr_sb) begin
 						r_session_active[gsi] <= 1'b0;
-					else if (set_en)
+						r_slot_sess_id[gsi]   <= 16'd0;
+					end else if (set_en) begin
 						r_session_active[gsi] <= 1'b1;
-					else if (clr_fl)
+						r_slot_sess_id[gsi]   <= r_sact_sess_id;
+					end else if (clr_fl) begin
 						r_session_active[gsi] <= 1'b0;
+					end
 				end
 			end
 		end
@@ -423,8 +444,28 @@ module atg_cp_mmu #(
 		end
 	endgenerate
 
+	wire [15:0] r_s1_f_sess_id_w = r_slot_sess_id[r_s1_f_sess];
+	wire [1:0] mmu_sw_cnt_n;
+	wire msw_co;
+	am_add #(.W(2)) u_msw (.a(mmu_sw_cnt), .b(2'd0), .ci(1'b1), .s(mmu_sw_cnt_n), .co(msw_co));
+
+	wire mmu_need_scrub = r_resid_valid && (r_resid_dirty || (r_resid_sess != active_session));
+	wire resid_clr_hit = r_resid_valid && (
+		(sact_clr_lo && (r_sact_wdata_a[3:0] == r_resid_sess)) ||
+		(fault_session_clear && (fault_session_tag[7:4] == 4'd0) && (fault_session_tag[3:0] == r_resid_sess))
+	);
+	assign u_ok = (mmu_sc_st == MS_IDLE) && (!u_req[0] || !mmu_need_scrub);
+	assign su_scrub = (mmu_sc_st == MS_SCRUB);
+	assign active_sess_id = r_slot_sess_id[active_session];
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			r_slot_sess_id[0]   <= 16'd0;
+			mmu_sc_st           <= MS_IDLE;
+			mmu_sw_cnt          <= 2'd0;
+			r_resid_valid       <= 1'b0;
+			r_resid_dirty       <= 1'b0;
+			r_resid_sess        <= 4'd0;
 			r_session           <= 4'd0;
 			r_root_hi           <= 32'd0;
 			cp_pt_root_we       <= 1'b0;
@@ -439,6 +480,7 @@ module atg_cp_mmu #(
 			ctl_fault_valid     <= 1'b0;
 			ctl_fault_kind      <= 4'd0;
 			ctl_fault_session   <= 4'd0;
+			ctl_fault_sess_id   <= 16'd0;
 			ctl_fault_mc_client <= 8'd0;
 		end else begin
 			cp_pt_root_we    <= 1'b0;
@@ -448,7 +490,36 @@ module atg_cp_mmu #(
 			if (r_s1_any_ctl_m) begin
 				ctl_fault_kind    <= r_s1_f_kind;
 				ctl_fault_session <= r_s1_f_sess;
+				ctl_fault_sess_id <= r_s1_f_sess_id_w;
 			end
+			if (resid_clr_hit)
+				r_resid_dirty <= 1'b1;
+			case (mmu_sc_st)
+			MS_IDLE:
+				if ((u_req[0] || su_kick) && mmu_need_scrub) begin
+					mmu_sc_st <= MS_DRAIN;
+				end else if (u_req[1] || su_kick) begin
+					r_resid_valid <= 1'b1;
+					r_resid_sess  <= active_session;
+					r_resid_dirty <= 1'b0;
+				end
+			MS_DRAIN:
+				if (drain_ok)
+					mmu_sc_st <= MS_SCRUB;
+			MS_SCRUB: begin
+				mmu_sw_cnt <= 2'd0;
+				mmu_sc_st  <= MS_WAIT;
+			end
+			default: begin
+				if (mmu_sw_cnt != 2'd2) begin
+					mmu_sw_cnt <= mmu_sw_cnt_n;
+				end else if (!scrub_busy) begin
+					mmu_sc_st     <= MS_IDLE;
+					r_resid_valid <= 1'b0;
+					r_resid_dirty <= 1'b0;
+				end
+			end
+			endcase
 			if (r_s1_any_ctl_c) begin
 				ctl_fault_mc_client <= r_s1_f_mc_client;
 			end
@@ -512,9 +583,29 @@ module atg_cp_mmu #(
 		end
 	endgenerate
 
-	assign hcr_rdata = (hcr_ridx == HCR_IDX_SESSION_ACTIVE) ? {16'd0, r_session_active, 1'b0} : 32'd0;
+	function [2:0] pop4;
+		input [3:0] b;
+		case (b)
+		4'h0: pop4 = 3'd0;
+		4'h1, 4'h2, 4'h4, 4'h8: pop4 = 3'd1;
+		4'h3, 4'h5, 4'h6, 4'h9, 4'hA, 4'hC: pop4 = 3'd2;
+		4'h7, 4'hB, 4'hD, 4'hE: pop4 = 3'd3;
+		4'hF: pop4 = 3'd4;
+		endcase
+	endfunction
 
-	wire unused_ok = &{1'b0, co_s0, co_s1, co_s2, co_s3, root_comb64};
+	wire [15:0] mmu_act_vec = {r_session_active, 1'b0};
+	wire [3:0] mac_s0 [0:1];
+	wire [4:0] mmu_active_cnt;
+	wire [1:0] mac_co0;
+	wire mac_co1;
+	am_add #(.W(4)) u_mac0 (.a({1'b0, pop4(mmu_act_vec[3:0])}),  .b({1'b0, pop4(mmu_act_vec[7:4])}),   .ci(1'b0), .s(mac_s0[0]), .co(mac_co0[0]));
+	am_add #(.W(4)) u_mac1 (.a({1'b0, pop4(mmu_act_vec[11:8])}), .b({1'b0, pop4(mmu_act_vec[15:12])}), .ci(1'b0), .s(mac_s0[1]), .co(mac_co0[1]));
+	am_add #(.W(5)) u_mac2 (.a({1'b0, mac_s0[0]}), .b({1'b0, mac_s0[1]}), .ci(1'b0), .s(mmu_active_cnt), .co(mac_co1));
+
+	assign hcr_rdata = (hcr_ridx == HCR_IDX_SESSION_ACTIVE) ? {27'd0, mmu_active_cnt} : 32'd0;
+
+	wire unused_ok = &{1'b0, co_s0, co_s1, co_s2, co_s3, root_comb64, msw_co, mac_co0, mac_co1};
 endmodule
 
 `default_nettype wire

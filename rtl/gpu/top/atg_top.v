@@ -821,6 +821,9 @@ module atg_top #(
 	wire [5:0] mc_fault_slot;
 	wire [7:0] mc_fault_tag;
 	wire [7:0] mc_fault_req_tag;
+	wire [15:0] prot_fault_session_id, prot_unit_session_id;
+	wire [15:0] ctl_mmu_fault_sess_id, mmu_active_sess_id;
+	wire mmu_u_ok, mmu_scrub;
 	wire [NCLIENT-1:0] c_req_chk, c_req_tbl;
 	wire [NCLIENT*6-1:0] c_req_slot;
 	wire [MC_ADDR_W-1:0] prot_tbase;
@@ -1144,6 +1147,12 @@ module atg_top #(
 		.sb_wdata(sb_wdata),
 		.sb_rdata(cp_sb_rdata),
 		.active_session(cp_active_session),
+		.active_sess_id(),
+		.mc_fault_sess_id(PROT ? (mc_fault_prot ? prot_fault_session_id : prot_unit_session_id) : 16'd0),
+		.mmu_fault_sess_id(ctl_mmu_fault_sess_id),
+		.active_sess_id_ext(PROT ? prot_unit_session_id : ((HAS_HW_WALKER != 0) ? mmu_active_sess_id : 16'd0)),
+		.submit_epoch(),
+		.done_epoch(),
 		.boot_caps()
 	);
 
@@ -1470,7 +1479,8 @@ module atg_top #(
 			.tbase(prot_tbase), .inv_valid(prot_inv_valid), .inv_g(prot_inv_g),
 			.inv_n(prot_inv_n), .inv_pending(mc_inv_pending), .gw_valid(prot_gw_valid),
 			.gw_idx(prot_gw_idx), .gw_data(prot_gw_data),
-			.fault_slot(mc_fault_slot), .fault_tag(prot_fault_tag), .unit_tag(prot_unit_tag),
+			.fault_slot(mc_fault_slot), .fault_tag(prot_fault_tag), .fault_session_id(prot_fault_session_id),
+			.unit_tag(prot_unit_tag), .unit_session_id(prot_unit_session_id),
 			.wdt_tag(prot_wdt_tag), .fault_clear_en(cp_fault_session_clear),
 			.fault_clear_tag(cp_fault_session_tag),
 			.kick_ok(prot_kick_ok), .su_kick(draw_kick || cs_kick)
@@ -1492,12 +1502,12 @@ module atg_top #(
 		assign prot_hcr_rdata = 32'd0;
 		assign prot_sb_rdata = 32'd0;
 		assign v_slot = 6'd0;
-		assign u_ok = 1'b1;
+		assign u_ok = (HAS_HW_WALKER != 0) ? mmu_u_ok : 1'b1;
 		assign u_active = 1'b1;
 		assign f_chk = 1'b0;
 		assign f_slot = 6'd0;
 		assign prot_sw_inv = 1'b0;
-		assign prot_scrub = 1'b0;
+		assign prot_scrub = (HAS_HW_WALKER != 0) ? mmu_scrub : 1'b0;
 		assign prot_unit = 6'd0;
 		assign prot_tbase = {MC_ADDR_W{1'b0}};
 		assign prot_inv_valid = 1'b0;
@@ -1507,7 +1517,9 @@ module atg_top #(
 		assign prot_gw_idx = {PROT_GIDX_W{1'b0}};
 		assign prot_gw_data = 50'd0;
 		assign prot_fault_tag = 8'd0;
+		assign prot_fault_session_id = 16'd0;
 		assign prot_unit_tag = 8'd0;
+		assign prot_unit_session_id = 16'd0;
 		assign prot_wdt_tag = 8'd0;
 		assign prot_kick_ok = 1'b1;
 		assign mc_fault_tag = 8'd0;
@@ -3456,12 +3468,21 @@ module atg_top #(
 			.ctl_fault_valid(ctl_mmu_fault),
 			.ctl_fault_kind(ctl_mmu_fault_kind),
 			.ctl_fault_session(ctl_mmu_fault_session),
+			.ctl_fault_sess_id(ctl_mmu_fault_sess_id),
 			.ctl_fault_mc_client(ctl_mmu_fault_client),
 			.ctl_fault_addr(ctl_mmu_fault_addr),
 			.hcr_ridx(hcr_ridx),
 			.hcr_rdata(mmu_hcr_rdata),
 			.fault_session_clear(cp_fault_session_clear),
-			.fault_session_tag(cp_fault_session_tag)
+			.fault_session_tag(cp_fault_session_tag),
+			.u_req(u_req),
+			.active_session(active_mmu_session),
+			.drain_ok(drain_ok),
+			.scrub_busy(su_scrub_any),
+			.su_kick(draw_kick || cs_kick),
+			.u_ok(mmu_u_ok),
+			.su_scrub(mmu_scrub),
+			.active_sess_id(mmu_active_sess_id)
 		);
 
 		atg_mmu #(
@@ -3508,8 +3529,12 @@ module atg_top #(
 		assign ctl_mmu_fault = 1'b0;
 		assign ctl_mmu_fault_kind = 4'd0;
 		assign ctl_mmu_fault_session = 4'd0;
+		assign ctl_mmu_fault_sess_id = 16'd0;
 		assign ctl_mmu_fault_client = 8'd0;
 		assign ctl_mmu_fault_addr = {VA_BITS{1'b0}};
+		assign mmu_u_ok = 1'b1;
+		assign mmu_scrub = 1'b0;
+		assign mmu_active_sess_id = 16'd0;
 		assign mmu_walk_req_valid = 1'b0;
 		assign mmu_walk_req_addr = {PA_BITS{1'b0}};
 		assign mmu_req_valid = {MMU_NCLIENTS{1'b0}};

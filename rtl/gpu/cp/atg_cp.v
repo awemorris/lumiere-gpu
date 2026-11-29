@@ -286,6 +286,12 @@ module atg_cp #(
 	input wire [31:0] sb_wdata,
 	output reg [31:0] sb_rdata,
 	output wire [3:0] active_session,
+	output wire [15:0] active_sess_id,
+	input wire [15:0] mc_fault_sess_id,
+	input wire [15:0] mmu_fault_sess_id,
+	input wire [15:0] active_sess_id_ext,
+	output wire [31:0] submit_epoch,
+	output wire [31:0] done_epoch,
 	output wire [31:0] boot_caps
 );
 	`include "ghci_regs.vh"
@@ -1355,6 +1361,10 @@ module atg_cp #(
 	wire [3:0] su_effective_stage = su_fault_stage;
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
+	wire [15:0] s_seq_bound_sess_16;
+	assign active_session = s_seq_bound_sess_16[3:0];
+	assign active_sess_id = s_seq_bound_sess_16;
+
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
 		.LINE_SHIFT(LINE_SHIFT), .UNITS(UNITS), .NSRC(9),
@@ -1393,17 +1403,21 @@ module atg_cp #(
 		.mc_idle(mc_idle), .mem_ready(mem_ready),
 		.busy_in({busy_ext[7:2], blt_busy, cp_busy0_ctl}),
 		.ring_empty(s_ring_empty), .ring_busy(ring_busy_ctl), .cmd_active(s_cmd_active || v_valid),
-		.wdt_hold(!s_cmd_active && cpu_stall),
+		.wdt_hold((!s_cmd_active && cpu_stall) || s_disp_wait),
 		.replay_busy(s_replay_busy),
 		.seq_st(s_seq_st), .f_busy(s_f_busy),
 		.mc_fault(mc_fault), .mc_fault_client(mc_fault_client), .mc_fault_addr(mc_fault_addr),
 		.mc_fault_write(mc_fault_write), .mc_fault_prot(mc_fault_prot),
 		.mc_fault_mem(mc_fault_mem), .mc_fault_tag(mc_fault_tag),
 		.mc_fault_req_tag(mc_fault_req_tag),
+		.mc_fault_sess_id(mc_fault_sess_id),
 		.mmu_fault(mmu_fault), .mmu_fault_kind(mmu_fault_kind),
 		.mmu_fault_client(mmu_fault_client), .mmu_fault_session(mmu_fault_session),
+		.mmu_fault_sess_id(mmu_fault_sess_id),
 		.mmu_fault_addr(mmu_fault_addr),
 		.wdt_tag(wdt_tag),
+		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : s_seq_bound_sess_16),
+		.submit_pulse(blt_kick_r || draw_kick_r || cs_kick_r || raw_kick_r),
 		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0], fence_fault_b[0],
 			s_lock_fault, seq_fault_b[0], ring_fault_b[0]}),
 `ifdef SYNTH_ASIC
@@ -1425,6 +1439,7 @@ module atg_cp #(
 		.host_kick(s_host_kick), .step(s_step),
 		.ev_halted(s_ev_halted), .ev_fault(s_ev_fault), .ev_wdt(s_ev_wdt),
 		.fault_session_clear(fault_session_clear), .fault_session_tag(fault_session_tag),
+		.submit_epoch(submit_epoch), .done_epoch(done_epoch),
 		.aperture_base(aperture_base), .aperture_limit(aperture_limit)
 	);
 
@@ -2507,6 +2522,7 @@ module atg_cp #(
 		.HAS_VSYNC(HAS_VSYNC),
 		.HAS_DISP(HAS_DISP),
 		.HAS_HW_WALKER(HAS_HW_WALKER),
+		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING)
 	) u_seq (
@@ -2529,7 +2545,7 @@ module atg_cp #(
 		.caps_r_idx(s_seq_caps_r_idx),
 		.caps_r_data(s_caps_r_data),
 		.caps_fw_stall(caps_fw_stall_seq),
-		.bound_session(active_session)
+		.bound_session(s_seq_bound_sess_16)
 	);
 	assign u_tag = s_seq_fault_tag;
 

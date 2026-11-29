@@ -121,7 +121,7 @@ fw_object_create(
 	bucket = object_hash(id);
 	memset(object, 0, sizeof(*object));
 	object->id = id;
-	object->tag = (uint8_t)tag;
+	object->tag = (uint16_t)tag;
 	object->kind = (uint8_t)kind;
 	object->next = object_buckets[bucket];
 	object_buckets[bucket] = object;

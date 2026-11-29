@@ -39,7 +39,7 @@
 #define HW_FW_STATUS 0x20u	/* W: [15:8] state, [16] PARK; R: CPFW_STATUS */
 #define HW_MBOX0 0x21u	/* RW: CPFW_MBOX0..3 at 0x21-0x24 */
 #define HW_FW_VERSION 0x25u	/* RW: CPFW_VERSION */
-#define HW_PROT_SLOT 0x28u	/* W: [7:0] tag, [13:8] slot (0: unmapped) */
+#define HW_PROT_SLOT 0x28u	/* W: [7:0] hw_tag, [13:8] slot (0: unmapped), [31:16] logical session_id */
 #define HW_PROT_INV_G 0x29u	/* W: the first granule of an invalidation */
 #define HW_PROT_GIDX 0x2Au	/* W: the CAM entry GCTL writes */
 #define HW_PROT_GBASE 0x2Bu	/* W: its first granule */
@@ -55,7 +55,7 @@
 /* MMU registers (0x36-0x3F). */
 #define HW_BOOT_CAPS 0x36u	/* R: BOOT_CAPS */
 #define HW_MMU_FAULT_VA_HI 0x37u	/* R: faulting GPU VA [VA_BITS-1:32] */
-#define HW_MMU_SESSION 0x38u	/* W: session_id for MMU config */
+#define HW_MMU_SESSION 0x38u	/* W: [3:0] hw_slot, [8] open, [9] close, [31:16] logical session_id */
 #define HW_MMU_ROOT_PT 0x39u	/* W: [31:0] root PT PPN low [43:12] */
 #define HW_MMU_FLUSH 0x3Au	/* W: [0] trigger, [1] all, [7:4] session */
 #define HW_MMU_INFLIGHT 0x3Bu	/* R: [15:0] in-flight transaction count */

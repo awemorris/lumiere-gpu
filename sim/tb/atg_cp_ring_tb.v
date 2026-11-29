@@ -59,7 +59,7 @@ module ring_bench #(
 	atg_cp_ring #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .CLASS_V(CLASS_V)) dut (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(core_rst_n && rst_n),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
-		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
+		.hcr_ridx(hcr_ridx), .hcr_ridx_rep(60'd0), .hcr_rdata(hcr_rdata),
 		.run(run), .halt(halt), .step(step), .open(open),
 		.n_valid(n_valid), .n_ready(n_ready), .n_data(n_data), .n_last(n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag), .v_done(v_done),

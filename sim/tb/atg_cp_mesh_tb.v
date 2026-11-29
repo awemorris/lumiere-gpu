@@ -16,6 +16,7 @@
 
 module atg_cp_mesh_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;

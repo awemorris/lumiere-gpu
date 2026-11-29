@@ -45,7 +45,7 @@ module atg_su_cbank #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter CONST_WORDS = 256	/* Size in words */
+	parameter CONST_WORDS = 512	/* Size in words */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -159,7 +159,9 @@ module atg_su_cbank #(
 	reg wi_last_r, wi_lt32_r;
 	wire [LB-1:0] lbuf;
 	/* lwc. */
-	wire [NPHYS*CW-1:0] ridx;
+	wire [NPHYS*2-1:0] ridx_b0, ridx_b1, ridx_b2;
+	wire [NPHYS-1:0] ridx_hi [0:CW-7];
+	wire [CW-7:0] ridx_hi_sel;
 	wire [DW-1:0] res;
 	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes;
 	reg [6:0] rrd;
@@ -228,18 +230,26 @@ module atg_su_cbank #(
 	am_add #(.W(CW)) u_sc_a_next (.a(sc_a), .b({CW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
 	assign scrub_busy = sc_on_busy;
+	wire s_lc_off_we = st_we && (st_idx == GHCI_S_LC_OFFSET);
+	wire s_lc_dat_we = st_we && (st_idx == GHCI_S_LC_DATA);
+	reg [CW-1:0] lc_off_r;
+	wire [CW-1:0] lc_off_next;
+	wire lc_off_co_unused;
+	am_add #(.W(CW)) u_lc_off_next (.a(lc_off_r), .b({CW{1'b0}}), .ci(1'b1), .s(lc_off_next), .co(lc_off_co_unused));
 	wire sc_done = ({{(32-CW){1'b0}}, sc_a} == CONST_WORDS - 1);
 	wire cw_we_next = scrub_ctl ? 1'b1 : sc_on ? (!sc_done && ({{(32-CW){1'b0}}, sc_a_next} < 32)) :
+		s_lc_dat_we ? ({{(32-CW){1'b0}}, lc_off_r} < 32) :
 		(st == LWR) ? wi_lt32_r : 1'b0;
-	wire [4:0] cw_wa_next = scrub_ctl ? 5'd0 : sc_on ? sc_a_next[4:0] : wi[4:0];
+	wire [4:0] cw_wa_next = scrub_ctl ? 5'd0 : sc_on ? sc_a_next[4:0] :
+		s_lc_dat_we ? lc_off_r[4:0] : wi[4:0];
 	wire valid_next = inv ? 1'b0 :
-		(st == IDLE && lc_pend && s_region_z_r && s_words_nz_r) ? 1'b1 : valid;
+		(s_lc_dat_we || (st == IDLE && lc_pend && s_region_z_r && s_words_nz_r)) ? 1'b1 : valid;
 	wire [3:0] valid_next_g;
 	genvar gvng;
 	generate
 		for (gvng = 0; gvng < 4; gvng = gvng + 1) begin : g_vn_g
 			assign valid_next_g[gvng] = !inv &&
-				(((st == IDLE) && lc_pend && s_region_z_r && s_words_nz_r && en_post_cb4[12 + gvng]) ? 1'b1 : valid);
+				(((s_lc_dat_we || (st == IDLE && lc_pend && s_region_z_r && s_words_nz_r)) && en_post_cb4[12 + gvng]) ? 1'b1 : valid);
 		end
 	endgenerate
 
@@ -285,7 +295,7 @@ module atg_su_cbank #(
 		wire [4:0] cr_a0_s = cr_idx_sl[4:0];
 		wire [4:0] cr_a1_s = cr_idx_sl[9:5];
 		wire [4:0] cr_a2_s = cr_idx_sl[14:10];
-		wire cw_wa_ce_raw = (scrub || sc_on || st == LWR);
+		wire cw_wa_ce_raw = (scrub || sc_on || s_lc_dat_we || st == LWR);
 		wire cw_wa_ce_s;
 `ifdef SYNTH_KINTEX7
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wace (.I0(cw_wa_ce_raw), .O(cw_wa_ce_s));
@@ -362,7 +372,12 @@ module atg_su_cbank #(
 		always @(posedge clk)
 			if (ridx_we_l)
 				ridx_l <= xidx[gcl*CW +: CW];
-		assign ridx[gcl*CW +: CW] = ridx_l;
+		assign ridx_b0[gcl*2 +: 2] = ridx_l[1:0];
+		assign ridx_b1[gcl*2 +: 2] = ridx_l[3:2];
+		assign ridx_b2[gcl*2 +: 2] = ridx_l[5:4];
+		for (gch = 0; gch < CW - 6; gch = gch + 1) begin : g_cb_ridx_hi
+			assign ridx_hi[gch][gcl] = ridx_l[6 + gch];
+		end
 		for (gch = 0; gch < 4; gch = gch + 1) begin : g_cb_res_b
 			(* shreg_extract = "no", dont_touch = "true" *) reg [7:0] res_b;
 			(* dont_touch = "true" *) reg valid_res_b;
@@ -417,6 +432,9 @@ module atg_su_cbank #(
 				crq_s <= valid_crq_s ? cw_rdata[gcl*16 +: 16] : 16'd0;
 		end
 		assign crq[gcl*16 +: 16] = crq_s;
+	end
+	for (gch = 0; gch < CW - 6; gch = gch + 1) begin : g_ridx_hi_sel
+		assign ridx_hi_sel[gch] = ridx_hi[gch][li_ra3];
 	end
 	endgenerate
 
@@ -549,6 +567,7 @@ module atg_su_cbank #(
 			s_words <= 32'd0;
 			s_region_z_r <= 1'b1;
 			s_words_nz_r <= 1'b0;
+			lc_off_r <= {CW{1'b0}};
 			nw_clamp_r <= {(CW+1){1'b0}};
 			nw_clamp_eq1_r <= 1'b0;
 			pval <= 1'b0;
@@ -592,6 +611,12 @@ module atg_su_cbank #(
 			if (s_wrd_we_lo0) s_words[7:0]    <= st_wdata[7:0];
 			if (s_wrd_we_lo1) s_words[15:8]   <= st_wdata[15:8];
 			if (s_wrd_we_hi)  s_words[31:16]  <= st_wdata[31:16];
+			if (s_lc_off_we)
+				lc_off_r <= st_wdata[CW-1:0];
+			else if (s_lc_dat_we)
+				lc_off_r <= lc_off_next;
+			if (s_lc_dat_we)
+				valid <= 1'b1;
 			s_region_z_r   <= (s_region == 32'd0);
 			s_words_nz_r   <= (s_words != 32'd0);
 			nw_clamp_r     <= nw_clamp;
@@ -786,8 +811,10 @@ module atg_su_cbank #(
 			ACCESS: begin
 				pval <= lanes[li];
 				pli <= li;
-				ra_r <= {ridx[{li_ra3, 3'd6} +: (CW-6)], ridx[{li_ra2, 3'd4} +: 2],
-				         ridx[{li_ra1, 3'd2} +: 2],      ridx[{li_ra0, 3'd0} +: 2]};
+				ra_r <= {ridx_hi_sel,
+				         ridx_b2[{li_ra2, 1'b0} +: 2],
+				         ridx_b1[{li_ra1, 1'b0} +: 2],
+				         ridx_b0[{li_ra0, 1'b0} +: 2]};
 				if ({{(32-LW){1'b0}}, li} == NPHYS - 1)
 					st <= DRAIN;
 			end
@@ -833,21 +860,29 @@ module atg_su_cbank #(
 		end else begin
 			if (b_wd_zero_b[0])
 				b_wd_r[7:0] <= 8'd0;
+			else if (s_lc_dat_we)
+				b_wd_r[7:0] <= st_wdata[7:0];
 			else if (b_wd_we_b[0])
 				b_wd_r[7:0] <= lword[7:0];
 
 			if (b_wd_zero_b[1])
 				b_wd_r[15:8] <= 8'd0;
+			else if (s_lc_dat_we)
+				b_wd_r[15:8] <= st_wdata[15:8];
 			else if (b_wd_we_b[1])
 				b_wd_r[15:8] <= lword[15:8];
 
 			if (b_wd_zero_b[2])
 				b_wd_r[23:16] <= 8'd0;
+			else if (s_lc_dat_we)
+				b_wd_r[23:16] <= st_wdata[23:16];
 			else if (b_wd_we_b[2])
 				b_wd_r[23:16] <= lword[23:16];
 
 			if (b_wd_zero_b[3])
 				b_wd_r[31:24] <= 8'd0;
+			else if (s_lc_dat_we)
+				b_wd_r[31:24] <= st_wdata[31:24];
 			else if (b_wd_we_b[3])
 				b_wd_r[31:24] <= lword[31:24];
 		end
@@ -871,6 +906,10 @@ module atg_su_cbank #(
 				b_we_r <= !sc_done;
 				b_we_b <= {4{!sc_done}};
 				b_wa_r <= sc_a_next;
+			end else if (s_lc_dat_we) begin
+				b_we_r <= 1'b1;
+				b_we_b <= 4'hF;
+				b_wa_r <= lc_off_r;
 			end else if (st_lwr_r[2]) begin
 				b_we_r <= 1'b1;
 				b_we_b <= 4'hF;
@@ -885,6 +924,9 @@ module atg_su_cbank #(
 			end else if (sc_on_cw) begin
 				cw_we_r <= !sc_done && ({{(32-CW){1'b0}}, sc_a_next} < 32);
 				cw_wa_r <= sc_a_next[4:0];
+			end else if (s_lc_dat_we) begin
+				cw_we_r <= ({{(32-CW){1'b0}}, lc_off_r} < 32);
+				cw_wa_r <= lc_off_r[4:0];
 			end else if (st_lwr_r[3]) begin
 				cw_we_r <= wi < 32;
 				cw_wa_r <= wi[4:0];
@@ -946,7 +988,7 @@ module atg_su_cbank #(
 	assign l_cls = ATG_CLS_M;
 
 	wire unused_ok = &{1'b0, x_pc, x_b, x_c, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop, imm, x_a,
-		rsp_write, rsp_tag, sc_a_co_unused, wr_bo_unused, (NWARPS != 0), ladr[1:0], s_addr[1:0], cw_we_r, cw_wa_r};
+		rsp_write, rsp_tag, sc_a_co_unused, wr_bo_unused, lc_off_co_unused, (NWARPS != 0), ladr[1:0], s_addr[1:0], cw_we_r, cw_wa_r};
 endmodule
 
 `default_nettype wire

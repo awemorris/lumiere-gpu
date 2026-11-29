@@ -26,6 +26,8 @@
 
 module atg_cp_seq_tb;
 	`include "ghci_regs.vh"
+	localparam [3:0] GHCI_ST_WAIT_FENCE = 4'd4;
+	localparam [3:0] GHCI_ST_WAIT_MEM   = 4'd5;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -97,7 +99,8 @@ module atg_cp_seq_tb;
 		.f_aux(f_aux), .f_irq(f_irq), .f_mem(f_mem), .f_flush(f_flush), .f_busy(f_busy),
 		.occ_count(occ_count), .occ_clear(occ_clear),
 		.busy(busy), .cmd_active(cmd_active), .seq_st(seq_st),
-		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_tag(fault_tag)
+		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_tag(fault_tag),
+		.bound_session()
 	);
 
 	wire [3:0] seq_st;
@@ -107,7 +110,7 @@ module atg_cp_seq_tb;
 	atg_cp_ctl #(.UNITS(8'hFF)) u_ctl (
 		.clk(clk), .rst_n(rst_n),
 		.hcr_we(1'b0), .hcr_widx(10'd0), .hcr_wdata(32'd0), .hcr_wmask(32'd0),
-		.hcr_ridx(GHCI_REG_STATUS[11:2]), .hcr_rdata(ctl_status),
+		.hcr_ridx(GHCI_REG_STATUS[11:2]), .hcr_ridx_rep(30'd0), .hcr_rdata(ctl_status),
 		.mc_idle(1'b1), .mem_ready(1'b1),
 		.busy_in(busy_in[7:0]),
 		.ring_empty(1'b0), .ring_busy(1'b0), .cmd_active(cmd_active),
@@ -115,14 +118,18 @@ module atg_cp_seq_tb;
 		.seq_st(seq_st), .f_busy(f_busy),
 		.mc_fault(1'b0), .mc_fault_client(8'd0), .mc_fault_addr(32'd0),
 		.mc_fault_write(1'b0), .mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
-		.wdt_tag(8'd0), .mc_fault_req_tag(8'd0),
+		.wdt_tag(8'd0), .mc_fault_req_tag(8'd0), .mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
-		.mmu_fault_session(4'd0), .mmu_fault_addr(32'd0),
-		.src_fault(8'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0), .src_stage(32'd0),
+		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.active_sess_id(16'd0), .submit_pulse(1'b0),
+		.src_fault(8'd0), .src_fault_rep(56'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0), .src_stage(32'd0),
 		.run(), .halt(), .ctrl_irq_global(), .quiesce(), .mc_flush(), .mc_flush_rep(),
-		.core_rst_n(), .open(), .cp_state(cp_state), .lc_state(),
+		.mc_flush_state_rep(), .core_rst_n(), .open(), .cp_state(cp_state), .lc_state(),
+		.lc_halting_o(), .lc_halted_o(), .lc_abort_o(), .lc_abort_seq_o(),
 		.host_kick(), .step(),
 		.ev_halted(), .ev_fault(), .ev_wdt(),
+		.fault_session_clear(), .fault_session_tag(),
+		.submit_epoch(), .done_epoch(),
 		.aperture_base(), .aperture_limit()
 	);
 
@@ -141,7 +148,8 @@ module atg_cp_seq_tb;
 		.kick(), .kick_code(), .inv(), .busy_in(9'd0), .vsync(1'b0), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.f_valid(), .f_ready(1'b0), .f_op(), .f_addr(), .f_value(), .f_aux(), .f_irq(), .f_mem(), .f_flush(),
 		.f_busy(1'b0), .occ_count(40'd0), .occ_clear(), .busy(), .cmd_active(),
-		.fault(s_fault), .fault_kind(s_fault_kind), .fault_addr(), .fault_tag()
+		.fault(s_fault), .fault_kind(s_fault_kind), .fault_addr(), .fault_tag(),
+		.bound_session()
 	);
 
 	/* An instance with HAS_HW_WALKER = 1, HAS_DISP = 1 */
@@ -170,7 +178,8 @@ module atg_cp_seq_tb;
 		.vsync(1'b0), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.f_valid(), .f_ready(1'b1), .f_op(), .f_addr(), .f_value(), .f_aux(), .f_irq(), .f_mem(), .f_flush(),
 		.f_busy(1'b0), .occ_count(40'd0), .occ_clear(), .busy(), .cmd_active(),
-		.fault(w_fault), .fault_kind(w_fault_kind), .fault_addr(), .fault_tag()
+		.fault(w_fault), .fault_kind(w_fault_kind), .fault_addr(), .fault_tag(),
+		.bound_session()
 	);
 
 	integer errors = 0;
@@ -1123,16 +1132,16 @@ module atg_cp_seq_tb;
 		reset;
 		e0 = errors;
 
-		// 1a. CMD_VM_MAP (0x10) on HAS_HW_WALKER = 0 instance (u_small): raises kind 2 fault
+		// 1a. W01: CMD_VM_MAP (0x10) is accepted on ALL configs; CMD_SESSION_OPEN (0x12) raises kind 2 when !CAP_MMU && !CAP_PROT.
 		s_seen = 0;
-		s_data = 32'h00000A10;
+		s_data = 32'h00000612; /* CMD_SESSION_OPEN dwords=6 on u_small (CAP_MMU=0, CAP_PROT=0) */
 		s_valid = 1;
 		@(negedge clk);
 		s_valid = 0;
 		repeat (5) @(negedge clk);
 		if (!s_seen) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_seq.ghci_vm_map_absent: CMD_VM_MAP without HAS_HW_WALKER did not raise kind 2 fault");
+			$display("FAIL atg_cp_seq.ghci_session_open_absent: CMD_SESSION_OPEN without MMU/PROT did not raise kind 2 fault");
 		end
 
 		// 1b. CMD_VM_MAP (0x10) on HAS_HW_WALKER = 1 instance (u_walker): dwords = 10 (n = 9).
@@ -1146,7 +1155,7 @@ module atg_cp_seq_tb;
 		while (!w_n_ready) @(posedge clk);
 		for (i = 0; i < 9; i = i + 1) begin
 			@(negedge clk);
-			w_data = 32'h10000000 + i;
+			w_data = (i == 0) ? 32'h0000FFFF : (32'h10000000 + i);
 			w_valid = 1;
 			@(posedge clk);
 			while (!w_n_ready) @(posedge clk);
@@ -1210,6 +1219,24 @@ module atg_cp_seq_tb;
 
 		if (errors == e0)
 			$display("PASS atg_cp_seq.ghci_no_uop_pre_wait");
+
+		/* 0x2D CMD_LOAD_CONST (offset >= 256 up to 511): writes 0x1EF and 0x1F0 */
+		e0 = errors;
+		push(1'b0, {16'd0, 8'd6, 8'h2D}, 1'b0); /* dwords=6 (count=3 + 3 hdr/off/cnt) */
+		push(1'b0, 32'd300, 1'b0);             /* dst_offset_words = 300 */
+		push(1'b0, 32'd3, 1'b0);               /* count_words = 3 */
+		push(1'b0, 32'h11223344, 1'b0);
+		push(1'b0, 32'h55667788, 1'b0);
+		push(1'b0, 32'h99AABBCC, 1'b1);
+		expect_ev({8'h01, 6'd0, 2'd0, 1'b0, 5'd0, 10'h1EF, 32'd300});
+		expect_ev({8'h01, 6'd0, 2'd0, 1'b0, 5'd0, 10'h1F0, 32'h11223344});
+		expect_ev({8'h01, 6'd0, 2'd0, 1'b0, 5'd0, 10'h1F0, 32'h55667788});
+		expect_ev({8'h01, 6'd0, 2'd0, 1'b0, 5'd0, 10'h1F0, 32'h99AABBCC});
+		settle("cmd_load_const_512");
+		compare("cmd_load_const_512");
+		if (errors == e0)
+			$display("PASS atg_cp_seq.cmd_load_const_512");
+
 		if (errors == 0)
 			$display("PASS atg_cp_seq");
 		else

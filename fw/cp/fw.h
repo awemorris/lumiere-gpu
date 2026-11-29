@@ -161,10 +161,11 @@ struct fw_object {
 	uint64_t id;
 	struct fw_object *next;
 	struct fw_object *parent;
-	uint8_t tag;
+	uint16_t tag;
 	uint8_t kind;
 	uint8_t state;
 	uint8_t device;
+	uint8_t pad_obj;
 	uint32_t a;
 	uint32_t b;
 	uint32_t c;
@@ -545,12 +546,15 @@ uint32_t fw_dma_mode(uint32_t mode);
 void fw_prot_init(void);
 int fw_prot_present(void);
 uint32_t fw_prot_slot(uint32_t tag);
+uint32_t fw_prot_hw_tag(uint32_t tag);
 int fw_prot_open(uint32_t tag);
 int fw_prot_own(uint32_t tag, uint32_t address, uint32_t bytes, int read_only);
 void fw_prot_disown(uint32_t tag, uint32_t address, uint32_t bytes);
 int fw_prot_public(uint32_t address, uint32_t bytes);
 int fw_prot_grant(uint32_t tag, uint32_t access, uint32_t address, uint32_t bytes);
 int fw_prot_revoke(uint32_t tag, uint32_t address, uint32_t bytes);
+int fw_prot_vm_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t phys_addr, uint64_t size_bytes);
+int fw_prot_vm_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);
 void fw_prot_close(uint32_t tag);
 int fw_prot_drain(void);
 
@@ -601,6 +605,7 @@ uint32_t fw_builtin_wait_word(void);
 /* mmu.c: autonomous 2-level page table and TLB management. */
 void fw_mmu_init(void);
 int fw_mmu_walker_present(void);
+uint32_t fw_mmu_hw_slot(uint32_t session_id);
 int fw_mmu_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t phys_addr, uint64_t size_bytes);
 int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);
 void fw_mmu_session_open(uint32_t session_id);

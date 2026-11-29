@@ -431,9 +431,9 @@ module atg_cp_caps_tb;
 		check_val(r_data_full, 32'd0, "dw13 PROT_CAPS (HAS_PROT=0)");
 		check_val(prot_full, 32'd0, "prot_caps port");
 
-		/* dw 14: PERF_SRC */
+		/* dw 14: SESSION_LIMITS (W25: 0 when !HAS_MMU && !HAS_PROT) */
 		r_idx = 9'd14; #1;
-		check_val(r_data_full, 32'hFFFF0801, "dw14 PERF_SRC");
+		check_val(r_data_full, 32'd0, "dw14 SESSION_LIMITS (no MMU/PROT)");
 		check_val(perf_full, 32'hFFFF0801, "perf_src port");
 
 		/* dw 15: FMT_LIMITS ([3:0] colour attachments = 4, rest 0) */
@@ -639,6 +639,9 @@ module atg_cp_caps_tb;
 		r_idx = 9'd13; #1;
 		check_val(r_data_prot, 32'h00080C1F, "prot dw13 PROT_CAPS");
 		check_val(prot_caps_prot, 32'h00080C1F, "prot prot_caps port");
+		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS (31) */
+		r_idx = 9'd14; #1;
+		check_val(r_data_prot, 32'd31, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=31)");
 		/* dw 18 EXTCAP_PRESENT bit 9 (PROT) must be 1 */
 		check_val(xcap_prot[9], 1'b1, "prot EXTCAP bit 9 PROT is 1");
 

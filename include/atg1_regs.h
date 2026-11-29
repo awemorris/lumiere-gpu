@@ -223,6 +223,8 @@ extern "C" {
 #define GHCI_S_LC_REGION (GHCI_S_VENDOR + 12u) /* LOAD_CONST */
 #define GHCI_S_LC_ADDR (GHCI_S_VENDOR + 13u)
 #define GHCI_S_LC_WORDS (GHCI_S_VENDOR + 14u)
+#define GHCI_S_LC_OFFSET (GHCI_S_VENDOR + 15u) /* CMD_LOAD_CONST (0x2D) bank word offset */
+#define GHCI_S_LC_DATA (GHCI_S_VENDOR + 16u) /* CMD_LOAD_CONST (0x2D) inline data dword */
 #define GHCI_S_DBG_MARK (GHCI_S_VENDOR + 31u)
 
 /* BLT_OP. */

@@ -92,6 +92,7 @@ static uint32_t host_prot_tbase;
 static uint32_t host_prot_g0;
 static uint32_t host_prot_g1;
 static uint8_t host_slot_map[256];
+static uint16_t host_slot_sess_id[64];
 static struct host_grant host_cam[HOST_PROT_CAM];
 static uint32_t host_gidx;
 static uint32_t host_gbase;
@@ -132,6 +133,7 @@ host_reset(void)
 	host_prot_g0 = 0;
 	host_prot_g1 = 0;
 	memset(host_slot_map, 0, sizeof(host_slot_map));
+	memset(host_slot_sess_id, 0, sizeof(host_slot_sess_id));
 	memset(host_cam, 0, sizeof(host_cam));
 	host_prot_invs = 0;
 	host_prot_selfs = 0;
@@ -239,9 +241,11 @@ hw_read(
 	case HW_PROT_G1:
 		return host_prot_g1;
 	case HW_BOOT_CAPS:
-		return (0u << 12) | (2u << 8) | (host_walker_has ? 2u : 0u) | 1u;
+		return (0u << 12) | (2u << 8) | (host_walker_has ? 2u : 0u) |
+		       ((!host_walker_has && host_prot_has) ? 4u : 0u) | 1u;
 	case HW_DEVICE_CAPS:
-		return host_walker_has ? GHCI_CAP_HW_WALKER : 0;
+		return (host_walker_has ? GHCI_CAP_MMU : 0u) |
+		       ((!host_walker_has && host_prot_has) ? GHCI_CAP_PROT : 0u);
 	default:
 		return 0;
 	}
@@ -269,10 +273,21 @@ hw_write(
 	case HW_DONE:
 		host_dones++;
 		return;
-	case HW_PROT_SLOT:
-		host_slot_map[value & 0xFFu] = (uint8_t)((value >> 8) & 0x3Fu);
+	case HW_PROT_SLOT: {
+		uint32_t hw_tag = value & 0xFFu;
+		uint32_t slot = (value >> 8) & 0x3Fu;
+		uint16_t sid = (uint16_t)((value >> 16) & 0xFFFFu);
+		if (hw_tag != 0u) {
+			uint32_t old_slot = host_slot_map[hw_tag];
+			if (old_slot != 0u && old_slot < 64u && slot == 0u)
+				host_slot_sess_id[old_slot] = 0u;
+			host_slot_map[hw_tag] = (uint8_t)slot;
+			if (slot != 0u && slot < 64u)
+				host_slot_sess_id[slot] = sid ? sid : (uint16_t)hw_tag;
+		}
 		host_slot_map[0] = 0;
 		return;
+	}
 	case HW_PROT_INV_N:
 		host_prot_invs++;
 		return;
@@ -308,6 +323,7 @@ host_prot_enable(
 	uint32_t slots,
 	uint32_t grants)
 {
+	host_walker_has = 0;
 	host_prot_has = 1;
 	host_prot_slots = slots;
 	host_prot_grants = grants;
@@ -351,6 +367,17 @@ uint32_t
 host_prot_slot(
 	uint32_t tag)
 {
+	uint32_t s;
+
+	if (tag == 0u)
+		return 0u;
+	if (tag > 0xFFu) {
+		for (s = 1u; s < 64u; s++) {
+			if (host_slot_sess_id[s] == (uint16_t)tag)
+				return s;
+		}
+		return 0u;
+	}
 	return host_slot_map[tag & 0xFFu];
 }
 
@@ -579,7 +606,7 @@ host_step(
 	uint32_t index;
 
 	/* The packet's slot, as the CP latches it when the firmware takes the packet. */
-	host_packet_slot = host_slot_map[tag & 0xFFu];
+	host_packet_slot = host_prot_slot(tag);
 
 	if (host_trace == NULL) {
 		fw_packet_run(tag);

@@ -20,6 +20,20 @@
 
 module atg_cp_ctl_tb;
 	`include "ghci_regs.vh"
+	localparam [16:0] GHCI_REG_CP_HEAP_BASE        = 17'h00050;
+	localparam [16:0] GHCI_REG_CP_HEAP_LIMIT       = 17'h00054;
+	localparam GHCI_CTRL_STEP                      = 3;
+	localparam [3:0] GHCI_ST_IDLE                  = 4'd0;
+	localparam [3:0] GHCI_ST_FETCH                 = 4'd1;
+	localparam [3:0] GHCI_ST_EXEC                  = 4'd3;
+	localparam [3:0] GHCI_ST_WAIT_FENCE            = 4'd4;
+	localparam [3:0] GHCI_ST_WAIT_MEM              = 4'd5;
+	localparam [3:0] GHCI_ST_FAULT                 = 4'd7;
+	localparam [3:0] GHCI_FAULT_KIND_FENCE_ERROR   = GHCI_FAULT_KIND_AXI_ERROR;
+	localparam [3:0] GHCI_STAGE_VS                 = GHCI_FAULT_STAGE_VS;
+	localparam [3:0] GHCI_STAGE_FS                 = GHCI_FAULT_STAGE_FS;
+	localparam [3:0] GHCI_STAGE_CS                 = GHCI_FAULT_STAGE_CS;
+	localparam [3:0] GHCI_STAGE_MS                 = GHCI_FAULT_STAGE_MS;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -43,6 +57,9 @@ module atg_cp_ctl_tb;
 	reg [63:0] src_tag = 0;
 	reg [31:0] src_stage = 0;
 	reg [7:0] wdt_tag = 0;
+	reg [15:0] mc_fault_sess_id = 0, mmu_fault_sess_id = 0, active_sess_id = 0;
+	reg submit_pulse = 0;
+	wire [31:0] submit_epoch, done_epoch;
 	wire run, halt, quiesce, mc_flush, core_rst_n, open, step, ev_halted, ev_fault, ev_wdt;
 	wire ctrl_irq_global;
 	wire [3:0] cp_state;
@@ -53,22 +70,27 @@ module atg_cp_ctl_tb;
 	atg_cp_ctl #(.UNITS(8'h03), .DC_CLIENT(8'd5)) dut (
 		.clk(clk), .rst_n(rst_n),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
-		.mc_fault_req_tag(mc_fault_req_tag),
+		.mc_fault_req_tag(mc_fault_req_tag), .mc_fault_sess_id(mc_fault_sess_id),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
-		.mmu_fault_session(4'd0), .mmu_fault_addr(32'd0),
-		.wdt_tag(wdt_tag),
+		.mmu_fault_session(4'd0), .mmu_fault_sess_id(mmu_fault_sess_id), .mmu_fault_addr(32'd0),
+		.wdt_tag(wdt_tag), .active_sess_id(active_sess_id), .submit_pulse(submit_pulse),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
-		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
+		.hcr_ridx(hcr_ridx), .hcr_ridx_rep(30'd0), .hcr_rdata(hcr_rdata),
 		.mc_idle(mc_idle), .mem_ready(1'b1), .busy_in(busy_in), .ring_empty(1'b1),
 		.ring_busy(ring_busy), .cmd_active(cmd_active), .wdt_hold(wdt_hold), .replay_busy(replay_busy),
 		.seq_st(seq_st), .f_busy(f_busy),
 		.mc_fault(mc_fault), .mc_fault_client(mc_fault_client), .mc_fault_addr(mc_fault_addr),
 		.mc_fault_write(mc_fault_write),
-		.src_fault(src_fault), .src_kind(src_kind), .src_addr(src_addr), .src_tag(src_tag),
+		.src_fault(src_fault), .src_fault_rep({7{src_fault}}),
+		.src_kind(src_kind), .src_addr(src_addr), .src_tag(src_tag),
 		.src_stage(src_stage),
 		.run(run), .halt(halt), .ctrl_irq_global(ctrl_irq_global), .quiesce(quiesce), .mc_flush(mc_flush), .mc_flush_rep(),
-		.core_rst_n(core_rst_n), .open(open), .cp_state(cp_state), .lc_state(lc_state), .host_kick(host_kick),
+		.mc_flush_state_rep(), .core_rst_n(core_rst_n), .open(open), .cp_state(cp_state), .lc_state(lc_state),
+		.lc_halting_o(), .lc_halted_o(), .lc_abort_o(), .lc_abort_seq_o(),
+		.host_kick(host_kick),
 		.step(step), .ev_halted(ev_halted), .ev_fault(ev_fault), .ev_wdt(ev_wdt),
+		.fault_session_clear(), .fault_session_tag(),
+		.submit_epoch(submit_epoch), .done_epoch(done_epoch),
 		.aperture_base(ap_base), .aperture_limit(ap_limit)
 	);
 
@@ -87,22 +109,26 @@ module atg_cp_ctl_tb;
 	) dut_nocpu (
 		.clk(clk), .rst_n(rst_n),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
-		.mc_fault_req_tag(8'd0),
+		.mc_fault_req_tag(8'd0), .mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
-		.mmu_fault_session(4'd0), .mmu_fault_addr(32'd0),
-		.wdt_tag(8'd0),
+		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.wdt_tag(8'd0), .active_sess_id(16'd0), .submit_pulse(1'b0),
 		.hcr_we(1'b0), .hcr_widx(10'd0), .hcr_wdata(32'd0), .hcr_wmask(32'd0),
-		.hcr_ridx(GHCI_REG_FAULT_INFO[11:2]), .hcr_rdata(nocpu_rdata),
+		.hcr_ridx(GHCI_REG_FAULT_INFO[11:2]), .hcr_ridx_rep(30'd0), .hcr_rdata(nocpu_rdata),
 		.mc_idle(1'b1), .mem_ready(1'b1), .busy_in(8'd0), .ring_empty(1'b1),
 		.ring_busy(1'b0), .cmd_active(1'b0), .wdt_hold(1'b0), .replay_busy(1'b0),
 		.seq_st(4'd0), .f_busy(1'b0),
 		.mc_fault(nocpu_mc_fault), .mc_fault_client(8'd2), .mc_fault_addr(32'h30005000),
 		.mc_fault_write(1'b0),
-		.src_fault(8'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0),
+		.src_fault(8'd0), .src_fault_rep(56'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0),
 		.src_stage(32'd0),
 		.run(), .halt(), .ctrl_irq_global(), .quiesce(), .mc_flush(), .mc_flush_rep(),
-		.core_rst_n(), .open(), .cp_state(), .lc_state(), .host_kick(),
+		.mc_flush_state_rep(), .core_rst_n(), .open(), .cp_state(), .lc_state(),
+		.lc_halting_o(), .lc_halted_o(), .lc_abort_o(), .lc_abort_seq_o(),
+		.host_kick(),
 		.step(), .ev_halted(), .ev_fault(), .ev_wdt(),
+		.fault_session_clear(), .fault_session_tag(),
+		.submit_epoch(), .done_epoch(),
 		.aperture_base(), .aperture_limit()
 	);
 
@@ -420,7 +446,7 @@ module atg_cp_ctl_tb;
 		src_tag[6 * 8 +: 8] = 8'h5C;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("fault", {12'd0, 4'd0, 8'h5C, GHCI_FAULT_UNIT_BLT, GHCI_FAULT_KIND_AXI_ERROR}, 32'hABCD0000);
+		expect_info("fault", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_BLT, GHCI_FAULT_KIND_AXI_ERROR}, 32'hABCD0000);
 		do_reset();
 		@(negedge clk);
 		src_fault[0] = 1;
@@ -429,7 +455,7 @@ module atg_cp_ctl_tb;
 		src_tag[7:0] = 8'h77;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("fault", {12'd0, 4'd0, 8'h77, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_BAD_REG}, 32'h400);
+		expect_info("fault", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_BAD_REG}, 32'h400);
 		/* A fault during RESETTING is ignored. */
 		mc_idle = 0;
 		ctrl(32'd1 << GHCI_CTRL_RESET);
@@ -469,7 +495,7 @@ module atg_cp_ctl_tb;
 		wdt_tag = 8'h5C;	/* the session the units were draining */
 		repeat (30) @(negedge clk);
 		expect_state("wdt", LC_FAULTED);
-		expect_info("wdt", {12'd0, 4'd0, 8'h5C, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_WATCHDOG}, 32'd0);
+		expect_info("wdt", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_WATCHDOG}, 32'd0);
 		wdt_tag = 8'd0;
 		cmd_active = 0;
 		if (wdts != 1) begin
@@ -551,7 +577,7 @@ module atg_cp_ctl_tb;
 		src_tag[3 * 8 +: 8] = 8'h81;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("u4_fence_fault", {12'd0, 4'd0, 8'h81, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_FENCE_ERROR}, 32'h00001000);
+		expect_info("u4_fence_fault", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_FENCE_ERROR}, 32'h00001000);
 		do_reset();
 
 		/* 4. Ring header error reports KIND 3, UNIT 0 */
@@ -562,7 +588,7 @@ module atg_cp_ctl_tb;
 		src_tag[7:0] = 8'h77;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("u4_ring_header", {12'd0, 4'd0, 8'h77, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_BAD_REG}, 32'h00000400);
+		expect_info("u4_ring_header", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_BAD_REG}, 32'h00000400);
 		do_reset();
 
 		/* 5. Watchdog reports KIND 4, UNIT 0 */
@@ -572,7 +598,7 @@ module atg_cp_ctl_tb;
 		cmd_active = 1;
 		wdt_tag = 8'h44;
 		repeat (15) @(negedge clk);
-		expect_info("u4_wdt", {12'd0, 4'd0, 8'h44, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_WATCHDOG}, 32'd0);
+		expect_info("u4_wdt", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_WATCHDOG}, 32'd0);
 		cmd_active = 0;
 		wdt_tag = 8'd0;
 		do_reset();
@@ -588,7 +614,7 @@ module atg_cp_ctl_tb;
 		src_tag[4 * 8 +: 8] = 8'h2A;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("u4_su_isa_fs", {12'd0, GHCI_STAGE_FS, 8'h2A, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'h000000A0);
+		expect_info("u4_su_isa_fs", {12'd0, GHCI_STAGE_FS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'h000000A0);
 		do_reset();
 
 		ctrl(32'd1 << GHCI_CTRL_RUN);
@@ -599,7 +625,7 @@ module atg_cp_ctl_tb;
 		src_tag[4 * 8 +: 8] = 8'h5B;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("u4_su_isa_cs", {12'd0, GHCI_STAGE_CS, 8'h5B, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'h000001B4);
+		expect_info("u4_su_isa_cs", {12'd0, GHCI_STAGE_CS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'h000001B4);
 		do_reset();
 
 		/* 7. SU MC fault reports KIND 3, UNIT 2, and STAGE from mc_fault_req_tag[1:0] */
@@ -712,6 +738,41 @@ module atg_cp_ctl_tb;
 
 		if (errors == e0)
 			$display("PASS atg_cp_ctl.u6_normalization");
+
+		/* W25: 16-bit FAULT_SESSION (0x05C) & Q11 done_epoch advance on abort */
+		e0 = errors;
+		ctrl(32'd1 << GHCI_CTRL_RUN);
+		/* Q11: submit_pulse advances submit_epoch while work is running */
+		@(negedge clk);
+		submit_pulse = 1;
+		@(negedge clk);
+		submit_pulse = 0;
+		mc_fault = 1;
+		mc_fault_client = 8'd1;
+		mc_fault_addr = 32'h20009000;
+		mc_fault_sess_id = 16'h1234;
+		@(negedge clk);
+		mc_fault = 0;
+		mc_fault_sess_id = 16'd0;
+		repeat (2) @(negedge clk);
+		hcr_read(GHCI_REG_FAULT_SESSION[11:0], v);
+		if (v !== 32'h00001234) begin
+			errors = errors + 1;
+			$display("FAIL atg_cp_ctl.w25: FAULT_SESSION %h, expected 00001234", v);
+		end
+		do_reset();
+		if (done_epoch !== submit_epoch || submit_epoch == 32'd0) begin
+			errors = errors + 1;
+			$display("FAIL atg_cp_ctl.q11: done_epoch=%0d submit_epoch=%0d", done_epoch, submit_epoch);
+		end
+		hcr_read(GHCI_REG_FAULT_SESSION[11:0], v);
+		if (v !== 32'd0) begin
+			errors = errors + 1;
+			$display("FAIL atg_cp_ctl.w25: FAULT_SESSION after reset %h", v);
+		end
+		if (errors == e0)
+			$display("PASS atg_cp_ctl.w25_q11");
+
 		if (errors == 0)
 			$display("PASS atg_cp_ctl");
 		else

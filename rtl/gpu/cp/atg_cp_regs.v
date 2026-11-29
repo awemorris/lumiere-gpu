@@ -151,7 +151,6 @@ module atg_cp_regs #(
 	localparam [16:0] GHCI_REG_SCRATCH        = 17'h00044;
 	localparam [16:0] GHCI_REG_CP_HEAP_BASE   = 17'h00050;
 	localparam [16:0] GHCI_REG_CP_HEAP_LIMIT  = 17'h00054;
-	localparam [16:0] GHCI_REG_TIMESTAMP_LO   = 17'h0005C;
 	localparam [16:0] GHCI_REG_TIMESTAMP_HI   = 17'h00060;
 	localparam [16:0] GHCI_LEGACY_FENCE_LAST  = 17'h00070;
 	localparam [16:0] GHCI_REG_DIAG_CP_PC     = 17'h00074;
@@ -161,7 +160,6 @@ module atg_cp_regs #(
 	localparam [9:0] HCR_IDX_SCRATCH        = GHCI_REG_SCRATCH[11:2];        /* 17 (0x044) */
 	localparam [9:0] HCR_IDX_CP_HEAP_BASE   = GHCI_REG_CP_HEAP_BASE[11:2];   /* 20 (0x050) */
 	localparam [9:0] HCR_IDX_CP_HEAP_LIMIT  = GHCI_REG_CP_HEAP_LIMIT[11:2];  /* 21 (0x054) */
-	localparam [9:0] HCR_IDX_TIMESTAMP_LO   = GHCI_REG_TIMESTAMP_LO[11:2];   /* 23 (0x05C) */
 	localparam [9:0] HCR_IDX_TIMESTAMP_HI   = GHCI_REG_TIMESTAMP_HI[11:2];   /* 24 (0x060) */
 	localparam [9:0] HCR_IDX_FENCE_LAST     = GHCI_LEGACY_FENCE_LAST[11:2];  /* 28 (0x070) */
 	localparam [9:0] HCR_IDX_DIAG_CP_PC     = GHCI_REG_DIAG_CP_PC[11:2];     /* 29 (0x074) */
@@ -521,7 +519,7 @@ module atg_cp_regs #(
 				GHCI_REG_CP_HEAP_BASE[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_BASE};
 				GHCI_REG_CP_HEAP_LIMIT[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_CP_HEAP_LIMIT};
 				GHCI_REG_SESSION_ACTIVE[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_SESSION_ACTIVE};
-				GHCI_REG_TIMESTAMP_LO[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_LO};
+				GHCI_REG_FAULT_SESSION[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_SESSION};
 				GHCI_REG_TIMESTAMP_HI[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_HI};
 				GHCI_LEGACY_FENCE_LAST[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FENCE_LAST};
 				GHCI_REG_DIAG_CP_PC[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_DIAG_CP_PC};
@@ -697,7 +695,7 @@ module atg_cp_regs #(
 			GHCI_REG_CP_HEAP_BASE[7:2]:   idx_lo = HCR_IDX_CP_HEAP_BASE[5:0];
 			GHCI_REG_CP_HEAP_LIMIT[7:2]:  idx_lo = HCR_IDX_CP_HEAP_LIMIT[5:0];
 			GHCI_REG_SESSION_ACTIVE[7:2]: idx_lo = HCR_IDX_SESSION_ACTIVE[5:0];
-			GHCI_REG_TIMESTAMP_LO[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_LO[5:0];
+			GHCI_REG_FAULT_SESSION[7:2]:  idx_lo = HCR_IDX_FAULT_SESSION[5:0];
 			GHCI_REG_TIMESTAMP_HI[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_HI[5:0];
 			GHCI_LEGACY_FENCE_LAST[7:2]:  idx_lo = HCR_IDX_FENCE_LAST[5:0];
 			GHCI_REG_DIAG_CP_PC[7:2]:     idx_lo = HCR_IDX_DIAG_CP_PC[5:0];
@@ -863,8 +861,6 @@ module atg_cp_regs #(
 		GHCI_REG_FAULT_ADDR_HI: own = 32'd0;
 		GHCI_REG_RING_BASE_HI: own = 32'd0;
 		GHCI_REG_SCRATCH: own = scratch;
-		GHCI_REG_SESSION_ACTIVE: own = 32'h00000001;
-		GHCI_REG_TIMESTAMP_LO: own = counter;
 		GHCI_REG_TIMESTAMP_HI: own = counter_hi;
 		GHCI_REG_DIAG_CP_PC: own = diag_cp_pc;
 		GHCI_REG_DIAG_CP_STATUS: own = diag_cp_status;
@@ -882,7 +878,7 @@ module atg_cp_regs #(
 	wire [11:0] roff_pre_hi = {raddr_b1_hi[11:2], 2'b00};
 	wire [11:0] roff_sel_in = {reg_raddr[11:2], 2'b00};
 	wire sel_scr_raw = (roff_sel_in == GHCI_REG_SCRATCH[11:0]);
-	wire sel_cnt_raw = (roff_sel_in == GHCI_REG_TIMESTAMP_LO[11:0]);
+	wire sel_cnt_raw = 1'b0;
 	wire sel_prf_raw = 1'b0;
 	wire sel_pc_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_PC[11:0]);
 	wire sel_st_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_STATUS[11:0]);
@@ -917,7 +913,6 @@ module atg_cp_regs #(
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
 			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			GHCI_REG_SESSION_ACTIVE: v = 32'h00000001;
 			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
 			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
@@ -1006,7 +1001,7 @@ module atg_cp_regs #(
 	wire [11:0] roff_pre_hi = {raddr_b1_hi[11:2], 2'b00};
 	wire [11:0] roff_sel_in = {reg_raddr[11:2], 2'b00};
 	wire sel_scr_raw = (roff_sel_in == GHCI_REG_SCRATCH[11:0]);
-	wire sel_cnt_raw = (roff_sel_in == GHCI_REG_TIMESTAMP_LO[11:0]);
+	wire sel_cnt_raw = 1'b0;
 	wire sel_prf_raw = 1'b0;
 	wire sel_pc_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_PC[11:0]);
 	wire sel_st_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_STATUS[11:0]);
@@ -1041,7 +1036,6 @@ module atg_cp_regs #(
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
 			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			GHCI_REG_SESSION_ACTIVE: v = 32'h00000001;
 			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
 			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
@@ -1137,7 +1131,6 @@ module atg_cp_regs #(
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
 			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			GHCI_REG_SESSION_ACTIVE: v = 32'h00000001;
 			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
 			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
 			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
@@ -1168,7 +1161,7 @@ module atg_cp_regs #(
 			r_off_q7    <= 10'd0;
 		end else if (reg_rd) begin
 			sel_scr_q   <= {2{(roff_pre_lo == GHCI_REG_SCRATCH[7:0])}};
-			sel_cnt_q   <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_LO[7:0])}};
+			sel_cnt_q   <= 2'd0;
 			sel_pc_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_PC[7:0])}};
 			sel_st_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_STATUS[7:0])}};
 			sel_cnthi_q <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_HI[7:0])}};
@@ -1220,7 +1213,7 @@ module atg_cp_regs #(
 `endif
 
 	wire unused_ok = &{1'b0, reg_waddr[1:0], reg_raddr[1:0], inc_co, raddr_q[1:0],
-		diag_pipe_fsm, counter_hi_co, DEVICE_VERSION, ISA_ID, NATIVE_ISA_ID, VEND,
+		diag_pipe_fsm, counter, counter_hi_co, DEVICE_VERSION, ISA_ID, NATIVE_ISA_ID, VEND,
 		HAS_WINDOW, I_WINDOW_CTRL};
 
 endmodule
