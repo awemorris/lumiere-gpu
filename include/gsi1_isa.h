@@ -1,5 +1,5 @@
 /*
- * Amaterrace GPU
+ * Lumiere GPU
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
@@ -233,11 +233,46 @@
 #define GSI1_W1_A2 (1u << 11)
 #define GSI1_W1_N3 (1u << 12)
 #define GSI1_W1_A3 (1u << 13)
-#define GSI1_W1_SAT (1u << 14)
-#define GSI1_W1_HSEL_SHIFT 15u
+#define GSI1_W1_SAT (1u << 14)		/* non-texture instructions only */
+#define GSI1_W1_HSEL_SHIFT 15u		/* non-texture instructions only */
 #define GSI1_W1_SUB_SHIFT 17u
-#define GSI1_W1_TEX_SLOT_SHIFT 17u	/* sub[3:0]: texture descriptor slot 0..15 */
-#define GSI1_W1_SAMP_SLOT_SHIFT 6u	/* w1[9:6]: sampler descriptor slot 0..15 (N62) */
+#define GSI1_W1_TEX_SLOT_SHIFT 17u	/* w1[20:17]: tex_field[3:0] (texture index bits 3..0) */
+#define GSI1_W1_SAMP_SLOT_SHIFT 6u	/* w1[9:6]: samp_field[3:0] (sampler index bits 3..0) */
+
+/*
+ * Texture instructions (custom-1 texl/texb/texf/texsz, texg, texqlod) use a
+ * single 6-bit descriptor index encoding (docs/ghci.md sections 12.4, 12.9):
+ *   tex_field[5:0]  = {w1[15:14], w1[20:17]}          (0..63)
+ *   samp_field[5:0] = {w1[30], w1[16], w1[9:6]}       (0..63; 0 for texf, texsz)
+ *   w1[21] I/R: 0 = immediate index into set 0, 1 = register-indirect (.idx,
+ *   tex_field names a GPR holding {set_id[2:0], index[12:0]})
+ *   w1[31] must be 0.
+ * In texture instructions w1[14] and w1[16:15] are index bits, not SAT/HSEL.
+ * texsz is an I-form instruction whose imm_hi w1[31:22] overlaps
+ * samp_field[5] (w1[30]): w1[31:22], w1[16] and w1[9:6] must all be 0.
+ */
+#define GSI1_W1_TEX_LO_SHIFT 17u	/* tex_field[3:0] -> w1[20:17] */
+#define GSI1_W1_TEX_HI_SHIFT 14u	/* tex_field[5:4] -> w1[15:14] */
+#define GSI1_W1_SAMP_LO_SHIFT 6u	/* samp_field[3:0] -> w1[9:6] */
+#define GSI1_W1_SAMP_B4_SHIFT 16u	/* samp_field[4] -> w1[16] */
+#define GSI1_W1_SAMP_B5_SHIFT 30u	/* samp_field[5] -> w1[30] */
+#define GSI1_W1_TEX_IR (1u << 21)	/* 1 = register-indirect (.idx) */
+#define GSI1_W1_TEX_RSV (1u << 31)	/* must be 0 in texture instructions */
+#define GSI1_TEX_FIELD_MAX 63u
+#define GSI1_W1_TEX_FIELD(i) \
+	((((i) & 0xFu) << GSI1_W1_TEX_LO_SHIFT) | \
+	 ((((i) >> 4) & 0x3u) << GSI1_W1_TEX_HI_SHIFT))
+#define GSI1_W1_SAMP_FIELD(j) \
+	((((j) & 0xFu) << GSI1_W1_SAMP_LO_SHIFT) | \
+	 ((((j) >> 4) & 0x1u) << GSI1_W1_SAMP_B4_SHIFT) | \
+	 ((((j) >> 5) & 0x1u) << GSI1_W1_SAMP_B5_SHIFT))
+#define GSI1_W1_GET_TEX_FIELD(w1) \
+	((((w1) >> GSI1_W1_TEX_LO_SHIFT) & 0xFu) | \
+	 ((((w1) >> GSI1_W1_TEX_HI_SHIFT) & 0x3u) << 4))
+#define GSI1_W1_GET_SAMP_FIELD(w1) \
+	((((w1) >> GSI1_W1_SAMP_LO_SHIFT) & 0xFu) | \
+	 ((((w1) >> GSI1_W1_SAMP_B4_SHIFT) & 0x1u) << 4) | \
+	 ((((w1) >> GSI1_W1_SAMP_B5_SHIFT) & 0x1u) << 5))
 #define GSI1_W1_IMM_HI_SHIFT 22u	/* I/S/B: + sext(imm_hi) << 12 */
 #define GSI1_W1_MOVI_SHIFT 2u		/* U: movi's imm[11:0] */
 #define GSI1_W1_TEX_DU_SHIFT 22u	/* texture R forms: texel offsets */
