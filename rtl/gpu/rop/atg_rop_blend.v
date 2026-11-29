@@ -44,6 +44,7 @@ module atg_rop_blend #(
 	output reg [127:0] b_pix
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
 `elsif SYNTH_KINTEX_ULTRASCALE

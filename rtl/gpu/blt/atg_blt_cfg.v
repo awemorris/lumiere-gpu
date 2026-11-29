@@ -68,6 +68,7 @@ module atg_blt_cfg #(
 	output wire [LINE_BYTES*8-1:0] fill_line
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	(* max_fanout = 16 *) reg [31:0] s_op;
 	(* max_fanout = 16 *) reg [31:0] s_dst_base, s_dst_stride, s_src_base, s_src_stride, s_dst_xy, s_src_xy;

@@ -63,6 +63,7 @@ module atg_vf_index #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LB = LINE_BYTES * 8;
 	localparam NHALVES = LB / 16;

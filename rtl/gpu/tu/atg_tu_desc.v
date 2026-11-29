@@ -74,6 +74,7 @@ module atg_tu_desc (
 	output wire [31:0] rd_plane3
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_fmt_info.vh"
 	`include "atg_tu_fmt.vh"
 	localparam IDLE = 1'b0, RUN = 1'b1;

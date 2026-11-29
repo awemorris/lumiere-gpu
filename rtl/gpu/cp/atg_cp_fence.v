@@ -88,6 +88,14 @@ module atg_cp_fence #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	/*
+	 * Legacy fence-error fault kind (same code as AXI_ERROR): no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [3:0] GHCI_FAULT_KIND_FENCE_ERROR = 4'd5;
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam WS = LINE_SHIFT - 2;
 	localparam [9:0] I_LAST = 10'd28;

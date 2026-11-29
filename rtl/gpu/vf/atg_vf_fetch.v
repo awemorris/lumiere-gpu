@@ -57,6 +57,7 @@ module atg_vf_fetch #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_fmt_info.vh"
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LB = LINE_BYTES * 8;

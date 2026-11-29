@@ -33,6 +33,7 @@ module atg_rop_occ (
 	output wire [39:0] count
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg on;	/* ROP_CTRL[0] */
 	reg [15:0] count_lo_r;

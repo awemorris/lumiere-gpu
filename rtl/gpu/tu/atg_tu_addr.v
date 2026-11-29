@@ -64,6 +64,7 @@ module atg_tu_addr #(
 );
 	`include "atg_config.vh"
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_fmt_info.vh"
 	`include "atg_tu_fmt.vh"
 	`include "atg_tu_fn.vh"

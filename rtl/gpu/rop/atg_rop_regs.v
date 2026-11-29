@@ -39,6 +39,7 @@ module atg_rop_regs (
 	output reg dual_src_en
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg [26:0] bls [0:3];
 	reg lop_en [0:3];

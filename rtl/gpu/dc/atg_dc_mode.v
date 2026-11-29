@@ -49,6 +49,24 @@ module atg_dc_mode #(
 	input wire [31:0] cursor_base
 );
 	`include "ghci_regs.vh"
+	/*
+	 * ATG1 display controller (DISP2 window) mode/cursor register offsets: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [16:0] GHCI_DC_CONNECTED = 17'h6C;
+	localparam [16:0] GHCI_DC_MODE_INDEX = 17'h80;
+	localparam [16:0] GHCI_DC_MODE_H0 = 17'h84;
+	localparam [16:0] GHCI_DC_MODE_H1 = 17'h88;
+	localparam [16:0] GHCI_DC_MODE_V0 = 17'h8C;
+	localparam [16:0] GHCI_DC_MODE_V1 = 17'h90;
+	localparam [16:0] GHCI_DC_MODE_CLOCK = 17'h94;
+	localparam [16:0] GHCI_DC_MODE_FLAGS = 17'h98;
+	localparam [16:0] GHCI_DC_CURSOR_BASE = 17'hA0;
+	localparam [16:0] GHCI_DC_CURSOR_POS = 17'hA4;
+	localparam [16:0] GHCI_DC_CURSOR_CTRL = 17'hA8;
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [5:0] I_CONNECTED = GHCI_DC_CONNECTED[7:2];
 	localparam [5:0] I_MODE_INDEX = GHCI_DC_MODE_INDEX[7:2];

@@ -112,6 +112,7 @@ module atg_rx_scan #(
 	output wire busy
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam [3:0] S_IDLE = 4'd0, S_SEQ = 4'd1, S_TILE_WAIT = 4'd2, S_WALK = 4'd3,
 		S_Z = 4'd4, S_EMIT = 4'd5, S_LAST = 4'd6, S_FREE = 4'd7, S_FQ = 4'd8, S_STEP = 4'd9,
 		S_SAMP = 4'd10, S_EVAL = 4'd11, S_EVAL0 = 4'd12, S_EVAL1 = 4'd13, S_EVAL2 = 4'd14;

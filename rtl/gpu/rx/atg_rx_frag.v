@@ -98,6 +98,7 @@ module atg_rx_frag #(
 	input wire [15:0] sq_seq
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam [2:0] S_COL = 3'd0, S_ALLOC = 3'd1, S_COPY = 3'd2, S_DZ = 3'd3, S_BARYC = 3'd4,
 		S_BARY = 3'd5, S_WR = 3'd6, S_GO = 3'd7;
 	localparam [31:0] ONE = 32'h3F800000;

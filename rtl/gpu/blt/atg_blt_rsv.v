@@ -80,6 +80,7 @@ module atg_blt_rsv #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LBITS = LINE_BYTES * 8;
 	localparam LS = LINE_SHIFT;

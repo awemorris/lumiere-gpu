@@ -85,6 +85,7 @@ module atg_blt #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LBITS = LINE_BYTES * 8;

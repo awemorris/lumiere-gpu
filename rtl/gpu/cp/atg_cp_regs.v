@@ -140,6 +140,35 @@ module atg_cp_regs #(
 	input wire [31:0] cap_boot_caps
 );
 	`include "ghci_regs.vh"
+	/*
+	 * Legacy host registers, MEM/DISP2 window offsets: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [16:0] GHCI_REG_EXTCAP_PTR     = 17'h0000C;
+	localparam [16:0] GHCI_REG_IRQ_SET        = 17'h00040;
+	localparam [16:0] GHCI_REG_SCRATCH        = 17'h00044;
+	localparam [16:0] GHCI_REG_CP_HEAP_BASE   = 17'h00050;
+	localparam [16:0] GHCI_REG_CP_HEAP_LIMIT  = 17'h00054;
+	localparam [16:0] GHCI_REG_TIMESTAMP_LO   = 17'h0005C;
+	localparam [16:0] GHCI_REG_TIMESTAMP_HI   = 17'h00060;
+	localparam [16:0] GHCI_LEGACY_FENCE_LAST  = 17'h00070;
+	localparam [16:0] GHCI_REG_DIAG_CP_PC     = 17'h00074;
+	localparam [16:0] GHCI_REG_DIAG_CP_STATUS = 17'h00078;
+	localparam [9:0] HCR_IDX_EXTCAP_PTR     = GHCI_REG_EXTCAP_PTR[11:2];     /* 3  (0x00C) */
+	localparam [9:0] HCR_IDX_IRQ_SET        = GHCI_REG_IRQ_SET[11:2];        /* 16 (0x040) */
+	localparam [9:0] HCR_IDX_SCRATCH        = GHCI_REG_SCRATCH[11:2];        /* 17 (0x044) */
+	localparam [9:0] HCR_IDX_CP_HEAP_BASE   = GHCI_REG_CP_HEAP_BASE[11:2];   /* 20 (0x050) */
+	localparam [9:0] HCR_IDX_CP_HEAP_LIMIT  = GHCI_REG_CP_HEAP_LIMIT[11:2];  /* 21 (0x054) */
+	localparam [9:0] HCR_IDX_TIMESTAMP_LO   = GHCI_REG_TIMESTAMP_LO[11:2];   /* 23 (0x05C) */
+	localparam [9:0] HCR_IDX_TIMESTAMP_HI   = GHCI_REG_TIMESTAMP_HI[11:2];   /* 24 (0x060) */
+	localparam [9:0] HCR_IDX_FENCE_LAST     = GHCI_LEGACY_FENCE_LAST[11:2];  /* 28 (0x070) */
+	localparam [9:0] HCR_IDX_DIAG_CP_PC     = GHCI_REG_DIAG_CP_PC[11:2];     /* 29 (0x074) */
+	localparam [9:0] HCR_IDX_DIAG_CP_STATUS = GHCI_REG_DIAG_CP_STATUS[11:2]; /* 30 (0x078) */
+	localparam [16:0] GHCI_MEM_WINDOW_CTRL  = 17'h00010;	/* from the MEM capability's register offset */
+	localparam [16:0] GHCI_DISP2_BASE       = 17'h00200;	/* DISP2 window in the host registers */
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [11:0] MEM_OFF = 12'h1E0;	/* the MEM capability's registers */
 	localparam [11:0] A_WINDOW_CTRL = MEM_OFF + GHCI_MEM_WINDOW_CTRL[11:0];

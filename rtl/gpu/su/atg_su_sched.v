@@ -85,6 +85,7 @@ module atg_su_sched #(
 );
 `include "atg_su_uop.vh"
 `include "ghci_regs.vh"
+`include "atg1_regs.vh"
 
 	localparam G = 32 / NPHYS;
 	localparam GAP_W = 3;

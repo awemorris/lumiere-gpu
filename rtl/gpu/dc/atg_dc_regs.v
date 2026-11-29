@@ -112,6 +112,41 @@ module atg_dc_regs #(
 	output wire        plane2_yuv_mode
 );
 	`include "ghci_regs.vh"
+	/*
+	 * ATG1 display controller (DISP2 window) register offsets and bits: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [31:0] GHCI_DC_ID_VALUE = 32'h41544443;	/* "ATDC" */
+	localparam [16:0] GHCI_DC_ID = 17'h00;
+	localparam [16:0] GHCI_DC_VERSION = 17'h04;
+	localparam [16:0] GHCI_DC_CAPS = 17'h08;
+	localparam [16:0] GHCI_DC_CTRL = 17'h10;
+	localparam [16:0] GHCI_DC_STATUS = 17'h14;
+	localparam [16:0] GHCI_DC_IRQ_STATUS = 17'h18;
+	localparam [16:0] GHCI_DC_IRQ_ENABLE = 17'h1C;
+	localparam [16:0] GHCI_DC_FB_BASE = 17'h20;
+	localparam [16:0] GHCI_DC_FB_NEXT = 17'h24;
+	localparam [16:0] GHCI_DC_FB_STRIDE = 17'h28;
+	localparam [16:0] GHCI_DC_FB_SIZE = 17'h2C;
+	localparam [16:0] GHCI_DC_TIMING = 17'h30;	/* 0x30..0x50: H_ACTIVE..V_BP, SYNC_POL */
+	localparam [16:0] GHCI_DC_SYNC_POL = 17'h50;
+	localparam [16:0] GHCI_DC_FRAME_COUNT = 17'h54;
+	localparam [16:0] GHCI_DC_PCLK_SEL = 17'h58;
+	localparam [16:0] GHCI_DC_I2C = 17'h60;	/* 0x60 CTRL, 0x64 DATA, 0x68 STATUS */
+	localparam [16:0] GHCI_DC_SCAN_SUM = 17'h70;	/* sum of the last frame's pixel words */
+	localparam [16:0] GHCI_DC_SCAN_WORDS = 17'h74;	/* pixel words of the last frame */
+	localparam GHCI_DC_CTRL_ENABLE = 0;
+	localparam GHCI_DC_CTRL_RESET = 1;
+	localparam GHCI_DC_CTRL_TEST_PATTERN = 2;
+	localparam GHCI_DC_CTRL_FORMAT = 4;	/* [5:4] */
+	localparam GHCI_DC_CTRL_OUTPUT = 6;
+	localparam GHCI_DC_ST_UNDERFLOW = 1;
+	localparam GHCI_DC_ST_READ_ERROR = 3;
+	localparam GHCI_DC_ST_RECORD_ERROR = 4;
+	localparam GHCI_DC_ST_BAD_WRITE = 5;
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [31:0] DC_VERSION_VALUE = 32'h00000002;	/* 0.2: DISP2 */
 	/* DC_CAPS: [1] TMDS without the transmitter, [2] the transmitter with

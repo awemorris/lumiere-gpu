@@ -74,6 +74,7 @@ module atg_cp_seq_wait #(
 	output reg [8:0] post
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	/*
 	 * DISPATCH's grid words (0x1E9 is not aligned for an OR of p); RAW

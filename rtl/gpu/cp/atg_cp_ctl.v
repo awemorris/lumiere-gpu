@@ -138,6 +138,22 @@ module atg_cp_ctl #(
 	output wire [ADDR_W-1:0] aperture_limit
 );
 	`include "ghci_regs.vh"
+	/*
+	 * Legacy CP heap registers, CTRL.STEP bit, and CP state codes: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [16:0] GHCI_REG_CP_HEAP_BASE  = 17'h00050;
+	localparam [16:0] GHCI_REG_CP_HEAP_LIMIT = 17'h00054;
+	localparam [9:0] HCR_IDX_CP_HEAP_BASE  = GHCI_REG_CP_HEAP_BASE[11:2];  /* 20 (0x050) */
+	localparam [9:0] HCR_IDX_CP_HEAP_LIMIT = GHCI_REG_CP_HEAP_LIMIT[11:2]; /* 21 (0x054) */
+	localparam GHCI_CTRL_STEP = 3;
+	localparam [3:0] GHCI_ST_IDLE     = 4'd0;
+	localparam [3:0] GHCI_ST_WAIT_MEM = 4'd5;
+	localparam [3:0] GHCI_ST_BLIT     = 4'd6;
+	localparam [3:0] GHCI_ST_FAULT    = 4'd7;
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [2:0] S_IDLE = 3'd0;
 	localparam [2:0] S_RUN = 3'd1;

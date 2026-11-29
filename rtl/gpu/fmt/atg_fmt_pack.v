@@ -44,7 +44,7 @@ module atg_fmt_pack #(
 		integer pi, pk, pb;
 		reg [67:0] inf;
 		/* verilator lint_off UNUSEDSIGNAL */
-		reg [25:0] ft;	/* (COLOR_ATTACHMENT only) */
+		reg [22:0] ft;	/* (COLOR_ATTACHMENT only) */
 		/* verilator lint_on UNUSEDSIGNAL */
 		reg [1:0] kd;
 		reg [5:0] w;
@@ -53,7 +53,7 @@ module atg_fmt_pack #(
 			ptab = {192*N{1'b0}};
 			for (pi = 0; pi < N; pi = pi + 1) begin
 				inf = atg_fmt_info(FMTS[8 * pi +: 8]);
-				ft = atg_fmt_feat(FMTS[8 * pi +: 8], 1'b0);
+				ft = atg_fmt_feat(FMTS[8 * pi +: 8], 1'b0, 1'b0);
 				for (pk = 0; pk < 4; pk = pk + 1) begin
 					w = inf[23 + 13 * pk +: 6];
 					for (pb = 0; pb < 32; pb = pb + 1)
@@ -66,7 +66,7 @@ module atg_fmt_pack #(
 						kd = K_HF;
 					else
 						kd = K_V;
-					ptab[48 * (4 * pi + pk) +: 48] = {6'd0, ft[7] && pk < inf[8:6], kd, m,
+					ptab[48 * (4 * pi + pk) +: 48] = {6'd0, ft[2] && pk < inf[8:6], kd, m,
 						inf[16 + 13 * pk +: 7]};
 				end
 			end

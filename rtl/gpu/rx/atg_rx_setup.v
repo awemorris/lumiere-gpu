@@ -59,6 +59,7 @@ module atg_rx_setup #(
 	output wire [3:0] cur_viewport_idx
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 `ifdef SYNTH_KINTEX7
 `define RX_BUF1(inst_name, in_sig, out_sig) \

@@ -62,6 +62,7 @@ module atg_vf_conv (
 	output reg conv_done
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_srgb.vh"
 	`include "atg_fmt_info.vh"
 	`include "atg_rop_unorm8.vh"
@@ -885,8 +886,8 @@ module atg_vf_conv (
 		endcase
 	wire isint_l = c_fmt_ncomp == 4'd5 || c_fmt_ncomp == 4'd8 || c_fmt_ncomp == 4'd9;
 
-	(* rom_style = "distributed" *) wire [25:0] vk_feat = atg_fmt_feat(c_vk, 1'b0);
-	wire vk_ok = vk_feat[19];	/* VERTEX_BUFFER */
+	(* rom_style = "distributed" *) wire [22:0] vk_feat = atg_fmt_feat(c_vk, 1'b0, 1'b0);
+	wire vk_ok = vk_feat[21];	/* VERTEX_BUFFER */
 	wire vk_int = vk_ok && (cvt_inf[11:9] == ATG_FMT_UINT || cvt_inf[11:9] == ATG_FMT_SINT);
 	wire isint = c_vk != 8'd0 ? vk_int : isint_l;
 
@@ -1234,7 +1235,7 @@ module atg_vf_conv (
 	end
 
 	wire unused_ok = &{1'b0, st_wdata[23:20], st_wdata[15:8], s_off[8:5], cvt_inf[67:12],
-		cvt_inf[8:0], vk_feat[25:20], vk_feat[18:0], sc_idx_unused, sc_inst_unused, sc_ctrl_unused,
+		cvt_inf[8:0], vk_feat[22], vk_feat[20:0], sc_idx_unused, sc_inst_unused, sc_ctrl_unused,
 		s1_raw[63:16], s1_raw[127:80]};
 endmodule
 

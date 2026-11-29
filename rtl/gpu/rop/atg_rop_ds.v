@@ -87,6 +87,7 @@ module atg_rop_ds #(
 );
 	`include "atg_rop_unorm8.vh"
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;

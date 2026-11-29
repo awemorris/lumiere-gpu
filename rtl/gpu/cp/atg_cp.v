@@ -289,6 +289,14 @@ module atg_cp #(
 	output wire [31:0] boot_caps
 );
 	`include "ghci_regs.vh"
+	/*
+	 * DISP2 window base: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [16:0] GHCI_DISP2_BASE = 17'h00200;	/* DISP2 window in the host registers */
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam SLA_W = ADDR_W - LINE_SHIFT;
 	localparam SLB = LINE_BYTES * 8;

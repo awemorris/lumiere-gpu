@@ -33,7 +33,7 @@ function [12:0] tu_fcls;
 	input [20:0] tf_f;
 	input [3:0] tf_l;
 	reg [67:0] tf_i;
-	reg [25:0] tf_ft;
+	reg [22:0] tf_ft;	/* GHCI 1.0 Word 32 + id: [0] OPTIMAL_SAMPLED, [1] OPTIMAL_FILTER_LINEAR */
 	reg [7:0] tf_v;
 	reg [1:0] tf_lc;
 	reg [2:0] tf_p;
@@ -41,7 +41,7 @@ function [12:0] tu_fcls;
 	begin
 		tf_v = tf_f[7:0];
 		tf_i = atg_fmt_info(tf_v);
-		tf_ft = atg_fmt_feat(tf_v, 1'b1);
+		tf_ft = atg_fmt_feat(tf_v, 1'b1, 1'b1);
 		tf_lc = tf_l[3:2] != 2'd0 ? 2'd0 : tf_l[1:0];
 		tf_p = tf_i[5:1] == 5'd1 ? 3'd0 : tf_i[5:1] == 5'd2 ? 3'd1 : tf_i[5:1] == 5'd8 ? 3'd3 :
 			tf_i[5:1] == 5'd16 ? 3'd4 : 3'd2;
@@ -53,7 +53,7 @@ function [12:0] tu_fcls;
 		else
 			tu_fcls = {tf_i[14], tf_s || tf_i[11:9] == ATG_FMT_UINT || tf_i[11:9] == ATG_FMT_SINT,
 				tf_v == 8'd124, tf_v == 8'd44 || tf_v == 8'd126, tf_s, tf_i[12] && !tf_s,
-				tf_ft[12] && !tf_s,
+				tf_ft[1] && !tf_s,
 				tf_v == 8'd9 || tf_v == 8'd16 || tf_v == 8'd37 || tf_v == 8'd44 || tf_v == 8'd51,
 				2'b00, tf_p};
 	end

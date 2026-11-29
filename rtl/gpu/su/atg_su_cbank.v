@@ -106,6 +106,7 @@ module atg_su_cbank #(
 );
 `include "atg_su_uop.vh"
 `include "ghci_regs.vh"
+`include "atg1_regs.vh"
 
 	localparam DW = NPHYS * 32;
 	localparam LB = LINE_BYTES * 8;

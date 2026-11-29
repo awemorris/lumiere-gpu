@@ -68,6 +68,7 @@ module atg_cpu_fw (
 	output wire [7:0] fw_curr_state
 );
 `include "ghci_regs.vh"
+`include "atg1_regs.vh"
 
 	localparam [9:0] R_CTRL = GHCI_CPFW_CTRL[11:2];
 	localparam [9:0] R_STATUS = GHCI_CPFW_STATUS[11:2];

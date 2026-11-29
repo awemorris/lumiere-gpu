@@ -77,6 +77,7 @@ module atg_rx_clip #(
 	output wire busy
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam [31:0] ONE = 32'h3F800000;
 	localparam [31:0] EPS = 32'h37800000;	/* 2^-16 */
 	localparam [223:0] EMPTY = {96'd0, ONE, 96'd0};	/* (0, 0, 0, 1), weights 0 */

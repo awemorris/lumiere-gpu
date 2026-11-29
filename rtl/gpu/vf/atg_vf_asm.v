@@ -52,6 +52,7 @@ module atg_vf_asm (
 	output wire busy
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
 	(* keep = "true" *) wire rst_sync = !rst_n;

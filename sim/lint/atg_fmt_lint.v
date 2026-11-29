@@ -18,13 +18,17 @@
 module atg_fmt_lint (
 	input wire [7:0] fmt,
 	input wire etc,
+	input wire bc,
+	input wire blt,
 	output wire [67:0] info,
-	output wire [25:0] feat
+	output wire [22:0] feat,
+	output wire [22:0] feat_caps
 );
 	`include "atg_fmt_info.vh"
 
 	assign info = atg_fmt_info(fmt);
-	assign feat = atg_fmt_feat(fmt, etc);
+	assign feat = atg_fmt_feat(fmt, etc, bc);
+	assign feat_caps = atg_fmt_feat_caps(fmt, etc, bc, blt);
 endmodule
 
 `default_nettype wire

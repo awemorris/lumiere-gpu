@@ -65,6 +65,7 @@ module atg_cp_state #(
 	output wire replay_busy
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 `ifdef SYNTH_ASIC
 	/* 5nm ASIC: 4-bit nibble-banked SRAMs (ABITS+WIDTH = 10+4 = 14 <= 16) with 2-cycle read latency. */
 	reg [3:0] mem_a_n0 [0:767];

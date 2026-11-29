@@ -271,7 +271,7 @@ module atg_cp_caps #(
 	/* Format capability word function (OPTIMAL, LINEAR, BUFFER features) */
 	function [31:0] calc_fmt_word;
 		input [7:0] fv;
-		reg [25:0] f_feat;
+		reg [22:0] f_feat;	/* GHCI 1.0 Word 32 + id: [0] SAMPLED, [1] FILTER, [2] COLOR_ATT, [3] BLEND, [4] DS, [6] BLIT_SRC, [7] BLIT_DST, [21] BUFFER_VERTEX */
 		reg [67:0] f_info;
 		reg f_is_fp;
 		reg f_is_p2;
@@ -302,7 +302,7 @@ module atg_cp_caps #(
 			             (fv == 8'd3 || fv == 8'd4 || fv == 8'd8)) begin
 				calc_fmt_word = 32'd0;
 			end else begin
-				f_feat = atg_fmt_feat(fv, HAS_ETC != 0);
+				f_feat = atg_fmt_feat_caps(fv, HAS_ETC != 0, 1'b0, HAS_BLT != 0);
 				f_info = atg_fmt_info(fv);
 				f_is_fp = (f_info[11:9] == ATG_FMT_SFLOAT && !f_info[12]);
 				f_is_p2 = (f_info[11:9] == ATG_FMT_UINT || f_info[11:9] == ATG_FMT_SINT ||
@@ -310,27 +310,27 @@ module atg_cp_caps #(
 				f_is_fblend = (fv == 8'd43 || fv == 8'd50 || fv == 8'd57 || fv == 8'd64 ||
 				               fv == 8'd76 || fv == 8'd83 || fv == 8'd97);
 
-				f_base_filter_linear = f_feat[12] && (TU_BILINEAR != 0) && (!f_is_fp || (HAS_FFILT != 0));
-				f_base_color_att = f_feat[7] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
-				f_base_blend = f_feat[8] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
-				f_base_blit_dst = f_feat[11] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
+				f_base_filter_linear = f_feat[1] && (TU_BILINEAR != 0) && (!f_is_fp || (HAS_FFILT != 0));
+				f_base_color_att = f_feat[2] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
+				f_base_blend = f_feat[3] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
+				f_base_blit_dst = f_feat[7] && (!f_is_p2 || (HAS_ROP_PACK != 0)) && (!f_is_fblend || (HAS_FBLEND != 0));
 				f_base_depth_stencil =
-					(fv == 8'd124) ? (f_feat[9] && (HAS_D16 != 0)) :
-					(fv == 8'd125) ? (f_feat[9] && (HAS_D24S8 != 0)) :
-					(fv == 8'd129) ? (f_feat[9] && (HAS_D24S8 != 0) && (HAS_STENCIL != 0)) :
-					(fv == 8'd126) ? (f_feat[9] && (HAS_D32F != 0)) :
-					f_feat[9];
+					(fv == 8'd124) ? (f_feat[4] && (HAS_D16 != 0)) :
+					(fv == 8'd125) ? (f_feat[4] && (HAS_D24S8 != 0)) :
+					(fv == 8'd129) ? (f_feat[4] && (HAS_D24S8 != 0) && (HAS_STENCIL != 0)) :
+					(fv == 8'd126) ? (f_feat[4] && (HAS_D32F != 0)) :
+					f_feat[4];
 
 				f_eff_sample = f_feat[0] && (HAS_TU != 0);
 				f_eff_filter_linear = f_base_filter_linear && (HAS_TU != 0);
-				f_eff_blit_src = f_feat[10] && (HAS_TU != 0);
+				f_eff_blit_src = f_feat[6] && (HAS_TU != 0);
 
 				f_eff_color_att = f_base_color_att && (HAS_ROP != 0);
 				f_eff_blend = f_base_blend && (HAS_ROP != 0);
 				f_eff_depth_stencil = f_base_depth_stencil && (HAS_ROP != 0);
 				f_eff_blit_dst = f_base_blit_dst && (HAS_ROP != 0);
 
-				f_eff_vertex_buffer = f_feat[19] && (HAS_VF != 0);
+				f_eff_vertex_buffer = f_feat[21] && (HAS_VF != 0);
 
 				f_opt_flags = {
 					1'b0,

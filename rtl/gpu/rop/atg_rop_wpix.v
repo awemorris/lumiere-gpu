@@ -103,6 +103,7 @@ module atg_rop_wpix #(
 	output wire [31:0] o_xoff_j
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_rop_unorm8.vh"
 	`include "atg_fmt_info.vh"
 
@@ -1008,7 +1009,7 @@ module atg_rop_wpix #(
 		end
 
 		(* rom_style = "distributed", ram_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
-		(* rom_style = "distributed", ram_style = "distributed" *) wire [25:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0);
+		(* rom_style = "distributed", ram_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
 		wire [4:0] ps_k = inf_k[5:1];
 		/* ps_k is 1-hot power-of-2 (1,2,4,8,16); flat OR decode cuts psl_k depth to 1 cmos3 */
 		wire [2:0] psl_k = {ps_k[4], ps_k[3] | ps_k[2], ps_k[3] | ps_k[1]};
@@ -1054,7 +1055,7 @@ module atg_rop_wpix #(
 		wire [4:0] psl_oh_k = ps_k;
 		wire unused_segl_k = &{1'b0, segl_k};
 
-		wire drop_k = !feat_k[7] || ((r_wm_s0 & cmask_k) == 4'd0);
+		wire drop_k = !feat_k[2] || ((r_wm_s0 & cmask_k) == 4'd0);
 		wire read_k = (r_bl_s0[0] && (p_u8_k || p_f32_k)) || ((r_wm_s0 & cmask_k) != cmask_k);
 
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [7:0] r_vk;
@@ -2674,19 +2675,19 @@ module atg_rop_wpix #(
 		input integer unused_n;
 		integer pi, pk, pb;
 		reg [67:0] inf;
-		reg [25:0] ft;
+		reg [22:0] ft;
 		reg [5:0] w;
 		reg [31:0] m;
 		begin
 			ptab_p2 = {192*N_P2{1'b0}};
 			for (pi = 0; pi < N_P2; pi = pi + 1) begin
 				inf = atg_fmt_info(P2F[8 * pi +: 8]);
-				ft = atg_fmt_feat(P2F[8 * pi +: 8], 1'b0);
+				ft = atg_fmt_feat(P2F[8 * pi +: 8], 1'b0, 1'b0);
 				for (pk = 0; pk < 4; pk = pk + 1) begin
 					w = inf[23 + 13 * pk +: 6];
 					for (pb = 0; pb < 32; pb = pb + 1)
 						m[pb] = pb < w;
-					ptab_p2[48 * (4 * pi + pk) +: 48] = {6'd0, ft[7] && pk < inf[8:6], 2'd0, m,
+					ptab_p2[48 * (4 * pi + pk) +: 48] = {6'd0, ft[2] && pk < inf[8:6], 2'd0, m,
 						inf[16 + 13 * pk +: 7]};
 				end
 			end

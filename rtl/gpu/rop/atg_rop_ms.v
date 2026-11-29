@@ -77,6 +77,7 @@ module atg_rop_ms #(
 	output wire busy
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	localparam [31:0] ONE = 32'h3F800000;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;

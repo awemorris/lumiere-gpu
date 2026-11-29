@@ -46,6 +46,16 @@ module atg_cp_irq (
 	output wire irq
 );
 	`include "ghci_regs.vh"
+	/*
+	 * Legacy IRQ_SET register and SOFT interrupt bit: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
+	 * restore).  Module-local copies with the previous values keep the
+	 * current behavior until the follow-up GHCI 1.0 alignment steps.
+	 */
+	/* verilator lint_off UNUSEDPARAM */
+	localparam [16:0] GHCI_REG_IRQ_SET = 17'h00040;
+	localparam [9:0] HCR_IDX_IRQ_SET = GHCI_REG_IRQ_SET[11:2];	/* 16 (0x040) */
+	localparam GHCI_IRQ_SOFT = 5;
+	/* verilator lint_on UNUSEDPARAM */
 
 	localparam [9:0] I_STATUS = HCR_IDX_IRQ_STATUS;
 	localparam [9:0] I_ENABLE = HCR_IDX_IRQ_ENABLE;

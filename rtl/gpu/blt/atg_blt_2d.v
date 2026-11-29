@@ -65,6 +65,7 @@ module atg_blt_2d #(
 	input wire rsp_error
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LINE_BITS = LINE_BYTES * 8;
 	localparam US = LINE_SHIFT;		/* log2 of the bytes of a line */
