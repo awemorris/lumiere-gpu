@@ -432,6 +432,9 @@ def assemble_one(mn, args, pc, labels):
     sat = False
     if mn.endswith(".sat"):
         sat, mn = True, mn[:-4]
+    tex_idx_reg = False
+    if mn.endswith(".idx"):
+        tex_idx_reg, mn = True, mn[:-4]
     atom = None
     shared = mn.startswith("atoms.")
     if mn.startswith("atom.") or shared:
@@ -446,13 +449,15 @@ def assemble_one(mn, args, pc, labels):
     mods = 0
     imm = 0
     sub = e.get("subv", 0)
+    tex_idx = 0
     samp = None
     toff = 0
     if e["unit"] == U_TEX and e["fmt"] == "R" and args:
         for i, a in enumerate(args):
             a_s = a.strip()
             if a_s.startswith("samp(") and a_s.endswith(")"):
-                samp = num(a_s[5:-1])
+                s_arg = a_s[5:-1].strip()
+                samp = reg_num(s_arg) if tex_idx_reg else num(s_arg)
                 args.pop(i)
                 break
     if e["unit"] == U_TEX and e["fmt"] == "R" and args and args[-1].strip().startswith("off("):
@@ -496,9 +501,14 @@ def assemble_one(mn, args, pc, labels):
         elif o == "l":
             imm = (labels[a] - pc) if a in labels else num(a)
         elif o == "t":
-            sub = num(a)
+            tex_idx = reg_num(a) if tex_idx_reg else num(a)
+            if tex_idx_reg and not 0 <= tex_idx <= 62:
+                raise ValueError("%s: .idx register must be r0..r62" % mn)
+            if not tex_idx_reg and not 0 <= tex_idx <= 63:
+                raise ValueError("%s: texture index %d out of range 0..63" % (mn, tex_idx))
+            sub = (tex_idx & 15) | (16 if tex_idx_reg else 0)
             if samp is None:
-                samp = sub & 15
+                samp = 0 if (e["fmt"] == "I" or e["f3"] == 2) else tex_idx
     if mn == "atom":
         if atom not in ATOMS:
             raise ValueError("unknown atomic operation %r" % atom)
@@ -534,11 +544,16 @@ def assemble_one(mn, args, pc, labels):
             w0 = (imm & 0xFFFFF) << 12 | (rd & 31) << 7 | e["opc"]
             w1 = rd >> 5
         return w0 | w1 << 32
-    tex_r = e["unit"] == U_TEX and e["fmt"] == "R"
-    samp_bits = (samp & 15) if (samp is not None) else 0
-    s6 = (samp_bits << 6) if tex_r else ((rs3 >> 5) << 6 | mods << 8)
-    w1 = (rd >> 5) | (rs1 >> 5) << 2 | (rs2 >> 5) << 4 | s6 | \
-        int(sat) << 14 | hsel << 15 | (sub & 31) << 17 | toff
+    if e["unit"] == U_TEX:
+        samp_bits = (samp & 63) if (samp is not None and e["fmt"] == "R" and e["f3"] != 2) else 0
+        tex_hi = (tex_idx >> 4) & 3
+        w1 = (rd >> 5) | (rs1 >> 5) << 2 | (rs2 >> 5) << 4 | \
+            (samp_bits & 15) << 6 | ((samp_bits >> 4) & 1) << 16 | ((samp_bits >> 5) & 1) << 30 | \
+            tex_hi << 14 | (sub & 31) << 17 | toff
+    else:
+        s6 = (rs3 >> 5) << 6 | mods << 8
+        w1 = (rd >> 5) | (rs1 >> 5) << 2 | (rs2 >> 5) << 4 | s6 | \
+            int(sat) << 14 | hsel << 15 | (sub & 31) << 17 | toff
     if fmt == "R":
         r2 = e["rs2"] if "rs2" in e else rs2
         f7 = e["f7"] or 0

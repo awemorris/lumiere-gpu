@@ -52,8 +52,8 @@ fw_cmd_bind_pipeline_pso(
 	fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
 	fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
 
-	/* Dispatch rasterizer & cull state */
-	fw_emit_set(GHCI_S_CULL, (pso.raster_state & 3u) | (((pso.raster_state >> 2) & 1u) << 2));
+	/* Dispatch rasterizer & cull state (raster_state[2]: 0=CCW, 1=CW -> GHCI_S_CULL[2]: 1=CCW) */
+	fw_emit_set(GHCI_S_CULL, (pso.raster_state & 3u) | ((((pso.raster_state >> 2) & 1u) ^ 1u) << 2));
 	fw_emit_set(GHCI_S_RAST_MODE, (pso.flags & 7u) | (((pso.raster_state >> 3) & 3u) << 4));
 	fw_emit_set(GHCI_S_LINE_WIDTH, (pso.raster_state >> 6) & 0xFFu);
 
@@ -61,8 +61,18 @@ fw_cmd_bind_pipeline_pso(
 	fw_emit_set(GHCI_S_DEPTH, (pso.depth_stencil_state & 3u) | (((pso.depth_stencil_state >> 2) & 7u) << 2));
 	fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
 
-	/* Dispatch blend state */
-	fw_emit_set(GHCI_S_BLEND, pso.blend_state & 0x07FFFFFFu);
+	/* Dispatch blend state (pack 5-bit PSO blend factors into 4-bit GHCI_S_BLEND fields) */
+	{
+		uint32_t bs = pso.blend_state;
+		uint32_t s_blend = (bs & 1u) |
+			(((bs >> 1) & 0xFu) << 1) |
+			(((bs >> 6) & 0xFu) << 5) |
+			(((bs >> 11) & 0x7u) << 9) |
+			(((bs >> 14) & 0xFu) << 12) |
+			(((bs >> 19) & 0xFu) << 16) |
+			(((bs >> 24) & 0x7u) << 20);
+		fw_emit_set(GHCI_S_BLEND, (bs & 1u) ? s_blend : 0u);
+	}
 	fw_emit_set(GHCI_S_WRITE_MASK, (pso.blend_state >> 27) & 0x0Fu);
 	fw_emit_set(GHCI_S_LOGIC_OP, ((pso.flags >> 5) & 1u) | (((pso.flags >> 6) & 0xFu) << 1));
 
