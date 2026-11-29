@@ -45,8 +45,10 @@ module atg_mc_aper #(
 			if (AW <= 27) begin
 				xv = 27'd0;
 				yv = 27'd0;
+/* verilator lint_off SELRANGE */
 				xv[AW-1:0] = x;
 				yv[AW-1:0] = y;
+/* verilator lint_on SELRANGE */
 				for (j = 0; j < 9; j = j + 1) begin
 					e0 = ~(xv[3*j+0] ^ yv[3*j+0]);
 					e1 = ~(xv[3*j+1] ^ yv[3*j+1]);

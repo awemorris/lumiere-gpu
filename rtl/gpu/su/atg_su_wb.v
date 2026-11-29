@@ -996,7 +996,7 @@ module atg_su_wb #(
 		genvar glqwe;
 		for (glqwe = 0; glqwe < DW / 8; glqwe = glqwe + 1) begin : g_lq1_dwe
 			wire lq1_td = (glqwe < 11) ? lq1_take_d0 : (glqwe < 22) ? lq1_take_d1 : lq1_take_d2;
-			assign lq1_d_we[glqwe] = lq1_td && ((glqwe < 16) ? en_post_wb0[glqwe] : en_post_wb1[glqwe - 16]);
+			assign lq1_d_we[glqwe] = lq1_td && ((glqwe < 16) ? en_post_wb0[glqwe % 16] : en_post_wb1[glqwe % 16]);
 		end
 
 		wire sv_arb_lq_b = sv_arb_lq && en_post_wb11[11];
@@ -1034,11 +1034,11 @@ module atg_su_wb #(
 				{s_valid_rep[5*8+LQ_SL], s_valid_rep[4*8+LQ_SL], s_valid_rep[3*8+LQ_SL],
 				 s_valid_rep[2*8+LQ_SL], s_valid_rep[1*8+LQ_SL], s_valid_rep[0*8+LQ_SL]} :
 				s_valid_sel) & {NS{en_lqd_b}};
-			wire en_sel_w    = (glqd < 16) ? en_post_wb5[glqd]  : en_post_wb6[glqd - 16];
-			wire en_sel_w_hi = (glqd < 16) ? en_post_wb19[glqd] : en_post_wb20[glqd - 16];
-			wire en_sel_r    = (glqd < 16) ? en_post_wb13[glqd] : en_post_wb14[glqd - 16];
-			wire en_sel_r_hi = (glqd < 16) ? en_post_wb21[glqd] : en_post_wb22[glqd - 16];
-			wire en_sel_ld = (glqd < 16) ? en_post_wb15[glqd] : en_post_wb16[glqd - 16];
+			wire en_sel_w    = (glqd < 16) ? en_post_wb5[glqd % 16]  : en_post_wb6[glqd % 16];
+			wire en_sel_w_hi = (glqd < 16) ? en_post_wb19[glqd % 16] : en_post_wb20[glqd % 16];
+			wire en_sel_r    = (glqd < 16) ? en_post_wb13[glqd % 16] : en_post_wb14[glqd % 16];
+			wire en_sel_r_hi = (glqd < 16) ? en_post_wb21[glqd % 16] : en_post_wb22[glqd % 16];
+			wire en_sel_ld = (glqd < 16) ? en_post_wb15[glqd % 16] : en_post_wb16[glqd % 16];
 			wire [NS-1:0] sv_lqd_w_lo = sv_lqd & {NS{en_sel_w}};
 			wire [NS-1:0] sv_lqd_w_hi = sv_lqd & {NS{en_sel_w_hi}};
 			wire [NS-1:0] sv_lqd_r_lo = sv_lqd & {NS{en_sel_r}};
@@ -1058,7 +1058,7 @@ module atg_su_wb #(
 			wire [NL-1:0] lk_one_h;
 			genvar ghb;
 			for (ghb = 0; ghb < NL; ghb = ghb + 1) begin : g_lk1h_h_bit
-				assign lk_one_h[ghb] = lk_one_grp[glqd / 8][ghb] && ((glqd < 16) ? en_post_wb0[glqd] : en_post_wb1[glqd - 16]);
+				assign lk_one_h[ghb] = lk_one_grp[glqd / 8][ghb] && ((glqd < 16) ? en_post_wb0[glqd % 16] : en_post_wb1[glqd % 16]);
 			end
 
 			reg [7:0] d_h;

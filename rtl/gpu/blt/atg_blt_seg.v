@@ -824,6 +824,8 @@ module atg_blt_seg #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
+	localparam NUM_BE_GRP = LINE_BYTES / 8;
+	integer u;
 	wire pe_c0, pe_c10, pe_c11, pe_c20, pe_c21;
 	wire [1:0] pe_m0, pe_m1;
 	wire [US-4:0] pe_hi0, pe_hi1;

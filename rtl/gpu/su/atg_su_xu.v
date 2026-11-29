@@ -3370,6 +3370,7 @@ module atg_su_xu #(
 	assign idle_mine_warp_grp = idle_mine_ctl_b && en_post_xu22[12];
 `endif
 	wire [2:0] x_op_0, x_op_1;
+	wire [2:0] x_op_1b, x_op_1c, x_op_1d;
 `ifdef SYNTH_KINTEX7
 	genvar gxop;
 	generate
@@ -3378,6 +3379,9 @@ module atg_su_xu #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xop1 (.I0(x_uop[ATG_UOP_OP + gxop]), .O(x_op_1[gxop]));
 		end
 	endgenerate
+	assign x_op_1b = x_op_1;
+	assign x_op_1c = x_op_1;
+	assign x_op_1d = x_op_1;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	genvar gxop;
 	generate
@@ -3386,8 +3390,10 @@ module atg_su_xu #(
 			assign x_op_1[gxop] = x_uop[ATG_UOP_OP + gxop];
 		end
 	endgenerate
+	assign x_op_1b = x_op_1;
+	assign x_op_1c = x_op_1;
+	assign x_op_1d = x_op_1;
 `else
-	wire [2:0] x_op_1b, x_op_1c, x_op_1d;
 	genvar gxop;
 	generate
 		for (gxop = 0; gxop < 3; gxop = gxop + 1) begin : g_xopb
@@ -4249,7 +4255,9 @@ module atg_su_xu_sh #(
 `ifdef SYNTH_KINTEX7
 	localparam integer NGRP = (W + 7) / 8;
 	wire fill_raw = ((DIR == 1) ? arith : (!left && arith)) ? a[W-1] : 1'b0;
+	/* verilator lint_off UNOPTFLAT */
 	wire [W-1:0] stg [0:SW];
+	/* verilator lint_on UNOPTFLAT */
 	assign stg[0] = a;
 	genvar k, g, b;
 	generate
@@ -4317,7 +4325,9 @@ module atg_su_xu_sh #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam integer NGRP = (W + 7) / 8;
 	wire fill_raw = ((DIR == 1) ? arith : (!left && arith)) ? a[W-1] : 1'b0;
+	/* verilator lint_off UNOPTFLAT */
 	wire [W-1:0] stg [0:SW];
+	/* verilator lint_on UNOPTFLAT */
 	assign stg[0] = a;
 	genvar k, g, b;
 	generate

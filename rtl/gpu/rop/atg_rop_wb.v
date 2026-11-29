@@ -748,8 +748,6 @@ module atg_rop_wb #(
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_bdst_slot
 		wire [63:0] q64 = (gc >= 2) ? r_q64_1 : r_q64_0;
 		wire [1:0] xsh_slo  = cached_xsh_rep[8 + gc];
-		wire [1:0] xsh_slo2 = cached_xsh_slo2[gc];
-		wire [1:0] xsh_slo3 = cached_xsh_slo3[gc];
 		wire [1:0] xsh_shi  = cached_xsh_rep[12 + gc];
 `ifdef SYNTH_KINTEX7
 		wire str_lo = pipe_v0_bdst[2 * gc + 0];
@@ -812,6 +810,8 @@ module atg_rop_wb #(
 `else
 		wire str_lo0 = pipe_v0_bdst_a[4 * gc + 0];
 		wire str_lo1 = pipe_v0_bdst_a[4 * gc + 1];
+		wire [1:0] xsh_slo2 = cached_xsh_slo2[gc];
+		wire [1:0] xsh_slo3 = cached_xsh_slo3[gc];
 		wire str_hi0 = pipe_v0_bdst_a[4 * gc + 2];
 		wire str_hi1 = pipe_v0_bdst_a[4 * gc + 3];
 		wire x1_hi  = r_str_x21_hi[gc][1];

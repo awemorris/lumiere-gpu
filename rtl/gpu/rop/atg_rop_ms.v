@@ -1101,6 +1101,18 @@ module atg_rop_ms #(
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_zz_1  (.I0(zcl_zero_raw), .O(zcl_zero_buf[1]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fg1_0 (.I0(fa_gt_one),    .O(fa_gt1_buf[0]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fg1_1 (.I0(fa_gt_one),    .O(fa_gt1_buf[1]));
+			wire [31:0] zcl = {
+				!dc1_buf[1] ? (zcl_zero_buf[1] ? 16'd0 : (fa_gt1_buf[1] ? ONE[31:16] : fa_r[31:16])) : fa_r[31:16],
+				!dc1_buf[0] ? (zcl_zero_buf[0] ? 16'd0 : (fa_gt1_buf[0] ? ONE[15:0]  : fa_r[15:0]))  : fa_r[15:0]
+			};
+			(* keep = "true" *) wire zexp_sel_a = zexp[co_hi_a];
+			(* keep = "true" *) wire zexp_sel_b = zexp[co_hi_b];
+			(* keep = "true" *) wire [15:0] z_sel_a = z[{co_hi_a, 1'b0, 4'b0000} +: 16];
+			(* keep = "true" *) wire [15:0] z_sel_b = z[{co_hi_b, 1'b1, 4'b0000} +: 16];
+			wire [31:0] zs4 = {
+				zexp_sel_b ? z_sel_b : zcl[31:16],
+				zexp_sel_a ? z_sel_a : zcl[15:0]
+			};
 `elsif SYNTH_KINTEX_ULTRASCALE
 			wire [1:0] dc1_buf, zcl_zero_buf, fa_gt1_buf;
 			assign dc1_buf[0] = dc[1];
@@ -1109,6 +1121,18 @@ module atg_rop_ms #(
 			assign zcl_zero_buf[1] = zcl_zero_raw;
 			assign fa_gt1_buf[0] = fa_gt_one;
 			assign fa_gt1_buf[1] = fa_gt_one;
+			wire [31:0] zcl = {
+				!dc1_buf[1] ? (zcl_zero_buf[1] ? 16'd0 : (fa_gt1_buf[1] ? ONE[31:16] : fa_r[31:16])) : fa_r[31:16],
+				!dc1_buf[0] ? (zcl_zero_buf[0] ? 16'd0 : (fa_gt1_buf[0] ? ONE[15:0]  : fa_r[15:0]))  : fa_r[15:0]
+			};
+			(* keep = "true" *) wire zexp_sel_a = zexp[co_hi_a];
+			(* keep = "true" *) wire zexp_sel_b = zexp[co_hi_b];
+			(* keep = "true" *) wire [15:0] z_sel_a = z[{co_hi_a, 1'b0, 4'b0000} +: 16];
+			(* keep = "true" *) wire [15:0] z_sel_b = z[{co_hi_b, 1'b1, 4'b0000} +: 16];
+			wire [31:0] zs4 = {
+				zexp_sel_b ? z_sel_b : zcl[31:16],
+				zexp_sel_a ? z_sel_a : zcl[15:0]
+			};
 `else
 			wire [2:0] fa_mnz_g;
 			assign fa_mnz_g[0] = (fa_r[7:0]   != 8'd0);
@@ -1426,6 +1450,8 @@ module atg_rop_ms #(
 				r_co_final_rep[3] <= co_pipe2_rep[3];
 			end
 
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			for (g_ms = 0; g_ms < 4; g_ms = g_ms + 1) begin : g_dp_c_grp
 				wire [3:0] rco_g_p1;
 				wire [4:0] cn_g_p1;
@@ -1463,6 +1489,8 @@ module atg_rop_ms #(
 					end
 				end
 			end
+`endif
+`endif
 
 			integer ml;
 			always @(posedge clk or negedge rst_n) begin
@@ -1478,7 +1506,13 @@ module atg_rop_ms #(
 					r_zs_en_final <= 1'b0;
 					r_zs_en_final_rep <= 64'd0;
 				end else begin
+`ifdef SYNTH_KINTEX7
+					zs_pipe_en <= (st == S_Z) && (c >= 5'd4 && c < 5'd20);
+`elsif SYNTH_KINTEX_ULTRASCALE
+					zs_pipe_en <= (st == S_Z) && (c >= 5'd4 && c < 5'd20);
+`else
 					zs_pipe_en <= is_z_g[0] && (c >= 5'd4 && c < 5'd20);
+`endif
 					zs_pipe1b_en <= zs_pipe_en;
 					zs_pipe2_en <= zs_pipe1b_en;
 					zs_pipe2_en_rep <= {4{zs_pipe1b_en}};
@@ -1486,6 +1520,43 @@ module atg_rop_ms #(
 					for (ml = 0; ml < 64; ml = ml + 1)
 						r_zs_en_final_rep[ml] <= zs_pipe2_en_rep[ml / 16];
 
+`ifdef SYNTH_KINTEX7
+					if (st == S_PREP) begin
+						c <= 5'd0;
+						r_co <= 4'd12;
+					end else if (st == S_Z) begin
+						c <= c_next;
+						r_co <= r_co_p1;
+					end
+
+					if (st == S_PREP) begin
+						c_next <= 5'd1;
+						fa_sz_ival_r <= (!(sm == 16'd0) && (ENABLE_MSAA != 0 && ms4_rep[0])) || zf_prep;
+					end else if (st == S_Z) begin
+						c_next <= c1_inc;
+						fa_sz_ival_r <= (c_next < 5'd16) || zf_prep;
+					end else begin
+						fa_sz_ival_r <= zf_prep;
+					end
+`elsif SYNTH_KINTEX_ULTRASCALE
+					if (st == S_PREP) begin
+						c <= 5'd0;
+						r_co <= 4'd12;
+					end else if (st == S_Z) begin
+						c <= c_next;
+						r_co <= r_co_p1;
+					end
+
+					if (st == S_PREP) begin
+						c_next <= 5'd1;
+						fa_sz_ival_r <= (!(sm == 16'd0) && (ENABLE_MSAA != 0 && ms4_rep[0])) || zf_prep;
+					end else if (st == S_Z) begin
+						c_next <= c1_inc;
+						fa_sz_ival_r <= (c_next < 5'd16) || zf_prep;
+					end else begin
+						fa_sz_ival_r <= zf_prep;
+					end
+`else
 					if (dp_prep_g[10]) begin
 						c <= 5'd0;
 						r_co <= 4'd12;
@@ -1503,13 +1574,19 @@ module atg_rop_ms #(
 					end else begin
 						fa_sz_ival_r <= zf_prep;
 					end
+`endif
 				end
 			end
 
 			wire ms_unused_ok = &{1'b0, co_pipe2_rep[0], co_pipe2_rep[1], co_pipe2_rep[2], co_pipe2_rep[3],
 				r_co_p1_co_unused, c1_co_unused, zs_pipe2_ulo, zs_pipe2_uhi, r_zs_final, r_co_final, r_zs_en_final,
-				r_d1_ulo, r_d1_uhi, c1[4], zcl_clamp_lo_w, zf_go,
+				r_d1_ulo, r_d1_uhi, c1[4], zf_go,
 				fa_m_nz, fa_mant_nz, fa_is_nan, fa_gt_one, zcl_zero_raw, co_hi_a, co_hi_b, c1_hi_a, c1_hi_b, c1_lo_a, c1_lo_b};
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+			wire ms_unused_asic_ok = &{1'b0, zcl_clamp_lo_w};
+`endif
+`endif
 		end else begin : g_no_ms_dp
 			reg [31:0] fa_in_a;
 			reg [31:0] fa_in_b;

@@ -427,7 +427,11 @@ module am_axi_split #(
 			er_v <= 1'b0;
 			er_id <= {ID_W{1'b0}};
 			er_left <= 8'd0;
+`ifdef SYNTH_ASIC
 		end else if (ar_go_err_l) begin
+`else
+		end else if (ar_go && ar_t == T_ERR) begin
+`endif
 			er_v <= 1'b1;
 			er_id <= arp_id;
 			er_left <= arp_len;
@@ -472,10 +476,10 @@ module am_axi_split #(
 				er_left_e[7:4] <= er_left_n[7:4];
 		end
 	end
-	wire [2:0] r_pick_oh;
-	assign r_pick_oh[0] = (r_prev_oh[2] && r_v[0]) || (r_prev_oh[1] && !r_v[2] && r_v[0]) || (r_prev_oh[0] && !r_v[1] && !r_v[2]);
-	assign r_pick_oh[1] = (r_prev_oh[0] && r_v[1]) || (r_prev_oh[2] && !r_v[0] && r_v[1]) || (r_prev_oh[1] && !r_v[2] && !r_v[0]);
-	assign r_pick_oh[2] = !(r_pick_oh[0] || r_pick_oh[1]);
+	wire r_pick_oh0 = (r_prev_oh[2] && r_v[0]) || (r_prev_oh[1] && !r_v[2] && r_v[0]) || (r_prev_oh[0] && !r_v[1] && !r_v[2]);
+	wire r_pick_oh1 = (r_prev_oh[0] && r_v[1]) || (r_prev_oh[2] && !r_v[0] && r_v[1]) || (r_prev_oh[1] && !r_v[2] && !r_v[0]);
+	wire r_pick_oh2 = !(r_pick_oh0 || r_pick_oh1);
+	wire [2:0] r_pick_oh = {r_pick_oh2, r_pick_oh1, r_pick_oh0};
 	wire [2:0] r_sel_oh = r_hold_r ? {r_hsel_r[1], !r_hsel_r[1] && r_hsel_r[0], !r_hsel_r[1] && !r_hsel_r[0]} : r_pick_oh;
 
 	assign s_rvalid = r_hold_r ? r_v[r_hsel_r] : (|r_v);

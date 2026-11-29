@@ -442,7 +442,11 @@ module atg_rx_coarse (
 
 	/* Any edge where E_max is further outside than lowm reach means all sample points are outside */
 	wire [2:0] edge_outside;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire [2:0] edge_outside_b;
+`endif
+`endif
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_edge_out
 		wire [47:0] eo_or = r_emax[ge] | lm[ge];
@@ -458,11 +462,19 @@ module atg_rx_coarse (
 		wire eo_27 = &eo_and9[2:0];
 		wire eo_21 = eo_and9[4] & eo_and9[3] & eo_and3[15];
 		assign edge_outside[ge]   = r_emax[ge][47]   && !(eo_27 && eo_21);
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 		assign edge_outside_b[ge] = r_emax_eo_47[ge] && !(eo_27 && eo_21);
+`endif
+`endif
 	end
 	endgenerate
 	wire tile_outside   = |edge_outside;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire tile_outside_b = |edge_outside_b;
+`endif
+`endif
 
 	/* All edges where E_min > lowm means all sample points in tile are unconditionally inside */
 	wire [2:0] inside_bo;
@@ -533,25 +545,6 @@ module atg_rx_coarse (
 `endif
 
 	wire row_end_lt, last_tile_lt, tx_lt_bx0, tx_gt_bx1, ty_lt_by0, ty_gt_by1;
-`ifdef SYNTH_KINTEX7
-	wire [15:0] cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5;
-	am_sub #(.W(16)) u_re_cmp  (.a(r_tx_next), .b(bx1),       .bi(1'b0), .d(cmp_d0), .bo(row_end_lt));
-	am_sub #(.W(16)) u_lt_cmp  (.a(r_ty_next), .b(by1),       .bi(1'b0), .d(cmp_d1), .bo(last_tile_lt));
-	am_sub #(.W(16)) u_tbx0    (.a(tile_x),    .b(bx0),       .bi(1'b0), .d(cmp_d2), .bo(tx_lt_bx0));
-	am_sub #(.W(16)) u_tbx1    (.a(bx1),       .b(r_tx_next), .bi(1'b0), .d(cmp_d3), .bo(tx_gt_bx1));
-	am_sub #(.W(16)) u_tby0    (.a(tile_y),    .b(by0),       .bi(1'b0), .d(cmp_d4), .bo(ty_lt_by0));
-	am_sub #(.W(16)) u_tby1    (.a(by1),       .b(r_ty_next), .bi(1'b0), .d(cmp_d5), .bo(ty_gt_by1));
-	wire unused_cmp_d = &{1'b0, cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5};
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire [15:0] cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5;
-	am_sub #(.W(16)) u_re_cmp  (.a(r_tx_next), .b(bx1),       .bi(1'b0), .d(cmp_d0), .bo(row_end_lt));
-	am_sub #(.W(16)) u_lt_cmp  (.a(r_ty_next), .b(by1),       .bi(1'b0), .d(cmp_d1), .bo(last_tile_lt));
-	am_sub #(.W(16)) u_tbx0    (.a(tile_x),    .b(bx0),       .bi(1'b0), .d(cmp_d2), .bo(tx_lt_bx0));
-	am_sub #(.W(16)) u_tbx1    (.a(bx1),       .b(r_tx_next), .bi(1'b0), .d(cmp_d3), .bo(tx_gt_bx1));
-	am_sub #(.W(16)) u_tby0    (.a(tile_y),    .b(by0),       .bi(1'b0), .d(cmp_d4), .bo(ty_lt_by0));
-	am_sub #(.W(16)) u_tby1    (.a(by1),       .b(r_ty_next), .bi(1'b0), .d(cmp_d5), .bo(ty_gt_by1));
-	wire unused_cmp_d = &{1'b0, cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5};
-`else
 	function automatic lt16_u;
 		input [15:0] a, b;
 		reg [7:0] lt2, eq2;
@@ -574,6 +567,25 @@ module atg_rx_coarse (
 			lt16_u = lt8[1] | (eq8[1] & lt8[0]);
 		end
 	endfunction
+`ifdef SYNTH_KINTEX7
+	wire [15:0] cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5;
+	am_sub #(.W(16)) u_re_cmp  (.a(r_tx_next), .b(bx1),       .bi(1'b0), .d(cmp_d0), .bo(row_end_lt));
+	am_sub #(.W(16)) u_lt_cmp  (.a(r_ty_next), .b(by1),       .bi(1'b0), .d(cmp_d1), .bo(last_tile_lt));
+	am_sub #(.W(16)) u_tbx0    (.a(tile_x),    .b(bx0),       .bi(1'b0), .d(cmp_d2), .bo(tx_lt_bx0));
+	am_sub #(.W(16)) u_tbx1    (.a(bx1),       .b(r_tx_next), .bi(1'b0), .d(cmp_d3), .bo(tx_gt_bx1));
+	am_sub #(.W(16)) u_tby0    (.a(tile_y),    .b(by0),       .bi(1'b0), .d(cmp_d4), .bo(ty_lt_by0));
+	am_sub #(.W(16)) u_tby1    (.a(by1),       .b(r_ty_next), .bi(1'b0), .d(cmp_d5), .bo(ty_gt_by1));
+	wire unused_cmp_d = &{1'b0, cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5};
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire [15:0] cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5;
+	am_sub #(.W(16)) u_re_cmp  (.a(r_tx_next), .b(bx1),       .bi(1'b0), .d(cmp_d0), .bo(row_end_lt));
+	am_sub #(.W(16)) u_lt_cmp  (.a(r_ty_next), .b(by1),       .bi(1'b0), .d(cmp_d1), .bo(last_tile_lt));
+	am_sub #(.W(16)) u_tbx0    (.a(tile_x),    .b(bx0),       .bi(1'b0), .d(cmp_d2), .bo(tx_lt_bx0));
+	am_sub #(.W(16)) u_tbx1    (.a(bx1),       .b(r_tx_next), .bi(1'b0), .d(cmp_d3), .bo(tx_gt_bx1));
+	am_sub #(.W(16)) u_tby0    (.a(tile_y),    .b(by0),       .bi(1'b0), .d(cmp_d4), .bo(ty_lt_by0));
+	am_sub #(.W(16)) u_tby1    (.a(by1),       .b(r_ty_next), .bi(1'b0), .d(cmp_d5), .bo(ty_gt_by1));
+	wire unused_cmp_d = &{1'b0, cmp_d0, cmp_d1, cmp_d2, cmp_d3, cmp_d4, cmp_d5};
+`else
 	assign row_end_lt   = lt16_u(r_tx_next, bx1);
 	assign last_tile_lt = lt16_u(r_ty_next, by1);
 	assign tx_lt_bx0    = lt16_u(tile_x,    bx0);
@@ -583,8 +595,12 @@ module atg_rx_coarse (
 	wire unused_cmp_d = 1'b0;
 `endif
 	wire row_end = !row_end_lt;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire last_tile_a = row_end_re[0] && !last_tile_lt;
 	wire last_tile_b = row_end_re[1] && !lt16_u(r_ty_next, by1);
+`endif
+`endif
 	wire last_tile   = row_end && !last_tile_lt;
 
 	/* Check if tile is fully within bounding box (no scissor/bbox clipping of corners) */

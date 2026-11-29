@@ -45,6 +45,9 @@ module atg_su_scrub #(
 	wire start_alo = start && en_post_sc[2];
 	wire start_ahi = start && en_post_sc[3];
 	localparam integer A_LO = (AW > 4) ? (AW / 2) : AW;
+	/* The high half's slice, kept in range when there is no high half. */
+	localparam integer A_HI_LSB = (AW > A_LO) ? A_LO : 0;
+	localparam integer A_HI_W = (AW > A_LO) ? (AW - A_LO) : 1;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			on <= 1'b0;
@@ -69,9 +72,9 @@ module atg_su_scrub #(
 				a[A_LO-1:0] <= a_next[A_LO-1:0];
 			if (AW > A_LO) begin
 				if (start_ahi)
-					a[AW-1:A_LO] <= {(AW-A_LO){1'b0}};
+					a[A_HI_LSB +: A_HI_W] <= {A_HI_W{1'b0}};
 				else if (on_int && !a_last_r)
-					a[AW-1:A_LO] <= a_next[AW-1:A_LO];
+					a[A_HI_LSB +: A_HI_W] <= a_next[A_HI_LSB +: A_HI_W];
 			end
 		end
 	end

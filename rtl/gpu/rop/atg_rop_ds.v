@@ -2630,11 +2630,16 @@ module atg_rop_ds #(
 		sub30_bo_unused, sub126_bo_unused, test_zl_p[31:28],
 		u24_p_bo, u16_p_bo, u24_r_co, u16_r_co, u24_sh[22:0], u16_sh[22:0],
 		zun_mn[71], zun_mn[46:0], zun_carry_unused, sinc_co_unused, sdec_bo_unused,
-		zkey_co_unused, skey_co_unused, addr[LINE_SHIFT-1:0], r_row_nz_rep[0], r_mask_sb, test_pass, wait_rsp_rep[7:5], r_rep[3:0],
+		zkey_co_unused, skey_co_unused, addr[LINE_SHIFT-1:0], r_row_nz_rep[0], r_mask_sb, test_pass, r_rep[3:0],
 		dbgf_ch3_lo[31:16], dbgf_ch3_hi[15:0], dbgf_ch2_lo[31:16], dbgf_ch2_hi[15:0],
 		dbgf_ch1_lo[31:16], dbgf_ch1_hi[15:0], dbgf_ch0_lo[31:16], dbgf_ch0_hi[15:0],
 		test_bo_rep[0][0], test_bo_rep[1][0], test_bo_rep[2][0], test_bo_rep[3][0],
 		test_bo_rep[4][0], test_bo_rep[5][0], test_bo_rep[6][0], test_bo_rep[7][0], sops[15:9]};
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire unused_ok_asic = &{1'b0, wait_rsp_rep[7:5]};
+`endif
+`endif
 endmodule
 
 /* Pure-LUT 33-bit signed lt/eq comparator (0 CARRY4s, lt <= 4 LUTs, eq <= 3 LUTs) */

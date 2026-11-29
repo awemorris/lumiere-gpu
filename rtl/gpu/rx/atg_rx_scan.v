@@ -626,12 +626,12 @@ module atg_rx_scan #(
 	wire s_e2_b_scan = s_e2_b_scan_ext;
 
 `ifdef SYNTH_KINTEX7
-	wire [2:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
+	wire [3:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
 	wire s_e0_a_coarse_reg, s_e0_b_coarse_reg, s_e1_a_coarse_reg, s_e1_b_coarse_reg, s_e2_a_coarse_reg, s_e2_b_coarse_reg;
 	wire s_e0_a_scan_ext, s_e0_b_scan_ext, s_e1_a_scan_ext, s_e1_b_scan_ext, s_e2_a_scan_ext, s_e2_b_scan_ext;
 	genvar g_seb;
 	generate
-	for (g_seb = 0; g_seb < 3; g_seb = g_seb + 1) begin : g_se_ce
+	for (g_seb = 0; g_seb < 4; g_seb = g_seb + 1) begin : g_se_ce
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_se0a (.I0(sp_tri[23]),  .O(se0a_ce_l[g_seb]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_se0b (.I0(sp_tri[47]),  .O(se0b_ce_l[g_seb]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_se1a (.I0(sp_tri[119]), .O(se1a_ce_l[g_seb]));
@@ -749,12 +749,12 @@ module atg_rx_scan #(
 		if (we_fa_leaf[3]) r_fa_b_hi <= next_fa_b_hi;
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [2:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
+	wire [3:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
 	wire s_e0_a_coarse_reg, s_e0_b_coarse_reg, s_e1_a_coarse_reg, s_e1_b_coarse_reg, s_e2_a_coarse_reg, s_e2_b_coarse_reg;
 	wire s_e0_a_scan_ext, s_e0_b_scan_ext, s_e1_a_scan_ext, s_e1_b_scan_ext, s_e2_a_scan_ext, s_e2_b_scan_ext;
 	genvar g_seb;
 	generate
-	for (g_seb = 0; g_seb < 3; g_seb = g_seb + 1) begin : g_se_ce
+	for (g_seb = 0; g_seb < 4; g_seb = g_seb + 1) begin : g_se_ce
 		assign se0a_ce_l[g_seb] = sp_tri[23];
 		assign se0b_ce_l[g_seb] = sp_tri[47];
 		assign se1a_ce_l[g_seb] = sp_tri[119];

@@ -410,7 +410,13 @@ module atg_su_pk_half #(
 			(o_mux_z_lo == ATG_PK_FMUL2[3:0]) ? 8'd0 : hb[7:0]
 		};
 `endif
+`ifdef SYNTH_KINTEX7
+		wire ha_ez  = (ha[14:10] == 5'd0);
+`elsif SYNTH_KINTEX_ULTRASCALE
+		wire ha_ez  = (ha[14:10] == 5'd0);
+`else
 		wire ha_ez  = (ha[14:10] == 5'd0) && en_post_pkh8[11];
+`endif
 		wire ha_e1f = ha[14:10] == 5'h1F;
 		wire ha_mnz = ha[9:0]   != 10'd0;
 		wire hb_ez  = hb[14:10] == 5'd0;

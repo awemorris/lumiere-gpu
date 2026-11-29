@@ -1817,8 +1817,12 @@ module atg_rx_fadd_asic_dual_core #(
 			reg r_v2, r_sp2, r_sp_nan2, r_sp_inf2, r_sx2, r_sub2, r_close_cand2;
 			reg [7:0] r_ex2, r_ex2_p1, r_ex2_sub1;
 			reg [26:0] r_px2, r_py2;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			(* keep = "true", dont_touch = "true" *) reg [17:0] r_px2_p, r_py2_p;
 			(* keep = "true", dont_touch = "true" *) reg r_sub2_p;
+`endif
+`endif
 			reg [24:0] r_close_diff2;
 			(* keep = "true", dont_touch = "true" *) reg [24:0] r_close_diff2_b;
 
@@ -1841,9 +1845,13 @@ module atg_rx_fadd_asic_dual_core #(
 				r_ex2_sub1 <= ex2_sub1_w;
 				r_px2 <= px2_w;
 				r_py2 <= py2_w;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				r_px2_p <= px2_w[17:0];
 				r_py2_p <= py2_w[17:0];
 				r_sub2_p <= sub2_w;
+`endif
+`endif
 				r_close_diff2 <= close_diff2_w;
 				r_close_diff2_b <= close_diff2_w;
 			end
@@ -1860,9 +1868,13 @@ module atg_rx_fadd_asic_dual_core #(
 			assign ex2_sub1 = r_ex2_sub1;
 			assign px2 = r_px2;
 			assign py2 = r_py2;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			assign px2_p = r_px2_p;
 			assign py2_p = r_py2_p;
 			assign sub2_p = r_sub2_p;
+`endif
+`endif
 			assign close_diff2 = r_close_diff2;
 			assign close_diff2_b = r_close_diff2_b;
 

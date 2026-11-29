@@ -182,8 +182,8 @@ module atg_rop_skid_rep #(
 
 	wire [R_W-1:0] in_valid_g;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SLICES-1:0] skid_valid_s;
-	(* keep = "true", dont_touch = "true" *) reg [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
+	wire [NUM_SLICES-1:0] skid_valid_s;
+	wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
 	localparam integer RST_S_N = (NUM_SLICES + 7) / 8;
 	wire rst_sync_c;
 	wire [SLICE_W-1:0] rst_sync_g;
@@ -267,24 +267,28 @@ module atg_rop_skid_rep #(
 	generate
 `ifdef SYNTH_KINTEX7
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
+			(* keep = "true", dont_touch = "true" *) reg in_ready_gr, out_valid_gr, skid_valid_gr;
+			assign in_ready_g[gr]   = in_ready_gr;
+			assign out_valid_g[gr]  = out_valid_gr;
+			assign skid_valid_g[gr] = skid_valid_gr;
 			always @(posedge clk or posedge rst_sync_g[gr]) begin
 				if (rst_sync_g[gr]) begin
-					in_ready_g[gr]   <= 1'b1;
-					out_valid_g[gr]  <= 1'b0;
-					skid_valid_g[gr] <= 1'b0;
+					in_ready_gr   <= 1'b1;
+					out_valid_gr  <= 1'b0;
+					skid_valid_gr <= 1'b0;
 				end else begin
-					if (skid_valid_g[gr]) begin
+					if (skid_valid_gr) begin
 						if (out_ready_vec[gr]) begin
-							out_valid_g[gr]  <= 1'b1;
-							skid_valid_g[gr] <= 1'b0;
-							in_ready_g[gr]   <= 1'b1;
+							out_valid_gr  <= 1'b1;
+							skid_valid_gr <= 1'b0;
+							in_ready_gr   <= 1'b1;
 						end
 					end else begin
-						if (out_ready_vec[gr] || !out_valid_g[gr]) begin
-							out_valid_g[gr] <= in_valid_g[gr];
-						end else if (in_valid_g[gr] && in_ready_g[gr]) begin
-							skid_valid_g[gr] <= 1'b1;
-							in_ready_g[gr]   <= 1'b0;
+						if (out_ready_vec[gr] || !out_valid_gr) begin
+							out_valid_gr <= in_valid_g[gr];
+						end else if (in_valid_g[gr] && in_ready_gr) begin
+							skid_valid_gr <= 1'b1;
+							in_ready_gr   <= 1'b0;
 						end
 					end
 				end
@@ -373,14 +377,16 @@ module atg_rop_skid_rep #(
 			localparam LO = si * 16;
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
 			localparam integer R_IDX = si % SLICE_W;
+			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
+			assign skid_valid_s[si] = skid_valid_si;
 			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
 				if (rst_sync_s[si / 8]) begin
-					skid_valid_s[si] <= 1'b0;
+					skid_valid_si <= 1'b0;
 				end else if (skid_valid_g[R_IDX]) begin
 					if (out_ready_vec[R_IDX])
-						skid_valid_s[si] <= 1'b0;
+						skid_valid_si <= 1'b0;
 				end else if (!out_ready_vec[R_IDX] && out_valid_g[R_IDX] && in_valid_g[R_IDX] && in_ready_g[R_IDX]) begin
-					skid_valid_s[si] <= 1'b1;
+					skid_valid_si <= 1'b1;
 				end
 			end
 			wire ld_out_b, ld_skid_b;

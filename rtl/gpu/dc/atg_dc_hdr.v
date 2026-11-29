@@ -52,9 +52,15 @@ module atg_dc_hdr #(
 `ifdef SYNTH_KINTEX7
 	localparam HDR_LAT = 2;
 	wire [9:0] m_in_r = in_r, m_in_g = in_g, m_in_b = in_b;
+	wire [9:0] m_in_r0 = in_r, m_in_g0 = in_g, m_in_b0 = in_b;
+	wire [9:0] m_in_r1 = in_r, m_in_g1 = in_g, m_in_b1 = in_b;
+	wire [9:0] m_in_r2 = in_r, m_in_g2 = in_g, m_in_b2 = in_b;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam HDR_LAT = 2;
 	wire [9:0] m_in_r = in_r, m_in_g = in_g, m_in_b = in_b;
+	wire [9:0] m_in_r0 = in_r, m_in_g0 = in_g, m_in_b0 = in_b;
+	wire [9:0] m_in_r1 = in_r, m_in_g1 = in_g, m_in_b1 = in_b;
+	wire [9:0] m_in_r2 = in_r, m_in_g2 = in_g, m_in_b2 = in_b;
 `elsif SYNTH_ASIC
 	localparam HDR_LAT = 3;
 	(* keep = "true" *) reg [9:0] in_r_r_q, in_r_g_q, in_r_b_q;

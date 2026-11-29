@@ -266,7 +266,7 @@ module atg_su_icache #(
 			(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fill_zero_pipe_sl_n;
 			(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rfill_sl_n;
 			wire rsp_v_fsl  = rsp_valid && en_post_ic3[gsl / 2];
-			wire rsp_wr_fsl = rsp_write && en_post_ic3[8 + (gsl / 2)];
+			wire rsp_wr_fsl = rsp_write && en_post_ic3[(8 + (gsl / 2)) % 16];
 			wire fill_we_sl_raw = st_mwait_f_r[gsl] && rsp_v_fsl && !rsp_wr_fsl;
 			wire fill_we_sl;
 `ifdef SYNTH_KINTEX7
@@ -276,13 +276,13 @@ module atg_su_icache #(
 `else
 			assign fill_we_sl = fill_we_sl_raw;
 `endif
-			wire fill_we_lo = fill_we_sl && en_post_fwe[gsl];
+			wire fill_we_lo = fill_we_sl && en_post_fwe[gsl % 16];
 			always @(posedge clk) begin
 				if (fill_we_lo)
 					fill_sl[7:0] <= rsp_rdata[gsl*16 +: 8];
 				if (fill_we_sl) begin
 					fill_sl[15:8] <= rsp_rdata[gsl*16 + 8 +: 8];
-					fill_zero_sl <= rsp_err_f[gsl / 4];
+					fill_zero_sl <= rsp_err_f[(gsl / 4) % 4];
 				end
 				fill_pipe_sl <= fill_sl;
 				fill_zero_pipe_sl_n <= {2{fill_zero_sl}};

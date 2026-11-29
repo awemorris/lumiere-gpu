@@ -372,7 +372,7 @@ module atg_su_dec #(
 			.side(tr_fp_w[24]), .need_pk(tr_fp_w[25]), .need_sg(tr_fp_w[26]), .need_sa(tr_fp_w[27]), .tex(tr_fp_w[28])
 		);
 		wire [13:0] tr_ot0_lo_un;
-		wire [14:0] tr_ot0_hi_un;
+		wire [15:0] tr_ot0_hi_un;
 		atg_su_dec_tab #(.OTHER_ONLY(1)) tab_oth0 (
 			.opc({1'b0, p0_ot0_opc[5:0]}), .f3(p0_ot0_f3), .f7(p0_ot0_f7), .rs2f(p0_ot0_rs2f), .sub(p0_ot0_sub), .fmt2(p0_ot0_f7[1:0]),
 			.def(tr_ot0_w[0]), .fmt(tr_ot0_w[3:1]), .unit(tr_ot0_w[7:4]), .op(tr_ot0_w[15:8]), .cls(tr_ot0_lo_un[2:0]),
@@ -382,7 +382,7 @@ module atg_su_dec #(
 		assign tr_ot0_lo_un[13] = 1'b0;
 		atg_su_dec_tab #(.OTHER_ONLY(1)) tab_oth0_hi (
 			.opc({1'b0, p0_ot0b_opc[5:0]}), .f3(p0_ot0b_f3), .f7(p0_ot0b_f7), .rs2f(p0_ot0b_rs2f), .sub(p0_ot0b_sub), .fmt2(p0_ot0b_f7[1:0]),
-			.def(tr_ot0_hi_un[0]), .fmt(tr_ot0_hi_un[3:1]), .unit(tr_ot0_hi_un[7:4]), .op(tr_ot0_hi_un[14:7]), .cls(tr_ot0_w[18:16]),
+			.def(tr_ot0_hi_un[0]), .fmt(tr_ot0_hi_un[3:1]), .unit(tr_ot0_hi_un[7:4]), .op(tr_ot0_hi_un[15:8]), .cls(tr_ot0_w[18:16]),
 			.use1(tr_ot0_w[19]), .use2(tr_ot0_w[20]), .use3(tr_ot0_w[21]), .wrd(tr_ot0_w[22]), .pair(tr_ot0_w[23]),
 			.side(tr_ot0_w[24]), .need_pk(tr_ot0_w[25]), .need_sg(tr_ot0_w[26]), .need_sa(tr_ot0_w[27]), .tex(tr_ot0_w[28])
 		);

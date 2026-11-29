@@ -773,7 +773,7 @@ module atg_mc #(
 	genvar grs;
 	generate
 		for (grs = 0; grs < RSP_NSLICE; grs = grs + 1) begin : g_mout_buf
-			assign rsp_line[grs*16 +: 16] = m_out_q2[grs] ? l2_rsp_rdata[grs*16 +: 16] : 16'd0;
+			assign rsp_line[grs*16 +: 16] = m_out_q2[grs % 16] ? l2_rsp_rdata[grs*16 +: 16] : 16'd0;
 		end
 	endgenerate
 	wire [7:0] rsp_tag_w = m_out_q2[16] ? l2_rsp_user[7:0] : err_tag;

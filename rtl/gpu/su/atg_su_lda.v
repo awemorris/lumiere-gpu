@@ -452,8 +452,8 @@ module atg_su_lda #(
 			rq_ok_p0[7:0]  <= {8{rq_ok_lo[0]}};
 			rq_ok_p0[15:8] <= {8{rq_ok_hi[0]}};
 			if (NC > 1) begin
-				rq_ok_p1[7:0]  <= {8{rq_ok_lo[1]}};
-				rq_ok_p1[15:8] <= {8{rq_ok_hi[1]}};
+				rq_ok_p1[7:0]  <= {8{rq_ok_lo[(NC > 1) ? 1 : 0]}};
+				rq_ok_p1[15:8] <= {8{rq_ok_hi[(NC > 1) ? 1 : 0]}};
 			end
 		end
 	end

@@ -566,6 +566,7 @@ module atg_dc_dma #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_ctl  (.I0(take), .O(take_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_clrl (.I0(take), .O(take_clrl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_clrh (.I0(take), .O(take_clrh));
+	wire req_v_ctl = req_valid_ctl;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire req_valid_iss, req_valid_take, req_valid_idle, req_valid_clrl, req_valid_clrh, req_valid_ctl;
 	assign req_valid_iss = req_valid;
@@ -584,6 +585,7 @@ module atg_dc_dma #(
 	assign take_ctl = take;
 	assign take_clrl = take;
 	assign take_clrh = take;
+	wire req_v_ctl = req_valid_ctl;
 `else
 `ifdef SYNTH_ASIC
 	wire req_valid_iss = req_valid, req_valid_idle = req_valid;
@@ -773,12 +775,22 @@ module atg_dc_dma #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_knl_a1 (.I0(k_is_nl), .O(k_is_nl_a1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_knl_b0 (.I0(k_is_nl), .O(k_is_nl_b0));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_knl_b1 (.I0(k_is_nl), .O(k_is_nl_b1));
+	wire issue_step_rql = issue_step, issue_step_rqh = issue_step;
+	wire issue_step_curl = issue_step, issue_step_curh = issue_step;
+	wire issue_step_rowl = issue_step, issue_step_rowh = issue_step;
+	wire issue_step_ctla = issue_step, issue_step_ctlk = issue_step;
+	wire issue_step_ctlr = issue_step, issue_step_nr = issue_step;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire k_is_nl_a0, k_is_nl_a1, k_is_nl_b0, k_is_nl_b1;
 	assign k_is_nl_a0 = k_is_nl;
 	assign k_is_nl_a1 = k_is_nl;
 	assign k_is_nl_b0 = k_is_nl;
 	assign k_is_nl_b1 = k_is_nl;
+	wire issue_step_rql = issue_step, issue_step_rqh = issue_step;
+	wire issue_step_curl = issue_step, issue_step_curh = issue_step;
+	wire issue_step_rowl = issue_step, issue_step_rowh = issue_step;
+	wire issue_step_ctla = issue_step, issue_step_ctlk = issue_step;
+	wire issue_step_ctlr = issue_step, issue_step_nr = issue_step;
 `elsif SYNTH_ASIC
 	(* keep = "true", equivalent_register_removal = "no" *) reg k_is_nl_a0, k_is_nl_a1, k_is_nl_a2, k_is_nl_a3, k_is_nl_b0, k_is_nl_b1, k_is_nl_b2, k_is_nl_c0, k_is_nl_c1, k_is_nl_d0, k_is_nl_d1;
 	wire issue_step_ctla = issue_step_v[0], issue_step_ctlk = issue_step_v[1];

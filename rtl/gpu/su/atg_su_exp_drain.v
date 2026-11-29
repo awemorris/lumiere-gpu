@@ -119,7 +119,7 @@ module atg_su_exp_drain #(
 		above[1] || (!above[2] && (above[3] || (!above[4] && (above[5] || !above[6]))))
 	};
 	/* Fast <= 5 cmos3 at-most-one-bit check on 8b vector: avoids am_msb + second shifter before d_lastb_r. */
-	function at_most_one_8;
+	function automatic at_most_one_8;
 		input [7:0] v;
 		reg gt1_lo, gt1_hi, any_lo, any_hi;
 		begin

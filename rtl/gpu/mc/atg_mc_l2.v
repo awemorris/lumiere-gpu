@@ -1876,10 +1876,10 @@ module atg_mc_l2 #(
 			if (st_frw_p3_c[6] && (3*4 + avw_q[6]) < WAYS) flush_tag_q4[3][8:0]       <= way_tag_r[3*4 + avw_q[6]][8:0];
 			if (st_frw_p3_c[7] && (3*4 + avw_q[7]) < WAYS) flush_tag_q4[3][TAG_W-1:9] <= way_tag_r[3*4 + avw_q[7]][TAG_W-1:9];
 
-			if (st_frw_p4_c[0]) flush_line_addr_r[7:0]        <= flush_set[7:0];
-			if (st_frw_p4_c[1]) flush_line_addr_r[15:8]       <= {flush_tag_q4[active_victim_way[WAY_W-1:2]][7:0]};
-			if (st_frw_p4_c[2]) flush_line_addr_r[23:16]      <= {flush_tag_q4[active_victim_way_b[WAY_W-1:2]][15:8]};
-			if (st_frw_p4_c[3] && TAG_W > 16) flush_line_addr_r[LA_W-1:24] <= {flush_tag_q4[active_victim_way_b[WAY_W-1:2]][TAG_W-1:16]};
+			if (st_frw_p4_c[0]) flush_line_addr_r[SET_W-1:0]               <= flush_set;
+			if (st_frw_p4_c[1]) flush_line_addr_r[SET_W +: 8]              <= flush_tag_q4[active_victim_way[WAY_W-1:2]][7:0];
+			if (st_frw_p4_c[2]) flush_line_addr_r[SET_W + 8 +: 8]          <= flush_tag_q4[active_victim_way_b[WAY_W-1:2]][15:8];
+			if (st_frw_p4_c[3] && TAG_W > 16) flush_line_addr_r[LA_W-1:SET_W+16] <= flush_tag_q4[active_victim_way_b[WAY_W-1:2]][TAG_W-1:16];
 
 			if (st_lk_tq_c[0] && (0*4 + vway_tq[0]) < WAYS) way_tag_q4[0][8:0]       <= way_tag_r[0*4 + vway_tq[0]][8:0];
 			if (st_lk_tq_c[1] && (0*4 + vway_tq[1]) < WAYS) way_tag_q4[0][TAG_W-1:9] <= way_tag_r[0*4 + vway_tq[1]][TAG_W-1:9];

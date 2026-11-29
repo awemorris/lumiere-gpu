@@ -287,9 +287,9 @@ module atg_su_exec #(
 				s2_bt_kl      <= s1_bt;
 			end
 			if (s1_v_ce4a)
-				s2_bt_ex_w[0 +: 16] <= {2{s1_bt}};
+				s2_bt_ex_w[0 +: (NWARPS*NPHYS)/2] <= {(NWARPS/2){s1_bt}};
 			if (s1_v_ce4b)
-				s2_bt_ex_w[16 +: 16] <= {2{s1_bt}};
+				s2_bt_ex_w[(NWARPS*NPHYS)/2 +: (NWARPS*NPHYS)/2] <= {(NWARPS/2){s1_bt}};
 			if (s1_v_ce4c) begin
 				s2_is_br      <= s1_is_br;
 				s2_is_kill    <= s1_is_kill;
@@ -569,7 +569,7 @@ module atg_su_exec #(
 			wire exec_op_match = exec_op_match_w[gw];
 			wire [1:0] op_gw = op_w[gw];
 			wire [NPHYS-1:0] bt_kl_w = s2_bt_kl;
-			wire [NPHYS-1:0] bt_ex_w = (gw < NWARPS / 2) ? s2_bt_ex0 : s2_bt_ex1;
+			wire [NPHYS-1:0] bt_ex_w = s2_bt_ex_w[gw*NPHYS +: NPHYS];
 `else
 			wire [1:0] op_gw = s2_op_w_r[gw*2 +: 2];
 			wire [NPHYS-1:0] bt_kl_w = s2_bt_kl;

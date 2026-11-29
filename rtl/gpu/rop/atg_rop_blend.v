@@ -925,6 +925,39 @@ module atg_rop_blend #(
 				fmt0_fcode <= F_BGRA8;
 				for (ik_f = 0; ik_f < 8; ik_f = ik_f + 1)
 					fmts_fcode[ik_f] <= F_NONE;
+`ifdef SYNTH_KINTEX7
+			end else if (st_we) begin
+				if (st_idx == GHCI_S_RT_FORMAT)
+					fmt0_fcode <= (st_wdata_bl2[1:0] == 2'd0) ? F_BGRA8 : (st_wdata_bl2[1:0] == 2'd1) ? F_RGBA8 : F_565;
+				if (st_idx == GHCI_S_RT_FORMATS) begin
+					fmts_fcode[0] <= fcode(st_wdata_bl[7:0]);
+					fmts_fcode[1] <= fcode(st_wdata_bl[15:8]);
+					fmts_fcode[2] <= fcode(st_wdata_bl[23:16]);
+					fmts_fcode[3] <= fcode(st_wdata_bl[31:24]);
+				end
+				if (st_idx == GHCI_S_RT_FORMATS1) begin
+					fmts_fcode[4] <= fcode(st_wdata_bl[7:0]);
+					fmts_fcode[5] <= fcode(st_wdata_bl[15:8]);
+					fmts_fcode[6] <= fcode(st_wdata_bl[23:16]);
+					fmts_fcode[7] <= fcode(st_wdata_bl[31:24]);
+				end
+`elsif SYNTH_KINTEX_ULTRASCALE
+			end else if (st_we) begin
+				if (st_idx == GHCI_S_RT_FORMAT)
+					fmt0_fcode <= (st_wdata_bl2[1:0] == 2'd0) ? F_BGRA8 : (st_wdata_bl2[1:0] == 2'd1) ? F_RGBA8 : F_565;
+				if (st_idx == GHCI_S_RT_FORMATS) begin
+					fmts_fcode[0] <= fcode(st_wdata_bl[7:0]);
+					fmts_fcode[1] <= fcode(st_wdata_bl[15:8]);
+					fmts_fcode[2] <= fcode(st_wdata_bl[23:16]);
+					fmts_fcode[3] <= fcode(st_wdata_bl[31:24]);
+				end
+				if (st_idx == GHCI_S_RT_FORMATS1) begin
+					fmts_fcode[4] <= fcode(st_wdata_bl[7:0]);
+					fmts_fcode[5] <= fcode(st_wdata_bl[15:8]);
+					fmts_fcode[6] <= fcode(st_wdata_bl[23:16]);
+					fmts_fcode[7] <= fcode(st_wdata_bl[31:24]);
+				end
+`else
 			end else begin
 				if (w_fcode0_r)
 					fmt0_fcode <= (st_wdata_r[0][1:0] == 2'd0) ? F_BGRA8 : (st_wdata_r[0][1:0] == 2'd1) ? F_RGBA8 : F_565;
@@ -944,6 +977,7 @@ module atg_rop_blend #(
 					fmts_fcode[6] <= fcode(st_wdata_r[1][23:16]);
 					fmts_fcode[7] <= fcode(st_wdata_r[1][31:24]);
 				end
+`endif
 			end
 		end
 		integer i0a;

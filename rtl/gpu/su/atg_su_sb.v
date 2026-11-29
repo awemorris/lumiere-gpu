@@ -497,6 +497,13 @@ module atg_su_sb #(
 `else
 		assign w_ev_r_alloc = w_ev_r_alloc_r;
 `endif
+`ifdef SYNTH_KINTEX7
+		wire [5:0] r_rd_e1 = r_rd_e, r_rs1_e1 = r_rs1_e, r_rs2_e1 = r_rs2_e, r_rs3_e1 = r_rs3_e, r_rs1p_e1 = r_rs1p_e, r_rs3p_e1 = r_rs3p_e;
+		wire [SB_ENTRIES-1:0] w_ev_r_alloc_hi_r = w_ev_r_alloc;
+`elsif SYNTH_KINTEX_ULTRASCALE
+		wire [5:0] r_rd_e1 = r_rd_e, r_rs1_e1 = r_rs1_e, r_rs2_e1 = r_rs2_e, r_rs3_e1 = r_rs3_e, r_rs1p_e1 = r_rs1p_e, r_rs3p_e1 = r_rs3p_e;
+		wire [SB_ENTRIES-1:0] w_ev_r_alloc_hi_r = w_ev_r_alloc;
+`endif
 
 		reg [SB_ENTRIES*6-1:0] w_er0_r, w_er1_r, w_er2_r, w_er3_r;
 		reg [SB_ENTRIES-1:0]   w_ewd_r;
@@ -580,6 +587,24 @@ module atg_su_sb #(
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w4   (.I0(s1_en), .O(s1_we_4));
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w5   (.I0(s1_en), .O(s1_we_5));
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w6   (.I0(s1_en), .O(s1_we_6));
+		assign s0_we_4e    = s0_we_4;
+		assign s0_we_7b3   = s0_we_7;
+		assign s0_we_8c    = s0_we_8a;
+		assign s0_we_8d    = s0_we_8b;
+		assign s0_we_9c    = s0_we_9a;
+		assign s0_we_9d    = s0_we_9b;
+		assign s0_we_10c   = s0_we_10a;
+		assign s0_we_10d   = s0_we_10b;
+		assign s0_we_11c   = s0_we_11a;
+		assign s0_we_11d   = s0_we_11b;
+		assign s0_we_cnt_a = s0_we_cnt;
+		assign s0_we_cnt_b = s0_we_cnt;
+		assign s1_we_2c    = s1_we_2a;
+		assign s1_we_2d    = s1_we_2b;
+		assign s1_we_3c    = s1_we_3a;
+		assign s1_we_3d    = s1_we_3b;
+		assign s1_we_5b    = s1_we_5;
+		assign s1_we_6b    = s1_we_6;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign s0_we_0 = s0_en;
 		assign s0_we_1 = s0_en;
@@ -607,6 +632,24 @@ module atg_su_sb #(
 		assign s1_we_4 = s1_en;
 		assign s1_we_5 = s1_en;
 		assign s1_we_6 = s1_en;
+		assign s0_we_4e    = s0_en;
+		assign s0_we_7b3   = s0_en;
+		assign s0_we_8c    = s0_en;
+		assign s0_we_8d    = s0_en;
+		assign s0_we_9c    = s0_en;
+		assign s0_we_9d    = s0_en;
+		assign s0_we_10c   = s0_en;
+		assign s0_we_10d   = s0_en;
+		assign s0_we_11c   = s0_en;
+		assign s0_we_11d   = s0_en;
+		assign s0_we_cnt_a = s0_en;
+		assign s0_we_cnt_b = s0_en;
+		assign s1_we_2c    = s1_en;
+		assign s1_we_2d    = s1_en;
+		assign s1_we_3c    = s1_en;
+		assign s1_we_3d    = s1_en;
+		assign s1_we_5b    = s1_en;
+		assign s1_we_6b    = s1_en;
 `else
 		wire st_s0_eq0 = (st_issue_s0[0] == 2'd0);
 		wire st_s0_eq1 = (st_issue_s0[1] == 2'd0);
@@ -785,6 +828,8 @@ module atg_su_sb #(
 				r_rs1 <= rs1[5:0];
 				r_rs2 <= rs2[5:0];
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_0e) begin
 				r_rs1_e_r <= rs1[5:0];
 				r_rs2_e_r <= rs2[5:0];
@@ -808,10 +853,14 @@ module atg_su_sb #(
 			if (s0_we_0g) begin
 				r_rs3p_c_r <= rs3p_lo;
 			end
+`endif
+`endif
 			if (s0_we_1) begin
 				r_rs3  <= rs3[5:0];
 				r_rs1p <= rs1p_lo;
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_1e) begin
 				r_rs3_e_r  <= rs3[5:0];
 				r_rs1p_e_r <= rs1p_lo;
@@ -833,10 +882,14 @@ module atg_su_sb #(
 				r_rd_p3_c_r <= rd_p3_c;
 				r_wide_c_r  <= wide;
 			end
+`endif
+`endif
 			if (s0_we_2) begin
 				r_rs3p <= rs3p_lo;
 				r_rd   <= rd_b0;
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_2e) begin
 				r_rs3p_e_r <= rs3p_lo;
 				r_rd_e_r   <= rd_b0;
@@ -849,10 +902,14 @@ module atg_su_sb #(
 				r_rs3p_f_r <= rs3p_lo;
 				r_rd_f_r   <= rd_b0;
 			end
+`endif
+`endif
 			if (s0_we_3) begin
 				r_rd_p1 <= rd_p1;
 				r_rd_p2 <= rd_p2;
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_3e) begin
 				r_rd_p1_e_r <= rd_p1;
 				r_rd_p2_e_r <= rd_p2;
@@ -861,6 +918,8 @@ module atg_su_sb #(
 				r_rd_p1_f_r <= rd_p1;
 				r_rd_p2_f_r <= rd_p2;
 			end
+`endif
+`endif
 			if (s0_we_4) begin
 				r_rd_p3 <= rd_p3;
 				r_src1  <= src1;
@@ -870,14 +929,20 @@ module atg_su_sb #(
 				r_src5  <= src5;
 			end
 			if (s0_we_4e) begin
-				r_rd_p3_e_r <= rd_p3;
 				r_dst       <= dst;
 				r_wide      <= wide;
-				r_wide_e_r  <= wide;
-				r_wide_f_r  <= wide;
 				r_is_long   <= is_long;
 				r_need_e    <= need_e;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				r_rd_p3_e_r <= rd_p3;
+				r_wide_e_r  <= wide;
+				r_wide_f_r  <= wide;
+`endif
+`endif
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_4f) begin
 				r_rd_p3_f_r <= rd_p3;
 			end
@@ -889,6 +954,8 @@ module atg_su_sb #(
 			if (s0_we_p1) begin r_rd_p2_ob[1*6 +: 6] <= rd_p2_b0; r_rd_p3_ob[1*6 +: 6] <= rd_p3_b0; r_wide_ob[1] <= wide; end
 			if (s0_we_p2) begin r_rd_p2_ob[2*6 +: 6] <= rd_p2_b1; r_rd_p3_ob[2*6 +: 6] <= rd_p3_b1; r_wide_ob[2] <= wide; end
 			if (s0_we_p3) begin r_rd_p2_ob[3*6 +: 6] <= rd_p2_b1; r_rd_p3_ob[3*6 +: 6] <= rd_p3_b1; r_wide_ob[3] <= wide; end
+`endif
+`endif
 			if (s0_we_5) begin
 				r_is_wait  <= is_wait;
 				r_is_fence <= is_fence;
@@ -897,6 +964,8 @@ module atg_su_sb #(
 				r_warp     <= u_warp_r;
 				r_rel_s1   <= rel_valid && (rel_warp == u_warp_r);
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_5b) begin
 				r_warp_e_r  <= u_warp_r;
 				r_warp_f_r  <= u_warp_r;
@@ -904,6 +973,8 @@ module atg_su_sb #(
 				r_warp_c1_r <= u_warp_r;
 				r_warp_w_r  <= u_warp_r;
 			end
+`endif
+`endif
 			if (s0_we_6) begin
 				r_imm12 <= imm[11:0];
 			end
@@ -911,10 +982,16 @@ module atg_su_sb #(
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
 					if (uw_7 == sw[WARP_W-1:0]) begin
 						w_ev_r       <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 						w_ev_r_hit_r <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+`endif
+`endif
 					end
 				end
 			end
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (s0_we_7c) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
 					if (uw_7c == sw[WARP_W-1:0]) begin
@@ -936,6 +1013,8 @@ module atg_su_sb #(
 					end
 				end
 			end
+`endif
+`endif
 			if (s0_we_7b3) begin
 				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
 					if (uw_7b3 == sw[WARP_W-1:0]) begin

@@ -403,19 +403,29 @@ module atg_su_div #(
 	wire [LW-1:0] first_w = ~first_rev_n;
 	wire [LW-1:0] first_w_li = first_w & {LW{en_post_div14[0]}};
 	wire [NPHYS-1:0] first_1h_raw;
-	wire f1h_nz01 = x_mask[0] || x_mask[1];
-	wire f1h_nz02 = f1h_nz01 || x_mask[2];
-	wire f1h_lo   = f1h_nz02 || x_mask[3];
-	wire f1h_hi4  = x_mask[4] || x_mask[5];
-	wire f1h_hi5  = f1h_hi4  || x_mask[6];
-	assign first_1h_raw[0] = x_mask[0];
-	assign first_1h_raw[1] = x_mask[1] && !x_mask[0];
-	assign first_1h_raw[2] = x_mask[2] && !f1h_nz01;
-	assign first_1h_raw[3] = x_mask[3] && !f1h_nz02;
-	assign first_1h_raw[4] = x_mask[4] && !f1h_lo;
-	assign first_1h_raw[5] = x_mask[5] && !f1h_lo && !x_mask[4];
-	assign first_1h_raw[6] = x_mask[6] && !f1h_lo && !f1h_hi4;
-	assign first_1h_raw[7] = x_mask[7] && !f1h_lo && !f1h_hi5;
+	generate
+		if (NPHYS == 8) begin : g_f1h_8
+			wire f1h_nz01 = x_mask[0] || x_mask[1];
+			wire f1h_nz02 = f1h_nz01 || x_mask[2];
+			wire f1h_lo   = f1h_nz02 || x_mask[3];
+			wire f1h_hi4  = x_mask[4] || x_mask[5];
+			wire f1h_hi5  = f1h_hi4  || x_mask[6];
+			assign first_1h_raw[0] = x_mask[0];
+			assign first_1h_raw[1] = x_mask[1] && !x_mask[0];
+			assign first_1h_raw[2] = x_mask[2] && !f1h_nz01;
+			assign first_1h_raw[3] = x_mask[3] && !f1h_nz02;
+			assign first_1h_raw[4] = x_mask[4] && !f1h_lo;
+			assign first_1h_raw[5] = x_mask[5] && !f1h_lo && !x_mask[4];
+			assign first_1h_raw[6] = x_mask[6] && !f1h_lo && !f1h_hi4;
+			assign first_1h_raw[7] = x_mask[7] && !f1h_lo && !f1h_hi5;
+		end else begin : g_f1h_n
+			genvar gf1;
+			assign first_1h_raw[0] = x_mask[0];
+			for (gf1 = 1; gf1 < NPHYS; gf1 = gf1 + 1) begin : g_f1h_bit
+				assign first_1h_raw[gf1] = x_mask[gf1] && !(|x_mask[gf1-1:0]);
+			end
+		end
+	endgenerate
 	wire [NPHYS-1:0] first_1h_a = first_1h_raw & {NPHYS{en_post_div14[1]}};
 	wire [NPHYS-1:0] first_1h_b = first_1h_raw & {NPHYS{en_post_div14[2]}};
 	wire cur_load_raw_a0 = (st_idle_rep[4] && mine && first_nz) || (st_div_rep[4] && step_ph_e && s_end_cur && after_nz_qa0);
