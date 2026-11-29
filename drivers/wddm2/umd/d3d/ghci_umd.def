@@ -1,0 +1,3 @@
+LIBRARY ghci_umd
+EXPORTS
+    OpenAdapter12

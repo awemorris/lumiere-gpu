@@ -1,0 +1,53 @@
+/*
+ * Lumiere GPU — VidMm Segments, Paging & Flat Command Validator
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ */
+
+#ifndef GHCI_VIDMM_H
+#define GHCI_VIDMM_H
+
+#include "ghci_kmd.h"
+#include "ghci_session.h"
+
+typedef struct GHCI_SEGMENT_DESC {
+	uint32_t segment_id;
+	uint64_t base_pa;
+	uint64_t size_bytes;
+	uint8_t  is_aperture;
+	uint8_t  cpu_visible;
+	uint8_t  cache_coherent;
+} GHCI_SEGMENT_DESC;
+
+typedef struct GHCI_PATCH_LOC {
+	uint32_t dword_offset;      /* Dword offset in command buffer */
+	uint32_t patch_hi_offset;   /* Optional high-32-bit dword offset (0 = 32-bit or +1) */
+	uint64_t alloc_phys_addr;
+	uint64_t alloc_offset;
+	uint8_t  split_64;
+} GHCI_PATCH_LOC;
+
+/* Query segment layout (UMA vs Discrete) */
+uint32_t ghci_vidmm_get_segments(const GHCI_ADAPTER *a,
+				 GHCI_SEGMENT_DESC *out_segs,
+				 uint32_t max_segs);
+
+/* Paging: transfer buffer via CMD_COPY_BUFFER under Session 0 */
+NTSTATUS ghci_vidmm_paging_transfer(GHCI_ADAPTER *a, uint64_t src_pa,
+				    uint64_t dst_pa, uint32_t size_bytes);
+
+/* Paging: translate VidMm page table update into Shadow VMA + CMD_VM_MAP/UNMAP */
+NTSTATUS ghci_vidmm_update_page_table(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm,
+				      uint64_t gpu_va, uint64_t phys,
+				      uint64_t size, uint32_t vm_flags,
+				      uint8_t valid);
+
+/* Flat-mode command validation (rejects privileged opcodes & malformed headers) */
+NTSTATUS ghci_validate_flat_packets(const uint32_t *dwords, uint32_t num_dwords);
+
+/* Flat-mode address patching */
+NTSTATUS ghci_patch_flat_buffer(uint32_t *dwords, uint32_t num_dwords,
+				const GHCI_PATCH_LOC *patches, uint32_t num_patches);
+
+#endif /* GHCI_VIDMM_H */

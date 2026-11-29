@@ -1,0 +1,76 @@
+;
+; Lumiere GPU — WDDM 2.x Display & GPU Driver INF
+; Copyright (C) 2026 Awe Morris
+; SPDX-License-Identifier: Zlib
+;
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = Display
+ClassGUID   = {4d36e968-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 11/29/2026,1.0.0.0
+CatalogFile = ghci_gpu.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13 ; DriverStore
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+ghci_kmd.sys = 1
+ghci_umd.dll = 1
+ghci_vk.dll  = 1
+ghci_icd.json = 1
+
+[Manufacturer]
+%ManufacturerName% = LumiereGPU, NTamd64.10.0...17763
+
+[LumiereGPU.NTamd64.10.0...17763]
+%DeviceDesc.KC705% = GHCI_WDDM2_Install, PCI\VEN_10EE&DEV_7024
+
+[GHCI_WDDM2_Install.NTamd64]
+FeatureScore = F8
+CopyFiles = GHCI.CopySys, GHCI.CopyUmd
+
+[GHCI.CopySys]
+ghci_kmd.sys
+
+[GHCI.CopyUmd]
+ghci_umd.dll
+ghci_vk.dll
+ghci_icd.json
+
+[GHCI_WDDM2_Install.NTamd64.Services]
+AddService = ghci_kmd, 0x00000002, GHCI_Service_Inst
+
+[GHCI_Service_Inst]
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %13%\ghci_kmd.sys
+
+[GHCI_WDDM2_Install.NTamd64.HW]
+AddReg = GHCI_WDDM2_Reg
+
+[GHCI_WDDM2_Install.NTamd64.SoftwareSettings]
+AddReg = GHCI_UMD_Reg, GHCI_VK_ICD_Reg
+
+[GHCI_WDDM2_Reg]
+HKR,, "EnableMsHybrid", 0x00010001, 0
+
+[GHCI_UMD_Reg]
+; Path B: Native D3D12 UMD + D3D11On12 mapping layer for D3D11/DWM
+HKR,, "UserModeD3D12DriverName", 0x00010000, "ghci_umd.dll"
+HKR,, "UserModeDriverName",      0x00010000, "d3d11on12.dll"
+
+[GHCI_VK_ICD_Reg]
+HKLM, "SOFTWARE\Khronos\Vulkan\Drivers", "%13%\ghci_icd.json", 0x00010001, 0
+
+[Strings]
+ProviderName     = "Lumiere GPU"
+ManufacturerName = "Lumiere GPU"
+DiskName         = "Lumiere GHCI 1.0 WDDM 2.x Driver Disk"
+DeviceDesc.KC705 = "Lumiere GHCI 1.0 GPU (KC705)"
