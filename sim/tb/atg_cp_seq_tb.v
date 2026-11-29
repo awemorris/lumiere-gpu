@@ -1151,16 +1151,16 @@ module atg_cp_seq_tb;
 			$display("FAIL atg_cp_seq.ghci_session_open_absent: CMD_SESSION_OPEN without MMU/PROT did not raise kind 2 fault");
 		end
 
-		// 1b. CMD_VM_MAP (0x10) on HAS_HW_WALKER = 1 instance (u_walker): dwords = 10 (n = 9).
+		// 1b. CMD_VM_MAP (0x10) on HAS_HW_WALKER = 1 instance (u_walker): dwords = 16 (n = 15).
 		// Set disp busy and verify no disp wait, no staging (0x3B8-0x3BB), and no kick.
 		w_busy_in = 9'h100;
 		w_staged = 0;
 		@(negedge clk);
-		w_data = 32'h00000A10;
+		w_data = 32'h00001010;
 		w_valid = 1;
 		@(posedge clk);
 		while (!w_n_ready) @(posedge clk);
-		for (i = 0; i < 9; i = i + 1) begin
+		for (i = 0; i < 15; i = i + 1) begin
 			@(negedge clk);
 			w_data = (i == 0) ? 32'h0000FFFF : (32'h10000000 + i);
 			w_valid = 1;

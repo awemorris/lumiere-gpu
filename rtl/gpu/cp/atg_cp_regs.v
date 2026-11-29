@@ -174,13 +174,13 @@ module atg_cp_regs #(
 	localparam [16:0] GHCI_MEM_WINDOW_CTRL  = 17'h00010;	/* from the MEM capability's register offset */
 	/* verilator lint_on UNUSEDPARAM */
 
-	localparam [11:0] MEM_OFF = 12'h1E0;	/* the MEM capability's registers */
-	localparam [11:0] A_WINDOW_CTRL = MEM_OFF + GHCI_MEM_WINDOW_CTRL[11:0];
+	localparam [11:0] MEM_OFF = 12'h100;	/* the MEM capability's registers (GHCI 1.0: 0x100-0x130) */
+	localparam [11:0] A_WINDOW_CTRL = GHCI_REG_MEM_WINDOW_CTRL[11:0];
 	localparam [9:0] I_WINDOW_CTRL = A_WINDOW_CTRL[11:2];
 	localparam [0:0] HAS_WINDOW = XCAP_MASK[7] && WINDOW_BYTES != 32'd0;
 
 	wire waddr_page0 = (reg_waddr[16:10] == 7'd0);
-	wire waddr_in_win = waddr_page0 && !reg_waddr[9] && reg_waddr[8] && (|reg_waddr[7:6]);
+	wire waddr_in_win = waddr_page0 && !reg_waddr[9] && reg_waddr[8];
 
 	/* Shallow parallel case on reg_waddr[9:2] (<= 9 cmos3). */
 	wire wa_lo0 = (reg_waddr[1:0] == 2'b00);
@@ -504,10 +504,10 @@ module atg_cp_regs #(
 		input [16:0] addr;
 		reg p0_ok;
 		begin
-			p0_ok = (addr[16:10] == 7'd0) && (addr[1:0] == 2'b00);
+			p0_ok = (addr[16:9] == 8'd0) && (addr[1:0] == 2'b00);
 			if (!p0_ok) begin
 				hcr_reg_rdec = {1'b0, HCR_IDX_INVALID};
-			end else if (addr[9:8] == 2'b01) begin
+			end else if (addr[8]) begin
 				hcr_reg_rdec = {1'b1, addr[11:2]};
 			end else begin
 				case (addr[7:2])
@@ -869,27 +869,35 @@ module atg_cp_regs #(
 		GHCI_REG_MAGIC: own = GHCI_MAGIC_VALUE;
 		GHCI_REG_VERSION: own = 32'h00010000;
 		GHCI_REG_BOOT_CAPS: own = cap_boot_caps;
-		GHCI_REG_EXTCAP_PTR: own = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
+		GHCI_REG_EXTCAP_PTR: own = 32'd0;
 		GHCI_REG_FAULT_ADDR_HI: own = 32'd0;
 		GHCI_REG_RING_BASE_HI: own = 32'd0;
 		GHCI_REG_SCRATCH: own = scratch;
 		GHCI_REG_TIMESTAMP_HI: own = counter_hi;
 		GHCI_REG_DIAG_CP_PC: own = diag_cp_pc;
 		GHCI_REG_DIAG_CP_STATUS: own = diag_cp_status;
-		17'h001E0: own = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
-		17'h001E4: own = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
-		17'h001E8: own = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
-		17'h001EC: own = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
-		17'h001F0: own = XCAP_MASK[7] ? {31'd0, win_q} : 32'd0;
-		GHCI_REG_BOOT_DISP_STATUS: own = (HAS_BOOT_DISP != 0) ? {30'd0, 1'b1, boot_disp_active_r} : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_FORMAT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FORMAT : 32'd0) : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_WIDTH: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_WIDTH : 32'd0) : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_HEIGHT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_HEIGHT : 32'd0) : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_STRIDE: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_STRIDE : 32'd0) : xcap_word(roff);
-		17'h00154: own = (HAS_BOOT_DISP != 0) ? 32'd0 : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_FB_OFFSET_LO: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_LO : 32'd0) : xcap_word(roff);
-		GHCI_REG_BOOT_DISP_FB_OFFSET_HI: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_HI : 32'd0) : xcap_word(roff);
-		default: own = (raddr_q >= 17'h00100 && raddr_q < 17'h00200) ? xcap_word(roff) : 32'd0;
+		GHCI_REG_MEM_VRAM_BASE_LO: own = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
+		GHCI_REG_MEM_VRAM_BASE_HI: own = 32'd0;
+		GHCI_REG_MEM_VRAM_SIZE_LO: own = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
+		GHCI_REG_MEM_VRAM_SIZE_HI: own = 32'd0;
+		GHCI_REG_MEM_FW_VRAM_BASE_LO,
+		GHCI_REG_MEM_FW_VRAM_BASE_HI,
+		GHCI_REG_MEM_FW_VRAM_SIZE_LO,
+		GHCI_REG_MEM_FW_VRAM_SIZE_HI: own = 32'd0;
+		GHCI_REG_MEM_HOST_LIMIT_LO: own = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
+		GHCI_REG_MEM_HOST_LIMIT_HI: own = 32'd0;
+		GHCI_REG_MEM_WINDOW_SIZE_LO: own = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
+		GHCI_REG_MEM_WINDOW_SIZE_HI: own = 32'd0;
+		GHCI_REG_MEM_WINDOW_CTRL: own = XCAP_MASK[7] ? {31'd0, win_q} : 32'd0;
+		GHCI_REG_BOOT_DISP_STATUS: own = (HAS_BOOT_DISP != 0) ? {30'd0, 1'b1, boot_disp_active_r} : 32'd0;
+		GHCI_REG_BOOT_DISP_FORMAT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FORMAT : 32'd0) : 32'd0;
+		GHCI_REG_BOOT_DISP_WIDTH: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_WIDTH : 32'd0) : 32'd0;
+		GHCI_REG_BOOT_DISP_HEIGHT: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_HEIGHT : 32'd0) : 32'd0;
+		GHCI_REG_BOOT_DISP_STRIDE: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_STRIDE : 32'd0) : 32'd0;
+		17'h00154: own = 32'd0;
+		GHCI_REG_BOOT_DISP_FB_OFFSET_LO: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_LO : 32'd0) : 32'd0;
+		GHCI_REG_BOOT_DISP_FB_OFFSET_HI: own = (HAS_BOOT_DISP != 0) ? (boot_disp_active_r ? BOOT_DISP_FB_OFFSET_HI : 32'd0) : 32'd0;
+		default: own = 32'd0;
 		endcase
 	end
 
@@ -928,17 +936,17 @@ module atg_cp_regs #(
 		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
+			v = 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
-			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
-			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
-			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
-			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
-			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_EXTCAP_PTR: v = 32'd0;
+			GHCI_REG_MEM_VRAM_BASE_LO: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
+			GHCI_REG_MEM_VRAM_SIZE_LO: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
+			GHCI_REG_MEM_HOST_LIMIT_LO: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
+			GHCI_REG_MEM_WINDOW_SIZE_LO: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
+			GHCI_REG_MEM_WINDOW_CTRL: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
 			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
 			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
 			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;
@@ -1060,17 +1068,17 @@ module atg_cp_regs #(
 		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
+			v = 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
-			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
-			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
-			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
-			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
-			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_EXTCAP_PTR: v = 32'd0;
+			GHCI_REG_MEM_VRAM_BASE_LO: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
+			GHCI_REG_MEM_VRAM_SIZE_LO: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
+			GHCI_REG_MEM_HOST_LIMIT_LO: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
+			GHCI_REG_MEM_WINDOW_SIZE_LO: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
+			GHCI_REG_MEM_WINDOW_CTRL: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
 			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
 			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
 			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;
@@ -1164,17 +1172,17 @@ module atg_cp_regs #(
 		input bd_act_in;
 		reg [31:0] v;
 		begin
-			v = (roff_in >= 12'h100 && roff_in < 12'h200) ? xcap_word(roff_in) : 32'd0;
+			v = 32'd0;
 			case ({5'd0, roff_in})
 			GHCI_REG_MAGIC: v = GHCI_MAGIC_VALUE;
 			GHCI_REG_VERSION: v = 32'h00010000;
 			GHCI_REG_BOOT_CAPS: v = cap_boot_caps;
-			GHCI_REG_EXTCAP_PTR: v = (XCAP_MASK != 11'd0) ? 32'h00000100 : 32'd0;
-			17'h001E0: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
-			17'h001E4: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
-			17'h001E8: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
-			17'h001EC: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
-			17'h001F0: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
+			GHCI_REG_EXTCAP_PTR: v = 32'd0;
+			GHCI_REG_MEM_VRAM_BASE_LO: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
+			GHCI_REG_MEM_VRAM_SIZE_LO: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
+			GHCI_REG_MEM_HOST_LIMIT_LO: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
+			GHCI_REG_MEM_WINDOW_SIZE_LO: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
+			GHCI_REG_MEM_WINDOW_CTRL: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;
 			GHCI_REG_BOOT_DISP_STATUS: if (HAS_BOOT_DISP != 0) v = {30'd0, 1'b1, bd_act_in};
 			GHCI_REG_BOOT_DISP_FORMAT: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_FORMAT : 32'd0;
 			GHCI_REG_BOOT_DISP_WIDTH: if (HAS_BOOT_DISP != 0) v = bd_act_in ? BOOT_DISP_WIDTH : 32'd0;

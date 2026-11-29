@@ -28,7 +28,7 @@ module atg_su_forwarding_tb;
 	localparam WARP_W = 2;
 	localparam GRP_W = 2;
 	localparam SBE_W = 2;
-	localparam UOP_W = 108;
+	localparam UOP_W = ATG_UOP_W;
 	localparam SHORT_LAT = 6;
 	localparam DW = NPHYS * 32;
 

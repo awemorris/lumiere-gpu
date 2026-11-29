@@ -368,7 +368,7 @@ module atg_cp_caps_tb;
 		check_val(feat_full[27:20], 8'd64, "dw3 EXT_CAP_FEATURE[27:20] LDS_KB");
 		check_val(feat_full[19:16], 4'd4, "dw3 EXT_CAP_FEATURE[19:16] MAX_MRT");
 		check_val(feat_full[15], 1'b1, "dw3 EXT_CAP_FEATURE[15] MRT_BLEND");
-		check_val(feat_full[13], 1'b1, "dw3 EXT_CAP_FEATURE[13] CURSOR");
+		check_val(feat_full[13], 1'b0, "dw3 EXT_CAP_FEATURE[13] reserved 0");
 
 		/* dw 4: EXT_CAP_FMT0 (Format capabilities: [19] ARRAY, [20] 3D, [21] CUBE, [22] TRILINEAR, [11]=0) */
 		r_idx = 9'd4; #1;
@@ -403,13 +403,13 @@ module atg_cp_caps_tb;
 
 		/* dw 8: VENDOR_ID */
 		r_idx = 9'd8; #1;
-		check_val(r_data_full, 32'h414D4154, "dw8 VENDOR_ID");
-		check_val(vend_full, 32'h414D4154, "vendor_id port");
+		check_val(r_data_full, 32'h00004154, "dw8 VENDOR_ID");
+		check_val(vend_full, 32'h00004154, "vendor_id port");
 
 		/* dw 9: DEVICE_ID */
 		r_idx = 9'd9; #1;
-		check_val(r_data_full, 32'h41544731, "dw9 DEVICE_ID");
-		check_val(devid_full, 32'h41544731, "device_id port");
+		check_val(r_data_full, 32'h00004731, "dw9 DEVICE_ID");
+		check_val(devid_full, 32'h00004731, "device_id port");
 
 		/* dw 10: SUBSYSTEM ({SUBSYSTEM_DEVICE, SUBSYSTEM_VENDOR}) */
 		r_idx = 9'd10; #1;

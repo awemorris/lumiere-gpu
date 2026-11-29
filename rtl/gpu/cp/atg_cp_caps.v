@@ -182,7 +182,8 @@ module atg_cp_caps #(
 		CALC_VA_ENC,
 		2'd0,
 		((HAS_BOOT_DISP != 0) && (HAS_DISP != 0)) ? 1'b1 : 1'b0,
-		2'd0,
+		(HAS_CPU != 0) ? 1'b1 : 1'b0,
+		(LOCAL_BYTES != 32'd0) ? 1'b1 : 1'b0,
 		HAS_PROT_EFF ? 1'b1 : 1'b0,
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,
 		1'b1
@@ -194,13 +195,13 @@ module atg_cp_caps #(
 		(HAS_DISP != 0) ? 1'b1 : 1'b0,             /* [30] DISP */
 		(HAS_BLT != 0) ? 1'b1 : 1'b0,              /* [29] BLT */
 		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [28] MESH */
-		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [27] TASK (mirrors MESH) */
+		1'b0,                                      /* [27] Reserved (0 in GHCI 1.0) */
 		((HAS_ROP_PACK != 0) && (HAS_ROP != 0)) ? 1'b1 : 1'b0, /* [26] ROP_PACK */
 		(HAS_FFILT != 0) ? 1'b1 : 1'b0,             /* [25] FFILT */
 		HAS_PROT_EFF ? 1'b1 : 1'b0,                /* [24] PROT */
 		NSU[7:0],                                  /* [23:16] NUM_SU */
 		SU_NPHYS[7:0],                             /* [15:8] PHYS_LANES */
-		1'b1,                                      /* [7] GSI1 (Fixed 1) */
+		(NSU != 0) ? 1'b1 : 1'b0,                  /* [7] GSI1 (1 when NSU != 0) */
 		((NSU != 0) ? (SU_PACKED != 0) : 1'b0) ? 1'b1 : 1'b0, /* [6] FP16 */
 		((HAS_ROP != 0) && (ROP_DUAL_SOURCE != 0)) ? 1'b1 : 1'b0, /* [5] DUAL_SRC */
 		(HAS_SECONDARY_RING != 0) ? 1'b1 : 1'b0,   /* [4] SECONDARY_RING */
@@ -220,7 +221,7 @@ module atg_cp_caps #(
 		MRT_COUNT[3:0],                            /* [19:16] MAX_MRT */
 		(MRT_COUNT >= 4'd2) ? 1'b1 : 1'b0,         /* [15] MRT_BLEND */
 		1'b0,                                      /* [14] COLOR_LUT */
-		((HAS_DISP != 0) && (DC_HAS_CURSOR != 0)) ? 1'b1 : 1'b0, /* [13] CURSOR */
+		1'b0,                                      /* [13] Reserved (0 in GHCI 1.0) */
 		(RX_ENABLE_EARLY_Z != 0) ? 1'b1 : 1'b0,    /* [12] EARLY_Z */
 		(ROP_ENABLE_LOGICOP != 0) ? 1'b1 : 1'b0,   /* [11] LOGICOP */
 		(ROP_FAST_CLEAR != 0) ? 1'b1 : 1'b0,       /* [10] FAST_CLEAR */
@@ -422,8 +423,8 @@ module atg_cp_caps #(
 	assign resident_warps = {8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
 	assign native_isa_id = NATIVE_ISA_ID;
 	assign gclk_hz = GCLK_HZ;
-	assign vendor_id = VENDOR_ID;
-	assign device_id = DEVICE_ID;
+	assign vendor_id = {16'd0, VENDOR_ID[15:0]};
+	assign device_id = {16'd0, DEVICE_ID[15:0]};
 	assign subsystem = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
 	assign device_version = DEVICE_VERSION;
 	assign mem_cache_cfg = calc_mem_cache_cfg;
@@ -490,8 +491,8 @@ module atg_cp_caps #(
 		caps_rom[5]  = {8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
 		caps_rom[6]  = NATIVE_ISA_ID;
 		caps_rom[7]  = GCLK_HZ;
-		caps_rom[8]  = VENDOR_ID;
-		caps_rom[9]  = DEVICE_ID;
+		caps_rom[8]  = {16'd0, VENDOR_ID[15:0]};
+		caps_rom[9]  = {16'd0, DEVICE_ID[15:0]};
 		caps_rom[10] = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
 		caps_rom[11] = DEVICE_VERSION;
 		caps_rom[12] = calc_mem_cache_cfg;

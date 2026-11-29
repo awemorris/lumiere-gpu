@@ -43,8 +43,9 @@ ALU_IMMB = 0x80
 F = dict(UNIT=(0, 4), OP=(4, 8), RD=(12, 7), RS1=(19, 7), RS2=(26, 7), RS3=(33, 7),
          IMM=(40, 32), MOD=(72, 7), HSEL=(79, 2), SUB=(81, 5), RM=(86, 3), CLS=(89, 3),
          NDST=(92, 3), USE1=(95, 1), USE2=(96, 1), USE3=(97, 1), WRD=(98, 1), PAIR=(99, 1),
-         ILL=(100, 1), RQS=(101, 1), RQD=(102, 1), SIDE=(103, 1), SAMP_SLOT=(104, 4))
-UOP_W = 108
+         ILL=(100, 1), RQS=(101, 1), RQD=(102, 1), SIDE=(103, 1), SAMP_SLOT=(104, 6),
+         TEX_HI=(110, 2), THREE=(112, 1))
+UOP_W = 113
 
 OPC = dict(OP=0x33, OPIMM=0x13, LUI=0x37, LOAD=0x03, STORE=0x23, BRANCH=0x63, OPFP=0x53,
            MADD=0x43, MSUB=0x47, NMSUB=0x4B, NMADD=0x4F, C0=0x0B, C1=0x2B, C2=0x5B, C3=0x7B)
@@ -215,7 +216,7 @@ def match(w):
                 continue
         if e["fmt"] == "R" and e["f7"] is not None and e["f7"] != d["f7"]:
             continue
-        if e["fmt"] == "R4" and e["opc"] != OPC["C0"] and bits(d["w0"], 25, 2) != 0:
+        if e["fmt"] == "R4" and bits(d["w0"], 25, 2) != 0:
             continue
         if e.get("shift") and bits(d["w0"], 25, 7) != e["f7"]:
             continue
@@ -225,6 +226,16 @@ def match(w):
             continue
         if "subv" in e and d["sub"] != e["subv"]:
             continue
+        if e["opc"] in (OPC["C0"], OPC["C1"], OPC["C2"], OPC["C3"]) and "subv" not in e:
+            if e.get("sub") == "atom":
+                pass
+            elif e["unit"] == U_TEX:
+                pass
+            elif e["unit"] == U_LDA:
+                if d["sub"] > 1:
+                    continue
+            elif d["sub"] != 0:
+                continue
         if e.get("movi"):
             continue        # movi is lui's alias
         return (n, e), d
@@ -255,7 +266,7 @@ def tex_off(w1):
 def uses(e, d):
     """(use1, use2, use3, wrd) of an entry."""
     ops = e["ops"]
-    u1 = "1" in ops or "m" in ops or "a" in ops
+    u1 = "1" in ops or "m" in ops or "a" in ops or (e["unit"] == U_LDA and bool(d["sub"] & 1))
     u2 = "2" in ops
     u3 = "3" in ops or (e.get("sub") == "atom" and d["sub"] & 15 == 10)
     return u1, u2, u3, "d" in ops
@@ -286,8 +297,25 @@ def decode(w, cfg):
             if d["sub"] & 16:
                 # The shared-memory form (atoms): the LDS unit.
                 e = dict(e, unit=U_LDS)
-        if e["unit"] == U_TEX and d["sub"] > 15:
-            ill = True
+        if e["unit"] == U_TEX:
+            tex_field = (bits(d["w1"], 14, 2) << 4) | bits(d["w1"], 17, 4)
+            samp_field = (bits(d["w1"], 30, 1) << 5) | (bits(d["w1"], 16, 1) << 4) | bits(d["w1"], 6, 4)
+            rmode = bool(d["sub"] & 16)
+            idx_lim = min(cfg["NREGS"], 63)
+            if e.get("pair"):
+                if bits(d["w1"], 31, 1) != 0:
+                    ill = True
+                if e["f3"] == 2 and samp_field != 0:
+                    ill = True
+                if rmode and (tex_field >= idx_lim or (e["f3"] != 2 and samp_field >= idx_lim)):
+                    ill = True
+            else:
+                if bits(d["w1"], 22, 10) != 0 or bits(d["w1"], 16, 1) != 0 or bits(d["w1"], 6, 4) != 0:
+                    ill = True
+                if rmode and tex_field >= idx_lim:
+                    ill = True
+        else:
+            samp_field = 0
         if e.get("packed") and not cfg["PACKED"]:
             ill = True
         if e.get("subgroup") and not cfg["SUBGROUP"]:
@@ -324,11 +352,13 @@ def decode(w, cfg):
         return 1 << F["ILL"][0]
     v = dict(UNIT=e["unit"], OP=e["op"], RD=d["rd"], RS1=d["rs1"], RS2=d["rs2"], RS3=d["rs3"],
              IMM=imm_of(e, d) & 0xFFFFFFFF, MOD=d["mod"], HSEL=d["hsel"],
-             SUB=d["sub"] | (16 if e.get("three") else 0),
+             SUB=d["sub"],
              RM=d["f3"] if e["fmt"] != "U" else 0, CLS=e["cls"], NDST=ndst, USE1=int(u1),
              USE2=int(u2), USE3=int(u3), WRD=int(wrd), PAIR=int(pair), ILL=0, RQS=int(rqs),
              RQD=int(rqd), SIDE=int(bool(e.get("side"))),
-             SAMP_SLOT=((d["w1"] >> 6) & 15) if e["unit"] == U_TEX else 0)
+             SAMP_SLOT=samp_field if e.get("pair") else 0,
+             TEX_HI=bits(d["w1"], 14, 2) if e["unit"] == U_TEX else 0,
+             THREE=int(bool(e.get("three"))))
     if e["fmt"] == "U":
         v["RS1"] = v["RS2"] = v["RS3"] = 0
         v["MOD"] = v["HSEL"] = v["SUB"] = 0
@@ -632,7 +662,7 @@ def dec_table(path, seed=1):
         vec.append(rnd.getrandbits(64))
     with open(path, "w") as f:
         for w in vec:
-            f.write("%016x%027x%027x\n" % (w, decode(w, CFGS[0]), decode(w, CFGS[1])))
+            f.write("%016x%029x%029x\n" % (w, decode(w, CFGS[0]), decode(w, CFGS[1])))
     return len(vec)
 
 

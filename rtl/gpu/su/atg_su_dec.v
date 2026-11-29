@@ -24,7 +24,7 @@
 
 module atg_su_dec #(
 	parameter WARP_W = 2,	/* log2(NWARPS) */
-	parameter UOP_W = 108,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 	parameter NREGS = 32,	/* GPRs per thread: 32 or 64 (r0..r62 at most; 63 is rq) */
 	parameter PACKED = 0,	/* 16-bit packed arithmetic present (else those opcodes are ISA faults; packh/unpackh always present) */
 	parameter SUBGROUP = 0,	/* shfl/vote/ballot present (CAPS[24]) */
@@ -228,7 +228,7 @@ module atg_su_dec #(
 	reg [WARP_W-1:0] s0_warp;
 	reg [15:0] s0_pc;
 	reg [31:7] s0_w0;
-	reg [29:0] s0_w1;
+	reg [31:0] s0_w1;
 	reg [28:0] s0_tab;
 	reg [6:0] s0_rs1_2;
 	reg [31:0] s0_imm_isb;
@@ -442,6 +442,13 @@ module atg_su_dec #(
 		wire p0_rqs2 = (p0_rs2 == 7'd63);
 		wire p0_rqs3 = (p0_rs3f == 7'd63);
 		wire p0_rqs1_2 = (p0_rs1_2 == 7'd63);
+		wire [5:0] p0_tex_field  = {p0_w1[15:14], p0_w1[20:17]};
+		wire [5:0] p0_samp_field = {p0_w1[30], p0_w1[16], p0_w1[9:6]};
+		wire p0_tex_idx_bad  = p0_w1[21] && ({26'd0, p0_tex_field}  >= ((NREGS < 63) ? NREGS : 63));
+		wire p0_samp_idx_bad = p0_w1[21] && ({26'd0, p0_samp_field} >= ((NREGS < 63) ? NREGS : 63));
+		wire p0_tex_w1_bad   = p0_w1[31] || p0_tex_idx_bad;
+		wire p0_samp_nz      = (p0_samp_field != 6'd0);
+		wire p0_texsz_w1_bad = (p0_w1[31:22] != 10'd0) || p0_w1[16] || (p0_w1[9:6] != 4'd0) || p0_tex_idx_bad;
 		wire p0_w0_11_bad = (p0_w0[1:0] != 2'b11);
 		wire [10:0] p0_imm_hi11_w;
 		am_add #(.W(11)) u_imm (.a({11{p0_w0[31]}}), .b({p0_w1[31], p0_w1[31:22]}), .ci(1'b0), .s(p0_imm_hi11_w), .co(im_co_unused));
@@ -470,7 +477,7 @@ module atg_su_dec #(
 		reg [WARP_W-1:0] p1_warp, p2_warp;
 		reg [15:0] p1_pc, p2_pc;
 		reg [31:0] p1_w0, p2_w0;
-		reg [29:0] p1_w1, p2_w1;
+		reg [31:0] p1_w1, p2_w1;
 		reg [6:0]  p1_rs1_2, p2_rs1_2;
 		reg [10:0] p1_imm_hi11;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] p1_oh_a, p1_oh_b, p1_oh_c;
@@ -478,10 +485,12 @@ module atg_su_dec #(
 		reg        p1_src1_bad, p1_src2_bad, p1_src3_bad;
 		reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge;
 		reg        p1_rqs1, p1_rqs2, p1_rqs3, p1_rqs1_2, p1_w0_11_bad;
+		reg        p1_tex_w1_bad, p1_samp_idx_bad, p1_samp_nz, p1_texsz_w1_bad;
 		reg        p2_is_u, p2_rs1_bad_t4, p2_rs1_bad_t3, p2_pair_bad;
 		reg        p2_src1_bad, p2_src2_bad, p2_src3_bad;
 		reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge;
 		reg        p2_rqs1, p2_rqs2, p2_rqs3, p2_rqs1_2, p2_w0_11_bad;
+		reg        p2_tex_w1_bad, p2_samp_idx_bad, p2_samp_nz, p2_texsz_w1_bad;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] p2_tab, p2_tab_ill;
 		reg        p2_d_db_63_r, p2_d_tc_r, p2_d_t4_r, p2_d_ms_a_r, p2_d_ms_b_r;
 		reg [31:0] p2_imm_isb;
@@ -602,10 +611,14 @@ module atg_su_dec #(
 		wire p2_d_cb = p2_d_tc_r && (p2_d_t4_r ? p2_rs1_bad_t4 : p2_rs1_bad_t3);
 		wire p2_d_db = p2_tab_ill[22] && (p2_dst_bad_64 || (p2_dst_bad_63 ? p2_d_db_63_r :
 			(p2_tab_ill[28] ? p2_dst_bad_tex : p2_dst_bad_ge)));
+		wire p2_is_texsz = (p2_tab_ill[7:4] == ATG_UNIT_TEX) && (p2_tab_ill[9:8] == 2'd3);
+		wire p2_is_texf  = p2_tab_ill[28] && (p2_tab_ill[9:8] == 2'd2);
+		wire p2_tex_bad  = (p2_tab_ill[28] && (p2_tex_w1_bad || (p2_is_texf ? p2_samp_nz : p2_samp_idx_bad))) ||
+			(p2_is_texsz && p2_texsz_w1_bad);
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
 			(p2_d_ms && MS4 == 0) || (p2_tab_ill[26] && SUBGROUP == 0) || (p2_tab_ill[27] && HAS_SA == 0) ||
 			(p2_tab_ill[19] && p2_src1_bad) || (p2_tab_ill[20] && p2_src2_bad) || (p2_tab_ill[21] && !p2_d_tc_r && p2_src3_bad) ||
-			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db;
+			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db || p2_tex_bad;
 		wire p2_tthree_nxt = p2_tab_ill[28] && p2_w0[30];
 
 		wire [10:0] s0_ce_b;
@@ -637,7 +650,7 @@ module atg_su_dec #(
 				p1_warp         <= {WARP_W{1'b0}};
 				p1_pc           <= 16'd0;
 				p1_w0           <= 32'd0;
-				p1_w1           <= 30'd0;
+				p1_w1           <= 32'd0;
 				p1_rs1_2        <= 7'd0;
 				p1_imm_hi11     <= 11'd0;
 				p1_oh_a         <= 9'd0;
@@ -659,6 +672,10 @@ module atg_su_dec #(
 				p1_rqs3         <= 1'b0;
 				p1_rqs1_2       <= 1'b0;
 				p1_w0_11_bad    <= 1'b0;
+				p1_tex_w1_bad   <= 1'b0;
+				p1_samp_idx_bad <= 1'b0;
+				p1_samp_nz      <= 1'b0;
+				p1_texsz_w1_bad <= 1'b0;
 				p2_valid        <= 1'b0;
 				p2_valid_b      <= 1'b0;
 				p2_valid_c      <= 1'b0;
@@ -666,7 +683,7 @@ module atg_su_dec #(
 				p2_warp         <= {WARP_W{1'b0}};
 				p2_pc           <= 16'd0;
 				p2_w0           <= 32'd0;
-				p2_w1           <= 30'd0;
+				p2_w1           <= 32'd0;
 				p2_rs1_2        <= 7'd0;
 				p2_is_u         <= 1'b0;
 				p2_rs1_bad_t4   <= 1'b0;
@@ -684,6 +701,10 @@ module atg_su_dec #(
 				p2_rqs3         <= 1'b0;
 				p2_rqs1_2       <= 1'b0;
 				p2_w0_11_bad    <= 1'b0;
+				p2_tex_w1_bad   <= 1'b0;
+				p2_samp_idx_bad <= 1'b0;
+				p2_samp_nz      <= 1'b0;
+				p2_texsz_w1_bad <= 1'b0;
 				p2_tab          <= 29'd0;
 				p2_tab_ill      <= 29'd0;
 				p2_d_db_63_r    <= 1'b0;
@@ -698,7 +719,7 @@ module atg_su_dec #(
 				s0_warp         <= {WARP_W{1'b0}};
 				s0_pc           <= 16'd0;
 				s0_w0           <= 25'd0;
-				s0_w1           <= 30'd0;
+				s0_w1           <= 32'd0;
 				s0_tab          <= 29'd0;
 				s0_rs1_2        <= 7'd0;
 				s0_imm_isb      <= 32'd0;
@@ -753,7 +774,7 @@ module atg_su_dec #(
 					p1_is_u      <= (p0_w0[6:0] == 7'b0110111);
 				end
 				if (p1_ce_b[22]) p1_w1[15:0]  <= p0_w1[15:0];
-				if (p1_ce_b[23]) p1_w1[29:16] <= p0_w1[29:16];
+				if (p1_ce_b[23]) p1_w1[31:16] <= p0_w1[31:16];
 				if (p1_ce_b[24]) begin
 					p1_warp   <= p0_warp;
 					p1_rs1_2  <= p0_rs1_2;
@@ -773,7 +794,11 @@ module atg_su_dec #(
 					p1_dst_bad_63  <= p0_dst_bad_63;
 					p1_dst_bad_tex <= p0_dst_bad_tex;
 					p1_dst_bad_ge  <= p0_dst_bad_ge;
-					p1_w0_11_bad   <= p0_w0_11_bad;
+					p1_w0_11_bad    <= p0_w0_11_bad;
+					p1_tex_w1_bad   <= p0_tex_w1_bad;
+					p1_samp_idx_bad <= p0_samp_idx_bad;
+					p1_samp_nz      <= p0_samp_nz;
+					p1_texsz_w1_bad <= p0_texsz_w1_bad;
 				end
 				if (p1_ce_b[26]) p1_oh_a <= p0_oh_w;
 				if (p1_ce_b[27]) p1_oh_b <= p0_oh_w;
@@ -799,7 +824,7 @@ module atg_su_dec #(
 				if (p2_ce_b[5])  p2_w0[22:7]       <= p1_w0[22:7];
 				if (p2_ce_b[6])  p2_w0[31:23]      <= p1_w0[31:23];
 				if (p2_ce_b[7])  p2_w1[15:0]       <= p1_w1[15:0];
-				if (p2_ce_b[8])  p2_w1[29:16]      <= p1_w1[29:16];
+				if (p2_ce_b[8])  p2_w1[31:16]      <= p1_w1[31:16];
 				if (p2_ce_b[9])  p2_imm_isb[15:0]  <= p1_imm_isb[15:0];
 				if (p2_ce_b[10]) p2_imm_isb[31:16] <= p1_imm_isb[31:16];
 				if (p2_ce_b[11]) begin
@@ -827,7 +852,11 @@ module atg_su_dec #(
 					p2_dst_bad_63  <= p1_dst_bad_63;
 					p2_dst_bad_tex <= p1_dst_bad_tex;
 					p2_dst_bad_ge  <= p1_dst_bad_ge;
-					p2_w0_11_bad   <= p1_w0_11_bad;
+					p2_w0_11_bad    <= p1_w0_11_bad;
+					p2_tex_w1_bad   <= p1_tex_w1_bad;
+					p2_samp_idx_bad <= p1_samp_idx_bad;
+					p2_samp_nz      <= p1_samp_nz;
+					p2_texsz_w1_bad <= p1_texsz_w1_bad;
 					p2_d_db_63_r   <= p1_d_db_63_w;
 					p2_d_tc_r      <= p1_d_tc_w;
 					p2_d_t4_r      <= p1_d_t4_w;
@@ -855,7 +884,7 @@ module atg_su_dec #(
 					s0_tex_ctl_r    <= p2_tab[28];
 				end
 				if (s0_ce_b[4]) s0_w1[14:0]  <= p2_w1[14:0];
-				if (s0_ce_b[5]) s0_w1[29:15] <= p2_w1[29:15];
+				if (s0_ce_b[5]) s0_w1[31:15] <= p2_w1[31:15];
 				if (s0_ce_b[6]) begin
 					s0_tab[14:0] <= {p2_tab[14:4], 4'd0};
 					s0_tthree_r  <= p2_tthree_nxt;
@@ -884,7 +913,7 @@ module atg_su_dec #(
 			d_f7_t0, d_f7_t1, d_f7_t2, d_f7_c0, d_rd, d_imm_a_w, d_hi, d_rs1_2, d_rqs1, d_rqs2, d_rqs3, d_rqs1_2,
 			d_dst_bad_64, d_dst_bad_63, d_dst_bad_tex, d_dst_bad_ge, d_src1_bad, d_src2_bad, d_src3_bad,
 			d_pair_bad, d_rs1_bad_t3, d_rs1_bad_t4, d_w0_11_bad, d_is_b, d_is_s, d_is_u, r2_co_unused, p0_r2_co_unused,
-			im_co_unused, u_valid_comb, u_warp_comb, u_pc_comb, u_uop_comb, s0_tab[3:0], p0_w1[31:30],
+			im_co_unused, u_valid_comb, u_warp_comb, u_pc_comb, u_uop_comb, s0_tab[3:0],
 			p1_w0[6:0], p2_w0[6:0], p1_tab_w, p2_tab[3:0],
 			p0_ot0_opc[6], p0_ot0b_opc[6], p0_ot1_opc[6], p0_rdy_op_un, p0_rdy_oi_un,
 			p0_rdy_fp_un, p0_rdy_ot0_un, p0_rdy_ot0b_un, p0_rdy_ot1_un, p0_rdy_c0_un, p0_rdy_c1_un, p0_rdy_c2_un, p0_rdy_c3_un,
@@ -922,7 +951,7 @@ module atg_su_dec #(
 			s0_warp <= {WARP_W{1'b0}};
 			s0_pc <= 16'd0;
 			s0_w0 <= 25'd0;
-			s0_w1 <= 30'd0;
+			s0_w1 <= 32'd0;
 			s0_tab <= 29'd0;
 			s0_rs1_2 <= 7'd0;
 			s0_imm_isb <= 32'd0;
@@ -944,7 +973,7 @@ module atg_su_dec #(
 	endgenerate
 
 	wire [31:0] w0 = (PIPE_TAB != 0) ? {s0_w0, 7'd0} : d_w0;
-	wire [31:0] w1 = (PIPE_TAB != 0) ? {2'd0, s0_w1} : d_w1;
+	wire [31:0] w1 = (PIPE_TAB != 0) ? s0_w1 : d_w1;
 	wire [28:0] tab_out = (PIPE_TAB != 0) ? s0_tab : d_tab_out;
 	wire [6:0] rs1_2 = (PIPE_TAB != 0) ? s0_rs1_2 : d_rs1_2;
 	wire [31:0] imm_isb = (PIPE_TAB != 0) ? s0_imm_isb : d_imm_isb;
@@ -989,10 +1018,18 @@ module atg_su_dec #(
 			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex) :
 			(tex ? d_dst_bad_tex : d_dst_bad_ge)));
 		wire need_ms = unit == ATG_UNIT_TEX && op[1:0] == 2'd3 && op[6] && op[3];
+		wire [5:0] tex_field  = {w1[15:14], w1[20:17]};
+		wire [5:0] samp_field = {w1[30], w1[16], w1[9:6]};
+		wire tex_idx_bad  = w1[21] && ({26'd0, tex_field}  >= ((NREGS < 63) ? NREGS : 63));
+		wire samp_idx_bad = w1[21] && ({26'd0, samp_field} >= ((NREGS < 63) ? NREGS : 63));
+		wire is_texf      = tex && (op[1:0] == 2'd2);
+		wire is_texsz     = (unit == ATG_UNIT_TEX) && (op[1:0] == 2'd3);
+		wire tex_bad      = (tex && (w1[31] || tex_idx_bad || (is_texf ? (samp_field != 6'd0) : samp_idx_bad))) ||
+			(is_texsz && ((w1[31:22] != 10'd0) || w1[16] || (w1[9:6] != 4'd0) || tex_idx_bad));
 		assign ill = d_w0_11_bad || !def || (need_pk && PACKED == 0) || (need_ms && MS4 == 0) ||
 			(need_sg && SUBGROUP == 0) || (need_sa && HAS_SA == 0) ||
 			(use1 && d_src1_bad) || (use2 && d_src2_bad) || (use3 && !tcmp && d_src3_bad) ||
-			pair_bad || cmp_bad || dst_bad;
+			pair_bad || cmp_bad || dst_bad || tex_bad;
 	end else begin : g_ill_pipe
 		assign ill = s0_ill_rep[0];
 	end
@@ -1058,9 +1095,11 @@ module atg_su_dec #(
 		end
 		if (not_fmu_2) begin
 			uop_raw[ATG_UOP_HSEL +: 2] = w1[16:15];
-			uop_raw[ATG_UOP_SUB +: 5] = {sub[4] | tthree, sub[3:0]};
+			uop_raw[ATG_UOP_SUB +: 5] = sub;
 			uop_raw[ATG_UOP_RM +: 3] = f3;
-			uop_raw[ATG_UOP_SAMP_SLOT +: 4] = tex_ctl ? w1[9:6] : 4'd0;
+			uop_raw[ATG_UOP_SAMP_SLOT +: 6] = tex_ctl ? {w1[30], w1[16], w1[9:6]} : 6'd0;
+			uop_raw[ATG_UOP_TEX_HI +: 2] = (unit == ATG_UNIT_TEX) ? w1[15:14] : 2'd0;
+			uop_raw[ATG_UOP_THREE] = tthree;
 		end
 	end
 

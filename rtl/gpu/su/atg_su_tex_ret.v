@@ -413,9 +413,9 @@ module atg_su_tex_ret #(
 			else if (beat_adv_g0)
 				c <= c_next;
 			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1) begin
-				if ((kcr < 4 ? head_go_g1 : head_go_g2) && en_post_tret0[14 + (kcr / 4)])
+				if ((kcr < 4 ? head_go_g1 : head_go_g2) && en_post_tret0[(14 + (kcr / 4)) % 16])
 					c_rep[kcr] <= 2'd0;
-				else if ((kcr < 4 ? beat_adv_g1 : beat_adv_g2) && en_post_tret_c0[24 + kcr])
+				else if ((kcr < 4 ? beat_adv_g1 : beat_adv_g2) && en_post_tret_c0[(24 + kcr) % 32])
 					c_rep[kcr] <= c_next;
 			end
 `endif

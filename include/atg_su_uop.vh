@@ -15,7 +15,7 @@
 
 /* verilator lint_off UNUSEDPARAM */
 
-localparam ATG_UOP_W = 108;
+localparam ATG_UOP_W = 113;
 
 /* Field positions (LSB) and widths. */
 localparam ATG_UOP_UNIT = 0;	/* [3:0] the unit, below */
@@ -36,11 +36,13 @@ localparam ATG_UOP_USE2 = 96;	/* rs2 is read */
 localparam ATG_UOP_USE3 = 97;	/* rs3 is read */
 localparam ATG_UOP_WRD = 98;	/* rd is written */
 localparam ATG_UOP_PAIR = 99;	/* rs1 and rs1+1 are read (texl/texb/texf) */
-localparam ATG_UOP_ILL = 100;	/* ISA fault (FAULT kind 8) */
+localparam ATG_UOP_ILL = 100;	/* ISA fault (FAULT kind 1) */
 localparam ATG_UOP_RQS = 101;	/* a source is rq (pop) */
 localparam ATG_UOP_RQD = 102;	/* rd is rq (push) */
 localparam ATG_UOP_SIDE = 103;	/* has side effects: use the side-effect lane mask */
-localparam ATG_UOP_SAMP_SLOT = 104; /* [107:104] sampler slot (w1[9:6]) for texture instructions (N62, N77) */
+localparam ATG_UOP_SAMP_SLOT = 104; /* [109:104] sampler slot ({w1[30],w1[16],w1[9:6]}) for tex (A36) */
+localparam ATG_UOP_TEX_HI = 110;    /* [111:110] texture slot high bits w1[15:14] (A36) */
+localparam ATG_UOP_THREE = 112;     /* [112] 3D tex .3 bit (w0[30] / funct7[5], separated from sub[4] R-mode) */
 
 /* Units (ATG_UOP_UNIT). */
 localparam [3:0] ATG_UNIT_NONE = 4'd0;	/* nop */

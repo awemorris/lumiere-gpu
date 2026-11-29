@@ -327,7 +327,7 @@ module atg_su #(
 `endif
 	parameter SB_ENTRIES = 4,	/* Scoreboard entries per warp (KC705 8) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
-	parameter UOP_W = 108,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 	parameter SHORT_LAT = 9,	/* Cycles from x_valid to the short result (one fixed pipeline for classes a and f, design §3.1.1) */
 	parameter NSU = 1,	/* SUs in the GPU */
 	parameter SU_INDEX = 0,	/* This SU's number */

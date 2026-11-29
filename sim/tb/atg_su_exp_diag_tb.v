@@ -15,7 +15,7 @@ module atg_su_exp_diag_tb;
 	reg x_valid = 1'b0;
 	reg [1:0] x_warp = 0;
 	reg [2:0] x_grp = 0;
-	reg [107:0] x_uop = 0;
+	reg [ATG_UOP_W-1:0] x_uop = 0;
 	reg [NPHYS*32-1:0] x_b = 0;
 	reg [2*NPHYS-1:0] x_mask = 0;
 	reg [31:0] x_info = 0;
@@ -99,7 +99,7 @@ module atg_su_exp_diag_tb;
 			x_valid = 1'b1;
 			x_warp = s;
 			x_grp = g;
-			x_uop = 108'd0;
+			x_uop = {ATG_UOP_W{1'b0}};
 			x_uop[3:0] = 4'd10; /* ATG_UNIT_EXP */
 			x_uop[40 +: 32] = tg;
 			x_info = {14'd0, 2'd1, 16'd0}; /* stage 1 = FS, seq = 0 */

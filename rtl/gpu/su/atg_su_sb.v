@@ -38,7 +38,7 @@ module atg_su_sb #(
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter SB_ENTRIES = 4,	/* Scoreboard entries per warp (KC705 8) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
-	parameter UOP_W = 108,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 	parameter SHORT_LAT = 6,	/* Cycles from x_valid to the short result */
 	parameter BYPASS = 0,	/* Short interlock bypass support (0: stall until RF write, 1: bypass) */
 	parameter FAST_REL = 1	/* 1: 1-cycle combinational issue; 0: 3-stage registered issue pipeline */
@@ -186,7 +186,7 @@ module atg_su_sb #(
 	am_add #(.W(6)) u_add_rdp1 (.a(rd_in_p1), .b(6'd1), .ci(1'b0), .s(rd_p1), .co());
 	am_add #(.W(6)) u_add_rdp2 (.a(rd_in_p2), .b(6'd2), .ci(1'b0), .s(rd_p2), .co());
 	am_add #(.W(6)) u_add_rdp3 (.a(rd_in_p3), .b(6'd3), .ci(1'b0), .s(rd_p3), .co());
-	wire src5 = unit == ATG_UNIT_TEX && u_uop[ATG_UOP_SUB + 4] && op[ATG_TEX_CFORM] &&
+	wire src5 = unit == ATG_UNIT_TEX && u_uop[ATG_UOP_THREE] && op[ATG_TEX_CFORM] &&
 		rs3_lt62;
 	wire dst = wrd && rd_lt63;
 

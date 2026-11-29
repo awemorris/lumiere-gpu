@@ -282,8 +282,8 @@ module atg_cp_regs_tb;
 		/* id */
 		expect0("id", GHCI_REG_MAGIC, GHCI_MAGIC_VALUE);
 		expect0("id", GHCI_REG_VERSION, 32'h00010000);
-		expect0("id", GHCI_REG_BOOT_CAPS, {16'd0, PA_BITS_ENC, VA_BITS_ENC, 8'h01});
-		expect0("id", GHCI_REG_EXTCAP_PTR, 32'h00000100);
+		expect0("id", GHCI_REG_BOOT_CAPS, {16'd0, PA_BITS_ENC, VA_BITS_ENC, 8'h09});
+		expect0("id", GHCI_REG_EXTCAP_PTR, 32'd0);
 		expect0("id", GHCI_REG_GCLK_HZ, 32'd0);
 		expect0("id", GHCI_REG_NATIVE_ISA_ID, 32'd0);
 		expect0("id", GHCI_REG_RESIDENT_WARPS, 32'd0);
@@ -308,7 +308,7 @@ module atg_cp_regs_tb;
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs: b0.cap_res_warps %h, expected 00400018", b0.cap_res_warps);
 		end
-		if (b0.cap_vendor_id !== 32'h56454E44 || b0.cap_device_id !== 32'h44455631 ||
+		if (b0.cap_vendor_id !== 32'h00004E44 || b0.cap_device_id !== 32'h00005631 ||
 		    b0.cap_subsystem !== {16'h0007, 16'h10EE}) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs: b0 vendor/device/subsystem mismatch");
@@ -321,36 +321,31 @@ module atg_cp_regs_tb;
 		if (errors == 0)
 			$display("PASS atg_cp_regs.id");
 		e0 = errors;
-		/* extcap */
-		walk(0, 64'h03, 256'h160);
-		walk(1, 64'h060403, {32'h170, 32'h180, 32'h160});
-		walk(2, 64'h08_07_06_04_03_02_01, {32'h1E0, 32'h140, 32'h170, 32'h180, 32'h160, 32'h0,
-			32'h10000});
-		/* MEM's words where it is listed; 0 where it is not. */
-		rd(17'h001E0);
+		/* MEM window (0x100-0x130) where MEM is present; 0 where it is not. */
+		rd(17'h00100);
 		if (v2 !== 32'h80000000 || v0 !== 32'd0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.extcap: LOCAL_BASE %h, without MEM %h", v2, v0);
 		end
-		rd(17'h001E4);
+		rd(17'h00108);
 		if (v2 !== 32'h40000000 || v0 !== 32'd0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.extcap: LOCAL_SIZE %h, without MEM %h", v2, v0);
 		end
-		rd(17'h001E8);
+		rd(17'h00128);
 		if (v2 !== 32'h04000000 || v0 !== 32'd0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.extcap: WINDOW_SIZE %h, without MEM %h", v2, v0);
 		end
-		rd(17'h001EC);
+		rd(17'h00120);
 		if (v2 !== 32'h80000000 || v0 !== 32'd0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.extcap: HOST_LIMIT %h, without MEM %h", v2, v0);
 		end
-		rd(17'h001C0);
+		rd(17'h001E0);
 		if (v2 !== 32'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_regs.extcap: %h at MEM's old offset 0x1C0", v2);
+			$display("FAIL atg_cp_regs.extcap: %h at MEM's old offset 0x1E0", v2);
 		end
 		rd(17'h001F4);
 		if (v2 !== 32'd0 || v0 !== 32'd0) begin
@@ -381,43 +376,43 @@ module atg_cp_regs_tb;
 		if (errors == e0)
 			$display("PASS atg_cp_regs.snoop");
 		e0 = errors;
-		/* window: WINDOW_CTRL.ENABLE (MEM +0x10), 1 after the reset; 0 without MEM. */
-		rd(17'h001F0);
+		/* window: WINDOW_CTRL.ENABLE (0x130), 1 after the reset; 0 without MEM. */
+		rd(17'h00130);
 		if (v2 !== 32'd1 || !win2 || v0 !== 32'd0 || win0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.window: after reset %h/%b, without MEM %h/%b", v2, win2, v0, win0);
 		end
-		wr(17'h001F0, 32'h0, 4'b1111);
+		wr(17'h00130, 32'h0, 4'b1111);
 		@(negedge clk);
 		reg_wr = 0;
-		rd(17'h001F0);
+		rd(17'h00130);
 		if (v2 !== 32'd0 || win2 || v0 !== 32'd0 || win0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.window: closed %h/%b, without MEM %h/%b", v2, win2, v0, win0);
 		end
-		wr(17'h001F0, 32'h1, 4'b1110);	/* bit 0's byte not written */
+		wr(17'h00130, 32'h1, 4'b1110);	/* bit 0's byte not written */
 		@(negedge clk);
 		reg_wr = 0;
-		rd(17'h001F0);
+		rd(17'h00130);
 		if (v2 !== 32'd0 || win2) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.window: a write without byte 0 opened it");
 		end
-		wr(17'h001F0, 32'hFFFFFFFF, 4'b1111);
+		wr(17'h00130, 32'hFFFFFFFF, 4'b1111);
 		@(negedge clk);
 		reg_wr = 0;
-		rd(17'h001F0);
+		rd(17'h00130);
 		if (v2 !== 32'd1 || !win2 || v0 !== 32'd0 || win0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.window: reopened %h/%b, without MEM %h/%b", v2, win2, v0, win0);
 		end
-		wr(17'h001F0, 32'h0, 4'b1111);
+		wr(17'h00130, 32'h0, 4'b1111);
 		@(negedge clk);
 		reg_wr = 0;
 		rst_n = 0;
 		@(negedge clk);
 		rst_n = 1;
-		rd(17'h001F0);
+		rd(17'h00130);
 		if (v2 !== 32'd1 || !win2) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_regs.window: not open again after the reset");
@@ -465,7 +460,7 @@ module atg_cp_regs_tb;
 			$display("PASS atg_cp_regs.ormux");
 		e0 = errors;
 		/* fmt: the list entry, FMT_INDEX window reads 0, format features via u_caps, LIMITS; 0x200+ unmapped */
-		walk(3, 64'h0B0A03, {32'h0, 32'h140, 32'h160});
+		/* bench 3 legacy chain walk removed in GHCI 1.0 */
 		wr(17'h00200, 32'hDEADBEEF, 4'b1111);
 		@(negedge clk);
 		reg_wr = 0;

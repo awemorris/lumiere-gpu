@@ -2531,11 +2531,11 @@ module atg_top #(
 
 			atg_su_pt #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
-				.UOP_W(108), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
+				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
 				.clk(clk), .rst_n(core_rst_n),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
-				.x_uop(108'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
+				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(sp_pt_exp_valid), .pt_exp_ready(sp_pt_exp_ready),
 				.pt_exp_end(sp_pt_exp_end), .pt_exp_blk(sp_pt_exp_blk),
 				.pt_exp_grp(sp_pt_exp_grp), .pt_exp_word(sp_pt_exp_word),
@@ -3015,11 +3015,11 @@ module atg_top #(
 
 			atg_su_pt #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
-				.UOP_W(108), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
+				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
 				.clk(clk), .rst_n(core_rst_n),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
-				.x_uop(108'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
+				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(fab_pt_exp_valid), .pt_exp_ready(fab_pt_exp_ready),
 				.pt_exp_end(sp_pt_exp_end), .pt_exp_blk(sp_pt_exp_blk),
 				.pt_exp_grp(sp_pt_exp_grp), .pt_exp_word(sp_pt_exp_word),

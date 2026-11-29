@@ -1585,17 +1585,13 @@ module atg_cp_seq #(
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
 		((h_lo_dec[3:1] == 3'b011) && !UNITS[4]);
 	wire gh_abs4 = !h_lo_dec[3] && (h_lo_dec[2:0] != 3'd7) && !UNITS[1];
-	wire gh_abs5 = !h_lo_dec[3] && (
-		(HAS_DISP == 0) ||
-		((h_lo_dec[2:0] == 3'd4) && (HAS_CURSOR == 0)) ||
-		((h_lo_dec[2:0] == 3'd7) && (HAS_I2C == 0))
-	);
+	wire gh_abs5 = !h_lo_dec[3] && (HAS_DISP == 0);
 	wire ghci_absent_op = (gh_r1 & gh_abs1) | (gh_r2 & gh_abs2) | (gh_r3 & gh_abs3) | (gh_r4 & gh_abs4) | (gh_r5 & gh_abs5);
 `ifdef SYNTH_ASIC
-	wire gh_bad_other = hdr_flt_r[7] || (hdr_flt_r[6] ? (hdr_flt_r[5] || !hdr_flt_r[4]) : (!hdr_flt_r[5] && !hdr_flt_r[4]));
+	wire gh_bad_other = hdr_flt_r[7] || (hdr_flt_r[6] ? hdr_flt_r[5] : (!hdr_flt_r[5] && !hdr_flt_r[4]));
 	wire [7:0] gh5_dw_dec = hdr_flt_r[15:8];
 `else
-	wire gh_bad_other = hdr_r[7] || (hdr_r[6] ? (hdr_r[5] || !hdr_r[4]) : (!hdr_r[5] && !hdr_r[4]));
+	wire gh_bad_other = hdr_r[7] || (hdr_r[6] ? hdr_r[5] : (!hdr_r[5] && !hdr_r[4]));
 	wire [7:0] gh5_dw_dec = hdr_r[15:8];
 `endif
 	wire gh_bad1 = h_lo_dec[3] && (h_lo_dec[2:0] != 3'd0);
@@ -1631,9 +1627,9 @@ module atg_cp_seq #(
 
 	wire [3:0] gm_r1 = {
 		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h1),
-		(h_lo_dec == 4'h2) || (h_lo_dec == 4'h5) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h7) || (h_lo_dec == 4'h8),
-		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h3) || (h_lo_dec == 4'h4) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h8),
-		(h_lo_dec == 4'h5) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h7)
+		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h2) || (h_lo_dec == 4'h5) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h7) || (h_lo_dec == 4'h8),
+		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h1) || (h_lo_dec == 4'h3) || (h_lo_dec == 4'h4) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h8),
+		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h1) || (h_lo_dec == 4'h2) || (h_lo_dec == 4'h5) || (h_lo_dec == 4'h6) || (h_lo_dec == 4'h7)
 	};
 	wire [3:0] gm_r2 = {
 		h_lo_dec == 4'hb,

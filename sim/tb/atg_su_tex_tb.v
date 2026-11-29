@@ -260,7 +260,8 @@ module atg_su_tex_run #(
 				x_uop <= 0;
 				x_uop[ATG_UOP_UNIT +: 4] <= ATG_UNIT_TEX;
 				x_uop[ATG_UOP_OP +: 8] <= op;
-				x_uop[ATG_UOP_SUB +: 5] <= {three, slot};
+				x_uop[ATG_UOP_SUB +: 4] <= slot;
+				x_uop[ATG_UOP_THREE] <= three;
 				x_uop[ATG_UOP_IMM +: 32] <= {20'd0, offs};
 				x_uop[ATG_UOP_RD +: 7] <= rd;
 				x_mask <= {{NPHYS{1'b1}}, ex};

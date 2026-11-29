@@ -43,7 +43,7 @@ module atg_su_tex #(
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
-	parameter UOP_W = 108	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter UOP_W = 113	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -119,7 +119,7 @@ module atg_su_tex #(
 
 	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX;
 	wire cform = x_uop[ATG_UOP_OP + ATG_TEX_CFORM];
-	wire three = x_uop[ATG_UOP_SUB + 4];	/* a .3 form (atg_su_dec) */
+	wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 	wire wide = cform || three;	/* two operand passes */
 	wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
 	wire rq_ready;

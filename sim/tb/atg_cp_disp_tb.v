@@ -510,9 +510,9 @@ module atg_cp_disp_tb;
 		/* 0x50 non-zero comp_val[63:56] -> INVALID_OP */
 		stage_pkt({16'h0101, 8'd6, 8'h50}, 32'd0, 32'h1000, 32'd0, 32'h1, 32'h0100_0000, 0,0,0,0);
 		check32("dec_50_cval_hi", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
-		/* 0x51 VSYNC_WAIT && IMMEDIATE */
+		/* 0x51 VSYNC_WAIT && IMMEDIATE (IMMEDIATE wins -> valid) */
 		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd256, 32'h28, 32'h03, 32'd1, 0, 0);
-		check32("dec_51_vs_imm", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
+		check32("dec_51_vs_imm", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd0);
 		/* 0x51 RECORD_IRQ && !RECORD_ENABLE */
 		stage_pkt({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h1000, 0, 32'd256, 32'h28, 32'h20, 32'd1, 32'h1200, 0);
 		check32("dec_51_irq_no_rec", {30'd0, disp_pkt_absent, disp_pkt_invalid}, 32'd1);
@@ -533,7 +533,7 @@ module atg_cp_disp_tb;
 		bd_hdr = {16'h0000, 8'd4, 8'h54};
 		bd_pkt_clr = 1'b1; @(negedge clk); bd_pkt_clr = 1'b0;
 		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk); bd_pay_we = 1'b0; #1;
-		check32("dec_54_absent", {30'd0, bd_pkt_absent, bd_pkt_invalid}, 32'd2);
+		check32("dec_54_absent", {30'd0, bd_pkt_absent, bd_pkt_invalid}, 32'd1);
 		if (errors == e0) $display("PASS atg_cp_disp.decode");
 
 		/* ---------------- 2. MODES (0x55 & 0x52) ---------------- */

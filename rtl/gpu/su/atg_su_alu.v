@@ -28,7 +28,7 @@ module atg_su_alu #(
 	parameter WARP_W = 2,
 	parameter GRP_W = 2,
 	parameter SBE_W = 2,
-	parameter UOP_W = 108,
+	parameter UOP_W = 113,
 	parameter SHORT_LAT = 6	/* Cycles from x_valid to the short result */
 ) (
 	input wire clk,

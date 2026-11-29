@@ -387,19 +387,19 @@ module atg_cp_disp #(
 	wire        dec_f_rec_en  = pkt_dw[6][3];
 	wire        dec_f_rec_irq = pkt_dw[6][5];
 	wire        dec_f_inv     = dec_disp_bad || (|dec_hflags) ||
-		(|pkt_dw[6][31:6]) || (pkt_dw[6][0] && pkt_dw[6][1]) || pkt_dw[7][31] ||
+		(|pkt_dw[6][31:6]) || pkt_dw[7][31] ||
 		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) ||
 		(!dec_f_cur && ((pkt_dw[4] == 32'd0) || (|pkt_dw[4][5:0]) || (|pkt_dw[5][31:8]) || !dec_f_fmt_map[2])) ||
 		(dec_f_cur && (HAS_CURSOR != 0) && ((pkt_dw[4] != 32'd0) || (pkt_dw[5] != 32'd0))) ||
 		(dec_f_rec_irq && !dec_f_rec_en) ||
-		(dec_f_rec_en && ((|pkt_dw[8][2:0]) || fn_pa_oob(pkt_dw[9]) || !(|{pkt_dw[9], pkt_dw[8]})));
+		(dec_f_rec_en && ((|pkt_dw[8][2:0]) || fn_pa_oob(pkt_dw[9])));
 
-	wire c50_bad = dec_cw && ((|pkt_dw[2][2:0]) || fn_pa_oob(pkt_dw[3]) || !(|{pkt_dw[3], pkt_dw[2]}) || (|pkt_dw[5][31:24]));
-	wire c52_bad = dec_cw && ((|pkt_dw[4][2:0]) || fn_pa_oob(pkt_dw[5]) || !(|{pkt_dw[5], pkt_dw[4]}) || (|pkt_dw[7][31:24]));
-	wire c53_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || !(|{pkt_dw[6], pkt_dw[5]}) || (|pkt_dw[8][31:24]));
-	wire c55_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || !(|{pkt_dw[6], pkt_dw[5]}) || (|pkt_dw[8][31:24]));
-	wire c56_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || !(|{pkt_dw[6], pkt_dw[5]}));
-	wire c57_bad = dec_cw && ((|pkt_dw[6][2:0]) || fn_pa_oob(pkt_dw[7]) || !(|{pkt_dw[7], pkt_dw[6]}) || (|pkt_dw[9][31:24]));
+	wire c50_bad = dec_cw && ((|pkt_dw[2][2:0]) || fn_pa_oob(pkt_dw[3]) || (|pkt_dw[5][31:24]));
+	wire c52_bad = dec_cw && ((|pkt_dw[4][2:0]) || fn_pa_oob(pkt_dw[5]) || (|pkt_dw[7][31:24]));
+	wire c53_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || (|pkt_dw[8][31:24]));
+	wire c55_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || (|pkt_dw[8][31:24]));
+	wire c56_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]));
+	wire c57_bad = dec_cw && ((|pkt_dw[6][2:0]) || fn_pa_oob(pkt_dw[7]) || (|pkt_dw[9][31:24]));
 
 	wire dec_50_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:3]) || c50_bad;
 	wire dec_52_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:1]) ||
@@ -427,8 +427,8 @@ module atg_cp_disp #(
 		(|pkt_dw[4][1:0]) || fn_pa_oob(pkt_dw[5]) || !(|{pkt_dw[5], pkt_dw[4]}) ||
 		c57_bad;
 
-	assign disp_pkt_absent = dec_f_abs || dec_54_abs || dec_57_abs;
-	assign disp_pkt_invalid = !disp_pkt_absent && (
+	assign disp_pkt_absent = 1'b0;
+	assign disp_pkt_invalid = dec_f_abs || dec_54_abs || dec_57_abs || (
 		(dec_op == OP_DISP_SET         && dec_50_inv) ||
 		(dec_op == OP_FLIP             && dec_f_inv)  ||
 		(dec_op == OP_DISP_SET_MODE    && dec_52_inv) ||

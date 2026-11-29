@@ -60,42 +60,44 @@ module atg_su_dec_tabc (
 	wire sub_le6  = (sub <= 5'd6);
 	wire sub_le3  = (sub <= 5'd3);
 	wire sub_le1  = (sub <= 5'd1);
+	wire sub_z    = (sub == 5'd0);
 
 	reg def_c0, def_c1, def_c2, def_c3;
 	always @(*) begin
 		case (f3)
-		3'd0, 3'd1, 3'd4, 3'd6: def_c0 = 1'b1;
-		3'd2: def_c0 = (sub[3:0] <= 4'd10);
-		3'd5, 3'd7: def_c0 = f7_0;
+		3'd0, 3'd1, 3'd4, 3'd6: def_c0 = sub_z;
+		3'd2: def_c0 = (sub[3:0] <= 4'd10) && (fmt2 == 2'd0);
+		3'd5, 3'd7: def_c0 = f7_0 && sub_z;
 		default: def_c0 = 1'b0;
 		endcase
 
 		case (f3)
-		3'd0: def_c1 = !sub[4] && f7_c1_0;
-		3'd1: def_c1 = !sub[4] && f7_c1_1;
-		3'd2: def_c1 = !sub[4] && (f7_0 || f7_20);
-		3'd3: def_c1 = !sub[4] && f7_0 && (rs2f[4:2] == 3'd0);
-		3'd4, 3'd5: def_c1 = 1'b1;
+		3'd0: def_c1 = f7_c1_0;
+		3'd1: def_c1 = f7_c1_1;
+		3'd2: def_c1 = f7_0 || f7_20;
+		3'd3: def_c1 = f7_0 && (rs2f[4:2] == 3'd0);
+		3'd4: def_c1 = sub_z;
+		3'd5: def_c1 = sub_le1;
 		3'd6: def_c1 = f7_0 && sub_le5;
 		default: def_c1 = f7_0 && sub_le4;
 		endcase
 
 		case (f3)
-		3'd0, 3'd1, 3'd2: def_c2 = f7_0;
-		3'd3: def_c2 = (fmt2 == 2'd0);
-		3'd4: def_c2 = f7_le1;
-		3'd5: def_c2 = f7_le2;
-		3'd6: def_c2 = f7_le3;
-		default: def_c2 = f7_0 || f7_2 || (f7_le1 && f7[0] && sub_le1);
+		3'd0, 3'd1, 3'd2: def_c2 = f7_0 && sub_z;
+		3'd3: def_c2 = (fmt2 == 2'd0) && sub_z;
+		3'd4: def_c2 = f7_le1 && sub_z;
+		3'd5: def_c2 = f7_le2 && sub_z;
+		3'd6: def_c2 = f7_le3 && sub_z;
+		default: def_c2 = (f7_0 && sub_z) || (f7_2 && sub_z) || (f7_le1 && f7[0] && sub_le1);
 		endcase
 
 		case (f3)
-		3'd0: def_c3 = (fmt2 == 2'd0);
+		3'd0: def_c3 = (fmt2 == 2'd0) && sub_z;
 		3'd1: def_c3 = f7_0 && sub_le3;
-		3'd2, 3'd5, 3'd6: def_c3 = f7_0;
+		3'd2, 3'd5, 3'd6: def_c3 = f7_0 && sub_z;
 		3'd3: def_c3 = f7_0 && sub_le6;
 		3'd4: def_c3 = f7_0 && sub_le1;
-		default: def_c3 = f7_0 && (sub == 5'd0);
+		default: def_c3 = f7_0 && sub_z;
 		endcase
 	end
 
@@ -213,6 +215,7 @@ module atg_su_dec_tabc (
 				fmt = FM_I;
 				unit = ATG_UNIT_LDA;
 				op = ATG_LDA_LDA;
+				use1 = sub[0];
 				wrd = 1'b1;
 			end
 			3'd6: begin
