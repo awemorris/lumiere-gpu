@@ -197,11 +197,12 @@ module atg_su_dec #(
 	wire d_rs1_lt_61 = (d_rs1 < 7'd61);
 	wire d_rs1_lt_62 = (d_rs1 < 7'd62);
 	wire d_rs1_bad_t4 = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 3 || !d_rs1_lt_60) :
-		(d_rs1 == 7'd93 || d_rs1 == 7'd94 || d_rs1 == 7'd95 || d_rs1 == 7'd125 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
+		(d_rs1 == 7'd93 || d_rs1 == 7'd94 || d_rs1 == 7'd95 ||
+		 d_rs1 == 7'd124 || d_rs1 == 7'd125 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
 	wire d_rs1_bad_t3 = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 2 || !d_rs1_lt_61) :
-		(d_rs1 == 7'd94 || d_rs1 == 7'd95 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
+		(d_rs1 == 7'd94 || d_rs1 == 7'd95 || d_rs1 == 7'd125 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
 	wire d_pair_bad = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 1 || !d_rs1_lt_62) :
-		(d_rs1 == 7'd95 || d_rs1 == 7'd127);
+		(d_rs1 == 7'd95 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
 	wire d_src1_bad = src_bad(d_rs1);
 	wire d_src2_bad = src_bad(d_rs2);
 	wire d_src3_bad = src_bad(d_rs3f);
@@ -426,11 +427,12 @@ module atg_su_dec #(
 		am_add #(.W(7)) u_p0_rs1_2 (.a(p0_rs1), .b(7'd2), .ci(1'b0), .s(p0_rs1_2), .co(p0_r2_co_unused));
 
 		wire p0_rs1_bad_t4 = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 3 || (p0_rs1 >= 7'd60)) :
-			(p0_rs1 == 7'd93 || p0_rs1 == 7'd94 || p0_rs1 == 7'd95 || p0_rs1 == 7'd125 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
+			(p0_rs1 == 7'd93 || p0_rs1 == 7'd94 || p0_rs1 == 7'd95 ||
+			 p0_rs1 == 7'd124 || p0_rs1 == 7'd125 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
 		wire p0_rs1_bad_t3 = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 2 || (p0_rs1 >= 7'd61)) :
-			(p0_rs1 == 7'd94 || p0_rs1 == 7'd95 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
+			(p0_rs1 == 7'd94 || p0_rs1 == 7'd95 || p0_rs1 == 7'd125 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
 		wire p0_pair_bad = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 1 || (p0_rs1 >= 7'd62)) :
-			(p0_rs1 == 7'd95 || p0_rs1 == 7'd127);
+			(p0_rs1 == 7'd95 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
 		wire p0_src1_bad = src_bad(p0_rs1);
 		wire p0_src2_bad = src_bad(p0_rs2);
 		wire p0_src3_bad = src_bad(p0_rs3f);

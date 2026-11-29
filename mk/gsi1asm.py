@@ -28,7 +28,8 @@ import sys
 
 SPECIAL = ["zero", "one", "onei", "half", "two", "mone", "lane", "warp", "exec", "killed",
            "wgx", "wgy", "wgz", "lidx", "lidy", "lidz", "lidn", "prim", "front",
-           "nwgx", "nwgy", "nwgz", "oneh2", "mask", "qstat", "sastat", "qtag"]
+           "nwgx", "nwgy", "nwgz", "oneh2", "mask", "vtx_idx", "inst_idx", "invid",
+           "patch_vtx", "tess_u", "tess_v"]
 RM = {"rne": 0, "rtz": 1, "rdn": 2, "rup": 3, "rmm": 4, "dyn": 7}
 HSEL = {"hlo": 1, "hhi": 2, "hswap": 3}
 MAGIC = 0x47534931      # "GSI1", word 0 of a program binary
@@ -79,8 +80,8 @@ for n, f3, hi, op in [("slli", 1, 0, 2), ("srli", 5, 0, 6), ("srai", 5, 0x20, 7)
     ins(n, "I", OPC["OPIMM"], f3, hi, U_ALU, op | ALU_IMMB, C_A, "d1i", shift=True)
 ins("lui", "U", OPC["LUI"], None, None, U_ALU, 18, C_A, "di")
 ins("movi", "U", OPC["LUI"], None, None, U_ALU, 18, C_A, "di", movi=True)
-ins("lw", "I", OPC["LOAD"], 2, None, U_LSU, 0, C_M, "dm")
-ins("lwc", "I", OPC["LOAD"], 6, None, U_CBANK, 0, C_M, "dm")
+ins("lw", "I", OPC["LOAD"], 2, None, U_LSU, 0, C_M, "dm", subv=0)
+ins("lwc", "I", OPC["LOAD"], 6, None, U_CBANK, 0, C_M, "dm", subv=0)
 ins("sw", "S", OPC["STORE"], 2, None, U_LSU, 1, C_M, "2m", side=True, subv=0)
 # sw.x: the store of every EXEC lane, helper and killed lanes too (a warp's
 # scratch memory, docs/ghci.md section 12.8); the uop's sub[0].
@@ -289,7 +290,9 @@ def decode(w, cfg):
             if d["rs1"] < 64:
                 if d["rs1"] + k >= min(cfg["NREGS"], 63):
                     ill = True
-            elif d["rs1"] in (96 - k, 95, 94, 127, 126, 128 - k):
+            elif d["rs1"] >= 96 - k and d["rs1"] < 96:
+                ill = True
+            elif d["rs1"] >= 127 - k:
                 ill = True
         if e.get("sub") == "atom":
             if d["sub"] & 15 > 10:
@@ -329,7 +332,7 @@ def decode(w, cfg):
             if d["rs1"] < 64:
                 if d["rs1"] + 1 >= min(cfg["NREGS"], 63):
                     ill = True
-            elif d["rs1"] in (95, 127):
+            elif d["rs1"] in (95, 126, 127):
                 ill = True
         rqs = any(s == 63 for s in srcs)
         for s in srcs:

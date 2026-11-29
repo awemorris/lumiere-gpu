@@ -155,7 +155,7 @@ module atg_su_dec_tab #(
 			use1 = 1'b1;
 			wrd = 1'b1;
 			cls = ATG_CLS_M;
-			def = f3 == 3'd2 || f3 == 3'd6;
+			def = (f3 == 3'd2 || f3 == 3'd6) && (sub == 5'd0);
 			unit = f3 == 3'd6 ? ATG_UNIT_CBANK : ATG_UNIT_LSU;
 			op = f3 == 3'd6 ? ATG_CBANK_LWC : ATG_LSU_LW;
 		end
