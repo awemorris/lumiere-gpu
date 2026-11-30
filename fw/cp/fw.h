@@ -545,6 +545,7 @@ uint32_t fw_dma_mode(uint32_t mode);
 /* prot.c: session protection (docs/ghci.md section 11.6). */
 void fw_prot_init(void);
 int fw_prot_present(void);
+int fw_prot_check_read(uint32_t session_id, uint32_t addr, uint32_t bytes);
 uint32_t fw_prot_slot(uint32_t tag);
 uint32_t fw_prot_hw_tag(uint32_t tag);
 int fw_prot_open(uint32_t tag);
@@ -609,7 +610,10 @@ int fw_mmu_walker_present(void);
 uint32_t fw_mmu_hw_slot(uint32_t session_id);
 void fw_mmu_set_pt_mem(uint32_t pt_mem_pa, uint32_t pt_mem_bytes);
 uint32_t fw_mmu_used_pt_mem(void);
+uint32_t fw_mmu_required_pt_mem(void);
+void fw_mmu_mark_faulted(uint32_t session_id);
 int fw_mmu_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t phys_addr, uint64_t size_bytes);
+int fw_mmu_translate_read(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);
 void fw_mmu_session_open(uint32_t session_id);
 int fw_mmu_session_open_pt(uint32_t session_id, uint64_t init_pt_pa);

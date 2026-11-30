@@ -1412,17 +1412,17 @@ module atg_cp_seq #(
 		({4{inv_fnc}}  & 4'b1011);
 
 `ifdef SYNTH_KINTEX7
-	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd2 || k_code_r == 3'd4);
+	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd4);
 	assign kick = !seq_abort && !nop_r && !k_drop_w && exec_go_b[1] && k_valid_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd2 || k_code_r == 3'd4);
+	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd4);
 	assign kick = !seq_abort && !nop_r && !k_drop_w && exec_go_b[1] && k_valid_r;
 `elsif SYNTH_ASIC
-	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd2 || k_code_r == 3'd4);
+	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd4);
 	wire k_pre_ok_n = !(st_exec_rdy_r && !seq_abort && !nop_rep[3] && !k_drop_w && k_valid_r && ego_f_ok_w && ego_u_ok_w);
 	assign kick = !(!(!(pb_g0_n | pb_g1_n) & !(pb_g2_n | k_pre_ok_n)));
 `else
-	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd2 || k_code_r == 3'd4);
+	wire k_drop_w = bound_sess_closed && (k_code_r <= 3'd4);
 	assign kick = !seq_abort && !nop_r && !k_drop_w && exec_go_b[1] && k_valid_r;
 `endif
 	assign kick_code = k_code_r;
@@ -1531,7 +1531,7 @@ module atg_cp_seq #(
 	wire occ_exec_c  = !(pb_g0_n | pb_g1_n) && !(pb_g2_n | occ_q0_ok_n);
 	assign occ_clear = occ_exec_c || (st_is_freq_r && f_ready_b[0] && is_query_r && flags[1]);
 `endif
-	assign f_valid = !seq_abort && !(bound_sess_closed && is_write_mem_r) && f_valid_r;
+	assign f_valid = !seq_abort && !(bound_sess_closed && !is_fop_fence_r) && f_valid_r;
 	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : 2'd2;
 `ifdef SYNTH_ASIC
 	wire [31:0] f_addr_hi_w = {

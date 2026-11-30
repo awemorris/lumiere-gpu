@@ -1439,8 +1439,8 @@ module atg_cp #(
 			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
 				sess_cam_id[sc_i] <= 16'd0;
 		end else begin
-			if (fault_session_clear && (|active_slot_5))
-				sess_faulted[active_slot_5] <= 1'b1;
+			if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
+				sess_faulted[fault_session_tag[4:0]] <= 1'b1;
 			if (u_sess_close_p) begin
 				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
 					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin

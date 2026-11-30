@@ -29,6 +29,7 @@ struct mmu_slot {
 	uint32_t session_id;
 	uint64_t root_pt;
 	int active;
+	int faulted;
 };
 
 struct mmu_global_map {
@@ -51,6 +52,7 @@ static int mmu_64bit = 1;
 static uint32_t mmu_pt_pa;
 static uint32_t mmu_pt_rem;
 static uint32_t mmu_pt_used;
+static uint32_t mmu_pt_required_bytes;
 
 void
 fw_mmu_set_pt_mem(
@@ -60,6 +62,7 @@ fw_mmu_set_pt_mem(
 	mmu_pt_pa = pt_mem_pa;
 	mmu_pt_rem = pt_mem_bytes;
 	mmu_pt_used = 0u;
+	mmu_pt_required_bytes = 4096u;
 }
 
 uint32_t
@@ -68,12 +71,19 @@ fw_mmu_used_pt_mem(void)
 	return mmu_pt_used;
 }
 
+uint32_t
+fw_mmu_required_pt_mem(void)
+{
+	return mmu_pt_required_bytes;
+}
+
 static uint32_t
 mmu_alloc_pt_page(
 	uint32_t session_id)
 {
 	uint32_t addr;
 
+	(void)session_id;
 	if (mmu_pt_rem >= 4096u && mmu_pt_pa != 0u) {
 		addr = mmu_pt_pa;
 		mmu_pt_pa += 4096u;
@@ -81,7 +91,7 @@ mmu_alloc_pt_page(
 		mmu_pt_used += 4096u;
 		return addr;
 	}
-	return fw_heap_alloc_aligned(session_id, 4096, 4096);
+	return 0u;
 }
 
 static int
@@ -271,6 +281,53 @@ mmu_check_collision(
 	return FW_VK_SUCCESS;
 }
 
+static uint32_t
+mmu_count_pt_pages(
+	uint32_t slot,
+	uint64_t gpu_va,
+	uint64_t size_bytes)
+{
+	uint64_t root = mmu_slots[slot].root_pt;
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint64_t cur_va = gpu_va;
+	uint64_t end_va = gpu_va + size_bytes;
+	uint64_t last_vpn[4];
+	uint32_t pages = 0u;
+	uint32_t lvl, idx, cur_tbl, rem, shift;
+	uint64_t entry, vpn;
+
+	for (lvl = 0u; lvl < 4u; lvl++)
+		last_vpn[lvl] = ~0ull;
+	if (root == 0ull)
+		pages++;
+	else if ((root >> 32) != 0ull)
+		return 1u;
+
+	while (cur_va < end_va) {
+		cur_tbl = (root != 0ull) ? (uint32_t)root : 0u;
+		for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
+			if (cur_tbl != 0u) {
+				idx = mmu_level_index(cur_va, lvl);
+				entry = mmu_read_entry(cur_tbl + idx * entry_sz);
+				if ((entry & 1ull) != 0ull) {
+					cur_tbl = (uint32_t)(entry & ~0xFFFull);
+					continue;
+				}
+				cur_tbl = 0u;
+			}
+			rem = (mmu_levels - 1u) - lvl;
+			shift = mmu_64bit ? (12u + rem * 9u) : ((lvl == 0u) ? 22u : 12u);
+			vpn = cur_va >> shift;
+			if (vpn != last_vpn[lvl]) {
+				last_vpn[lvl] = vpn;
+				pages++;
+			}
+		}
+		cur_va += 4096ull;
+	}
+	return pages;
+}
+
 static int mmu_unmap_slot(uint32_t slot, uint64_t gpu_va, uint64_t size_bytes);
 
 static int
@@ -363,14 +420,16 @@ mmu_unmap_slot(
 	uint64_t gpu_va,
 	uint64_t size_bytes)
 {
+	uint64_t root64;
 	uint32_t root;
 	uint64_t cur_va, end_va;
 	uint32_t lvl, idx, entry_sz, cur_tbl;
 	uint64_t entry;
 
-	root = mmu_slots[slot].root_pt;
-	if (root == 0u)
+	root64 = mmu_slots[slot].root_pt;
+	if (root64 == 0ull || (root64 >> 32) != 0ull)
 		return FW_VK_SUCCESS;
+	root = (uint32_t)root64;
 
 	entry_sz = mmu_64bit ? 8u : 4u;
 	cur_va = gpu_va;
@@ -430,6 +489,7 @@ fw_mmu_map(
 
 	if (session_id == GHCI_SESSION_ALL) {
 		int free_idx = -1;
+		uint32_t needed_pages = 0u;
 		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
 			if (mmu_globals[i].active) {
 				if (mmu_globals[i].gpu_va == gpu_va &&
@@ -445,20 +505,25 @@ fw_mmu_map(
 			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
-			if (!mmu_slots[i].active)
+			if (!mmu_slots[i].active || mmu_slots[i].faulted)
 				continue;
 			if (mmu_check_collision(i, gpu_va, size_bytes) != FW_VK_SUCCESS)
 				return GHCI_VM_MAP_COLLISION;
+			needed_pages += mmu_count_pt_pages(i, gpu_va, size_bytes);
+		}
+		if (needed_pages > (mmu_pt_rem >> 12)) {
+			mmu_pt_required_bytes = needed_pages * 4096u;
+			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 		}
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
-			if (!mmu_slots[i].active)
+			if (!mmu_slots[i].active || mmu_slots[i].faulted)
 				continue;
 			error = mmu_map_slot(i, mmu_slots[i].session_id, flags,
 					     gpu_va, phys_addr, size_bytes);
 			if (error != FW_VK_SUCCESS) {
 				uint32_t j;
 				for (j = 0u; j < i; j++) {
-					if (mmu_slots[j].active)
+					if (mmu_slots[j].active && !mmu_slots[j].faulted)
 						(void)mmu_unmap_slot(j, gpu_va, size_bytes);
 				}
 				return error;
@@ -478,8 +543,18 @@ fw_mmu_map(
 		fw_mmu_session_open(session_id);
 		s = mmu_find_slot(session_id);
 	}
-	if (s < 0)
+	if (s < 0 || mmu_slots[s].faulted)
 		return GHCI_VM_MAP_INVALID_SESSION;
+
+	if (mmu_check_collision((uint32_t)s, gpu_va, size_bytes) != FW_VK_SUCCESS)
+		return GHCI_VM_MAP_COLLISION;
+	{
+		uint32_t needed_pages = mmu_count_pt_pages((uint32_t)s, gpu_va, size_bytes);
+		if (needed_pages > (mmu_pt_rem >> 12)) {
+			mmu_pt_required_bytes = needed_pages * 4096u;
+			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		}
+	}
 
 	return mmu_map_slot((uint32_t)s, session_id, flags, gpu_va, phys_addr, size_bytes);
 }
@@ -522,7 +597,7 @@ fw_mmu_unmap(
 	}
 
 	s = mmu_find_slot(session_id);
-	if (s < 0)
+	if (s < 0 || mmu_slots[s].faulted)
 		return GHCI_VM_UNMAP_INVALID_SESSION;
 
 	return mmu_unmap_slot((uint32_t)s, gpu_va, size_bytes);
@@ -597,6 +672,7 @@ fw_mmu_session_open_pt(
 		return -1;
 
 	mmu_slots[slot].active = 1;
+	mmu_slots[slot].faulted = 0;
 	mmu_slots[slot].session_id = session_id;
 	mmu_slots[slot].root_pt = init_pt_pa;
 	if (init_pt_pa != 0u && (init_pt_pa >> 32) == 0ull)
@@ -606,11 +682,23 @@ fw_mmu_session_open_pt(
 	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
 
 	for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
-		if (mmu_globals[i].active)
-			(void)mmu_map_slot(slot, session_id, mmu_globals[i].flags,
-					   mmu_globals[i].gpu_va,
-					   mmu_globals[i].phys_addr,
-					   mmu_globals[i].size_bytes);
+		if (mmu_globals[i].active) {
+			if (mmu_map_slot(slot, session_id, mmu_globals[i].flags,
+					 mmu_globals[i].gpu_va,
+					 mmu_globals[i].phys_addr,
+					 mmu_globals[i].size_bytes) != FW_VK_SUCCESS) {
+				if ((init_pt_pa >> 32) == 0ull && init_pt_pa != 0ull)
+					mmu_free_tree(session_id, (uint32_t)init_pt_pa, 0u);
+				mmu_slots[slot].active = 0;
+				mmu_slots[slot].session_id = 0u;
+				mmu_slots[slot].root_pt = 0ull;
+				hw_write(HW_MMU_SESSION, 0x200u | slot);
+				hw_write(HW_MMU_SESSION, slot);
+				hw_write(HW_MMU_ROOT_PT_HI, 0u);
+				hw_write(HW_MMU_ROOT_PT, 0u);
+				return -1;
+			}
+		}
 	}
 	return 0;
 }
@@ -626,7 +714,7 @@ void
 fw_mmu_session_close(
 	uint32_t session_id)
 {
-	uint32_t root;
+	uint64_t root;
 	uint32_t slot;
 	int s;
 
@@ -642,16 +730,69 @@ fw_mmu_session_close(
 
 	root = mmu_slots[slot].root_pt;
 	mmu_slots[slot].active = 0;
+	mmu_slots[slot].faulted = 0;
 	mmu_slots[slot].session_id = 0u;
-	mmu_slots[slot].root_pt = 0u;
-	if (root == 0u)
-		return;
-
-	mmu_free_tree(session_id, root, 0u);
+	mmu_slots[slot].root_pt = 0ull;
+	if (root != 0ull && (root >> 32) == 0ull)
+		mmu_free_tree(session_id, (uint32_t)root, 0u);
 
 	/* Clear Hardware MMU root pointer & flush TLB */
 	hw_write(HW_MMU_SESSION, slot);
 	hw_write(HW_MMU_ROOT_PT_HI, 0u);
 	hw_write(HW_MMU_ROOT_PT, 0u);
 	hw_write(HW_MMU_FLUSH, ((slot & 0xFu) << 4) | 1u);
+}
+
+void
+fw_mmu_mark_faulted(
+	uint32_t session_id)
+{
+	int s;
+
+	if (session_id == GHCI_SESSION_KERNEL || session_id >= GHCI_SESSION_ALL)
+		return;
+	s = mmu_find_slot(session_id);
+	if (s > 0)
+		mmu_slots[s].faulted = 1;
+}
+
+int
+fw_mmu_translate_read(
+	uint32_t session_id,
+	uint64_t gpu_va,
+	uint64_t *pa_out)
+{
+	int s;
+	uint64_t root, entry, next;
+	uint32_t cur_tbl, lvl, idx, entry_sz;
+
+	if (!walker_present) {
+		*pa_out = gpu_va;
+		return 0;
+	}
+	s = mmu_find_slot(session_id);
+	if (s < 0 || mmu_slots[s].faulted)
+		return -1;
+	root = mmu_slots[s].root_pt;
+	if (root == 0ull || (root >> 32) != 0ull)
+		return -1;
+
+	entry_sz = mmu_64bit ? 8u : 4u;
+	cur_tbl = (uint32_t)root;
+	for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
+		idx = mmu_level_index(gpu_va, lvl);
+		entry = mmu_read_entry(cur_tbl + idx * entry_sz);
+		if ((entry & 1ull) == 0ull)
+			return -1;
+		next = entry & ~0xFFFull;
+		if ((next >> 32) != 0ull)
+			return -1;
+		cur_tbl = (uint32_t)next;
+	}
+	idx = mmu_level_index(gpu_va, mmu_levels - 1u);
+	entry = mmu_read_entry(cur_tbl + idx * entry_sz);
+	if ((entry & 1ull) == 0ull || (entry & 2ull) == 0ull)
+		return -1;
+	*pa_out = (entry & ~0xFFFull) | (gpu_va & 0xFFFull);
+	return 0;
 }
