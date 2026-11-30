@@ -4213,7 +4213,7 @@ module atg_cp_ring #(
 			end
 `else
 			if (hcr_we_cfg) begin
-				if (open) begin
+				if (open && !halt) begin
 					if (widx_a == I_BASE0_LO || widx_a == I_BASE0)
 						base[0][31:0] <= ((base[0][31:0] & ~wmask_a) | (wdata_a & wmask_a)) & 32'hFFFFFFE0;
 					if (widx_a == I_BASE0_HI)

@@ -1485,6 +1485,8 @@ module atg_cp #(
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
+	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ? ((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
+
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
 		.LINE_SHIFT(LINE_SHIFT), .UNITS(UNITS), .NSRC(9),
@@ -1551,8 +1553,8 @@ module atg_cp #(
 			s_ring_fault_kind}),
 		.src_addr({s_disp_fault_addr, x_fault_addr[63:32], 32'd0, cpu_fault_addr,
 			x_fault_addr[31:0], s_fence_fault_addr, 32'd0, s_seq_fault_addr, s_ring_fault_addr}),
-		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], s_seq_fault_tag, 8'd0, x_fault_tag[7:0],
-			s_fence_fault_tag, 8'd0, s_seq_fault_tag, s_ring_fault_tag}),
+		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], seq_fault_slot_tag, 8'd0, x_fault_tag[7:0],
+			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
 		.src_wr({1'b0, x_fault_wr[1], 1'b0, 1'b0, x_fault_wr[0], 1'b0, 1'b0, 1'b0, 1'b0}),
 		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep), .mc_flush_state_rep(s_mc_flush_state_rep),
