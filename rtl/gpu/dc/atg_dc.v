@@ -47,6 +47,7 @@ module atg_dc #(
 	parameter FIFO_LOG2 = 11,	/* Pixel FIFO depth (2048 words, ws001-p038: 13.8 us margin at 1080p@60Hz) */
 	parameter PX_FMT = 0,	/* The parallel output: 0 RGB888 (px_rgb = {r, g, b}), 1 YCbCr 4:2:2 16-bit (px_rgb = {8'd0, C, Y}, the KC705's ADV7511, atg_dc_ycc) */
 	parameter TEST_MODE = 0,	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
+	parameter I2C_CLK_DIV = 250,
 	parameter [31:0] SCL_TIMEOUT_CYCLES = 32'd2500000	/* 25 ms at 100 MHz (atg_dc_i2c) */
 ) (
 	input wire clk,
@@ -786,7 +787,7 @@ module atg_dc #(
 
 	generate
 	if (HAS_I2C != 0) begin : g_i2c
-		atg_dc_i2c #(.SCL_TIMEOUT_CYCLES(SCL_TIMEOUT_CYCLES)) i2c (
+		atg_dc_i2c #(.CLK_DIV(I2C_CLK_DIV), .SCL_TIMEOUT_CYCLES(SCL_TIMEOUT_CYCLES)) i2c (
 			.clk(clk_g), .rst_n(g_rst_n), .i_we(i2c_we), .i_idx(i2c_idx), .i_ridx(i2c_ridx), .i_wdata(i2c_wdata),
 			.i_rdata(i2c_rdata), .scl_t(scl_t), .scl_i(scl_i), .sda_t(sda_t), .sda_i(sda_i)
 		);

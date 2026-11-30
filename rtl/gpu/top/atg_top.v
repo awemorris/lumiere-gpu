@@ -331,7 +331,7 @@ module atg_top #(
 	parameter L2_WAYS = 16,
 	parameter L2_SET_W = 8
 `endif
-	, parameter [31:0] DC_SCL_TIMEOUT_CYCLES = 32'd2500000,
+	, parameter [31:0] DC_SCL_TIMEOUT_CYCLES = (GCLK_HZ >= 32'd150000000) ? 32'd5000000 : 32'd2500000,
 	parameter HAS_BOOT_DISP = 0,
 	parameter [31:0] BOOT_DISP_FORMAT = 32'd0,
 	parameter [31:0] BOOT_DISP_WIDTH = 32'd0,
@@ -2148,6 +2148,7 @@ module atg_top #(
 			.ADDR_W(MC_ADDR_W),
 			.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE),
+			.I2C_CLK_DIV((GCLK_HZ >= 32'd150000000) ? 500 : 250),
 			.SCL_TIMEOUT_CYCLES(DC_SCL_TIMEOUT_CYCLES)
 		) dc (
 			.clk(clk), .rst_n(rst_n), .pclk(pclk), .prst_n(prst_n),

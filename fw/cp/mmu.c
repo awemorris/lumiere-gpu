@@ -471,6 +471,11 @@ mmu_map_tbl(
 				mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 			} else {
 				next_tbl = (uint32_t)(entry & ~0xFFFull);
+				if (is_private && session_id == GHCI_SESSION_ALL &&
+				    mmu_is_global_tbl(next_tbl, cur_va, lvl + 1u)) {
+					cur_tbl = 0u;
+					break;
+				}
 				if (is_private && mmu_is_global_tbl(next_tbl, cur_va, lvl + 1u)) {
 					uint32_t priv_tbl = mmu_alloc_pt_page(session_id);
 					if (priv_tbl == 0u)
@@ -484,6 +489,11 @@ mmu_map_tbl(
 			cur_tbl = next_tbl;
 		}
 
+		if (cur_tbl == 0u) {
+			cur_va += 4096ull;
+			cur_pa += 4096ull;
+			continue;
+		}
 		/* Leaf PTE: [PA_BITS-1:12]=PFN, [11:6]=HW slot, [5:0]=Flags */
 		idx = mmu_level_index(cur_va, mmu_levels - 1u);
 		entry = (cur_pa & ~0xFFFull) | 1ull;	/* Valid */
@@ -679,7 +689,7 @@ fw_mmu_map(
 				if ((pde & 1ull) == 0ull) {
 					mmu_write_entry((uint32_t)sroot + idx0 * entry_sz, gpde);
 				} else if ((pde & ~0xFFFull) != (gpde & ~0xFFFull)) {
-					error = mmu_map_slot(i, mmu_slots[i].session_id, flags, cv, cp, sub_sz);
+					error = mmu_map_slot(i, GHCI_SESSION_ALL, flags, cv, cp, sub_sz);
 					if (error != FW_VK_SUCCESS) {
 						uint32_t j;
 						uint64_t cv2 = gpu_va, ev2 = gpu_va + size_bytes;

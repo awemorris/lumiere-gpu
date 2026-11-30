@@ -538,8 +538,6 @@ fw_cmd_bind_pipeline_pso(
 		fw_emit_set(GHCI_S_FS_BASE, 0u);
 	if (pso.cs_code_va != 0u)
 		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.cs_code_va);
-	else if (pso.ms_code_va != 0u)
-		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.ms_code_va);
 
 	/* Dispatch graphics pipeline state only when graphics stages are present */
 	if (has_gfx) {
