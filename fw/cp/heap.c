@@ -274,6 +274,22 @@ fw_heap_contains(
 	       address < heap_base + heap_lines * FW_LINE_BYTES;
 }
 
+int
+fw_heap_overlaps(
+	uint32_t address,
+	uint32_t bytes)
+{
+	uint32_t end, heap_end;
+
+	if (heap_lines == 0u || bytes == 0u)
+		return 0;
+	end = address + bytes;
+	heap_end = heap_base + heap_lines * FW_LINE_BYTES;
+	if (end < address)
+		return 1;
+	return end > heap_base && address < heap_end;
+}
+
 /*
  * Opens a session with a limit of heap bytes (0: no limit).
  *

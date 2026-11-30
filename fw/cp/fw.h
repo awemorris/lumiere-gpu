@@ -568,6 +568,7 @@ uint32_t fw_heap_alloc(uint32_t tag, uint32_t bytes);
 uint32_t fw_heap_alloc_aligned(uint32_t tag, uint32_t bytes, uint32_t align);
 void fw_heap_free(uint32_t tag, uint32_t address, uint32_t bytes);
 int fw_heap_contains(uint32_t address);
+int fw_heap_overlaps(uint32_t address, uint32_t bytes);
 int fw_session_open(uint32_t tag, uint64_t limit);
 int fw_session_is_open(uint32_t tag);
 void fw_session_lose(uint32_t tag);

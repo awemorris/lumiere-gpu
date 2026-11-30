@@ -22,6 +22,7 @@ static uint32_t in_render_pass = 0u;
 static uint32_t bound_session_dropped = 0u;
 static uint32_t bound_session_id = 0u;
 static uint64_t fault_log_next_seq = 1u;
+static uint64_t fault_log_setup_seq = 1u;
 static uint64_t fault_log_ring_pa;
 static uint32_t fault_log_capacity;
 static uint32_t fault_log_enabled;
@@ -368,10 +369,11 @@ ghci_apply_vertex_attrs(void)
 			uint32_t off = GHCI_VERTEX_ATTR_OFFSET(raw);
 			uint32_t stride = bound_vb_stride[b];
 			uint32_t limit = (bound_vb_size[b] > off) ? (bound_vb_size[b] - off) : 0u;
+			uint32_t inst = (raw >> 12) & 1u;
 			if (stride == GHCI_STRIDE_FROM_PSO && b < 4u)
 				stride = (bound_pso_strides >> (8u * b)) & 0xFFu;
 			fw_emit_set(GHCI_S_ATTR + 2u * i, bound_vb_va[b] + off);
-			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, stride & 0xFFFu);
+			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, (stride & 0xFFFu) | (inst ? ((1u << 20) | (1u << 24)) : 0u));
 			fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0x80000000u | (limit & 0x7FFFFFFFu));
 		}
 	}
@@ -395,6 +397,8 @@ fw_cmd_bind_pipeline_pso(
 
 	pso_gpu_va = fw_reader_u64(command->reader);
 	if (!ghci_check_pkt(command, 3u, 0u))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 
 	if (pso_gpu_va == 0u || (pso_gpu_va >> 32) != 0u || (pso_gpu_va & 0x3Fu) != 0u) {
@@ -473,9 +477,20 @@ fw_cmd_bind_pipeline_pso(
 		}
 		fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
 
-		/* Dispatch blend state */
-		fw_emit_set(GHCI_S_BLEND, ghci_pack_blend(pso.blend_state));
-		fw_emit_set(GHCI_S_WRITE_MASK, (pso.blend_state >> 27) & 0x0Fu);
+		/* Dispatch blend state across all 8 RTs */
+		{
+			uint32_t b_val = ghci_pack_blend(pso.blend_state);
+			uint32_t wm = (pso.blend_state >> 27) & 0x0Fu;
+			uint32_t wm4 = wm | (wm << 4) | (wm << 8) | (wm << 12);
+			uint32_t bi;
+			fw_emit_set(GHCI_S_BLEND, b_val);
+			for (bi = 0u; bi < 3u; bi++)
+				fw_emit_set(GHCI_S_BLEND1 + bi, b_val);
+			for (bi = 0u; bi < 4u; bi++)
+				fw_emit_set(GHCI_S_BLEND4 + bi, b_val);
+			fw_emit_set(GHCI_S_WRITE_MASK, wm4);
+			fw_emit_set(GHCI_S_WRITE_MASK1, wm4);
+		}
 		fw_emit_set(GHCI_S_LOGIC_OP, ((pso.flags >> 5) & 1u) | (((pso.flags >> 6) & 0xFu) << 1));
 
 		/* Dispatch topology & vertex input */
@@ -825,8 +840,8 @@ fw_cmd_vm_map_packet(
 	    reserved0 != 0u || reserved1 != 0u ||
 	    (!fw_mmu_walker_present() && (pt_mem_pa != 0u || pt_mem_bytes != 0u)) ||
 	    (fw_mmu_walker_present() && pt_mem_bytes != 0u &&
-	     ((pt_mem_pa >> 32) != 0u || (pt_mem_pa & 0xFFFu) != 0u ||
-	      (pt_mem_bytes & 0xFFFu) != 0u || fw_heap_contains((uint32_t)pt_mem_pa))) ||
+	     (pt_mem_pa == 0ull || (pt_mem_pa >> 32) != 0u || (pt_mem_pa & 0xFFFu) != 0u ||
+	      (pt_mem_bytes & 0xFFFu) != 0u || fw_heap_overlaps((uint32_t)pt_mem_pa, pt_mem_bytes))) ||
 	    (comp_pa >> 32) != 0u || (comp_pa & 0x1Fu) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
@@ -963,7 +978,8 @@ fw_cmd_session_open_packet(
 	}
 	if (fw_mmu_walker_present()) {
 		if (!mmu_enabled || init_pt_pa == 0u || (init_pt_pa >> 32) != 0u ||
-		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
+		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u ||
+		    fw_heap_overlaps((uint32_t)init_pt_pa, 4096u)) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
@@ -1070,7 +1086,14 @@ fw_cmd_bind_session_packet(
 			bound_session_dropped = 1u;
 		}
 	}
-	ghci_reset_all_state(command->tag, session_id, 1);
+	{
+		uint32_t old_epoch = hw_read(HW_BIND_EPOCH);
+		uint32_t spin = 0u;
+		ghci_reset_all_state(command->tag, session_id, 1);
+		while (hw_read(HW_BIND_EPOCH) == old_epoch && spin < 256u)
+			spin++;
+		last_bind_epoch = hw_read(HW_BIND_EPOCH);
+	}
 }
 
 /*
@@ -1117,6 +1140,7 @@ fw_cmd_fault_log_setup_packet(
 		(void)fw_copy_out((uint32_t)comp_pa, &seq, sizeof(seq));
 	}
 	fault_log_enabled = en;
+	fault_log_setup_seq = fault_log_next_seq;
 	fault_log_ring_pa = en ? ring_pa : 0ull;
 	fault_log_capacity = en ? capacity : 0u;
 }
@@ -1124,30 +1148,23 @@ fw_cmd_fault_log_setup_packet(
 void
 ghci_fault_poll(void)
 {
-	static uint32_t last_st;
-	static uint64_t last_va;
 	uint32_t st, hw_slot, sid;
 	uint64_t va;
 
 	if (!fw_mmu_walker_present())
 		return;
 	st = hw_read(HW_MMU_STATUS);
-	if ((st & 1u) == 0u) {
-		last_st = 0u;
+	if ((st & 1u) == 0u)
 		return;
-	}
 	va = ((uint64_t)hw_read(HW_MMU_FAULT_VA_HI) << 32) | hw_read(HW_MMU_FAULT_VA);
-	if (st == last_st && va == last_va)
-		return;
-	last_st = st;
-	last_va = va;
+	hw_write(HW_MMU_STATUS, st);
 	hw_slot = (st >> 5) & 0xFu;
 	sid = fw_mmu_slot_session(hw_slot);
 	if (sid != 0u)
 		fw_mmu_mark_faulted(sid);
 	if (fault_log_enabled && fault_log_ring_pa != 0ull && fault_log_capacity >= 2u && sid != 0u) {
 		GhciFaultRecord rec;
-		uint32_t idx = (uint32_t)((fault_log_next_seq - 1ull) & (fault_log_capacity - 1u));
+		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
 		rec.seq = fault_log_next_seq++;
 		rec.fault_addr = va;
 		rec.timestamp = hw_read(HW_CYCLE);
@@ -1210,7 +1227,8 @@ fw_cmd_mmu_enable_packet(
 	}
 	if (mmu_enabled != 0u || flags != 0u || reserved != 0u ||
 	    init_pt_pa == 0u || (init_pt_pa >> 32) != 0u ||
-	    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
+	    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u ||
+	    fw_heap_overlaps((uint32_t)init_pt_pa, 4096u)) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -1526,6 +1544,8 @@ fw_cmd_begin_render_pass_packet(
 	res = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 10u, 0u))
 		return;
+	if (bound_session_dropped != 0u)
+		return;
 	if (res != 0u ||
 	    desc_va == 0u || (desc_va & 0x3Fu) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
@@ -1680,54 +1700,58 @@ fw_cmd_begin_render_pass_packet(
 
 	fw_emit_set(GHCI_S_DS_BASE, (uint32_t)rp.depth_stencil.depth_stencil_va);
 	fw_emit_set(GHCI_S_DS_STRIDE, rp.depth_stencil.row_pitch_bytes);
-	if (rp.depth_stencil.depth_stencil_va != 0u && rect[2] != 0u && rect[3] != 0u &&
-	    (((rp.depth_stencil.ops & 3u) == 1u) || ((flags >> 8) & 1u) != 0u || ((flags >> 9) & 1u) != 0u)) {
-		struct ghci_fmt_desc ds_fd;
-		uint32_t ds_tb = ghci_fmt_info(rp.depth_stencil.format, &ds_fd) ? ds_fd.bytes : 4u;
-		uint32_t ds_vk = ghci_fmt_to_vk(rp.depth_stencil.format);
-		uint32_t raw[4];
-		uint32_t keep = 0u;
-		uint32_t aspects = (((flags >> 8) & 1u) ? FW_ASPECT_DEPTH : 0u) |
-				   (((flags >> 9) & 1u) ? FW_ASPECT_STENCIL : 0u);
-		if (aspects == 0u)
-			aspects = FW_ASPECT_DEPTH | FW_ASPECT_STENCIL;
-		if (rp.depth_stencil.format == GHCI_FMT_S8_UINT) {
-			raw[0] = s_clear & 0xFFu;
-			raw[1] = 0u; raw[2] = 0u; raw[3] = 0u;
-			fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
-				rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, 0u);
-		} else if (rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT_S8_UINT) {
-			raw[0] = d_clear;
-			raw[1] = s_clear & 0xFFu;
-			raw[2] = 0u; raw[3] = 0u;
-			if (aspects == (FW_ASPECT_DEPTH | FW_ASPECT_STENCIL)) {
-				fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
-					rp.depth_stencil.row_pitch_bytes, 8u, rp.samples, rect, raw, 0u);
-			} else {
-				uint32_t px;
-				uint32_t sub_rect[4];
-				uint32_t s_raw[4] = { s_clear & 0xFFu, 0u, 0u, 0u };
-				uint32_t d_only = (aspects == FW_ASPECT_DEPTH);
-				sub_rect[1] = rect[1];
-				sub_rect[2] = 1u;
-				sub_rect[3] = rect[3];
-				for (px = 0u; px < rect[2]; px++) {
-					sub_rect[0] = (rect[0] + px) * 2u + (d_only ? 0u : 1u);
+	{
+		uint32_t d_clear_op = ((rp.depth_stencil.ops & 3u) == 1u) || (((flags >> 8) & 1u) != 0u);
+		uint32_t s_clear_op = (((rp.depth_stencil.ops >> 4) & 3u) == 1u) || (((flags >> 9) & 1u) != 0u);
+		if (rp.depth_stencil.depth_stencil_va != 0u && rect[2] != 0u && rect[3] != 0u &&
+		    (d_clear_op || s_clear_op)) {
+			struct ghci_fmt_desc ds_fd;
+			uint32_t ds_tb = ghci_fmt_info(rp.depth_stencil.format, &ds_fd) ? ds_fd.bytes : 4u;
+			uint32_t ds_vk = ghci_fmt_to_vk(rp.depth_stencil.format);
+			uint32_t raw[4];
+			uint32_t keep = 0u;
+			uint32_t aspects = (d_clear_op ? FW_ASPECT_DEPTH : 0u) |
+					   (s_clear_op ? FW_ASPECT_STENCIL : 0u);
+			if (rp.depth_stencil.format == GHCI_FMT_S8_UINT) {
+				if (s_clear_op) {
+					raw[0] = s_clear & 0xFFu;
+					raw[1] = 0u; raw[2] = 0u; raw[3] = 0u;
 					fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
-						rp.depth_stencil.row_pitch_bytes, 4u, rp.samples, sub_rect,
-						d_only ? raw : s_raw, d_only ? 0u : 0xEu);
+						rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, 0u);
 				}
-			}
-		} else {
-			if (ds_vk == 0u || fw_format_pack_depth(ds_vk, d_clear, s_clear, aspects, raw, &keep) != 0) {
-				raw[0] = (d_clear & 0xFFFFFFu) | ((s_clear & 0xFFu) << 24);
+			} else if (rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT_S8_UINT) {
+				raw[0] = d_clear;
 				raw[1] = s_clear & 0xFFu;
-				raw[2] = 0u;
-				raw[3] = 0u;
-				keep = 0u;
+				raw[2] = 0u; raw[3] = 0u;
+				if (aspects == (FW_ASPECT_DEPTH | FW_ASPECT_STENCIL)) {
+					fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+						rp.depth_stencil.row_pitch_bytes, 8u, rp.samples, rect, raw, 0u);
+				} else {
+					uint32_t px;
+					uint32_t sub_rect[4];
+					uint32_t s_raw[4] = { s_clear & 0xFFu, 0u, 0u, 0u };
+					uint32_t d_only = (aspects == FW_ASPECT_DEPTH);
+					sub_rect[1] = rect[1];
+					sub_rect[2] = 1u;
+					sub_rect[3] = rect[3];
+					for (px = 0u; px < rect[2]; px++) {
+						sub_rect[0] = (rect[0] + px) * 2u + (d_only ? 0u : 1u);
+						fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+							rp.depth_stencil.row_pitch_bytes, 4u, rp.samples, sub_rect,
+							d_only ? raw : s_raw, d_only ? 0u : 0xEu);
+					}
+				}
+			} else {
+				if (ds_vk == 0u || fw_format_pack_depth(ds_vk, d_clear, s_clear, aspects, raw, &keep) != 0) {
+					raw[0] = (d_clear & 0xFFFFFFu) | ((s_clear & 0xFFu) << 24);
+					raw[1] = s_clear & 0xFFu;
+					raw[2] = 0u;
+					raw[3] = 0u;
+					keep = 0u;
+				}
+				fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+					rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, keep);
 			}
-			fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
-				rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, keep);
 		}
 	}
 	in_render_pass = 1u;
