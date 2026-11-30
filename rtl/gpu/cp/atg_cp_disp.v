@@ -1817,15 +1817,15 @@ module atg_cp_disp #(
 					/* Pack upper 64 bytes: embedded GhciDisplayModeDesc */
 					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
 					lb_wdata[31:0]   <= 32'd64;
-					lb_wdata[63:32]  <= act_pclk_khz;
-					lb_wdata[95:64]  <= {act_hsync_start, act_hactive};
-					lb_wdata[127:96] <= {act_htotal, act_hsync_end};
-					lb_wdata[159:128]<= {act_vsync_start, act_vactive};
-					lb_wdata[191:160]<= {act_vtotal, act_vsync_end};
-					lb_wdata[223:192]<= act_mode_flags;
+					lb_wdata[63:32]  <= mode_valid ? act_pclk_khz : 32'd0;
+					lb_wdata[95:64]  <= mode_valid ? {act_hsync_start, act_hactive} : 32'd0;
+					lb_wdata[127:96] <= mode_valid ? {act_htotal, act_hsync_end} : 32'd0;
+					lb_wdata[159:128]<= mode_valid ? {act_vsync_start, act_vactive} : 32'd0;
+					lb_wdata[191:160]<= mode_valid ? {act_vtotal, act_vsync_end} : 32'd0;
+					lb_wdata[223:192]<= mode_valid ? act_mode_flags : 32'd0;
 					lb_wdata[255:224]<= 32'd0;	/* status */
-					lb_wdata[287:256]<= act_pclk_khz;
-					lb_wdata[319:288]<= act_mode_id;
+					lb_wdata[287:256]<= mode_valid ? act_pclk_khz : 32'd0;
+					lb_wdata[319:288]<= mode_valid ? act_mode_id : 32'd0;
 					lb_wdata[511:320]<= 192'd0;
 					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
 					sub_step <= 4'd3;
@@ -2358,8 +2358,10 @@ module atg_cp_disp #(
 					ret_st <= ST_RST_MODE_WR;
 					st <= ST_AMB_REQ;
 				end else begin
-					if (rst_from_active_ctrl)
+					if (rst_from_active_ctrl) begin
 						ctrl_busy <= 1'b0;
+						comp_lat_val <= ctrl_act_comp_v | 64'h8000_0000_0000_0000;
+					end
 					comp_src_kind <= 2'd1;
 					sub_step <= 4'd0;
 					st <= ST_COMP_STEP;
@@ -2375,8 +2377,10 @@ module atg_cp_disp #(
 					ret_st <= ST_RST_I2C_WR;
 					st <= ST_AMB_REQ;
 				end else begin
-					if (rst_from_active_ctrl)
+					if (rst_from_active_ctrl) begin
 						ctrl_busy <= 1'b0;
+						comp_lat_val <= ctrl_act_comp_v | 64'h8000_0000_0000_0000;
+					end
 					comp_src_kind <= 2'd1;
 					sub_step <= 4'd0;
 					st <= ST_COMP_STEP;

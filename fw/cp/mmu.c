@@ -539,6 +539,8 @@ mmu_unmap_slot(
 	cur_va = gpu_va;
 	end_va = gpu_va + size_bytes;
 
+	(void)fw_wait_units();
+
 	while (cur_va < end_va) {
 		cur_tbl = root;
 		for (lvl = 0; lvl < mmu_levels - 1u; lvl++) {
@@ -670,6 +672,26 @@ fw_mmu_map(
 					error = mmu_map_slot(i, mmu_slots[i].session_id, flags, cv, cp, sub_sz);
 					if (error != FW_VK_SUCCESS) {
 						uint32_t j;
+						uint64_t cv2 = gpu_va, ev2 = gpu_va + size_bytes;
+						while (cv2 < ev2) {
+							uint32_t ct = (uint32_t)mmu_global_root;
+							uint32_t lv, ix;
+							uint64_t ent;
+							for (lv = 0u; lv < mmu_levels - 1u; lv++) {
+								ix = mmu_level_index(cv2, lv);
+								ent = mmu_read_entry(ct + ix * entry_sz);
+								if ((ent & 1ull) == 0ull) {
+									ct = 0u;
+									break;
+								}
+								ct = (uint32_t)(ent & ~0xFFFull);
+							}
+							if (ct != 0u) {
+								ix = mmu_level_index(cv2, mmu_levels - 1u);
+								mmu_write_entry(ct + ix * entry_sz, 0ull);
+							}
+							cv2 += 4096ull;
+						}
 						for (j = 0u; j < i; j++) {
 							if (mmu_slots[j].active && !mmu_slots[j].faulted)
 								(void)mmu_unmap_slot(j, gpu_va, size_bytes);

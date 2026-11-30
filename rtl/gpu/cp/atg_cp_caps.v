@@ -469,7 +469,7 @@ module atg_cp_caps #(
 	wire [31:0] calc_tex_limits = {
 		((HAS_TU != 0) && (NSU != 0)) ? 16'd16384 : 16'd0,                          /* [31:16] MAX_TEX_EXTENT */
 		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_ARRAY != 0)) ? 12'd2047 : 12'd0,   /* [15:4] MAX_ARRAY_LAYERS_M1 */
-		((HAS_TU != 0) && (NSU != 0)) ? 4'd15 : 4'd1                                /* [3:0] MAX_MIP_LEVELS */
+		((HAS_TU != 0) && (NSU != 0)) ? 4'd13 : 4'd1                                /* [3:0] MAX_MIP_LEVELS */
 	};
 	wire [31:0] calc_timestamp_hz = (TIMESTAMP_HZ != 32'd0) ? TIMESTAMP_HZ : GCLK_HZ;
 	wire [31:0] calc_tex_limits_3d = {

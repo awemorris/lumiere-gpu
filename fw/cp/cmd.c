@@ -225,7 +225,7 @@ fw_command_decode(
 	cmd_table[index].handler(command);
 
 	/* A malformed or unsupported wire (a chain, an allocator): also no end. */
-	if (command->reader->error) {
+	if (command->reader->error && command->status == FW_VK_SUCCESS) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		command->stop = 1;
 	}

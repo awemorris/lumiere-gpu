@@ -81,6 +81,8 @@ fw_packet_run(
 			if ((op8 >= 0x10u && op8 <= 0x18u) || fkind == 3u ||
 			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
+			if (tag != 0u)
+				fw_ghci_mark_faulted();
 			hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
 		}
 	} else {

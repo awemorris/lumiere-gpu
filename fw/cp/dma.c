@@ -204,16 +204,19 @@ fw_copy_in(
 	uint32_t part;
 	int error;
 
-	/* A bounce buffer's worth at a time. */
+	/* A bounce buffer's worth at a time (handles arbitrary byte-aligned addresses). */
 	to = dst;
 	while (bytes > 0) {
+		uint32_t off = address & (FW_LINE_BYTES - 1u);
+		uint32_t line = address & ~(FW_LINE_BYTES - 1u);
+		uint32_t max_part = FW_BOUNCE_BYTES - off;
 		part = bytes;
-		if (part > FW_BOUNCE_BYTES)
-			part = FW_BOUNCE_BYTES;
-		error = fw_mem_read(address, bounce_lines, part);
+		if (part > max_part)
+			part = max_part;
+		error = fw_mem_read(line, bounce_lines, off + part);
 		if (error != 0)
 			return -1;
-		memcpy(to, bounce_lines, part);
+		memcpy(to, bounce_lines + off, part);
 		to += part;
 		address += part;
 		bytes -= part;
@@ -240,15 +243,30 @@ fw_copy_out(
 	uint32_t part;
 	int error;
 
-	/* A bounce buffer's worth at a time; the tail of the last line is zero. */
+	/* A bounce buffer's worth at a time with line-aligned read-modify-write. */
 	from = src;
 	while (bytes > 0) {
+		uint32_t off = address & (FW_LINE_BYTES - 1u);
+		uint32_t line = address & ~(FW_LINE_BYTES - 1u);
+		uint32_t max_part = FW_BOUNCE_BYTES - off;
+		uint32_t total, lines_bytes;
 		part = bytes;
-		if (part > FW_BOUNCE_BYTES)
-			part = FW_BOUNCE_BYTES;
-		memset(bounce_lines, 0, FW_ROUND_LINES(part));
-		memcpy(bounce_lines, from, part);
-		error = fw_mem_write(address, bounce_lines, part);
+		if (part > max_part)
+			part = max_part;
+		total = off + part;
+		lines_bytes = FW_ROUND_LINES(total);
+		if (off != 0u) {
+			if (fw_mem_read(line, bounce_lines, FW_LINE_BYTES) != 0)
+				return -1;
+		}
+		if ((total & (FW_LINE_BYTES - 1u)) != 0u &&
+		    (off == 0u || lines_bytes > FW_LINE_BYTES)) {
+			uint32_t tail_off = lines_bytes - FW_LINE_BYTES;
+			if (fw_mem_read(line + tail_off, bounce_lines + tail_off, FW_LINE_BYTES) != 0)
+				return -1;
+		}
+		memcpy(bounce_lines + off, from, part);
+		error = fw_mem_write(line, bounce_lines, total);
 		if (error != 0)
 			return -1;
 		from += part;

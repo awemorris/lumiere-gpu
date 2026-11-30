@@ -51,6 +51,7 @@ struct prot_session {
 	uint32_t slot;
 	uint32_t granules;
 	uint32_t sweep;
+	uint32_t faulted;
 };
 
 /*
@@ -176,6 +177,23 @@ fw_prot_hw_tag(
 	if (session == NULL)
 		return 0;
 	return session->hw_tag;
+}
+
+void
+fw_prot_mark_faulted(
+	uint32_t session_id)
+{
+	struct prot_session *session = prot_session_of(session_id);
+	if (session != NULL)
+		session->faulted = 1u;
+}
+
+int
+fw_prot_is_faulted(
+	uint32_t session_id)
+{
+	struct prot_session *session = prot_session_of(session_id);
+	return (session != NULL && session->faulted != 0u) ? 1 : 0;
 }
 
 /*
@@ -817,7 +835,7 @@ fw_prot_vm_map(
 	slot = 0u;
 	if (session_id != GHCI_SESSION_ALL && session_id != GHCI_SESSION_KERNEL) {
 		session = prot_session_of(session_id);
-		if (session == NULL)
+		if (session == NULL || session->faulted != 0u)
 			return GHCI_VM_MAP_INVALID_SESSION;
 		slot = session->slot;
 	}
@@ -948,7 +966,7 @@ fw_prot_vm_unmap(
 	session = NULL;
 	if (session_id != GHCI_SESSION_ALL) {
 		session = prot_session_of(session_id);
-		if (session == NULL)
+		if (session == NULL || session->faulted != 0u)
 			return GHCI_VM_UNMAP_INVALID_SESSION;
 	}
 
