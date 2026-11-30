@@ -225,6 +225,8 @@ extern "C" {
 #define GHCI_S_LC_WORDS (GHCI_S_VENDOR + 14u)
 #define GHCI_S_LC_OFFSET (GHCI_S_VENDOR + 15u) /* CMD_LOAD_CONST (0x2D) bank word offset */
 #define GHCI_S_LC_DATA (GHCI_S_VENDOR + 16u) /* CMD_LOAD_CONST (0x2D) inline data dword */
+#define GHCI_S_BORDER_IDX (GHCI_S_VENDOR + 17u) /* Custom border color table dword index (0..63) */
+#define GHCI_S_BORDER_DATA (GHCI_S_VENDOR + 18u) /* Custom border color table data dword */
 #define GHCI_S_DBG_MARK (GHCI_S_VENDOR + 31u)
 
 /* BLT_OP. */

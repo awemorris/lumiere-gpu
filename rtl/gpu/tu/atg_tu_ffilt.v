@@ -53,6 +53,7 @@ module atg_tu_ffilt (
 	input wire [15:0] tc_tag,
 	input wire [3:0] tc_mask,
 	input wire [49:0] tc_ctl,
+	input wire [127:0] i_bcol_custom,
 	input wire tc_last,
 	output wire idle,
 	/* Return to the SU */
@@ -139,6 +140,7 @@ module atg_tu_ffilt (
 	(* extract_reset = "no", max_fanout = 16 *) reg [1:0] gwi, gsrc, bcls;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] bcls_bv_r [0:3];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg gath_b_r, gath_b2_r;
+	(* extract_reset = "no" *) reg [127:0] r_bcol_custom, r_bcol_custom_q;
 	(* extract_reset = "no", max_fanout = 16 *) reg [31:0] one;
 	(* extract_reset = "no", max_fanout = 16 *) reg blk, stq, gathq;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg gathq_wk_lo_r, gathq_wk_hi_r, gathq_op_r, gathq_op_b_r, gathq_op_c_r, gathq_op_d_r, gathq_op_e_r, gathq_op_f_r, gathq_op_g_r;
@@ -461,10 +463,10 @@ module atg_tu_ffilt (
 		val_tb_1_q <= tbv_pre;   wval_tb_1_q <= tbv_pre;
 		val_tb_2_q <= tbv_pre;   wval_tb_2_q <= tbv_pre;
 		val_tb_3_q <= tbv_pre;   wval_tb_3_q <= tbv_pre;
-		val_bval_q[15:0]   <= bval_pre_use_v[0] ? one[15:0]  : 16'd0;
-		val_bval_q[31:16]  <= bval_pre_use_v[1] ? one[31:16] : 16'd0;
-		wval_bval_q[15:0]  <= bval_pre_use_v[2] ? one[15:0]  : 16'd0;
-		wval_bval_q[31:16] <= bval_pre_use_v[3] ? one[31:16] : 16'd0;
+		val_bval_q[15:0]   <= (bcls_bv_r[0] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
+		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
+		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
+		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
 		val_ev_sgn_en_q  <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		wval_ev_sgn_en_q <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
@@ -1293,12 +1295,12 @@ module atg_tu_ffilt (
 			pr_q[15:12] <= pr_l[15:12];
 			nz_q[11:0]  <= nz_l[11:0];
 		end
-		if (!load_ce_r[17]) gath_b2_r <= gath;
+		if (!load_ce_r[17]) begin gath_b2_r <= gath; r_bcol_custom <= i_bcol_custom; end
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end
 		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; end
-		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; end
+		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; r_bcol_custom_q <= r_bcol_custom; end
 		if (!load1_ce_r[3]) begin one[15:0] <= isint_l ? 16'd1 : 16'h0000; end
 		if (load1_ce_r[4])  begin one[31:16] <= isint_l ? 16'd0 : 16'h3F80; end
 		if (!load1_ce_r[5]) begin gsw_lo_q <= gsw_l; gsw_mi_q <= gsw_l; gsw_hi_q <= gsw_l; gsw_tp_q <= gsw_l; end

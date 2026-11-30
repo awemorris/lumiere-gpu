@@ -190,6 +190,7 @@ module atg_tu #(
 	wire [15:0] ta_tag;
 	wire [3:0] ta_mask;
 	wire [49:0] ta_ctl;
+	wire [3:0]  ta_bcol_idx;
 	wire [127:0] ta_value;
 	wire tc_valid, tc_ready, tc_last;
 	wire desc_busy;
@@ -197,7 +198,8 @@ module atg_tu #(
 	wire [127:0] tc_wts;
 	wire [15:0] tc_tag;
 	wire [3:0] tc_mask;
-	wire [49:0] tc_ctl;
+	wire [53:0] tc_ctl_ext;
+	wire [49:0] tc_ctl = tc_ctl_ext[49:0];
 	wire [127:0] tc_value;
 
 `ifndef SYNTH_ASIC
@@ -302,7 +304,7 @@ module atg_tu #(
 		dt_wrap_w, dt_wrap_v, dt_wrap_u
 	};
 	wire [11:0] dt_max_lod_inv = {~dt_samp_raw[95:88], 4'hF};
-	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 1'b0, dt_wrap_mce};
+	wire [31:0] dt_word_lod = {4'd0, dt_samp_raw[115:112], dt_max_lod_inv, dt_samp_raw[87:80], 1'b0, dt_wrap_mce};
 
 	reg [3:0]  dt_mip_idx;
 	reg [15:0] dt_mip_w, dt_mip_h;
@@ -417,6 +419,25 @@ module atg_tu #(
 	end
 
 	integer dt_bp, dt_s;
+	reg [31:0] bcol_tbl [0:63];
+	reg [5:0]  bcol_widx;
+	wire [5:0] bcol_widx_p1;
+	wire bcol_co_unused;
+	am_add #(.W(6)) u_bcol_widx_add (.a(bcol_widx), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1), .co(bcol_co_unused));
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin : g_bcol_rst
+			integer bi;
+			bcol_widx <= 6'd0;
+			for (bi = 0; bi < 64; bi = bi + 1)
+				bcol_tbl[bi] <= 32'd0;
+		end else if (st_we && (st_idx == {1'b0, GHCI_S_BORDER_IDX})) begin
+			bcol_widx <= st_wdata[5:0];
+		end else if (st_we && (st_idx == {1'b0, GHCI_S_BORDER_DATA})) begin
+			bcol_tbl[bcol_widx] <= st_wdata;
+			bcol_widx <= bcol_widx_p1;
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			desc_table_mode <= 1'b0;
@@ -646,7 +667,7 @@ module atg_tu #(
 		.tx_tag((dt_st == DT_ISSUE) ? dt_tag : tx_tag),
 		.tx_last((dt_st == DT_ISSUE) ? dt_last : tx_last),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_bord(ta_bord),
-		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_value(ta_value),
+		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_bcol_idx(ta_bcol_idx), .ta_value(ta_value),
 		.ta_last(ta_last)
 	);
 
@@ -658,15 +679,16 @@ module atg_tu #(
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.TC_BYTES(L1_CACHE_KB * 1024),
-		.NBANKS(L1_BANKS)
+		.NBANKS(L1_BANKS),
+		.CTL_W(54)
 	) cache (
 		.clk(clk), .rst_n(rst_n), .inv(inv),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_bord(ta_bord),
-		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_value(ta_value),
+		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl({ta_bcol_idx, ta_ctl}), .ta_value(ta_value),
 		.ta_last(ta_last),
 		.tc_valid(tc_valid), .tc_ready(tc_ready), .tc_texels(tc_texels), .tc_bord(tc_bord),
 		.tc_lo(tc_lo), .tc_wts(tc_wts),
-		.tc_tag(tc_tag), .tc_mask(tc_mask), .tc_ctl(tc_ctl), .tc_value(tc_value), .tc_last(tc_last),
+		.tc_tag(tc_tag), .tc_mask(tc_mask), .tc_ctl(tc_ctl_ext), .tc_value(tc_value), .tc_last(tc_last),
 		.req_valid(cache_req_valid), .req_ready(cache_req_ready), .req_write(cache_req_write), .req_line(cache_req_line), .req_be(cache_req_be), .req_wdata(cache_req_wdata), .req_tag(cache_req_tag), .rsp_valid(rsp_valid && !rsp_tag[7]), .rsp_write(rsp_write), .rsp_tag(rsp_tag), .rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
@@ -808,7 +830,8 @@ module atg_tu #(
 			.clk(clk), .rst_n(rst_n),
 			.tc_valid(tc_valid && f32 && order_can_take), .tc_ready(f_ready), .tc_texels(tc_texels),
 			.tc_bord(tc_bord), .tc_lo(tc_lo), .tc_wts(tc_wts), .tc_tag(tc_tag), .tc_mask(tc_mask),
-			.tc_ctl(tc_ctl), .tc_last(tc_last), .idle(f_idle),
+			.tc_ctl(tc_ctl), .i_bcol_custom({bcol_tbl[{tc_ctl_ext[53:50], 2'd3}], bcol_tbl[{tc_ctl_ext[53:50], 2'd2}], bcol_tbl[{tc_ctl_ext[53:50], 2'd1}], bcol_tbl[{tc_ctl_ext[53:50], 2'd0}]}),
+			.tc_last(tc_last), .idle(f_idle),
 			.tr_valid(f_tr_valid_raw), .tr_ready(f_tr_ready_raw), .tr_tag(f_tr_tag_raw), .tr_data(f_tr_data_raw),
 			.tr_last(f_tr_last_raw)
 		);

@@ -44,7 +44,7 @@ module atg_tu_ffilt_tb;
 
 	atg_tu_ffilt dut (.clk(clk), .rst_n(rst_n), .tc_valid(tc_valid), .tc_ready(tc_ready),
 		.tc_texels(tc_texels), .tc_bord(tc_bord), .tc_lo(tc_lo), .tc_wts(tc_wts), .tc_tag(tc_tag), .tc_mask(tc_mask),
-		.tc_ctl(tc_ctl), .tc_last(tc_last), .idle(), .tr_valid(tr_valid),
+		.tc_ctl(tc_ctl), .i_bcol_custom(128'd0), .tc_last(tc_last), .idle(), .tr_valid(tr_valid),
 		.tr_ready(tr_ready), .tr_tag(tr_tag), .tr_data(tr_data), .tr_last(tr_last));
 
 	integer fd, code, seed, errs, gerrs, nq, tmo, w, gq0, gc0;

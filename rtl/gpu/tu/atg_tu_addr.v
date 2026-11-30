@@ -59,6 +59,7 @@ module atg_tu_addr #(
 	output reg [15:0] ta_tag,
 	output reg [3:0] ta_mask,
 	output wire [49:0] ta_ctl,
+	output wire [3:0] ta_bcol_idx,
 	(* extract_reset = "no" *) output reg [127:0] ta_value,
 	output reg ta_last
 );
@@ -318,7 +319,7 @@ module atg_tu_addr #(
 
 	wire [2:0] cmp_op = r_samp_raw[GHCI_SAMP_COMPARE_OP +: 3];
 	wire [2:0] bcol = r_samp_raw[GHCI_SAMP_BORDER +: 3];
-	wire [1:0] bcls = bcol[2:1] == 2'd3 ? 2'd0 : bcol[2:1];
+	wire [1:0] bcls = bcol[2:1];
 	wire mag_lin = r_samp_raw[GHCI_SAMP_MAG_LINEAR];
 	wire min_lin = r_samp_raw[GHCI_SAMP_MIN_LINEAR];
 	wire samp_cmp = r_samp_raw[GHCI_SAMP_COMPARE];
@@ -376,7 +377,7 @@ module atg_tu_addr #(
 `endif
 	wire cmp_d2    = depth_d2 && r_samp_cmp && !r_op_b1[4] && !r_qlod[4];
 	wire filt_d2   = legacy_d2 ? (!depth_d2 || cmp_d2) : (r_fc[6] || cmp_d2);
-	wire f32_d2    = !legacy_d2 && !r_nofetch && !(r_fc[5] || cmp_d2);
+	wire f32_d2    = !legacy_d2 && !r_nofetch && !((r_fc[5] && (bcol[2:1] != 2'd3)) || cmp_d2);
 	wire miplin_d2 = ENABLE_TRILINEAR ? (filt_d2 && !r_gather_ctl && !r_unn_tcrd[0] && r_samp_miplin) : 1'b0;
 	wire cmp = r_cmp;
 	wire filt = r_filt;
@@ -797,6 +798,7 @@ module atg_tu_addr #(
 		!r_nxt[4],
 		r_op_texf[8], r_nofetch_ctl, r_fc[9], linq};
 	assign ta_ctl = ta_ctl_w;
+	assign ta_bcol_idx = r_dlod_raw[27:24];
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
 	(* dont_touch = "true" *) wire [7:0]  idle_ce_g;

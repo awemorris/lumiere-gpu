@@ -2030,12 +2030,22 @@ fw_cmd_set_dynamic_state_packet(
 			uint64_t tva = ((uint64_t)p1 << 32) | (uint64_t)p0;
 			if (tva != 0ull) {
 				uint64_t tpa = 0ull;
+				uint32_t tbl[64];
+				uint32_t k;
 				int err = ghci_sw_resolve_access(tva, 256u, 0, &tpa);
 				if (err != 0) {
 					(void)fw_emit_end();
 					command->status = err;
 					return;
 				}
+				if (fw_copy_in64(tpa, tbl, 256u) != 0) {
+					(void)fw_emit_end();
+					command->status = FW_VK_ERROR_DEVICE_LOST;
+					return;
+				}
+				fw_emit_set(GHCI_S_BORDER_IDX, 0u);
+				for (k = 0u; k < 64u; k++)
+					fw_emit_set(GHCI_S_BORDER_DATA, tbl[k]);
 			}
 		}
 		break;

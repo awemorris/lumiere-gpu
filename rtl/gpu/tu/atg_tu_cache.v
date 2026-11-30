@@ -25,7 +25,8 @@ module atg_tu_cache #(
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter TC_BYTES   = 8192,	/* Size in bytes: 8 KiB (4 ways) */
 	parameter WAYS       = 4,
-	parameter NBANKS     = 4	/* Number of cache banks (1, 2, 4) */
+	parameter NBANKS     = 4,	/* Number of cache banks (1, 2, 4) */
+	parameter CTL_W      = 50
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -38,7 +39,7 @@ module atg_tu_cache #(
 	input wire [127:0] ta_wts,
 	input wire [15:0] ta_tag,
 	input wire [3:0] ta_mask,
-	input wire [49:0] ta_ctl,
+	input wire [CTL_W-1:0] ta_ctl,
 	input wire [127:0] ta_value,
 	input wire ta_last,
 	/* To atg_tu_filter */
@@ -50,7 +51,7 @@ module atg_tu_cache #(
 	(* keep = "true", extract_reset = "no" *) output reg [127:0] tc_wts,
 	(* keep = "true", extract_reset = "no" *) output reg [15:0] tc_tag,
 	(* keep = "true", max_fanout = 12, extract_reset = "no" *) output reg [3:0] tc_mask,
-	(* keep = "true", max_fanout = 12, extract_reset = "no" *) output reg [49:0] tc_ctl,
+	(* keep = "true", max_fanout = 12, extract_reset = "no" *) output reg [CTL_W-1:0] tc_ctl,
 	(* keep = "true", extract_reset = "no" *) output reg [127:0] tc_value,
 	(* keep = "true", extract_reset = "no" *) output reg tc_last,
 	/* AMB client port (design §4.1) */
@@ -629,7 +630,7 @@ module atg_tu_cache #(
 		if (st_cap_meta_r[10]) tc_ctl[39:32] <= ta_ctl[39:32];
 		if (st_cap_meta_r[11]) tc_ctl[47:40] <= ta_ctl[47:40];
 		if (st_cap_meta_r[13]) begin
-			tc_ctl[49:48] <= ta_ctl[49:48];
+			tc_ctl[CTL_W-1:48] <= ta_ctl[CTL_W-1:48];
 			tc_mask       <= ta_mask;
 			tc_last       <= ta_last;
 		end
