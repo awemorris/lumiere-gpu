@@ -211,6 +211,7 @@ module atg_su_fabric_n2 #(
 	wire [31:0] b_st_wdata0, b_st_wdata1;
 	wire [3:0] b_inv0, b_inv1, b_sess0, b_sess1;
 	wire [1:0] b_busy, b_scrub_busy, b_fault;
+	wire [7:0] b_fkind0, b_fkind1;
 	wire [31:0] b_faddr0, b_faddr1;
 	wire [3:0] b_fstage0, b_fstage1;
 
@@ -388,9 +389,9 @@ module atg_su_fabric_n2 #(
 		.out_cs_kick(b_cs_kick[0]), .out_cs_mesh(b_cs_mesh[0]), .out_lc_kick(b_lc_kick[0]),
 		.out_inv(b_inv0), .out_scrub(b_scrub[0]), .out_session_id(b_sess0),
 		.in_busy(s_busy[0]), .in_scrub_busy(s_scrub_busy[0]), .in_fault(s_fault[0]),
-		.in_fault_addr(s_faddr0), .in_fault_stage(s_fstage0),
+		.in_fault_kind(s_fkind0), .in_fault_addr(s_faddr0), .in_fault_stage(s_fstage0),
 		.out_busy(b_busy[0]), .out_scrub_busy(b_scrub_busy[0]), .out_fault(b_fault[0]),
-		.out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
+		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
 	);
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_e (
@@ -406,9 +407,9 @@ module atg_su_fabric_n2 #(
 		.out_cs_kick(b_cs_kick[1]), .out_cs_mesh(b_cs_mesh[1]), .out_lc_kick(b_lc_kick[1]),
 		.out_inv(b_inv1), .out_scrub(b_scrub[1]), .out_session_id(b_sess1),
 		.in_busy(s_busy[1]), .in_scrub_busy(s_scrub_busy[1]), .in_fault(s_fault[1]),
-		.in_fault_addr(s_faddr1), .in_fault_stage(s_fstage1),
+		.in_fault_kind(s_fkind1), .in_fault_addr(s_faddr1), .in_fault_stage(s_fstage1),
 		.out_busy(b_busy[1]), .out_scrub_busy(b_scrub_busy[1]), .out_fault(b_fault[1]),
-		.out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
+		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
 	);
 
 	atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(10)) u_rt2_top (
@@ -500,6 +501,7 @@ module atg_su_fabric_n2 #(
 		assign tx_slot = 16'd0;
 		assign tx_samp_slot = 16'd0;
 		assign tx_vs = 1'b0;
+		assign tx_cs = 1'b0;
 		assign tx_mask = 4'd0;
 		assign tx_coord = 640'd0;
 		assign tx_off = 12'd0;

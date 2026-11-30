@@ -214,7 +214,7 @@ module atg_su_quadrant16 #(
 
 	wire [3:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_cs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [31:0] c_tx_op;
-	wire [23:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
+	wire [63:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
 	wire [2559:0] c_tx_coord;
 	wire [47:0] c_tx_off;
 	wire [63:0] c_tx_tag, c_tr_tag;

@@ -624,7 +624,7 @@ module atg_su_dec #(
 		wire [7:0] p2_lsu_op = p2_tab_ill[15:8];
 		wire p2_is_a64 = p2_is_lsu && ((p2_lsu_op == ATG_LSU_ATOM64) ||
 			((p2_lsu_op == ATG_LSU_LW || p2_lsu_op == ATG_LSU_LD64 || p2_lsu_op == ATG_LSU_SW || p2_lsu_op == ATG_LSU_SD64) && (p2_w1[21:17] == 5'd2)));
-		wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w0[19])) ||
+		wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w1[3])) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||

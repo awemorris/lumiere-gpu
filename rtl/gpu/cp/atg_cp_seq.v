@@ -1107,7 +1107,9 @@ module atg_cp_seq #(
 		(is_sopen_r1 && p_is_1_r && pay_nz32_c) ||
 		(is_sopen_r1 && (HAS_HW_WALKER == 0) && (p_is_2_r || p_is_3_r || p_is_4_r) && pay_nz32_c) ||
 		(is_sclose_r1 && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
-		(is_bsess_r && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
+		(is_bsess_r && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'hFFFF) || ((HAS_HW_WALKER == 0) && (HAS_PROT == 0) && (in_data[15:0] != 16'd0)))) ||
+		(is_query_caps_r && p_is_2_r && (in_data < 32'd64)) ||
+		(is_query_caps_r && p_is_3_r && pay_nz32_c) ||
 		(is_vmmap_r1 && p_is_0_r && (in_data[31:16] != 16'd0)) ||
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
 		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c) ||

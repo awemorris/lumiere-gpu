@@ -72,16 +72,18 @@ module atg_rep #(
 	input wire in_busy,
 	input wire in_scrub_busy,
 	input wire in_fault,
+	input wire [7:0] in_fault_kind,
 	input wire [31:0] in_fault_addr,
 	input wire [3:0] in_fault_stage,
 	output wire out_busy,
 	output wire out_scrub_busy,
 	output wire out_fault,
+	output wire [7:0] out_fault_kind,
 	output wire [31:0] out_fault_addr,
 	output wire [3:0] out_fault_stage
 );
 	localparam CTRL_W = 1 + 9 + 32 + 1 + 1 + 1 + 4 + 1 + 4; /* 54 bits */
-	localparam STAT_W = 1 + 1 + 1 + 32 + 4;                 /* 39 bits */
+	localparam STAT_W = 1 + 1 + 1 + 8 + 32 + 4;             /* 47 bits */
 
 	wire rst_noc_n = rst_n && !flush;
 
@@ -109,6 +111,8 @@ module atg_rep #(
 		assign out_busy        = in_busy;
 		assign out_scrub_busy  = in_scrub_busy;
 		assign out_fault       = in_fault;
+		assign out_fault_kind  = in_fault_kind;
+		assign out_fault_kind  = in_fault_kind;
 		assign out_fault_addr  = in_fault_addr;
 		assign out_fault_stage = in_fault_stage;
 		wire unused_byp = &{1'b0, clk, rst_noc_n, core_rst_n};
@@ -125,7 +129,7 @@ module atg_rep #(
 		reg  [STAT_W-1:0] stat_r [0:STAGES-1];
 
 		assign ctrl_w[0] = {in_st_we, in_st_idx, in_st_wdata, in_cs_kick, in_cs_mesh, in_lc_kick, in_inv, in_scrub, in_session_id};
-		assign stat_w[0] = {in_busy, in_scrub_busy, in_fault, in_fault_addr, in_fault_stage};
+		assign stat_w[0] = {in_busy, in_scrub_busy, in_fault, in_fault_kind, in_fault_addr, in_fault_stage};
 
 		assign req_v[0]     = dn_req_valid;
 		assign dn_req_ready = req_r[0];
@@ -179,7 +183,7 @@ module atg_rep #(
 
 		assign {out_st_we, out_st_idx, out_st_wdata, out_cs_kick, out_cs_mesh,
 		        out_lc_kick, out_inv, out_scrub, out_session_id} = ctrl_r[STAGES-1];
-		assign {out_busy, out_scrub_busy, out_fault, out_fault_addr, out_fault_stage} = stat_r[STAGES-1];
+		assign {out_busy, out_scrub_busy, out_fault, out_fault_kind, out_fault_addr, out_fault_stage} = stat_r[STAGES-1];
 	end
 	endgenerate
 endmodule

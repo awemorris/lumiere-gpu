@@ -207,6 +207,7 @@ module atg_su_fabric_n8 #(
 	wire [31:0] q_faddr_in0, q_faddr_in1;
 	wire [3:0] q_fstage_in0, q_fstage_in1;
 	wire [1:0] b_busy, b_scrub_busy, b_fault;
+	wire [7:0] b_fkind0, b_fkind1;
 	wire [31:0] b_faddr0, b_faddr1;
 	wire [3:0] b_fstage0, b_fstage1;
 	wire [15:0] q_fsm0, q_fsm1;
@@ -380,9 +381,9 @@ module atg_su_fabric_n8 #(
 		.out_cs_kick(q_cs_kick[0]), .out_cs_mesh(q_cs_mesh[0]), .out_lc_kick(q_lc_kick[0]),
 		.out_inv(q_inv0), .out_scrub(q_scrub[0]), .out_session_id(q_sess0),
 		.in_busy(q_busy_in[0]), .in_scrub_busy(q_scrub_in[0]), .in_fault(q_fault_in[0]),
-		.in_fault_addr(q_faddr_in0), .in_fault_stage(q_fstage_in0),
+		.in_fault_kind(q_fkind_in0), .in_fault_addr(q_faddr_in0), .in_fault_stage(q_fstage_in0),
 		.out_busy(b_busy[0]), .out_scrub_busy(b_scrub_busy[0]), .out_fault(b_fault[0]),
-		.out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
+		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
 	);
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_e (
@@ -400,9 +401,9 @@ module atg_su_fabric_n8 #(
 		.out_cs_kick(q_cs_kick[1]), .out_cs_mesh(q_cs_mesh[1]), .out_lc_kick(q_lc_kick[1]),
 		.out_inv(q_inv1), .out_scrub(q_scrub[1]), .out_session_id(q_sess1),
 		.in_busy(q_busy_in[1]), .in_scrub_busy(q_scrub_in[1]), .in_fault(q_fault_in[1]),
-		.in_fault_addr(q_faddr_in1), .in_fault_stage(q_fstage_in1),
+		.in_fault_kind(q_fkind_in1), .in_fault_addr(q_faddr_in1), .in_fault_stage(q_fstage_in1),
 		.out_busy(b_busy[1]), .out_scrub_busy(b_scrub_busy[1]), .out_fault(b_fault[1]),
-		.out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
+		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
 	);
 
 	/* K=2 Root Spine Warp Dist, PT Export, TU, ROP, Atomics */
@@ -482,6 +483,7 @@ module atg_su_fabric_n8 #(
 		assign tx_slot = 16'd0;
 		assign tx_samp_slot = 16'd0;
 		assign tx_vs = 1'b0;
+		assign tx_cs = 1'b0;
 		assign tx_mask = 4'd0;
 		assign tx_coord = 640'd0;
 		assign tx_off = 12'd0;

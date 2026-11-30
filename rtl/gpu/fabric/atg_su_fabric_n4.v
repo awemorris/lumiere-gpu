@@ -254,7 +254,7 @@ module atg_su_fabric_n4 #(
 
 	wire [3:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_cs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [31:0] c_tx_op;
-	wire [23:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
+	wire [63:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
 	wire [2559:0] c_tx_coord;
 	wire [47:0] c_tx_off;
 	wire [63:0] c_tx_tag, c_tr_tag;
@@ -513,9 +513,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(n_cs_kick[0]), .out_cs_mesh(n_cs_mesh[0]), .out_lc_kick(n_lc_kick[0]),
 		.out_inv(n_inv0), .out_scrub(n_scrub[0]), .out_session_id(n_sess0),
 		.in_busy(su_busy_v[0]), .in_scrub_busy(su_scrub_v[0]), .in_fault(su_fault_v[0]),
-		.in_fault_addr(su_faddr0), .in_fault_stage(su_fstage0),
+		.in_fault_kind(su_fkind0), .in_fault_addr(su_faddr0), .in_fault_stage(su_fstage0),
 		.out_busy(n_busy[0]), .out_scrub_busy(n_scrub_busy[0]), .out_fault(n_fault[0]),
-		.out_fault_addr(n_faddr0), .out_fault_stage(n_fstage0)
+		.out_fault_kind(n_fkind0), .out_fault_addr(n_faddr0), .out_fault_stage(n_fstage0)
 	);
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_v1 (
@@ -531,9 +531,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(n_cs_kick[1]), .out_cs_mesh(n_cs_mesh[1]), .out_lc_kick(n_lc_kick[1]),
 		.out_inv(n_inv1), .out_scrub(n_scrub[1]), .out_session_id(n_sess1),
 		.in_busy(su_busy_v[1]), .in_scrub_busy(su_scrub_v[1]), .in_fault(su_fault_v[1]),
-		.in_fault_addr(su_faddr1), .in_fault_stage(su_fstage1),
+		.in_fault_kind(su_fkind1), .in_fault_addr(su_faddr1), .in_fault_stage(su_fstage1),
 		.out_busy(n_busy[1]), .out_scrub_busy(n_scrub_busy[1]), .out_fault(n_fault[1]),
-		.out_fault_addr(n_faddr1), .out_fault_stage(n_fstage1)
+		.out_fault_kind(n_fkind1), .out_fault_addr(n_faddr1), .out_fault_stage(n_fstage1)
 	);
 
 	/* Quad 0 router rt4_q0 */
@@ -579,9 +579,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(q_cs_kick), .out_cs_mesh(q_cs_mesh), .out_lc_kick(q_lc_kick),
 		.out_inv(q_inv), .out_scrub(q_scrub), .out_session_id(q_sess),
 		.in_busy(q_comb_busy), .in_scrub_busy(q_comb_scrub), .in_fault(q_comb_fault),
-		.in_fault_addr(q_comb_faddr), .in_fault_stage(q_comb_fstage),
+		.in_fault_kind(q_comb_fkind), .in_fault_addr(q_comb_faddr), .in_fault_stage(q_comb_fstage),
 		.out_busy(q_busy), .out_scrub_busy(q_scrub_busy), .out_fault(q_fault),
-		.out_fault_addr(q_faddr), .out_fault_stage(q_fstage)
+		.out_fault_kind(q_fkind), .out_fault_addr(q_faddr), .out_fault_stage(q_fstage)
 	);
 
 	/* K=4 Spine Warp Dist, PT Export, TU, ROP, Atomics */
@@ -661,6 +661,7 @@ module atg_su_fabric_n4 #(
 		assign tx_slot = 16'd0;
 		assign tx_samp_slot = 16'd0;
 		assign tx_vs = 1'b0;
+		assign tx_cs = 1'b0;
 		assign tx_mask = 4'd0;
 		assign tx_coord = 640'd0;
 		assign tx_off = 12'd0;

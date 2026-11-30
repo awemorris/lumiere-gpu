@@ -245,6 +245,7 @@ void
 fw_cmd_execute_commands_packet(
 	struct fw_command *command)
 {
+	static uint32_t sec_depth = 0;
 	uint64_t secondary_va;
 	uint32_t command_dwords;
 	struct fw_reader sec_reader;
@@ -257,20 +258,45 @@ fw_cmd_execute_commands_packet(
 	command_dwords = fw_reader_u32(command->reader);
 	if (command->reader->error)
 		return;
+	if (sec_depth != 0u || (secondary_va & 0x3Fu) != 0 ||
+	    command_dwords == 0u || command_dwords > 0x0FFFFFFFu) {
+		command->status = VK_ERROR_VALIDATION_FAILED_EXT;
+		command->stop = 1;
+		return;
+	}
 
+	sec_depth++;
 	fw_reader_init(&sec_reader, (uint32_t)secondary_va, command_dwords * 4u);
 	while (!sec_reader.error && (sec_reader.end > sec_reader.addr)) {
+		uint32_t next_addr;
+
 		hdr = fw_reader_u32(&sec_reader);
 		opcode = GHCI_HEADER_OPCODE(hdr);
 		dw_count = GHCI_HEADER_DWORDS(hdr);
-		if (dw_count < 1u)
+		if (dw_count < 1u || opcode == GHCI_CMD_EXECUTE_COMMANDS ||
+		    (dw_count - 1u) > ((sec_reader.end - sec_reader.addr) / 4u)) {
+			command->status = VK_ERROR_VALIDATION_FAILED_EXT;
+			command->stop = 1;
 			break;
+		}
+		next_addr = sec_reader.addr + (dw_count - 1u) * 4u;
 
-		sub_cmd.number = opcode;
-		sub_cmd.tag = command->tag;
-		sub_cmd.reader = &sec_reader;
-		sub_cmd.in_frame = 1;
-		sub_cmd.reply = 0;
-		fw_command_decode(&sub_cmd);
+		if (opcode != GHCI_CMD_NOP) {
+			sub_cmd.number = opcode;
+			sub_cmd.tag = command->tag;
+			sub_cmd.reader = &sec_reader;
+			sub_cmd.in_frame = 1;
+			sub_cmd.reply = 0;
+			sub_cmd.stop = 0;
+			sub_cmd.status = VK_SUCCESS;
+			fw_command_decode(&sub_cmd);
+			if (sub_cmd.status != VK_SUCCESS || sub_cmd.stop) {
+				command->status = sub_cmd.status;
+				command->stop = 1;
+				break;
+			}
+		}
+		sec_reader.addr = next_addr;
 	}
+	sec_depth--;
 }

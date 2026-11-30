@@ -225,9 +225,9 @@ module atg_su_fabric_n1 #(
 		.out_cs_kick(r_cs_kick), .out_cs_mesh(r_cs_mesh), .out_lc_kick(r_lc_kick),
 		.out_inv(r_inv), .out_scrub(r_scrub), .out_session_id(r_session_id),
 		.in_busy(t_busy), .in_scrub_busy(t_scrub_busy), .in_fault(t_fault),
-		.in_fault_addr(t_fault_addr), .in_fault_stage(t_fault_stage),
+		.in_fault_kind(t_fault_kind), .in_fault_addr(t_fault_addr), .in_fault_stage(t_fault_stage),
 		.out_busy(busy), .out_scrub_busy(scrub_busy), .out_fault(fault),
-		.out_fault_addr(fault_addr), .out_fault_stage(fault_stage)
+		.out_fault_kind(fault_kind), .out_fault_addr(fault_addr), .out_fault_stage(fault_stage)
 	);
 
 	atg_su_tile #(

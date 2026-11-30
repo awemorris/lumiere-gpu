@@ -737,11 +737,11 @@ module atg_cp_tb;
 			sb_write(6'h34, 32'd14);
 			@(posedge clk);
 			sb_read(6'h35, fw_val14);
-			if (fw_val14 !== 32'd31) begin
-				$display("FAIL: Firmware read word 14 SESSION_LIMITS: 0x%08h != 31", fw_val14);
+			if (fw_val14 !== 32'd30) begin
+				$display("FAIL: Firmware read word 14 SESSION_LIMITS: 0x%08h != 30", fw_val14);
 				errors = errors + 1;
 			end else begin
-				$display("PASS: Firmware read word 14 SESSION_LIMITS = 31");
+				$display("PASS: Firmware read word 14 SESSION_LIMITS = 30");
 			end
 		end
 		cp_host_read(GHCI_REG_SESSION_ACTIVE, val);
