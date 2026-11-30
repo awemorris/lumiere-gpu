@@ -96,6 +96,7 @@ static const struct cmd_entry cmd_table[] = {
 	{ 0x100u | GHCI_CMD_WRITE_TIMESTAMP, fw_cmd_write_timestamp_packet },
 	{ 0x100u | GHCI_CMD_BEGIN_QUERY, fw_cmd_begin_query_packet },
 	{ 0x100u | GHCI_CMD_END_QUERY, fw_cmd_end_query_packet },
+	{ 0x100u | GHCI_CMD_WRITE_MEM, fw_cmd_write_mem_packet },
 	{ GHCI_GPU_OP_DIAG_SUM, fw_cmd_diag_sum },
 	{ GHCI_VK_DESTROY_DEVICE, cmd_destroy_device },
 	{ GHCI_VK_QUEUE_SUBMIT, fw_cmd_queue_submit },

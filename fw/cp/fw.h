@@ -868,5 +868,6 @@ void fw_cmd_copy_image_to_buffer_packet(struct fw_command *command);
 void fw_cmd_write_timestamp_packet(struct fw_command *command);
 void fw_cmd_begin_query_packet(struct fw_command *command);
 void fw_cmd_end_query_packet(struct fw_command *command);
+void fw_cmd_write_mem_packet(struct fw_command *command);
 
 #endif
