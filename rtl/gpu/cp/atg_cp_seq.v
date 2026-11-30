@@ -2793,7 +2793,8 @@ module atg_cp_seq #(
 					qc_align_err <= 1'b1;
 					qc_alerr_rep_r <= 6'h3F;
 				end
-				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF))
+				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF) &&
+					((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0)))
 					bound_session <= in_data[15:0];
 				if (is_ghci_lc_r) lc_off_chk_r <= in_data[8:0];
 			end
@@ -2828,7 +2829,8 @@ module atg_cp_seq #(
 `else
 				if (pay_align_bad_c) qc_align_err <= 1'b1;
 `endif
-				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF))
+				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF) &&
+					((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0)))
 					bound_session <= in_data[15:0];
 				if (is_ghci_lc_r) lc_off_chk_r <= in_data[8:0];
 			end

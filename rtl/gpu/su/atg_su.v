@@ -717,12 +717,14 @@ module atg_su #(
 			fault_rel_ready_r <= 1'b0;
 			fault_rel_warp_r  <= {WARP_W{1'b0}};
 		end else begin
-			fault_rel_sr <= sb_fault ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
+			fault_rel_sr <= (sb_fault || lsu_fault) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
 			if (sb_fault)
 				fault_rel_pend[sb_fault_warp] <= 1'b1;
-			if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)))
+			if (lsu_fault)
+				fault_rel_pend[lsu_fault_warp] <= 1'b1;
+			if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fault_warp)))
 				fault_rel_pend[fault_rel_warp_r] <= 1'b0;
-			fault_rel_ready_r <= !sb_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
+			fault_rel_ready_r <= !sb_fault && !lsu_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
 			fault_rel_warp_r  <= fault_rel_warp;
 		end
 	end

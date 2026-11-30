@@ -649,9 +649,9 @@ module atg_cp_caps_tb;
 		r_idx = 9'd13; #1;
 		check_val(r_data_prot, 32'h00080C1F, "prot dw13 PROT_CAPS");
 		check_val(prot_caps_prot, 32'h00080C1F, "prot prot_caps port");
-		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS (31) */
+		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS - 1 (30) */
 		r_idx = 9'd14; #1;
-		check_val(r_data_prot, 32'd31, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=31)");
+		check_val(r_data_prot, 32'd30, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=30)");
 		/* dw 18 EXTCAP_PRESENT bit 9 (PROT) must be 1 */
 		check_val(xcap_prot[9], 1'b1, "prot EXTCAP bit 9 PROT is 1");
 

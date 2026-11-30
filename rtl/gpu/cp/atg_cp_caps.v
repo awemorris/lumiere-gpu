@@ -169,7 +169,7 @@ module atg_cp_caps #(
 	localparam HAS_PROT_EFF = (HAS_PROT != 0) && (HAS_HW_WALKER == 0);
 	localparam [15:0] AUTO_MAX_SESSIONS =
 		(HAS_HW_WALKER != 0) ? 16'd15 :
-		HAS_PROT_EFF         ? {8'd0, PROT_SLOTS} :
+		HAS_PROT_EFF         ? ({8'd0, PROT_SLOTS} - 16'd1) :
 		                       16'd0;
 	localparam [15:0] EFF_MAX_SESSIONS =
 		((HAS_HW_WALKER == 0) && !HAS_PROT_EFF) ? 16'd0 :

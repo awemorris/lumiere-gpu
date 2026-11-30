@@ -527,7 +527,7 @@ module atg_cp_ctl #(
 	wire [7:0] bus_fault_tag = mmu_flt_b[1] ? {4'd0, mmu_fault_session} : mc_fault_tag;
 	wire [3:0] bus_fault_kind = mmu_flt_b[1] ? mmu_fault_kind :
 		(mc_fault_mem ? GHCI_FAULT_KIND_AXI_ERROR :
-		(mc_fault_prot ? GHCI_FAULT_KIND_PERM_FAULT : GHCI_FAULT_KIND_PAGE_FAULT));
+		(mc_fault_prot ? GHCI_FAULT_KIND_PROT_FAULT : GHCI_FAULT_KIND_PAGE_FAULT));
 	wire bus_fault_write = mmu_flt_b[1] ? 1'b0 : mc_fault_write;
 	wire [3:0] bus_fault_req_tag = mmu_flt_b[1] ? 4'd0 : mc_fault_req_tag[3:0];
 	wire [63:0] bus_fault_addr_ext = {
