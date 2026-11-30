@@ -1706,9 +1706,7 @@ typedef struct GhciRenderPassDesc {
 ```
 
 **Attachment Memory Layout & Subresource Rules**:
-- **Strict Linear Layout & Row Pitch**: In GHCI 1.0, color, depth/stencil, and resolve attachments are strictly **linear row layouts**. The hardware ROP directly uses the driver-provided `row_pitch_bytes` as the row stride ($y \times \text{row\_pitch\_bytes}$).
-  - For single-sample attachments ($S = 1$): minimum packed line width is $P_{\text{min}} = \lceil \text{width} / 2 \rceil \times 2 \times ps$. Drivers must set `row_pitch_bytes` to at least $P_{\text{min}}$, and should align to 64 bytes (`roundup(P_min, 64)`) for optimal memory burst efficiency.
-  - For multisample attachments ($S \in \{2, 4\}$, §12.11): minimum packed line width is $P_{\text{min}} = \lceil \text{width} / 2 \rceil \times 2 \times S \times ps$. The hardware ROP does NOT synthesize a hidden stride; it strictly multiplies $y \times \text{row\_pitch\_bytes}$. Drivers should configure `row_pitch_bytes = roundup(P_min, 64)` in `GhciColorAttachmentDesc` and `GhciDepthStencilAttachmentDesc` to ensure 64-byte cache line alignment. Setting packed $P_{\text{min}}$ directly is also supported by hardware logic.
+- **Strict Linear Layout & Row Pitch**: In GHCI 1.0, color, depth/stencil, and resolve attachments are strictly **linear row layouts**. The hardware ROP directly uses the driver-provided `row_pitch_bytes` as the row stride ($y \times \text{row\_pitch\_bytes}$). Drivers must set `row_pitch_bytes` to the normative row bytes of §8.5.2 (`ROW_ALIGN_LOG2 = 1` for single-sample attachments, i.e. $P_{\text{min}} = \lceil \text{width} / 2 \rceil \times 2 \times ps$; $\lceil \text{width} / 2 \rceil \times 2 \times S \times ps$ for multisample $S \in \{2, 4\}$), so that the same image can be sampled by the Texture Unit. Memory efficiency comes from the 64-byte alignment of the base and of each plane, not from row padding.
 - **Direct Subresource Base Addressing**: The attachment pointers (`image_va`, `depth_stencil_va`, `resolve_va`) must point directly to the 64-byte aligned base GPU virtual address of the specific subresource slice (mip level, array layer) being rendered to.
 - **Reserved Subresource Fields**: `mip_level` and `base_array_layer` must be programmed to 0 by drivers (reserved for future hardware-tiled attachment address calculation).
 - **Framebuffer Layers**: `layers` must be 1 in GHCI 1.0. Layered framebuffer rendering is an optional future capability.
@@ -2828,6 +2826,7 @@ With `DEVICE_CAPS[31]` (`CAP_MSAA`), the GPU rasterizes with 1, 2, or 4 samples 
   - `GhciTextureDescriptor.sample_count`: MSAA sample count (`1, 2, 4`).
   - `GhciTextureDescriptor.format`: `GhciFormat` ID (e.g. `GHCI_FMT_R5G6B5_UNORM_P16` = `0x02`).
   - `GhciSamplerDescriptor.compare_enable` and `compare_op`: depth comparison enable and operator (`0..7`).
+  - **ROP vs. TU Stride Roles**: The ROP uses the attachment descriptor's `row_pitch_bytes` as the row stride. The Texture Unit computes the row stride from the normative layout (§8.5.2): $\text{row\_bytes} = \text{roundup}(\text{width}, 2) \times S \times ps$; `GhciTextureDescriptor.row_pitch_bytes` must be `0` or equal to it (§8.3). A multisampled image that is also sampled must therefore use `row_pitch_bytes` $= P_{\text{min}}$ as an attachment.
 
 **Sample locations.** The standard locations: with 1 sample (0.5, 0.5);
 with 2 samples, sample 0 (0.75, 0.75), sample 1 (0.25, 0.25);
