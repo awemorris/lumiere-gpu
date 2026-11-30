@@ -23,7 +23,7 @@
 #include "ghci_regs.h"
 
 #define MMU_HW_SLOTS 16u
-#define MMU_GLOBAL_MAPS 32u
+#define MMU_GLOBAL_MAPS 64u
 
 struct mmu_slot {
 	uint32_t session_id;
@@ -326,10 +326,6 @@ mmu_check_collision_tbl(
 				break;
 			}
 			cur_tbl = (uint32_t)(entry & ~0xFFFull);
-			if (mmu_is_global_tbl(cur_tbl, cur_va, lvl + 1u)) {
-				cur_tbl = 0u;
-				break;
-			}
 		}
 		if (cur_tbl != 0u) {
 			idx = mmu_level_index(cur_va, mmu_levels - 1u);
@@ -671,7 +667,9 @@ fw_mmu_map(
 				if ((pde & 1ull) == 0ull) {
 					mmu_write_entry((uint32_t)sroot + idx0 * entry_sz, gpde);
 				} else if ((pde & ~0xFFFull) != (gpde & ~0xFFFull)) {
-					(void)mmu_map_slot(i, mmu_slots[i].session_id, flags, cv, cp, sub_sz);
+					error = mmu_map_slot(i, mmu_slots[i].session_id, flags, cv, cp, sub_sz);
+					if (error != FW_VK_SUCCESS)
+						return error;
 				}
 				cp += sub_sz;
 				cv = next_cv;

@@ -493,12 +493,17 @@ fw_prot_close(
 			if (prot_cam[index].slot == session->slot) {
 				prot_cam_write(index, 0, 0, 0, 0);
 			} else if (tbase != 0u && prot_cam[index].first >= g0) {
-				uint32_t off = prot_cam[index].first - g0;
-				uint32_t line = (tbase + off) & ~(FW_LINE_BYTES - 1u);
-				if (fw_dma_read(line, prot_line, 1) == 0) {
-					uint8_t entry = prot_line[(tbase + off) - line];
-					if ((entry & PROT_OWNER) == 0u)
-						prot_cam_write(index, 0, 0, 0, 0);
+				uint32_t g;
+				for (g = prot_cam[index].first; g < prot_cam[index].end; g++) {
+					uint32_t off = g - g0;
+					uint32_t line = (tbase + off) & ~(FW_LINE_BYTES - 1u);
+					if (fw_dma_read(line, prot_line, 1) == 0) {
+						uint8_t entry = prot_line[(tbase + off) - line];
+						if ((entry & PROT_OWNER) == 0u) {
+							prot_cam_write(index, 0, 0, 0, 0);
+							break;
+						}
+					}
 				}
 			}
 		}
@@ -880,6 +885,8 @@ fw_prot_vm_map(
 				if (session != NULL)
 					session->granules++;
 			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == slot && old != val) {
+				if ((old & PROT_READ_ONLY) == 0u && (val & PROT_READ_ONLY) != 0u)
+					(void)fw_prot_drain();
 				prot_line[byte] = (uint8_t)val;
 				changed = 1;
 			}
@@ -946,13 +953,11 @@ fw_prot_vm_unmap(
 	if (fw_prot_drain() != 0)
 		return FW_VK_ERROR_DEVICE_LOST;
 
-	if (session != NULL) {
-		for (index = 0u; index < prot_grants; index++) {
-			if (prot_cam[index].slot != 0u &&
-			    prot_cam[index].end > first &&
-			    prot_cam[index].first < first + count)
-				prot_cam_write(index, 0u, 0u, 0u, 0u);
-		}
+	for (index = 0u; index < prot_grants; index++) {
+		if (prot_cam[index].slot != 0u &&
+		    prot_cam[index].end > first &&
+		    prot_cam[index].first < first + count)
+			prot_cam_write(index, 0u, 0u, 0u, 0u);
 	}
 
 	tbase = hw_read(HW_PROT_TBASE);
