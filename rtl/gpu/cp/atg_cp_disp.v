@@ -483,7 +483,7 @@ module atg_cp_disp #(
 		enq_is_ctl ? (cq_count < 4'd8) :
 		enq_is_pri ? (pq_count < 4'd8) :
 		             (rq_count < 4'd8));
-	assign disp_wait = 1'b0;
+	assign disp_wait = disp_enq_valid && !disp_enq_ready;
 
 	/* ------------------------------------------------ Live Display & Event State */
 	reg        boot_disp_active_q;

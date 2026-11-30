@@ -503,7 +503,7 @@ fw_cmd_bind_pipeline_pso(
 		    (pso.flags >> 17) != 0u ||
 		    (pso.raster_state >> 14) != 0u || ((pso.raster_state >> 3) & 3u) == 3u ||
 		    (pso.blend_state >> 31) != 0u || (pso.compute_lds_and_flags >> 19) != 0u ||
-		    (has_gfx && ((pso.flags & 7u) >= 6u || !ghci_blend_valid(pso.blend_state))) ||
+		    (has_gfx && (((pso.flags & 7u) == 5u) || ((pso.flags & 7u) == 6u) || !ghci_blend_valid(pso.blend_state))) ||
 		    (pso.vs_code_va >> 32) != 0u || (pso.fs_code_va >> 32) != 0u ||
 		    (pso.cs_code_va >> 32) != 0u || (pso.ms_code_va >> 32) != 0u ||
 		    (pso.vs_code_va != 0u && pso.ms_code_va != 0u) ||
@@ -747,7 +747,7 @@ fw_cmd_draw_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 5u) {
+	if (bound_topology == 7u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -784,7 +784,7 @@ fw_cmd_draw_indexed_packet(
 	if (bound_session_dropped != 0u)
 		return;
 
-	if (bound_topology == 5u) {
+	if (bound_topology == 7u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -1597,7 +1597,7 @@ fw_cmd_draw_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 5u) {
+	if (bound_topology == 7u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -1680,7 +1680,7 @@ fw_cmd_dispatch_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 5u) {
+	if (bound_topology == 7u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -1748,23 +1748,30 @@ fw_cmd_begin_render_pass_packet(
 			return;
 		}
 	}
-	if (rp.width == 0u || rp.width > 16384u || rp.height == 0u || rp.height > 16384u ||
-	    rp.layers != 1u || (rp.samples != 1u && rp.samples != 2u && rp.samples != 4u) ||
-	    (rp.depth_stencil.depth_stencil_va >> 32) != 0u ||
-	    (rp.depth_stencil.depth_stencil_va & 0x3Fu) != 0u ||
-	    (rp.resolve.resolve_va >> 32) != 0u ||
-	    (rp.resolve.resolve_va & 0x3Fu) != 0u ||
-	    (rp.depth_stencil.ops >> 8) != 0u ||
-	    (rp.depth_stencil.ops & 3u) == 3u || ((rp.depth_stencil.ops >> 2) & 3u) >= 2u ||
-	    ((rp.depth_stencil.ops >> 4) & 3u) == 3u || ((rp.depth_stencil.ops >> 6) & 3u) >= 2u) {
-		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
+	{
+		struct ghci_fmt_desc ds_fd;
+		if (rp.width == 0u || rp.width > 16384u || rp.height == 0u || rp.height > 16384u ||
+		    rp.layers != 1u || (rp.samples != 1u && rp.samples != 2u && rp.samples != 4u) ||
+		    (rp.depth_stencil.depth_stencil_va >> 32) != 0u ||
+		    (rp.depth_stencil.depth_stencil_va & 0x3Fu) != 0u ||
+		    rp.depth_stencil.mip_level != 0u || rp.depth_stencil.base_array_layer != 0u ||
+		    (rp.depth_stencil.format != 0u && (!ghci_fmt_info(rp.depth_stencil.format, &ds_fd) || !ds_fd.is_ds)) ||
+		    (rp.resolve.resolve_va >> 32) != 0u ||
+		    (rp.resolve.resolve_va & 0x3Fu) != 0u ||
+		    rp.resolve.mip_level != 0u || rp.resolve.base_array_layer != 0u ||
+		    (rp.depth_stencil.ops >> 8) != 0u ||
+		    (rp.depth_stencil.ops & 3u) == 3u || ((rp.depth_stencil.ops >> 2) & 3u) >= 2u ||
+		    ((rp.depth_stencil.ops >> 4) & 3u) == 3u || ((rp.depth_stencil.ops >> 6) & 3u) >= 2u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
 	}
 	for (i = 0u; i < 8u; i++) {
 		struct ghci_fmt_desc cfd;
 		if ((rp.colors[i].image_va >> 32) != 0u ||
 		    (rp.colors[i].image_va & 0x3Fu) != 0u ||
-		    (rp.colors[i].format != 0u && !ghci_fmt_info(rp.colors[i].format, &cfd)) ||
+		    rp.colors[i].mip_level != 0u || rp.colors[i].base_array_layer != 0u ||
+		    (rp.colors[i].format != 0u && (!ghci_fmt_info(rp.colors[i].format, &cfd) || cfd.is_blk || cfd.is_ds)) ||
 		    (rp.colors[i].ops >> 4) != 0u ||
 		    (rp.colors[i].ops & 3u) == 3u || ((rp.colors[i].ops >> 2) & 3u) >= 2u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
