@@ -537,7 +537,12 @@ fw_cmd_bind_pipeline_pso(
 	if (has_gfx) {
 		/* Dispatch rasterizer & cull state (raster_state[2]: 0=CCW, 1=CW -> GHCI_S_CULL[2]: 1=CCW) */
 		fw_emit_set(GHCI_S_CULL, (pso.raster_state & 3u) | ((((pso.raster_state >> 2) & 1u) ^ 1u) << 2));
-		fw_emit_set(GHCI_S_RAST_MODE, ((pso.raster_state >> 5) & 1u) | (1u << 3));
+		{
+			uint32_t bias_fmt = ((bound_ds_fmt_bits >> 6) & 1u) ? 2u :
+					    (((bound_ds_fmt_bits >> 7) & 1u) ? 3u : 1u);
+			fw_emit_set(GHCI_S_RAST_MODE,
+				((pso.raster_state >> 5) & 1u) | (1u << 3) | (bias_fmt << 4));
+		}
 		fw_emit_set(GHCI_S_LINE_WIDTH, ((pso.raster_state >> 6) & 0xFFu) << 4);
 
 		/* Dispatch depth & stencil state */
@@ -1318,11 +1323,11 @@ ghci_fault_poll(void)
 		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
 		uint32_t mc_cli = (st >> 9) & 0xFu;
 		uint32_t unit = 0u;
-		if (mc_cli == 4u || mc_cli == 5u) unit = 1u;      /* BLT */
-		else if (mc_cli == 8u) unit = 2u;                 /* VF */
-		else if (mc_cli == 9u) unit = 3u;                 /* TU */
-		else if (mc_cli == 10u) unit = 4u;                /* ROP */
-		else if (mc_cli >= 12u) unit = 5u;                /* SU */
+		if (mc_cli == 4u || mc_cli == 5u) unit = 6u;      /* BLT */
+		else if (mc_cli == 8u) unit = 1u;                 /* VF */
+		else if (mc_cli == 9u) unit = 4u;                 /* TU */
+		else if (mc_cli == 10u) unit = 5u;                /* ROP */
+		else if (mc_cli >= 12u) unit = 2u;                /* SU */
 		rec.seq = fault_log_next_seq++;
 		rec.fault_addr = va;
 		rec.timestamp = ghci_read_cycle64();

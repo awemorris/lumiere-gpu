@@ -2837,6 +2837,8 @@ module atg_cp_seq #(
 			end
 `endif
 `ifdef SYNTH_ASIC
+			if (uop_we && (uop_idx == 10'h1FC))
+				bound_session <= uop_wdata[15:0];
 			if (st_dec_b[0]) begin
 				vendor <= h_vendor;
 				op <= h_op_a;
@@ -2877,6 +2879,8 @@ module atg_cp_seq #(
 				end
 			end
 `else
+			if (uop_we && (uop_idx == 10'h1FC))
+				bound_session <= uop_wdata[15:0];
 			if (st_dec_b[0]) begin
 				vendor <= h_vendor;
 				op <= h_op_a;
