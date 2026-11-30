@@ -196,10 +196,7 @@ module atg_cp_regs #(
 		GHCI_REG_RING_WPTR[9:2]:     wdec_p0 = {2'b11, HCR_IDX_RING_WPTR};
 		GHCI_REG_IRQ_STATUS[9:2]:    wdec_p0 = {2'b11, HCR_IDX_IRQ_STATUS};
 		GHCI_REG_IRQ_ENABLE[9:2]:    wdec_p0 = {2'b11, HCR_IDX_IRQ_ENABLE};
-		GHCI_REG_IRQ_SET[9:2]:       wdec_p0 = {2'b11, HCR_IDX_IRQ_SET};
-		GHCI_REG_SCRATCH[9:2]:       wdec_p0 = {2'b01, HCR_IDX_SCRATCH};
 		GHCI_REG_WDT_CYCLES[9:2]:    wdec_p0 = {2'b11, HCR_IDX_WDT_CYCLES};
-		GHCI_LEGACY_FENCE_LAST[9:2]: wdec_p0 = {2'b11, HCR_IDX_FENCE_LAST};
 		default:                     wdec_p0 = {2'b00, HCR_IDX_INVALID};
 		endcase
 	end
@@ -261,7 +258,7 @@ module atg_cp_regs #(
 	assign alias_idx = 10'd0;
 	assign alias_ridx = 10'd0;
 
-	wire is_scratch_wr = (reg_wr && reg_waddr == GHCI_REG_SCRATCH);
+	wire is_scratch_wr = 1'b0;
 
 	reg [31:0] scratch;
 	reg win_q;
@@ -514,7 +511,6 @@ module atg_cp_regs #(
 				GHCI_REG_MAGIC[7:2]:          hcr_reg_rdec = {1'b1, HCR_IDX_MAGIC};
 				GHCI_REG_VERSION[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_VERSION};
 				GHCI_REG_BOOT_CAPS[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_BOOT_CAPS};
-				GHCI_REG_EXTCAP_PTR[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_EXTCAP_PTR};
 				GHCI_REG_STATUS[7:2]:         hcr_reg_rdec = {1'b1, HCR_IDX_STATUS};
 				GHCI_REG_CTRL[7:2]:           hcr_reg_rdec = {1'b1, HCR_IDX_CTRL};
 				GHCI_REG_FAULT_INFO[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_INFO};
@@ -527,15 +523,9 @@ module atg_cp_regs #(
 				GHCI_REG_RING_RPTR[7:2]:      hcr_reg_rdec = {1'b1, HCR_IDX_RING_RPTR};
 				GHCI_REG_IRQ_STATUS[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_STATUS};
 				GHCI_REG_IRQ_ENABLE[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_ENABLE};
-				GHCI_REG_IRQ_SET[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_IRQ_SET};
-				GHCI_REG_SCRATCH[7:2]:        hcr_reg_rdec = {1'b1, HCR_IDX_SCRATCH};
 				GHCI_REG_WDT_CYCLES[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_WDT_CYCLES};
 				GHCI_REG_SESSION_ACTIVE[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_SESSION_ACTIVE};
 				GHCI_REG_FAULT_SESSION[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FAULT_SESSION};
-				GHCI_REG_TIMESTAMP_HI[7:2]:   hcr_reg_rdec = {1'b1, HCR_IDX_TIMESTAMP_HI};
-				GHCI_LEGACY_FENCE_LAST[7:2]:  hcr_reg_rdec = {1'b1, HCR_IDX_FENCE_LAST};
-				GHCI_REG_DIAG_CP_PC[7:2]:     hcr_reg_rdec = {1'b1, HCR_IDX_DIAG_CP_PC};
-				GHCI_REG_DIAG_CP_STATUS[7:2]: hcr_reg_rdec = {1'b1, HCR_IDX_DIAG_CP_STATUS};
 				default:                      hcr_reg_rdec = {1'b0, HCR_IDX_INVALID};
 				endcase
 			end
@@ -688,7 +678,6 @@ module atg_cp_regs #(
 			GHCI_REG_MAGIC[7:2]:          idx_lo = HCR_IDX_MAGIC[5:0];
 			GHCI_REG_VERSION[7:2]:        idx_lo = HCR_IDX_VERSION[5:0];
 			GHCI_REG_BOOT_CAPS[7:2]:      idx_lo = HCR_IDX_BOOT_CAPS[5:0];
-			GHCI_REG_EXTCAP_PTR[7:2]:     idx_lo = HCR_IDX_EXTCAP_PTR[5:0];
 			GHCI_REG_STATUS[7:2]:         idx_lo = HCR_IDX_STATUS[5:0];
 			GHCI_REG_CTRL[7:2]:           idx_lo = HCR_IDX_CTRL[5:0];
 			GHCI_REG_FAULT_INFO[7:2]:     idx_lo = HCR_IDX_FAULT_INFO[5:0];
@@ -701,15 +690,9 @@ module atg_cp_regs #(
 			GHCI_REG_RING_RPTR[7:2]:      idx_lo = HCR_IDX_RING_RPTR[5:0];
 			GHCI_REG_IRQ_STATUS[7:2]:     idx_lo = HCR_IDX_IRQ_STATUS[5:0];
 			GHCI_REG_IRQ_ENABLE[7:2]:     idx_lo = HCR_IDX_IRQ_ENABLE[5:0];
-			GHCI_REG_IRQ_SET[7:2]:        idx_lo = HCR_IDX_IRQ_SET[5:0];
-			GHCI_REG_SCRATCH[7:2]:        idx_lo = HCR_IDX_SCRATCH[5:0];
 			GHCI_REG_WDT_CYCLES[7:2]:     idx_lo = HCR_IDX_WDT_CYCLES[5:0];
 			GHCI_REG_SESSION_ACTIVE[7:2]: idx_lo = HCR_IDX_SESSION_ACTIVE[5:0];
 			GHCI_REG_FAULT_SESSION[7:2]:  idx_lo = HCR_IDX_FAULT_SESSION[5:0];
-			GHCI_REG_TIMESTAMP_HI[7:2]:   idx_lo = HCR_IDX_TIMESTAMP_HI[5:0];
-			GHCI_LEGACY_FENCE_LAST[7:2]:  idx_lo = HCR_IDX_FENCE_LAST[5:0];
-			GHCI_REG_DIAG_CP_PC[7:2]:     idx_lo = HCR_IDX_DIAG_CP_PC[5:0];
-			GHCI_REG_DIAG_CP_STATUS[7:2]: idx_lo = HCR_IDX_DIAG_CP_STATUS[5:0];
 			default:                      idx_lo = HCR_IDX_INVALID[5:0];
 			endcase
 			hcr_reg_ridx_lo = {!p0_ok, 1'b0, addr[9:8], idx_lo};
@@ -869,13 +852,8 @@ module atg_cp_regs #(
 		GHCI_REG_MAGIC: own = GHCI_MAGIC_VALUE;
 		GHCI_REG_VERSION: own = 32'h00010000;
 		GHCI_REG_BOOT_CAPS: own = cap_boot_caps;
-		GHCI_REG_EXTCAP_PTR: own = 32'd0;
 		GHCI_REG_FAULT_ADDR_HI: own = 32'd0;
 		GHCI_REG_RING_BASE_HI: own = 32'd0;
-		GHCI_REG_SCRATCH: own = scratch;
-		GHCI_REG_TIMESTAMP_HI: own = counter_hi;
-		GHCI_REG_DIAG_CP_PC: own = diag_cp_pc;
-		GHCI_REG_DIAG_CP_STATUS: own = diag_cp_status;
 		GHCI_REG_MEM_VRAM_BASE_LO: own = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
 		GHCI_REG_MEM_VRAM_BASE_HI: own = 32'd0;
 		GHCI_REG_MEM_VRAM_SIZE_LO: own = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;

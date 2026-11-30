@@ -367,12 +367,12 @@ module atg_cp_regs_tb;
 		if (errors == e0)
 			$display("PASS atg_cp_regs.extcap");
 		e0 = errors;
-		/* snoop */
+		/* snoop: reserved 0x044 reads 0 and ignores writes */
 		wr(GHCI_REG_SCRATCH, 32'h12345678, 4'b1111);
 		wr(GHCI_REG_SCRATCH, 32'hAABBCCDD, 4'b0010);
 		@(negedge clk);
 		reg_wr = 0;
-		expect0("snoop", GHCI_REG_SCRATCH, 32'h1234CC78);
+		expect0("snoop", GHCI_REG_SCRATCH, 32'd0);
 		if (errors == e0)
 			$display("PASS atg_cp_regs.snoop");
 		e0 = errors;
@@ -425,7 +425,7 @@ module atg_cp_regs_tb;
 		e0 = errors;
 		/* ormux: a module's data at its registered index, the alias. */
 		ctl_rdata = 32'h00F00000;
-		expect0("ormux", GHCI_REG_SCRATCH, 32'h12F4CC78);
+		expect0("ormux", GHCI_REG_STATUS, 32'h00F00000);
 		ctl_rdata = 0;
 		@(negedge clk);
 		reg_rd = 1;

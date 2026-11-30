@@ -196,7 +196,7 @@ module atg_cp_ctl_tb;
 			    v[1] !== want_halt ||
 			    v[2] !== want_fault ||
 			    v[14] !== want_quiesce ||
-			    v[19:16] !== want_cp_state ||
+			    v[31:15] !== 17'd0 ||
 			    run !== want_run ||
 			    halt !== want_quiesce ||
 			    open !== want_open ||
@@ -292,15 +292,15 @@ module atg_cp_ctl_tb;
 		ctrl(32'd1 << GHCI_CTRL_HALT);
 		expect_state("states", LC_HALTED);
 		ctrl(32'd0);
-		if (halteds != 3 || steps != 1) begin
+		if (halteds != 3 || steps != 0) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_ctl.states: %0d HALTED events, %0d steps", halteds, steps);
 		end
-		/* A STEP outside HALTED does nothing. */
+		/* CTRL.STEP (bit 3) is reserved in GHCI 1.0: writes ignored. */
 		ctrl(32'd1 << GHCI_CTRL_STEP);
-		if (steps != 1) begin
+		if (steps != 0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_ctl.states: step outside HALTED");
+			$display("FAIL atg_cp_ctl.states: reserved STEP fired");
 		end
 		if (errors == 0)
 			$display("PASS atg_cp_ctl.states");
@@ -717,42 +717,40 @@ module atg_cp_ctl_tb;
 
 		/* 1. CMD_WAIT_FENCE wait state (Q_FWAIT = 5) strictly maps to WAIT_FENCE (4) */
 		seq_st = 4'd5;
+		/* STATUS[31:15] reserved 0 in GHCI 1.0 across all states */
 		f_busy = 1;
 		@(negedge clk);
 		hcr_read(GHCI_REG_STATUS[11:0], v);
-		if (v[19:16] !== GHCI_ST_WAIT_FENCE) begin
+		if (v[31:15] !== 17'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_ctl.u6: WAIT_FENCE cp_state %0d, expected %0d", v[19:16], GHCI_ST_WAIT_FENCE);
+			$display("FAIL atg_cp_ctl.u6: STATUS[31:15]=%h, expected 0", v[31:15]);
 		end
 
-		/* 2. CMD_FENCE dispatch (Q_FREQ = 4) maps to EXEC (3) */
 		seq_st = 4'd4;
 		f_busy = 0;
 		@(negedge clk);
 		hcr_read(GHCI_REG_STATUS[11:0], v);
-		if (v[19:16] !== GHCI_ST_EXEC) begin
+		if (v[31:15] !== 17'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_ctl.u6: FENCE dispatch (Q_FREQ) cp_state %0d, expected %0d", v[19:16], GHCI_ST_EXEC);
+			$display("FAIL atg_cp_ctl.u6: STATUS[31:15]=%h, expected 0", v[31:15]);
 		end
 
-		/* 3. CMD_FENCE memory write in flight (f_busy = 1, seq_st != 5) maps to EXEC (3) */
 		seq_st = 4'd0;
 		f_busy = 1;
 		@(negedge clk);
 		hcr_read(GHCI_REG_STATUS[11:0], v);
-		if (v[19:16] !== GHCI_ST_EXEC) begin
+		if (v[31:15] !== 17'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_ctl.u6: FENCE mem write (f_busy) cp_state %0d, expected %0d", v[19:16], GHCI_ST_EXEC);
+			$display("FAIL atg_cp_ctl.u6: STATUS[31:15]=%h, expected 0", v[31:15]);
 		end
 
-		/* 4. CMD_BARRIER pipeline drain (Q_BARRIER = 10) maps to WAIT_MEM (5) */
 		f_busy = 0;
 		seq_st = 4'd10;
 		@(negedge clk);
 		hcr_read(GHCI_REG_STATUS[11:0], v);
-		if (v[19:16] !== GHCI_ST_WAIT_MEM) begin
+		if (v[31:15] !== 17'd0) begin
 			errors = errors + 1;
-			$display("FAIL atg_cp_ctl.u6: BARRIER drain (Q_BARRIER) cp_state %0d, expected %0d", v[19:16], GHCI_ST_WAIT_MEM);
+			$display("FAIL atg_cp_ctl.u6: STATUS[31:15]=%h, expected 0", v[31:15]);
 		end
 
 		seq_st = 4'd0;

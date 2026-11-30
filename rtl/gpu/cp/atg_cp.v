@@ -1481,7 +1481,7 @@ module atg_cp #(
 	assign l2_flush = s_f_flush;
 	assign cp_halt = s_halt;
 	assign cp_open = open_out;
-	assign cp_idle = (s_cp_state == 4'd0);
+	assign cp_idle = open_out && (s_cp_state == 4'd0);
 
 	/* The state register file. */
 	wire s_uop_we;

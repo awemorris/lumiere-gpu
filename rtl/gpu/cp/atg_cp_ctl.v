@@ -446,7 +446,7 @@ module atg_cp_ctl #(
 		if (rst_ctl_int)
 			step_r <= 1'b0;
 		else
-			step_r <= wr_ctrl && hcr_wdata[GHCI_CTRL_STEP] && (st == S_HALTED);
+			step_r <= 1'b0;
 	end
 	assign step = step_r;
 
@@ -1800,7 +1800,7 @@ module atg_cp_ctl #(
 	assign cp_faulted = faulted;
 
 	/* Reads. */
-	wire [31:0] status = {12'd0, cp_state, 1'b0, quiesce, axi_stuck, mem_ready, ring_empty,
+	wire [31:0] status = {16'd0, 1'b0, quiesce, axi_stuck, mem_ready, ring_empty,
 		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, run && !halt};
 
 `ifdef SYNTH_KINTEX7

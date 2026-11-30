@@ -836,10 +836,10 @@ module atg_cp_seq_tb;
 		while (dut.seq_st == 4'd5) begin
 			@(negedge clk);
 			if (dut.seq_st == 4'd5 && f_busy) begin
-				if (ctl_status[19:16] !== GHCI_ST_WAIT_FENCE) begin
+				if (ctl_status[31:15] !== 17'd0) begin
 					errors = errors + 1;
-					$display("FAIL atg_cp_seq.u6: WAIT_FENCE STATUS[19:16]=%0d, expected %0d",
-						ctl_status[19:16], GHCI_ST_WAIT_FENCE);
+					$display("FAIL atg_cp_seq.u6: WAIT_FENCE STATUS[31:15]=%h, expected 0",
+						ctl_status[31:15]);
 				end
 			end
 		end
@@ -857,10 +857,10 @@ module atg_cp_seq_tb;
 		while (dut.seq_st == 4'd10) begin
 			@(negedge clk);
 			if (dut.seq_st == 4'd10) begin
-				if (ctl_status[19:16] !== GHCI_ST_WAIT_MEM) begin
+				if (ctl_status[31:15] !== 17'd0) begin
 					errors = errors + 1;
-					$display("FAIL atg_cp_seq.u6: BARRIER STATUS[19:16]=%0d, expected %0d",
-						ctl_status[19:16], GHCI_ST_WAIT_MEM);
+					$display("FAIL atg_cp_seq.u6: BARRIER STATUS[31:15]=%h, expected 0",
+						ctl_status[31:15]);
 				end
 			end
 		end

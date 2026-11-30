@@ -59,15 +59,13 @@ module atg_cp_irq (
 
 	localparam [9:0] I_STATUS = HCR_IDX_IRQ_STATUS;
 	localparam [9:0] I_ENABLE = HCR_IDX_IRQ_ENABLE;
-	localparam [9:0] I_SET = HCR_IDX_IRQ_SET;
 
 	reg [6:0] status;
 	reg [6:0] enable;
 
 	wire [6:0] wd = hcr_wdata[6:0] & hcr_wmask[6:0];
 	wire [6:0] clr = (hcr_we && hcr_widx == I_STATUS) ? wd : 7'd0;
-	wire [6:0] set = {ev[6], 1'b0, 1'b0, ev[3:0]} |
-		((hcr_we && hcr_widx == I_SET) ? (wd & (7'd1 << GHCI_IRQ_SOFT)) : 7'd0);
+	wire [6:0] set = {ev[6], 1'b0, 1'b0, ev[3:0]};
 
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire irq_rst_high;
@@ -94,7 +92,7 @@ module atg_cp_irq (
 			enable <= 7'd0;
 		end else begin
 			if (hcr_we && hcr_widx == I_ENABLE)
-				enable <= (enable & ~hcr_wmask[6:0]) | (wd & 7'b1101111);
+				enable <= (enable & ~hcr_wmask[6:0]) | (wd & 7'b1001111);
 		end
 	end
 
@@ -110,13 +108,13 @@ module atg_cp_irq (
 `endif
 			status <= 7'd0;
 		end else begin
-			status <= ((status & ~clr) | set) & 7'b1101111;
+			status <= ((status & ~clr) | set) & 7'b1001111;
 		end
 	end
 
 	assign irq = ctrl_irq_global && (| (status & enable));
-	assign hcr_rdata = hcr_ridx == I_STATUS ? {25'd0, status[6:5], 1'b0, status[3:0]} :
-		hcr_ridx == I_ENABLE ? {25'd0, enable[6:5], 1'b0, enable[3:0]} : 32'd0;
+	assign hcr_rdata = hcr_ridx == I_STATUS ? {25'd0, status[6], 2'b00, status[3:0]} :
+		hcr_ridx == I_ENABLE ? {25'd0, enable[6], 2'b00, enable[3:0]} : 32'd0;
 
 	wire unused_ok = &{1'b0, hcr_wdata[31:7], hcr_wmask[31:7], hcr_ridx[9:6], ev[5:4]};
 endmodule
