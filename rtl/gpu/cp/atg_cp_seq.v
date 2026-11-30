@@ -3623,7 +3623,7 @@ module atg_cp_seq #(
 `ifdef SYNTH_ASIC
 					if (dec_fault_r2) begin
 						f_pulse_rep <= 7'h7F;
-						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8])) ? hdr_r[11:8] :
+						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8]) && u_active) ? hdr_r[11:8] :
 							dec_short_r2 ? GHCI_FAULT_KIND_BAD_REG :
 							h_early_absent_r ? GHCI_FAULT_KIND_KICK_ABSENT :
 							GHCI_FAULT_KIND_INVALID_OP;
@@ -3633,7 +3633,7 @@ module atg_cp_seq #(
 `elsif SYNTH_KINTEX7
 					if (dec_fault_s) begin
 						f_pulse_rep <= 7'h7F;
-						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8])) ? hdr_r[11:8] :
+						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8]) && u_active) ? hdr_r[11:8] :
 							dec_short_s ? GHCI_FAULT_KIND_BAD_REG :
 							h_early_absent_r ? GHCI_FAULT_KIND_KICK_ABSENT :
 							GHCI_FAULT_KIND_INVALID_OP;
@@ -3645,7 +3645,7 @@ module atg_cp_seq #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 					if (dec_fault_s) begin
 						f_pulse_rep <= 7'h7F;
-						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8])) ? hdr_r[11:8] :
+						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8]) && u_active) ? hdr_r[11:8] :
 							dec_short_s ? GHCI_FAULT_KIND_BAD_REG :
 							h_early_absent_r ? GHCI_FAULT_KIND_KICK_ABSENT :
 							GHCI_FAULT_KIND_INVALID_OP;
@@ -3657,7 +3657,7 @@ module atg_cp_seq #(
 `else
 					if (dec_fault_r2) begin
 						f_pulse_rep <= 7'h7F;
-						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8])) ? hdr_r[11:8] :
+						f_kind <= (!hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (|hdr_r[11:8]) && u_active) ? hdr_r[11:8] :
 							dec_short_r2 ? GHCI_FAULT_KIND_BAD_REG :
 							h_early_absent_r ? GHCI_FAULT_KIND_KICK_ABSENT :
 							GHCI_FAULT_KIND_INVALID_OP;

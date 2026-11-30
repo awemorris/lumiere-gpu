@@ -217,36 +217,10 @@ fw_prot_open(
 	if (tried > prot_slots)
 		return -3;
 
-	/* Pick an unused 8-bit HW tag (1..255), preferring tag itself when <= 255. */
-	hw_tag = 0;
-	if (tag <= 255u) {
-		used = 0;
-		for (tried = 1u; tried <= prot_slots; tried++) {
-			if (prot_sessions[tried].slot != 0 && prot_sessions[tried].hw_tag == tag) {
-				used = 1;
-				break;
-			}
-		}
-		if (!used)
-			hw_tag = tag;
-	}
-	if (hw_tag == 0u) {
-		for (cand = 1u; cand <= 255u; cand++) {
-			used = 0;
-			for (tried = 1u; tried <= prot_slots; tried++) {
-				if (prot_sessions[tried].slot != 0 && prot_sessions[tried].hw_tag == cand) {
-					used = 1;
-					break;
-				}
-			}
-			if (!used) {
-				hw_tag = cand;
-				break;
-			}
-		}
-	}
-	if (hw_tag == 0u)
-		return -3;
+	/* Use the protection slot index as hw_tag (1..15) so it matches atg_cp's CAM slot. */
+	hw_tag = slot;
+	(void)used;
+	(void)cand;
 
 	/* The session, with no granules and no grants yet. */
 	session = &prot_sessions[slot];

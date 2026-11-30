@@ -457,17 +457,34 @@ mmu_free_tree(
 }
 
 void
-fw_mmu_session_open(
-	uint32_t session_id)
+fw_mmu_enable_root(
+	uint64_t init_pt_pa)
+{
+	if (!walker_present)
+		return;
+	mmu_clear_page((uint32_t)init_pt_pa);
+	mmu_slots[0].active = 1;
+	mmu_slots[0].session_id = GHCI_SESSION_KERNEL;
+	mmu_slots[0].root_pt = init_pt_pa;
+	hw_write(HW_MMU_SESSION, 0x100u);
+	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));
+	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
+	hw_write(HW_MMU_FLUSH, 3u);
+}
+
+int
+fw_mmu_session_open_pt(
+	uint32_t session_id,
+	uint64_t init_pt_pa)
 {
 	uint32_t i;
 	uint32_t slot;
 
 	if (!walker_present || session_id == GHCI_SESSION_KERNEL ||
 	    session_id >= GHCI_SESSION_ALL)
-		return;
+		return -1;
 	if (mmu_find_slot(session_id) >= 0)
-		return;
+		return -1;
 
 	slot = 0u;
 	for (i = 1u; i < MMU_HW_SLOTS; i++) {
@@ -477,14 +494,17 @@ fw_mmu_session_open(
 		}
 	}
 	if (slot == 0u)
-		return;
+		return -1;
 
 	mmu_slots[slot].active = 1;
 	mmu_slots[slot].session_id = session_id;
-	mmu_slots[slot].root_pt = 0u;
+	mmu_slots[slot].root_pt = init_pt_pa;
+	if (init_pt_pa != 0u)
+		mmu_clear_page((uint32_t)init_pt_pa);
 	hw_write(HW_MMU_SESSION, ((session_id & 0xFFFFu) << 16) | 0x100u | slot);
+	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));
+	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
 
-	/* Replay existing global (0xFFFF) mappings into the newly opened session. */
 	for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
 		if (mmu_globals[i].active)
 			(void)mmu_map_slot(slot, session_id, mmu_globals[i].flags,
@@ -492,6 +512,14 @@ fw_mmu_session_open(
 					   mmu_globals[i].phys_addr,
 					   mmu_globals[i].size_bytes);
 	}
+	return 0;
+}
+
+void
+fw_mmu_session_open(
+	uint32_t session_id)
+{
+	(void)fw_mmu_session_open_pt(session_id, 0u);
 }
 
 void

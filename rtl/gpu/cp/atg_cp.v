@@ -1441,7 +1441,10 @@ module atg_cp #(
 				for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
 					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id))
 						sess_cam_v[sc_i] <= 1'b0;
-			end else if (u_sess_open_p && (|u_sess_op_id)) begin : g_cam_open
+			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[19:16]) && (|s_uop_wdata[15:0])) begin
+				sess_cam_v[s_uop_wdata[19:16]] <= 1'b1;
+				sess_cam_id[s_uop_wdata[19:16]] <= s_uop_wdata[15:0];
+			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
 				reg open_hit, open_full;
 				reg [3:0] open_free;
 				open_hit = 1'b0;
@@ -1452,13 +1455,13 @@ module atg_cp #(
 						open_free = sc_i[3:0];
 						open_full = 1'b0;
 					end
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) open_hit = 1'b1;
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
 				end
 				if (!open_hit && !open_full) begin
 					sess_cam_v[open_free] <= 1'b1;
-					sess_cam_id[open_free] <= u_sess_op_id;
+					sess_cam_id[open_free] <= s_seq_sess_op_id;
 				end
-			end else if ((|eff_bound_sess_16) && !sess_cam_found && !sess_cam_full) begin
+			end else if ((HAS_CPU == 0) && (|eff_bound_sess_16) && !sess_cam_found && !sess_cam_full) begin
 				sess_cam_v[sess_slot_free] <= 1'b1;
 				sess_cam_id[sess_slot_free] <= eff_bound_sess_16;
 			end
