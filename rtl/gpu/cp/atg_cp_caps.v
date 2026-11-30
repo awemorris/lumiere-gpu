@@ -257,12 +257,8 @@ module atg_cp_caps #(
 		(HAS_BC != 0) ? 7'h7F : 7'd0               /* [6:0] BC */
 	};
 
-	/* Memory cache config */
-`ifdef CFG_VF_CACHE_LINES
-`define ATG_CAPS_DEF_VF_CACHE_LINES 4'd`CFG_VF_CACHE_LINES
-`else
-`define ATG_CAPS_DEF_VF_CACHE_LINES 4'd0
-`endif
+	/* Memory cache config (VF buffer is fixed at 4 lines) */
+`define ATG_CAPS_DEF_VF_CACHE_LINES 4'd4
 
 `ifdef CFG_TU_L1_CACHE_KB
 `define ATG_CAPS_DEF_TU_L1_CACHE_KB 4'd`CFG_TU_L1_CACHE_KB

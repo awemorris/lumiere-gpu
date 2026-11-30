@@ -615,6 +615,8 @@ fw_cmd_bind_pipeline_pso(
 		uint64_t v_va = (pso.vs_code_va != 0u) ? pso.vs_code_va : pso.ms_code_va;
 		fw_emit_set(GHCI_S_VS_BASE, (uint32_t)v_va);
 		fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
+		if (pso.ms_code_va != 0u)
+			fw_emit_set(GHCI_S_CS_WORDS, pso.shader_resource_limits);
 		fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
 	}
 	if (pso.fs_code_va != 0u)
@@ -1221,12 +1223,12 @@ fw_cmd_execute_commands_packet(
 			uint32_t units = hw_read(HW_UNITS);
 			uint32_t dev_caps = hw_read(HW_DEVICE_CAPS);
 			int absent = 0;
-			if ((opcode == 0x23u || opcode == 0x27u || opcode == 0x28u || opcode == 0x29u) &&
+			if ((opcode == 0x27u || opcode == 0x28u || opcode == 0x29u) &&
 			    ((units & (1u << 2)) == 0u))
 				absent = 1;
 			else if (opcode == 0x2Au && (((units & (1u << 6)) == 0u) || (((dev_caps >> 28) & 1u) == 0u)))
 				absent = 1;
-			else if ((opcode == 0x2Du || opcode == 0x2Eu || opcode == 0x30u) && ((units & (1u << 6)) == 0u))
+			else if ((opcode == 0x23u || opcode == 0x2Du || opcode == 0x2Eu || opcode == 0x30u) && ((units & (1u << 6)) == 0u))
 				absent = 1;
 			else if ((opcode == 0x36u || opcode == 0x37u) && ((units & (1u << 4)) == 0u))
 				absent = 1;

@@ -78,6 +78,7 @@ module atg_su_exp #(
 	input wire [NPHYS*32-1:0] x_c,
 	input wire [2*NPHYS-1:0] x_mask,
 	input wire [31:0] x_info,
+	input wire x_is_mesh,
 	output wire x_ready,
 	/* Export to the ROP (atg_rop) */
 	output wire ex_valid,
@@ -271,7 +272,7 @@ module atg_su_exp #(
 				 ((imm_in[31:4] == 28'h010) && (imm_in[3:2] == 2'b10)) ||
 				 (imm_in == 32'h104) || (imm_in == 32'h105));
 			exp_fault <= ex_exp_in && !ex_vert_ok && !ex_frag_ok &&
-				!((HAS_MESH != 0) && (x_info[17:16] == 2'd2) && (imm_in == 32'h200));
+				!((HAS_MESH != 0) && x_is_mesh && (imm_in == 32'h200));
 			exp_fault_warp <= x_warp;
 			exp_fault_pc <= x_pc;
 			r_x_valid <= x_valid;

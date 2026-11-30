@@ -1055,7 +1055,7 @@ module atg_su #(
 		end
 
 	wire [1:0] dec_stage_w = warp_stage[skid_d_warp];
-	wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w == 2'd2) ? cs_nregs_r : vs_nregs_r;
+	wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w[1]) ? cs_nregs_r : vs_nregs_r;
 
 	atg_su_dec #(
 		.WARP_W(WARP_W), .UOP_W(UOP_W), .NREGS(NREGS), .PACKED(PACKED), .SUBGROUP(SUBGROUP),
@@ -1653,6 +1653,7 @@ module atg_su #(
 				.scrub(scrub_exp), .scrub_busy(scb_exp),
 				.clk(clk), .rst_n(rst_n),
 				.x_valid(x_valid_exp && ((SHARED_PT == 0) || exp_ready)),
+				.x_is_mesh(warp_stage[x_warp_exp] == 2'd3),
 				.x_warp(x_warp_exp), .x_grp(x_grp_exp), .x_last(x_last_exp), .x_sbe(x_sbe_exp),
 				.x_pc(x_pc), .x_uop(x_uop_exp), .x_a(x_a_exp), .x_b(x_b_exp), .x_c(x_c_exp), .x_mask(x_mask_exp),
 				.x_info(x_info), .x_ready(exp_x_ready),
