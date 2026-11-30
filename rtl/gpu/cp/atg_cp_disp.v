@@ -1286,7 +1286,7 @@ module atg_cp_disp #(
 			ST_AMB_REQ: begin
 				if ((cp_halted || cp_faulted) && !disp_reset_wait && !req_valid &&
 				    (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1)) begin
-					st <= ST_IDLE;
+					/* Hold writeback while HALTED/FAULTED until HALT clears or CTRL.RESET. */
 				end else begin
 				req_valid <= 1'b1;
 				req_write <= (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1);

@@ -1336,11 +1336,11 @@ ghci_fault_poll(void)
 		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
 		uint32_t mc_cli = (st >> 9) & 0xFu;
 		uint32_t unit = 0u;
-		if (mc_cli == 4u || mc_cli == 5u) unit = 6u;      /* BLT */
-		else if (mc_cli == 8u) unit = 1u;                 /* VF */
-		else if (mc_cli == 9u) unit = 4u;                 /* TU */
-		else if (mc_cli == 10u) unit = 5u;                /* ROP */
-		else if (mc_cli >= 12u) unit = 2u;                /* SU */
+		if (mc_cli == 0u) unit = 6u;       /* BLT */
+		else if (mc_cli == 1u) unit = 1u;  /* VF */
+		else if (mc_cli == 2u) unit = 4u;  /* TU */
+		else if (mc_cli == 3u) unit = 5u;  /* ROP */
+		else if (mc_cli >= 5u) unit = 2u;  /* SU/SA */
 		rec.seq = fault_log_next_seq++;
 		rec.fault_addr = va;
 		rec.timestamp = ghci_read_cycle64();

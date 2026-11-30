@@ -1786,7 +1786,7 @@ module atg_cp_ctl #(
 
 			if (take_fault_st && is_session_fault)
 				sess_abort_pending_r <= 1'b1;
-			else if (st == S_RS_PULSE)
+			else if ((st == S_RS_PULSE) || (!(|busy_in) && mc_idle && (seq_st == 4'd0) && !submit_inc))
 				sess_abort_pending_r <= 1'b0;
 
 			if ((st == S_RS_PULSE) ||

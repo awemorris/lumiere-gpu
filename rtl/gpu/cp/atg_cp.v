@@ -2134,7 +2134,7 @@ module atg_cp #(
 	wire [31:0] s_n_data_raw;
 
 	wire [7:0] s_ring_v_tag;
-	assign v_tag = (v_hdr[31:30] == 2'd0 && v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
+	assign v_tag = (v_hdr[31:30] != 2'b10 && v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.CLASS_V(HAS_CPU != 0),
