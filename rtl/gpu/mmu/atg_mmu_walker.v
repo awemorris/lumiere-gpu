@@ -247,7 +247,7 @@ module atg_mmu_walker #(
 `endif
 
 	/* Dedicated output register stage (<= 12 fanout per slice) */
-	wire perm_ok_wlk = !((r_access_type == 2'd1 && !pte_w) || (r_access_type == 2'd2 && !pte_x));
+	wire perm_ok_wlk = !((r_access_type == 2'd0 && !pte_local) || (r_access_type == 2'd1 && !pte_w) || (r_access_type == 2'd2 && !pte_x));
 	genvar gpo;
 	generate
 		for (gpo = 0; gpo < N_OUT_SL; gpo = gpo + 1) begin : g_out_pfn_sl

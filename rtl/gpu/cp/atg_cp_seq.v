@@ -1531,7 +1531,7 @@ module atg_cp_seq #(
 	wire occ_exec_c  = !(pb_g0_n | pb_g1_n) && !(pb_g2_n | occ_q0_ok_n);
 	assign occ_clear = occ_exec_c || (st_is_freq_r && f_ready_b[0] && is_query_r && flags[1]);
 `endif
-	assign f_valid = !seq_abort && !(bound_sess_closed && !is_fop_fence_r) && f_valid_r;
+	assign f_valid = !seq_abort && !(bound_sess_closed && is_write_mem_r) && f_valid_r;
 	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : 2'd2;
 `ifdef SYNTH_ASIC
 	wire [31:0] f_addr_hi_w = {

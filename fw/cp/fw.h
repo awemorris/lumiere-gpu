@@ -612,6 +612,8 @@ void fw_mmu_set_pt_mem(uint32_t pt_mem_pa, uint32_t pt_mem_bytes);
 uint32_t fw_mmu_used_pt_mem(void);
 uint32_t fw_mmu_required_pt_mem(void);
 void fw_mmu_mark_faulted(uint32_t session_id);
+uint32_t fw_mmu_slot_session(uint32_t slot);
+void ghci_fault_poll(void);
 int fw_mmu_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t phys_addr, uint64_t size_bytes);
 int fw_mmu_translate_read(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);

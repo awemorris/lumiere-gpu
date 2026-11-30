@@ -79,6 +79,9 @@ main(void)
 			main_state(FW_STATE_IDLE);
 		}
 
+		/* Poll for hardware session faults and record to fault log. */
+		ghci_fault_poll();
+
 		/* The heartbeat. */
 		polls++;
 		if (polls == HEARTBEAT_POLLS) {

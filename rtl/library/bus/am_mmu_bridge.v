@@ -126,9 +126,9 @@ module am_mmu_bridge #(
 	wire [VA_BITS-1:0] next_va = {u_line64[VA_BITS-LINE_SHIFT-1:0], {LINE_SHIFT{1'b0}}};
 
 	wire [1:0] q_exec_type = q_exec ? 2'd2 : (q_write ? 2'd1 : 2'd0);
-	/* flags: [0]=V, [1]=LOCAL, [2]=W, [3]=X */
+	/* flags: [0]=V, [1]=R, [2]=W, [3]=X */
 	wire perm_ok = (CHECK_PERM == 0) ||
-		((!q_write || mmu_flags[2]) && (!q_exec || mmu_flags[3]));
+		(((q_write || q_exec) || mmu_flags[1]) && (!q_write || mmu_flags[2]) && (!q_exec || mmu_flags[3]));
 
 	assign mmu_req_session = q_sess;
 	assign mmu_req_va      = q_va;

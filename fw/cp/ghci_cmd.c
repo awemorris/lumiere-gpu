@@ -307,6 +307,8 @@ ghci_copy_in(
 
 		if (chunk > page_rem)
 			chunk = page_rem;
+		if (fw_mmu_walker_present() && !mmu_enabled)
+			return -1;
 		if (fw_mmu_walker_present()) {
 			if (fw_mmu_translate_read(bound_session_id, cur_va, &pa) != 0)
 				return -1;
@@ -423,6 +425,8 @@ fw_cmd_bind_pipeline_pso(
 	{
 		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
 		if ((!has_gfx && !has_cs) || (has_gfx && has_cs) ||
+		    (pso.vs_code_va >> 32) != 0u || (pso.fs_code_va >> 32) != 0u ||
+		    (pso.cs_code_va >> 32) != 0u || (pso.ms_code_va >> 32) != 0u ||
 		    (pso.vs_code_va != 0u && pso.ms_code_va != 0u) ||
 		    (pso.ms_code_va != 0u && !has_mesh_cap) ||
 		    (pso.fs_code_va != 0u && pso.vs_code_va == 0u && pso.ms_code_va == 0u) ||
@@ -810,7 +814,8 @@ fw_cmd_vm_map_packet(
 
 	if (!ghci_check_pkt(command, 16u, 0u))
 		return;
-	if ((session_id >> 16) != 0u || (flags & ~0x1Fu) != 0u ||
+	if ((fw_mmu_walker_present() && !mmu_enabled) ||
+	    (session_id >> 16) != 0u || (flags & ~0x1Fu) != 0u ||
 	    reserved0 != 0u || reserved1 != 0u ||
 	    (!fw_mmu_walker_present() && (pt_mem_pa != 0u || pt_mem_bytes != 0u)) ||
 	    (fw_mmu_walker_present() && pt_mem_bytes != 0u &&
@@ -820,6 +825,10 @@ fw_cmd_vm_map_packet(
 		return;
 	}
 
+	if (fw_mmu_walker_present() && !mmu_enabled) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 	if (fw_mmu_walker_present()) {
 		fw_mmu_set_pt_mem((uint32_t)pt_mem_pa, pt_mem_bytes);
 		error = fw_mmu_map(session_id, flags, gpu_va, phys_addr, size_bytes);
@@ -887,6 +896,10 @@ fw_cmd_vm_unmap_packet(
 		return;
 	}
 
+	if (fw_mmu_walker_present() && !mmu_enabled) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 	if (fw_mmu_walker_present()) {
 		error = fw_mmu_unmap(session_id, flags, gpu_va, size_bytes);
 	} else if (fw_prot_present()) {
@@ -937,6 +950,10 @@ fw_cmd_session_open_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
+	if (fw_mmu_walker_present() && !mmu_enabled) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 	if (fw_mmu_walker_present()) {
 		if (!mmu_enabled || init_pt_pa == 0u || (init_pt_pa >> 32) != 0u ||
 		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
@@ -956,9 +973,13 @@ fw_cmd_session_open_packet(
 		error = fw_prot_open(session_id);
 		if (error != 0) {
 			fw_session_close(session_id);
-			command->status = FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+			command->status = (error == -3) ? FW_VK_ERROR_UNKNOWN : FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 			return;
 		}
+	}
+	if (fw_mmu_walker_present() && !mmu_enabled) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
 	}
 	if (fw_mmu_walker_present()) {
 		error = fw_mmu_session_open_pt(session_id, init_pt_pa);
@@ -985,13 +1006,16 @@ fw_cmd_session_close_packet(
 	uint32_t session_id = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 2u, 0u))
 		return;
-	if ((session_id >> 16) != 0u ||
+	if ((fw_mmu_walker_present() && !mmu_enabled) ||
+	    (session_id >> 16) != 0u ||
 	    session_id == GHCI_SESSION_KERNEL || session_id >= GHCI_SESSION_ALL) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (fw_prot_slot(session_id) != 0u)
-		(void)fw_prot_drain();
+	if (fw_prot_slot(session_id) != 0u && fw_prot_drain() != 0) {
+		command->status = FW_VK_ERROR_DEVICE_LOST;
+		return;
+	}
 	fw_session_close(session_id);
 	fw_prot_close(session_id);
 	fw_mmu_session_close(session_id);
@@ -1012,7 +1036,8 @@ fw_cmd_bind_session_packet(
 	uint32_t session_id = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 2u, 0u))
 		return;
-	if (in_render_pass != 0u || (session_id >> 16) != 0u || session_id >= GHCI_SESSION_ALL) {
+	if ((fw_mmu_walker_present() && !mmu_enabled) ||
+	    in_render_pass != 0u || (session_id >> 16) != 0u || session_id >= GHCI_SESSION_ALL) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -1078,6 +1103,43 @@ fw_cmd_fault_log_setup_packet(
 	fault_log_enabled = en;
 	fault_log_ring_pa = en ? ring_pa : 0ull;
 	fault_log_capacity = en ? capacity : 0u;
+}
+
+void
+ghci_fault_poll(void)
+{
+	static uint32_t last_st;
+	static uint64_t last_va;
+	uint32_t st, hw_slot, sid;
+	uint64_t va;
+
+	if (!fw_mmu_walker_present())
+		return;
+	st = hw_read(HW_MMU_STATUS);
+	if ((st & 1u) == 0u) {
+		last_st = 0u;
+		return;
+	}
+	va = ((uint64_t)hw_read(HW_MMU_FAULT_VA_HI) << 32) | hw_read(HW_MMU_FAULT_VA);
+	if (st == last_st && va == last_va)
+		return;
+	last_st = st;
+	last_va = va;
+	hw_slot = (st >> 5) & 0xFu;
+	sid = fw_mmu_slot_session(hw_slot);
+	if (sid != 0u)
+		fw_mmu_mark_faulted(sid);
+	if (fault_log_enabled && fault_log_ring_pa != 0ull && fault_log_capacity >= 2u && sid != 0u) {
+		GhciFaultRecord rec;
+		uint32_t idx = (uint32_t)((fault_log_next_seq - 1ull) & (fault_log_capacity - 1u));
+		rec.seq = fault_log_next_seq++;
+		rec.fault_addr = va;
+		rec.timestamp = hw_read(HW_CYCLE);
+		rec.session_id = sid & 0xFFFFu;
+		rec.fault_info_word = ((st >> 1) & 0xFu) | (((st >> 9) & 0xFu) << 16);
+		(void)fw_copy_out((uint32_t)fault_log_ring_pa + idx * sizeof(GhciFaultRecord),
+				  &rec, sizeof(rec));
+	}
 }
 
 /*
@@ -1458,9 +1520,19 @@ fw_cmd_begin_render_pass_packet(
 		return;
 	}
 	if (rp.width == 0u || rp.width > 16384u || rp.height == 0u || rp.height > 16384u ||
-	    rp.layers != 1u || (rp.samples != 1u && rp.samples != 2u && rp.samples != 4u)) {
+	    rp.layers != 1u || (rp.samples != 1u && rp.samples != 2u && rp.samples != 4u) ||
+	    (rp.depth_stencil.depth_stencil_va >> 32) != 0u ||
+	    (rp.resolve.resolve_va >> 32) != 0u ||
+	    (rp.depth_stencil.ops & 3u) == 3u || ((rp.depth_stencil.ops >> 2) & 3u) >= 2u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
+	}
+	for (i = 0u; i < 8u; i++) {
+		if ((rp.colors[i].image_va >> 32) != 0u ||
+		    (rp.colors[i].ops & 3u) == 3u || ((rp.colors[i].ops >> 2) & 3u) >= 2u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
 	}
 	if (rp.clear_color_table_va != 0u) {
 		if ((rp.clear_color_table_va & 0xFu) != 0u) {
@@ -1478,6 +1550,15 @@ fw_cmd_begin_render_pass_packet(
 	rect[1] = (area_off >> 16) & 0xFFFFu;
 	rect[2] = area_ext & 0xFFFFu;
 	rect[3] = (area_ext >> 16) & 0xFFFFu;
+	if (rect[0] >= rp.width || rect[1] >= rp.height) {
+		rect[2] = 0u;
+		rect[3] = 0u;
+	} else {
+		if (rect[2] > rp.width - rect[0])
+			rect[2] = rp.width - rect[0];
+		if (rect[3] > rp.height - rect[1])
+			rect[3] = rp.height - rect[1];
+	}
 	if (rect[2] == 0u) rect[2] = rp.width;
 	if (rect[3] == 0u) rect[3] = rp.height;
 
@@ -1514,9 +1595,12 @@ fw_cmd_begin_render_pass_packet(
 			fw_emit_set(GHCI_S_RT4_BASE + 2u * (i - 4u), base);
 			fw_emit_set(GHCI_S_RT4_BASE + 2u * (i - 4u) + 1u, pitch);
 		}
-		if (base != 0u && (((rp.colors[i].ops & 3u) == 1u) || ((flags >> i) & 1u) != 0u)) {
+		if (base != 0u && rect[2] != 0u && rect[3] != 0u &&
+		    (((rp.colors[i].ops & 3u) == 1u) || ((flags >> i) & 1u) != 0u)) {
 			struct ghci_fmt_desc fd;
-			uint32_t tb = ghci_fmt_info(fmt, &fd) ? fd.bytes : 4u;
+			uint32_t tb;
+			memset(&fd, 0, sizeof(fd));
+			tb = ghci_fmt_info(fmt, &fd) ? fd.bytes : 4u;
 			uint32_t vk_fmt = ghci_fmt_to_vk(fmt);
 			uint32_t raw[4];
 			if (has_clear_tbl) {
@@ -1580,7 +1664,7 @@ fw_cmd_begin_render_pass_packet(
 
 	fw_emit_set(GHCI_S_DS_BASE, (uint32_t)rp.depth_stencil.depth_stencil_va);
 	fw_emit_set(GHCI_S_DS_STRIDE, rp.depth_stencil.row_pitch_bytes);
-	if (rp.depth_stencil.depth_stencil_va != 0u &&
+	if (rp.depth_stencil.depth_stencil_va != 0u && rect[2] != 0u && rect[3] != 0u &&
 	    (((rp.depth_stencil.ops & 3u) == 1u) || ((flags >> 8) & 1u) != 0u || ((flags >> 9) & 1u) != 0u)) {
 		struct ghci_fmt_desc ds_fd;
 		uint32_t ds_tb = ghci_fmt_info(rp.depth_stencil.format, &ds_fd) ? ds_fd.bytes : 4u;
@@ -1691,6 +1775,12 @@ fw_cmd_copy_buffer_packet(
 	}
 	if (size_bytes == 0u)
 		return;
+	if ((dst_va + size_bytes) < dst_va || ((dst_va + size_bytes - 1ull) >> 32) != 0u ||
+	    (((flags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) == 0u) &&
+	     ((src_va + size_bytes) < src_va || ((src_va + size_bytes - 1ull) >> 32) != 0u))) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 
 	fw_emit_begin(NULL, command->tag);
 	{
@@ -1736,6 +1826,10 @@ fw_cmd_fill_buffer_packet(
 	}
 	if (size_bytes == 0u)
 		return;
+	if ((dst_va + size_bytes) < dst_va || ((dst_va + size_bytes - 1ull) >> 32) != 0u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 
 	fw_emit_begin(NULL, command->tag);
 	{

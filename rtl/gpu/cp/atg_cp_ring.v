@@ -1117,7 +1117,7 @@ module atg_cp_ring #(
 	endgenerate
 	wire [21:0] wptr_act   = {wptr[aqid_b[1]][21:11], wptr[aqid_b[0]][10:0]};
 	wire [21:0] rptr_act   = {rptr[aqid_b[3]][21:11], rptr[aqid_b[2]][10:0]};
-	wire [63:0] base_act   = {32'd0, base[aqid_b[11]][31:24], base[aqid_b[10]][23:16], base[aqid_b[5]][15:8], base[aqid_b[4]][7:0]};
+	wire [63:0] base_act   = {base[aqid_b[11]][63:32], base[aqid_b[11]][31:24], base[aqid_b[10]][23:16], base[aqid_b[5]][15:8], base[aqid_b[4]][7:0]};
 	wire [21:0] mask_act   = {mask[aqid_b[7]][21:11], mask[aqid_b[6]][10:0]};
 	wire [22:0] nwords_act = {nwords[aqid_b[9]][22:11], nwords[aqid_b[8]][10:0]};
 	wire [21:0] wptr_av_c  = {wptr[aqid_av_r1a][21:16], wptr[aqid_av_r1b][15:11], wptr[aqid_av_r0b][10:6], wptr[aqid_av_r0a][5:0]};
@@ -1133,7 +1133,7 @@ module atg_cp_ring #(
 	endgenerate
 	wire [21:0] wptr_act   = {wptr[aqid_b[1]][21:11], wptr[aqid_b[0]][10:0]};
 	wire [21:0] rptr_act   = {rptr[aqid_b[3]][21:11], rptr[aqid_b[2]][10:0]};
-	wire [63:0] base_act   = {32'd0, base[aqid_b[11]][31:24], base[aqid_b[10]][23:16], base[aqid_b[5]][15:8], base[aqid_b[4]][7:0]};
+	wire [63:0] base_act   = {base[aqid_b[11]][63:32], base[aqid_b[11]][31:24], base[aqid_b[10]][23:16], base[aqid_b[5]][15:8], base[aqid_b[4]][7:0]};
 	wire [21:0] mask_act   = {mask[aqid_b[7]][21:11], mask[aqid_b[6]][10:0]};
 	wire [22:0] nwords_act = {nwords[aqid_b[9]][22:11], nwords[aqid_b[8]][10:0]};
 	wire [21:0] wptr_av_c  = {wptr[aqid_av_r1a][21:16], wptr[aqid_av_r1b][15:11], wptr[aqid_av_r0b][10:6], wptr[aqid_av_r0a][5:0]};
@@ -4636,14 +4636,14 @@ module atg_cp_ring #(
 
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
 	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || base[0][5]);
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
 
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `else
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
 	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || base[0][5]);
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `endif

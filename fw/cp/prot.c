@@ -121,8 +121,8 @@ fw_prot_init(void)
 	if ((info & HW_PROT_INFO_HAS) != 0)
 		prot_present = 1;
 	prot_slots = (info >> 8) & 0x3Fu;
-	if (prot_slots > FW_SESSIONS - 1u)
-		prot_slots = FW_SESSIONS - 1u;
+	if (prot_slots > 30u)
+		prot_slots = 30u;
 	prot_grants = info >> 16;
 	if (prot_grants > PROT_CAM)
 		prot_grants = PROT_CAM;
@@ -934,8 +934,8 @@ fw_prot_vm_unmap(
 	if (session != NULL) {
 		for (index = 0u; index < prot_grants; index++) {
 			if (prot_cam[index].slot == session->slot &&
-			    prot_cam[index].first == first &&
-			    prot_cam[index].end == first + count)
+			    prot_cam[index].end > first &&
+			    prot_cam[index].first < first + count)
 				prot_cam_write(index, 0u, 0u, 0u, 0u);
 		}
 	}
@@ -1010,10 +1010,23 @@ fw_prot_check_read(
 		if (fw_dma_read(line, prot_line, 1) != 0)
 			return -1;
 		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			uint32_t gran = g0 + index;
 			index++;
 			old = prot_line[byte];
-			if ((old & PROT_PUBLIC) == 0u && (old & PROT_OWNER) != slot)
-				return -1;
+			if ((old & PROT_PUBLIC) == 0u && (old & PROT_OWNER) != slot) {
+				uint32_t gi;
+				int granted = 0;
+				for (gi = 0u; gi < prot_grants; gi++) {
+					if (prot_cam[gi].slot == slot &&
+					    prot_cam[gi].first <= gran &&
+					    gran < prot_cam[gi].end) {
+						granted = 1;
+						break;
+					}
+				}
+				if (!granted)
+					return -1;
+			}
 		}
 	}
 	return 0;
