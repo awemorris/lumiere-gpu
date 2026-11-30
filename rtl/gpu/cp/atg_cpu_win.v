@@ -74,6 +74,7 @@ module atg_cpu_win #(
 	input wire [15:0] v_dwords,
 	input wire [7:0] v_tag,
 	input wire [31:0] v_hdr,
+	input wire [31:0] bind_epoch,
 	output reg v_done,
 	/* µops to atg_cp_seq */
 	output wire fw_valid,
@@ -325,6 +326,7 @@ module atg_cpu_win #(
 		4'hC:    own_lo[7:0] = {5'd0, cause};
 		4'hD:    own_lo[7:0] = {5'd0, irq_en};
 		4'hE:    own_lo[7:0] = v_hdr[7:0];
+		4'hF:    own_lo[7:0] = bind_epoch[7:0];
 		default: own_lo[7:0] = 8'd0;
 		endcase
 		case (q_idx_lo1_r)
@@ -335,6 +337,7 @@ module atg_cpu_win #(
 		4'h9:    own_lo[15:8] = fence_last[15:8];
 		4'hA:    own_lo[15:8] = cycle[15:8];
 		4'hE:    own_lo[15:8] = v_hdr[15:8];
+		4'hF:    own_lo[15:8] = bind_epoch[15:8];
 		default: own_lo[15:8] = 8'd0;
 		endcase
 	end
@@ -347,6 +350,7 @@ module atg_cpu_win #(
 		4'h9:    own_hi[7:0] = fence_last[23:16];
 		4'hA:    own_hi[7:0] = cycle[23:16];
 		4'hE:    own_hi[7:0] = v_hdr[23:16];
+		4'hF:    own_hi[7:0] = bind_epoch[23:16];
 		default: own_hi[7:0] = 8'd0;
 		endcase
 		case (q_idx_hi1_r)
@@ -356,6 +360,7 @@ module atg_cpu_win #(
 		4'h9:    own_hi[15:8] = fence_last[31:24];
 		4'hA:    own_hi[15:8] = cycle[31:24];
 		4'hE:    own_hi[15:8] = v_hdr[31:24];
+		4'hF:    own_hi[15:8] = bind_epoch[31:24];
 		default: own_hi[15:8] = 8'd0;
 		endcase
 	end

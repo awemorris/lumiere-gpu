@@ -926,6 +926,7 @@ module atg_top #(
 	wire [15:0] v_dwords;
 	wire [7:0] v_tag;
 	wire [31:0] v_hdr;
+	wire [31:0] cp_bind_epoch;
 	wire fw_valid, fw_ready, fw_last, fw_active;
 	wire [31:0] fw_data;
 	wire [9:0] cpu_st_ridx;
@@ -1127,6 +1128,7 @@ module atg_top #(
 		.v_dwords(v_dwords),
 		.v_tag(v_tag),
 		.v_hdr(v_hdr),
+		.bind_epoch(cp_bind_epoch),
 		.v_done(v_done),
 		.fw_valid(fw_valid),
 		.fw_ready(fw_ready),
@@ -1397,7 +1399,8 @@ module atg_top #(
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
 			.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
 			.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag),
-			.v_hdr(v_hdr), .v_done(v_done),
+			.v_hdr(v_hdr),
+		.bind_epoch(cp_bind_epoch), .v_done(v_done),
 			.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
 			.fw_active(fw_active), .fw_side(fw_side),
 			.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),

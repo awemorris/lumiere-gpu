@@ -132,6 +132,7 @@ module atg_cp_seq #(
 	output wire sess_open_pulse,
 	output wire sess_close_pulse,
 	output wire [15:0] sess_op_id,
+	output wire bsess_pulse,
 	/* GHCI 1.0 Display DSQ streaming interface (to atg_cp_disp) */
 	output wire disp_pkt_clr,
 	output wire disp_pay_we,
@@ -1426,6 +1427,7 @@ module atg_cp_seq #(
 	assign sess_open_pulse = exec_go_b[1] && !seq_abort && !nop_r && is_sopen_r1;
 	assign sess_close_pulse = exec_go_b[1] && !seq_abort && !nop_r && is_sclose_r1;
 	assign sess_op_id = a0[15:0];
+	assign bsess_pulse = bsess_inv_w;
 	assign inv = (exec_go_b[1] ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0) | (bsess_inv_w ? 4'b0100 : 4'd0);
 
 	wire is_query = !vendor && op == OP_QUERY;

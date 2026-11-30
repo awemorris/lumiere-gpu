@@ -79,7 +79,7 @@ module atg_cpu_tb;
 		.v_slot(6'd0), .req_chk(), .req_tbl(), .req_slot(),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx), .hcr_rdata(hcr_rdata),
-		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(32'd0), .v_done(v_done),
+		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(32'd0), .bind_epoch(32'd0), .v_done(v_done),
 		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
 		.fw_active(fw_active),
 		.st_ridx(st_ridx), .st_rdata(st_rdata), .fence_last(32'h0000_0F0F), .fence_ev(fence_ev),

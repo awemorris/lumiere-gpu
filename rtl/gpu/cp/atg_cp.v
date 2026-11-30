@@ -241,6 +241,7 @@ module atg_cp #(
 	output wire [15:0] v_dwords,
 	output wire [7:0] v_tag,
 	output wire [31:0] v_hdr,
+	output wire [31:0] bind_epoch,
 	input wire v_done,
 	input wire fw_valid,	/* µops from atg_cpu */
 	output wire fw_ready,
@@ -1385,8 +1386,18 @@ module atg_cp #(
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
 	wire [15:0] s_seq_bound_sess_16;
-	wire s_seq_sess_open_p, s_seq_sess_close_p;
+	wire s_seq_sess_open_p, s_seq_sess_close_p, s_seq_bsess_p;
 	wire [15:0] s_seq_sess_op_id;
+	reg [31:0] bind_epoch_r;
+	wire [31:0] bind_epoch_next;
+	am_add #(.W(32)) u_bind_epoch_add (.a(bind_epoch_r), .b(32'd1), .ci(1'b0), .s(bind_epoch_next), .co());
+	assign bind_epoch = bind_epoch_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			bind_epoch_r <= 32'd0;
+		else if (s_seq_bsess_p)
+			bind_epoch_r <= bind_epoch_next;
+	end
 	reg [15:1] sess_cam_v;
 	reg [15:0] sess_cam_id [1:15];
 	reg [3:0] sess_slot_hit, sess_slot_free;
@@ -2642,6 +2653,7 @@ module atg_cp #(
 		.sess_open_pulse(s_seq_sess_open_p),
 		.sess_close_pulse(s_seq_sess_close_p),
 		.sess_op_id(s_seq_sess_op_id),
+		.bsess_pulse(s_seq_bsess_p),
 		.disp_pkt_clr(s_disp_pkt_clr),
 		.disp_pay_we(s_disp_pay_we),
 		.disp_pay_idx(s_disp_pay_idx),

@@ -817,14 +817,34 @@ void fw_cmd_record_error(struct fw_object *cmdbuf, int32_t status);
 struct fw_rstate *fw_cmd_record_state(struct fw_command *command, uint64_t id, struct fw_object **cmdbuf);
 
 /* ghci_cmd.c: GHCI 1.0 Structured Command Handlers */
+void fw_cmd_vm_map_packet(struct fw_command *command);
+void fw_cmd_vm_unmap_packet(struct fw_command *command);
+void fw_cmd_session_open_packet(struct fw_command *command);
+void fw_cmd_session_close_packet(struct fw_command *command);
+void fw_cmd_fault_log_setup_packet(struct fw_command *command);
+void fw_cmd_vm_query_pt_mem_packet(struct fw_command *command);
+void fw_cmd_mmu_enable_packet(struct fw_command *command);
 void fw_cmd_bind_pipeline_pso(struct fw_command *command);
+void fw_cmd_bind_vertex_buffers_packet(struct fw_command *command);
 void fw_cmd_bind_index_buffer_packet(struct fw_command *command);
 void fw_cmd_set_viewport_packet(struct fw_command *command);
 void fw_cmd_set_scissor_packet(struct fw_command *command);
+void fw_cmd_set_dynamic_state_packet(struct fw_command *command);
 void fw_cmd_draw_packet(struct fw_command *command);
 void fw_cmd_draw_indexed_packet(struct fw_command *command);
+void fw_cmd_draw_indirect_packet(struct fw_command *command);
+void fw_cmd_begin_render_pass_packet(struct fw_command *command);
+void fw_cmd_end_render_pass_packet(struct fw_command *command);
+void fw_cmd_dispatch_indirect_packet(struct fw_command *command);
 void fw_cmd_dispatch_packet(struct fw_command *command);
 void fw_cmd_barrier_packet(struct fw_command *command);
 void fw_cmd_execute_commands_packet(struct fw_command *command);
+void fw_cmd_copy_buffer_packet(struct fw_command *command);
+void fw_cmd_copy_image_packet(struct fw_command *command);
+void fw_cmd_blit_packet(struct fw_command *command);
+void fw_cmd_fill_buffer_packet(struct fw_command *command);
+void fw_cmd_resolve_image_packet(struct fw_command *command);
+void fw_cmd_copy_buffer_to_image_packet(struct fw_command *command);
+void fw_cmd_copy_image_to_buffer_packet(struct fw_command *command);
 
 #endif
