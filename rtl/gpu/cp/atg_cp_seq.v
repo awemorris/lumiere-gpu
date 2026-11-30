@@ -428,14 +428,17 @@ module atg_cp_seq #(
 `endif
 
 	/* Header and payload decode (combinational). */
-	wire is_ghci_hdr_comb = (
+	wire is_ghci_op_rng = (
+		(hdr[7:0] == 8'h00 && hdr[15:8] >= 8'd1 && hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0) ||
 		(hdr[7:0] >= 8'h10 && hdr[7:0] <= 8'h18) ||
 		(hdr[7:0] >= 8'h20 && hdr[7:0] <= 8'h37) ||
 		(hdr[7:0] == 8'h3C) ||
 		(hdr[7:0] >= 8'h40 && hdr[7:0] <= 8'h46) ||
-		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57)
-	) && (hdr[15:8] >= 8'd1);
-	wire [7:0] ghci_n_comb = fn_dec8(hdr[15:8]);
+		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57) ||
+		(hdr[7:0] >= 8'h19 && hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0)
+	);
+	wire is_ghci_hdr_comb = is_ghci_op_rng && ((hdr[15:8] >= 8'd1) || (hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0));
+	wire [7:0] ghci_n_comb = (hdr[15:8] == 8'd0) ? 8'd0 : fn_dec8(hdr[15:8]);
 	wire ghci_sub_bo = 1'b0;
 
 	wire is_ghci_hdr = (st_c == Q_DEC) ? is_ghci_hdr_r : is_ghci_hdr_comb;
@@ -1605,10 +1608,10 @@ module atg_cp_seq #(
 	wire gh_abs5 = !h_lo_dec[3] && (HAS_DISP == 0);
 	wire ghci_absent_op = (gh_r1 & gh_abs1) | (gh_r2 & gh_abs2) | (gh_r3 & gh_abs3) | (gh_r4 & gh_abs4) | (gh_r5 & gh_abs5);
 `ifdef SYNTH_ASIC
-	wire gh_bad_other = hdr_flt_r[7] || (hdr_flt_r[6] ? hdr_flt_r[5] : (!hdr_flt_r[5] && !hdr_flt_r[4]));
+	wire gh_bad_other = (hdr_flt_r[7:0] != 8'h00) && (hdr_flt_r[7] || (hdr_flt_r[6] ? hdr_flt_r[5] : (!hdr_flt_r[5] && !hdr_flt_r[4])));
 	wire [7:0] gh5_dw_dec = hdr_flt_r[15:8];
 `else
-	wire gh_bad_other = hdr_r[7] || (hdr_r[6] ? hdr_r[5] : (!hdr_r[5] && !hdr_r[4]));
+	wire gh_bad_other = (hdr_r[7:0] != 8'h00) && (hdr_r[7] || (hdr_r[6] ? hdr_r[5] : (!hdr_r[5] && !hdr_r[4])));
 	wire [7:0] gh5_dw_dec = hdr_r[15:8];
 `endif
 	wire gh_bad1 = h_lo_dec[3] && (h_lo_dec[2:0] != 3'd0);
@@ -2987,7 +2990,7 @@ module atg_cp_seq #(
 				disp_fw_fault_r <= disp_op_hdr_c && use_fw_b[4];
 				h_min_r <= 4'd0;
 				h_early_absent_r <= is_ghci_rep_r[11] ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= (is_ghci_rep_r[11] && (gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)) || (gh_r2 && (h_lo_dec == 4'h3) && (gh5_dw_dec != 8'd4)))) || (!is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0]);
+				h_early_short_r <= (is_ghci_rep_r[11] && ((gh5_dw_dec == 8'd0) || gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)) || (gh_r2 && (h_lo_dec == 4'h3) && (gh5_dw_dec != 8'd4)))) || (!is_ghci_rep_r[11] && !hdr_flt_r[30] && (hdr_flt_r[29:24] == 6'd1 || hdr_flt_r[29:24] == 6'd15) && hdr_flt_r[0]);
 			end
 			if (st_dec_rep[17]) begin
 				ghci_min_r <= ghci_min_n;
@@ -3104,7 +3107,7 @@ module atg_cp_seq #(
 				h_min_r <= 4'd0;
 `endif
 				h_early_absent_r <= is_ghci_hdr_r ? ghci_absent_op : std_absent_op;
-				h_early_short_r <= (is_ghci_hdr_r && (gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)) || (gh_r2 && (h_lo_dec == 4'h3) && (gh5_dw_dec != 8'd4)))) || (!is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0]);
+				h_early_short_r <= (is_ghci_hdr_r && ((gh5_dw_dec == 8'd0) || gh5_len_bad_w || (gh_r3 && (h_lo_dec == 4'hC) && (gh5_dw_dec != 8'd5)) || (gh_r2 && (h_lo_dec == 4'h3) && (gh5_dw_dec != 8'd4)))) || (!is_ghci_hdr_r && !hdr_r[30] && (hdr_r[29:24] == 6'd1 || hdr_r[29:24] == 6'd15) && hdr_r[0]);
 				ghci_min_r <= ghci_min_n;
 				std_min_r <= std_min_n;
 				h_nhi_z_r <= is_ghci_hdr_r ? (hdr_r[15:12] == 4'd0) : (hdr_r[7:4] == 4'd0);
