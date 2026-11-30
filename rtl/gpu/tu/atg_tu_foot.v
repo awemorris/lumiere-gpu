@@ -42,6 +42,7 @@ module atg_tu_foot #(
 	input wire tiled,
 	input wire lin,
 	input wire ms,
+	input wire ms2,
 	input wire [1:0] smp,	/* multisample: the sample (texf) */
 	input wire [2:0] psl,	/* log2 of the texel's bytes */
 	input wire [1:0] ra,	/* log2 of a row's texel multiple (TEX_ROW) */
@@ -300,7 +301,7 @@ module atg_tu_foot #(
 	reg [2:0]  rA_face_0, rA_face_1, rA_face_2, rA_face_3, rA_face;
 	reg [31:0] rA_stride, rA_lbase, rA_plane;
 	reg [1:0]  rA_op;
-	reg        rA_gather, rA_cube, rA_is3d, rA_tiled, rA_lin, rA_ms;
+	reg        rA_gather, rA_cube, rA_is3d, rA_tiled, rA_lin, rA_ms, rA_ms2;
 	reg [1:0]  rA_smp;
 	reg [2:0]  rA_psl;
 	reg [1:0]  rA_ra;
@@ -325,7 +326,7 @@ module atg_tu_foot #(
 			rA_face_0 <= 3'd0; rA_face_1 <= 3'd0; rA_face_2 <= 3'd0; rA_face_3 <= 3'd0; rA_face <= 3'd0;
 			rA_stride <= 32'd0; rA_lbase <= 32'd0; rA_plane <= 32'd0;
 			rA_op <= 2'd0; rA_gather <= 1'b0; rA_cube <= 1'b0; rA_is3d <= 1'b0;
-			rA_tiled <= 1'b0; rA_lin <= 1'b0; rA_ms <= 1'b0;
+			rA_tiled <= 1'b0; rA_lin <= 1'b0; rA_ms <= 1'b0; rA_ms2 <= 1'b0;
 			rA_smp <= 2'd0; rA_psl <= 3'd0; rA_ra <= 2'd0;
 			rA_blk <= 1'b0; rA_row <= 1'b0; rA_col <= 1'b0; rA_gwi <= 2'd0;
 		end else if (en) begin
@@ -345,7 +346,7 @@ module atg_tu_foot #(
 			rA_face_0 <= face; rA_face_1 <= face; rA_face_2 <= face; rA_face_3 <= face; rA_face <= face;
 			rA_stride <= stride; rA_lbase <= lbase; rA_plane <= plane;
 			rA_op <= op; rA_gather <= gather; rA_cube <= cube; rA_is3d <= is3d;
-			rA_tiled <= tiled; rA_lin <= lin; rA_ms <= ms;
+			rA_tiled <= tiled; rA_lin <= lin; rA_ms <= ms; rA_ms2 <= ms2;
 			rA_smp <= smp; rA_psl <= psl; rA_ra <= ra;
 			rA_blk <= blk; rA_row <= row; rA_col <= col; rA_gwi <= gwi;
 		end
@@ -406,6 +407,7 @@ module atg_tu_foot #(
 	wire        inB_tiled         = (LAT >= 2) ? rA_tiled  : tiled;
 	wire        inB_lin           = (LAT >= 2) ? rA_lin    : lin;
 	wire        inB_ms            = (LAT >= 2) ? rA_ms     : ms;
+	wire        inB_ms2           = (LAT >= 2) ? rA_ms2    : ms2;
 	wire [1:0]  inB_smp           = (LAT >= 2) ? rA_smp    : smp;
 	wire [2:0]  inB_psl           = (LAT >= 2) ? rA_psl    : psl;
 	wire [1:0]  inB_ra            = (LAT >= 2) ? rA_ra     : ra;
@@ -449,7 +451,7 @@ module atg_tu_foot #(
 	generate
 	if (ENABLE_MSAA) begin : g_msaa
 		am_add #(.W(13)) u_wl2 (.a(inB_wl[13:1]), .b(13'd0), .ci(inB_wl[0]), .s(wl2), .co(carry_unused[11]));
-		assign wms_s0 = {wl2, 3'b000};
+		assign wms_s0 = inB_ms2 ? {1'b0, wl2, 2'b00} : {wl2, 3'b000};
 	end else begin : g_no_msaa
 		assign wl2 = 13'd0;
 		assign wms_s0 = 16'd0;
@@ -499,7 +501,7 @@ module atg_tu_foot #(
 	(* keep = "true", dont_touch = "true" *) reg [1:0] rB1_cube_rep, rB1_lin_rep, rB1_blk_rep, rB1_gath_rep;
 	(* keep = "true", dont_touch = "true" *) reg [2:0] rB1_psl_rep [0:1];
 	reg [1:0]  rB1_op;
-	reg        rB1_gather, rB1_cube, rB1_is3d, rB1_tiled, rB1_lin, rB1_ms;
+	reg        rB1_gather, rB1_cube, rB1_is3d, rB1_tiled, rB1_lin, rB1_ms, rB1_ms2;
 	reg [1:0]  rB1_smp;
 	reg [2:0]  rB1_psl;
 	reg        rB1_blk, rB1_row, rB1_col;
@@ -529,6 +531,7 @@ module atg_tu_foot #(
 			rB1_tiled  <= 1'b0;
 			rB1_lin    <= 1'b0;
 			rB1_ms     <= 1'b0;
+			rB1_ms2    <= 1'b0;
 			rB1_smp    <= 2'd0;
 			rB1_psl    <= 3'd0;
 			rB1_blk    <= 1'b0;
@@ -559,6 +562,7 @@ module atg_tu_foot #(
 			rB1_tiled  <= inB_tiled;
 			rB1_lin    <= inB_lin;
 			rB1_ms     <= inB_ms;
+			rB1_ms2    <= inB_ms2;
 			rB1_smp    <= inB_smp;
 			rB1_psl    <= inB_psl;
 			rB1_blk    <= inB_blk;
@@ -583,6 +587,7 @@ module atg_tu_foot #(
 	wire        b1_tiled  = (LAT >= 5) ? rB1_tiled  : inB_tiled;
 	wire        b1_lin    = (LAT >= 5) ? rB1_lin    : inB_lin;
 	wire        b1_ms     = (LAT >= 5) ? rB1_ms     : inB_ms;
+	wire        b1_ms2    = (LAT >= 5) ? rB1_ms2    : inB_ms2;
 	wire [1:0]  b1_smp    = (LAT >= 5) ? rB1_smp    : inB_smp;
 	wire [2:0]  b1_psl    = (LAT >= 5) ? rB1_psl    : inB_psl;
 	wire        b1_blk    = (LAT >= 5) ? rB1_blk    : inB_blk;
@@ -627,7 +632,7 @@ module atg_tu_foot #(
 	reg [2:0]  rB2_face;
 	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] rB2_stride, rB2_lbase, rB2_plane;
 	reg [1:0]  rB2_op;
-	(* max_fanout = 16 *) reg        rB2_gather, rB2_cube, rB2_lin, rB2_ms;
+	(* max_fanout = 16 *) reg        rB2_gather, rB2_cube, rB2_lin, rB2_ms, rB2_ms2;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] rB2_is3d;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] rB2_msf_wr_s;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] rB2_msf_tw;
@@ -680,6 +685,7 @@ module atg_tu_foot #(
 			rB2_tiled_tj <= 8'd0;
 			rB2_lin      <= 1'b0;
 			rB2_ms       <= 1'b0;
+			rB2_ms2      <= 1'b0;
 			rB2_msf_wr_s <= 4'd0;
 			rB2_msf_tw   <= 2'd0;
 			rB2_texf_s0  <= 3'd0;
@@ -742,6 +748,7 @@ module atg_tu_foot #(
 			rB2_tiled_tj <= {8{b1_tiled}};
 			rB2_lin      <= b1_lin;
 			rB2_ms       <= b1_ms;
+			rB2_ms2      <= b1_ms2;
 			rB2_msf_wr_s <= {4{b1_msf_s[0]}};
 			rB2_msf_tw   <= {2{b1_msf_s[1]}};
 			rB2_texf_s0  <= {3{b1_texf_s[1]}};
@@ -804,6 +811,7 @@ module atg_tu_foot #(
 	wire        sB_tiled  = (LAT >= 5) ? rB2_tiled_bm : b1_tiled;
 	wire        sB_lin    = (LAT >= 5) ? rB2_lin      : b1_lin;
 	wire        sB_ms     = (LAT >= 5) ? rB2_ms       : b1_ms;
+	wire        sB_ms2    = (LAT >= 5) ? rB2_ms2      : b1_ms2;
 	wire [1:0]  sB_smp    = (LAT >= 5) ? rB2_smp      : b1_smp;
 	wire [2:0]  sB_psl    = (LAT >= 5) ? rB2_psl      : b1_psl;
 	wire        sB_blk    = (LAT >= 5) ? rB2_blk_bm   : b1_blk;
@@ -821,7 +829,7 @@ module atg_tu_foot #(
 		!sB_is3d_s[0] ? 8'd0 : sB_texf_s[0] ? sB_kf[7:0]  : sB_kw[7:0]
 	};
 	wire s0_bk = sB_is3d_s[1] && !sB_texf_s[2] && sB_kw[16];
-	wire [15:0] fim = {sB_fi[13:0], sB_smp};
+	wire [15:0] fim = sB_ms2 ? {sB_fi[14:0], sB_smp[0]} : {sB_fi[13:0], sB_smp};
 
 	wire [15:0] ti_s0 [0:3];
 	wire [15:0] tj_s0 [0:3];

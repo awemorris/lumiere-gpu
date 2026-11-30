@@ -221,6 +221,8 @@ module atg_tu_addr #(
 	(* max_fanout = 12, extract_reset = "no" *) reg [12:0] r_fc;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_legacy, r_depth, r_blk, r_f565, r_tiled, r_is3dr, r_cube;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_ms_ctl, r_nofetch_ctl;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]  r_ms_log2;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms2_b;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms_b, r_unn_tcrd, r_unn_lamp, r_unn_lam;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_arr_b;
 	(* extract_reset = "no" *) reg [2:0] r_is3d_lod, r_cube_lod;
@@ -298,7 +300,11 @@ module atg_tu_addr #(
 
 	wire [12:0] fc = tu_fcls(r_tfmt, r_image_raw[GHCI_IMG_FMT +: 4]);
 	wire tiled0 = r_image_raw[GHCI_IMG_TILED];
-	wire ms = ENABLE_MSAA ? (r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd2 && !tiled0) : 1'b0;	/* 4 samples */
+	wire [1:0] ms_samples_log2 = (ENABLE_MSAA && !tiled0) ?
+		((r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd2) ? 2'd2 :
+		 (r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd1) ? 2'd1 : 2'd0) : 2'd0;
+	wire ms = (ms_samples_log2 != 2'd0);
+	wire ms2 = (ms_samples_log2 == 2'd1);
 	wire unn = r_samp_raw[GHCI_SAMP_UNNORM];
 	wire [2:0] traw = r_image_raw[GHCI_IMG_TYPE +: 3];
 	wire is3dr = traw == 3'd2;
@@ -736,7 +742,7 @@ module atg_tu_addr #(
 		wire dsz_arr  = r_arr_b[gl];
 		wire dsz_is3d = !r_arr_b[gl] && r_is3d_dsz[gl];
 		wire [15:0] dsz = dsz_arr ? r_cnt : dsz_is3d ? r_dl[gl] : 16'd1;
-		wire [15:0] val_lo_s0 = smpq ? (r_ms_ctl ? 16'd4 : 16'd1) : nlevq ? {12'd0, r_nlev} : 16'd0;
+		wire [15:0] val_lo_s0 = smpq ? ((r_ms_log2 == 2'd2) ? 16'd4 : (r_ms_log2 == 2'd1) ? 16'd2 : 16'd1) : nlevq ? {12'd0, r_nlev} : 16'd0;
 		wire [15:0] val_lo = {
 			r_val_dsz_b1[gl]      ? dsz[15:8]       :
 			r_val_texsz_lo_b1[gl] ? r_wl[gl][15:8]  :
@@ -766,7 +772,7 @@ module atg_tu_addr #(
 		) u_foot (
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),
-			.ms(r_ms_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
+			.ms(r_ms_b[gl]), .ms2(r_ms2_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
 			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
 			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
@@ -1262,7 +1268,9 @@ module atg_tu_addr #(
 		end
 		if (dec_desc_ce[4]) begin
 			r_ms_b      <= {4{ms}};
+			r_ms2_b     <= {4{ms2}};
 			r_ms_ctl    <= ms;
+			r_ms_log2   <= ms_samples_log2;
 			r_unn_tcrd  <= {4{unn}};
 			r_unn_lamp  <= {4{unn}};
 			r_unn_lam   <= {4{unn}};
