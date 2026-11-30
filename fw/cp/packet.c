@@ -44,38 +44,56 @@ fw_packet_run(
 	int error;
 	int flushed;
 
+	uint32_t hdr;
+
 	/* The packet's dwords after dword0. */
 	tag = info & 0xFFu;
+	hdr = hw_read(HW_PKT_HDR);
 	fw_reader_init(&packet, hw_read(HW_PKT_ADDR), hw_read(HW_PKT_DWORDS) * 4u);
 
-	/* dword1-3: the gpu-op, its flags, the result's address. */
-	number = fw_reader_u32(&packet);
-	flags = fw_reader_u32(&packet);
-	result = fw_reader_u32(&packet);
-	status = FW_VK_SUCCESS;
-	aux = 0;
-
-	/* A frame, one command carried in the packet, or a packet too short. */
-	if (packet.error) {
-		status = FW_VK_ERROR_UNKNOWN;
-		flags = 0;
-	} else if (number == GHCI_GPU_OP_FRAME) {
-		packet_frame(&packet, tag, &status, &aux);
-	} else {
-		command.number = number;
+	if ((hdr & 0xC0000000u) == 0u && (hdr & 0xFFu) != 0u) {
+		/* Raw GHCI 1.0 ring packet routed to firmware. */
+		command.number = hdr & 0xFFu;
 		command.tag = tag;
 		command.reader = &packet;
 		command.in_frame = 0;
-
-		/* INIT and the diagnostics write their reply where the packet's result goes. */
 		command.reply = 0;
-		if ((flags & GHCI_V_RESULT) != 0)
-			command.reply = result;
-
-		/* Carries the command out. */
+		command.stop = 0;
+		command.status = FW_VK_SUCCESS;
 		fw_command_decode(&command);
 		status = command.status;
 		aux = command.aux;
+		flags = 0;
+	} else {
+		/* dword1-3: the gpu-op, its flags, the result's address. */
+		number = fw_reader_u32(&packet);
+		flags = fw_reader_u32(&packet);
+		result = fw_reader_u32(&packet);
+		status = FW_VK_SUCCESS;
+		aux = 0;
+
+		/* A frame, one command carried in the packet, or a packet too short. */
+		if (packet.error) {
+			status = FW_VK_ERROR_UNKNOWN;
+			flags = 0;
+		} else if (number == GHCI_GPU_OP_FRAME) {
+			packet_frame(&packet, tag, &status, &aux);
+		} else {
+			command.number = number;
+			command.tag = tag;
+			command.reader = &packet;
+			command.in_frame = 0;
+
+			/* INIT and the diagnostics write their reply where the packet's result goes. */
+			command.reply = 0;
+			if ((flags & GHCI_V_RESULT) != 0)
+				command.reply = result;
+
+			/* Carries the command out. */
+			fw_command_decode(&command);
+			status = command.status;
+			aux = command.aux;
+		}
 	}
 
 	/*

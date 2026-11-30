@@ -1114,6 +1114,7 @@ module atg_cp_seq #(
 		(is_vmmap_r1 && p_is_0_r && (in_data[31:16] != 16'd0)) ||
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
 		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c) ||
+		((is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && (in_data[31:3] != 29'd0)) ||
 		((is_cmd_fence_r || (is_wait_fence_r && !vendor && is_ghci_wt_w)) && p_is_0_r && (in_data[2:0] != 3'd0)) ||
 		(is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (in_data[2:0] != 3'd0) : (in_data[1:0] != 2'd0)))) ||
 		(is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (in_data[3:0] != 4'd0) : (in_data[4:0] != 5'd0)))) ||
@@ -1418,7 +1419,8 @@ module atg_cp_seq #(
 	assign kick_code = k_code_r;
 	wire bar_l2_wait_w = bar_flush_l2_r && !l2_flush_done;
 	wire bar_done_w = (st_c == Q_BARRIER) && !settle && pb_all_ok && !bar_l2_wait_w && !seq_abort && !nop_r && is_barrier_r;
-	assign inv = (exec_go_b[1] ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0);
+	wire bsess_inv_w = exec_go_b[1] && !seq_abort && !nop_r && is_bsess_r;
+	assign inv = (exec_go_b[1] ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0) | (bsess_inv_w ? 4'b0100 : 4'd0);
 
 	wire is_query = !vendor && op == OP_QUERY;
 	wire fence_op = !vendor && (op == OP_FENCE || op == OP_WAIT_FENCE || op == OP_RESULT ||
@@ -1650,17 +1652,18 @@ module atg_cp_seq #(
 	always @(*) begin
 		case ({gh_r4 ? 4'h4 : (gh_r3 ? 4'h3 : (gh_r2 ? 4'h2 : (gh_r1 ? 4'h1 : 4'h0))), h_lo_dec})
 		8'h10: gh_exp_dw_w = 5'd16;
-		8'h11: gh_exp_dw_w = 5'd14;
+		8'h11: gh_exp_dw_w = 5'd12;
 		8'h12: gh_exp_dw_w = 5'd6;
 		8'h13, 8'h14: gh_exp_dw_w = 5'd2;
-		8'h15: gh_exp_dw_w = 5'd5;
-		8'h16, 8'h18: gh_exp_dw_w = 5'd8;
-		8'h17: gh_exp_dw_w = 5'd10;
-		8'h20, 8'h2B: gh_exp_dw_w = 5'd3;
-		8'h22, 8'h23, 8'h2A, 8'h2E: gh_exp_dw_w = 5'd4;
+		8'h15, 8'h17: gh_exp_dw_w = 5'd5;
+		8'h16: gh_exp_dw_w = 5'd7;
+		8'h18: gh_exp_dw_w = 5'd6;
+		8'h20: gh_exp_dw_w = 5'd3;
+		8'h22, 8'h23, 8'h2A: gh_exp_dw_w = 5'd4;
 		8'h24: gh_exp_dw_w = 5'd7;
 		8'h25, 8'h27: gh_exp_dw_w = 5'd5;
-		8'h26, 8'h28: gh_exp_dw_w = 5'd6;
+		8'h26, 8'h28, 8'h2E: gh_exp_dw_w = 5'd6;
+		8'h2B: gh_exp_dw_w = 5'd10;
 		8'h2C: gh_exp_dw_w = 5'd1;
 		8'h30, 8'h31, 8'h32, 8'h35, 8'h36, 8'h37: gh_exp_dw_w = 5'd4;
 		8'h33: gh_exp_dw_w = 5'd6;

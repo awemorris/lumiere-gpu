@@ -22,6 +22,7 @@
 #define HW_PKT_ADDR 0x00u	/* R: GPU address of the class V packet's dword1 */
 #define HW_PKT_DWORDS 0x01u	/* R: its n */
 #define HW_PKT_INFO 0x02u	/* R: [7:0] tag, [31] waiting; the read takes it */
+#define HW_PKT_HDR  0x0Eu	/* R: the ring packet's dword0 header */
 #define HW_DONE 0x03u	/* W: the packet is finished */
 #define HW_UOP 0x04u	/* W: a µop dword */
 #define HW_UOP_LAST 0x05u	/* W: the last dword of a µop packet */

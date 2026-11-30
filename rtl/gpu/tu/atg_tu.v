@@ -302,9 +302,10 @@ module atg_tu #(
 	wire [11:0] dt_max_lod_inv = {~dt_samp_raw[95:88], 4'hF};
 	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 4'd0};
 
+	wire [31:0] dt_row_pitch_eff = (dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] : {14'd0, dt_tex_raw[79:64], 2'd0};
 	wire [47:0] dt_slice_calc;
 	am_mul #(.AW(32), .BW(16), .LAT(0)) u_dt_slice_mul (
-		.clk(clk), .en(1'b1), .a(dt_tex_raw[159:128]), .b(dt_tex_raw[95:80]), .p(dt_slice_calc)
+		.clk(clk), .en(1'b1), .a(dt_row_pitch_eff), .b(dt_tex_raw[95:80]), .p(dt_slice_calc)
 	);
 	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_slice_calc[31:0];
 

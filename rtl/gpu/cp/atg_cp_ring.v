@@ -51,6 +51,7 @@ module atg_cp_ring #(
 	output wire [31:0] v_addr,
 	output wire [15:0] v_dwords,
 	output wire [7:0] v_tag,
+	output wire [31:0] v_hdr,
 	input wire v_done,
 	/* Dedicated DMA transfer queue (RING_DMA to atg_blt_3d) */
 	output wire dma_req_valid,
@@ -1279,6 +1280,7 @@ module atg_cp_ring #(
 	reg h_bad_r, h_novf_r;
 	reg h_bad_words_r, h_bad_avail_r;
 	reg [1:0] h_class_r;
+	reg [31:0] v_hdr_r;
 
 	/*
 	 * 8-entry circular prefetch line buffer (256 bytes = 64 words for 32B lines)
@@ -3667,6 +3669,7 @@ module atg_cp_ring #(
 	assign v_addr = pa_4_ext[31:0];
 	assign v_dwords = n;
 	assign v_tag = tag;
+	assign v_hdr = v_hdr_r;
 
 	// AMB port multiplexing
 	wire demand_req = (st == R_REQ);
@@ -4670,6 +4673,7 @@ module atg_cp_ring #(
 			h_bad_avail_r <= 1'b0;
 			h_novf_r  <= 1'b0;
 			h_class_r <= 2'd0;
+			v_hdr_r <= 32'd0;
 			p_end_r     <= 22'd0;
 			cur_p1_hi_r <= 6'd0;
 `ifdef SYNTH_KINTEX7
@@ -4847,6 +4851,7 @@ module atg_cp_ring #(
 				h_bad_avail_r <= h_bad_avail;
 				h_novf_r      <= h_novf;
 				h_class_r     <= h_class;
+				v_hdr_r       <= hdr_data;
 			end
 			if (st_rdec2_f[0]) begin
 				k_eq_n_r      <= (n == 16'd0);
@@ -4931,6 +4936,7 @@ module atg_cp_ring #(
 				h_bad_avail_r <= h_bad_avail;
 				h_novf_r      <= h_novf;
 				h_class_r     <= h_class;
+				v_hdr_r       <= hdr_data;
 			end
 			if (st == R_DEC2) begin
 				k_eq_n_r <= (n == 16'd0);
@@ -4969,6 +4975,7 @@ module atg_cp_ring #(
 				h_bad_avail_r <= h_bad_avail;
 				h_novf_r      <= h_novf;
 				h_class_r     <= h_class;
+				v_hdr_r       <= hdr_data;
 			end
 			if (st_rdec2_b[0]) begin
 				k_eq_n_r <= (n == 16'd0);
@@ -5015,6 +5022,7 @@ module atg_cp_ring #(
 				h_bad_avail_r <= h_bad_avail;
 				h_novf_r      <= h_novf;
 				h_class_r     <= h_class;
+				v_hdr_r       <= hdr_data;
 			end
 			if (st_rdec2_b[0]) begin
 				k_eq_n_r <= (n == 16'd0);

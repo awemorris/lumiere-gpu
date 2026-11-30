@@ -239,6 +239,7 @@ module atg_cp #(
 	output wire [31:0] v_addr,
 	output wire [15:0] v_dwords,
 	output wire [7:0] v_tag,
+	output wire [31:0] v_hdr,
 	input wire v_done,
 	input wire fw_valid,	/* µops from atg_cpu */
 	output wire fw_ready,
@@ -1481,7 +1482,7 @@ module atg_cp #(
 	assign l2_flush = s_f_flush;
 	assign cp_halt = s_halt;
 	assign cp_open = open_out;
-	assign cp_idle = open_out && (s_cp_state == 4'd0);
+	assign cp_idle = !s_cp_halted && !s_cp_faulted && open_out && (s_cp_state == 4'd0);
 
 	/* The state register file. */
 	wire s_uop_we;
@@ -2056,7 +2057,7 @@ module atg_cp #(
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag),
-		.v_done(v_done),
+		.v_hdr(v_hdr), .v_done(v_done),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),
 		.dma_src_base(s_dma_src_base), .dma_dst_base(s_dma_dst_base),
 		.dma_src_row_stride(s_dma_src_row_stride), .dma_dst_row_stride(s_dma_dst_row_stride),
@@ -2602,7 +2603,7 @@ module atg_cp #(
 		.desc_bind_size(desc_bind_size),
 		.desc_inval(desc_inval)
 	);
-	assign u_tag = s_seq_fault_tag;
+	assign u_tag = (|s_seq_bound_sess_16) ? {4'd0, active_session} : s_seq_fault_tag;
 
 	/* The kick codes (atg_cp_seq's K_*). */
 	reg blt_kick_r, draw_kick_r, cs_kick_r, cs_mesh_r, lc_kick_r, raw_kick_r, occ_clear_r;
