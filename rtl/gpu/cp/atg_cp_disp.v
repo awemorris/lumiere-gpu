@@ -832,7 +832,7 @@ module atg_cp_disp #(
 		(ev_pend_hotplug && ev_enable_mask[1]) ||
 		(ev_pend_underflow && ev_enable_mask[2]) ||
 		(ev_pend_vsync && ev_enable_mask[0]));
-	wire st_idle_cmd_base = st_idle_ready && !st_idle_i2c_fin && !st_idle_rec && !st_idle_evchk && !st_idle_evwr;
+	wire st_idle_cmd_base = st_idle_ready && !st_idle_i2c_fin && !st_idle_rec && !st_idle_evchk && !st_idle_evwr && !blank_clr_pend;
 
 	wire pop_cq = (st_idle_cmd_base && ctrl_head_ready) ||
 		((st == ST_RST_SCAN) && !(ctrl_busy && !ctrl_i2c_started) && (cq_count != 4'd0));

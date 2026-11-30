@@ -181,7 +181,9 @@ module atg_su_sched #(
 	/* Compute workgroup size pipelined over 7 cycles (u_lxy LAT=3 + 2x8x8 LAT=2 + reg + 16b add + output reg) */
 	reg [7:0] wg_z_r1, wg_z_r2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] wg_z_r3_lo, wg_z_r3_hi;
-	wire [15:0] lanes_xy;
+	wire [8:0] wg_x_eff = (wg_x == 8'd0) ? 9'd256 : {1'b0, wg_x};
+	wire [8:0] wg_y_eff = (wg_y == 8'd0) ? 9'd256 : {1'b0, wg_y};
+	wire [17:0] lanes_xy;
 	wire [15:0] lanes_lo_w, lanes_hi_w;
 	reg  [15:0] lanes_lo_r, lanes_hi_r;
 	wire [15:0] lanes_hi_sum;
@@ -189,7 +191,7 @@ module atg_su_sched #(
 	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_r[7:0]};
 	(* dont_touch = "true" *) reg [23:0] lanes_r;
 	(* dont_touch = "true" *) reg [4:0]  lanes_r_b;
-	am_mul #(.AW(8), .BW(8), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x), .b(wg_y), .p(lanes_xy));
+	am_mul #(.AW(9), .BW(9), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x_eff), .b(wg_y_eff), .p(lanes_xy));
 	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_lo (.clk(clk), .en(1'b1), .a(lanes_xy[7:0]),  .b(wg_z_r3_lo), .p(lanes_lo_w));
 	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_hi (.clk(clk), .en(1'b1), .a(lanes_xy[15:8]), .b(wg_z_r3_hi), .p(lanes_hi_w));
 	am_add #(.W(16)) u_lanes_add (.a(lanes_hi_r), .b({8'd0, lanes_lo_r[15:8]}), .ci(1'b0), .s(lanes_hi_sum), .co(lanes_co_unused));

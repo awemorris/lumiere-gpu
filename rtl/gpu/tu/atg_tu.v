@@ -310,14 +310,31 @@ module atg_tu #(
 	wire [3:0] dt_mip_idx_p1;
 	am_add #(.W(4)) u_dt_mip_idx_add (.a(dt_mip_idx), .b(4'd1), .ci(1'b0), .s(dt_mip_idx_p1), .co());
 
-	wire [15:0] dt_ra_mask = (dt_tex_raw[212:211] == 2'd1) ? 16'd1 :
+	`include "atg_fmt_info.vh"
+
+	function dt_is_div3;
+		input [15:0] v;
+		reg [3:0] sum_pos, sum_neg;
+		reg [3:0] diff;
+		begin
+			sum_pos = {3'd0, v[0]} + {3'd0, v[2]} + {3'd0, v[4]} + {3'd0, v[6]} +
+			          {3'd0, v[8]} + {3'd0, v[10]} + {3'd0, v[12]} + {3'd0, v[14]};
+			sum_neg = {3'd0, v[1]} + {3'd0, v[3]} + {3'd0, v[5]} + {3'd0, v[7]} +
+			          {3'd0, v[9]} + {3'd0, v[11]} + {3'd0, v[13]} + {3'd0, v[15]};
+			diff = (sum_pos >= sum_neg) ? (sum_pos - sum_neg) : (sum_neg - sum_pos);
+			dt_is_div3 = (diff == 4'd0) || (diff == 4'd3) || (diff == 4'd6) || (diff == 4'd9);
+		end
+	endfunction
+
+	wire [15:0] dt_ra_mask = (dt_samples_log2 != 2'd0) ? 16'd1 :
+	                         (dt_tex_raw[212:211] == 2'd1) ? 16'd1 :
 	                         (dt_tex_raw[212:211] == 2'd2) ? 16'd3 :
 	                         (dt_tex_raw[212:211] == 2'd3) ? 16'd7 : 16'd0;
 	wire [15:0] dt_mip_w_ra_sum;
 	am_add #(.W(16)) u_dt_mip_w_ra (.a(dt_mip_w), .b(dt_ra_mask), .ci(1'b0), .s(dt_mip_w_ra_sum), .co());
 	wire [15:0] dt_mip_w_eff = dt_mip_w_ra_sum & ~dt_ra_mask;
 	wire [15:0] dt_w_p3;
-	am_add #(.W(16)) u_dt_wp3 (.a(dt_mip_w_eff), .b(16'd3), .ci(1'b0), .s(dt_w_p3), .co());
+	am_add #(.W(16)) u_dt_wp3 (.a(dt_mip_w), .b(16'd3), .ci(1'b0), .s(dt_w_p3), .co());
 	function [31:0] tu_fmt_row_bytes;
 		input [7:0] fmt;
 		input [15:0] w;
@@ -355,17 +372,16 @@ module atg_tu #(
 		end
 	endfunction
 	wire [31:0] dt_mip_row_raw = tu_fmt_row_bytes(dt_tex_raw[119:112], dt_mip_w_eff, dt_w_p3[15:2]);
+	wire [31:0] dt_mip_row_raw_ms = dt_mip_row_raw << dt_samples_log2;
 	wire [31:0] dt_mip_row_eff = (dt_mip_idx == 4'd0 && dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] :
-		dt_mip_row_raw;
+		dt_mip_row_raw_ms;
 	wire        dt_is_blk = (dt_tex_raw[119:112] >= 8'h80) && (dt_tex_raw[119:112] <= 8'h99);
 	wire [15:0] dt_h_p3;
 	am_add #(.W(16)) u_dt_hp3 (.a(dt_mip_h), .b(16'd3), .ci(1'b0), .s(dt_h_p3), .co());
 	wire [15:0] dt_h_eff = dt_is_blk ? {2'd0, dt_h_p3[15:2]} : dt_mip_h;
-	wire [15:0] dt_h_ms = (dt_samples_log2 == 2'd2) ? {dt_h_eff[13:0], 2'b0} :
-	                      (dt_samples_log2 == 2'd1) ? {dt_h_eff[14:0], 1'b0} : dt_h_eff;
 	wire [47:0] dt_slice_calc;
 	am_mul #(.AW(32), .BW(16), .LAT(0)) u_dt_slice_mul (
-		.clk(clk), .en(1'b1), .a(dt_mip_row_eff), .b(dt_h_ms), .p(dt_slice_calc)
+		.clk(clk), .en(1'b1), .a(dt_mip_row_eff), .b(dt_h_eff), .p(dt_slice_calc)
 	);
 	wire [31:0] dt_mip_plane_64;
 	am_add #(.W(32)) u_dt_mip_r64 (.a(dt_slice_calc[31:0]), .b(32'd63), .ci(1'b0), .s(dt_mip_plane_64), .co());
@@ -499,12 +515,41 @@ module atg_tu #(
 				dt_st <= DT_TEX_RSP;
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin : g_dt_tex_rsp
 				reg [255:0] raw_v;
-				reg bad_sc;
+				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v;
+				reg [67:0] fmt_inf_v;
+				reg [22:0] fmt_feat_v;
 				raw_v = rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
+				is_blk_v = (raw_v[119:112] >= 8'h80) && (raw_v[119:112] <= 8'h99);
+				fmt_inf_v = atg_fmt_info(raw_v[119:112]);
+				fmt_feat_v = atg_fmt_feat_caps(raw_v[119:112], ENABLE_ETC2 != 0, ENABLE_BC != 0, 1'b1);
+				bad_fmt = !fmt_inf_v[0] || (raw_v[208] && !fmt_feat_v[0]);
 				bad_sc = (raw_v[199:192] != 8'd1) && (raw_v[199:192] != 8'd2) && (raw_v[199:192] != 8'd4);
-				if ((raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15) ||
-				    (raw_v[207:200] > 8'd3) || (raw_v[223:214] != 10'd0) ||
-				    bad_sc || ((raw_v[199:192] != 8'd1) && ((raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208]))) begin
+				bad_ext = (raw_v[79:64] == 16'd0) || (raw_v[79:64] > 16'd16384) ||
+				          (raw_v[95:80] == 16'd0) || (raw_v[95:80] > 16'd16384) ||
+				          ((raw_v[207:200] == 8'd0) && (raw_v[95:80] != 16'd1));
+				bad_depth = 1'b0;
+				if (raw_v[207:200] == 8'd2) begin
+					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048))
+						bad_depth = 1'b1;
+				end else if (raw_v[207:200] == 8'd3) begin
+					if (ENABLE_3D_CUBE == 0)
+						bad_depth = 1'b1;
+					else if (!raw_v[213])
+						bad_depth = (raw_v[111:96] != 16'd6);
+					else
+						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) ||
+						            (raw_v[111:96] > 16'd2048) || raw_v[96] || !dt_is_div3(raw_v[111:96]);
+				end else begin
+					if (!raw_v[213])
+						bad_depth = (raw_v[111:96] != 16'd1);
+					else
+						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048);
+				end
+				if ((raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd13) ||
+				    (raw_v[207:200] > 8'd3) || (raw_v[223:214] != 10'd0) || raw_v[209] ||
+				    bad_fmt || bad_ext || bad_depth || bad_sc ||
+				    ((raw_v[199:192] != 8'd1) &&
+				     ((ENABLE_MSAA == 0) || (raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208] || is_blk_v))) begin
 					dt_fault <= 1'b1;
 					dt_st <= DT_IDLE;
 				end else begin
@@ -523,7 +568,7 @@ module atg_tu #(
 			end
 			DT_MIP_SUM: begin
 				if ((dt_mip_idx == 4'd0) && (dt_tex_raw[159:128] != 32'd0) &&
-				    (dt_tex_raw[159:128] != (dt_mip_row_raw << dt_samples_log2))) begin
+				    (dt_tex_raw[159:128] != dt_mip_row_raw_ms)) begin
 					dt_fault <= 1'b1;
 					dt_tex_valid <= 1'b0;
 					dt_st <= DT_IDLE;

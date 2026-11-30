@@ -60,6 +60,7 @@ struct prot_session {
  */
 struct prot_grant {
 	uint32_t slot;
+	uint32_t access;
 	uint32_t first;
 	uint32_t end;
 };
@@ -111,6 +112,52 @@ static int prot_range_of(uint32_t address, uint32_t bytes, uint32_t *first, uint
 /*
  * Reads what session protection the GPU has (at start-up and after RESET).
  */
+static uint64_t
+prot_tbase64(void)
+{
+	return ((uint64_t)hw_read(HW_PROT_TBASE_HI) << 32) |
+	       (uint64_t)hw_read(HW_PROT_TBASE);
+}
+
+static void
+prot_cam_revoke_range(
+	uint32_t slot,
+	uint32_t r_first,
+	uint32_t r_end,
+	int any_slot)
+{
+	uint32_t gi;
+
+	for (gi = 0u; gi < prot_grants; gi++) {
+		uint32_t g_first = prot_cam[gi].first;
+		uint32_t g_end = prot_cam[gi].end;
+		uint32_t g_slot = prot_cam[gi].slot;
+		uint32_t g_acc = prot_cam[gi].access;
+		if (g_slot == 0u)
+			continue;
+		if (!any_slot && g_slot != slot)
+			continue;
+		if (g_end <= r_first || g_first >= r_end)
+			continue;
+		if (g_first >= r_first && g_end <= r_end) {
+			prot_cam_write(gi, 0u, 0u, 0u, 0u);
+		} else if (g_first < r_first && g_end > r_end) {
+			uint32_t free_gi;
+			prot_cam_write(gi, g_slot, g_acc, g_first, r_first);
+			for (free_gi = 0u; free_gi < prot_grants; free_gi++) {
+				if (prot_cam[free_gi].slot == 0u) {
+					prot_cam_write(free_gi, g_slot, g_acc, r_end, g_end);
+					break;
+				}
+			}
+		} else if (g_first < r_first) {
+			prot_cam_write(gi, g_slot, g_acc, g_first, r_first);
+		} else {
+			prot_cam_write(gi, g_slot, g_acc, r_end, g_end);
+		}
+	}
+}
+
 void
 fw_prot_init(void)
 {
@@ -222,7 +269,7 @@ fw_prot_open(
 		return -1;
 
 	/* The table must be lent first. */
-	if (hw_read(HW_PROT_TBASE) == 0)
+	if (prot_tbase64() == 0ull)
 		return -2;
 
 	/* The slots after the last one taken first (round robin); each slot's entry is its own. */
@@ -360,7 +407,7 @@ fw_prot_public(
 	int error;
 
 	/* Nothing to mark without the table (a GPU without the capability reads 0). */
-	if (hw_read(HW_PROT_TBASE) == 0)
+	if (prot_tbase64() == 0ull)
 		return 0;
 
 	/* Whole granules (the caller keeps the range aligned). */
@@ -506,19 +553,19 @@ fw_prot_close(
 	/* Its grants, and any other session's grants whose owner granules were just freed. */
 	g0 = hw_read(HW_PROT_G0);
 	{
-		uint32_t tbase = hw_read(HW_PROT_TBASE);
+		uint64_t tbase = prot_tbase64();
 		for (index = 0; index < prot_grants; index++) {
 			if (prot_cam[index].slot == 0u)
 				continue;
 			if (prot_cam[index].slot == session->slot) {
 				prot_cam_write(index, 0, 0, 0, 0);
-			} else if (tbase != 0u && prot_cam[index].first >= g0) {
+			} else if (tbase != 0ull && prot_cam[index].first >= g0) {
 				uint32_t g;
 				for (g = prot_cam[index].first; g < prot_cam[index].end; g++) {
 					uint32_t off = g - g0;
-					uint32_t line = (tbase + off) & ~(FW_LINE_BYTES - 1u);
-					if (fw_dma_read(line, prot_line, 1) == 0) {
-						uint8_t entry = prot_line[(tbase + off) - line];
+					uint64_t line = (tbase + off) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+					if (fw_dma_read64(line, prot_line, 1) == 0) {
+						uint8_t entry = prot_line[(uint32_t)((tbase + off) - line)];
 						if ((entry & PROT_OWNER) == 0u) {
 							prot_cam_write(index, 0, 0, 0, 0);
 							break;
@@ -615,12 +662,12 @@ prot_table_write(
 	uint32_t slot,
 	uint32_t value)
 {
-	uint32_t tbase;
+	uint64_t tbase;
 	uint32_t g0;
 	uint32_t g1;
 	uint32_t index;
 	uint32_t end;
-	uint32_t line;
+	uint64_t line;
 	uint32_t byte;
 	uint32_t mode;
 	uint32_t old;
@@ -629,10 +676,10 @@ prot_table_write(
 	int error;
 
 	/* The table's place and the granules it covers. */
-	tbase = hw_read(HW_PROT_TBASE);
+	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
-	if (tbase == 0 || first < g0 || first + count > g1 || first + count < first)
+	if (tbase == 0ull || first < g0 || first + count > g1 || first + count < first)
 		return -1;
 
 	/* Each line: read, change, write back with tbl (the only writes the table takes). */
@@ -640,12 +687,12 @@ prot_table_write(
 	index = first - g0;
 	end = index + count;
 	while (index < end && error == 0) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		error = fw_dma_read(line, prot_line, 1);
+		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+		error = fw_dma_read64(line, prot_line, 1);
 		if (error != 0)
 			break;
 		changed = 0;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
 			old = prot_line[byte];
 			if (value == PROT_CHECK) {
@@ -669,7 +716,7 @@ prot_table_write(
 		}
 		if (changed) {
 			mode = fw_dma_mode(FW_DMA_TBL);
-			error = fw_dma_write(line, prot_line, 1);
+			error = fw_dma_write64(line, prot_line, 1);
 			(void)fw_dma_mode(mode);
 		}
 	}
@@ -728,6 +775,7 @@ prot_cam_write(
 
 	/* The copy the firmware finds entries by. */
 	prot_cam[index].slot = slot;
+	prot_cam[index].access = access;
 	prot_cam[index].first = first;
 	prot_cam[index].end = end;
 
@@ -759,14 +807,14 @@ prot_vm_range(
 	uint32_t *first,
 	uint32_t *count)
 {
-	uint32_t tbase;
+	uint64_t tbase;
 	uint32_t g0;
 	uint32_t g1;
 	uint32_t f;
 	uint32_t c;
 
-	tbase = hw_read(HW_PROT_TBASE);
-	if (tbase == 0)
+	tbase = prot_tbase64();
+	if (tbase == 0ull)
 		return -1;
 	if (check_eq && gpu_va != phys_addr)
 		return -1;
@@ -801,11 +849,11 @@ fw_prot_vm_map(
 	struct prot_session *session;
 	uint32_t first;
 	uint32_t count;
-	uint32_t tbase;
+	uint64_t tbase;
 	uint32_t g0;
 	uint32_t index;
 	uint32_t end;
-	uint32_t line;
+	uint64_t line;
 	uint32_t byte;
 	uint32_t mode;
 	uint32_t old;
@@ -840,7 +888,7 @@ fw_prot_vm_map(
 		slot = session->slot;
 	}
 
-	tbase = hw_read(HW_PROT_TBASE);
+	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 
 	/* Pass 1: inspect range for collisions or shared READ-only grant needs. */
@@ -848,10 +896,10 @@ fw_prot_vm_map(
 	index = first - g0;
 	end = index + count;
 	while (index < end) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		if (fw_dma_read(line, prot_line, 1) != 0)
+		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+		if (fw_dma_read64(line, prot_line, 1) != 0)
 			return FW_VK_ERROR_DEVICE_LOST;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
 			old = prot_line[byte];
 			if (session_id == GHCI_SESSION_ALL) {
@@ -889,12 +937,12 @@ fw_prot_vm_map(
 	error = 0;
 	index = first - g0;
 	while (index < end && error == 0) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		error = fw_dma_read(line, prot_line, 1);
+		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+		error = fw_dma_read64(line, prot_line, 1);
 		if (error != 0)
 			break;
 		changed = 0;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
 			old = prot_line[byte];
 			if (session_id == GHCI_SESSION_ALL) {
@@ -916,7 +964,7 @@ fw_prot_vm_map(
 		}
 		if (changed) {
 			mode = fw_dma_mode(FW_DMA_TBL);
-			error = fw_dma_write(line, prot_line, 1);
+			error = fw_dma_write64(line, prot_line, 1);
 			(void)fw_dma_mode(mode);
 		}
 	}
@@ -943,11 +991,11 @@ fw_prot_vm_unmap(
 	struct prot_session *session;
 	uint32_t first;
 	uint32_t count;
-	uint32_t tbase;
+	uint64_t tbase;
 	uint32_t g0;
 	uint32_t index;
 	uint32_t end;
-	uint32_t line;
+	uint64_t line;
 	uint32_t byte;
 	uint32_t mode;
 	uint32_t old;
@@ -976,19 +1024,19 @@ fw_prot_vm_unmap(
 	if (fw_prot_drain() != 0)
 		return FW_VK_ERROR_DEVICE_LOST;
 
-	tbase = hw_read(HW_PROT_TBASE);
+	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	error = 0;
 	{
 		index = first - g0;
 		end = index + count;
 		while (index < end && error == 0) {
-			line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-			error = fw_dma_read(line, prot_line, 1);
+			line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+			error = fw_dma_read64(line, prot_line, 1);
 			if (error != 0)
 				break;
 			changed = 0;
-			for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 				index++;
 				old = prot_line[byte];
 				if (session_id == GHCI_SESSION_ALL) {
@@ -998,12 +1046,7 @@ fw_prot_vm_unmap(
 					}
 				} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == session->slot) {
 					uint32_t g = g0 + index - 1u;
-					uint32_t gi;
-					for (gi = 0u; gi < prot_grants; gi++) {
-						if (prot_cam[gi].slot != 0u &&
-						    prot_cam[gi].first <= g && prot_cam[gi].end > g)
-							prot_cam_write(gi, 0u, 0u, 0u, 0u);
-					}
+					prot_cam_revoke_range(0u, g, g + 1u, 1);
 					prot_line[byte] = 0u;
 					changed = 1;
 					if (session->granules > 0u)
@@ -1012,17 +1055,12 @@ fw_prot_vm_unmap(
 			}
 			if (changed) {
 				mode = fw_dma_mode(FW_DMA_TBL);
-				error = fw_dma_write(line, prot_line, 1);
+				error = fw_dma_write64(line, prot_line, 1);
 				(void)fw_dma_mode(mode);
 			}
 		}
-		for (index = 0u; index < prot_grants; index++) {
-			if (prot_cam[index].slot != 0u &&
-			    prot_cam[index].end > first &&
-			    prot_cam[index].first < first + count &&
-			    (session != NULL && prot_cam[index].slot == session->slot))
-				prot_cam_write(index, 0u, 0u, 0u, 0u);
-		}
+		if (session != NULL)
+			prot_cam_revoke_range(session->slot, first, first + count, 0);
 	}
 	prot_invalidate(first, count);
 	if (error != 0) {
@@ -1039,7 +1077,8 @@ fw_prot_check_read(
 	uint32_t addr,
 	uint32_t bytes)
 {
-	uint32_t slot, tbase, g0, g1, first, last, index, end, line, byte, old;
+	uint64_t tbase, line;
+	uint32_t slot, g0, g1, first, last, index, end, byte, old;
 
 	if (bytes == 0u)
 		return 0;
@@ -1048,20 +1087,20 @@ fw_prot_check_read(
 	slot = fw_prot_slot(session_id);
 	if (slot == 0u || (addr + bytes - 1u) < addr)
 		return -1;
-	tbase = hw_read(HW_PROT_TBASE);
+	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
 	first = addr >> PROT_GRANULE_SHIFT;
 	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0u || first < g0 || last >= g1)
+	if (tbase == 0ull || first < g0 || last >= g1)
 		return -1;
 	index = first - g0;
 	end = (last - g0) + 1u;
 	while (index < end) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		if (fw_dma_read(line, prot_line, 1) != 0)
+		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+		if (fw_dma_read64(line, prot_line, 1) != 0)
 			return -1;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			uint32_t gran = g0 + index;
 			index++;
 			old = prot_line[byte];
@@ -1090,7 +1129,8 @@ fw_prot_check_write(
 	uint32_t addr,
 	uint32_t bytes)
 {
-	uint32_t slot, tbase, g0, g1, first, last, index, end, line, byte, old;
+	uint64_t tbase, line;
+	uint32_t slot, g0, g1, first, last, index, end, byte, old;
 
 	if (bytes == 0u)
 		return 0;
@@ -1099,20 +1139,20 @@ fw_prot_check_write(
 	slot = fw_prot_slot(session_id);
 	if (slot == 0u || (addr + bytes - 1u) < addr)
 		return -102;
-	tbase = hw_read(HW_PROT_TBASE);
+	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
 	first = addr >> PROT_GRANULE_SHIFT;
 	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0u || first < g0 || last >= g1)
+	if (tbase == 0ull || first < g0 || last >= g1)
 		return -102;
 	index = first - g0;
 	end = (last - g0) + 1u;
 	while (index < end) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		if (fw_dma_read(line, prot_line, 1) != 0)
+		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+		if (fw_dma_read64(line, prot_line, 1) != 0)
 			return -102;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
 			old = prot_line[byte];
 			if ((old & PROT_PUBLIC) != 0u || (old & PROT_OWNER) != slot ||

@@ -68,6 +68,7 @@ module atg_cp #(
 	parameter MS4 = 0,	/* 4x multisampling in the RX, ROP, TU, SU and BLT (CAPS[29]) */
 	parameter CORE1 = 0,	/* Vulkan 1.0 core rendering (CAPS[30], CAPS[9]) */
 	parameter HAS_ETC = 0,	/* the TU's ETC2/EAC decoder (FMT reports those formats) */
+	parameter HAS_BC = 0,	/* the TU's BC1..BC7 decoder (FMT reports those formats) */
 	parameter [3:0] MRT_COUNT = 4'd1,	/* colour attachments */
 	parameter [15:0] RESIDENT_WARPS = 16'd0,	/* RESIDENT_WARPS: NSU x NWARPS (0: no shader unit) */
 	parameter [7:0] NREGS = 8'd0,	/* RESIDENT_WARPS[23:16]: general registers per lane (0: no SU) */
@@ -1159,6 +1160,7 @@ module atg_cp #(
 			6'h1B: sb_rdata <= LOCAL_BYTES;
 			6'h1C: sb_rdata <= HOST_LIMIT;
 			6'h1D: sb_rdata <= cli_fault_sess;
+			6'h26: sb_rdata <= {8'd0, NREGS, RESIDENT_WARPS};
 			6'h34: sb_rdata <= {23'd0, caps_index};
 			6'h35: sb_rdata <= caps_data;
 			6'h36: sb_rdata <= s_boot_caps;
@@ -1217,6 +1219,7 @@ module atg_cp #(
 		.HAS_FMT_RGB565(HAS_FMT_RGB565),
 		.HAS_MESH(HAS_MESH),
 		.HAS_ETC(HAS_ETC),
+		.HAS_BC(HAS_BC),
 		.MS4(MS4),
 		.HAS_PROT(HAS_PROT),
 		.PROT_SLOTS(PROT_SLOTS),
@@ -1297,6 +1300,7 @@ module atg_cp #(
 		.HAS_ROP_PACK(HAS_ROP_PACK),
 		.HAS_MESH(HAS_MESH),
 		.HAS_ETC(HAS_ETC),
+		.HAS_BC(HAS_BC),
 		.MS4(MS4),
 		.HAS_PROT(HAS_PROT),
 		.PROT_SLOTS(PROT_SLOTS),
@@ -1463,6 +1467,13 @@ module atg_cp #(
 	reg [4:0] sess_slot_hit, sess_slot_free;
 	reg sess_cam_found, sess_cam_full;
 	integer sc_i;
+	wire [30:1] sess_cam_match;
+	genvar sc_g;
+	generate
+		for (sc_g = 1; sc_g <= 30; sc_g = sc_g + 1) begin : g_sc_match
+			assign sess_cam_match[sc_g] = sess_cam_v[sc_g] && (sess_cam_id[sc_g] == eff_bound_sess_16);
+		end
+	endgenerate
 	always @(*) begin
 		sess_cam_found = 1'b0;
 		sess_cam_full = 1'b1;
@@ -1473,7 +1484,7 @@ module atg_cp #(
 				sess_slot_free = sc_i[4:0];
 				sess_cam_full = 1'b0;
 			end
-			if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == eff_bound_sess_16)) begin
+			if (sess_cam_match[sc_i]) begin
 				sess_cam_found = 1'b1;
 				sess_slot_hit = sc_i[4:0];
 			end
@@ -1532,7 +1543,7 @@ module atg_cp #(
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
-	wire [7:0] seq_fault_slot_tag = ((|s_seq_fault_tag) && (s_seq_fault_kind != 4'd3)) ?
+	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
 		((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
 
 	atg_cp_ctl #(

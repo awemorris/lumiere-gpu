@@ -1607,6 +1607,9 @@ module atg_su #(
 
 	wire mesh_busy_unused;
 	wire pt_q_busy;
+	wire exp_fault;
+	wire [WARP_W-1:0] exp_fault_warp;
+	wire [15:0] exp_fault_pc;
 
 	generate
 		if (HAS_GFX != 0) begin : g_gfx
@@ -1638,7 +1641,8 @@ module atg_su #(
 				.wc_end(exp_wc_end), .wc_warp(wc_warp),
 				.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri), .mesh_last(mesh_last),
 				.mesh_id(mesh_id), .mesh_busy(mesh_busy_unused),
-				.mesh_lds_rd_en(mesh_lds_rd_en), .mesh_lds_rd_addr(mesh_lds_rd_addr), .mesh_lds_rd_data(mesh_lds_rd_data)
+				.mesh_lds_rd_en(mesh_lds_rd_en), .mesh_lds_rd_addr(mesh_lds_rd_addr), .mesh_lds_rd_data(mesh_lds_rd_data),
+				.exp_fault(exp_fault), .exp_fault_warp(exp_fault_warp), .exp_fault_pc(exp_fault_pc)
 			);
 
 			if (SHARED_PT == 0) begin : g_local_pt
@@ -1774,6 +1778,9 @@ module atg_su #(
 					pt_tv_bo_unused, pt_q_cnt};
 			end
 		end else begin : g_no_gfx
+			assign exp_fault = 1'b0;
+			assign exp_fault_warp = {WARP_W{1'b0}};
+			assign exp_fault_pc = 16'd0;
 			reg xr_c_v;
 			reg [WARP_W-1:0] xr_c_w;
 			always @(posedge clk or posedge rst_p) begin
@@ -1922,11 +1929,11 @@ module atg_su #(
 	assign fsm = {scrub_busy, cbank_busy, sb_busy, sched_busy};
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
-	assign fault = sb_fault || lsu_fault || lds_fault;
-	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : lsu_fault_kind;
-	assign fault_addr = sb_fault ? {16'd0, sb_fault_pc} : lds_fault ? {16'd0, x_pc} : lsu_fault_addr[31:0];
-	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : lsu_fault_warp]};
-	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : lsu_fault_wr;
+	assign fault = sb_fault || lsu_fault || lds_fault || exp_fault;
+	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
+	assign fault_addr = sb_fault ? {16'd0, sb_fault_pc} : lds_fault ? {16'd0, x_pc} : exp_fault ? {16'd0, exp_fault_pc} : lsu_fault_addr[31:0];
+	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
+	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
 
 	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, lsu_fault_addr[63:32]};	/* T$: the TU's */
 endmodule

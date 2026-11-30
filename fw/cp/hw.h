@@ -51,6 +51,7 @@
 #define HW_FW_STATUS 0x20u	/* W: [15:8] state, [16] PARK; R: CPFW_STATUS */
 #define HW_MBOX0 0x21u	/* RW: CPFW_MBOX0..3 at 0x21-0x24 */
 #define HW_FW_VERSION 0x25u	/* RW: CPFW_VERSION */
+#define HW_SU_CAPS 0x26u	/* R: [23:16] NREGS, [15:0] RESIDENT_WARPS */
 #define HW_PROT_SLOT 0x28u	/* W: [7:0] hw_tag, [13:8] slot (0: unmapped), [31:16] logical session_id */
 #define HW_PROT_INV_G 0x29u	/* W: the first granule of an invalidation */
 #define HW_PROT_GIDX 0x2Au	/* W: the CAM entry GCTL writes */
@@ -63,6 +64,7 @@
 #define HW_PROT_G1 0x31u	/* R: its end granule */
 #define HW_UOP_SELF 0x32u	/* W: [0] the next µop packet is the firmware's own wait */
 #define HW_PROT_INV_N 0x33u	/* W: granules of the invalidation (0: all); starts it */
+#define HW_PROT_TBASE_HI 0x34u	/* R: PROT_TABLE_HI */
 
 /* MMU registers (0x36-0x3F). */
 #define HW_BOOT_CAPS 0x36u	/* R: BOOT_CAPS */

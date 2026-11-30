@@ -106,6 +106,7 @@ module atg_cp_caps #(
 	parameter HAS_FMT_RGB565 = 1,
 	parameter HAS_MESH = 0,
 	parameter HAS_ETC = 0,
+	parameter HAS_BC = 0,
 	parameter MS4 = 0,
 	parameter HAS_PROT = 0,
 	parameter [7:0] PROT_SLOTS = 8'd31,
@@ -247,7 +248,7 @@ module atg_cp_caps #(
 		(HAS_FMT_SRGB != 0) ? 1'b1 : 1'b0,         /* [9] SRGB */
 		1'b0,                                      /* [8] ASTC */
 		(HAS_ETC != 0) ? 1'b1 : 1'b0,              /* [7] ETC2 */
-		7'd0                                       /* [6:0] BC */
+		(HAS_BC != 0) ? 7'h7F : 7'd0               /* [6:0] BC */
 	};
 
 	/* Memory cache config */
@@ -330,7 +331,7 @@ module atg_cp_caps #(
 			if (fv >= 8'd160) begin
 				calc_fmt_word = 32'd0;
 			end else begin
-				f_feat = atg_fmt_feat_caps(fv, HAS_ETC != 0, 1'b0, HAS_BLT != 0);
+				f_feat = atg_fmt_feat_caps(fv, HAS_ETC != 0, HAS_BC != 0, HAS_BLT != 0);
 				f_info = atg_fmt_info(fv);
 				if ((HAS_FMT_SRGB == 0) && (f_info[11:9] == ATG_FMT_SRGB)) begin
 					calc_fmt_word = 32'd0;

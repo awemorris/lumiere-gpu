@@ -1103,13 +1103,13 @@ typedef struct GhciBufferDescriptor {
 /*
  * In-Memory Render Pass Descriptor (GhciRenderPassDesc) - 192 Bytes (64-byte aligned)
  * Pointed to by CMD_BEGIN_RENDER_PASS via render_pass_desc_va.
- * Attachments are strictly linear row layout (64-byte aligned row_pitch_bytes).
+ * Attachments are strictly linear row layout (row_pitch_bytes = normative §8.5.2 row bytes).
  * image_va points directly to the subresource slice base. mip_level and base_array_layer
  * must be 0 (reserved). layers must be 1.
  */
 typedef struct GhciColorAttachmentDesc {
 	uint64_t image_va;              /* 0x00: Color attachment GPU virtual address of subresource slice (64-bit GPU VA) */
-	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (64-byte aligned, linear layout) */
+	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (normative §8.5.2 row bytes, linear layout) */
 	uint8_t  format;                /* 0x0C: GhciFormat ID (e.g. GHCI_FMT_R8G8B8A8_UNORM = 0x20) */
 	uint8_t  ops;                   /* 0x0D: [1:0] LoadOp (0: Load, 1: Clear, 2: DontCare), [3:2] StoreOp (0: Store, 1: DontCare) */
 	uint8_t  mip_level;             /* 0x0E: Reserved (must be 0) */
@@ -1118,7 +1118,7 @@ typedef struct GhciColorAttachmentDesc {
 
 typedef struct GhciDepthStencilAttachmentDesc {
 	uint64_t depth_stencil_va;      /* 0x00: Depth/stencil GPU virtual address of subresource slice */
-	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (64-byte aligned, linear layout) */
+	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (normative §8.5.2 row bytes, linear layout) */
 	uint8_t  format;                /* 0x0C: Depth/stencil GhciFormat (D16=0x70, X8D24=0x71, D32F=0x72, S8=0x73, D24S8=0x74, D32FS8=0x75) */
 	uint8_t  ops;                   /* 0x0D: [1:0] DepthLoad, [3:2] DepthStore, [5:4] StencilLoad, [7:6] StencilStore */
 	uint8_t  mip_level;             /* 0x0E: Reserved (must be 0) */
@@ -1127,7 +1127,7 @@ typedef struct GhciDepthStencilAttachmentDesc {
 
 typedef struct GhciResolveAttachmentDesc {
 	uint64_t resolve_va;            /* 0x00: Multisample resolve target GPU virtual address of subresource slice */
-	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (64-byte aligned, linear layout) */
+	uint32_t row_pitch_bytes;       /* 0x08: Row pitch in bytes (normative §8.5.2 row bytes, linear layout) */
 	uint8_t  format;                /* 0x0C: Resolve destination GhciFormat */
 	uint8_t  mode;                  /* 0x0D: [1:0] ResolveMode (0: Average, 1: Min, 2: Max, 3: Sample Zero) */
 	uint8_t  mip_level;             /* 0x0E: Reserved (must be 0) */

@@ -292,10 +292,11 @@ mmu_is_global_tbl(
 }
 
 static int
-mmu_check_collision_tbl(
+mmu_check_collision_tbl_ex(
 	uint64_t root,
 	uint64_t gpu_va,
-	uint64_t size_bytes)
+	uint64_t size_bytes,
+	int skip_global)
 {
 	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
 	uint64_t cur_va = gpu_va;
@@ -316,6 +317,10 @@ mmu_check_collision_tbl(
 				break;
 			}
 			cur_tbl = entry & ~0xFFFull;
+			if (skip_global && mmu_is_global_tbl(cur_tbl, cur_va, lvl + 1u)) {
+				cur_tbl = 0ull;
+				break;
+			}
 		}
 		if (cur_tbl != 0ull) {
 			idx = mmu_level_index(cur_va, mmu_levels - 1u);
@@ -325,6 +330,15 @@ mmu_check_collision_tbl(
 		cur_va += 4096ull;
 	}
 	return FW_VK_SUCCESS;
+}
+
+static int
+mmu_check_collision_tbl(
+	uint64_t root,
+	uint64_t gpu_va,
+	uint64_t size_bytes)
+{
+	return mmu_check_collision_tbl_ex(root, gpu_va, size_bytes, 0);
 }
 
 static int
@@ -436,7 +450,8 @@ mmu_map_tbl(
 		}
 	}
 
-	if (mmu_check_collision_tbl(*root_ptr, gpu_va, size_bytes) != FW_VK_SUCCESS)
+	if (mmu_check_collision_tbl_ex(*root_ptr, gpu_va, size_bytes,
+	                               (is_private && session_id == GHCI_SESSION_ALL) ? 1 : 0) != FW_VK_SUCCESS)
 		return GHCI_VM_MAP_COLLISION;
 
 	cur_va = gpu_va;
@@ -836,7 +851,8 @@ fw_mmu_session_open_pt(
 	if (mmu_find_slot(session_id) >= 0)
 		return -1;
 	if (init_pt_pa != 0ull) {
-		if (init_pt_pa == mmu_global_root || fw_heap_contains((uint32_t)init_pt_pa))
+		if (init_pt_pa == mmu_global_root ||
+		    ((init_pt_pa >> 32) == 0ull && fw_heap_contains((uint32_t)init_pt_pa)))
 			return -1;
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
 			if (mmu_slots[i].active && mmu_slots[i].root_pt == init_pt_pa)

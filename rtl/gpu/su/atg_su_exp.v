@@ -122,7 +122,10 @@ module atg_su_exp #(
 	/* LDS Port B Read Interface */
 	output wire mesh_lds_rd_en,
 	output wire [LDS_AW-1:0] mesh_lds_rd_addr,
-	input wire [31:0] mesh_lds_rd_data
+	input wire [31:0] mesh_lds_rd_data,
+	output reg exp_fault,
+	output reg [WARP_W-1:0] exp_fault_warp,
+	output reg [15:0] exp_fault_pc
 );
 `include "atg_su_uop.vh"
 
@@ -255,7 +258,22 @@ module atg_su_exp #(
 			r_ex_dep  <= 1'b0;
 			r_ex_sm   <= 1'b0;
 			r_ex_mesh <= 1'b0;
-		end else begin
+			exp_fault <= 1'b0;
+			exp_fault_warp <= {WARP_W{1'b0}};
+			exp_fault_pc <= 16'd0;
+		end else begin : g_exp_pipe
+			reg ex_vert_ok;
+			reg ex_frag_ok;
+			ex_vert_ok = (x_info[17:16] == 2'd0) &&
+				((imm_in < 32'd4) || (imm_in >= 32'h10 && imm_in < 32'h50) ||
+				 ((HAS_MESH != 0) && (imm_in == 32'h200)));
+			ex_frag_ok = (x_info[17:16] == 2'd1) &&
+				(((imm_in[31:7] == 25'd2) && (imm_in[3:2] == 2'd0) && ((MRT_COUNT >= 8) || (tk_in <= RT_MAX))) ||
+				 ((DUAL_SOURCE != 0) && (imm_in[31:4] == 28'h010) && (imm_in[3:2] == 2'b10)) ||
+				 (imm_in == 32'h104) || (imm_in == 32'h105));
+			exp_fault <= ex_exp_in && !ex_vert_ok && !ex_frag_ok;
+			exp_fault_warp <= x_warp;
+			exp_fault_pc <= x_pc;
 			r_x_valid <= x_valid;
 			r_x_warp  <= x_warp;
 			r_x_grp   <= x_grp;

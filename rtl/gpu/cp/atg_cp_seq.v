@@ -2182,6 +2182,7 @@ module atg_cp_seq #(
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
+		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
 		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
 	wire [3:0] dec2_nx = dec2_wait_r ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
@@ -2317,6 +2318,7 @@ module atg_cp_seq #(
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
+		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
 		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
 	wire [3:0] dec2_nx = dec2_wait_r ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
@@ -2404,7 +2406,7 @@ module atg_cp_seq #(
 	reg st_is_fwait_r, st_is_vsync_r, st_is_qcwait_r;
 	reg st_is_dead_r, st_is_flush_r, st_is_qcr0_r, st_is_qcr1_r, st_is_qcreq_r;
 `ifdef SYNTH_ASIC
-	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && bad_inv_op_comb;
+	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
 	wire pay_fault_c = !nop_rep[0] && (bad_idx_comb || bad_inv_op_comb);
 	wire [3:0] pay_stall_nx = (pay_fault_c && !seq_cli_fault_pay) ? Q_DEAD : Q_PAY;
 	wire [3:0] pay_done_tgt = nop_rep[0] ? Q_IDLE : (is_barrier_r ? Q_BARRIER : Q_EXEC);
@@ -2423,7 +2425,7 @@ module atg_cp_seq #(
 	wire exec_idle_alt = !seq_abort_b[3] && (nop_rep[1] || (is_qcaps_rep_r[0] && !qc_alerr_rep_r[0] && qc_zero_rep_r[0]) || (is_disp_ghci_rep[0] && !disp_bad_w && disp_enq_ready));
 	wire exec_idle_pre = st_is_exec_r && !exec_spec_c && ego_ok && exec_done_is_idle_r;
 `else
-	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && bad_inv_op_comb;
+	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
 	wire pay_fault_c = !nop_r && (bad_idx_comb || bad_inv_op_comb);
 	wire [3:0] pay_stall_nx = (pay_fault_c && !seq_cli_fault_pay) ? Q_DEAD : Q_PAY;
 	wire [3:0] pay_done_tgt = nop_r ? Q_IDLE : (is_barrier_r ? Q_BARRIER : Q_EXEC);
@@ -2460,6 +2462,7 @@ module atg_cp_seq #(
 	wire dec2_wait_nx_w = dec2_wait_r;
 `endif
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
+		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
 		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
 	wire [3:0] dec2_nx = dec2_wait_nx_w ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
@@ -2993,7 +2996,7 @@ module atg_cp_seq #(
 				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor_a && (hdr_r[31:16] != 16'd0) &&
 					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
-					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == 8'h32);
 				mmu_off_bad_r <= (GHCI_ONLY != 0) && (HAS_HW_WALKER != 0) && !mmu_en_r && !h_vendor_a &&
 					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER);
@@ -3134,7 +3137,7 @@ module atg_cp_seq #(
 				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor && (hdr_r[31:16] != 16'd0) &&
 					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
-					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == 8'h32);
 				mmu_off_bad_r <= (GHCI_ONLY != 0) && (HAS_HW_WALKER != 0) && !mmu_en_r && !h_vendor &&
 					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER);

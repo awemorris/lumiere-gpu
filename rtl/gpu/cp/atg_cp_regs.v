@@ -59,6 +59,7 @@ module atg_cp_regs #(
 	parameter HAS_ROP_PACK = 0,
 	parameter HAS_MESH = 0,
 	parameter HAS_ETC = 0,
+	parameter HAS_BC = 0,
 	parameter MS4 = 0,
 	parameter HAS_PROT = 0,
 	parameter HAS_INDIRECT_DRAW = 0,

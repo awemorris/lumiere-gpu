@@ -141,6 +141,7 @@ module atg_cp_prot #(
 	localparam [5:0] W_G0 = 6'h30;
 	localparam [5:0] W_G1 = 6'h31;
 	localparam [5:0] W_INV_N = 6'h33;
+	localparam [5:0] W_TBASE_HI = 6'h34;
 
 	/* ------------------------------------------- SLOT_MAP, SLOT_TAG */
 
@@ -1145,6 +1146,7 @@ module atg_cp_prot #(
 		W_INFO: sb_rdata = {GRANTS, 2'd0, SLOTS[5:0], 4'd0, inv_pending, drain_ok, tbase != 0,
 			1'b1};
 		W_TBASE: sb_rdata = tbase_ext[31:0];
+		W_TBASE_HI: sb_rdata = tbase_ext[63:32];
 		W_G0: sb_rdata = g0_ext[31:0];
 		W_G1: sb_rdata = g1_ext[31:0];
 		default: ;
@@ -1155,7 +1157,7 @@ module atg_cp_prot #(
 		ns_inc_co, ns_dec_co, sw_co, lim_co, span_bo, tg_co, g_span_r[GW], sw_tag_hi_rep[7:6],
 		w_old_raw2, w_old_raw3, w_old_raw4, w_old_raw5, ADDR_MASK[11:0], tbase_full_w[63:ADDR_W],
 		sw_slot_nz_b[15:2], ac_co1, ac_co2, ac_co3, ac_co4,
-		sb_wdata64[63:32], tbase_ext[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
+		sb_wdata64[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
 endmodule
 
 `default_nettype wire

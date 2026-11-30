@@ -1018,6 +1018,7 @@ module atg_top #(
 		.MS4(MS4),
 		.CORE1(CORE1),
 		.HAS_ETC(HAS_ETC && (HAS_TU != 0)),
+		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0)),
 		.HAS_PROT(PROT),
 		.PROT_SLOTS(PROT_SLOTS[7:0]),
 		.PROT_GRANTS(PROT_GRANTS[15:0]),

@@ -1028,6 +1028,8 @@ module atg_cp_ctl #(
 	reg fault_info_nz_r;
 	wire fault_info_uncleared = fault_info_nz_r;
 `endif
+	reg axi_stuck_set_r;
+	wire axi_stuck_fault_w = axi_stuck_set_r && !axi_stuck;
 	wire take_fault = any && (can_fault_r[0] || is_locked_fault);
 	wire take_fault_st = any && can_fault_r[1];
 	wire [7:0] win_tag = n_info[15:8];
@@ -1046,7 +1048,7 @@ module atg_cp_ctl #(
 	wire suppress_mmio_fault = fault_log_en && is_session_fault;
 	wire take_fault_info = any && (can_fault_r[2] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
 	wire take_fault_addr = any && (can_fault_r[3] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
-	assign ev_fault = (take_fault && !suppress_mmio_fault) || fault_log_irq_pulse;
+	assign ev_fault = (take_fault && !suppress_mmio_fault) || fault_log_irq_pulse || axi_stuck_fault_w;
 	assign ev_wdt = f_wdt_only_r && take_fault;
 	assign ev_halted = st == S_HALTING && ctrl_halt && halt_ok && !(take_fault && !is_nonfatal_fault) &&
 		!wr_reset;
@@ -1350,16 +1352,16 @@ module atg_cp_ctl #(
 			else if (tf_buf[12]) fault_addr[31:24] <= n_addr[31:24];
 
 			if (fault_rst_b[9] || wr_fi_clr_all) fault_addr_hi[7:0] <= 8'd0;
-			else if (tf_buf[13]) fault_addr_hi[7:0] <= f_mc_v_r[10] ? f_mc_addr_hi_r[7:0] : 8'd0;
+			else if (tf_buf[13]) fault_addr_hi[7:0] <= f_mc_v_r[10] ? f_mc_addr_hi_r[7:0] : ((f_s0_v_r[10] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[39:32] : 8'd0);
 
 			if (fault_rst_b[10] || wr_fi_clr_all) fault_addr_hi[15:8] <= 8'd0;
-			else if (tf_buf[14]) fault_addr_hi[15:8] <= f_mc_v_r[11] ? f_mc_addr_hi_r[15:8] : 8'd0;
+			else if (tf_buf[14]) fault_addr_hi[15:8] <= f_mc_v_r[11] ? f_mc_addr_hi_r[15:8] : ((f_s0_v_r[11] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[47:40] : 8'd0);
 
 			if (fault_rst_b[11] || wr_fi_clr_all) fault_addr_hi[23:16] <= 8'd0;
-			else if (tf_buf[15]) fault_addr_hi[23:16] <= f_mc_v_r[12] ? f_mc_addr_hi_r[23:16] : 8'd0;
+			else if (tf_buf[15]) fault_addr_hi[23:16] <= f_mc_v_r[12] ? f_mc_addr_hi_r[23:16] : ((f_s0_v_r[12] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[55:48] : 8'd0);
 
 			if (fault_rst_b[12] || wr_fi_clr_all) fault_addr_hi[31:24] <= 8'd0;
-			else if (tf_buf[16]) fault_addr_hi[31:24] <= f_mc_v_r[13] ? f_mc_addr_hi_r[31:24] : 8'd0;
+			else if (tf_buf[16]) fault_addr_hi[31:24] <= f_mc_v_r[13] ? f_mc_addr_hi_r[31:24] : ((f_s0_v_r[13] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[63:56] : 8'd0);
 
 			if (wdt_cnt_rst_b[0]) wdt_count[7:0] <= 8'd0;
 			else if (wdt_cnt_en_b[0]) wdt_count[7:0] <= wdt_count_n[7:0];
@@ -1435,10 +1437,10 @@ module atg_cp_ctl #(
 	wire ctl_halt_done  = (lc_halting_rep[1] && ctrl_halt && mc_idle) && !ring_seq_busy_w;
 
 `ifdef SYNTH_ASIC
-	wire fault_abort_c = take_fault_st && !is_nonfatal_fault;
+	wire fault_abort_c = (take_fault_st && !is_nonfatal_fault) || axi_stuck_fault_w;
 	wire st_not_flt_c  = !fault_abort_c;
 	wire st_go_c       = st_not_flt_c && !ctl_halt_done;
-	wire st_go_b_c     = !(any && can_fault_r[20] && !is_nonfatal_fault) &&
+	wire st_go_b_c     = !(any && can_fault_r[20] && !is_nonfatal_fault) && !axi_stuck_fault_w &&
 		!(lc_halting_rep[0] && ctrl_halt && mc_idle && !ring_seq_busy_w);
 	wire st_idle_c     = (st == S_IDLE);
 	wire st_run_c      = (st == S_RUN);
@@ -1452,9 +1454,9 @@ module atg_cp_ctl #(
 	wire any_mcf0      = f_mc_v_r[11] || f_host_v_r[11] || f_s0_v_r[11] || f_s1_v_r[11] || f_s2_v_r[11];
 	wire any_mcf1      = f_mc_v_r[12] || f_host_v_r[12] || f_s0_v_r[12] || f_s1_v_r[12] || f_s2_v_r[12];
 	wire any_mcf2      = f_mc_v_r[13] || f_host_v_r[13] || f_s0_v_r[13] || f_s1_v_r[13] || f_s2_v_r[13];
-	wire mcf_not_flt0  = !(any_mcf0 && can_fault_r[21] && !is_nonfatal_fault);
-	wire mcf_not_flt1  = !(any_mcf1 && can_fault_r[22] && !is_nonfatal_fault);
-	wire mcf_not_flt2  = !(any_mcf2 && can_fault_r[23] && !is_nonfatal_fault);
+	wire mcf_not_flt0  = !(any_mcf0 && can_fault_r[21] && !is_nonfatal_fault) && !axi_stuck_fault_w;
+	wire mcf_not_flt1  = !(any_mcf1 && can_fault_r[22] && !is_nonfatal_fault) && !axi_stuck_fault_w;
+	wire mcf_not_flt2  = !(any_mcf2 && can_fault_r[23] && !is_nonfatal_fault) && !axi_stuck_fault_w;
 	wire mcf_bit0_c    = mcf_not_flt0 && !(lc_halting_rep[0] && ctrl_halt && mc_idle && !ring_seq_busy_w) && !lc_halting_rep[0] && st_rswait_c && mc_idle;
 	wire mcf_bit1_c    = mcf_not_flt1 && !(lc_halting_rep[1] && ctrl_halt && mc_idle && !ring_seq_busy_w) && !lc_halting_rep[1] && st_rswait_c && mc_idle;
 	wire mcf_bit2_c    = mcf_not_flt2 && !(lc_halting_rep[2] && ctrl_halt && mc_idle && !ring_seq_busy_w) && !lc_halting_rep[2] && st_rswait_c && mc_idle;
@@ -1543,7 +1545,7 @@ module atg_cp_ctl #(
 		st_is_run_nr  = st_is_run_r;
 		mcf_rep_nr    = 4'd0;
 		crst_n_nr     = 1'b1;
-		if (take_fault_st && !is_nonfatal_fault) begin
+		if ((take_fault_st && !is_nonfatal_fault) || axi_stuck_fault_w) begin
 			st_nr         = S_FAULTED;
 			lc_halting_nr = 1'b0;
 			lc_abort_nr   = 1'b1;
@@ -1789,7 +1791,6 @@ module atg_cp_ctl #(
 	wire axi_stuck_ge_w  = fn_cmp_ge32(stuck_count[33:2], wdt_cycles);
 	wire [31:0] submit_epoch_n = fn_inc32(submit_epoch);
 	wire submit_inc = submit_pulse && !faulted;
-	reg axi_stuck_set_r;
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
 			axi_stuck       <= 1'b0;
