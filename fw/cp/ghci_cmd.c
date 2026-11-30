@@ -40,6 +40,7 @@ static uint32_t bound_stencil_back = 0x00FFFF00u;
 static uint32_t bound_write_mask0 = 0u;
 static uint32_t bound_write_mask1 = 0u;
 static uint32_t bound_topology = 0u;
+static uint32_t bound_rop_ctrl = (1u << 1);
 static uint32_t bound_rp_resolve_va = 0u;
 static uint32_t bound_rp_resolve_pitch = 0u;
 static uint32_t bound_rp_resolve_fmt = 0u;
@@ -256,6 +257,7 @@ ghci_reset_all_state(
 	bound_write_mask0 = 0u;
 	bound_write_mask1 = 0u;
 	bound_topology = 0u;
+	bound_rop_ctrl = (1u << 1);
 	bound_rp_resolve_va = 0u;
 	for (i = 0u; i < 16u; i++) {
 		bound_vb_va[i] = 0u;
@@ -499,7 +501,7 @@ fw_cmd_bind_pipeline_pso(
 		    (pso.flags >> 17) != 0u ||
 		    (pso.raster_state >> 14) != 0u || ((pso.raster_state >> 3) & 3u) == 3u ||
 		    (pso.blend_state >> 31) != 0u || (pso.compute_lds_and_flags >> 19) != 0u ||
-		    (has_gfx && ((pso.flags & 7u) >= 5u || !ghci_blend_valid(pso.blend_state))) ||
+		    (has_gfx && ((pso.flags & 7u) >= 6u || !ghci_blend_valid(pso.blend_state))) ||
 		    (pso.vs_code_va >> 32) != 0u || (pso.fs_code_va >> 32) != 0u ||
 		    (pso.cs_code_va >> 32) != 0u || (pso.ms_code_va >> 32) != 0u ||
 		    (pso.vs_code_va != 0u && pso.ms_code_va != 0u) ||
@@ -567,7 +569,8 @@ fw_cmd_bind_pipeline_pso(
 			uint32_t bi;
 			bound_write_mask0 = wm4;
 			bound_write_mask1 = wm4;
-			fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1) | dual_src);
+			bound_rop_ctrl = (bound_rop_ctrl & 1u) | (1u << 1) | dual_src;
+			fw_emit_set(GHCI_S_ROP_CTRL, bound_rop_ctrl);
 			fw_emit_set(GHCI_S_BLEND, b_val);
 			for (bi = 0u; bi < 3u; bi++)
 				fw_emit_set(GHCI_S_BLEND1 + bi, b_val);
@@ -742,7 +745,7 @@ fw_cmd_draw_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 4u) {
+	if (bound_topology == 5u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -779,7 +782,7 @@ fw_cmd_draw_indexed_packet(
 	if (bound_session_dropped != 0u)
 		return;
 
-	if (bound_topology == 4u) {
+	if (bound_topology == 5u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -1584,7 +1587,7 @@ fw_cmd_draw_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 4u) {
+	if (bound_topology == 5u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -1667,7 +1670,7 @@ fw_cmd_dispatch_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 4u) {
+	if (bound_topology == 5u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -2061,6 +2064,8 @@ fw_cmd_end_render_pass_packet(
 	if (!ghci_require_mmu(command))
 		return;
 	in_render_pass = 0u;
+	if (bound_session_dropped != 0u)
+		return;
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x10u, NULL, 0u);
 	if (bound_rp_resolve_va != 0u && bound_rp_src_va != 0u && bound_rp_samples > 1u) {
@@ -2697,7 +2702,8 @@ fw_cmd_begin_query_packet(
 	}
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_QUERY, 1u, &zero, 1u);
-	fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1) | 1u);
+	bound_rop_ctrl |= 1u;
+	fw_emit_set(GHCI_S_ROP_CTRL, bound_rop_ctrl);
 	(void)fw_emit_end();
 }
 
@@ -2754,7 +2760,8 @@ fw_cmd_end_query_packet(
 	addr32 = (uint32_t)pa;
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_QUERY, 0u, &addr32, 1u);
-	fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1));
+	bound_rop_ctrl &= ~1u;
+	fw_emit_set(GHCI_S_ROP_CTRL, bound_rop_ctrl);
 	(void)fw_emit_end();
 	if (avail != 0u) {
 		uint64_t one = 1ull;

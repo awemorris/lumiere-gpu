@@ -3363,10 +3363,10 @@ module atg_cp_seq #(
 				is_fc_or_res_r <= !vendor && (op == CMD_FENCE || op == CMD_WAIT_FENCE || op == OP_RESULT || op == CMD_QUERY_CAPS || op == CMD_WRITE_MEM);
 `ifdef SYNTH_ASIC
 				is_allowed_op_r <= !is_ghci_rep_r[12] ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0])) :
-					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE));
+					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE) || (hdr_r[7:3] == 5'b01010));
 `else
 				is_allowed_op_r <= !is_ghci_hdr_r ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0])) :
-					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE));
+					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE) || (hdr_r[7:3] == 5'b01010));
 `endif
 				unit_op_r <= unit_op_dec_r;
 				u_req_su_r <= unit_op_su_dec_r;

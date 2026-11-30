@@ -1114,7 +1114,7 @@ module atg_top #(
 		.x_fault({1'b0, su_fault}),
 		.x_fault_kind(su_fault_kind),
 		.x_fault_addr({32'd0, su_fault_addr}),
-		.x_fault_tag({8'd0, (HAS_PROT != 0) ? prot_unit_tag : (HAS_HW_WALKER != 0 ? {4'd0, active_mmu_session} : 8'd0)}),
+		.x_fault_tag({8'd0, (HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0)}),
 		.su_fault_stage(su_fault_stage),
 		.x_fault_wr({1'b0, su_fault_wr}),
 		.hcr_we(hcr_we),
