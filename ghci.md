@@ -2867,14 +2867,9 @@ Alpha-to-coverage mask generation is implementation-defined (for example, a hard
 
 **Multisampled images.** A multisampled image is 2D (or a 2D array) with
 one level, in linear rows (not tiled). Sample s of pixel (x, y) is at
-`base + layer x layer stride + y x row_pitch_bytes + (x x S + s) x ps`, where S is the
-sample count, ps the pixel size; the base address is aligned to 64 bytes.
-The minimum required byte width of a multisampled row is
-$P_{\text{min}} = \text{roundup}(\text{width}, 2) \times S \times ps$.
-The hardware ROP and Texture Unit directly use the driver-provided `row_pitch_bytes`
-(from attachment descriptors or `GhciTextureDescriptor.row_pitch_bytes`) as the row stride.
-Drivers should specify `row_pitch_bytes = roundup(P_min, 64)` in attachment and texture descriptors
-for optimal 64-byte burst memory efficiency (specifying packed $P_{\text{min}}$ is also supported by hardware).
+`base + layer x layer stride + y x row_bytes + (x x S + s) x ps`, where S is the
+sample count, ps the pixel size, and `row_bytes` = $P_{\text{min}} = \text{roundup}(\text{width}, 2) \times S \times ps$ (§8.5.2); the base address is aligned to 64 bytes.
+The ROP uses the attachment descriptor's `row_pitch_bytes` as the row stride (§8.4), while the Texture Unit computes `row_bytes` from the normative layout (§8.5.2); `GhciTextureDescriptor.row_pitch_bytes` must be `0` or equal to `row_bytes` (§8.3).
 Texture slots name the sample count in `GhciTextureDescriptor.sample_count`. `texf rd,
 rs1, rs2` of a multisampled slot reads sample rs2 (modulo S) of texel
 (rs1, rs1+1), with the layer in rs1+2 for an array (the `.3` form);

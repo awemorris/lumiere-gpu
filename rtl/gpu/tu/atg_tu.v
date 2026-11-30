@@ -178,7 +178,8 @@ module atg_tu #(
 	input wire rsp_write,
 	input wire [7:0] rsp_tag,
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
-	input wire rsp_error
+	input wire rsp_error,
+	output reg dt_fault
 );
 	`include "atg1_regs.vh"
 	wire ta_valid, ta_ready, ta_last;
@@ -433,7 +434,9 @@ module atg_tu #(
 			dt_samp_cs    <= 1'b0;
 			dt_tex_idx    <= 16'd0;
 			dt_samp_idx   <= 16'd0;
+			dt_fault      <= 1'b0;
 		end else begin
+			dt_fault      <= 1'b0;
 			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
 				integer ti, tj;
 				desc_table_mode <= 1'b0;
@@ -496,26 +499,49 @@ module atg_tu #(
 				dt_st <= DT_TEX_RSP;
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin : g_dt_tex_rsp
 				reg [255:0] raw_v;
+				reg bad_sc;
 				raw_v = rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
-				dt_tex_raw   <= raw_v;
-				dt_tex_valid <= 1'b1;
-				dt_tex_vs    <= dt_vs;
-				dt_tex_cs    <= dt_cs;
-				dt_tex_idx   <= dt_slot;
-				dt_wr_cnt    <= 3'd0;
-				dt_mip_idx   <= 4'd0;
-				dt_mip_w     <= raw_v[79:64];
-				dt_mip_h     <= raw_v[95:80];
-				dt_mip_acc   <= 32'd0;
-				dt_st        <= (raw_v[191:160] != 32'd0) ? DT_TEX_WR : DT_MIP_SUM;
+				bad_sc = (raw_v[255:248] != 8'd1) && (raw_v[255:248] != 8'd2) && (raw_v[255:248] != 8'd4);
+				if ((raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15) ||
+				    (raw_v[111:104] > 8'd3) || (raw_v[223:214] != 10'd0) ||
+				    bad_sc || ((raw_v[255:248] != 8'd1) && ((raw_v[127:120] != 8'd1) || (raw_v[111:104] != 8'd1) || raw_v[208]))) begin
+					dt_fault <= 1'b1;
+					dt_st <= DT_IDLE;
+				end else begin
+					dt_tex_raw   <= raw_v;
+					dt_tex_valid <= 1'b1;
+					dt_tex_vs    <= dt_vs;
+					dt_tex_cs    <= dt_cs;
+					dt_tex_idx   <= dt_slot;
+					dt_wr_cnt    <= 3'd0;
+					dt_mip_idx   <= 4'd0;
+					dt_mip_w     <= raw_v[79:64];
+					dt_mip_h     <= raw_v[95:80];
+					dt_mip_acc   <= 32'd0;
+					dt_st        <= DT_MIP_SUM;
+				end
 			end
 			DT_MIP_SUM: begin
-				dt_mip_acc <= dt_mip_acc_next;
-				dt_mip_w   <= (dt_mip_w[15:1] != 15'd0) ? {1'b0, dt_mip_w[15:1]} : 16'd1;
-				dt_mip_h   <= (dt_mip_h[15:1] != 15'd0) ? {1'b0, dt_mip_h[15:1]} : 16'd1;
-				dt_mip_idx <= dt_mip_idx_p1;
-				if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0))
-					dt_st <= DT_TEX_WR;
+				if ((dt_mip_idx == 4'd0) && (dt_tex_raw[159:128] != 32'd0) &&
+				    (dt_tex_raw[159:128] != (dt_mip_row_raw << dt_samples_log2))) begin
+					dt_fault <= 1'b1;
+					dt_tex_valid <= 1'b0;
+					dt_st <= DT_IDLE;
+				end else begin
+					dt_mip_acc <= dt_mip_acc_next;
+					dt_mip_w   <= (dt_mip_w[15:1] != 15'd0) ? {1'b0, dt_mip_w[15:1]} : 16'd1;
+					dt_mip_h   <= (dt_mip_h[15:1] != 15'd0) ? {1'b0, dt_mip_h[15:1]} : 16'd1;
+					dt_mip_idx <= dt_mip_idx_p1;
+					if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
+						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] != dt_mip_acc_next)) begin
+							dt_fault <= 1'b1;
+							dt_tex_valid <= 1'b0;
+							dt_st <= DT_IDLE;
+						end else begin
+							dt_st <= DT_TEX_WR;
+						end
+					end
+				end
 			end
 			DT_TEX_WR: begin
 				if (dt_wr_cnt == 3'd5) begin

@@ -255,38 +255,38 @@ mmu_va_valid(
 
 static void
 mmu_copy_page(
-	uint32_t dst_pa,
-	uint32_t src_pa)
+	uint64_t dst_pa,
+	uint64_t src_pa)
 {
 	uint32_t off;
 
 	(void)fw_store_flush();
 	for (off = 0u; off < 4096u; off += FW_LINE_BYTES) {
-		(void)fw_dma_read(src_pa + off, mmu_read_line, 1);
-		(void)fw_dma_write(dst_pa + off, mmu_read_line, 1);
+		(void)fw_dma_read64(src_pa + off, mmu_read_line, 1);
+		(void)fw_dma_write64(dst_pa + off, mmu_read_line, 1);
 	}
 }
 
 static int
 mmu_is_global_tbl(
-	uint32_t tbl,
+	uint64_t tbl,
 	uint64_t va,
 	uint32_t target_lvl)
 {
 	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
-	uint32_t cur_tbl;
+	uint64_t cur_tbl;
 	uint32_t lvl, idx;
 	uint64_t entry;
 
-	if (mmu_global_root == 0ull || (mmu_global_root >> 32) != 0ull || target_lvl == 0u)
+	if (mmu_global_root == 0ull || target_lvl == 0u)
 		return 0;
-	cur_tbl = (uint32_t)mmu_global_root;
+	cur_tbl = mmu_global_root;
 	for (lvl = 0u; lvl < target_lvl; lvl++) {
 		idx = mmu_level_index(va, lvl);
 		entry = mmu_read_entry(cur_tbl + idx * entry_sz);
 		if ((entry & 1ull) == 0ull)
 			return 0;
-		cur_tbl = (uint32_t)(entry & ~0xFFFull);
+		cur_tbl = entry & ~0xFFFull;
 	}
 	return (cur_tbl == tbl);
 }
@@ -348,24 +348,22 @@ mmu_count_pt_pages_tbl(
 	uint64_t end_va = gpu_va + size_bytes;
 	uint64_t last_vpn[4];
 	uint32_t pages = 0u;
-	uint32_t lvl, idx, cur_tbl, rem, shift;
-	uint64_t entry, vpn;
+	uint32_t lvl, idx, rem, shift;
+	uint64_t cur_tbl, entry, vpn;
 
 	for (lvl = 0u; lvl < 4u; lvl++)
 		last_vpn[lvl] = ~0ull;
 	if (root == 0ull)
 		pages++;
-	else if ((root >> 32) != 0ull)
-		return 1u;
 
 	while (cur_va < end_va) {
-		cur_tbl = (root != 0ull) ? (uint32_t)root : 0u;
+		cur_tbl = root;
 		for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
-			if (cur_tbl != 0u) {
+			if (cur_tbl != 0ull) {
 				idx = mmu_level_index(cur_va, lvl);
 				entry = mmu_read_entry(cur_tbl + idx * entry_sz);
 				if ((entry & 1ull) != 0ull) {
-					uint32_t child = (uint32_t)(entry & ~0xFFFull);
+					uint64_t child = entry & ~0xFFFull;
 					if (is_private && mmu_is_global_tbl(child, cur_va, lvl + 1u)) {
 						rem = (mmu_levels - 1u) - lvl;
 						shift = mmu_64bit ? (12u + rem * 9u) : ((lvl == 0u) ? 22u : 12u);
@@ -415,28 +413,26 @@ mmu_map_tbl(
 	uint64_t phys_addr,
 	uint64_t size_bytes)
 {
-	uint32_t root;
+	uint64_t root;
 	uint64_t cur_va, cur_pa, end_va;
 	uint32_t lvl, idx, entry_sz;
-	uint32_t cur_tbl, next_tbl;
+	uint64_t cur_tbl, next_tbl;
 	uint64_t entry;
 
 	entry_sz = mmu_64bit ? 8u : 4u;
 
-	if ((*root_ptr >> 32) != 0ull)
-		return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-	root = (uint32_t)*root_ptr;
-	if (root == 0u) {
+	root = *root_ptr;
+	if (root == 0ull) {
 		root = mmu_alloc_pt_page(session_id);
-		if (root == 0u)
+		if (root == 0ull)
 			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
 		mmu_clear_page(root);
 		*root_ptr = root;
 		if (is_private) {
 			hw_write(HW_MMU_SESSION, slot);
-			hw_write(HW_MMU_ROOT_PT_HI, 0u);
-			hw_write(HW_MMU_ROOT_PT, root >> 12);
+			hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(root >> 44));
+			hw_write(HW_MMU_ROOT_PT, (uint32_t)(root >> 12));
 		}
 	}
 
@@ -454,24 +450,24 @@ mmu_map_tbl(
 			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
 			if ((entry & 1ull) == 0ull) {
 				next_tbl = mmu_alloc_pt_page(session_id);
-				if (next_tbl == 0u)
+				if (next_tbl == 0ull)
 					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 				mmu_clear_page(next_tbl);
-				entry = (uint64_t)(next_tbl & ~0xFFFu) | 1ull;
+				entry = (next_tbl & ~0xFFFull) | 1ull;
 				mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 			} else {
-				next_tbl = (uint32_t)(entry & ~0xFFFull);
+				next_tbl = entry & ~0xFFFull;
 				if (is_private && session_id == GHCI_SESSION_ALL &&
 				    mmu_is_global_tbl(next_tbl, cur_va, lvl + 1u)) {
-					cur_tbl = 0u;
+					cur_tbl = 0ull;
 					break;
 				}
 				if (is_private && mmu_is_global_tbl(next_tbl, cur_va, lvl + 1u)) {
-					uint32_t priv_tbl = mmu_alloc_pt_page(session_id);
-					if (priv_tbl == 0u)
+					uint64_t priv_tbl = mmu_alloc_pt_page(session_id);
+					if (priv_tbl == 0ull)
 						return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 					mmu_copy_page(priv_tbl, next_tbl);
-					entry = (uint64_t)(priv_tbl & ~0xFFFu) | (entry & 0xFFFull);
+					entry = (priv_tbl & ~0xFFFull) | (entry & 0xFFFull);
 					mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 					next_tbl = priv_tbl;
 				}
@@ -865,16 +861,15 @@ fw_mmu_session_open_pt(
 	mmu_slots[slot].faulted = 0;
 	mmu_slots[slot].session_id = session_id;
 	mmu_slots[slot].root_pt = init_pt_pa;
-	if (init_pt_pa != 0u && (init_pt_pa >> 32) == 0ull)
-		mmu_clear_page((uint32_t)init_pt_pa);
+	if (init_pt_pa != 0ull)
+		mmu_clear_page(init_pt_pa);
 	hw_write(HW_MMU_SESSION, ((session_id & 0xFFFFu) << 16) | 0x100u | slot);
 	hw_write(HW_MMU_SESSION, slot);
 	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));
 	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
 
-	if (mmu_global_root != 0ull && (mmu_global_root >> 32) == 0ull &&
-	    init_pt_pa != 0ull && (init_pt_pa >> 32) == 0ull) {
-		mmu_copy_page((uint32_t)init_pt_pa, (uint32_t)mmu_global_root);
+	if (mmu_global_root != 0ull && init_pt_pa != 0ull) {
+		mmu_copy_page(init_pt_pa, mmu_global_root);
 	}
 	return 0;
 }

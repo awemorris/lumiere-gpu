@@ -1107,9 +1107,10 @@ module atg_cp #(
 	wire [8:0] s_caps_r_idx = s_caps_r_idx_r;
 `endif
 
-	reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r;
+	reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r, fw_fault_addr_ovr_v_r;
 	reg [15:0] fw_fault_syndrome_r;
-	wire [31:0] cli_fault_info;
+	reg [63:0] fw_fault_addr_ovr_r;
+	wire [31:0] cli_fault_info, cli_fault_sess;
 	wire [63:0] cli_fault_addr;
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1119,24 +1120,45 @@ module atg_cp #(
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
 			fw_fault_syndrome_r <= 16'd0;
+			fw_fault_addr_ovr_v_r <= 1'b0;
+			fw_fault_addr_ovr_r <= 64'd0;
 		end else begin
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
-			if (sb_we && (sb_idx == 6'h15)) begin
-				fault_log_en_r <= sb_wdata[0];
-				fault_log_irq_pulse_r <= sb_wdata[1];
-			end
-			if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
-				cli_fault_clr_r <= 1'b1;
-			if (sb_we && (sb_idx == 6'h19))
-				fw_fault_syndrome_r <= sb_wdata[15:0];
-			else if (s_ev_fault)
+			if (!s_core_rst_n) begin
+				fault_log_en_r <= 1'b0;
 				fw_fault_syndrome_r <= 16'd0;
+				fw_fault_addr_ovr_v_r <= 1'b0;
+			end else begin
+				if (sb_we && (sb_idx == 6'h15)) begin
+					fault_log_en_r <= sb_wdata[0];
+					fault_log_irq_pulse_r <= sb_wdata[1];
+				end
+				if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
+					cli_fault_clr_r <= 1'b1;
+				if (sb_we && (sb_idx == 6'h19))
+					fw_fault_syndrome_r <= sb_wdata[15:0];
+				else if (s_ev_fault)
+					fw_fault_syndrome_r <= 16'd0;
+				if (sb_we && (sb_idx == 6'h1E)) begin
+					fw_fault_addr_ovr_r[31:0] <= sb_wdata;
+					fw_fault_addr_ovr_v_r <= 1'b1;
+				end else if (sb_we && (sb_idx == 6'h1F)) begin
+					fw_fault_addr_ovr_r[63:32] <= sb_wdata;
+					fw_fault_addr_ovr_v_r <= 1'b1;
+				end else if (s_ev_fault) begin
+					fw_fault_addr_ovr_v_r <= 1'b0;
+				end
+			end
 			sb_rdata <= 32'd0;
 			case (sb_idx)
 			6'h16: sb_rdata <= cli_fault_info;
 			6'h17: sb_rdata <= cli_fault_addr[31:0];
 			6'h18: sb_rdata <= cli_fault_addr[63:32];
+			6'h1A: sb_rdata <= LOCAL_BASE;
+			6'h1B: sb_rdata <= LOCAL_BYTES;
+			6'h1C: sb_rdata <= HOST_LIMIT;
+			6'h1D: sb_rdata <= cli_fault_sess;
 			6'h34: sb_rdata <= {23'd0, caps_index};
 			6'h35: sb_rdata <= caps_data;
 			6'h36: sb_rdata <= s_boot_caps;
@@ -1587,7 +1609,10 @@ module atg_cp #(
 		.fault_log_irq_pulse(fault_log_irq_pulse_r),
 		.fw_fault_syndrome(fw_fault_syndrome_r),
 		.cli_fault_clr(cli_fault_clr_r),
+		.fw_fault_addr_ovr_v(fw_fault_addr_ovr_v_r),
+		.fw_fault_addr_ovr(fw_fault_addr_ovr_r),
 		.cli_fault_info(cli_fault_info),
+		.cli_fault_sess(cli_fault_sess),
 		.cli_fault_addr(cli_fault_addr),
 		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep), .mc_flush_state_rep(s_mc_flush_state_rep),
 		.core_rst_n(s_core_rst_n), .open(s_open), .cp_state(s_cp_state), .lc_state(s_lc_state),

@@ -81,6 +81,8 @@ fw_packet_run(
 				fkind = 10u; /* GHCI_FAULT_KIND_PERM_FAULT */
 			else if (status == -102)
 				fkind = 6u; /* GHCI_FAULT_KIND_PROT_FAULT */
+			else if (status == FW_VK_ERROR_DEVICE_LOST)
+				fkind = 5u; /* GHCI_FAULT_KIND_AXI_ERROR */
 			if ((op8 >= 0x10u && op8 <= 0x18u) || fkind == 3u ||
 			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
@@ -88,7 +90,7 @@ fw_packet_run(
 				fw_ghci_mark_faulted();
 				ghci_fault_log_write(ghci_bound_session(),
 					(uint64_t)hw_read(HW_PKT_ADDR) - 4ull,
-					(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFFu) << 16));
+					(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20));
 			}
 			if (command.aux != 0)
 				hw_write(HW_FAULT_SYNDROME, (uint32_t)command.aux & 0xFFFFu);

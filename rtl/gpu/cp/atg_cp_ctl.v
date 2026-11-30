@@ -123,7 +123,10 @@ module atg_cp_ctl #(
 	input wire fault_log_irq_pulse,
 	input wire [15:0] fw_fault_syndrome,
 	input wire cli_fault_clr,
+	input wire fw_fault_addr_ovr_v,
+	input wire [63:0] fw_fault_addr_ovr,
 	output reg [31:0] cli_fault_info,
+	output reg [31:0] cli_fault_sess,
 	output reg [63:0] cli_fault_addr,
 	input wire [NSRC-1:0] src_wr,
 	/* Outputs */
@@ -986,32 +989,32 @@ module atg_cp_ctl #(
 		n_info[23:16] =
 			f_mc_v_r[2]   ? f_mc_info_r[23:16] :
 			f_host_v_r[2] ? f_host_info_w[23:16] :
-			f_s0_v_r[2]   ? (f_s0_info_r[23:16] | fw_fault_syndrome[7:0]) :
+			f_s0_v_r[2]   ? (f_s0_info_r[23:16] | {fw_fault_syndrome[3:0], 4'd0}) :
 			f_s1_v_r[2]   ? f_s1_info_r[23:16] : f_s2_info_r[23:16];
 		n_info[31:24] =
 			f_mc_v_r[3]   ? f_mc_info_r[31:24] :
 			f_host_v_r[3] ? f_host_info_w[31:24] :
-			f_s0_v_r[3]   ? (f_s0_info_r[31:24] | fw_fault_syndrome[15:8]) :
+			f_s0_v_r[3]   ? (f_s0_info_r[31:24] | fw_fault_syndrome[11:4]) :
 			f_s1_v_r[3]   ? f_s1_info_r[31:24] : f_s2_info_r[31:24];
 		n_addr[7:0] =
 			f_mc_v_r[4]   ? f_mc_addr_r[7:0] :
 			f_host_v_r[4] ? 8'd0 :
-			f_s0_v_r[4]   ? f_s0_addr_r[7:0] :
+			f_s0_v_r[4]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[7:0] : f_s0_addr_r[7:0]) :
 			f_s1_v_r[4]   ? f_s1_addr_r[7:0] : f_s2_addr_r[7:0];
 		n_addr[15:8] =
 			f_mc_v_r[5]   ? f_mc_addr_r[15:8] :
 			f_host_v_r[5] ? 8'd0 :
-			f_s0_v_r[5]   ? f_s0_addr_r[15:8] :
+			f_s0_v_r[5]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[15:8] : f_s0_addr_r[15:8]) :
 			f_s1_v_r[5]   ? f_s1_addr_r[15:8] : f_s2_addr_r[15:8];
 		n_addr[23:16] =
 			f_mc_v_r[6]   ? f_mc_addr_r[23:16] :
 			f_host_v_r[6] ? 8'd0 :
-			f_s0_v_r[6]   ? f_s0_addr_r[23:16] :
+			f_s0_v_r[6]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[23:16] : f_s0_addr_r[23:16]) :
 			f_s1_v_r[6]   ? f_s1_addr_r[23:16] : f_s2_addr_r[23:16];
 		n_addr[31:24] =
 			f_mc_v_r[7]   ? f_mc_addr_r[31:24] :
 			f_host_v_r[7] ? 8'd0 :
-			f_s0_v_r[7]   ? f_s0_addr_r[31:24] :
+			f_s0_v_r[7]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[31:24] : f_s0_addr_r[31:24]) :
 			f_s1_v_r[7]   ? f_s1_addr_r[31:24] : f_s2_addr_r[31:24];
 	end
 
@@ -1023,7 +1026,7 @@ module atg_cp_ctl #(
 	reg fault_info_nz_r;
 	wire fault_info_uncleared = fault_info_nz_r;
 `endif
-	wire take_fault = any && can_fault_r[0];
+	wire take_fault = any && (can_fault_r[0] || is_locked_fault);
 	wire take_fault_st = any && can_fault_r[1];
 	wire [7:0] win_tag = n_info[15:8];
 	wire win_tag_nz_c =
@@ -1039,8 +1042,8 @@ module atg_cp_ctl #(
 		!f_mc_v_r[0] && !f_s0_v_r[0] && !f_s1_v_r[0] && !f_s2_v_r[0];
 	wire is_nonfatal_fault = is_session_fault || is_locked_fault;
 	wire suppress_mmio_fault = fault_log_en && is_session_fault;
-	wire take_fault_info = any && can_fault_r[2] && !fault_info_uncleared && !suppress_mmio_fault;
-	wire take_fault_addr = any && can_fault_r[3] && !fault_info_uncleared && !suppress_mmio_fault;
+	wire take_fault_info = any && (can_fault_r[2] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
+	wire take_fault_addr = any && (can_fault_r[3] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
 	assign ev_fault = (take_fault && !suppress_mmio_fault) || fault_log_irq_pulse;
 	assign ev_wdt = f_wdt_only_r && take_fault;
 	assign ev_halted = st == S_HALTING && ctrl_halt && halt_ok && !(take_fault && !is_nonfatal_fault) &&
@@ -1052,15 +1055,17 @@ module atg_cp_ctl #(
 			fault_session_clear_r <= 1'b0;
 			fault_session_tag_r <= 8'd0;
 			cli_fault_info <= 32'd0;
+			cli_fault_sess <= 32'd0;
 			cli_fault_addr <= 64'd0;
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
-			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && (!cli_fault_info[0] || cli_fault_clr)) begin
-				cli_fault_info <= {n_fault_sess, 6'd0, n_info[20], n_info[7:4], n_info[3:0], 1'b1};
-				cli_fault_addr <= {32'd0, n_addr};
+			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && (!cli_fault_sess[0] || cli_fault_clr)) begin
+				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
+				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
+				cli_fault_addr <= {f_mc_v_r[4] ? f_mc_addr_hi_r : 32'd0, n_addr};
 			end else if (cli_fault_clr) begin
-				cli_fault_info[0] <= 1'b0;
+				cli_fault_sess[0] <= 1'b0;
 			end
 		end
 	end
@@ -1222,14 +1227,14 @@ module atg_cp_ctl #(
 		any && can_fault_r[14] && !fault_info_nz_rep[2],
 		any && can_fault_r[13] && !fault_info_nz_rep[1],
 		any && can_fault_r[12] && !fault_info_nz_rep[1],
-		any && can_fault_r[11] && !fault_info_nz_rep[1],
-		any && can_fault_r[10] && !fault_info_nz_rep[1],
-		any && can_fault_r[9]  && !fault_info_nz_rep[1],
-		any && can_fault_r[8]  && !fault_info_nz_rep[1],
-		any && can_fault_r[7]  && !fault_info_nz_rep[0],
-		any && can_fault_r[6]  && !fault_info_nz_rep[0],
-		any && can_fault_r[5]  && !fault_info_nz_rep[0],
-		any && can_fault_r[4]  && !fault_info_nz_rep[0],
+		any && (can_fault_r[11] || is_locked_fault) && !fault_info_nz_rep[1],
+		any && (can_fault_r[10] || is_locked_fault) && !fault_info_nz_rep[1],
+		any && (can_fault_r[9]  || is_locked_fault) && !fault_info_nz_rep[1],
+		any && (can_fault_r[8]  || is_locked_fault) && !fault_info_nz_rep[1],
+		any && (can_fault_r[7]  || is_locked_fault) && !fault_info_nz_rep[0],
+		any && (can_fault_r[6]  || is_locked_fault) && !fault_info_nz_rep[0],
+		any && (can_fault_r[5]  || is_locked_fault) && !fault_info_nz_rep[0],
+		any && (can_fault_r[4]  || is_locked_fault) && !fault_info_nz_rep[0],
 		take_fault_info
 	};
 	wire [12:0] fault_rst_b = st_mcf_rep[20:8];
@@ -1408,7 +1413,7 @@ module atg_cp_ctl #(
 			else if (tf_buf[5]) fault_addr[31:16] <= n_addr[31:16];
 
 			if (fault_rst_b[5] || wr_fi_clr_all) fault_addr_hi <= 32'd0;
-			else if (tf_buf[5]) fault_addr_hi <= f_mc_v_r[7] ? f_mc_addr_hi_r : 32'd0;
+			else if (tf_buf[5]) fault_addr_hi <= f_mc_v_r[7] ? f_mc_addr_hi_r : (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[63:32] : 32'd0);
 
 			if (wdt_cnt_rst_b[0]) wdt_count[15:0] <= 16'd0;
 			else if (wdt_cnt_en_b[0]) wdt_count[15:0] <= wdt_count_n[15:0];

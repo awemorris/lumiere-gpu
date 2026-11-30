@@ -1464,7 +1464,8 @@ module atg_cp_disp #(
 						flip_rec_wr_err <= 1'b1;
 						pending_err_ev <= 1'b1;
 						pending_err_code <= 32'd2;	/* FLIP_RECORD_WRITE */
-					end else if (rec_irq_en_lat) begin
+					end
+					if (rec_irq_en_lat) begin
 						ev_flip <= 1'b1;
 						disp_irq <= 1'b1;
 					end
@@ -1497,7 +1498,8 @@ module atg_cp_disp #(
 					if (amb_err_acc) begin
 						pending_err_ev <= 1'b1;
 						pending_err_code <= 32'd3;	/* COMP_WRITE */
-					end else if (comp_lat_irq) begin
+					end
+					if (comp_lat_irq) begin
 						ev_flip <= 1'b1;
 						disp_irq <= 1'b1;
 					end

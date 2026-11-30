@@ -41,7 +41,10 @@
 #define HW_CLI_FAULT_INFO 0x16u	/* R/W1C: [0] valid, [4:1] kind, [8:5] unit, [9] write, [31:16] sess */
 #define HW_CLI_FAULT_ADDR 0x17u	/* R: faulting address [31:0] */
 #define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
-#define HW_FAULT_SYNDROME 0x19u	/* W: [15:0] syndrome for next UOP_LAST fault */
+#define HW_FAULT_SYNDROME 0x19u	/* W: [11:0] syndrome for next UOP_LAST fault */
+#define HW_CLI_FAULT_SESS 0x1Du	/* R: [31:16] sess, [0] valid */
+#define HW_FAULT_ADDR_OVR_LO 0x1Eu	/* W: fault addr override [31:0] */
+#define HW_FAULT_ADDR_OVR_HI 0x1Fu	/* W: fault addr override [63:32] */
 #define HW_DMA_MEM 0x11u	/* RW: DMEM byte offset (line aligned) */
 #define HW_DMA_GO 0x12u	/* W: [15:0] lines, [16] DMEM to memory */
 #define HW_DMA_STATUS 0x13u	/* R: [0] busy, [1] error, [15:8] writes unanswered */

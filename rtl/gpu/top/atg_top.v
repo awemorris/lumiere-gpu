@@ -1113,7 +1113,7 @@ module atg_top #(
 		.inv(cp_inv),
 		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
 		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
-		.x_fault({1'b0, su_fault}),
+		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind(su_fault_kind),
 		.x_fault_addr({32'd0, su_fault_addr}),
 		.x_fault_tag({8'd0, (HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0)}),
@@ -1579,7 +1579,7 @@ module atg_top #(
 	 */
 	localparam DW = SU_NPHYS * 32;
 
-	wire vf_busy, rx_busy, tu_busy, rop_busy, sa_busy, su_busy;
+	wire vf_busy, rx_busy, tu_busy, rop_busy, sa_busy, su_busy, tu_dt_fault;
 	(* keep = "true", equivalent_register_removal = "no" *) reg blt_busy_r, vf_busy_r, rx_busy_r, tu_busy_r, rop_busy_r, sa_busy_r, su_busy_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] blt_kick_hold, vf_kick_hold, rx_kick_hold, tu_st_hold, su_kick_hold;
 	wire tu_st_hit_cp = st_we && ((st_idx[9:8] == 2'b10) ||
@@ -2029,9 +2029,11 @@ module atg_top #(
 			.req_wdata(u_req_wdata[C_TU*LINE_BITS +: LINE_BITS]),
 			.req_tag(u_req_tag[C_TU*8 +: 8]),
 			.rsp_valid(u_rsp_valid[C_TU]), .rsp_write(u_rsp_write[C_TU]), .rsp_tag(u_rsp_tag[C_TU*8 +: 8]),
-			.rsp_rdata(u_rsp_rdata[C_TU*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_TU])
+			.rsp_rdata(u_rsp_rdata[C_TU*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_TU]),
+			.dt_fault(tu_dt_fault)
 		);
 	end else begin : g_no_tu
+		assign tu_dt_fault = 1'b0;
 		assign tu_busy = 1'b0;
 		assign tx_ready = 1'b0;
 		assign tu_tr_valid = 1'b0;

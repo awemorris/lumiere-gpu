@@ -530,6 +530,7 @@ int fw_mem_read(uint32_t address, void *dmem, uint32_t bytes);
 int fw_mem_write(uint32_t address, const void *dmem, uint32_t bytes);
 #define FW_BOUNCE_BYTES 256u
 int fw_copy_in(uint32_t address, void *dst, uint32_t bytes);
+int fw_copy_in64(uint64_t address, void *dst, uint32_t bytes);
 int fw_copy_out(uint32_t address, const void *src, uint32_t bytes);
 int fw_copy_out64(uint64_t address, const void *src, uint32_t bytes);
 void fw_reader_init(struct fw_reader *reader, uint32_t address, uint32_t bytes);

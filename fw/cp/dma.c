@@ -215,8 +215,8 @@ fw_mem_write(
  * Returns 0, or -1 when the memory refused a line.
  */
 int
-fw_copy_in(
-	uint32_t address,
+fw_copy_in64(
+	uint64_t address,
 	void *dst,
 	uint32_t bytes)
 {
@@ -227,13 +227,15 @@ fw_copy_in(
 	/* A bounce buffer's worth at a time (handles arbitrary byte-aligned addresses). */
 	to = dst;
 	while (bytes > 0) {
-		uint32_t off = address & (FW_LINE_BYTES - 1u);
-		uint32_t line = address & ~(FW_LINE_BYTES - 1u);
+		uint32_t off = (uint32_t)address & (FW_LINE_BYTES - 1u);
+		uint64_t line = address & ~(uint64_t)(FW_LINE_BYTES - 1u);
 		uint32_t max_part = FW_BOUNCE_BYTES - off;
+		uint32_t lines;
 		part = bytes;
 		if (part > max_part)
 			part = max_part;
-		error = fw_mem_read(line, bounce_lines, off + part);
+		lines = (off + part + FW_LINE_BYTES - 1u) / FW_LINE_BYTES;
+		error = fw_dma_read64(line, bounce_lines, lines);
 		if (error != 0)
 			return -1;
 		memcpy(to, bounce_lines + off, part);
@@ -244,6 +246,15 @@ fw_copy_in(
 
 	/* Succeeded: the bytes are in the buffer. */
 	return 0;
+}
+
+int
+fw_copy_in(
+	uint32_t address,
+	void *dst,
+	uint32_t bytes)
+{
+	return fw_copy_in64((uint64_t)address, dst, bytes);
 }
 
 /*

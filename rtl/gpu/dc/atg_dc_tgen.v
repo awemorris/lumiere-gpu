@@ -413,9 +413,6 @@ module atg_dc_tgen (
 		if (!rst_n) begin
 			h_act_r <= 1'b0;
 			v_act_r <= 1'b0;
-		end else if (!enable) begin
-			h_act_r <= 1'b0;
-			v_act_r <= 1'b0;
 		end else if (!running) begin
 			h_act_r <= 1'b1;
 			v_act_r <= 1'b0;
@@ -464,9 +461,6 @@ module atg_dc_tgen (
 	reg h_act_r, v_act_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			h_act_r <= 1'b0;
-			v_act_r <= 1'b0;
-		end else if (!enable) begin
 			h_act_r <= 1'b0;
 			v_act_r <= 1'b0;
 		end else if (!running) begin
@@ -749,7 +743,7 @@ module atg_dc_tgen (
 			h_last_match_v  <= 1'b0;
 			h_last_match_b  <= 1'b0;
 			h_last_match_t  <= 1'b0;
-		end else if (!enable || !running) begin
+		end else if (!running) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -795,7 +789,7 @@ module atg_dc_tgen (
 			h_last_match_v  <= 1'b0;
 			h_last_match_b  <= 1'b0;
 			h_last_match_t  <= 1'b0;
-		end else if (!enable || !running) begin
+		end else if (!running) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -909,7 +903,7 @@ module atg_dc_tgen (
 			h_last_match_v  <= 1'b0;
 			h_last_match_b  <= 1'b0;
 			h_last_match_t  <= 1'b0;
-		end else if (!enable || !running) begin
+		end else if (!running) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -949,7 +943,7 @@ module atg_dc_tgen (
 `ifdef SYNTH_ASIC
 		end else if (!run_h0) begin
 `else
-		end else if (!enable || !running) begin
+		end else if (!running) begin
 `endif
 			h[5:0] <= 6'd0;
 		end else if (h_last_match_h0) begin
@@ -968,11 +962,22 @@ module atg_dc_tgen (
 			run_h0 <= 1'b0; run_h1 <= 1'b0; run_bx <= 1'b0;
 			run_v <= 1'b0; run_v_hi <= 1'b0; run_vp2 <= 1'b0; run_vp2_hi <= 1'b0; run_vrr <= 1'b0; run_act <= 1'b0;
 		end else begin
-			running <= enable;
-			run_r0 <= enable; run_r2 <= enable;
-			run_10a <= enable; run_10b <= enable; run_10c <= enable; run_10d <= enable;
-			run_h0 <= enable; run_h1 <= enable; run_bx <= enable;
-			run_v <= enable; run_v_hi <= enable; run_vp2 <= enable; run_vp2_hi <= enable; run_vrr <= enable; run_act <= enable;
+			running <= enable || (running && !(h_last_match && v_last_match));
+			run_r0 <= enable || (running && !(h_last_match && v_last_match));
+			run_r2 <= enable || (running && !(h_last_match && v_last_match));
+			run_10a <= enable || (running && !(h_last_match && v_last_match));
+			run_10b <= enable || (running && !(h_last_match && v_last_match));
+			run_10c <= enable || (running && !(h_last_match && v_last_match));
+			run_10d <= enable || (running && !(h_last_match && v_last_match));
+			run_h0 <= enable || (running && !(h_last_match && v_last_match));
+			run_h1 <= enable || (running && !(h_last_match && v_last_match));
+			run_bx <= enable || (running && !(h_last_match && v_last_match));
+			run_v <= enable || (running && !(h_last_match && v_last_match));
+			run_v_hi <= enable || (running && !(h_last_match && v_last_match));
+			run_vp2 <= enable || (running && !(h_last_match && v_last_match));
+			run_vp2_hi <= enable || (running && !(h_last_match && v_last_match));
+			run_vrr <= enable || (running && !(h_last_match && v_last_match));
+			run_act <= enable || (running && !(h_last_match && v_last_match));
 		end
 	end
 
@@ -991,7 +996,7 @@ module atg_dc_tgen (
 		if (!rst_n) begin
 			h[11:6] <= 6'd0;
 			running <= 1'b0;
-		end else if (!enable) begin
+		end else if (!enable && (!running || (h_last_match && v_last_match))) begin
 			h[11:6] <= 6'd0;
 			running <= 1'b0;
 		end else if (!running) begin
