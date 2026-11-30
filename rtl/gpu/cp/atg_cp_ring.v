@@ -2653,6 +2653,8 @@ module atg_cp_ring #(
 		.O(rptr_we_q2)
 	);
 
+	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
+		(hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0]);
 	reg [21:0] p_end_r;
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -2660,7 +2662,9 @@ module atg_cp_ring #(
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
 		end else begin
-			if (rptr_we_q0) begin
+			if (rptr_mmio_rst_q0) begin
+				rptr[0] <= 22'd0;
+			end else if (rptr_we_q0) begin
 				rptr[0][10:0]  <= st_radv_b[0] ? p_end_r[10:0]  : saved_rptr[10:0];
 				rptr[0][21:11] <= st_radv_b[1] ? p_end_r[21:11] : saved_rptr[21:11];
 			end
@@ -2745,6 +2749,8 @@ module atg_cp_ring #(
 		.O(rptr_we_q2)
 	);
 
+	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
+		(hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0]);
 	reg [21:0] p_end_r;
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -2752,7 +2758,9 @@ module atg_cp_ring #(
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
 		end else begin
-			if (rptr_we_q0) begin
+			if (rptr_mmio_rst_q0) begin
+				rptr[0] <= 22'd0;
+			end else if (rptr_we_q0) begin
 				rptr[0][10:0]  <= st_radv_b[0] ? p_end_r[10:0]  : saved_rptr[10:0];
 				rptr[0][21:11] <= st_radv_b[1] ? p_end_r[21:11] : saved_rptr[21:11];
 			end
@@ -2807,19 +2815,26 @@ module atg_cp_ring #(
 	wire rptr_we_q1_hi = rptr_adv_q1_hi || ((rptr_rst_enb || (imm_rest_enb && q0_empty_r)) && (interrupted_qid == 2'd1));
 	wire rptr_we_q2_lo = rptr_adv_q2_lo || ((rptr_rst_en  || (imm_rest_en  && q0_empty_r)) && (interrupted_qid == 2'd2));
 	wire rptr_we_q2_hi = rptr_adv_q2_hi || ((rptr_rst_enb || (imm_rest_enb && q0_empty_r)) && (interrupted_qid == 2'd2));
+	wire rptr_mmio_rst_q0_lo = (hcr_we_cfg_open_r[0] && (widx_a == I_BASE0_LO || widx_a == I_BASE0)) ||
+		(hcr_we_cfg_open_r[2] && (widx_a == I_BASE0_HI)) ||
+		(hcr_we_cfg_open_r[3] && (widx_b == I_SIZE0 && wmask_c[0]));
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
 		end else begin
-			if (rptr_we_q0_lo) begin
-				rptr[0][5:0]   <= st_radv_f[0]  ? p_end_r[5:0]   : saved_rptr[5:0];
-				rptr[0][10:6]  <= st_radv_f[1]  ? p_end_r[10:6]  : saved_rptr[10:6];
-			end
-			if (rptr_we_q0_hi) begin
-				rptr[0][16:11] <= st_radv_f[2]  ? p_end_r[16:11] : saved_rptr[16:11];
-				rptr[0][21:17] <= st_radv_f[3]  ? p_end_r[21:17] : saved_rptr[21:17];
+			if (rptr_mmio_rst_q0_lo) begin
+				rptr[0] <= 22'd0;
+			end else begin
+				if (rptr_we_q0_lo) begin
+					rptr[0][5:0]   <= st_radv_f[0]  ? p_end_r[5:0]   : saved_rptr[5:0];
+					rptr[0][10:6]  <= st_radv_f[1]  ? p_end_r[10:6]  : saved_rptr[10:6];
+				end
+				if (rptr_we_q0_hi) begin
+					rptr[0][16:11] <= st_radv_f[2]  ? p_end_r[16:11] : saved_rptr[16:11];
+					rptr[0][21:17] <= st_radv_f[3]  ? p_end_r[21:17] : saved_rptr[21:17];
+				end
 			end
 			if (rptr_we_q1_lo) begin
 				rptr[1][5:0]   <= st_radv_f[4]  ? p_end_r[5:0]   : saved_rptr[5:0];
@@ -2868,13 +2883,16 @@ module atg_cp_ring #(
 	wire rptr_we_q0 = rptr_adv_q0 || ((rptr_rst_en || (imm_rest_en && q0_empty_r)) && (interrupted_qid == 2'd0));
 	wire rptr_we_q1 = rptr_adv_q1 || ((rptr_rst_en || (imm_rest_en && q0_empty_r)) && (interrupted_qid == 2'd1));
 	wire rptr_we_q2 = rptr_adv_q2 || ((rptr_rst_en || (imm_rest_en && q0_empty_r)) && (interrupted_qid == 2'd2));
+	wire rptr_mmio_rst_q0 = hcr_we_cfg && open &&
+		((widx_a == I_BASE0_LO) || (widx_a == I_BASE0) || (widx_a == I_BASE0_HI) || (widx_b == I_SIZE0 && wmask_c[0]));
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
 		end else begin
-			if (rptr_we_q0) rptr[0] <= st_radv_b[0] ? p_end_r : saved_rptr;
+			if (rptr_mmio_rst_q0) rptr[0] <= 22'd0;
+			else if (rptr_we_q0) rptr[0] <= st_radv_b[0] ? p_end_r : saved_rptr;
 			if (rptr_we_q1) rptr[1] <= st_radv_b[1] ? p_end_r : saved_rptr;
 			if (rptr_we_q2) rptr[2] <= st_radv_b[2] ? p_end_r : saved_rptr;
 		end

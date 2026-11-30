@@ -464,6 +464,7 @@ module atg_cp_ctl #(
 	wire wr_prot_tbl = (hcr_widx == I_PROT_LO) || (hcr_widx == I_PROT_HI);
 	wire locked_bad = hcr_we && (
 		((st != S_IDLE) && wr_locked_hi && wr_locked_9_11) ||
+		((hcr_widx == I_WDT) && (st != S_IDLE) && (st != S_RUN)) ||
 		((HAS_PROT != 0) && wr_prot_tbl && ((st != S_IDLE) || prot_sess_open))
 	);
 	wire wr_fi_lo = (hcr_widx[4:0] == I_FAULT_INFO[4:0]);

@@ -822,7 +822,7 @@ module atg_top #(
 		(HAS_EXT ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT : {NCLIENT{1'b0}}));
 	wire mc_unit_idle;
 	/* Session protection: the MC's and the CP's sides (atg_cp_prot). */
-	localparam PROT = HAS_PROT != 0 && HAS_CPU != 0;
+	localparam PROT = HAS_PROT != 0 && HAS_CPU != 0 && HAS_HW_WALKER == 0;
 	localparam [NCLIENT-1:0] RMW = HAS_ATOM != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_ATOM :
 		{NCLIENT{1'b0}};
 	wire mc_fault_prot, mc_fault_mem, mc_chk_idle, mc_inv_pending;

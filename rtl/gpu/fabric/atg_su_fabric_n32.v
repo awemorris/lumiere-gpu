@@ -300,7 +300,7 @@ module atg_su_fabric_n32 #(
 	wire [3:0] p_pt_exp_v, p_pt_exp_r;
 	wire [4*PT_W-1:0] p_pt_exp_d;
 
-	wire [3:0] p_tx_v, p_tx_r, p_tx_vs, p_tx_l, p_tr_v, p_tr_r, p_tr_l;
+	wire [3:0] p_tx_v, p_tx_r, p_tx_vs, p_tx_cs, p_tx_l, p_tr_v, p_tr_r, p_tr_l;
 	wire [31:0] p_tx_op;
 	wire [63:0] p_tx_slot, p_tx_samp; wire [15:0] p_tx_mask;
 	wire [4*640-1:0] p_tx_coord;

@@ -504,6 +504,7 @@ module atg_cp_seq #(
 	reg wm_hdr_bad_r;
 	reg [2:0] bd_flags_r;
 	reg bd_hdr_bad_r, bd_va_zero_r, bar_inval_desc_r;
+	reg [3:0] bar_inv_r;
 	(* max_fanout = 16 *) reg is_dispatch_r, is_mesh_r, is_load_const_r, is_draw_raw_r, is_barrier_r;
 	assign cs_mesh = is_mesh_r;
 
@@ -1407,7 +1408,8 @@ module atg_cp_seq #(
 	assign kick = !seq_abort && !nop_r && exec_go_b[1] && k_valid_r;
 `endif
 	assign kick_code = k_code_r;
-	assign inv = exec_go_b[1] ? inv_code_r : 4'd0;
+	wire bar_done_w = (st_c == Q_BARRIER) && !settle && pb_all_ok && !seq_abort && !nop_r && is_barrier_r;
+	assign inv = (exec_go_b[1] ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0);
 
 	wire is_query = !vendor && op == OP_QUERY;
 	wire fence_op = !vendor && (op == OP_FENCE || op == OP_WAIT_FENCE || op == OP_RESULT ||
@@ -2566,6 +2568,7 @@ module atg_cp_seq #(
 			bd_hdr_bad_r <= 1'b0;
 			bd_va_zero_r <= 1'b0;
 			bar_inval_desc_r <= 1'b0;
+			bar_inv_r <= 4'd0;
 			desc_bind_valid <= 1'b0;
 			desc_bind_cs <= 1'b0;
 			desc_bind_kind <= 1'b0;
@@ -2902,7 +2905,7 @@ module atg_cp_seq #(
 				is_bind_desc_r <= !h_vendor_a && (h_op_b == CMD_BIND_DESCRIPTOR_TABLE);
 				bd_flags_r <= hdr_r[18:16];
 				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
-				bar_inval_desc_r <= !h_vendor_a && (h_op_b == CMD_BARRIER) && hdr_r[21];
+				bar_inval_desc_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor_a && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end
 			if (st_dec_rep[14]) begin
@@ -3034,7 +3037,7 @@ module atg_cp_seq #(
 				is_bind_desc_r <= !h_vendor && (h_op_b == CMD_BIND_DESCRIPTOR_TABLE);
 				bd_flags_r <= hdr_r[18:16];
 				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
-				bar_inval_desc_r <= !h_vendor && (h_op_b == CMD_BARRIER) && hdr_r[21];
+				bar_inval_desc_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end
 			if (st_dec_b[8]) begin
@@ -3258,6 +3261,24 @@ module atg_cp_seq #(
 			desc_inval <= 1'b0;
 			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
 				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
+`ifdef SYNTH_KINTEX7
+			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
+`elsif SYNTH_KINTEX_ULTRASCALE
+			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
+`else
+			if (pay_hold_n && (pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r)) begin
+`endif
+				bar_inval_desc_r <= in_data[5];
+				bar_inv_r <= {in_data[1], 1'b0, in_data[2], in_data[4]};
+				pre_r <= {1'b0, in_data[0] ? 8'hFF : {1'b0,
+					(a0[1] | a0[2] | a0[3] | a0[6] | a0[7] | a0[8] | a0[10]),
+					1'b0,
+					a0[4],
+					(a0[2] | a0[10]),
+					a0[0],
+					a0[5],
+					(|a0[10:0])}};
+			end
 			if (pay_hold_n && (pay_pre_go && is_write_mem_r && p_is_3_r)) begin
 				if (wm_flags_r[0] && wm_flags_r[3]) begin
 					inv_code_r <= 4'b1111;
@@ -3642,7 +3663,7 @@ module atg_cp_seq #(
 					desc_bind_va    <= {a0_hi, a0};
 					desc_bind_size  <= a1[31:16];
 					desc_inval      <= bd_flags_r[1];
-				end else if (!seq_abort && !nop_r && is_barrier_r && bar_inval_desc_r && ego_ok && pb_all_ok) begin
+				end else if (bar_done_w && bar_inval_desc_r) begin
 					desc_inval      <= 1'b1;
 				end
 `ifdef SYNTH_ASIC

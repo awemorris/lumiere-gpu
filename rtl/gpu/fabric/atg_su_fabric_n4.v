@@ -216,6 +216,7 @@ module atg_su_fabric_n4 #(
 	wire [FW-1:0] q_req_d;
 	wire [RFW-1:0] q_rsp_d;
 	wire q_busy, q_scrub_busy, q_fault;
+	wire [7:0] q_fkind;
 	wire [31:0] q_faddr;
 	wire [3:0] q_fstage;
 
@@ -225,6 +226,7 @@ module atg_su_fabric_n4 #(
 	wire [31:0] n_st_wdata0, n_st_wdata1;
 	wire [3:0] n_inv0, n_inv1, n_sess0, n_sess1;
 	wire [1:0] n_busy, n_scrub_busy, n_fault;
+	wire [7:0] n_fkind0, n_fkind1;
 	wire [31:0] n_faddr0, n_faddr1;
 	wire [3:0] n_fstage0, n_fstage1;
 
@@ -278,6 +280,7 @@ module atg_su_fabric_n4 #(
 	wire w_at_err;
 
 	wire [3:0] su_busy_v, su_scrub_v, su_fault_v;
+	wire [7:0] su_fkind0, su_fkind1, su_fkind2, su_fkind3;
 	wire [31:0] su_faddr0, su_faddr1, su_faddr2, su_faddr3;
 	wire [3:0] su_fstage0, su_fstage1, su_fstage2, su_fstage3;
 	wire [3:0] fsm1_u, fsm2_u, fsm3_u;
@@ -555,6 +558,10 @@ module atg_su_fabric_n4 #(
 	wire q_comb_busy = n_busy[0] || n_busy[1] || su_busy_v[2] || su_busy_v[3];
 	wire q_comb_scrub = n_scrub_busy[0] || n_scrub_busy[1] || su_scrub_v[2] || su_scrub_v[3];
 	wire q_comb_fault = n_fault[0] || n_fault[1] || su_fault_v[2] || su_fault_v[3];
+	wire [7:0] q_comb_fkind = n_fault[0] ? n_fkind0 :
+	                          n_fault[1] ? n_fkind1 :
+	                          su_fault_v[2] ? su_fkind2 :
+	                          su_fault_v[3] ? su_fkind3 : 8'd0;
 	wire [31:0] q_comb_faddr = n_fault[0] ? n_faddr0 :
 	                           n_fault[1] ? n_faddr1 :
 	                           su_fault_v[2] ? su_faddr2 :

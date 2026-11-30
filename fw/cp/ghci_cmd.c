@@ -32,6 +32,11 @@ fw_cmd_bind_pipeline_pso(
 	if (command->reader->error)
 		return;
 
+	if (pso_gpu_va == 0u || (pso_gpu_va >> 32) != 0u) {
+		command->status = FW_VK_ERROR_DEVICE_LOST;
+		return;
+	}
+
 	/* DMA fetch 128-byte GhciPipelineState from shared memory */
 	error = fw_copy_in((uint32_t)pso_gpu_va, &pso, sizeof(GhciPipelineState));
 	if (error != 0) {
@@ -258,9 +263,9 @@ fw_cmd_execute_commands_packet(
 	command_dwords = fw_reader_u32(command->reader);
 	if (command->reader->error)
 		return;
-	if (sec_depth != 0u || (secondary_va & 0x3Fu) != 0 ||
+	if (sec_depth != 0u || (secondary_va >> 32) != 0u || (secondary_va & 0x3Fu) != 0 ||
 	    command_dwords == 0u || command_dwords > 0x0FFFFFFFu) {
-		command->status = VK_ERROR_VALIDATION_FAILED_EXT;
+		command->status = FW_VK_ERROR_UNKNOWN;
 		command->stop = 1;
 		return;
 	}
@@ -275,7 +280,7 @@ fw_cmd_execute_commands_packet(
 		dw_count = GHCI_HEADER_DWORDS(hdr);
 		if (dw_count < 1u || opcode == GHCI_CMD_EXECUTE_COMMANDS ||
 		    (dw_count - 1u) > ((sec_reader.end - sec_reader.addr) / 4u)) {
-			command->status = VK_ERROR_VALIDATION_FAILED_EXT;
+			command->status = FW_VK_ERROR_UNKNOWN;
 			command->stop = 1;
 			break;
 		}
@@ -288,9 +293,9 @@ fw_cmd_execute_commands_packet(
 			sub_cmd.in_frame = 1;
 			sub_cmd.reply = 0;
 			sub_cmd.stop = 0;
-			sub_cmd.status = VK_SUCCESS;
+			sub_cmd.status = FW_VK_SUCCESS;
 			fw_command_decode(&sub_cmd);
-			if (sub_cmd.status != VK_SUCCESS || sub_cmd.stop) {
+			if (sub_cmd.status != FW_VK_SUCCESS || sub_cmd.stop) {
 				command->status = sub_cmd.status;
 				command->stop = 1;
 				break;

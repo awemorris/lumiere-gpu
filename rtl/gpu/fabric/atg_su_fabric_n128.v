@@ -297,9 +297,9 @@ module atg_su_fabric_n128 #(
 	wire [1:0] bk_pt_exp_v, bk_pt_exp_r;
 	wire [2*PT_W-1:0] bk_pt_exp_d;
 
-	wire [1:0] bk_tx_v, bk_tx_r, bk_tx_vs, bk_tx_l, bk_tr_v, bk_tr_r, bk_tr_l;
+	wire [1:0] bk_tx_v, bk_tx_r, bk_tx_vs, bk_tx_cs, bk_tx_l, bk_tr_v, bk_tr_r, bk_tr_l;
 	wire [15:0] bk_tx_op;
-	wire [7:0] bk_tx_slot, bk_tx_samp, bk_tx_mask;
+	wire [31:0] bk_tx_slot, bk_tx_samp; wire [7:0] bk_tx_mask;
 	wire [2*640-1:0] bk_tx_coord;
 	wire [23:0] bk_tx_off;
 	wire [31:0] bk_tx_tag, bk_tr_tag;
@@ -1131,7 +1131,7 @@ module atg_su_fabric_n128 #(
 			.c_tr_valid(c_tr_v[3:0]), .c_tr_ready(c_tr_r[3:0]), .c_tr_tag(c_tr_tag[0*16 +: 64]),
 			.c_tr_data(c_tr_data[0*512 +: 4*512]), .c_tr_last(c_tr_l[3:0]),
 			.p_tx_valid(bk_tx_v[0]), .p_tx_ready(bk_tx_r[0]), .p_tx_op(bk_tx_op[0*8 +: 8]),
-			.p_tx_slot(bk_tx_slot[0*4 +: 4]), .p_tx_samp_slot(bk_tx_samp[0*4 +: 4]), .p_tx_vs(bk_tx_vs[0]), .p_tx_cs(bk_tx_cs[0]),
+			.p_tx_slot(bk_tx_slot[0*16 +: 16]), .p_tx_samp_slot(bk_tx_samp[0*16 +: 16]), .p_tx_vs(bk_tx_vs[0]), .p_tx_cs(bk_tx_cs[0]),
 			.p_tx_mask(bk_tx_mask[0*4 +: 4]), .p_tx_coord(bk_tx_coord[0*640 +: 640]), .p_tx_off(bk_tx_off[0*12 +: 12]),
 			.p_tx_tag(bk_tx_tag[0*16 +: 16]), .p_tx_last(bk_tx_l[0]),
 			.p_tr_valid(bk_tr_v[0]), .p_tr_ready(bk_tr_r[0]), .p_tr_tag(bk_tr_tag[0*16 +: 16]),
@@ -1146,7 +1146,7 @@ module atg_su_fabric_n128 #(
 			.c_tr_valid(c_tr_v[7:4]), .c_tr_ready(c_tr_r[7:4]), .c_tr_tag(c_tr_tag[4*16 +: 64]),
 			.c_tr_data(c_tr_data[4*512 +: 4*512]), .c_tr_last(c_tr_l[7:4]),
 			.p_tx_valid(bk_tx_v[1]), .p_tx_ready(bk_tx_r[1]), .p_tx_op(bk_tx_op[1*8 +: 8]),
-			.p_tx_slot(bk_tx_slot[1*4 +: 4]), .p_tx_samp_slot(bk_tx_samp[1*4 +: 4]), .p_tx_vs(bk_tx_vs[1]), .p_tx_cs(bk_tx_cs[1]),
+			.p_tx_slot(bk_tx_slot[1*16 +: 16]), .p_tx_samp_slot(bk_tx_samp[1*16 +: 16]), .p_tx_vs(bk_tx_vs[1]), .p_tx_cs(bk_tx_cs[1]),
 			.p_tx_mask(bk_tx_mask[1*4 +: 4]), .p_tx_coord(bk_tx_coord[1*640 +: 640]), .p_tx_off(bk_tx_off[1*12 +: 12]),
 			.p_tx_tag(bk_tx_tag[1*16 +: 16]), .p_tx_last(bk_tx_l[1]),
 			.p_tr_valid(bk_tr_v[1]), .p_tr_ready(bk_tr_r[1]), .p_tr_tag(bk_tr_tag[1*16 +: 16]),
