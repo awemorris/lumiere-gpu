@@ -40,6 +40,7 @@ module atg_su_dec #(
 	input wire [WARP_W-1:0] d_warp,
 	input wire [15:0] d_pc,
 	input wire [63:0] d_instr,
+	input wire [6:0] d_nregs,
 	output wire u_valid,
 	input wire u_ready,
 	output wire [WARP_W-1:0] u_warp,
@@ -184,33 +185,41 @@ module atg_su_dec #(
 	wire [6:0] d_rs3f = {d_w1[7:6], d_w0[31:27]};
 
 	/* Operand checks (design §3.4.1: registers beyond NREGS, rq without SA). */
-	function src_bad;
+	function src_bad_nr;
 		input [6:0] r;
+		input [6:0] nr;
 		begin
 			if (r == 7'd63)
-				src_bad = HAS_SA == 0;
+				src_bad_nr = HAS_SA == 0;
 			else
-				src_bad = !r[6] && ({25'd0, r} >= NREGS);
+				src_bad_nr = !r[6] && (r >= nr);
 		end
 	endfunction
+
+	wire [6:0] d_nr_clamped = (d_nregs < NREGS[6:0]) ? d_nregs : NREGS[6:0];
+	wire [6:0] d_nr_m1_s, d_nr_m2_s, d_nr_m3_s;
+	wire d_nr_m1_bo, d_nr_m2_bo, d_nr_m3_bo;
+	am_sub #(.W(7)) u_d_nrm1 (.a(d_nr_clamped), .b(7'd1), .bi(1'b0), .d(d_nr_m1_s), .bo(d_nr_m1_bo));
+	am_sub #(.W(7)) u_d_nrm2 (.a(d_nr_clamped), .b(7'd2), .bi(1'b0), .d(d_nr_m2_s), .bo(d_nr_m2_bo));
+	am_sub #(.W(7)) u_d_nrm3 (.a(d_nr_clamped), .b(7'd3), .bi(1'b0), .d(d_nr_m3_s), .bo(d_nr_m3_bo));
 
 	wire d_rs1_lt_60 = (d_rs1 < 7'd60);
 	wire d_rs1_lt_61 = (d_rs1 < 7'd61);
 	wire d_rs1_lt_62 = (d_rs1 < 7'd62);
-	wire d_rs1_bad_t4 = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 3 || !d_rs1_lt_60) :
+	wire d_rs1_bad_t4 = !d_rs1[6] ? (d_nr_m3_bo || (d_rs1 >= d_nr_m3_s) || !d_rs1_lt_60) :
 		(d_rs1 == 7'd93 || d_rs1 == 7'd94 || d_rs1 == 7'd95 ||
 		 d_rs1 == 7'd124 || d_rs1 == 7'd125 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
-	wire d_rs1_bad_t3 = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 2 || !d_rs1_lt_61) :
+	wire d_rs1_bad_t3 = !d_rs1[6] ? (d_nr_m2_bo || (d_rs1 >= d_nr_m2_s) || !d_rs1_lt_61) :
 		(d_rs1 == 7'd94 || d_rs1 == 7'd95 || d_rs1 == 7'd125 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
-	wire d_pair_bad = !d_rs1[6] ? ({25'd0, d_rs1} >= NREGS - 1 || !d_rs1_lt_62) :
+	wire d_pair_bad = !d_rs1[6] ? (d_nr_m1_bo || (d_rs1 >= d_nr_m1_s) || !d_rs1_lt_62) :
 		(d_rs1 == 7'd95 || d_rs1 == 7'd126 || d_rs1 == 7'd127);
-	wire d_src1_bad = src_bad(d_rs1);
-	wire d_src2_bad = src_bad(d_rs2);
-	wire d_src3_bad = src_bad(d_rs3f);
+	wire d_src1_bad = src_bad_nr(d_rs1, d_nr_clamped);
+	wire d_src2_bad = src_bad_nr(d_rs2, d_nr_clamped);
+	wire d_src3_bad = src_bad_nr(d_rs3f, d_nr_clamped);
 	wire d_dst_bad_64 = d_rd[6];
 	wire d_dst_bad_63 = (d_rd == 7'd63);
-	wire d_dst_bad_tex = ({25'd0, d_rd} >= NREGS - 3) || (&d_rd[5:2]);
-	wire d_dst_bad_ge = ({25'd0, d_rd} >= NREGS);
+	wire d_dst_bad_tex = d_nr_m3_bo || (d_rd >= d_nr_m3_s) || (&d_rd[5:2]);
+	wire d_dst_bad_ge = (d_rd >= d_nr_clamped);
 	wire d_rqs1 = (d_rs1 == 7'd63);
 	wire d_rqs2 = (d_rs2 == 7'd63);
 	wire d_rqs3 = (d_rs3f == 7'd63);
@@ -251,8 +260,8 @@ module atg_su_dec #(
 	generate
 	if (PIPE_TAB != 0) begin : g_pipe_tab2
 		/* Stage 0a: Register raw instruction into main 82b am_skid + lockstep table skids */
-		localparam integer P0_W = 64 + 16 + WARP_W;
-		wire [P0_W-1:0] p0_in_vec = {d_w1, d_w0, d_pc, d_warp};
+		localparam integer P0_W = 64 + 16 + 7 + WARP_W;
+		wire [P0_W-1:0] p0_in_vec = {d_w1, d_w0, d_pc, d_nr_clamped, d_warp};
 		wire            p0_valid;
 		wire            p0_out_ready;
 		wire [P0_W-1:0] p0_out_vec;
@@ -332,8 +341,9 @@ module atg_su_dec #(
 
 		wire [31:0] p0_w1, p0_w0;
 		wire [15:0] p0_pc;
+		wire [6:0]  p0_nregs;
 		wire [WARP_W-1:0] p0_warp;
-		assign {p0_w1, p0_w0, p0_pc, p0_warp} = p0_out_vec;
+		assign {p0_w1, p0_w0, p0_pc, p0_nregs, p0_warp} = p0_out_vec;
 
 		/* Stage 0b: Constant/narrow-opc decode tables + operand checks + hi11 -> p1_* FFs */
 		wire [4:0] p0_op_sub, p0_op_rs2f, p0_oi_sub, p0_oi_rs2f, p0_fp_sub, p0_fp_rs2f;
@@ -427,30 +437,37 @@ module atg_su_dec #(
 		wire       p0_r2_co_unused;
 		am_add #(.W(7)) u_p0_rs1_2 (.a(p0_rs1), .b(7'd2), .ci(1'b0), .s(p0_rs1_2), .co(p0_r2_co_unused));
 
-		wire p0_rs1_bad_t4 = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 3 || (p0_rs1 >= 7'd60)) :
+		wire [6:0] p0_nr_m1_s, p0_nr_m2_s, p0_nr_m3_s;
+		wire p0_nr_m1_bo, p0_nr_m2_bo, p0_nr_m3_bo;
+		am_sub #(.W(7)) u_p0_nrm1 (.a(p0_nregs), .b(7'd1), .bi(1'b0), .d(p0_nr_m1_s), .bo(p0_nr_m1_bo));
+		am_sub #(.W(7)) u_p0_nrm2 (.a(p0_nregs), .b(7'd2), .bi(1'b0), .d(p0_nr_m2_s), .bo(p0_nr_m2_bo));
+		am_sub #(.W(7)) u_p0_nrm3 (.a(p0_nregs), .b(7'd3), .bi(1'b0), .d(p0_nr_m3_s), .bo(p0_nr_m3_bo));
+
+		wire p0_rs1_bad_t4 = !p0_rs1[6] ? (p0_nr_m3_bo || (p0_rs1 >= p0_nr_m3_s) || (p0_rs1 >= 7'd60)) :
 			(p0_rs1 == 7'd93 || p0_rs1 == 7'd94 || p0_rs1 == 7'd95 ||
 			 p0_rs1 == 7'd124 || p0_rs1 == 7'd125 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
-		wire p0_rs1_bad_t3 = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 2 || (p0_rs1 >= 7'd61)) :
+		wire p0_rs1_bad_t3 = !p0_rs1[6] ? (p0_nr_m2_bo || (p0_rs1 >= p0_nr_m2_s) || (p0_rs1 >= 7'd61)) :
 			(p0_rs1 == 7'd94 || p0_rs1 == 7'd95 || p0_rs1 == 7'd125 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
-		wire p0_pair_bad = !p0_rs1[6] ? ({25'd0, p0_rs1} >= NREGS - 1 || (p0_rs1 >= 7'd62)) :
+		wire p0_pair_bad = !p0_rs1[6] ? (p0_nr_m1_bo || (p0_rs1 >= p0_nr_m1_s) || (p0_rs1 >= 7'd62)) :
 			(p0_rs1 == 7'd95 || p0_rs1 == 7'd126 || p0_rs1 == 7'd127);
-		wire p0_src1_bad = src_bad(p0_rs1);
-		wire p0_src2_bad = src_bad(p0_rs2);
-		wire p0_src3_bad = src_bad(p0_rs3f);
+		wire p0_src1_bad = src_bad_nr(p0_rs1, p0_nregs);
+		wire p0_src2_bad = src_bad_nr(p0_rs2, p0_nregs);
+		wire p0_src3_bad = src_bad_nr(p0_rs3f, p0_nregs);
 		wire p0_dst_bad_64 = p0_rd[6];
 		wire p0_dst_bad_63 = (p0_rd == 7'd63);
-		wire p0_dst_bad_tex = ({25'd0, p0_rd} >= NREGS - 3) || (&p0_rd[5:2]);
-		wire p0_dst_bad_ge = ({25'd0, p0_rd} >= NREGS);
-		wire p0_dst_bad_pair  = ({25'd0, p0_rd}  >= NREGS - 1) || (p0_rd  >= 7'd62);
-		wire p0_src2_bad_pair = p0_rs2[6] || ({25'd0, p0_rs2} >= NREGS - 1) || (p0_rs2 >= 7'd62);
+		wire p0_dst_bad_tex = p0_nr_m3_bo || (p0_rd >= p0_nr_m3_s) || (&p0_rd[5:2]);
+		wire p0_dst_bad_ge = (p0_rd >= p0_nregs);
+		wire p0_dst_bad_pair  = p0_nr_m1_bo || (p0_rd >= p0_nr_m1_s) || (p0_rd >= 7'd62);
+		wire p0_src2_bad_pair = p0_rs2[6] || p0_nr_m1_bo || (p0_rs2 >= p0_nr_m1_s) || (p0_rs2 >= 7'd62);
 		wire p0_rqs1 = (p0_rs1 == 7'd63);
 		wire p0_rqs2 = (p0_rs2 == 7'd63);
 		wire p0_rqs3 = (p0_rs3f == 7'd63);
 		wire p0_rqs1_2 = (p0_rs1_2 == 7'd63);
 		wire [5:0] p0_tex_field  = {p0_w1[15:14], p0_w1[20:17]};
 		wire [5:0] p0_samp_field = {p0_w1[30], p0_w1[16], p0_w1[9:6]};
-		wire p0_tex_idx_bad  = p0_w1[21] && ({26'd0, p0_tex_field}  >= ((NREGS < 63) ? NREGS : 63));
-		wire p0_samp_idx_bad = p0_w1[21] && ({26'd0, p0_samp_field} >= ((NREGS < 63) ? NREGS : 63));
+		wire [6:0] p0_nr_tcap = (p0_nregs < 7'd63) ? p0_nregs : 7'd63;
+		wire p0_tex_idx_bad  = p0_w1[21] && ({1'b0, p0_tex_field}  >= p0_nr_tcap);
+		wire p0_samp_idx_bad = p0_w1[21] && ({1'b0, p0_samp_field} >= p0_nr_tcap);
 		wire p0_tex_w1_bad   = p0_w1[31] || p0_tex_idx_bad;
 		wire p0_samp_nz      = (p0_samp_field != 6'd0);
 		wire p0_texsz_w1_bad = (p0_w1[31:22] != 10'd0) || p0_w1[16] || (p0_w1[9:6] != 4'd0) || p0_tex_idx_bad;
@@ -1049,8 +1066,9 @@ module atg_su_dec #(
 		wire need_ms = unit == ATG_UNIT_TEX && op[1:0] == 2'd3 && op[6] && op[3];
 		wire [5:0] tex_field  = {w1[15:14], w1[20:17]};
 		wire [5:0] samp_field = {w1[30], w1[16], w1[9:6]};
-		wire tex_idx_bad  = w1[21] && ({26'd0, tex_field}  >= ((NREGS < 63) ? NREGS : 63));
-		wire samp_idx_bad = w1[21] && ({26'd0, samp_field} >= ((NREGS < 63) ? NREGS : 63));
+		wire [6:0] d_nr_tcap = (d_nr_clamped < 7'd63) ? d_nr_clamped : 7'd63;
+		wire tex_idx_bad  = w1[21] && ({1'b0, tex_field}  >= d_nr_tcap);
+		wire samp_idx_bad = w1[21] && ({1'b0, samp_field} >= d_nr_tcap);
 		wire is_texf      = tex && (op[1:0] == 2'd2);
 		wire is_texsz     = (unit == ATG_UNIT_TEX) && (op[1:0] == 2'd3);
 		wire tex_bad      = (tex && (w1[31] || tex_idx_bad || (is_texf ? (samp_field != 6'd0) : samp_idx_bad))) ||

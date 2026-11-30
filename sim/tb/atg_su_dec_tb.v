@@ -40,12 +40,12 @@ module atg_su_dec_tb;
 
 	atg_su_dec dut_a (
 		.clk(clk), .rst_n(rst_n), .d_valid(d_valid), .d_ready(d_ready_a), .d_warp(d_warp),
-		.d_pc(d_pc), .d_instr(d_instr), .u_valid(u_valid_a), .u_ready(u_ready),
+		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd32), .u_valid(u_valid_a), .u_ready(u_ready),
 		.u_warp(u_warp_a), .u_pc(u_pc_a), .u_uop(u_uop_a)
 	);
 	atg_su_dec #(.NREGS(64), .PACKED(1), .SUBGROUP(1), .HAS_SA(1), .MS4(1)) dut_b (
 		.clk(clk), .rst_n(rst_n), .d_valid(d_valid), .d_ready(d_ready_b), .d_warp(d_warp),
-		.d_pc(d_pc), .d_instr(d_instr), .u_valid(u_valid_b), .u_ready(u_ready),
+		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd64), .u_valid(u_valid_b), .u_ready(u_ready),
 		.u_warp(u_warp_b), .u_pc(u_pc_b), .u_uop(u_uop_b)
 	);
 

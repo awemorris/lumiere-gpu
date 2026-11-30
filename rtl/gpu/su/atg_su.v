@@ -1040,12 +1040,30 @@ module atg_su #(
 	wire [15:0] dec_u_pc;
 	wire [UOP_W-1:0] dec_u_uop;
 
+	localparam [6:0] NREGS_CLAMP = (NREGS > 63) ? 7'd63 : NREGS[6:0];
+	reg [6:0] vs_nregs_r, fs_nregs_r, cs_nregs_r;
+	always @(posedge clk or posedge rst_sync)
+		if (rst_sync) begin
+			vs_nregs_r <= NREGS_CLAMP;
+			fs_nregs_r <= NREGS_CLAMP;
+			cs_nregs_r <= NREGS_CLAMP;
+		end else if (st_we && (st_idx == GHCI_S_VS_WORDS)) begin
+			vs_nregs_r <= (st_wdata[7:0] != 8'd0 && st_wdata[7:0] < {1'b0, NREGS_CLAMP}) ? st_wdata[6:0] : NREGS_CLAMP;
+			fs_nregs_r <= (st_wdata[15:8] != 8'd0 && st_wdata[15:8] < {1'b0, NREGS_CLAMP}) ? st_wdata[14:8] : NREGS_CLAMP;
+		end else if (st_we && (st_idx == GHCI_S_CS_WORDS)) begin
+			cs_nregs_r <= (st_wdata[23:16] != 8'd0 && st_wdata[23:16] < {1'b0, NREGS_CLAMP}) ? st_wdata[22:16] : NREGS_CLAMP;
+		end
+
+	wire [1:0] dec_stage_w = warp_stage[skid_d_warp];
+	wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w == 2'd2) ? cs_nregs_r : vs_nregs_r;
+
 	atg_su_dec #(
 		.WARP_W(WARP_W), .UOP_W(UOP_W), .NREGS(NREGS), .PACKED(PACKED), .SUBGROUP(SUBGROUP),
 		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W)
 	) dec (
 		.clk(clk), .rst_n(rst_n),
 		.d_valid(skid_d_valid), .d_ready(skid_d_ready), .d_warp(skid_d_warp), .d_pc(skid_d_pc), .d_instr(skid_d_instr),
+		.d_nregs(dec_nregs_w),
 		.u_valid(dec_u_valid), .u_ready(dec_u_ready), .u_warp(dec_u_warp), .u_pc(dec_u_pc), .u_uop(dec_u_uop)
 	);
 
