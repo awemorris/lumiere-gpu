@@ -945,6 +945,7 @@ fw_mmu_session_open_pt(
 	if (init_pt_pa != 0u && (init_pt_pa >> 32) == 0ull)
 		mmu_clear_page((uint32_t)init_pt_pa);
 	hw_write(HW_MMU_SESSION, ((session_id & 0xFFFFu) << 16) | 0x100u | slot);
+	hw_write(HW_MMU_SESSION, slot);
 	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));
 	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
 

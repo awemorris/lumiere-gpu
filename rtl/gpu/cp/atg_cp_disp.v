@@ -475,6 +475,7 @@ module atg_cp_disp #(
 	reg [5:0]  rq_fflags  [0:7];
 	reg [30:0] rq_val     [0:7];
 	reg [63:0] rq_rec_pa  [0:7];
+	reg [31:0] rq_epoch   [0:7];
 
 	reg [6:0] enq_seq;
 	wire do_enq = disp_enq_valid && disp_enq_ready;
@@ -543,6 +544,14 @@ module atg_cp_disp #(
 	);
 	wire pq_head_epoch_ok = !pq_fflags[pq_head][4] || !pq_epoch_diff[31];
 
+	wire [31:0] rq_epoch_diff;
+	wire        rq_epoch_bo_unused;
+	am_sub #(.W(32)) u_rq_epoch_sub (
+		.a(done_epoch), .b(rq_epoch[rq_head]), .bi(1'b0),
+		.d(rq_epoch_diff), .bo(rq_epoch_bo_unused)
+	);
+	wire rq_head_epoch_ok = rq_is_set[rq_head] || !rq_fflags[rq_head][4] || !rq_epoch_diff[31];
+
 	/* DSQ Ordering readiness checks */
 	wire [6:0] cq_hg = cq_gseq[cq_head];
 	wire [6:0] pq_hg = pq_gseq[pq_head];
@@ -568,7 +577,7 @@ module atg_cp_disp #(
 		(ctrl_busy && !fn_gseq_lt(rq_hg, ctrl_act_gseq)) ||
 		((cq_count != 4'd0) && !fn_gseq_lt(rq_hg, cq_hg));
 	wire cur_head_ready = (rq_count != 4'd0) && !cur_dc_busy && !cur_rec_due &&
-		!cur_wait_ctl;
+		!cur_wait_ctl && rq_head_epoch_ok;
 
 	/* ------------------------------------------------ Shared Arithmetic Units */
 	reg  [ADDR_W-1:0] amb_add_a, amb_add_b;
@@ -875,7 +884,7 @@ module atg_cp_disp #(
 				pq_fmt8[ii] <= 8'd0; pq_dcfmt[ii] <= 2'd0; pq_fflags[ii] <= 6'd0;
 				pq_val[ii] <= 31'd0; pq_rec_pa[ii] <= 64'd0; pq_epoch[ii] <= 32'd0;
 				rq_is_set[ii] <= 1'b0; rq_gseq[ii] <= 7'd0; rq_base[ii] <= 64'd0;
-				rq_fflags[ii] <= 6'd0; rq_val[ii] <= 31'd0; rq_rec_pa[ii] <= 64'd0;
+				rq_fflags[ii] <= 6'd0; rq_val[ii] <= 31'd0; rq_rec_pa[ii] <= 64'd0; rq_epoch[ii] <= 32'd0;
 			end
 			enq_seq <= 7'd0;
 
@@ -977,6 +986,11 @@ module atg_cp_disp #(
 			if (taken[0] && pri_dc_busy) begin
 				pri_dc_busy <= 1'b0;
 				if (!taken_cancel[0]) begin
+					if (r_enable && !has_image) begin
+						d_we <= 1'b1; d_idx <= DC_I_CTRL;
+						d_wdata <= {26'd0, pri_dc_dcfmt, 1'b0, r_test, 1'b0, 1'b1};
+						d_wmask <= 32'hFFFF_FFFF;
+					end
 					has_image <= 1'b1;
 					active_fb_base <= pri_dc_base;
 					active_fb_stride <= pri_dc_stride;
@@ -1501,7 +1515,7 @@ module atg_cp_disp #(
 						if (!r_enable)
 							underflow_sticky <= 1'b0;
 						d_we <= 1'b1; d_idx <= DC_I_CTRL;
-						d_wdata <= {26'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
+						d_wdata <= {26'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, (has_image | set_next_flags[2])};
 						d_wmask <= 32'hFFFF_FFFF;
 						r_test <= set_next_flags[2];
 						if (!r_enable && has_cursor_image && (HAS_CURSOR != 0)) begin
@@ -2465,6 +2479,7 @@ module atg_cp_disp #(
 				rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
 				rq_val[rq_tail] <= pkt_dw[7][30:0];
 				rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
+				rq_epoch[rq_tail] <= submit_epoch;
 				rq_tail <= fn_inc3(rq_tail);
 			end
 			if (pop_rq)

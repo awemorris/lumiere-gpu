@@ -2642,6 +2642,7 @@ fw_cmd_write_mem_packet(
 	if (bound_session_dropped != 0u)
 		return;
 	if (stage > GHCI_WRITE_MEM_STAGE_BOTTOM ||
+	    (stage == GHCI_WRITE_MEM_STAGE_TOP && flush != 0u) ||
 	    (dst_va & (bytes - 1u)) != 0ull) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
