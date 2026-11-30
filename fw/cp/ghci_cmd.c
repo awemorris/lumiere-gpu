@@ -530,6 +530,8 @@ fw_cmd_bind_pipeline_pso(
 		fw_emit_set(GHCI_S_FS_BASE, 0u);
 	if (pso.cs_code_va != 0u)
 		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.cs_code_va);
+	else if (pso.ms_code_va != 0u)
+		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.ms_code_va);
 
 	/* Dispatch graphics pipeline state only when graphics stages are present */
 	if (has_gfx) {
@@ -1314,13 +1316,22 @@ ghci_fault_poll(void)
 	if (fault_log_enabled && fault_log_ring_pa != 0ull && fault_log_capacity >= 2u && sid != 0u) {
 		GhciFaultRecord rec;
 		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
+		uint32_t mc_cli = (st >> 9) & 0xFu;
+		uint32_t unit = 0u;
+		if (mc_cli == 4u || mc_cli == 5u) unit = 1u;      /* BLT */
+		else if (mc_cli == 8u) unit = 2u;                 /* VF */
+		else if (mc_cli == 9u) unit = 3u;                 /* TU */
+		else if (mc_cli == 10u) unit = 4u;                /* ROP */
+		else if (mc_cli >= 12u) unit = 5u;                /* SU */
 		rec.seq = fault_log_next_seq++;
 		rec.fault_addr = va;
 		rec.timestamp = ghci_read_cycle64();
 		rec.session_id = sid & 0xFFFFu;
-		rec.fault_info_word = ((st >> 1) & 0xFu) | (((st >> 9) & 0xFu) << 4) | (hw_slot << 24);
-		(void)fw_copy_out((uint32_t)fault_log_ring_pa + idx * sizeof(GhciFaultRecord),
-				  &rec, sizeof(rec));
+		rec.fault_info_word = ((st >> 1) & 0xFu) | (unit << 4);
+		if (fw_copy_out((uint32_t)fault_log_ring_pa + idx * sizeof(GhciFaultRecord),
+				&rec, sizeof(rec)) != 0) {
+			hw_write(HW_UOP_LAST, (0x3Fu << 24) | (5u << 8));
+		}
 	}
 }
 
@@ -1680,10 +1691,6 @@ fw_cmd_dispatch_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_topology == 7u) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
-	}
 	if ((buf_va >> 32) != 0u || (offset & 3u) != 0u || res0 != 0u || res1 != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;

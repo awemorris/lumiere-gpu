@@ -1539,7 +1539,7 @@ module atg_cp #(
 		.mmu_fault_sess_id(mmu_fault_sess_id),
 		.mmu_fault_addr(mmu_fault_addr),
 		.prot_sess_open(prot_sess_open),
-		.wdt_tag((HAS_PROT != 0) ? wdt_tag : {3'd0, active_slot_5}),
+		.wdt_tag(((HAS_PROT != 0) && (|wdt_tag)) ? wdt_tag : {3'd0, active_slot_5}),
 		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : eff_bound_sess_16),
 		.submit_pulse(blt_kick_r || draw_kick_r || cs_kick_r || raw_kick_r),
 		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0], fence_fault_b[0],
