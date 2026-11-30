@@ -323,19 +323,31 @@ module atg_tu #(
 		input [13:0] wb;
 		begin
 			case (fmt)
+			/* 1B: R8_* (0x10..0x13), S8 (0x73) */
 			8'h10, 8'h11, 8'h12, 8'h13, 8'h73:
 				tu_fmt_row_bytes = {16'd0, w};
-			8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h06,
-			8'h14, 8'h15, 8'h16, 8'h17, 8'h18, 8'h19, 8'h1A, 8'h1B, 8'h1C, 8'h70:
+			/* 2B: P16 (0x01..0x03), R8G8 (0x18..0x1B), R16 (0x30..0x34), D16 (0x70) */
+			8'h01, 8'h02, 8'h03,
+			8'h18, 8'h19, 8'h1A, 8'h1B,
+			8'h30, 8'h31, 8'h32, 8'h33, 8'h34, 8'h70:
 				tu_fmt_row_bytes = {15'd0, w, 1'b0};
-			8'h38, 8'h39, 8'h3A, 8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h75:
+			/* 8B: R16G16B16A16 (0x40..0x44), R32G32 (0x5A..0x5C), D32F_S8 (0x75) */
+			8'h40, 8'h41, 8'h42, 8'h43, 8'h44,
+			8'h5A, 8'h5B, 8'h5C, 8'h75:
 				tu_fmt_row_bytes = {13'd0, w, 3'b0};
-			8'h50, 8'h51, 8'h52:
+			/* 16B: R32G32B32A32 (0x6A..0x6C) */
+			8'h6A, 8'h6B, 8'h6C:
 				tu_fmt_row_bytes = {12'd0, w, 4'b0};
-			8'h80, 8'h81, 8'h86, 8'h87, 8'h90, 8'h91, 8'h92, 8'h93:
+			/* 8B/4x4-block: BC1 (0x80..0x83), BC4 (0x88..0x89), ETC2_RGB/A1 (0x90..0x93), EAC_R11 (0x96..0x97) */
+			8'h80, 8'h81, 8'h82, 8'h83, 8'h88, 8'h89,
+			8'h90, 8'h91, 8'h92, 8'h93, 8'h96, 8'h97:
 				tu_fmt_row_bytes = {15'd0, wb, 3'b0};
-			8'h82, 8'h83, 8'h84, 8'h85, 8'h88, 8'h89, 8'h8A, 8'h8B, 8'h94, 8'h95, 8'h96, 8'h97:
+			/* 16B/4x4-block: BC2/BC3/BC5/BC6H/BC7 (0x84..0x87, 0x8A..0x8F), ETC2_RGBA (0x94..0x95), EAC_RG11 (0x98..0x99) */
+			8'h84, 8'h85, 8'h86, 8'h87,
+			8'h8A, 8'h8B, 8'h8C, 8'h8D, 8'h8E, 8'h8F,
+			8'h94, 8'h95, 8'h98, 8'h99:
 				tu_fmt_row_bytes = {14'd0, wb, 4'b0};
+			/* 4B: P32 (0x04..0x07), RGBA8/BGRA8 (0x20..0x2C), R16G16 (0x38..0x3C), R32 (0x52..0x54), D24/D32F/D24S8 */
 			default:
 				tu_fmt_row_bytes = {14'd0, w, 2'd0};
 			endcase
@@ -345,8 +357,8 @@ module atg_tu #(
 	wire [31:0] dt_mip_row_64;
 	am_add #(.W(32)) u_dt_mip_r64 (.a(dt_mip_row_raw), .b(32'd63), .ci(1'b0), .s(dt_mip_row_64), .co());
 	wire [31:0] dt_mip_row_eff = (dt_mip_idx == 4'd0 && dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] :
-		(dt_tex_raw[208] ? {dt_mip_row_64[31:6], 6'd0} : dt_mip_row_raw);
-	wire        dt_is_blk = (dt_tex_raw[119:112] >= 8'h80) && (dt_tex_raw[119:112] <= 8'h97);
+		(!dt_tex_raw[208] ? {dt_mip_row_64[31:6], 6'd0} : dt_mip_row_raw);
+	wire        dt_is_blk = (dt_tex_raw[119:112] >= 8'h80) && (dt_tex_raw[119:112] <= 8'h99);
 	wire [15:0] dt_h_p3;
 	am_add #(.W(16)) u_dt_hp3 (.a(dt_mip_h), .b(16'd3), .ci(1'b0), .s(dt_h_p3), .co());
 	wire [15:0] dt_h_eff = dt_is_blk ? {2'd0, dt_h_p3[15:2]} : dt_mip_h;
@@ -501,7 +513,7 @@ module atg_tu #(
 				dt_mip_w   <= (dt_mip_w[15:1] != 15'd0) ? {1'b0, dt_mip_w[15:1]} : 16'd1;
 				dt_mip_h   <= (dt_mip_h[15:1] != 15'd0) ? {1'b0, dt_mip_h[15:1]} : 16'd1;
 				dt_mip_idx <= dt_mip_idx_p1;
-				if ((dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0))
+				if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0))
 					dt_st <= DT_TEX_WR;
 			end
 			DT_TEX_WR: begin

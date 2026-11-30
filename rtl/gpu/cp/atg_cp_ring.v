@@ -2144,7 +2144,7 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_igh0 (.I0(is_ghci), .O(is_ghci_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_igh1 (.I0(is_ghci), .O(is_ghci_b[1]));
 	assign is_ghci_b[2] = is_ghci;
-	wire is_ghci_fw = (CLASS_V != 0) && (
+	wire is_ghci_fw = (CLASS_V != 0) && (hdr_data[31:30] == 2'd0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
 		(hdr_data[7:0] == 8'h14) ||
@@ -2165,7 +2165,7 @@ module atg_cp_ring #(
 	assign is_ghci_b[0] = is_ghci;
 	assign is_ghci_b[1] = is_ghci;
 	assign is_ghci_b[2] = is_ghci;
-	wire is_ghci_fw = (CLASS_V != 0) && (
+	wire is_ghci_fw = (CLASS_V != 0) && (hdr_data[31:30] == 2'd0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
 		(hdr_data[7:0] == 8'h14) ||
@@ -2189,7 +2189,7 @@ module atg_cp_ring #(
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_57 = (hdc_op7[7:3] == 5'b01010);
 	wire is_ghci_cmp = ((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00)));
-	wire is_ghci_fw = (CLASS_V != 0) && (
+	wire is_ghci_fw = (CLASS_V != 0) && (hdr_data[31:30] == 2'd0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
 		(hdr_data[7:0] == 8'h14) ||
@@ -2209,7 +2209,7 @@ module atg_cp_ring #(
 		is_ghci     ? ghci_n : hdr_data[7:0]
 	};
 `else
-	wire is_ghci_fw = (CLASS_V != 0) && (
+	wire is_ghci_fw = (CLASS_V != 0) && (hdr_data[31:30] == 2'd0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
 		(hdr_data[7:0] == 8'h14) ||

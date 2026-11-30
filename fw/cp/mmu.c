@@ -246,7 +246,9 @@ mmu_map_slot(
 					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 				mmu_clear_page(next_tbl);
 				entry = (uint64_t)(next_tbl & ~0xFFFu) | 1ull;
-				mmu_write_entry(cur_tbl + idx * entry_sz, entry);
+				if (mmu_read_entry(cur_tbl + idx * entry_sz) & 1ull)
+			return GHCI_VM_MAP_COLLISION;
+		mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 			} else {
 				next_tbl = (uint32_t)(entry & ~0xFFFull);
 			}
@@ -263,6 +265,8 @@ mmu_map_slot(
 		if (flags & GHCI_VM_FLAG_WC)       entry |= (1ull << 5);
 		entry |= ((uint64_t)(slot & 0x3Fu) << 6);
 
+		if (mmu_read_entry(cur_tbl + idx * entry_sz) & 1ull)
+			return GHCI_VM_MAP_COLLISION;
 		mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 
 		cur_va += 4096ull;
@@ -453,7 +457,8 @@ mmu_free_tree(
 		}
 	}
 
-	fw_heap_free(session_id, table_addr, 4096);
+	if (lvl > 0u)
+		fw_heap_free(session_id, table_addr, 4096);
 }
 
 void

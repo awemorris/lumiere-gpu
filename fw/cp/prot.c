@@ -787,16 +787,13 @@ fw_prot_vm_map(
 	if (prot_vm_range(gpu_va, phys_addr, 1, size_bytes, &first, &count) != 0)
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
-	if (session_id == GHCI_SESSION_KERNEL)
-		return GHCI_VM_MAP_OK;
-
 	write_perm = ((flags & GHCI_VM_FLAG_WRITE) != 0u) ? 1 : 0;
 	if (session_id == GHCI_SESSION_ALL && write_perm)
-		return GHCI_VM_MAP_COLLISION;
+		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 	session = NULL;
 	slot = 0u;
-	if (session_id != GHCI_SESSION_ALL) {
+	if (session_id != GHCI_SESSION_ALL && session_id != GHCI_SESSION_KERNEL) {
 		session = prot_session_of(session_id);
 		if (session == NULL)
 			return GHCI_VM_MAP_INVALID_SESSION;
