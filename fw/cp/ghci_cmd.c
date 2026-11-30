@@ -283,6 +283,7 @@ ghci_reset_all_state(
 	fw_emit_set(GHCI_S_STENCIL_FRONT, 0x00FFFF00u);
 	fw_emit_set(GHCI_S_STENCIL_BACK, 0x00FFFF00u);
 	fw_emit_set(GHCI_S_BLEND, 0u);
+	fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1));
 	for (i = 0u; i < 3u; i++)
 		fw_emit_set(GHCI_S_BLEND1 + i, 0u);
 	for (i = 0u; i < 4u; i++)
@@ -555,9 +556,16 @@ fw_cmd_bind_pipeline_pso(
 			uint32_t b_val = ghci_pack_blend(pso.blend_state);
 			uint32_t wm = (pso.blend_state >> 27) & 0x0Fu;
 			uint32_t wm4 = wm | (wm << 4) | (wm << 8) | (wm << 12);
+			uint32_t sc = (pso.blend_state >> 1) & 0x1Fu;
+			uint32_t dc = (pso.blend_state >> 6) & 0x1Fu;
+			uint32_t sa = (pso.blend_state >> 14) & 0x1Fu;
+			uint32_t da = (pso.blend_state >> 19) & 0x1Fu;
+			uint32_t dual_src = ((pso.blend_state & 1u) != 0u &&
+					     (sc >= 15u || dc >= 15u || sa >= 15u || da >= 15u)) ? (1u << 7) : 0u;
 			uint32_t bi;
 			bound_write_mask0 = wm4;
 			bound_write_mask1 = wm4;
+			fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1) | dual_src);
 			fw_emit_set(GHCI_S_BLEND, b_val);
 			for (bi = 0u; bi < 3u; bi++)
 				fw_emit_set(GHCI_S_BLEND1 + bi, b_val);
@@ -797,6 +805,8 @@ fw_cmd_dispatch_packet(
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
+		return;
+	if (groups[0] == 0u || groups[1] == 0u || groups[2] == 0u)
 		return;
 
 	fw_emit_begin(NULL, command->tag);
@@ -1652,6 +1662,8 @@ fw_cmd_dispatch_indirect_packet(
 			return;
 		}
 	}
+	if (groups[0] == 0u || groups[1] == 0u || groups[2] == 0u)
+		return;
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_set(GHCI_S_GRID_X, groups[0]);
 	fw_emit_set(GHCI_S_GRID_Y, groups[1]);
@@ -2664,6 +2676,7 @@ fw_cmd_begin_query_packet(
 	}
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_QUERY, 1u, &zero, 1u);
+	fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1) | 1u);
 	(void)fw_emit_end();
 }
 
@@ -2720,6 +2733,7 @@ fw_cmd_end_query_packet(
 	addr32 = (uint32_t)pa;
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_QUERY, 0u, &addr32, 1u);
+	fw_emit_set(GHCI_S_ROP_CTRL, (1u << 1));
 	(void)fw_emit_end();
 	if (avail != 0u) {
 		uint64_t one = 1ull;

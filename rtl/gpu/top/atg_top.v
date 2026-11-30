@@ -250,8 +250,8 @@ module atg_top #(
 `endif
 	parameter HAS_INDIRECT_DRAW = 0,
 	parameter HAS_SECONDARY_RING = 0,
-`ifdef CFG_USE_PRESET_DEFAULTS
-	parameter HAS_HW_WALKER = `ifdef CFG_CP_AUTONOMOUS_MMU (`CFG_CP_AUTONOMOUS_MMU != 0) `else 0 `endif,
+`ifdef CFG_CP_AUTONOMOUS_MMU
+	parameter HAS_HW_WALKER = (`CFG_CP_AUTONOMOUS_MMU != 0),
 `else
 	parameter HAS_HW_WALKER = 0,
 `endif

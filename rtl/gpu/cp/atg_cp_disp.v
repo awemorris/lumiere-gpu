@@ -986,11 +986,6 @@ module atg_cp_disp #(
 			if (taken[0] && pri_dc_busy) begin
 				pri_dc_busy <= 1'b0;
 				if (!taken_cancel[0]) begin
-					if (r_enable && !has_image) begin
-						d_we <= 1'b1; d_idx <= DC_I_CTRL;
-						d_wdata <= {26'd0, pri_dc_dcfmt, 1'b0, r_test, 1'b0, 1'b1};
-						d_wmask <= 32'hFFFF_FFFF;
-					end
 					has_image <= 1'b1;
 					active_fb_base <= pri_dc_base;
 					active_fb_stride <= pri_dc_stride;
@@ -1515,7 +1510,7 @@ module atg_cp_disp #(
 						if (!r_enable)
 							underflow_sticky <= 1'b0;
 						d_we <= 1'b1; d_idx <= DC_I_CTRL;
-						d_wdata <= {26'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, (has_image | set_next_flags[2])};
+						d_wdata <= {26'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
 						d_wmask <= 32'hFFFF_FFFF;
 						r_test <= set_next_flags[2];
 						if (!r_enable && has_cursor_image && (HAS_CURSOR != 0)) begin
