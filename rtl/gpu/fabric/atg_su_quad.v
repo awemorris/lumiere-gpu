@@ -185,6 +185,7 @@ module atg_su_quad #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [15:0] fsm_packed
 );
 	function [SU_RW-1:0] mk_route;
@@ -250,6 +251,7 @@ module atg_su_quad #(
 	wire [7:0] c_fkind0, c_fkind1, c_fkind2, c_fkind3;
 	wire [31:0] c_faddr0, c_faddr1, c_faddr2, c_faddr3;
 	wire [3:0] c_fstage0, c_fstage1, c_fstage2, c_fstage3;
+	wire [3:0] c_fwr;
 	wire [3:0] c_fsm0, c_fsm1, c_fsm2, c_fsm3;
 
 	wire u_m1_v, u_m1_l, u_m2_v, u_m2_l, u_m3_v, u_m3_l;
@@ -309,7 +311,7 @@ module atg_su_quad #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(c_busy[0]), .scrub_busy(c_scrub_busy[0]), .fault(c_fault[0]),
-		.fault_kind(c_fkind0), .fault_addr(c_faddr0), .fault_stage(c_fstage0), .fsm(c_fsm0)
+		.fault_kind(c_fkind0), .fault_addr(c_faddr0), .fault_stage(c_fstage0), .fault_wr(c_fwr[0]), .fsm(c_fsm0)
 	);
 
 	/* SU 1 (NE tile in quad) */
@@ -361,7 +363,7 @@ module atg_su_quad #(
 		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(c_busy[1]), .scrub_busy(c_scrub_busy[1]), .fault(c_fault[1]),
-		.fault_kind(c_fkind1), .fault_addr(c_faddr1), .fault_stage(c_fstage1), .fsm(c_fsm1)
+		.fault_kind(c_fkind1), .fault_addr(c_faddr1), .fault_stage(c_fstage1), .fault_wr(c_fwr[1]), .fsm(c_fsm1)
 	);
 
 	/* SU 2 (SW tile in quad) */
@@ -413,7 +415,7 @@ module atg_su_quad #(
 		.sa_ctl_valid(u_sa2_cv), .sa_ctl_data(u_sa2_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(c_busy[2]), .scrub_busy(c_scrub_busy[2]), .fault(c_fault[2]),
-		.fault_kind(c_fkind2), .fault_addr(c_faddr2), .fault_stage(c_fstage2), .fsm(c_fsm2)
+		.fault_kind(c_fkind2), .fault_addr(c_faddr2), .fault_stage(c_fstage2), .fault_wr(c_fwr[2]), .fsm(c_fsm2)
 	);
 
 	/* SU 3 (SE tile in quad) */
@@ -465,7 +467,7 @@ module atg_su_quad #(
 		.sa_ctl_valid(u_sa3_cv), .sa_ctl_data(u_sa3_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(c_busy[3]), .scrub_busy(c_scrub_busy[3]), .fault(c_fault[3]),
-		.fault_kind(c_fkind3), .fault_addr(c_faddr3), .fault_stage(c_fstage3), .fsm(c_fsm3)
+		.fault_kind(c_fkind3), .fault_addr(c_faddr3), .fault_stage(c_fstage3), .fault_wr(c_fwr[3]), .fsm(c_fsm3)
 	);
 
 	/* 4-way Quad NoC Router */
@@ -630,6 +632,10 @@ module atg_su_quad #(
 	                     c_fault[1] ? c_fstage1 :
 	                     c_fault[2] ? c_fstage2 :
 	                     c_fault[3] ? c_fstage3 : 4'd0;
+	assign fault_wr = c_fault[0] ? c_fwr[0] :
+	                     c_fault[1] ? c_fwr[1] :
+	                     c_fault[2] ? c_fwr[2] :
+	                     c_fault[3] ? c_fwr[3] : 1'b0;
 	assign fsm_packed = {c_fsm3, c_fsm2, c_fsm1, c_fsm0};
 
 	wire unused_ok = &{1'b0, unused_rt4_idle, c_rsp_r, u_m1_v, u_m1_l, u_m1_t, u_m1_i,

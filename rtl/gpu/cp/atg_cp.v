@@ -228,6 +228,7 @@ module atg_cp #(
 	input wire [63:0] x_fault_addr,
 	input wire [15:0] x_fault_tag,
 	input wire [3:0] su_fault_stage,
+	input wire [1:0] x_fault_wr,
 
 	output wire hcr_we,	/* the HCR snoop bus for atg_cpu */
 	output wire [9:0] hcr_widx,
@@ -1384,7 +1385,35 @@ module atg_cp #(
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
 	wire [15:0] s_seq_bound_sess_16;
-	assign active_session = (|s_seq_bound_sess_16) ? ((|s_seq_bound_sess_16[3:0]) ? s_seq_bound_sess_16[3:0] : 4'd15) : 4'd0;
+	reg [15:1] sess_cam_v;
+	reg [15:0] sess_cam_id [1:15];
+	reg [3:0] sess_slot_hit, sess_slot_free;
+	reg sess_cam_found;
+	integer sc_i;
+	always @(*) begin
+		sess_cam_found = 1'b0;
+		sess_slot_hit = 4'd0;
+		sess_slot_free = 4'd15;
+		for (sc_i = 15; sc_i >= 1; sc_i = sc_i - 1) begin
+			if (!sess_cam_v[sc_i])
+				sess_slot_free = sc_i[3:0];
+			if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_bound_sess_16)) begin
+				sess_cam_found = 1'b1;
+				sess_slot_hit = sc_i[3:0];
+			end
+		end
+	end
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			sess_cam_v <= 15'd0;
+			for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
+				sess_cam_id[sc_i] <= 16'd0;
+		end else if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
+			sess_cam_v[sess_slot_free] <= 1'b1;
+			sess_cam_id[sess_slot_free] <= s_seq_bound_sess_16;
+		end
+	end
+	assign active_session = (|s_seq_bound_sess_16) ? (sess_cam_found ? sess_slot_hit : sess_slot_free) : 4'd0;
 	assign active_sess_id = s_seq_bound_sess_16;
 
 	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted;
@@ -1461,6 +1490,7 @@ module atg_cp #(
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], s_seq_fault_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, s_seq_fault_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
+		.src_wr({1'b0, x_fault_wr[1], 1'b0, 1'b0, x_fault_wr[0], 1'b0, 1'b0, 1'b0, 1'b0}),
 		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep), .mc_flush_state_rep(s_mc_flush_state_rep),
 		.core_rst_n(s_core_rst_n), .open(s_open), .cp_state(s_cp_state), .lc_state(s_lc_state),
 		.lc_halting_o(lc_halting), .lc_halted_o(lc_halted), .lc_abort_o(s_seq_abort), .lc_abort_seq_o(s_seq_abort_seq),

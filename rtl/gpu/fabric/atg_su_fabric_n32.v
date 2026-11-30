@@ -186,6 +186,7 @@ module atg_su_fabric_n32 #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm0
 );
 	assign pt_rdata = 32'd0;
@@ -220,16 +221,19 @@ module atg_su_fabric_n32 #(
 	wire [7:0] q_fkind_in0, q_fkind_in1, q_fkind_in2, q_fkind_in3, q_fkind_in4, q_fkind_in5, q_fkind_in6, q_fkind_in7;
 	wire [31:0] q_faddr_in0, q_faddr_in1, q_faddr_in2, q_faddr_in3, q_faddr_in4, q_faddr_in5, q_faddr_in6, q_faddr_in7;
 	wire [3:0] q_fstage_in0, q_fstage_in1, q_fstage_in2, q_fstage_in3, q_fstage_in4, q_fstage_in5, q_fstage_in6, q_fstage_in7;
+	wire [7:0] q_fwr_in;
 
 	wire [7:0] rh_busy_out, rh_scrub_out, rh_fault_out;
 	wire [7:0] rh_fkind_out0, rh_fkind_out1, rh_fkind_out2, rh_fkind_out3, rh_fkind_out4, rh_fkind_out5, rh_fkind_out6, rh_fkind_out7;
 	wire [31:0] rh_faddr_out0, rh_faddr_out1, rh_faddr_out2, rh_faddr_out3, rh_faddr_out4, rh_faddr_out5, rh_faddr_out6, rh_faddr_out7;
 	wire [3:0] rh_fstage_out0, rh_fstage_out1, rh_fstage_out2, rh_fstage_out3, rh_fstage_out4, rh_fstage_out5, rh_fstage_out6, rh_fstage_out7;
+	wire [7:0] rh_fwr_out;
 
 	wire [3:0] b_busy, b_scrub_busy, b_fault;
 	wire [7:0] b_fkind0, b_fkind1, b_fkind2, b_fkind3;
 	wire [31:0] b_faddr0, b_faddr1, b_faddr2, b_faddr3;
 	wire [3:0] b_fstage0, b_fstage1, b_fstage2, b_fstage3;
+	wire [3:0] b_fwr;
 	wire [3:0] rv_rsp_idle;
 	wire [7:0] rh_rsp_idle;
 
@@ -380,7 +384,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(su0_sa_ctl_valid), .su0_sa_ctl_data(su0_sa_ctl_data),
 		.su0_sa_qstat(su0_sa_qstat), .su0_sa_stat(su0_sa_stat), .su0_sa_qtag(su0_sa_qtag),
 		.busy(q_busy_in[0]), .scrub_busy(q_scrub_in[0]), .fault(q_fault_in[0]),
-		.fault_kind(q_fkind_in0), .fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fsm_packed(q_fsm0)
+		.fault_kind(q_fkind_in0), .fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fault_wr(q_fwr_in[0]), .fsm_packed(q_fsm0)
 	);
 
 	/* Q1: W_NE (SU 4..7) */
@@ -430,7 +434,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[1]), .su0_sa_ctl_data(u_q_scd1),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[1]), .scrub_busy(q_scrub_in[1]), .fault(q_fault_in[1]),
-		.fault_kind(q_fkind_in1), .fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fsm_packed(q_fsm1)
+		.fault_kind(q_fkind_in1), .fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fault_wr(q_fwr_in[1]), .fsm_packed(q_fsm1)
 	);
 
 	/* Q2: W_SW (SU 8..11) */
@@ -480,7 +484,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[2]), .su0_sa_ctl_data(u_q_scd2),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[2]), .scrub_busy(q_scrub_in[2]), .fault(q_fault_in[2]),
-		.fault_kind(q_fkind_in2), .fault_addr(q_faddr_in2), .fault_stage(q_fstage_in2), .fsm_packed(q_fsm2)
+		.fault_kind(q_fkind_in2), .fault_addr(q_faddr_in2), .fault_stage(q_fstage_in2), .fault_wr(q_fwr_in[2]), .fsm_packed(q_fsm2)
 	);
 
 	/* Q3: W_SE (SU 12..15) */
@@ -530,7 +534,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[3]), .su0_sa_ctl_data(u_q_scd3),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[3]), .scrub_busy(q_scrub_in[3]), .fault(q_fault_in[3]),
-		.fault_kind(q_fkind_in3), .fault_addr(q_faddr_in3), .fault_stage(q_fstage_in3), .fsm_packed(q_fsm3)
+		.fault_kind(q_fkind_in3), .fault_addr(q_faddr_in3), .fault_stage(q_fstage_in3), .fault_wr(q_fwr_in[3]), .fsm_packed(q_fsm3)
 	);
 
 	/* Q4: E_NW (SU 16..19) */
@@ -580,7 +584,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[4]), .su0_sa_ctl_data(u_q_scd4),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[4]), .scrub_busy(q_scrub_in[4]), .fault(q_fault_in[4]),
-		.fault_kind(q_fkind_in4), .fault_addr(q_faddr_in4), .fault_stage(q_fstage_in4), .fsm_packed(q_fsm4)
+		.fault_kind(q_fkind_in4), .fault_addr(q_faddr_in4), .fault_stage(q_fstage_in4), .fault_wr(q_fwr_in[4]), .fsm_packed(q_fsm4)
 	);
 
 	/* Q5: E_NE (SU 20..23) */
@@ -630,7 +634,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[5]), .su0_sa_ctl_data(u_q_scd5),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[5]), .scrub_busy(q_scrub_in[5]), .fault(q_fault_in[5]),
-		.fault_kind(q_fkind_in5), .fault_addr(q_faddr_in5), .fault_stage(q_fstage_in5), .fsm_packed(q_fsm5)
+		.fault_kind(q_fkind_in5), .fault_addr(q_faddr_in5), .fault_stage(q_fstage_in5), .fault_wr(q_fwr_in[5]), .fsm_packed(q_fsm5)
 	);
 
 	/* Q6: E_SW (SU 24..27) */
@@ -680,7 +684,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[6]), .su0_sa_ctl_data(u_q_scd6),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[6]), .scrub_busy(q_scrub_in[6]), .fault(q_fault_in[6]),
-		.fault_kind(q_fkind_in6), .fault_addr(q_faddr_in6), .fault_stage(q_fstage_in6), .fsm_packed(q_fsm6)
+		.fault_kind(q_fkind_in6), .fault_addr(q_faddr_in6), .fault_stage(q_fstage_in6), .fault_wr(q_fwr_in[6]), .fsm_packed(q_fsm6)
 	);
 
 	/* Q7: E_SE (SU 28..31) */
@@ -730,7 +734,7 @@ module atg_su_fabric_n32 #(
 		.su0_sa_ctl_valid(u_q_scv[7]), .su0_sa_ctl_data(u_q_scd7),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[7]), .scrub_busy(q_scrub_in[7]), .fault(q_fault_in[7]),
-		.fault_kind(q_fkind_in7), .fault_addr(q_faddr_in7), .fault_stage(q_fstage_in7), .fsm_packed(q_fsm7)
+		.fault_kind(q_fkind_in7), .fault_addr(q_faddr_in7), .fault_stage(q_fstage_in7), .fault_wr(q_fwr_in[7]), .fsm_packed(q_fsm7)
 	);
 
 	/* Horizontal Repeaters: Outer Q0,Q2,Q5,Q7 = rep_h(2); Inner Q1,Q3,Q4,Q6 = rep_h(1) */
@@ -747,9 +751,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[0]), .out_cs_mesh(q_cs_mesh[0]), .out_lc_kick(q_lc_kick[0]),
 		.out_inv(q_inv0), .out_scrub(q_scrub[0]), .out_session_id(q_sess0),
 		.in_busy(q_busy_in[0]), .in_scrub_busy(q_scrub_in[0]), .in_fault(q_fault_in[0]),
-		.in_fault_kind(q_fkind_in0), .in_fault_addr(q_faddr_in0), .in_fault_stage(q_fstage_in0),
+		.in_fault_kind(q_fkind_in0), .in_fault_addr(q_faddr_in0), .in_fault_stage(q_fstage_in0), .in_fault_wr(q_fwr_in[0]),
 		.out_busy(rh_busy_out[0]), .out_scrub_busy(rh_scrub_out[0]), .out_fault(rh_fault_out[0]),
-		.out_fault_kind(rh_fkind_out0), .out_fault_addr(rh_faddr_out0), .out_fault_stage(rh_fstage_out0)
+		.out_fault_kind(rh_fkind_out0), .out_fault_addr(rh_faddr_out0), .out_fault_stage(rh_fstage_out0), .out_fault_wr(rh_fwr_out[0])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_h1 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -764,9 +768,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[1]), .out_cs_mesh(q_cs_mesh[1]), .out_lc_kick(q_lc_kick[1]),
 		.out_inv(q_inv1), .out_scrub(q_scrub[1]), .out_session_id(q_sess1),
 		.in_busy(q_busy_in[1]), .in_scrub_busy(q_scrub_in[1]), .in_fault(q_fault_in[1]),
-		.in_fault_kind(q_fkind_in1), .in_fault_addr(q_faddr_in1), .in_fault_stage(q_fstage_in1),
+		.in_fault_kind(q_fkind_in1), .in_fault_addr(q_faddr_in1), .in_fault_stage(q_fstage_in1), .in_fault_wr(q_fwr_in[1]),
 		.out_busy(rh_busy_out[1]), .out_scrub_busy(rh_scrub_out[1]), .out_fault(rh_fault_out[1]),
-		.out_fault_kind(rh_fkind_out1), .out_fault_addr(rh_faddr_out1), .out_fault_stage(rh_fstage_out1)
+		.out_fault_kind(rh_fkind_out1), .out_fault_addr(rh_faddr_out1), .out_fault_stage(rh_fstage_out1), .out_fault_wr(rh_fwr_out[1])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep_h2 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -781,9 +785,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[2]), .out_cs_mesh(q_cs_mesh[2]), .out_lc_kick(q_lc_kick[2]),
 		.out_inv(q_inv2), .out_scrub(q_scrub[2]), .out_session_id(q_sess2),
 		.in_busy(q_busy_in[2]), .in_scrub_busy(q_scrub_in[2]), .in_fault(q_fault_in[2]),
-		.in_fault_kind(q_fkind_in2), .in_fault_addr(q_faddr_in2), .in_fault_stage(q_fstage_in2),
+		.in_fault_kind(q_fkind_in2), .in_fault_addr(q_faddr_in2), .in_fault_stage(q_fstage_in2), .in_fault_wr(q_fwr_in[2]),
 		.out_busy(rh_busy_out[2]), .out_scrub_busy(rh_scrub_out[2]), .out_fault(rh_fault_out[2]),
-		.out_fault_kind(rh_fkind_out2), .out_fault_addr(rh_faddr_out2), .out_fault_stage(rh_fstage_out2)
+		.out_fault_kind(rh_fkind_out2), .out_fault_addr(rh_faddr_out2), .out_fault_stage(rh_fstage_out2), .out_fault_wr(rh_fwr_out[2])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_h3 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -798,9 +802,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[3]), .out_cs_mesh(q_cs_mesh[3]), .out_lc_kick(q_lc_kick[3]),
 		.out_inv(q_inv3), .out_scrub(q_scrub[3]), .out_session_id(q_sess3),
 		.in_busy(q_busy_in[3]), .in_scrub_busy(q_scrub_in[3]), .in_fault(q_fault_in[3]),
-		.in_fault_kind(q_fkind_in3), .in_fault_addr(q_faddr_in3), .in_fault_stage(q_fstage_in3),
+		.in_fault_kind(q_fkind_in3), .in_fault_addr(q_faddr_in3), .in_fault_stage(q_fstage_in3), .in_fault_wr(q_fwr_in[3]),
 		.out_busy(rh_busy_out[3]), .out_scrub_busy(rh_scrub_out[3]), .out_fault(rh_fault_out[3]),
-		.out_fault_kind(rh_fkind_out3), .out_fault_addr(rh_faddr_out3), .out_fault_stage(rh_fstage_out3)
+		.out_fault_kind(rh_fkind_out3), .out_fault_addr(rh_faddr_out3), .out_fault_stage(rh_fstage_out3), .out_fault_wr(rh_fwr_out[3])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_h4 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -815,9 +819,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[4]), .out_cs_mesh(q_cs_mesh[4]), .out_lc_kick(q_lc_kick[4]),
 		.out_inv(q_inv4), .out_scrub(q_scrub[4]), .out_session_id(q_sess4),
 		.in_busy(q_busy_in[4]), .in_scrub_busy(q_scrub_in[4]), .in_fault(q_fault_in[4]),
-		.in_fault_kind(q_fkind_in4), .in_fault_addr(q_faddr_in4), .in_fault_stage(q_fstage_in4),
+		.in_fault_kind(q_fkind_in4), .in_fault_addr(q_faddr_in4), .in_fault_stage(q_fstage_in4), .in_fault_wr(q_fwr_in[4]),
 		.out_busy(rh_busy_out[4]), .out_scrub_busy(rh_scrub_out[4]), .out_fault(rh_fault_out[4]),
-		.out_fault_kind(rh_fkind_out4), .out_fault_addr(rh_faddr_out4), .out_fault_stage(rh_fstage_out4)
+		.out_fault_kind(rh_fkind_out4), .out_fault_addr(rh_faddr_out4), .out_fault_stage(rh_fstage_out4), .out_fault_wr(rh_fwr_out[4])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep_h5 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -832,9 +836,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[5]), .out_cs_mesh(q_cs_mesh[5]), .out_lc_kick(q_lc_kick[5]),
 		.out_inv(q_inv5), .out_scrub(q_scrub[5]), .out_session_id(q_sess5),
 		.in_busy(q_busy_in[5]), .in_scrub_busy(q_scrub_in[5]), .in_fault(q_fault_in[5]),
-		.in_fault_kind(q_fkind_in5), .in_fault_addr(q_faddr_in5), .in_fault_stage(q_fstage_in5),
+		.in_fault_kind(q_fkind_in5), .in_fault_addr(q_faddr_in5), .in_fault_stage(q_fstage_in5), .in_fault_wr(q_fwr_in[5]),
 		.out_busy(rh_busy_out[5]), .out_scrub_busy(rh_scrub_out[5]), .out_fault(rh_fault_out[5]),
-		.out_fault_kind(rh_fkind_out5), .out_fault_addr(rh_faddr_out5), .out_fault_stage(rh_fstage_out5)
+		.out_fault_kind(rh_fkind_out5), .out_fault_addr(rh_faddr_out5), .out_fault_stage(rh_fstage_out5), .out_fault_wr(rh_fwr_out[5])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_h6 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -849,9 +853,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[6]), .out_cs_mesh(q_cs_mesh[6]), .out_lc_kick(q_lc_kick[6]),
 		.out_inv(q_inv6), .out_scrub(q_scrub[6]), .out_session_id(q_sess6),
 		.in_busy(q_busy_in[6]), .in_scrub_busy(q_scrub_in[6]), .in_fault(q_fault_in[6]),
-		.in_fault_kind(q_fkind_in6), .in_fault_addr(q_faddr_in6), .in_fault_stage(q_fstage_in6),
+		.in_fault_kind(q_fkind_in6), .in_fault_addr(q_faddr_in6), .in_fault_stage(q_fstage_in6), .in_fault_wr(q_fwr_in[6]),
 		.out_busy(rh_busy_out[6]), .out_scrub_busy(rh_scrub_out[6]), .out_fault(rh_fault_out[6]),
-		.out_fault_kind(rh_fkind_out6), .out_fault_addr(rh_faddr_out6), .out_fault_stage(rh_fstage_out6)
+		.out_fault_kind(rh_fkind_out6), .out_fault_addr(rh_faddr_out6), .out_fault_stage(rh_fstage_out6), .out_fault_wr(rh_fwr_out[6])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep_h7 (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -866,9 +870,9 @@ module atg_su_fabric_n32 #(
 		.out_cs_kick(q_cs_kick[7]), .out_cs_mesh(q_cs_mesh[7]), .out_lc_kick(q_lc_kick[7]),
 		.out_inv(q_inv7), .out_scrub(q_scrub[7]), .out_session_id(q_sess7),
 		.in_busy(q_busy_in[7]), .in_scrub_busy(q_scrub_in[7]), .in_fault(q_fault_in[7]),
-		.in_fault_kind(q_fkind_in7), .in_fault_addr(q_faddr_in7), .in_fault_stage(q_fstage_in7),
+		.in_fault_kind(q_fkind_in7), .in_fault_addr(q_faddr_in7), .in_fault_stage(q_fstage_in7), .in_fault_wr(q_fwr_in[7]),
 		.out_busy(rh_busy_out[7]), .out_scrub_busy(rh_scrub_out[7]), .out_fault(rh_fault_out[7]),
-		.out_fault_kind(rh_fkind_out7), .out_fault_addr(rh_faddr_out7), .out_fault_stage(rh_fstage_out7)
+		.out_fault_kind(rh_fkind_out7), .out_fault_addr(rh_faddr_out7), .out_fault_stage(rh_fstage_out7), .out_fault_wr(rh_fwr_out[7])
 	);
 
 	/* Pairwise 2x1 NoC Routers: rt2_wn, rt2_en, rt2_ws, rt2_es */
@@ -934,7 +938,7 @@ module atg_su_fabric_n32 #(
 		.in_fault_kind(rh_fault_out[0] ? rh_fkind_out0 : rh_fkind_out1), .in_fault_addr(rh_fault_out[0] ? rh_faddr_out0 : rh_faddr_out1),
 		.in_fault_stage(rh_fault_out[0] ? rh_fstage_out0 : rh_fstage_out1),
 		.out_busy(b_busy[0]), .out_scrub_busy(b_scrub_busy[0]), .out_fault(b_fault[0]),
-		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
+		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0), .out_fault_wr(b_fwr[0])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep_v_en (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -955,7 +959,7 @@ module atg_su_fabric_n32 #(
 		.in_fault_kind(rh_fault_out[4] ? rh_fkind_out4 : rh_fkind_out5), .in_fault_addr(rh_fault_out[4] ? rh_faddr_out4 : rh_faddr_out5),
 		.in_fault_stage(rh_fault_out[4] ? rh_fstage_out4 : rh_fstage_out5),
 		.out_busy(b_busy[1]), .out_scrub_busy(b_scrub_busy[1]), .out_fault(b_fault[1]),
-		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
+		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1), .out_fault_wr(b_fwr[1])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_v_ws (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -976,7 +980,7 @@ module atg_su_fabric_n32 #(
 		.in_fault_kind(rh_fault_out[2] ? rh_fkind_out2 : rh_fkind_out3), .in_fault_addr(rh_fault_out[2] ? rh_faddr_out2 : rh_faddr_out3),
 		.in_fault_stage(rh_fault_out[2] ? rh_fstage_out2 : rh_fstage_out3),
 		.out_busy(b_busy[2]), .out_scrub_busy(b_scrub_busy[2]), .out_fault(b_fault[2]),
-		.out_fault_kind(b_fkind2), .out_fault_addr(b_faddr2), .out_fault_stage(b_fstage2)
+		.out_fault_kind(b_fkind2), .out_fault_addr(b_faddr2), .out_fault_stage(b_fstage2), .out_fault_wr(b_fwr[2])
 	);
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_v_es (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(rst_n), .flush(flush),
@@ -997,7 +1001,7 @@ module atg_su_fabric_n32 #(
 		.in_fault_kind(rh_fault_out[6] ? rh_fkind_out6 : rh_fkind_out7), .in_fault_addr(rh_fault_out[6] ? rh_faddr_out6 : rh_faddr_out7),
 		.in_fault_stage(rh_fault_out[6] ? rh_fstage_out6 : rh_fstage_out7),
 		.out_busy(b_busy[3]), .out_scrub_busy(b_scrub_busy[3]), .out_fault(b_fault[3]),
-		.out_fault_kind(b_fkind3), .out_fault_addr(b_faddr3), .out_fault_stage(b_fstage3)
+		.out_fault_kind(b_fkind3), .out_fault_addr(b_faddr3), .out_fault_stage(b_fstage3), .out_fault_wr(b_fwr[3])
 	);
 
 	/* Spine Hierarchy: 4 Pairs (K=2 each: wn=(0,1), en=(4,5), ws=(2,3), es=(6,7)) -> Root (K=4) */
@@ -1367,6 +1371,10 @@ module atg_su_fabric_n32 #(
 	                     b_fault[1] ? b_fstage1 :
 	                     b_fault[2] ? b_fstage2 :
 	                     b_fault[3] ? b_fstage3 : 4'd0;
+	assign fault_wr = b_fault[0] ? b_fwr[0] :
+	                     b_fault[1] ? b_fwr[1] :
+	                     b_fault[2] ? b_fwr[2] :
+	                     b_fault[3] ? b_fwr[3] : 1'b0;
 
 	wire unused_ok = &{1'b0, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
 		rv_rsp_idle, rh_rsp_idle, rt2_rsp_idle,

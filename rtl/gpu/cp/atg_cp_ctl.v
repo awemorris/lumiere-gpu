@@ -118,6 +118,7 @@ module atg_cp_ctl #(
 	input wire [NSRC*32-1:0] src_addr,
 	input wire [NSRC*8-1:0] src_tag,
 	input wire [NSRC*4-1:0] src_stage,
+	input wire [NSRC-1:0] src_wr,
 	/* Outputs */
 	output wire run,
 	output wire halt,
@@ -703,7 +704,7 @@ module atg_cp_ctl #(
 				f_s0_addr_lo_c[15:8] = src_addr[k * 32 + 8 +: 8];
 			end
 			if (sf_hi[k]) begin
-				f_s0_info_c[31:16] = {12'd0, src_stage[k * 4 +: 4]};
+				f_s0_info_c[31:16] = {11'd0, src_wr[k], src_stage[k * 4 +: 4]};
 			end
 			if (sf_ahi0[k]) begin
 				f_s0_addr_hi_c[7:0] = src_addr[k * 32 + 16 +: 8];
@@ -721,7 +722,7 @@ module atg_cp_ctl #(
 				f_s0_addr_lo_c = src_addr[k * 32 +: 16];
 			end
 			if (sf_hi[k]) begin
-				f_s0_info_c[31:16] = {12'd0, src_stage[k * 4 +: 4]};
+				f_s0_info_c[31:16] = {11'd0, src_wr[k], src_stage[k * 4 +: 4]};
 			end
 			if (sf_ahi[k]) begin
 				f_s0_addr_hi_c = src_addr[k * 32 + 16 +: 16];
@@ -750,7 +751,7 @@ module atg_cp_ctl #(
 			end
 `endif
 			if (sf_hi[k]) begin
-				f_s1_info_c[31:16] = {12'd0, src_stage[k * 4 +: 4]};
+				f_s1_info_c[31:16] = {11'd0, src_wr[k], src_stage[k * 4 +: 4]};
 			end
 		end
 

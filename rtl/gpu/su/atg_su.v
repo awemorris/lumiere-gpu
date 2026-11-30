@@ -526,7 +526,8 @@ module atg_su #(
 	output wire fault,
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
-	output wire [3:0] fault_stage
+	output wire [3:0] fault_stage,
+	output wire fault_wr
 );
 	/* The memories' scrubs (session protection). */
 	wire rst_p = !rst_n;
@@ -1914,8 +1915,9 @@ module atg_su #(
 	assign fault_kind = sb_fault ? 8'h01 : lsu_fault_kind;
 	assign fault_addr = sb_fault ? {16'd0, sb_fault_pc} : lsu_fault_addr[31:0];
 	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lsu_fault_warp]};
+	assign fault_wr = sb_fault ? 1'b0 : lsu_fault_wr;
 
-	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, lsu_fault_addr[63:32], lsu_fault_wr};	/* T$: the TU's */
+	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, lsu_fault_addr[63:32]};	/* T$: the TU's */
 endmodule
 
 `default_nettype wire

@@ -179,6 +179,7 @@ module atg_su_quadrant16 #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm0
 );
 	function [SU_RW-1:0] mk_q_pfx;
@@ -241,6 +242,7 @@ module atg_su_quadrant16 #(
 	wire [7:0] c_fkind0, c_fkind1, c_fkind2, c_fkind3;
 	wire [31:0] c_faddr0, c_faddr1, c_faddr2, c_faddr3;
 	wire [3:0] c_fstage0, c_fstage1, c_fstage2, c_fstage3;
+	wire [3:0] c_fwr;
 	wire [15:0] q_fsm0, q_fsm1, q_fsm2, q_fsm3;
 	assign fsm0 = q_fsm0[3:0];
 
@@ -299,7 +301,7 @@ module atg_su_quadrant16 #(
 		.su0_sa_ctl_valid(su0_sa_ctl_valid), .su0_sa_ctl_data(su0_sa_ctl_data),
 		.su0_sa_qstat(su0_sa_qstat), .su0_sa_stat(su0_sa_stat), .su0_sa_qtag(su0_sa_qtag),
 		.busy(c_busy[0]), .scrub_busy(c_scrub_busy[0]), .fault(c_fault[0]),
-		.fault_kind(c_fkind0), .fault_addr(c_faddr0), .fault_stage(c_fstage0), .fsm_packed(q_fsm0)
+		.fault_kind(c_fkind0), .fault_addr(c_faddr0), .fault_stage(c_fstage0), .fault_wr(c_fwr[0]), .fsm_packed(q_fsm0)
 	);
 
 	/* Quad 1 (NE) */
@@ -350,7 +352,7 @@ module atg_su_quadrant16 #(
 		.su0_sa_ctl_valid(u_q1_scv), .su0_sa_ctl_data(u_q1_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(c_busy[1]), .scrub_busy(c_scrub_busy[1]), .fault(c_fault[1]),
-		.fault_kind(c_fkind1), .fault_addr(c_faddr1), .fault_stage(c_fstage1), .fsm_packed(q_fsm1)
+		.fault_kind(c_fkind1), .fault_addr(c_faddr1), .fault_stage(c_fstage1), .fault_wr(c_fwr[1]), .fsm_packed(q_fsm1)
 	);
 
 	/* Quad 2 (SW) */
@@ -401,7 +403,7 @@ module atg_su_quadrant16 #(
 		.su0_sa_ctl_valid(u_q2_scv), .su0_sa_ctl_data(u_q2_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(c_busy[2]), .scrub_busy(c_scrub_busy[2]), .fault(c_fault[2]),
-		.fault_kind(c_fkind2), .fault_addr(c_faddr2), .fault_stage(c_fstage2), .fsm_packed(q_fsm2)
+		.fault_kind(c_fkind2), .fault_addr(c_faddr2), .fault_stage(c_fstage2), .fault_wr(c_fwr[2]), .fsm_packed(q_fsm2)
 	);
 
 	/* Quad 3 (SE) */
@@ -452,7 +454,7 @@ module atg_su_quadrant16 #(
 		.su0_sa_ctl_valid(u_q3_scv), .su0_sa_ctl_data(u_q3_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(c_busy[3]), .scrub_busy(c_scrub_busy[3]), .fault(c_fault[3]),
-		.fault_kind(c_fkind3), .fault_addr(c_faddr3), .fault_stage(c_fstage3), .fsm_packed(q_fsm3)
+		.fault_kind(c_fkind3), .fault_addr(c_faddr3), .fault_stage(c_fstage3), .fault_wr(c_fwr[3]), .fsm_packed(q_fsm3)
 	);
 
 	/* 4x1 Memory NoC Router (rt4_q16) */
@@ -617,6 +619,10 @@ module atg_su_quadrant16 #(
 	                     c_fault[1] ? c_fstage1 :
 	                     c_fault[2] ? c_fstage2 :
 	                     c_fault[3] ? c_fstage3 : 4'd0;
+	assign fault_wr = c_fault[0] ? c_fwr[0] :
+	                     c_fault[1] ? c_fwr[1] :
+	                     c_fault[2] ? c_fwr[2] :
+	                     c_fault[3] ? c_fwr[3] : 1'b0;
 
 	wire unused_ok = &{1'b0, unused_rt4_idle, q_fsm0[15:4], q_fsm1, q_fsm2, q_fsm3,
 		u_q1_mv, u_q1_ml, u_q1_mt, u_q1_mi, u_q2_mv, u_q2_ml, u_q2_mt, u_q2_mi,

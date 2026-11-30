@@ -1115,6 +1115,7 @@ module atg_top #(
 		.x_fault_addr({32'd0, su_fault_addr}),
 		.x_fault_tag({8'd0, (HAS_PROT != 0) ? prot_unit_tag : (HAS_HW_WALKER != 0 ? {4'd0, active_mmu_session} : 8'd0)}),
 		.su_fault_stage(su_fault_stage),
+		.x_fault_wr({1'b0, su_fault_wr}),
 		.hcr_we(hcr_we),
 		.hcr_widx(hcr_widx),
 		.hcr_wdata(hcr_wdata),
@@ -1618,6 +1619,7 @@ module atg_top #(
 	wire [7:0] su_fault_kind;
 	wire [31:0] su_fault_addr;
 	wire [3:0] su_fault_stage;
+	wire su_fault_wr;
 	wire [31:0] sa_hcr_rdata;
 
 	/* VF ↔ SU 0. */
@@ -1721,6 +1723,7 @@ module atg_top #(
 	wire [SU_STAT_PORTS*8-1:0] su_fault_kind_v;
 	wire [SU_STAT_PORTS*32-1:0] su_fault_addr_v;	/* each SU's fault PC */
 	wire [SU_STAT_PORTS*4-1:0] su_fault_stage_v;	/* each SU's fault stage */
+	wire [SU_STAT_PORTS-1:0] su_fault_wr_v;
 	wire [ATOM_PORTS*2-1:0] su_at_stage;
 
 	/* Inter-module NoC / registered repeaters when USE_NOC_FABRIC != 0 */
@@ -2390,6 +2393,7 @@ module atg_top #(
 			.fault_kind(su_fault_kind_v[k*8 +: 8]),
 			.fault_addr(su_fault_addr_v[k*32 +: 32]),
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
+			.fault_wr(su_fault_wr_v[k]),
 			.fsm(su_fsm_v[k*4 +: 4])
 		);
 
@@ -3136,7 +3140,7 @@ module atg_top #(
 			.su0_sa_ctl_valid(sa_ctl_valid), .su0_sa_ctl_data(sa_ctl_data), \
 			.su0_sa_qstat(sa_qstat), .su0_sa_stat(sa_stat), .su0_sa_qtag(sa_qtag), \
 			.busy(su_busy_v[0]), .scrub_busy(su_scrub_v[0]), .fault(su_fault_v[0]), \
-			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[31:0]), .fault_stage(su_fault_stage_v[3:0]), .fsm0(su_fsm_v[3:0])
+			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[31:0]), .fault_stage(su_fault_stage_v[3:0]), .fault_wr(su_fault_wr_v[0]), .fsm0(su_fsm_v[3:0])
 
 		`define ATG_FAB_PARAMS \
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W), \
@@ -3203,17 +3207,20 @@ module atg_top #(
 		reg [7:0] fkind;
 		reg [31:0] fault_pc;
 		reg [3:0] fault_stg;
+		reg fault_w;
 		integer j;
 
 		always @(*) begin
 			fkind = 8'h01;
-		fault_pc = 32'd0;
+			fault_pc = 32'd0;
 			fault_stg = 4'd0;
+			fault_w = 1'b0;
 			for (j = SU_STAT_PORTS - 1; j >= 0; j = j - 1)
 				if (su_fault_v[j]) begin
 					fkind = su_fault_kind_v[j*8 +: 8];
 					fault_pc = su_fault_addr_v[j*32 +: 32];
 					fault_stg = su_fault_stage_v[j*4 +: 4];
+					fault_w = su_fault_wr_v[j];
 				end
 		end
 		assign su_busy = |su_busy_v || atom_busy;
@@ -3221,6 +3228,7 @@ module atg_top #(
 		assign su_fault_kind = fkind;
 		assign su_fault_addr = fault_pc;
 		assign su_fault_stage = fault_stg;
+		assign su_fault_wr = fault_w;
 
 		atg_mc_atom #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(ATOM_PORTS),
@@ -3246,6 +3254,7 @@ module atg_top #(
 		assign su_fault_kind = 8'h01;
 		assign su_fault_addr = 32'd0;
 		assign su_fault_stage = 4'd0;
+		assign su_fault_wr = 1'b0;
 		assign vl_gnt = 1'b0;
 		assign vl_ptbase = 8'd0;
 		assign fl_gnt = 1'b0;

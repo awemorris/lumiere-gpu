@@ -192,6 +192,7 @@ module atg_su_fabric_n4 #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm0
 );
 	assign pt_rdata = 32'd0;
@@ -219,6 +220,7 @@ module atg_su_fabric_n4 #(
 	wire [7:0] q_fkind;
 	wire [31:0] q_faddr;
 	wire [3:0] q_fstage;
+	wire q_fwr;
 
 	/* North row rep_v(1) control broadcast for SU 0 and SU 1 */
 	wire [1:0] n_st_we, n_cs_kick, n_cs_mesh, n_lc_kick, n_scrub;
@@ -229,6 +231,7 @@ module atg_su_fabric_n4 #(
 	wire [7:0] n_fkind0, n_fkind1;
 	wire [31:0] n_faddr0, n_faddr1;
 	wire [3:0] n_fstage0, n_fstage1;
+	wire [1:0] n_fwr;
 
 	wire [3:0] c_req_v, c_req_r, c_req_l, c_rsp_v, c_rsp_r;
 	wire [FW-1:0] c_req_d0, c_req_d1, c_req_d2, c_req_d3;
@@ -283,6 +286,7 @@ module atg_su_fabric_n4 #(
 	wire [7:0] su_fkind0, su_fkind1, su_fkind2, su_fkind3;
 	wire [31:0] su_faddr0, su_faddr1, su_faddr2, su_faddr3;
 	wire [3:0] su_fstage0, su_fstage1, su_fstage2, su_fstage3;
+	wire [3:0] su_fwr;
 	wire [3:0] fsm1_u, fsm2_u, fsm3_u;
 
 	wire u_m1_v, u_m1_l, u_m2_v, u_m2_l, u_m3_v, u_m3_l;
@@ -342,7 +346,7 @@ module atg_su_fabric_n4 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(su_busy_v[0]), .scrub_busy(su_scrub_v[0]), .fault(su_fault_v[0]),
-		.fault_kind(su_fkind0), .fault_addr(su_faddr0), .fault_stage(su_fstage0), .fsm(fsm0)
+		.fault_kind(su_fkind0), .fault_addr(su_faddr0), .fault_stage(su_fstage0), .fault_wr(su_fwr[0]), .fsm(fsm0)
 	);
 
 	/* SU 1 (NE) */
@@ -394,7 +398,7 @@ module atg_su_fabric_n4 #(
 		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(su_busy_v[1]), .scrub_busy(su_scrub_v[1]), .fault(su_fault_v[1]),
-		.fault_kind(su_fkind1), .fault_addr(su_faddr1), .fault_stage(su_fstage1), .fsm(fsm1_u)
+		.fault_kind(su_fkind1), .fault_addr(su_faddr1), .fault_stage(su_fstage1), .fault_wr(su_fwr[1]), .fsm(fsm1_u)
 	);
 
 	/* SU 2 (SW) */
@@ -446,7 +450,7 @@ module atg_su_fabric_n4 #(
 		.sa_ctl_valid(u_sa2_cv), .sa_ctl_data(u_sa2_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(su_busy_v[2]), .scrub_busy(su_scrub_v[2]), .fault(su_fault_v[2]),
-		.fault_kind(su_fkind2), .fault_addr(su_faddr2), .fault_stage(su_fstage2), .fsm(fsm2_u)
+		.fault_kind(su_fkind2), .fault_addr(su_faddr2), .fault_stage(su_fstage2), .fault_wr(su_fwr[2]), .fsm(fsm2_u)
 	);
 
 	/* SU 3 (SE) */
@@ -498,7 +502,7 @@ module atg_su_fabric_n4 #(
 		.sa_ctl_valid(u_sa3_cv), .sa_ctl_data(u_sa3_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(su_busy_v[3]), .scrub_busy(su_scrub_v[3]), .fault(su_fault_v[3]),
-		.fault_kind(su_fkind3), .fault_addr(su_faddr3), .fault_stage(su_fstage3), .fsm(fsm3_u)
+		.fault_kind(su_fkind3), .fault_addr(su_faddr3), .fault_stage(su_fstage3), .fault_wr(su_fwr[3]), .fsm(fsm3_u)
 	);
 
 	/* North row vertical repeaters rep_v(1) */
@@ -516,9 +520,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(n_cs_kick[0]), .out_cs_mesh(n_cs_mesh[0]), .out_lc_kick(n_lc_kick[0]),
 		.out_inv(n_inv0), .out_scrub(n_scrub[0]), .out_session_id(n_sess0),
 		.in_busy(su_busy_v[0]), .in_scrub_busy(su_scrub_v[0]), .in_fault(su_fault_v[0]),
-		.in_fault_kind(su_fkind0), .in_fault_addr(su_faddr0), .in_fault_stage(su_fstage0),
+		.in_fault_kind(su_fkind0), .in_fault_addr(su_faddr0), .in_fault_stage(su_fstage0), .in_fault_wr(su_fwr[0]),
 		.out_busy(n_busy[0]), .out_scrub_busy(n_scrub_busy[0]), .out_fault(n_fault[0]),
-		.out_fault_kind(n_fkind0), .out_fault_addr(n_faddr0), .out_fault_stage(n_fstage0)
+		.out_fault_kind(n_fkind0), .out_fault_addr(n_faddr0), .out_fault_stage(n_fstage0), .out_fault_wr(n_fwr[0])
 	);
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_v1 (
@@ -534,9 +538,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(n_cs_kick[1]), .out_cs_mesh(n_cs_mesh[1]), .out_lc_kick(n_lc_kick[1]),
 		.out_inv(n_inv1), .out_scrub(n_scrub[1]), .out_session_id(n_sess1),
 		.in_busy(su_busy_v[1]), .in_scrub_busy(su_scrub_v[1]), .in_fault(su_fault_v[1]),
-		.in_fault_kind(su_fkind1), .in_fault_addr(su_faddr1), .in_fault_stage(su_fstage1),
+		.in_fault_kind(su_fkind1), .in_fault_addr(su_faddr1), .in_fault_stage(su_fstage1), .in_fault_wr(su_fwr[1]),
 		.out_busy(n_busy[1]), .out_scrub_busy(n_scrub_busy[1]), .out_fault(n_fault[1]),
-		.out_fault_kind(n_fkind1), .out_fault_addr(n_faddr1), .out_fault_stage(n_fstage1)
+		.out_fault_kind(n_fkind1), .out_fault_addr(n_faddr1), .out_fault_stage(n_fstage1), .out_fault_wr(n_fwr[1])
 	);
 
 	/* Quad 0 router rt4_q0 */
@@ -570,6 +574,10 @@ module atg_su_fabric_n4 #(
 	                           n_fault[1] ? n_fstage1 :
 	                           su_fault_v[2] ? su_fstage2 :
 	                           su_fault_v[3] ? su_fstage3 : 4'd0;
+	wire q_comb_fwr = n_fault[0] ? n_fwr[0] :
+	                           n_fault[1] ? n_fwr[1] :
+	                           su_fault_v[2] ? su_fwr[2] :
+	                           su_fault_v[3] ? su_fwr[3] : 1'b0;
 
 	/* Spine trunk repeater rep_s(1) */
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_s (
@@ -586,9 +594,9 @@ module atg_su_fabric_n4 #(
 		.out_cs_kick(q_cs_kick), .out_cs_mesh(q_cs_mesh), .out_lc_kick(q_lc_kick),
 		.out_inv(q_inv), .out_scrub(q_scrub), .out_session_id(q_sess),
 		.in_busy(q_comb_busy), .in_scrub_busy(q_comb_scrub), .in_fault(q_comb_fault),
-		.in_fault_kind(q_comb_fkind), .in_fault_addr(q_comb_faddr), .in_fault_stage(q_comb_fstage),
+		.in_fault_kind(q_comb_fkind), .in_fault_addr(q_comb_faddr), .in_fault_stage(q_comb_fstage), .in_fault_wr(q_comb_fwr),
 		.out_busy(q_busy), .out_scrub_busy(q_scrub_busy), .out_fault(q_fault),
-		.out_fault_kind(q_fkind), .out_fault_addr(q_faddr), .out_fault_stage(q_fstage)
+		.out_fault_kind(q_fkind), .out_fault_addr(q_faddr), .out_fault_stage(q_fstage), .out_fault_wr(q_fwr)
 	);
 
 	/* K=4 Spine Warp Dist, PT Export, TU, ROP, Atomics */
@@ -735,6 +743,7 @@ module atg_su_fabric_n4 #(
 	assign fault_kind = q_fkind;
 	assign fault_addr = q_faddr;
 	assign fault_stage = q_fstage;
+	assign fault_wr = q_fwr;
 
 	wire unused_ok = &{1'b0, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
 		u_rv0_idle, u_rv1_idle, u_rs_idle, u_rt4_idle, su_n_rsp_r, c_rsp_r,

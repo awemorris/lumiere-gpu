@@ -187,6 +187,7 @@ module atg_su_fabric_n1 #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm0
 );
 	localparam [SU_RW-1:0] ROUTE_D0 = {SU_RW{1'b0}};
@@ -206,6 +207,7 @@ module atg_su_fabric_n1 #(
 	wire [7:0] t_fault_kind;
 	wire [31:0] t_fault_addr;
 	wire [3:0] t_fault_stage;
+	wire t_fault_wr;
 	wire r_rsp_idle_unused;
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(REP_STAGES)) u_rep_su0 (
@@ -225,9 +227,9 @@ module atg_su_fabric_n1 #(
 		.out_cs_kick(r_cs_kick), .out_cs_mesh(r_cs_mesh), .out_lc_kick(r_lc_kick),
 		.out_inv(r_inv), .out_scrub(r_scrub), .out_session_id(r_session_id),
 		.in_busy(t_busy), .in_scrub_busy(t_scrub_busy), .in_fault(t_fault),
-		.in_fault_kind(t_fault_kind), .in_fault_addr(t_fault_addr), .in_fault_stage(t_fault_stage),
+		.in_fault_kind(t_fault_kind), .in_fault_addr(t_fault_addr), .in_fault_stage(t_fault_stage), .in_fault_wr(t_fault_wr),
 		.out_busy(busy), .out_scrub_busy(scrub_busy), .out_fault(fault),
-		.out_fault_kind(fault_kind), .out_fault_addr(fault_addr), .out_fault_stage(fault_stage)
+		.out_fault_kind(fault_kind), .out_fault_addr(fault_addr), .out_fault_stage(fault_stage), .out_fault_wr(fault_wr)
 	);
 
 	atg_su_tile #(
@@ -282,7 +284,7 @@ module atg_su_fabric_n1 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(t_busy), .scrub_busy(t_scrub_busy), .fault(t_fault),
-		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fsm(fsm0)
+		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fault_wr(t_fault_wr), .fsm(fsm0)
 	);
 endmodule
 

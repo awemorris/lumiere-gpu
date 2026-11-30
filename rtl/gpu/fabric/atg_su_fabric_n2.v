@@ -186,6 +186,7 @@ module atg_su_fabric_n2 #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm0
 );
 	assign pt_rdata = 32'd0;
@@ -214,6 +215,7 @@ module atg_su_fabric_n2 #(
 	wire [7:0] b_fkind0, b_fkind1;
 	wire [31:0] b_faddr0, b_faddr1;
 	wire [3:0] b_fstage0, b_fstage1;
+	wire [1:0] b_fwr;
 
 	wire [1:0] s_busy, s_scrub_busy, s_fault;
 	wire [7:0] s_fkind0, s_fkind1;
@@ -391,7 +393,7 @@ module atg_su_fabric_n2 #(
 		.in_busy(s_busy[0]), .in_scrub_busy(s_scrub_busy[0]), .in_fault(s_fault[0]),
 		.in_fault_kind(s_fkind0), .in_fault_addr(s_faddr0), .in_fault_stage(s_fstage0),
 		.out_busy(b_busy[0]), .out_scrub_busy(b_scrub_busy[0]), .out_fault(b_fault[0]),
-		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0)
+		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0), .out_fault_wr(b_fwr[0])
 	);
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(1)) u_rep_e (
@@ -409,7 +411,7 @@ module atg_su_fabric_n2 #(
 		.in_busy(s_busy[1]), .in_scrub_busy(s_scrub_busy[1]), .in_fault(s_fault[1]),
 		.in_fault_kind(s_fkind1), .in_fault_addr(s_faddr1), .in_fault_stage(s_fstage1),
 		.out_busy(b_busy[1]), .out_scrub_busy(b_scrub_busy[1]), .out_fault(b_fault[1]),
-		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1)
+		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1), .out_fault_wr(b_fwr[1])
 	);
 
 	atg_rt2 #(.FW(FW), .RFW(RFW), .RBIT(10)) u_rt2_top (

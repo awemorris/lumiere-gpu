@@ -188,6 +188,7 @@ module atg_su_tile #(
 	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
+	output wire fault_wr,
 	output wire [3:0] fsm
 );
 	localparam LA_W = ADDR_W - LINE_SHIFT;
@@ -429,7 +430,7 @@ module atg_su_tile #(
 		.sa_qstat(sa_qstat), .sa_stat(sa_stat), .sa_qtag(sa_qtag),
 		.busy(busy), .fsm(fsm),
 		.scrub(t_scrub), .scrub_busy(scrub_busy),
-		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage)
+		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage), .fault_wr(fault_wr)
 	);
 
 	wire d_t_req_v, d_t_req_r, d_t_req_l, d_t_rsp_v, d_t_rsp_r;
