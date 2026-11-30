@@ -39,6 +39,7 @@ static uint32_t bound_stencil_front = 0x00FFFF00u;
 static uint32_t bound_stencil_back = 0x00FFFF00u;
 static uint32_t bound_write_mask0 = 0u;
 static uint32_t bound_write_mask1 = 0u;
+static uint32_t bound_topology = 0u;
 static uint32_t bound_rp_resolve_va = 0u;
 static uint32_t bound_rp_resolve_pitch = 0u;
 static uint32_t bound_rp_resolve_fmt = 0u;
@@ -254,6 +255,7 @@ ghci_reset_all_state(
 	bound_stencil_back = 0x00FFFF00u;
 	bound_write_mask0 = 0u;
 	bound_write_mask1 = 0u;
+	bound_topology = 0u;
 	bound_rp_resolve_va = 0u;
 	for (i = 0u; i < 16u; i++) {
 		bound_vb_va[i] = 0u;
@@ -577,7 +579,8 @@ fw_cmd_bind_pipeline_pso(
 		fw_emit_set(GHCI_S_LOGIC_OP, ((pso.flags >> 5) & 1u) | (((pso.flags >> 6) & 0xFu) << 1));
 
 		/* Dispatch topology & vertex input */
-		fw_emit_set(GHCI_S_TOPOLOGY, pso.flags & 7u);
+		bound_topology = pso.flags & 7u;
+		fw_emit_set(GHCI_S_TOPOLOGY, bound_topology);
 		fw_emit_set(GHCI_S_PRIM_RESTART, (pso.flags >> 3) & 1u);
 
 		/* Save vertex attributes/strides and configure ATTR_DST */
@@ -739,6 +742,10 @@ fw_cmd_draw_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
+	if (bound_topology == 4u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_set(GHCI_S_INDEX_FORMAT, 0u);
@@ -772,6 +779,10 @@ fw_cmd_draw_indexed_packet(
 	if (bound_session_dropped != 0u)
 		return;
 
+	if (bound_topology == 4u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if (bound_index_format == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
@@ -1573,6 +1584,10 @@ fw_cmd_draw_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
+	if (bound_topology == 4u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if ((buf_va >> 32) != 0u || (offset & 3u) != 0u ||
 	    (stride & 3u) != 0u || (draw_count > 1u && stride < (indexed ? 20u : 16u)) ||
 	    (!has_count && res != 0u) ||
@@ -1583,6 +1598,7 @@ fw_cmd_draw_indirect_packet(
 	}
 
 	actual_count = draw_count;
+	(void)fw_wait_units();
 	if (has_count) {
 		uint32_t mem_count = 0u;
 		int err = ghci_copy_in(count_va, &mem_count, 4u);
@@ -1651,10 +1667,15 @@ fw_cmd_dispatch_indirect_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
+	if (bound_topology == 4u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if ((buf_va >> 32) != 0u || (offset & 3u) != 0u || res0 != 0u || res1 != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
+	(void)fw_wait_units();
 	{
 		int err = ghci_copy_in(buf_va + offset, groups, sizeof(groups));
 		if (err != 0) {
@@ -2771,14 +2792,12 @@ fw_cmd_write_mem_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (stage == GHCI_WRITE_MEM_STAGE_BOTTOM || flush != 0u) {
+	(void)fw_wait_units();
+	if (flush != 0u) {
+		fw_emit_begin(NULL, command->tag);
+		fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
+		(void)fw_emit_end();
 		(void)fw_wait_units();
-		if (flush != 0u) {
-			fw_emit_begin(NULL, command->tag);
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
-			(void)fw_emit_end();
-			(void)fw_wait_units();
-		}
 	}
 	if (fw_mmu_walker_present()) {
 		int tr = fw_mmu_translate_write(bound_session_id, dst_va, &pa);
