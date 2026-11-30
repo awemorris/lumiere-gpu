@@ -27,7 +27,7 @@
 
 struct mmu_slot {
 	uint32_t session_id;
-	uint32_t root_pt;
+	uint64_t root_pt;
 	int active;
 };
 
@@ -47,6 +47,42 @@ static uint32_t mmu_va_bits = 32u;
 static uint32_t mmu_pa_bits = 40u;
 static uint32_t mmu_levels = 3u;
 static int mmu_64bit = 1;
+
+static uint32_t mmu_pt_pa;
+static uint32_t mmu_pt_rem;
+static uint32_t mmu_pt_used;
+
+void
+fw_mmu_set_pt_mem(
+	uint32_t pt_mem_pa,
+	uint32_t pt_mem_bytes)
+{
+	mmu_pt_pa = pt_mem_pa;
+	mmu_pt_rem = pt_mem_bytes;
+	mmu_pt_used = 0u;
+}
+
+uint32_t
+fw_mmu_used_pt_mem(void)
+{
+	return mmu_pt_used;
+}
+
+static uint32_t
+mmu_alloc_pt_page(
+	uint32_t session_id)
+{
+	uint32_t addr;
+
+	if (mmu_pt_rem >= 4096u && mmu_pt_pa != 0u) {
+		addr = mmu_pt_pa;
+		mmu_pt_pa += 4096u;
+		mmu_pt_rem -= 4096u;
+		mmu_pt_used += 4096u;
+		return addr;
+	}
+	return fw_heap_alloc_aligned(session_id, 4096, 4096);
+}
 
 static int
 mmu_find_slot(
@@ -199,43 +235,23 @@ fw_mmu_init(void)
 }
 
 static int
-mmu_map_slot(
+mmu_check_collision(
 	uint32_t slot,
-	uint32_t session_id,
-	uint32_t flags,
 	uint64_t gpu_va,
-	uint64_t phys_addr,
 	uint64_t size_bytes)
 {
-	uint32_t root;
-	uint64_t cur_va, cur_pa, end_va;
-	uint32_t lvl, idx, entry_sz;
-	uint32_t cur_tbl, next_tbl;
+	uint64_t root = mmu_slots[slot].root_pt;
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint64_t cur_va = gpu_va;
+	uint64_t end_va = gpu_va + size_bytes;
+	uint32_t cur_tbl, idx, lvl;
 	uint64_t entry;
 
-	entry_sz = mmu_64bit ? 8u : 4u;
+	if (root == 0ull || (root >> 32) != 0ull)
+		return FW_VK_SUCCESS;
 
-	root = mmu_slots[slot].root_pt;
-	if (root == 0u) {
-		/* Allocate root Page Directory (4 KiB) from firmware heap */
-		root = fw_heap_alloc_aligned(session_id, 4096, 4096);
-		if (root == 0u)
-			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-
-		mmu_clear_page(root);
-		mmu_slots[slot].root_pt = root;
-
-		/* Update Hardware MMU root pointer for this HW slot */
-		hw_write(HW_MMU_SESSION, slot);
-		hw_write(HW_MMU_ROOT_PT_HI, 0u);
-		hw_write(HW_MMU_ROOT_PT, root >> 12);
-	}
-
-	/* Pass 0: check for collisions before mutating any page tables. */
-	cur_va = gpu_va;
-	end_va = gpu_va + size_bytes;
 	while (cur_va < end_va) {
-		cur_tbl = root;
+		cur_tbl = (uint32_t)root;
 		for (lvl = 0; lvl < mmu_levels - 1u; lvl++) {
 			idx = mmu_level_index(cur_va, lvl);
 			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
@@ -252,6 +268,48 @@ mmu_map_slot(
 		}
 		cur_va += 4096ull;
 	}
+	return FW_VK_SUCCESS;
+}
+
+static int mmu_unmap_slot(uint32_t slot, uint64_t gpu_va, uint64_t size_bytes);
+
+static int
+mmu_map_slot(
+	uint32_t slot,
+	uint32_t session_id,
+	uint32_t flags,
+	uint64_t gpu_va,
+	uint64_t phys_addr,
+	uint64_t size_bytes)
+{
+	uint32_t root;
+	uint64_t cur_va, cur_pa, end_va;
+	uint32_t lvl, idx, entry_sz;
+	uint32_t cur_tbl, next_tbl;
+	uint64_t entry;
+
+	entry_sz = mmu_64bit ? 8u : 4u;
+
+	if ((mmu_slots[slot].root_pt >> 32) != 0ull)
+		return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+	root = (uint32_t)mmu_slots[slot].root_pt;
+	if (root == 0u) {
+		/* Allocate root Page Directory (4 KiB) from firmware heap */
+		root = mmu_alloc_pt_page(session_id);
+		if (root == 0u)
+			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+		mmu_clear_page(root);
+		mmu_slots[slot].root_pt = root;
+
+		/* Update Hardware MMU root pointer for this HW slot */
+		hw_write(HW_MMU_SESSION, slot);
+		hw_write(HW_MMU_ROOT_PT_HI, 0u);
+		hw_write(HW_MMU_ROOT_PT, root >> 12);
+	}
+
+	if (mmu_check_collision(slot, gpu_va, size_bytes) != FW_VK_SUCCESS)
+		return GHCI_VM_MAP_COLLISION;
 
 	cur_va = gpu_va;
 	cur_pa = phys_addr;
@@ -263,14 +321,15 @@ mmu_map_slot(
 			idx = mmu_level_index(cur_va, lvl);
 			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
 			if ((entry & 1ull) == 0ull) {
-				next_tbl = fw_heap_alloc_aligned(session_id, 4096, 4096);
-				if (next_tbl == 0u)
+				next_tbl = mmu_alloc_pt_page(session_id);
+				if (next_tbl == 0u) {
+					if (cur_va > gpu_va)
+						(void)mmu_unmap_slot(slot, gpu_va, cur_va - gpu_va);
 					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+				}
 				mmu_clear_page(next_tbl);
 				entry = (uint64_t)(next_tbl & ~0xFFFu) | 1ull;
-				if (mmu_read_entry(cur_tbl + idx * entry_sz) & 1ull)
-			return GHCI_VM_MAP_COLLISION;
-		mmu_write_entry(cur_tbl + idx * entry_sz, entry);
+				mmu_write_entry(cur_tbl + idx * entry_sz, entry);
 			} else {
 				next_tbl = (uint32_t)(entry & ~0xFFFull);
 			}
@@ -384,20 +443,33 @@ fw_mmu_map(
 		}
 		if (free_idx < 0)
 			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-		mmu_globals[free_idx].active = 1;
-		mmu_globals[free_idx].flags = flags;
-		mmu_globals[free_idx].gpu_va = gpu_va;
-		mmu_globals[free_idx].phys_addr = phys_addr;
-		mmu_globals[free_idx].size_bytes = size_bytes;
 
+		for (i = 0u; i < MMU_HW_SLOTS; i++) {
+			if (!mmu_slots[i].active)
+				continue;
+			if (mmu_check_collision(i, gpu_va, size_bytes) != FW_VK_SUCCESS)
+				return GHCI_VM_MAP_COLLISION;
+		}
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
 			if (!mmu_slots[i].active)
 				continue;
 			error = mmu_map_slot(i, mmu_slots[i].session_id, flags,
 					     gpu_va, phys_addr, size_bytes);
-			if (error != FW_VK_SUCCESS)
+			if (error != FW_VK_SUCCESS) {
+				uint32_t j;
+				for (j = 0u; j < i; j++) {
+					if (mmu_slots[j].active)
+						(void)mmu_unmap_slot(j, gpu_va, size_bytes);
+				}
 				return error;
+			}
 		}
+
+		mmu_globals[free_idx].active = 1;
+		mmu_globals[free_idx].flags = flags;
+		mmu_globals[free_idx].gpu_va = gpu_va;
+		mmu_globals[free_idx].phys_addr = phys_addr;
+		mmu_globals[free_idx].size_bytes = size_bytes;
 		return FW_VK_SUCCESS;
 	}
 
@@ -479,7 +551,7 @@ mmu_free_tree(
 		}
 	}
 
-	if (lvl > 0u)
+	if (lvl > 0u && fw_heap_contains(table_addr))
 		fw_heap_free(session_id, table_addr, 4096);
 }
 
@@ -489,7 +561,8 @@ fw_mmu_enable_root(
 {
 	if (!walker_present)
 		return;
-	mmu_clear_page((uint32_t)init_pt_pa);
+	if ((init_pt_pa >> 32) == 0ull)
+		mmu_clear_page((uint32_t)init_pt_pa);
 	mmu_slots[0].active = 1;
 	mmu_slots[0].session_id = GHCI_SESSION_KERNEL;
 	mmu_slots[0].root_pt = init_pt_pa;
@@ -526,7 +599,7 @@ fw_mmu_session_open_pt(
 	mmu_slots[slot].active = 1;
 	mmu_slots[slot].session_id = session_id;
 	mmu_slots[slot].root_pt = init_pt_pa;
-	if (init_pt_pa != 0u)
+	if (init_pt_pa != 0u && (init_pt_pa >> 32) == 0ull)
 		mmu_clear_page((uint32_t)init_pt_pa);
 	hw_write(HW_MMU_SESSION, ((session_id & 0xFFFFu) << 16) | 0x100u | slot);
 	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));

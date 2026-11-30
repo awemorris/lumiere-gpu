@@ -820,7 +820,7 @@ fw_prot_vm_map(
 			} else if (old != 0u) {
 				owner = old & (PROT_PUBLIC | PROT_OWNER);
 				if (owner != slot) {
-					if (write_perm || session_id == GHCI_SESSION_KERNEL)
+					if (write_perm || (session_id == GHCI_SESSION_KERNEL && (old & PROT_PUBLIC) == 0u))
 						return GHCI_VM_MAP_COLLISION;
 					if ((old & PROT_PUBLIC) == 0u)
 						need_grant = 1;

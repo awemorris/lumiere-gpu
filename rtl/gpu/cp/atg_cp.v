@@ -1411,6 +1411,7 @@ module atg_cp #(
 	wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
 
 	reg [30:1] sess_cam_v;
+	reg [30:1] sess_faulted;
 	reg [15:0] sess_cam_id [1:30];
 	reg [4:0] sess_slot_hit, sess_slot_free;
 	reg sess_cam_found, sess_cam_full;
@@ -1434,15 +1435,21 @@ module atg_cp #(
 	always @(posedge clk or negedge s_core_rst_n) begin
 		if (!s_core_rst_n) begin
 			sess_cam_v <= 30'd0;
+			sess_faulted <= 30'd0;
 			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
 				sess_cam_id[sc_i] <= 16'd0;
 		end else begin
+			if (fault_session_clear && (|active_slot_5))
+				sess_faulted[active_slot_5] <= 1'b1;
 			if (u_sess_close_p) begin
 				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id))
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
 						sess_cam_v[sc_i] <= 1'b0;
+						sess_faulted[sc_i] <= 1'b0;
+					end
 			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
 				sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
+				sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
 				sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
 			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
 				reg open_hit, open_full;
@@ -1459,16 +1466,14 @@ module atg_cp #(
 				end
 				if (!open_hit && !open_full) begin
 					sess_cam_v[open_free] <= 1'b1;
+					sess_faulted[open_free] <= 1'b0;
 					sess_cam_id[open_free] <= s_seq_sess_op_id;
 				end
-			end else if ((HAS_CPU == 0) && (|eff_bound_sess_16) && !sess_cam_found && !sess_cam_full) begin
-				sess_cam_v[sess_slot_free] <= 1'b1;
-				sess_cam_id[sess_slot_free] <= eff_bound_sess_16;
 			end
 		end
 	end
 	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && !sess_cam_found;
+	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit]);
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 

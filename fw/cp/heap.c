@@ -266,6 +266,14 @@ fw_heap_free(
 	heap_insert((address - heap_base) / FW_LINE_BYTES, lines);
 }
 
+int
+fw_heap_contains(
+	uint32_t address)
+{
+	return heap_lines != 0u && address >= heap_base &&
+	       address < heap_base + heap_lines * FW_LINE_BYTES;
+}
+
 /*
  * Opens a session with a limit of heap bytes (0: no limit).
  *
