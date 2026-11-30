@@ -499,10 +499,18 @@ fw_cmd_bind_pipeline_pso(
 
 	{
 		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
+		uint32_t u_vs = pso.shader_resource_limits & 0xFFu;
+		uint32_t u_fs = (pso.shader_resource_limits >> 8) & 0xFFu;
+		uint32_t u_cs = (pso.shader_resource_limits >> 16) & 0xFFu;
+		uint32_t var_cnt = (pso.shader_resource_limits >> 24) & 0xFFu;
 		if ((!has_gfx && !has_cs) || (has_gfx && has_cs) ||
 		    (pso.flags >> 17) != 0u ||
 		    (pso.raster_state >> 14) != 0u || ((pso.raster_state >> 3) & 3u) == 3u ||
 		    (pso.blend_state >> 31) != 0u || (pso.compute_lds_and_flags >> 19) != 0u ||
+		    var_cnt > 16u ||
+		    (pso.vs_code_va != 0u && (u_vs == 0u || u_vs > 63u)) ||
+		    (pso.fs_code_va != 0u && (u_fs == 0u || u_fs > 63u)) ||
+		    ((pso.cs_code_va != 0u || pso.ms_code_va != 0u) && (u_cs == 0u || u_cs > 63u)) ||
 		    (has_gfx && (((pso.flags & 7u) == 5u) || ((pso.flags & 7u) == 6u) || !ghci_blend_valid(pso.blend_state))) ||
 		    (pso.vs_code_va >> 32) != 0u || (pso.fs_code_va >> 32) != 0u ||
 		    (pso.cs_code_va >> 32) != 0u || (pso.ms_code_va >> 32) != 0u ||
@@ -689,6 +697,11 @@ fw_cmd_set_viewport_packet(
 		return;
 	if (!ghci_require_mmu(command))
 		return;
+	if ((min_z >> 31) != 0u || min_z > 0x3F800000u ||
+	    (max_z >> 31) != 0u || max_z > 0x3F800000u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 
 	half_w = ((w & 0x7F800000u) > 0x00800000u) ? (w - 0x00800000u) : 0u;
 	half_h = ((h & 0x7F800000u) > 0x00800000u) ? (h - 0x00800000u) : 0u;

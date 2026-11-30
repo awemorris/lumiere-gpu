@@ -1284,6 +1284,10 @@ module atg_cp_disp #(
 
 			/* ------------------------------------ Common AMB Request / Response */
 			ST_AMB_REQ: begin
+				if ((cp_halted || cp_faulted) && !disp_reset_wait && !req_valid &&
+				    (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1)) begin
+					st <= ST_IDLE;
+				end else begin
 				req_valid <= 1'b1;
 				req_write <= (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1);
 				req_line <= amb_cur_addr[ADDR_W-1:LINE_SHIFT];
@@ -1315,6 +1319,7 @@ module atg_cp_disp #(
 				if (req_valid && req_ready) begin
 					req_valid <= 1'b0;
 					st <= ST_AMB_RSP;
+				end
 				end
 			end
 
