@@ -1385,6 +1385,8 @@ module atg_cp #(
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
 	wire [15:0] s_seq_bound_sess_16;
+	wire s_seq_sess_open_p, s_seq_sess_close_p;
+	wire [15:0] s_seq_sess_op_id;
 	reg [15:1] sess_cam_v;
 	reg [15:0] sess_cam_id [1:15];
 	reg [3:0] sess_slot_hit, sess_slot_free;
@@ -1409,12 +1411,24 @@ module atg_cp #(
 			for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
 				sess_cam_id[sc_i] <= 16'd0;
 		end else begin
-			if (fault_session_clear) begin
+			if (s_seq_sess_close_p) begin
 				for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
-					if (sess_cam_id[sc_i][7:0] == fault_session_tag)
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id))
 						sess_cam_v[sc_i] <= 1'b0;
-			end
-			if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
+			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
+				reg open_hit;
+				reg [3:0] open_free;
+				open_hit = 1'b0;
+				open_free = 4'd15;
+				for (sc_i = 15; sc_i >= 1; sc_i = sc_i - 1) begin
+					if (!sess_cam_v[sc_i]) open_free = sc_i[3:0];
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
+				end
+				if (!open_hit) begin
+					sess_cam_v[open_free] <= 1'b1;
+					sess_cam_id[open_free] <= s_seq_sess_op_id;
+				end
+			end else if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
 				sess_cam_v[sess_slot_free] <= 1'b1;
 				sess_cam_id[sess_slot_free] <= s_seq_bound_sess_16;
 			end
@@ -2073,6 +2087,8 @@ module atg_cp #(
 	wire s_n_valid_raw, s_n_ready_raw;
 	wire [31:0] s_n_data_raw;
 
+	wire [7:0] s_ring_v_tag;
+	assign v_tag = (v_hdr[31:30] == 2'd0 && v_hdr[7:0] != 8'd0) ? {4'd0, active_session} : s_ring_v_tag;
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.CLASS_V(HAS_CPU != 0),
@@ -2093,7 +2109,7 @@ module atg_cp #(
 		.hcr_rdata(s_ring_rdata),
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
-		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag),
+		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
 		.v_hdr(v_hdr), .v_done(v_done),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),
 		.dma_src_base(s_dma_src_base), .dma_dst_base(s_dma_dst_base),
@@ -2623,6 +2639,9 @@ module atg_cp #(
 		.caps_r_data(s_caps_r_data),
 		.caps_fw_stall(caps_fw_stall_seq),
 		.bound_session(s_seq_bound_sess_16),
+		.sess_open_pulse(s_seq_sess_open_p),
+		.sess_close_pulse(s_seq_sess_close_p),
+		.sess_op_id(s_seq_sess_op_id),
 		.disp_pkt_clr(s_disp_pkt_clr),
 		.disp_pay_we(s_disp_pay_we),
 		.disp_pay_idx(s_disp_pay_idx),

@@ -16,6 +16,9 @@
 #include "ghci_regs.h"
 #include "atg1_regs.h"
 
+static uint32_t bound_index_base = 0u;
+static uint32_t bound_index_format = 0u;
+
 /*
  * CMD_BIND_PIPELINE (0x20): [u64 pso_gpu_va]
  * Fetches in-memory immutable GhciPipelineState and dispatches to hardware.
@@ -44,18 +47,31 @@ fw_cmd_bind_pipeline_pso(
 		return;
 	}
 
+	/* Validate stage combinations & LDS size before emitting any state */
+	{
+		int has_gfx = (pso.vs_code_va != 0u) || (pso.fs_code_va != 0u);
+		int has_cs = (pso.cs_code_va != 0u);
+		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
+		if ((!has_gfx && !has_cs) || (has_gfx && has_cs) ||
+		    (pso.fs_code_va != 0u && pso.vs_code_va == 0u) ||
+		    (has_cs && lds != 0u && ((lds & (lds - 1u)) != 0u || lds > 16384u))) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
+	}
+
 	fw_emit_begin(NULL, command->tag);
 
 	/* Dispatch shader programs & resource limits */
-	if (pso.vs_code_va != 0)
+	if (pso.vs_code_va != 0u) {
 		fw_emit_set(GHCI_S_VS_BASE, (uint32_t)pso.vs_code_va);
-	if (pso.fs_code_va != 0)
+		fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
+		fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
+	}
+	if (pso.fs_code_va != 0u)
 		fw_emit_set(GHCI_S_FS_BASE, (uint32_t)pso.fs_code_va);
-	if (pso.cs_code_va != 0)
+	if (pso.cs_code_va != 0u)
 		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.cs_code_va);
-
-	fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
-	fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
 
 	/* Dispatch graphics pipeline state only when graphics stages are present */
 	if (pso.vs_code_va != 0u || pso.fs_code_va != 0u) {
@@ -118,11 +134,6 @@ fw_cmd_bind_pipeline_pso(
 		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
 		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
 		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
-		if (lds != 0u && ((lds & (lds - 1u)) != 0u || lds > 16384u)) {
-			command->status = FW_VK_ERROR_UNKNOWN;
-			(void)fw_emit_end();
-			return;
-		}
 		fw_emit_set(GHCI_S_WG_SIZE, lx * ly * lz);
 		fw_emit_set(GHCI_S_LDS_BYTES, lds);
 	}
@@ -151,18 +162,21 @@ fw_cmd_bind_index_buffer_packet(
 {
 	uint64_t index_va = fw_reader_u64(command->reader);
 	uint32_t itype = fw_reader_u32(command->reader);
-	uint32_t fmt;
+	uint32_t fmt, align_mask;
 	if (command->reader->error)
 		return;
-	if ((itype & ~3u) != 0u || (itype & 3u) > 1u || (index_va >> 32) != 0u || (index_va & 3u) != 0u) {
+	align_mask = ((itype & 3u) == 0u) ? 1u : 3u;
+	if ((itype & ~3u) != 0u || (itype & 3u) > 1u || (index_va >> 32) != 0u || (index_va & align_mask) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
 	fmt = ((itype & 3u) == 0u) ? 1u : 2u; /* 1=u16, 2=u32 */
+	bound_index_base = (uint32_t)index_va;
+	bound_index_format = fmt;
 
 	fw_emit_begin(NULL, command->tag);
-	fw_emit_set(GHCI_S_INDEX_BASE, (uint32_t)index_va);
-	fw_emit_set(GHCI_S_INDEX_FORMAT, fmt);
+	fw_emit_set(GHCI_S_INDEX_BASE, bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_FORMAT, bound_index_format);
 	(void)fw_emit_end();
 }
 
@@ -255,7 +269,14 @@ fw_cmd_draw_indexed_packet(
 	if (command->reader->error)
 		return;
 
+	if (bound_index_format == 0u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
+
 	fw_emit_begin(NULL, command->tag);
+	fw_emit_set(GHCI_S_INDEX_BASE, bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_FORMAT, bound_index_format);
 	fw_emit_set(GHCI_S_COUNT, index_count);
 	fw_emit_set(GHCI_S_INSTANCE_COUNT, instance_count);
 	fw_emit_set(GHCI_S_FIRST, first_index);

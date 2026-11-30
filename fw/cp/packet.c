@@ -65,8 +65,8 @@ fw_packet_run(
 		aux = command.aux;
 		flags = 0;
 		if (status != FW_VK_SUCCESS) {
-			/* Surface GHCI command errors as a CP fault rather than dropping them. */
-			hw_write(HW_UOP_LAST, 0xFFFFFFFFu);
+			/* Surface GHCI command errors as a CP fault under the bound session tag. */
+			hw_write(HW_UOP_LAST, ((tag & 0xFFu) << 16) | 0x0000003Fu);
 		}
 	} else {
 		/* dword1-3: the gpu-op, its flags, the result's address. */
