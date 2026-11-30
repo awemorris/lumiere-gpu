@@ -4221,7 +4221,7 @@ module atg_cp_ring #(
 			if (hcr_we_cfg) begin
 				if (open && !halt) begin
 					if (widx_a == I_BASE0_LO || widx_a == I_BASE0)
-						base[0][31:0] <= ((base[0][31:0] & ~wmask_a) | (wdata_a & wmask_a)) & 32'hFFFFFFE0;
+						base[0][31:0] <= ((base[0][31:0] & ~wmask_a) | (wdata_a & wmask_a)) & ((GHCI_ONLY != 0) ? 32'hFFFF_FFFF : 32'hFFFF_FFE0);
 					if (widx_a == I_BASE0_HI)
 						base[0][63:32] <= (base[0][63:32] & ~wmask_a) | (wdata_a & wmask_a);
 					if (widx_b == I_SIZE0 && wmask_c[0])

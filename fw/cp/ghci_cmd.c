@@ -592,7 +592,7 @@ fw_cmd_bind_pipeline_pso(
 				 ((pso.flags & (1u << 10)) ? (1u << 8) : 0u);
 		bound_sample_mask = (pso.flags >> 12) & 0xFu;
 		fw_emit_set(GHCI_S_MS_CTRL, bound_rp_ms_mode | bound_ms_flags);
-		fw_emit_set(GHCI_S_SAMPLE_KILL, (bound_rp_ms_mode == 2u) ? (~bound_sample_mask & 0xFu) : 0u);
+		fw_emit_set(GHCI_S_SAMPLE_KILL, ~bound_sample_mask & 0xFu);
 	}
 
 	/* Dispatch shader programs & resource limits */
@@ -1037,6 +1037,9 @@ fw_cmd_draw_mesh_tasks_packet(
 	if (gx == 0u || gy == 0u || gz == 0u)
 		return;
 	fw_emit_begin(NULL, command->tag);
+	fw_emit_set(GHCI_S_GRID_X, gx);
+	fw_emit_set(GHCI_S_GRID_Y, gy);
+	fw_emit_set(GHCI_S_GRID_Z, gz);
 	fw_emit_op(GHCI_OP_DRAW, 0u, NULL, 0u);
 	(void)fw_emit_end();
 }
@@ -1057,7 +1060,7 @@ fw_cmd_load_const_packet(
 		return;
 	}
 	if ((ghci_hdr_flags() != 0u) ||
-	    count_dwords == 0u ||
+	    count_dwords == 0u || count_dwords > 32u ||
 	    (offset_dwords + count_dwords) < offset_dwords ||
 	    (offset_dwords + count_dwords) > 512u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
@@ -1127,7 +1130,7 @@ fw_cmd_execute_commands_packet(
 	if (command_dwords == 0u)
 		return;
 	{
-		uint32_t va_bits = 32u + ((hw_read(HW_BOOT_CAPS) >> 4) & 0xFu);
+		uint32_t va_bits = 30u + ((hw_read(HW_BOOT_CAPS) >> 8) & 0xFu);
 		if (sec_depth != 0u || (secondary_va & 0x3Fu) != 0ull ||
 		    (va_bits < 64u && (secondary_va >> va_bits) != 0ull) ||
 		    command_dwords > 0x0FFFFFFFu) {
@@ -1356,7 +1359,6 @@ fw_cmd_vm_unmap_packet(
 	uint32_t comp_bytes = fw_reader_u32(command->reader);
 	uint32_t reserved1 = fw_reader_u32(command->reader);
 	uint32_t comp_hdr[4];
-	uint64_t freed_pas[16];
 	uint32_t freed_total = 0u;
 	uint32_t max_entries = (comp_bytes >= 16u) ? ((comp_bytes - 16u) / 16u) : 0u;
 	int error;
@@ -1375,10 +1377,8 @@ fw_cmd_vm_unmap_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (max_entries > 16u)
-		max_entries = 16u;
 	if (fw_mmu_walker_present()) {
-		error = fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, freed_pas, max_entries, &freed_total);
+		error = fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, comp_pa, max_entries, &freed_total);
 	} else if (fw_prot_present()) {
 		error = fw_prot_vm_unmap(session_id, flags, gpu_va, size_bytes);
 	} else {
@@ -1399,17 +1399,6 @@ fw_cmd_vm_unmap_packet(
 	comp_hdr[2] = (error >= 0) ? ((freed_total <= max_entries) ? freed_total : max_entries) : 0u;
 	comp_hdr[3] = (error < 0) ? ((16u + 16u * freed_total + 63u) & ~63u) : 0u;
 	(void)fw_copy_out64(comp_pa, comp_hdr, sizeof(comp_hdr));
-	if (error >= 0) {
-		uint32_t fi;
-		for (fi = 0u; fi < comp_hdr[2]; fi++) {
-			uint32_t ent[4];
-			ent[0] = (uint32_t)freed_pas[fi];
-			ent[1] = (uint32_t)(freed_pas[fi] >> 32);
-			ent[2] = 4096u;
-			ent[3] = 0u;
-			(void)fw_copy_out64(comp_pa + 16ull + (uint64_t)fi * 16ull, ent, sizeof(ent));
-		}
-	}
 }
 
 /*
@@ -2255,7 +2244,7 @@ fw_cmd_begin_render_pass_packet(
 	fw_emit_set(GHCI_S_RT_SIZE, ((uint32_t)rp.height << 16) | rp.width);
 	bound_rp_ms_mode = (rp.samples == 4u) ? 2u : ((rp.samples == 2u) ? 1u : 0u);
 	fw_emit_set(GHCI_S_MS_CTRL, bound_rp_ms_mode | bound_ms_flags);
-	fw_emit_set(GHCI_S_SAMPLE_KILL, (bound_rp_ms_mode == 2u) ? (~bound_sample_mask & 0xFu) : 0u);
+	fw_emit_set(GHCI_S_SAMPLE_KILL, ~bound_sample_mask & 0xFu);
 
 	for (i = 0u; i < 8u; i++) {
 		uint32_t base = (uint32_t)rp.colors[i].image_va;
@@ -3004,23 +2993,25 @@ ghci_fmt_blit_caps(
 	uint32_t *blit_src,
 	uint32_t *blit_dst)
 {
-	uint32_t ext = ghci_ext_cap_feature();
-	uint32_t has_etc = (ext >> 29) & 1u; /* CAP_ETC2? Wait: check EXT_CAP_FMT0 */
-	uint32_t has_bc = 0u;
 	*blit_src = 0u;
 	*blit_dst = 0u;
-	(void)has_etc;
-	(void)has_bc;
-	if (fmt >= 0x80u && fmt <= 0x8Fu) {
-		*blit_src = 1u;
+	if (fmt >= 160u)
+		return;
+	hw_write(0x34u, 32u + 0x20u);
+	if (hw_read(0x35u) != 0u) {
+		uint32_t w;
+		hw_write(0x34u, 32u + fmt);
+		w = hw_read(0x35u);
+		*blit_src = ((w & ((1u << 6) | (1u << 15))) != 0u) ? 1u : 0u;
+		*blit_dst = ((w & ((1u << 7) | (1u << 16))) != 0u) ? 1u : 0u;
 		return;
 	}
-	if (fmt >= 0x90u && fmt <= 0x99u) {
+	if (fmt >= 0x80u && fmt <= 0x99u) {
 		*blit_src = 1u;
 		return;
 	}
 	switch (fmt) {
-	case 0x07u:
+	case 0x01u: case 0x06u: case 0x07u:
 	case 0x11u: case 0x19u: case 0x21u:
 	case 0x70u: case 0x71u: case 0x72u: case 0x74u:
 		*blit_src = 1u;

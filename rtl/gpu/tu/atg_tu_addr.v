@@ -305,7 +305,7 @@ module atg_tu_addr #(
 	wire is3d = ENABLE_3D_CUBE ? (!unn && is3dr) : 1'b0;
 	wire cube = ENABLE_3D_CUBE ? (!unn && traw == 3'd3) : 1'b0;
 	wire [15:0] cnt = r_cnt_zero ? 16'd1 : r_image_raw[GHCI_IMG_COUNT +: 16];
-	wire signed [16:0] minlod = $signed({5'd0, r_dlod_raw[GHCI_TEX_MIN_LOD +: 12]});
+	wire signed [16:0] minlod = $signed({5'd0, r_dlod_raw[GHCI_TEX_MIN_LOD + 4 +: 8], 4'd0});
 	wire signed [16:0] maxlod = $signed({5'd0, ~r_dlod_raw[GHCI_TEX_MAX_LOD +: 12]});
 	wire signed [16:0] sbias = $signed({{4{r_samp_raw[31]}}, r_samp_raw[GHCI_SAMP_LOD_BIAS +: 13]});
 

@@ -1125,7 +1125,7 @@ module atg_cp_seq #(
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
 		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c) ||
 		((is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && (in_data[31:3] != 29'd0)) ||
-		((is_cmd_fence_r && !is_wait_fence_r) && p_is_0_r && (in_data[2:0] != 3'd0)) ||
+		((is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r) && p_is_0_r && (in_data[2:0] != 3'd0)) ||
 		(is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (in_data[2:0] != 3'd0) : (in_data[1:0] != 2'd0)))) ||
 		(is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (in_data[3:0] != 4'd0) : (in_data[4:0] != 5'd0)))) ||
 		(is_bind_desc_r && p_is_2_r && ((in_data[15:0] >= 16'd8) || (bd_va_zero_r && (in_data[31:16] != 16'd0)))) ||

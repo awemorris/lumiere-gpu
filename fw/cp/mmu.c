@@ -631,7 +631,7 @@ mmu_unmap_tbl_do(
 	int is_private,
 	uint64_t gpu_va,
 	uint64_t size_bytes,
-	uint64_t *freed_pas,
+	uint64_t comp_pa,
 	uint32_t max_freed,
 	uint32_t *freed_total)
 {
@@ -671,8 +671,14 @@ mmu_unmap_tbl_do(
 				if (!mmu_table_is_empty(cur_tbl))
 					break;
 				mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull);
-				if (freed_pas != NULL && *freed_total < max_freed)
-					freed_pas[*freed_total] = cur_tbl;
+				if (comp_pa != ~0ull && *freed_total < max_freed) {
+					uint32_t ent[4];
+					ent[0] = (uint32_t)cur_tbl;
+					ent[1] = (uint32_t)(cur_tbl >> 32);
+					ent[2] = 4096u;
+					ent[3] = 0u;
+					(void)fw_copy_out64(comp_pa + 16ull + (uint64_t)(*freed_total) * 16ull, ent, sizeof(ent));
+				}
 				(*freed_total)++;
 				if ((cur_tbl >> 32) == 0ull && fw_heap_contains((uint32_t)cur_tbl))
 					fw_heap_free(session_id, (uint32_t)cur_tbl, 4096u);
@@ -695,7 +701,7 @@ mmu_unmap_slot(
 		return FW_VK_SUCCESS;
 
 	(void)fw_wait_units();
-	mmu_unmap_tbl_do(mmu_slots[slot].session_id, root, 1, gpu_va, size_bytes, NULL, 0u, &dummy);
+	mmu_unmap_tbl_do(mmu_slots[slot].session_id, root, 1, gpu_va, size_bytes, ~0ull, 0u, &dummy);
 
 	/* Wait for all in-flight execution unit memory requests to drain */
 	while (hw_read(HW_MMU_INFLIGHT) > 0) {
@@ -864,7 +870,7 @@ fw_mmu_unmap_ex(
 	uint32_t flags,
 	uint64_t gpu_va,
 	uint64_t size_bytes,
-	uint64_t *freed_pas,
+	uint64_t comp_pa,
 	uint32_t max_freed,
 	uint32_t *freed_total)
 {
@@ -896,11 +902,11 @@ fw_mmu_unmap_ex(
 
 		cnt = 0u;
 		(void)fw_wait_units();
-		mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_global_root, 0, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
+		mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_global_root, 0, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
 			if (!mmu_slots[i].active)
 				continue;
-			mmu_unmap_tbl_do(mmu_slots[i].session_id, mmu_slots[i].root_pt, 1, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
+			mmu_unmap_tbl_do(mmu_slots[i].session_id, mmu_slots[i].root_pt, 1, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 			while (hw_read(HW_MMU_INFLIGHT) > 0) {}
 			hw_write(HW_MMU_FLUSH, ((i & 0xFu) << 4) | 1u);
 		}
@@ -921,7 +927,7 @@ fw_mmu_unmap_ex(
 
 	cnt = 0u;
 	(void)fw_wait_units();
-	mmu_unmap_tbl_do(session_id, mmu_slots[s].root_pt, 1, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
+	mmu_unmap_tbl_do(session_id, mmu_slots[s].root_pt, 1, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 	while (hw_read(HW_MMU_INFLIGHT) > 0) {}
 	hw_write(HW_MMU_FLUSH, (((uint32_t)s & 0xFu) << 4) | 1u);
 	if (freed_total != NULL)
@@ -937,7 +943,7 @@ fw_mmu_unmap(
 	uint64_t gpu_va,
 	uint64_t size_bytes)
 {
-	return fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, NULL, 0xFFFFFFFFu, NULL);
+	return fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, ~0ull, 0xFFFFFFFFu, NULL);
 }
 
 static void
