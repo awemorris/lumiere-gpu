@@ -51,7 +51,7 @@ fw_packet_run(
 	hdr = hw_read(HW_PKT_HDR);
 	fw_reader_init(&packet, hw_read(HW_PKT_ADDR), hw_read(HW_PKT_DWORDS) * 4u);
 
-	if ((hdr & 0xC0000000u) == 0u && (hdr & 0xFFu) != 0u) {
+	if ((hdr & 0xFF00u) != 0u && (hdr & 0xFFu) != 0u) {
 		/* Raw GHCI 1.0 ring packet routed to firmware. */
 		command.number = 0x100u | (hdr & 0xFFu);
 		command.tag = tag;
@@ -72,13 +72,14 @@ fw_packet_run(
 				fkind = 2u; /* GHCI_FAULT_KIND_KICK_ABSENT */
 			else if (status == FW_VK_ERROR_FORMAT_NOT_SUPPORTED)
 				fkind = 3u; /* GHCI_FAULT_KIND_BAD_REG */
-			else if (status == -10)
+			else if (status == -100)
 				fkind = 9u; /* GHCI_FAULT_KIND_PAGE_FAULT */
-			else if (status == -11)
+			else if (status == -101)
 				fkind = 10u; /* GHCI_FAULT_KIND_PERM_FAULT */
-			else if (status == -12)
+			else if (status == -102)
 				fkind = 6u; /* GHCI_FAULT_KIND_PROT_FAULT */
-			if (op8 >= 0x10u && op8 <= 0x18u)
+			if ((op8 >= 0x10u && op8 <= 0x18u) || fkind == 3u ||
+			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
 			hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
 		}

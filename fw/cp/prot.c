@@ -121,6 +121,8 @@ fw_prot_init(void)
 	if ((info & HW_PROT_INFO_HAS) != 0)
 		prot_present = 1;
 	prot_slots = (info >> 8) & 0x3Fu;
+	if (prot_slots > 0u)
+		prot_slots--;
 	if (prot_slots > 30u)
 		prot_slots = 30u;
 	prot_grants = info >> 16;
@@ -953,43 +955,47 @@ fw_prot_vm_unmap(
 	if (fw_prot_drain() != 0)
 		return FW_VK_ERROR_DEVICE_LOST;
 
-	for (index = 0u; index < prot_grants; index++) {
-		if (prot_cam[index].slot != 0u &&
-		    prot_cam[index].end > first &&
-		    prot_cam[index].first < first + count)
-			prot_cam_write(index, 0u, 0u, 0u, 0u);
-	}
-
 	tbase = hw_read(HW_PROT_TBASE);
 	g0 = hw_read(HW_PROT_G0);
 	error = 0;
-	index = first - g0;
-	end = index + count;
-	while (index < end && error == 0) {
-		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
-		error = fw_dma_read(line, prot_line, 1);
-		if (error != 0)
-			break;
-		changed = 0;
-		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
-			index++;
-			old = prot_line[byte];
-			if (session_id == GHCI_SESSION_ALL) {
-				if ((old & PROT_PUBLIC) != 0u) {
+	{
+		int owned_any = (session == NULL);
+		index = first - g0;
+		end = index + count;
+		while (index < end && error == 0) {
+			line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
+			error = fw_dma_read(line, prot_line, 1);
+			if (error != 0)
+				break;
+			changed = 0;
+			for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+				index++;
+				old = prot_line[byte];
+				if (session_id == GHCI_SESSION_ALL) {
+					if ((old & PROT_PUBLIC) != 0u) {
+						prot_line[byte] = 0u;
+						changed = 1;
+					}
+				} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == session->slot) {
+					owned_any = 1;
 					prot_line[byte] = 0u;
 					changed = 1;
+					if (session->granules > 0u)
+						session->granules--;
 				}
-			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == session->slot) {
-				prot_line[byte] = 0u;
-				changed = 1;
-				if (session->granules > 0u)
-					session->granules--;
+			}
+			if (changed) {
+				mode = fw_dma_mode(FW_DMA_TBL);
+				error = fw_dma_write(line, prot_line, 1);
+				(void)fw_dma_mode(mode);
 			}
 		}
-		if (changed) {
-			mode = fw_dma_mode(FW_DMA_TBL);
-			error = fw_dma_write(line, prot_line, 1);
-			(void)fw_dma_mode(mode);
+		for (index = 0u; index < prot_grants; index++) {
+			if (prot_cam[index].slot != 0u &&
+			    prot_cam[index].end > first &&
+			    prot_cam[index].first < first + count &&
+			    (owned_any || (session != NULL && prot_cam[index].slot == session->slot)))
+				prot_cam_write(index, 0u, 0u, 0u, 0u);
 		}
 	}
 	prot_invalidate(first, count);
@@ -1045,7 +1051,7 @@ fw_prot_check_read(
 					}
 				}
 				if (!granted)
-					return -12;
+					return -102;
 			}
 		}
 	}
@@ -1066,26 +1072,26 @@ fw_prot_check_write(
 		return 0;
 	slot = fw_prot_slot(session_id);
 	if (slot == 0u || (addr + bytes - 1u) < addr)
-		return -12;
+		return -102;
 	tbase = hw_read(HW_PROT_TBASE);
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
 	first = addr >> PROT_GRANULE_SHIFT;
 	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
 	if (tbase == 0u || first < g0 || last >= g1)
-		return -12;
+		return -102;
 	index = first - g0;
 	end = (last - g0) + 1u;
 	while (index < end) {
 		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
 		if (fw_dma_read(line, prot_line, 1) != 0)
-			return -12;
+			return -102;
 		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
 			old = prot_line[byte];
 			if ((old & PROT_PUBLIC) != 0u || (old & PROT_OWNER) != slot ||
 			    (old & PROT_READ_ONLY) != 0u)
-				return -12;
+				return -102;
 		}
 	}
 	return 0;

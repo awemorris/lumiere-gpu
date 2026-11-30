@@ -329,14 +329,14 @@ ghci_copy_in(
 		if (fw_mmu_walker_present()) {
 			int tr = fw_mmu_translate_read(bound_session_id, cur_va, &pa);
 			if (tr == -2)
-				return -11;
+				return -101;
 			if (tr != 0)
-				return -10;
+				return -100;
 		} else if (fw_prot_present()) {
 			if ((cur_va >> 32) != 0ull)
-				return -12;
+				return -102;
 			if (fw_prot_check_read(bound_session_id, (uint32_t)cur_va, chunk) != 0)
-				return -12;
+				return -102;
 		}
 		if ((pa >> 32) != 0ull)
 			return -1;
@@ -1091,11 +1091,8 @@ fw_cmd_session_close_packet(
 		command->status = FW_VK_ERROR_DEVICE_LOST;
 		return;
 	}
-	if (fw_mmu_walker_present() && fw_mmu_hw_slot(session_id) != 0u) {
-		fw_emit_begin(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x0Fu, NULL, 0u);
-		(void)fw_emit_end();
-	}
+	if (fw_mmu_walker_present() && fw_mmu_hw_slot(session_id) != 0u)
+		(void)fw_wait_units();
 	fw_session_close(session_id);
 	fw_prot_close(session_id);
 	fw_mmu_session_close(session_id);
@@ -2394,13 +2391,8 @@ fw_cmd_write_timestamp_packet(
 	}
 	if (hdr_flags == 0u && bound_session_dropped != 0u)
 		return;
-	if (stage >= 1u) {
-		fw_emit_begin(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, (stage == 1u) ? 0x05u : 0x0Fu, NULL, 0u);
-		(void)fw_emit_end();
-		if (fw_prot_present())
-			(void)fw_prot_drain();
-	}
+	if (stage >= 1u)
+		(void)fw_wait_units();
 	ts = hw_read(HW_CYCLE);
 	if (ts == 0ull)
 		ts = 1ull;
@@ -2408,13 +2400,13 @@ fw_cmd_write_timestamp_packet(
 		if (fw_mmu_walker_present()) {
 			int tr = fw_mmu_translate_write(bound_session_id, dst_addr, &pa);
 			if (tr != 0) {
-				command->status = (tr == -2) ? -11 : -10;
+				command->status = (tr == -2) ? -101 : -100;
 				return;
 			}
 		} else if (fw_prot_present()) {
 			if ((dst_addr >> 32) != 0ull ||
 			    fw_prot_check_write(bound_session_id, (uint32_t)dst_addr, 8u) != 0) {
-				command->status = -12;
+				command->status = -102;
 				return;
 			}
 		}
@@ -2460,6 +2452,7 @@ fw_cmd_end_query_packet(
 	uint32_t avail = (idx_flags >> 25) & 1u;
 	uint64_t slot_va = pool_va + (uint64_t)q_idx * (avail ? 16ull : 8ull);
 	uint64_t pa = slot_va;
+	uint64_t pa_avail = slot_va + 8ull;
 	uint32_t addr32;
 
 	if (!ghci_check_pkt(command, 4u, 0u))
@@ -2473,17 +2466,24 @@ fw_cmd_end_query_packet(
 	if (fw_mmu_walker_present()) {
 		int tr = fw_mmu_translate_write(bound_session_id, slot_va, &pa);
 		if (tr != 0) {
-			command->status = (tr == -2) ? -11 : -10;
+			command->status = (tr == -2) ? -101 : -100;
 			return;
+		}
+		if (avail != 0u) {
+			tr = fw_mmu_translate_write(bound_session_id, slot_va + 8ull, &pa_avail);
+			if (tr != 0) {
+				command->status = (tr == -2) ? -101 : -100;
+				return;
+			}
 		}
 	} else if (fw_prot_present()) {
 		if ((slot_va >> 32) != 0ull ||
 		    fw_prot_check_write(bound_session_id, (uint32_t)slot_va, avail ? 16u : 8u) != 0) {
-			command->status = -12;
+			command->status = -102;
 			return;
 		}
 	}
-	if ((pa >> 32) != 0ull) {
+	if ((pa >> 32) != 0ull || (avail != 0u && (pa_avail >> 32) != 0ull)) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -2493,8 +2493,7 @@ fw_cmd_end_query_packet(
 	(void)fw_emit_end();
 	if (avail != 0u) {
 		uint64_t one = 1ull;
-		if (fw_prot_present())
-			(void)fw_prot_drain();
-		(void)fw_copy_out(addr32 + 8u, &one, sizeof(one));
+		(void)fw_wait_units();
+		(void)fw_copy_out((uint32_t)pa_avail, &one, sizeof(one));
 	}
 }
