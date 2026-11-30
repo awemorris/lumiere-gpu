@@ -1045,8 +1045,47 @@ fw_prot_check_read(
 					}
 				}
 				if (!granted)
-					return -1;
+					return -12;
 			}
+		}
+	}
+	return 0;
+}
+
+int
+fw_prot_check_write(
+	uint32_t session_id,
+	uint32_t addr,
+	uint32_t bytes)
+{
+	uint32_t slot, tbase, g0, g1, first, last, index, end, line, byte, old;
+
+	if (bytes == 0u)
+		return 0;
+	if (!prot_present || session_id == GHCI_SESSION_KERNEL)
+		return 0;
+	slot = fw_prot_slot(session_id);
+	if (slot == 0u || (addr + bytes - 1u) < addr)
+		return -12;
+	tbase = hw_read(HW_PROT_TBASE);
+	g0 = hw_read(HW_PROT_G0);
+	g1 = hw_read(HW_PROT_G1);
+	first = addr >> PROT_GRANULE_SHIFT;
+	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
+	if (tbase == 0u || first < g0 || last >= g1)
+		return -12;
+	index = first - g0;
+	end = (last - g0) + 1u;
+	while (index < end) {
+		line = (tbase + index) & ~(FW_LINE_BYTES - 1u);
+		if (fw_dma_read(line, prot_line, 1) != 0)
+			return -12;
+		for (byte = (tbase + index) - line; byte < FW_LINE_BYTES && index < end; byte++) {
+			index++;
+			old = prot_line[byte];
+			if ((old & PROT_PUBLIC) != 0u || (old & PROT_OWNER) != slot ||
+			    (old & PROT_READ_ONLY) != 0u)
+				return -12;
 		}
 	}
 	return 0;

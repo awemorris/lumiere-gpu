@@ -668,8 +668,14 @@ fw_mmu_map(
 					mmu_write_entry((uint32_t)sroot + idx0 * entry_sz, gpde);
 				} else if ((pde & ~0xFFFull) != (gpde & ~0xFFFull)) {
 					error = mmu_map_slot(i, mmu_slots[i].session_id, flags, cv, cp, sub_sz);
-					if (error != FW_VK_SUCCESS)
+					if (error != FW_VK_SUCCESS) {
+						uint32_t j;
+						for (j = 0u; j < i; j++) {
+							if (mmu_slots[j].active && !mmu_slots[j].faulted)
+								(void)mmu_unmap_slot(j, gpu_va, size_bytes);
+						}
 						return error;
+					}
 				}
 				cp += sub_sz;
 				cv = next_cv;
@@ -729,6 +735,26 @@ fw_mmu_unmap(
 	if (session_id == GHCI_SESSION_ALL) {
 		int found_global = 0;
 		uint64_t end_va = gpu_va + size_bytes;
+		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
+			uint64_t g_start, g_end;
+			if (!mmu_globals[i].active)
+				continue;
+			g_start = mmu_globals[i].gpu_va;
+			g_end = g_start + mmu_globals[i].size_bytes;
+			if (g_end <= gpu_va || g_start >= end_va)
+				continue;
+			if (gpu_va > g_start && end_va < g_end) {
+				uint32_t j, has_free = 0u;
+				for (j = 0u; j < MMU_GLOBAL_MAPS; j++) {
+					if (!mmu_globals[j].active) {
+						has_free = 1u;
+						break;
+					}
+				}
+				if (!has_free)
+					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+			}
+		}
 		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
 			uint64_t g_start, g_end;
 			if (!mmu_globals[i].active)
@@ -975,10 +1001,11 @@ fw_mmu_is_faulted(
 	return (s > 0 && mmu_slots[s].faulted) ? 1 : 0;
 }
 
-int
-fw_mmu_translate_read(
+static int
+mmu_translate_perm(
 	uint32_t session_id,
 	uint64_t gpu_va,
+	uint64_t perm_bit,
 	uint64_t *pa_out)
 {
 	int s;
@@ -1010,8 +1037,28 @@ fw_mmu_translate_read(
 	}
 	idx = mmu_level_index(gpu_va, mmu_levels - 1u);
 	entry = mmu_read_entry(cur_tbl + idx * entry_sz);
-	if ((entry & 1ull) == 0ull || (entry & 2ull) == 0ull)
+	if ((entry & 1ull) == 0ull)
 		return -1;
+	if ((entry & perm_bit) == 0ull)
+		return -2;
 	*pa_out = (entry & ~0xFFFull) | (gpu_va & 0xFFFull);
 	return 0;
+}
+
+int
+fw_mmu_translate_read(
+	uint32_t session_id,
+	uint64_t gpu_va,
+	uint64_t *pa_out)
+{
+	return mmu_translate_perm(session_id, gpu_va, 2ull, pa_out);
+}
+
+int
+fw_mmu_translate_write(
+	uint32_t session_id,
+	uint64_t gpu_va,
+	uint64_t *pa_out)
+{
+	return mmu_translate_perm(session_id, gpu_va, 4ull, pa_out);
 }
