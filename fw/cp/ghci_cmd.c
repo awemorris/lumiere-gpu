@@ -303,8 +303,10 @@ ghci_reset_all_state(
 	fw_emit_set(GHCI_S_LC_OFFSET, 0u);
 	for (i = 0u; i < 512u; i++)
 		fw_emit_set(GHCI_S_LC_DATA, 0u);
-	if (set_session)
+	if (set_session) {
+		fw_emit_op(GHCI_OP_WAIT_IDLE, 0u, NULL, 0u);
 		fw_emit_set(0x1FCu, session_id & 0xFFFFu);
+	}
 	fw_emit_op(GHCI_OP_QUERY, 1u, NULL, 0u);
 	fw_emit_op(GHCI_OP_INVALIDATE, 0x0Fu, NULL, 0);
 	(void)fw_emit_end();
@@ -979,12 +981,19 @@ fw_cmd_vm_map_packet(
 		return;
 	}
 	if (fw_mmu_walker_present()) {
+		uint32_t req_pt_bytes;
 		fw_mmu_set_pt_mem((uint32_t)pt_mem_pa, pt_mem_bytes);
 		error = fw_mmu_map(session_id, flags, gpu_va, phys_addr, size_bytes);
 		memset(&comp, 0, sizeof(comp));
 		if (error == 0)
 			comp.used_bytes = fw_mmu_used_pt_mem();
+		req_pt_bytes = fw_mmu_required_pt_mem();
 		fw_mmu_set_pt_mem(0u, 0u);
+		if (error == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+			comp.status = GHCI_VM_MAP_NEED_PT_MEM;
+			comp.required_bytes = req_pt_bytes;
+			comp.required_align = 4096u;
+		}
 	} else if (fw_prot_present()) {
 		memset(&comp, 0, sizeof(comp));
 		error = fw_prot_vm_map(session_id, flags, gpu_va, phys_addr, size_bytes);
@@ -1007,7 +1016,8 @@ fw_cmd_vm_map_packet(
 		comp.status = (uint32_t)error;
 	} else if (error == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY) {
 		comp.status = GHCI_VM_MAP_NEED_PT_MEM;
-		comp.required_bytes = fw_mmu_required_pt_mem();
+		if (comp.required_bytes == 0u)
+			comp.required_bytes = fw_mmu_required_pt_mem();
 		comp.required_align = 4096u;
 	} else {
 		command->status = FW_VK_ERROR_UNKNOWN;

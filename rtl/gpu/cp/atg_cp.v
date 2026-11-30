@@ -1485,7 +1485,8 @@ module atg_cp #(
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
-	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ? ((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
+	wire [7:0] seq_fault_slot_tag = ((|s_seq_fault_tag) && (s_seq_fault_kind != 4'd3)) ?
+		((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
 
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
