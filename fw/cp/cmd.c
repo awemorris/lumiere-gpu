@@ -64,6 +64,7 @@ static const struct cmd_entry cmd_table[] = {
 	{ GHCI_GPU_OP_DIAG_WRITE, fw_cmd_diag_write },
 	/* GHCI 1.0 Structured Commands (must precede legacy VK opcodes on shared numbers) */
 	{ GHCI_CMD_BIND_PIPELINE, fw_cmd_bind_pipeline_pso },
+	{ GHCI_CMD_BIND_INDEX_BUFFER, fw_cmd_bind_index_buffer_packet },
 	{ GHCI_CMD_SET_VIEWPORT, fw_cmd_set_viewport_packet },
 	{ GHCI_CMD_SET_SCISSOR, fw_cmd_set_scissor_packet },
 	{ GHCI_CMD_DRAW, fw_cmd_draw_packet },

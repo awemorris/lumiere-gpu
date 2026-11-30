@@ -1251,7 +1251,21 @@ module atg_cp_seq_tb;
 		push(1'b0, 32'd3, 1'b0);
 		push(1'b0, 32'hAAAAAAAA, 1'b0);
 		push(1'b0, 32'hBBBBBBBB, 1'b1);
-		expect_fault("cmd_load_const_len_bad", GHCI_FAULT_KIND_BAD_REG, 32'hAAAAAAAA);
+		begin : g_lc_len_bad_chk
+			integer t;
+			t = 0;
+			while (!fault && t < 200) begin
+				@(posedge clk);
+				#1;
+				t = t + 1;
+			end
+			if (!fault || fault_kind !== GHCI_FAULT_KIND_BAD_REG || fault_addr !== 32'hAAAAAAAA || fault_tag !== 8'd0) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_seq.cmd_load_const_len_bad: fault %b kind %h addr %h tag %h",
+					fault, fault_kind, fault_addr, fault_tag);
+			end
+			reset();
+		end
 		if (errors == e0)
 			$display("PASS atg_cp_seq.cmd_load_const_len_bad");
 

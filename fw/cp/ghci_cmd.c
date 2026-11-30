@@ -32,7 +32,7 @@ fw_cmd_bind_pipeline_pso(
 	if (command->reader->error)
 		return;
 
-	if (pso_gpu_va == 0u || (pso_gpu_va >> 32) != 0u) {
+	if (pso_gpu_va == 0u || (pso_gpu_va >> 32) != 0u || (pso_gpu_va & 0x3Fu) != 0u) {
 		command->status = FW_VK_ERROR_DEVICE_LOST;
 		return;
 	}
@@ -57,66 +57,75 @@ fw_cmd_bind_pipeline_pso(
 	fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
 	fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
 
-	/* Dispatch rasterizer & cull state (raster_state[2]: 0=CCW, 1=CW -> GHCI_S_CULL[2]: 1=CCW) */
-	fw_emit_set(GHCI_S_CULL, (pso.raster_state & 3u) | ((((pso.raster_state >> 2) & 1u) ^ 1u) << 2));
-	fw_emit_set(GHCI_S_RAST_MODE, (pso.flags & 7u) | (((pso.raster_state >> 3) & 3u) << 4));
-	fw_emit_set(GHCI_S_LINE_WIDTH, (pso.raster_state >> 6) & 0xFFu);
+	/* Dispatch graphics pipeline state only when graphics stages are present */
+	if (pso.vs_code_va != 0u || pso.fs_code_va != 0u) {
+		/* Dispatch rasterizer & cull state (raster_state[2]: 0=CCW, 1=CW -> GHCI_S_CULL[2]: 1=CCW) */
+		fw_emit_set(GHCI_S_CULL, (pso.raster_state & 3u) | ((((pso.raster_state >> 2) & 1u) ^ 1u) << 2));
+		fw_emit_set(GHCI_S_RAST_MODE, (pso.flags & 7u) | (((pso.raster_state >> 3) & 3u) << 4));
+		fw_emit_set(GHCI_S_LINE_WIDTH, (pso.raster_state >> 6) & 0xFFu);
 
-	/* Dispatch depth & stencil state */
-	{
-		uint32_t ds = pso.depth_stencil_state;
-		fw_emit_set(GHCI_S_DEPTH, (ds & 3u) | (((ds >> 2) & 7u) << 2) | (((ds >> 5) & 1u) << 5));
-		fw_emit_set(GHCI_S_STENCIL_OPS,
-			((ds >> 6) & 7u) | (((ds >> 9) & 7u) << 3) | (((ds >> 12) & 7u) << 6) |
-			(((ds >> 18) & 7u) << 16) | (((ds >> 21) & 7u) << 19) | (((ds >> 24) & 7u) << 22));
-	}
-	fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
+		/* Dispatch depth & stencil state */
+		{
+			uint32_t ds = pso.depth_stencil_state;
+			fw_emit_set(GHCI_S_DEPTH, (ds & 3u) | (((ds >> 2) & 7u) << 2) | (((ds >> 5) & 1u) << 5));
+			fw_emit_set(GHCI_S_STENCIL_OPS,
+				((ds >> 6) & 7u) | (((ds >> 9) & 7u) << 3) | (((ds >> 12) & 7u) << 6) |
+				(((ds >> 18) & 7u) << 16) | (((ds >> 21) & 7u) << 19) | (((ds >> 24) & 7u) << 22));
+		}
+		fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
 
-	/* Dispatch blend state (pack 5-bit PSO blend factors into 4-bit GHCI_S_BLEND fields) */
-	{
-		uint32_t bs = pso.blend_state;
-		uint32_t s_blend = (bs & 1u) |
-			(((bs >> 1) & 0xFu) << 1) |
-			(((bs >> 6) & 0xFu) << 5) |
-			(((bs >> 11) & 0x7u) << 9) |
-			(((bs >> 14) & 0xFu) << 12) |
-			(((bs >> 19) & 0xFu) << 16) |
-			(((bs >> 24) & 0x7u) << 20);
-		fw_emit_set(GHCI_S_BLEND, (bs & 1u) ? s_blend : 0u);
-	}
-	fw_emit_set(GHCI_S_WRITE_MASK, (pso.blend_state >> 27) & 0x0Fu);
-	fw_emit_set(GHCI_S_LOGIC_OP, ((pso.flags >> 5) & 1u) | (((pso.flags >> 6) & 0xFu) << 1));
+		/* Dispatch blend state (pack 5-bit PSO blend factors into 4-bit GHCI_S_BLEND fields) */
+		{
+			uint32_t bs = pso.blend_state;
+			uint32_t s_blend = (bs & 1u) |
+				(((bs >> 1) & 0xFu) << 1) |
+				(((bs >> 6) & 0xFu) << 5) |
+				(((bs >> 11) & 0x7u) << 9) |
+				(((bs >> 14) & 0xFu) << 12) |
+				(((bs >> 19) & 0xFu) << 16) |
+				(((bs >> 24) & 0x7u) << 20);
+			fw_emit_set(GHCI_S_BLEND, (bs & 1u) ? s_blend : 0u);
+		}
+		fw_emit_set(GHCI_S_WRITE_MASK, (pso.blend_state >> 27) & 0x0Fu);
+		fw_emit_set(GHCI_S_LOGIC_OP, ((pso.flags >> 5) & 1u) | (((pso.flags >> 6) & 0xFu) << 1));
 
-	/* Dispatch topology & vertex input */
-	fw_emit_set(GHCI_S_TOPOLOGY, pso.flags & 7u);
-	fw_emit_set(GHCI_S_PRIM_RESTART, (pso.flags >> 3) & 1u);
+		/* Dispatch topology & vertex input */
+		fw_emit_set(GHCI_S_TOPOLOGY, pso.flags & 7u);
+		fw_emit_set(GHCI_S_PRIM_RESTART, (pso.flags >> 3) & 1u);
 
-	/* Scan vertex attributes and autonomously configure ATTR_DST (§12.10.3) */
-	{
-		uint32_t i, base_i = 0;
-		for (i = 0; i < 16; i++) {
-			uint32_t raw_attr = pso.attributes[i];
-			uint32_t fmt_id = raw_attr & 0xFFu;
-			if (fmt_id != 0) {
-				const struct fw_format *fmt = fw_format_find(fmt_id);
-				uint32_t comps = (fmt != NULL && fmt->components >= 1 && fmt->components <= 4) ? fmt->components : 4;
-				uint32_t attr_dst = (base_i & 0x3Fu) | (((comps - 1u) & 3u) << 6) | (fmt_id << 24);
-				fw_emit_set(GHCI_S_ATTR_DST + i, attr_dst);
-				base_i += comps;
-			} else {
-				fw_emit_set(GHCI_S_ATTR_DST + i, 0);
+		/* Scan vertex attributes and autonomously configure ATTR_DST (§12.10.3) */
+		{
+			uint32_t i, base_i = 0;
+			for (i = 0; i < 16; i++) {
+				uint32_t raw_attr = pso.attributes[i];
+				uint32_t fmt_id = raw_attr & 0xFFu;
+				if (fmt_id != 0) {
+					const struct fw_format *fmt = fw_format_find(fmt_id);
+					uint32_t comps = (fmt != NULL && fmt->components >= 1 && fmt->components <= 4) ? fmt->components : 4;
+					uint32_t attr_dst = (base_i & 0x3Fu) | (((comps - 1u) & 3u) << 6) | (fmt_id << 24);
+					fw_emit_set(GHCI_S_ATTR_DST + i, attr_dst);
+					base_i += comps;
+				} else {
+					fw_emit_set(GHCI_S_ATTR_DST + i, 0);
+				}
 			}
 		}
 	}
 
 	/* Compute stage configuration */
-	{
+	if (pso.cs_code_va != 0u) {
 		uint32_t lx = pso.compute_local_size & 0x3FFu;
 		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
 		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
+		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
+		if (lds != 0u && ((lds & (lds - 1u)) != 0u || lds > 16384u)) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			(void)fw_emit_end();
+			return;
+		}
 		fw_emit_set(GHCI_S_WG_SIZE, lx * ly * lz);
+		fw_emit_set(GHCI_S_LDS_BYTES, lds);
 	}
-	fw_emit_set(GHCI_S_LDS_BYTES, pso.compute_lds_and_flags & 0xFFFFu);
 
 	if ((pso.flags & GHCI_PSO_FLAG_HAS_EXT_STAGES) != 0u) {
 		GhciPipelineStateExt pso_ext;
@@ -134,6 +143,30 @@ fw_cmd_bind_pipeline_pso(
 }
 
 /*
+ * CMD_BIND_INDEX_BUFFER (0x22): [u64 buffer_gpu_va, u32 index_type_and_flags]
+ */
+void
+fw_cmd_bind_index_buffer_packet(
+	struct fw_command *command)
+{
+	uint64_t index_va = fw_reader_u64(command->reader);
+	uint32_t itype = fw_reader_u32(command->reader);
+	uint32_t fmt;
+	if (command->reader->error)
+		return;
+	if ((itype & ~3u) != 0u || (itype & 3u) > 1u || (index_va >> 32) != 0u || (index_va & 3u) != 0u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
+	fmt = ((itype & 3u) == 0u) ? 1u : 2u; /* 1=u16, 2=u32 */
+
+	fw_emit_begin(NULL, command->tag);
+	fw_emit_set(GHCI_S_INDEX_BASE, (uint32_t)index_va);
+	fw_emit_set(GHCI_S_INDEX_FORMAT, fmt);
+	(void)fw_emit_end();
+}
+
+/*
  * CMD_SET_VIEWPORT (0x24): Dynamic viewport bounds (X, Y, W, H, MinZ, MaxZ)
  */
 void
@@ -144,16 +177,22 @@ fw_cmd_set_viewport_packet(
 	uint32_t y = fw_reader_u32(command->reader);
 	uint32_t w = fw_reader_u32(command->reader);
 	uint32_t h = fw_reader_u32(command->reader);
-	(void)fw_reader_u32(command->reader); /* min_depth */
-	(void)fw_reader_u32(command->reader); /* max_depth */
+	uint32_t min_z = fw_reader_u32(command->reader);
+	uint32_t max_z = fw_reader_u32(command->reader);
+	uint32_t half_w, half_h;
 	if (command->reader->error)
 		return;
 
+	half_w = ((w & 0x7F800000u) > 0x00800000u) ? (w - 0x00800000u) : 0u;
+	half_h = ((h & 0x7F800000u) > 0x00800000u) ? (h - 0x00800000u) : 0u;
+
 	fw_emit_begin(NULL, command->tag);
-	fw_emit_set(GHCI_S_VIEWPORT + 0u, x);
-	fw_emit_set(GHCI_S_VIEWPORT + 1u, y);
-	fw_emit_set(GHCI_S_VIEWPORT + 2u, w);
-	fw_emit_set(GHCI_S_VIEWPORT + 3u, h);
+	fw_emit_set(GHCI_S_VIEWPORT + 0u, half_w);
+	fw_emit_set(GHCI_S_VIEWPORT + 1u, half_h);
+	fw_emit_set(GHCI_S_VIEWPORT + 2u, fw_f32_add(x, half_w));
+	fw_emit_set(GHCI_S_VIEWPORT + 3u, fw_f32_add(y, half_h));
+	fw_emit_set(GHCI_S_VIEWPORT + 4u, fw_f32_add(max_z, min_z ^ 0x80000000u));
+	fw_emit_set(GHCI_S_VIEWPORT + 5u, min_z);
 	(void)fw_emit_end();
 }
 
@@ -192,6 +231,7 @@ fw_cmd_draw_packet(
 		return;
 
 	fw_emit_begin(NULL, command->tag);
+	fw_emit_set(GHCI_S_INDEX_FORMAT, 0u);
 	fw_emit_set(GHCI_S_COUNT, vertex_count);
 	fw_emit_set(GHCI_S_INSTANCE_COUNT, instance_count);
 	fw_emit_set(GHCI_S_FIRST, first_vertex);

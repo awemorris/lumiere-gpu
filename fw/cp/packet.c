@@ -64,6 +64,10 @@ fw_packet_run(
 		status = command.status;
 		aux = command.aux;
 		flags = 0;
+		if (status != FW_VK_SUCCESS) {
+			/* Surface GHCI command errors as a CP fault rather than dropping them. */
+			hw_write(HW_UOP_LAST, 0xFFFFFFFFu);
+		}
 	} else {
 		/* dword1-3: the gpu-op, its flags, the result's address. */
 		number = fw_reader_u32(&packet);

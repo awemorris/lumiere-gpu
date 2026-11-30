@@ -2920,7 +2920,7 @@ module atg_cp_seq #(
 				flags[7:4] <= (is_ghci_rep_r[8] ? (hdr_r[7:0] == CMD_FENCE) : (!hdr_r[30] && (hdr_r[29:24] == 6'h33))) ?
 					4'd0 : (is_ghci_rep_r[8] ? hdr_r[31:28] : hdr_r[15:12]);
 			end
-			if (st_dec_rep[11]) tag <= hdr_r[23:16];
+			if (st_dec_rep[11]) tag <= is_ghci_rep_r[11] ? bound_session[7:0] : hdr_r[23:16];
 			if (st_dec_rep[2]) begin
 				n <= h_n;
 				h_zero_r <= h_zero;
@@ -3053,7 +3053,7 @@ module atg_cp_seq #(
 			if (st_dec_b[1]) begin
 				flags <= (is_ghci_hdr_r ? (hdr_r[7:0] == CMD_FENCE) : (!hdr_r[30] && (hdr_r[29:24] == 6'h33))) ?
 					8'd0 : (is_ghci_hdr_r ? hdr_r[31:24] : hdr_r[15:8]);
-				tag <= hdr_r[23:16];
+				tag <= is_ghci_hdr_r ? bound_session[7:0] : hdr_r[23:16];
 			end
 			if (st_dec_b[2]) begin
 				n <= h_n;

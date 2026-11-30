@@ -818,6 +818,7 @@ struct fw_rstate *fw_cmd_record_state(struct fw_command *command, uint64_t id, s
 
 /* ghci_cmd.c: GHCI 1.0 Structured Command Handlers */
 void fw_cmd_bind_pipeline_pso(struct fw_command *command);
+void fw_cmd_bind_index_buffer_packet(struct fw_command *command);
 void fw_cmd_set_viewport_packet(struct fw_command *command);
 void fw_cmd_set_scissor_packet(struct fw_command *command);
 void fw_cmd_draw_packet(struct fw_command *command);

@@ -1408,9 +1408,16 @@ module atg_cp #(
 			sess_cam_v <= 15'd0;
 			for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
 				sess_cam_id[sc_i] <= 16'd0;
-		end else if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
-			sess_cam_v[sess_slot_free] <= 1'b1;
-			sess_cam_id[sess_slot_free] <= s_seq_bound_sess_16;
+		end else begin
+			if (fault_session_clear) begin
+				for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
+					if (sess_cam_id[sc_i][7:0] == fault_session_tag)
+						sess_cam_v[sc_i] <= 1'b0;
+			end
+			if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
+				sess_cam_v[sess_slot_free] <= 1'b1;
+				sess_cam_id[sess_slot_free] <= s_seq_bound_sess_16;
+			end
 		end
 	end
 	assign active_session = (|s_seq_bound_sess_16) ? (sess_cam_found ? sess_slot_hit : sess_slot_free) : 4'd0;
@@ -1512,7 +1519,7 @@ module atg_cp #(
 	assign l2_flush = s_f_flush;
 	assign cp_halt = s_halt;
 	assign cp_open = open_out;
-	assign cp_idle = !s_cp_halted && !s_cp_faulted && open_out && (s_cp_state == 4'd0);
+	assign cp_idle = (s_lc_state == 3'd0) && (s_cp_state == 4'd0);
 
 	/* The state register file. */
 	wire s_uop_we;
