@@ -821,6 +821,7 @@ void fw_cmd_vm_map_packet(struct fw_command *command);
 void fw_cmd_vm_unmap_packet(struct fw_command *command);
 void fw_cmd_session_open_packet(struct fw_command *command);
 void fw_cmd_session_close_packet(struct fw_command *command);
+void fw_cmd_bind_session_packet(struct fw_command *command);
 void fw_cmd_fault_log_setup_packet(struct fw_command *command);
 void fw_cmd_vm_query_pt_mem_packet(struct fw_command *command);
 void fw_cmd_mmu_enable_packet(struct fw_command *command);

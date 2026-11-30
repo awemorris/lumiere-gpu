@@ -2147,6 +2147,7 @@ module atg_cp_ring #(
 	wire is_ghci_fw = (CLASS_V != 0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
+		(hdr_data[7:0] == 8'h14) ||
 		(hdr_data[7:0] == 8'h16) || (hdr_data[7:0] == 8'h17) ||
 		(hdr_data[7:0] == 8'h18) ||
 		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h21) ||
@@ -2167,6 +2168,7 @@ module atg_cp_ring #(
 	wire is_ghci_fw = (CLASS_V != 0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
+		(hdr_data[7:0] == 8'h14) ||
 		(hdr_data[7:0] == 8'h16) || (hdr_data[7:0] == 8'h17) ||
 		(hdr_data[7:0] == 8'h18) ||
 		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h21) ||
@@ -2190,6 +2192,7 @@ module atg_cp_ring #(
 	wire is_ghci_fw = (CLASS_V != 0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
+		(hdr_data[7:0] == 8'h14) ||
 		(hdr_data[7:0] == 8'h16) || (hdr_data[7:0] == 8'h17) ||
 		(hdr_data[7:0] == 8'h18) ||
 		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h21) ||
@@ -2209,6 +2212,7 @@ module atg_cp_ring #(
 	wire is_ghci_fw = (CLASS_V != 0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
+		(hdr_data[7:0] == 8'h14) ||
 		(hdr_data[7:0] == 8'h16) || (hdr_data[7:0] == 8'h17) ||
 		(hdr_data[7:0] == 8'h18) ||
 		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h21) ||

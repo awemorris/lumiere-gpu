@@ -767,7 +767,7 @@ module atg_tu_addr #(
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),
 			.ms(r_ms_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
-			.mu(r_mu[2] ? 2'd2 : r_mu[1:0]), .mv(r_mv[2] ? 2'd2 : r_mv[1:0]), .mw(r_mw[2] ? 2'd2 : r_mw[1:0]), .off(r_foot_off[gl]),
+			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
 			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
 			.cu(cu_l[gl]), .cv(cv_l[gl]), .cw(cwz_l[gl]),
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),

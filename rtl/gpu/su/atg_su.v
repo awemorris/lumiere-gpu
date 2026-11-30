@@ -1923,7 +1923,7 @@ module atg_su #(
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
 	assign fault = sb_fault || lsu_fault || lds_fault;
-	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h02 : lsu_fault_kind;
+	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : lsu_fault_kind;
 	assign fault_addr = sb_fault ? {16'd0, sb_fault_pc} : lds_fault ? {16'd0, x_pc} : lsu_fault_addr[31:0];
 	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : lsu_fault_warp]};
 	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : lsu_fault_wr;

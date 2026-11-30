@@ -1398,19 +1398,34 @@ module atg_cp #(
 		else if (s_seq_bsess_p)
 			bind_epoch_r <= bind_epoch_next;
 	end
+	reg [15:0] fw_bound_sess_r;
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n)
+			fw_bound_sess_r <= 16'd0;
+		else if (s_uop_we && (s_uop_idx == 10'h1FC))
+			fw_bound_sess_r <= s_uop_wdata[15:0];
+	end
+	wire [15:0] eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
+	wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
+	wire u_sess_close_p = s_seq_sess_close_p || (s_uop_we && (s_uop_idx == 10'h1FE));
+	wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
+
 	reg [15:1] sess_cam_v;
 	reg [15:0] sess_cam_id [1:15];
 	reg [3:0] sess_slot_hit, sess_slot_free;
-	reg sess_cam_found;
+	reg sess_cam_found, sess_cam_full;
 	integer sc_i;
 	always @(*) begin
 		sess_cam_found = 1'b0;
+		sess_cam_full = 1'b1;
 		sess_slot_hit = 4'd0;
-		sess_slot_free = 4'd15;
+		sess_slot_free = 4'd0;
 		for (sc_i = 15; sc_i >= 1; sc_i = sc_i - 1) begin
-			if (!sess_cam_v[sc_i])
+			if (!sess_cam_v[sc_i]) begin
 				sess_slot_free = sc_i[3:0];
-			if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_bound_sess_16)) begin
+				sess_cam_full = 1'b0;
+			end
+			if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == eff_bound_sess_16)) begin
 				sess_cam_found = 1'b1;
 				sess_slot_hit = sc_i[3:0];
 			end
@@ -1422,31 +1437,35 @@ module atg_cp #(
 			for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
 				sess_cam_id[sc_i] <= 16'd0;
 		end else begin
-			if (s_seq_sess_close_p) begin
+			if (u_sess_close_p) begin
 				for (sc_i = 1; sc_i <= 15; sc_i = sc_i + 1)
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id))
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id))
 						sess_cam_v[sc_i] <= 1'b0;
-			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
-				reg open_hit;
+			end else if (u_sess_open_p && (|u_sess_op_id)) begin : g_cam_open
+				reg open_hit, open_full;
 				reg [3:0] open_free;
 				open_hit = 1'b0;
-				open_free = 4'd15;
+				open_full = 1'b1;
+				open_free = 4'd0;
 				for (sc_i = 15; sc_i >= 1; sc_i = sc_i - 1) begin
-					if (!sess_cam_v[sc_i]) open_free = sc_i[3:0];
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
+					if (!sess_cam_v[sc_i]) begin
+						open_free = sc_i[3:0];
+						open_full = 1'b0;
+					end
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) open_hit = 1'b1;
 				end
-				if (!open_hit) begin
+				if (!open_hit && !open_full) begin
 					sess_cam_v[open_free] <= 1'b1;
-					sess_cam_id[open_free] <= s_seq_sess_op_id;
+					sess_cam_id[open_free] <= u_sess_op_id;
 				end
-			end else if ((|s_seq_bound_sess_16) && !sess_cam_found) begin
+			end else if ((|eff_bound_sess_16) && !sess_cam_found && !sess_cam_full) begin
 				sess_cam_v[sess_slot_free] <= 1'b1;
-				sess_cam_id[sess_slot_free] <= s_seq_bound_sess_16;
+				sess_cam_id[sess_slot_free] <= eff_bound_sess_16;
 			end
 		end
 	end
-	assign active_session = (|s_seq_bound_sess_16) ? (sess_cam_found ? sess_slot_hit : sess_slot_free) : 4'd0;
-	assign active_sess_id = s_seq_bound_sess_16;
+	assign active_session = (|eff_bound_sess_16) ? (sess_cam_found ? sess_slot_hit : sess_slot_free) : 4'd0;
+	assign active_sess_id = eff_bound_sess_16;
 
 	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted;
 	assign s_disp_fault = 1'b0;
@@ -1505,7 +1524,7 @@ module atg_cp #(
 		.mmu_fault_addr(mmu_fault_addr),
 		.prot_sess_open(prot_sess_open),
 		.wdt_tag(wdt_tag),
-		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : s_seq_bound_sess_16),
+		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : eff_bound_sess_16),
 		.submit_pulse(blt_kick_r || draw_kick_r || cs_kick_r || raw_kick_r),
 		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0], fence_fault_b[0],
 			s_lock_fault, seq_fault_b[0], ring_fault_b[0]}),
@@ -2671,7 +2690,7 @@ module atg_cp #(
 		.desc_bind_size(desc_bind_size),
 		.desc_inval(desc_inval)
 	);
-	assign u_tag = (|s_seq_bound_sess_16) ? {4'd0, active_session} : s_seq_fault_tag;
+	assign u_tag = (|eff_bound_sess_16) ? {4'd0, active_session} : s_seq_fault_tag;
 
 	/* The kick codes (atg_cp_seq's K_*). */
 	reg blt_kick_r, draw_kick_r, cs_kick_r, cs_mesh_r, lc_kick_r, raw_kick_r, occ_clear_r;

@@ -66,7 +66,12 @@ fw_packet_run(
 		flags = 0;
 		if (status != FW_VK_SUCCESS) {
 			/* Surface GHCI command errors as a CP fault under the bound session tag. */
-			hw_write(HW_UOP_LAST, ((tag & 0xFFu) << 16) | 0x0000003Fu);
+			uint32_t fkind = 1u; /* GHCI_FAULT_KIND_INVALID_OP */
+			if (status == FW_VK_ERROR_FEATURE_NOT_PRESENT)
+				fkind = 2u; /* GHCI_FAULT_KIND_KICK_ABSENT */
+			else if (status == FW_VK_ERROR_FORMAT_NOT_SUPPORTED)
+				fkind = 3u; /* GHCI_FAULT_KIND_BAD_REG */
+			hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
 		}
 	} else {
 		/* dword1-3: the gpu-op, its flags, the result's address. */

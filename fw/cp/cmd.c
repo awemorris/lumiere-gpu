@@ -67,6 +67,7 @@ static const struct cmd_entry cmd_table[] = {
 	{ GHCI_CMD_VM_UNMAP, fw_cmd_vm_unmap_packet },
 	{ GHCI_CMD_SESSION_OPEN, fw_cmd_session_open_packet },
 	{ GHCI_CMD_SESSION_CLOSE, fw_cmd_session_close_packet },
+	{ GHCI_CMD_BIND_SESSION, fw_cmd_bind_session_packet },
 	{ GHCI_CMD_FAULT_LOG_SETUP, fw_cmd_fault_log_setup_packet },
 	{ GHCI_CMD_VM_QUERY_PT_MEM, fw_cmd_vm_query_pt_mem_packet },
 	{ GHCI_CMD_MMU_ENABLE, fw_cmd_mmu_enable_packet },
