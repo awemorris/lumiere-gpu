@@ -568,14 +568,22 @@ static uint32_t
 fmt_srgb8_to_q16(
 	uint32_t s)
 {
-	/* Piecewise quadratic sRGB->linear approximation in 16.16 fixed point. */
+	/* 17-entry exact sRGB->linear LUT (step 16) with linear interpolation in Q16. */
+	static const uint16_t lut[17] = {
+		    0u,   325u,   944u,  1980u,  3492u,  5528u,  8128u, 11329u,
+		15162u, 19655u, 24835u, 30728u, 37356u, 44743u, 52910u, 61877u,
+		65535u
+	};
+	uint32_t idx, rem, lo, hi;
 	if (s <= 10u)
-		return (s * 65536u) / (255u * 12u + 235u);
-	{
-		uint32_t num = s + 14u;
-		uint32_t lin = (num * num * 65536u) / (269u * 269u);
-		return (lin > 65536u) ? 65536u : lin;
-	}
+		return (s * 65536u) / 3295u;
+	if (s >= 255u)
+		return 65536u;
+	idx = s >> 4;
+	rem = s & 15u;
+	lo = lut[idx];
+	hi = lut[idx + 1u];
+	return lo + (((hi - lo) * rem) >> 4);
 }
 
 int

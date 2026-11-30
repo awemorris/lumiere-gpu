@@ -501,10 +501,10 @@ module atg_tu #(
 				reg [255:0] raw_v;
 				reg bad_sc;
 				raw_v = rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
-				bad_sc = (raw_v[255:248] != 8'd1) && (raw_v[255:248] != 8'd2) && (raw_v[255:248] != 8'd4);
+				bad_sc = (raw_v[199:192] != 8'd1) && (raw_v[199:192] != 8'd2) && (raw_v[199:192] != 8'd4);
 				if ((raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15) ||
-				    (raw_v[111:104] > 8'd3) || (raw_v[223:214] != 10'd0) ||
-				    bad_sc || ((raw_v[255:248] != 8'd1) && ((raw_v[127:120] != 8'd1) || (raw_v[111:104] != 8'd1) || raw_v[208]))) begin
+				    (raw_v[207:200] > 8'd3) || (raw_v[223:214] != 10'd0) ||
+				    bad_sc || ((raw_v[199:192] != 8'd1) && ((raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208]))) begin
 					dt_fault <= 1'b1;
 					dt_st <= DT_IDLE;
 				end else begin

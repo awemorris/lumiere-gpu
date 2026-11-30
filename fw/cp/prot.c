@@ -980,7 +980,6 @@ fw_prot_vm_unmap(
 	g0 = hw_read(HW_PROT_G0);
 	error = 0;
 	{
-		int owned_any = (session == NULL);
 		index = first - g0;
 		end = index + count;
 		while (index < end && error == 0) {
@@ -998,7 +997,13 @@ fw_prot_vm_unmap(
 						changed = 1;
 					}
 				} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == session->slot) {
-					owned_any = 1;
+					uint32_t g = g0 + index - 1u;
+					uint32_t gi;
+					for (gi = 0u; gi < prot_grants; gi++) {
+						if (prot_cam[gi].slot != 0u &&
+						    prot_cam[gi].first <= g && prot_cam[gi].end > g)
+							prot_cam_write(gi, 0u, 0u, 0u, 0u);
+					}
 					prot_line[byte] = 0u;
 					changed = 1;
 					if (session->granules > 0u)
@@ -1015,7 +1020,7 @@ fw_prot_vm_unmap(
 			if (prot_cam[index].slot != 0u &&
 			    prot_cam[index].end > first &&
 			    prot_cam[index].first < first + count &&
-			    ((session == NULL && owned_any) || (session != NULL && prot_cam[index].slot == session->slot)))
+			    (session != NULL && prot_cam[index].slot == session->slot))
 				prot_cam_write(index, 0u, 0u, 0u, 0u);
 		}
 	}

@@ -1547,7 +1547,7 @@ module atg_cp_disp #(
 							underflow_sticky <= 1'b0;
 			blank_clr_pend <= 1'b0;
 						d_we <= 1'b1; d_idx <= DC_I_CTRL;
-						d_wdata <= {21'd0, !has_image, 4'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
+						d_wdata <= {21'd0, !has_image && !set_next_flags[2], 4'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
 						d_wmask <= 32'hFFFF_FFFF;
 						r_test <= set_next_flags[2];
 						if (!r_enable && has_cursor_image && (HAS_CURSOR != 0)) begin

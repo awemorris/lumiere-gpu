@@ -360,9 +360,7 @@ ghci_copy_in(
 			if (fw_prot_check_read(bound_session_id, (uint32_t)cur_va, chunk) != 0)
 				return -102;
 		}
-		if ((pa >> 32) != 0ull)
-			return -1;
-		if (fw_copy_in((uint32_t)pa, out + off, chunk) != 0)
+		if (fw_copy_in64(pa, out + off, chunk) != 0)
 			return -1;
 		off += chunk;
 	}
@@ -1522,7 +1520,7 @@ fw_cmd_vm_query_pt_mem_packet(
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
-	if (reserved != 0u || (dst_pa >> 32) != 0u ||
+	if (reserved != 0u || !ghci_pa_valid(dst_pa, dst_bytes) ||
 	    (dst_pa & 0x3Fu) != 0u || dst_bytes < 64u || (dst_bytes & 0x3Fu) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
@@ -1533,7 +1531,7 @@ fw_cmd_vm_query_pt_mem_packet(
 	info.init_pt_align = 4096u;
 	info.table_page_bytes = 4096u;
 	info.table_page_align = 4096u;
-	(void)fw_copy_out((uint32_t)dst_pa, &info, sizeof(info));
+	(void)fw_copy_out64(dst_pa, &info, sizeof(info));
 }
 
 /*
@@ -2288,8 +2286,45 @@ ghci_sw_resolve(
 			int err = ghci_sw_copy_va(s_va, sbuf, n_samples * tb, 0);
 			if (err != 0)
 				return err;
-			if (mode == 3u || info == NULL) {
+			if (mode == 3u) {
 				memcpy(out, sbuf, tb);
+			} else if (info == NULL) {
+				/* Depth/stencil formats (D16_UNORM, D24S8, D32_SFLOAT, D32_SFLOAT_S8) */
+				if (fmt == GHCI_FMT_D16_UNORM) {
+					uint16_t v0;
+					memcpy(&v0, sbuf, 2u);
+					for (i = 1u; i < n_samples; i++) {
+						uint16_t vi;
+						memcpy(&vi, &sbuf[i * 2u], 2u);
+						if ((mode == 1u && vi < v0) || (mode == 2u && vi > v0))
+							v0 = vi;
+					}
+					memcpy(out, &v0, 2u);
+				} else if (fmt == GHCI_FMT_D24_UNORM_S8_UINT) {
+					uint32_t v0;
+					memcpy(&v0, sbuf, 4u);
+					for (i = 1u; i < n_samples; i++) {
+						uint32_t vi;
+						memcpy(&vi, &sbuf[i * 4u], 4u);
+						if ((mode == 1u && (vi & 0xFFFFFFu) < (v0 & 0xFFFFFFu)) ||
+						    (mode == 2u && (vi & 0xFFFFFFu) > (v0 & 0xFFFFFFu)))
+							v0 = vi;
+					}
+					memcpy(out, &v0, 4u);
+				} else {
+					uint32_t v0;
+					memcpy(&v0, sbuf, 4u);
+					if (tb == 8u)
+						memcpy(out, sbuf, 8u);
+					for (i = 1u; i < n_samples; i++) {
+						uint32_t vi;
+						memcpy(&vi, &sbuf[i * tb], 4u);
+						if ((mode == 1u && ghci_f32_ord(vi) < ghci_f32_ord(v0)) ||
+						    (mode == 2u && ghci_f32_ord(vi) > ghci_f32_ord(v0)))
+							v0 = vi;
+					}
+					memcpy(out, &v0, 4u);
+				}
 			} else {
 				uint32_t res_c[4];
 				uint32_t s_raw[4], out_raw[4];
@@ -2768,7 +2803,7 @@ fw_cmd_blit_packet(
 	    (src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
 	    (fmt_flt >> 19) != 0u || w == 0u || h == 0u || sx1 == sx0 || sy1 == sy0 ||
 	    (lin_flt && sfd.is_int) ||
-	    dfd.is_blk || dfd.is_ds || sfd.is_blk || sfd.is_ds) {
+	    ((dst_fmt != (fmt_flt & 0xFFu) || lin_flt) && (dfd.is_blk || dfd.is_ds || sfd.is_blk || sfd.is_ds))) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -3238,7 +3273,7 @@ fw_cmd_end_query_packet(
 			return;
 		}
 	}
-	if ((pa >> 32) != 0ull || (avail != 0u && (pa_avail >> 32) != 0ull)) {
+	if ((pa >> 32) != 0ull) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -3251,7 +3286,7 @@ fw_cmd_end_query_packet(
 	if (avail != 0u) {
 		uint64_t one = 1ull;
 		(void)fw_wait_units();
-		(void)fw_copy_out((uint32_t)pa_avail, &one, sizeof(one));
+		(void)fw_copy_out64(pa_avail, &one, sizeof(one));
 	}
 }
 
@@ -3306,18 +3341,14 @@ fw_cmd_write_mem_packet(
 			return;
 		}
 	}
-	if ((pa >> 32) != 0ull) {
-		command->status = FW_VK_ERROR_DEVICE_LOST;
-		return;
-	}
 	if (is64 != 0u) {
 		uint32_t vals[2];
 		vals[0] = val_lo;
 		vals[1] = val_hi;
-		if (fw_copy_out((uint32_t)pa, vals, 8u) != 0)
+		if (fw_copy_out64(pa, vals, 8u) != 0)
 			command->status = FW_VK_ERROR_DEVICE_LOST;
 	} else {
-		if (fw_copy_out((uint32_t)pa, &val_lo, 4u) != 0)
+		if (fw_copy_out64(pa, &val_lo, 4u) != 0)
 			command->status = FW_VK_ERROR_DEVICE_LOST;
 	}
 }

@@ -820,7 +820,7 @@ module atg_cp_ctl #(
 	(* DONT_TOUCH = "TRUE" *) reg [7:0] f_mc_v_r, f_host_v_r, f_s0_v_r, f_s1_v_r, f_s2_v_r;
 `endif
 	reg f_wdt_only_r;
-	reg f_locked_only_r;
+	reg f_locked_only_r, f_mc_is_mmu_r;
 	reg f_mc_nz_r, f_s0_nz_r, f_s1_nz_r, f_s2_nz_r;
 	reg f_mc_tag_nz_r, f_host_tag_nz_r, f_s0_tag_nz_r, f_s1_tag_nz_r, f_s2_tag_nz_r;
 	reg [31:0] f_mc_info_r, f_mc_addr_r, f_mc_addr_hi_r;
@@ -881,6 +881,7 @@ module atg_cp_ctl #(
 `endif
 			f_wdt_only_r <= 1'b0;
 			f_locked_only_r <= 1'b0;
+			f_mc_is_mmu_r <= 1'b0;
 			f_mc_nz_r <= 1'b0;
 			f_s0_nz_r <= 1'b0;
 			f_s1_nz_r <= 1'b0;
@@ -914,6 +915,7 @@ module atg_cp_ctl #(
 			f_mc_tag_nz_r <= |f_mc_info_c[15:8];
 			f_mc_addr_r <= bus_fault_addr_ext[31:0];
 			f_mc_addr_hi_r <= bus_fault_addr_ext[63:32];
+			f_mc_is_mmu_r <= mmu_flt_b[0];
 			f_mc_sess_id_r <= f_mc_sess_id_c;
 			f_other_sess_id_r <= active_sess_id;
 
@@ -1060,7 +1062,7 @@ module atg_cp_ctl #(
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
-			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && (!cli_fault_sess[0] || cli_fault_clr)) begin
+			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
 				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
 				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
 				cli_fault_addr <= {f_mc_v_r[4] ? f_mc_addr_hi_r : 32'd0, n_addr};
