@@ -1468,6 +1468,7 @@ module atg_cp #(
 		end
 	end
 	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
+	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && !sess_cam_found;
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 
@@ -2677,6 +2678,7 @@ module atg_cp #(
 		.sess_close_pulse(s_seq_sess_close_p),
 		.sess_op_id(s_seq_sess_op_id),
 		.bsess_pulse(s_seq_bsess_p),
+		.bound_sess_closed(bound_sess_closed_w),
 		.disp_pkt_clr(s_disp_pkt_clr),
 		.disp_pay_we(s_disp_pay_we),
 		.disp_pay_idx(s_disp_pay_idx),

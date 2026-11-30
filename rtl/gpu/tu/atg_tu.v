@@ -354,10 +354,8 @@ module atg_tu #(
 		end
 	endfunction
 	wire [31:0] dt_mip_row_raw = tu_fmt_row_bytes(dt_tex_raw[119:112], dt_mip_w_eff, dt_w_p3[15:2]);
-	wire [31:0] dt_mip_row_64;
-	am_add #(.W(32)) u_dt_mip_r64 (.a(dt_mip_row_raw), .b(32'd63), .ci(1'b0), .s(dt_mip_row_64), .co());
 	wire [31:0] dt_mip_row_eff = (dt_mip_idx == 4'd0 && dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] :
-		(!dt_tex_raw[208] ? {dt_mip_row_64[31:6], 6'd0} : dt_mip_row_raw);
+		dt_mip_row_raw;
 	wire        dt_is_blk = (dt_tex_raw[119:112] >= 8'h80) && (dt_tex_raw[119:112] <= 8'h99);
 	wire [15:0] dt_h_p3;
 	am_add #(.W(16)) u_dt_hp3 (.a(dt_mip_h), .b(16'd3), .ci(1'b0), .s(dt_h_p3), .co());
@@ -368,8 +366,11 @@ module atg_tu #(
 	am_mul #(.AW(32), .BW(16), .LAT(0)) u_dt_slice_mul (
 		.clk(clk), .en(1'b1), .a(dt_mip_row_eff), .b(dt_h_ms), .p(dt_slice_calc)
 	);
+	wire [31:0] dt_mip_plane_64;
+	am_add #(.W(32)) u_dt_mip_r64 (.a(dt_slice_calc[31:0]), .b(32'd63), .ci(1'b0), .s(dt_mip_plane_64), .co());
+	wire [31:0] dt_mip_plane_eff = !dt_tex_raw[208] ? {dt_mip_plane_64[31:6], 6'd0} : dt_slice_calc[31:0];
 	wire [31:0] dt_mip_acc_next;
-	am_add #(.W(32)) u_dt_mip_acc (.a(dt_mip_acc), .b(dt_slice_calc[31:0]), .ci(1'b0), .s(dt_mip_acc_next), .co());
+	am_add #(.W(32)) u_dt_mip_acc (.a(dt_mip_acc), .b(dt_mip_plane_eff), .ci(1'b0), .s(dt_mip_acc_next), .co());
 	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_mip_acc;
 
 	always @(*) begin

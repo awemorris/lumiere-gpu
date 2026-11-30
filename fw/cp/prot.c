@@ -820,7 +820,7 @@ fw_prot_vm_map(
 			} else if (old != 0u) {
 				owner = old & (PROT_PUBLIC | PROT_OWNER);
 				if (owner != slot) {
-					if (write_perm)
+					if (write_perm || session_id == GHCI_SESSION_KERNEL)
 						return GHCI_VM_MAP_COLLISION;
 					if ((old & PROT_PUBLIC) == 0u)
 						need_grant = 1;
@@ -862,7 +862,8 @@ fw_prot_vm_map(
 			} else if (old == 0u) {
 				prot_line[byte] = (uint8_t)val;
 				changed = 1;
-				session->granules++;
+				if (session != NULL)
+					session->granules++;
 			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == slot && old != val) {
 				prot_line[byte] = (uint8_t)val;
 				changed = 1;

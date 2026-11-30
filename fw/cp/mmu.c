@@ -231,6 +231,28 @@ mmu_map_slot(
 		hw_write(HW_MMU_ROOT_PT, root >> 12);
 	}
 
+	/* Pass 0: check for collisions before mutating any page tables. */
+	cur_va = gpu_va;
+	end_va = gpu_va + size_bytes;
+	while (cur_va < end_va) {
+		cur_tbl = root;
+		for (lvl = 0; lvl < mmu_levels - 1u; lvl++) {
+			idx = mmu_level_index(cur_va, lvl);
+			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
+			if ((entry & 1ull) == 0ull) {
+				cur_tbl = 0u;
+				break;
+			}
+			cur_tbl = (uint32_t)(entry & ~0xFFFull);
+		}
+		if (cur_tbl != 0u) {
+			idx = mmu_level_index(cur_va, mmu_levels - 1u);
+			if (mmu_read_entry(cur_tbl + idx * entry_sz) & 1ull)
+				return GHCI_VM_MAP_COLLISION;
+		}
+		cur_va += 4096ull;
+	}
+
 	cur_va = gpu_va;
 	cur_pa = phys_addr;
 	end_va = gpu_va + size_bytes;

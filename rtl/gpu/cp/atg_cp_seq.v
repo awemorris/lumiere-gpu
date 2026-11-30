@@ -133,6 +133,7 @@ module atg_cp_seq #(
 	output wire sess_close_pulse,
 	output wire [15:0] sess_op_id,
 	output wire bsess_pulse,
+	input wire bound_sess_closed,
 	/* GHCI 1.0 Display DSQ streaming interface (to atg_cp_disp) */
 	output wire disp_pkt_clr,
 	output wire disp_pay_we,
@@ -1411,14 +1412,14 @@ module atg_cp_seq #(
 		({4{inv_fnc}}  & 4'b1011);
 
 `ifdef SYNTH_KINTEX7
-	assign kick = !seq_abort && !nop_r && exec_go_b[1] && k_valid_r;
+	assign kick = !seq_abort && !nop_r && !bound_sess_closed && exec_go_b[1] && k_valid_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign kick = !seq_abort && !nop_r && exec_go_b[1] && k_valid_r;
+	assign kick = !seq_abort && !nop_r && !bound_sess_closed && exec_go_b[1] && k_valid_r;
 `elsif SYNTH_ASIC
-	wire k_pre_ok_n = !(st_exec_rdy_r && !seq_abort && !nop_rep[3] && k_valid_r && ego_f_ok_w && ego_u_ok_w);
+	wire k_pre_ok_n = !(st_exec_rdy_r && !seq_abort && !nop_rep[3] && !bound_sess_closed && k_valid_r && ego_f_ok_w && ego_u_ok_w);
 	assign kick = !(!(!(pb_g0_n | pb_g1_n) & !(pb_g2_n | k_pre_ok_n)));
 `else
-	assign kick = !seq_abort && !nop_r && exec_go_b[1] && k_valid_r;
+	assign kick = !seq_abort && !nop_r && !bound_sess_closed && exec_go_b[1] && k_valid_r;
 `endif
 	assign kick_code = k_code_r;
 	wire bar_l2_wait_w = bar_flush_l2_r && !l2_flush_done;
