@@ -51,6 +51,7 @@
 #define GHCI_OP_QUERY 14u	/* 1: addr; flags [0] clear only, [1] clear after (CAPS[30], draft) */
 #define GHCI_OP_DISP_SET 15u	/* (offset, value) pairs; flags[0]: wait for STATUS.idle (legacy DISP, draft) */
 #define GHCI_OP_FLIP 16u	/* 4: plane, base, record, value; flags[0]: COMPLETE (legacy DISP, draft) */
+#define GHCI_OP_BIND_DESC 23u	/* 3: table_va_lo, table_va_hi, set_and_size */
 #define GHCI_FENCE_IRQ 0x01u	/* FENCE flags */
 #define GHCI_BLIT_WAIT 0x01u	/* BLIT flags */
 #define GHCI_DISP_SET_WAIT_IDLE 0x01u	/* DISP_SET flags */

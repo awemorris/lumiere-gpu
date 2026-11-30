@@ -74,6 +74,7 @@ module atg_cp_seq_dec #(
 	localparam [7:0] OP_BARRIER = 8'd20;
 	localparam [7:0] OP_SEMAPHORE_SIGNAL = 8'd21;
 	localparam [7:0] OP_SEMAPHORE_WAIT = 8'd22;
+	localparam [7:0] OP_BIND_DESC = 8'd23;
 
 	/* GHCI 1.0 Structured Command Opcodes */
 	localparam [7:0] CMD_VM_MAP                = 8'h10;
@@ -186,7 +187,7 @@ module atg_cp_seq_dec #(
 		(((glo == 4'h2) || (glo == 4'h3) || (glo == 4'h6)) && !cap_iso) ||
 		(((glo == 4'h7) || (glo == 4'h8)) && (HAS_HW_WALKER == 0))
 	);
-	wire g_abs_h2_draw = g_hi2 && (glo[3:2] == 2'b01) && (glo[1:0] != 2'b11) && !UNITS[2];
+	wire g_abs_h2_draw = g_hi2 && ((glo[3:2] == 2'b01 && glo[1:0] != 2'b11) || (glo == 4'h3)) && !UNITS[2];
 	wire g_abs_h2_mesh = g_hi2 && (glo == 4'hA) && (!UNITS[6] || HAS_MESH == 0);
 	wire g_abs_h2_disp = g_hi2 && ((glo == 4'hD) || (glo == 4'hE)) && !UNITS[6];
 	wire g_abs_h3 = g_hi3 && (
@@ -278,7 +279,7 @@ module atg_cp_seq_dec #(
 	wire vop_en    = !hdr[31] &&  hdr[30] && !(|sop[5:1]);
 	wire std_en    = !hdr[31] && !hdr[30] && !sop[5];
 	wire sop_0_16  = std_en && (!sop[4] || !(|sop[3:1]) && !sop[0]);
-	wire sop_20_22 = std_en && (sop[4:2] == 3'b101) && !(sop[1] && sop[0]);
+	wire sop_20_22 = std_en && (sop[4:2] == 3'b101);
 
 	wire s_vdraw   = vop_en && !sop[0];
 	wire s_vdbg    = vop_en &&  sop[0];
@@ -297,11 +298,12 @@ module atg_cp_seq_dec #(
 	wire s_flip    = std_en && (sop[4:0] == 5'd16);
 	wire s_bar     = std_en && (sop[4:0] == 5'd20);
 	wire s_sem     = std_en && ((sop[4:0] == 5'd21) || (sop[4:0] == 5'd22));
+	wire s_bdesc   = std_en && (sop[4:0] == 5'd23);
 
 	wire s_known_w  = vop_en || ((sop_0_16 || sop_20_22) && !(hdr_fw && (s_dset || s_flip)));
 	wire s_absent_w = (s_vdraw && !UNITS[3]) ||
 	                  (s_blit && !UNITS[1]) ||
-	                  (s_draw && !UNITS[2]) ||
+	                  ((s_draw || s_bdesc) && !UNITS[2]) ||
 	                  ((s_disp || s_lconst) && !UNITS[6]) ||
 	                  (s_wvsync && (HAS_VSYNC == 0)) ||
 	                  (s_query && !UNITS[4]) ||
@@ -310,7 +312,7 @@ module atg_cp_seq_dec #(
 	wire s_even_var = s_setreg || s_dset;
 	wire s_n1 = s_vdbg || s_lprog || s_query || s_bar;
 	wire s_n2 = s_fence || s_wfence;
-	wire s_n3 = s_disp || s_lconst || s_result;
+	wire s_n3 = s_disp || s_lconst || s_result || s_bdesc;
 	wire s_n4 = s_flip || s_sem;
 	wire s_n9 = s_vdraw;
 
@@ -337,6 +339,7 @@ module atg_cp_seq_dec #(
 	);
 	wire s_short_g2 = sop[4] && !sop[3] && (
 		((sop[2:0] == 3'd4) && s_lt_1) ||
+		((sop[2:0] == 3'd7) && s_lt_3) ||
 		((((sop[2:0] == 3'd0) || (sop[2:0] == 3'd5) || (sop[2:0] == 3'd6)) && s_lt_4))
 	);
 	wire       s_short_w = vop_en ? (sop[0] && s_lt_1) : (std_en && (s_short_g0 || s_short_g1 || s_short_g2));

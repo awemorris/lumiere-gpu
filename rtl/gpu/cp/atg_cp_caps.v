@@ -168,13 +168,19 @@ module atg_cp_caps #(
 
 	/* Effective PROT and MAX_SESSIONS (W01/W25: PROT only when MMU==0) */
 	localparam HAS_PROT_EFF = (HAS_PROT != 0) && (HAS_HW_WALKER == 0);
+	localparam [15:0] PROT_MAX_SESSIONS_RAW = ({8'd0, PROT_SLOTS} - 16'd1);
+	localparam [15:0] PROT_MAX_SESSIONS =
+		(PROT_MAX_SESSIONS_RAW > 16'd30) ? 16'd30 : PROT_MAX_SESSIONS_RAW;
 	localparam [15:0] AUTO_MAX_SESSIONS =
 		(HAS_HW_WALKER != 0) ? 16'd15 :
-		HAS_PROT_EFF         ? ({8'd0, PROT_SLOTS} - 16'd1) :
+		HAS_PROT_EFF         ? PROT_MAX_SESSIONS :
 		                       16'd0;
-	localparam [15:0] EFF_MAX_SESSIONS =
+	localparam [15:0] EFF_MAX_SESSIONS_RAW =
 		((HAS_HW_WALKER == 0) && !HAS_PROT_EFF) ? 16'd0 :
 		((MAX_SESSIONS != 16'd0) ? MAX_SESSIONS : AUTO_MAX_SESSIONS);
+	localparam [15:0] EFF_MAX_SESSIONS =
+		(HAS_PROT_EFF && (EFF_MAX_SESSIONS_RAW > 16'd30)) ? 16'd30 :
+		EFF_MAX_SESSIONS_RAW;
 
 	/* BOOT_CAPS */
 	wire [31:0] calc_boot_caps = {

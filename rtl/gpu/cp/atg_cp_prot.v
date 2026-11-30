@@ -141,7 +141,7 @@ module atg_cp_prot #(
 	localparam [5:0] W_G0 = 6'h30;
 	localparam [5:0] W_G1 = 6'h31;
 	localparam [5:0] W_INV_N = 6'h33;
-	localparam [5:0] W_TBASE_HI = 6'h34;
+	localparam [5:0] W_TBASE_HI = 6'h32;
 
 	/* ------------------------------------------- SLOT_MAP, SLOT_TAG */
 

@@ -66,7 +66,7 @@
 #define HW_PROT_G1 0x31u	/* R: its end granule */
 #define HW_UOP_SELF 0x32u	/* W: [0] the next µop packet is the firmware's own wait */
 #define HW_PROT_INV_N 0x33u	/* W: granules of the invalidation (0: all); starts it */
-#define HW_PROT_TBASE_HI 0x34u	/* R: PROT_TABLE_HI */
+#define HW_PROT_TBASE_HI 0x32u	/* R: PROT_TABLE_HI */
 
 /* MMU registers (0x36-0x3F). */
 #define HW_BOOT_CAPS 0x36u	/* R: BOOT_CAPS */
@@ -79,6 +79,7 @@
 #define HW_MMU_FAULT_VA 0x3Du	/* R: [31:0] faulting GPU VA */
 #define HW_DEVICE_CAPS 0x3Eu	/* R: DEVICE_CAPS */
 #define HW_MMU_ROOT_PT_HI 0x3Fu	/* W: upper PPN bits [PPN_BITS-33:0] when PA > 44 */
+#define HW_UNITS 0x3Fu	/* R: UNITS bitmask */
 
 #define HW_PKT_INFO_WAITING 0x80000000u
 #define HW_IRQ_HALT 0x4u

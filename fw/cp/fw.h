@@ -869,6 +869,7 @@ void fw_cmd_bind_descriptor_table_packet(struct fw_command *command);
 void fw_cmd_draw_mesh_tasks_packet(struct fw_command *command);
 void fw_cmd_load_const_packet(struct fw_command *command);
 uint64_t ghci_sec_fault_va(void);
+void ghci_fault_va_set(uint64_t va);
 void fw_cmd_execute_commands_packet(struct fw_command *command);
 void fw_cmd_copy_buffer_packet(struct fw_command *command);
 void fw_cmd_copy_image_packet(struct fw_command *command);

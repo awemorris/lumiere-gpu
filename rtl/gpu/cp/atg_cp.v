@@ -1167,6 +1167,7 @@ module atg_cp #(
 			6'h35: sb_rdata <= caps_data;
 			6'h36: sb_rdata <= s_boot_caps;
 			6'h3E: sb_rdata <= s_cap_dev_caps;
+			6'h3F: sb_rdata <= {24'd0, UNITS};
 			default: sb_rdata <= 32'd0;
 			endcase
 		end

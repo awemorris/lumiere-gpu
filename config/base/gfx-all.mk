@@ -45,7 +45,7 @@ CONFIG_TU_ENABLE_3D_CUBE       = 1
 CONFIG_TU_L1_BANKS             = 4
 CONFIG_TU_ENABLE_MSHR          = 1
 CONFIG_TU_ENABLE_FFILT         = 1
-CONFIG_TU_L1_CACHE_KB          = 16
+CONFIG_TU_L1_CACHE_KB          = 8
 
 # 4. Render Output Backend (ROP) & Formats
 CONFIG_FMT_ENABLE_FP16         = 1
