@@ -35,7 +35,7 @@ module atg_rop_fblend_tb;
 	wire [255:0] o_raw, o_keep;
 
 	atg_rop_fblend dut (.clk(clk), .rst_n(rst_n), .i_valid(i_valid), .i_ready(i_ready),
-		.i_lanes(i_lanes), .i_src(i_src), .i_dst(i_dst), .i_fmt(i_fmt), .i_blend(i_blend),
+		.i_lanes(i_lanes), .i_src(i_src), .i_src1(512'd0), .i_dst(i_dst), .i_fmt(i_fmt), .i_blend(i_blend), .i_blend_hi(4'd0),
 		.i_const(i_const), .i_wm(i_wm), .o_valid(o_valid), .o_ready(o_ready),
 		.o_raw(o_raw), .o_keep(o_keep));
 

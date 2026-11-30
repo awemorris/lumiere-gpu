@@ -547,7 +547,7 @@ module atg_rop #(
 		.ENABLE_PACK(ENABLE_PACK)
 	) wb (
 		.clk(clk), .rst_n(rst_n_net), .st_we(wb_st_we), .st_idx(wb_st_idx), .st_wdata(wb_st_wdata),
-		.d_valid(d_valid), .d_ready(d_ready), .d_skid_ready(wb_d_skid_ready), .d_skid_ready_vec(wb_d_skid_rdy_vec), .d_xy(d_xy), .d_smask(d_smask), .d_color(d_color),
+		.d_valid(d_valid), .d_ready(d_ready), .d_skid_ready(wb_d_skid_ready), .d_skid_ready_vec(wb_d_skid_rdy_vec), .d_xy(d_xy), .d_smask(d_smask), .d_color(d_color), .d_src1(b_src1_s1),
 		.d_rt(d_beat[4:2]), .d_nocol(d_beat[1]),
 		.b_valid(b_valid), .b_src(b_src),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt),

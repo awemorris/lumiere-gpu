@@ -71,6 +71,7 @@ module atg_rop_mrt8_tb;
 		.d_xy(d_xy),
 		.d_smask(d_smask),
 		.d_color(d_color),
+		.d_src1(512'd0),
 		.d_rt(d_rt),
 		.d_nocol(d_nocol),
 		.b_valid(b_valid),

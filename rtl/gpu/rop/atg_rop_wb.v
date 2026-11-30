@@ -52,6 +52,7 @@ module atg_rop_wb #(
 	input wire [31:0] d_xy,
 	input wire [15:0] d_smask,	/* bit 4 l + s: sample s of lane l */
 	input wire [511:0] d_color,
+	input wire [511:0] d_src1,
 	input wire [2:0] d_rt,	/* the beat's attachment (Phase 003: MRT 8) */
 	input wire d_nocol,	/* a beat without colour */
 	/* atg_rop_blend */
@@ -858,7 +859,7 @@ module atg_rop_wb #(
 		.ENABLE_PACK(ENABLE_PACK)
 	) wpix (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_smask(mask), .i_color(color),
+		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_smask(mask), .i_color(color), .i_src1(d_src1),
 `ifdef SYNTH_KINTEX7
 		.i_r(r), .i_j(j_wpix_buf), .i_g(g),
 `elsif SYNTH_KINTEX_ULTRASCALE

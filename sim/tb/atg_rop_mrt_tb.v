@@ -62,7 +62,7 @@ module atg_rop_mrt_tbc #(
 	atg_rop_wb #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dut (.clk(clk),
 		.rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy), .d_smask(d_smask),
-		.d_color(d_color), .d_rt(d_rt), .d_nocol(d_nocol), .b_valid(b_valid), .b_src(b_src),
+		.d_color(d_color), .d_src1(512'd0), .d_rt(d_rt), .d_nocol(d_nocol), .b_valid(b_valid), .b_src(b_src),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt), .b_rvalid(b_rvalid), .b_pix(b_pix),
 		.busy(busy), .req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),

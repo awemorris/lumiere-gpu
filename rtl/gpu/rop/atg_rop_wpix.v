@@ -56,6 +56,7 @@ module atg_rop_wpix #(
 	input wire [2:0] i_rt_s,
 	input wire [15:0] i_smask,	/* bit 4 l + s: sample s of lane l */
 	input wire [511:0] i_color,
+	input wire [511:0] i_src1,
 	input wire i_r,	/* row */
 	input wire [1:0] i_j,	/* line of the row (several lines) */
 	input wire [1:0] i_g,	/* pass: the sample (one line) */
@@ -124,7 +125,7 @@ module atg_rop_wpix #(
 	/* STATE registers (names preserved for testbench inspection) */
 	reg [31:0] base [0:7];
 	reg [31:0] stride [0:7];
-	reg [22:0] bls [0:7];
+	reg [26:0] bls [0:7];
 	reg [31:0] kcf [0:3];
 	reg [1:0] fmt0;
 	reg [63:0] fmts;
@@ -686,14 +687,14 @@ module atg_rop_wpix #(
 			if (rst_sync) begin
 				base[g_we] <= 32'd0;
 				stride[g_we] <= 32'd0;
-				bls[g_we] <= 23'd0;
+				bls[g_we] <= 27'd0;
 			end else begin
 				if (we_b_lo)  base[g_we][15:0]    <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
 				if (we_b_hi)  base[g_we][31:16]   <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
 				if (we_s_lo)  stride[g_we][15:0]  <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
 				if (we_s_hi)  stride[g_we][31:16] <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
 				if (we_bl_lo) bls[g_we][11:0]     <= st_wd_c0[11:0];
-				if (we_bl_hi) bls[g_we][22:12]    <= st_wd_c0[22:12];
+				if (we_bl_hi) bls[g_we][26:12]    <= st_wd_c0[26:12];
 			end
 		end
 	end
@@ -758,14 +759,14 @@ module atg_rop_wpix #(
 			if (rst_sync) begin
 				base[g_we] <= 32'd0;
 				stride[g_we] <= 32'd0;
-				bls[g_we] <= 23'd0;
+				bls[g_we] <= 27'd0;
 			end else begin
 				if (we_b_lo)  base[g_we][15:0]    <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
 				if (we_b_hi)  base[g_we][31:16]   <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
 				if (we_s_lo)  stride[g_we][15:0]  <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
 				if (we_s_hi)  stride[g_we][31:16] <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
 				if (we_bl_lo) bls[g_we][11:0]     <= st_wd_c0[11:0];
-				if (we_bl_hi) bls[g_we][22:12]    <= st_wd_c0[22:12];
+				if (we_bl_hi) bls[g_we][26:12]    <= st_wd_c0[26:12];
 			end
 		end
 	end
@@ -858,14 +859,14 @@ module atg_rop_wpix #(
 			if (st_idx == GHCI_S_RT_FORMAT)            fmt0 <= st_wdata[1:0];
 			if (st_idx == GHCI_S_RT_FORMATS)           fmts[31:0] <= st_wdata;
 			if (st_idx == GHCI_S_RT_FORMATS1 || st_idx == 9'h08E) fmts[63:32] <= st_wdata;
-			if (st_idx == GHCI_S_BLEND)                bls[0] <= st_wdata[22:0];
-			if (MRT_COUNT > 1 && st_idx == (GHCI_S_BLEND1 + 9'd0))      bls[1] <= st_wdata[22:0];
-			if (MRT_COUNT > 2 && st_idx == (GHCI_S_BLEND1 + 9'd1))      bls[2] <= st_wdata[22:0];
-			if (MRT_COUNT > 3 && st_idx == (GHCI_S_BLEND1 + 9'd2))      bls[3] <= st_wdata[22:0];
-			if (MRT_COUNT > 4 && st_idx == (GHCI_S_BLEND4 + 9'd0))      bls[4] <= st_wdata[22:0];
-			if (MRT_COUNT > 5 && st_idx == (GHCI_S_BLEND4 + 9'd1))      bls[5] <= st_wdata[22:0];
-			if (MRT_COUNT > 6 && st_idx == (GHCI_S_BLEND4 + 9'd2))      bls[6] <= st_wdata[22:0];
-			if (MRT_COUNT > 7 && st_idx == (GHCI_S_BLEND4 + 9'd3))      bls[7] <= st_wdata[22:0];
+			if (st_idx == GHCI_S_BLEND)                bls[0] <= st_wdata[26:0];
+			if (MRT_COUNT > 1 && st_idx == (GHCI_S_BLEND1 + 9'd0))      bls[1] <= st_wdata[26:0];
+			if (MRT_COUNT > 2 && st_idx == (GHCI_S_BLEND1 + 9'd1))      bls[2] <= st_wdata[26:0];
+			if (MRT_COUNT > 3 && st_idx == (GHCI_S_BLEND1 + 9'd2))      bls[3] <= st_wdata[26:0];
+			if (MRT_COUNT > 4 && st_idx == (GHCI_S_BLEND4 + 9'd0))      bls[4] <= st_wdata[26:0];
+			if (MRT_COUNT > 5 && st_idx == (GHCI_S_BLEND4 + 9'd1))      bls[5] <= st_wdata[26:0];
+			if (MRT_COUNT > 6 && st_idx == (GHCI_S_BLEND4 + 9'd2))      bls[6] <= st_wdata[26:0];
+			if (MRT_COUNT > 7 && st_idx == (GHCI_S_BLEND4 + 9'd3))      bls[7] <= st_wdata[26:0];
 			if (st_idx == GHCI_S_BLEND_CONST)          kc8 <= st_wdata;
 			if (st_idx == (GHCI_S_BLEND_CONST_R + 9'd0)) kcf[0] <= st_wdata;
 			if (st_idx == (GHCI_S_BLEND_CONST_R + 9'd1)) kcf[1] <= st_wdata;
@@ -906,7 +907,7 @@ module atg_rop_wpix #(
 				if (we_stride_b3[g_we]) stride[g_we][31:24] <= (g_we < 4) ? st_wd_b0[31:24] : st_wd_b1[31:24];
 				if (we_bls_b0[g_we])    bls[g_we][7:0]      <= st_wd_c0[7:0];
 				if (we_bls_b1[g_we])    bls[g_we][15:8]     <= st_wd_c0[15:8];
-				if (we_bls_b2[g_we])    bls[g_we][22:16]    <= st_wd_c0[22:16];
+				if (we_bls_b2[g_we])    bls[g_we][26:16]    <= st_wd_c0[26:16];
 			end
 		end
 	end
@@ -990,14 +991,14 @@ module atg_rop_wpix #(
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [7:0] r_vk_s0_a;
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [7:0] r_vk_s0_b;
 		(* keep = "true", dont_touch = "true" *) reg [3:0] r_wm_s0;
-		(* keep = "true", dont_touch = "true" *) reg [22:0] r_bl_s0;
+		(* keep = "true", dont_touch = "true" *) reg [26:0] r_bl_s0;
 		(* keep = "true", dont_touch = "true" *) reg r_ms4_s0;
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
 				r_vk_s0_a <= 8'h28;
 				r_vk_s0_b <= 8'h28;
 				r_wm_s0 <= 4'hF;
-				r_bl_s0 <= 23'd0;
+				r_bl_s0 <= 27'd0;
 				r_ms4_s0 <= 1'b0;
 			end else begin
 				r_vk_s0_a <= vk_comb;
@@ -1069,7 +1070,7 @@ module atg_rop_wpix #(
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [3:0] r_wm, r_dst_mask;
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg r_dst_en4, r_dst_en8, r_dst_en16, r_dst_en64;
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [4:0] r_psl_oh;
-		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [22:0] r_bl;
+		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *) reg [26:0] r_bl;
 
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -1093,7 +1094,7 @@ module atg_rop_wpix #(
 				r_dst_en16 <= 1'b0;
 				r_dst_en64 <= 1'b0;
 				r_psl_oh <= 5'b00100;
-				r_bl <= 23'd0;
+				r_bl <= 27'd0;
 			end else begin
 				r_vk <= r_vk_s0_b;
 				r_ps <= ps_k;
@@ -1262,7 +1263,7 @@ module atg_rop_wpix #(
 	reg [3:0] wm_c, dst_mask_c;
 	reg dst_en4_c, dst_en8_c, dst_en16_c, dst_en64_c;
 	reg [4:0] psl_oh_c;
-	reg [22:0] bl_c;
+	reg [26:0] bl_c;
 
 	always @(*) begin
 		case (i_rt_c0a)
@@ -1367,14 +1368,14 @@ module atg_rop_wpix #(
 		default: bl_c[15:8] = g_cfg[7].r_bl[15:8];
 		endcase
 		case (i_rt_c7)
-		3'd0: bl_c[22:16] = g_cfg[0].r_bl[22:16];
-		3'd1: bl_c[22:16] = g_cfg[1].r_bl[22:16];
-		3'd2: bl_c[22:16] = g_cfg[2].r_bl[22:16];
-		3'd3: bl_c[22:16] = g_cfg[3].r_bl[22:16];
-		3'd4: bl_c[22:16] = g_cfg[4].r_bl[22:16];
-		3'd5: bl_c[22:16] = g_cfg[5].r_bl[22:16];
-		3'd6: bl_c[22:16] = g_cfg[6].r_bl[22:16];
-		default: bl_c[22:16] = g_cfg[7].r_bl[22:16];
+		3'd0: bl_c[26:16] = g_cfg[0].r_bl[26:16];
+		3'd1: bl_c[26:16] = g_cfg[1].r_bl[26:16];
+		3'd2: bl_c[26:16] = g_cfg[2].r_bl[26:16];
+		3'd3: bl_c[26:16] = g_cfg[3].r_bl[26:16];
+		3'd4: bl_c[26:16] = g_cfg[4].r_bl[26:16];
+		3'd5: bl_c[26:16] = g_cfg[5].r_bl[26:16];
+		3'd6: bl_c[26:16] = g_cfg[6].r_bl[26:16];
+		default: bl_c[26:16] = g_cfg[7].r_bl[26:16];
 		endcase
 `elsif SYNTH_KINTEX_ULTRASCALE
 		case (i_rt_c3)
@@ -1418,14 +1419,14 @@ module atg_rop_wpix #(
 		default: bl_c[15:8] = g_cfg[7].r_bl[15:8];
 		endcase
 		case (i_rt_c7)
-		3'd0: bl_c[22:16] = g_cfg[0].r_bl[22:16];
-		3'd1: bl_c[22:16] = g_cfg[1].r_bl[22:16];
-		3'd2: bl_c[22:16] = g_cfg[2].r_bl[22:16];
-		3'd3: bl_c[22:16] = g_cfg[3].r_bl[22:16];
-		3'd4: bl_c[22:16] = g_cfg[4].r_bl[22:16];
-		3'd5: bl_c[22:16] = g_cfg[5].r_bl[22:16];
-		3'd6: bl_c[22:16] = g_cfg[6].r_bl[22:16];
-		default: bl_c[22:16] = g_cfg[7].r_bl[22:16];
+		3'd0: bl_c[26:16] = g_cfg[0].r_bl[26:16];
+		3'd1: bl_c[26:16] = g_cfg[1].r_bl[26:16];
+		3'd2: bl_c[26:16] = g_cfg[2].r_bl[26:16];
+		3'd3: bl_c[26:16] = g_cfg[3].r_bl[26:16];
+		3'd4: bl_c[26:16] = g_cfg[4].r_bl[26:16];
+		3'd5: bl_c[26:16] = g_cfg[5].r_bl[26:16];
+		3'd6: bl_c[26:16] = g_cfg[6].r_bl[26:16];
+		default: bl_c[26:16] = g_cfg[7].r_bl[26:16];
 		endcase
 `else
 		case (i_rt_c3)
@@ -1499,10 +1500,10 @@ module atg_rop_wpix #(
 		3'd6: bl_c[19:16] = g_cfg[6].r_bl[19:16]; default: bl_c[19:16] = g_cfg[7].r_bl[19:16];
 		endcase
 		case (i_rt_c7b)
-		3'd0: bl_c[22:20] = g_cfg[0].r_bl[22:20]; 3'd1: bl_c[22:20] = g_cfg[1].r_bl[22:20];
-		3'd2: bl_c[22:20] = g_cfg[2].r_bl[22:20]; 3'd3: bl_c[22:20] = g_cfg[3].r_bl[22:20];
-		3'd4: bl_c[22:20] = g_cfg[4].r_bl[22:20]; 3'd5: bl_c[22:20] = g_cfg[5].r_bl[22:20];
-		3'd6: bl_c[22:20] = g_cfg[6].r_bl[22:20]; default: bl_c[22:20] = g_cfg[7].r_bl[22:20];
+		3'd0: bl_c[26:20] = g_cfg[0].r_bl[26:20]; 3'd1: bl_c[26:20] = g_cfg[1].r_bl[26:20];
+		3'd2: bl_c[26:20] = g_cfg[2].r_bl[26:20]; 3'd3: bl_c[26:20] = g_cfg[3].r_bl[26:20];
+		3'd4: bl_c[26:20] = g_cfg[4].r_bl[26:20]; 3'd5: bl_c[26:20] = g_cfg[5].r_bl[26:20];
+		3'd6: bl_c[26:20] = g_cfg[6].r_bl[26:20]; default: bl_c[26:20] = g_cfg[7].r_bl[26:20];
 		endcase
 `endif
 	end
@@ -1525,7 +1526,7 @@ module atg_rop_wpix #(
 	reg [2:0] xsh, el, el_oh_r;
 	(* keep = "true", dont_touch = "true" *) reg [2:0] xsh_int_lo, xsh_int_hi;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] wm_a, wm_b;
-	reg [22:0] bl;
+	reg [26:0] bl;
 	reg [31:0] sel_base, sel_stride;
 	(* keep = "true", dont_touch = "true" *) reg [31:0] sel_stride_b;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] sel_stride_pp8;
@@ -1626,7 +1627,7 @@ module atg_rop_wpix #(
 			el_oh_r <= 3'b000;
 			wm_a <= 4'hF;
 			wm_b <= 4'hF;
-			bl <= 23'd0;
+			bl <= 27'd0;
 			sel_base <= 32'd0;
 			sel_stride <= 32'd0;
 			sel_stride_b <= 32'd0;
@@ -2652,8 +2653,8 @@ module atg_rop_wpix #(
 		atg_rop_fblend fblend (
 			.clk(fblend_clk), .rst_n(rst_n),
 			.i_valid(f_go), .i_ready(f_idle),
-			.i_lanes(f_mk), .i_src(f_src), .i_dst(f_dst_in),
-			.i_fmt(vk), .i_blend(bl), .i_const(kcv_r), .i_wm(wm_a),
+			.i_lanes(f_mk), .i_src(f_src), .i_src1(i_src1), .i_dst(f_dst_in),
+			.i_fmt(vk), .i_blend(bl[22:0]), .i_blend_hi(bl[26:23]), .i_const(kcv_r), .i_wm(wm_a),
 			.o_valid(fb_o_valid), .o_ready(fb_o_ready),
 			.o_raw(f_raw), .o_keep(f_keep)
 		);
