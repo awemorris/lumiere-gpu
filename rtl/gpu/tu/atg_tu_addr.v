@@ -329,7 +329,7 @@ module atg_tu_addr #(
 	wire blk_d2 = (ENABLE_BC || ENABLE_ETC2) ? r_fc[12] : 1'b0;
 	wire [2:0] psl_d2 = r_fc[2:0];
 	wire f565_d2 = legacy_d2 && (r_image_raw[GHCI_IMG_FMT +: 4] == 4'd4);
-	wire tiled_d2 = r_image_raw[GHCI_IMG_TILED] && (legacy_d2 || psl_d2 == 3'd2);
+	wire tiled_d2 = r_image_raw[GHCI_IMG_TILED] && (legacy_d2 || psl_d2 == 3'd1 || psl_d2 == 3'd2);
 	wire [1:0] rowa_d2 = (tiled_d2 || blk_d2 || r_ms_ctl) ? 2'd0 : r_row_raw;
 	wire [2:0] tg_s_w = (opr[5:4] == 2'd0) ? r_tfmt[GHCI_TFMT_SWIZZLE +: 3] :
 	                    (opr[5:4] == 2'd1) ? r_tfmt[GHCI_TFMT_SWIZZLE + 3 +: 3] :

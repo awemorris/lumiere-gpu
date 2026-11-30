@@ -92,7 +92,7 @@ module atg_tu_desc (
 		reg tl;
 		begin
 			c = tu_fcls(tf, img[GHCI_IMG_FMT +: 4]);
-			tl = img[GHCI_IMG_TILED] && (c[3] || c[2:0] == 3'd2);
+			tl = img[GHCI_IMG_TILED] && (c[3] || c[2:0] == 3'd1 || c[2:0] == 3'd2);
 			layout = {tl || c[12] || (img[GHCI_IMG_SAMPLES +: 4] == 4'd2 &&
 				!img[GHCI_IMG_TILED]) ? 2'd0 : ra, c[12], tl, c[2:0]};
 		end

@@ -1635,7 +1635,7 @@ module atg_cp_seq #(
 		(((h_lo_dec == 4'h7) || (h_lo_dec == 4'h8)) && (HAS_HW_WALKER == 0)));
 	wire gh_abs2 = (((h_lo_dec == 4'h3) || (h_lo_dec == 4'h7) || (h_lo_dec[3:1] == 3'b100)) && !UNITS[2]) ||
 		((h_lo_dec == 4'ha) && (!UNITS[6] || HAS_MESH == 0)) ||
-		(((h_lo_dec == 4'hd) || (h_lo_dec == 4'he)) && !UNITS[6]);
+		((h_lo_dec != 4'hf) && !UNITS[6]);
 	wire gh_abs3 = ((h_lo_dec == 4'h0) && !UNITS[6]) ||
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
 		((h_lo_dec[3:1] == 3'b011) && !UNITS[4]);

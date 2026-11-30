@@ -1636,6 +1636,8 @@ module atg_cp_disp #(
 			/* ------------------------------------ 0x52 CMD_DISP_SET_MODE */
 			ST_MODE_RD: begin
 				if (disp_reset_wait) begin
+					if (!ctrl_act_hflags[0])
+						mode_valid <= 1'b0;
 					rst_aux_pa <= ctrl_act_pa0;
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
@@ -1661,6 +1663,8 @@ module atg_cp_disp #(
 
 			ST_MODE_EVAL: begin
 				if (disp_reset_wait) begin
+					if (!ctrl_act_hflags[0])
+						mode_valid <= 1'b0;
 					rst_aux_pa <= ctrl_act_pa0;
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
@@ -2280,6 +2284,8 @@ module atg_cp_disp #(
 					comp_lat_val <= (ctrl_act_op == OP_DISP_EVENT_SETUP) ?
 						64'h8000_0000_0000_0000 : (ctrl_act_comp_v | 64'h8000_0000_0000_0000);
 					if (ctrl_act_op == OP_DISP_SET_MODE) begin
+						if (!ctrl_act_hflags[0])
+							mode_valid <= 1'b0;
 						rst_aux_pa <= ctrl_act_pa0;
 						rst_from_active_ctrl <= 1'b1;
 						sub_step <= 4'd0;

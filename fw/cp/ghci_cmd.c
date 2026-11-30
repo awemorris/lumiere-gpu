@@ -1165,8 +1165,6 @@ fw_cmd_execute_commands_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (command_dwords == 0u)
-		return;
 	{
 		uint32_t va_bits = 30u + ((hw_read(HW_BOOT_CAPS) >> 8) & 0xFu);
 		if (sec_depth != 0u || (secondary_va & 0x3Fu) != 0ull ||
@@ -1177,6 +1175,8 @@ fw_cmd_execute_commands_packet(
 			return;
 		}
 	}
+	if (command_dwords == 0u)
+		return;
 
 	sec_depth++;
 	sec_fault_va_r = 0ull;
