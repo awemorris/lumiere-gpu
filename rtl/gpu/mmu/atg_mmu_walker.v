@@ -369,7 +369,8 @@ module atg_mmu_walker #(
 							st         <= ST_FAULT;
 							r_wait_ce  <= {N_REQ_SL{1'b0}};
 							r_wait_out <= {(N_OUT_SL+1){1'b0}};
-						end else if ((r_access_type_f == 2'd1 && !pte_w) ||
+						end else if ((r_access_type_f == 2'd0 && !pte_local) ||
+						             (r_access_type_f == 2'd1 && !pte_w) ||
 						             (r_access_type_f == 2'd2 && !pte_x)) begin
 							fault_kind <= FAULT_PERM_VIOLATION;
 							st         <= ST_FAULT;

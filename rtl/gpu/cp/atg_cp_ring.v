@@ -2189,8 +2189,7 @@ module atg_cp_ring #(
 	wire hdc_20_37 = ((hdc_op7[7:5] == 3'b001) && !(hdc_op7[4] & hdc_op7[3])) || (hdc_op7 == 8'h3C);
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_57 = (hdc_op7[7:3] == 5'b01010);
-	wire is_pad_cmp = (hdr_data_cmp_r[31:30] == 2'b11) && (hdr_data_cmp_r[29:16] == 14'd0);
-	wire is_ghci_cmp = !is_pad_cmp && (((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00))));
+	wire is_ghci_cmp = !is_pad_hdr && (((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00))));
 	wire is_ghci_fw = (CLASS_V != 0) && (hdr_data[31:30] == 2'd0) && (
 		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
 		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||

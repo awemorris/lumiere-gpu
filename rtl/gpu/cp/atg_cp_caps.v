@@ -224,7 +224,7 @@ module atg_cp_caps #(
 		1'b0,                                      /* [13] Reserved (0 in GHCI 1.0) */
 		(RX_ENABLE_EARLY_Z != 0) ? 1'b1 : 1'b0,    /* [12] EARLY_Z */
 		(ROP_ENABLE_LOGICOP != 0) ? 1'b1 : 1'b0,   /* [11] LOGICOP */
-		(ROP_FAST_CLEAR != 0) ? 1'b1 : 1'b0,       /* [10] FAST_CLEAR */
+		1'b0,                                      /* [10] FAST_CLEAR (disabled: no HW fast-clear tagger) */
 		(RX_COARSE_SCAN != 0) ? 1'b1 : 1'b0,       /* [9] COARSE_SCAN */
 		((HAS_ROP != 0) && (ROP_DUAL_SOURCE != 0)) ? 1'b1 : 1'b0, /* [8] DUAL_SRC */
 		CALC_PA_ENC,                               /* [7:4] PA_BITS_ENC */
@@ -491,8 +491,8 @@ module atg_cp_caps #(
 		caps_rom[5]  = {8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
 		caps_rom[6]  = NATIVE_ISA_ID;
 		caps_rom[7]  = GCLK_HZ;
-		caps_rom[8]  = {16'd0, VENDOR_ID[15:0]};
-		caps_rom[9]  = {16'd0, DEVICE_ID[15:0]};
+		caps_rom[8]  = VENDOR_ID;
+		caps_rom[9]  = DEVICE_ID;
 		caps_rom[10] = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
 		caps_rom[11] = DEVICE_VERSION;
 		caps_rom[12] = calc_mem_cache_cfg;

@@ -1457,12 +1457,15 @@ module atg_cp #(
 				open_hit = 1'b0;
 				open_full = 1'b1;
 				open_free = 5'd0;
-				for (sc_i = 30; sc_i >= 1; sc_i = sc_i - 1) begin
+				for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
 					if (!sess_cam_v[sc_i]) begin
 						open_free = sc_i[4:0];
 						open_full = 1'b0;
 					end
 					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
+				end
+				for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
+					if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
 				end
 				if (!open_hit && !open_full) begin
 					sess_cam_v[open_free] <= 1'b1;
@@ -1473,7 +1476,7 @@ module atg_cp #(
 		end
 	end
 	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit]);
+	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 

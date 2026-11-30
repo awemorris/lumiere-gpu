@@ -53,7 +53,7 @@ fw_packet_run(
 
 	if ((hdr & 0xC0000000u) == 0u && (hdr & 0xFFu) != 0u) {
 		/* Raw GHCI 1.0 ring packet routed to firmware. */
-		command.number = hdr & 0xFFu;
+		command.number = 0x100u | (hdr & 0xFFu);
 		command.tag = tag;
 		command.reader = &packet;
 		command.in_frame = 0;
