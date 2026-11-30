@@ -694,7 +694,8 @@ fw_mmu_map(
 	if (s < 0 || mmu_slots[s].faulted)
 		return GHCI_VM_MAP_INVALID_SESSION;
 
-	if (mmu_check_collision((uint32_t)s, gpu_va, size_bytes) != FW_VK_SUCCESS)
+	if (mmu_check_collision((uint32_t)s, gpu_va, size_bytes) != FW_VK_SUCCESS ||
+	    mmu_check_collision_tbl(mmu_global_root, gpu_va, size_bytes) != FW_VK_SUCCESS)
 		return GHCI_VM_MAP_COLLISION;
 	{
 		uint32_t needed_pages = mmu_count_pt_pages((uint32_t)s, gpu_va, size_bytes);
@@ -729,12 +730,38 @@ fw_mmu_unmap(
 
 	if (session_id == GHCI_SESSION_ALL) {
 		int found_global = 0;
+		uint64_t end_va = gpu_va + size_bytes;
 		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
-			if (mmu_globals[i].active &&
-			    mmu_globals[i].gpu_va == gpu_va &&
-			    mmu_globals[i].size_bytes == size_bytes) {
+			uint64_t g_start, g_end;
+			if (!mmu_globals[i].active)
+				continue;
+			g_start = mmu_globals[i].gpu_va;
+			g_end = g_start + mmu_globals[i].size_bytes;
+			if (g_end <= gpu_va || g_start >= end_va)
+				continue;
+			found_global = 1;
+			if (gpu_va <= g_start && end_va >= g_end) {
 				mmu_globals[i].active = 0;
-				found_global = 1;
+			} else if (gpu_va <= g_start) {
+				uint64_t cut = end_va - g_start;
+				mmu_globals[i].gpu_va = end_va;
+				mmu_globals[i].phys_addr += cut;
+				mmu_globals[i].size_bytes -= cut;
+			} else if (end_va >= g_end) {
+				mmu_globals[i].size_bytes = gpu_va - g_start;
+			} else {
+				uint32_t j;
+				mmu_globals[i].size_bytes = gpu_va - g_start;
+				for (j = 0u; j < MMU_GLOBAL_MAPS; j++) {
+					if (!mmu_globals[j].active) {
+						mmu_globals[j].active = 1;
+						mmu_globals[j].flags = mmu_globals[i].flags;
+						mmu_globals[j].gpu_va = end_va;
+						mmu_globals[j].phys_addr = mmu_globals[i].phys_addr + (end_va - g_start);
+						mmu_globals[j].size_bytes = g_end - end_va;
+						break;
+					}
+				}
 			}
 		}
 		if (!found_global)

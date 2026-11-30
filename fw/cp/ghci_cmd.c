@@ -33,6 +33,8 @@ static uint32_t bound_vb_size[16];
 static uint32_t bound_vb_stride[16];
 static uint32_t bound_pso_attributes[16];
 static uint32_t bound_pso_strides = 0u;
+static uint32_t bound_ds_fmt_bits = (1u << 5);
+static uint32_t bound_ds_state = 0u;
 static uint32_t bound_rp_resolve_va = 0u;
 static uint32_t bound_rp_resolve_pitch = 0u;
 static uint32_t bound_rp_resolve_fmt = 0u;
@@ -242,6 +244,8 @@ ghci_reset_all_state(
 	bound_index_base = 0u;
 	bound_index_format = 0u;
 	bound_pso_strides = 0u;
+	bound_ds_fmt_bits = (1u << 5);
+	bound_ds_state = 0u;
 	bound_rp_resolve_va = 0u;
 	for (i = 0u; i < 16u; i++) {
 		bound_vb_va[i] = 0u;
@@ -343,6 +347,23 @@ ghci_sync_session_state(
 	ghci_reset_all_state(tag, 0u, 0);
 }
 
+static int
+ghci_blend_valid(
+	uint32_t bs)
+{
+	uint32_t sc = (bs >> 1) & 0x1Fu;
+	uint32_t dc = (bs >> 6) & 0x1Fu;
+	uint32_t oc = (bs >> 11) & 0x7u;
+	uint32_t sa = (bs >> 14) & 0x1Fu;
+	uint32_t da = (bs >> 19) & 0x1Fu;
+	uint32_t oa = (bs >> 24) & 0x7u;
+	uint32_t max_f = ((ghci_ext_cap_feature() >> 8) & 1u) ? 19u : 15u;
+
+	if ((bs & 1u) == 0u)
+		return 1;
+	return sc < max_f && dc < max_f && sa < max_f && da < max_f && oc < 5u && oa < 5u;
+}
+
 static uint32_t
 ghci_pack_blend(
 	uint32_t bs)
@@ -433,6 +454,7 @@ fw_cmd_bind_pipeline_pso(
 	{
 		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
 		if ((!has_gfx && !has_cs) || (has_gfx && has_cs) ||
+		    (has_gfx && ((pso.flags & 7u) >= 5u || !ghci_blend_valid(pso.blend_state))) ||
 		    (pso.vs_code_va >> 32) != 0u || (pso.fs_code_va >> 32) != 0u ||
 		    (pso.cs_code_va >> 32) != 0u || (pso.ms_code_va >> 32) != 0u ||
 		    (pso.vs_code_va != 0u && pso.ms_code_va != 0u) ||
@@ -470,10 +492,14 @@ fw_cmd_bind_pipeline_pso(
 		/* Dispatch depth & stencil state */
 		{
 			uint32_t ds = pso.depth_stencil_state;
-			fw_emit_set(GHCI_S_DEPTH, (ds & 3u) | (((ds >> 2) & 7u) << 2) | (((ds >> 5) & 1u) << 5));
+			bound_ds_state = ds;
+			fw_emit_set(GHCI_S_DEPTH,
+				(ds & 3u) | (((ds >> 2) & 7u) << 2) | bound_ds_fmt_bits | (((ds >> 5) & 1u) << 8));
 			fw_emit_set(GHCI_S_STENCIL_OPS,
 				((ds >> 6) & 7u) | (((ds >> 9) & 7u) << 3) | (((ds >> 12) & 7u) << 6) |
-				(((ds >> 18) & 7u) << 16) | (((ds >> 21) & 7u) << 19) | (((ds >> 24) & 7u) << 22));
+				(((ds >> 15) & 7u) << 9) |
+				(((ds >> 18) & 7u) << 16) | (((ds >> 21) & 7u) << 19) | (((ds >> 24) & 7u) << 22) |
+				(((ds >> 27) & 7u) << 25) | (((ds >> 30) & 1u) << 30));
 		}
 		fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
 
@@ -1700,6 +1726,17 @@ fw_cmd_begin_render_pass_packet(
 
 	fw_emit_set(GHCI_S_DS_BASE, (uint32_t)rp.depth_stencil.depth_stencil_va);
 	fw_emit_set(GHCI_S_DS_STRIDE, rp.depth_stencil.row_pitch_bytes);
+	if (rp.depth_stencil.format == GHCI_FMT_D16_UNORM)
+		bound_ds_fmt_bits = (1u << 7);
+	else if (rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT || rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT_S8_UINT)
+		bound_ds_fmt_bits = (1u << 6);
+	else if (rp.depth_stencil.format == GHCI_FMT_D24_UNORM_S8_UINT || rp.depth_stencil.format == 0x72u)
+		bound_ds_fmt_bits = (1u << 5);
+	else
+		bound_ds_fmt_bits = 0u;
+	fw_emit_set(GHCI_S_DEPTH,
+		(bound_ds_state & 3u) | (((bound_ds_state >> 2) & 7u) << 2) |
+		bound_ds_fmt_bits | (((bound_ds_state >> 5) & 1u) << 8));
 	{
 		uint32_t d_clear_op = ((rp.depth_stencil.ops & 3u) == 1u) || (((flags >> 8) & 1u) != 0u);
 		uint32_t s_clear_op = (((rp.depth_stencil.ops >> 4) & 3u) == 1u) || (((flags >> 9) & 1u) != 0u);
@@ -1909,18 +1946,29 @@ fw_cmd_copy_image_packet(
 	uint32_t extent = fw_reader_u32(command->reader);
 	uint32_t fmt_flags = fw_reader_u32(command->reader);
 	struct ghci_fmt_desc fd;
-	uint32_t tb = ghci_fmt_info(fmt_flags & 0xFFu, &fd) ? fd.bytes : 4u;
+	int f_ok = ghci_fmt_info(fmt_flags & 0xFFu, &fd);
+	uint32_t tb = f_ok ? fd.bytes : 4u;
 	struct fw_blt blt;
 
 	if (!ghci_check_pkt(command, 11u, 0u))
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if ((src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
+	if (!f_ok || (src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
 	    (fmt_flags >> 10) != 0u ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
+	}
+	if (fd.is_blk) {
+		if ((src_xy & 0x00030003u) != 0u || (dst_xy & 0x00030003u) != 0u ||
+		    (extent & 0x00030003u) != 0u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
+		src_xy = GHCI_XY((src_xy & 0xFFFFu) >> 2, (src_xy >> 16) >> 2);
+		dst_xy = GHCI_XY((dst_xy & 0xFFFFu) >> 2, (dst_xy >> 16) >> 2);
+		extent = GHCI_XY((extent & 0xFFFFu) >> 2, (extent >> 16) >> 2);
 	}
 	memset(&blt, 0, sizeof(blt));
 	blt.op = (((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u) ?
@@ -2174,12 +2222,20 @@ fw_cmd_copy_buffer_to_image_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (aspect == 3u || (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
+	if (!f_ok || aspect == 3u || (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
 	    (src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
 	    (fmt_flags >> 9) != 0u ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
+	}
+	if (fd.is_blk) {
+		if ((dst_xy & 0x00030003u) != 0u || (extent & 0x00030003u) != 0u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
+		dst_xy = GHCI_XY((dst_xy & 0xFFFFu) >> 2, (dst_xy >> 16) >> 2);
+		extent = GHCI_XY((extent & 0xFFFFu) >> 2, (extent >> 16) >> 2);
 	}
 	fw_emit_begin(NULL, command->tag);
 	if (aspect != 0u) {
@@ -2232,12 +2288,20 @@ fw_cmd_copy_image_to_buffer_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (aspect == 3u || (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
+	if (!f_ok || aspect == 3u || (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
 	    (src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
 	    (fmt_flags >> 9) != 0u ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
+	}
+	if (fd.is_blk) {
+		if ((src_xy & 0x00030003u) != 0u || (extent & 0x00030003u) != 0u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
+		src_xy = GHCI_XY((src_xy & 0xFFFFu) >> 2, (src_xy >> 16) >> 2);
+		extent = GHCI_XY((extent & 0xFFFFu) >> 2, (extent >> 16) >> 2);
 	}
 	fw_emit_begin(NULL, command->tag);
 	if (aspect != 0u) {

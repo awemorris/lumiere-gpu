@@ -408,7 +408,7 @@ module atg_cp_ctl #(
 		cp_is_wait_halt_mc ? GHCI_ST_WAIT_MEM :
 		cp_is_fault        ? GHCI_ST_FAULT :
 		resetting          ? GHCI_ST_WAIT_MEM : GHCI_ST_BLIT;
-	wire unused_cp_flags = &{1'b0, cp_is_wait_mem_nomc, cp_is_wait_fence, cp_is_exec, cp_is_decode};
+	wire unused_cp_flags = &{1'b0, cp_is_wait_mem_nomc, cp_is_exec, cp_is_decode};
 	wire [63:0] mc_fault_addr_ext = {{(64-ADDR_W){1'b0}}, mc_fault_addr};
 	wire [63:0] mmu_fault_addr_ext = {{(64-VA_BITS){1'b0}}, mmu_fault_addr};
 	wire [63:0] ap_base_ext = {32'd0, ap_base};
@@ -1062,7 +1062,7 @@ module atg_cp_ctl #(
 			wdt_step_rep <= 4'd0;
 		end else begin
 			wdt_run_rep <= {4{ctrl_wdt_en && cmd_active && !faulted}};
-			wdt_step_rep <= {4{ctrl_wdt_en && cmd_active && !faulted && !wdt_hold}};
+			wdt_step_rep <= {4{ctrl_wdt_en && cmd_active && !faulted && !wdt_hold && !cp_is_wait_fence}};
 		end
 	end
 
@@ -1088,7 +1088,7 @@ module atg_cp_ctl #(
 			wdt_step_r <= 1'b0;
 		end else begin
 			wdt_run_r <= ctrl_wdt_en && cmd_active && !faulted;
-			wdt_step_r <= ctrl_wdt_en && cmd_active && !faulted && !wdt_hold;
+			wdt_step_r <= ctrl_wdt_en && cmd_active && !faulted && !wdt_hold && !cp_is_wait_fence;
 		end
 	end
 

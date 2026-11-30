@@ -2868,7 +2868,7 @@ module atg_cp_seq #(
 			end
 			if (pay_go_ok_g[6] && p_is_2_rep[3]) qc_bytes[31:16] <= in_data[31:16];
 			if (pay_go_ok_g[7] && p_is_2_rep[3]) begin
-				if (pay_align_bad_c) begin
+				if (pay_align_bad_c || qc_zero_c) begin
 					qc_align_err <= 1'b1;
 					qc_alerr_rep_r <= 6'h3F;
 				end
@@ -2901,7 +2901,7 @@ module atg_cp_seq #(
 				qc_bytes[15:0] <= in_data[15:0];
 				qc_zero_r <= qc_zero_c;
 				qc_total_k_r <= qc_total_k_c;
-				if (in_data[5:0] != 6'd0) qc_align_err <= 1'b1;
+				if (in_data[5:0] != 6'd0 || qc_zero_c) qc_align_err <= 1'b1;
 			end
 			if (pay_take_b[3] && p_is_2_r) qc_bytes[31:16] <= in_data[31:16];
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2911,7 +2911,7 @@ module atg_cp_seq #(
 				qc_bytes[15:0] <= in_data[15:0];
 				qc_zero_r <= qc_zero_c;
 				qc_total_k_r <= qc_total_k_c;
-				if (in_data[5:0] != 6'd0) qc_align_err <= 1'b1;
+				if (in_data[5:0] != 6'd0 || qc_zero_c) qc_align_err <= 1'b1;
 			end
 			if (pay_take_b[3] && p_is_2_r) qc_bytes[31:16] <= in_data[31:16];
 `else
@@ -2922,7 +2922,7 @@ module atg_cp_seq #(
 				qc_bytes <= in_data;
 				qc_zero_r <= qc_zero_c;
 				qc_total_k_r <= qc_total_k_c;
-				if (pay_align_bad_c) qc_align_err <= 1'b1;
+				if (pay_align_bad_c || qc_zero_c) qc_align_err <= 1'b1;
 			end
 `endif
 `endif
