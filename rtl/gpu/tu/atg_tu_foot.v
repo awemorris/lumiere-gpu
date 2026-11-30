@@ -60,9 +60,9 @@ module atg_tu_foot #(
 	input wire [15:0] wl,	/* the level's size (at least 1) */
 	input wire [15:0] hl,
 	input wire [15:0] dl,
-	input wire [1:0] mu,	/* address modes (ghci_regs.vh) */
-	input wire [1:0] mv,
-	input wire [1:0] mw,
+	input wire [2:0] mu,	/* address modes (ghci_regs.vh) */
+	input wire [2:0] mv,
+	input wire [2:0] mw,
 	input wire [2:0] face,	/* cube: the lane's face (0-5) */
 	input wire [31:0] stride,	/* layer stride (cube: face stride) */
 	input wire [31:0] lbase,	/* the level's base address in bytes */
@@ -296,7 +296,7 @@ module atg_tu_foot #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_wl_misc;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_hl_wj0, rA_hl_wj1, rA_hl_fj;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_dl_kw, rA_dl_kf;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  rA_mu_0, rA_mu_1, rA_mv_0, rA_mv_1, rA_mw;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  rA_mu_0, rA_mu_1, rA_mv_0, rA_mv_1, rA_mw;
 	reg [2:0]  rA_face_0, rA_face_1, rA_face_2, rA_face_3, rA_face;
 	reg [31:0] rA_stride, rA_lbase, rA_plane;
 	reg [1:0]  rA_op;
@@ -321,7 +321,7 @@ module atg_tu_foot #(
 			rA_wl_ci <= 16'd0; rA_wl_cj <= 16'd0; rA_wl_misc <= 16'd0;
 			rA_hl_wj0 <= 16'd0; rA_hl_wj1 <= 16'd0; rA_hl_fj <= 16'd0;
 			rA_dl_kw <= 16'd0; rA_dl_kf <= 16'd0;
-			rA_mu_0 <= 2'd0; rA_mu_1 <= 2'd0; rA_mv_0 <= 2'd0; rA_mv_1 <= 2'd0; rA_mw <= 2'd0;
+			rA_mu_0 <= 3'd0; rA_mu_1 <= 3'd0; rA_mv_0 <= 3'd0; rA_mv_1 <= 3'd0; rA_mw <= 3'd0;
 			rA_face_0 <= 3'd0; rA_face_1 <= 3'd0; rA_face_2 <= 3'd0; rA_face_3 <= 3'd0; rA_face <= 3'd0;
 			rA_stride <= 32'd0; rA_lbase <= 32'd0; rA_plane <= 32'd0;
 			rA_op <= 2'd0; rA_gather <= 1'b0; rA_cube <= 1'b0; rA_is3d <= 1'b0;
@@ -386,11 +386,11 @@ module atg_tu_foot #(
 	wire [15:0] inB_hl_fj         = (LAT >= 2) ? rA_hl_fj  : hl;
 	wire [15:0] inB_dl_kw         = (LAT >= 2) ? rA_dl_kw  : dl;
 	wire [15:0] inB_dl_kf         = (LAT >= 2) ? rA_dl_kf  : dl;
-	wire [1:0]  inB_mu_0          = (LAT >= 2) ? rA_mu_0   : mu;
-	wire [1:0]  inB_mu_1          = (LAT >= 2) ? rA_mu_1   : mu;
-	wire [1:0]  inB_mv_0          = (LAT >= 2) ? rA_mv_0   : mv;
-	wire [1:0]  inB_mv_1          = (LAT >= 2) ? rA_mv_1   : mv;
-	wire [1:0]  inB_mw            = (LAT >= 2) ? rA_mw     : mw;
+	wire [2:0]  inB_mu_0          = (LAT >= 2) ? rA_mu_0   : mu;
+	wire [2:0]  inB_mu_1          = (LAT >= 2) ? rA_mu_1   : mu;
+	wire [2:0]  inB_mv_0          = (LAT >= 2) ? rA_mv_0   : mv;
+	wire [2:0]  inB_mv_1          = (LAT >= 2) ? rA_mv_1   : mv;
+	wire [2:0]  inB_mw            = (LAT >= 2) ? rA_mw     : mw;
 	wire [2:0]  inB_face_0        = (LAT >= 2) ? rA_face_0 : face;
 	wire [2:0]  inB_face_1        = (LAT >= 2) ? rA_face_1 : face;
 	wire [2:0]  inB_face_2        = (LAT >= 2) ? rA_face_2 : face;

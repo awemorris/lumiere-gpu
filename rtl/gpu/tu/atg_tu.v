@@ -287,9 +287,10 @@ module atg_tu #(
 	wire [2:0] dt_swiz_a = dt_tex_raw[235:233] + 3'd1;
 	wire [31:0] dt_word_fmt = {11'd0, dt_swiz_a, dt_swiz_b, dt_swiz_g, dt_swiz_r, dt_tex_raw[210], dt_tex_raw[119:112]};
 	wire [31:0] dt_word_row = {30'd0, dt_tex_raw[212:211]};
-	wire [1:0] dt_wrap_u = (dt_samp_raw[26:24] == 3'd4) ? 2'd2 : dt_samp_raw[25:24];
-	wire [1:0] dt_wrap_v = (dt_samp_raw[34:32] == 3'd4) ? 2'd2 : dt_samp_raw[33:32];
-	wire [1:0] dt_wrap_w = (dt_samp_raw[42:40] == 3'd4) ? 2'd2 : dt_samp_raw[41:40];
+	wire [1:0] dt_wrap_u = dt_samp_raw[25:24];
+	wire [1:0] dt_wrap_v = dt_samp_raw[33:32];
+	wire [1:0] dt_wrap_w = dt_samp_raw[41:40];
+	wire [2:0] dt_wrap_mce = {(dt_samp_raw[42:40] == 3'd4), (dt_samp_raw[34:32] == 3'd4), (dt_samp_raw[26:24] == 3'd4)};
 	wire [12:0] dt_lod_bias = (dt_samp_raw[79:76] == 4'h0 || dt_samp_raw[79:76] == 4'hF) ?
 	                          dt_samp_raw[76:64] : (dt_samp_raw[79] ? 13'h1000 : 13'h0FFF);
 	wire [31:0] dt_word_samp = {
@@ -300,14 +301,48 @@ module atg_tu #(
 		dt_wrap_w, dt_wrap_v, dt_wrap_u
 	};
 	wire [11:0] dt_max_lod_inv = {~dt_samp_raw[95:88], 4'hF};
-	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 4'd0};
+	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 1'b0, dt_wrap_mce};
 
-	wire [31:0] dt_row_pitch_eff = (dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] : {14'd0, dt_tex_raw[79:64], 2'd0};
+	wire [15:0] dt_w_p3;
+	am_add #(.W(16)) u_dt_wp3 (.a(dt_tex_raw[79:64]), .b(16'd3), .ci(1'b0), .s(dt_w_p3), .co());
+	function [31:0] tu_fmt_row_bytes;
+		input [7:0] fmt;
+		input [15:0] w;
+		input [13:0] wb;
+		begin
+			case (fmt)
+			8'h10, 8'h11, 8'h12, 8'h13, 8'h73:
+				tu_fmt_row_bytes = {16'd0, w};
+			8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h06,
+			8'h14, 8'h15, 8'h16, 8'h17, 8'h18, 8'h19, 8'h1A, 8'h1B, 8'h1C, 8'h70:
+				tu_fmt_row_bytes = {15'd0, w, 1'b0};
+			8'h38, 8'h39, 8'h3A, 8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h75:
+				tu_fmt_row_bytes = {13'd0, w, 3'b0};
+			8'h50, 8'h51, 8'h52:
+				tu_fmt_row_bytes = {12'd0, w, 4'b0};
+			8'h80, 8'h81, 8'h86, 8'h87, 8'h90, 8'h91, 8'h92, 8'h93:
+				tu_fmt_row_bytes = {15'd0, wb, 3'b0};
+			8'h82, 8'h83, 8'h84, 8'h85, 8'h88, 8'h89, 8'h8A, 8'h8B, 8'h94, 8'h95, 8'h96, 8'h97:
+				tu_fmt_row_bytes = {14'd0, wb, 4'b0};
+			default:
+				tu_fmt_row_bytes = {14'd0, w, 2'd0};
+			endcase
+		end
+	endfunction
+	wire [31:0] dt_row_pitch_eff = (dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] :
+		tu_fmt_row_bytes(dt_tex_raw[119:112], dt_tex_raw[79:64], dt_w_p3[15:2]);
 	wire [47:0] dt_slice_calc;
 	am_mul #(.AW(32), .BW(16), .LAT(0)) u_dt_slice_mul (
 		.clk(clk), .en(1'b1), .a(dt_row_pitch_eff), .b(dt_tex_raw[95:80]), .p(dt_slice_calc)
 	);
-	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_slice_calc[31:0];
+	wire [31:0] dt_mip_add1 = (dt_tex_raw[123:120] > 4'd1) ? {2'd0, dt_slice_calc[31:2]} : 32'd0;
+	wire [31:0] dt_mip_add2 = (dt_tex_raw[123:120] > 4'd2) ? {4'd0, dt_slice_calc[31:4]} : 32'd0;
+	wire [31:0] dt_mip_add3 = (dt_tex_raw[123:120] > 4'd3) ? {6'd0, dt_slice_calc[31:6]} : 32'd0;
+	wire [31:0] dt_mip_s0, dt_mip_s1, dt_mip_s2;
+	am_add #(.W(32)) u_dt_mip0 (.a(dt_slice_calc[31:0]), .b(dt_mip_add1), .ci(1'b0), .s(dt_mip_s0), .co());
+	am_add #(.W(32)) u_dt_mip1 (.a(dt_mip_s0), .b(dt_mip_add2), .ci(1'b0), .s(dt_mip_s1), .co());
+	am_add #(.W(32)) u_dt_mip2 (.a(dt_mip_s1), .b(dt_mip_add3), .ci(1'b0), .s(dt_mip_s2), .co());
+	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_mip_s2;
 
 	always @(*) begin
 		dt_st_we = 1'b0;

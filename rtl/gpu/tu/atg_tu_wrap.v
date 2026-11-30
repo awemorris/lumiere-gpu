@@ -25,7 +25,7 @@ module atg_tu_wrap #(
 	input wire en,
 	input wire signed [23:0] i,
 	input wire [15:0] n,
-	input wire [1:0] mode,
+	input wire [2:0] mode,
 	output wire [16:0] w
 );
 	wire lt = i[23];
@@ -65,7 +65,7 @@ module atg_tu_wrap #(
 	assign mode_a0_1 = mode[0];
 `endif
 	wire [15:0] n_a = n;
-	wire [1:0] mode_b = mode;
+	wire [2:0] mode_b = mode;
 
 	/* lt_n: i + n < 0 */
 	am_add #(.W(24)) u_lt_n (.a(i), .b({{8{1'b0}}, n_a}), .ci(1'b0), .s(in_sum), .co(carry_unused[3]));
@@ -130,7 +130,7 @@ module atg_tu_wrap #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_lt_n, r_ge_2n, r_n_ge16, r_n_ge8;
 	(* max_fanout = 16, extract_reset = "no" *) reg [15:0] r_mb0_add, r_mb0_sub, r_mb1_add, r_mb1_sub, r_mir, r_n1, r_i;
 	(* extract_reset = "no", rom_style = "distributed" *) reg [3:0]  r_m_small;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0]  r_mode [0:4];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  r_mode [0:4];
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r_lt     <= 13'd0;
@@ -147,7 +147,7 @@ module atg_tu_wrap #(
 			r_n1        <= 16'd0;
 			r_i         <= 16'd0;
 			r_m_small   <= 4'd0;
-			r_mode[0]   <= 2'd0; r_mode[1] <= 2'd0; r_mode[2] <= 2'd0; r_mode[3] <= 2'd0; r_mode[4] <= 2'd0;
+			r_mode[0]   <= 3'd0; r_mode[1] <= 3'd0; r_mode[2] <= 3'd0; r_mode[3] <= 3'd0; r_mode[4] <= 3'd0;
 		end else if (en) begin
 			r_lt     <= {13{lt}};
 			r_lt_n   <= {4{lt_n_s0}};
@@ -186,7 +186,7 @@ module atg_tu_wrap #(
 	genvar gn_w;
 	generate
 	for (gn_w = 0; gn_w < 4; gn_w = gn_w + 1) begin : g_wnib
-		wire [1:0] sm = (LAT >= 1) ? r_mode[gn_w] : mode;
+		wire [2:0] sm = (LAT >= 1) ? r_mode[gn_w] : mode;
 		assign s_p_ge16[gn_w] = (LAT >= 1) ? (sm[0] ? r_n_ge8[gn_w] : r_n_ge16[gn_w]) : (mode[0] ? n_ge8_s0 : n_ge16_s0);
 		assign s_mb0[gn_w*4 +: 4] = s_lt[gn_w] ? s_mb0_add[gn_w*4 +: 4] : s_mb0_sub[gn_w*4 +: 4];
 		assign s_mb1[gn_w*4 +: 4] = s_lt[gn_w] ? s_mb1_add[gn_w*4 +: 4] : s_mb1_sub[gn_w*4 +: 4];
@@ -194,12 +194,14 @@ module atg_tu_wrap #(
 		wire [3:0] rep_n = s_p_ge16[gn_w] ? ((s_lt[gn_w + 4] || s_ge_n[gn_w]) ? s_mb0[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]) : small_n;
 		wire [3:0] mir_n = s_p_ge16[gn_w] ? ((s_lt_n[gn_w] || s_ge_2n[gn_w]) ? s_mb1[gn_w*4 +: 4] :
 			s_lt[gn_w + 8] ? ~s_i[gn_w*4 +: 4] : s_ge_n[gn_w] ? s_mir[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]) : small_n;
-		assign w_out[gn_w*4 +: 4] = (sm == 2'd0) ? rep_n : (sm == 2'd1) ? mir_n :
+		wire [3:0] mce_n = (s_lt_n[gn_w] || s_ge_n[gn_w]) ? s_n1[gn_w*4 +: 4] :
+			s_lt[gn_w + 8] ? ~s_i[gn_w*4 +: 4] : s_i[gn_w*4 +: 4];
+		assign w_out[gn_w*4 +: 4] = (sm == 3'd0) ? rep_n : (sm == 3'd1) ? mir_n : (sm == 3'd4) ? mce_n :
 			(s_lt[gn_w + 4] ? 4'd0 : s_ge_n[gn_w] ? s_n1[gn_w*4 +: 4] : s_i[gn_w*4 +: 4]);
 	end
 	endgenerate
-	wire [1:0] sm_top = (LAT >= 1) ? r_mode[4] : mode;
-	assign w_out[16] = (sm_top == 2'd0 || sm_top == 2'd1) ? 1'b0 : (sm_top[0] && (s_lt[12] || s_ge_n[4]));
+	wire [2:0] sm_top = (LAT >= 1) ? r_mode[4] : mode;
+	assign w_out[16] = (sm_top == 3'd3) && (s_lt[12] || s_ge_n[4]);
 	assign w = w_out;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en} : 1'b0;

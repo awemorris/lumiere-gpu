@@ -627,10 +627,11 @@ module atg_su_dec #(
 		wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w1[3])) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
+		wire p2_fmu_bad  = (p2_tab_ill[3:1] == FM_U) && (p2_w1[31:16] != 16'd0);
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
 			(p2_d_ms && MS4 == 0) || (p2_tab_ill[26] && SUBGROUP == 0) || (p2_tab_ill[27] && HAS_SA == 0) ||
 			(p2_tab_ill[19] && p2_src1_bad) || (p2_tab_ill[20] && p2_src2_bad) || (p2_tab_ill[21] && !p2_d_tc_r && p2_src3_bad) ||
-			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db || p2_tex_bad || p2_lsu_bad;
+			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db || p2_tex_bad || p2_lsu_bad || p2_fmu_bad;
 		wire p2_tthree_nxt = p2_tab_ill[28] && p2_w0[30];
 
 		wire [10:0] s0_ce_b;
@@ -1057,7 +1058,7 @@ module atg_su_dec #(
 		assign ill = d_w0_11_bad || !def || (need_pk && PACKED == 0) || (need_ms && MS4 == 0) ||
 			(need_sg && SUBGROUP == 0) || (need_sa && HAS_SA == 0) ||
 			(use1 && d_src1_bad) || (use2 && d_src2_bad) || (use3 && !tcmp && d_src3_bad) ||
-			pair_bad || cmp_bad || dst_bad || tex_bad || lsu_bad;
+			pair_bad || cmp_bad || dst_bad || tex_bad || lsu_bad || ((fmt == FM_U) && (w1[31:14] != 18'd0));
 	end else begin : g_ill_pipe
 		assign ill = s0_ill_rep[0];
 	end

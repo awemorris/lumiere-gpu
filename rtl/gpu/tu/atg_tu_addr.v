@@ -232,7 +232,7 @@ module atg_tu_addr #(
 	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_psl;
 	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_minlod, r_maxlod, r_sbias;
 	(* max_fanout = 12, extract_reset = "no" *) reg        r_max_lt_min;
-	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_mu, r_mv, r_mw;
+	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_mu, r_mv, r_mw;
 	(* max_fanout = 12, extract_reset = "no" *) reg        r_samp_cmp, r_samp_mag_lin, r_samp_min_lin, r_samp_miplin;
 	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_cmp_op;
 	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_bcls;
@@ -309,10 +309,12 @@ module atg_tu_addr #(
 	wire signed [16:0] maxlod = $signed({5'd0, ~r_dlod_raw[GHCI_TEX_MAX_LOD +: 12]});
 	wire signed [16:0] sbias = $signed({{4{r_samp_raw[31]}}, r_samp_raw[GHCI_SAMP_LOD_BIAS +: 13]});
 
-	wire [1:0] mu0 = r_samp_raw[GHCI_SAMP_WRAP_U +: 2], mv0 = r_samp_raw[GHCI_SAMP_WRAP_V +: 2];
-	wire [1:0] mw0 = r_samp_raw[GHCI_SAMP_WRAP_W +: 2];
-	wire [1:0] mu = unn && !mu0[1] ? 2'd2 : mu0, mv = unn && !mv0[1] ? 2'd2 : mv0;
-	wire [1:0] mw = unn && !mw0[1] ? 2'd2 : mw0;
+	wire [2:0] mu0 = {r_dlod_raw[0], r_samp_raw[GHCI_SAMP_WRAP_U +: 2]};
+	wire [2:0] mv0 = {r_dlod_raw[1], r_samp_raw[GHCI_SAMP_WRAP_V +: 2]};
+	wire [2:0] mw0 = {r_dlod_raw[2], r_samp_raw[GHCI_SAMP_WRAP_W +: 2]};
+	wire [2:0] mu = (unn && (mu0 != 3'd2 && mu0 != 3'd3)) ? 3'd2 : mu0;
+	wire [2:0] mv = (unn && (mv0 != 3'd2 && mv0 != 3'd3)) ? 3'd2 : mv0;
+	wire [2:0] mw = (unn && (mw0 != 3'd2 && mw0 != 3'd3)) ? 3'd2 : mw0;
 
 	wire [2:0] cmp_op = r_samp_raw[GHCI_SAMP_COMPARE_OP +: 3];
 	wire [2:0] bcol = r_samp_raw[GHCI_SAMP_BORDER +: 3];
@@ -677,7 +679,7 @@ module atg_tu_addr #(
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
 			.cw0(cw0), .cw1(cw1), .cw4(cw4),
 			.cw0_un(r_tcrd_un0[gl]), .cw1_un(r_tcrd_un1[gl]),
-			.mu(r_mu), .mv(r_mv), .mw(r_mw),
+			.mu(r_mu[2] ? 2'd2 : r_mu[1:0]), .mv(r_mv[2] ? 2'd2 : r_mv[1:0]), .mw(r_mw[2] ? 2'd2 : r_mw[1:0]),
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]),
 			.fcs(cs[gl]), .fct(ct[gl]), .cube(r_cube_tcrd[gl]), .unn(r_unn_tcrd[gl]),
 			.cu(cu_l[gl]), .cv(cv_l[gl]), .cw(cwz_l[gl])
@@ -765,7 +767,7 @@ module atg_tu_addr #(
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),
 			.ms(r_ms_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
-			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
+			.mu(r_mu[2] ? 2'd2 : r_mu[1:0]), .mv(r_mv[2] ? 2'd2 : r_mv[1:0]), .mw(r_mw[2] ? 2'd2 : r_mw[1:0]), .off(r_foot_off[gl]),
 			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
 			.cu(cu_l[gl]), .cv(cv_l[gl]), .cw(cwz_l[gl]),
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),
