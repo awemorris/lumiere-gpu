@@ -184,6 +184,7 @@ module atg_su_fabric_n1 #(
 	output wire busy,
 	output wire scrub_busy,
 	output wire fault,
+	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire [3:0] fsm0
@@ -280,7 +281,7 @@ module atg_su_fabric_n1 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(t_busy), .scrub_busy(t_scrub_busy), .fault(t_fault),
-		.fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fsm(fsm0)
+		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fsm(fsm0)
 	);
 endmodule
 

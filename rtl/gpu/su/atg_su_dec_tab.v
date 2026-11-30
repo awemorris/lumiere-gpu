@@ -155,9 +155,11 @@ module atg_su_dec_tab #(
 			use1 = 1'b1;
 			wrd = 1'b1;
 			cls = ATG_CLS_M;
-			def = (f3 == 3'd2 || f3 == 3'd6) && (sub == 5'd0);
+			def = ((f3 == 3'd2 || f3 == 3'd3) && (sub == 5'd0 || sub == 5'd2)) ||
+			      (f3 == 3'd6 && sub == 5'd0);
 			unit = f3 == 3'd6 ? ATG_UNIT_CBANK : ATG_UNIT_LSU;
-			op = f3 == 3'd6 ? ATG_CBANK_LWC : ATG_LSU_LW;
+			op = (f3 == 3'd6) ? ATG_CBANK_LWC : (f3 == 3'd3) ? ATG_LSU_LD64 : ATG_LSU_LW;
+			pair = (f3 == 3'd2 || f3 == 3'd3) && (sub == 5'd2);
 		end
 		7'b0100011: begin	/* STORE */
 			fmt = FM_S;
@@ -166,9 +168,10 @@ module atg_su_dec_tab #(
 			side = 1'b1;
 			cls = ATG_CLS_M;
 			unit = ATG_UNIT_LSU;
-			op = ATG_LSU_SW;
-			/* sub 0 sw, 1 sw.x (the EXEC lanes: scratch memory); others undefined */
-			def = f3 == 3'd2 && sub <= 5'd1;
+			op = (f3 == 3'd3) ? ATG_LSU_SD64 : ATG_LSU_SW;
+			pair = (f3 == 3'd2 || f3 == 3'd3) && (sub == 5'd2);
+			/* sub 0 sw/sd.64, 1 sw.x, 2 .a64; others undefined */
+			def = (f3 == 3'd2 && sub <= 5'd2) || (f3 == 3'd3 && (sub == 5'd0 || sub == 5'd2));
 		end
 		7'b1100011: begin	/* BRANCH */
 			fmt = FM_B;

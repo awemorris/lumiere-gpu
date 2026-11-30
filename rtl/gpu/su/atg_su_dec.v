@@ -30,7 +30,8 @@ module atg_su_dec #(
 	parameter SUBGROUP = 0,	/* shfl/vote/ballot present (CAPS[24]) */
 	parameter HAS_SA = 0,	/* rq/sactl/qstat/sastat/qtag usable (always 0 in v1) */
 	parameter MS4 = 0,	/* texsz.s present (CAPS[29]) */
-	parameter PIPE_TAB = 0	/* 1: 2-stage decode pipeline for high-frequency synthesis */
+	parameter PIPE_TAB = 0,	/* 1: 2-stage decode pipeline for high-frequency synthesis */
+	parameter ADDR_W = 32	/* GPU virtual address width (VA_BITS; .a64 requires > 32) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -440,6 +441,8 @@ module atg_su_dec #(
 		wire p0_dst_bad_63 = (p0_rd == 7'd63);
 		wire p0_dst_bad_tex = ({25'd0, p0_rd} >= NREGS - 3) || (&p0_rd[5:2]);
 		wire p0_dst_bad_ge = ({25'd0, p0_rd} >= NREGS);
+		wire p0_dst_bad_pair  = ({25'd0, p0_rd}  >= NREGS - 1) || (p0_rd  >= 7'd62);
+		wire p0_src2_bad_pair = p0_rs2[6] || ({25'd0, p0_rs2} >= NREGS - 1) || (p0_rs2 >= 7'd62);
 		wire p0_rqs1 = (p0_rs1 == 7'd63);
 		wire p0_rqs2 = (p0_rs2 == 7'd63);
 		wire p0_rqs3 = (p0_rs3f == 7'd63);
@@ -485,12 +488,12 @@ module atg_su_dec #(
 		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] p1_oh_a, p1_oh_b, p1_oh_c;
 		reg        p1_is_u, p1_rs1_bad_t4, p1_rs1_bad_t3, p1_pair_bad;
 		reg        p1_src1_bad, p1_src2_bad, p1_src3_bad;
-		reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge;
+		reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge, p1_dst_bad_pair, p1_src2_bad_pair;
 		reg        p1_rqs1, p1_rqs2, p1_rqs3, p1_rqs1_2, p1_w0_11_bad;
 		reg        p1_tex_w1_bad, p1_samp_idx_bad, p1_samp_nz, p1_texsz_w1_bad;
 		reg        p2_is_u, p2_rs1_bad_t4, p2_rs1_bad_t3, p2_pair_bad;
 		reg        p2_src1_bad, p2_src2_bad, p2_src3_bad;
-		reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge;
+		reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge, p2_dst_bad_pair, p2_src2_bad_pair;
 		reg        p2_rqs1, p2_rqs2, p2_rqs3, p2_rqs1_2, p2_w0_11_bad;
 		reg        p2_tex_w1_bad, p2_samp_idx_bad, p2_samp_nz, p2_texsz_w1_bad;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] p2_tab, p2_tab_ill;
@@ -617,10 +620,17 @@ module atg_su_dec #(
 		wire p2_is_texf  = p2_tab_ill[28] && (p2_tab_ill[9:8] == 2'd2);
 		wire p2_tex_bad  = (p2_tab_ill[28] && (p2_tex_w1_bad || (p2_is_texf ? p2_samp_nz : p2_samp_idx_bad))) ||
 			(p2_is_texsz && p2_texsz_w1_bad);
+		wire p2_is_lsu = (p2_tab_ill[7:4] == ATG_UNIT_LSU);
+		wire [7:0] p2_lsu_op = p2_tab_ill[15:8];
+		wire p2_is_a64 = p2_is_lsu && ((p2_lsu_op == ATG_LSU_ATOM64) ||
+			((p2_lsu_op == ATG_LSU_LW || p2_lsu_op == ATG_LSU_LD64 || p2_lsu_op == ATG_LSU_SW || p2_lsu_op == ATG_LSU_SD64) && (p2_w1[21:17] == 5'd2)));
+		wire p2_lsu_bad = (p2_is_a64 && (ADDR_W <= 32)) ||
+			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
+			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
 			(p2_d_ms && MS4 == 0) || (p2_tab_ill[26] && SUBGROUP == 0) || (p2_tab_ill[27] && HAS_SA == 0) ||
 			(p2_tab_ill[19] && p2_src1_bad) || (p2_tab_ill[20] && p2_src2_bad) || (p2_tab_ill[21] && !p2_d_tc_r && p2_src3_bad) ||
-			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db || p2_tex_bad;
+			(p2_tab_ill[23] && p2_pair_bad) || p2_d_cb || p2_d_db || p2_tex_bad || p2_lsu_bad;
 		wire p2_tthree_nxt = p2_tab_ill[28] && p2_w0[30];
 
 		wire [10:0] s0_ce_b;
@@ -669,6 +679,8 @@ module atg_su_dec #(
 				p1_dst_bad_63   <= 1'b0;
 				p1_dst_bad_tex  <= 1'b0;
 				p1_dst_bad_ge   <= 1'b0;
+				p1_dst_bad_pair <= 1'b0;
+				p1_src2_bad_pair <= 1'b0;
 				p1_rqs1         <= 1'b0;
 				p1_rqs2         <= 1'b0;
 				p1_rqs3         <= 1'b0;
@@ -698,6 +710,8 @@ module atg_su_dec #(
 				p2_dst_bad_63   <= 1'b0;
 				p2_dst_bad_tex  <= 1'b0;
 				p2_dst_bad_ge   <= 1'b0;
+				p2_dst_bad_pair <= 1'b0;
+				p2_src2_bad_pair <= 1'b0;
 				p2_rqs1         <= 1'b0;
 				p2_rqs2         <= 1'b0;
 				p2_rqs3         <= 1'b0;
@@ -796,6 +810,8 @@ module atg_su_dec #(
 					p1_dst_bad_63  <= p0_dst_bad_63;
 					p1_dst_bad_tex <= p0_dst_bad_tex;
 					p1_dst_bad_ge  <= p0_dst_bad_ge;
+					p1_dst_bad_pair <= p0_dst_bad_pair;
+					p1_src2_bad_pair <= p0_src2_bad_pair;
 					p1_w0_11_bad    <= p0_w0_11_bad;
 					p1_tex_w1_bad   <= p0_tex_w1_bad;
 					p1_samp_idx_bad <= p0_samp_idx_bad;
@@ -854,6 +870,8 @@ module atg_su_dec #(
 					p2_dst_bad_63  <= p1_dst_bad_63;
 					p2_dst_bad_tex <= p1_dst_bad_tex;
 					p2_dst_bad_ge  <= p1_dst_bad_ge;
+					p2_dst_bad_pair <= p1_dst_bad_pair;
+					p2_src2_bad_pair <= p1_src2_bad_pair;
 					p2_w0_11_bad    <= p1_w0_11_bad;
 					p2_tex_w1_bad   <= p1_tex_w1_bad;
 					p2_samp_idx_bad <= p1_samp_idx_bad;
@@ -1010,15 +1028,23 @@ module atg_su_dec #(
 	wire [6:0] rs3 = tcmp ? rs1_2 : rs3f;
 	/* A texture R form's texel offsets: word1 [25:22], [29:26], [13:10]. */
 	wire [31:0] imm_t = {20'd0, w1[13:10], w1[29:26], w1[25:22]};
-	wire [2:0] ndst = !wrd ? 3'd0 : tex_ctl ? 3'd4 : 3'd1;
+	wire [2:0] ndst = !wrd ? 3'd0 : tex_ctl ? 3'd4 : ((unit == ATG_UNIT_LSU) && (op == ATG_LSU_LD64)) ? 3'd2 : 3'd1;
 	wire ill;
 	if (PIPE_TAB == 0) begin : g_ill_comb
 		wire t4 = tthree && op[ATG_TEX_CFORM];
 		wire cmp_bad = tcmp && (t4 ? d_rs1_bad_t4 : d_rs1_bad_t3);
 		wire pair_bad = pair && d_pair_bad;
+		wire is_lsu = (unit == ATG_UNIT_LSU);
+		wire is_ld64 = is_lsu && (op == ATG_LSU_LD64);
+		wire is_sd64 = is_lsu && (op == ATG_LSU_SD64);
+		wire is_a64 = is_lsu && ((op == ATG_LSU_ATOM64) ||
+			((op == ATG_LSU_LW || is_ld64 || op == ATG_LSU_SW || is_sd64) && (sub == 5'd2)));
+		wire d_dst_bad_pair  = ({25'd0, d_rd}  >= NREGS - 1) || (d_rd  >= 7'd62);
+		wire d_src2_bad_pair = d_rs2[6] || ({25'd0, d_rs2} >= NREGS - 1) || (d_rs2 >= 7'd62);
+		wire lsu_bad = (is_a64 && (ADDR_W <= 32)) || (is_sd64 && d_src2_bad_pair);
 		wire dst_bad = wrd && (d_dst_bad_64 ||
-			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex) :
-			(tex ? d_dst_bad_tex : d_dst_bad_ge)));
+			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex || is_ld64) :
+			(tex ? d_dst_bad_tex : (is_ld64 ? d_dst_bad_pair : d_dst_bad_ge))));
 		wire need_ms = unit == ATG_UNIT_TEX && op[1:0] == 2'd3 && op[6] && op[3];
 		wire [5:0] tex_field  = {w1[15:14], w1[20:17]};
 		wire [5:0] samp_field = {w1[30], w1[16], w1[9:6]};
@@ -1031,7 +1057,7 @@ module atg_su_dec #(
 		assign ill = d_w0_11_bad || !def || (need_pk && PACKED == 0) || (need_ms && MS4 == 0) ||
 			(need_sg && SUBGROUP == 0) || (need_sa && HAS_SA == 0) ||
 			(use1 && d_src1_bad) || (use2 && d_src2_bad) || (use3 && !tcmp && d_src3_bad) ||
-			pair_bad || cmp_bad || dst_bad || tex_bad;
+			pair_bad || cmp_bad || dst_bad || tex_bad || lsu_bad;
 	end else begin : g_ill_pipe
 		assign ill = s0_ill_rep[0];
 	end

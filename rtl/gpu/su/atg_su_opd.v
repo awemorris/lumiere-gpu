@@ -296,10 +296,14 @@ module atg_su_opd #(
 `endif
 	wire a_tex_rmode = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX) && a_uop[ATG_UOP_SUB + 4] && (a_uop[ATG_UOP_OP +: 2] != 2'd3);
 	wire a_texsz_rmode = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX) && a_uop[ATG_UOP_SUB + 4] && (a_uop[ATG_UOP_OP +: 2] == 2'd3);
+	wire a_sd64_op = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LSU) && (a_uop[ATG_UOP_OP +: 8] == ATG_LSU_SD64);
+	wire a_sd64_s0 = a_sd64_op && !a_pair_ctl_r;
+	wire a_sd64_a64 = a_sd64_op && a_pair_ctl_r;
+	wire a_extra_pass = a_tex_rmode || a_sd64_a64;
 	wire a_wide = a_pair_ctl_r && a_uop[ATG_UOP_USE3];
-	wire a_needs_step1 = !a_rmode_pass_r && (a_uop[ATG_UOP_USE3] || a_pair_ctl_r);
+	wire a_needs_step1 = !a_rmode_pass_r && (a_uop[ATG_UOP_USE3] || a_pair_ctl_r || a_sd64_s0);
 	wire a_step_done = !a_needs_step1 || a_step_ctl;
-	wire a_pass_done = (!a_wide || a_pass_ctl) && (!a_tex_rmode || a_rmode_pass_r) && a_step_done;
+	wire a_pass_done = (!a_wide || a_pass_ctl) && (!a_extra_pass || a_rmode_pass_r) && a_step_done;
 	wire a_last = ({{(32-GRP_W){1'b0}}, a_grp_b_r} == G - 1) && a_pass_done;
 	wire a_last_ex = a_last && en_post_opd9[2];
 	wire a_last_kl = a_last && en_post_opd9[3];
@@ -316,20 +320,21 @@ module atg_su_opd #(
 	                   a_pass_r1_lo ? a_uop[ATG_UOP_RS3 +: 3]     : a_uop[ATG_UOP_RS1 +: 3]};
 	wire [6:0] a_n1 = a_r1;
 	wire [6:0] a_n2 = a_uop[ATG_UOP_RS2 +: 7];
-	wire [6:0] i_rs1_p1, i_rs3_p1;
+	wire [6:0] i_rs1_p1, i_rs3_p1, a_rs2_p1;
 	wire [GRP_W-1:0] a_grp_next;
-	wire ir1_co_unused, ir3_co_unused, ag_co_unused;
+	wire ir1_co_unused, ir2_co_unused, ir3_co_unused, ag_co_unused;
 	am_add #(.W(7)) u_i_rs1p (.a(i_uop[ATG_UOP_RS1 +: 7]), .b(7'd0), .ci(1'b1), .s(i_rs1_p1), .co(ir1_co_unused));
+	am_add #(.W(7)) u_a_rs2p (.a(a_uop[ATG_UOP_RS2 +: 7]), .b(7'd0), .ci(1'b1), .s(a_rs2_p1), .co(ir2_co_unused));
 	am_add #(.W(7)) u_i_rs3p (.a(i_uop[ATG_UOP_RS3 +: 7]), .b(7'd0), .ci(1'b1), .s(i_rs3_p1), .co(ir3_co_unused));
 	am_add #(.W(GRP_W)) u_a_grp (.a(a_grp), .b({GRP_W{1'b0}}), .ci(1'b1), .s(a_grp_next),
 		.co(ag_co_unused));
-	wire [6:0] a_n3 = a_pair_n3_b_r ? (a_pass_r1_n3 ? a_rs3_p1_r : a_rs1_p1_r) : a_uop[ATG_UOP_RS3 +: 7];
+	wire [6:0] a_n3 = a_sd64_s0 ? a_rs2_p1 : (a_pair_n3_b_r ? (a_pass_r1_n3 ? a_rs3_p1_r : a_rs1_p1_r) : a_uop[ATG_UOP_RS3 +: 7]);
 	wire [4:0] a_n3_opc_lo = a_pair_n3_opc0_r ? (a_pass_r1_n3 ? a_rs3_p1_r[4:0] : a_rs1_p1_r[4:0]) : a_uop[ATG_UOP_RS3 +: 5];
 	wire [4:0] a_n3_opc_hi = a_pair_n3_opc1_r ? (a_pass_r1_n3 ? a_rs3_p1_r[4:0] : a_rs1_p1_r[4:0]) : a_uop[ATG_UOP_RS3 +: 5];
-	wire [5:0] a_n3_rf = a_pair_n3_r ? (a_pass_r1_n3 ? a_rs3_p1_r[5:0] : a_rs1_p1_r[5:0]) : a_uop[ATG_UOP_RS3 +: 6];
+	wire [5:0] a_n3_rf = a_sd64_s0 ? a_rs2_p1[5:0] : (a_pair_n3_r ? (a_pass_r1_n3 ? a_rs3_p1_r[5:0] : a_rs1_p1_r[5:0]) : a_uop[ATG_UOP_RS3 +: 6]);
 
-	wire [6:0] a_rf_r1 = a_rmode_pass_r ? {1'b0, a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]} : (a_step_ctl ? a_n3 : a_r1);
-	wire [6:0] a_rf_r2 = a_rmode_pass_r ? {1'b0, a_uop[ATG_UOP_SAMP_SLOT +: 6]} : (a_texsz_rmode ? {1'b0, a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]} : (a_step_ctl ? 7'd0 : a_n2));
+	wire [6:0] a_rf_r1 = a_rmode_pass_r ? (a_sd64_a64 ? a_rs2_p1 : {1'b0, a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]}) : (a_step_ctl ? a_n3 : a_r1);
+	wire [6:0] a_rf_r2 = a_rmode_pass_r ? (a_sd64_a64 ? 7'd0 : {1'b0, a_uop[ATG_UOP_SAMP_SLOT +: 6]}) : (a_texsz_rmode ? {1'b0, a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]} : (a_step_ctl ? 7'd0 : a_n2));
 
 	assign r_en = (REG_IO != 0) ? r_en_fast : (a_act && b_adv);
 	genvar grn;
@@ -1590,7 +1595,7 @@ module atg_su_opd #(
 						a_pass_r1_hi  <= 1'b1;
 						a_pass_r1_n3  <= 1'b1;
 						a_pass_out    <= 1'b1;
-					end else if (a_tex_rmode && !a_rmode_pass_r) begin
+					end else if (a_extra_pass && !a_rmode_pass_r) begin
 						a_rmode_pass_r <= 1'b1;
 						a_pass_ctl    <= 1'b0;
 						a_pass_ctl_b  <= 1'b0;
@@ -1622,7 +1627,7 @@ module atg_su_opd #(
 					end
 				end
 			end
-			if (a_adv_2 && en_post_opd8[9] && !(a_needs_step1 && !a_step && en_post_opd14[4]) && !(a_wide && !a_pass_ctl && en_post_opd11[8]) && !(a_tex_rmode && !a_rmode_pass_r)) begin
+			if (a_adv_2 && en_post_opd8[9] && !(a_needs_step1 && !a_step && en_post_opd14[4]) && !(a_wide && !a_pass_ctl && en_post_opd11[8]) && !(a_extra_pass && !a_rmode_pass_r)) begin
 				if (a_last_ex) begin
 					a_grp         <= {GRP_W{1'b0}};
 					a_grp_m_r     <= {GRP_W{1'b0}};
@@ -1635,7 +1640,7 @@ module atg_su_opd #(
 					a_rf_grp_r    <= a_grp_next;
 				end
 			end
-			if (a_adv_2 && en_post_opd15[12] && !(a_needs_step1 && !a_step && en_post_opd16[14]) && !(a_wide && !a_pass_ctl && en_post_opd15[13]) && !(a_tex_rmode && !a_rmode_pass_r)) begin
+			if (a_adv_2 && en_post_opd15[12] && !(a_needs_step1 && !a_step && en_post_opd16[14]) && !(a_wide && !a_pass_ctl && en_post_opd15[13]) && !(a_extra_pass && !a_rmode_pass_r)) begin
 				if (a_last_ex) begin
 					a_grp_oh_r    <= {{(G-1){1'b0}}, 1'b1};
 					a_grp_oh_ex_r <= {{(G-1){1'b0}}, 1'b1};
@@ -1644,7 +1649,7 @@ module atg_su_opd #(
 					a_grp_oh_ex_r <= a_grp_oh_next;
 				end
 			end
-			if (a_adv_2 && en_post_opd8[10] && !(a_needs_step1 && !a_step && en_post_opd14[5]) && !(a_wide && !a_pass_ctl && en_post_opd11[9]) && !(a_tex_rmode && !a_rmode_pass_r)) begin
+			if (a_adv_2 && en_post_opd8[10] && !(a_needs_step1 && !a_step && en_post_opd14[5]) && !(a_wide && !a_pass_ctl && en_post_opd11[9]) && !(a_extra_pass && !a_rmode_pass_r)) begin
 				if (a_last_kl) begin
 					a_grp_oh_kl_r   <= {{(G-1){1'b0}}, 1'b1};
 					a_grp_oh_cv_r   <= {{(G-1){1'b0}}, 1'b1};
@@ -1655,7 +1660,7 @@ module atg_su_opd #(
 					a_grp_base_cl_r <= (G > 1) ? {a_grp_next, {($clog2(NPHYS)){1'b0}}} : 5'd0;
 				end
 			end
-			if (a_adv_2 && en_post_opd8[12] && !(a_needs_step1 && !a_step && en_post_opd14[6]) && !(a_wide && !a_pass_ctl && en_post_opd11[10]) && !(a_tex_rmode && !a_rmode_pass_r)) begin
+			if (a_adv_2 && en_post_opd8[12] && !(a_needs_step1 && !a_step && en_post_opd14[6]) && !(a_wide && !a_pass_ctl && en_post_opd11[10]) && !(a_extra_pass && !a_rmode_pass_r)) begin
 				if (a_last_e) begin
 					a_grp_base_e0_r <= 5'd0;
 					a_grp_base_e1_r <= 5'd0;
@@ -1669,8 +1674,8 @@ module atg_su_opd #(
 					a_rf_r1_r <= a_n3_rf;
 				end else if (a_wide && en_post_opd16[15] && !a_pass_ctl_b) begin
 					a_rf_r1_r <= a_uop[ATG_UOP_RS3 +: 6];
-				end else if (a_tex_rmode && !a_rmode_pass_r) begin
-					a_rf_r1_r <= {a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]};
+				end else if (a_extra_pass && !a_rmode_pass_r) begin
+					a_rf_r1_r <= a_sd64_a64 ? a_rs2_p1[5:0] : {a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]};
 				end else if (!a_last_e1) begin
 					a_rf_r1_r <= a_uop[ATG_UOP_RS1 +: 6];
 				end
@@ -1680,8 +1685,8 @@ module atg_su_opd #(
 					a_rf_r2_r <= 6'd0;
 				end else if (a_wide && en_post_opd13[12] && !a_pass_ctl_b) begin
 					a_rf_r2_r <= a_uop[ATG_UOP_RS2 +: 6];
-				end else if (a_tex_rmode && !a_rmode_pass_r) begin
-					a_rf_r2_r <= a_uop[ATG_UOP_SAMP_SLOT +: 6];
+				end else if (a_extra_pass && !a_rmode_pass_r) begin
+					a_rf_r2_r <= a_sd64_a64 ? 6'd0 : a_uop[ATG_UOP_SAMP_SLOT +: 6];
 				end else if (!(a_last && en_post_opd13[13])) begin
 					a_rf_r2_r <= a_texsz_rmode ? {a_uop[ATG_UOP_TEX_HI +: 2], a_uop[ATG_UOP_SUB +: 4]} : a_uop[ATG_UOP_RS2 +: 6];
 				end

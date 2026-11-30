@@ -183,6 +183,7 @@ module atg_su_fabric_n2 #(
 	output wire busy,
 	output wire scrub_busy,
 	output wire fault,
+	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire [3:0] fsm0
@@ -316,7 +317,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(s_busy[0]), .scrub_busy(s_scrub_busy[0]), .fault(s_fault[0]),
-		.fault_addr(s_faddr0), .fault_stage(s_fstage0), .fsm(fsm0)
+		.fault_kind(s_faddr0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fsm(fsm0)
 	);
 
 	/* SU 1 (East) */
@@ -368,7 +369,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(s_busy[1]), .scrub_busy(s_scrub_busy[1]), .fault(s_fault[1]),
-		.fault_addr(s_faddr1), .fault_stage(s_fstage1), .fsm(fsm1_unused)
+		.fault_kind(s_faddr1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fsm(fsm1_unused)
 	);
 
 	/* Horizontal repeaters rep_h(1) on West (su0) and East (su1) links */

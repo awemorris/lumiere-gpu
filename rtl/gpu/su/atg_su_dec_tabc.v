@@ -67,6 +67,7 @@ module atg_su_dec_tabc (
 		case (f3)
 		3'd0, 3'd1, 3'd4, 3'd6: def_c0 = sub_z;
 		3'd2: def_c0 = (sub[3:0] <= 4'd10) && (fmt2 == 2'd0);
+		3'd3: def_c0 = !sub[4] && (sub[3:0] <= 4'd10) && (fmt2 == 2'd0);
 		3'd5, 3'd7: def_c0 = f7_0 && sub_z;
 		default: def_c0 = 1'b0;
 		endcase
@@ -150,6 +151,18 @@ module atg_su_dec_tabc (
 				wrd = 1'b1;
 				side = 1'b1;
 			end
+			3'd3: begin
+				/* atom.a64: global memory 64-bit EA {rs1+1, rs1}; sub[4] must be 0. */
+				unit = ATG_UNIT_LSU;
+				op = ATG_LSU_ATOM64;
+				cls = ATG_CLS_M;
+				use1 = 1'b1;
+				use2 = 1'b1;
+				use3 = sub[3:0] == 4'd10;
+				wrd = 1'b1;
+				pair = 1'b1;
+				side = 1'b1;
+			end
 			3'd4: begin
 				fmt = FM_I;
 				unit = ATG_UNIT_LSU;
@@ -202,6 +215,18 @@ module atg_su_dec_tabc (
 				cls = ATG_CLS_T;
 				use1 = !rs2f[0];
 				wrd = 1'b1;
+				side = 1'b1;
+			end
+			3'd3: begin
+				/* atom.a64: global memory 64-bit EA {rs1+1, rs1}; sub[4] must be 0. */
+				unit = ATG_UNIT_LSU;
+				op = ATG_LSU_ATOM64;
+				cls = ATG_CLS_M;
+				use1 = 1'b1;
+				use2 = 1'b1;
+				use3 = sub[3:0] == 4'd10;
+				wrd = 1'b1;
+				pair = 1'b1;
 				side = 1'b1;
 			end
 			3'd4: begin

@@ -185,6 +185,7 @@ module atg_su_fabric_n8 #(
 	output wire busy,
 	output wire scrub_busy,
 	output wire fault,
+	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire [3:0] fsm0
@@ -307,7 +308,7 @@ module atg_su_fabric_n8 #(
 		.su0_sa_ctl_valid(su0_sa_ctl_valid), .su0_sa_ctl_data(su0_sa_ctl_data),
 		.su0_sa_qstat(su0_sa_qstat), .su0_sa_stat(su0_sa_stat), .su0_sa_qtag(su0_sa_qtag),
 		.busy(q_busy_in[0]), .scrub_busy(q_scrub_in[0]), .fault(q_fault_in[0]),
-		.fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fsm_packed(q_fsm0)
+		.fault_kind(q_faddr_in0), .fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fsm_packed(q_fsm0)
 	);
 
 	/* EAST QUAD 1 (SU 4..7) */
@@ -358,7 +359,7 @@ module atg_su_fabric_n8 #(
 		.su0_sa_ctl_valid(u_q1_scv), .su0_sa_ctl_data(u_q1_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[1]), .scrub_busy(q_scrub_in[1]), .fault(q_fault_in[1]),
-		.fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fsm_packed(q_fsm1)
+		.fault_kind(q_faddr_in1), .fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fsm_packed(q_fsm1)
 	);
 
 	/* Horizontal trunk repeaters rep_h(1) -> Trunk 0 (W), Trunk 1 (E) */

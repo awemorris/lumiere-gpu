@@ -1110,7 +1110,7 @@ module atg_top #(
 		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
 		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
 		.x_fault({1'b0, su_fault}),
-		.x_fault_kind(8'h01),
+		.x_fault_kind(su_fault_kind),
 		.x_fault_addr({32'd0, su_fault_addr}),
 		.x_fault_tag({8'd0, (HAS_PROT != 0) ? prot_unit_tag : (HAS_HW_WALKER != 0 ? {4'd0, active_mmu_session} : 8'd0)}),
 		.su_fault_stage(su_fault_stage),
@@ -1613,6 +1613,7 @@ module atg_top #(
 	assign sa_busy_cp  = sa_busy_r;
 	assign su_busy_cp  = su_busy_r  || (|su_kick_hold);
 	wire su_fault;
+	wire [7:0] su_fault_kind;
 	wire [31:0] su_fault_addr;
 	wire [3:0] su_fault_stage;
 	wire [31:0] sa_hcr_rdata;
@@ -1715,6 +1716,7 @@ module atg_top #(
 	wire [SU_STAT_PORTS-1:0] su_busy_v, su_fault_v, su_scrub_v;
 	wire spine_pt_scrub_busy;
 	assign su_scrub_any = (NSU > 0 && |su_scrub_v) || spine_pt_scrub_busy;
+	wire [SU_STAT_PORTS*8-1:0] su_fault_kind_v;
 	wire [SU_STAT_PORTS*32-1:0] su_fault_addr_v;	/* each SU's fault PC */
 	wire [SU_STAT_PORTS*4-1:0] su_fault_stage_v;	/* each SU's fault stage */
 	wire [ATOM_PORTS*2-1:0] su_at_stage;
@@ -2383,6 +2385,7 @@ module atg_top #(
 			.sa_qstat(sa_qstat), .sa_stat(sa_stat), .sa_qtag(sa_qtag),
 			.busy(su_busy_v[k]), .fault(su_fault_v[k]),
 			.scrub(su_scrub_u), .scrub_busy(su_scrub_v[k]),
+			.fault_kind(su_fault_kind_v[k*8 +: 8]),
 			.fault_addr(su_fault_addr_v[k*32 +: 32]),
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
 			.fsm(su_fsm_v[k*4 +: 4])
@@ -3131,7 +3134,7 @@ module atg_top #(
 			.su0_sa_ctl_valid(sa_ctl_valid), .su0_sa_ctl_data(sa_ctl_data), \
 			.su0_sa_qstat(sa_qstat), .su0_sa_stat(sa_stat), .su0_sa_qtag(sa_qtag), \
 			.busy(su_busy_v[0]), .scrub_busy(su_scrub_v[0]), .fault(su_fault_v[0]), \
-			.fault_addr(su_fault_addr_v[31:0]), .fault_stage(su_fault_stage_v[3:0]), .fsm0(su_fsm_v[3:0])
+			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[31:0]), .fault_stage(su_fault_stage_v[3:0]), .fsm0(su_fsm_v[3:0])
 
 		`define ATG_FAB_PARAMS \
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W), \
@@ -3195,21 +3198,25 @@ module atg_top #(
 		 * lowest-numbered SU that faults in that cycle (ghci §12.6).
 		 */
 		wire atom_busy;
+		reg [7:0] fkind;
 		reg [31:0] fault_pc;
 		reg [3:0] fault_stg;
 		integer j;
 
 		always @(*) begin
-			fault_pc = 32'd0;
+			fkind = 8'h01;
+		fault_pc = 32'd0;
 			fault_stg = 4'd0;
 			for (j = SU_STAT_PORTS - 1; j >= 0; j = j - 1)
 				if (su_fault_v[j]) begin
+					fkind = su_fault_kind_v[j*8 +: 8];
 					fault_pc = su_fault_addr_v[j*32 +: 32];
 					fault_stg = su_fault_stage_v[j*4 +: 4];
 				end
 		end
 		assign su_busy = |su_busy_v || atom_busy;
 		assign su_fault = |su_fault_v;
+		assign su_fault_kind = fkind;
 		assign su_fault_addr = fault_pc;
 		assign su_fault_stage = fault_stg;
 
@@ -3234,6 +3241,7 @@ module atg_top #(
 		assign su_at_stage = 2'd0;
 		assign su_busy = 1'b0;
 		assign su_fault = 1'b0;
+		assign su_fault_kind = 8'h01;
 		assign su_fault_addr = 32'd0;
 		assign su_fault_stage = 4'd0;
 		assign vl_gnt = 1'b0;
@@ -3280,6 +3288,7 @@ module atg_top #(
 		assign su_busy_v = 1'b0;
 		assign su_fault_v = 1'b0;
 		assign su_scrub_v = 1'b0;
+		assign su_fault_kind_v = 8'd0;
 		assign su_fault_addr_v = 32'd0;
 		assign su_fsm_v = 4'd0;
 		assign su_mesh_valid = 1'b0;
@@ -3291,7 +3300,7 @@ module atg_top #(
 			fl_pw_data, fl_go, fl_mask, fl_info, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
 			su_tx_ready, tr_valid, tr_tag, tr_data, tr_last, su_ex_ready, ex_next, sa_push_ready,
 			sa_pop_valid, sa_pop_data, sa_qstat, sa_stat, sa_qtag, su_at_ready, at_rsp_valid,
-			at_old, at_error, su_busy_v, su_fault_v, su_fault_addr_v, su_at_valid, su_at_op, su_at_addr,
+			at_old, at_error, su_busy_v, su_fault_v, su_fault_kind_v, su_fault_addr_v, su_at_valid, su_at_op, su_at_addr,
 			su_at_a, su_at_b, su_mesh_ready,
 			at_valid, at_op, at_addr, at_a, at_b, su_mc_at_stage, at_ready, mc_at_rsp_valid, mc_at_old, mc_at_error};
 	end

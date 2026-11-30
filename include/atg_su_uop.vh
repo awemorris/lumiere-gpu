@@ -163,6 +163,9 @@ localparam [7:0] ATG_LSU_LW = 8'd0;
 localparam [7:0] ATG_LSU_SW = 8'd1;
 localparam [7:0] ATG_LSU_ATOM = 8'd2;
 localparam [7:0] ATG_LSU_FENCE = 8'd3;	/* imm[2:0]; class a, atg_su_sb waits for cm = 0 */
+localparam [7:0] ATG_LSU_LD64 = 8'd4;
+localparam [7:0] ATG_LSU_SD64 = 8'd5;
+localparam [7:0] ATG_LSU_ATOM64 = 8'd6;
 localparam [7:0] ATG_LDS_LDS = 8'd0;
 localparam [7:0] ATG_LDS_STS = 8'd1;
 localparam [7:0] ATG_LDS_ATOM = 8'd2;	/* atom with sub[4] (shared memory); sub[3:0] the operation */

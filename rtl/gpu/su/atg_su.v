@@ -524,6 +524,7 @@ module atg_su #(
 	input wire scrub,
 	output wire scrub_busy,
 	output wire fault,
+	output wire [7:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [3:0] fault_stage
 );
@@ -1025,7 +1026,7 @@ module atg_su #(
 
 	atg_su_dec #(
 		.WARP_W(WARP_W), .UOP_W(UOP_W), .NREGS(NREGS), .PACKED(PACKED), .SUBGROUP(SUBGROUP),
-		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1)
+		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W)
 	) dec (
 		.clk(clk), .rst_n(rst_n),
 		.d_valid(skid_d_valid), .d_ready(skid_d_ready), .d_warp(skid_d_warp), .d_pc(skid_d_pc), .d_instr(skid_d_instr),
@@ -1444,6 +1445,12 @@ module atg_su #(
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
 	);
 
+	wire lsu_fault;
+	wire [7:0] lsu_fault_kind;
+	wire [63:0] lsu_fault_addr;
+	wire lsu_fault_wr;
+	wire [WARP_W-1:0] lsu_fault_warp;
+
 	atg_su_lsu #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) lsu (
 		.clk(clk), .rst_n(rst_n),
 		.x_valid(x_valid_lsu), .x_warp(x_warp_lsu), .warp_stage(warp_stage_packed), .x_grp(x_grp_lsu), .x_last(x_last_lsu), .x_sbe(x_sbe_lsu),
@@ -1455,7 +1462,9 @@ module atg_su #(
 		.dc_req_valid(dc_req_valid), .dc_req_ready(dc_req_ready), .dc_req_write(dc_req_write), .dc_req_line(dc_req_line), .dc_req_be(dc_req_be), .dc_req_wdata(dc_req_wdata), .dc_req_tag(dc_req_tag), .dc_rsp_valid(dc_rsp_valid), .dc_rsp_write(dc_rsp_write), .dc_rsp_tag(dc_rsp_tag), .dc_rsp_rdata(dc_rsp_rdata), .dc_rsp_error(dc_rsp_error),
 		.at_valid(at_valid), .at_stage(at_stage), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
-		.at_error(at_error), .dc_inv(dc_inv)
+		.at_error(at_error), .dc_inv(dc_inv),
+		.lsu_fault(lsu_fault), .lsu_fault_kind(lsu_fault_kind), .lsu_fault_addr(lsu_fault_addr),
+		.lsu_fault_wr(lsu_fault_wr), .lsu_fault_warp(lsu_fault_warp)
 	);
 
 	localparam LDS_AW = $clog2(LDS_BYTES / 4);
@@ -1899,11 +1908,12 @@ module atg_su #(
 	assign fsm = {scrub_busy, cbank_busy, sb_busy, sched_busy};
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
-	assign fault = sb_fault;
-	assign fault_addr = {16'd0, sb_fault_pc};
-	assign fault_stage = {2'd0, warp_stage[sb_fault_warp]};
+	assign fault = sb_fault || lsu_fault;
+	assign fault_kind = sb_fault ? 8'h01 : lsu_fault_kind;
+	assign fault_addr = sb_fault ? {16'd0, sb_fault_pc} : lsu_fault_addr[31:0];
+	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lsu_fault_warp]};
 
-	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused};	/* T$: the TU's */
+	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, lsu_fault_addr[63:32], lsu_fault_wr};	/* T$: the TU's */
 endmodule
 
 `default_nettype wire
