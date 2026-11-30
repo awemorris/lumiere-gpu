@@ -357,8 +357,8 @@ module atg_cp_caps #(
 						(fv == 8'h72) ? (f_feat[4] && (HAS_D32F != 0)) :
 						f_feat[4];
 
-					f_eff_sample = f_feat[0] && (HAS_TU != 0);
-					f_eff_filter_linear = f_base_filter_linear && (HAS_TU != 0);
+					f_eff_sample = f_feat[0] && (HAS_TU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h02) || (fv == 8'h10) || (fv == 8'h18) || (fv == 8'h03));
+					f_eff_filter_linear = f_base_filter_linear && (HAS_TU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h02) || (fv == 8'h10) || (fv == 8'h18) || (fv == 8'h03));
 					f_eff_blit_src = f_feat[6];
 					f_eff_lin_blit_src = f_feat[15];
 
