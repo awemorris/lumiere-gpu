@@ -3341,6 +3341,7 @@ module atg_top #(
 	wire [MMU_NCLIENTS-1:0] mmu_perm_fv;
 	wire [MMU_NCLIENTS*4-1:0] mmu_perm_fs;
 	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_perm_fa;
+	wire [MMU_NCLIENTS-1:0] mmu_perm_fw;
 	wire [MMU_NCLIENTS*8-1:0] mmu_client_mc_map;
 
 	genvar gi;
@@ -3428,6 +3429,7 @@ module atg_top #(
 					.perm_fault_valid(mmu_perm_fv[GI_MMU_IDX]),
 					.perm_fault_session(mmu_perm_fs[GI_MMU_IDX*4 +: 4]),
 					.perm_fault_addr(mmu_perm_fa[GI_MMU_IDX*VA_BITS +: VA_BITS]),
+					.perm_fault_write(mmu_perm_fw[GI_MMU_IDX]),
 					.inflight_cnt(brg_if_cnt)
 				);
 			end else begin : g_bypass
@@ -3502,6 +3504,7 @@ module atg_top #(
 			assign mmu_perm_fv = 1'b0;
 			assign mmu_perm_fs = 4'd0;
 			assign mmu_perm_fa = {VA_BITS{1'b0}};
+			assign mmu_perm_fw = 1'b0;
 			assign mmu_client_mc_map = 8'd0;
 		end
 
@@ -3540,6 +3543,7 @@ module atg_top #(
 			.brg_fault_valid(mmu_perm_fv),
 			.brg_fault_session(mmu_perm_fs),
 			.brg_fault_addr(mmu_perm_fa),
+			.brg_fault_write(mmu_perm_fw),
 			.ctl_fault_valid(ctl_mmu_fault),
 			.ctl_fault_kind(ctl_mmu_fault_kind),
 			.ctl_fault_session(ctl_mmu_fault_session),
@@ -3628,6 +3632,7 @@ module atg_top #(
 		assign mmu_perm_fv = {MMU_NCLIENTS{1'b0}};
 		assign mmu_perm_fs = {MMU_NCLIENTS*4{1'b0}};
 		assign mmu_perm_fa = {MMU_NCLIENTS*VA_BITS{1'b0}};
+		assign mmu_perm_fw = {MMU_NCLIENTS{1'b0}};
 		assign mmu_client_mc_map = {MMU_NCLIENTS*8{1'b0}};
 		wire unused_no_mmu = &{1'b0, active_mmu_session, mmu_walk_req_ready, mmu_walk_rsp_valid,
 			mmu_walk_rsp_data, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,

@@ -95,6 +95,7 @@ module am_mmu_bridge #(
 	output reg perm_fault_valid,
 	output reg [3:0] perm_fault_session,
 	output reg [VA_BITS-1:0] perm_fault_addr,
+	output reg perm_fault_write,
 	output wire [7:0] inflight_cnt
 );
 	localparam UNIT_LA_W = UNIT_ADDR_W - LINE_SHIFT;
@@ -339,6 +340,7 @@ module am_mmu_bridge #(
 			perm_fault_valid   <= 1'b0;
 			perm_fault_session <= 4'd0;
 			perm_fault_addr    <= {VA_BITS{1'b0}};
+			perm_fault_write   <= 1'b0;
 			q_write            <= 1'b0;
 			q_exec             <= 1'b0;
 			q_va               <= {VA_BITS{1'b0}};
@@ -510,6 +512,7 @@ module am_mmu_bridge #(
 					if (!perm_ok) begin
 						perm_fault_valid   <= 1'b1;
 						perm_fault_session <= q_sess;
+						perm_fault_write   <= q_write;
 `ifndef SYNTH_ASIC
 						perm_fault_addr    <= q_va;
 `endif

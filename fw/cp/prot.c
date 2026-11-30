@@ -917,8 +917,33 @@ fw_prot_vm_map(
 		}
 	}
 
-	if (session_id == GHCI_SESSION_KERNEL)
-		return GHCI_VM_MAP_OK;
+	if (session_id == GHCI_SESSION_KERNEL) {
+		if (fw_prot_drain() != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
+		error = 0;
+		index = first - g0;
+		while (index < end && error == 0) {
+			line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+			error = fw_dma_read64(line, prot_line, 1);
+			if (error != 0)
+				break;
+			changed = 0;
+			for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
+				index++;
+				if ((prot_line[byte] & PROT_PUBLIC) != 0u) {
+					prot_line[byte] = 0u;
+					changed = 1;
+				}
+			}
+			if (changed) {
+				mode = fw_dma_mode(FW_DMA_TBL);
+				error = fw_dma_write64(line, prot_line, 1);
+				(void)fw_dma_mode(mode);
+			}
+		}
+		prot_invalidate(first, count);
+		return (error != 0) ? FW_VK_ERROR_DEVICE_LOST : GHCI_VM_MAP_OK;
+	}
 
 	/* Allocate READ-only grant in CAM before mutating any table byte. */
 	if (need_grant) {

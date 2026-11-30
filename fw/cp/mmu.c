@@ -529,49 +529,173 @@ mmu_map_slot(
 			   flags, gpu_va, phys_addr, size_bytes);
 }
 
+static uint64_t
+mmu_level_span(uint32_t lvl)
+{
+	uint32_t rem = (mmu_levels - 1u) - lvl;
+	uint32_t shift = mmu_64bit ? (12u + rem * 9u) : ((lvl == 0u) ? 22u : 12u);
+	return 1ull << shift;
+}
+
 static int
-mmu_unmap_slot(
-	uint32_t slot,
+mmu_table_all_in_range(
+	uint64_t tbl,
+	uint32_t lvl,
+	uint64_t base_va,
+	uint64_t unmap_va,
+	uint64_t unmap_end)
+{
+	uint32_t n_ent = mmu_64bit ? 512u : 1024u;
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint64_t span = mmu_level_span(lvl);
+	uint32_t idx;
+
+	for (idx = 0u; idx < n_ent; idx++) {
+		uint64_t entry = mmu_read_entry(tbl + idx * entry_sz);
+		if (entry & 1ull) {
+			uint64_t eva = base_va + (uint64_t)idx * span;
+			uint64_t eend = eva + span;
+			if (eva < unmap_va || eend > unmap_end) {
+				if (lvl + 1u >= mmu_levels)
+					return 0;
+				if (!mmu_table_all_in_range(entry & ~0xFFFull, lvl + 1u, eva, unmap_va, unmap_end))
+					return 0;
+			}
+		}
+	}
+	return 1;
+}
+
+static int
+mmu_table_is_empty(uint64_t tbl)
+{
+	uint32_t n_ent = mmu_64bit ? 512u : 1024u;
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint32_t idx;
+
+	for (idx = 0u; idx < n_ent; idx++) {
+		if (mmu_read_entry(tbl + idx * entry_sz) & 1ull)
+			return 0;
+	}
+	return 1;
+}
+
+static uint32_t
+mmu_count_freed_tbl(
+	uint64_t root,
+	int is_private,
 	uint64_t gpu_va,
 	uint64_t size_bytes)
 {
-	uint64_t root, cur_tbl;
-	uint64_t cur_va, end_va;
-	uint32_t lvl, idx, entry_sz;
-	uint64_t entry;
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint64_t cur_va = gpu_va, end_va = gpu_va + size_bytes;
+	uint32_t freed = 0u;
+	uint64_t last_freed_tbl[4];
+	uint32_t lvl, idx;
 
-	root = mmu_slots[slot].root_pt;
-	if (root == 0ull)
-		return FW_VK_SUCCESS;
-
-	entry_sz = mmu_64bit ? 8u : 4u;
-	cur_va = gpu_va;
-	end_va = gpu_va + size_bytes;
-
-	(void)fw_wait_units();
+	if (root == 0ull || mmu_levels <= 1u)
+		return 0u;
+	for (lvl = 0u; lvl < 4u; lvl++)
+		last_freed_tbl[lvl] = 0ull;
 
 	while (cur_va < end_va) {
-		cur_tbl = root;
-		for (lvl = 0; lvl < mmu_levels - 1u; lvl++) {
+		uint64_t cur_tbl = root;
+		for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
+			uint64_t child, span, base_va;
+			uint64_t entry;
+			idx = mmu_level_index(cur_va, lvl);
+			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
+			if ((entry & 1ull) == 0ull)
+				break;
+			child = entry & ~0xFFFull;
+			if (is_private && mmu_is_global_tbl(child, cur_va, lvl + 1u))
+				break;
+			span = mmu_level_span(lvl);
+			base_va = cur_va & ~(span - 1ull);
+			if (child != last_freed_tbl[lvl + 1u] &&
+			    mmu_table_all_in_range(child, lvl + 1u, base_va, gpu_va, end_va)) {
+				last_freed_tbl[lvl + 1u] = child;
+				freed++;
+			}
+			cur_tbl = child;
+		}
+		cur_va += 4096ull;
+	}
+	return freed;
+}
+
+static void
+mmu_unmap_tbl_do(
+	uint32_t session_id,
+	uint64_t root,
+	int is_private,
+	uint64_t gpu_va,
+	uint64_t size_bytes,
+	uint64_t *freed_pas,
+	uint32_t max_freed,
+	uint32_t *freed_total)
+{
+	uint32_t entry_sz = mmu_64bit ? 8u : 4u;
+	uint64_t cur_va = gpu_va, end_va = gpu_va + size_bytes;
+	uint64_t path_tbl[4];
+	uint32_t path_idx[4];
+	uint32_t lvl, idx;
+	uint64_t entry;
+
+	if (root == 0ull)
+		return;
+
+	while (cur_va < end_va) {
+		uint64_t cur_tbl = root;
+		uint32_t depth = 0u;
+		for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
 			idx = mmu_level_index(cur_va, lvl);
 			entry = mmu_read_entry(cur_tbl + idx * entry_sz);
 			if ((entry & 1ull) == 0ull) {
 				cur_tbl = 0ull;
 				break;
 			}
+			path_tbl[lvl] = cur_tbl;
+			path_idx[lvl] = idx;
 			cur_tbl = entry & ~0xFFFull;
-			if (mmu_is_global_tbl(cur_tbl, cur_va, lvl + 1u)) {
+			if (is_private && mmu_is_global_tbl(cur_tbl, cur_va, lvl + 1u)) {
 				cur_tbl = 0ull;
 				break;
 			}
+			depth = lvl + 1u;
 		}
 		if (cur_tbl != 0ull) {
 			idx = mmu_level_index(cur_va, mmu_levels - 1u);
 			mmu_write_entry(cur_tbl + idx * entry_sz, 0ull);
+			for (lvl = depth; lvl >= 1u; lvl--) {
+				if (!mmu_table_is_empty(cur_tbl))
+					break;
+				mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull);
+				if (freed_pas != NULL && *freed_total < max_freed)
+					freed_pas[*freed_total] = cur_tbl;
+				(*freed_total)++;
+				if ((cur_tbl >> 32) == 0ull && fw_heap_contains((uint32_t)cur_tbl))
+					fw_heap_free(session_id, (uint32_t)cur_tbl, 4096u);
+				cur_tbl = path_tbl[lvl - 1u];
+			}
 		}
-
 		cur_va += 4096ull;
 	}
+}
+
+static int
+mmu_unmap_slot(
+	uint32_t slot,
+	uint64_t gpu_va,
+	uint64_t size_bytes)
+{
+	uint64_t root = mmu_slots[slot].root_pt;
+	uint32_t dummy = 0u;
+	if (root == 0ull)
+		return FW_VK_SUCCESS;
+
+	(void)fw_wait_units();
+	mmu_unmap_tbl_do(mmu_slots[slot].session_id, root, 1, gpu_va, size_bytes, NULL, 0u, &dummy);
 
 	/* Wait for all in-flight execution unit memory requests to drain */
 	while (hw_read(HW_MMU_INFLIGHT) > 0) {
@@ -735,17 +859,22 @@ fw_mmu_map(
 }
 
 int
-fw_mmu_unmap(
+fw_mmu_unmap_ex(
 	uint32_t session_id,
 	uint32_t flags,
 	uint64_t gpu_va,
-	uint64_t size_bytes)
+	uint64_t size_bytes,
+	uint64_t *freed_pas,
+	uint32_t max_freed,
+	uint32_t *freed_total)
 {
-	uint32_t i;
+	uint32_t i, cnt = 0u;
 	int s;
 	int error;
 
 	(void)flags;
+	if (freed_total != NULL)
+		*freed_total = 0u;
 
 	if (!walker_present)
 		return FW_VK_ERROR_FEATURE_NOT_PRESENT;
@@ -755,36 +884,28 @@ fw_mmu_unmap(
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 	if (session_id == GHCI_SESSION_ALL) {
-		if (mmu_global_root != 0ull) {
-			uint32_t entry_sz = mmu_64bit ? 8u : 4u;
-			uint64_t cv = gpu_va, ev = gpu_va + size_bytes;
-			while (cv < ev) {
-				uint64_t cur_tbl = mmu_global_root;
-				uint32_t lvl, idx;
-				uint64_t entry;
-				for (lvl = 0u; lvl < mmu_levels - 1u; lvl++) {
-					idx = mmu_level_index(cv, lvl);
-					entry = mmu_read_entry(cur_tbl + idx * entry_sz);
-					if ((entry & 1ull) == 0ull) {
-						cur_tbl = 0ull;
-						break;
-					}
-					cur_tbl = entry & ~0xFFFull;
-				}
-				if (cur_tbl != 0ull) {
-					idx = mmu_level_index(cv, mmu_levels - 1u);
-					mmu_write_entry(cur_tbl + idx * entry_sz, 0ull);
-				}
-				cv += 4096ull;
-			}
+		cnt += mmu_count_freed_tbl(mmu_global_root, 0, gpu_va, size_bytes);
+		for (i = 0u; i < MMU_HW_SLOTS; i++) {
+			if (mmu_slots[i].active)
+				cnt += mmu_count_freed_tbl(mmu_slots[i].root_pt, 1, gpu_va, size_bytes);
 		}
+		if (freed_total != NULL)
+			*freed_total = cnt;
+		if (cnt > max_freed)
+			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+		cnt = 0u;
+		(void)fw_wait_units();
+		mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_global_root, 0, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
 			if (!mmu_slots[i].active)
 				continue;
-			error = mmu_unmap_slot(i, gpu_va, size_bytes);
-			if (error != FW_VK_SUCCESS)
-				return error;
+			mmu_unmap_tbl_do(mmu_slots[i].session_id, mmu_slots[i].root_pt, 1, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
+			while (hw_read(HW_MMU_INFLIGHT) > 0) {}
+			hw_write(HW_MMU_FLUSH, ((i & 0xFu) << 4) | 1u);
 		}
+		if (freed_total != NULL)
+			*freed_total = cnt;
 		return FW_VK_SUCCESS;
 	}
 
@@ -792,7 +913,31 @@ fw_mmu_unmap(
 	if (s < 0 || mmu_slots[s].faulted)
 		return GHCI_VM_UNMAP_INVALID_SESSION;
 
-	return mmu_unmap_slot((uint32_t)s, gpu_va, size_bytes);
+	cnt = mmu_count_freed_tbl(mmu_slots[s].root_pt, 1, gpu_va, size_bytes);
+	if (freed_total != NULL)
+		*freed_total = cnt;
+	if (cnt > max_freed)
+		return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+	cnt = 0u;
+	(void)fw_wait_units();
+	mmu_unmap_tbl_do(session_id, mmu_slots[s].root_pt, 1, gpu_va, size_bytes, freed_pas, max_freed, &cnt);
+	while (hw_read(HW_MMU_INFLIGHT) > 0) {}
+	hw_write(HW_MMU_FLUSH, (((uint32_t)s & 0xFu) << 4) | 1u);
+	if (freed_total != NULL)
+		*freed_total = cnt;
+	(void)error;
+	return FW_VK_SUCCESS;
+}
+
+int
+fw_mmu_unmap(
+	uint32_t session_id,
+	uint32_t flags,
+	uint64_t gpu_va,
+	uint64_t size_bytes)
+{
+	return fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, NULL, 0xFFFFFFFFu, NULL);
 }
 
 static void

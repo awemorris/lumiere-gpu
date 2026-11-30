@@ -76,6 +76,7 @@ module atg_cp_mmu #(
 	input wire [NUM_CLIENTS-1:0] brg_fault_valid,
 	input wire [NUM_CLIENTS*4-1:0] brg_fault_session,
 	input wire [NUM_CLIENTS*VA_BITS-1:0] brg_fault_addr,
+	input wire [NUM_CLIENTS-1:0] brg_fault_write,
 
 	/* Registered fault event to atg_cp_ctl */
 	output reg ctl_fault_valid,
@@ -204,6 +205,7 @@ module atg_cp_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_va [0:N_VA_S0_SL-1];
 	reg [NUM_CLIENTS*4-1:0]       r_s0_brg_fs;
 	reg [NUM_CLIENTS*VA_BITS-1:0] r_s0_brg_fa;
+	reg [NUM_CLIENTS-1:0]         r_s0_brg_fw;
 
 	integer s0v;
 	always @(posedge clk or negedge rst_n) begin
@@ -224,6 +226,7 @@ module atg_cp_mmu #(
 				r_s0_brg_fv_va[s0v] <= {NUM_CLIENTS{1'b0}};
 			r_s0_brg_fs      <= {(NUM_CLIENTS*4){1'b0}};
 			r_s0_brg_fa      <= {(NUM_CLIENTS*VA_BITS){1'b0}};
+			r_s0_brg_fw      <= {NUM_CLIENTS{1'b0}};
 		end else begin
 			r_s0_mmu_fv_ctl  <= mmu_fault_valid;
 			r_s0_mmu_fv_fk   <= mmu_fault_valid;
@@ -241,6 +244,7 @@ module atg_cp_mmu #(
 				r_s0_brg_fv_va[s0v] <= brg_fault_valid;
 			r_s0_brg_fs      <= brg_fault_session;
 			r_s0_brg_fa      <= brg_fault_addr;
+			r_s0_brg_fw      <= brg_fault_write;
 		end
 	end
 
@@ -248,14 +252,17 @@ module atg_cp_mmu #(
 	wire brg_any = |r_s0_brg_fv_ctl;
 	reg [FC_W-1:0] brg_cid;
 	reg [3:0]      brg_sess;
+	reg            brg_wr;
 	integer bc;
 	always @(*) begin
 		brg_cid  = {FC_W{1'b0}};
 		brg_sess = 4'd0;
+		brg_wr   = 1'b0;
 		for (bc = NUM_CLIENTS - 1; bc >= 0; bc = bc - 1) begin
 			if (r_s0_brg_fv_meta[bc]) begin
 				brg_cid  = bc[FC_W-1:0];
 				brg_sess = r_s0_brg_fs[bc*4 +: 4];
+				brg_wr   = r_s0_brg_fw[bc];
 			end
 		end
 	end
@@ -337,7 +344,7 @@ module atg_cp_mmu #(
 			r_s1_f_cl4       <= f_cl4;
 			r_s1_f_mc_client <= f_mc_client;
 			r_s1_f_va        <= brg_addr;
-			r_s1_f_write     <= r_s0_mmu_fv_ctl ? r_s0_mmu_fw : 1'b0;
+			r_s1_f_write     <= r_s0_mmu_fv_ctl ? r_s0_mmu_fw : brg_wr;
 		end
 	end
 

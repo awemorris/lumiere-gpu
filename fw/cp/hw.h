@@ -42,6 +42,7 @@
 #define HW_CLI_FAULT_ADDR 0x17u	/* R: faulting address [31:0] */
 #define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
 #define HW_FAULT_SYNDROME 0x19u	/* W: [11:0] syndrome for next UOP_LAST fault */
+#define HW_TS_HI 0x19u	/* R: monotonic timestamp [63:32] */
 #define HW_CLI_FAULT_SESS 0x1Du	/* R: [31:16] sess, [0] valid */
 #define HW_FAULT_ADDR_OVR_LO 0x1Eu	/* W: fault addr override [31:0] */
 #define HW_FAULT_ADDR_OVR_HI 0x1Fu	/* W: fault addr override [63:32] */
@@ -52,6 +53,7 @@
 #define HW_MBOX0 0x21u	/* RW: CPFW_MBOX0..3 at 0x21-0x24 */
 #define HW_FW_VERSION 0x25u	/* RW: CPFW_VERSION */
 #define HW_SU_CAPS 0x26u	/* R: [23:16] NREGS, [15:0] RESIDENT_WARPS */
+#define HW_TS_LO 0x27u	/* R: monotonic timestamp [31:0] */
 #define HW_PROT_SLOT 0x28u	/* W: [7:0] hw_tag, [13:8] slot (0: unmapped), [31:16] logical session_id */
 #define HW_PROT_INV_G 0x29u	/* W: the first granule of an invalidation */
 #define HW_PROT_GIDX 0x2Au	/* W: the CAM entry GCTL writes */

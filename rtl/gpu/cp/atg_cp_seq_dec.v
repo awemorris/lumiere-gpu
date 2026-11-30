@@ -270,8 +270,8 @@ module atg_cp_seq_dec #(
 	wire g_short_w = (!ghci_hi_nz && ((g_hi1 && g1_short_w) || (g_hi2_lo && g2_short_lo) ||
 	                 (g_hi2_hi && g2_short_hi) || (g_hi3 && g3_short_w) ||
 	                 (g_hi4 && g4_short_w))) || (g_hi5 && g_lo_0_7 && !hdr_fw && !g_abs_h5 && g5_short_w) ||
-	                 (g_hi3 && (glo == 4'hC) && (ghci_hi_nz || (gl != 4'd4))) ||
-	                 (g_hi2 && (glo == 4'h3) && (ghci_hi_nz || (gl != 4'd3)));
+	                 (g_hi3 && (glo == 4'hC) && (ghci_hi_nz || (gl != 4'd5))) ||
+	                 (g_hi2 && (glo == 4'h3) && (ghci_hi_nz || (gl != 4'd4)));
 
 	/* Parallel flat legacy/vendor decode via direct hdr[31:24] bit checks (<= 8 cmos3). */
 	wire [5:0] sop = hdr[29:24];

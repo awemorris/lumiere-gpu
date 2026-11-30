@@ -127,6 +127,7 @@ module am_mmu_bridge_tb;
 				.perm_fault_valid(perm_fv[gc]),
 				.perm_fault_session(perm_fs[gc*4 +: 4]),
 				.perm_fault_addr(perm_fa[gc*VA_BITS +: VA_BITS]),
+				.perm_fault_write(perm_fw[gc]),
 				.inflight_cnt(brg_inflight[gc*8 +: 8])
 			);
 		end
@@ -144,6 +145,7 @@ module am_mmu_bridge_tb;
 	wire [2:0] mmu_f_client;
 	wire [VA_BITS-1:0] mmu_f_addr;
 	wire [15:0] mmu_inflight_unused;
+	wire [NUM_CLIENTS-1:0] perm_fw;
 	wire ctl_fv;
 	wire [3:0] ctl_fk, ctl_fs;
 	wire [7:0] ctl_fc;
@@ -163,7 +165,7 @@ module am_mmu_bridge_tb;
 		.mmu_fault_valid(mmu_f_valid), .mmu_fault_kind(mmu_f_kind),
 		.mmu_fault_session(mmu_f_sess), .mmu_fault_client(mmu_f_client), .mmu_fault_addr(mmu_f_addr),
 		.mmu_fault_write(1'b0),
-		.brg_fault_valid(perm_fv), .brg_fault_session(perm_fs), .brg_fault_addr(perm_fa),
+		.brg_fault_valid(perm_fv), .brg_fault_session(perm_fs), .brg_fault_addr(perm_fa), .brg_fault_write(perm_fw),
 		.ctl_fault_valid(ctl_fv), .ctl_fault_kind(ctl_fk), .ctl_fault_session(ctl_fs),
 		.ctl_fault_sess_id(),
 		.ctl_fault_mc_client(ctl_fc), .ctl_fault_addr(ctl_fa),
@@ -352,7 +354,7 @@ module am_mmu_bridge_tb;
 
 		/* Clear sticky status via W1C */
 		sb_wr(6'h3C, 32'd1);
-		sb_rd_check(6'h3C, {19'd0, 4'd0, 4'd1, 4'd10, 1'b0}, "status_cleared");
+		sb_rd_check(6'h3C, {18'd0, 1'b1, 4'd0, 4'd1, 4'd10, 1'b0}, "status_cleared");
 
 		/* 3. Unmapped VA on Client 1 -> Walker fault (kind 9, client MC ID 4), suppressed from MC */
 		saw_perm_ctl = 0;

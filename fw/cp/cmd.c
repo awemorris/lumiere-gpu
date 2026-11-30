@@ -220,7 +220,8 @@ fw_command_decode(
 
 	/* An unknown number: its end cannot be found. */
 	if (index == count) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		command->status = (command->in_frame && (command->number & 0x100u) != 0u) ?
+			FW_VK_ERROR_UNKNOWN : FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		command->stop = 1;
 		return;
 	}

@@ -265,11 +265,11 @@ module atg_su_exp #(
 			reg ex_vert_ok;
 			reg ex_frag_ok;
 			ex_vert_ok = (x_info[17:16] == 2'd0) &&
-				((imm_in < 32'd4) || (imm_in >= 32'h10 && imm_in < 32'h50) ||
+				((imm_in <= 32'd6) || (imm_in >= 32'h10 && imm_in < 32'h50) ||
 				 ((HAS_MESH != 0) && (imm_in == 32'h200)));
 			ex_frag_ok = (x_info[17:16] == 2'd1) &&
-				(((imm_in[31:7] == 25'd2) && (imm_in[3:2] == 2'd0) && ((MRT_COUNT >= 8) || (tk_in <= RT_MAX))) ||
-				 ((DUAL_SOURCE != 0) && (imm_in[31:4] == 28'h010) && (imm_in[3:2] == 2'b10)) ||
+				(((imm_in[31:7] == 25'd2) && (imm_in[3:2] == 2'd0)) ||
+				 ((imm_in[31:4] == 28'h010) && (imm_in[3:2] == 2'b10)) ||
 				 (imm_in == 32'h104) || (imm_in == 32'h105));
 			exp_fault <= ex_exp_in && !ex_vert_ok && !ex_frag_ok;
 			exp_fault_warp <= x_warp;

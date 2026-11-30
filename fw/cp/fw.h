@@ -630,6 +630,7 @@ int fw_mmu_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t ph
 int fw_mmu_translate_read(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_translate_write(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);
+int fw_mmu_unmap_ex(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes, uint64_t *freed_pas, uint32_t max_freed, uint32_t *freed_total);
 void fw_mmu_session_open(uint32_t session_id);
 int fw_mmu_session_open_pt(uint32_t session_id, uint64_t init_pt_pa);
 void fw_mmu_enable_root(uint64_t init_pt_pa);

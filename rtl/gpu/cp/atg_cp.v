@@ -1156,11 +1156,13 @@ module atg_cp #(
 			6'h16: sb_rdata <= cli_fault_info;
 			6'h17: sb_rdata <= cli_fault_addr[31:0];
 			6'h18: sb_rdata <= cli_fault_addr[63:32];
+			6'h19: sb_rdata <= s_ts_hi;
 			6'h1A: sb_rdata <= LOCAL_BASE;
 			6'h1B: sb_rdata <= LOCAL_BYTES;
 			6'h1C: sb_rdata <= HOST_LIMIT;
 			6'h1D: sb_rdata <= cli_fault_sess;
 			6'h26: sb_rdata <= {8'd0, NREGS, RESIDENT_WARPS};
+			6'h27: sb_rdata <= s_ts_lo;
 			6'h34: sb_rdata <= {23'd0, caps_index};
 			6'h35: sb_rdata <= caps_data;
 			6'h36: sb_rdata <= s_boot_caps;
@@ -2206,6 +2208,7 @@ module atg_cp #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.CLASS_V(HAS_CPU != 0),
 		.GHCI_ONLY(1),
+		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
 `ifdef SYNTH_ASIC
 		.HAS_HCR_REP(1)
 `else

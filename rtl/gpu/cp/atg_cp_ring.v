@@ -24,7 +24,8 @@ module atg_cp_ring #(
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter CLASS_V = 1,	/* 1: class V packets go to the CPU; 0: fault kind 2 */
 	parameter HAS_HCR_REP = 0,
-	parameter GHCI_ONLY = 0
+	parameter GHCI_ONLY = 0,
+	parameter HAS_SECONDARY_RING = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -2158,6 +2159,7 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
 		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
 		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
 		((hdr_data[7:0] >= 8'h40) && (hdr_data[7:0] <= 8'h46))
@@ -2181,6 +2183,7 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
 		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
 		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
 		((hdr_data[7:0] >= 8'h40) && (hdr_data[7:0] <= 8'h46))
@@ -2207,6 +2210,7 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
 		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
 		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
 		((hdr_data[7:0] >= 8'h40) && (hdr_data[7:0] <= 8'h46))
@@ -2229,6 +2233,7 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
 		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
 		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
 		((hdr_data[7:0] >= 8'h40) && (hdr_data[7:0] <= 8'h46))
