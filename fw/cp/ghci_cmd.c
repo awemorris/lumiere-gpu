@@ -63,7 +63,13 @@ fw_cmd_bind_pipeline_pso(
 	fw_emit_set(GHCI_S_LINE_WIDTH, (pso.raster_state >> 6) & 0xFFu);
 
 	/* Dispatch depth & stencil state */
-	fw_emit_set(GHCI_S_DEPTH, (pso.depth_stencil_state & 3u) | (((pso.depth_stencil_state >> 2) & 7u) << 2));
+	{
+		uint32_t ds = pso.depth_stencil_state;
+		fw_emit_set(GHCI_S_DEPTH, (ds & 3u) | (((ds >> 2) & 7u) << 2) | (((ds >> 5) & 1u) << 5));
+		fw_emit_set(GHCI_S_STENCIL_OPS,
+			((ds >> 6) & 7u) | (((ds >> 9) & 7u) << 3) | (((ds >> 12) & 7u) << 6) |
+			(((ds >> 18) & 7u) << 16) | (((ds >> 21) & 7u) << 19) | (((ds >> 24) & 7u) << 22));
+	}
 	fw_emit_set(GHCI_S_DEPTH_CLAMP, (pso.flags >> 4) & 1u);
 
 	/* Dispatch blend state (pack 5-bit PSO blend factors into 4-bit GHCI_S_BLEND fields) */
@@ -104,8 +110,25 @@ fw_cmd_bind_pipeline_pso(
 	}
 
 	/* Compute stage configuration */
-	fw_emit_set(GHCI_S_WG_SIZE, pso.compute_local_size);
+	{
+		uint32_t lx = pso.compute_local_size & 0x3FFu;
+		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
+		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
+		fw_emit_set(GHCI_S_WG_SIZE, lx * ly * lz);
+	}
 	fw_emit_set(GHCI_S_LDS_BYTES, pso.compute_lds_and_flags & 0xFFFFu);
+
+	if ((pso.flags & GHCI_PSO_FLAG_HAS_EXT_STAGES) != 0u) {
+		GhciPipelineStateExt pso_ext;
+		if (fw_copy_in((uint32_t)pso_gpu_va, &pso_ext, sizeof(GhciPipelineStateExt)) != 0) {
+			command->status = FW_VK_ERROR_DEVICE_LOST;
+			(void)fw_emit_end();
+			return;
+		}
+		(void)pso_ext.tcs_code_va;
+		(void)pso_ext.tes_code_va;
+		(void)pso_ext.gs_code_va;
+	}
 
 	(void)fw_emit_end();
 }

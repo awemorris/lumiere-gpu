@@ -2142,14 +2142,24 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_igh0 (.I0(is_ghci), .O(is_ghci_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_igh1 (.I0(is_ghci), .O(is_ghci_b[1]));
 	assign is_ghci_b[2] = is_ghci;
-	wire [1:0] h_class = is_ghci_b[0] ? 2'd0 : hdr_data[31:30];
+	wire is_ghci_fw = (CLASS_V != 0) && (
+		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h24) ||
+		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h27) ||
+		(hdr_data[7:0] == 8'h28)
+	);
+	wire [1:0] h_class = is_ghci_b[0] ? (is_ghci_fw ? 2'd2 : 2'd0) : hdr_data[31:30];
 	wire [15:0] h_n = is_ghci_b[1] ? {8'd0, ghci_n} : (h_class[1] ? hdr_data[15:0] : {8'd0, hdr_data[7:0]});
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [2:0] is_ghci_b;
 	assign is_ghci_b[0] = is_ghci;
 	assign is_ghci_b[1] = is_ghci;
 	assign is_ghci_b[2] = is_ghci;
-	wire [1:0] h_class = is_ghci_b[0] ? 2'd0 : hdr_data[31:30];
+	wire is_ghci_fw = (CLASS_V != 0) && (
+		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h24) ||
+		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h27) ||
+		(hdr_data[7:0] == 8'h28)
+	);
+	wire [1:0] h_class = is_ghci_b[0] ? (is_ghci_fw ? 2'd2 : 2'd0) : hdr_data[31:30];
 	wire [15:0] h_n = is_ghci_b[1] ? {8'd0, ghci_n} : (h_class[1] ? hdr_data[15:0] : {8'd0, hdr_data[7:0]});
 `elsif SYNTH_ASIC
 	reg [15:0] hdr_data_cmp_r;
@@ -2159,13 +2169,23 @@ module atg_cp_ring #(
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_57 = (hdc_op7[7:3] == 5'b01010);
 	wire is_ghci_cmp = ((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00)));
-	wire [1:0] h_class = is_ghci_cmp ? 2'd0 : hdr_data[31:30];
+	wire is_ghci_fw = (CLASS_V != 0) && (
+		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h24) ||
+		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h27) ||
+		(hdr_data[7:0] == 8'h28)
+	);
+	wire [1:0] h_class = is_ghci_cmp ? (is_ghci_fw ? 2'd2 : 2'd0) : hdr_data[31:30];
 	wire [15:0] h_n = {
 		is_ghci_cmp ? 8'd0   : (hdr_data[31] ? hdr_data[15:8] : 8'd0),
 		is_ghci     ? ghci_n : hdr_data[7:0]
 	};
 `else
-	wire [1:0] h_class = is_ghci ? 2'd0 : hdr_data[31:30];
+	wire is_ghci_fw = (CLASS_V != 0) && (
+		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h24) ||
+		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h27) ||
+		(hdr_data[7:0] == 8'h28)
+	);
+	wire [1:0] h_class = is_ghci ? (is_ghci_fw ? 2'd2 : 2'd0) : hdr_data[31:30];
 	wire [15:0] h_n = is_ghci ? {8'd0, ghci_n} : (h_class[1] ? hdr_data[15:0] : {8'd0, hdr_data[7:0]});
 `endif
 

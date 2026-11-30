@@ -1383,7 +1383,7 @@ module atg_cp #(
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
 	wire [15:0] s_seq_bound_sess_16;
-	assign active_session = s_seq_bound_sess_16[3:0];
+	assign active_session = (|s_seq_bound_sess_16) ? ((|s_seq_bound_sess_16[3:0]) ? s_seq_bound_sess_16[3:0] : 4'd15) : 4'd0;
 	assign active_sess_id = s_seq_bound_sess_16;
 
 	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted;
