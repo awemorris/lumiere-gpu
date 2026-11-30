@@ -62,6 +62,15 @@ static const struct cmd_entry cmd_table[] = {
 	{ GHCI_GPU_OP_INIT, fw_cmd_init },
 	{ GHCI_GPU_OP_DIAG_ECHO, fw_cmd_diag_echo },
 	{ GHCI_GPU_OP_DIAG_WRITE, fw_cmd_diag_write },
+	/* GHCI 1.0 Structured Commands (must precede legacy VK opcodes on shared numbers) */
+	{ GHCI_CMD_BIND_PIPELINE, fw_cmd_bind_pipeline_pso },
+	{ GHCI_CMD_SET_VIEWPORT, fw_cmd_set_viewport_packet },
+	{ GHCI_CMD_SET_SCISSOR, fw_cmd_set_scissor_packet },
+	{ GHCI_CMD_DRAW, fw_cmd_draw_packet },
+	{ GHCI_CMD_DRAW_INDEXED, fw_cmd_draw_indexed_packet },
+	{ GHCI_CMD_DISPATCH, fw_cmd_dispatch_packet },
+	{ GHCI_CMD_BARRIER, fw_cmd_barrier_packet },
+	{ GHCI_CMD_EXECUTE_COMMANDS, fw_cmd_execute_commands_packet },
 	{ GHCI_GPU_OP_DIAG_SUM, fw_cmd_diag_sum },
 	{ GHCI_VK_DESTROY_DEVICE, cmd_destroy_device },
 	{ GHCI_VK_QUEUE_SUBMIT, fw_cmd_queue_submit },
@@ -153,15 +162,6 @@ static const struct cmd_entry cmd_table[] = {
 	{ GHCI_VK_CMD_BLIT_IMAGE, fw_cmd_blit_image },
 	{ GHCI_VK_CMD_UPDATE_BUFFER, fw_cmd_update_buffer },
 	{ GHCI_VK_CMD_FILL_BUFFER, fw_cmd_fill_buffer },
-	/* GHCI 2.0 Structured Commands */
-	{ GHCI_CMD_BIND_PIPELINE, fw_cmd_bind_pipeline_pso },
-	{ GHCI_CMD_SET_VIEWPORT, fw_cmd_set_viewport_packet },
-	{ GHCI_CMD_SET_SCISSOR, fw_cmd_set_scissor_packet },
-	{ GHCI_CMD_DRAW, fw_cmd_draw_packet },
-	{ GHCI_CMD_DRAW_INDEXED, fw_cmd_draw_indexed_packet },
-	{ GHCI_CMD_DISPATCH, fw_cmd_dispatch_packet },
-	{ GHCI_CMD_BARRIER, fw_cmd_barrier_packet },
-	{ GHCI_CMD_EXECUTE_COMMANDS, fw_cmd_execute_commands_packet },
 };
 
 /*

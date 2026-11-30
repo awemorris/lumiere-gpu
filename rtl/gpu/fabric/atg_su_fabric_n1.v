@@ -203,6 +203,7 @@ module atg_su_fabric_n1 #(
 	wire t_rsp_valid, t_rsp_ready;
 	wire [RFW-1:0] t_rsp_data;
 	wire t_busy, t_scrub_busy, t_fault;
+	wire [7:0] t_fault_kind;
 	wire [31:0] t_fault_addr;
 	wire [3:0] t_fault_stage;
 	wire r_rsp_idle_unused;
@@ -283,6 +284,7 @@ module atg_su_fabric_n1 #(
 		.busy(t_busy), .scrub_busy(t_scrub_busy), .fault(t_fault),
 		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fsm(fsm0)
 	);
+	assign fault_kind = t_fault_kind;
 endmodule
 
 `default_nettype wire

@@ -2115,6 +2115,7 @@ module atg_cp_ring #(
 	wire hd_20_37 = (hd_op7[7:5] == 3'b001) && (!(hd_op7[4] & hd_op7[3]) || (hd_op7 == 8'h3C));
 	wire hd_40_46 = (hd_op7[7:3] == 5'b01000) && !(&hd_op7[2:0]);
 	wire hd_50_57 = (hd_op7[7:3] == 5'b01010);
+	wire hd_nop_or_unk = ((hd_op7 == 8'h00) || (hd_op7 >= 8'h19)) && (hdr_data[23:16] != 8'hA5) && (hdr_data[29:24] == 6'd0);
 `ifdef SYNTH_KINTEX7
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
@@ -2122,7 +2123,7 @@ module atg_cp_ring #(
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
-	wire is_ghci = (hd_t_low || hd_t_high) && (hd_nz_lo || hd_nz_hi);
+	wire is_ghci = ((hd_t_low || hd_t_high) && (hd_nz_lo || hd_nz_hi)) || (hd_nop_or_unk && (hd_nz_lo || hd_nz_hi || (hd_op7 != 8'h00)));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire hd_pa_00 = (hd_op7[7:6] == 2'b00);
 	wire hd_pb_010 = (hd_op7[7:5] == 3'b010);
@@ -2130,11 +2131,11 @@ module atg_cp_ring #(
 	wire hd_t_high = hd_pb_010 && ((!hd_op7[4] && !hd_op7[3] && !(&hd_op7[2:0])) || (hd_op7[4] && !hd_op7[3]));
 	wire hd_nz_lo = |hdr_data[11:8];
 	wire hd_nz_hi = |hdr_data[15:12];
-	wire is_ghci = (hd_t_low || hd_t_high) && (hd_nz_lo || hd_nz_hi);
+	wire is_ghci = ((hd_t_low || hd_t_high) && (hd_nz_lo || hd_nz_hi)) || (hd_nop_or_unk && (hd_nz_lo || hd_nz_hi || (hd_op7 != 8'h00)));
 `else
-	wire is_ghci = (hd_10_18 || hd_20_37 || hd_40_46 || hd_50_57) && (|hdr_data[15:8]);
+	wire is_ghci = ((hd_10_18 || hd_20_37 || hd_40_46 || hd_50_57) && (|hdr_data[15:8])) || (hd_nop_or_unk && ((|hdr_data[15:8]) || (hd_op7 != 8'h00)));
 `endif
-	wire [7:0] ghci_n = fn_dec8(hdr_data[15:8]);
+	wire [7:0] ghci_n = (hdr_data[15:8] == 8'd0) ? 8'd0 : fn_dec8(hdr_data[15:8]);
 	wire ghci_n_bo = 1'b0;
 `ifdef SYNTH_KINTEX7
 	wire [2:0] is_ghci_b;
@@ -2154,10 +2155,10 @@ module atg_cp_ring #(
 	reg [15:0] hdr_data_cmp_r;
 	wire [7:0] hdc_op7 = hdr_data_cmp_r[7:0];
 	wire hdc_10_18 = (hdc_op7[7:4] == 4'h1) && (!hdc_op7[3] || !(hdc_op7[2] | hdc_op7[1] | hdc_op7[0]));
-	wire hdc_20_37 = (hdc_op7[7:5] == 3'b001) && !(hdc_op7[4] & hdc_op7[3]);
+	wire hdc_20_37 = ((hdc_op7[7:5] == 3'b001) && !(hdc_op7[4] & hdc_op7[3])) || (hdc_op7 == 8'h3C);
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_57 = (hdc_op7[7:3] == 5'b01010);
-	wire is_ghci_cmp = (hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8]);
+	wire is_ghci_cmp = ((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00)));
 	wire [1:0] h_class = is_ghci_cmp ? 2'd0 : hdr_data[31:30];
 	wire [15:0] h_n = {
 		is_ghci_cmp ? 8'd0   : (hdr_data[31] ? hdr_data[15:8] : 8'd0),
@@ -4005,6 +4006,8 @@ module atg_cp_ring #(
 				dma_copy_d_r <= wdata_b[31:24] != 8'd0 ? {8'd0, wdata_b[31:24]} : 16'd64;
 			end
 
+			if (hcr_we_cfg && open && widx_b == I_SIZE0 && wmask_c[0])
+				size0_bad_r <= !dec_sz_nz_r;
 			if (we_sz0_ce[0]) size0_enc_r[15:0] <= size0_enc_next[15:0];
 			if (we_sz0_ce[1]) size0_enc_r[31:16] <= size0_enc_next[31:16];
 			if (we_sz0_ce[2]) begin
@@ -4068,6 +4071,8 @@ module atg_cp_ring #(
 				dma_copy_d_r <= wdata_b[31:24] != 8'd0 ? {8'd0, wdata_b[31:24]} : 16'd64;
 			end
 
+			if (hcr_we_cfg && open && widx_b == I_SIZE0 && wmask_c[0])
+				size0_bad_r <= !dec_sz_nz_r;
 			if (we_sz0_ce[0]) size0_enc_r[15:0] <= size0_enc_next[15:0];
 			if (we_sz0_ce[1]) size0_enc_r[31:16] <= size0_enc_next[31:16];
 			if (we_sz0_ce[2]) begin
@@ -4110,6 +4115,8 @@ module atg_cp_ring #(
 			if (hcr_we_cfg_open_r[3]) begin
 				if (widx_a == I_BASE0_HI)
 					base[0][63:48] <= (base[0][63:48] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
+				if (widx_b == I_SIZE0 && wmask_c[0])
+					size0_bad_r <= !dec_sz_nz_r;
 				if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
 					size[0]      <= dec_sz_r;
 					size_m_lo[0] <= dec_sz_r;
@@ -4127,7 +4134,9 @@ module atg_cp_ring #(
 						base[0][63:32] <= (base[0][63:32] & ~wmask_a) | (wdata_a & wmask_a);
 					if (widx_b == I_SIZE0 && wmask_c[0])
 						size0_bad_r <= !dec_sz_nz_r;
-					if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
+					if (widx_b == I_SIZE0 && wmask_c[0])
+					size0_bad_r <= !dec_sz_nz_r;
+				if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
 						size[0]      <= dec_sz_r;
 						size_m_lo[0] <= dec_sz_r;
 						size_m_hi[0] <= dec_sz_r;

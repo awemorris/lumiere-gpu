@@ -215,6 +215,7 @@ module atg_su_fabric_n2 #(
 	wire [3:0] b_fstage0, b_fstage1;
 
 	wire [1:0] s_busy, s_scrub_busy, s_fault;
+	wire [7:0] s_fkind0, s_fkind1;
 	wire [31:0] s_faddr0, s_faddr1;
 	wire [3:0] s_fstage0, s_fstage1, fsm1_unused;
 
@@ -235,9 +236,9 @@ module atg_su_fabric_n2 #(
 	wire [1:0] c_pt_exp_v, c_pt_exp_r;
 	wire [2*PT_W-1:0] c_pt_exp_d;
 
-	wire [1:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
+	wire [1:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_cs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [15:0] c_tx_op;
-	wire [11:0] c_tx_slot, c_tx_samp; wire [7:0] c_tx_mask;
+	wire [31:0] c_tx_slot, c_tx_samp; wire [7:0] c_tx_mask;
 	wire [1279:0] c_tx_coord;
 	wire [23:0] c_tx_off;
 	wire [31:0] c_tx_tag, c_tr_tag;
@@ -294,7 +295,7 @@ module atg_su_fabric_n2 #(
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0), .pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(c_pt_exp_v[0]), .pt_exp_ready(c_pt_exp_r[0]), .pt_exp_packed(c_pt_exp_d[0*PT_W +: PT_W]),
 		.tx_valid(c_tx_v[0]), .tx_ready(c_tx_r[0]), .tx_op(c_tx_op[0*8 +: 8]),
-		.tx_slot(c_tx_slot[0*16 +: 16]), .tx_samp_slot(c_tx_samp[0*6 +: 6]), .tx_vs(c_tx_vs[0]), .tx_cs(c_tx_cs[0]),
+		.tx_slot(c_tx_slot[0*16 +: 16]), .tx_samp_slot(c_tx_samp[0*16 +: 16]), .tx_vs(c_tx_vs[0]), .tx_cs(c_tx_cs[0]),
 		.tx_mask(c_tx_mask[0*4 +: 4]), .tx_coord(c_tx_coord[0*640 +: 640]), .tx_off(c_tx_off[0*12 +: 12]),
 		.tx_tag(c_tx_tag[0*16 +: 16]), .tx_last(c_tx_l[0]),
 		.tr_valid(c_tr_v[0]), .tr_ready(c_tr_r[0]), .tr_tag(c_tr_tag[0*16 +: 16]),
@@ -317,7 +318,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(s_busy[0]), .scrub_busy(s_scrub_busy[0]), .fault(s_fault[0]),
-		.fault_kind(s_faddr0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fsm(fsm0)
+		.fault_kind(s_fkind0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fsm(fsm0)
 	);
 
 	/* SU 1 (East) */
@@ -347,7 +348,7 @@ module atg_su_fabric_n2 #(
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0), .pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(c_pt_exp_v[1]), .pt_exp_ready(c_pt_exp_r[1]), .pt_exp_packed(c_pt_exp_d[1*PT_W +: PT_W]),
 		.tx_valid(c_tx_v[1]), .tx_ready(c_tx_r[1]), .tx_op(c_tx_op[1*8 +: 8]),
-		.tx_slot(c_tx_slot[1*16 +: 16]), .tx_samp_slot(c_tx_samp[1*6 +: 6]), .tx_vs(c_tx_vs[1]), .tx_cs(c_tx_cs[1]),
+		.tx_slot(c_tx_slot[1*16 +: 16]), .tx_samp_slot(c_tx_samp[1*16 +: 16]), .tx_vs(c_tx_vs[1]), .tx_cs(c_tx_cs[1]),
 		.tx_mask(c_tx_mask[1*4 +: 4]), .tx_coord(c_tx_coord[1*640 +: 640]), .tx_off(c_tx_off[1*12 +: 12]),
 		.tx_tag(c_tx_tag[1*16 +: 16]), .tx_last(c_tx_l[1]),
 		.tr_valid(c_tr_v[1]), .tr_ready(c_tr_r[1]), .tr_tag(c_tr_tag[1*16 +: 16]),
@@ -369,7 +370,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(s_busy[1]), .scrub_busy(s_scrub_busy[1]), .fault(s_fault[1]),
-		.fault_kind(s_faddr1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fsm(fsm1_unused)
+		.fault_kind(s_fkind1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fsm(fsm1_unused)
 	);
 
 	/* Horizontal repeaters rep_h(1) on West (su0) and East (su1) links */
@@ -562,6 +563,7 @@ module atg_su_fabric_n2 #(
 	assign busy = (|b_busy) || (|kick_flight_sr);
 	assign scrub_busy = |b_scrub_busy;
 	assign fault = |b_fault;
+	assign fault_kind = b_fault[0] ? b_fkind0 : (b_fault[1] ? b_fkind1 : 8'h01);
 	assign fault_addr = b_fault[0] ? b_faddr0 : (b_fault[1] ? b_faddr1 : 32'd0);
 	assign fault_stage = b_fault[0] ? b_fstage0 : (b_fault[1] ? b_fstage1 : 4'd0);
 

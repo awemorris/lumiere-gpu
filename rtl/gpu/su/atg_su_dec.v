@@ -589,7 +589,7 @@ module atg_su_dec #(
 		wire [2:0]  p1_fmt = p1_tab_lo[3:1];
 		wire [11:0] p1_lo_i = p1_w0[31:20];
 		wire [11:0] p1_lo_s = {p1_w0[31:25], p1_w0[11:7]};
-		wire [11:0] p1_lo_b = {p1_w0[7], p1_w0[30:25], p1_w0[11:8]};
+		wire [11:0] p1_lo_b = {p1_w0[31], p1_w0[7], p1_w0[30:25], p1_w0[11:8]};
 		wire [5:0]  p1_imm_lo12_0 = (p1_fmt_fast_lo == FM_S) ? p1_lo_s[5:0]  : (p1_fmt_fast_lo == FM_B) ? p1_lo_b[5:0]  : p1_lo_i[5:0];
 		wire [5:0]  p1_imm_lo12_1 = (p1_fmt_fast_hi == FM_S) ? p1_lo_s[11:6] : (p1_fmt_fast_hi == FM_B) ? p1_lo_b[11:6] : p1_lo_i[11:6];
 		wire [11:0] p1_imm_lo12 = {p1_imm_lo12_1, p1_imm_lo12_0};
@@ -624,7 +624,7 @@ module atg_su_dec #(
 		wire [7:0] p2_lsu_op = p2_tab_ill[15:8];
 		wire p2_is_a64 = p2_is_lsu && ((p2_lsu_op == ATG_LSU_ATOM64) ||
 			((p2_lsu_op == ATG_LSU_LW || p2_lsu_op == ATG_LSU_LD64 || p2_lsu_op == ATG_LSU_SW || p2_lsu_op == ATG_LSU_SD64) && (p2_w1[21:17] == 5'd2)));
-		wire p2_lsu_bad = (p2_is_a64 && (ADDR_W <= 32)) ||
+		wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w0[19])) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
@@ -1041,7 +1041,7 @@ module atg_su_dec #(
 			((op == ATG_LSU_LW || is_ld64 || op == ATG_LSU_SW || is_sd64) && (sub == 5'd2)));
 		wire d_dst_bad_pair  = ({25'd0, d_rd}  >= NREGS - 1) || (d_rd  >= 7'd62);
 		wire d_src2_bad_pair = d_rs2[6] || ({25'd0, d_rs2} >= NREGS - 1) || (d_rs2 >= 7'd62);
-		wire lsu_bad = (is_a64 && (ADDR_W <= 32)) || (is_sd64 && d_src2_bad_pair);
+		wire lsu_bad = (is_a64 && ((ADDR_W <= 32) || d_rs1[6])) || (is_sd64 && d_src2_bad_pair);
 		wire dst_bad = wrd && (d_dst_bad_64 ||
 			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex || is_ld64) :
 			(tex ? d_dst_bad_tex : (is_ld64 ? d_dst_bad_pair : d_dst_bad_ge))));

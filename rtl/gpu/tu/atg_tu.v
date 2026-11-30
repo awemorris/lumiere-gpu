@@ -231,7 +231,7 @@ module atg_tu #(
 	reg        dt_tex_cs, dt_samp_cs;
 	reg [15:0] dt_tex_idx, dt_samp_idx;
 
-	wire use_mem_desc = desc_table_mode || (!legacy_desc_wr && (tx_slot >= 16'd16 || tx_samp_slot >= 16'd16));
+	wire use_mem_desc = desc_table_mode || !legacy_desc_wr;
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
 	wire [18:0] dt_tex_sz_need, dt_samp_sz_need;
 	wire dt_tsz_co_un, dt_ssz_co_un;
@@ -281,13 +281,23 @@ module atg_tu #(
 	wire [2:0] dt_img_type = (dt_dim == 2'd2) ? 3'd2 : (dt_dim == 2'd3) ? 3'd3 : (dt_arr ? 3'd1 : 3'd0);
 	wire [3:0] dt_samples_log2 = (dt_tex_raw[199:192] == 8'd4) ? 4'd2 : (dt_tex_raw[199:192] == 8'd2) ? 4'd1 : 4'd0;
 	wire [31:0] dt_word_img = {dt_tex_raw[111:96], dt_samples_log2, dt_img_type, dt_tex_raw[208], 4'd0, dt_tex_raw[123:120]};
-	wire [31:0] dt_word_fmt = {11'd0, dt_tex_raw[235:224], dt_tex_raw[210], dt_tex_raw[119:112]};
+	wire [2:0] dt_swiz_r = dt_tex_raw[226:224] + 3'd1;
+	wire [2:0] dt_swiz_g = dt_tex_raw[229:227] + 3'd1;
+	wire [2:0] dt_swiz_b = dt_tex_raw[232:230] + 3'd1;
+	wire [2:0] dt_swiz_a = dt_tex_raw[235:233] + 3'd1;
+	wire [31:0] dt_word_fmt = {11'd0, dt_swiz_a, dt_swiz_b, dt_swiz_g, dt_swiz_r, dt_tex_raw[210], dt_tex_raw[119:112]};
 	wire [31:0] dt_word_row = {30'd0, dt_tex_raw[212:211]};
+	wire [1:0] dt_wrap_u = (dt_samp_raw[26:24] == 3'd4) ? 2'd2 : dt_samp_raw[25:24];
+	wire [1:0] dt_wrap_v = (dt_samp_raw[34:32] == 3'd4) ? 2'd2 : dt_samp_raw[33:32];
+	wire [1:0] dt_wrap_w = (dt_samp_raw[42:40] == 3'd4) ? 2'd2 : dt_samp_raw[41:40];
+	wire [12:0] dt_lod_bias = (dt_samp_raw[79:76] == 4'h0 || dt_samp_raw[79:76] == 4'hF) ?
+	                          dt_samp_raw[76:64] : (dt_samp_raw[79] ? 13'h1000 : 13'h0FFF);
 	wire [31:0] dt_word_samp = {
-		dt_samp_raw[76:64], 2'd0, dt_samp_raw[120],
-		dt_samp_raw[106:104], dt_samp_raw[58:56], dt_samp_raw[48],
-		dt_samp_raw[16], dt_samp_raw[8], dt_samp_raw[0],
-		dt_samp_raw[41:40], dt_samp_raw[33:32], dt_samp_raw[25:24]
+		dt_lod_bias, 2'd0, dt_samp_raw[120],
+		{dt_samp_raw[105:104], 1'b0},
+		dt_samp_raw[58:56], dt_samp_raw[48],
+		dt_samp_raw[16], dt_samp_raw[0], dt_samp_raw[8],
+		dt_wrap_w, dt_wrap_v, dt_wrap_u
 	};
 	wire [11:0] dt_max_lod_inv = {~dt_samp_raw[95:88], 4'hF};
 	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 4'd0};
@@ -395,9 +405,9 @@ module atg_tu #(
 				else
 					dt_st <= DT_ISSUE;
 			end
-			DT_NULL: if (!order_out_valid && tr_ready)
+			DT_NULL: if (!order_out_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
-			DT_TEX_REQ: if (!cache_req_valid && req_ready)
+			DT_TEX_REQ: if (req_ready)
 				dt_st <= DT_TEX_RSP;
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				dt_tex_raw   <= rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
@@ -419,7 +429,7 @@ module atg_tu #(
 					dt_wr_cnt <= dt_wr_cnt_next;
 				end
 			end
-			DT_SAMP_REQ: if (!cache_req_valid && req_ready)
+			DT_SAMP_REQ: if (req_ready)
 				dt_st <= DT_SAMP_RSP;
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
 				dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];

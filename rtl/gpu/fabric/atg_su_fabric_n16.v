@@ -201,6 +201,7 @@ module atg_su_fabric_n16 #(
 	wire [31:0] q_st_wdata0, q_st_wdata1, q_st_wdata2, q_st_wdata3;
 	wire [3:0] q_inv0, q_inv1, q_inv2, q_inv3, q_sess0, q_sess1, q_sess2, q_sess3;
 	wire [3:0] q_busy_in, q_scrub_in, q_fault_in;
+	wire [7:0] q_fkind_in0, q_fkind_in1, q_fkind_in2, q_fkind_in3;
 	wire [31:0] q_faddr_in0, q_faddr_in1, q_faddr_in2, q_faddr_in3;
 	wire [3:0] q_fstage_in0, q_fstage_in1, q_fstage_in2, q_fstage_in3;
 	wire [3:0] b_busy, b_scrub_busy, b_fault;
@@ -226,7 +227,7 @@ module atg_su_fabric_n16 #(
 	wire [3:0] c_pt_exp_v, c_pt_exp_r;
 	wire [4*PT_W-1:0] c_pt_exp_d;
 
-	wire [3:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
+	wire [3:0] c_tx_v, c_tx_r, c_tx_vs, c_tx_cs, c_tx_l, c_tr_v, c_tr_r, c_tr_l;
 	wire [31:0] c_tx_op;
 	wire [23:0] c_tx_slot, c_tx_samp; wire [15:0] c_tx_mask;
 	wire [2559:0] c_tx_coord;
@@ -284,7 +285,7 @@ module atg_su_fabric_n16 #(
 		.p_fl_go(c_fl_go[0]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[0]), .p_pt_exp_ready(c_pt_exp_r[0]), .p_pt_exp_data(c_pt_exp_d[0*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[0]), .p_tx_ready(c_tx_r[0]), .p_tx_op(c_tx_op[0*8 +: 8]),
-		.p_tx_slot(c_tx_slot[0*16 +: 16]), .p_tx_samp_slot(c_tx_samp[0*6 +: 6]), .p_tx_vs(c_tx_vs[0]), .p_tx_cs(c_tx_cs[0]),
+		.p_tx_slot(c_tx_slot[0*16 +: 16]), .p_tx_samp_slot(c_tx_samp[0*16 +: 16]), .p_tx_vs(c_tx_vs[0]), .p_tx_cs(c_tx_cs[0]),
 		.p_tx_mask(c_tx_mask[0*4 +: 4]), .p_tx_coord(c_tx_coord[0*640 +: 640]), .p_tx_off(c_tx_off[0*12 +: 12]),
 		.p_tx_tag(c_tx_tag[0*16 +: 16]), .p_tx_last(c_tx_l[0]),
 		.p_tr_valid(c_tr_v[0]), .p_tr_ready(c_tr_r[0]), .p_tr_tag(c_tr_tag[0*16 +: 16]),
@@ -306,7 +307,7 @@ module atg_su_fabric_n16 #(
 		.su0_sa_ctl_valid(su0_sa_ctl_valid), .su0_sa_ctl_data(su0_sa_ctl_data),
 		.su0_sa_qstat(su0_sa_qstat), .su0_sa_stat(su0_sa_stat), .su0_sa_qtag(su0_sa_qtag),
 		.busy(q_busy_in[0]), .scrub_busy(q_scrub_in[0]), .fault(q_fault_in[0]),
-		.fault_kind(q_faddr_in0), .fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fsm_packed(q_fsm0)
+		.fault_kind(q_fkind_in0), .fault_addr(q_faddr_in0), .fault_stage(q_fstage_in0), .fsm_packed(q_fsm0)
 	);
 
 	/* Q1 (NE, SU 4..7) */
@@ -335,7 +336,7 @@ module atg_su_fabric_n16 #(
 		.p_fl_go(c_fl_go[1]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[1]), .p_pt_exp_ready(c_pt_exp_r[1]), .p_pt_exp_data(c_pt_exp_d[1*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[1]), .p_tx_ready(c_tx_r[1]), .p_tx_op(c_tx_op[1*8 +: 8]),
-		.p_tx_slot(c_tx_slot[1*16 +: 16]), .p_tx_samp_slot(c_tx_samp[1*6 +: 6]), .p_tx_vs(c_tx_vs[1]), .p_tx_cs(c_tx_cs[1]),
+		.p_tx_slot(c_tx_slot[1*16 +: 16]), .p_tx_samp_slot(c_tx_samp[1*16 +: 16]), .p_tx_vs(c_tx_vs[1]), .p_tx_cs(c_tx_cs[1]),
 		.p_tx_mask(c_tx_mask[1*4 +: 4]), .p_tx_coord(c_tx_coord[1*640 +: 640]), .p_tx_off(c_tx_off[1*12 +: 12]),
 		.p_tx_tag(c_tx_tag[1*16 +: 16]), .p_tx_last(c_tx_l[1]),
 		.p_tr_valid(c_tr_v[1]), .p_tr_ready(c_tr_r[1]), .p_tr_tag(c_tr_tag[1*16 +: 16]),
@@ -357,7 +358,7 @@ module atg_su_fabric_n16 #(
 		.su0_sa_ctl_valid(u_q1_scv), .su0_sa_ctl_data(u_q1_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[1]), .scrub_busy(q_scrub_in[1]), .fault(q_fault_in[1]),
-		.fault_kind(q_faddr_in1), .fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fsm_packed(q_fsm1)
+		.fault_kind(q_fkind_in1), .fault_addr(q_faddr_in1), .fault_stage(q_fstage_in1), .fsm_packed(q_fsm1)
 	);
 
 	/* Q2 (SW, SU 8..11) */
@@ -386,7 +387,7 @@ module atg_su_fabric_n16 #(
 		.p_fl_go(c_fl_go[2]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[2]), .p_pt_exp_ready(c_pt_exp_r[2]), .p_pt_exp_data(c_pt_exp_d[2*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[2]), .p_tx_ready(c_tx_r[2]), .p_tx_op(c_tx_op[2*8 +: 8]),
-		.p_tx_slot(c_tx_slot[2*16 +: 16]), .p_tx_samp_slot(c_tx_samp[2*6 +: 6]), .p_tx_vs(c_tx_vs[2]), .p_tx_cs(c_tx_cs[2]),
+		.p_tx_slot(c_tx_slot[2*16 +: 16]), .p_tx_samp_slot(c_tx_samp[2*16 +: 16]), .p_tx_vs(c_tx_vs[2]), .p_tx_cs(c_tx_cs[2]),
 		.p_tx_mask(c_tx_mask[2*4 +: 4]), .p_tx_coord(c_tx_coord[2*640 +: 640]), .p_tx_off(c_tx_off[2*12 +: 12]),
 		.p_tx_tag(c_tx_tag[2*16 +: 16]), .p_tx_last(c_tx_l[2]),
 		.p_tr_valid(c_tr_v[2]), .p_tr_ready(c_tr_r[2]), .p_tr_tag(c_tr_tag[2*16 +: 16]),
@@ -408,7 +409,7 @@ module atg_su_fabric_n16 #(
 		.su0_sa_ctl_valid(u_q2_scv), .su0_sa_ctl_data(u_q2_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[2]), .scrub_busy(q_scrub_in[2]), .fault(q_fault_in[2]),
-		.fault_kind(q_faddr_in2), .fault_addr(q_faddr_in2), .fault_stage(q_fstage_in2), .fsm_packed(q_fsm2)
+		.fault_kind(q_fkind_in2), .fault_addr(q_faddr_in2), .fault_stage(q_fstage_in2), .fsm_packed(q_fsm2)
 	);
 
 	/* Q3 (SE, SU 12..15) */
@@ -437,7 +438,7 @@ module atg_su_fabric_n16 #(
 		.p_fl_go(c_fl_go[3]), .p_fl_mask(w_fl_mask), .p_fl_info(w_fl_info),
 		.p_pt_exp_valid(c_pt_exp_v[3]), .p_pt_exp_ready(c_pt_exp_r[3]), .p_pt_exp_data(c_pt_exp_d[3*PT_W +: PT_W]),
 		.p_tx_valid(c_tx_v[3]), .p_tx_ready(c_tx_r[3]), .p_tx_op(c_tx_op[3*8 +: 8]),
-		.p_tx_slot(c_tx_slot[3*16 +: 16]), .p_tx_samp_slot(c_tx_samp[3*6 +: 6]), .p_tx_vs(c_tx_vs[3]), .p_tx_cs(c_tx_cs[3]),
+		.p_tx_slot(c_tx_slot[3*16 +: 16]), .p_tx_samp_slot(c_tx_samp[3*16 +: 16]), .p_tx_vs(c_tx_vs[3]), .p_tx_cs(c_tx_cs[3]),
 		.p_tx_mask(c_tx_mask[3*4 +: 4]), .p_tx_coord(c_tx_coord[3*640 +: 640]), .p_tx_off(c_tx_off[3*12 +: 12]),
 		.p_tx_tag(c_tx_tag[3*16 +: 16]), .p_tx_last(c_tx_l[3]),
 		.p_tr_valid(c_tr_v[3]), .p_tr_ready(c_tr_r[3]), .p_tr_tag(c_tr_tag[3*16 +: 16]),
@@ -459,7 +460,7 @@ module atg_su_fabric_n16 #(
 		.su0_sa_ctl_valid(u_q3_scv), .su0_sa_ctl_data(u_q3_scd),
 		.su0_sa_qstat(32'd0), .su0_sa_stat(32'd0), .su0_sa_qtag(32'd0),
 		.busy(q_busy_in[3]), .scrub_busy(q_scrub_in[3]), .fault(q_fault_in[3]),
-		.fault_kind(q_faddr_in3), .fault_addr(q_faddr_in3), .fault_stage(q_fstage_in3), .fsm_packed(q_fsm3)
+		.fault_kind(q_fkind_in3), .fault_addr(q_faddr_in3), .fault_stage(q_fstage_in3), .fsm_packed(q_fsm3)
 	);
 
 	/* Vertical repeaters: NW/NE = rep_v(2), SW/SE = rep_v(1) -> 4 Parallel Trunks */
@@ -681,6 +682,10 @@ module atg_su_fabric_n16 #(
 	assign busy = (|b_busy) || (|kick_flight_sr);
 	assign scrub_busy = |b_scrub_busy;
 	assign fault = |b_fault;
+	assign fault_kind = b_fault[0] ? b_fkind0 :
+	                    b_fault[1] ? b_fkind1 :
+	                    b_fault[2] ? b_fkind2 :
+	                    b_fault[3] ? b_fkind3 : 8'h01;
 	assign fault_addr = b_fault[0] ? b_faddr0 :
 	                    b_fault[1] ? b_faddr1 :
 	                    b_fault[2] ? b_faddr2 :

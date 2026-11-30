@@ -1018,7 +1018,7 @@ module atg_su_lsu #(
 				localparam W_IDX = la * 4 + gh;
 				(* dont_touch = "true" *) wire [NPHYS-1:0] be_hit;
 				for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_be_l
-					assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]);
+					assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (rsd64 ? (rwo_wr_be_bus[gl*WW + 1 +: (WW > 1 ? WW-1 : 1)] == W_IDX[WW-1:1]) : (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]));
 				end
 				(* dont_touch = "true" *) wire w_any_hit = |be_hit;
 				assign lbe_sl[gh*4 +: 4] = {4{w_any_hit}};

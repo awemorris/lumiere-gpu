@@ -217,18 +217,6 @@ module atg_su_dec_tabc (
 				wrd = 1'b1;
 				side = 1'b1;
 			end
-			3'd3: begin
-				/* atom.a64: global memory 64-bit EA {rs1+1, rs1}; sub[4] must be 0. */
-				unit = ATG_UNIT_LSU;
-				op = ATG_LSU_ATOM64;
-				cls = ATG_CLS_M;
-				use1 = 1'b1;
-				use2 = 1'b1;
-				use3 = sub[3:0] == 4'd10;
-				wrd = 1'b1;
-				pair = 1'b1;
-				side = 1'b1;
-			end
 			3'd4: begin
 				fmt = FM_S;
 				unit = ATG_UNIT_EXP;

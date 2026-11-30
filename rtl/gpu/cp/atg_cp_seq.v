@@ -3634,9 +3634,9 @@ module atg_cp_seq #(
 					desc_bind_valid <= 1'b1;
 					desc_bind_cs    <= bd_flags_r[0];
 					desc_bind_kind  <= bd_flags_r[2];
-					desc_bind_set   <= a2[2:0];
+					desc_bind_set   <= a1[2:0];
 					desc_bind_va    <= {a0_hi, a0};
-					desc_bind_size  <= a2[31:16];
+					desc_bind_size  <= a1[31:16];
 					desc_inval      <= bd_flags_r[1];
 				end else if (!seq_abort && !nop_r && is_barrier_r && bar_inval_desc_r && ego_ok && pb_all_ok) begin
 					desc_inval      <= 1'b1;
