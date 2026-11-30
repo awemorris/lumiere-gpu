@@ -805,7 +805,7 @@ module atg_cp_seq_tb;
 		push(1'b0, 32'h77770001, 1'b0);
 		push(1'b0, 32'h00000002, 1'b0);
 		push(1'b0, 32'h00000007, 1'b1); /* flags = 7 */
-		expect_ev({8'h07, 52'd0, 4'hF}); /* inv = 4'b1111 */
+		expect_ev({8'h07, 52'd0, 4'hB}); /* inv = 4'b1011 (preserve constant bank) */
 		expect_ev({8'h09, 6'd0, 2'd0, 1'b1, 15'd0, 32'h8000 ^ 32'h77770001});
 
 		/* Immediately following with flags = 3 (no HOST_FLUSH), ensure no flush carryover */

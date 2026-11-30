@@ -231,15 +231,36 @@ void
 fw_cmd_barrier_packet(
 	struct fw_command *command)
 {
-	(void)fw_reader_u32(command->reader); /* src_stage_mask */
+	uint32_t src_stage_mask = fw_reader_u32(command->reader);
+	uint32_t flags;
+	uint32_t wait_mask = 0u;
+	uint32_t inv_mask = 0u;
 	(void)fw_reader_u32(command->reader); /* dst_stage_mask */
-	(void)fw_reader_u32(command->reader); /* flags */
+	flags = fw_reader_u32(command->reader);
 	if (command->reader->error)
 		return;
 
+	if (flags & GHCI_BARRIER_FLAG_WAIT_IDLE) {
+		wait_mask = 0u;
+	} else {
+		if (src_stage_mask & GHCI_STAGE_BLT) wait_mask |= 0x02u;
+		if (src_stage_mask & GHCI_STAGE_VF) wait_mask |= 0x04u;
+		if (src_stage_mask & (GHCI_STAGE_FS | GHCI_STAGE_MS)) wait_mask |= 0x08u;
+		if (src_stage_mask & GHCI_STAGE_ROP) wait_mask |= 0x10u;
+		if (src_stage_mask & (GHCI_STAGE_VS | GHCI_STAGE_FS | GHCI_STAGE_CS |
+		    GHCI_STAGE_TCS | GHCI_STAGE_TES | GHCI_STAGE_GS | GHCI_STAGE_MS))
+			wait_mask |= 0x40u;
+		if (src_stage_mask != 0u) wait_mask |= 0x01u;
+	}
+	if (flags & GHCI_BARRIER_FLAG_INVAL_ICACHE) inv_mask |= 0x08u;
+	if (flags & GHCI_BARRIER_FLAG_INVAL_TEX) inv_mask |= 0x02u;
+	if (flags & (GHCI_BARRIER_FLAG_FLUSH_L1_DATA | GHCI_BARRIER_FLAG_INVAL_L1_DATA)) inv_mask |= 0x01u;
+
 	fw_emit_begin(NULL, command->tag);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0, NULL, 0);
-	fw_emit_op(GHCI_OP_INVALIDATE, 0x0Fu, NULL, 0);
+	if ((flags & GHCI_BARRIER_FLAG_WAIT_IDLE) || (src_stage_mask != 0u))
+		fw_emit_op(GHCI_OP_WAIT_IDLE, wait_mask, NULL, 0);
+	if (inv_mask != 0u)
+		fw_emit_op(GHCI_OP_INVALIDATE, inv_mask, NULL, 0);
 	(void)fw_emit_end();
 }
 
@@ -263,8 +284,10 @@ fw_cmd_execute_commands_packet(
 	command_dwords = fw_reader_u32(command->reader);
 	if (command->reader->error)
 		return;
+	if (command_dwords == 0u)
+		return;
 	if (sec_depth != 0u || (secondary_va >> 32) != 0u || (secondary_va & 0x3Fu) != 0 ||
-	    command_dwords == 0u || command_dwords > 0x0FFFFFFFu) {
+	    command_dwords > 0x0FFFFFFFu) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		command->stop = 1;
 		return;

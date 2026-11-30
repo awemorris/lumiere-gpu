@@ -302,6 +302,12 @@ module atg_tu #(
 	wire [11:0] dt_max_lod_inv = {~dt_samp_raw[95:88], 4'hF};
 	wire [31:0] dt_word_lod = {8'd0, dt_max_lod_inv, dt_samp_raw[87:80], 4'd0};
 
+	wire [47:0] dt_slice_calc;
+	am_mul #(.AW(32), .BW(16), .LAT(0)) u_dt_slice_mul (
+		.clk(clk), .en(1'b1), .a(dt_tex_raw[159:128]), .b(dt_tex_raw[95:80]), .p(dt_slice_calc)
+	);
+	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_slice_calc[31:0];
+
 	always @(*) begin
 		dt_st_we = 1'b0;
 		dt_st_idx = 10'd0;
@@ -312,7 +318,7 @@ module atg_tu #(
 			3'd0: begin dt_st_idx = {dt_slot0_base[9:4], 4'd0}; dt_st_wdata = dt_tex_raw[31:0]; end
 			3'd1: begin dt_st_idx = {dt_slot0_base[9:4], 4'd1}; dt_st_wdata = dt_tex_raw[95:64]; end
 			3'd2: begin dt_st_idx = {dt_slot0_base[9:4], 4'd2}; dt_st_wdata = dt_word_img; end
-			3'd3: begin dt_st_idx = {dt_slot0_base[9:4], 4'd3}; dt_st_wdata = dt_tex_raw[191:160]; end
+			3'd3: begin dt_st_idx = {dt_slot0_base[9:4], 4'd3}; dt_st_wdata = dt_slice_pitch; end
 			3'd4: begin dt_st_idx = {dt_slot0_base[9:4], 4'd6}; dt_st_wdata = dt_word_fmt; end
 			default: begin dt_st_idx = {dt_slot0_base[9:4], 4'd7}; dt_st_wdata = dt_word_row; end
 			endcase

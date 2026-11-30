@@ -935,7 +935,7 @@ module atg_cp_fence #(
 				req_slot <= f_slot;
 			end
 			if (st_idle_rep[1])  addr[15:0] <= (f_64 || (f_op == 2'd1)) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (st_idle_rep[2])  addr[ADDR_W-1:16] <= {{(ADDR_W-32){1'b0}}, f_addr[31:16]};
+			if (st_idle_rep[2])  addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
 			if (st_idle_rep[12]) fault_addr_r[10:0]  <= (f_64 || (f_op == 2'd1)) ? {f_addr[10:3], 3'b000} : {f_addr[10:2], 2'b00};
 			if (st_idle_rep[13]) fault_addr_r[21:11] <= f_addr[21:11];
 			if (st_idle_rep[14]) fault_addr_r[31:22] <= f_addr[31:22];
@@ -1013,7 +1013,7 @@ module atg_cp_fence #(
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (f_val_b[1]) addr[ADDR_W-1:16] <= {{(ADDR_W-32){1'b0}}, f_addr[31:16]};
+			if (f_val_b[1]) addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
 			if (f_val_b[2]) value[15:0] <= f_value[15:0];
 			if (f_val_b[3]) value[31:16] <= f_value[31:16];
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];
@@ -1036,7 +1036,7 @@ module atg_cp_fence #(
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (f_val_b[1]) addr[ADDR_W-1:16] <= {{(ADDR_W-32){1'b0}}, f_addr[31:16]};
+			if (f_val_b[1]) addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
 			if (f_val_b[2]) value[15:0] <= f_value[15:0];
 			if (f_val_b[3]) value[31:16] <= f_value[31:16];
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];

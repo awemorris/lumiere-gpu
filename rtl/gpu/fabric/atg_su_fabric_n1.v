@@ -284,7 +284,6 @@ module atg_su_fabric_n1 #(
 		.busy(t_busy), .scrub_busy(t_scrub_busy), .fault(t_fault),
 		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fsm(fsm0)
 	);
-	assign fault_kind = t_fault_kind;
 endmodule
 
 `default_nettype wire

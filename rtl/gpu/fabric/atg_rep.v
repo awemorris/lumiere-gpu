@@ -112,7 +112,6 @@ module atg_rep #(
 		assign out_scrub_busy  = in_scrub_busy;
 		assign out_fault       = in_fault;
 		assign out_fault_kind  = in_fault_kind;
-		assign out_fault_kind  = in_fault_kind;
 		assign out_fault_addr  = in_fault_addr;
 		assign out_fault_stage = in_fault_stage;
 		wire unused_byp = &{1'b0, clk, rst_noc_n, core_rst_n};

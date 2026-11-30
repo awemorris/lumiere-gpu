@@ -1331,6 +1331,7 @@ module atg_cp_seq #(
 		.I0(ego_ok), .I1(pre_busy_0), .I2(pre_busy_1), .I3(pre_busy_2),
 		.O(exec_go_b[1])
 	);
+	wire pb_all_ok = !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_pb0 (
 		.I0(exec_pre[0]), .I1(busy_in[0]), .I2(exec_pre[1]), .I3(busy_in[1]), .I4(exec_pre[2]), .I5(busy_in[2]),
@@ -1356,6 +1357,7 @@ module atg_cp_seq #(
 		.I0(ego_ok), .I1(pre_busy_0), .I2(pre_busy_1), .I3(pre_busy_2),
 		.O(exec_go_b[1])
 	);
+	wire pb_all_ok = !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
 `else
 	assign pre_busy_0 = |(exec_pre[2:0] & busy_in[2:0]);
 	assign pre_busy_1 = |(exec_pre[5:3] & busy_in[5:3]);
@@ -1395,7 +1397,7 @@ module atg_cp_seq #(
 		({4{inv_draw}} & 4'b0011) |
 		({4{inv_prog}} & 4'b1000) |
 		({4{inv_inv}}  & flags[3:0]) |
-		({4{inv_fnc}}  & 4'b1111);
+		({4{inv_fnc}}  & 4'b1011);
 
 `ifdef SYNTH_KINTEX7
 	assign kick = !seq_abort && !nop_r && exec_go_b[1] && k_valid_r;
@@ -3242,7 +3244,7 @@ module atg_cp_seq #(
 			if (pay_hold_n && (pay_pre_go && is_fence_cmd_r && p_is_4_r)) begin
 `endif
 				if (in_data[2]) begin
-					inv_code_r <= 4'b1111;
+					inv_code_r <= 4'b1011;
 					exec_done_st_r <= Q_FLUSH;
 					exec_done_is_idle_r <= 1'b0;
 					exec_done_is_freq_r <= 1'b0;
@@ -3258,7 +3260,7 @@ module atg_cp_seq #(
 				end
 			end
 			desc_bind_valid <= 1'b0;
-			desc_inval <= 1'b0;
+			desc_inval <= bar_done_w && bar_inval_desc_r;
 			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
 				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
 `ifdef SYNTH_KINTEX7
@@ -3281,7 +3283,7 @@ module atg_cp_seq #(
 			end
 			if (pay_hold_n && (pay_pre_go && is_write_mem_r && p_is_3_r)) begin
 				if (wm_flags_r[0] && wm_flags_r[3]) begin
-					inv_code_r <= 4'b1111;
+					inv_code_r <= 4'b1011;
 					exec_done_st_r <= Q_FLUSH;
 					exec_done_is_idle_r <= 1'b0;
 					exec_done_is_freq_r <= 1'b0;
@@ -3663,8 +3665,6 @@ module atg_cp_seq #(
 					desc_bind_va    <= {a0_hi, a0};
 					desc_bind_size  <= a1[31:16];
 					desc_inval      <= bd_flags_r[1];
-				end else if (bar_done_w && bar_inval_desc_r) begin
-					desc_inval      <= 1'b1;
 				end
 `ifdef SYNTH_ASIC
 				if (!seq_abort_b[3] && !nop_rep[7] && is_qcaps_rep_r[3] && qc_alerr_rep_r[3]) begin
