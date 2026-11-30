@@ -645,6 +645,16 @@ fw_mmu_map(
 			mmu_pt_required_bytes = needed_pages * 4096u;
 			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 		}
+		if (mmu_global_root != 0ull &&
+		    mmu_check_collision_tbl(mmu_global_root, gpu_va, size_bytes) != FW_VK_SUCCESS)
+			return GHCI_VM_MAP_COLLISION;
+		for (i = 0u; i < MMU_HW_SLOTS; i++) {
+			if (!mmu_slots[i].active || mmu_slots[i].faulted)
+				continue;
+			if (mmu_slots[i].root_pt != 0ull &&
+			    mmu_check_collision_tbl(mmu_slots[i].root_pt, gpu_va, size_bytes) != FW_VK_SUCCESS)
+				return GHCI_VM_MAP_COLLISION;
+		}
 		error = mmu_map_tbl(&mmu_global_root, 0, 0u, GHCI_SESSION_KERNEL, flags,
 				    gpu_va, phys_addr, size_bytes);
 		if (error != FW_VK_SUCCESS)

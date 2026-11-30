@@ -828,6 +828,8 @@ fw_prot_vm_map(
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 	write_perm = ((flags & GHCI_VM_FLAG_WRITE) != 0u) ? 1 : 0;
+	if (session_id == GHCI_SESSION_KERNEL)
+		return GHCI_VM_MAP_OK;
 	if (session_id == GHCI_SESSION_ALL && write_perm)
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 

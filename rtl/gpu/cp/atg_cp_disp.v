@@ -403,18 +403,18 @@ module atg_cp_disp #(
 
 	wire dec_50_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:3]) || c50_bad;
 	wire dec_52_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:1]) ||
-		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || !(|{pkt_dw[3], pkt_dw[2]}) || c52_bad;
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || c52_bad;
 	wire dec_53_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:0]) ||
-		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || !(|{pkt_dw[3], pkt_dw[2]}) ||
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) ||
 		(pkt_dw[4][31:7] == 25'd0) || (|pkt_dw[4][5:0]) || c53_bad;
 	wire dec_54_abs = (dec_op == OP_DISP_SET_CURSOR) && (HAS_CURSOR == 0);
 	wire dec_54_inv = dec_disp_bad || (|dec_hflags) || (|pkt_dw[3][31:1]);
 	wire dec_55_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:0]) ||
-		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || !(|{pkt_dw[3], pkt_dw[2]}) || c55_bad;
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || c55_bad;
 	wire dec_56_en  = dec_hflags[0];
 	wire dec_56_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:1]) ||
 		(|pkt_dw[4][31:21]) ||
-		(dec_56_en && (!fn_pow2_ge2(pkt_dw[4][15:0]) || (|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || !(|{pkt_dw[3], pkt_dw[2]}))) ||
+		(dec_56_en && (!fn_pow2_ge2(pkt_dw[4][15:0]) || (|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]))) ||
 		(!dec_56_en && (pkt_dw[4][15:0] != 16'd0)) ||
 		c56_bad;
 	wire dec_57_abs = (dec_op == OP_DISP_I2C_XFER) && (HAS_I2C == 0);
@@ -424,7 +424,7 @@ module atg_cp_disp #(
 		(!dec_hflags[1] && (pkt_dw[2][15:8] != 8'd0)) ||
 		(!dec_hflags[2] && (pkt_dw[2][23:16] != 8'd0)) ||
 		dec_57_xb_bad ||
-		(|pkt_dw[4][1:0]) || fn_pa_oob(pkt_dw[5]) || !(|{pkt_dw[5], pkt_dw[4]}) ||
+		(|pkt_dw[4][1:0]) || fn_pa_oob(pkt_dw[5]) ||
 		c57_bad;
 
 	assign disp_pkt_absent = 1'b0;
@@ -1825,7 +1825,7 @@ module atg_cp_disp #(
 					lb_wdata[223:192]<= mode_valid ? act_mode_flags : 32'd0;
 					lb_wdata[255:224]<= 32'd0;	/* status */
 					lb_wdata[287:256]<= mode_valid ? act_pclk_khz : 32'd0;
-					lb_wdata[319:288]<= mode_valid ? act_mode_id : 32'd0;
+					lb_wdata[319:288]<= mode_valid ? act_mode_id : 32'hFFFF_FFFF;
 					lb_wdata[511:320]<= 192'd0;
 					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
 					sub_step <= 4'd3;

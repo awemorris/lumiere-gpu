@@ -31,7 +31,8 @@
 #define HW_STATE_IDX 0x07u	/* W: STATE index to read */
 #define HW_STATE_DATA 0x08u	/* R: STATE[STATE_IDX] */
 #define HW_FENCE_LAST 0x09u	/* R */
-#define HW_CYCLE 0x0Au	/* R: cycle counter */
+#define HW_CYCLE 0x0Au	/* R: cycle counter [31:0] */
+#define HW_CYCLE_HI 0x04u	/* R: cycle counter [63:32] (read-only alias) */
 #define HW_IRQ 0x0Cu	/* R: [0] packet, [1] fence, [2] halt request */
 #define HW_IRQ_EN 0x0Du	/* RW: interrupt enables */
 #define HW_DMA_AMB 0x10u	/* RW: GPU address (line aligned) */

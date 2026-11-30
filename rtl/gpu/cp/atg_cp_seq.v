@@ -246,6 +246,9 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) reg st_is_exec_r;
 	(* max_fanout = 16 *) reg use_fw;
 	(* max_fanout = 12 *) reg [31:0] hdr_r;
+	wire ghci_priv_op_w = (hdr_r[7:4] == 4'h1 && (!hdr_r[3] || hdr_r[7:0] == 8'h18)) ||
+		(hdr_r[7:0] == 8'h33) || (hdr_r[7:0] == 8'h34) ||
+		(hdr_r[7:3] == 5'b01010) || (hdr_r[7:0] == 8'h35 && hdr_r[16]);
 	(* max_fanout = 16 *) reg is_ghci_hdr_r;
 	(* max_fanout = 16 *) reg [7:0] ghci_n_r;
 	reg dec_fault_r, dec_short_r, dec_absent_r;
@@ -2933,7 +2936,7 @@ module atg_cp_seq #(
 				flags[7:4] <= (is_ghci_rep_r[8] ? (hdr_r[7:0] == CMD_FENCE) : (!hdr_r[30] && (hdr_r[29:24] == 6'h33))) ?
 					4'd0 : (is_ghci_rep_r[8] ? hdr_r[31:28] : hdr_r[15:12]);
 			end
-			if (st_dec_rep[11]) tag <= is_ghci_rep_r[11] ? bound_session[7:0] : hdr_r[23:16];
+			if (st_dec_rep[11]) tag <= is_ghci_rep_r[11] ? (ghci_priv_op_w ? 8'd0 : bound_session[7:0]) : hdr_r[23:16];
 			if (st_dec_rep[2]) begin
 				n <= h_n;
 				h_zero_r <= h_zero;
@@ -3066,7 +3069,7 @@ module atg_cp_seq #(
 			if (st_dec_b[1]) begin
 				flags <= (is_ghci_hdr_r ? (hdr_r[7:0] == CMD_FENCE) : (!hdr_r[30] && (hdr_r[29:24] == 6'h33))) ?
 					8'd0 : (is_ghci_hdr_r ? hdr_r[31:24] : hdr_r[15:8]);
-				tag <= is_ghci_hdr_r ? bound_session[7:0] : hdr_r[23:16];
+				tag <= is_ghci_hdr_r ? (ghci_priv_op_w ? 8'd0 : bound_session[7:0]) : hdr_r[23:16];
 			end
 			if (st_dec_b[2]) begin
 				n <= h_n;

@@ -1245,6 +1245,18 @@ fw_cmd_fault_log_setup_packet(
 	fault_log_capacity = en ? capacity : 0u;
 }
 
+static uint64_t
+ghci_read_cycle64(void)
+{
+	uint32_t hi0, lo, hi1;
+	do {
+		hi0 = hw_read(HW_CYCLE_HI);
+		lo = hw_read(HW_CYCLE);
+		hi1 = hw_read(HW_CYCLE_HI);
+	} while (hi0 != hi1);
+	return ((uint64_t)hi1 << 32) | (uint64_t)lo;
+}
+
 void
 ghci_fault_poll(void)
 {
@@ -1260,16 +1272,19 @@ ghci_fault_poll(void)
 	hw_write(HW_MMU_STATUS, st);
 	hw_slot = (st >> 5) & 0xFu;
 	sid = fw_mmu_slot_session(hw_slot);
-	if (sid != 0u)
+	if (sid != 0u) {
 		fw_mmu_mark_faulted(sid);
+		if (sid == bound_session_id)
+			bound_session_dropped = 1u;
+	}
 	if (fault_log_enabled && fault_log_ring_pa != 0ull && fault_log_capacity >= 2u && sid != 0u) {
 		GhciFaultRecord rec;
 		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
 		rec.seq = fault_log_next_seq++;
 		rec.fault_addr = va;
-		rec.timestamp = hw_read(HW_CYCLE);
+		rec.timestamp = ghci_read_cycle64();
 		rec.session_id = sid & 0xFFFFu;
-		rec.fault_info_word = ((st >> 1) & 0xFu) | (((st >> 9) & 0xFu) << 16);
+		rec.fault_info_word = ((st >> 1) & 0xFu) | (((st >> 9) & 0xFu) << 4) | (hw_slot << 24);
 		(void)fw_copy_out((uint32_t)fault_log_ring_pa + idx * sizeof(GhciFaultRecord),
 				  &rec, sizeof(rec));
 	}
@@ -1921,10 +1936,11 @@ fw_cmd_end_render_pass_packet(
 	in_render_pass = 0u;
 	fw_emit_begin(NULL, command->tag);
 	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x10u, NULL, 0u);
-	if (bound_rp_resolve_va != 0u && bound_rp_src_va != 0u && bound_rp_samples > 1u) {
+	if (bound_rp_resolve_va != 0u && bound_rp_src_va != 0u && bound_rp_samples == 4u && bound_rp_resolve_mode < 2u) {
 		struct fw_blt blt;
 		struct ghci_fmt_desc rfd;
 		uint32_t tb = ghci_fmt_info(bound_rp_resolve_fmt, &rfd) ? rfd.bytes : 4u;
+		uint32_t rsv_avg = (bound_rp_resolve_mode == 1u) ? 2u : fw_resolve_average(ghci_fmt_to_vk(bound_rp_resolve_fmt));
 		memset(&blt, 0, sizeof(blt));
 		blt.op = GHCI_BLT_RESOLVE | fw_blt_pixel(tb);
 		blt.dst = bound_rp_resolve_va;
@@ -1932,7 +1948,7 @@ fw_cmd_end_render_pass_packet(
 		blt.src = bound_rp_src_va;
 		blt.src_stride = bound_rp_src_pitch;
 		blt.size = GHCI_XY(bound_rp_width, bound_rp_height);
-		blt.resolve = (bound_rp_samples == 4u ? 2u : 1u) | (bound_rp_resolve_mode << 4);
+		blt.resolve = GHCI_BLT_RSV_SAMPLES4 | (rsv_avg << 4);
 		fw_blt_emit(&blt);
 		bound_rp_resolve_va = 0u;
 	}
@@ -2243,6 +2259,10 @@ fw_cmd_resolve_image_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
+	if (samples != 2u || mode >= 2u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	memset(&blt, 0, sizeof(blt));
 	blt.op = GHCI_BLT_RESOLVE | fw_blt_pixel(tb);
 	blt.dst = (uint32_t)dst_va;
@@ -2252,7 +2272,8 @@ fw_cmd_resolve_image_packet(
 	blt.dst_xy = dst_xy;
 	blt.src_xy = src_xy;
 	blt.size = extent;
-	blt.resolve = samples | (mode << 4);
+	blt.resolve = GHCI_BLT_RSV_SAMPLES4 |
+		(((mode == 1u) ? 2u : fw_resolve_average(ghci_fmt_to_vk(params & 0xFFu))) << 4);
 
 	fw_emit_begin(NULL, command->tag);
 	fw_blt_emit(&blt);
@@ -2480,7 +2501,7 @@ fw_cmd_write_timestamp_packet(
 		return;
 	if (stage >= 1u)
 		(void)fw_wait_units();
-	ts = hw_read(HW_CYCLE);
+	ts = ghci_read_cycle64();
 	if (ts == 0ull)
 		ts = 1ull;
 	if (hdr_flags == 0u) {

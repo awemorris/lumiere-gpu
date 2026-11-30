@@ -110,15 +110,25 @@ fw_blt_fill_rect(
 		return;
 
 	/* FILL of the texel size with its bits; a sample is a texel of the row. */
-	memset(&blt, 0, sizeof(blt));
-	blt.op = GHCI_BLT_FILL | fw_blt_pixel(texel_bytes) | (keep & 0xFu) << 16;
-	blt.dst = base;
-	blt.dst_stride = stride;
-	blt.dst_xy = rect[1] << 16 | ((rect[0] * samples) & 0xFFFFu);
-	blt.size = rect[3] << 16 | ((rect[2] * samples) & 0xFFFFu);
-	for (index = 0; index < 4u; index++)
-		blt.color[index] = raw[index];
-	fw_blt_emit(&blt);
+	{
+		uint32_t max_w = 32768u / (samples ? samples : 1u);
+		uint32_t x_off = 0u;
+		while (x_off < rect[2]) {
+			uint32_t cw = rect[2] - x_off;
+			if (cw > max_w)
+				cw = max_w;
+			memset(&blt, 0, sizeof(blt));
+			blt.op = GHCI_BLT_FILL | fw_blt_pixel(texel_bytes) | (keep & 0xFu) << 16;
+			blt.dst = base;
+			blt.dst_stride = stride;
+			blt.dst_xy = (rect[1] << 16) | (((rect[0] + x_off) * samples) & 0xFFFFu);
+			blt.size = (rect[3] << 16) | ((cw * samples) & 0xFFFFu);
+			for (index = 0; index < 4u; index++)
+				blt.color[index] = raw[index];
+			fw_blt_emit(&blt);
+			x_off += cw;
+		}
+	}
 }
 
 /* CMD_FILL_BUFFER: [cb][buffer][u64 offset][u64 size][u32 data]. */

@@ -4889,7 +4889,7 @@ module atg_cp_ring #(
 			if (st_rhdr_f[3]) k[7:0]            <= 8'd0;
 			if (st_rhdr_f[7]) k[15:8]           <= 8'd0;
 			if (st_rdec_f[0]) n                 <= h_n;
-			if (st_rdec_f[1]) tag               <= hdr_data[23:16];
+			if (st_rdec_f[1]) tag               <= (CLASS_V != 0) ? 8'd0 : hdr_data[23:16];
 			if (st_rdec_f[4]) begin
 				cur_p1_hi_r   <= cur_p1_hi_w[5:0];
 				h_bad_words_r <= h_bad_words;

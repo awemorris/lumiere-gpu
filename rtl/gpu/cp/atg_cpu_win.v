@@ -164,8 +164,11 @@ module atg_cpu_win #(
 	/* Registers. */
 	reg [9:0] st_idx;
 	reg [31:0] cycle;
+	reg [31:0] cycle_hi;
 	wire [31:0] cycle_n;	/* cycle + 1 */
+	wire [31:0] cycle_hi_n;	/* cycle_hi + 1 */
 	wire cycle_co;
+	wire cycle_hi_co;
 
 	/* 4x8b carry-select incrementer for 32-bit cycle counter (avoids 32-bit ripple). */
 	wire [7:0] cy_s0, cy_s1_0, cy_s1_1, cy_s2_0, cy_s2_1, cy_s3_0, cy_s3_1;
@@ -186,6 +189,25 @@ module atg_cpu_win #(
 		cy_s0
 	};
 	assign cycle_co = cy_c2 ? cy_c3_1 : cy_c3_0;
+
+	wire [7:0] cyh_s0, cyh_s1_0, cyh_s1_1, cyh_s2_0, cyh_s2_1, cyh_s3_0, cyh_s3_1;
+	wire cyh_c0, cyh_c1_0, cyh_c1_1, cyh_c2_0, cyh_c2_1, cyh_c3_0, cyh_c3_1;
+	am_add #(.W(8)) cyh_a0   (.a(cycle_hi[7:0]),   .b(8'd0), .ci(1'b1), .s(cyh_s0),   .co(cyh_c0));
+	am_add #(.W(8)) cyh_a1_0 (.a(cycle_hi[15:8]),  .b(8'd0), .ci(1'b0), .s(cyh_s1_0), .co(cyh_c1_0));
+	am_add #(.W(8)) cyh_a1_1 (.a(cycle_hi[15:8]),  .b(8'd0), .ci(1'b1), .s(cyh_s1_1), .co(cyh_c1_1));
+	am_add #(.W(8)) cyh_a2_0 (.a(cycle_hi[23:16]), .b(8'd0), .ci(1'b0), .s(cyh_s2_0), .co(cyh_c2_0));
+	am_add #(.W(8)) cyh_a2_1 (.a(cycle_hi[23:16]), .b(8'd0), .ci(1'b1), .s(cyh_s2_1), .co(cyh_c2_1));
+	am_add #(.W(8)) cyh_a3_0 (.a(cycle_hi[31:24]), .b(8'd0), .ci(1'b0), .s(cyh_s3_0), .co(cyh_c3_0));
+	am_add #(.W(8)) cyh_a3_1 (.a(cycle_hi[31:24]), .b(8'd0), .ci(1'b1), .s(cyh_s3_1), .co(cyh_c3_1));
+	wire cyh_c1 = cyh_c0 ? cyh_c1_1 : cyh_c1_0;
+	wire cyh_c2 = cyh_c2_0 | (cyh_c2_1 & cyh_c1_0) | (cyh_c2_1 & cyh_c1_1 & cyh_c0);
+	assign cycle_hi_n = {
+		cyh_c2 ? cyh_s3_1 : cyh_s3_0,
+		cyh_c1 ? cyh_s2_1 : cyh_s2_0,
+		cyh_c0 ? cyh_s1_1 : cyh_s1_0,
+		cyh_s0
+	};
+	assign cycle_hi_co = cyh_c2 ? cyh_c3_1 : cyh_c3_0;
 	reg [2:0] irq_en;
 	reg fence_pend;
 	reg taken;	/* PKT_INFO read while the packet waited */
@@ -318,6 +340,7 @@ module atg_cpu_win #(
 		4'h0:    own_lo[7:0] = v_addr[7:0];
 		4'h1:    own_lo[7:0] = v_dwords[7:0];
 		4'h2:    own_lo[7:0] = v_tag;
+		4'h4:    own_lo[7:0] = cycle_hi[7:0];
 		4'h6:    own_lo[7:0] = {{(7 - UOP_DEPTH_LOG2){1'b0}}, uop_free_r};
 		4'h7:    own_lo[7:0] = st_idx[7:0];
 		4'h8:    own_lo[7:0] = st_rdata[7:0];
@@ -332,6 +355,7 @@ module atg_cpu_win #(
 		case (q_idx_lo1_r)
 		4'h0:    own_lo[15:8] = v_addr[15:8];
 		4'h1:    own_lo[15:8] = v_dwords[15:8];
+		4'h4:    own_lo[15:8] = cycle_hi[15:8];
 		4'h7:    own_lo[15:8] = {6'd0, st_idx[9:8]};
 		4'h8:    own_lo[15:8] = st_rdata[15:8];
 		4'h9:    own_lo[15:8] = fence_last[15:8];
@@ -346,6 +370,7 @@ module atg_cpu_win #(
 		case (q_idx_hi0_r)
 		4'h0:    own_hi[7:0] = v_addr[23:16];
 		4'h2:    own_hi[7:0] = 8'd0;
+		4'h4:    own_hi[7:0] = cycle_hi[23:16];
 		4'h8:    own_hi[7:0] = st_rdata[23:16];
 		4'h9:    own_hi[7:0] = fence_last[23:16];
 		4'hA:    own_hi[7:0] = cycle[23:16];
@@ -356,6 +381,7 @@ module atg_cpu_win #(
 		case (q_idx_hi1_r)
 		4'h0:    own_hi[15:8] = v_addr[31:24];
 		4'h2:    own_hi[15:8] = {pkt_info, 7'd0};
+		4'h4:    own_hi[15:8] = cycle_hi[31:24];
 		4'h8:    own_hi[15:8] = st_rdata[31:24];
 		4'h9:    own_hi[15:8] = fence_last[31:24];
 		4'hA:    own_hi[15:8] = cycle[31:24];
@@ -442,6 +468,7 @@ module atg_cpu_win #(
 			q_rdata <= 32'd0;
 			st_idx <= 10'd0;
 			cycle <= 32'd0;
+			cycle_hi <= 32'd0;
 			irq_en <= 3'd0;
 			fence_pend <= 1'b0;
 			taken <= 1'b0;
@@ -511,6 +538,8 @@ module atg_cpu_win #(
 					uop_free_g[ugi] <= uop_free_inc;
 			end
 			cycle <= cycle_n;
+			if (cycle_co)
+				cycle_hi <= cycle_hi_n;
 			v_done <= 1'b0;
 			ev_result <= 1'b0;
 			m_en_r <= 1'b0;
@@ -686,7 +715,7 @@ module atg_cpu_win #(
 	end
 
 	wire unused_ok = &{1'b0, d_addr[1:0], q_dmem_ctl, q_uop_last_r};
-	wire unused_cycle = &{1'b0, cycle_co};
+	wire unused_cycle = &{1'b0, cycle_hi_co};
 endmodule
 
 `default_nettype wire
