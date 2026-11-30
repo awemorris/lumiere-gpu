@@ -1577,14 +1577,7 @@ module atg_cp_ctl #(
 		end else begin
 			case (st)
 			S_IDLE:
-				if (ctrl_halt) begin
-					st_nr         = S_HALTING;
-					lc_halting_nr = 1'b1;
-					lc_abort_nr   = 1'b0;
-					open_nr       = 4'b0000;
-					halt_nr       = 3'b111;
-					st_is_run_nr  = 1'b0;
-				end else if (ctrl_run) begin
+				if (ctrl_run) begin
 					st_nr         = S_RUN;
 					lc_halting_nr = 1'b0;
 					lc_abort_nr   = 1'b0;
@@ -1772,7 +1765,7 @@ module atg_cp_ctl #(
 			ctrl_halt   <= 1'b0;
 			ctrl_wdt_en <= 1'b0;
 			irq_global  <= 1'b0;
-		end else if (wr_ctrl) begin
+		end else if (wr_ctrl && !resetting) begin
 			if (hcr_wdata[GHCI_CTRL_RESET]) begin
 				ctrl_run    <= 1'b0;
 				ctrl_halt   <= 1'b0;

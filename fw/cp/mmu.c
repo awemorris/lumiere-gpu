@@ -659,6 +659,31 @@ mmu_unmap_tbl_do(
 			path_idx[lvl] = idx;
 			cur_tbl = entry & ~0xFFFull;
 			if (is_private && mmu_is_global_tbl(cur_tbl, cur_va, lvl + 1u)) {
+				if (session_id == GHCI_SESSION_ALL) {
+					uint64_t span = mmu_level_span(lvl);
+					uint64_t bva = cur_va & ~(span - 1ull);
+					if (mmu_table_all_in_range(cur_tbl, lvl + 1u, bva, gpu_va, end_va)) {
+						mmu_write_entry(path_tbl[lvl] + path_idx[lvl] * entry_sz, 0ull);
+						cur_tbl = path_tbl[lvl];
+						for (; lvl >= 1u; lvl--) {
+							if (!mmu_table_is_empty(cur_tbl))
+								break;
+							mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull);
+							if (comp_pa != ~0ull && *freed_total < max_freed) {
+								uint32_t ent[4];
+								ent[0] = (uint32_t)cur_tbl;
+								ent[1] = (uint32_t)(cur_tbl >> 32);
+								ent[2] = 4096u;
+								ent[3] = 0u;
+								(void)fw_copy_out64(comp_pa + 16ull + (uint64_t)(*freed_total) * 16ull, ent, sizeof(ent));
+							}
+							(*freed_total)++;
+							if ((cur_tbl >> 32) == 0ull && fw_heap_contains((uint32_t)cur_tbl))
+								fw_heap_free(session_id, (uint32_t)cur_tbl, 4096u);
+							cur_tbl = path_tbl[lvl - 1u];
+						}
+					}
+				}
 				cur_tbl = 0ull;
 				break;
 			}
@@ -902,14 +927,14 @@ fw_mmu_unmap_ex(
 
 		cnt = 0u;
 		(void)fw_wait_units();
-		mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_global_root, 0, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 		for (i = 0u; i < MMU_HW_SLOTS; i++) {
 			if (!mmu_slots[i].active)
 				continue;
-			mmu_unmap_tbl_do(mmu_slots[i].session_id, mmu_slots[i].root_pt, 1, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
+			mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_slots[i].root_pt, 1, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 			while (hw_read(HW_MMU_INFLIGHT) > 0) {}
 			hw_write(HW_MMU_FLUSH, ((i & 0xFu) << 4) | 1u);
 		}
+		mmu_unmap_tbl_do(GHCI_SESSION_ALL, mmu_global_root, 0, gpu_va, size_bytes, comp_pa, max_freed, &cnt);
 		if (freed_total != NULL)
 			*freed_total = cnt;
 		return FW_VK_SUCCESS;
@@ -1131,6 +1156,8 @@ mmu_translate_perm(
 		*pa_out = gpu_va;
 		return 0;
 	}
+	if (mmu_va_bits < 64u && (gpu_va >> mmu_va_bits) != 0ull)
+		return -1;
 	s = mmu_find_slot(session_id);
 	if (s < 0 || mmu_slots[s].faulted)
 		return -1;

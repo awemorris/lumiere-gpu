@@ -556,7 +556,8 @@ fw_cmd_bind_pipeline_pso(
 		    (pso.vs_code_va != 0u && pso.ms_code_va != 0u) ||
 		    (pso.ms_code_va != 0u && !has_mesh_cap) ||
 		    (pso.fs_code_va != 0u && pso.vs_code_va == 0u && pso.ms_code_va == 0u) ||
-		    (has_cs && lds > max_lds_bytes) ||
+		    ((has_cs || pso.ms_code_va != 0u) &&
+		     (lds > max_lds_bytes || (lds != 0u && (lds & (lds - 1u)) != 0u))) ||
 		    ((pso.flags & GHCI_PSO_FLAG_HAS_EXT_STAGES) != 0u &&
 		     (has_cs || pso.ms_code_va != 0u) &&
 		     (pso_ext.tcs_code_va != 0u || pso_ext.tes_code_va != 0u || pso_ext.gs_code_va != 0u))) {

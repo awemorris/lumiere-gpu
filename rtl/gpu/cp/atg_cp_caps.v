@@ -450,7 +450,7 @@ module atg_cp_caps #(
 		(DC_TEST_MODE != 0) ? 8'd1 : 8'd2,         /* [31:24] FIXED_MODE_COUNT */
 		3'd1,                                      /* [23:21] DISPLAY_COUNT */
 		(DC_HAS_I2C != 0) ? 1'b1 : 1'b0,           /* [20] HAS_I2C */
-		1'b1,                                      /* [19] HAS_SENSE */
+		1'b0,                                      /* [19] HAS_SENSE */
 		(DC_HAS_CURSOR != 0) ? 1'b1 : 1'b0,        /* [18] HAS_CURSOR */
 		1'b0,                                      /* [17] TMDS_SCRAMBLE */
 		1'b0,                                      /* [16] ARBITRARY_PCLK */
