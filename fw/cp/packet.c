@@ -83,7 +83,8 @@ fw_packet_run(
 				fkind = 6u; /* GHCI_FAULT_KIND_PROT_FAULT */
 			else if (status == FW_VK_ERROR_DEVICE_LOST)
 				fkind = 5u; /* GHCI_FAULT_KIND_AXI_ERROR */
-			if ((op8 >= 0x10u && op8 <= 0x18u) || (fkind == 3u && op8 != 0x32u) ||
+			if ((op8 >= 0x10u && op8 <= 0x18u) ||
+			    (fkind == 3u && (op8 != 0x32u || ghci_sec_fault_va() == 0ull)) ||
 			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
 			{

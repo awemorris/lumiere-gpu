@@ -586,6 +586,11 @@ fw_cmd_bind_pipeline_pso(
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
+	if ((pso.flags & GHCI_PSO_FLAG_HAS_EXT_STAGES) != 0u &&
+	    pso_ext.tcs_code_va == 0u && pso_ext.tes_code_va == 0u && pso_ext.gs_code_va == 0u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 
 	fw_emit_begin(NULL, command->tag);
 	if (has_gfx) {
@@ -708,6 +713,8 @@ fw_cmd_bind_pipeline_pso(
 		}
 		fw_emit_set(GHCI_S_WG_SIZE, (lx & 0xFFu) | ((ly & 0xFFu) << 8) | ((lz & 0xFFu) << 16));
 		fw_emit_set(GHCI_S_LDS_BYTES, lds);
+	} else if (pso.ms_code_va != 0u) {
+		fw_emit_set(GHCI_S_LDS_BYTES, pso.compute_lds_and_flags & 0xFFFFu);
 	}
 
 	(void)fw_emit_end();
@@ -1011,7 +1018,7 @@ fw_cmd_bind_descriptor_table_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if ((set_word >> 16) != 0u || set >= 8u || (table_va & align_mask) != 0ull) {
+	if (set >= 8u || (table_va & align_mask) != 0ull) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -2522,7 +2529,12 @@ ghci_sw_resolve(
 				return err;
 			if (mode == 3u) {
 				memcpy(out, sbuf, tb);
-			} else if (info == NULL) {
+			} else if (info == NULL ||
+				   fmt == GHCI_FMT_D16_UNORM ||
+				   fmt == GHCI_FMT_X8D24_UNORM_P32 ||
+				   fmt == GHCI_FMT_D32_SFLOAT ||
+				   fmt == GHCI_FMT_D24_UNORM_S8_UINT ||
+				   fmt == GHCI_FMT_D32_SFLOAT_S8_UINT) {
 				/* Depth/stencil formats (D16_UNORM, D24S8, D32_SFLOAT, D32_SFLOAT_S8) */
 				if (fmt == GHCI_FMT_D16_UNORM) {
 					uint16_t v0;

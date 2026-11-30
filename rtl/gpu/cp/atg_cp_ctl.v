@@ -1064,7 +1064,7 @@ module atg_cp_ctl #(
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
-			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
+			if (take_fault && is_session_fault && !f_s0_v_r[0] && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
 				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
 				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
 				cli_fault_addr <= {f_mc_v_r[4] ? f_mc_addr_hi_r : 32'd0, n_addr};

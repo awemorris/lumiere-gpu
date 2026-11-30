@@ -456,7 +456,7 @@ module atg_cp #(
 			alias_we_state  <= 1'b0;
 			alias_idx_state <= 10'd0;
 		end else begin
-			hcr_we_ctl      <= s_hcr_we && (s_hcr_widx[9:6] == 4'd0);
+			hcr_we_ctl      <= s_hcr_we && ((s_hcr_widx[9:6] == 4'd0) || (s_hcr_widx == 10'd118) || (s_hcr_widx == 10'd119));
 			hcr_we_fence    <= s_hcr_we && (s_hcr_widx == 10'd28);
 			hcr_we_dbg      <= s_hcr_we;
 			hcr_we_disp     <= s_hcr_we;
@@ -569,7 +569,7 @@ module atg_cp #(
 			alias_we_state  <= 1'b0;
 			alias_idx_state <= 10'd0;
 		end else begin
-			hcr_we_ctl      <= s_hcr_we && (s_hcr_widx[9:6] == 4'd0);
+			hcr_we_ctl      <= s_hcr_we && ((s_hcr_widx[9:6] == 4'd0) || (s_hcr_widx == 10'd118) || (s_hcr_widx == 10'd119));
 			hcr_we_fence    <= s_hcr_we && (s_hcr_widx == 10'd28);
 			hcr_we_dbg      <= s_hcr_we;
 			hcr_we_disp     <= s_hcr_we;
@@ -714,7 +714,7 @@ module atg_cp #(
 			alias_we_state  <= 1'b0;
 			alias_idx_state <= 10'd0;
 		end else begin
-			hcr_we_ctl      <= s_hcr_we && (s_hcr_widx[9:6] == 4'd0);
+			hcr_we_ctl      <= s_hcr_we && ((s_hcr_widx[9:6] == 4'd0) || (s_hcr_widx == 10'd118) || (s_hcr_widx == 10'd119));
 			hcr_we_fence    <= s_hcr_we && (s_hcr_widx == 10'd28);
 			hcr_we_dbg      <= s_hcr_we;
 			hcr_we_disp     <= s_hcr_we;
@@ -798,7 +798,7 @@ module atg_cp #(
 			alias_we_state  <= 1'b0;
 			alias_idx_state <= 10'd0;
 		end else begin
-			hcr_we_ctl      <= s_hcr_we && (s_hcr_widx[9:6] == 4'd0);
+			hcr_we_ctl      <= s_hcr_we && ((s_hcr_widx[9:6] == 4'd0) || (s_hcr_widx == 10'd118) || (s_hcr_widx == 10'd119));
 			hcr_we_fence    <= s_hcr_we && (s_hcr_widx == 10'd28);
 			hcr_we_dbg      <= s_hcr_we;
 			hcr_we_disp     <= s_hcr_we;
