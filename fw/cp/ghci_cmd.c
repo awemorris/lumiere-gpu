@@ -78,6 +78,15 @@ ghci_check_pkt(
 	return 1;
 }
 
+static uint32_t ghci_pa_valid(uint64_t pa, uint64_t bytes);
+static int ghci_sw_resolve_access(uint64_t va, uint32_t bytes, int write, uint64_t *pa_out);
+static int ghci_sw_blit(
+	uint32_t src_va, uint32_t dst_va, uint32_t src_pitch, uint32_t dst_pitch,
+	uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1,
+	uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
+	uint32_t src_fmt, uint32_t dst_fmt,
+	uint32_t lin_flt, uint32_t src_tiled, uint32_t dst_tiled);
+
 static uint32_t
 ghci_ext_cap_feature(void)
 {
@@ -485,10 +494,6 @@ fw_cmd_bind_pipeline_pso(
 			command->status = error;
 			return;
 		}
-		if (pso_ext.tcs_code_va != 0u || pso_ext.tes_code_va != 0u || pso_ext.gs_code_va != 0u) {
-			command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-			return;
-		}
 	}
 
 	dev_caps = hw_read(HW_DEVICE_CAPS);
@@ -521,6 +526,12 @@ fw_cmd_bind_pipeline_pso(
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
+	}
+
+	if ((pso.flags & GHCI_PSO_FLAG_HAS_EXT_STAGES) != 0u &&
+	    (pso_ext.tcs_code_va != 0u || pso_ext.tes_code_va != 0u || pso_ext.gs_code_va != 0u)) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
 	}
 
 	fw_emit_begin(NULL, command->tag);
@@ -925,15 +936,46 @@ fw_cmd_execute_commands_packet(
 	}
 
 	sec_depth++;
-	fw_reader_init(&sec_reader, (uint32_t)secondary_va, command_dwords * 4u);
+	{
+		uint64_t sec_pa = secondary_va;
+		if (fw_mmu_walker_present()) {
+			int tr = fw_mmu_translate_read(bound_session_id, secondary_va, &sec_pa);
+			if (tr != 0) {
+				sec_depth--;
+				command->status = (tr == -2) ? -101 : -100;
+				return;
+			}
+		} else if (fw_prot_present()) {
+			if (fw_prot_check_read(bound_session_id, (uint32_t)secondary_va, command_dwords * 4u) != 0) {
+				sec_depth--;
+				command->status = -102;
+				return;
+			}
+		}
+		if ((sec_pa >> 32) != 0ull) {
+			sec_depth--;
+			command->status = FW_VK_ERROR_DEVICE_LOST;
+			return;
+		}
+		fw_reader_init(&sec_reader, (uint32_t)sec_pa, command_dwords * 4u);
+	}
 	while (!sec_reader.error && (sec_reader.end > sec_reader.addr)) {
 		uint32_t next_addr;
 
 		hdr = fw_reader_u32(&sec_reader);
 		opcode = GHCI_HEADER_OPCODE(hdr);
 		dw_count = GHCI_HEADER_DWORDS(hdr);
-		if (dw_count < 1u || opcode == GHCI_CMD_EXECUTE_COMMANDS ||
-		    (dw_count - 1u) > ((sec_reader.end - sec_reader.addr) / 4u)) {
+		if (dw_count < 1u || (dw_count - 1u) > ((sec_reader.end - sec_reader.addr) / 4u)) {
+			command->status = FW_VK_ERROR_FORMAT_NOT_SUPPORTED;
+			command->stop = 1;
+			break;
+		}
+		if ((opcode >= 0x10u && opcode <= 0x18u) || (opcode >= 0x50u && opcode <= 0x57u)) {
+			command->status = -102;
+			command->stop = 1;
+			break;
+		}
+		if (opcode == GHCI_CMD_EXECUTE_COMMANDS) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			command->stop = 1;
 			break;
@@ -941,7 +983,7 @@ fw_cmd_execute_commands_packet(
 		next_addr = sec_reader.addr + (dw_count - 1u) * 4u;
 
 		if (opcode != GHCI_CMD_NOP) {
-			sub_cmd.number = opcode;
+			sub_cmd.number = 0x100u | opcode;
 			sub_cmd.tag = command->tag;
 			sub_cmd.reader = &sec_reader;
 			sub_cmd.in_frame = 1;
@@ -987,9 +1029,9 @@ fw_cmd_vm_map_packet(
 	    reserved0 != 0u || reserved1 != 0u ||
 	    (!fw_mmu_walker_present() && (pt_mem_pa != 0u || pt_mem_bytes != 0u)) ||
 	    (fw_mmu_walker_present() && pt_mem_bytes != 0u &&
-	     (pt_mem_pa == 0ull || (pt_mem_pa >> 32) != 0u || (pt_mem_pa & 0xFFFu) != 0u ||
-	      (pt_mem_bytes & 0xFFFu) != 0u || fw_heap_overlaps((uint32_t)pt_mem_pa, pt_mem_bytes))) ||
-	    (comp_pa >> 32) != 0u || (comp_pa & 0x1Fu) != 0u) {
+	     (pt_mem_pa == 0ull || !ghci_pa_valid(pt_mem_pa, pt_mem_bytes) || (pt_mem_pa & 0xFFFu) != 0u ||
+	      (pt_mem_bytes & 0xFFFu) != 0u)) ||
+	    !ghci_pa_valid(comp_pa, 32u) || (comp_pa & 0x1Fu) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -1000,7 +1042,7 @@ fw_cmd_vm_map_packet(
 	}
 	if (fw_mmu_walker_present()) {
 		uint32_t req_pt_bytes;
-		fw_mmu_set_pt_mem((uint32_t)pt_mem_pa, pt_mem_bytes);
+		fw_mmu_set_pt_mem(pt_mem_pa, pt_mem_bytes);
 		error = fw_mmu_map(session_id, flags, gpu_va, phys_addr, size_bytes);
 		memset(&comp, 0, sizeof(comp));
 		if (error == 0)
@@ -1042,7 +1084,7 @@ fw_cmd_vm_map_packet(
 		return;
 	}
 	if (comp_pa != 0u)
-		(void)fw_copy_out((uint32_t)comp_pa, &comp, sizeof(comp));
+		(void)fw_copy_out64(comp_pa, &comp, sizeof(comp));
 }
 
 /*
@@ -1067,8 +1109,8 @@ fw_cmd_vm_unmap_packet(
 		return;
 	if ((session_id >> 16) != 0u || flags != 0u ||
 	    reserved0 != 0u || reserved1 != 0u ||
-	    (comp_pa >> 32) != 0u || (comp_pa & 0x3Fu) != 0u ||
-	    (comp_pa != 0u && (comp_bytes < 64u || (comp_bytes & 0x3Fu) != 0u))) {
+	    !ghci_pa_valid(comp_pa, comp_bytes) || (comp_pa & 0x3Fu) != 0u ||
+	    comp_bytes < 64u || (comp_bytes & 0x3Fu) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
@@ -1099,7 +1141,7 @@ fw_cmd_vm_unmap_packet(
 	comp_hdr[2] = 0u;
 	comp_hdr[3] = (error < 0) ? 64u : 0u;
 	if (comp_pa != 0u)
-		(void)fw_copy_out((uint32_t)comp_pa, comp_hdr, sizeof(comp_hdr));
+		(void)fw_copy_out64(comp_pa, comp_hdr, sizeof(comp_hdr));
 }
 
 /*
@@ -1132,9 +1174,8 @@ fw_cmd_session_open_packet(
 		return;
 	}
 	if (fw_mmu_walker_present()) {
-		if (!mmu_enabled || init_pt_pa == 0u || (init_pt_pa >> 32) != 0u ||
-		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u ||
-		    fw_heap_overlaps((uint32_t)init_pt_pa, 4096u)) {
+		if (!mmu_enabled || init_pt_pa == 0u || !ghci_pa_valid(init_pt_pa, 4096u) ||
+		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
@@ -1144,6 +1185,8 @@ fw_cmd_session_open_packet(
 	}
 	error = fw_session_open(session_id, 0u);
 	if (error != 0) {
+		if (fw_prot_slot(session_id) != 0u || fw_mmu_hw_slot(session_id) != 0u)
+			command->aux = 0x0020;
 		command->status = FW_VK_ERROR_INITIALIZATION_FAILED;
 		return;
 	}
@@ -1200,6 +1243,7 @@ fw_cmd_session_close_packet(
 	}
 	if (fw_mmu_walker_present() && fw_mmu_hw_slot(session_id) != 0u)
 		(void)fw_wait_units();
+	ghci_fault_poll();
 	fw_session_close(session_id);
 	fw_prot_close(session_id);
 	fw_mmu_session_close(session_id);
@@ -1274,7 +1318,8 @@ fw_cmd_fault_log_setup_packet(
 		return;
 	}
 	if (en) {
-		if ((ring_pa >> 32) != 0u || (ring_pa & 0x1Fu) != 0u ||
+		if (!ghci_pa_valid(ring_pa, (uint64_t)capacity * sizeof(GhciFaultRecord)) ||
+		    (ring_pa & 0x1Fu) != 0u ||
 		    capacity < 2u || (capacity & (capacity - 1u)) != 0u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
@@ -1285,16 +1330,17 @@ fw_cmd_fault_log_setup_packet(
 	}
 	if (comp_wr != 0u) {
 		uint64_t seq = fault_log_next_seq;
-		if ((comp_pa >> 32) != 0u || (comp_pa & 7u) != 0u) {
+		if (!ghci_pa_valid(comp_pa, sizeof(seq)) || (comp_pa & 7u) != 0u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
-		(void)fw_copy_out((uint32_t)comp_pa, &seq, sizeof(seq));
+		(void)fw_copy_out64(comp_pa, &seq, sizeof(seq));
 	}
 	fault_log_enabled = en;
 	fault_log_setup_seq = fault_log_next_seq;
 	fault_log_ring_pa = en ? ring_pa : 0ull;
 	fault_log_capacity = en ? capacity : 0u;
+	hw_write(HW_FAULT_LOG_CTL, en ? 1u : 0u);
 }
 
 static uint64_t
@@ -1309,45 +1355,87 @@ ghci_read_cycle64(void)
 	return ((uint64_t)hi1 << 32) | (uint64_t)lo;
 }
 
-void
-ghci_fault_poll(void)
+static uint32_t
+ghci_pa_valid(uint64_t pa, uint64_t bytes)
 {
-	uint32_t st, hw_slot, sid;
-	uint64_t va;
+	uint32_t pa_bits = 40u + ((hw_read(HW_BOOT_CAPS) >> 4) & 0xFu);
+	if (pa_bits < 64u && (pa >> pa_bits) != 0ull)
+		return 0u;
+	if (bytes != 0ull && (pa + bytes) < pa)
+		return 0u;
+	if ((pa >> 32) == 0ull && bytes != 0ull && fw_heap_overlaps((uint32_t)pa, (uint32_t)bytes))
+		return 0u;
+	return 1u;
+}
 
-	if (!fw_mmu_walker_present())
-		return;
-	st = hw_read(HW_MMU_STATUS);
-	if ((st & 1u) == 0u)
-		return;
-	va = ((uint64_t)hw_read(HW_MMU_FAULT_VA_HI) << 32) | hw_read(HW_MMU_FAULT_VA);
-	hw_write(HW_MMU_STATUS, st);
-	hw_slot = (st >> 5) & 0xFu;
-	sid = fw_mmu_slot_session(hw_slot);
-	if (sid != 0u) {
-		fw_mmu_mark_faulted(sid);
-		if (sid == bound_session_id)
-			bound_session_dropped = 1u;
-	}
+uint32_t
+ghci_bound_session(void)
+{
+	return bound_session_id;
+}
+
+void
+ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word)
+{
 	if (fault_log_enabled && fault_log_ring_pa != 0ull && fault_log_capacity >= 2u && sid != 0u) {
 		GhciFaultRecord rec;
 		uint32_t idx = (uint32_t)((fault_log_next_seq - fault_log_setup_seq) & (fault_log_capacity - 1u));
-		uint32_t mc_cli = (st >> 9) & 0xFu;
-		uint32_t unit = 0u;
-		if (mc_cli == 0u) unit = 6u;       /* BLT */
-		else if (mc_cli == 1u) unit = 1u;  /* VF */
-		else if (mc_cli == 2u) unit = 4u;  /* TU */
-		else if (mc_cli == 3u) unit = 5u;  /* ROP */
-		else if (mc_cli >= 5u) unit = 2u;  /* SU/SA */
 		rec.seq = fault_log_next_seq++;
-		rec.fault_addr = va;
+		rec.fault_addr = addr;
 		rec.timestamp = ghci_read_cycle64();
 		rec.session_id = sid & 0xFFFFu;
-		rec.fault_info_word = ((st >> 1) & 0xFu) | (unit << 4);
-		if (fw_copy_out((uint32_t)fault_log_ring_pa + idx * sizeof(GhciFaultRecord),
+		rec.fault_info_word = info_word;
+		if (fw_copy_out64(fault_log_ring_pa + (uint64_t)idx * sizeof(GhciFaultRecord),
 				&rec, sizeof(rec)) != 0) {
 			hw_write(HW_UOP_LAST, (0x3Fu << 24) | (5u << 8));
+		} else {
+			hw_write(HW_FAULT_LOG_CTL, 3u);
 		}
+	}
+}
+
+void
+ghci_fault_poll(void)
+{
+	uint32_t st, hw_slot, sid, cfi;
+	uint64_t va;
+
+	if (fw_mmu_walker_present()) {
+		st = hw_read(HW_MMU_STATUS);
+		if ((st & 1u) != 0u) {
+			uint32_t mc_cli = (st >> 9) & 0xFu;
+			uint32_t unit = 0u;
+			uint32_t wr = (st >> 13) & 1u;
+			va = ((uint64_t)hw_read(HW_MMU_FAULT_VA_HI) << 32) | hw_read(HW_MMU_FAULT_VA);
+			hw_write(HW_MMU_STATUS, st);
+			hw_slot = (st >> 5) & 0xFu;
+			sid = fw_mmu_slot_session(hw_slot);
+			if (sid != 0u) {
+				fw_mmu_mark_faulted(sid);
+				fw_prot_mark_faulted(sid);
+				if (sid == bound_session_id)
+					bound_session_dropped = 1u;
+			}
+			if (mc_cli == 0u) unit = 6u;       /* BLT */
+			else if (mc_cli == 1u) unit = 1u;  /* VF */
+			else if (mc_cli == 2u) unit = 4u;  /* TU */
+			else if (mc_cli == 3u) unit = 5u;  /* ROP */
+			else if (mc_cli >= 5u) unit = 2u;  /* SU/SA */
+			ghci_fault_log_write(sid, va, ((st >> 1) & 0xFu) | (unit << 4) | (wr << 20));
+		}
+	}
+	cfi = hw_read(HW_CLI_FAULT_INFO);
+	if ((cfi & 1u) != 0u) {
+		va = ((uint64_t)hw_read(HW_CLI_FAULT_ADDR_HI) << 32) | hw_read(HW_CLI_FAULT_ADDR);
+		hw_write(HW_CLI_FAULT_INFO, 1u);
+		sid = cfi >> 16;
+		if (sid != 0u) {
+			fw_mmu_mark_faulted(sid);
+			fw_prot_mark_faulted(sid);
+			if (sid == bound_session_id)
+				bound_session_dropped = 1u;
+		}
+		ghci_fault_log_write(sid, va, ((cfi >> 1) & 0xFFu) | (((cfi >> 9) & 1u) << 20));
 	}
 }
 
@@ -1402,14 +1490,16 @@ fw_cmd_mmu_enable_packet(
 		return;
 	}
 	if (mmu_enabled != 0u || flags != 0u || reserved != 0u ||
-	    init_pt_pa == 0u || (init_pt_pa >> 32) != 0u ||
-	    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u ||
-	    fw_heap_overlaps((uint32_t)init_pt_pa, 4096u)) {
+	    init_pt_pa == 0u || !ghci_pa_valid(init_pt_pa, 4096u) ||
+	    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
 	mmu_enabled = 1u;
 	fw_mmu_enable_root(init_pt_pa);
+	fw_emit_begin(NULL, 0u);
+	fw_emit_set(0x1FBu, 1u);
+	(void)fw_emit_end();
 }
 
 /*
@@ -1582,6 +1672,18 @@ fw_cmd_set_dynamic_state_packet(
 			(void)fw_emit_end();
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
+		}
+		{
+			uint64_t tva = ((uint64_t)p1 << 32) | (uint64_t)p0;
+			if (tva != 0ull) {
+				uint64_t tpa = 0ull;
+				int err = ghci_sw_resolve_access(tva, 256u, 0, &tpa);
+				if (err != 0) {
+					(void)fw_emit_end();
+					command->status = err;
+					return;
+				}
+			}
 		}
 		break;
 	default:
@@ -2024,23 +2126,37 @@ ghci_sw_resolve_access(
 }
 
 static uint32_t
-ghci_sw_rsv_u8(
-	const uint8_t *s,
-	uint32_t n,
-	uint32_t stride,
-	uint32_t mode)
+ghci_f32_ord(uint32_t f)
 {
-	uint32_t i, acc = s[0], mn = s[0], mx = s[0];
-	for (i = 1u; i < n; i++) {
-		uint32_t v = s[i * stride];
-		acc += v;
-		if (v < mn) mn = v;
-		if (v > mx) mx = v;
-	}
-	if (mode == 1u) return mn;
-	if (mode == 2u) return mx;
-	if (mode == 3u) return s[0];
-	return (acc + (n >> 1)) / n;
+	return (f & 0x80000000u) ? ~f : (f | 0x80000000u);
+}
+
+static uint32_t
+ghci_f32_div_n(uint32_t f, uint32_t n)
+{
+	uint32_t exp = (f >> 23) & 0xFFu;
+	uint32_t sh = (n == 4u) ? 2u : ((n == 2u) ? 1u : 0u);
+	if (f == 0u || exp <= sh)
+		return 0u;
+	return f - (sh << 23);
+}
+
+static int
+ghci_hw_resolve_ok(uint32_t fmt, uint32_t samples, uint32_t mode)
+{
+	const struct fw_format *info;
+	if (samples != 4u)
+		return 0;
+	if (mode == 3u)
+		return 1;
+	if (mode != 0u)
+		return 0;
+	info = fw_format_find(ghci_fmt_to_vk(fmt));
+	if (info == NULL)
+		return 0;
+	return (info->type == FW_FMT_UNORM && info->comp[0].width == 8u) ||
+	       (info->type == FW_FMT_SRGB) ||
+	       (info->type == FW_FMT_SFLOAT);
 }
 
 static int
@@ -2052,6 +2168,7 @@ ghci_sw_resolve(
 	uint32_t src_xy,
 	uint32_t dst_xy,
 	uint32_t extent,
+	uint32_t fmt,
 	uint32_t tb,
 	uint32_t n_samples,
 	uint32_t mode)
@@ -2059,7 +2176,9 @@ ghci_sw_resolve(
 	uint32_t sx0 = src_xy & 0xFFFFu, sy0 = src_xy >> 16;
 	uint32_t dx0 = dst_xy & 0xFFFFu, dy0 = dst_xy >> 16;
 	uint32_t w = extent & 0xFFFFu, h = extent >> 16;
-	uint32_t y, x, b;
+	uint32_t vk_fmt = ghci_fmt_to_vk(fmt);
+	const struct fw_format *info = fw_format_find(vk_fmt);
+	uint32_t y, x, i, c;
 	(void)fw_wait_units();
 	for (y = 0u; y < h; y++) {
 		for (x = 0u; x < w; x++) {
@@ -2078,13 +2197,54 @@ ghci_sw_resolve(
 			if ((s_pa >> 32) != 0ull || (d_pa >> 32) != 0ull ||
 			    fw_copy_in((uint32_t)s_pa, sbuf, n_samples * tb) != 0)
 				return FW_VK_ERROR_DEVICE_LOST;
-			if (mode == 3u) {
+			if (mode == 3u || info == NULL) {
 				memcpy(out, sbuf, tb);
 			} else {
-				for (b = 0u; b < tb; b++)
-					out[b] = (uint8_t)ghci_sw_rsv_u8(&sbuf[b], n_samples, tb, mode);
+				uint32_t res_c[4];
+				uint32_t s_raw[4], out_raw[4];
+				uint32_t s_c[4];
+				memset(s_raw, 0, sizeof(s_raw));
+				memcpy(s_raw, sbuf, tb);
+				(void)fw_format_unpack_color(vk_fmt, s_raw, res_c);
+				for (i = 1u; i < n_samples; i++) {
+					memset(s_raw, 0, sizeof(s_raw));
+					memcpy(s_raw, &sbuf[i * tb], tb);
+					(void)fw_format_unpack_color(vk_fmt, s_raw, s_c);
+					for (c = 0u; c < 4u; c++) {
+						if (mode == 0u) {
+							if (info->type == FW_FMT_UINT || info->type == FW_FMT_SINT)
+								res_c[c] += s_c[c];
+							else
+								res_c[c] = fw_f32_add(res_c[c], s_c[c]);
+						} else if (info->type == FW_FMT_UINT) {
+							if ((mode == 1u && s_c[c] < res_c[c]) ||
+							    (mode == 2u && s_c[c] > res_c[c]))
+								res_c[c] = s_c[c];
+						} else if (info->type == FW_FMT_SINT) {
+							if ((mode == 1u && (int32_t)s_c[c] < (int32_t)res_c[c]) ||
+							    (mode == 2u && (int32_t)s_c[c] > (int32_t)res_c[c]))
+								res_c[c] = s_c[c];
+						} else {
+							if ((mode == 1u && ghci_f32_ord(s_c[c]) < ghci_f32_ord(res_c[c])) ||
+							    (mode == 2u && ghci_f32_ord(s_c[c]) > ghci_f32_ord(res_c[c])))
+								res_c[c] = s_c[c];
+						}
+					}
+				}
+				if (mode == 0u) {
+					for (c = 0u; c < 4u; c++) {
+						if (info->type == FW_FMT_UINT)
+							res_c[c] = (res_c[c] + (n_samples >> 1)) / n_samples;
+						else if (info->type == FW_FMT_SINT)
+							res_c[c] = (uint32_t)((int32_t)res_c[c] / (int32_t)n_samples);
+						else
+							res_c[c] = ghci_f32_div_n(res_c[c], n_samples);
+					}
+				}
+				(void)fw_format_pack_color(vk_fmt, res_c, out_raw);
+				memcpy(out, out_raw, tb);
 			}
-			if (fw_copy_out((uint32_t)d_pa, out, tb) != 0)
+			if (fw_copy_out64(d_pa, out, tb) != 0)
 				return FW_VK_ERROR_DEVICE_LOST;
 		}
 	}
@@ -2111,7 +2271,7 @@ fw_cmd_end_render_pass_packet(
 	if (bound_rp_resolve_va != 0u && bound_rp_src_va != 0u && bound_rp_samples > 1u) {
 		struct ghci_fmt_desc rfd;
 		uint32_t tb = ghci_fmt_info(bound_rp_resolve_fmt, &rfd) ? rfd.bytes : 4u;
-		if (bound_rp_samples == 4u && (bound_rp_resolve_mode == 0u || bound_rp_resolve_mode == 3u)) {
+		if (ghci_hw_resolve_ok(bound_rp_resolve_fmt, bound_rp_samples, bound_rp_resolve_mode)) {
 			struct fw_blt blt;
 			uint32_t rsv_avg = (bound_rp_resolve_mode == 3u) ? 2u : fw_resolve_average(ghci_fmt_to_vk(bound_rp_resolve_fmt));
 			memset(&blt, 0, sizeof(blt));
@@ -2129,7 +2289,7 @@ fw_cmd_end_render_pass_packet(
 			err = ghci_sw_resolve(bound_rp_src_va, bound_rp_resolve_va,
 					      bound_rp_src_pitch, bound_rp_resolve_pitch,
 					      0u, 0u, GHCI_XY(bound_rp_width, bound_rp_height),
-					      tb, bound_rp_samples, bound_rp_resolve_mode);
+					      bound_rp_resolve_fmt, tb, bound_rp_samples, bound_rp_resolve_mode);
 			bound_rp_resolve_va = 0u;
 			if (err != 0) {
 				command->status = err;
@@ -2294,20 +2454,180 @@ fw_cmd_copy_image_packet(
 		extent = GHCI_XY(((extent & 0xFFFFu) + 3u) >> 2, ((extent >> 16) + 3u) >> 2);
 	}
 	memset(&blt, 0, sizeof(blt));
-	blt.op = (((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u) ?
-		(((fmt_flags >> 9) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_UNTILE) : GHCI_BLT_COPY) |
-		fw_blt_pixel(tb);
-	blt.dst = (uint32_t)dst_va;
-	blt.dst_stride = dst_pitch;
-	blt.src = (uint32_t)src_va;
-	blt.src_stride = src_pitch;
-	blt.dst_xy = dst_xy;
-	blt.src_xy = src_xy;
-	blt.size = extent;
+	if (tb == 12u && ((fmt_flags >> 8) & 3u) == 0u) {
+		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = dst_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = src_pitch;
+		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
+		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
+		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
+	} else if (tb == 12u) {
+		int err = ghci_sw_blit((uint32_t)src_va, (uint32_t)dst_va,
+				       src_pitch, dst_pitch,
+				       src_xy & 0xFFFFu, src_xy >> 16,
+				       (src_xy & 0xFFFFu) + (extent & 0xFFFFu), (src_xy >> 16) + (extent >> 16),
+				       dst_xy & 0xFFFFu, dst_xy >> 16,
+				       (dst_xy & 0xFFFFu) + (extent & 0xFFFFu), (dst_xy >> 16) + (extent >> 16),
+				       fmt_flags & 0xFFu, fmt_flags & 0xFFu,
+				       0u, (fmt_flags >> 8) & 1u, (fmt_flags >> 9) & 1u);
+		if (err != 0)
+			command->status = err;
+		return;
+	} else {
+		blt.op = (((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u) ?
+			(((fmt_flags >> 9) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_UNTILE) : GHCI_BLT_COPY) |
+			fw_blt_pixel(tb);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = dst_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = src_pitch;
+		blt.dst_xy = dst_xy;
+		blt.src_xy = src_xy;
+		blt.size = extent;
+	}
 
 	fw_emit_begin(NULL, command->tag);
 	fw_blt_emit(&blt);
 	(void)fw_emit_end();
+}
+
+static uint64_t
+ghci_img_addr(
+	uint64_t base,
+	uint32_t pitch,
+	uint32_t x,
+	uint32_t y,
+	uint32_t tb,
+	uint32_t tiled)
+{
+	if (!tiled)
+		return base + (uint64_t)y * pitch + (uint64_t)x * tb;
+	return base + (uint64_t)(y >> 2) * ((uint64_t)pitch << 2) +
+	       (uint64_t)(x >> 2) * (16ull * tb) +
+	       (uint64_t)(((y & 3u) * 4u + (x & 3u)) * tb);
+}
+
+static uint32_t
+ghci_q16_to_f32(int32_t q16)
+{
+	uint32_t bits, exp;
+	if (q16 == 0)
+		return 0u;
+	bits = fw_f32_from_int(q16);
+	exp = (bits >> 23) & 0xFFu;
+	if (exp > 16u)
+		return bits - (16u << 23);
+	return 0u;
+}
+
+static int
+ghci_sw_blit(
+	uint32_t src_va,
+	uint32_t dst_va,
+	uint32_t src_pitch,
+	uint32_t dst_pitch,
+	uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1,
+	uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
+	uint32_t src_fmt, uint32_t dst_fmt,
+	uint32_t lin_flt, uint32_t src_tiled, uint32_t dst_tiled)
+{
+	struct ghci_fmt_desc sfd, dfd;
+	uint32_t stb, dtb;
+	uint32_t src_vk = ghci_fmt_to_vk(src_fmt);
+	uint32_t dst_vk = ghci_fmt_to_vk(dst_fmt);
+	uint32_t w = (dx1 >= dx0) ? (dx1 - dx0) : (dx0 - dx1);
+	uint32_t h = (dy1 >= dy0) ? (dy1 - dy0) : (dy0 - dy1);
+	uint32_t sw = (sx1 >= sx0) ? (sx1 - sx0) : (sx0 - sx1);
+	uint32_t sh = (sy1 >= sy0) ? (sy1 - sy0) : (sy0 - sy1);
+	uint32_t dy, dx, c;
+
+	(void)ghci_fmt_info(src_fmt, &sfd);
+	(void)ghci_fmt_info(dst_fmt, &dfd);
+	stb = sfd.bytes;
+	dtb = dfd.bytes;
+	(void)fw_wait_units();
+
+	for (dy = 0u; dy < h; dy++) {
+		uint32_t sy_fp = ((dy * 2u + 1u) * sh << 7) / h;
+		uint32_t sy_i = (sy_fp >= 128u) ? ((sy_fp - 128u) >> 8) : 0u;
+		uint32_t fy = (sy_fp >= 128u) ? ((sy_fp - 128u) & 0xFFu) : 0u;
+		uint32_t dy_pos = (dy1 > dy0) ? (dy0 + dy) : (dy0 - 1u - dy);
+		for (dx = 0u; dx < w; dx++) {
+			uint32_t sx_fp = ((dx * 2u + 1u) * sw << 7) / w;
+			uint32_t sx_i = (sx_fp >= 128u) ? ((sx_fp - 128u) >> 8) : 0u;
+			uint32_t fx = (sx_fp >= 128u) ? ((sx_fp - 128u) & 0xFFu) : 0u;
+			uint32_t dx_pos = (dx1 > dx0) ? (dx0 + dx) : (dx0 - 1u - dx);
+			uint64_t d_va = ghci_img_addr(dst_va, dst_pitch, dx_pos, dy_pos, dtb, dst_tiled);
+			uint64_t d_pa = 0ull;
+			uint32_t out_raw[4] = {0u, 0u, 0u, 0u};
+			int err = ghci_sw_resolve_access(d_va, dtb, 1, &d_pa);
+			if (err != 0)
+				return err;
+			if (!lin_flt) {
+				uint32_t sy_off = (dy * sh) / h;
+				uint32_t sx_off = (dx * sw) / w;
+				uint32_t sy_pos = (sy1 > sy0) ? (sy0 + sy_off) : (sy0 - 1u - sy_off);
+				uint32_t sx_pos = (sx1 > sx0) ? (sx0 + sx_off) : (sx0 - 1u - sx_off);
+				uint64_t s_va = ghci_img_addr(src_va, src_pitch, sx_pos, sy_pos, stb, src_tiled);
+				uint64_t s_pa = 0ull;
+				uint32_t s_raw[4] = {0u, 0u, 0u, 0u};
+				err = ghci_sw_resolve_access(s_va, stb, 0, &s_pa);
+				if (err != 0)
+					return err;
+				if ((s_pa >> 32) != 0ull || fw_copy_in((uint32_t)s_pa, s_raw, stb) != 0)
+					return FW_VK_ERROR_DEVICE_LOST;
+				if (src_fmt == dst_fmt) {
+					memcpy(out_raw, s_raw, dtb);
+				} else {
+					uint32_t col[4];
+					if (fw_format_unpack_color(src_vk, s_raw, col) != 0 ||
+					    fw_format_pack_color(dst_vk, col, out_raw) != 0)
+						return FW_VK_ERROR_UNKNOWN;
+				}
+			} else {
+				uint32_t sx_a = (sx_i < sw) ? sx_i : (sw - 1u);
+				uint32_t sx_b = (sx_a + 1u < sw) ? (sx_a + 1u) : sx_a;
+				uint32_t sy_a = (sy_i < sh) ? sy_i : (sh - 1u);
+				uint32_t sy_b = (sy_a + 1u < sh) ? (sy_a + 1u) : sy_a;
+				uint32_t x_idx[2], y_idx[2], cols[4][4], out_c[4];
+				uint32_t n;
+				x_idx[0] = (sx1 > sx0) ? (sx0 + sx_a) : (sx0 - 1u - sx_a);
+				x_idx[1] = (sx1 > sx0) ? (sx0 + sx_b) : (sx0 - 1u - sx_b);
+				y_idx[0] = (sy1 > sy0) ? (sy0 + sy_a) : (sy0 - 1u - sy_a);
+				y_idx[1] = (sy1 > sy0) ? (sy0 + sy_b) : (sy0 - 1u - sy_b);
+				for (n = 0u; n < 4u; n++) {
+					uint64_t s_va = ghci_img_addr(src_va, src_pitch,
+						x_idx[n & 1u], y_idx[n >> 1], stb, src_tiled);
+					uint64_t s_pa = 0ull;
+					uint32_t s_raw[4] = {0u, 0u, 0u, 0u};
+					err = ghci_sw_resolve_access(s_va, stb, 0, &s_pa);
+					if (err != 0)
+						return err;
+					if ((s_pa >> 32) != 0ull || fw_copy_in((uint32_t)s_pa, s_raw, stb) != 0)
+						return FW_VK_ERROR_DEVICE_LOST;
+					if (fw_format_unpack_color(src_vk, s_raw, cols[n]) != 0)
+						return FW_VK_ERROR_UNKNOWN;
+				}
+				for (c = 0u; c < 4u; c++) {
+					int32_t q00 = fw_f32_fixed(cols[0][c], 16u, -65536000, 65536000);
+					int32_t q10 = fw_f32_fixed(cols[1][c], 16u, -65536000, 65536000);
+					int32_t q01 = fw_f32_fixed(cols[2][c], 16u, -65536000, 65536000);
+					int32_t q11 = fw_f32_fixed(cols[3][c], 16u, -65536000, 65536000);
+					int32_t top = q00 + (((q10 - q00) * (int32_t)fx) >> 8);
+					int32_t bot = q01 + (((q11 - q01) * (int32_t)fx) >> 8);
+					int32_t res = top + (((bot - top) * (int32_t)fy) >> 8);
+					out_c[c] = ghci_q16_to_f32(res);
+				}
+				if (fw_format_pack_color(dst_vk, out_c, out_raw) != 0)
+					return FW_VK_ERROR_UNKNOWN;
+			}
+			if (fw_copy_out64(d_pa, out_raw, dtb) != 0)
+				return FW_VK_ERROR_DEVICE_LOST;
+		}
+	}
+	return 0;
 }
 
 /*
@@ -2355,16 +2675,12 @@ fw_cmd_blit_packet(
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
-	if (!sf_ok || (dst_fmt != 0u && !df_ok) ||
+	if (!sf_ok || !df_ok || dst_fmt == 0u ||
 	    (src_va >> 32) != 0u || (dst_va >> 32) != 0u ||
 	    (fmt_flt >> 19) != 0u || w == 0u || h == 0u || sx1 == sx0 || sy1 == sy0 ||
 	    (lin_flt && sfd.is_int) ||
-	    (df_ok && dfd.is_blk)) {
+	    dfd.is_blk || dfd.is_ds || sfd.is_blk || sfd.is_ds) {
 		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
-	}
-	if (dst_fmt != 0u && dst_fmt != (fmt_flt & 0xFFu)) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
 	if (bound_session_dropped != 0u)
@@ -2375,41 +2691,37 @@ fw_cmd_blit_packet(
 	blt.src = (uint32_t)src_va;
 	blt.src_stride = src_pitch;
 
-	fw_emit_begin(NULL, command->tag);
-	if (w == sw && h == sh && sx1 > sx0 && sy1 > sy0 && dx1 > dx0 && dy1 > dy0) {
-		uint32_t op = GHCI_BLT_COPY;
-		if (src_tiled && !dst_tiled)
-			op = GHCI_BLT_UNTILE;
-		else if (!src_tiled && dst_tiled)
-			op = GHCI_BLT_TILE;
-		blt.op = op | fw_blt_pixel(tb);
-		blt.dst_xy = GHCI_XY(dx0, dy0);
-		blt.src_xy = GHCI_XY(sx0, sy0);
-		blt.size = GHCI_XY(w, h);
-		fw_blt_emit(&blt);
-	} else if (!src_tiled && !dst_tiled) {
-		uint32_t dy, dx;
-		blt.op = GHCI_BLT_COPY | fw_blt_pixel(tb);
-		blt.size = GHCI_XY(1u, 1u);
-		for (dy = 0u; dy < h; dy++) {
-			uint32_t sy_off = (dy * sh) / h;
-			uint32_t sy_pos = (sy1 > sy0) ? (sy0 + sy_off) : (sy0 - 1u - sy_off);
-			uint32_t dy_pos = (dy1 > dy0) ? (dy0 + dy) : (dy0 - 1u - dy);
-			for (dx = 0u; dx < w; dx++) {
-				uint32_t sx_off = (dx * sw) / w;
-				uint32_t sx_pos = (sx1 > sx0) ? (sx0 + sx_off) : (sx0 - 1u - sx_off);
-				uint32_t dx_pos = (dx1 > dx0) ? (dx0 + dx) : (dx0 - 1u - dx);
-				blt.dst_xy = GHCI_XY(dx_pos, dy_pos);
-				blt.src_xy = GHCI_XY(sx_pos, sy_pos);
-				fw_blt_emit(&blt);
-			}
+	if (dst_fmt == (fmt_flt & 0xFFu) && !lin_flt &&
+	    w == sw && h == sh && sx1 > sx0 && sy1 > sy0 && dx1 > dx0 && dy1 > dy0 &&
+	    (tb != 12u || (!src_tiled && !dst_tiled))) {
+		fw_emit_begin(NULL, command->tag);
+		if (tb == 12u) {
+			blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
+			blt.dst_xy = GHCI_XY(dx0 * 3u, dy0);
+			blt.src_xy = GHCI_XY(sx0 * 3u, sy0);
+			blt.size = GHCI_XY(w * 3u, h);
+		} else {
+			uint32_t op = GHCI_BLT_COPY;
+			if (src_tiled && !dst_tiled)
+				op = GHCI_BLT_UNTILE;
+			else if (!src_tiled && dst_tiled)
+				op = GHCI_BLT_TILE;
+			blt.op = op | fw_blt_pixel(tb);
+			blt.dst_xy = GHCI_XY(dx0, dy0);
+			blt.src_xy = GHCI_XY(sx0, sy0);
+			blt.size = GHCI_XY(w, h);
 		}
-	} else {
+		fw_blt_emit(&blt);
 		(void)fw_emit_end();
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
+	} else {
+		int err = ghci_sw_blit((uint32_t)src_va, (uint32_t)dst_va,
+				       src_pitch, dst_pitch,
+				       sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1,
+				       fmt_flt & 0xFFu, dst_fmt,
+				       lin_flt, src_tiled, dst_tiled);
+		if (err != 0)
+			command->status = err;
 	}
-	(void)fw_emit_end();
 }
 
 /*
@@ -2451,10 +2763,10 @@ fw_cmd_resolve_image_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (samples != 2u || (mode != 0u && mode != 3u)) {
+	if (!ghci_hw_resolve_ok(params & 0xFFu, (samples == 1u) ? 2u : 4u, mode)) {
 		int err = ghci_sw_resolve((uint32_t)src_va, (uint32_t)dst_va,
 					  src_pitch, dst_pitch, src_xy, dst_xy,
-					  extent, tb, (samples == 1u) ? 2u : 4u, mode);
+					  extent, params & 0xFFu, tb, (samples == 1u) ? 2u : 4u, mode);
 		if (err != 0)
 			command->status = err;
 		return;
@@ -2592,13 +2904,35 @@ fw_cmd_copy_buffer_to_image_packet(
 		return;
 	}
 	memset(&blt, 0, sizeof(blt));
-	blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
-	blt.dst = (uint32_t)dst_va;
-	blt.dst_stride = img_pitch;
-	blt.src = (uint32_t)src_va;
-	blt.src_stride = buf_pitch;
-	blt.dst_xy = dst_xy;
-	blt.size = extent;
+	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
+		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = img_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = buf_pitch;
+		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
+		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
+	} else if (tb == 12u) {
+		int err;
+		(void)fw_emit_end();
+		err = ghci_sw_blit((uint32_t)src_va, (uint32_t)dst_va,
+				   buf_pitch, img_pitch,
+				   0u, 0u, extent & 0xFFFFu, extent >> 16,
+				   dst_xy & 0xFFFFu, dst_xy >> 16,
+				   (dst_xy & 0xFFFFu) + (extent & 0xFFFFu), (dst_xy >> 16) + (extent >> 16),
+				   fmt_id, fmt_id, 0u, 0u, 1u);
+		if (err != 0)
+			command->status = err;
+		return;
+	} else {
+		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = img_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = buf_pitch;
+		blt.dst_xy = dst_xy;
+		blt.size = extent;
+	}
 
 	fw_blt_emit(&blt);
 	(void)fw_emit_end();
@@ -2660,13 +2994,35 @@ fw_cmd_copy_image_to_buffer_packet(
 		return;
 	}
 	memset(&blt, 0, sizeof(blt));
-	blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_UNTILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
-	blt.dst = (uint32_t)dst_va;
-	blt.dst_stride = buf_pitch;
-	blt.src = (uint32_t)src_va;
-	blt.src_stride = img_pitch;
-	blt.src_xy = src_xy;
-	blt.size = extent;
+	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
+		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = buf_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = img_pitch;
+		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
+		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
+	} else if (tb == 12u) {
+		int err;
+		(void)fw_emit_end();
+		err = ghci_sw_blit((uint32_t)src_va, (uint32_t)dst_va,
+				   img_pitch, buf_pitch,
+				   src_xy & 0xFFFFu, src_xy >> 16,
+				   (src_xy & 0xFFFFu) + (extent & 0xFFFFu), (src_xy >> 16) + (extent >> 16),
+				   0u, 0u, extent & 0xFFFFu, extent >> 16,
+				   fmt_id, fmt_id, 0u, 1u, 0u);
+		if (err != 0)
+			command->status = err;
+		return;
+	} else {
+		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_UNTILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
+		blt.dst = (uint32_t)dst_va;
+		blt.dst_stride = buf_pitch;
+		blt.src = (uint32_t)src_va;
+		blt.src_stride = img_pitch;
+		blt.src_xy = src_xy;
+		blt.size = extent;
+	}
 
 	fw_blt_emit(&blt);
 	(void)fw_emit_end();
@@ -2715,7 +3071,7 @@ fw_cmd_write_timestamp_packet(
 			}
 		}
 	}
-	if ((pa >> 32) != 0ull || fw_copy_out((uint32_t)pa, &ts, sizeof(ts)) != 0)
+	if (!ghci_pa_valid(pa, 8u) || fw_copy_out64(pa, &ts, sizeof(ts)) != 0)
 		command->status = FW_VK_ERROR_DEVICE_LOST;
 }
 
@@ -2841,7 +3197,9 @@ fw_cmd_write_mem_packet(
 	}
 	(void)fw_wait_units();
 	if (flush != 0u) {
+		uint32_t fzeros[4] = {0u, 0u, 0u, 0u};
 		fw_emit_begin(NULL, command->tag);
+		fw_emit_op(GHCI_OP_FENCE, 0x04u, fzeros, 4u);
 		fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
 		(void)fw_emit_end();
 		(void)fw_wait_units();

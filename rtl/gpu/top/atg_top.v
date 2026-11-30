@@ -906,6 +906,7 @@ module atg_top #(
 	wire [31:0] mmu_sb_rdata;
 	wire [31:0] mmu_hcr_rdata;
 	wire ctl_mmu_fault;
+	wire ctl_mmu_fault_write;
 	wire [3:0] ctl_mmu_fault_kind, ctl_mmu_fault_session;
 	wire [7:0] ctl_mmu_fault_client;
 	wire [VA_BITS-1:0] ctl_mmu_fault_addr;
@@ -1078,6 +1079,7 @@ module atg_top #(
 		.mc_fault_tag(mc_fault_tag),
 		.mc_fault_req_tag(mc_fault_req_tag),
 		.mmu_fault(ctl_mmu_fault),
+		.mmu_fault_write(ctl_mmu_fault_write),
 		.mmu_fault_kind(ctl_mmu_fault_kind),
 		.mmu_fault_client(ctl_mmu_fault_client),
 		.mmu_fault_session(ctl_mmu_fault_session),
@@ -3482,7 +3484,7 @@ module atg_top #(
 		wire mmu_cp_pt_we, mmu_cp_fl_trig, mmu_cp_fl_all;
 		wire [3:0] mmu_cp_pt_sess, mmu_cp_fl_sess;
 		wire [PA_BITS-13:0] mmu_cp_pt_base;
-		wire mmu_f_valid;
+		wire mmu_f_valid, mmu_f_write;
 		wire [3:0] mmu_f_kind, mmu_f_sess;
 		wire [MMU_FC_W-1:0] mmu_f_client;
 		wire [VA_BITS-1:0] mmu_f_addr;
@@ -3531,6 +3533,7 @@ module atg_top #(
 			.mmu_fault_session(mmu_f_sess),
 			.mmu_fault_client(mmu_f_client),
 			.mmu_fault_addr(mmu_f_addr),
+			.mmu_fault_write(mmu_f_write),
 			.brg_fault_valid(mmu_perm_fv),
 			.brg_fault_session(mmu_perm_fs),
 			.brg_fault_addr(mmu_perm_fa),
@@ -3540,6 +3543,7 @@ module atg_top #(
 			.ctl_fault_sess_id(ctl_mmu_fault_sess_id),
 			.ctl_fault_mc_client(ctl_mmu_fault_client),
 			.ctl_fault_addr(ctl_mmu_fault_addr),
+			.ctl_fault_write(ctl_mmu_fault_write),
 			.hcr_ridx(hcr_ridx),
 			.hcr_rdata(mmu_hcr_rdata),
 			.fault_session_clear(cp_fault_session_clear),
@@ -3585,6 +3589,7 @@ module atg_top #(
 			.fault_session(mmu_f_sess),
 			.fault_client(mmu_f_client),
 			.fault_addr(mmu_f_addr),
+			.fault_write(mmu_f_write),
 			.walker_mem_req_valid(mmu_walk_req_valid),
 			.walker_mem_req_addr(mmu_walk_req_addr),
 			.walker_mem_req_ready(mmu_walk_req_ready),
@@ -3596,6 +3601,7 @@ module atg_top #(
 		assign mmu_sb_rdata = 32'd0;
 		assign mmu_hcr_rdata = 32'd0;
 		assign ctl_mmu_fault = 1'b0;
+		assign ctl_mmu_fault_write = 1'b0;
 		assign ctl_mmu_fault_kind = 4'd0;
 		assign ctl_mmu_fault_session = 4'd0;
 		assign ctl_mmu_fault_sess_id = 16'd0;

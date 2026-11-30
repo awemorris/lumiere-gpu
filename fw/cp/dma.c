@@ -74,8 +74,8 @@ static void reader_bytes(struct fw_reader *reader, void *dst, uint32_t bytes) __
  * Returns 0, or -1 when the memory refused a line (aperture or bus error).
  */
 int
-fw_dma_read(
-	uint32_t address,
+fw_dma_read64(
+	uint64_t address,
 	void *dmem,
 	uint32_t lines)
 {
@@ -83,14 +83,15 @@ fw_dma_read(
 
 #ifdef FW_HOST
 	/* A host build: the test's memory. */
-	error = hw_host_dma(address, dmem, lines, dma_go_bits());
+	error = hw_host_dma((uint32_t)address, dmem, lines, dma_go_bits());
 	if (error != 0)
 		return -1;
 	return 0;
 #endif
 
 	/* Points the DMA at the lines and the DMEM place and starts it. */
-	hw_write(HW_DMA_AMB, address);
+	hw_write(HW_DMA_AMB_HI, (uint32_t)(address >> 32));
+	hw_write(HW_DMA_AMB, (uint32_t)address);
 	hw_write(HW_DMA_MEM, (uint32_t)(uintptr_t)dmem - HW_DMEM_BASE);
 	hw_write(HW_DMA_GO, dma_go_bits() | lines);
 
@@ -103,14 +104,23 @@ fw_dma_read(
 	return 0;
 }
 
+int
+fw_dma_read(
+	uint32_t address,
+	void *dmem,
+	uint32_t lines)
+{
+	return fw_dma_read64((uint64_t)address, dmem, lines);
+}
+
 /*
  * Writes whole lines of DMEM to GPU memory and waits for their answers.
  *
  * Returns 0, or -1 when the memory refused a line.
  */
 int
-fw_dma_write(
-	uint32_t address,
+fw_dma_write64(
+	uint64_t address,
 	const void *dmem,
 	uint32_t lines)
 {
@@ -118,14 +128,15 @@ fw_dma_write(
 
 #ifdef FW_HOST
 	/* A host build: the test's memory. */
-	error = hw_host_dma(address, (void *)(uintptr_t)dmem, lines, dma_go_bits() | HW_DMA_GO_WRITE);
+	error = hw_host_dma((uint32_t)address, (void *)(uintptr_t)dmem, lines, dma_go_bits() | HW_DMA_GO_WRITE);
 	if (error != 0)
 		return -1;
 	return 0;
 #endif
 
 	/* Points the DMA at the lines and the DMEM place and starts the write. */
-	hw_write(HW_DMA_AMB, address);
+	hw_write(HW_DMA_AMB_HI, (uint32_t)(address >> 32));
+	hw_write(HW_DMA_AMB, (uint32_t)address);
 	hw_write(HW_DMA_MEM, (uint32_t)(uintptr_t)dmem - HW_DMEM_BASE);
 	hw_write(HW_DMA_GO, dma_go_bits() | HW_DMA_GO_WRITE | lines);
 
@@ -136,6 +147,15 @@ fw_dma_write(
 
 	/* Succeeded: the lines are in memory, visible to the other clients. */
 	return 0;
+}
+
+int
+fw_dma_write(
+	uint32_t address,
+	const void *dmem,
+	uint32_t lines)
+{
+	return fw_dma_write64((uint64_t)address, dmem, lines);
 }
 
 /*
@@ -234,8 +254,8 @@ fw_copy_in(
  * Returns 0, or -1 when the memory refused a line.
  */
 int
-fw_copy_out(
-	uint32_t address,
+fw_copy_out64(
+	uint64_t address,
 	const void *src,
 	uint32_t bytes)
 {
@@ -246,27 +266,28 @@ fw_copy_out(
 	/* A bounce buffer's worth at a time with line-aligned read-modify-write. */
 	from = src;
 	while (bytes > 0) {
-		uint32_t off = address & (FW_LINE_BYTES - 1u);
-		uint32_t line = address & ~(FW_LINE_BYTES - 1u);
+		uint32_t off = (uint32_t)address & (FW_LINE_BYTES - 1u);
+		uint64_t line = address & ~(uint64_t)(FW_LINE_BYTES - 1u);
 		uint32_t max_part = FW_BOUNCE_BYTES - off;
-		uint32_t total, lines_bytes;
+		uint32_t total, lines_bytes, lines;
 		part = bytes;
 		if (part > max_part)
 			part = max_part;
 		total = off + part;
 		lines_bytes = FW_ROUND_LINES(total);
 		if (off != 0u) {
-			if (fw_mem_read(line, bounce_lines, FW_LINE_BYTES) != 0)
+			if (fw_dma_read64(line, bounce_lines, 1u) != 0)
 				return -1;
 		}
 		if ((total & (FW_LINE_BYTES - 1u)) != 0u &&
 		    (off == 0u || lines_bytes > FW_LINE_BYTES)) {
 			uint32_t tail_off = lines_bytes - FW_LINE_BYTES;
-			if (fw_mem_read(line + tail_off, bounce_lines + tail_off, FW_LINE_BYTES) != 0)
+			if (fw_dma_read64(line + tail_off, bounce_lines + tail_off, 1u) != 0)
 				return -1;
 		}
 		memcpy(bounce_lines + off, from, part);
-		error = fw_mem_write(line, bounce_lines, total);
+		lines = (total + FW_LINE_BYTES - 1u) / FW_LINE_BYTES;
+		error = fw_dma_write64(line, bounce_lines, lines);
 		if (error != 0)
 			return -1;
 		from += part;
@@ -276,6 +297,15 @@ fw_copy_out(
 
 	/* Succeeded: the bytes are in memory. */
 	return 0;
+}
+
+int
+fw_copy_out(
+	uint32_t address,
+	const void *src,
+	uint32_t bytes)
+{
+	return fw_copy_out64((uint64_t)address, src, bytes);
 }
 
 /*

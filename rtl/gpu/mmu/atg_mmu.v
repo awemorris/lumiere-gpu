@@ -65,6 +65,7 @@ module atg_mmu #(
 	(* max_fanout = 16 *) output reg [3:0]          fault_session,
 	(* max_fanout = 16 *) output reg [FC_W-1:0]     fault_client,
 	(* max_fanout = 16 *) output reg [VA_BITS-1:0]  fault_addr,
+	output reg                                  fault_write,
 
 	/* Walker Memory Read Master interface (to MC) */
 	output wire               walker_mem_req_valid,
@@ -1474,10 +1475,12 @@ module atg_mmu #(
 			fault_kind    <= 4'd0;
 			fault_session <= 4'd0;
 			fault_client  <= {FC_W{1'b0}};
+			fault_write   <= 1'b0;
 		end else if (ce_fault_meta) begin
 			fault_kind    <= walker_fault_kind;
 			fault_session <= active_session;
 			fault_client  <= active_client_flt;
+			fault_write   <= (active_type == 2'd1);
 		end
 	end
 

@@ -70,6 +70,7 @@ module atg_cp_mmu #(
 	input wire [3:0] mmu_fault_session,
 	input wire [FC_W-1:0] mmu_fault_client,
 	input wire [VA_BITS-1:0] mmu_fault_addr,
+	input wire mmu_fault_write,
 
 	/* Cached-TLB permission fault from am_mmu_bridge instances */
 	input wire [NUM_CLIENTS-1:0] brg_fault_valid,
@@ -83,6 +84,7 @@ module atg_cp_mmu #(
 	output reg [15:0] ctl_fault_sess_id,
 	output reg [7:0] ctl_fault_mc_client,
 	output reg [VA_BITS-1:0] ctl_fault_addr,
+	output reg ctl_fault_write,
 
 	/* Session active HCR readback & SU scrub handshake when HAS_PROT=0 & HAS_HW_WALKER=1 */
 	input wire [9:0] hcr_ridx,
@@ -123,6 +125,7 @@ module atg_cp_mmu #(
 	reg [3:0]  r_resid_sess;
 
 	reg        r_fault_valid;
+	reg        r_fault_write;
 	reg [3:0]  r_fault_kind;
 	reg [3:0]  r_fault_sess;
 	reg [3:0]  r_fault_client;
@@ -194,6 +197,7 @@ module atg_cp_mmu #(
 	reg [3:0]         r_s0_mmu_fs;
 	reg [FC_W-1:0]    r_s0_mmu_fc;
 	reg [VA_BITS-1:0] r_s0_mmu_fa;
+	reg               r_s0_mmu_fw;
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_ctl;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_meta;
@@ -213,6 +217,7 @@ module atg_cp_mmu #(
 			r_s0_mmu_fs      <= 4'd0;
 			r_s0_mmu_fc      <= {FC_W{1'b0}};
 			r_s0_mmu_fa      <= {VA_BITS{1'b0}};
+			r_s0_mmu_fw      <= 1'b0;
 			r_s0_brg_fv_ctl  <= {NUM_CLIENTS{1'b0}};
 			r_s0_brg_fv_meta <= {NUM_CLIENTS{1'b0}};
 			for (s0v = 0; s0v < N_VA_S0_SL; s0v = s0v + 1)
@@ -228,6 +233,7 @@ module atg_cp_mmu #(
 			r_s0_mmu_fk      <= mmu_fault_kind;
 			r_s0_mmu_fs      <= mmu_fault_session;
 			r_s0_mmu_fc      <= mmu_fault_client;
+			r_s0_mmu_fw      <= mmu_fault_write;
 			r_s0_mmu_fa      <= mmu_fault_addr;
 			r_s0_brg_fv_ctl  <= brg_fault_valid;
 			r_s0_brg_fv_meta <= brg_fault_valid;
@@ -303,6 +309,7 @@ module atg_cp_mmu #(
 	reg [3:0]         r_s1_f_cl4;
 	reg [7:0]         r_s1_f_mc_client;
 	reg [VA_BITS-1:0] r_s1_f_va;
+	reg               r_s1_f_write;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -317,6 +324,7 @@ module atg_cp_mmu #(
 			r_s1_f_cl4       <= 4'd0;
 			r_s1_f_mc_client <= 8'd0;
 			r_s1_f_va        <= {VA_BITS{1'b0}};
+			r_s1_f_write     <= 1'b0;
 		end else begin
 			r_s1_any_ctl_v   <= s0_any_fault;
 			r_s1_any_ctl_m   <= s0_any_fault;
@@ -329,6 +337,7 @@ module atg_cp_mmu #(
 			r_s1_f_cl4       <= f_cl4;
 			r_s1_f_mc_client <= f_mc_client;
 			r_s1_f_va        <= brg_addr;
+			r_s1_f_write     <= r_s0_mmu_fv_ctl ? r_s0_mmu_fw : 1'b0;
 		end
 	end
 
@@ -474,6 +483,7 @@ module atg_cp_mmu #(
 			cp_flush_all        <= 1'b0;
 			cp_flush_session    <= 4'd0;
 			r_fault_valid       <= 1'b0;
+			r_fault_write       <= 1'b0;
 			r_fault_kind        <= 4'd0;
 			r_fault_sess        <= 4'd0;
 			r_fault_client      <= 4'd0;
@@ -482,6 +492,7 @@ module atg_cp_mmu #(
 			ctl_fault_session   <= 4'd0;
 			ctl_fault_sess_id   <= 16'd0;
 			ctl_fault_mc_client <= 8'd0;
+			ctl_fault_write     <= 1'b0;
 		end else begin
 			cp_pt_root_we    <= 1'b0;
 			cp_flush_trigger <= 1'b0;
@@ -491,6 +502,7 @@ module atg_cp_mmu #(
 				ctl_fault_kind    <= r_s1_f_kind;
 				ctl_fault_session <= r_s1_f_sess;
 				ctl_fault_sess_id <= r_s1_f_sess_id_w;
+				ctl_fault_write   <= r_s1_f_write;
 			end
 			if (resid_clr_hit)
 				r_resid_dirty <= 1'b1;
@@ -523,8 +535,9 @@ module atg_cp_mmu #(
 			if (r_s1_any_ctl_c) begin
 				ctl_fault_mc_client <= r_s1_f_mc_client;
 			end
-			if (r_s1_any_r_st) begin
+			if (r_s1_any_r_st && (!r_fault_valid || (we_status && sb_wdata[0]))) begin
 				r_fault_valid  <= 1'b1;
+				r_fault_write  <= r_s1_f_write;
 				r_fault_kind   <= r_s1_f_kind;
 				r_fault_sess   <= r_s1_f_sess;
 				r_fault_client <= r_s1_f_cl4;
@@ -556,7 +569,7 @@ module atg_cp_mmu #(
 	wire [31:0] w_fault_va_hi = fault_va64[63:32];
 	wire [31:0] w_session     = {28'd0, r_session};
 	wire [31:0] w_inflight    = {16'd0, r_inflight_total};
-	wire [31:0] w_status      = {19'd0, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
+	wire [31:0] w_status      = {18'd0, r_fault_write, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
 	wire [31:0] w_fault_va_lo = fault_va64[31:0];
 
 	genvar gsb;

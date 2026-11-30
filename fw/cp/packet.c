@@ -51,7 +51,7 @@ fw_packet_run(
 	hdr = hw_read(HW_PKT_HDR);
 	fw_reader_init(&packet, hw_read(HW_PKT_ADDR), hw_read(HW_PKT_DWORDS) * 4u);
 
-	if ((hdr & 0xC0000000u) != 0x80000000u && (hdr & 0xFF00u) == 0u && (hdr & 0xFFu) != 0u) {
+	if ((hdr & 0xFF00u) == 0u && (hdr & 0xFFu) != 0u) {
 		flags = 0;
 		hw_write(HW_UOP_LAST, (0x3Fu << 24) | (3u << 8));
 	} else if ((hdr & 0xFF00u) != 0u && (hdr & 0xFFu) != 0u) {
@@ -84,8 +84,14 @@ fw_packet_run(
 			if ((op8 >= 0x10u && op8 <= 0x18u) || fkind == 3u ||
 			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
-			if (tag != 0u)
+			if (tag != 0u) {
 				fw_ghci_mark_faulted();
+				ghci_fault_log_write(ghci_bound_session(),
+					(uint64_t)hw_read(HW_PKT_ADDR) - 4ull,
+					(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFFu) << 16));
+			}
+			if (command.aux != 0)
+				hw_write(HW_FAULT_SYNDROME, (uint32_t)command.aux & 0xFFFFu);
 			hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
 		}
 	} else {

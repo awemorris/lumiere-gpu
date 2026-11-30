@@ -453,7 +453,7 @@ module atg_cp_caps #(
 		(DC_HAS_CURSOR != 0) ? 1'b1 : 1'b0,        /* [18] HAS_CURSOR */
 		1'b0,                                      /* [17] TMDS_SCRAMBLE */
 		1'b0,                                      /* [16] ARBITRARY_PCLK */
-		16'd0                                      /* [15:0] TOL_PPM */
+		16'd1000                                   /* [15:0] TOL_PPM */
 	} : 32'd0;
 	wire [31:0] calc_disp_limits_h = (HAS_DISP != 0) ? {16'd2200, 16'd1920} : 32'd0;
 	wire [31:0] calc_disp_limits_v = (HAS_DISP != 0) ? {16'd1125, 16'd1080} : 32'd0;

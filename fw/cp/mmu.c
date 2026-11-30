@@ -32,17 +32,8 @@ struct mmu_slot {
 	int faulted;
 };
 
-struct mmu_global_map {
-	int active;
-	uint32_t flags;
-	uint64_t gpu_va;
-	uint64_t phys_addr;
-	uint64_t size_bytes;
-};
-
 /* Hardware MMU slots: slot 0 = kernel (0x0000), slots 1..15 = client sessions */
 static struct mmu_slot mmu_slots[MMU_HW_SLOTS];
-static struct mmu_global_map mmu_globals[MMU_GLOBAL_MAPS];
 static uint64_t mmu_global_root;
 static int walker_present;
 static uint32_t mmu_va_bits = 32u;
@@ -50,14 +41,14 @@ static uint32_t mmu_pa_bits = 40u;
 static uint32_t mmu_levels = 3u;
 static int mmu_64bit = 1;
 
-static uint32_t mmu_pt_pa;
+static uint64_t mmu_pt_pa;
 static uint32_t mmu_pt_rem;
 static uint32_t mmu_pt_used;
 static uint32_t mmu_pt_required_bytes;
 
 void
 fw_mmu_set_pt_mem(
-	uint32_t pt_mem_pa,
+	uint64_t pt_mem_pa,
 	uint32_t pt_mem_bytes)
 {
 	mmu_pt_pa = pt_mem_pa;
@@ -78,21 +69,21 @@ fw_mmu_required_pt_mem(void)
 	return mmu_pt_required_bytes;
 }
 
-static uint32_t
+static uint64_t
 mmu_alloc_pt_page(
 	uint32_t session_id)
 {
-	uint32_t addr;
+	uint64_t addr;
 
 	(void)session_id;
-	if (mmu_pt_rem >= 4096u && mmu_pt_pa != 0u) {
+	if (mmu_pt_rem >= 4096u && mmu_pt_pa != 0ull) {
 		addr = mmu_pt_pa;
-		mmu_pt_pa += 4096u;
+		mmu_pt_pa += 4096ull;
 		mmu_pt_rem -= 4096u;
 		mmu_pt_used += 4096u;
 		return addr;
 	}
-	return 0u;
+	return 0ull;
 }
 
 static int
@@ -132,29 +123,29 @@ static uint8_t mmu_read_line[FW_LINE_BYTES] __attribute__((aligned(FW_LINE_BYTES
 
 static void
 mmu_clear_page(
-	uint32_t base_addr)
+	uint64_t base_addr)
 {
 	uint32_t offset;
 
 	(void)fw_store_flush();
 	for (offset = 0; offset < 4096u; offset += FW_LINE_BYTES)
-		(void)fw_dma_write(base_addr + offset, mmu_zero_line, 1);
+		(void)fw_dma_write64(base_addr + offset, mmu_zero_line, 1);
 }
 
 static uint64_t
 mmu_read_entry(
-	uint32_t address)
+	uint64_t address)
 {
-	uint32_t line;
+	uint64_t line;
 	uint32_t offset;
 	uint64_t val64;
 	uint32_t val32;
 
 	(void)fw_store_flush();
-	line = address & ~(FW_LINE_BYTES - 1u);
-	offset = address & (FW_LINE_BYTES - 1u);
+	line = address & ~(uint64_t)(FW_LINE_BYTES - 1u);
+	offset = (uint32_t)address & (FW_LINE_BYTES - 1u);
 
-	if (fw_dma_read(line, mmu_read_line, 1) != 0)
+	if (fw_dma_read64(line, mmu_read_line, 1) != 0)
 		return 0;
 
 	if (mmu_64bit) {
@@ -167,18 +158,18 @@ mmu_read_entry(
 
 static void
 mmu_write_entry(
-	uint32_t address,
+	uint64_t address,
 	uint64_t val)
 {
 	uint32_t val32;
 
+	(void)fw_store_flush();
 	if (mmu_64bit) {
-		(void)fw_store(address, &val, 8);
+		(void)fw_copy_out64(address, &val, 8);
 	} else {
 		val32 = (uint32_t)val;
-		(void)fw_store(address, &val32, 4);
+		(void)fw_copy_out64(address, &val32, 4);
 	}
-	(void)fw_store_flush();
 }
 
 static uint32_t
@@ -207,7 +198,6 @@ fw_mmu_init(void)
 
 	memset(mmu_zero_line, 0, sizeof(mmu_zero_line));
 	memset(mmu_slots, 0, sizeof(mmu_slots));
-	memset(mmu_globals, 0, sizeof(mmu_globals));
 	mmu_global_root = 0ull;
 	mmu_slots[0].active = 1;
 	mmu_slots[0].session_id = GHCI_SESSION_KERNEL;
@@ -609,22 +599,8 @@ fw_mmu_map(
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 	if (session_id == GHCI_SESSION_ALL) {
-		int free_idx = -1;
 		uint32_t needed_pages = 0u;
 		uint32_t entry_sz = mmu_64bit ? 8u : 4u;
-		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
-			if (mmu_globals[i].active) {
-				if (mmu_globals[i].gpu_va == gpu_va &&
-				    mmu_globals[i].size_bytes == size_bytes) {
-					free_idx = (int)i;
-					break;
-				}
-			} else if (free_idx < 0) {
-				free_idx = (int)i;
-			}
-		}
-		if (free_idx < 0)
-			return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 		if (mmu_check_collision_tbl(mmu_global_root, gpu_va, size_bytes) != FW_VK_SUCCESS)
 			return GHCI_VM_MAP_COLLISION;
@@ -724,11 +700,6 @@ fw_mmu_map(
 			}
 		}
 
-		mmu_globals[free_idx].active = 1;
-		mmu_globals[free_idx].flags = flags;
-		mmu_globals[free_idx].gpu_va = gpu_va;
-		mmu_globals[free_idx].phys_addr = phys_addr;
-		mmu_globals[free_idx].size_bytes = size_bytes;
 		return FW_VK_SUCCESS;
 	}
 
@@ -775,64 +746,7 @@ fw_mmu_unmap(
 		return FW_VK_ERROR_INITIALIZATION_FAILED;
 
 	if (session_id == GHCI_SESSION_ALL) {
-		int found_global = 0;
-		uint64_t end_va = gpu_va + size_bytes;
-		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
-			uint64_t g_start, g_end;
-			if (!mmu_globals[i].active)
-				continue;
-			g_start = mmu_globals[i].gpu_va;
-			g_end = g_start + mmu_globals[i].size_bytes;
-			if (g_end <= gpu_va || g_start >= end_va)
-				continue;
-			if (gpu_va > g_start && end_va < g_end) {
-				uint32_t j, has_free = 0u;
-				for (j = 0u; j < MMU_GLOBAL_MAPS; j++) {
-					if (!mmu_globals[j].active) {
-						has_free = 1u;
-						break;
-					}
-				}
-				if (!has_free)
-					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-			}
-		}
-		for (i = 0u; i < MMU_GLOBAL_MAPS; i++) {
-			uint64_t g_start, g_end;
-			if (!mmu_globals[i].active)
-				continue;
-			g_start = mmu_globals[i].gpu_va;
-			g_end = g_start + mmu_globals[i].size_bytes;
-			if (g_end <= gpu_va || g_start >= end_va)
-				continue;
-			found_global = 1;
-			if (gpu_va <= g_start && end_va >= g_end) {
-				mmu_globals[i].active = 0;
-			} else if (gpu_va <= g_start) {
-				uint64_t cut = end_va - g_start;
-				mmu_globals[i].gpu_va = end_va;
-				mmu_globals[i].phys_addr += cut;
-				mmu_globals[i].size_bytes -= cut;
-			} else if (end_va >= g_end) {
-				mmu_globals[i].size_bytes = gpu_va - g_start;
-			} else {
-				uint32_t j;
-				mmu_globals[i].size_bytes = gpu_va - g_start;
-				for (j = 0u; j < MMU_GLOBAL_MAPS; j++) {
-					if (!mmu_globals[j].active) {
-						mmu_globals[j].active = 1;
-						mmu_globals[j].flags = mmu_globals[i].flags;
-						mmu_globals[j].gpu_va = end_va;
-						mmu_globals[j].phys_addr = mmu_globals[i].phys_addr + (end_va - g_start);
-						mmu_globals[j].size_bytes = g_end - end_va;
-						break;
-					}
-				}
-			}
-		}
-		if (!found_global)
-			return FW_VK_SUCCESS;
-		if (mmu_global_root != 0ull && (mmu_global_root >> 32) == 0ull) {
+		if (mmu_global_root != 0ull) {
 			uint32_t entry_sz = mmu_64bit ? 8u : 4u;
 			uint64_t cv = gpu_va, ev = gpu_va + size_bytes;
 			while (cv < ev) {
@@ -905,8 +819,7 @@ fw_mmu_enable_root(
 {
 	if (!walker_present)
 		return;
-	if ((init_pt_pa >> 32) == 0ull)
-		mmu_clear_page((uint32_t)init_pt_pa);
+	mmu_clear_page(init_pt_pa);
 	mmu_slots[0].active = 1;
 	mmu_slots[0].session_id = GHCI_SESSION_KERNEL;
 	mmu_slots[0].root_pt = init_pt_pa;

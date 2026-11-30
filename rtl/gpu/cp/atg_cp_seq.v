@@ -63,7 +63,8 @@ module atg_cp_seq #(
 	parameter HAS_HW_WALKER = 0,
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
-	parameter HAS_SECONDARY_RING = 0
+	parameter HAS_SECONDARY_RING = 0,
+	parameter GHCI_ONLY = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -445,7 +446,7 @@ module atg_cp_seq #(
 		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57) ||
 		(hdr[7:0] >= 8'h19 && hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0)
 	);
-	wire is_ghci_hdr_comb = is_ghci_op_rng && ((hdr[15:8] >= 8'd1) || (hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0));
+	wire is_ghci_hdr_comb = (GHCI_ONLY != 0 && !fw_active) ? 1'b1 : (is_ghci_op_rng && ((hdr[15:8] >= 8'd1) || (hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0)));
 	wire [7:0] ghci_n_comb = (hdr[15:8] == 8'd0) ? 8'd0 : fn_dec8(hdr[15:8]);
 	wire ghci_sub_bo = 1'b0;
 
@@ -512,6 +513,7 @@ module atg_cp_seq #(
 	reg wm_hdr_bad_r;
 	reg [2:0] bd_flags_r;
 	reg bd_hdr_bad_r, bd_va_zero_r, bar_inval_desc_r, bar_hdr_bad_r, bar_flush_l2_r;
+	reg hdr_flags_bad_r, mmu_off_bad_r, mmu_en_r;
 	reg [3:0] bar_inv_r;
 	(* max_fanout = 16 *) reg is_dispatch_r, is_mesh_r, is_load_const_r, is_draw_raw_r, is_barrier_r;
 	assign cs_mesh = is_mesh_r;
@@ -1131,7 +1133,8 @@ module atg_cp_seq #(
 			(p_is_0_r && (bar_hdr_bad_r || in_data[9] || (in_data[31:11] != 21'd0))) ||
 			(p_is_1_r && (in_data[9] || (in_data[31:11] != 21'd0))) ||
 			(p_is_2_r && (in_data[31:7] != 25'd0))
-		));
+		)) ||
+		(p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r));
 	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
 	wire bad_absent_comb = 1'b0;
 
@@ -2625,6 +2628,9 @@ module atg_cp_seq #(
 			bd_va_zero_r <= 1'b0;
 			bar_inval_desc_r <= 1'b0;
 			bar_hdr_bad_r <= 1'b0;
+			hdr_flags_bad_r <= 1'b0;
+			mmu_off_bad_r <= 1'b0;
+			mmu_en_r <= 1'b0;
 			bar_flush_l2_r <= 1'b0;
 			bar_inv_r <= 4'd0;
 			desc_bind_valid <= 1'b0;
@@ -2839,6 +2845,8 @@ module atg_cp_seq #(
 `ifdef SYNTH_ASIC
 			if (uop_we && (uop_idx == 10'h1FC))
 				bound_session <= uop_wdata[15:0];
+			if (uop_we && (uop_idx == 10'h1FB))
+				mmu_en_r <= uop_wdata[0];
 			if (st_dec_b[0]) begin
 				vendor <= h_vendor;
 				op <= h_op_a;
@@ -2881,6 +2889,8 @@ module atg_cp_seq #(
 `else
 			if (uop_we && (uop_idx == 10'h1FC))
 				bound_session <= uop_wdata[15:0];
+			if (uop_we && (uop_idx == 10'h1FB))
+				mmu_en_r <= uop_wdata[0];
 			if (st_dec_b[0]) begin
 				vendor <= h_vendor;
 				op <= h_op_a;
@@ -2969,6 +2979,13 @@ module atg_cp_seq #(
 				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor_a && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
+				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor_a && (hdr_r[31:16] != 16'd0) &&
+					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
+					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
+					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+				mmu_off_bad_r <= (GHCI_ONLY != 0) && (HAS_HW_WALKER != 0) && !mmu_en_r && !h_vendor_a &&
+					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
+					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER);
 				bar_flush_l2_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor_a && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end
@@ -3103,6 +3120,13 @@ module atg_cp_seq #(
 				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
+				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor && (hdr_r[31:16] != 16'd0) &&
+					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
+					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
+					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE);
+				mmu_off_bad_r <= (GHCI_ONLY != 0) && (HAS_HW_WALKER != 0) && !mmu_en_r && !h_vendor &&
+					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
+					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER);
 				bar_flush_l2_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
 			end

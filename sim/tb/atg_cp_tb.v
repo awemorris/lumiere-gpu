@@ -359,7 +359,7 @@ module atg_cp_tb;
 		.mc_fault_client(8'd0), .mc_fault_addr(32'd0), .mc_fault_write(1'b0),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0), .mc_fault_req_tag(8'd0),
 		.mc_fault_sess_id(16'd0),
-		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
+		.mmu_fault(1'b0), .mmu_fault_write(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
 		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
 		.active_sess_id_ext(16'd0),
 		.st_we(), .st_idx(), .st_wdata(),

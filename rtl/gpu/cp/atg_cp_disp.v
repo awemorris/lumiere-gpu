@@ -32,7 +32,8 @@ module atg_cp_disp #(
 	parameter HAS_FMT_RGB565 = 1,
 	parameter DC_TEST_MODE = 0,
 	parameter [31:0] LOCAL_BASE = 32'd0,
-	parameter [31:0] LOCAL_BYTES = 32'd0
+	parameter [31:0] LOCAL_BYTES = 32'd0,
+	parameter [31:0] HOST_LIMIT = 32'd0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -248,6 +249,27 @@ module atg_cp_disp #(
 		end
 	endfunction
 
+	function fn_flip_pa_bad;
+		input [31:0] pa_hi;
+		input [31:0] pa_lo;
+		reg [63:0] pa64;
+		reg in_vram;
+		begin
+			pa64 = {pa_hi, pa_lo};
+			in_vram = (LOCAL_BYTES != 32'd0) &&
+				(pa64 >= {32'd0, LOCAL_BASE}) &&
+				(pa64 < ({32'd0, LOCAL_BASE} + {32'd0, LOCAL_BYTES}));
+			if (fn_pa_oob(pa_hi))
+				fn_flip_pa_bad = 1'b1;
+			else if (in_vram)
+				fn_flip_pa_bad = 1'b0;
+			else if (HOST_LIMIT != 32'd0)
+				fn_flip_pa_bad = (pa64 >= {32'd0, HOST_LIMIT});
+			else
+				fn_flip_pa_bad = 1'b0;
+		end
+	endfunction
+
 	function fn_pow2_ge2;
 		input [15:0] x;
 		integer b;
@@ -388,7 +410,7 @@ module atg_cp_disp #(
 	wire        dec_f_rec_irq = pkt_dw[6][5];
 	wire        dec_f_inv     = dec_disp_bad || (|dec_hflags) ||
 		(|pkt_dw[6][31:6]) || pkt_dw[7][31] ||
-		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) ||
+		(|pkt_dw[2][5:0]) || fn_flip_pa_bad(pkt_dw[3], pkt_dw[2]) ||
 		(!dec_f_cur && ((pkt_dw[4] == 32'd0) || (|pkt_dw[4][5:0]) || (|pkt_dw[5][31:8]) || !dec_f_fmt_map[2])) ||
 		(dec_f_cur && (HAS_CURSOR != 0) && ((pkt_dw[4] != 32'd0) || (pkt_dw[5] != 32'd0))) ||
 		(dec_f_rec_irq && !dec_f_rec_en) ||
@@ -488,7 +510,7 @@ module atg_cp_disp #(
 	/* ------------------------------------------------ Live Display & Event State */
 	reg        boot_disp_active_q;
 	reg        r_enable, r_test, mode_valid, has_image, has_cursor_image, cursor_visible;
-	reg        underflow_sticky, flip_rec_wr_err;
+	reg        underflow_sticky, flip_rec_wr_err, blank_clr_pend;
 	reg [7:0]  active_scanout_fmt;
 	reg [1:0]  active_dc_fmt;
 	reg [63:0] active_fb_base;
@@ -896,6 +918,7 @@ module atg_cp_disp #(
 			has_cursor_image <= 1'b0;
 			cursor_visible <= 1'b0;
 			underflow_sticky <= 1'b0;
+			blank_clr_pend <= 1'b0;
 			flip_rec_wr_err <= 1'b0;
 			active_scanout_fmt <= (HAS_BOOT_DISP != 0) ? 8'h28 : 8'd0;
 			active_dc_fmt <= 2'd0;
@@ -986,6 +1009,8 @@ module atg_cp_disp #(
 			if (taken[0] && pri_dc_busy) begin
 				pri_dc_busy <= 1'b0;
 				if (!taken_cancel[0]) begin
+					if (r_enable && !has_image)
+						blank_clr_pend <= 1'b1;
 					has_image <= 1'b1;
 					active_fb_base <= pri_dc_base;
 					active_fb_stride <= pri_dc_stride;
@@ -1229,6 +1254,10 @@ module atg_cp_disp #(
 						end
 						default: ctrl_busy <= 1'b0;
 						endcase
+					end else if (blank_clr_pend) begin
+						d_we <= 1'b1; d_idx <= DC_I_CTRL;
+						d_wdata <= 32'd0; d_wmask <= 32'h0000_0400;
+						blank_clr_pend <= 1'b0;
 					end else if (pri_head_ready) begin
 						pri_dc_busy <= 1'b1;
 						pri_dc_imm <= pq_fflags[pq_head][1];
@@ -1514,8 +1543,9 @@ module atg_cp_disp #(
 					end else begin
 						if (!r_enable)
 							underflow_sticky <= 1'b0;
+			blank_clr_pend <= 1'b0;
 						d_we <= 1'b1; d_idx <= DC_I_CTRL;
-						d_wdata <= {26'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
+						d_wdata <= {21'd0, !has_image, 4'd0, active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
 						d_wmask <= 32'hFFFF_FFFF;
 						r_test <= set_next_flags[2];
 						if (!r_enable && has_cursor_image && (HAS_CURSOR != 0)) begin
@@ -1937,9 +1967,12 @@ module atg_cp_disp #(
 					end
 					if (ev_pend_dc_err_chk) begin
 						ev_pend_dc_err_chk <= 1'b0;
-						if (d_rdata[3]) begin
+						if (d_rdata[3] || d_rdata[1]) begin
 							d_we <= 1'b1; d_idx <= DC_I_STATUS;
-							d_wdata <= 32'h0000_0008; d_wmask <= 32'h0000_0008;
+							d_wdata <= {28'd0, d_rdata[3], 1'b0, d_rdata[1], 1'b0};
+							d_wmask <= 32'h0000_000A;
+						end
+						if (d_rdata[3]) begin
 							if (ev_ring_en && ev_enable_mask[3]) begin
 								ev_pend_err <= 1'b1;
 								ev_er_fc <= frame_count;
@@ -1950,7 +1983,7 @@ module atg_cp_disp #(
 						end
 						if (d_rdata[1]) begin
 							underflow_sticky <= 1'b1;
-							if (ev_ring_en && ev_enable_mask[2]) begin
+							if (ev_ring_en && ev_enable_mask[2] && !cp_faulted) begin
 								ev_pend_underflow <= 1'b1;
 								ev_uf_fc <= frame_count;
 								ev_uf_ts_lo <= timestamp_lo;

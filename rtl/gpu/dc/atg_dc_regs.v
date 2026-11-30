@@ -55,6 +55,7 @@ module atg_dc_regs #(
 	/* Configuration to atg_dc_dma and atg_dc_tgen */
 	output wire enable,
 	output wire test_pattern,
+	output wire blank,
 	output wire [1:0] format,
 	output wire [31:0] fb_base,
 	output wire [31:0] fb_base_hi,
@@ -349,7 +350,7 @@ module atg_dc_regs #(
 	localparam [5:0] I_HDR_CTRL = ATG_DC_HDR_CTRL[7:2];
 	localparam [5:0] I_FLIP_READY = ATG_DC_FLIP_READY[7:2];
 
-	reg r_enable, r_test, r_output;
+	reg r_enable, r_test, r_output, r_blank;
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg r_enable_c0, r_enable_c1, r_enable_c2, r_enable_c3, r_enable_c4, r_enable_c5;
 	(* keep = "true" *) reg r_enable_c6, r_enable_c7, r_enable_c8, r_enable_c9;
@@ -418,6 +419,7 @@ module atg_dc_regs #(
 
 	assign enable = r_enable;
 	assign test_pattern = r_test;
+	assign blank = r_blank;
 	assign format = r_format;
 	assign fb_base = r_fb_base;
 	assign fb_base_hi = r_fb_base_hi32;
@@ -432,7 +434,7 @@ module atg_dc_regs #(
 	wire [31:0] d_wmask_cfg = d_wmask_b1;
 	wire [31:0] d_wmask_ext = d_wmask_b2;
 	wire [31:0] wbits = wbits_ctl;
-	wire [31:0] ctrl_old = {22'd0, r_plane2_en, r_vrr_en, r_hdr_en, r_output, r_format, 1'b0, r_test, 1'b0, r_enable};
+	wire [31:0] ctrl_old = {21'd0, r_blank, r_plane2_en, r_vrr_en, r_hdr_en, r_output, r_format, 1'b0, r_test, 1'b0, r_enable};
 	wire [31:0] ctrl_new = (ctrl_old & ~d_wmask_b0) | wbits_ctl;
 	wire w_ctrl = d_we && idx == I_CTRL;
 	wire do_reset = w_ctrl && d_wmask[GHCI_DC_CTRL_RESET] && d_wdata[GHCI_DC_CTRL_RESET];
@@ -843,6 +845,7 @@ module atg_dc_regs #(
 			pend_c0 <= 1'b0; pend_c1 <= 1'b0;
 `endif
 			r_test <= 1'b0;
+			r_blank <= 1'b0;
 			r_output <= 1'b0;
 			r_format <= 2'd0;
 			r_fb_base_hi32 <= 32'd0;
@@ -1026,6 +1029,7 @@ module atg_dc_regs #(
 `endif
 				r_enable <= ctrl_new[GHCI_DC_CTRL_ENABLE];
 				r_test <= ctrl_new[GHCI_DC_CTRL_TEST_PATTERN];
+				r_blank <= ctrl_new[10];
 				if (!fmt_bad)
 					r_format <= ctrl_new[GHCI_DC_CTRL_FORMAT +: 2];
 				r_output <= ctrl_new[GHCI_DC_CTRL_OUTPUT];
@@ -1182,7 +1186,7 @@ module atg_dc_regs #(
 			r_enable_ctl <= r_en_next_rep;
 			r_enable_wq  <= r_en_next_cfg;
 			enable_cur   <= r_en_next_rep;
-			enable_dma   <= r_en_next_rep;
+			enable_dma   <= r_en_next_rep && !r_blank;
 		end
 	end
 	always @(posedge clk or posedge rst_high) begin

@@ -1015,7 +1015,7 @@ fw_prot_vm_unmap(
 			if (prot_cam[index].slot != 0u &&
 			    prot_cam[index].end > first &&
 			    prot_cam[index].first < first + count &&
-			    (owned_any || (session != NULL && prot_cam[index].slot == session->slot)))
+			    ((session == NULL && owned_any) || (session != NULL && prot_cam[index].slot == session->slot)))
 				prot_cam_write(index, 0u, 0u, 0u, 0u);
 		}
 	}

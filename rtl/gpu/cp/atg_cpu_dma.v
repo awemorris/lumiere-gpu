@@ -92,6 +92,7 @@ module atg_cpu_dma #(
 	localparam [5:0] W_MEM = 6'h11;
 	localparam [5:0] W_GO = 6'h12;
 	localparam [5:0] W_STATUS = 6'h13;
+	localparam [5:0] W_AMB_HI = 6'h14;
 
 	localparam [1:0] S_IDLE = 2'd0;
 	localparam [1:0] S_READ = 2'd1;	/* issue reads, store lines */
@@ -99,7 +100,7 @@ module atg_cpu_dma #(
 	localparam [1:0] S_WRITE = 2'd3;	/* write it */
 
 	reg is_idle_r, is_read_r, is_gather_r, is_write_r;
-	reg [31:0] dma_amb, dma_mem;
+	reg [31:0] dma_amb, dma_amb_hi, dma_mem;
 	reg err;
 	reg [7:0] wr_out;	/* writes not yet answered */
 	reg ld_pend, ld_job;	/* an image load waits / runs */
@@ -598,7 +599,7 @@ module atg_cpu_dma #(
 		end
 	end
 
-	wire [63:0] dma_amb_ext = {32'd0, dma_amb};
+	wire [63:0] dma_amb_ext = {dma_amb_hi, dma_amb};
 	wire [63:0] ld_paddr_ext = {32'd0, ld_paddr};
 
 	wire [4:0] xa_inc_en_b = st_act_xa_b | ({5{is_gather_xa_b}} & ~g_w_ms_xa_b);
@@ -649,6 +650,7 @@ module atg_cpu_dma #(
 			is_gather_r <= 1'b0;
 			is_write_r <= 1'b0;
 			dma_amb <= 32'd0;
+			dma_amb_hi <= 32'd0;
 			dma_mem <= 32'd0;
 			err <= 1'b0;
 			err_err_r <= 1'b0;
@@ -772,6 +774,10 @@ module atg_cpu_dma #(
 				dma_amb[15:0] <= sb_wdata[15:0];
 			if (sb_we && sb_idx_amb_hi == W_AMB)
 				dma_amb[31:16] <= sb_wdata[31:16];
+			if (sb_we && sb_idx_amb_lo == W_AMB_HI)
+				dma_amb_hi[15:0] <= sb_wdata[15:0];
+			if (sb_we && sb_idx_amb_hi == W_AMB_HI)
+				dma_amb_hi[31:16] <= sb_wdata[31:16];
 			if (sb_we && sb_idx_mem_lo == W_MEM)
 				dma_mem[15:0] <= sb_wdata[15:0];
 			if (sb_we && sb_idx_mem_hi == W_MEM)

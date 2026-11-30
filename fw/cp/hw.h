@@ -36,6 +36,12 @@
 #define HW_IRQ 0x0Cu	/* R: [0] packet, [1] fence, [2] halt request */
 #define HW_IRQ_EN 0x0Du	/* RW: interrupt enables */
 #define HW_DMA_AMB 0x10u	/* RW: GPU address (line aligned) */
+#define HW_DMA_AMB_HI 0x14u	/* RW: GPU address [63:32] */
+#define HW_FAULT_LOG_CTL 0x15u	/* W: [0] fault_log_en, [1] pulse IRQ_FAULT */
+#define HW_CLI_FAULT_INFO 0x16u	/* R/W1C: [0] valid, [4:1] kind, [8:5] unit, [9] write, [31:16] sess */
+#define HW_CLI_FAULT_ADDR 0x17u	/* R: faulting address [31:0] */
+#define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
+#define HW_FAULT_SYNDROME 0x19u	/* W: [15:0] syndrome for next UOP_LAST fault */
 #define HW_DMA_MEM 0x11u	/* RW: DMEM byte offset (line aligned) */
 #define HW_DMA_GO 0x12u	/* W: [15:0] lines, [16] DMEM to memory */
 #define HW_DMA_STATUS 0x13u	/* R: [0] busy, [1] error, [15:8] writes unanswered */

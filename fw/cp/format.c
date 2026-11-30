@@ -510,3 +510,128 @@ fmt_put(
 	shift = position % 32u;
 	raw[word] |= value << shift;
 }
+
+static uint32_t
+fmt_get(
+	const uint32_t *raw,
+	uint32_t position,
+	uint32_t width)
+{
+	uint32_t word = position / 32u;
+	uint32_t shift = position % 32u;
+	uint32_t val = raw[word] >> shift;
+	if (width < 32u)
+		val &= (1u << width) - 1u;
+	return val;
+}
+
+static uint32_t
+fmt_q16_to_f32(
+	int32_t q16)
+{
+	uint32_t bits;
+	uint32_t exp;
+	if (q16 == 0)
+		return 0u;
+	bits = fw_f32_from_int(q16);
+	exp = (bits >> 23) & 0xFFu;
+	if (exp > 16u)
+		bits -= (16u << 23);
+	else
+		bits = 0u;
+	return bits;
+}
+
+static uint32_t
+fmt_f16_to_f32(
+	uint32_t h)
+{
+	uint32_t sign = (h & 0x8000u) << 16;
+	uint32_t exp = (h >> 10) & 0x1Fu;
+	uint32_t mant = h & 0x3FFu;
+	if (exp == 0u) {
+		if (mant == 0u)
+			return sign;
+		while ((mant & 0x400u) == 0u) {
+			mant <<= 1;
+			exp--;
+		}
+		mant &= 0x3FFu;
+		return sign | ((127u - 14u + exp) << 23) | (mant << 13);
+	}
+	if (exp == 31u)
+		return sign | 0x7F800000u | (mant << 13);
+	return sign | ((exp + (127u - 15u)) << 23) | (mant << 13);
+}
+
+static uint32_t
+fmt_srgb8_to_q16(
+	uint32_t s)
+{
+	/* Piecewise quadratic sRGB->linear approximation in 16.16 fixed point. */
+	if (s <= 10u)
+		return (s * 65536u) / (255u * 12u + 235u);
+	{
+		uint32_t num = s + 14u;
+		uint32_t lin = (num * num * 65536u) / (269u * 269u);
+		return (lin > 65536u) ? 65536u : lin;
+	}
+}
+
+int
+fw_format_unpack_color(
+	uint32_t format,
+	const uint32_t *raw,
+	uint32_t *color)
+{
+	const struct fw_format *info;
+	uint32_t c;
+
+	info = fw_format_find(format);
+	if (info == NULL || (info->flags & (FW_FMT_DEPTH | FW_FMT_STENCIL | FW_FMT_BLOCK)) != 0u)
+		return -1;
+
+	color[0] = 0u;
+	color[1] = 0u;
+	color[2] = 0u;
+	color[3] = (info->type == FW_FMT_UINT || info->type == FW_FMT_SINT) ? 1u : 0x3F800000u;
+
+	for (c = 0u; c < info->components; c++) {
+		uint32_t w = info->comp[c].width;
+		uint32_t v = fmt_get(raw, info->comp[c].position, w);
+		switch (info->type) {
+		case FW_FMT_UNORM: {
+			uint32_t maxv = (w < 32u) ? ((1u << w) - 1u) : 0xFFFFFFFFu;
+			int32_t q16 = (maxv == 0u) ? 0 : (int32_t)(((uint64_t)v * 65536ull + (maxv >> 1)) / maxv);
+			color[c] = fmt_q16_to_f32(q16);
+			break;
+		}
+		case FW_FMT_SNORM: {
+			uint32_t sign_bit = 1u << (w - 1u);
+			int32_t sv = (v & sign_bit) ? (int32_t)(v | ~(sign_bit - 1u)) : (int32_t)v;
+			int32_t maxv = (int32_t)(sign_bit - 1u);
+			int32_t q16 = (sv <= -maxv) ? -65536 : ((sv * 65536) / maxv);
+			color[c] = fmt_q16_to_f32(q16);
+			break;
+		}
+		case FW_FMT_SRGB:
+			if (c < 3u)
+				color[c] = fmt_q16_to_f32((int32_t)fmt_srgb8_to_q16(v));
+			else
+				color[c] = fmt_q16_to_f32((int32_t)((v * 65536u + 127u) / 255u));
+			break;
+		case FW_FMT_SFLOAT:
+			color[c] = (w == 16u) ? fmt_f16_to_f32(v) : v;
+			break;
+		case FW_FMT_SINT: {
+			uint32_t sign_bit = 1u << (w - 1u);
+			color[c] = (v & sign_bit) ? (v | ~(sign_bit - 1u)) : v;
+			break;
+		}
+		default:
+			color[c] = v;
+			break;
+		}
+	}
+	return 0;
+}

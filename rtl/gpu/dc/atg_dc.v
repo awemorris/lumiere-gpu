@@ -105,7 +105,7 @@ module atg_dc #(
 	output wire sda_t,
 	input wire sda_i
 );
-	wire enable, test_pattern, dc_reset, dma_idle, dma_done, dma_err;
+	wire enable, test_pattern, blank, dc_reset, dma_idle, dma_done, dma_err;
 	wire [1:0] format;
 	wire [31:0] fb_stride, fb_size, fb_base, fb_base_hi, cursor_base_hi, scan_sum, scan_words;
 	wire cur_imm;
@@ -385,7 +385,7 @@ module atg_dc #(
 		.clk(clk_g), .rst_n(rst_n_net),
 		.d_we(d_we_b0), .d_idx(d_idx_b0), .d_wdata(d_wdata_b0), .d_wmask(d_wmask_b0), .d_ridx(d_ridx_b0),
 		.d_rdata(regs_rdata),
-		.enable(enable), .test_pattern(test_pattern), .format(format), .fb_base(fb_base),
+		.enable(enable), .test_pattern(test_pattern), .blank(blank), .format(format), .fb_base(fb_base),
 		.fb_base_hi(fb_base_hi), .cursor_base_hi(cursor_base_hi), .cur_imm(cur_imm),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
 		.dc_reset(dc_reset),
@@ -658,7 +658,7 @@ module atg_dc #(
 	wire [11:0] p_line_p2 = p_line;
 `endif
 	atg_dc_tgen tgen (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern),
+		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
 `ifdef SYNTH_ASIC
@@ -725,9 +725,9 @@ module atg_dc #(
 		p_hdr_en_b    <= p_hdr_en;
 	end
 
-	assign final_rgb[23:16] = p_hdr_en_r ? hdr_out_r[9:2] : (p_plane2_en_r ? p2_rgb[23:16] : tgen_rgb[23:16]);
-	assign final_rgb[15:8]  = p_hdr_en_g ? hdr_out_g[9:2] : (p_plane2_en_g ? p2_rgb[15:8]  : tgen_rgb[15:8]);
-	assign final_rgb[7:0]   = p_hdr_en_b ? hdr_out_b[9:2] : (p_plane2_en_b ? p2_rgb[7:0]   : tgen_rgb[7:0]);
+	assign final_rgb[23:16] = blank ? 8'd0 : (p_hdr_en_r ? hdr_out_r[9:2] : (p_plane2_en_r ? p2_rgb[23:16] : tgen_rgb[23:16]));
+	assign final_rgb[15:8]  = blank ? 8'd0 : (p_hdr_en_g ? hdr_out_g[9:2] : (p_plane2_en_g ? p2_rgb[15:8]  : tgen_rgb[15:8]));
+	assign final_rgb[7:0]   = blank ? 8'd0 : (p_hdr_en_b ? hdr_out_b[9:2] : (p_plane2_en_b ? p2_rgb[7:0]   : tgen_rgb[7:0]));
 
 	(* equivalent_register_removal = "no" *) reg [23:0] final_rgb_tmds_r, final_rgb_px_r;
 	(* equivalent_register_removal = "no" *) reg de_tmds_r, hs_tmds_r, vs_tmds_r;

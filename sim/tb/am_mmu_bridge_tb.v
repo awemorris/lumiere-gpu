@@ -162,6 +162,7 @@ module am_mmu_bridge_tb;
 		.client_mc_map({NUM_CLIENTS{8'd0}}),
 		.mmu_fault_valid(mmu_f_valid), .mmu_fault_kind(mmu_f_kind),
 		.mmu_fault_session(mmu_f_sess), .mmu_fault_client(mmu_f_client), .mmu_fault_addr(mmu_f_addr),
+		.mmu_fault_write(1'b0),
 		.brg_fault_valid(perm_fv), .brg_fault_session(perm_fs), .brg_fault_addr(perm_fa),
 		.ctl_fault_valid(ctl_fv), .ctl_fault_kind(ctl_fk), .ctl_fault_session(ctl_fs),
 		.ctl_fault_sess_id(),

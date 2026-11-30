@@ -103,6 +103,7 @@ module atg_cp_ctl #(
 	input wire [7:0] mc_fault_req_tag,
 	input wire [15:0] mc_fault_sess_id,
 	input wire mmu_fault,
+	input wire mmu_fault_write,
 	input wire [3:0] mmu_fault_kind,
 	input wire [7:0] mmu_fault_client,
 	input wire [3:0] mmu_fault_session,
@@ -118,6 +119,12 @@ module atg_cp_ctl #(
 	input wire [NSRC*32-1:0] src_addr,
 	input wire [NSRC*8-1:0] src_tag,
 	input wire [NSRC*4-1:0] src_stage,
+	input wire fault_log_en,
+	input wire fault_log_irq_pulse,
+	input wire [15:0] fw_fault_syndrome,
+	input wire cli_fault_clr,
+	output reg [31:0] cli_fault_info,
+	output reg [63:0] cli_fault_addr,
 	input wire [NSRC-1:0] src_wr,
 	/* Outputs */
 	output wire run,
@@ -530,7 +537,7 @@ module atg_cp_ctl #(
 	wire [3:0] bus_fault_kind = mmu_flt_b[1] ? mmu_fault_kind :
 		(mc_fault_mem ? GHCI_FAULT_KIND_AXI_ERROR :
 		(mc_fault_prot ? GHCI_FAULT_KIND_PROT_FAULT : GHCI_FAULT_KIND_AXI_ERROR));
-	wire bus_fault_write = mmu_flt_b[1] ? 1'b0 : mc_fault_write;
+	wire bus_fault_write = mmu_flt_b[1] ? mmu_fault_write : mc_fault_write;
 	wire [3:0] bus_fault_req_tag = mmu_flt_b[1] ? 4'd0 : mc_fault_req_tag[3:0];
 	wire [63:0] bus_fault_addr_ext = {
 		mmu_flt_b[5] ? mmu_fault_addr_ext[63:48] : mc_fault_addr_ext[63:48],
@@ -979,12 +986,12 @@ module atg_cp_ctl #(
 		n_info[23:16] =
 			f_mc_v_r[2]   ? f_mc_info_r[23:16] :
 			f_host_v_r[2] ? f_host_info_w[23:16] :
-			f_s0_v_r[2]   ? f_s0_info_r[23:16] :
+			f_s0_v_r[2]   ? (f_s0_info_r[23:16] | fw_fault_syndrome[7:0]) :
 			f_s1_v_r[2]   ? f_s1_info_r[23:16] : f_s2_info_r[23:16];
 		n_info[31:24] =
 			f_mc_v_r[3]   ? f_mc_info_r[31:24] :
 			f_host_v_r[3] ? f_host_info_w[31:24] :
-			f_s0_v_r[3]   ? f_s0_info_r[31:24] :
+			f_s0_v_r[3]   ? (f_s0_info_r[31:24] | fw_fault_syndrome[15:8]) :
 			f_s1_v_r[3]   ? f_s1_info_r[31:24] : f_s2_info_r[31:24];
 		n_addr[7:0] =
 			f_mc_v_r[4]   ? f_mc_addr_r[7:0] :
@@ -1018,12 +1025,6 @@ module atg_cp_ctl #(
 `endif
 	wire take_fault = any && can_fault_r[0];
 	wire take_fault_st = any && can_fault_r[1];
-	wire take_fault_info = any && can_fault_r[2] && !fault_info_uncleared;
-	wire take_fault_addr = any && can_fault_r[3] && !fault_info_uncleared;
-	assign ev_fault = take_fault;
-	assign ev_wdt = f_wdt_only_r && take_fault;
-	assign ev_halted = st == S_HALTING && ctrl_halt && halt_ok && !take_fault &&
-		!wr_reset;
 	wire [7:0] win_tag = n_info[15:8];
 	wire win_tag_nz_c =
 		f_mc_v_r[1]   ? f_mc_tag_nz_r :
@@ -1037,15 +1038,30 @@ module atg_cp_ctl #(
 	wire is_locked_fault = f_locked_only_r && f_host_v_r[0] &&
 		!f_mc_v_r[0] && !f_s0_v_r[0] && !f_s1_v_r[0] && !f_s2_v_r[0];
 	wire is_nonfatal_fault = is_session_fault || is_locked_fault;
+	wire suppress_mmio_fault = fault_log_en && is_session_fault;
+	wire take_fault_info = any && can_fault_r[2] && !fault_info_uncleared && !suppress_mmio_fault;
+	wire take_fault_addr = any && can_fault_r[3] && !fault_info_uncleared && !suppress_mmio_fault;
+	assign ev_fault = (take_fault && !suppress_mmio_fault) || fault_log_irq_pulse;
+	assign ev_wdt = f_wdt_only_r && take_fault;
+	assign ev_halted = st == S_HALTING && ctrl_halt && halt_ok && !(take_fault && !is_nonfatal_fault) &&
+		!wr_reset;
 	reg fault_session_clear_r;
 	reg [7:0] fault_session_tag_r;
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
 			fault_session_clear_r <= 1'b0;
 			fault_session_tag_r <= 8'd0;
+			cli_fault_info <= 32'd0;
+			cli_fault_addr <= 64'd0;
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
+			if (take_fault && suppress_mmio_fault && !f_s0_v_r[0] && (!cli_fault_info[0] || cli_fault_clr)) begin
+				cli_fault_info <= {n_fault_sess, 6'd0, n_info[20], n_info[7:4], n_info[3:0], 1'b1};
+				cli_fault_addr <= {32'd0, n_addr};
+			end else if (cli_fault_clr) begin
+				cli_fault_info[0] <= 1'b0;
+			end
 		end
 	end
 	assign fault_session_clear = fault_session_clear_r;
@@ -1801,7 +1817,7 @@ module atg_cp_ctl #(
 
 	/* Reads. */
 	wire [31:0] status = {16'd0, 1'b0, quiesce, axi_stuck, mem_ready, ring_empty,
-		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, run && !halt};
+		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, st_is_run_r && !halt};
 
 `ifdef SYNTH_KINTEX7
 	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_fsess, sel_wdt, sel_status;

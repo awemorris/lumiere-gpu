@@ -524,11 +524,14 @@ int memcmp(const void *a, const void *b, size_t bytes);
 /* dma.c: the line DMA, the reader, the result store. */
 int fw_dma_read(uint32_t address, void *dmem, uint32_t lines);
 int fw_dma_write(uint32_t address, const void *dmem, uint32_t lines);
+int fw_dma_read64(uint64_t address, void *dmem, uint32_t lines);
+int fw_dma_write64(uint64_t address, const void *dmem, uint32_t lines);
 int fw_mem_read(uint32_t address, void *dmem, uint32_t bytes);
 int fw_mem_write(uint32_t address, const void *dmem, uint32_t bytes);
 #define FW_BOUNCE_BYTES 256u
 int fw_copy_in(uint32_t address, void *dst, uint32_t bytes);
 int fw_copy_out(uint32_t address, const void *src, uint32_t bytes);
+int fw_copy_out64(uint64_t address, const void *src, uint32_t bytes);
 void fw_reader_init(struct fw_reader *reader, uint32_t address, uint32_t bytes);
 uint32_t fw_reader_u32(struct fw_reader *reader);
 uint64_t fw_reader_u64(struct fw_reader *reader);
@@ -552,6 +555,8 @@ uint32_t fw_prot_hw_tag(uint32_t tag);
 void fw_prot_mark_faulted(uint32_t session_id);
 int fw_prot_is_faulted(uint32_t session_id);
 void fw_ghci_mark_faulted(void);
+uint32_t ghci_bound_session(void);
+void ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word);
 int fw_prot_open(uint32_t tag);
 int fw_prot_own(uint32_t tag, uint32_t address, uint32_t bytes, int read_only);
 void fw_prot_disown(uint32_t tag, uint32_t address, uint32_t bytes);
@@ -613,7 +618,7 @@ uint32_t fw_builtin_wait_word(void);
 void fw_mmu_init(void);
 int fw_mmu_walker_present(void);
 uint32_t fw_mmu_hw_slot(uint32_t session_id);
-void fw_mmu_set_pt_mem(uint32_t pt_mem_pa, uint32_t pt_mem_bytes);
+void fw_mmu_set_pt_mem(uint64_t pt_mem_pa, uint32_t pt_mem_bytes);
 uint32_t fw_mmu_used_pt_mem(void);
 uint32_t fw_mmu_required_pt_mem(void);
 void fw_mmu_mark_faulted(uint32_t session_id);
@@ -700,6 +705,7 @@ int fw_query_copy(const uint32_t *payload, uint32_t count);
 /* format.c: the formats. */
 const struct fw_format *fw_format_find(uint32_t format);
 int fw_format_pack_color(uint32_t format, const uint32_t *color, uint32_t *raw);
+int fw_format_unpack_color(uint32_t format, const uint32_t *raw, uint32_t *color);
 int fw_format_pack_depth(uint32_t format, uint32_t depth, uint32_t stencil, uint32_t aspects, uint32_t *raw, uint32_t *keep);
 
 /* float.c: fp32 arithmetic on IEEE bits. */

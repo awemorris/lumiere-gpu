@@ -184,6 +184,7 @@ module atg_cp #(
 	input wire [7:0] mc_fault_tag,	/* the job tag of the refused request's slot */
 	input wire [7:0] mc_fault_req_tag,
 	input wire mmu_fault,
+	input wire mmu_fault_write,
 	input wire [3:0] mmu_fault_kind,
 	input wire [7:0] mmu_fault_client,
 	input wire [3:0] mmu_fault_session,
@@ -1106,12 +1107,36 @@ module atg_cp #(
 	wire [8:0] s_caps_r_idx = s_caps_r_idx_r;
 `endif
 
+	reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r;
+	reg [15:0] fw_fault_syndrome_r;
+	wire [31:0] cli_fault_info;
+	wire [63:0] cli_fault_addr;
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			sb_rdata <= 32'd0;
+			fault_log_en_r <= 1'b0;
+			fault_log_irq_pulse_r <= 1'b0;
+			cli_fault_clr_r <= 1'b0;
+			fw_fault_syndrome_r <= 16'd0;
 		end else begin
+			fault_log_irq_pulse_r <= 1'b0;
+			cli_fault_clr_r <= 1'b0;
+			if (sb_we && (sb_idx == 6'h15)) begin
+				fault_log_en_r <= sb_wdata[0];
+				fault_log_irq_pulse_r <= sb_wdata[1];
+			end
+			if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
+				cli_fault_clr_r <= 1'b1;
+			if (sb_we && (sb_idx == 6'h19))
+				fw_fault_syndrome_r <= sb_wdata[15:0];
+			else if (s_ev_fault)
+				fw_fault_syndrome_r <= 16'd0;
 			sb_rdata <= 32'd0;
 			case (sb_idx)
+			6'h16: sb_rdata <= cli_fault_info;
+			6'h17: sb_rdata <= cli_fault_addr[31:0];
+			6'h18: sb_rdata <= cli_fault_addr[63:32];
 			6'h34: sb_rdata <= {23'd0, caps_index};
 			6'h35: sb_rdata <= caps_data;
 			6'h36: sb_rdata <= s_boot_caps;
@@ -1534,7 +1559,7 @@ module atg_cp #(
 		.mc_fault_mem(mc_fault_mem), .mc_fault_tag(mc_fault_tag),
 		.mc_fault_req_tag(mc_fault_req_tag),
 		.mc_fault_sess_id(mc_fault_sess_id),
-		.mmu_fault(mmu_fault), .mmu_fault_kind(mmu_fault_kind),
+		.mmu_fault(mmu_fault), .mmu_fault_write(mmu_fault_write), .mmu_fault_kind(mmu_fault_kind),
 		.mmu_fault_client(mmu_fault_client), .mmu_fault_session(mmu_fault_session),
 		.mmu_fault_sess_id(mmu_fault_sess_id),
 		.mmu_fault_addr(mmu_fault_addr),
@@ -1558,6 +1583,12 @@ module atg_cp #(
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
 		.src_wr({1'b0, x_fault_wr[1], 1'b0, 1'b0, x_fault_wr[0], 1'b0, 1'b0, 1'b0, 1'b0}),
+		.fault_log_en(fault_log_en_r),
+		.fault_log_irq_pulse(fault_log_irq_pulse_r),
+		.fw_fault_syndrome(fw_fault_syndrome_r),
+		.cli_fault_clr(cli_fault_clr_r),
+		.cli_fault_info(cli_fault_info),
+		.cli_fault_addr(cli_fault_addr),
 		.run(s_run), .halt(s_halt), .ctrl_irq_global(s_ctrl_irq_global), .quiesce(s_quiesce), .mc_flush(s_mc_flush), .mc_flush_rep(s_mc_flush_rep), .mc_flush_state_rep(s_mc_flush_state_rep),
 		.core_rst_n(s_core_rst_n), .open(s_open), .cp_state(s_cp_state), .lc_state(s_lc_state),
 		.lc_halting_o(lc_halting), .lc_halted_o(lc_halted), .lc_abort_o(s_seq_abort), .lc_abort_seq_o(s_seq_abort_seq),
@@ -2138,6 +2169,7 @@ module atg_cp #(
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.CLASS_V(HAS_CPU != 0),
+		.GHCI_ONLY(1),
 `ifdef SYNTH_ASIC
 		.HAS_HCR_REP(1)
 `else
@@ -2663,7 +2695,8 @@ module atg_cp #(
 		.HAS_HW_WALKER(HAS_HW_WALKER),
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
-		.HAS_SECONDARY_RING(HAS_SECONDARY_RING)
+		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
+		.GHCI_ONLY(1)
 	) u_seq (
 		.clk(clk), .rst_n(s_core_rst_n),
 		.n_valid(s_n_valid), .n_ready(s_n_ready), .n_data(s_n_data),
@@ -2858,7 +2891,8 @@ module atg_cp #(
 			.HAS_FMT_SRGB(HAS_FMT_SRGB),
 			.HAS_FMT_RGB565(HAS_FMT_RGB565),
 			.DC_TEST_MODE(DC_TEST_MODE),
-			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES)
+			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
+			.HOST_LIMIT(HOST_LIMIT)
 		) u_disp (
 			.clk(clk), .rst_n(rst_n),
 			.lc_state(s_lc_state),
