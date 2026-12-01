@@ -35,7 +35,8 @@ module atg_cp_seq_dec #(
 	parameter HAS_HW_WALKER = 0,
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
-	parameter HAS_SECONDARY_RING = 0
+	parameter HAS_SECONDARY_RING = 0,
+	parameter HAS_CPU = 0
 ) (
 	input wire [31:0] hdr,
 	input wire hdr_fw,
@@ -193,7 +194,8 @@ module atg_cp_seq_dec #(
 	wire g_abs_h3 = g_hi3 && (
 		((glo == 4'h0) && !UNITS[6]) ||
 		((glo == 4'h2) && !HAS_SECONDARY_RING) ||
-		(((glo == 4'h6) || (glo == 4'h7)) && !UNITS[4])
+		((glo == 4'h5) && (HAS_CPU == 0)) ||
+		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[4] || (HAS_CPU == 0)))
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
 	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (HAS_DISP == 0);

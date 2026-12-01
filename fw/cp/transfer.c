@@ -68,9 +68,11 @@ fw_blt_emit(
 
 	/* The blitter's words 0x000-0x00B, and the colour's upper words. */
 	fw_emit_set(GHCI_S_BLT_OP, blt->op);
-	fw_emit_set(GHCI_S_BLT_DST_BASE, blt->dst);
+	fw_emit_set(GHCI_S_BLT_DST_BASE, (uint32_t)blt->dst);
+	fw_emit_set(GHCI_S_BLT_DST_BASE_HI, (uint32_t)(blt->dst >> 32));
 	fw_emit_set(GHCI_S_BLT_DST_STRIDE, blt->dst_stride);
-	fw_emit_set(GHCI_S_BLT_SRC_BASE, blt->src);
+	fw_emit_set(GHCI_S_BLT_SRC_BASE, (uint32_t)blt->src);
+	fw_emit_set(GHCI_S_BLT_SRC_BASE_HI, (uint32_t)(blt->src >> 32));
 	fw_emit_set(GHCI_S_BLT_SRC_STRIDE, blt->src_stride);
 	fw_emit_set(GHCI_S_BLT_DST_XY, blt->dst_xy);
 	fw_emit_set(GHCI_S_BLT_SRC_XY, blt->src_xy);
@@ -94,7 +96,7 @@ fw_blt_emit(
  */
 void
 fw_blt_fill_rect(
-	uint32_t base,
+	uint64_t base,
 	uint32_t stride,
 	uint32_t texel_bytes,
 	uint32_t samples,

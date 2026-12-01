@@ -654,9 +654,9 @@ int fw_object_device(uint32_t tag, uint64_t device);
  */
 struct fw_blt {
 	uint32_t op;
-	uint32_t dst;
+	uint64_t dst;
 	uint32_t dst_stride;
-	uint32_t src;
+	uint64_t src;
 	uint32_t src_stride;
 	uint32_t dst_xy;
 	uint32_t src_xy;
@@ -670,7 +670,7 @@ struct fw_blt {
 /* transfer.c: blits. */
 uint32_t fw_blt_pixel(uint32_t bytes);
 void fw_blt_emit(const struct fw_blt *blt);
-void fw_blt_fill_rect(uint32_t base, uint32_t stride, uint32_t texel_bytes, uint32_t samples, const uint32_t *rect, const uint32_t *raw, uint32_t keep);
+void fw_blt_fill_rect(uint64_t base, uint32_t stride, uint32_t texel_bytes, uint32_t samples, const uint32_t *rect, const uint32_t *raw, uint32_t keep);
 
 /* uop.c: µops to the FIFO or into a recording. */
 #define FW_EMIT_PAYLOAD 32u	/* the longest payload of fw_emit_op and fw_emit_marker */

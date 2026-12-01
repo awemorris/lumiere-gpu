@@ -64,6 +64,7 @@ module atg_cp_seq #(
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
 	parameter HAS_SECONDARY_RING = 0,
+	parameter HAS_CPU = 0,
 	parameter GHCI_ONLY = 0
 ) (
 	input wire clk,
@@ -494,7 +495,8 @@ module atg_cp_seq #(
 		.HAS_HW_WALKER(HAS_HW_WALKER),
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
-		.HAS_SECONDARY_RING(HAS_SECONDARY_RING)
+		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
+		.HAS_CPU(HAS_CPU)
 	) dec (
 		.hdr(hdr_r), .hdr_fw(use_fw), .is_ghci_in(is_ghci_dec_w), .h_known(),
 		.h_absent(dec_hdr_absent),

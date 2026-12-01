@@ -30,6 +30,7 @@
 `default_nettype none
 
 module atg_su_lda_tb;
+`include "atg_su_uop.vh"
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
@@ -163,7 +164,7 @@ module atg_su_lda_tb;
 			x_uop = {ATG_UOP_W{1'b0}};
 			x_uop[3:0] = unit;
 			x_uop[12 +: 7] = rd;
-			x_uop[40 +: 32] = imm | ($random(seed) & 32'hFFFFFE00);	/* imm[31:9] ignored */
+			x_uop[40 +: 32] = imm | ($random(seed) & 32'hFFFFF000);	/* imm[31:12] ignored */
 			x_uop[98] = 1'b1;
 			x_mask = $random(seed);
 			/* an lda waits for x_ready; it must be 0 exactly while the shape reads */

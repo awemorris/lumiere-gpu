@@ -373,21 +373,23 @@ module atg_rx_scan #(
 	reg [1:0] fi;	/* S_FREE: vertex */
 	integer k;
 
-	/* Multisampling: MS_CTRL[3:0] = 2 and SAMPLE_KILL[3:0]. */
-	reg ms4;
+	/* Multisampling: MS_CTRL[3:0] = 1 (2x) or 2 (4x) and SAMPLE_KILL[3:0]. */
+	reg ms4, ms2;
 	reg [3:0] kill;
 
 `ifdef SYNTH_ASIC
 	always @(posedge clk or posedge rst_n_inv)
 		if (rst_n_inv) begin
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 			ms4_a <= 1'b0;
 			ms4_lm_r <= 9'd0;
 			kill <= 4'd0;
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
-			ms4 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
-			ms4_a <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
-			ms4_lm_r <= {9{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2)}};
+			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
+			ms4_a <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+			ms4_lm_r <= {9{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
 		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
 			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
 
@@ -405,10 +407,12 @@ module atg_rx_scan #(
 	always @(posedge clk or posedge rst_n_inv)
 		if (rst_n_inv) begin
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 			kill <= 4'd0;
-		end else if (st_we && st_idx == GHCI_S_MS_CTRL)
-			ms4 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
-		else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
+		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
+			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
+		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
 			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
 `endif
 
@@ -561,6 +565,7 @@ module atg_rx_scan #(
 			.i_step_v(12'd0),
 			.i_sc_v(24'd0),
 			.i_samp_v(24'd0),
+			.i_ms2(ms2),
 			.o_eb(eb_cov_unused),
 			.o_lowm(lowmv),
 			.o_op(cov_op),
@@ -604,6 +609,7 @@ module atg_rx_scan #(
 			.i_step(1'b0),
 			.i_sc(2'd0),
 			.i_samp(1'b0),
+			.i_ms2(ms2),
 			.o_eb(eb_cov_unused),
 			.o_lowm(lowmv),
 			.o_op(cov_op),
@@ -1222,9 +1228,9 @@ module atg_rx_scan #(
 					if (gs < MSAA_SAMPLES) begin : g_active_sample
 						wire signed [47:0] s_off = (gs == 0 || gs == 3) ? ope_k : oqe_k;
 `ifdef MUT_SAMPLE_SWAP
-						wire s_sub = (gs == 0 || gs == 1);
+						wire s_sub = ms2 ? (gs == 0) : (gs == 0 || gs == 1);
 `else
-						wire s_sub = (gs == 0 || gs == 2);
+						wire s_sub = ms2 ? (gs == 1) : (gs == 0 || gs == 2);
 `endif
 `ifdef SYNTH_KINTEX7
 						wire [47:0] s_val;
@@ -1451,7 +1457,7 @@ module atg_rx_scan #(
 			end
 			for (sm = 0; sm < 4; sm = sm + 1) begin
 				if (ENABLE_MSAA != 0) begin
-					scov_comb[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) &&
+					scov_comb[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2 || (sm < 2)) &&
 						!r_esamp_sign[16 * 0 + 4 * ln + sm] &&
 						!r_esamp_sign[16 * 1 + 4 * ln + sm] &&
 						!r_esamp_sign[16 * 2 + 4 * ln + sm];
@@ -1470,7 +1476,7 @@ module atg_rx_scan #(
 			cov_triv[ln] = r_inb[ln];
 			for (sm = 0; sm < 4; sm = sm + 1) begin
 				if (ENABLE_MSAA != 0)
-					scov_triv[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES);
+					scov_triv[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2 || (sm < 2));
 				else
 					scov_triv[4 * ln + sm] = (sm == 0) ? (r_inb[ln] && !kill[0]) : 1'b0;
 			end
@@ -3797,8 +3803,8 @@ module atg_rx_scan #(
 			for (k = 0; k < 4; k = k + 1) begin
 				r_s_act_pre[4 * k + 0] <= r_inb[k] && !kill[0] && (0 < MSAA_SAMPLES);
 				r_s_act_pre[4 * k + 1] <= r_inb[k] && !kill[1] && (1 < MSAA_SAMPLES);
-				r_s_act_pre[4 * k + 2] <= r_inb[k] && !kill[2] && (2 < MSAA_SAMPLES);
-				r_s_act_pre[4 * k + 3] <= r_inb[k] && !kill[3] && (3 < MSAA_SAMPLES);
+				r_s_act_pre[4 * k + 2] <= r_inb[k] && !kill[2] && (2 < MSAA_SAMPLES) && !ms2;
+				r_s_act_pre[4 * k + 3] <= r_inb[k] && !kill[3] && (3 < MSAA_SAMPLES) && !ms2;
 			end
 		end
 	end

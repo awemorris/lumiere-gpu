@@ -73,6 +73,7 @@ module atg_rx_clip #(
 	output reg cl_valid,
 	input wire cl_ready,
 	output wire [701:0] cl_tri,
+	output wire [14:0] cl_prim_id,
 	output reg cl_last,
 	output wire busy
 );
@@ -419,6 +420,11 @@ module atg_rx_clip #(
 	assign pt_active = (st == S_READ) && (|r_rd_v);
 	(* extract_reset = "no" *) reg [223:0] o0, o1, o2;	/* the output primitive */
 	reg [29:0] r_out_hdr;
+	reg [14:0] prim_cnt_r, cur_prim_id_r, r_out_prim_id;
+	wire [14:0] prim_cnt_nxt;
+	wire prim_cnt_co_unused;
+	am_add #(.W(15)) u_prim_cnt (.a(prim_cnt_r), .b(15'd1), .ci(1'b0), .s(prim_cnt_nxt), .co(prim_cnt_co_unused));
+	assign cl_prim_id = r_out_prim_id;
 	reg ofl;	/* it is the primitive's last output (it carries the flags) */
 	(* max_fanout = 16 *) reg [6:0] pl;	/* planes still to cut */
 	reg first;
@@ -919,15 +925,24 @@ module atg_rx_clip #(
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			ent       <= 24'd0;
-			r_out_hdr <= 30'd0;
+			ent           <= 24'd0;
+			r_out_hdr     <= 30'd0;
+			prim_cnt_r    <= 15'd0;
+			cur_prim_id_r <= 15'd0;
+			r_out_prim_id <= 15'd0;
 		end else begin
+			if (st == S_IDLE && prim_valid) begin
+				cur_prim_id_r <= prim_cnt_r;
+				prim_cnt_r    <= prim_last ? 15'd0 : prim_cnt_nxt;
+			end
 			if (ent_we_lo)
 				ent[11:0]  <= rk_ent_lo ? 12'd0 : prim_vtx[11:0];
 			if (ent_we_hi)
 				ent[23:12] <= rk_ent_hi ? 12'd0 : prim_vtx[23:12];
-			if (hdr_we_lo)
+			if (hdr_we_lo) begin
 				r_out_hdr[15:0]  <= ent[15:0];
+				r_out_prim_id    <= cur_prim_id_r;
+			end
 			if (hdr_we_hi)
 				r_out_hdr[29:16] <= {kind, raw, ofl ? fl : 3'd0, ent[23:16]};
 		end
@@ -1143,6 +1158,7 @@ module atg_rx_clip #(
 	output wire cl_valid,
 	input wire cl_ready,
 	output wire [701:0] cl_tri,
+	output wire [14:0] cl_prim_id,
 	output wire cl_last,
 	output wire busy
 );
@@ -1158,7 +1174,7 @@ module atg_rx_clip #(
 		.prim_free(prim_free), .prim_last(prim_last),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(pt_busy), .pt_active(pt_active),
-		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_last(cl_last), .busy(busy)
+		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id), .cl_last(cl_last), .busy(busy)
 	);
 	wire unused_wrap = &{1'b0, unused_cl_v};
 endmodule

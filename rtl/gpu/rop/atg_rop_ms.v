@@ -86,6 +86,7 @@ module atg_rop_ms #(
 `endif
 
 	(* keep = "true", dont_touch = "true" *) reg [5:0] ms4_rep;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] ms2_rep;
 	reg a2c, a2one;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] a2one_rep;
 	reg [1:0] dc;	/* DEPTH_CLAMP */
@@ -253,6 +254,7 @@ module atg_rop_ms #(
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
 			ms4_rep <= 6'd0;
+			ms2_rep <= 6'd0;
 			a2c <= 1'b0;
 			a2one <= 1'b0;
 			a2one_rep <= 8'd0;
@@ -291,7 +293,8 @@ module atg_rop_ms #(
 				zf_le_r <= zf_le;
 `endif
 			if (st_we && st_idx == GHCI_S_MS_CTRL) begin
-				ms4_rep <= {6{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2)}};
+				ms4_rep <= {6{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
+				ms2_rep <= {6{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
 				a2c <= st_wdata[8];
 				a2one <= st_wdata[9];
 				a2one_rep <= {8{st_wdata[9]}};
@@ -387,7 +390,7 @@ module atg_rop_ms #(
 	always @(*) begin
 		for (l = 0; l < 4; l = l + 1) begin
 			am = a2c && !o_dbg ? (ms4_rep[l / 2] ? r_a2c_4x[4 * l +: 4] : {3'b111, r_a2c_1x[l]}) : 4'hF;
-			sm[4 * l +: 4] = ms4_rep[l / 2] ? r_smask_in[4 * l +: 4] & {4{r_mask[l]}} & am :
+			sm[4 * l +: 4] = ms4_rep[l / 2] ? (r_smask_in[4 * l +: 4] & {4{r_mask[l]}} & am & (ms2_rep[l / 2] ? 4'h3 : 4'hF)) :
 				{3'd0, r_smask_in[4 * l] & r_mask[l] & am[0]};
 		end
 	end
@@ -1149,9 +1152,13 @@ module atg_rop_ms #(
 			genvar gz_c, gz_k;
 			for (gz_c = 0; gz_c < 4; gz_c = gz_c + 1) begin : g_zcl_asic
 				wire [7:0] zcl_b;
-				if (gz_c < 3) begin : g_zcl_b02
+				if (gz_c < 2) begin : g_zcl_b01
 					wire clr_b = !dc1_rep[gz_c] && (zcl_zero_a || fa_gt_one_a);
 					assign zcl_b = clr_b ? 8'd0 : fa_r[8 * gz_c +: 8];
+				end else if (gz_c == 2) begin : g_zcl_b2
+					wire g_zero_k = !dc1_rep[2] && zcl_zero_a;
+					wire g_gt1_k  = !dc1_rep[2] && fa_gt_one_a;
+					assign zcl_b = g_zero_k ? 8'd0 : (g_gt1_k ? ONE[23:16] : fa_r[23:16]);
 				end else begin : g_zcl_b3
 					wire g_zero_k = !dc1_rep[3] && zcl_zero_a;
 					wire g_gt1_k  = !dc1_rep[3] && fa_gt_one_a;

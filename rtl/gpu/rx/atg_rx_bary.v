@@ -214,6 +214,14 @@ module atg_rx_bary (
 				ox8 = gl[0] ? 5'sd9  : 5'sd1;
 				oy8 = gl[1] ? 5'sd11 : 5'sd3;
 			end
+			3'd5: begin
+				ox8 = gl[0] ? 5'sd10 : 5'sd2;
+				oy8 = gl[1] ? 5'sd10 : 5'sd2;
+			end
+			3'd6: begin
+				ox8 = gl[0] ? 5'sd6  : -5'sd2;
+				oy8 = gl[1] ? 5'sd6  : -5'sd2;
+			end
 			default: begin
 				ox8 = gl[0] ? 5'sd8  : 5'sd0;
 				oy8 = gl[1] ? 5'sd8  : 5'sd0;

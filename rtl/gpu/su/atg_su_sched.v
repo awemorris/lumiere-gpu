@@ -75,6 +75,7 @@ module atg_su_sched #(
 	input wire [WARP_W-1:0] q_warp,
 	input wire [WARP_W*4-1:0] q_warp_rep,
 	output wire [159:0] q_info,
+	output wire [31:0] q_ext,
 	output wire init_valid,
 	output wire [WARP_W-1:0] init_warp,
 	output wire [31:0] init_mask,
@@ -749,6 +750,8 @@ module atg_su_sched #(
 		end
 	endgenerate
 	wire [159:0] q_info_out;
+	reg [14:0] prim_id_slot [0:NWARPS-1];
+	assign q_ext = {1'b0, prim_id_slot[q_warp], wg_y, wg_x};
 	genvar gqi;
 	generate
 		for (gqi = 0; gqi < 14; gqi = gqi + 1) begin : g_qinfo_sl
@@ -1498,7 +1501,17 @@ module atg_su_sched #(
 		end
 	endgenerate
 
-	wire unused_ok = &{1'b0, fl_info[63:49], wk[3], lanes_r[23:9], rot1[8], slot_rdy_nogap,
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin : g_prim_rst
+			integer gp_i;
+			for (gp_i = 0; gp_i < NWARPS; gp_i = gp_i + 1)
+				prim_id_slot[gp_i] <= 15'd0;
+		end else if (fl_go) begin
+			prim_id_slot[fl_s] <= fl_info[63:49];
+		end
+	end
+
+	wire unused_ok = &{1'b0, wk[3], lanes_r[23:9], rot1[8], slot_rdy_nogap,
 		w_fa_co_unused, wdata_m1_bo_unused, ix_lo_co_unused, iy_lo_co_unused, iz_lo_co_unused,
 		ix_hi_co_unused, iy_hi_co_unused, iz_hi_co_unused,
 		rot_co_unused, unused_fsel_mux, unused_sel_ctl, rr, pt_ok, (NSU != 0),

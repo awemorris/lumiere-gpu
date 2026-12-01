@@ -95,7 +95,7 @@ module atg_blt_rsv #(
 	wire [3:0] o_keep;
 	wire [8:0] s_resolve;
 	wire [16:0] clip_x0, clip_y0, clip_x1, clip_y1, dx, dy;
-	wire [31:0] s_src_xy, dbase, sbase_p, dstride, sstride_p;
+	wire [31:0] s_src_xy, dbase, dbase_hi, sbase_p, sbase_hi, dstride, sstride_p;
 	wire [31:0] unused_rsv_src_slice, unused_rsv_dst_slice;
 	wire [15:0] unused_rsv_depth;
 	wire [LBITS-1:0] c_fill;
@@ -105,7 +105,7 @@ module atg_blt_rsv #(
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.op(o_op), .op2(o_op2), .resolve(s_resolve), .blend(o_blend), .rev(o_rev),
 		.psl(o_psl), .keep(o_keep), .op_ok(c_ok), .x0(clip_x0), .y0(clip_y0), .x1(clip_x1),
-		.y1(clip_y1), .dx(dx), .dy(dy), .src_xy(s_src_xy), .dbase(dbase), .sbase(sbase_p),
+		.y1(clip_y1), .dx(dx), .dy(dy), .src_xy(s_src_xy), .dbase(dbase), .dbase_hi(dbase_hi), .sbase(sbase_p), .sbase_hi(sbase_hi),
 		.dstride(dstride), .sstride(sstride_p), .src_slice(unused_rsv_src_slice),
 		.dst_slice(unused_rsv_dst_slice), .depth(unused_rsv_depth), .fill_line(c_fill)
 	);
@@ -163,7 +163,7 @@ module atg_blt_rsv #(
 
 	/* The source's base and stride lose their bits below 4 ps. */
 	wire [63:0] by_low64 = by_size(psl_rep0, 2'd0);
-	wire [63:0] sbase_p64 = {32'd0, sbase_p};
+	wire [63:0] sbase_p64 = {sbase_hi, sbase_p};
 	wire [63:0] sstride_p64 = {32'd0, sstride_p};
 	wire [ADDR_W-1:0] smask = ~by_low64[ADDR_W-1:0];
 	wire [ADDR_W-1:0] sbase = sbase_p64[ADDR_W-1:0] & smask;
@@ -296,7 +296,7 @@ module atg_blt_rsv #(
 		.arith(1'b0), .y(d_in_tile));
 	am_add #(.W(32)) a_df (.a(dbase), .b({25'd0, r_d_in_tile}), .ci(1'b0), .s(d_first), .co(st_co_unused[3]));
 
-	wire [63:0] dfirst_ext64 = {32'd0, d_first};
+	wire [63:0] dfirst_ext64 = {dbase_hi, d_first};
 	atg_blt_acc #(.W(ADDR_W)) dacc (
 		.clk(clk), .rst_n(rst_n), .go(r_row_go), .y(r_y_dacc),
 		.s(ext_dstride), .b(r_d_first),

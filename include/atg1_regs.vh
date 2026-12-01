@@ -58,6 +58,8 @@ localparam [8:0] GHCI_S_BLT_COLOR3 = 9'h00E;	/* bits 127:96 */
 localparam [8:0] GHCI_S_BLT_SRC_SLICE = 9'h00F;	/* 3D volume source slice stride in bytes */
 localparam [8:0] GHCI_S_BLT_DST_SLICE = 9'h010;	/* 3D volume destination slice stride in bytes */
 localparam [8:0] GHCI_S_BLT_DEPTH     = 9'h011;	/* 3D volume slice depth count */
+localparam [8:0] GHCI_S_BLT_DST_BASE_HI = 9'h012;	/* bits [63:32] of dst VA */
+localparam [8:0] GHCI_S_BLT_SRC_BASE_HI = 9'h013;	/* bits [63:32] of src VA */
 
 /*
  * The other STATE ranges.  docs/ghci.md section 8.3 defines the program

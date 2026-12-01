@@ -71,6 +71,8 @@ extern "C" {
 #define GHCI_S_BLT_COLOR1 (GHCI_S_BLT + 12u) /* CAPS[30]: bits 63:32 of a wide FILL */
 #define GHCI_S_BLT_COLOR2 (GHCI_S_BLT + 13u)
 #define GHCI_S_BLT_COLOR3 (GHCI_S_BLT + 14u)
+#define GHCI_S_BLT_DST_BASE_HI (GHCI_S_BLT + 18u)
+#define GHCI_S_BLT_SRC_BASE_HI (GHCI_S_BLT + 19u)
 
 /*
  * The other ranges.  The VF, RX, ROP and TU ranges and the vendor words

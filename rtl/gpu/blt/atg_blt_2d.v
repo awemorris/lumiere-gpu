@@ -89,7 +89,7 @@ module atg_blt_2d #(
 	wire [2:0] o_psl;
 	wire [3:0] o_keep;
 	wire [16:0] clip_x0, clip_y0, clip_x1, clip_y1, dx, dy;
-	wire [31:0] s_src_xy, dbase_u, sbase_u, dstride_u, sstride_u;
+	wire [31:0] s_src_xy, dbase_u, dbase_hi_u, sbase_u, sbase_hi_u, dstride_u, sstride_u;
 	wire [31:0] src_slice_u, dst_slice_u;
 	wire [15:0] depth_u;
 	wire [LINE_BITS-1:0] fill_line;
@@ -104,7 +104,7 @@ module atg_blt_2d #(
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.op(o_op), .op2(c_op2), .resolve(c_resolve), .blend(o_blend), .rev(o_rev), .psl(o_psl), .keep(o_keep), .op_ok(op_ok),
 		.x0(clip_x0), .y0(clip_y0), .x1(clip_x1), .y1(clip_y1), .dx(dx), .dy(dy),
-		.src_xy(s_src_xy), .dbase(dbase_u), .sbase(sbase_u), .dstride(dstride_u),
+		.src_xy(s_src_xy), .dbase(dbase_u), .dbase_hi(dbase_hi_u), .sbase(sbase_u), .sbase_hi(sbase_hi_u), .dstride(dstride_u),
 		.sstride(sstride_u), .src_slice(src_slice_u), .dst_slice(dst_slice_u), .depth(depth_u), .fill_line(fill_line)
 	);
 
@@ -392,7 +392,7 @@ module atg_blt_2d #(
 	reg [ADDR_W-1:0] r_dst_back, r_src_back;
 	reg [ADDR_W-1:0] r_dst_neg, r_src_neg;
 	reg [ADDR_W-1:0] r_tile_step, r_tile_back;
-	reg [31:0] r_dstride, r_sstride, r_dbase, r_sbase;
+	reg [31:0] r_dstride, r_sstride, r_dbase, r_dbase_hi, r_sbase, r_sbase_hi;
 	reg r_seg_last;
 	reg [ADDR_W-1:0] r_d_first, r_s_first;
 	reg [16:0] r_yd_start, r_ys_start;
@@ -4478,8 +4478,8 @@ module atg_blt_2d #(
 	wire [7:0] d_in_tile_8 = r_d_in_tile_8;
 	wire [7:0] s_in_tile_8 = r_s_in_tile_8;
 
-	wire [63:0] r_dbase_ext = {32'd0, r_dbase};
-	wire [63:0] r_sbase_ext = {32'd0, r_sbase};
+	wire [63:0] r_dbase_ext = {r_dbase_hi, r_dbase};
+	wire [63:0] r_sbase_ext = {r_sbase_hi, r_sbase};
 `ifdef SYNTH_KINTEX7
 	wire d_first_co, s_first_co, df_h0_c, df_h1_c, sf_h0_c, sf_h1_c;
 	wire [ADDR_W-17:0] df_hi0, df_hi1, sf_hi0, sf_hi1;
@@ -5389,7 +5389,7 @@ module atg_blt_2d #(
 	wire burst_drain_done = r_burst_drain_done;
 
 	/* Mode determination at kick */
-	wire is_smear = (sbase_u == dbase_u) && !o_rev && ({1'b0, s_src_xy[15:0]} < clip_x0);
+	wire is_smear = (sbase_u == dbase_u) && (sbase_hi_u == dbase_hi_u) && !o_rev && ({1'b0, s_src_xy[15:0]} < clip_x0);
 	wire op_burst = !o_blend && !is_smear;
 
 `ifdef SYNTH_KINTEX7
@@ -7213,7 +7213,9 @@ module atg_blt_2d #(
 			r_dstride <= 32'd0;
 			r_sstride <= 32'd0;
 			r_dbase <= 32'd0;
+			r_dbase_hi <= 32'd0;
 			r_sbase <= 32'd0;
+			r_sbase_hi <= 32'd0;
 			r_d_first <= {ADDR_W{1'b0}};
 			r_s_first <= {ADDR_W{1'b0}};
 			r_yd_start <= 17'd0;
@@ -7296,9 +7298,15 @@ module atg_blt_2d #(
 			if (cl_ss0) r_sstride[15:0] <= sstride_u[15:0];
 			if (cl_ss1) r_sstride[31:16] <= sstride_u[31:16];
 			if (cl_db0) r_dbase[15:0] <= dbase_u[15:0];
-			if (cl_db1) r_dbase[31:16] <= dbase_u[31:16];
+			if (cl_db1) begin
+				r_dbase[31:16] <= dbase_u[31:16];
+				r_dbase_hi <= dbase_hi_u;
+			end
 			if (cl_sb0) r_sbase[15:0] <= sbase_u[15:0];
-			if (cl_sb1) r_sbase[31:16] <= sbase_u[31:16];
+			if (cl_sb1) begin
+				r_sbase[31:16] <= sbase_u[31:16];
+				r_sbase_hi <= sbase_hi_u;
+			end
 
 			/* S_START updates (ce_start_l already gated by r_st_start) */
 			if (st_px) begin

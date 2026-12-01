@@ -675,6 +675,7 @@ module atg_su #(
 	wire [WARP_W-1:0] a_q_warp;
 	wire [WARP_W*4-1:0] a_q_warp_rep;
 	wire [159:0] q_info;
+	wire [31:0] q_ext;
 	wire [31:0] q_exec, q_killed;
 	wire init_valid;
 	wire [WARP_W-1:0] init_warp;
@@ -714,11 +715,11 @@ module atg_su #(
 	reg lds_bytes_nonzero_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p)
-			lds_bytes_nonzero_r <= 1'b0;
+			lds_bytes_nonzero_r <= 1'b1;
 		else if (st_we && (st_idx == 9'h198))
 			lds_bytes_nonzero_r <= (st_wdata != 32'd0);
 	end
-	wire lds_fault = x_valid_lds && !lds_bytes_nonzero_r;
+	wire lds_fault = x_valid_lds && (x_uop_lds[3:0] == 4'd7) && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -952,7 +953,7 @@ module atg_su #(
 		.fb_valid(r_fb_valid), .fb_warp(r_fb_warp), .fb_kind(r_fb_kind), .wake(r_wake),
 		.warp_ready(warp_ready),
 		.wc_valid(sch_wc_valid), .wc_warp(sch_wc_warp), .wc_op(sch_wc_op), .wc_pc(wc_pc),
-		.q_warp(a_q_warp), .q_warp_rep(a_q_warp_rep), .q_info(q_info),
+		.q_warp(a_q_warp), .q_warp_rep(a_q_warp_rep), .q_info(q_info), .q_ext(q_ext),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
 		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
 	);
@@ -1042,15 +1043,15 @@ module atg_su #(
 
 	localparam [6:0] NREGS_CLAMP = (NREGS > 63) ? 7'd63 : NREGS[6:0];
 	reg [6:0] vs_nregs_r, fs_nregs_r, cs_nregs_r;
-	always @(posedge clk or posedge rst_sync)
-		if (rst_sync) begin
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n) begin
 			vs_nregs_r <= NREGS_CLAMP;
 			fs_nregs_r <= NREGS_CLAMP;
 			cs_nregs_r <= NREGS_CLAMP;
-		end else if (st_we && (st_idx == GHCI_S_VS_WORDS)) begin
+		end else if (st_we && (st_idx == 9'h191)) begin
 			vs_nregs_r <= (st_wdata[7:0] != 8'd0 && st_wdata[7:0] < {1'b0, NREGS_CLAMP}) ? st_wdata[6:0] : NREGS_CLAMP;
 			fs_nregs_r <= (st_wdata[15:8] != 8'd0 && st_wdata[15:8] < {1'b0, NREGS_CLAMP}) ? st_wdata[14:8] : NREGS_CLAMP;
-		end else if (st_we && (st_idx == GHCI_S_CS_WORDS)) begin
+		end else if (st_we && (st_idx == 9'h195)) begin
 			cs_nregs_r <= (st_wdata[23:16] != 8'd0 && st_wdata[23:16] < {1'b0, NREGS_CLAMP}) ? st_wdata[22:16] : NREGS_CLAMP;
 		end
 
@@ -1140,7 +1141,7 @@ module atg_su #(
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data({r_data2, r_data1}),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
-		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_exec(q_exec), .q_killed(q_killed),
+		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
 		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),

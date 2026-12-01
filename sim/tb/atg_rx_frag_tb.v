@@ -60,7 +60,7 @@ module atg_rx_frag_tb;
 	wire [63:0] fl_info;
 
 	atg_rx_frag #(.ENABLE_MSAA(1)) dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .t_load(t_load), .t_tri(t_tri), .fq_valid(fq_valid),
+		.st_wdata(st_wdata), .t_load(t_load), .t_tri(t_tri), .t_prim_id(15'd0), .fq_valid(fq_valid),
 		.fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov), .fq_end(fq_end),
 		.busy(busy),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
@@ -119,25 +119,33 @@ module atg_rx_frag_tb;
 				e_copy = e_copy + 1;
 				$display("FAIL atg_rx_frag.copy: table write before the grant");
 			end
-			if (n_pw < 3 * vc) begin
-				pv = n_pw / vc;
-				pw_ = n_pw % vc;
-				want_a = {1'b0, 3'd0, pv[1:0], pw_[5:0]};
-				want_d = {t_tri[736 + 8 * pv +: 8], 1'b0, 7'd4 + pw_[6:0], 16'hC0DE};
-			end else if (n_pw == 3 * vc) begin
-				want_a = 12'hFFF;
-				want_d = 32'd0;
+			if (fl_pw_addr[11:4] == 8'hF0) begin
+				if (fl_pw_addr[3:2] > 2'd2 ||
+				    fl_pw_data !== {t_tri[736 + 8 * fl_pw_addr[3:2] +: 8], 6'd0, fl_pw_addr[1:0], 16'hC0DE}) begin
+					e_copy = e_copy + 1;
+					$display("FAIL atg_rx_frag.copy: tri %0d pos write %h %h", ntri, fl_pw_addr, fl_pw_data);
+				end
 			end else begin
-				pv = n_pw - 3 * vc - 1;
-				want_a = 12'hFF8 + pv[1:0];
-				want_d = dsw[pv[1:0]];
+				if (n_pw < 3 * vc) begin
+					pv = n_pw / vc;
+					pw_ = n_pw % vc;
+					want_a = {1'b0, 3'd0, pv[1:0], pw_[5:0]};
+					want_d = {t_tri[736 + 8 * pv +: 8], 1'b0, 7'd4 + pw_[6:0], 16'hC0DE};
+				end else if (n_pw == 3 * vc) begin
+					want_a = 12'hFFF;
+					want_d = 32'd0;
+				end else begin
+					pv = n_pw - 3 * vc - 1;
+					want_a = 12'hFF8 + pv[1:0];
+					want_d = dsw[pv[1:0]];
+				end
+				if (n_pw > 3 * vc + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
+					e_copy = e_copy + 1;
+					$display("FAIL atg_rx_frag.copy: tri %0d write %0d: %h %h, want %h %h", ntri,
+						n_pw, fl_pw_addr, fl_pw_data, want_a, want_d);
+				end
+				n_pw = n_pw + 1;
 			end
-			if (n_pw > 3 * vc + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
-				e_copy = e_copy + 1;
-				$display("FAIL atg_rx_frag.copy: tri %0d write %0d: %h %h, want %h %h", ntri,
-					n_pw, fl_pw_addr, fl_pw_data, want_a, want_d);
-			end
-			n_pw = n_pw + 1;
 		end
 		if (fl_we) begin
 			ln = fl_lane;

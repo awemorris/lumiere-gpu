@@ -101,6 +101,7 @@ module atg_cp_caps #(
 	parameter HAS_VF = 0,
 	parameter HAS_TEX_ARRAY = 1,
 	parameter HAS_TEX_3D_CUBE = 1,
+	parameter HAS_SEAMLESS_CUBE = 1,
 	parameter HAS_TEX_TRILINEAR = 1,
 	parameter HAS_FMT_SRGB = 1,
 	parameter HAS_FMT_RGB565 = 1,
@@ -242,7 +243,7 @@ module atg_cp_caps #(
 	wire [31:0] calc_ext_cap_fmt0 = {
 		9'd0,                                      /* [31:23] reserved */
 		((HAS_TU != 0) && (HAS_TEX_TRILINEAR != 0)) ? 1'b1 : 1'b0, /* [22] TEX_TRILINEAR */
-		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 1'b1 : 1'b0,  /* [21] TEX_CUBE */
+		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0) && (HAS_SEAMLESS_CUBE != 0)) ? 1'b1 : 1'b0,  /* [21] TEX_CUBE */
 		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 1'b1 : 1'b0,  /* [20] TEX_3D */
 		((HAS_TU != 0) && (HAS_TEX_ARRAY != 0)) ? 1'b1 : 1'b0,    /* [19] TEX_ARRAY */
 		((HAS_BLT != 0) && (BLT_TILE != 0)) ? 1'b1 : 1'b0,        /* [18] BLT_TILE */

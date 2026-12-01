@@ -112,6 +112,7 @@ module atg_cp #(
 	parameter HAS_VF = 0,
 	parameter HAS_TEX_ARRAY = 1,
 	parameter HAS_TEX_3D_CUBE = 1,
+	parameter HAS_SEAMLESS_CUBE = 1,
 	parameter HAS_TEX_TRILINEAR = 1,
 	parameter HAS_FMT_SRGB = 1,
 	parameter HAS_FMT_RGB565 = 1,
@@ -1217,6 +1218,7 @@ module atg_cp #(
 		.HAS_VF(HAS_VF),
 		.HAS_TEX_ARRAY(HAS_TEX_ARRAY),
 		.HAS_TEX_3D_CUBE(HAS_TEX_3D_CUBE),
+		.HAS_SEAMLESS_CUBE(HAS_SEAMLESS_CUBE),
 		.HAS_TEX_TRILINEAR(HAS_TEX_TRILINEAR),
 		.HAS_FMT_SRGB(HAS_FMT_SRGB),
 		.HAS_FMT_RGB565(HAS_FMT_RGB565),
@@ -2736,6 +2738,7 @@ module atg_cp #(
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
+		.HAS_CPU(HAS_CPU),
 		.GHCI_ONLY(1)
 	) u_seq (
 		.clk(clk), .rst_n(s_core_rst_n),

@@ -58,7 +58,9 @@ module atg_blt_cfg #(
 	output wire [31:0] src_xy,
 	/* Bases and strides in bytes, multiples of the pixel size */
 	output wire [31:0] dbase,
+	output wire [31:0] dbase_hi,
 	output wire [31:0] sbase,
+	output wire [31:0] sbase_hi,
 	output wire [31:0] dstride,
 	output wire [31:0] sstride,
 	output wire [31:0] src_slice,
@@ -71,7 +73,7 @@ module atg_blt_cfg #(
 	`include "atg1_regs.vh"
 
 	(* max_fanout = 16 *) reg [31:0] s_op;
-	(* max_fanout = 16 *) reg [31:0] s_dst_base, s_dst_stride, s_src_base, s_src_stride, s_dst_xy, s_src_xy;
+	(* max_fanout = 16 *) reg [31:0] s_dst_base, s_dst_base_hi, s_dst_stride, s_src_base, s_src_base_hi, s_src_stride, s_dst_xy, s_src_xy;
 	(* max_fanout = 16 *) reg [31:0] s_size, s_clip_min, s_clip_max, s_resolve;
 	(* max_fanout = 16 *) reg [31:0] s_src_slice, s_dst_slice, s_depth;
 	(* max_fanout = 16 *) reg [127:0] s_color;	/* COLOR, COLOR1-COLOR3 */
@@ -734,8 +736,20 @@ module atg_blt_cfg #(
 	wire [3:0] low_base = r_low_base;
 `endif
 	wire [31:0] mask = ~low;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			s_dst_base_hi <= 32'd0;
+			s_src_base_hi <= 32'd0;
+		end else if (st_we) begin
+			if (st_idx == GHCI_S_BLT_DST_BASE_HI) s_dst_base_hi <= st_wdata;
+			if (st_idx == GHCI_S_BLT_SRC_BASE_HI) s_src_base_hi <= st_wdata;
+		end
+	end
+
 	assign dbase = s_dst_base & mask;
+	assign dbase_hi = s_dst_base_hi;
 	assign sbase = s_src_base & mask;
+	assign sbase_hi = s_src_base_hi;
 	assign dstride = s_dst_stride & mask;
 	assign sstride = s_src_stride & mask;
 	assign src_slice = s_src_slice & mask;

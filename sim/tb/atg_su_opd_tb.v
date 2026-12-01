@@ -82,7 +82,7 @@ module atg_su_opd_chk #(
 		.clk(clk), .rst_n(rst_n), .i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe), .r_en(r_en), .r_en_rep(), .r_warp(r_warp),
 		.r_grp(r_grp), .r_regs(r_regs), .r_data(r_data), .cr_en(cr_en), .cr_idx(cr_idx),
-		.cr_data(cr_data), .a_q_warp(a_q_warp), .a_q_warp_rep(), .q_warp(q_warp), .q_info(info[a_q_warp]), .q_exec(exec[q_warp]),
+		.cr_data(cr_data), .a_q_warp(a_q_warp), .a_q_warp_rep(), .q_warp(q_warp), .q_info(info[a_q_warp]), .q_ext(32'd0), .q_exec(exec[q_warp]),
 		.q_killed(killed[q_warp]), .rq_pop(rq_pop), .rq_data({DW{1'b0}}),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
@@ -144,8 +144,8 @@ module atg_su_opd_chk #(
 				117: ref_op = info[w][95:80];
 				118: ref_op = 32'h3C003C00;
 				119: ref_op = info[w][159:128];
-				120: ref_op = (info[w][105:104] == 2'd0) ? info[w][103:96] + lane : 0;
-				121: ref_op = 0;
+				120: ref_op = (info[w][105:104] == 2'd0) ? gv(w, 6'd60, lane) : 0;
+				121: ref_op = (info[w][105:104] == 2'd0) ? gv(w, 6'd61, lane) : 0;
 				default: ref_op = 0;
 				endcase
 			end

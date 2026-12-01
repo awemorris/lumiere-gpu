@@ -319,6 +319,10 @@ def decode(w, cfg):
                     ill = True
         else:
             samp_field = 0
+            if e["fmt"] in ("R", "R4") and bits(d["w1"], 22, 10) != 0:
+                ill = True
+            if e["fmt"] == "U" and bits(d["w1"], 14, 18) != 0:
+                ill = True
         if e.get("packed") and not cfg["PACKED"]:
             ill = True
         if e.get("subgroup") and not cfg["SUBGROUP"]:
@@ -662,6 +666,10 @@ def dec_table(path, seed=1):
             w1 = rnd.getrandbits(32)
             if rnd.random() < 0.5:
                 w1 &= ~0xFF          # low registers: mostly legal
+            if e["fmt"] in ("R", "R4") and e["unit"] != U_TEX and rnd.random() < 0.8:
+                w1 &= 0x003FFFFF     # legal w1[31:22] = 0 for R/R4
+            if e["fmt"] == "U" and rnd.random() < 0.8:
+                w1 &= 0x00003FFF     # legal w1[31:14] = 0 for U
             if "subv" in e and rnd.random() < 0.8:
                 w1 = (w1 & ~(31 << 17)) | e["subv"] << 17
             if e.get("sub") == "atom" and rnd.random() < 0.8:

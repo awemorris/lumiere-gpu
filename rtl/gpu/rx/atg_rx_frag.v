@@ -65,6 +65,7 @@ module atg_rx_frag #(
 	output wire [6:0] busy_v,
 `endif
 	input wire [767:0] t_tri,
+	input wire [14:0] t_prim_id,
 	/* Covered quads from atg_rx_scan */
 	input wire fq_valid,
 	output wire fq_ready,
@@ -131,7 +132,8 @@ module atg_rx_frag #(
 
 	reg [6:0] vc;	/* VARYING_COUNT, 0-64 */
 	reg [6:0] vc_m1;
-	reg ms4;	/* MS_CTRL[3:0] = 2 */
+	reg ms4;	/* MS_CTRL[3:0] = 1 (2x) or 2 (4x) */
+	reg ms2;	/* MS_CTRL[3:0] = 1 (2x) */
 	reg cent;	/* MS_CTRL[4] */
 	reg dclip;	/* DEPTH_CLAMP[1] (CAPS[30]): r3 not clamped when depth clip and not clamp */
 
@@ -157,12 +159,14 @@ module atg_rx_frag #(
 			vc <= 7'd0;
 			vc_m1 <= 7'd0;
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 			cent <= 1'b0;
 		end else if (st_we && st_idx == GHCI_S_VARYING_COUNT) begin
 			vc <= vc_gt_64 ? 7'd64 : st_wdata[6:0];
 			vc_m1 <= vc_gt_64 ? 7'd63 : st_vc_m1;
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
-			ms4 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
+			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
 			cent <= (ENABLE_MSAA != 0) && st_wdata[4];
 		end
 
@@ -170,6 +174,7 @@ module atg_rx_frag #(
 	(* extract_reset = "no" *) reg [383:0] pl;
 	(* extract_reset = "no" *) reg [15:0] bx0, by0;
 	(* extract_reset = "no" *) reg [23:0] ent;
+	reg [14:0] r_prim_id;
 	reg front;
 	reg dz_done;	/* the samples' depth slopes of this triangle are made */
 	(* dont_touch = "true" *) reg r_fl_we;
@@ -226,6 +231,9 @@ module atg_rx_frag #(
 			front <= t_tri[763];
 		end
 	end
+	always @(posedge clk or posedge rst_sync)
+		if (rst_sync) r_prim_id <= 15'd0;
+		else if (t_load_b[24]) r_prim_id <= t_prim_id;
 
 	/* The warp's quads: position, samples, centres, and pre-decoded centroid offsets. */
 	(* extract_reset = "no" *) reg [15:0] qbx_arr [0:7];
@@ -268,6 +276,7 @@ module atg_rx_frag #(
 	always @(*) begin
 		for (k_in = 0; k_in < 4; k_in = k_in + 1) begin
 			fq_osel_in[3 * k_in +: 3] = (fq_ccov[k_in] || (fq_scov[4 * k_in +: 4] == 4'd0)) ? 3'd0 :
+				ms2 ? (fq_scov[4 * k_in + 0] ? 3'd5 : 3'd6) :
 				fq_scov[4 * k_in + 0] ? 3'd1 : fq_scov[4 * k_in + 1] ? 3'd2 :
 				fq_scov[4 * k_in + 2] ? 3'd3 : 3'd4;
 		end
@@ -502,7 +511,7 @@ module atg_rx_frag #(
 	/* The copy: reads (cv, cw) → writes 3 cycles later; then the map, then d_s. */
 	(* extract_reset = "no" *) reg [1:0] cv;
 	(* extract_reset = "no" *) reg [6:0] cw;
-	reg rd_done, map_done;
+	reg rd_done, map_done, pos_phase;
 	(* shreg_extract = "no" *) reg [2:0] r_rv_q;
 	(* shreg_extract = "no" *) reg [1:0] r_rv_v1, r_rv_v2, r_rv_v3;
 	(* shreg_extract = "no" *) reg [6:0] r_rv_w1, r_rv_w2, r_rv_w3;
@@ -547,7 +556,7 @@ module atg_rx_frag #(
 	wire ds_we_hi  = r_st_copy_ds[2]  && map_done && ms4 && dsn != 3'd4;
 	wire pw_we_nxt = rv_q3 || map_we || ds_we;
 	wire [11:0] pw_addr_nxt = map_we_ad ? 12'hFFF : ds_we_ad ? {10'h3FE, dsn[1:0]} :
-		{1'b0, 3'd0, rv_v3, rv_w3[5:0]};
+		(rv_w3[6] ? {4'hF, 4'd0, rv_v3, rv_w3[1:0]} : {1'b0, 3'd0, rv_v3, rv_w3[5:0]});
 	wire [31:0] dsv_mux = {
 		dsv[{r_dsn_sel[7], 5'd28} +: 4], dsv[{r_dsn_sel[6], 5'd24} +: 4],
 		dsv[{r_dsn_sel[5], 5'd20} +: 4], dsv[{r_dsn_sel[4], 5'd16} +: 4],
@@ -566,7 +575,7 @@ module atg_rx_frag #(
 	(* dont_touch = "true" *) wire ds_we_hi  = st == S_COPY && map_done && ms4 && dsn != 3'd4;
 	wire pw_we_nxt = rv_q3 || map_we || ds_we;
 	wire [11:0] pw_addr_nxt = map_we_ad ? 12'hFFF : ds_we_ad ? {10'h3FE, dsn[1:0]} :
-		{1'b0, 3'd0, rv_v3, rv_w3[5:0]};
+		(rv_w3[6] ? {4'hF, 4'd0, rv_v3, rv_w3[1:0]} : {1'b0, 3'd0, rv_v3, rv_w3[5:0]});
 	wire [31:0] dsv_mux = {dsv[{r_dsn_sel[1], 1'b1, 4'd0} +: 16], dsv[{r_dsn_sel[0], 5'd0} +: 16]};
 `endif
 	wire [15:0] pw_data_nxt_lo = map_we_lo ? 16'd0 : ds_we_lo ? dsv_mux[15:0]  : pt_rdata[15:0];
@@ -726,7 +735,7 @@ module atg_rx_frag #(
 		for (k = 0; k < 8; k = k + 1)
 			qmask[4 * k +: 4] = {4{k < n}};
 	assign fl_mask = qmask;
-	assign fl_info = {15'd0, r_front, r_sq_seq, r_qbc};
+	assign fl_info = {r_prim_id, r_front, r_sq_seq, r_qbc};
 `ifdef SYNTH_ASIC
 	assign busy_v = (~r_st_col_out_v) | r_n_nz_out_v;
 	assign busy = !r_st_col || n != 4'd0;
@@ -1022,7 +1031,7 @@ module atg_rx_frag #(
 			st <= S_COL;
 			r_pt_rd <= 1'b0; r_copy_armed <= 1'b0; r_copy_armed_b <= 1'b0;
 			r_fl_go <= 1'b0; go_seq_done <= 1'b0;
-			bgo <= 1'b0; dz_done <= 1'b0; rd_done <= 1'b0; map_done <= 1'b0;
+			bgo <= 1'b0; dz_done <= 1'b0; rd_done <= 1'b0; map_done <= 1'b0; pos_phase <= 1'b0;
 		end else begin
 			r_pt_rd <= 1'b0;
 			bgo <= 1'b0;
@@ -1038,7 +1047,9 @@ module atg_rx_frag #(
 				end
 			S_ALLOC:
 				if (fl_gnt_fsm) begin
-					rd_done <= (vc == 7'd0);
+					pos_phase <= 1'b1;
+					rd_done <= 1'b0;
+			pos_phase <= 1'b0;
 					map_done <= 1'b0;
 					r_copy_armed <= 1'b0; r_copy_armed_b <= 1'b0;
 					if (ms4 && !dz_done) begin
@@ -1057,7 +1068,13 @@ module atg_rx_frag #(
 				r_copy_armed <= 1'b1; r_copy_armed_b <= 1'b1;
 				if (rd_now) begin
 					r_pt_rd <= 1'b1;
-					if (cw == vc_m1 && cv == 2'd2) rd_done <= 1'b1;
+					if (pos_phase ? (cw == 7'd3 && cv == 2'd2) : (cw == vc_m1 && cv == 2'd2)) begin
+						if (pos_phase) begin
+							pos_phase <= 1'b0;
+							if (vc == 7'd0) rd_done <= 1'b1;
+						end else
+							rd_done <= 1'b1;
+					end
 				end
 				if (map_we) map_done <= 1'b1;
 				if (copy_end) begin
@@ -1114,8 +1131,12 @@ module atg_rx_frag #(
 			cv <= 2'd0; r_cv_a <= 2'd0; r_cv_b <= 2'd0;
 		end else if (rd_now_b) begin
 			r_pt_idx <= {ent[{r_cv_b, 3'd4} +: 4], ent[{r_cv_a, 3'd0} +: 4]};
-			if (cw == vc_m1) begin
-				cv <= cv1; r_cv_a <= cv1; r_cv_b <= cv1;
+			if (pos_phase ? (cw == 7'd3) : (cw == vc_m1)) begin
+				if (cv == 2'd2) begin
+					cv <= 2'd0; r_cv_a <= 2'd0; r_cv_b <= 2'd0;
+				end else begin
+					cv <= cv1; r_cv_a <= cv1; r_cv_b <= cv1;
+				end
 			end
 		end
 	end
@@ -1126,8 +1147,8 @@ module atg_rx_frag #(
 		end else if (r_st_alloc_c && fl_gnt_fsm) begin
 			cw <= 7'd0;
 		end else if (rd_now_c) begin
-			r_pt_w <= cw;
-			cw <= (cw == vc_m1) ? 7'd0 : cw1;
+			r_pt_w <= {pos_phase, cw[5:0]};
+			cw <= (pos_phase ? (cw == 7'd3) : (cw == vc_m1)) ? 7'd0 : cw1;
 		end
 	end
 
@@ -1135,7 +1156,7 @@ module atg_rx_frag #(
 		if (rst_sync) begin
 			r_pt_word <= 7'd0; r_pt_v <= 2'd0;
 		end else if (rd_now_b) begin
-			r_pt_word <= cw_p4; r_pt_v <= cv;
+			r_pt_word <= pos_phase ? {5'd0, cw[1:0]} : cw_p4; r_pt_v <= cv;
 		end
 	end
 
@@ -1243,6 +1264,7 @@ module atg_rx_frag #(
 			bgo <= 1'b0;
 			dz_done <= 1'b0;
 			rd_done <= 1'b0;
+			pos_phase <= 1'b0;
 			map_done <= 1'b0;
 			dsn <= 3'd0;
 			qi <= 3'd0;
@@ -1287,7 +1309,8 @@ module atg_rx_frag #(
 				if (fl_gnt_fsm) begin
 					cv <= 2'd0;
 					cw <= 7'd0;
-					rd_done <= vc == 7'd0;
+					pos_phase <= 1'b1;
+					rd_done <= 1'b0;
 					map_done <= 1'b0;
 					dsn <= 3'd0;
 					qi <= 3'd0;
@@ -1309,14 +1332,20 @@ module atg_rx_frag #(
 				if (rd_now) begin
 					r_pt_rd <= 1'b1;
 					r_pt_idx <= ent[8 * cv +: 8];
-					r_pt_word <= cw_p4;
+					r_pt_word <= pos_phase ? {5'd0, cw[1:0]} : cw_p4;
 					r_pt_v <= cv;
-					r_pt_w <= cw;
-					if (cw == vc_m1) begin
+					r_pt_w <= {pos_phase, cw[5:0]};
+					if (pos_phase ? (cw == 7'd3) : (cw == vc_m1)) begin
 						cw <= 7'd0;
-						cv <= cv1;
-						if (cv == 2'd2)
-							rd_done <= 1'b1;
+						if (cv == 2'd2) begin
+							cv <= 2'd0;
+							if (pos_phase) begin
+								pos_phase <= 1'b0;
+								if (vc == 7'd0) rd_done <= 1'b1;
+							end else
+								rd_done <= 1'b1;
+						end else
+							cv <= cv1;
 					end else
 						cw <= cw1;
 				end
@@ -1669,6 +1698,7 @@ module atg_rx_frag #(
 	input wire [31:0] st_wdata,
 	input wire t_load,
 	input wire [767:0] t_tri,
+	input wire [14:0] t_prim_id,
 	input wire fq_valid,
 	output wire fq_ready,
 	input wire [31:0] fq_xy,
@@ -1704,7 +1734,7 @@ module atg_rx_frag #(
 		.t_load(t_load), .t_load_v({28{t_load}}),
 		.fq_valid_v({16{fq_valid}}), .fq_end_v({20{fq_end}}),
 		.fq_ready_v(unused_fqr_v), .busy_v(unused_bsy_v),
-		.t_tri(t_tri),
+		.t_tri(t_tri), .t_prim_id(t_prim_id),
 		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .busy(busy),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),

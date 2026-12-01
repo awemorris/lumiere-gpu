@@ -133,6 +133,7 @@ module atg_rop_wpix #(
 	reg [31:0] wms;
 	reg kc_sel;
 	(* max_fanout = 8 *) reg ms4;
+	(* max_fanout = 8 *) reg ms2;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) reg [31:0] st_wd_pre, st_wd_b0, st_wd_b1, st_wd_c0, st_wd_c1;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] st_we_d1;
@@ -159,7 +160,9 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) reg we_kc8_lo_r, we_kc8_hi_r;
 `else
 	(* keep = "true", dont_touch = "true" *) reg ms4_o [0:3][0:3];
+	(* keep = "true", dont_touch = "true" *) reg ms2_o [0:3][0:3];
 	(* keep = "true", dont_touch = "true" *) reg [1:0] ms4_d1_val;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] ms2_d1_val;
 	/* 2-stage registered state write broadcast inside wpix so fanouts <= 12 and LUTs <= 2 */
 	(* keep = "true", dont_touch = "true" *) reg [31:0] st_wd_pre, st_wd_b0, st_wd_b1, st_wd_c0, st_wd_c1;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] st_we_d1;
@@ -332,6 +335,7 @@ module atg_rop_wpix #(
 			we_ms_r <= 1'b0;
 			we_ms_o_r <= 2'd0;
 			ms4_d1_val <= 2'd0;
+			ms2_d1_val <= 2'd0;
 `endif
 		end else begin
 			st_we_d1 <= {8{st_we}};
@@ -668,6 +672,7 @@ module atg_rop_wpix #(
 			we_ms_r       <= st_we_d1[6] && (st_idx_d1[6] == GHCI_S_MS_CTRL);
 			we_ms_o_r     <= {2{st_we_d1[6] && (st_idx_d1[6] == GHCI_S_MS_CTRL)}};
 			ms4_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd2)}};
+			ms2_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd1)}};
 `endif
 		end
 	end
@@ -729,6 +734,7 @@ module atg_rop_wpix #(
 			wms <= 32'd0;
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 		end else begin
 			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
 			if (we_fmts0_lo)   fmts[15:0]  <= st_wd_c0[15:0];
@@ -742,6 +748,7 @@ module atg_rop_wpix #(
 			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_c0[31:16];
 			else if (we_wm1_r) wms[31:16]  <= st_wd_c1[15:0];
 			if (we_ms_r)       ms4         <= (st_wd_c0[3:0] == 4'd2);
+			if (we_ms_r)       ms2         <= (st_wd_c0[3:0] == 4'd1);
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -801,6 +808,7 @@ module atg_rop_wpix #(
 			wms <= 32'd0;
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 		end else begin
 			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
 			if (we_fmts0_lo)   fmts[15:0]  <= st_wd_c0[15:0];
@@ -814,6 +822,7 @@ module atg_rop_wpix #(
 			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_c0[31:16];
 			else if (we_wm1_r) wms[31:16]  <= st_wd_c1[15:0];
 			if (we_ms_r)       ms4         <= (st_wd_c0[3:0] == 4'd2);
+			if (we_ms_r)       ms2         <= (st_wd_c0[3:0] == 4'd1);
 		end
 	end
 `else
@@ -836,9 +845,12 @@ module atg_rop_wpix #(
 			wms <= 32'd0;
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 			for (i_mso = 0; i_mso < 4; i_mso = i_mso + 1)
-				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1)
+				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 					ms4_o[i_mso][j_mso] <= 1'b0;
+					ms2_o[i_mso][j_mso] <= 1'b0;
+				end
 		end else if (st_we) begin
 			if (st_idx == GHCI_S_RT_BASE)              base[0] <= st_wdata;
 			if (st_idx == GHCI_S_RT_STRIDE)            stride[0] <= st_wdata;
@@ -881,9 +893,12 @@ module atg_rop_wpix #(
 			if (st_idx == GHCI_S_WRITE_MASK1)          wms[31:16] <= st_wdata[15:0];
 			if (st_idx == GHCI_S_MS_CTRL) begin
 				ms4 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
+				ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
 				for (i_mso = 0; i_mso < 4; i_mso = i_mso + 1)
-					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1)
+					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 						ms4_o[i_mso][j_mso] <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd2);
+						ms2_o[i_mso][j_mso] <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
+					end
 			end
 		end
 	end
@@ -933,9 +948,12 @@ module atg_rop_wpix #(
 			wms <= 32'd0;
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
+			ms2 <= 1'b0;
 			for (i_mso = 0; i_mso < 4; i_mso = i_mso + 1)
-				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1)
+				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 					ms4_o[i_mso][j_mso] <= 1'b0;
+					ms2_o[i_mso][j_mso] <= 1'b0;
+				end
 		end else begin
 			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
 			if (we_fmts0_q[0]) fmts[7:0]   <= st_wd_c0[7:0];
@@ -963,17 +981,23 @@ module atg_rop_wpix #(
 			else if (we_wm1_q[2]) wms[27:24] <= st_wd_c1[11:8];
 			if (we_wm0_hi_q[3]) wms[31:28] <= st_wd_c0[31:28];
 			else if (we_wm1_q[3]) wms[31:28] <= st_wd_c1[15:12];
-			if (we_ms_r)
+			if (we_ms_r) begin
 				ms4 <= ms4_d1_val[0];
+				ms2 <= ms2_d1_val[0];
+			end
 			if (we_ms_o_r[0]) begin
 				for (i_mso = 0; i_mso < 2; i_mso = i_mso + 1)
-					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1)
+					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 						ms4_o[i_mso][j_mso] <= ms4_d1_val[0];
+						ms2_o[i_mso][j_mso] <= ms2_d1_val[0];
+					end
 			end
 			if (we_ms_o_r[1]) begin
 				for (i_mso = 2; i_mso < 4; i_mso = i_mso + 1)
-					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1)
+					for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 						ms4_o[i_mso][j_mso] <= ms4_d1_val[1];
+						ms2_o[i_mso][j_mso] <= ms2_d1_val[1];
+					end
 			end
 		end
 	end
@@ -993,6 +1017,7 @@ module atg_rop_wpix #(
 		(* keep = "true", dont_touch = "true" *) reg [3:0] r_wm_s0;
 		(* keep = "true", dont_touch = "true" *) reg [26:0] r_bl_s0;
 		(* keep = "true", dont_touch = "true" *) reg r_ms4_s0;
+		(* keep = "true", dont_touch = "true" *) reg r_ms2_s0;
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
 				r_vk_s0_a <= 8'h28;
@@ -1000,12 +1025,14 @@ module atg_rop_wpix #(
 				r_wm_s0 <= 4'hF;
 				r_bl_s0 <= 27'd0;
 				r_ms4_s0 <= 1'b0;
+				r_ms2_s0 <= 1'b0;
 			end else begin
 				r_vk_s0_a <= vk_comb;
 				r_vk_s0_b <= vk_comb;
 				r_wm_s0 <= wms[4 * ((MRT_COUNT == 1) ? 0 : grt) +: 4];
 				r_bl_s0 <= bls[(MRT_COUNT == 1) ? 0 : grt];
 				r_ms4_s0 <= ms4;
+				r_ms2_s0 <= ms2;
 			end
 		end
 
@@ -1024,18 +1051,24 @@ module atg_rop_wpix #(
 		wire [1:0] path_k = p_u8_k ? 2'd0 : p_f32_k ? 2'd1 : 2'd2;
 		wire [3:0] segl_k = r_ms4_s0 ?
 			(ps_k[4] ? 4'd7 : ps_k[3] ? 4'd6 : ps_k[2] ? 4'd5 : ps_k[1] ? 4'd4 : 4'd3) :
+			r_ms2_s0 ?
+			(ps_k[4] ? 4'd6 : ps_k[3] ? 4'd5 : ps_k[2] ? 4'd4 : ps_k[1] ? 4'd3 : 4'd2) :
 			(ps_k[4] ? 4'd5 : ps_k[3] ? 4'd4 : ps_k[2] ? 4'd3 : ps_k[1] ? 4'd2 : 4'd1);
 		wire multi_k = r_ms4_s0 ?
-			((LINE_SHIFT == 5) ? (ps_k[4] | ps_k[3]) : ps_k[4]) : 1'b0;
+			((LINE_SHIFT == 5) ? (ps_k[4] | ps_k[3]) : ps_k[4]) :
+			r_ms2_s0 ?
+			((LINE_SHIFT == 5) ? ps_k[4] : 1'b0) : 1'b0;
 		wire [3:0] nll_k = (LINE_SHIFT == 5) ?
-			(ps_k[4] ? 4'd2 : ps_k[3] ? 4'd1 : 4'd0) :
+			(ps_k[4] ? (r_ms2_s0 ? 4'd1 : 4'd2) : ps_k[3] ? 4'd1 : 4'd0) :
 			(ps_k[4] ? 4'd1 : 4'd0);
 		wire [1:0] nl_val_k = (LINE_SHIFT == 5) ?
-			((ps_k[4] & r_ms4_s0) ? 2'd3 : (ps_k[3] & r_ms4_s0) ? 2'd1 : 2'd0) :
+			((ps_k[4] & r_ms2_s0) ? 2'd1 : (ps_k[4] & r_ms4_s0) ? 2'd3 : (ps_k[3] & r_ms4_s0) ? 2'd1 : 2'd0) :
 			((ps_k[4] & r_ms4_s0) ? 2'd1 : 2'd0);
-		wire [1:0] np_val_k = (!multi_k && r_ms4_s0) ? 2'd3 : 2'd0;
+		wire [1:0] np_val_k = (!multi_k && r_ms2_s0) ? 2'd1 : (!multi_k && r_ms4_s0) ? 2'd3 : 2'd0;
 		wire [2:0] xsh_k = r_ms4_s0 ?
 			(ps_k[4] ? 3'd6 : ps_k[3] ? 3'd5 : ps_k[2] ? 3'd4 : ps_k[1] ? 3'd3 : 3'd2) :
+			r_ms2_s0 ?
+			(ps_k[4] ? 3'd5 : ps_k[3] ? 3'd4 : ps_k[2] ? 3'd3 : ps_k[1] ? 3'd2 : 3'd1) :
 			psl_k;
 		wire [2:0] el_k = (LINE_SHIFT == 5) ?
 			(ps_k[4] ? 3'd1 : ps_k[3] ? 3'd2 : ps_k[2] ? 3'd3 : ps_k[1] ? 3'd4 : 3'd5) :
@@ -2127,21 +2160,24 @@ module atg_rop_wpix #(
 		for (g_chk = 0; g_chk < N_OB; g_chk = g_chk + 1) begin : g_ob
 `ifdef SYNTH_KINTEX7
 			wire ms4_b = ms4;
+			wire ms2_b = ms2;
 			wire [4:0] sh_oh_k = psl_oh_slot[k];
 			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_r[k];
 			wire ms_b = multi_slot[k];
 `elsif SYNTH_KINTEX_ULTRASCALE
 			wire ms4_b = ms4;
+			wire ms2_b = ms2;
 			wire [4:0] sh_oh_k = psl_oh_slot[k];
 			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_r[k];
 			wire ms_b = multi_slot[k];
 `else
 			wire ms4_b = ms4_o[k][g_chk];
+			wire ms2_b = ms2_o[k][g_chk];
 			wire [4:0] sh_oh_k = psl_oh_o[k][g_chk];
 			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_o[k][g_chk];
 			wire ms_b = ms_o[k][g_chk];
 `endif
-			wire [2:0] o1s_val = ms4_b ? {k[0], i_g_k} : {2'b00, k[0]};
+			wire [2:0] o1s_val = ms4_b ? {k[0], i_g_k} : ms2_b ? {1'b0, k[0], i_g_k[0]} : {2'b00, k[0]};
 			wire [LINE_SHIFT-1:0] o1s;
 			assign o1s[0] = sh_oh_k[0] & o1s_val[0];
 			assign o1s[1] = (sh_oh_k[0] & o1s_val[1]) | (sh_oh_k[1] & o1s_val[0]);
@@ -2166,8 +2202,8 @@ module atg_rop_wpix #(
 			end
 			wire [LINE_SHIFT-1:0] o1_ms = om_p ^ om_c;
 			wire sel_psl_om = ms_b;
-			wire sel_ms4_om = !ms_b && ms4_b;
-			wire sel_off_om = !ms_b && !ms4_b;
+			wire sel_ms4_om = !ms_b && (ms4_b || ms2_b);
+			wire sel_off_om = !ms_b && !ms4_b && !ms2_b;
 			assign o_b[g_chk] =
 				(sel_psl_om ? psl_om_b     : {LINE_SHIFT{1'b0}}) |
 				(sel_ms4_om ? o1_ms        : {LINE_SHIFT{1'b0}}) |

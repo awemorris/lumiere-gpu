@@ -39,6 +39,7 @@ module atg_rx_setup #(
 `endif
 	output wire cl_ready,
 	input wire [701:0] cl_tri,
+	input wire [14:0] cl_prim_id,
 	input wire cl_last,
 	/* From Mesh Shader (atg_su_exp_mesh) */
 	input wire mesh_valid,
@@ -50,6 +51,7 @@ module atg_rx_setup #(
 	output reg sp_valid,
 	input wire sp_ready,
 	output wire [767:0] sp_tri,
+	output reg [14:0] sp_prim_id,
 	output wire sp_last,
 	output wire busy,
 	/* Extended primitive interfaces */
@@ -1949,6 +1951,7 @@ module atg_rx_setup #(
 			kind_rep3 <= next_kind_idle;
 `endif
 			lastq <= in_last;
+			sp_prim_id <= in_mesh ? mesh_id[14:0] : cl_prim_id;
 		end
 		if (we_idle_keep_lo) keep[13:0] <= in_keep_hdr[13:0];
 		if (we_idle_keep_hi) keep[26:14] <= in_keep_hdr[26:14];
@@ -4141,6 +4144,7 @@ module atg_rx_setup #(
 	input wire cl_valid,
 	output wire cl_ready,
 	input wire [701:0] cl_tri,
+	input wire [14:0] cl_prim_id,
 	input wire cl_last,
 	input wire mesh_valid,
 	output wire mesh_ready,
@@ -4150,6 +4154,7 @@ module atg_rx_setup #(
 	output wire sp_valid,
 	input wire sp_ready,
 	output wire [767:0] sp_tri,
+	output wire [14:0] sp_prim_id,
 	output wire sp_last,
 	output wire busy,
 	output wire [2:0] prim_type,
@@ -4163,9 +4168,9 @@ module atg_rx_setup #(
 		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.cl_valid(cl_valid), .cl_valid_v({96{cl_valid}}), .mesh_valid_v({96{mesh_valid}}),
 		.sp_ready_v({12{sp_ready}}), .sp_valid_v(unused_sp_v),
-		.cl_ready(cl_ready), .cl_tri(cl_tri), .cl_last(cl_last),
+		.cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id), .cl_last(cl_last),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri), .mesh_last(mesh_last), .mesh_id(mesh_id),
-		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_last(sp_last), .busy(busy),
+		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id), .sp_last(sp_last), .busy(busy),
 		.prim_type(prim_type), .cur_line_width(cur_line_width), .cur_point_size(cur_point_size), .cur_viewport_idx(cur_viewport_idx)
 	);
 	wire unused_wrap = &{1'b0, unused_sp_v};

@@ -110,6 +110,7 @@ module atg_rx #(
 );
 	wire cl_valid, cl_ready, cl_last;
 	wire [701:0] cl_tri;
+	wire [14:0] cl_prim_id, sp_prim_id;
 	wire sp_valid, sp_ready, sp_last;
 	wire sp_valid_scan = sp_valid;
 	wire sp_valid_frag = sp_valid;
@@ -269,7 +270,7 @@ module atg_rx #(
 		.pt_rd(c_pt_rd), .pt_idx(c_pt_idx), .pt_word(c_pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(f_pt_busy),
 		.pt_active(c_pt_busy),
-		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_last(cl_last),
+		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id), .cl_last(cl_last),
 		.busy(clip_busy)
 	);
 
@@ -281,10 +282,10 @@ module atg_rx #(
 		.ENABLE_MULTIVIEWPORT(ENABLE_MULTIVIEWPORT)
 	) setup (
 		.clk(clk), .rst_n(rst_n_setup), .st_we(setup_st_we), .st_idx(setup_st_idx), .st_wdata(setup_st_wdata),
-		.cl_valid(cl_valid_setup), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_last(cl_last),
+		.cl_valid(cl_valid_setup), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id), .cl_last(cl_last),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
-		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_last(sp_last),
+		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id), .sp_last(sp_last),
 		.busy(setup_busy),
 		.prim_type(rx_prim_type),
 		.cur_line_width(rx_line_width),
@@ -313,7 +314,7 @@ module atg_rx #(
 		.ENABLE_MSAA(ENABLE_MSAA)
 	) frag (
 		.clk(clk), .rst_n(rst_n_frag), .st_we(frag_st_we), .st_idx(frag_st_idx), .st_wdata(frag_st_wdata),
-		.t_load(sp_valid_frag && sp_ready), .t_tri(sp_tri),
+		.t_load(sp_valid_frag && sp_ready), .t_tri(sp_tri), .t_prim_id(sp_prim_id),
 		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .busy(frag_busy),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),

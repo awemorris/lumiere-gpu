@@ -253,9 +253,9 @@ module atg_su_exec #(
 			s2_valid_kl   <= s1_valid;
 			s2_valid_ex   <= s1_valid;
 			s1_valid_wc   <= s1_valid;
-			s2_wc_v_ce0   <= s1_valid_wc && s1_is_wc;
-			s2_wc_v_ce1   <= s1_valid_wc && s1_is_wc;
-			s2_wc_v_ce2   <= s1_valid_wc && s1_is_wc;
+			s2_wc_v_ce0   <= s1_valid && s1_is_wc;
+			s2_wc_v_ce1   <= s1_valid && s1_is_wc;
+			s2_wc_v_ce2   <= s1_valid && s1_is_wc;
 			if (s1_v_ce0) begin
 				s2_warp       <= s1_warp;
 				s2_warp_ex_lo_r <= s1_warp;

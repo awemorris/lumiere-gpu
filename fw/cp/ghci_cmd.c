@@ -44,14 +44,14 @@ static uint32_t bound_rop_ctrl = (1u << 1);
 static uint32_t bound_ms_flags = 0u;
 static uint32_t bound_rp_ms_mode = 0u;
 static uint32_t bound_sample_mask = 0xFu;
-static uint32_t bound_rp_resolve_va = 0u;
+static uint64_t bound_rp_resolve_va = 0u;
 static uint32_t bound_rp_resolve_pitch = 0u;
 static uint32_t bound_rp_resolve_fmt = 0u;
 static uint32_t bound_rp_resolve_mode = 0u;
 static uint32_t bound_rp_width = 0u;
 static uint32_t bound_rp_height = 0u;
 static uint32_t bound_rp_samples = 1u;
-static uint32_t bound_rp_src_va = 0u;
+static uint64_t bound_rp_src_va = 0u;
 static uint32_t bound_rp_src_pitch = 0u;
 
 static uint32_t bound_cs_lds_bytes = 0u;
@@ -2308,9 +2308,9 @@ fw_cmd_begin_render_pass_packet(
 	bound_rp_width = rp.width;
 	bound_rp_height = rp.height;
 	bound_rp_samples = rp.samples;
-	bound_rp_src_va = (uint32_t)rp.colors[0].image_va;
+	bound_rp_src_va = rp.colors[0].image_va;
 	bound_rp_src_pitch = rp.colors[0].row_pitch_bytes;
-	bound_rp_resolve_va = (uint32_t)rp.resolve.resolve_va;
+	bound_rp_resolve_va = rp.resolve.resolve_va;
 	bound_rp_resolve_pitch = rp.resolve.row_pitch_bytes;
 	bound_rp_resolve_fmt = rp.resolve.format;
 	bound_rp_resolve_mode = rp.resolve.mode & 3u;
@@ -2436,7 +2436,7 @@ fw_cmd_begin_render_pass_packet(
 				if (s_clear_op) {
 					raw[0] = s_clear & 0xFFu;
 					raw[1] = 0u; raw[2] = 0u; raw[3] = 0u;
-					fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+					fw_blt_fill_rect(rp.depth_stencil.depth_stencil_va,
 						rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, 0u);
 				}
 			} else if (rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT_S8_UINT) {
@@ -2444,7 +2444,7 @@ fw_cmd_begin_render_pass_packet(
 				raw[1] = s_clear & 0xFFu;
 				raw[2] = 0u; raw[3] = 0u;
 				if (aspects == (FW_ASPECT_DEPTH | FW_ASPECT_STENCIL)) {
-					fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+					fw_blt_fill_rect(rp.depth_stencil.depth_stencil_va,
 						rp.depth_stencil.row_pitch_bytes, 8u, rp.samples, rect, raw, 0u);
 				} else {
 					uint32_t px;
@@ -2456,7 +2456,7 @@ fw_cmd_begin_render_pass_packet(
 					sub_rect[3] = rect[3];
 					for (px = 0u; px < rect[2]; px++) {
 						sub_rect[0] = (rect[0] + px) * 2u + (d_only ? 0u : 1u);
-						fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+						fw_blt_fill_rect(rp.depth_stencil.depth_stencil_va,
 							rp.depth_stencil.row_pitch_bytes, 4u, rp.samples, sub_rect,
 							d_only ? raw : s_raw, d_only ? 0u : 0xEu);
 					}
@@ -2469,7 +2469,7 @@ fw_cmd_begin_render_pass_packet(
 					raw[3] = 0u;
 					keep = 0u;
 				}
-				fw_blt_fill_rect((uint32_t)rp.depth_stencil.depth_stencil_va,
+				fw_blt_fill_rect(rp.depth_stencil.depth_stencil_va,
 					rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, keep);
 			}
 		}
@@ -2788,9 +2788,9 @@ fw_cmd_copy_buffer_packet(
 				chunk = 65532u;
 			memset(&blt, 0, sizeof(blt));
 			blt.op = (flags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) ? GHCI_BLT_FILL : GHCI_BLT_COPY;
-			blt.dst = (uint32_t)dst_va + off;
+			blt.dst = dst_va + off;
 			blt.dst_stride = chunk;
-			blt.src = (uint32_t)src_va + off;
+			blt.src = src_va + off;
 			blt.src_stride = chunk;
 			blt.size = GHCI_XY(chunk / 4u, 1u);
 			blt.color[0] = fill_data;
@@ -2846,7 +2846,7 @@ fw_cmd_fill_buffer_packet(
 				chunk = 65532u;
 			memset(&blt, 0, sizeof(blt));
 			blt.op = GHCI_BLT_FILL;
-			blt.dst = (uint32_t)dst_va + off;
+			blt.dst = dst_va + off;
 			blt.dst_stride = chunk;
 			blt.size = GHCI_XY(chunk / 4u, 1u);
 			blt.color[0] = pattern;
@@ -2901,9 +2901,9 @@ fw_cmd_copy_image_packet(
 	memset(&blt, 0, sizeof(blt));
 	if (tb == 12u && ((fmt_flags >> 8) & 3u) == 0u) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = dst_pitch;
-		blt.src = (uint32_t)src_va;
+		blt.src = src_va;
 		blt.src_stride = src_pitch;
 		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
 		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
@@ -2924,9 +2924,9 @@ fw_cmd_copy_image_packet(
 		blt.op = (((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u) ?
 			(((fmt_flags >> 9) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_UNTILE) : GHCI_BLT_COPY) |
 			fw_blt_pixel(tb);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = dst_pitch;
-		blt.src = (uint32_t)src_va;
+		blt.src = src_va;
 		blt.src_stride = src_pitch;
 		blt.dst_xy = dst_xy;
 		blt.src_xy = src_xy;
@@ -3168,9 +3168,9 @@ fw_cmd_blit_packet(
 	if (bound_session_dropped != 0u)
 		return;
 	memset(&blt, 0, sizeof(blt));
-	blt.dst = (uint32_t)dst_va;
+	blt.dst = dst_va;
 	blt.dst_stride = dst_pitch;
-	blt.src = (uint32_t)src_va;
+	blt.src = src_va;
 	blt.src_stride = src_pitch;
 
 	if (dst_fmt == (fmt_flt & 0xFFu) && !lin_flt &&
@@ -3255,9 +3255,9 @@ fw_cmd_resolve_image_packet(
 	}
 	memset(&blt, 0, sizeof(blt));
 	blt.op = GHCI_BLT_RESOLVE | fw_blt_pixel(tb);
-	blt.dst = (uint32_t)dst_va;
+	blt.dst = dst_va;
 	blt.dst_stride = dst_pitch;
-	blt.src = (uint32_t)src_va;
+	blt.src = src_va;
 	blt.src_stride = src_pitch;
 	blt.dst_xy = dst_xy;
 	blt.src_xy = src_xy;
@@ -3273,9 +3273,9 @@ fw_cmd_resolve_image_packet(
 static int
 ghci_emit_aspect_copy(
 	int img_to_buf,
-	uint32_t buf_va,
+	uint64_t buf_va,
 	uint32_t buf_pitch,
-	uint32_t img_va,
+	uint64_t img_va,
 	uint32_t img_pitch,
 	uint32_t img_xy,
 	uint32_t extent,
@@ -3319,8 +3319,8 @@ ghci_emit_aspect_copy(
 	blt.size = (1u << 16) | 1u;
 	for (y = 0u; y < h; y++) {
 		for (x = 0u; x < w; x++) {
-			uint32_t b_addr = buf_va + y * buf_pitch + x * elem_tb;
-			uint32_t i_addr = (uint32_t)ghci_img_addr(img_va, img_pitch, ix + x, iy + y, img_bpp, tiled) + img_off;
+			uint64_t b_addr = buf_va + (uint64_t)y * buf_pitch + (uint64_t)x * elem_tb;
+			uint64_t i_addr = ghci_img_addr(img_va, img_pitch, ix + x, iy + y, img_bpp, tiled) + img_off;
 			blt.dst = img_to_buf ? b_addr : i_addr;
 			blt.src = img_to_buf ? i_addr : b_addr;
 			fw_blt_emit(&blt);
@@ -3373,8 +3373,8 @@ fw_cmd_copy_buffer_to_image_packet(
 	}
 	fw_emit_begin(NULL, command->tag);
 	if (aspect != 0u) {
-		if (ghci_emit_aspect_copy(0, (uint32_t)src_va, buf_pitch,
-					  (uint32_t)dst_va, img_pitch,
+		if (ghci_emit_aspect_copy(0, src_va, buf_pitch,
+					  dst_va, img_pitch,
 					  dst_xy, extent, fmt_id, aspect,
 					  (fmt_flags >> 8) & 1u) != 0) {
 			(void)fw_emit_end();
@@ -3463,8 +3463,8 @@ fw_cmd_copy_image_to_buffer_packet(
 	}
 	fw_emit_begin(NULL, command->tag);
 	if (aspect != 0u) {
-		if (ghci_emit_aspect_copy(1, (uint32_t)dst_va, buf_pitch,
-					  (uint32_t)src_va, img_pitch,
+		if (ghci_emit_aspect_copy(1, dst_va, buf_pitch,
+					  src_va, img_pitch,
 					  src_xy, extent, fmt_id, aspect,
 					  (fmt_flags >> 8) & 1u) != 0) {
 			(void)fw_emit_end();
