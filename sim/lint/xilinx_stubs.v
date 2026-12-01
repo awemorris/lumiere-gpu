@@ -267,12 +267,28 @@ endmodule
  * 2026.1's unisims (the ports the tops use), and the two IP cores that
  * TCL is to generate for atg_kc705_mig (port names from PG089 and PG164,
  * unverified until the cores exist). */
+module IBUF (
+	input wire I,
+	output wire O
+);
+	assign O = I;
+endmodule
+
 module IBUFDS (
 	input wire I,
 	input wire IB,
 	output wire O
 );
 	assign O = I;
+endmodule
+
+module OBUFDS (
+	input wire I,
+	output wire O,
+	output wire OB
+);
+	assign O = I;
+	assign OB = ~I;
 endmodule
 
 module BSCANE2 #(

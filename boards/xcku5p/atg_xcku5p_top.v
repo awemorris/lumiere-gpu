@@ -7,10 +7,12 @@
 
 /*
  * atg_xcku5p_top: HamGeek XCKU5P board top configuration (xcku5p-ffvb676-2-i):
- *   - 200 MHz oscillator -> MMCME4_BASE -> 400 MHz gclk (default), 25/75 MHz pclk
- *   - 2x MT40A256M16GE-075E DDR4 (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig
- *   - FMC PCIe 3.0 x4 (xdma AXI Bridge) via atg_xcku5p_pcie
- *   - Parallel 16-bit YCbCr 4:2:2 HDMI + I2C + JTAG register bridge
+ *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE -> 400 MHz gclk (default),
+ *     25/75 MHz pclk, 125/375 MHz pclk_5x (TMDS DDR)
+ *   - 100 MHz differential DDR4 clock (T24/U24) -> 2x MT40A256M16GE-075E DDR4
+ *     (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig
+ *   - PCIe 3.0 x4 (xdma AXI Bridge) via atg_xcku5p_pcie
+ *   - Direct TMDS LVDS HDMI0 (TMDS_p/n[2:0], TMDS_clk_p/n, HDMI0_OE) + Fan PWM + JTAG
  *   - Parameterized via include/atg_config.vh
  */
 
@@ -55,8 +57,9 @@ module atg_xcku5p_top #(
 	parameter CPU_IMEM_INIT = "atg1-cp-kc705.imem.hex",
 	parameter CPU_DMEM_INIT = "atg1-cp-kc705.dmem.hex"
 ) (
-	input wire sys_clk_p,
-	input wire sys_clk_n,
+	input wire sys_clk,
+	input wire ddr4_clk_p,
+	input wire ddr4_clk_n,
 	input wire cpu_reset,
 	inout wire [31:0] ddr4_dq,
 	inout wire [3:0] ddr4_dqs_p,
@@ -73,14 +76,12 @@ module atg_xcku5p_top #(
 	output wire [0:0] ddr4_cs_n,
 	output wire [0:0] ddr4_odt,
 	output wire [7:0] led,
-	output wire [15:0] hdmi_d,
-	output wire hdmi_de,
-	output wire hdmi_hs,
-	output wire hdmi_vs,
-	output wire hdmi_clk,
-	inout wire iic_scl,
-	inout wire iic_sda,
-	output wire iic_mux_reset_n,
+	output wire fan_pwm,
+	output wire [2:0] hdmi_tmds_p,
+	output wire [2:0] hdmi_tmds_n,
+	output wire hdmi_tmds_clk_p,
+	output wire hdmi_tmds_clk_n,
+	output wire hdmi_oe,
 	input wire pcie_refclk_p,
 	input wire pcie_refclk_n,
 	input wire pcie_perst_n,
@@ -92,10 +93,10 @@ module atg_xcku5p_top #(
 	localparam [31:0] LOCAL_BASE = 32'h80000000;	/* 1 GiB DDR4 at [30:0] -> [29:0] */
 	localparam [31:0] LOCAL_BYTES = 32'h40000000;
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
-	localparam integer GCLK_DIVIDE = 3;		/* 1200 MHz / 3 = 400 MHz */
-	localparam [31:0] GCLK_HZ = 32'd1200000000 / GCLK_DIVIDE;
+	localparam real GCLK_DIVIDE = 3.750;		/* 1500 MHz / 3.75 = 400 MHz */
+	localparam [31:0] GCLK_HZ = 32'd400000000;
 
-	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, prst_n, pclk_sel, mem_ready, irq;
+	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, pclk_sel, mem_ready, irq;
 	wire [16:0] s_awaddr, s_araddr;
 	wire [3:0] s_awid, s_bid, s_arid, s_rid;
 	wire [7:0] s_wstrb, s_arlen;
@@ -123,8 +124,8 @@ module atg_xcku5p_top #(
 	wire [511:0] x_rsp_rdata;
 	wire [7:0] x_rsp_tag;
 	wire [29:0] tmds;
-	wire scl_t, sda_t;
 	wire [23:0] px;
+	wire px_de_unused, px_hs_unused, px_vs_unused;
 
 	/* PCIe */
 	wire user_clk, user_rst_n, link_up;
@@ -247,10 +248,11 @@ module atg_xcku5p_top #(
 		.urst_n(user_rst_n), .msi_req(msi_req), .msi_ack(msi_ack)
 	);
 
-	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE * 1.0)) clocks (
-		.sys_clk_p(sys_clk_p), .sys_clk_n(sys_clk_n), .cpu_reset(cpu_reset), .pclk_sel(pclk_sel),
+	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE)) clocks (
+		.sys_clk(sys_clk), .ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
+		.cpu_reset(cpu_reset), .pclk_sel(pclk_sel),
 		.gclk(clk), .grst_n(rst_n), .ref_ibuf(ref_ibuf), .ref_clk(ref_clk), .ref_rst_n(ref_rst_n),
-		.pclk(pclk), .prst_n(prst_n)
+		.pclk(pclk), .pclk_5x(pclk_5x), .prst_n(prst_n)
 	);
 
 	atg_xcku5p_jtag jtag (
@@ -285,14 +287,14 @@ module atg_xcku5p_top #(
 		.HAS_BLT(HAS_BLT),
 		.HAS_JTAG(1),
 		.HAS_DISP(`ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 1 `endif),
-		.DC_HAS_I2C(1),
+		.DC_HAS_I2C(0),
 `ifdef CFG_DC_ENABLE_CURSOR
 		.DC_HAS_CURSOR(`CFG_DC_ENABLE_CURSOR != 0),
 `else
 		.DC_HAS_CURSOR(1),
 `endif
 		.DC_FIFO_LOG2(11),
-		.DC_PX_FMT(1),
+		.DC_PX_FMT(0),
 		.ROP_STENCIL(1),
 		.SU_NPHYS(`CFG_SU_NPHYS),
 		.SU_NWARPS(`CFG_SU_NWARPS),
@@ -351,8 +353,8 @@ module atg_xcku5p_top #(
 		.j_wr(j_wr), .j_waddr(j_waddr), .j_wdata(j_wdata), .j_wstrb(j_wstrb), .j_rd(j_rd), .j_raddr(j_raddr),
 		.j_rdata(j_rdata), .j_busy(j_busy),
 		.pclk(pclk), .prst_n(prst_n), .pclk_sel(pclk_sel),
-		.tmds(tmds), .px_rgb(px), .px_de(hdmi_de), .px_hs(hdmi_hs), .px_vs(hdmi_vs),
-		.scl_t(scl_t), .scl_i(iic_scl), .sda_t(sda_t), .sda_i(iic_sda)
+		.tmds(tmds), .px_rgb(px), .px_de(px_de_unused), .px_hs(px_hs_unused), .px_vs(px_vs_unused),
+		.scl_t(), .scl_i(1'b1), .sda_t(), .sda_i(1'b1)
 	);
 
 	am_axi_split #(
@@ -491,19 +493,64 @@ module atg_xcku5p_top #(
 		.ddr4_ck_n(ddr4_ck_n), .ddr4_cke(ddr4_cke), .ddr4_cs_n(ddr4_cs_n), .ddr4_odt(ddr4_odt)
 	);
 
-	assign iic_scl = scl_t ? 1'bz : 1'b0;
-	assign iic_sda = sda_t ? 1'bz : 1'b0;
-	assign iic_mux_reset_n = 1'b1;
-	assign hdmi_d = px[15:0];
+	/* 10:1 DDR TMDS serializer on pclk_5x for direct LVDS HDMI0 output */
+	reg tmds_tog = 1'b0;
+	always @(posedge pclk or negedge prst_n) begin
+		if (!prst_n)
+			tmds_tog <= 1'b0;
+		else
+			tmds_tog <= !tmds_tog;
+	end
 
+	reg [2:0] tmds_tog_s = 3'd0;
+	reg [2:0] tmds_mod5 = 3'd0;
+	reg [9:0] tmds_sh [0:2];
+	wire tmds_load = (tmds_tog_s[2] ^ tmds_tog_s[1]);
+	always @(posedge pclk_5x) begin
+		tmds_tog_s <= {tmds_tog_s[1:0], tmds_tog};
+		if (tmds_load || tmds_mod5 == 3'd4) begin
+			tmds_mod5 <= 3'd0;
+			tmds_sh[0] <= tmds[9:0];
+			tmds_sh[1] <= tmds[19:10];
+			tmds_sh[2] <= tmds[29:20];
+		end else begin
+			tmds_mod5 <= tmds_mod5 + 3'd1;
+			tmds_sh[0] <= {2'b00, tmds_sh[0][9:2]};
+			tmds_sh[1] <= {2'b00, tmds_sh[1][9:2]};
+			tmds_sh[2] <= {2'b00, tmds_sh[2][9:2]};
+		end
+	end
+
+	genvar g_tmds;
+	generate
+		for (g_tmds = 0; g_tmds < 3; g_tmds = g_tmds + 1) begin : g_hdmi_tx
+			wire tmds_ddr;
+			ODDRE1 #(
+				.IS_C_INVERTED(1'b0),
+				.IS_D1_INVERTED(1'b0),
+				.IS_D2_INVERTED(1'b0),
+				.SRVAL(1'b0)
+			) tmds_oddr (
+				.Q(tmds_ddr), .C(pclk_5x),
+				.D1(tmds_sh[g_tmds][0]), .D2(tmds_sh[g_tmds][1]), .SR(1'b0)
+			);
+			OBUFDS tmds_obuf (.I(tmds_ddr), .O(hdmi_tmds_p[g_tmds]), .OB(hdmi_tmds_n[g_tmds]));
+		end
+	endgenerate
+
+	wire hdmi_clk_ddr;
 	ODDRE1 #(
 		.IS_C_INVERTED(1'b0),
 		.IS_D1_INVERTED(1'b0),
 		.IS_D2_INVERTED(1'b0),
 		.SRVAL(1'b0)
 	) hdmi_clk_out (
-		.Q(hdmi_clk), .C(pclk), .D1(1'b0), .D2(1'b1), .SR(1'b0)
+		.Q(hdmi_clk_ddr), .C(pclk), .D1(1'b0), .D2(1'b1), .SR(1'b0)
 	);
+	OBUFDS hdmi_clk_obuf (.I(hdmi_clk_ddr), .O(hdmi_tmds_clk_p), .OB(hdmi_tmds_clk_n));
+
+	assign hdmi_oe = 1'b1;
+	assign fan_pwm = 1'b1;
 
 	reg [26:0] beat = 27'd0;
 	always @(posedge clk or negedge rst_n) begin
@@ -515,7 +562,8 @@ module atg_xcku5p_top #(
 
 	assign led = {3'd0, link_up, mem_ready, 1'b0, irq, beat[26]};
 
-	wire unused_ok = &{1'b0, px[23:16], tmds, dp_awid, dp_arid, dp_awaddr[63:32], dp_araddr[63:32],
+	wire unused_ok = &{1'b0, px, px_de_unused, px_hs_unused, px_vs_unused,
+		dp_awid, dp_arid, dp_awaddr[63:32], dp_araddr[63:32],
 		h_awcache, h_arcache, h_awprot, h_arprot, h_bid4[3:1], h_rid4[3:1], xr_wstrb,
 		x_req_ready, x_rsp_valid, x_rsp_write, x_rsp_error, x_rsp_rdata, x_rsp_tag};
 endmodule

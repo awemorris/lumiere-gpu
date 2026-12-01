@@ -105,10 +105,10 @@ make atg_xcku5p_axi_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.DATA_WIDTH 512 CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 1 \
 	CONFIG.ACLK_ASYNC 1]
 
-# DDR4 SDRAM: 2x MT40A256M16GE-075E (32-bit, 2666 MT/s, 1 GiB, 256-bit AXI4)
+# DDR4 SDRAM: 2x MT40A256M16GE-075E (32-bit, 2666 MT/s, 1 GiB, 256-bit AXI4, 100 MHz refclk)
 make atg_xcku5p_ddr4 xilinx.com:ip:ddr4:2.2 [list \
 	CONFIG.C0.DDR4_TimePeriod 750 \
-	CONFIG.C0.DDR4_InputClockPeriod 5000 \
+	CONFIG.C0.DDR4_InputClockPeriod 10000 \
 	CONFIG.C0.DDR4_PhyClockRatio 4:1 \
 	CONFIG.C0.DDR4_MemoryType Components \
 	CONFIG.C0.DDR4_MemoryPart MT40A256M16GE-075E \
