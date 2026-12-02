@@ -728,6 +728,7 @@ module atg_cp_fence #(
 	assign ev_fence = ((st == F_RSP) && rsp_valid && !rsp_error && (op == 2'd0) && irq_on) || ev_fence_pulse;
 	assign fence_last = last_out_w;
 
+	wire [63:0] f_addr_ext = {{(64-ADDR_W){1'b0}}, f_addr};
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high) begin
@@ -735,7 +736,6 @@ module atg_cp_fence #(
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high) begin
 `else
-	wire [63:0] f_addr_ext = {{(64-ADDR_W){1'b0}}, f_addr};
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			f_busy_r <= 1'b0;
@@ -1021,7 +1021,10 @@ module atg_cp_fence #(
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (f_val_b[1]) addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
+			if (f_val_b[1]) begin
+				addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
+				fault_addr_hi_r <= f_addr_ext[63:32];
+			end
 			if (f_val_b[2]) value[15:0] <= f_value[15:0];
 			if (f_val_b[3]) value[31:16] <= f_value[31:16];
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];
@@ -1044,7 +1047,10 @@ module atg_cp_fence #(
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (f_val_b[1]) addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
+			if (f_val_b[1]) begin
+				addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
+				fault_addr_hi_r <= f_addr_ext[63:32];
+			end
 			if (f_val_b[2]) value[15:0] <= f_value[15:0];
 			if (f_val_b[3]) value[31:16] <= f_value[31:16];
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];

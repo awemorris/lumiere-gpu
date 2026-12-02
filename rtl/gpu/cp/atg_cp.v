@@ -1140,7 +1140,7 @@ module atg_cp #(
 					cli_fault_clr_r <= 1'b1;
 				if (sb_we && (sb_idx == 6'h19))
 					fw_fault_syndrome_r <= sb_wdata[15:0];
-				else if (s_ev_fault)
+				else if (s_ev_fault || fault_session_clear)
 					fw_fault_syndrome_r <= 16'd0;
 				if (sb_we && (sb_idx == 6'h1E)) begin
 					fw_fault_addr_ovr_r[31:0] <= sb_wdata;
@@ -1148,7 +1148,7 @@ module atg_cp #(
 				end else if (sb_we && (sb_idx == 6'h1F)) begin
 					fw_fault_addr_ovr_r[63:32] <= sb_wdata;
 					fw_fault_addr_ovr_v_r <= 1'b1;
-				end else if (s_ev_fault) begin
+				end else if (s_ev_fault || fault_session_clear) begin
 					fw_fault_addr_ovr_v_r <= 1'b0;
 				end
 			end
@@ -1629,6 +1629,7 @@ module atg_cp #(
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
 		.src_wr({1'b0, x_fault_wr[1], 1'b0, 1'b0, x_fault_wr[0], 1'b0, 1'b0, 1'b0, 1'b0}),
+		.seq_fault_is_fw(u_fw && seq_fault_b[0] && !ring_fault_b[0]),
 		.fault_log_en(fault_log_en_r),
 		.fault_log_irq_pulse(fault_log_irq_pulse_r),
 		.fw_fault_syndrome(fw_fault_syndrome_r),

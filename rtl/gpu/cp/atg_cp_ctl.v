@@ -130,6 +130,7 @@ module atg_cp_ctl #(
 	output reg [31:0] cli_fault_sess,
 	output reg [63:0] cli_fault_addr,
 	input wire [NSRC-1:0] src_wr,
+	input wire seq_fault_is_fw,
 	/* Outputs */
 	output wire run,
 	output wire halt,
@@ -852,6 +853,7 @@ module atg_cp_ctl #(
 	reg [31:0] f_s0_info_r, f_s1_info_r, f_s2_info_r;
 	reg [31:0] f_s0_addr_r, f_s1_addr_r, f_s2_addr_r;
 	reg [31:0] f_s0_addr_hi32_r, f_s1_addr_hi32_r, f_s2_addr_hi32_r;
+	reg f_s0_fw_r;
 
 `ifdef SYNTH_ASIC
 	wire [3:0] f_mc_unit_mc_c  = mc_client_to_unit(mc_fault_client);
@@ -930,6 +932,7 @@ module atg_cp_ctl #(
 			f_s0_addr_hi32_r <= 32'd0;
 			f_s1_addr_hi32_r <= 32'd0;
 			f_s2_addr_hi32_r <= 32'd0;
+			f_s0_fw_r <= 1'b0;
 		end else begin
 `ifdef SYNTH_ASIC
 			f_mc_v_r <= {14{bus_fault}};
@@ -968,6 +971,7 @@ module atg_cp_ctl #(
 			f_s0_tag_nz_r <= |f_s0_info_c[15:8];
 			f_s0_addr_r <= {f_s0_addr_hi_c, f_s0_addr_lo_c};
 			f_s0_addr_hi32_r <= f_s0_addr_hi32_c;
+			f_s0_fw_r <= seq_fault_is_fw;
 
 `ifdef SYNTH_ASIC
 			f_s1_v_r <= {14{f_s1_v_c}};
@@ -1113,7 +1117,7 @@ module atg_cp_ctl #(
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
-			if (take_fault && is_session_fault && !f_s0_v_r[0] && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
+			if (take_fault && is_session_fault && !(f_s0_v_r[0] && f_s0_fw_r) && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
 				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
 				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
 				cli_fault_addr <= {n_addr_hi, n_addr};

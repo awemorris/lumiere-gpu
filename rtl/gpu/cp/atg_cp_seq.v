@@ -1144,6 +1144,10 @@ module atg_cp_seq #(
 		(p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r));
 	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
 	wire bad_absent_comb = 1'b0;
+	wire pay_last_inv_c = pay_inv_op_c;
+	wire pay_last_bad_c = pay_bad_reg_c || (!p[0] && ((is_set_r1 && pay_set_bad_c) || (is_dset_r1 && pay_dset_bad_c)));
+	wire pay_last_fault_c = pay_last_inv_c || pay_last_bad_c;
+	wire seq_cli_fault_pay_last = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && pay_last_inv_c;
 
 `ifdef SYNTH_KINTEX7
 	wire bad_idx_lut;
@@ -1175,13 +1179,13 @@ module atg_cp_seq #(
 	assign disp_pay_data = in_data;
 	assign disp_hdr = hdr_r;
 `ifdef SYNTH_ASIC
-	assign disp_pay_we = pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_rep[0] && is_disp_ghci_rep[0];
+	assign disp_pay_we = pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_rep[0] && is_disp_ghci_rep[0];
 `elsif SYNTH_KINTEX7
-	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && is_disp_ghci_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+	assign disp_pay_we = pay_take_b[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && is_disp_ghci_r;
 `else
-	assign disp_pay_we = pay_hold_n && pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !nop_r && is_disp_ghci_r;
+	assign disp_pay_we = pay_hold_n && pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && is_disp_ghci_r;
 `endif
 
 	(* max_fanout = 16 *) reg uop_we_r;
@@ -1204,8 +1208,8 @@ module atg_cp_seq #(
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
 		end else begin
-			uop_we_r <= pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_rep[0] && pay_we;
-			uop_we_state_r <= {12{pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !nop_rep[0] && pay_we && (pay_idx[9:8] != 2'b11)}};
+			uop_we_r <= pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_rep[0] && pay_we;
+			uop_we_state_r <= {12{pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_rep[0] && pay_we && (pay_idx[9:8] != 2'b11)}};
 			uop_idx_r <= pay_idx;
 			uop_wdata_r <= in_data;
 			pay_chk_v_r <= pay_go_ok_g[0] && !p[0];
@@ -1235,14 +1239,14 @@ module atg_cp_seq #(
 			pay_nz32_r <= 1'b0;
 		end else begin
 `ifdef SYNTH_KINTEX7
-			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !nop_r;
-			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !nop_r && (pay_idx[9:8] != 2'b11)}};
+			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r;
+			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (pay_idx[9:8] != 2'b11)}};
 `elsif SYNTH_KINTEX_ULTRASCALE
-			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !nop_r;
-			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !nop_r && (pay_idx[9:8] != 2'b11)}};
+			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r;
+			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (pay_idx[9:8] != 2'b11)}};
 `else
-			uop_we_r <= (pay_hold_n && (pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !nop_r)) && pay_we;
-			uop_we_state_r <= {12{(pay_hold_n && (pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !nop_r)) && pay_we && (pay_idx[9:8] != 2'b11)}};
+			uop_we_r <= (pay_hold_n && (pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r)) && pay_we;
+			uop_we_state_r <= {12{(pay_hold_n && (pay_pre_go && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r)) && pay_we && (pay_idx[9:8] != 2'b11)}};
 `endif
 			uop_idx_r <= pay_idx;
 			uop_wdata_r <= in_data;
@@ -2144,24 +2148,26 @@ module atg_cp_seq #(
 		.O(pay_done_c)
 	);
 	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
-	wire pay_bad_inv_fatal_k7 = bad_inv_op_comb && !seq_cli_fault_pay;
-	wire pay_nop_eff_k7 = nop_r || seq_cli_fault_pay;
+	wire pay_bad_idx_eff_k7 = bad_idx_comb || (pay_done_c && !nop_r && !bad_inv_op_comb && pay_last_bad_c);
+	wire pay_bad_inv_fatal_k7 = (bad_inv_op_comb && !seq_cli_fault_pay) ||
+		(pay_done_c && !nop_r && !bad_idx_comb && pay_last_inv_c && !seq_cli_fault_pay_last);
+	wire pay_nop_eff_k7 = nop_r || seq_cli_fault_pay || (pay_done_c && !bad_idx_comb && !bad_inv_op_comb && seq_cli_fault_pay_last);
 	wire [3:0] pay_nx_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0EFF0EFF)) u_pnx0 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0F0E0F0E)) u_pnx1 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0E0E0E0E)) u_pnx2 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h01000000)) u_pnx3 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
 	);
 	wire pay_is_idle_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF000F000)) u_p_idle (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
 	);
 
 	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
@@ -2283,24 +2289,26 @@ module atg_cp_seq #(
 		.O(pay_done_c)
 	);
 	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
-	wire pay_bad_inv_fatal_k7 = bad_inv_op_comb && !seq_cli_fault_pay;
-	wire pay_nop_eff_k7 = nop_r || seq_cli_fault_pay;
+	wire pay_bad_idx_eff_k7 = bad_idx_comb || (pay_done_c && !nop_r && !bad_inv_op_comb && pay_last_bad_c);
+	wire pay_bad_inv_fatal_k7 = (bad_inv_op_comb && !seq_cli_fault_pay) ||
+		(pay_done_c && !nop_r && !bad_idx_comb && pay_last_inv_c && !seq_cli_fault_pay_last);
+	wire pay_nop_eff_k7 = nop_r || seq_cli_fault_pay || (pay_done_c && !bad_idx_comb && !bad_inv_op_comb && seq_cli_fault_pay_last);
 	wire [3:0] pay_nx_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0EFF0EFF)) u_pnx0 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0F0E0F0E)) u_pnx1 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0E0E0E0E)) u_pnx2 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h01000000)) u_pnx3 (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
 	);
 	wire pay_is_idle_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF000F000)) u_p_idle (
-		.I0(bad_idx_comb), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
 	);
 
 	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
@@ -2421,8 +2429,10 @@ module atg_cp_seq #(
 	reg st_is_dead_r, st_is_flush_r, st_is_qcr0_r, st_is_qcr1_r, st_is_qcreq_r;
 `ifdef SYNTH_ASIC
 	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
-	wire pay_fault_c = !nop_rep[0] && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay));
-	wire pay_nop_eff = nop_rep[0] || seq_cli_fault_pay;
+	wire pay_last_evt = pay_pre_go && pay_hold_n_g[7] && p_is_last_r;
+	wire pay_last_fatal = pay_last_evt && (pay_last_bad_c || (pay_last_inv_c && !seq_cli_fault_pay_last));
+	wire pay_fault_c = !nop_rep[0] && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
+	wire pay_nop_eff = nop_rep[0] || seq_cli_fault_pay || (pay_last_evt && seq_cli_fault_pay_last);
 	wire [3:0] pay_stall_nx = pay_fault_c ? Q_DEAD : Q_PAY;
 	wire [3:0] pay_done_tgt = pay_nop_eff ? Q_IDLE : (is_barrier_r ? Q_BARRIER : Q_EXEC);
 	wire [3:0] pay_go_nx = pay_fault_c ? Q_DEAD : (p_is_last_r ? pay_done_tgt : Q_PAY);
@@ -2441,8 +2451,10 @@ module atg_cp_seq #(
 	wire exec_idle_pre = st_is_exec_r && !exec_spec_c && ego_ok && exec_done_is_idle_r;
 `else
 	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
-	wire pay_fault_c = !nop_r && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay));
-	wire pay_nop_eff = nop_r || seq_cli_fault_pay;
+	wire pay_last_evt = pay_pre_go && pay_hold_n && p_is_last_r;
+	wire pay_last_fatal = pay_last_evt && (pay_last_bad_c || (pay_last_inv_c && !seq_cli_fault_pay_last));
+	wire pay_fault_c = !nop_r && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
+	wire pay_nop_eff = nop_r || seq_cli_fault_pay || (pay_last_evt && seq_cli_fault_pay_last);
 	wire [3:0] pay_stall_nx = pay_fault_c ? Q_DEAD : Q_PAY;
 	wire [3:0] pay_done_tgt = pay_nop_eff ? Q_IDLE : (is_barrier_r ? Q_BARRIER : Q_EXEC);
 	wire [3:0] pay_go_nx = pay_fault_c ? Q_DEAD : (p_is_last_r ? pay_done_tgt : Q_PAY);
@@ -3540,13 +3552,13 @@ module atg_cp_seq #(
 				reg bar_nxt_w;
 				reg post_nxt_w;
 `ifdef SYNTH_ASIC
-				pay_bad_w  = !nop_rep[5] && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay));
-				dec2_pay_w = st_is_dec2_b[7] && dec2_wait_b[7] && !dec_fault_r2 && !h_zero_r;
+				pay_bad_w  = !nop_rep[5] && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
+				dec2_pay_w = st_is_dec2_b[7] && dec2_wait_b[7] && (!dec_fault_r2 || seq_cli_fault_dec) && !h_zero_r;
 				pay_leave_pre = in_valid && !seq_abort && p_is_last_r;
 				pay_stay_w = st_is_pay_r && !pay_bad_w && !(pay_leave_pre && pay_hold_n_g[7]);
 				pay_nxt_w = dec2_pay_w || pay_stay_w;
 				bar_nxt_w = (st_is_dec2_b[8] && dec2_wait_b[8] && !dec_fault_r2 && h_zero_r && is_barrier_r) ||
-					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && is_barrier_r && pay_leave_pre && pay_hold_n_g[7]) ||
+					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && !seq_cli_fault_pay_last && is_barrier_r && pay_leave_pre && pay_hold_n_g[7]) ||
 					(st_is_barrier_r && (settle || bar_l2_wait_w || !pb_all_ok));
 				post_nxt_w = (st_is_exec_r && !exec_spec_c && ego_ok && pb_all_ok && (exec_done_st_r == Q_POST)) || post_stay_c;
 				st_is_pay_r <= pay_nxt_w;
@@ -3554,7 +3566,7 @@ module atg_cp_seq #(
 				st_is_barrier_r <= bar_nxt_w;
 				st_is_post_r <= post_nxt_w;
 				st_is_other_nobar_r <= 1'b0;
-				settle_p_pre = st_is_pay_r && !nop_rep[5] && !(bad_inv_op_comb || bad_idx_comb) && in_valid && !seq_abort && p_is_last_r;
+				settle_p_pre = st_is_pay_r && !nop_rep[5] && !(bad_inv_op_comb || bad_idx_comb || pay_last_fault_c) && in_valid && !seq_abort && p_is_last_r;
 				settle_e_pre = st_is_exec_r && !seq_abort && !nop_rep[5] && !is_qcaps_rep_r[2] && !is_disp_ghci_rep[3] && exec_settle_r && ego_ok;
 `else
 				pay_bad_w  = !nop_r && (bad_inv_op_comb || bad_idx_comb);
@@ -3617,20 +3629,20 @@ module atg_cp_seq #(
 				reg pay_nxt_w;
 				reg bar_nxt_w;
 				reg post_nxt_w;
-				pay_bad_w  = !nop_r && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay));
-				dec2_pay_w = st_is_dec2_r && dec2_wait_r && !dec_fault_r2 && !h_zero_r;
+				pay_bad_w  = !nop_r && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
+				dec2_pay_w = st_is_dec2_r && dec2_wait_r && (!dec_fault_r2 || seq_cli_fault_dec) && !h_zero_r;
 				pay_leave_pre = in_valid && !seq_abort && p_is_last_r;
 				pay_stay_w = st_is_pay_r && !pay_bad_w && !(pay_leave_pre && pay_hold_n);
 				pay_nxt_w = dec2_pay_w || pay_stay_w;
 				bar_nxt_w = (st_is_dec2_r && dec2_wait_r && !dec_fault_r2 && h_zero_r && is_barrier_r) ||
-					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && is_barrier_r && pay_leave_pre && pay_hold_n) ||
+					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && !seq_cli_fault_pay_last && is_barrier_r && pay_leave_pre && pay_hold_n) ||
 					(st_is_barrier_r && (settle || bar_l2_wait_w || !pb_all_ok));
 				post_nxt_w = (st_is_exec_r && !exec_spec_c && ego_ok && pb_all_ok && (exec_done_st_r == Q_POST)) || post_stay_c;
 				st_is_pay_r <= pay_nxt_w;
 				st_is_barrier_r <= bar_nxt_w;
 				st_is_post_r <= post_nxt_w;
 				st_is_other_nobar_r <= 1'b0;
-				settle_p_pre = st_is_pay_r && !nop_r && !(bad_inv_op_comb || bad_idx_comb) && in_valid && !seq_abort && p_is_last_r;
+				settle_p_pre = st_is_pay_r && !nop_r && !(bad_inv_op_comb || bad_idx_comb || pay_last_fault_c) && in_valid && !seq_abort && p_is_last_r;
 				settle_e_pre = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && !is_disp_ghci_r && exec_settle_r && ego_ok;
 				settle <= (settle_p_pre && pay_hold_n) || (settle_e_pre && pb_all_ok);
 			end
@@ -3748,6 +3760,9 @@ module atg_cp_seq #(
 				end else if (bad_idx_comb && !nop_rep[6]) begin
 					f_pulse_rep <= 7'h7F;
 					f_kind <= GHCI_FAULT_KIND_BAD_REG;
+				end else if (!nop_rep[6] && pay_take_b[3] && p_is_last_r && pay_last_fault_c) begin
+					f_pulse_rep <= 7'h7F;
+					f_kind <= pay_last_inv_c ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG;
 				end
 `else
 				if (bad_inv_op_comb && !nop_r) begin
@@ -3768,22 +3783,16 @@ module atg_cp_seq #(
 					st_is_pay_r <= 1'b0;
 `endif
 				end else if (pay_take_b[3] && p_is_last_r) begin
+					if (!nop_r && pay_last_fault_c) begin
+						f_pulse_rep <= 7'h7F;
+						f_kind <= pay_last_inv_c ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG;
+					end
 `ifdef SYNTH_KINTEX7
-					if (nop_r) begin
-						st_is_pay_r <= 1'b0;
-						settle <= 1'b0;
-					end else begin
-						st_is_pay_r <= 1'b0;
-						settle <= 1'b1;
-					end
+					st_is_pay_r <= 1'b0;
+					settle <= !nop_r && !pay_last_fault_c;
 `elsif SYNTH_KINTEX_ULTRASCALE
-					if (nop_r) begin
-						st_is_pay_r <= 1'b0;
-						settle <= 1'b0;
-					end else begin
-						st_is_pay_r <= 1'b0;
-						settle <= 1'b1;
-					end
+					st_is_pay_r <= 1'b0;
+					settle <= !nop_r && !pay_last_fault_c;
 `endif
 				end
 `endif
@@ -3915,8 +3924,10 @@ module atg_cp_seq #(
 			endcase
 `ifdef SYNTH_ASIC
 			if (st_is_idle_r) nop_rep <= 8'd0;
-			else if (st_is_dec2_b[15] && dec2_wait_b[15] && !dec_fault_r2)
-				nop_rep <= {8{!u_active && !is_allowed_op_r}};
+			else if (st_is_dec2_b[15] && dec2_wait_b[15])
+				nop_rep <= {8{dec_fault_r2 ? (seq_cli_fault_dec && !h_zero_r) : (!u_active && !is_allowed_op_r)}};
+			else if (st_is_pay_r && bad_inv_op_comb && !nop_rep[6])
+				nop_rep <= {8{seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r)}};
 			if (st_exec_qca_b[4]) qc_k <= 7'd0;
 			else if (st_is_qcwait_b[4] && !f_busy) qc_k <= qc_k_n;
 			if (st_exec_qca_b[5]) qc_k_cap <= 7'd0;
