@@ -1763,17 +1763,18 @@ module atg_cp_seq #(
 	wire s_c_absent_lo =
 		((s_c_op == 5'd2) && !UNITS[1]) ||
 		((s_c_op == 5'd3) && !UNITS[2]) ||
-		(((s_c_op == 5'd4) || (s_c_op == 5'd7)) && !UNITS[6]) ||
+		(((s_c_op == 5'd4) || (s_c_op == 5'd7) || (s_c_op == 5'd23)) && !UNITS[6]) ||
 		((s_c_op == 5'd11) && (HAS_VSYNC == 0)) ||
 		((s_c_op == 5'd14) && !UNITS[4]) ||
 		(((s_c_op == 5'd15) || (s_c_op == 5'd16)) && (HAS_DISP == 0));
 	wire s_c_good_lo = !s_c_op[4] || !(s_c_op[3] | s_c_op[2] | s_c_op[1] | s_c_op[0]) ||
-		(s_c_op[4] && !s_c_op[3] && s_c_op[2] && !(s_c_op[1] && s_c_op[0]));
+		(s_c_op[4] && !s_c_op[3] && s_c_op[2]);
 	wire s_c_bad_lo = !s_c_good_lo;
 	wire [2:0] std_min_c_lo3 = {
 		s_c_op[4] && !s_c_op[3] && ((!s_c_op[2] && !s_c_op[1] && !s_c_op[0]) || (s_c_op[2] && (s_c_op[1] ^ s_c_op[0]))),
-		!s_c_op[4] && ((!s_c_op[3] && s_c_op[2] && (!s_c_op[1] || s_c_op[0])) || (s_c_op[3] && !s_c_op[1] && s_c_op[0])),
-		(s_c_op[4] && !s_c_op[3] && s_c_op[2] && !s_c_op[1] && !s_c_op[0]) ||
+		(s_c_op[4] && !s_c_op[3] && s_c_op[2] && s_c_op[1] && s_c_op[0]) ||
+		(!s_c_op[4] && ((!s_c_op[3] && s_c_op[2] && (!s_c_op[1] || s_c_op[0])) || (s_c_op[3] && !s_c_op[1] && s_c_op[0]))),
+		(s_c_op[4] && !s_c_op[3] && s_c_op[2] && (s_c_op[1] == s_c_op[0])) ||
 		(!s_c_op[4] && !s_c_op[3] && s_c_op[2] && !(s_c_op[1] ^ s_c_op[0])) ||
 		(!s_c_op[4] &&  s_c_op[3] && ((!s_c_op[2] && !s_c_op[1] && !s_c_op[0]) || (s_c_op[2] && (s_c_op[1] ^ s_c_op[0]))))
 	};

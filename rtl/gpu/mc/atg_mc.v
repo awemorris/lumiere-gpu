@@ -281,38 +281,16 @@ module atg_mc #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
 
-	reg [NCLIENT-1:0] c_req_ready_r;
-	reg m_bready_r;
-	always @(posedge clk or posedge mc_rst_sync) begin
-		if (mc_rst_sync) begin
-			c_req_ready_r <= {NCLIENT{1'b0}};
-			m_bready_r <= 1'b0;
-		end else begin
-			c_req_ready_r <= c_req_ready_raw;
-			m_bready_r <= m_bready_raw;
-		end
-	end
-	assign c_req_ready = c_req_ready_r;
-	assign m_bready = m_bready_r;
+	assign c_req_ready = c_req_ready_raw;
+	assign m_bready = m_bready_raw;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *) wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst0 (.I0(rst_n), .O(mc_rst_sync));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
 
-	reg [NCLIENT-1:0] c_req_ready_r;
-	reg m_bready_r;
-	always @(posedge clk or posedge mc_rst_sync) begin
-		if (mc_rst_sync) begin
-			c_req_ready_r <= {NCLIENT{1'b0}};
-			m_bready_r <= 1'b0;
-		end else begin
-			c_req_ready_r <= c_req_ready_raw;
-			m_bready_r <= m_bready_raw;
-		end
-	end
-	assign c_req_ready = c_req_ready_r;
-	assign m_bready = m_bready_r;
+	assign c_req_ready = c_req_ready_raw;
+	assign m_bready = m_bready_raw;
 `else
 	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
@@ -1854,7 +1832,7 @@ module atg_mc #(
 	generate
 		for (g_wg = 0; g_wg < 3; g_wg = g_wg + 1) begin : g_w_ctrl_grp
 			assign wv_g[g_wg] = (HAS_PROT == 0 && HAS_DC == 0 && HAS_L2 == 0 && HAS_MMU_WALK == 0) ?
-				(!err_v && a_full && a_ap && a_head[2] && !a_head[1]) :
+				(!err_v && a_full && a_ap && !a_head[2] && a_head[1]) :
 				(axi_req_valid && axi_req_write);
 			assign wr_g[g_wg] = (AX_NID == 1) ?
 				(!ax_w_busy && aw_sk_in_rdy && ax_wq_rdy[0] && rst_n) :

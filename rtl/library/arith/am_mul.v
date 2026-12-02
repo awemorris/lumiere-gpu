@@ -477,7 +477,9 @@ module am_mul #(
 			end else begin : g_st1_32
 			localparam integer SPLIT_ST = (NROW <= 4) ? 0 : ((NROW <= 9) ? 1 : ((NROW <= 18) ? 2 : ((NROW <= 27) ? 3 : ((NROW <= 40) ? 4 : 5))));
 			localparam integer M_CNT = csa_cnt(NROW, SPLIT_ST);
+			/* verilator lint_off UNOPTFLAT */
 			wire [NROW*PW-1:0] st1_vec [0:SPLIT_ST];
+			/* verilator lint_on UNOPTFLAT */
 			assign st1_vec[0] = pp_init;
 			for (gst = 0; gst < SPLIT_ST; gst = gst + 1) begin : g_st1
 				localparam integer IN_N  = csa_cnt(NROW, gst);
@@ -596,7 +598,9 @@ module am_mul #(
 			end
 		end else begin : g_lat2
 			localparam integer MAX_ST = 8;
+			/* verilator lint_off UNOPTFLAT */
 			wire [NROW*PW-1:0] st_vec [0:MAX_ST];
+			/* verilator lint_on UNOPTFLAT */
 			assign st_vec[0] = pp_init;
 			for (gst = 0; gst < MAX_ST; gst = gst + 1) begin : g_st
 				localparam integer IN_N  = csa_cnt(NROW, gst);

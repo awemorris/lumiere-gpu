@@ -1698,7 +1698,7 @@ module atg_cp #(
 		s_i_req_valid[1] ? 2'd1 :
 		s_i_req_valid[2] ? 2'd2 : 2'd3;
 	wire [1:0] amb_k;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00_4455)) u_amb_k0 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00_4545)) u_amb_k0 (
 		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]), .I2(s_i_req_valid[2]),
 		.I3(amb_lock_k[0]), .I4(amb_lock), .O(amb_k[0])
 	);
@@ -1792,10 +1792,10 @@ module atg_cp #(
 	assign req_be    = req_be_r;
 	assign req_wdata = req_wdata_r;
 	assign req_tag   = req_tag_r;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h11F0)) u_rdy0 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(req_ready), .O(s_i_req_ready[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h002200F0)) u_rdy1 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(req_ready), .O(s_i_req_ready[1])
 	);
 	assign s_i_req_ready[2] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
@@ -1821,7 +1821,7 @@ module atg_cp #(
 		s_i_req_valid[1] ? 2'd1 :
 		s_i_req_valid[2] ? 2'd2 : 2'd3;
 	wire [1:0] amb_k;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00_4455)) u_amb_k0 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00_4545)) u_amb_k0 (
 		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]), .I2(s_i_req_valid[2]),
 		.I3(amb_lock_k[0]), .I4(amb_lock), .O(amb_k[0])
 	);
@@ -1915,10 +1915,10 @@ module atg_cp #(
 	assign req_be    = req_be_r;
 	assign req_wdata = req_wdata_r;
 	assign req_tag   = req_tag_r;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h11F0)) u_rdy0 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(req_ready), .O(s_i_req_ready[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h002200F0)) u_rdy1 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(req_ready), .O(s_i_req_ready[1])
 	);
 	assign s_i_req_ready[2] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];

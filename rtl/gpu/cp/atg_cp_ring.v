@@ -1706,13 +1706,18 @@ module atg_cp_ring #(
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
 	localparam CM_N = (LA_W + 2) / 3;
-	wire [35:0] cur_tag_p   = {{(36-LA_W){1'b0}}, cur_tag_r};
-	wire [35:0] want_line_p = {{(36-LA_W){1'b0}}, want_line};
-	wire [11:0] cm_grp;
-	wire cur_hit_lo, cur_hit_hi, cur_hit_comb;
+	reg [44:0] cur_tag_p, want_line_p;
+	always @(*) begin
+		cur_tag_p = 45'd0;
+		want_line_p = 45'd0;
+		cur_tag_p[LA_W-1:0] = cur_tag_r;
+		want_line_p[LA_W-1:0] = want_line;
+	end
+	wire [14:0] cm_grp;
+	wire cur_hit_lo, cur_hit_mid, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
 	generate
-		for (g_cm = 0; g_cm < 12; g_cm = g_cm + 1) begin : gen_cm_grp
+		for (g_cm = 0; g_cm < 15; g_cm = g_cm + 1) begin : gen_cm_grp
 			if (g_cm < CM_N) begin : g_cm_lut
 				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
 					.I0(cur_tag_p[g_cm*3 + 0]),   .I1(cur_tag_p[g_cm*3 + 1]),   .I2(cur_tag_p[g_cm*3 + 2]),
@@ -1724,16 +1729,20 @@ module atg_cp_ring #(
 			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_lo (
-		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]), .I5(cm_grp[5]),
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_lo (
+		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]),
 		.O(cur_hit_lo)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_mid (
+		.I0(cm_grp[5]), .I1(cm_grp[6]), .I2(cm_grp[7]), .I3(cm_grp[8]), .I4(cm_grp[9]),
+		.O(cur_hit_mid)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_hi (
-		.I0(cm_grp[6]), .I1(cm_grp[7]), .I2(cm_grp[8]), .I3(cm_grp[9]), .I4(cm_grp[10]), .I5(cm_grp[11]),
+		.I0(cm_grp[10]), .I1(cm_grp[11]), .I2(cm_grp[12]), .I3(cm_grp[13]), .I4(cm_grp[14]), .I5(cur_valid_r),
 		.O(cur_hit_hi)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_ch_all (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(cur_valid_r), .O(cur_hit_comb)
+		.I0(cur_hit_lo), .I1(cur_hit_mid), .I2(cur_hit_hi), .O(cur_hit_comb)
 	);
 
 	wire [31:0] line_word [0:7];
@@ -1860,13 +1869,18 @@ module atg_cp_ring #(
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
 	localparam CM_N = (LA_W + 2) / 3;
-	wire [35:0] cur_tag_p   = {{(36-LA_W){1'b0}}, cur_tag_r};
-	wire [35:0] want_line_p = {{(36-LA_W){1'b0}}, want_line};
-	wire [11:0] cm_grp;
-	wire cur_hit_lo, cur_hit_hi, cur_hit_comb;
+	reg [44:0] cur_tag_p, want_line_p;
+	always @(*) begin
+		cur_tag_p = 45'd0;
+		want_line_p = 45'd0;
+		cur_tag_p[LA_W-1:0] = cur_tag_r;
+		want_line_p[LA_W-1:0] = want_line;
+	end
+	wire [14:0] cm_grp;
+	wire cur_hit_lo, cur_hit_mid, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
 	generate
-		for (g_cm = 0; g_cm < 12; g_cm = g_cm + 1) begin : gen_cm_grp
+		for (g_cm = 0; g_cm < 15; g_cm = g_cm + 1) begin : gen_cm_grp
 			if (g_cm < CM_N) begin : g_cm_lut
 				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
 					.I0(cur_tag_p[g_cm*3 + 0]),   .I1(cur_tag_p[g_cm*3 + 1]),   .I2(cur_tag_p[g_cm*3 + 2]),
@@ -1878,16 +1892,20 @@ module atg_cp_ring #(
 			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_lo (
-		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]), .I5(cm_grp[5]),
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_lo (
+		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]),
 		.O(cur_hit_lo)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_mid (
+		.I0(cm_grp[5]), .I1(cm_grp[6]), .I2(cm_grp[7]), .I3(cm_grp[8]), .I4(cm_grp[9]),
+		.O(cur_hit_mid)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_hi (
-		.I0(cm_grp[6]), .I1(cm_grp[7]), .I2(cm_grp[8]), .I3(cm_grp[9]), .I4(cm_grp[10]), .I5(cm_grp[11]),
+		.I0(cm_grp[10]), .I1(cm_grp[11]), .I2(cm_grp[12]), .I3(cm_grp[13]), .I4(cm_grp[14]), .I5(cur_valid_r),
 		.O(cur_hit_hi)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_ch_all (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(cur_valid_r), .O(cur_hit_comb)
+		.I0(cur_hit_lo), .I1(cur_hit_mid), .I2(cur_hit_hi), .O(cur_hit_comb)
 	);
 
 	wire [31:0] line_word [0:7];
@@ -3109,25 +3127,25 @@ module atg_cp_ring #(
 `ifdef SYNTH_KINTEX7
 	wire [15:0] pa_w_lo15  = fn_inc16_k7({1'b0, pa_w_pad[14:0]});
 	wire [15:0] pa_w_mid15 = fn_inc16_k7({1'b0, pa_w_pad[29:15]});
-	wire [15:0] pa_w_hi15  = fn_inc16_k7({1'b0, pa_w_pad[44:30]});
+	wire [15:0] pa_w_hi16  = fn_inc16_k7(pa_w_pad[45:30]);
 	wire        pa_w_c30   = pa_w_lo15[15] & pa_w_mid15[15];
-	wire [44:0] pa_w_inc45 = {
-		pa_w_c30      ? pa_w_hi15[14:0]  : pa_w_pad[44:30],
+	wire [45:0] pa_w_inc46 = {
+		pa_w_c30      ? pa_w_hi16        : pa_w_pad[45:30],
 		pa_w_lo15[15] ? pa_w_mid15[14:0] : pa_w_pad[29:15],
 		pa_w_lo15[14:0]
 	};
-	assign pa_4 = {pa_w_inc45[ADDR_W-3:0], pa[1:0]};
+	assign pa_4 = {pa_w_inc46[ADDR_W-3:0], pa[1:0]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [15:0] pa_w_lo15  = fn_inc16_k7({1'b0, pa_w_pad[14:0]});
 	wire [15:0] pa_w_mid15 = fn_inc16_k7({1'b0, pa_w_pad[29:15]});
-	wire [15:0] pa_w_hi15  = fn_inc16_k7({1'b0, pa_w_pad[44:30]});
+	wire [15:0] pa_w_hi16  = fn_inc16_k7(pa_w_pad[45:30]);
 	wire        pa_w_c30   = pa_w_lo15[15] & pa_w_mid15[15];
-	wire [44:0] pa_w_inc45 = {
-		pa_w_c30      ? pa_w_hi15[14:0]  : pa_w_pad[44:30],
+	wire [45:0] pa_w_inc46 = {
+		pa_w_c30      ? pa_w_hi16        : pa_w_pad[45:30],
 		pa_w_lo15[15] ? pa_w_mid15[14:0] : pa_w_pad[29:15],
 		pa_w_lo15[14:0]
 	};
-	assign pa_4 = {pa_w_inc45[ADDR_W-3:0], pa[1:0]};
+	assign pa_4 = {pa_w_inc46[ADDR_W-3:0], pa[1:0]};
 `else
 	wire [47:0] pa_w_inc = fn_inc48(pa_w_pad);
 	assign pa_4 = {pa_w_inc[ADDR_W-3:0], pa[1:0]};
@@ -3258,13 +3276,18 @@ module atg_cp_ring #(
 	reg next_hit_r;
 	reg [2:0] nl_settle_r;
 
-	wire [11:0] nm_grp;
-	wire [35:0] nxt_tag_p   = {{(36-LA_W){1'b0}}, nxt_tag_r};
-	wire [35:0] next_line_p = {{(36-LA_W){1'b0}}, next_line_r};
-	wire nxt_hit_lo, nxt_hit_hi, nxt_hit_comb;
+	wire [14:0] nm_grp;
+	reg [44:0] nxt_tag_p, next_line_p;
+	always @(*) begin
+		nxt_tag_p = 45'd0;
+		next_line_p = 45'd0;
+		nxt_tag_p[LA_W-1:0] = nxt_tag_r;
+		next_line_p[LA_W-1:0] = next_line_r;
+	end
+	wire nxt_hit_lo, nxt_hit_mid, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
-		for (g_nm = 0; g_nm < 12; g_nm = g_nm + 1) begin : gen_nm_grp
+		for (g_nm = 0; g_nm < 15; g_nm = g_nm + 1) begin : gen_nm_grp
 			if (g_nm < CM_N) begin : g_nm_lut
 				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
 					.I0(nxt_tag_p[g_nm*3 + 0]),   .I1(nxt_tag_p[g_nm*3 + 1]),   .I2(nxt_tag_p[g_nm*3 + 2]),
@@ -3276,16 +3299,20 @@ module atg_cp_ring #(
 			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_lo (
-		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]), .I5(nm_grp[5]),
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_lo (
+		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]),
 		.O(nxt_hit_lo)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_mid (
+		.I0(nm_grp[5]), .I1(nm_grp[6]), .I2(nm_grp[7]), .I3(nm_grp[8]), .I4(nm_grp[9]),
+		.O(nxt_hit_mid)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_hi (
-		.I0(nm_grp[6]), .I1(nm_grp[7]), .I2(nm_grp[8]), .I3(nm_grp[9]), .I4(nm_grp[10]), .I5(nm_grp[11]),
+		.I0(nm_grp[10]), .I1(nm_grp[11]), .I2(nm_grp[12]), .I3(nm_grp[13]), .I4(nm_grp[14]), .I5(nxt_valid_r),
 		.O(nxt_hit_hi)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_nh_all (
-		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .I2(nxt_valid_r), .O(nxt_hit_comb)
+		.I0(nxt_hit_lo), .I1(nxt_hit_mid), .I2(nxt_hit_hi), .O(nxt_hit_comb)
 	);
 	wire next_hit = next_hit_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -3295,13 +3322,18 @@ module atg_cp_ring #(
 	reg next_hit_r;
 	reg [2:0] nl_settle_r;
 
-	wire [11:0] nm_grp;
-	wire [35:0] nxt_tag_p   = {{(36-LA_W){1'b0}}, nxt_tag_r};
-	wire [35:0] next_line_p = {{(36-LA_W){1'b0}}, next_line_r};
-	wire nxt_hit_lo, nxt_hit_hi, nxt_hit_comb;
+	wire [14:0] nm_grp;
+	reg [44:0] nxt_tag_p, next_line_p;
+	always @(*) begin
+		nxt_tag_p = 45'd0;
+		next_line_p = 45'd0;
+		nxt_tag_p[LA_W-1:0] = nxt_tag_r;
+		next_line_p[LA_W-1:0] = next_line_r;
+	end
+	wire nxt_hit_lo, nxt_hit_mid, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
-		for (g_nm = 0; g_nm < 12; g_nm = g_nm + 1) begin : gen_nm_grp
+		for (g_nm = 0; g_nm < 15; g_nm = g_nm + 1) begin : gen_nm_grp
 			if (g_nm < CM_N) begin : g_nm_lut
 				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
 					.I0(nxt_tag_p[g_nm*3 + 0]),   .I1(nxt_tag_p[g_nm*3 + 1]),   .I2(nxt_tag_p[g_nm*3 + 2]),
@@ -3313,16 +3345,20 @@ module atg_cp_ring #(
 			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_lo (
-		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]), .I5(nm_grp[5]),
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_lo (
+		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]),
 		.O(nxt_hit_lo)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_mid (
+		.I0(nm_grp[5]), .I1(nm_grp[6]), .I2(nm_grp[7]), .I3(nm_grp[8]), .I4(nm_grp[9]),
+		.O(nxt_hit_mid)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_hi (
-		.I0(nm_grp[6]), .I1(nm_grp[7]), .I2(nm_grp[8]), .I3(nm_grp[9]), .I4(nm_grp[10]), .I5(nm_grp[11]),
+		.I0(nm_grp[10]), .I1(nm_grp[11]), .I2(nm_grp[12]), .I3(nm_grp[13]), .I4(nm_grp[14]), .I5(nxt_valid_r),
 		.O(nxt_hit_hi)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_nh_all (
-		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .I2(nxt_valid_r), .O(nxt_hit_comb)
+		.I0(nxt_hit_lo), .I1(nxt_hit_mid), .I2(nxt_hit_hi), .O(nxt_hit_comb)
 	);
 	wire next_hit = next_hit_r;
 `elsif SYNTH_ASIC
@@ -3850,7 +3886,7 @@ module atg_cp_ring #(
 			r_req_line  <= {LA_W{1'b0}};
 			r_req_be    <= {LINE_BYTES{1'b0}};
 			r_req_tag   <= 8'd0;
-		end else begin
+		end else if (!r_req_valid || req_ready) begin
 			r_req_valid <= ctx_req || demand_req || (pf_st == PF_REQ);
 			r_req_write <= ctx_save_req;
 			r_req_line  <= {
@@ -3867,7 +3903,7 @@ module atg_cp_ring #(
 	assign req_be    = r_req_be;
 	assign req_wdata = ctx_save_wdata;
 	assign req_tag   = r_req_tag;
-	wire ring_req_ready = req_ready;
+	wire ring_req_ready = !r_req_valid || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [1:0] ctx_req_b, demand_req_b, ctx_save_req_b;
 	assign ctx_req_b[0] = ctx_req;
@@ -3888,7 +3924,7 @@ module atg_cp_ring #(
 			r_req_line  <= {LA_W{1'b0}};
 			r_req_be    <= {LINE_BYTES{1'b0}};
 			r_req_tag   <= 8'd0;
-		end else begin
+		end else if (!r_req_valid || req_ready) begin
 			r_req_valid <= ctx_req || demand_req || (pf_st == PF_REQ);
 			r_req_write <= ctx_save_req;
 			r_req_line  <= {
@@ -3905,7 +3941,7 @@ module atg_cp_ring #(
 	assign req_be    = r_req_be;
 	assign req_wdata = ctx_save_wdata;
 	assign req_tag   = r_req_tag;
-	wire ring_req_ready = req_ready;
+	wire ring_req_ready = !r_req_valid || req_ready;
 `elsif SYNTH_ASIC
 	(* keep = "true" *) reg [3:0] st_rreq_f, st_rcrr_f;
 	(* keep = "true" *) reg [9:0] st_rcsr_f;

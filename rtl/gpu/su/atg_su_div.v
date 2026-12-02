@@ -1323,9 +1323,9 @@ module atg_su_div #(
 			case (st)
 			IDLE: if (mine) begin
 `ifdef SYNTH_KINTEX7
-				st_idle_rep <= 4'd0;
+				st_idle_rep <= 8'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-				st_idle_rep <= 4'd0;
+				st_idle_rep <= 8'd0;
 `endif
 				if (!first_nz) begin
 					st <= RET;
@@ -1333,20 +1333,28 @@ module atg_su_div #(
 				end else begin
 `ifdef SYNTH_KINTEX7
 					li <= first[LW-1:0];
+					st_div_rep <= 12'hFFF;
 `elsif SYNTH_KINTEX_ULTRASCALE
 					li <= first[LW-1:0];
+					st_div_rep <= 12'hFFF;
 `else
 					li <= first_w_li;
+					st_div_rep[0] <= 1'b1;
 `endif
 					st <= DIV;
-					st_div_rep[0] <= 1'b1;
 				end
 			end
 			DIV: begin
 				if (step_ph && !s_load_r && s_end_r) begin
 					if (!after_nz_q) begin
 						st <= RET;
+`ifdef SYNTH_KINTEX7
+						st_div_rep <= 12'd0;
+`elsif SYNTH_KINTEX_ULTRASCALE
+						st_div_rep <= 12'd0;
+`else
 						st_div_rep[3:0] <= 4'd0;
+`endif
 					end else begin
 						li <= after_q_a0;
 						st <= DIV;
@@ -1357,10 +1365,10 @@ module atg_su_div #(
 				st <= IDLE;
 `ifdef SYNTH_KINTEX7
 				st_idle_rep <= 8'hFF;
-				st_div_rep  <= 4'd0;
+				st_div_rep  <= 12'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 				st_idle_rep <= 8'hFF;
-				st_div_rep  <= 4'd0;
+				st_div_rep  <= 12'd0;
 `else
 				st_div_rep[3:0]  <= 4'd0;
 `endif

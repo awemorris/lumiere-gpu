@@ -303,11 +303,11 @@ module atg_cp_seq_dec #(
 	wire s_sem     = std_en && ((sop[4:0] == 5'd21) || (sop[4:0] == 5'd22));
 	wire s_bdesc   = std_en && (sop[4:0] == 5'd23);
 
-	wire s_known_w  = vop_en || ((sop_0_16 || sop_20_22) && !(hdr_fw && (s_dset || s_flip)));
+	wire s_known_w  = vop_en || ((sop_0_16 || sop_20_22 || s_bdesc) && !(hdr_fw && (s_dset || s_flip)));
 	wire s_absent_w = (s_vdraw && !UNITS[3]) ||
 	                  (s_blit && !UNITS[1]) ||
-	                  ((s_draw || s_bdesc) && !UNITS[2]) ||
-	                  ((s_disp || s_lconst) && !UNITS[6]) ||
+	                  (s_draw && !UNITS[2]) ||
+	                  ((s_disp || s_lconst || s_bdesc) && !UNITS[6]) ||
 	                  (s_wvsync && (HAS_VSYNC == 0)) ||
 	                  (s_query && !UNITS[4]) ||
 	                  ((s_dset || s_flip) && (HAS_DISP == 0));
