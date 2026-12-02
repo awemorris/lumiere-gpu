@@ -677,6 +677,7 @@ void fw_blt_fill_rect(uint64_t base, uint32_t stride, uint32_t texel_bytes, uint
 void fw_uop_send(const uint32_t *words, uint32_t count);
 void fw_uop_reset(void);
 void fw_emit_begin(struct fw_object *cmdbuf, uint32_t tag);
+void fw_emit_begin_hw(struct fw_object *cmdbuf, uint32_t hw_tag);
 int fw_emit_end(void);
 void fw_emit_set(uint32_t index, uint32_t value);
 void fw_emit_op(uint32_t op, uint32_t flags, const uint32_t *payload, uint32_t count);

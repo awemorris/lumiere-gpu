@@ -72,7 +72,8 @@ module atg_mmu #(
 	output wire [PA_BITS-1:0] walker_mem_req_addr,
 	input  wire               walker_mem_req_ready,
 	input  wire               walker_mem_rsp_valid,
-	input  wire [63:0]        walker_mem_rsp_data
+	input  wire [63:0]        walker_mem_rsp_data,
+	input  wire               walker_mem_rsp_error
 );
 	/* Clock buffer under Kintex-7 to mark clock tree as GLOBAL_CLOCK */
 `ifdef SYNTH_KINTEX7
@@ -562,7 +563,8 @@ module atg_mmu #(
 		.req_addr(walker_mem_req_addr),
 		.req_ready(walker_mem_req_ready),
 		.rsp_valid(walker_mem_rsp_valid),
-		.rsp_data(walker_mem_rsp_data)
+		.rsp_data(walker_mem_rsp_data),
+		.rsp_error(walker_mem_rsp_error)
 	);
 
 	/* MMU State Machine */

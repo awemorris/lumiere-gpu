@@ -2211,6 +2211,7 @@ module atg_cp_seq #(
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
+	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && seq_cli_fault_dec && h_zero_r;
 	wire [3:0] st_next;
 	wire st_idle_next, st_exec_next;
 	genvar g_st;
@@ -2254,7 +2255,7 @@ module atg_cp_seq #(
 		.I4(st_g1[0]), .I5(st_g1[1]), .O(id_1)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_id2 (
-		.I0(1'b0), .I1(1'b0), .I2(bar_done_c), .I3(1'b0),
+		.I0(1'b0), .I1(dec2_done_idle_c), .I2(bar_done_c), .I3(1'b0),
 		.I4(st_g2[0]), .I5(st_g2[1]), .O(id_2)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_id3 (
@@ -2274,7 +2275,7 @@ module atg_cp_seq #(
 	wire ex_from_dec2 = dec2_wait_r && !dec_fault_r2 && h_zero_r && !is_barrier_r;
 	wire ex_from_pay;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000100)) u_ex_pay (
-		.I0(bad_idx_comb), .I1(bad_inv_op_comb), .I2(nop_r), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
 	);
 	wire ex_2 = (st_g2[1:0] == 2'b01) ? ex_from_dec2 : 1'b0;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF0F0CCAA)) u_exnxt (
@@ -2352,6 +2353,7 @@ module atg_cp_seq #(
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
+	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && seq_cli_fault_dec && h_zero_r;
 	wire [3:0] st_next;
 	wire st_idle_next, st_exec_next;
 	genvar g_st;
@@ -2395,7 +2397,7 @@ module atg_cp_seq #(
 		.I4(st_g1[0]), .I5(st_g1[1]), .O(id_1)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_id2 (
-		.I0(1'b0), .I1(1'b0), .I2(bar_done_c), .I3(1'b0),
+		.I0(1'b0), .I1(dec2_done_idle_c), .I2(bar_done_c), .I3(1'b0),
 		.I4(st_g2[0]), .I5(st_g2[1]), .O(id_2)
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_id3 (
@@ -2415,7 +2417,7 @@ module atg_cp_seq #(
 	wire ex_from_dec2 = dec2_wait_r && !dec_fault_r2 && h_zero_r && !is_barrier_r;
 	wire ex_from_pay;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000100)) u_ex_pay (
-		.I0(bad_idx_comb), .I1(bad_inv_op_comb), .I2(nop_r), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
 	);
 	wire ex_2 = (st_g2[1:0] == 2'b01) ? ex_from_dec2 : 1'b0;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF0F0CCAA)) u_exnxt (
@@ -2528,6 +2530,7 @@ module atg_cp_seq #(
 	wire id_oth = (st_is_freq_r && f_ready_b[1] && !is_wait_fence_r) ||
 		(st_is_fwait_r && !f_busy) ||
 		(st_is_vsync_r && vsync) ||
+		(st_is_dec2_r && dec2_wait_nx_w && dec_fault_r2 && seq_cli_fault_dec && h_zero_r) ||
 		(st_is_qcwait_r && !f_busy && qc_last_r);
 	wire id_t0_n = !((st_is_idle_r && (!hdr_take_fast || halt)) || (st_is_exec_r && exec_spec_c && exec_idle_alt));
 	wire id_t1_n = !(id_oth || (st_is_post_r && !settle && post_busy_n));
@@ -3060,7 +3063,7 @@ module atg_cp_seq #(
 				is_q_b_r[5:0] <= {6{!h_vendor_b && (h_op_b2 == OP_QUERY)}};
 			if (st_dec_rep[18]) begin
 				is_qcaps_rep_r <= {6{!h_vendor_b && (h_op_b2 == CMD_QUERY_CAPS)}};
-				is_fc_b_r <= {6{(h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE)}};
+				is_fc_b_r <= {6{(h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == CMD_WRITE_MEM)}};
 				is_fcr_b_r <= {4{!h_vendor_a && (h_op_b == OP_RESULT || h_op_b == OP_QUERY)}};
 			end
 			if (st_dec_rep[15]) begin

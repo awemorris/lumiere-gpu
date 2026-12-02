@@ -98,7 +98,8 @@ module atg_mmu_tb;
 		.walker_mem_req_addr(walker_mem_req_addr),
 		.walker_mem_req_ready(walker_mem_req_ready),
 		.walker_mem_rsp_valid(walker_mem_rsp_valid),
-		.walker_mem_rsp_data(walker_mem_rsp_data)
+		.walker_mem_rsp_data(walker_mem_rsp_data),
+		.walker_mem_rsp_error(1'b0)
 	);
 
 	/* Simulated memory array for Page Tables (64K words = 256 KiB) */

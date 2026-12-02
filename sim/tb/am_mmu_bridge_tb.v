@@ -190,7 +190,8 @@ module am_mmu_bridge_tb;
 		.fault_valid(mmu_f_valid), .fault_kind(mmu_f_kind), .fault_session(mmu_f_sess),
 		.fault_client(mmu_f_client), .fault_addr(mmu_f_addr),
 		.walker_mem_req_valid(wlk_req_v), .walker_mem_req_addr(wlk_req_addr),
-		.walker_mem_req_ready(1'b1), .walker_mem_rsp_valid(wlk_rsp_v), .walker_mem_rsp_data(wlk_rsp_d)
+		.walker_mem_req_ready(1'b1), .walker_mem_rsp_valid(wlk_rsp_v), .walker_mem_rsp_data(wlk_rsp_d),
+		.walker_mem_rsp_error(1'b0)
 	);
 
 	/* 64-bit Page Table RAM indexed by low 16 bits of PA (aligned to 8 bytes) */

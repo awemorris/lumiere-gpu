@@ -80,6 +80,18 @@ fw_uop_reset(void)
  * (NULL), with the JOB_TAG of a session.
  */
 void
+fw_emit_begin_hw(
+	struct fw_object *cmdbuf,
+	uint32_t hw_tag)
+{
+	emit_cmdbuf = cmdbuf;
+	emit_tag = hw_tag & 0xFFu;
+	emit_count = 0;
+	emit_pairs = 0;
+	emit_failed = 0;
+}
+
+void
 fw_emit_begin(
 	struct fw_object *cmdbuf,
 	uint32_t tag)

@@ -972,7 +972,7 @@ module atg_cp_regs #(
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else begin
+		end else if (reg_rd_b[3]) begin
 			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
 		end
 	end
@@ -988,7 +988,8 @@ module atg_cp_regs #(
 		end
 	endgenerate
 
-	wire [31:0] hcr_hi_x_own, lo_sub_rdata;
+	wire [31:0] hcr_hi_x_own;
+	wire [31:0] lo_sub_rdata = 32'd0;
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
@@ -1104,7 +1105,7 @@ module atg_cp_regs #(
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else begin
+		end else if (reg_rd_b[3]) begin
 			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
 		end
 	end
@@ -1120,7 +1121,8 @@ module atg_cp_regs #(
 		end
 	endgenerate
 
-	wire [31:0] hcr_hi_x_own, lo_sub_rdata;
+	wire [31:0] hcr_hi_x_own;
+	wire [31:0] lo_sub_rdata = 32'd0;
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux

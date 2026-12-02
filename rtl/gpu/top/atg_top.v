@@ -588,9 +588,9 @@ module atg_top #(
 	assign reg_waddr = reg_waddr_cp;
 	assign reg_wdata = reg_wdata_cp;
 	assign reg_wstrb = reg_wstrb_cp;
-	assign reg_rd = reg_rd_q[0];
-	assign reg_raddr = reg_raddr_cp;
-	assign j_rdata = j_rdata_q;
+	assign reg_rd = reg_rd_d;
+	assign reg_raddr = reg_raddr_d;
+	assign j_rdata = reg_rdata;
 	assign j_busy = j_busy_q;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *) wire rst_top_high;
@@ -664,9 +664,9 @@ module atg_top #(
 	assign reg_waddr = reg_waddr_cp;
 	assign reg_wdata = reg_wdata_cp;
 	assign reg_wstrb = reg_wstrb_cp;
-	assign reg_rd = reg_rd_q[0];
-	assign reg_raddr = reg_raddr_cp;
-	assign j_rdata = j_rdata_q;
+	assign reg_rd = reg_rd_d;
+	assign reg_raddr = reg_raddr_d;
+	assign j_rdata = reg_rdata;
 	assign j_busy = j_busy_q;
 `else
 	wire a_busy = a_reg_wr || a_reg_rd;
@@ -3605,7 +3605,8 @@ module atg_top #(
 			.walker_mem_req_addr(mmu_walk_req_addr),
 			.walker_mem_req_ready(mmu_walk_req_ready),
 			.walker_mem_rsp_valid(mmu_walk_rsp_valid),
-			.walker_mem_rsp_data(mmu_walk_rsp_data)
+			.walker_mem_rsp_data(mmu_walk_rsp_data),
+			.walker_mem_rsp_error(mmu_walk_rsp_error)
 		);
 	end else begin : g_no_mmu
 		assign any_brg_inflight = 1'b0;
@@ -3639,13 +3640,13 @@ module atg_top #(
 		assign mmu_perm_fw = {MMU_NCLIENTS{1'b0}};
 		assign mmu_client_mc_map = {MMU_NCLIENTS*8{1'b0}};
 		wire unused_no_mmu = &{1'b0, active_mmu_session, mmu_walk_req_ready, mmu_walk_rsp_valid,
-			mmu_walk_rsp_data, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,
+			mmu_walk_rsp_data, mmu_walk_rsp_error, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,
 			mmu_ack, mmu_pa, mmu_flags, mmu_fault, mmu_brg_inflight, mmu_brg_busy,
 			mmu_perm_fv, mmu_perm_fs, mmu_perm_fa, mmu_client_mc_map};
 	end
 	endgenerate
 
-	wire unused_ok = &{1'b0, blt_done, mmu_walk_rsp_error};
+	wire unused_ok = &{1'b0, blt_done};
 endmodule
 
 `default_nettype wire

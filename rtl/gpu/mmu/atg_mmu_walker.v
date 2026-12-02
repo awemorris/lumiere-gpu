@@ -47,11 +47,13 @@ module atg_mmu_walker #(
 	(* max_fanout = 16 *) output reg [PA_BITS-1:0] req_addr,
 	input wire req_ready,
 	input wire rsp_valid,
-	input wire [63:0] rsp_data
+	input wire [63:0] rsp_data,
+	input wire rsp_error
 );
 	(* keep = "true" *) wire clk_wlk = clk;
 	(* keep = "true" *) wire rst_wlk_int = rst_active;
 	localparam [3:0] FAULT_NONE           = 4'd0;
+	localparam [3:0] FAULT_AXI_ERROR      = 4'd5;
 	localparam [3:0] FAULT_PAGE_FAULT     = 4'd9;
 	localparam [3:0] FAULT_PERM_VIOLATION = 4'd10;
 
@@ -110,14 +112,17 @@ module atg_mmu_walker #(
 
 	/* Input register stage for memory response to decouple bus fanout */
 	(* max_fanout = 16 *) reg        r_rsp_valid;
+	(* max_fanout = 16 *) reg        r_rsp_error;
 	(* max_fanout = 16 *) reg [63:0] r_rsp_data;
 
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int) begin
 			r_rsp_valid <= 1'b0;
+			r_rsp_error <= 1'b0;
 			r_rsp_data  <= 64'd0;
 		end else begin
 			r_rsp_valid <= rsp_valid;
+			r_rsp_error <= rsp_error;
 			r_rsp_data  <= rsp_data;
 		end
 	end
@@ -203,7 +208,7 @@ module atg_mmu_walker #(
 
 	/* Dedicated address register stage with decoupled <=12-bit enables (<= 16 fanout) */
 `ifdef SYNTH_KINTEX7
-	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && pde_v && !is_last_lvl);
+	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
 	wire ce_req_hi, ce_req_lo;
 	LUT1 #(.INIT(2'h2)) u_b_ce_hi (.I0(ce_req_raw), .O(ce_req_hi));
 	LUT1 #(.INIT(2'h2)) u_b_ce_lo (.I0(ce_req_raw), .O(ce_req_lo));
@@ -217,7 +222,7 @@ module atg_mmu_walker #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && pde_v && !is_last_lvl);
+	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
 	wire ce_req_hi = ce_req_raw;
 	wire ce_req_lo = ce_req_raw;
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
@@ -235,7 +240,7 @@ module atg_mmu_walker #(
 		for (grq = 0; grq < N_REQ_SL; grq = grq + 1) begin : g_req_sl
 			localparam integer RB = grq * 12;
 			localparam integer RW = (RB + 12 <= PA_BITS) ? 12 : (PA_BITS - RB);
-			wire ce_req_sl = (r_idle_ce[grq] && start_fsm) || (r_wait_ce[grq] && r_rsp_valid && pde_v && !is_last_lvl);
+			wire ce_req_sl = (r_idle_ce[grq] && start_fsm) || (r_wait_ce[grq] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
 			always @(posedge clk_wlk or posedge rst_wlk_int) begin
 				if (rst_wlk_int)
 					req_addr[RB +: RW] <= {RW{1'b0}};
@@ -253,7 +258,7 @@ module atg_mmu_walker #(
 		for (gpo = 0; gpo < N_OUT_SL; gpo = gpo + 1) begin : g_out_pfn_sl
 			localparam integer OB = gpo * 12;
 			localparam integer OW = (OB + 12 <= PPN_BITS) ? 12 : (PPN_BITS - OB);
-			wire ce_out_pfn = (r_wait_out[gpo] && is_last_lvl && r_rsp_valid && pte_v && perm_ok_wlk);
+			wire ce_out_pfn = (r_wait_out[gpo] && is_last_lvl && r_rsp_valid && !r_rsp_error && pte_v && perm_ok_wlk);
 			always @(posedge clk_wlk or posedge rst_wlk_int) begin
 				if (rst_wlk_int)
 					out_pfn[OB +: OW] <= {OW{1'b0}};
@@ -263,7 +268,7 @@ module atg_mmu_walker #(
 		end
 	endgenerate
 
-	wire ce_out_flg = (r_wait_out[N_OUT_SL] && is_last_lvl && r_rsp_valid && pte_v && perm_ok_wlk);
+	wire ce_out_flg = (r_wait_out[N_OUT_SL] && is_last_lvl && r_rsp_valid && !r_rsp_error && pte_v && perm_ok_wlk);
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int)
 			out_flags <= 6'd0;
@@ -348,7 +353,12 @@ module atg_mmu_walker #(
 
 			ST_WAIT: begin
 				if (r_rsp_valid) begin
-					if (!is_last_lvl) begin
+					if (r_rsp_error) begin
+						fault_kind <= FAULT_AXI_ERROR;
+						st         <= ST_FAULT;
+						r_wait_ce  <= {N_REQ_SL{1'b0}};
+						r_wait_out <= {(N_OUT_SL+1){1'b0}};
+					end else if (!is_last_lvl) begin
 						if (!pde_v) begin
 							fault_kind <= FAULT_PAGE_FAULT;
 							st         <= ST_FAULT;

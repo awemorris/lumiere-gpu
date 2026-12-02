@@ -828,15 +828,8 @@ module atg_cp #(
 `endif
 
 `ifdef SYNTH_KINTEX7
-	reg [31:0] reg_rdata_r;
 	wire [31:0] reg_rdata_raw;
-	always @(posedge clk or posedge cp_rst_high) begin
-		if (cp_rst_high)
-			reg_rdata_r <= 32'd0;
-		else
-			reg_rdata_r <= reg_rdata_raw;
-	end
-	assign reg_rdata = reg_rdata_r;
+	assign reg_rdata = reg_rdata_raw;
 
 	reg hcr_we_r;
 	reg [9:0] hcr_widx_r;
@@ -864,15 +857,8 @@ module atg_cp #(
 	assign hcr_wmask = hcr_wmask_r;
 	assign hcr_ridx = s_hcr_ridx;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [31:0] reg_rdata_r;
 	wire [31:0] reg_rdata_raw;
-	always @(posedge clk or posedge cp_rst_high) begin
-		if (cp_rst_high)
-			reg_rdata_r <= 32'd0;
-		else
-			reg_rdata_r <= reg_rdata_raw;
-	end
-	assign reg_rdata = reg_rdata_r;
+	assign reg_rdata = reg_rdata_raw;
 
 	reg hcr_we_r;
 	reg [9:0] hcr_widx_r;

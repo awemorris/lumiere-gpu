@@ -1276,22 +1276,22 @@ module atg_cp_ctl #(
 	assign wdt_cnt_en_b[1] = wdt_cnt_en;
 `elsif SYNTH_ASIC
 	wire [16:0] tf_buf = {
-		any && can_fault_r[19] && !fault_info_nz_rep[2],
-		any && can_fault_r[18] && !fault_info_nz_rep[2],
-		any && can_fault_r[17] && !fault_info_nz_rep[2],
-		any && can_fault_r[16] && !fault_info_nz_rep[2],
-		any && can_fault_r[15] && !fault_info_nz_rep[2],
-		any && can_fault_r[14] && !fault_info_nz_rep[2],
-		any && can_fault_r[13] && !fault_info_nz_rep[1],
-		any && can_fault_r[12] && !fault_info_nz_rep[1],
-		any && (can_fault_r[11] || is_locked_fault) && !fault_info_nz_rep[1],
-		any && (can_fault_r[10] || is_locked_fault) && !fault_info_nz_rep[1],
-		any && (can_fault_r[9]  || is_locked_fault) && !fault_info_nz_rep[1],
-		any && (can_fault_r[8]  || is_locked_fault) && !fault_info_nz_rep[1],
-		any && (can_fault_r[7]  || is_locked_fault) && !fault_info_nz_rep[0],
-		any && (can_fault_r[6]  || is_locked_fault) && !fault_info_nz_rep[0],
-		any && (can_fault_r[5]  || is_locked_fault) && !fault_info_nz_rep[0],
-		any && (can_fault_r[4]  || is_locked_fault) && !fault_info_nz_rep[0],
+		any && can_fault_r[19] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[18] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[17] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[16] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[15] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[14] && !fault_info_nz_rep[2] && !suppress_mmio_fault,
+		any && can_fault_r[13] && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && can_fault_r[12] && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && (can_fault_r[11] || is_locked_fault) && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && (can_fault_r[10] || is_locked_fault) && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && (can_fault_r[9]  || is_locked_fault) && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && (can_fault_r[8]  || is_locked_fault) && !fault_info_nz_rep[1] && !suppress_mmio_fault,
+		any && (can_fault_r[7]  || is_locked_fault) && !fault_info_nz_rep[0] && !suppress_mmio_fault,
+		any && (can_fault_r[6]  || is_locked_fault) && !fault_info_nz_rep[0] && !suppress_mmio_fault,
+		any && (can_fault_r[5]  || is_locked_fault) && !fault_info_nz_rep[0] && !suppress_mmio_fault,
+		any && (can_fault_r[4]  || is_locked_fault) && !fault_info_nz_rep[0] && !suppress_mmio_fault,
 		take_fault_info
 	};
 	wire [12:0] fault_rst_b = st_mcf_rep[20:8];
