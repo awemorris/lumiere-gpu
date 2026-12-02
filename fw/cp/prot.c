@@ -107,7 +107,7 @@ static int prot_table_write(uint32_t first, uint32_t count, uint32_t slot, uint3
 static void prot_invalidate(uint32_t first, uint32_t count);
 static void prot_wait_pending(void);
 static void prot_cam_write(uint32_t index, uint32_t slot, uint32_t access, uint32_t first, uint32_t end);
-static int prot_range_of(uint32_t address, uint32_t bytes, uint32_t *first, uint32_t *count);
+static int prot_range_of(uint64_t address, uint64_t bytes, uint32_t *first, uint32_t *count);
 
 /*
  * Reads what session protection the GPU has (at start-up and after RESET).
@@ -632,20 +632,27 @@ prot_session_of(
 /* Gives a byte range's granules; -1 when it is not granule aligned or empty. */
 static int
 prot_range_of(
-	uint32_t address,
-	uint32_t bytes,
+	uint64_t address,
+	uint64_t bytes,
 	uint32_t *first,
 	uint32_t *count)
 {
+	uint64_t fg, cg;
+
 	/* Whole granules only. */
-	if ((address & (PROT_GRANULE - 1u)) != 0 || (bytes & (PROT_GRANULE - 1u)) != 0)
+	if ((address & (uint64_t)(PROT_GRANULE - 1u)) != 0ull || (bytes & (uint64_t)(PROT_GRANULE - 1u)) != 0ull)
 		return -1;
-	if (bytes == 0)
+	if (bytes == 0ull || (address + bytes) < address)
+		return -1;
+
+	fg = address >> PROT_GRANULE_SHIFT;
+	cg = bytes >> PROT_GRANULE_SHIFT;
+	if (fg > 0xFFFFFFFFull || cg > 0xFFFFFFFFull || (fg + cg) > 0xFFFFFFFFull)
 		return -1;
 
 	/* Succeeded: the granule numbers. */
-	*first = address >> PROT_GRANULE_SHIFT;
-	*count = bytes >> PROT_GRANULE_SHIFT;
+	*first = (uint32_t)fg;
+	*count = (uint32_t)cg;
 	return 0;
 }
 
@@ -818,9 +825,7 @@ prot_vm_range(
 		return -1;
 	if (check_eq && gpu_va != phys_addr)
 		return -1;
-	if ((gpu_va >> 32) != 0ull || (size_bytes >> 32) != 0ull)
-		return -1;
-	if (prot_range_of((uint32_t)gpu_va, (uint32_t)size_bytes, &f, &c) != 0)
+	if (prot_range_of(gpu_va, size_bytes, &f, &c) != 0)
 		return -1;
 
 	g0 = hw_read(HW_PROT_G0);
@@ -1099,10 +1104,10 @@ fw_prot_vm_unmap(
 int
 fw_prot_check_read(
 	uint32_t session_id,
-	uint32_t addr,
+	uint64_t addr,
 	uint32_t bytes)
 {
-	uint64_t tbase, line;
+	uint64_t tbase, line, f64, l64;
 	uint32_t slot, g0, g1, first, last, index, end, byte, old;
 
 	if (bytes == 0u)
@@ -1110,14 +1115,18 @@ fw_prot_check_read(
 	if (!prot_present || session_id == GHCI_SESSION_KERNEL)
 		return 0;
 	slot = fw_prot_slot(session_id);
-	if (slot == 0u || (addr + bytes - 1u) < addr)
+	if (slot == 0u || (addr + (uint64_t)bytes - 1ull) < addr)
 		return -1;
 	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
-	first = addr >> PROT_GRANULE_SHIFT;
-	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0ull || first < g0 || last >= g1)
+	f64 = addr >> PROT_GRANULE_SHIFT;
+	l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
+	if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull)
+		return -1;
+	first = (uint32_t)f64;
+	last = (uint32_t)l64;
+	if (first < g0 || last >= g1)
 		return -1;
 	index = first - g0;
 	end = (last - g0) + 1u;
@@ -1151,10 +1160,10 @@ fw_prot_check_read(
 int
 fw_prot_check_write(
 	uint32_t session_id,
-	uint32_t addr,
+	uint64_t addr,
 	uint32_t bytes)
 {
-	uint64_t tbase, line;
+	uint64_t tbase, line, f64, l64;
 	uint32_t slot, g0, g1, first, last, index, end, byte, old;
 
 	if (bytes == 0u)
@@ -1162,14 +1171,18 @@ fw_prot_check_write(
 	if (!prot_present || session_id == GHCI_SESSION_KERNEL)
 		return 0;
 	slot = fw_prot_slot(session_id);
-	if (slot == 0u || (addr + bytes - 1u) < addr)
+	if (slot == 0u || (addr + (uint64_t)bytes - 1ull) < addr)
 		return -102;
 	tbase = prot_tbase64();
 	g0 = hw_read(HW_PROT_G0);
 	g1 = hw_read(HW_PROT_G1);
-	first = addr >> PROT_GRANULE_SHIFT;
-	last = (addr + bytes - 1u) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0ull || first < g0 || last >= g1)
+	f64 = addr >> PROT_GRANULE_SHIFT;
+	l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
+	if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull)
+		return -102;
+	first = (uint32_t)f64;
+	last = (uint32_t)l64;
+	if (first < g0 || last >= g1)
 		return -102;
 	index = first - g0;
 	end = (last - g0) + 1u;

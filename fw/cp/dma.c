@@ -335,11 +335,24 @@ fw_reader_init(
 	reader_base = 1;
 	reader->addr = address;
 	reader->end = address + (uint64_t)bytes;
+	reader->mem = NULL;
 	reader->error = 0;
 
 	/* A range that wraps the address space cannot be read. */
 	if (reader->end < address)
 		reader->error = 1;
+}
+
+void
+fw_reader_init_mem(
+	struct fw_reader *reader,
+	const void *buf,
+	uint32_t bytes)
+{
+	reader->addr = 0ull;
+	reader->end = (uint64_t)bytes;
+	reader->mem = (const uint8_t *)buf;
+	reader->error = (buf == NULL && bytes != 0u) ? 1 : 0;
 }
 
 /*
@@ -355,6 +368,7 @@ fw_reader_u32(
 	/* The common case: an aligned word inside the buffer and the range. */
 	offset = (uint32_t)(reader->addr - reader_base);
 	if (!reader->error &&
+	    reader->mem == NULL &&
 	    (reader->addr & 3u) == 0 &&
 	    reader_base != 1 &&
 	    reader->addr >= reader_base &&
@@ -669,6 +683,12 @@ reader_bytes(
 	/* Reading past the range is a malformed command. */
 	if (bytes > reader->end - reader->addr) {
 		reader->error = 1;
+		return;
+	}
+
+	if (reader->mem != NULL) {
+		memcpy(dst, &reader->mem[reader->addr], bytes);
+		reader->addr += bytes;
 		return;
 	}
 

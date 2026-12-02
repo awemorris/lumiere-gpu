@@ -543,7 +543,11 @@ module atg_cp_regs #(
 	endfunction
 
 	/* Reads: the registered index, answered the next cycle. */
+`ifdef SYNTH_ASIC
+	wire [9:0] ridx_q = 10'd0;
+`else
 	(* max_fanout = 16 *) reg [9:0] ridx_q;
+`endif
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ext;
 `ifdef SYNTH_KINTEX7
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl;
@@ -559,7 +563,11 @@ module atg_cp_regs #(
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_dbg;
 	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_disp;
 `endif
+`ifdef SYNTH_ASIC
+	wire [16:0] raddr_q = 17'd0;
+`else
 	reg [16:0] raddr_q;
+`endif
 	reg rd_hcr_q;
 	reg rd_hcr_lo_q, rd_hcr_hi_q;
 	reg rd_state_q;

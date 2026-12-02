@@ -1706,12 +1706,13 @@ module atg_cp #(
 		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]),
 		.I2(amb_lock_k[1]), .I3(amb_lock), .O(amb_k[1])
 	);
+	wire amb_can = !req_valid_r || req_ready;
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
 			amb_lock <= 1'b0;
 			amb_lock_k <= 2'd0;
 		end else if (|s_i_req_valid) begin
-			if (req_ready)
+			if (amb_can)
 				amb_lock <= 1'b0;
 			else if (!amb_lock) begin
 				amb_lock <= 1'b1;
@@ -1777,7 +1778,7 @@ module atg_cp #(
 			req_be_r    <= {LINE_BYTES{1'b0}};
 			req_wdata_r <= {SLB{1'b0}};
 			req_tag_r   <= 8'd0;
-		end else begin
+		end else if (amb_can) begin
 			req_valid_r <= |s_i_req_valid;
 			req_write_r <= amb_req_write;
 			req_line_r  <= amb_req_line;
@@ -1793,13 +1794,13 @@ module atg_cp #(
 	assign req_wdata = req_wdata_r;
 	assign req_tag   = req_tag_r;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(req_ready), .O(s_i_req_ready[0])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(amb_can), .O(s_i_req_ready[0])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(req_ready), .O(s_i_req_ready[1])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(s_i_req_ready[1])
 	);
-	assign s_i_req_ready[2] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
-	assign s_i_req_ready[3] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
+	assign s_i_req_ready[2] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
+	assign s_i_req_ready[3] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
 	wire rsp_tag_hi_z;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001)) u_rthz (
 		.I0(rsp_tag[2]), .I1(rsp_tag[3]), .I2(rsp_tag[4]),
@@ -1829,12 +1830,13 @@ module atg_cp #(
 		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]),
 		.I2(amb_lock_k[1]), .I3(amb_lock), .O(amb_k[1])
 	);
+	wire amb_can = !req_valid_r || req_ready;
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
 			amb_lock <= 1'b0;
 			amb_lock_k <= 2'd0;
 		end else if (|s_i_req_valid) begin
-			if (req_ready)
+			if (amb_can)
 				amb_lock <= 1'b0;
 			else if (!amb_lock) begin
 				amb_lock <= 1'b1;
@@ -1900,7 +1902,7 @@ module atg_cp #(
 			req_be_r    <= {LINE_BYTES{1'b0}};
 			req_wdata_r <= {SLB{1'b0}};
 			req_tag_r   <= 8'd0;
-		end else begin
+		end else if (amb_can) begin
 			req_valid_r <= |s_i_req_valid;
 			req_write_r <= amb_req_write;
 			req_line_r  <= amb_req_line;
@@ -1916,13 +1918,13 @@ module atg_cp #(
 	assign req_wdata = req_wdata_r;
 	assign req_tag   = req_tag_r;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(req_ready), .O(s_i_req_ready[0])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(amb_can), .O(s_i_req_ready[0])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(req_ready), .O(s_i_req_ready[1])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(s_i_req_ready[1])
 	);
-	assign s_i_req_ready[2] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
-	assign s_i_req_ready[3] = req_ready && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
+	assign s_i_req_ready[2] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
+	assign s_i_req_ready[3] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
 	wire rsp_tag_hi_z;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001)) u_rthz (
 		.I0(rsp_tag[2]), .I1(rsp_tag[3]), .I2(rsp_tag[4]),
@@ -2201,7 +2203,7 @@ module atg_cp #(
 	wire [31:0] s_n_data_raw;
 
 	wire [7:0] s_ring_v_tag;
-	assign v_tag = (v_hdr[31:30] != 2'b10 && v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
+	assign v_tag = (v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.CLASS_V(HAS_CPU != 0),

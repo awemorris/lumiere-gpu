@@ -329,8 +329,6 @@ module atg_cp_seq_dec #(
 	wire [7:0] s_need_w  = s_even_var ? h_n_even : s_need_const;
 	wire s_short_g0 = !sop[4] && !sop[3] && (
 		((sop[2:0] == 3'd1) && hdr[0]) ||
-		((sop[2:0] == 3'd2) && s_lt_4) ||
-		((sop[2:0] == 3'd3) && s_lt_9) ||
 		(((sop[2:0] == 3'd4) || (sop[2:0] == 3'd7)) && s_lt_3) ||
 		((sop[2:0] == 3'd5) && s_lt_2)
 	);

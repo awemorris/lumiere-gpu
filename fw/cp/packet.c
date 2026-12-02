@@ -53,10 +53,10 @@ fw_packet_run(
 	pkt_addr = ((uint64_t)hw_read(HW_PKT_ADDR_HI) << 32) | hw_read(HW_PKT_ADDR);
 	fw_reader_init(&packet, pkt_addr, hw_read(HW_PKT_DWORDS) * 4u);
 
-	if ((hdr & 0xFF00u) == 0u && (hdr & 0xFFu) != 0u) {
+	if ((hdr & 0x00FFFF00u) == 0u && (hdr & 0xFFu) != 0u) {
 		flags = 0;
 		hw_write(HW_UOP_LAST, (0x3Fu << 24) | (3u << 8));
-	} else if ((hdr & 0xFF00u) != 0u && (hdr & 0xFFu) != 0u) {
+	} else if ((hdr & 0x00FFFF00u) != 0u && (hdr & 0xFFu) != 0u) {
 		/* Raw GHCI 1.0 ring packet routed to firmware. */
 		command.number = 0x100u | (hdr & 0xFFu);
 		command.tag = tag;

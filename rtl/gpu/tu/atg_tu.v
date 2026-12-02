@@ -536,7 +536,7 @@ module atg_tu #(
 				else
 					dt_st <= DT_ISSUE;
 			end
-			DT_NULL: if (!order_out_valid && u_idle && f_idle && tr_ready)
+			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
 			DT_TEX_REQ: if (req_ready)
 				dt_st <= DT_TEX_RSP;
@@ -860,7 +860,7 @@ module atg_tu #(
 	endgenerate
 
 	/* In-order return based on order_fifo (using replicated scalar FFs per 8b slice) */
-	wire dt_null_active = (dt_st == DT_NULL) && !order_out_valid && u_idle && f_idle;
+	wire dt_null_active = (dt_st == DT_NULL) && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle;
 	wire [511:0] dt_null_data = (dt_op[1:0] == 2'd3) ? 512'd0 : {4{32'h3F800000, 32'd0, 32'd0, 32'd0}};
 	wire cur_is_f32 = ord_path_rep[66];
 	genvar gs;

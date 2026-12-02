@@ -191,6 +191,17 @@ fw_wait_units(void)
 	/* The next value, written after the earlier work. */
 	submit_wait_value++;
 	address = fw_builtin_wait_word();
+	if (address == FW_BUILTIN_PUBLIC_BYTES) {
+		uint32_t v = submit_wait_value;
+		fw_emit_begin(NULL, 0);
+		fw_emit_op(GHCI_OP_WAIT_IDLE, 0, NULL, 0);
+		fw_emit_set(0x1FAu, v);
+		(void)fw_emit_end();
+		do {
+			hw_write(HW_STATE_IDX, 0x1FAu);
+		} while (hw_read(HW_STATE_DATA) != v);
+		return 0;
+	}
 	payload[0] = address;
 	payload[1] = submit_wait_value;
 	payload[2] = 0;

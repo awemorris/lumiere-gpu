@@ -146,6 +146,7 @@ enum fw_cmdbuf_state {
 struct fw_reader {
 	uint64_t addr;
 	uint64_t end;
+	const uint8_t *mem;
 	int error;
 };
 
@@ -534,6 +535,7 @@ int fw_copy_in64(uint64_t address, void *dst, uint32_t bytes);
 int fw_copy_out(uint32_t address, const void *src, uint32_t bytes);
 int fw_copy_out64(uint64_t address, const void *src, uint32_t bytes);
 void fw_reader_init(struct fw_reader *reader, uint64_t address, uint32_t bytes);
+void fw_reader_init_mem(struct fw_reader *reader, const void *buf, uint32_t bytes);
 uint32_t fw_reader_u32(struct fw_reader *reader);
 uint64_t fw_reader_u64(struct fw_reader *reader);
 uint32_t fw_reader_address(struct fw_reader *reader);
@@ -549,8 +551,8 @@ uint32_t fw_dma_mode(uint32_t mode);
 /* prot.c: session protection (docs/ghci.md section 11.6). */
 void fw_prot_init(void);
 int fw_prot_present(void);
-int fw_prot_check_read(uint32_t session_id, uint32_t addr, uint32_t bytes);
-int fw_prot_check_write(uint32_t session_id, uint32_t addr, uint32_t bytes);
+int fw_prot_check_read(uint32_t session_id, uint64_t addr, uint32_t bytes);
+int fw_prot_check_write(uint32_t session_id, uint64_t addr, uint32_t bytes);
 uint32_t fw_prot_slot(uint32_t tag);
 uint32_t fw_prot_hw_tag(uint32_t tag);
 void fw_prot_mark_faulted(uint32_t session_id);

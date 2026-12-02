@@ -3666,7 +3666,7 @@ module atg_cp_ring #(
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00008F8F00008F80)) u_hn_lut (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(hn_hdr_en),
+		.I0(cur_hit_comb), .I1(1'b1), .I2(hn_hdr_en),
 		.I3(hn_set_other), .I4(hn_clr_other), .I5(hit_n_r),
 		.O(hit_n_next)
 	);
@@ -3802,7 +3802,7 @@ module atg_cp_ring #(
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00008F8F00008F80)) u_hn_lut (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(hn_hdr_en),
+		.I0(cur_hit_comb), .I1(1'b1), .I2(hn_hdr_en),
 		.I3(hn_set_other), .I4(hn_clr_other), .I5(hit_n_r),
 		.O(hit_n_next)
 	);

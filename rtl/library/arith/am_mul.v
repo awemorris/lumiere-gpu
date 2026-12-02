@@ -479,7 +479,6 @@ module am_mul #(
 			localparam integer M_CNT = csa_cnt(NROW, SPLIT_ST);
 			/* verilator lint_off UNOPTFLAT */
 			wire [NROW*PW-1:0] st1_vec [0:SPLIT_ST];
-			/* verilator lint_on UNOPTFLAT */
 			assign st1_vec[0] = pp_init;
 			for (gst = 0; gst < SPLIT_ST; gst = gst + 1) begin : g_st1
 				localparam integer IN_N  = csa_cnt(NROW, gst);
@@ -508,6 +507,7 @@ module am_mul #(
 					assign st1_vec[gst+1] = st1_vec[gst];
 				end
 			end
+			/* verilator lint_on UNOPTFLAT */
 
 			reg [M_CNT*PW-1:0] st1_r;
 			always @(posedge clk)
@@ -600,7 +600,6 @@ module am_mul #(
 			localparam integer MAX_ST = 8;
 			/* verilator lint_off UNOPTFLAT */
 			wire [NROW*PW-1:0] st_vec [0:MAX_ST];
-			/* verilator lint_on UNOPTFLAT */
 			assign st_vec[0] = pp_init;
 			for (gst = 0; gst < MAX_ST; gst = gst + 1) begin : g_st
 				localparam integer IN_N  = csa_cnt(NROW, gst);
@@ -629,6 +628,7 @@ module am_mul #(
 					assign st_vec[gst+1] = st_vec[gst];
 				end
 			end
+			/* verilator lint_on UNOPTFLAT */
 
 			reg [PW-1:0] st1_s, st1_c;
 			wire [PW-1:0] st1_c_in = (NROW >= 2) ? st_vec[MAX_ST][PW +: PW] : {PW{1'b0}};
