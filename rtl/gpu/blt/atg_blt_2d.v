@@ -280,7 +280,7 @@ module atg_blt_2d #(
 	reg [ADDR_W-1:0] r_d_xb_leg, r_s_xb_leg;
 	reg [US-1:0] r_dst_row_px, r_d_px_lo;
 	reg [16:0] r_px_next, r_spx_next, r_rem_next;
-	reg [7:0] r_sb_eq;
+	reg [15:0] r_sb_eq;
 	reg [US:0] sn, snu;	/* pixels, bytes */
 	reg [US:0] r_leg_room;
 `ifdef SYNTH_KINTEX7
@@ -6126,17 +6126,25 @@ module atg_blt_2d #(
 
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
-			r_sb_eq   <= 8'd0;
+			r_sb_eq   <= 16'd0;
 			r_smear_x <= 1'b0;
 		end else if (r_st_start) begin
-			r_sb_eq[0] <= (r_dbase[3:0]   == r_sbase[3:0]);
-			r_sb_eq[1] <= (r_dbase[7:4]   == r_sbase[7:4]);
-			r_sb_eq[2] <= (r_dbase[11:8]  == r_sbase[11:8]);
-			r_sb_eq[3] <= (r_dbase[15:12] == r_sbase[15:12]);
-			r_sb_eq[4] <= (r_dbase[19:16] == r_sbase[19:16]);
-			r_sb_eq[5] <= (r_dbase[23:20] == r_sbase[23:20]);
-			r_sb_eq[6] <= (r_dbase[27:24] == r_sbase[27:24]);
-			r_sb_eq[7] <= (r_dbase[31:28] == r_sbase[31:28]);
+			r_sb_eq[0]  <= (r_dbase[3:0]     == r_sbase[3:0]);
+			r_sb_eq[1]  <= (r_dbase[7:4]     == r_sbase[7:4]);
+			r_sb_eq[2]  <= (r_dbase[11:8]    == r_sbase[11:8]);
+			r_sb_eq[3]  <= (r_dbase[15:12]   == r_sbase[15:12]);
+			r_sb_eq[4]  <= (r_dbase[19:16]   == r_sbase[19:16]);
+			r_sb_eq[5]  <= (r_dbase[23:20]   == r_sbase[23:20]);
+			r_sb_eq[6]  <= (r_dbase[27:24]   == r_sbase[27:24]);
+			r_sb_eq[7]  <= (r_dbase[31:28]   == r_sbase[31:28]);
+			r_sb_eq[8]  <= (r_dbase_hi[3:0]   == r_sbase_hi[3:0]);
+			r_sb_eq[9]  <= (r_dbase_hi[7:4]   == r_sbase_hi[7:4]);
+			r_sb_eq[10] <= (r_dbase_hi[11:8]  == r_sbase_hi[11:8]);
+			r_sb_eq[11] <= (r_dbase_hi[15:12] == r_sbase_hi[15:12]);
+			r_sb_eq[12] <= (r_dbase_hi[19:16] == r_sbase_hi[19:16]);
+			r_sb_eq[13] <= (r_dbase_hi[23:20] == r_sbase_hi[23:20]);
+			r_sb_eq[14] <= (r_dbase_hi[27:24] == r_sbase_hi[27:24]);
+			r_sb_eq[15] <= (r_dbase_hi[31:28] == r_sbase_hi[31:28]);
 			r_smear_x  <= ({1'b0, s_src_xy[15:0]} < x0);
 		end
 	end

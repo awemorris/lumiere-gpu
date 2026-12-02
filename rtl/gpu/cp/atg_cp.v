@@ -1118,7 +1118,6 @@ module atg_cp #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			sb_rdata <= 32'd0;
 			fault_log_en_r <= 1'b0;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
@@ -1153,24 +1152,29 @@ module atg_cp #(
 					fw_fault_addr_ovr_v_r <= 1'b0;
 				end
 			end
-			sb_rdata <= 32'd0;
+		end
+	end
+
+	always @(*) begin
+		sb_rdata = 32'd0;
+		if (sb_re) begin
 			case (sb_idx)
-			6'h16: sb_rdata <= cli_fault_info;
-			6'h17: sb_rdata <= cli_fault_addr[31:0];
-			6'h18: sb_rdata <= cli_fault_addr[63:32];
-			6'h19: sb_rdata <= s_ts_hi;
-			6'h1A: sb_rdata <= LOCAL_BASE;
-			6'h1B: sb_rdata <= LOCAL_BYTES;
-			6'h1C: sb_rdata <= HOST_LIMIT;
-			6'h1D: sb_rdata <= cli_fault_sess;
-			6'h26: sb_rdata <= {8'd0, NREGS, RESIDENT_WARPS};
-			6'h27: sb_rdata <= s_ts_lo;
-			6'h34: sb_rdata <= {23'd0, caps_index};
-			6'h35: sb_rdata <= caps_data;
-			6'h36: sb_rdata <= s_boot_caps;
-			6'h3E: sb_rdata <= s_cap_dev_caps;
-			6'h3F: sb_rdata <= {24'd0, UNITS};
-			default: sb_rdata <= 32'd0;
+			6'h16: sb_rdata = cli_fault_info;
+			6'h17: sb_rdata = cli_fault_addr[31:0];
+			6'h18: sb_rdata = cli_fault_addr[63:32];
+			6'h19: sb_rdata = s_ts_hi;
+			6'h1A: sb_rdata = LOCAL_BASE;
+			6'h1B: sb_rdata = LOCAL_BYTES;
+			6'h1C: sb_rdata = HOST_LIMIT;
+			6'h1D: sb_rdata = cli_fault_sess;
+			6'h26: sb_rdata = {8'd0, NREGS, RESIDENT_WARPS};
+			6'h27: sb_rdata = s_ts_lo;
+			6'h34: sb_rdata = {23'd0, caps_index};
+			6'h35: sb_rdata = caps_data;
+			6'h36: sb_rdata = s_boot_caps;
+			6'h3E: sb_rdata = s_cap_dev_caps;
+			6'h3F: sb_rdata = {24'd0, UNITS};
+			default: sb_rdata = 32'd0;
 			endcase
 		end
 	end

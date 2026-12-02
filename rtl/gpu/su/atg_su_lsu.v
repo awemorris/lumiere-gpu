@@ -346,20 +346,28 @@ module atg_su_lsu #(
 	wire [3:0] st_ldat2_g2 = {4{st == LINE_DAT2}} & en_post_lsu38[15:12];
 	wire [7:0] st_idle_take_g = {8{st == IDLE && take}} & en_post_lsu21[7:0];
 	wire [7:0] st_idle_rimm_g = {8{st_idle_rep[2] && take}} & en_post_lsu38[11:4];
-	wire [6:0] tk_ll_grp      = {7{st_idle_rep[0] && take}} & en_post_lsu37[6:0];
-	wire [6:0] tk_llc_grp     = {7{st_idle_rep[1] && take}} & en_post_lsu39[6:0];
-	wire [3:0] dc_err_ce_g = {4{(st == WAIT) && dc_rdata_we_raw}} & en_post_lsu22[3:0];
+	localparam integer N_LL_GRP = (LA_W + 3) / 4;
+	wire [N_LL_GRP-1:0] tk_ll_grp, tk_llc_grp, dc_ll_grp, dc_llc_grp, aq_ll_grp, aq_llc_grp;
+	wire       dc_err_ce_g_en = (st == WAIT) && dc_rdata_we_raw;
+	wire [3:0] dc_err_ce_g = {4{dc_err_ce_g_en}} & en_post_lsu22[3:0];
 	wire [3:0] dc_err_in_g = {4{dc_rsp_error}} & en_post_lsu22[7:4];
 	wire       dc_rw_ll    = st_wait_rep[0] && dc_rsp_valid;
 	wire       dc_rw_llc   = st_wait_rep[1] && dc_rsp_valid;
-	wire [6:0] dc_ll_grp   = {7{dc_rw_ll}}  & en_post_lsu37[13:7];
-	wire [6:0] dc_llc_grp  = {7{dc_rw_llc}} & en_post_lsu39[13:7];
 	wire [3:0] dc_rvp_g    = {4{dc_rdata_we_raw}} & en_post_lsu22[15:12];
 	wire [1:0] areq_clr_g  = {2{(st == AREQ && at_valid_r && at_ready)}} & en_post_lsu25[15:14];
 	wire       areq_clr_ll_raw  = st_areq_rep[0] && at_valid_r && at_ready;
 	wire       areq_clr_llc_raw = st_areq_rep[1] && at_valid_r && at_ready;
-	wire [6:0] aq_ll_grp   = {7{areq_clr_ll_raw}}  & en_post_lsu40[6:0];
-	wire [6:0] aq_llc_grp  = {7{areq_clr_llc_raw}} & en_post_lsu40[13:7];
+	genvar glg;
+	generate
+		for (glg = 0; glg < N_LL_GRP; glg = glg + 1) begin : g_ll_grp
+			assign tk_ll_grp[glg]  = st_idle_rep[0] && take && en_post_lsu37[glg % 7];
+			assign tk_llc_grp[glg] = st_idle_rep[1] && take && en_post_lsu39[glg % 7];
+			assign dc_ll_grp[glg]  = dc_rw_ll  && en_post_lsu37[7 + (glg % 7)];
+			assign dc_llc_grp[glg] = dc_rw_llc && en_post_lsu39[7 + (glg % 7)];
+			assign aq_ll_grp[glg]  = areq_clr_ll_raw  && en_post_lsu40[glg % 7];
+			assign aq_llc_grp[glg] = areq_clr_llc_raw && en_post_lsu40[7 + (glg % 7)];
+		end
+	endgenerate
 	assign st_ldat_g           = {4{st == LINE_DAT}}  & en_post_lsu20[3:0];
 	assign st_ldat1_g          = {4{st == LINE_DAT1}} & en_post_lsu20[7:4];
 	assign st_ldat2_g          = {4{st == LINE_DAT2}} & en_post_lsu20[11:8];

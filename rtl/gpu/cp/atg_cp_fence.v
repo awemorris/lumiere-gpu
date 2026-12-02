@@ -598,9 +598,9 @@ module atg_cp_fence #(
 	assign fault_rep = {7{rsp_valid && rsp_error}} & st_is_rsp_rep;
 `endif
 	assign fault_kind = GHCI_FAULT_KIND_FENCE_ERROR;
+	assign fault_addr_hi = fault_addr_hi_r;
 `ifdef SYNTH_ASIC
 	assign fault_addr = fault_addr_r;
-	assign fault_addr_hi = fault_addr_hi_r;
 `else
 	assign fault_addr = addr[31:0];
 `endif

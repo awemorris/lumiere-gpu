@@ -373,7 +373,8 @@ module atg_su_fetch #(
 			if (cur_addr_ce_4) cur_ic_addr_r[29:24] <= cur_ic_addr_nxt[29:24];
 			if (cur_addr_ce_5) begin
 				cur_ic_addr_r[31:30] <= cur_ic_addr_nxt[31:30];
-				cur_ic_addr_cy_r     <= cur_we_idle_5 ? f_addr_cy : q_addr_cy[ip_5[1:0]];
+				cur_ic_addr_cy_r     <= cur_we_idle_5 ? f_addr_cy :
+					(has_after_adv_5 ? q_addr_cy[ip_next_5[1:0]] : f_addr_cy);
 				cur_ic_warp_r        <= cur_ic_warp_nxt;
 			end
 			if (fill_0)

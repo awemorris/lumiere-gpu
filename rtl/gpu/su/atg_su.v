@@ -936,7 +936,7 @@ module atg_su #(
 	wire [WARP_W-1:0] sch_f_warp;
 	wire [15:0] sch_f_pc;
 	wire [31:0] sch_f_addr;
-	wire sch_f_addr_cy;
+	wire sch_f_addr_cy, sk_f_addr_cy;
 
 	wire [31:0] sch_vs_base_hi, sch_fs_base_hi, sch_cs_base_hi;
 	atg_su_sched #(
@@ -961,12 +961,12 @@ module atg_su #(
 		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
 	);
 
-	atg_su_skid #(.W(WARP_W + 16 + 32)) u_fetch_skid (
+	atg_su_skid #(.W(WARP_W + 16 + 33)) u_fetch_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(sch_f_valid), .in_ready(sch_f_ready),
-		.in_data({sch_f_warp, sch_f_pc, sch_f_addr}),
+		.in_data({sch_f_warp, sch_f_pc, sch_f_addr, sch_f_addr_cy}),
 		.out_valid(f_valid), .out_ready(f_ready),
-		.out_data({f_warp, f_pc, f_addr})
+		.out_data({f_warp, f_pc, f_addr, sk_f_addr_cy})
 	);
 
 	wire fet_d_valid, fet_d_ready;
@@ -995,7 +995,7 @@ module atg_su #(
 
 	atg_su_fetch #(.WARP_W(WARP_W)) fetch (
 		.clk(clk), .rst_n(rst_n),
-		.f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp), .f_pc(f_pc), .f_addr(f_addr), .f_addr_cy(sch_f_addr_cy),
+		.f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp), .f_pc(f_pc), .f_addr(f_addr), .f_addr_cy(sk_f_addr_cy),
 		.ic_req(fet_ic_req), .ic_warp(fet_ic_warp), .ic_ready(fet_ic_ready), .ic_addr(fet_ic_addr), .ic_addr_cy(fet_ic_addr_cy),
 		.ic_rvalid(ic_rvalid_r), .ic_rdata(ic_rdata_r),
 		.d_valid(fet_d_valid), .d_ready(fet_d_ready), .d_warp(fet_d_warp), .d_pc(fet_d_pc), .d_instr(fet_d_instr)

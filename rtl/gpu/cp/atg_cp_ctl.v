@@ -806,7 +806,7 @@ module atg_cp_ctl #(
 				f_s2_addr_lo_c[15:8] = src_addr[k * 32 + 8 +: 8];
 			end
 			if (sf_hi[k]) begin
-				f_s2_info_c[31:16] = {12'd0, src_stage[k * 4 +: 4]};
+				f_s2_info_c[31:16] = {11'd0, src_wr[k], src_stage[k * 4 +: 4]};
 			end
 			if (sf_ahi0[k]) begin
 				f_s2_addr_hi_c[7:0] = src_addr[k * 32 + 16 +: 8];
@@ -826,7 +826,7 @@ module atg_cp_ctl #(
 				f_s2_addr_lo_c = src_addr[k * 32 +: 16];
 			end
 			if (sf_hi[k]) begin
-				f_s2_info_c[31:16] = {12'd0, src_stage[k * 4 +: 4]};
+				f_s2_info_c[31:16] = {11'd0, src_wr[k], src_stage[k * 4 +: 4]};
 			end
 			if (sf_ahi[k]) begin
 				f_s2_addr_hi_c = src_addr[k * 32 + 16 +: 16];

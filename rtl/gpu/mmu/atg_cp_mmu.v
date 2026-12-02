@@ -595,7 +595,6 @@ module atg_cp_mmu #(
 				W_MMU_STATUS:      rdata_b = w_status[SB_LO +: 8];
 				W_MMU_FAULT_VA:    rdata_b = w_fault_va_lo[SB_LO +: 8];
 				W_DEVICE_CAPS:     rdata_b = device_caps[SB_LO +: 8];
-				W_MMU_ROOT_PT_HI:  rdata_b = r_root_hi[SB_LO +: 8];
 				default:           rdata_b = 8'd0;
 				endcase
 				sb_rdata[SB_LO +: 8] = sb_re_n_sl ? 8'd0 : rdata_b;

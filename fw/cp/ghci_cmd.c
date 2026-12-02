@@ -1253,7 +1253,7 @@ fw_cmd_execute_commands_packet(
 			uint32_t dev_caps = hw_read(HW_DEVICE_CAPS);
 			int absent = 0;
 			if ((opcode == 0x29u || opcode == 0x2Eu) &&
-			    (((units & (1u << 6)) == 0u) || ((ghci_ext_cap_feature() & (1u << 3)) == 0u)))
+			    (((units & (1u << 6)) == 0u) || ((dev_caps & (1u << 3)) == 0u)))
 				absent = 1;
 			else if (opcode == 0x2Au && (((units & (1u << 6)) == 0u) || (((dev_caps >> 28) & 1u) == 0u)))
 				absent = 1;

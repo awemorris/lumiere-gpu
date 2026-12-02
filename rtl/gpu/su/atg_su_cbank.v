@@ -956,7 +956,6 @@ module atg_su_cbank #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) s_addr_hi <= 32'd0;
 		else if (st_we && (st_idx == GHCI_S_LC_ADDR_HI)) s_addr_hi <= st_wdata;
-		else if (st_we && (st_idx == GHCI_S_LC_ADDR)) s_addr_hi <= 32'd0;
 	end
 
 	assign cr_data = crq;
