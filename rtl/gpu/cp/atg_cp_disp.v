@@ -249,6 +249,7 @@ module atg_cp_disp #(
 		end
 	endfunction
 
+	localparam [31:0] HOST_LIM_NZ = (HOST_LIMIT != 32'd0) ? HOST_LIMIT : 32'd1;
 	function fn_flip_pa_bad;
 		input [31:0] pa_hi;
 		input [31:0] pa_lo;
@@ -264,7 +265,7 @@ module atg_cp_disp #(
 			else if (in_vram)
 				fn_flip_pa_bad = 1'b0;
 			else if (HOST_LIMIT != 32'd0)
-				fn_flip_pa_bad = (pa64 >= {32'd0, HOST_LIMIT});
+				fn_flip_pa_bad = (pa64 >= {32'd0, HOST_LIM_NZ});
 			else
 				fn_flip_pa_bad = 1'b0;
 		end

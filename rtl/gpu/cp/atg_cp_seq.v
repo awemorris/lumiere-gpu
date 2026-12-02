@@ -3021,7 +3021,7 @@ module atg_cp_seq #(
 				wm_hdr_bad_r <= (hdr_r[31:20] != 12'd0) || (hdr_r[17:16] >= 2'd2) || (!hdr_r[16] && hdr_r[19]);
 				is_bind_desc_r <= !h_vendor_a && (is_ghci_rep_r[5] ? (h_op_b == CMD_BIND_DESCRIPTOR_TABLE) : (h_op_b == OP_BIND_DESC));
 				bd_flags_r <= is_ghci_rep_r[5] ? hdr_r[18:16] : hdr_r[10:8];
-				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
+				bd_hdr_bad_r <= is_ghci_rep_r[5] && (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor_a && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
 				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor_a && (hdr_r[31:16] != 16'd0) &&
@@ -3162,7 +3162,7 @@ module atg_cp_seq #(
 				wm_hdr_bad_r <= (hdr_r[31:20] != 12'd0) || (hdr_r[17:16] >= 2'd2) || (!hdr_r[16] && hdr_r[19]);
 				is_bind_desc_r <= !h_vendor && (is_ghci_hdr_r ? (h_op_b == CMD_BIND_DESCRIPTOR_TABLE) : (h_op_b == OP_BIND_DESC));
 				bd_flags_r <= is_ghci_hdr_r ? hdr_r[18:16] : hdr_r[10:8];
-				bd_hdr_bad_r <= (hdr_r[31:19] != 13'd0);
+				bd_hdr_bad_r <= is_ghci_hdr_r && (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
 				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor && (hdr_r[31:16] != 16'd0) &&

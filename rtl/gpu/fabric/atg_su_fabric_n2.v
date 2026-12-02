@@ -217,7 +217,7 @@ module atg_su_fabric_n2 #(
 	wire [3:0] b_fstage0, b_fstage1;
 	wire [1:0] b_fwr;
 
-	wire [1:0] s_busy, s_scrub_busy, s_fault;
+	wire [1:0] s_busy, s_scrub_busy, s_fault, s_fwr;
 	wire [7:0] s_fkind0, s_fkind1;
 	wire [31:0] s_faddr0, s_faddr1;
 	wire [3:0] s_fstage0, s_fstage1, fsm1_unused;
@@ -321,7 +321,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
 		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(s_busy[0]), .scrub_busy(s_scrub_busy[0]), .fault(s_fault[0]),
-		.fault_kind(s_fkind0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fsm(fsm0)
+		.fault_kind(s_fkind0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fault_wr(s_fwr[0]), .fsm(fsm0)
 	);
 
 	/* SU 1 (East) */
@@ -373,7 +373,7 @@ module atg_su_fabric_n2 #(
 		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(s_busy[1]), .scrub_busy(s_scrub_busy[1]), .fault(s_fault[1]),
-		.fault_kind(s_fkind1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fsm(fsm1_unused)
+		.fault_kind(s_fkind1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fault_wr(s_fwr[1]), .fsm(fsm1_unused)
 	);
 
 	/* Horizontal repeaters rep_h(1) on West (su0) and East (su1) links */
@@ -391,7 +391,7 @@ module atg_su_fabric_n2 #(
 		.out_cs_kick(b_cs_kick[0]), .out_cs_mesh(b_cs_mesh[0]), .out_lc_kick(b_lc_kick[0]),
 		.out_inv(b_inv0), .out_scrub(b_scrub[0]), .out_session_id(b_sess0),
 		.in_busy(s_busy[0]), .in_scrub_busy(s_scrub_busy[0]), .in_fault(s_fault[0]),
-		.in_fault_kind(s_fkind0), .in_fault_addr(s_faddr0), .in_fault_stage(s_fstage0),
+		.in_fault_kind(s_fkind0), .in_fault_addr(s_faddr0), .in_fault_stage(s_fstage0), .in_fault_wr(s_fwr[0]),
 		.out_busy(b_busy[0]), .out_scrub_busy(b_scrub_busy[0]), .out_fault(b_fault[0]),
 		.out_fault_kind(b_fkind0), .out_fault_addr(b_faddr0), .out_fault_stage(b_fstage0), .out_fault_wr(b_fwr[0])
 	);
@@ -409,7 +409,7 @@ module atg_su_fabric_n2 #(
 		.out_cs_kick(b_cs_kick[1]), .out_cs_mesh(b_cs_mesh[1]), .out_lc_kick(b_lc_kick[1]),
 		.out_inv(b_inv1), .out_scrub(b_scrub[1]), .out_session_id(b_sess1),
 		.in_busy(s_busy[1]), .in_scrub_busy(s_scrub_busy[1]), .in_fault(s_fault[1]),
-		.in_fault_kind(s_fkind1), .in_fault_addr(s_faddr1), .in_fault_stage(s_fstage1),
+		.in_fault_kind(s_fkind1), .in_fault_addr(s_faddr1), .in_fault_stage(s_fstage1), .in_fault_wr(s_fwr[1]),
 		.out_busy(b_busy[1]), .out_scrub_busy(b_scrub_busy[1]), .out_fault(b_fault[1]),
 		.out_fault_kind(b_fkind1), .out_fault_addr(b_faddr1), .out_fault_stage(b_fstage1), .out_fault_wr(b_fwr[1])
 	);

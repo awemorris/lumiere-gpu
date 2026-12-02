@@ -1343,7 +1343,7 @@ module atg_cp_ring #(
 			);
 		end
 	endgenerate
-	wire [15:0] buf_slice_we [0:7];
+	wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
 	wire [7:0] bv_pf_hit, bv_dm_hit;
 	genvar g_bi, g_sl;
 	generate
@@ -1363,10 +1363,10 @@ module atg_cp_ring #(
 			);
 			assign bv_pf_hit[g_bi] = pf_hit_lo;
 			assign bv_dm_hit[g_bi] = dm_hit_lo;
-			for (g_sl = 0; g_sl < 16; g_sl = g_sl + 1) begin : g_sl_gen
+			for (g_sl = 0; g_sl < (LINE_BYTES/2); g_sl = g_sl + 1) begin : g_sl_gen
 				(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_sl_we (
-					.I0(g_sl < 8 ? pf_hit_lo : pf_hit_hi),
-					.I1(g_sl < 8 ? dm_hit_lo : dm_hit_hi),
+					.I0(g_sl < (LINE_BYTES/4) ? pf_hit_lo : pf_hit_hi),
+					.I1(g_sl < (LINE_BYTES/4) ? dm_hit_lo : dm_hit_hi),
 					.O(buf_slice_we[g_bi][g_sl])
 				);
 				always @(posedge clk) begin
@@ -1434,7 +1434,7 @@ module atg_cp_ring #(
 			);
 		end
 	endgenerate
-	wire [15:0] buf_slice_we [0:7];
+	wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
 	wire [7:0] bv_pf_hit, bv_dm_hit;
 	genvar g_bi, g_sl;
 	generate
@@ -1454,10 +1454,10 @@ module atg_cp_ring #(
 			);
 			assign bv_pf_hit[g_bi] = pf_hit_lo;
 			assign bv_dm_hit[g_bi] = dm_hit_lo;
-			for (g_sl = 0; g_sl < 16; g_sl = g_sl + 1) begin : g_sl_gen
+			for (g_sl = 0; g_sl < (LINE_BYTES/2); g_sl = g_sl + 1) begin : g_sl_gen
 				(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_sl_we (
-					.I0(g_sl < 8 ? pf_hit_lo : pf_hit_hi),
-					.I1(g_sl < 8 ? dm_hit_lo : dm_hit_hi),
+					.I0(g_sl < (LINE_BYTES/4) ? pf_hit_lo : pf_hit_hi),
+					.I1(g_sl < (LINE_BYTES/4) ? dm_hit_lo : dm_hit_hi),
 					.O(buf_slice_we[g_bi][g_sl])
 				);
 				always @(posedge clk) begin
@@ -1705,28 +1705,35 @@ module atg_cp_ring #(
 
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
-	wire [8:0] cm_grp;
+	localparam CM_N = (LA_W + 2) / 3;
+	wire [35:0] cur_tag_p   = {{(36-LA_W){1'b0}}, cur_tag_r};
+	wire [35:0] want_line_p = {{(36-LA_W){1'b0}}, want_line};
+	wire [11:0] cm_grp;
 	wire cur_hit_lo, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
 	generate
-		for (g_cm = 0; g_cm < 9; g_cm = g_cm + 1) begin : gen_cm_grp
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
-				.I0(cur_tag_r[g_cm*3 + 0]), .I1(cur_tag_r[g_cm*3 + 1]), .I2(cur_tag_r[g_cm*3 + 2]),
-				.I3(want_line[g_cm*3 + 0]), .I4(want_line[g_cm*3 + 1]), .I5(want_line[g_cm*3 + 2]),
-				.O(cm_grp[g_cm])
-			);
+		for (g_cm = 0; g_cm < 12; g_cm = g_cm + 1) begin : gen_cm_grp
+			if (g_cm < CM_N) begin : g_cm_lut
+				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
+					.I0(cur_tag_p[g_cm*3 + 0]),   .I1(cur_tag_p[g_cm*3 + 1]),   .I2(cur_tag_p[g_cm*3 + 2]),
+					.I3(want_line_p[g_cm*3 + 0]), .I4(want_line_p[g_cm*3 + 1]), .I5(want_line_p[g_cm*3 + 2]),
+					.O(cm_grp[g_cm])
+				);
+			end else begin : g_cm_pad
+				assign cm_grp[g_cm] = 1'b1;
+			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_lo (
-		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_lo (
+		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]), .I5(cm_grp[5]),
 		.O(cur_hit_lo)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_hi (
-		.I0(cm_grp[5]), .I1(cm_grp[6]), .I2(cm_grp[7]), .I3(cm_grp[8]), .I4(cur_valid_r),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_hi (
+		.I0(cm_grp[6]), .I1(cm_grp[7]), .I2(cm_grp[8]), .I3(cm_grp[9]), .I4(cm_grp[10]), .I5(cm_grp[11]),
 		.O(cur_hit_hi)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ch_all (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .O(cur_hit_comb)
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_ch_all (
+		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(cur_valid_r), .O(cur_hit_comb)
 	);
 
 	wire [31:0] line_word [0:7];
@@ -1852,28 +1859,35 @@ module atg_cp_ring #(
 
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
-	wire [8:0] cm_grp;
+	localparam CM_N = (LA_W + 2) / 3;
+	wire [35:0] cur_tag_p   = {{(36-LA_W){1'b0}}, cur_tag_r};
+	wire [35:0] want_line_p = {{(36-LA_W){1'b0}}, want_line};
+	wire [11:0] cm_grp;
 	wire cur_hit_lo, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
 	generate
-		for (g_cm = 0; g_cm < 9; g_cm = g_cm + 1) begin : gen_cm_grp
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
-				.I0(cur_tag_r[g_cm*3 + 0]), .I1(cur_tag_r[g_cm*3 + 1]), .I2(cur_tag_r[g_cm*3 + 2]),
-				.I3(want_line[g_cm*3 + 0]), .I4(want_line[g_cm*3 + 1]), .I5(want_line[g_cm*3 + 2]),
-				.O(cm_grp[g_cm])
-			);
+		for (g_cm = 0; g_cm < 12; g_cm = g_cm + 1) begin : gen_cm_grp
+			if (g_cm < CM_N) begin : g_cm_lut
+				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_cmg (
+					.I0(cur_tag_p[g_cm*3 + 0]),   .I1(cur_tag_p[g_cm*3 + 1]),   .I2(cur_tag_p[g_cm*3 + 2]),
+					.I3(want_line_p[g_cm*3 + 0]), .I4(want_line_p[g_cm*3 + 1]), .I5(want_line_p[g_cm*3 + 2]),
+					.O(cm_grp[g_cm])
+				);
+			end else begin : g_cm_pad
+				assign cm_grp[g_cm] = 1'b1;
+			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_lo (
-		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_lo (
+		.I0(cm_grp[0]), .I1(cm_grp[1]), .I2(cm_grp[2]), .I3(cm_grp[3]), .I4(cm_grp[4]), .I5(cm_grp[5]),
 		.O(cur_hit_lo)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_ch_hi (
-		.I0(cm_grp[5]), .I1(cm_grp[6]), .I2(cm_grp[7]), .I3(cm_grp[8]), .I4(cur_valid_r),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_ch_hi (
+		.I0(cm_grp[6]), .I1(cm_grp[7]), .I2(cm_grp[8]), .I3(cm_grp[9]), .I4(cm_grp[10]), .I5(cm_grp[11]),
 		.O(cur_hit_hi)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ch_all (
-		.I0(cur_hit_lo), .I1(cur_hit_hi), .O(cur_hit_comb)
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_ch_all (
+		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(cur_valid_r), .O(cur_hit_comb)
 	);
 
 	wire [31:0] line_word [0:7];
@@ -2228,8 +2242,9 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h22) || (hdr_data[7:0] == 8'h24) ||
 		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h26) ||
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
-		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
-		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2A) ||
+		(hdr_data[7:0] == 8'h2B) || (hdr_data[7:0] == 8'h2C) ||
+		(hdr_data[7:0] == 8'h2E) || (hdr_data[7:0] == 8'h30) ||
 		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
@@ -2252,8 +2267,9 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h22) || (hdr_data[7:0] == 8'h24) ||
 		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h26) ||
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
-		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
-		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2A) ||
+		(hdr_data[7:0] == 8'h2B) || (hdr_data[7:0] == 8'h2C) ||
+		(hdr_data[7:0] == 8'h2E) || (hdr_data[7:0] == 8'h30) ||
 		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
@@ -2279,8 +2295,9 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h22) || (hdr_data[7:0] == 8'h24) ||
 		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h26) ||
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
-		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
-		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2A) ||
+		(hdr_data[7:0] == 8'h2B) || (hdr_data[7:0] == 8'h2C) ||
+		(hdr_data[7:0] == 8'h2E) || (hdr_data[7:0] == 8'h30) ||
 		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
@@ -2302,8 +2319,9 @@ module atg_cp_ring #(
 		(hdr_data[7:0] == 8'h22) || (hdr_data[7:0] == 8'h24) ||
 		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h26) ||
 		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
-		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2B) ||
-		(hdr_data[7:0] == 8'h2C) || (hdr_data[7:0] == 8'h2E) ||
+		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2A) ||
+		(hdr_data[7:0] == 8'h2B) || (hdr_data[7:0] == 8'h2C) ||
+		(hdr_data[7:0] == 8'h2E) || (hdr_data[7:0] == 8'h30) ||
 		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
 		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
 		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
@@ -3240,28 +3258,34 @@ module atg_cp_ring #(
 	reg next_hit_r;
 	reg [2:0] nl_settle_r;
 
-	wire [8:0] nm_grp;
+	wire [11:0] nm_grp;
+	wire [35:0] nxt_tag_p   = {{(36-LA_W){1'b0}}, nxt_tag_r};
+	wire [35:0] next_line_p = {{(36-LA_W){1'b0}}, next_line_r};
 	wire nxt_hit_lo, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
-		for (g_nm = 0; g_nm < 9; g_nm = g_nm + 1) begin : gen_nm_grp
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
-				.I0(nxt_tag_r[g_nm*3 + 0]),   .I1(nxt_tag_r[g_nm*3 + 1]),   .I2(nxt_tag_r[g_nm*3 + 2]),
-				.I3(next_line_r[g_nm*3 + 0]), .I4(next_line_r[g_nm*3 + 1]), .I5(next_line_r[g_nm*3 + 2]),
-				.O(nm_grp[g_nm])
-			);
+		for (g_nm = 0; g_nm < 12; g_nm = g_nm + 1) begin : gen_nm_grp
+			if (g_nm < CM_N) begin : g_nm_lut
+				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
+					.I0(nxt_tag_p[g_nm*3 + 0]),   .I1(nxt_tag_p[g_nm*3 + 1]),   .I2(nxt_tag_p[g_nm*3 + 2]),
+					.I3(next_line_p[g_nm*3 + 0]), .I4(next_line_p[g_nm*3 + 1]), .I5(next_line_p[g_nm*3 + 2]),
+					.O(nm_grp[g_nm])
+				);
+			end else begin : g_nm_pad
+				assign nm_grp[g_nm] = 1'b1;
+			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_lo (
-		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_lo (
+		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]), .I5(nm_grp[5]),
 		.O(nxt_hit_lo)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_hi (
-		.I0(nm_grp[5]), .I1(nm_grp[6]), .I2(nm_grp[7]), .I3(nm_grp[8]), .I4(nxt_valid_r),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_hi (
+		.I0(nm_grp[6]), .I1(nm_grp[7]), .I2(nm_grp[8]), .I3(nm_grp[9]), .I4(nm_grp[10]), .I5(nm_grp[11]),
 		.O(nxt_hit_hi)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_nh_all (
-		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .O(nxt_hit_comb)
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_nh_all (
+		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .I2(nxt_valid_r), .O(nxt_hit_comb)
 	);
 	wire next_hit = next_hit_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -3271,28 +3295,34 @@ module atg_cp_ring #(
 	reg next_hit_r;
 	reg [2:0] nl_settle_r;
 
-	wire [8:0] nm_grp;
+	wire [11:0] nm_grp;
+	wire [35:0] nxt_tag_p   = {{(36-LA_W){1'b0}}, nxt_tag_r};
+	wire [35:0] next_line_p = {{(36-LA_W){1'b0}}, next_line_r};
 	wire nxt_hit_lo, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
-		for (g_nm = 0; g_nm < 9; g_nm = g_nm + 1) begin : gen_nm_grp
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
-				.I0(nxt_tag_r[g_nm*3 + 0]),   .I1(nxt_tag_r[g_nm*3 + 1]),   .I2(nxt_tag_r[g_nm*3 + 2]),
-				.I3(next_line_r[g_nm*3 + 0]), .I4(next_line_r[g_nm*3 + 1]), .I5(next_line_r[g_nm*3 + 2]),
-				.O(nm_grp[g_nm])
-			);
+		for (g_nm = 0; g_nm < 12; g_nm = g_nm + 1) begin : gen_nm_grp
+			if (g_nm < CM_N) begin : g_nm_lut
+				(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8040201008040201)) u_nmg (
+					.I0(nxt_tag_p[g_nm*3 + 0]),   .I1(nxt_tag_p[g_nm*3 + 1]),   .I2(nxt_tag_p[g_nm*3 + 2]),
+					.I3(next_line_p[g_nm*3 + 0]), .I4(next_line_p[g_nm*3 + 1]), .I5(next_line_p[g_nm*3 + 2]),
+					.O(nm_grp[g_nm])
+				);
+			end else begin : g_nm_pad
+				assign nm_grp[g_nm] = 1'b1;
+			end
 		end
 	endgenerate
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_lo (
-		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_lo (
+		.I0(nm_grp[0]), .I1(nm_grp[1]), .I2(nm_grp[2]), .I3(nm_grp[3]), .I4(nm_grp[4]), .I5(nm_grp[5]),
 		.O(nxt_hit_lo)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80000000)) u_nh_hi (
-		.I0(nm_grp[5]), .I1(nm_grp[6]), .I2(nm_grp[7]), .I3(nm_grp[8]), .I4(nxt_valid_r),
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8000000000000000)) u_nh_hi (
+		.I0(nm_grp[6]), .I1(nm_grp[7]), .I2(nm_grp[8]), .I3(nm_grp[9]), .I4(nm_grp[10]), .I5(nm_grp[11]),
 		.O(nxt_hit_hi)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_nh_all (
-		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .O(nxt_hit_comb)
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_nh_all (
+		.I0(nxt_hit_lo), .I1(nxt_hit_hi), .I2(nxt_valid_r), .O(nxt_hit_comb)
 	);
 	wire next_hit = next_hit_r;
 `elsif SYNTH_ASIC
@@ -4891,7 +4921,7 @@ module atg_cp_ring #(
 			ret_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
 			for (bi = 0; bi < 32; bi = bi + 1)
-				pa_word_r[bi] <= 3'd0;
+				pa_word_r[bi] <= {WS{1'b0}};
 			for (bi = 0; bi < 8; bi = bi + 1)
 				pa_idx_r[bi] <= 3'd0;
 			pa_widx_r[0] <= 3'd0;
@@ -4908,7 +4938,7 @@ module atg_cp_ring #(
 			nl_settle_r <= 3'b000;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			for (bi = 0; bi < 32; bi = bi + 1)
-				pa_word_r[bi] <= 3'd0;
+				pa_word_r[bi] <= {WS{1'b0}};
 			for (bi = 0; bi < 8; bi = bi + 1)
 				pa_idx_r[bi] <= 3'd0;
 			pa_widx_r[0] <= 3'd0;
@@ -5771,11 +5801,11 @@ module atg_cp_ring #(
 			if (pa_low_we[8])  pa_low_rep[0] <= pa_nxt_low_d[8];
 			if (pa_low_we[9])  pa_low_rep[1] <= pa_nxt_low_d[9];
 			for (bi = 0; bi < 4; bi = bi + 1)
-				pa_widx_mid_r[bi] <= pa_low_rep[bi >> 1][5:3];
+				pa_widx_mid_r[bi] <= pa[LINE_SHIFT +: 3];
 			for (bi = 0; bi < 37; bi = bi + 1)
 				pa_widx_rep[bi] <= pa_widx_mid_r[bi & 3];
 			for (bi = 37; bi < 41; bi = bi + 1) begin
-				if (pa_low_we[12]) pa_widx_rep[bi] <= pa_nxt_low_d[12][5:3];
+				if (pa_we_hdr || pa_we_adv) pa_widx_rep[bi] <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
 			end
 			for (bi = 0; bi < 37; bi = bi + 1) begin
 				if (pf_idle_f[bi >> 2] && pf_trigger_rep[bi >> 2])

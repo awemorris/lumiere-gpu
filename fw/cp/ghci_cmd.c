@@ -1667,7 +1667,7 @@ fw_cmd_bind_session_packet(
 		uint32_t old_epoch = hw_read(HW_BIND_EPOCH);
 		uint32_t spin = 0u;
 		ghci_reset_all_state(command->tag, session_id, 1);
-		while (hw_read(HW_BIND_EPOCH) == old_epoch && spin < 256u)
+		while (hw_read(HW_BIND_EPOCH) == old_epoch && spin < 1000000u)
 			spin++;
 		last_bind_epoch = hw_read(HW_BIND_EPOCH);
 	}
@@ -3736,8 +3736,6 @@ fw_cmd_end_query_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (bound_session_dropped != 0u)
-		return;
 	if (fw_mmu_walker_present()) {
 		int tr = fw_mmu_translate_write(bound_session_id, slot_va, &pa);
 		if (tr != 0) {

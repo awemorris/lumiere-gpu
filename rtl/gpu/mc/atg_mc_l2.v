@@ -166,6 +166,7 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0]   st_wcommit_s, st_fread_s, st_req_hold_s, st_rf_wait_s;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]       st_rf_wait_q, st_fr_q;
 	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  st_lk_w, rf_m_go_r;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]       rf_err_r;
 	(* keep = "true", dont_touch = "true" *) reg             st_lk_plru, rf_m_go_plru_lo, rf_m_go_plru_hi;
 	(* keep = "true", dont_touch = "true" *) reg [8:0]       st_ev_q;
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       st_fw_q;
@@ -1143,6 +1144,7 @@ module atg_mc_l2 #(
 			st_fr_q       <= 4'd0;
 			st_lk_w       <= {WAYS{1'b0}};
 			rf_m_go_r     <= {WAYS{1'b0}};
+			rf_err_r      <= 2'b00;
 			st_lk_plru    <= 1'b0;
 			rf_m_go_plru_lo <= 1'b0;
 			rf_m_go_plru_hi <= 1'b0;
@@ -1257,6 +1259,7 @@ module atg_mc_l2 #(
 			plru_wr_en_hi_r <= 1'b0;
 			meta_wr_all_g   <= 8'd0;
 			rf_m_go_r       <= {WAYS{1'b0}};
+			rf_err_r        <= 2'b00;
 			rf_m_go_plru_lo <= 1'b0;
 			rf_m_go_plru_hi <= 1'b0;
 			st_evw_m        <= 10'd0;
@@ -1264,13 +1267,17 @@ module atg_mc_l2 #(
 				inv_active_c <= 1'b0;
 
 			/* Stage refill write pulses by 1 cycle to align with bram_wdata_*2_r */
-			if (rf_m_go_q[0]) begin
+			if (rf_m_go_q[0] && !m_rsp_error_q) begin
 				rf_m_go_r[(WAYS/2)-1:0] <= {(WAYS/2){1'b1}};
 				rf_m_go_plru_lo         <= 1'b1;
 				rf_m_go_plru_hi         <= 1'b1;
 			end
-			if (rf_m_go_q[1])
+			if (rf_m_go_q[1] && !m_rsp_error_q)
 				rf_m_go_r[WAYS-1:(WAYS/2)] <= {(WAYS - WAYS/2){1'b1}};
+			if (rf_m_go_q[0] && m_rsp_error_q)
+				rf_err_r[0] <= 1'b1;
+			if (rf_m_go_q[1] && m_rsp_error_q)
+				rf_err_r[1] <= 1'b1;
 			if (ev_m_go_q[7]) st_evw_m[3:0] <= 4'hF;
 
 			/* Unconditional fanout of slice FFs (zero shared enable trees) */
@@ -1328,10 +1335,14 @@ module atg_mc_l2 #(
 				end else if (st_evw_m[gi >> 2] && meta_vic_match[gi]) begin
 					dirty_wr_en[gi]  <= 1'b1;
 					dirty_wr_val[gi] <= 1'b0;
-				end else if (rf_m_go_r[gi] && meta_vic_match[gi] && !m_rsp_error_q) begin
+				end else if (rf_m_go_r[gi] && meta_vic_match[gi]) begin
 					dirty_wr_en[gi]  <= 1'b1;
 					dirty_wr_val[gi] <= meta_req_write[gi];
 					way_v_set_g[gi]  <= {N_VBG{1'b1}};
+				end else if (rf_err_r[gi >> 3] && meta_vic_match[gi]) begin
+					dirty_wr_en[gi]  <= 1'b1;
+					dirty_wr_val[gi] <= 1'b0;
+					way_v_clr_g[gi]  <= {N_VBG{1'b1}};
 				end else if (fw_m_go_q[gi >> 3] && meta_vic_match[gi]) begin
 					dirty_wr_en[gi]  <= 1'b1;
 					dirty_wr_val[gi] <= 1'b0;

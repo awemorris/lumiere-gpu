@@ -913,8 +913,8 @@ module atg_vf_index #(
 			e_slot <= 1'b0;
 			e_slot_b <= 8'd0;
 			e_a <= 32'd0;
-			e_a_widx0 <= 3'd0;
-			e_a_widx1 <= 3'd0;
+			e_a_widx0 <= {(LINE_SHIFT-2){1'b0}};
+			e_a_widx1 <= {(LINE_SHIFT-2){1'b0}};
 			for (wi = 0; wi < 32; wi = wi + 1)
 				e_a_w_rep[wi] <= 2'd0;
 			e_a4_rep <= 8'd0;
