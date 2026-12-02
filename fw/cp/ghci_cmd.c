@@ -306,9 +306,9 @@ ghci_reset_all_state(
 		bound_vb_stride[i] = 0u;
 		bound_pso_attributes[i] = 0u;
 	}
-	if (set_session)
-		hw_write(HW_UOP_SELF, 1u);
 	fw_emit_begin_hw(NULL, set_session ? 0u : tag);
+	if (set_session)
+		fw_emit_set_self(1);
 	fw_emit_set(GHCI_S_VS_BASE, 0u);
 	fw_emit_set(GHCI_S_VS_BASE_HI, 0u);
 	fw_emit_set(GHCI_S_FS_BASE, 0u);
@@ -358,8 +358,10 @@ ghci_reset_all_state(
 	fw_emit_op(GHCI_OP_QUERY, 1u, NULL, 0u);
 	fw_emit_op(GHCI_OP_INVALIDATE, 0x0Fu, NULL, 0);
 	(void)fw_emit_end();
-	if (set_session)
+	if (set_session) {
+		fw_emit_set_self(0);
 		hw_write(HW_UOP_SELF, 0u);
+	}
 }
 
 static int
@@ -1004,8 +1006,6 @@ fw_cmd_dispatch_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_session_dropped != 0u)
-		return;
 	if (groups[0] == 0u || groups[1] == 0u || groups[2] == 0u)
 		return;
 
@@ -1065,8 +1065,7 @@ fw_cmd_barrier_packet(
 	if ((flags & GHCI_BARRIER_FLAG_WAIT_IDLE) || (src_stage_mask != 0u))
 		fw_emit_op(GHCI_OP_WAIT_IDLE, wait_mask, NULL, 0);
 	if (flags & GHCI_BARRIER_FLAG_FLUSH_L2) {
-		uint32_t fzeros[5] = {0u, 0u, 0u, 0u, 4u};
-		fw_emit_op(0x33u, 0u, fzeros, 5u);
+		fw_emit_ghci_fence_l2();
 		inv_mask |= 0x01u;
 	}
 	if (inv_mask != 0u)
@@ -1227,8 +1226,6 @@ fw_cmd_execute_commands_packet(
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
 	if (!ghci_require_mmu(command))
-		return;
-	if (bound_session_dropped != 0u)
 		return;
 	if (bound_session_dropped != 0u)
 		return;
@@ -2890,8 +2887,7 @@ fw_cmd_copy_buffer_packet(
 	if ((flags & GHCI_COPY_BUFFER_FLAG_ASYNC) == 0u)
 		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
 	if ((flags & GHCI_COPY_BUFFER_FLAG_FLUSH_DST) != 0u) {
-		uint32_t fzeros[5] = {0u, 0u, 0u, 0u, 4u};
-		fw_emit_op(0x33u, 0u, fzeros, 5u);
+		fw_emit_ghci_fence_l2();
 		fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
 	}
 	(void)fw_emit_end();
@@ -3662,6 +3658,10 @@ fw_cmd_begin_query_packet(
 {
 	uint64_t pool_va = fw_reader_u64(command->reader);
 	uint32_t idx_flags = fw_reader_u32(command->reader);
+	uint32_t q_idx = idx_flags & 0xFFFFFFu;
+	uint32_t avail = (idx_flags >> 25) & 1u;
+	uint64_t slot_va = pool_va + (uint64_t)q_idx * (avail ? 16ull : 8ull);
+	uint32_t bytes = avail ? 16u : 8u;
 	uint32_t zero = 0u;
 
 	if (!ghci_check_pkt(command, 4u, 0u))
@@ -3670,31 +3670,33 @@ fw_cmd_begin_query_packet(
 		return;
 	if (bound_session_dropped != 0u)
 		return;
-	if (bound_session_dropped != 0u)
-		return;
-	if (ghci_va_oob(pool_va) || (pool_va & 7u) != 0u || (idx_flags >> 26) != 0u) {
+	if (ghci_va_oob(pool_va) || ghci_va_oob(slot_va) || (avail != 0u && ghci_va_oob(slot_va + 8ull)) ||
+	    (pool_va & 7u) != 0u || (idx_flags >> 26) != 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
 	if (fw_mmu_walker_present()) {
 		uint64_t pa = 0ull;
-		uint64_t slot_va = pool_va + (uint64_t)(idx_flags & 0xFFFFFFu) * (((idx_flags >> 25) & 1u) ? 16ull : 8ull);
-		int tr;
-		if (ghci_va_oob(slot_va)) {
-			command->status = FW_VK_ERROR_UNKNOWN;
-			return;
-		}
-		tr = fw_mmu_translate_write(bound_session_id, slot_va, &pa);
+		int tr = fw_mmu_translate_write(bound_session_id, slot_va, &pa);
 		if (tr != 0) {
 			ghci_fault_va_set(slot_va);
 			command->aux = 1;
 			command->status = (tr == -2) ? -101 : -100;
 			return;
 		}
+		if (avail != 0u) {
+			tr = fw_mmu_translate_write(bound_session_id, slot_va + 8ull, &pa);
+			if (tr != 0) {
+				ghci_fault_va_set(slot_va + 8ull);
+				command->aux = 1;
+				command->status = (tr == -2) ? -101 : -100;
+				return;
+			}
+		}
 	} else if (fw_prot_present()) {
-		if ((pool_va >> 32) != 0ull ||
-		    fw_prot_check_write(bound_session_id, (uint32_t)pool_va, 8u) != 0) {
-			ghci_fault_va_set(pool_va);
+		if ((slot_va >> 32) != 0ull ||
+		    fw_prot_check_write(bound_session_id, (uint32_t)slot_va, bytes) != 0) {
+			ghci_fault_va_set(slot_va);
 			command->aux = 1;
 			command->status = -102;
 			return;
@@ -3834,9 +3836,8 @@ fw_cmd_write_mem_packet(
 	}
 	(void)fw_wait_units();
 	if (flush != 0u) {
-		uint32_t fzeros[5] = {0u, 0u, 0u, 0u, 4u};
 		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(0x33u, 0u, fzeros, 5u);
+		fw_emit_ghci_fence_l2();
 		fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
 		(void)fw_emit_end();
 		(void)fw_wait_units();

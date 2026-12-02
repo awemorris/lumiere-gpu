@@ -738,21 +738,21 @@ module atg_top #(
 	wire [1:0] cp_seen_dc_pending = dc_pending | (dc_flip_valid ? (dc_flip_plane ? 2'b10 : 2'b01) : 2'b00);
 	wire cp_seen_dc_idle = dc_idle && !dc_d_we && !dc_flip_valid;
 `ifdef SYNTH_KINTEX7
-	assign reg_rdata = cp_reg_rdata | xr_rdata_q;
+	assign reg_rdata = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr_q[1];
 	assign xr_waddr = reg_waddr_xr;
 	assign xr_wdata = reg_wdata_xr;
 	assign xr_wstrb = reg_wstrb_xr;
-	assign xr_rd = reg_rd_q[1];
-	assign xr_raddr = reg_raddr_xr;
+	assign xr_rd = reg_rd_d;
+	assign xr_raddr = reg_raddr_d;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign reg_rdata = cp_reg_rdata | xr_rdata_q;
+	assign reg_rdata = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr_q[1];
 	assign xr_waddr = reg_waddr_xr;
 	assign xr_wdata = reg_wdata_xr;
 	assign xr_wstrb = reg_wstrb_xr;
-	assign xr_rd = reg_rd_q[1];
-	assign xr_raddr = reg_raddr_xr;
+	assign xr_rd = reg_rd_d;
+	assign xr_raddr = reg_raddr_d;
 `else
 	assign reg_rdata = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr;

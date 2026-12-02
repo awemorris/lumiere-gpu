@@ -1145,10 +1145,10 @@ module atg_tu_foot #(
 	for (gt_s1 = 0; gt_s1 < 4; gt_s1 = gt_s1 + 1) begin : g_slot_1b_s1
 		wire [31:0] m_in  = m_comb[gt_s1][31:0];
 		wire [15:0] ti_in = (LAT >= 5) ? r1c_ti[gt_s1] : (LAT >= 3) ? r1b_ti[gt_s1] : (LAT >= 1) ? r0_ti[gt_s1] : ti_s0[gt_s1];
-		(* keep = "true" *) wire tb_in_lo = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2]     : (LAT >= 3) ? r1b_tiled : s1_tiled) ||
-		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2]       : (LAT >= 3) ? r1b_blk   : s1_blk);
-		(* keep = "true" *) wire tb_in_hi = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2 + 1] : (LAT >= 3) ? r1b_tiled : s1_tiled) ||
-		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2 + 1]   : (LAT >= 3) ? r1b_blk   : s1_blk);
+		(* keep = "true" *) wire tb_in_lo = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2]     : (LAT >= 3) ? r1b_tiled[0] : s1_tiled) ||
+		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2]       : (LAT >= 3) ? r1b_blk[0]   : s1_blk);
+		(* keep = "true" *) wire tb_in_hi = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2 + 1] : (LAT >= 3) ? r1b_tiled[1] : s1_tiled) ||
+		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2 + 1]   : (LAT >= 3) ? r1b_blk[1]   : s1_blk);
 		wire [31:0] ti_off_w = (LAT >= 5) ? {16'd0, r1c_ti_off[gt_s1]} :
 			{16'd0, tb_in_hi ? {2'b00, ti_in[15:10]} : ti_in[15:8], tb_in_lo ? ti_in[9:2] : ti_in[7:0]};
 		am_add #(.W(32)) u_s1 (.a(m_in), .b(ti_off_w), .ci(1'b0), .s(s1_comb[gt_s1]),

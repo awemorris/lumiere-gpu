@@ -46,6 +46,7 @@ static uint32_t emit_pairs;
 static struct fw_object *emit_cmdbuf;
 static uint32_t emit_tag;
 static int emit_failed;
+static int emit_self;
 
 static void uop_emit(uint32_t word);
 static void emit_close(void);
@@ -80,6 +81,13 @@ fw_uop_reset(void)
  * (NULL), with the JOB_TAG of a session.
  */
 void
+fw_emit_set_self(
+	int self)
+{
+	emit_self = self;
+}
+
+void
 fw_emit_begin_hw(
 	struct fw_object *cmdbuf,
 	uint32_t hw_tag)
@@ -89,6 +97,7 @@ fw_emit_begin_hw(
 	emit_count = 0;
 	emit_pairs = 0;
 	emit_failed = 0;
+	emit_self = 0;
 }
 
 void
@@ -114,6 +123,7 @@ fw_emit_begin(
 	emit_count = 0;
 	emit_pairs = 0;
 	emit_failed = 0;
+	emit_self = 0;
 }
 
 /*
@@ -185,6 +195,27 @@ fw_emit_op(
 		emit_words[1u + index] = payload[index];
 	emit_count = 1u + count;
 	emit_close();
+}
+
+/*
+ * Emits a raw GHCI CMD_FENCE (0x33) with HOST_FLUSH only (L2 flush, no mem write).
+ */
+void
+fw_emit_ghci_fence_l2(void)
+{
+	emit_close();
+	if (emit_cmdbuf != NULL) {
+		emit_failed = 1;
+		return;
+	}
+	if (emit_self)
+		hw_write(HW_UOP_SELF, 1u);
+	hw_write(HW_UOP, 0x00000633u);
+	hw_write(HW_UOP, 0u);
+	hw_write(HW_UOP, 0u);
+	hw_write(HW_UOP, 0u);
+	hw_write(HW_UOP, 0u);
+	hw_write(HW_UOP_LAST, 4u);
 }
 
 /*
@@ -301,6 +332,8 @@ emit_close(void)
 		if (error != 0)
 			emit_failed = 1;
 	} else {
+		if (emit_self)
+			hw_write(HW_UOP_SELF, 1u);
 		fw_uop_send(emit_words, emit_count);
 	}
 

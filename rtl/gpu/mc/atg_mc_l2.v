@@ -1328,7 +1328,7 @@ module atg_mc_l2 #(
 				end else if (st_evw_m[gi >> 2] && meta_vic_match[gi]) begin
 					dirty_wr_en[gi]  <= 1'b1;
 					dirty_wr_val[gi] <= 1'b0;
-				end else if (rf_m_go_r[gi] && meta_vic_match[gi]) begin
+				end else if (rf_m_go_r[gi] && meta_vic_match[gi] && !m_rsp_error_q) begin
 					dirty_wr_en[gi]  <= 1'b1;
 					dirty_wr_val[gi] <= meta_req_write[gi];
 					way_v_set_g[gi]  <= {N_VBG{1'b1}};

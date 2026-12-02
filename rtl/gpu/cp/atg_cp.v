@@ -1443,7 +1443,7 @@ module atg_cp #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			bind_epoch_r <= 32'd0;
-		else if (s_seq_bsess_p)
+		else if (s_seq_bsess_p || (s_uop_we && (s_uop_idx == 10'h1FC)))
 			bind_epoch_r <= bind_epoch_next;
 	end
 	reg [15:0] fw_bound_sess_r;

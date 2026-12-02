@@ -176,6 +176,8 @@ module atg_cp_state #(
 
 	am_add #(.W(10)) rp_add (.a(rp_idx), .b(10'd0), .ci(1'b1), .s(rp_idx_n), .co(rp_co));
 	reg [9:0] rp_oidx;
+	reg rp_out_d1, rp_out_d2;
+	reg [9:0] rp_oidx_d1, rp_oidx_d2;
 
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire state_rst_high;
@@ -203,11 +205,19 @@ module atg_cp_state #(
 `endif
 			rp_rd <= 1'b0;
 			rp_out <= 1'b0;
+			rp_out_d1 <= 1'b0;
+			rp_out_d2 <= 1'b0;
 			rp_idx <= 10'd0;
 			rp_oidx <= 10'd0;
+			rp_oidx_d1 <= 10'd0;
+			rp_oidx_d2 <= 10'd0;
 		end else begin
 			rp_out <= rp_rd;
+			rp_out_d1 <= rp_out;
+			rp_out_d2 <= rp_out_d1;
 			rp_oidx <= rp_idx;
+			rp_oidx_d1 <= rp_oidx;
+			rp_oidx_d2 <= rp_oidx_d1;
 `ifdef SYNTH_ASIC
 			if (rp_in_b[0]) begin
 `else
@@ -422,8 +432,9 @@ module atg_cp_state #(
 
 	assign alias_rdata = a_q_pipe;
 	assign cpu_rdata = b_q_pipe;
-	assign st_we = w || rp_out;
-	assign st_idx = w_b[0] ? widx : rp_oidx;
+	assign replay_busy = rp_rd || rp_out || rp_out_d1 || rp_out_d2;
+	assign st_we = w || rp_out_d2;
+	assign st_idx = w_b[0] ? widx : rp_oidx_d2;
 	assign st_wdata = {
 		w_b[2] ? wdata[31:16] : b_q_pipe[31:16],
 		w_b[1] ? wdata[15:0]  : b_q_pipe[15:0]
@@ -478,8 +489,9 @@ module atg_cp_state #(
 
 	assign alias_rdata = a_q_pipe;
 	assign cpu_rdata = b_q_pipe;
-	assign st_we = w || rp_out;
-	assign st_idx = w_b[0] ? widx : rp_oidx;
+	assign replay_busy = rp_rd || rp_out || rp_out_d1 || rp_out_d2;
+	assign st_we = w || rp_out_d2;
+	assign st_idx = w_b[0] ? widx : rp_oidx_d2;
 	assign st_wdata = {
 		w_b[2] ? wdata[31:16] : b_q_pipe[31:16],
 		w_b[1] ? wdata[15:0]  : b_q_pipe[15:0]

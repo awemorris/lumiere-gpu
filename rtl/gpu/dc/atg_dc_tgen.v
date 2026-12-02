@@ -917,6 +917,7 @@ module atg_dc_tgen (
 			h_last_match_t  <= h_next_is_last;
 		end
 	end
+	wire h_last_match = h_last_match_t;
 `endif
 	wire vrr_take = d_vrr_en && (v == vss) && h_last_match_t && !vrr_hold_t;
 

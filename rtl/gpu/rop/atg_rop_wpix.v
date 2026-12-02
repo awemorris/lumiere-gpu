@@ -837,7 +837,7 @@ module atg_rop_wpix #(
 			for (i = 0; i < MRT_COUNT; i = i + 1) begin
 				base[i] <= 32'd0;
 				stride[i] <= 32'd0;
-				bls[i] <= 23'd0;
+				bls[i] <= 27'd0;
 			end
 			for (i = 0; i < 4; i = i + 1)
 				kcf[i] <= 32'd0;
@@ -912,7 +912,7 @@ module atg_rop_wpix #(
 			if (!rst_n) begin
 				base[g_we] <= 32'd0;
 				stride[g_we] <= 32'd0;
-				bls[g_we] <= 23'd0;
+				bls[g_we] <= 27'd0;
 			end else begin
 				if (we_base_b0[g_we])   base[g_we][7:0]     <= (g_we < 4) ? st_wd_b0[7:0]   : st_wd_b1[7:0];
 				if (we_base_b1[g_we])   base[g_we][15:8]    <= (g_we < 4) ? st_wd_b0[15:8]  : st_wd_b1[15:8];

@@ -448,11 +448,11 @@ module atg_vf_index #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] bv_free0_r, bv_free1_r;
 	wire we_buf0_a = rsp_v_r[0] && !rsp_tag0_r[0];
 	wire we_buf1_a = rsp_v_r[1] &&  rsp_tag0_r[1];
-	wire [15:0] we_buf0_b, we_buf1_b;
+	wire [NHALVES-1:0] we_buf0_b, we_buf1_b;
 	generate
-		for (gb = 0; gb < 16; gb = gb + 1) begin : g_buf_we
-			assign we_buf0_b[gb] = rsp_v_r[gb] && !rsp_tag0_r[gb];
-			assign we_buf1_b[gb] = rsp_v_r[gb] &&  rsp_tag0_r[gb];
+		for (gb = 0; gb < NHALVES; gb = gb + 1) begin : g_buf_we
+			assign we_buf0_b[gb] = rsp_v_r[gb % 16] && !rsp_tag0_r[gb % 16];
+			assign we_buf1_b[gb] = rsp_v_r[gb % 16] &&  rsp_tag0_r[gb % 16];
 		end
 	endgenerate
 
@@ -472,9 +472,9 @@ module atg_vf_index #(
 	reg e_slot;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_slot_b;
 	reg [31:0] e_a;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] e_a_widx0, e_a_widx1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [LINE_SHIFT-3:0] e_a_widx0, e_a_widx1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] e_a_w_rep [0:31];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_a4_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_a4_rep, e_a5_rep;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] e_a1_rep;
 	reg [31:0] e_v;
 	reg [31:0] e_n;
@@ -495,14 +495,28 @@ module atg_vf_index #(
 		for (gb = 0; gb < 32; gb = gb + 1) begin : g_w32_mux
 			localparam integer SGRP = gb / 4;
 			wire [1:0] wsel = e_a_w_rep[gb];
-			(* keep = "true" *) wire m0_lo = buf0[{1'b0, wsel, gb[4:0]}];
-			(* keep = "true" *) wire m0_hi = buf0[{1'b1, wsel, gb[4:0]}];
-			(* keep = "true" *) wire m1_lo = buf1[{1'b0, wsel, gb[4:0]}];
-			(* keep = "true" *) wire m1_hi = buf1[{1'b1, wsel, gb[4:0]}];
-			(* keep = "true" *) wire w_bit = e_slot_b[SGRP] ?
-				(e_a4_rep[SGRP] ? m1_hi : m1_lo) :
-				(e_a4_rep[SGRP] ? m0_hi : m0_lo);
-			assign w32[gb] = w_bit;
+			if (LINE_BYTES == 64) begin : g_w32_64
+				(* keep = "true" *) wire m0_00 = buf0[{2'b00, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m0_01 = buf0[{2'b01, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m0_10 = buf0[{2'b10, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m0_11 = buf0[{2'b11, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_00 = buf1[{2'b00, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_01 = buf1[{2'b01, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_10 = buf1[{2'b10, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_11 = buf1[{2'b11, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m0_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m0_11 : m0_10) : (e_a4_rep[SGRP] ? m0_01 : m0_00);
+				(* keep = "true" *) wire m1_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m1_11 : m1_10) : (e_a4_rep[SGRP] ? m1_01 : m1_00);
+				assign w32[gb] = e_slot_b[SGRP] ? m1_w : m0_w;
+			end else begin : g_w32_32
+				(* keep = "true" *) wire m0_lo = buf0[{1'b0, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m0_hi = buf0[{1'b1, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_lo = buf1[{1'b0, wsel, gb[4:0]}];
+				(* keep = "true" *) wire m1_hi = buf1[{1'b1, wsel, gb[4:0]}];
+				(* keep = "true" *) wire w_bit = e_slot_b[SGRP] ?
+					(e_a4_rep[SGRP] ? m1_hi : m1_lo) :
+					(e_a4_rep[SGRP] ? m0_hi : m0_lo);
+				assign w32[gb] = w_bit;
+			end
 		end
 	endgenerate
 
@@ -821,7 +835,7 @@ module atg_vf_index #(
 		rsp_err_r  <= rsp_error;
 		rsp_d_r    <= rsp_rdata;
 		rsp_all1_r <= rdata_h_all1;
-		for (bi = 0; bi < 16; bi = bi + 1) begin
+		for (bi = 0; bi < NHALVES; bi = bi + 1) begin
 			if (we_buf0_b[bi])
 				buf0[16*bi +: 16] <= rsp_d_r[16*bi +: 16];
 			if (we_buf1_b[bi])
@@ -904,6 +918,7 @@ module atg_vf_index #(
 			for (wi = 0; wi < 32; wi = wi + 1)
 				e_a_w_rep[wi] <= 2'd0;
 			e_a4_rep <= 8'd0;
+			e_a5_rep <= 8'd0;
 			e_a1_rep <= 4'd0;
 			e_v <= 32'd0;
 			e_n <= 32'd0;
@@ -996,12 +1011,13 @@ module atg_vf_index #(
 			end
 			if (ce_ea_rep_b[4]) begin
 				e_a4_rep  <= {8{next_ea_val[4]}};
-				e_a_widx0 <= next_ea_val[4:2];
-				e_a_widx1 <= next_ea_val[4:2];
+				e_a5_rep  <= {8{next_ea_val[5]}};
+				e_a_widx0 <= next_ea_val[LINE_SHIFT-1:2];
+				e_a_widx1 <= next_ea_val[LINE_SHIFT-1:2];
 			end
 			if (ce_ea_rep_b[5]) begin
 				e_a1_rep <= {4{next_ea_val[1]}};
-				e_line_cross <= u32_cm1_b[1] ? (&next_ea_val[4:2]) : (&next_ea_val[4:1]);
+				e_line_cross <= u32_cm1_b[1] ? (&next_ea_val[LINE_SHIFT-1:2]) : (&next_ea_val[LINE_SHIFT-1:1]);
 			end
 			if (ce_ev_b[0])    e_v[7:0]        <= next_ev_val[7:0];
 			if (ce_ev_b[1])    e_v[15:8]       <= next_ev_val[15:8];

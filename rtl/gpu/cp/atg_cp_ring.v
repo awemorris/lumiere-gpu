@@ -1562,7 +1562,7 @@ module atg_cp_ring #(
 	 */
 `ifdef SYNTH_KINTEX7
 	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_word_r [0:31];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [WS-1:0] pa_word_r [0:31];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_idx_r [0:7];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_widx_r [0:1];
 	wire [2:0] pa_widx_lo, pa_widx_hi;
@@ -1575,7 +1575,7 @@ module atg_cp_ring #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_word_r [0:31];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [WS-1:0] pa_word_r [0:31];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_idx_r [0:7];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_widx_r [0:1];
 	wire [2:0] pa_widx_lo, pa_widx_hi;
@@ -1735,8 +1735,8 @@ module atg_cp_ring #(
 	generate
 		for (g_ln = 0; g_ln < 8; g_ln = g_ln + 1) begin : gen_line_word
 			for (g_by = 0; g_by < 4; g_by = g_by + 1) begin : gen_line_byte
-				wire [2:0] w_sel;
-				for (g_wb2 = 0; g_wb2 < 3; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
+				wire [WS-1:0] w_sel;
+				for (g_wb2 = 0; g_wb2 < WS; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
 					assign w_sel[g_wb2] = pa_word_r[g_ln*4 + g_by][g_wb2];
 				end
 				for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_lw_bit
@@ -1759,12 +1759,47 @@ module atg_cp_ring #(
 						.I5(w_sel[1]),
 						.O(lw_hi)
 					);
-					(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7 (
-						.I0(lw_lo),
-						.I1(lw_hi),
-						.S(w_sel[2]),
-						.O(line_word[g_ln][g_by*8 + g_bt])
-					);
+					if (LINE_BYTES == 64) begin : g_lw64
+						wire lw_lo8, lw_hi8, lw_lo_hi, lw_hi_hi;
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7_lo (
+							.I0(lw_lo),
+							.I1(lw_hi),
+							.S(w_sel[2]),
+							.O(lw_lo8)
+						);
+						(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_lo2 (
+							.I0(buf_data[g_ln][8*32  + g_by*8 + g_bt]),
+							.I1(buf_data[g_ln][9*32  + g_by*8 + g_bt]),
+							.I2(buf_data[g_ln][10*32 + g_by*8 + g_bt]),
+							.I3(buf_data[g_ln][11*32 + g_by*8 + g_bt]),
+							.I4(w_sel[0]),
+							.I5(w_sel[1]),
+							.O(lw_lo_hi)
+						);
+						(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_hi2 (
+							.I0(buf_data[g_ln][12*32 + g_by*8 + g_bt]),
+							.I1(buf_data[g_ln][13*32 + g_by*8 + g_bt]),
+							.I2(buf_data[g_ln][14*32 + g_by*8 + g_bt]),
+							.I3(buf_data[g_ln][15*32 + g_by*8 + g_bt]),
+							.I4(w_sel[0]),
+							.I5(w_sel[1]),
+							.O(lw_hi_hi)
+						);
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7_hi (
+							.I0(lw_lo_hi),
+							.I1(lw_hi_hi),
+							.S(w_sel[2]),
+							.O(lw_hi8)
+						);
+						assign line_word[g_ln][g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
+					end else begin : g_lw32
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7 (
+							.I0(lw_lo),
+							.I1(lw_hi),
+							.S(w_sel[2]),
+							.O(line_word[g_ln][g_by*8 + g_bt])
+						);
+					end
 				end
 			end
 		end
@@ -1847,8 +1882,8 @@ module atg_cp_ring #(
 	generate
 		for (g_ln = 0; g_ln < 8; g_ln = g_ln + 1) begin : gen_line_word
 			for (g_by = 0; g_by < 4; g_by = g_by + 1) begin : gen_line_byte
-				wire [2:0] w_sel;
-				for (g_wb2 = 0; g_wb2 < 3; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
+				wire [WS-1:0] w_sel;
+				for (g_wb2 = 0; g_wb2 < WS; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
 					assign w_sel[g_wb2] = pa_word_r[g_ln*4 + g_by][g_wb2];
 				end
 				for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_lw_bit
@@ -1871,12 +1906,47 @@ module atg_cp_ring #(
 						.I5(w_sel[1]),
 						.O(lw_hi)
 					);
-					(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7 (
-						.I0(lw_lo),
-						.I1(lw_hi),
-						.S(w_sel[2]),
-						.O(line_word[g_ln][g_by*8 + g_bt])
-					);
+					if (LINE_BYTES == 64) begin : g_lw64
+						wire lw_lo8, lw_hi8, lw_lo_hi, lw_hi_hi;
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7_lo (
+							.I0(lw_lo),
+							.I1(lw_hi),
+							.S(w_sel[2]),
+							.O(lw_lo8)
+						);
+						(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_lo2 (
+							.I0(buf_data[g_ln][8*32  + g_by*8 + g_bt]),
+							.I1(buf_data[g_ln][9*32  + g_by*8 + g_bt]),
+							.I2(buf_data[g_ln][10*32 + g_by*8 + g_bt]),
+							.I3(buf_data[g_ln][11*32 + g_by*8 + g_bt]),
+							.I4(w_sel[0]),
+							.I5(w_sel[1]),
+							.O(lw_lo_hi)
+						);
+						(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_hi2 (
+							.I0(buf_data[g_ln][12*32 + g_by*8 + g_bt]),
+							.I1(buf_data[g_ln][13*32 + g_by*8 + g_bt]),
+							.I2(buf_data[g_ln][14*32 + g_by*8 + g_bt]),
+							.I3(buf_data[g_ln][15*32 + g_by*8 + g_bt]),
+							.I4(w_sel[0]),
+							.I5(w_sel[1]),
+							.O(lw_hi_hi)
+						);
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7_hi (
+							.I0(lw_lo_hi),
+							.I1(lw_hi_hi),
+							.S(w_sel[2]),
+							.O(lw_hi8)
+						);
+						assign line_word[g_ln][g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
+					end else begin : g_lw32
+						(* DONT_TOUCH = "TRUE" *) MUXF7 u_lw_f7 (
+							.I0(lw_lo),
+							.I1(lw_hi),
+							.S(w_sel[2]),
+							.O(line_word[g_ln][g_by*8 + g_bt])
+						);
+					end
 				end
 			end
 		end
@@ -3456,11 +3526,11 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pwi0 (.I0(pa_we_hdr), .I1(pa_we_adv), .O(pa_we_i[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pwi1 (.I0(pa_we_hdr), .I1(pa_we_adv), .O(pa_we_i[1]));
 
-	wire [5:0] pa_nxt_7_2_raw = st_idle_sel_b[2] ? pa_hdr[7:2] : pa_4[7:2];
-	wire [5:0] pa_nxt_7_2, pa_nxt_lo, pa_nxt_hi;
+	wire [6:0] pa_nxt_7_2_raw = st_idle_sel_b[2] ? pa_hdr[8:2] : pa_4[8:2];
+	wire [6:0] pa_nxt_7_2, pa_nxt_lo, pa_nxt_hi;
 	genvar g_pn;
 	generate
-		for (g_pn = 0; g_pn < 6; g_pn = g_pn + 1) begin : gen_pa_nxt
+		for (g_pn = 0; g_pn < 7; g_pn = g_pn + 1) begin : gen_pa_nxt
 			assign pa_nxt_7_2[g_pn] = pa_nxt_7_2_raw[g_pn];
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pnl (.I0(pa_nxt_7_2_raw[g_pn]), .O(pa_nxt_lo[g_pn]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pnh (.I0(pa_nxt_7_2_raw[g_pn]), .O(pa_nxt_hi[g_pn]));
@@ -3526,8 +3596,8 @@ module atg_cp_ring #(
 	endgenerate
 
 	wire hn_hdr_en = (st == R_HDR) && (hdr_wait == 2'b01);
-	wire hn_set_other = (pa_we_adv && (want_word == 3'b111) && next_hit_r) || dm_wr_lo;
-	wire hn_clr_other = (pa_we_adv && (want_word == 3'b111) && !next_hit_r) || bvc_db;
+	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
+	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00008F8F00008F80)) u_hn_lut (
 		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(hn_hdr_en),
@@ -3592,11 +3662,11 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pwi0 (.I0(pa_we_hdr), .I1(pa_we_adv), .O(pa_we_i[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pwi1 (.I0(pa_we_hdr), .I1(pa_we_adv), .O(pa_we_i[1]));
 
-	wire [5:0] pa_nxt_7_2_raw = st_idle_sel_b[2] ? pa_hdr[7:2] : pa_4[7:2];
-	wire [5:0] pa_nxt_7_2, pa_nxt_lo, pa_nxt_hi;
+	wire [6:0] pa_nxt_7_2_raw = st_idle_sel_b[2] ? pa_hdr[8:2] : pa_4[8:2];
+	wire [6:0] pa_nxt_7_2, pa_nxt_lo, pa_nxt_hi;
 	genvar g_pn;
 	generate
-		for (g_pn = 0; g_pn < 6; g_pn = g_pn + 1) begin : gen_pa_nxt
+		for (g_pn = 0; g_pn < 7; g_pn = g_pn + 1) begin : gen_pa_nxt
 			assign pa_nxt_7_2[g_pn] = pa_nxt_7_2_raw[g_pn];
 			assign pa_nxt_lo[g_pn] = pa_nxt_7_2_raw[g_pn];
 			assign pa_nxt_hi[g_pn] = pa_nxt_7_2_raw[g_pn];
@@ -3662,8 +3732,8 @@ module atg_cp_ring #(
 	endgenerate
 
 	wire hn_hdr_en = (st == R_HDR) && (hdr_wait == 2'b01);
-	wire hn_set_other = (pa_we_adv && (want_word == 3'b111) && next_hit_r) || dm_wr_lo;
-	wire hn_clr_other = (pa_we_adv && (want_word == 3'b111) && !next_hit_r) || bvc_db;
+	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
+	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00008F8F00008F80)) u_hn_lut (
 		.I0(cur_hit_lo), .I1(cur_hit_hi), .I2(hn_hdr_en),
@@ -5598,27 +5668,27 @@ module atg_cp_ring #(
 			end
 			if (pa_we_adv_b) begin
 				k_eq_n_r <= (k[15:8] == n_m1_r[15:8]) && (k[7:0] == n_m1_r[7:0]);
-				if (want_word == 3'b111)
+				if (&want_word)
 					nl_settle_r <= 3'b111;
 			end
 			if (pa_we_b0_lo) pa[7:0]  <= st_idle_sel_b[0] ? pa_hdr[7:0]  : pa_4[7:0];
 			if (pa_we_b0_hi) pa[15:8] <= st_idle_sel_b[0] ? pa_hdr[15:8] : pa_4[15:8];
 			if (pa_we_b[1]) pa[ADDR_W-1:16] <= st_idle_sel_b[1] ? pa_hdr[ADDR_W-1:16] : pa_4[ADDR_W-1:16];
-			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
-			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
-			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
+			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
 			if (pa_we_i[0]) begin
 				for (bi = 0; bi < 4; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_lo[5:3];
-				pa_widx_r[0] <= pa_nxt_lo[5:3];
+					pa_idx_r[bi] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
+				pa_widx_r[0] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 			end
 			if (pa_we_i[1]) begin
 				for (bi = 4; bi < 8; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_hi[5:3];
-				pa_widx_r[1] <= pa_nxt_hi[5:3];
+					pa_idx_r[bi] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
+				pa_widx_r[1] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 			end
 			if (pf_line_we_b[0] && pf_start) begin
 				pf_line[13:0] <= next_line_r[13:0];
@@ -5637,27 +5707,27 @@ module atg_cp_ring #(
 			end
 			if (pa_we_adv_b) begin
 				k_eq_n_r <= (k[15:8] == n_m1_r[15:8]) && (k[7:0] == n_m1_r[7:0]);
-				if (want_word == 3'b111)
+				if (&want_word)
 					nl_settle_r <= 3'b111;
 			end
 			if (pa_we_b0_lo) pa[7:0]  <= st_idle_sel_b[0] ? pa_hdr[7:0]  : pa_4[7:0];
 			if (pa_we_b0_hi) pa[15:8] <= st_idle_sel_b[0] ? pa_hdr[15:8] : pa_4[15:8];
 			if (pa_we_b[1]) pa[ADDR_W-1:16] <= st_idle_sel_b[1] ? pa_hdr[ADDR_W-1:16] : pa_4[ADDR_W-1:16];
-			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[2:0];
-			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
-			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
-			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[2:0];
+			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
 			if (pa_we_i[0]) begin
 				for (bi = 0; bi < 4; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_lo[5:3];
-				pa_widx_r[0] <= pa_nxt_lo[5:3];
+					pa_idx_r[bi] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
+				pa_widx_r[0] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 			end
 			if (pa_we_i[1]) begin
 				for (bi = 4; bi < 8; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_hi[5:3];
-				pa_widx_r[1] <= pa_nxt_hi[5:3];
+					pa_idx_r[bi] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
+				pa_widx_r[1] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 			end
 			if (pf_line_we_b[0] && pf_start) begin
 				pf_line[13:0] <= next_line_r[13:0];

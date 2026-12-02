@@ -169,8 +169,11 @@ module atg_dc_cursor #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_load_m;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] st_is_ready_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg req_valid_l0, req_valid_l1, req_valid_rq, used_lt4_rq;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] ff_push_s;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] ff_wp_s [0:3];
+	localparam integer NUM_FF_GRPS = (NUM_FF_SLICES + 3) / 4;
+	localparam integer FF_PUSH_W = (NUM_FF_GRPS > 6) ? NUM_FF_GRPS : 6;
+	localparam integer FF_WP_N   = (NUM_FF_GRPS > 4) ? NUM_FF_GRPS : 4;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [FF_PUSH_W-1:0] ff_push_s;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] ff_wp_s [0:FF_WP_N-1];
 	reg ff_push_d2, ff_err_q, ff_err_q2;
 	reg [LW-1:0] rsp_rdata_q, rsp_rdata_q2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ff_err_mem0a, ff_err_mem0b, ff_err_mem1a, ff_err_mem1b;
@@ -346,8 +349,12 @@ module atg_dc_cursor #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			ff_wp <= 2'd0;
-			ff_wp_s[0] <= 2'd0; ff_wp_s[1] <= 2'd0; ff_wp_s[2] <= 2'd0; ff_wp_s[3] <= 2'd0;
-			ff_push_s <= 6'd0;
+			begin : g_ff_rst_wp
+				integer wi;
+				for (wi = 0; wi < FF_WP_N; wi = wi + 1)
+					ff_wp_s[wi] <= 2'd0;
+			end
+			ff_push_s <= {FF_PUSH_W{1'b0}};
 			ff_push_d2 <= 1'b0;
 			ff_err_q <= 1'b0;
 			ff_err_q2 <= 1'b0;
@@ -382,7 +389,11 @@ module atg_dc_cursor #(
 
 			if (!st_is_load_f[0]) begin
 				ff_wp <= 2'd0;
-				ff_wp_s[0] <= 2'd0; ff_wp_s[1] <= 2'd0; ff_wp_s[2] <= 2'd0; ff_wp_s[3] <= 2'd0;
+				begin : g_ff_clr_wp
+					integer wi;
+					for (wi = 0; wi < FF_WP_N; wi = wi + 1)
+						ff_wp_s[wi] <= 2'd0;
+				end
 				ff_push_d2 <= 1'b0;
 				ff_count <= 3'd0;
 				ff_valid <= 1'b0;
@@ -390,8 +401,11 @@ module atg_dc_cursor #(
 				ff_push_d2 <= ff_push_s[4];
 				if (ff_push) begin
 					ff_wp <= ff_wp_next;
-					ff_wp_s[0] <= ff_wp; ff_wp_s[1] <= ff_wp;
-					ff_wp_s[2] <= ff_wp; ff_wp_s[3] <= ff_wp;
+					begin : g_ff_set_wp
+						integer wi;
+						for (wi = 0; wi < FF_WP_N; wi = wi + 1)
+							ff_wp_s[wi] <= ff_wp;
+					end
 				end
 
 				case ({ff_push_d2, ff_pop_v[9]})
@@ -408,12 +422,12 @@ module atg_dc_cursor #(
 			end
 
 			if (!st_is_load_f[1]) begin
-				ff_push_s <= 6'd0;
+				ff_push_s <= {FF_PUSH_W{1'b0}};
 				used_r <= 3'd0;
 				used_lt4_r <= 1'b1;
 				used_lt4_rq <= 1'b1;
 			end else begin
-				ff_push_s  <= {6{ff_push}};
+				ff_push_s  <= {FF_PUSH_W{ff_push}};
 				case ({take, ff_pop_v[9]})
 				2'b10: begin
 					used_r <= used_r_inc;
