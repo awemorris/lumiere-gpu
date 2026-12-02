@@ -1682,11 +1682,13 @@ module atg_mc #(
 
 	wire [LINE_BITS-1:0] w_buf_shifted = ax_w_buf >> DATA_W;
 	wire [LINE_BYTES-1:0] w_be_shifted = ax_w_be >> (DATA_W / 8);
-	wire [17:0] w_en_b, w_sel_b;
+	localparam N_W16 = LINE_BITS / 16;
+	localparam N_B16 = LINE_BYTES / 16;
+	wire [N_W16+N_B16-1:0] w_en_b, w_sel_b;
 	genvar g_ws, g_wb;
 	generate
-		for (g_ws = 0; g_ws < 16; g_ws = g_ws + 1) begin : g_wbuf_s
-			localparam GRP = (g_ws >= 12) ? 2 : ((g_ws >= 6) ? 1 : 0);
+		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_wbuf_s
+			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 * 3 / 8)) ? 1 : 0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[GRP]), .I1(wr_g[GRP]), .I2(wb_g[GRP]), .I3(mw_g[GRP]),
 				.O(w_en_b[g_ws])
@@ -1708,25 +1710,25 @@ module atg_mc #(
 					ax_w_buf[g_ws*16 +: 16] <= wbuf_nxt;
 			end
 		end
-		for (g_ws = 0; g_ws < 2; g_ws = g_ws + 1) begin : g_wbe_s
+		for (g_ws = 0; g_ws < N_B16; g_ws = g_ws + 1) begin : g_wbe_s
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[2]), .I1(wr_g[2]), .I2(wb_g[2]), .I3(mw_g[2]),
-				.O(w_en_b[16 + g_ws])
+				.O(w_en_b[N_W16 + g_ws])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ws (
-				.I0(wv_g[2]), .I1(wr_g[2]), .O(w_sel_b[16 + g_ws])
+				.I0(wv_g[2]), .I1(wr_g[2]), .O(w_sel_b[N_W16 + g_ws])
 			);
 			wire [15:0] wbe_nxt;
 			for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbe_b
 				(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hCA)) u_mx (
 					.I0(w_be_shifted[g_ws*16 + g_wb]),
 					.I1(axi_req_be[g_ws*16 + g_wb]),
-					.I2(w_sel_b[16 + g_ws]),
+					.I2(w_sel_b[N_W16 + g_ws]),
 					.O(wbe_nxt[g_wb])
 				);
 			end
 			always @(posedge clk) begin
-				if (w_en_b[16 + g_ws])
+				if (w_en_b[N_W16 + g_ws])
 					ax_w_be[g_ws*16 +: 16] <= wbe_nxt;
 			end
 		end
@@ -1760,12 +1762,12 @@ module atg_mc #(
 	wire [1:0] r_done_g;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdg0 (.I0(m_rvalid), .I1(m_rlast), .O(r_done_g[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdg1 (.I0(m_rvalid), .I1(m_rlast), .O(r_done_g[1]));
-	wire [15:0] r_done_b;
+	wire [N_W16-1:0] r_done_b;
 	wire [LINE_BITS-1:0] r_line_sel = ax_r_lines[ax_r_id*LINE_BITS +: LINE_BITS];
 	generate
-		for (g_ws = 0; g_ws < 16; g_ws = g_ws + 1) begin : g_rsp_d_s
+		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_rsp_d_s
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rd (
-				.I0(r_done_g[g_ws >= 8 ? 1 : 0]), .O(r_done_b[g_ws])
+				.I0(r_done_g[g_ws >= (N_W16 / 2) ? 1 : 0]), .O(r_done_b[g_ws])
 			);
 			always @(posedge clk) begin
 				if (r_done_b[g_ws])
@@ -2241,11 +2243,13 @@ module atg_mc #(
 
 	wire [LINE_BITS-1:0] w_buf_shifted = ax_w_buf >> DATA_W;
 	wire [LINE_BYTES-1:0] w_be_shifted = ax_w_be >> (DATA_W / 8);
-	wire [17:0] w_en_b, w_sel_b;
+	localparam N_W16 = LINE_BITS / 16;
+	localparam N_B16 = LINE_BYTES / 16;
+	wire [N_W16+N_B16-1:0] w_en_b, w_sel_b;
 	genvar g_ws, g_wb;
 	generate
-		for (g_ws = 0; g_ws < 16; g_ws = g_ws + 1) begin : g_wbuf_s
-			localparam GRP = (g_ws >= 12) ? 2 : ((g_ws >= 6) ? 1 : 0);
+		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_wbuf_s
+			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 * 3 / 8)) ? 1 : 0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[GRP]), .I1(wr_g[GRP]), .I2(wb_g[GRP]), .I3(mw_g[GRP]),
 				.O(w_en_b[g_ws])
@@ -2267,25 +2271,25 @@ module atg_mc #(
 					ax_w_buf[g_ws*16 +: 16] <= wbuf_nxt;
 			end
 		end
-		for (g_ws = 0; g_ws < 2; g_ws = g_ws + 1) begin : g_wbe_s
+		for (g_ws = 0; g_ws < N_B16; g_ws = g_ws + 1) begin : g_wbe_s
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[2]), .I1(wr_g[2]), .I2(wb_g[2]), .I3(mw_g[2]),
-				.O(w_en_b[16 + g_ws])
+				.O(w_en_b[N_W16 + g_ws])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ws (
-				.I0(wv_g[2]), .I1(wr_g[2]), .O(w_sel_b[16 + g_ws])
+				.I0(wv_g[2]), .I1(wr_g[2]), .O(w_sel_b[N_W16 + g_ws])
 			);
 			wire [15:0] wbe_nxt;
 			for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbe_b
 				(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hCA)) u_mx (
 					.I0(w_be_shifted[g_ws*16 + g_wb]),
 					.I1(axi_req_be[g_ws*16 + g_wb]),
-					.I2(w_sel_b[16 + g_ws]),
+					.I2(w_sel_b[N_W16 + g_ws]),
 					.O(wbe_nxt[g_wb])
 				);
 			end
 			always @(posedge clk) begin
-				if (w_en_b[16 + g_ws])
+				if (w_en_b[N_W16 + g_ws])
 					ax_w_be[g_ws*16 +: 16] <= wbe_nxt;
 			end
 		end
@@ -2319,11 +2323,11 @@ module atg_mc #(
 	wire [1:0] r_done_g;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdg0 (.I0(m_rvalid), .I1(m_rlast), .O(r_done_g[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdg1 (.I0(m_rvalid), .I1(m_rlast), .O(r_done_g[1]));
-	wire [15:0] r_done_b;
+	wire [N_W16-1:0] r_done_b;
 	wire [LINE_BITS-1:0] r_line_sel = ax_r_lines[ax_r_id*LINE_BITS +: LINE_BITS];
 	generate
-		for (g_ws = 0; g_ws < 16; g_ws = g_ws + 1) begin : g_rsp_d_s
-			assign r_done_b[g_ws] = r_done_g[g_ws >= 8 ? 1 : 0];
+		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_rsp_d_s
+			assign r_done_b[g_ws] = r_done_g[g_ws >= (N_W16 / 2) ? 1 : 0];
 			always @(posedge clk) begin
 				if (r_done_b[g_ws])
 					ax_rsp_rdata_r[g_ws*16 +: 16] <= r_line_sel[g_ws*16 +: 16];

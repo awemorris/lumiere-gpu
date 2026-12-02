@@ -425,6 +425,7 @@ module atg_tu #(
 	wire [5:0] bcol_widx_p1;
 	wire bcol_co_unused;
 	am_add #(.W(6)) u_bcol_widx_add (.a(bcol_widx), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1), .co(bcol_co_unused));
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin : g_bcol_rst
 			integer bi;
@@ -438,6 +439,10 @@ module atg_tu #(
 			bcol_widx <= bcol_widx_p1;
 		end
 	end
+
+	wire [255:0] dt_rsp_raw_w  = rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
+	wire [67:0]  dt_fmt_inf_w  = atg_fmt_info(dt_rsp_raw_w[119:112]);
+	wire [22:0]  dt_fmt_feat_w = atg_fmt_feat_caps(dt_rsp_raw_w[119:112], ENABLE_ETC2 != 0, ENABLE_BC != 0, 1'b1);
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -538,13 +543,13 @@ module atg_tu #(
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin : g_dt_tex_rsp
 				reg [255:0] raw_v;
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v;
-				reg [67:0] fmt_inf_v;
-				reg [22:0] fmt_feat_v;
-				raw_v = rsp_rdata[(LINE_BYTES > 32 ? (dt_tex_byte_addr[5] ? 256 : 0) : 0) +: 256];
+				if (rsp_error) begin
+					dt_fault <= 1'b1;
+					dt_st <= DT_IDLE;
+				end else begin
+				raw_v = dt_rsp_raw_w;
 				is_blk_v = (raw_v[119:112] >= 8'h80) && (raw_v[119:112] <= 8'h99);
-				fmt_inf_v = atg_fmt_info(raw_v[119:112]);
-				fmt_feat_v = atg_fmt_feat_caps(raw_v[119:112], ENABLE_ETC2 != 0, ENABLE_BC != 0, 1'b1);
-				bad_fmt = !fmt_inf_v[0] || (raw_v[208] && !fmt_feat_v[0]);
+				bad_fmt = !dt_fmt_inf_w[0] || (raw_v[208] && !dt_fmt_feat_w[0]);
 				bad_sc = (raw_v[199:192] != 8'd1) && (raw_v[199:192] != 8'd2) && (raw_v[199:192] != 8'd4);
 				bad_ext = (raw_v[79:64] == 16'd0) || (raw_v[79:64] > 16'd16384) ||
 				          (raw_v[95:80] == 16'd0) || (raw_v[95:80] > 16'd16384) ||
@@ -587,6 +592,7 @@ module atg_tu #(
 					dt_mip_acc   <= 32'd0;
 					dt_st        <= DT_MIP_SUM;
 				end
+				end
 			end
 			DT_MIP_SUM: begin
 				if ((dt_mip_idx == 4'd0) && (dt_tex_raw[159:128] != 32'd0) &&
@@ -624,13 +630,18 @@ module atg_tu #(
 			DT_SAMP_REQ: if (req_ready)
 				dt_st <= DT_SAMP_RSP;
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
-				dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
-				dt_samp_valid <= 1'b1;
-				dt_samp_vs    <= dt_vs;
-				dt_samp_cs    <= dt_cs;
-				dt_samp_idx   <= dt_samp;
-				dt_wr_cnt     <= 3'd0;
-				dt_st         <= DT_SAMP_WR;
+				if (rsp_error) begin
+					dt_fault <= 1'b1;
+					dt_st <= DT_IDLE;
+				end else begin
+					dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
+					dt_samp_valid <= 1'b1;
+					dt_samp_vs    <= dt_vs;
+					dt_samp_cs    <= dt_cs;
+					dt_samp_idx   <= dt_samp;
+					dt_wr_cnt     <= 3'd0;
+					dt_st         <= DT_SAMP_WR;
+				end
 			end
 			DT_SAMP_WR: begin
 				if (dt_wr_cnt == 3'd1)

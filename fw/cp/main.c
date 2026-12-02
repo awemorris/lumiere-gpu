@@ -61,6 +61,9 @@ main(void)
 	/* Packets, halts and the heartbeat, for ever. */
 	polls = 0;
 	for (;;) {
+		/* Poll for hardware session faults and record to fault log. */
+		ghci_fault_poll();
+
 		/* A waiting packet: the read takes it. */
 		info = hw_read(HW_PKT_INFO);
 		if ((info & HW_PKT_INFO_WAITING) != 0) {
@@ -78,9 +81,6 @@ main(void)
 			hw_write(HW_FW_STATUS, FW_STATE_PARKED << 8 | HW_FW_PARK);
 			main_state(FW_STATE_IDLE);
 		}
-
-		/* Poll for hardware session faults and record to fault log. */
-		ghci_fault_poll();
 
 		/* The heartbeat. */
 		polls++;

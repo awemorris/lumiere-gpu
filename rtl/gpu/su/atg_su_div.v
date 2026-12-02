@@ -904,9 +904,6 @@ module atg_su_div #(
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			rm <= {NPHYS{1'b0}};
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 			en_post_div0 <= 16'd0;
 			en_post_div1 <= 16'd0;
 			en_post_div2 <= 16'd0;
@@ -925,6 +922,9 @@ module atg_su_div #(
 			en_post_div15 <= 16'd0;
 			en_post_div16 <= 16'd0;
 			rop0_a <= 1'b0; rop0_b <= 1'b0; rop0_c <= 1'b0; rop0_d <= 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
 			rop1_rep_a  <= 8'd0;
 			rop1_rep_b  <= 8'd0;
 			rm_a0 <= {NPHYS{1'b0}};
@@ -939,9 +939,6 @@ module atg_su_div #(
 			rlast <= 1'b0;
 			rsbe <= {(SBE_W+1){1'b0}};
 		end else begin
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 			en_post_div0 <= 16'hFFFF;
 			en_post_div1 <= 16'hFFFF;
 			en_post_div2 <= 16'hFFFF;
@@ -959,7 +956,6 @@ module atg_su_div #(
 			en_post_div14 <= 16'hFFFF;
 			en_post_div15 <= 16'hFFFF;
 			en_post_div16 <= 16'hFFFF;
-`endif
 			if (idle_mine_rm)
 				rm <= x_mask[NPHYS-1:0];
 `ifdef SYNTH_KINTEX7
@@ -972,14 +968,10 @@ module atg_su_div #(
 `endif
 			if (idle_mine_ctl1) begin
 				rop <= x_uop[ATG_UOP_OP +: 2];
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 				rop0_a <= x_uop[ATG_UOP_OP];
 				rop0_b <= x_uop[ATG_UOP_OP];
 				rop0_c <= x_uop[ATG_UOP_OP];
 				rop0_d <= x_uop[ATG_UOP_OP];
-`endif
 				rrd <= x_uop[ATG_UOP_RD +: 7];
 			end
 `ifdef SYNTH_KINTEX7
@@ -1364,10 +1356,10 @@ module atg_su_div #(
 			default: if (l_ready) begin
 				st <= IDLE;
 `ifdef SYNTH_KINTEX7
-				st_idle_rep <= 4'hF;
+				st_idle_rep <= 8'hFF;
 				st_div_rep  <= 4'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-				st_idle_rep <= 4'hF;
+				st_idle_rep <= 8'hFF;
 				st_div_rep  <= 4'd0;
 `else
 				st_div_rep[3:0]  <= 4'd0;

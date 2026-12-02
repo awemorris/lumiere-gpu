@@ -255,16 +255,16 @@ module atg_mc_prot #(
 	function cmp_lt_chunked;
 		input [ADDR_W:0] lhs;
 		input [ADDR_W:0] rhs;
-		reg [7:0] lt_c, eq_c;
-		reg [3:0] lt_2, eq_2;
-		reg [1:0] lt_4, eq_4;
-		reg       lt_lo, eq_lo, lt_msb;
+		reg [15:0] lt_c, eq_c;
+		reg [7:0] lt_2, eq_2;
+		reg [3:0] lt_4, eq_4;
+		reg [1:0] lt_8, eq_8;
 		integer ci, bi, ri;
 		reg [3:0] lc, rc;
 		begin
-			lt_c = 8'd0;
-			eq_c = 8'hFF;
-			for (ci = 0; ci < 8; ci = ci + 1) begin
+			lt_c = 16'd0;
+			eq_c = 16'hFFFF;
+			for (ci = 0; ci < 16; ci = ci + 1) begin
 				bi = ci * 4;
 				lc = 4'd0;
 				rc = 4'd0;
@@ -277,23 +277,20 @@ module atg_mc_prot #(
 				lt_c[ci] = (lc < rc);
 				eq_c[ci] = (lc == rc);
 			end
-			for (ci = 0; ci < 4; ci = ci + 1) begin
+			for (ci = 0; ci < 8; ci = ci + 1) begin
 				lt_2[ci] = lt_c[2*ci+1] || (eq_c[2*ci+1] && lt_c[2*ci]);
 				eq_2[ci] = eq_c[2*ci+1] && eq_c[2*ci];
 			end
-			for (ci = 0; ci < 2; ci = ci + 1) begin
+			for (ci = 0; ci < 4; ci = ci + 1) begin
 				lt_4[ci] = lt_2[2*ci+1] || (eq_2[2*ci+1] && lt_2[2*ci]);
 				eq_4[ci] = eq_2[2*ci+1] && eq_2[2*ci];
 			end
-			lt_lo = lt_4[1] || (eq_4[1] && lt_4[0]);
-			eq_lo = eq_4[1] && eq_4[0];
-			if (ADDR_W >= 32) begin
-				lt_msb = (!lhs[32] && rhs[32]);
-				cmp_lt_chunked = lt_msb || ((lhs[32] == rhs[32]) && lt_lo);
-			end else begin
-				cmp_lt_chunked = lt_lo;
+			for (ci = 0; ci < 2; ci = ci + 1) begin
+				lt_8[ci] = lt_4[2*ci+1] || (eq_4[2*ci+1] && lt_4[2*ci]);
+				eq_8[ci] = eq_4[2*ci+1] && eq_4[2*ci];
 			end
-			if (eq_lo && 1'b0) cmp_lt_chunked = 1'b0;
+			cmp_lt_chunked = lt_8[1] || (eq_8[1] && lt_8[0]);
+			if (eq_8[0] && 1'b0) cmp_lt_chunked = 1'b0;
 		end
 	endfunction
 

@@ -471,7 +471,7 @@ function [22:0] atg_fmt_feat;
 			1'b0,				/* [18] BUFFER_UNIFORM_TEXEL */
 			fi_l[2],			/* [17] LINEAR_STORAGE_IMAGE */
 			fi_l[6],			/* [16] LINEAR_BLIT_DST */
-			fi_l[8],			/* [15] LINEAR_BLIT_SRC */
+			fi_l[8] && (fi_l[10:9] == 2'b00) && !fi_l[4],	/* [15] LINEAR_BLIT_SRC */
 			fi_l[1],			/* [14] LINEAR_STORAGE_ATOMIC */
 			fi_l[4],			/* [13] LINEAR_DEPTH_STENCIL */
 			fi_l[5],			/* [12] LINEAR_BLEND */
@@ -480,7 +480,7 @@ function [22:0] atg_fmt_feat;
 			fi_l[8],			/* [9]  LINEAR_SAMPLED */
 			1'b0,				/* [8]  OPTIMAL_STORAGE_IMAGE */
 			fi_l[6],			/* [7]  OPTIMAL_BLIT_DST */
-			fi_l[8],			/* [6]  OPTIMAL_BLIT_SRC */
+			fi_l[8] && (fi_l[10:9] == 2'b00) && !fi_l[4],	/* [6]  OPTIMAL_BLIT_SRC */
 			1'b0,				/* [5]  OPTIMAL_STORAGE_ATOMIC */
 			fi_l[4],			/* [4]  OPTIMAL_DEPTH_STENCIL */
 			fi_l[5],			/* [3]  OPTIMAL_BLEND */

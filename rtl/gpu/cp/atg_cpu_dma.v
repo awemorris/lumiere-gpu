@@ -338,18 +338,18 @@ module atg_cpu_dma #(
 		end
 	endfunction
 
-	/* Pure-Boolean 40-bit alternating NAND/NOR +1 incrementer (supports LW <= 40, zero + operators). */
-	function [39:0] fn_inc40;
-		input [39:0] x;
-		reg [39:0] s1_n, s2, s3_n, s4, s5_n, s6;
+	/* Pure-Boolean 48-bit alternating NAND/NOR +1 incrementer (supports LW <= 48, zero + operators). */
+	function [47:0] fn_inc48;
+		input [47:0] x;
+		reg [47:0] s1_n, s2, s3_n, s4, s5_n, s6;
 		begin
-			s1_n = ~(x    & {x[38:0],     1'b1});
-			s2   = ~(s1_n | {s1_n[37:0],  2'b00});
-			s3_n = ~(s2   & {s2[35:0],    4'hF});
-			s4   = ~(s3_n | {s3_n[31:0],  8'h00});
-			s5_n = ~(s4   & {s4[23:0],   16'hFFFF});
-			s6   = ~(s5_n | {s5_n[7:0],  32'h0000_0000});
-			fn_inc40 = x ^ {s6[38:0], 1'b1};
+			s1_n = ~(x    & {x[46:0],     1'b1});
+			s2   = ~(s1_n | {s1_n[45:0],  2'b00});
+			s3_n = ~(s2   & {s2[43:0],    4'hF});
+			s4   = ~(s3_n | {s3_n[39:0],  8'h00});
+			s5_n = ~(s4   & {s4[31:0],   16'hFFFF});
+			s6   = ~(s5_n | {s5_n[15:0], 32'h0000_0000});
+			fn_inc48 = x ^ {s6[46:0], 1'b1};
 		end
 	endfunction
 
@@ -414,12 +414,12 @@ module atg_cpu_dma #(
 	am_sub #(.W(WS + 1)) u_wnm1 (.a(words_now), .b({{WS{1'b0}}, 1'b1}), .bi(1'b0), .d(words_now_m1), .bo(unused_wnm1_bo));
 
 	/* j_line + 1 (<= 6 cmos3, supports LW > 32). */
-	reg [39:0] jl_ext;
+	reg [47:0] jl_ext;
 	always @(*) begin
-		jl_ext = 40'd0;
+		jl_ext = 48'd0;
 		jl_ext[LW-1:0] = j_line;
 	end
-	wire [39:0] jl_res = fn_inc40(jl_ext);
+	wire [47:0] jl_res = fn_inc48(jl_ext);
 	assign ar_co[3] = 1'b0;
 	assign j_line_n = jl_res[LW-1:0];
 

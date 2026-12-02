@@ -1752,10 +1752,10 @@ module atg_cp #(
 	wire [SLB-1:0] amb_req_wdata;
 	genvar gi_aw;
 	generate
-		for (gi_aw = 0; gi_aw < 32; gi_aw = gi_aw + 1) begin : g_amb_wdata
-			assign amb_req_wdata[gi_aw*8 +: 8] = amb_k1_b[gi_aw] ?
-				(amb_k0_b[gi_aw] ? s_i_req_wdata[3*SLB + gi_aw*8 +: 8] : s_i_req_wdata[2*SLB + gi_aw*8 +: 8]) :
-				(amb_k0_b[gi_aw] ? s_i_req_wdata[1*SLB + gi_aw*8 +: 8] : s_i_req_wdata[0*SLB + gi_aw*8 +: 8]);
+		for (gi_aw = 0; gi_aw < LINE_BYTES; gi_aw = gi_aw + 1) begin : g_amb_wdata
+			assign amb_req_wdata[gi_aw*8 +: 8] = amb_k1_b[gi_aw & 31] ?
+				(amb_k0_b[gi_aw & 31] ? s_i_req_wdata[3*SLB + gi_aw*8 +: 8] : s_i_req_wdata[2*SLB + gi_aw*8 +: 8]) :
+				(amb_k0_b[gi_aw & 31] ? s_i_req_wdata[1*SLB + gi_aw*8 +: 8] : s_i_req_wdata[0*SLB + gi_aw*8 +: 8]);
 		end
 	endgenerate
 	wire [5:0] amb_tag_low = amb_k1_b[36] ?
@@ -1875,10 +1875,10 @@ module atg_cp #(
 	wire [SLB-1:0] amb_req_wdata;
 	genvar gi_aw;
 	generate
-		for (gi_aw = 0; gi_aw < 32; gi_aw = gi_aw + 1) begin : g_amb_wdata
-			assign amb_req_wdata[gi_aw*8 +: 8] = amb_k1_b[gi_aw] ?
-				(amb_k0_b[gi_aw] ? s_i_req_wdata[3*SLB + gi_aw*8 +: 8] : s_i_req_wdata[2*SLB + gi_aw*8 +: 8]) :
-				(amb_k0_b[gi_aw] ? s_i_req_wdata[1*SLB + gi_aw*8 +: 8] : s_i_req_wdata[0*SLB + gi_aw*8 +: 8]);
+		for (gi_aw = 0; gi_aw < LINE_BYTES; gi_aw = gi_aw + 1) begin : g_amb_wdata
+			assign amb_req_wdata[gi_aw*8 +: 8] = amb_k1_b[gi_aw & 31] ?
+				(amb_k0_b[gi_aw & 31] ? s_i_req_wdata[3*SLB + gi_aw*8 +: 8] : s_i_req_wdata[2*SLB + gi_aw*8 +: 8]) :
+				(amb_k0_b[gi_aw & 31] ? s_i_req_wdata[1*SLB + gi_aw*8 +: 8] : s_i_req_wdata[0*SLB + gi_aw*8 +: 8]);
 		end
 	endgenerate
 	wire [5:0] amb_tag_low = amb_k1_b[36] ?

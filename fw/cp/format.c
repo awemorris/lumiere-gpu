@@ -586,6 +586,29 @@ fmt_srgb8_to_q16(
 	return lo + (((hi - lo) * rem) >> 4);
 }
 
+static uint32_t
+fmt_small_float_to_f32(uint32_t v, uint32_t mant_bits)
+{
+	uint32_t exp = (v >> mant_bits) & 0x1Fu;
+	uint32_t mant = v & ((1u << mant_bits) - 1u);
+	uint32_t shift = 23u - mant_bits;
+
+	if (exp == 0u) {
+		uint32_t e = 127u - 15u + 1u;
+		if (mant == 0u)
+			return 0u;
+		mant <<= shift;
+		while ((mant & (1u << 23)) == 0u) {
+			mant <<= 1;
+			e--;
+		}
+		return (e << 23) | (mant & 0x7FFFFFu);
+	}
+	if (exp == 0x1Fu)
+		return 0x7F800000u | (mant << shift);
+	return ((exp + (127u - 15u)) << 23) | (mant << shift);
+}
+
 int
 fw_format_unpack_color(
 	uint32_t format,
@@ -603,6 +626,24 @@ fw_format_unpack_color(
 	color[1] = 0u;
 	color[2] = 0u;
 	color[3] = (info->type == FW_FMT_UINT || info->type == FW_FMT_SINT) ? 1u : 0x3F800000u;
+
+	if (info->type == FW_FMT_E5) {
+		uint32_t exp_sh = (raw[0] >> 27) & 0x1Fu;
+		for (c = 0u; c < 3u; c++) {
+			uint32_t m = (raw[0] >> (9u * c)) & 0x1FFu;
+			int32_t e = (int32_t)exp_sh + 112;
+			if (m == 0u) {
+				color[c] = 0u;
+				continue;
+			}
+			while ((m & (1u << 9)) == 0u) {
+				m <<= 1;
+				e--;
+			}
+			color[c] = ((uint32_t)e << 23) | ((m & 0x1FFu) << 14);
+		}
+		return 0;
+	}
 
 	for (c = 0u; c < info->components; c++) {
 		uint32_t w = info->comp[c].width;
@@ -630,6 +671,9 @@ fw_format_unpack_color(
 			break;
 		case FW_FMT_SFLOAT:
 			color[c] = (w == 16u) ? fmt_f16_to_f32(v) : v;
+			break;
+		case FW_FMT_UFLOAT:
+			color[c] = fmt_small_float_to_f32(v, w - 5u);
 			break;
 		case FW_FMT_SINT: {
 			uint32_t sign_bit = 1u << (w - 1u);

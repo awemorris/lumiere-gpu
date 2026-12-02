@@ -634,6 +634,17 @@ fw_cmd_bind_pipeline_pso(
 		return;
 	}
 
+	if (has_cs) {
+		uint32_t lx = pso.compute_local_size & 0x3FFu;
+		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
+		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
+		if (lx == 0u || ly == 0u || lz == 0u ||
+		    lx > 256u || ly > 256u || lz > 64u || (lx * ly * lz) > 256u) {
+			command->status = FW_VK_ERROR_UNKNOWN;
+			return;
+		}
+	}
+
 	fw_emit_begin_hw(NULL, command->tag);
 	if (has_gfx) {
 		bound_ms_flags = ((pso.compute_lds_and_flags & (1u << 16)) ? (1u << 4) : 0u) |
@@ -760,12 +771,6 @@ fw_cmd_bind_pipeline_pso(
 		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
 		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
 		uint32_t lds = pso.compute_lds_and_flags & 0xFFFFu;
-		if (lx == 0u || ly == 0u || lz == 0u ||
-		    lx > 256u || ly > 256u || lz > 64u || (lx * ly * lz) > 256u) {
-			(void)fw_emit_end();
-			command->status = FW_VK_ERROR_UNKNOWN;
-			return;
-		}
 		fw_emit_set(GHCI_S_WG_SIZE, (lx & 0xFFu) | ((ly & 0xFFu) << 8) | ((lz & 0xFFu) << 16));
 		bound_cs_lds_bytes = lds;
 	} else if (pso.ms_code_va != 0u) {
@@ -1059,7 +1064,7 @@ fw_cmd_barrier_packet(
 	if (flags & GHCI_BARRIER_FLAG_INVAL_ICACHE) inv_mask |= 0x08u;
 	if (flags & GHCI_BARRIER_FLAG_INVAL_TEX) inv_mask |= 0x02u;
 	if (flags & (GHCI_BARRIER_FLAG_FLUSH_L1_DATA | GHCI_BARRIER_FLAG_INVAL_L1_DATA)) inv_mask |= 0x01u;
-	if (flags & GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR) inv_mask |= 0x04u;
+	if (flags & GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR) inv_mask |= 0x10u;
 
 	fw_emit_begin_hw(NULL, command->tag);
 	if ((flags & GHCI_BARRIER_FLAG_WAIT_IDLE) || (src_stage_mask != 0u))
@@ -2340,6 +2345,10 @@ fw_cmd_begin_render_pass_packet(
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
+		if (rp.samples > 1u && (((hw_read(HW_DEVICE_CAPS) >> 31) & 1u) == 0u)) {
+			command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+			return;
+		}
 	}
 	for (i = 0u; i < 8u; i++) {
 		struct ghci_fmt_desc cfd;
@@ -2380,6 +2389,19 @@ fw_cmd_begin_render_pass_packet(
 			rect[2] = rp.width - rect[0];
 		if (rect[3] > rp.height - rect[1])
 			rect[3] = rp.height - rect[1];
+	}
+
+	if (!has_clear_tbl && rp.colors[0].image_va != 0ull && rect[2] != 0u && rect[3] != 0u &&
+	    (((rp.colors[0].ops & 3u) == 1u) || (flags & 1u) != 0u)) {
+		uint32_t fmt0 = rp.colors[0].format;
+		if (!(fmt0 >= 0x52u && fmt0 <= 0x54u)) {
+			struct ghci_fmt_desc fd0;
+			memset(&fd0, 0, sizeof(fd0));
+			if (ghci_fmt_info(fmt0, &fd0) && fd0.max_bpc > 11u) {
+				command->status = FW_VK_ERROR_UNKNOWN;
+				return;
+			}
+		}
 	}
 
 	bound_rp_width = rp.width;
@@ -2697,7 +2719,7 @@ ghci_sw_resolve(
 							v0 = vi;
 					}
 					memcpy(out, &v0, 2u);
-				} else if (fmt == GHCI_FMT_D24_UNORM_S8_UINT) {
+				} else if (fmt == GHCI_FMT_D24_UNORM_S8_UINT || fmt == GHCI_FMT_X8D24_UNORM_P32) {
 					uint32_t v0;
 					memcpy(&v0, sbuf, 4u);
 					for (i = 1u; i < n_samples; i++) {
@@ -3155,6 +3177,8 @@ ghci_sw_blit(
 static void
 ghci_fmt_blit_caps(
 	uint32_t fmt,
+	uint32_t src_tiled,
+	uint32_t dst_tiled,
 	uint32_t *blit_src,
 	uint32_t *blit_dst)
 {
@@ -3167,20 +3191,18 @@ ghci_fmt_blit_caps(
 		uint32_t w;
 		hw_write(0x34u, 32u + fmt);
 		w = hw_read(0x35u);
-		*blit_src = ((w & ((1u << 6) | (1u << 15))) != 0u) ? 1u : 0u;
-		*blit_dst = ((w & ((1u << 7) | (1u << 16))) != 0u) ? 1u : 0u;
+		*blit_src = ((w & (src_tiled ? (1u << 6) : (1u << 15))) != 0u) ? 1u : 0u;
+		*blit_dst = ((w & (dst_tiled ? (1u << 7) : (1u << 16))) != 0u) ? 1u : 0u;
 		return;
 	}
-	if (fmt >= 0x80u && fmt <= 0x99u) {
-		*blit_src = 1u;
+	if (fmt >= 0x80u && fmt <= 0x99u)
 		return;
-	}
 	switch (fmt) {
 	case 0x01u: case 0x06u: case 0x07u:
 	case 0x11u: case 0x19u: case 0x21u:
-	case 0x70u: case 0x71u: case 0x72u: case 0x74u:
 		*blit_src = 1u;
 		break;
+	case 0x70u: case 0x71u: case 0x72u: case 0x74u:
 	case 0x30u: case 0x31u: case 0x38u: case 0x39u:
 	case 0x40u: case 0x41u:
 	case 0x62u: case 0x63u: case 0x64u:
@@ -3240,8 +3262,8 @@ fw_cmd_blit_packet(
 	}
 	{
 		uint32_t blit_src_ok = 0u, blit_dst_ok = 0u, dummy_ok = 0u;
-		ghci_fmt_blit_caps(fmt_flt & 0xFFu, &blit_src_ok, &dummy_ok);
-		ghci_fmt_blit_caps(dst_fmt, &dummy_ok, &blit_dst_ok);
+		ghci_fmt_blit_caps(fmt_flt & 0xFFu, src_tiled, dst_tiled, &blit_src_ok, &dummy_ok);
+		ghci_fmt_blit_caps(dst_fmt, src_tiled, dst_tiled, &dummy_ok, &blit_dst_ok);
 		if (!sf_ok || !df_ok || dst_fmt == 0u || !blit_src_ok || !blit_dst_ok ||
 		    ghci_va_oob(src_va) || ghci_va_oob(dst_va) ||
 		    (fmt_flt >> 19) != 0u || w == 0u || h == 0u || sx1 == sx0 || sy1 == sy0 ||

@@ -870,25 +870,16 @@ module atg_rx_cpoly (
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fms (.I0(fm_o), .O(fm_s));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fad (.I0(fa_o), .O(fa_d));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fmd (.I0(fm_o), .O(fm_d));
-`elsif SYNTH_KINTEX_ULTRASCALE
-		assign fa_s = fa_o;
-		assign fm_s = fm_o;
-		assign fa_d = fa_o;
-		assign fm_d = fm_o;
-		assign res[8 * gi_s +: 8] = fa_s ? fa_r[8 * gi_s +: 8] :
-			fm_s ? fm_r[8 * gi_s +: 8] : fd_r[8 * gi_s +: 8];
-		assign res_dd[8 * gi_s +: 8] = fa_d ? fa_r[8 * gi_s +: 8] :
-			fm_d ? fm_r[8 * gi_s +: 8] : fd_r[8 * gi_s +: 8];
 `else
 		assign fa_s = fa_o;
 		assign fm_s = fm_o;
 		assign fa_d = fa_o;
 		assign fm_d = fm_o;
+`endif
 		assign res[8 * gi_s +: 8] = fa_s ? fa_r[8 * gi_s +: 8] :
 			fm_s ? fm_r[8 * gi_s +: 8] : fd_r[8 * gi_s +: 8];
 		assign res_dd[8 * gi_s +: 8] = fa_d ? fa_r[8 * gi_s +: 8] :
 			fm_d ? fm_r[8 * gi_s +: 8] : fd_r[8 * gi_s +: 8];
-`endif
 `endif
 	end
 	endgenerate

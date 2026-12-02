@@ -3393,7 +3393,8 @@ module atg_cp_seq #(
 				end
 			end
 			desc_bind_valid <= 1'b0;
-			desc_inval <= bar_done_w && bar_inval_desc_r;
+			desc_inval <= (bar_done_w && bar_inval_desc_r) ||
+				(exec_go_b[1] && !seq_abort && !nop_r && inv_inv_dec_r && flags[4]);
 			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
 				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
 `ifdef SYNTH_KINTEX7

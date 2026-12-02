@@ -184,12 +184,12 @@ module atg_rop #(
 			.I0(rmux_k_mid[g_rk / 12]), .O(rmux_k_leaf[g_rk])
 		);
 	end
-	for (g_rk = 0; g_rk < 16; g_rk = g_rk + 1) begin : g_rmux_wdata
-		assign req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk] ?
+	for (g_rk = 0; g_rk < (LINE_BYTES/2); g_rk = g_rk + 1) begin : g_rmux_wdata
+		assign req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk & 15] ?
 			wb_req_wdata[16 * g_rk +: 16] : ds_req_wdata[16 * g_rk +: 16];
 	end
-	for (g_rk = 0; g_rk < 2; g_rk = g_rk + 1) begin : g_rmux_be
-		assign req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + g_rk] ?
+	for (g_rk = 0; g_rk < (LINE_BYTES/16); g_rk = g_rk + 1) begin : g_rmux_be
+		assign req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + (g_rk & 1)] ?
 			wb_req_be[16 * g_rk +: 16] : ds_req_be[16 * g_rk +: 16];
 	end
 	endgenerate
@@ -239,12 +239,12 @@ module atg_rop #(
 	for (g_rk = 0; g_rk < 24; g_rk = g_rk + 1) begin : g_rmux_k_leaf
 		assign rmux_k_leaf[g_rk] = rmux_k_mid[g_rk / 12];
 	end
-	for (g_rk = 0; g_rk < 16; g_rk = g_rk + 1) begin : g_rmux_wdata
-		assign req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk] ?
+	for (g_rk = 0; g_rk < (LINE_BYTES/2); g_rk = g_rk + 1) begin : g_rmux_wdata
+		assign req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk & 15] ?
 			wb_req_wdata[16 * g_rk +: 16] : ds_req_wdata[16 * g_rk +: 16];
 	end
-	for (g_rk = 0; g_rk < 2; g_rk = g_rk + 1) begin : g_rmux_be
-		assign req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + g_rk] ?
+	for (g_rk = 0; g_rk < (LINE_BYTES/16); g_rk = g_rk + 1) begin : g_rmux_be
+		assign req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + (g_rk & 1)] ?
 			wb_req_be[16 * g_rk +: 16] : ds_req_be[16 * g_rk +: 16];
 	end
 	endgenerate

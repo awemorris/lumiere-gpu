@@ -978,10 +978,16 @@ module atg_rx_coarse (
 			wire [15:0] in_lm_k = (EK == 0) ? lowm0[SK*16 +: 16] : (EK == 1) ? lowm1[SK*16 +: 16] : lowm2[SK*16 +: 16];
 
 			always @(posedge clk) begin
-				if (we_idle_a_leaf[gck])
+				if (we_idle_a_leaf[gck]) begin
 					a8[EK][SK*16 +: 16]  <= in_a8_k;
-				if (we_idle_b_leaf[gck])
+					if (SK == 2)
+						a8_neg_rep[EK] <= {12{in_a8_k[15]}};
+				end
+				if (we_idle_b_leaf[gck]) begin
 					b8[EK][SK*16 +: 16]  <= in_b8_k;
+					if (SK == 2)
+						b8_neg_rep[EK] <= {12{in_b8_k[15]}};
+				end
 				if (we_idle_ab_leaf[gck])
 					ab8[EK][SK*16 +: 16] <= init_ab8_comb[EK][SK*16 +: 16];
 			end
@@ -1113,10 +1119,16 @@ module atg_rx_coarse (
 			wire [15:0] in_lm_k = (EK == 0) ? lowm0[SK*16 +: 16] : (EK == 1) ? lowm1[SK*16 +: 16] : lowm2[SK*16 +: 16];
 
 			always @(posedge clk) begin
-				if (we_idle_a_leaf[gck])
+				if (we_idle_a_leaf[gck]) begin
 					a8[EK][SK*16 +: 16]  <= in_a8_k;
-				if (we_idle_b_leaf[gck])
+					if (SK == 2)
+						a8_neg_rep[EK] <= {12{in_a8_k[15]}};
+				end
+				if (we_idle_b_leaf[gck]) begin
 					b8[EK][SK*16 +: 16]  <= in_b8_k;
+					if (SK == 2)
+						b8_neg_rep[EK] <= {12{in_b8_k[15]}};
+				end
 				if (we_idle_ab_leaf[gck])
 					ab8[EK][SK*16 +: 16] <= init_ab8_comb[EK][SK*16 +: 16];
 			end
