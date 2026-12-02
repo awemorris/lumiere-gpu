@@ -145,7 +145,8 @@ module atg_su_forwarding_tb;
 		.fwd_fpu_ex5_valid(1'b0), .fwd_fpu_ex5_warp(2'd0), .fwd_fpu_ex5_grp({GRP_W{1'b0}}),
 		.fwd_fpu_ex5_rd(7'd0), .fwd_fpu_ex5_data({DW{1'b0}}), .fwd_fpu_ex5_lanes({NPHYS{1'b0}}),
 		.fwd_wb_valid(s_valid), .fwd_wb_warp(s_warp), .fwd_wb_grp(s_grp),
-		.fwd_wb_rd(s_rd), .fwd_wb_data(s_data), .fwd_wb_lanes(s_lanes)
+		.fwd_wb_rd(s_rd), .fwd_wb_data(s_data), .fwd_wb_lanes(s_lanes),
+		.vl_sys_we(1'b0), .vl_sys_sel(1'b0), .vl_sys_warp(2'd0), .vl_sys_lane(5'd0), .vl_sys_data(32'd0)
 	);
 	assign x_end = x_valid && x_last;
 

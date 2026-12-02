@@ -965,7 +965,7 @@ module atg_top #(
 		.LINE_SHIFT(LINE_SHIFT),
 		.GCLK_HZ(GCLK_HZ),
 		.UNITS({HAS_SA != 0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
-			2'b11}),
+			(HAS_BLT != 0), 1'b1}),
 		.HAS_CPU(HAS_CPU),
 		.HAS_DISP(HAS_DISP),
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
@@ -1016,7 +1016,7 @@ module atg_top #(
 		.HAS_FMT_SRGB(HAS_FMT_SRGB),
 		.HAS_FMT_RGB565(HAS_FMT_RGB565),
 		.HAS_MESH(HAS_MESH),
-		.MS4(MS4),
+		.MS4(RX_ENABLE_MSAA),
 		.CORE1(CORE1),
 		.HAS_ETC(HAS_ETC && (HAS_TU != 0)),
 		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0)),
@@ -1214,7 +1214,7 @@ module atg_top #(
 			.ADDR_W(UNIT_ADDR_W),
 			.LINE_BYTES(LINE_BYTES),
 			.LINE_SHIFT(LINE_SHIFT),
-			.MS4(MS4),
+			.MS4(RX_ENABLE_MSAA),
 			.ENABLE_SCALE(BLT_SCALE),
 			.ENABLE_BLEND(BLT_BLEND),
 			.ENABLE_TILE(BLT_TILE)
@@ -1712,15 +1712,16 @@ module atg_top #(
 	wire [31:0] sa_ctl_data, sa_qstat, sa_stat, sa_qtag;
 	/* SUs ↔ the atomic unit. */
 	wire [ATOM_PORTS-1:0] su_at_valid, su_at_ready, mc_at_rsp_valid;
+	localparam integer ATOM_AW = UNIT_ADDR_W - 2;
 	wire [ATOM_PORTS*4-1:0] su_at_op;
-	wire [ATOM_PORTS*30-1:0] su_at_addr;
+	wire [ATOM_PORTS*ATOM_AW-1:0] su_at_addr;
 	wire [ATOM_PORTS*32-1:0] su_at_a, su_at_b;
 	wire [ATOM_PORTS*2-1:0] su_mc_at_stage;
 	wire [31:0] mc_at_old;
 	wire mc_at_error;
 	wire [ATOM_PORTS-1:0] at_valid, at_ready, at_rsp_valid;
 	wire [ATOM_PORTS*4-1:0] at_op;
-	wire [ATOM_PORTS*30-1:0] at_addr;
+	wire [ATOM_PORTS*ATOM_AW-1:0] at_addr;
 	wire [ATOM_PORTS*32-1:0] at_a, at_b;
 	wire [31:0] at_old;
 	wire at_error;
@@ -1782,12 +1783,12 @@ module atg_top #(
 
 			genvar gat;
 			for (gat = 0; gat < ATOM_PORTS; gat = gat + 1) begin : g_at_rep
-				am_skid #(.WIDTH(100), .RST_DATA(0)) u_at_req_rep (
+				am_skid #(.WIDTH(70 + ATOM_AW), .RST_DATA(0)) u_at_req_rep (
 					.clk(clk), .rst_n(core_rst_n),
 					.in_valid(su_at_valid[gat]), .in_ready(su_at_ready[gat]),
-					.in_data({su_at_op[gat*4 +: 4], su_at_addr[gat*30 +: 30], su_at_a[gat*32 +: 32], su_at_b[gat*32 +: 32], su_at_stage[gat*2 +: 2]}),
+					.in_data({su_at_op[gat*4 +: 4], su_at_addr[gat*ATOM_AW +: ATOM_AW], su_at_a[gat*32 +: 32], su_at_b[gat*32 +: 32], su_at_stage[gat*2 +: 2]}),
 					.out_valid(at_valid[gat]), .out_ready(at_ready[gat]),
-					.out_data({at_op[gat*4 +: 4], at_addr[gat*30 +: 30], at_a[gat*32 +: 32], at_b[gat*32 +: 32], su_mc_at_stage[gat*2 +: 2]})
+					.out_data({at_op[gat*4 +: 4], at_addr[gat*ATOM_AW +: ATOM_AW], at_a[gat*32 +: 32], at_b[gat*32 +: 32], su_mc_at_stage[gat*2 +: 2]})
 				);
 			end
 			reg [ATOM_PORTS-1:0] at_rsp_valid_r;
@@ -2331,7 +2332,7 @@ module atg_top #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
 			.SU_INDEX(k), .FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
-			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4(MS4),
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4(RX_ENABLE_MSAA),
 			.HAS_MESH(HAS_MESH),
 			.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -2391,7 +2392,7 @@ module atg_top #(
 			.i_rsp_valid(u_rsp_valid[CI]), .i_rsp_write(u_rsp_write[CI]), .i_rsp_tag(u_rsp_tag[CI*8 +: 8]),
 			.i_rsp_rdata(u_rsp_rdata[CI*LINE_BITS +: LINE_BITS]), .i_rsp_error(u_rsp_error[CI]),
 			.at_valid(su_at_valid[k]), .at_stage(su_at_stage[k*2 +: 2]), .at_ready(su_at_ready[k]), .at_op(su_at_op[k*4 +: 4]),
-			.at_addr(su_at_addr[k*30 +: 30]), .at_a(su_at_a[k*32 +: 32]), .at_b(su_at_b[k*32 +: 32]),
+			.at_addr(su_at_addr[k*ATOM_AW +: ATOM_AW]), .at_a(su_at_a[k*32 +: 32]), .at_b(su_at_b[k*32 +: 32]),
 			.at_rsp_valid(at_rsp_valid[k]), .at_old(at_old), .at_error(at_error),
 			.sa_push_valid(s_sa_push_valid), .sa_push_ready(g0 && sa_push_ready),
 			.sa_push_data(s_sa_push_data), .sa_pop_valid(g0 && sa_pop_valid),
@@ -3141,7 +3142,7 @@ module atg_top #(
 			.trunk_rsp_valid(fab_trunk_rsp_valid), .trunk_rsp_ready(fab_trunk_rsp_ready), \
 			.trunk_rsp_data(fab_trunk_rsp_data), \
 			.at_valid(su_at_valid[0]), .at_ready(su_at_ready[0]), .at_op(su_at_op[3:0]), \
-			.at_addr(su_at_addr[29:0]), .at_a(su_at_a[31:0]), .at_b(su_at_b[31:0]), \
+			.at_addr(su_at_addr[ATOM_AW-1:0]), .at_a(su_at_a[31:0]), .at_b(su_at_b[31:0]), \
 			.at_stage(su_at_stage[1:0]), .at_rsp_valid(at_rsp_valid[0]), .at_old(at_old), .at_error(at_error), \
 			.su0_mesh_valid(su_mesh_valid), .su0_mesh_ready(su_mesh_ready), .su0_mesh_tri(su_mesh_tri), \
 			.su0_mesh_last(su_mesh_last), .su0_mesh_id(su_mesh_id), \
@@ -3156,7 +3157,7 @@ module atg_top #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W), \
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), \
 			.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED), \
-			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4(MS4), \
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4(RX_ENABLE_MSAA), \
 			.HAS_MESH(HAS_MESH), .LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), \
 			.VARY_WORDS(SU_VARY_WORDS), .ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), \
 			.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(ROP_DUAL_SOURCE), \
@@ -3299,7 +3300,7 @@ module atg_top #(
 		assign sa_ctl_data = 32'd0;
 		assign su_at_valid = 1'b0;
 		assign su_at_op = 4'd0;
-		assign su_at_addr = 30'd0;
+		assign su_at_addr = {(ATOM_PORTS*ATOM_AW){1'b0}};
 		assign su_at_a = 32'd0;
 		assign su_at_b = 32'd0;
 		assign at_ready = 1'b0;

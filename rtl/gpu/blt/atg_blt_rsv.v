@@ -124,35 +124,38 @@ module atg_blt_rsv #(
 		default: sizes = 5'b00000;
 		endcase
 	wire op_ok = {o_op2, o_op} == GHCI_BLT_RESOLVE && !o_blend && !o_rev && o_keep == 4'd0 &&
-		s_resolve[3:0] == 4'd2 && sizes[o_psl] && !(s_resolve[8] && o_psl != 3'd1 &&
-		o_psl != 3'd2);
+		(s_resolve[3:0] == 4'd1 || s_resolve[3:0] == 4'd2) && sizes[o_psl] &&
+		!(s_resolve[8] && o_psl != 3'd1 && o_psl != 3'd2);
 
 	/* The mode, taken at the kick (replicated for fanout <= 16). */
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] psl, psl_px, m_fmt;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] psl_rep0, psl_rep1;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg m_tiled;
+	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg m_tiled, m_ms2;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] m_tiled_rep;
 
 	/*
 	 * The constants of a pixel size, by table (no shift): 4 ps - 1 (the
-	 * bits below four pixels), 4 ps and 12 ps (a tiled row's step and the
-	 * step back from the fourth row of a tile).
+	 * bits below four pixels), 4 ps and 12 ps (or 2 ps - 1, 2 ps, 6 ps
+	 * for 2x MSAA).
 	 */
 	function [63:0] by_size;
 		input [2:0] pl;
-		input [1:0] which;	/* 0: 4 ps - 1, 1: 4 ps, 2: 12 ps */
-		reg [63:0] four, low;
+		input       ms2_in;
+		input [1:0] which;	/* 0: S*ps - 1, 1: S*ps, 2: 3*S*ps */
+		reg [63:0] four4, low4, four, low;
 		begin
 			case (pl)
-			3'd0: begin four = 64'd4; low = 64'd3; end
-			3'd1: begin four = 64'd8; low = 64'd7; end
-			3'd2: begin four = 64'd16; low = 64'd15; end
-			3'd3: begin four = 64'd32; low = 64'd31; end
-			3'd4: begin four = 64'd64; low = 64'd63; end
-			3'd5: begin four = 64'd128; low = 64'd127; end
-			3'd6: begin four = 64'd256; low = 64'd255; end
-			default: begin four = 64'd512; low = 64'd511; end
+			3'd0: begin four4 = 64'd4; low4 = 64'd3; end
+			3'd1: begin four4 = 64'd8; low4 = 64'd7; end
+			3'd2: begin four4 = 64'd16; low4 = 64'd15; end
+			3'd3: begin four4 = 64'd32; low4 = 64'd31; end
+			3'd4: begin four4 = 64'd64; low4 = 64'd63; end
+			3'd5: begin four4 = 64'd128; low4 = 64'd127; end
+			3'd6: begin four4 = 64'd256; low4 = 64'd255; end
+			default: begin four4 = 64'd512; low4 = 64'd511; end
 			endcase
+			four = ms2_in ? {1'b0, four4[63:1]} : four4;
+			low  = ms2_in ? {1'b0, low4[63:1]}  : low4;
 			case (which)
 			2'd0: by_size = low;
 			2'd1: by_size = four;
@@ -161,8 +164,8 @@ module atg_blt_rsv #(
 		end
 	endfunction
 
-	/* The source's base and stride lose their bits below 4 ps. */
-	wire [63:0] by_low64 = by_size(psl_rep0, 2'd0);
+	/* The source's base and stride lose their bits below S ps. */
+	wire [63:0] by_low64 = by_size(psl_rep0, m_ms2, 2'd0);
 	wire [63:0] sbase_p64 = {sbase_hi, sbase_p};
 	wire [63:0] sstride_p64 = {32'd0, sstride_p};
 	wire [ADDR_W-1:0] smask = ~by_low64[ADDR_W-1:0];
@@ -220,7 +223,7 @@ module atg_blt_rsv #(
 	wire [LA_W-1:0] r_nl;
 	wire [9:0] rc_co_unused;
 
-	am_add #(.W(3)) a_sh4 (.a(psl_rep0), .b(3'd2), .ci(1'b0), .s(sh4), .co(rc_co_unused[0]));
+	am_add #(.W(3)) a_sh4 (.a(psl_rep0), .b(m_ms2 ? 3'd1 : 3'd2), .ci(1'b0), .s(sh4), .co(rc_co_unused[0]));
 	am_shift #(.W(ADDR_W), .SW(3)) h_sx (.a({{(ADDR_W - 17){1'b0}}, sx0}), .amt(sh4), .left(1'b1), .arith(1'b0),
 		.y(sx_b));
 	am_shift #(.W(ADDR_W), .SW(3)) h_w (.a({{(ADDR_W - 17){1'b0}}, width}), .amt(sh4), .left(1'b1), .arith(1'b0),
@@ -273,8 +276,8 @@ module atg_blt_rsv #(
 	reg [16:0] rd_left;
 
 	/* The tiled destination's next row. */
-	wire [63:0] by_step64 = by_size(psl_rep0, 2'd1);
-	wire [63:0] by_back64 = by_size(psl_rep0, 2'd2);
+	wire [63:0] by_step64 = by_size(psl_rep0, m_ms2, 2'd1);
+	wire [63:0] by_back64 = by_size(psl_rep0, m_ms2, 2'd2);
 	wire [63:0] dstride_ext64 = {32'd0, dstride};
 	wire [ADDR_W-1:0] ext_dstride = dstride_ext64[ADDR_W-1:0];
 	wire [ADDR_W-1:0] tile_step = by_step64[ADDR_W-1:0];
@@ -294,9 +297,13 @@ module atg_blt_rsv #(
 	/* The first row's address within its tile row: (y mod 4) x 4 pixels, in bytes. */
 	am_shift #(.W(32), .SW(3)) h_dt (.a(m_tiled_rep[3] ? {28'd0, y0[1:0], 2'b00} : 32'd0), .amt(psl_rep1), .left(1'b1),
 		.arith(1'b0), .y(d_in_tile));
-	am_add #(.W(32)) a_df (.a(dbase), .b({25'd0, r_d_in_tile}), .ci(1'b0), .s(d_first), .co(st_co_unused[3]));
+	wire d_first_co;
+	am_add #(.W(32)) a_df (.a(dbase), .b({25'd0, r_d_in_tile}), .ci(1'b0), .s(d_first), .co(d_first_co));
+	wire [31:0] dbase_hi_p1;
+	wire dbase_hi_co_unused;
+	am_add #(.W(32)) a_df_hi (.a(dbase_hi), .b(32'd0), .ci(d_first_co), .s(dbase_hi_p1), .co(dbase_hi_co_unused));
 
-	wire [63:0] dfirst_ext64 = {dbase_hi, d_first};
+	wire [63:0] dfirst_ext64 = {dbase_hi_p1, d_first};
 	atg_blt_acc #(.W(ADDR_W)) dacc (
 		.clk(clk), .rst_n(rst_n), .go(r_row_go), .y(r_y_dacc),
 		.s(ext_dstride), .b(r_d_first),
@@ -338,6 +345,7 @@ module atg_blt_rsv #(
 		.psl(psl_px),
 		.fmt(m_fmt),
 		.tiled(m_tiled_rep[0]),
+		.ms2(m_ms2),
 		.rd_valid(desc_pend),
 		.rd_ready(px_rd_ready),
 		.rd_data(desc),
@@ -482,7 +490,7 @@ module atg_blt_rsv #(
 			psl <= 3'd2; psl_rep0 <= 3'd2; psl_rep1 <= 3'd2;
 			psl_px <= 3'd2;
 			m_fmt <= 3'd0;
-			m_tiled <= 1'b0; m_tiled_rep <= 5'd0;
+			m_tiled <= 1'b0; m_ms2 <= 1'b0; m_tiled_rep <= 5'd0;
 			x0 <= 17'd0;
 			y0 <= 17'd0;
 			x1 <= 17'd0;
@@ -635,7 +643,7 @@ module atg_blt_rsv #(
 					psl <= o_psl; psl_rep0 <= o_psl; psl_rep1 <= o_psl;
 					psl_px <= o_psl;
 					m_fmt <= o_fmt[2:0];
-					m_tiled <= s_resolve[8]; m_tiled_rep <= {5{s_resolve[8]}};
+					m_tiled <= s_resolve[8]; m_ms2 <= (s_resolve[3:0] == 4'd1); m_tiled_rep <= {5{s_resolve[8]}};
 					if (!op_ok) begin
 						error <= 1'b1;
 						error_kind <= GHCI_FAULT_KIND_INVALID_OP;

@@ -121,7 +121,8 @@ module atg_su_rf_opt_chk #(
 		.fwd_fpu_ex5_valid(1'b0), .fwd_fpu_ex5_warp({WARP_W{1'b0}}), .fwd_fpu_ex5_grp({GRP_W{1'b0}}),
 		.fwd_fpu_ex5_rd(7'd0), .fwd_fpu_ex5_data({DW{1'b0}}), .fwd_fpu_ex5_lanes({NPHYS{1'b0}}),
 		.fwd_wb_valid(1'b0), .fwd_wb_warp({WARP_W{1'b0}}), .fwd_wb_grp({GRP_W{1'b0}}),
-		.fwd_wb_rd(7'd0), .fwd_wb_data({DW{1'b0}}), .fwd_wb_lanes({NPHYS{1'b0}})
+		.fwd_wb_rd(7'd0), .fwd_wb_data({DW{1'b0}}), .fwd_wb_lanes({NPHYS{1'b0}}),
+		.vl_sys_we(1'b0), .vl_sys_sel(1'b0), .vl_sys_warp({WARP_W{1'b0}}), .vl_sys_lane(5'd0), .vl_sys_data(32'd0)
 	);
 
 	/* Golden Model */

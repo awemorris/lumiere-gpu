@@ -644,8 +644,13 @@ module atg_su_dec #(
 		wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w1[3])) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
+		wire p2_is_flt = (p2_tab_ill[7:4] == ATG_UNIT_FPU) || (p2_tab_ill[7:4] == ATG_UNIT_XU) || (p2_tab_ill[7:4] == ATG_UNIT_PK);
 		wire p2_fmu_bad  = ((p2_tab_ill[3:1] == FM_U) && (p2_w1[31:14] != 18'd0)) ||
-			(!p2_tab_ill[28] && (p2_tab_ill[3:1] == 3'd0) && (p2_w1[31:22] != 10'd0));
+			(!p2_tab_ill[28] && (p2_tab_ill[3:1] == 3'd0) && (p2_w1[31:22] != 10'd0)) ||
+			(!p2_tab_ill[28] && !p2_is_texsz && (p2_tab_ill[3:1] != FM_U) && (
+				((p2_tab_ill[7:4] != ATG_UNIT_PK) && (p2_w1[16:15] != 2'd0)) ||
+				(!p2_is_flt && (p2_w1[14:8] != 7'd0)) ||
+				(!p2_tab_ill[21] && (p2_w1[7:6] != 2'd0))));
 		wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
 			(p2_d_ms && MS4 == 0) || (p2_tab_ill[26] && SUBGROUP == 0) || (p2_tab_ill[27] && HAS_SA == 0) ||
 			(p2_tab_ill[19] && p2_src1_bad) || (p2_tab_ill[20] && p2_src2_bad) || (p2_tab_ill[21] && !p2_d_tc_r && p2_src3_bad) ||
@@ -1074,11 +1079,16 @@ module atg_su_dec #(
 		wire is_texsz     = (unit == ATG_UNIT_TEX) && (op[1:0] == 2'd3);
 		wire tex_bad      = (tex && (w1[31] || tex_idx_bad || (is_texf ? (samp_field != 6'd0) : samp_idx_bad))) ||
 			(is_texsz && ((w1[31:22] != 10'd0) || w1[16] || (w1[9:6] != 4'd0) || tex_idx_bad));
+		wire d_is_flt = (unit == ATG_UNIT_FPU) || (unit == ATG_UNIT_XU) || (unit == ATG_UNIT_PK);
 		assign ill = d_w0_11_bad || !def || (need_pk && PACKED == 0) || (need_ms && MS4 == 0) ||
 			(need_sg && SUBGROUP == 0) || (need_sa && HAS_SA == 0) ||
 			(use1 && d_src1_bad) || (use2 && d_src2_bad) || (use3 && !tcmp && d_src3_bad) ||
 			pair_bad || cmp_bad || dst_bad || tex_bad || lsu_bad || ((fmt == FM_U) && (w1[31:14] != 18'd0)) ||
-			(!tex && (fmt == 3'd0) && (w1[31:22] != 10'd0));
+			(!tex && (fmt == 3'd0) && (w1[31:22] != 10'd0)) ||
+			(!tex && !is_texsz && (fmt != FM_U) && (
+				((unit != ATG_UNIT_PK) && (w1[16:15] != 2'd0)) ||
+				(!d_is_flt && (w1[14:8] != 7'd0)) ||
+				(!use3 && (w1[7:6] != 2'd0))));
 	end else begin : g_ill_pipe
 		assign ill = s0_ill_rep[0];
 	end

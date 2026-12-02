@@ -159,7 +159,7 @@ module atg_su_fabric_n128 #(
 	output wire at_valid,
 	input wire at_ready,
 	output wire [3:0] at_op,
-	output wire [29:0] at_addr,
+	output wire [ADDR_W-3:0] at_addr,
 	output wire [31:0] at_a,
 	output wire [31:0] at_b,
 	output wire [1:0] at_stage,
@@ -373,7 +373,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[0]), .t_req_ready(q_req_r[0]), .t_req_data(q_req_d0), .t_req_last(q_req_l[0]),
 		.t_rsp_valid(q_rsp_v[0]), .t_rsp_ready(q_rsp_r[0]), .t_rsp_data(q_rsp_d0),
 		.p_at_valid(c_at_v[0]), .p_at_ready(c_at_r[0]), .p_at_op(c_at_op[0*4 +: 4]),
-		.p_at_addr(c_at_addr[0*30 +: 30]), .p_at_a(c_at_a[0*32 +: 32]), .p_at_b(c_at_b[0*32 +: 32]),
+		.p_at_addr(c_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[0*32 +: 32]), .p_at_b(c_at_b[0*32 +: 32]),
 		.p_at_stage(c_at_stage[0*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[0]), .p_at_old(bk_at_old[0*32 +: 32]), .p_at_error(bk_at_err[0]),
 		.su0_mesh_valid(su0_mesh_valid), .su0_mesh_ready(su0_mesh_ready), .su0_mesh_tri(su0_mesh_tri),
 		.su0_mesh_last(su0_mesh_last), .su0_mesh_id(su0_mesh_id),
@@ -425,7 +425,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[1]), .t_req_ready(q_req_r[1]), .t_req_data(q_req_d1), .t_req_last(q_req_l[1]),
 		.t_rsp_valid(q_rsp_v[1]), .t_rsp_ready(q_rsp_r[1]), .t_rsp_data(q_rsp_d1),
 		.p_at_valid(c_at_v[1]), .p_at_ready(c_at_r[1]), .p_at_op(c_at_op[1*4 +: 4]),
-		.p_at_addr(c_at_addr[1*30 +: 30]), .p_at_a(c_at_a[1*32 +: 32]), .p_at_b(c_at_b[1*32 +: 32]),
+		.p_at_addr(c_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[1*32 +: 32]), .p_at_b(c_at_b[1*32 +: 32]),
 		.p_at_stage(c_at_stage[1*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[1]), .p_at_old(bk_at_old[0*32 +: 32]), .p_at_error(bk_at_err[0]),
 		.su0_mesh_valid(u_q_mv[1]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt1), .su0_mesh_last(u_q_ml[1]), .su0_mesh_id(u_q_mi1),
 		.su0_sa_push_valid(u_q_spv[1]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd1),
@@ -476,7 +476,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[2]), .t_req_ready(q_req_r[2]), .t_req_data(q_req_d2), .t_req_last(q_req_l[2]),
 		.t_rsp_valid(q_rsp_v[2]), .t_rsp_ready(q_rsp_r[2]), .t_rsp_data(q_rsp_d2),
 		.p_at_valid(c_at_v[2]), .p_at_ready(c_at_r[2]), .p_at_op(c_at_op[2*4 +: 4]),
-		.p_at_addr(c_at_addr[2*30 +: 30]), .p_at_a(c_at_a[2*32 +: 32]), .p_at_b(c_at_b[2*32 +: 32]),
+		.p_at_addr(c_at_addr[2*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[2*32 +: 32]), .p_at_b(c_at_b[2*32 +: 32]),
 		.p_at_stage(c_at_stage[2*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[2]), .p_at_old(bk_at_old[0*32 +: 32]), .p_at_error(bk_at_err[0]),
 		.su0_mesh_valid(u_q_mv[2]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt2), .su0_mesh_last(u_q_ml[2]), .su0_mesh_id(u_q_mi2),
 		.su0_sa_push_valid(u_q_spv[2]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd2),
@@ -527,7 +527,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[3]), .t_req_ready(q_req_r[3]), .t_req_data(q_req_d3), .t_req_last(q_req_l[3]),
 		.t_rsp_valid(q_rsp_v[3]), .t_rsp_ready(q_rsp_r[3]), .t_rsp_data(q_rsp_d3),
 		.p_at_valid(c_at_v[3]), .p_at_ready(c_at_r[3]), .p_at_op(c_at_op[3*4 +: 4]),
-		.p_at_addr(c_at_addr[3*30 +: 30]), .p_at_a(c_at_a[3*32 +: 32]), .p_at_b(c_at_b[3*32 +: 32]),
+		.p_at_addr(c_at_addr[3*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[3*32 +: 32]), .p_at_b(c_at_b[3*32 +: 32]),
 		.p_at_stage(c_at_stage[3*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[3]), .p_at_old(bk_at_old[0*32 +: 32]), .p_at_error(bk_at_err[0]),
 		.su0_mesh_valid(u_q_mv[3]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt3), .su0_mesh_last(u_q_ml[3]), .su0_mesh_id(u_q_mi3),
 		.su0_sa_push_valid(u_q_spv[3]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd3),
@@ -578,7 +578,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[4]), .t_req_ready(q_req_r[4]), .t_req_data(q_req_d4), .t_req_last(q_req_l[4]),
 		.t_rsp_valid(q_rsp_v[4]), .t_rsp_ready(q_rsp_r[4]), .t_rsp_data(q_rsp_d4),
 		.p_at_valid(c_at_v[4]), .p_at_ready(c_at_r[4]), .p_at_op(c_at_op[4*4 +: 4]),
-		.p_at_addr(c_at_addr[4*30 +: 30]), .p_at_a(c_at_a[4*32 +: 32]), .p_at_b(c_at_b[4*32 +: 32]),
+		.p_at_addr(c_at_addr[4*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[4*32 +: 32]), .p_at_b(c_at_b[4*32 +: 32]),
 		.p_at_stage(c_at_stage[4*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[4]), .p_at_old(bk_at_old[1*32 +: 32]), .p_at_error(bk_at_err[1]),
 		.su0_mesh_valid(u_q_mv[4]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt4), .su0_mesh_last(u_q_ml[4]), .su0_mesh_id(u_q_mi4),
 		.su0_sa_push_valid(u_q_spv[4]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd4),
@@ -629,7 +629,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[5]), .t_req_ready(q_req_r[5]), .t_req_data(q_req_d5), .t_req_last(q_req_l[5]),
 		.t_rsp_valid(q_rsp_v[5]), .t_rsp_ready(q_rsp_r[5]), .t_rsp_data(q_rsp_d5),
 		.p_at_valid(c_at_v[5]), .p_at_ready(c_at_r[5]), .p_at_op(c_at_op[5*4 +: 4]),
-		.p_at_addr(c_at_addr[5*30 +: 30]), .p_at_a(c_at_a[5*32 +: 32]), .p_at_b(c_at_b[5*32 +: 32]),
+		.p_at_addr(c_at_addr[5*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[5*32 +: 32]), .p_at_b(c_at_b[5*32 +: 32]),
 		.p_at_stage(c_at_stage[5*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[5]), .p_at_old(bk_at_old[1*32 +: 32]), .p_at_error(bk_at_err[1]),
 		.su0_mesh_valid(u_q_mv[5]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt5), .su0_mesh_last(u_q_ml[5]), .su0_mesh_id(u_q_mi5),
 		.su0_sa_push_valid(u_q_spv[5]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd5),
@@ -680,7 +680,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[6]), .t_req_ready(q_req_r[6]), .t_req_data(q_req_d6), .t_req_last(q_req_l[6]),
 		.t_rsp_valid(q_rsp_v[6]), .t_rsp_ready(q_rsp_r[6]), .t_rsp_data(q_rsp_d6),
 		.p_at_valid(c_at_v[6]), .p_at_ready(c_at_r[6]), .p_at_op(c_at_op[6*4 +: 4]),
-		.p_at_addr(c_at_addr[6*30 +: 30]), .p_at_a(c_at_a[6*32 +: 32]), .p_at_b(c_at_b[6*32 +: 32]),
+		.p_at_addr(c_at_addr[6*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[6*32 +: 32]), .p_at_b(c_at_b[6*32 +: 32]),
 		.p_at_stage(c_at_stage[6*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[6]), .p_at_old(bk_at_old[1*32 +: 32]), .p_at_error(bk_at_err[1]),
 		.su0_mesh_valid(u_q_mv[6]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt6), .su0_mesh_last(u_q_ml[6]), .su0_mesh_id(u_q_mi6),
 		.su0_sa_push_valid(u_q_spv[6]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd6),
@@ -731,7 +731,7 @@ module atg_su_fabric_n128 #(
 		.t_req_valid(q_req_v[7]), .t_req_ready(q_req_r[7]), .t_req_data(q_req_d7), .t_req_last(q_req_l[7]),
 		.t_rsp_valid(q_rsp_v[7]), .t_rsp_ready(q_rsp_r[7]), .t_rsp_data(q_rsp_d7),
 		.p_at_valid(c_at_v[7]), .p_at_ready(c_at_r[7]), .p_at_op(c_at_op[7*4 +: 4]),
-		.p_at_addr(c_at_addr[7*30 +: 30]), .p_at_a(c_at_a[7*32 +: 32]), .p_at_b(c_at_b[7*32 +: 32]),
+		.p_at_addr(c_at_addr[7*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[7*32 +: 32]), .p_at_b(c_at_b[7*32 +: 32]),
 		.p_at_stage(c_at_stage[7*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[7]), .p_at_old(bk_at_old[1*32 +: 32]), .p_at_error(bk_at_err[1]),
 		.su0_mesh_valid(u_q_mv[7]), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q_mt7), .su0_mesh_last(u_q_ml[7]), .su0_mesh_id(u_q_mi7),
 		.su0_sa_push_valid(u_q_spv[7]), .su0_sa_push_ready(1'b0), .su0_sa_push_data(u_q_spd7),
@@ -1228,25 +1228,25 @@ module atg_su_fabric_n128 #(
 	end
 	endgenerate
 
-	atg_atom_rt #(.K(4), .ATOM_AW(30)) u_atomrt_west (
+	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_west (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v[3:0]), .c_at_ready(c_at_r[3:0]), .c_at_op(c_at_op[0*4 +: 16]),
 		.c_at_addr(c_at_addr[0*30 +: 120]), .c_at_a(c_at_a[0*32 +: 128]), .c_at_b(c_at_b[0*32 +: 128]), .c_at_stage(c_at_stage[0*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[3:0]), .c_at_old(bk_at_old[0*32 +: 32]), .c_at_error(bk_at_err[0]),
 		.p_at_valid(bk_at_v[0]), .p_at_ready(bk_at_r[0]), .p_at_op(bk_at_op[0*4 +: 4]),
-		.p_at_addr(bk_at_addr[0*30 +: 30]), .p_at_a(bk_at_a[0*32 +: 32]), .p_at_b(bk_at_b[0*32 +: 32]), .p_at_stage(bk_at_stage[0*2 +: 2]),
+		.p_at_addr(bk_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(bk_at_a[0*32 +: 32]), .p_at_b(bk_at_b[0*32 +: 32]), .p_at_stage(bk_at_stage[0*2 +: 2]),
 		.p_at_rsp_valid(bk_at_rsp_v[0]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
-	atg_atom_rt #(.K(4), .ATOM_AW(30)) u_atomrt_east (
+	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_east (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v[7:4]), .c_at_ready(c_at_r[7:4]), .c_at_op(c_at_op[4*4 +: 16]),
 		.c_at_addr(c_at_addr[4*30 +: 120]), .c_at_a(c_at_a[4*32 +: 128]), .c_at_b(c_at_b[4*32 +: 128]), .c_at_stage(c_at_stage[4*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[7:4]), .c_at_old(bk_at_old[1*32 +: 32]), .c_at_error(bk_at_err[1]),
 		.p_at_valid(bk_at_v[1]), .p_at_ready(bk_at_r[1]), .p_at_op(bk_at_op[1*4 +: 4]),
-		.p_at_addr(bk_at_addr[1*30 +: 30]), .p_at_a(bk_at_a[1*32 +: 32]), .p_at_b(bk_at_b[1*32 +: 32]), .p_at_stage(bk_at_stage[1*2 +: 2]),
+		.p_at_addr(bk_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(bk_at_a[1*32 +: 32]), .p_at_b(bk_at_b[1*32 +: 32]), .p_at_stage(bk_at_stage[1*2 +: 2]),
 		.p_at_rsp_valid(bk_at_rsp_v[1]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
-	atg_atom_rt #(.K(2), .ATOM_AW(30)) u_atomrt_root (
+	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_root (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(bk_at_v), .c_at_ready(bk_at_r), .c_at_op(bk_at_op),
 		.c_at_addr(bk_at_addr), .c_at_a(bk_at_a), .c_at_b(bk_at_b), .c_at_stage(bk_at_stage),

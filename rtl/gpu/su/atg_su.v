@@ -499,7 +499,7 @@ module atg_su #(
 	output wire [1:0] at_stage,
 	input wire at_ready,
 	output wire [3:0] at_op,
-	output wire [29:0] at_addr,
+	output wire [ADDR_W-3:0] at_addr,
 	output wire [31:0] at_a,
 	output wire [31:0] at_b,
 	input wire at_rsp_valid,
@@ -1043,14 +1043,19 @@ module atg_su #(
 
 	localparam [6:0] NREGS_CLAMP = (NREGS > 63) ? 7'd63 : NREGS[6:0];
 	reg [6:0] vs_nregs_r, fs_nregs_r, cs_nregs_r;
+	reg vs_ge62_r;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
 			vs_nregs_r <= NREGS_CLAMP;
 			fs_nregs_r <= NREGS_CLAMP;
 			cs_nregs_r <= NREGS_CLAMP;
+			vs_ge62_r  <= 1'b0;
 		end else if (st_we && (st_idx == 9'h191)) begin
 			vs_nregs_r <= (st_wdata[7:0] != 8'd0 && st_wdata[7:0] < {1'b0, NREGS_CLAMP}) ? st_wdata[6:0] : NREGS_CLAMP;
 			fs_nregs_r <= (st_wdata[15:8] != 8'd0 && st_wdata[15:8] < {1'b0, NREGS_CLAMP}) ? st_wdata[14:8] : NREGS_CLAMP;
+			vs_ge62_r  <= (st_wdata[7:0] >= 8'd62);
+		end else if (st_we && (st_idx == 9'h029)) begin
+			vs_ge62_r  <= (st_wdata[7:0] >= 8'd62);
 		end else if (st_we && (st_idx == 9'h195)) begin
 			cs_nregs_r <= (st_wdata[23:16] != 8'd0 && st_wdata[23:16] < {1'b0, NREGS_CLAMP}) ? st_wdata[22:16] : NREGS_CLAMP;
 		end
@@ -1131,6 +1136,9 @@ module atg_su #(
 	wire [UOP_W-1:0] x_uop_pt_ded;
 	wire [2*UOP_W-1:0] x_uop_rep;
 
+	wire vl_sys_hit = vl_we && (vl_reg == 6'd60 || vl_reg == 6'd61);
+	wire vl_we_rf   = vl_we && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
+
 	atg_su_opd #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
 		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1)
@@ -1159,6 +1167,7 @@ module atg_su #(
 		.fwd_fpu_ex5_rd(fpu_fwd_ex5_rd), .fwd_fpu_ex5_data(fpu_fwd_ex5_data), .fwd_fpu_ex5_lanes(fpu_fwd_ex5_lanes),
 		.fwd_wb_valid(fwd_wb_valid), .fwd_wb_warp(fwd_wb_warp), .fwd_wb_grp(fwd_wb_grp),
 		.fwd_wb_rd(fwd_wb_rd), .fwd_wb_data(fwd_wb_data), .fwd_wb_lanes(fwd_wb_lanes),
+		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane), .vl_sys_data(vl_data),
 		.x_end_out(x_end)
 	);
 
@@ -1896,7 +1905,7 @@ module atg_su #(
 		.l_last({div_l_last, xu_l_last, tex_l_last, cbank_l_last, lds_l_last, lsu_l_last}),
 		.l_sbe({div_l_sbe, xu_l_sbe, tex_l_sbe, cbank_l_sbe, lds_l_sbe, lsu_l_sbe}),
 		.l_cls({div_l_cls, xu_l_cls, tex_l_cls, cbank_l_cls, lds_l_cls, lsu_l_cls}),
-		.in_we({fl_we, vl_we}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg, vl_reg}),
+		.in_we({fl_we, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg, vl_reg}),
 		.in_lane({fl_lane_wb, vl_lane}), .in_data({fl_data_wb, vl_data}),
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),

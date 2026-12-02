@@ -161,7 +161,7 @@ module atg_su_tile #(
 	output wire [1:0] at_stage,
 	input wire at_ready,
 	output wire [3:0] at_op,
-	output wire [29:0] at_addr,
+	output wire [ADDR_W-3:0] at_addr,
 	output wire [31:0] at_a,
 	output wire [31:0] at_b,
 	input wire at_rsp_valid,

@@ -237,6 +237,7 @@ extern "C" {
 #define GHCI_BLT_TILE 2u
 #define GHCI_BLT_UNTILE 3u
 #define GHCI_BLT_RESOLVE 4u /* draft, CAPS[29] */
+#define GHCI_BLT_RSV_SAMPLES2 1u /* BLT_RESOLVE[3:0]: log2 of 2 */
 #define GHCI_BLT_RSV_SAMPLES4 2u /* BLT_RESOLVE[3:0]: log2 of 4 */
 #define GHCI_BLT_RSV_UNORM8 (0u << 4) /* BLT_RESOLVE[7:4]: the average */
 #define GHCI_BLT_RSV_UNORM565 (1u << 4)

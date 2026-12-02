@@ -245,9 +245,9 @@ module atg_su_dec_tab #(
 		end
 		default: ;
 		endcase
+		if (opc != 7'b0000011 && opc != 7'b0100011 && sub != 5'd0)
+			def = 1'b0;
 	end
-
-	wire unused_ok = &{1'b0, sub};
 endmodule
 
 `default_nettype wire

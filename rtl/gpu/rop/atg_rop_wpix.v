@@ -1074,7 +1074,7 @@ module atg_rop_wpix #(
 			(ps_k[4] ? 3'd1 : ps_k[3] ? 3'd2 : ps_k[2] ? 3'd3 : ps_k[1] ? 3'd4 : 3'd5) :
 			(ps_k[4] ? 3'd2 : ps_k[3] ? 3'd3 : ps_k[2] ? 3'd4 : ps_k[1] ? 3'd5 : 3'd6);
 		wire [2:0] el_oh_k = (LINE_SHIFT == 5) ?
-			{ps_k[3], ps_k[4], 1'b0} :
+			{ps_k[3] | (ps_k[4] & r_ms2_s0), ps_k[4] & !r_ms2_s0, 1'b0} :
 			{ps_k[4], 2'b00};
 		wire [3:0] dst_mask_k = {
 			!ps_k[4],
@@ -2239,7 +2239,7 @@ module atg_rop_wpix #(
 			i_smask[{2'd1, n_lo3[1:0]}],
 			i_smask[{2'd0, n_lo3[1:0]}]
 		};
-		wire mk_ms_k = (el_oh_k[2] || (k < 2)) && sm_col_k[ln];
+		wire mk_ms_k = (((LINE_SHIFT == 5) ? (el_oh_k[2] && !ps[4]) : el_oh_k[2]) || (k < 2)) && sm_col_k[ln];
 		wire mk_k = multi_slot[k] ? mk_ms_k : i_smask[{ln, i_g_k}];
 		assign mk_comb[k] = mk_k;
 

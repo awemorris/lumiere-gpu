@@ -292,7 +292,7 @@ module atg_su_quadrant16 #(
 		.t_req_valid(c_req_v[0]), .t_req_ready(c_req_r[0]), .t_req_data(c_req_d0), .t_req_last(c_req_l[0]),
 		.t_rsp_valid(c_rsp_v[0]), .t_rsp_ready(c_rsp_r[0]), .t_rsp_data(c_rsp_d0),
 		.p_at_valid(c_at_v[0]), .p_at_ready(c_at_r[0]), .p_at_op(c_at_op[0*4 +: 4]),
-		.p_at_addr(c_at_addr[0*30 +: 30]), .p_at_a(c_at_a[0*32 +: 32]), .p_at_b(c_at_b[0*32 +: 32]),
+		.p_at_addr(c_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[0*32 +: 32]), .p_at_b(c_at_b[0*32 +: 32]),
 		.p_at_stage(c_at_stage[0*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[0]), .p_at_old(w_at_old), .p_at_error(w_at_err),
 		.su0_mesh_valid(su0_mesh_valid), .su0_mesh_ready(su0_mesh_ready), .su0_mesh_tri(su0_mesh_tri),
 		.su0_mesh_last(su0_mesh_last), .su0_mesh_id(su0_mesh_id),
@@ -343,7 +343,7 @@ module atg_su_quadrant16 #(
 		.t_req_valid(c_req_v[1]), .t_req_ready(c_req_r[1]), .t_req_data(c_req_d1), .t_req_last(c_req_l[1]),
 		.t_rsp_valid(c_rsp_v[1]), .t_rsp_ready(c_rsp_r[1]), .t_rsp_data(c_rsp_d1),
 		.p_at_valid(c_at_v[1]), .p_at_ready(c_at_r[1]), .p_at_op(c_at_op[1*4 +: 4]),
-		.p_at_addr(c_at_addr[1*30 +: 30]), .p_at_a(c_at_a[1*32 +: 32]), .p_at_b(c_at_b[1*32 +: 32]),
+		.p_at_addr(c_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[1*32 +: 32]), .p_at_b(c_at_b[1*32 +: 32]),
 		.p_at_stage(c_at_stage[1*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[1]), .p_at_old(w_at_old), .p_at_error(w_at_err),
 		.su0_mesh_valid(u_q1_mv), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q1_mt),
 		.su0_mesh_last(u_q1_ml), .su0_mesh_id(u_q1_mi),
@@ -394,7 +394,7 @@ module atg_su_quadrant16 #(
 		.t_req_valid(c_req_v[2]), .t_req_ready(c_req_r[2]), .t_req_data(c_req_d2), .t_req_last(c_req_l[2]),
 		.t_rsp_valid(c_rsp_v[2]), .t_rsp_ready(c_rsp_r[2]), .t_rsp_data(c_rsp_d2),
 		.p_at_valid(c_at_v[2]), .p_at_ready(c_at_r[2]), .p_at_op(c_at_op[2*4 +: 4]),
-		.p_at_addr(c_at_addr[2*30 +: 30]), .p_at_a(c_at_a[2*32 +: 32]), .p_at_b(c_at_b[2*32 +: 32]),
+		.p_at_addr(c_at_addr[2*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[2*32 +: 32]), .p_at_b(c_at_b[2*32 +: 32]),
 		.p_at_stage(c_at_stage[2*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[2]), .p_at_old(w_at_old), .p_at_error(w_at_err),
 		.su0_mesh_valid(u_q2_mv), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q2_mt),
 		.su0_mesh_last(u_q2_ml), .su0_mesh_id(u_q2_mi),
@@ -445,7 +445,7 @@ module atg_su_quadrant16 #(
 		.t_req_valid(c_req_v[3]), .t_req_ready(c_req_r[3]), .t_req_data(c_req_d3), .t_req_last(c_req_l[3]),
 		.t_rsp_valid(c_rsp_v[3]), .t_rsp_ready(c_rsp_r[3]), .t_rsp_data(c_rsp_d3),
 		.p_at_valid(c_at_v[3]), .p_at_ready(c_at_r[3]), .p_at_op(c_at_op[3*4 +: 4]),
-		.p_at_addr(c_at_addr[3*30 +: 30]), .p_at_a(c_at_a[3*32 +: 32]), .p_at_b(c_at_b[3*32 +: 32]),
+		.p_at_addr(c_at_addr[3*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(c_at_a[3*32 +: 32]), .p_at_b(c_at_b[3*32 +: 32]),
 		.p_at_stage(c_at_stage[3*2 +: 2]), .p_at_rsp_valid(c_at_rsp_v[3]), .p_at_old(w_at_old), .p_at_error(w_at_err),
 		.su0_mesh_valid(u_q3_mv), .su0_mesh_ready(1'b1), .su0_mesh_tri(u_q3_mt),
 		.su0_mesh_last(u_q3_ml), .su0_mesh_id(u_q3_mi),
@@ -594,7 +594,7 @@ module atg_su_quadrant16 #(
 	end
 	endgenerate
 
-	atg_atom_rt #(.K(4), .ATOM_AW(30)) u_q16_atomrt (
+	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_q16_atomrt (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v), .c_at_ready(c_at_r), .c_at_op(c_at_op),
 		.c_at_addr(c_at_addr), .c_at_a(c_at_a), .c_at_b(c_at_b), .c_at_stage(c_at_stage),

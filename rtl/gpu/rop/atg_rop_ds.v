@@ -162,7 +162,6 @@ module atg_rop_ds #(
 		if (!rst_n) begin
 			ms4_rep <= 7'd0;
 			ms2_rep <= 7'd0;
-			ms2_rep <= 7'd0;
 			dbg_color_lo <= 32'd0;
 			dbg_color_hi <= 32'd0;
 			ds_base <= 32'd0;
@@ -206,8 +205,8 @@ module atg_rop_ds #(
 				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
 			end
 			if (we_ms_b) begin
-				ms4_rep <= {3{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
-				ms2_rep <= {3{st_wdata[3:0] == 4'd1}};
+				ms4_rep <= {7{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
+				ms2_rep <= {7{st_wdata[3:0] == 4'd1}};
 			end
 		end
 	end
@@ -248,7 +247,6 @@ module atg_rop_ds #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			ms4_rep <= 7'd0;
-			ms2_rep <= 7'd0;
 			ms2_rep <= 7'd0;
 			dbg_color_lo <= 32'd0;
 			dbg_color_hi <= 32'd0;
@@ -296,8 +294,8 @@ module atg_rop_ds #(
 				d32_rep_bus <= 6'd0;
 			end
 			if (we_ms_b) begin
-				ms4_rep <= {6{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
-				ms2_rep <= {6{st_wdata[3:0] == 4'd1}};
+				ms4_rep <= {7{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
+				ms2_rep <= {7{st_wdata[3:0] == 4'd1}};
 			end
 		end
 	end
@@ -794,7 +792,8 @@ module atg_rop_ds #(
 	};
 
 	/* the entry's byte in the line: (S x + s) ps from the row's address */
-	wire [2:0] ent = ms4_rep[3] ? e_bo_rep[0] : {2'b00, e_bo_rep[0][2]};
+	wire [2:0] ent = ms2_rep[3] ? {1'b0, e_bo_rep[0][2], e_bo_rep[0][0]} :
+		ms4_rep[3] ? e_bo_rep[0] : {2'b00, e_bo_rep[0][2]};
 	wire [LINE_SHIFT-1:0] bo;
 	wire [LINE_SHIFT-1:0] bo_rep [0:3];
 	wire bo_co_unused;
@@ -820,19 +819,23 @@ module atg_rop_ds #(
 	generate
 	for (gbor = 0; gbor < 4; gbor = gbor + 1) begin : g_bo_rep
 		wire ms4_b = ms4_rep[4 + (gbor / 2)];
+		wire ms2_b = ms2_rep[4 + (gbor / 2)];
 		wire d16_b = d16_buf[6 + 2 * (gbor / 2)];
 `ifdef SYNTH_KINTEX7
-		wire [2:0] ent_r = ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
+		wire [2:0] ent_r = ms2_b ? {1'b0, e_bo_rep[1 + gbor][2], e_bo_rep[1 + gbor][0]} :
+			ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
 		am_add #(.W(LINE_SHIFT)) u_bo_r (.a(addr[LINE_SHIFT-1:0]),
 			.b(d16_b ? {{(LINE_SHIFT-4){1'b0}}, ent_r, 1'b0} : {{(LINE_SHIFT-5){1'b0}}, ent_r, 2'b00}),
 			.ci(1'b0), .s(bo_rep[gbor]), .co(bo_rep_co_u[gbor]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-		wire [2:0] ent_r = ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
+		wire [2:0] ent_r = ms2_b ? {1'b0, e_bo_rep[1 + gbor][2], e_bo_rep[1 + gbor][0]} :
+			ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
 		am_add #(.W(LINE_SHIFT)) u_bo_r (.a(addr[LINE_SHIFT-1:0]),
 			.b(d16_b ? {{(LINE_SHIFT-4){1'b0}}, ent_r, 1'b0} : {{(LINE_SHIFT-5){1'b0}}, ent_r, 2'b00}),
 			.ci(1'b0), .s(bo_rep[gbor]), .co(bo_rep_co_u[gbor]));
 `else
-		wire [2:0] ent_r = ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
+		wire [2:0] ent_r = ms2_b ? {1'b0, e_bo_rep[1 + gbor][2], e_bo_rep[1 + gbor][0]} :
+			ms4_b ? e_bo_rep[1 + gbor] : {2'b00, e_bo_rep[1 + gbor][2]};
 		wire [LINE_SHIFT-2:0] bor_b =
 			d16_b ? {{(LINE_SHIFT-4){1'b0}}, ent_r} :
 			        {{(LINE_SHIFT-5){1'b0}}, ent_r, 1'b0};
@@ -2544,6 +2547,16 @@ module atg_rop_ds #(
 						wr_any_rep <= 3'd7;
 					end
 				end
+				e <= e_next;
+				r_e_last <= (e_next == (ms2_rep[2] ? 3'd5 : ms4_rep[2] ? 3'd7 : 3'd4));
+				begin : p_ebor_k7
+					integer ien;
+					for (ien = 0; ien < 8; ien = ien + 1)
+						e_bo_rep[ien] <= {
+							ms2_rep[2] ? (e_bo_rep[ien][2] ^ e_bo_rep[ien][0]) : ms4_rep[2] ? (e_bo_rep[ien][2] ^ (e_bo_rep[ien][1] & e_bo_rep[ien][0])) : ~e_bo_rep[ien][2],
+							ms2_rep[2] ? 1'b0 : ms4_rep[2] ? (e_bo_rep[ien][1] ^ e_bo_rep[ien][0]) : e_bo_rep[ien][1],
+							(ms2_rep[2] || ms4_rep[2]) ? ~e_bo_rep[ien][0] : e_bo_rep[ien][0]};
+				end
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (test_mask_rep[0]) begin
 					if (!test_pass)
@@ -2552,6 +2565,16 @@ module atg_rop_ds #(
 						wr_any <= 1'b1;
 						wr_any_rep <= 3'd7;
 					end
+				end
+				e <= e_next;
+				r_e_last <= (e_next == (ms2_rep[2] ? 3'd5 : ms4_rep[2] ? 3'd7 : 3'd4));
+				begin : p_ebor_ku
+					integer ien;
+					for (ien = 0; ien < 8; ien = ien + 1)
+						e_bo_rep[ien] <= {
+							ms2_rep[2] ? (e_bo_rep[ien][2] ^ e_bo_rep[ien][0]) : ms4_rep[2] ? (e_bo_rep[ien][2] ^ (e_bo_rep[ien][1] & e_bo_rep[ien][0])) : ~e_bo_rep[ien][2],
+							ms2_rep[2] ? 1'b0 : ms4_rep[2] ? (e_bo_rep[ien][1] ^ e_bo_rep[ien][0]) : e_bo_rep[ien][1],
+							(ms2_rep[2] || ms4_rep[2]) ? ~e_bo_rep[ien][0] : e_bo_rep[ien][0]};
 				end
 `else
 				if (test_mask_rep[0] && (test_wbe_rep[0] != 4'd0)) begin

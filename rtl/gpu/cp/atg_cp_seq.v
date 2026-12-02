@@ -1635,12 +1635,12 @@ module atg_cp_seq #(
 	wire gh_cap_iso = (HAS_HW_WALKER != 0) || (HAS_PROT != 0);
 	wire gh_abs1 = ((((h_lo_dec == 4'h2) || (h_lo_dec == 4'h3) || (h_lo_dec == 4'h6)) && !gh_cap_iso) ||
 		(((h_lo_dec == 4'h7) || (h_lo_dec == 4'h8)) && (HAS_HW_WALKER == 0)));
-	wire gh_abs2 = (((h_lo_dec == 4'h7) || (h_lo_dec[3:1] == 3'b100)) && !UNITS[2]) ||
-		((h_lo_dec == 4'ha) && (!UNITS[6] || HAS_MESH == 0)) ||
+	wire gh_abs2 = ((h_lo_dec == 4'ha) && (!UNITS[6] || HAS_MESH == 0)) ||
 		((h_lo_dec != 4'hf) && !UNITS[6]);
 	wire gh_abs3 = ((h_lo_dec == 4'h0) && !UNITS[6]) ||
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
-		((h_lo_dec[3:1] == 3'b011) && !UNITS[4]);
+		((h_lo_dec == 4'h5) && (HAS_CPU == 0)) ||
+		((h_lo_dec[3:1] == 3'b011) && (!UNITS[6] || (HAS_CPU == 0)));
 	wire gh_abs4 = !h_lo_dec[3] && (h_lo_dec[2:0] != 3'd7) && !UNITS[1];
 	wire gh_abs5 = !h_lo_dec[3] && (HAS_DISP == 0);
 	wire ghci_absent_op = (gh_r1 & gh_abs1) | (gh_r2 & gh_abs2) | (gh_r3 & gh_abs3) | (gh_r4 & gh_abs4) | (gh_r5 & gh_abs5);

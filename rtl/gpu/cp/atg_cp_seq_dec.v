@@ -188,18 +188,17 @@ module atg_cp_seq_dec #(
 		(((glo == 4'h2) || (glo == 4'h3) || (glo == 4'h6)) && !cap_iso) ||
 		(((glo == 4'h7) || (glo == 4'h8)) && (HAS_HW_WALKER == 0))
 	);
-	wire g_abs_h2_draw = g_hi2 && (glo[3:2] == 2'b01) && (glo[1:0] != 2'b11) && !UNITS[2];
 	wire g_abs_h2_mesh = g_hi2 && (glo == 4'hA) && (!UNITS[6] || HAS_MESH == 0);
 	wire g_abs_h2_disp = g_hi2 && (glo != 4'hF) && !UNITS[6];
 	wire g_abs_h3 = g_hi3 && (
 		((glo == 4'h0) && !UNITS[6]) ||
 		((glo == 4'h2) && !HAS_SECONDARY_RING) ||
 		((glo == 4'h5) && (HAS_CPU == 0)) ||
-		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[4] || (HAS_CPU == 0)))
+		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[6] || (HAS_CPU == 0)))
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
 	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (HAS_DISP == 0);
-	wire g_absent_w = g_abs_h1 || g_abs_h2_draw || g_abs_h2_mesh || g_abs_h2_disp ||
+	wire g_absent_w = g_abs_h1 || g_abs_h2_mesh || g_abs_h2_disp ||
 	                  g_abs_h3 || g_abs_h4 || g_abs_h5;
 
 	/* Per-group 4-bit need & short using pre-decoded 2-bit halves of glo[3:0]. */

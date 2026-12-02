@@ -26,6 +26,7 @@ module atg_rx_bary (
 	input wire rst_n,
 	input wire i_start,
 	input wire i_dz,
+	input wire i_ms2,
 	input wire [383:0] i_pl,	/* (z, 1/w, b0/w, b1/w) x (A, B, C) */
 	input wire [15:0] i_qx,
 	input wire [15:0] i_qy,
@@ -456,8 +457,8 @@ module atg_rx_bary (
 
 	generate
 	for (gl = 0; gl < 4; gl = gl + 1) begin : g_fp_units
-		wire [31:0] sdx_c = sdx(gl[1:0]);
-		wire [31:0] sdy_c = sdy(gl[1:0]);
+		wire [31:0] sdx_c = i_ms2 ? (gl[0] ? 32'hBE800000 : 32'h3E800000) : sdx(gl[1:0]);
+		wire [31:0] sdy_c = i_ms2 ? (gl[0] ? 32'hBE800000 : 32'h3E800000) : sdy(gl[1:0]);
 `ifdef MUT_DZ_SIGN
 		wire [31:0] ds_nxt = {~fa1_r[gl][31], fa1_r[gl][30:0]};
 `else

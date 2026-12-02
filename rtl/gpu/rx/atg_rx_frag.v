@@ -135,6 +135,7 @@ module atg_rx_frag #(
 	reg ms4;	/* MS_CTRL[3:0] = 1 (2x) or 2 (4x) */
 	reg ms2;	/* MS_CTRL[3:0] = 1 (2x) */
 	reg cent;	/* MS_CTRL[4] */
+	reg sample_sh;	/* MS_CTRL[5] */
 	reg dclip;	/* DEPTH_CLAMP[1] (CAPS[30]): r3 not clamped when depth clip and not clamp */
 
 	wire [6:0] st_vc_m1;
@@ -161,6 +162,7 @@ module atg_rx_frag #(
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
 			cent <= 1'b0;
+			sample_sh <= 1'b0;
 		end else if (st_we && st_idx == GHCI_S_VARYING_COUNT) begin
 			vc <= vc_gt_64 ? 7'd64 : st_wdata[6:0];
 			vc_m1 <= vc_gt_64 ? 7'd63 : st_vc_m1;
@@ -168,6 +170,7 @@ module atg_rx_frag #(
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
 			cent <= (ENABLE_MSAA != 0) && st_wdata[4];
+			sample_sh <= (ENABLE_MSAA != 0) && st_wdata[5];
 		end
 
 	/* The triangle: 12 plane words (z, 1/w, b0/w, b1/w × A, B, C), bbox origin, PT entries. */
@@ -250,13 +253,46 @@ module atg_rx_frag #(
 `else
 	(* dont_touch = "true", extract_reset = "no" *) reg [2:0] r_qi_rep [0:6];
 `endif
+	/* Sample shading splitter (MS_CTRL[5] && ms4): iterate covered samples per quad. */
+	reg [1:0] ss_s;
+	wire ss_en = sample_sh && ms4;
+	wire [1:0] ss_max = ms2 ? 2'd1 : 2'd3;
+	wire [3:0] ss_cov = {fq_scov[{2'd3, ss_s}], fq_scov[{2'd2, ss_s}], fq_scov[{2'd1, ss_s}], fq_scov[{2'd0, ss_s}]};
+	wire [3:0] ss_lane_mask = (ss_s == 2'd0) ? 4'b0001 : (ss_s == 2'd1) ? 4'b0010 : (ss_s == 2'd2) ? 4'b0100 : 4'b1000;
+	wire [15:0] fq_scov_eff = ss_en ? {
+		(ss_cov[3] ? ss_lane_mask : 4'd0),
+		(ss_cov[2] ? ss_lane_mask : 4'd0),
+		(ss_cov[1] ? ss_lane_mask : 4'd0),
+		(ss_cov[0] ? ss_lane_mask : 4'd0)
+	} : fq_scov;
+	wire [3:0] fq_ccov_eff = ss_en ? ss_cov : fq_ccov;
+	wire fq_v_ss = fq_valid && (fq_end || (ss_cov != 4'd0));
+	wire fq_valid_eff = ss_en ? fq_v_ss : fq_valid;
+	wire fq_end_eff = fq_end;
+`ifdef SYNTH_ASIC
+	wire [15:0] fq_valid_v_eff = ss_en ? {16{fq_v_ss}} : fq_valid_v;
+	wire [19:0] fq_end_v_eff = ss_en ? {20{fq_end}} : fq_end_v;
+`endif
+	wire fq_ready_int;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync)
+			ss_s <= 2'd0;
+		else if (!ss_en)
+			ss_s <= 2'd0;
+		else if (fq_valid && fq_end && fq_ready_int)
+			ss_s <= 2'd0;
+		else if (fq_valid && !fq_end && ((ss_cov == 4'd0) || fq_ready_int))
+			ss_s <= (ss_s == ss_max) ? 2'd0 : {ss_s[1] ^ ss_s[0], ~ss_s[0]};
+	end
 `ifdef SYNTH_ASIC
 	assign fq_ready_v = r_st_col_out_v & (~r_n3_out_v);
-	assign fq_ready = r_st_col && !n[3];
-	wire fq_take = fq_valid_v[9] && fq_ready;
+	assign fq_ready_int = r_st_col && !n[3];
+	assign fq_ready = ss_en ? (!fq_valid ? fq_ready_int : fq_end ? fq_ready_int : ((ss_cov == 4'd0) ? (ss_s == ss_max) : (fq_ready_int && (ss_s == ss_max)))) : fq_ready_int;
+	wire fq_take = fq_valid_v_eff[9] && fq_ready_int;
 `else
-	assign fq_ready = (st == S_COL) && !n[3];
-	wire fq_take = fq_valid && fq_ready;
+	assign fq_ready_int = (st == S_COL) && !n[3];
+	assign fq_ready = ss_en ? (!fq_valid ? fq_ready_int : fq_end ? fq_ready_int : ((ss_cov == 4'd0) ? (ss_s == ss_max) : (fq_ready_int && (ss_s == ss_max)))) : fq_ready_int;
+	wire fq_take = fq_valid_eff && fq_ready_int;
 `endif
 
 	/* Buffered fq_xy for 8 quad array entries (fanout 8) */
@@ -275,39 +311,42 @@ module atg_rx_frag #(
 	integer k_in;
 	always @(*) begin
 		for (k_in = 0; k_in < 4; k_in = k_in + 1) begin
-			fq_osel_in[3 * k_in +: 3] = (fq_ccov[k_in] || (fq_scov[4 * k_in +: 4] == 4'd0)) ? 3'd0 :
-				ms2 ? (fq_scov[4 * k_in + 0] ? 3'd5 : 3'd6) :
-				fq_scov[4 * k_in + 0] ? 3'd1 : fq_scov[4 * k_in + 1] ? 3'd2 :
-				fq_scov[4 * k_in + 2] ? 3'd3 : 3'd4;
+			fq_osel_in[3 * k_in +: 3] = ss_en ?
+				(ms2 ? (ss_s[0] ? 3'd6 : 3'd5) :
+				 (ss_s == 2'd0) ? 3'd1 : (ss_s == 2'd1) ? 3'd2 : (ss_s == 2'd2) ? 3'd3 : 3'd4) :
+				((fq_ccov_eff[k_in] || (fq_scov_eff[4 * k_in +: 4] == 4'd0)) ? 3'd0 :
+				ms2 ? (fq_scov_eff[4 * k_in + 0] ? 3'd5 : 3'd6) :
+				fq_scov_eff[4 * k_in + 0] ? 3'd1 : fq_scov_eff[4 * k_in + 1] ? 3'd2 :
+				fq_scov_eff[4 * k_in + 2] ? 3'd3 : 3'd4);
 		end
 	end
 	wire fq_needc_in =
-		(!fq_ccov[0] && (fq_scov[3:0]   != 4'd0)) ||
-		(!fq_ccov[1] && (fq_scov[7:4]   != 4'd0)) ||
-		(!fq_ccov[2] && (fq_scov[11:8]  != 4'd0)) ||
-		(!fq_ccov[3] && (fq_scov[15:12] != 4'd0));
+		(!fq_ccov_eff[0] && (fq_scov_eff[3:0]   != 4'd0)) ||
+		(!fq_ccov_eff[1] && (fq_scov_eff[7:4]   != 4'd0)) ||
+		(!fq_ccov_eff[2] && (fq_scov_eff[11:8]  != 4'd0)) ||
+		(!fq_ccov_eff[3] && (fq_scov_eff[15:12] != 4'd0));
 
 	for (gi_t = 0; gi_t < 8; gi_t = gi_t + 1) begin : g_quad_arr
 `ifdef SYNTH_ASIC
-		wire fqv_xy = (gi_t < 4) ? fq_valid_v[0] : fq_valid_v[1];
-		wire fqe_xy = (gi_t < 4) ? fq_end_v[0]   : fq_end_v[1];
-		wire fqv_s0 = (gi_t < 4) ? fq_valid_v[2] : fq_valid_v[10];
-		wire fqe_s0 = (gi_t < 4) ? fq_end_v[2]   : fq_end_v[10];
-		wire fqv_s1 = (gi_t < 4) ? fq_valid_v[3] : fq_valid_v[11];
-		wire fqe_s1 = (gi_t < 4) ? fq_end_v[3]   : fq_end_v[11];
-		wire fqv_os = (gi_t < 4) ? fq_valid_v[4] : fq_valid_v[12];
-		wire fqe_os = (gi_t < 4) ? fq_end_v[4]   : fq_end_v[12];
+		wire fqv_xy = (gi_t < 4) ? fq_valid_v_eff[0] : fq_valid_v_eff[1];
+		wire fqe_xy = (gi_t < 4) ? fq_end_v_eff[0]   : fq_end_v_eff[1];
+		wire fqv_s0 = (gi_t < 4) ? fq_valid_v_eff[2] : fq_valid_v_eff[10];
+		wire fqe_s0 = (gi_t < 4) ? fq_end_v_eff[2]   : fq_end_v_eff[10];
+		wire fqv_s1 = (gi_t < 4) ? fq_valid_v_eff[3] : fq_valid_v_eff[11];
+		wire fqe_s1 = (gi_t < 4) ? fq_end_v_eff[3]   : fq_end_v_eff[11];
+		wire fqv_os = (gi_t < 4) ? fq_valid_v_eff[4] : fq_valid_v_eff[12];
+		wire fqe_os = (gi_t < 4) ? fq_end_v_eff[4]   : fq_end_v_eff[12];
 		(* keep = "true" *) wire q_we_x  = r_qslot_x[gi_t]  && fqv_xy && !fqe_xy;
 		(* keep = "true" *) wire q_we_y  = r_qslot_y[gi_t]  && fqv_xy && !fqe_xy;
 		(* keep = "true" *) wire q_we_s0 = r_qslot_s0[gi_t] && fqv_s0 && !fqe_s0;
 		(* keep = "true" *) wire q_we_s1_a = r_qslot_s1[gi_t] && fqv_s1 && !fqe_s1;
-		(* keep = "true" *) wire q_we_s1_b = r_qslot_s1[gi_t] && ((gi_t < 4) ? fq_valid_v[13] : fq_valid_v[14]) && !((gi_t < 4) ? fq_end_v[13] : fq_end_v[14]);
+		(* keep = "true" *) wire q_we_s1_b = r_qslot_s1[gi_t] && ((gi_t < 4) ? fq_valid_v_eff[13] : fq_valid_v_eff[14]) && !((gi_t < 4) ? fq_end_v_eff[13] : fq_end_v_eff[14]);
 		wire q_clr_sync_lo = r_qclr_lo[gi_t];
 		wire q_clr_sync_hi = r_qclr_hi[gi_t];
 `else
-		(* dont_touch = "true" *) wire q_we_x  = (st == S_COL) && fq_valid && !n[3] && !fq_end && (n[2:0] == gi_t[2:0]);
-		(* dont_touch = "true" *) wire q_we_y  = (st == S_COL) && fq_valid && !n[3] && !fq_end && (n[2:0] == gi_t[2:0]);
-		(* dont_touch = "true" *) wire q_we_s  = (st == S_COL) && fq_valid && !n[3] && !fq_end && (n[2:0] == gi_t[2:0]);
+		(* dont_touch = "true" *) wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		(* dont_touch = "true" *) wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		(* dont_touch = "true" *) wire q_we_s  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
 		wire q_we_s0 = q_we_s;
 		wire q_we_s1 = q_we_s;
 		(* dont_touch = "true" *) wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
@@ -323,18 +362,18 @@ module atg_rx_frag #(
 				if (q_clr_sync_lo)
 					qbs_arr[gi_t][7:0] <= 8'd0;
 				else if (q_we_s0)
-					qbs_arr[gi_t][7:0] <= fq_scov[7:0];
+					qbs_arr[gi_t][7:0] <= fq_scov_eff[7:0];
 				if (q_clr_sync_hi) begin
 					qbs_arr[gi_t][15:8] <= 8'd0;
 					qneedc_arr[gi_t] <= 1'b0;
 `ifdef SYNTH_ASIC
 				end else begin
-					if (q_we_s1_a) qbs_arr[gi_t][15:8] <= fq_scov[15:8];
+					if (q_we_s1_a) qbs_arr[gi_t][15:8] <= fq_scov_eff[15:8];
 					if (q_we_s1_b) qneedc_arr[gi_t] <= fq_needc_in;
 				end
 `else
 				end else if (q_we_s1) begin
-					qbs_arr[gi_t][15:8] <= fq_scov[15:8];
+					qbs_arr[gi_t][15:8] <= fq_scov_eff[15:8];
 					qneedc_arr[gi_t] <= fq_needc_in;
 				end
 `endif
@@ -409,12 +448,12 @@ module atg_rx_frag #(
 	wire [127:0] ob0, ob1, ob2, oz, ods;
 `ifdef SYNTH_ASIC
 	atg_rx_bary bary (.clk(clk), .rst_n(rst_n), .i_start(bgo && !r_st_dz),
-		.i_dz(bgo && r_st_dz), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
+		.i_dz(bgo && r_st_dz), .i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
 		.i_osel(bary_osel_in), .busy(b_busy), .o_done(b_done), .o_b0(ob0),
 		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods));
 `else
 	atg_rx_bary bary (.clk(clk), .rst_n(rst_n), .i_start(bgo && st != S_DZ),
-		.i_dz(bgo && st == S_DZ), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
+		.i_dz(bgo && st == S_DZ), .i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
 		.i_osel(bary_osel_in), .busy(b_busy), .o_done(b_done), .o_b0(ob0),
 		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods));
 `endif
@@ -430,6 +469,14 @@ module atg_rx_frag #(
 	(* extract_reset = "no" *) reg [31:0] r_yc [0:1];
 	wire [3:0] xy_bo_unused;
 	generate
+	wire [2:0] ss_x_frac = !sample_sh ? 3'd4 :
+		(r_osel[2:0] == 3'd1) ? 3'd3 : (r_osel[2:0] == 3'd2) ? 3'd7 :
+		(r_osel[2:0] == 3'd3) ? 3'd1 : (r_osel[2:0] == 3'd4) ? 3'd5 :
+		(r_osel[2:0] == 3'd5) ? 3'd6 : (r_osel[2:0] == 3'd6) ? 3'd2 : 3'd4;
+	wire [2:0] ss_y_frac = !sample_sh ? 3'd4 :
+		(r_osel[2:0] == 3'd1) ? 3'd1 : (r_osel[2:0] == 3'd2) ? 3'd3 :
+		(r_osel[2:0] == 3'd3) ? 3'd5 : (r_osel[2:0] == 3'd4) ? 3'd7 :
+		(r_osel[2:0] == 3'd5) ? 3'd6 : (r_osel[2:0] == 3'd6) ? 3'd2 : 3'd4;
 	for (gi_t = 0; gi_t < 2; gi_t = gi_t + 1) begin : g_xy_pipe
 		wire [15:0] xl_w = {qx[15:1], (gi_t == 1) ? 1'b1 : qx[0]};
 		wire [15:0] yl_w = {qy[15:1], (gi_t == 1) ? 1'b1 : qy[0]};
@@ -437,13 +484,13 @@ module atg_rx_frag #(
 			r_xl[gi_t] <= xl_w;
 			r_yl[gi_t] <= yl_w;
 		end
-		atg_rx_fix2f_pipe #(.W(17), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_xl[gi_t][14:0], 1'b1}), .o_f(x2_p[gi_t]));
-		atg_rx_fix2f_pipe #(.W(17), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_yl[gi_t][14:0], 1'b1}), .o_f(y2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_xl[gi_t][14:0], ss_x_frac}), .o_f(x2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_yl[gi_t][14:0], ss_y_frac}), .o_f(y2_p[gi_t]));
 
-		/* Subtract 1 from exponent (bits [30:23]) via 8-bit am_sub (0 Pre-LUTs, 0 Post-LUTs) */
+		/* Subtract 3 from exponent (bits [30:23]) via 8-bit am_sub (0 Pre-LUTs, 0 Post-LUTs) */
 		wire [7:0] exp_x_m1, exp_y_m1;
-		am_sub #(.W(8)) u_ex (.a(x2_p[gi_t][30:23]), .b(8'd1), .bi(1'b0), .d(exp_x_m1), .bo(xy_bo_unused[2 * gi_t + 0]));
-		am_sub #(.W(8)) u_ey (.a(y2_p[gi_t][30:23]), .b(8'd1), .bi(1'b0), .d(exp_y_m1), .bo(xy_bo_unused[2 * gi_t + 1]));
+		am_sub #(.W(8)) u_ex (.a(x2_p[gi_t][30:23]), .b(8'd3), .bi(1'b0), .d(exp_x_m1), .bo(xy_bo_unused[2 * gi_t + 0]));
+		am_sub #(.W(8)) u_ey (.a(y2_p[gi_t][30:23]), .b(8'd3), .bi(1'b0), .d(exp_y_m1), .bo(xy_bo_unused[2 * gi_t + 1]));
 
 		always @(posedge clk) begin
 			r_xc[gi_t] <= {x2_p[gi_t][31], exp_x_m1, x2_p[gi_t][22:0]};
@@ -1039,7 +1086,7 @@ module atg_rx_frag #(
 			case (st)
 			S_COL:
 				if (fq_take) begin
-					if (fq_end) begin
+					if (fq_end_eff) begin
 						if (n != 4'd0) st <= S_ALLOC;
 					end else if (n == 4'd7) begin
 						st <= S_ALLOC;
@@ -1049,7 +1096,6 @@ module atg_rx_frag #(
 				if (fl_gnt_fsm) begin
 					pos_phase <= 1'b1;
 					rd_done <= 1'b0;
-			pos_phase <= 1'b0;
 					map_done <= 1'b0;
 					r_copy_armed <= 1'b0; r_copy_armed_b <= 1'b0;
 					if (ms4 && !dz_done) begin
@@ -1174,7 +1220,7 @@ module atg_rx_frag #(
 		if (rst_sync) begin
 			n <= 4'd0; n_m1 <= 3'd0; qi <= 3'd0;
 		end else begin
-			if (r_st_col_d && !r_n3_d && fq_valid_v[8] && !fq_end_v[8]) begin
+			if (r_st_col_d && !r_n3_d && fq_valid_v_eff[8] && !fq_end_v_eff[8]) begin
 				n <= n1; n_m1 <= n[2:0];
 			end else if (r_st_go_v[4] && r_go_seq_done_v[4]) begin
 				n <= 4'd0;
@@ -1192,8 +1238,8 @@ module atg_rx_frag #(
 			qcc_lo <= 16'd0;
 		end else if (r_st_go_v[5] && r_go_seq_done_v[5]) begin
 			qcc_lo <= 16'd0;
-		end else if (r_st_col_d && !r_n3_d && fq_valid_v[9] && !fq_end_v[9] && !n[2]) begin
-			qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov;
+		end else if (r_st_col_d && !r_n3_d && fq_valid_v_eff[9] && !fq_end_v_eff[9] && !n[2]) begin
+			qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 		end
 	end
 
@@ -1202,8 +1248,8 @@ module atg_rx_frag #(
 			qcc_hi <= 16'd0;
 		end else if (r_st_go_v[6] && r_go_seq_done_v[6]) begin
 			qcc_hi <= 16'd0;
-		end else if (r_st_col_e && !r_n3_e && fq_valid_v[9] && !fq_end_v[9] && n[2]) begin
-			qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov;
+		end else if (r_st_col_e && !r_n3_e && fq_valid_v_eff[9] && !fq_end_v_eff[9] && n[2]) begin
+			qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 		end
 	end
 
@@ -1293,12 +1339,12 @@ module atg_rx_frag #(
 			case (st)
 			S_COL:
 				if (fq_take) begin
-					if (fq_end) begin
+					if (fq_end_eff) begin
 						if (n != 4'd0)
 							st <= S_ALLOC;
 					end else begin
-						if (!n[2]) qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov;
-						else       qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov;
+						if (!n[2]) qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
+						else       qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 						n <= n1;
 						n_m1 <= n[2:0];
 						if (n == 4'd7)
@@ -1415,16 +1461,16 @@ module atg_rx_frag #(
 	reg r_n_nz_a, r_n_nz_b, r_n_nz_c, r_n_nz_d, r_n_nz_e;
 	reg r_n7_a, r_n7_b, r_n7_c, r_n7_d, r_n7_e;
 	reg [4:0] r_st_go_qslot, r_go_done_qslot;
-	wire fq_take_a = r_st_col_a && !r_n3_a && fq_valid_v[5];
-	wire fq_take_b = r_st_col_b && !r_n3_b && fq_valid_v[5];
-	wire fq_take_c = r_st_col_c && !r_n3_c && fq_valid_v[5];
-	wire fq_take_d = r_st_col_d && !r_n3_d && fq_valid_v[6];
-	wire fq_take_e = r_st_col_e && !r_n3_e && fq_valid_v[6];
-	(* keep = "true" *) wire fq_take_st0_a = r_st_col_b && !r_n3_b && fq_valid_v[7];
-	(* keep = "true" *) wire fq_take_st0_b = r_st_col_a && !r_n3_a && fq_valid_v[15];
-	(* keep = "true" *) wire fq_take_st1_a = r_st_col_c && !r_n3_c && fq_valid_v[8];
-	(* keep = "true" *) wire fq_take_st1_b = r_st_col_f && !r_n3_f && fq_valid_v[15];
-	(* keep = "true" *) wire fq_take_fsm   = r_st_col_a && !r_n3_a && fq_valid_v[7];
+	wire fq_take_a = r_st_col_a && !r_n3_a && fq_valid_v_eff[5];
+	wire fq_take_b = r_st_col_b && !r_n3_b && fq_valid_v_eff[5];
+	wire fq_take_c = r_st_col_c && !r_n3_c && fq_valid_v_eff[5];
+	wire fq_take_d = r_st_col_d && !r_n3_d && fq_valid_v_eff[6];
+	wire fq_take_e = r_st_col_e && !r_n3_e && fq_valid_v_eff[6];
+	(* keep = "true" *) wire fq_take_st0_a = r_st_col_b && !r_n3_b && fq_valid_v_eff[7];
+	(* keep = "true" *) wire fq_take_st0_b = r_st_col_a && !r_n3_a && fq_valid_v_eff[15];
+	(* keep = "true" *) wire fq_take_st1_a = r_st_col_c && !r_n3_c && fq_valid_v_eff[8];
+	(* keep = "true" *) wire fq_take_st1_b = r_st_col_f && !r_n3_f && fq_valid_v_eff[15];
+	(* keep = "true" *) wire fq_take_fsm   = r_st_col_a && !r_n3_a && fq_valid_v_eff[7];
 	wire go_rst_qslot_a = r_st_go_qslot[0] && r_go_done_qslot[0];
 	wire go_rst_qslot_b = r_st_go_qslot[1] && r_go_done_qslot[1];
 	wire go_rst_qslot_c = r_st_go_qslot[2] && r_go_done_qslot[2];
@@ -1437,8 +1483,8 @@ module atg_rx_frag #(
 		else if (go_rst_qslot_a)
 			r_qslot_x <= 8'h01;
 		else if (fq_take_a) begin
-			if ((fq_end_v[5] && r_n_nz_a) || (!fq_end_v[5] && r_n7_a)) r_qslot_x <= 8'd0;
-			else if (!fq_end_v[5])                                      r_qslot_x <= {r_qslot_x[6:0], 1'b0};
+			if ((fq_end_v_eff[5] && r_n_nz_a) || (!fq_end_v_eff[5] && r_n7_a)) r_qslot_x <= 8'd0;
+			else if (!fq_end_v_eff[5])                                      r_qslot_x <= {r_qslot_x[6:0], 1'b0};
 		end
 	end
 
@@ -1448,8 +1494,8 @@ module atg_rx_frag #(
 		else if (go_rst_qslot_d)
 			r_qslot_y <= 8'h01;
 		else if (fq_take_d) begin
-			if ((fq_end_v[6] && r_n_nz_d) || (!fq_end_v[6] && r_n7_d)) r_qslot_y <= 8'd0;
-			else if (!fq_end_v[6])                                      r_qslot_y <= {r_qslot_y[6:0], 1'b0};
+			if ((fq_end_v_eff[6] && r_n_nz_d) || (!fq_end_v_eff[6] && r_n7_d)) r_qslot_y <= 8'd0;
+			else if (!fq_end_v_eff[6])                                      r_qslot_y <= {r_qslot_y[6:0], 1'b0};
 		end
 	end
 
@@ -1459,8 +1505,8 @@ module atg_rx_frag #(
 		else if (go_rst_qslot_b)
 			r_qslot_s0 <= 8'h01;
 		else if (fq_take_b) begin
-			if ((fq_end_v[5] && r_n_nz_b) || (!fq_end_v[5] && r_n7_b)) r_qslot_s0 <= 8'd0;
-			else if (!fq_end_v[5])                                      r_qslot_s0 <= {r_qslot_s0[6:0], 1'b0};
+			if ((fq_end_v_eff[5] && r_n_nz_b) || (!fq_end_v_eff[5] && r_n7_b)) r_qslot_s0 <= 8'd0;
+			else if (!fq_end_v_eff[5])                                      r_qslot_s0 <= {r_qslot_s0[6:0], 1'b0};
 		end
 	end
 
@@ -1470,8 +1516,8 @@ module atg_rx_frag #(
 		else if (go_rst_qslot_e)
 			r_qslot_s1 <= 8'h01;
 		else if (fq_take_e) begin
-			if ((fq_end_v[6] && r_n_nz_e) || (!fq_end_v[6] && r_n7_e)) r_qslot_s1 <= 8'd0;
-			else if (!fq_end_v[6])                                      r_qslot_s1 <= {r_qslot_s1[6:0], 1'b0};
+			if ((fq_end_v_eff[6] && r_n_nz_e) || (!fq_end_v_eff[6] && r_n7_e)) r_qslot_s1 <= 8'd0;
+			else if (!fq_end_v_eff[6])                                      r_qslot_s1 <= {r_qslot_s1[6:0], 1'b0};
 		end
 	end
 
@@ -1481,8 +1527,8 @@ module atg_rx_frag #(
 		else if (go_rst_qslot_c)
 			r_qslot_os <= 8'h01;
 		else if (fq_take_c) begin
-			if ((fq_end_v[16] && r_n_nz_c) || (!fq_end_v[16] && r_n7_c)) r_qslot_os <= 8'd0;
-			else if (!fq_end_v[16])                                       r_qslot_os <= {r_qslot_os[6:0], 1'b0};
+			if ((fq_end_v_eff[16] && r_n_nz_c) || (!fq_end_v_eff[16] && r_n7_c)) r_qslot_os <= 8'd0;
+			else if (!fq_end_v_eff[16])                                       r_qslot_os <= {r_qslot_os[6:0], 1'b0};
 		end
 	end
 
@@ -1493,9 +1539,9 @@ module atg_rx_frag #(
 			r_n_nz_a <= 1'b0; r_n_nz_b <= 1'b0; r_n_nz_c <= 1'b0;
 			r_n7_a <= 1'b0; r_n7_b <= 1'b0; r_n7_c <= 1'b0;
 		end else if (fq_take_st0_a) begin
-			if (fq_end_v[7] && r_n_nz_b) begin
+			if (fq_end_v_eff[7] && r_n_nz_b) begin
 				r_st_col <= 1'b0; r_st_col_a <= 1'b0;
-			end else if (!fq_end_v[7]) begin
+			end else if (!fq_end_v_eff[7]) begin
 				r_n3_a <= n1[3];
 				r_n_nz_a <= 1'b1;
 				r_n7_a <= (n1 == 4'd7);
@@ -1516,9 +1562,9 @@ module atg_rx_frag #(
 			r_n_nz_b <= 1'b0; r_n_nz_c <= 1'b0;
 			r_n7_b <= 1'b0; r_n7_c <= 1'b0;
 		end else if (fq_take_st0_b) begin
-			if (fq_end_v[15] && r_n_nz_a) begin
+			if (fq_end_v_eff[15] && r_n_nz_a) begin
 				r_st_col_b <= 1'b0; r_st_col_c <= 1'b0;
-			end else if (!fq_end_v[15]) begin
+			end else if (!fq_end_v_eff[15]) begin
 				r_n3_b <= n1[3]; r_n3_c <= n1[3];
 				r_n_nz_b <= 1'b1; r_n_nz_c <= 1'b1;
 				r_n7_b <= (n1 == 4'd7); r_n7_c <= (n1 == 4'd7);
@@ -1541,9 +1587,9 @@ module atg_rx_frag #(
 			r_n_nz_d <= 1'b0; r_n_nz_e <= 1'b0;
 			r_n7_d <= 1'b0; r_n7_e <= 1'b0;
 		end else if (fq_take_st1_a) begin
-			if (fq_end_v[8] && r_n_nz_c) begin
+			if (fq_end_v_eff[8] && r_n_nz_c) begin
 				r_st_col_d <= 1'b0; r_st_col_e <= 1'b0; r_st_col_f <= 1'b0;
-			end else if (!fq_end_v[8]) begin
+			end else if (!fq_end_v_eff[8]) begin
 				r_n3_d <= n1[3]; r_n3_e <= n1[3]; r_n3_f <= n1[3];
 				r_n_nz_d <= 1'b1; r_n_nz_e <= 1'b1;
 				r_n7_d <= (n1 == 4'd7); r_n7_e <= (n1 == 4'd7);
@@ -1563,9 +1609,9 @@ module atg_rx_frag #(
 		if (rst_sync) begin
 			r_st_col_out_v <= 7'h7F; r_n3_out_v <= 7'd0; r_n_nz_out_v <= 7'd0;
 		end else if (fq_take_st1_b) begin
-			if (fq_end_v[15] && r_n_nz_c) begin
+			if (fq_end_v_eff[15] && r_n_nz_c) begin
 				r_st_col_out_v <= 7'd0;
-			end else if (!fq_end_v[15]) begin
+			end else if (!fq_end_v_eff[15]) begin
 				r_n3_out_v <= {7{n1[3]}};
 				r_n_nz_out_v <= 7'h7F;
 				if (r_n7_c)
@@ -1610,7 +1656,7 @@ module atg_rx_frag #(
 
 			case (st)
 			S_COL:
-				if (fq_take_fsm && ((fq_end_v[7] && r_n_nz_a) || (!fq_end_v[7] && r_n7_a))) begin
+				if (fq_take_fsm && ((fq_end_v_eff[7] && r_n_nz_a) || (!fq_end_v_eff[7] && r_n7_a))) begin
 					r_st_alloc <= 1'b1; r_st_alloc_b <= 1'b1; r_st_alloc_c <= 1'b1;
 					r_st_alloc_sq <= 8'hFF;
 				end

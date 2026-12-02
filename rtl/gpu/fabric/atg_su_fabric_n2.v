@@ -153,7 +153,7 @@ module atg_su_fabric_n2 #(
 	output wire at_valid,
 	input wire at_ready,
 	output wire [3:0] at_op,
-	output wire [29:0] at_addr,
+	output wire [ADDR_W-3:0] at_addr,
 	output wire [31:0] at_a,
 	output wire [31:0] at_b,
 	output wire [1:0] at_stage,
@@ -313,7 +313,7 @@ module atg_su_fabric_n2 #(
 		.t_req_valid(s_req_v[0]), .t_req_ready(s_req_r[0]), .t_req_data(s_req_d0), .t_req_last(s_req_l[0]),
 		.t_rsp_valid(s_rsp_v[0]), .t_rsp_ready(s_rsp_r[0]), .t_rsp_data(s_rsp_d0),
 		.at_valid(c_at_v[0]), .at_stage(c_at_stage[0*2 +: 2]), .at_ready(c_at_r[0]),
-		.at_op(c_at_op[0*4 +: 4]), .at_addr(c_at_addr[0*30 +: 30]),
+		.at_op(c_at_op[0*4 +: 4]), .at_addr(c_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]),
 		.at_a(c_at_a[0*32 +: 32]), .at_b(c_at_b[0*32 +: 32]),
 		.at_rsp_valid(c_at_rsp_v[0]), .at_old(w_at_old), .at_error(w_at_err),
 		.sa_push_valid(su0_sa_push_valid), .sa_push_ready(su0_sa_push_ready), .sa_push_data(su0_sa_push_data),
@@ -365,7 +365,7 @@ module atg_su_fabric_n2 #(
 		.t_req_valid(s_req_v[1]), .t_req_ready(s_req_r[1]), .t_req_data(s_req_d1), .t_req_last(s_req_l[1]),
 		.t_rsp_valid(s_rsp_v[1]), .t_rsp_ready(s_rsp_r[1]), .t_rsp_data(s_rsp_d1),
 		.at_valid(c_at_v[1]), .at_stage(c_at_stage[1*2 +: 2]), .at_ready(c_at_r[1]),
-		.at_op(c_at_op[1*4 +: 4]), .at_addr(c_at_addr[1*30 +: 30]),
+		.at_op(c_at_op[1*4 +: 4]), .at_addr(c_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]),
 		.at_a(c_at_a[1*32 +: 32]), .at_b(c_at_b[1*32 +: 32]),
 		.at_rsp_valid(c_at_rsp_v[1]), .at_old(w_at_old), .at_error(w_at_err),
 		.sa_push_valid(u_sa1_pv), .sa_push_ready(1'b0), .sa_push_data(u_sa1_pd),
@@ -545,7 +545,7 @@ module atg_su_fabric_n2 #(
 	end
 	endgenerate
 
-	atg_atom_rt #(.K(2), .ATOM_AW(30)) u_atomrt (
+	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v), .c_at_ready(c_at_r), .c_at_op(c_at_op),
 		.c_at_addr(c_at_addr), .c_at_a(c_at_a), .c_at_b(c_at_b), .c_at_stage(c_at_stage),

@@ -52,7 +52,7 @@ module atg_mc_atom #(
 	input wire [NATOM-1:0] at_valid,
 	output wire [NATOM-1:0] at_ready,
 	input wire [NATOM*4-1:0] at_op,
-	input wire [NATOM*30-1:0] at_addr,
+	input wire [NATOM*(ADDR_W-2)-1:0] at_addr,
 	input wire [NATOM*32-1:0] at_a,
 	input wire [NATOM*32-1:0] at_b,
 	input wire [NATOM*2-1:0] at_stage,
@@ -172,7 +172,8 @@ module atg_mc_atom #(
 	wire take_clr_idle = st_idle_g[10] && any;
 	wire take_commit   = st_idle_g[0] && any;
 	wire take_rk       = st_idle_g[9] && any;
-	reg [29:0] pick_addr_rline_hi, pick_addr_rline_lo;
+	localparam integer ATOM_AW = ADDR_W - 2;
+	reg [ATOM_AW-1:0] pick_addr_rline_hi, pick_addr_rline_lo;
 	reg [WW-1:0] pick_rwi;
 	reg [31:0] pick_a_ar_lo, pick_a_ar_hi, pick_a_cmp_lo, pick_a_cmp_hi;
 	reg [31:0] pick_b_lo, pick_b_hi;
@@ -180,8 +181,8 @@ module atg_mc_atom #(
 	reg [1:0] pick_stage;
 	integer ip2;
 	always @(*) begin
-		pick_addr_rline_hi = 30'd0;
-		pick_addr_rline_lo = 30'd0;
+		pick_addr_rline_hi = {ATOM_AW{1'b0}};
+		pick_addr_rline_lo = {ATOM_AW{1'b0}};
 		pick_rwi = {WW{1'b0}};
 		pick_a_ar_lo = 32'd0;
 		pick_a_ar_hi = 32'd0;
@@ -194,11 +195,11 @@ module atg_mc_atom #(
 		pick_stage = 2'd0;
 		for (ip2 = 0; ip2 < NATOM; ip2 = ip2 + 1) begin
 			if ({{(32 - AW){1'b0}}, pg1} == ip2)
-				pick_addr_rline_hi = at_addr[ip2*30 +: 30];
+				pick_addr_rline_hi = at_addr[ip2*ATOM_AW +: ATOM_AW];
 			if ({{(32 - AW){1'b0}}, pg2} == ip2)
-				pick_addr_rline_lo = at_addr[ip2*30 +: 30];
+				pick_addr_rline_lo = at_addr[ip2*ATOM_AW +: ATOM_AW];
 			if ({{(32 - AW){1'b0}}, pg11} == ip2)
-				pick_rwi = at_addr[ip2*30 +: WW];
+				pick_rwi = at_addr[ip2*ATOM_AW +: WW];
 			if ({{(32 - AW){1'b0}}, pg3} == ip2)
 				pick_a_ar_lo = at_a[ip2*32 +: 32];
 			if ({{(32 - AW){1'b0}}, pg4} == ip2)
@@ -219,10 +220,10 @@ module atg_mc_atom #(
 			end
 		end
 	end
-	wire [31:0] badr_hi = {pick_addr_rline_hi, 2'b00};
-	wire [31:0] badr_lo = {pick_addr_rline_lo, 2'b00};
-	wire [63:0] badr_ext_hi = {32'd0, badr_hi};
-	wire [63:0] badr_ext_lo = {32'd0, badr_lo};
+	wire [ADDR_W-1:0] badr_hi = {pick_addr_rline_hi, 2'b00};
+	wire [ADDR_W-1:0] badr_lo = {pick_addr_rline_lo, 2'b00};
+	wire [63:0] badr_ext_hi = {{(64-ADDR_W){1'b0}}, badr_hi};
+	wire [63:0] badr_ext_lo = {{(64-ADDR_W){1'b0}}, badr_lo};
 	wire [31:0] badr_rwi = {{(32-WW){1'b0}}, pick_rwi};
 
 	genvar g;

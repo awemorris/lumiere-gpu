@@ -58,6 +58,7 @@ module atg_blt_rsv_px #(
 	input wire [2:0] psl,	/* log2 of the pixel's bytes */
 	input wire [2:0] fmt,
 	input wire tiled,
+	input wire ms2,
 
 	input wire rd_valid,
 	output wire rd_ready,
@@ -290,14 +291,16 @@ module atg_blt_rsv_px #(
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [PTR_REPS*LS-1:0] ptr_rep_lo, ptr_rep_hi;
 
 	/* The group: n pixels at x. */
-	wire [2:0] sh4;	/* log2 of 4 ps, modulo 8 as the 3-bit sum was */
+	wire [2:0] sh4;	/* log2 of S ps, modulo 8 as the 3-bit sum was */
+	wire [2:0] sh4_4;	/* log2 of 4 ps for nmax capacity */
 	wire [LS:0] nfit;
 	wire [ADDR_W-1:0] daddr;
 	wire [2:0] room_t;
-	wire [3:0] grp_co_unused;
+	wire [4:0] grp_co_unused;
 
-	am_add #(.W(3)) a_sh4 (.a(psl), .b(3'd2), .ci(1'b0), .s(sh4), .co(grp_co_unused[0]));
-	am_shift #(.W(LS + 1), .SW(3)) h_fit (.a(LB_V), .amt(sh4), .left(1'b0), .arith(1'b0), .y(nfit));
+	am_add #(.W(3)) a_sh4   (.a(psl), .b(ms2 ? 3'd1 : 3'd2), .ci(1'b0), .s(sh4),   .co(grp_co_unused[0]));
+	am_add #(.W(3)) a_sh4_4 (.a(psl), .b(3'd2), .ci(1'b0), .s(sh4_4), .co(grp_co_unused[4]));
+	am_shift #(.W(LS + 1), .SW(3)) h_fit (.a(LB_V), .amt(sh4_4), .left(1'b0), .arith(1'b0), .y(nfit));
 	wire [2:0] nmax = nfit == {(LS + 1){1'b0}} ? 3'd1 : nfit >= 4 ? 3'd4 : nfit[2:0];
 	reg [2:0] sh4_r, nmax_r, psl_r, n_geom_r;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [8:0] psl_r_rep;
@@ -868,6 +871,24 @@ module atg_blt_rsv_px #(
 			assign win_512 = win_align_out[511:0];
 		end
 	endgenerate
+	wire [511:0] win_512_m0 = {
+		{2{win_512[63:48]}}, {2{win_512[47:32]}}, {2{win_512[31:16]}}, {2{win_512[15:0]}}
+	};
+	wire [511:0] win_512_m1 = {
+		{2{win_512[127:96]}}, {2{win_512[95:64]}}, {2{win_512[63:32]}}, {2{win_512[31:0]}}
+	};
+	wire [511:0] win_512_m2 = {
+		{2{win_512[255:192]}}, {2{win_512[191:128]}}, {2{win_512[127:64]}}, {2{win_512[63:0]}}
+	};
+	wire [511:0] win_512_m3 = {
+		{2{win_512[255:128]}}, {2{win_512[127:0]}}
+	};
+	wire [511:0] win_512_m4 = {2{win_512[255:0]}};
+	wire [511:0] win_512_eff = !ms2 ? win_512 :
+		(psl_r == 3'd0) ? {384'd0, win_512_m0[127:0]} :
+		(psl_r == 3'd1) ? {256'd0, win_512_m1[255:0]} :
+		(psl_r == 3'd2) ? win_512_m2 :
+		(psl_r == 3'd3) ? win_512_m3 : win_512_m4;
 	wire [1023:0] win = {512'd0, win_512};
 
 	wire [127:0] avg, favg;
@@ -1357,7 +1378,7 @@ module atg_blt_rsv_px #(
 
 	always @(posedge clk) begin
 		fv_n <= r_n_tree[2:0];
-		fv_in_s <= win_512;
+		fv_in_s <= win_512_eff;
 		if (fv_start) fv_end_rep <= {2{fv_end_sum_w}};
 	end
 
@@ -2085,7 +2106,7 @@ module atg_blt_rsv_px #(
 					a_px_rep[gsl*APX_W64 +: APX_W64] <=
 						favg[(gsl % (128 / APX_W64))*APX_W64 +: APX_W64];
 				if (p_free_sl[gsl])
-					p_win[gsl*PW_BSZ +: PW_BSZ] <= win_512[gsl*PW_BSZ +: PW_BSZ];
+					p_win[gsl*PW_BSZ +: PW_BSZ] <= win_512_eff[gsl*PW_BSZ +: PW_BSZ];
 				if (buf0_wr_sl[gsl])
 					buf0[gsl*BUF_HSZ +: BUF_HSZ] <= lq_data[gsl*BUF_HSZ +: BUF_HSZ];
 				if (buf1_wr_sl[gsl])

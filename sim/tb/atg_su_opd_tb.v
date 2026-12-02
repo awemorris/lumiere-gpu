@@ -78,6 +78,10 @@ module atg_su_opd_chk #(
 	endfunction
 
 	wire [1:0] a_q_warp;
+	reg vl_sys_we = 1'b0, vl_sys_sel = 1'b0;
+	reg [1:0] vl_sys_warp = 2'd0;
+	reg [4:0] vl_sys_lane = 5'd0;
+	reg [31:0] vl_sys_data = 32'd0;
 	atg_su_opd #(.NPHYS(NPHYS), .GRP_W(GRP_W)) dut (
 		.clk(clk), .rst_n(rst_n), .i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe), .r_en(r_en), .r_en_rep(), .r_warp(r_warp),
@@ -98,7 +102,8 @@ module atg_su_opd_chk #(
 		.fwd_fpu_ex5_valid(1'b0), .fwd_fpu_ex5_warp(2'd0), .fwd_fpu_ex5_grp({GRP_W{1'b0}}),
 		.fwd_fpu_ex5_rd(7'd0), .fwd_fpu_ex5_data({DW{1'b0}}), .fwd_fpu_ex5_lanes({NPHYS{1'b0}}),
 		.fwd_wb_valid(1'b0), .fwd_wb_warp(2'd0), .fwd_wb_grp({GRP_W{1'b0}}),
-		.fwd_wb_rd(7'd0), .fwd_wb_data({DW{1'b0}}), .fwd_wb_lanes({NPHYS{1'b0}})
+		.fwd_wb_rd(7'd0), .fwd_wb_data({DW{1'b0}}), .fwd_wb_lanes({NPHYS{1'b0}}),
+		.vl_sys_we(vl_sys_we), .vl_sys_sel(vl_sys_sel), .vl_sys_warp(vl_sys_warp), .vl_sys_lane(vl_sys_lane), .vl_sys_data(vl_sys_data)
 	);
 
 	integer l;
@@ -267,6 +272,21 @@ module atg_su_opd_chk #(
 			killed[k] = $random(seed);
 		end
 		@(posedge rst_n);
+		begin : p_vi_init
+			integer vw, vl, vs;
+			for (vw = 0; vw < 4; vw = vw + 1)
+				for (vs = 0; vs < 2; vs = vs + 1)
+					for (vl = 0; vl < 32; vl = vl + 1) begin
+						@(negedge clk);
+						vl_sys_we = 1'b1;
+						vl_sys_sel = vs[0];
+						vl_sys_warp = vw[1:0];
+						vl_sys_lane = vl[4:0];
+						vl_sys_data = gv(vw[1:0], vs[0] ? 6'd61 : 6'd60, vl[4:0]);
+					end
+			@(negedge clk);
+			vl_sys_we = 1'b0;
+		end
 		for (n_iss = 0; n_iss < NI; n_iss = n_iss + 1) begin
 			@(negedge clk);
 			while (($random(seed) & 3) == 0)

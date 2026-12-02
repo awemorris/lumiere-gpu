@@ -41,6 +41,7 @@ module atg_rx_bary_tb;
 		.rst_n(rst_n),
 		.i_start(i_start),
 		.i_dz(i_dz),
+		.i_ms2(1'b0),
 		.i_pl(i_pl),
 		.i_qx(i_qx),
 		.i_qy(i_qy),

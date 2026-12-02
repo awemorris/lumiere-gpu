@@ -99,7 +99,7 @@ module atg_su_lsu #(
 	output wire [1:0] at_stage,
 	input wire at_ready,
 	output wire [3:0] at_op,
-	output wire [29:0] at_addr,
+	output wire [ADDR_W-3:0] at_addr,
 	output wire [31:0] at_a,
 	output wire [31:0] at_b,
 	input wire at_rsp_valid,
@@ -167,9 +167,9 @@ module atg_su_lsu #(
 	(* max_fanout = 12 *) reg [3:0] st;
 	(* keep = "true", dont_touch = "true" *) reg [NPHYS-1:0] idle_r, prep_r;
 	reg at_valid_r;
-	(* dont_touch = "true" *) reg [29:0] at_addr_r;
+	(* dont_touch = "true" *) reg [ADDR_W-3:0] at_addr_r;
 	(* dont_touch = "true" *) reg [31:0] at_a_r, at_b_r;
-	wire [29:0] at_ad_w;
+	wire [ADDR_W-3:0] at_ad_w;
 	wire [31:0] at_a_w, at_b_w;
 `ifdef SYNTH_KINTEX7
 	(* max_fanout = 12 *) reg [31:0] rimm;
@@ -1499,7 +1499,7 @@ module atg_su_lsu #(
 			idle_r <= {NPHYS{1'b1}};
 			prep_r <= {NPHYS{1'b0}};
 			at_valid_r <= 1'b0;
-			at_addr_r <= 30'd0;
+			at_addr_r <= {(ADDR_W-2){1'b0}};
 			at_a_r <= 32'd0;
 			at_b_r <= 32'd0;
 			inv_q <= 1'b0;
@@ -1640,8 +1640,8 @@ module atg_su_lsu #(
 `else
 			         (take && (amask_l != {NPHYS{1'b0}}) && is_atom_op);
 `endif
-			if (at_ad_ce_lo) at_addr_r[14:0]  <= at_ad_w[14:0];
-			if (at_ad_ce_hi) at_addr_r[29:15] <= at_ad_w[29:15];
+			if (at_ad_ce_lo) at_addr_r[14:0]        <= at_ad_w[14:0];
+			if (at_ad_ce_hi) at_addr_r[ADDR_W-3:15] <= at_ad_w[ADDR_W-3:15];
 			if (at_a_ce_lo)  at_a_r[15:0]     <= at_a_w[15:0];
 			if (at_a_ce_hi)  at_a_r[31:16]    <= at_a_w[31:16];
 			if (at_b_ce_b0)  at_b_r[7:0]      <= at_b_w[7:0];
@@ -1802,7 +1802,8 @@ module atg_su_lsu #(
 	localparam integer NG_AT = (NPHYS >= 4) ? (NPHYS / 4) : 1;
 	wire [NG_AT-1:0] at_any_ad, at_any_a, at_any_b;
 	wire [NG_AT-1:0] at_win_ad, at_win_a, at_win_b;
-	wire [NG_AT*30-1:0] at_gdat_ad;
+	localparam integer ATOM_AW = ADDR_W - 2;
+	wire [NG_AT*ATOM_AW-1:0] at_gdat_ad;
 	wire [NG_AT*32-1:0] at_gdat_a, at_gdat_b;
 	genvar gat;
 	generate
@@ -1865,18 +1866,25 @@ module atg_su_lsu #(
 			assign at_any_a[gat]  = |(pend_at_a[B +: 4]  & {4{en_post_lsu31[10 + gat]}});
 			assign at_any_b[gat]  = |(pend_at_b[B +: 4]  & {4{en_post_lsu31[12 + gat]}});
 `endif
-			assign at_gdat_ad[gat*30 +: 8] =
+			assign at_gdat_ad[gat*ATOM_AW +: 8] =
 				pad_0[0] ? radr[(B+0)*32 + 2 +: 8] : pad_0[1] ? radr[(B+1)*32 + 2 +: 8] :
 				pad_0[2] ? radr[(B+2)*32 + 2 +: 8] : pad_0[3] ? radr[(B+3)*32 + 2 +: 8] : 8'd0;
-			assign at_gdat_ad[gat*30 + 8 +: 7] =
+			assign at_gdat_ad[gat*ATOM_AW + 8 +: 7] =
 				pad_1[0] ? radr[(B+0)*32 + 10 +: 7] : pad_1[1] ? radr[(B+1)*32 + 10 +: 7] :
 				pad_1[2] ? radr[(B+2)*32 + 10 +: 7] : pad_1[3] ? radr[(B+3)*32 + 10 +: 7] : 7'd0;
-			assign at_gdat_ad[gat*30 + 15 +: 8] =
+			assign at_gdat_ad[gat*ATOM_AW + 15 +: 8] =
 				pad_2[0] ? radr[(B+0)*32 + 17 +: 8] : pad_2[1] ? radr[(B+1)*32 + 17 +: 8] :
 				pad_2[2] ? radr[(B+2)*32 + 17 +: 8] : pad_2[3] ? radr[(B+3)*32 + 17 +: 8] : 8'd0;
-			assign at_gdat_ad[gat*30 + 23 +: 7] =
+			assign at_gdat_ad[gat*ATOM_AW + 23 +: 7] =
 				pad_3[0] ? radr[(B+0)*32 + 25 +: 7] : pad_3[1] ? radr[(B+1)*32 + 25 +: 7] :
 				pad_3[2] ? radr[(B+2)*32 + 25 +: 7] : pad_3[3] ? radr[(B+3)*32 + 25 +: 7] : 7'd0;
+			if (ADDR_W > 32) begin : g_at_ad_hi
+				assign at_gdat_ad[gat*ATOM_AW + 30 +: (ADDR_W-32)] =
+					pad_3[0] ? radr_hi[(B+0)*32 +: (ADDR_W-32)] :
+					pad_3[1] ? radr_hi[(B+1)*32 +: (ADDR_W-32)] :
+					pad_3[2] ? radr_hi[(B+2)*32 +: (ADDR_W-32)] :
+					pad_3[3] ? radr_hi[(B+3)*32 +: (ADDR_W-32)] : {(ADDR_W-32){1'b0}};
+			end
 			assign at_gdat_a[gat*32 +: 8] =
 				pa_0[0] ? rdat[(B+0)*32 +: 8] : pa_0[1] ? rdat[(B+1)*32 +: 8] :
 				pa_0[2] ? rdat[(B+2)*32 +: 8] : pa_0[3] ? rdat[(B+3)*32 +: 8] : 8'd0;
@@ -1960,31 +1968,31 @@ module atg_su_lsu #(
 	assign at_win_b_lo = at_win_b;
 	assign at_win_b_hi = at_win_b;
 `endif
-	reg [29:0] at_ad_comb;
+	reg [ATOM_AW-1:0] at_ad_comb;
 	reg [31:0] at_a_comb, at_b_comb;
 	integer iat;
 	always @(*) begin
-		at_ad_comb = 30'd0;
+		at_ad_comb = {ATOM_AW{1'b0}};
 		at_a_comb  = 32'd0;
 		at_b_comb  = 32'd0;
 		for (iat = 0; iat < NG_AT; iat = iat + 1) begin
 `ifdef SYNTH_KINTEX7
-			if (at_win_ad[iat])   at_ad_comb        = at_ad_comb        | at_gdat_ad[iat*30 +: 30];
+			if (at_win_ad[iat])   at_ad_comb        = at_ad_comb        | at_gdat_ad[iat*ATOM_AW +: ATOM_AW];
 			if (at_win_a_lo[iat]) at_a_comb[15:0]   = at_a_comb[15:0]   | at_gdat_a[iat*32 +: 16];
 			if (at_win_a_hi[iat]) at_a_comb[31:16]  = at_a_comb[31:16]  | at_gdat_a[iat*32 + 16 +: 16];
 			if (at_win_b_lo[iat]) at_b_comb[15:0]   = at_b_comb[15:0]   | at_gdat_b[iat*32 +: 16];
 			if (at_win_b_hi[iat]) at_b_comb[31:16]  = at_b_comb[31:16]  | at_gdat_b[iat*32 + 16 +: 16];
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (at_win_ad[iat])   at_ad_comb        = at_ad_comb        | at_gdat_ad[iat*30 +: 30];
+			if (at_win_ad[iat])   at_ad_comb        = at_ad_comb        | at_gdat_ad[iat*ATOM_AW +: ATOM_AW];
 			if (at_win_a_lo[iat]) at_a_comb[15:0]   = at_a_comb[15:0]   | at_gdat_a[iat*32 +: 16];
 			if (at_win_a_hi[iat]) at_a_comb[31:16]  = at_a_comb[31:16]  | at_gdat_a[iat*32 + 16 +: 16];
 			if (at_win_b_lo[iat]) at_b_comb[15:0]   = at_b_comb[15:0]   | at_gdat_b[iat*32 +: 16];
 			if (at_win_b_hi[iat]) at_b_comb[31:16]  = at_b_comb[31:16]  | at_gdat_b[iat*32 + 16 +: 16];
 `else
-			if (at_win_ad_b0[iat]) at_ad_comb[7:0]   = at_ad_comb[7:0]   | at_gdat_ad[iat*30 +: 8];
-			if (at_win_ad_b1[iat]) at_ad_comb[14:8]  = at_ad_comb[14:8]  | at_gdat_ad[iat*30 + 8 +: 7];
-			if (at_win_ad_b2[iat]) at_ad_comb[22:15] = at_ad_comb[22:15] | at_gdat_ad[iat*30 + 15 +: 8];
-			if (at_win_ad_b3[iat]) at_ad_comb[29:23] = at_ad_comb[29:23] | at_gdat_ad[iat*30 + 23 +: 7];
+			if (at_win_ad_b0[iat]) at_ad_comb[7:0]   = at_ad_comb[7:0]   | at_gdat_ad[iat*ATOM_AW +: 8];
+			if (at_win_ad_b1[iat]) at_ad_comb[14:8]  = at_ad_comb[14:8]  | at_gdat_ad[iat*ATOM_AW + 8 +: 7];
+			if (at_win_ad_b2[iat]) at_ad_comb[22:15] = at_ad_comb[22:15] | at_gdat_ad[iat*ATOM_AW + 15 +: 8];
+			if (at_win_ad_b3[iat]) at_ad_comb[ATOM_AW-1:23] = at_ad_comb[ATOM_AW-1:23] | at_gdat_ad[iat*ATOM_AW + 23 +: (ATOM_AW-23)];
 			if (at_win_a_b0[iat])  at_a_comb[7:0]    = at_a_comb[7:0]    | at_gdat_a[iat*32 +: 8];
 			if (at_win_a_b1[iat])  at_a_comb[15:8]   = at_a_comb[15:8]   | at_gdat_a[iat*32 + 8 +: 8];
 			if (at_win_a_b2[iat])  at_a_comb[23:16]  = at_a_comb[23:16]  | at_gdat_a[iat*32 + 16 +: 8];
