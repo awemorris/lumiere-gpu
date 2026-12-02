@@ -265,7 +265,7 @@ module atg_su_fabric_n64 #(
 
 	wire [3:0] c_at_v, c_at_r, c_at_rsp_v;
 	wire [15:0] c_at_op;
-	wire [119:0] c_at_addr;
+	wire [4*(ADDR_W-2)-1:0] c_at_addr;
 	wire [127:0] c_at_a, c_at_b;
 	wire [7:0] c_at_stage;
 	wire [31:0] w_at_old;

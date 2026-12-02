@@ -35,6 +35,8 @@ module atg_tu_cache #(
 	input wire ta_valid,
 	output wire ta_ready,
 	input wire [511:0] ta_addr,
+	input wire [31:0] ta_base_hi,
+	input wire [15:0] ta_addr_cy,
 	input wire [15:0] ta_bord,
 	input wire [127:0] ta_wts,
 	input wire [15:0] ta_tag,
@@ -577,13 +579,34 @@ module atg_tu_cache #(
 	endgenerate
 
 	(* dont_touch = "true" *) wire [1:0] ta_ctl2_b = {2{ta_ctl[2]}};
+	reg [31:0] ta_base_hi_q;
+	reg [15:0] ta_addr_cy_q;
+	always @(posedge clk) begin
+		if (st_cap_meta_r[0]) begin
+			ta_base_hi_q <= ta_base_hi;
+			ta_addr_cy_q <= ta_addr_cy;
+		end
+	end
 	generate
 	if (ADDR_W > 32) begin : g_cur_hi
+		wire [31:0] ta_bhi_0 = st_cap_cur_r[4]  ? ta_base_hi : ta_base_hi_q;
+		wire [31:0] ta_bhi_1 = st_cap_cur_r[9]  ? ta_base_hi : ta_base_hi_q;
+		wire [31:0] ta_bhi_2 = st_cap_cur_r[14] ? ta_base_hi : ta_base_hi_q;
+		wire [31:0] ta_bhi_3 = st_cap_cur_r[19] ? ta_base_hi : ta_base_hi_q;
+		wire [31:0] ta_bhi_0_p1, ta_bhi_1_p1, ta_bhi_2_p1, ta_bhi_3_p1;
+		am_add #(.W(32)) u_bhi0 (.a(ta_bhi_0), .b(32'd0), .ci(1'b1), .s(ta_bhi_0_p1), .co());
+		am_add #(.W(32)) u_bhi1 (.a(ta_bhi_1), .b(32'd0), .ci(1'b1), .s(ta_bhi_1_p1), .co());
+		am_add #(.W(32)) u_bhi2 (.a(ta_bhi_2), .b(32'd0), .ci(1'b1), .s(ta_bhi_2_p1), .co());
+		am_add #(.W(32)) u_bhi3 (.a(ta_bhi_3), .b(32'd0), .ci(1'b1), .s(ta_bhi_3_p1), .co());
+		wire cy_0 = st_cap_cur_r[4]  ? ta_addr_cy[0] : ta_addr_cy_q[{nxt_lane_r[4],  2'b00}];
+		wire cy_1 = st_cap_cur_r[9]  ? ta_addr_cy[1] : ta_addr_cy_q[{nxt_lane_r[9],  2'b01}];
+		wire cy_2 = st_cap_cur_r[14] ? ta_addr_cy[2] : ta_addr_cy_q[{nxt_lane_r[14], 2'b10}];
+		wire cy_3 = st_cap_cur_r[19] ? ta_addr_cy[3] : ta_addr_cy_q[{nxt_lane_r[19], 2'b11}];
 		always @(posedge clk) begin
-			if (cur_ce_s[4])  cur_a0[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
-			if (cur_ce_s[9])  cur_a1[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
-			if (cur_ce_s[14]) cur_a2[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
-			if (cur_ce_s[19]) cur_a3[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
+			if (cur_ce_s[4])  cur_a0[ADDR_W-1:32] <= cy_0 ? ta_bhi_0_p1[ADDR_W-33:0] : ta_bhi_0[ADDR_W-33:0];
+			if (cur_ce_s[9])  cur_a1[ADDR_W-1:32] <= cy_1 ? ta_bhi_1_p1[ADDR_W-33:0] : ta_bhi_1[ADDR_W-33:0];
+			if (cur_ce_s[14]) cur_a2[ADDR_W-1:32] <= cy_2 ? ta_bhi_2_p1[ADDR_W-33:0] : ta_bhi_2[ADDR_W-33:0];
+			if (cur_ce_s[19]) cur_a3[ADDR_W-1:32] <= cy_3 ? ta_bhi_3_p1[ADDR_W-33:0] : ta_bhi_3[ADDR_W-33:0];
 		end
 	end
 	endgenerate

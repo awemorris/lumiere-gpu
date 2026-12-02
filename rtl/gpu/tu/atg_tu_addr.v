@@ -54,6 +54,8 @@ module atg_tu_addr #(
 	output wire ta_valid,
 	input wire ta_ready,
 	(* extract_reset = "no" *) output reg [511:0] ta_addr,
+	output reg [31:0] ta_base_hi,
+	output reg [15:0] ta_addr_cy,
 	output reg [15:0] ta_bord,
 	(* extract_reset = "no" *) output reg [127:0] ta_wts,
 	output reg [15:0] ta_tag,
@@ -215,6 +217,8 @@ module atg_tu_addr #(
 
 	/* Quad slot descriptor snapshot registers (latched on quad start) */
 	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_base, r_stride;
+	reg [31:0] r_base_hi;
+	wire [31:0] base_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_w0_a, r_w0_b, r_w0_u, r_w0_v, r_w0_w, r_h0_a, r_h0_b, r_h0_u, r_h0_v, r_h0_w;
 	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_cnt;
 	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_nlev, r_maxl;
@@ -264,7 +268,7 @@ module atg_tu_addr #(
 		.rd_samp_slot(samp_slot),
 		.rd_samp_slot_bram(samp_slot_bram),
 		.rd_level(r_lvl[0]), .rd_level1(r_lvl[1]), .rd_level2(r_lvl[2]), .rd_level3(r_lvl[3]),
-		.rd_base(base), .rd_size(dsize), .rd_image(image), .rd_stride(stride), .rd_samp(samp),
+		.rd_base(base), .rd_base_hi(base_hi), .rd_size(dsize), .rd_image(image), .rd_stride(stride), .rd_samp(samp),
 		.rd_lod(dlod), .rd_fmt(tfmt), .rd_row(rowa),
 		.rd_loff(loff_l[0]), .rd_plane(plane_l[0]),
 		.rd_loff1(loff_l[1]), .rd_plane1(plane_l[1]),
@@ -1237,7 +1241,18 @@ module atg_tu_addr #(
 				ta_value[k*32 + 16 +: 16] <= r_val[k][31:16];
 		end
 
-		if (ld_desc_ce[0])  r_base[15:0]       <= base[15:0];
+		for (k = 0; k < 4; k = k + 1) begin
+			for (si = 0; si < 4; si = si + 1) begin
+				if (lb3_ce_a[k*8 + si*2])
+					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && (f_addr_l[k][si*32 +: 32] < r_base);
+			end
+		end
+		if (ld_desc_ce[0]) begin
+			r_base[15:0]  <= base[15:0];
+			r_base_hi     <= base_hi;
+		end
+		if (lb3_ce_a[0])
+			ta_base_hi <= r_base_hi;
 		if (ld_desc_ce[1])  r_base[31:16]      <= base[31:16];
 		if (ld_desc_ce[2])  r_stride[15:0]     <= stride[15:0];
 		if (ld_desc_ce[3])  r_stride[31:16]    <= stride[31:16];

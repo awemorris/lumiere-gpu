@@ -28,11 +28,13 @@ module atg_su_fetch #(
 	input wire [WARP_W-1:0] f_warp,
 	input wire [15:0] f_pc,
 	input wire [31:0] f_addr,
+	input wire f_addr_cy,
 	/* I$ port (atg_su_icache) */
 	output wire ic_req,
 	output wire [WARP_W-1:0] ic_warp,
 	input wire ic_ready,
 	output wire [31:0] ic_addr,
+	output wire ic_addr_cy,
 	input wire ic_rvalid,
 	input wire [63:0] ic_rdata,
 	/* To atg_su_dec */
@@ -63,6 +65,8 @@ module atg_su_fetch #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [10:0] ic_rv_sl_r;
 	(* shreg_extract = "no" *) reg [63:0] ic_rd_r;
 	(* shreg_extract = "no" *) reg [31:0] cur_ic_addr_r;
+	reg [3:0] q_addr_cy;
+	reg cur_ic_addr_cy_r;
 	(* shreg_extract = "no" *) reg [WARP_W-1:0] cur_ic_warp_r;
 	wire [2:0] used;
 	wire [2:0] wp_next;
@@ -128,6 +132,7 @@ module atg_su_fetch #(
 	wire [1:0] hip = ip[1:0];
 	assign ic_warp = cur_ic_warp_r;
 	assign ic_addr = cur_ic_addr_r;
+	assign ic_addr_cy = cur_ic_addr_cy_r;
 	wire ip_advance   = ic_req_r_c  && ic_ready;
 	wire ip_advance_a = ic_req_r_ca && ic_ready;
 	wire ip_advance_b = ic_req_r_cb && ic_ready;
@@ -245,19 +250,19 @@ module atg_su_fetch #(
 		if (push_q_ce[0])   q_warp[0]        <= f_warp;
 		if (push_pc_ce[0])  q_pc[0]          <= f_pc;
 		if (push_alo_ce[0]) q_addr[0][15:0]  <= f_addr[15:0];
-		if (push_ahi_ce[0]) q_addr[0][31:16] <= f_addr[31:16];
+		if (push_ahi_ce[0]) begin q_addr[0][31:16] <= f_addr[31:16]; q_addr_cy[0] <= f_addr_cy; end
 		if (push_q_ce[1])   q_warp[1]        <= f_warp;
 		if (push_pc_ce[1])  q_pc[1]          <= f_pc;
 		if (push_alo_ce[1]) q_addr[1][15:0]  <= f_addr[15:0];
-		if (push_ahi_ce[1]) q_addr[1][31:16] <= f_addr[31:16];
+		if (push_ahi_ce[1]) begin q_addr[1][31:16] <= f_addr[31:16]; q_addr_cy[1] <= f_addr_cy; end
 		if (push_q_ce[2])   q_warp[2]        <= f_warp;
 		if (push_pc_ce[2])  q_pc[2]          <= f_pc;
 		if (push_alo_ce[2]) q_addr[2][15:0]  <= f_addr[15:0];
-		if (push_ahi_ce[2]) q_addr[2][31:16] <= f_addr[31:16];
+		if (push_ahi_ce[2]) begin q_addr[2][31:16] <= f_addr[31:16]; q_addr_cy[2] <= f_addr_cy; end
 		if (push_q_ce[3])   q_warp[3]        <= f_warp;
 		if (push_pc_ce[3])  q_pc[3]          <= f_pc;
 		if (push_alo_ce[3]) q_addr[3][15:0]  <= f_addr[15:0];
-		if (push_ahi_ce[3]) q_addr[3][31:16] <= f_addr[31:16];
+		if (push_ahi_ce[3]) begin q_addr[3][31:16] <= f_addr[31:16]; q_addr_cy[3] <= f_addr_cy; end
 	end
 
 	wire cur_addr_ce_0 = cur_we_idle_0 || (ic_req_r_0 && cur_we_adv_0 && ic_ready);
@@ -299,6 +304,7 @@ module atg_su_fetch #(
 			ip_0 <= 3'd0; ip_1 <= 3'd0; ip_2 <= 3'd0;
 			ip_3 <= 3'd0; ip_4 <= 3'd0; ip_5 <= 3'd0;
 			cur_ic_addr_r <= 32'd0;
+			cur_ic_addr_cy_r <= 1'b0;
 			cur_ic_warp_r <= {WARP_W{1'b0}};
 			rp <= 3'd0;
 			h_lo_r <= 2'd0;
@@ -367,6 +373,7 @@ module atg_su_fetch #(
 			if (cur_addr_ce_4) cur_ic_addr_r[29:24] <= cur_ic_addr_nxt[29:24];
 			if (cur_addr_ce_5) begin
 				cur_ic_addr_r[31:30] <= cur_ic_addr_nxt[31:30];
+				cur_ic_addr_cy_r     <= cur_we_idle_5 ? f_addr_cy : q_addr_cy[ip_5[1:0]];
 				cur_ic_warp_r        <= cur_ic_warp_nxt;
 			end
 			if (fill_0)

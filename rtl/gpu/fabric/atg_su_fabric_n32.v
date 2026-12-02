@@ -277,7 +277,7 @@ module atg_su_fabric_n32 #(
 
 	wire [7:0] c_at_v, c_at_r, c_at_rsp_v;
 	wire [31:0] c_at_op;
-	wire [239:0] c_at_addr;
+	wire [8*(ADDR_W-2)-1:0] c_at_addr;
 	wire [255:0] c_at_a, c_at_b;
 	wire [15:0] c_at_stage;
 	wire [31:0] w_at_old;
@@ -323,7 +323,7 @@ module atg_su_fabric_n32 #(
 
 	wire [3:0] p_at_v, p_at_r, p_at_rsp_v;
 	wire [15:0] p_at_op;
-	wire [119:0] p_at_addr;
+	wire [4*(ADDR_W-2)-1:0] p_at_addr;
 	wire [127:0] p_at_a, p_at_b;
 	wire [7:0] p_at_stage;
 	wire [127:0] p_at_old;

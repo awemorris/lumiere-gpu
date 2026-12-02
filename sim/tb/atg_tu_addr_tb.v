@@ -75,7 +75,7 @@ module atg_tu_addr_tb;
 		.st_wdata(st_wdata), .desc_busy(desc_busy), .tx_valid(tx_valid), .tx_ready(tx_ready),
 		.tx_op(tx_op), .tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_mask(tx_mask), .tx_coord(tx_coord),
 		.tx_off(tx_off), .tx_tag(tx_tag),
-		.tx_last(tx_last), .ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr),
+		.tx_last(tx_last), .ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(), .ta_addr_cy(),
 		.ta_bord(ta_bord), .ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_bcol_idx(),
 		.ta_value(ta_value), .ta_last(ta_last));
 

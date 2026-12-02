@@ -936,6 +936,7 @@ module atg_su #(
 	wire [WARP_W-1:0] sch_f_warp;
 	wire [15:0] sch_f_pc;
 	wire [31:0] sch_f_addr;
+	wire sch_f_addr_cy;
 
 	wire [31:0] sch_vs_base_hi, sch_fs_base_hi, sch_cs_base_hi;
 	atg_su_sched #(
@@ -951,7 +952,7 @@ module atg_su #(
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(fl_slot), .fl_avail(fl_avail),
 		.fl_go(fl_go_sch), .fl_mask(fl_mask),
 		.fl_info(fl_info),
-		.f_valid(sch_f_valid), .f_ready(sch_f_ready), .f_warp(sch_f_warp), .f_pc(sch_f_pc), .f_addr(sch_f_addr),
+		.f_valid(sch_f_valid), .f_ready(sch_f_ready), .f_warp(sch_f_warp), .f_pc(sch_f_pc), .f_addr(sch_f_addr), .f_addr_cy(sch_f_addr_cy),
 		.fb_valid(r_fb_valid), .fb_warp(r_fb_warp), .fb_kind(r_fb_kind), .wake(r_wake),
 		.warp_ready(warp_ready),
 		.wc_valid(sch_wc_valid), .wc_warp(sch_wc_warp), .wc_op(sch_wc_op), .wc_pc(wc_pc),
@@ -976,9 +977,11 @@ module atg_su #(
 	wire [WARP_W-1:0] fet_ic_warp;
 	wire fet_ic_req, fet_ic_ready;
 	wire [31:0] fet_ic_addr;
+	wire fet_ic_addr_cy;
 	wire ic_raw_req, ic_raw_ready;
 	wire [WARP_W-1:0] ic_raw_warp;
 	wire [31:0] ic_raw_addr;
+	wire ic_raw_addr_cy;
 	wire ic_raw_rvalid;
 	wire [63:0] ic_raw_rdata;
 	reg ic_rvalid_r;
@@ -992,17 +995,17 @@ module atg_su #(
 
 	atg_su_fetch #(.WARP_W(WARP_W)) fetch (
 		.clk(clk), .rst_n(rst_n),
-		.f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp), .f_pc(f_pc), .f_addr(f_addr),
-		.ic_req(fet_ic_req), .ic_warp(fet_ic_warp), .ic_ready(fet_ic_ready), .ic_addr(fet_ic_addr),
+		.f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp), .f_pc(f_pc), .f_addr(f_addr), .f_addr_cy(sch_f_addr_cy),
+		.ic_req(fet_ic_req), .ic_warp(fet_ic_warp), .ic_ready(fet_ic_ready), .ic_addr(fet_ic_addr), .ic_addr_cy(fet_ic_addr_cy),
 		.ic_rvalid(ic_rvalid_r), .ic_rdata(ic_rdata_r),
 		.d_valid(fet_d_valid), .d_ready(fet_d_ready), .d_warp(fet_d_warp), .d_pc(fet_d_pc), .d_instr(fet_d_instr)
 	);
 
 	/* Registered skid buffer + return FF stage decoupling fetch from icache tag/fill compare */
-	atg_su_skid #(.W(WARP_W + 32), .SL_S(8)) u_ic_req_skid (
+	atg_su_skid #(.W(WARP_W + 33), .SL_S(8)) u_ic_req_skid (
 		.clk(clk), .rst_n(rst_n),
-		.in_valid(fet_ic_req), .in_ready(fet_ic_ready), .in_data({fet_ic_warp, fet_ic_addr}),
-		.out_valid(ic_raw_req), .out_ready(ic_raw_ready), .out_data({ic_raw_warp, ic_raw_addr})
+		.in_valid(fet_ic_req), .in_ready(fet_ic_ready), .in_data({fet_ic_warp, fet_ic_addr_cy, fet_ic_addr}),
+		.out_valid(ic_raw_req), .out_ready(ic_raw_ready), .out_data({ic_raw_warp, ic_raw_addr_cy, ic_raw_addr})
 	);
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1016,8 +1019,11 @@ module atg_su #(
 		end
 	end
 
-	wire [31:0] ic_raw_addr_hi = (warp_stage[ic_raw_warp] == 2'd2) ? sch_cs_base_hi :
-	                             (warp_stage[ic_raw_warp] == 2'd1) ? sch_fs_base_hi : sch_vs_base_hi;
+	wire [31:0] ic_base_hi = warp_stage[ic_raw_warp][1] ? sch_cs_base_hi :
+	                         warp_stage[ic_raw_warp][0] ? sch_fs_base_hi : sch_vs_base_hi;
+	wire [31:0] ic_raw_addr_hi;
+	wire ic_hi_co_unused;
+	am_add #(.W(32)) u_ichi (.a(ic_base_hi), .b(32'd0), .ci(ic_raw_addr_cy), .s(ic_raw_addr_hi), .co(ic_hi_co_unused));
 	atg_su_icache #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) icache (
 		.clk(clk), .rst_n(rst_n),
 		.ic_req(ic_raw_req), .ic_ready(ic_raw_ready), .ic_addr(ic_raw_addr), .ic_addr_hi(ic_raw_addr_hi), .ic_tag({6'd0, warp_stage[ic_raw_warp]}),

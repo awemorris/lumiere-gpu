@@ -107,7 +107,7 @@ localparam [8:0] GHCI_S_PRIM_RESTART = 9'h025;
 localparam [8:0] GHCI_S_INSTANCE_COUNT = 9'h026;
 localparam [8:0] GHCI_S_FIRST_INSTANCE = 9'h027;
 localparam [8:0] GHCI_S_VERTEX_OFFSET = 9'h028;
-localparam [8:0] GHCI_S_INDEX_BASE_HI = 9'h029;
+localparam [8:0] GHCI_S_INDEX_BASE_HI = 9'h02A;
 localparam [8:0] GHCI_S_ATTR = 9'h030;	/* ATTR[k]_BASE at +2k, ATTR[k]_DESC at +2k+1 */
 
 /* RX (0x050-0x06F). */
@@ -226,6 +226,7 @@ localparam [8:0] GHCI_S_LC_OFFSET = 9'h1EF;	/* CMD_LOAD_CONST (0x2D) bank word o
 localparam [8:0] GHCI_S_LC_DATA = 9'h1F0;	/* CMD_LOAD_CONST (0x2D) inline data dword */
 localparam [8:0] GHCI_S_BORDER_IDX = 9'h1F1;	/* Custom border color table dword index (0..63) */
 localparam [8:0] GHCI_S_BORDER_DATA = 9'h1F2;	/* Custom border color table data dword */
+localparam [8:0] GHCI_S_LC_ADDR_HI = 9'h1F3;	/* LOAD_CONST GPU address [63:32] */
 localparam [8:0] GHCI_S_DBG_MARK = 9'h1FF;
 
 /* BLT_OP[1:0] and the option bits. */

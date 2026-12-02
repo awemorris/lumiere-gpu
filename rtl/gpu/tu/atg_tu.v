@@ -404,7 +404,8 @@ module atg_tu #(
 			3'd2: begin dt_st_idx = {dt_slot0_base[9:4], 4'd2}; dt_st_wdata = dt_word_img; end
 			3'd3: begin dt_st_idx = {dt_slot0_base[9:4], 4'd3}; dt_st_wdata = dt_slice_pitch; end
 			3'd4: begin dt_st_idx = {dt_slot0_base[9:4], 4'd6}; dt_st_wdata = dt_word_fmt; end
-			default: begin dt_st_idx = {dt_slot0_base[9:4], 4'd7}; dt_st_wdata = dt_word_row; end
+			3'd5: begin dt_st_idx = {dt_slot0_base[9:4], 4'd7}; dt_st_wdata = dt_word_row; end
+			default: begin dt_st_idx = {dt_slot0_base[9:4], GHCI_TEX_BASE_HI}; dt_st_wdata = dt_tex_raw[63:32]; end
 			endcase
 		end else if (dt_st == DT_SAMP_WR) begin
 			dt_st_we = 1'b1;
@@ -610,7 +611,7 @@ module atg_tu #(
 				end
 			end
 			DT_TEX_WR: begin
-				if (dt_wr_cnt == 3'd5) begin
+				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
 					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp)))
 						dt_st <= DT_SAMP_REQ;
@@ -646,6 +647,8 @@ module atg_tu #(
 		end
 	end
 
+	wire [31:0] ta_base_hi;
+	wire [15:0] ta_addr_cy;
 	atg_tu_addr #(
 		.ENABLE_BILINEAR(ENABLE_BILINEAR),
 		.ENABLE_TRILINEAR(ENABLE_TRILINEAR),
@@ -666,7 +669,7 @@ module atg_tu #(
 		.tx_coord((dt_st == DT_ISSUE) ? dt_coord : tx_coord), .tx_off((dt_st == DT_ISSUE) ? dt_off : tx_off),
 		.tx_tag((dt_st == DT_ISSUE) ? dt_tag : tx_tag),
 		.tx_last((dt_st == DT_ISSUE) ? dt_last : tx_last),
-		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_bord(ta_bord),
+		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi), .ta_addr_cy(ta_addr_cy), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_bcol_idx(ta_bcol_idx), .ta_value(ta_value),
 		.ta_last(ta_last)
 	);
@@ -683,7 +686,7 @@ module atg_tu #(
 		.CTL_W(54)
 	) cache (
 		.clk(clk), .rst_n(rst_n), .inv(inv),
-		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_bord(ta_bord),
+		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi), .ta_addr_cy(ta_addr_cy), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl({ta_bcol_idx, ta_ctl}), .ta_value(ta_value),
 		.ta_last(ta_last),
 		.tc_valid(tc_valid), .tc_ready(tc_ready), .tc_texels(tc_texels), .tc_bord(tc_bord),

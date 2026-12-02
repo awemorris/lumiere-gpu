@@ -44,8 +44,8 @@ module atg_su_fetch_tb;
 
 	atg_su_fetch dut (
 		.clk(clk), .rst_n(rst_n), .f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp),
-		.f_pc(f_pc), .f_addr(f_addr), .ic_req(ic_req), .ic_ready(ic_ready),
-		.ic_addr(ic_addr), .ic_rvalid(ic_rvalid), .ic_rdata(ic_rdata),
+		.f_pc(f_pc), .f_addr(f_addr), .f_addr_cy(1'b0), .ic_req(ic_req), .ic_ready(ic_ready),
+		.ic_addr(ic_addr), .ic_addr_cy(), .ic_rvalid(ic_rvalid), .ic_rdata(ic_rdata),
 		.d_valid(d_valid), .d_ready(d_ready), .d_warp(d_warp), .d_pc(d_pc),
 		.d_instr(d_instr)
 	);

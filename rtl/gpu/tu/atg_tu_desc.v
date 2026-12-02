@@ -57,6 +57,7 @@ module atg_tu_desc (
 	input wire [3:0] rd_level2,
 	input wire [3:0] rd_level3,
 	output wire [31:0] rd_base,
+	output wire [31:0] rd_base_hi,
 	output wire [31:0] rd_size,
 	output wire [31:0] rd_image,
 	output wire [31:0] rd_stride,
@@ -128,6 +129,10 @@ module atg_tu_desc (
 	wire [1:0]  cs_row_rdata;
 
 	(* keep = "true", extract_reset = "no" *) reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
+	reg [31:0] base_hi_mem [0:31];
+	reg [31:0] base_hi_vld;
+	reg [31:0] rd_base_hi_q;
+	reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
 	(* keep = "true", extract_reset = "no" *) reg [20:0] rd_fmt_q;
 	(* keep = "true", extract_reset = "no" *) reg [1:0]  rd_row_q;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_base_lo, rd_slot_d1_base_hi, rd_slot_d1_size_lo, rd_slot_d1_size_hi;
@@ -614,6 +619,9 @@ module atg_tu_desc (
 			we_row_vlo  <= 1'b0; we_row_vhi  <= 1'b0;
 			mark_q_lo   <= 1'b0; mark_q_hi   <= 1'b0;
 			base_vld  <= 32'd0;
+			base_hi_vld <= 32'd0;
+			rd_base_hi_vld_d1 <= 1'b0;
+			rd_base_hi_vld_d2 <= 1'b0;
 			size_vld  <= 32'd0;
 			img_vld   <= 32'd0;
 			str_vld   <= 32'd0;
@@ -694,6 +702,12 @@ module atg_tu_desc (
 
 			rd_base_vld_d2_lo <= rd_slot_d1_base_lo[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
 			rd_base_vld_d2_hi <= rd_slot_d1_base_hi[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
+			if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI)) begin
+				base_hi_mem[wslot_d_a0] <= st_wdata;
+				base_hi_vld[wslot_d_a0] <= 1'b1;
+			end
+			rd_base_hi_vld_d1 <= base_hi_vld[rd_slot_bram0];
+			rd_base_hi_vld_d2 <= rd_base_hi_vld_d1;
 			rd_size_vld_d2_lo <= rd_slot_d1_size_lo[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
 			rd_size_vld_d2_hi <= rd_slot_d1_size_hi[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
 			rd_img_vld_d2_lo  <= rd_slot_d1_img_lo[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
@@ -823,6 +837,7 @@ module atg_tu_desc (
 		wdata_q_b <= st_wdata;
 
 		rd_base_q <= bram_base_rdata;
+		rd_base_hi_q <= base_hi_mem[rd_slot_bram0];
 		rd_size_q <= bram_size_rdata;
 		rd_img_q  <= bram_img_rdata;
 		rd_str_q  <= bram_str_rdata;
@@ -992,6 +1007,7 @@ module atg_tu_desc (
 
 	assign busy = r_busy;
 	assign rd_base   = {rd_base_vld_d2_hi ? rd_base_q[31:16] : 16'd0, rd_base_vld_d2_lo ? rd_base_q[15:0] : 16'd0};
+	assign rd_base_hi = rd_base_hi_vld_d2 ? rd_base_hi_q : 32'd0;
 	assign rd_size   = {rd_size_vld_d2_hi ? rd_size_q[31:16] : 16'd0, rd_size_vld_d2_lo ? rd_size_q[15:0] : 16'd0};
 	assign rd_image  = {rd_img_vld_d2_hi  ? rd_img_q[31:16]  : 16'd0, rd_img_vld_d2_lo  ? rd_img_q[15:0]  : 16'd0};
 	assign rd_stride = {rd_str_vld_d2_hi1 ? rd_str_q[31:24] : 8'd0, rd_str_vld_d2_hi0 ? rd_str_q[23:16] : 8'd0, rd_str_vld_d2_lo ? rd_str_q[15:0] : 16'd0};

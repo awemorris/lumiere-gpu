@@ -146,7 +146,7 @@ module atg_su_quadrant16 #(
 	output wire p_at_valid,
 	input wire p_at_ready,
 	output wire [3:0] p_at_op,
-	output wire [29:0] p_at_addr,
+	output wire [ADDR_W-3:0] p_at_addr,
 	output wire [31:0] p_at_a,
 	output wire [31:0] p_at_b,
 	output wire [1:0] p_at_stage,

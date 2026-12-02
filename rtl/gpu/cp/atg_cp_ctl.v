@@ -117,6 +117,7 @@ module atg_cp_ctl #(
 	input wire [7*NSRC-1:0] src_fault_rep,
 	input wire [NSRC*4-1:0] src_kind,
 	input wire [NSRC*32-1:0] src_addr,
+	input wire [NSRC*32-1:0] src_addr_hi,
 	input wire [NSRC*8-1:0] src_tag,
 	input wire [NSRC*4-1:0] src_stage,
 	input wire fault_log_en,
@@ -579,6 +580,7 @@ module atg_cp_ctl #(
 	reg any;
 	reg [31:0] n_info;
 	reg [31:0] n_addr;
+	reg [31:0] n_addr_hi;
 	integer k;
 
 `ifdef SYNTH_KINTEX7
@@ -627,6 +629,7 @@ module atg_cp_ctl #(
 	reg [31:0] f_s0_info_c, f_s1_info_c, f_s2_info_c;
 	reg [15:0] f_s0_addr_lo_c, f_s2_addr_lo_c;
 	reg [15:0] f_s0_addr_hi_c, f_s2_addr_hi_c;
+	reg [31:0] f_s0_addr_hi32_c, f_s2_addr_hi32_c;
 	reg f_s0_nz_c, f_s1_nz_c, f_s2_nz_c;
 	wire [NSRC-1:0] src_nz_w;
 	genvar g_snz;
@@ -637,6 +640,7 @@ module atg_cp_ctl #(
 		end
 	endgenerate
 	wire [15:0] f_s1_addr_lo_c, f_s1_addr_hi_c;
+	wire [31:0] f_s1_addr_hi32_c;
 `ifdef SYNTH_KINTEX7
 	genvar g_s1a;
 	generate
@@ -686,9 +690,19 @@ module atg_cp_ctl #(
 	assign f_s1_addr_lo_c[15:8] = sf_alo1[3] ? src_addr[3*32+8 +: 8]   : sf_alo1[4] ? src_addr[4*32+8 +: 8]   : src_addr[5*32+8 +: 8];
 	assign f_s1_addr_hi_c[7:0]  = sf_ahi0[3] ? src_addr[3*32+16 +: 8]  : sf_ahi0[4] ? src_addr[4*32+16 +: 8]  : src_addr[5*32+16 +: 8];
 	assign f_s1_addr_hi_c[15:8] = sf_ahi1[3] ? src_addr[3*32+24 +: 8]  : sf_ahi1[4] ? src_addr[4*32+24 +: 8]  : src_addr[5*32+24 +: 8];
+	assign f_s1_addr_hi32_c[15:0]  = sf_ahi0[3] ? src_addr_hi[3*32 +: 16]    : sf_ahi0[4] ? src_addr_hi[4*32 +: 16]    : src_addr_hi[5*32 +: 16];
+	assign f_s1_addr_hi32_c[31:16] = sf_ahi1[3] ? src_addr_hi[3*32+16 +: 16] : sf_ahi1[4] ? src_addr_hi[4*32+16 +: 16] : src_addr_hi[5*32+16 +: 16];
 `else
 	assign f_s1_addr_lo_c = sf_alo[3] ? src_addr[3*32 +: 16] : sf_alo[4] ? src_addr[4*32 +: 16] : src_addr[5*32 +: 16];
 	assign f_s1_addr_hi_c = sf_ahi[3] ? src_addr[3*32+16 +: 16] : sf_ahi[4] ? src_addr[4*32+16 +: 16] : src_addr[5*32+16 +: 16];
+	assign f_s1_addr_hi32_c = sf_ahi[3] ? src_addr_hi[3*32 +: 32] : sf_ahi[4] ? src_addr_hi[4*32 +: 32] : src_addr_hi[5*32 +: 32];
+`endif
+`ifndef SYNTH_ASIC
+`ifdef SYNTH_KINTEX7
+	assign f_s1_addr_hi32_c = sf_ahi[3] ? src_addr_hi[3*32 +: 32] : sf_ahi[4] ? src_addr_hi[4*32 +: 32] : src_addr_hi[5*32 +: 32];
+`elsif SYNTH_KINTEX_ULTRASCALE
+	assign f_s1_addr_hi32_c = sf_ahi[3] ? src_addr_hi[3*32 +: 32] : sf_ahi[4] ? src_addr_hi[4*32 +: 32] : src_addr_hi[5*32 +: 32];
+`endif
 `endif
 
 	always @(*) begin
@@ -696,6 +710,7 @@ module atg_cp_ctl #(
 		f_s0_info_c = 32'd0;
 		f_s0_addr_lo_c = 16'd0;
 		f_s0_addr_hi_c = 16'd0;
+		f_s0_addr_hi32_c = 32'd0;
 		f_s0_nz_c = 1'b0;
 		for (k = 2; k >= 0; k = k - 1) begin
 `ifdef SYNTH_ASIC
@@ -718,9 +733,11 @@ module atg_cp_ctl #(
 			end
 			if (sf_ahi0[k]) begin
 				f_s0_addr_hi_c[7:0] = src_addr[k * 32 + 16 +: 8];
+				f_s0_addr_hi32_c[15:0] = src_addr_hi[k * 32 +: 16];
 			end
 			if (sf_ahi1[k]) begin
 				f_s0_addr_hi_c[15:8] = src_addr[k * 32 + 24 +: 8];
+				f_s0_addr_hi32_c[31:16] = src_addr_hi[k * 32 + 16 +: 16];
 			end
 `else
 			if (sf_lo[k]) begin
@@ -736,6 +753,7 @@ module atg_cp_ctl #(
 			end
 			if (sf_ahi[k]) begin
 				f_s0_addr_hi_c = src_addr[k * 32 + 16 +: 16];
+				f_s0_addr_hi32_c = src_addr_hi[k * 32 +: 32];
 			end
 `endif
 		end
@@ -769,6 +787,7 @@ module atg_cp_ctl #(
 		f_s2_info_c = 32'd0;
 		f_s2_addr_lo_c = 16'd0;
 		f_s2_addr_hi_c = 16'd0;
+		f_s2_addr_hi32_c = 32'd0;
 		f_s2_nz_c = 1'b0;
 		for (k = NSRC - 1; k >= 6; k = k - 1) begin
 `ifdef SYNTH_ASIC
@@ -791,9 +810,11 @@ module atg_cp_ctl #(
 			end
 			if (sf_ahi0[k]) begin
 				f_s2_addr_hi_c[7:0] = src_addr[k * 32 + 16 +: 8];
+				f_s2_addr_hi32_c[15:0] = src_addr_hi[k * 32 +: 16];
 			end
 			if (sf_ahi1[k]) begin
 				f_s2_addr_hi_c[15:8] = src_addr[k * 32 + 24 +: 8];
+				f_s2_addr_hi32_c[31:16] = src_addr_hi[k * 32 + 16 +: 16];
 			end
 `else
 			if (sf_lo[k]) begin
@@ -809,6 +830,7 @@ module atg_cp_ctl #(
 			end
 			if (sf_ahi[k]) begin
 				f_s2_addr_hi_c = src_addr[k * 32 + 16 +: 16];
+				f_s2_addr_hi32_c = src_addr_hi[k * 32 +: 32];
 			end
 `endif
 		end
@@ -829,6 +851,7 @@ module atg_cp_ctl #(
 	reg [7:0] f_host_tag_r;
 	reg [31:0] f_s0_info_r, f_s1_info_r, f_s2_info_r;
 	reg [31:0] f_s0_addr_r, f_s1_addr_r, f_s2_addr_r;
+	reg [31:0] f_s0_addr_hi32_r, f_s1_addr_hi32_r, f_s2_addr_hi32_r;
 
 `ifdef SYNTH_ASIC
 	wire [3:0] f_mc_unit_mc_c  = mc_client_to_unit(mc_fault_client);
@@ -904,6 +927,9 @@ module atg_cp_ctl #(
 			f_s0_addr_r <= 32'd0;
 			f_s1_addr_r <= 32'd0;
 			f_s2_addr_r <= 32'd0;
+			f_s0_addr_hi32_r <= 32'd0;
+			f_s1_addr_hi32_r <= 32'd0;
+			f_s2_addr_hi32_r <= 32'd0;
 		end else begin
 `ifdef SYNTH_ASIC
 			f_mc_v_r <= {14{bus_fault}};
@@ -941,6 +967,7 @@ module atg_cp_ctl #(
 			f_s0_nz_r <= f_s0_nz_c;
 			f_s0_tag_nz_r <= |f_s0_info_c[15:8];
 			f_s0_addr_r <= {f_s0_addr_hi_c, f_s0_addr_lo_c};
+			f_s0_addr_hi32_r <= f_s0_addr_hi32_c;
 
 `ifdef SYNTH_ASIC
 			f_s1_v_r <= {14{f_s1_v_c}};
@@ -951,6 +978,7 @@ module atg_cp_ctl #(
 			f_s1_nz_r <= f_s1_nz_c;
 			f_s1_tag_nz_r <= |f_s1_info_c[15:8];
 			f_s1_addr_r <= {f_s1_addr_hi_c, f_s1_addr_lo_c};
+			f_s1_addr_hi32_r <= f_s1_addr_hi32_c;
 
 `ifdef SYNTH_ASIC
 			f_s2_v_r <= {14{f_s2_v_c}};
@@ -961,6 +989,7 @@ module atg_cp_ctl #(
 			f_s2_nz_r <= f_s2_nz_c;
 			f_s2_tag_nz_r <= |f_s2_info_c[15:8];
 			f_s2_addr_r <= {f_s2_addr_hi_c, f_s2_addr_lo_c};
+			f_s2_addr_hi32_r <= f_s2_addr_hi32_c;
 		end
 	end
 
@@ -1018,6 +1047,26 @@ module atg_cp_ctl #(
 			f_host_v_r[7] ? 8'd0 :
 			f_s0_v_r[7]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[31:24] : f_s0_addr_r[31:24]) :
 			f_s1_v_r[7]   ? f_s1_addr_r[31:24] : f_s2_addr_r[31:24];
+		n_addr_hi[7:0] =
+			f_mc_v_r[4]   ? f_mc_addr_hi_r[7:0] :
+			f_host_v_r[4] ? 8'd0 :
+			f_s0_v_r[4]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[39:32] : f_s0_addr_hi32_r[7:0]) :
+			f_s1_v_r[4]   ? f_s1_addr_hi32_r[7:0] : f_s2_addr_hi32_r[7:0];
+		n_addr_hi[15:8] =
+			f_mc_v_r[5]   ? f_mc_addr_hi_r[15:8] :
+			f_host_v_r[5] ? 8'd0 :
+			f_s0_v_r[5]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[47:40] : f_s0_addr_hi32_r[15:8]) :
+			f_s1_v_r[5]   ? f_s1_addr_hi32_r[15:8] : f_s2_addr_hi32_r[15:8];
+		n_addr_hi[23:16] =
+			f_mc_v_r[6]   ? f_mc_addr_hi_r[23:16] :
+			f_host_v_r[6] ? 8'd0 :
+			f_s0_v_r[6]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[55:48] : f_s0_addr_hi32_r[23:16]) :
+			f_s1_v_r[6]   ? f_s1_addr_hi32_r[23:16] : f_s2_addr_hi32_r[23:16];
+		n_addr_hi[31:24] =
+			f_mc_v_r[7]   ? f_mc_addr_hi_r[31:24] :
+			f_host_v_r[7] ? 8'd0 :
+			f_s0_v_r[7]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[63:56] : f_s0_addr_hi32_r[31:24]) :
+			f_s1_v_r[7]   ? f_s1_addr_hi32_r[31:24] : f_s2_addr_hi32_r[31:24];
 	end
 
 `ifdef SYNTH_ASIC
@@ -1067,7 +1116,7 @@ module atg_cp_ctl #(
 			if (take_fault && is_session_fault && !f_s0_v_r[0] && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
 				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
 				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
-				cli_fault_addr <= {f_mc_v_r[4] ? f_mc_addr_hi_r : 32'd0, n_addr};
+				cli_fault_addr <= {n_addr_hi, n_addr};
 			end else if (cli_fault_clr) begin
 				cli_fault_sess[0] <= 1'b0;
 			end
@@ -1352,16 +1401,16 @@ module atg_cp_ctl #(
 			else if (tf_buf[12]) fault_addr[31:24] <= n_addr[31:24];
 
 			if (fault_rst_b[9] || wr_fi_clr_all) fault_addr_hi[7:0] <= 8'd0;
-			else if (tf_buf[13]) fault_addr_hi[7:0] <= f_mc_v_r[10] ? f_mc_addr_hi_r[7:0] : ((f_s0_v_r[10] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[39:32] : 8'd0);
+			else if (tf_buf[13]) fault_addr_hi[7:0] <= n_addr_hi[7:0];
 
 			if (fault_rst_b[10] || wr_fi_clr_all) fault_addr_hi[15:8] <= 8'd0;
-			else if (tf_buf[14]) fault_addr_hi[15:8] <= f_mc_v_r[11] ? f_mc_addr_hi_r[15:8] : ((f_s0_v_r[11] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[47:40] : 8'd0);
+			else if (tf_buf[14]) fault_addr_hi[15:8] <= n_addr_hi[15:8];
 
 			if (fault_rst_b[11] || wr_fi_clr_all) fault_addr_hi[23:16] <= 8'd0;
-			else if (tf_buf[15]) fault_addr_hi[23:16] <= f_mc_v_r[12] ? f_mc_addr_hi_r[23:16] : ((f_s0_v_r[12] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[55:48] : 8'd0);
+			else if (tf_buf[15]) fault_addr_hi[23:16] <= n_addr_hi[23:16];
 
 			if (fault_rst_b[12] || wr_fi_clr_all) fault_addr_hi[31:24] <= 8'd0;
-			else if (tf_buf[16]) fault_addr_hi[31:24] <= f_mc_v_r[13] ? f_mc_addr_hi_r[31:24] : ((f_s0_v_r[13] && fw_fault_addr_ovr_v) ? fw_fault_addr_ovr[63:56] : 8'd0);
+			else if (tf_buf[16]) fault_addr_hi[31:24] <= n_addr_hi[31:24];
 
 			if (wdt_cnt_rst_b[0]) wdt_count[7:0] <= 8'd0;
 			else if (wdt_cnt_en_b[0]) wdt_count[7:0] <= wdt_count_n[7:0];
@@ -1417,7 +1466,7 @@ module atg_cp_ctl #(
 			else if (tf_buf[5]) fault_addr[31:16] <= n_addr[31:16];
 
 			if (fault_rst_b[5] || wr_fi_clr_all) fault_addr_hi <= 32'd0;
-			else if (tf_buf[5]) fault_addr_hi <= f_mc_v_r[7] ? f_mc_addr_hi_r : (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[63:32] : 32'd0);
+			else if (tf_buf[5]) fault_addr_hi <= n_addr_hi;
 
 			if (wdt_cnt_rst_b[0]) wdt_count[15:0] <= 16'd0;
 			else if (wdt_cnt_en_b[0]) wdt_count[15:0] <= wdt_count_n[15:0];

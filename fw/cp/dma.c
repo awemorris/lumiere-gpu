@@ -32,7 +32,7 @@
  * cursor read between (fw_reader_init empties the buffer).
  */
 static uint8_t reader_buffer[FW_READER_LINES * FW_LINE_BYTES] __attribute__((aligned(FW_LINE_BYTES)));
-static uint32_t reader_base = 1;
+static uint64_t reader_base = 1;
 static uint32_t reader_valid;
 
 /*
@@ -65,7 +65,7 @@ static uint32_t store_mode;
 
 static int dma_wait(void);
 static uint32_t dma_go_bits(void);
-static int reader_fill(struct fw_reader *reader, uint32_t address);
+static int reader_fill(struct fw_reader *reader, uint64_t address);
 static void reader_bytes(struct fw_reader *reader, void *dst, uint32_t bytes) __attribute__((noinline));
 
 /*
@@ -325,7 +325,7 @@ fw_copy_out(
 void
 fw_reader_init(
 	struct fw_reader *reader,
-	uint32_t address,
+	uint64_t address,
 	uint32_t bytes)
 {
 	/*
@@ -334,7 +334,7 @@ fw_reader_init(
 	 */
 	reader_base = 1;
 	reader->addr = address;
-	reader->end = address + bytes;
+	reader->end = address + (uint64_t)bytes;
 	reader->error = 0;
 
 	/* A range that wraps the address space cannot be read. */
@@ -353,7 +353,7 @@ fw_reader_u32(
 	uint32_t offset;
 
 	/* The common case: an aligned word inside the buffer and the range. */
-	offset = reader->addr - reader_base;
+	offset = (uint32_t)(reader->addr - reader_base);
 	if (!reader->error &&
 	    (reader->addr & 3u) == 0 &&
 	    reader_base != 1 &&
@@ -620,23 +620,23 @@ dma_wait(void)
 static int
 reader_fill(
 	struct fw_reader *reader,
-	uint32_t address)
+	uint64_t address)
 {
-	uint32_t line;
+	uint64_t line;
 	uint32_t lines;
-	uint32_t last;
+	uint64_t last;
 	int error;
 
 	/* The buffer's lines, but none past the line of the range's last byte. */
-	line = address & ~(FW_LINE_BYTES - 1u);
-	last = (reader->end - 1u) & ~(FW_LINE_BYTES - 1u);
-	lines = (last - line) / FW_LINE_BYTES + 1u;
+	line = address & ~(uint64_t)(FW_LINE_BYTES - 1u);
+	last = (reader->end - 1ull) & ~(uint64_t)(FW_LINE_BYTES - 1u);
+	lines = (uint32_t)((last - line) / FW_LINE_BYTES + 1ull);
 	if (lines > FW_READER_LINES)
 		lines = FW_READER_LINES;
 
 	/* Reads them; a refused line leaves the buffer empty. */
 	reader_base = 1;
-	error = fw_dma_read(line, reader_buffer, lines);
+	error = fw_dma_read64(line, reader_buffer, lines);
 	if (error != 0)
 		return -1;
 
@@ -686,7 +686,7 @@ reader_bytes(
 		}
 
 		/* As much as the buffer holds from the cursor. */
-		offset = reader->addr - reader_base;
+		offset = (uint32_t)(reader->addr - reader_base);
 		part = reader_valid - offset;
 		if (part > bytes)
 			part = bytes;

@@ -70,6 +70,7 @@ module atg_cp_fence #(
 	output wire [6:0] fault_rep,
 	output wire [3:0] fault_kind,
 	output wire [31:0] fault_addr,
+	output wire [31:0] fault_addr_hi,
 	output wire [7:0] fault_tag,
 	/* AMB client port (design §4.1) */
 	output wire req_valid,
@@ -113,6 +114,7 @@ module atg_cp_fence #(
 	(* max_fanout = 16 *) reg [1:0] op;
 	reg [ADDR_W-1:0] addr;
 	reg [31:0] fault_addr_r;
+	reg [31:0] fault_addr_hi_r;
 	reg [31:0] value;
 	reg [31:0] aux;
 	reg irq_on;
@@ -598,6 +600,7 @@ module atg_cp_fence #(
 	assign fault_kind = GHCI_FAULT_KIND_FENCE_ERROR;
 `ifdef SYNTH_ASIC
 	assign fault_addr = fault_addr_r;
+	assign fault_addr_hi = fault_addr_hi_r;
 `else
 	assign fault_addr = addr[31:0];
 `endif
@@ -732,6 +735,7 @@ module atg_cp_fence #(
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high) begin
 `else
+	wire [63:0] f_addr_ext = {{(64-ADDR_W){1'b0}}, f_addr};
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			f_busy_r <= 1'b0;
@@ -793,6 +797,7 @@ module atg_cp_fence #(
 			op <= 2'd0;
 			addr <= {ADDR_W{1'b0}};
 			fault_addr_r <= 32'd0;
+			fault_addr_hi_r <= 32'd0;
 			value <= 32'd0;
 			aux <= 32'd0;
 			irq_on <= 1'b0;
@@ -938,7 +943,10 @@ module atg_cp_fence #(
 			if (st_idle_rep[2])  addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
 			if (st_idle_rep[12]) fault_addr_r[10:0]  <= (f_64 || (f_op == 2'd1)) ? {f_addr[10:3], 3'b000} : {f_addr[10:2], 2'b00};
 			if (st_idle_rep[13]) fault_addr_r[21:11] <= f_addr[21:11];
-			if (st_idle_rep[14]) fault_addr_r[31:22] <= f_addr[31:22];
+			if (st_idle_rep[14]) begin
+				fault_addr_r[31:22] <= f_addr[31:22];
+				fault_addr_hi_r <= f_addr_ext[63:32];
+			end
 			if (st_idle_rep[3])  value[15:0]  <= f_value[15:0];
 			if (st_idle_rep[4])  value[31:16] <= f_value[31:16];
 			if (st_idle_rep[5])  val_w_hi_r[15:0]  <= f_value[15:0];

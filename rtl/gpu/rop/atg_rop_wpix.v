@@ -102,7 +102,8 @@ module atg_rop_wpix #(
 	output wire [2:0] o_xsh,
 	output wire [31:0] o_stride,
 	output wire [31:0] o_xoff_j,
-	output reg [31:0] o_base_hi
+	output reg [31:0] o_base_hi,
+	output wire o_row_base0_cy
 );
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
@@ -2011,9 +2012,13 @@ module atg_rop_wpix #(
 	end
 
 	wire [31:0] a1;
-	wire a1_co_unused;
-	am_add #(.W(32)) u_a1 (.a(sel_base), .b(yrs_r), .ci(1'b0), .s(a1), .co(a1_co_unused));
+	wire a1_co;
+	wire [31:0] base_hi_p1;
+	wire bhi_p1_co_unused;
+	am_add #(.W(32)) u_a1 (.a(sel_base), .b(yrs_r), .ci(1'b0), .s(a1), .co(a1_co));
+	am_add #(.W(32)) u_bhi_p1 (.a(o_base_hi), .b(32'd0), .ci(1'b1), .s(base_hi_p1), .co(bhi_p1_co_unused));
 	assign o_row_base0 = a1;
+	assign o_row_base0_cy = a1_co;
 	assign o_row_base1 = 32'd0;
 	assign o_xoff = xoff_r;
 	assign o_xoff_j = xoff_j_r;
@@ -3076,7 +3081,7 @@ module atg_rop_wpix #(
 	endgenerate
 
 	localparam [31:0] LS32 = LINE_SHIFT;
-	wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], a1_co_unused, bl[22:1], i_idle,
+	wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle,
 		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
 endmodule
 

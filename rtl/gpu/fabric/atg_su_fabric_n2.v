@@ -258,7 +258,7 @@ module atg_su_fabric_n2 #(
 
 	wire [1:0] c_at_v, c_at_r, c_at_rsp_v;
 	wire [7:0] c_at_op;
-	wire [59:0] c_at_addr;
+	wire [2*(ADDR_W-2)-1:0] c_at_addr;
 	wire [63:0] c_at_a, c_at_b;
 	wire [3:0] c_at_stage;
 	wire [31:0] w_at_old;

@@ -213,7 +213,7 @@ module atg_cp_caps #(
 		((NSU != 0) ? (SU_PACKED != 0) : 1'b0) ? 1'b1 : 1'b0, /* [6] FP16 */
 		((HAS_ROP != 0) && (ROP_DUAL_SOURCE != 0)) ? 1'b1 : 1'b0, /* [5] DUAL_SRC */
 		(HAS_SECONDARY_RING != 0) ? 1'b1 : 1'b0,   /* [4] SECONDARY_RING */
-		(HAS_INDIRECT_DRAW != 0) ? 1'b1 : 1'b0,    /* [3] INDIRECT_DRAW */
+		((HAS_INDIRECT_DRAW != 0) && (HAS_CPU != 0)) ? 1'b1 : 1'b0,    /* [3] INDIRECT_DRAW */
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,        /* [2] HW_WALKER */
 		1'b0,                                      /* [1] IOMMU */
 		(LOCAL_BYTES == 32'd0) ? 1'b1 : 1'b0       /* [0] UMA */

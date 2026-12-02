@@ -147,12 +147,12 @@ module atg_su_cbank #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg lc_pend_d;
 	reg req_valid_r;
 	(* max_fanout = 12 *) reg valid, lc_pend;
-	reg [31:0] s_region, s_addr, s_words;
+	reg [31:0] s_region, s_addr, s_addr_hi, s_words;
 	reg s_region_z_r, s_words_nz_r;
 	reg [CW:0] nw_clamp_r;
 	reg nw_clamp_eq1_r;
 	/* Load. */
-	(* max_fanout = 12 *) reg [31:0] ladr;	/* byte address of the next word */
+	(* max_fanout = 12 *) reg [31:0] ladr, ladr_hi;	/* byte address of the next word */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [32*WW-1:0] lwo_bits;
 	(* max_fanout = 12 *) reg [CW:0] wi, nw;	/* next word, words */
 	reg [CW:0] wi_rem;
@@ -338,12 +338,13 @@ module atg_su_cbank #(
 
 	/* The next word of a load, its address, and the next lane. */
 	wire [CW:0] wi_next, wi_rem_next, nw_clamp;
-	wire [31:0] ladr_next;
+	wire [31:0] ladr_next, ladr_hi_p1;
 	wire [LW-1:0] li_next;
-	wire wi_co_unused, wr_bo_unused, la_co_unused, li_co_unused;
+	wire wi_co_unused, wr_bo_unused, la_co, la_hi_co_unused, li_co_unused;
 	am_add #(.W(CW + 1)) u_wi (.a(wi), .b({(CW + 1){1'b0}}), .ci(1'b1), .s(wi_next), .co(wi_co_unused));
 	am_sub #(.W(CW + 1)) u_wi_rem (.a(wi_rem), .b({(CW + 1){1'b0}}), .bi(1'b1), .d(wi_rem_next), .bo(wr_bo_unused));
-	am_add #(.W(32)) u_ladr (.a(ladr), .b(32'd4), .ci(1'b0), .s(ladr_next), .co(la_co_unused));
+	am_add #(.W(32)) u_ladr (.a(ladr), .b(32'd4), .ci(1'b0), .s(ladr_next), .co(la_co));
+	am_add #(.W(32)) u_ladr_hi (.a(ladr_hi), .b(32'd0), .ci(1'b1), .s(ladr_hi_p1), .co(la_hi_co_unused));
 	am_add #(.W(LW)) u_li (.a(li), .b({LW{1'b0}}), .ci(1'b1), .s(li_next), .co(li_co_unused));
 	assign nw_clamp = (s_words > CONST_WORDS) ? CONST_WORDS[CW:0] : s_words[CW:0];
 
@@ -519,7 +520,10 @@ module atg_su_cbank #(
 		if (ladr_we_b[0]) ladr[7:0]   <= ladr_mux_r[7:0];
 		if (ladr_we_b[1]) ladr[15:8]  <= ladr_mux_r[15:8];
 		if (ladr_we_b[2]) ladr[23:16] <= ladr_mux_r[23:16];
-		if (ladr_we_b[3]) ladr[31:24] <= ladr_mux_r[31:24];
+		if (ladr_we_b[3]) begin
+			ladr[31:24] <= ladr_mux_r[31:24];
+			ladr_hi     <= st_idle_v[3] ? s_addr_hi : (la_co ? ladr_hi_p1 : ladr_hi);
+		end
 		for (klw = 0; klw < 8; klw = klw + 1) begin
 			if (ladr_we_w[klw]) begin
 				for (klw_b = 0; klw_b < 4; klw_b = klw_b + 1)
@@ -949,11 +953,17 @@ module atg_su_cbank #(
 		q_pipe <= q;
 	end
 
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) s_addr_hi <= 32'd0;
+		else if (st_we && (st_idx == GHCI_S_LC_ADDR_HI)) s_addr_hi <= st_wdata;
+		else if (st_we && (st_idx == GHCI_S_LC_ADDR)) s_addr_hi <= 32'd0;
+	end
+
 	assign cr_data = crq;
 	assign busy = st == LREQ || st == LWAIT || st == LWR || lc_pend || (b_we_r && !sc_on);
 	assign req_valid = req_valid_r;
 	wire [1:0] cur_stage = warp_stage[rwarp_ws * 2 +: 2];
-	wire [63:0] ladr_ext = {32'd0, ladr};
+	wire [63:0] ladr_ext = {ladr_hi, ladr};
 	assign req_write = 1'b0;
 	assign req_line = ladr_ext[ADDR_W-1:LINE_SHIFT];
 	assign req_be = {LINE_BYTES{1'b0}};

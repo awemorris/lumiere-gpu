@@ -1678,7 +1678,7 @@ module atg_rx_frag #(
 			S_COPY:
 				if (copy_end) begin
 					r_st_copy <= 1'b0; r_st_copy_map <= 4'd0; r_st_copy_ds <= 4'd0;
-					if (cent && ms4 && r_needc_fsm) begin
+					if (!ss_en && cent && ms4 && r_needc_fsm) begin
 						r_st_baryc <= 1'b1; r_st_baryc_osel <= 2'b11;
 					end else begin
 						r_st_bary <= 1'b1; r_st_bary_wl <= 1'b1; r_st_bary_wr <= 1'b1; r_st_bary_z <= 1'b1;

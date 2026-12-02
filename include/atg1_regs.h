@@ -115,7 +115,7 @@ extern "C" {
 #define GHCI_S_INSTANCE_COUNT (GHCI_S_VF + 6u)
 #define GHCI_S_FIRST_INSTANCE (GHCI_S_VF + 7u)
 #define GHCI_S_VERTEX_OFFSET (GHCI_S_VF + 8u)
-#define GHCI_S_INDEX_BASE_HI (GHCI_S_VF + 9u)
+#define GHCI_S_INDEX_BASE_HI (GHCI_S_VF + 10u)
 #define GHCI_S_ATTR (GHCI_S_VF + 16u) /* ATTR[k]_BASE at +2k, ATTR[k]_DESC at +2k+1 */
 
 /* RX. */
@@ -245,6 +245,7 @@ extern "C" {
 #define GHCI_S_LC_DATA (GHCI_S_VENDOR + 16u) /* CMD_LOAD_CONST (0x2D) inline data dword */
 #define GHCI_S_BORDER_IDX (GHCI_S_VENDOR + 17u) /* Custom border color table dword index (0..63) */
 #define GHCI_S_BORDER_DATA (GHCI_S_VENDOR + 18u) /* Custom border color table data dword */
+#define GHCI_S_LC_ADDR_HI (GHCI_S_VENDOR + 19u) /* LOAD_CONST GPU address [63:32] */
 #define GHCI_S_DBG_MARK (GHCI_S_VENDOR + 31u)
 
 /* BLT_OP. */

@@ -368,23 +368,23 @@ module atg_vf_conv (
 	reg [4:0] sys_lane_out;
 
 	always @(posedge clk) begin
-		sys_lane_i0_b0_l <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i0_b0_h <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i1_b0_l <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i1_b0_h <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i0_b1_l <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i0_b1_h <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i1_b1_l <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
-		sys_lane_i1_b1_h <= sys_active_c0 ? sys_cnt_idx_next[4:1] : 4'd0;
+		sys_lane_i0_b0_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i0_b0_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i1_b0_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i1_b0_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i0_b1_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i0_b1_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i1_b1_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i1_b1_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
 
-		sys_lane_s0_b0_l <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s0_b0_h <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s1_b0_l <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s1_b0_h <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s0_b1_l <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s0_b1_h <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s1_b1_l <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
-		sys_lane_s1_b1_h <= sys_active_c1 ? sys_cnt_inst_next[4:1] : 4'd0;
+		sys_lane_s0_b0_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s0_b0_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s1_b0_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s1_b0_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s0_b1_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s0_b1_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s1_b1_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s1_b1_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
 	end
 
 	always @(posedge clk) begin
@@ -421,15 +421,17 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_is_inst_b3;
 	reg sys_is_inst_reg;
 	reg [4:0] sys_lane_r;
-	reg sys_active_d, sys_active_pipe;
+	reg sys_active_d, sys_active_pipe, sys_active_prev;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
 			sys_active_d    <= 1'b0;
 			sys_active_pipe <= 1'b0;
+			sys_active_prev <= 1'b0;
 		end else begin
 			sys_active_d    <= sys_active;
 			sys_active_pipe <= sys_active_d;
+			sys_active_prev <= sys_active_pipe;
 		end
 	end
 
@@ -1232,7 +1234,7 @@ module atg_vf_conv (
 			if (sys_active_pipe) begin
 				vl_we <= 1'b1;
 			end else begin
-				if (!sys_active_d && sys_active_ctrl)
+				if (!sys_active_pipe && sys_active_prev)
 					conv_done <= 1'b1;
 				vl_we <= p_v[6];
 			end

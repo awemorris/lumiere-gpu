@@ -1388,6 +1388,7 @@ module atg_cp #(
 	assign fence_fault_b = {2{s_fence_fault}};
 	wire [3:0] s_ring_fault_kind, s_seq_fault_kind, s_fence_fault_kind, s_disp_fault_kind;
 	wire [31:0] s_ring_fault_addr, s_seq_fault_addr, s_fence_fault_addr, s_disp_fault_addr;
+	wire [31:0] s_fence_fault_addr_hi;
 	wire [7:0] s_ring_fault_tag, s_seq_fault_tag, s_fence_fault_tag, s_disp_fault_tag;
 
 `ifdef SYNTH_KINTEX7
@@ -1618,6 +1619,8 @@ module atg_cp #(
 			s_ring_fault_kind}),
 		.src_addr({s_disp_fault_addr, x_fault_addr[63:32], 32'd0, cpu_fault_addr,
 			x_fault_addr[31:0], s_fence_fault_addr, 32'd0, s_seq_fault_addr, s_ring_fault_addr}),
+		.src_addr_hi({32'd0, 32'd0, 32'd0, 32'd0,
+			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, 32'd0}),
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], seq_fault_slot_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
@@ -2889,7 +2892,7 @@ module atg_cp #(
 		.f_slot(f_slot), .f_busy(s_f_busy),
 		.ev_fence(s_ev_fence), .fence_last(cp_fence_last),
 		.fault(s_fence_fault), .fault_rep(s_fence_fault_rep), .fault_kind(s_fence_fault_kind),
-		.fault_addr(s_fence_fault_addr), .fault_tag(s_fence_fault_tag),
+		.fault_addr(s_fence_fault_addr), .fault_addr_hi(s_fence_fault_addr_hi), .fault_tag(s_fence_fault_tag),
 		.req_valid(s_i_req_valid[1]), .req_ready(s_i_req_ready[1]),
 		.req_write(s_i_req_write[1]), .req_line(s_i_req_line[1*SLA_W +: SLA_W]),
 		.req_be(s_i_req_be[1*LINE_BYTES +: LINE_BYTES]),

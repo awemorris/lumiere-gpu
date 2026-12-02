@@ -64,6 +64,7 @@ module atg_su_sched #(
 	output wire [WARP_W-1:0] f_warp,
 	output wire [15:0] f_pc,
 	output wire [31:0] f_addr,
+	output wire f_addr_cy,
 	/* Feedback (from atg_su_sb and atg_su_exec) */
 	input wire fb_valid,
 	input wire [WARP_W-1:0] fb_warp,
@@ -809,6 +810,7 @@ module atg_su_sched #(
 	reg [NWARPS*32-1:0] w_base_r;
 	reg [NWARPS*2-1:0]  w_faddr_dirty_r;
 	reg [NWARPS-1:0]    w_fa_cy_r;
+	reg [NWARPS-1:0]    w_faddr_hi_cy_r, w_faddr_p8_cy_r;
 	wire [NWARPS-1:0]   w_fa_co_unused;
 	genvar g_fa;
 	generate
@@ -868,6 +870,8 @@ module atg_su_sched #(
 			wire [11:0] fa_hi_p1  = {(&w_base_r[g_fa*32 + 20 +: 6]) ? fa_hi1_hi : w_base_r[g_fa*32 + 26 +: 6], fa_hi1_lo};
 			wire [15:0] fa_hi_s   = {fa_hi0_co ? fa_hi_p1 : w_base_r[g_fa*32 + 20 +: 12], fa_hi0_s};
 			wire [4:0]  fa_hi5_s  = {fa_b15_s, fa_m0_s};
+			wire p8_co_hi = p8_c24 && (&fa_x[28:24]);
+			wire fa_co_hi = fa_hi0_co && (&w_base_r[g_fa*32 + 20 +: 12]);
 			wire unused_p8_co = &{1'b0, p8_co_unused, fa_hi1_lo_co};
 
 			wire [1:0] fa_d_cur = w_faddr_dirty_r[g_fa*2 +: 2];
@@ -911,12 +915,15 @@ module atg_su_sched #(
 					w_base_r[g_fa*32 +: 32]       <= 32'd0;
 					w_faddr_dirty_r[g_fa*2 +: 2]  <= 2'd0;
 					w_fa_cy_r[g_fa]               <= 1'b0;
+					w_faddr_hi_cy_r[g_fa]         <= 1'b0;
+					w_faddr_p8_cy_r[g_fa]         <= 1'b0;
 					w_faddr_clean_r[g_fa]         <= 1'b1;
 					w_faddr_clean_pc[g_fa]        <= 1'b1;
 					w_faddr_clean_f0[g_fa]        <= 1'b1;
 					w_faddr_clean_f1[g_fa]        <= 1'b1;
 				end else begin
 					w_f_addr_p8_r[g_fa*32 +: 32] <= w_f_addr_p8;
+					w_faddr_p8_cy_r[g_fa]        <= w_faddr_hi_cy_r[g_fa] ^ p8_co_hi;
 					if (fa_any_s[0]) w_base_r[g_fa*32 +: 8]       <= fa_go_base[7:0];
 					if (fa_any_s[1]) w_base_r[g_fa*32 + 8 +: 8]   <= fa_go_base[15:8];
 					if (fa_any_s[2]) w_base_r[g_fa*32 + 16 +: 8]  <= fa_go_base[23:16];
@@ -946,11 +953,16 @@ module atg_su_sched #(
 					else if (!fa_wc_s[3] && (fa_d_cur == 2'd0) && fa_ft_s[3])
 						w_f_addr_r[g_fa*32 + 16 +: 8] <= w_f_addr_p8_r[g_fa*32 + 16 +: 8];
 
-					if (fa_any_s[8])      w_f_addr_r[g_fa*32 + 24 +: 8] <= fa_go_addr[31:24];
-					else if (!fa_wc_s[4] && (fa_d_cur == 2'd1))
+					if (fa_any_s[8]) begin
+						w_f_addr_r[g_fa*32 + 24 +: 8] <= fa_go_addr[31:24];
+						w_faddr_hi_cy_r[g_fa] <= 1'b0;
+					end else if (!fa_wc_s[4] && (fa_d_cur == 2'd1)) begin
 						w_f_addr_r[g_fa*32 + 24 +: 8] <= fa_hi_s[15:8];
-					else if (!fa_wc_s[4] && (fa_d_cur == 2'd0) && fa_ft_s[4])
+						w_faddr_hi_cy_r[g_fa] <= fa_co_hi;
+					end else if (!fa_wc_s[4] && (fa_d_cur == 2'd0) && fa_ft_s[4]) begin
 						w_f_addr_r[g_fa*32 + 24 +: 8] <= w_f_addr_p8_r[g_fa*32 + 24 +: 8];
+						w_faddr_hi_cy_r[g_fa] <= w_faddr_p8_cy_r[g_fa];
+					end
 
 					w_faddr_clean_r[g_fa]  <= nxt_fa_clean;
 					w_faddr_clean_pc[g_fa] <= nxt_fa_clean;
@@ -1024,6 +1036,7 @@ module atg_su_sched #(
 	assign f_addr[15:8]  = ufm_fa0_hi ? fix_addr_oh[15:8]  : cand_addr_oh[15:8];
 	assign f_addr[23:16] = ufm_fa1_lo ? fix_addr_oh[23:16] : cand_addr_oh[23:16];
 	assign f_addr[31:24] = ufm_fa1_hi ? fix_addr_oh[31:24] : cand_addr_oh[31:24];
+	assign f_addr_cy = w_faddr_hi_cy_r[f_warp];
 	wire unused_fsel_mux = &{1'b0, fsel_pc, fsel_fa_lo, fsel_fa_hi};
 
 	/* Per slot: the gap and pc counted down / up; rr, rot, wk and the tag + 1. */

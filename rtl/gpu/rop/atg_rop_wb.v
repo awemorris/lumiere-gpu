@@ -465,7 +465,9 @@ module atg_rop_wb #(
 	/* Interface wires to/from atg_rop_wpix */
 	wire [31:0] p_addr, p_addr1;
 	wire [31:0] p_row_base0, p_row_base1, p_stride, p_xoff_j, p_base_hi;
+	wire p_row_base0_cy;
 	reg [31:0] wb_base_hi;
+	reg wb_rb0_cy, wb_rb1_cy, cur_rb_cy, wb_addr_cy;
 	wire [1:0] p_nl, p_np, p_path;
 	wire p_multi, p_drop, p_read, p_lw, f_done;
 	wire [3:0] p_mask, p_ent;
@@ -527,9 +529,12 @@ module atg_rop_wb #(
 	wire tag_x0_co, tag_x1_co;
 	/* Both inputs are registered FFs, and outputs go directly to unconditional FFs tag_x0_r/tag_x1_r
 	 * -> 1 Pre-CARRY4 LUT, 0 Post-CARRY4 LUTs! */
-	wire [63:0] wb_rb0_ext = {wb_base_hi, wb_row_base0};
-	wire [63:0] wb_rb1_ext = {wb_base_hi, wb_row_base1};
-	wire [63:0] addr_ext = {wb_base_hi, addr};
+	wire [31:0] wb_base_hi_p1;
+	wire wbbhi_p1_co_unused;
+	am_add #(.W(32)) u_wbbhi_p1 (.a(wb_base_hi), .b(32'd0), .ci(1'b1), .s(wb_base_hi_p1), .co(wbbhi_p1_co_unused));
+	wire [63:0] wb_rb0_ext = {wb_rb0_cy ? wb_base_hi_p1 : wb_base_hi, wb_row_base0};
+	wire [63:0] wb_rb1_ext = {(wb_rb0_cy || wb_rb1_cy) ? wb_base_hi_p1 : wb_base_hi, wb_row_base1};
+	wire [63:0] addr_ext = {wb_addr_cy ? wb_base_hi_p1 : wb_base_hi, addr};
 	am_sub #(.W(LA_W)) u_tag_x0 (.a(etag[0]), .b(wb_rb0_ext[ADDR_W-1:LINE_SHIFT]), .bi(1'b0), .d(tag_x0_comb), .bo(tag_x0_co));
 	am_sub #(.W(LA_W)) u_tag_x1 (.a(etag[1]), .b(wb_rb1_ext[ADDR_W-1:LINE_SHIFT]), .bi(1'b0), .d(tag_x1_comb), .bo(tag_x1_co));
 	reg [LA_W-1:0] tag_x0_r, tag_x1_r;
@@ -885,7 +890,7 @@ module atg_rop_wb #(
 		.o_bdst(p_bdst), .o_res(p_res), .o_ent(p_ent), .o_soff(p_soff), .o_ps(p_ps),
 		.o_row_base0(p_row_base0), .o_row_base1(p_row_base1),
 		.o_xoff(p_xoff), .o_xsh(p_xsh),
-		.o_stride(p_stride), .o_xoff_j(p_xoff_j), .o_base_hi(p_base_hi)
+		.o_stride(p_stride), .o_xoff_j(p_xoff_j), .o_base_hi(p_base_hi), .o_row_base0_cy(p_row_base0_cy)
 	);
 
 	/* Pure-LUT Cache Hit Detection and Streaming Qualification (pre-registered into s1_sh0/1/2) */
@@ -2090,29 +2095,47 @@ module atg_rop_wb #(
 		wb_row_base0 <= p_row_base0;
 		wb_row_base1 <= wb_row_base1_comb;
 		wb_base_hi   <= p_base_hi;
+		wb_rb0_cy    <= p_row_base0_cy;
+		wb_rb1_cy    <= wb_rb1_co;
 
 `ifdef SYNTH_KINTEX7
 		if (en_crb_buf[0]) cur_row_base_r[15:0]  <= crb_w5_buf[0] ? p_row_base0[15:0]  : (crb_r_buf[0] ? wb_row_base1[15:0]  : wb_row_base0[15:0]);
-		if (en_crb_buf[1]) cur_row_base_r[31:16] <= crb_w5_buf[1] ? p_row_base0[31:16] : (crb_r_buf[1] ? wb_row_base1[31:16] : wb_row_base0[31:16]);
+		if (en_crb_buf[1]) begin
+			cur_row_base_r[31:16] <= crb_w5_buf[1] ? p_row_base0[31:16] : (crb_r_buf[1] ? wb_row_base1[31:16] : wb_row_base0[31:16]);
+			cur_rb_cy <= crb_w5_buf[1] ? p_row_base0_cy : (crb_r_buf[1] ? (wb_rb0_cy || wb_rb1_cy) : wb_rb0_cy);
+		end
 
 		if (en_s_row_buf[0]) addr[15:0]  <= wb_addr_comb[15:0];
-		if (en_s_row_buf[1]) addr[31:16] <= wb_addr_comb[31:16];
+		if (en_s_row_buf[1]) begin
+			addr[31:16] <= wb_addr_comb[31:16];
+			wb_addr_cy  <= cur_rb_cy || wb_addr_co;
+		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		if (en_crb_buf[0]) cur_row_base_r[15:0]  <= crb_w5_buf[0] ? p_row_base0[15:0]  : (crb_r_buf[0] ? wb_row_base1[15:0]  : wb_row_base0[15:0]);
-		if (en_crb_buf[1]) cur_row_base_r[31:16] <= crb_w5_buf[1] ? p_row_base0[31:16] : (crb_r_buf[1] ? wb_row_base1[31:16] : wb_row_base0[31:16]);
+		if (en_crb_buf[1]) begin
+			cur_row_base_r[31:16] <= crb_w5_buf[1] ? p_row_base0[31:16] : (crb_r_buf[1] ? wb_row_base1[31:16] : wb_row_base0[31:16]);
+			cur_rb_cy <= crb_w5_buf[1] ? p_row_base0_cy : (crb_r_buf[1] ? (wb_rb0_cy || wb_rb1_cy) : wb_rb0_cy);
+		end
 
 		if (en_s_row_buf[0]) addr[15:0]  <= wb_addr_comb[15:0];
-		if (en_s_row_buf[1]) addr[31:16] <= wb_addr_comb[31:16];
+		if (en_s_row_buf[1]) begin
+			addr[31:16] <= wb_addr_comb[31:16];
+			wb_addr_cy  <= cur_rb_cy || wb_addr_co;
+		end
 `else
 		for (l = 0; l < 8; l = l + 1) begin
 			if (r_st_rw6_crb[l / 2] || r_st_rp2_crb[l / 2])
 				cur_row_base_r[4 * l +: 4] <= r_st_rw6_sel[l] ? p_row_base0[4 * l +: 4] :
 					(r_crb_r_a[l] ? wb_row_base1[4 * l +: 4] : wb_row_base0[4 * l +: 4]);
 		end
+		if (r_st_rw6_crb[3] || r_st_rp2_crb[3])
+			cur_rb_cy <= r_st_rw6_sel[7] ? p_row_base0_cy : (r_crb_r_a[7] ? (wb_rb0_cy || wb_rb1_cy) : wb_rb0_cy);
 		for (l = 0; l < 4; l = l + 1) begin
 			if (r_st_row_addr[l])
 				addr[8 * l +: 8] <= wb_addr_comb[8 * l +: 8];
 		end
+		if (r_st_row_addr[3])
+			wb_addr_cy <= cur_rb_cy || wb_addr_co;
 `endif
 
 		if (etag0_we_buf[0]) etag[0][15:0]      <= addr_ext[LINE_SHIFT +: 16];

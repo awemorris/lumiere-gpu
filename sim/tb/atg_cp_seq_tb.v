@@ -130,7 +130,7 @@ module atg_cp_seq_tb;
 		.fw_fault_syndrome(16'd0), .cli_fault_clr(1'b0),
 		.fw_fault_addr_ovr_v(1'b0), .fw_fault_addr_ovr(64'd0),
 		.active_sess_id(16'd0), .submit_pulse(1'b0),
-		.src_fault(8'd0), .src_fault_rep(56'd0), .src_kind(32'd0), .src_addr(256'd0), .src_tag(64'd0), .src_stage(32'd0), .src_wr(8'd0),
+		.src_fault(8'd0), .src_fault_rep(56'd0), .src_kind(32'd0), .src_addr(256'd0), .src_addr_hi(256'd0), .src_tag(64'd0), .src_stage(32'd0), .src_wr(8'd0),
 		.run(), .halt(), .ctrl_irq_global(), .quiesce(), .mc_flush(), .mc_flush_rep(),
 		.mc_flush_state_rep(), .core_rst_n(), .open(), .cp_state(cp_state), .lc_state(),
 		.lc_halting_o(), .lc_halted_o(), .lc_abort_o(), .lc_abort_seq_o(),

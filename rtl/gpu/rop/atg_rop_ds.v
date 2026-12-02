@@ -207,6 +207,7 @@ module atg_rop_ds #(
 			end
 			if (we_depth_b[1]) begin
 				depth_d24_rep <= {18{st_wdata[7:5] == 3'b001}};
+				d16_buf[23:11] <= {13{st_wdata[7:5] == 3'b100}};
 				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
 			end
 			if (we_ms_b) begin
@@ -294,7 +295,7 @@ module atg_rop_ds #(
 			if (we_depth_b[1]) begin
 				depth_d24_rep <= {18{st_wdata[7:5] == 3'b001}};
 				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
-				d16_buf[23:11] <= 13'd0;
+				d16_buf[23:11] <= {13{st_wdata[7:5] == 3'b100}};
 				d24_rep_bus <= 6'd0;
 				d32_rep_bus <= 6'd0;
 			end
@@ -974,8 +975,8 @@ module atg_rop_ds #(
 	wire [31:0] row_a, row_base1_comb, cur_row_base, row_addr;
 	wire [2:0] e_next = ms2_rep[2] ? {e[2] ^ e[0], 1'b0, ~e[0]} :
 		ms4_rep[2] ? {e[2] ^ (e[1] & e[0]), e[1] ^ e[0], ~e[0]} : {~e[2], e[1:0]};
-	wire ra_co_unused, rb1_co_unused, rd_co_unused;
-	am_add #(.W(32)) u_ra (.a(ds_base), .b(yrs_r), .ci(1'b0), .s(row_a), .co(ra_co_unused));
+	wire ra_co, rb1_co_unused, rd_co_unused;
+	am_add #(.W(32)) u_ra (.a(ds_base), .b(yrs_r), .ci(1'b0), .s(row_a), .co(ra_co));
 `ifdef SYNTH_KINTEX7
 	am_add #(.W(32)) u_rb1 (.a(row_base0_rb1), .b(ds_stride_add), .ci(1'b0), .s(row_base1_comb), .co(rb1_co_unused));
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -1894,17 +1895,28 @@ module atg_rop_ds #(
 		eval_wword[15:0]
 	};
 
-	wire [63:0] addr_ext = {ds_base_hi, addr};
+	wire rb1_co_w = (row_base0_rb1[31] ^ ds_stride_add[31]) ? ~row_base1_comb[31] : row_base0_rb1[31];
+	wire rd_co_w  = (cur_row_base[31] ^ r_xo[31]) ? ~row_addr[31] : cur_row_base[31];
+	reg rb0_cy, rb1_cy, addr_cy;
+	wire [31:0] ds_base_hi_p1;
+	wire dsbhi_p1_co_unused;
+	am_add #(.W(32)) u_dsbhi_p1 (.a(ds_base_hi), .b(32'd0), .ci(1'b1), .s(ds_base_hi_p1), .co(dsbhi_p1_co_unused));
+	wire [63:0] addr_ext = {addr_cy ? ds_base_hi_p1 : ds_base_hi, addr};
 	/* Free-running datapath registers for row base setup and S_TEST0..S_TEST2B pipeline */
 	always @(posedge clk) begin
 		r_xo <= xo;
 		yrs_r <= yrs_p3;
 		row_base0 <= row_a;
 		row_base0_rb1 <= row_a;
+		rb0_cy <= ra_co;
 		row_base1 <= row_base1_comb;
+		rb1_cy <= rb0_cy || rb1_co_w;
 
 		if (en_addr_buf[0]) addr[15:0]  <= row_addr[15:0];
-		if (en_addr_buf[1]) addr[31:16] <= row_addr[31:16];
+		if (en_addr_buf[1]) begin
+			addr[31:16] <= row_addr[31:16];
+			addr_cy <= (r_row_sel[0] ? rb1_cy : rb0_cy) || rd_co_w;
+		end
 		if (en_rline_buf[0]) req_line[13:0] <= addr_ext[LINE_SHIFT + 13 : LINE_SHIFT];
 		if (en_rline_buf[1]) req_line[ADDR_W - LINE_SHIFT - 1 : 14] <= addr_ext[ADDR_W - 1 : LINE_SHIFT + 14];
 
@@ -2675,7 +2687,7 @@ module atg_rop_ds #(
 	end
 
 	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
-		ra_co_unused, rb1_co_unused, rd_co_unused, bo_co_unused, bo_rep_co_u,
+		bo_co_unused, bo_rep_co_u,
 		bo_rep[0][0], bo_rep[1][0], bo_rep[2][0], bo_rep[3][0], is_s_test3, d16_buf[3:0],
 		sub30_bo_unused, sub126_bo_unused, test_zl_p[31:28],
 		u24_p_bo, u16_p_bo, u24_r_co, u16_r_co, u24_sh[22:0], u16_sh[22:0],

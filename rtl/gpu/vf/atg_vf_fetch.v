@@ -460,8 +460,8 @@ module atg_vf_fetch #(
 	wire [31:0] ad_s;
 	wire [31:0] bend32_s;
 	wire        lim_lt_bend;
-	wire ad_co_unused, bnd_co_unused;
-	am_add #(.W(32)) ad    (.a(cur_base),          .b(boff[31:0]),          .ci(1'b0), .s(ad_s),     .co(ad_co_unused));
+	wire ad_co, bnd_co_unused;
+	am_add #(.W(32)) ad    (.a(cur_base),          .b(boff[31:0]),          .ci(1'b0), .s(ad_s),     .co(ad_co));
 	am_add #(.W(32)) u_bnd (.a({1'b0, boff[30:0]}), .b({27'd0, cur_size}),  .ci(1'b0), .s(bend32_s), .co(bnd_co_unused));
 `ifdef MUT_ATTR_LIMIT_GE
 	localparam LIM_BI = 1'b1;
@@ -539,7 +539,11 @@ module atg_vf_fetch #(
 	wire [LA_W-1:0] l2_w;
 	wire [LINE_SHIFT:0] osum_w;
 	wire l2_co_unused, osum_co_unused;
-	wire [63:0] addr_ext = {cur_base_hi, addr};
+	reg addr_hi_cy;
+	wire [31:0] cur_base_hi_p1;
+	wire cb_p1_co_unused;
+	am_add #(.W(32)) u_cb_p1 (.a(cur_base_hi), .b(32'd0), .ci(1'b1), .s(cur_base_hi_p1), .co(cb_p1_co_unused));
+	wire [63:0] addr_ext = {addr_hi_cy ? cur_base_hi_p1 : cur_base_hi, addr};
 	am_add #(.W(LA_W)) nl (.a(addr_ext[ADDR_W-1:LINE_SHIFT]), .b({LA_W{1'b0}}), .ci(1'b1), .s(l2_w), .co(l2_co_unused));
 	am_add #(.W(LINE_SHIFT + 1)) os (.a({1'b0, addr[LINE_SHIFT-1:0]}), .b({{(LINE_SHIFT-4){1'b0}}, cur_size}),
 		.ci(1'b0), .s(osum_w), .co(osum_co_unused));
@@ -1448,7 +1452,10 @@ module atg_vf_fetch #(
 			if (ce_addr_b[0]) addr[7:0]      <= ad_s[7:0];
 			if (ce_addr_b[1]) addr[15:8]     <= ad_s[15:8];
 			if (ce_addr_b[2]) addr[23:16]    <= ad_s[23:16];
-			if (ce_addr_b[3]) addr[31:24]    <= ad_s[31:24];
+			if (ce_addr_b[3]) begin
+				addr[31:24] <= ad_s[31:24];
+				addr_hi_cy  <= ad_co;
+			end
 			if (ce_bnd_b[0])  bend32_r[7:0]  <= bend32_s[7:0];
 			if (ce_bnd_b[1])  bend32_r[15:8] <= bend32_s[15:8];
 			if (ce_bnd_b[2])  bend32_r[23:16]<= bend32_s[23:16];
@@ -1911,7 +1918,7 @@ module atg_vf_fetch #(
 	wire unused_ok = &{1'b0, rsp_tag[7:5], vk_inf[67:15], vk_inf[13:6],
 		pfull_unused, pair_full_1024[1023:640], sh1_r[191:184], div_diff[8], unused_lim_qeq_lo,
 		num_bo_unused, elm_co_unused, eld_co_unused, div_cnt_bo_unused,
-		ad_co_unused, bnd_co_unused, l2_co_unused, osum_co_unused,
+		bnd_co_unused, l2_co_unused, osum_co_unused,
 		mul_co_w[40], mul_cv_w[40], csaA_c_raw[40], csaB_c_raw[40],
 		clr_cache_warp_r, miss_line_w0, miss_line_w1, miss_line_w3, en_nz_c1[2]};
 endmodule

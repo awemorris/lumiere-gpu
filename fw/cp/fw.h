@@ -144,8 +144,8 @@ enum fw_cmdbuf_state {
  * once; the shared line buffer is refilled as the cursor moves.
  */
 struct fw_reader {
-	uint32_t addr;
-	uint32_t end;
+	uint64_t addr;
+	uint64_t end;
 	int error;
 };
 
@@ -533,7 +533,7 @@ int fw_copy_in(uint32_t address, void *dst, uint32_t bytes);
 int fw_copy_in64(uint64_t address, void *dst, uint32_t bytes);
 int fw_copy_out(uint32_t address, const void *src, uint32_t bytes);
 int fw_copy_out64(uint64_t address, const void *src, uint32_t bytes);
-void fw_reader_init(struct fw_reader *reader, uint32_t address, uint32_t bytes);
+void fw_reader_init(struct fw_reader *reader, uint64_t address, uint32_t bytes);
 uint32_t fw_reader_u32(struct fw_reader *reader);
 uint64_t fw_reader_u64(struct fw_reader *reader);
 uint32_t fw_reader_address(struct fw_reader *reader);

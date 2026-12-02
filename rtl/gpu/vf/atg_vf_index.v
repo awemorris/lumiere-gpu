@@ -235,12 +235,13 @@ module atg_vf_index #(
 	reg s_count_lo_z;
 	wire [31:0] k_a0;
 	wire [31:0] k_cm1;
-	wire        a0_lo_co, a0_co0_unused, a0_co1_unused, cm1_bo_unused;
+	wire        a0_lo_co, a0_co0, a0_co1, cm1_bo_unused;
 	wire [15:0] k_a0_hi0, k_a0_hi1;
 	am_add #(.W(16)) u_a0_lo  (.a(s_ibase[15:0]),  .b(first_sh[15:0]),  .ci(1'b0), .s(k_a0[15:0]), .co(a0_lo_co));
-	am_add #(.W(16)) u_a0_hi0 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b0), .s(k_a0_hi0),   .co(a0_co0_unused));
-	am_add #(.W(16)) u_a0_hi1 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b1), .s(k_a0_hi1),   .co(a0_co1_unused));
+	am_add #(.W(16)) u_a0_hi0 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b0), .s(k_a0_hi0),   .co(a0_co0));
+	am_add #(.W(16)) u_a0_hi1 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b1), .s(k_a0_hi1),   .co(a0_co1));
 	assign k_a0[31:16] = a0_lo_co ? k_a0_hi1 : k_a0_hi0;
+	wire k_a0_co = a0_lo_co ? a0_co1 : a0_co0;
 	/* Fast 32b nibble-prefix decrementer for k_cm1 = s_count - 1 using pre-registered s_count_lo_z (<= 9 cmos3) */
 	wire [7:0] cm1_nib_z;
 	wire [7:0] cm1_bin;
@@ -290,14 +291,15 @@ module atg_vf_index #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] u32_cm1_b;
 
 	reg [31:0] k_a0_r;
+	reg k_a0_co_r;
 	reg [31:0] k_cm1_r;
 	reg [31:0] a0;
 	reg [LA_W-1:0] l0, lend, lend_m1;
 	reg l0_eq_lend;
 
 	wire [31:0] k_alast;
-	wire al_co_unused;
-	am_add #(.W(32)) al (.a(k_a0_r), .b(k_cm1_r), .ci(1'b0), .s(k_alast), .co(al_co_unused));
+	wire al_co;
+	am_add #(.W(32)) al (.a(k_a0_r), .b(k_cm1_r), .ci(1'b0), .s(k_alast), .co(al_co));
 
 	wire [LA_W-1:0] lend_m1_w;
 	wire lm1_bo_unused;
@@ -780,8 +782,11 @@ module atg_vf_index #(
 		sel_eil_b[1] ? s_icount[7:4]   : eileft_next[7:4],
 		sel_eil_b[0] ? s_icount[3:0]   : eileft_next[3:0]
 	};
-	wire [63:0] ka0_ext = {s_ibase_hi, k_a0_r};
-	wire [63:0] kalast_ext = {s_ibase_hi, k_alast};
+	wire [31:0] s_ibase_hi_p1;
+	wire s_ib_p1_co_unused;
+	am_add #(.W(32)) u_ib_p1 (.a(s_ibase_hi), .b(32'd0), .ci(1'b1), .s(s_ibase_hi_p1), .co(s_ib_p1_co_unused));
+	wire [63:0] ka0_ext = {k_a0_co_r ? s_ibase_hi_p1 : s_ibase_hi, k_a0_r};
+	wire [63:0] kalast_ext = {(k_a0_co_r || al_co) ? s_ibase_hi_p1 : s_ibase_hi, k_alast};
 	wire [LA_W-1:0] next_rql_val = {
 		sel_rql_b[5] ? ka0_ext[ADDR_W-1:LINE_SHIFT+24]      : (rq_wrap_b[5] ? l0[LA_W-1:24] : rql_next[LA_W-1:24]),
 		sel_rql_b[4] ? ka0_ext[LINE_SHIFT+23:LINE_SHIFT+19] : (rq_wrap_b[4] ? l0[23:19]    : rql_next[23:19]),
@@ -924,6 +929,7 @@ module atg_vf_index #(
 
 			/* Unconditional stage-init precomputations (0 CE fanout, <= 12 cmos3) */
 			k_a0_r         <= k_a0;
+			k_a0_co_r      <= k_a0_co;
 			k_cm1_r[3:0]   <= k_u32_b[16] ? {k_cm1[1:0], 2'b00}  : {k_cm1[2:0], 1'b0};
 			k_cm1_r[7:4]   <= k_u32_b[17] ? k_cm1[5:2]           : k_cm1[6:3];
 			k_cm1_r[11:8]  <= k_u32_b[18] ? k_cm1[9:6]           : k_cm1[10:7];
@@ -1122,7 +1128,7 @@ module atg_vf_index #(
 	end
 
 	wire unused_ok = &{1'b0, rsp_tag[7:1], k_alast[LINE_SHIFT-1:0], e_a[0], e_a[31:5],
-		a0_co0_unused, a0_co1_unused, cm1_bo_unused, al_co_unused, lm1_bo_unused,
+		cm1_bo_unused, lm1_bo_unused,
 		rql_hi_co_unused, rqi_bo_unused, ad_co_unused, ev_co_unused,
 		ei_co_unused, en_bo_unused, eil_bo_unused};
 endmodule
