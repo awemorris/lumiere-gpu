@@ -464,7 +464,8 @@ module atg_rop_wb #(
 
 	/* Interface wires to/from atg_rop_wpix */
 	wire [31:0] p_addr, p_addr1;
-	wire [31:0] p_row_base0, p_row_base1, p_stride, p_xoff_j;
+	wire [31:0] p_row_base0, p_row_base1, p_stride, p_xoff_j, p_base_hi;
+	reg [31:0] wb_base_hi;
 	wire [1:0] p_nl, p_np, p_path;
 	wire p_multi, p_drop, p_read, p_lw, f_done;
 	wire [3:0] p_mask, p_ent;
@@ -526,9 +527,9 @@ module atg_rop_wb #(
 	wire tag_x0_co, tag_x1_co;
 	/* Both inputs are registered FFs, and outputs go directly to unconditional FFs tag_x0_r/tag_x1_r
 	 * -> 1 Pre-CARRY4 LUT, 0 Post-CARRY4 LUTs! */
-	wire [63:0] wb_rb0_ext = {32'd0, wb_row_base0};
-	wire [63:0] wb_rb1_ext = {32'd0, wb_row_base1};
-	wire [63:0] addr_ext = {32'd0, addr};
+	wire [63:0] wb_rb0_ext = {wb_base_hi, wb_row_base0};
+	wire [63:0] wb_rb1_ext = {wb_base_hi, wb_row_base1};
+	wire [63:0] addr_ext = {wb_base_hi, addr};
 	am_sub #(.W(LA_W)) u_tag_x0 (.a(etag[0]), .b(wb_rb0_ext[ADDR_W-1:LINE_SHIFT]), .bi(1'b0), .d(tag_x0_comb), .bo(tag_x0_co));
 	am_sub #(.W(LA_W)) u_tag_x1 (.a(etag[1]), .b(wb_rb1_ext[ADDR_W-1:LINE_SHIFT]), .bi(1'b0), .d(tag_x1_comb), .bo(tag_x1_co));
 	reg [LA_W-1:0] tag_x0_r, tag_x1_r;
@@ -884,7 +885,7 @@ module atg_rop_wb #(
 		.o_bdst(p_bdst), .o_res(p_res), .o_ent(p_ent), .o_soff(p_soff), .o_ps(p_ps),
 		.o_row_base0(p_row_base0), .o_row_base1(p_row_base1),
 		.o_xoff(p_xoff), .o_xsh(p_xsh),
-		.o_stride(p_stride), .o_xoff_j(p_xoff_j)
+		.o_stride(p_stride), .o_xoff_j(p_xoff_j), .o_base_hi(p_base_hi)
 	);
 
 	/* Pure-LUT Cache Hit Detection and Streaming Qualification (pre-registered into s1_sh0/1/2) */
@@ -2088,6 +2089,7 @@ module atg_rop_wb #(
 	always @(posedge clk) begin
 		wb_row_base0 <= p_row_base0;
 		wb_row_base1 <= wb_row_base1_comb;
+		wb_base_hi   <= p_base_hi;
 
 `ifdef SYNTH_KINTEX7
 		if (en_crb_buf[0]) cur_row_base_r[15:0]  <= crb_w5_buf[0] ? p_row_base0[15:0]  : (crb_r_buf[0] ? wb_row_base1[15:0]  : wb_row_base0[15:0]);

@@ -723,8 +723,8 @@ module atg_su_opd #(
 					a_lidx_l <= (q_ext[7:0] == 8'd0) ? a_cl_s[7:0] : a_dm_x[7:0];
 					a_lidy_l <= a_dm_y[7:0];
 					a_lidz_l <= a_dm_y[15:8];
-					a_vtx_l  <= sys_vtx_mem[{a_q_warp, a_ln}];
-					a_inst_l <= sys_inst_mem[{a_q_warp, a_ln}];
+					a_vtx_l  <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_mem[{a_q_warp, a_ln}] : 32'd0;
+					a_inst_l <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_mem[{a_q_warp, a_ln}] : 32'd0;
 				end
 			end
 			assign a_cl_r[la*32 +: 32]   = {23'd0, a_cl_l};
@@ -2162,9 +2162,10 @@ module atg_su_opd #(
 			wire [31:0] cl = {23'd0, cl_s};
 			wire [15:0] dm_x = divmod8_fn(cl_s[7:0], b_q_ext[7:0]);
 			wire [15:0] dm_y = (b_q_ext[7:0] == 8'd0) ? 16'd0 : (b_q_ext[15:8] == 8'd0) ? {8'd0, dm_x[15:8]} : divmod8_fn(dm_x[15:8], b_q_ext[15:8]);
-			wire [31:0] cl_1 = ((b_n1 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n1 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n1 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n1 == 7'd120) ? sys_vtx_mem[{b_warp, ln}] : (b_n1 == 7'd121) ? sys_inst_mem[{b_warp, ln}] : cl;
-			wire [31:0] cl_2 = ((b_n2 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n2 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n2 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n2 == 7'd120) ? sys_vtx_mem[{b_warp, ln}] : (b_n2 == 7'd121) ? sys_inst_mem[{b_warp, ln}] : cl;
-			wire [31:0] cl_3 = ((b_n3 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n3 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n3 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n3 == 7'd120) ? sys_vtx_mem[{b_warp, ln}] : (b_n3 == 7'd121) ? sys_inst_mem[{b_warp, ln}] : cl;
+			wire is_vs_b = (b_q_info[ATG_WI_KIND +: 2] == 2'd0);
+			wire [31:0] cl_1 = ((b_n1 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n1 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n1 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n1 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n1 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
+			wire [31:0] cl_2 = ((b_n2 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n2 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n2 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n2 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n2 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
+			wire [31:0] cl_3 = ((b_n3 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n3 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n3 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n3 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n3 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
 
 			/* Early operand paths: evaluated in parallel from register sources */
 			wire fwd_hit_1 = (hit_alu_ex4_1 && fwd_alu_ex4_lanes[l]) ||

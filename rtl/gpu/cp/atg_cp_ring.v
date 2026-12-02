@@ -51,6 +51,7 @@ module atg_cp_ring #(
 	/* Class V packets (to atg_cpu) */
 	output wire v_valid,
 	output wire [31:0] v_addr,
+	output wire [31:0] v_addr_hi,
 	output wire [15:0] v_dwords,
 	output wire [7:0] v_tag,
 	output wire [31:0] v_hdr,
@@ -3718,6 +3719,7 @@ module atg_cp_ring #(
 	wire [63:0] want_addr_ext = {{(64-ADDR_W){1'b0}}, want_addr};
 	assign v_valid = (st == R_V);
 	assign v_addr = pa_4_ext[31:0];
+	assign v_addr_hi = pa_4_ext[63:32];
 	assign v_dwords = n;
 	assign v_tag = tag;
 	assign v_hdr = v_hdr_r;
@@ -4098,7 +4100,7 @@ module atg_cp_ring #(
 				dma_copy_d_r <= wdata_b[31:24] != 8'd0 ? {8'd0, wdata_b[31:24]} : 16'd64;
 			end
 
-			if (hcr_we_cfg && open && widx_b == I_SIZE0 && wmask_c[0])
+			if (hcr_we_cfg_b[4] && open && widx_b == I_SIZE0 && wmask_c[0])
 				size0_bad_r <= !dec_sz_nz_r;
 			if (we_sz0_ce[0]) size0_enc_r[15:0] <= size0_enc_next[15:0];
 			if (we_sz0_ce[1]) size0_enc_r[31:16] <= size0_enc_next[31:16];
@@ -4163,7 +4165,7 @@ module atg_cp_ring #(
 				dma_copy_d_r <= wdata_b[31:24] != 8'd0 ? {8'd0, wdata_b[31:24]} : 16'd64;
 			end
 
-			if (hcr_we_cfg && open && widx_b == I_SIZE0 && wmask_c[0])
+			if (hcr_we_cfg_b[4] && open && widx_b == I_SIZE0 && wmask_c[0])
 				size0_bad_r <= !dec_sz_nz_r;
 			if (we_sz0_ce[0]) size0_enc_r[15:0] <= size0_enc_next[15:0];
 			if (we_sz0_ce[1]) size0_enc_r[31:16] <= size0_enc_next[31:16];
@@ -4503,6 +4505,9 @@ module atg_cp_ring #(
 `endif
 	wire [3:0] st_next_final = (st == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_c;
 `endif
+	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
+	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -4647,16 +4652,9 @@ module atg_cp_ring #(
 		end
 	endgenerate
 
-	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
-	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
-
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `else
-	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
-	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `endif

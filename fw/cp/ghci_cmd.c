@@ -26,9 +26,9 @@ static uint64_t fault_log_setup_seq = 1u;
 static uint64_t fault_log_ring_pa;
 static uint32_t fault_log_capacity;
 static uint32_t fault_log_enabled;
-static uint32_t bound_index_base = 0u;
+static uint64_t bound_index_base = 0ull;
 static uint32_t bound_index_format = 0u;
-static uint32_t bound_vb_va[16];
+static uint64_t bound_vb_va[16];
 static uint32_t bound_vb_size[16];
 static uint32_t bound_vb_stride[16];
 static uint32_t bound_pso_attributes[16];
@@ -308,12 +308,17 @@ ghci_reset_all_state(
 	}
 	fw_emit_begin(NULL, tag);
 	fw_emit_set(GHCI_S_VS_BASE, 0u);
+	fw_emit_set(GHCI_S_VS_BASE_HI, 0u);
 	fw_emit_set(GHCI_S_FS_BASE, 0u);
+	fw_emit_set(GHCI_S_FS_BASE_HI, 0u);
 	fw_emit_set(GHCI_S_CS_BASE, 0u);
+	fw_emit_set(GHCI_S_CS_BASE_HI, 0u);
 	fw_emit_set(GHCI_S_INDEX_BASE, 0u);
+	fw_emit_set(GHCI_S_INDEX_BASE_HI, 0u);
 	fw_emit_set(GHCI_S_INDEX_FORMAT, 0u);
 	for (i = 0u; i < 16u; i++) {
 		fw_emit_set(GHCI_S_ATTR + 2u * i, 0u);
+		fw_emit_set(GHCI_S_ATTR_BASE_HI + i, 0u);
 		fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, 0u);
 		fw_emit_set(GHCI_S_ATTR_DST + i, 0u);
 		fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0u);
@@ -454,7 +459,9 @@ ghci_apply_vertex_attrs(void)
 			uint32_t inst = (raw >> 12) & 1u;
 			if (stride == GHCI_STRIDE_FROM_PSO && b < 4u)
 				stride = (bound_pso_strides >> (8u * b)) & 0xFFu;
-			fw_emit_set(GHCI_S_ATTR + 2u * i, bound_vb_va[b] + off);
+			uint64_t attr_va = bound_vb_va[b] + off;
+			fw_emit_set(GHCI_S_ATTR + 2u * i, (uint32_t)attr_va);
+			fw_emit_set(GHCI_S_ATTR_BASE_HI + i, (uint32_t)(attr_va >> 32));
 			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, (stride & 0xFFFu) | (inst ? ((1u << 20) | (1u << 24)) : 0u));
 			fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0x80000000u | (limit & 0x7FFFFFFFu));
 		}
@@ -615,17 +622,22 @@ fw_cmd_bind_pipeline_pso(
 	if (pso.vs_code_va != 0u || pso.ms_code_va != 0u) {
 		uint64_t v_va = (pso.vs_code_va != 0u) ? pso.vs_code_va : pso.ms_code_va;
 		fw_emit_set(GHCI_S_VS_BASE, (uint32_t)v_va);
+		fw_emit_set(GHCI_S_VS_BASE_HI, (uint32_t)(v_va >> 32));
 		fw_emit_set(GHCI_S_VS_WORDS, pso.shader_resource_limits);
 		if (pso.ms_code_va != 0u)
 			fw_emit_set(GHCI_S_CS_WORDS, pso.shader_resource_limits);
 		fw_emit_set(GHCI_S_VARYING_COUNT, (pso.shader_resource_limits >> 24) & 0x1Fu);
 	}
-	if (pso.fs_code_va != 0u)
+	if (pso.fs_code_va != 0u) {
 		fw_emit_set(GHCI_S_FS_BASE, (uint32_t)pso.fs_code_va);
-	else if (has_gfx)
+		fw_emit_set(GHCI_S_FS_BASE_HI, (uint32_t)(pso.fs_code_va >> 32));
+	} else if (has_gfx) {
 		fw_emit_set(GHCI_S_FS_BASE, 0u);
+		fw_emit_set(GHCI_S_FS_BASE_HI, 0u);
+	}
 	if (pso.cs_code_va != 0u) {
 		fw_emit_set(GHCI_S_CS_BASE, (uint32_t)pso.cs_code_va);
+		fw_emit_set(GHCI_S_CS_BASE_HI, (uint32_t)(pso.cs_code_va >> 32));
 		fw_emit_set(GHCI_S_CS_WORDS, pso.shader_resource_limits);
 	}
 
@@ -758,11 +770,12 @@ fw_cmd_bind_index_buffer_packet(
 		return;
 	}
 	fmt = ((itype & 3u) == 0u) ? 1u : 2u; /* 1=u16, 2=u32 */
-	bound_index_base = (uint32_t)index_va;
+	bound_index_base = index_va;
 	bound_index_format = fmt;
 
 	fw_emit_begin(NULL, command->tag);
-	fw_emit_set(GHCI_S_INDEX_BASE, bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_BASE, (uint32_t)bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_BASE_HI, (uint32_t)(bound_index_base >> 32));
 	fw_emit_set(GHCI_S_INDEX_FORMAT, bound_index_format);
 	(void)fw_emit_end();
 }
@@ -923,7 +936,8 @@ fw_cmd_draw_indexed_packet(
 	}
 
 	fw_emit_begin(NULL, command->tag);
-	fw_emit_set(GHCI_S_INDEX_BASE, bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_BASE, (uint32_t)bound_index_base);
+	fw_emit_set(GHCI_S_INDEX_BASE_HI, (uint32_t)(bound_index_base >> 32));
 	fw_emit_set(GHCI_S_INDEX_FORMAT, bound_index_format);
 	fw_emit_set(GHCI_S_COUNT, index_count);
 	fw_emit_set(GHCI_S_INSTANCE_COUNT, instance_count);
@@ -1898,7 +1912,7 @@ fw_cmd_bind_vertex_buffers_packet(
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
-		bound_vb_va[slot] = (uint32_t)va;
+		bound_vb_va[slot] = va;
 		bound_vb_size[slot] = sz;
 		bound_vb_stride[slot] = stride;
 	}
@@ -2122,7 +2136,8 @@ fw_cmd_draw_indirect_packet(
 
 	fw_emit_begin(NULL, command->tag);
 	if (indexed) {
-		fw_emit_set(GHCI_S_INDEX_BASE, bound_index_base);
+		fw_emit_set(GHCI_S_INDEX_BASE, (uint32_t)bound_index_base);
+		fw_emit_set(GHCI_S_INDEX_BASE_HI, (uint32_t)(bound_index_base >> 32));
 		fw_emit_set(GHCI_S_INDEX_FORMAT, bound_index_format);
 	} else {
 		fw_emit_set(GHCI_S_INDEX_FORMAT, 0u);
@@ -2324,6 +2339,7 @@ fw_cmd_begin_render_pass_packet(
 
 	for (i = 0u; i < 8u; i++) {
 		uint32_t base = (uint32_t)rp.colors[i].image_va;
+		uint32_t base_hi = (uint32_t)(rp.colors[i].image_va >> 32);
 		uint32_t pitch = rp.colors[i].row_pitch_bytes;
 		uint32_t fmt = rp.colors[i].format;
 		if (i < 4u)
@@ -2332,13 +2348,16 @@ fw_cmd_begin_render_pass_packet(
 			rt_fmts1 |= (fmt & 0xFFu) << (8u * (i - 4u));
 		if (i == 0u) {
 			fw_emit_set(GHCI_S_RT_BASE, base);
+			fw_emit_set(GHCI_S_RT_BASE_HI, base_hi);
 			fw_emit_set(GHCI_S_RT_STRIDE, pitch);
 			fw_emit_set(GHCI_S_RT_FORMAT, 0u);
 		} else if (i < 4u) {
 			fw_emit_set(GHCI_S_RT1_BASE + 2u * (i - 1u), base);
+			fw_emit_set(GHCI_S_RT1_BASE_HI + (i - 1u), base_hi);
 			fw_emit_set(GHCI_S_RT1_BASE + 2u * (i - 1u) + 1u, pitch);
 		} else {
 			fw_emit_set(GHCI_S_RT4_BASE + 2u * (i - 4u), base);
+			fw_emit_set(GHCI_S_RT4_BASE_HI + (i - 4u), base_hi);
 			fw_emit_set(GHCI_S_RT4_BASE + 2u * (i - 4u) + 1u, pitch);
 		}
 		if (base != 0u && rect[2] != 0u && rect[3] != 0u &&
@@ -2409,6 +2428,7 @@ fw_cmd_begin_render_pass_packet(
 	fw_emit_set(GHCI_S_RT_FORMATS1, rt_fmts1);
 
 	fw_emit_set(GHCI_S_DS_BASE, (uint32_t)rp.depth_stencil.depth_stencil_va);
+	fw_emit_set(GHCI_S_DS_BASE_HI, (uint32_t)(rp.depth_stencil.depth_stencil_va >> 32));
 	fw_emit_set(GHCI_S_DS_STRIDE, rp.depth_stencil.row_pitch_bytes);
 	if (rp.depth_stencil.format == GHCI_FMT_D16_UNORM)
 		bound_ds_fmt_bits = (1u << 7);
@@ -3388,7 +3408,7 @@ fw_cmd_copy_buffer_to_image_packet(
 	memset(&blt, 0, sizeof(blt));
 	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = img_pitch;
 		blt.src = src_va;
 		blt.src_stride = buf_pitch;
@@ -3408,9 +3428,9 @@ fw_cmd_copy_buffer_to_image_packet(
 		return;
 	} else {
 		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = img_pitch;
-		blt.src = (uint32_t)src_va;
+		blt.src = src_va;
 		blt.src_stride = buf_pitch;
 		blt.dst_xy = dst_xy;
 		blt.size = extent;
@@ -3478,7 +3498,7 @@ fw_cmd_copy_image_to_buffer_packet(
 	memset(&blt, 0, sizeof(blt));
 	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = buf_pitch;
 		blt.src = src_va;
 		blt.src_stride = img_pitch;
@@ -3498,9 +3518,9 @@ fw_cmd_copy_image_to_buffer_packet(
 		return;
 	} else {
 		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_UNTILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
-		blt.dst = (uint32_t)dst_va;
+		blt.dst = dst_va;
 		blt.dst_stride = buf_pitch;
-		blt.src = (uint32_t)src_va;
+		blt.src = src_va;
 		blt.src_stride = img_pitch;
 		blt.src_xy = src_xy;
 		blt.size = extent;

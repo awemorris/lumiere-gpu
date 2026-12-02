@@ -45,11 +45,13 @@ fw_packet_run(
 	int flushed;
 
 	uint32_t hdr;
+	uint64_t pkt_addr;
 
 	/* The packet's dwords after dword0. */
 	tag = info & 0xFFu;
 	hdr = hw_read(HW_PKT_HDR);
-	fw_reader_init(&packet, hw_read(HW_PKT_ADDR), hw_read(HW_PKT_DWORDS) * 4u);
+	pkt_addr = ((uint64_t)hw_read(HW_PKT_ADDR_HI) << 32) | hw_read(HW_PKT_ADDR);
+	fw_reader_init(&packet, pkt_addr, hw_read(HW_PKT_DWORDS) * 4u);
 
 	if ((hdr & 0xFF00u) == 0u && (hdr & 0xFFu) != 0u) {
 		flags = 0;
@@ -96,7 +98,7 @@ fw_packet_run(
 				}
 				if (tag != 0u) {
 					if (fva == 0ull)
-						fva = (uint64_t)hw_read(HW_PKT_ADDR) - 4ull;
+						fva = pkt_addr - 4ull;
 					fw_ghci_mark_faulted();
 					ghci_fault_log_write(ghci_bound_session(), fva,
 						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20));

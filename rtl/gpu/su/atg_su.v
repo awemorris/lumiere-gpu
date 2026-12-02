@@ -937,12 +937,14 @@ module atg_su #(
 	wire [15:0] sch_f_pc;
 	wire [31:0] sch_f_addr;
 
+	wire [31:0] sch_vs_base_hi, sch_fs_base_hi, sch_cs_base_hi;
 	atg_su_sched #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .NSU(NSU), .SU_INDEX(SU_INDEX),
 		.FRAG_RESERVE(FRAG_RESERVE), .GTO(1), .USE_QW_REP(1),
 		.HAS_GFX(HAS_GFX), .SHARED_PT(SHARED_PT)
 	) sched (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.vs_base_hi(sch_vs_base_hi), .fs_base_hi(sch_fs_base_hi), .cs_base_hi(sch_cs_base_hi),
 		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .cs_is_mesh_act(cs_is_mesh_act),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot), .vl_avail(vl_avail),
 		.vl_go(vl_go_sch), .vl_mask(vl_mask),
@@ -1014,9 +1016,11 @@ module atg_su #(
 		end
 	end
 
+	wire [31:0] ic_raw_addr_hi = (warp_stage[ic_raw_warp] == 2'd2) ? sch_cs_base_hi :
+	                             (warp_stage[ic_raw_warp] == 2'd1) ? sch_fs_base_hi : sch_vs_base_hi;
 	atg_su_icache #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) icache (
 		.clk(clk), .rst_n(rst_n),
-		.ic_req(ic_raw_req), .ic_ready(ic_raw_ready), .ic_addr(ic_raw_addr), .ic_tag({6'd0, warp_stage[ic_raw_warp]}),
+		.ic_req(ic_raw_req), .ic_ready(ic_raw_ready), .ic_addr(ic_raw_addr), .ic_addr_hi(ic_raw_addr_hi), .ic_tag({6'd0, warp_stage[ic_raw_warp]}),
 		.ic_rvalid(ic_raw_rvalid),
 		.ic_rdata(ic_raw_rdata), .inv(inv[3]),
 		.req_valid(ic_m_req_valid), .req_ready(ic_m_req_ready), .req_write(ic_m_req_write), .req_line(ic_m_req_line), .req_be(ic_m_req_be), .req_wdata(ic_m_req_wdata), .req_tag(ic_m_req_tag), .rsp_valid(ic_m_rsp_valid), .rsp_write(ic_m_rsp_write), .rsp_tag(ic_m_rsp_tag), .rsp_rdata(ic_m_rsp_rdata), .rsp_error(ic_m_rsp_error)

@@ -20,6 +20,7 @@
 
 /* Window word indices. */
 #define HW_PKT_ADDR 0x00u	/* R: GPU address of the class V packet's dword1 */
+#define HW_PKT_ADDR_HI 0x05u	/* R: GPU address [63:32] of the class V packet's dword1 */
 #define HW_PKT_DWORDS 0x01u	/* R: its n */
 #define HW_PKT_INFO 0x02u	/* R: [7:0] tag, [31] waiting; the read takes it */
 #define HW_PKT_HDR  0x0Eu	/* R: the ring packet's dword0 header */

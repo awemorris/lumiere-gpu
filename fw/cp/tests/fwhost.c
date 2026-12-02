@@ -222,7 +222,9 @@ hw_read(
 {
 	switch (index) {
 	case HW_PKT_ADDR:
-		return host_pkt_addr;
+		return (uint32_t)host_pkt_addr;
+	case HW_PKT_ADDR_HI:
+		return (uint32_t)(host_pkt_addr >> 32);
 	case HW_PKT_DWORDS:
 		return host_pkt_dwords;
 	case HW_UOP_FREE:

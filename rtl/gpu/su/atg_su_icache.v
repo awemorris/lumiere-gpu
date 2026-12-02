@@ -28,6 +28,7 @@ module atg_su_icache #(
 	input wire ic_req,
 	output wire ic_ready,
 	input wire [31:0] ic_addr,
+	input wire [31:0] ic_addr_hi,
 	input wire [7:0] ic_tag,
 	output wire ic_rvalid,
 	output wire [63:0] ic_rdata,
@@ -147,7 +148,7 @@ module atg_su_icache #(
 		end
 	end
 
-	wire [63:0] ic_addr_tag = {32'd0, ic_addr};
+	wire [63:0] ic_addr_tag = {ic_addr_hi, ic_addr};
 	wire [31:0] ic_addr_ram_lo = ic_addr;
 	wire [31:0] ic_addr_ram_hi = ic_addr;
 

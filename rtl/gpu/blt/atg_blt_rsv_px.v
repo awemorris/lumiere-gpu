@@ -629,11 +629,13 @@ module atg_blt_rsv_px #(
 	genvar gk;
 	generate
 		for (gk = 1; gk <= 4; gk = gk + 1) begin : g_spec_k
+			localparam [6:0] GB_M0 = {gk[5:0], 1'b0};
 			localparam [6:0] GB0 = {gk[4:0], 2'b00};
 			localparam [6:0] GB1 = {gk[3:0], 3'b000};
 			localparam [6:0] GB2 = {gk[2:0], 4'b0000};
 			localparam [6:0] GB3 = {gk[1:0], 5'b00000};
 			localparam [6:0] GB4 = {gk[0],   6'b000000};
+			localparam [6:0] GM_M0 = GB_M0 - 7'd1;
 			localparam [6:0] GM0 = GB0 - 7'd1;
 			localparam [6:0] GM1 = GB1 - 7'd1;
 			localparam [6:0] GM2 = GB2 - 7'd1;
@@ -645,21 +647,31 @@ module atg_blt_rsv_px #(
 			wire [4:0] psl_gb_oh3  = psl_oh_gb3[(gk-1)*5 +: 5];
 			wire [4:0] psl_gbm_oh  = psl_oh_gbm[(gk-1)*5 +: 5];
 			wire [4:0] psl_gbm_oh2 = psl_oh_gbm2[(gk-1)*5 +: 5];
-			assign gb_init_k[gk] =
-				({7{psl_gb_oh[0]}} & GB0) | ({7{psl_gb_oh[1]}} & GB1) |
-				({7{psl_gb_oh[2]}} & GB2) | ({7{psl_gb_oh[3]}} & GB3) | ({7{psl_gb_oh[4]}} & GB4);
-			assign gb_init_c[gk] =
-				({7{psl_gb_oh2[0]}} & GB0) | ({7{psl_gb_oh2[1]}} & GB1) |
-				({7{psl_gb_oh2[2]}} & GB2) | ({7{psl_gb_oh2[3]}} & GB3) | ({7{psl_gb_oh2[4]}} & GB4);
-			assign gb_init_c2[gk] =
-				({7{psl_gb_oh3[0]}} & GB0) | ({7{psl_gb_oh3[1]}} & GB1) |
-				({7{psl_gb_oh3[2]}} & GB2) | ({7{psl_gb_oh3[3]}} & GB3) | ({7{psl_gb_oh3[4]}} & GB4);
-			assign gb_m1_init_k[gk] =
-				({7{psl_gbm_oh[0]}} & GM0) | ({7{psl_gbm_oh[1]}} & GM1) |
-				({7{psl_gbm_oh[2]}} & GM2) | ({7{psl_gbm_oh[3]}} & GM3) | ({7{psl_gbm_oh[4]}} & GM4);
-			assign gb_m1_init_c[gk] =
-				({7{psl_gbm_oh2[0]}} & GM0) | ({7{psl_gbm_oh2[1]}} & GM1) |
-				({7{psl_gbm_oh2[2]}} & GM2) | ({7{psl_gbm_oh2[3]}} & GM3) | ({7{psl_gbm_oh2[4]}} & GM4);
+			assign gb_init_k[gk] = ms2 ?
+				(({7{psl_gb_oh[0]}} & GB_M0) | ({7{psl_gb_oh[1]}} & GB0) |
+				 ({7{psl_gb_oh[2]}} & GB1) | ({7{psl_gb_oh[3]}} & GB2) | ({7{psl_gb_oh[4]}} & GB3)) :
+				(({7{psl_gb_oh[0]}} & GB0) | ({7{psl_gb_oh[1]}} & GB1) |
+				 ({7{psl_gb_oh[2]}} & GB2) | ({7{psl_gb_oh[3]}} & GB3) | ({7{psl_gb_oh[4]}} & GB4));
+			assign gb_init_c[gk] = ms2 ?
+				(({7{psl_gb_oh2[0]}} & GB_M0) | ({7{psl_gb_oh2[1]}} & GB0) |
+				 ({7{psl_gb_oh2[2]}} & GB1) | ({7{psl_gb_oh2[3]}} & GB2) | ({7{psl_gb_oh2[4]}} & GB3)) :
+				(({7{psl_gb_oh2[0]}} & GB0) | ({7{psl_gb_oh2[1]}} & GB1) |
+				 ({7{psl_gb_oh2[2]}} & GB2) | ({7{psl_gb_oh2[3]}} & GB3) | ({7{psl_gb_oh2[4]}} & GB4));
+			assign gb_init_c2[gk] = ms2 ?
+				(({7{psl_gb_oh3[0]}} & GB_M0) | ({7{psl_gb_oh3[1]}} & GB0) |
+				 ({7{psl_gb_oh3[2]}} & GB1) | ({7{psl_gb_oh3[3]}} & GB2) | ({7{psl_gb_oh3[4]}} & GB3)) :
+				(({7{psl_gb_oh3[0]}} & GB0) | ({7{psl_gb_oh3[1]}} & GB1) |
+				 ({7{psl_gb_oh3[2]}} & GB2) | ({7{psl_gb_oh3[3]}} & GB3) | ({7{psl_gb_oh3[4]}} & GB4));
+			assign gb_m1_init_k[gk] = ms2 ?
+				(({7{psl_gbm_oh[0]}} & GM_M0) | ({7{psl_gbm_oh[1]}} & GM0) |
+				 ({7{psl_gbm_oh[2]}} & GM1) | ({7{psl_gbm_oh[3]}} & GM2) | ({7{psl_gbm_oh[4]}} & GM3)) :
+				(({7{psl_gbm_oh[0]}} & GM0) | ({7{psl_gbm_oh[1]}} & GM1) |
+				 ({7{psl_gbm_oh[2]}} & GM2) | ({7{psl_gbm_oh[3]}} & GM3) | ({7{psl_gbm_oh[4]}} & GM4));
+			assign gb_m1_init_c[gk] = ms2 ?
+				(({7{psl_gbm_oh2[0]}} & GM_M0) | ({7{psl_gbm_oh2[1]}} & GM0) |
+				 ({7{psl_gbm_oh2[2]}} & GM1) | ({7{psl_gbm_oh2[3]}} & GM2) | ({7{psl_gbm_oh2[4]}} & GM3)) :
+				(({7{psl_gbm_oh2[0]}} & GM0) | ({7{psl_gbm_oh2[1]}} & GM1) |
+				 ({7{psl_gbm_oh2[2]}} & GM2) | ({7{psl_gbm_oh2[3]}} & GM3) | ({7{psl_gbm_oh2[4]}} & GM4));
 			am_shift #(.W(5), .SW(3)) h_nb_k (.a(gk[4:0]), .amt(psl_k), .left(1'b1), .arith(1'b0), .y(grp_nb_init_k[gk]));
 
 			assign gb_k[gk]     = gb_r_v[(gk-1)*7 +: 7];
@@ -689,21 +701,25 @@ module atg_blt_rsv_px #(
 				wire [LS-3:0] gb_hi = (gpt < 4)  ? gb_k[gkk][LS-1:2]  :
 				                      (gpt < 8)  ? gb_kb[gkk][LS-1:2] :
 				                      (gpt < 12) ? gb_k1[gkk][LS-1:2] : gb_k1c[gkk][LS-1:2];
+				wire gb_lo1 = (gpt < 4) ? gb_k[gkk][1] :
+				              (gpt < 8) ? gb_kb[gkk][1] :
+				              (gpt < 12) ? gb_k1[gkk][1] : gb_k1c[gkk][1];
 				wire [LS-3:0] kp0   = pt_hi ^ gb_hi;
 				wire [LS-3:0] kg0n  = ~(pt_hi & gb_hi);
 				wire [LS-3:0] kh0n  = ~(pt_hi | gb_hi);
+				wire kc0 = pt_a[1] & gb_lo1;
 				wire [LS-2:0] kc;
-				assign kc[0] = 1'b0;
-				assign kc[1] = ~kg0n[0];
-				assign kc[2] = ~(kg0n[1] & (kh0n[1] | kg0n[0]));
+				assign kc[0] = kc0;
+				assign kc[1] = ~(kg0n[0] & (kh0n[0] | ~kc0));
+				assign kc[2] = ~(kg0n[1] & (kh0n[1] | (kg0n[0] & (kh0n[0] | ~kc0))));
 				if (LS >= 6) begin : g_npk6
 					wire kg1n_2 = kg0n[2] & (kh0n[2] | kg0n[1]);
 					wire kh1n_2 = kh0n[2] | kh0n[1];
-					assign kc[3] = ~(kg1n_2 & (kh1n_2 | kg0n[0]));
+					assign kc[3] = ~(kg1n_2 & (kh1n_2 | (kg0n[0] & (kh0n[0] | ~kc0))));
 				end
 				assign np_sum_k[gkk] = kp0 ^ kc[LS-3:0];
 			end
-			assign nptr_tree[gpt*LS +: 2] = pt_a[1:0];
+			assign nptr_tree[gpt*LS +: 2] = {pt_a[1] ^ (ms2 && (psl_r == 3'd0) && (rnoh_t[0] || rnoh_t[2])), pt_a[0]};
 			assign nptr_tree[gpt*LS+2 +: LS-2] =
 				({(LS-2){rnoh_t[0]}} & np_sum_k[1]) |
 				({(LS-2){rnoh_t[1]}} & np_sum_k[2]) |

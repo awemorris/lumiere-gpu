@@ -112,6 +112,11 @@ module atg_rop_ds #(
 	 * 0x08C. */
 	(* keep = "true", dont_touch = "true" *) reg [31:0] dbg_color_lo, dbg_color_hi;
 	reg [31:0] ds_base, bmin, bmax;
+	reg [31:0] ds_base_hi;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) ds_base_hi <= 32'd0;
+		else if (st_we && (st_idx == GHCI_S_DS_BASE_HI)) ds_base_hi <= st_wdata;
+	end
 	(* keep = "true", dont_touch = "true" *) reg [31:0] ds_stride_mul, ds_stride_mul_b, ds_stride_add;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] ds_stride_mul_pp8;
 	reg [9:0] depth;
@@ -168,8 +173,8 @@ module atg_rop_ds #(
 			ds_stride_mul <= 32'd0;
 			ds_stride_add <= 32'd0;
 			depth <= 10'd0;
-			depth_d24_rep <= 10'd0;
-			d16_buf <= 11'd0;
+			depth_d24_rep <= 18'd0;
+			d16_buf <= 24'd0;
 			sfront <= 27'd0;
 			sback <= 27'd0;
 			sops <= 25'd0;
@@ -254,8 +259,8 @@ module atg_rop_ds #(
 			ds_stride_mul <= 32'd0;
 			ds_stride_add <= 32'd0;
 			depth <= 10'd0;
-			depth_d24_rep <= 10'd0;
-			d16_buf <= 11'd0;
+			depth_d24_rep <= 18'd0;
+			d16_buf <= 24'd0;
 			sfront <= 27'd0;
 			sback <= 27'd0;
 			sops <= 25'd0;
@@ -1889,7 +1894,7 @@ module atg_rop_ds #(
 		eval_wword[15:0]
 	};
 
-	wire [63:0] addr_ext = {32'd0, addr};
+	wire [63:0] addr_ext = {ds_base_hi, addr};
 	/* Free-running datapath registers for row base setup and S_TEST0..S_TEST2B pipeline */
 	always @(posedge clk) begin
 		r_xo <= xo;
@@ -1943,10 +1948,12 @@ module atg_rop_ds #(
 		test_stored[15:0] <= stored_lo;
 		test_stored_k[15:0] <= stored_lo;
 		test_stored_z[15:0] <= stored_lo;
+		test_stored_b[15:0] <= stored_lo;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		test_stored[15:0] <= stored_lo;
 		test_stored_k[15:0] <= stored_lo;
 		test_stored_z[15:0] <= stored_lo;
+		test_stored_b[15:0] <= stored_lo;
 `else
 		test_stored[15:0] <= stored_lo_a;
 		test_stored_k[15:0] <= stored_lo_k;

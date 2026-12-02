@@ -924,6 +924,7 @@ module atg_top #(
 	wire [31:0] hcr_wdata, hcr_wmask;
 	wire v_valid, v_done;
 	wire [31:0] v_addr;
+	wire [31:0] v_addr_hi;
 	wire [15:0] v_dwords;
 	wire [7:0] v_tag;
 	wire [31:0] v_hdr;
@@ -1129,6 +1130,7 @@ module atg_top #(
 		.x_rdata(cpu_hcr_rdata | sa_hcr_rdata | prot_hcr_rdata | mmu_hcr_rdata),
 		.v_valid(v_valid),
 		.v_addr(v_addr),
+		.v_addr_hi(v_addr_hi),
 		.v_dwords(v_dwords),
 		.v_tag(v_tag),
 		.v_hdr(v_hdr),
@@ -1402,7 +1404,7 @@ module atg_top #(
 			.clk(clk), .rst_n(core_rst_n), .por_n(rst_n),
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
 			.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
-			.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag),
+			.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag),
 			.v_hdr(v_hdr),
 		.bind_epoch(cp_bind_epoch), .v_done(v_done),
 			.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),

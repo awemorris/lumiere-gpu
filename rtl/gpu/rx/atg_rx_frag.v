@@ -440,7 +440,7 @@ module atg_rx_frag #(
 	assign is_baryc_hi = (st == S_BARYC);
 `endif
 `endif
-	wire [11:0] bary_osel_in = {is_baryc_hi ? osel[11:6] : 6'd0, is_baryc_lo ? osel[5:0] : 6'd0};
+	wire [11:0] bary_osel_in = {(is_baryc_hi || ss_en) ? osel[11:6] : 6'd0, (is_baryc_lo || ss_en) ? osel[5:0] : 6'd0};
 
 	/* The lane arithmetic. */
 	reg bgo;
@@ -1125,7 +1125,7 @@ module atg_rx_frag #(
 				if (map_we) map_done <= 1'b1;
 				if (copy_end) begin
 					bgo <= 1'b1;
-					st <= (cent && ms4 && r_needc_fsm) ? S_BARYC : S_BARY;
+					st <= (!ss_en && cent && ms4 && r_needc_fsm) ? S_BARYC : S_BARY;
 				end
 			end
 			S_BARYC:
@@ -1401,7 +1401,7 @@ module atg_rx_frag #(
 					dsn <= dsn1;
 				if (copy_end) begin
 					bgo <= 1'b1;
-					st <= cent && ms4 && r_needc_fsm ? S_BARYC : S_BARY;
+					st <= (!ss_en && cent && ms4 && r_needc_fsm) ? S_BARYC : S_BARY;
 				end
 			end
 			S_BARYC:

@@ -1333,10 +1333,11 @@ module atg_mc #(
 			end
 		end
 	end
-	wire [1:0] aw_lo_b, aw_ls_b, aw_ss_b;
+	localparam AX_SKS = (AX_SKW + 13) / 14;
+	wire [AX_SKS-1:0] aw_lo_b, aw_ls_b, aw_ss_b;
 	genvar g_aws, g_awb;
 	generate
-		for (g_aws = 0; g_aws < 2; g_aws = g_aws + 1) begin : g_aw_skid_s
+		for (g_aws = 0; g_aws < AX_SKS; g_aws = g_aws + 1) begin : g_aw_skid_s
 			localparam B0 = g_aws * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
@@ -1391,10 +1392,10 @@ module atg_mc #(
 			end
 		end
 	end
-	wire [1:0] ar_lo_b, ar_ls_b, ar_ss_b;
+	wire [AX_SKS-1:0] ar_lo_b, ar_ls_b, ar_ss_b;
 	genvar g_ars, g_arb;
 	generate
-		for (g_ars = 0; g_ars < 2; g_ars = g_ars + 1) begin : g_ar_skid_s
+		for (g_ars = 0; g_ars < AX_SKS; g_ars = g_ars + 1) begin : g_ar_skid_s
 			localparam B0 = g_ars * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
@@ -1897,10 +1898,11 @@ module atg_mc #(
 			end
 		end
 	end
-	wire [1:0] aw_lo_b, aw_ls_b, aw_ss_b;
+	localparam AX_SKS = (AX_SKW + 13) / 14;
+	wire [AX_SKS-1:0] aw_lo_b, aw_ls_b, aw_ss_b;
 	genvar g_aws, g_awb;
 	generate
-		for (g_aws = 0; g_aws < 2; g_aws = g_aws + 1) begin : g_aw_skid_s
+		for (g_aws = 0; g_aws < AX_SKS; g_aws = g_aws + 1) begin : g_aw_skid_s
 			localparam B0 = g_aws * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
@@ -1953,10 +1955,10 @@ module atg_mc #(
 			end
 		end
 	end
-	wire [1:0] ar_lo_b, ar_ls_b, ar_ss_b;
+	wire [AX_SKS-1:0] ar_lo_b, ar_ls_b, ar_ss_b;
 	genvar g_ars, g_arb;
 	generate
-		for (g_ars = 0; g_ars < 2; g_ars = g_ars + 1) begin : g_ar_skid_s
+		for (g_ars = 0; g_ars < AX_SKS; g_ars = g_ars + 1) begin : g_ar_skid_s
 			localparam B0 = g_ars * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (

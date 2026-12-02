@@ -103,6 +103,7 @@ extern "C" {
 #define GHCI_S_WRITE_MASK1 (GHCI_S_RT_EXT + 13u)
 #define GHCI_S_ATTR_DST 0x1C0u /* VF: ATTR_DST[0..15] */
 #define GHCI_S_ATTR_LIMIT 0x1D0u /* VF: ATTR_LIMIT[0..15], draft, CAPS[30] */
+#define GHCI_S_ATTR_BASE_HI 0x1A0u /* VF: ATTR[0..15]_BASE bits [63:32] */
 
 /* VF. */
 #define GHCI_S_TOPOLOGY (GHCI_S_VF + 0u)
@@ -114,6 +115,7 @@ extern "C" {
 #define GHCI_S_INSTANCE_COUNT (GHCI_S_VF + 6u)
 #define GHCI_S_FIRST_INSTANCE (GHCI_S_VF + 7u)
 #define GHCI_S_VERTEX_OFFSET (GHCI_S_VF + 8u)
+#define GHCI_S_INDEX_BASE_HI (GHCI_S_VF + 9u)
 #define GHCI_S_ATTR (GHCI_S_VF + 16u) /* ATTR[k]_BASE at +2k, ATTR[k]_DESC at +2k+1 */
 
 /* RX. */
@@ -134,6 +136,15 @@ extern "C" {
 #define GHCI_S_LINE_WIDTH (GHCI_S_RX + 19u)
 #define GHCI_S_POINT_SIZE (GHCI_S_RX + 20u)
 #define GHCI_S_VIEWPORT_IDX (GHCI_S_RX + 21u)
+#define GHCI_S_DS_BASE_HI (GHCI_S_RX + 22u)
+#define GHCI_S_RT_BASE_HI (GHCI_S_RX + 23u)
+#define GHCI_S_RT1_BASE_HI (GHCI_S_RX + 24u)
+#define GHCI_S_RT2_BASE_HI (GHCI_S_RX + 25u)
+#define GHCI_S_RT3_BASE_HI (GHCI_S_RX + 26u)
+#define GHCI_S_RT4_BASE_HI (GHCI_S_RX + 27u)
+#define GHCI_S_RT5_BASE_HI (GHCI_S_RX + 28u)
+#define GHCI_S_RT6_BASE_HI (GHCI_S_RX + 29u)
+#define GHCI_S_RT7_BASE_HI (GHCI_S_RX + 30u)
 
 /* ROP. */
 #define GHCI_S_RT_BASE (GHCI_S_ROP + 0u)
@@ -170,6 +181,7 @@ extern "C" {
 #define GHCI_TEX_LOD 5u
 #define GHCI_TEX_FORMAT 6u /* CAPS[30] */
 #define GHCI_TEX_ROW 7u /* [1:0]: rows of w_l rounded up to 2^n texels (0: packed) */
+#define GHCI_TEX_BASE_HI 8u /* bits [63:32] of level 0 of layer 0 */
 #define GHCI_TROW_ALIGN(n) ((unsigned)(n) & 3u) /* 1: an attachment's even rows */
 #define GHCI_TFMT_VKFORMAT(f) ((unsigned)(f) & 0xFFu) /* 0: TEX_IMAGE's format */
 #define GHCI_TFMT_STENCIL (1u << 8) /* the stencil aspect of D24_UNORM_S8_UINT */
@@ -216,6 +228,10 @@ extern "C" {
 #define GHCI_S_LDS_BYTES (GHCI_S_PROG + 8u)
 #define GHCI_S_WG_SIZE (GHCI_S_PROG + 9u)
 #define GHCI_S_VS_OUT_WORDS (GHCI_S_PROG + 10u)
+#define GHCI_S_VS_BASE_HI (GHCI_S_PROG + 11u)
+#define GHCI_S_FS_BASE_HI (GHCI_S_PROG + 12u)
+#define GHCI_S_CS_BASE_HI (GHCI_S_PROG + 13u)
+#define GHCI_S_CONST_BASE_HI (GHCI_S_PROG + 14u)
 
 /* Lumiere's vendor words, written by the uop sequencer. */
 #define GHCI_S_RAW (GHCI_S_VENDOR + 0u) /* DRAW_RAW's 9 words */

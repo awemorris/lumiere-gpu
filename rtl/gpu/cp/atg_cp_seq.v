@@ -65,6 +65,7 @@ module atg_cp_seq #(
 	parameter HAS_MESH = 0,
 	parameter HAS_SECONDARY_RING = 0,
 	parameter HAS_CPU = 0,
+	parameter HAS_INDIRECT_DRAW = 0,
 	parameter GHCI_ONLY = 0
 ) (
 	input wire clk,
@@ -496,7 +497,8 @@ module atg_cp_seq #(
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
-		.HAS_CPU(HAS_CPU)
+		.HAS_CPU(HAS_CPU),
+		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW)
 	) dec (
 		.hdr(hdr_r), .hdr_fw(use_fw), .is_ghci_in(is_ghci_dec_w), .h_known(),
 		.h_absent(dec_hdr_absent),
@@ -679,6 +681,8 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000008)) u_ptk3 (
 		.I0(st_is_pay_r), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[3]), .O(pay_take_b[3])
 	);
+	wire pay_hold_n = !(pay_hold_0 | pay_hold_1 | pay_hold_2);
+	wire pay_pre_go = st_is_pay_r && !seq_abort && in_valid;
 `elsif SYNTH_ASIC
 	wire hdr_take_fsm_a = st_idle_hdr_r[11] && !seq_abort_b[0] && hdr_valid && !halt;
 	wire hdr_take_fsm_b = st_idle_hdr_r[12] && !seq_abort_b[1] && hdr_valid && !halt;
@@ -1636,6 +1640,7 @@ module atg_cp_seq #(
 	wire gh_abs1 = ((((h_lo_dec == 4'h2) || (h_lo_dec == 4'h3) || (h_lo_dec == 4'h6)) && !gh_cap_iso) ||
 		(((h_lo_dec == 4'h7) || (h_lo_dec == 4'h8)) && (HAS_HW_WALKER == 0)));
 	wire gh_abs2 = ((h_lo_dec == 4'ha) && (!UNITS[6] || HAS_MESH == 0)) ||
+		(((h_lo_dec == 4'h9) || (h_lo_dec == 4'he)) && ((HAS_INDIRECT_DRAW == 0) || (HAS_CPU == 0))) ||
 		((h_lo_dec != 4'hf) && !UNITS[6]);
 	wire gh_abs3 = ((h_lo_dec == 4'h0) && !UNITS[6]) ||
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
@@ -2404,6 +2409,7 @@ module atg_cp_seq #(
 		.I3(st_is_pay_r), .I4(st_is_exec_r),
 		.O(st_exec_next)
 	);
+	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) && (|tag) && bad_inv_op_comb;
 `else
 	reg st_is_barrier_r, st_is_post_r, st_is_other_nobar_r;
 	reg st_is_fwait_r, st_is_vsync_r, st_is_qcwait_r;
@@ -3569,14 +3575,16 @@ module atg_cp_seq #(
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !f_ready_b[1]) || ((st_c == Q_FLUSH) && l2_flush_done) ||
 				(st_is_exec_r && !seq_abort_b[0] && ego_ok && exec_done_is_freq_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2);
 			f_flush_r <= ((st_c == Q_FLUSH) && !l2_flush_done) ||
-				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2);
+				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
+				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `elsif SYNTH_KINTEX_ULTRASCALE
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !f_ready_b[1]) || ((st_c == Q_FLUSH) && l2_flush_done) ||
 				(st_is_exec_r && !seq_abort_b[0] && ego_ok && exec_done_is_freq_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2);
 			f_flush_r <= ((st_c == Q_FLUSH) && !l2_flush_done) ||
-				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2);
+				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
+				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `else
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= hdr_take_fsm;

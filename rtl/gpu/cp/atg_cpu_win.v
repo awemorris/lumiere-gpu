@@ -71,6 +71,7 @@ module atg_cpu_win #(
 	/* Class V packet (from atg_cp_ring) */
 	input wire v_valid,
 	input wire [31:0] v_addr,
+	input wire [31:0] v_addr_hi,
 	input wire [15:0] v_dwords,
 	input wire [7:0] v_tag,
 	input wire [31:0] v_hdr,
@@ -341,6 +342,7 @@ module atg_cpu_win #(
 		4'h1:    own_lo[7:0] = v_dwords[7:0];
 		4'h2:    own_lo[7:0] = v_tag;
 		4'h4:    own_lo[7:0] = cycle_hi[7:0];
+		4'h5:    own_lo[7:0] = v_addr_hi[7:0];
 		4'h6:    own_lo[7:0] = {{(7 - UOP_DEPTH_LOG2){1'b0}}, uop_free_r};
 		4'h7:    own_lo[7:0] = st_idx[7:0];
 		4'h8:    own_lo[7:0] = st_rdata[7:0];
@@ -356,6 +358,7 @@ module atg_cpu_win #(
 		4'h0:    own_lo[15:8] = v_addr[15:8];
 		4'h1:    own_lo[15:8] = v_dwords[15:8];
 		4'h4:    own_lo[15:8] = cycle_hi[15:8];
+		4'h5:    own_lo[15:8] = v_addr_hi[15:8];
 		4'h7:    own_lo[15:8] = {6'd0, st_idx[9:8]};
 		4'h8:    own_lo[15:8] = st_rdata[15:8];
 		4'h9:    own_lo[15:8] = fence_last[15:8];
@@ -371,6 +374,7 @@ module atg_cpu_win #(
 		4'h0:    own_hi[7:0] = v_addr[23:16];
 		4'h2:    own_hi[7:0] = 8'd0;
 		4'h4:    own_hi[7:0] = cycle_hi[23:16];
+		4'h5:    own_hi[7:0] = v_addr_hi[23:16];
 		4'h8:    own_hi[7:0] = st_rdata[23:16];
 		4'h9:    own_hi[7:0] = fence_last[23:16];
 		4'hA:    own_hi[7:0] = cycle[23:16];
@@ -382,6 +386,7 @@ module atg_cpu_win #(
 		4'h0:    own_hi[15:8] = v_addr[31:24];
 		4'h2:    own_hi[15:8] = {pkt_info, 7'd0};
 		4'h4:    own_hi[15:8] = cycle_hi[31:24];
+		4'h5:    own_hi[15:8] = v_addr_hi[31:24];
 		4'h8:    own_hi[15:8] = st_rdata[31:24];
 		4'h9:    own_hi[15:8] = fence_last[31:24];
 		4'hA:    own_hi[15:8] = cycle[31:24];

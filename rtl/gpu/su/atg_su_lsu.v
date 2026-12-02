@@ -1673,6 +1673,8 @@ module atg_su_lsu #(
 			end
 			PASS2: if (x_valid) begin
 				prep_r <= {NPHYS{1'b1}};
+				rlast <= x_last;
+				rsbe <= x_sbe;
 				st <= PREP;
 			end
 			PREP: begin

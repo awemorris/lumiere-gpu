@@ -152,7 +152,7 @@ module atg_su_quad #(
 	output wire p_at_valid,
 	input wire p_at_ready,
 	output wire [3:0] p_at_op,
-	output wire [29:0] p_at_addr,
+	output wire [ADDR_W-3:0] p_at_addr,
 	output wire [31:0] p_at_a,
 	output wire [31:0] p_at_b,
 	output wire [1:0] p_at_stage,
@@ -241,7 +241,7 @@ module atg_su_quad #(
 
 	wire [3:0] c_at_v, c_at_r, c_at_rsp_v;
 	wire [15:0] c_at_op;
-	wire [119:0] c_at_addr;
+	wire [4*(ADDR_W-2)-1:0] c_at_addr;
 	wire [127:0] c_at_a, c_at_b;
 	wire [7:0] c_at_stage;
 	wire [31:0] w_at_old;

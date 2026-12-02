@@ -241,6 +241,7 @@ module atg_cp #(
 	input wire [31:0] x_rdata,
 	output wire v_valid,	/* class V packets to atg_cpu */
 	output wire [31:0] v_addr,
+	output wire [31:0] v_addr_hi,
 	output wire [15:0] v_dwords,
 	output wire [7:0] v_tag,
 	output wire [31:0] v_hdr,
@@ -2229,7 +2230,7 @@ module atg_cp #(
 		.hcr_rdata(s_ring_rdata),
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
-		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
+		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
 		.v_hdr(v_hdr), .v_done(v_done),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),
 		.dma_src_base(s_dma_src_base), .dma_dst_base(s_dma_dst_base),
@@ -2739,6 +2740,7 @@ module atg_cp #(
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
 		.HAS_CPU(HAS_CPU),
+		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
 		.GHCI_ONLY(1)
 	) u_seq (
 		.clk(clk), .rst_n(s_core_rst_n),

@@ -86,6 +86,7 @@ module atg_vf_index #(
 
 	/* STATE indices of the VF range (design §2.3). */
 	reg [31:0] s_ibase, s_first, s_count, s_icount, s_finst;
+	reg [31:0] s_ibase_hi;
 	reg [1:0] s_ifmt;
 	reg s_restart;
 	reg s_count_nz, s_count_is1, s_icount_nz, s_icount_is1;
@@ -140,6 +141,7 @@ module atg_vf_index #(
 			we_rst_r <= 1'b0;
 			we_ifmt_r0 <= 1'b0; we_ifmt_r1 <= 1'b0; we_ifmt_r2 <= 1'b0;
 			s_ibase <= 32'd0;
+			s_ibase_hi <= 32'd0;
 			s_ifmt <= 2'd0;
 			s_ifmt_u32_sel0 <= 1'b0; s_ifmt_u32_sel1 <= 1'b0; s_ifmt_u32_sel2 <= 1'b0; s_ifmt_u32_sel3 <= 1'b0;
 			s_ind_r0 <= 1'b0; s_ind_r1 <= 1'b0;
@@ -200,6 +202,7 @@ module atg_vf_index #(
 
 			if (we_ibase_r0)  s_ibase[15:0]   <= st_wd_r0_lo;
 			if (we_ibase_r1)  s_ibase[31:16]  <= st_wd_r0_hi;
+			if (st_we && (st_idx == GHCI_S_INDEX_BASE_HI)) s_ibase_hi <= st_wdata;
 			if (we_first_r0)  s_first[15:0]   <= st_wd_r1_lo;
 			if (we_first_r1)  s_first[31:16]  <= st_wd_r1_hi;
 			if (we_count_r0)  s_count[15:0]   <= st_wd_r2_lo;
@@ -777,8 +780,8 @@ module atg_vf_index #(
 		sel_eil_b[1] ? s_icount[7:4]   : eileft_next[7:4],
 		sel_eil_b[0] ? s_icount[3:0]   : eileft_next[3:0]
 	};
-	wire [63:0] ka0_ext = {32'd0, k_a0_r};
-	wire [63:0] kalast_ext = {32'd0, k_alast};
+	wire [63:0] ka0_ext = {s_ibase_hi, k_a0_r};
+	wire [63:0] kalast_ext = {s_ibase_hi, k_alast};
 	wire [LA_W-1:0] next_rql_val = {
 		sel_rql_b[5] ? ka0_ext[ADDR_W-1:LINE_SHIFT+24]      : (rq_wrap_b[5] ? l0[LA_W-1:24] : rql_next[LA_W-1:24]),
 		sel_rql_b[4] ? ka0_ext[LINE_SHIFT+23:LINE_SHIFT+19] : (rq_wrap_b[4] ? l0[23:19]    : rql_next[23:19]),

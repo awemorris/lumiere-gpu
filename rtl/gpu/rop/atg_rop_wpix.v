@@ -101,7 +101,8 @@ module atg_rop_wpix #(
 	output wire [31:0] o_xoff,
 	output wire [2:0] o_xsh,
 	output wire [31:0] o_stride,
-	output wire [31:0] o_xoff_j
+	output wire [31:0] o_xoff_j,
+	output reg [31:0] o_base_hi
 );
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
@@ -1561,6 +1562,25 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) reg [3:0] wm_a, wm_b;
 	reg [26:0] bl;
 	reg [31:0] sel_base, sel_stride;
+	reg [31:0] base_hi [0:7];
+	integer bhi;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			for (bhi = 0; bhi < 8; bhi = bhi + 1)
+				base_hi[bhi] <= 32'd0;
+			o_base_hi <= 32'd0;
+		end else begin
+			if (st_we && (st_idx == GHCI_S_RT_BASE_HI)) base_hi[0] <= st_wdata;
+			if (MRT_COUNT > 1 && st_we && (st_idx == GHCI_S_RT1_BASE_HI)) base_hi[1] <= st_wdata;
+			if (MRT_COUNT > 2 && st_we && (st_idx == GHCI_S_RT2_BASE_HI)) base_hi[2] <= st_wdata;
+			if (MRT_COUNT > 3 && st_we && (st_idx == GHCI_S_RT3_BASE_HI)) base_hi[3] <= st_wdata;
+			if (MRT_COUNT > 4 && st_we && (st_idx == GHCI_S_RT4_BASE_HI)) base_hi[4] <= st_wdata;
+			if (MRT_COUNT > 5 && st_we && (st_idx == GHCI_S_RT5_BASE_HI)) base_hi[5] <= st_wdata;
+			if (MRT_COUNT > 6 && st_we && (st_idx == GHCI_S_RT6_BASE_HI)) base_hi[6] <= st_wdata;
+			if (MRT_COUNT > 7 && st_we && (st_idx == GHCI_S_RT7_BASE_HI)) base_hi[7] <= st_wdata;
+			o_base_hi <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_b];
+		end
+	end
 	(* keep = "true", dont_touch = "true" *) reg [31:0] sel_stride_b;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] sel_stride_pp8;
 	reg [16:0] yr_r;

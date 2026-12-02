@@ -38,6 +38,7 @@ module atg_su_icache_tb;
 
 	atg_su_icache dut (
 		.clk(clk), .rst_n(rst_n), .ic_req(ic_req), .ic_ready(ic_ready), .ic_addr(ic_addr),
+		.ic_addr_hi(32'd0),
 		.ic_tag(8'd0),
 		.ic_rvalid(ic_rvalid), .ic_rdata(ic_rdata), .inv(inv),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),

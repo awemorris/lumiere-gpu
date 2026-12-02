@@ -577,6 +577,16 @@ module atg_tu_cache #(
 	endgenerate
 
 	(* dont_touch = "true" *) wire [1:0] ta_ctl2_b = {2{ta_ctl[2]}};
+	generate
+	if (ADDR_W > 32) begin : g_cur_hi
+		always @(posedge clk) begin
+			if (cur_ce_s[4])  cur_a0[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
+			if (cur_ce_s[9])  cur_a1[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
+			if (cur_ce_s[14]) cur_a2[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
+			if (cur_ce_s[19]) cur_a3[ADDR_W-1:32] <= {(ADDR_W-32){1'b0}};
+		end
+	end
+	endgenerate
 	integer j, g_idx, k_idx, w_idx;
 	always @(posedge clk) begin
 		/* Unconditional pipeline registers for BRAM write data and BRAM read data */

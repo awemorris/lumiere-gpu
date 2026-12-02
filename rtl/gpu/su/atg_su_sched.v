@@ -37,6 +37,9 @@ module atg_su_sched #(
 	input wire st_we,
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
+	output reg [31:0] vs_base_hi,
+	output reg [31:0] fs_base_hi,
+	output reg [31:0] cs_base_hi,
 	input wire cs_kick,
 	input wire cs_mesh,
 	output wire cs_is_mesh_act,
@@ -122,6 +125,7 @@ module atg_su_sched #(
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			{vs_base, fs_base, cs_base} <= 96'd0;
+			{vs_base_hi, fs_base_hi, cs_base_hi} <= 96'd0;
 			{wg_x, wg_y, wg_z} <= {8'd1, 8'd1, 8'd1};
 			{grid_x, grid_y, grid_z} <= {16'd1, 16'd1, 16'd1};
 			{grid_x_m1, grid_y_m1, grid_z_m1} <= {16'd0, 16'd0, 16'd0};
@@ -132,6 +136,9 @@ module atg_su_sched #(
 			if (we_fs_hi) fs_base[31:16] <= st_wdata[31:16];
 			if (we_cs_lo) cs_base[15:0]  <= st_wdata[15:0];
 			if (we_cs_hi) cs_base[31:16] <= st_wdata[31:16];
+			if (st_we && (st_idx == GHCI_S_VS_BASE_HI)) vs_base_hi <= st_wdata;
+			if (st_we && (st_idx == GHCI_S_FS_BASE_HI)) fs_base_hi <= st_wdata;
+			if (st_we && (st_idx == GHCI_S_CS_BASE_HI)) cs_base_hi <= st_wdata;
 			if (we_wg_x)  wg_x           <= st_wdata[7:0];
 			if (we_wg_y)  wg_y           <= st_wdata[15:8];
 			if (we_wg_z)  wg_z           <= st_wdata[23:16];

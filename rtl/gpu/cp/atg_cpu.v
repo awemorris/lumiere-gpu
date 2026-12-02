@@ -38,6 +38,7 @@ module atg_cpu #(
 	/* Class V packet (atg_cp_ring) */
 	input wire v_valid,
 	input wire [31:0] v_addr,
+	input wire [31:0] v_addr_hi,
 	input wire [15:0] v_dwords,
 	input wire [7:0] v_tag,
 	input wire [31:0] v_hdr,
@@ -156,7 +157,7 @@ module atg_cpu #(
 		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(win_sb_idx_rep),
 		.sb_wdata(sb_wdata), .sb_wdata_fw(win_sb_wdata_fw),
 		.dma_rdata(dma_rdata), .fw_rdata(fw_rdata | prot_rdata),
-		.v_valid(v_valid), .v_addr(v_addr), .v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(v_hdr), .bind_epoch(bind_epoch), .v_done(v_done),
+		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(v_hdr), .bind_epoch(bind_epoch), .v_done(v_done),
 		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
 		.fw_active(fw_active), .fw_side(fw_side), .v_slot(v_slot), .pkt_slot(pkt_slot),
 		.st_ridx(st_ridx), .st_rdata(st_rdata), .fence_last(fence_last), .fence_ev(fence_ev),

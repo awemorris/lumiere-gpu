@@ -94,6 +94,7 @@ localparam [8:0] GHCI_S_RT_FORMATS1 = 9'h1BC;	/* GhciFormats of attachments 4-7 
 localparam [8:0] GHCI_S_WRITE_MASK1 = 9'h1BD;	/* Write masks for attachments 4-7 */
 localparam [8:0] GHCI_S_ATTR_DST = 9'h1C0;	/* VF: ATTR_DST[0..15] */
 localparam [8:0] GHCI_S_ATTR_LIMIT = 9'h1D0;	/* VF: ATTR_LIMIT[0..15], draft, CAPS[30] */
+localparam [8:0] GHCI_S_ATTR_BASE_HI = 9'h1A0;	/* VF: ATTR[0..15]_BASE bits [63:32] */
 localparam [8:0] GHCI_S_VENDOR = 9'h1E0;
 
 /* VF (0x020-0x04F). */
@@ -106,6 +107,7 @@ localparam [8:0] GHCI_S_PRIM_RESTART = 9'h025;
 localparam [8:0] GHCI_S_INSTANCE_COUNT = 9'h026;
 localparam [8:0] GHCI_S_FIRST_INSTANCE = 9'h027;
 localparam [8:0] GHCI_S_VERTEX_OFFSET = 9'h028;
+localparam [8:0] GHCI_S_INDEX_BASE_HI = 9'h029;
 localparam [8:0] GHCI_S_ATTR = 9'h030;	/* ATTR[k]_BASE at +2k, ATTR[k]_DESC at +2k+1 */
 
 /* RX (0x050-0x06F). */
@@ -126,6 +128,15 @@ localparam [8:0] GHCI_S_DEPTH_BIAS_CLAMP = 9'h062;	/* draft, CAPS[30] */
 localparam [8:0] GHCI_S_LINE_WIDTH = 9'h063;
 localparam [8:0] GHCI_S_POINT_SIZE = 9'h064;
 localparam [8:0] GHCI_S_VIEWPORT_IDX = 9'h065;
+localparam [8:0] GHCI_S_DS_BASE_HI = 9'h066;
+localparam [8:0] GHCI_S_RT_BASE_HI = 9'h067;
+localparam [8:0] GHCI_S_RT1_BASE_HI = 9'h068;
+localparam [8:0] GHCI_S_RT2_BASE_HI = 9'h069;
+localparam [8:0] GHCI_S_RT3_BASE_HI = 9'h06A;
+localparam [8:0] GHCI_S_RT4_BASE_HI = 9'h06B;
+localparam [8:0] GHCI_S_RT5_BASE_HI = 9'h06C;
+localparam [8:0] GHCI_S_RT6_BASE_HI = 9'h06D;
+localparam [8:0] GHCI_S_RT7_BASE_HI = 9'h06E;
 
 /* ROP (0x070-0x08F). */
 localparam [8:0] GHCI_S_RT_BASE = 9'h070;
@@ -162,6 +173,7 @@ localparam [3:0] GHCI_TEX_SAMPLER = 4'd4;
 localparam [3:0] GHCI_TEX_LOD = 4'd5;
 localparam [3:0] GHCI_TEX_FORMAT = 4'd6;	/* CAPS[30]: [7:0] GhciFormat (0: TEX_IMAGE[7:4]) */
 localparam [3:0] GHCI_TEX_ROW = 4'd7;	/* [1:0]: rows of w_l rounded up to 2^n texels (0: packed) */
+localparam [3:0] GHCI_TEX_BASE_HI = 4'd8;	/* bits [63:32] of level 0 of layer 0 */
 localparam GHCI_TROW_ALIGN = 0;	/* TEX_ROW [1:0] */
 localparam GHCI_TFMT_STENCIL = 8;	/* TEX_FORMAT [8]: the stencil aspect of D24_UNORM_S8_UINT */
 localparam GHCI_TFMT_SWIZZLE = 9;	/* [20:9]: Component swizzle of R, G, B, A, 3 bits each */
@@ -197,6 +209,10 @@ localparam [8:0] GHCI_S_CONST_WORDS = 9'h197;
 localparam [8:0] GHCI_S_LDS_BYTES = 9'h198;
 localparam [8:0] GHCI_S_WG_SIZE = 9'h199;
 localparam [8:0] GHCI_S_VS_OUT_WORDS = 9'h19A;
+localparam [8:0] GHCI_S_VS_BASE_HI = 9'h19B;
+localparam [8:0] GHCI_S_FS_BASE_HI = 9'h19C;
+localparam [8:0] GHCI_S_CS_BASE_HI = 9'h19D;
+localparam [8:0] GHCI_S_CONST_BASE_HI = 9'h19E;
 
 /* Lumiere's vendor words (0x1E0-0x1FF), written by the µop sequencer. */
 localparam [8:0] GHCI_S_RAW = 9'h1E0;	/* DRAW_RAW's 9 words, 0x1E0-0x1E8 */

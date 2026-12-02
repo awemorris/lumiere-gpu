@@ -277,7 +277,7 @@ module atg_su_fabric_n128 #(
 
 	wire [7:0] c_at_v, c_at_r, c_at_rsp_v;
 	wire [31:0] c_at_op;
-	wire [239:0] c_at_addr;
+	wire [8*(ADDR_W-2)-1:0] c_at_addr;
 	wire [255:0] c_at_a, c_at_b;
 	wire [15:0] c_at_stage;
 	wire [31:0] w_at_old;
@@ -320,7 +320,7 @@ module atg_su_fabric_n128 #(
 
 	wire [1:0] bk_at_v, bk_at_r, bk_at_rsp_v;
 	wire [7:0] bk_at_op;
-	wire [59:0] bk_at_addr;
+	wire [2*(ADDR_W-2)-1:0] bk_at_addr;
 	wire [63:0] bk_at_a, bk_at_b;
 	wire [3:0] bk_at_stage;
 	wire [63:0] bk_at_old;
@@ -1231,7 +1231,7 @@ module atg_su_fabric_n128 #(
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_west (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v[3:0]), .c_at_ready(c_at_r[3:0]), .c_at_op(c_at_op[0*4 +: 16]),
-		.c_at_addr(c_at_addr[0*30 +: 120]), .c_at_a(c_at_a[0*32 +: 128]), .c_at_b(c_at_b[0*32 +: 128]), .c_at_stage(c_at_stage[0*2 +: 8]),
+		.c_at_addr(c_at_addr[0*(ADDR_W-2) +: 4*(ADDR_W-2)]), .c_at_a(c_at_a[0*32 +: 128]), .c_at_b(c_at_b[0*32 +: 128]), .c_at_stage(c_at_stage[0*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[3:0]), .c_at_old(bk_at_old[0*32 +: 32]), .c_at_error(bk_at_err[0]),
 		.p_at_valid(bk_at_v[0]), .p_at_ready(bk_at_r[0]), .p_at_op(bk_at_op[0*4 +: 4]),
 		.p_at_addr(bk_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(bk_at_a[0*32 +: 32]), .p_at_b(bk_at_b[0*32 +: 32]), .p_at_stage(bk_at_stage[0*2 +: 2]),
@@ -1240,7 +1240,7 @@ module atg_su_fabric_n128 #(
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_east (
 		.clk(clk), .rst_n(rst_n),
 		.c_at_valid(c_at_v[7:4]), .c_at_ready(c_at_r[7:4]), .c_at_op(c_at_op[4*4 +: 16]),
-		.c_at_addr(c_at_addr[4*30 +: 120]), .c_at_a(c_at_a[4*32 +: 128]), .c_at_b(c_at_b[4*32 +: 128]), .c_at_stage(c_at_stage[4*2 +: 8]),
+		.c_at_addr(c_at_addr[4*(ADDR_W-2) +: 4*(ADDR_W-2)]), .c_at_a(c_at_a[4*32 +: 128]), .c_at_b(c_at_b[4*32 +: 128]), .c_at_stage(c_at_stage[4*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[7:4]), .c_at_old(bk_at_old[1*32 +: 32]), .c_at_error(bk_at_err[1]),
 		.p_at_valid(bk_at_v[1]), .p_at_ready(bk_at_r[1]), .p_at_op(bk_at_op[1*4 +: 4]),
 		.p_at_addr(bk_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]), .p_at_a(bk_at_a[1*32 +: 32]), .p_at_b(bk_at_b[1*32 +: 32]), .p_at_stage(bk_at_stage[1*2 +: 2]),

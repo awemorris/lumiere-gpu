@@ -78,6 +78,7 @@ module atg_vf_fetch #(
 	 */
 	reg [31:0] s_finst;
 	reg [31:0] a_base [0:15];
+	reg [31:0] a_base_hi [0:15];
 	reg [20:0] a_desc [0:15];	/* DESC[20:0]: stride, format, per-instance */
 	reg [7:0]  a_div  [0:15];	/* DESC[31:24] */
 	reg [15:0] en;
@@ -161,6 +162,7 @@ module atg_vf_fetch #(
 			en <= 16'd0;
 			for (i = 0; i < 16; i = i + 1) begin
 				a_base[i] <= 32'd0;
+				a_base_hi[i] <= 32'd0;
 				a_desc[i] <= 21'd0;
 				a_div[i]  <= 8'd0;
 				a_vk[i]   <= 8'd0;
@@ -171,6 +173,8 @@ module atg_vf_fetch #(
 			wd_nz_s1 <= {2{wdata_nz_w}};
 			if (we_finst_b0) s_finst[15:0]  <= st_wd_s1[0][15:0];
 			if (we_finst_b1) s_finst[31:16] <= st_wd_s1[3][31:16];
+			if (st_we && (st_idx[8:4] == GHCI_S_ATTR_BASE_HI[8:4]))
+				a_base_hi[st_idx[3:0]] <= st_wdata;
 			for (i = 0; i < 16; i = i + 1) begin : blk_cfg
 				if (we_base_lo[i]) a_base[i][15:0]  <= st_wd_s1[i / 2][15:0];
 				if (we_base_hi[i]) a_base[i][31:16] <= st_wd_s1[i / 2][31:16];
@@ -336,6 +340,7 @@ module atg_vf_fetch #(
 
 	/* Stage 2 selected attribute registers */
 	reg [31:0] cur_base;
+	reg [31:0] cur_base_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] cur_stride_r [0:3];
 	reg [3:0]  cur_fmt;
 	reg        cur_per_inst;
@@ -534,7 +539,7 @@ module atg_vf_fetch #(
 	wire [LA_W-1:0] l2_w;
 	wire [LINE_SHIFT:0] osum_w;
 	wire l2_co_unused, osum_co_unused;
-	wire [63:0] addr_ext = {32'd0, addr};
+	wire [63:0] addr_ext = {cur_base_hi, addr};
 	am_add #(.W(LA_W)) nl (.a(addr_ext[ADDR_W-1:LINE_SHIFT]), .b({LA_W{1'b0}}), .ci(1'b1), .s(l2_w), .co(l2_co_unused));
 	am_add #(.W(LINE_SHIFT + 1)) os (.a({1'b0, addr[LINE_SHIFT-1:0]}), .b({{(LINE_SHIFT-4){1'b0}}, cur_size}),
 		.ci(1'b0), .s(osum_w), .co(osum_co_unused));
@@ -1167,6 +1172,7 @@ module atg_vf_fetch #(
 			next_k_r      <= 4'd0;
 			next_k_lo_vec <= 20'd0;
 			cur_base <= 32'd0;
+			cur_base_hi <= 32'd0;
 			cur_fmt <= 4'd0;
 			cur_per_inst <= 1'b0;
 			cur_div <= 8'd0;
@@ -1325,7 +1331,10 @@ module atg_vf_fetch #(
 			end
 
 			/* Stage 2 attribute 4:1 mux (<= 8 FFs per ce_attr2_b / k_hi_b) */
-			if (ce_cbase_b[0]) cur_base[7:0]   <= grp_base[k_hi_b[0]][7:0];
+			if (ce_cbase_b[0]) begin
+				cur_base[7:0] <= grp_base[k_hi_b[0]][7:0];
+				cur_base_hi <= a_base_hi[k_r];
+			end
 			if (ce_cbase_b[1]) cur_base[15:8]  <= grp_base[k_hi_b[1]][15:8];
 			if (ce_cbase_b[2]) cur_base[23:16] <= grp_base[k_hi_b[2]][23:16];
 			if (ce_cbase_b[3]) cur_base[31:24] <= grp_base[k_hi_b[3]][31:24];
