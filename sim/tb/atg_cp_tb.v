@@ -369,7 +369,7 @@ module atg_cp_tb;
 		.rsp_rdata(cp_rsp_rdata), .rsp_error(cp_rsp_error),
 		.draw_kick(), .cs_kick(), .cs_mesh(), .lc_kick(), .raw_kick(), .inv(),
 		.busy_ext(8'd0), .vsync(1'b0), .x_fault(2'd0), .x_fault_kind(8'd0),
-		.x_fault_addr(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
+		.x_fault_addr(64'd0), .x_fault_addr1(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
 		.hcr_we(), .hcr_widx(), .hcr_wdata(), .hcr_wmask(), .hcr_ridx(),
 		.x_rdata(32'd0),
 		.v_valid(), .v_addr(), .v_dwords(), .v_tag(), .v_done(1'b0),

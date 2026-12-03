@@ -337,7 +337,7 @@ ghcivk_CreateImageView(VkDevice _device,
       (ghcivk_map_swizzle(view->vk.swizzle.a, 3u) << 9);
 
    uint32_t slice_pitch = 0u;
-   if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_3D)
+   if (image->vk.image_type == VK_IMAGE_TYPE_3D)
       slice_pitch = (uint32_t)lv->slice_size;
    else if ((flags & GHCI_TEX_FLAG_ARRAY) ||
             pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE)

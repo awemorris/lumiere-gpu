@@ -229,6 +229,7 @@ module atg_cp #(
 	input wire [1:0] x_fault,	/* fault sources: 0 the SUs (ISA), 1 the other blocks */
 	input wire [7:0] x_fault_kind,
 	input wire [63:0] x_fault_addr,
+	input wire [63:0] x_fault_addr1,
 	input wire [15:0] x_fault_tag,
 	input wire [3:0] su_fault_stage,
 	input wire [1:0] x_fault_wr,
@@ -1621,9 +1622,9 @@ module atg_cp #(
 		.src_kind({s_disp_fault_kind, x_fault_kind[7:4], blt_error_kind, (fw_async_fault_r ? fw_async_fault_kind_r : GHCI_FAULT_KIND_INVALID_OP),
 			su_fault_kind, s_fence_fault_kind, GHCI_FAULT_KIND_LOCKED_REG, s_seq_fault_kind,
 			s_ring_fault_kind}),
-		.src_addr({s_disp_fault_addr, 32'd0, 32'd0, cpu_fault_addr,
+		.src_addr({s_disp_fault_addr, x_fault_addr1[31:0], 32'd0, cpu_fault_addr,
 			x_fault_addr[31:0], s_fence_fault_addr, 32'd0, s_seq_fault_addr, s_ring_fault_addr}),
-		.src_addr_hi({32'd0, 32'd0, 32'd0, 32'd0,
+		.src_addr_hi({32'd0, x_fault_addr1[63:32], 32'd0, 32'd0,
 			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, s_ring_fault_addr_hi}),
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], seq_fault_slot_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
@@ -2881,6 +2882,8 @@ module atg_cp #(
 `endif
 
 	wire f_addr_oob = s_f_valid && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	wire s_f_ready_raw;
+	assign s_f_ready = s_f_ready_raw && !f_addr_oob;
 	assign s_fence_fault = s_fence_fault_raw || f_addr_oob;
 	assign s_fence_fault_rep = s_fence_fault_rep_raw | {7{f_addr_oob}};
 	assign s_fence_fault_kind = f_addr_oob ? GHCI_FAULT_KIND_AXI_ERROR : s_fence_fault_kind_raw;
@@ -2905,7 +2908,7 @@ module atg_cp #(
 		.hcr_ridx_rep(30'd0),
 `endif
 		.hcr_rdata(s_fence_rdata),
-		.f_valid(s_f_valid && !f_addr_oob), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr[ADDR_W-1:0]),
+		.f_valid(s_f_valid && !f_addr_oob), .f_ready(s_f_ready_raw), .f_op(s_f_op), .f_addr(s_f_addr[ADDR_W-1:0]),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
 		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_chk(f_chk),
 		.f_slot(f_slot), .f_busy(s_f_busy),

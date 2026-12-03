@@ -2377,7 +2377,7 @@ fw_cmd_begin_render_pass_packet(
 		}
 	}
 	{
-		struct ghci_fmt_desc ds_fd;
+		struct ghci_fmt_desc ds_fd, res_fd;
 		if (rp.width == 0u || rp.width > 16384u || rp.height == 0u || rp.height > 16384u ||
 		    rp.layers != 1u || (rp.samples != 1u && rp.samples != 2u && rp.samples != 4u) ||
 		    rp.reserved0 != 0u || rp.reserved1 != 0ull || rp.reserved2 != 0ull ||
@@ -2392,6 +2392,9 @@ fw_cmd_begin_render_pass_packet(
 		    ghci_va_oob(rp.resolve.resolve_va) ||
 		    (rp.resolve.resolve_va & 0x3Fu) != 0u ||
 		    rp.resolve.mip_level != 0u || rp.resolve.base_array_layer != 0u ||
+		    (rp.resolve.resolve_va != 0ull &&
+		     (!ghci_fmt_info(rp.resolve.format, &res_fd) || res_fd.is_blk || res_fd.is_ds ||
+		      rp.resolve.row_pitch_bytes < rp.width * res_fd.bytes)) ||
 		    (rp.depth_stencil.ops >> 8) != 0u ||
 		    (rp.depth_stencil.ops & 3u) == 3u || ((rp.depth_stencil.ops >> 2) & 3u) >= 2u ||
 		    ((rp.depth_stencil.ops >> 4) & 3u) == 3u || ((rp.depth_stencil.ops >> 6) & 3u) >= 2u) {
@@ -2707,7 +2710,10 @@ static int
 ghci_hw_resolve_ok(uint32_t fmt, uint32_t samples, uint32_t mode)
 {
 	const struct fw_format *info;
+	struct ghci_fmt_desc fd;
 	if (samples != 2u && samples != 4u)
+		return 0;
+	if (!ghci_fmt_info(fmt, &fd) || fd.is_blk || fd.is_ds)
 		return 0;
 	if (mode == 3u)
 		return 1;

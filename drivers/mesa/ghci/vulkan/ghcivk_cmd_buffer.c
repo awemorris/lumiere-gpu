@@ -915,16 +915,12 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 static uint32_t
 ghcivk_pack_clear_rgba8(const VkClearColorValue *cv, VkFormat fmt)
 {
-   enum pipe_format pf = vk_format_to_pipe_format(fmt);
-   if (pf != PIPE_FORMAT_NONE && util_format_get_blocksize(pf) <= 4u) {
-      uint32_t packed = 0;
-      if (vk_format_is_int(fmt))
-         util_format_pack_rgba(pf, &packed, cv->uint32, 1);
-      else
-         util_format_pack_rgba(pf, &packed, cv->float32, 1);
-      return packed;
-   }
+   if (fmt == VK_FORMAT_R32_SFLOAT || fmt == VK_FORMAT_R32_UINT ||
+       fmt == VK_FORMAT_R32_SINT)
+      return cv->uint32[0];
 
+   /* ghci.md: color_clear_rgba is linear RGBA8 ([7:0]=R .. [31:24]=A)
+    * regardless of BGRA/sRGB target format. */
    uint8_t r = (uint8_t)CLAMP((int)roundf(cv->float32[0] * 255.0f), 0, 255);
    uint8_t g = (uint8_t)CLAMP((int)roundf(cv->float32[1] * 255.0f), 0, 255);
    uint8_t b = (uint8_t)CLAMP((int)roundf(cv->float32[2] * 255.0f), 0, 255);
@@ -1028,7 +1024,10 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       };
 
       cmd->rp.color_va[i] = va;
-      cmd->rp.color_layer_stride[i] = img->layer_stride;
+      cmd->rp.color_layer_stride[i] =
+         (img->vk.image_type == VK_IMAGE_TYPE_3D)
+            ? img->levels[view->vk.base_mip_level].slice_size
+            : img->layer_stride;
       cmd->rp.color_pitch[i] = view->att_row_pitch;
       cmd->rp.color_fmt[i] = view->vk.view_format;
       cmd->rp.color_tiled[i] = img->tiled;
@@ -1111,7 +1110,10 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          .ops = dload | (dstore << 2) | (sload << 4) | (sstore << 6),
       };
       cmd->rp.ds_va = dva;
-      cmd->rp.ds_layer_stride = dimg->layer_stride;
+      cmd->rp.ds_layer_stride =
+         (dimg->vk.image_type == VK_IMAGE_TYPE_3D)
+            ? dimg->levels[dsview->vk.base_mip_level].slice_size
+            : dimg->layer_stride;
       cmd->rp.ds_pitch = dsview->att_row_pitch;
       cmd->rp.ds_fmt = dsview->vk.view_format;
       cmd->rp.ds_tiled = dimg->tiled;
@@ -2100,44 +2102,49 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
       if (!bpp)
          continue;
 
+      uint32_t max_tile_w = 0xFFFFu / samples;
       for (uint32_t r = 0; r < rectCount; r++) {
          const VkClearRect *rect = &pRects[r];
-         uint32_t w = rect->rect.extent.width * samples;
          uint32_t h = rect->rect.extent.height;
          uint32_t layers = MAX2(rect->layerCount, 1u);
-         uint32_t row_bytes = w * bpp;
-         void *cpu = NULL;
-         uint64_t bva = 0;
-         if (!w || !h ||
-             ghcivk_cmd_alloc_upload(cmd, (uint64_t)row_bytes * h, 64u, &cpu,
-                                     &bva) != VK_SUCCESS)
+         if (!rect->rect.extent.width || !h)
             continue;
-         uint8_t *dst_p = cpu;
-         for (uint32_t p = 0; p < w * h; p++) {
-            memcpy(dst_p, pixel, bpp);
-            dst_p += bpp;
-         }
-         int32_t ox = rect->rect.offset.x * (int32_t)samples;
-         for (uint32_t l = 0; l < layers; l++) {
-            uint64_t lva = dst_va +
-                           layer_stride * (uint64_t)(rect->baseArrayLayer + l);
-            GhciCmdCopyBufferToImage pkt = {
-               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
-                                          copy_flags),
-               .src_buffer_va_lo = (uint32_t)bva,
-               .src_buffer_va_hi = (uint32_t)(bva >> 32),
-               .dst_image_va_lo = (uint32_t)lva,
-               .dst_image_va_hi = (uint32_t)(lva >> 32),
-               .buffer_row_pitch = row_bytes,
-               .image_row_pitch = dst_pitch,
-               .image_offset_xy =
-                  ((uint32_t)(uint16_t)ox) |
-                  (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
-               .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
-               .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |
-                                   (dst_tiled ? (1u << 8) : 0u),
-            };
-            ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
+         for (uint32_t tx = 0; tx < rect->rect.extent.width; tx += max_tile_w) {
+            uint32_t cur_w = MIN2(max_tile_w, rect->rect.extent.width - tx);
+            uint32_t w = cur_w * samples;
+            uint32_t row_bytes = w * bpp;
+            void *cpu = NULL;
+            uint64_t bva = 0;
+            if (ghcivk_cmd_alloc_upload(cmd, (uint64_t)row_bytes * h, 64u, &cpu,
+                                        &bva) != VK_SUCCESS)
+               continue;
+            uint8_t *dst_p = cpu;
+            for (uint32_t p = 0; p < w * h; p++) {
+               memcpy(dst_p, pixel, bpp);
+               dst_p += bpp;
+            }
+            int32_t ox = (rect->rect.offset.x + (int32_t)tx) * (int32_t)samples;
+            for (uint32_t l = 0; l < layers; l++) {
+               uint64_t lva = dst_va +
+                              layer_stride * (uint64_t)(rect->baseArrayLayer + l);
+               GhciCmdCopyBufferToImage pkt = {
+                  .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
+                                             copy_flags),
+                  .src_buffer_va_lo = (uint32_t)bva,
+                  .src_buffer_va_hi = (uint32_t)(bva >> 32),
+                  .dst_image_va_lo = (uint32_t)lva,
+                  .dst_image_va_hi = (uint32_t)(lva >> 32),
+                  .buffer_row_pitch = row_bytes,
+                  .image_row_pitch = dst_pitch,
+                  .image_offset_xy =
+                     ((uint32_t)(uint16_t)ox) |
+                     (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
+                  .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
+                  .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |
+                                      (dst_tiled ? (1u << 8) : 0u),
+               };
+               ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
+            }
          }
       }
    }

@@ -467,15 +467,8 @@ static void ghci_vm_release(struct kref *kref)
 	struct ghci_vm *vm = container_of(kref, struct ghci_vm, refcount);
 	struct ghci_device *gdev = vm->gdev;
 
-	if (ghci_has_walker(gdev) && vm->session_id) {
+	if (ghci_has_walker(gdev) && vm->session_id)
 		ghci_vm_close_hw_session(gdev, vm);
-
-		mutex_lock(&gdev->session_lock);
-		if (gdev->sessions[vm->session_id] == vm)
-			gdev->sessions[vm->session_id] = NULL;
-		clear_bit(vm->session_id, &gdev->session_bitmap);
-		mutex_unlock(&gdev->session_lock);
-	}
 
 	ghci_vm_destroy_vmas(vm);
 	if (vm->session_id)
@@ -483,6 +476,15 @@ static void ghci_vm_release(struct kref *kref)
 	else if (vm->init_pt_pa)
 		ghci_pt_free(gdev, vm->init_pt_pa, vm->init_pt_bytes);
 	vm->init_pt_pa = 0;
+
+	if (ghci_has_walker(gdev) && vm->session_id) {
+		mutex_lock(&gdev->session_lock);
+		if (gdev->sessions[vm->session_id] == vm)
+			gdev->sessions[vm->session_id] = NULL;
+		clear_bit(vm->session_id, &gdev->session_bitmap);
+		mutex_unlock(&gdev->session_lock);
+	}
+
 	mutex_destroy(&vm->lock);
 	kfree(vm);
 }
@@ -876,7 +878,8 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 err:
 	for (i = 0; i < num_ops; i++) {
 		kfree(exec_ops[i].segs);
-		kfree(prealloc[i]);
+		kfree(prealloc[2 * i]);
+		kfree(prealloc[2 * i + 1]);
 	}
 	kfree(exec_ops);
 	kfree(prealloc);

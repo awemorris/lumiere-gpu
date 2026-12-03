@@ -281,7 +281,8 @@ module atg_top_disp_tb;
 	task reset_cp;
 		begin
 			host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
-			wait_reg(GHCI_STATUS, 32'd0, 32'h000F_0000, 4000);
+			wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET, 4000);
+			wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_RUNNING, 4000);
 			wp = 0;
 			host_write(GHCI_RING_BASE, RING);
 			host_write(GHCI_RING_BASE_HI, 32'd0);

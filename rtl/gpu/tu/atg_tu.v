@@ -179,7 +179,8 @@ module atg_tu #(
 	input wire [7:0] rsp_tag,
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
 	input wire rsp_error,
-	output reg dt_fault
+	output reg dt_fault,
+	output reg [63:0] dt_fault_addr
 );
 	`include "atg1_regs.vh"
 	wire ta_valid, ta_ready, ta_last;
@@ -478,6 +479,7 @@ module atg_tu #(
 			dt_tex_idx    <= 16'd0;
 			dt_samp_idx   <= 16'd0;
 			dt_fault      <= 1'b0;
+			dt_fault_addr <= 64'd0;
 		end else begin
 			dt_fault      <= 1'b0;
 			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
@@ -545,7 +547,8 @@ module atg_tu #(
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v;
 				if (rsp_error) begin
 					dt_fault <= 1'b1;
-					dt_st <= DT_IDLE;
+					dt_fault_addr <= dt_cur_byte_addr;
+					dt_st <= DT_NULL;
 				end else begin
 				raw_v = dt_rsp_raw_w;
 				is_blk_v = (raw_v[119:112] >= 8'h80) && (raw_v[119:112] <= 8'h99);
@@ -578,7 +581,8 @@ module atg_tu #(
 				    ((raw_v[199:192] != 8'd1) &&
 				     ((ENABLE_MSAA == 0) || (raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208] || is_blk_v))) begin
 					dt_fault <= 1'b1;
-					dt_st <= DT_IDLE;
+					dt_fault_addr <= dt_cur_byte_addr;
+					dt_st <= DT_NULL;
 				end else begin
 					dt_tex_raw   <= raw_v;
 					dt_tex_valid <= 1'b1;
@@ -598,8 +602,9 @@ module atg_tu #(
 				if ((dt_mip_idx == 4'd0) && (dt_tex_raw[159:128] != 32'd0) &&
 				    (dt_tex_raw[159:128] != dt_mip_row_raw_ms)) begin
 					dt_fault <= 1'b1;
+					dt_fault_addr <= dt_cur_byte_addr;
 					dt_tex_valid <= 1'b0;
-					dt_st <= DT_IDLE;
+					dt_st <= DT_NULL;
 				end else begin
 					dt_mip_acc <= dt_mip_acc_next;
 					dt_mip_w   <= (dt_mip_w[15:1] != 15'd0) ? {1'b0, dt_mip_w[15:1]} : 16'd1;
@@ -608,8 +613,9 @@ module atg_tu #(
 					if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
 						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] < dt_mip_acc_next)) begin
 							dt_fault <= 1'b1;
+							dt_fault_addr <= dt_cur_byte_addr;
 							dt_tex_valid <= 1'b0;
-							dt_st <= DT_IDLE;
+							dt_st <= DT_NULL;
 						end else begin
 							dt_st <= DT_TEX_WR;
 						end
@@ -632,7 +638,8 @@ module atg_tu #(
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
 				if (rsp_error) begin
 					dt_fault <= 1'b1;
-					dt_st <= DT_IDLE;
+					dt_fault_addr <= dt_cur_byte_addr;
+					dt_st <= DT_NULL;
 				end else begin
 					dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
 					dt_samp_valid <= 1'b1;
