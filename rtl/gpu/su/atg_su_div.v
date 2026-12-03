@@ -640,7 +640,7 @@ module atg_su_div #(
 			assign ra_we_b  = idle_mine_sl && en_post_div0[(gdl % 2) * 4 + gdh];
 			assign rb_we_b  = idle_mine_sl && en_post_div0[8 + (gdl % 2) * 4 + gdh];
 			assign rq_clr_b = idle_mine_sl && en_post_div1[(gdl % 2) * 4 + gdh];
-			assign rq_we_b  = rq_we_lane   && en_post_div5[gdl * 2 + gdh];
+			assign rq_we_b  = rq_we_lane   && en_post_div5[(gdl * 2 + gdh) & 15];
 `endif
 			(* shreg_extract = "no" *) reg [15:0] ra_h_r, rb_h_r, rq_h_r;
 			always @(posedge clk) begin

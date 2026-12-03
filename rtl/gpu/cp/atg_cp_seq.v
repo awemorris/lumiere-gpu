@@ -2208,8 +2208,8 @@ module atg_cp_seq #(
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
 		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
-		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
-	wire [3:0] dec2_nx = dec2_wait_r ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
+		!((!is_ghci_hdr_r && !use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
+	wire [3:0] dec2_nx = dec2_wait_r ? ((dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
 	wire [3:0] bar_nx  = bar_done_c ? Q_IDLE : Q_BARRIER;
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
@@ -2218,7 +2218,7 @@ module atg_cp_seq #(
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
-	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && seq_cli_fault_dec && h_zero_r;
+	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r) && seq_cli_fault_dec && h_zero_r;
 	wire [3:0] st_next;
 	wire st_idle_next, st_exec_next;
 	genvar g_st;
@@ -2350,8 +2350,8 @@ module atg_cp_seq #(
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
 		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
-		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
-	wire [3:0] dec2_nx = dec2_wait_r ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
+		!((!is_ghci_hdr_r && !use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
+	wire [3:0] dec2_nx = dec2_wait_r ? ((dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
 	wire [3:0] bar_nx  = bar_done_c ? Q_IDLE : Q_BARRIER;
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
@@ -2360,7 +2360,7 @@ module atg_cp_seq #(
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
-	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && seq_cli_fault_dec && h_zero_r;
+	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r) && seq_cli_fault_dec && h_zero_r;
 	wire [3:0] st_next;
 	wire st_idle_next, st_exec_next;
 	genvar g_st;
@@ -2501,8 +2501,8 @@ module atg_cp_seq #(
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && u_active && (|bound_session) &&
 		!(is_ghci_hdr_r && !use_fw && ghci_priv_op_w) &&
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
-		!(((!is_ghci_hdr_r || use_fw) && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
-	wire [3:0] dec2_nx = dec2_wait_nx_w ? (dec_fault_r2 ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
+		!((!is_ghci_hdr_r && !use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
+	wire [3:0] dec2_nx = dec2_wait_nx_w ? ((dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
 	wire [3:0] qcr1_nx  = (!cfws_b[2] && qc_r_rdy) ? Q_QCAPS_REQ : Q_QCAPS_R1;
@@ -3936,7 +3936,7 @@ module atg_cp_seq #(
 `ifdef SYNTH_ASIC
 			if (st_is_idle_r) nop_rep <= 8'd0;
 			else if (st_is_dec2_b[15] && dec2_wait_b[15])
-				nop_rep <= {8{dec_fault_r2 ? (seq_cli_fault_dec && !h_zero_r && !(bound_sess_closed && !is_allowed_op_r)) : ((!u_active || bound_sess_closed) && !is_allowed_op_r)}};
+				nop_rep <= {8{(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) ? (seq_cli_fault_dec && !h_zero_r) : ((!u_active || bound_sess_closed) && !is_allowed_op_r)}};
 			else if (st_is_pay_r && bad_inv_op_comb && !nop_rep[6])
 				nop_rep <= {8{seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r)}};
 			if (st_exec_qca_b[4]) qc_k <= 7'd0;

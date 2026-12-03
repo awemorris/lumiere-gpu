@@ -54,14 +54,12 @@ fw_packet_run(
 	fw_reader_init(&packet, pkt_addr, hw_read(HW_PKT_DWORDS) * 4u);
 
 	if ((hdr & 0x0000FF00u) == 0u && (hdr & 0xFFu) != 0u) {
-		uint32_t fkind = 1u; /* GHCI_FAULT_KIND_INVALID_OP */
+		uint32_t fkind = 3u; /* GHCI_FAULT_KIND_BAD_REG */
 		uint64_t fva = pkt_addr - 4ull;
 		flags = 0;
-		if (tag != 0u) {
-			fw_ghci_mark_faulted();
-			ghci_fault_log_write(ghci_bound_session(), fva, fkind & 0xFu);
-		}
-		hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
+		hw_write(HW_FAULT_ADDR_OVR_LO, (uint32_t)fva);
+		hw_write(HW_FAULT_ADDR_OVR_HI, (uint32_t)(fva >> 32));
+		hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((fkind & 0xFu) << 8));
 	} else if ((hdr & 0x0000FF00u) != 0u && (hdr & 0xFFu) != 0u) {
 		/* Raw GHCI 1.0 ring packet routed to firmware. */
 		command.number = 0x100u | (hdr & 0xFFu);
@@ -98,13 +96,11 @@ fw_packet_run(
 				tag = 0u;
 			{
 				uint64_t fva = ghci_sec_fault_va();
-				if (fva != 0ull) {
-					hw_write(HW_FAULT_ADDR_OVR_LO, (uint32_t)fva);
-					hw_write(HW_FAULT_ADDR_OVR_HI, (uint32_t)(fva >> 32));
-				}
+				if (fva == 0ull)
+					fva = pkt_addr - 4ull;
+				hw_write(HW_FAULT_ADDR_OVR_LO, (uint32_t)fva);
+				hw_write(HW_FAULT_ADDR_OVR_HI, (uint32_t)(fva >> 32));
 				if (tag != 0u) {
-					if (fva == 0ull)
-						fva = pkt_addr - 4ull;
 					fw_ghci_mark_faulted();
 					ghci_fault_log_write(ghci_bound_session(), fva,
 						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20));

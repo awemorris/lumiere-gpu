@@ -388,7 +388,7 @@ module atg_su_cbank #(
 				if (rst_p)
 					valid_res_b <= 1'b0;
 				else
-					valid_res_b <= valid_next_g[gcl / 2];
+					valid_res_b <= valid_next_g[(gcl / 2) & 3];
 			end
 			always @(posedge clk) begin
 				if (res_clr_b)

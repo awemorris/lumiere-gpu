@@ -1607,7 +1607,7 @@ module atg_cp #(
 		.src_kind({s_disp_fault_kind, x_fault_kind[7:4], blt_error_kind, GHCI_FAULT_KIND_INVALID_OP,
 			su_fault_kind, s_fence_fault_kind, GHCI_FAULT_KIND_LOCKED_REG, s_seq_fault_kind,
 			s_ring_fault_kind}),
-		.src_addr({s_disp_fault_addr, x_fault_addr[63:32], 32'd0, cpu_fault_addr,
+		.src_addr({s_disp_fault_addr, 32'd0, 32'd0, cpu_fault_addr,
 			x_fault_addr[31:0], s_fence_fault_addr, 32'd0, s_seq_fault_addr, s_ring_fault_addr}),
 		.src_addr_hi({32'd0, 32'd0, 32'd0, 32'd0,
 			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, s_ring_fault_addr_hi}),

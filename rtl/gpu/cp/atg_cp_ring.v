@@ -3421,9 +3421,14 @@ module atg_cp_ring #(
 	reg [15:0] n_m1_r;
 	wire [15:0] n_m1_s = fn_dec16(n);
 	wire k_eq_n = k_eq_n_r;
+	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
+	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
+	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]) || base0_hi_bad);
+	wire cfg_fault_now = (wptr0_oob || run_cfg_bad) && (st != R_FAULT);
 
 `ifdef SYNTH_KINTEX7
-	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
+	wire pf_trigger = !cfg_fault_now && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	(* keep = "true", equivalent_register_removal = "no" *) reg pf_trigger_r0, pf_trigger_r1;
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -3439,7 +3444,7 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe0 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe1 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
+	wire pf_trigger = !cfg_fault_now && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	(* keep = "true", equivalent_register_removal = "no" *) reg pf_trigger_r0, pf_trigger_r1;
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -3455,7 +3460,7 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe0 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h1)) u_plwe1 (.I0(pf_st[0]), .I1(pf_st[1]), .O(pf_line_we_b[1]));
 `elsif SYNTH_ASIC
-	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
+	wire pf_trigger = !cfg_fault_now && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	reg pf_trigger_r0;
 	(* keep = "true" *) reg [9:0] pf_trigger_rep;
 	always @(posedge clk or negedge core_rst_n) begin
@@ -3507,7 +3512,7 @@ module atg_cp_ring #(
 			empty_r <= q_empty[0] && q_empty[1] && q_empty[2];
 	end
 `else
-	wire pf_trigger = (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
+	wire pf_trigger = !cfg_fault_now && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	reg pf_trigger_r0;
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n)
@@ -3606,7 +3611,7 @@ module atg_cp_ring #(
 	endgenerate
 
 	wire f_addr_we_bad;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0004)) u_fawbad (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(f_addr_we_bad));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h2000)) u_fawbad (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(f_addr_we_bad));
 	wire f_addr_we_rsp = (st == R_RSP) && rsp_err_tag0_r;
 	wire [1:0] fa_we_b;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_fawe0 (.I0(f_addr_we_bad), .I1(f_addr_we_rsp), .O(fa_we_b[0]));
@@ -3742,7 +3747,7 @@ module atg_cp_ring #(
 	endgenerate
 
 	wire f_addr_we_bad;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0004)) u_fawbad (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(f_addr_we_bad));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h2000)) u_fawbad (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(f_addr_we_bad));
 	wire f_addr_we_rsp = (st == R_RSP) && rsp_err_tag0_r;
 	wire [1:0] fa_we_b;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_fawe0 (.I0(f_addr_we_bad), .I1(f_addr_we_rsp), .O(fa_we_b[0]));
@@ -4047,7 +4052,7 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_strh2 (.I0(st_is_rhdr_raw), .O(st_rhdr_b[2]));
 
 	wire st_is_rdec_raw;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0004)) u_strdec (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_is_rdec_raw));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1000)) u_strdec (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_is_rdec_raw));
 	wire [1:0] st_rdec_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_strd0 (.I0(st_is_rdec_raw), .O(st_rdec_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_strd1 (.I0(st_is_rdec_raw), .O(st_rdec_b[1]));
@@ -4128,7 +4133,7 @@ module atg_cp_ring #(
 	assign st_rhdr_b[2] = st_is_rhdr_raw;
 
 	wire st_is_rdec_raw;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0004)) u_strdec (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_is_rdec_raw));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1000)) u_strdec (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_is_rdec_raw));
 	wire [1:0] st_rdec_b;
 	assign st_rdec_b[0] = st_is_rdec_raw;
 	assign st_rdec_b[1] = st_is_rdec_raw;
@@ -4580,7 +4585,7 @@ module atg_cp_ring #(
 	wire idle_rest_c  = !idle_save_c && preempt_act_b[0] && q0_empty_b[1] && !ctx_base_zero;
 	wire idle_inst_sw = (preempt_pending && aqid_nz_b[0] && ctx_base_zero) ||
 		(preempt_act_b[0] && q0_empty_b[1] && ctx_base_zero);
-	wire idle_hdr_c   = go_sel && !idle_save_c && !idle_rest_c && !idle_inst_sw && hw_sel[active_qid] && (pa_hdr_age == 2'd3);
+	wire idle_hdr_c   = go_sel && !cfg_fault_now && !idle_save_c && !idle_rest_c && !idle_inst_sw && hw_sel[active_qid] && (pa_hdr_age == 2'd3);
 	wire [3:0] st_d_idle = idle_save_c ? R_CTX_SAVE_REQ :
 		(idle_rest_c ? R_CTX_REST_REQ : (idle_hdr_c ? R_HDR : R_IDLE));
 	wire [3:0] st_d_hdr  = (hdr_wait == 2'b00) ? ((!hit_n_r || stale) ? R_REQ : R_DEC) : R_HDR;
@@ -4637,17 +4642,13 @@ module atg_cp_ring #(
 		default:        st_fin_b_c = st_b;
 		endcase
 	end
-	wire [3:0] st_next_b     = (st_b == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_b_c;
+	wire [3:0] st_next_b     = cfg_fault_now ? R_FAULT : ((st_b == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_b_c);
 `ifndef SYNTH_ASIC
 	wire       nx_is_idle_b  = (st_next_b == R_IDLE);
 	wire       nx_is_adv_b   = (st_next_b == R_ADV);
 `endif
-	wire [3:0] st_next_final = (st == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_c;
+	wire [3:0] st_next_final = cfg_fault_now ? R_FAULT : ((st == R_CTX_SAVE_REQ) ? (ring_req_ready ? R_CTX_SAVE_RSP : R_CTX_SAVE_REQ) : st_fin_c);
 `endif
-	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
-	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]) || base0_hi_bad);
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -4655,16 +4656,16 @@ module atg_cp_ring #(
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
 `elsif SYNTH_ASIC
-	wire nx_is_idle_w =
+	wire nx_is_idle_w = !cfg_fault_now && (
 		(st == R_IDLE && !idle_save_c && !idle_rest_c && !idle_hdr_c) ||
 		(st == R_ADV && !(preempt_pending && aqid_nz_b[1] && !ctx_base_zero)) ||
 		(st == R_CTX_SAVE_RSP && rsp_is_tag2_r) ||
-		(st == R_CTX_REST_RSP && rsp_is_tag3_r);
-	wire nx_is_idle_b =
+		(st == R_CTX_REST_RSP && rsp_is_tag3_r));
+	wire nx_is_idle_b = !cfg_fault_now && (
 		(st_b == R_IDLE && !idle_save_c && !idle_rest_c && !idle_hdr_c) ||
 		(st_b == R_ADV && !(preempt_pending && aqid_nz_b[1] && !ctx_base_zero)) ||
 		(st_b == R_CTX_SAVE_RSP && rsp_is_tag2_r) ||
-		(st_b == R_CTX_REST_RSP && rsp_is_tag3_r);
+		(st_b == R_CTX_REST_RSP && rsp_is_tag3_r));
 	wire nx_is_n_w =
 		(st == R_N && hit_n && !(n_ready && k_eq_n)) ||
 		(st == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r != 2'd2) && (h_class_r != 2'd3)) ||
@@ -5532,9 +5533,9 @@ module atg_cp_ring #(
 			// Main Command Execution FSM
 			// ---------------------------------------------------------
 `ifdef SYNTH_KINTEX7
-			st <= st_fin_c;
+			st <= cfg_fault_now ? R_FAULT : st_fin_c;
 `elsif SYNTH_KINTEX_ULTRASCALE
-			st <= st_fin_c;
+			st <= cfg_fault_now ? R_FAULT : st_fin_c;
 `elsif SYNTH_ASIC
 			st   <= st_next_final;
 			st_b <= st_next_final;

@@ -768,8 +768,8 @@ module atg_su_lsu #(
 				assign prep_adr_s  = prep_adr_h;
 `else
 				(* shreg_extract = "no", keep = "true" *) reg dc_err_lh_r;
-				wire dc_err_ce_lh = dc_err_ce_g[la / 2] && en_post_lsu5[8 + (la % 4)*2 + (gh / 2)];
-				wire dc_err_in_lh = dc_err_in_g[la / 2] && en_post_lsu5[la & 15];
+				wire dc_err_ce_lh = dc_err_ce_g[(la / 2) & 3] && en_post_lsu5[8 + (la % 4)*2 + (gh / 2)];
+				wire dc_err_in_lh = dc_err_in_g[(la / 2) & 3] && en_post_lsu5[la & 15];
 				always @(posedge clk or posedge rst_p) begin
 					if (rst_p)
 						dc_err_lh_r <= 1'b0;
@@ -1849,18 +1849,18 @@ module atg_su_lsu #(
 				assign pb_2[gpb] = pend_at_b[B + gpb];
 				assign pb_3[gpb] = pend_at_b[B + gpb];
 `else
-				assign pad_0[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[gat * 4 + 0];
-				assign pad_1[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[gat * 4 + 1];
-				assign pad_2[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[gat * 4 + 2];
-				assign pad_3[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[gat * 4 + 3];
-				assign pa_0[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[8 + gat * 4 + 0];
-				assign pa_1[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[8 + gat * 4 + 1];
-				assign pa_2[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[8 + gat * 4 + 2];
-				assign pa_3[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[8 + gat * 4 + 3];
-				assign pb_0[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[gat * 4 + 0];
-				assign pb_1[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[gat * 4 + 1];
-				assign pb_2[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[gat * 4 + 2];
-				assign pb_3[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[gat * 4 + 3];
+				assign pad_0[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[(gat * 4 + 0) & 15];
+				assign pad_1[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[(gat * 4 + 1) & 15];
+				assign pad_2[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[(gat * 4 + 2) & 15];
+				assign pad_3[gpb] = pend_at_ad[B + gpb] && en_post_lsu30[(gat * 4 + 3) & 15];
+				assign pa_0[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[(8 + gat * 4 + 0) & 15];
+				assign pa_1[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[(8 + gat * 4 + 1) & 15];
+				assign pa_2[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[(8 + gat * 4 + 2) & 15];
+				assign pa_3[gpb]  = pend_at_a[B + gpb]  && en_post_lsu30[(8 + gat * 4 + 3) & 15];
+				assign pb_0[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[(gat * 4 + 0) & 15];
+				assign pb_1[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[(gat * 4 + 1) & 15];
+				assign pb_2[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[(gat * 4 + 2) & 15];
+				assign pb_3[gpb]  = pend_at_b[B + gpb]  && en_post_lsu31[(gat * 4 + 3) & 15];
 `endif
 			end
 `ifdef SYNTH_KINTEX7
@@ -1872,9 +1872,9 @@ module atg_su_lsu #(
 			assign at_any_a[gat]  = |pa_0;
 			assign at_any_b[gat]  = |pb_0;
 `else
-			assign at_any_ad[gat] = |(pend_at_ad[B +: 4] & {4{en_post_lsu31[8 + gat]}});
-			assign at_any_a[gat]  = |(pend_at_a[B +: 4]  & {4{en_post_lsu31[10 + gat]}});
-			assign at_any_b[gat]  = |(pend_at_b[B +: 4]  & {4{en_post_lsu31[12 + gat]}});
+			assign at_any_ad[gat] = |(pend_at_ad[B +: 4] & {4{en_post_lsu31[(8 + gat) & 15]}});
+			assign at_any_a[gat]  = |(pend_at_a[B +: 4]  & {4{en_post_lsu31[(10 + gat) & 15]}});
+			assign at_any_b[gat]  = |(pend_at_b[B +: 4]  & {4{en_post_lsu31[(12 + gat) & 15]}});
 `endif
 			assign at_gdat_ad[gat*ATOM_AW +: 8] =
 				pad_0[0] ? radr[(B+0)*32 + 2 +: 8] : pad_0[1] ? radr[(B+1)*32 + 2 +: 8] :

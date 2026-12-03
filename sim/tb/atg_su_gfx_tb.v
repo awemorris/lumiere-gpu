@@ -112,7 +112,7 @@ module atg_su_gfx_chk #(
 	wire [255:0] i_req_wdata, i_rsp_rdata;
 	wire [7:0] i_req_tag, i_rsp_tag;
 	wire busy, fault;
-	wire [31:0] fault_addr;
+	wire [63:0] fault_addr;
 	wire d_req_valid, d_req_ready, d_req_write, d_rsp_valid, d_rsp_write, d_rsp_error;
 	wire [26:0] d_req_line;
 	wire [31:0] d_req_be;
