@@ -262,24 +262,27 @@ module atg_cp_fence #(
 `ifdef SYNTH_KINTEX7
 	assign f_busy = st != F_IDLE && st != F_DEAD;
 	reg req_valid_r;
+	wire f_req_ready = !req_valid_r || req_ready;
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high)
 			req_valid_r <= 1'b0;
-		else
+		else if (f_req_ready)
 			req_valid_r <= (st == F_REQ);
 	end
 	assign req_valid = req_valid_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign f_busy = st != F_IDLE && st != F_DEAD;
 	reg req_valid_r;
+	wire f_req_ready = !req_valid_r || req_ready;
 	always @(posedge clk or posedge fence_rst_high) begin
 		if (fence_rst_high)
 			req_valid_r <= 1'b0;
-		else
+		else if (f_req_ready)
 			req_valid_r <= (st == F_REQ);
 	end
 	assign req_valid = req_valid_r;
 `else
+	wire f_req_ready = req_ready;
 	reg f_busy_r;
 	reg req_valid_r;
 	reg st_is_rsp_r;
@@ -1103,7 +1106,7 @@ module atg_cp_fence #(
 				f_ready_r <= 1'b1;
 			end
 			F_REQ:
-				if (req_ready)
+				if (f_req_ready)
 					st <= F_RSP;
 			F_RSP:
 				if (rsp_valid) begin

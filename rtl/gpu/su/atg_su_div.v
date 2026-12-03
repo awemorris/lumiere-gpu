@@ -542,14 +542,14 @@ module atg_su_div #(
 	genvar gfb;
 	generate
 		for (gfb = 0; gfb < NPHYS; gfb = gfb + 1) begin : g_f1h_b
-			assign f1h_a_b0[gfb] = first_1h_a[gfb] && en_post_div10[gfb];
-			assign f1h_a_b1[gfb] = first_1h_a[gfb] && en_post_div11[gfb];
-			assign f1h_a_b2[gfb] = first_1h_a[gfb] && en_post_div12[gfb];
-			assign f1h_a_b3[gfb] = first_1h_a[gfb] && en_post_div13[gfb];
-			assign f1h_b_b0[gfb] = first_1h_b[gfb] && en_post_div16[gfb];
-			assign f1h_b_b1[gfb] = first_1h_b[gfb] && en_post_div16[8 + gfb];
-			assign f1h_b_b2[gfb] = first_1h_b[gfb] && en_post_div14[3 + gfb];
-			assign f1h_b_b3[gfb] = first_1h_b[gfb] && en_post_div4[gfb];
+			assign f1h_a_b0[gfb] = first_1h_a[gfb] && en_post_div10[gfb & 15];
+			assign f1h_a_b1[gfb] = first_1h_a[gfb] && en_post_div11[gfb & 15];
+			assign f1h_a_b2[gfb] = first_1h_a[gfb] && en_post_div12[gfb & 15];
+			assign f1h_a_b3[gfb] = first_1h_a[gfb] && en_post_div13[gfb & 15];
+			assign f1h_b_b0[gfb] = first_1h_b[gfb] && en_post_div16[gfb & 15];
+			assign f1h_b_b1[gfb] = first_1h_b[gfb] && en_post_div16[(8 + gfb) & 15];
+			assign f1h_b_b2[gfb] = first_1h_b[gfb] && en_post_div14[(3 + gfb) & 15];
+			assign f1h_b_b3[gfb] = first_1h_b[gfb] && en_post_div4[gfb & 15];
 		end
 	endgenerate
 	genvar glc;
@@ -621,7 +621,7 @@ module atg_su_div #(
 		assign rq_we_lane = (st == DIV) && step_ph_lane && s_end && (li == gdl[LW-1:0]);
 `else
 		wire [LW-1:0] li_lane_sel = (gdl < 2) ? li_a0 : (gdl < 4) ? li_a1 : (gdl < 6) ? li_b0 : li_b1;
-		wire st_div_l = st_div_rep[8 + (gdl / 2)] && en_post_div4[8 + gdl];
+		wire st_div_l = st_div_rep[8 + ((gdl / 2) & 3)] && en_post_div4[(8 + gdl) & 15];
 		assign rq_we_lane = st_div_l && step_ph_lane && ((gdl < 4) ? s_end_ctl0 : s_end_ctl1) && (li_lane_sel == gdl[LW-1:0]);
 `endif
 		for (gdh = 0; gdh < 2; gdh = gdh + 1) begin : g_div_half

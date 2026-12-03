@@ -839,7 +839,7 @@ module atg_top #(
 	wire [MC_ADDR_W-13:0] prot_inv_g;
 	wire prot_inv_valid, prot_gw_valid;
 	wire [PROT_GIDX_W-1:0] prot_gw_idx;
-	wire [49:0] prot_gw_data;
+	wire [73:0] prot_gw_data;
 	wire [5:0] prot_unit;
 	wire prot_sw_inv;
 	wire cp_req_chk, cpu_req_chk, cpu_req_tbl;
@@ -1118,7 +1118,7 @@ module atg_top #(
 		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
-		.x_fault_addr({32'd0, su_fault_addr}),
+		.x_fault_addr(su_fault_addr),
 		.x_fault_tag({((HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0)), ((HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0))}),
 		.su_fault_stage(su_fault_stage),
 		.x_fault_wr({1'b0, su_fault_wr}),
@@ -1560,7 +1560,7 @@ module atg_top #(
 		assign prot_inv_n = 32'd0;
 		assign prot_gw_valid = 1'b0;
 		assign prot_gw_idx = {PROT_GIDX_W{1'b0}};
-		assign prot_gw_data = 50'd0;
+		assign prot_gw_data = 74'd0;
 		assign prot_fault_tag = 8'd0;
 		assign prot_fault_session_id = 16'd0;
 		assign prot_unit_tag = 8'd0;
@@ -1626,7 +1626,7 @@ module atg_top #(
 	assign su_busy_cp  = su_busy_r  || (|su_kick_hold);
 	wire su_fault;
 	wire [7:0] su_fault_kind;
-	wire [31:0] su_fault_addr;
+	wire [63:0] su_fault_addr;
 	wire [3:0] su_fault_stage;
 	wire su_fault_wr;
 	wire [31:0] sa_hcr_rdata;
@@ -1731,7 +1731,7 @@ module atg_top #(
 	wire spine_pt_scrub_busy;
 	assign su_scrub_any = (NSU > 0 && |su_scrub_v) || spine_pt_scrub_busy;
 	wire [SU_STAT_PORTS*8-1:0] su_fault_kind_v;
-	wire [SU_STAT_PORTS*32-1:0] su_fault_addr_v;	/* each SU's fault PC */
+	wire [SU_STAT_PORTS*64-1:0] su_fault_addr_v;	/* each SU's fault PC */
 	wire [SU_STAT_PORTS*4-1:0] su_fault_stage_v;	/* each SU's fault stage */
 	wire [SU_STAT_PORTS-1:0] su_fault_wr_v;
 	wire [ATOM_PORTS*2-1:0] su_at_stage;
@@ -2404,7 +2404,7 @@ module atg_top #(
 			.busy(su_busy_v[k]), .fault(su_fault_v[k]),
 			.scrub(su_scrub_u), .scrub_busy(su_scrub_v[k]),
 			.fault_kind(su_fault_kind_v[k*8 +: 8]),
-			.fault_addr(su_fault_addr_v[k*32 +: 32]),
+			.fault_addr(su_fault_addr_v[k*64 +: 64]),
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
 			.fault_wr(su_fault_wr_v[k]),
 			.fsm(su_fsm_v[k*4 +: 4])
@@ -3153,7 +3153,7 @@ module atg_top #(
 			.su0_sa_ctl_valid(sa_ctl_valid), .su0_sa_ctl_data(sa_ctl_data), \
 			.su0_sa_qstat(sa_qstat), .su0_sa_stat(sa_stat), .su0_sa_qtag(sa_qtag), \
 			.busy(su_busy_v[0]), .scrub_busy(su_scrub_v[0]), .fault(su_fault_v[0]), \
-			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[31:0]), .fault_stage(su_fault_stage_v[3:0]), .fault_wr(su_fault_wr_v[0]), .fsm0(su_fsm_v[3:0])
+			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[63:0]), .fault_stage(su_fault_stage_v[3:0]), .fault_wr(su_fault_wr_v[0]), .fsm0(su_fsm_v[3:0])
 
 		`define ATG_FAB_PARAMS \
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W), \
@@ -3218,20 +3218,20 @@ module atg_top #(
 		 */
 		wire atom_busy;
 		reg [7:0] fkind;
-		reg [31:0] fault_pc;
+		reg [63:0] fault_pc;
 		reg [3:0] fault_stg;
 		reg fault_w;
 		integer j;
 
 		always @(*) begin
 			fkind = 8'h01;
-			fault_pc = 32'd0;
+			fault_pc = 64'd0;
 			fault_stg = 4'd0;
 			fault_w = 1'b0;
 			for (j = SU_STAT_PORTS - 1; j >= 0; j = j - 1)
 				if (su_fault_v[j]) begin
 					fkind = su_fault_kind_v[j*8 +: 8];
-					fault_pc = su_fault_addr_v[j*32 +: 32];
+					fault_pc = su_fault_addr_v[j*64 +: 64];
 					fault_stg = su_fault_stage_v[j*4 +: 4];
 					fault_w = su_fault_wr_v[j];
 				end
@@ -3265,7 +3265,7 @@ module atg_top #(
 		assign su_busy = 1'b0;
 		assign su_fault = 1'b0;
 		assign su_fault_kind = 8'h01;
-		assign su_fault_addr = 32'd0;
+		assign su_fault_addr = 64'd0;
 		assign su_fault_stage = 4'd0;
 		assign su_fault_wr = 1'b0;
 		assign vl_gnt = 1'b0;
@@ -3313,7 +3313,7 @@ module atg_top #(
 		assign su_fault_v = 1'b0;
 		assign su_scrub_v = 1'b0;
 		assign su_fault_kind_v = 8'd0;
-		assign su_fault_addr_v = 32'd0;
+		assign su_fault_addr_v = 64'd0;
 		assign su_fsm_v = 4'd0;
 		assign su_mesh_valid = 1'b0;
 		assign su_mesh_tri = 702'd0;

@@ -190,7 +190,7 @@ module atg_su_fabric_n4 #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [3:0] fsm0
@@ -218,7 +218,7 @@ module atg_su_fabric_n4 #(
 	wire [RFW-1:0] q_rsp_d;
 	wire q_busy, q_scrub_busy, q_fault;
 	wire [7:0] q_fkind;
-	wire [31:0] q_faddr;
+	wire [63:0] q_faddr;
 	wire [3:0] q_fstage;
 	wire q_fwr;
 
@@ -229,7 +229,7 @@ module atg_su_fabric_n4 #(
 	wire [3:0] n_inv0, n_inv1, n_sess0, n_sess1;
 	wire [1:0] n_busy, n_scrub_busy, n_fault;
 	wire [7:0] n_fkind0, n_fkind1;
-	wire [31:0] n_faddr0, n_faddr1;
+	wire [63:0] n_faddr0, n_faddr1;
 	wire [3:0] n_fstage0, n_fstage1;
 	wire [1:0] n_fwr;
 
@@ -284,7 +284,7 @@ module atg_su_fabric_n4 #(
 
 	wire [3:0] su_busy_v, su_scrub_v, su_fault_v;
 	wire [7:0] su_fkind0, su_fkind1, su_fkind2, su_fkind3;
-	wire [31:0] su_faddr0, su_faddr1, su_faddr2, su_faddr3;
+	wire [63:0] su_faddr0, su_faddr1, su_faddr2, su_faddr3;
 	wire [3:0] su_fstage0, su_fstage1, su_fstage2, su_fstage3;
 	wire [3:0] su_fwr;
 	wire [3:0] fsm1_u, fsm2_u, fsm3_u;
@@ -566,10 +566,10 @@ module atg_su_fabric_n4 #(
 	                          n_fault[1] ? n_fkind1 :
 	                          su_fault_v[2] ? su_fkind2 :
 	                          su_fault_v[3] ? su_fkind3 : 8'd0;
-	wire [31:0] q_comb_faddr = n_fault[0] ? n_faddr0 :
+	wire [63:0] q_comb_faddr = n_fault[0] ? n_faddr0 :
 	                           n_fault[1] ? n_faddr1 :
 	                           su_fault_v[2] ? su_faddr2 :
-	                           su_fault_v[3] ? su_faddr3 : 32'd0;
+	                           su_fault_v[3] ? su_faddr3 : 64'd0;
 	wire [3:0] q_comb_fstage = n_fault[0] ? n_fstage0 :
 	                           n_fault[1] ? n_fstage1 :
 	                           su_fault_v[2] ? su_fstage2 :

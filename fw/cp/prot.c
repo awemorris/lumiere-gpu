@@ -436,8 +436,8 @@ int
 fw_prot_grant(
 	uint32_t tag,
 	uint32_t access,
-	uint32_t address,
-	uint32_t bytes)
+	uint64_t address,
+	uint64_t bytes)
 {
 	struct prot_session *session;
 	uint32_t first;
@@ -482,8 +482,8 @@ fw_prot_grant(
 int
 fw_prot_revoke(
 	uint32_t tag,
-	uint32_t address,
-	uint32_t bytes)
+	uint64_t address,
+	uint64_t bytes)
 {
 	struct prot_session *session;
 	uint32_t first;
@@ -953,7 +953,7 @@ fw_prot_vm_map(
 	/* Allocate READ-only grant in CAM before mutating any table byte. */
 	if (need_grant) {
 		error = fw_prot_grant(session_id, GHCI_GRANT_READ,
-				      (uint32_t)gpu_va, (uint32_t)size_bytes);
+				      gpu_va, size_bytes);
 		if (error == -2)
 			return GHCI_VM_MAP_NO_GRANT;
 		if (error != 0)

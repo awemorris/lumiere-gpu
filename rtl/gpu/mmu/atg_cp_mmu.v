@@ -440,7 +440,7 @@ module atg_cp_mmu #(
 					r_fault_addr[VB +: VW]   <= {VW{1'b0}};
 				end else begin
 					if (r_s1_any_ctl_va[gva]) ctl_fault_addr[VB +: VW] <= r_s1_f_va[VB +: VW];
-					if (r_s1_any_r_va[gva])   r_fault_addr[VB +: VW]   <= r_s1_f_va[VB +: VW];
+					if (r_s1_any_r_va[gva] && (!r_fault_valid || (we_status && sb_wdata[0]))) r_fault_addr[VB +: VW] <= r_s1_f_va[VB +: VW];
 				end
 			end
 		end

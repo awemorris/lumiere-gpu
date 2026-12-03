@@ -185,7 +185,7 @@ module atg_su_fabric_n1 #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [3:0] fsm0
@@ -205,7 +205,7 @@ module atg_su_fabric_n1 #(
 	wire [RFW-1:0] t_rsp_data;
 	wire t_busy, t_scrub_busy, t_fault;
 	wire [7:0] t_fault_kind;
-	wire [31:0] t_fault_addr;
+	wire [63:0] t_fault_addr;
 	wire [3:0] t_fault_stage;
 	wire t_fault_wr;
 	wire r_rsp_idle_unused;

@@ -196,7 +196,7 @@ module atg_cp_seq_dec #(
 		((glo == 4'h0) && !UNITS[6]) ||
 		((glo == 4'h2) && !HAS_SECONDARY_RING) ||
 		((glo == 4'h5) && (HAS_CPU == 0)) ||
-		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[6] || (HAS_CPU == 0)))
+		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[4] || (HAS_CPU == 0)))
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
 	wire g_abs_h5 = g_hi5 && g_lo_0_7 && (HAS_DISP == 0);

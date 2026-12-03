@@ -184,7 +184,7 @@ module atg_su_fabric_n32 #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [3:0] fsm0
@@ -219,19 +219,19 @@ module atg_su_fabric_n32 #(
 
 	wire [7:0] q_busy_in, q_scrub_in, q_fault_in;
 	wire [7:0] q_fkind_in0, q_fkind_in1, q_fkind_in2, q_fkind_in3, q_fkind_in4, q_fkind_in5, q_fkind_in6, q_fkind_in7;
-	wire [31:0] q_faddr_in0, q_faddr_in1, q_faddr_in2, q_faddr_in3, q_faddr_in4, q_faddr_in5, q_faddr_in6, q_faddr_in7;
+	wire [63:0] q_faddr_in0, q_faddr_in1, q_faddr_in2, q_faddr_in3, q_faddr_in4, q_faddr_in5, q_faddr_in6, q_faddr_in7;
 	wire [3:0] q_fstage_in0, q_fstage_in1, q_fstage_in2, q_fstage_in3, q_fstage_in4, q_fstage_in5, q_fstage_in6, q_fstage_in7;
 	wire [7:0] q_fwr_in;
 
 	wire [7:0] rh_busy_out, rh_scrub_out, rh_fault_out;
 	wire [7:0] rh_fkind_out0, rh_fkind_out1, rh_fkind_out2, rh_fkind_out3, rh_fkind_out4, rh_fkind_out5, rh_fkind_out6, rh_fkind_out7;
-	wire [31:0] rh_faddr_out0, rh_faddr_out1, rh_faddr_out2, rh_faddr_out3, rh_faddr_out4, rh_faddr_out5, rh_faddr_out6, rh_faddr_out7;
+	wire [63:0] rh_faddr_out0, rh_faddr_out1, rh_faddr_out2, rh_faddr_out3, rh_faddr_out4, rh_faddr_out5, rh_faddr_out6, rh_faddr_out7;
 	wire [3:0] rh_fstage_out0, rh_fstage_out1, rh_fstage_out2, rh_fstage_out3, rh_fstage_out4, rh_fstage_out5, rh_fstage_out6, rh_fstage_out7;
 	wire [7:0] rh_fwr_out;
 
 	wire [3:0] b_busy, b_scrub_busy, b_fault;
 	wire [7:0] b_fkind0, b_fkind1, b_fkind2, b_fkind3;
-	wire [31:0] b_faddr0, b_faddr1, b_faddr2, b_faddr3;
+	wire [63:0] b_faddr0, b_faddr1, b_faddr2, b_faddr3;
 	wire [3:0] b_fstage0, b_fstage1, b_fstage2, b_fstage3;
 	wire [3:0] b_fwr;
 	wire [3:0] rv_rsp_idle;
@@ -1366,7 +1366,7 @@ module atg_su_fabric_n32 #(
 	assign fault_addr = b_fault[0] ? b_faddr0 :
 	                    b_fault[1] ? b_faddr1 :
 	                    b_fault[2] ? b_faddr2 :
-	                    b_fault[3] ? b_faddr3 : 32'd0;
+	                    b_fault[3] ? b_faddr3 : 64'd0;
 	assign fault_stage = b_fault[0] ? b_fstage0 :
 	                     b_fault[1] ? b_fstage1 :
 	                     b_fault[2] ? b_fstage2 :

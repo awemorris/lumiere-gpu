@@ -186,7 +186,7 @@ module atg_su_tile #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [3:0] fsm

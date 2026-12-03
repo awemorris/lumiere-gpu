@@ -123,7 +123,7 @@ module atg_mc_prot #(
 	output wire inv_pending,
 	input wire gw_valid,
 	input wire [GIDX_W-1:0] gw_idx,
-	input wire [49:0] gw_data
+	input wire [73:0] gw_data
 );
 	localparam P = HAS_PROT != 0;
 	localparam LA_W = ADDR_W - LINE_SHIFT;
@@ -594,10 +594,10 @@ module atg_mc_prot #(
 		atg_mc_grant #(.NGRANT(NGRANT), .IDX_W(GIDX_W)) cam (
 			.clk(clk), .rst_n(rst_n), .flush(flush_r[29]),
 			.w_valid(P && gw_valid), .w_idx(gw_idx), .w_data(gw_data),
-			.slot(s_slot), .g(sg_ext[19:0]), .write(s_write), .hit(s_cam_lo)
+			.slot(s_slot), .g(sg_ext[31:0]), .write(s_write), .hit(s_cam_lo)
 		);
-		if (GW > 20) begin : g_cam_hi
-			assign s_cam = (s_g[GW-1:20] == {(GW-20){1'b0}}) && s_cam_lo;
+		if (GW > 32) begin : g_cam_hi
+			assign s_cam = (s_g[GW-1:32] == {(GW-32){1'b0}}) && s_cam_lo;
 		end else begin : g_cam_eq
 			assign s_cam = s_cam_lo;
 		end

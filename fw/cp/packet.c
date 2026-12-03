@@ -53,10 +53,16 @@ fw_packet_run(
 	pkt_addr = ((uint64_t)hw_read(HW_PKT_ADDR_HI) << 32) | hw_read(HW_PKT_ADDR);
 	fw_reader_init(&packet, pkt_addr, hw_read(HW_PKT_DWORDS) * 4u);
 
-	if ((hdr & 0x00FFFF00u) == 0u && (hdr & 0xFFu) != 0u) {
+	if ((hdr & 0x0000FF00u) == 0u && (hdr & 0xFFu) != 0u) {
+		uint32_t fkind = 1u; /* GHCI_FAULT_KIND_INVALID_OP */
+		uint64_t fva = pkt_addr - 4ull;
 		flags = 0;
-		hw_write(HW_UOP_LAST, (0x3Fu << 24) | (3u << 8));
-	} else if ((hdr & 0x00FFFF00u) != 0u && (hdr & 0xFFu) != 0u) {
+		if (tag != 0u) {
+			fw_ghci_mark_faulted();
+			ghci_fault_log_write(ghci_bound_session(), fva, fkind & 0xFu);
+		}
+		hw_write(HW_UOP_LAST, (0x3Fu << 24) | ((tag & 0xFFu) << 16) | ((fkind & 0xFu) << 8));
+	} else if ((hdr & 0x0000FF00u) != 0u && (hdr & 0xFFu) != 0u) {
 		/* Raw GHCI 1.0 ring packet routed to firmware. */
 		command.number = 0x100u | (hdr & 0xFFu);
 		command.tag = tag;

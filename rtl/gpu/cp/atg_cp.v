@@ -1378,7 +1378,7 @@ module atg_cp #(
 	assign fence_fault_b = {2{s_fence_fault}};
 	wire [3:0] s_ring_fault_kind, s_seq_fault_kind, s_fence_fault_kind, s_disp_fault_kind;
 	wire [31:0] s_ring_fault_addr, s_seq_fault_addr, s_fence_fault_addr, s_disp_fault_addr;
-	wire [31:0] s_fence_fault_addr_hi;
+	wire [31:0] s_fence_fault_addr_hi, s_ring_fault_addr_hi;
 	wire [7:0] s_ring_fault_tag, s_seq_fault_tag, s_fence_fault_tag, s_disp_fault_tag;
 
 `ifdef SYNTH_KINTEX7
@@ -1610,7 +1610,7 @@ module atg_cp #(
 		.src_addr({s_disp_fault_addr, x_fault_addr[63:32], 32'd0, cpu_fault_addr,
 			x_fault_addr[31:0], s_fence_fault_addr, 32'd0, s_seq_fault_addr, s_ring_fault_addr}),
 		.src_addr_hi({32'd0, 32'd0, 32'd0, 32'd0,
-			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, 32'd0}),
+			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, s_ring_fault_addr_hi}),
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], seq_fault_slot_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
@@ -1796,9 +1796,11 @@ module atg_cp #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(amb_can), .O(s_i_req_ready[0])
 	);
+	wire rdy1_lut;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(s_i_req_ready[1])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(rdy1_lut)
 	);
+	assign s_i_req_ready[1] = rdy1_lut && s_i_req_valid[1];
 	assign s_i_req_ready[2] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
 	assign s_i_req_ready[3] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
 	wire rsp_tag_hi_z;
@@ -1920,9 +1922,11 @@ module atg_cp #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h1F00)) u_rdy0 (
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(amb_can), .O(s_i_req_ready[0])
 	);
+	wire rdy1_lut;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h202F_0000)) u_rdy1 (
-		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(s_i_req_ready[1])
+		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(rdy1_lut)
 	);
+	assign s_i_req_ready[1] = rdy1_lut && s_i_req_valid[1];
 	assign s_i_req_ready[2] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
 	assign s_i_req_ready[3] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
 	wire rsp_tag_hi_z;
@@ -2236,7 +2240,7 @@ module atg_cp #(
 		.dma_done(1'b0), .dma_empty(s_dma_empty), .dma_busy(s_dma_busy),
 		.empty(s_ring_empty), .retire(s_retire), .busy(s_ring_busy),
 		.queue_id(s_queue_id), .preempt_ev(s_preempt_ev),
-		.fault(s_ring_fault), .fault_rep(s_ring_fault_rep), .fault_kind(s_ring_fault_kind), .fault_addr(s_ring_fault_addr),
+		.fault(s_ring_fault), .fault_rep(s_ring_fault_rep), .fault_kind(s_ring_fault_kind), .fault_addr(s_ring_fault_addr), .fault_addr_hi(s_ring_fault_addr_hi),
 		.fault_tag(s_ring_fault_tag),
 		.req_valid(s_i_req_valid[0]), .req_ready(s_i_req_ready[0]),
 		.req_write(s_i_req_write[0]), .req_line(s_i_req_line[0*SLA_W +: SLA_W]),

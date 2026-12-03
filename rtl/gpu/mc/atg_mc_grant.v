@@ -35,10 +35,10 @@ module atg_mc_grant #(
 
 	input wire w_valid,
 	input wire [IDX_W-1:0] w_idx,
-	input wire [49:0] w_data,
+	input wire [73:0] w_data,
 
 	input wire [5:0] slot,
-	input wire [19:0] g,
+	input wire [31:0] g,
 	input wire write,
 	output wire hit
 );
@@ -49,14 +49,14 @@ module atg_mc_grant #(
 	reg [NGRANT*6-1:0] e_slot;
 	reg [NGRANT-1:0] e_read;
 	reg [NGRANT-1:0] e_write;
-	reg [NGRANT*20-1:0] e_base;
-	reg [NGRANT*21-1:0] e_limit;
+	reg [NGRANT*32-1:0] e_base;
+	reg [NGRANT*33-1:0] e_limit;
 
 	/* 2-stage registered write port: s0 decodes entry (8 FFs), s1 replicates enables, s2 writes CAM */
 	(* keep = "true", dont_touch = "true" *) reg [NGRANT-1:0]   we_ent_r;
 	(* keep = "true", dont_touch = "true" *) reg [NGRANT-1:0]   we_ctl_r, we_b0_r, we_b1_r, we_l0_r, we_l1_r;
-	reg [49:0] w_data_s0;
-	(* keep = "true", dont_touch = "true" *) reg [N_WGRP*50-1:0] w_data_r;
+	reg [73:0] w_data_s0;
+	(* keep = "true", dont_touch = "true" *) reg [N_WGRP*74-1:0] w_data_r;
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP-1:0]  flush_r;
 
 	integer gi;
@@ -68,8 +68,8 @@ module atg_mc_grant #(
 			we_b1_r  <= {NGRANT{1'b0}};
 			we_l0_r  <= {NGRANT{1'b0}};
 			we_l1_r  <= {NGRANT{1'b0}};
-			w_data_s0 <= 50'd0;
-			w_data_r <= {(N_WGRP*50){1'b0}};
+			w_data_s0 <= 74'd0;
+			w_data_r <= {(N_WGRP*74){1'b0}};
 			flush_r  <= {N_LGRP{1'b0}};
 		end else begin
 			flush_r   <= {N_LGRP{flush}};
@@ -89,7 +89,7 @@ module atg_mc_grant #(
 	genvar ge;
 	generate
 		for (ge = 0; ge < NGRANT; ge = ge + 1) begin : g_wr_ent
-			wire [49:0] wd_w = w_data_r[ge*50 +: 50];
+			wire [73:0] wd_w = w_data_r[ge*74 +: 74];
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
@@ -108,26 +108,26 @@ module atg_mc_grant #(
 					e_slot[ge*6 +: 6] <= wd_w[6:1];
 				end
 				if (we_b0_r[ge])
-					e_base[ge*20 +: 10] <= wd_w[18:9];
+					e_base[ge*32 +: 16] <= wd_w[24:9];
 				if (we_b1_r[ge])
-					e_base[ge*20+10 +: 10] <= wd_w[28:19];
+					e_base[ge*32+16 +: 16] <= wd_w[40:25];
 				if (we_l0_r[ge])
-					e_limit[ge*21 +: 10] <= wd_w[38:29];
+					e_limit[ge*33 +: 16] <= wd_w[56:41];
 				if (we_l1_r[ge])
-					e_limit[ge*21+10 +: 11] <= wd_w[49:39];
+					e_limit[ge*33+16 +: 17] <= wd_w[73:57];
 			end
 		end
 	endgenerate
 
 	/* Registered lookup inputs (s0 -> s1) */
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP*6-1:0]  lk_slot_r;
-	(* keep = "true", dont_touch = "true" *) reg [N_LGRP*20-1:0] lk_g_r;
+	(* keep = "true", dont_touch = "true" *) reg [N_LGRP*32-1:0] lk_g_r;
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP-1:0]    lk_write_r;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			lk_slot_r  <= {(N_LGRP*6){1'b0}};
-			lk_g_r     <= {(N_LGRP*20){1'b0}};
+			lk_g_r     <= {(N_LGRP*32){1'b0}};
 			lk_write_r <= {N_LGRP{1'b0}};
 		end else begin
 			lk_slot_r  <= {N_LGRP{slot}};
@@ -153,14 +153,14 @@ module atg_mc_grant #(
 	generate
 		for (gk = 0; gk < NGRANT; gk = gk + 1) begin : g_ent
 			wire [5:0]  sl_l = lk_slot_r[gk*6 +: 6];
-			wire [19:0] g_l  = lk_g_r[gk*20 +: 20];
+			wire [31:0] g_l  = lk_g_r[gk*32 +: 32];
 			wire        wr_l = lk_write_r[gk];
-			wire [19:0] eb   = e_base[gk*20 +: 20];
-			wire [20:0] el   = e_limit[gk*21 +: 21];
+			wire [31:0] eb   = e_base[gk*32 +: 32];
+			wire [32:0] el   = e_limit[gk*33 +: 33];
 			wire dir_ok  = wr_l ? e_write[gk] : e_read[gk];
 			wire slot_ok = e_slot[gk*6 +: 6] == sl_l;
 
-			/* 2-level chunked unsigned eb <= g (5+5+5+5) */
+			/* 2-level chunked unsigned eb <= g (5+5+5+5+6+6) */
 			wire le_b0 = eb[4:0] <= g_l[4:0];
 			wire eq_b1 = eb[9:5] == g_l[9:5];
 			wire lt_b1 = eb[9:5] <  g_l[9:5];
@@ -168,19 +168,30 @@ module atg_mc_grant #(
 			wire lt_b2 = eb[14:10] <  g_l[14:10];
 			wire eq_b3 = eb[19:15] == g_l[19:15];
 			wire lt_b3 = eb[19:15] <  g_l[19:15];
+			wire eq_b4 = eb[25:20] == g_l[25:20];
+			wire lt_b4 = eb[25:20] <  g_l[25:20];
+			wire eq_b5 = eb[31:26] == g_l[31:26];
+			wire lt_b5 = eb[31:26] <  g_l[31:26];
 			wire lo_01 = lt_b1 || (eq_b1 && le_b0);
 			wire eq_23 = eq_b3 && eq_b2;
 			wire lt_23 = lt_b3 || (eq_b3 && lt_b2);
-			wire lo_ok = lt_23 || (eq_23 && lo_01);
+			wire eq_45 = eq_b5 && eq_b4;
+			wire lt_45 = lt_b5 || (eq_b5 && lt_b4);
+			wire lo_03 = lt_23 || (eq_23 && lo_01);
+			wire lo_ok = lt_45 || (eq_45 && lo_03);
 
-			/* 2-level chunked unsigned {1'b0, g} < el (5+5+5+6) */
+			/* 2-level chunked unsigned {1'b0, g} < el (5+5+5+5+6+7) */
 			wire lt_l0 = g_l[4:0] < el[4:0];
 			wire eq_l1 = g_l[9:5] == el[9:5];
 			wire lt_l1 = g_l[9:5] < el[9:5];
 			wire eq_l2 = g_l[14:10] == el[14:10];
 			wire lt_l2 = g_l[14:10] < el[14:10];
-			wire eq_l3 = {1'b0, g_l[19:15]} == el[20:15];
-			wire lt_l3 = {1'b0, g_l[19:15]} < el[20:15];
+			wire eq_l3 = g_l[19:15] == el[19:15];
+			wire lt_l3 = g_l[19:15] < el[19:15];
+			wire eq_l4 = g_l[25:20] == el[25:20];
+			wire lt_l4 = g_l[25:20] < el[25:20];
+			wire eq_l5 = {1'b0, g_l[31:26]} == el[32:26];
+			wire lt_l5 = {1'b0, g_l[31:26]} <  el[32:26];
 `ifdef MUT_PROT_LIMIT
 			wire le_l0 = g_l[4:0] <= el[4:0];
 			wire hi_01 = lt_l1 || (eq_l1 && le_l0);
@@ -189,7 +200,10 @@ module atg_mc_grant #(
 `endif
 			wire eq_h23 = eq_l3 && eq_l2;
 			wire lt_h23 = lt_l3 || (eq_l3 && lt_l2);
-			wire hi_ok = lt_h23 || (eq_h23 && hi_01);
+			wire eq_h45 = eq_l5 && eq_l4;
+			wire lt_h45 = lt_l5 || (eq_l5 && lt_l4);
+			wire hi_03 = lt_h23 || (eq_h23 && hi_01);
+			wire hi_ok = lt_h45 || (eq_h45 && hi_03);
 
 			wire eh_c = e_valid[gk] && dir_ok && slot_ok && lo_ok && hi_ok;
 			always @(posedge clk or negedge rst_n) begin

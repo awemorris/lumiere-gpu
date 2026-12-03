@@ -83,6 +83,7 @@ module atg_cp_ring #(
 	output wire [6:0] fault_rep,
 	output wire [3:0] fault_kind,
 	output wire [31:0] fault_addr,
+	output wire [31:0] fault_addr_hi,
 	output wire [7:0] fault_tag,
 	/* AMB client port (design §4.1) */
 	output wire req_valid,
@@ -2675,7 +2676,7 @@ module atg_cp_ring #(
 	wire rem_hi8_nz  = |rem_words_r[22:8];
 	wire av_hi_nz    = |avail_check[21:16];
 	wire av_hi8_nz   = |avail_check[21:8];
-	wire h_bad_ghci_w  = fn_gt8_en_k7(hdr_data[15:8], rem_lo8_p1_r[7:0], !rem_hi8_nz && !rem_lo8_p1_r[8]);
+	wire h_bad_ghci_w  = (hdr_data[15:8] == 8'd0) || fn_gt8_en_k7(hdr_data[15:8], rem_lo8_p1_r[7:0], !rem_hi8_nz && !rem_lo8_p1_r[8]);
 	wire h_bad_c2_w    = fn_gt16_en_k7(hdr_data[15:0], rem_words_r[15:0], !rem_hi_nz);
 	wire h_bad_lo_w    = fn_gt8_en_k7(hdr_data[7:0],  rem_words_r[7:0],  !rem_hi8_nz);
 	wire h_bad_ghci_av = fn_gt8_en_k7(hdr_data[15:8], avail_check[7:0], !av_hi8_nz);
@@ -2692,7 +2693,7 @@ module atg_cp_ring #(
 	wire rem_hi8_nz  = |rem_words_r[22:8];
 	wire av_hi_nz    = |avail_check[21:16];
 	wire av_hi8_nz   = |avail_check[21:8];
-	wire h_bad_ghci_w  = fn_gt8_en_k7(hdr_data[15:8], rem_lo8_p1_r[7:0], !rem_hi8_nz && !rem_lo8_p1_r[8]);
+	wire h_bad_ghci_w  = (hdr_data[15:8] == 8'd0) || fn_gt8_en_k7(hdr_data[15:8], rem_lo8_p1_r[7:0], !rem_hi8_nz && !rem_lo8_p1_r[8]);
 	wire h_bad_c2_w    = fn_gt16_en_k7(hdr_data[15:0], rem_words_r[15:0], !rem_hi_nz);
 	wire h_bad_lo_w    = fn_gt8_en_k7(hdr_data[7:0],  rem_words_r[7:0],  !rem_hi8_nz);
 	wire h_bad_ghci_av = fn_gt8_en_k7(hdr_data[15:8], avail_check[7:0], !av_hi8_nz);
@@ -2716,7 +2717,7 @@ module atg_cp_ring #(
 	wire av_hi_b_eq  = (hdr_data_cmp_r[15:8] == avail_check[15:8]);
 	wire av_lo_b_gt  = fn_cmp_gt8(hdr_data_cmp_r[7:0],  avail_check[7:0]);
 	wire av_lo_b_ge  = av_lo_b_gt || (hdr_data_cmp_r[7:0] == avail_check[7:0]);
-	wire h_bad_ghci_w  = !rem_hi8_nz && fn_cmp_gt9({1'b0, hdr_data_cmp_r[15:8]}, rem_lo8_p1_r);
+	wire h_bad_ghci_w  = (hdr_data_cmp_r[15:8] == 8'd0) || (!rem_hi8_nz && fn_cmp_gt9({1'b0, hdr_data_cmp_r[15:8]}, rem_lo8_p1_r));
 	wire h_bad_c2_w    = !rem_hi_nz  && (rem_hi_b_gt || (rem_hi_b_eq && rem_lo_b_gt));
 	wire h_bad_lo_w    = !rem_hi8_nz && rem_lo_b_gt;
 	wire h_bad_ghci_av = !av_hi8_nz  && fn_cmp_gt8(hdr_data_cmp_r[15:8], avail_check[7:0]);
@@ -2740,7 +2741,7 @@ module atg_cp_ring #(
 	wire av_hi_b_eq  = (hdr_data[15:8] == avail_check[15:8]);
 	wire av_lo_b_gt  = fn_cmp_gt8(hdr_data[7:0],  avail_check[7:0]);
 	wire av_lo_b_ge  = av_lo_b_gt || (hdr_data[7:0] == avail_check[7:0]);
-	wire h_bad_ghci_w  = !rem_hi8_nz && fn_cmp_gt9({1'b0, hdr_data[15:8]}, rem_lo8_p1_r);
+	wire h_bad_ghci_w  = (hdr_data[15:8] == 8'd0) || (!rem_hi8_nz && fn_cmp_gt9({1'b0, hdr_data[15:8]}, rem_lo8_p1_r));
 	wire h_bad_c2_w    = !rem_hi_nz  && (rem_hi_b_gt || (rem_hi_b_eq && rem_lo_b_gt));
 	wire h_bad_lo_w    = !rem_hi8_nz && rem_lo_b_gt;
 	wire h_bad_ghci_av = !av_hi8_nz  && fn_cmp_gt8(hdr_data[15:8], avail_check[7:0]);
@@ -3558,6 +3559,7 @@ module atg_cp_ring #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] f_pulse_rep;
 	reg [3:0] f_kind;
 	reg [31:0] f_addr;
+	reg [31:0] f_addr_hi;
 	reg ret_pulse;
 
 `ifdef SYNTH_KINTEX7
@@ -3838,6 +3840,7 @@ module atg_cp_ring #(
 	assign fault_rep = f_pulse_rep;
 	assign fault_kind = f_kind;
 	assign fault_addr = f_addr;
+	assign fault_addr_hi = f_addr_hi;
 	assign fault_tag = tag;
 	assign retire = ret_pulse;
 	assign empty = empty_r;
@@ -4643,7 +4646,8 @@ module atg_cp_ring #(
 `endif
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
 	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
-	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]));
+	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
+	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]) || base0_hi_bad);
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
@@ -4954,6 +4958,7 @@ module atg_cp_ring #(
 			f_pulse_rep   <= 7'd0;
 			f_kind    <= 4'd0;
 			f_addr    <= 32'd0;
+			f_addr_hi <= 32'd0;
 			ret_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
 			for (bi = 0; bi < 32; bi = bi + 1)
@@ -4995,6 +5000,7 @@ module atg_cp_ring #(
 				f_pulse_rep <= 7'h7F;
 				f_kind      <= GHCI_FAULT_KIND_KICK_ABSENT;
 				f_addr      <= 32'd0;
+				f_addr_hi   <= 32'd0;
 			end else begin
 				f_pulse_rep <= 7'd0;
 			end
@@ -5064,10 +5070,22 @@ module atg_cp_ring #(
 			if (st_cur_idle_f[1]) cur[21:11]      <= rptr_act_r[21:11];
 			if (st_cur_idle_f[2]) cur_av_r[10:0]  <= rptr_act_r[10:0];
 			if (st_cur_idle_f[3]) cur_av_r[21:11] <= rptr_act_r[21:11];
-			if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) f_addr[7:0]   <= want_addr_ext[7:0];
-			if (st_rdec2_f[7] || (st_rrsp_b[1] && rsp_err_tag0_r)) f_addr[15:8]  <= want_addr_ext[15:8];
-			if (st_rdec2_f[8] || (st_rrsp_b[2] && rsp_err_tag0_r)) f_addr[23:16] <= want_addr_ext[23:16];
-			if (st_rdec2_f[9] || (st_rrsp_b[3] && rsp_err_tag0_r)) f_addr[31:24] <= want_addr_ext[31:24];
+			if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) begin
+				f_addr[7:0]    <= want_addr_ext[7:0];
+				f_addr_hi[7:0] <= want_addr_ext[39:32];
+			end
+			if (st_rdec2_f[7] || (st_rrsp_b[1] && rsp_err_tag0_r)) begin
+				f_addr[15:8]    <= want_addr_ext[15:8];
+				f_addr_hi[15:8] <= want_addr_ext[47:40];
+			end
+			if (st_rdec2_f[8] || (st_rrsp_b[2] && rsp_err_tag0_r)) begin
+				f_addr[23:16]    <= want_addr_ext[23:16];
+				f_addr_hi[23:16] <= want_addr_ext[55:48];
+			end
+			if (st_rdec2_f[9] || (st_rrsp_b[3] && rsp_err_tag0_r)) begin
+				f_addr[31:24]    <= want_addr_ext[31:24];
+				f_addr_hi[31:24] <= want_addr_ext[63:56];
+			end
 			st_is_idle_pa    <= {13{nx_is_idle_w}};
 			st_rn_b          <= {13{nx_is_n_w}};
 			st_rreq_b        <= {4{nx_is_req_w}};
@@ -5134,8 +5152,10 @@ module atg_cp_ring #(
 			end
 			if (st == R_IDLE)
 				cur <= rptr_act_r;
-			if ((st == R_DEC2) || ((st == R_RSP) && rsp_err_tag0_r))
-				f_addr <= want_addr_ext[31:0];
+			if ((st == R_DEC2) || ((st == R_RSP) && rsp_err_tag0_r)) begin
+				f_addr    <= want_addr_ext[31:0];
+				f_addr_hi <= want_addr_ext[63:32];
+			end
 `endif
 `ifdef SYNTH_KINTEX7
 			cur_tag_r[6:0]       <= buf_tag[widx_tag0][6:0];
@@ -5182,8 +5202,14 @@ module atg_cp_ring #(
 			end
 			if (st_idle_sel_b[4]) cur[10:0] <= rptr_act_r[10:0];
 			if (st_idle_sel_b[5]) cur[21:11] <= rptr_act_r[21:11];
-			if (fa_we_b[0]) f_addr[15:0] <= want_addr[15:0];
-			if (fa_we_b[1]) f_addr[31:16] <= want_addr[31:16];
+			if (fa_we_b[0]) begin
+				f_addr[15:0]    <= want_addr_ext[15:0];
+				f_addr_hi[15:0] <= want_addr_ext[47:32];
+			end
+			if (fa_we_b[1]) begin
+				f_addr[31:16]    <= want_addr_ext[31:16];
+				f_addr_hi[31:16] <= want_addr_ext[63:48];
+			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			cur_tag_r[6:0]       <= buf_tag[widx_tag0][6:0];
 			cur_tag_r[13:7]      <= buf_tag[widx_tag1][13:7];
@@ -5229,8 +5255,14 @@ module atg_cp_ring #(
 			end
 			if (st_idle_sel_b[4]) cur[10:0] <= rptr_act_r[10:0];
 			if (st_idle_sel_b[5]) cur[21:11] <= rptr_act_r[21:11];
-			if (fa_we_b[0]) f_addr[15:0] <= want_addr[15:0];
-			if (fa_we_b[1]) f_addr[31:16] <= want_addr[31:16];
+			if (fa_we_b[0]) begin
+				f_addr[15:0]    <= want_addr_ext[15:0];
+				f_addr_hi[15:0] <= want_addr_ext[47:32];
+			end
+			if (fa_we_b[1]) begin
+				f_addr[31:16]    <= want_addr_ext[31:16];
+				f_addr_hi[31:16] <= want_addr_ext[63:48];
+			end
 `endif
 
 `ifdef SYNTH_KINTEX7

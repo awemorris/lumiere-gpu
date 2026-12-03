@@ -73,19 +73,19 @@ module atg_rep #(
 	input wire in_scrub_busy,
 	input wire in_fault,
 	input wire [7:0] in_fault_kind,
-	input wire [31:0] in_fault_addr,
+	input wire [63:0] in_fault_addr,
 	input wire [3:0] in_fault_stage,
 	input wire in_fault_wr,
 	output wire out_busy,
 	output wire out_scrub_busy,
 	output wire out_fault,
 	output wire [7:0] out_fault_kind,
-	output wire [31:0] out_fault_addr,
+	output wire [63:0] out_fault_addr,
 	output wire [3:0] out_fault_stage,
 	output wire out_fault_wr
 );
 	localparam CTRL_W = 1 + 9 + 32 + 1 + 1 + 1 + 4 + 1 + 4; /* 54 bits */
-	localparam STAT_W = 1 + 1 + 1 + 8 + 32 + 4 + 1;         /* 48 bits */
+	localparam STAT_W = 1 + 1 + 1 + 8 + 64 + 4 + 1;         /* 80 bits */
 
 	wire rst_noc_n = rst_n && !flush;
 

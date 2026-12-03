@@ -598,7 +598,7 @@ module atg_su_lsu #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign at_err_l[gop_l] = at_error;
 `else
-		assign at_err_l[gop_l] = at_error && en_post_lsu26[gop_l];
+		assign at_err_l[gop_l] = at_error && en_post_lsu26[gop_l & 15];
 `endif
 	end
 	endgenerate
@@ -609,8 +609,8 @@ module atg_su_lsu #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-			wire at_we_la_lo = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]) && en_post_lsu23[la];
-			wire at_we_la_hi = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]) && en_post_lsu23[8 + la];
+			wire at_we_la_lo = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]) && en_post_lsu23[la & 15];
+			wire at_we_la_hi = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]) && en_post_lsu23[(8 + la) & 15];
 `endif
 			wire co_lo;
 `ifdef SYNTH_KINTEX7
@@ -622,14 +622,14 @@ module atg_su_lsu #(
 				.ci(1'b0), .s(x_adr[la*32 +: 32]), .co(co_lo));
 			wire rimm_sign = rimm[31];
 `else
-			wire rimm_ce_g    = st_idle_rimm_g[la];
-			wire rimm_ce_b0   = rimm_ce_g && en_post_lsu9[la];
-			wire rimm_ce_b1   = rimm_ce_g && en_post_lsu9[8 + la];
-			wire rimm_ce_b2   = rimm_ce_g && en_post_lsu10[la];
-			wire rimm_ce_b3   = rimm_ce_g && en_post_lsu10[8 + la];
-			wire rimm_atom_g  = (la < 4) ? idle_is_atom_0 : idle_is_atom_1;
-			wire rimm_atom_lo = rimm_atom_g && en_post_lsu11[la];
-			wire rimm_atom_hi = rimm_atom_g && en_post_lsu11[8 + la];
+			wire rimm_ce_g    = st_idle_rimm_g[la & 7];
+			wire rimm_ce_b0   = rimm_ce_g && en_post_lsu9[la & 15];
+			wire rimm_ce_b1   = rimm_ce_g && en_post_lsu9[(8 + la) & 15];
+			wire rimm_ce_b2   = rimm_ce_g && en_post_lsu10[la & 15];
+			wire rimm_ce_b3   = rimm_ce_g && en_post_lsu10[(8 + la) & 15];
+			wire rimm_atom_g  = (la < (NPHYS / 2)) ? idle_is_atom_0 : idle_is_atom_1;
+			wire rimm_atom_lo = rimm_atom_g && en_post_lsu11[la & 15];
+			wire rimm_atom_hi = rimm_atom_g && en_post_lsu11[(8 + la) & 15];
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
 					rimm_l[la] <= 32'd0;
@@ -709,8 +709,8 @@ module atg_su_lsu #(
 			assign at_err_la0 = at_err_l[la];
 			assign at_err_la1 = at_err_l[la];
 `else
-			assign at_err_la0 = at_err_l[la] && en_post_lsu27[la];
-			assign at_err_la1 = at_err_l[la] && en_post_lsu27[8 + la];
+			assign at_err_la0 = at_err_l[la] && en_post_lsu27[la & 15];
+			assign at_err_la1 = at_err_l[la] && en_post_lsu27[8 + (la & 7)];
 `endif
 
 			for (gh = 0; gh < 4; gh = gh + 1) begin : g_lsu_half
@@ -740,8 +740,8 @@ module atg_su_lsu #(
 				wire at_we_h = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]);
 				wire at_err_h = (gh < 2) ? at_err_la0 : at_err_la1;
 `else
-				wire at_we_h_lo = ((gh < 2) ? at_we_la_lo : at_we_la_hi) && en_post_lsu24[la * 2 + (gh % 2)];
-				wire at_we_h_hi = ((gh < 2) ? at_we_la_lo : at_we_la_hi) && en_post_lsu41[la * 2 + (gh % 2)];
+				wire at_we_h_lo = ((gh < 2) ? at_we_la_lo : at_we_la_hi) && en_post_lsu24[(la & 7) * 2 + (gh % 2)];
+				wire at_we_h_hi = ((gh < 2) ? at_we_la_lo : at_we_la_hi) && en_post_lsu41[(la & 7) * 2 + (gh % 2)];
 				wire at_err_h   = ((gh < 2) ? at_err_la0  : at_err_la1)  && en_post_lsu29[10 + gh];
 `endif
 				wire take_radr_h, take_rdat_h, take_rcmp_h, take_res_h, prep_adr_s;
@@ -769,7 +769,7 @@ module atg_su_lsu #(
 `else
 				(* shreg_extract = "no", keep = "true" *) reg dc_err_lh_r;
 				wire dc_err_ce_lh = dc_err_ce_g[la / 2] && en_post_lsu5[8 + (la % 4)*2 + (gh / 2)];
-				wire dc_err_in_lh = dc_err_in_g[la / 2] && en_post_lsu5[la];
+				wire dc_err_in_lh = dc_err_in_g[la / 2] && en_post_lsu5[la & 15];
 				always @(posedge clk or posedge rst_p) begin
 					if (rst_p)
 						dc_err_lh_r <= 1'b0;

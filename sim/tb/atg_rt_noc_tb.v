@@ -78,10 +78,10 @@ module atg_rt_noc_tb;
 	wire [3:0]     out_inv, out_session_id;
 
 	reg            in_busy = 0, in_scrub_busy = 0, in_fault = 0;
-	reg  [31:0]    in_fault_addr = 0;
+	reg  [63:0]    in_fault_addr = 0;
 	reg  [3:0]     in_fault_stage = 0;
 	wire           out_busy, out_scrub_busy, out_fault;
-	wire [31:0]    out_fault_addr;
+	wire [63:0]    out_fault_addr;
 	wire [3:0]     out_fault_stage;
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep (
@@ -98,9 +98,9 @@ module atg_rt_noc_tb;
 		.out_cs_kick(out_cs_kick), .out_cs_mesh(out_cs_mesh), .out_lc_kick(out_lc_kick),
 		.out_inv(out_inv), .out_scrub(out_scrub), .out_session_id(out_session_id),
 		.in_busy(in_busy), .in_scrub_busy(in_scrub_busy), .in_fault(in_fault),
-		.in_fault_addr(in_fault_addr), .in_fault_stage(in_fault_stage),
+		.in_fault_kind(8'd0), .in_fault_addr(in_fault_addr), .in_fault_stage(in_fault_stage), .in_fault_wr(1'b0),
 		.out_busy(out_busy), .out_scrub_busy(out_scrub_busy), .out_fault(out_fault),
-		.out_fault_addr(out_fault_addr), .out_fault_stage(out_fault_stage)
+		.out_fault_kind(), .out_fault_addr(out_fault_addr), .out_fault_stage(out_fault_stage), .out_fault_wr()
 	);
 
 	/* Top atg_rt3 (RBIT=12: bits [13:12]) combining child 0 (CP), child 1 (rep trunk), child 2 (FX) */
@@ -245,12 +245,12 @@ module atg_rt_noc_tb;
 		/* 4. Repeater Channel 3 & 4 broadcast/status slices (2 cycles) */
 		@(posedge clk); #1;
 		in_st_we = 1'b1; in_st_idx = 9'h123; in_st_wdata = 32'hAABBCCDD; in_session_id = 4'd7;
-		in_busy = 1'b1; in_fault = 1'b1; in_fault_addr = 32'h00001040; in_fault_stage = 4'd2;
+		in_busy = 1'b1; in_fault = 1'b1; in_fault_addr = 64'h00000000_00001040; in_fault_stage = 4'd2;
 		@(posedge clk); #1;
 		in_st_we = 1'b0; in_busy = 1'b0; in_fault = 1'b0;
 		@(posedge clk); #1;
 		if (!out_st_we || out_st_idx != 9'h123 || out_st_wdata != 32'hAABBCCDD ||
-		    out_session_id != 4'd7 || !out_busy || !out_fault || out_fault_addr != 32'h00001040) begin
+		    out_session_id != 4'd7 || !out_busy || !out_fault || out_fault_addr != 64'h00000000_00001040) begin
 			$display("FAIL rep_ctrl_stat: we=%b idx=%x dat=%x sess=%0d b=%b f=%b fa=%x",
 				out_st_we, out_st_idx, out_st_wdata, out_session_id, out_busy, out_fault, out_fault_addr);
 			errors = errors + 1;

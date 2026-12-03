@@ -407,10 +407,6 @@ ghci_copy_in(
 				return -100;
 			}
 		} else if (fw_prot_present()) {
-			if ((cur_va >> 32) != 0ull) {
-				sec_fault_va_r = cur_va;
-				return -102;
-			}
 			if (fw_prot_check_read(bound_session_id, cur_va, chunk) != 0) {
 				sec_fault_va_r = cur_va;
 				return -102;
@@ -1008,6 +1004,7 @@ fw_cmd_dispatch_packet(
 	groups[2] = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -1039,6 +1036,7 @@ fw_cmd_barrier_packet(
 	flags = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -1092,6 +1090,7 @@ fw_cmd_bind_descriptor_table_packet(
 
 	if (!ghci_check_pkt(command, 4u, 7u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -1122,6 +1121,7 @@ fw_cmd_draw_mesh_tasks_packet(
 
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (((hw_read(HW_DEVICE_CAPS) >> 28) & 1u) == 0u) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
@@ -1166,6 +1166,7 @@ fw_cmd_load_const_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -1230,6 +1231,7 @@ fw_cmd_execute_commands_packet(
 	command_dwords = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -2861,6 +2863,7 @@ fw_cmd_copy_buffer_packet(
 
 	if (!ghci_check_pkt(command, 8u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -2927,6 +2930,7 @@ fw_cmd_fill_buffer_packet(
 
 	if (!ghci_check_pkt(command, 5u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -2984,6 +2988,7 @@ fw_cmd_copy_image_packet(
 
 	if (!ghci_check_pkt(command, 11u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3249,6 +3254,7 @@ fw_cmd_blit_packet(
 
 	if (!ghci_check_pkt(command, 12u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3335,6 +3341,7 @@ fw_cmd_resolve_image_packet(
 
 	if (!ghci_check_pkt(command, 11u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3457,6 +3464,7 @@ fw_cmd_copy_buffer_to_image_packet(
 
 	if (!ghci_check_pkt(command, 10u, 3u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3547,6 +3555,7 @@ fw_cmd_copy_image_to_buffer_packet(
 
 	if (!ghci_check_pkt(command, 10u, 3u))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3633,8 +3642,11 @@ fw_cmd_write_timestamp_packet(
 		command->status = -102;
 		return;
 	}
-	if (hdr_flags == 0u && !ghci_require_mmu(command))
-		return;
+	if (hdr_flags == 0u) {
+		ghci_sync_session_state(command->tag);
+		if (!ghci_require_mmu(command))
+			return;
+	}
 	if ((hdr_flags == 0u && ghci_va_oob(dst_addr)) || (dst_addr & 7u) != 0u || stage > 2u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
@@ -3685,6 +3697,11 @@ fw_cmd_begin_query_packet(
 
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
+	if ((hw_read(HW_UNITS) & (1u << 4)) == 0u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3745,6 +3762,11 @@ fw_cmd_end_query_packet(
 
 	if (!ghci_check_pkt(command, 4u, 0u))
 		return;
+	ghci_sync_session_state(command->tag);
+	if ((hw_read(HW_UNITS) & (1u << 4)) == 0u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -3825,6 +3847,7 @@ fw_cmd_write_mem_packet(
 
 	if (!ghci_check_pkt(command, 5u, 0x0Fu))
 		return;
+	ghci_sync_session_state(command->tag);
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)

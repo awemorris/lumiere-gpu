@@ -69,7 +69,7 @@ module atg_cp_prot_tb;
 	wire [27:0] inv_g;
 	wire [31:0] inv_n;
 	wire [5:0] gw_idx;
-	wire [49:0] gw_data;
+	wire [73:0] gw_data;
 	reg [5:0] fault_slot = 6'd0;
 	wire [7:0] fault_tag, unit_tag, wdt_tag;
 	wire kick_ok;
@@ -98,7 +98,7 @@ module atg_cp_prot_tb;
 	integer n_inv = 0, n_scrub = 0, n_inv_mc = 0, n_gw = 0;
 	reg [27:0] last_inv_g;
 	reg [31:0] last_inv_n;
-	reg [49:0] last_gw;
+	reg [73:0] last_gw;
 	reg [5:0] last_gw_idx;
 
 	/* The scrub: the SUs are busy for a while after it. */
@@ -382,7 +382,7 @@ module atg_cp_prot_tb;
 		repeat (2) @(posedge clk);
 		#1;
 		check(n_gw == 1 && last_gw_idx == 6'd17 &&
-			last_gw == {21'h140, 20'h100, 1'b0, 1'b1, 6'd3, 1'b1}, "CAM write");
+			last_gw == {33'h140, 32'h100, 1'b0, 1'b1, 6'd3, 1'b1}, "CAM write");
 		group("mc");
 
 		/*

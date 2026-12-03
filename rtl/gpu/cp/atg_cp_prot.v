@@ -106,7 +106,7 @@ module atg_cp_prot #(
 	input wire inv_pending,
 	output wire gw_valid,
 	output reg [GIDX_W-1:0] gw_idx,
-	output wire [49:0] gw_data,
+	output wire [73:0] gw_data,
 
 	/* Faults. */
 	input wire [5:0] fault_slot,
@@ -1029,8 +1029,8 @@ module atg_cp_prot #(
 
 	reg inv_p, gw_p;
 	(* keep = "true", equivalent_register_removal = "no" *) reg sw_go_tb0_r, sw_go_tb1_r;
-	reg [19:0] gbase;
-	reg [20:0] glimit;
+	reg [31:0] gbase;
+	reg [32:0] glimit;
 	reg [9:0] gctl;
 
 	wire prot_tbl_wr_ok0 = hcr_we && cp_idle && !any_sess_open_w && !sw_go_tb0_r;
@@ -1066,8 +1066,8 @@ module atg_cp_prot #(
 			inv_n <= 32'd0;
 			gw_p <= 1'b0;
 			gw_idx <= {GIDX_W{1'b0}};
-			gbase <= 20'd0;
-			glimit <= 21'd0;
+			gbase <= 32'd0;
+			glimit <= 33'd0;
 			gctl <= 10'd0;
 		end else begin
 			sw_go_tb0_r <= slot_wr;
@@ -1084,8 +1084,8 @@ module atg_cp_prot #(
 					inv_p <= 1'b1;
 				end
 				W_GIDX: gw_idx <= sb_wdata[GIDX_W-1:0];
-				W_GBASE: gbase <= sb_wdata[19:0];
-				W_GLIMIT: glimit <= sb_wdata[20:0];
+				W_GBASE: gbase <= sb_wdata;
+				W_GLIMIT: glimit <= {1'b0, sb_wdata};
 				W_GCTL: begin
 					gctl <= {sb_wdata[13:8], 1'b0, sb_wdata[2:0]};
 					gw_p <= 1'b1;

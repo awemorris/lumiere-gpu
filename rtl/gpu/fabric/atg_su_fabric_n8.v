@@ -186,7 +186,7 @@ module atg_su_fabric_n8 #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [3:0] fsm0
@@ -205,12 +205,12 @@ module atg_su_fabric_n8 #(
 	wire [3:0] q_inv0, q_inv1, q_sess0, q_sess1;
 	wire [1:0] q_busy_in, q_scrub_in, q_fault_in;
 	wire [7:0] q_fkind_in0, q_fkind_in1;
-	wire [31:0] q_faddr_in0, q_faddr_in1;
+	wire [63:0] q_faddr_in0, q_faddr_in1;
 	wire [3:0] q_fstage_in0, q_fstage_in1;
 	wire [1:0] q_fwr_in;
 	wire [1:0] b_busy, b_scrub_busy, b_fault;
 	wire [7:0] b_fkind0, b_fkind1;
-	wire [31:0] b_faddr0, b_faddr1;
+	wire [63:0] b_faddr0, b_faddr1;
 	wire [3:0] b_fstage0, b_fstage1;
 	wire [1:0] b_fwr;
 	wire [15:0] q_fsm0, q_fsm1;
@@ -550,7 +550,7 @@ module atg_su_fabric_n8 #(
 	assign scrub_busy = |b_scrub_busy;
 	assign fault = |b_fault;
 	assign fault_kind = b_fault[0] ? b_fkind0 : (b_fault[1] ? b_fkind1 : 8'h01);
-	assign fault_addr = b_fault[0] ? b_faddr0 : (b_fault[1] ? b_faddr1 : 32'd0);
+	assign fault_addr = b_fault[0] ? b_faddr0 : (b_fault[1] ? b_faddr1 : 64'd0);
 	assign fault_stage = b_fault[0] ? b_fstage0 : (b_fault[1] ? b_fstage1 : 4'd0);
 
 	wire unused_ok = &{1'b0, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,

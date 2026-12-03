@@ -165,7 +165,7 @@ module atg_mc #(
 	output wire prot_inv_pending,
 	input wire prot_gw_valid,
 	input wire [PROT_GIDX_W-1:0] prot_gw_idx,
-	input wire [49:0] prot_gw_data,
+	input wire [73:0] prot_gw_data,
 
 	/* Hardware MMU page-table walker read-only interface (HAS_MMU_WALK=1) */
 	input wire mmu_walk_req_valid,

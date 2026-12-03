@@ -183,7 +183,7 @@ module atg_su_quad #(
 	output wire scrub_busy,
 	output wire fault,
 	output wire [7:0] fault_kind,
-	output wire [31:0] fault_addr,
+	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr,
 	output wire [15:0] fsm_packed
@@ -249,7 +249,7 @@ module atg_su_quad #(
 
 	wire [3:0] c_busy, c_scrub_busy, c_fault;
 	wire [7:0] c_fkind0, c_fkind1, c_fkind2, c_fkind3;
-	wire [31:0] c_faddr0, c_faddr1, c_faddr2, c_faddr3;
+	wire [63:0] c_faddr0, c_faddr1, c_faddr2, c_faddr3;
 	wire [3:0] c_fstage0, c_fstage1, c_fstage2, c_fstage3;
 	wire [3:0] c_fwr;
 	wire [3:0] c_fsm0, c_fsm1, c_fsm2, c_fsm3;
@@ -627,7 +627,7 @@ module atg_su_quad #(
 	assign fault_addr = c_fault[0] ? c_faddr0 :
 	                    c_fault[1] ? c_faddr1 :
 	                    c_fault[2] ? c_faddr2 :
-	                    c_fault[3] ? c_faddr3 : 32'd0;
+	                    c_fault[3] ? c_faddr3 : 64'd0;
 	assign fault_stage = c_fault[0] ? c_fstage0 :
 	                     c_fault[1] ? c_fstage1 :
 	                     c_fault[2] ? c_fstage2 :

@@ -536,8 +536,8 @@ module atg_su_cbank #(
 	genvar gctb;
 	generate
 		for (gctb = 0; gctb < NPHYS; gctb = gctb + 1) begin : g_cb_tk_ln
-			assign cb_take_ln[gctb] = st_idle_c[gctb] && !lc_pend_c[gctb] && mine && en_post_cb3[gctb];
-			assign cb_beat_ln[gctb] = (st == BEAT) && l_ready && en_post_cb3[8 + gctb];
+			assign cb_take_ln[gctb] = st_idle_c[gctb] && !lc_pend_c[gctb] && mine && en_post_cb3[gctb & 15];
+			assign cb_beat_ln[gctb] = (st == BEAT) && l_ready && en_post_cb3[(8 + gctb) & 15];
 		end
 	endgenerate
 	wire cb_mine_idle = st_idle_v[7] && !lc_pend_d && mine;

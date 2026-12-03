@@ -326,7 +326,7 @@ module atg_mc_prot_tb;
 	reg [31:0] inv_n = 32'd0;
 	reg gw_valid = 1'b0;
 	reg [2:0] gw_idx = 3'd0;
-	reg [49:0] gw_data = 50'd0;
+	reg [73:0] gw_data = 74'd0;
 
 	function in_table;
 		input [31:0] a;
@@ -639,7 +639,7 @@ module atg_mc_prot_tb;
 				@(negedge clk);
 				gw_valid = 1'b1;
 				gw_idx = x0;
-				gw_data = {x5[20:0], x4[19:0], x3[0], x2[0], x1[5:0], 1'b1};
+				gw_data = {1'b0, x5, x4, x3[0], x2[0], x1[5:0], 1'b1};
 				@(negedge clk);
 				gw_valid = 1'b0;
 			end else begin
@@ -761,7 +761,7 @@ module atg_mc_prot_tb;
 		@(negedge clk);
 		gw_valid = 1'b1;
 		gw_idx = 3'd7;
-		gw_data = {21'h52, 20'h51, 1'b0, 1'b1, 6'd2, 1'b1};
+		gw_data = {33'h52, 32'h51, 1'b0, 1'b1, 6'd2, 1'b1};
 		@(negedge clk);
 		gw_valid = 1'b0;
 		dreq(2, 0, 1, 32'h00051040, 0, "recheck");
@@ -775,7 +775,7 @@ module atg_mc_prot_tb;
 					b = b + 1;
 				end
 				gw_valid = 1'b1;
-				gw_data = 50'd0;
+				gw_data = 74'd0;
 				@(negedge clk);
 				gw_valid = 1'b0;
 			end
