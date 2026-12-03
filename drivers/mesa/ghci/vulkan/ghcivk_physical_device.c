@@ -217,7 +217,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxDrawIndexedIndexValue = UINT32_MAX,
       .maxDrawIndirectCount =
          (device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) ? UINT32_MAX : 1,
-      .maxSamplerLodBias = 16.0f,
+      .maxSamplerLodBias = 4095.0f / 256.0f,
       .maxSamplerAnisotropy = 1.0f,
       .maxViewports = 1,
       .maxViewportDimensions = { max_tex_extent, max_tex_extent },

@@ -1117,7 +1117,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          if (rview->image->mem)
             ghcivk_cmd_buffer_add_bo(cmd, rview->image->mem->bo.handle,
                                      DRM_GHCI_SUBMIT_BO_WRITE);
-         if (!rp->resolve.resolve_va) {
+         if (i == 0) {
             rp->resolve = (GhciResolveAttachmentDesc) {
                .resolve_va = rva,
                .row_pitch_bytes = rview->att_row_pitch,
@@ -1342,28 +1342,47 @@ ghcivk_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount,
 
    if (cmd->gfx.pipeline && cmd->gfx.pipeline->is_triangle_fan &&
        indexCount >= 3u && cmd->index_buf.cpu_ptr) {
-      uint32_t tri_count = indexCount - 2u;
-      uint32_t idx_count = tri_count * 3u;
+      uint32_t elem_sz = (cmd->index_buf.index_type == 0) ? 2u : 4u;
+      uint32_t avail_elems = cmd->index_buf.size / elem_sz;
+      if (firstIndex + indexCount > avail_elems)
+         return;
+      uint32_t max_tris = indexCount - 2u;
+      uint32_t max_idxs = max_tris * 3u;
       void *cpu = NULL;
       uint64_t va = 0;
-      if (ghcivk_cmd_alloc_upload(cmd, (uint64_t)idx_count * sizeof(uint32_t),
+      if (ghcivk_cmd_alloc_upload(cmd, (uint64_t)max_idxs * sizeof(uint32_t),
                                   64u, &cpu, &va) == VK_SUCCESS) {
          uint32_t *out = cpu;
          const uint8_t *src = cmd->index_buf.cpu_ptr;
-         uint32_t i0 = (cmd->index_buf.index_type == 0)
-                          ? ((const uint16_t *)src)[firstIndex]
-                          : ((const uint32_t *)src)[firstIndex];
-         for (uint32_t t = 0; t < tri_count; t++) {
-            uint32_t i1 = (cmd->index_buf.index_type == 0)
-                             ? ((const uint16_t *)src)[firstIndex + t + 1u]
-                             : ((const uint32_t *)src)[firstIndex + t + 1u];
-            uint32_t i2 = (cmd->index_buf.index_type == 0)
-                             ? ((const uint16_t *)src)[firstIndex + t + 2u]
-                             : ((const uint32_t *)src)[firstIndex + t + 2u];
-            out[3u * t + 0] = i0;
-            out[3u * t + 1] = i1;
-            out[3u * t + 2] = i2;
+         bool prim_restart = (cmd->gfx.pipeline->pso.flags & (1u << 3)) != 0u;
+         uint32_t restart_val = (elem_sz == 2u) ? 0xFFFFu : 0xFFFFFFFFu;
+         uint32_t idx_count = 0;
+         bool have_v0 = false, have_v1 = false;
+         uint32_t v0 = 0, v1 = 0;
+         for (uint32_t k = 0; k < indexCount; k++) {
+            uint32_t v = (elem_sz == 2u)
+                            ? ((const uint16_t *)src)[firstIndex + k]
+                            : ((const uint32_t *)src)[firstIndex + k];
+            if (prim_restart && v == restart_val) {
+               have_v0 = false;
+               have_v1 = false;
+               continue;
+            }
+            if (!have_v0) {
+               v0 = v;
+               have_v0 = true;
+            } else if (!have_v1) {
+               v1 = v;
+               have_v1 = true;
+            } else {
+               out[idx_count++] = v0;
+               out[idx_count++] = v1;
+               out[idx_count++] = v;
+               v1 = v;
+            }
          }
+         if (idx_count == 0)
+            return;
          GhciCmdBindIndexBuffer bind_tmp = {
             .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_INDEX_BUFFER, 4u, 0),
             .buffer_va_lo = (uint32_t)va,
@@ -2585,12 +2604,10 @@ ghcivk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
                           const VkCommandBuffer *pCommandBuffers)
 {
    VK_FROM_HANDLE(ghcivk_cmd_buffer, cmd, commandBuffer);
-   struct ghcivk_device *device =
-      container_of(cmd->vk.base.device, struct ghcivk_device, vk);
-   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
-   uint32_t dev_caps = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS);
-   bool use_sec_ring =
-      device->is_mmu && ((dev_caps & GHCI_DEV_CAP_SECONDARY_RING) != 0);
+   /* Secondary CBs are flattened into the primary stream because hardware
+    * prohibits nested CMD_EXECUTE_COMMANDS when primary CBs are themselves
+    * submitted via CMD_EXECUTE_COMMANDS in MMU mode. */
+   bool use_sec_ring = false;
 
    for (uint32_t i = 0; i < commandBufferCount; i++) {
       VK_FROM_HANDLE(ghcivk_cmd_buffer, sec, pCommandBuffers[i]);
