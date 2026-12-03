@@ -1020,10 +1020,10 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    GhciRenderPassDesc *rp = rp_cpu;
    memset(rp, 0, sizeof(*rp));
 
-   rp->width = (uint16_t)(pRenderingInfo->renderArea.offset.x +
-                          pRenderingInfo->renderArea.extent.width);
-   rp->height = (uint16_t)(pRenderingInfo->renderArea.offset.y +
-                           pRenderingInfo->renderArea.extent.height);
+   rp->width = (uint16_t)MAX2(pRenderingInfo->renderArea.offset.x +
+                               pRenderingInfo->renderArea.extent.width, 1u);
+   rp->height = (uint16_t)MAX2(pRenderingInfo->renderArea.offset.y +
+                                pRenderingInfo->renderArea.extent.height, 1u);
    rp->layers = 1;
    rp->samples = 1;
 
@@ -1250,6 +1250,8 @@ ghcivk_CmdEndRendering(VkCommandBuffer commandBuffer)
    ghcivk_cmd_emit_pkt(cmd, &pkt, 1u);
 
    for (uint32_t i = 0; i < cmd->rp.resolve_count; i++) {
+      if (cmd->rp.ext_w == 0 || cmd->rp.ext_h == 0)
+         continue;
       GhciCmdResolveImage rpkt = {
          .header = GHCI_MAKE_HEADER(GHCI_CMD_RESOLVE_IMAGE, 11u, 0),
          .src_va_lo = (uint32_t)cmd->rp.resolves[i].src_va,

@@ -128,20 +128,35 @@ void ghci_mock_udelay(uint32_t us);
 #include <dispmprt.h>
 #include <d3dkmddi.h>
 
-typedef KSPIN_LOCK GHCI_SPINLOCK;
+typedef struct {
+	KSPIN_LOCK lock;
+	KIRQL irql;
+} GHCI_SPINLOCK;
 
 /* Initializes a WDK kernel spinlock. */
 static inline void
 ghci_lock_init(
 	GHCI_SPINLOCK *l)
 {
-	KeInitializeSpinLock(l);
+	KeInitializeSpinLock(&l->lock);
+	l->irql = 0;
 }
 
-#define ghci_lock_acquire(l) \
-	KIRQL _old_irql; KeAcquireSpinLock((l), &_old_irql)
-#define ghci_lock_release(l) \
-	KeReleaseSpinLock((l), _old_irql)
+static inline void
+ghci_lock_acquire(
+	GHCI_SPINLOCK *l)
+{
+	KIRQL old_irql;
+	KeAcquireSpinLock(&l->lock, &old_irql);
+	l->irql = old_irql;
+}
+
+static inline void
+ghci_lock_release(
+	GHCI_SPINLOCK *l)
+{
+	KeReleaseSpinLock(&l->lock, l->irql);
+}
 
 #define GHCI_POOL_TAG			'ICHG'
 

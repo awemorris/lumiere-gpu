@@ -174,6 +174,7 @@ module atg_su_icache #(
 
 	/* The answer, 2 cycles after the request (BRAM rline + dedicated fabric rline_pipe, Rule 4). */
 	(* shreg_extract = "no", max_fanout = 12 *) reg rv, rv_pipe, rfill, rfill_pipe;
+	reg rsp_err_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rfill_rep;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [WS_W-1:0] rsel, rsel_pipe;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WS_W-1:0] rsel_a, rsel_b;
@@ -190,24 +191,24 @@ module atg_su_icache #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_d1  (.I0(inv), .O(inv_d1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v0  (.I0(inv), .O(inv_v0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v1  (.I0(inv), .O(inv_v1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_llwlo   (.I0((state == S_RESP) && !inv_seen && !inv_ctl), .O(last_line_we_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_llwhi   (.I0((state == S_RESP) && !inv_seen && !inv_ctl), .O(last_line_we_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_llwlo   (.I0((state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r), .O(last_line_we_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_llwhi   (.I0((state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r), .O(last_line_we_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign inv_ctl = inv;
 	assign inv_d0 = inv;
 	assign inv_d1 = inv;
 	assign inv_v0 = inv;
 	assign inv_v1 = inv;
-	assign last_line_we_lo = (state == S_RESP) && !inv_seen && !inv_ctl;
-	assign last_line_we_hi = (state == S_RESP) && !inv_seen && !inv_ctl;
+	assign last_line_we_lo = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r;
+	assign last_line_we_hi = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r;
 `else
 	assign inv_ctl = inv && en_post_ic0[13];
 	assign inv_d0  = inv && en_post_ic0[14];
 	assign inv_d1  = inv && en_post_ic0[15];
 	assign inv_v0  = inv;
 	assign inv_v1  = inv;
-	assign last_line_we_lo = (state == S_RESP) && !inv_seen && !inv_ctl && en_post_ic2[12];
-	assign last_line_we_hi = (state == S_RESP) && !inv_seen && !inv_ctl && en_post_ic2[13];
+	assign last_line_we_lo = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r && en_post_ic2[12];
+	assign last_line_we_hi = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r && en_post_ic2[13];
 `endif
 	wire rsp_err_v = rsp_error && en_post_ic0[8];
 	wire rsp_err_d = rsp_error && en_post_ic0[9];
@@ -584,6 +585,7 @@ module atg_su_icache #(
 			end
 			S_MREQ: begin
 				fill_match_r <= 1'b0;
+				rsp_err_r <= 1'b0;
 				if (req_ready) begin
 					state <= S_MWAIT;
 					st_mwait_tlo_r <= 1'b1;
@@ -594,6 +596,7 @@ module atg_su_icache #(
 				fill_match_r <= ic_req && (line == mline);
 				if (rsp_v_ctl && !rsp_wr_ctl) begin
 					state <= S_RESP;
+					rsp_err_r <= rsp_err_v;
 					st_mwait_tlo_r <= 1'b0;
 					st_mwait_thi_r <= 1'b0;
 				end
@@ -603,7 +606,7 @@ module atg_su_icache #(
 				fill_match_r <= 1'b0;
 				st_idle_m_r <= 4'b1111;
 				st_idle_ll_r <= 3'b111;
-				if (!inv_seen && !inv_ctl) begin
+				if (!inv_seen && !inv_ctl && !rsp_err_r) begin
 					last_hit_r <= 1'b1;
 				end
 			end

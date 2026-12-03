@@ -57,39 +57,62 @@ ghci_submit_virtual(
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* Binds the target process session on the primary ring. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint64_t saved_seq = a->ring.next_hw_seq;
+		uint32_t saved_nop = a->ring.nop_pad_count;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
-	ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
+		/* Binds the target process session on the primary ring. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Launches the secondary command buffer at cmd_gpu_va. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdExecuteCommands) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
+		ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdExecuteCommands) / 4u);
-	ghci_pkt_emit_execute_commands(&w, cmd_gpu_va, cmd_dwords);
+		/* Launches the secondary command buffer at cmd_gpu_va. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdExecuteCommands) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Appends a completion fence and records it for interrupt retirement. */
-	hw_seq = a->ring.next_hw_seq++;
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdExecuteCommands) / 4u);
+		ghci_pkt_emit_execute_commands(&w, cmd_gpu_va, cmd_dwords);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
-	ghci_pkt_emit_fence(&w,
-			    a->fence_buf.dma_pa,
-			    hw_seq,
-			    GHCI_FENCE_FLAG_IRQ |
-			    GHCI_FENCE_FLAG_MEM_WRITE |
-			    GHCI_FENCE_FLAG_HOST_FLUSH);
+		/* Appends a completion fence and records it for interrupt retirement. */
+		hw_seq = a->ring.next_hw_seq++;
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	record_inflight_fence(a, hw_seq, node_ordinal, submission_fence_id);
-	vm->submit_count++;
-	ghci_ring_commit(a);
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
+		ghci_pkt_emit_fence(&w,
+				    a->fence_buf.dma_pa,
+				    hw_seq,
+				    GHCI_FENCE_FLAG_IRQ |
+				    GHCI_FENCE_FLAG_MEM_WRITE |
+				    GHCI_FENCE_FLAG_HOST_FLUSH);
+
+		record_inflight_fence(a, hw_seq, node_ordinal, submission_fence_id);
+		vm->submit_count++;
+		ghci_ring_commit(a);
+	}
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: virtual command buffer submitted. */
 	return STATUS_SUCCESS;
@@ -127,39 +150,62 @@ ghci_submit_flat(
 
 	a = ctx->device->adapter;
 
-	/* Binds kernel Session 0 for flat-mode execution. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint64_t saved_seq = a->ring.next_hw_seq;
+		uint32_t saved_nop = a->ring.nop_pad_count;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
-	ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
-
-	/* Copies the validated flat command stream onto the primary ring. */
-	if (cmd_dwords > 0) {
-		pkt = ghci_ring_begin_packet(a, cmd_dwords);
-		if (pkt == NULL)
+		/* Binds kernel Session 0 for flat-mode execution. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
 			return STATUS_TIMEOUT;
+		}
 
-		memcpy(pkt, cmd_dwords_buf, (size_t)cmd_dwords * 4u);
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
+		ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
+
+		/* Copies the validated flat command stream onto the primary ring. */
+		if (cmd_dwords > 0) {
+			pkt = ghci_ring_begin_packet(a, cmd_dwords);
+			if (pkt == NULL) {
+				a->ring.wptr = saved_wptr;
+				a->ring.next_hw_seq = saved_seq;
+				a->ring.nop_pad_count = saved_nop;
+				ghci_lock_release(&a->ring.lock);
+				return STATUS_TIMEOUT;
+			}
+
+			memcpy(pkt, cmd_dwords_buf, (size_t)cmd_dwords * 4u);
+		}
+
+		/* Appends a completion fence and records it for interrupt retirement. */
+		hw_seq = a->ring.next_hw_seq++;
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
+
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
+		ghci_pkt_emit_fence(&w,
+				    a->fence_buf.dma_pa,
+				    hw_seq,
+				    GHCI_FENCE_FLAG_IRQ |
+				    GHCI_FENCE_FLAG_MEM_WRITE |
+				    GHCI_FENCE_FLAG_HOST_FLUSH);
+
+		record_inflight_fence(a, hw_seq, node_ordinal, submission_fence_id);
+		ghci_ring_commit(a);
 	}
-
-	/* Appends a completion fence and records it for interrupt retirement. */
-	hw_seq = a->ring.next_hw_seq++;
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
-
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
-	ghci_pkt_emit_fence(&w,
-			    a->fence_buf.dma_pa,
-			    hw_seq,
-			    GHCI_FENCE_FLAG_IRQ |
-			    GHCI_FENCE_FLAG_MEM_WRITE |
-			    GHCI_FENCE_FLAG_HOST_FLUSH);
-
-	record_inflight_fence(a, hw_seq, node_ordinal, submission_fence_id);
-	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: flat command stream submitted. */
 	return STATUS_SUCCESS;
@@ -196,42 +242,65 @@ ghci_signal_monitored_fence(
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* Binds the process session so fence_gpu_va resolves in its VA space. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint64_t saved_seq = a->ring.next_hw_seq;
+		uint32_t saved_nop = a->ring.nop_pad_count;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
-	ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
+		/* Binds the process session so fence_gpu_va resolves in its VA space. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Writes the 64-bit monitored fence value at bottom-of-pipe with flush. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdWriteMem) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
+		ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdWriteMem) / 4u);
-	ghci_pkt_emit_write_mem(&w,
-				GHCI_WRITE_MEM_STAGE_BOTTOM |
-				GHCI_WRITE_MEM_FLAG_64 |
-				GHCI_WRITE_MEM_FLAG_FLUSH_CACHES,
-				fence_gpu_va,
-				value);
+		/* Writes the 64-bit monitored fence value at bottom-of-pipe with flush. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdWriteMem) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Appends a ring fence and rings the doorbell. */
-	hw_seq = a->ring.next_hw_seq++;
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdWriteMem) / 4u);
+		ghci_pkt_emit_write_mem(&w,
+					GHCI_WRITE_MEM_STAGE_BOTTOM |
+					GHCI_WRITE_MEM_FLAG_64 |
+					GHCI_WRITE_MEM_FLAG_FLUSH_CACHES,
+					fence_gpu_va,
+					value);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
-	ghci_pkt_emit_fence(&w,
-			    a->fence_buf.dma_pa,
-			    hw_seq,
-			    GHCI_FENCE_FLAG_IRQ |
-			    GHCI_FENCE_FLAG_MEM_WRITE |
-			    GHCI_FENCE_FLAG_HOST_FLUSH);
+		/* Appends a ring fence and rings the doorbell. */
+		hw_seq = a->ring.next_hw_seq++;
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	ghci_ring_commit(a);
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
+		ghci_pkt_emit_fence(&w,
+				    a->fence_buf.dma_pa,
+				    hw_seq,
+				    GHCI_FENCE_FLAG_IRQ |
+				    GHCI_FENCE_FLAG_MEM_WRITE |
+				    GHCI_FENCE_FLAG_HOST_FLUSH);
+
+		ghci_ring_commit(a);
+	}
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: monitored fence signal queued. */
 	return STATUS_SUCCESS;

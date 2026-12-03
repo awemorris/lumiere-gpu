@@ -459,15 +459,15 @@ ghci_session_handle_fault(
 
 	m = a->session_mgr;
 
-	/* Finds the matching VM, marks it guilty, and tears down its HW slot. */
+	ghci_lock_acquire(&m->lock);
+	/* Marks the matching VM guilty; avoid ring submission/spin-wait in IRQ/DPC. */
 	for (it = m->all_vms; it != NULL; it = it->all_next) {
 		if (it->logical_session_id == session_id) {
 			it->guilty_fault = 1;
-			if (it->hw_session_open)
-				emit_hw_session_close(a, m, it);
 			break;
 		}
 	}
+	ghci_lock_release(&m->lock);
 }
 
 /*

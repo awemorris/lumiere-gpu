@@ -1111,7 +1111,7 @@ fw_cmd_barrier_packet(
 		if (src_stage_mask & GHCI_STAGE_ROP) wait_mask |= 0x10u;
 		if (src_stage_mask & (GHCI_STAGE_VS | GHCI_STAGE_FS | GHCI_STAGE_CS |
 		    GHCI_STAGE_TCS | GHCI_STAGE_TES | GHCI_STAGE_GS | GHCI_STAGE_MS))
-			wait_mask |= 0x40u;
+			wait_mask |= 0x60u;
 		if (src_stage_mask != 0u) wait_mask |= 0x01u;
 	}
 	if (flags & GHCI_BARRIER_FLAG_INVAL_ICACHE) inv_mask |= 0x08u;
@@ -2482,10 +2482,10 @@ fw_cmd_begin_render_pass_packet(
 
 	bound_rp_width = rp.width;
 	bound_rp_height = rp.height;
-	bound_rp_off_x = area_off & 0xFFFFu;
-	bound_rp_off_y = area_off >> 16;
-	bound_rp_ext_w = area_ext & 0xFFFFu;
-	bound_rp_ext_h = area_ext >> 16;
+	bound_rp_off_x = rect[0];
+	bound_rp_off_y = rect[1];
+	bound_rp_ext_w = rect[2];
+	bound_rp_ext_h = rect[3];
 	bound_rp_samples = rp.samples;
 	bound_rp_src_va = rp.colors[0].image_va;
 	bound_rp_src_pitch = rp.colors[0].row_pitch_bytes;
@@ -2903,7 +2903,7 @@ fw_cmd_end_render_pass_packet(
 	if (bound_session_dropped != 0u)
 		return;
 	fw_emit_begin_hw(NULL, command->tag);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x5Cu, NULL, 0u);
+	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
 	if (bound_rp_resolve_va != 0u && bound_rp_src_va != 0u && bound_rp_samples > 1u) {
 		struct ghci_fmt_desc rfd;
 		uint32_t tb = ghci_fmt_info(bound_rp_resolve_fmt, &rfd) ? rfd.bytes : 4u;

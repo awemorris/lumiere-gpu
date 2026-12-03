@@ -46,9 +46,8 @@ ghci_validate_flat_packets(
 		if (pkt_dw == 0 || idx + pkt_dw > num_dwords)
 			return STATUS_INVALID_PARAMETER;
 
-		/* Rejects kernel-only privileged opcodes in user buffers. */
-		privileged = ghci_is_privileged_opcode(opcode, flags);
-		if (privileged)
+		/* Rejects any opcode not on the flat-mode allowlist. */
+		if (!ghci_flat_opcode_allowed(opcode, flags))
 			return STATUS_PRIVILEGE_NOT_HELD;
 
 		/* Rejects nested secondary execution in flat command buffers. */
@@ -108,39 +107,44 @@ ghci_patch_flat_buffer(
 	return STATUS_SUCCESS;
 }
 
-/* Returns true if opcode/flags require kernel Session 0 privilege. */
+/* Returns true if opcode/flags are permitted in flat-mode user buffers. */
 static bool
-ghci_is_privileged_opcode(
+ghci_flat_opcode_allowed(
 	uint32_t opcode,
 	uint32_t flags)
 {
-	/* Classifies GHCI opcodes that are restricted to kernel submissions. */
 	switch (opcode) {
-	case GHCI_CMD_VM_MAP:
-	case GHCI_CMD_VM_UNMAP:
-	case GHCI_CMD_SESSION_OPEN:
-	case GHCI_CMD_SESSION_CLOSE:
-	case GHCI_CMD_BIND_SESSION:
-	case GHCI_CMD_QUERY_CAPS:
-	case GHCI_CMD_FAULT_LOG_SETUP:
-	case GHCI_CMD_VM_QUERY_PT_MEM:
-	case GHCI_CMD_MMU_ENABLE:
-	case GHCI_CMD_FENCE:
-	case GHCI_CMD_WAIT_FENCE:
-	case GHCI_CMD_DISP_SET:
-	case GHCI_CMD_FLIP:
-	case GHCI_CMD_DISP_SET_MODE:
-	case GHCI_CMD_DISP_QUERY_STATE:
-	case GHCI_CMD_DISP_SET_CURSOR:
-	case GHCI_CMD_DISP_QUERY_MODES:
-	case GHCI_CMD_DISP_EVENT_SETUP:
-	case GHCI_CMD_DISP_I2C_XFER:
+	case GHCI_CMD_NOP:
+	case GHCI_CMD_BIND_PIPELINE:
+	case GHCI_CMD_BIND_VERTEX_BUFFERS:
+	case GHCI_CMD_BIND_INDEX_BUFFER:
+	case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
+	case GHCI_CMD_SET_VIEWPORT:
+	case GHCI_CMD_SET_SCISSOR:
+	case GHCI_CMD_SET_DYNAMIC_STATE:
+	case GHCI_CMD_DRAW:
+	case GHCI_CMD_DRAW_INDEXED:
+	case GHCI_CMD_DRAW_INDIRECT:
+	case GHCI_CMD_DRAW_MESH_TASKS:
+	case GHCI_CMD_BEGIN_RENDER_PASS:
+	case GHCI_CMD_END_RENDER_PASS:
+	case GHCI_CMD_LOAD_CONST:
+	case GHCI_CMD_DISPATCH:
+	case GHCI_CMD_DISPATCH_INDIRECT:
+	case GHCI_CMD_BARRIER:
+	case GHCI_CMD_BEGIN_QUERY:
+	case GHCI_CMD_END_QUERY:
+	case GHCI_CMD_WRITE_MEM:
+	case GHCI_CMD_COPY_BUFFER:
+	case GHCI_CMD_COPY_IMAGE:
+	case GHCI_CMD_BLIT:
+	case GHCI_CMD_FILL_BUFFER:
+	case GHCI_CMD_RESOLVE_IMAGE:
+	case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
+	case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
 		return true;
 	case GHCI_CMD_WRITE_TIMESTAMP:
-		if ((flags & GHCI_TIMESTAMP_FLAG_HOST_PA) != 0)
-			return true;
-
-		return false;
+		return (flags & GHCI_TIMESTAMP_FLAG_HOST_PA) == 0;
 	default:
 		return false;
 	}

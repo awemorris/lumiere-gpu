@@ -3433,7 +3433,7 @@ module atg_cp_seq #(
 				bar_inv_r <= {in_data[1], 1'b0, in_data[2], in_data[4] | in_data[3]};
 				pre_r <= {1'b0, in_data[0] ? 8'hFF : {1'b0,
 					(a0[1] | a0[2] | a0[3] | a0[6] | a0[7] | a0[8] | a0[10]),
-					1'b0,
+					(a0[1] | a0[2] | a0[3] | a0[5] | a0[6] | a0[7] | a0[8] | a0[10]),
 					a0[4],
 					(a0[2] | a0[10]),
 					a0[0],
