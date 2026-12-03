@@ -298,7 +298,7 @@ module atg_ghci_tb;
 			$display("PASS: GHCI 1.0 BOOT_CAPS = %h", rdata);
 		end
 
-		if (cap_dev_caps[7] !== 1'b1) begin
+		if (cap_dev_caps[0] !== 1'b1) begin
 			$display("FAIL: DEVICE_CAPS GSI1 bit not set (cap_dev_caps=%h)", cap_dev_caps);
 			errors = errors + 1;
 		end else begin
@@ -306,33 +306,33 @@ module atg_ghci_tb;
 		end
 
 		/* Verify deleted capability registers read 0 */
-		mmio_read(GHCI_REG_RESIDENT_WARPS, rdata);
+		mmio_read(17'h0004C, rdata); /* retired RESIDENT_WARPS */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: RESIDENT_WARPS read %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
-		mmio_read(GHCI_REG_GCLK_HZ, rdata);
+		mmio_read(17'h00064, rdata); /* retired GCLK_HZ */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: GCLK_HZ read %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
-		mmio_read(GHCI_REG_NATIVE_ISA_ID, rdata);
+		mmio_read(17'h00068, rdata); /* retired NATIVE_ISA_ID */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: NATIVE_ISA_ID read %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
-		mmio_read(GHCI_REG_EXT_CAP_FMT0, rdata);
+		mmio_read(17'h00080, rdata); /* retired EXT_CAP_FMT0 */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: EXT_CAP_FMT0 read %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
-		mmio_read(GHCI_REG_EXT_CAP_FEATURE, rdata);
+		mmio_read(17'h00084, rdata); /* retired EXT_CAP_FEATURE */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: EXT_CAP_FEATURE read %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
 
-		mmio_read(GHCI_REG_EXTCAP_PTR, rdata);
+		mmio_read(17'h0000C, rdata); /* retired EXTCAP_PTR */
 		if (rdata !== 32'h00000000) begin
 			$display("FAIL: EXTCAP_PTR = %h (expected 00000000)", rdata);
 			errors = errors + 1;

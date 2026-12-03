@@ -293,7 +293,7 @@ static inline void ghci_write(struct ghci_device *gdev, u32 reg, u32 value)
 
 static inline bool ghci_has_walker(const struct ghci_device *gdev)
 {
-	return !!(gdev->boot_caps & GHCI_BOOT_CAP_HW_WALKER);
+	return !!(gdev->boot_caps & GHCI_BOOT_CAP_MMU);
 }
 
 static inline bool ghci_has_prot(const struct ghci_device *gdev)

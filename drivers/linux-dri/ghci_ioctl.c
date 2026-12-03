@@ -560,10 +560,17 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 		if (wret < 0) {
 			ret = wret;
 		} else {
-			if (!(ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) &
-			      BIT(vm->session_id))) {
-				ghci_sched_queue_fault(gdev);
-				flush_work(&gdev->fault_work);
+			{
+				u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
+				u32 fsid = GHCI_FAULT_SESSION_ID(
+					ghci_read(gdev, GHCI_REG_FAULT_SESSION));
+
+				if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
+				     fsid == vm->session_id) ||
+				    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
+					ghci_sched_queue_fault(gdev);
+					flush_work(&gdev->fault_work);
+				}
 			}
 
 			if (finished->error)

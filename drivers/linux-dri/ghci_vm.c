@@ -162,12 +162,17 @@ static int ghci_hw_session_open(struct ghci_device *gdev, u32 session_id)
 	if (ret)
 		return ret;
 
-	if (!(ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) & BIT(session_id))) {
+	{
 		u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
+		u32 fsid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
-		if (fi)
-			ghci_write(gdev, GHCI_REG_FAULT_INFO, fi);
-		return -ENOMEM;
+		if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
+		     fsid == session_id) ||
+		    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
+			if (fi)
+				ghci_write(gdev, GHCI_REG_FAULT_INFO, fi);
+			return -ENOMEM;
+		}
 	}
 
 	return 0;

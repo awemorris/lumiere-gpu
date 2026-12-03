@@ -472,7 +472,7 @@ module ghci_probe #(
 			17'h00038: check32("Offset 0x038 (IRQ_STATUS)", val, 32'd0);
 			17'h0003C: check32("Offset 0x03C (IRQ_ENABLE)", val, 32'h00000007);
 			17'h00040: check32("Offset 0x040 (IRQ_SET)", val, 32'd0);
-			17'h00044: check32("Offset 0x044 (SCRATCH)", val, 32'hDEADBEEF);
+			17'h00044: check32("Offset 0x044 (SCRATCH retired 0)", val, 32'd0);
 			17'h00048: check32("Offset 0x048 (WDT_CYCLES)", val, 32'h0000CAFE);
 			17'h0004C: check32("Offset 0x04C (RESIDENT_WARPS)", val, 32'd0);
 			17'h00050: check32("Offset 0x050 (reserved 0)", val, 32'd0);
@@ -489,8 +489,8 @@ module ghci_probe #(
 			17'h00060: check32("Offset 0x060 (TIMESTAMP_HI)", val, 32'd0);
 			17'h00064: check32("Offset 0x064 (GCLK_HZ)", val, 32'd0);
 			17'h00068: check32("Offset 0x068 (NATIVE_ISA_ID)", val, 32'd0);
-			17'h00074: ; /* DIAG_CP_PC */
-			17'h00078: ; /* DIAG_CP_STATUS */
+			17'h00074: check32("Offset 0x074 (DIAG_CP_PC retired 0)", val, 32'd0);
+			17'h00078: check32("Offset 0x078 (DIAG_CP_STATUS retired 0)", val, 32'd0);
 			17'h00080: check32("Offset 0x080 (EXT_CAP_FMT0)", val, 32'd0);
 			17'h00084: check32("Offset 0x084 (EXT_CAP_FEATURE)", val, 32'd0);
 			default: begin
@@ -544,14 +544,12 @@ module ghci_probe #(
 		check32("MEM VRAM_BASE_LO", val, LOCAL_BASE);
 		host_read(17'h00108, val);
 		check32("MEM VRAM_SIZE_LO", val, LOCAL_BYTES);
+		host_read(17'h00120, val);
+		check32("MEM HOST_LIMIT_LO", val, HOST_LIMIT);
 		host_read(17'h00128, val);
 		check32("MEM WINDOW_SIZE_LO", val, WINDOW_BYTES);
-		host_read(17'h001EC, val);
-		check32("MEM HOST_LIMIT", val, HOST_LIMIT);
-		host_read(17'h001F0, val);
+		host_read(17'h00130, val);
 		check32("MEM WINDOW_CTRL reset", val, 32'd1);
-		host_read(17'h001F4, val);
-		check32("MEM MEM_CACHE_CFG reads 0", val, 32'd0);
 
 		/* Verify capabilities from dut.cp.u_caps */
 		check32("u_caps DEVICE_CAPS", dut.cp.u_caps.device_caps, CALC_DEV_CAPS);

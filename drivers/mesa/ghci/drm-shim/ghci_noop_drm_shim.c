@@ -110,28 +110,28 @@ ghci_shim_example_caps(uint32_t *c)
    c[GHCI_CAPS_WORD_DEVICE_ID] = 0x7024;
    c[GHCI_CAPS_WORD_FMT_LIMITS] = 1;
    c[GHCI_CAPS_WORD_FMT_FIRST_REG] = GHCI_CAPS_WORD_FMT_BASE;
-   c[GHCI_CAPS_WORD_FMT_COUNT_REG] = 157;
+   c[GHCI_CAPS_WORD_FMT_COUNT_REG] = GHCI_CAPS_MAX_FMT_COUNT;
 
    uint32_t *f = &c[GHCI_CAPS_WORD_FMT_BASE];
-   f[VK_FORMAT_R8G8B8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt) |
-                                 FMT_BUF(B_VERTEX | B_UNIFORM);
-   f[VK_FORMAT_B8G8R8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt);
-   f[VK_FORMAT_R8G8B8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
-   f[VK_FORMAT_B8G8R8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
-   f[VK_FORMAT_R5G6B5_UNORM_PACK16] = FMT_OPT(rt) | FMT_LIN(rt);
-   f[VK_FORMAT_D24_UNORM_S8_UINT] = FMT_OPT(F_DS | F_SAMPLED) |
-                                    FMT_LIN(F_DS | F_SAMPLED);
-   f[VK_FORMAT_D32_SFLOAT] = FMT_OPT(F_DS | F_SAMPLED) |
-                             FMT_LIN(F_DS | F_SAMPLED);
-   f[VK_FORMAT_R32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
-                             FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
-   f[VK_FORMAT_R32G32_SFLOAT] = FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
-   f[VK_FORMAT_R32G32B32_SFLOAT] = FMT_BUF(B_VERTEX);
-   f[VK_FORMAT_R32G32B32A32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
+   f[GHCI_FMT_R8G8B8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt) |
+                                FMT_BUF(B_VERTEX | B_UNIFORM);
+   f[GHCI_FMT_B8G8R8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt);
+   f[GHCI_FMT_R8G8B8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
+   f[GHCI_FMT_B8G8R8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
+   f[GHCI_FMT_R5G6B5_UNORM_P16] = FMT_OPT(rt) | FMT_LIN(rt);
+   f[GHCI_FMT_D24_UNORM_S8_UINT] = FMT_OPT(F_DS | F_SAMPLED) |
+                                   FMT_LIN(F_DS | F_SAMPLED);
+   f[GHCI_FMT_D32_SFLOAT] = FMT_OPT(F_DS | F_SAMPLED) |
+                            FMT_LIN(F_DS | F_SAMPLED);
+   f[GHCI_FMT_R32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
+                            FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
+   f[GHCI_FMT_R32G32_SFLOAT] = FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
+   f[GHCI_FMT_R32G32B32_SFLOAT] = FMT_BUF(B_VERTEX);
+   f[GHCI_FMT_R32G32B32A32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
                                       FMT_BUF(B_VERTEX | B_UNIFORM |
                                               B_STORAGE);
-   f[VK_FORMAT_R32_UINT] = FMT_OPT(F_STORAGE) |
-                           FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
+   f[GHCI_FMT_R32_UINT] = FMT_OPT(F_STORAGE) |
+                          FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
 }
 
 static void
@@ -495,7 +495,7 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
       const struct drm_ghci_dev_info info = {
          .ghci_version = GHCI_VERSION_VALUE,
          .boot_caps = GHCI_BOOT_CAP_CP |
-                      (ghci_shim_mmu ? GHCI_BOOT_CAP_HW_WALKER : 0),
+                      (ghci_shim_mmu ? GHCI_BOOT_CAP_MMU : 0),
          .device_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS],
          .ext_cap_feature = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE],
          .address_mode = ghci_shim_mmu ? DRM_GHCI_ADDRESS_MMU

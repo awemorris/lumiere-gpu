@@ -145,8 +145,7 @@ module atg_kc705_pcie_tb;
 		end
 	endtask
 
-	localparam [16:0] DC = GHCI_DISP2_BASE;
-	localparam [16:0] MEM_WINDOW_CTRL = 17'h001E0 + GHCI_MEM_WINDOW_CTRL;	/* MEM at 0x1E0 (EXTCAP) */
+	localparam [16:0] MEM_WINDOW_CTRL = GHCI_REG_MEM_WINDOW_CTRL;
 	reg [127:0] q, q2;
 	reg [511:0] b4, b4r;
 	integer n, i;
@@ -165,9 +164,8 @@ module atg_kc705_pcie_tb;
 		/* bar0 */
 		expect_reg(GHCI_MAGIC, GHCI_MAGIC_VALUE, 32'hFFFFFFFF);
 		expect_reg(GHCI_VERSION, {GHCI_VERSION_MAJOR, 16'd0}, 32'hFFFF0000);
-		wr(GHCI_SCRATCH, 32'h1234_5678);
-		expect_reg(GHCI_SCRATCH, 32'h1234_5678, 32'hFFFFFFFF);
-		expect_reg(DC | GHCI_DC_ID, GHCI_DC_ID_VALUE, 32'hFFFFFFFF);
+		wr(17'h00044, 32'h1234_5678);
+		expect_reg(17'h00044, 32'h0000_0000, 32'hFFFFFFFF);
 		n = 0;
 		rd(GHCI_STATUS, v);
 		while (!v[GHCI_STATUS_MEM_READY] && n < 200) begin
@@ -290,40 +288,7 @@ module atg_kc705_pcie_tb;
 		wr(GHCI_IRQ_SET, 32'd1 << GHCI_IRQ_SOFT);
 		expect_msi(3);
 		wr(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT);
-		/* the DC's DISPLAY (VSYNC summary): 32 x 4 */
-		wr(DC | GHCI_DC_TIMING, 32'd32);
-		wr(DC | (GHCI_DC_TIMING + 17'h04), 32'd2);
-		wr(DC | (GHCI_DC_TIMING + 17'h08), 32'd4);
-		wr(DC | (GHCI_DC_TIMING + 17'h0C), 32'd4);
-		wr(DC | (GHCI_DC_TIMING + 17'h10), 32'd4);
-		wr(DC | (GHCI_DC_TIMING + 17'h14), 32'd1);
-		wr(DC | (GHCI_DC_TIMING + 17'h18), 32'd1);
-		wr(DC | (GHCI_DC_TIMING + 17'h1C), 32'd1);
-		wr(DC | GHCI_DC_FB_SIZE, {16'd4, 16'd32});
-		wr(DC | GHCI_DC_FB_STRIDE, 32'd128);
-		wr(DC | GHCI_DC_IRQ_ENABLE, 32'd1 << GHCI_DC_IRQ_VSYNC);
-		wr(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_DISPLAY);
-		expect_msi(3);
-		wr(DC | GHCI_DC_CTRL, (32'd1 << GHCI_DC_CTRL_ENABLE) |
-			(32'd1 << GHCI_DC_CTRL_TEST_PATTERN));
-		n = 0;
-		while (dut.pcie.msi_count == 3 && n < 400) begin
-			wait_uclk(25);
-			n = n + 1;
-		end
-		if (dut.pcie.msi_count == 3)
-			fail("no MSI for the DC's DISPLAY");
-		rd(GHCI_IRQ_STATUS, v);
-		if (!v[GHCI_IRQ_DISPLAY])
-			fail("IRQ_STATUS.DISPLAY not set");
-		/* more frames: the line stays 1, no more messages */
-		wait_uclk(5000);
-		if (dut.pcie.msi_count != 4)
-			fail("not one MSI for the DC's DISPLAY");
-		wr(DC | GHCI_DC_CTRL, 32'd0);
-		wr(DC | GHCI_DC_IRQ_ENABLE, 32'd0);
-		wr(DC | GHCI_DC_IRQ_STATUS, 32'd1 << GHCI_DC_IRQ_VSYNC);
-		wr(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_DISPLAY);
+		/* DISP2 MMIO window retired in GHCI 1.0 */
 		wr(GHCI_IRQ_ENABLE, 32'd0);
 		if (errors == 0)
 			$display("PASS atg_kc705_pcie.msi");

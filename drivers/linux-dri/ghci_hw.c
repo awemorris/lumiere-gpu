@@ -101,11 +101,14 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 		return -ENODEV;
 	}
 
-	if (gdev->boot_caps & BIT(3)) { /* CAP_BOOT_MEM */
+	if (gdev->boot_caps & GHCI_BOOT_CAP_MEM) {
 		gdev->mem_regs = GHCI_REG_MEM_VRAM_BASE_LO;
-		gdev->local_base = ghci_read(gdev, GHCI_REG_MEM_VRAM_BASE_LO);
-		gdev->local_size = ghci_read(gdev, GHCI_REG_MEM_VRAM_SIZE_LO);
-		gdev->host_limit = ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_LO);
+		gdev->local_base = ((u64)ghci_read(gdev, GHCI_REG_MEM_VRAM_BASE_HI) << 32) |
+				   ghci_read(gdev, GHCI_REG_MEM_VRAM_BASE_LO);
+		gdev->local_size = ((u64)ghci_read(gdev, GHCI_REG_MEM_VRAM_SIZE_HI) << 32) |
+				   ghci_read(gdev, GHCI_REG_MEM_VRAM_SIZE_LO);
+		gdev->host_limit = ((u64)ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_HI) << 32) |
+				   ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_LO);
 	}
 	if (gdev->boot_caps & BIT(2)) /* CAP_PROT */
 		gdev->prot_regs = GHCI_REG_PROT_CAPS;
@@ -165,23 +168,6 @@ static int ghci_reset(struct ghci_device *gdev)
 	if (ret) {
 		drm_err(&gdev->drm, "memory not ready (status %08x)\n",
 			ghci_read(gdev, GHCI_REG_STATUS));
-		return -EIO;
-	}
-
-	return 0;
-}
-
-static int ghci_check_scratch(struct ghci_device *gdev)
-{
-	u32 first, second;
-
-	ghci_write(gdev, GHCI_REG_SCRATCH, GHCI_SCRATCH_FIRST);
-	first = ghci_read(gdev, GHCI_REG_SCRATCH);
-	ghci_write(gdev, GHCI_REG_SCRATCH, GHCI_SCRATCH_SECOND);
-	second = ghci_read(gdev, GHCI_REG_SCRATCH);
-	if (first != GHCI_SCRATCH_FIRST || second != GHCI_SCRATCH_SECOND) {
-		drm_err(&gdev->drm, "SCRATCH reads %08x and %08x\n", first,
-			second);
 		return -EIO;
 	}
 
@@ -283,14 +269,6 @@ static void ghci_cp_run(struct ghci_device *gdev)
 	ghci_write(gdev, GHCI_REG_RING_SIZE, gdev->ring_bytes);
 	ghci_write(gdev, GHCI_REG_RING_WPTR, 0);
 
-	if (gdev->cp_heap) {
-		ghci_write(gdev, GHCI_REG_CP_HEAP_BASE,
-			   lower_32_bits(gdev->cp_heap_dma));
-		ghci_write(gdev, GHCI_REG_CP_HEAP_LIMIT,
-			   lower_32_bits(gdev->cp_heap_dma +
-					 GHCI_CP_HEAP_BYTES));
-	}
-
 	if (gdev->wdt_cycles)
 		ghci_write(gdev, GHCI_REG_WDT_CYCLES, gdev->wdt_cycles);
 
@@ -309,15 +287,15 @@ static void ghci_cp_run(struct ghci_device *gdev)
 void ghci_hw_log_fault(struct ghci_device *gdev, const char *what)
 {
 	drm_err(&gdev->drm,
-		"%s: STATUS %08x CTRL %08x FAULT_INFO %08x FAULT_ADDR %08x%08x RPTR %u WPTR %u CP_PC %08x CP_STATUS %08x\n",
+		"%s: STATUS %08x CTRL %08x FAULT_INFO %08x FAULT_ADDR %08x%08x RPTR %u WPTR %u FAULT_SESS %08x SESS_ACT %08x\n",
 		what, ghci_read(gdev, GHCI_REG_STATUS),
 		ghci_read(gdev, GHCI_REG_CTRL),
 		ghci_read(gdev, GHCI_REG_FAULT_INFO),
 		ghci_read(gdev, GHCI_REG_FAULT_ADDR_HI),
 		ghci_read(gdev, GHCI_REG_FAULT_ADDR_LO),
 		ghci_read(gdev, GHCI_REG_RING_RPTR), gdev->wptr,
-		ghci_read(gdev, GHCI_REG_DIAG_CP_PC),
-		ghci_read(gdev, GHCI_REG_DIAG_CP_STATUS));
+		ghci_read(gdev, GHCI_REG_FAULT_SESSION),
+		ghci_read(gdev, GHCI_REG_SESSION_ACTIVE));
 }
 
 /*
@@ -370,9 +348,9 @@ void ghci_hw_close_local_window(struct ghci_device *gdev)
 	if (!gdev->mem_regs)
 		return;
 
-	if (ghci_read(gdev, gdev->mem_regs + GHCI_MEM_WINDOW_CTRL) &
+	if (ghci_read(gdev, GHCI_REG_MEM_WINDOW_CTRL) &
 	    GHCI_MEM_WINDOW_ENABLE)
-		ghci_write(gdev, gdev->mem_regs + GHCI_MEM_WINDOW_CTRL, 0);
+		ghci_write(gdev, GHCI_REG_MEM_WINDOW_CTRL, 0);
 }
 
 /*
@@ -455,6 +433,63 @@ static void ghci_log_caps(struct ghci_device *gdev)
 	}
 }
 
+static int ghci_hw_enable_mmu(struct ghci_device *gdev)
+{
+	u32 qp[5 + 4];
+	u32 en[6 + 4];
+	u64 seq;
+	u32 init_bytes;
+	int ret;
+
+	memset(gdev->cp_heap, 0, 64);
+	qp[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_QUERY_PT_MEM, 5, 0);
+	qp[1] = lower_32_bits(gdev->cp_heap_dma);
+	qp[2] = upper_32_bits(gdev->cp_heap_dma);
+	qp[3] = 64;
+	qp[4] = 0;
+
+	mutex_lock(&gdev->ring_lock);
+	seq = gdev->fence_emitted + 1;
+	ghci_fence_packet(gdev, &qp[5], seq);
+	ret = ghci_ring_emit_locked(gdev, qp, ARRAY_SIZE(qp));
+	if (!ret)
+		gdev->fence_emitted = seq;
+	mutex_unlock(&gdev->ring_lock);
+	if (ret)
+		return ret;
+
+	ret = ghci_fence_wait(gdev, seq, 1000);
+	if (ret)
+		return ret;
+
+	init_bytes = le32_to_cpu(((__le32 *)gdev->cp_heap)[2]);
+	if (init_bytes == 0 || init_bytes > GHCI_CP_HEAP_BYTES) {
+		drm_err(&gdev->drm, "MMU init_pt_bytes=%u out of range (heap=%u)\n",
+			init_bytes, GHCI_CP_HEAP_BYTES);
+		return -ENOMEM;
+	}
+
+	memset(gdev->cp_heap, 0, init_bytes);
+	en[0] = GHCI_MAKE_HEADER(GHCI_CMD_MMU_ENABLE, 6, 0);
+	en[1] = 0;
+	en[2] = lower_32_bits(gdev->cp_heap_dma);
+	en[3] = upper_32_bits(gdev->cp_heap_dma);
+	en[4] = init_bytes;
+	en[5] = 0;
+
+	mutex_lock(&gdev->ring_lock);
+	seq = gdev->fence_emitted + 1;
+	ghci_fence_packet(gdev, &en[6], seq);
+	ret = ghci_ring_emit_locked(gdev, en, ARRAY_SIZE(en));
+	if (!ret)
+		gdev->fence_emitted = seq;
+	mutex_unlock(&gdev->ring_lock);
+	if (ret)
+		return ret;
+
+	return ghci_fence_wait(gdev, seq, 1000);
+}
+
 int ghci_hw_init(struct ghci_device *gdev)
 {
 	int ret;
@@ -491,10 +526,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	ret = ghci_check_scratch(gdev);
-	if (ret)
-		return ret;
-
 	ret = ghci_alloc_memory(gdev);
 	if (ret)
 		return ret;
@@ -513,6 +544,13 @@ int ghci_hw_init(struct ghci_device *gdev)
 	if (ret) {
 		ghci_hw_log_fault(gdev, "capability block not written");
 		goto fail;
+	}
+	if (ghci_has_walker(gdev)) {
+		ret = ghci_hw_enable_mmu(gdev);
+		if (ret) {
+			ghci_hw_log_fault(gdev, "MMU enable failed");
+			goto fail;
+		}
 	}
 	if (gdev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAPS_MAGIC) {
 		drm_err(&gdev->drm,

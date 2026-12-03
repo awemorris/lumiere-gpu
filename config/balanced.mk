@@ -63,8 +63,8 @@ CONFIG_ROP_FAST_CLEAR    = 1
 #   HOST_PA_BITS = 40 (1 TiB PCIe PA, standard PCIe root complex host memory)
 CONFIG_GPU_VA_BITS       = 32
 CONFIG_HOST_PA_BITS      = 40
-# ATG1 では hardware walker は未統合で、DEVICE_CAPS の HW_WALKER は 0
-CONFIG_CP_AUTONOMOUS_MMU = 0
+# KC705 has 1 GiB local DDR3 (LOCAL_BYTES != 0), which requires CAP_MMU == 1.
+CONFIG_CP_AUTONOMOUS_MMU = 1
 CONFIG_CP_USE_RV32_CORE  = 0
 CONFIG_MC_ENABLE_PROT    = 1
 CONFIG_MC_L2_CACHE_KB    = 64

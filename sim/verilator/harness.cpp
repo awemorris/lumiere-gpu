@@ -517,7 +517,6 @@ int scene_main()
 #else
 	expect("DEVICE_CAPS[25] (texture filter)", (cap_words[GHCI_CAP_WORD_DEVICE_CAPS] >> 25) & 1, 0);
 #endif
-	expect("EXTCAP_PRESENT retired (0)", cap_words[GHCI_CAP_WORD_EXTCAP_PRESENT], 0);
 #endif
 #if defined(MSAA) || defined(CORE)
 	expect("DEVICE_CAPS[31] (4x multisampling)", (cap_words[GHCI_CAP_WORD_DEVICE_CAPS] >> 31) & 1, 1);
@@ -533,7 +532,6 @@ int scene_main()
 #else
 	expect("EXT_CAP_FEATURE[12] (early-z)", (cap_words[GHCI_CAP_WORD_EXT_CAP_FEATURE] >> 12) & 1, 0);
 #endif
-	expect("EXTCAP_PRESENT retired (0)", cap_words[GHCI_CAP_WORD_EXTCAP_PRESENT], 0);
 	for (auto &w : fmts) {
 		if (w[0] < 157) {
 			uint32_t packed = cap_words[GHCI_CAP_WORD_FMT_BASE + w[0]];

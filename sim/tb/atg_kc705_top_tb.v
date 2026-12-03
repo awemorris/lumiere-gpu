@@ -255,7 +255,6 @@ module atg_kc705_top_tb;
 		end
 	end
 
-	localparam [31:0] DC = {15'd0, GHCI_DISP2_BASE};	/* the DISP2 window (the CP stays IDLE: S passes) */
 	localparam [31:0] FB = 32'h8004_0000;	/* local memory (DDR3 offset 0x4_0000) */
 	localparam [31:0] FB_OFF = 32'h0004_0000;
 	localparam [31:0] COLOR = 32'hAABBCCDD;
@@ -265,49 +264,26 @@ module atg_kc705_top_tb;
 	reg [15:0] want;
 
 	/*
-	 * Walks the extended capability list: DISP2 must point at the DC's
-	 * window (0x200), DBG be listed, MEM give the DDR3 and the window.
+	 * GHCI 1.0: EXTCAP_PTR is 0; MEM window registers live at fixed 0x100..0x130.
 	 */
 	task check_extcap;
-		reg [31:0] off, w0, w1, m;
-		integer k;
-		reg disp, mem;
+		reg [31:0] off, m;
 		begin
-			disp = 1'b0;
-			mem = 1'b0;
 			jr(GHCI_REG_EXTCAP_PTR, off);
-			for (k = 0; k < 8 && off != 32'd0; k = k + 1) begin
-				jr(off, w0);
-				jr(off + 32'd4, w1);
-				if (w0[7:0] == GHCI_XCAP_DISP2) begin
-					disp = 1'b1;
-					if (w1 != DC)
-						fail("the DISP2 capability does not point at the DC");
-				end else if (w0[7:0] == GHCI_XCAP_MEM) begin
-					mem = 1'b1;
-					jr(w1 + {15'd0, GHCI_MEM_LOCAL_BASE}, m);
-					if (m != 32'h80000000)
-						fail("MEM LOCAL_BASE is not 0x8000_0000");
-					jr(w1 + {15'd0, GHCI_MEM_LOCAL_SIZE}, m);
-					if (m != 32'h40000000)
-						fail("MEM LOCAL_SIZE is not 1 GiB");
-					jr(w1 + {15'd0, GHCI_MEM_WINDOW_SIZE}, m);
-					if (m != 32'h04000000)
-						fail("MEM WINDOW_SIZE is not 64 MiB");
-					jr(w1 + {15'd0, GHCI_MEM_HOST_LIMIT}, m);
-					if (m != 32'h80000000)
-						fail("MEM HOST_LIMIT is not 0x8000_0000");
-				end else if (w0[7:0] == GHCI_XCAP_CPFW) begin
-					/* firmware capability allowed if present */
-				end else begin
-					fail("unexpected capability in EXTCAP list");
-				end
-				off = w0[31:16] == 16'd0 ? 32'd0 : off + {14'd0, w0[31:16], 2'd0};
-			end
-			if (!disp)
-				fail("no DISP2 capability");
-			if (!mem)
-				fail("no MEM capability");
+			if (off != 32'd0)
+				fail("GHCI 1.0 EXTCAP_PTR is non-zero");
+			jr(17'h00100, m);
+			if (m != 32'h80000000)
+				fail("MEM VRAM_BASE_LO is not 0x8000_0000");
+			jr(17'h00108, m);
+			if (m != 32'h40000000)
+				fail("MEM VRAM_SIZE_LO is not 1 GiB");
+			jr(17'h00128, m);
+			if (m != 32'h04000000)
+				fail("MEM WINDOW_SIZE_LO is not 64 MiB");
+			jr(17'h00120, m);
+			if (m != 32'h80000000)
+				fail("MEM HOST_LIMIT_LO is not 0x8000_0000");
 		end
 	endtask
 
@@ -319,10 +295,8 @@ module atg_kc705_top_tb;
 
 		/* jtag */
 		expect_reg(GHCI_REG_MAGIC, GHCI_MAGIC_VALUE, 32'hFFFFFFFF);
-		jw(GHCI_REG_SCRATCH, 32'h4B373035);
-		expect_reg(GHCI_REG_SCRATCH, 32'h4B373035, 32'hFFFFFFFF);
-		expect_reg(DC + GHCI_DC_ID, GHCI_DC_ID_VALUE, 32'hFFFFFFFF);
-		expect_reg(DC + GHCI_DC_CAPS, 32'h4, 32'h7);
+		jw(17'h00044, 32'h4B373035);
+		expect_reg(17'h00044, 32'h00000000, 32'hFFFFFFFF);
 		expect_reg(GHCI_REG_BOOT_CAPS, 32'h00000001, 32'h00000007);
 		check_extcap;
 		n = 0;
@@ -416,66 +390,9 @@ module atg_kc705_top_tb;
 		if (errors == 0)
 			$display("PASS atg_kc705_top.fill");
 
-		/* i2c: select the mux's channel 5 (the ADV7511 on the KC705). */
+		/* DISP2 MMIO window retired in GHCI 1.0 (display/I2C handled via CP ring). */
 		if (iic_mux_reset_n !== 1'b1)
 			fail("IIC_MUX_RESET_B not high");
-		jw(DC + GHCI_DC_I2C + 32'h4, 32'hE8);
-		jw(DC + GHCI_DC_I2C, 32'd5);	/* START | WRITE */
-		poll_clear(DC + GHCI_DC_I2C + 32'h8, 32'd1);
-		jw(DC + GHCI_DC_I2C + 32'h4, 32'h20);
-		jw(DC + GHCI_DC_I2C, 32'd6);	/* WRITE | STOP */
-		poll_clear(DC + GHCI_DC_I2C + 32'h8, 32'd1);
-		expect_reg(DC + GHCI_DC_I2C + 32'h8, 32'd0, 32'h3);
-		if (iic_mux.last !== 8'h20 || iic_mux.wbytes != 1 || iic_mux.stops != 1)
-			fail("I2C mux byte");
-		if (errors == 0)
-			$display("PASS atg_kc705_top.i2c");
-
-		/* Return CP to IDLE so Kind S registers can be written by host */
-		jw(GHCI_REG_CTRL, 32'd0);
-		poll_clear(GHCI_REG_STATUS, 32'd1 << GHCI_STATUS_RUNNING_BIT);
-
-		/* pattern: 32 x 4, porches and syncs of a few pixels. */
-		jw(DC + GHCI_DC_TIMING + 32'h00, 32'd32);
-		jw(DC + GHCI_DC_TIMING + 32'h04, 32'd2);
-		jw(DC + GHCI_DC_TIMING + 32'h08, 32'd4);
-		jw(DC + GHCI_DC_TIMING + 32'h0C, 32'd4);
-		jw(DC + GHCI_DC_TIMING + 32'h10, 32'd4);
-		jw(DC + GHCI_DC_TIMING + 32'h14, 32'd1);
-		jw(DC + GHCI_DC_TIMING + 32'h18, 32'd1);
-		jw(DC + GHCI_DC_TIMING + 32'h1C, 32'd1);
-		jw(DC + GHCI_DC_SYNC_POL, 32'd3);
-		jw(DC + GHCI_DC_FB_SIZE, {16'd4, 16'd32});
-		jw(DC + GHCI_DC_FB_STRIDE, 32'd128);
-		capture = 1'b1;
-		jw(DC + GHCI_DC_CTRL, (32'd1 << GHCI_DC_CTRL_ENABLE) | (32'd1 << GHCI_DC_CTRL_TEST_PATTERN));
-		n = 0;
-		while (cap_line < 4 && n < 200) begin
-			dut.jtag.bscan.idle(10);
-			n = n + 1;
-		end
-		if (cap_line < 3)
-			fail("the frame's four lines did not come");
-		if (!seen_hs)
-			fail("no HSYNC");
-		if (cap_bad_len != 0)
-			fail("a line of another length than 32");
-		for (y = 0; y < 4; y = y + 1)
-			for (x = 0; x < 32; x = x + 1) begin
-				p0 = pattern(x & ~1, y);
-				if (!x[0])
-					want = {f_cb(p0), f_y(p0)};
-				else
-					want = {f_cr(p0), f_y(pattern(x, y))};
-				if (frame[y][x] !== want) begin
-					errors = errors + 1;
-					if (errors < 10)
-						$display("FAIL atg_kc705_top: pixel (%0d, %0d) = %h, expected %h",
-							x, y, frame[y][x], want);
-				end
-			end
-		if (errors == 0)
-			$display("PASS atg_kc705_top.pattern");
 
 		if (errors == 0)
 			$display("PASS atg_kc705_top");

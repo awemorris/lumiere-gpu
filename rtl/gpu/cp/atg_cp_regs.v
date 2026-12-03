@@ -895,8 +895,8 @@ module atg_cp_regs #(
 	wire sel_scr_raw = (roff_sel_in == GHCI_REG_SCRATCH[11:0]);
 	wire sel_cnt_raw = 1'b0;
 	wire sel_prf_raw = 1'b0;
-	wire sel_pc_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_PC[11:0]);
-	wire sel_st_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_STATUS[11:0]);
+	wire sel_pc_raw  = 1'b0;
+	wire sel_st_raw  = 1'b0;
 	wire sel_cnthi_raw = (roff_sel_in == GHCI_REG_TIMESTAMP_HI[11:0]);
 
 	wire [1:0] sel_scr_b, sel_cnt_b, sel_prf_b, sel_pc_b, sel_st_b, sel_cnthi_b;
@@ -1028,8 +1028,8 @@ module atg_cp_regs #(
 	wire sel_scr_raw = (roff_sel_in == GHCI_REG_SCRATCH[11:0]);
 	wire sel_cnt_raw = 1'b0;
 	wire sel_prf_raw = 1'b0;
-	wire sel_pc_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_PC[11:0]);
-	wire sel_st_raw  = (roff_sel_in == GHCI_REG_DIAG_CP_STATUS[11:0]);
+	wire sel_pc_raw  = 1'b0;
+	wire sel_st_raw  = 1'b0;
 	wire sel_cnthi_raw = (roff_sel_in == GHCI_REG_TIMESTAMP_HI[11:0]);
 
 	wire [1:0] sel_scr_b, sel_cnt_b, sel_prf_b, sel_pc_b, sel_st_b, sel_cnthi_b;
@@ -1206,8 +1206,8 @@ module atg_cp_regs #(
 		end else if (reg_rd) begin
 			sel_scr_q   <= {2{(roff_pre_lo == GHCI_REG_SCRATCH[7:0])}};
 			sel_cnt_q   <= 2'd0;
-			sel_pc_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_PC[7:0])}};
-			sel_st_q    <= {2{(roff_pre_lo == GHCI_REG_DIAG_CP_STATUS[7:0])}};
+			sel_pc_q    <= 2'd0;
+			sel_st_q    <= 2'd0;
 			sel_cnthi_q <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_HI[7:0])}};
 			r_off_q0    <= reg_raddr[11:2];
 			r_off_q1    <= reg_raddr[11:2];

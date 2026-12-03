@@ -1411,10 +1411,6 @@ fw_cmd_vm_map_packet(
 		return;
 	}
 
-	if (fw_mmu_walker_present() && !mmu_enabled) {
-		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
-	}
 	if (fw_mmu_walker_present()) {
 		uint32_t req_pt_bytes;
 		fw_mmu_set_pt_mem(pt_mem_pa, pt_mem_bytes);
@@ -1491,10 +1487,6 @@ fw_cmd_vm_unmap_packet(
 		return;
 	}
 
-	if (fw_mmu_walker_present() && !mmu_enabled) {
-		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
-	}
 	if (fw_mmu_walker_present()) {
 		error = fw_mmu_unmap_ex(session_id, flags, gpu_va, size_bytes, comp_pa, max_entries, &freed_total);
 	} else if (fw_prot_present()) {
@@ -1544,10 +1536,6 @@ fw_cmd_session_open_packet(
 		command->status = FW_VK_ERROR_UNKNOWN;
 		return;
 	}
-	if (fw_mmu_walker_present() && !mmu_enabled) {
-		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
-	}
 	if (fw_mmu_walker_present()) {
 		if (!mmu_enabled || init_pt_pa == 0u || !ghci_pt_pa_valid(init_pt_pa, 4096u) ||
 		    (init_pt_pa & 0xFFFu) != 0u || init_pt_bytes < 4096u) {
@@ -1572,10 +1560,6 @@ fw_cmd_session_open_packet(
 			command->status = (error == -3) ? FW_VK_ERROR_UNKNOWN : FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 			return;
 		}
-	}
-	if (fw_mmu_walker_present() && !mmu_enabled) {
-		command->status = FW_VK_ERROR_UNKNOWN;
-		return;
 	}
 	if (fw_mmu_walker_present()) {
 		error = fw_mmu_session_open_pt(session_id, init_pt_pa);
@@ -2154,8 +2138,6 @@ fw_cmd_draw_indirect_packet(
 		return;
 	}
 	if (!ghci_require_mmu(command))
-		return;
-	if (bound_session_dropped != 0u)
 		return;
 	if (bound_session_dropped != 0u)
 		return;

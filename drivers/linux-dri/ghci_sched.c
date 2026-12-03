@@ -241,7 +241,8 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 	fault_info = ghci_read(gdev, GHCI_REG_FAULT_INFO);
 	sid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
-	if (!(status & GHCI_STATUS_FAULTED) && ghci_has_prot(gdev) &&
+	if (!(status & GHCI_STATUS_FAULTED) &&
+	    (ghci_has_prot(gdev) || ghci_has_walker(gdev)) &&
 	    GHCI_FAULT_KIND(fault_info) != GHCI_FAULT_KIND_NONE &&
 	    sid >= 1) {
 		struct ghci_vm *vm;
@@ -263,7 +264,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 
 	if ((status & GHCI_STATUS_FAULTED) ||
 	    (GHCI_FAULT_KIND(fault_info) != GHCI_FAULT_KIND_NONE &&
-	     (!ghci_has_prot(gdev) || sid == 0))) {
+	     (!(ghci_has_prot(gdev) || ghci_has_walker(gdev)) || sid == 0))) {
 		ghci_recover(gdev, NULL);
 	}
 }
