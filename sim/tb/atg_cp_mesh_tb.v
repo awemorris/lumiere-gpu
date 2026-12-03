@@ -68,7 +68,9 @@ module atg_cp_mesh_tb;
 		.busy(busy), .cmd_active(cmd_active), .seq_st(),
 		.fault(fault), .fault_kind(), .fault_addr(), .fault_tag(),
 		.caps_r_idx(), .caps_r_data(32'd0), .caps_fw_stall(1'b0),
-		.bound_session()
+		.bound_session(), .bound_sess_closed(1'b0),
+		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
+		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);
 
 	reg saw_grid_x = 0, saw_grid_y = 0, saw_grid_z = 0;

@@ -228,8 +228,8 @@ module atg_su_pk #(
 		wire [15:0] lb_lo, lb_hi;
 		genvar ghs;
 		for (ghs = 0; ghs < 8; ghs = ghs + 1) begin : g_hsw_2b
-			wire en_lo = (l < 2) ? en_post_pk5[l*8 + ghs] : (l < 4) ? en_post_pk6[(l-2)*8 + ghs] : (l < 6) ? en_post_pk7[(l-4)*8 + ghs] : en_post_pk8[(l-6)*8 + ghs];
-			wire en_hi = (l < 2) ? en_post_pk9[l*8 + ghs] : (l < 4) ? en_post_pk10[(l-2)*8 + ghs] : (l < 6) ? en_post_pk11[(l-4)*8 + ghs] : en_post_pk12[(l-6)*8 + ghs];
+			wire en_lo = (l < 2) ? en_post_pk5[l*8 + ghs] : (l < 4) ? en_post_pk6[(l-2)*8 + ghs] : (l < 6) ? en_post_pk7[(l-4)*8 + ghs] : en_post_pk8[((l-6)*8 + ghs) & 15];
+			wire en_hi = (l < 2) ? en_post_pk9[l*8 + ghs] : (l < 4) ? en_post_pk10[(l-2)*8 + ghs] : (l < 6) ? en_post_pk11[(l-4)*8 + ghs] : en_post_pk12[((l-6)*8 + ghs) & 15];
 			wire sel_2b_lo = hsel_sw_lo_b && en_lo;
 			wire sel_2b_hi = hsel_sw_hi_b && en_hi;
 			assign lb_lo[ghs*2 +: 2] = sel_2b_lo ? lb0[16 + ghs*2 +: 2] : lb0[ghs*2 +: 2];

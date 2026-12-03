@@ -119,6 +119,20 @@ prot_tbase64(void)
 	       (uint64_t)hw_read(HW_PROT_TBASE);
 }
 
+static uint64_t
+prot_g0_64(void)
+{
+	return ((uint64_t)hw_read(HW_PROT_G0_HI) << 32) |
+	       (uint64_t)hw_read(HW_PROT_G0);
+}
+
+static uint64_t
+prot_g1_64(void)
+{
+	return ((uint64_t)hw_read(HW_PROT_G1_HI) << 32) |
+	       (uint64_t)hw_read(HW_PROT_G1);
+}
+
 static void
 prot_cam_revoke_range(
 	uint32_t slot,
@@ -536,7 +550,6 @@ fw_prot_close(
 	struct prot_session *session;
 	uint32_t index;
 	uint32_t g0;
-	uint32_t g1;
 
 	/* Only a protected session has a slot. */
 	session = prot_session_of(tag);
@@ -545,9 +558,14 @@ fw_prot_close(
 
 	/* The whole table, only when some of its bytes may be left (rare: about 10 ms for 1 MiB). */
 	if (session->sweep || session->granules != 0) {
-		g0 = hw_read(HW_PROT_G0);
-		g1 = hw_read(HW_PROT_G1);
-		(void)prot_table_write(g0, g1 - g0, session->slot, 0);
+		uint64_t g0_64 = prot_g0_64();
+		uint64_t g1_64 = prot_g1_64();
+		if (g0_64 <= 0xFFFFFFFFull && g1_64 > g0_64) {
+			uint64_t span = g1_64 - g0_64;
+			if (span > 0xFFFFFFFFull)
+				span = 0xFFFFFFFFull;
+			(void)prot_table_write((uint32_t)g0_64, (uint32_t)span, session->slot, 0);
+		}
 	}
 
 	/* Its grants, and any other session's grants whose owner granules were just freed. */
@@ -671,7 +689,6 @@ prot_table_write(
 {
 	uint64_t tbase;
 	uint32_t g0;
-	uint32_t g1;
 	uint32_t index;
 	uint32_t end;
 	uint64_t line;
@@ -684,10 +701,13 @@ prot_table_write(
 
 	/* The table's place and the granules it covers. */
 	tbase = prot_tbase64();
-	g0 = hw_read(HW_PROT_G0);
-	g1 = hw_read(HW_PROT_G1);
-	if (tbase == 0ull || first < g0 || first + count > g1 || first + count < first)
-		return -1;
+	{
+		uint64_t g0_64 = prot_g0_64();
+		uint64_t g1_64 = prot_g1_64();
+		if (tbase == 0ull || (uint64_t)first < g0_64 || (uint64_t)first + (uint64_t)count > g1_64 || first + count < first)
+			return -1;
+		g0 = (uint32_t)g0_64;
+	}
 
 	/* Each line: read, change, write back with tbl (the only writes the table takes). */
 	error = 0;
@@ -828,10 +848,14 @@ prot_vm_range(
 	if (prot_range_of(gpu_va, size_bytes, &f, &c) != 0)
 		return -1;
 
-	g0 = hw_read(HW_PROT_G0);
-	g1 = hw_read(HW_PROT_G1);
-	if (f < g0 || f + c > g1 || f + c < f)
-		return -1;
+	{
+		uint64_t g0_64 = prot_g0_64();
+		uint64_t g1_64 = prot_g1_64();
+		if ((uint64_t)f < g0_64 || (uint64_t)f + (uint64_t)c > g1_64 || f + c < f)
+			return -1;
+		(void)g0;
+		(void)g1;
+	}
 
 	*first = f;
 	*count = c;
@@ -1118,16 +1142,19 @@ fw_prot_check_read(
 	if (slot == 0u || (addr + (uint64_t)bytes - 1ull) < addr)
 		return -1;
 	tbase = prot_tbase64();
-	g0 = hw_read(HW_PROT_G0);
-	g1 = hw_read(HW_PROT_G1);
-	f64 = addr >> PROT_GRANULE_SHIFT;
-	l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull)
-		return -1;
-	first = (uint32_t)f64;
-	last = (uint32_t)l64;
-	if (first < g0 || last >= g1)
-		return -1;
+	{
+		uint64_t g0_64 = prot_g0_64();
+		uint64_t g1_64 = prot_g1_64();
+		f64 = addr >> PROT_GRANULE_SHIFT;
+		l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
+		if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull || f64 < g0_64 || l64 >= g1_64)
+			return -1;
+		g0 = (uint32_t)g0_64;
+		g1 = (g1_64 > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)g1_64;
+		(void)g1;
+		first = (uint32_t)f64;
+		last = (uint32_t)l64;
+	}
 	index = first - g0;
 	end = (last - g0) + 1u;
 	while (index < end) {
@@ -1174,16 +1201,19 @@ fw_prot_check_write(
 	if (slot == 0u || (addr + (uint64_t)bytes - 1ull) < addr)
 		return -102;
 	tbase = prot_tbase64();
-	g0 = hw_read(HW_PROT_G0);
-	g1 = hw_read(HW_PROT_G1);
-	f64 = addr >> PROT_GRANULE_SHIFT;
-	l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
-	if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull)
-		return -102;
-	first = (uint32_t)f64;
-	last = (uint32_t)l64;
-	if (first < g0 || last >= g1)
-		return -102;
+	{
+		uint64_t g0_64 = prot_g0_64();
+		uint64_t g1_64 = prot_g1_64();
+		f64 = addr >> PROT_GRANULE_SHIFT;
+		l64 = (addr + (uint64_t)bytes - 1ull) >> PROT_GRANULE_SHIFT;
+		if (tbase == 0ull || f64 > 0xFFFFFFFFull || l64 > 0xFFFFFFFFull || f64 < g0_64 || l64 >= g1_64)
+			return -102;
+		g0 = (uint32_t)g0_64;
+		g1 = (g1_64 > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)g1_64;
+		(void)g1;
+		first = (uint32_t)f64;
+		last = (uint32_t)l64;
+	}
 	index = first - g0;
 	end = (last - g0) + 1u;
 	while (index < end) {

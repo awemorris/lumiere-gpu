@@ -211,6 +211,7 @@ module atg_ghci_tb;
 		.caps_r_data(caps_r_data),
 		.caps_fw_stall(1'b0),
 		.bound_session(),
+		.bound_sess_closed(1'b0),
 		.disp_pkt_clr(), .disp_pay_we(), .disp_pay_idx(), .disp_pay_data(), .disp_hdr(),
 		.disp_enq_valid(), .disp_enq_ready(1'b1), .disp_pkt_invalid(1'b0), .disp_pkt_absent(1'b0)
 	);

@@ -65,6 +65,8 @@
 #define HW_PROT_TBASE 0x2Fu	/* R: PROT_TABLE */
 #define HW_PROT_G0 0x30u	/* R: the table's first granule */
 #define HW_PROT_G1 0x31u	/* R: its end granule */
+#define HW_PROT_G0_HI 0x29u	/* R: the table's first granule [63:32] */
+#define HW_PROT_G1_HI 0x2Au	/* R: its end granule [63:32] */
 #define HW_UOP_SELF 0x32u	/* W: [0] the next µop packet is the firmware's own wait */
 #define HW_PROT_INV_N 0x33u	/* W: granules of the invalidation (0: all); starts it */
 #define HW_PROT_TBASE_HI 0x32u	/* R: PROT_TABLE_HI */

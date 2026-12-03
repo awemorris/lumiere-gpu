@@ -140,6 +140,8 @@ module atg_cp_prot #(
 	localparam [5:0] W_TBASE = 6'h2F;
 	localparam [5:0] W_G0 = 6'h30;
 	localparam [5:0] W_G1 = 6'h31;
+	localparam [5:0] W_G0_HI = 6'h29;
+	localparam [5:0] W_G1_HI = 6'h2A;
 	localparam [5:0] W_INV_N = 6'h33;
 	localparam [5:0] W_TBASE_HI = 6'h32;
 
@@ -1136,7 +1138,7 @@ module atg_cp_prot #(
 		case (hcr_ridx)
 		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {25'd0, active_sess_cnt};
 		I_CAPS:     hcr_rdata = {GRANTS, 8'd12, SLOTS};
-		I_TBYTES:   hcr_rdata = tbytes_ext[31:0];
+		I_TBYTES:   hcr_rdata = (|tbytes_ext[63:32]) ? 32'hFFFFFFFF : tbytes_ext[31:0];
 		I_TABLE_LO: hcr_rdata = {tbase_lo_r, 11'd0, prot_en_r};
 		I_TABLE_HI: hcr_rdata = tbase_hi_r;
 		default: ;
@@ -1149,6 +1151,8 @@ module atg_cp_prot #(
 		W_TBASE_HI: sb_rdata = tbase_ext[63:32];
 		W_G0: sb_rdata = g0_ext[31:0];
 		W_G1: sb_rdata = g1_ext[31:0];
+		W_G0_HI: sb_rdata = g0_ext[63:32];
+		W_G1_HI: sb_rdata = g1_ext[63:32];
 		default: ;
 		endcase
 	end
@@ -1157,7 +1161,7 @@ module atg_cp_prot #(
 		ns_inc_co, ns_dec_co, sw_co, lim_co, span_bo, tg_co, g_span_r[GW], sw_tag_hi_rep[7:6],
 		w_old_raw2, w_old_raw3, w_old_raw4, w_old_raw5, ADDR_MASK[11:0], tbase_full_w[63:ADDR_W],
 		sw_slot_nz_b[15:2], ac_co1, ac_co2, ac_co3, ac_co4,
-		sb_wdata64[63:32], tbytes_ext[63:32], g0_ext[63:32], g1_ext[63:32]};
+		sb_wdata64[63:32]};
 endmodule
 
 `default_nettype wire

@@ -141,9 +141,9 @@ module atg_su_lda #(
 	genvar gpm;
 	generate
 		for (gpm = 0; gpm < NWARPS; gpm = gpm + 1) begin : g_pmap_w
-			wire pm_we_b0 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 0];
-			wire pm_we_b1 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 1];
-			wire pm_we_b2 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[gpm*3 + 2];
+			wire pm_we_b0 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[(gpm*3 + 0) & 15];
+			wire pm_we_b1 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[(gpm*3 + 1) & 15];
+			wire pm_we_b2 = map_we && (pw_warp == gpm[WARP_W-1:0]) && en_post_lda0[(gpm*3 + 2) & 15];
 			reg [23:0] pmap_w_r;
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin

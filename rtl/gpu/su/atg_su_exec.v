@@ -574,7 +574,7 @@ module atg_su_exec #(
 			wire [1:0] op_gw = s2_op_w_r[gw*2 +: 2];
 			wire [NPHYS-1:0] bt_kl_w = s2_bt_kl;
 			wire [NPHYS-1:0] bt_ex_w = s2_bt_ex_w[gw*NPHYS +: NPHYS];
-			wire init_vg = init_valid && en_post_exec2[12 + gw];
+			wire init_vg = init_valid && en_post_exec2[(12 + gw) & 15];
 			wire [WARP_W-1:0] init_wg = init_warp & {WARP_W{en_post_exec3[gw]}};
 `endif
 

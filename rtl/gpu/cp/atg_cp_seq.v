@@ -2279,7 +2279,7 @@ module atg_cp_seq #(
 		.I3(st_is_pay_r), .I4(st_is_exec_r), .I5(idle_stay_c),
 		.O(st_idle_next)
 	);
-	wire ex_from_dec2 = dec2_wait_r && !dec_fault_r2 && h_zero_r && !is_barrier_r;
+	wire ex_from_dec2 = dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && !is_barrier_r;
 	wire ex_from_pay;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000100)) u_ex_pay (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
@@ -2421,7 +2421,7 @@ module atg_cp_seq #(
 		.I3(st_is_pay_r), .I4(st_is_exec_r), .I5(idle_stay_c),
 		.O(st_idle_next)
 	);
-	wire ex_from_dec2 = dec2_wait_r && !dec_fault_r2 && h_zero_r && !is_barrier_r;
+	wire ex_from_dec2 = dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && !is_barrier_r;
 	wire ex_from_pay;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000100)) u_ex_pay (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(ex_from_pay)
@@ -2537,7 +2537,7 @@ module atg_cp_seq #(
 	wire id_oth = (st_is_freq_r && f_ready_b[1] && !is_wait_fence_r) ||
 		(st_is_fwait_r && !f_busy) ||
 		(st_is_vsync_r && vsync) ||
-		(st_is_dec2_r && dec2_wait_nx_w && dec_fault_r2 && seq_cli_fault_dec && h_zero_r) ||
+		(st_is_dec2_r && dec2_wait_nx_w && (dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && seq_cli_fault_dec && h_zero_r) ||
 		(st_is_qcwait_r && !f_busy && qc_last_r);
 	wire id_t0_n = !((st_is_idle_r && (!hdr_take_fast || halt)) || (st_is_exec_r && exec_spec_c && exec_idle_alt));
 	wire id_t1_n = !(id_oth || (st_is_post_r && !settle && post_busy_n));
@@ -2551,14 +2551,14 @@ module atg_cp_seq #(
 		(st_is_exec_r && !seq_abort_b[3] && !nop_rep[1] && is_qcaps_rep_r[0] && !qc_alerr_rep_r[0] && !qc_zero_rep_r[0]);
 	wire st_next_is_qcr1_c   = (st_is_qcr0_r && !cfws_b[0] && qc_r_rdy) ||
 		(st_is_qcr1_r && !(!cfws_b[2] && qc_r_rdy));
-	wire ex_from_dec2_b = st_is_dec2_b[14] && dec2_wait_b[14] && !dec_fault_r2 && h_zero_r && !is_barrier_r;
+	wire ex_from_dec2_b = st_is_dec2_b[14] && dec2_wait_b[14] && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && !is_barrier_r;
 	wire exec_spec_b_c = seq_abort_b[2] || nop_rep[2] || is_qcaps_rep_r[5];
 	wire exec_stay_b_c = st_is_exec_b2 && !exec_spec_b_c;
 	wire st_exec_next_b = ex_from_dec2_b || (pay_exec_pre && pay_hold_n) || (exec_stay_b_c && (!ego_ok || !pb_all_ok));
 	wire st_dec2_next_b = st_dec_rep[20] || (st_is_dec2_b[16] && !dec2_wait_b[16]);
 `endif
 	wire ex_from_dec2 = st_is_dec2_r &&
-		dec2_wait_r && !dec_fault_r2 && h_zero_r && !is_barrier_r;
+		dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && !is_barrier_r;
 	wire exec_stay_no_pb = st_is_exec_r && !exec_spec_c;
 	wire st_exec_next = ex_from_dec2 || (pay_exec_pre && pay_hold_n) || (exec_stay_no_pb && (!ego_ok || !pb_all_ok));
 
@@ -3564,11 +3564,11 @@ module atg_cp_seq #(
 				reg post_nxt_w;
 `ifdef SYNTH_ASIC
 				pay_bad_w  = !nop_rep[5] && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
-				dec2_pay_w = st_is_dec2_b[7] && dec2_wait_b[7] && (!dec_fault_r2 || seq_cli_fault_dec) && !h_zero_r;
+				dec2_pay_w = st_is_dec2_b[7] && dec2_wait_b[7] && (!dec_fault_r2 || (bound_sess_closed && !is_allowed_op_r) || seq_cli_fault_dec) && !h_zero_r;
 				pay_leave_pre = in_valid && !seq_abort && p_is_last_r;
 				pay_stay_w = st_is_pay_r && !pay_bad_w && !(pay_leave_pre && pay_hold_n_g[7]);
 				pay_nxt_w = dec2_pay_w || pay_stay_w;
-				bar_nxt_w = (st_is_dec2_b[8] && dec2_wait_b[8] && !dec_fault_r2 && h_zero_r && is_barrier_r) ||
+				bar_nxt_w = (st_is_dec2_b[8] && dec2_wait_b[8] && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && is_barrier_r) ||
 					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && !seq_cli_fault_pay_last && is_barrier_r && pay_leave_pre && pay_hold_n_g[7]) ||
 					(st_is_barrier_r && (settle || bar_l2_wait_w || !pb_all_ok));
 				post_nxt_w = (st_is_exec_r && !exec_spec_c && ego_ok && pb_all_ok && (exec_done_st_r == Q_POST)) || post_stay_c;
@@ -3641,11 +3641,11 @@ module atg_cp_seq #(
 				reg bar_nxt_w;
 				reg post_nxt_w;
 				pay_bad_w  = !nop_r && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay) || pay_last_fatal);
-				dec2_pay_w = st_is_dec2_r && dec2_wait_r && (!dec_fault_r2 || seq_cli_fault_dec) && !h_zero_r;
+				dec2_pay_w = st_is_dec2_r && dec2_wait_r && (!dec_fault_r2 || (bound_sess_closed && !is_allowed_op_r) || seq_cli_fault_dec) && !h_zero_r;
 				pay_leave_pre = in_valid && !seq_abort && p_is_last_r;
 				pay_stay_w = st_is_pay_r && !pay_bad_w && !(pay_leave_pre && pay_hold_n);
 				pay_nxt_w = dec2_pay_w || pay_stay_w;
-				bar_nxt_w = (st_is_dec2_r && dec2_wait_r && !dec_fault_r2 && h_zero_r && is_barrier_r) ||
+				bar_nxt_w = (st_is_dec2_r && dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r)) && h_zero_r && is_barrier_r) ||
 					(st_is_pay_r && !pay_bad_w && !seq_cli_fault_pay && !seq_cli_fault_pay_last && is_barrier_r && pay_leave_pre && pay_hold_n) ||
 					(st_is_barrier_r && (settle || bar_l2_wait_w || !pb_all_ok));
 				post_nxt_w = (st_is_exec_r && !exec_spec_c && ego_ok && pb_all_ok && (exec_done_st_r == Q_POST)) || post_stay_c;

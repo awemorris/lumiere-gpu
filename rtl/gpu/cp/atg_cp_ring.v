@@ -4666,42 +4666,42 @@ module atg_cp_ring #(
 		(st_b == R_ADV && !(preempt_pending && aqid_nz_b[1] && !ctx_base_zero)) ||
 		(st_b == R_CTX_SAVE_RSP && rsp_is_tag2_r) ||
 		(st_b == R_CTX_REST_RSP && rsp_is_tag3_r));
-	wire nx_is_n_w =
+	wire nx_is_n_w = !cfg_fault_now && (
 		(st == R_N && hit_n && !(n_ready && k_eq_n)) ||
 		(st == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r != 2'd2) && (h_class_r != 2'd3)) ||
-		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && ret_n);
-	wire nx_is_adv_b =
+		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && ret_n));
+	wire nx_is_adv_b = !cfg_fault_now && (
 		(st_b == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r == 2'd3)) ||
 		(st_b == R_N && hit_n && n_ready && k_eq_n) ||
-		(st_b == R_V && v_done);
-	wire nx_is_dec2_w    = (st == R_DEC);
-	wire nx_is_csr_rsp_w = (st == R_CTX_SAVE_REQ && ring_req_ready) || (st == R_CTX_SAVE_RSP && !rsp_is_tag2_r);
-	wire nx_is_crr_rsp_w = (st == R_CTX_REST_REQ && ring_req_ready) || (st == R_CTX_REST_RSP && !rsp_is_tag3_r);
+		(st_b == R_V && v_done));
+	wire nx_is_dec2_w    = !cfg_fault_now && (st == R_DEC);
+	wire nx_is_csr_rsp_w = !cfg_fault_now && ((st == R_CTX_SAVE_REQ && ring_req_ready) || (st == R_CTX_SAVE_RSP && !rsp_is_tag2_r));
+	wire nx_is_crr_rsp_w = !cfg_fault_now && ((st == R_CTX_REST_REQ && ring_req_ready) || (st == R_CTX_REST_RSP && !rsp_is_tag3_r));
 	wire [3:0] st_nx_asic = st_next_final;
 	wire unused_st_nx_asic = &{1'b0, st_nx_asic};
-	wire nx_is_hdr_w =
+	wire nx_is_hdr_w = !cfg_fault_now && (
 		(st == R_IDLE && idle_hdr_c) ||
 		(st == R_HDR && (hdr_wait != 2'b00)) ||
-		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && !ret_n);
-	wire nx_is_adv_w =
+		(st == R_RSP && rsp_is_tag0_r && !rsp_error_r && !ret_n));
+	wire nx_is_adv_w = !cfg_fault_now && (
 		(st == R_DEC2 && !(h_bad_words_r || h_bad_avail_r || h_novf_r) && (h_class_r == 2'd3)) ||
 		(st == R_N && hit_n && n_ready && k_eq_n) ||
-		(st == R_V && v_done);
-	wire nx_is_req_w =
+		(st == R_V && v_done));
+	wire nx_is_req_w = !cfg_fault_now && (
 		(st == R_HDR && (hdr_wait == 2'b00) && (!hit_n_r || stale)) ||
 		(st == R_N && !hit_n) ||
-		(st == R_REQ && !ring_req_ready);
-	wire nx_is_rsp_w =
+		(st == R_REQ && !ring_req_ready));
+	wire nx_is_rsp_w = !cfg_fault_now && (
 		(st == R_REQ && ring_req_ready) ||
-		(st == R_RSP && !rsp_is_tag0_r);
-	wire nx_is_csr_w =
+		(st == R_RSP && !rsp_is_tag0_r));
+	wire nx_is_csr_w = !cfg_fault_now && (
 		(st == R_IDLE && idle_save_c) ||
 		(st == R_ADV && preempt_pending && aqid_nz_b[1] && !ctx_base_zero) ||
-		(st == R_CTX_SAVE_REQ && !ring_req_ready);
-	wire nx_is_crr_w =
+		(st == R_CTX_SAVE_REQ && !ring_req_ready));
+	wire nx_is_crr_w = !cfg_fault_now && (
 		(st == R_IDLE && idle_rest_c) ||
-		(st == R_CTX_REST_REQ && !ring_req_ready);
-	wire nx_is_dec_w =
+		(st == R_CTX_REST_REQ && !ring_req_ready));
+	wire nx_is_dec_w = !cfg_fault_now &&
 		(st == R_HDR && (hdr_wait == 2'b00) && hit_n_r && !stale);
 
 	(* keep = "true" *) reg [7:0] st_rhdr_f;
@@ -4788,7 +4788,7 @@ module atg_cp_ring #(
 	genvar g_rxg;
 	generate
 		for (g_rxg = 0; g_rxg < 4; g_rxg = g_rxg + 1) begin : g_rxg_blk
-			assign nx_rsp_g[g_rxg]    = (st_rreq_b[g_rxg] && ring_req_ready) || (st_rrsp_b[g_rxg] && !rsp_is_tag0_r);
+			assign nx_rsp_g[g_rxg]    = !cfg_fault_now && ((st_rreq_b[g_rxg] && ring_req_ready) || (st_rrsp_b[g_rxg] && !rsp_is_tag0_r));
 			assign pf_nx_rsp_g[g_rxg] = (pf_req_b[g_rxg] && ring_req_ready && !demand_req && !ctx_req) || (pf_rsp_b[g_rxg] && !rsp_is_tag1_r);
 		end
 	endgenerate

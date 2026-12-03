@@ -93,6 +93,10 @@ module atg_cp_ctl_tb;
 		.host_kick(host_kick),
 		.step(step), .ev_halted(ev_halted), .ev_fault(ev_fault), .ev_wdt(ev_wdt),
 		.fault_session_clear(), .fault_session_tag(),
+		.cli_fault_clr(1'b0),
+		.fault_log_en(1'b0), .fault_log_irq_pulse(1'b0),
+		.fw_fault_addr_ovr(64'd0), .fw_fault_addr_ovr_v(1'b0), .fw_fault_syndrome(16'd0),
+		.mmu_fault_write(1'b0),
 		.submit_epoch(submit_epoch), .done_epoch(done_epoch),
 		.aperture_base(ap_base), .aperture_limit(ap_limit)
 	);
@@ -134,6 +138,10 @@ module atg_cp_ctl_tb;
 		.host_kick(),
 		.step(), .ev_halted(), .ev_fault(), .ev_wdt(),
 		.fault_session_clear(), .fault_session_tag(),
+		.cli_fault_clr(1'b0),
+		.fault_log_en(1'b0), .fault_log_irq_pulse(1'b0),
+		.fw_fault_addr_ovr(64'd0), .fw_fault_addr_ovr_v(1'b0), .fw_fault_syndrome(16'd0),
+		.mmu_fault_write(1'b0),
 		.submit_epoch(), .done_epoch(),
 		.aperture_base(), .aperture_limit()
 	);
