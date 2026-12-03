@@ -37,26 +37,41 @@ ghci_vidmm_paging_transfer(
 		return STATUS_NOT_SUPPORTED;
 
 	/* Binds kernel Session 0 before issuing the paging copy. */
-	dwords = sizeof(GhciCmdBindSession) / 4u;
-	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint32_t saved_nop = a->ring.nop_pad_count;
 
-	ghci_pkt_writer_init(&w, pkt, dwords);
-	ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
+		dwords = sizeof(GhciCmdBindSession) / 4u;
+		pkt = ghci_ring_begin_packet(a, dwords);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Emits the physical-to-physical copy packet. */
-	dwords = sizeof(GhciCmdCopyBuffer) / 4u;
-	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, dwords);
+		ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
 
-	ghci_pkt_writer_init(&w, pkt, dwords);
-	ghci_pkt_emit_copy_buffer(&w, src_pa, dst_pa, size_bytes, 0, 0);
+		/* Emits the physical-to-physical copy packet. */
+		dwords = sizeof(GhciCmdCopyBuffer) / 4u;
+		pkt = ghci_ring_begin_packet(a, dwords);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Submits the ring packets and waits for completion. */
-	ghci_ring_commit(a);
-	status = ghci_ring_emit_fence_and_wait(a, NULL);
+		ghci_pkt_writer_init(&w, pkt, dwords);
+		ghci_pkt_emit_copy_buffer(&w, src_pa, dst_pa, size_bytes, 0, 0);
+
+		/* Submits the ring packets and waits for completion. */
+		ghci_ring_commit(a);
+		status = ghci_ring_emit_fence_and_wait(a, NULL);
+	}
+	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(status))
 		return status;
 

@@ -234,6 +234,9 @@ ghci_signal_monitored_fence(
 	    ctx->device->vm == NULL)
 		return STATUS_INVALID_PARAMETER;
 
+	if (ctx->invalidated || ctx->device->vm->guilty_fault)
+		return STATUS_DEVICE_HUNG;
+
 	a = ctx->device->adapter;
 	vm = ctx->device->vm;
 
@@ -330,6 +333,9 @@ ghci_wait_monitored_fence(
 	    ctx->device->adapter == NULL ||
 	    ctx->device->vm == NULL)
 		return STATUS_INVALID_PARAMETER;
+
+	if (ctx->invalidated || ctx->device->vm->guilty_fault)
+		return STATUS_DEVICE_HUNG;
 
 	a = ctx->device->adapter;
 	vm = ctx->device->vm;

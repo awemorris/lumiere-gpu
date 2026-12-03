@@ -446,49 +446,68 @@ ghci_disp_commit_mode(
 	/* Stages the mode descriptor in coherent DMA memory. */
 	memcpy(d->mode_desc_buf.cpu_va, mode, sizeof(*mode));
 
-	/* Emits CMD_DISP_SET_MODE for the target display. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSetMode) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	/* Emits CMD_DISP_SET_MODE, CMD_FLIP, and CMD_DISP_SET atomically under ring.lock. */
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint32_t saved_nop = a->ring.nop_pad_count;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSetMode) / 4u);
-	ghci_pkt_emit_disp_set_mode(&w,
-				    GHCI_DISP_FLAG_COMP_WRITE,
-				    display_id,
-				    d->mode_desc_buf.dma_pa,
-				    d->comp_buf.dma_pa,
-				    d->next_comp_val++);
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSetMode) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Emits an immediate flip to bind the new primary framebuffer. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFlip) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSetMode) / 4u);
+		ghci_pkt_emit_disp_set_mode(&w,
+					    GHCI_DISP_FLAG_COMP_WRITE,
+					    display_id,
+					    d->mode_desc_buf.dma_pa,
+					    d->comp_buf.dma_pa,
+					    d->next_comp_val++);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFlip) / 4u);
-	ghci_pkt_emit_flip(&w,
-			   display_id,
-			   fb_pa,
-			   stride_bytes,
-			   format,
-			   GHCI_FLIP_FLAG_IMMEDIATE | GHCI_FLIP_FLAG_RECORD_ENABLE,
-			   d->next_flip_cookie++,
-			   d->flip_record_buf.dma_pa);
+		/* Emits an immediate flip to bind the new primary framebuffer. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFlip) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Enables the display output via CMD_DISP_SET. */
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSet) / 4u);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFlip) / 4u);
+		ghci_pkt_emit_flip(&w,
+				   display_id,
+				   fb_pa,
+				   stride_bytes,
+				   format,
+				   GHCI_FLIP_FLAG_IMMEDIATE | GHCI_FLIP_FLAG_RECORD_ENABLE,
+				   d->next_flip_cookie++,
+				   d->flip_record_buf.dma_pa);
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSet) / 4u);
-	ghci_pkt_emit_disp_set(&w,
-			       GHCI_DISP_SET_FLAG_ENABLE | GHCI_DISP_FLAG_COMP_WRITE,
-			       display_id,
-			       d->comp_buf.dma_pa,
-			       d->next_comp_val++);
+		/* Enables the display output via CMD_DISP_SET. */
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSet) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	/* Commits the mode-set sequence and waits for hardware completion. */
-	ghci_ring_commit(a);
-	st = ghci_ring_emit_fence_and_wait(a, NULL);
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSet) / 4u);
+		ghci_pkt_emit_disp_set(&w,
+				       GHCI_DISP_SET_FLAG_ENABLE | GHCI_DISP_FLAG_COMP_WRITE,
+				       display_id,
+				       d->comp_buf.dma_pa,
+				       d->next_comp_val++);
+
+		/* Commits the mode-set sequence and waits for hardware completion. */
+		ghci_ring_commit(a);
+		st = ghci_ring_emit_fence_and_wait(a, NULL);
+	}
+	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -724,14 +743,17 @@ ghci_disp_poll_events(
 	d = a->disp;
 	recs = (const GhciDisplayEventRecord *)d->event_ring_buf.cpu_va;
 
+	uint32_t max_seq = d->last_event_seq;
 	/* Scans for event records newer than last_event_seq. */
 	for (i = 0; i < GHCI_KMD_DISP_EVENT_CAP; i++) {
 		r = &recs[i];
-		if (r->seq > d->last_event_seq) {
-			d->last_event_seq = r->seq;
+		if ((int32_t)(r->seq - d->last_event_seq) > 0) {
+			if ((int32_t)(r->seq - max_seq) > 0)
+				max_seq = r->seq;
 			if (r->event_type == GHCI_DISP_EVENT_VSYNC &&
 			    a->notify_vsync_fn != NULL)
 				a->notify_vsync_fn(a, r->display_id);
 		}
 	}
+	d->last_event_seq = max_seq;
 }

@@ -64,6 +64,10 @@ ghci_process_irq_or_poll(
 			(uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_LO) |
 			((uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_HI) << 32);
 
+		/* W1C clear FAULT_INFO so subsequent faults can latch hardware registers. */
+		if (finfo != 0)
+			GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_FAULT_INFO, finfo);
+
 		/* Closes only the offending client session when the device is not globally faulted. */
 		if ((status & GHCI_STATUS_FAULTED) == 0 && fsid >= GHCI_SESSION_CLIENT_MIN)
 			ghci_session_handle_fault(a, fsid);
