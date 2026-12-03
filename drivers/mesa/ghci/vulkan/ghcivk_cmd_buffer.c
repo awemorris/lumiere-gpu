@@ -915,8 +915,15 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 static uint32_t
 ghcivk_pack_clear_rgba8(const VkClearColorValue *cv, VkFormat fmt)
 {
-   if (vk_format_is_int(fmt) || fmt == VK_FORMAT_R32_SFLOAT)
-      return cv->uint32[0];
+   enum pipe_format pf = vk_format_to_pipe_format(fmt);
+   if (pf != PIPE_FORMAT_NONE && util_format_get_blocksize(pf) <= 4u) {
+      uint32_t packed = 0;
+      if (vk_format_is_int(fmt))
+         util_format_pack_rgba(pf, &packed, cv->uint32, 1);
+      else
+         util_format_pack_rgba(pf, &packed, cv->float32, 1);
+      return packed;
+   }
 
    uint8_t r = (uint8_t)CLAMP((int)roundf(cv->float32[0] * 255.0f), 0, 255);
    uint8_t g = (uint8_t)CLAMP((int)roundf(cv->float32[1] * 255.0f), 0, 255);
@@ -1025,16 +1032,26 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       cmd->rp.color_pitch[i] = view->att_row_pitch;
       cmd->rp.color_fmt[i] = view->vk.view_format;
       cmd->rp.color_tiled[i] = img->tiled;
+      cmd->rp.color_samples[i] = (uint8_t)img->vk.samples;
 
       if (att->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
          clear_flags |= 1u << i;
          clear_table[i] = att->clearValue.color;
-         if (i == 0)
+         if (i == 0) {
             color_clear0 =
                ghcivk_pack_clear_rgba8(&att->clearValue.color,
                                        view->vk.view_format);
-         else
+            if (view->vk.view_format != VK_FORMAT_R8G8B8A8_UNORM &&
+                view->vk.view_format != VK_FORMAT_R8G8B8A8_SRGB &&
+                view->vk.view_format != VK_FORMAT_B8G8R8A8_UNORM &&
+                view->vk.view_format != VK_FORMAT_B8G8R8A8_SRGB &&
+                view->vk.view_format != VK_FORMAT_R32_SFLOAT &&
+                view->vk.view_format != VK_FORMAT_R32_UINT &&
+                view->vk.view_format != VK_FORMAT_R32_SINT)
+               need_clear_table = true;
+         } else {
             need_clear_table = true;
+         }
       }
 
       if (att->resolveMode != VK_RESOLVE_MODE_NONE &&
@@ -1098,6 +1115,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       cmd->rp.ds_pitch = dsview->att_row_pitch;
       cmd->rp.ds_fmt = dsview->vk.view_format;
       cmd->rp.ds_tiled = dimg->tiled;
+      cmd->rp.ds_samples = (uint8_t)dimg->vk.samples;
 
       if (datt && datt->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
          clear_flags |= 1u << 8;
@@ -2031,6 +2049,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
       bool dst_tiled = false;
       uint8_t pixel[16] = {0};
       uint32_t bpp = 0;
+      uint32_t samples = 1u;
       uint8_t copy_flags = 0u;
 
       if (att->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
@@ -2042,6 +2061,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          dst_pitch = cmd->rp.color_pitch[idx];
          fmt = cmd->rp.color_fmt[idx];
          dst_tiled = cmd->rp.color_tiled[idx];
+         samples = MAX2(cmd->rp.color_samples[idx], 1u);
          enum pipe_format pf = vk_format_to_pipe_format(fmt);
          bpp = util_format_get_blocksize(pf);
          util_format_pack_rgba(pf, pixel, att->clearValue.color.uint32, 1);
@@ -2054,6 +2074,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          dst_pitch = cmd->rp.ds_pitch;
          fmt = cmd->rp.ds_fmt;
          dst_tiled = cmd->rp.ds_tiled;
+         samples = MAX2(cmd->rp.ds_samples, 1u);
          enum pipe_format pf = vk_format_to_pipe_format(fmt);
          bpp = util_format_get_blocksize(pf);
          if (ghcivk_ds_copy_aspect(fmt, att->aspectMask, &copy_flags, &bpp)) {
@@ -2081,7 +2102,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
 
       for (uint32_t r = 0; r < rectCount; r++) {
          const VkClearRect *rect = &pRects[r];
-         uint32_t w = rect->rect.extent.width;
+         uint32_t w = rect->rect.extent.width * samples;
          uint32_t h = rect->rect.extent.height;
          uint32_t layers = MAX2(rect->layerCount, 1u);
          uint32_t row_bytes = w * bpp;
@@ -2096,6 +2117,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
             memcpy(dst_p, pixel, bpp);
             dst_p += bpp;
          }
+         int32_t ox = rect->rect.offset.x * (int32_t)samples;
          for (uint32_t l = 0; l < layers; l++) {
             uint64_t lva = dst_va +
                            layer_stride * (uint64_t)(rect->baseArrayLayer + l);
@@ -2109,7 +2131,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
                .buffer_row_pitch = row_bytes,
                .image_row_pitch = dst_pitch,
                .image_offset_xy =
-                  ((uint32_t)(uint16_t)rect->rect.offset.x) |
+                  ((uint32_t)(uint16_t)ox) |
                   (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
                .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
                .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |

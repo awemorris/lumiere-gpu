@@ -453,9 +453,9 @@ module ghci_probe #(
 			17'h00008: check32("Offset 0x008 (BOOT_CAPS)", val, dut.cp.u_caps.boot_caps);
 			17'h0000C: check32("Offset 0x00C (EXTCAP_PTR)", val, 32'h00000000);
 			17'h00010: begin /* STATUS */
-				if (val[19:16] !== 4'd0) begin /* STATE must be IDLE */
+				if (val[31:15] !== 17'd0) begin /* [31:15] reserved 0 in GHCI 1.0 */
 					err_count = err_count + 1;
-					$display("FAIL Offset 0x010 (STATUS): unexpected state %0d", val[19:16]);
+					$display("FAIL Offset 0x010 (STATUS): unexpected reserved bits %08h", val);
 				end else begin
 					$display("PASS Offset 0x010 (STATUS): %08h", val);
 				end
@@ -1021,7 +1021,7 @@ module ghci_probe #(
 		#50;
 		host_read(GHCI_REG_STATUS, val);
 		check32("STATUS.RUNNING == 1 while waiting for doorbell", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
-		check32("STATUS.CP_STATE == 0 (IDLE) while waiting for doorbell", {28'd0, val[19:16]}, 32'd0);
+		check32("STATUS[31:15] reserved 0 while waiting for doorbell", {15'd0, val[31:15]}, 32'd0);
 
 		host_write(GHCI_REG_RING_SIZE, 32'h00020000);    /* Attempt write while running */
 		#50;

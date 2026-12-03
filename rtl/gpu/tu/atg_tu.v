@@ -606,7 +606,7 @@ module atg_tu #(
 					dt_mip_h   <= (dt_mip_h[15:1] != 15'd0) ? {1'b0, dt_mip_h[15:1]} : 16'd1;
 					dt_mip_idx <= dt_mip_idx_p1;
 					if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
-						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] != dt_mip_acc_next)) begin
+						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] < dt_mip_acc_next)) begin
 							dt_fault <= 1'b1;
 							dt_tex_valid <= 1'b0;
 							dt_st <= DT_IDLE;

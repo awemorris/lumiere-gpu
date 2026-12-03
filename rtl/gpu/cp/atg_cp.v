@@ -1374,6 +1374,11 @@ module atg_cp #(
 	wire s_dbg_done, s_dbg_busy;
 	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
 	wire [6:0] s_ring_fault_rep, s_seq_fault_rep, s_fence_fault_rep;
+	wire s_fence_fault_raw;
+	wire [6:0] s_fence_fault_rep_raw;
+	wire [3:0] s_fence_fault_kind_raw;
+	wire [31:0] s_fence_fault_addr_raw, s_fence_fault_addr_hi_raw;
+	wire [7:0] s_fence_fault_tag_raw;
 	wire [62:0] s_src_fault_rep;
 	genvar g_sfr;
 	generate
@@ -2875,6 +2880,14 @@ module atg_cp #(
 	assign cp_fence_ev = s_ev_fence;
 `endif
 
+	wire f_addr_oob = s_f_valid && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	assign s_fence_fault = s_fence_fault_raw || f_addr_oob;
+	assign s_fence_fault_rep = s_fence_fault_rep_raw | {7{f_addr_oob}};
+	assign s_fence_fault_kind = f_addr_oob ? GHCI_FAULT_KIND_AXI_ERROR : s_fence_fault_kind_raw;
+	assign s_fence_fault_addr = f_addr_oob ? s_f_addr[31:0] : s_fence_fault_addr_raw;
+	assign s_fence_fault_addr_hi = f_addr_oob ? s_f_addr[63:32] : s_fence_fault_addr_hi_raw;
+	assign s_fence_fault_tag = f_addr_oob ? {2'd0, f_slot} : s_fence_fault_tag_raw;
+
 	atg_cp_fence #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 `ifdef SYNTH_ASIC
@@ -2892,13 +2905,13 @@ module atg_cp #(
 		.hcr_ridx_rep(30'd0),
 `endif
 		.hcr_rdata(s_fence_rdata),
-		.f_valid(s_f_valid), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr[ADDR_W-1:0]),
+		.f_valid(s_f_valid && !f_addr_oob), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr[ADDR_W-1:0]),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
 		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_chk(f_chk),
 		.f_slot(f_slot), .f_busy(s_f_busy),
 		.ev_fence(s_ev_fence), .fence_last(cp_fence_last),
-		.fault(s_fence_fault), .fault_rep(s_fence_fault_rep), .fault_kind(s_fence_fault_kind),
-		.fault_addr(s_fence_fault_addr), .fault_addr_hi(s_fence_fault_addr_hi), .fault_tag(s_fence_fault_tag),
+		.fault(s_fence_fault_raw), .fault_rep(s_fence_fault_rep_raw), .fault_kind(s_fence_fault_kind_raw),
+		.fault_addr(s_fence_fault_addr_raw), .fault_addr_hi(s_fence_fault_addr_hi_raw), .fault_tag(s_fence_fault_tag_raw),
 		.req_valid(s_i_req_valid[1]), .req_ready(s_i_req_ready[1]),
 		.req_write(s_i_req_write[1]), .req_line(s_i_req_line[1*SLA_W +: SLA_W]),
 		.req_be(s_i_req_be[1*LINE_BYTES +: LINE_BYTES]),

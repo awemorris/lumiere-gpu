@@ -13,22 +13,11 @@
  * wp, sp, fence_value, errors and its localparams.
  */
 
-/* Waits until STATUS.STATE reads `state` (2000 polls at most). */
-task wait_state;
-	input [3:0] state;
-	reg [31:0] got;
-	integer polls;
+/* Waits until CTRL.RESET clears and STATUS.RUNNING clears (reset complete). */
+task wait_reset_done;
 	begin
-		polls = 0;
-		host_read(GHCI_STATUS, got);
-		while (got[19:16] != state && polls < 40000) begin
-			host_read(GHCI_STATUS, got);
-			polls = polls + 1;
-		end
-		if (got[19:16] != state) begin
-			errors = errors + 1;
-			$display("FAIL atg_top_prot: STATUS %h, waiting for state %0d", got, state);
-		end
+		wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET, 40000);
+		wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_RUNNING, 40000);
 	end
 endtask
 

@@ -339,11 +339,12 @@ ghcivk_CreateImageView(VkDevice _device,
    uint32_t slice_pitch = 0u;
    if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_3D)
       slice_pitch = (uint32_t)lv->slice_size;
-   else if (flags & GHCI_TEX_FLAG_ARRAY)
+   else if ((flags & GHCI_TEX_FLAG_ARRAY) ||
+            pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE)
       slice_pitch = (uint32_t)image->layer_stride;
 
    view->tex_desc = (GhciTextureDescriptor) {
-      .base_address = image->gpu_va ? image->gpu_va + image->layer_stride * base_layer + lv->offset : 0,
+      .base_address = base_va,
       .width = (uint16_t)e.width,
       .height = (uint16_t)e.height,
       .depth = depth_or_layers,

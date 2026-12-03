@@ -314,7 +314,7 @@ module atg_top_prot_tb;
 		check(v == 32'd0, "SESSION_ACTIVE after fault and close(B) == 0");
 		/* Faulted unclosed session A still locks PROT_TABLE_LO even in IDLE -> non-fatal LOCKED_REG */
 		host_write(GHCI_REG_CTRL, 32'd0);
-		wait_reg(GHCI_REG_STATUS, 32'd0, 32'h000F0001, 40000);
+		wait_reg(GHCI_REG_STATUS, 32'd0, 32'd1 << GHCI_STATUS_RUNNING, 40000);
 		host_write(GHCI_REG_PROT_TABLE_LO, 32'h000E0001);
 		host_read(GHCI_REG_FAULT_INFO, v);
 		check(v[3:0] == GHCI_FAULT_KIND_LOCKED_REG && v[7:4] == GHCI_FAULT_UNIT_CP, "LOCKED_REG with faulted unclosed session");
@@ -329,7 +329,7 @@ module atg_top_prot_tb;
 		host_write(GHCI_REG_CTRL, 32'd1 << GHCI_CTRL_RUN);
 		ring_close(TAG_A, 0);
 		host_write(GHCI_REG_CTRL, 32'd0);
-		wait_reg(GHCI_REG_STATUS, 32'd0, 32'h000F0001, 40000);
+		wait_reg(GHCI_REG_STATUS, 32'd0, 32'd1 << GHCI_STATUS_RUNNING, 40000);
 		host_write(GHCI_REG_PROT_TABLE_LO, 32'h000E0001);
 		host_read(GHCI_REG_PROT_TABLE_LO, v);
 		check(v == 32'h000E0001, "PROT_TABLE_LO writable once faulted session closed");
@@ -340,7 +340,7 @@ module atg_top_prot_tb;
 
 		/* grant: RESET, the driver's order again, then GRANT(A, read, b) before A's frame. */
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
-		wait_state(4'd0);
+		wait_reset_done;
 		bring_up;
 		ring_open(TAG_A, 32'd0, 0);
 		ring_open(TAG_B, 32'd0, 1);

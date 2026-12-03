@@ -378,8 +378,10 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	mutex_unlock(&gdev->ring_lock);
 
 	if (ghci_has_walker(gdev)) {
-		int ret = ghci_hw_enable_mmu(gdev);
+		int ret;
 
+		ghci_pt_free_session(gdev, GHCI_SESSION_ALL, true);
+		ret = ghci_hw_enable_mmu(gdev);
 		if (ret)
 			return ret;
 	}

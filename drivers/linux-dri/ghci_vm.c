@@ -149,9 +149,12 @@ struct ghci_pt_page {
 	struct ghci_pt_block *block;
 	u64 pa;
 	u32 bytes;
+	u32 session_id;
+	bool is_root;
 };
 
-int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
+int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
+			  u32 bytes, u32 align, u64 *pa_out)
 {
 	struct ghci_pt_block *blk;
 	u32 page_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
@@ -225,6 +228,8 @@ int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
 		pages[i]->block = blk;
 		pages[i]->pa = blk->base_pa + (u64)i * page_sz;
 		pages[i]->bytes = page_sz;
+		pages[i]->session_id = session_id;
+		pages[i]->is_root = is_root;
 		list_add(&pages[i]->node, &gdev->pt_pages);
 	}
 	mutex_unlock(&gdev->pt_lock);
@@ -232,6 +237,12 @@ int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
 	kfree(pages);
 	*pa_out = blk->base_pa;
 	return 0;
+}
+
+int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
+{
+	return ghci_pt_alloc_session(gdev, GHCI_SESSION_KERNEL, true, bytes,
+				     align, pa_out);
 }
 
 static void ghci_pt_free_one(struct ghci_device *gdev, u64 pa)
@@ -279,6 +290,36 @@ void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes)
 		ghci_pt_free_one(gdev, pa + off);
 }
 
+void ghci_pt_free_session(struct ghci_device *gdev, u32 session_id,
+			  bool keep_root)
+{
+	struct ghci_pt_page *pg, *tmp;
+
+	mutex_lock(&gdev->pt_lock);
+	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
+		struct ghci_pt_block *blk = pg->block;
+
+		if (session_id != GHCI_SESSION_ALL &&
+		    pg->session_id != session_id)
+			continue;
+		if (keep_root && pg->is_root)
+			continue;
+
+		list_del(&pg->node);
+		kfree(pg);
+		if (--blk->live_pages == 0) {
+			if (blk->is_vram)
+				drm_mm_remove_node(&blk->mm_node);
+			else if (blk->cpu)
+				dma_free_coherent(&gdev->pdev->dev,
+						  blk->total_bytes,
+						  blk->cpu, blk->base_pa);
+			kfree(blk);
+		}
+	}
+	mutex_unlock(&gdev->pt_lock);
+}
+
 void ghci_pt_free_all(struct ghci_device *gdev)
 {
 	struct ghci_pt_page *pg, *tmp;
@@ -308,7 +349,8 @@ void ghci_pt_free_all(struct ghci_device *gdev)
 	mutex_unlock(&gdev->pt_lock);
 }
 
-static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
+static int ghci_hw_session_open_impl(struct ghci_device *gdev,
+				     struct ghci_vm *vm, bool lock_reset)
 {
 	u32 session_id = vm->session_id;
 	u32 p[6 + 6];
@@ -322,8 +364,9 @@ static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
 			u32 bytes = gdev->init_pt_bytes ?
 				gdev->init_pt_bytes : PAGE_SIZE;
 
-			ret = ghci_pt_alloc(gdev, bytes, PAGE_SIZE,
-					    &vm->init_pt_pa);
+			ret = ghci_pt_alloc_session(gdev, session_id, true,
+						    bytes, PAGE_SIZE,
+						    &vm->init_pt_pa);
 			if (ret)
 				return ret;
 			vm->init_pt_bytes = bytes;
@@ -356,7 +399,8 @@ static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
 	{
 		bool failed = false;
 
-		mutex_lock(&gdev->reset_lock);
+		if (lock_reset)
+			mutex_lock(&gdev->reset_lock);
 		{
 			u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
 			u32 fsid = GHCI_FAULT_SESSION_ID(
@@ -370,12 +414,18 @@ static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
 				failed = true;
 			}
 		}
-		mutex_unlock(&gdev->reset_lock);
+		if (lock_reset)
+			mutex_unlock(&gdev->reset_lock);
 		if (failed)
 			return -ENOMEM;
 	}
 
 	return 0;
+}
+
+static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
+{
+	return ghci_hw_session_open_impl(gdev, vm, true);
 }
 
 int ghci_vm_close_hw_session(struct ghci_device *gdev, struct ghci_vm *vm)
@@ -428,10 +478,11 @@ static void ghci_vm_release(struct kref *kref)
 	}
 
 	ghci_vm_destroy_vmas(vm);
-	if (vm->init_pt_pa) {
+	if (vm->session_id)
+		ghci_pt_free_session(gdev, vm->session_id, false);
+	else if (vm->init_pt_pa)
 		ghci_pt_free(gdev, vm->init_pt_pa, vm->init_pt_bytes);
-		vm->init_pt_pa = 0;
-	}
+	vm->init_pt_pa = 0;
 	mutex_destroy(&vm->lock);
 	kfree(vm);
 }
@@ -500,6 +551,7 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 
 		ret = ghci_hw_session_open(gdev, vm);
 		if (ret) {
+			ghci_pt_free_session(gdev, sid, false);
 			mutex_lock(&gdev->session_lock);
 			gdev->sessions[sid] = NULL;
 			clear_bit(sid, &gdev->session_bitmap);
@@ -715,7 +767,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 		return 0;
 
 	exec_ops = kcalloc(num_ops, sizeof(*exec_ops), GFP_KERNEL);
-	prealloc = kcalloc(num_ops, sizeof(*prealloc), GFP_KERNEL);
+	prealloc = kcalloc(num_ops * 2, sizeof(*prealloc), GFP_KERNEL);
 	map_bos = kcalloc(num_ops, sizeof(*map_bos), GFP_KERNEL);
 	if (!exec_ops || !prealloc || !map_bos) {
 		kfree(exec_ops);
@@ -745,10 +797,18 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 			goto err;
 		}
 
-		prealloc[i] = kzalloc(sizeof(*prealloc[i]), GFP_KERNEL);
-		if (!prealloc[i]) {
+		prealloc[2 * i] = kzalloc(sizeof(*prealloc[0]), GFP_KERNEL);
+		if (!prealloc[2 * i]) {
 			ret = -ENOMEM;
 			goto err;
+		}
+		if (op->op == DRM_GHCI_VM_BIND_OP_MAP) {
+			prealloc[2 * i + 1] = kzalloc(sizeof(*prealloc[0]),
+						      GFP_KERNEL);
+			if (!prealloc[2 * i + 1]) {
+				ret = -ENOMEM;
+				goto err;
+			}
 		}
 
 		exec_ops[i].op = op->op;
@@ -808,7 +868,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 	job->bind_ops = exec_ops;
 	job->num_bind_ops = num_ops;
 	job->prealloc_vmas = prealloc;
-	job->num_prealloc_vmas = num_ops;
+	job->num_prealloc_vmas = num_ops * 2;
 	job->bos = map_bos;
 	job->num_bos = num_map_bos;
 	return 0;
@@ -885,20 +945,20 @@ void ghci_vm_bind_commit(struct ghci_vm *vm,
 	mutex_lock(&vm->lock);
 	for (i = 0; i < num_ops; i++) {
 		const struct drm_ghci_vm_bind_op *op = &ops[i];
-		struct ghci_vma *vma = job->prealloc_vmas[i];
+		struct ghci_vma *vma = job->prealloc_vmas[2 * i];
 
 		if (op->op == DRM_GHCI_VM_BIND_OP_UNMAP) {
 			ghci_vm_apply_unmap_locked(vm, op->va, op->size,
-						   &job->prealloc_vmas[i],
+						   &job->prealloc_vmas[2 * i],
 						   &job->unref_vmas);
 		} else {
 			struct drm_gem_object *obj = job->bos[map_idx++];
-			struct ghci_vma *unused = NULL;
 
 			ghci_vm_apply_unmap_locked(vm, op->va, op->size,
-						   &unused, &job->unref_vmas);
+						   &job->prealloc_vmas[2 * i + 1],
+						   &job->unref_vmas);
 
-			job->prealloc_vmas[i] = NULL;
+			job->prealloc_vmas[2 * i] = NULL;
 			vma->va = op->va;
 			vma->size = op->size;
 			vma->bo_offset = op->bo_offset;
@@ -1119,8 +1179,9 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 
 				if (pt_pa)
 					ghci_pt_free(gdev, pt_pa, pt_bytes);
-				ret = ghci_pt_alloc(gdev, req_bytes, req_align,
-						    &pt_pa);
+				ret = ghci_pt_alloc_session(gdev, session_id,
+							    false, req_bytes,
+							    req_align, &pt_pa);
 				mutex_lock(&gdev->ring_lock);
 				if (ret)
 					return ret;
@@ -1211,7 +1272,7 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 			continue;
 		}
 
-		ret = ghci_hw_session_open(gdev, vm);
+		ret = ghci_hw_session_open_impl(gdev, vm, false);
 		if (ret) {
 			ghci_vm_mark_innocent(vm);
 			ghci_vm_put(vm);

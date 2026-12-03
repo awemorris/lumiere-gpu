@@ -353,8 +353,12 @@ void ghci_vm_bind_commit(struct ghci_vm *vm,
 			 const struct drm_ghci_vm_bind_op *ops, u32 num_ops,
 			 struct ghci_job *job);
 int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job);
+int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
+			  u32 bytes, u32 align, u64 *pa_out);
 int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out);
 void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes);
+void ghci_pt_free_session(struct ghci_device *gdev, u32 session_id,
+			  bool keep_root);
 void ghci_pt_free_all(struct ghci_device *gdev);
 
 /* ghci_sched.c */
