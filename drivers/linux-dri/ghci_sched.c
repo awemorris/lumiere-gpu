@@ -71,6 +71,8 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 
 	if (job->type == GHCI_JOB_VM_BIND) {
 		ret = ghci_vm_emit_bind_locked(gdev, job);
+		if (ret)
+			WRITE_ONCE(vm->state, DRM_GHCI_VM_GUILTY);
 	} else if (ghci_has_walker(gdev)) {
 		if (job->num_chunks && gdev->active_session != vm->session_id) {
 			u32 p[2] = {

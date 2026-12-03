@@ -309,7 +309,7 @@ module atg_tu_addr #(
 		 (r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd1) ? 2'd1 : 2'd0) : 2'd0;
 	wire ms = (ms_samples_log2 != 2'd0);
 	wire ms2 = (ms_samples_log2 == 2'd1);
-	wire unn = r_samp_raw[GHCI_SAMP_UNNORM];
+	wire unn = (opr[1:0] != 2'd2) && (opr[1:0] != 2'd3) && r_samp_raw[GHCI_SAMP_UNNORM];
 	wire [2:0] traw = r_image_raw[GHCI_IMG_TYPE +: 3];
 	wire is3dr = traw == 3'd2;
 	wire arr = ENABLE_ARRAY ? (!unn && traw == 3'd1) : 1'b0;

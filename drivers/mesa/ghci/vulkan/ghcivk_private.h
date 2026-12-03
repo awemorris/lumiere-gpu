@@ -387,6 +387,10 @@ struct ghcivk_cmd_buffer {
    struct {
       uint32_t width;
       uint32_t height;
+      uint16_t off_x;
+      uint16_t off_y;
+      uint16_t ext_w;
+      uint16_t ext_h;
       uint32_t color_count;
       uint64_t color_va[8];
       uint64_t color_layer_stride[8];

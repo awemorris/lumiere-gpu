@@ -1029,6 +1029,10 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
 
    cmd->rp.width = rp->width;
    cmd->rp.height = rp->height;
+   cmd->rp.off_x = (uint16_t)pRenderingInfo->renderArea.offset.x;
+   cmd->rp.off_y = (uint16_t)pRenderingInfo->renderArea.offset.y;
+   cmd->rp.ext_w = (uint16_t)pRenderingInfo->renderArea.extent.width;
+   cmd->rp.ext_h = (uint16_t)pRenderingInfo->renderArea.extent.height;
    cmd->rp.color_count = MIN2(pRenderingInfo->colorAttachmentCount, 8u);
    cmd->rp.resolve_count = 0;
 
@@ -1254,7 +1258,9 @@ ghcivk_CmdEndRendering(VkCommandBuffer commandBuffer)
          .dst_va_hi = (uint32_t)(cmd->rp.resolves[i].dst_va >> 32),
          .src_pitch = cmd->rp.resolves[i].src_pitch,
          .dst_pitch = cmd->rp.resolves[i].dst_pitch,
-         .extent_xy = (uint32_t)cmd->rp.width | ((uint32_t)cmd->rp.height << 16),
+         .src_offset_xy = (uint32_t)cmd->rp.off_x | ((uint32_t)cmd->rp.off_y << 16),
+         .dst_offset_xy = (uint32_t)cmd->rp.off_x | ((uint32_t)cmd->rp.off_y << 16),
+         .extent_xy = (uint32_t)cmd->rp.ext_w | ((uint32_t)cmd->rp.ext_h << 16),
          .params = (uint32_t)cmd->rp.resolves[i].fmt |
                    ((uint32_t)(cmd->rp.resolves[i].mode & 3u) << 8) |
                    (((cmd->rp.resolves[i].samples == 2u) ? 1u : 2u) << 10),
@@ -1344,7 +1350,7 @@ ghcivk_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount,
        indexCount >= 3u && cmd->index_buf.cpu_ptr) {
       uint32_t elem_sz = (cmd->index_buf.index_type == 0) ? 2u : 4u;
       uint32_t avail_elems = cmd->index_buf.size / elem_sz;
-      if (firstIndex + indexCount > avail_elems)
+      if ((uint64_t)firstIndex + indexCount > avail_elems)
          return;
       uint32_t max_tris = indexCount - 2u;
       uint32_t max_idxs = max_tris * 3u;
