@@ -113,7 +113,7 @@ module atg_mmu_tb;
 			walker_mem_rsp_data  <= 64'd0;
 		end else if (walker_mem_req_valid && walker_mem_req_ready) begin
 			walker_mem_rsp_valid <= 1'b1;
-			walker_mem_rsp_data  <= {32'd0, sim_mem[walker_mem_req_addr[17:2]]};
+			walker_mem_rsp_data  <= {sim_mem[{walker_mem_req_addr[17:3], 1'b1}], sim_mem[{walker_mem_req_addr[17:3], 1'b0}]};
 		end
 	end
 

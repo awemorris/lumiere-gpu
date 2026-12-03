@@ -1549,7 +1549,7 @@ module atg_cp_seq #(
 	wire occ_exec_c  = !(pb_g0_n | pb_g1_n) && !(pb_g2_n | occ_q0_ok_n);
 	assign occ_clear = occ_exec_c || (st_is_freq_r && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `endif
-	assign f_valid = !seq_abort && !(bound_sess_closed && is_write_mem_r) && f_valid_r;
+	assign f_valid = !seq_abort && !bound_sess_closed && f_valid_r;
 	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 `ifdef SYNTH_ASIC
 	wire [31:0] f_addr_hi_w = {
@@ -2205,7 +2205,7 @@ module atg_cp_seq #(
 	wire bar_done_c  = !settle && !bar_l2_wait_w && !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
 	wire [3:0] idle_nx = hdr_take_fsm ? Q_DEC : Q_IDLE;
 	wire [3:0] post_nx = post_done_c ? Q_IDLE : Q_POST;
-	wire [3:0] freq_nx = f_ready_b[1] ? (is_wait_fence_r ? Q_FWAIT : Q_IDLE) : Q_FREQ;
+	wire [3:0] freq_nx = (f_ready_b[1] || bound_sess_closed) ? ((is_wait_fence_r && !bound_sess_closed) ? Q_FWAIT : Q_IDLE) : Q_FREQ;
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) &&
@@ -2217,7 +2217,7 @@ module atg_cp_seq #(
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
 	wire [3:0] qcr1_nx  = (!cfws_b[2] && qc_r_rdy) ? Q_QCAPS_REQ : Q_QCAPS_R1;
-	wire [3:0] qcreq_nx = f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ;
+	wire [3:0] qcreq_nx = bound_sess_closed ? Q_IDLE : (f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ);
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
@@ -2348,7 +2348,7 @@ module atg_cp_seq #(
 	wire bar_done_c  = !settle && !bar_l2_wait_w && !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
 	wire [3:0] idle_nx = hdr_take_fsm ? Q_DEC : Q_IDLE;
 	wire [3:0] post_nx = post_done_c ? Q_IDLE : Q_POST;
-	wire [3:0] freq_nx = f_ready_b[1] ? (is_wait_fence_r ? Q_FWAIT : Q_IDLE) : Q_FREQ;
+	wire [3:0] freq_nx = (f_ready_b[1] || bound_sess_closed) ? ((is_wait_fence_r && !bound_sess_closed) ? Q_FWAIT : Q_IDLE) : Q_FREQ;
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
 	wire seq_cli_fault_dec = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) &&
@@ -2360,7 +2360,7 @@ module atg_cp_seq #(
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
 	wire [3:0] qcr1_nx  = (!cfws_b[2] && qc_r_rdy) ? Q_QCAPS_REQ : Q_QCAPS_R1;
-	wire [3:0] qcreq_nx = f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ;
+	wire [3:0] qcreq_nx = bound_sess_closed ? Q_IDLE : (f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ);
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2]);
 
@@ -2494,7 +2494,7 @@ module atg_cp_seq #(
 	wire post_done_c = !settle && post_busy_n;
 	wire post_stay_c = st_is_post_r && !(!(settle | po_g0_n) & !(po_g1_n | po_g2_n));
 	wire [3:0] idle_nx = hdr_take_fsm ? Q_DEC : Q_IDLE;
-	wire [3:0] freq_nx = f_ready_b[1] ? (is_wait_fence_r ? Q_FWAIT : Q_IDLE) : Q_FREQ;
+	wire [3:0] freq_nx = (f_ready_b[1] || bound_sess_closed) ? ((is_wait_fence_r && !bound_sess_closed) ? Q_FWAIT : Q_IDLE) : Q_FREQ;
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
 `ifdef SYNTH_ASIC
@@ -2510,7 +2510,7 @@ module atg_cp_seq #(
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
 	wire [3:0] qcr1_nx  = (!cfws_b[2] && qc_r_rdy) ? Q_QCAPS_REQ : Q_QCAPS_R1;
-	wire [3:0] qcreq_nx = f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ;
+	wire [3:0] qcreq_nx = bound_sess_closed ? Q_IDLE : (f_ready_b[2] ? Q_QCAPS_WAIT : Q_QCAPS_REQ);
 	wire [3:0] qcwait_nx = !f_busy ? (qc_last_r ? Q_IDLE : Q_QCAPS_R0) : Q_QCAPS_WAIT;
 	wire st_next_is_qcreq = (st_is_qcr1_r && !cfws_b[2] && qc_r_rdy) || (st_is_qcreq_r && !f_ready_b[2]);
 

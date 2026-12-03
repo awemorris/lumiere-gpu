@@ -129,7 +129,8 @@ module atg_mmu_walker #(
 
 	/* 64-bit PTE / 32-bit legacy parsing */
 	wire pte_data_is_64 = (PA_BITS > 32);
-	wire [63:0] pte_data = pte_data_is_64 ? r_rsp_data : {32'd0, r_rsp_data[31:0]};
+	wire [31:0] rsp_word32 = req_addr[2] ? r_rsp_data[63:32] : r_rsp_data[31:0];
+	wire [63:0] pte_data = pte_data_is_64 ? r_rsp_data : {32'd0, rsp_word32};
 	wire pte_v     = pte_data[0];
 	wire pte_local = pte_data[1];
 	wire pte_w     = pte_data[2];
@@ -137,8 +138,8 @@ module atg_mmu_walker #(
 	wire [PPN_BITS-1:0] pte_ppn = pte_data[PPN_BITS+11:12];
 
 	/* PDE parsing */
-	wire pde_v = r_rsp_data[0];
-	wire [PPN_BITS-1:0] pde_ppn = r_rsp_data[PPN_BITS+11:12];
+	wire pde_v = pte_data[0];
+	wire [PPN_BITS-1:0] pde_ppn = pte_data[PPN_BITS+11:12];
 
 	/* Zero-padded VPN for uniform slice selection across VA_BITS = 30..40 */
 	wire [35:0] vpn_pad   = {{(36-VPN_BITS){1'b0}}, vpn};
@@ -273,7 +274,7 @@ module atg_mmu_walker #(
 		if (rst_wlk_int)
 			out_flags <= 6'd0;
 		else if (ce_out_flg)
-			out_flags <= r_rsp_data[5:0];
+			out_flags <= pte_data[5:0];
 	end
 
 	wire [1:0] next_lvl = (r_lvl == 2'd0) ? 2'd1 : ((r_lvl == 2'd1) ? 2'd2 : 2'd3);

@@ -251,7 +251,7 @@ module atg_tu #(
 	wire dt_tba_co_un, dt_sba_co_un;
 	am_add #(.W(64)) u_dt_tba (.a(tex_tbl_va[dt_cs][dt_slot[15:13]]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
 	am_add #(.W(64)) u_dt_sba (.a(samp_tbl_va[dt_cs][dt_samp[15:13]]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
-	wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ) ? dt_tex_byte_addr : dt_samp_byte_addr;
+	wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ || dt_st == DT_TEX_RSP || dt_st == DT_MIP_SUM) ? dt_tex_byte_addr : dt_samp_byte_addr;
 	wire [2:0] dt_wr_cnt_next;
 	wire dt_wrc_co_un;
 	am_add #(.W(3)) u_dt_wrc (.a(dt_wr_cnt), .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next), .co(dt_wrc_co_un));
@@ -546,8 +546,8 @@ module atg_tu #(
 				reg [255:0] raw_v;
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v;
 				if (rsp_error) begin
-					dt_fault <= 1'b1;
-					dt_fault_addr <= dt_cur_byte_addr;
+					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
+					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
 				end else begin
 				raw_v = dt_rsp_raw_w;
@@ -637,8 +637,8 @@ module atg_tu #(
 				dt_st <= DT_SAMP_RSP;
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
 				if (rsp_error) begin
-					dt_fault <= 1'b1;
-					dt_fault_addr <= dt_cur_byte_addr;
+					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
+					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
 				end else begin
 					dt_samp_raw   <= rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];

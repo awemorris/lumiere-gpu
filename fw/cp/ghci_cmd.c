@@ -3462,15 +3462,14 @@ ghci_emit_aspect_copy(
 	uint32_t iy = img_xy >> 16;
 	uint32_t elem_tb, img_bpp, img_off, x, y;
 
-	if (fmt_id == GHCI_FMT_D24_UNORM_S8_UINT && aspect == 1u) {
+	if (fmt_id == GHCI_FMT_D24_UNORM_S8_UINT && aspect == 1u && tiled == 0u) {
 		if (img_to_buf) {
 			uint32_t zero[4] = { 0u, 0u, 0u, 0u };
 			uint32_t rect[4] = { 0u, 0u, w, h };
 			fw_blt_fill_rect(buf_va, buf_pitch, 4u, 1u, rect, zero, 0u);
 		}
 		memset(&blt, 0, sizeof(blt));
-		blt.op = (tiled ? (img_to_buf ? GHCI_BLT_UNTILE : GHCI_BLT_TILE) : GHCI_BLT_COPY) |
-			 fw_blt_pixel(4u) | GHCI_BLT_KEEP(0x8u);
+		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u) | GHCI_BLT_KEEP(0x8u);
 		blt.dst = img_to_buf ? buf_va : img_va;
 		blt.dst_stride = img_to_buf ? buf_pitch : img_pitch;
 		blt.src = img_to_buf ? img_va : buf_va;
@@ -3486,8 +3485,14 @@ ghci_emit_aspect_copy(
 	elem_tb = (aspect == 1u) ? 4u : 1u;
 	img_bpp = (fmt_id == GHCI_FMT_D24_UNORM_S8_UINT) ? 4u : 8u;
 	img_off = (aspect == 1u) ? 0u : ((fmt_id == GHCI_FMT_D24_UNORM_S8_UINT) ? 3u : 4u);
+	if (fmt_id == GHCI_FMT_D24_UNORM_S8_UINT && aspect == 1u && img_to_buf) {
+		uint32_t zero[4] = { 0u, 0u, 0u, 0u };
+		uint32_t rect[4] = { 0u, 0u, w, h };
+		fw_blt_fill_rect(buf_va, buf_pitch, 4u, 1u, rect, zero, 0u);
+	}
 	memset(&blt, 0, sizeof(blt));
-	blt.op = GHCI_BLT_COPY | fw_blt_pixel(elem_tb);
+	blt.op = GHCI_BLT_COPY | fw_blt_pixel(elem_tb) |
+		 ((fmt_id == GHCI_FMT_D24_UNORM_S8_UINT && aspect == 1u) ? GHCI_BLT_KEEP(0x8u) : 0u);
 	blt.size = (1u << 16) | 1u;
 	for (y = 0u; y < h; y++) {
 		for (x = 0u; x < w; x++) {

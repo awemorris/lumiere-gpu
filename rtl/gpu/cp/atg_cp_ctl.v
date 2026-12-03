@@ -1035,42 +1035,42 @@ module atg_cp_ctl #(
 			f_mc_v_r[4]   ? f_mc_addr_r[7:0] :
 			f_host_v_r[4] ? 8'd0 :
 			f_s0_v_r[4]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[7:0] : f_s0_addr_r[7:0]) :
-			f_s1_v_r[4]   ? f_s1_addr_r[7:0] : f_s2_addr_r[7:0];
+			f_s1_v_r[4]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[7:0] : f_s1_addr_r[7:0]) : f_s2_addr_r[7:0];
 		n_addr[15:8] =
 			f_mc_v_r[5]   ? f_mc_addr_r[15:8] :
 			f_host_v_r[5] ? 8'd0 :
 			f_s0_v_r[5]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[15:8] : f_s0_addr_r[15:8]) :
-			f_s1_v_r[5]   ? f_s1_addr_r[15:8] : f_s2_addr_r[15:8];
+			f_s1_v_r[5]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[15:8] : f_s1_addr_r[15:8]) : f_s2_addr_r[15:8];
 		n_addr[23:16] =
 			f_mc_v_r[6]   ? f_mc_addr_r[23:16] :
 			f_host_v_r[6] ? 8'd0 :
 			f_s0_v_r[6]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[23:16] : f_s0_addr_r[23:16]) :
-			f_s1_v_r[6]   ? f_s1_addr_r[23:16] : f_s2_addr_r[23:16];
+			f_s1_v_r[6]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[23:16] : f_s1_addr_r[23:16]) : f_s2_addr_r[23:16];
 		n_addr[31:24] =
 			f_mc_v_r[7]   ? f_mc_addr_r[31:24] :
 			f_host_v_r[7] ? 8'd0 :
 			f_s0_v_r[7]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[31:24] : f_s0_addr_r[31:24]) :
-			f_s1_v_r[7]   ? f_s1_addr_r[31:24] : f_s2_addr_r[31:24];
+			f_s1_v_r[7]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[31:24] : f_s1_addr_r[31:24]) : f_s2_addr_r[31:24];
 		n_addr_hi[7:0] =
 			f_mc_v_r[4]   ? f_mc_addr_hi_r[7:0] :
 			f_host_v_r[4] ? 8'd0 :
 			f_s0_v_r[4]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[39:32] : f_s0_addr_hi32_r[7:0]) :
-			f_s1_v_r[4]   ? f_s1_addr_hi32_r[7:0] : f_s2_addr_hi32_r[7:0];
+			f_s1_v_r[4]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[39:32] : f_s1_addr_hi32_r[7:0]) : f_s2_addr_hi32_r[7:0];
 		n_addr_hi[15:8] =
 			f_mc_v_r[5]   ? f_mc_addr_hi_r[15:8] :
 			f_host_v_r[5] ? 8'd0 :
 			f_s0_v_r[5]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[47:40] : f_s0_addr_hi32_r[15:8]) :
-			f_s1_v_r[5]   ? f_s1_addr_hi32_r[15:8] : f_s2_addr_hi32_r[15:8];
+			f_s1_v_r[5]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[47:40] : f_s1_addr_hi32_r[15:8]) : f_s2_addr_hi32_r[15:8];
 		n_addr_hi[23:16] =
 			f_mc_v_r[6]   ? f_mc_addr_hi_r[23:16] :
 			f_host_v_r[6] ? 8'd0 :
 			f_s0_v_r[6]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[55:48] : f_s0_addr_hi32_r[23:16]) :
-			f_s1_v_r[6]   ? f_s1_addr_hi32_r[23:16] : f_s2_addr_hi32_r[23:16];
+			f_s1_v_r[6]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[55:48] : f_s1_addr_hi32_r[23:16]) : f_s2_addr_hi32_r[23:16];
 		n_addr_hi[31:24] =
 			f_mc_v_r[7]   ? f_mc_addr_hi_r[31:24] :
 			f_host_v_r[7] ? 8'd0 :
 			f_s0_v_r[7]   ? (fw_fault_addr_ovr_v ? fw_fault_addr_ovr[63:56] : f_s0_addr_hi32_r[31:24]) :
-			f_s1_v_r[7]   ? f_s1_addr_hi32_r[31:24] : f_s2_addr_hi32_r[31:24];
+			f_s1_v_r[7]   ? ((fw_fault_addr_ovr_v && (f_s1_info_r[7:4] == 4'd0)) ? fw_fault_addr_ovr[63:56] : f_s1_addr_hi32_r[31:24]) : f_s2_addr_hi32_r[31:24];
 	end
 
 `ifdef SYNTH_ASIC

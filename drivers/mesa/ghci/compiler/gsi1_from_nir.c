@@ -553,8 +553,9 @@ setup_attributes(struct ctx *c)
       c->attr_comps[i] = MIN2(comps[i], 4);
       base += c->attr_comps[i];
    }
-   if (base > 60)
-      fail(c, "gsi1: %u attribute registers; at most 60", base);
+   unsigned reg_limit = MIN2(c->o->max_regs ? c->o->max_regs : 60u, 60u);
+   if (base > reg_limit)
+      fail(c, "gsi1: %u attribute registers; at most %u", base, reg_limit);
    c->info->used_regs = MAX2(c->info->used_regs, base);
 }
 

@@ -157,6 +157,8 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
       unsigned v = order[i];
       struct range *r = &ranges[v];
       if (r->reg >= 0) {
+         if ((unsigned)r->reg >= max_regs)
+            goto fail;
          used = MAX2(used, (unsigned)r->reg + 1);
          continue;
       }

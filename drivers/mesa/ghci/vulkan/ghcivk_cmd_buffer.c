@@ -1786,37 +1786,57 @@ ghcivk_CmdBlitImage2(VkCommandBuffer commandBuffer,
       const struct ghcivk_image_level *dlv =
          &dst->levels[r->dstSubresource.mipLevel];
       uint32_t layers = MAX2(r->srcSubresource.layerCount, 1u);
+      uint32_t src_z0 = (uint32_t)MIN2(r->srcOffsets[0].z, r->srcOffsets[1].z);
+      uint32_t src_z1 = (uint32_t)MAX2(r->srcOffsets[0].z, r->srcOffsets[1].z);
+      uint32_t dst_z0 = (uint32_t)MIN2(r->dstOffsets[0].z, r->dstOffsets[1].z);
+      uint32_t dst_z1 = (uint32_t)MAX2(r->dstOffsets[0].z, r->dstOffsets[1].z);
+      uint32_t slices =
+         (dst->vk.image_type == VK_IMAGE_TYPE_3D ||
+          src->vk.image_type == VK_IMAGE_TYPE_3D)
+            ? MAX2(dst_z1 - dst_z0, 1u)
+            : 1u;
 
       for (uint32_t l = 0; l < layers; l++) {
-         uint64_t sva = ghcivk_image_slice_va(
-            src, r->srcSubresource.mipLevel,
-            r->srcSubresource.baseArrayLayer + l, (uint32_t)r->srcOffsets[0].z);
-         uint64_t dva = ghcivk_image_slice_va(
-            dst, r->dstSubresource.mipLevel,
-            r->dstSubresource.baseArrayLayer + l, (uint32_t)r->dstOffsets[0].z);
-         GhciCmdBlit pkt = {
-            .header = GHCI_MAKE_HEADER(GHCI_CMD_BLIT, 12u, 0),
-            .src_va_lo = (uint32_t)sva,
-            .src_va_hi = (uint32_t)(sva >> 32),
-            .dst_va_lo = (uint32_t)dva,
-            .dst_va_hi = (uint32_t)(dva >> 32),
-            .src_pitch = slv->row_pitch,
-            .dst_pitch = dlv->row_pitch,
-            .src_min_xy = ((uint32_t)(uint16_t)r->srcOffsets[0].x) |
-                          (((uint32_t)(uint16_t)r->srcOffsets[0].y) << 16),
-            .src_max_xy = ((uint32_t)(uint16_t)r->srcOffsets[1].x) |
-                          (((uint32_t)(uint16_t)r->srcOffsets[1].y) << 16),
-            .dst_min_xy = ((uint32_t)(uint16_t)r->dstOffsets[0].x) |
-                          (((uint32_t)(uint16_t)r->dstOffsets[0].y) << 16),
-            .dst_max_xy = ((uint32_t)(uint16_t)r->dstOffsets[1].x) |
-                          (((uint32_t)(uint16_t)r->dstOffsets[1].y) << 16),
-            .formats_and_filter = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
-                                  ((ghcivk_vk_to_ghci_format(dst->vk.format) & 0xFFu) << 8) |
-                                  (filter << 16) |
-                                  (src->tiled ? (1u << 17) : 0u) |
-                                  (dst->tiled ? (1u << 18) : 0u),
-         };
-         ghcivk_cmd_emit_pkt(cmd, &pkt, 12u);
+         for (uint32_t z = 0; z < slices; z++) {
+            uint32_t sz =
+               (src->vk.image_type == VK_IMAGE_TYPE_3D)
+                  ? (src_z0 +
+                     (slices > 1u ? (z * MAX2(src_z1 - src_z0, 1u)) / slices
+                                  : 0u))
+                  : (uint32_t)r->srcOffsets[0].z;
+            uint32_t dz = (dst->vk.image_type == VK_IMAGE_TYPE_3D)
+                             ? (dst_z0 + z)
+                             : (uint32_t)r->dstOffsets[0].z;
+            uint64_t sva = ghcivk_image_slice_va(
+               src, r->srcSubresource.mipLevel,
+               r->srcSubresource.baseArrayLayer + l, sz);
+            uint64_t dva = ghcivk_image_slice_va(
+               dst, r->dstSubresource.mipLevel,
+               r->dstSubresource.baseArrayLayer + l, dz);
+            GhciCmdBlit pkt = {
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_BLIT, 12u, 0),
+               .src_va_lo = (uint32_t)sva,
+               .src_va_hi = (uint32_t)(sva >> 32),
+               .dst_va_lo = (uint32_t)dva,
+               .dst_va_hi = (uint32_t)(dva >> 32),
+               .src_pitch = slv->row_pitch,
+               .dst_pitch = dlv->row_pitch,
+               .src_min_xy = ((uint32_t)(uint16_t)r->srcOffsets[0].x) |
+                             (((uint32_t)(uint16_t)r->srcOffsets[0].y) << 16),
+               .src_max_xy = ((uint32_t)(uint16_t)r->srcOffsets[1].x) |
+                             (((uint32_t)(uint16_t)r->srcOffsets[1].y) << 16),
+               .dst_min_xy = ((uint32_t)(uint16_t)r->dstOffsets[0].x) |
+                             (((uint32_t)(uint16_t)r->dstOffsets[0].y) << 16),
+               .dst_max_xy = ((uint32_t)(uint16_t)r->dstOffsets[1].x) |
+                             (((uint32_t)(uint16_t)r->dstOffsets[1].y) << 16),
+               .formats_and_filter = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
+                                     ((ghcivk_vk_to_ghci_format(dst->vk.format) & 0xFFu) << 8) |
+                                     (filter << 16) |
+                                     (src->tiled ? (1u << 17) : 0u) |
+                                     (dst->tiled ? (1u << 18) : 0u),
+            };
+            ghcivk_cmd_emit_pkt(cmd, &pkt, 12u);
+         }
       }
    }
 }

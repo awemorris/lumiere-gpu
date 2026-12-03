@@ -500,6 +500,19 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
       return res;
    }
 
+   uint32_t lds_bytes = cs_bin.info.lds_bytes
+                             ? util_next_power_of_two(cs_bin.info.lds_bytes)
+                             : 0u;
+   uint32_t feature = ghci_dev_caps(&ghcivk_device_physical(device)->dev,
+                                    GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   uint32_t lds_kb = GHCI_EXT_FEAT_LDS_KB(feature);
+   uint32_t max_lds = lds_kb ? (lds_kb * 1024u) : 16384u;
+   if (lds_bytes > max_lds || lds_bytes > 0xFFFFu) {
+      gsi1_binary_finish(&cs_bin);
+      vk_object_free(&device->vk, pAllocator, pipeline);
+      return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+   }
+
    uint32_t cs_off = align(sizeof(GhciPipelineState), 64u);
    uint32_t cs_bytes = cs_bin.info.instr_count * sizeof(uint64_t);
    uint32_t total_bytes = cs_off + cs_bytes;
@@ -522,11 +535,7 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
       ((uint32_t)MAX2(cs_bin.info.local_size[0], 1u) & 0x3FFu) |
       (((uint32_t)MAX2(cs_bin.info.local_size[1], 1u) & 0x3FFu) << 10) |
       (((uint32_t)MAX2(cs_bin.info.local_size[2], 1u) & 0x3FFu) << 20);
-   uint32_t lds_bytes = cs_bin.info.lds_bytes
-                             ? util_next_power_of_two(cs_bin.info.lds_bytes)
-                             : 0u;
-   pipeline->pso.compute_lds_and_flags =
-      MIN2(lds_bytes, 16384u) & 0xFFFFu;
+   pipeline->pso.compute_lds_and_flags = lds_bytes & 0xFFFFu;
 
    uint8_t *dst = pipeline->bo.bo.map;
    memset(dst, 0, total_bytes);

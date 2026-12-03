@@ -2881,7 +2881,7 @@ module atg_cp #(
 	assign cp_fence_ev = s_ev_fence;
 `endif
 
-	wire f_addr_oob = s_f_valid && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
 	wire s_f_ready_raw;
 	assign s_f_ready = s_f_ready_raw && !f_addr_oob;
 	assign s_fence_fault = s_fence_fault_raw || f_addr_oob;
