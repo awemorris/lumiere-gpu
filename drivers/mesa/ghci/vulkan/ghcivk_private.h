@@ -394,6 +394,7 @@ struct ghcivk_cmd_buffer {
       uint64_t va;
       uint32_t size;
       bool needs_pso_stride;
+      bool concrete_stride;
    } vb_state[16];
    struct {
       uint64_t va;

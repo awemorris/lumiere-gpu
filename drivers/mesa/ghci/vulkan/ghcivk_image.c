@@ -256,6 +256,28 @@ ghcivk_tex_dimension(VkImageViewType view_type)
    }
 }
 
+static uint32_t
+ghcivk_map_swizzle(VkComponentSwizzle swz, uint32_t identity_ch)
+{
+   switch (swz) {
+   case VK_COMPONENT_SWIZZLE_ZERO:
+      return 0u;
+   case VK_COMPONENT_SWIZZLE_ONE:
+      return 1u;
+   case VK_COMPONENT_SWIZZLE_R:
+      return 2u;
+   case VK_COMPONENT_SWIZZLE_G:
+      return 3u;
+   case VK_COMPONENT_SWIZZLE_B:
+      return 4u;
+   case VK_COMPONENT_SWIZZLE_A:
+      return 5u;
+   case VK_COMPONENT_SWIZZLE_IDENTITY:
+   default:
+      return 2u + identity_ch;
+   }
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 ghcivk_CreateImageView(VkDevice _device,
                        const VkImageViewCreateInfo *pCreateInfo,
@@ -294,6 +316,10 @@ ghcivk_CreateImageView(VkDevice _device,
       flags |= GHCI_TEX_FLAG_TILED;
    if (view->vk.aspects == VK_IMAGE_ASPECT_STENCIL_BIT)
       flags |= GHCI_TEX_FLAG_STENCIL_ASPECT;
+   if (image->vk.samples == 1 &&
+       (image->vk.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                           VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
+      flags |= GHCI_TEX_FLAG_ROW_ALIGN_LOG2(1);
    if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_1D_ARRAY ||
        pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY ||
        pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
@@ -304,10 +330,17 @@ ghcivk_CreateImageView(VkDevice _device,
          ? (uint16_t)e.depth
          : (uint16_t)view->vk.layer_count;
 
-   uint32_t swizzle = ((uint32_t)(view->vk.swizzle.r & 7u) << 0) |
-                      ((uint32_t)(view->vk.swizzle.g & 7u) << 3) |
-                      ((uint32_t)(view->vk.swizzle.b & 7u) << 6) |
-                      ((uint32_t)(view->vk.swizzle.a & 7u) << 9);
+   uint32_t swizzle =
+      (ghcivk_map_swizzle(view->vk.swizzle.r, 0u) << 0) |
+      (ghcivk_map_swizzle(view->vk.swizzle.g, 1u) << 3) |
+      (ghcivk_map_swizzle(view->vk.swizzle.b, 2u) << 6) |
+      (ghcivk_map_swizzle(view->vk.swizzle.a, 3u) << 9);
+
+   uint32_t slice_pitch = 0u;
+   if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_3D)
+      slice_pitch = (uint32_t)lv->slice_size;
+   else if (flags & GHCI_TEX_FLAG_ARRAY)
+      slice_pitch = (uint32_t)image->layer_stride;
 
    view->tex_desc = (GhciTextureDescriptor) {
       .base_address = image->gpu_va ? image->gpu_va + image->layer_stride * base_layer + lv->offset : 0,
@@ -317,7 +350,7 @@ ghcivk_CreateImageView(VkDevice _device,
       .format = (uint8_t)ghcivk_vk_to_ghci_format(view->vk.view_format),
       .mip_levels = (uint8_t)view->vk.level_count,
       .row_pitch_bytes = lv->row_pitch,
-      .slice_pitch_bytes = (uint32_t)image->layer_stride,
+      .slice_pitch_bytes = slice_pitch,
       .sample_count = (uint8_t)image->vk.samples,
       .dimension = ghcivk_tex_dimension(pCreateInfo->viewType),
       .flags = flags,

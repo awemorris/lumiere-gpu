@@ -183,6 +183,7 @@ ghcivk_cmd_reset_storage(struct ghcivk_cmd_buffer *cmd)
    cmd->in_render_pass = false;
    memset(&cmd->rp, 0, sizeof(cmd->rp));
    memset(&cmd->index_buf, 0, sizeof(cmd->index_buf));
+   memset(cmd->vb_state, 0, sizeof(cmd->vb_state));
 }
 
 static VkResult
@@ -391,14 +392,24 @@ ghcivk_CmdBindPipeline(VkCommandBuffer commandBuffer,
       for (uint32_t vb = 0; vb < 16u; vb++) {
          if (!cmd->vb_state[vb].needs_pso_stride)
             continue;
+         uint32_t new_stride = GHCI_STRIDE_FROM_PSO;
+         bool emit = false;
          if (vb >= 4u || pipeline->vi_strides[vb] > 255u) {
+            new_stride = pipeline->vi_strides[vb];
+            cmd->vb_state[vb].concrete_stride = true;
+            emit = true;
+         } else if (cmd->vb_state[vb].concrete_stride) {
+            cmd->vb_state[vb].concrete_stride = false;
+            emit = true;
+         }
+         if (emit) {
             uint32_t vbpkt[6] = {
                GHCI_MAKE_HEADER(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0),
                (vb & 0xFFFFu) | (1u << 16),
                (uint32_t)cmd->vb_state[vb].va,
                (uint32_t)(cmd->vb_state[vb].va >> 32),
                cmd->vb_state[vb].size,
-               pipeline->vi_strides[vb],
+               new_stride,
             };
             ghcivk_cmd_emit_pkt(cmd, vbpkt, 6u);
          }
@@ -589,6 +600,8 @@ ghcivk_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
       cmd->vb_state[firstBinding + i].va = va;
       cmd->vb_state[firstBinding + i].size = size;
       cmd->vb_state[firstBinding + i].needs_pso_stride = (pStrides == NULL);
+      cmd->vb_state[firstBinding + i].concrete_stride =
+         (stride != GHCI_STRIDE_FROM_PSO);
 
       pkt[2u + 4u * i + 0] = (uint32_t)va;
       pkt[2u + 4u * i + 1] = (uint32_t)(va >> 32);
@@ -736,9 +749,11 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
                tbl[i].format = GHCI_FMT_R8G8B8A8_UNORM;
                tbl[i].mip_levels = 1;
                tbl[i].row_pitch_bytes = 4;
-               tbl[i].slice_pitch_bytes = 4;
+               tbl[i].slice_pitch_bytes = 64;
                tbl[i].sample_count = 1;
                tbl[i].dimension = GHCI_TEX_DIM_2D;
+               tbl[i].component_swizzle =
+                  0u | (0u << 3) | (0u << 6) | (1u << 9);
             }
          }
          bool is_compute = (b == &cmd->compute);
@@ -1573,6 +1588,23 @@ ghcivk_ds_copy_aspect(VkFormat fmt, VkImageAspectFlags aspect,
    return false;
 }
 
+static void
+ghcivk_pack_ds_aspect_pixel(VkFormat fmt, uint8_t hdr_flags, float depth,
+                            uint32_t stencil, uint8_t *pixel)
+{
+   if (hdr_flags == 1u) {
+      if (fmt == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+         memcpy(pixel, &depth, 4u);
+      } else {
+         uint32_t z24 =
+            (uint32_t)lroundf(CLAMP(depth, 0.0f, 1.0f) * 16777215.0f);
+         memcpy(pixel, &z24, 4u);
+      }
+   } else {
+      pixel[0] = (uint8_t)stencil;
+   }
+}
+
 VKAPI_ATTR void VKAPI_CALL
 ghcivk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
                              const VkCopyBufferToImageInfo2 *pInfo)
@@ -1951,10 +1983,9 @@ ghcivk_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage _image,
 
       if (ghcivk_ds_copy_aspect(img->vk.format, r->aspectMask, &hdr_flags,
                                 &bpp)) {
-         if (hdr_flags == 1u)
-            memcpy(pixel, &pDepthStencil->depth, 4u);
-         else
-            pixel[0] = (uint8_t)pDepthStencil->stencil;
+         ghcivk_pack_ds_aspect_pixel(img->vk.format, hdr_flags,
+                                     pDepthStencil->depth,
+                                     pDepthStencil->stencil, pixel);
       } else {
          if (util_format_has_depth(util_format_description(pf)))
             util_format_pack_z_float(pf, pixel, &pDepthStencil->depth, 1);
@@ -2026,10 +2057,10 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          enum pipe_format pf = vk_format_to_pipe_format(fmt);
          bpp = util_format_get_blocksize(pf);
          if (ghcivk_ds_copy_aspect(fmt, att->aspectMask, &copy_flags, &bpp)) {
-            if (copy_flags == 1u)
-               memcpy(pixel, &att->clearValue.depthStencil.depth, 4u);
-            else
-               pixel[0] = (uint8_t)att->clearValue.depthStencil.stencil;
+            ghcivk_pack_ds_aspect_pixel(fmt, copy_flags,
+                                        att->clearValue.depthStencil.depth,
+                                        att->clearValue.depthStencil.stencil,
+                                        pixel);
          } else {
             if ((att->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) &&
                 util_format_has_depth(util_format_description(pf)))

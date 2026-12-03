@@ -54,7 +54,6 @@ module atg_top_fw_harness #(
 	`include "atg1_regs.vh"
 	localparam [16:0] GHCI_REG_EXTCAP_PTR    = 17'h0000C;
 	localparam [7:0]  GHCI_XCAP_CPFW         = 8'd6;
-	localparam        GHCI_STATUS_STATE      = 16;
 
 	integer seed;
 	reg [16:0] h_awaddr = 0;
@@ -675,7 +674,8 @@ module atg_top_fw_harness #(
 		wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_FAULTED, 32'd1 << GHCI_STATUS_FAULTED, 2000);
 		expect_reg(GHCI_FAULT_INFO, {28'd0, GHCI_FAULT_KIND_WATCHDOG}, 32'h0000000F);
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
-		wait_reg(GHCI_STATUS, 32'd0, 32'hF << GHCI_STATUS_STATE, 2000);
+		wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET, 2000);
+		wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_MEM_READY, (32'd1 << GHCI_STATUS_RUNNING) | (32'd1 << GHCI_STATUS_MEM_READY), 2000);
 		wp = 0;
 		host_write(GHCI_IRQ_STATUS, 32'h1FF);
 		mem.poke32(FENCES, fence_value);
@@ -699,7 +699,8 @@ module atg_top_fw_harness #(
 		expect_reg(GHCI_FAULT_INFO, {28'd0, GHCI_FAULT_KIND_INVALID_OP}, 32'h0000000F);
 		expect_reg(GHCI_FAULT_ADDR, 32'd0, 32'hFFFFFFFF);
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
-		wait_reg(GHCI_STATUS, 32'd0, 32'hF << GHCI_STATUS_STATE, 2000);
+		wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET, 2000);
+		wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_MEM_READY, (32'd1 << GHCI_STATUS_RUNNING) | (32'd1 << GHCI_STATUS_MEM_READY), 2000);
 		$readmemh(IMEM, img, 0, IMEM_WORDS - 1);
 		put_image(IMG_I, IMEM_WORDS);
 		$readmemh(DMEM, img, 0, DMEM_WORDS - 1);

@@ -553,11 +553,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 
 	mutex_init(&gdev->pt_lock);
 	INIT_LIST_HEAD(&gdev->pt_pages);
-	if (ghci_has_walker(gdev) && gdev->local_size != 0) {
-		drm_mm_init(&gdev->vram_pt_mm, gdev->local_base,
-			    gdev->local_size);
-		gdev->vram_pt_mm_init = true;
-	}
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
 	if (ret)
@@ -574,6 +569,12 @@ int ghci_hw_init(struct ghci_device *gdev)
 	ret = ghci_read_boot_caps(gdev);
 	if (ret)
 		return ret;
+
+	if (ghci_has_walker(gdev) && gdev->local_size != 0) {
+		drm_mm_init(&gdev->vram_pt_mm, gdev->local_base,
+			    gdev->local_size);
+		gdev->vram_pt_mm_init = true;
+	}
 
 	ret = ghci_set_dma_mask(gdev);
 	if (ret)

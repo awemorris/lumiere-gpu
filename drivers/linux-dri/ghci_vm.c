@@ -135,84 +135,148 @@ static void ghci_vm_destroy_vmas(struct ghci_vm *vm)
 	mutex_unlock(&vm->lock);
 }
 
-struct ghci_pt_page {
-	struct list_head node;
-	u64 pa;
-	u32 bytes;
+struct ghci_pt_block {
+	u64 base_pa;
+	u32 total_bytes;
 	void *cpu;
 	struct drm_mm_node mm_node;
 	bool is_vram;
+	u32 live_pages;
+};
+
+struct ghci_pt_page {
+	struct list_head node;
+	struct ghci_pt_block *block;
+	u64 pa;
+	u32 bytes;
 };
 
 int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
 {
-	struct ghci_pt_page *pg;
+	struct ghci_pt_block *blk;
+	u32 page_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
+	u32 num_pages;
+	struct ghci_pt_page **pages;
+	u32 i;
 	int ret;
 
-	pg = kzalloc(sizeof(*pg), GFP_KERNEL);
-	if (!pg)
-		return -ENOMEM;
+	if (bytes < page_sz)
+		bytes = page_sz;
+	num_pages = DIV_ROUND_UP(bytes, page_sz);
+	bytes = num_pages * page_sz;
 
-	pg->bytes = bytes;
+	blk = kzalloc(sizeof(*blk), GFP_KERNEL);
+	pages = kcalloc(num_pages, sizeof(*pages), GFP_KERNEL);
+	if (!blk || !pages) {
+		kfree(blk);
+		kfree(pages);
+		return -ENOMEM;
+	}
+
+	for (i = 0; i < num_pages; i++) {
+		pages[i] = kzalloc(sizeof(*pages[i]), GFP_KERNEL);
+		if (!pages[i]) {
+			while (i--)
+				kfree(pages[i]);
+			kfree(pages);
+			kfree(blk);
+			return -ENOMEM;
+		}
+	}
+
+	blk->total_bytes = bytes;
+	blk->live_pages = num_pages;
 	if (gdev->vram_pt_mm_init) {
 		mutex_lock(&gdev->pt_lock);
 		ret = drm_mm_insert_node_generic(&gdev->vram_pt_mm,
-						 &pg->mm_node, bytes,
-						 align ? align : PAGE_SIZE, 0,
+						 &blk->mm_node, bytes,
+						 align ? align : page_sz, 0,
 						 DRM_MM_INSERT_BEST);
 		if (!ret) {
-			pg->pa = pg->mm_node.start;
-			pg->is_vram = true;
-			list_add(&pg->node, &gdev->pt_pages);
+			blk->base_pa = blk->mm_node.start;
+			blk->is_vram = true;
 		}
 		mutex_unlock(&gdev->pt_lock);
 		if (ret) {
-			kfree(pg);
+			for (i = 0; i < num_pages; i++)
+				kfree(pages[i]);
+			kfree(pages);
+			kfree(blk);
 			return ret;
 		}
 	} else {
 		dma_addr_t dma = 0;
 
-		pg->cpu = dma_alloc_coherent(&gdev->pdev->dev, bytes, &dma,
-					     GFP_KERNEL);
-		if (!pg->cpu) {
-			kfree(pg);
+		blk->cpu = dma_alloc_coherent(&gdev->pdev->dev, bytes, &dma,
+					      GFP_KERNEL);
+		if (!blk->cpu) {
+			for (i = 0; i < num_pages; i++)
+				kfree(pages[i]);
+			kfree(pages);
+			kfree(blk);
 			return -ENOMEM;
 		}
-		memset(pg->cpu, 0, bytes);
-		pg->pa = dma;
-		mutex_lock(&gdev->pt_lock);
-		list_add(&pg->node, &gdev->pt_pages);
-		mutex_unlock(&gdev->pt_lock);
+		memset(blk->cpu, 0, bytes);
+		blk->base_pa = dma;
 	}
 
-	*pa_out = pg->pa;
+	mutex_lock(&gdev->pt_lock);
+	for (i = 0; i < num_pages; i++) {
+		pages[i]->block = blk;
+		pages[i]->pa = blk->base_pa + (u64)i * page_sz;
+		pages[i]->bytes = page_sz;
+		list_add(&pages[i]->node, &gdev->pt_pages);
+	}
+	mutex_unlock(&gdev->pt_lock);
+
+	kfree(pages);
+	*pa_out = blk->base_pa;
 	return 0;
 }
 
-void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes)
+static void ghci_pt_free_one(struct ghci_device *gdev, u64 pa)
 {
 	struct ghci_pt_page *pg, *tmp;
-
-	if (!pa)
-		return;
 
 	mutex_lock(&gdev->pt_lock);
 	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
 		if (pg->pa == pa) {
+			struct ghci_pt_block *blk = pg->block;
+
 			list_del(&pg->node);
-			if (pg->is_vram)
-				drm_mm_remove_node(&pg->mm_node);
-			mutex_unlock(&gdev->pt_lock);
-			if (!pg->is_vram && pg->cpu)
-				dma_free_coherent(&gdev->pdev->dev,
-						  bytes ? bytes : pg->bytes,
-						  pg->cpu, pg->pa);
 			kfree(pg);
+			if (--blk->live_pages == 0) {
+				if (blk->is_vram)
+					drm_mm_remove_node(&blk->mm_node);
+				mutex_unlock(&gdev->pt_lock);
+				if (!blk->is_vram && blk->cpu)
+					dma_free_coherent(&gdev->pdev->dev,
+							  blk->total_bytes,
+							  blk->cpu,
+							  blk->base_pa);
+				kfree(blk);
+				return;
+			}
+			mutex_unlock(&gdev->pt_lock);
 			return;
 		}
 	}
 	mutex_unlock(&gdev->pt_lock);
+}
+
+void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes)
+{
+	u32 page_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
+	u32 off;
+
+	if (!pa)
+		return;
+	if (bytes <= page_sz) {
+		ghci_pt_free_one(gdev, pa);
+		return;
+	}
+	for (off = 0; off < bytes; off += page_sz)
+		ghci_pt_free_one(gdev, pa + off);
 }
 
 void ghci_pt_free_all(struct ghci_device *gdev)
@@ -221,13 +285,19 @@ void ghci_pt_free_all(struct ghci_device *gdev)
 
 	mutex_lock(&gdev->pt_lock);
 	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
+		struct ghci_pt_block *blk = pg->block;
+
 		list_del(&pg->node);
-		if (pg->is_vram)
-			drm_mm_remove_node(&pg->mm_node);
-		else if (pg->cpu)
-			dma_free_coherent(&gdev->pdev->dev, pg->bytes,
-					  pg->cpu, pg->pa);
 		kfree(pg);
+		if (--blk->live_pages == 0) {
+			if (blk->is_vram)
+				drm_mm_remove_node(&blk->mm_node);
+			else if (blk->cpu)
+				dma_free_coherent(&gdev->pdev->dev,
+						  blk->total_bytes,
+						  blk->cpu, blk->base_pa);
+			kfree(blk);
+		}
 	}
 	if (gdev->vram_pt_mm_init) {
 		drm_mm_takedown(&gdev->vram_pt_mm);
@@ -1058,8 +1128,15 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 				continue;
 			}
 
-			if (pt_pa && comp->used_bytes == 0)
-				ghci_pt_free(gdev, pt_pa, pt_bytes);
+			if (pt_pa && comp->used_bytes < pt_bytes) {
+				u32 tbl_sz = gdev->table_page_bytes ?
+					gdev->table_page_bytes : PAGE_SIZE;
+				u32 used_aligned = ALIGN(comp->used_bytes, tbl_sz);
+
+				if (used_aligned < pt_bytes)
+					ghci_pt_free(gdev, pt_pa + used_aligned,
+						     pt_bytes - used_aligned);
+			}
 
 			mutex_lock(&gdev->ring_lock);
 			if (comp->status != GHCI_VM_MAP_OK)

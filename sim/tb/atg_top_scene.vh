@@ -449,7 +449,7 @@ module atg_top_scene_harness #(
 			/* Reset CP engine and wait for state replay to complete */
 			host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
 			wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET);
-			wait_reg(GHCI_STATUS, 32'd0, 32'h000F0000 | (32'd1 << GHCI_STATUS_RUNNING));
+			wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_RUNNING);
 
 			/* Verify capability block header */
 			f_got = mem.peek32(q_dst);
