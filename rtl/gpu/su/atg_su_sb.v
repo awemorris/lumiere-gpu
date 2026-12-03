@@ -230,7 +230,7 @@ module atg_su_sb #(
 	genvar gre;
 	generate
 		for (gre = 0; gre < NE; gre = gre + 1) begin : g_rel_clr
-			assign rel_clr_mask[gre] = rel_e_q[gre / 4] && (rel_idx == gre[NE_W-1:0]);
+			assign rel_clr_mask[gre] = rel_e_q[(gre * 4) / NE] && (rel_idx == gre[NE_W-1:0]);
 		end
 	endgenerate
 	wire [NE-1:0] ev_comb = e_valid & ~rel_clr_mask;

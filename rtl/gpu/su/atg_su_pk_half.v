@@ -293,7 +293,24 @@ module atg_su_pk_half #(
 				s5_res <= s4_res;
 		end
 
-		assign y = s6_res;
+		if (LAT > 6) begin : g_pad_lat
+			localparam integer EXTRA_LAT = LAT - 6;
+			reg [15:0] pad_r [0:EXTRA_LAT-1];
+			integer kp;
+			always @(posedge clk or posedge rst_p) begin
+				if (rst_p) begin
+					for (kp = 0; kp < EXTRA_LAT; kp = kp + 1)
+						pad_r[kp] <= 16'd0;
+				end else begin
+					pad_r[0] <= s6_res;
+					for (kp = 1; kp < EXTRA_LAT; kp = kp + 1)
+						pad_r[kp] <= pad_r[kp-1];
+				end
+			end
+			assign y = pad_r[EXTRA_LAT-1];
+		end else begin : g_nopad_lat
+			assign y = s6_res;
+		end
 		wire unused_noarith = &{1'b0, ha, hb, hc, r, sat, o, s6_valid, s1_erp_bo_unused};
 	end else begin : g_lat6
 		wire rst_p = !rst_n;

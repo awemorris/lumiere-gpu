@@ -125,11 +125,6 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 			gdev->boot_caps);
 		return -ENODEV;
 	}
-	if (ghci_has_prot(gdev) && !ghci_has_walker(gdev)) {
-		drm_info(&gdev->drm,
-			 "CAP_PROT without CAP_MMU not supported\n");
-		return -ENODEV;
-	}
 	if (GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps) > 10u ||
 	    GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps) > 8u) {
 		drm_err(&gdev->drm,

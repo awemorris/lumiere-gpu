@@ -489,7 +489,7 @@ module atg_dc_regs #(
 	assign frame_count = r_frame_count;
 	assign ev_vblank = ev_vsync && r_enable;
 
-	assign hdr_en = r_hdr_en || r_hdr_ctrl[0] || (r_format == ATG_DC_FMT_A2B10G10R10);
+	assign hdr_en = r_hdr_en || r_hdr_ctrl[0];
 	assign vrr_en = r_vrr_en || r_vrr_ctrl[0];
 	assign vrr_vmax = r_vrr_ctrl[27:16];
 	assign flip_ready = r_flip_ready;

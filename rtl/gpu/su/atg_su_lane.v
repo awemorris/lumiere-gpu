@@ -1748,15 +1748,15 @@ module atg_su_lane #(
 			end
 			always @(posedge clk) begin
 `ifdef SYNTH_KINTEX7
-				for (g_l8 = 0; g_l8 < NPHYS * 2; g_l8 = g_l8 + 1)
-					ex_data[0][g_l8*16 +: 16] <= r5_use_qa[g_l8] ? qa_all[g_l8*16 +: 16] :
-					                              r5_use_qb[g_l8] ? qb_all[g_l8*16 +: 16] :
-					                              r6_data[g_l8*16 +: 16];
+				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
+					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :
+					                           r6_use_qb_b[g_l8] ? qb_all[g_l8*4 +: 4] :
+					                           r6_data[g_l8*4 +: 4];
 `elsif SYNTH_KINTEX_ULTRASCALE
-				for (g_l8 = 0; g_l8 < NPHYS * 2; g_l8 = g_l8 + 1)
-					ex_data[0][g_l8*16 +: 16] <= r5_use_qa[g_l8] ? qa_all[g_l8*16 +: 16] :
-					                              r5_use_qb[g_l8] ? qb_all[g_l8*16 +: 16] :
-					                              r6_data[g_l8*16 +: 16];
+				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
+					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :
+					                           r6_use_qb_b[g_l8] ? qb_all[g_l8*4 +: 4] :
+					                           r6_data[g_l8*4 +: 4];
 `else
 				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
 					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :

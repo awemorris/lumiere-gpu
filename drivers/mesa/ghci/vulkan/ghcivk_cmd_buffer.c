@@ -2507,14 +2507,40 @@ ghcivk_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool _queryPool,
    if (!queryCount)
       return;
 
+   ghcivk_cmd_buffer_add_bo(cmd, pool->bo.bo.handle, DRM_GHCI_SUBMIT_BO_WRITE);
+
    struct ghcivk_device *device =
       container_of(cmd->vk.base.device, struct ghcivk_device, vk);
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
    if (!(ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
-         GHCI_DEV_CAP_BLT))
+         GHCI_DEV_CAP_BLT)) {
+      for (uint32_t i = 0; i < queryCount; i++) {
+         uint64_t va =
+            pool->bo.gpu_va + (uint64_t)(firstQuery + i) * pool->stride_bytes;
+         GhciCmdWriteMem z0 = {
+            .header = GHCI_MAKE_HEADER(
+               GHCI_CMD_WRITE_MEM, 5u,
+               GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64),
+            .dst_va_lo = (uint32_t)va,
+            .dst_va_hi = (uint32_t)(va >> 32),
+            .value_lo = 0u,
+            .value_hi = 0u,
+         };
+         ghcivk_cmd_emit_pkt(cmd, &z0, 5u);
+         GhciCmdWriteMem z1 = {
+            .header = GHCI_MAKE_HEADER(
+               GHCI_CMD_WRITE_MEM, 5u,
+               GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64),
+            .dst_va_lo = (uint32_t)(va + 8u),
+            .dst_va_hi = (uint32_t)((va + 8u) >> 32),
+            .value_lo = 0u,
+            .value_hi = 0u,
+         };
+         ghcivk_cmd_emit_pkt(cmd, &z1, 5u);
+      }
       return;
+   }
 
-   ghcivk_cmd_buffer_add_bo(cmd, pool->bo.bo.handle, DRM_GHCI_SUBMIT_BO_WRITE);
    uint64_t va = pool->bo.gpu_va + (uint64_t)firstQuery * pool->stride_bytes;
    GhciCmdFillBuffer pkt = {
       .header = GHCI_MAKE_HEADER(GHCI_CMD_FILL_BUFFER, 5u, 0),

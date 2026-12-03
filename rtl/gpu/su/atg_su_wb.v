@@ -1000,15 +1000,15 @@ module atg_su_wb #(
 		end
 
 		wire sv_arb_lq_b = sv_arb_lq && en_post_wb11[11];
-		wire [7:0] lq1_sl_we, lq_hw_sl_we, lq_hw_sl_clr;
+		wire [NPHYS-1:0] lq1_sl_we, lq_hw_sl_we, lq_hw_sl_clr;
 		genvar gslg;
-		for (gslg = 0; gslg < 8; gslg = gslg + 1) begin : g_lq_sl_we
-			wire sv_lq_g   = (gslg < 4) ? sv_arb_lq : sv_arb_lq_b;
-			wire lq_done_g = !lq_wr_hw[gslg / 2] || (!sv_lq_g && !fq_valid_lq_hw[gslg / 2]);
-			wire lq_hw_g   = lq_done_g || !lq_valid_hw[gslg / 2];
-			assign lq1_sl_we[gslg]    = lq1_take_sl_g[gslg / 2] && en_post_wb3[8 + gslg];
-			assign lq_hw_sl_we[gslg]  = lq_hw_g && en_post_wb4[8 + gslg];
-			assign lq_hw_sl_clr[gslg] = lq_hw_g && en_post_wb11[gslg];
+		for (gslg = 0; gslg < NPHYS; gslg = gslg + 1) begin : g_lq_sl_we
+			wire sv_lq_g   = (gslg < (NPHYS / 2)) ? sv_arb_lq : sv_arb_lq_b;
+			wire lq_done_g = !lq_wr_hw[(gslg * 4) / NPHYS] || (!sv_lq_g && !fq_valid_lq_hw[(gslg * 4) / NPHYS]);
+			wire lq_hw_g   = lq_done_g || !lq_valid_hw[(gslg * 4) / NPHYS];
+			assign lq1_sl_we[gslg]    = lq1_take_sl_g[(gslg * 4) / NPHYS] && en_post_wb3[8 + (gslg % 8)];
+			assign lq_hw_sl_we[gslg]  = lq_hw_g && en_post_wb4[8 + (gslg % 8)];
+			assign lq_hw_sl_clr[gslg] = lq_hw_g && en_post_wb11[gslg % 8];
 		end
 
 		genvar glkr;
@@ -1173,14 +1173,14 @@ module atg_su_wb #(
 				end
 				if (lq_head_we_d1)
 					lq_lanes <= lq1_lanes;
-				for (gisl = 0; gisl < 8; gisl = gisl + 1) begin
+				for (gisl = 0; gisl < NPHYS; gisl = gisl + 1) begin
 					if (lq1_sl_we[gisl])
 						lq1_valid_sl[gisl*4 +: 4] <= 4'hF;
 					else if (lq_hw_sl_clr[gisl])
 						lq1_valid_sl[gisl*4 +: 4] <= 4'h0;
 					if (lq_hw_sl_we[gisl]) begin
 						lq_valid_sl[gisl*4 +: 4] <= lq1_valid_sl[gisl*4 +: 4];
-						lq_wr_sl[gisl*4 +: 4]    <= {4{(gisl < 4) ? lq1_wr_1 : lq1_wr_2}};
+						lq_wr_sl[gisl*4 +: 4]    <= {4{(gisl < (NPHYS / 2)) ? lq1_wr_1 : lq1_wr_2}};
 					end
 				end
 			end

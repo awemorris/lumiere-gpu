@@ -29,7 +29,8 @@ module atg_tu_addr #(
 	parameter ENABLE_ANISO = 1,
 	parameter ENABLE_SEAMLESS_CUBE = 1,
 	parameter ENABLE_ARRAY = 1,
-	parameter ENABLE_MSAA = 1
+	parameter ENABLE_MSAA = 1,
+	parameter ENABLE_FFILT = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -387,7 +388,7 @@ module atg_tu_addr #(
 `endif
 	wire cmp_d2    = depth_d2 && r_samp_cmp && !r_op_b1[4] && !r_qlod[4];
 	wire filt_d2   = legacy_d2 ? (!depth_d2 || cmp_d2) : (r_fc[6] || cmp_d2);
-	wire f32_d2    = !legacy_d2 && !r_nofetch && !((r_fc[5] && (bcol[2:1] != 2'd3)) || cmp_d2);
+	wire f32_d2    = (ENABLE_FFILT != 0) && !legacy_d2 && !r_nofetch && !((r_fc[5] && (bcol[2:1] != 2'd3)) || cmp_d2);
 	wire miplin_d2 = ENABLE_TRILINEAR ? (filt_d2 && !r_gather_ctl && !r_unn_tcrd[0] && r_samp_miplin) : 1'b0;
 	wire cmp = r_cmp;
 	wire filt = r_filt;

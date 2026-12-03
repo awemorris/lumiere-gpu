@@ -1419,8 +1419,11 @@ module atg_mc_l2 #(
 				if (accept_idle_fl_g[gi >> 1]) begin
 					st_idle_c[gi]   <= 1'b0;
 					st_flush_c[gi]  <= 1'b0;
-					if (st_flush_c[gi])
+					if (st_flush_c[gi]) begin
 						saved_fl_c[gi] <= 1'b1;
+						if (N_GRP <= 4)
+							saved_fl_c[4 + gi] <= 1'b1;
+					end
 				end else if (fs_p7_c[gi >> 1]) begin
 					if (set_has_dirty_ctl[gi >> 2])
 						st_flush_c[gi] <= 1'b0;

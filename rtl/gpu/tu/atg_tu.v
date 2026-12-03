@@ -676,7 +676,8 @@ module atg_tu #(
 		.ENABLE_ANISO(ENABLE_ANISO),
 		.ENABLE_SEAMLESS_CUBE(ENABLE_SEAMLESS_CUBE),
 		.ENABLE_ARRAY(ENABLE_ARRAY),
-		.ENABLE_MSAA(ENABLE_MSAA)
+		.ENABLE_MSAA(ENABLE_MSAA),
+		.ENABLE_FFILT(ENABLE_FFILT)
 	) addr (
 		.clk(clk), .rst_n(rst_n), .st_we(dt_st_we ? 1'b1 : st_we), .st_idx(dt_st_we ? dt_st_idx : st_idx), .st_wdata(dt_st_we ? dt_st_wdata : st_wdata),
 		.desc_busy(desc_busy),

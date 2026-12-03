@@ -1803,6 +1803,7 @@ module atg_rx_setup #(
 			({4{ps_0_1_s}}    & R_pf0[B1:B0]) |
 			({4{ps_4_8_12_s}} & fm_r[B1:B0])  |
 			({4{ps_oh_sl[13]}} & fa_r[B1:B0]);
+`ifdef SYNTH_ASIC
 		wire fab_st_px   = 1'b0;
 		wire fab_st_rect = 1'b0;
 		wire fab_st_edge = 1'b0;
@@ -1810,6 +1811,15 @@ module atg_rx_setup #(
 		wire fab_st_pl   = 1'b0;
 		wire fab_st_b4   = 1'b0;
 		wire fab_st_b6   = 1'b0;
+`else
+		wire fab_st_px   = (st_fab_s[gs] == S_PERSP_XYZ) && fm_o_s[gs] && fma_px_hold_s && (seq_oh_sb[2] || seq_oh_sb[5] || seq_oh_sb[8] || seq_oh_sb[13] || seq_oh_sb[16] || seq_oh_sb[19] || seq_oh_sb[24] || seq_oh_sb[27] || seq_oh_sb[30]);
+		wire fab_st_rect = (st_fab_s[gs] == S_RECT) && ((seq_oh_sl[1] && fm_o_s[gs] && rm3_s[gs]) || ((seq_oh_sl[2] || seq_oh_sl[3] || seq_oh_sl[4]) && fa_o_s[gs]));
+		wire fab_st_edge = (st_fab_s[gs] == S_EDGE);
+		wire fab_st_pdiv = (st_fab_s[gs] == S_PLANE_DIV) && (kind_s[gs] == 2'd0) && ((((seq_oh_sl[0] || seq_oh_sl[3]) && fm_o_s[gs]) || (seq_oh_sl[2] && fa_o_s[gs])));
+		wire fab_st_pl   = (st_fab_s[gs] == S_PLANE) && (ps_0_1_s || (ps_4_8_12_s && fm_o_s[gs]) || (ps_oh_sl[13] && fa_o_s[gs]));
+		wire fab_st_b4   = (st_fab_s[gs] == S_BIAS) && seq_oh_sl[4] && fm_o_s[gs];
+		wire fab_st_b6   = (st_fab_s[gs] == S_BIAS) && seq_oh_sl[7];
+`endif
 
 `ifdef SYNTH_ASIC
 		wire [3:0] fmb_nxt_val =

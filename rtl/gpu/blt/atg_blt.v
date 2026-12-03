@@ -131,9 +131,11 @@ module atg_blt #(
 	end
 
 `ifdef SYNTH_KINTEX7
-	wire blt_int_req_ready = req_ready;
+	reg req_valid_r;
+	wire blt_int_req_ready = !req_valid_r || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire blt_int_req_ready = req_ready;
+	reg req_valid_r;
+	wire blt_int_req_ready = !req_valid_r || req_ready;
 `else
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
@@ -316,16 +318,18 @@ module atg_blt #(
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high)
 			req_valid_r <= 1'b0;
-		else
+		else if (blt_int_req_ready)
 			req_valid_r <= d_req_valid || r_req_valid;
 	end
 
 	always @(posedge clk) begin
-		req_write_r <= blt_req_write;
-		req_line_r  <= blt_req_line;
-		req_be_r    <= blt_req_be;
-		req_wdata_r <= blt_req_wdata;
-		req_tag_r   <= blt_req_tag;
+		if ((d_req_valid || r_req_valid) && blt_int_req_ready) begin
+			req_write_r <= blt_req_write;
+			req_line_r  <= blt_req_line;
+			req_be_r    <= blt_req_be;
+			req_wdata_r <= blt_req_wdata;
+			req_tag_r   <= blt_req_tag;
+		end
 	end
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;
@@ -377,16 +381,18 @@ module atg_blt #(
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high)
 			req_valid_r <= 1'b0;
-		else
+		else if (blt_int_req_ready)
 			req_valid_r <= d_req_valid || r_req_valid;
 	end
 
 	always @(posedge clk) begin
-		req_write_r <= blt_req_write;
-		req_line_r  <= blt_req_line;
-		req_be_r    <= blt_req_be;
-		req_wdata_r <= blt_req_wdata;
-		req_tag_r   <= blt_req_tag;
+		if ((d_req_valid || r_req_valid) && blt_int_req_ready) begin
+			req_write_r <= blt_req_write;
+			req_line_r  <= blt_req_line;
+			req_be_r    <= blt_req_be;
+			req_wdata_r <= blt_req_wdata;
+			req_tag_r   <= blt_req_tag;
+		end
 	end
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;
