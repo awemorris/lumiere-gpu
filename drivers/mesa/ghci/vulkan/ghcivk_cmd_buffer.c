@@ -2599,13 +2599,6 @@ ghcivk_CmdCopyQueryPoolResults(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(ghcivk_query_pool, pool, _queryPool);
    VK_FROM_HANDLE(ghcivk_buffer, dst, _dstBuffer);
 
-   struct ghcivk_device *device =
-      container_of(cmd->vk.base.device, struct ghcivk_device, vk);
-   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
-   if (!(ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
-         GHCI_DEV_CAP_BLT))
-      return;
-
    ghcivk_cmd_buffer_add_bo(cmd, pool->bo.bo.handle, DRM_GHCI_SUBMIT_BO_READ);
    if (dst->mem)
       ghcivk_cmd_buffer_add_bo(cmd, dst->mem->bo.handle,

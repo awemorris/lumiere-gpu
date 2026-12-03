@@ -490,7 +490,7 @@ module atg_top #(
 	localparam NCLIENT = C_SU + SU_TRUNKS;
 	localparam [NCLIENT-1:0] HIGH = {{(NCLIENT-1){1'b0}}, 1'b1} |
 		({{(NCLIENT-1){1'b0}}, HAS_EXT} << C_EXT);
-	localparam UNIT_ADDR_W = (HAS_HW_WALKER != 0) ? VA_BITS : ((VA_BITS < 32) ? 32 : VA_BITS);
+	localparam UNIT_ADDR_W = (HAS_HW_WALKER != 0) ? VA_BITS : ((PA_BITS < 32) ? 32 : PA_BITS);
 	localparam MC_ADDR_W = PA_BITS;
 	localparam UNIT_LA_W = UNIT_ADDR_W - LINE_SHIFT;
 	localparam MC_LA_W = MC_ADDR_W - LINE_SHIFT;

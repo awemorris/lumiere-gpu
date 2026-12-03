@@ -309,7 +309,6 @@ module atg_blt #(
 	};
 	wire [7:0] blt_req_tag = own_tg ? r_req_tag : d_req_tag;
 
-	reg req_valid_r;
 	(* extract_reset = "no" *) reg req_write_r;
 	(* extract_reset = "no" *) reg [LA_W-1:0] req_line_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES-1:0] req_be_r;
@@ -372,7 +371,6 @@ module atg_blt #(
 	};
 	wire [7:0] blt_req_tag = own_tg ? r_req_tag : d_req_tag;
 
-	reg req_valid_r;
 	(* extract_reset = "no" *) reg req_write_r;
 	(* extract_reset = "no" *) reg [LA_W-1:0] req_line_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES-1:0] req_be_r;

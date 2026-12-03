@@ -644,7 +644,8 @@ static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 	case GHCI_CMD_RESOLVE_IMAGE:
 	case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
 	case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
-		return !!(dev_caps & GHCI_DEV_CAP_BLT);
+		/* CP firmware emulates these in SW when GHCI_DEV_CAP_BLT == 0. */
+		return true;
 	case GHCI_CMD_WRITE_TIMESTAMP:
 		/* flags[0] == 1 writes host physical DMA directly (primary only). */
 		return !(GHCI_HEADER_FLAGS(hdr) & 1u);

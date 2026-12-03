@@ -351,12 +351,13 @@ module atg_su_lane #(
 	(* shreg_extract = "no" *) reg [DW-1:0]     r1_xa,   r2_xa,   r3_xa,   r4_xa,   r5_xa;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [NPHYS*2-1:0] r4_use_qa, r4_use_qb, r4_use_xa;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [NPHYS*2-1:0] r5_use_qa, r5_use_qb, r5_use_xa;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] r5_use_qa_b, r5_use_qb_b, r6_use_qa_b, r6_use_qb_b;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0]   r3_valid_q;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4*3-1:0] r0_sub_b;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] r4_use_xa_b, r5_use_xa_b, r5_use_qa_b, r5_use_qb_b, r6_use_qa_b, r6_use_qb_b;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] r4_use_xa_b, r5_use_xa_b;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [31:0] s_ex_b0, s_ex_b1;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [GRP_W-1:0] e_cnt_b_lo, e_cnt_b_hi;
 `endif
@@ -378,6 +379,10 @@ module atg_su_lane #(
 			r5_use_qa <= {(NPHYS*2){1'b0}};
 			r5_use_qb <= {(NPHYS*2){1'b0}};
 			r5_use_xa <= {(NPHYS*2){1'b0}};
+			r5_use_qa_b <= {(NPHYS*8){1'b0}};
+			r5_use_qb_b <= {(NPHYS*8){1'b0}};
+			r6_use_qa_b <= {(NPHYS*8){1'b0}};
+			r6_use_qb_b <= {(NPHYS*8){1'b0}};
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -385,10 +390,6 @@ module atg_su_lane #(
 			r0_sub_b    <= {(NPHYS*4*3){1'b0}};
 			r4_use_xa_b <= {(NPHYS*8){1'b0}};
 			r5_use_xa_b <= {(NPHYS*8){1'b0}};
-			r5_use_qa_b <= {(NPHYS*8){1'b0}};
-			r5_use_qb_b <= {(NPHYS*8){1'b0}};
-			r6_use_qa_b <= {(NPHYS*8){1'b0}};
-			r6_use_qb_b <= {(NPHYS*8){1'b0}};
 `endif
 		end else begin
 			r1_valid <= r0_valid; r2_valid <= r1_valid; r3_valid <= r2_valid; r4_valid <= r3_valid; r5_valid <= r4_valid;
@@ -438,16 +439,16 @@ module atg_su_lane #(
 			r5_use_qa <= r4_use_qa;
 			r5_use_qb <= r4_use_qb;
 			r5_use_xa <= r4_use_xa;
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
-			r5_use_xa_b <= r4_use_xa_b;
 			for (qm = 0; qm < NPHYS; qm = qm + 1) begin
 				r5_use_qa_b[qm*8 +: 8] <= {4{r4_use_qa[qm*2 +: 2]}};
 				r5_use_qb_b[qm*8 +: 8] <= {4{r4_use_qb[qm*2 +: 2]}};
 			end
 			r6_use_qa_b <= r5_use_qa_b;
 			r6_use_qb_b <= r5_use_qb_b;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			r5_use_xa_b <= r4_use_xa_b;
 `endif
 		end
 	end
@@ -1747,22 +1748,10 @@ module atg_su_lane #(
 				end
 			end
 			always @(posedge clk) begin
-`ifdef SYNTH_KINTEX7
 				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
 					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :
 					                           r6_use_qb_b[g_l8] ? qb_all[g_l8*4 +: 4] :
 					                           r6_data[g_l8*4 +: 4];
-`elsif SYNTH_KINTEX_ULTRASCALE
-				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
-					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :
-					                           r6_use_qb_b[g_l8] ? qb_all[g_l8*4 +: 4] :
-					                           r6_data[g_l8*4 +: 4];
-`else
-				for (g_l8 = 0; g_l8 < NPHYS * 8; g_l8 = g_l8 + 1)
-					ex_data[0][g_l8*4 +: 4] <= r6_use_qa_b[g_l8] ? qa_all[g_l8*4 +: 4] :
-					                           r6_use_qb_b[g_l8] ? qb_all[g_l8*4 +: 4] :
-					                           r6_data[g_l8*4 +: 4];
-`endif
 				for (ke7 = 1; ke7 < EXTRA7; ke7 = ke7 + 1)
 					ex_data[ke7] <= ex_data[ke7-1];
 			end

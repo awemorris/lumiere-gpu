@@ -248,6 +248,8 @@ hw_read(
 	case HW_DEVICE_CAPS:
 		return (host_walker_has ? GHCI_CAP_MMU : 0u) |
 		       ((!host_walker_has && host_prot_has) ? GHCI_CAP_PROT : 0u);
+	case HW_UNITS:
+		return (1u << 6) | (1u << 4) | (1u << 3) | (1u << 2) | (1u << 1) | 1u;
 	default:
 		return 0;
 	}
