@@ -135,17 +135,29 @@ static void ghci_vm_destroy_vmas(struct ghci_vm *vm)
 	mutex_unlock(&vm->lock);
 }
 
-static int ghci_hw_session_open(struct ghci_device *gdev, u32 session_id)
+static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
 {
+	u32 session_id = vm->session_id;
 	u32 p[6 + 6];
 	u64 seq;
 	int ret;
 
+	if (!vm->init_pt) {
+		u32 bytes = gdev->init_pt_bytes ? gdev->init_pt_bytes : PAGE_SIZE;
+
+		vm->init_pt = dma_alloc_coherent(&gdev->pdev->dev, bytes,
+						 &vm->init_pt_dma, GFP_KERNEL);
+		if (!vm->init_pt)
+			return -ENOMEM;
+		vm->init_pt_bytes = bytes;
+	}
+	memset(vm->init_pt, 0, vm->init_pt_bytes);
+
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 6, 0);
 	p[1] = session_id;
-	p[2] = 0;
-	p[3] = 0;
-	p[4] = 0;
+	p[2] = lower_32_bits(vm->init_pt_dma);
+	p[3] = upper_32_bits(vm->init_pt_dma);
+	p[4] = vm->init_pt_bytes;
 	p[5] = 0;
 
 	mutex_lock(&gdev->ring_lock);
@@ -237,6 +249,11 @@ static void ghci_vm_release(struct kref *kref)
 	}
 
 	ghci_vm_destroy_vmas(vm);
+	if (vm->init_pt) {
+		dma_free_coherent(&gdev->pdev->dev, vm->init_pt_bytes,
+				  vm->init_pt, vm->init_pt_dma);
+		vm->init_pt = NULL;
+	}
 	mutex_destroy(&vm->lock);
 	kfree(vm);
 }
@@ -303,7 +320,7 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 		vm->session_id = sid;
 		mutex_unlock(&gdev->session_lock);
 
-		ret = ghci_hw_session_open(gdev, vm->session_id);
+		ret = ghci_hw_session_open(gdev, vm);
 		if (ret) {
 			mutex_lock(&gdev->session_lock);
 			gdev->sessions[sid] = NULL;
@@ -564,9 +581,10 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 		case DRM_GHCI_VM_BIND_OP_MAP: {
 			struct drm_gem_object *obj;
 
-			if (op->flags & ~(DRM_GHCI_VM_BIND_READ |
-					  DRM_GHCI_VM_BIND_WRITE |
-					  DRM_GHCI_VM_BIND_EXEC)) {
+			if (!(op->flags & DRM_GHCI_VM_BIND_READ) ||
+			    (op->flags & ~(DRM_GHCI_VM_BIND_READ |
+					   DRM_GHCI_VM_BIND_WRITE |
+					   DRM_GHCI_VM_BIND_EXEC))) {
 				ret = -EINVAL;
 				goto err;
 			}
@@ -751,8 +769,8 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 		p[11] = 0;
 		p[12] = 0;
 		p[13] = 0;
-		p[14] = 0;
-		p[15] = 0;
+		p[14] = lower_32_bits(gdev->vm_comp_dma);
+		p[15] = upper_32_bits(gdev->vm_comp_dma);
 
 		ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 		if (ret)
@@ -788,9 +806,9 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job)
 			p[5] = upper_32_bits(op->va);
 			p[6] = lower_32_bits(op->size);
 			p[7] = upper_32_bits(op->size);
-			p[8] = 0;
-			p[9] = 0;
-			p[10] = 0;
+			p[8] = lower_32_bits(gdev->vm_comp_dma);
+			p[9] = upper_32_bits(gdev->vm_comp_dma);
+			p[10] = 64;
 			p[11] = 0;
 
 			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
@@ -830,7 +848,7 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 			continue;
 		}
 
-		ret = ghci_hw_session_open(gdev, vm->session_id);
+		ret = ghci_hw_session_open(gdev, vm);
 		if (ret) {
 			ghci_vm_mark_innocent(vm);
 			ghci_vm_put(vm);

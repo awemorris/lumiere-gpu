@@ -103,8 +103,10 @@ fw_packet_run(
 				if (tag != 0u) {
 					fw_ghci_mark_faulted();
 					if (ghci_fault_log_write(ghci_bound_session(), fva,
-						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20)) != 0)
+						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20)) != 0) {
+						hw_write(HW_DONE, 1);
 						return;
+					}
 				}
 			}
 			if (command.aux != 0)

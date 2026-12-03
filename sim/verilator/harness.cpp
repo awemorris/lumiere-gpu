@@ -346,8 +346,8 @@ void blit(uint32_t op, uint32_t dst, uint32_t ds, uint32_t src, uint32_t ss, uns
 
 
 #if defined(RASTER) || defined(SHADE) || defined(TEX) || defined(MSAA) || defined(CORE)
-/* The ring of the scene (RING_SIZE: log2 of its bytes), the FENCE_LAST
- * reads to wait, and the image written to the PNG. */
+/* The ring of the scene (RING_SIZE: bytes), the RING_RPTR wait,
+ * and the image written to the PNG. */
 #if defined(CORE)
 #define SCENE_NAME "core"
 #define SCENE_RING 0xD0000u

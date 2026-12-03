@@ -77,7 +77,6 @@ static struct ghci_shim_syncobj ghci_shim_syncobjs[GHCI_SHIM_MAX_SYNCOBJS];
 #define F_BLIT_SRC  (1u << 6)
 #define F_BLIT_DST  (1u << 7)
 #define F_STORAGE   (1u << 8)
-#define B_UNIFORM   (1u << 0)
 #define B_STORAGE   (1u << 1)
 #define B_VERTEX    (1u << 3)
 
@@ -100,7 +99,7 @@ ghci_shim_example_caps(uint32_t *c)
    c[GHCI_CAPS_WORD_EXT_CAP_FEATURE] = (1u << 16) | (16u << 20) |
                                        GHCI_EXT_FEAT_LOGIC_OP |
                                        GHCI_EXT_FEAT_FAST_CLEAR;
-   c[GHCI_CAP_WORD_DISP_INFO] = (1u << 18); /* HAS_CURSOR */
+   c[GHCI_CAP_WORD_DISP_PCLK_INFO] = (1u << 18); /* HAS_CURSOR */
    c[GHCI_CAPS_WORD_EXT_CAP_FMT0] = GHCI_EXT_FMT_TU_BILINEAR | (1u << 9) |
                                     (1u << 12);
    c[GHCI_CAPS_WORD_RESIDENT_WARPS] = (32u << 16) | 16u;
@@ -146,9 +145,10 @@ ghci_shim_load_caps(void)
       return;
 
    FILE *f = fopen(path, "rb");
-   if (!f || fread(ghci_shim_caps, 1, GHCI_CAPS_STD_BYTES, f) <
+   if (!f || fread(ghci_shim_caps, 1, sizeof(ghci_shim_caps), f) <
                 GHCI_CAPS_STD_BYTES) {
-      mesa_loge("ghci drm-shim: can not read 768 bytes from %s", path);
+      mesa_loge("ghci drm-shim: can not read at least %u bytes from %s",
+                GHCI_CAPS_STD_BYTES, path);
       abort();
    }
    fclose(f);
@@ -711,32 +711,42 @@ static bool
 ghci_shim_flat_opcode_allowed(uint32_t hdr)
 {
    uint32_t op = GHCI_HEADER_OPCODE(hdr);
+   uint32_t dev_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS];
 
    switch (op) {
-   case GHCI_CMD_VM_MAP:
-   case GHCI_CMD_VM_UNMAP:
-   case GHCI_CMD_SESSION_OPEN:
-   case GHCI_CMD_SESSION_CLOSE:
-   case GHCI_CMD_BIND_SESSION:
-   case GHCI_CMD_QUERY_CAPS:
-   case GHCI_CMD_FAULT_LOG_SETUP:
-   case GHCI_CMD_VM_QUERY_PT_MEM:
-   case GHCI_CMD_MMU_ENABLE:
-   case GHCI_CMD_FENCE:
-   case GHCI_CMD_WAIT_FENCE:
-   case GHCI_CMD_DISP_SET:
-   case GHCI_CMD_FLIP:
-   case GHCI_CMD_DISP_SET_MODE:
-   case GHCI_CMD_DISP_QUERY_STATE:
-   case GHCI_CMD_DISP_SET_CURSOR:
-   case GHCI_CMD_DISP_QUERY_MODES:
-   case GHCI_CMD_DISP_EVENT_SETUP:
-   case GHCI_CMD_DISP_I2C_XFER:
-      return false;
+   case 0x00u: /* CMD_NOP */
+   case GHCI_CMD_BIND_PIPELINE:
+   case GHCI_CMD_BIND_VERTEX_BUFFERS:
+   case GHCI_CMD_BIND_INDEX_BUFFER:
+   case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
+   case GHCI_CMD_SET_VIEWPORT:
+   case GHCI_CMD_SET_SCISSOR:
+   case GHCI_CMD_SET_DYNAMIC_STATE:
+   case GHCI_CMD_DRAW:
+   case GHCI_CMD_DRAW_INDEXED:
+   case GHCI_CMD_BEGIN_RENDER_PASS:
+   case GHCI_CMD_END_RENDER_PASS:
+   case GHCI_CMD_LOAD_CONST:
+   case GHCI_CMD_DISPATCH:
+   case GHCI_CMD_BARRIER:
+      return true;
+   case GHCI_CMD_DRAW_INDIRECT:
+   case GHCI_CMD_DISPATCH_INDIRECT:
+      return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);
+   case GHCI_CMD_DRAW_MESH_TASKS:
+      return !!(dev_caps & GHCI_DEV_CAP_MESH_SHADER);
+   case GHCI_CMD_COPY_BUFFER:
+   case GHCI_CMD_COPY_IMAGE:
+   case GHCI_CMD_BLIT:
+   case GHCI_CMD_FILL_BUFFER:
+   case GHCI_CMD_RESOLVE_IMAGE:
+   case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
+   case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
+      return !!(dev_caps & GHCI_DEV_CAP_BLT);
    case GHCI_CMD_WRITE_TIMESTAMP:
       return !(GHCI_HEADER_FLAGS(hdr) & 1u);
    default:
-      return true;
+      return false;
    }
 }
 

@@ -121,15 +121,18 @@ fw_mmu_walker_present(void)
 static uint8_t mmu_zero_line[FW_LINE_BYTES] __attribute__((aligned(FW_LINE_BYTES)));
 static uint8_t mmu_read_line[FW_LINE_BYTES] __attribute__((aligned(FW_LINE_BYTES)));
 
-static void
+static int
 mmu_clear_page(
 	uint64_t base_addr)
 {
 	uint32_t offset;
 
 	(void)fw_store_flush();
-	for (offset = 0; offset < 4096u; offset += FW_LINE_BYTES)
-		(void)fw_dma_write64(base_addr + offset, mmu_zero_line, 1);
+	for (offset = 0; offset < 4096u; offset += FW_LINE_BYTES) {
+		if (fw_dma_write64(base_addr + offset, mmu_zero_line, 1) != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
+	}
+	return 0;
 }
 
 static uint64_t
@@ -256,7 +259,7 @@ mmu_va_valid(
 	return 1;
 }
 
-static void
+static int
 mmu_copy_page(
 	uint64_t dst_pa,
 	uint64_t src_pa)
@@ -265,9 +268,12 @@ mmu_copy_page(
 
 	(void)fw_store_flush();
 	for (off = 0u; off < 4096u; off += FW_LINE_BYTES) {
-		(void)fw_dma_read64(src_pa + off, mmu_read_line, 1);
-		(void)fw_dma_write64(dst_pa + off, mmu_read_line, 1);
+		if (fw_dma_read64(src_pa + off, mmu_read_line, 1) != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
+		if (fw_dma_write64(dst_pa + off, mmu_read_line, 1) != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
 	}
+	return 0;
 }
 
 static int
@@ -444,7 +450,8 @@ mmu_map_tbl(
 		if (root == 0ull)
 			return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
-		mmu_clear_page(root);
+		if (mmu_clear_page(root) != 0)
+			return FW_VK_ERROR_DEVICE_LOST;
 		*root_ptr = root;
 		if (is_private) {
 			hw_write(HW_MMU_SESSION, slot);
@@ -470,7 +477,8 @@ mmu_map_tbl(
 				next_tbl = mmu_alloc_pt_page(session_id);
 				if (next_tbl == 0ull)
 					return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-				mmu_clear_page(next_tbl);
+				if (mmu_clear_page(next_tbl) != 0)
+					return FW_VK_ERROR_DEVICE_LOST;
 				entry = (next_tbl & ~0xFFFull) | 1ull;
 				if (mmu_write_entry(cur_tbl + idx * entry_sz, entry) != 0)
 					return FW_VK_ERROR_DEVICE_LOST;
@@ -485,7 +493,8 @@ mmu_map_tbl(
 					uint64_t priv_tbl = mmu_alloc_pt_page(session_id);
 					if (priv_tbl == 0ull)
 						return FW_VK_ERROR_OUT_OF_DEVICE_MEMORY;
-					mmu_copy_page(priv_tbl, next_tbl);
+					if (mmu_copy_page(priv_tbl, next_tbl) != 0)
+						return FW_VK_ERROR_DEVICE_LOST;
 					entry = (priv_tbl & ~0xFFFull) | (entry & 0xFFFull);
 					if (mmu_write_entry(cur_tbl + idx * entry_sz, entry) != 0)
 						return FW_VK_ERROR_DEVICE_LOST;
@@ -669,12 +678,14 @@ mmu_unmap_tbl_do(
 					uint64_t span = mmu_level_span(lvl);
 					uint64_t bva = cur_va & ~(span - 1ull);
 					if (mmu_table_all_in_range(cur_tbl, lvl + 1u, bva, gpu_va, end_va)) {
-						mmu_write_entry(path_tbl[lvl] + path_idx[lvl] * entry_sz, 0ull);
+						if (mmu_write_entry(path_tbl[lvl] + path_idx[lvl] * entry_sz, 0ull) != 0)
+							return FW_VK_ERROR_DEVICE_LOST;
 						cur_tbl = path_tbl[lvl];
 						for (; lvl >= 1u; lvl--) {
 							if (!mmu_table_is_empty(cur_tbl))
 								break;
-							mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull);
+							if (mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull) != 0)
+								return FW_VK_ERROR_DEVICE_LOST;
 							if (comp_pa != ~0ull && *freed_total < max_freed) {
 								uint32_t ent[4];
 								ent[0] = (uint32_t)cur_tbl;
@@ -698,11 +709,13 @@ mmu_unmap_tbl_do(
 		}
 		if (cur_tbl != 0ull) {
 			idx = mmu_level_index(cur_va, mmu_levels - 1u);
-			mmu_write_entry(cur_tbl + idx * entry_sz, 0ull);
+			if (mmu_write_entry(cur_tbl + idx * entry_sz, 0ull) != 0)
+				return FW_VK_ERROR_DEVICE_LOST;
 			for (lvl = depth; lvl >= 1u; lvl--) {
 				if (!mmu_table_is_empty(cur_tbl))
 					break;
-				mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull);
+				if (mmu_write_entry(path_tbl[lvl - 1u] + path_idx[lvl - 1u] * entry_sz, 0ull) != 0)
+					return FW_VK_ERROR_DEVICE_LOST;
 				if (comp_pa != ~0ull && *freed_total < max_freed) {
 					uint32_t ent[4];
 					ent[0] = (uint32_t)cur_tbl;
@@ -836,7 +849,8 @@ fw_mmu_map(
 				uint64_t sub_end = (next_cv < ev) ? next_cv : ev;
 				uint64_t sub_sz = sub_end - cv;
 				if ((pde & 1ull) == 0ull) {
-					mmu_write_entry(sroot + idx0 * entry_sz, gpde);
+					if (mmu_write_entry(sroot + idx0 * entry_sz, gpde) != 0)
+						return FW_VK_ERROR_DEVICE_LOST;
 				} else if ((pde & ~0xFFFull) != (gpde & ~0xFFFull)) {
 					error = mmu_map_slot(i, GHCI_SESSION_ALL, flags, cv, cp, sub_sz);
 					if (error != FW_VK_SUCCESS) {
@@ -857,7 +871,7 @@ fw_mmu_map(
 							}
 							if (ct != 0ull) {
 								ix = mmu_level_index(cv2, mmu_levels - 1u);
-								mmu_write_entry(ct + ix * entry_sz, 0ull);
+								(void)mmu_write_entry(ct + ix * entry_sz, 0ull);
 							}
 							cv2 += 4096ull;
 						}
@@ -1011,7 +1025,7 @@ fw_mmu_enable_root(
 {
 	if (!walker_present)
 		return;
-	mmu_clear_page(init_pt_pa);
+	(void)mmu_clear_page(init_pt_pa);
 	mmu_slots[0].active = 1;
 	mmu_slots[0].session_id = GHCI_SESSION_KERNEL;
 	mmu_slots[0].root_pt = init_pt_pa;
@@ -1058,15 +1072,21 @@ fw_mmu_session_open_pt(
 	mmu_slots[slot].faulted = 0;
 	mmu_slots[slot].session_id = session_id;
 	mmu_slots[slot].root_pt = init_pt_pa;
-	if (init_pt_pa != 0ull)
-		mmu_clear_page(init_pt_pa);
+	if (init_pt_pa != 0ull && mmu_clear_page(init_pt_pa) != 0) {
+		mmu_slots[slot].active = 0;
+		return FW_VK_ERROR_DEVICE_LOST;
+	}
 	hw_write(HW_MMU_SESSION, ((session_id & 0xFFFFu) << 16) | 0x100u | slot);
 	hw_write(HW_MMU_SESSION, slot);
 	hw_write(HW_MMU_ROOT_PT_HI, (uint32_t)(init_pt_pa >> 44));
 	hw_write(HW_MMU_ROOT_PT, (uint32_t)(init_pt_pa >> 12));
 
 	if (mmu_global_root != 0ull && init_pt_pa != 0ull) {
-		mmu_copy_page(init_pt_pa, mmu_global_root);
+		if (mmu_copy_page(init_pt_pa, mmu_global_root) != 0) {
+			mmu_slots[slot].active = 0;
+			hw_write(HW_MMU_SESSION, slot);
+			return FW_VK_ERROR_DEVICE_LOST;
+		}
 	}
 	return 0;
 }

@@ -154,9 +154,9 @@ main(int argc, char **argv)
       PFN_vkDestroyDevice DestroyDevice =
          (PFN_vkDestroyDevice)gdpa(device, "vkDestroyDevice");
 
-      /* A 100x20 BGRA8 tiled image: 13 tiles of 256 bytes a row (aligned
-       * to 256), 3 rows of tiles: 13 * 256 * 3 = 9984 bytes, a page
-       * aligned resource of 12288 bytes (ghci.md 8.5.2). */
+      /* A 100x20 BGRA8 linear image (GHCI v1 linear layout, ghci_layout.h):
+       * row = 100 * 4 = 400 bytes, plane = align(20 * 400 = 8000, 64) = 8000,
+       * page-aligned resource = 8192 bytes. */
       const VkImageCreateInfo ii = {
          .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
          .imageType = VK_IMAGE_TYPE_2D,
@@ -172,7 +172,7 @@ main(int argc, char **argv)
       CHECK(CreateImage(device, &ii, NULL, &image) == VK_SUCCESS);
       VkMemoryRequirements req;
       GetImageMemoryRequirements(device, image, &req);
-      CHECK(req.size == 12288);
+      CHECK(req.size == 8192);
       CHECK(req.memoryTypeBits == 1);
       DestroyImage(device, image, NULL);
       DestroyDevice(device, NULL);

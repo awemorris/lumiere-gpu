@@ -565,6 +565,12 @@ ghcivk_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
       uint32_t stride = GHCI_STRIDE_FROM_PSO;
       if (pStrides)
          stride = (uint32_t)pStrides[i];
+      else if (firstBinding + i >= 4u ||
+               (cmd->gfx.pipeline &&
+                cmd->gfx.pipeline->vi_strides[firstBinding + i] > 255u))
+         stride = cmd->gfx.pipeline
+                     ? cmd->gfx.pipeline->vi_strides[firstBinding + i]
+                     : 0u;
 
       pkt[2u + 4u * i + 0] = (uint32_t)va;
       pkt[2u + 4u * i + 1] = (uint32_t)(va >> 32);
@@ -709,14 +715,24 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
                tbl[i].width = 1;
                tbl[i].height = 1;
                tbl[i].depth = 1;
+               tbl[i].format = GHCI_FMT_R8G8B8A8_UNORM;
+               tbl[i].mip_levels = 1;
+               tbl[i].row_pitch_bytes = 4;
+               tbl[i].slice_pitch_bytes = 4;
+               tbl[i].sample_count = 1;
+               tbl[i].dimension = GHCI_TEX_DIM_2D;
             }
          }
+         bool is_compute = (b == &cmd->compute);
+         uint8_t desc_flags = GHCI_BIND_DESC_FLAG_INVAL_CACHE |
+                              (is_compute ? GHCI_BIND_DESC_FLAG_BIND_POINT : 0u);
          GhciCmdBindDescriptorTable pkt = {
-            .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_DESCRIPTOR_TABLE, 4u, 0),
+            .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_DESCRIPTOR_TABLE, 4u,
+                                       desc_flags),
             .table_va_lo = (uint32_t)va,
             .table_va_hi = (uint32_t)(va >> 32),
             .set_index = 0,
-            .descriptor_count = (uint16_t)b->pipeline->tex_count,
+            .table_size_16b = (uint16_t)(b->pipeline->tex_count * 2u),
          };
          ghcivk_cmd_emit_pkt(cmd, &pkt, 4u);
       }
@@ -781,12 +797,17 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
             }
          }
 
+         bool is_compute = (b == &cmd->compute);
+         uint8_t desc_flags = GHCI_BIND_DESC_FLAG_INVAL_CACHE |
+                              GHCI_BIND_DESC_FLAG_TABLE_KIND |
+                              (is_compute ? GHCI_BIND_DESC_FLAG_BIND_POINT : 0u);
          GhciCmdBindDescriptorTable pkt = {
-            .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_DESCRIPTOR_TABLE, 4u, 0),
+            .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_DESCRIPTOR_TABLE, 4u,
+                                       desc_flags),
             .table_va_lo = (uint32_t)va,
             .table_va_hi = (uint32_t)(va >> 32),
-            .set_index = 1,
-            .descriptor_count = (uint16_t)b->pipeline->samp_count,
+            .set_index = 0,
+            .table_size_16b = (uint16_t)b->pipeline->samp_count,
          };
          ghcivk_cmd_emit_pkt(cmd, &pkt, 4u);
       }
@@ -960,7 +981,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       rp->samples = MAX2(rp->samples, (uint8_t)img->vk.samples);
       rp->colors[i] = (GhciColorAttachmentDesc) {
          .image_va = va,
-         .row_pitch_bytes = align(view->att_row_pitch, 64u),
+         .row_pitch_bytes = view->att_row_pitch,
          .format = (uint8_t)ghcivk_vk_to_ghci_format(view->vk.view_format),
          .ops = ghcivk_map_load_op(att->loadOp) |
                 (ghcivk_map_store_op(att->storeOp) << 2),
@@ -995,7 +1016,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
                                      DRM_GHCI_SUBMIT_BO_WRITE);
          rp->resolve = (GhciResolveAttachmentDesc) {
             .resolve_va = rva,
-            .row_pitch_bytes = align(rview->att_row_pitch, 64u),
+            .row_pitch_bytes = rview->att_row_pitch,
             .format = (uint8_t)ghcivk_vk_to_ghci_format(rview->vk.view_format),
             .mode = ghcivk_map_resolve_mode(att->resolveMode),
          };
@@ -1034,10 +1055,14 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
 
       rp->depth_stencil = (GhciDepthStencilAttachmentDesc) {
          .depth_stencil_va = dva,
-         .row_pitch_bytes = align(dsview->att_row_pitch, 64u),
+         .row_pitch_bytes = dsview->att_row_pitch,
          .format = (uint8_t)ghcivk_vk_to_ghci_format(dsview->vk.view_format),
          .ops = dload | (dstore << 2) | (sload << 4) | (sstore << 6),
       };
+      cmd->rp.ds_va = dva;
+      cmd->rp.ds_pitch = dsview->att_row_pitch;
+      cmd->rp.ds_fmt = dsview->vk.view_format;
+      cmd->rp.ds_tiled = dimg->tiled;
 
       if (datt && datt->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
          clear_flags |= 1u << 8;
@@ -1050,6 +1075,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       }
    } else {
       rp->depth_stencil.ops = 2u | (1u << 2) | (2u << 4) | (1u << 6);
+      cmd->rp.ds_va = 0;
    }
 
    if (need_clear_table) {
@@ -1900,17 +1926,49 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
 
    for (uint32_t a = 0; a < attachmentCount; a++) {
       const VkClearAttachment *att = &pAttachments[a];
-      if (!(att->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT))
-         continue;
-      if (att->colorAttachment >= cmd->rp.color_count ||
-          !cmd->rp.color_va[att->colorAttachment])
-         continue;
-
-      uint32_t idx = att->colorAttachment;
-      enum pipe_format pf = vk_format_to_pipe_format(cmd->rp.color_fmt[idx]);
-      uint32_t bpp = util_format_get_blocksize(pf);
+      uint64_t dst_va = 0;
+      uint32_t dst_pitch = 0;
+      VkFormat fmt = VK_FORMAT_UNDEFINED;
+      bool dst_tiled = false;
       uint8_t pixel[16] = {0};
-      util_format_pack_rgba(pf, pixel, att->clearValue.color.uint32, 1);
+      uint32_t bpp = 0;
+
+      if (att->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
+         uint32_t idx = att->colorAttachment;
+         if (idx >= cmd->rp.color_count || !cmd->rp.color_va[idx])
+            continue;
+         dst_va = cmd->rp.color_va[idx];
+         dst_pitch = cmd->rp.color_pitch[idx];
+         fmt = cmd->rp.color_fmt[idx];
+         dst_tiled = cmd->rp.color_tiled[idx];
+         enum pipe_format pf = vk_format_to_pipe_format(fmt);
+         bpp = util_format_get_blocksize(pf);
+         util_format_pack_rgba(pf, pixel, att->clearValue.color.uint32, 1);
+      } else if (att->aspectMask &
+                 (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+         if (!cmd->rp.ds_va)
+            continue;
+         dst_va = cmd->rp.ds_va;
+         dst_pitch = cmd->rp.ds_pitch;
+         fmt = cmd->rp.ds_fmt;
+         dst_tiled = cmd->rp.ds_tiled;
+         enum pipe_format pf = vk_format_to_pipe_format(fmt);
+         bpp = util_format_get_blocksize(pf);
+         if ((att->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+             util_format_has_depth(util_format_description(pf)))
+            util_format_pack_z_float(pf, pixel,
+                                     &att->clearValue.depthStencil.depth, 1);
+         if ((att->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) &&
+             util_format_has_stencil(util_format_description(pf))) {
+            uint8_t s = (uint8_t)att->clearValue.depthStencil.stencil;
+            util_format_pack_s_8uint(pf, pixel, &s, 1);
+         }
+      } else {
+         continue;
+      }
+
+      if (!bpp)
+         continue;
 
       for (uint32_t r = 0; r < rectCount; r++) {
          const VkClearRect *rect = &pRects[r];
@@ -1932,16 +1990,16 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
             .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0),
             .src_buffer_va_lo = (uint32_t)bva,
             .src_buffer_va_hi = (uint32_t)(bva >> 32),
-            .dst_image_va_lo = (uint32_t)cmd->rp.color_va[idx],
-            .dst_image_va_hi = (uint32_t)(cmd->rp.color_va[idx] >> 32),
+            .dst_image_va_lo = (uint32_t)dst_va,
+            .dst_image_va_hi = (uint32_t)(dst_va >> 32),
             .buffer_row_pitch = row_bytes,
-            .image_row_pitch = cmd->rp.color_pitch[idx],
+            .image_row_pitch = dst_pitch,
             .image_offset_xy =
                ((uint32_t)(uint16_t)rect->rect.offset.x) |
                (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
             .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
-            .format_and_flags = (ghcivk_vk_to_ghci_format(cmd->rp.color_fmt[idx]) & 0xFFu) |
-                                (cmd->rp.color_tiled[idx] ? (1u << 8) : 0u),
+            .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |
+                                (dst_tiled ? (1u << 8) : 0u),
          };
          ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
       }

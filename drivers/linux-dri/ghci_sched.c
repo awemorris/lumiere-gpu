@@ -237,6 +237,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 	if (!READ_ONCE(gdev->running))
 		return;
 
+	mutex_lock(&gdev->reset_lock);
 	status = ghci_read(gdev, GHCI_REG_STATUS);
 	fault_info = ghci_read(gdev, GHCI_REG_FAULT_INFO);
 	sid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
@@ -249,6 +250,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 
 		ghci_hw_log_fault(gdev, "session fault");
 		ghci_write(gdev, GHCI_REG_FAULT_INFO, fault_info);
+		mutex_unlock(&gdev->reset_lock);
 
 		vm = ghci_vm_lookup_session(gdev, sid);
 		if (vm) {
@@ -261,6 +263,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 		wake_up_all(&gdev->fence_wq);
 		return;
 	}
+	mutex_unlock(&gdev->reset_lock);
 
 	if ((status & GHCI_STATUS_FAULTED) ||
 	    (GHCI_FAULT_KIND(fault_info) != GHCI_FAULT_KIND_NONE &&

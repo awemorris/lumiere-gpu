@@ -383,6 +383,10 @@ struct ghcivk_cmd_buffer {
       uint32_t color_pitch[8];
       VkFormat color_fmt[8];
       bool color_tiled[8];
+      uint64_t ds_va;
+      uint32_t ds_pitch;
+      VkFormat ds_fmt;
+      bool ds_tiled;
    } rp;
    struct {
       uint64_t va;

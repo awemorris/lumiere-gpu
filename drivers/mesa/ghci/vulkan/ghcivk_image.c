@@ -19,6 +19,7 @@
 #include "ghcivk_private.h"
 
 #include "ghci/ghci_cmd.h"
+#include "ghci/ghci_layout.h"
 #include "util/format/u_format.h"
 #include "util/u_math.h"
 #include "vk_buffer.h"
@@ -40,49 +41,40 @@ ghcivk_image_layout(struct ghcivk_image *image)
    enum pipe_format pf = vk_format_to_pipe_format(image->vk.format);
    const uint32_t bw = util_format_get_blockwidth(pf);
    const uint32_t bh = util_format_get_blockheight(pf);
-   const uint32_t bpb = util_format_get_blocksize(pf);
-   const uint32_t level_align = image->tiled ? GHCIVK_TILED_ALIGN
-                                             : GHCIVK_LINEAR_ALIGN;
-   uint64_t offset = 0;
+   const struct ghci_layout_image layout = {
+      .texel_bytes = util_format_get_blocksize(pf),
+      .block = (bw > 1u || bh > 1u) ? 1u : 0u,
+      .width = image->vk.extent.width,
+      .height = image->vk.extent.height,
+      .depth = image->vk.extent.depth,
+      .levels = image->vk.mip_levels,
+      .layers = image->vk.array_layers,
+      .samples = image->vk.samples,
+      .attachment = (image->vk.usage &
+                     (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
+                       ? 1u
+                       : 0u,
+   };
 
    for (uint32_t l = 0; l < image->vk.mip_levels; l++) {
-      const VkExtent3D e = vk_image_mip_level_extent(&image->vk, l);
-      const uint32_t bx = DIV_ROUND_UP(e.width, bw);
-      const uint32_t by = DIV_ROUND_UP(e.height, bh);
       struct ghcivk_image_level *lv = &image->levels[l];
-
-      if (image->tiled) {
-         /* An 8x8-texel tile is (8 / block width)^2 blocks. */
-         const uint32_t tile_blocks_x = MAX2(GHCIVK_TILE_TEXELS / bw, 1u);
-         const uint32_t tile_blocks_y = MAX2(GHCIVK_TILE_TEXELS / bh, 1u);
-         const uint32_t tile_bytes = tile_blocks_x * tile_blocks_y * bpb;
-         const uint32_t tiles_x = DIV_ROUND_UP(bx, tile_blocks_x);
-         const uint32_t tiles_y = DIV_ROUND_UP(by, tile_blocks_y);
-
-         lv->row_pitch = align(tiles_x * tile_bytes, GHCIVK_TILED_ALIGN);
-         lv->slice_size = (uint64_t)lv->row_pitch * tiles_y;
-      } else {
-         lv->row_pitch = align(bx * bpb, GHCIVK_LINEAR_ALIGN);
-         lv->slice_size = align64((uint64_t)lv->row_pitch * by,
-                                  GHCIVK_LINEAR_ALIGN);
-      }
-
-      offset = align64(offset, level_align);
-      lv->offset = offset;
-      offset += lv->slice_size * e.depth * image->vk.samples;
+      lv->row_pitch = ghci_layout_row(&layout, l);
+      lv->slice_size = ghci_layout_plane(&layout, l);
+      lv->offset = ghci_layout_level_offset(&layout, l);
    }
 
-   image->layer_stride = align64(offset, level_align);
-   image->size = image->layer_stride * image->vk.array_layers;
+   image->layer_stride = ghci_layout_layer_stride(&layout);
+   image->size = ghci_layout_size(&layout);
 }
 
 static void
 ghcivk_image_init_common(struct ghcivk_image *image,
                          const VkImageCreateInfo *pCreateInfo)
 {
-   const struct wsi_image_create_info *wsi_info =
-      vk_find_struct_const(pCreateInfo->pNext, WSI_IMAGE_CREATE_INFO_MESA);
-   image->tiled = (pCreateInfo->tiling == VK_IMAGE_TILING_OPTIMAL) && !wsi_info;
+   /* GHCI Version 1 lays every image out in linear rows (ghci_layout.h). */
+   (void)pCreateInfo;
+   image->tiled = false;
    ghcivk_image_layout(image);
 }
 
@@ -295,9 +287,13 @@ ghcivk_CreateImageView(VkDevice _device,
 
    uint16_t flags = 0;
    if (image->tiled)
-      flags |= 1u << 0;
-   if (vk_format_is_srgb(view->vk.view_format))
-      flags |= 1u << 1;
+      flags |= GHCI_TEX_FLAG_TILED;
+   if (view->vk.aspects == VK_IMAGE_ASPECT_STENCIL_BIT)
+      flags |= GHCI_TEX_FLAG_STENCIL_ASPECT;
+   if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_1D_ARRAY ||
+       pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY ||
+       pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+      flags |= GHCI_TEX_FLAG_ARRAY;
 
    uint16_t depth_or_layers =
       (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_3D)

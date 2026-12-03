@@ -13,10 +13,11 @@
  * store_shared (LDS) and load_push_constant (the constant bank), and the
  * phi webs out of SSA.
  *
- * Descriptors (ghci.md 12.10.2): set s's base address is constant-bank
- * word 24 + 2 s, a buffer descriptor is 16 bytes with the buffer's base
- * address in its first word.  A resource index is the address of its
- * descriptor; loading the descriptor gives the buffer's address.
+ * Descriptors (ghci.md 12.10.2): set s's base address is in the constant
+ * bank at word (set_base_const_bytes / 4 + 2 s, default 24 + 2 s), and
+ * a buffer descriptor is 16 bytes with the buffer's base address in its
+ * first word.  A resource index is the address of its descriptor; loading
+ * the descriptor gives the buffer's address.
  */
 
 #include "gsi1.h"

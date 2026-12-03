@@ -520,8 +520,11 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
       ((uint32_t)MAX2(cs_bin.info.local_size[0], 1u) & 0x3FFu) |
       (((uint32_t)MAX2(cs_bin.info.local_size[1], 1u) & 0x3FFu) << 10) |
       (((uint32_t)MAX2(cs_bin.info.local_size[2], 1u) & 0x3FFu) << 20);
+   uint32_t lds_bytes = cs_bin.info.lds_bytes
+                             ? util_next_power_of_two(cs_bin.info.lds_bytes)
+                             : 0u;
    pipeline->pso.compute_lds_and_flags =
-      MIN2(cs_bin.info.lds_bytes, 16384u) & 0xFFFFu;
+      MIN2(lds_bytes, 16384u) & 0xFFFFu;
 
    uint8_t *dst = pipeline->bo.bo.map;
    memset(dst, 0, total_bytes);

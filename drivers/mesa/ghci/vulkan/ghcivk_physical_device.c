@@ -139,8 +139,23 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
    uint32_t vendor = ghci_dev_caps(dev, GHCI_CAPS_WORD_VENDOR_ID) & 0xffff;
    uint32_t device = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_ID) & 0xffff;
    uint32_t gclk_hz = ghci_dev_caps(dev, GHCI_CAPS_WORD_GCLK_HZ);
+   uint32_t ts_hz = ghci_dev_caps(dev, GHCI_CAPS_WORD_TIMESTAMP_HZ);
+   uint32_t desc_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_DESC_LIMITS);
+   uint32_t tex_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_TEX_LIMITS);
+   uint32_t tex_limits_3d = ghci_dev_caps(dev, GHCI_CAPS_WORD_TEX_LIMITS_3D);
    uint32_t max_mrt = GHCI_EXT_FEAT_MAX_MRT(feature);
    uint32_t lds_kb = GHCI_EXT_FEAT_LDS_KB(feature);
+   uint32_t max_tex_extent = (tex_limits >> 16) ? (tex_limits >> 16) : 16384u;
+   uint32_t max_array_layers =
+      tex_limits ? (((tex_limits >> 4) & 0xFFFu) + 1u) : 2048u;
+   uint32_t max_tex_3d = (tex_limits_3d & 0xFFFFu)
+                            ? (tex_limits_3d & 0xFFFFu)
+                            : 2048u;
+   uint32_t max_sets = (desc_limits & 0xFFu)
+                          ? MIN2(desc_limits & 0xFFu, GHCIVK_MAX_SETS)
+                          : GHCIVK_MAX_SETS;
+   if (!ts_hz)
+      ts_hz = gclk_hz;
    VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
 
    if (max_mrt == 0)
@@ -158,11 +173,11 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
                        : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
 
       /* ghci.md 8.6 */
-      .maxImageDimension1D = 16384,
-      .maxImageDimension2D = 16384,
-      .maxImageDimension3D = 2048,
-      .maxImageDimensionCube = 16384,
-      .maxImageArrayLayers = 2048,
+      .maxImageDimension1D = max_tex_extent,
+      .maxImageDimension2D = max_tex_extent,
+      .maxImageDimension3D = max_tex_3d,
+      .maxImageDimensionCube = max_tex_extent,
+      .maxImageArrayLayers = max_array_layers,
       .maxTexelBufferElements = 67108864,
       .maxUniformBufferRange = 65536,
       .maxStorageBufferRange = UINT32_MAX,
@@ -171,7 +186,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxSamplerAllocationCount = 4000,
       .bufferImageGranularity = 64,
       .sparseAddressSpaceSize = 0,
-      .maxBoundDescriptorSets = 4,
+      .maxBoundDescriptorSets = max_sets,
       .maxPerStageDescriptorSamplers = 16,
       .maxPerStageDescriptorUniformBuffers = 16,
       .maxPerStageDescriptorStorageBuffers = 16,
@@ -234,7 +249,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .storageImageSampleCounts = VK_SAMPLE_COUNT_1_BIT,
       .maxSampleMaskWords = 1,
       .timestampComputeAndGraphics = true,
-      .timestampPeriod = gclk_hz ? 1e9f / (float)gclk_hz : 1.0f,
+      .timestampPeriod = ts_hz ? 1e9f / (float)ts_hz : 1.0f,
       .maxClipDistances = 0,
       .maxCullDistances = 0,
       .maxCombinedClipAndCullDistances = 0,

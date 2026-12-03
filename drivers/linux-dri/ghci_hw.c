@@ -207,6 +207,11 @@ static void ghci_free_memory(struct ghci_device *gdev)
 {
 	struct device *dev = &gdev->pdev->dev;
 
+	if (gdev->vm_comp_buf) {
+		dma_free_coherent(dev, PAGE_SIZE, gdev->vm_comp_buf,
+				  gdev->vm_comp_dma);
+	}
+
 	if (gdev->cp_heap) {
 		dma_free_coherent(dev, GHCI_CP_HEAP_BYTES, gdev->cp_heap,
 				  gdev->cp_heap_dma);
@@ -226,6 +231,7 @@ static void ghci_free_memory(struct ghci_device *gdev)
 				  gdev->ring_dma);
 	}
 
+	gdev->vm_comp_buf = NULL;
 	gdev->cp_heap = NULL;
 	gdev->caps_buf = NULL;
 	gdev->fence = NULL;
@@ -249,10 +255,13 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 		gdev->cp_heap = dma_alloc_coherent(dev, GHCI_CP_HEAP_BYTES,
 						   &gdev->cp_heap_dma,
 						   GFP_KERNEL);
+		gdev->vm_comp_buf = dma_alloc_coherent(dev, PAGE_SIZE,
+						       &gdev->vm_comp_dma,
+						       GFP_KERNEL);
 	}
 
 	if (!gdev->ring || !gdev->fence || !gdev->caps_buf ||
-	    (ghci_has_walker(gdev) && !gdev->cp_heap)) {
+	    (ghci_has_walker(gdev) && (!gdev->cp_heap || !gdev->vm_comp_buf))) {
 		ghci_free_memory(gdev);
 		return -ENOMEM;
 	}
@@ -350,6 +359,8 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	return stopped;
 }
 
+static int ghci_hw_enable_mmu(struct ghci_device *gdev);
+
 int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 {
 	bool stopped;
@@ -392,9 +403,6 @@ u32 ghci_protection(const struct ghci_device *gdev)
 {
 	if (ghci_has_walker(gdev))
 		return DRM_GHCI_PROTECTION_MMU;
-
-	if (gdev->boot_caps & GHCI_BOOT_CAP_PROT)
-		return DRM_GHCI_PROTECTION_PROT;
 
 	if (device_iommu_mapped(&gdev->pdev->dev))
 		return DRM_GHCI_PROTECTION_IOMMU;
@@ -466,10 +474,11 @@ static void ghci_log_caps(struct ghci_device *gdev)
 
 static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 {
-	u32 qp[5 + 4];
-	u32 en[6 + 4];
+	u32 qp[5 + 6];
+	u32 en[6 + 6];
 	u64 seq;
 	u32 init_bytes;
+	u32 tbl_bytes;
 	int ret;
 
 	memset(gdev->cp_heap, 0, 64);
@@ -494,11 +503,14 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 		return ret;
 
 	init_bytes = le32_to_cpu(((__le32 *)gdev->cp_heap)[2]);
+	tbl_bytes = le32_to_cpu(((__le32 *)gdev->cp_heap)[4]);
 	if (init_bytes == 0 || init_bytes > GHCI_CP_HEAP_BYTES) {
 		drm_err(&gdev->drm, "MMU init_pt_bytes=%u out of range (heap=%u)\n",
 			init_bytes, GHCI_CP_HEAP_BYTES);
 		return -ENOMEM;
 	}
+	gdev->init_pt_bytes = init_bytes;
+	gdev->table_page_bytes = tbl_bytes ? tbl_bytes : PAGE_SIZE;
 
 	memset(gdev->cp_heap, 0, init_bytes);
 	en[0] = GHCI_MAKE_HEADER(GHCI_CMD_MMU_ENABLE, 6, 0);

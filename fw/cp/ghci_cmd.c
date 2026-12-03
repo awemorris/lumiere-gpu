@@ -640,15 +640,19 @@ fw_cmd_bind_pipeline_pso(
 		return;
 	}
 
-	if (has_cs) {
+	if (has_cs || pso.ms_code_va != 0u) {
 		uint32_t lx = pso.compute_local_size & 0x3FFu;
 		uint32_t ly = (pso.compute_local_size >> 10) & 0x3FFu;
 		uint32_t lz = (pso.compute_local_size >> 20) & 0x3FFu;
-		if (lx == 0u || ly == 0u || lz == 0u ||
+		if ((pso.compute_local_size >> 30) != 0u ||
+		    lx == 0u || ly == 0u || lz == 0u ||
 		    lx > 256u || ly > 256u || lz > 64u || (lx * ly * lz) > 256u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
 		}
+	} else if (pso.compute_local_size != 0u) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
 	}
 
 	fw_emit_begin_hw(NULL, command->tag);
@@ -2853,12 +2857,6 @@ fw_cmd_end_render_pass_packet(
 					      0u, 0u, GHCI_XY(bound_rp_width, bound_rp_height),
 					      bound_rp_resolve_fmt, tb, bound_rp_samples, bound_rp_resolve_mode);
 			bound_rp_resolve_va = 0u;
-	bound_cs_lds_bytes = 0u;
-	bound_ms_lds_bytes = 0u;
-	bound_cs_va = 0ull;
-	bound_cs_limits = 0u;
-	bound_ms_va = 0ull;
-	bound_ms_limits = 0u;
 			if (err != 0) {
 				command->status = err;
 				return;
@@ -2866,12 +2864,6 @@ fw_cmd_end_render_pass_packet(
 			fw_emit_begin_hw(NULL, command->tag);
 		}
 		bound_rp_resolve_va = 0u;
-	bound_cs_lds_bytes = 0u;
-	bound_ms_lds_bytes = 0u;
-	bound_cs_va = 0ull;
-	bound_cs_limits = 0u;
-	bound_ms_va = 0ull;
-	bound_ms_limits = 0u;
 	}
 	fw_emit_op(GHCI_OP_INVALIDATE, 0x01u, NULL, 0u);
 	(void)fw_emit_end();

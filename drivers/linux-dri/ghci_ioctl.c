@@ -607,41 +607,41 @@ out_exit:
 	return ret;
 }
 
-static bool ghci_flat_opcode_allowed(u32 hdr)
+static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 {
 	u32 op = GHCI_HEADER_OPCODE(hdr);
+	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
 
 	switch (op) {
 	case 0x00u: /* CMD_NOP */
 	case GHCI_CMD_BIND_PIPELINE:
-	case GHCI_CMD_BIND_DESCRIPTOR_SETS:
 	case GHCI_CMD_BIND_VERTEX_BUFFERS:
-	case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
 	case GHCI_CMD_BIND_INDEX_BUFFER:
-	case GHCI_CMD_SET_VIEWPORT_SCISSOR:
-	case GHCI_CMD_SET_PUSH_CONSTANTS:
+	case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
+	case GHCI_CMD_SET_VIEWPORT:
+	case GHCI_CMD_SET_SCISSOR:
+	case GHCI_CMD_SET_DYNAMIC_STATE:
 	case GHCI_CMD_DRAW:
 	case GHCI_CMD_DRAW_INDEXED:
-	case GHCI_CMD_DRAW_INDIRECT:
-	case GHCI_CMD_DRAW_MESH_TASKS:
 	case GHCI_CMD_BEGIN_RENDER_PASS:
 	case GHCI_CMD_END_RENDER_PASS:
 	case GHCI_CMD_LOAD_CONST:
-	case GHCI_CMD_DISPATCH_INDIRECT:
 	case GHCI_CMD_DISPATCH:
 	case GHCI_CMD_BARRIER:
-	case GHCI_CMD_WRITE_MEM:
-	case GHCI_CMD_RESET_QUERY_POOL:
-	case GHCI_CMD_COPY_QUERY_POOL_RESULTS:
+		return true;
+	case GHCI_CMD_DRAW_INDIRECT:
+	case GHCI_CMD_DISPATCH_INDIRECT:
+		return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);
+	case GHCI_CMD_DRAW_MESH_TASKS:
+		return !!(dev_caps & GHCI_DEV_CAP_MESH_SHADER);
 	case GHCI_CMD_COPY_BUFFER:
 	case GHCI_CMD_COPY_IMAGE:
+	case GHCI_CMD_BLIT:
+	case GHCI_CMD_FILL_BUFFER:
+	case GHCI_CMD_RESOLVE_IMAGE:
 	case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
 	case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
-	case GHCI_CMD_BLIT_IMAGE:
-	case GHCI_CMD_RESOLVE_IMAGE:
-	case GHCI_CMD_CLEAR_COLOR_IMAGE:
-	case GHCI_CMD_CLEAR_DEPTH_STENCIL:
-		return true;
+		return !!(dev_caps & GHCI_DEV_CAP_BLT);
 	case GHCI_CMD_WRITE_TIMESTAMP:
 		/* flags[0] == 1 writes host physical DMA directly (primary only). */
 		return !(GHCI_HEADER_FLAGS(hdr) & 1u);
@@ -650,7 +650,8 @@ static bool ghci_flat_opcode_allowed(u32 hdr)
 	}
 }
 
-static int ghci_validate_flat_packets(const u32 *pkts, u32 dwords)
+static int ghci_validate_flat_packets(const struct ghci_device *gdev,
+				      const u32 *pkts, u32 dwords)
 {
 	u32 pos = 0;
 
@@ -660,7 +661,7 @@ static int ghci_validate_flat_packets(const u32 *pkts, u32 dwords)
 
 		if (!len || len > dwords - pos)
 			return -EINVAL;
-		if (!ghci_flat_opcode_allowed(hdr))
+		if (!ghci_flat_opcode_allowed(gdev, hdr))
 			return -EPERM;
 
 		pos += len;
@@ -718,7 +719,7 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 			}
 			chunks[i].kbuf = kbuf;
 
-			ret = ghci_validate_flat_packets(kbuf, in[i].dwords);
+			ret = ghci_validate_flat_packets(gdev, kbuf, in[i].dwords);
 			if (ret)
 				return ret;
 		}

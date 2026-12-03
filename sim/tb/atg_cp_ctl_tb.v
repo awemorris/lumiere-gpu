@@ -558,7 +558,7 @@ module atg_cp_ctl_tb;
 		expect_state("locked_nonfatal_run2", LC_RUNNING);
 		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
 
-		hcr_write(GHCI_REG_RING_SIZE[11:0], 32'd12);
+		hcr_write(GHCI_REG_RING_SIZE[11:0], 32'h1000);
 		expect_info("locked_ring_size", {12'd0, 4'd0, 8'd0, GHCI_FAULT_UNIT_CP, GHCI_FAULT_KIND_LOCKED_REG}, 32'd0);
 		expect_state("locked_nonfatal_run3", LC_RUNNING);
 		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);

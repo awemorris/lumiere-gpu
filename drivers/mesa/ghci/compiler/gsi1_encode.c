@@ -119,7 +119,9 @@ gsi1_encode(const struct gsi1_program *p, unsigned *count)
 {
    const unsigned n = gsi1_instr_count(p);
    int32_t *label_pc = calloc(p->label_count + 1, sizeof(*label_pc));
-   uint64_t *code = malloc(sizeof(*code) * (n + 1));
+   /* Append 8 trailing NOPs (64 B) so I-cache prefetch past the last
+    * instruction never reads unmapped/adjacent memory. */
+   uint64_t *code = malloc(sizeof(*code) * (n + 8u));
    unsigned pc = 0;
 
    if (!label_pc || !code) {
@@ -144,6 +146,11 @@ gsi1_encode(const struct gsi1_program *p, unsigned *count)
                                             : 0;
       code[pc++] = encode_one(in, off);
    }
+
+   const uint64_t nop_insn =
+      (uint64_t)((GSI1_F3_NOP << 12) | GSI1_OP_CUSTOM3);
+   for (unsigned i = 0; i < 8u; i++)
+      code[pc++] = nop_insn;
 
    free(label_pc);
    *count = pc;

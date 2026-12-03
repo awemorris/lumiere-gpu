@@ -1086,9 +1086,11 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
       return;
    }
 
+   bool no_sampler = (tex->op == nir_texop_txf || tex->op == nir_texop_txf_ms);
+   uint32_t samp_slot = no_sampler ? 0u : (tex->sampler_index & 0xfu);
    c->info->tex_slots_used |= 1u << tex->texture_index;
    uint32_t base_w1 = ((tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT) |
-                      ((tex->sampler_index & 0xfu) << GSI1_W1_SAMP_SLOT_SHIFT);
+                      (samp_slot << GSI1_W1_SAMP_SLOT_SHIFT);
 
    nir_src *coord_src = NULL;
    uint32_t lod_ref = GSI1_ZERO;
@@ -1198,7 +1200,8 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
       return;
    }
 
-   c->info->sampler_slots_used |= 1u << tex->sampler_index;
+   if (!no_sampler)
+      c->info->sampler_slots_used |= 1u << tex->sampler_index;
 
    unsigned f3 = GSI1_F3_TEXB;
    unsigned f7 = 0;

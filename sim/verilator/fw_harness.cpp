@@ -280,7 +280,7 @@ void start_case(Case &c)
 	tick();
 	poke32(FENCE, 0);
 	host_write(GHCI_RING_BASE, RING);
-	host_write(GHCI_RING_SIZE, RING_LOG2);
+	host_write(GHCI_RING_SIZE, 1u << RING_LOG2);
 	host_write(GHCI_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
 
 	/*

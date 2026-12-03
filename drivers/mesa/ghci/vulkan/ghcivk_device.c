@@ -199,7 +199,10 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
    simple_mtx_init(&device->va_lock, mtx_plain);
    if (device->is_mmu) {
       uint64_t va_start = pdev->dev.info.va_start;
-      uint64_t va_size = pdev->dev.info.va_end - va_start;
+      /* GSI1 currently emits 32-bit global buffer addresses (lw/sw); clamp
+       * the MMU VMA heap to the 32-bit addressable range so VAs never truncate. */
+      uint64_t va_end = MIN2(pdev->dev.info.va_end, 1ULL << 32);
+      uint64_t va_size = va_end > va_start ? va_end - va_start : 0;
       util_vma_heap_init(&device->va_heap, va_start, va_size);
    }
 

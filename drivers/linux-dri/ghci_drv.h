@@ -150,9 +150,13 @@ struct ghci_device {
 	void *caps_buf;
 	dma_addr_t caps_dma;
 
-	/* CP_HEAP, only on a GPU with a walker. */
+	/* CP_HEAP and MMU PT sizing, only on a GPU with an MMU. */
 	void *cp_heap;
 	dma_addr_t cp_heap_dma;
+	void *vm_comp_buf;
+	dma_addr_t vm_comp_dma;
+	u32 init_pt_bytes;
+	u32 table_page_bytes;
 
 	/* Interrupt, or polling when the function has none. */
 	bool polled;
@@ -189,6 +193,9 @@ struct ghci_vm {
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
 	struct drm_sched_entity entity;
+	void *init_pt;
+	dma_addr_t init_pt_dma;
+	u32 init_pt_bytes;
 };
 
 struct ghci_bo {
