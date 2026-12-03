@@ -207,6 +207,8 @@ static void ghci_free_memory(struct ghci_device *gdev)
 {
 	struct device *dev = &gdev->pdev->dev;
 
+	ghci_pt_free_all(gdev);
+
 	if (gdev->vm_comp_buf) {
 		dma_free_coherent(dev, PAGE_SIZE, gdev->vm_comp_buf,
 				  gdev->vm_comp_dma);
@@ -512,12 +514,19 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	gdev->init_pt_bytes = init_bytes;
 	gdev->table_page_bytes = tbl_bytes ? tbl_bytes : PAGE_SIZE;
 
-	memset(gdev->cp_heap, 0, init_bytes);
+	if (!gdev->mmu_root_pt_pa) {
+		ret = ghci_pt_alloc(gdev, init_bytes, PAGE_SIZE,
+				    &gdev->mmu_root_pt_pa);
+		if (ret)
+			return ret;
+		gdev->mmu_root_pt_bytes = init_bytes;
+	}
+
 	en[0] = GHCI_MAKE_HEADER(GHCI_CMD_MMU_ENABLE, 6, 0);
 	en[1] = 0;
-	en[2] = lower_32_bits(gdev->cp_heap_dma);
-	en[3] = upper_32_bits(gdev->cp_heap_dma);
-	en[4] = init_bytes;
+	en[2] = lower_32_bits(gdev->mmu_root_pt_pa);
+	en[3] = upper_32_bits(gdev->mmu_root_pt_pa);
+	en[4] = gdev->mmu_root_pt_bytes;
 	en[5] = 0;
 
 	mutex_lock(&gdev->ring_lock);
@@ -541,6 +550,14 @@ int ghci_hw_init(struct ghci_device *gdev)
 	spin_lock_init(&gdev->fence_lock);
 	INIT_LIST_HEAD(&gdev->pending_fences);
 	gdev->fence_context = dma_fence_context_alloc(1);
+
+	mutex_init(&gdev->pt_lock);
+	INIT_LIST_HEAD(&gdev->pt_pages);
+	if (ghci_has_walker(gdev) && gdev->local_size != 0) {
+		drm_mm_init(&gdev->vram_pt_mm, gdev->local_base,
+			    gdev->local_size);
+		gdev->vram_pt_mm_init = true;
+	}
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
 	if (ret)

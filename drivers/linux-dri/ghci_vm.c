@@ -135,30 +135,139 @@ static void ghci_vm_destroy_vmas(struct ghci_vm *vm)
 	mutex_unlock(&vm->lock);
 }
 
+struct ghci_pt_page {
+	struct list_head node;
+	u64 pa;
+	u32 bytes;
+	void *cpu;
+	struct drm_mm_node mm_node;
+	bool is_vram;
+};
+
+int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
+{
+	struct ghci_pt_page *pg;
+	int ret;
+
+	pg = kzalloc(sizeof(*pg), GFP_KERNEL);
+	if (!pg)
+		return -ENOMEM;
+
+	pg->bytes = bytes;
+	if (gdev->vram_pt_mm_init) {
+		mutex_lock(&gdev->pt_lock);
+		ret = drm_mm_insert_node_generic(&gdev->vram_pt_mm,
+						 &pg->mm_node, bytes,
+						 align ? align : PAGE_SIZE, 0,
+						 DRM_MM_INSERT_BEST);
+		if (!ret) {
+			pg->pa = pg->mm_node.start;
+			pg->is_vram = true;
+			list_add(&pg->node, &gdev->pt_pages);
+		}
+		mutex_unlock(&gdev->pt_lock);
+		if (ret) {
+			kfree(pg);
+			return ret;
+		}
+	} else {
+		dma_addr_t dma = 0;
+
+		pg->cpu = dma_alloc_coherent(&gdev->pdev->dev, bytes, &dma,
+					     GFP_KERNEL);
+		if (!pg->cpu) {
+			kfree(pg);
+			return -ENOMEM;
+		}
+		memset(pg->cpu, 0, bytes);
+		pg->pa = dma;
+		mutex_lock(&gdev->pt_lock);
+		list_add(&pg->node, &gdev->pt_pages);
+		mutex_unlock(&gdev->pt_lock);
+	}
+
+	*pa_out = pg->pa;
+	return 0;
+}
+
+void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes)
+{
+	struct ghci_pt_page *pg, *tmp;
+
+	if (!pa)
+		return;
+
+	mutex_lock(&gdev->pt_lock);
+	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
+		if (pg->pa == pa) {
+			list_del(&pg->node);
+			if (pg->is_vram)
+				drm_mm_remove_node(&pg->mm_node);
+			mutex_unlock(&gdev->pt_lock);
+			if (!pg->is_vram && pg->cpu)
+				dma_free_coherent(&gdev->pdev->dev,
+						  bytes ? bytes : pg->bytes,
+						  pg->cpu, pg->pa);
+			kfree(pg);
+			return;
+		}
+	}
+	mutex_unlock(&gdev->pt_lock);
+}
+
+void ghci_pt_free_all(struct ghci_device *gdev)
+{
+	struct ghci_pt_page *pg, *tmp;
+
+	mutex_lock(&gdev->pt_lock);
+	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
+		list_del(&pg->node);
+		if (pg->is_vram)
+			drm_mm_remove_node(&pg->mm_node);
+		else if (pg->cpu)
+			dma_free_coherent(&gdev->pdev->dev, pg->bytes,
+					  pg->cpu, pg->pa);
+		kfree(pg);
+	}
+	if (gdev->vram_pt_mm_init) {
+		drm_mm_takedown(&gdev->vram_pt_mm);
+		gdev->vram_pt_mm_init = false;
+	}
+	gdev->mmu_root_pt_pa = 0;
+	gdev->mmu_root_pt_bytes = 0;
+	mutex_unlock(&gdev->pt_lock);
+}
+
 static int ghci_hw_session_open(struct ghci_device *gdev, struct ghci_vm *vm)
 {
 	u32 session_id = vm->session_id;
 	u32 p[6 + 6];
+	u64 pt_pa = 0;
+	u32 pt_bytes = 0;
 	u64 seq;
 	int ret;
 
-	if (!vm->init_pt) {
-		u32 bytes = gdev->init_pt_bytes ? gdev->init_pt_bytes : PAGE_SIZE;
+	if (ghci_has_walker(gdev)) {
+		if (!vm->init_pt_pa) {
+			u32 bytes = gdev->init_pt_bytes ?
+				gdev->init_pt_bytes : PAGE_SIZE;
 
-		vm->init_pt = dma_alloc_coherent(&gdev->pdev->dev, bytes,
-						 &vm->init_pt_dma, GFP_KERNEL);
-		if (!vm->init_pt)
-			return -ENOMEM;
-		vm->init_pt_bytes = bytes;
+			ret = ghci_pt_alloc(gdev, bytes, PAGE_SIZE,
+					    &vm->init_pt_pa);
+			if (ret)
+				return ret;
+			vm->init_pt_bytes = bytes;
+		}
+		pt_pa = vm->init_pt_pa;
+		pt_bytes = vm->init_pt_bytes;
 	}
-	memset(vm->init_pt, 0, vm->init_pt_bytes);
 
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 6, 0);
 	p[1] = session_id;
-	p[2] = lower_32_bits(vm->init_pt_dma);
-	p[3] = upper_32_bits(vm->init_pt_dma);
-	p[4] = vm->init_pt_bytes;
-	p[5] = 0;
+	p[2] = 0; /* flags */
+	p[3] = lower_32_bits(pt_pa);
+	p[4] = upper_32_bits(pt_pa);
+	p[5] = pt_bytes;
 
 	mutex_lock(&gdev->ring_lock);
 	seq = gdev->fence_emitted + 1;
@@ -249,10 +358,9 @@ static void ghci_vm_release(struct kref *kref)
 	}
 
 	ghci_vm_destroy_vmas(vm);
-	if (vm->init_pt) {
-		dma_free_coherent(&gdev->pdev->dev, vm->init_pt_bytes,
-				  vm->init_pt, vm->init_pt_dma);
-		vm->init_pt = NULL;
+	if (vm->init_pt_pa) {
+		ghci_pt_free(gdev, vm->init_pt_pa, vm->init_pt_bytes);
+		vm->init_pt_pa = 0;
 	}
 	mutex_destroy(&vm->lock);
 	kfree(vm);
@@ -744,6 +852,113 @@ void ghci_vm_bind_commit(struct ghci_vm *vm,
 	job->num_bos = 0;
 }
 
+static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
+				    u64 va, u64 size)
+{
+	u32 buf_bytes = PAGE_SIZE;
+	void *comp_buf = NULL;
+	dma_addr_t comp_dma = 0;
+	bool temp_buf = false;
+	int ret = 0;
+
+	lockdep_assert_held(&gdev->ring_lock);
+
+	if (!ghci_has_walker(gdev)) {
+		u32 p[12];
+
+		p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_UNMAP, 12, 0);
+		p[1] = session_id;
+		p[2] = 0;
+		p[3] = 0;
+		p[4] = lower_32_bits(va);
+		p[5] = upper_32_bits(va);
+		p[6] = lower_32_bits(size);
+		p[7] = upper_32_bits(size);
+		p[8] = lower_32_bits(gdev->vm_comp_dma);
+		p[9] = upper_32_bits(gdev->vm_comp_dma);
+		p[10] = gdev->vm_comp_buf ? PAGE_SIZE : 0;
+		p[11] = 0;
+		return ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+	}
+
+	comp_buf = gdev->vm_comp_buf;
+	comp_dma = gdev->vm_comp_dma;
+
+	for (;;) {
+		GhciVmUnmapComp *comp = comp_buf;
+		u32 p[12 + 6];
+		u64 seq;
+		u32 j;
+
+		memset(comp_buf, 0, sizeof(*comp));
+		p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_UNMAP, 12, 0);
+		p[1] = session_id;
+		p[2] = 0;
+		p[3] = 0;
+		p[4] = lower_32_bits(va);
+		p[5] = upper_32_bits(va);
+		p[6] = lower_32_bits(size);
+		p[7] = upper_32_bits(size);
+		p[8] = lower_32_bits(comp_dma);
+		p[9] = upper_32_bits(comp_dma);
+		p[10] = buf_bytes;
+		p[11] = 0;
+
+		seq = gdev->fence_emitted + 1;
+		ghci_fence_packet(gdev, &p[12], seq);
+		ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+		if (ret)
+			break;
+		gdev->fence_emitted = seq;
+		mutex_unlock(&gdev->ring_lock);
+
+		ret = ghci_fence_wait(gdev, seq, GHCI_VM_OPEN_WAIT_MS);
+		if (ret) {
+			mutex_lock(&gdev->ring_lock);
+			break;
+		}
+
+		for (j = 0; j < comp->written_count; j++)
+			ghci_pt_free(gdev, comp->entries[j].pa,
+				     comp->entries[j].bytes);
+
+		if (comp->status == GHCI_VM_UNMAP_NEED_BUF) {
+			u32 req_bytes = ALIGN(comp->required_bytes, PAGE_SIZE);
+			void *new_buf;
+			dma_addr_t new_dma = 0;
+
+			if (req_bytes <= buf_bytes)
+				req_bytes = buf_bytes * 2;
+			new_buf = dma_alloc_coherent(&gdev->pdev->dev,
+						     req_bytes, &new_dma,
+						     GFP_KERNEL);
+			mutex_lock(&gdev->ring_lock);
+			if (!new_buf) {
+				ret = -ENOMEM;
+				break;
+			}
+			if (temp_buf)
+				dma_free_coherent(&gdev->pdev->dev, buf_bytes,
+						  comp_buf, comp_dma);
+			comp_buf = new_buf;
+			comp_dma = new_dma;
+			buf_bytes = req_bytes;
+			temp_buf = true;
+			continue;
+		}
+
+		mutex_lock(&gdev->ring_lock);
+		if (comp->status != GHCI_VM_UNMAP_OK)
+			ret = -EINVAL;
+		break;
+	}
+
+	if (temp_buf)
+		dma_free_coherent(&gdev->pdev->dev, buf_bytes, comp_buf,
+				  comp_dma);
+	return ret;
+}
+
 static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 				 u32 vm_flags,
 				 const struct ghci_vm_map_seg *segs,
@@ -751,30 +966,107 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 {
 	u32 i;
 
+	lockdep_assert_held(&gdev->ring_lock);
+
 	for (i = 0; i < num_segs; i++) {
-		u32 p[16];
-		int ret;
+		u64 pt_pa = 0;
+		u32 pt_bytes = 0;
 
-		p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 16, 0);
-		p[1] = session_id;
-		p[2] = vm_flags;
-		p[3] = 0;
-		p[4] = lower_32_bits(segs[i].va);
-		p[5] = upper_32_bits(segs[i].va);
-		p[6] = lower_32_bits(segs[i].phys);
-		p[7] = upper_32_bits(segs[i].phys);
-		p[8] = lower_32_bits(segs[i].len);
-		p[9] = upper_32_bits(segs[i].len);
-		p[10] = 0;
-		p[11] = 0;
-		p[12] = 0;
-		p[13] = 0;
-		p[14] = lower_32_bits(gdev->vm_comp_dma);
-		p[15] = upper_32_bits(gdev->vm_comp_dma);
+		for (;;) {
+			u32 p[16 + 6];
+			u64 seq;
+			int ret;
 
-		ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
-		if (ret)
-			return ret;
+			if (!ghci_has_walker(gdev)) {
+				p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 16, 0);
+				p[1] = session_id;
+				p[2] = vm_flags;
+				p[3] = 0;
+				p[4] = lower_32_bits(segs[i].va);
+				p[5] = upper_32_bits(segs[i].va);
+				p[6] = lower_32_bits(segs[i].phys);
+				p[7] = upper_32_bits(segs[i].phys);
+				p[8] = lower_32_bits(segs[i].len);
+				p[9] = upper_32_bits(segs[i].len);
+				p[10] = 0;
+				p[11] = 0;
+				p[12] = 0;
+				p[13] = 0;
+				p[14] = lower_32_bits(gdev->vm_comp_dma);
+				p[15] = upper_32_bits(gdev->vm_comp_dma);
+				ret = ghci_ring_emit_locked(gdev, p, 16);
+				if (ret)
+					return ret;
+				break;
+			}
+
+			GhciVmMapComp *comp = gdev->vm_comp_buf;
+			memset(comp, 0, sizeof(*comp));
+
+			p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 16, 0);
+			p[1] = session_id;
+			p[2] = vm_flags;
+			p[3] = 0;
+			p[4] = lower_32_bits(segs[i].va);
+			p[5] = upper_32_bits(segs[i].va);
+			p[6] = lower_32_bits(segs[i].phys);
+			p[7] = upper_32_bits(segs[i].phys);
+			p[8] = lower_32_bits(segs[i].len);
+			p[9] = upper_32_bits(segs[i].len);
+			p[10] = lower_32_bits(pt_pa);
+			p[11] = upper_32_bits(pt_pa);
+			p[12] = pt_bytes;
+			p[13] = 0;
+			p[14] = lower_32_bits(gdev->vm_comp_dma);
+			p[15] = upper_32_bits(gdev->vm_comp_dma);
+
+			seq = gdev->fence_emitted + 1;
+			ghci_fence_packet(gdev, &p[16], seq);
+			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+			if (ret) {
+				if (pt_pa)
+					ghci_pt_free(gdev, pt_pa, pt_bytes);
+				return ret;
+			}
+			gdev->fence_emitted = seq;
+			mutex_unlock(&gdev->ring_lock);
+
+			ret = ghci_fence_wait(gdev, seq, GHCI_VM_OPEN_WAIT_MS);
+			if (ret) {
+				if (pt_pa)
+					ghci_pt_free(gdev, pt_pa, pt_bytes);
+				mutex_lock(&gdev->ring_lock);
+				return ret;
+			}
+
+			if (comp->status == GHCI_VM_MAP_NEED_PT_MEM) {
+				u32 tbl_sz = gdev->table_page_bytes ?
+					gdev->table_page_bytes : PAGE_SIZE;
+				u32 req_bytes = ALIGN(comp->required_bytes ?
+					comp->required_bytes : tbl_sz, tbl_sz);
+				u32 req_align = comp->required_align ?
+					comp->required_align : tbl_sz;
+
+				if (pt_pa)
+					ghci_pt_free(gdev, pt_pa, pt_bytes);
+				ret = ghci_pt_alloc(gdev, req_bytes, req_align,
+						    &pt_pa);
+				mutex_lock(&gdev->ring_lock);
+				if (ret)
+					return ret;
+				pt_bytes = req_bytes;
+				continue;
+			}
+
+			if (pt_pa && comp->used_bytes == 0)
+				ghci_pt_free(gdev, pt_pa, pt_bytes);
+
+			mutex_lock(&gdev->ring_lock);
+			if (comp->status != GHCI_VM_MAP_OK)
+				return (comp->status == GHCI_VM_MAP_NO_GRANT) ?
+					-ENOSPC : -EINVAL;
+			break;
+		}
 	}
 
 	return 0;
@@ -792,26 +1084,20 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job)
 		const struct ghci_vm_bind_op_exec *op = &job->bind_ops[i];
 
 		if (op->op == DRM_GHCI_VM_BIND_OP_MAP) {
+			if (ghci_has_walker(gdev)) {
+				ret = ghci_emit_vm_unmap_range(gdev,
+							       vm->session_id,
+							       op->va,
+							       op->size);
+				if (ret)
+					return ret;
+			}
 			ret = ghci_emit_vm_map_segs(gdev, vm->session_id,
 						    op->vm_flags, op->segs,
 						    op->num_segs);
 		} else {
-			u32 p[12];
-
-			p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_UNMAP, 12, 0);
-			p[1] = vm->session_id;
-			p[2] = 0;
-			p[3] = 0;
-			p[4] = lower_32_bits(op->va);
-			p[5] = upper_32_bits(op->va);
-			p[6] = lower_32_bits(op->size);
-			p[7] = upper_32_bits(op->size);
-			p[8] = lower_32_bits(gdev->vm_comp_dma);
-			p[9] = upper_32_bits(gdev->vm_comp_dma);
-			p[10] = 64;
-			p[11] = 0;
-
-			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+			ret = ghci_emit_vm_unmap_range(gdev, vm->session_id,
+						       op->va, op->size);
 		}
 
 		if (ret)

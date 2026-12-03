@@ -388,6 +388,21 @@ ghcivk_CmdBindPipeline(VkCommandBuffer commandBuffer,
    ghcivk_cmd_emit_pkt(cmd, &pkt, 3u);
 
    if (pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+      for (uint32_t vb = 0; vb < 16u; vb++) {
+         if (!cmd->vb_state[vb].needs_pso_stride)
+            continue;
+         if (vb >= 4u || pipeline->vi_strides[vb] > 255u) {
+            uint32_t vbpkt[6] = {
+               GHCI_MAKE_HEADER(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0),
+               (vb & 0xFFFFu) | (1u << 16),
+               (uint32_t)cmd->vb_state[vb].va,
+               (uint32_t)(cmd->vb_state[vb].va >> 32),
+               cmd->vb_state[vb].size,
+               pipeline->vi_strides[vb],
+            };
+            ghcivk_cmd_emit_pkt(cmd, vbpkt, 6u);
+         }
+      }
       if (!BITSET_TEST(pipeline->dynamic, MESA_VK_DYNAMIC_VP_VIEWPORTS) &&
           pipeline->vp.viewport_count > 0) {
          ghcivk_emit_viewport(cmd, &pipeline->vp.viewports[0]);
@@ -571,6 +586,9 @@ ghcivk_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
          stride = cmd->gfx.pipeline
                      ? cmd->gfx.pipeline->vi_strides[firstBinding + i]
                      : 0u;
+      cmd->vb_state[firstBinding + i].va = va;
+      cmd->vb_state[firstBinding + i].size = size;
+      cmd->vb_state[firstBinding + i].needs_pso_stride = (pStrides == NULL);
 
       pkt[2u + 4u * i + 0] = (uint32_t)va;
       pkt[2u + 4u * i + 1] = (uint32_t)(va >> 32);
@@ -988,6 +1006,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       };
 
       cmd->rp.color_va[i] = va;
+      cmd->rp.color_layer_stride[i] = img->layer_stride;
       cmd->rp.color_pitch[i] = view->att_row_pitch;
       cmd->rp.color_fmt[i] = view->vk.view_format;
       cmd->rp.color_tiled[i] = img->tiled;
@@ -1060,6 +1079,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          .ops = dload | (dstore << 2) | (sload << 4) | (sstore << 6),
       };
       cmd->rp.ds_va = dva;
+      cmd->rp.ds_layer_stride = dimg->layer_stride;
       cmd->rp.ds_pitch = dsview->att_row_pitch;
       cmd->rp.ds_fmt = dsview->vk.view_format;
       cmd->rp.ds_tiled = dimg->tiled;
@@ -1530,6 +1550,29 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
    }
 }
 
+static bool
+ghcivk_ds_copy_aspect(VkFormat fmt, VkImageAspectFlags aspect,
+                      uint8_t *hdr_flags, uint32_t *buf_bpb)
+{
+   *hdr_flags = 0u;
+   if (fmt == VK_FORMAT_D24_UNORM_S8_UINT ||
+       fmt == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+      VkImageAspectFlags ds =
+         aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+      if (ds == VK_IMAGE_ASPECT_DEPTH_BIT) {
+         *hdr_flags = 1u;
+         *buf_bpb = 4u;
+         return true;
+      }
+      if (ds == VK_IMAGE_ASPECT_STENCIL_BIT) {
+         *hdr_flags = 2u;
+         *buf_bpb = 1u;
+         return true;
+      }
+   }
+   return false;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 ghcivk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
                              const VkCopyBufferToImageInfo2 *pInfo)
@@ -1548,10 +1591,14 @@ ghcivk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
    enum pipe_format pf = vk_format_to_pipe_format(dst->vk.format);
    uint32_t bw = util_format_get_blockwidth(pf);
    uint32_t bh = util_format_get_blockheight(pf);
-   uint32_t bpb = util_format_get_blocksize(pf);
+   uint32_t fmt_bpb = util_format_get_blocksize(pf);
 
    for (uint32_t i = 0; i < pInfo->regionCount; i++) {
       const VkBufferImageCopy2 *r = &pInfo->pRegions[i];
+      uint8_t hdr_flags = 0u;
+      uint32_t bpb = fmt_bpb;
+      ghcivk_ds_copy_aspect(dst->vk.format, r->imageSubresource.aspectMask,
+                            &hdr_flags, &bpb);
       uint32_t row_texels = r->bufferRowLength ? r->bufferRowLength
                                                : r->imageExtent.width;
       uint32_t col_texels = r->bufferImageHeight ? r->bufferImageHeight
@@ -1572,8 +1619,8 @@ ghcivk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
                r->imageSubresource.baseArrayLayer + l,
                (uint32_t)r->imageOffset.z + z);
             GhciCmdCopyBufferToImage pkt = {
-               .header =
-                  GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0),
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
+                                          hdr_flags),
                .src_buffer_va_lo = (uint32_t)bva,
                .src_buffer_va_hi = (uint32_t)(bva >> 32),
                .dst_image_va_lo = (uint32_t)iva,
@@ -1613,10 +1660,14 @@ ghcivk_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
    enum pipe_format pf = vk_format_to_pipe_format(src->vk.format);
    uint32_t bw = util_format_get_blockwidth(pf);
    uint32_t bh = util_format_get_blockheight(pf);
-   uint32_t bpb = util_format_get_blocksize(pf);
+   uint32_t fmt_bpb = util_format_get_blocksize(pf);
 
    for (uint32_t i = 0; i < pInfo->regionCount; i++) {
       const VkBufferImageCopy2 *r = &pInfo->pRegions[i];
+      uint8_t hdr_flags = 0u;
+      uint32_t bpb = fmt_bpb;
+      ghcivk_ds_copy_aspect(src->vk.format, r->imageSubresource.aspectMask,
+                            &hdr_flags, &bpb);
       uint32_t row_texels = r->bufferRowLength ? r->bufferRowLength
                                                : r->imageExtent.width;
       uint32_t col_texels = r->bufferImageHeight ? r->bufferImageHeight
@@ -1637,8 +1688,8 @@ ghcivk_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
             uint64_t bva = dst->gpu_va + r->bufferOffset +
                            buf_slice * (layers > 1 ? l : z);
             GhciCmdCopyImageToBuffer pkt = {
-               .header =
-                  GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE_TO_BUFFER, 10u, 0),
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE_TO_BUFFER, 10u,
+                                          hdr_flags),
                .src_image_va_lo = (uint32_t)iva,
                .src_image_va_hi = (uint32_t)(iva >> 32),
                .dst_buffer_va_lo = (uint32_t)bva,
@@ -1775,12 +1826,13 @@ ghcivk_clear_image_rect(struct ghcivk_cmd_buffer *cmd,
                         const struct ghcivk_image *img, uint32_t mip,
                         uint32_t layer, uint32_t z, uint32_t x, uint32_t y,
                         uint32_t w, uint32_t h, const void *pixel,
-                        uint32_t bpp)
+                        uint32_t bpp, uint8_t copy_flags)
 {
    const struct ghcivk_image_level *lv = &img->levels[mip];
    uint64_t iva = ghcivk_image_slice_va(img, mip, layer, z);
 
-   if (!img->tiled && (bpp == 4u || bpp == 1u || bpp == 2u) && x == 0 &&
+   if (copy_flags == 0u && !img->tiled &&
+       (bpp == 4u || bpp == 1u || bpp == 2u) && x == 0 &&
        y == 0 && (uint64_t)w * bpp == lv->row_pitch && (lv->slice_size % 4u) == 0) {
       uint32_t pat = 0;
       if (bpp == 4u)
@@ -1821,7 +1873,8 @@ ghcivk_clear_image_rect(struct ghcivk_cmd_buffer *cmd,
    for (uint32_t ry = 0; ry < h; ry += strip_rows) {
       uint32_t cur_h = MIN2(strip_rows, h - ry);
       GhciCmdCopyBufferToImage pkt = {
-         .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0),
+         .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
+                                    copy_flags),
          .src_buffer_va_lo = (uint32_t)bva,
          .src_buffer_va_hi = (uint32_t)(bva >> 32),
          .dst_image_va_lo = (uint32_t)iva,
@@ -1865,7 +1918,8 @@ ghcivk_CmdClearColorImage(VkCommandBuffer commandBuffer, VkImage _image,
          for (uint32_t al = 0; al < layers; al++) {
             for (uint32_t z = 0; z < e.depth; z++) {
                ghcivk_clear_image_rect(cmd, img, mip, r->baseArrayLayer + al,
-                                       z, 0, 0, e.width, e.height, pixel, bpp);
+                                       z, 0, 0, e.width, e.height, pixel, bpp,
+                                       0u);
             }
          }
       }
@@ -1887,17 +1941,29 @@ ghcivk_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage _image,
                                DRM_GHCI_SUBMIT_BO_WRITE);
 
    enum pipe_format pf = vk_format_to_pipe_format(img->vk.format);
-   uint32_t bpp = util_format_get_blocksize(pf);
-   uint8_t pixel[16] = {0};
-   if (util_format_has_depth(util_format_description(pf)))
-      util_format_pack_z_float(pf, pixel, &pDepthStencil->depth, 1);
-   if (util_format_has_stencil(util_format_description(pf))) {
-      uint8_t s = (uint8_t)pDepthStencil->stencil;
-      util_format_pack_s_8uint(pf, pixel, &s, 1);
-   }
+   uint32_t fmt_bpp = util_format_get_blocksize(pf);
 
    for (uint32_t i = 0; i < rangeCount; i++) {
       const VkImageSubresourceRange *r = &pRanges[i];
+      uint8_t hdr_flags = 0u;
+      uint32_t bpp = fmt_bpp;
+      uint8_t pixel[16] = {0};
+
+      if (ghcivk_ds_copy_aspect(img->vk.format, r->aspectMask, &hdr_flags,
+                                &bpp)) {
+         if (hdr_flags == 1u)
+            memcpy(pixel, &pDepthStencil->depth, 4u);
+         else
+            pixel[0] = (uint8_t)pDepthStencil->stencil;
+      } else {
+         if (util_format_has_depth(util_format_description(pf)))
+            util_format_pack_z_float(pf, pixel, &pDepthStencil->depth, 1);
+         if (util_format_has_stencil(util_format_description(pf))) {
+            uint8_t s = (uint8_t)pDepthStencil->stencil;
+            util_format_pack_s_8uint(pf, pixel, &s, 1);
+         }
+      }
+
       uint32_t levels = vk_image_subresource_level_count(&img->vk, r);
       uint32_t layers = vk_image_subresource_layer_count(&img->vk, r);
       for (uint32_t ml = 0; ml < levels; ml++) {
@@ -1906,7 +1972,8 @@ ghcivk_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage _image,
          for (uint32_t al = 0; al < layers; al++) {
             for (uint32_t z = 0; z < e.depth; z++) {
                ghcivk_clear_image_rect(cmd, img, mip, r->baseArrayLayer + al,
-                                       z, 0, 0, e.width, e.height, pixel, bpp);
+                                       z, 0, 0, e.width, e.height, pixel, bpp,
+                                       hdr_flags);
             }
          }
       }
@@ -1927,17 +1994,20 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    for (uint32_t a = 0; a < attachmentCount; a++) {
       const VkClearAttachment *att = &pAttachments[a];
       uint64_t dst_va = 0;
+      uint64_t layer_stride = 0;
       uint32_t dst_pitch = 0;
       VkFormat fmt = VK_FORMAT_UNDEFINED;
       bool dst_tiled = false;
       uint8_t pixel[16] = {0};
       uint32_t bpp = 0;
+      uint8_t copy_flags = 0u;
 
       if (att->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
          uint32_t idx = att->colorAttachment;
          if (idx >= cmd->rp.color_count || !cmd->rp.color_va[idx])
             continue;
          dst_va = cmd->rp.color_va[idx];
+         layer_stride = cmd->rp.color_layer_stride[idx];
          dst_pitch = cmd->rp.color_pitch[idx];
          fmt = cmd->rp.color_fmt[idx];
          dst_tiled = cmd->rp.color_tiled[idx];
@@ -1949,19 +2019,27 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          if (!cmd->rp.ds_va)
             continue;
          dst_va = cmd->rp.ds_va;
+         layer_stride = cmd->rp.ds_layer_stride;
          dst_pitch = cmd->rp.ds_pitch;
          fmt = cmd->rp.ds_fmt;
          dst_tiled = cmd->rp.ds_tiled;
          enum pipe_format pf = vk_format_to_pipe_format(fmt);
          bpp = util_format_get_blocksize(pf);
-         if ((att->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) &&
-             util_format_has_depth(util_format_description(pf)))
-            util_format_pack_z_float(pf, pixel,
-                                     &att->clearValue.depthStencil.depth, 1);
-         if ((att->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) &&
-             util_format_has_stencil(util_format_description(pf))) {
-            uint8_t s = (uint8_t)att->clearValue.depthStencil.stencil;
-            util_format_pack_s_8uint(pf, pixel, &s, 1);
+         if (ghcivk_ds_copy_aspect(fmt, att->aspectMask, &copy_flags, &bpp)) {
+            if (copy_flags == 1u)
+               memcpy(pixel, &att->clearValue.depthStencil.depth, 4u);
+            else
+               pixel[0] = (uint8_t)att->clearValue.depthStencil.stencil;
+         } else {
+            if ((att->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+                util_format_has_depth(util_format_description(pf)))
+               util_format_pack_z_float(pf, pixel,
+                                        &att->clearValue.depthStencil.depth, 1);
+            if ((att->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) &&
+                util_format_has_stencil(util_format_description(pf))) {
+               uint8_t s = (uint8_t)att->clearValue.depthStencil.stencil;
+               util_format_pack_s_8uint(pf, pixel, &s, 1);
+            }
          }
       } else {
          continue;
@@ -1974,6 +2052,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          const VkClearRect *rect = &pRects[r];
          uint32_t w = rect->rect.extent.width;
          uint32_t h = rect->rect.extent.height;
+         uint32_t layers = MAX2(rect->layerCount, 1u);
          uint32_t row_bytes = w * bpp;
          void *cpu = NULL;
          uint64_t bva = 0;
@@ -1986,22 +2065,27 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
             memcpy(dst_p, pixel, bpp);
             dst_p += bpp;
          }
-         GhciCmdCopyBufferToImage pkt = {
-            .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0),
-            .src_buffer_va_lo = (uint32_t)bva,
-            .src_buffer_va_hi = (uint32_t)(bva >> 32),
-            .dst_image_va_lo = (uint32_t)dst_va,
-            .dst_image_va_hi = (uint32_t)(dst_va >> 32),
-            .buffer_row_pitch = row_bytes,
-            .image_row_pitch = dst_pitch,
-            .image_offset_xy =
-               ((uint32_t)(uint16_t)rect->rect.offset.x) |
-               (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
-            .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
-            .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |
-                                (dst_tiled ? (1u << 8) : 0u),
-         };
-         ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
+         for (uint32_t l = 0; l < layers; l++) {
+            uint64_t lva = dst_va +
+                           layer_stride * (uint64_t)(rect->baseArrayLayer + l);
+            GhciCmdCopyBufferToImage pkt = {
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
+                                          copy_flags),
+               .src_buffer_va_lo = (uint32_t)bva,
+               .src_buffer_va_hi = (uint32_t)(bva >> 32),
+               .dst_image_va_lo = (uint32_t)lva,
+               .dst_image_va_hi = (uint32_t)(lva >> 32),
+               .buffer_row_pitch = row_bytes,
+               .image_row_pitch = dst_pitch,
+               .image_offset_xy =
+                  ((uint32_t)(uint16_t)rect->rect.offset.x) |
+                  (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
+               .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
+               .format_and_flags = (ghcivk_vk_to_ghci_format(fmt) & 0xFFu) |
+                                   (dst_tiled ? (1u << 8) : 0u),
+            };
+            ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
+         }
       }
    }
 }
@@ -2136,6 +2220,13 @@ ghcivk_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool _queryPool,
    if (!queryCount)
       return;
 
+   struct ghcivk_device *device =
+      container_of(cmd->vk.base.device, struct ghcivk_device, vk);
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   if (!(ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
+         GHCI_DEV_CAP_BLT))
+      return;
+
    ghcivk_cmd_buffer_add_bo(cmd, pool->bo.bo.handle, DRM_GHCI_SUBMIT_BO_WRITE);
    uint64_t va = pool->bo.gpu_va + (uint64_t)firstQuery * pool->stride_bytes;
    GhciCmdFillBuffer pkt = {
@@ -2171,25 +2262,17 @@ ghcivk_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
    };
    ghcivk_cmd_emit_pkt(cmd, &ts, 4u);
 
-   uint64_t avail_lo = va + 8u;
-   GhciCmdFillBuffer avail0 = {
-      .header = GHCI_MAKE_HEADER(GHCI_CMD_FILL_BUFFER, 5u, 0),
-      .dst_va_lo = (uint32_t)avail_lo,
-      .dst_va_hi = (uint32_t)(avail_lo >> 32),
-      .size_bytes = 4u,
-      .pattern_data = 1u,
+   uint64_t avail_va = va + 8u;
+   GhciCmdWriteMem avail = {
+      .header = GHCI_MAKE_HEADER(
+         GHCI_CMD_WRITE_MEM, 5u,
+         GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64),
+      .dst_va_lo = (uint32_t)avail_va,
+      .dst_va_hi = (uint32_t)(avail_va >> 32),
+      .value_lo = 1u,
+      .value_hi = 0u,
    };
-   ghcivk_cmd_emit_pkt(cmd, &avail0, 5u);
-
-   uint64_t avail_hi = va + 12u;
-   GhciCmdFillBuffer avail1 = {
-      .header = GHCI_MAKE_HEADER(GHCI_CMD_FILL_BUFFER, 5u, 0),
-      .dst_va_lo = (uint32_t)avail_hi,
-      .dst_va_hi = (uint32_t)(avail_hi >> 32),
-      .size_bytes = 4u,
-      .pattern_data = 0u,
-   };
-   ghcivk_cmd_emit_pkt(cmd, &avail1, 5u);
+   ghcivk_cmd_emit_pkt(cmd, &avail, 5u);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -2202,6 +2285,13 @@ ghcivk_CmdCopyQueryPoolResults(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(ghcivk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(ghcivk_query_pool, pool, _queryPool);
    VK_FROM_HANDLE(ghcivk_buffer, dst, _dstBuffer);
+
+   struct ghcivk_device *device =
+      container_of(cmd->vk.base.device, struct ghcivk_device, vk);
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   if (!(ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
+         GHCI_DEV_CAP_BLT))
+      return;
 
    ghcivk_cmd_buffer_add_bo(cmd, pool->bo.bo.handle, DRM_GHCI_SUBMIT_BO_READ);
    if (dst->mem)

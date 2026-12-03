@@ -92,7 +92,11 @@ ghcivk_CreateImage(VkDevice _device, const VkImageCreateInfo *pCreateInfo,
    if (vk_format_get_plane_count(pCreateInfo->format) != 1 ||
        vk_format_to_pipe_format(pCreateInfo->format) == PIPE_FORMAT_NONE)
       return vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
-   if (pCreateInfo->mipLevels > 15)
+   uint32_t tex_limits =
+      ghci_dev_caps(&ghcivk_device_physical(device)->dev,
+                    GHCI_CAPS_WORD_TEX_LIMITS);
+   uint32_t max_mips = (tex_limits & 0xFu) ? (tex_limits & 0xFu) : 15u;
+   if (pCreateInfo->mipLevels > max_mips)
       return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
 
    struct ghcivk_image *image =

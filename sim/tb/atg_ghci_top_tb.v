@@ -746,10 +746,11 @@ module ghci_probe #(
 
 		host_write(GHCI_REG_RING_WPTR, 32'd24);
 
-		/* Verify STATUS[19:16] == 5 (GHCI_ST_WAIT_MEM) while CP is in Q_FLUSH (st == 11) */
+		/* Verify STATUS[31:15] == 0 and RUNNING == 1 while CP is in Q_FLUSH (st == 11) */
 		wait (dut.cp.u_seq.st == 4'd11);
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS[19:16] is WAIT_MEM (5) during Q_FLUSH", {28'd0, val[19:16]}, 32'd5);
+		check32("STATUS[31:15] reserved 0 during Q_FLUSH", {15'd0, val[31:15]}, 32'd0);
+		check32("STATUS RUNNING during Q_FLUSH", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
 
 		to_cnt = 0;
 		val = 0;
@@ -854,9 +855,10 @@ module ghci_probe #(
 		end
 		check32("CMD_WAIT_FENCE Case 2 packet fetched to RPTR 46", val, 32'd46);
 
-		/* Verify STATUS[19:16] == 4 (GHCI_ST_WAIT_FENCE) while condition is unsatisfied */
+		/* Verify STATUS[31:15] == 0 and RUNNING == 1 while WAIT_FENCE condition is unsatisfied */
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS[19:16] is WAIT_FENCE (4) during wait", {28'd0, val[19:16]}, 32'd4);
+		check32("STATUS[31:15] reserved 0 during wait", {15'd0, val[31:15]}, 32'd0);
+		check32("STATUS RUNNING during wait", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
 
 		/* Put next packet (CMD_FENCE) at offset 0x40B8 to verify execution stalls behind WAIT_FENCE */
 		mem.poke32(32'h000040B8, 32'h00000633); /* Header: size=6, Opcode=0x33 */

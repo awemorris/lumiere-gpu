@@ -33,6 +33,7 @@
 #include "verilated.h"
 
 extern "C" {
+#include "atg1_regs.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
 }
@@ -412,13 +413,9 @@ int fw_main(const char *path)
 			if (!c.faulted)
 				check_result(c, a, v);
 		} else if (k[0] == 'S' && std::fscanf(f, "%x %x", &a, &v) == 2) {
-			/* The host alias reaches STATE 0x000-0x1FF. */
-			if (!c.faulted && a < 0x200u) {
-				uint32_t got = host_read(GHCI_STATE(a));
-				c.states++;
-				if (got != v)
-					miss(c, c.bad_states, "STATE %03x: %08x, expected %08x", a, got, v);
-			}
+			/* STATE host-register alias was removed in GHCI 1.0 (atg_cp_regs.v). */
+			(void)a;
+			(void)v;
 		} else if (k[0] == 'N' && std::fscanf(f, "%63s", name) == 1 && started) {
 			cases++;
 			bool ok = !c.faulted && c.bad_uops == 0 && c.bad_results == 0 && c.bad_states == 0;

@@ -69,7 +69,7 @@ fw_packet_run(
 		command.reply = 0;
 		command.stop = 0;
 		command.status = FW_VK_SUCCESS;
-		ghci_fault_va_set(0ull);
+		ghci_fault_va_clear();
 		fw_command_decode(&command);
 		status = command.status;
 		aux = command.aux;
@@ -91,13 +91,12 @@ fw_packet_run(
 			else if (status == FW_VK_ERROR_DEVICE_LOST)
 				fkind = 5u; /* GHCI_FAULT_KIND_AXI_ERROR */
 			if ((op8 >= 0x10u && op8 <= 0x18u) ||
-			    (fkind == 3u && (op8 != 0x32u || ghci_sec_fault_va() == 0ull)) ||
+			    (fkind == 3u && (op8 != 0x32u || !ghci_sec_fault_va_valid())) ||
 			    (op8 == 0x35u && ((hdr >> 16) & 1u) != 0u))
 				tag = 0u;
 			{
-				uint64_t fva = ghci_sec_fault_va();
-				if (fva == 0ull)
-					fva = pkt_addr - 4ull;
+				uint64_t fva = ghci_sec_fault_va_valid() ?
+					ghci_sec_fault_va() : (pkt_addr - 4ull);
 				hw_write(HW_FAULT_ADDR_OVR_LO, (uint32_t)fva);
 				hw_write(HW_FAULT_ADDR_OVR_HI, (uint32_t)(fva >> 32));
 				if (tag != 0u) {

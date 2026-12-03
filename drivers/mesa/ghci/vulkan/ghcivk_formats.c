@@ -290,18 +290,29 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
    if (!have || (have & need) != need)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
+   uint32_t device_caps = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t ext_fmt = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_EXT_CAP_FMT0);
+   uint32_t tex_limits = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_TEX_LIMITS);
+   uint32_t tex_limits_3d =
+      ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_TEX_LIMITS_3D);
+   uint32_t max_tex = (tex_limits >> 16) ? (tex_limits >> 16) : 16384u;
+   uint32_t max_layers =
+      tex_limits ? (((tex_limits >> 4) & 0xFFFu) + 1u) : 2048u;
+   uint32_t max_mips = (tex_limits & 0xFu) ? (tex_limits & 0xFu) : 15u;
+   uint32_t max_3d = (tex_limits_3d & 0xFFFFu)
+                        ? (tex_limits_3d & 0xFFFFu)
+                        : 2048u;
    VkExtent3D extent;
    uint32_t layers;
 
    switch (info->type) {
    case VK_IMAGE_TYPE_1D:
-      extent = (VkExtent3D) { 16384, 1, 1 };
-      layers = (ext_fmt & GHCI_EXT_FMT_TEX_ARRAY) ? 2048 : 1;
+      extent = (VkExtent3D) { max_tex, 1, 1 };
+      layers = (ext_fmt & GHCI_EXT_FMT_TEX_ARRAY) ? max_layers : 1;
       break;
    case VK_IMAGE_TYPE_2D:
-      extent = (VkExtent3D) { 16384, 16384, 1 };
-      layers = (ext_fmt & GHCI_EXT_FMT_TEX_ARRAY) ? 2048 : 1;
+      extent = (VkExtent3D) { max_tex, max_tex, 1 };
+      layers = (ext_fmt & GHCI_EXT_FMT_TEX_ARRAY) ? max_layers : 1;
       if ((info->flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) &&
           !(ext_fmt & GHCI_EXT_FMT_TEX_CUBE))
          return VK_ERROR_FORMAT_NOT_SUPPORTED;
@@ -309,7 +320,7 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
    case VK_IMAGE_TYPE_3D:
       if (!(ext_fmt & GHCI_EXT_FMT_TEX_3D))
          return VK_ERROR_FORMAT_NOT_SUPPORTED;
-      extent = (VkExtent3D) { 2048, 2048, 2048 };
+      extent = (VkExtent3D) { max_3d, max_3d, max_3d };
       layers = 1;
       break;
    default:
@@ -326,14 +337,26 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
 
    uint32_t levels = info->tiling == VK_IMAGE_TILING_LINEAR
                         ? 1
-                        : util_logbase2(MAX3(extent.width, extent.height,
-                                             extent.depth)) + 1;
+                        : MIN2(max_mips,
+                               util_logbase2(MAX3(extent.width, extent.height,
+                                                  extent.depth)) +
+                                  1);
+
+   VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
+   if (info->tiling == VK_IMAGE_TILING_OPTIMAL &&
+       info->type == VK_IMAGE_TYPE_2D &&
+       !(info->flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) &&
+       (device_caps & GHCI_DEV_CAP_MSAA) &&
+       (have & (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+                VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+      samples |= VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
+   }
 
    pImageFormatProperties->imageFormatProperties = (VkImageFormatProperties) {
       .maxExtent = extent,
       .maxMipLevels = levels,
       .maxArrayLayers = layers,
-      .sampleCounts = VK_SAMPLE_COUNT_1_BIT,
+      .sampleCounts = samples,
       .maxResourceSize = UINT32_MAX,
    };
 

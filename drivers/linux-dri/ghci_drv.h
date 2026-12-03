@@ -31,6 +31,7 @@
 #include <drm/drm_device.h>
 #include <drm/drm_file.h>
 #include <drm/drm_gem_shmem_helper.h>
+#include <drm/drm_mm.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_simple_kms_helper.h>
 #include <drm/gpu_scheduler.h>
@@ -157,6 +158,12 @@ struct ghci_device {
 	dma_addr_t vm_comp_dma;
 	u32 init_pt_bytes;
 	u32 table_page_bytes;
+	u64 mmu_root_pt_pa;
+	u32 mmu_root_pt_bytes;
+	struct drm_mm vram_pt_mm;
+	bool vram_pt_mm_init;
+	struct mutex pt_lock;
+	struct list_head pt_pages;
 
 	/* Interrupt, or polling when the function has none. */
 	bool polled;
@@ -193,8 +200,7 @@ struct ghci_vm {
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
 	struct drm_sched_entity entity;
-	void *init_pt;
-	dma_addr_t init_pt_dma;
+	u64 init_pt_pa;
 	u32 init_pt_bytes;
 };
 
@@ -347,6 +353,9 @@ void ghci_vm_bind_commit(struct ghci_vm *vm,
 			 const struct drm_ghci_vm_bind_op *ops, u32 num_ops,
 			 struct ghci_job *job);
 int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job);
+int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out);
+void ghci_pt_free(struct ghci_device *gdev, u64 pa, u32 bytes);
+void ghci_pt_free_all(struct ghci_device *gdev);
 
 /* ghci_sched.c */
 int ghci_sched_init(struct ghci_device *gdev);

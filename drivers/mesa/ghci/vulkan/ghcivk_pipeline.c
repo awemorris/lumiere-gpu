@@ -405,7 +405,9 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       pipeline->pso.blend_state = 0xFu << 27;
 
    uint32_t vs_regs = vs_bin.info.used_regs ? CLAMP(vs_bin.info.used_regs, 1u, 63u) : 1u;
-   uint32_t fs_regs = fs_bin.info.used_regs ? CLAMP(fs_bin.info.used_regs, 1u, 63u) : 1u;
+   uint32_t min_fs_regs = fs_bin.info.fs_centroid ? 10u : 7u;
+   uint32_t fs_regs = CLAMP(MAX2(fs_bin.info.used_regs, min_fs_regs),
+                            min_fs_regs, 63u);
    uint32_t varyings = MIN2(vs_bin.info.varying_count, 16u);
    pipeline->pso.shader_resource_limits =
       (vs_regs & 0xFFu) | ((fs_regs & 0xFFu) << 8) | ((varyings & 0xFFu) << 24);

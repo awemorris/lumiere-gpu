@@ -628,6 +628,9 @@ static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 	case GHCI_CMD_LOAD_CONST:
 	case GHCI_CMD_DISPATCH:
 	case GHCI_CMD_BARRIER:
+	case GHCI_CMD_BEGIN_QUERY:
+	case GHCI_CMD_END_QUERY:
+	case GHCI_CMD_WRITE_MEM:
 		return true;
 	case GHCI_CMD_DRAW_INDIRECT:
 	case GHCI_CMD_DISPATCH_INDIRECT:

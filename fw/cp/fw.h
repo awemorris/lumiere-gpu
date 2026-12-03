@@ -635,7 +635,7 @@ int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t 
 int fw_mmu_unmap_ex(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes, uint64_t comp_pa, uint32_t max_freed, uint32_t *freed_total);
 void fw_mmu_session_open(uint32_t session_id);
 int fw_mmu_session_open_pt(uint32_t session_id, uint64_t init_pt_pa);
-void fw_mmu_enable_root(uint64_t init_pt_pa);
+int fw_mmu_enable_root(uint64_t init_pt_pa);
 void fw_mmu_session_close(uint32_t session_id);
 
 /* object.c: the object table. */
@@ -874,7 +874,9 @@ void fw_cmd_bind_descriptor_table_packet(struct fw_command *command);
 void fw_cmd_draw_mesh_tasks_packet(struct fw_command *command);
 void fw_cmd_load_const_packet(struct fw_command *command);
 uint64_t ghci_sec_fault_va(void);
+uint32_t ghci_sec_fault_va_valid(void);
 void ghci_fault_va_set(uint64_t va);
+void ghci_fault_va_clear(void);
 void fw_cmd_execute_commands_packet(struct fw_command *command);
 void fw_cmd_copy_buffer_packet(struct fw_command *command);
 void fw_cmd_copy_image_packet(struct fw_command *command);

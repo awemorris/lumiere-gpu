@@ -380,14 +380,21 @@ struct ghcivk_cmd_buffer {
       uint32_t height;
       uint32_t color_count;
       uint64_t color_va[8];
+      uint64_t color_layer_stride[8];
       uint32_t color_pitch[8];
       VkFormat color_fmt[8];
       bool color_tiled[8];
       uint64_t ds_va;
+      uint64_t ds_layer_stride;
       uint32_t ds_pitch;
       VkFormat ds_fmt;
       bool ds_tiled;
    } rp;
+   struct {
+      uint64_t va;
+      uint32_t size;
+      bool needs_pso_stride;
+   } vb_state[16];
    struct {
       uint64_t va;
       uint32_t size;

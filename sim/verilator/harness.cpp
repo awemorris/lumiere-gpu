@@ -613,7 +613,7 @@ int scene_main()
 	host_write(GHCI_RING_WPTR, wp);
 	for (int i = 0; i < SCENE_WAIT; i++) {
 		uint32_t st = host_read(GHCI_STATUS);
-		if (host_read(GHCI_RING_RPTR) == wp && !(st & GHCI_STATUS_BUSY))
+		if (host_read(GHCI_RING_RPTR) == wp && (st & GHCI_STATUS_RING_EMPTY))
 			break;
 		if (st & GHCI_STATUS_FAULTED) {
 			std::printf("FAIL verilator " SCENE_NAME ": FAULTED, FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x\n",

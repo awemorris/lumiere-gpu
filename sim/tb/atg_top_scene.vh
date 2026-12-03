@@ -322,7 +322,7 @@ module atg_top_scene_harness #(
 				host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 				host_write(GHCI_RING_WPTR, wp);
 				wait_reg(GHCI_REG_RING_RPTR, wp, 32'hFFFFFFFF);
-				wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_BUSY);
+				wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_RING_EMPTY, 32'd1 << GHCI_STATUS_RING_EMPTY);
 				expect_status;
 				/* The first E or C line's kind was read already. */
 				rc = 1;
@@ -444,7 +444,7 @@ module atg_top_scene_harness #(
 
 			/* Wait for CMD_FENCE completion */
 			wait_reg(GHCI_REG_RING_RPTR, qwp, 32'hFFFFFFFF);
-			wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_BUSY);
+			wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_RING_EMPTY, 32'd1 << GHCI_STATUS_RING_EMPTY);
 
 			/* Reset CP engine and wait for state replay to complete */
 			host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
