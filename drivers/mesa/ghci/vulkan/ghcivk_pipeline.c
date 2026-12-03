@@ -394,6 +394,8 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    if (pipeline->rs.depth_bias.enable)
       raster_state |= 1u << 5;
    raster_state |= ((uint32_t)CLAMP(lw_fx, 1, 255) & 0xFFu) << 6;
+   if (pipeline->rs.rasterizer_discard_enable)
+      raster_state |= 1u << 14;
    pipeline->pso.raster_state = raster_state;
 
    pipeline->pso.depth_stencil_state = ghcivk_encode_depth_stencil(&pipeline->ds);

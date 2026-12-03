@@ -360,6 +360,7 @@ struct ghcivk_cmd_bind_state {
 };
 
 struct ghcivk_sec_clear {
+   uint32_t chunk_idx;
    VkClearAttachment att;
    VkClearRect rect;
 };
@@ -371,6 +372,8 @@ struct ghcivk_cmd_buffer {
    struct util_dynarray bos;    /* struct drm_ghci_submit_bo */
    struct util_dynarray sec_clears; /* struct ghcivk_sec_clear */
    struct list_head upload_bos; /* struct ghcivk_cmd_upload_bo */
+   uint8_t last_bind_point; /* 0 = none, 1 = gfx, 2 = compute */
+   bool seal_chunk;
 
    struct ghcivk_cmd_bind_state gfx;
    struct ghcivk_cmd_bind_state compute;
@@ -397,6 +400,16 @@ struct ghcivk_cmd_buffer {
       VkFormat ds_fmt;
       bool ds_tiled;
       uint8_t ds_samples;
+      struct {
+         uint64_t src_va;
+         uint64_t dst_va;
+         uint32_t src_pitch;
+         uint32_t dst_pitch;
+         uint8_t fmt;
+         uint8_t samples;
+         uint8_t mode;
+      } resolves[8];
+      uint32_t resolve_count;
    } rp;
    struct {
       uint64_t va;
@@ -408,6 +421,7 @@ struct ghcivk_cmd_buffer {
       uint64_t va;
       uint32_t size;
       uint8_t index_type;
+      const uint8_t *cpu_ptr;
    } index_buf;
 };
 

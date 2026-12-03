@@ -264,7 +264,7 @@ main(int argc, char **argv)
    CHECK(has_ext(dexts, dext_count, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME));
    CHECK(has_ext(dexts, dext_count, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME));
    CHECK(has_ext(dexts, dext_count, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME));
-   CHECK(has_ext(dexts, dext_count, VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME));
+   CHECK(!has_ext(dexts, dext_count, VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME));
    CHECK(!has_ext(dexts, dext_count, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME));
    free(dexts);
 
