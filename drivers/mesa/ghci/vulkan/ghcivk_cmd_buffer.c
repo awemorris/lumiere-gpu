@@ -1544,28 +1544,30 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
 
    for (uint32_t i = 0; i < pCopyImageInfo->regionCount; i++) {
       const VkImageCopy2 *r = &pCopyImageInfo->pRegions[i];
-      uint32_t slices = MAX2(r->extent.depth, 1u);
-      uint32_t layers = MAX2(r->srcSubresource.layerCount, 1u);
+      bool src_is_3d = (src->vk.image_type == VK_IMAGE_TYPE_3D);
+      bool dst_is_3d = (dst->vk.image_type == VK_IMAGE_TYPE_3D);
+      uint32_t count = (src_is_3d || dst_is_3d)
+                          ? MAX2(r->extent.depth, 1u)
+                          : MAX2(r->srcSubresource.layerCount, 1u);
       const struct ghcivk_image_level *slv =
          &src->levels[r->srcSubresource.mipLevel];
       const struct ghcivk_image_level *dlv =
          &dst->levels[r->dstSubresource.mipLevel];
 
-      for (uint32_t l = 0; l < layers; l++) {
-         for (uint32_t z = 0; z < slices; z++) {
-            uint64_t sva = ghcivk_image_slice_va(
-               src, r->srcSubresource.mipLevel,
-               r->srcSubresource.baseArrayLayer + l,
-               (uint32_t)r->srcOffset.z + z);
-            uint64_t dva = ghcivk_image_slice_va(
-               dst, r->dstSubresource.mipLevel,
-               r->dstSubresource.baseArrayLayer + l,
-               (uint32_t)r->dstOffset.z + z);
-            GhciCmdCopyImage pkt = {
-               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE, 11u, 0),
-               .src_va_lo = (uint32_t)sva,
-               .src_va_hi = (uint32_t)(sva >> 32),
-               .dst_va_lo = (uint32_t)dva,
+      for (uint32_t idx = 0; idx < count; idx++) {
+         uint32_t sl = src_is_3d ? 0u : (r->srcSubresource.baseArrayLayer + idx);
+         uint32_t sz = src_is_3d ? ((uint32_t)r->srcOffset.z + idx) : 0u;
+         uint32_t dl = dst_is_3d ? 0u : (r->dstSubresource.baseArrayLayer + idx);
+         uint32_t dz = dst_is_3d ? ((uint32_t)r->dstOffset.z + idx) : 0u;
+         uint64_t sva = ghcivk_image_slice_va(
+            src, r->srcSubresource.mipLevel, sl, sz);
+         uint64_t dva = ghcivk_image_slice_va(
+            dst, r->dstSubresource.mipLevel, dl, dz);
+         GhciCmdCopyImage pkt = {
+            .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE, 11u, 0),
+            .src_va_lo = (uint32_t)sva,
+            .src_va_hi = (uint32_t)(sva >> 32),
+            .dst_va_lo = (uint32_t)dva,
                .dst_va_hi = (uint32_t)(dva >> 32),
                .src_pitch = slv->row_pitch,
                .dst_pitch = dlv->row_pitch,
@@ -1575,12 +1577,11 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
                          (((uint32_t)(uint16_t)r->dstOffset.y) << 16),
                .extent = ((uint32_t)(uint16_t)r->extent.width) |
                          (((uint32_t)(uint16_t)r->extent.height) << 16),
-               .format_and_flags = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
-                                   (src->tiled ? (1u << 8) : 0u) |
-                                   (dst->tiled ? (1u << 9) : 0u),
-            };
-            ghcivk_cmd_emit_pkt(cmd, &pkt, 11u);
-         }
+            .format_and_flags = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
+                                (src->tiled ? (1u << 8) : 0u) |
+                                (dst->tiled ? (1u << 9) : 0u),
+         };
+         ghcivk_cmd_emit_pkt(cmd, &pkt, 11u);
       }
    }
 }

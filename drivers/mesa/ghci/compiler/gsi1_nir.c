@@ -164,6 +164,80 @@ lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    return true;
 }
 
+static void
+lower_robust_buffer_derefs(nir_shader *nir)
+{
+   nir_foreach_function_impl(impl, nir) {
+      struct util_dynarray todo = UTIL_DYNARRAY_INIT;
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            if (intr->intrinsic != nir_intrinsic_load_deref &&
+                intr->intrinsic != nir_intrinsic_store_deref &&
+                intr->intrinsic != nir_intrinsic_deref_atomic &&
+                intr->intrinsic != nir_intrinsic_deref_atomic_swap)
+               continue;
+            nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+            if (deref &&
+                nir_deref_mode_is_one_of(deref, nir_var_mem_ubo |
+                                                   nir_var_mem_ssbo))
+               util_dynarray_append(&todo, intr);
+         }
+      }
+
+      nir_builder b = nir_builder_create(impl);
+      util_dynarray_foreach(&todo, nir_intrinsic_instr *, it) {
+         nir_intrinsic_instr *intr = *it;
+         nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+         nir_deref_instr *root = deref;
+         while (root && root->deref_type != nir_deref_type_cast)
+            root = nir_deref_instr_parent(root);
+         if (!root)
+            continue;
+         nir_intrinsic_instr *desc = nir_src_as_intrinsic(root->parent);
+         if (!desc || desc->intrinsic != nir_intrinsic_load_vulkan_descriptor)
+            continue;
+
+         uint32_t access_bytes = 4u;
+         if (intr->intrinsic == nir_intrinsic_load_deref)
+            access_bytes = (intr->def.bit_size / 8u) * intr->def.num_components;
+         else if (intr->intrinsic == nir_intrinsic_store_deref)
+            access_bytes = (intr->src[1].ssa->bit_size / 8u) *
+                           intr->src[1].ssa->num_components;
+
+         b.cursor = nir_before_instr(&intr->instr);
+         nir_def *off = nir_build_deref_offset(&b, deref,
+                                               glsl_get_natural_size_align_bytes);
+         nir_def *buf_size = nir_load_global(
+            &b, 1, 32, nir_iadd_imm(&b, desc->src[0].ssa, 8), .align_mul = 4);
+         nir_def *in_bounds = nir_iand(
+            &b, nir_uge_imm(&b, buf_size, access_bytes),
+            nir_uge(&b, nir_iadd_imm(&b, buf_size, -(int32_t)access_bytes),
+                    off));
+
+         bool has_def = (intr->intrinsic != nir_intrinsic_store_deref);
+         nir_push_if(&b, in_bounds);
+         nir_intrinsic_instr *clone =
+            nir_instr_as_intrinsic(nir_instr_clone(nir, &intr->instr));
+         nir_builder_instr_insert(&b, &clone->instr);
+         nir_pop_if(&b, NULL);
+
+         if (has_def) {
+            nir_def *zero = nir_imm_zero(&b, intr->def.num_components,
+                                         intr->def.bit_size);
+            nir_def *res = nir_if_phi(&b, &clone->def, zero);
+            nir_def_replace(&intr->def, res);
+         } else {
+            nir_instr_remove(&intr->instr);
+         }
+      }
+      util_dynarray_fini(&todo);
+      nir_progress(true, impl, nir_metadata_none);
+   }
+}
+
 static bool
 lower_descriptor(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
@@ -369,6 +443,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
             glsl_get_natural_size_align_bytes);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_descriptor_loads,
             nir_metadata_control_flow, (void *)o);
+   lower_robust_buffer_derefs(nir);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_descriptor,
             nir_metadata_control_flow, (void *)o);
    NIR_PASS(_, nir, nir_lower_explicit_io,

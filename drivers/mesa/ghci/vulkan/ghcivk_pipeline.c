@@ -506,7 +506,7 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
    uint32_t feature = ghci_dev_caps(&ghcivk_device_physical(device)->dev,
                                     GHCI_CAPS_WORD_EXT_CAP_FEATURE);
    uint32_t lds_kb = GHCI_EXT_FEAT_LDS_KB(feature);
-   uint32_t max_lds = lds_kb ? (lds_kb * 1024u) : 16384u;
+   uint32_t max_lds = lds_kb * 1024u;
    if (lds_bytes > max_lds || lds_bytes > 0xFFFFu) {
       gsi1_binary_finish(&cs_bin);
       vk_object_free(&device->vk, pAllocator, pipeline);

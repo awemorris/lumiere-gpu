@@ -3078,7 +3078,8 @@ fw_cmd_copy_image_packet(
 		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
 		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u)) {
+	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
+		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
 		int err = ghci_sw_blit(src_va, dst_va,
 				       src_pitch, dst_pitch,
 				       src_xy & 0xFFFFu, src_xy >> 16,
@@ -3346,7 +3347,8 @@ fw_cmd_blit_packet(
 
 	if (dst_fmt == (fmt_flt & 0xFFu) && !lin_flt &&
 	    w == sw && h == sh && sx1 > sx0 && sy1 > sy0 && dx1 > dx0 && dy1 > dy0 &&
-	    !(src_tiled && dst_tiled) && (tb != 12u || (!src_tiled && !dst_tiled))) {
+	    !(src_tiled && dst_tiled) && ((src_tiled == dst_tiled) || (tb == 2u || tb == 4u)) &&
+	    (tb != 12u || (!src_tiled && !dst_tiled))) {
 		fw_emit_begin_hw(NULL, command->tag);
 		if (tb == 12u) {
 			blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
@@ -3571,7 +3573,8 @@ fw_cmd_copy_buffer_to_image_packet(
 		blt.src_stride = buf_pitch;
 		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u)) {
+	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
+		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
 		int err;
 		(void)fw_emit_end();
 		err = ghci_sw_blit(src_va, dst_va,
@@ -3662,7 +3665,8 @@ fw_cmd_copy_image_to_buffer_packet(
 		blt.src_stride = img_pitch;
 		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u)) {
+	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
+		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
 		int err;
 		(void)fw_emit_end();
 		err = ghci_sw_blit(src_va, dst_va,

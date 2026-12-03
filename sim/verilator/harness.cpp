@@ -330,7 +330,7 @@ void blit(uint32_t op, uint32_t dst, uint32_t ds, uint32_t src, uint32_t ss, uns
 	ring_put(fence_seq);
 	host_write(GHCI_RING_WPTR, ring_wp);
 	for (int i = 0; i < 100000 && peek32(0x61000) != fence_seq; i++)
-		;
+		tick();
 	for (unsigned y = 0; y < h; y++)
 		for (unsigned x = 0; x < w; x++) {
 			uint32_t a = dst + (dy + y) * ds + (dx + x) * 4;
@@ -805,7 +805,7 @@ int main(int argc, char **argv)
 				ref[0x30000 + y * 256 + x * 4 + i] = (uint8_t)(0x13572468u >> (8 * i));
 	host_write(GHCI_RING_WPTR, ring_wp);
 	for (int i = 0; i < 10000 && peek32(fence) != 77; i++)
-		;
+		tick();
 	expect("fence word", peek32(fence), 77);
 	expect("RING_RPTR", host_read(GHCI_RING_RPTR), ring_wp);
 	expect("IRQ FENCE", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);
