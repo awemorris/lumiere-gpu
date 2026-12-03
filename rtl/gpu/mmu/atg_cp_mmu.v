@@ -503,6 +503,7 @@ module atg_cp_mmu #(
 		end else begin
 			cp_pt_root_we    <= 1'b0;
 			cp_flush_trigger <= 1'b0;
+			cp_flush_all     <= 1'b0;
 			ctl_fault_valid  <= r_s1_any_ctl_v;
 
 			if (r_s1_any_ctl_m) begin

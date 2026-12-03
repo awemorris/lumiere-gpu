@@ -376,6 +376,7 @@ ghci_reset_all_state(
 	for (i = 0u; i < 4u; i++)
 		fw_emit_set(GHCI_S_BLEND4 + i, 0u);
 	fw_emit_set(GHCI_S_WRITE_MASK, 0u);
+	fw_emit_set(GHCI_S_WRITE_MASK1, 0u);
 	fw_emit_set(GHCI_S_LOGIC_OP, 0u);
 	fw_emit_set(GHCI_S_DEPTH_BIAS_CONST, 0u);
 	fw_emit_set(GHCI_S_DEPTH_BIAS_SLOPE, 0u);

@@ -340,13 +340,17 @@ ghci_wait_monitored_fence(
 		return st;
 
 	/* Emits the hardware wait packet and rings the doorbell. */
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdWaitFence) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdWaitFence) / 4u);
 	ghci_pkt_emit_wait_fence(&w, pa, wait_value);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: monitored fence wait queued. */
 	return STATUS_SUCCESS;

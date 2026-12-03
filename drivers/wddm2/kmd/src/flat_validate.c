@@ -11,7 +11,7 @@
 
 #include "ghci_vidmm.h"
 
-static bool ghci_is_privileged_opcode(uint32_t opcode, uint32_t flags);
+static bool ghci_flat_opcode_allowed(uint32_t opcode, uint32_t flags);
 
 /*
  * Validates a user-submitted flat-mode command buffer, rejecting malformed
@@ -27,7 +27,6 @@ ghci_validate_flat_packets(
 	uint32_t opcode;
 	uint32_t pkt_dw;
 	uint32_t flags;
-	bool privileged;
 
 	idx = 0;
 

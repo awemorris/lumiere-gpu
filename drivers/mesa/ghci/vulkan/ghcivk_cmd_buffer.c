@@ -1733,25 +1733,35 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
             dst, r->dstSubresource.mipLevel, dl, dz);
          uint32_t sx_scale = MAX2((uint32_t)src->vk.samples, 1u);
          uint32_t dx_scale = MAX2((uint32_t)dst->vk.samples, 1u);
-         GhciCmdCopyImage pkt = {
-            .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE, 11u, 0),
-            .src_va_lo = (uint32_t)sva,
-            .src_va_hi = (uint32_t)(sva >> 32),
-            .dst_va_lo = (uint32_t)dva,
+         uint32_t max_scale = MAX2(sx_scale, dx_scale);
+         uint32_t max_strip_w = 65535u / max_scale;
+         for (uint32_t x_off = 0; x_off < r->extent.width;
+              x_off += max_strip_w) {
+            uint32_t strip_w = MIN2(r->extent.width - x_off, max_strip_w);
+            uint32_t sx = (uint32_t)(r->srcOffset.x + (int32_t)x_off) * sx_scale;
+            uint32_t dx = (uint32_t)(r->dstOffset.x + (int32_t)x_off) * dx_scale;
+            uint32_t sw = strip_w * sx_scale;
+            GhciCmdCopyImage pkt = {
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_IMAGE, 11u, 0),
+               .src_va_lo = (uint32_t)sva,
+               .src_va_hi = (uint32_t)(sva >> 32),
+               .dst_va_lo = (uint32_t)dva,
                .dst_va_hi = (uint32_t)(dva >> 32),
                .src_pitch = slv->row_pitch,
                .dst_pitch = dlv->row_pitch,
-               .src_xy = ((uint32_t)(uint16_t)(r->srcOffset.x * (int32_t)sx_scale)) |
+               .src_xy = ((uint32_t)(uint16_t)sx) |
                          (((uint32_t)(uint16_t)r->srcOffset.y) << 16),
-               .dst_xy = ((uint32_t)(uint16_t)(r->dstOffset.x * (int32_t)dx_scale)) |
+               .dst_xy = ((uint32_t)(uint16_t)dx) |
                          (((uint32_t)(uint16_t)r->dstOffset.y) << 16),
-               .extent = ((uint32_t)(uint16_t)(r->extent.width * sx_scale)) |
+               .extent = ((uint32_t)(uint16_t)sw) |
                          (((uint32_t)(uint16_t)r->extent.height) << 16),
-            .format_and_flags = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
-                                (src->tiled ? (1u << 8) : 0u) |
-                                (dst->tiled ? (1u << 9) : 0u),
-         };
-         ghcivk_cmd_emit_pkt(cmd, &pkt, 11u);
+               .format_and_flags =
+                  (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
+                  (src->tiled ? (1u << 8) : 0u) |
+                  (dst->tiled ? (1u << 9) : 0u),
+            };
+            ghcivk_cmd_emit_pkt(cmd, &pkt, 11u);
+         }
       }
    }
 }

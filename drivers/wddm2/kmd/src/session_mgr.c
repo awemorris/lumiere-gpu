@@ -460,10 +460,18 @@ ghci_session_handle_fault(
 	m = a->session_mgr;
 
 	ghci_lock_acquire(&m->lock);
-	/* Marks the matching VM guilty; avoid ring submission/spin-wait in IRQ/DPC. */
+	/* Hardware auto-closes faulted sessions; retire KMD slot bookkeeping without touching ring in IRQ/DPC. */
 	for (it = m->all_vms; it != NULL; it = it->all_next) {
 		if (it->logical_session_id == session_id) {
 			it->guilty_fault = 1;
+			if (it->hw_session_open) {
+				lru_remove(m, it);
+				it->hw_session_open = 0;
+				free_vm_pt_allocs(a, it);
+				if (m->open_count > 0)
+					m->open_count--;
+				m->session_close_count++;
+			}
 			break;
 		}
 	}
