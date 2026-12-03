@@ -668,6 +668,12 @@ ghcivk_CmdBindIndexBuffer2(VkCommandBuffer commandBuffer, VkBuffer _buffer,
       if (buf->mem) {
          ghcivk_cmd_buffer_add_bo(cmd, buf->mem->bo.handle,
                                   DRM_GHCI_SUBMIT_BO_READ);
+         if (!buf->mem->bo.map && buf->mem->bo.size > 0) {
+            struct ghcivk_device *device =
+               container_of(cmd->vk.base.device, struct ghcivk_device, vk);
+            struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+            (void)ghci_bo_map(&pdev->dev, &buf->mem->bo);
+         }
          if (buf->mem->bo.map)
             cpu_ptr = (const uint8_t *)buf->mem->bo.map + buf->offset + offset;
       }

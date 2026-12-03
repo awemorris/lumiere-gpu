@@ -154,7 +154,10 @@ ghcivk_compile_stage(struct ghcivk_device *device,
       return res;
    }
 
-   gsi1_lower_nir(nir, opts);
+   if (!gsi1_lower_nir(nir, opts)) {
+      ralloc_free(mem_ctx);
+      return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
+   }
 
    char *err = NULL;
    if (!gsi1_compile(nir, opts, out_bin, &err)) {

@@ -229,10 +229,16 @@ resolve_tex_deref(nir_deref_instr *deref, unsigned *set_out,
    return ok;
 }
 
+struct gsi1_tex_lower_ctx {
+   const struct gsi1_compile_options *o;
+   bool failed;
+};
+
 static bool
 lower_tex_derefs(nir_builder *b, nir_tex_instr *tex, void *data)
 {
-   const struct gsi1_compile_options *o = data;
+   struct gsi1_tex_lower_ctx *ctx = data;
+   const struct gsi1_compile_options *o = ctx->o;
    bool progress = false;
 
    int tex_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -245,6 +251,10 @@ lower_tex_derefs(nir_builder *b, nir_tex_instr *tex, void *data)
                        : (int)(binding + arr);
          if (slot >= 0)
             tex->texture_index = (unsigned)slot;
+         else
+            ctx->failed = true;
+      } else {
+         ctx->failed = true;
       }
       nir_tex_instr_remove_src(tex, tex_src_idx);
       progress = true;
@@ -260,6 +270,10 @@ lower_tex_derefs(nir_builder *b, nir_tex_instr *tex, void *data)
                        : (int)(binding + arr);
          if (slot >= 0)
             tex->sampler_index = (unsigned)slot;
+         else
+            ctx->failed = true;
+      } else {
+         ctx->failed = true;
       }
       nir_tex_instr_remove_src(tex, samp_src_idx);
       progress = true;
@@ -396,7 +410,7 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    return true;
 }
 
-void
+bool
 gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
 {
    NIR_PASS(_, nir, nir_lower_variable_initializers, nir_var_function_temp);
@@ -445,8 +459,9 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
       .lower_txs_cube_array = true,
    };
    NIR_PASS(_, nir, nir_lower_tex, &tex_opts);
+   struct gsi1_tex_lower_ctx tex_ctx = { .o = o, .failed = false };
    NIR_PASS(_, nir, nir_shader_instructions_pass, lower_tex_derefs_instr,
-            nir_metadata_control_flow, (void *)o);
+            nir_metadata_control_flow, &tex_ctx);
 
    /* Memory. */
    NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_mem_shared,
@@ -485,4 +500,5 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_opt_dce);
    nir_index_ssa_defs(nir_shader_get_entrypoint(nir));
+   return !tex_ctx.failed;
 }

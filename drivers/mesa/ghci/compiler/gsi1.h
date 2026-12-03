@@ -114,7 +114,7 @@ const struct nir_shader_compiler_options *gsi1_nir_options(void);
 void gsi1_spirv_options(struct spirv_to_nir_options *options);
 
 /* Lowers a shader from spirv_to_nir() for gsi1_compile(). */
-void gsi1_lower_nir(struct nir_shader *nir,
+bool gsi1_lower_nir(struct nir_shader *nir,
                     const struct gsi1_compile_options *options);
 
 /*

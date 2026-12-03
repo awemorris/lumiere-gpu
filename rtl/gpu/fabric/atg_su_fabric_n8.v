@@ -552,6 +552,7 @@ module atg_su_fabric_n8 #(
 	assign fault_kind = b_fault[0] ? b_fkind0 : (b_fault[1] ? b_fkind1 : 8'h01);
 	assign fault_addr = b_fault[0] ? b_faddr0 : (b_fault[1] ? b_faddr1 : 64'd0);
 	assign fault_stage = b_fault[0] ? b_fstage0 : (b_fault[1] ? b_fstage1 : 4'd0);
+	assign fault_wr = b_fault[0] ? b_fwr[0] : (b_fault[1] ? b_fwr[1] : 1'b0);
 
 	wire unused_ok = &{1'b0, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
 		u_rep0_idle, u_rep1_idle, q_fsm0[15:4], q_fsm1,
