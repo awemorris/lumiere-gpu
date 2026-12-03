@@ -720,10 +720,19 @@ ghci_shim_flat_opcode_allowed(uint32_t hdr)
    case GHCI_CMD_SESSION_CLOSE:
    case GHCI_CMD_BIND_SESSION:
    case GHCI_CMD_QUERY_CAPS:
+   case GHCI_CMD_FAULT_LOG_SETUP:
+   case GHCI_CMD_VM_QUERY_PT_MEM:
+   case GHCI_CMD_MMU_ENABLE:
    case GHCI_CMD_FENCE:
    case GHCI_CMD_WAIT_FENCE:
    case GHCI_CMD_DISP_SET:
    case GHCI_CMD_FLIP:
+   case GHCI_CMD_DISP_SET_MODE:
+   case GHCI_CMD_DISP_QUERY_STATE:
+   case GHCI_CMD_DISP_SET_CURSOR:
+   case GHCI_CMD_DISP_QUERY_MODES:
+   case GHCI_CMD_DISP_EVENT_SETUP:
+   case GHCI_CMD_DISP_I2C_XFER:
       return false;
    case GHCI_CMD_WRITE_TIMESTAMP:
       return !(GHCI_HEADER_FLAGS(hdr) & 1u);

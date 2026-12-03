@@ -468,26 +468,9 @@ module atg_top_fw_harness #(
 		@(posedge rst_n);
 		repeat (4) @(posedge clk);
 
-		/* Identification of the firmware's capability. */
-		expect_reg(GHCI_REG_EXTCAP_PTR, 32'h00000100, 32'hFFFFFFFF);
-		begin : blk_chk_cpfw
-			reg [31:0] off, w0, w1;
-			reg cpfw_found;
-			cpfw_found = 1'b0;
-			host_read(GHCI_REG_EXTCAP_PTR, off);
-			while (off != 32'd0) begin
-				host_read(off, w0);
-				host_read(off + 32'd4, w1);
-				if (w0[7:0] == GHCI_XCAP_CPFW) begin
-					cpfw_found = 1'b1;
-					if (w1 != GHCI_CPFW_CTRL)
-						fail_msg("CPFW pointer does not match GHCI_CPFW_CTRL");
-				end
-				off = (w0[31:16] != 16'd0) ? (off + {14'd0, w0[31:16], 2'b00}) : 32'd0;
-			end
-			if (!cpfw_found)
-				fail_msg("no CPFW capability in EXTCAP");
-		end
+		/* Identification of the firmware's capability (GHCI 1.0: EXTCAP_PTR == 0). */
+		expect_reg(GHCI_REG_EXTCAP_PTR, 32'h00000000, 32'hFFFFFFFF);
+		expect_reg(GHCI_REG_BOOT_CAPS, 32'h00000011, 32'h00000011);	/* CP + CPFW */
 		expect_reg(GHCI_CPFW_STATUS, 32'h00000009, 32'h0000001B);	/* READY, STOPPED */
 
 		/* The aperture, the ring, the firmware. */

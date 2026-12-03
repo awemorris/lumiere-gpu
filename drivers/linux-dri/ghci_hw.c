@@ -93,9 +93,6 @@ static int ghci_identify(struct ghci_device *gdev)
  */
 static int ghci_read_boot_caps(struct ghci_device *gdev)
 {
-	u32 ptr = ghci_read(gdev, GHCI_REG_EXTCAP_PTR);
-	unsigned int n;
-
 	gdev->boot_caps = ghci_read(gdev, GHCI_REG_BOOT_CAPS);
 	if (!(gdev->boot_caps & GHCI_BOOT_CAP_CP)) {
 		drm_info(&gdev->drm,
@@ -104,47 +101,14 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 		return -ENODEV;
 	}
 
-	for (n = 0; ptr && n < GHCI_EXTCAP_MAX; n++) {
-		u32 w0, regs;
-
-		if ((ptr & 3) || ptr + 8 > GHCI_WINDOW_BYTES)
-			break;
-
-		w0 = ghci_read(gdev, ptr);
-
-		regs = ghci_read(gdev, ptr + 4);
-		if (regs < GHCI_CANONICAL_MMIO_BYTES ||
-		    regs >= GHCI_WINDOW_BYTES || (regs & 3))
-			regs = 0;
-
-		switch (GHCI_XCAP_ID(w0)) {
-		case GHCI_XCAP_MEM:
-			gdev->mem_regs = regs;
-			break;
-		case GHCI_XCAP_PROT:
-			gdev->prot_regs = regs;
-			break;
-		case GHCI_XCAP_DISP2:
-			gdev->disp2_regs = regs;
-			break;
-		default:
-			break;
-		}
-
-		if (!GHCI_XCAP_NEXT(w0))
-			break;
-
-		ptr += GHCI_XCAP_NEXT(w0) * 4;
+	if (gdev->boot_caps & BIT(3)) { /* CAP_BOOT_MEM */
+		gdev->mem_regs = GHCI_REG_MEM_VRAM_BASE_LO;
+		gdev->local_base = ghci_read(gdev, GHCI_REG_MEM_VRAM_BASE_LO);
+		gdev->local_size = ghci_read(gdev, GHCI_REG_MEM_VRAM_SIZE_LO);
+		gdev->host_limit = ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_LO);
 	}
-
-	if (gdev->mem_regs) {
-		gdev->local_base = ghci_read(gdev, gdev->mem_regs +
-					     GHCI_MEM_LOCAL_BASE);
-		gdev->local_size = ghci_read(gdev, gdev->mem_regs +
-					     GHCI_MEM_LOCAL_SIZE);
-		gdev->host_limit = ghci_read(gdev, gdev->mem_regs +
-					     GHCI_MEM_HOST_LIMIT);
-	}
+	if (gdev->boot_caps & BIT(2)) /* CAP_PROT */
+		gdev->prot_regs = GHCI_REG_PROT_CAPS;
 
 	return 0;
 }
@@ -566,9 +530,8 @@ int ghci_hw_init(struct ghci_device *gdev)
 	ghci_log_caps(gdev);
 
 	/* Close local window if there is no active boot framebuffer. */
-	if (!gdev->disp2_regs ||
-	    !(ghci_read(gdev, gdev->disp2_regs + GHCI_DC_CTRL) &
-	      GHCI_DC_CTRL_ENABLE))
+	if (!(gdev->boot_caps & BIT(5)) ||
+	    !(ghci_read(gdev, GHCI_REG_BOOT_DISP_STATUS) & 1u))
 		ghci_hw_close_local_window(gdev);
 
 	return 0;

@@ -451,7 +451,7 @@ module ghci_probe #(
 			17'h00000: check32("Offset 0x000 (MAGIC)", val, GHCI_MAGIC_VALUE);
 			17'h00004: check32("Offset 0x004 (VERSION)", val, 32'h00010000);
 			17'h00008: check32("Offset 0x008 (BOOT_CAPS)", val, dut.cp.u_caps.boot_caps);
-			17'h0000C: check32("Offset 0x00C (EXTCAP_PTR)", val, 32'h00000100);
+			17'h0000C: check32("Offset 0x00C (EXTCAP_PTR)", val, 32'h00000000);
 			17'h00010: begin /* STATUS */
 				if (val[19:16] !== 4'd0) begin /* STATE must be IDLE */
 					err_count = err_count + 1;
@@ -503,37 +503,10 @@ module ghci_probe #(
 			endcase
 		end
 
-		/* 6. EXTCAP list traversal from 0x100 */
+		/* 6. EXTCAP_PTR == 0 in GHCI 1.0 */
 		host_read(GHCI_REG_EXTCAP_PTR, xoff);
-		check32("EXTCAP_PTR", xoff, 32'h00000100);
-
+		check32("EXTCAP_PTR", xoff, 32'h00000000);
 		found_fmt = 0;
-		while (xoff != 0 && xoff < 32'h00000140) begin
-			host_read(xoff, w0);
-			host_read(xoff + 4, w1);
-			$display("  EXTCAP entry @ %h: ID=%0d, ver=%0d, ptr=%08h", xoff, w0[7:0], w0[15:8], w1);
-			if (w0[7:0] == 8'd1) begin
-				err_count = err_count + 1;
-				$display("FAIL DBG capability found in EXTCAP list!");
-			end
-			if (w0[7:0] == 8'd10) begin
-				err_count = err_count + 1;
-				$display("FAIL FMT capability found in EXTCAP list!");
-			end
-			if (w0[7:0] == 8'd3) begin
-				err_count = err_count + 1;
-				$display("FAIL PERF capability found in EXTCAP list!");
-			end
-			if (w0[7:0] == 8'd4) begin
-				err_count = err_count + 1;
-				$display("FAIL VEND capability found in EXTCAP list!");
-			end
-			if (w0[7:0] == 8'd6)  check32("CPFW window ptr", w1, 32'h00000170);
-			if (w0[7:0] == 8'd8)  check32("MEM window ptr",  w1, 32'h000001E0);
-			if (w0[7:0] == 8'd9)  check32("PROT window ptr", w1, 32'h000001D0);
-			if (w0[7:0] == 8'd11) check32("DISP2 window ptr", w1, 32'h00000200);
-			xoff = (w0[31:16] == 0) ? 0 : xoff + {w0[31:16], 2'b00};
-		end
 
 		/* Header area 0x100..0x13F is RO (writes dropped) */
 		host_write(17'h00100, 32'hDEADBEEF);
@@ -566,13 +539,13 @@ module ghci_probe #(
 		host_read(17'h00190, val);
 		check32("VEND GCLK_HZ reads 0", val, 32'd0);
 
-		/* MEM window registers at 0x1E0 */
-		host_read(17'h001E0, val);
-		check32("MEM LOCAL_BASE", val, LOCAL_BASE);
-		host_read(17'h001E4, val);
-		check32("MEM LOCAL_SIZE", val, LOCAL_BYTES);
-		host_read(17'h001E8, val);
-		check32("MEM WINDOW_SIZE", val, WINDOW_BYTES);
+		/* MEM window registers at 0x100..0x130 */
+		host_read(17'h00100, val);
+		check32("MEM VRAM_BASE_LO", val, LOCAL_BASE);
+		host_read(17'h00108, val);
+		check32("MEM VRAM_SIZE_LO", val, LOCAL_BYTES);
+		host_read(17'h00128, val);
+		check32("MEM WINDOW_SIZE_LO", val, WINDOW_BYTES);
 		host_read(17'h001EC, val);
 		check32("MEM HOST_LIMIT", val, HOST_LIMIT);
 		host_read(17'h001F0, val);

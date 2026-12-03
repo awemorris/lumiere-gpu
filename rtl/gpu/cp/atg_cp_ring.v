@@ -4356,6 +4356,7 @@ module atg_cp_ring #(
 				if (widx_b == I_SIZE0 && wmask_c[0])
 					size0_bad_r <= !dec_sz_nz_r;
 				if (widx_b == I_SIZE0 && wmask_c[0] && dec_sz_nz_r) begin
+					size0_enc_r  <= encode_ring_size(dec_sz_r);
 					size[0]      <= dec_sz_r;
 					size_m_lo[0] <= dec_sz_r;
 					size_m_hi[0] <= dec_sz_r;

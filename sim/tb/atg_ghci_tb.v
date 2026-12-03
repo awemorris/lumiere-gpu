@@ -341,27 +341,27 @@ module atg_ghci_tb;
 		end
 
 		/* ---------------------------------------------------------
-		 * Step 2: Verify Diagnostics & Scratchpad in MMIO
+		 * Step 2: Verify retired Diagnostics & Scratchpad read 0 in MMIO
 		 * --------------------------------------------------------- */
-		mmio_read(GHCI_REG_DIAG_CP_PC, rdata);
-		if (rdata !== 32'h00000100) begin
-			$display("FAIL: DIAG_CP_PC = %h (expected 00000100)", rdata);
+		mmio_read(17'h00074, rdata); /* retired DIAG_CP_PC */
+		if (rdata !== 32'd0) begin
+			$display("FAIL: retired DIAG_CP_PC = %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
 
-		mmio_read(GHCI_REG_DIAG_CP_STATUS, rdata);
-		if (rdata !== 32'h00000002) begin
-			$display("FAIL: DIAG_CP_STATUS = %h (expected 00000002)", rdata);
+		mmio_read(17'h00078, rdata); /* retired DIAG_CP_STATUS */
+		if (rdata !== 32'd0) begin
+			$display("FAIL: retired DIAG_CP_STATUS = %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
 
-		mmio_write(GHCI_REG_SCRATCH, 32'hCAFEBABE);
-		mmio_read(GHCI_REG_SCRATCH, rdata);
-		if (rdata !== 32'hCAFEBABE) begin
-			$display("FAIL: SCRATCH = %h (expected CAFEBABE)", rdata);
+		mmio_write(17'h00044, 32'hCAFEBABE); /* retired SCRATCH */
+		mmio_read(17'h00044, rdata);
+		if (rdata !== 32'd0) begin
+			$display("FAIL: retired SCRATCH = %h (expected 0)", rdata);
 			errors = errors + 1;
 		end else begin
-			$display("PASS: GHCI 1.0 SCRATCH write/read at 0x044 successful");
+			$display("PASS: GHCI 1.0 retired DIAG/SCRATCH read 0");
 		end
 
 		/* ---------------------------------------------------------

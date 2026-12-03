@@ -137,18 +137,20 @@ static void ghci_vm_destroy_vmas(struct ghci_vm *vm)
 
 static int ghci_hw_session_open(struct ghci_device *gdev, u32 session_id)
 {
-	u32 p[4 + 6];
+	u32 p[6 + 6];
 	u64 seq;
 	int ret;
 
-	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 4, 0);
+	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 6, 0);
 	p[1] = session_id;
 	p[2] = 0;
 	p[3] = 0;
+	p[4] = 0;
+	p[5] = 0;
 
 	mutex_lock(&gdev->ring_lock);
 	seq = gdev->fence_emitted + 1;
-	ghci_fence_packet(gdev, &p[4], seq);
+	ghci_fence_packet(gdev, &p[6], seq);
 	ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 	if (!ret)
 		gdev->fence_emitted = seq;
@@ -716,10 +718,10 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 	u32 i;
 
 	for (i = 0; i < num_segs; i++) {
-		u32 p[10];
+		u32 p[16];
 		int ret;
 
-		p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 10, 0);
+		p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 16, 0);
 		p[1] = session_id;
 		p[2] = vm_flags;
 		p[3] = 0;
@@ -729,6 +731,12 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 		p[7] = upper_32_bits(segs[i].phys);
 		p[8] = lower_32_bits(segs[i].len);
 		p[9] = upper_32_bits(segs[i].len);
+		p[10] = 0;
+		p[11] = 0;
+		p[12] = 0;
+		p[13] = 0;
+		p[14] = 0;
+		p[15] = 0;
 
 		ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 		if (ret)
@@ -754,9 +762,9 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job)
 						    op->vm_flags, op->segs,
 						    op->num_segs);
 		} else {
-			u32 p[8];
+			u32 p[12];
 
-			p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_UNMAP, 8, 0);
+			p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_UNMAP, 12, 0);
 			p[1] = vm->session_id;
 			p[2] = 0;
 			p[3] = 0;
@@ -764,6 +772,10 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job)
 			p[5] = upper_32_bits(op->va);
 			p[6] = lower_32_bits(op->size);
 			p[7] = upper_32_bits(op->size);
+			p[8] = 0;
+			p[9] = 0;
+			p[10] = 0;
+			p[11] = 0;
 
 			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 		}

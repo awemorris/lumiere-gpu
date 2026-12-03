@@ -112,7 +112,7 @@ module atg_top_prot_tb;
 
 	atg_top #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512), .HAS_CPU(1),
 		.CPU_IMEM_INIT(IMEM), .CPU_DMEM_INIT(DMEM), .CPU_IMEM_WORDS(32768),
-		.CPU_DMEM_WORDS(16384), .HAS_PROT(1), .PROT_SLOTS(31), .PROT_GRANTS(64),
+		.CPU_DMEM_WORDS(16384), .HAS_HW_WALKER(0), .HAS_PROT(1), .PROT_SLOTS(31), .PROT_GRANTS(64),
 		.PROT_GIDX_W(6), .PROT_PLB(16), .PROT_PLB_W(4),
 		.HAS_BLT(1), .HAS_L2(0),
 		.APERTURE_BASE_INIT(32'h00001000), .APERTURE_LIMIT_INIT(32'h00100000)) dut (
@@ -195,20 +195,11 @@ module atg_top_prot_tb;
 		rst_n = 1'b1;
 		repeat (4) @(posedge clk);
 
-		/* regs: find PROT (id 9) in the list. */
-		prot = 32'd0;
+		/* regs: GHCI 1.0 EXTCAP_PTR == 0, PROT indicated by BOOT_CAPS[2] at 0x1D0. */
 		host_read(GHCI_EXTCAP, off);
-		n = 0;
-		while (off != 32'd0 && n < 16) begin
-			host_read(off[16:0], v);
-			host_read(off[16:0] + 17'd4, w);
-			if (v[7:0] == GHCI_XCAP_PROT)
-				prot = w;
-			off = v[31:16] == 16'd0 ? 32'd0 : off + {14'd0, v[31:16], 2'b00};
-			n = n + 1;
-		end
-		v = prot;
-		check(prot != 32'd0, "PROT in the list");
+		check(off == 32'd0, "EXTCAP_PTR == 0");
+		host_read(GHCI_REG_BOOT_CAPS, v);
+		check(v[2] == 1'b1, "BOOT_CAPS[2] PROT");
 		host_read(GHCI_REG_PROT_CAPS, v);
 		check(v == {16'd64, 8'd12, 8'd31}, "PROT_CAPS");
 		host_write(GHCI_LEGACY_APERTURE_BASE, 32'h00001000);

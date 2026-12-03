@@ -525,8 +525,6 @@ fw_cmd_bind_pipeline_pso(
 	int error, has_mesh_cap, has_gfx, has_cs;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 
 	pso_gpu_va = fw_reader_u64(command->reader);
 	if (!ghci_check_pkt(command, 3u, 0u))
@@ -789,8 +787,6 @@ fw_cmd_bind_index_buffer_packet(
 	uint32_t fmt, align_mask;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	index_va = fw_reader_u64(command->reader);
 	itype = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 4u, 0u))
@@ -825,8 +821,6 @@ fw_cmd_set_viewport_packet(
 	uint32_t x, y, w, h, min_z, max_z, half_w, half_h;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	x = fw_reader_u32(command->reader);
 	y = fw_reader_u32(command->reader);
 	w = fw_reader_u32(command->reader);
@@ -836,6 +830,8 @@ fw_cmd_set_viewport_packet(
 	if (!ghci_check_pkt(command, 7u, 0u))
 		return;
 	if (!ghci_require_mmu(command))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 	if ((min_z >> 31) != 0u || min_z > 0x3F800000u ||
 	    (max_z >> 31) != 0u || max_z > 0x3F800000u) {
@@ -866,8 +862,6 @@ fw_cmd_set_scissor_packet(
 	uint32_t x, y, w, h;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	x = fw_reader_u32(command->reader);
 	y = fw_reader_u32(command->reader);
 	w = fw_reader_u32(command->reader);
@@ -875,6 +869,8 @@ fw_cmd_set_scissor_packet(
 	if (!ghci_check_pkt(command, 5u, 0u))
 		return;
 	if (!ghci_require_mmu(command))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 
 	fw_emit_begin_hw(NULL, command->tag);
@@ -918,8 +914,6 @@ fw_cmd_draw_packet(
 	uint32_t vertex_count, instance_count, first_vertex, first_instance;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	vertex_count = fw_reader_u32(command->reader);
 	instance_count = fw_reader_u32(command->reader);
 	first_vertex = fw_reader_u32(command->reader);
@@ -955,8 +949,6 @@ fw_cmd_draw_indexed_packet(
 	uint32_t index_count, instance_count, first_index, vertex_offset, first_instance;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	index_count = fw_reader_u32(command->reader);
 	instance_count = fw_reader_u32(command->reader);
 	first_index = fw_reader_u32(command->reader);
@@ -1939,8 +1931,6 @@ fw_cmd_bind_vertex_buffers_packet(
 	uint32_t first_b, count_b, i;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	range = fw_reader_u32(command->reader);
 	if (command->reader->error) {
 		command->status = FW_VK_ERROR_FORMAT_NOT_SUPPORTED;
@@ -1951,6 +1941,8 @@ fw_cmd_bind_vertex_buffers_packet(
 	if (!ghci_check_pkt(command, 2u + 4u * count_b, 0u))
 		return;
 	if (!ghci_require_mmu(command))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 	if (first_b + count_b > 16u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
@@ -1988,8 +1980,6 @@ fw_cmd_set_dynamic_state_packet(
 	uint32_t state_id, p0, p1, p2, p3;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	state_id = fw_reader_u32(command->reader);
 	p0 = fw_reader_u32(command->reader);
 	p1 = fw_reader_u32(command->reader);
@@ -1998,6 +1988,8 @@ fw_cmd_set_dynamic_state_packet(
 	if (!ghci_check_pkt(command, 6u, 0u))
 		return;
 	if (!ghci_require_mmu(command))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 
 	fw_emit_begin_hw(NULL, command->tag);
@@ -2147,12 +2139,6 @@ fw_cmd_draw_indirect_packet(
 	uint32_t offset, draw_count, stride, res = 0u, actual_count, i;
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
-	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
-	}
 	buf_va = fw_reader_u64(command->reader);
 	offset = fw_reader_u32(command->reader);
 	draw_count = fw_reader_u32(command->reader);
@@ -2163,7 +2149,13 @@ fw_cmd_draw_indirect_packet(
 		res = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, has_count ? 8u : 7u, 3u))
 		return;
+	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if (!ghci_require_mmu(command))
+		return;
+	if (bound_session_dropped != 0u)
 		return;
 	if (bound_session_dropped != 0u)
 		return;
@@ -2237,18 +2229,16 @@ fw_cmd_dispatch_indirect_packet(
 	uint32_t groups[3];
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
-	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
-		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
-		return;
-	}
 	buf_va = fw_reader_u64(command->reader);
 	offset = fw_reader_u32(command->reader);
 	res0 = fw_reader_u32(command->reader);
 	res1 = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 6u, 0u))
 		return;
+	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
+		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
+		return;
+	}
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
@@ -2292,8 +2282,6 @@ fw_cmd_begin_render_pass_packet(
 	uint32_t rect[4];
 
 	ghci_sync_session_state(command->tag);
-	if (bound_session_dropped != 0u)
-		return;
 	desc_va = fw_reader_u64(command->reader);
 	area_off = fw_reader_u32(command->reader);
 	area_ext = fw_reader_u32(command->reader);
@@ -2801,11 +2789,9 @@ fw_cmd_end_render_pass_packet(
 	struct fw_command *command)
 {
 	ghci_sync_session_state(command->tag);
-	in_render_pass = 0u;
-	if (bound_session_dropped != 0u)
-		return;
 	if (!ghci_check_pkt(command, 1u, 0u))
 		return;
+	in_render_pass = 0u;
 	if (!ghci_require_mmu(command))
 		return;
 	if (bound_session_dropped != 0u)
