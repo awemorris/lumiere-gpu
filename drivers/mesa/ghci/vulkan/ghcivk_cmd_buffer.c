@@ -167,6 +167,7 @@ ghcivk_cmd_reset_storage(struct ghcivk_cmd_buffer *cmd)
    }
    util_dynarray_clear(&cmd->chunks);
    util_dynarray_clear(&cmd->bos);
+   util_dynarray_clear(&cmd->sec_clears);
 
    list_for_each_entry_safe(struct ghcivk_cmd_upload_bo, ubo, &cmd->upload_bos,
                             link) {
@@ -208,6 +209,7 @@ ghcivk_cmd_create(struct vk_command_pool *pool, VkCommandBufferLevel level,
 
    cmd->chunks = UTIL_DYNARRAY_INIT;
    cmd->bos = UTIL_DYNARRAY_INIT;
+   cmd->sec_clears = UTIL_DYNARRAY_INIT;
    list_inithead(&cmd->upload_bos);
 
    *cmd_out = &cmd->vk;
@@ -235,6 +237,7 @@ ghcivk_cmd_destroy(struct vk_command_buffer *vk_cmd)
    ghcivk_cmd_reset_storage(cmd);
    util_dynarray_fini(&cmd->chunks);
    util_dynarray_fini(&cmd->bos);
+   util_dynarray_fini(&cmd->sec_clears);
    vk_command_buffer_finish(&cmd->vk);
    vk_free2(&device->vk.alloc, &vk_cmd->pool->alloc, cmd);
 }
@@ -2060,8 +2063,20 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(ghcivk_cmd_buffer, cmd, commandBuffer);
 
-   if (!cmd->in_render_pass)
+   if (!cmd->in_render_pass) {
+      if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
+         for (uint32_t a = 0; a < attachmentCount; a++) {
+            for (uint32_t r = 0; r < rectCount; r++) {
+               struct ghcivk_sec_clear entry = {
+                  .att = pAttachments[a],
+                  .rect = pRects[r],
+               };
+               util_dynarray_append(&cmd->sec_clears, entry);
+            }
+         }
+      }
       return;
+   }
 
    for (uint32_t a = 0; a < attachmentCount; a++) {
       const VkClearAttachment *att = &pAttachments[a];
@@ -2435,6 +2450,11 @@ ghcivk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
 
    for (uint32_t i = 0; i < commandBufferCount; i++) {
       VK_FROM_HANDLE(ghcivk_cmd_buffer, sec, pCommandBuffers[i]);
+
+      if (cmd->in_render_pass) {
+         util_dynarray_foreach(&sec->sec_clears, struct ghcivk_sec_clear, c)
+            ghcivk_CmdClearAttachments(commandBuffer, 1, &c->att, 1, &c->rect);
+      }
 
       util_dynarray_foreach(&sec->bos, struct drm_ghci_submit_bo, bo)
          ghcivk_cmd_buffer_add_bo(cmd, bo->handle, bo->flags);

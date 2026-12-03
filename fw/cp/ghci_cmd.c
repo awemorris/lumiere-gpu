@@ -3069,7 +3069,9 @@ fw_cmd_copy_image_packet(
 		extent = GHCI_XY(((extent & 0xFFFFu) + 3u) >> 2, ((extent >> 16) + 3u) >> 2);
 	}
 	memset(&blt, 0, sizeof(blt));
-	if (tb == 12u && ((fmt_flags >> 8) & 3u) == 0u) {
+	uint32_t s_tiled = ((fmt_flags >> 8) & 1u) && !fd.is_blk && (tb == 2u || tb == 4u);
+	uint32_t d_tiled = ((fmt_flags >> 9) & 1u) && !fd.is_blk && (tb == 2u || tb == 4u);
+	if (tb == 12u && !s_tiled && !d_tiled) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
 		blt.dst = dst_va;
 		blt.dst_stride = dst_pitch;
@@ -3078,8 +3080,7 @@ fw_cmd_copy_image_packet(
 		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
 		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
-		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
+	} else if (tb == 12u || (s_tiled && d_tiled)) {
 		int err = ghci_sw_blit(src_va, dst_va,
 				       src_pitch, dst_pitch,
 				       src_xy & 0xFFFFu, src_xy >> 16,
@@ -3087,13 +3088,13 @@ fw_cmd_copy_image_packet(
 				       dst_xy & 0xFFFFu, dst_xy >> 16,
 				       (dst_xy & 0xFFFFu) + (extent & 0xFFFFu), (dst_xy >> 16) + (extent >> 16),
 				       fmt_flags & 0xFFu, fmt_flags & 0xFFu,
-				       0u, (fmt_flags >> 8) & 1u, (fmt_flags >> 9) & 1u);
+				       0u, s_tiled, d_tiled);
 		if (err != 0)
 			command->status = err;
 		return;
 	} else {
-		blt.op = (((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u) ?
-			(((fmt_flags >> 9) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_UNTILE) : GHCI_BLT_COPY) |
+		blt.op = (s_tiled != d_tiled ?
+			(d_tiled ? GHCI_BLT_TILE : GHCI_BLT_UNTILE) : GHCI_BLT_COPY) |
 			fw_blt_pixel(tb);
 		blt.dst = dst_va;
 		blt.dst_stride = dst_pitch;
@@ -3118,7 +3119,7 @@ ghci_img_addr(
 	uint32_t tb,
 	uint32_t tiled)
 {
-	if (!tiled)
+	if (!tiled || (tb != 2u && tb != 4u))
 		return base + (uint64_t)y * pitch + (uint64_t)x * tb;
 	return base + (uint64_t)(y >> 2) * ((uint64_t)pitch << 2) +
 	       (uint64_t)(x >> 2) * (16ull * tb) +
@@ -3345,37 +3346,43 @@ fw_cmd_blit_packet(
 	blt.src = src_va;
 	blt.src_stride = src_pitch;
 
-	if (dst_fmt == (fmt_flt & 0xFFu) && !lin_flt &&
-	    w == sw && h == sh && sx1 > sx0 && sy1 > sy0 && dx1 > dx0 && dy1 > dy0 &&
-	    !(src_tiled && dst_tiled) && ((src_tiled == dst_tiled) || (tb == 2u || tb == 4u)) &&
-	    (tb != 12u || (!src_tiled && !dst_tiled))) {
-		fw_emit_begin_hw(NULL, command->tag);
-		if (tb == 12u) {
-			blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
-			blt.dst_xy = GHCI_XY(dx0 * 3u, dy0);
-			blt.src_xy = GHCI_XY(sx0 * 3u, sy0);
-			blt.size = GHCI_XY(w * 3u, h);
+	{
+		uint32_t hw_src_tiled = src_tiled && !sfd.is_blk && (tb == 2u || tb == 4u);
+		uint32_t hw_dst_tiled = dst_tiled && !dfd.is_blk && (dfd.bytes == 2u || dfd.bytes == 4u);
+
+		if (dst_fmt == (fmt_flt & 0xFFu) && !lin_flt &&
+		    w == sw && h == sh && sx1 > sx0 && sy1 > sy0 && dx1 > dx0 && dy1 > dy0 &&
+		    !(hw_src_tiled && hw_dst_tiled) &&
+		    ((hw_src_tiled == hw_dst_tiled) || (tb == 2u || tb == 4u)) &&
+		    (tb != 12u || (!hw_src_tiled && !hw_dst_tiled))) {
+			fw_emit_begin_hw(NULL, command->tag);
+			if (tb == 12u) {
+				blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
+				blt.dst_xy = GHCI_XY(dx0 * 3u, dy0);
+				blt.src_xy = GHCI_XY(sx0 * 3u, sy0);
+				blt.size = GHCI_XY(w * 3u, h);
+			} else {
+				uint32_t op = GHCI_BLT_COPY;
+				if (hw_src_tiled && !hw_dst_tiled)
+					op = GHCI_BLT_UNTILE;
+				else if (!hw_src_tiled && hw_dst_tiled)
+					op = GHCI_BLT_TILE;
+				blt.op = op | fw_blt_pixel(tb);
+				blt.dst_xy = GHCI_XY(dx0, dy0);
+				blt.src_xy = GHCI_XY(sx0, sy0);
+				blt.size = GHCI_XY(w, h);
+			}
+			fw_blt_emit(&blt);
+			(void)fw_emit_end();
 		} else {
-			uint32_t op = GHCI_BLT_COPY;
-			if (src_tiled && !dst_tiled)
-				op = GHCI_BLT_UNTILE;
-			else if (!src_tiled && dst_tiled)
-				op = GHCI_BLT_TILE;
-			blt.op = op | fw_blt_pixel(tb);
-			blt.dst_xy = GHCI_XY(dx0, dy0);
-			blt.src_xy = GHCI_XY(sx0, sy0);
-			blt.size = GHCI_XY(w, h);
+			int err = ghci_sw_blit(src_va, dst_va,
+					       src_pitch, dst_pitch,
+					       sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1,
+					       fmt_flt & 0xFFu, dst_fmt,
+					       lin_flt, hw_src_tiled, hw_dst_tiled);
+			if (err != 0)
+				command->status = err;
 		}
-		fw_blt_emit(&blt);
-		(void)fw_emit_end();
-	} else {
-		int err = ghci_sw_blit(src_va, dst_va,
-				       src_pitch, dst_pitch,
-				       sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1,
-				       fmt_flt & 0xFFu, dst_fmt,
-				       lin_flt, src_tiled, dst_tiled);
-		if (err != 0)
-			command->status = err;
 	}
 }
 
@@ -3565,7 +3572,8 @@ fw_cmd_copy_buffer_to_image_packet(
 		return;
 	}
 	memset(&blt, 0, sizeof(blt));
-	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
+	uint32_t d_tiled = ((fmt_flags >> 8) & 1u) && !fd.is_blk && (tb == 2u || tb == 4u);
+	if (tb == 12u && !d_tiled) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
 		blt.dst = dst_va;
 		blt.dst_stride = img_pitch;
@@ -3573,8 +3581,7 @@ fw_cmd_copy_buffer_to_image_packet(
 		blt.src_stride = buf_pitch;
 		blt.dst_xy = GHCI_XY((dst_xy & 0xFFFFu) * 3u, dst_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
-		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
+	} else if (tb == 12u) {
 		int err;
 		(void)fw_emit_end();
 		err = ghci_sw_blit(src_va, dst_va,
@@ -3582,12 +3589,12 @@ fw_cmd_copy_buffer_to_image_packet(
 				   0u, 0u, extent & 0xFFFFu, extent >> 16,
 				   dst_xy & 0xFFFFu, dst_xy >> 16,
 				   (dst_xy & 0xFFFFu) + (extent & 0xFFFFu), (dst_xy >> 16) + (extent >> 16),
-				   fmt_id, fmt_id, 0u, 0u, 1u);
+				   fmt_id, fmt_id, 0u, 0u, d_tiled);
 		if (err != 0)
 			command->status = err;
 		return;
 	} else {
-		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_TILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
+		blt.op = (d_tiled ? GHCI_BLT_TILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
 		blt.dst = dst_va;
 		blt.dst_stride = img_pitch;
 		blt.src = src_va;
@@ -3657,7 +3664,8 @@ fw_cmd_copy_image_to_buffer_packet(
 		return;
 	}
 	memset(&blt, 0, sizeof(blt));
-	if (tb == 12u && ((fmt_flags >> 8) & 1u) == 0u) {
+	uint32_t s_tiled = ((fmt_flags >> 8) & 1u) && !fd.is_blk && (tb == 2u || tb == 4u);
+	if (tb == 12u && !s_tiled) {
 		blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
 		blt.dst = dst_va;
 		blt.dst_stride = buf_pitch;
@@ -3665,8 +3673,7 @@ fw_cmd_copy_image_to_buffer_packet(
 		blt.src_stride = img_pitch;
 		blt.src_xy = GHCI_XY((src_xy & 0xFFFFu) * 3u, src_xy >> 16);
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
-	} else if (tb == 12u || (((fmt_flags >> 8) & 3u) == 3u) ||
-		   ((((fmt_flags >> 8) & 1u) != ((fmt_flags >> 9) & 1u)) && (tb != 2u && tb != 4u))) {
+	} else if (tb == 12u) {
 		int err;
 		(void)fw_emit_end();
 		err = ghci_sw_blit(src_va, dst_va,
@@ -3674,12 +3681,12 @@ fw_cmd_copy_image_to_buffer_packet(
 				   src_xy & 0xFFFFu, src_xy >> 16,
 				   (src_xy & 0xFFFFu) + (extent & 0xFFFFu), (src_xy >> 16) + (extent >> 16),
 				   0u, 0u, extent & 0xFFFFu, extent >> 16,
-				   fmt_id, fmt_id, 0u, 1u, 0u);
+				   fmt_id, fmt_id, 0u, s_tiled, 0u);
 		if (err != 0)
 			command->status = err;
 		return;
 	} else {
-		blt.op = (((fmt_flags >> 8) & 1u) ? GHCI_BLT_UNTILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
+		blt.op = (s_tiled ? GHCI_BLT_UNTILE : GHCI_BLT_COPY) | fw_blt_pixel(tb);
 		blt.dst = dst_va;
 		blt.dst_stride = buf_pitch;
 		blt.src = src_va;

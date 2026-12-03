@@ -359,11 +359,17 @@ struct ghcivk_cmd_bind_state {
    bool desc_dirty;
 };
 
+struct ghcivk_sec_clear {
+   VkClearAttachment att;
+   VkClearRect rect;
+};
+
 struct ghcivk_cmd_buffer {
    struct vk_command_buffer vk;
 
    struct util_dynarray chunks; /* struct ghcivk_cmd_chunk */
    struct util_dynarray bos;    /* struct drm_ghci_submit_bo */
+   struct util_dynarray sec_clears; /* struct ghcivk_sec_clear */
    struct list_head upload_bos; /* struct ghcivk_cmd_upload_bo */
 
    struct ghcivk_cmd_bind_state gfx;

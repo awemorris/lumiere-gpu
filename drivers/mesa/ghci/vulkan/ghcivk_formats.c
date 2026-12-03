@@ -156,8 +156,8 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
       f |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
    if (bits & GHCI_FMT_BLIT_DST)
       f |= VK_FORMAT_FEATURE_2_BLIT_DST_BIT;
-   if (bits & GHCI_FMT_STORAGE)
-      f |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT;
+   /* Storage images are not yet lowered in the GSI-1 shader compiler. */
+   (void)GHCI_FMT_STORAGE;
 
    /* Copies are commands of the CP or shaders (ghci.md 7.3): an image the
     * GPU can read or write can be copied. */
@@ -172,7 +172,9 @@ VkFormatFeatureFlags2
 ghcivk_buffer_format_features(const struct ghcivk_physical_device *pdev,
                               VkFormat format)
 {
-   return GHCI_FMT_BUFFER(ghcivk_format_entry(pdev, format));
+   /* Texel buffers are not yet lowered/bound; only advertise vertex buffers. */
+   return GHCI_FMT_BUFFER(ghcivk_format_entry(pdev, format)) &
+          VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
 }
 
 VKAPI_ATTR void VKAPI_CALL
