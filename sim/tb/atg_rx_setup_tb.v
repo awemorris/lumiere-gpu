@@ -40,7 +40,7 @@ module atg_rx_setup_tb;
 
 	atg_rx_setup dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri),
-		.cl_last(cl_last),
+		.cl_prim_id(15'd0), .cl_last(cl_last),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),

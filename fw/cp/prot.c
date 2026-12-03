@@ -569,18 +569,18 @@ fw_prot_close(
 	}
 
 	/* Its grants, and any other session's grants whose owner granules were just freed. */
-	g0 = hw_read(HW_PROT_G0);
 	{
+		uint64_t g0_64 = prot_g0_64();
 		uint64_t tbase = prot_tbase64();
 		for (index = 0; index < prot_grants; index++) {
 			if (prot_cam[index].slot == 0u)
 				continue;
 			if (prot_cam[index].slot == session->slot) {
 				prot_cam_write(index, 0, 0, 0, 0);
-			} else if (tbase != 0ull && prot_cam[index].first >= g0) {
+			} else if (tbase != 0ull && (uint64_t)prot_cam[index].first >= g0_64) {
 				uint32_t g;
 				for (g = prot_cam[index].first; g < prot_cam[index].end; g++) {
-					uint32_t off = g - g0;
+					uint64_t off = (uint64_t)g - g0_64;
 					uint64_t line = (tbase + off) & ~((uint64_t)FW_LINE_BYTES - 1ull);
 					if (fw_dma_read64(line, prot_line, 1) == 0) {
 						uint8_t entry = prot_line[(uint32_t)((tbase + off) - line)];
@@ -592,6 +592,7 @@ fw_prot_close(
 				}
 			}
 		}
+		(void)g0;
 	}
 
 	/* SLOT_MAP: the hw_tag is unchecked again, and the slot's data in the units is foreign. */
@@ -918,7 +919,12 @@ fw_prot_vm_map(
 	}
 
 	tbase = prot_tbase64();
-	g0 = hw_read(HW_PROT_G0);
+	{
+		uint64_t g0_64 = prot_g0_64();
+		if (tbase == 0ull || (uint64_t)first < g0_64)
+			return FW_VK_ERROR_INITIALIZATION_FAILED;
+		g0 = (uint32_t)g0_64;
+	}
 
 	/* Pass 1: inspect range for collisions or shared READ-only grant needs. */
 	need_grant = 0;
@@ -1079,7 +1085,12 @@ fw_prot_vm_unmap(
 		return FW_VK_ERROR_DEVICE_LOST;
 
 	tbase = prot_tbase64();
-	g0 = hw_read(HW_PROT_G0);
+	{
+		uint64_t g0_64 = prot_g0_64();
+		if (tbase == 0ull || (uint64_t)first < g0_64)
+			return FW_VK_ERROR_INITIALIZATION_FAILED;
+		g0 = (uint32_t)g0_64;
+	}
 	error = 0;
 	{
 		index = first - g0;

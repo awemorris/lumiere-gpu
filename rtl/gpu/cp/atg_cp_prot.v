@@ -973,7 +973,7 @@ module atg_cp_prot #(
 	 */
 	wire [GW:0] g1_w;
 	wire [GW:0] g_span_w;
-	wire [ADDR_W-25:0] tgran_hi;
+	wire [ADDR_W-24:0] tgran_hi;
 	wire lim_co, span_bo, tg_co;
 
 	am_add #(.W(GW + 1)) lim_add (
@@ -986,8 +986,8 @@ module atg_cp_prot #(
 	reg [ADDR_W-1:0] tbytes_r;
 
 	am_sub #(.W(GW + 1)) span_sub (.a(g1_r), .b({1'b0, g0_r}), .bi(1'b0), .d(g_span_w), .bo(span_bo));
-	am_add #(.W(ADDR_W - 24)) tg_add (
-		.a(g_span_r[GW-1:12]), .b({(ADDR_W-24){1'b0}}), .ci(|g_span_r[11:0]),
+	am_add #(.W(ADDR_W - 23)) tg_add (
+		.a(g_span_r[GW:12]), .b({(ADDR_W-23){1'b0}}), .ci(|g_span_r[11:0]),
 		.s(tgran_hi), .co(tg_co)
 	);
 
@@ -1001,7 +1001,7 @@ module atg_cp_prot #(
 			g0_r <= g0;
 			g1_r <= g1_w;
 			g_span_r <= g_span_w;
-			tbytes_r <= {{12{1'b0}}, tgran_hi, 12'd0};
+			tbytes_r <= {{11{1'b0}}, tgran_hi, 12'd0};
 		end
 	end
 	wire [63:0] sb_wdata64 = {32'd0, sb_wdata};

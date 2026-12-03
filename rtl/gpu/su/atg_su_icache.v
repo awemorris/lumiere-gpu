@@ -228,7 +228,7 @@ module atg_su_icache #(
 			(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] fill_wr_pend_d_b;
 			(* dont_touch = "true" *) reg [IX_W-1:0] m_idx_d_sl;
 			wire rsp_v_dsl  = rsp_valid && en_post_ic5[4 + gdsl];
-			wire rsp_wr_dsl = rsp_write && en_post_ic5[12 + gdsl];
+			wire rsp_wr_dsl = rsp_write && en_post_ic5[(12 + gdsl) & 15];
 			wire data_we_next_sl = st_mwait_d_sl && rsp_v_dsl && !rsp_wr_dsl && !rsp_err_d && !inv_seen && !((gdsl < (N_DSL / 2)) ? inv_d0 : inv_d1);
 			/* Speculative BRAM read gated only by (ic_req && st_idle_m_r) so tag compare does not feed ENARDEN (Rule 4); rv<=take qualifies use downstream. */
 			wire data_re_sl = ic_req && st_idle_m_r[gdsl % 4];

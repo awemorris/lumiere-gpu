@@ -1450,7 +1450,7 @@ module atg_cp_seq #(
 	assign sess_close_pulse = exec_go_b[1] && !seq_abort && !nop_r && is_sclose_r1;
 	assign sess_op_id = a0[15:0];
 	assign bsess_pulse = bsess_inv_w;
-	assign inv = (exec_go_b[1] ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0) | (bsess_inv_w ? 4'b0100 : 4'd0);
+	assign inv = ((exec_go_b[1] && !seq_abort && !nop_r) ? inv_code_r : 4'd0) | (bar_done_w ? bar_inv_r : 4'd0) | (bsess_inv_w ? 4'b0100 : 4'd0);
 
 	wire is_query = !vendor && op == OP_QUERY;
 	wire fence_op = !vendor && (op == OP_FENCE || op == OP_WAIT_FENCE || op == OP_RESULT ||
@@ -1537,16 +1537,16 @@ module atg_cp_seq #(
 	wire [2:0] p_is0_ce_b = {3{pay_hold_n && p_is0_ce_pre}};
 `endif
 `ifdef SYNTH_KINTEX7
-	assign occ_clear = (is_op_std && is_query_r && flags[0]) ||
-		(st_c == Q_FREQ && f_ready_b[0] && is_query_r && flags[1]);
+	assign occ_clear = (!seq_abort && !nop_r && is_op_std && is_query_r && flags[0]) ||
+		(st_c == Q_FREQ && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign occ_clear = (is_op_std && is_query_r && flags[0]) ||
-		(st_c == Q_FREQ && f_ready_b[0] && is_query_r && flags[1]);
+	assign occ_clear = (!seq_abort && !nop_r && is_op_std && is_query_r && flags[0]) ||
+		(st_c == Q_FREQ && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `else
 	reg st_is_freq_r;
-	wire occ_q0_ok_n = !(st_exec_rdy_r && !vendor && is_query_r && flags[0] && ego_f_ok_w && ego_u_ok_w);
+	wire occ_q0_ok_n = !(st_exec_rdy_r && !seq_abort && !nop_r && !vendor && is_query_r && flags[0] && ego_f_ok_w && ego_u_ok_w);
 	wire occ_exec_c  = !(pb_g0_n | pb_g1_n) && !(pb_g2_n | occ_q0_ok_n);
-	assign occ_clear = occ_exec_c || (st_is_freq_r && f_ready_b[0] && is_query_r && flags[1]);
+	assign occ_clear = occ_exec_c || (st_is_freq_r && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `endif
 	assign f_valid = !seq_abort && !(bound_sess_closed && is_write_mem_r) && f_valid_r;
 	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : 2'd2;
@@ -3443,10 +3443,10 @@ module atg_cp_seq #(
 			if (st_dec2_b[0]) begin
 				is_fc_or_res_r <= !vendor && (op == CMD_FENCE || op == CMD_WAIT_FENCE || op == OP_RESULT || op == CMD_QUERY_CAPS || op == CMD_WRITE_MEM);
 `ifdef SYNTH_ASIC
-				is_allowed_op_r <= !is_ghci_rep_r[12] ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0] || hdr_r[29:24] == OP_SET_REG[5:0])) :
+				is_allowed_op_r <= !is_ghci_rep_r[12] ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0] || hdr_r[29:24] == 6'd6 || hdr_r[29:24] == OP_SET_REG[5:0])) :
 					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE) || (hdr_r[7:0] == CMD_QUERY_CAPS) || (hdr_r[7:3] == 5'b01010));
 `else
-				is_allowed_op_r <= !is_ghci_hdr_r ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0] || hdr_r[29:24] == OP_SET_REG[5:0])) :
+				is_allowed_op_r <= !is_ghci_hdr_r ? (!hdr_r[30] && (hdr_r[29:24] == OP_FENCE[5:0] || hdr_r[29:24] == OP_WAIT_FENCE[5:0] || hdr_r[29:24] == 6'd6 || hdr_r[29:24] == OP_SET_REG[5:0])) :
 					((hdr_r[7:0] == CMD_FENCE) || (hdr_r[7:0] == CMD_WAIT_FENCE) || (hdr_r[7:0] == CMD_SESSION_CLOSE) || (hdr_r[7:0] == CMD_QUERY_CAPS) || (hdr_r[7:3] == 5'b01010));
 `endif
 				unit_op_r <= unit_op_dec_r;

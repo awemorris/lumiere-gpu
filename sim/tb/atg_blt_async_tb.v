@@ -207,6 +207,7 @@ module atg_blt_async_tb;
 		.hcr_wdata(hcr_wdata),
 		.hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx),
+		.hcr_ridx_rep(60'd0),
 		.hcr_rdata(hcr_rdata),
 		.run(1'b1),
 		.halt(1'b0),
@@ -429,7 +430,7 @@ module atg_blt_async_tb;
 
 		// Verify host MMIO RING_DMA_WPTR is retired in GHCI 1.0 (writes ignored)
 		hcr_we <= 1'b1;
-		hcr_widx <= GHCI_RING_DMA_WPTR[11:2];
+		hcr_widx <= 10'h00C; /* retired RING_DMA_WPTR (0x030) */
 		hcr_wdata <= 32'd1;
 		@(posedge clk);
 		hcr_we <= 1'b0;

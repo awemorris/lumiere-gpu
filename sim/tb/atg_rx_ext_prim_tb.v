@@ -53,6 +53,7 @@ module atg_rx_ext_prim_tb;
 		.cl_valid(cl_valid),
 		.cl_ready(cl_ready),
 		.cl_tri(cl_tri),
+		.cl_prim_id(15'd0),
 		.cl_last(cl_last),
 		.mesh_valid(1'b0),
 		.mesh_ready(),
