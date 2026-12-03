@@ -41,6 +41,7 @@
 #define HW_FAULT_LOG_CTL 0x15u	/* W: [0] fault_log_en, [1] pulse IRQ_FAULT */
 #define HW_CLI_FAULT_INFO 0x16u	/* R/W1C: [0] valid, [4:1] kind, [8:5] unit, [9] write, [31:16] sess */
 #define HW_CLI_FAULT_ADDR 0x17u	/* R: faulting address [31:0] */
+#define HW_ASYNC_FAULT 0x17u	/* W: trigger async Session 0 fault (bits [3:0] = fault kind) */
 #define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
 #define HW_FAULT_SYNDROME 0x19u	/* W: [11:0] syndrome for next UOP_LAST fault */
 #define HW_TS_HI 0x19u	/* R: monotonic timestamp [63:32] */

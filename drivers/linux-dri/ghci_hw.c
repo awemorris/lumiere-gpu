@@ -110,8 +110,33 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 		gdev->host_limit = ((u64)ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_HI) << 32) |
 				   ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_LO);
 	}
-	if (gdev->boot_caps & BIT(2)) /* CAP_PROT */
+	if (gdev->boot_caps & GHCI_BOOT_CAP_PROT)
 		gdev->prot_regs = GHCI_REG_PROT_CAPS;
+
+	if (ghci_has_walker(gdev) && ghci_has_prot(gdev)) {
+		drm_err(&gdev->drm,
+			"invalid BOOT_CAPS %08x: CAP_MMU and CAP_PROT both set\n",
+			gdev->boot_caps);
+		return -ENODEV;
+	}
+	if (gdev->local_size != 0 && !ghci_has_walker(gdev)) {
+		drm_err(&gdev->drm,
+			"invalid BOOT_CAPS %08x: local VRAM present without CAP_MMU\n",
+			gdev->boot_caps);
+		return -ENODEV;
+	}
+	if (ghci_has_prot(gdev) && !ghci_has_walker(gdev)) {
+		drm_info(&gdev->drm,
+			 "CAP_PROT without CAP_MMU not supported\n");
+		return -ENODEV;
+	}
+	if (GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps) > 10u ||
+	    GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps) > 8u) {
+		drm_err(&gdev->drm,
+			"unsupported BOOT_CAPS %08x address widths\n",
+			gdev->boot_caps);
+		return -ENODEV;
+	}
 
 	return 0;
 }
@@ -119,8 +144,7 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 /*
  * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS) and,
  * when MEM gives one, HOST_LIMIT, which a 32-bit PCIe window (the KC705's
- * is 2 GiB) sets lower.  CP_HEAP and the scan-out registers hold 32 bits,
- * so the coherent mask stays at 32 bits at most.
+ * is 2 GiB) sets lower.
  */
 static int ghci_set_dma_mask(struct ghci_device *gdev)
 {
@@ -189,7 +213,7 @@ static void ghci_free_memory(struct ghci_device *gdev)
 	}
 
 	if (gdev->caps_buf) {
-		dma_free_coherent(dev, GHCI_CAPS_TOTAL_BYTES, gdev->caps_buf,
+		dma_free_coherent(dev, GHCI_CAPS_MAX_BUF_BYTES, gdev->caps_buf,
 				  gdev->caps_dma);
 	}
 
@@ -218,7 +242,7 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	gdev->fence = dma_alloc_coherent(dev, PAGE_SIZE, &gdev->fence_dma,
 					 GFP_KERNEL);
 
-	gdev->caps_buf = dma_alloc_coherent(dev, GHCI_CAPS_TOTAL_BYTES,
+	gdev->caps_buf = dma_alloc_coherent(dev, GHCI_CAPS_MAX_BUF_BYTES,
 					    &gdev->caps_dma, GFP_KERNEL);
 
 	if (ghci_has_walker(gdev)) {
@@ -339,6 +363,13 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 
 	ghci_cp_run(gdev);
 	mutex_unlock(&gdev->ring_lock);
+
+	if (ghci_has_walker(gdev)) {
+		int ret = ghci_hw_enable_mmu(gdev);
+
+		if (ret)
+			return ret;
+	}
 
 	return 0;
 }
@@ -560,6 +591,14 @@ int ghci_hw_init(struct ghci_device *gdev)
 		ret = -EIO;
 		goto fail;
 	}
+	if (ghci_has_walker(gdev)) {
+		u32 slim = ghci_caps_word(gdev, GHCI_CAP_WORD_SESSION_LIMITS);
+		u32 max_sess = GHCI_CAP_MAX_SESSIONS(slim);
+
+		gdev->max_client_sessions = max_sess ?
+			min_t(u32, GHCI_MAX_CLIENT_SESSIONS, max_sess) :
+			GHCI_MAX_CLIENT_SESSIONS;
+	}
 	gdev->caps_blob.data = gdev->caps;
 	gdev->caps_blob.size = sizeof(gdev->caps);
 
@@ -568,7 +607,7 @@ int ghci_hw_init(struct ghci_device *gdev)
 	ghci_log_caps(gdev);
 
 	/* Close local window if there is no active boot framebuffer. */
-	if (!(gdev->boot_caps & BIT(5)) ||
+	if (!(gdev->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) ||
 	    !(ghci_read(gdev, GHCI_REG_BOOT_DISP_STATUS) & 1u))
 		ghci_hw_close_local_window(gdev);
 

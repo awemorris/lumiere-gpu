@@ -117,6 +117,8 @@ extern "C" {
 #define GHCI_CAPS_MAX_FMT_COUNT         255u /* 0x00..0xFE; 0xFF (GHCI_FMT_INVALID) excluded */
 #define GHCI_CAPS_STD_DWORDS            (32u + GHCI_CAPS_STD_FMT_COUNT) /* 192 */
 #define GHCI_CAPS_STD_BYTES             (GHCI_CAPS_STD_DWORDS * 4u)     /* 768 */
+#define GHCI_CAPS_MAX_DWORDS            (32u + GHCI_CAPS_MAX_FMT_COUNT) /* 287 */
+#define GHCI_CAPS_MAX_BUF_BYTES         (((GHCI_CAPS_MAX_DWORDS * 4u) + 63u) & ~63u) /* 1152 */
 
 /*
  * GHCI 1.0 Format Identifiers (GhciFormat, 8-bit: 0x00..0xFF)

@@ -102,8 +102,9 @@ fw_packet_run(
 				hw_write(HW_FAULT_ADDR_OVR_HI, (uint32_t)(fva >> 32));
 				if (tag != 0u) {
 					fw_ghci_mark_faulted();
-					ghci_fault_log_write(ghci_bound_session(), fva,
-						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20));
+					if (ghci_fault_log_write(ghci_bound_session(), fva,
+						(fkind & 0xFu) | (((uint32_t)command.aux & 0xFFFu) << 20)) != 0)
+						return;
 				}
 			}
 			if (command.aux != 0)

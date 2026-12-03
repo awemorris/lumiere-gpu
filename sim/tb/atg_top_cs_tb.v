@@ -239,7 +239,6 @@ module atg_top_cs_harness #(
 
 		host_write(GHCI_RING_BASE, RING);
 		host_write(GHCI_RING_SIZE, 32'h00010000);
-		host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 		fd = $fopen(SCENE, "r");
 		if (fd == 0) begin
@@ -266,7 +265,8 @@ module atg_top_cs_harness #(
 					expect_reg(GHCI_IRQ_STATUS, 0, 32'd1 << GHCI_IRQ_FENCE, "FENCE before");
 					su_seen = 1'b0;
 					host_write(GHCI_RING_WPTR, wp);
-					wait_reg(GHCI_LEGACY_FENCE_LAST, v);
+					wait_reg_mask(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_FENCE,
+						32'd1 << GHCI_IRQ_FENCE);
 					nfence = v;
 					if (!su_seen) begin
 						errors = errors + 1;
@@ -287,14 +287,13 @@ module atg_top_cs_harness #(
 					/* Map legacy cs_scene.txt FAULT_INFO format {12'd0, block[3:0], kind[3:0], 12'd0}
 					 * (where SU=6, kind=8 -> 0x00068000) to canonical GHCI 1.0 {syndrome, write, stage, session, unit, kind} */
 					if (v == 32'h00068000)
-						expect_reg(GHCI_FAULT_INFO, {12'd0, GHCI_STAGE_CS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'hFFFFFFFF, "FAULT_INFO");
+						expect_reg(GHCI_FAULT_INFO, {12'd0, GHCI_FAULT_STAGE_CS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_INVALID_OP}, 32'hFFFFFFFF, "FAULT_INFO");
 					else
 						expect_reg(GHCI_FAULT_INFO, v, 32'hFFFFFFFF, "FAULT_INFO");
 					expect_reg(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_FAULT,
 						32'd1 << GHCI_IRQ_FAULT | 32'd1 << GHCI_IRQ_FENCE, "IRQ FAULT, no FENCE");
 					/* nothing after the fault: the FENCE stays unwritten */
 					repeat (2000) @(posedge clk);
-					expect_reg(GHCI_LEGACY_FENCE_LAST, nfence, 32'hFFFFFFFF, "FENCE_LAST kept");
 				end else if (kind == "E") begin
 					rc = $fscanf(fd, " %h %h\n", a, v);
 					got = mem.peek32(a);

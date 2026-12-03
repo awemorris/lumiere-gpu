@@ -1097,6 +1097,8 @@ module atg_cp #(
 `endif
 
 	reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r, fw_fault_addr_ovr_v_r;
+	reg fw_async_fault_r;
+	reg [3:0] fw_async_fault_kind_r;
 	reg [15:0] fw_fault_syndrome_r;
 	reg [63:0] fw_fault_addr_ovr_r;
 	wire [31:0] cli_fault_info, cli_fault_sess;
@@ -1107,14 +1109,18 @@ module atg_cp #(
 			fault_log_en_r <= 1'b0;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
+			fw_async_fault_r <= 1'b0;
+			fw_async_fault_kind_r <= 4'd0;
 			fw_fault_syndrome_r <= 16'd0;
 			fw_fault_addr_ovr_v_r <= 1'b0;
 			fw_fault_addr_ovr_r <= 64'd0;
 		end else begin
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
+			fw_async_fault_r <= 1'b0;
 			if (!s_core_rst_n) begin
 				fault_log_en_r <= 1'b0;
+				fw_async_fault_kind_r <= 4'd0;
 				fw_fault_syndrome_r <= 16'd0;
 				fw_fault_addr_ovr_v_r <= 1'b0;
 			end else begin
@@ -1124,6 +1130,10 @@ module atg_cp #(
 				end
 				if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
 					cli_fault_clr_r <= 1'b1;
+				if (sb_we && (sb_idx == 6'h17)) begin
+					fw_async_fault_r <= 1'b1;
+					fw_async_fault_kind_r <= sb_wdata[3:0];
+				end
 				if (sb_we && (sb_idx == 6'h19))
 					fw_fault_syndrome_r <= sb_wdata[15:0];
 				else if (s_ev_fault || fault_session_clear)
@@ -1253,7 +1263,6 @@ module atg_cp #(
 		.device_version(),
 		.mem_cache_cfg(),
 		.prot_caps(),
-		.perf_src(),
 		.fmt_limits(),
 		.extcap_present(),
 		.fmt_idx(8'd0),
@@ -1370,7 +1379,7 @@ module atg_cp #(
 	generate
 		for (g_sfr = 0; g_sfr < 7; g_sfr = g_sfr + 1) begin : g_sf_rep_pack
 			assign s_src_fault_rep[g_sfr*9 +: 9] = {
-				s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0],
+				s_disp_fault, x_fault_b1[0], blt_err_b[0], (cpu_fault_b[0] || fw_async_fault_r), x_fault_b0[0],
 				s_fence_fault_rep[g_sfr], s_lock_fault, s_seq_fault_rep[g_sfr], s_ring_fault_rep[g_sfr]
 			};
 		end
@@ -1597,14 +1606,14 @@ module atg_cp #(
 		.wdt_tag(((HAS_PROT != 0) && (|wdt_tag)) ? wdt_tag : {3'd0, active_slot_5}),
 		.active_sess_id((|active_sess_id_ext) ? active_sess_id_ext : eff_bound_sess_16),
 		.submit_pulse(blt_kick_r || draw_kick_r || cs_kick_r || raw_kick_r),
-		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], cpu_fault_b[0], x_fault_b0[0], fence_fault_b[0],
+		.src_fault({s_disp_fault, x_fault_b1[0], blt_err_b[0], (cpu_fault_b[0] || fw_async_fault_r), x_fault_b0[0], fence_fault_b[0],
 			s_lock_fault, seq_fault_b[0], ring_fault_b[0]}),
 `ifdef SYNTH_ASIC
 		.src_fault_rep(s_src_fault_rep),
 `else
 		.src_fault_rep(63'd0),
 `endif
-		.src_kind({s_disp_fault_kind, x_fault_kind[7:4], blt_error_kind, GHCI_FAULT_KIND_INVALID_OP,
+		.src_kind({s_disp_fault_kind, x_fault_kind[7:4], blt_error_kind, (fw_async_fault_r ? fw_async_fault_kind_r : GHCI_FAULT_KIND_INVALID_OP),
 			su_fault_kind, s_fence_fault_kind, GHCI_FAULT_KIND_LOCKED_REG, s_seq_fault_kind,
 			s_ring_fault_kind}),
 		.src_addr({s_disp_fault_addr, 32'd0, 32'd0, cpu_fault_addr,

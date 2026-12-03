@@ -143,7 +143,7 @@ module atg_cp_caps_tb;
 		.gclk_hz(gclk_full), .vendor_id(vend_full), .device_id(devid_full),
 		.subsystem(sub_full), .device_version(ver_full),
 		.mem_cache_cfg(mem_full), .prot_caps(prot_full),
-		.perf_src(perf_full), .fmt_limits(limits_full),
+		.fmt_limits(limits_full),
 		.extcap_present(xcap_full),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_full)
 	);
@@ -162,7 +162,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(fmt0_no_tu), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_no_tu)
 	);
 
@@ -181,7 +181,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_no_rop)
 	);
 
@@ -199,7 +199,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_no_vf)
 	);
 
@@ -217,7 +217,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(fmt0_no_srgb), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_no_srgb)
 	);
 
@@ -235,7 +235,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_no_rgb565)
 	);
 
@@ -250,7 +250,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(fmt0_no_array), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 	atg_cp_caps #(
@@ -262,7 +262,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(fmt0_no_3d), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 	atg_cp_caps #(
@@ -274,7 +274,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(fmt0_no_tri), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(),
+		.fmt_limits(), .extcap_present(),
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
@@ -291,7 +291,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(mem_cfg_mem), .prot_caps(),
-		.perf_src(), .fmt_limits(), .extcap_present(xcap_mem),
+		.fmt_limits(), .extcap_present(xcap_mem),
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
@@ -308,7 +308,7 @@ module atg_cp_caps_tb;
 		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
 		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
 		.device_version(), .mem_cache_cfg(), .prot_caps(prot_caps_prot),
-		.perf_src(), .fmt_limits(), .extcap_present(xcap_prot),
+		.fmt_limits(), .extcap_present(xcap_prot),
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
@@ -434,7 +434,6 @@ module atg_cp_caps_tb;
 		/* dw 14: SESSION_LIMITS (W25: 0 when !HAS_MMU && !HAS_PROT) */
 		r_idx = 9'd14; #1;
 		check_val(r_data_full, 32'd0, "dw14 SESSION_LIMITS (no MMU/PROT)");
-		check_val(perf_full, 32'hFFFF0801, "perf_src port");
 
 		/* dw 15: FMT_LIMITS ([3:0] colour attachments = 4, rest 0) */
 		r_idx = 9'd15; #1;
@@ -637,8 +636,8 @@ module atg_cp_caps_tb;
 		r_idx = 9'd12; #1;
 		check_val(r_data_mem, 32'h12345678, "local_mem dw12 MEM_CACHE_CFG");
 		check_val(mem_cfg_mem, 32'h12345678, "local_mem mem_cache_cfg port");
-		/* dw 18 EXTCAP_PRESENT bit 8 (MEM) must be 1 */
-		check_val(xcap_mem[8], 1'b1, "local_mem EXTCAP bit 8 MEM is 1");
+		/* dw 18 EXTCAP_PRESENT retired (0) */
+		check_val(xcap_mem, 32'd0, "local_mem EXTCAP_PRESENT retired 0");
 
 		/* ------------------------------------------------------------- */
 		/* Test 10: Session protection present (HAS_PROT = 1)            */
@@ -652,8 +651,8 @@ module atg_cp_caps_tb;
 		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS - 1 (30) */
 		r_idx = 9'd14; #1;
 		check_val(r_data_prot, 32'd30, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=30)");
-		/* dw 18 EXTCAP_PRESENT bit 9 (PROT) must be 1 */
-		check_val(xcap_prot[9], 1'b1, "prot EXTCAP bit 9 PROT is 1");
+		/* dw 18 EXTCAP_PRESENT retired (0) */
+		check_val(xcap_prot, 32'd0, "prot EXTCAP_PRESENT retired 0");
 
 		/* ------------------------------------------------------------- */
 		/* Completion                                                    */

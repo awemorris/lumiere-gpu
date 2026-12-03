@@ -438,7 +438,7 @@ module ghci_probe #(
 		host_write(GHCI_REG_RING_SIZE,     32'h00010000); /* 64 KiB */
 		host_write(GHCI_REG_RING_WPTR,     32'h00000020);
 		host_write(GHCI_REG_IRQ_ENABLE,    32'h00000007);
-		host_write(GHCI_REG_SCRATCH,       32'hDEADBEEF);
+		host_write(17'h00044,              32'hDEADBEEF);
 		host_write(GHCI_REG_WDT_CYCLES,    32'h0000CAFE);
 		host_write(17'h00050,              32'h80010000);
 		host_write(17'h00054,              32'h90010000);
@@ -504,7 +504,7 @@ module ghci_probe #(
 		end
 
 		/* 6. EXTCAP_PTR == 0 in GHCI 1.0 */
-		host_read(GHCI_REG_EXTCAP_PTR, xoff);
+		host_read(17'h0000C, xoff); /* retired EXTCAP_PTR */
 		check32("EXTCAP_PTR", xoff, 32'h00000000);
 		found_fmt = 0;
 
@@ -930,7 +930,7 @@ module ghci_probe #(
 
 		/* Verify engine is HALTING, NOT yet HALTED because fence 1 is completing in-flight */
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS.HALTED == 0 while completing in-flight packet", {31'd0, val[GHCI_STATUS_HALTED_BIT]}, 32'd0);
+		check32("STATUS.HALTED == 0 while completing in-flight packet", {31'd0, val[GHCI_STATUS_HALTED]}, 32'd0);
 
 		/* Wait for in-flight fence to complete into memory */
 		to_cnt = 0;
@@ -943,12 +943,12 @@ module ghci_probe #(
 		/* Wait for STATUS.HALTED == 1 */
 		to_cnt = 0;
 		val = 0;
-		while (!val[GHCI_STATUS_HALTED_BIT] && to_cnt < 200) begin
+		while (!val[GHCI_STATUS_HALTED] && to_cnt < 200) begin
 			#50;
 			host_read(GHCI_REG_STATUS, val);
 			to_cnt = to_cnt + 1;
 		end
-		check32("STATUS.HALTED == 1 after in-flight packet completes", {31'd0, val[GHCI_STATUS_HALTED_BIT]}, 32'd1);
+		check32("STATUS.HALTED == 1 after in-flight packet completes", {31'd0, val[GHCI_STATUS_HALTED]}, 32'd1);
 
 		/* Verify RPTR stopped at 58 (second fence not executed) */
 		host_read(GHCI_REG_RING_RPTR, val);
@@ -1018,14 +1018,14 @@ module ghci_probe #(
 		host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RUN)); /* Engine RUNNING */
 		#50;
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS.RUNNING == 1 while waiting for doorbell", {31'd0, val[GHCI_STATUS_RUNNING_BIT]}, 32'd1);
+		check32("STATUS.RUNNING == 1 while waiting for doorbell", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
 		check32("STATUS.CP_STATE == 0 (IDLE) while waiting for doorbell", {28'd0, val[19:16]}, 32'd0);
 
 		host_write(GHCI_REG_RING_SIZE, 32'h00020000);    /* Attempt write while running */
 		#50;
 		host_read(GHCI_REG_STATUS, val);
-		check32("STATUS.FAULTED == 0 on non-fatal locked write", {31'd0, val[GHCI_STATUS_FAULTED_BIT]}, 32'd0);
-		check32("STATUS.RUNNING == 1 on non-fatal locked write", {31'd0, val[GHCI_STATUS_RUNNING_BIT]}, 32'd1);
+		check32("STATUS.FAULTED == 0 on non-fatal locked write", {31'd0, val[GHCI_STATUS_FAULTED]}, 32'd0);
+		check32("STATUS.RUNNING == 1 on non-fatal locked write", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
 		host_read(GHCI_REG_FAULT_INFO, val);
 		check32("FAULT_INFO kind 7 (LOCKED_REG)", {28'd0, val[3:0]}, 32'd7);
 		check32("FAULT_INFO unit 0 (CP)", {28'd0, val[7:4]}, 32'd0);
@@ -1062,37 +1062,14 @@ module ghci_probe #(
 
 		/* Test TIMESTAMP_HI increment on 32-bit counter overflow (without force) */
 		/* Counter started at 32'hFFFFFC00. By this point, >1024 cycles have elapsed naturally. */
-		host_read(GHCI_REG_TIMESTAMP_HI, val);
+		host_read(17'h00060, val); /* TIMESTAMP_HI */
 		check32("TIMESTAMP_HI advanced on natural overflow", val, 32'd1);
 
 		/* -------------------------------------------------------------
-		 * X2: DC active frame scanout concurrent with 20 flags=0x7 fences
+		 * X2: 20 flags=0x7 fences (DISP2 MMIO retired in GHCI 1.0)
 		 * ------------------------------------------------------------- */
-		$display("--- Testing X2: DC frame scanout concurrent with 20 flags=0x7 fences ---");
-		/* 1. Configure DC for small mode (32x4) reading from frame buffer at local address 0x80020000 */
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h00, 32'd32);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h04, 32'd2);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h08, 32'd4);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h0C, 32'd4);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h10, 32'd4);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h14, 32'd1);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h18, 32'd1);
-		host_write(32'h00000200 + GHCI_DC_TIMING + 32'h1C, 32'd1);
-		host_write(32'h00000200 + GHCI_DC_SYNC_POL, 32'd3);
-		host_write(32'h00000200 + GHCI_DC_FB_STRIDE, 32'd128);
-		host_write(32'h00000200 + GHCI_DC_FB_SIZE, {16'd4, 16'd32});
-		host_write(32'h00000200 + GHCI_DC_FB_BASE, 32'h80020000);
-		host_write(32'h00000200 + GHCI_DC_CTRL, (1 << GHCI_DC_CTRL_ENABLE));
-
-		/* Wait for DC DMA to start issuing requests */
-		to_cnt = 0;
-		while (!dut.g_dc.dc.req_valid && to_cnt < 2000) begin
-			@(posedge clk);
-			to_cnt = to_cnt + 1;
-		end
-		$display("PASS DC is actively scanning frame buffer (req_valid asserted)");
-
-		/* 2. Reset ring for 20 fences */
+		$display("--- Testing X2: 20 flags=0x7 fences ---");
+		/* Reset ring for 20 fences */
 		host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RESET));
 		#50;
 		host_write(GHCI_REG_CTRL, 32'd0);
@@ -1145,10 +1122,7 @@ module ghci_probe #(
 
 		check32("DC scanout 20 fences: last fence memory written", mem.peek32(32'h00008200 + 19 * 8), 32'hF0000001 + 19);
 		check32("DC scanout 20 fences: ctrl_inv_done count matches fence count", inv_done_count, 32'd20);
-		$display("PASS 20 flags=0x7 fences executed concurrently with active DC scanout; 20 flushes completed");
-
-		/* Disable DC */
-		host_write(32'h00000200 + GHCI_DC_CTRL, 32'd0);
+		$display("PASS 20 flags=0x7 fences executed; 20 flushes completed");
 
 		/* -------------------------------------------------------------
 		 * X4 Scenario 4: CMD_FENCE memory write triggering AXI SLVERR

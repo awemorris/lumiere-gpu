@@ -225,8 +225,6 @@ module atg_top_scene_harness #(
 			errors = errors + 1;
 			$display("FAIL %0s(%0s): CAPS %h, bit 29 (BLT) not as the shape", TB, NAME, got);
 		end
-		host_write(GHCI_LEGACY_APERTURE_BASE, 32'h00020000);
-		host_write(GHCI_LEGACY_APERTURE_LIMIT, APER_LIMIT);
 		scene_path = SCENE;
 		fmt_only_req = 1'b0;
 		if ($value$plusargs("scene=%s", scene_path)) begin
@@ -321,10 +319,10 @@ module atg_top_scene_harness #(
 			end else begin
 				host_write(GHCI_RING_BASE, RING);
 				host_write(GHCI_RING_SIZE, 32'h00010000);	/* 64 KiB */
-				host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 				host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 				host_write(GHCI_RING_WPTR, wp);
-				wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd1, 32'hFFFFFFFF);
+				wait_reg(GHCI_REG_RING_RPTR, wp, 32'hFFFFFFFF);
+				wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_BUSY);
 				expect_status;
 				/* The first E or C line's kind was read already. */
 				rc = 1;
@@ -441,19 +439,17 @@ module atg_top_scene_harness #(
 			/* Run ring */
 			host_write(GHCI_RING_BASE, q_ring);
 			host_write(GHCI_RING_SIZE, 32'h00010000);
-			host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 			host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
 			host_write(GHCI_RING_WPTR, qwp);
 
 			/* Wait for CMD_FENCE completion */
-			wait_reg(GHCI_LEGACY_FENCE_LAST, 32'hCAFE0001, 32'hFFFFFFFF);
+			wait_reg(GHCI_REG_RING_RPTR, qwp, 32'hFFFFFFFF);
+			wait_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_BUSY);
 
 			/* Reset CP engine and wait for state replay to complete */
 			host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RESET);
 			wait_reg(GHCI_CTRL, 32'd0, 32'd1 << GHCI_CTRL_RESET);
 			wait_reg(GHCI_STATUS, 32'd0, 32'h000F0000 | (32'd1 << GHCI_STATUS_RUNNING));
-			host_write(GHCI_LEGACY_APERTURE_BASE, 32'h00020000);
-			host_write(GHCI_LEGACY_APERTURE_LIMIT, APER_LIMIT);
 
 			/* Verify capability block header */
 			f_got = mem.peek32(q_dst);

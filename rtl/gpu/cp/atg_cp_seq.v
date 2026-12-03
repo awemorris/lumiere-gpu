@@ -1694,6 +1694,7 @@ module atg_cp_seq #(
 		8'h24: gh_exp_dw_w = 5'd7;
 		8'h25, 8'h27: gh_exp_dw_w = 5'd5;
 		8'h26, 8'h28, 8'h2E: gh_exp_dw_w = 5'd6;
+		8'h29: gh_exp_dw_w = hdr_r[17] ? 5'd8 : 5'd7;
 		8'h2B: gh_exp_dw_w = 5'd10;
 		8'h2C: gh_exp_dw_w = 5'd1;
 		8'h30, 8'h31, 8'h32, 8'h35, 8'h36, 8'h37: gh_exp_dw_w = 5'd4;
@@ -3041,9 +3042,10 @@ module atg_cp_seq #(
 					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER || h_op_b == CMD_WRITE_MEM ||
 					 (h_op_b >= 8'h10 && h_op_b <= 8'h14) || h_op_b == 8'h32 ||
-					 h_op_b == 8'h20 || h_op_b == 8'h21 || h_op_b == 8'h22 || h_op_b == 8'h24 ||
+					 h_op_b == 8'h20 || h_op_b == 8'h21 || h_op_b == 8'h22 || h_op_b == 8'h23 || h_op_b == 8'h24 ||
 					 h_op_b == 8'h25 || h_op_b == 8'h26 || h_op_b == 8'h27 || h_op_b == 8'h28 ||
-					 h_op_b == 8'h2B || h_op_b == 8'h2C ||
+					 h_op_b == 8'h29 || h_op_b == 8'h2B || h_op_b == 8'h2C || h_op_b == 8'h2E ||
+					 (h_op_b == 8'h35 && !hdr_r[16]) || h_op_b == 8'h36 || h_op_b == 8'h37 ||
 					 (h_op_b >= 8'h40 && h_op_b <= 8'h46));
 				bar_flush_l2_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor_a && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);
@@ -3187,9 +3189,10 @@ module atg_cp_seq #(
 					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER || h_op_b == CMD_WRITE_MEM ||
 					 (h_op_b >= 8'h10 && h_op_b <= 8'h14) || h_op_b == 8'h32 ||
-					 h_op_b == 8'h20 || h_op_b == 8'h21 || h_op_b == 8'h22 || h_op_b == 8'h24 ||
+					 h_op_b == 8'h20 || h_op_b == 8'h21 || h_op_b == 8'h22 || h_op_b == 8'h23 || h_op_b == 8'h24 ||
 					 h_op_b == 8'h25 || h_op_b == 8'h26 || h_op_b == 8'h27 || h_op_b == 8'h28 ||
-					 h_op_b == 8'h2B || h_op_b == 8'h2C ||
+					 h_op_b == 8'h29 || h_op_b == 8'h2B || h_op_b == 8'h2C || h_op_b == 8'h2E ||
+					 (h_op_b == 8'h35 && !hdr_r[16]) || h_op_b == 8'h36 || h_op_b == 8'h37 ||
 					 (h_op_b >= 8'h40 && h_op_b <= 8'h46));
 				bar_flush_l2_r <= 1'b0;
 				is_wait_fence_r <= !h_vendor && (h_op_b == OP_WAIT_FENCE || h_op_b == CMD_WAIT_FENCE);

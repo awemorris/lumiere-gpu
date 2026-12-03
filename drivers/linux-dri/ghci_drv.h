@@ -53,14 +53,10 @@
 #define GHCI_RING_BYTES_MAX	(16u << 20)
 #define GHCI_RING_BYTES		(256u << 10)
 
-/* The two SCRATCH patterns of the liveness check (ghci.md 14). */
-#define GHCI_SCRATCH_FIRST	0x5a5a5a5au
-#define GHCI_SCRATCH_SECOND	0xa5a5a5a5u
-
 /* Word 0 of the capability block, "GCAP" (ghci.md 3.2.5). */
 #define GHCI_CAPS_MAGIC		0x50414347u
 
-/* The page table heap of a GPU with a walker (ghci.md 11.2). */
+/* The page table heap of a GPU with an MMU (ghci.md 11.2). */
 #define GHCI_CP_HEAP_BYTES	(4u << 20)
 
 /* First GPU virtual address user space may bind (64 KiB guard at VA 0). */
@@ -74,22 +70,7 @@
 #define GHCI_MAX_CHUNKS		64u
 #define GHCI_MAX_CHUNK_DWORDS	(1u << 20)
 
-/* DISP2 hardware mode table limit (DC_CAPS[11:9] is 3 bits: 0..7). */
-#define GHCI_DISP_MAX_MODES	7u
-
 struct ghci_vm;
-
-struct ghci_disp {
-	struct drm_simple_display_pipe pipe;
-	struct drm_connector connector;
-	u32 dc_caps;
-	unsigned int num_modes;
-	struct drm_display_mode modes[GHCI_DISP_MAX_MODES];
-	u32 mode_pclk_sel[GHCI_DISP_MAX_MODES];
-	u32 flip_seq;
-	bool boot_fb_active;
-	bool vblank_enabled;
-};
 
 struct ghci_hw_fence {
 	struct dma_fence base;
@@ -119,7 +100,7 @@ struct ghci_device {
 	u64 va_end;
 
 	/* The capability block CMD_QUERY_CAPS wrote (ghci.md 3.2.5). */
-	u32 caps[GHCI_CAPS_TOTAL_DWORDS];
+	u32 caps[GHCI_CAPS_MAX_DWORDS];
 	struct debugfs_blob_wrapper caps_blob;
 
 	/* The waits the watchdog period sets (ghci.md 10). */
@@ -155,9 +136,10 @@ struct ghci_device {
 	struct mutex reset_lock;
 	bool sched_ready;
 
-	/* Client session allocation (1..15) for MMU devices. */
+	/* Client session allocation (1..max_client_sessions) for MMU devices. */
 	struct mutex session_lock;
 	unsigned long session_bitmap;
+	u32 max_client_sessions;
 	struct ghci_vm *sessions[GHCI_TOTAL_SESSIONS];
 
 	/* All open VMs, so sched_fini can tear down entities safely. */
@@ -177,9 +159,8 @@ struct ghci_device {
 	int irq;
 	u32 irq_mask;
 
-	/* DISP2 KMS state. */
+	/* Display state. */
 	bool has_display;
-	struct ghci_disp disp;
 
 	bool running;
 };
@@ -303,7 +284,7 @@ static inline bool ghci_has_prot(const struct ghci_device *gdev)
 
 static inline u32 ghci_caps_word(const struct ghci_device *gdev, unsigned int w)
 {
-	return w < GHCI_CAPS_TOTAL_DWORDS ? gdev->caps[w] : 0;
+	return w < GHCI_CAPS_MAX_DWORDS ? gdev->caps[w] : 0;
 }
 
 /* ghci_hw.c */

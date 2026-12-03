@@ -90,6 +90,8 @@ VkResult ghcivk_wsi_init(struct ghcivk_physical_device *pdev);
 void ghcivk_wsi_finish(struct ghcivk_physical_device *pdev);
 
 /* ghcivk_formats.c */
+uint32_t
+ghcivk_vk_to_ghci_format(VkFormat format);
 VkFormatFeatureFlags2
 ghcivk_format_features(const struct ghcivk_physical_device *pdev,
                        VkFormat format, VkImageTiling tiling);

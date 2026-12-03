@@ -961,7 +961,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       rp->colors[i] = (GhciColorAttachmentDesc) {
          .image_va = va,
          .row_pitch_bytes = align(view->att_row_pitch, 64u),
-         .format = (uint8_t)view->vk.view_format,
+         .format = (uint8_t)ghcivk_vk_to_ghci_format(view->vk.view_format),
          .ops = ghcivk_map_load_op(att->loadOp) |
                 (ghcivk_map_store_op(att->storeOp) << 2),
       };
@@ -996,7 +996,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          rp->resolve = (GhciResolveAttachmentDesc) {
             .resolve_va = rva,
             .row_pitch_bytes = align(rview->att_row_pitch, 64u),
-            .format = (uint8_t)rview->vk.view_format,
+            .format = (uint8_t)ghcivk_vk_to_ghci_format(rview->vk.view_format),
             .mode = ghcivk_map_resolve_mode(att->resolveMode),
          };
       }
@@ -1035,7 +1035,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       rp->depth_stencil = (GhciDepthStencilAttachmentDesc) {
          .depth_stencil_va = dva,
          .row_pitch_bytes = align(dsview->att_row_pitch, 64u),
-         .format = (uint8_t)dsview->vk.view_format,
+         .format = (uint8_t)ghcivk_vk_to_ghci_format(dsview->vk.view_format),
          .ops = dload | (dstore << 2) | (sload << 4) | (sstore << 6),
       };
 
@@ -1494,7 +1494,7 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
                          (((uint32_t)(uint16_t)r->dstOffset.y) << 16),
                .extent = ((uint32_t)(uint16_t)r->extent.width) |
                          (((uint32_t)(uint16_t)r->extent.height) << 16),
-               .format_and_flags = ((uint32_t)src->vk.format & 0xFFu) |
+               .format_and_flags = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
                                    (src->tiled ? (1u << 8) : 0u) |
                                    (dst->tiled ? (1u << 9) : 0u),
             };
@@ -1560,7 +1560,7 @@ ghcivk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
                .image_extent_xy =
                   ((uint32_t)(uint16_t)r->imageExtent.width) |
                   (((uint32_t)(uint16_t)r->imageExtent.height) << 16),
-               .format_and_flags = ((uint32_t)dst->vk.format & 0xFFu) |
+               .format_and_flags = (ghcivk_vk_to_ghci_format(dst->vk.format) & 0xFFu) |
                                    (dst->tiled ? (1u << 8) : 0u),
             };
             ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
@@ -1625,7 +1625,7 @@ ghcivk_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
                .image_extent_xy =
                   ((uint32_t)(uint16_t)r->imageExtent.width) |
                   (((uint32_t)(uint16_t)r->imageExtent.height) << 16),
-               .format_and_flags = ((uint32_t)src->vk.format & 0xFFu) |
+               .format_and_flags = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
                                    (src->tiled ? (1u << 8) : 0u),
             };
             ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
@@ -1681,8 +1681,8 @@ ghcivk_CmdBlitImage2(VkCommandBuffer commandBuffer,
                           (((uint32_t)(uint16_t)r->dstOffsets[0].y) << 16),
             .dst_max_xy = ((uint32_t)(uint16_t)r->dstOffsets[1].x) |
                           (((uint32_t)(uint16_t)r->dstOffsets[1].y) << 16),
-            .formats_and_filter = ((uint32_t)src->vk.format & 0xFFu) |
-                                  (((uint32_t)dst->vk.format & 0xFFu) << 8) |
+            .formats_and_filter = (ghcivk_vk_to_ghci_format(src->vk.format) & 0xFFu) |
+                                  ((ghcivk_vk_to_ghci_format(dst->vk.format) & 0xFFu) << 8) |
                                   (filter << 16) |
                                   (src->tiled ? (1u << 17) : 0u) |
                                   (dst->tiled ? (1u << 18) : 0u),
@@ -1737,7 +1737,7 @@ ghcivk_CmdResolveImage2(VkCommandBuffer commandBuffer,
                              (((uint32_t)(uint16_t)r->dstOffset.y) << 16),
             .extent_xy = ((uint32_t)(uint16_t)r->extent.width) |
                          (((uint32_t)(uint16_t)r->extent.height) << 16),
-            .params = ((uint32_t)dst->vk.format & 0xFFu) | (sample_code << 10),
+            .params = (ghcivk_vk_to_ghci_format(dst->vk.format) & 0xFFu) | (sample_code << 10),
          };
          ghcivk_cmd_emit_pkt(cmd, &pkt, 11u);
       }
@@ -1804,7 +1804,7 @@ ghcivk_clear_image_rect(struct ghcivk_cmd_buffer *cmd,
          .image_row_pitch = lv->row_pitch,
          .image_offset_xy = (x & 0xFFFFu) | (((y + ry) & 0xFFFFu) << 16),
          .image_extent_xy = (w & 0xFFFFu) | ((cur_h & 0xFFFFu) << 16),
-         .format_and_flags = ((uint32_t)img->vk.format & 0xFFu) |
+         .format_and_flags = (ghcivk_vk_to_ghci_format(img->vk.format) & 0xFFu) |
                              (img->tiled ? (1u << 8) : 0u),
       };
       ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);
@@ -1940,7 +1940,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
                ((uint32_t)(uint16_t)rect->rect.offset.x) |
                (((uint32_t)(uint16_t)rect->rect.offset.y) << 16),
             .image_extent_xy = (w & 0xFFFFu) | ((h & 0xFFFFu) << 16),
-            .format_and_flags = ((uint32_t)cmd->rp.color_fmt[idx] & 0xFFu) |
+            .format_and_flags = (ghcivk_vk_to_ghci_format(cmd->rp.color_fmt[idx]) & 0xFFu) |
                                 (cmd->rp.color_tiled[idx] ? (1u << 8) : 0u),
          };
          ghcivk_cmd_emit_pkt(cmd, &pkt, 10u);

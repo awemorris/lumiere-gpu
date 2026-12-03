@@ -11,13 +11,13 @@
  *
  * Two address models share one interface:
  *
- *  - Flat (BOOT_CAPS.CAP_BOOT_HW_WALKER == 0): the GPU uses bus addresses
+ *  - Flat (BOOT_CAPS.CAP_MMU == 0): the GPU uses bus addresses
  *    (an IOVA when the system has an IOMMU).  The kernel chooses the
  *    address of each buffer object and returns it from
  *    DRM_IOCTL_GHCI_BO_CREATE; user space never chooses one.  Command
  *    chunks are copied by the kernel from user memory.
  *
- *  - MMU (CAP_BOOT_HW_WALKER == 1): every VM is a GHCI session with its
+ *  - MMU (CAP_MMU == 1): every VM is a GHCI session with its
  *    own GPU virtual address space.  User space chooses virtual addresses
  *    and maps buffer objects with DRM_IOCTL_GHCI_VM_BIND; command chunks
  *    are GPU virtual addresses that the CP runs with CMD_EXECUTE_COMMANDS.
@@ -78,8 +78,8 @@ enum drm_ghci_dev_query_type {
 
 	/*
 	 * The capability block that CMD_QUERY_CAPS wrote at attach
-	 * (ghci.md section 3.2.5): GHCI_CAPS_TOTAL_BYTES bytes, little-endian
-	 * dwords.
+	 * (ghci.md section 3.2.5): up to GHCI_CAPS_MAX_BUF_BYTES bytes,
+	 * little-endian dwords.
 	 */
 	DRM_GHCI_DEV_QUERY_CAPS = 1,
 };

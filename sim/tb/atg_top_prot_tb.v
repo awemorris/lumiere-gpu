@@ -39,9 +39,7 @@ module atg_top_prot_tb;
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	localparam [16:0] GHCI_EXTCAP                = 17'h0000C;
-	localparam [16:0] GHCI_LEGACY_APERTURE_BASE  = 17'h00028;
-	localparam [16:0] GHCI_LEGACY_APERTURE_LIMIT = 17'h0002C;
-	localparam [16:0] GHCI_LEGACY_FENCE_LAST     = 17'h00070;
+		/* Legacy APERTURE_BASE/LIMIT/FENCE_LAST retired in GHCI 1.0 */
 	localparam [7:0]  GHCI_XCAP_PROT             = 8'd9;
 
 	localparam IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex";
@@ -202,8 +200,7 @@ module atg_top_prot_tb;
 		check(v[2] == 1'b1, "BOOT_CAPS[2] PROT");
 		host_read(GHCI_REG_PROT_CAPS, v);
 		check(v == {16'd64, 8'd12, 8'd31}, "PROT_CAPS");
-		host_write(GHCI_LEGACY_APERTURE_BASE, 32'h00001000);
-		host_write(GHCI_LEGACY_APERTURE_LIMIT, 32'h00100000);
+		/* Reset and bring up without PROT_TABLE */
 		host_read(GHCI_REG_PROT_TABLE_BYTES, v);
 		check(v == 32'h00001000, "PROT_TABLE_BYTES");
 		host_write(GHCI_REG_PROT_TABLE_HI, 32'h00000012);
@@ -296,7 +293,7 @@ module atg_top_prot_tb;
 		fence_value = fence_value + 1;
 		ring_fence(TAG_A);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, fence_value, 32'hFFFFFFFF, 40000);
+		wait_fence_mem(fence_value, 40000);
 		check(mem.peek32(AREA_A) == DATA_A, "N05: subsequent copy in faulted session A did not modify memory");
 		host_read(GHCI_FAULT_INFO, v);
 		check(v[3:0] == GHCI_FAULT_KIND_PERM_FAULT, "FAULT_INFO unchanged (first-fault latch)");

@@ -8,7 +8,7 @@
 /*
  * ghcivk_formats.c: format and image capabilities, read from the
  * per-format table of the capability block (ghci.md 3.2.5): one dword per
- * VkFormat 0..156, with the optimal-tiling bits in [8:0], the
+ * GhciFormat, with the optimal-tiling bits in [8:0], the
  * linear-tiling bits in [17:9] and the buffer bits in [21:18].
  */
 
@@ -35,9 +35,7 @@
 /* The buffer bits are VkFormatFeatureFlagBits[6:3] (ghci.md 3.2.5). */
 #define GHCI_FMT_BUFFER(e)      ((((e) >> 18) & 0xfu) << 3)
 
-#define GHCI_FMT_VK_COUNT 157u
-
-static uint32_t
+uint32_t
 ghcivk_vk_to_ghci_format(VkFormat format)
 {
    switch (format) {
@@ -96,6 +94,32 @@ ghcivk_vk_to_ghci_format(VkFormat format)
    case VK_FORMAT_S8_UINT: return GHCI_FMT_S8_UINT;
    case VK_FORMAT_D24_UNORM_S8_UINT: return GHCI_FMT_D24_UNORM_S8_UINT;
    case VK_FORMAT_D32_SFLOAT_S8_UINT: return GHCI_FMT_D32_SFLOAT_S8_UINT;
+   case VK_FORMAT_BC1_RGB_UNORM_BLOCK: return GHCI_FMT_BC1_RGB_UNORM_BLK;
+   case VK_FORMAT_BC1_RGB_SRGB_BLOCK: return GHCI_FMT_BC1_RGB_SRGB_BLK;
+   case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: return GHCI_FMT_BC1_RGBA_UNORM_BLK;
+   case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: return GHCI_FMT_BC1_RGBA_SRGB_BLK;
+   case VK_FORMAT_BC2_UNORM_BLOCK: return GHCI_FMT_BC2_UNORM_BLK;
+   case VK_FORMAT_BC2_SRGB_BLOCK: return GHCI_FMT_BC2_SRGB_BLK;
+   case VK_FORMAT_BC3_UNORM_BLOCK: return GHCI_FMT_BC3_UNORM_BLK;
+   case VK_FORMAT_BC3_SRGB_BLOCK: return GHCI_FMT_BC3_SRGB_BLK;
+   case VK_FORMAT_BC4_UNORM_BLOCK: return GHCI_FMT_BC4_UNORM_BLK;
+   case VK_FORMAT_BC4_SNORM_BLOCK: return GHCI_FMT_BC4_SNORM_BLK;
+   case VK_FORMAT_BC5_UNORM_BLOCK: return GHCI_FMT_BC5_UNORM_BLK;
+   case VK_FORMAT_BC5_SNORM_BLOCK: return GHCI_FMT_BC5_SNORM_BLK;
+   case VK_FORMAT_BC6H_UFLOAT_BLOCK: return GHCI_FMT_BC6H_UFLOAT_BLK;
+   case VK_FORMAT_BC6H_SFLOAT_BLOCK: return GHCI_FMT_BC6H_SFLOAT_BLK;
+   case VK_FORMAT_BC7_UNORM_BLOCK: return GHCI_FMT_BC7_UNORM_BLK;
+   case VK_FORMAT_BC7_SRGB_BLOCK: return GHCI_FMT_BC7_SRGB_BLK;
+   case VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: return GHCI_FMT_ETC2_R8G8B8_UNORM_BLK;
+   case VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK: return GHCI_FMT_ETC2_R8G8B8_SRGB_BLK;
+   case VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: return GHCI_FMT_ETC2_R8G8B8A1_UNORM_BLK;
+   case VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK: return GHCI_FMT_ETC2_R8G8B8A1_SRGB_BLK;
+   case VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: return GHCI_FMT_ETC2_R8G8B8A8_UNORM_BLK;
+   case VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: return GHCI_FMT_ETC2_R8G8B8A8_SRGB_BLK;
+   case VK_FORMAT_EAC_R11_UNORM_BLOCK: return GHCI_FMT_EAC_R11_UNORM_BLK;
+   case VK_FORMAT_EAC_R11_SNORM_BLOCK: return GHCI_FMT_EAC_R11_SNORM_BLK;
+   case VK_FORMAT_EAC_R11G11_UNORM_BLOCK: return GHCI_FMT_EAC_R11G11_UNORM_BLK;
+   case VK_FORMAT_EAC_R11G11_SNORM_BLOCK: return GHCI_FMT_EAC_R11G11_SNORM_BLK;
    default: return GHCI_FMT_INVALID;
    }
 }

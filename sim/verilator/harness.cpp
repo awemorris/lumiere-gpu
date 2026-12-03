@@ -290,7 +290,7 @@ bool query_caps(uint32_t ring_base, uint32_t caps_buf, uint32_t fence_addr, uint
 		}
 	}
 	host_write(GHCI_CTRL, GHCI_CTRL_RESET);
-	for (int i = 0; i < 100000 && (GHCI_STATUS_CP_STATE(host_read(GHCI_STATUS)) == GHCI_LC_RESETTING || (host_read(GHCI_CTRL) & GHCI_CTRL_RESET)); i++)
+	for (int i = 0; i < 100000 && (host_read(GHCI_CTRL) & GHCI_CTRL_RESET); i++)
 		;
 	if (!ok) {
 		std::printf("FAIL verilator: CMD_QUERY_CAPS timeout\n");
@@ -329,7 +329,7 @@ void blit(uint32_t op, uint32_t dst, uint32_t ds, uint32_t src, uint32_t ss, uns
 	ring_put(0x61000);
 	ring_put(fence_seq);
 	host_write(GHCI_RING_WPTR, ring_wp);
-	for (int i = 0; i < 100000 && host_read(GHCI_LEGACY_FENCE_LAST) != fence_seq; i++)
+	for (int i = 0; i < 100000 && peek32(0x61000) != fence_seq; i++)
 		;
 	for (unsigned y = 0; y < h; y++)
 		for (unsigned x = 0; x < w; x++) {
@@ -532,30 +532,89 @@ int scene_main()
 #else
 	expect("EXT_CAP_FEATURE[12] (early-z)", (cap_words[GHCI_CAP_WORD_EXT_CAP_FEATURE] >> 12) & 1, 0);
 #endif
+	auto vk_to_ghci = [](uint32_t vk) -> uint32_t {
+		switch (vk) {
+		case 3:   return GHCI_FMT_B4G4R4A4_UNORM_P16;
+		case 4:   return GHCI_FMT_R5G6B5_UNORM_P16;
+		case 8:   return GHCI_FMT_A1R5G5B5_UNORM_P16;
+		case 9:   return GHCI_FMT_R8_UNORM;
+		case 10:  return GHCI_FMT_R8_SNORM;
+		case 13:  return GHCI_FMT_R8_UINT;
+		case 14:  return GHCI_FMT_R8_SINT;
+		case 16:  return GHCI_FMT_R8G8_UNORM;
+		case 17:  return GHCI_FMT_R8G8_SNORM;
+		case 20:  return GHCI_FMT_R8G8_UINT;
+		case 21:  return GHCI_FMT_R8G8_SINT;
+		case 37:  return GHCI_FMT_R8G8B8A8_UNORM;
+		case 38:  return GHCI_FMT_R8G8B8A8_SNORM;
+		case 41:  return GHCI_FMT_R8G8B8A8_UINT;
+		case 42:  return GHCI_FMT_R8G8B8A8_SINT;
+		case 43:  return GHCI_FMT_R8G8B8A8_SRGB;
+		case 44:  return GHCI_FMT_B8G8R8A8_UNORM;
+		case 50:  return GHCI_FMT_B8G8R8A8_SRGB;
+		case 64:  return GHCI_FMT_A2B10G10R10_UNORM_P32;
+		case 68:  return GHCI_FMT_A2B10G10R10_UINT_P32;
+		case 70:  return GHCI_FMT_R16_UNORM;
+		case 71:  return GHCI_FMT_R16_SNORM;
+		case 74:  return GHCI_FMT_R16_UINT;
+		case 75:  return GHCI_FMT_R16_SINT;
+		case 76:  return GHCI_FMT_R16_SFLOAT;
+		case 77:  return GHCI_FMT_R16G16_UNORM;
+		case 78:  return GHCI_FMT_R16G16_SNORM;
+		case 81:  return GHCI_FMT_R16G16_UINT;
+		case 82:  return GHCI_FMT_R16G16_SINT;
+		case 83:  return GHCI_FMT_R16G16_SFLOAT;
+		case 91:  return GHCI_FMT_R16G16B16A16_UNORM;
+		case 92:  return GHCI_FMT_R16G16B16A16_SNORM;
+		case 95:  return GHCI_FMT_R16G16B16A16_UINT;
+		case 96:  return GHCI_FMT_R16G16B16A16_SINT;
+		case 97:  return GHCI_FMT_R16G16B16A16_SFLOAT;
+		case 98:  return GHCI_FMT_R32_UINT;
+		case 99:  return GHCI_FMT_R32_SINT;
+		case 100: return GHCI_FMT_R32_SFLOAT;
+		case 101: return GHCI_FMT_R32G32_UINT;
+		case 102: return GHCI_FMT_R32G32_SINT;
+		case 103: return GHCI_FMT_R32G32_SFLOAT;
+		case 104: return GHCI_FMT_R32G32B32_UINT;
+		case 105: return GHCI_FMT_R32G32B32_SINT;
+		case 106: return GHCI_FMT_R32G32B32_SFLOAT;
+		case 107: return GHCI_FMT_R32G32B32A32_UINT;
+		case 108: return GHCI_FMT_R32G32B32A32_SINT;
+		case 109: return GHCI_FMT_R32G32B32A32_SFLOAT;
+		case 122: return GHCI_FMT_B10G11R11_UFLOAT_P32;
+		case 123: return GHCI_FMT_E5B9G9R9_UFLOAT_P32;
+		case 124: return GHCI_FMT_D16_UNORM;
+		case 125: return GHCI_FMT_X8D24_UNORM_P32;
+		case 126: return GHCI_FMT_D32_SFLOAT;
+		case 127: return GHCI_FMT_S8_UINT;
+		case 129: return GHCI_FMT_D24_UNORM_S8_UINT;
+		case 130: return GHCI_FMT_D32_SFLOAT_S8_UINT;
+		default:  return GHCI_FMT_INVALID;
+		}
+	};
 	for (auto &w : fmts) {
-		if (w[0] < 157) {
-			uint32_t packed = cap_words[GHCI_CAP_WORD_FMT_BASE + w[0]];
+		uint32_t gf = vk_to_ghci(w[0]);
+		if (gf < GHCI_CAPS_MAX_FMT_COUNT) {
+			uint32_t packed = cap_words[GHCI_CAP_WORD_FMT_BASE + gf];
 			uint32_t opt_got = packed & 0x1FFu;
 			uint32_t lin_got = (packed >> 9) & 0x1FFu;
 			uint32_t buf_got = (packed >> 18) & 0xFu;
 			if (opt_got != (w[1] & 0x1FFu) || lin_got != (w[2] & 0x1FFu) || buf_got != ((w[3] >> 3) & 0xFu)) {
-				std::printf("FAIL verilator core: FMT %u packed=%08x, model=%08x/%08x/%08x\n",
-				    w[0], packed, w[1], w[2], w[3]);
+				std::printf("FAIL verilator core: FMT %u (gf %u) packed=%08x, model=%08x/%08x/%08x\n",
+				    w[0], gf, packed, w[1], w[2], w[3]);
 				errors++;
 			}
 		}
 	}
 #endif
-	host_write(GHCI_LEGACY_APERTURE_BASE, 0x20000);
-	host_write(GHCI_LEGACY_APERTURE_LIMIT, SCENE_APER_LIMIT);
 	host_write(GHCI_RING_BASE, ring);
 	host_write(GHCI_RING_SIZE, 1u << SCENE_RING_LOG2);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
 	host_write(GHCI_RING_WPTR, wp);
 	for (int i = 0; i < SCENE_WAIT; i++) {
-		if (host_read(GHCI_LEGACY_FENCE_LAST) == 1)
-			break;
 		uint32_t st = host_read(GHCI_STATUS);
+		if (host_read(GHCI_RING_RPTR) == wp && !(st & GHCI_STATUS_BUSY))
+			break;
 		if (st & GHCI_STATUS_FAULTED) {
 			std::printf("FAIL verilator " SCENE_NAME ": FAULTED, FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x\n",
 			    host_read(GHCI_FAULT_INFO), host_read(GHCI_FAULT_ADDR), host_read(GHCI_RING_RPTR));
@@ -563,7 +622,7 @@ int scene_main()
 			break;
 		}
 	}
-	expect("FENCE_LAST", host_read(GHCI_LEGACY_FENCE_LAST), 1);
+	expect("RING_RPTR", host_read(GHCI_RING_RPTR), wp);
 	unsigned bad = 0;
 	for (auto &e : exp)
 		if (peek32(e.first) != e.second)
@@ -607,8 +666,6 @@ int compute_main()
 	char k[4], name[32] = "";
 	if (std::fscanf(f, "%3s %u", k, &nr) != 2)
 		return 1;
-	host_write(GHCI_LEGACY_APERTURE_BASE, 0x1000);
-	host_write(GHCI_LEGACY_APERTURE_LIMIT, 0x60000);
 	host_write(GHCI_RING_BASE, ring);
 	host_write(GHCI_RING_SIZE, 0x1000u);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
@@ -621,9 +678,8 @@ int compute_main()
 			poke32(ring + 4 * wp++, v);
 		} else if (k[0] == 'F' && std::fscanf(f, "%x", &v) == 1) {
 			host_write(GHCI_RING_WPTR, wp);
-			for (int i = 0; i < 200000 && host_read(GHCI_LEGACY_FENCE_LAST) != v; i++)
+			for (int i = 0; i < 200000 && !(host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE); i++)
 				;
-			expect("FENCE_LAST", host_read(GHCI_LEGACY_FENCE_LAST), v);
 			expect("STATUS (RUNNING)", (host_read(GHCI_STATUS) & GHCI_STATUS_RUNNING) != 0, 1);
 			expect("RING_RPTR", host_read(GHCI_RING_RPTR), wp);
 			expect("IRQ FENCE", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);
@@ -640,7 +696,7 @@ int compute_main()
 				((GHCI_FAULT_STAGE_CS << 16) | (GHCI_UNIT_SU << 4) | GHCI_FAULT_KIND_INVALID_OP) : v;
 			expect("FAULT_INFO", host_read(GHCI_FAULT_INFO), exp_info);
 			expect("IRQ FAULT", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FAULT, GHCI_IRQ_FAULT);
-			expect("FENCE_LAST after the fault", host_read(GHCI_LEGACY_FENCE_LAST), fence);
+			(void)fence;
 		} else if (k[0] == 'E' && std::fscanf(f, "%x %x", &a, &v) == 2) {
 			checked++;
 			if (peek32(a) != v) {
@@ -748,9 +804,8 @@ int main(int argc, char **argv)
 			for (int i = 0; i < 4; i++)
 				ref[0x30000 + y * 256 + x * 4 + i] = (uint8_t)(0x13572468u >> (8 * i));
 	host_write(GHCI_RING_WPTR, ring_wp);
-	for (int i = 0; i < 10000 && host_read(GHCI_LEGACY_FENCE_LAST) != 77; i++)
+	for (int i = 0; i < 10000 && peek32(fence) != 77; i++)
 		;
-	expect("FENCE_LAST", host_read(GHCI_LEGACY_FENCE_LAST), 77);
 	expect("fence word", peek32(fence), 77);
 	expect("RING_RPTR", host_read(GHCI_RING_RPTR), ring_wp);
 	expect("IRQ FENCE", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);

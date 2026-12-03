@@ -420,8 +420,8 @@ module atg_top_caps_harness #(
 		/* Word 13: PROT_CAPS */
 		check_word(13, mem.peek32(TARGET + 13 * 4), dut.cp.u_caps.prot_caps);
 
-		/* Word 14: PERF_SRC */
-		check_word(14, mem.peek32(TARGET + 14 * 4), dut.cp.u_caps.perf_src);
+		/* Word 14: SESSION_LIMITS */
+		check_word(14, mem.peek32(TARGET + 14 * 4), dut.cp.u_caps.caps_rom[14]);
 
 		/* Word 15: FMT_LIMITS */
 		check_word(15, mem.peek32(TARGET + 15 * 4), dut.cp.u_caps.fmt_limits);

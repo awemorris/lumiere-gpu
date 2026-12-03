@@ -151,7 +151,6 @@ module atg_cp_caps #(
 	output wire [31:0] device_version,
 	output wire [31:0] mem_cache_cfg,
 	output wire [31:0] prot_caps,
-	output wire [31:0] perf_src,
 	output wire [31:0] fmt_limits,
 	output wire [31:0] extcap_present,
 
@@ -433,7 +432,6 @@ module atg_cp_caps #(
 	assign device_version = DEVICE_VERSION;
 	assign mem_cache_cfg = calc_mem_cache_cfg;
 	assign prot_caps = calc_prot_caps;
-	assign perf_src = PERF_SRC;
 	assign fmt_limits = {28'd0, MRT_COUNT[3:0]};
 	assign extcap_present = calc_extcap_present;
 

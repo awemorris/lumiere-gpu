@@ -53,7 +53,6 @@ module atg_top_fw_harness #(
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	localparam [16:0] GHCI_REG_EXTCAP_PTR    = 17'h0000C;
-	localparam [16:0] GHCI_LEGACY_FENCE_LAST = 17'h00070;
 	localparam [7:0]  GHCI_XCAP_CPFW         = 8'd6;
 	localparam        GHCI_STATUS_STATE      = 16;
 
@@ -342,13 +341,31 @@ module atg_top_fw_harness #(
 	endtask
 
 	/* Rings the doorbell, waits for the fence, prints the cycles it took. */
+	task wait_fence_mem;
+		input [31:0] want;
+		input integer limit;
+		integer n;
+		begin
+			n = 0;
+			while (mem.peek32(FENCES) !== want && n < limit) begin
+				@(posedge clk);
+				n = n + 1;
+			end
+			if (mem.peek32(FENCES) !== want) begin
+				errors = errors + 1;
+				$display("FAIL atg_top_fw(%0s): fence mem = %h, expected %h",
+					NAME, mem.peek32(FENCES), want);
+			end
+		end
+	endtask
+
 	task doorbell_and_wait;
 		input [8*24-1:0] what;
 		time t0;
 		begin
 			t0 = $time;
 			host_write(GHCI_RING_WPTR, wp);
-			wait_reg(GHCI_LEGACY_FENCE_LAST, fence_value, 32'hFFFFFFFF, 20000);
+			wait_fence_mem(fence_value, 20000);
 			expect_reg(GHCI_RING_RPTR, wp, 32'hFFFFFFFF);
 			$display("info atg_top_fw(%0s): %0s: %0d cycles to the fence", NAME, what,
 				($time - t0) / 10);
@@ -479,7 +496,6 @@ module atg_top_fw_harness #(
 		host_write(GHCI_IRQ_STATUS, 32'h7F);
 		host_write(GHCI_IRQ_ENABLE, (32'd1 << GHCI_IRQ_FENCE));
 		mem.poke32(FENCES, 32'd0);
-		host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 		host_write(GHCI_CPFW_CTRL, 32'd1 << GHCI_CPFW_CTRL_RUN);
 		wait_reg(GHCI_CPFW_STATUS, 32'h0201, 32'hFF09, 80000);	/* IDLE, READY, running (the boot clears the DMEM) */
 		expect_reg(GHCI_CPFW_VERSION, 32'h00020001, 32'hFFFFFFFF);
@@ -663,7 +679,6 @@ module atg_top_fw_harness #(
 		wp = 0;
 		host_write(GHCI_IRQ_STATUS, 32'h1FF);
 		mem.poke32(FENCES, fence_value);
-		host_write(GHCI_LEGACY_FENCE_LAST, fence_value);
 		host_write(GHCI_CPFW_CTRL, 32'd1 << GHCI_CPFW_CTRL_RUN);
 		wait_reg(GHCI_CPFW_STATUS, 32'h0201, 32'hFF09, 80000);
 		expect_reg(GHCI_CPFW_MBOX0 + 12, DATA_CHECK, 32'hFFFFFFFF);	/* .data restored */
@@ -741,12 +756,15 @@ module atg_top_fw_harness #(
 		ring_fence;
 		host_write(GHCI_RING_WPTR, wp);
 		repeat (300) @(posedge clk);
-		expect_reg(GHCI_LEGACY_FENCE_LAST, fence_value - 1, 32'hFFFFFFFF);
+		if (mem.peek32(FENCES) !== fence_value - 1) begin
+			errors = errors + 1;
+			$display("FAIL atg_top_fw(%0s): fence mem advanced during HALT", NAME);
+		end
 		expect_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_HALTED, 32'd1 << GHCI_STATUS_HALTED);
 
 		/* Clear HALT and verify it executes. */
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, fence_value, 32'hFFFFFFFF, 20000);
+		wait_fence_mem(fence_value, 20000);
 		expect_reg(GHCI_RING_RPTR, wp, 32'hFFFFFFFF);
 		if (errors == 0)
 			$display("PASS atg_top_fw(%0s).halt", NAME);

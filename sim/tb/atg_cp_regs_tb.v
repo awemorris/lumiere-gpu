@@ -91,7 +91,6 @@ module regs_bench #(
 		.device_version(),
 		.mem_cache_cfg(cap_mem_cache_cfg),
 		.prot_caps(),
-		.perf_src(cap_perf_src),
 		.fmt_limits(),
 		.extcap_present(),
 		.fmt_idx(tb_fmt_idx),
@@ -360,10 +359,6 @@ module atg_cp_regs_tb;
 		expect0("extcap", GHCI_PERF_SRC0 + 17'd4, 32'd0);
 		expect0("extcap", GHCI_PERF_SRC0 + 17'd8, 32'd0);
 		expect0("extcap", GHCI_PERF_SRC0 + 17'd12, 32'd0);
-		if (b0.cap_perf_src !== 32'hFFFF0801) begin
-			errors = errors + 1;
-			$display("FAIL atg_cp_regs.extcap: PERF_SRC %h from caps", b0.cap_perf_src);
-		end
 		if (errors == e0)
 			$display("PASS atg_cp_regs.extcap");
 		e0 = errors;

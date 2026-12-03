@@ -559,7 +559,7 @@ void fw_prot_mark_faulted(uint32_t session_id);
 int fw_prot_is_faulted(uint32_t session_id);
 void fw_ghci_mark_faulted(void);
 uint32_t ghci_bound_session(void);
-void ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word);
+int ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word);
 int fw_prot_open(uint32_t tag);
 int fw_prot_own(uint32_t tag, uint32_t address, uint32_t bytes, int read_only);
 void fw_prot_disown(uint32_t tag, uint32_t address, uint32_t bytes);

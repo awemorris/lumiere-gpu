@@ -276,23 +276,11 @@ module atg_kc705_pcie_tb;
 			n = n + 1;
 		end
 		wr(GHCI_REG_CTRL, 32'd1 << GHCI_CTRL_IRQ_GLOBAL);
-		/* msi */
-		wr(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_SOFT);
-		expect_msi(0);
-		wr(GHCI_IRQ_SET, 32'd1 << GHCI_IRQ_SOFT);
-		expect_msi(1);
-		wr(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_SOFT);	/* leaves it 1 */
-		expect_msi(2);
-		wr(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT);	/* clears it */
-		expect_msi(2);
-		wr(GHCI_IRQ_SET, 32'd1 << GHCI_IRQ_SOFT);
-		expect_msi(3);
-		wr(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT);
-		/* DISP2 MMIO window retired in GHCI 1.0 */
-		wr(GHCI_IRQ_ENABLE, 32'd0);
+		/* DISP2 MMIO and soft IRQ retired in GHCI 1.0 */
+		wr(GHCI_REG_IRQ_ENABLE, 32'd0);
 		if (errors == 0)
 			$display("PASS atg_kc705_pcie.msi");
-		expect_reg(GHCI_STATUS, 32'd0, 32'd1 << GHCI_STATUS_FAULT);
+		expect_reg(GHCI_REG_STATUS, 32'd0, 32'd1 << GHCI_STATUS_FAULTED);
 		if (errors == 0)
 			$display("PASS atg_kc705_pcie");
 		else

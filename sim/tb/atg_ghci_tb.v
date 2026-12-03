@@ -86,7 +86,6 @@ module atg_ghci_tb;
 		.device_version(),
 		.mem_cache_cfg(cap_mem_cache_cfg),
 		.prot_caps(),
-		.perf_src(cap_perf_src),
 		.fmt_limits(),
 		.extcap_present(),
 		.fmt_idx(8'd0),
@@ -299,7 +298,7 @@ module atg_ghci_tb;
 		end
 
 		if (cap_dev_caps[0] !== 1'b1) begin
-			$display("FAIL: DEVICE_CAPS GSI1 bit not set (cap_dev_caps=%h)", cap_dev_caps);
+			$display("FAIL: DEVICE_CAPS UMA bit not set (cap_dev_caps=%h)", cap_dev_caps);
 			errors = errors + 1;
 		end else begin
 			$display("PASS: GHCI 1.0 u_caps DEVICE_CAPS = %h", cap_dev_caps);

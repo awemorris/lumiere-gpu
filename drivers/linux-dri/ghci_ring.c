@@ -330,12 +330,12 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	u64 seq;
 	int ret;
 
-	memset(gdev->caps_buf, 0, GHCI_CAPS_TOTAL_BYTES);
+	memset(gdev->caps_buf, 0, GHCI_CAPS_MAX_BUF_BYTES);
 
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_QUERY_CAPS, 5, 0);
 	p[1] = lower_32_bits(gdev->caps_dma);
 	p[2] = upper_32_bits(gdev->caps_dma);
-	p[3] = GHCI_CAPS_TOTAL_BYTES;
+	p[3] = GHCI_CAPS_MAX_BUF_BYTES;
 	p[4] = 0;
 
 	mutex_lock(&gdev->ring_lock);
@@ -352,7 +352,7 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	for (i = 0; i < GHCI_CAPS_TOTAL_DWORDS; i++)
+	for (i = 0; i < GHCI_CAPS_MAX_DWORDS; i++)
 		gdev->caps[i] = le32_to_cpu(((__le32 *)gdev->caps_buf)[i]);
 	return 0;
 }

@@ -300,7 +300,8 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
                             ? GHCI_VERTEX_INPUT_RATE_INSTANCE
                             : GHCI_VERTEX_INPUT_RATE_VERTEX;
          pipeline->pso.attributes[loc] =
-            GHCI_VERTEX_ATTR_PACK(a->format, a->binding, rate, a->offset);
+            GHCI_VERTEX_ATTR_PACK(ghcivk_vk_to_ghci_format(a->format),
+                                  a->binding, rate, a->offset);
       }
 
       uint32_t strides_dw = 0;

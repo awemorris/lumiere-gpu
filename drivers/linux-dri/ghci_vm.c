@@ -163,16 +163,25 @@ static int ghci_hw_session_open(struct ghci_device *gdev, u32 session_id)
 		return ret;
 
 	{
-		u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
-		u32 fsid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
+		bool failed = false;
 
-		if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
-		     fsid == session_id) ||
-		    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
-			if (fi)
+		mutex_lock(&gdev->reset_lock);
+		{
+			u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
+			u32 fsid = GHCI_FAULT_SESSION_ID(
+				ghci_read(gdev, GHCI_REG_FAULT_SESSION));
+
+			if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
+			    fsid == session_id) {
 				ghci_write(gdev, GHCI_REG_FAULT_INFO, fi);
-			return -ENOMEM;
+				failed = true;
+			} else if (ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
+				failed = true;
+			}
 		}
+		mutex_unlock(&gdev->reset_lock);
+		if (failed)
+			return -ENOMEM;
 	}
 
 	return 0;
@@ -276,10 +285,12 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 	}
 
 	if (ghci_has_walker(gdev)) {
+		u32 max_total = (gdev->max_client_sessions ?
+			gdev->max_client_sessions : GHCI_MAX_CLIENT_SESSIONS) + 1u;
+
 		mutex_lock(&gdev->session_lock);
-		sid = find_first_zero_bit(&gdev->session_bitmap,
-					  GHCI_TOTAL_SESSIONS);
-		if (sid >= GHCI_TOTAL_SESSIONS) {
+		sid = find_first_zero_bit(&gdev->session_bitmap, max_total);
+		if (sid >= max_total) {
 			mutex_unlock(&gdev->session_lock);
 			drm_sched_entity_destroy(&vm->entity);
 			mutex_destroy(&vm->lock);
@@ -804,7 +815,9 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 	if (!ghci_has_walker(gdev))
 		return 0;
 
-	for (sid = 1; sid < GHCI_TOTAL_SESSIONS; sid++) {
+	for (sid = 1; sid <= (gdev->max_client_sessions ?
+			      gdev->max_client_sessions :
+			      GHCI_MAX_CLIENT_SESSIONS); sid++) {
 		struct ghci_vm *vm = ghci_vm_lookup_session(gdev, sid);
 		struct rb_node *node;
 

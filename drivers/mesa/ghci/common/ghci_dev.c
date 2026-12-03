@@ -69,15 +69,15 @@ ghci_dev_init(struct ghci_dev *dev, int fd)
 }
 
 uint32_t
-ghci_dev_format_caps(const struct ghci_dev *dev, unsigned vk_format)
+ghci_dev_format_caps(const struct ghci_dev *dev, unsigned ghci_format)
 {
    uint32_t first = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_FIRST_REG);
    uint32_t count = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_COUNT_REG);
 
-   if (vk_format >= count || first + vk_format >= GHCI_CAPS_TOTAL_DWORDS)
+   if (ghci_format >= count || first + ghci_format >= GHCI_CAPS_MAX_DWORDS)
       return 0;
 
-   return dev->caps[first + vk_format];
+   return dev->caps[first + ghci_format];
 }
 
 int

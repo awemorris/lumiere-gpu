@@ -197,6 +197,23 @@ module atg_top_harness #(
 		end
 	endtask
 
+	task wait_fence_mem;
+		input [31:0] want;
+		integer n;
+		begin
+			n = 0;
+			while (mem.peek32(FENCES) !== want && n < 50000) begin
+				@(posedge clk);
+				n = n + 1;
+			end
+			if (mem.peek32(FENCES) !== want) begin
+				errors = errors + 1;
+				$display("FAIL atg_top(%0s): fence mem = %h, expected %h",
+					NAME, mem.peek32(FENCES), want);
+			end
+		end
+	endtask
+
 	/* A word of GPU memory, in the memory and the reference. */
 	task mem_put;
 		input [31:0] addr;
@@ -358,7 +375,7 @@ module atg_top_harness #(
 			ring_fence(8'h12, fence_seq);
 			refm[(FENCES - REF_BASE) / 4] = fence_seq;
 			host_write(GHCI_RING_WPTR, wp);
-			wait_reg(GHCI_LEGACY_FENCE_LAST, fence_seq, 32'hFFFFFFFF);
+			wait_fence_mem(fence_seq);
 			is16 = opw[8];
 			ps = is16 ? 2 : 4;
 			mask = is16 ? 32'hFFFFFFFE : 32'hFFFFFFFC;
@@ -427,7 +444,7 @@ module atg_top_harness #(
 			ring_fence(8'h15, fence_seq);
 			refm[(FENCES - REF_BASE) / 4] = fence_seq;
 			host_write(GHCI_RING_WPTR, wp);
-			wait_reg(GHCI_LEGACY_FENCE_LAST, fence_seq, 32'hFFFFFFFF);
+			wait_fence_mem(fence_seq);
 			x = dx;
 			while (x < dx + w) begin
 				xs = x;
@@ -545,13 +562,11 @@ module atg_top_harness #(
 		expect_reg(GHCI_GCLK_HZ, 32'h00000000, 32'hFFFFFFFF);
 		expect_reg(GHCI_EXTCAP, 32'h00000000, 32'hFFFFFFFF);
 
-		/* Scratchpad register test. */
-		host_write(GHCI_SCRATCH, 32'hCAFEF00D);
-		expect_reg(GHCI_SCRATCH, 32'hCAFEF00D, 32'hFFFFFFFF);
-		host_write_strb(GHCI_SCRATCH, 32'h11223344, 4'b1000);
-		expect_reg(GHCI_SCRATCH, 32'h11FEF00D, 32'hFFFFFFFF);
-		expect_reg(GHCI_STATUS, (32'd1 << GHCI_STATUS_AXI_IDLE) | (32'd1 << GHCI_STATUS_MEM_READY),
-			(32'd1 << GHCI_STATUS_AXI_IDLE) | (32'd1 << GHCI_STATUS_MEM_READY));
+		/* Retired scratchpad register reads 0. */
+		host_write(17'h00044, 32'hCAFEF00D);
+		expect_reg(17'h00044, 32'd0, 32'hFFFFFFFF);
+		expect_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_MEM_READY,
+			32'd1 << GHCI_STATUS_MEM_READY);
 
 		/* Command ring bring-up. */
 		wp = 0;
@@ -562,7 +577,6 @@ module atg_top_harness #(
 		host_write(GHCI_IRQ_STATUS, 32'h1FF);
 		host_write(GHCI_IRQ_ENABLE, (32'd1 << GHCI_IRQ_FENCE) | (32'd1 << GHCI_IRQ_FAULT));
 		mem_put(FENCES, 32'd0);
-		host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
 		expect_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_RUNNING, 32'd1 << GHCI_STATUS_RUNNING);
 
@@ -693,7 +707,7 @@ module atg_top_harness #(
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_HALT) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
 		wait_reg(GHCI_STATUS, (32'd1 << GHCI_STATUS_HALTED), (32'd1 << GHCI_STATUS_HALTED));
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
-		wait_reg(GHCI_LEGACY_FENCE_LAST, fence_seq, 32'hFFFFFFFF);
+		wait_fence_mem(fence_seq);
 		for (n = 2; n < 22; n = n + 1)
 			for (k = 3; k < 53; k = k + 1)
 				refm[(32'h00044000 + n * 512 + k * 4 - REF_BASE) / 4] =
@@ -755,43 +769,15 @@ module atg_top_harness #(
 		expect_reg(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_HALTED, 32'hFFFFFFFF);
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
 		host_write(GHCI_IRQ_STATUS, 32'h1FF);
-		host_write(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_SOFT);
-		host_write(GHCI_IRQ_SET, 32'd1 << GHCI_IRQ_SOFT);
-		expect_reg(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT, 32'hFFFFFFFF);
-		if (!irq)
-			fail_msg("no soft interrupt");
-		host_write(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT);
-		expect_reg(GHCI_IRQ_STATUS, 32'd0, 32'hFFFFFFFF);
-		if (irq)
-			fail_msg("soft interrupt not cleared");
-
-		/* X7: IRQ_GLOBAL = 0 test: IRQ_ENABLE[5] = 1, IRQ_SET[5] = 1, CTRL.IRQ_GLOBAL = 0 -> irq = 0.
-		   Then CTRL.IRQ_GLOBAL = 1 -> irq = 1. */
-		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN); /* IRQ_GLOBAL = 0 */
-		host_write(GHCI_IRQ_STATUS, 32'h1FF);
-		host_write(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_SOFT);
-		host_write(GHCI_IRQ_SET, 32'd1 << GHCI_IRQ_SOFT);
-		expect_reg(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT, 32'hFFFFFFFF);
-		if (irq)
-			fail_msg("irq asserted while IRQ_GLOBAL = 0");
-		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
-		repeat (2) @(posedge clk);
-		if (!irq)
-			fail_msg("irq not asserted after IRQ_GLOBAL = 1");
-		host_write(GHCI_IRQ_STATUS, 32'd1 << GHCI_IRQ_SOFT);
-		expect_reg(GHCI_IRQ_STATUS, 32'd0, 32'hFFFFFFFF);
-		if (irq)
-			fail_msg("soft interrupt not cleared");
 
 		/* The ring: a FILL and a FENCE with its interrupt. */
 		host_write(GHCI_IRQ_STATUS, 32'h1FF);
 		host_write(GHCI_IRQ_ENABLE, 32'd1 << GHCI_IRQ_FENCE);
 		mem_put(FENCES, 32'd0);
-		host_write(GHCI_LEGACY_FENCE_LAST, 32'd0);
 		ring_fill(32'h00033000, 256, 2, 1, 7, 4, 32'hC0FFEE01);
 		ring_fence(8'h23, 32'd1);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd1, 32'hFFFFFFFF);
+		wait_fence_mem(32'd1);
 		refm[(FENCES - REF_BASE) / 4] = 32'd1;
 		compare_ref("ring fill and fence");
 		expect_reg(GHCI_RING_RPTR, wp, 32'hFFFFFFFF);
@@ -812,7 +798,7 @@ module atg_top_harness #(
 		ring_put(hdr(1'b0, 6'd6, 8'h32, 8'd0, 8'd0));
 		ring_fence(8'h34, 32'd2);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd2, 32'hFFFFFFFF);
+		wait_fence_mem(32'd2);
 		refm[(FENCES - REF_BASE) / 4] = 32'd2;
 		refm[(FENCES + 32'h10 - REF_BASE) / 4] = 32'hAAAA0001;
 		refm[(FENCES + 32'h14 - REF_BASE) / 4] = 32'hBBBB0002;
@@ -827,9 +813,10 @@ module atg_top_harness #(
 		ring_fence(8'h42, 32'd3);
 		host_write(GHCI_RING_WPTR, wp);
 		repeat (400) @(posedge clk);
-		expect_reg(GHCI_LEGACY_FENCE_LAST, 32'd2, 32'hFFFFFFFF);
+		if (mem.peek32(FENCES) !== 32'd2)
+			fail_msg("WAIT_FENCE did not wait");
 		mem_put(FENCES + 32'h20, 32'h00000007);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd3, 32'hFFFFFFFF);
+		wait_fence_mem(32'd3);
 		refm[(FENCES - REF_BASE) / 4] = 32'd3;
 		compare_ref("WAIT_FENCE");
 
@@ -841,15 +828,17 @@ module atg_top_harness #(
 		ring_fence(8'h52, 32'd11);
 		host_write(GHCI_RING_WPTR, wp);
 		repeat (200) @(posedge clk);
-		expect_reg(GHCI_LEGACY_FENCE_LAST, 32'd3, 32'hFFFFFFFF);
+		if (mem.peek32(FENCES) !== 32'd3)
+			fail_msg("HALT did not hold fences");
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_HALT) |
 			(32'd1 << GHCI_CTRL_STEP) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd10, 32'hFFFFFFFF);
+		wait_fence_mem(32'd10);
 		repeat (200) @(posedge clk);
-		expect_reg(GHCI_LEGACY_FENCE_LAST, 32'd10, 32'hFFFFFFFF);
+		if (mem.peek32(FENCES) !== 32'd10)
+			fail_msg("STEP ran more than one fence");
 		expect_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_HALTED, 32'd1 << GHCI_STATUS_HALTED);
 		host_write(GHCI_CTRL, (32'd1 << GHCI_CTRL_RUN) | (32'd1 << GHCI_CTRL_IRQ_GLOBAL));
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd11, 32'hFFFFFFFF);
+		wait_fence_mem(32'd11);
 		refm[(FENCES - REF_BASE) / 4] = 32'd11;
 		expect_reg(GHCI_RING_RPTR, wp, 32'hFFFFFFFF);
 
@@ -876,7 +865,7 @@ module atg_top_harness #(
 		ring_fill(32'h00033800, 128, 0, 0, 3, 2, 32'h0FEEDBAC);
 		ring_fence(8'h62, 32'd12);
 		host_write(GHCI_RING_WPTR, wp);
-		wait_reg(GHCI_LEGACY_FENCE_LAST, 32'd12, 32'hFFFFFFFF);
+		wait_fence_mem(32'd12);
 		refm[(FENCES - REF_BASE) / 4] = 32'd12;
 		compare_ref("ring after fault and RESET");
 

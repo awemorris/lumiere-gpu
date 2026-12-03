@@ -40,6 +40,7 @@
 
 module atg_kc705_top_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	`include "atg_config.vh"
 
 	reg sys_clk = 1'b0;
@@ -269,7 +270,7 @@ module atg_kc705_top_tb;
 	task check_extcap;
 		reg [31:0] off, m;
 		begin
-			jr(GHCI_REG_EXTCAP_PTR, off);
+			jr(17'h0000C, off);
 			if (off != 32'd0)
 				fail("GHCI 1.0 EXTCAP_PTR is non-zero");
 			jr(17'h00100, m);
@@ -297,7 +298,7 @@ module atg_kc705_top_tb;
 		expect_reg(GHCI_REG_MAGIC, GHCI_MAGIC_VALUE, 32'hFFFFFFFF);
 		jw(17'h00044, 32'h4B373035);
 		expect_reg(17'h00044, 32'h00000000, 32'hFFFFFFFF);
-		expect_reg(GHCI_REG_BOOT_CAPS, 32'h00000001, 32'h00000007);
+		expect_reg(GHCI_REG_BOOT_CAPS, 32'h00000003, 32'h00000007);
 		check_extcap;
 		n = 0;
 		jr(GHCI_REG_STATUS, v);
@@ -355,13 +356,13 @@ module atg_kc705_top_tb;
 		jw(GHCI_REG_RING_BASE_LO, FB + 32'h10000);
 		jw(GHCI_REG_RING_BASE_HI, 32'd0);
 		jw(GHCI_REG_RING_SIZE, 32'h00010000); /* 64 KiB */
-		jw(GHCI_LEGACY_FENCE_LAST, 32'd0);
 		jw(GHCI_REG_CTRL, 32'd1 << GHCI_CTRL_RUN);
 		jw(GHCI_REG_RING_WPTR, wp);
 		n = 0;
-		jr(GHCI_LEGACY_FENCE_LAST, v);
+		v = dut.mig.mem.peek32(FB_OFF + 32'h20000);
 		while (v != 32'd1 && n < 200) begin
-			jr(GHCI_LEGACY_FENCE_LAST, v);
+			dut.jtag.bscan.idle(10);
+			v = dut.mig.mem.peek32(FB_OFF + 32'h20000);
 			n = n + 1;
 		end
 		if (v != 32'd1)

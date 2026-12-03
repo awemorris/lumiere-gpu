@@ -58,6 +58,7 @@ module atg_blt_rsv_tbc #(
 	output reg fin
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LB = LINE_BYTES;
 	localparam LBITS = LINE_BYTES * 8;

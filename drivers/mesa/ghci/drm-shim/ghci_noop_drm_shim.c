@@ -56,7 +56,7 @@ struct ghci_shim_syncobj {
 #define GHCI_SHIM_MAX_VMS      256u
 #define GHCI_SHIM_MAX_SYNCOBJS 1024u
 
-static uint32_t ghci_shim_caps[GHCI_CAPS_TOTAL_DWORDS];
+static uint32_t ghci_shim_caps[GHCI_CAPS_MAX_DWORDS];
 static uint64_t ghci_shim_next_addr = 0x100000;
 static bool ghci_shim_mmu = false;
 
@@ -87,20 +87,20 @@ ghci_shim_example_caps(uint32_t *c)
    const uint32_t rt = F_SAMPLED | F_LINEAR | F_COLOR | F_BLEND |
                        F_BLIT_SRC | F_BLIT_DST;
 
-   memset(c, 0, GHCI_CAPS_TOTAL_BYTES);
+   memset(c, 0, sizeof(ghci_shim_caps));
    c[GHCI_CAPS_WORD_BLOCK_ID] = 0x50414347u; /* "GCAP" */
-   c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_TOTAL_DWORDS << 16) | 1u;
+   c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_MAX_DWORDS << 16) | 1u;
    c[GHCI_CAPS_WORD_DEVICE_CAPS] = GHCI_DEV_CAP_GSI1 |
                                    GHCI_DEV_CAP_SECONDARY_RING |
                                    GHCI_DEV_CAP_INDIRECT_DRAW |
                                    GHCI_DEV_CAP_BLT |
                                    GHCI_DEV_CAP_DISP |
-                                   (ghci_shim_mmu ? GHCI_DEV_CAP_HW_WALKER : 0) |
+                                   (ghci_shim_mmu ? GHCI_DEV_CAP_MMU : 0) |
                                    (8u << 8) | (1u << 16);
    c[GHCI_CAPS_WORD_EXT_CAP_FEATURE] = (1u << 16) | (16u << 20) |
                                        GHCI_EXT_FEAT_LOGIC_OP |
-                                       GHCI_EXT_FEAT_FAST_CLEAR |
-                                       GHCI_EXT_FEAT_HW_CURSOR;
+                                       GHCI_EXT_FEAT_FAST_CLEAR;
+   c[GHCI_CAP_WORD_DISP_INFO] = (1u << 18); /* HAS_CURSOR */
    c[GHCI_CAPS_WORD_EXT_CAP_FMT0] = GHCI_EXT_FMT_TU_BILINEAR | (1u << 9) |
                                     (1u << 12);
    c[GHCI_CAPS_WORD_RESIDENT_WARPS] = (32u << 16) | 16u;
@@ -114,7 +114,7 @@ ghci_shim_example_caps(uint32_t *c)
 
    uint32_t *f = &c[GHCI_CAPS_WORD_FMT_BASE];
    f[GHCI_FMT_R8G8B8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt) |
-                                FMT_BUF(B_VERTEX | B_UNIFORM);
+                                FMT_BUF(B_VERTEX);
    f[GHCI_FMT_B8G8R8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt);
    f[GHCI_FMT_R8G8B8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
    f[GHCI_FMT_B8G8R8A8_SRGB] = FMT_OPT(rt) | FMT_LIN(rt);
@@ -124,14 +124,13 @@ ghci_shim_example_caps(uint32_t *c)
    f[GHCI_FMT_D32_SFLOAT] = FMT_OPT(F_DS | F_SAMPLED) |
                             FMT_LIN(F_DS | F_SAMPLED);
    f[GHCI_FMT_R32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
-                            FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
-   f[GHCI_FMT_R32G32_SFLOAT] = FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
+                            FMT_BUF(B_VERTEX | B_STORAGE);
+   f[GHCI_FMT_R32G32_SFLOAT] = FMT_BUF(B_VERTEX | B_STORAGE);
    f[GHCI_FMT_R32G32B32_SFLOAT] = FMT_BUF(B_VERTEX);
    f[GHCI_FMT_R32G32B32A32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
-                                      FMT_BUF(B_VERTEX | B_UNIFORM |
-                                              B_STORAGE);
+                                      FMT_BUF(B_VERTEX | B_STORAGE);
    f[GHCI_FMT_R32_UINT] = FMT_OPT(F_STORAGE) |
-                          FMT_BUF(B_VERTEX | B_UNIFORM | B_STORAGE);
+                          FMT_BUF(B_VERTEX | B_STORAGE);
 }
 
 static void
@@ -147,8 +146,8 @@ ghci_shim_load_caps(void)
       return;
 
    FILE *f = fopen(path, "rb");
-   if (!f || fread(ghci_shim_caps, 1, GHCI_CAPS_TOTAL_BYTES, f) !=
-                GHCI_CAPS_TOTAL_BYTES) {
+   if (!f || fread(ghci_shim_caps, 1, GHCI_CAPS_STD_BYTES, f) <
+                GHCI_CAPS_STD_BYTES) {
       mesa_loge("ghci drm-shim: can not read 768 bytes from %s", path);
       abort();
    }
@@ -504,7 +503,7 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
                                      : DRM_GHCI_PROTECTION_IOMMU,
          .pci_vendor = 0x10ee,
          .pci_device = 0x7024,
-         .caps_bytes = GHCI_CAPS_TOTAL_BYTES,
+         .caps_bytes = GHCI_CAPS_MAX_BUF_BYTES,
          .gclk_hz = ghci_shim_caps[GHCI_CAPS_WORD_GCLK_HZ],
          .max_chunks = 64,
          .max_chunk_dwords = 1u << 20,

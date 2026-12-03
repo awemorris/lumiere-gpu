@@ -33,7 +33,7 @@ extern "C" {
 struct ghci_dev {
    int fd;
    struct drm_ghci_dev_info info;
-   uint32_t caps[GHCI_CAPS_TOTAL_DWORDS];
+   uint32_t caps[GHCI_CAPS_MAX_DWORDS];
 };
 
 /*
@@ -46,7 +46,7 @@ int ghci_dev_init(struct ghci_dev *dev, int fd);
 static inline uint32_t
 ghci_dev_caps(const struct ghci_dev *dev, unsigned word)
 {
-   return word < GHCI_CAPS_TOTAL_DWORDS ? dev->caps[word] : 0;
+   return word < GHCI_CAPS_MAX_DWORDS ? dev->caps[word] : 0;
 }
 
 /* A field of a capability word: bits hi..lo. */
@@ -58,9 +58,9 @@ ghci_bits(uint32_t word, unsigned hi, unsigned lo)
 
 /*
  * The per-format entry of the capability block (ghci.md 3.2.5) for a
- * VkFormat value below 157, or 0.
+ * GhciFormat value below count, or 0.
  */
-uint32_t ghci_dev_format_caps(const struct ghci_dev *dev, unsigned vk_format);
+uint32_t ghci_dev_format_caps(const struct ghci_dev *dev, unsigned ghci_format);
 
 struct ghci_bo {
    uint32_t handle;

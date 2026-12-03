@@ -126,7 +126,7 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 			.flags = (gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ) |
 				 (gdev->has_display ?
 					  DRM_GHCI_DEV_INFO_DISPLAY : 0),
-			.caps_bytes = GHCI_CAPS_TOTAL_BYTES,
+			.caps_bytes = GHCI_CAPS_MAX_BUF_BYTES,
 			.gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ),
 			.max_chunks = GHCI_MAX_CHUNKS,
 			.max_chunk_dwords = GHCI_MAX_CHUNK_DWORDS,
@@ -561,13 +561,22 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 			ret = wret;
 		} else {
 			{
-				u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
-				u32 fsid = GHCI_FAULT_SESSION_ID(
-					ghci_read(gdev, GHCI_REG_FAULT_SESSION));
+				bool faulted = false;
 
-				if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
-				     fsid == vm->session_id) ||
-				    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
+				mutex_lock(&gdev->reset_lock);
+				{
+					u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
+					u32 fsid = GHCI_FAULT_SESSION_ID(
+						ghci_read(gdev, GHCI_REG_FAULT_SESSION));
+
+					if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
+					     fsid == vm->session_id) ||
+					    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0)
+						faulted = true;
+				}
+				mutex_unlock(&gdev->reset_lock);
+				if (faulted ||
+				    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 					ghci_sched_queue_fault(gdev);
 					flush_work(&gdev->fault_work);
 				}
@@ -603,31 +612,41 @@ static bool ghci_flat_opcode_allowed(u32 hdr)
 	u32 op = GHCI_HEADER_OPCODE(hdr);
 
 	switch (op) {
-	case GHCI_CMD_VM_MAP:
-	case GHCI_CMD_VM_UNMAP:
-	case GHCI_CMD_SESSION_OPEN:
-	case GHCI_CMD_SESSION_CLOSE:
-	case GHCI_CMD_BIND_SESSION:
-	case GHCI_CMD_QUERY_CAPS:
-	case GHCI_CMD_FAULT_LOG_SETUP:
-	case GHCI_CMD_VM_QUERY_PT_MEM:
-	case GHCI_CMD_MMU_ENABLE:
-	case GHCI_CMD_FENCE:
-	case GHCI_CMD_WAIT_FENCE:
-	case GHCI_CMD_DISP_SET:
-	case GHCI_CMD_FLIP:
-	case GHCI_CMD_DISP_SET_MODE:
-	case GHCI_CMD_DISP_QUERY_STATE:
-	case GHCI_CMD_DISP_SET_CURSOR:
-	case GHCI_CMD_DISP_QUERY_MODES:
-	case GHCI_CMD_DISP_EVENT_SETUP:
-	case GHCI_CMD_DISP_I2C_XFER:
-		return false;
+	case 0x00u: /* CMD_NOP */
+	case GHCI_CMD_BIND_PIPELINE:
+	case GHCI_CMD_BIND_DESCRIPTOR_SETS:
+	case GHCI_CMD_BIND_VERTEX_BUFFERS:
+	case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
+	case GHCI_CMD_BIND_INDEX_BUFFER:
+	case GHCI_CMD_SET_VIEWPORT_SCISSOR:
+	case GHCI_CMD_SET_PUSH_CONSTANTS:
+	case GHCI_CMD_DRAW:
+	case GHCI_CMD_DRAW_INDEXED:
+	case GHCI_CMD_DRAW_INDIRECT:
+	case GHCI_CMD_DRAW_MESH_TASKS:
+	case GHCI_CMD_BEGIN_RENDER_PASS:
+	case GHCI_CMD_END_RENDER_PASS:
+	case GHCI_CMD_LOAD_CONST:
+	case GHCI_CMD_DISPATCH_INDIRECT:
+	case GHCI_CMD_DISPATCH:
+	case GHCI_CMD_BARRIER:
+	case GHCI_CMD_WRITE_MEM:
+	case GHCI_CMD_RESET_QUERY_POOL:
+	case GHCI_CMD_COPY_QUERY_POOL_RESULTS:
+	case GHCI_CMD_COPY_BUFFER:
+	case GHCI_CMD_COPY_IMAGE:
+	case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
+	case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
+	case GHCI_CMD_BLIT_IMAGE:
+	case GHCI_CMD_RESOLVE_IMAGE:
+	case GHCI_CMD_CLEAR_COLOR_IMAGE:
+	case GHCI_CMD_CLEAR_DEPTH_STENCIL:
+		return true;
 	case GHCI_CMD_WRITE_TIMESTAMP:
 		/* flags[0] == 1 writes host physical DMA directly (primary only). */
 		return !(GHCI_HEADER_FLAGS(hdr) & 1u);
 	default:
-		return true;
+		return false;
 	}
 }
 

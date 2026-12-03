@@ -69,8 +69,8 @@ CONFIG_ROP_FAST_CLEAR          = 0
 # 5. Command Processor (CP) & Memory Hierarchy
 CONFIG_GPU_VA_BITS             = 30
 CONFIG_HOST_PA_BITS            = 40
-CONFIG_CP_AUTONOMOUS_MMU       = 0
-CONFIG_CP_USE_RV32_CORE        = 0
+CONFIG_CP_AUTONOMOUS_MMU       = 1
+CONFIG_CP_USE_RV32_CORE        = 1
 CONFIG_MC_ENABLE_PROT          = 0
 CONFIG_MC_L2_CACHE_KB          = 4
 CONFIG_MC_L2_WAYS              = 2
