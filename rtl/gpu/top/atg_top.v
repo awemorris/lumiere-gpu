@@ -299,7 +299,7 @@ module atg_top #(
 `else
 	parameter SU_LDS_BYTES = 0,
 `endif
-	parameter SU_VARY_WORDS = 16,
+	parameter SU_VARY_WORDS = 64,
 	/* Session protection (docs/ghci.md section 11.6; needs HAS_CPU): the MC's check, the CP's
 	 * atg_cp_prot.  Slots, grant entries (and clog2), PLB lines (and clog2). */
 `ifdef CFG_MC_ENABLE_PROT

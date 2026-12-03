@@ -745,7 +745,8 @@ ghci_shim_flat_opcode_allowed(uint32_t hdr)
    case GHCI_CMD_RESOLVE_IMAGE:
    case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
    case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
-      return !!(dev_caps & GHCI_DEV_CAP_BLT);
+      /* CP firmware emulates these in SW when GHCI_DEV_CAP_BLT == 0. */
+      return true;
    case GHCI_CMD_WRITE_TIMESTAMP:
       return !(GHCI_HEADER_FLAGS(hdr) & 1u);
    default:

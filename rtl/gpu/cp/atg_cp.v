@@ -847,9 +847,9 @@ module atg_cp #(
 		end else begin
 			hcr_we_r    <= s_hcr_we;
 			hcr_widx_r  <= s_hcr_widx;
-			hcr_wdata_r <= reg_wdata_disp;
-			hcr_wmask_r <= hcr_wmask_disp;
-			hcr_ridx_r  <= hcr_ridx_disp;
+			hcr_wdata_r <= s_hcr_wdata;
+			hcr_wmask_r <= s_hcr_wmask;
+			hcr_ridx_r  <= s_hcr_ridx;
 		end
 	end
 	assign hcr_we = hcr_we_r;
@@ -876,9 +876,9 @@ module atg_cp #(
 		end else begin
 			hcr_we_r    <= s_hcr_we;
 			hcr_widx_r  <= s_hcr_widx;
-			hcr_wdata_r <= reg_wdata_disp;
-			hcr_wmask_r <= hcr_wmask_disp;
-			hcr_ridx_r  <= hcr_ridx_disp;
+			hcr_wdata_r <= s_hcr_wdata;
+			hcr_wmask_r <= s_hcr_wmask;
+			hcr_ridx_r  <= s_hcr_ridx;
 		end
 	end
 	assign hcr_we = hcr_we_r;

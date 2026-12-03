@@ -76,6 +76,8 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
    uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t ext_feat = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
    uint32_t ext_fmt = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FMT0);
+   bool has_gfx = ((ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS) & 1u) != 0u) ||
+                  (((ext_feat >> 30) & 1u) != 0u);
 
    *features = (struct vk_features) {
       /* Required by Vulkan 1.0; the compiler bounds every buffer access by
@@ -92,9 +94,9 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .depthClamp = true,
       .depthBiasClamp = true,
       .fillModeNonSolid = false,
-      .occlusionQueryPrecise = true,
-      .vertexPipelineStoresAndAtomics = true,
-      .fragmentStoresAndAtomics = true,
+      .occlusionQueryPrecise = has_gfx,
+      .vertexPipelineStoresAndAtomics = has_gfx,
+      .fragmentStoresAndAtomics = has_gfx,
       .shaderUniformBufferArrayDynamicIndexing = true,
       .shaderStorageBufferArrayDynamicIndexing = true,
       .textureCompressionBC = (ext_fmt & 0x7fu) == 0x7fu,
@@ -437,14 +439,19 @@ ghcivk_GetPhysicalDeviceQueueFamilyProperties2(
    VkPhysicalDevice physicalDevice, uint32_t *pQueueFamilyPropertyCount,
    VkQueueFamilyProperties2 *pQueueFamilyProperties)
 {
+   VK_FROM_HANDLE(ghcivk_physical_device, pdev, physicalDevice);
+   bool has_gfx =
+      ((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_FMT_LIMITS) & 1u) != 0u) ||
+      (((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE) >> 30) &
+        1u) != 0u);
    VK_OUTARRAY_MAKE_TYPED(VkQueueFamilyProperties2, out,
                           pQueueFamilyProperties, pQueueFamilyPropertyCount);
 
    /* GHCI has one ring (ghci.md 6), so one queue of one family. */
    vk_outarray_append_typed(VkQueueFamilyProperties2, &out, p) {
       p->queueFamilyProperties = (VkQueueFamilyProperties) {
-         .queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT |
-                       VK_QUEUE_TRANSFER_BIT,
+         .queueFlags = (has_gfx ? VK_QUEUE_GRAPHICS_BIT : 0u) |
+                       VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT,
          .queueCount = 1,
          .timestampValidBits = 64,
          .minImageTransferGranularity = { 1, 1, 1 },

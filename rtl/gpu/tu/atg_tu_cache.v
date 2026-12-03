@@ -815,19 +815,19 @@ module atg_tu_cache #(
 		end
 		if (cur_ce_s[4]) begin
 			cur_a0[27:24] <= st_cap_cur_r[4] ? ta_addr[27:24] : ta_addr_q[{nxt_lane_r[4],  2'b00, 5'd24} +: 4];
-			cur_a0[31:28] <= st_cap_cur_r[4] ? ta_addr[31:28] : ta_addr_q[{nxt_lane_r[20], 2'b00, 5'd28} +: 4];
+			cur_a0[28 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] <= st_cap_cur_r[4] ? ta_addr[28 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] : ta_addr_q[{nxt_lane_r[20], 2'b00, 5'd28} +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))];
 		end
 		if (cur_ce_s[9]) begin
 			cur_a1[27:24] <= st_cap_cur_r[9] ? ta_addr[59:56] : ta_addr_q[{nxt_lane_r[9],  2'b01, 5'd24} +: 4];
-			cur_a1[31:28] <= st_cap_cur_r[9] ? ta_addr[63:60] : ta_addr_q[{nxt_lane_r[21], 2'b01, 5'd28} +: 4];
+			cur_a1[28 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] <= st_cap_cur_r[9] ? ta_addr[60 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] : ta_addr_q[{nxt_lane_r[21], 2'b01, 5'd28} +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))];
 		end
 		if (cur_ce_s[14]) begin
 			cur_a2[27:24] <= st_cap_cur_r[14] ? ta_addr[91:88] : ta_addr_q[{nxt_lane_r[14], 2'b10, 5'd24} +: 4];
-			cur_a2[31:28] <= st_cap_cur_r[14] ? ta_addr[95:92] : ta_addr_q[{nxt_lane_r[22], 2'b10, 5'd28} +: 4];
+			cur_a2[28 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] <= st_cap_cur_r[14] ? ta_addr[92 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] : ta_addr_q[{nxt_lane_r[22], 2'b10, 5'd28} +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))];
 		end
 		if (cur_ce_s[19]) begin
 			cur_a3[27:24] <= st_cap_cur_r[19] ? ta_addr[123:120] : ta_addr_q[{nxt_lane_r[19], 2'b11, 5'd24} +: 4];
-			cur_a3[31:28] <= st_cap_cur_r[19] ? ta_addr[127:124] : ta_addr_q[{nxt_lane_r[23], 2'b11, 5'd28} +: 4];
+			cur_a3[28 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] <= st_cap_cur_r[19] ? ta_addr[124 +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))] : ta_addr_q[{nxt_lane_r[23], 2'b11, 5'd28} +: ((ADDR_W >= 32) ? 4 : (ADDR_W - 28))];
 		end
 
 		if (lwait_ce[0]) begin

@@ -801,14 +801,27 @@ module atg_vf_index #(
 	am_add #(.W(32)) u_ib_p1 (.a(s_ibase_hi), .b(32'd0), .ci(1'b1), .s(s_ibase_hi_p1), .co(s_ib_p1_co_unused));
 	wire [63:0] ka0_ext = {k_a0_co_r ? s_ibase_hi_p1 : s_ibase_hi, k_a0_r};
 	wire [63:0] kalast_ext = {(k_a0_co_r || al_co) ? s_ibase_hi_p1 : s_ibase_hi, k_alast};
-	wire [LA_W-1:0] next_rql_val = {
-		sel_rql_b[5] ? ka0_ext[ADDR_W-1:LINE_SHIFT+24]      : (rq_wrap_b[5] ? l0[LA_W-1:24] : rql_next[LA_W-1:24]),
-		sel_rql_b[4] ? ka0_ext[LINE_SHIFT+23:LINE_SHIFT+19] : (rq_wrap_b[4] ? l0[23:19]    : rql_next[23:19]),
-		sel_rql_b[3] ? ka0_ext[LINE_SHIFT+18:LINE_SHIFT+14] : (rq_wrap_b[3] ? l0[18:14]    : rql_next[18:14]),
-		sel_rql_b[2] ? ka0_ext[LINE_SHIFT+13:LINE_SHIFT+10] : (rq_wrap_b[2] ? l0[13:10]    : rql_next[13:10]),
-		sel_rql_b[1] ? ka0_ext[LINE_SHIFT+9:LINE_SHIFT+5]   : (rq_wrap_b[1] ? l0[9:5]      : rql_next[9:5]),
-		sel_rql_b[0] ? ka0_ext[LINE_SHIFT+4:LINE_SHIFT]     : (rq_wrap_b[0] ? l0[4:0]      : rql_next[4:0])
-	};
+	wire [LA_W-1:0] next_rql_val;
+	generate
+		if (LA_W > 24) begin : g_rql_hi
+			assign next_rql_val = {
+				sel_rql_b[5] ? ka0_ext[ADDR_W-1:LINE_SHIFT+24]      : (rq_wrap_b[5] ? l0[LA_W-1:24] : rql_next[LA_W-1:24]),
+				sel_rql_b[4] ? ka0_ext[LINE_SHIFT+23:LINE_SHIFT+19] : (rq_wrap_b[4] ? l0[23:19]    : rql_next[23:19]),
+				sel_rql_b[3] ? ka0_ext[LINE_SHIFT+18:LINE_SHIFT+14] : (rq_wrap_b[3] ? l0[18:14]    : rql_next[18:14]),
+				sel_rql_b[2] ? ka0_ext[LINE_SHIFT+13:LINE_SHIFT+10] : (rq_wrap_b[2] ? l0[13:10]    : rql_next[13:10]),
+				sel_rql_b[1] ? ka0_ext[LINE_SHIFT+9:LINE_SHIFT+5]   : (rq_wrap_b[1] ? l0[9:5]      : rql_next[9:5]),
+				sel_rql_b[0] ? ka0_ext[LINE_SHIFT+4:LINE_SHIFT]     : (rq_wrap_b[0] ? l0[4:0]      : rql_next[4:0])
+			};
+		end else begin : g_rql_24
+			assign next_rql_val = {
+				sel_rql_b[4] ? ka0_ext[LINE_SHIFT+23:LINE_SHIFT+19] : (rq_wrap_b[4] ? l0[23:19]    : rql_next[23:19]),
+				sel_rql_b[3] ? ka0_ext[LINE_SHIFT+18:LINE_SHIFT+14] : (rq_wrap_b[3] ? l0[18:14]    : rql_next[18:14]),
+				sel_rql_b[2] ? ka0_ext[LINE_SHIFT+13:LINE_SHIFT+10] : (rq_wrap_b[2] ? l0[13:10]    : rql_next[13:10]),
+				sel_rql_b[1] ? ka0_ext[LINE_SHIFT+9:LINE_SHIFT+5]   : (rq_wrap_b[1] ? l0[9:5]      : rql_next[9:5]),
+				sel_rql_b[0] ? ka0_ext[LINE_SHIFT+4:LINE_SHIFT]     : (rq_wrap_b[0] ? l0[4:0]      : rql_next[4:0])
+			};
+		end
+	endgenerate
 	wire [31:0] next_rqi_val = {
 		sel_rqi_b[3] ? s_icount[31:24] : rqileft_next[31:24],
 		sel_rqi_b[2] ? s_icount[23:16] : rqileft_next[23:16],

@@ -442,7 +442,7 @@ module atg_zcu106_top #(
 `endif
 		.SU_FRAG_RESERVE(1),
 		.SU_LDS_BYTES(`CFG_SU_LDS_KB * 1024),
-		.SU_VARY_WORDS(16),
+		.SU_VARY_WORDS(64),
 `ifdef CFG_MC_ENABLE_PROT
 		.HAS_PROT(`CFG_MC_ENABLE_PROT),
 `else

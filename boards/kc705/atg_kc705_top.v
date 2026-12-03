@@ -373,7 +373,7 @@ module atg_kc705_top #(
 `endif
 		.SU_FRAG_RESERVE(1),
 		.SU_LDS_BYTES(`CFG_SU_LDS_KB * 1024),
-		.SU_VARY_WORDS(16),
+		.SU_VARY_WORDS(64),
 		/* Session protection (docs/ghci.md section 11.6): 31 protected sessions, 64 grants,
 		 * a 16-line PLB. */
 		.HAS_PROT(`CFG_MC_ENABLE_PROT),
