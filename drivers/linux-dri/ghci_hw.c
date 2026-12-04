@@ -579,16 +579,25 @@ int ghci_hw_init(struct ghci_device *gdev)
 		if (gdev->mem_regs) {
 			u64 fw_base = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
 			u64 fw_size = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
-			if (fw_size != 0 && fw_base == mm_base && fw_size < mm_size) {
-				mm_base += fw_size;
-				mm_size -= fw_size;
-			} else if (fw_size != 0 && fw_base > mm_base &&
-				   fw_base < mm_base + mm_size) {
-				mm_size = fw_base - mm_base;
+			u64 mm_end = mm_base + mm_size;
+			u64 fw_end = fw_base + fw_size;
+
+			if (fw_size != 0 && fw_end > mm_base && fw_base < mm_end) {
+				u64 pre = (fw_base > mm_base) ? (fw_base - mm_base) : 0;
+				u64 post = (mm_end > fw_end) ? (mm_end - fw_end) : 0;
+
+				if (post > pre) {
+					mm_base = fw_end;
+					mm_size = post;
+				} else {
+					mm_size = pre;
+				}
 			}
 		}
-		drm_mm_init(&gdev->vram_pt_mm, mm_base, mm_size);
-		gdev->vram_pt_mm_init = true;
+		if (mm_size != 0) {
+			drm_mm_init(&gdev->vram_pt_mm, mm_base, mm_size);
+			gdev->vram_pt_mm_init = true;
+		}
 	}
 
 	ret = ghci_set_dma_mask(gdev);

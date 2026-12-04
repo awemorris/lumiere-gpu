@@ -46,16 +46,30 @@ ghci_vidmm_get_segments(
 	/* Describes Segment 1 as non-CPU-visible discrete VRAM when present. */
 	if (a->vram_size > a->fw_vram_size && count < max_segs) {
 		uint64_t base = a->vram_base;
-		uint64_t size = a->vram_size - a->fw_vram_size;
-		if (a->fw_vram_size != 0 && a->fw_vram_base == a->vram_base)
-			base = a->vram_base + a->fw_vram_size;
-		out_segs[count].segment_id = 1;
-		out_segs[count].base_pa = base;
-		out_segs[count].size_bytes = size;
-		out_segs[count].is_aperture = 0;
-		out_segs[count].cpu_visible = 0;
-		out_segs[count].cache_coherent = 0;
-		count++;
+		uint64_t size = a->vram_size;
+		uint64_t vram_end = a->vram_base + a->vram_size;
+		uint64_t fw_end = a->fw_vram_base + a->fw_vram_size;
+
+		if (a->fw_vram_size != 0 && fw_end > a->vram_base && a->fw_vram_base < vram_end) {
+			uint64_t pre = (a->fw_vram_base > a->vram_base) ? (a->fw_vram_base - a->vram_base) : 0;
+			uint64_t post = (vram_end > fw_end) ? (vram_end - fw_end) : 0;
+
+			if (post > pre) {
+				base = fw_end;
+				size = post;
+			} else {
+				size = pre;
+			}
+		}
+		if (size != 0) {
+			out_segs[count].segment_id = 1;
+			out_segs[count].base_pa = base;
+			out_segs[count].size_bytes = size;
+			out_segs[count].is_aperture = 0;
+			out_segs[count].cpu_visible = 0;
+			out_segs[count].cache_coherent = 0;
+			count++;
+		}
 	}
 
 	/* Succeeded: returns the number of populated segments. */

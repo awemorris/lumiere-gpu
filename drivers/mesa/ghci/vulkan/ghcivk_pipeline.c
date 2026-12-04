@@ -266,6 +266,11 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       pipeline->rs = *state.rs;
    else
       pipeline->rs.line.width = 1.0f;
+   /* fillModeNonSolid = false; only VK_POLYGON_MODE_FILL (0) is supported. */
+   if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL) {
+      vk_object_free(&device->vk, pAllocator, pipeline);
+      return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
+   }
    if (state.ds)
       pipeline->ds = *state.ds;
    if (state.cb)
@@ -393,9 +398,6 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    uint32_t raster_state = ((uint32_t)pipeline->rs.cull_mode & 0x3u);
    if (pipeline->rs.front_face == VK_FRONT_FACE_CLOCKWISE)
       raster_state |= 1u << 2;
-   /* fillModeNonSolid = false; only VK_POLYGON_MODE_FILL (0) is supported. */
-   if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL)
-      return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
    if (pipeline->rs.depth_bias.enable)
       raster_state |= 1u << 5;
    raster_state |= ((uint32_t)CLAMP(lw_fx, 1, 255) & 0xFFu) << 6;
@@ -443,6 +445,8 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    return VK_SUCCESS;
 
 fail:
+   if (pipeline->bo.gpu_va)
+      ghcivk_priv_bo_destroy(device, &pipeline->bo);
    gsi1_binary_finish(&vs_bin);
    gsi1_binary_finish(&fs_bin);
    vk_object_free(&device->vk, pAllocator, pipeline);

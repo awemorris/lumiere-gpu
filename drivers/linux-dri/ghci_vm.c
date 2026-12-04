@@ -356,6 +356,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 	u32 p[6 + 6];
 	u64 pt_pa = 0;
 	u32 pt_bytes = 0;
+	u32 active_before = 0;
 	u64 seq;
 	int ret;
 
@@ -378,6 +379,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 6, 0);
 	p[1] = session_id;
 	p[2] = 0; /* flags */
+	active_before = ghci_read(gdev, GHCI_REG_SESSION_ACTIVE);
 	p[3] = lower_32_bits(pt_pa);
 	p[4] = upper_32_bits(pt_pa);
 	p[5] = pt_bytes;
@@ -410,7 +412,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 			    fsid == session_id) {
 				ghci_write(gdev, GHCI_REG_FAULT_INFO, fi);
 				failed = true;
-			} else if (ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0) {
+			} else if (ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) <= active_before) {
 				failed = true;
 			}
 		}
