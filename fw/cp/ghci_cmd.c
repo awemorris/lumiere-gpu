@@ -4369,6 +4369,10 @@ fw_cmd_write_mem_packet(
 			return;
 		}
 	}
+	if (!ghci_pa_valid(pa, bytes)) {
+		command->status = FW_VK_ERROR_UNKNOWN;
+		return;
+	}
 	if (is64 != 0u) {
 		uint32_t vals[2];
 		vals[0] = val_lo;

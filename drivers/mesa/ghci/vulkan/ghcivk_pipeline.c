@@ -393,7 +393,9 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    uint32_t raster_state = ((uint32_t)pipeline->rs.cull_mode & 0x3u);
    if (pipeline->rs.front_face == VK_FRONT_FACE_CLOCKWISE)
       raster_state |= 1u << 2;
-   raster_state |= ((uint32_t)pipeline->rs.polygon_mode & 0x3u) << 3;
+   /* fillModeNonSolid = false; only VK_POLYGON_MODE_FILL (0) is supported. */
+   if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL)
+      return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
    if (pipeline->rs.depth_bias.enable)
       raster_state |= 1u << 5;
    raster_state |= ((uint32_t)CLAMP(lw_fx, 1, 255) & 0xFFu) << 6;

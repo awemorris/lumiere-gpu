@@ -45,9 +45,13 @@ ghci_vidmm_get_segments(
 
 	/* Describes Segment 1 as non-CPU-visible discrete VRAM when present. */
 	if (a->vram_size > a->fw_vram_size && count < max_segs) {
+		uint64_t base = a->vram_base;
+		uint64_t size = a->vram_size - a->fw_vram_size;
+		if (a->fw_vram_size != 0 && a->fw_vram_base == a->vram_base)
+			base = a->vram_base + a->fw_vram_size;
 		out_segs[count].segment_id = 1;
-		out_segs[count].base_pa = a->vram_base;
-		out_segs[count].size_bytes = a->vram_size - a->fw_vram_size;
+		out_segs[count].base_pa = base;
+		out_segs[count].size_bytes = size;
 		out_segs[count].is_aperture = 0;
 		out_segs[count].cpu_visible = 0;
 		out_segs[count].cache_coherent = 0;

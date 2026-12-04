@@ -3777,8 +3777,12 @@ module atg_rop_wb #(
 			else if (cw1_en_w[b_idx_edat / 2])
 				edat[1][4 * b_idx_edat +: 4] <= commit_wdata1[4 * b_idx_edat +: 4];
 		end
+`endif
 	end
 
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
 	wire [(LA_W > 24 ? LA_W-24 : 1)-1:0] req_line_hi_val;
 	generate
 		if (LA_W > 24) begin : g_req_line_hi_val

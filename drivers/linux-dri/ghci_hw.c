@@ -573,8 +573,21 @@ int ghci_hw_init(struct ghci_device *gdev)
 		return ret;
 
 	if (ghci_has_walker(gdev) && gdev->local_size != 0) {
-		drm_mm_init(&gdev->vram_pt_mm, gdev->local_base,
-			    gdev->local_size);
+		u64 mm_base = gdev->local_base;
+		u64 mm_size = gdev->local_size;
+
+		if (gdev->mem_regs) {
+			u64 fw_base = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
+			u64 fw_size = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
+			if (fw_size != 0 && fw_base == mm_base && fw_size < mm_size) {
+				mm_base += fw_size;
+				mm_size -= fw_size;
+			} else if (fw_size != 0 && fw_base > mm_base &&
+				   fw_base < mm_base + mm_size) {
+				mm_size = fw_base - mm_base;
+			}
+		}
+		drm_mm_init(&gdev->vram_pt_mm, mm_base, mm_size);
 		gdev->vram_pt_mm_init = true;
 	}
 

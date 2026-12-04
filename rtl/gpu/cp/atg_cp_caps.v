@@ -251,7 +251,7 @@ module atg_cp_caps #(
 		MRT_COUNT[3:0],                            /* [15:12] MAX_MRT */
 		(HAS_FFILT != 0) ? 1'b1 : 1'b0,            /* [11] FFILT_FP32 */
 		(HAS_FFILT != 0) ? 1'b1 : 1'b0,            /* [10] FFILT_FP16 */
-		(HAS_FMT_SRGB != 0) ? 1'b1 : 1'b0,         /* [9] SRGB */
+		((HAS_TU != 0 || HAS_ROP != 0 || HAS_DISP != 0 || HAS_BLT != 0) && (HAS_FMT_SRGB != 0)) ? 1'b1 : 1'b0, /* [9] SRGB */
 		1'b0,                                      /* [8] ASTC */
 		(HAS_ETC != 0) ? 1'b1 : 1'b0,              /* [7] ETC2 */
 		(HAS_BC != 0) ? 7'h7F : 7'd0               /* [6:0] BC */
@@ -357,14 +357,14 @@ module atg_cp_caps #(
 						(fv == 8'h72) ? (f_feat[4] && (HAS_D32F != 0)) :
 						f_feat[4];
 
-					f_eff_sample = f_feat[0] && (HAS_TU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h10) || (fv == 8'h18));
-					f_eff_filter_linear = f_base_filter_linear && (HAS_TU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h10) || (fv == 8'h18));
+					f_eff_sample = f_feat[0] && (HAS_TU != 0) && (NSU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h10) || (fv == 8'h18));
+					f_eff_filter_linear = f_base_filter_linear && (HAS_TU != 0) && (NSU != 0) && ((HAS_FFILT != 0) || (fv == 8'h28) || (fv == 8'h20) || (fv == 8'h10) || (fv == 8'h18));
 					f_eff_blit_src = f_feat[6];
 					f_eff_lin_blit_src = f_feat[15];
 
-					f_eff_color_att = f_base_color_att && (HAS_ROP != 0);
-					f_eff_blend = f_base_blend && (HAS_ROP != 0);
-					f_eff_depth_stencil = f_base_depth_stencil && (HAS_ROP != 0);
+					f_eff_color_att = f_base_color_att && (HAS_ROP != 0) && (MRT_COUNT != 0);
+					f_eff_blend = f_base_blend && (HAS_ROP != 0) && (MRT_COUNT != 0);
+					f_eff_depth_stencil = f_base_depth_stencil && (HAS_ROP != 0) && (MRT_COUNT != 0);
 					f_eff_blit_dst = f_feat[7];
 					f_eff_lin_blit_dst = f_feat[16];
 

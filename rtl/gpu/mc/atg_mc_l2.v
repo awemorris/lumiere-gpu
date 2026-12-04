@@ -441,6 +441,10 @@ module atg_mc_l2 #(
 				wire [7:0] sl_pad = {{(8-BW){1'b0}}, valid_rd_b1[gw][B0 +: BW]};
 				if (SET_W <= 3) begin : g_v1
 					assign valid_rd_b2[gw][gvb] = valid_rd_b1[gw][0];
+				end else if (SET_W < 6) begin : g_v45
+					wire [2:0] vbank_lo = {{(6-SET_W){1'b0}}, meta_raddr_mux_lo[gw][SET_W-1:3]};
+					wire [2:0] vbank_hi = {{(6-SET_W){1'b0}}, meta_raddr_mux_hi[gw][SET_W-1:3]};
+					assign valid_rd_b2[gw][gvb] = sl_pad[(gvb == 0) ? vbank_lo : vbank_hi];
 				end else begin : g_v8
 					assign valid_rd_b2[gw][gvb] = sl_pad[(gvb == 0) ? meta_raddr_mux_lo[gw][5:3] : meta_raddr_mux_hi[gw][5:3]];
 				end
