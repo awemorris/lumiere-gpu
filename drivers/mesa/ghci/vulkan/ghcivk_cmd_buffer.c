@@ -1108,7 +1108,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       if (!zero_area && att->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
          clear_flags |= 1u << i;
          clear_table[i] = att->clearValue.color;
-         if (i == 0) {
+         if (!zero_area && i == 0) {
             color_clear0 =
                ghcivk_pack_clear_rgba8(&att->clearValue.color,
                                        view->vk.view_format);
@@ -1140,7 +1140,7 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          if (rview->image->mem)
             ghcivk_cmd_buffer_add_bo(cmd, rview->image->mem->bo.handle,
                                      DRM_GHCI_SUBMIT_BO_WRITE);
-         if (i == 0) {
+         if (!zero_area && i == 0) {
             rp->resolve = (GhciResolveAttachmentDesc) {
                .resolve_va = rva,
                .row_pitch_bytes = rview->att_row_pitch,
@@ -1801,9 +1801,7 @@ ghcivk_CmdCopyImage2(VkCommandBuffer commandBuffer,
             ghcivk_cmd_emit_pkt(cmd, &i2b, 10u);
 
             GhciCmdCopyBufferToImage b2i = {
-               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u,
-                                          GHCI_COPY_BUFFER_FLAG_FLUSH_SRC |
-                                          GHCI_COPY_BUFFER_FLAG_FLUSH_DST),
+               .header = GHCI_MAKE_HEADER(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0),
                .src_buffer_va_lo = (uint32_t)tmp_va,
                .src_buffer_va_hi = (uint32_t)(tmp_va >> 32),
                .dst_image_va_lo = (uint32_t)dva,
@@ -2140,6 +2138,9 @@ ghcivk_CmdResolveImage2(VkCommandBuffer commandBuffer,
    uint32_t sample_code = (src->vk.samples == 4) ? 2u : 1u;
    for (uint32_t i = 0; i < pResolveImageInfo->regionCount; i++) {
       const VkImageResolve2 *r = &pResolveImageInfo->pRegions[i];
+      if (r->extent.width == 0 || r->extent.height == 0 ||
+          r->extent.depth == 0)
+         continue;
       const struct ghcivk_image_level *slv =
          &src->levels[r->srcSubresource.mipLevel];
       const struct ghcivk_image_level *dlv =

@@ -159,9 +159,12 @@ ghci_disp_init(
 	}
 
 	/* Registers the display event ring via CMD_DISP_EVENT_SETUP. */
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispEventSetup) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispEventSetup) / 4u);
 	ghci_pkt_emit_disp_event_setup(&w,
@@ -177,6 +180,7 @@ ghci_disp_init(
 
 	/* Waits for the event-ring setup command to complete. */
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
+	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -278,9 +282,12 @@ ghci_disp_read_edid(
 
 	/* Issues a 128-byte I2C read from DDC slave address 0x50 offset 0. */
 	memset(d->i2c_buf.cpu_va, 0, d->i2c_buf.size_bytes);
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispI2cXfer) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispI2cXfer) / 4u);
 	ghci_pkt_emit_disp_i2c_xfer(&w,
@@ -298,6 +305,7 @@ ghci_disp_read_edid(
 
 	/* Waits for the I2C transfer to complete. */
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
+	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -347,9 +355,12 @@ ghci_disp_query_modes(
 
 	/* Submits CMD_DISP_QUERY_MODES into the modes_list_buf DMA page. */
 	memset(d->modes_list_buf.cpu_va, 0, d->modes_list_buf.size_bytes);
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispQueryModes) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispQueryModes) / 4u);
 	q = (GhciCmdDispQueryModes *)ghci_pkt_alloc(&w, sizeof(*q) / 4u);
@@ -369,6 +380,7 @@ ghci_disp_query_modes(
 
 	/* Waits for the mode list writeback to complete. */
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
+	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -558,9 +570,12 @@ ghci_disp_flip(
 	}
 
 	/* Emits the CMD_FLIP packet and rings the doorbell. */
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFlip) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFlip) / 4u);
 	ghci_pkt_emit_flip(&w,
@@ -572,6 +587,7 @@ ghci_disp_flip(
 			   d->next_flip_cookie++,
 			   d->flip_record_buf.dma_pa);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Closes the pre-OS boot framebuffer window on first OS flip. */
 	if (!d->takeover_done) {
@@ -612,9 +628,12 @@ ghci_disp_set_cursor_shape(
 	       GHCI_DISP_CURSOR_SIZE * GHCI_DISP_CURSOR_SIZE * 4u);
 
 	/* Flips the cursor plane immediately to the updated bitmap. */
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFlip) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFlip) / 4u);
 	ghci_pkt_emit_flip(&w,
@@ -626,6 +645,7 @@ ghci_disp_set_cursor_shape(
 			   d->next_flip_cookie++,
 			   d->flip_record_buf.dma_pa);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: cursor shape updated. */
 	return STATUS_SUCCESS;
@@ -662,13 +682,17 @@ ghci_disp_set_cursor_pos(
 	if (visible != 0)
 		ctrl = GHCI_DISP_CURSOR_SHOW;
 
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSetCursor) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSetCursor) / 4u);
 	ghci_pkt_emit_disp_set_cursor(&w, display_id, x, y, ctrl);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: cursor position updated. */
 	return STATUS_SUCCESS;
@@ -706,9 +730,12 @@ ghci_disp_control_vsync(
 		mask |= GHCI_DISP_EVENT_MASK_VSYNC;
 
 	/* Reprograms the display event ring with the updated mask. */
+	ghci_lock_acquire(&a->ring.lock);
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispEventSetup) / 4u);
-	if (pkt == NULL)
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
 		return STATUS_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispEventSetup) / 4u);
 	ghci_pkt_emit_disp_event_setup(&w,
@@ -719,6 +746,7 @@ ghci_disp_control_vsync(
 				       mask,
 				       d->event_comp_buf.dma_pa);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: VSync event mask updated. */
 	return STATUS_SUCCESS;

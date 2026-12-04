@@ -219,6 +219,13 @@ ghci_hw_fini(
 	if (a == NULL)
 		return;
 
+	/* Stops the command processor and resets hardware before freeing DMA. */
+	if (a->mmio_base != NULL) {
+		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_IRQ_ENABLE, 0);
+		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, 0);
+		(void)ghci_hw_reset_wait_ready(a);
+	}
+
 	/* Stops subsystems in reverse initialization order. */
 	ghci_disp_fini(a);
 	ghci_session_mgr_fini(a);
@@ -247,15 +254,16 @@ ghci_hw_reset_and_reinit(
 	NTSTATUS st;
 	uint32_t ctrl;
 
-	/* Stops the command processor and clears any active PROT table. */
+	/* Stops the command processor and resets the device before touching PROT. */
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, 0);
-	if (a->cap_prot && !a->cap_mmu)
-		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_PROT_TABLE_LO, 0);
 
 	/* Resets the device and waits for memory readiness. */
 	st = ghci_hw_reset_wait_ready(a);
 	if (!NT_SUCCESS(st))
 		return st;
+
+	if (a->cap_prot && !a->cap_mmu)
+		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_PROT_TABLE_LO, 0);
 
 	/* Re-arms the PROT table if running without an MMU. */
 	if (a->cap_prot && !a->cap_mmu) {

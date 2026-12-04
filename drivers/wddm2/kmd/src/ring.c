@@ -198,10 +198,10 @@ ghci_ring_emit_fence_and_wait(
 	uint32_t spin;
 
 	/* Reserves a fence packet and assigns the next hardware sequence number. */
-	seq = a->ring.next_hw_seq++;
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
 	if (pkt == NULL)
 		return STATUS_TIMEOUT;
+	seq = a->ring.next_hw_seq++;
 
 	/* Emits the fence writeback packet and rings the doorbell. */
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
