@@ -157,7 +157,7 @@ static int
 ghci_require_gfx(
 	struct fw_command *command)
 {
-	if ((hw_read(HW_UNITS) & 0x1Cu) != 0x1Cu) {
+	if ((hw_read(HW_UNITS) & 0x5Cu) != 0x5Cu) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return 0;
 	}
@@ -641,7 +641,7 @@ fw_cmd_bind_pipeline_pso(
 				attr_sum += ghci_fmt_info(afmt, &afd) ? afd.comps : 4u;
 			}
 		}
-		if ((has_gfx && (hw_read(HW_UNITS) & 0x1Cu) != 0x1Cu) ||
+		if ((has_gfx && (hw_read(HW_UNITS) & 0x5Cu) != 0x5Cu) ||
 		    (has_cs && (hw_read(HW_UNITS) & (1u << 6)) == 0u)) {
 			command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 			return;
@@ -2291,7 +2291,8 @@ fw_cmd_draw_indirect_packet(
 		return;
 	if (!ghci_require_gfx(command))
 		return;
-	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
+	if (((hw_read(HW_UNITS) & (1u << 6)) == 0u) ||
+	    (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u)) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -2375,7 +2376,8 @@ fw_cmd_dispatch_indirect_packet(
 	res1 = fw_reader_u32(command->reader);
 	if (!ghci_check_pkt(command, 6u, 0u))
 		return;
-	if (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u) {
+	if (((hw_read(HW_UNITS) & (1u << 6)) == 0u) ||
+	    (((hw_read(HW_DEVICE_CAPS) >> 3) & 1u) == 0u)) {
 		command->status = FW_VK_ERROR_FEATURE_NOT_PRESENT;
 		return;
 	}
@@ -2643,10 +2645,13 @@ fw_cmd_begin_render_pass_packet(
 					raw[3] = 0u;
 				}
 			}
-			if (ghci_rp_fill_rect(command->tag, image_va, pitch, tb, rp.samples, rect, raw, 0u) != 0) {
-				(void)fw_emit_end();
-				command->status = FW_VK_ERROR_UNKNOWN;
-				return;
+			{
+				int err = ghci_rp_fill_rect(command->tag, image_va, pitch, tb, rp.samples, rect, raw, 0u);
+				if (err != 0) {
+					(void)fw_emit_end();
+					command->status = err;
+					return;
+				}
 			}
 		}
 	}
@@ -2691,11 +2696,14 @@ fw_cmd_begin_render_pass_packet(
 				if (s_clear_op) {
 					raw[0] = s_clear & 0xFFu;
 					raw[1] = 0u; raw[2] = 0u; raw[3] = 0u;
-					if (ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
-						rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, 0u) != 0) {
-						(void)fw_emit_end();
-						command->status = FW_VK_ERROR_UNKNOWN;
-						return;
+					{
+						int err = ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
+							rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, 0u);
+						if (err != 0) {
+							(void)fw_emit_end();
+							command->status = err;
+							return;
+						}
 					}
 				}
 			} else if (rp.depth_stencil.format == GHCI_FMT_D32_SFLOAT_S8_UINT) {
@@ -2703,10 +2711,11 @@ fw_cmd_begin_render_pass_packet(
 				raw[1] = s_clear & 0xFFu;
 				raw[2] = 0u; raw[3] = 0u;
 				if (aspects == (FW_ASPECT_DEPTH | FW_ASPECT_STENCIL)) {
-					if (ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
-						rp.depth_stencil.row_pitch_bytes, 8u, rp.samples, rect, raw, 0u) != 0) {
+					int err = ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
+						rp.depth_stencil.row_pitch_bytes, 8u, rp.samples, rect, raw, 0u);
+					if (err != 0) {
 						(void)fw_emit_end();
-						command->status = FW_VK_ERROR_UNKNOWN;
+						command->status = err;
 						return;
 					}
 				} else {
@@ -2718,17 +2727,20 @@ fw_cmd_begin_render_pass_packet(
 					sub_rect[2] = 1u;
 					sub_rect[3] = rect[3];
 					for (px = 0u; px < rect[2]; px++) {
+						int err;
 						sub_rect[0] = (rect[0] + px) * 2u + (d_only ? 0u : 1u);
-						if (ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
+						err = ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
 							rp.depth_stencil.row_pitch_bytes, 4u, rp.samples, sub_rect,
-							d_only ? raw : s_raw, d_only ? 0u : 0xEu) != 0) {
+							d_only ? raw : s_raw, d_only ? 0u : 0xEu);
+						if (err != 0) {
 							(void)fw_emit_end();
-							command->status = FW_VK_ERROR_UNKNOWN;
+							command->status = err;
 							return;
 						}
 					}
 				}
 			} else {
+				int err;
 				if (ds_vk == 0u || fw_format_pack_depth(ds_vk, d_clear, s_clear, aspects, raw, &keep) != 0) {
 					raw[0] = (d_clear & 0xFFFFFFu) | ((s_clear & 0xFFu) << 24);
 					raw[1] = s_clear & 0xFFu;
@@ -2736,10 +2748,11 @@ fw_cmd_begin_render_pass_packet(
 					raw[3] = 0u;
 					keep = 0u;
 				}
-				if (ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
-					rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, keep) != 0) {
+				err = ghci_rp_fill_rect(command->tag, rp.depth_stencil.depth_stencil_va,
+					rp.depth_stencil.row_pitch_bytes, ds_tb, rp.samples, rect, raw, keep);
+				if (err != 0) {
 					(void)fw_emit_end();
-					command->status = FW_VK_ERROR_UNKNOWN;
+					command->status = err;
 					return;
 				}
 			}
@@ -2760,13 +2773,17 @@ ghci_sw_resolve_access(
 	if (fw_mmu_walker_present()) {
 		int tr = write ? fw_mmu_translate_write(bound_session_id, va, pa_out)
 			       : fw_mmu_translate_read(bound_session_id, va, pa_out);
-		if (tr != 0)
+		if (tr != 0) {
+			ghci_fault_va_set(va);
 			return (tr == -2) ? -101 : -100;
+		}
 	} else if (fw_prot_present()) {
 		int rc = write ? fw_prot_check_write(bound_session_id, va, bytes)
 			       : fw_prot_check_read(bound_session_id, va, bytes);
-		if (rc != 0)
+		if (rc != 0) {
+			ghci_fault_va_set(va);
 			return -102;
+		}
 	}
 	return 0;
 }

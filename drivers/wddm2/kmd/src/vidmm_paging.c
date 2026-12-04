@@ -32,10 +32,6 @@ ghci_vidmm_paging_transfer(
 	if (a == NULL || size_bytes == 0 || (size_bytes & 3u) != 0)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Requires hardware BLT capability for DMA paging transfers. */
-	if (!a->cap_blt)
-		return STATUS_NOT_SUPPORTED;
-
 	/* Binds kernel Session 0 before issuing the paging copy. */
 	ghci_lock_acquire(&a->ring.lock);
 	{

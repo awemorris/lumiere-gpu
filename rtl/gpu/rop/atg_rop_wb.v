@@ -3581,10 +3581,8 @@ module atg_rop_wb #(
 				req_line[23:18] <= req_wr_a[3] ?
 					(r_req_ln_rep[2] ? etag[1][23:18] : etag[0][23:18]) :
 					addr_ext[LINE_SHIFT+18 +: 6];
-			if (req_go_a[4])
-				req_line[LA_W-1:24] <= req_wr_a[4] ?
-					(r_req_ln_rep[3] ? etag[1][LA_W-1:24] : etag[0][LA_W-1:24]) :
-					addr_ext[ADDR_W-1 : LINE_SHIFT+24];
+			if (LA_W > 24 && req_go_a[4])
+				req_line[(LA_W > 24 ? 24 : 0) +: (LA_W > 24 ? LA_W-24 : 1)] <= req_line_hi_val;
 			for (l = 0; l < N_BE16; l = l + 1) begin
 				if (req_go_a[5 + (l % 2)]) begin
 					req_be[16 * l +: 8]     <= req_wr_a[5 + (l % 2)] ? (r_dty_be_r[2 * l + 0] ? edirty[1][16 * l +: 8]     : edirty[0][16 * l +: 8])     : 8'd0;
@@ -3781,6 +3779,17 @@ module atg_rop_wb #(
 		end
 `endif
 	end
+
+	wire [(LA_W > 24 ? LA_W-24 : 1)-1:0] req_line_hi_val;
+	generate
+		if (LA_W > 24) begin : g_req_line_hi_val
+			assign req_line_hi_val = req_wr_a[4] ?
+				(r_req_ln_rep[3] ? etag[1][LA_W-1:24] : etag[0][LA_W-1:24]) :
+				addr_ext[ADDR_W-1 : LINE_SHIFT+24];
+		end else begin : g_req_line_no_hi
+			assign req_line_hi_val = 1'b0;
+		end
+	endgenerate
 
 `ifndef SYNTHESIS
 	/* A quad's row on one line stays in it; several lines start a line. */

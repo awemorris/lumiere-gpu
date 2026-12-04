@@ -1885,9 +1885,10 @@ module atg_su_lsu #(
 			assign at_gdat_ad[gat*ATOM_AW + 15 +: 8] =
 				pad_2[0] ? radr[(B+0)*32 + 17 +: 8] : pad_2[1] ? radr[(B+1)*32 + 17 +: 8] :
 				pad_2[2] ? radr[(B+2)*32 + 17 +: 8] : pad_2[3] ? radr[(B+3)*32 + 17 +: 8] : 8'd0;
-			assign at_gdat_ad[gat*ATOM_AW + 23 +: 7] =
-				pad_3[0] ? radr[(B+0)*32 + 25 +: 7] : pad_3[1] ? radr[(B+1)*32 + 25 +: 7] :
-				pad_3[2] ? radr[(B+2)*32 + 25 +: 7] : pad_3[3] ? radr[(B+3)*32 + 25 +: 7] : 7'd0;
+			localparam integer AT_HI_W = (ADDR_W >= 32) ? 7 : (ATOM_AW - 23);
+			assign at_gdat_ad[gat*ATOM_AW + 23 +: AT_HI_W] =
+				pad_3[0] ? radr[(B+0)*32 + 25 +: AT_HI_W] : pad_3[1] ? radr[(B+1)*32 + 25 +: AT_HI_W] :
+				pad_3[2] ? radr[(B+2)*32 + 25 +: AT_HI_W] : pad_3[3] ? radr[(B+3)*32 + 25 +: AT_HI_W] : {AT_HI_W{1'b0}};
 			if (ADDR_W > 32) begin : g_at_ad_hi
 				assign at_gdat_ad[gat*ATOM_AW + 30 +: (ADDR_W-32)] =
 					pad_3[0] ? radr_hi[(B+0)*32 +: (ADDR_W-32)] :

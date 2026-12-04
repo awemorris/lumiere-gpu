@@ -264,7 +264,7 @@ module atg_su_exp_drain #(
 	wire warp_ce_idle1 = warp_ce_raw && en_post_ed2[6];
 	wire st_first_a = (st_fa == S_FIRST);
 	wire st_first_b = (st_fb == S_FIRST);
-	wire [3:0] fl_go_w [0:3];
+	wire [NWARPS-1:0] fl_go_w [0:3];
 	genvar gfgw, gfgn;
 	generate
 		for (gfgw = 0; gfgw < NWARPS; gfgw = gfgw + 1) begin : g_flgw

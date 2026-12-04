@@ -125,12 +125,17 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 			gdev->boot_caps);
 		return -ENODEV;
 	}
-	if (GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps) > 10u ||
-	    GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps) > 8u) {
-		drm_err(&gdev->drm,
-			"unsupported BOOT_CAPS %08x address widths\n",
-			gdev->boot_caps);
-		return -ENODEV;
+	{
+		u32 va_enc = GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps);
+		u32 pa_enc = GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
+
+		if (va_enc == 1u || (va_enc >= 3u && va_enc <= 9u) || va_enc > 10u ||
+		    (pa_enc >= 1u && pa_enc <= 7u) || pa_enc > 8u) {
+			drm_err(&gdev->drm,
+				"unsupported BOOT_CAPS %08x address widths\n",
+				gdev->boot_caps);
+			return -ENODEV;
+		}
 	}
 
 	return 0;
@@ -617,6 +622,19 @@ int ghci_hw_init(struct ghci_device *gdev)
 			gdev->caps[GHCI_CAPS_WORD_BLOCK_INFO]);
 		ret = -EIO;
 		goto fail;
+	}
+	{
+		u32 ext_feat = ghci_caps_word(gdev, GHCI_CAP_WORD_EXT_CAP_FEATURE);
+		u32 va_enc = GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps);
+		u32 pa_enc = GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
+
+		if ((ext_feat & 0xffu) != ((pa_enc << 4) | va_enc)) {
+			drm_err(&gdev->drm,
+				"BOOT_CAPS %08x mismatches EXT_CAP_FEATURE %08x\n",
+				gdev->boot_caps, ext_feat);
+			ret = -ENODEV;
+			goto fail;
+		}
 	}
 	if (ghci_has_walker(gdev)) {
 		u32 slim = ghci_caps_word(gdev, GHCI_CAP_WORD_SESSION_LIMITS);

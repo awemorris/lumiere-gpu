@@ -68,8 +68,16 @@ ghci_hw_init(
 	if ((a->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) != 0)
 		a->cap_boot_disp = 1u;
 
-	a->va_bits = 30u + GHCI_BOOT_CAP_VA_BITS(a->boot_caps);
-	a->pa_bits = 40u + GHCI_BOOT_CAP_PA_BITS(a->boot_caps);
+	{
+		uint32_t va_enc = GHCI_BOOT_CAP_VA_BITS(a->boot_caps);
+		uint32_t pa_enc = GHCI_BOOT_CAP_PA_BITS(a->boot_caps);
+
+		if (va_enc == 1u || (va_enc >= 3u && va_enc <= 9u) || va_enc > 10u ||
+		    (pa_enc >= 1u && pa_enc <= 7u) || pa_enc > 8u)
+			return STATUS_NOT_SUPPORTED;
+		a->va_bits = 30u + va_enc;
+		a->pa_bits = 40u + pa_enc;
+	}
 
 	/* Reads local VRAM and host physical address limits when CAP_MEM is set. */
 	if (a->cap_mem) {
@@ -79,6 +87,8 @@ ghci_hw_init(
 		a->vram_size = ghci_mmio_read64(a->mmio_base,
 						GHCI_REG_MEM_VRAM_SIZE_LO,
 						GHCI_REG_MEM_VRAM_SIZE_HI);
+		if (a->vram_size != 0 && !a->cap_mmu)
+			return STATUS_NOT_SUPPORTED;
 		a->fw_vram_base = ghci_mmio_read64(a->mmio_base,
 						   GHCI_REG_MEM_FW_VRAM_BASE_LO,
 						   GHCI_REG_MEM_FW_VRAM_BASE_HI);
@@ -469,6 +479,11 @@ ghci_hw_run_bringup_cmds(
 	a->cap_secondary_ring = 0;
 	if ((dev_caps & GHCI_DEV_CAP_SECONDARY_RING) != 0)
 		a->cap_secondary_ring = 1u;
+
+	if ((a->caps_dwords[GHCI_CAP_WORD_EXT_CAP_FEATURE] & 0xffu) !=
+	    ((GHCI_BOOT_CAP_PA_BITS(a->boot_caps) << 4) |
+	     GHCI_BOOT_CAP_VA_BITS(a->boot_caps)))
+		return STATUS_NOT_SUPPORTED;
 
 	a->max_sessions = GHCI_CAP_MAX_SESSIONS(a->caps_dwords[GHCI_CAP_WORD_SESSION_LIMITS]);
 	if (a->cap_prot && !a->cap_mmu) {

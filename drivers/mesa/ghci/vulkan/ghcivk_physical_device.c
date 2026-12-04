@@ -29,17 +29,24 @@
 #include "vk_drm_syncobj.h"
 #include "vk_util.h"
 
+static bool
+ghcivk_has_gfx(const struct ghci_dev *dev)
+{
+   return (ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS) & 0xFu) != 0u;
+}
+
 static void
 ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
                       struct vk_device_extension_table *ext)
 {
+   bool has_gfx = ghcivk_has_gfx(&pdev->dev);
    *ext = (struct vk_device_extension_table) {
       .KHR_bind_memory2 = true,
       .KHR_copy_commands2 = true,
-      .KHR_create_renderpass2 = true,
+      .KHR_create_renderpass2 = has_gfx,
       .KHR_dedicated_allocation = true,
       .KHR_descriptor_update_template = true,
-      .KHR_dynamic_rendering = true,
+      .KHR_dynamic_rendering = has_gfx,
       .KHR_external_fence = true,
       .KHR_external_fence_fd = true,
       .KHR_external_memory = true,
@@ -76,23 +83,22 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
    uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t ext_feat = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
    uint32_t ext_fmt = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FMT0);
-   bool has_gfx = ((ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS) & 1u) != 0u) ||
-                  (((ext_feat >> 30) & 1u) != 0u);
+   bool has_gfx = ghcivk_has_gfx(dev);
 
    *features = (struct vk_features) {
       /* Required by Vulkan 1.0; the compiler bounds every buffer access by
        * its descriptor's size. */
       .robustBufferAccess = true,
-      .fullDrawIndexUint32 = true,
-      .independentBlend = (ext_feat & GHCI_EXT_FEAT_MRT_BLEND) != 0,
+      .fullDrawIndexUint32 = has_gfx,
+      .independentBlend = has_gfx && ((ext_feat & GHCI_EXT_FEAT_MRT_BLEND) != 0),
       .sampleRateShading = false,
-      .dualSrcBlend = (device_caps & GHCI_DEV_CAP_DUAL_SOURCE) != 0,
-      .logicOp = (ext_feat & GHCI_EXT_FEAT_LOGIC_OP) != 0,
-      .multiDrawIndirect = (device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0,
+      .dualSrcBlend = has_gfx && ((device_caps & GHCI_DEV_CAP_DUAL_SOURCE) != 0),
+      .logicOp = has_gfx && ((ext_feat & GHCI_EXT_FEAT_LOGIC_OP) != 0),
+      .multiDrawIndirect = has_gfx && ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0),
       .drawIndirectFirstInstance =
-         (device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0,
-      .depthClamp = true,
-      .depthBiasClamp = true,
+         has_gfx && ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0),
+      .depthClamp = has_gfx,
+      .depthBiasClamp = has_gfx,
       .fillModeNonSolid = false,
       .occlusionQueryPrecise = has_gfx,
       .vertexPipelineStoresAndAtomics = has_gfx,
@@ -107,7 +113,7 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .scalarBlockLayout = true,
       .timelineSemaphore = true,
       .hostQueryReset = true,
-      .dynamicRendering = true,
+      .dynamicRendering = has_gfx,
       .maintenance4 = true,
       .maintenance5 = true,
       .synchronization2 = true,
@@ -155,8 +161,11 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       ts_hz = gclk_hz;
    VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
 
-   if (max_mrt == 0)
+   bool has_gfx = ghcivk_has_gfx(dev);
+   if (has_gfx && max_mrt == 0)
       max_mrt = 1;
+   if (!has_gfx)
+      max_mrt = 0;
    if (device_caps & GHCI_DEV_CAP_MSAA)
       samples |= VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
 
@@ -199,8 +208,8 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxDescriptorSetSampledImages = 96,
       .maxDescriptorSetStorageImages = 0,
       .maxDescriptorSetInputAttachments = 0,
-      .maxVertexInputAttributes = 16,
-      .maxVertexInputBindings = 16,
+      .maxVertexInputAttributes = has_gfx ? 16 : 0,
+      .maxVertexInputBindings = has_gfx ? 16 : 0,
       .maxVertexInputAttributeOffset = 524287,
       .maxVertexInputBindingStride = 4095,
       .maxVertexOutputComponents = 64,
@@ -440,10 +449,7 @@ ghcivk_GetPhysicalDeviceQueueFamilyProperties2(
    VkQueueFamilyProperties2 *pQueueFamilyProperties)
 {
    VK_FROM_HANDLE(ghcivk_physical_device, pdev, physicalDevice);
-   bool has_gfx =
-      ((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_FMT_LIMITS) & 1u) != 0u) ||
-      (((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE) >> 30) &
-        1u) != 0u);
+   bool has_gfx = ghcivk_has_gfx(&pdev->dev);
    VK_OUTARRAY_MAKE_TYPED(VkQueueFamilyProperties2, out,
                           pQueueFamilyProperties, pQueueFamilyPropertyCount);
 

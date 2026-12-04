@@ -446,10 +446,11 @@ module atg_mc_l2 #(
 				end
 			end
 
-			always @(posedge clk) begin
-				if (SET_W <= 3 || N_VBG == 1)
+			if (SET_W <= 3 || N_VBG == 1) begin : g_wv_lo
+				always @(posedge clk)
 					way_valid_r[gw] <= valid_rd_b2[gw][0];
-				else
+			end else begin : g_wv_hi
+				always @(posedge clk)
 					way_valid_r[gw] <= valid_rd_b2[gw][meta_raddr_mux_hi[gw][SET_W-1:6]];
 			end
 
@@ -732,6 +733,30 @@ module atg_mc_l2 #(
 	wire [WAY_W-1:0] first_dirty_way = set_has_dirty ? ~first_dirty_rev_idx : {WAY_W{1'b0}};
 
 	wire [TAG_W-1:0] flush_line_tag = way_tag_r[active_victim_way];
+	wire [1:0] act_vic_w2, vic_way_w2;
+	generate
+		if (WAY_W >= 2) begin : g_vw2
+			assign act_vic_w2 = active_victim_way[1:0];
+			assign vic_way_w2 = victim_way_idx[1:0];
+		end else begin : g_vw1
+			assign act_vic_w2 = {{(2-WAY_W){1'b0}}, active_victim_way[WAY_W-1:0]};
+			assign vic_way_w2 = {{(2-WAY_W){1'b0}}, victim_way_idx[WAY_W-1:0]};
+		end
+	endgenerate
+	wire [1:0] act_vic_grp, act_vic_grp_b, vway_grp0, vway_grp1;
+	generate
+		if (WAY_W > 2) begin : g_vw_grp
+			assign act_vic_grp   = {{(4-WAY_W){1'b0}}, active_victim_way[WAY_W-1:2]};
+			assign act_vic_grp_b = {{(4-WAY_W){1'b0}}, active_victim_way_b[WAY_W-1:2]};
+			assign vway_grp0     = {{(4-WAY_W){1'b0}}, vway_c[0][WAY_W-1:2]};
+			assign vway_grp1     = {{(4-WAY_W){1'b0}}, vway_c[1][WAY_W-1:2]};
+		end else begin : g_vw_nogrp
+			assign act_vic_grp   = 2'd0;
+			assign act_vic_grp_b = 2'd0;
+			assign vway_grp0     = 2'd0;
+			assign vway_grp1     = 2'd0;
+		end
+	endgenerate
 	wire [LA_W-1:0] flush_line_addr = {flush_line_tag, flush_set};
 
 	/* Pipelined 3-chunk am_sub range check for <= 8 cmos3 and zero raw relational ops */
@@ -1654,13 +1679,13 @@ module atg_mc_l2 #(
 				for (gi = 0; gi < N_GRP; gi = gi + 1)
 					if (gi < 2) evict_way_g[gi*WAY_W +: WAY_W] <= vway_c[0];
 				for (gi = 0; gi < 4; gi = gi + 1)
-					avw_q[gi] <= active_victim_way[1:0];
+					avw_q[gi] <= act_vic_w2;
 			end
 			if (frw_p0_c[1]) begin
 				for (gi = 0; gi < N_GRP; gi = gi + 1)
 					if (gi == 2 || gi == 3) evict_way_g[gi*WAY_W +: WAY_W] <= vway_c[0];
 				for (gi = 4; gi < 8; gi = gi + 1)
-					avw_q[gi] <= active_victim_way[1:0];
+					avw_q[gi] <= act_vic_w2;
 			end
 			if (frw_p0_c[2]) begin
 				for (gi = 0; gi < N_GRP; gi = gi + 1)
@@ -1891,9 +1916,9 @@ module atg_mc_l2 #(
 			if (st_frw_p3_c[7] && (3*4 + avw_q[7]) < WAYS) flush_tag_q4[3][TAG_W-1:9] <= way_tag_r[3*4 + avw_q[7]][TAG_W-1:9];
 
 			if (st_frw_p4_c[0]) flush_line_addr_r[SET_W-1:0]               <= flush_set;
-			if (st_frw_p4_c[1]) flush_line_addr_r[SET_W +: 8]              <= flush_tag_q4[active_victim_way[WAY_W-1:2]][7:0];
-			if (st_frw_p4_c[2]) flush_line_addr_r[SET_W + 8 +: 8]          <= flush_tag_q4[active_victim_way_b[WAY_W-1:2]][15:8];
-			if (st_frw_p4_c[3] && TAG_W > 16) flush_line_addr_r[LA_W-1:SET_W+16] <= flush_tag_q4[active_victim_way_b[WAY_W-1:2]][TAG_W-1:16];
+			if (st_frw_p4_c[1]) flush_line_addr_r[SET_W +: 8]              <= flush_tag_q4[act_vic_grp][7:0];
+			if (st_frw_p4_c[2]) flush_line_addr_r[SET_W + 8 +: 8]          <= flush_tag_q4[act_vic_grp_b][15:8];
+			if (st_frw_p4_c[3] && TAG_W > 16) flush_line_addr_r[LA_W-1:SET_W+16] <= flush_tag_q4[act_vic_grp_b][TAG_W-1:16];
 
 			if (st_lk_tq_c[0] && (0*4 + vway_tq[0]) < WAYS) way_tag_q4[0][8:0]       <= way_tag_r[0*4 + vway_tq[0]][8:0];
 			if (st_lk_tq_c[1] && (0*4 + vway_tq[1]) < WAYS) way_tag_q4[0][TAG_W-1:9] <= way_tag_r[0*4 + vway_tq[1]][TAG_W-1:9];
@@ -1905,11 +1930,11 @@ module atg_mc_l2 #(
 			if (st_lk_tq_c[7] && (3*4 + vway_tq[7]) < WAYS) way_tag_q4[3][TAG_W-1:9] <= way_tag_r[3*4 + vway_tq[7]][TAG_W-1:9];
 
 			if (st_lk_vtag_c[0])
-				victim_tag_r[5:0] <= (WAYS <= 4) ? way_tag_q4[0][5:0] : way_tag_q4[vway_c[0][WAY_W-1:2]][5:0];
+				victim_tag_r[5:0] <= (WAYS <= 4) ? way_tag_q4[0][5:0] : way_tag_q4[vway_grp0][5:0];
 			if (st_lk_vtag_c[1])
-				victim_tag_r[11:6] <= (WAYS <= 4) ? way_tag_q4[0][11:6] : way_tag_q4[vway_c[0][WAY_W-1:2]][11:6];
+				victim_tag_r[11:6] <= (WAYS <= 4) ? way_tag_q4[0][11:6] : way_tag_q4[vway_grp0][11:6];
 			if (st_lk_vtag_c[2])
-				victim_tag_r[TAG_W-1:12] <= (WAYS <= 4) ? way_tag_q4[0][TAG_W-1:12] : way_tag_q4[vway_c[1][WAY_W-1:2]][TAG_W-1:12];
+				victim_tag_r[TAG_W-1:12] <= (WAYS <= 4) ? way_tag_q4[0][TAG_W-1:12] : way_tag_q4[vway_grp1][TAG_W-1:12];
 
 			if (st_lk_meta_c[0]) begin
 				for (mi = 0; mi < 4; mi = mi + 1) begin
@@ -2447,7 +2472,7 @@ module atg_mc_l2 #(
 				S_IDLE: flush_set <= {SET_W{1'b0}};
 				S_READ_WAIT: begin
 					if (wait_phase == 4'd4)
-						vway_tq_m <= victim_way_idx[1:0];
+						vway_tq_m <= vic_way_w2;
 					else if (wait_phase == 4'd6) begin
 						hit_r      <= hit;
 						hit_way_r  <= hit_way_idx;

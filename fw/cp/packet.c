@@ -68,6 +68,7 @@ fw_packet_run(
 		command.in_frame = 0;
 		command.reply = 0;
 		command.stop = 0;
+		command.aux = 0;
 		command.status = FW_VK_SUCCESS;
 		ghci_fault_va_clear();
 		fw_command_decode(&command);
