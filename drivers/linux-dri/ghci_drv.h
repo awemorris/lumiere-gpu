@@ -156,6 +156,11 @@ struct ghci_device {
 	dma_addr_t cp_heap_dma;
 	void *vm_comp_buf;
 	dma_addr_t vm_comp_dma;
+#define GHCI_FAULT_RING_ENTRIES	64u
+
+	GhciFaultRecord *fault_ring;
+	dma_addr_t fault_ring_dma;
+	u64 fault_seq;
 	u32 init_pt_bytes;
 	u32 table_page_bytes;
 	u64 mmu_root_pt_pa;

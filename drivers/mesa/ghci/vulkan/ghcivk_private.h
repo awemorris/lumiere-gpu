@@ -194,6 +194,7 @@ struct ghcivk_buffer_view {
    VkFormat format;
    uint64_t offset;
    uint64_t range;
+   GhciTextureDescriptor tex_desc;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(ghcivk_buffer_view, base, VkBufferView,
@@ -236,7 +237,7 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(ghcivk_descriptor_set_layout, vk.base,
 struct ghcivk_desc_image_entry {
    const struct ghcivk_image_view *view;
    const struct ghcivk_sampler *sampler;
-   const struct ghcivk_buffer *texel_buf;
+   const struct ghcivk_buffer_view *buf_view;
 };
 
 struct ghcivk_descriptor_set {

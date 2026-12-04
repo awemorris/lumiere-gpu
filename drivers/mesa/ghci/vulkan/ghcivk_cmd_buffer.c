@@ -775,6 +775,8 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
                continue;
             const struct ghcivk_image_view *view =
                set->image_entries[entry_idx].view;
+            const struct ghcivk_buffer_view *bview =
+               set->image_entries[entry_idx].buf_view;
             if (view) {
                tbl[i] = view->tex_desc;
                if (!tbl[i].base_address && view->image && view->image->gpu_va) {
@@ -789,6 +791,11 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
                          ? lv->slice_size * view->vk.storage.z_slice_offset
                          : 0ull);
                }
+            } else if (bview) {
+               tbl[i] = bview->tex_desc;
+               if (!tbl[i].base_address && bview->buffer &&
+                   bview->buffer->gpu_va)
+                  tbl[i].base_address = bview->buffer->gpu_va + bview->offset;
             } else {
                tbl[i].base_address = device->null_bo.gpu_va;
                tbl[i].width = 1;

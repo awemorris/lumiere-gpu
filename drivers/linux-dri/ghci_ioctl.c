@@ -569,6 +569,15 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 
 					if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE)
 						faulted = true;
+					else if (gdev->fault_ring) {
+						u32 slot = (u32)((gdev->fault_seq - 1) %
+								 GHCI_FAULT_RING_ENTRIES);
+						u64 seq = le64_to_cpu(READ_ONCE(
+							gdev->fault_ring[slot].seq));
+
+						if (seq == gdev->fault_seq)
+							faulted = true;
+					}
 				}
 				mutex_unlock(&gdev->reset_lock);
 				if (faulted ||

@@ -393,8 +393,10 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 		return ret;
 
 	ret = ghci_fence_wait(gdev, seq, GHCI_VM_OPEN_WAIT_MS);
-	if (ret)
+	if (ret) {
+		ghci_vm_close_hw_session(gdev, vm);
 		return ret;
+	}
 
 	{
 		bool failed = false;
@@ -407,7 +409,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 				ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
 			if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
-			    fsid == session_id) {
+			    (fsid == session_id || fsid == 0)) {
 				ghci_write(gdev, GHCI_REG_FAULT_INFO, fi);
 				failed = true;
 			} else if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
@@ -416,8 +418,10 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 		}
 		if (lock_reset)
 			mutex_unlock(&gdev->reset_lock);
-		if (failed)
+		if (failed) {
+			ghci_vm_close_hw_session(gdev, vm);
 			return -ENOMEM;
+		}
 	}
 
 	return 0;
@@ -547,16 +551,13 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 			return NULL;
 		}
 		set_bit(sid, &gdev->session_bitmap);
-		gdev->sessions[sid] = vm;
 		vm->session_id = sid;
 		mutex_unlock(&gdev->session_lock);
 
 		ret = ghci_hw_session_open(gdev, vm);
 		if (ret) {
-			ghci_vm_close_hw_session(gdev, vm);
 			ghci_pt_free_session(gdev, sid, false);
 			mutex_lock(&gdev->session_lock);
-			gdev->sessions[sid] = NULL;
 			clear_bit(sid, &gdev->session_bitmap);
 			mutex_unlock(&gdev->session_lock);
 			drm_sched_entity_destroy(&vm->entity);
@@ -565,6 +566,10 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 			*err_out = ret;
 			return NULL;
 		}
+
+		mutex_lock(&gdev->session_lock);
+		gdev->sessions[sid] = vm;
+		mutex_unlock(&gdev->session_lock);
 	}
 
 	mutex_lock(&gdev->vm_list_lock);

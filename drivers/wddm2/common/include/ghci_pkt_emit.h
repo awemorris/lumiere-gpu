@@ -641,7 +641,8 @@ ghci_pkt_emit_disp_event_setup(
 	p->display_id = display_id;
 	p->event_ring_pa_lo = (uint32_t)(ring_pa & 0xFFFFFFFFu);
 	p->event_ring_pa_hi = (uint32_t)(ring_pa >> 32);
-	p->ring_cfg = ((uint32_t)capacity_entries) | (((uint32_t)event_mask & 0xFu) << 16);
+	p->ring_cfg = ((uint32_t)capacity_entries) | (((uint32_t)event_mask & 0xFu) << 16) |
+		      (((flags & GHCI_DISP_EVENT_FLAG_ENABLE) && event_mask != 0u) ? GHCI_DISP_EVENT_CFG_IRQ_ENABLE : 0u);
 	p->comp_pa_lo = (uint32_t)(comp_pa & 0xFFFFFFFFu);
 	p->comp_pa_hi = (uint32_t)(comp_pa >> 32);
 

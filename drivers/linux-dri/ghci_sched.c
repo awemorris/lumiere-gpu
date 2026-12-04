@@ -234,31 +234,67 @@ static const struct drm_sched_backend_ops ghci_sched_ops = {
 
 void ghci_sched_process_fault(struct ghci_device *gdev)
 {
+	DECLARE_BITMAP(faulted_sids, GHCI_TOTAL_SESSIONS);
 	u32 status, fault_info, sid;
+	unsigned long s;
 
 	if (!READ_ONCE(gdev->running))
 		return;
+
+	bitmap_zero(faulted_sids, GHCI_TOTAL_SESSIONS);
 
 	mutex_lock(&gdev->reset_lock);
 	status = ghci_read(gdev, GHCI_REG_STATUS);
 	fault_info = ghci_read(gdev, GHCI_REG_FAULT_INFO);
 	sid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
+	if (gdev->fault_ring) {
+		u32 taken;
+
+		for (taken = 0; taken < GHCI_FAULT_RING_ENTRIES; taken++) {
+			u32 slot = (u32)((gdev->fault_seq - 1) %
+					 GHCI_FAULT_RING_ENTRIES);
+			const GhciFaultRecord *rec = &gdev->fault_ring[slot];
+			u64 seq = le64_to_cpu(READ_ONCE(rec->seq));
+			u32 rsid;
+			u32 rfi;
+
+			if (seq != gdev->fault_seq)
+				break;
+			rmb();
+			rsid = le32_to_cpu(rec->session_id) & 0xFFFFu;
+			rfi = le32_to_cpu(rec->fault_info_word);
+			drm_err(&gdev->drm,
+				"fault record %llu: session %u fault %08x at %llx\n",
+				(unsigned long long)seq, rsid, rfi,
+				(unsigned long long)le64_to_cpu(rec->fault_addr));
+			if (rsid >= 1 && rsid < GHCI_TOTAL_SESSIONS)
+				__set_bit(rsid, faulted_sids);
+			gdev->fault_seq++;
+		}
+	}
+
 	if (!(status & GHCI_STATUS_FAULTED) &&
 	    (ghci_has_prot(gdev) || ghci_has_walker(gdev)) &&
 	    GHCI_FAULT_KIND(fault_info) != GHCI_FAULT_KIND_NONE &&
-	    sid >= 1) {
-		struct ghci_vm *vm;
-
+	    sid >= 1 && sid < GHCI_TOTAL_SESSIONS) {
 		ghci_hw_log_fault(gdev, "session fault");
 		ghci_write(gdev, GHCI_REG_FAULT_INFO, fault_info);
+		__set_bit(sid, faulted_sids);
+	}
+
+	if (!(status & GHCI_STATUS_FAULTED) &&
+	    !bitmap_empty(faulted_sids, GHCI_TOTAL_SESSIONS)) {
 		mutex_unlock(&gdev->reset_lock);
 
-		vm = ghci_vm_lookup_session(gdev, sid);
-		if (vm) {
-			ghci_vm_mark_guilty(vm);
-			ghci_vm_close_hw_session(gdev, vm);
-			ghci_vm_put(vm);
+		for_each_set_bit(s, faulted_sids, GHCI_TOTAL_SESSIONS) {
+			struct ghci_vm *vm = ghci_vm_lookup_session(gdev, s);
+
+			if (vm) {
+				ghci_vm_mark_guilty(vm);
+				ghci_vm_close_hw_session(gdev, vm);
+				ghci_vm_put(vm);
+			}
 		}
 
 		ghci_fence_process(gdev);

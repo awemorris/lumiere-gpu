@@ -1245,6 +1245,9 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
    uint32_t coord_vals[4] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
    unsigned n_coords = 2;
 
+   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF)
+      fail(c, "gsi1: texel buffers not supported");
+
    if (tex->sampler_dim == GLSL_SAMPLER_DIM_1D) {
       coord_vals[0] = src_ref(c, *coord_src, 0);
       coord_vals[1] = (tex->op == nir_texop_txf) ? GSI1_ZERO : GSI1_HALF;

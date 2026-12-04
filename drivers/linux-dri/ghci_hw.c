@@ -209,6 +209,11 @@ static void ghci_free_memory(struct ghci_device *gdev)
 
 	ghci_pt_free_all(gdev);
 
+	if (gdev->fault_ring) {
+		dma_free_coherent(dev, PAGE_SIZE, gdev->fault_ring,
+				  gdev->fault_ring_dma);
+	}
+
 	if (gdev->vm_comp_buf) {
 		dma_free_coherent(dev, PAGE_SIZE, gdev->vm_comp_buf,
 				  gdev->vm_comp_dma);
@@ -233,6 +238,7 @@ static void ghci_free_memory(struct ghci_device *gdev)
 				  gdev->ring_dma);
 	}
 
+	gdev->fault_ring = NULL;
 	gdev->vm_comp_buf = NULL;
 	gdev->cp_heap = NULL;
 	gdev->caps_buf = NULL;
@@ -260,10 +266,14 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 		gdev->vm_comp_buf = dma_alloc_coherent(dev, PAGE_SIZE,
 						       &gdev->vm_comp_dma,
 						       GFP_KERNEL);
+		gdev->fault_ring = dma_alloc_coherent(dev, PAGE_SIZE,
+						      &gdev->fault_ring_dma,
+						      GFP_KERNEL);
 	}
 
 	if (!gdev->ring || !gdev->fence || !gdev->caps_buf ||
-	    (ghci_has_walker(gdev) && (!gdev->cp_heap || !gdev->vm_comp_buf))) {
+	    (ghci_has_walker(gdev) && (!gdev->cp_heap || !gdev->vm_comp_buf ||
+				       !gdev->fault_ring))) {
 		ghci_free_memory(gdev);
 		return -ENOMEM;
 	}
@@ -541,7 +551,38 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	return ghci_fence_wait(gdev, seq, 1000);
+	ret = ghci_fence_wait(gdev, seq, 1000);
+	if (ret || !gdev->fault_ring)
+		return ret;
+
+	memset(gdev->fault_ring, 0, PAGE_SIZE);
+	gdev->fault_seq = 1;
+	wmb();
+
+	{
+		u32 fl[7 + 6];
+
+		fl[0] = GHCI_MAKE_HEADER(GHCI_CMD_FAULT_LOG_SETUP, 7,
+					 GHCI_FAULT_LOG_FLAG_ENABLE);
+		fl[1] = lower_32_bits(gdev->fault_ring_dma);
+		fl[2] = upper_32_bits(gdev->fault_ring_dma);
+		fl[3] = GHCI_FAULT_RING_ENTRIES;
+		fl[4] = 0;
+		fl[5] = 0;
+		fl[6] = 0;
+
+		mutex_lock(&gdev->ring_lock);
+		seq = gdev->fence_emitted + 1;
+		ghci_fence_packet(gdev, &fl[7], seq);
+		ret = ghci_ring_emit_locked(gdev, fl, ARRAY_SIZE(fl));
+		if (!ret)
+			gdev->fence_emitted = seq;
+		mutex_unlock(&gdev->ring_lock);
+		if (ret)
+			return ret;
+
+		return ghci_fence_wait(gdev, seq, 1000);
+	}
 }
 
 int ghci_hw_init(struct ghci_device *gdev)

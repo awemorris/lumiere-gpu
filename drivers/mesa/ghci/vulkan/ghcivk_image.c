@@ -457,6 +457,34 @@ ghcivk_CreateBufferView(VkDevice _device,
    view->range = vk_buffer_range(&buffer->vk, pCreateInfo->offset,
                                  pCreateInfo->range);
 
+   {
+      enum pipe_format pf = vk_format_to_pipe_format(pCreateInfo->format);
+      uint32_t texel_bytes = util_format_get_blocksize(pf);
+      uint64_t elements = texel_bytes ? (view->range / texel_bytes) : 0;
+      uint32_t width = (elements > 256u) ? 256u : (uint32_t)elements;
+      uint32_t height = (width > 0u) ? (uint32_t)((elements + 255u) >> 8) : 0u;
+      uint32_t row_pitch = width * texel_bytes;
+      uint32_t slice_pitch =
+         (row_pitch * height + GHCIVK_LINEAR_ALIGN - 1u) &
+         ~(GHCIVK_LINEAR_ALIGN - 1u);
+
+      view->tex_desc = (GhciTextureDescriptor){
+         .base_address =
+            buffer->gpu_va ? (buffer->gpu_va + view->offset) : 0ull,
+         .width = (uint16_t)width,
+         .height = (uint16_t)height,
+         .depth = 1u,
+         .format = (uint8_t)ghcivk_vk_to_ghci_format(pCreateInfo->format),
+         .mip_levels = 1u,
+         .row_pitch_bytes = row_pitch,
+         .slice_pitch_bytes = slice_pitch,
+         .sample_count = 1u,
+         .dimension = GHCI_TEX_DIM_2D,
+         .flags = 0u,
+         .component_swizzle = 0u | (1u << 3) | (2u << 6) | (3u << 9),
+      };
+   }
+
    *pView = ghcivk_buffer_view_to_handle(view);
    return VK_SUCCESS;
 }

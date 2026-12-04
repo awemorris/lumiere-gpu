@@ -473,7 +473,7 @@ ghcivk_write_texel_buf_desc(struct ghcivk_device *device,
    struct ghcivk_desc_image_entry *entry = &set->image_entries[idx];
    if (_view != VK_NULL_HANDLE) {
       VK_FROM_HANDLE(ghcivk_buffer_view, view, _view);
-      entry->texel_buf = view->buffer;
+      entry->buf_view = view;
       if (view->buffer && view->buffer->mem) {
          uint32_t bo_flags = DRM_GHCI_SUBMIT_BO_READ;
          if (type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)
@@ -482,7 +482,7 @@ ghcivk_write_texel_buf_desc(struct ghcivk_device *device,
                                bo_flags);
       }
    } else {
-      entry->texel_buf = NULL;
+      entry->buf_view = NULL;
    }
 }
 
