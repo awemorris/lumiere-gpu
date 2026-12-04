@@ -577,8 +577,10 @@ int ghci_hw_init(struct ghci_device *gdev)
 		u64 mm_size = gdev->local_size;
 
 		if (gdev->mem_regs) {
-			u64 fw_base = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
-			u64 fw_size = ghci_read64(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
+			u64 fw_base = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_HI) << 32) |
+				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
+			u64 fw_size = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_HI) << 32) |
+				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
 			u64 mm_end = mm_base + mm_size;
 			u64 fw_end = fw_base + fw_size;
 

@@ -726,7 +726,9 @@ pipe_finish_graphics(
 		if (index < raw->blends && raw->blend[index][0] != 0) {
 			value = 1u | (raw->blend[index][1] & 0xFu) << 1 | (raw->blend[index][2] & 0xFu) << 5 |
 			    (raw->blend[index][3] & 7u) << 9 | (raw->blend[index][4] & 0xFu) << 12 |
-			    (raw->blend[index][5] & 0xFu) << 16 | (raw->blend[index][6] & 7u) << 20;
+			    (raw->blend[index][5] & 0xFu) << 16 | (raw->blend[index][6] & 7u) << 20 |
+			    ((raw->blend[index][1] >> 4) & 1u) << 23 | ((raw->blend[index][2] >> 4) & 1u) << 24 |
+			    ((raw->blend[index][4] >> 4) & 1u) << 25 | ((raw->blend[index][5] >> 4) & 1u) << 26;
 		}
 		if (index == 0) {
 			pipe_pair(GHCI_S_BLEND, value);

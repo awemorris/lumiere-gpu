@@ -566,16 +566,14 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 				mutex_lock(&gdev->reset_lock);
 				{
 					u32 fi = ghci_read(gdev, GHCI_REG_FAULT_INFO);
-					u32 fsid = GHCI_FAULT_SESSION_ID(
-						ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
-					if ((GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
-					     fsid == vm->session_id) ||
-					    ghci_read(gdev, GHCI_REG_SESSION_ACTIVE) == 0)
+					if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE)
 						faulted = true;
 				}
 				mutex_unlock(&gdev->reset_lock);
 				if (faulted ||
+				    (ghci_has_walker(gdev) && vm->session_id &&
+				     READ_ONCE(vm->session_closed)) ||
 				    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 					ghci_sched_queue_fault(gdev);
 					flush_work(&gdev->fault_work);

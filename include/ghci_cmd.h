@@ -16,8 +16,13 @@
 #ifndef GHCI_CMD_H
 #define GHCI_CMD_H
 
+#ifdef __KERNEL__
+#include <linux/stddef.h>
+#include <linux/types.h>
+#else
 #include <stddef.h>
 #include <stdint.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
