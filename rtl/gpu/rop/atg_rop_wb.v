@@ -3777,7 +3777,6 @@ module atg_rop_wb #(
 			else if (cw1_en_w[b_idx_edat / 2])
 				edat[1][4 * b_idx_edat +: 4] <= commit_wdata1[4 * b_idx_edat +: 4];
 		end
-`endif
 	end
 
 	wire [(LA_W > 24 ? LA_W-24 : 1)-1:0] req_line_hi_val;
@@ -3790,6 +3789,7 @@ module atg_rop_wb #(
 			assign req_line_hi_val = 1'b0;
 		end
 	endgenerate
+`endif
 
 `ifndef SYNTHESIS
 	/* A quad's row on one line stays in it; several lines start a line. */

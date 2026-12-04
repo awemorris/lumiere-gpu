@@ -243,10 +243,10 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxFramebufferWidth = max_tex_extent,
       .maxFramebufferHeight = max_tex_extent,
       .maxFramebufferLayers = 1,
-      .framebufferColorSampleCounts = samples,
-      .framebufferDepthSampleCounts = samples,
-      .framebufferStencilSampleCounts = samples,
-      .framebufferNoAttachmentsSampleCounts = samples,
+      .framebufferColorSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
+      .framebufferDepthSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
+      .framebufferStencilSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
+      .framebufferNoAttachmentsSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
       .maxColorAttachments = max_mrt,
       .sampledImageColorSampleCounts = samples,
       .sampledImageIntegerSampleCounts = samples,
@@ -273,9 +273,10 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       /* Vulkan 1.1 / 1.2 / Extensions */
       .subgroupSize = 32,
       .subgroupSupportedStages = (feature & GHCI_EXT_FEAT_SUBGROUP)
-                                    ? (VK_SHADER_STAGE_VERTEX_BIT |
-                                       VK_SHADER_STAGE_FRAGMENT_BIT |
-                                       VK_SHADER_STAGE_COMPUTE_BIT)
+                                    ? (has_gfx ? (VK_SHADER_STAGE_VERTEX_BIT |
+                                                  VK_SHADER_STAGE_FRAGMENT_BIT |
+                                                  VK_SHADER_STAGE_COMPUTE_BIT)
+                                               : VK_SHADER_STAGE_COMPUTE_BIT)
                                     : 0,
       .subgroupSupportedOperations = (feature & GHCI_EXT_FEAT_SUBGROUP)
                                         ? (VK_SUBGROUP_FEATURE_BASIC_BIT |
