@@ -461,8 +461,10 @@ ghcivk_CreateBufferView(VkDevice _device,
       enum pipe_format pf = vk_format_to_pipe_format(pCreateInfo->format);
       uint32_t texel_bytes = util_format_get_blocksize(pf);
       uint64_t elements = texel_bytes ? (view->range / texel_bytes) : 0;
-      uint32_t width = (elements > 256u) ? 256u : (uint32_t)elements;
-      uint32_t height = (width > 0u) ? (uint32_t)((elements + 255u) >> 8) : 0u;
+      uint32_t width = (elements == 0) ? 1u :
+         ((elements > 256u) ? 256u : (uint32_t)elements);
+      uint32_t height = (elements == 0) ? 1u :
+         MIN2((uint32_t)((elements + 255u) >> 8), 16384u);
       uint32_t row_pitch = width * texel_bytes;
       uint32_t slice_pitch =
          (row_pitch * height + GHCIVK_LINEAR_ALIGN - 1u) &
@@ -470,7 +472,8 @@ ghcivk_CreateBufferView(VkDevice _device,
 
       view->tex_desc = (GhciTextureDescriptor){
          .base_address =
-            buffer->gpu_va ? (buffer->gpu_va + view->offset) : 0ull,
+            (elements > 0 && buffer->gpu_va) ? (buffer->gpu_va + view->offset)
+                                             : 0ull,
          .width = (uint16_t)width,
          .height = (uint16_t)height,
          .depth = 1u,
@@ -481,7 +484,7 @@ ghcivk_CreateBufferView(VkDevice _device,
          .sample_count = 1u,
          .dimension = GHCI_TEX_DIM_2D,
          .flags = 0u,
-         .component_swizzle = 0u | (1u << 3) | (2u << 6) | (3u << 9),
+         .component_swizzle = 2u | (3u << 3) | (4u << 6) | (5u << 9),
       };
    }
 
