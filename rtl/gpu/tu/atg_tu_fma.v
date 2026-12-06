@@ -217,13 +217,13 @@ module atg_tu_fma #(
 	(* extract_reset = "no", max_fanout = 16 *) reg [31:0] c4;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg sc4_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [7:0] c4_ec_r [0:7];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [9:0] zc4_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [20:0] zc4_r;
 	always @(posedge clk) begin
 		c4 <= c_val;
 		sc4_r <= c_val[31];
 		for (jm = 0; jm < 8; jm = jm + 1)
 			c4_ec_r[jm] <= c_val[30:23];
-		zc4_r <= {10{(c_val[30:23] == 8'd0)}};
+		zc4_r <= {21{(c_val[30:23] == 8'd0)}};
 	end
 
 	/* ---- A1: the addend ---- */
@@ -258,8 +258,8 @@ module atg_tu_fma #(
 	for (gua = 0; gua < 25; gua = gua + 1) begin : g_lo_cp
 		localparam integer BIX = (gua * 7) / 25;
 		wire [11:0] k_m50_w, u_w;
-		am_add #(.W(12)) u_k50_c (.a({4'd0, c4_ec_r[BIX]}), .b(q100_4[BIX]), .ci(1'b0), .s(k_m50_w), .co(u_k50_lo_nc[gua]));
-		am_add #(.W(12)) u_u_c   (.a({4'd0, c4_ec_r[BIX]}), .b(q175_4[BIX]), .ci(1'b0), .s(u_w),     .co(u_u_lo_nc[gua]));
+		(* dont_touch = "true" *) am_add #(.W(12)) u_k50_c (.a({4'd0, c4_ec_r[BIX]}), .b(q100_4[BIX]), .ci(1'b0), .s(k_m50_w), .co(u_k50_lo_nc[gua]));
+		(* dont_touch = "true" *) am_add #(.W(12)) u_u_c   (.a({4'd0, c4_ec_r[BIX]}), .b(q175_4[BIX]), .ci(1'b0), .s(u_w),     .co(u_u_lo_nc[gua]));
 		assign u_a1_lo[gua]   = u_w;
 		assign big_lo_cp[gua] = !zc4_r[BIX] && !k_m50_w[11];
 		assign amt5_lo_w[gua] = big_lo_cp[gua] ? 7'd74 : u_w[6:0];
@@ -298,10 +298,10 @@ module atg_tu_fma #(
 	wire [21:0] sres_a1_lo;
 	wire scf_lo0 = !nanp4_lo0 && !ec_ff_lo0 && !infp4_lo0 && zp4_lo0;
 	wire scf_lo1 = !nanp4_lo1 && !ec_ff_lo1 && !infp4_lo1 && zp4_lo1;
-	assign sres_a1_lo[7:0]   = (scf_lo0 && !zc4_r[5]) ? c4[7:0]   : 8'd0;
-	assign sres_a1_lo[11:8]  = (scf_lo0 && !zc4_r[6]) ? c4[11:8]  : 4'd0;
-	assign sres_a1_lo[15:12] = (scf_lo1 && !zc4_r[6]) ? c4[15:12] : 4'd0;
-	assign sres_a1_lo[21:16] = (scf_lo1 && !zc4_r[7]) ? c4[21:16] : 6'd0;
+	assign sres_a1_lo[7:0]   = (scf_lo0 && !zc4_r[10]) ? c4[7:0]   : 8'd0;
+	assign sres_a1_lo[11:8]  = (scf_lo0 && !zc4_r[11]) ? c4[11:8]  : 4'd0;
+	assign sres_a1_lo[15:12] = (scf_lo1 && !zc4_r[11]) ? c4[15:12] : 4'd0;
+	assign sres_a1_lo[21:16] = (scf_lo1 && !zc4_r[12]) ? c4[21:16] : 6'd0;
 
 	wire zcb_2 = zc4_r[7], zcb_3 = zc4_r[8];
 	wire sqn_nz_2 = nanp4 || ec_ff_nz, sip_nz_2 = !sqn_nz_2 && infp4, scf_nz_2 = !sqn_nz_2 && !infp4 && zp4 && !zcb_2;
@@ -352,14 +352,14 @@ module atg_tu_fma #(
 		st_hi_eq5[0] <= st_hi_eq_w[0]; st_hi_eq5[1] <= st_hi_eq_w[1];
 		eb99_5 <= eb99_4;
 		ec2_5 <= ec2;
-		mc5_a[11:0]  <= (zc4_r[2] || u_a1_lo[0][11]) ? 12'd0 : c4[11:0];
-		mc5_a[23:12] <= (zc4_r[2] || u_a1_lo[0][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_b[11:0]  <= (zc4_r[3] || u_a1_lo[1][11]) ? 12'd0 : c4[11:0];
-		mc5_b[23:12] <= (zc4_r[3] || u_a1_lo[1][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_c[11:0]  <= (zc4_r[3] || u_a1_lo[2][11]) ? 12'd0 : c4[11:0];
-		mc5_c[23:12] <= (zc4_r[3] || u_a1_lo[2][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_d[11:0]  <= (zc4_r[4] || u_a1_lo[3][11]) ? 12'd0 : c4[11:0];
-		mc5_d[23:12] <= (zc4_r[4] || u_a1_lo[3][11]) ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_a[11:0]  <= (zc4_r[13] || u_a1_lo[0][11]) ? 12'd0 : c4[11:0];
+		mc5_a[23:12] <= (zc4_r[14] || u_a1_lo[0][11]) ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_b[11:0]  <= (zc4_r[15] || u_a1_lo[1][11]) ? 12'd0 : c4[11:0];
+		mc5_b[23:12] <= (zc4_r[16] || u_a1_lo[1][11]) ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_c[11:0]  <= (zc4_r[17] || u_a1_lo[2][11]) ? 12'd0 : c4[11:0];
+		mc5_c[23:12] <= (zc4_r[18] || u_a1_lo[2][11]) ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_d[11:0]  <= (zc4_r[19] || u_a1_lo[3][11]) ? 12'd0 : c4[11:0];
+		mc5_d[23:12] <= (zc4_r[20] || u_a1_lo[3][11]) ? 12'd0 : {1'b1, c4[22:12]};
 		sc5_r     <= {13{sc4_r}};
 		sp5_r     <= {13{sp4}};
 		zc5_sub_r <= {13{zc}};
@@ -486,6 +486,12 @@ module atg_tu_fma #(
 
 	/* ---- B: P + C, or |P - C| (16x 3b Kogge-Stone [47:0] + split [76:48], <= 12 cmos3, FO <= 12) ---- */
 	wire [76:0] s1, s2;
+	wire co1, co1_b, u_cp_nc;
+`ifdef SYNTH_KINTEX7
+	am_add #(.W(77)) u_s1_k7 (.a({27'd0, pw6}), .b(cw6_pc), .ci(sub6[0]), .s(s1), .co(co1));
+	am_sub #(.W(77)) u_s2_k7 (.a(cw6), .b({27'd0, pw6}), .bi(1'b0), .d(s2), .bo(u_cp_nc));
+	assign co1_b = co1;
+`else
 	wire [2:0] s1_b0 [0:15], s1_b1 [0:15], s2_b0 [0:15], s2_b1 [0:15];
 	wire [15:0] c1_g0, c1_p0, b2_g0, b2_p0;
 	wire [15:0] u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1;
@@ -637,9 +643,10 @@ module atg_tu_fma #(
 	assign s2[76:66] = b66 ? s2_top1_m1 : cw6[76:66];
 
 	wire co1_top_and = &cw6_pc[76:66];
-	wire co1   = c66 && co1_top_and;
-	wire co1_b = c66 && co1_top_and;
-	wire u_cp_nc = b66 && (cw6[76:66] == 11'd0);
+	assign co1     = c66 && co1_top_and;
+	assign co1_b   = c66 && co1_top_and;
+	assign u_cp_nc = b66 && (cw6[76:66] == 11'd0);
+`endif
 
 	wire neg_b_a = sub6[1] && !co1;
 	wire neg_b_b = sub6[2] && !co1_b;
@@ -1005,8 +1012,12 @@ module atg_tu_fma #(
 		u_k50_lo_nc, u_u_lo_nc, u_k50_hi_nc, u_u_hi_nc, u_k50_b_nc, k_m50_b[10:0], big5_s[5:4],
 		u_ec2_nc, u_er_nc, u_rnd_nc, u_er1_nc, mp_lo_w_b_nc, mp_lo_w_c_nc, mp_lo_w_d_nc, mp_hi0_nc, mp_hi1_nc,
 		u_a1_0[10:7], er1_d1[11:8], lz8_st[1][6], lz8_st[2][6], lz8_st[3][6],
-		amt5_st[1][6:5], amt5_st[2][4:0], s1_b1[0], s2_b1[0], u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1,
-		u_pc_t0_nc, u_pc_t1_nc, u_cp_t0_nc, u_cp_t1_nc, u_cp_nc, rm, noc};
+		amt5_st[1][6:5], amt5_st[2][4:0],
+`ifndef SYNTH_KINTEX7
+		s1_b1[0], s2_b1[0], u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1,
+		u_pc_t0_nc, u_pc_t1_nc, u_cp_t0_nc, u_cp_t1_nc,
+`endif
+		u_cp_nc, rm, noc};
 endmodule
 
 /* verilator lint_on GENUNNAMED */

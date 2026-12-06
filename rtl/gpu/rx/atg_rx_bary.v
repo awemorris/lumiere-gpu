@@ -420,7 +420,7 @@ module atg_rx_bary (
 
 	(* extract_reset = "no" *) reg [31:0] r_fa1_a [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_fa1_b [0:3];
-	reg [3:0] r_fa1_sub;
+	(* max_fanout = 16 *) reg [3:0] r_fa1_sub;
 	reg [3:0] r_fa1_v;
 	wire fa1_o [0:3];
 	wire [31:0] fa1_r [0:3];

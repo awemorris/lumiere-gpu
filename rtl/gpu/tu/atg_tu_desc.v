@@ -129,7 +129,7 @@ module atg_tu_desc (
 	wire [1:0]  cs_row_rdata;
 
 	(* keep = "true", extract_reset = "no" *) reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
-	reg [31:0] base_hi_mem [0:31];
+	(* ram_style = "distributed" *) reg [31:0] base_hi_mem [0:31];
 	reg [31:0] base_hi_vld;
 	reg [31:0] rd_base_hi_q;
 	reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
@@ -254,8 +254,9 @@ module atg_tu_desc (
 	(* dont_touch = "true" *) wire [4:0] wslot_d_b1  = wslot_d_a1;
 	(* dont_touch = "true" *) wire [4:0] wslot_d_vlo = wslot_d_a0;
 	(* dont_touch = "true" *) wire [4:0] wslot_d_vhi = wslot_d_b0;
-	wire mark = in_tu_b && (s_off[3:0] == GHCI_TEX_SIZE || s_off[3:0] == GHCI_TEX_IMAGE ||
-		s_off[3:0] == GHCI_TEX_FORMAT || s_off[3:0] == GHCI_TEX_ROW);
+	(* keep = "true" *) wire mark_off_hit = (st_idx[3:0] == GHCI_TEX_SIZE || st_idx[3:0] == GHCI_TEX_IMAGE ||
+		st_idx[3:0] == GHCI_TEX_FORMAT || st_idx[3:0] == GHCI_TEX_ROW);
+	(* keep = "true" *) wire mark = st_we && (in_fs || (st_idx[9:8] == GHCI_S_TU_VS[9:8])) && mark_off_hit;
 
 	localparam [3:0] S_IDLE      = 4'd0,
 	                 S_LOAD      = 4'd1,
@@ -269,7 +270,19 @@ module atg_tu_desc (
 	(* max_fanout = 16 *) reg [3:0] st;
 	reg [31:0] dirty;
 	(* max_fanout = 16 *) reg r_busy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_0_lo, cs_0_hi, cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi, cs_bram_0, cs_bram_1;
+`ifdef SYNTH_KINTEX7
+	reg [4:0] cs_0_lo, cs_0_hi, cs_bram_0, cs_bram_1;
+	wire [4:0] cs_0_lo_q, cs_0_hi_q, cs_bram_0_q, cs_bram_1_q;
+	always @(*) begin
+		cs_0_lo = cs_0_lo_q;
+		cs_0_hi = cs_0_hi_q;
+		cs_bram_0 = cs_bram_0_q;
+		cs_bram_1 = cs_bram_1_q;
+	end
+`else
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] cs_0_lo, cs_0_hi, cs_bram_0, cs_bram_1;
+`endif
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_clr_lo0, cs_vld_clr_lo1, cs_vld_clr_hi0, cs_vld_clr_hi1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_off_lo0, cs_vld_off_lo1, cs_vld_off_hi0, cs_vld_off_hi1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_waddr_off_01, cs_waddr_off_23, cs_waddr_pl_01, cs_waddr_pl_23;
@@ -557,7 +570,10 @@ module atg_tu_desc (
 	wire done_next_w = (st == S_DRAIN) && v_p9_drain && (cl_p[16] == 4'd12);
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] ce_lw;
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] ce_lf;
-	wire we_base_d = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE);
+	wire we_base_d    = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE);
+	wire we_base_hi_d = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI);
+	(* keep = "true", dont_touch = "true" *) reg we_base_hi_vlo, we_base_hi_vhi;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] wslot_base_hi_lo, wslot_base_hi_hi;
 	wire we_size_d = in_tu_a && (s_off[3:0] == GHCI_TEX_SIZE);
 	wire we_img_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_IMAGE);
 	wire we_str_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_LAYER_STRIDE);
@@ -588,16 +604,38 @@ module atg_tu_desc (
 	end
 
 	integer pi;
+`ifdef SYNTH_KINTEX7
+	genvar gcs0;
+	generate
+	for (gcs0 = 0; gcs0 < 5; gcs0 = gcs0 + 1) begin : g_cs0_ff
+		(* dont_touch = "true" *) FDCE #(.INIT(1'b0)) u_cs0_lo (
+			.C(clk), .CE(idle_load_w), .CLR(rst_inv), .D(lo[gcs0]), .Q(cs_0_lo_q[gcs0])
+		);
+		(* dont_touch = "true" *) FDCE #(.INIT(1'b0)) u_cs0_hi (
+			.C(clk), .CE(idle_load_w), .CLR(rst_inv), .D(lo[gcs0]), .Q(cs_0_hi_q[gcs0])
+		);
+		(* dont_touch = "true" *) FDCE #(.INIT(1'b0)) u_csb0 (
+			.C(clk), .CE(idle_load_w), .CLR(rst_inv), .D(lo[gcs0]), .Q(cs_bram_0_q[gcs0])
+		);
+		(* dont_touch = "true" *) FDCE #(.INIT(1'b0)) u_csb1 (
+			.C(clk), .CE(idle_load_w), .CLR(rst_inv), .D(lo[gcs0]), .Q(cs_bram_1_q[gcs0])
+		);
+	end
+	endgenerate
+`endif
+
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			st <= S_IDLE;
 			dirty <= 32'd0;
 			r_busy <= 1'b0;
+`ifndef SYNTH_KINTEX7
 			cs_0_lo <= 5'd0; cs_0_hi <= 5'd0;
+			cs_bram_0 <= 5'd0; cs_bram_1 <= 5'd0;
+`endif
 			cs_1_lo <= 5'd0; cs_1_hi <= 5'd0;
 			cs_2_lo <= 5'd0; cs_2_hi <= 5'd0;
 			cs_3_lo <= 5'd0; cs_3_hi <= 5'd0;
-			cs_bram_0 <= 5'd0; cs_bram_1 <= 5'd0;
 			cs_vld_clr_lo0 <= 5'd0; cs_vld_clr_lo1 <= 5'd0; cs_vld_clr_hi0 <= 5'd0; cs_vld_clr_hi1 <= 5'd0;
 			cs_vld_off_lo0 <= 5'd0; cs_vld_off_lo1 <= 5'd0; cs_vld_off_hi0 <= 5'd0; cs_vld_off_hi1 <= 5'd0;
 			cs_waddr_off_01 <= 5'd0; cs_waddr_off_23 <= 5'd0;
@@ -650,6 +688,7 @@ module atg_tu_desc (
 			r_fmt      <= 21'd0;
 			acc_clr_q  <= 4'd0;
 			done_lo0 <= 1'b0; done_lo1 <= 1'b0; done_hi0 <= 1'b0; done_hi1 <= 1'b0;
+			we_base_hi_vlo <= 1'b0; we_base_hi_vhi <= 1'b0;
 			load_clr_s <= 5'd0;
 			ce_lw      <= 7'd0;
 			ce_lf      <= 6'd0;
@@ -663,6 +702,7 @@ module atg_tu_desc (
 			ce_lw        <= {7{load_clr_s[2]}};
 			ce_lf        <= {6{(st == S_LOAD_WAIT)}};
 			we_base_q <= {3{we_base_d}}; we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
+			we_base_hi_vlo <= we_base_hi_d; we_base_hi_vhi <= we_base_hi_d;
 			we_size_q <= {3{we_size_d}}; we_size_cs_q <= {3{we_size_d}}; we_size_vlo <= we_size_d; we_size_vhi <= we_size_d;
 			we_img_q  <= {3{we_img_d}};  we_img_cs_q  <= {3{we_img_d}};  we_img_vlo  <= we_img_d;  we_img_vhi  <= we_img_d;
 			we_str_q  <= {3{we_str_d}};  we_str_vlo  <= we_str_d;  we_str_vhi  <= we_str_d;
@@ -676,6 +716,7 @@ module atg_tu_desc (
 			for (o = 0; o < 16; o = o + 1) begin
 				if (o < 8 ? (we_base_vlo0 && (wslot_base_lo   == o[4:0]))
 				          : (we_base_vlo1 && (wslot_base_lo_b == o[4:0]))) base_vld[o] <= 1'b1;
+				if (we_base_hi_vlo && (wslot_base_hi_lo == o[4:0])) base_hi_vld[o] <= 1'b1;
 				if (we_size_vlo && (wslot_size_lo == o[4:0])) size_vld[o] <= 1'b1;
 				if (we_img_vlo  && (wslot_img_lo  == o[4:0])) img_vld[o]  <= 1'b1;
 				if (we_str_vlo  && (wslot_str_lo  == o[4:0])) str_vld[o]  <= 1'b1;
@@ -689,6 +730,7 @@ module atg_tu_desc (
 			for (o = 16; o < 32; o = o + 1) begin
 				if (o < 24 ? (we_base_vhi0 && (wslot_base_hi   == o[4:0]))
 				           : (we_base_vhi1 && (wslot_base_hi_b == o[4:0]))) base_vld[o] <= 1'b1;
+				if (we_base_hi_vhi && (wslot_base_hi_hi == o[4:0])) base_hi_vld[o] <= 1'b1;
 				if (we_size_vhi && (wslot_size_hi == o[4:0])) size_vld[o] <= 1'b1;
 				if (we_img_vhi  && (wslot_img_hi  == o[4:0])) img_vld[o]  <= 1'b1;
 				if (we_str_vhi  && (wslot_str_hi  == o[4:0])) str_vld[o]  <= 1'b1;
@@ -702,10 +744,6 @@ module atg_tu_desc (
 
 			rd_base_vld_d2_lo <= rd_slot_d1_base_lo[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
 			rd_base_vld_d2_hi <= rd_slot_d1_base_hi[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
-			if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI)) begin
-				base_hi_mem[wslot_d_a0] <= st_wdata;
-				base_hi_vld[wslot_d_a0] <= 1'b1;
-			end
 			rd_base_hi_vld_d1 <= base_hi_vld[rd_slot_bram0];
 			rd_base_hi_vld_d2 <= rd_base_hi_vld_d1;
 			rd_size_vld_d2_lo <= rd_slot_d1_size_lo[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
@@ -770,8 +808,10 @@ module atg_tu_desc (
 
 			case (st)
 			S_IDLE: if (idle_load_w) begin
+`ifndef SYNTH_KINTEX7
 				cs_0_lo <= lo; cs_0_hi <= lo;
 				cs_bram_0 <= lo; cs_bram_1 <= lo;
+`endif
 				st <= S_LOAD;
 			end
 			S_LOAD: begin
@@ -812,7 +852,9 @@ module atg_tu_desc (
 	end
 
 	always @(posedge clk) begin
-		wslot_b_base    <= wslot_d_a0;
+		wslot_b_base     <= wslot_d_a0;
+		wslot_base_hi_lo <= wslot_d_a0;
+		wslot_base_hi_hi <= wslot_d_a0;
 		wslot_b_size    <= wslot_d_a0;
 		wslot_b_img     <= wslot_d_a0;
 		wslot_b_str     <= wslot_d_a0;
@@ -836,6 +878,8 @@ module atg_tu_desc (
 		wdata_q_a <= st_wdata;
 		wdata_q_b <= st_wdata;
 
+		if (we_base_hi_vlo)
+			base_hi_mem[wslot_base_hi_lo] <= wdata_q_a;
 		rd_base_q <= bram_base_rdata;
 		rd_base_hi_q <= base_hi_mem[rd_slot_bram0];
 		rd_size_q <= bram_size_rdata;

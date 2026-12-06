@@ -85,8 +85,10 @@ module atg_vf #(
 		LUT1 #(.INIT(2'b10)) u_we_fx (.O(st_we_fx), .I0(st_we));
 		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 		LUT1 #(.INIT(2'b10)) u_we_cv (.O(st_we_cv), .I0(st_we));
-		assign draw_kick_ix = draw_kick;
-		assign draw_kick_vc = draw_kick;
+		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		LUT1 #(.INIT(2'b10)) u_dk_ix (.O(draw_kick_ix), .I0(draw_kick));
+		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		LUT1 #(.INIT(2'b10)) u_dk_vc (.O(draw_kick_vc), .I0(draw_kick));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign st_we_ix = st_we;
 		assign st_we_as = st_we;

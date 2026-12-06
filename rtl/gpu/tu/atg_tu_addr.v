@@ -56,7 +56,7 @@ module atg_tu_addr #(
 	input wire ta_ready,
 	(* extract_reset = "no" *) output reg [511:0] ta_addr,
 	output reg [31:0] ta_base_hi,
-	output reg [15:0] ta_addr_cy,
+	(* keep = "true", dont_touch = "true" *) output reg [15:0] ta_addr_cy,
 	output reg [15:0] ta_bord,
 	(* extract_reset = "no" *) output reg [127:0] ta_wts,
 	output reg [15:0] ta_tag,
@@ -856,12 +856,18 @@ module atg_tu_addr #(
 	(* keep = "true", dont_touch = "true" *) reg [15:0] dec_desc2_ce;
 
 	(* dont_touch = "true" *) wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_j2_ce = {4{cwait_rdy[0] && (job == 3'd2)}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l0_ce = {4{cwait_rdy[0] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0)}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l1_ce = {4{cwait_rdy[1] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1)}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
+	(* keep = "true" *) wire cwait_cond_j1 = st[CWAIT] && (job == 3'd1);
+	(* keep = "true" *) wire cwait_cond_j2 = st[CWAIT] && (job == 3'd2);
+	(* keep = "true" *) wire cwait_cond_l0 = st[CWAIT] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0);
+	(* keep = "true" *) wire cwait_cond_l1 = st[CWAIT] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1);
+	(* keep = "true" *) wire cwait_cond_l2 = st[CWAIT] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2);
+	(* keep = "true" *) wire cwait_cond_l3 = st[CWAIT] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3);
+	(* dont_touch = "true" *) wire [3:0]  cwait_j1_ce = {4{cwait_cond_j1 && !c_bsy}};
+	(* dont_touch = "true" *) wire [3:0]  cwait_j2_ce = {4{cwait_cond_j2 && !c_bsy}};
+	(* dont_touch = "true" *) wire [3:0]  cwait_l0_ce = {4{cwait_cond_l0 && !c_bsy}};
+	(* dont_touch = "true" *) wire [3:0]  cwait_l1_ce = {4{cwait_cond_l1 && !c_bsy}};
+	(* dont_touch = "true" *) wire [3:0]  cwait_l2_ce = {4{cwait_cond_l2 && !c_bsy}};
+	(* dont_touch = "true" *) wire [3:0]  cwait_l3_ce = {4{cwait_cond_l3 && !c_bsy}};
 
 	(* keep = "true", dont_touch = "true" *) reg [4:0]  la0_ce;
 	(* dont_touch = "true" *) wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
@@ -1193,6 +1199,34 @@ module atg_tu_addr #(
 		end
 	end
 
+	wire [15:0] ta_addr_cy_co;
+	wire [15:0] ta_addr_cy_d_un;
+	wire [15:0] ta_addr_cy_q;
+	genvar gcy_k, gcy_s;
+	generate
+	for (gcy_k = 0; gcy_k < 4; gcy_k = gcy_k + 1) begin : g_cy_k
+		for (gcy_s = 0; gcy_s < 4; gcy_s = gcy_s + 1) begin : g_cy_s
+			wire [31:0] cy_d_w;
+			am_add #(.W(32)) u_cy (
+				.a(f_addr_l[gcy_k][gcy_s*32 +: 32]), .b(~r_base), .ci(1'b1),
+				.s(cy_d_w), .co(ta_addr_cy_co[gcy_k*4 + gcy_s])
+			);
+			assign ta_addr_cy_d_un[gcy_k*4 + gcy_s] = ^cy_d_w;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) FDRE #(.INIT(1'b0)) u_cy_ff (
+				.C(clk), .CE(lb3_ce_a[gcy_k*8 + gcy_s*2]),
+				.R(lb3_ce_a[gcy_k*8 + gcy_s*2] && r_nofetch_a[gcy_k*8 + gcy_s*2]),
+				.D(!ta_addr_cy_co[gcy_k*4 + gcy_s]),
+				.Q(ta_addr_cy_q[gcy_k*4 + gcy_s])
+			);
+`endif
+		end
+	end
+	endgenerate
+`ifdef SYNTH_KINTEX7
+	always @(*) ta_addr_cy = ta_addr_cy_q;
+`endif
+
 	/* Datapath registers: free-running without reset */
 	always @(posedge clk) begin
 		for (si = 0; si < 80; si = si + 1) begin
@@ -1242,12 +1276,14 @@ module atg_tu_addr #(
 				ta_value[k*32 + 16 +: 16] <= r_val[k][31:16];
 		end
 
+`ifndef SYNTH_KINTEX7
 		for (k = 0; k < 4; k = k + 1) begin
 			for (si = 0; si < 4; si = si + 1) begin
 				if (lb3_ce_a[k*8 + si*2])
-					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && (f_addr_l[k][si*32 +: 32] < r_base);
+					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && !ta_addr_cy_co[k*4 + si];
 			end
 		end
+`endif
 		if (ld_desc_ce[0]) begin
 			r_base[15:0]  <= base[15:0];
 			r_base_hi     <= base_hi;
@@ -1519,6 +1555,11 @@ module atg_tu_addr #(
 			.u_in(17'sd0),
 			.v_in(17'sd0),
 			.size(16'd1),
+			.pre_u_cmp_bo(1'b0),
+			.pre_v_cmp_bo(1'b0),
+			.pre_n1(16'd0),
+			.pre_n1u(16'd0),
+			.pre_n1v(16'd0),
 			.face_out(cube_edge_fout),
 			.u_out(cube_edge_uout),
 			.v_out(cube_edge_vout)

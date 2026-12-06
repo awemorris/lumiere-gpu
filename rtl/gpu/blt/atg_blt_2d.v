@@ -201,7 +201,7 @@ module atg_blt_2d #(
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] state_ns;
 	reg r_busy_q;
 	reg is_burst;
-	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_clip_b_mux0, r_st_clip_b_mux1, r_st_start, r_st_start1;
+	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_clip_b_mux0, r_st_clip_b_mux1, r_st_start, r_st_start_b, r_st_start_c, r_st_start1, r_st_start1_a, r_st_start1_b, r_st_start1_c;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_mul_a, r_st_mul_b;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_init_a, r_st_init_b, r_st_init0, r_st_init1;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_sa, r_st_sa1, r_st_sb, r_st_sb1, r_st_sc, r_st_sd;
@@ -218,7 +218,7 @@ module atg_blt_2d #(
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] state_ns;
 	reg r_busy_q;
 	reg is_burst;
-	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_clip_b_mux0, r_st_clip_b_mux1, r_st_start, r_st_start1;
+	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_clip_b_mux0, r_st_clip_b_mux1, r_st_start, r_st_start_b, r_st_start_c, r_st_start1, r_st_start1_a, r_st_start1_b, r_st_start1_c;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_mul_a, r_st_mul_b;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_init_a, r_st_init_b, r_st_init0, r_st_init1;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_sa, r_st_sa1, r_st_sb, r_st_sb1, r_st_sc, r_st_sd;
@@ -235,7 +235,7 @@ module atg_blt_2d #(
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] state_ns;
 	reg r_busy_q;
 	reg is_burst;
-	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_start, r_st_start1;
+	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_idle, r_st_clip, r_st_clip_b, r_st_start, r_st_start_b, r_st_start_c, r_st_start1, r_st_start1_a, r_st_start1_b, r_st_start1_c;
 	wire r_st_clip_b_mux0 = r_st_clip_b;
 	wire r_st_clip_b_mux1 = r_st_clip_b;
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_st_mul_a, r_st_mul_b;
@@ -406,13 +406,13 @@ module atg_blt_2d #(
 	(* dont_touch = "true", equivalent_register_removal = "no" *) reg [US:0] cur_bst_room, cur_bst_room_b;
 	reg [US:0] r_init_bst_room;
 	reg [US:0] r_room_last;
+	reg r_bd_bk_neg, r_bd_bk_tile, r_bd_bk_str;
+	reg r_bd_nm_neg, r_bd_nm_tile, r_bd_nm_str;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 	reg [US:0] r_rl_mask_k;
 	reg [ADDR_W-1:0] r_b_dst_delta, r_b_src_delta;
-	reg r_bd_bk_neg, r_bd_bk_tile, r_bd_bk_str;
-	reg r_bd_nm_neg, r_bd_nm_tile, r_bd_nm_str;
 `endif
 	wire [US-1:0] cur_b_dst_delta_lo = ydl_b_is_3_lo ? r_dst_delta_back[US-1:0] : r_dst_delta_norm[US-1:0];
 
@@ -1543,7 +1543,16 @@ module atg_blt_2d #(
 	wire [US:0] rem_line_sub;
 	wire rem_line_bo;
 	am_sub #(.W(US + 1)) s_rline (.a(rem_line_b), .b(cur_bst_room), .bi(1'b0), .d(rem_line_sub), .bo(rem_line_bo));
-	wire rem_line_sub_ge8 = |rem_line_sub[US:3];
+	wire rl_b0_k7 = (rem_line_b[2:0] < cur_bst_room[2:0]);
+	wire [US-3:0] rl_y_inv_k7 = ~cur_bst_room[US:3];
+	wire [US-3:0] rl_sub1_x_k7 = rem_line_b[US:3] ^ rl_y_inv_k7;
+	wire [US-3:0] rl_sub1_o_k7 = rem_line_b[US:3] | rl_y_inv_k7;
+	wire [US-3:0] rl_sub1_mm_k7 = {rl_sub1_x_k7[US-3:1] ^ rl_sub1_o_k7[US-4:0], rl_sub1_x_k7[0]};
+	wire [17:0] rl_sub1_pad_k7 = {{(20 - US){1'b0}}, rl_sub1_mm_k7};
+	wire rl_sub1_g0 = |rl_sub1_pad_k7[5:0];
+	wire rl_sub1_g1 = |rl_sub1_pad_k7[11:6];
+	wire rl_sub1_g2 = |rl_sub1_pad_k7[17:12];
+	wire rem_line_sub_ge8 = rl_b0_k7 ? (rl_sub1_g0 | rl_sub1_g1 | rl_sub1_g2) : !rem_line_eq_hi;
 	LUT6 #(.INIT(64'hFFFF0000F780F780)) u_rline_ge8_d (
 		.I0(rem_line_eq_lo), .I1(rem_line_eq_hi),
 		.I2(line_pixels_ge8), .I3(rem_line_sub_ge8),
@@ -1565,7 +1574,16 @@ module atg_blt_2d #(
 	wire [US:0] rem_line_sub;
 	wire rem_line_bo;
 	am_sub #(.W(US + 1)) s_rline (.a(rem_line_b), .b(cur_bst_room), .bi(1'b0), .d(rem_line_sub), .bo(rem_line_bo));
-	wire rem_line_sub_ge8 = |rem_line_sub[US:3];
+	wire rl_b0_k7 = (rem_line_b[2:0] < cur_bst_room[2:0]);
+	wire [US-3:0] rl_y_inv_k7 = ~cur_bst_room[US:3];
+	wire [US-3:0] rl_sub1_x_k7 = rem_line_b[US:3] ^ rl_y_inv_k7;
+	wire [US-3:0] rl_sub1_o_k7 = rem_line_b[US:3] | rl_y_inv_k7;
+	wire [US-3:0] rl_sub1_mm_k7 = {rl_sub1_x_k7[US-3:1] ^ rl_sub1_o_k7[US-4:0], rl_sub1_x_k7[0]};
+	wire [17:0] rl_sub1_pad_k7 = {{(20 - US){1'b0}}, rl_sub1_mm_k7};
+	wire rl_sub1_g0 = |rl_sub1_pad_k7[5:0];
+	wire rl_sub1_g1 = |rl_sub1_pad_k7[11:6];
+	wire rl_sub1_g2 = |rl_sub1_pad_k7[17:12];
+	wire rem_line_sub_ge8 = rl_b0_k7 ? (rl_sub1_g0 | rl_sub1_g1 | rl_sub1_g2) : !rem_line_eq_hi;
 	LUT6 #(.INIT(64'hFFFF0000F780F780)) u_rline_ge8_d (
 		.I0(rem_line_eq_lo), .I1(rem_line_eq_hi),
 		.I2(line_pixels_ge8), .I3(rem_line_sub_ge8),
@@ -1797,17 +1815,8 @@ module atg_blt_2d #(
 	/* 3. rem_next: Clean 5+6+6 (FPGA) / 4+4+4+5 (ASIC) Carry-Select Subtractor */
 	wire [16:0] rem_sub;
 `ifdef SYNTH_KINTEX7
-	wire brm_b0, brm_b1_0, brm_b1_1, brm_b2_0, brm_b2_1;
-	wire [5:0] brm_s1_0, brm_s1_1, brm_s2_0, brm_s2_1;
-	am_sub #(.W(5)) s_brem_0  (.a(rem_b[4:0]),   .b(brm_17[4:0]),   .bi(1'b0), .d(rem_sub[4:0]), .bo(brm_b0));
-	am_sub #(.W(6)) s_brem_10 (.a(rem_b[10:5]),  .b(brm_17[10:5]),  .bi(1'b0), .d(brm_s1_0),     .bo(brm_b1_0));
-	am_sub #(.W(6)) s_brem_11 (.a(rem_b[10:5]),  .b(brm_17[10:5]),  .bi(1'b1), .d(brm_s1_1),     .bo(brm_b1_1));
-	am_sub #(.W(6)) s_brem_20 (.a(rem_b[16:11]), .b(brm_17[16:11]), .bi(1'b0), .d(brm_s2_0),     .bo(brm_b2_0));
-	am_sub #(.W(6)) s_brem_21 (.a(rem_b[16:11]), .b(brm_17[16:11]), .bi(1'b1), .d(brm_s2_1),     .bo(brm_b2_1));
-	wire brm_b1 = brm_b1_0 | (brm_b1_1 & brm_b0);
-	assign rem_sub[10:5]  = brm_b0 ? brm_s1_1 : brm_s1_0;
-	assign rem_sub[16:11] = brm_b1 ? brm_s2_1 : brm_s2_0;
-	wire rem_sub_bo = (brm_b1 ? brm_b2_1 : brm_b2_0);
+	wire rem_sub_bo;
+	am_sub #(.W(17)) s_brem_k7 (.a(rem_b), .b(brm_17), .bi(1'b0), .d(rem_sub), .bo(rem_sub_bo));
 	wire [16:0] rem_b_next = {bsl_rem_hi ? width[16:8] : rem_sub[16:8], bsl_rem_lo ? width[7:0] : rem_sub[7:0]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire brm_b0, brm_b1_0, brm_b1_1, brm_b2_0, brm_b2_1;
@@ -1817,10 +1826,10 @@ module atg_blt_2d #(
 	am_sub #(.W(6)) s_brem_11 (.a(rem_b[10:5]),  .b(brm_17[10:5]),  .bi(1'b1), .d(brm_s1_1),     .bo(brm_b1_1));
 	am_sub #(.W(6)) s_brem_20 (.a(rem_b[16:11]), .b(brm_17[16:11]), .bi(1'b0), .d(brm_s2_0),     .bo(brm_b2_0));
 	am_sub #(.W(6)) s_brem_21 (.a(rem_b[16:11]), .b(brm_17[16:11]), .bi(1'b1), .d(brm_s2_1),     .bo(brm_b2_1));
-	wire brm_b1 = brm_b1_0 | (brm_b1_1 & brm_b0);
 	assign rem_sub[10:5]  = brm_b0 ? brm_s1_1 : brm_s1_0;
-	assign rem_sub[16:11] = brm_b1 ? brm_s2_1 : brm_s2_0;
-	wire rem_sub_bo = (brm_b1 ? brm_b2_1 : brm_b2_0);
+	(* keep = "true" *) wire [5:0] rem_sub_hi_k7 = (brm_b1_0 || (brm_b1_1 && brm_b0)) ? brm_s2_1 : brm_s2_0;
+	assign rem_sub[16:11] = rem_sub_hi_k7;
+	wire rem_sub_bo = (brm_b1_0 || (brm_b1_1 && brm_b0)) ? brm_b2_1 : brm_b2_0;
 	wire [16:0] rem_b_next = {bsl_rem_hi ? width[16:8] : rem_sub[16:8], bsl_rem_lo ? width[7:0] : rem_sub[7:0]};
 `else
 	wire brm_b8;
@@ -1898,13 +1907,13 @@ module atg_blt_2d #(
 
 	always @(posedge clk) begin
 		if (w_len_da0_a) w_dst_row[15:0]        <= dst_row_b[15:0];
-		if (w_len_da1)   w_dst_row[ADDR_W-1:16] <= dst_row_b[ADDR_W-1:16];
+		if (w_len_da1_a) w_dst_row[ADDR_W-1:16] <= dst_row_b[ADDR_W-1:16];
 		if (w_len_da0_b) w_d_xb[15:0]           <= d_xb_b[15:0];
-		if (w_len_da1)   w_d_xb[ADDR_W-1:16]    <= d_xb_b[ADDR_W-1:16];
+		if (w_len_da1_b) w_d_xb[ADDR_W-1:16]    <= d_xb_b[ADDR_W-1:16];
 		if (w_len_sa0_a) w_src_row[15:0]        <= src_row_b[15:0];
-		if (w_len_sa1)   w_src_row[ADDR_W-1:16] <= src_row_b[ADDR_W-1:16];
+		if (w_len_sa1_a) w_src_row[ADDR_W-1:16] <= src_row_b[ADDR_W-1:16];
 		if (w_len_sa0_b) w_s_xb[15:0]           <= s_xb_b[15:0];
-		if (w_len_sa1)   w_s_xb[ADDR_W-1:16]    <= s_xb_b[ADDR_W-1:16];
+		if (w_len_sa1_b) w_s_xb[ADDR_W-1:16]    <= s_xb_b[ADDR_W-1:16];
 		if (w_len_ctl) begin
 			w_seg_n       <= bst_seg_n;
 			w_seg_bytes   <= bst_seg_bytes;
@@ -2299,7 +2308,7 @@ module atg_blt_2d #(
 	wire can_wr = q_free_leg && !fail_raw;
 	wire wr_go = r_st_wr && can_wr;
 
-	wire leg_req_needed = r_st_wr || (wr_idle && (r_st_drd || (r_st_crd && (rd_first || rd_second))));
+	(* keep = "true" *) wire leg_req_needed = r_st_wr || (wr_idle && (r_st_drd || (r_st_crd && (rd_first || rd_second))));
 	wire leg_issue = q_free_leg && !fail_raw && leg_req_needed;
 	wire wr_go_ctl = wr_go;
 
@@ -2658,6 +2667,12 @@ module atg_blt_2d #(
 	wire rsp_valid_fsm  = rsp_valid;
 `endif
 
+	wire mb_port;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_port (.I0(m_burst), .O(mb_port));
+`else
+	assign mb_port = m_burst;
+`endif
 	atg_blt_port #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) port (
 		.clk(clk), .rst_n(rst_n), .clr(r_st_idle && kick),
 		.issue(leg_issue), .i_write(wr_go_ctl),
@@ -2667,9 +2682,9 @@ module atg_blt_2d #(
 		.i_wdata(leg_wdata),
 		.free(q_free), .free_leg(q_free_leg), .free_st(q_free_st), .free_fsm(q_free_fsm), .rd_idle(rd_idle), .wr_idle(wr_idle), .fail(fail_raw),
 		.buf0(buf0), .buf1(buf1), .bufd(bufd),
-		.req_valid(leg_req_valid), .req_ready(req_rdy_i && !m_burst), .req_write(leg_req_write),
+		.req_valid(leg_req_valid), .req_ready(req_rdy_i && !mb_port), .req_write(leg_req_write),
 		.req_line(leg_req_line), .req_be(leg_req_be), .req_wdata(leg_req_wdata), .req_tag(leg_req_tag),
-		.rsp_valid(rsp_valid_port), .rsp_inhibit(m_burst), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
+		.rsp_valid(rsp_valid_port), .rsp_inhibit(mb_port), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
@@ -2681,46 +2696,47 @@ module atg_blt_2d #(
 	/* Read-out from ping-pong RAM (3-stage pipeline: Stage 0 -> s1 -> s2 -> s3) */
 	localparam NUM_RAM_SLICES  = LINE_BITS / 4;
 	localparam NUM_RAM_GRPS    = NUM_RAM_SLICES / 8;
-	localparam NUM_RADDR_REPS  = NUM_RAM_SLICES / 4;
+	localparam NUM_RADDR_REPS  = NUM_RAM_SLICES / 2;
 	localparam PP_S1_OUT_BYTES = (LINE_BYTES >= 64) ? (LINE_BYTES + 48) : (LINE_BYTES + 16);
 	localparam PP_S0_OUT_BYTES = PP_S1_OUT_BYTES + 12;
 	localparam PP_S0_LEAF_CNT  = (PP_S0_OUT_BYTES + 1) / 2;
 	localparam PP_S1_LEAF_CNT  = (PP_S1_OUT_BYTES + 1) / 2;
 	localparam PP_S2_LEAF_CNT  = (LINE_BYTES + 1) / 2;
 
-	reg s1_valid, s2_valid, s3_valid;
-	reg [LA_W-1:0] s1_line, s2_line, s3_line;
-	reg [LINE_BYTES-1:0] s1_be, s2_be, s3_be;
-	reg [5:2] s1_off_hi;
+	reg s1_valid, s1b_valid, s2_valid, s3_valid;
+	reg [LA_W-1:0] s1_line, s1b_line, s2_line, s3_line;
+	reg [LINE_BYTES-1:0] s1_be, s1b_be, s2_be, s3_be;
+	reg [5:2] s1_off_hi, s1b_off_hi;
 	reg [LINE_BITS-1:0] s3_wdata;
 
 `ifdef SYNTH_KINTEX7
-	wire br_pipe_rdy_raw;
-	wire [9:0]   br_rdy_mid;
-	wire [149:0] br_rdy_leaf;
+	wire br_pipe_rdy_raw, br_rdy_val;
+	wire [15:0]  br_rdy_mid;
+	wire [255:0] br_rdy_leaf;
 	LUT2 #(.INIT(4'hD)) u_bpr_raw (.I0(s3_valid), .I1(req_ready), .O(br_pipe_rdy_raw));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bpr_val (.I0(br_pipe_rdy_raw), .O(br_rdy_val));
 	genvar g_bpr_m, g_bpr_l;
 	generate
-		for (g_bpr_m = 0; g_bpr_m < 10; g_bpr_m = g_bpr_m + 1) begin : g_bpr_mid
+		for (g_bpr_m = 0; g_bpr_m < 16; g_bpr_m = g_bpr_m + 1) begin : g_bpr_mid
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bprm (.I0(br_pipe_rdy_raw), .O(br_rdy_mid[g_bpr_m]));
 		end
-		for (g_bpr_l = 0; g_bpr_l < 150; g_bpr_l = g_bpr_l + 1) begin : g_bpr_leaf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bprl (.I0(br_rdy_mid[g_bpr_l / 15]), .O(br_rdy_leaf[g_bpr_l]));
+		for (g_bpr_l = 0; g_bpr_l < 256; g_bpr_l = g_bpr_l + 1) begin : g_bpr_leaf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bprl (.I0(br_rdy_mid[g_bpr_l / 16]), .O(br_rdy_leaf[g_bpr_l]));
 		end
 	endgenerate
 	wire br_step_en = !s3_valid || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire br_pipe_rdy_raw;
-	wire [9:0]   br_rdy_mid;
-	wire [149:0] br_rdy_leaf;
+	wire [15:0]  br_rdy_mid;
+	wire [255:0] br_rdy_leaf;
 	LUT2 #(.INIT(4'hD)) u_bpr_raw (.I0(s3_valid), .I1(req_ready), .O(br_pipe_rdy_raw));
 	genvar g_bpr_m, g_bpr_l;
 	generate
-		for (g_bpr_m = 0; g_bpr_m < 10; g_bpr_m = g_bpr_m + 1) begin : g_bpr_mid
+		for (g_bpr_m = 0; g_bpr_m < 16; g_bpr_m = g_bpr_m + 1) begin : g_bpr_mid
 			assign br_rdy_mid[g_bpr_m] = br_pipe_rdy_raw;
 		end
-		for (g_bpr_l = 0; g_bpr_l < 150; g_bpr_l = g_bpr_l + 1) begin : g_bpr_leaf
-			assign br_rdy_leaf[g_bpr_l] = br_rdy_mid[g_bpr_l / 15];
+		for (g_bpr_l = 0; g_bpr_l < 256; g_bpr_l = g_bpr_l + 1) begin : g_bpr_leaf
+			assign br_rdy_leaf[g_bpr_l] = br_rdy_mid[g_bpr_l / 16];
 		end
 	endgenerate
 	wire br_step_en = !s3_valid || req_ready;
@@ -2970,10 +2986,10 @@ module atg_blt_2d #(
 		for (rrep = 0; rrep < NUM_RADDR_REPS; rrep = rrep + 1) begin : g_s1_raddr
 			localparam TK_IDX = rrep / (NUM_RADDR_REPS / 4);
 			always @(posedge clk) begin
-				if (br_rdy_leaf[rrep / 2]) begin
+				if (br_rdy_leaf[rrep / 2])
 					s1_raddr0[rrep] <= {br_bank_ram[TK_IDX], r_lo_slot_g[TK_IDX]};
+				if (br_rdy_leaf[240 + (rrep / 2)])
 					s1_raddr1[rrep] <= {br_bank_ram[TK_IDX], r_hi_slot_g[TK_IDX]};
-				end
 			end
 		end
 	endgenerate
@@ -3029,8 +3045,8 @@ module atg_blt_2d #(
 				if (sl_we[sl])
 					ram[sl_waddr[sl]] <= rsp_rdata[sl*4 +: 4];
 			end
-			assign pp_sdata0[sl*4 +: 4] = ram[s1_raddr0[sl / 4]];
-			assign pp_sdata1[sl*4 +: 4] = ram[s1_raddr1[sl / 4]];
+			assign pp_sdata0[sl*4 +: 4] = ram[s1_raddr0[sl / 2]];
+			assign pp_sdata1[sl*4 +: 4] = ram[s1_raddr1[sl / 2]];
 		end
 	endgenerate
 
@@ -3044,18 +3060,30 @@ module atg_blt_2d #(
 		end
 	endgenerate
 
-	(* equivalent_register_removal = "no" *) reg [1:0] s1_s0_sel [0:PP_S0_LEAF_CNT-1];
-	genvar s0l;
+	(* equivalent_register_removal = "no" *) reg [1:0] s1_s0_sel  [0:PP_S0_LEAF_CNT-1];
+	(* equivalent_register_removal = "no" *) reg [1:0] s1b_s0_sel [0:PP_S0_LEAF_CNT-1];
+	reg [LINE_BITS-1:0] s1b_sdata0, s1b_sdata1;
+	genvar s0l, s0b;
 	generate
 		for (s0l = 0; s0l < PP_S0_LEAF_CNT; s0l = s0l + 1) begin : g_s1_s0_sel
 			always @(posedge clk) begin
 				if (br_rdy_leaf[16 + (s0l / 8)])
 					s1_s0_sel[s0l] <= r_off_s0_buf[s0l / 16];
+				if (br_rdy_leaf[210 + (s0l / 8)])
+					s1b_s0_sel[s0l] <= s1_s0_sel[s0l];
+			end
+		end
+		for (s0b = 0; s0b < LINE_BITS / 16; s0b = s0b + 1) begin : g_s1b_ram_reg
+			always @(posedge clk) begin
+				if (br_rdy_leaf[146 + s0b])
+					s1b_sdata0[s0b*16 +: 16] <= pp_sdata0[s0b*16 +: 16];
+				if (br_rdy_leaf[178 + s0b])
+					s1b_sdata1[s0b*16 +: 16] <= pp_sdata1[s0b*16 +: 16];
 			end
 		end
 	endgenerate
 
-	wire [2*LINE_BITS-1:0] pp_both = {pp_sdata1, pp_sdata0};
+	wire [2*LINE_BITS-1:0] pp_both = {s1b_sdata1, s1b_sdata0};
 	wire [7:0] pp_in_b  [0:2*LINE_BYTES-1];
 	wire [7:0] pp_st0_b [0:PP_S0_OUT_BYTES-1];
 	reg [7:0] s2_st0_b [0:PP_S0_OUT_BYTES-1];
@@ -3066,7 +3094,7 @@ module atg_blt_2d #(
 			assign pp_in_b[pui] = pp_both[pui*8 +: 8];
 		end
 		for (pi0 = 0; pi0 < PP_S0_OUT_BYTES; pi0 = pi0 + 1) begin : g_pp_st0
-			wire [1:0] sel0 = s1_s0_sel[pi0 / 2];
+			wire [1:0] sel0 = s1b_s0_sel[pi0 / 2];
 			assign pp_st0_b[pi0] = (sel0 == 2'd3) ? pp_in_b[pi0 + 3] :
 			                       (sel0 == 2'd2) ? pp_in_b[pi0 + 2] :
 			                       (sel0 == 2'd1) ? pp_in_b[pi0 + 1] : pp_in_b[pi0];
@@ -3082,13 +3110,13 @@ module atg_blt_2d #(
 	wire [1:0] s1_off_s2_buf [0:1];
 	generate
 		for (rsb = 0; rsb < 4; rsb = rsb + 1) begin : g_s1_off_s1_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so10 (.I0(s1_off_hi[2]), .O(s1_off_s1_buf[rsb][0]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so11 (.I0(s1_off_hi[3]), .O(s1_off_s1_buf[rsb][1]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so10 (.I0(s1b_off_hi[2]), .O(s1_off_s1_buf[rsb][0]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so11 (.I0(s1b_off_hi[3]), .O(s1_off_s1_buf[rsb][1]));
 		end
 		for (rsb = 0; rsb < 2; rsb = rsb + 1) begin : g_s1_off_s2_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so20 (.I0(s1_off_hi[4]), .O(s1_off_s2_buf[rsb][0]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so20 (.I0(s1b_off_hi[4]), .O(s1_off_s2_buf[rsb][0]));
 			if (LINE_BYTES >= 64) begin : g_s2o1_64
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so21 (.I0(s1_off_hi[5]), .O(s1_off_s2_buf[rsb][1]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_so21 (.I0(s1b_off_hi[5]), .O(s1_off_s2_buf[rsb][1]));
 			end else begin : g_s2o1_32
 				assign s1_off_s2_buf[rsb][1] = 1'b0;
 			end
@@ -3165,10 +3193,10 @@ module atg_blt_2d #(
 		for (rrep = 0; rrep < NUM_RADDR_REPS; rrep = rrep + 1) begin : g_s1_raddr
 			localparam TK_IDX = rrep / (NUM_RADDR_REPS / 4);
 			always @(posedge clk) begin
-				if (br_rdy_leaf[rrep / 2]) begin
+				if (br_rdy_leaf[rrep / 2])
 					s1_raddr0[rrep] <= {br_bank_ram[TK_IDX], r_lo_slot_g[TK_IDX]};
+				if (br_rdy_leaf[240 + (rrep / 2)])
 					s1_raddr1[rrep] <= {br_bank_ram[TK_IDX], r_hi_slot_g[TK_IDX]};
-				end
 			end
 		end
 	endgenerate
@@ -3224,8 +3252,8 @@ module atg_blt_2d #(
 				if (sl_we[sl])
 					ram[sl_waddr[sl]] <= rsp_rdata[sl*4 +: 4];
 			end
-			assign pp_sdata0[sl*4 +: 4] = ram[s1_raddr0[sl / 4]];
-			assign pp_sdata1[sl*4 +: 4] = ram[s1_raddr1[sl / 4]];
+			assign pp_sdata0[sl*4 +: 4] = ram[s1_raddr0[sl / 2]];
+			assign pp_sdata1[sl*4 +: 4] = ram[s1_raddr1[sl / 2]];
 		end
 	endgenerate
 
@@ -3669,13 +3697,18 @@ module atg_blt_2d #(
 	endgenerate
 
 	always @(posedge clk) begin
-		if (br_rdy_leaf[95])  s1_line[13:0]        <= bst_wr_line_raw[13:0];
+		if (br_rdy_leaf[95])  s1_line[13:0]         <= bst_wr_line_raw[13:0];
 		if (br_rdy_leaf[96]) begin
 			s1_line[LA_W-1:14] <= bst_wr_line_raw[LA_W-1:14];
 			s1_off_hi          <= {{(6-US){1'b0}}, r_off[US-1:2]};
 		end
-		if (br_rdy_leaf[101]) s2_line[13:0]        <= s1_line[13:0];
-		if (br_rdy_leaf[102]) s2_line[LA_W-1:14]   <= s1_line[LA_W-1:14];
+		if (br_rdy_leaf[218]) s1b_line[13:0]        <= s1_line[13:0];
+		if (br_rdy_leaf[219]) begin
+			s1b_line[LA_W-1:14] <= s1_line[LA_W-1:14];
+			s1b_off_hi          <= s1_off_hi;
+		end
+		if (br_rdy_leaf[101]) s2_line[13:0]        <= s1b_line[13:0];
+		if (br_rdy_leaf[102]) s2_line[LA_W-1:14]   <= s1b_line[LA_W-1:14];
 		if (br_rdy_leaf[107]) s3_line[13:0]        <= s2_line[13:0];
 		if (br_rdy_leaf[108]) s3_line[LA_W-1:14]   <= s2_line[LA_W-1:14];
 	end
@@ -3683,9 +3716,10 @@ module atg_blt_2d #(
 	generate
 		for (bpi = 0; bpi < LINE_BYTES / 16; bpi = bpi + 1) begin : g_s_be
 			always @(posedge clk) begin
-				if (br_rdy_leaf[97 + bpi])  s1_be[bpi*16 +: 16] <= bst_wr_be_raw[bpi*16 +: 16];
-				if (br_rdy_leaf[103 + bpi]) s2_be[bpi*16 +: 16] <= s1_be[bpi*16 +: 16];
-				if (br_rdy_leaf[109 + bpi]) s3_be[bpi*16 +: 16] <= s2_be[bpi*16 +: 16];
+				if (br_rdy_leaf[97 + bpi])  s1_be[bpi*16 +: 16]  <= bst_wr_be_raw[bpi*16 +: 16];
+				if (br_rdy_leaf[220 + bpi]) s1b_be[bpi*16 +: 16] <= s1_be[bpi*16 +: 16];
+				if (br_rdy_leaf[103 + bpi]) s2_be[bpi*16 +: 16]  <= s1b_be[bpi*16 +: 16];
+				if (br_rdy_leaf[109 + bpi]) s3_be[bpi*16 +: 16]  <= s2_be[bpi*16 +: 16];
 			end
 		end
 		for (bpi = 0; bpi < LINE_BITS / 16; bpi = bpi + 1) begin : g_s3_wd
@@ -3696,17 +3730,20 @@ module atg_blt_2d #(
 	endgenerate
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
 		end else if (!is_burst_ctl0 || fail_burst || bst_rd_err) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-		end else if (br_rdy_leaf[145]) begin
-			s1_valid <= br_active;
-			s2_valid <= s1_valid;
-			s3_valid <= s2_valid;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+		end else if (br_rdy_val) begin
+			s1_valid  <= br_active;
+			s1b_valid <= s1_valid;
+			s2_valid  <= s1b_valid;
+			s3_valid  <= s2_valid;
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -3726,13 +3763,18 @@ module atg_blt_2d #(
 	endgenerate
 
 	always @(posedge clk) begin
-		if (br_rdy_leaf[95])  s1_line[13:0]        <= bst_wr_line_raw[13:0];
+		if (br_rdy_leaf[95])  s1_line[13:0]         <= bst_wr_line_raw[13:0];
 		if (br_rdy_leaf[96]) begin
 			s1_line[LA_W-1:14] <= bst_wr_line_raw[LA_W-1:14];
 			s1_off_hi          <= {{(6-US){1'b0}}, r_off[US-1:2]};
 		end
-		if (br_rdy_leaf[101]) s2_line[13:0]        <= s1_line[13:0];
-		if (br_rdy_leaf[102]) s2_line[LA_W-1:14]   <= s1_line[LA_W-1:14];
+		if (br_rdy_leaf[218]) s1b_line[13:0]        <= s1_line[13:0];
+		if (br_rdy_leaf[219]) begin
+			s1b_line[LA_W-1:14] <= s1_line[LA_W-1:14];
+			s1b_off_hi          <= s1_off_hi;
+		end
+		if (br_rdy_leaf[101]) s2_line[13:0]        <= s1b_line[13:0];
+		if (br_rdy_leaf[102]) s2_line[LA_W-1:14]   <= s1b_line[LA_W-1:14];
 		if (br_rdy_leaf[107]) s3_line[13:0]        <= s2_line[13:0];
 		if (br_rdy_leaf[108]) s3_line[LA_W-1:14]   <= s2_line[LA_W-1:14];
 	end
@@ -3740,9 +3782,10 @@ module atg_blt_2d #(
 	generate
 		for (bpi = 0; bpi < LINE_BYTES / 16; bpi = bpi + 1) begin : g_s_be
 			always @(posedge clk) begin
-				if (br_rdy_leaf[97 + bpi])  s1_be[bpi*16 +: 16] <= bst_wr_be_raw[bpi*16 +: 16];
-				if (br_rdy_leaf[103 + bpi]) s2_be[bpi*16 +: 16] <= s1_be[bpi*16 +: 16];
-				if (br_rdy_leaf[109 + bpi]) s3_be[bpi*16 +: 16] <= s2_be[bpi*16 +: 16];
+				if (br_rdy_leaf[97 + bpi])  s1_be[bpi*16 +: 16]  <= bst_wr_be_raw[bpi*16 +: 16];
+				if (br_rdy_leaf[220 + bpi]) s1b_be[bpi*16 +: 16] <= s1_be[bpi*16 +: 16];
+				if (br_rdy_leaf[103 + bpi]) s2_be[bpi*16 +: 16]  <= s1b_be[bpi*16 +: 16];
+				if (br_rdy_leaf[109 + bpi]) s3_be[bpi*16 +: 16]  <= s2_be[bpi*16 +: 16];
 			end
 		end
 		for (bpi = 0; bpi < LINE_BITS / 16; bpi = bpi + 1) begin : g_s3_wd
@@ -3753,17 +3796,20 @@ module atg_blt_2d #(
 	endgenerate
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
 		end else if (!is_burst_ctl0 || fail_burst || bst_rd_err) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-		end else if (br_rdy_leaf[145]) begin
-			s1_valid <= br_active;
-			s2_valid <= s1_valid;
-			s3_valid <= s2_valid;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+		end else if (br_rdy_val) begin
+			s1_valid  <= br_active;
+			s1b_valid <= s1_valid;
+			s2_valid  <= s1b_valid;
+			s3_valid  <= s2_valid;
 		end
 	end
 `else
@@ -3779,20 +3825,23 @@ module atg_blt_2d #(
 	endgenerate
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-			s3_v_rep <= 8'd0;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+			s3_v_rep  <= 8'd0;
 		end else if (!is_burst_ctl0 || fail_burst || bst_rd_err) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-			s3_v_rep <= 8'd0;
+			s1_valid  <= 1'b0;
+			s1b_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+			s3_v_rep  <= 8'd0;
 		end else if (br_pipe_rdy) begin
-			s1_valid <= br_active;
-			s2_valid <= s1_valid;
-			s3_valid <= s2_valid;
-			s3_v_rep <= {8{s2_valid}};
+			s1_valid  <= br_active;
+			s1b_valid <= 1'b0;
+			s2_valid  <= s1_valid;
+			s3_valid  <= s2_valid;
+			s3_v_rep  <= {8{s2_valid}};
 		end
 	end
 	always @(posedge clk) begin
@@ -3889,6 +3938,7 @@ module atg_blt_2d #(
 	wire bst_rd_rdy_1 = bst_rd_can && bst_bank_ready_1 && req_rdy_i;
 	wire bst_rd_rdy   = bst_rd_can && bst_bank_ready && req_rdy_i;
 	wire p_two_line_cond = !p_two_lines || bw_sub;
+	wire issue_no_rdy = p_valid_iss1 && bst_bank_ready && (!mc_issue || (!s3_valid && p_two_line_cond));
 	wire issue_two_ok = !mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond);
 	wire issue_rdy_0 = bank_avail[0] && issue_two_ok;
 	wire issue_rdy_1 = bank_avail[1] && issue_two_ok;
@@ -3898,11 +3948,11 @@ module atg_blt_2d #(
 	wire copy_rd_ready = issue_two_ok;
 	assign issue_rdy = bst_bank_ready && copy_rd_ready;
 	wire issue_fire_nopend = p_valid_iss1 && copy_rd_ready;
-	wire issue_fire = issue_fire_nopend && bst_bank_ready;
+	wire issue_fire = issue_no_rdy && (!mc_issue || req_rdy_i);
 `ifdef SYNTH_KINTEX7
-	wire issue_close_fire = (bank_close_cond && issue_fire_nopend) && bst_bank_ready;
+	wire issue_close_fire = bank_close_cond && issue_fire;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire issue_close_fire = (bank_close_cond && issue_fire_nopend) && bst_bank_ready;
+	wire issue_close_fire = bank_close_cond && issue_fire;
 `else
 	wire issue_iss_ok = p_valid_iss1 && (!mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond));
 	wire close_p_hi = (p_seg_last && p_rows_b_zero) || r_bw_seg_last;
@@ -3983,14 +4033,14 @@ module atg_blt_2d #(
 	wire walk_step_a = walk_step_rs;
 	wire walk_step_b = walk_step_ctl;
 
-	wire [6:0] wlen_buf;
+	wire [8:0] wlen_buf;
 	wire [4:0] glen_buf;
 	wire [7:0] g2s_buf;
 	wire [5:0] rst_buf;
 	wire [11:0] ws_buf;
 	genvar g_bi;
 	generate
-		for (g_bi = 0; g_bi < 7; g_bi = g_bi + 1) begin : g_buf_wlen
+		for (g_bi = 0; g_bi < 9; g_bi = g_bi + 1) begin : g_buf_wlen
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wb (.I0(walk_step_ctl), .O(wlen_buf[g_bi]));
 		end
 		for (g_bi = 0; g_bi < 5; g_bi = g_bi + 1) begin : g_buf_glen
@@ -4009,10 +4059,12 @@ module atg_blt_2d #(
 	endgenerate
 	wire w_len_da0_a = wlen_buf[0];
 	wire w_len_da0_b = wlen_buf[1];
-	wire w_len_da1   = wlen_buf[2];
+	wire w_len_da1_a = wlen_buf[2];
+	wire w_len_da1_b = wlen_buf[7];
 	wire w_len_sa0_a = wlen_buf[3];
 	wire w_len_sa0_b = wlen_buf[4];
-	wire w_len_sa1   = wlen_buf[5];
+	wire w_len_sa1_a = wlen_buf[5];
+	wire w_len_sa1_b = wlen_buf[8];
 	wire w_len_ctl   = wlen_buf[6];
 
 	wire g_len_da0 = glen_buf[0];
@@ -4069,14 +4121,14 @@ module atg_blt_2d #(
 	wire walk_step_a = walk_step_rs;
 	wire walk_step_b = walk_step_ctl;
 
-	wire [6:0] wlen_buf;
+	wire [8:0] wlen_buf;
 	wire [4:0] glen_buf;
 	wire [7:0] g2s_buf;
 	wire [5:0] rst_buf;
 	wire [11:0] ws_buf;
 	genvar g_bi;
 	generate
-		for (g_bi = 0; g_bi < 7; g_bi = g_bi + 1) begin : g_buf_wlen
+		for (g_bi = 0; g_bi < 9; g_bi = g_bi + 1) begin : g_buf_wlen
 			assign wlen_buf[g_bi] = walk_step_ctl;
 		end
 		for (g_bi = 0; g_bi < 5; g_bi = g_bi + 1) begin : g_buf_glen
@@ -4095,10 +4147,12 @@ module atg_blt_2d #(
 	endgenerate
 	wire w_len_da0_a = wlen_buf[0];
 	wire w_len_da0_b = wlen_buf[1];
-	wire w_len_da1   = wlen_buf[2];
+	wire w_len_da1_a = wlen_buf[2];
+	wire w_len_da1_b = wlen_buf[7];
 	wire w_len_sa0_a = wlen_buf[3];
 	wire w_len_sa0_b = wlen_buf[4];
-	wire w_len_sa1   = wlen_buf[5];
+	wire w_len_sa1_a = wlen_buf[5];
+	wire w_len_sa1_b = wlen_buf[8];
 	wire w_len_ctl   = wlen_buf[6];
 
 	wire g_len_da0 = glen_buf[0];
@@ -4141,8 +4195,8 @@ module atg_blt_2d #(
 	wire walk_step = is_burst && !bw_walk_done && w_ready;
 	wire row_step = walk_step && bsl_ctl;
 	wire walk_step_a = walk_step, walk_step_b = walk_step;
-	wire w_len_da0_a = walk_step, w_len_da0_b = walk_step, w_len_da1 = walk_step;
-	wire w_len_sa0_a = walk_step, w_len_sa0_b = walk_step, w_len_sa1 = walk_step;
+	wire w_len_da0_a = walk_step, w_len_da0_b = walk_step, w_len_da1_a = walk_step, w_len_da1_b = walk_step;
+	wire w_len_sa0_a = walk_step, w_len_sa0_b = walk_step, w_len_sa1_a = walk_step, w_len_sa1_b = walk_step;
 	wire w_len_ctl = walk_step;
 	wire g_len_da0 = g_step, g_len_da1 = g_step;
 	wire g_len_sa0 = g_step, g_len_sa1 = g_step;
@@ -4166,11 +4220,31 @@ module atg_blt_2d #(
 
 	/* Mux external AMB outputs between burst and legacy port (with outbound am_skid for ASIC) */
 `ifdef SYNTH_KINTEX7
-	assign req_valid = m_burst ? bst_req_valid : leg_req_valid;
-	assign req_write = m_burst ? bst_req_write : leg_req_write;
-	assign req_line  = m_burst ? bst_req_line  : leg_req_line;
-	assign req_be    = m_burst ? bst_req_be    : leg_req_be;
-	assign req_tag   = m_burst ? bst_req_tag   : leg_req_tag;
+	wire mb_req_ctl, mb_req_tag;
+	wire [1:0] mb_req_line;
+	wire [3:0] mb_req_be;
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_ctl (.I0(m_burst), .O(mb_req_ctl));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_tag (.I0(m_burst), .O(mb_req_tag));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_ln0 (.I0(m_burst), .O(mb_req_line[0]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_ln1 (.I0(m_burst), .O(mb_req_line[1]));
+	genvar req_be_b;
+	generate
+		for (req_be_b = 0; req_be_b < 4; req_be_b = req_be_b + 1) begin : g_req_mb_be
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mb_be (.I0(m_burst), .O(mb_req_be[req_be_b]));
+		end
+	endgenerate
+	assign req_valid = mb_req_ctl ? bst_req_valid : leg_req_valid;
+	assign req_write = mb_req_ctl ? bst_req_write : leg_req_write;
+	assign req_line[13:0]      = mb_req_line[0] ? bst_req_line[13:0]      : leg_req_line[13:0];
+	assign req_line[LA_W-1:14] = mb_req_line[1] ? bst_req_line[LA_W-1:14] : leg_req_line[LA_W-1:14];
+	genvar req_be_s;
+	generate
+		for (req_be_s = 0; req_be_s < 4; req_be_s = req_be_s + 1) begin : g_req_be_mux
+			localparam integer BE_STEP = LINE_BYTES / 4;
+			assign req_be[req_be_s*BE_STEP +: BE_STEP] = mb_req_be[req_be_s] ? bst_req_be[req_be_s*BE_STEP +: BE_STEP] : leg_req_be[req_be_s*BE_STEP +: BE_STEP];
+		end
+	endgenerate
+	assign req_tag   = mb_req_tag ? bst_req_tag   : leg_req_tag;
 
 	localparam NUM_REQ_BYTE_BUFS = LINE_BYTES / 2;
 	wire [NUM_REQ_BYTE_BUFS-1:0] mb_slice;
@@ -4383,16 +4457,15 @@ module atg_blt_2d #(
 	wire [16:0] ys_start = {mr_ys1 ? ys_rev[16:8] : sy0[16:8], mr_ys0 ? ys_rev[7:0] : sy0[7:0]};
 	wire row_go = r_st_start1;
 `ifdef SYNTH_KINTEX7
-	wire d_row_go, s_row_go;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_drg (.I0(row_go), .O(d_row_go));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_srg (.I0(row_go), .O(s_row_go));
+	wire d_row_go = r_st_start1;
+	wire s_row_go = r_st_start1_c;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire d_row_go, s_row_go;
-	assign d_row_go = row_go;
-	assign s_row_go = row_go;
+	assign d_row_go = r_st_start1;
+	assign s_row_go = r_st_start1_c;
 `else
-	wire d_row_go = row_go;
-	wire s_row_go = row_go;
+	wire d_row_go = r_st_start1;
+	wire s_row_go = r_st_start1_c;
 `endif
 	wire row_add = r_st_wr && wr_go && sl_row;
 
@@ -4587,17 +4660,7 @@ module atg_blt_2d #(
 	assign unused_x_d[16:11] = xe_b1 ? xe_s2_1 : xe_s2_0;
 	assign fsm_co_unused[19] = (xe_b1 ? xe_b2_1 : xe_b2_0) & xe_b2_0;
 
-	wire cr_b0, cr_b1_0, cr_b1_1, cr_b2_0, cr_b2_1;
-	wire [5:0] cr_s1_0, cr_s1_1, cr_s2_0, cr_s2_1;
-	am_sub #(.W(5)) s_rows_0  (.a(y1[4:0]),   .b(y0[4:0]),   .bi(1'b1), .d(c_rows[4:0]), .bo(cr_b0));
-	am_sub #(.W(6)) s_rows_10 (.a(y1[10:5]),  .b(y0[10:5]),  .bi(1'b0), .d(cr_s1_0), .bo(cr_b1_0));
-	am_sub #(.W(6)) s_rows_11 (.a(y1[10:5]),  .b(y0[10:5]),  .bi(1'b1), .d(cr_s1_1), .bo(cr_b1_1));
-	am_sub #(.W(6)) s_rows_20 (.a(y1[16:11]), .b(y0[16:11]), .bi(1'b0), .d(cr_s2_0), .bo(cr_b2_0));
-	am_sub #(.W(6)) s_rows_21 (.a(y1[16:11]), .b(y0[16:11]), .bi(1'b1), .d(cr_s2_1), .bo(cr_b2_1));
-	wire cr_b1 = cr_b1_0 | (cr_b1_1 & cr_b0);
-	assign c_rows[10:5]  = cr_b0 ? cr_s1_1 : cr_s1_0;
-	assign c_rows[16:11] = cr_b1 ? cr_s2_1 : cr_s2_0;
-	assign fsm_co_unused[1] = (cr_b1 ? cr_b2_1 : cr_b2_0) & cr_b2_0;
+	am_sub #(.W(17)) s_rows_k7 (.a(y1), .b(y0), .bi(1'b1), .d(c_rows), .bo(fsm_co_unused[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire cw_b0, cw_b1_0, cw_b1_1, cw_b2_0, cw_b2_1;
 	wire [5:0] cw_s1_0, cw_s1_1, cw_s2_0, cw_s2_1;
@@ -4623,17 +4686,7 @@ module atg_blt_2d #(
 	assign unused_x_d[16:11] = xe_b1 ? xe_s2_1 : xe_s2_0;
 	assign fsm_co_unused[19] = (xe_b1 ? xe_b2_1 : xe_b2_0) & xe_b2_0;
 
-	wire cr_b0, cr_b1_0, cr_b1_1, cr_b2_0, cr_b2_1;
-	wire [5:0] cr_s1_0, cr_s1_1, cr_s2_0, cr_s2_1;
-	am_sub #(.W(5)) s_rows_0  (.a(y1[4:0]),   .b(y0[4:0]),   .bi(1'b1), .d(c_rows[4:0]), .bo(cr_b0));
-	am_sub #(.W(6)) s_rows_10 (.a(y1[10:5]),  .b(y0[10:5]),  .bi(1'b0), .d(cr_s1_0), .bo(cr_b1_0));
-	am_sub #(.W(6)) s_rows_11 (.a(y1[10:5]),  .b(y0[10:5]),  .bi(1'b1), .d(cr_s1_1), .bo(cr_b1_1));
-	am_sub #(.W(6)) s_rows_20 (.a(y1[16:11]), .b(y0[16:11]), .bi(1'b0), .d(cr_s2_0), .bo(cr_b2_0));
-	am_sub #(.W(6)) s_rows_21 (.a(y1[16:11]), .b(y0[16:11]), .bi(1'b1), .d(cr_s2_1), .bo(cr_b2_1));
-	wire cr_b1 = cr_b1_0 | (cr_b1_1 & cr_b0);
-	assign c_rows[10:5]  = cr_b0 ? cr_s1_1 : cr_s1_0;
-	assign c_rows[16:11] = cr_b1 ? cr_s2_1 : cr_s2_0;
-	assign fsm_co_unused[1] = (cr_b1 ? cr_b2_1 : cr_b2_0) & cr_b2_0;
+	am_sub #(.W(17)) s_rows_k7 (.a(y1), .b(y0), .bi(1'b1), .d(c_rows), .bo(fsm_co_unused[1]));
 `else
 	wire cw_b0, cw_b1_0, cw_b1_1, cw_b2_0, cw_b2_1, cw_b3_0, cw_b3_1;
 	wire [3:0] cw_s1_0, cw_s1_1, cw_s2_0, cw_s2_1;
@@ -4750,17 +4803,7 @@ module atg_blt_2d #(
 	assign c_sx0[16:11] = sx0_c1 ? sx0_s2_1 : sx0_s2_0;
 	assign fsm_co_unused[4] = (sx0_c1 ? sx0_c2_1 : sx0_c2_0) & sx0_c2_0;
 
-	wire sy0_c0, sy0_c1_0, sy0_c1_1, sy0_c2_0, sy0_c2_1;
-	wire [5:0] sy0_s1_0, sy0_s1_1, sy0_s2_0, sy0_s2_1;
-	am_add #(.W(5)) a_sy0_0  (.a(sy_cs_s[4:0]),   .b(sy_cs_k[4:0]),   .ci(1'b0), .s(c_sy0[4:0]), .co(sy0_c0));
-	am_add #(.W(6)) a_sy0_10 (.a(sy_cs_s[10:5]),  .b(sy_cs_k[10:5]),  .ci(1'b0), .s(sy0_s1_0), .co(sy0_c1_0));
-	am_add #(.W(6)) a_sy0_11 (.a(sy_cs_s[10:5]),  .b(sy_cs_k[10:5]),  .ci(1'b1), .s(sy0_s1_1), .co(sy0_c1_1));
-	am_add #(.W(6)) a_sy0_20 (.a(sy_cs_s[16:11]), .b(sy_cs_k[16:11]), .ci(1'b0), .s(sy0_s2_0), .co(sy0_c2_0));
-	am_add #(.W(6)) a_sy0_21 (.a(sy_cs_s[16:11]), .b(sy_cs_k[16:11]), .ci(1'b1), .s(sy0_s2_1), .co(sy0_c2_1));
-	wire sy0_c1 = sy0_c1_0 | (sy0_c1_1 & sy0_c0);
-	assign c_sy0[10:5]  = sy0_c0 ? sy0_s1_1 : sy0_s1_0;
-	assign c_sy0[16:11] = sy0_c1 ? sy0_s2_1 : sy0_s2_0;
-	assign fsm_co_unused[5] = (sy0_c1 ? sy0_c2_1 : sy0_c2_0) & sy0_c2_0;
+	am_add #(.W(17)) a_sy0_k7 (.a(sy_cs_s), .b(sy_cs_k), .ci(1'b0), .s(c_sy0), .co(fsm_co_unused[5]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire sx0_c0, sx0_c1_0, sx0_c1_1, sx0_c2_0, sx0_c2_1;
 	wire [5:0] sx0_s1_0, sx0_s1_1, sx0_s2_0, sx0_s2_1;
@@ -4774,17 +4817,7 @@ module atg_blt_2d #(
 	assign c_sx0[16:11] = sx0_c1 ? sx0_s2_1 : sx0_s2_0;
 	assign fsm_co_unused[4] = (sx0_c1 ? sx0_c2_1 : sx0_c2_0) & sx0_c2_0;
 
-	wire sy0_c0, sy0_c1_0, sy0_c1_1, sy0_c2_0, sy0_c2_1;
-	wire [5:0] sy0_s1_0, sy0_s1_1, sy0_s2_0, sy0_s2_1;
-	am_add #(.W(5)) a_sy0_0  (.a(sy_cs_s[4:0]),   .b(sy_cs_k[4:0]),   .ci(1'b0), .s(c_sy0[4:0]), .co(sy0_c0));
-	am_add #(.W(6)) a_sy0_10 (.a(sy_cs_s[10:5]),  .b(sy_cs_k[10:5]),  .ci(1'b0), .s(sy0_s1_0), .co(sy0_c1_0));
-	am_add #(.W(6)) a_sy0_11 (.a(sy_cs_s[10:5]),  .b(sy_cs_k[10:5]),  .ci(1'b1), .s(sy0_s1_1), .co(sy0_c1_1));
-	am_add #(.W(6)) a_sy0_20 (.a(sy_cs_s[16:11]), .b(sy_cs_k[16:11]), .ci(1'b0), .s(sy0_s2_0), .co(sy0_c2_0));
-	am_add #(.W(6)) a_sy0_21 (.a(sy_cs_s[16:11]), .b(sy_cs_k[16:11]), .ci(1'b1), .s(sy0_s2_1), .co(sy0_c2_1));
-	wire sy0_c1 = sy0_c1_0 | (sy0_c1_1 & sy0_c0);
-	assign c_sy0[10:5]  = sy0_c0 ? sy0_s1_1 : sy0_s1_0;
-	assign c_sy0[16:11] = sy0_c1 ? sy0_s2_1 : sy0_s2_0;
-	assign fsm_co_unused[5] = (sy0_c1 ? sy0_c2_1 : sy0_c2_0) & sy0_c2_0;
+	am_add #(.W(17)) a_sy0_k7 (.a(sy_cs_s), .b(sy_cs_k), .ci(1'b0), .s(c_sy0), .co(fsm_co_unused[5]));
 `else
 	am_add #(.W(17)) a_sx0 (.a(r_src_m_dx), .b(x0), .ci(1'b0), .s(c_sx0), .co(fsm_co_unused[4]));
 	am_add #(.W(17)) a_sy0 (.a(r_src_m_dy), .b(y0), .ci(1'b0), .s(c_sy0), .co(fsm_co_unused[5]));
@@ -5025,19 +5058,7 @@ module atg_blt_2d #(
 	wire [4:0] sn_px_0  = r_mr_px    ? ~sn17[4:0]   : sn17[4:0];
 	wire [5:0] sn_px_1  = r_mr_px_m  ? ~sn17[10:5]  : sn17[10:5];
 	wire [5:0] sn_px_2  = r_mr_px_hi ? ~sn17[16:11] : sn17[16:11];
-`ifdef SYNTH_KINTEX7
-	wire px_c0, px_c1_0, px_c1_1, px_c2_0, px_c2_1;
-	wire [5:0] px_s1_0, px_s1_1, px_s2_0, px_s2_1;
-	am_add #(.W(5)) as_px_0  (.a(px[4:0]),   .b(sn_px_0), .ci(r_mr_px), .s(px_next[4:0]), .co(px_c0));
-	am_add #(.W(6)) as_px_10 (.a(px[10:5]),  .b(sn_px_1), .ci(1'b0),    .s(px_s1_0),      .co(px_c1_0));
-	am_add #(.W(6)) as_px_11 (.a(px[10:5]),  .b(sn_px_1), .ci(1'b1),    .s(px_s1_1),      .co(px_c1_1));
-	am_add #(.W(6)) as_px_20 (.a(px[16:11]), .b(sn_px_2), .ci(1'b0),    .s(px_s2_0),      .co(px_c2_0));
-	am_add #(.W(6)) as_px_21 (.a(px[16:11]), .b(sn_px_2), .ci(1'b1),    .s(px_s2_1),      .co(px_c2_1));
-	wire px_c1 = px_c1_0 | (px_c1_1 & px_c0);
-	assign px_next[10:5]  = px_c0 ? px_s1_1 : px_s1_0;
-	assign px_next[16:11] = px_c1 ? px_s2_1 : px_s2_0;
-	assign fsm_co_unused[16] = (px_c1 ? px_c2_1 : px_c2_0) & px_c2_0;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire px_c0, px_c1_0, px_c1_1, px_c2_0, px_c2_1;
 	wire [5:0] px_s1_0, px_s1_1, px_s2_0, px_s2_1;
 	am_add #(.W(5)) as_px_0  (.a(px[4:0]),   .b(sn_px_0), .ci(r_mr_px), .s(px_next[4:0]), .co(px_c0));
@@ -5057,19 +5078,7 @@ module atg_blt_2d #(
 	wire [4:0] sn_spx_0 = r_mr_spx    ? ~sn17[4:0]   : sn17[4:0];
 	wire [5:0] sn_spx_1 = r_mr_spx_m  ? ~sn17[10:5]  : sn17[10:5];
 	wire [5:0] sn_spx_2 = r_mr_spx_hi ? ~sn17[16:11] : sn17[16:11];
-`ifdef SYNTH_KINTEX7
-	wire spx_c0, spx_c1_0, spx_c1_1, spx_c2_0, spx_c2_1;
-	wire [5:0] spx_s1_0, spx_s1_1, spx_s2_0, spx_s2_1;
-	am_add #(.W(5)) as_spx_0  (.a(spx[4:0]),   .b(sn_spx_0), .ci(r_mr_spx), .s(spx_next[4:0]), .co(spx_c0));
-	am_add #(.W(6)) as_spx_10 (.a(spx[10:5]),  .b(sn_spx_1), .ci(1'b0),     .s(spx_s1_0),      .co(spx_c1_0));
-	am_add #(.W(6)) as_spx_11 (.a(spx[10:5]),  .b(sn_spx_1), .ci(1'b1),     .s(spx_s1_1),      .co(spx_c1_1));
-	am_add #(.W(6)) as_spx_20 (.a(spx[16:11]), .b(sn_spx_2), .ci(1'b0),     .s(spx_s2_0),      .co(spx_c2_0));
-	am_add #(.W(6)) as_spx_21 (.a(spx[16:11]), .b(sn_spx_2), .ci(1'b1),     .s(spx_s2_1),      .co(spx_c2_1));
-	wire spx_c1 = spx_c1_0 | (spx_c1_1 & spx_c0);
-	assign spx_next[10:5]  = spx_c0 ? spx_s1_1 : spx_s1_0;
-	assign spx_next[16:11] = spx_c1 ? spx_s2_1 : spx_s2_0;
-	assign fsm_co_unused[17] = (spx_c1 ? spx_c2_1 : spx_c2_0) & spx_c2_0;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire spx_c0, spx_c1_0, spx_c1_1, spx_c2_0, spx_c2_1;
 	wire [5:0] spx_s1_0, spx_s1_1, spx_s2_0, spx_s2_1;
 	am_add #(.W(5)) as_spx_0  (.a(spx[4:0]),   .b(sn_spx_0), .ci(r_mr_spx), .s(spx_next[4:0]), .co(spx_c0));
@@ -5181,13 +5190,12 @@ module atg_blt_2d #(
 		mr_walk_dt1 ? r_dst_neg[ADDR_W-1:16] : b_dst_step_norm[ADDR_W-1:16],
 		mr_walk_dt0 ? r_dst_neg[15:0]        : b_dst_step_norm[15:0]
 	};
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 	wire bd_nm_neg  = mr_walk_dt0;
 	wire bd_nm_tile = !mr_walk_dt0 && mdt_bstep0_a;
 	wire bd_nm_str  = !mr_walk_dt0 && !mdt_bstep0_a;
-`endif
+	wire bd_bk_neg  = mr_walk_dt2;
+	wire bd_bk_tile = !mr_walk_dt2 && mdt_bstep0_b;
+	wire bd_bk_str  = !mr_walk_dt2 && !mdt_bstep0_b;
 `ifdef SYNTH_KINTEX7
 	wire [ADDR_W-1:0] b_dst_delta_back = {
 		mr_walk_dt3 ? r_dst_neg[ADDR_W-1:16] : b_dst_step_back[ADDR_W-1:16],
@@ -5199,9 +5207,6 @@ module atg_blt_2d #(
 		mr_walk_dt2 ? r_dst_neg[15:0]        : b_dst_step_back[15:0]
 	};
 `else
-	wire bd_bk_neg  = mr_walk_dt2;
-	wire bd_bk_tile = !mr_walk_dt2 && mdt_bstep0_b;
-	wire bd_bk_str  = !mr_walk_dt2 && !mdt_bstep0_b;
 	wire [ADDR_W-1:0] b_dst_delta_back = {
 		mr_walk_dt3 ? r_dst_neg[ADDR_W-1:16] : b_dst_step_back[ADDR_W-1:16],
 		({16{bd_bk_neg}}  & r_dst_neg[15:0]) |
@@ -5339,15 +5344,15 @@ module atg_blt_2d #(
 `ifdef SYNTH_KINTEX7
 	wire p_valid_brdp;
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pvb_brdp (.I0(p_valid), .O(p_valid_brdp));
-	(* keep = "true" *) wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0;
-	(* keep = "true" *) wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1;
+	wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0;
+	wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1;
 	(* keep = "true" *) wire brdp0_inc = p_valid_brdp && req_rdy_i && brdp0_pre;
 	(* keep = "true" *) wire brdp1_inc = p_valid_brdp && req_rdy_i && brdp1_pre;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire p_valid_brdp;
 	assign p_valid_brdp = p_valid;
-	(* keep = "true" *) wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0;
-	(* keep = "true" *) wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1;
+	wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0;
+	wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1;
 	(* keep = "true" *) wire brdp0_inc = p_valid_brdp && req_rdy_i && brdp0_pre;
 	(* keep = "true" *) wire brdp1_inc = p_valid_brdp && req_rdy_i && brdp1_pre;
 `else
@@ -5384,7 +5389,7 @@ module atg_blt_2d #(
 		if (rst_b2d_high)
 			r_burst_drain_done <= 1'b0;
 		else
-			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s2_valid && !s3_valid && (burst_wr_out == 5'd0) && !rsp_valid_bst;
+			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s1b_valid && !s2_valid && !s3_valid && (burst_wr_out == 5'd0) && !rsp_valid_bst;
 	end
 	wire burst_drain_done = r_burst_drain_done;
 
@@ -5625,14 +5630,14 @@ module atg_blt_2d #(
 	/* 1. S_CLIP: 15 leaves, each driving <= 17 FFs */
 	wire ce_clip_raw = r_st_clip;
 	wire [1:0] ce_clip_m;
-	wire [14:0] ce_clip_l;
+	wire [18:0] ce_clip_l;
 	genvar g_cm, g_cl;
 	generate
 		for (g_cm = 0; g_cm < 2; g_cm = g_cm + 1) begin : g_ce_cm
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cm (.I0(ce_clip_raw), .O(ce_clip_m[g_cm]));
 		end
-		for (g_cl = 0; g_cl < 15; g_cl = g_cl + 1) begin : g_ce_cl
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cl (.I0(ce_clip_m[g_cl / 8]), .O(ce_clip_l[g_cl]));
+		for (g_cl = 0; g_cl < 19; g_cl = g_cl + 1) begin : g_ce_cl
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cl (.I0(ce_clip_m[g_cl / 10]), .O(ce_clip_l[g_cl]));
 		end
 	endgenerate
 	wire cl_w   = ce_clip_l[0];
@@ -5650,6 +5655,10 @@ module atg_blt_2d #(
 	wire cl_sb0 = ce_clip_l[11];
 	wire cl_sb1 = ce_clip_l[12];
 	wire cl_tile8 = ce_clip_l[14];
+	wire cl_db1_hi0 = ce_clip_l[15];
+	wire cl_db1_hi1 = ce_clip_l[16];
+	wire cl_sb1_hi0 = ce_clip_l[17];
+	wire cl_sb1_hi1 = ce_clip_l[18];
 
 	/* 2. S_START: 16 leaves, each driving <= 19 FFs */
 	wire ce_start_raw = r_st_start;
@@ -5820,14 +5829,14 @@ module atg_blt_2d #(
 	/* 1. S_CLIP: 15 leaves, each driving <= 17 FFs */
 	wire ce_clip_raw = r_st_clip;
 	wire [1:0] ce_clip_m;
-	wire [14:0] ce_clip_l;
+	wire [18:0] ce_clip_l;
 	genvar g_cm, g_cl;
 	generate
 		for (g_cm = 0; g_cm < 2; g_cm = g_cm + 1) begin : g_ce_cm
 			assign ce_clip_m[g_cm] = ce_clip_raw;
 		end
-		for (g_cl = 0; g_cl < 15; g_cl = g_cl + 1) begin : g_ce_cl
-			assign ce_clip_l[g_cl] = ce_clip_m[g_cl / 8];
+		for (g_cl = 0; g_cl < 19; g_cl = g_cl + 1) begin : g_ce_cl
+			assign ce_clip_l[g_cl] = ce_clip_m[g_cl / 10];
 		end
 	endgenerate
 	wire cl_w   = ce_clip_l[0];
@@ -5845,6 +5854,10 @@ module atg_blt_2d #(
 	wire cl_sb0 = ce_clip_l[11];
 	wire cl_sb1 = ce_clip_l[12];
 	wire cl_tile8 = ce_clip_l[14];
+	wire cl_db1_hi0 = ce_clip_l[15];
+	wire cl_db1_hi1 = ce_clip_l[16];
+	wire cl_sb1_hi0 = ce_clip_l[17];
+	wire cl_sb1_hi1 = ce_clip_l[18];
 
 	/* 2. S_START: 16 leaves, each driving <= 19 FFs */
 	wire ce_start_raw = r_st_start;
@@ -5949,6 +5962,7 @@ module atg_blt_2d #(
 	wire cl_w = r_st_clip, cl_wm1 = r_st_clip, cl_r = r_st_clip, cl_sx = r_st_clip, cl_sy = r_st_clip, cl_stp = r_st_clip, cl_tile8 = r_st_clip;
 	wire cl_ds0 = r_st_clip, cl_ds1 = r_st_clip, cl_ss0 = r_st_clip, cl_ss1 = r_st_clip;
 	wire cl_db0 = r_st_clip, cl_db1 = r_st_clip, cl_sb0 = r_st_clip, cl_sb1 = r_st_clip;
+	wire cl_db1_hi0 = r_st_clip, cl_db1_hi1 = r_st_clip, cl_sb1_hi0 = r_st_clip, cl_sb1_hi1 = r_st_clip;
 	wire st_px = r_st_start, st_spx = r_st_start;
 	wire st_db0 = r_st_start, st_db1 = r_st_start, st_sb0 = r_st_start, st_sb1 = r_st_start;
 	wire st_dn0 = r_st_start, st_dn1 = r_st_start, st_sn0 = r_st_start, st_sn1 = r_st_start;
@@ -6128,7 +6142,7 @@ module atg_blt_2d #(
 		if (rst_b2d_high) begin
 			r_sb_eq   <= 16'd0;
 			r_smear_x <= 1'b0;
-		end else if (r_st_start) begin
+		end else if (r_st_start_b) begin
 			r_sb_eq[0]  <= (r_dbase[3:0]     == r_sbase[3:0]);
 			r_sb_eq[1]  <= (r_dbase[7:4]     == r_sbase[7:4]);
 			r_sb_eq[2]  <= (r_dbase[11:8]    == r_sbase[11:8]);
@@ -6175,28 +6189,16 @@ module atg_blt_2d #(
 		end
 	end
 
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 	reg [4:0] r_pslw_oh;
-`endif
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
 			psl_w <= 3'd2;
 			psl_leg_r <= 3'd2;
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 			r_pslw_oh <= 5'b00100;
-`endif
 		end else if (ik_cfg_psl1) begin
 			psl_w <= o_psl;
 			psl_leg_r <= o_psl;
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
 			r_pslw_oh <= {o_psl == 3'd4, o_psl == 3'd3, o_psl == 3'd2, o_psl == 3'd1, o_psl == 3'd0};
-`endif
 		end
 	end
 
@@ -6219,16 +6221,7 @@ module atg_blt_2d #(
 	end
 
 	reg [US:0] r_delta_px_norm, r_delta_px_back;
-`ifdef SYNTH_KINTEX7
-	wire [US:0] dpx_norm_pos = (pslw_ctl0 == 3'd4) ? {5'b00000, b_dst_delta_norm[US-1:4]} :
-	                           (pslw_ctl0 == 3'd3) ? {4'b0000, b_dst_delta_norm[US-1:3]}  :
-	                           (pslw_ctl0 == 3'd2) ? {3'b000, b_dst_delta_norm[US-1:2]}   :
-	                           (pslw_ctl0 == 3'd1) ? {2'b00, b_dst_delta_norm[US-1:1]}    : {1'b0, b_dst_delta_norm[US-1:0]};
-	wire [US:0] dpx_back_pos = (pslw_ctl1 == 3'd4) ? {5'b00000, b_dst_delta_back[US-1:4]} :
-	                           (pslw_ctl1 == 3'd3) ? {4'b0000, b_dst_delta_back[US-1:3]}  :
-	                           (pslw_ctl1 == 3'd2) ? {3'b000, b_dst_delta_back[US-1:2]}   :
-	                           (pslw_ctl1 == 3'd1) ? {2'b00, b_dst_delta_back[US-1:1]}    : {1'b0, b_dst_delta_back[US-1:0]};
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [US:0] dpx_norm_pos = (pslw_ctl0 == 3'd4) ? {5'b00000, b_dst_delta_norm[US-1:4]} :
 	                           (pslw_ctl0 == 3'd3) ? {4'b0000, b_dst_delta_norm[US-1:3]}  :
 	                           (pslw_ctl0 == 3'd2) ? {3'b000, b_dst_delta_norm[US-1:2]}   :
@@ -6267,21 +6260,7 @@ module atg_blt_2d #(
 `endif
 	wire [US:0] dpx_norm_neg, dpx_back_neg;
 	wire [1:0] dpx_neg_co_unused;
-`ifdef SYNTH_KINTEX7
-	wire dpxn_c0, dpxn_h0, dpxn_h1, dpxb_c0, dpxb_h0, dpxb_h1;
-	wire [US-3:0] dpxn_hi0, dpxn_hi1, dpxb_hi0, dpxb_hi1;
-	am_add #(.W(3))    a_dpx_nn_0  (.a(~dpx_norm_pos[2:0]),  .b(3'd0),            .ci(1'b1), .s(dpx_norm_neg[2:0]), .co(dpxn_c0));
-	am_add #(.W(US-2)) a_dpx_nn_h0 (.a(~dpx_norm_pos[US:3]), .b({(US-2){1'b0}}),  .ci(1'b0), .s(dpxn_hi0),          .co(dpxn_h0));
-	am_add #(.W(US-2)) a_dpx_nn_h1 (.a(~dpx_norm_pos[US:3]), .b({(US-2){1'b0}}),  .ci(1'b1), .s(dpxn_hi1),          .co(dpxn_h1));
-	assign dpx_norm_neg[US:3] = dpxn_c0 ? dpxn_hi1 : dpxn_hi0;
-	assign dpx_neg_co_unused[0] = (dpxn_c0 ? dpxn_h1 : dpxn_h0) & dpxn_h0;
-
-	am_add #(.W(3))    a_dpx_bn_0  (.a(~dpx_back_pos[2:0]),  .b(3'd0),            .ci(1'b1), .s(dpx_back_neg[2:0]), .co(dpxb_c0));
-	am_add #(.W(US-2)) a_dpx_bn_h0 (.a(~dpx_back_pos[US:3]), .b({(US-2){1'b0}}),  .ci(1'b0), .s(dpxb_hi0),          .co(dpxb_h0));
-	am_add #(.W(US-2)) a_dpx_bn_h1 (.a(~dpx_back_pos[US:3]), .b({(US-2){1'b0}}),  .ci(1'b1), .s(dpxb_hi1),          .co(dpxb_h1));
-	assign dpx_back_neg[US:3] = dpxb_c0 ? dpxb_hi1 : dpxb_hi0;
-	assign dpx_neg_co_unused[1] = (dpxb_c0 ? dpxb_h1 : dpxb_h0) & dpxb_h0;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire dpxn_c0, dpxn_h0, dpxn_h1, dpxb_c0, dpxb_h0, dpxb_h1;
 	wire [US-3:0] dpxn_hi0, dpxn_hi1, dpxb_hi0, dpxb_hi1;
 	am_add #(.W(3))    a_dpx_nn_0  (.a(~dpx_norm_pos[2:0]),  .b(3'd0),            .ci(1'b1), .s(dpx_norm_neg[2:0]), .co(dpxn_c0));
@@ -6329,8 +6308,7 @@ module atg_blt_2d #(
 			r_src_delta_back <= {ADDR_W{1'b0}};
 			r_delta_px_norm <= {(US+1){1'b0}};
 			r_delta_px_back <= {(US+1){1'b0}};
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 `else
 			r_bd_bk_neg  <= 1'b0;
 			r_bd_bk_tile <= 1'b0;
@@ -6340,10 +6318,9 @@ module atg_blt_2d #(
 			r_bd_nm_str  <= 1'b0;
 `endif
 		end else begin
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 `else
-			if (r_st_start) begin
+			if (r_st_start_c) begin
 				r_bd_bk_neg  <= bd_bk_neg;
 				r_bd_bk_tile <= bd_bk_tile;
 				r_bd_bk_str  <= bd_bk_str;
@@ -6352,15 +6329,17 @@ module atg_blt_2d #(
 				r_bd_nm_str  <= bd_nm_str;
 			end
 `endif
-			if (r_st_start1) begin
-`ifdef SYNTH_KINTEX7
+			if (r_st_start1_a) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				r_delta_px_norm <= m_rev ? dpx_norm_pos : dpx_norm_neg;
-				r_delta_px_back <= m_rev ? dpx_back_pos : dpx_back_neg;
-`elsif SYNTH_KINTEX_ULTRASCALE
-				r_delta_px_norm <= m_rev ? dpx_norm_pos : dpx_norm_neg;
-				r_delta_px_back <= m_rev ? dpx_back_pos : dpx_back_neg;
 `else
 				r_delta_px_norm <= dpx_norm_neg;
+`endif
+			end
+			if (r_st_start1_b) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				r_delta_px_back <= m_rev ? dpx_back_pos : dpx_back_neg;
+`else
 				r_delta_px_back <= dpx_back_neg;
 `endif
 			end
@@ -6450,53 +6429,37 @@ module atg_blt_2d #(
 	wire [US-3:0] rl_hi1_m = rlr_s_hi1 & rl_mask_k[US:3];
 	wire rl_hi0_nz = |rl_hi0_m;
 	wire rl_hi1_nz = |rl_hi1_m;
-	wire rl_lo_nz  = |({rlr_s_lo[2] & rl_mask_k[2], rlr_s_lo[1:0]});
-	wire rlr_ge4_0 = rl_hi0_nz | (rlr_s_lo[2] & rl_mask_k[2]) | (!rl_lo_nz && !line_pixels_b[1]);
-	wire rlr_ge4_1 = rl_hi1_nz | (rlr_s_lo[2] & rl_mask_k[2]) | (!rl_lo_nz && !line_pixels_b[1]);
-	wire [2:0] room_last_t3_0, room_last_t3_1;
-	assign room_last_t3_0[2] = tile_room_init[2] & rlr_ge4_0;
-	assign room_last_t3_0[1] = tile_room_init[2] ? (rlr_ge4_0 ? 1'b0 : rem_line_row_next_0[1]) :
-		(rlr_ge4_0 ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_0[1]));
-	assign room_last_t3_0[0] = tile_room_init[2] ? (rlr_ge4_0 ? 1'b0 : rem_line_row_next_0[0]) :
-		(rlr_ge4_0 ? tile_room_init[0] :
+	wire rl_lo_ge4_k = (rlr_s_lo[2] & rl_mask_k[2]) | (!(rlr_s_lo[1] | rlr_s_lo[0]) & !line_pixels_b[1]);
+	wire rlr_ge4_k = rl_lo_ge4_k | (rlr_s_co0 ? rl_hi1_nz : rl_hi0_nz);
+	wire [2:0] room_last_t3_k;
+	assign room_last_t3_k[2] = tile_room_init[2] & rlr_ge4_k;
+	assign room_last_t3_k[1] = tile_room_init[2] ? (rlr_ge4_k ? 1'b0 : rem_line_row_next_0[1]) :
+		(rlr_ge4_k ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_0[1]));
+	assign room_last_t3_k[0] = tile_room_init[2] ? (rlr_ge4_k ? 1'b0 : rem_line_row_next_0[0]) :
+		(rlr_ge4_k ? tile_room_init[0] :
 		((!tile_room_init[1] & tile_room_init[0]) | (!rem_line_row_next_0[1] & rem_line_row_next_0[0]) |
 		(tile_room_init[0] & rem_line_row_next_0[0])));
-	assign room_last_t3_1[2] = tile_room_init[2] & rlr_ge4_1;
-	assign room_last_t3_1[1] = tile_room_init[2] ? (rlr_ge4_1 ? 1'b0 : rem_line_row_next_1[1]) :
-		(rlr_ge4_1 ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_1[1]));
-	assign room_last_t3_1[0] = tile_room_init[2] ? (rlr_ge4_1 ? 1'b0 : rem_line_row_next_1[0]) :
-		(rlr_ge4_1 ? tile_room_init[0] :
-		((!tile_room_init[1] & tile_room_init[0]) | (!rem_line_row_next_1[1] & rem_line_row_next_1[0]) |
-		(tile_room_init[0] & rem_line_row_next_1[0])));
-	wire [US:0] r_room_last_w0 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_0} : rem_line_row_next_0;
-	wire [US:0] r_room_last_w1 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_1} : rem_line_row_next_1;
-	wire [US:0] r_room_last_w  = rlr_s_co0 ? r_room_last_w1 : r_room_last_w0;
+	wire [US:0] r_room_last_w0 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_k} : rem_line_row_next_0;
+	wire [US:0] r_room_last_w1 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_k} : rem_line_row_next_1;
+	wire [US:0] r_room_last_w  = {rlr_s_co0 ? r_room_last_w1[US:3] : r_room_last_w0[US:3], r_room_last_w0[2:0]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [US-3:0] rl_hi0_m = rlr_s_hi0 & rl_mask_k[US:3];
 	wire [US-3:0] rl_hi1_m = rlr_s_hi1 & rl_mask_k[US:3];
 	wire rl_hi0_nz = |rl_hi0_m;
 	wire rl_hi1_nz = |rl_hi1_m;
-	wire rl_lo_nz  = |({rlr_s_lo[2] & rl_mask_k[2], rlr_s_lo[1:0]});
-	wire rlr_ge4_0 = rl_hi0_nz | (rlr_s_lo[2] & rl_mask_k[2]) | (!rl_lo_nz && !line_pixels_b[1]);
-	wire rlr_ge4_1 = rl_hi1_nz | (rlr_s_lo[2] & rl_mask_k[2]) | (!rl_lo_nz && !line_pixels_b[1]);
-	wire [2:0] room_last_t3_0, room_last_t3_1;
-	assign room_last_t3_0[2] = tile_room_init[2] & rlr_ge4_0;
-	assign room_last_t3_0[1] = tile_room_init[2] ? (rlr_ge4_0 ? 1'b0 : rem_line_row_next_0[1]) :
-		(rlr_ge4_0 ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_0[1]));
-	assign room_last_t3_0[0] = tile_room_init[2] ? (rlr_ge4_0 ? 1'b0 : rem_line_row_next_0[0]) :
-		(rlr_ge4_0 ? tile_room_init[0] :
+	wire rl_lo_ge4_k = (rlr_s_lo[2] & rl_mask_k[2]) | (!(rlr_s_lo[1] | rlr_s_lo[0]) & !line_pixels_b[1]);
+	wire rlr_ge4_k = rl_lo_ge4_k | (rlr_s_co0 ? rl_hi1_nz : rl_hi0_nz);
+	wire [2:0] room_last_t3_k;
+	assign room_last_t3_k[2] = tile_room_init[2] & rlr_ge4_k;
+	assign room_last_t3_k[1] = tile_room_init[2] ? (rlr_ge4_k ? 1'b0 : rem_line_row_next_0[1]) :
+		(rlr_ge4_k ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_0[1]));
+	assign room_last_t3_k[0] = tile_room_init[2] ? (rlr_ge4_k ? 1'b0 : rem_line_row_next_0[0]) :
+		(rlr_ge4_k ? tile_room_init[0] :
 		((!tile_room_init[1] & tile_room_init[0]) | (!rem_line_row_next_0[1] & rem_line_row_next_0[0]) |
 		(tile_room_init[0] & rem_line_row_next_0[0])));
-	assign room_last_t3_1[2] = tile_room_init[2] & rlr_ge4_1;
-	assign room_last_t3_1[1] = tile_room_init[2] ? (rlr_ge4_1 ? 1'b0 : rem_line_row_next_1[1]) :
-		(rlr_ge4_1 ? tile_room_init[1] : (tile_room_init[1] & rem_line_row_next_1[1]));
-	assign room_last_t3_1[0] = tile_room_init[2] ? (rlr_ge4_1 ? 1'b0 : rem_line_row_next_1[0]) :
-		(rlr_ge4_1 ? tile_room_init[0] :
-		((!tile_room_init[1] & tile_room_init[0]) | (!rem_line_row_next_1[1] & rem_line_row_next_1[0]) |
-		(tile_room_init[0] & rem_line_row_next_1[0])));
-	wire [US:0] r_room_last_w0 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_0} : rem_line_row_next_0;
-	wire [US:0] r_room_last_w1 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_1} : rem_line_row_next_1;
-	wire [US:0] r_room_last_w  = rlr_s_co0 ? r_room_last_w1 : r_room_last_w0;
+	wire [US:0] r_room_last_w0 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_k} : rem_line_row_next_0;
+	wire [US:0] r_room_last_w1 = bst_tiled ? {{(US - 2){1'b0}}, room_last_t3_k} : rem_line_row_next_1;
+	wire [US:0] r_room_last_w  = {rlr_s_co0 ? r_room_last_w1[US:3] : r_room_last_w0[US:3], r_room_last_w0[2:0]};
 `else
 	wire rl_hi0_nz = |(rl_hi0_mm & r_rl_mask_k[US:2]);
 	wire rl_hi1_nz = |((~rlr_ab_x[US:2]) & r_rl_mask_k[US:2]);
@@ -6528,18 +6491,7 @@ module atg_blt_2d #(
 	assign rl_sub3_w[2] = rem_line_b[2] ^ cur_bst_room_b[2] ^
 		((~rem_line_b[1] & cur_bst_room_b[1]) | ((~(rem_line_b[1] ^ cur_bst_room_b[1])) & (~rem_line_b[0] & cur_bst_room_b[0])));
 	wire rl_eq3_w = (rem_line_b[2:0] == cur_bst_room_b[2:0]);
-`ifdef SYNTH_KINTEX7
-	wire [2:0] rem_line_cap3 = rem_line_b_ge8 ? 3'd4 :
-		(rl_eq3_w ? r_line_cap3 : (rl_sub3_w[2] ? 3'd4 : rl_sub3_w));
-	wire [2:0] room_next_t3;
-	assign room_next_t3[2] = tile_room_walk[2] & rem_line_cap3[2];
-	assign room_next_t3[1] = tile_room_walk[2] ? rem_line_cap3[1] :
-		(rem_line_cap3[2] ? tile_room_walk[1] : (tile_room_walk[1] & rem_line_cap3[1]));
-	assign room_next_t3[0] = tile_room_walk[2] ? rem_line_cap3[0] :
-		(rem_line_cap3[2] ? tile_room_walk[0] :
-		((!tile_room_walk[1] & tile_room_walk[0]) | (!rem_line_cap3[1] & rem_line_cap3[0]) |
-		(tile_room_walk[0] & rem_line_cap3[0])));
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [2:0] rem_line_cap3 = rem_line_b_ge8 ? 3'd4 :
 		(rl_eq3_w ? r_line_cap3 : (rl_sub3_w[2] ? 3'd4 : rl_sub3_w));
 	wire [2:0] room_next_t3;
@@ -6577,18 +6529,7 @@ module atg_blt_2d #(
 `endif
 	wire [US:0] room_next = bst_tiled ? {{(US - 2){1'b0}}, room_next_t3} : line_pixels_b;
 	wire [US:0] room_last = r_room_last;
-`ifdef SYNTH_KINTEX7
-	wire bsl_room_fast;
-	(* dont_touch = "true" *) LUT4 #(.INIT(16'hF800)) u_bsl_room_fast (
-		.I0(cmp_lo_le),
-		.I1(cmp_hi_eq),
-		.I2(cmp_hi_lt),
-		.I3(rem_b_small_bsl),
-		.O(bsl_room_fast)
-	);
-	wire [US:0] room_fallback = r_is_init1 ? r_init_bst_room : r_room_last;
-	wire [US:0] next_bst_room = (r_is_init1 || bsl_room_fast) ? room_fallback : room_next;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire bsl_room_fast;
 	(* dont_touch = "true" *) LUT4 #(.INIT(16'hF800)) u_bsl_room_fast (
 		.I0(cmp_lo_le),
@@ -7066,8 +7007,13 @@ module atg_blt_2d #(
 			r_st_clip_b_mux0 <= 1'b0;
 			r_st_clip_b_mux1 <= 1'b0;
 `endif
-			r_st_start  <= 1'b0;
-			r_st_start1 <= 1'b0;
+			r_st_start    <= 1'b0;
+			r_st_start_b  <= 1'b0;
+			r_st_start_c  <= 1'b0;
+			r_st_start1   <= 1'b0;
+			r_st_start1_a <= 1'b0;
+			r_st_start1_b <= 1'b0;
+			r_st_start1_c <= 1'b0;
 			r_st_mul_a  <= 1'b0;
 			r_st_mul_b  <= 1'b0;
 			r_st_init_a <= 1'b0;
@@ -7108,7 +7054,12 @@ module atg_blt_2d #(
 			r_st_clip_b_mux1 <= r_st_clip_next;
 `endif
 			r_st_start      <= r_st_start_next;
+			r_st_start_b    <= r_st_start_next;
+			r_st_start_c    <= r_st_start_next;
 			r_st_start1     <= r_st_start1_next;
+			r_st_start1_a   <= r_st_start1_next;
+			r_st_start1_b   <= r_st_start1_next;
+			r_st_start1_c   <= r_st_start1_next;
 			r_st_mul_a      <= r_st_mul_next;
 			r_st_mul_b      <= r_st_mul_next;
 			r_st_init_a     <= r_st_init_next;
@@ -7306,15 +7257,13 @@ module atg_blt_2d #(
 			if (cl_ss0) r_sstride[15:0] <= sstride_u[15:0];
 			if (cl_ss1) r_sstride[31:16] <= sstride_u[31:16];
 			if (cl_db0) r_dbase[15:0] <= dbase_u[15:0];
-			if (cl_db1) begin
-				r_dbase[31:16] <= dbase_u[31:16];
-				r_dbase_hi <= dbase_hi_u;
-			end
+			if (cl_db1)     r_dbase[31:16] <= dbase_u[31:16];
+			if (cl_db1_hi0) r_dbase_hi[15:0]  <= dbase_hi_u[15:0];
+			if (cl_db1_hi1) r_dbase_hi[31:16] <= dbase_hi_u[31:16];
 			if (cl_sb0) r_sbase[15:0] <= sbase_u[15:0];
-			if (cl_sb1) begin
-				r_sbase[31:16] <= sbase_u[31:16];
-				r_sbase_hi <= sbase_hi_u;
-			end
+			if (cl_sb1)     r_sbase[31:16] <= sbase_u[31:16];
+			if (cl_sb1_hi0) r_sbase_hi[15:0]  <= sbase_hi_u[15:0];
+			if (cl_sb1_hi1) r_sbase_hi[31:16] <= sbase_hi_u[31:16];
 
 			/* S_START updates (ce_start_l already gated by r_st_start) */
 			if (st_px) begin
@@ -7471,10 +7420,38 @@ module atg_blt_2d #(
 					bank_active[bw_bank] <= 1'b1;
 
 `ifdef SYNTH_KINTEX7
-				if (issue_close_fire) begin
-					bank_closed[bw_bank] <= 1'b1;
-					bank_avail[bw_bank] <= 1'b0;
-`elsif SYNTH_KINTEX_ULTRASCALE
+				if (issue_fire) begin
+					bw_sub <= 1'b0;
+					if (bank_close_cond) begin
+						bank_closed[bw_bank] <= 1'b1;
+						bank_avail[bw_bank] <= 1'b0;
+						bw_bank <= ~bw_bank;
+						bw_bank_dup <= ~bw_bank_dup;
+						bw_seg_idx <= 3'd0;
+						bw_slot_cnt <= 4'd0;
+						r_bw_seg_last <= 1'b0;
+						r_bw_slot_ge_lim1 <= 1'b0;
+						r_bw_slot_ge_lim2 <= 1'b0;
+						bw_seg_onehot <= 8'b00000001;
+						if (p_seg_last && p_rows_b_zero)
+							bw_done_all <= 1'b1;
+					end else begin
+						bw_seg_idx <= bw_seg_cnt_next[2:0];
+						bw_slot_cnt <= p_two_lines ? bw_slot_p2 : bw_slot_p1;
+						r_bw_seg_last <= (bw_seg_cnt_next[2:0] == MAX_SEGS_M1);
+						r_bw_slot_ge_lim1 <= (LINE_SHIFT == 5) ?
+							(p_two_lines ? (bw_slot_cnt >= 4'd13) : (bw_slot_cnt >= 4'd14)) :
+							(p_two_lines ? (bw_slot_cnt >= 4'd5)  : (bw_slot_cnt >= 4'd6));
+						r_bw_slot_ge_lim2 <= (LINE_SHIFT == 5) ?
+							(p_two_lines ? (bw_slot_cnt >= 4'd12) : (bw_slot_cnt >= 4'd13)) :
+							(p_two_lines ? (bw_slot_cnt >= 4'd4)  : (bw_slot_cnt >= 4'd5));
+						bw_seg_onehot <= {bw_seg_onehot[6:0], bw_seg_onehot[7]};
+					end
+				end else if (p_two_lines && !bw_sub && bst_rd_fire) begin
+					bw_sub <= 1'b1;
+				end
+`else
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				if (issue_close_fire) begin
 					bank_closed[bw_bank] <= 1'b1;
 					bank_avail[bw_bank] <= 1'b0;
@@ -7490,9 +7467,7 @@ module atg_blt_2d #(
 				if (issue_close_fire) begin
 `endif
 					bw_bank <= ~bw_bank;
-`ifdef SYNTH_KINTEX7
-					bw_bank_dup <= ~bw_bank_dup;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 					bw_bank_dup <= ~bw_bank_dup;
 `endif
 					bw_seg_idx <= 3'd0;
@@ -7519,6 +7494,7 @@ module atg_blt_2d #(
 				end else if (p_two_lines && !bw_sub && bst_rd_fire) begin
 					bw_sub <= 1'b1;
 				end
+`endif
 			end
 
 			/* Commit & Write Channel */

@@ -69,13 +69,73 @@ module atg_vf_vc #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_ev_c_lo, c1_valid_ev_c_hi, c1_flushed_ev_c_lo, c1_flushed_ev_c_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_ev_m_lo, c1_valid_ev_m_hi, c1_flushed_ev_m_lo, c1_flushed_ev_m_hi;
 
+	/* Fanout-bounded flush tree (<= 16 loads per leaf) */
+	genvar gi, gs, gk;
+	wire [63:0] flush_sl;
+	wire [23:0] flush_ap;
+	wire [31:0] flush_fl;
+	generate
+`ifdef SYNTH_KINTEX7
+		wire [7:0] flush_m;
+		for (gi = 0; gi < 8; gi = gi + 1) begin : g_fl_m
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_fl_m (.O(flush_m[gi]), .I0(flush));
+		end
+		for (gi = 0; gi < 64; gi = gi + 1) begin : g_fl_sl
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_fl_sl (.O(flush_sl[gi]), .I0(flush_m[gi[5:3]]));
+		end
+		for (gi = 0; gi < 24; gi = gi + 1) begin : g_fl_ap
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_fl_ap (.O(flush_ap[gi]), .I0(flush_m[gi % 8]));
+		end
+		for (gi = 0; gi < 32; gi = gi + 1) begin : g_fl_fl
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_fl_fl (.O(flush_fl[gi]), .I0(flush_m[gi[4:2]]));
+		end
+`else
+		assign flush_sl = {64{flush}};
+		assign flush_ap = {24{flush}};
+		assign flush_fl = {32{flush}};
+`endif
+	endgenerate
+
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_w [0:1];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_l [0:3];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_ctrl, c1_match_i, c1_match_fwd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_w [0:1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_l [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_ctrl, c1_hit_i, c1_hit_fwd, c1_hit_ev;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] c1_hit_ap;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_w_grp [0:1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_lu_grp [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ev_grp [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ctrl_grp, c1_hit_i_grp, c1_hit_fwd_grp, c1_hit_ev_c_grp;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ap_grp [0:15];
+
+	(* keep = "true" *) wire [3:0] c1_hit_w0_b, c1_hit_w1_b;
+	(* keep = "true" *) wire [7:0] c1_hit_lu_b [0:7];
+	(* keep = "true" *) wire [15:0] c1_hit_ev_b [0:7];
+	(* keep = "true" *) wire [3:0] c1_hit_ctrl_b, c1_hit_ev_c_b;
+	(* keep = "true" *) wire [7:0] c1_hit_i_b, c1_hit_fwd_b;
+	(* keep = "true" *) wire [15:0] c1_hit_ap;
+	generate
+		for (gs = 0; gs < 4; gs = gs + 1) begin : g_hit_red4
+			assign c1_hit_w0_b[gs]   = |c1_hit_w_grp[0];
+			assign c1_hit_w1_b[gs]   = |c1_hit_w_grp[1];
+			assign c1_hit_ctrl_b[gs] = |c1_hit_ctrl_grp;
+			assign c1_hit_ev_c_b[gs] = |c1_hit_ev_c_grp;
+		end
+		for (gs = 0; gs < 8; gs = gs + 1) begin : g_hit_red8
+			assign c1_hit_i_b[gs]   = |c1_hit_i_grp;
+			assign c1_hit_fwd_b[gs] = |c1_hit_fwd_grp;
+			for (gk = 0; gk < 8; gk = gk + 1) begin : g_hit_red8_b
+				assign c1_hit_lu_b[gs][gk] = |c1_hit_lu_grp[gs];
+			end
+			for (gk = 0; gk < 16; gk = gk + 1) begin : g_hit_red16_b
+				assign c1_hit_ev_b[gs][gk] = |c1_hit_ev_grp[gs];
+			end
+		end
+		for (gs = 0; gs < 16; gs = gs + 1) begin : g_hit_red16
+			assign c1_hit_ap[gs] = |c1_hit_ap_grp[gs];
+		end
+	endgenerate
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_a0, c1_idx_a1, c1_idx_b0, c1_idx_b1, c1_idx_c0, c1_idx_c1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_cmp0, c1_idx_cmp1, c1_idx_cmp2, c1_idx_cmp3, c1_idx_cmp4, c1_idx_cmp5;
@@ -84,36 +144,46 @@ module atg_vf_vc #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [VDATA_W-1:0] c1_vdata_0, c1_vdata_1, c1_vdata_lu;
 
 	wire [NENTRIES-1:0] c1_alloc_w [0:1];
-	wire [NENTRIES-1:0] c1_alloc_l [0:3];
+	wire [NENTRIES-1:0] c1_alloc_lu [0:7];
+	wire [NENTRIES-1:0] c1_alloc_ev [0:7];
 	wire [NENTRIES-1:0] c1_alloc_ctrl, c1_alloc_i, c1_alloc_fwd;
-	genvar gi, gs, gk;
 	generate
 		for (gs = 0; gs < 4; gs = gs + 1) begin: g_c1_alloc_bytes
-			assign c1_alloc_w[0][8*gs +: 8] = c1_hit_w[0][gs] ? c1_match_w[0][8*gs +: 8] : alloc_ptr_w[0][8*gs +: 8];
-			assign c1_alloc_w[1][8*gs +: 8] = c1_hit_w[1][gs] ? c1_match_w[1][8*gs +: 8] : alloc_ptr_w[1][8*gs +: 8];
-			assign c1_alloc_l[0][8*gs +: 8] = c1_hit_l[0][gs] ? c1_match_l[0][8*gs +: 8] : alloc_ptr_l[0][8*gs +: 8];
-			assign c1_alloc_l[1][8*gs +: 8] = c1_hit_l[1][gs] ? c1_match_l[1][8*gs +: 8] : alloc_ptr_l[1][8*gs +: 8];
-			assign c1_alloc_l[2][8*gs +: 8] = c1_hit_l[2][gs] ? c1_match_l[2][8*gs +: 8] : alloc_ptr_l[2][8*gs +: 8];
-			assign c1_alloc_l[3][8*gs +: 8] = c1_hit_l[3][gs] ? c1_match_l[3][8*gs +: 8] : alloc_ptr_l[3][8*gs +: 8];
-			assign c1_alloc_ctrl[8*gs +: 8] = c1_hit_ctrl[gs] ? c1_match_ctrl[8*gs +: 8] : alloc_ptr_ctrl[8*gs +: 8];
-			assign c1_alloc_i[8*gs +: 8]    = c1_hit_i[gs]    ? c1_match_i[8*gs +: 8]    : alloc_ptr_ctrl[8*gs +: 8];
-			assign c1_alloc_fwd[8*gs +: 8]  = c1_hit_fwd[gs]  ? c1_match_fwd[8*gs +: 8]  : alloc_ptr_fwd[8*gs +: 8];
+			assign c1_alloc_w[0][8*gs +: 8] = c1_hit_w0_b[gs]   ? c1_match_w[0][8*gs +: 8] : alloc_ptr_w[0][8*gs +: 8];
+			assign c1_alloc_w[1][8*gs +: 8] = c1_hit_w1_b[gs]   ? c1_match_w[1][8*gs +: 8] : alloc_ptr_w[1][8*gs +: 8];
+			assign c1_alloc_ctrl[8*gs +: 8] = c1_hit_ctrl_b[gs] ? c1_match_ctrl[8*gs +: 8] : alloc_ptr_ctrl[8*gs +: 8];
+		end
+		for (gs = 0; gs < 8; gs = gs + 1) begin: g_c1_alloc_nibble
+			assign c1_alloc_i[4*gs +: 4]    = c1_hit_i_b[gs]    ? c1_match_i[4*gs +: 4]    : alloc_ptr_ctrl[4*gs +: 4];
+			assign c1_alloc_fwd[4*gs +: 4]  = c1_hit_fwd_b[gs]  ? c1_match_fwd[4*gs +: 4]  : alloc_ptr_fwd[4*gs +: 4];
+		end
+		for (gs = 0; gs < 8; gs = gs + 1) begin : g_c1_alloc_l
+			for (gk = 0; gk < 8; gk = gk + 1) begin : g_c1_alloc_lb
+				assign c1_alloc_lu[gs][4*gk +: 4] = c1_hit_lu_b[gs][gk] ? c1_match_l[gs >> 1][4*gk +: 4] : alloc_ptr_l[gs >> 1][4*gk +: 4];
+			end
+			for (gk = 0; gk < 16; gk = gk + 1) begin : g_c1_alloc_eb
+				assign c1_alloc_ev[gs][2*gk +: 2] = c1_hit_ev_b[gs][gk] ? c1_match_l[gs >> 1][2*gk +: 2] : alloc_ptr_l[gs >> 1][2*gk +: 2];
+			end
 		end
 	endgenerate
 
-	/* Stage C0 incoming commit match (32b != -> NOR2 + balanced 5-level binary reduction) */
-	wire [NENTRIES-1:0] c0_v_eff;
+	/* Stage C0 incoming commit match: compare raw entry against commit_index first (CARRY4),
+	 * then mask evicted entry in 1 LUT5/LUT6 per 2-entry group so c1_hit_ev_c_grp -> c0_grp_hit is <= 3 LUTs */
+	wire [NENTRIES-1:0] c0_match_raw;
 	wire [NENTRIES-1:0] c0_match_masked;
+	(* keep = "true" *) wire c1_evc_t0 = |c1_hit_ev_c_grp[5:0];
+	(* keep = "true" *) wire c1_evc_t1 = |c1_hit_ev_c_grp[11:6];
+	(* keep = "true" *) wire c1_evc_t2 = |c1_hit_ev_c_grp[16:12];
+	(* keep = "true" *) wire [3:0] c1_evict_grp;
 	generate
 		for (gs = 0; gs < 4; gs = gs + 1) begin: g_c0_eff_b
-			wire c1_evict = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_hit_ev[gs];
+			assign c1_evict_grp[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_t0 && !c1_evc_t1 && !c1_evc_t2;
 			for (gi = 8*gs; gi < 8*gs + 8; gi = gi + 1) begin: g_e
-				assign c0_v_eff[gi] = entry_valid_m0[gi] && !(c1_evict && alloc_ptr_fwd[gi]);
+				assign c0_match_masked[gi] = c0_match_raw[gi] && !(c1_evict_grp[gs] && alloc_ptr_fwd[gi]);
 			end
 		end
 		for (gi = 0; gi < NENTRIES; gi = gi + 1) begin: g_commit_match
-			wire c0_neq = (entry_idx_a[gi] != commit_index);
-			assign c0_match_masked[gi] = ~(c0_neq | !c0_v_eff[gi]);
+			assign c0_match_raw[gi] = ({entry_valid_m0[gi], entry_idx_a[gi]} == {1'b1, commit_index});
 		end
 	endgenerate
 
@@ -130,36 +200,27 @@ module atg_vf_vc #(
 	wire c0_same_c1_10 = c1_valid_c0[10] && !c1_flushed_c0[10] && (c1_idx_cmp10 == commit_index);
 	wire c0_same_c1_11 = c1_valid_c0[11] && !c1_flushed_c0[11] && (c1_idx_cmp11 == commit_index);
 
-	/* Balanced 5-level binary NOR/NAND reduction of c0_match_masked + c0_same_c1_k */
-	wire [15:0] c0_n1;
-	wire [7:0]  c0_p2;
-	wire [3:0]  c0_n3;
-	wire [1:0]  c0_p4;
+	/* 17-bit partial ORs (16x 2-entry groups + c0_same_c1, 5 replicated copies for fanout <= 8) */
+	(* keep = "true", dont_touch = "true" *) wire [16:0] c0_grp_hit_0, c0_grp_hit_1, c0_grp_hit_2, c0_grp_hit_3, c0_grp_hit_4;
 	generate
-		for (gi = 0; gi < 16; gi = gi + 1) begin: g_c0_n1
-			assign c0_n1[gi] = ~(c0_match_masked[2*gi] | c0_match_masked[2*gi+1]);
-		end
-		for (gi = 0; gi < 8; gi = gi + 1) begin: g_c0_p2
-			assign c0_p2[gi] = ~(c0_n1[2*gi] & c0_n1[2*gi+1]);
-		end
-		for (gi = 0; gi < 4; gi = gi + 1) begin: g_c0_n3
-			assign c0_n3[gi] = ~(c0_p2[2*gi] | c0_p2[2*gi+1]);
-		end
-		for (gi = 0; gi < 2; gi = gi + 1) begin: g_c0_p4
-			assign c0_p4[gi] = ~(c0_n3[2*gi] & c0_n3[2*gi+1]);
+		for (gs = 0; gs < 16; gs = gs + 1) begin: g_c0_grp16
+			(* dont_touch = "true" *) wire g_hit_0 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_1 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_2 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_3 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_4 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			assign c0_grp_hit_0[gs] = g_hit_0;
+			assign c0_grp_hit_1[gs] = g_hit_1;
+			assign c0_grp_hit_2[gs] = g_hit_2;
+			assign c0_grp_hit_3[gs] = g_hit_3;
+			assign c0_grp_hit_4[gs] = g_hit_4;
 		end
 	endgenerate
-	wire c0_hit32_n = ~(c0_p4[0] | c0_p4[1]);
-	wire [7:0] c0_same_bus = {
-		c0_same_c1_11, c0_same_c1_10, c0_same_c1_9, c0_same_c1_8,
-		c0_same_c1_7,  c0_same_c1_6,  c0_same_c1_5, c0_same_c1_4
-	};
-	wire [7:0] c0_hit_vec;
-	generate
-		for (gk = 0; gk < 8; gk = gk + 1) begin: g_c0_hit
-			assign c0_hit_vec[gk] = ~(c0_hit32_n & !c0_same_bus[gk]);
-		end
-	endgenerate
+	assign c0_grp_hit_0[16] = c0_same_c1_4;
+	assign c0_grp_hit_1[16] = c0_same_c1_5;
+	assign c0_grp_hit_2[16] = c0_same_c1_6;
+	assign c0_grp_hit_3[16] = c0_same_c1_7;
+	assign c0_grp_hit_4[16] = c0_same_c1_8;
 
 	wire [NENTRIES-1:0] c0_match_fwd;
 	assign c0_match_fwd[7:0]   = c0_same_c1_0 ? c1_alloc_fwd[7:0]   : c0_match_masked[7:0];
@@ -201,8 +262,8 @@ module atg_vf_vc #(
 			for (gs = 0; gs < 32; gs = gs + 1) begin: g_msl
 				wire cv_lu = (gi < 16) ? (c1_valid_lu_lo[gs] && !c1_flushed_lu_lo[gs]) : (c1_valid_lu_hi[gs] && !c1_flushed_lu_hi[gs]);
 				wire cv_ev = (gi < 16) ? (c1_valid_ev_lo[gs] && !c1_flushed_ev_lo[gs]) : (c1_valid_ev_hi[gs] && !c1_flushed_ev_hi[gs]);
-				assign c1_mask_lu[gs][gi] = cv_lu && c1_alloc_l[gs >> 3][gi];
-				assign c1_mask_ev[gs][gi] = cv_ev && c1_alloc_l[gs >> 3][gi];
+				assign c1_mask_lu[gs][gi] = cv_lu && c1_alloc_lu[gs >> 2][gi];
+				assign c1_mask_ev[gs][gi] = cv_ev && c1_alloc_ev[gs >> 2][gi];
 				wire en_sl_n = !(entry_valid_sl[gs][gi] && !c1_mask_lu[gs][gi]);
 				assign match_sl[gs][gi] = (gs < 16) ?
 					~(eq_lu_a_n[gi] | en_sl_n) :
@@ -280,7 +341,7 @@ module atg_vf_vc #(
 	assign hit_vdata = vd_or32 | ~vd_c1_n;
 
 	/* Stage C1 payload registers without reset/flush/commit_valid gating */
-	integer si;
+	integer si, si_hit;
 	always @(posedge clk) begin
 		c1_idx_a0   <= commit_index;
 		c1_idx_a1   <= commit_index;
@@ -320,25 +381,30 @@ module atg_vf_vc #(
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			c1_hit_w[0]     <= 4'd0; c1_hit_w[1]     <= 4'd0;
-			c1_hit_l[0]     <= 4'd0; c1_hit_l[1]     <= 4'd0;
-			c1_hit_l[2]     <= 4'd0; c1_hit_l[3]     <= 4'd0;
-			c1_hit_ctrl     <= 4'd0; c1_hit_i        <= 4'd0;
-			c1_hit_fwd      <= 4'd0; c1_hit_ev       <= 4'd0;
-			c1_hit_ap       <= 16'd0;
+			c1_hit_w_grp[0] <= 17'd0; c1_hit_w_grp[1] <= 17'd0;
+			for (si_hit = 0; si_hit < 8; si_hit = si_hit + 1) begin
+				c1_hit_lu_grp[si_hit] <= 17'd0;
+				c1_hit_ev_grp[si_hit] <= 17'd0;
+			end
+			c1_hit_ctrl_grp <= 17'd0; c1_hit_i_grp    <= 17'd0;
+			c1_hit_fwd_grp  <= 17'd0; c1_hit_ev_c_grp <= 17'd0;
+			for (si_hit = 0; si_hit < 16; si_hit = si_hit + 1)
+				c1_hit_ap_grp[si_hit] <= 17'd0;
 		end else if (commit_valid) begin
-			c1_hit_w[0]     <= {4{c0_hit_vec[0]}};
-			c1_hit_w[1]     <= {4{c0_hit_vec[1]}};
-			c1_hit_l[0]     <= {4{c0_hit_vec[2]}};
-			c1_hit_l[1]     <= {4{c0_hit_vec[2]}};
-			c1_hit_l[2]     <= {4{c0_hit_vec[3]}};
-			c1_hit_l[3]     <= {4{c0_hit_vec[3]}};
-			c1_hit_ctrl     <= {4{c0_hit_vec[4]}};
-			c1_hit_i        <= {4{c0_hit_vec[4]}};
-			c1_hit_fwd      <= {4{c0_hit_vec[5]}};
-			c1_hit_ev       <= {4{c0_hit_vec[5]}};
-			c1_hit_ap[7:0]  <= {8{c0_hit_vec[6]}};
-			c1_hit_ap[15:8] <= {8{c0_hit_vec[7]}};
+			c1_hit_w_grp[0] <= c0_grp_hit_0;
+			c1_hit_w_grp[1] <= c0_grp_hit_0;
+			for (si_hit = 0; si_hit < 8; si_hit = si_hit + 1) begin
+				c1_hit_lu_grp[si_hit] <= c0_grp_hit_1;
+				c1_hit_ev_grp[si_hit] <= c0_grp_hit_2;
+			end
+			c1_hit_ctrl_grp <= c0_grp_hit_0;
+			c1_hit_i_grp    <= c0_grp_hit_0;
+			c1_hit_fwd_grp  <= c0_grp_hit_0;
+			c1_hit_ev_c_grp <= c0_grp_hit_0;
+			for (si_hit = 0; si_hit < 8; si_hit = si_hit + 1) begin
+				c1_hit_ap_grp[si_hit]     <= c0_grp_hit_3;
+				c1_hit_ap_grp[8 + si_hit] <= c0_grp_hit_4;
+			end
 		end
 	end
 
@@ -373,65 +439,83 @@ module atg_vf_vc #(
 			c1_valid_ev_m_lo <= 1'b0;  c1_valid_ev_m_hi   <= 1'b0;
 			c1_flushed_ev_m_lo <= 1'b0; c1_flushed_ev_m_hi <= 1'b0;
 		end else begin
-			if (flush) begin
-				for (si = 0; si < 32; si = si + 1)
-					entry_valid_sl[si] <= {NENTRIES{1'b0}};
-				entry_valid_c  <= {NENTRIES{1'b0}};
-				entry_valid_m0 <= {NENTRIES{1'b0}};
-				for (si = 0; si < 2; si = si + 1)
-					alloc_ptr_w[si] <= {{NENTRIES-1{1'b0}}, 1'b1};
-				for (si = 0; si < 4; si = si + 1)
-					alloc_ptr_l[si] <= {{NENTRIES-1{1'b0}}, 1'b1};
-				alloc_ptr_ctrl <= {{NENTRIES-1{1'b0}}, 1'b1};
-				alloc_ptr_fwd  <= {{NENTRIES-1{1'b0}}, 1'b1};
-			end else begin
-				for (si = 0; si < 32; si = si + 1)
-					entry_valid_sl[si] <= entry_valid_sl[si] | c1_mask_ev[si];
-				entry_valid_c[15:0]   <= entry_valid_c[15:0]   | ((c1_valid_ev_c_lo && !c1_flushed_ev_c_lo) ? c1_alloc_ctrl[15:0]  : 16'd0);
-				entry_valid_c[31:16]  <= entry_valid_c[31:16]  | ((c1_valid_ev_c_hi && !c1_flushed_ev_c_hi) ? c1_alloc_ctrl[31:16] : 16'd0);
-				entry_valid_m0[15:0]  <= entry_valid_m0[15:0]  | ((c1_valid_ev_m_lo && !c1_flushed_ev_m_lo) ? c1_alloc_fwd[15:0]   : 16'd0);
-				entry_valid_m0[31:16] <= entry_valid_m0[31:16] | ((c1_valid_ev_m_hi && !c1_flushed_ev_m_hi) ? c1_alloc_fwd[31:16]  : 16'd0);
-
-				for (si = 0; si < 2; si = si + 1) begin
-					if (c1_valid_ap[2*si]   && !c1_flushed_ap[2*si]   && !c1_hit_ap[2*si])
-						alloc_ptr_w[si][15:0]  <= {alloc_ptr_w[si][14:0], alloc_ptr_w[si][31]};
-					if (c1_valid_ap[2*si+1] && !c1_flushed_ap[2*si+1] && !c1_hit_ap[2*si+1])
-						alloc_ptr_w[si][31:16] <= alloc_ptr_w[si][30:15];
-				end
-				for (si = 0; si < 4; si = si + 1) begin
-					if (c1_valid_ap[4+2*si]   && !c1_flushed_ap[4+2*si]   && !c1_hit_ap[4+2*si])
-						alloc_ptr_l[si][15:0]  <= {alloc_ptr_l[si][14:0], alloc_ptr_l[si][31]};
-					if (c1_valid_ap[4+2*si+1] && !c1_flushed_ap[4+2*si+1] && !c1_hit_ap[4+2*si+1])
-						alloc_ptr_l[si][31:16] <= alloc_ptr_l[si][30:15];
-				end
-				if (c1_valid_ap[12] && !c1_flushed_ap[12] && !c1_hit_ap[12])
-					alloc_ptr_ctrl[15:0]  <= {alloc_ptr_ctrl[14:0], alloc_ptr_ctrl[31]};
-				if (c1_valid_ap[13] && !c1_flushed_ap[13] && !c1_hit_ap[13])
-					alloc_ptr_ctrl[31:16] <= alloc_ptr_ctrl[30:15];
-				if (c1_valid_ap[14] && !c1_flushed_ap[14] && !c1_hit_ap[14])
-					alloc_ptr_fwd[15:0]   <= {alloc_ptr_fwd[14:0], alloc_ptr_fwd[31]};
-				if (c1_valid_ap[15] && !c1_flushed_ap[15] && !c1_hit_ap[15])
-					alloc_ptr_fwd[31:16]  <= alloc_ptr_fwd[30:15];
+			for (si = 0; si < 32; si = si + 1) begin : blk_ev_sl
+				if (flush_sl[2*si])     entry_valid_sl[si][15:0]  <= 16'd0;
+				else                    entry_valid_sl[si][15:0]  <= entry_valid_sl[si][15:0]  | c1_mask_ev[si][15:0];
+				if (flush_sl[2*si + 1]) entry_valid_sl[si][31:16] <= 16'd0;
+				else                    entry_valid_sl[si][31:16] <= entry_valid_sl[si][31:16] | c1_mask_ev[si][31:16];
 			end
+			if (flush_ap[0])  entry_valid_c[15:0]   <= 16'd0;
+			else              entry_valid_c[15:0]   <= entry_valid_c[15:0]   | ((c1_valid_ev_c_lo && !c1_flushed_ev_c_lo) ? c1_alloc_ctrl[15:0]  : 16'd0);
+			if (flush_ap[1])  entry_valid_c[31:16]  <= 16'd0;
+			else              entry_valid_c[31:16]  <= entry_valid_c[31:16]  | ((c1_valid_ev_c_hi && !c1_flushed_ev_c_hi) ? c1_alloc_ctrl[31:16] : 16'd0);
+			if (flush_ap[2])  entry_valid_m0[15:0]  <= 16'd0;
+			else              entry_valid_m0[15:0]  <= entry_valid_m0[15:0]  | ((c1_valid_ev_m_lo && !c1_flushed_ev_m_lo) ? c1_alloc_fwd[15:0]   : 16'd0);
+			if (flush_ap[3])  entry_valid_m0[31:16] <= 16'd0;
+			else              entry_valid_m0[31:16] <= entry_valid_m0[31:16] | ((c1_valid_ev_m_hi && !c1_flushed_ev_m_hi) ? c1_alloc_fwd[31:16]  : 16'd0);
 
-			c1_valid_ap      <= {16{commit_valid}}; c1_flushed_ap      <= {16{flush}};
-			c1_valid_i_sl    <= {12{commit_valid}}; c1_flushed_i_sl    <= {12{flush}};
+			for (si = 0; si < 2; si = si + 1) begin : blk_ap_w
+				if (flush_ap[4 + 2*si])
+					alloc_ptr_w[si][15:0] <= 16'h0001;
+				else if (c1_valid_ap[2*si] && !c1_flushed_ap[2*si] && !c1_hit_ap[2*si])
+					alloc_ptr_w[si][15:0] <= {alloc_ptr_w[si][14:0], alloc_ptr_w[si][31]};
+				if (flush_ap[4 + 2*si + 1])
+					alloc_ptr_w[si][31:16] <= 16'h0000;
+				else if (c1_valid_ap[2*si+1] && !c1_flushed_ap[2*si+1] && !c1_hit_ap[2*si+1])
+					alloc_ptr_w[si][31:16] <= alloc_ptr_w[si][30:15];
+			end
+			for (si = 0; si < 4; si = si + 1) begin : blk_ap_l
+				if (flush_ap[8 + 2*si])
+					alloc_ptr_l[si][15:0] <= 16'h0001;
+				else if (c1_valid_ap[4+2*si] && !c1_flushed_ap[4+2*si] && !c1_hit_ap[4+2*si])
+					alloc_ptr_l[si][15:0] <= {alloc_ptr_l[si][14:0], alloc_ptr_l[si][31]};
+				if (flush_ap[8 + 2*si + 1])
+					alloc_ptr_l[si][31:16] <= 16'h0000;
+				else if (c1_valid_ap[4+2*si+1] && !c1_flushed_ap[4+2*si+1] && !c1_hit_ap[4+2*si+1])
+					alloc_ptr_l[si][31:16] <= alloc_ptr_l[si][30:15];
+			end
+			if (flush_ap[16])
+				alloc_ptr_ctrl[15:0] <= 16'h0001;
+			else if (c1_valid_ap[12] && !c1_flushed_ap[12] && !c1_hit_ap[12])
+				alloc_ptr_ctrl[15:0] <= {alloc_ptr_ctrl[14:0], alloc_ptr_ctrl[31]};
+			if (flush_ap[17])
+				alloc_ptr_ctrl[31:16] <= 16'h0000;
+			else if (c1_valid_ap[13] && !c1_flushed_ap[13] && !c1_hit_ap[13])
+				alloc_ptr_ctrl[31:16] <= alloc_ptr_ctrl[30:15];
+			if (flush_ap[18])
+				alloc_ptr_fwd[15:0] <= 16'h0001;
+			else if (c1_valid_ap[14] && !c1_flushed_ap[14] && !c1_hit_ap[14])
+				alloc_ptr_fwd[15:0] <= {alloc_ptr_fwd[14:0], alloc_ptr_fwd[31]};
+			if (flush_ap[19])
+				alloc_ptr_fwd[31:16] <= 16'h0000;
+			else if (c1_valid_ap[15] && !c1_flushed_ap[15] && !c1_hit_ap[15])
+				alloc_ptr_fwd[31:16] <= alloc_ptr_fwd[30:15];
+
+			c1_valid_ap      <= {16{commit_valid}}; c1_flushed_ap      <= {16{flush_fl[0]}};
+			c1_valid_i_sl    <= {12{commit_valid}}; c1_flushed_i_sl    <= {12{flush_fl[1]}};
 			c1_valid_wr_lo   <= {32{commit_valid}}; c1_valid_wr_hi     <= {32{commit_valid}};
-			c1_flushed_wr_lo <= {32{flush}};        c1_flushed_wr_hi   <= {32{flush}};
+			c1_flushed_wr_lo <= {{16{flush_fl[16]}}, {16{flush_fl[2]}}};
+			c1_flushed_wr_hi <= {{16{flush_fl[17]}}, {16{flush_fl[3]}}};
 			c1_valid_lu_lo   <= {32{commit_valid}}; c1_valid_lu_hi     <= {32{commit_valid}};
-			c1_flushed_lu_lo <= {32{flush}};        c1_flushed_lu_hi   <= {32{flush}};
+			c1_flushed_lu_lo <= {{16{flush_fl[18]}}, {16{flush_fl[4]}}};
+			c1_flushed_lu_hi <= {{16{flush_fl[19]}}, {16{flush_fl[5]}}};
 			c1_valid_ev_lo   <= {32{commit_valid}}; c1_valid_ev_hi     <= {32{commit_valid}};
-			c1_flushed_ev_lo <= {32{flush}};        c1_flushed_ev_hi   <= {32{flush}};
-			c1_valid_by_sl   <= {32{commit_valid}}; c1_flushed_by_sl   <= {32{flush}};
+			c1_flushed_ev_lo <= {{16{flush_fl[20]}}, {16{flush_fl[6]}}};
+			c1_flushed_ev_hi <= {{16{flush_fl[21]}}, {16{flush_fl[7]}}};
+			c1_valid_by_sl   <= {32{commit_valid}};
+			c1_flushed_by_sl <= {flush_fl[8], flush_fl[8], flush_fl[8], flush_fl[8], flush_fl[8], flush_fl[8], flush_fl[8], flush_fl[8],
+			                     flush_fl[9], flush_fl[9], flush_fl[9], flush_fl[9], flush_fl[9], flush_fl[9], flush_fl[9], flush_fl[9],
+			                     flush_fl[10], flush_fl[10], flush_fl[10], flush_fl[10], flush_fl[10], flush_fl[10], flush_fl[10], flush_fl[10],
+			                     flush_fl[11], flush_fl[11], flush_fl[11], flush_fl[11], flush_fl[11], flush_fl[11], flush_fl[11], flush_fl[11]};
 			c1_valid_ctrl_lo <= commit_valid;       c1_valid_ctrl_hi   <= commit_valid;
-			c1_flushed_ctrl_lo <= flush;            c1_flushed_ctrl_hi <= flush;
-			c1_valid_by_ctrl <= commit_valid;       c1_flushed_by_ctrl <= flush;
-			c1_valid_c0      <= {12{commit_valid}}; c1_flushed_c0      <= {12{flush}};
-			c1_valid_fwd     <= {4{commit_valid}};  c1_flushed_fwd     <= {4{flush}};
+			c1_flushed_ctrl_lo <= flush_fl[12];     c1_flushed_ctrl_hi <= flush_fl[12];
+			c1_valid_by_ctrl <= commit_valid;       c1_flushed_by_ctrl <= flush_fl[12];
+			c1_valid_c0      <= {12{commit_valid}}; c1_flushed_c0      <= {12{flush_fl[13]}};
+			c1_valid_fwd     <= {4{commit_valid}};  c1_flushed_fwd     <= {4{flush_fl[14]}};
 			c1_valid_ev_c_lo <= commit_valid;       c1_valid_ev_c_hi   <= commit_valid;
-			c1_flushed_ev_c_lo <= flush;            c1_flushed_ev_c_hi <= flush;
+			c1_flushed_ev_c_lo <= flush_fl[14];     c1_flushed_ev_c_hi <= flush_fl[14];
 			c1_valid_ev_m_lo <= commit_valid;       c1_valid_ev_m_hi   <= commit_valid;
-			c1_flushed_ev_m_lo <= flush;            c1_flushed_ev_m_hi <= flush;
+			c1_flushed_ev_m_lo <= flush_fl[15];     c1_flushed_ev_m_hi <= flush_fl[15];
 		end
 	end
 

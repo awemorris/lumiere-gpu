@@ -846,9 +846,9 @@ module atg_rx_clip #(
 	wire [1:0] osel2_nxt_a = (st_sl_a2 == S_EMIT) ? 2'd3 : (out_raw_trig_a ? 2'd1 : ((out_pt_ok_a || out_triv_acc_a) ? 2'd2 : 2'd0));
 	wire [1:0] osel2_nxt_b = (st_sl_b2 == S_EMIT) ? 2'd3 : (out_raw_trig_b ? 2'd1 : ((out_pt_ok_b || out_triv_acc_b) ? 2'd2 : 2'd0));
 	wire [1:0] osel2_nxt_c = (st_sl_c2 == S_EMIT) ? 2'd3 : (out_raw_trig_c ? 2'd1 : ((out_pt_ok_c || out_triv_acc_c) ? 2'd2 : 2'd0));
-	wire [1:0] ovv1_nxt_a = out_pt_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire [1:0] ovv1_nxt_b = out_pt_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire [1:0] ovv1_nxt_c = out_pt_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	(* keep = "true" *) wire [1:0] ovv1_nxt_a = out_pt_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	(* keep = "true" *) wire [1:0] ovv1_nxt_b = out_pt_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	(* keep = "true" *) wire [1:0] ovv1_nxt_c = out_pt_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
 	wire [1:0] ovv2_nxt_a = ((st_sl_a2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
 	wire [1:0] ovv2_nxt_b = ((st_sl_b2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
 	wire [1:0] ovv2_nxt_c = ((st_sl_c2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
@@ -874,7 +874,6 @@ module atg_rx_clip #(
 				r_osel0_s[2 * s_idx +: 2]  <= 2'd0;
 				r_osel1_s[2 * s_idx +: 2]  <= 2'd0;
 				r_osel2_s[2 * s_idx +: 2]  <= 2'd0;
-				r_ovv1_s[2 * s_idx +: 2]   <= 2'd0;
 				r_ovv2_s[2 * s_idx +: 2]   <= 2'd0;
 			end
 		end else begin
@@ -896,7 +895,6 @@ module atg_rx_clip #(
 				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_a;
 				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_a;
 				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_a;
-				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_a;
 				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_a;
 			end
 			for (s_idx = 11; s_idx < 22; s_idx = s_idx + 1) begin
@@ -904,7 +902,6 @@ module atg_rx_clip #(
 				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_b;
 				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_b;
 				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_b;
-				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_b;
 				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_b;
 			end
 			for (s_idx = 22; s_idx < 32; s_idx = s_idx + 1) begin
@@ -912,9 +909,21 @@ module atg_rx_clip #(
 				r_osel0_s[2 * s_idx +: 2]  <= osel0_nxt_c;
 				r_osel1_s[2 * s_idx +: 2]  <= osel1_nxt_c;
 				r_osel2_s[2 * s_idx +: 2]  <= osel2_nxt_c;
-				r_ovv1_s[2 * s_idx +: 2]   <= ovv1_nxt_c;
 				r_ovv2_s[2 * s_idx +: 2]   <= ovv2_nxt_c;
 			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) begin
+			r_ovv1_s <= 64'd0;
+		end else begin
+			for (s_idx = 0; s_idx < 11; s_idx = s_idx + 1)
+				r_ovv1_s[2 * s_idx +: 2] <= ovv1_nxt_a;
+			for (s_idx = 11; s_idx < 22; s_idx = s_idx + 1)
+				r_ovv1_s[2 * s_idx +: 2] <= ovv1_nxt_b;
+			for (s_idx = 22; s_idx < 32; s_idx = s_idx + 1)
+				r_ovv1_s[2 * s_idx +: 2] <= ovv1_nxt_c;
 		end
 	end
 

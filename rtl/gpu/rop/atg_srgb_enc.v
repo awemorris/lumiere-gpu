@@ -30,7 +30,7 @@ module atg_srgb_enc (
 	(* keep = "true" *) wire rst_sync = !rst_n;
 
 	wire [6:0]  en_s1_buf = {7{en}};
-	wire [13:0] en_s2_buf = {14{en}};
+	(* keep = "true", dont_touch = "true" *) wire [21:0] en_s2_buf = {22{en}};
 	wire [3:0]  en_s3_buf = {4{en}};
 
 	/* =========================================================================
@@ -126,7 +126,19 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[0] ? hi1_h : hi1_l,
 		r0_c_hi7_rep[0] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
+	(* keep = "true", dont_touch = "true" *) wire [3:0] hi_w_a2 = {
+		r0_c_hi7_rep[0],
+		r0_c_hi7_rep[0] ? r0_c_hi[11] : r0_c_hi[3],
+		r0_c_hi7_rep[0] ? hi1_h : hi1_l,
+		r0_c_hi7_rep[0] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
+	};
 	(* keep = "true", dont_touch = "true" *) wire [3:0] hi_w_b = {
+		r0_c_hi7_rep[1],
+		r0_c_hi7_rep[1] ? r0_c_hi[11] : r0_c_hi[3],
+		r0_c_hi7_rep[1] ? hi1_h : hi1_l,
+		r0_c_hi7_rep[1] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
+	};
+	(* keep = "true", dont_touch = "true" *) wire [3:0] hi_w_b2 = {
 		r0_c_hi7_rep[1],
 		r0_c_hi7_rep[1] ? r0_c_hi[11] : r0_c_hi[3],
 		r0_c_hi7_rep[1] ? hi1_h : hi1_l,
@@ -159,7 +171,7 @@ module atg_srgb_enc (
 
 	/* Stage 2 -> Stage 3 Pipeline Registers (replicated scalars so Yosys keeps copies separate, fanout <= 15) */
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  r1_hi_out;
-	(* keep = "true", dont_touch = "true" *) reg [59:0] r1_hi_lo_vec, r1_hi_hi_a_vec, r1_hi_hi_b_vec;
+	(* keep = "true", dont_touch = "true" *) reg [59:0] r1_hi_lo_vec, r1_hi_lo_b_vec, r1_hi_hi_a_vec, r1_hi_hi_b_vec;
 	(* keep = "true", dont_touch = "true" *) reg [92:0] r1_b_rep_vec;
 	reg r1_is_zero, r1_is_max;
 	integer i1;
@@ -313,10 +325,11 @@ module atg_srgb_enc (
 	for (gk = 0; gk < 15; gk = gk + 1) begin : g_cmp_s2
 		localparam [3:0] K_IDX = gk[3:0];
 		wire [30:0] b_k = r1_b_rep_vec[31 * (gk / 5) +: 31];
-		wire [30:0] tl_lo  = get_tl(K_IDX, r1_hi_lo_vec[4 * gk +: 4]);
+		wire [30:0] tl_lo_a = get_tl(K_IDX, r1_hi_lo_vec[4 * gk +: 4]);
+		wire [30:0] tl_lo_b = get_tl(K_IDX, r1_hi_lo_b_vec[4 * gk +: 4]);
 		wire [30:0] tl_hia = get_tl(K_IDX, r1_hi_hi_a_vec[4 * gk +: 4]);
 		wire [30:0] tl_hib = get_tl(K_IDX, r1_hi_hi_b_vec[4 * gk +: 4]);
-		wire [30:0] tl_k   = {tl_hib[30:24], tl_hia[23:16], tl_lo[15:0]};
+		wire [30:0] tl_k   = {tl_hib[30:24], tl_hia[23:16], tl_lo_b[15:8], tl_lo_a[7:0]};
 
 		/* Level 1: 0-XOR 1-bit active-low compare (1 cmos3) + 4-stage AOI3/OAI3 tree (<= 9 cmos3 total) */
 		wire [30:0] gtn1 = (~b_k) | tl_k;
@@ -480,30 +493,38 @@ module atg_srgb_enc (
 				r1_hi_out  <= hi_w_b;
 			end
 			if (en_s2_buf[4]) begin
-				for (i1 = 0; i1 < 4; i1 = i1 + 1) begin
+				for (i1 = 0; i1 < 4; i1 = i1 + 1)
 					r1_hi_hi_a_vec[4 * i1 +: 4] <= hi_w_c0;
-					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_c1;
-				end
 			end
 			if (en_s2_buf[5]) begin
-				for (i1 = 4; i1 < 8; i1 = i1 + 1) begin
+				for (i1 = 4; i1 < 8; i1 = i1 + 1)
 					r1_hi_hi_a_vec[4 * i1 +: 4] <= hi_w_c0;
-					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_c1;
-				end
 			end
 			if (en_s2_buf[6]) begin
-				for (i1 = 8; i1 < 12; i1 = i1 + 1) begin
+				for (i1 = 8; i1 < 12; i1 = i1 + 1)
 					r1_hi_hi_a_vec[4 * i1 +: 4] <= hi_w_d0;
-					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_d1;
-				end
 			end
 			if (en_s2_buf[7]) begin
-				for (i1 = 12; i1 < 15; i1 = i1 + 1) begin
+				for (i1 = 12; i1 < 15; i1 = i1 + 1)
 					r1_hi_hi_a_vec[4 * i1 +: 4] <= hi_w_d0;
-					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_d1;
-				end
 				r1_is_zero <= r0_is_zero;
 				r1_is_max  <= r0_is_max;
+			end
+			if (en_s2_buf[18]) begin
+				for (i1 = 0; i1 < 4; i1 = i1 + 1)
+					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_c1;
+			end
+			if (en_s2_buf[19]) begin
+				for (i1 = 4; i1 < 8; i1 = i1 + 1)
+					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_c1;
+			end
+			if (en_s2_buf[20]) begin
+				for (i1 = 8; i1 < 12; i1 = i1 + 1)
+					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_d1;
+			end
+			if (en_s2_buf[21]) begin
+				for (i1 = 12; i1 < 15; i1 = i1 + 1)
+					r1_hi_hi_b_vec[4 * i1 +: 4] <= hi_w_d1;
 			end
 			if (en_s2_buf[8])
 				r1_b_rep_vec[0  +: 16] <= r0_b_rep[0][15:0];
@@ -539,6 +560,25 @@ module atg_srgb_enc (
 			end
 			if (en)
 				r3_srgb <= srgb_s3;
+		end
+	end
+
+	always @(posedge clk) begin
+		if (en_s2_buf[14]) begin
+			for (i1 = 0; i1 < 4; i1 = i1 + 1)
+				r1_hi_lo_b_vec[4 * i1 +: 4] <= hi_w_a2;
+		end
+		if (en_s2_buf[15]) begin
+			for (i1 = 4; i1 < 8; i1 = i1 + 1)
+				r1_hi_lo_b_vec[4 * i1 +: 4] <= hi_w_a2;
+		end
+		if (en_s2_buf[16]) begin
+			for (i1 = 8; i1 < 12; i1 = i1 + 1)
+				r1_hi_lo_b_vec[4 * i1 +: 4] <= hi_w_b2;
+		end
+		if (en_s2_buf[17]) begin
+			for (i1 = 12; i1 < 15; i1 = i1 + 1)
+				r1_hi_lo_b_vec[4 * i1 +: 4] <= hi_w_b2;
 		end
 	end
 

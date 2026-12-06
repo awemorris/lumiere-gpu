@@ -210,16 +210,19 @@ module atg_mmu_walker #(
 	/* Dedicated address register stage with decoupled <=12-bit enables (<= 16 fanout) */
 `ifdef SYNTH_KINTEX7
 	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
-	wire ce_req_hi, ce_req_lo;
-	LUT1 #(.INIT(2'h2)) u_b_ce_hi (.I0(ce_req_raw), .O(ce_req_hi));
-	LUT1 #(.INIT(2'h2)) u_b_ce_lo (.I0(ce_req_raw), .O(ce_req_lo));
+	wire ce_req_hi, ce_req_lo_a, ce_req_lo_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_ce_hi  (.I0(ce_req_raw), .O(ce_req_hi));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_ce_loa (.I0(ce_req_raw), .O(ce_req_lo_a));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_ce_lob (.I0(ce_req_raw), .O(ce_req_lo_b));
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int) begin
 			req_addr[PA_BITS-1:16] <= {(PA_BITS-16){1'b0}};
 			req_addr[15:0]         <= 16'd0;
 		end else begin
-			if (ce_req_hi) req_addr[PA_BITS-1:16] <= next_req_addr[PA_BITS-1:16];
-			if (ce_req_lo) req_addr[15:0]         <= next_req_addr[15:0];
+			req_addr[1:0] <= 2'b00;
+			if (ce_req_hi)   req_addr[PA_BITS-1:16] <= next_req_addr[PA_BITS-1:16];
+			if (ce_req_lo_b) req_addr[15:10]        <= next_req_addr[15:10];
+			if (ce_req_lo_a) req_addr[9:2]          <= next_req_addr[9:2];
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE

@@ -213,8 +213,15 @@ module atg_mc_prot #(
 		.ci(|tend[LINE_SHIFT-1:0]), .s(tend_line_ceil_w), .co(tend_ceil_co)
 	);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire prot_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_prot_rst_inv (.I0(rst_n), .O(prot_rst_high));
+`else
+	wire prot_rst_high = ~rst_n;
+`endif
+
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			g0_r <= {GW{1'b0}};
 			g0_plb_r <= {GW{1'b0}};
 			g1_r <= {(GW+1){1'b0}};
@@ -399,8 +406,8 @@ module atg_mc_prot #(
 
 	(* keep = "true", dont_touch = "true" *) reg [12:0] flush_r0;
 	(* keep = "true", dont_touch = "true" *) reg [41:0] flush_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			flush_r0 <= 13'd0;
 			flush_r  <= 42'd0;
 		end else begin
@@ -941,8 +948,8 @@ module atg_mc_prot #(
 
 	wire non_d_wait_c = ad_r_v || (P && j2_v && (j2_go_bad_r || j2_go_axi_r));
 	wire d_yield_hold = non_d_wait_c && ((d_on && d_head[1]) || g_ready || ad_bad_r || (P && j2_v && j2_go_bad_r));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			d_r_v        <= 1'b0;
 			d_go_r       <= 1'b0;
 			d_bad_r      <= 1'b0;
@@ -971,8 +978,8 @@ module atg_mc_prot #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			ad_r_v       <= 1'b0;
 			ad_go_r      <= 1'b0;
 			ad_bad_r     <= 1'b0;
@@ -987,8 +994,8 @@ module atg_mc_prot #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			s1a_v        <= 1'b0;
 			s1b_v        <= 1'b0;
 			s1c_v        <= 1'b0;
@@ -1069,8 +1076,8 @@ module atg_mc_prot #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			inv_v_r1     <= 1'b0;
 			inv_v_r2     <= 1'b0;
 			gw_v_r       <= 1'b0;
@@ -1131,8 +1138,8 @@ module atg_mc_prot #(
 
 	/* Replicated control FFs keeping <= 12 FFs per flush_r bit */
 	wire p_walk_set_nw = P && !err_busy && g_ready && !d_r_v && !chg_nw_eff && j2_v && j2_go_walk_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			p_v_c    <= 28'd0;
 			p_walk_c <= 9'd0;
 			j_v_c    <= 8'd0;
@@ -1358,8 +1365,8 @@ module atg_mc_prot #(
 			wire sj2p_set_hg = !sel_j2p_hg[gg_v] && ((gg_v < 5) ? j2_set_pb  : j2_set_pa);
 			wire sj2_clr_hg  = j2_clr_hg;
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or posedge prot_rst_high) begin
+				if (prot_rst_high) begin
 					flush_ga[gg_v]   <= 1'b0;
 					flush_gb[gg_v]   <= 1'b0;
 					flush_gc[gg_v]   <= 1'b0;
@@ -1432,8 +1439,8 @@ module atg_mc_prot #(
 			for (gs_v = 0; gs_v < SL_PER_GRP; gs_v = gs_v + 1) begin : g_sl_v
 				localparam integer SL = gg_v * SL_PER_GRP + gs_v;
 				if (SL < N_SL) begin : g_sl_act
-					always @(posedge clk or negedge rst_n) begin
-						if (!rst_n) begin
+					always @(posedge clk or posedge prot_rst_high) begin
+						if (prot_rst_high) begin
 							d_r_v_sl[SL]   <= 1'b0;
 							ad_r_v_sl[SL]  <= 1'b0;
 							j_cap_s[SL]    <= 1'b0;
@@ -1462,8 +1469,8 @@ module atg_mc_prot #(
 			for (gs_v = 0; gs_v < HD_PER_GRP; gs_v = gs_v + 1) begin : g_hd_v
 				localparam integer HSL = gg_v * HD_PER_GRP + gs_v;
 				if (HSL < N_HD_SL) begin : g_hd_act
-					always @(posedge clk or negedge rst_n) begin
-						if (!rst_n) begin
+					always @(posedge clk or posedge prot_rst_high) begin
+						if (prot_rst_high) begin
 							d_r_v_hd[HSL]   <= 1'b0;
 							ad_r_v_hd[HSL]  <= 1'b0;
 							j_v_hd[HSL]     <= 1'b0;
@@ -1486,8 +1493,8 @@ module atg_mc_prot #(
 			end
 		end
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or posedge prot_rst_high) begin
+			if (prot_rst_high)
 				j_cap_m <= 4'd0;
 			else if (flush_r[40])
 				j_cap_m <= 4'd0;
@@ -1574,8 +1581,8 @@ module atg_mc_prot #(
 
 	/* ------------------------------------------- J and P control */
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			j_v_r    <= 1'b0;
 			p_v_r    <= 1'b0;
 			p_walk_r <= 1'b0;
@@ -1625,8 +1632,8 @@ module atg_mc_prot #(
 
 	/* Keep replicated g_line/g_user sel_w helper FFs synchronized without bloating flush_r */
 	integer gjw;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge prot_rst_high) begin
+		if (prot_rst_high) begin
 			dr_vw_l <= {N_WL_SL{1'b0}};
 			j2_gw_l <= {N_WL_SL{1'b0}};
 			dr_vw_u <= {N_U_SL{1'b0}};

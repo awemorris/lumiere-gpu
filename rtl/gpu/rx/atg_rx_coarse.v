@@ -453,18 +453,25 @@ module atg_rx_coarse (
 		wire [15:0] eo_and3;
 		genvar geo;
 		for (geo = 0; geo < 16; geo = geo + 1) begin : g_eo3
-			assign eo_and3[geo] = &eo_or[3*geo +: 3];
+`ifdef SYNTH_KINTEX7
+			LUT6 #(.INIT(64'hEEE0_EEE0_EEE0_0000)) u_eo3 (
+				.I0(r_emax[ge][3*geo + 0]), .I1(lm[ge][3*geo + 0]),
+				.I2(r_emax[ge][3*geo + 1]), .I3(lm[ge][3*geo + 1]),
+				.I4(r_emax[ge][3*geo + 2]), .I5(lm[ge][3*geo + 2]),
+				.O(eo_and3[geo])
+			);
+`else
+			assign eo_and3[geo] = &(r_emax[ge][3*geo +: 3] | lm[ge][3*geo +: 3]);
+`endif
 		end
-		wire [4:0] eo_and9;
-		for (geo = 0; geo < 5; geo = geo + 1) begin : g_eo9
-			assign eo_and9[geo] = &eo_and3[3*geo +: 3];
-		end
-		wire eo_27 = &eo_and9[2:0];
-		wire eo_21 = eo_and9[4] & eo_and9[3] & eo_and3[15];
-		assign edge_outside[ge]   = r_emax[ge][47]   && !(eo_27 && eo_21);
+		wire eo_6a = &eo_and3[5:0];
+		wire eo_6b = &eo_and3[11:6];
+		wire eo_4  = &eo_and3[15:12];
+		(* keep = "true" *) wire eo_ge = r_emax[ge][47] && !(eo_6a && eo_6b && eo_4);
+		assign edge_outside[ge] = eo_ge;
 `ifndef SYNTH_KINTEX7
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		assign edge_outside_b[ge] = r_emax_eo_47[ge] && !(eo_27 && eo_21);
+		assign edge_outside_b[ge] = r_emax_eo_47[ge] && !(eo_6a && eo_6b && eo_4);
 `endif
 `endif
 	end
@@ -617,15 +624,15 @@ module atg_rx_coarse (
 	/* Stepping arithmetic & delta prep handled above via g_cadd48 under !SYNTH_KINTEX7 */
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire [8:0] bx0_0_leaf;
-	(* keep = "true", dont_touch = "true" *) wire [8:0] by0_0_leaf;
-	genvar g_b0;
-	generate
-		for (g_b0 = 0; g_b0 < 9; g_b0 = g_b0 + 1) begin : g_b0_buf
-			LUT1 #(.INIT(2'h2)) u_bx0_0 (.I0(bx0[0]), .O(bx0_0_leaf[g_b0]));
-			LUT1 #(.INIT(2'h2)) u_by0_0 (.I0(by0[0]), .O(by0_0_leaf[g_b0]));
-		end
-	endgenerate
+	(* equivalent_register_removal = "no" *) reg [8:0] bx0_0_leaf;
+	(* equivalent_register_removal = "no" *) reg [8:0] by0_0_leaf;
+	(* keep = "true", dont_touch = "true" *) wire we_bx0_b, we_by0_b;
+	LUT1 #(.INIT(2'h2)) u_we_bx0_b (.I0(we_bbox_raw), .O(we_bx0_b));
+	LUT1 #(.INIT(2'h2)) u_we_by0_b (.I0(we_bbox_raw), .O(we_by0_b));
+	always @(posedge clk) begin
+		if (we_bx0_b) bx0_0_leaf <= {9{bbox_min_x[0]}};
+		if (we_by0_b) by0_0_leaf <= {9{bbox_min_y[0]}};
+	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *) wire [8:0] bx0_0_leaf;
 	(* keep = "true", dont_touch = "true" *) wire [8:0] by0_0_leaf;
@@ -918,12 +925,12 @@ module atg_rx_coarse (
 	wire [8:0] we_walk_emax_leaf, we_walk_emin_leaf;
 	wire [8:0] we_walk_er_nx_leaf, we_walk_ec_nx_leaf;
 	wire [8:0] we_init_dmax_leaf, we_init_dmin_leaf;
-	wire [8:0] we_init_er_leaf, we_init_ec_leaf;
-	wire [8:0] we_idle_a_leaf, we_idle_b_leaf, we_idle_ab_leaf;
-	wire [8:0] we_idle_er_leaf, we_idle_ec_leaf;
+	wire [8:0] we_init_er_leaf_lo, we_init_er_leaf_hi, we_init_ec_leaf_lo, we_init_ec_leaf_hi;
+	wire [8:0] we_idle_a_leaf, we_idle_a_rep_leaf, we_idle_b_leaf, we_idle_b_rep_leaf, we_idle_ab_leaf;
+	wire [8:0] we_idle_er_leaf_lo, we_idle_er_leaf_hi, we_idle_ec_leaf_lo, we_idle_ec_leaf_hi;
 	wire [8:0] we_lm_leaf;
 	wire [8:0] we_step_er_leaf, we_step_ec_leaf;
-	wire [2:0] we_walk_mid, we_init_mid, we_idle_mid, we_step_mid;
+	wire [2:0] we_walk_mid, we_init_mid, we_idle_mid, we_idle_mid_b, we_step_mid;
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wwm0 (.I0(st_c2 == S_WALK), .O(we_walk_mid[0]));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wwm1 (.I0(st_c2 == S_WALK), .O(we_walk_mid[1]));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wwm2 (.I0(st_c2 == S_WALK), .O(we_walk_mid[2]));
@@ -935,6 +942,9 @@ module atg_rx_coarse (
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wid0 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid[0]));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wid1 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid[1]));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wid2 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid[2]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_widb0 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid_b[0]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_widb1 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid_b[1]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_widb2 (.I0((st_c3 == S_IDLE) && tri_valid), .O(we_idle_mid_b[2]));
 
 	wire step_advance = ((st_c3 == S_STEP) && r_tile_outside && !r_last_tile) ||
 	                    ((st_c3 == S_WAIT) && tile_ready && !r_last_tile);
@@ -961,14 +971,20 @@ module atg_rx_coarse (
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wwl_ecn (.I0(we_walk_mid[EK]), .O(we_walk_ec_nx_leaf[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_dmx (.I0(we_init_mid[EK]), .O(we_init_dmax_leaf[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_dmn (.I0(we_init_mid[EK]), .O(we_init_dmin_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_er  (.I0(we_init_mid[EK]), .O(we_init_er_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_ec  (.I0(we_init_mid[EK]), .O(we_init_ec_leaf[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_er_l(.I0(we_init_mid[EK]), .O(we_init_er_leaf_lo[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_er_h(.I0(we_init_mid[EK]), .O(we_init_er_leaf_hi[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_ec_l(.I0(we_init_mid[EK]), .O(we_init_ec_leaf_lo[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wil_ec_h(.I0(we_init_mid[EK]), .O(we_init_ec_leaf_hi[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_a   (.I0(we_idle_mid[EK]), .O(we_idle_a_leaf[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ar  (.I0(we_idle_mid[EK]), .O(we_idle_a_rep_leaf[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_b   (.I0(we_idle_mid[EK]), .O(we_idle_b_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ab  (.I0(we_idle_mid[EK]), .O(we_idle_ab_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_er  (.I0(we_idle_mid[EK]), .O(we_idle_er_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ec  (.I0(we_idle_mid[EK]), .O(we_idle_ec_leaf[gck]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_lm    (.I0(we_idle_mid[EK] || we_init_mid[EK] || we_walk_mid[EK]), .O(we_lm_leaf[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_br  (.I0(we_idle_mid[EK]), .O(we_idle_b_rep_leaf[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ab  (.I0(we_idle_mid_b[EK]), .O(we_idle_ab_leaf[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_er_l(.I0(we_idle_mid_b[EK]), .O(we_idle_er_leaf_lo[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_er_h(.I0(we_idle_mid_b[EK]), .O(we_idle_er_leaf_hi[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ec_l(.I0(we_idle_mid_b[EK]), .O(we_idle_ec_leaf_lo[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_l_ec_h(.I0(we_idle_mid_b[EK]), .O(we_idle_ec_leaf_hi[gck]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_w_lm    (.I0(we_idle_mid_b[EK] || we_init_mid[EK] || we_walk_mid[EK]), .O(we_lm_leaf[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wsler   (.I0(we_step_mid[EK]), .O(we_step_er_leaf[gck]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wslec   (.I0(we_step_mid[EK]), .O(we_step_ec_leaf[gck]));
 
@@ -978,16 +994,14 @@ module atg_rx_coarse (
 			wire [15:0] in_lm_k = (EK == 0) ? lowm0[SK*16 +: 16] : (EK == 1) ? lowm1[SK*16 +: 16] : lowm2[SK*16 +: 16];
 
 			always @(posedge clk) begin
-				if (we_idle_a_leaf[gck]) begin
+				if (we_idle_a_leaf[gck])
 					a8[EK][SK*16 +: 16]  <= in_a8_k;
-					if (SK == 2)
-						a8_neg_rep[EK] <= {12{in_a8_k[15]}};
-				end
-				if (we_idle_b_leaf[gck]) begin
+				if (we_idle_a_rep_leaf[gck] && (SK == 2))
+					a8_neg_rep[EK] <= {12{in_a8_k[15]}};
+				if (we_idle_b_leaf[gck])
 					b8[EK][SK*16 +: 16]  <= in_b8_k;
-					if (SK == 2)
-						b8_neg_rep[EK] <= {12{in_b8_k[15]}};
-				end
+				if (we_idle_b_rep_leaf[gck] && (SK == 2))
+					b8_neg_rep[EK] <= {12{in_b8_k[15]}};
 				if (we_idle_ab_leaf[gck])
 					ab8[EK][SK*16 +: 16] <= init_ab8_comb[EK][SK*16 +: 16];
 			end
@@ -1017,22 +1031,36 @@ module atg_rx_coarse (
 			end
 
 			always @(posedge clk) begin
-				if (we_idle_er_leaf[gck]) begin
-					er[EK][SK*16 +: 16] <= in_er_k;
-				end else if (we_init_er_leaf[gck]) begin
-					er[EK][SK*16 +: 16] <= init_er[EK][SK*16 +: 16];
+				if (we_idle_er_leaf_lo[gck]) begin
+					er[EK][SK*16 +: 8] <= in_er_k[7:0];
+				end else if (we_init_er_leaf_lo[gck]) begin
+					er[EK][SK*16 +: 8] <= init_er[EK][SK*16 +: 8];
 				end else if (we_step_er_leaf[gck] && r_row_end_b[gck]) begin
-					er[EK][SK*16 +: 16] <= r_er_next[EK][SK*16 +: 16];
+					er[EK][SK*16 +: 8] <= r_er_next[EK][SK*16 +: 8];
+				end
+				if (we_idle_er_leaf_hi[gck]) begin
+					er[EK][SK*16+8 +: 8] <= in_er_k[15:8];
+				end else if (we_init_er_leaf_hi[gck]) begin
+					er[EK][SK*16+8 +: 8] <= init_er[EK][SK*16+8 +: 8];
+				end else if (we_step_er_leaf[gck] && r_row_end_b[gck]) begin
+					er[EK][SK*16+8 +: 8] <= r_er_next[EK][SK*16+8 +: 8];
 				end
 			end
 
 			always @(posedge clk) begin
-				if (we_idle_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= in_er_k;
-				end else if (we_init_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= init_er[EK][SK*16 +: 16];
+				if (we_idle_ec_leaf_lo[gck]) begin
+					ec[EK][SK*16 +: 8] <= in_er_k[7:0];
+				end else if (we_init_ec_leaf_lo[gck]) begin
+					ec[EK][SK*16 +: 8] <= init_er[EK][SK*16 +: 8];
 				end else if (we_step_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= r_row_end_b[gck] ? r_er_next[EK][SK*16 +: 16] : r_ec_next[EK][SK*16 +: 16];
+					ec[EK][SK*16 +: 8] <= r_row_end_b[gck] ? r_er_next[EK][SK*16 +: 8] : r_ec_next[EK][SK*16 +: 8];
+				end
+				if (we_idle_ec_leaf_hi[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= in_er_k[15:8];
+				end else if (we_init_ec_leaf_hi[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= init_er[EK][SK*16+8 +: 8];
+				end else if (we_step_ec_leaf[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= r_row_end_b[gck] ? r_er_next[EK][SK*16+8 +: 8] : r_ec_next[EK][SK*16+8 +: 8];
 				end
 			end
 		end
@@ -1059,12 +1087,12 @@ module atg_rx_coarse (
 	wire [8:0] we_walk_emax_leaf, we_walk_emin_leaf;
 	wire [8:0] we_walk_er_nx_leaf, we_walk_ec_nx_leaf;
 	wire [8:0] we_init_dmax_leaf, we_init_dmin_leaf;
-	wire [8:0] we_init_er_leaf, we_init_ec_leaf;
-	wire [8:0] we_idle_a_leaf, we_idle_b_leaf, we_idle_ab_leaf;
-	wire [8:0] we_idle_er_leaf, we_idle_ec_leaf;
+	wire [8:0] we_init_er_leaf_lo, we_init_er_leaf_hi, we_init_ec_leaf_lo, we_init_ec_leaf_hi;
+	wire [8:0] we_idle_a_leaf, we_idle_a_rep_leaf, we_idle_b_leaf, we_idle_b_rep_leaf, we_idle_ab_leaf;
+	wire [8:0] we_idle_er_leaf_lo, we_idle_er_leaf_hi, we_idle_ec_leaf_lo, we_idle_ec_leaf_hi;
 	wire [8:0] we_lm_leaf;
 	wire [8:0] we_step_er_leaf, we_step_ec_leaf;
-	wire [2:0] we_walk_mid, we_init_mid, we_idle_mid, we_step_mid;
+	wire [2:0] we_walk_mid, we_init_mid, we_idle_mid, we_idle_mid_b, we_step_mid;
 	assign we_walk_mid[0] = st_c2 == S_WALK;
 	assign we_walk_mid[1] = st_c2 == S_WALK;
 	assign we_walk_mid[2] = st_c2 == S_WALK;
@@ -1119,16 +1147,14 @@ module atg_rx_coarse (
 			wire [15:0] in_lm_k = (EK == 0) ? lowm0[SK*16 +: 16] : (EK == 1) ? lowm1[SK*16 +: 16] : lowm2[SK*16 +: 16];
 
 			always @(posedge clk) begin
-				if (we_idle_a_leaf[gck]) begin
+				if (we_idle_a_leaf[gck])
 					a8[EK][SK*16 +: 16]  <= in_a8_k;
-					if (SK == 2)
-						a8_neg_rep[EK] <= {12{in_a8_k[15]}};
-				end
-				if (we_idle_b_leaf[gck]) begin
+				if (we_idle_a_rep_leaf[gck] && (SK == 2))
+					a8_neg_rep[EK] <= {12{in_a8_k[15]}};
+				if (we_idle_b_leaf[gck])
 					b8[EK][SK*16 +: 16]  <= in_b8_k;
-					if (SK == 2)
-						b8_neg_rep[EK] <= {12{in_b8_k[15]}};
-				end
+				if (we_idle_b_rep_leaf[gck] && (SK == 2))
+					b8_neg_rep[EK] <= {12{in_b8_k[15]}};
 				if (we_idle_ab_leaf[gck])
 					ab8[EK][SK*16 +: 16] <= init_ab8_comb[EK][SK*16 +: 16];
 			end
@@ -1158,22 +1184,36 @@ module atg_rx_coarse (
 			end
 
 			always @(posedge clk) begin
-				if (we_idle_er_leaf[gck]) begin
-					er[EK][SK*16 +: 16] <= in_er_k;
-				end else if (we_init_er_leaf[gck]) begin
-					er[EK][SK*16 +: 16] <= init_er[EK][SK*16 +: 16];
+				if (we_idle_er_leaf_lo[gck]) begin
+					er[EK][SK*16 +: 8] <= in_er_k[7:0];
+				end else if (we_init_er_leaf_lo[gck]) begin
+					er[EK][SK*16 +: 8] <= init_er[EK][SK*16 +: 8];
 				end else if (we_step_er_leaf[gck] && r_row_end_b[gck]) begin
-					er[EK][SK*16 +: 16] <= r_er_next[EK][SK*16 +: 16];
+					er[EK][SK*16 +: 8] <= r_er_next[EK][SK*16 +: 8];
+				end
+				if (we_idle_er_leaf_hi[gck]) begin
+					er[EK][SK*16+8 +: 8] <= in_er_k[15:8];
+				end else if (we_init_er_leaf_hi[gck]) begin
+					er[EK][SK*16+8 +: 8] <= init_er[EK][SK*16+8 +: 8];
+				end else if (we_step_er_leaf[gck] && r_row_end_b[gck]) begin
+					er[EK][SK*16+8 +: 8] <= r_er_next[EK][SK*16+8 +: 8];
 				end
 			end
 
 			always @(posedge clk) begin
-				if (we_idle_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= in_er_k;
-				end else if (we_init_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= init_er[EK][SK*16 +: 16];
+				if (we_idle_ec_leaf_lo[gck]) begin
+					ec[EK][SK*16 +: 8] <= in_er_k[7:0];
+				end else if (we_init_ec_leaf_lo[gck]) begin
+					ec[EK][SK*16 +: 8] <= init_er[EK][SK*16 +: 8];
 				end else if (we_step_ec_leaf[gck]) begin
-					ec[EK][SK*16 +: 16] <= r_row_end_b[gck] ? r_er_next[EK][SK*16 +: 16] : r_ec_next[EK][SK*16 +: 16];
+					ec[EK][SK*16 +: 8] <= r_row_end_b[gck] ? r_er_next[EK][SK*16 +: 8] : r_ec_next[EK][SK*16 +: 8];
+				end
+				if (we_idle_ec_leaf_hi[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= in_er_k[15:8];
+				end else if (we_init_ec_leaf_hi[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= init_er[EK][SK*16+8 +: 8];
+				end else if (we_step_ec_leaf[gck]) begin
+					ec[EK][SK*16+8 +: 8] <= r_row_end_b[gck] ? r_er_next[EK][SK*16+8 +: 8] : r_ec_next[EK][SK*16+8 +: 8];
 				end
 			end
 		end
@@ -1536,6 +1576,31 @@ module atg_rx_coarse (
 		end
 	end
 
+`ifdef SYNTH_KINTEX7
+	reg [2:0] r_in_ok_k7;
+	reg r_triv_fast_k7;
+	always @(posedge clk or posedge coarse_rst_sync) begin
+		if (coarse_rst_sync) begin
+			r_in_ok_k7 <= 3'd0;
+			r_triv_fast_k7 <= 1'b0;
+		end else if (st_c2 == S_EVAL) begin
+			r_in_ok_k7 <= in_ok;
+			r_triv_fast_k7 <= trivial_fast;
+		end
+	end
+`elsif SYNTH_KINTEX_ULTRASCALE
+	reg [2:0] r_in_ok_k7;
+	reg r_triv_fast_k7;
+	always @(posedge clk or posedge coarse_rst_sync) begin
+		if (coarse_rst_sync) begin
+			r_in_ok_k7 <= 3'd0;
+			r_triv_fast_k7 <= 1'b0;
+		end else if (st_c2 == S_EVAL) begin
+			r_in_ok_k7 <= in_ok;
+			r_triv_fast_k7 <= trivial_fast;
+		end
+	end
+`endif
 	always @(posedge clk or posedge coarse_rst_sync) begin
 		if (coarse_rst_sync) begin
 			tile_valid <= 1'b0;
@@ -1571,7 +1636,6 @@ module atg_rx_coarse (
 				end
 			end else if (st_c2 == S_EVAL) begin
 				r_tile_outside <= tile_outside;
-				r_is_trivial <= is_trivial;
 				r_last_tile <= last_tile;
 				r_row_end <= row_end;
 			end else if (st_c3 == S_STEP) begin
@@ -1586,7 +1650,7 @@ module atg_rx_coarse (
 					end
 				end else begin
 					tile_valid <= 1'b1;
-					tile_trivial <= r_is_trivial;
+					tile_trivial <= r_triv_fast_k7 && (&r_in_ok_k7);
 					tile_last <= r_last_tile;
 				end
 			end else if (st_c3 == S_WAIT) begin
@@ -1614,7 +1678,6 @@ module atg_rx_coarse (
 				end
 			end else if (st_c2 == S_EVAL) begin
 				r_tile_outside <= tile_outside;
-				r_is_trivial <= is_trivial;
 				r_last_tile <= last_tile;
 				r_row_end <= row_end;
 			end else if (st_c3 == S_STEP) begin
@@ -1629,7 +1692,7 @@ module atg_rx_coarse (
 					end
 				end else begin
 					tile_valid <= 1'b1;
-					tile_trivial <= r_is_trivial;
+					tile_trivial <= r_triv_fast_k7 && (&r_in_ok_k7);
 					tile_last <= r_last_tile;
 				end
 			end else if (st_c3 == S_WAIT) begin

@@ -3564,6 +3564,7 @@ module atg_cp_ring #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] f_pulse_rep;
 	reg [3:0] f_kind;
 	reg [31:0] f_addr;
+	reg        f_addr_zero_r;
 	reg [31:0] f_addr_hi;
 	reg ret_pulse;
 
@@ -3843,9 +3844,9 @@ module atg_cp_ring #(
 
 	assign fault = f_pulse_rep[0];
 	assign fault_rep = f_pulse_rep;
-	assign fault_kind = f_kind;
-	assign fault_addr = f_addr;
-	assign fault_addr_hi = f_addr_hi;
+	assign fault_kind = f_addr_zero_r ? GHCI_FAULT_KIND_KICK_ABSENT : f_kind;
+	assign fault_addr = f_addr_zero_r ? 32'd0 : f_addr;
+	assign fault_addr_hi = f_addr_zero_r ? 32'd0 : f_addr_hi;
 	assign fault_tag = tag;
 	assign retire = ret_pulse;
 	assign empty = empty_r;
@@ -4960,6 +4961,7 @@ module atg_cp_ring #(
 			f_pulse_rep   <= 7'd0;
 			f_kind    <= 4'd0;
 			f_addr    <= 32'd0;
+			f_addr_zero_r <= 1'b0;
 			f_addr_hi <= 32'd0;
 			ret_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
@@ -5000,11 +5002,18 @@ module atg_cp_ring #(
 		end else begin
 			if ((wptr0_oob || run_cfg_bad) && (st != R_FAULT)) begin
 				f_pulse_rep <= 7'h7F;
-				f_kind      <= GHCI_FAULT_KIND_KICK_ABSENT;
-				f_addr      <= 32'd0;
-				f_addr_hi   <= 32'd0;
+				f_addr_zero_r <= 1'b1;
 			end else begin
 				f_pulse_rep <= 7'd0;
+`ifdef SYNTH_KINTEX7
+				if (fa_we_b[0]) f_addr_zero_r <= 1'b0;
+`elsif SYNTH_KINTEX_ULTRASCALE
+				if (fa_we_b[0]) f_addr_zero_r <= 1'b0;
+`elsif SYNTH_ASIC
+				if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) f_addr_zero_r <= 1'b0;
+`else
+				if ((st == R_DEC2) || ((st == R_RSP) && rsp_err_tag0_r)) f_addr_zero_r <= 1'b0;
+`endif
 			end
 			ret_pulse     <= 1'b0;
 			preempt_pulse <= 1'b0;

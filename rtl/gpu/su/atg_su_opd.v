@@ -265,9 +265,10 @@ module atg_su_opd #(
 	assign a_act_adv     = a_act;
 	assign a_step_ctl    = a_step;
 `endif
-	wire r_en_fast   = a_act_ctl && !a_wait_ctl && b_adv_fast_r;
-	wire cr_en_fast  = a_act_ctl && !a_wait_ctl && !a_step_ctl && b_adv_fast_c;
-	wire rq_pop_fast = a_act_ctl && !a_wait_ctl && a_uop[ATG_UOP_RQS] && !a_pass_out && !a_step_ctl && b_adv_fast_q;
+	wire a_lid_gate;
+	wire r_en_fast   = a_act_ctl && !a_wait_ctl && b_adv_fast_r && a_lid_gate;
+	wire cr_en_fast  = a_act_ctl && !a_wait_ctl && !a_step_ctl && b_adv_fast_c && a_lid_gate;
+	wire rq_pop_fast = a_act_ctl && !a_wait_ctl && a_uop[ATG_UOP_RQS] && !a_pass_out && !a_step_ctl && b_adv_fast_q && a_lid_gate;
 	wire x_end_fast  = b_valid_last_r && b_adv_fast_x;
 
 	wire [3:0] b_unit = b_uop[ATG_UOP_UNIT +: 4];
@@ -686,6 +687,25 @@ module atg_su_opd #(
 		if (vl_sys_we &&  vl_sys_sel)
 			sys_inst_mem[{vl_sys_warp, vl_sys_lane}] <= vl_sys_data;
 	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] a_lid_run_b;
+	reg a_lid_run, a_lid_done;
+	reg [3:0] a_lid_cnt;
+	wire [3:0] a_lid_cnt_next;
+	wire a_lid_cnt_co_unused;
+	am_add #(.W(4)) u_lid_cnt (.a(a_lid_cnt), .b(4'd0), .ci(1'b1), .s(a_lid_cnt_next), .co(a_lid_cnt_co_unused));
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] a_lid_cnt_hi_b, a_lid_p0_end_b, a_lid_p1_end_b;
+	(* keep = "true" *) reg a_uses_lid_r;
+	wire [6:0] i_rs1_lid = i_uop[ATG_UOP_RS1 +: 7];
+	wire [6:0] i_rs2_lid = i_uop[ATG_UOP_RS2 +: 7];
+	wire [6:0] i_rs3_lid = i_uop[ATG_UOP_RS3 +: 7];
+	wire i_sd64_lid = (i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LSU) && (i_uop[ATG_UOP_OP +: 8] == ATG_LSU_SD64);
+	wire i_pair_lid = i_uop[ATG_UOP_PAIR];
+	wire i_uses_lid = ((i_rs1_lid[6:2] == 5'd27) && ((i_rs1_lid[1:0] != 2'd0) || i_pair_lid)) ||
+	                  ((i_rs2_lid[6:2] == 5'd27) && ((i_rs2_lid[1:0] != 2'd0) || i_sd64_lid)) ||
+	                  ((i_rs3_lid[6:2] == 5'd27) && ((i_rs3_lid[1:0] != 2'd0) || i_pair_lid));
+	assign a_lid_gate = (REG_IO == 0) || !a_uses_lid_r || a_lid_done;
+	wire a_lid_start = (REG_IO != 0) && a_act_pre_r[6] && !a_wait_pre_r[6] && a_uses_lid_r && !a_lid_run && !a_lid_done;
+
 	wire [NPHYS-1:0] a_cl_co_unused;
 	genvar la;
 	generate
@@ -701,30 +721,64 @@ module atg_su_opd #(
 				.co(a_cl_co_unused[la])
 			);
 			assign a_cl_comb[la*32 +: 32] = {23'd0, a_cl_s};
-			wire [15:0] a_dm_x = divmod8_fn(a_cl_s[7:0], q_ext[7:0]);
-			wire [15:0] a_dm_y = (q_ext[7:0] == 8'd0) ? 16'd0 :
-				(q_ext[15:8] == 8'd0) ? {8'd0, a_dm_x[15:8]} :
-				divmod8_fn(a_dm_x[15:8], q_ext[15:8]);
 			(* shreg_extract = "no" *) reg [8:0] a_cl_l;
 			(* shreg_extract = "no" *) reg [7:0] a_lidx_l, a_lidy_l, a_lidz_l;
 			(* shreg_extract = "no" *) reg [31:0] a_vtx_l, a_inst_l;
-			wire a_cl_we_l = (REG_IO != 0) && a_act_pre_r[la % 7] && !a_wait_pre_r[la % 7] && en_post_opd11[la % 8];
+			(* shreg_extract = "no" *) reg [7:0] a_dm_n, a_dm_r, a_dm_q, a_dm_orig;
+			(* shreg_extract = "no" *) reg [7:0] a_dm_dx, a_dm_dy;
+			wire [7:0] a_dm_d_cur = a_lid_cnt_hi_b[la] ? a_dm_dy : a_dm_dx;
+			wire [8:0] a_dm_sub_d;
+			wire       a_dm_sub_bo;
+			am_sub #(.W(9)) u_dm_sub (
+				.a({a_dm_r, a_dm_n[7]}),
+				.b({1'b0, a_dm_d_cur}),
+				.bi(1'b0),
+				.d(a_dm_sub_d),
+				.bo(a_dm_sub_bo)
+			);
+			wire a_dm_sub_hi_unused = a_dm_sub_d[8];
+			wire [7:0] a_dm_r_nxt = !a_dm_sub_bo ? a_dm_sub_d[7:0] : {a_dm_r[6:0], a_dm_n[7]};
+			wire [7:0] a_dm_q_nxt = {a_dm_q[6:0], !a_dm_sub_bo};
+			wire a_cl_we_l = (REG_IO != 0) && a_act_pre_r[la % 7] && !a_wait_pre_r[la % 7] && en_post_opd11[la % 8] && !a_lid_run_b[la] && !a_lid_done;
 
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
-					a_cl_l   <= 9'd0;
-					a_lidx_l <= 8'd0;
-					a_lidy_l <= 8'd0;
-					a_lidz_l <= 8'd0;
-					a_vtx_l  <= 32'd0;
-					a_inst_l <= 32'd0;
+					a_cl_l    <= 9'd0;
+					a_lidx_l  <= 8'd0;
+					a_lidy_l  <= 8'd0;
+					a_lidz_l  <= 8'd0;
+					a_vtx_l   <= 32'd0;
+					a_inst_l  <= 32'd0;
+					a_dm_n    <= 8'd0;
+					a_dm_r    <= 8'd0;
+					a_dm_q    <= 8'd0;
+					a_dm_orig <= 8'd0;
+					a_dm_dx   <= 8'd0;
+					a_dm_dy   <= 8'd0;
 				end else if (a_cl_we_l) begin
 					a_cl_l   <= a_cl_s;
-					a_lidx_l <= (q_ext[7:0] == 8'd0) ? a_cl_s[7:0] : a_dm_x[7:0];
-					a_lidy_l <= a_dm_y[7:0];
-					a_lidz_l <= a_dm_y[15:8];
 					a_vtx_l  <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_mem[{a_q_warp, a_ln}] : 32'd0;
 					a_inst_l <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_mem[{a_q_warp, a_ln}] : 32'd0;
+					a_dm_n   <= a_cl_s[7:0];
+					a_dm_r   <= 8'd0;
+					a_dm_q   <= 8'd0;
+					a_dm_dx  <= q_ext[7:0];
+					a_dm_dy  <= q_ext[15:8];
+				end else if (a_lid_run_b[la]) begin
+					if (a_lid_p0_end_b[la]) begin
+						a_lidx_l  <= (a_dm_dx == 8'd0) ? a_cl_l[7:0] : (a_dm_dx == 8'd1) ? 8'd0 : a_dm_r_nxt;
+						a_dm_n    <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
+						a_dm_orig <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
+						a_dm_r    <= 8'd0;
+						a_dm_q    <= 8'd0;
+					end else if (a_lid_p1_end_b[la]) begin
+						a_lidy_l  <= (a_dm_dx == 8'd0) ? 8'd0 : (a_dm_dy == 8'd0) ? a_dm_orig : (a_dm_dy == 8'd1) ? 8'd0 : a_dm_r_nxt;
+						a_lidz_l  <= (a_dm_dx == 8'd0 || a_dm_dy == 8'd0) ? 8'd0 : (a_dm_dy == 8'd1) ? a_dm_orig : a_dm_q_nxt;
+					end else begin
+						a_dm_n <= {a_dm_n[6:0], 1'b0};
+						a_dm_r <= a_dm_r_nxt;
+						a_dm_q <= a_dm_q_nxt;
+					end
 				end
 			end
 			assign a_cl_r[la*32 +: 32]   = {23'd0, a_cl_l};
@@ -1308,6 +1362,7 @@ module atg_su_opd #(
 			a_rf_warp_r <= {WARP_W{1'b0}};
 			a_pc <= 16'd0;
 			a_uop <= {UOP_W{1'b0}};
+			a_uses_lid_r <= 1'b0;
 			a_sbe <= {(SBE_W+1){1'b0}};
 			a_grp <= {GRP_W{1'b0}};
 			a_grp_oh_r <= {{(G-1){1'b0}}, 1'b1};
@@ -1325,6 +1380,13 @@ module atg_su_opd #(
 			a_pass_out <= 1'b0;
 			a_wait <= 1'b0;
 			a_wait_last <= 1'b0;
+			a_lid_run <= 1'b0;
+			a_lid_done <= 1'b0;
+			a_lid_cnt <= 4'd0;
+			a_lid_run_b <= {NPHYS{1'b0}};
+			a_lid_cnt_hi_b <= {NPHYS{1'b0}};
+			a_lid_p0_end_b <= {NPHYS{1'b0}};
+			a_lid_p1_end_b <= {NPHYS{1'b0}};
 			a_act_pre_r <= 8'd0;
 			a_wait_pre_r <= 8'd0;
 			a_act_ren_r <= 4'd0;
@@ -1566,18 +1628,41 @@ module atg_su_opd #(
 				b_hit_alu_ex5_3 <= 1'b0;
 			end
 			if (REG_IO != 0) begin
-				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_2) begin
+				if (a_lid_start) begin
+					a_lid_run      <= 1'b1;
+					a_lid_run_b    <= {NPHYS{1'b1}};
+					a_lid_cnt      <= 4'd0;
+					a_lid_cnt_hi_b <= {NPHYS{1'b0}};
+					a_lid_p0_end_b <= {NPHYS{1'b0}};
+					a_lid_p1_end_b <= {NPHYS{1'b0}};
+				end else if (a_lid_run) begin
+					if (a_lid_cnt == 4'd15) begin
+						a_lid_run      <= 1'b0;
+						a_lid_run_b    <= {NPHYS{1'b0}};
+						a_lid_done     <= 1'b1;
+						a_lid_p1_end_b <= {NPHYS{1'b0}};
+					end else begin
+						a_lid_cnt      <= a_lid_cnt_next;
+						a_lid_cnt_hi_b <= {NPHYS{a_lid_cnt_next[3]}};
+						a_lid_p0_end_b <= {NPHYS{a_lid_cnt_next == 4'd7}};
+						a_lid_p1_end_b <= {NPHYS{a_lid_cnt_next == 4'd15}};
+					end
+				end else if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_2 && a_lid_done) begin
+					a_lid_done <= 1'b0;
+				end
+
+				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_2 && a_lid_gate) begin
 					a_wait <= 1'b1;
 					a_wait_last <= a_last_b;
 				end else if (a_adv_3a) begin
 					a_wait <= 1'b0;
 					a_wait_last <= 1'b0;
 				end
-				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_3 && en_post_opd10[14])
+				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_3 && en_post_opd10[14] && a_lid_gate)
 					a_wait_pre_r <= 8'hFF;
 				else if (a_adv_3c)
 					a_wait_pre_r <= 8'd0;
-				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_4 && en_post_opd10[15])
+				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_4 && en_post_opd10[15] && a_lid_gate)
 					a_wait_ren_r <= 4'hF;
 				else if (a_adv_3b)
 					a_wait_ren_r <= 4'd0;
@@ -1593,6 +1678,7 @@ module atg_su_opd #(
 				a_uop[UOP_W-1:96] <= i_uop[UOP_W-1:96];
 				a_pair_ctl_r <= i_uop[ATG_UOP_PAIR] && en_post_opd16[11];
 				a_pair_n3_r  <= i_uop[ATG_UOP_PAIR] && en_post_opd16[11];
+				a_uses_lid_r <= i_uses_lid;
 			end
 			if (a_load_we_7a) begin
 				a_sbe <= i_sbe;
@@ -2277,7 +2363,7 @@ module atg_su_opd #(
 	wire unused_fwd_ex4 = &{1'b0,
 		fwd_fpu_ex4_valid, fwd_fpu_ex4_warp, fwd_fpu_ex4_grp, fwd_fpu_ex4_rd, fwd_fpu_ex4_data, fwd_fpu_ex4_lanes,
 		hit_fpu_ex4_1, hit_fpu_ex4_2, hit_fpu_ex4_3, a_cl_co_unused, a_mods[6]};
-	wire unused_ok = &{1'b0, a_n1, a_n2[6], a_n3[6], a_rf_r1, a_rf_r2, a_wait, mods[6], exec_g, kill_g, cov_g, grp_base, b_q_info, unused_fwd_ex4, cl_co_unused, a_cl_hi_co_unused, a_cl_co_unused, b_unit_r, b_sg_last_r, unit_ready, ir1_co_unused, ir3_co_unused, a_act_pre_r[7], a_wait_pre_r[7], a_adv_3, a_unit_e0, a_unit_e1, a_mods_e0, a_mods_e1, a_unit_e0_r, a_unit_e1_r, a_mods_e0_r, a_mods_e1_r, en_post_opd7[13:12], en_post_opd8[15:14], en_post_opd8[7], en_post_opd13[15:14], en_post_opd13[8:4], en_post_opd14[3:2]};
+	wire unused_ok = &{1'b0, a_n1, a_n2[6], a_n3[6], a_rf_r1, a_rf_r2, a_wait, mods[6], exec_g, kill_g, cov_g, grp_base, b_q_info, unused_fwd_ex4, cl_co_unused, a_cl_hi_co_unused, a_cl_co_unused, a_lid_cnt_co_unused, b_unit_r, b_sg_last_r, unit_ready, ir1_co_unused, ir3_co_unused, a_act_pre_r[7], a_wait_pre_r[7], a_adv_3, a_unit_e0, a_unit_e1, a_mods_e0, a_mods_e1, a_unit_e0_r, a_unit_e1_r, a_mods_e0_r, a_mods_e1_r, en_post_opd7[13:12], en_post_opd8[15:14], en_post_opd8[7], en_post_opd13[15:14], en_post_opd13[8:4], en_post_opd14[3:2]};
 endmodule
 
 `default_nettype wire

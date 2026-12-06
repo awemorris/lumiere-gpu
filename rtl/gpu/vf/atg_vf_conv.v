@@ -335,11 +335,14 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_idx;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_inst;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_ctrl;
+	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [4:1] sys_cnt_ctrl_a, sys_cnt_ctrl_b;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c0;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c1;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_active_b;
+	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c0_a, sys_active_c0_b, sys_active_c0_c, sys_active_c0_d;
+	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c1_a, sys_active_c1_b, sys_active_c1_c, sys_active_c1_d;
+	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_b0, sys_active_b1, sys_active_b2, sys_active_b3;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_ctrl;
 
 	wire sys_is_inst = sys_cnt_ctrl[0];
@@ -368,23 +371,23 @@ module atg_vf_conv (
 	reg [4:0] sys_lane_out;
 
 	always @(posedge clk) begin
-		sys_lane_i0_b0_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i0_b0_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i1_b0_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i1_b0_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i0_b1_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i0_b1_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i1_b1_l <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_i1_b1_h <= sys_active_c0 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_i0_b0_l <= sys_active_c0_a ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i0_b0_h <= sys_active_c0_a ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i1_b0_l <= sys_active_c0_b ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i1_b0_h <= sys_active_c0_b ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i0_b1_l <= sys_active_c0_c ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i0_b1_h <= sys_active_c0_c ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i1_b1_l <= sys_active_c0_d ? sys_cnt_ctrl_a : 4'd0;
+		sys_lane_i1_b1_h <= sys_active_c0_d ? sys_cnt_ctrl_a : 4'd0;
 
-		sys_lane_s0_b0_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s0_b0_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s1_b0_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s1_b0_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s0_b1_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s0_b1_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s1_b1_l <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
-		sys_lane_s1_b1_h <= sys_active_c1 ? sys_cnt_ctrl[4:1] : 4'd0;
+		sys_lane_s0_b0_l <= sys_active_c1_a ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s0_b0_h <= sys_active_c1_a ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s1_b0_l <= sys_active_c1_b ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s1_b0_h <= sys_active_c1_b ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s0_b1_l <= sys_active_c1_c ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s0_b1_h <= sys_active_c1_c ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s1_b1_l <= sys_active_c1_d ? sys_cnt_ctrl_b : 4'd0;
+		sys_lane_s1_b1_h <= sys_active_c1_d ? sys_cnt_ctrl_b : 4'd0;
 	end
 
 	always @(posedge clk) begin
@@ -476,6 +479,7 @@ module atg_vf_conv (
 	(* keep = "true", equivalent_register_removal = "no" *) reg c_v, c_v_pipe;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] c_dst;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i, c_i_cvt;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i_rep0, c_i_rep1, c_i_rep2, c_i_rep3, c_i_rep4, c_i_rep5;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i_raw0, c_i_raw1, c_i_raw2, c_i_raw3, c_i_raw4;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i_raw5, c_i_raw6, c_i_raw7, c_i_raw8, c_i_raw9;
 
@@ -903,10 +907,18 @@ module atg_vf_conv (
 	/* The register of component c_i, and the next component. */
 	wire [5:0] reg_c;
 	wire [1:0] c_i_next;
+	wire [1:0] c_i_next_0, c_i_next_1, c_i_next_2, c_i_next_3, c_i_next_4, c_i_next_5;
 	wire rc_co_unused, cn_co_unused;
+	wire cn0_co_unused, cn1_co_unused, cn2_co_unused, cn3_co_unused, cn4_co_unused, cn5_co_unused;
 	am_add #(.W(6)) u_reg (.a(c_dst[5:0]), .b({4'd0, c_i}), .ci(1'b0),
 		.s(reg_c), .co(rc_co_unused));
 	am_add #(.W(2)) u_c_i (.a(c_i), .b(2'd0), .ci(1'b1), .s(c_i_next), .co(cn_co_unused));
+	am_add #(.W(2)) u_c_i_0 (.a(c_i_rep0), .b(2'd0), .ci(1'b1), .s(c_i_next_0), .co(cn0_co_unused));
+	am_add #(.W(2)) u_c_i_1 (.a(c_i_rep1), .b(2'd0), .ci(1'b1), .s(c_i_next_1), .co(cn1_co_unused));
+	am_add #(.W(2)) u_c_i_2 (.a(c_i_rep2), .b(2'd0), .ci(1'b1), .s(c_i_next_2), .co(cn2_co_unused));
+	am_add #(.W(2)) u_c_i_3 (.a(c_i_rep3), .b(2'd0), .ci(1'b1), .s(c_i_next_3), .co(cn3_co_unused));
+	am_add #(.W(2)) u_c_i_4 (.a(c_i_rep4), .b(2'd0), .ci(1'b1), .s(c_i_next_4), .co(cn4_co_unused));
+	am_add #(.W(2)) u_c_i_5 (.a(c_i_rep5), .b(2'd0), .ci(1'b1), .s(c_i_next_5), .co(cn5_co_unused));
 
 	/* Control logic for stage c with reset (<= 14 FFs per control copy) */
 	always @(posedge clk or posedge rst_c) begin
@@ -916,6 +928,8 @@ module atg_vf_conv (
 			c_v_g <= 34'd0;
 			c_i <= 2'd0;
 			c_i_cvt <= 2'd0;
+			c_i_rep0 <= 2'd0; c_i_rep1 <= 2'd0; c_i_rep2 <= 2'd0;
+			c_i_rep3 <= 2'd0; c_i_rep4 <= 2'd0; c_i_rep5 <= 2'd0;
 			c_i_raw0 <= 2'd0; c_i_raw1 <= 2'd0; c_i_raw2 <= 2'd0; c_i_raw3 <= 2'd0; c_i_raw4 <= 2'd0;
 			c_i_raw5 <= 2'd0; c_i_raw6 <= 2'd0; c_i_raw7 <= 2'd0; c_i_raw8 <= 2'd0; c_i_raw9 <= 2'd0;
 			c_i_g0 <= 2'd0; c_i_g1 <= 2'd0; c_i_g2 <= 2'd0; c_i_g3 <= 2'd0;
@@ -927,34 +941,40 @@ module atg_vf_conv (
 			c_i_g27 <= 2'd0; c_i_g28 <= 2'd0; c_i_g29 <= 2'd0; c_i_g30 <= 2'd0; c_i_g31 <= 2'd0;
 			c_i_g32 <= 2'd0; c_i_g33 <= 2'd0;
 		end else begin
-			if (c_v_g[0]) begin
+			if (c_v_g[10]) begin
 				c_i <= c_i_next;
 				c_i_cvt <= c_i_next;
 				c_i_raw0 <= c_i_next; c_i_raw1 <= c_i_next; c_i_raw2 <= c_i_next; c_i_raw3 <= c_i_next; c_i_raw4 <= c_i_next;
 			end
-			if (c_v_g[1]) begin
-				c_i_raw5 <= c_i_next; c_i_raw6 <= c_i_next; c_i_raw7 <= c_i_next; c_i_raw8 <= c_i_next; c_i_raw9 <= c_i_next;
-				c_i_g0 <= c_i_next;
+			if (c_v_g[11]) begin
+				c_i_rep0 <= c_i_next_0;
+				c_i_raw5 <= c_i_next_0; c_i_raw6 <= c_i_next_0; c_i_raw7 <= c_i_next_0; c_i_raw8 <= c_i_next_0; c_i_raw9 <= c_i_next_0;
+				c_i_g0 <= c_i_next_0;
 			end
-			if (c_v_g[2]) begin
-				c_i_g1 <= c_i_next; c_i_g2 <= c_i_next; c_i_g3 <= c_i_next; c_i_g4 <= c_i_next;
-				c_i_g5 <= c_i_next; c_i_g6 <= c_i_next; c_i_g7 <= c_i_next;
+			if (c_v_g[12]) begin
+				c_i_rep1 <= c_i_next_1;
+				c_i_g1 <= c_i_next_1; c_i_g2 <= c_i_next_1; c_i_g3 <= c_i_next_1; c_i_g4 <= c_i_next_1;
+				c_i_g5 <= c_i_next_1; c_i_g6 <= c_i_next_1; c_i_g7 <= c_i_next_1;
 			end
-			if (c_v_g[3]) begin
-				c_i_g8 <= c_i_next; c_i_g9 <= c_i_next; c_i_g10 <= c_i_next; c_i_g11 <= c_i_next;
-				c_i_g12 <= c_i_next; c_i_g13 <= c_i_next; c_i_g14 <= c_i_next; c_i_g15 <= c_i_next;
+			if (c_v_g[13]) begin
+				c_i_rep2 <= c_i_next_2;
+				c_i_g8 <= c_i_next_2; c_i_g9 <= c_i_next_2; c_i_g10 <= c_i_next_2; c_i_g11 <= c_i_next_2;
+				c_i_g12 <= c_i_next_2; c_i_g13 <= c_i_next_2; c_i_g14 <= c_i_next_2;
 			end
-			if (c_v_g[4]) begin
-				c_i_g16 <= c_i_next; c_i_g17 <= c_i_next; c_i_g18 <= c_i_next; c_i_g19 <= c_i_next;
-				c_i_g20 <= c_i_next; c_i_g21 <= c_i_next; c_i_g22 <= c_i_next; c_i_g23 <= c_i_next;
+			if (c_v_g[14]) begin
+				c_i_rep3 <= c_i_next_3;
+				c_i_g15 <= c_i_next_3; c_i_g16 <= c_i_next_3; c_i_g17 <= c_i_next_3; c_i_g18 <= c_i_next_3;
+				c_i_g19 <= c_i_next_3; c_i_g20 <= c_i_next_3; c_i_g21 <= c_i_next_3;
 			end
-			if (c_v_g[5]) begin
-				c_i_g24 <= c_i_next; c_i_g25 <= c_i_next; c_i_g26 <= c_i_next; c_i_g27 <= c_i_next;
-				c_i_g28 <= c_i_next;
+			if (c_v_g[15]) begin
+				c_i_rep4 <= c_i_next_4;
+				c_i_g22 <= c_i_next_4; c_i_g23 <= c_i_next_4; c_i_g24 <= c_i_next_4; c_i_g25 <= c_i_next_4;
+				c_i_g26 <= c_i_next_4; c_i_g27 <= c_i_next_4;
 			end
-			if (c_v_g[8]) begin
-				c_i_g29 <= c_i_next; c_i_g30 <= c_i_next; c_i_g31 <= c_i_next; c_i_g32 <= c_i_next;
-				c_i_g33 <= c_i_next;
+			if (c_v_g[16]) begin
+				c_i_rep5 <= c_i_next_5;
+				c_i_g28 <= c_i_next_5; c_i_g29 <= c_i_next_5; c_i_g30 <= c_i_next_5; c_i_g31 <= c_i_next_5;
+				c_i_g32 <= c_i_next_5; c_i_g33 <= c_i_next_5;
 			end
 
 			if (c_end) begin
@@ -983,28 +1003,34 @@ module atg_vf_conv (
 				c_i_raw0 <= 2'd0; c_i_raw1 <= 2'd0; c_i_raw2 <= 2'd0; c_i_raw3 <= 2'd0; c_i_raw4 <= 2'd0;
 			end
 			if (c_en_ci1) begin
+				c_i_rep0 <= 2'd0;
 				c_i_raw5 <= 2'd0; c_i_raw6 <= 2'd0; c_i_raw7 <= 2'd0; c_i_raw8 <= 2'd0; c_i_raw9 <= 2'd0;
 				c_i_g0 <= 2'd0;
 			end
 			if (c_en_ci2) begin
+				c_i_rep1 <= 2'd0;
 				c_i_g1 <= 2'd0; c_i_g2 <= 2'd0; c_i_g3 <= 2'd0; c_i_g4 <= 2'd0;
 				c_i_g5 <= 2'd0; c_i_g6 <= 2'd0; c_i_g7 <= 2'd0;
 			end
 			if (c_en_ci3) begin
+				c_i_rep2 <= 2'd0;
 				c_i_g8 <= 2'd0; c_i_g9 <= 2'd0; c_i_g10 <= 2'd0; c_i_g11 <= 2'd0;
-				c_i_g12 <= 2'd0; c_i_g13 <= 2'd0; c_i_g14 <= 2'd0; c_i_g15 <= 2'd0;
+				c_i_g12 <= 2'd0; c_i_g13 <= 2'd0; c_i_g14 <= 2'd0;
 			end
 			if (c_en_ci4) begin
-				c_i_g16 <= 2'd0; c_i_g17 <= 2'd0; c_i_g18 <= 2'd0; c_i_g19 <= 2'd0;
-				c_i_g20 <= 2'd0; c_i_g21 <= 2'd0; c_i_g22 <= 2'd0; c_i_g23 <= 2'd0;
+				c_i_rep3 <= 2'd0;
+				c_i_g15 <= 2'd0; c_i_g16 <= 2'd0; c_i_g17 <= 2'd0; c_i_g18 <= 2'd0;
+				c_i_g19 <= 2'd0; c_i_g20 <= 2'd0; c_i_g21 <= 2'd0;
 			end
 			if (c_en_ci5) begin
-				c_i_g24 <= 2'd0; c_i_g25 <= 2'd0; c_i_g26 <= 2'd0; c_i_g27 <= 2'd0;
-				c_i_g28 <= 2'd0;
+				c_i_rep4 <= 2'd0;
+				c_i_g22 <= 2'd0; c_i_g23 <= 2'd0; c_i_g24 <= 2'd0; c_i_g25 <= 2'd0;
+				c_i_g26 <= 2'd0; c_i_g27 <= 2'd0;
 			end
 			if (c_en_ci6) begin
-				c_i_g29 <= 2'd0; c_i_g30 <= 2'd0; c_i_g31 <= 2'd0; c_i_g32 <= 2'd0;
-				c_i_g33 <= 2'd0;
+				c_i_rep5 <= 2'd0;
+				c_i_g28 <= 2'd0; c_i_g29 <= 2'd0; c_i_g30 <= 2'd0; c_i_g31 <= 2'd0;
+				c_i_g32 <= 2'd0; c_i_g33 <= 2'd0;
 			end
 		end
 	end
@@ -1055,51 +1081,52 @@ module atg_vf_conv (
 	reg [31:0] p0_fill_val;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p0_fmt_b0, p0_fmt_b1, p0_fmt_b2, p0_fmt_b3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p0_fmt_b4, p0_fmt_b5, p0_fmt_b6, p0_fmt_b7;
-	reg [7:0] p0_w8;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] p0_w8_lo, p0_w8_hi;
 	reg [31:0] p0_w32;
 
 	/* Stage 1 unorm8 ROM lookup */
-	wire [31:0] p0_unorm8 = rom_unorm8[p0_w8];
+	wire [31:0] p0_unorm8_lo = rom_unorm8[p0_w8_lo];
+	wire [31:0] p0_unorm8_hi = rom_unorm8[p0_w8_hi];
 	reg [15:0] p1_legacy_lo;
 	reg [15:0] p1_legacy_hi;
 	always @(*) begin
 		if (p0_is_fill_b[0])      p1_legacy_lo[3:0] = p0_fill_val[3:0];
-		else if (p0_fmt_b0 == 4'd4) p1_legacy_lo[3:0] = p0_unorm8[3:0];
-		else if (p0_fmt_b0 == 4'd5) p1_legacy_lo[3:0] = p0_w8[3:0];
+		else if (p0_fmt_b0 == 4'd4) p1_legacy_lo[3:0] = p0_unorm8_lo[3:0];
+		else if (p0_fmt_b0 == 4'd5) p1_legacy_lo[3:0] = p0_w8_lo[3:0];
 		else                        p1_legacy_lo[3:0] = p0_w32[3:0];
 
 		if (p0_is_fill_b[1])      p1_legacy_lo[7:4] = p0_fill_val[7:4];
-		else if (p0_fmt_b1 == 4'd4) p1_legacy_lo[7:4] = p0_unorm8[7:4];
-		else if (p0_fmt_b1 == 4'd5) p1_legacy_lo[7:4] = p0_w8[7:4];
+		else if (p0_fmt_b1 == 4'd4) p1_legacy_lo[7:4] = p0_unorm8_lo[7:4];
+		else if (p0_fmt_b1 == 4'd5) p1_legacy_lo[7:4] = p0_w8_lo[7:4];
 		else                        p1_legacy_lo[7:4] = p0_w32[7:4];
 
 		if (p0_is_fill_b[2])      p1_legacy_lo[11:8] = p0_fill_val[11:8];
-		else if (p0_fmt_b2 == 4'd4) p1_legacy_lo[11:8] = p0_unorm8[11:8];
+		else if (p0_fmt_b2 == 4'd4) p1_legacy_lo[11:8] = p0_unorm8_lo[11:8];
 		else if (p0_fmt_b2 == 4'd5) p1_legacy_lo[11:8] = 4'd0;
 		else                        p1_legacy_lo[11:8] = p0_w32[11:8];
 
 		if (p0_is_fill_b[3])      p1_legacy_lo[15:12] = p0_fill_val[15:12];
-		else if (p0_fmt_b3 == 4'd4) p1_legacy_lo[15:12] = p0_unorm8[15:12];
+		else if (p0_fmt_b3 == 4'd4) p1_legacy_lo[15:12] = p0_unorm8_lo[15:12];
 		else if (p0_fmt_b3 == 4'd5) p1_legacy_lo[15:12] = 4'd0;
 		else                        p1_legacy_lo[15:12] = p0_w32[15:12];
 
 		if (p0_is_fill_b[4])      p1_legacy_hi[3:0] = p0_fill_val[19:16];
-		else if (p0_fmt_b4 == 4'd4) p1_legacy_hi[3:0] = p0_unorm8[19:16];
+		else if (p0_fmt_b4 == 4'd4) p1_legacy_hi[3:0] = p0_unorm8_hi[19:16];
 		else if (p0_fmt_b4 == 4'd5) p1_legacy_hi[3:0] = 4'd0;
 		else                        p1_legacy_hi[3:0] = p0_w32[19:16];
 
 		if (p0_is_fill_b[5])      p1_legacy_hi[7:4] = p0_fill_val[23:20];
-		else if (p0_fmt_b5 == 4'd4) p1_legacy_hi[7:4] = p0_unorm8[23:20];
+		else if (p0_fmt_b5 == 4'd4) p1_legacy_hi[7:4] = p0_unorm8_hi[23:20];
 		else if (p0_fmt_b5 == 4'd5) p1_legacy_hi[7:4] = 4'd0;
 		else                        p1_legacy_hi[7:4] = p0_w32[23:20];
 
 		if (p0_is_fill_b[6])      p1_legacy_hi[11:8] = p0_fill_val[27:24];
-		else if (p0_fmt_b6 == 4'd4) p1_legacy_hi[11:8] = p0_unorm8[27:24];
+		else if (p0_fmt_b6 == 4'd4) p1_legacy_hi[11:8] = p0_unorm8_hi[27:24];
 		else if (p0_fmt_b6 == 4'd5) p1_legacy_hi[11:8] = 4'd0;
 		else                        p1_legacy_hi[11:8] = p0_w32[27:24];
 
 		if (p0_is_fill_b[7])      p1_legacy_hi[15:12] = p0_fill_val[31:28];
-		else if (p0_fmt_b7 == 4'd4) p1_legacy_hi[15:12] = p0_unorm8[31:28];
+		else if (p0_fmt_b7 == 4'd4) p1_legacy_hi[15:12] = p0_unorm8_hi[31:28];
 		else if (p0_fmt_b7 == 4'd5) p1_legacy_hi[15:12] = 4'd0;
 		else                        p1_legacy_hi[15:12] = p0_w32[31:28];
 	end
@@ -1145,7 +1172,8 @@ module atg_vf_conv (
 		p0_fill_val <= in_fill_val;
 		p0_fmt_b0 <= in_fmt; p0_fmt_b1 <= in_fmt; p0_fmt_b2 <= in_fmt; p0_fmt_b3 <= in_fmt;
 		p0_fmt_b4 <= in_fmt; p0_fmt_b5 <= in_fmt; p0_fmt_b6 <= in_fmt; p0_fmt_b7 <= in_fmt;
-		p0_w8 <= in_w8;
+		p0_w8_lo <= in_w8;
+		p0_w8_hi <= in_w8;
 		p0_w32 <= in_w32;
 
 		p_legacy_1 <= {p1_legacy_hi, p1_legacy_lo};
@@ -1195,25 +1223,38 @@ module atg_vf_conv (
 			sys_active_c0 <= 1'b0;
 			sys_active_c1 <= 1'b0;
 			sys_active_c2 <= 1'b0;
-			sys_active_b <= 4'd0;
+			sys_active_c0_a <= 1'b0; sys_active_c0_b <= 1'b0; sys_active_c0_c <= 1'b0; sys_active_c0_d <= 1'b0;
+			sys_active_c1_a <= 1'b0; sys_active_c1_b <= 1'b0; sys_active_c1_c <= 1'b0; sys_active_c1_d <= 1'b0;
+			sys_active_b0 <= 1'b0; sys_active_b1 <= 1'b0; sys_active_b2 <= 1'b0; sys_active_b3 <= 1'b0;
 			sys_active_ctrl <= 1'b0;
 			sys_cnt_idx  <= 6'd0;
 			sys_cnt_inst <= 6'd0;
 			sys_cnt_ctrl <= 6'd0;
+			sys_cnt_ctrl_a <= 4'd0;
+			sys_cnt_ctrl_b <= 4'd0;
 		end else begin
 			conv_done <= 1'b0;
 			if (sys_active_c0) sys_cnt_idx  <= sys_cnt_idx_next;
 			else if (sys_start_cnt0) sys_cnt_idx <= 6'd0;
 			if (sys_active_c1) sys_cnt_inst <= sys_cnt_inst_next;
 			else if (sys_start_cnt1) sys_cnt_inst <= 6'd0;
-			if (sys_active_c2) sys_cnt_ctrl <= sys_cnt_ctrl_next;
-			else if (sys_start_cnt2) sys_cnt_ctrl <= 6'd0;
+			if (sys_active_c2) begin
+				sys_cnt_ctrl   <= sys_cnt_ctrl_next;
+				sys_cnt_ctrl_a <= sys_cnt_ctrl_next[4:1];
+				sys_cnt_ctrl_b <= sys_cnt_ctrl_next[4:1];
+			end else if (sys_start_cnt2) begin
+				sys_cnt_ctrl   <= 6'd0;
+				sys_cnt_ctrl_a <= 4'd0;
+				sys_cnt_ctrl_b <= 4'd0;
+			end
 			if (sys_active) begin
 				if (sys_cnt_ctrl == 6'd63) begin
 					sys_active <= 1'b0;
 					sys_active_c0 <= 1'b0;
 					sys_active_c1 <= 1'b0;
 					sys_active_c2 <= 1'b0;
+					sys_active_c0_a <= 1'b0; sys_active_c0_b <= 1'b0; sys_active_c0_c <= 1'b0; sys_active_c0_d <= 1'b0;
+					sys_active_c1_a <= 1'b0; sys_active_c1_b <= 1'b0; sys_active_c1_c <= 1'b0; sys_active_c1_d <= 1'b0;
 				end
 			end else begin
 				if (p_fin[6]) begin
@@ -1226,9 +1267,14 @@ module atg_vf_conv (
 					sys_active_c0 <= 1'b1;
 					sys_active_c1 <= 1'b1;
 					sys_active_c2 <= 1'b1;
+					sys_active_c0_a <= 1'b1; sys_active_c0_b <= 1'b1; sys_active_c0_c <= 1'b1; sys_active_c0_d <= 1'b1;
+					sys_active_c1_a <= 1'b1; sys_active_c1_b <= 1'b1; sys_active_c1_c <= 1'b1; sys_active_c1_d <= 1'b1;
 				end
 			end
-			sys_active_b    <= {4{sys_active_d}};
+			sys_active_b0   <= sys_active_d;
+			sys_active_b1   <= sys_active_d;
+			sys_active_b2   <= sys_active_d;
+			sys_active_b3   <= sys_active_d;
 			sys_active_ctrl <= sys_active_d;
 
 			if (sys_active_pipe) begin
@@ -1245,14 +1291,16 @@ module atg_vf_conv (
 	always @(posedge clk) begin
 		vl_reg <= sys_active_ctrl ? sys_reg_pipe : out_reg;
 		vl_lane <= sys_active_ctrl ? sys_lane_r : out_lane;
-		vl_data[7:0]   <= sys_active_b[0] ? sys_data_pipe[7:0]   : p_word_lo[7:0];
-		vl_data[15:8]  <= sys_active_b[1] ? sys_data_pipe[15:8]  : p_word_lo[15:8];
-		vl_data[23:16] <= sys_active_b[2] ? sys_data_pipe[23:16] : p_word_hi[7:0];
-		vl_data[31:24] <= sys_active_b[3] ? sys_data_pipe[31:24] : p_word_hi[15:8];
+		vl_data[7:0]   <= sys_active_b0 ? sys_data_pipe[7:0]   : p_word_lo[7:0];
+		vl_data[15:8]  <= sys_active_b1 ? sys_data_pipe[15:8]  : p_word_lo[15:8];
+		vl_data[23:16] <= sys_active_b2 ? sys_data_pipe[23:16] : p_word_hi[7:0];
+		vl_data[31:24] <= sys_active_b3 ? sys_data_pipe[31:24] : p_word_hi[15:8];
 	end
 
 	wire unused_ok = &{1'b0, st_wdata[23:20], st_wdata[15:8], s_off[8:5], cvt_inf[67:12],
 		cvt_inf[8:0], vk_feat[22], vk_feat[20:0], sc_idx_unused, sc_inst_unused, sc_ctrl_unused,
+		cn0_co_unused, cn1_co_unused, cn2_co_unused, cn3_co_unused, cn4_co_unused, cn5_co_unused,
+		p0_unorm8_lo[31:16], p0_unorm8_hi[15:0],
 		s1_raw[63:16], s1_raw[127:80]};
 endmodule
 

@@ -59,9 +59,16 @@ module atg_mc_grant #(
 	(* keep = "true", dont_touch = "true" *) reg [N_WGRP*74-1:0] w_data_r;
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP-1:0]  flush_r;
 
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire grant_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_grant_rst_inv (.I0(rst_n), .O(grant_rst_high));
+`else
+	wire grant_rst_high = ~rst_n;
+`endif
+
 	integer gi;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge grant_rst_high) begin
+		if (grant_rst_high) begin
 			we_ent_r <= {NGRANT{1'b0}};
 			we_ctl_r <= {NGRANT{1'b0}};
 			we_b0_r  <= {NGRANT{1'b0}};
@@ -91,8 +98,8 @@ module atg_mc_grant #(
 		for (ge = 0; ge < NGRANT; ge = ge + 1) begin : g_wr_ent
 			wire [73:0] wd_w = w_data_r[ge*74 +: 74];
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or posedge grant_rst_high) begin
+				if (grant_rst_high) begin
 					e_valid[ge] <= 1'b0;
 				end else if (flush_r[ge]) begin
 					e_valid[ge] <= 1'b0;
@@ -124,8 +131,8 @@ module atg_mc_grant #(
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP*32-1:0] lk_g_r;
 	(* keep = "true", dont_touch = "true" *) reg [N_LGRP-1:0]    lk_write_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge grant_rst_high) begin
+		if (grant_rst_high) begin
 			lk_slot_r  <= {(N_LGRP*6){1'b0}};
 			lk_g_r     <= {(N_LGRP*32){1'b0}};
 			lk_write_r <= {N_LGRP{1'b0}};
@@ -140,8 +147,8 @@ module atg_mc_grant #(
 	reg [NGRANT-1:0] entry_hit_r;
 	reg slot_nz_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge grant_rst_high) begin
+		if (grant_rst_high)
 			slot_nz_r <= 1'b0;
 		else if (flush_r[0])
 			slot_nz_r <= 1'b0;
@@ -206,8 +213,8 @@ module atg_mc_grant #(
 			wire hi_ok = lt_h45 || (eq_h45 && hi_03);
 
 			wire eh_c = e_valid[gk] && dir_ok && slot_ok && lo_ok && hi_ok;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
+			always @(posedge clk or posedge grant_rst_high) begin
+				if (grant_rst_high)
 					entry_hit_r[gk] <= 1'b0;
 				else if (flush_r[gk])
 					entry_hit_r[gk] <= 1'b0;

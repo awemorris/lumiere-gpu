@@ -28,6 +28,13 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+`ifdef SYNTH_ASIC
+`define ATG_BLT_CFG_ASIC 1
+`elsif SYNTH_KINTEX7
+`define ATG_BLT_CFG_ASIC 1
+`endif
+
+
 (* keep_hierarchy = "yes" *)
 module atg_blt_cfg #(
 	parameter LINE_BYTES = 32,
@@ -83,44 +90,7 @@ module atg_blt_cfg #(
 
 	(* keep = "true", dont_touch = "true" *) wire rst_cfg_high = !rst_n;
 
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) wire [7:0] idx_ok_b;
-	genvar giok;
-	generate
-		for (giok = 0; giok < 8; giok = giok + 1) begin : g_idx_ok
-			(* dont_touch = "true" *) LUT5 #(.INIT(32'h00000002)) u_iok (
-				.I0(st_we), .I1(st_idx[5]), .I2(st_idx[6]), .I3(st_idx[7]), .I4(st_idx[8]),
-				.O(idx_ok_b[giok])
-			);
-		end
-	endgenerate
-	wire idx_ok_0 = idx_ok_b[0];
-	wire idx_ok_1 = idx_ok_b[1];
-	wire idx_ok_2 = idx_ok_b[2];
-	wire idx_ok_3 = idx_ok_b[3];
-	wire idx_ok_4 = idx_ok_b[4];
-	wire idx_ok_5 = idx_ok_b[5];
-	wire idx_ok_6 = idx_ok_b[6];
-	wire idx_ok_7 = idx_ok_b[7];
-	(* dont_touch = "true" *) wire [4:0] st_idx_0, st_idx_1, st_idx_2, st_idx_3;
-	(* dont_touch = "true" *) wire [31:0] st_wdata_a;
-	(* dont_touch = "true" *) wire [31:0] st_wdata_b;
-	(* dont_touch = "true" *) wire [31:0] st_wdata_c;
-	genvar gwi;
-	generate
-		for (gwi = 0; gwi < 5; gwi = gwi + 1) begin : g_idx_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_id0 (.I0(st_idx[gwi]), .O(st_idx_0[gwi]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_id1 (.I0(st_idx[gwi]), .O(st_idx_1[gwi]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_id2 (.I0(st_idx[gwi]), .O(st_idx_2[gwi]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_id3 (.I0(st_idx[gwi]), .O(st_idx_3[gwi]));
-		end
-		for (gwi = 0; gwi < 32; gwi = gwi + 1) begin : g_wdata_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wa (.I0(st_wdata[gwi]), .O(st_wdata_a[gwi]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wb (.I0(st_wdata[gwi]), .O(st_wdata_b[gwi]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wc (.I0(st_wdata[gwi]), .O(st_wdata_c[gwi]));
-		end
-	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *) wire [7:0] idx_ok_b;
 	genvar giok;
 	generate
@@ -158,7 +128,7 @@ module atg_blt_cfg #(
 		end
 	endgenerate
 `else
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 	(* keep = "true", dont_touch = "true" *) reg r_st_we_d0, r_st_we_d1, r_st_we_d2, r_st_we_d3, r_st_we_d4, r_st_we_d5;
 	(* keep = "true", dont_touch = "true" *) reg [8:0] r_st_idx_d0, r_st_idx_d1, r_st_idx_d2, r_st_idx_d3, r_st_idx_d4, r_st_idx_d5;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_lo_buf0, r_c_lo_buf1;
@@ -232,13 +202,17 @@ module atg_blt_cfg #(
 	wire we_clip_max_hi_d   = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
 	wire we_resolve_hi_d    = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
 	wire we_c0_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR[4:0]);
-	wire we_c1_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	(* keep = "true" *) wire we_c1_lo_d_lo      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	(* keep = "true" *) wire we_c1_lo_d_hi      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
 	wire we_c2_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR2[4:0]);
-	wire we_c3_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	(* keep = "true" *) wire we_c3_lo_d_lo      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	(* keep = "true" *) wire we_c3_lo_d_hi      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
 	wire we_c0_hi_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR[4:0]);
-	wire we_c1_hi_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	(* keep = "true" *) wire we_c1_hi_d_lo      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	(* keep = "true" *) wire we_c1_hi_d_hi      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
 	wire we_c2_hi_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR2[4:0]);
-	wire we_c3_hi_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	(* keep = "true" *) wire we_c3_hi_d_lo      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	(* keep = "true" *) wire we_c3_hi_d_hi      = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
 	wire we_dst_base_lo_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
 	wire we_dst_stride_lo_d = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
 	wire we_src_base_lo_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
@@ -271,7 +245,7 @@ module atg_blt_cfg #(
 `endif
 `endif
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 	wire we_op_lo = st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
 `else
 	(* keep = "true" *) wire we_op_lo         = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_OP[4:0]);
@@ -385,7 +359,7 @@ module atg_blt_cfg #(
 			s_size <= 32'd0;
 			s_color <= 128'd0;
 			s_color_1 <= 128'd0;
-`ifndef SYNTH_ASIC
+`ifndef ATG_BLT_CFG_ASIC
 			s_color_2 <= 128'd0;
 			s_color_3 <= 128'd0;
 `endif
@@ -393,7 +367,7 @@ module atg_blt_cfg #(
 			s_clip_max <= 32'd0;
 			s_resolve <= 32'd0;
 		end else begin
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 			if (we_op_lo) s_op[15:0] <= st_wdata[15:0];
 			if (we_op_hi_d) s_op[31:16] <= r_c_hi_buf0;
 			if (we_dst_base_lo_d) s_dst_base[15:0] <= r_c_lo_buf0;
@@ -453,15 +427,19 @@ module atg_blt_cfg #(
 			if (we_resolve_hi) s_resolve[31:16] <= st_wdata_b[31:16];
 `endif
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 			if (we_c0_lo_d) s_color[15:0]    <= r_c_lo_buf1;
 			if (we_c0_hi_d) s_color[31:16]   <= r_c_hi_buf0;
-			if (we_c1_lo_d) s_color[47:32]   <= r_c_lo_buf1;
-			if (we_c1_hi_d) s_color[63:48]   <= r_c_hi_buf0;
+			if (we_c1_lo_d_lo) s_color[39:32]  <= r_c_lo_buf1[7:0];
+			if (we_c1_lo_d_hi) s_color[47:40]  <= r_c_lo_buf1[15:8];
+			if (we_c1_hi_d_lo) s_color[55:48]   <= r_c_hi_buf0[7:0];
+			if (we_c1_hi_d_hi) s_color[63:56]   <= r_c_hi_buf0[15:8];
 			if (we_c2_lo_d) s_color[79:64]   <= r_c_lo_buf1;
 			if (we_c2_hi_d) s_color[95:80]   <= r_c_hi_buf0;
-			if (we_c3_lo_d) s_color[111:96]  <= r_c_lo_buf1;
-			if (we_c3_hi_d) s_color[127:112] <= r_c_hi_buf0;
+			if (we_c3_lo_d_lo) s_color[103:96] <= r_c_lo_buf1[7:0];
+			if (we_c3_lo_d_hi) s_color[111:104] <= r_c_lo_buf1[15:8];
+			if (we_c3_hi_d_lo) s_color[119:112] <= r_c_hi_buf0[7:0];
+			if (we_c3_hi_d_hi) s_color[127:120] <= r_c_hi_buf0[15:8];
 			s_color_1 <= s_color;
 `else
 			if (we_c0_a) s_color[15:0] <= st_wdata_b[15:0];
@@ -533,7 +511,7 @@ module atg_blt_cfg #(
 	assign psl = psl_int;
 `endif
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 	wire [1:0] op_in = s_op[1:0];
 	wire blend_in = s_op[GHCI_BLT_OP_BLEND];
 	wire rev_in = s_op[GHCI_BLT_OP_REVERSE];
@@ -561,7 +539,7 @@ module atg_blt_cfg #(
 	always @(posedge clk or posedge rst_cfg_high) begin
 		if (rst_cfg_high) begin
 			r_op_ok <= 1'b1;
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 		end else if (r_op_we_d) begin
 `else
 		end else if (we_op_lo) begin
@@ -573,7 +551,7 @@ module atg_blt_cfg #(
 	assign op_ok = r_op_ok;
 
 	/* The clipped rectangle. */
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 	(* keep = "true", dont_touch = "true" *) reg [8:0] r_clip_en;
 	always @(posedge clk) begin
 		r_clip_en <= {9{s_clip_max != 32'd0}};
@@ -694,7 +672,7 @@ module atg_blt_cfg #(
 
 	/* Bases and strides without the bits below the pixel size. */
 	(* keep = "true", dont_touch = "true" *) wire [31:0] low = low_bits(psl_int);
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 	(* keep = "true", dont_touch = "true" *) reg [4:0] r_ps_oh_root;
 	(* keep = "true", dont_touch = "true" *) reg [4:0] r_ps_oh_mid [0:3];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] r_ps_oh_g [1:15][0:1];
@@ -736,13 +714,27 @@ module atg_blt_cfg #(
 	wire [3:0] low_base = r_low_base;
 `endif
 	wire [31:0] mask = ~low;
+	(* keep = "true" *) wire we_dst_base_hi_b0 = st_we && (st_idx == GHCI_S_BLT_DST_BASE_HI);
+	(* keep = "true" *) wire we_dst_base_hi_b1 = st_we && (st_idx == GHCI_S_BLT_DST_BASE_HI);
+	(* keep = "true" *) wire we_dst_base_hi_b2 = st_we && (st_idx == GHCI_S_BLT_DST_BASE_HI);
+	(* keep = "true" *) wire we_dst_base_hi_b3 = st_we && (st_idx == GHCI_S_BLT_DST_BASE_HI);
+	(* keep = "true" *) wire we_src_base_hi_b0 = st_we && (st_idx == GHCI_S_BLT_SRC_BASE_HI);
+	(* keep = "true" *) wire we_src_base_hi_b1 = st_we && (st_idx == GHCI_S_BLT_SRC_BASE_HI);
+	(* keep = "true" *) wire we_src_base_hi_b2 = st_we && (st_idx == GHCI_S_BLT_SRC_BASE_HI);
+	(* keep = "true" *) wire we_src_base_hi_b3 = st_we && (st_idx == GHCI_S_BLT_SRC_BASE_HI);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			s_dst_base_hi <= 32'd0;
 			s_src_base_hi <= 32'd0;
-		end else if (st_we) begin
-			if (st_idx == GHCI_S_BLT_DST_BASE_HI) s_dst_base_hi <= st_wdata;
-			if (st_idx == GHCI_S_BLT_SRC_BASE_HI) s_src_base_hi <= st_wdata;
+		end else begin
+			if (we_dst_base_hi_b0) s_dst_base_hi[7:0]   <= st_wdata[7:0];
+			if (we_dst_base_hi_b1) s_dst_base_hi[15:8]  <= st_wdata[15:8];
+			if (we_dst_base_hi_b2) s_dst_base_hi[23:16] <= st_wdata[23:16];
+			if (we_dst_base_hi_b3) s_dst_base_hi[31:24] <= st_wdata[31:24];
+			if (we_src_base_hi_b0) s_src_base_hi[7:0]   <= st_wdata[7:0];
+			if (we_src_base_hi_b1) s_src_base_hi[15:8]  <= st_wdata[15:8];
+			if (we_src_base_hi_b2) s_src_base_hi[23:16] <= st_wdata[23:16];
+			if (we_src_base_hi_b3) s_src_base_hi[31:24] <= st_wdata[31:24];
 		end
 	end
 
@@ -769,7 +761,7 @@ module atg_blt_cfg #(
 	genvar gi;
 `endif
 	generate
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_CFG_ASIC
 		for (g = 0; g < 16; g = g + 1) begin : g_fill_byte
 			for (gn = 0; gn < 2; gn = gn + 1) begin : g_nib
 				if (g == 0) begin : g_b0
@@ -854,4 +846,5 @@ module atg_blt_cfg #(
 		s_resolve[31:9], end_co_unused, s_depth[31:16], s_color_2, s_color_3};
 endmodule
 
+`undef ATG_BLT_CFG_ASIC
 `default_nettype wire

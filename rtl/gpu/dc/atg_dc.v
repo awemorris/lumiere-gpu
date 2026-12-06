@@ -714,8 +714,8 @@ module atg_dc #(
 		.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
 	);
 
-	(* equivalent_register_removal = "no" *) reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
-	(* equivalent_register_removal = "no" *) reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
 	always @(posedge p_clk) begin
 		p_plane2_en_r <= p_plane2_en;
 		p_plane2_en_g <= p_plane2_en;

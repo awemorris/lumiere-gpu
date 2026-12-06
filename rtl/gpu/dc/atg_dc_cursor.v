@@ -622,24 +622,29 @@ module atg_dc_cursor #(
 `ifdef SYNTH_KINTEX7
 		localparam integer FT_IDX = gff / 4;
 		wire ff_we0_g, ff_we1_g, ff_we2_g, ff_we3_g, ff_err_g;
+		wire ff_we0_gh, ff_we1_gh, ff_we2_gh, ff_we3_gh;
 		wire [1:0] ff_rp_g;
-		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we0_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we1_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we2_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we3_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we0_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we1_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we2_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we3_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we0_gh));
+		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we1_gh));
+		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we2_gh));
+		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we3_gh));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eg  (.I0(ff_err_t[FT_IDX]), .O(ff_err_g));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_rg0 (.I0(ff_rp_t[FT_IDX][0]), .O(ff_rp_g[0]));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_rg1 (.I0(ff_rp_t[FT_IDX][1]), .O(ff_rp_g[1]));
 		reg [15:0] ff_mem0, ff_mem1, ff_mem2, ff_mem3;
 		always @(posedge clk) begin
-			if (ff_we0_g)
-				ff_mem0 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
-			if (ff_we1_g)
-				ff_mem1 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
-			if (ff_we2_g)
-				ff_mem2 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
-			if (ff_we3_g)
-				ff_mem3 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
+			if (ff_we0_g)  ff_mem0[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
+			if (ff_we0_gh) ff_mem0[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
+			if (ff_we1_g)  ff_mem1[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
+			if (ff_we1_gh) ff_mem1[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
+			if (ff_we2_g)  ff_mem2[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
+			if (ff_we2_gh) ff_mem2[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
+			if (ff_we3_g)  ff_mem3[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
+			if (ff_we3_gh) ff_mem3[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
 		end
 		assign l_data[gff*16 +: 16] =
 			(ff_rp_g == 2'd0) ? ff_mem0 :
@@ -1229,13 +1234,13 @@ module atg_dc_cursor #(
 	wire pe_s0a_pxl = acc_v[5], pe_s0a_pxh = acc_v[6], pe_s0a_ctl = 1'b1;
 	wire pe_s0b_pxl = 1'b1, pe_s0b_pxh = 1'b1, pe_s0b_ctl = 1'b1;
 	wire pe_s0c_pxl = 1'b1, pe_s0c_pxh = 1'b1, pe_s0c_ctl = 1'b1;
-	wire pe_s1_pxl  = 1'b1, pe_s1_pxh  = 1'b1, pe_s1_c = 1'b1, pe_s1_ctl = 1'b1;
-	wire pe_s1b_pxl = 1'b1, pe_s1b_pxh = 1'b1, pe_s1b_pa0 = 1'b1, pe_s1b_pa1 = 1'b1, pe_s1b_pa2 = 1'b1, pe_s1b_c = 1'b1, pe_s1b_ctl = 1'b1;
+	wire pe_s1_pxl  = 1'b1, pe_s1_pxh  = 1'b1, pe_s1_c = 1'b1, pe_s1_c2 = 1'b1, pe_s1_ctl = 1'b1;
+	wire pe_s1b_pxl = 1'b1, pe_s1b_pxh = 1'b1, pe_s1b_pa0 = 1'b1, pe_s1b_pa1 = 1'b1, pe_s1b_pa2 = 1'b1, pe_s1b_c = 1'b1, pe_s1b_c2 = 1'b1, pe_s1b_ctl = 1'b1;
 	wire pe_s2a_pxl = 1'b1, pe_s2a_pxh = 1'b1, pe_s2a_t0 = 1'b1, pe_s2a_t1 = 1'b1, pe_s2a_t2 = 1'b1, pe_s2a_c = 1'b1, pe_s2a_ctl = 1'b1;
-	wire pe_s2b_pxl = 1'b1, pe_s2b_pxh = 1'b1, pe_s2b_u0 = 1'b1, pe_s2b_u1 = 1'b1, pe_s2b_u2 = 1'b1, pe_s2b_c = 1'b1, pe_s2b_ctl = 1'b1;
+	wire pe_s2b_pxl = 1'b1, pe_s2b_pxh = 1'b1, pe_s2b_u0 = 1'b1, pe_s2b_u1 = 1'b1, pe_s2b_u2 = 1'b1, pe_s2b_c = 1'b1, pe_s2b_c2 = 1'b1, pe_s2b_ctl = 1'b1;
 	wire pe_s2c_pxl = 1'b1, pe_s2c_pxh = 1'b1, pe_s2c_v = 1'b1, pe_s2c_ctl = 1'b1;
-	wire pe_s3a_pxl = 1'b1, pe_s3a_pxh = 1'b1, pe_s3a_vm0 = 1'b1, pe_s3a_vm1 = 1'b1, pe_s3a_vm2 = 1'b1, pe_s3a_v = 1'b1, pe_s3a_ctl = 1'b1;
-	wire pe_s3b_pxl = 1'b1, pe_s3b_pxh = 1'b1, pe_s3b_nt0 = 1'b1, pe_s3b_nt1 = 1'b1, pe_s3b_nt2 = 1'b1, pe_s3b_v = 1'b1, pe_s3b_ctl = 1'b1;
+	wire pe_s3a_pxl = 1'b1, pe_s3a_pxh = 1'b1, pe_s3a_vm0 = 1'b1, pe_s3a_vm1 = 1'b1, pe_s3a_vm2 = 1'b1, pe_s3a_v = 1'b1, pe_s3a_v2 = 1'b1, pe_s3a_ctl = 1'b1;
+	wire pe_s3b_pxl = 1'b1, pe_s3b_pxh = 1'b1, pe_s3b_nt0 = 1'b1, pe_s3b_nt1 = 1'b1, pe_s3b_nt2 = 1'b1, pe_s3b_v = 1'b1, pe_s3b_v2 = 1'b1, pe_s3b_ctl = 1'b1;
 `else
 	(* max_fanout = 16 *) wire pipe_en;
 	wire skid_in_ready;
@@ -1325,13 +1330,13 @@ module atg_dc_cursor #(
 	wire pe_s0a_pxl, pe_s0a_pxh, pe_s0a_ctl;
 	wire pe_s0b_pxl, pe_s0b_pxh, pe_s0b_ctl;
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
-	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_ctl;
-	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_ctl;
+	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
+	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
 	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
-	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_ctl;
+	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
 	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
-	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_ctl;
-	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_ctl;
+	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
+	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_0al (.I0(pipe_en), .O(pe_s0a_pxl));
@@ -1346,6 +1351,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1l  (.I0(pipe_en), .O(pe_s1_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1h  (.I0(pipe_en), .O(pe_s1_pxh));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ca (.I0(pipe_en), .O(pe_s1_c));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ca2 (.I0(pipe_en), .O(pe_s1_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ct (.I0(pipe_en), .O(pe_s1_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bl (.I0(pipe_en_1), .O(pe_s1b_pxl));
@@ -1354,6 +1360,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b1 (.I0(pipe_en_1), .O(pe_s1b_pa1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b2 (.I0(pipe_en_1), .O(pe_s1b_pa2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc (.I0(pipe_en_1), .O(pe_s1b_c));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc2 (.I0(pipe_en_1), .O(pe_s1b_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bt (.I0(pipe_en_1), .O(pe_s1b_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2al (.I0(pipe_en_1), .O(pe_s2a_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ah (.I0(pipe_en_1), .O(pe_s2a_pxh));
@@ -1369,6 +1376,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2b1 (.I0(pipe_en_2), .O(pe_s2b_u1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2b2 (.I0(pipe_en_2), .O(pe_s2b_u2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bc (.I0(pipe_en_2), .O(pe_s2b_c));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bc2 (.I0(pipe_en_2), .O(pe_s2b_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bt (.I0(pipe_en_2), .O(pe_s2b_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cl (.I0(pipe_en_2), .O(pe_s2c_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ch (.I0(pipe_en_2), .O(pe_s2c_pxh));
@@ -1381,6 +1389,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3a1 (.I0(pipe_en_3), .O(pe_s3a_vm1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3a2 (.I0(pipe_en_3), .O(pe_s3a_vm2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av (.I0(pipe_en_3), .O(pe_s3a_v));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av2 (.I0(pipe_en_3), .O(pe_s3a_v2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3at (.I0(pipe_en_3), .O(pe_s3a_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bl (.I0(pipe_en_3), .O(pe_s3b_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bh (.I0(pipe_en_3), .O(pe_s3b_pxh));
@@ -1388,6 +1397,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b1 (.I0(pipe_en_3), .O(pe_s3b_nt1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b2 (.I0(pipe_en_3), .O(pe_s3b_nt2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv (.I0(pipe_en_3), .O(pe_s3b_v));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv2 (.I0(pipe_en_3), .O(pe_s3b_v2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bt (.I0(pipe_en_3), .O(pe_s3b_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_ol  (.I0(pipe_en_3), .O(pe_out_l));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oh  (.I0(pipe_en_3), .O(pe_out_h));
@@ -1396,13 +1406,13 @@ module atg_dc_cursor #(
 	wire pe_s0a_pxl, pe_s0a_pxh, pe_s0a_ctl;
 	wire pe_s0b_pxl, pe_s0b_pxh, pe_s0b_ctl;
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
-	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_ctl;
-	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_ctl;
+	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
+	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
 	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
-	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_ctl;
+	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
 	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
-	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_ctl;
-	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_ctl;
+	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
+	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
 
 	assign pe_s0a_pxl = pipe_en;
@@ -1417,6 +1427,7 @@ module atg_dc_cursor #(
 	assign pe_s1_pxl = pipe_en;
 	assign pe_s1_pxh = pipe_en;
 	assign pe_s1_c = pipe_en;
+	assign pe_s1_c2 = pipe_en;
 	assign pe_s1_ctl = pipe_en;
 
 	assign pe_s1b_pxl = pipe_en_1;
@@ -1425,6 +1436,7 @@ module atg_dc_cursor #(
 	assign pe_s1b_pa1 = pipe_en_1;
 	assign pe_s1b_pa2 = pipe_en_1;
 	assign pe_s1b_c = pipe_en_1;
+	assign pe_s1b_c2 = pipe_en_1;
 	assign pe_s1b_ctl = pipe_en_1;
 	assign pe_s2a_pxl = pipe_en_1;
 	assign pe_s2a_pxh = pipe_en_1;
@@ -1440,6 +1452,7 @@ module atg_dc_cursor #(
 	assign pe_s2b_u1 = pipe_en_2;
 	assign pe_s2b_u2 = pipe_en_2;
 	assign pe_s2b_c = pipe_en_2;
+	assign pe_s2b_c2 = pipe_en_2;
 	assign pe_s2b_ctl = pipe_en_2;
 	assign pe_s2c_pxl = pipe_en_2;
 	assign pe_s2c_pxh = pipe_en_2;
@@ -1452,6 +1465,7 @@ module atg_dc_cursor #(
 	assign pe_s3a_vm1 = pipe_en_3;
 	assign pe_s3a_vm2 = pipe_en_3;
 	assign pe_s3a_v = pipe_en_3;
+	assign pe_s3a_v2 = pipe_en_3;
 	assign pe_s3a_ctl = pipe_en_3;
 	assign pe_s3b_pxl = pipe_en_3;
 	assign pe_s3b_pxh = pipe_en_3;
@@ -1459,6 +1473,7 @@ module atg_dc_cursor #(
 	assign pe_s3b_nt1 = pipe_en_3;
 	assign pe_s3b_nt2 = pipe_en_3;
 	assign pe_s3b_v = pipe_en_3;
+	assign pe_s3b_v2 = pipe_en_3;
 	assign pe_s3b_ctl = pipe_en_3;
 	assign pe_out_l = pipe_en_3;
 	assign pe_out_h = pipe_en_3;
@@ -1476,6 +1491,7 @@ module atg_dc_cursor #(
 	wire pe_s1_pxl = pipe_en;
 	wire pe_s1_pxh = pipe_en;
 	wire pe_s1_c = pipe_en;
+	wire pe_s1_c2 = pipe_en;
 	wire pe_s1_ctl = pipe_en;
 	wire pe_s1b_pxl = pipe_en_1;
 	wire pe_s1b_pxh = pipe_en_1;
@@ -1483,6 +1499,7 @@ module atg_dc_cursor #(
 	wire pe_s1b_pa1 = pipe_en_1;
 	wire pe_s1b_pa2 = pipe_en_1;
 	wire pe_s1b_c = pipe_en_1;
+	wire pe_s1b_c2 = pipe_en_1;
 	wire pe_s1b_ctl = pipe_en_1;
 	wire pe_s2a_pxl = pipe_en_1;
 	wire pe_s2a_pxh = pipe_en_1;
@@ -1497,6 +1514,7 @@ module atg_dc_cursor #(
 	wire pe_s2b_u1 = pipe_en_2;
 	wire pe_s2b_u2 = pipe_en_2;
 	wire pe_s2b_c = pipe_en_2;
+	wire pe_s2b_c2 = pipe_en_2;
 	wire pe_s2b_ctl = pipe_en_2;
 	wire pe_s2c_pxl = pipe_en_2;
 	wire pe_s2c_pxh = pipe_en_2;
@@ -1508,6 +1526,7 @@ module atg_dc_cursor #(
 	wire pe_s3a_vm1 = pipe_en_3;
 	wire pe_s3a_vm2 = pipe_en_3;
 	wire pe_s3a_v = pipe_en_3;
+	wire pe_s3a_v2 = pipe_en_3;
 	wire pe_s3a_ctl = pipe_en_3;
 	wire pe_s3b_pxl = pipe_en_3;
 	wire pe_s3b_pxh = pipe_en_3;
@@ -1515,6 +1534,7 @@ module atg_dc_cursor #(
 	wire pe_s3b_nt1 = pipe_en_3;
 	wire pe_s3b_nt2 = pipe_en_3;
 	wire pe_s3b_v = pipe_en_3;
+	wire pe_s3b_v2 = pipe_en_3;
 	wire pe_s3b_ctl = pipe_en_3;
 	wire pe_out_l = pipe_en_3;
 	wire pe_out_h = pipe_en_3;
@@ -2234,12 +2254,17 @@ module atg_dc_cursor #(
 		if (!rst_n) begin
 			st1_c0 <= 8'd0;
 			st1_c1 <= 8'd0;
-			st1_c2 <= 8'd0;
 		end else if (pe_s1_c) begin
 			st1_c0 <= mix_c[7:0];
 			st1_c1 <= mix_c[15:8];
-			st1_c2 <= mix_c[23:16];
 		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			st1_c2 <= 8'd0;
+		else if (pe_s1_c2)
+			st1_c2 <= mix_c[23:16];
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -2442,12 +2467,16 @@ module atg_dc_cursor #(
 		if (!rst_n) begin
 			st1b_c0 <= 8'd0;
 			st1b_c1 <= 8'd0;
-			st1b_c2 <= 8'd0;
 		end else if (pe_s1b_c) begin
 			st1b_c0 <= st1_c0;
 			st1b_c1 <= st1_c1;
-			st1b_c2 <= st1_c2;
 		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			st1b_c2 <= 8'd0;
+		else if (pe_s1b_c2)
+			st1b_c2 <= st1_c2;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -2605,12 +2634,16 @@ module atg_dc_cursor #(
 		if (!rst_n) begin
 			st2b_c0 <= 8'd0;
 			st2b_c1 <= 8'd0;
-			st2b_c2 <= 8'd0;
 		end else if (pe_s2b_c) begin
 			st2b_c0 <= st2a_c0;
 			st2b_c1 <= st2a_c1;
-			st2b_c2 <= st2a_c2;
 		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			st2b_c2 <= 8'd0;
+		else if (pe_s2b_c2)
+			st2b_c2 <= st2a_c2;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -2738,12 +2771,17 @@ module atg_dc_cursor #(
 		if (!rst_n) begin
 			st3a_v0 <= 8'd0;
 			st3a_v1 <= 8'd0;
-			st3a_v2 <= 8'd0;
 		end else if (pe_s3a_v) begin
 			st3a_v0 <= st2c_v0;
 			st3a_v1 <= st2c_v1;
-			st3a_v2 <= st2c_v2;
 		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			st3a_v2 <= 8'd0;
+		else if (pe_s3a_v2)
+			st3a_v2 <= st2c_v2;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -2827,12 +2865,17 @@ module atg_dc_cursor #(
 		if (!rst_n) begin
 			st3b_v0 <= 8'd0;
 			st3b_v1 <= 8'd0;
-			st3b_v2 <= 8'd0;
 		end else if (pe_s3b_v) begin
 			st3b_v0 <= st3a_v0;
 			st3b_v1 <= st3a_v1;
-			st3b_v2 <= st3a_v2;
 		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			st3b_v2 <= 8'd0;
+		else if (pe_s3b_v2)
+			st3b_v2 <= st3a_v2;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -2886,8 +2929,10 @@ module atg_dc_cursor #(
 
 	wire [1:0] st3b_fmt_lo, st3b_fmt_hi;
 `ifdef SYNTH_KINTEX7
-	assign st3b_fmt_lo = st3b_fmt;
-	assign st3b_fmt_hi = st3b_fmt;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_l0 (.I0(st3b_fmt[0]), .O(st3b_fmt_lo[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_l1 (.I0(st3b_fmt[1]), .O(st3b_fmt_lo[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_h0 (.I0(st3b_fmt[0]), .O(st3b_fmt_hi[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_h1 (.I0(st3b_fmt[1]), .O(st3b_fmt_hi[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign st3b_fmt_lo = st3b_fmt;
 	assign st3b_fmt_hi = st3b_fmt;

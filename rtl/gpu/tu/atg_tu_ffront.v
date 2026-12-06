@@ -127,10 +127,10 @@ module atg_tu_ffront (
 	(* extract_reset = "no", max_fanout = 16 *) reg [9:0] wl1_u3x, wl1_a3x;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] bil1_u;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] bil1_u_3x;
-	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] bil1_v;
+	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [4:0] bil1_v;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] p17_1;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] p17_1_3x;
-	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] p18_1;
+	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [4:0] p18_1;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg esgn1;
 	always @(posedge clk) begin
 		op1 <= i_op;
@@ -149,10 +149,10 @@ module atg_tu_ffront (
 		wl1_a3x <= i_wl_a3x;
 		bil1_u <= {3{i_bil}};
 		bil1_u_3x <= {4{i_bil}};
-		bil1_v <= {4{i_bil}};
+		bil1_v <= {5{i_bil}};
 		p17_1 <= {3{i_p17}};
 		p17_1_3x <= {4{i_p17}};
-		p18_1 <= {4{i_p18}};
+		p18_1 <= {5{i_p18}};
 		esgn1 <= (i_ifmt == 4'd7 || i_ifmt == 4'd9);
 	end
 
@@ -185,8 +185,8 @@ module atg_tu_ffront (
 	am_add #(.W(5)) u_ra3_hi1 (.a(~wl1_a3x[9:5]), .b(5'd24), .ci(1'b1), .s(ra3_hi1), .co(ra3_c10_1));
 	assign ra_3x = {ra3_c5 ? ra3_hi1 : ra3_hi0, ra3_lo};
 
-	wire [8:0] wv_nxt = !bil1_v[0] ? 9'd256 : ft1_1[0] ? {1'b0, wl1[15:8]} : rv;
-	wire [8:0] wb_nxt = p18_1[0]   ? {1'b0, wl1[23:16]} : rl;
+	wire [8:0] wv_nxt = {!bil1_v[0] ? 4'd8 : ft1_1[0] ? {1'b0, wl1[15:13]} : rv[8:5], !bil1_v[4] ? 5'd0 : ft1_1[0] ? wl1[12:8] : rv[4:0]};
+	wire [8:0] wb_nxt = {p18_1[0] ? {1'b0, wl1[23:21]} : rl[8:5], p18_1[4] ? wl1[20:16] : rl[4:0]};
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [8:0] wu2_a, wu2_b, wu2_c, wv2_a, wv2_b, wv2_a_hi, wv2_b_hi, wa2_a, wa2_b, wa2_c, wb2_a, wb2_b, wb2_a_hi, wb2_b_hi;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [9:0] wu2_3x_a, wu2_3x_b, wa2_3x_a, wa2_3x_b;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] wv2_oh_lo [0:3], wv2_oh_hi [0:3], wb2_oh_lo [0:3], wb2_oh_hi [0:3];
@@ -674,7 +674,7 @@ module atg_tu_ffront (
 		(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg cst1_0_lo, cst1_0_hi, cst1_1_lo, cst1_1_hi, cst1_2_lo, cst1_2_hi, cst1_3_lo, cst1_3_hi, cst1_k;
 		(* extract_reset = "no" *) reg [31:0] cval1;
 		(* extract_reset = "no", ram_style = "registers" *) reg [15:0] fld1_lo;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [15:0] fld1_lo_uc;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [15:0] fld1_lo_uc, fld1_lo_uc_b;
 		(* extract_reset = "no", ram_style = "registers" *) reg [15:0] fld1_hi;
 		(* extract_reset = "no", ram_style = "registers", keep = "true", equivalent_register_removal = "no" *) reg [7:0] fld1_srgb_0, fld1_srgb_1, fld1_srgb_2, fld1_srgb_3, fld1_srgb_4, fld1_srgb_5, fld1_srgb_6, fld1_srgb_7;
 		(* extract_reset = "no" *) reg [7:0] fx_half_a_r, fx_half_b_r;
@@ -698,6 +698,7 @@ module atg_tu_ffront (
 			cval1 <= cval0;
 			fld1_lo <= fsel_lo_m;
 			fld1_lo_uc <= fsel_lo_m;
+			fld1_lo_uc_b <= fsel_lo_m;
 			fld1_hi <= fsel_hi_m;
 			fld1_srgb_0 <= fsel_0 & msk_u1_0_sa;
 			fld1_srgb_1 <= fsel_0 & msk_u1_0_sa;
@@ -779,9 +780,9 @@ module atg_tu_ffront (
 		genvar guc;
 		for (guc = 0; guc < 8; guc = guc + 1) begin : g_uc_r
 			wire w8_b_g   = w8_1_cp[guc];
-			wire neg_1_g  = w8_b_g ? fld1_lo_uc[7] : fld1_lo_uc[15];
+			wire neg_1_g  = w8_b_g ? fld1_lo_uc_b[7] : fld1_lo_uc_b[15];
 			wire sn_neg_g = (ty1_sn1[guc] == ATG_FMT_SNORM) && neg_1_g;
-			wire [7:0] uc1_g = sn_neg_g ? (w8_b_g ? 8'd0 : n16[15:8]) : fld1_lo_uc[15:8];
+			wire [7:0] uc1_g = sn_neg_g ? (w8_b_g ? 8'd0 : n16[15:8]) : fld1_lo_uc_b[15:8];
 			assign uc_rep[guc] = {uc_2, uc1_g, uc_0};
 		end
 
@@ -952,6 +953,7 @@ module atg_tu_ffront (
 		(* extract_reset = "no", max_fanout = 16 *) reg [2:0] kind2;
 		(* extract_reset = "no", keep = "true" *) reg [7:0] dir2_0, dir2_1, dir2_2, dir2_3;
 		(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg [23:0] uc2_0, uc2_1, uc2_2, uc2_3, uc2_4, uc2_5, uc2_6, uc2_7;
+		(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg [23:0] uc2_8, uc2_9, uc2_10, uc2_11, uc2_12, uc2_13, uc2_14, uc2_15;
 		(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg [3:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3, uw_code2_4, uw_code2_5, uw_code2_6, uw_code2_7, uw_code2_8, uw_code2_9, uw_code2_10, uw_code2_11, uw_code2_12, uw_code2_13, uw_code2_14, uw_code2_15;
 		(* extract_reset = "no" *) reg neg2, snmin2, hs2;
 		(* extract_reset = "no" *) reg [4:0] he2;
@@ -963,14 +965,14 @@ module atg_tu_ffront (
 			dir2_1 <= dir_u2_1;
 			dir2_2 <= dir_u2_2;
 			dir2_3 <= dir_u2_3;
-			uc2_0 <= uc_rep[0];
-			uc2_1 <= uc_rep[1];
-			uc2_2 <= uc_rep[2];
-			uc2_3 <= uc_rep[3];
-			uc2_4 <= uc_rep[4];
-			uc2_5 <= uc_rep[5];
-			uc2_6 <= uc_rep[6];
-			uc2_7 <= uc_rep[7];
+			uc2_0 <= uc_rep[0]; uc2_1 <= uc_rep[0];
+			uc2_2 <= uc_rep[1]; uc2_3 <= uc_rep[1];
+			uc2_4 <= uc_rep[2]; uc2_5 <= uc_rep[2];
+			uc2_6 <= uc_rep[3]; uc2_7 <= uc_rep[3];
+			uc2_8 <= uc_rep[4]; uc2_9 <= uc_rep[4];
+			uc2_10 <= uc_rep[5]; uc2_11 <= uc_rep[5];
+			uc2_12 <= uc_rep[6]; uc2_13 <= uc_rep[6];
+			uc2_14 <= uc_rep[7]; uc2_15 <= uc_rep[7];
 			uw_code2_0 <= uw_code_u2;
 			uw_code2_1 <= uw_code_u2;
 			uw_code2_2 <= uw_code_u2;
@@ -1016,21 +1018,21 @@ module atg_tu_ffront (
 		endfunction
 
 		wire [79:0] r_full_0  = calc_r(uw_code2_0,  uc2_0);
-		wire [79:0] r_full_1  = calc_r(uw_code2_1,  uc2_0);
-		wire [79:0] r_full_2  = calc_r(uw_code2_2,  uc2_1);
-		wire [79:0] r_full_3  = calc_r(uw_code2_3,  uc2_1);
-		wire [79:0] r_full_4  = calc_r(uw_code2_4,  uc2_2);
-		wire [79:0] r_full_5  = calc_r(uw_code2_5,  uc2_2);
-		wire [79:0] r_full_6  = calc_r(uw_code2_6,  uc2_3);
-		wire [79:0] r_full_7  = calc_r(uw_code2_7,  uc2_3);
-		wire [79:0] r_full_8  = calc_r(uw_code2_8,  uc2_4);
-		wire [79:0] r_full_9  = calc_r(uw_code2_9,  uc2_4);
-		wire [79:0] r_full_10 = calc_r(uw_code2_10, uc2_5);
-		wire [79:0] r_full_11 = calc_r(uw_code2_11, uc2_5);
-		wire [79:0] r_full_12 = calc_r(uw_code2_12, uc2_6);
-		wire [79:0] r_full_13 = calc_r(uw_code2_13, uc2_6);
-		wire [79:0] r_full_14 = calc_r(uw_code2_14, uc2_7);
-		wire [79:0] r_full_15 = calc_r(uw_code2_15, uc2_7);
+		wire [79:0] r_full_1  = calc_r(uw_code2_1,  uc2_1);
+		wire [79:0] r_full_2  = calc_r(uw_code2_2,  uc2_2);
+		wire [79:0] r_full_3  = calc_r(uw_code2_3,  uc2_3);
+		wire [79:0] r_full_4  = calc_r(uw_code2_4,  uc2_4);
+		wire [79:0] r_full_5  = calc_r(uw_code2_5,  uc2_5);
+		wire [79:0] r_full_6  = calc_r(uw_code2_6,  uc2_6);
+		wire [79:0] r_full_7  = calc_r(uw_code2_7,  uc2_7);
+		wire [79:0] r_full_8  = calc_r(uw_code2_8,  uc2_8);
+		wire [79:0] r_full_9  = calc_r(uw_code2_9,  uc2_9);
+		wire [79:0] r_full_10 = calc_r(uw_code2_10, uc2_10);
+		wire [79:0] r_full_11 = calc_r(uw_code2_11, uc2_11);
+		wire [79:0] r_full_12 = calc_r(uw_code2_12, uc2_12);
+		wire [79:0] r_full_13 = calc_r(uw_code2_13, uc2_13);
+		wire [79:0] r_full_14 = calc_r(uw_code2_14, uc2_14);
+		wire [79:0] r_full_15 = calc_r(uw_code2_15, uc2_15);
 
 		wire [79:0] r_u3 = {
 			r_full_15[79:75], r_full_14[74:70], r_full_13[69:65], r_full_12[64:60],
@@ -1496,7 +1498,7 @@ module atg_tu_ffront (
 	end
 
 	/* P4->P5->P6->P7 (n6_q): 18x18 unsigned product truncated to [32:0] (exact 33 bits) */
-	wire [32:0] n_pp [0:17];
+	(* keep = "true", dont_touch = "true" *) wire [32:0] n_pp [0:17];
 	generate
 	for (gw_i = 0; gw_i < 18; gw_i = gw_i + 1) begin : g_npp
 		wire [17:0] ra = (gw_i < 6) ? wuv4_r[0] : (gw_i < 12) ? wuv4_r[1] : wuv4_r[2];

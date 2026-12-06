@@ -199,6 +199,7 @@ module atg_su_sched #(
 	wire        lanes_co_unused;
 	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_r[7:0]};
 	(* dont_touch = "true" *) reg [23:0] lanes_r;
+	(* dont_touch = "true" *) reg [3:0]  lanes_q_b;
 	(* dont_touch = "true" *) reg [4:0]  lanes_r_b;
 	am_mul #(.AW(9), .BW(9), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x_eff), .b(wg_y_eff), .p(lanes_xy));
 	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_lo (.clk(clk), .en(1'b1), .a(lanes_xy[7:0]),  .b(wg_z_r3_lo), .p(lanes_lo_w));
@@ -206,8 +207,8 @@ module atg_su_sched #(
 	am_add #(.W(16)) u_lanes_add (.a(lanes_hi_r), .b({8'd0, lanes_lo_r[15:8]}), .ci(1'b0), .s(lanes_hi_sum), .co(lanes_co_unused));
 
 	/* Pure-LUT ceil(lanes_r / 32) clamped to NWARPS (0 CARRY4s, <= 3 LUTs) */
-	wire [3:0] q_lanes = lanes_r[8:5];
-	wire       rem_nz  = |lanes_r[4:0];
+	wire [3:0] q_lanes = lanes_q_b;
+	wire       rem_nz  = |lanes_r_b;
 	wire       hi_nz   = |lanes_r[23:9];
 	wire [3:0] q_p1    = {q_lanes[3] ^ (&q_lanes[2:0]), q_lanes[2] ^ (&q_lanes[1:0]), q_lanes[1] ^ q_lanes[0], ~q_lanes[0]};
 	wire [3:0] nw_cand = rem_nz ? q_p1 : q_lanes;
@@ -225,6 +226,7 @@ module atg_su_sched #(
 			lanes_lo_r <= 16'd0;
 			lanes_hi_r <= 16'd0;
 			lanes_r    <= 24'd1;
+			lanes_q_b  <= 4'd0;
 			lanes_r_b  <= 5'd1;
 			nw         <= 4'd1;
 			nw_m1_r    <= 4'd0;
@@ -237,6 +239,7 @@ module atg_su_sched #(
 			lanes_lo_r <= lanes_lo_w;
 			lanes_hi_r <= lanes_hi_w;
 			lanes_r    <= lanes;
+			lanes_q_b  <= lanes[8:5];
 			lanes_r_b  <= lanes[4:0];
 			nw         <= nw_nxt;
 			nw_m1_r    <= nw_m1_w;

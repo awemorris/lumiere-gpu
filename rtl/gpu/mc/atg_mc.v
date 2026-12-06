@@ -242,17 +242,31 @@ module atg_mc #(
 	wire [NCLIENT-1:0] dc_preempt = (HAS_DC != 0 && (dc_urgent || dc_panic) && c_req_valid[RC]) ?
 		(~({{(NCLIENT-1){1'b0}}, 1'b1} << RC) & ~{{(NCLIENT-1){1'b0}}, 1'b1}) : {NCLIENT{1'b0}};
 
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst0 (.I0(rst_n), .O(mc_rst_sync));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *) wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst0 (.I0(rst_n), .O(mc_rst_sync));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
+`else
+	wire mc_rst_sync = !rst_n;
+`endif
+
 	reg [NCLIENT-1:0] tree_hold_r;
 `ifdef SYNTH_KINTEX7
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge mc_rst_sync) begin
+		if (mc_rst_sync)
 			tree_hold_r <= {NCLIENT{1'b0}};
 		else
 			tree_hold_r <= ({NCLIENT{quiesce}} & ~QUIESCE_EXEMPT) | dc_preempt;
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge mc_rst_sync) begin
+		if (mc_rst_sync)
 			tree_hold_r <= {NCLIENT{1'b0}};
 		else
 			tree_hold_r <= ({NCLIENT{quiesce}} & ~QUIESCE_EXEMPT) | dc_preempt;
@@ -276,19 +290,9 @@ module atg_mc #(
 	wire m_bready_raw;
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst0 (.I0(rst_n), .O(mc_rst_sync));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
-
 	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst0 (.I0(rst_n), .O(mc_rst_sync));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
-
 	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
 `else
@@ -534,8 +538,8 @@ module atg_mc #(
 	(* keep = "true", dont_touch = "true" *) reg [19:0] m_out_q2;
 	reg                    m_idle_q;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge mc_rst_sync) begin
+		if (mc_rst_sync) begin
 			l2_rsp_q1_v <= 1'b0;
 			l2_rsp_q1_w <= 1'b0;
 			l2_rsp_q1_e <= 1'b0;
@@ -611,8 +615,8 @@ module atg_mc #(
 	wire [UW-1:0] mmu_walk_user = { {(RW){1'b0}}, MMU_WALK_KEY, 8'd0 } | ( {{(UW-1){1'b0}}, 1'b1} << 16 );
 	assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && g_ready;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge mc_rst_sync) begin
+		if (mc_rst_sync) begin
 			mmu_walk_busy_r <= 1'b0;
 			mmu_walk_off_r <= {(LINE_SHIFT-3){1'b0}};
 			mmu_walk_rsp_valid <= 1'b0;
@@ -713,19 +717,22 @@ module atg_mc #(
 `else
 `ifdef SYNTH_KINTEX7
 	localparam RSP_NSLICE = LINE_BITS / 16;
+	wire m_out_g0, m_out_g1;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mog0 (.I0(m_out), .O(m_out_g0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mog1 (.I0(m_out), .O(m_out_g1));
 	wire [RSP_NSLICE:0] m_out_b;
 	wire [LINE_BITS-1:0] rsp_line;
 	genvar grs;
 	generate
 		for (grs = 0; grs < RSP_NSLICE; grs = grs + 1) begin : g_mout_buf
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mo (
-				.I0(m_out), .O(m_out_b[grs])
+				.I0((grs < (RSP_NSLICE / 2)) ? m_out_g0 : m_out_g1), .O(m_out_b[grs])
 			);
 			assign rsp_line[grs*16 +: 16] = m_out_b[grs] ? l2_rsp_rdata[grs*16 +: 16] : 16'd0;
 		end
 	endgenerate
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mo_hdr (
-		.I0(m_out), .O(m_out_b[RSP_NSLICE])
+		.I0(m_out_g1), .O(m_out_b[RSP_NSLICE])
 	);
 	wire [RW-1:0] rsp_route_b = m_out_b[RSP_NSLICE] ? l2_rsp_user[16 +: RW] : err_route;
 	wire [RFW-1:0] rsp_flit = {rsp_line, rsp_route_b, m_out_b[RSP_NSLICE] ? l2_rsp_user[7:0] : err_tag,
@@ -796,8 +803,8 @@ module atg_mc #(
 	reg [LA_W-1:0] bad_line_r;
 	reg bad_prot_r, bad_mem_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge mc_rst_sync) begin
+		if (mc_rst_sync) begin
 			bad_r  <= 1'b0;
 			bad_rq <= 7'd0;
 			bad_head_r <= {HPW{1'b0}};
@@ -816,11 +823,12 @@ module atg_mc #(
 
 `ifdef SYNTH_KINTEX7
 	wire err_load_raw = bad_r;
-	wire [3:0] err_load_b;
+	wire [4:0] err_load_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_el0 (.I0(err_load_raw), .O(err_load_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_el1 (.I0(err_load_raw), .O(err_load_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_el2 (.I0(err_load_raw), .O(err_load_b[2]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_el3 (.I0(err_load_raw), .O(err_load_b[3]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_el4 (.I0(err_load_raw), .O(err_load_b[4]));
 
 	always @(posedge clk or posedge mc_rst_sync) begin
 		if (mc_rst_sync) begin
@@ -858,8 +866,10 @@ module atg_mc #(
 				fault_client <= bad_head_r[19:12];
 				fault_write <= bad_head_r[1];
 				fault_prot <= bad_prot_r;
-				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_mem <= bad_mem_r;
+			end
+			if (err_load_b[4]) begin
+				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_tag <= bad_head_r[11:4];
 			end
 			if (err_load_b[2]) begin
@@ -914,8 +924,10 @@ module atg_mc #(
 				fault_client <= bad_head_r[19:12];
 				fault_write <= bad_head_r[1];
 				fault_prot <= bad_prot_r;
-				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_mem <= bad_mem_r;
+			end
+			if (err_load_b[4]) begin
+				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_tag <= bad_head_r[11:4];
 			end
 			if (err_load_b[2]) begin
@@ -1218,11 +1230,11 @@ module atg_mc #(
 	reg ar_sk_in_rdy, ar_sk_out_val, ar_sk_val;
 	reg [AX_SKW-1:0] ar_sk_out_d, ar_sk_d;
 
-	wire [2:0] wv_g, wr_g, wb_g, mw_g;
+	wire [4:0] wv_g, wr_g, wb_g, mw_g;
 	wire rv_g, rr_g;
 	genvar g_wg;
 	generate
-		for (g_wg = 0; g_wg < 3; g_wg = g_wg + 1) begin : g_w_ctrl_grp
+		for (g_wg = 0; g_wg < 5; g_wg = g_wg + 1) begin : g_w_ctrl_grp
 			if (HAS_PROT == 0 && HAS_DC == 0 && HAS_L2 == 0 && HAS_MMU_WALK == 0) begin : g_wv_direct
 				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00400000)) u_wv (
 					.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(a_head[1]),
@@ -1429,9 +1441,10 @@ module atg_mc #(
 
 	wire m_rv_g0;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mrv0 (.I0(m_rvalid), .O(m_rv_g0));
-	wire ax_r_done, ax_r_done_u;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdone  (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneu (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u));
+	wire ax_r_done, ax_r_done_u, ax_r_done_u_hi;
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdone   (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneu  (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneuh (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u_hi));
 	assign m_bready_raw = !ax_r_done;
 	wire ax_b_fire = m_bvalid && m_bready_raw;
 
@@ -1457,11 +1470,14 @@ module atg_mc #(
 			assign ax_wq_any[g_id] = wq_oval;
 			wire wq_push = (ax_wr_take && ax_q_id == GID) && ax_wq_rdy[g_id];
 			wire wq_pop = wq_oval && (ax_b_fire && ax_b_id == GID);
-			wire [AX_O-1:0] wq_rp_b;
+			wire [AX_O-1:0] wq_rp_b, wq_rp_b_hi;
 			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_wq_rpb
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb (.I0(wq_rp[g_fe]), .O(wq_rp_b[g_fe]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb   (.I0(wq_rp[g_fe]), .O(wq_rp_b[g_fe]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb_h (.I0(wq_rp[g_fe]), .O(wq_rp_b_hi[g_fe]));
 			end
-			assign ax_wq_user[g_id*UW +: UW] = wq_mem[wq_rp_b];
+			localparam integer UW_LO = UW / 2;
+			assign ax_wq_user[g_id*UW +: UW_LO] = wq_mem[wq_rp_b][UW_LO-1:0];
+			assign ax_wq_user[g_id*UW + UW_LO +: (UW - UW_LO)] = wq_mem[wq_rp_b_hi][UW-1:UW_LO];
 			wire [AX_D-1:0] wq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_m
 				wire wq_m0 = (wq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -1488,22 +1504,22 @@ module atg_mc #(
 				if (AX_NID == 1 && AX_O == 2) begin : g_wq_we_fast
 					localparam [15:0] WQ_HIT_INIT = (16'h0008 << (g_fe * 4));
 					(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(WQ_HIT_INIT)) u_wm (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(wq_wp[0]), .I3(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(wq_wp[0]), .I3(wq_wp[1]),
 						.O(wq_we_m)
 					);
 					(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(WQ_HIT_INIT)) u_wk (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(wq_wp[0]), .I3(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(wq_wp[0]), .I3(wq_wp[1]),
 						.O(wq_we_k)
 					);
 					wire unused_wq_hw = wq_hit_w;
 				end else if (AX_NID == 2 && AX_O == 2) begin : g_wq_we_fast2
 					localparam [31:0] WQ_HIT_INIT = (32'h00000001 << {g_fe[1:0], GID, 2'b11});
 					(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(WQ_HIT_INIT)) u_wm (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
 						.O(wq_we_m)
 					);
 					(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(WQ_HIT_INIT)) u_wk (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
 						.O(wq_we_k)
 					);
 					wire unused_wq_hw = wq_hit_w;
@@ -1545,11 +1561,14 @@ module atg_mc #(
 			assign ax_rq_any[g_id] = rq_oval;
 			wire rq_push = (ax_rd_take && ax_q_id == GID) && ax_rq_rdy[g_id];
 			wire rq_pop = rq_oval && (ax_r_done && ax_r_id == GID);
-			wire [AX_O-1:0] rq_rp_b;
+			wire [AX_O-1:0] rq_rp_b, rq_rp_b_hi;
 			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_rq_rpb
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb (.I0(rq_rp[g_fe]), .O(rq_rp_b[g_fe]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb   (.I0(rq_rp[g_fe]), .O(rq_rp_b[g_fe]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb_h (.I0(rq_rp[g_fe]), .O(rq_rp_b_hi[g_fe]));
 			end
-			assign ax_rq_user[g_id*UW +: UW] = rq_mem[rq_rp_b];
+			localparam integer UW_RLO = UW / 2;
+			assign ax_rq_user[g_id*UW +: UW_RLO] = rq_mem[rq_rp_b][UW_RLO-1:0];
+			assign ax_rq_user[g_id*UW + UW_RLO +: (UW - UW_RLO)] = rq_mem[rq_rp_b_hi][UW-1:UW_RLO];
 			wire [AX_D-1:0] rq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_m
 				wire rq_m0 = (rq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -1666,7 +1685,7 @@ module atg_mc #(
 	genvar g_ws, g_wb;
 	generate
 		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_wbuf_s
-			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 * 3 / 8)) ? 1 : 0);
+			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 / 2)) ? 1 : ((g_ws >= (N_W16 / 4)) ? 3 : 0));
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[GRP]), .I1(wr_g[GRP]), .I2(wb_g[GRP]), .I3(mw_g[GRP]),
 				.O(w_en_b[g_ws])
@@ -1712,11 +1731,19 @@ module atg_mc #(
 		end
 	endgenerate
 
+	wire w_en_beat, w_sel_beat;
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we_beat (
+		.I0(wv_g[3]), .I1(wr_g[3]), .I2(wb_g[3]), .I3(mw_g[3]),
+		.O(w_en_beat)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ws_beat (
+		.I0(wv_g[3]), .I1(wr_g[3]), .O(w_sel_beat)
+	);
 	wire [7:0] ax_w_beat_mux;
 	generate
 		for (g_wb = 0; g_wb < 8; g_wb = g_wb + 1) begin : g_wbeat_mx
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h2)) u_bm (
-				.I0(ax_w_beat_n[g_wb]), .I1(w_sel_b[0]), .O(ax_w_beat_mux[g_wb])
+				.I0(ax_w_beat_n[g_wb]), .I1(w_sel_beat), .O(ax_w_beat_mux[g_wb])
 			);
 		end
 	endgenerate
@@ -1726,7 +1753,7 @@ module atg_mc #(
 			ax_w_busy <= 1'b0;
 			ax_w_beat <= 8'd0;
 		end else begin
-			if (w_en_b[0])
+			if (w_en_beat)
 				ax_w_beat <= ax_w_beat_mux;
 			if (ax_wr_take) begin
 				ax_w_busy <= 1'b1;
@@ -1763,7 +1790,8 @@ module atg_mc #(
 		end else begin
 			ax_rsp_valid_r <= ax_r_done || ax_b_fire;
 			ax_rsp_write_r <= !ax_r_done;
-			ax_rsp_user_r <= ax_r_done_u ? ax_rq_user[ax_r_id*UW +: UW] : ax_wq_user[ax_b_id*UW +: UW];
+			ax_rsp_user_r[7:0] <= ax_r_done_u ? ax_rq_user[ax_r_id*UW +: 8] : ax_wq_user[ax_b_id*UW +: 8];
+			ax_rsp_user_r[UW-1:8] <= ax_r_done_u_hi ? ax_rq_user[ax_r_id*UW + 8 +: (UW - 8)] : ax_wq_user[ax_b_id*UW + 8 +: (UW - 8)];
 			ax_rsp_error_r <= ax_r_done ? (ax_r_errs[ax_r_id] | m_rresp[1]) : m_bresp[1];
 		end
 	end
@@ -1826,11 +1854,11 @@ module atg_mc #(
 	reg ar_sk_in_rdy, ar_sk_out_val, ar_sk_val;
 	reg [AX_SKW-1:0] ar_sk_out_d, ar_sk_d;
 
-	wire [2:0] wv_g, wr_g, wb_g, mw_g;
+	wire [4:0] wv_g, wr_g, wb_g, mw_g;
 	wire rv_g, rr_g;
 	genvar g_wg;
 	generate
-		for (g_wg = 0; g_wg < 3; g_wg = g_wg + 1) begin : g_w_ctrl_grp
+		for (g_wg = 0; g_wg < 5; g_wg = g_wg + 1) begin : g_w_ctrl_grp
 			assign wv_g[g_wg] = (HAS_PROT == 0 && HAS_DC == 0 && HAS_L2 == 0 && HAS_MMU_WALK == 0) ?
 				(!err_v && a_full && a_ap && !a_head[2] && a_head[1]) :
 				(axi_req_valid && axi_req_write);
@@ -1992,9 +2020,10 @@ module atg_mc #(
 
 	wire m_rv_g0;
 	assign m_rv_g0 = m_rvalid;
-	wire ax_r_done, ax_r_done_u;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdone  (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneu (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u));
+	wire ax_r_done, ax_r_done_u, ax_r_done_u_hi;
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdone   (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneu  (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_rdoneuh (.I0(m_rvalid), .I1(m_rlast), .O(ax_r_done_u_hi));
 	assign m_bready_raw = !ax_r_done;
 	wire ax_b_fire = m_bvalid && m_bready_raw;
 
@@ -2051,22 +2080,22 @@ module atg_mc #(
 				if (AX_NID == 1 && AX_O == 2) begin : g_wq_we_fast
 					localparam [15:0] WQ_HIT_INIT = (16'h0008 << (g_fe * 4));
 					(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(WQ_HIT_INIT)) u_wm (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(wq_wp[0]), .I3(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(wq_wp[0]), .I3(wq_wp[1]),
 						.O(wq_we_m)
 					);
 					(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(WQ_HIT_INIT)) u_wk (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(wq_wp[0]), .I3(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(wq_wp[0]), .I3(wq_wp[1]),
 						.O(wq_we_k)
 					);
 					wire unused_wq_hw = wq_hit_w;
 				end else if (AX_NID == 2 && AX_O == 2) begin : g_wq_we_fast2
 					localparam [31:0] WQ_HIT_INIT = (32'h00000001 << {g_fe[1:0], GID, 2'b11});
 					(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(WQ_HIT_INIT)) u_wm (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
 						.O(wq_we_m)
 					);
 					(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(WQ_HIT_INIT)) u_wk (
-						.I0(wv_g[0]), .I1(wr_g[0]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
+						.I0(wv_g[4]), .I1(wr_g[4]), .I2(ax_q_id), .I3(wq_wp[0]), .I4(wq_wp[1]),
 						.O(wq_we_k)
 					);
 					wire unused_wq_hw = wq_hit_w;
@@ -2227,7 +2256,7 @@ module atg_mc #(
 	genvar g_ws, g_wb;
 	generate
 		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_wbuf_s
-			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 * 3 / 8)) ? 1 : 0);
+			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 / 2)) ? 1 : ((g_ws >= (N_W16 / 4)) ? 3 : 0));
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we (
 				.I0(wv_g[GRP]), .I1(wr_g[GRP]), .I2(wb_g[GRP]), .I3(mw_g[GRP]),
 				.O(w_en_b[g_ws])
@@ -2273,11 +2302,19 @@ module atg_mc #(
 		end
 	endgenerate
 
+	wire w_en_beat, w_sel_beat;
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_we_beat (
+		.I0(wv_g[3]), .I1(wr_g[3]), .I2(wb_g[3]), .I3(mw_g[3]),
+		.O(w_en_beat)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ws_beat (
+		.I0(wv_g[3]), .I1(wr_g[3]), .O(w_sel_beat)
+	);
 	wire [7:0] ax_w_beat_mux;
 	generate
 		for (g_wb = 0; g_wb < 8; g_wb = g_wb + 1) begin : g_wbeat_mx
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h2)) u_bm (
-				.I0(ax_w_beat_n[g_wb]), .I1(w_sel_b[0]), .O(ax_w_beat_mux[g_wb])
+				.I0(ax_w_beat_n[g_wb]), .I1(w_sel_beat), .O(ax_w_beat_mux[g_wb])
 			);
 		end
 	endgenerate
@@ -2287,7 +2324,7 @@ module atg_mc #(
 			ax_w_busy <= 1'b0;
 			ax_w_beat <= 8'd0;
 		end else begin
-			if (w_en_b[0])
+			if (w_en_beat)
 				ax_w_beat <= ax_w_beat_mux;
 			if (ax_wr_take) begin
 				ax_w_busy <= 1'b1;
@@ -2322,7 +2359,8 @@ module atg_mc #(
 		end else begin
 			ax_rsp_valid_r <= ax_r_done || ax_b_fire;
 			ax_rsp_write_r <= !ax_r_done;
-			ax_rsp_user_r <= ax_r_done_u ? ax_rq_user[ax_r_id*UW +: UW] : ax_wq_user[ax_b_id*UW +: UW];
+			ax_rsp_user_r[7:0] <= ax_r_done_u ? ax_rq_user[ax_r_id*UW +: 8] : ax_wq_user[ax_b_id*UW +: 8];
+			ax_rsp_user_r[UW-1:8] <= ax_r_done_u_hi ? ax_rq_user[ax_r_id*UW + 8 +: (UW - 8)] : ax_wq_user[ax_b_id*UW + 8 +: (UW - 8)];
 			ax_rsp_error_r <= ax_r_done ? (ax_r_errs[ax_r_id] | m_rresp[1]) : m_bresp[1];
 		end
 	end

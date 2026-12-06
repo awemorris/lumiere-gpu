@@ -404,16 +404,54 @@ module atg_rx_scan #(
 			ms4_fq_s_lo <= ms4_a; ms4_fq_s_hi <= ms4_a; ms4_fq_c <= ms4_a; ms4_triv_r <= ms4_a;
 		end
 `else
+	(* keep = "true", dont_touch = "true" *) reg ms4_fq_s_lo_k7, ms4_fq_s_hi_k7, ms4_fq_c_k7;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] ms2_cov_k7;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [47:0] ms2_es_k7_0, ms2_es_k7_1, ms2_es_k7_2, ms2_es_k7_3;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] ms2_comb_k7, ms2_triv_k7, ms2_act_k7;
+	(* keep = "true" *) wire [11:0] ms2_es_d_rep = {12{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+	(* keep = "true" *) wire [11:0] ms2_es_ce_rep = {12{st_we && st_idx == GHCI_S_MS_CTRL}};
 	always @(posedge clk or posedge rst_n_inv)
 		if (rst_n_inv) begin
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
+			ms2_cov_k7     <= 2'd0;
+			ms2_es_k7_0    <= 48'd0;
+			ms2_es_k7_1    <= 48'd0;
+			ms2_es_k7_2    <= 48'd0;
+			ms2_es_k7_3    <= 48'd0;
+			ms2_comb_k7    <= 4'd0;
+			ms2_triv_k7    <= 4'd0;
+			ms2_act_k7     <= 4'd0;
+			ms4_fq_s_lo_k7 <= 1'b0;
+			ms4_fq_s_hi_k7 <= 1'b0;
+			ms4_fq_c_k7    <= 1'b0;
 			kill <= 4'd0;
-		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
-			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
-			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
-		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
-			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
+		end else begin
+			if (ms2_es_ce_rep[0])  ms2_es_k7_0[15:0]  <= {16{ms2_es_d_rep[0]}};
+			if (ms2_es_ce_rep[1])  ms2_es_k7_0[31:16] <= {16{ms2_es_d_rep[1]}};
+			if (ms2_es_ce_rep[2])  ms2_es_k7_0[47:32] <= {16{ms2_es_d_rep[2]}};
+			if (ms2_es_ce_rep[3])  ms2_es_k7_1[15:0]  <= {16{ms2_es_d_rep[3]}};
+			if (ms2_es_ce_rep[4])  ms2_es_k7_1[31:16] <= {16{ms2_es_d_rep[4]}};
+			if (ms2_es_ce_rep[5])  ms2_es_k7_1[47:32] <= {16{ms2_es_d_rep[5]}};
+			if (ms2_es_ce_rep[6])  ms2_es_k7_2[15:0]  <= {16{ms2_es_d_rep[6]}};
+			if (ms2_es_ce_rep[7])  ms2_es_k7_2[31:16] <= {16{ms2_es_d_rep[7]}};
+			if (ms2_es_ce_rep[8])  ms2_es_k7_2[47:32] <= {16{ms2_es_d_rep[8]}};
+			if (ms2_es_ce_rep[9])  ms2_es_k7_3[15:0]  <= {16{ms2_es_d_rep[9]}};
+			if (ms2_es_ce_rep[10]) ms2_es_k7_3[31:16] <= {16{ms2_es_d_rep[10]}};
+			if (ms2_es_ce_rep[11]) ms2_es_k7_3[47:32] <= {16{ms2_es_d_rep[11]}};
+			if (st_we && st_idx == GHCI_S_MS_CTRL) begin
+				ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+				ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
+				ms2_cov_k7     <= {2{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+				ms2_comb_k7    <= {4{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+				ms2_triv_k7    <= {4{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+				ms2_act_k7     <= {4{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+				ms4_fq_s_lo_k7 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+				ms4_fq_s_hi_k7 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+				ms4_fq_c_k7    <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
+			end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
+				kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
+		end
 `endif
 
 	/* Coarse Tile Rasterizer Interface */
@@ -609,7 +647,7 @@ module atg_rx_scan #(
 			.i_step(1'b0),
 			.i_sc(2'd0),
 			.i_samp(1'b0),
-			.i_ms2(ms2),
+			.i_ms2(ms2_cov_k7[0]),
 			.o_eb(eb_cov_unused),
 			.o_lowm(lowmv),
 			.o_op(cov_op),
@@ -722,8 +760,8 @@ module atg_rx_scan #(
 	for (g_zcf = 0; g_zcf < 4; g_zcf = g_zcf + 1) begin : g_zc_fbuf
 		wire zc_hit_w = (zc_2 == (5'd11 + g_zcf[4:0]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wfa  (.I0(we_fa_raw), .O(we_fa_leaf[g_zcf]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_szcl (.I0(zc_hit_w),  .O(sel_zc_lo[g_zcf]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_szch (.I0(zc_hit_w),  .O(sel_zc_hi[g_zcf]));
+		assign sel_zc_lo[g_zcf] = zc_hit_w;
+		assign sel_zc_hi[g_zcf] = zc_hit_w;
 	end
 	endgenerate
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_szbl (.I0(zc_b_raw), .O(sel_zc_b_lo));
@@ -736,14 +774,19 @@ module atg_rx_scan #(
 	assign sel_zc_b_hi = sel_zc_b_lo;
 `endif
 
-	wire [15:0] next_fa_a_lo = sel_zc_lo[0] ? t1_0[15:0] :
-	                           sel_zc_lo[1] ? t1_1[15:0] :
-	                           sel_zc_lo[2] ? t1_2[15:0] :
-	                           sel_zc_lo[3] ? t1_3[15:0] : fa_r[15:0];
-	wire [15:0] next_fa_a_hi = sel_zc_hi[0] ? t1_0[31:16] :
-	                           sel_zc_hi[1] ? t1_1[31:16] :
-	                           sel_zc_hi[2] ? t1_2[31:16] :
-	                           sel_zc_hi[3] ? t1_3[31:16] : fa_r[31:16];
+	(* keep = "true" *) wire sel_zc_01_lo = (zc_2 == 5'd11) || (zc_2 == 5'd12);
+	(* keep = "true" *) wire sel_zc_any_lo = (zc_2 >= 5'd11) && (zc_2 <= 5'd14);
+	wire [15:0] fa_a_lo_01 = sel_zc_lo[0] ? t1_0[15:0] : t1_1[15:0];
+	wire [15:0] fa_a_lo_23 = sel_zc_lo[2] ? t1_2[15:0] : t1_3[15:0];
+	wire [15:0] fa_a_lo_03 = sel_zc_01_lo ? fa_a_lo_01 : fa_a_lo_23;
+	wire [15:0] next_fa_a_lo = sel_zc_any_lo ? fa_a_lo_03 : fa_r[15:0];
+
+	(* keep = "true" *) wire sel_zc_01_hi = (zc_2 == 5'd11) || (zc_2 == 5'd12);
+	(* keep = "true" *) wire sel_zc_any_hi = (zc_2 >= 5'd11) && (zc_2 <= 5'd14);
+	wire [15:0] fa_a_hi_01 = sel_zc_hi[0] ? t1_0[31:16] : t1_1[31:16];
+	wire [15:0] fa_a_hi_23 = sel_zc_hi[2] ? t1_2[31:16] : t1_3[31:16];
+	wire [15:0] fa_a_hi_03 = sel_zc_01_hi ? fa_a_hi_01 : fa_a_hi_23;
+	wire [15:0] next_fa_a_hi = sel_zc_any_hi ? fa_a_hi_03 : fa_r[31:16];
 
 	wire [15:0] next_fa_b_lo = sel_zc_b_lo ? fm_r[15:0] : cz[15:0];
 	wire [15:0] next_fa_b_hi = sel_zc_b_hi ? fm_r[31:16] : cz[31:16];
@@ -1228,16 +1271,28 @@ module atg_rx_scan #(
 					if (gs < MSAA_SAMPLES) begin : g_active_sample
 						wire signed [47:0] s_off = (gs == 0 || gs == 3) ? ope_k : oqe_k;
 `ifdef MUT_SAMPLE_SWAP
-						wire s_sub = ms2 ? (gs == 0) : (gs == 0 || gs == 1);
+						wire s_sub_0 = ms2_es_k7_0[idx] ? (gs == 0) : (gs == 0 || gs == 1);
+						wire s_sub_1 = ms2_es_k7_1[idx] ? (gs == 0) : (gs == 0 || gs == 1);
+						wire s_sub_2 = ms2_es_k7_2[idx] ? (gs == 0) : (gs == 0 || gs == 1);
+						wire s_sub_3 = ms2_es_k7_3[idx] ? (gs == 0) : (gs == 0 || gs == 1);
 `else
-						wire s_sub = ms2 ? (gs == 1) : (gs == 0 || gs == 2);
+						wire s_sub_0 = ms2_es_k7_0[idx] ? (gs == 1) : (gs == 0 || gs == 2);
+						wire s_sub_1 = ms2_es_k7_1[idx] ? (gs == 1) : (gs == 0 || gs == 2);
+						wire s_sub_2 = ms2_es_k7_2[idx] ? (gs == 1) : (gs == 0 || gs == 2);
+						wire s_sub_3 = ms2_es_k7_3[idx] ? (gs == 1) : (gs == 0 || gs == 2);
 `endif
 `ifdef SYNTH_KINTEX7
 						wire [47:0] s_val;
-						am_addsub #(.W(48)) u_esamp (
+						wire [47:0] s_off_xor = {
+							s_off[47:36] ^ {12{s_sub_3}},
+							s_off[35:24] ^ {12{s_sub_2}},
+							s_off[23:12] ^ {12{s_sub_1}},
+							s_off[11:0]  ^ {12{s_sub_0}}
+						};
+						am_add #(.W(48)) u_esamp (
 							.a((gs >= 2) ? lve_val_hi : lve_val),
-							.b(s_off),
-							.sub(s_sub),
+							.b(s_off_xor),
+							.ci(s_sub_0),
 							.s(s_val),
 							.co(esamp_carry_unused[idx])
 						);
@@ -1457,7 +1512,7 @@ module atg_rx_scan #(
 			end
 			for (sm = 0; sm < 4; sm = sm + 1) begin
 				if (ENABLE_MSAA != 0) begin
-					scov_comb[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2 || (sm < 2)) &&
+					scov_comb[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2_comb_k7[ln] || (sm < 2)) &&
 						!r_esamp_sign[16 * 0 + 4 * ln + sm] &&
 						!r_esamp_sign[16 * 1 + 4 * ln + sm] &&
 						!r_esamp_sign[16 * 2 + 4 * ln + sm];
@@ -1476,7 +1531,7 @@ module atg_rx_scan #(
 			cov_triv[ln] = r_inb[ln];
 			for (sm = 0; sm < 4; sm = sm + 1) begin
 				if (ENABLE_MSAA != 0)
-					scov_triv[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2 || (sm < 2));
+					scov_triv[4 * ln + sm] = r_inb[ln] && !kill[sm] && (sm < MSAA_SAMPLES) && (!ms2_triv_k7[ln] || (sm < 2));
 				else
 					scov_triv[4 * ln + sm] = (sm == 0) ? (r_inb[ln] && !kill[0]) : 1'b0;
 			end
@@ -2413,24 +2468,11 @@ module atg_rx_scan #(
 	wire cstep_b = (st_fsm_0 == S_STEP && !qte_step_c);
 	wire cstep_r_b = cstep_b && r_tile_row_end;
 	wire cstep_c_b = cstep_b && !r_tile_row_end;
-`ifdef SYNTH_KINTEX7
-	genvar gcb;
-	generate
-	for (gcb = 0; gcb < 3; gcb = gcb + 1) begin : g_cb_buf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cbce  (.I0(cce_b),                        .O(cond_coarse_e_b[gcb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cbsr  (.I0(cstep_r_b),                    .O(cond_step_r_b[gcb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cbsc  (.I0(cstep_c_b),                    .O(cond_step_c_b[gcb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cbwer (.I0(er0_bb || cce_b || cstep_r_b), .O(cond_we_er_b[gcb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cbwec (.I0(er0_bb || cce_b || cstep_b),   .O(cond_we_ec_b[gcb]));
-	end
-	endgenerate
-`else
 	assign cond_coarse_e_b = {3{cce_b}};
 	assign cond_step_r_b   = {3{cstep_r_b}};
 	assign cond_step_c_b   = {3{cstep_c_b}};
 	assign cond_we_er_b    = {3{er0_bb || cce_b || cstep_r_b}};
 	assign cond_we_ec_b    = {3{er0_bb || cce_b || cstep_b}};
-`endif
 
 	wire [8:0] sel_step_r_er_l;
 	wire [8:0] sel_coarse_er_l;
@@ -2829,9 +2871,10 @@ module atg_rx_scan #(
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm);
 	assign fq_valid = (st_fsm_7 == S_FQ);
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
-	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
+	assign fq_scov = fend ? 16'd0 :
+		{ms4_fq_s_hi_k7 ? scov_reg[15:8] : {3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0]},
+		 ms4_fq_s_lo_k7 ? scov_reg[7:0]  : {3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}};
+	assign fq_ccov = fend ? 4'd0 : ms4_fq_c_k7 ? ccov_reg : cov_reg;
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2839,9 +2882,10 @@ module atg_rx_scan #(
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm);
 	assign fq_valid = (st_fsm_7 == S_FQ);
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
-	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
+	assign fq_scov = fend ? 16'd0 :
+		{ms4_fq_s_hi_k7 ? scov_reg[15:8] : {3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0]},
+		 ms4_fq_s_lo_k7 ? scov_reg[7:0]  : {3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}};
+	assign fq_ccov = fend ? 4'd0 : ms4_fq_c_k7 ? ccov_reg : cov_reg;
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_ASIC
@@ -3803,8 +3847,8 @@ module atg_rx_scan #(
 			for (k = 0; k < 4; k = k + 1) begin
 				r_s_act_pre[4 * k + 0] <= r_inb[k] && !kill[0] && (0 < MSAA_SAMPLES);
 				r_s_act_pre[4 * k + 1] <= r_inb[k] && !kill[1] && (1 < MSAA_SAMPLES);
-				r_s_act_pre[4 * k + 2] <= r_inb[k] && !kill[2] && (2 < MSAA_SAMPLES) && !ms2;
-				r_s_act_pre[4 * k + 3] <= r_inb[k] && !kill[3] && (3 < MSAA_SAMPLES) && !ms2;
+				r_s_act_pre[4 * k + 2] <= r_inb[k] && !kill[2] && (2 < MSAA_SAMPLES) && !ms2_act_k7[k];
+				r_s_act_pre[4 * k + 3] <= r_inb[k] && !kill[3] && (3 < MSAA_SAMPLES) && !ms2_act_k7[k];
 			end
 		end
 	end

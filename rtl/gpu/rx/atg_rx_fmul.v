@@ -744,18 +744,34 @@ module atg_rx_fmul_asic_core #(
 			(* keep = "true", dont_touch = "true" *) reg [79:0] r_ovalid_v;
 			(* extract_reset = "no" *) reg [31:0] r_or;
 			(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r_or_b;
-			integer i_ov;
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					r_ovalid <= 1'b0;
 					r_v3_v <= 8'd0;
-					r_ovalid_v <= 80'd0;
 				end else begin
 					r_ovalid <= o_valid_comb;
 					r_v3_v <= {8{v2}};
-					for (i_ov = 0; i_ov < 80; i_ov = i_ov + 1)
-						r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+				end
+			end
+
+			genvar g_ov;
+			for (g_ov = 0; g_ov < 8; g_ov = g_ov + 1) begin : g_ovalid_rst
+				(* keep = "true", dont_touch = "true" *) wire rst_n_ov;
+`ifdef SYNTH_KINTEX7
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rst_ov (.I0(rst_n), .O(rst_n_ov));
+`else
+				assign rst_n_ov = rst_n;
+`endif
+				integer i_ov;
+				always @(posedge clk or negedge rst_n_ov) begin
+					if (!rst_n_ov) begin
+						for (i_ov = 0; i_ov < 10; i_ov = i_ov + 1)
+							r_ovalid_v[g_ov * 10 + i_ov] <= 1'b0;
+					end else begin
+						for (i_ov = 0; i_ov < 10; i_ov = i_ov + 1)
+							r_ovalid_v[g_ov * 10 + i_ov] <= r_v3_v[g_ov];
+					end
 				end
 			end
 

@@ -263,9 +263,11 @@ module atg_vf_fetch #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] st_is_oob_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] st_is_tag_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_is_plan1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_plan2_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_plan2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_req_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_is_data_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  e_sel1_hit_r, e_sel2_hit_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  data_hit_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [RD_W-1:0] st_is_rd_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_is_rd2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [27:0] st_is_sh1_r;
@@ -691,8 +693,8 @@ module atg_vf_fetch #(
 	(* keep = "true" *) wire vic1_avoid = match2_r && (rr0_b[1] == m2_idx_r);
 	wire [2:0] vic1_w = vic1_avoid ? rr1_w : rr0_b[1];
 
-	(* keep = "true" *) wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
-	(* keep = "true" *) wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b[2] == avoid2_idx);
+	wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
+	wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b[2] == avoid2_idx);
 	wire [2:0] vic2_w = vic2_use_rr1 ? rr1_w : rr0_b[2];
 
 	(* keep = "true" *) wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
@@ -700,8 +702,8 @@ module atg_vf_fetch #(
 		((match1_r && f1_v_r)  ? f1_idx_r :
 		((!match1_r && f2_v_r) ? f2_idx_r : vic2_w));
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel1_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel2_r [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel1_r [0:15];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel2_r [0:15];
 	wire [2:0] sel1 = sel1_r[0];
 	wire [2:0] sel2 = sel2_r[0];
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [31:0] miss1_r;
@@ -1006,14 +1008,14 @@ module atg_vf_fetch #(
 	assign miss_idx_req[1] = {k_lo_b[81], miss1_r[11] ? sel1_r[1] : sel2_r[1]};
 	assign miss_idx_req[2] = {k_lo_b[82], miss1_r[12] ? sel1_r[2] : sel2_r[2]};
 	assign miss_idx_req[3] = {k_lo_b[83], miss1_r[5]  ? sel1_r[3] : sel2_r[3]};
-	assign miss_idx_wlo[0] = {k_lo_b[84], miss1_r[13] ? sel1_r[0] : sel2_r[0]};
-	assign miss_idx_wlo[1] = {k_lo_b[88], miss1_r[14] ? sel1_r[1] : sel2_r[1]};
-	assign miss_idx_wlo[2] = {k_lo_b[108], miss1_r[13] ? sel1_r[2] : sel2_r[2]};
-	assign miss_idx_wlo[3] = {k_lo_b[109], miss1_r[14] ? sel1_r[3] : sel2_r[3]};
-	assign miss_idx_whi[0] = {k_lo_b[85], miss1_r[15] ? sel1_r[2] : sel2_r[2]};
-	assign miss_idx_whi[1] = {k_lo_b[89], miss1_r[9]  ? sel1_r[3] : sel2_r[3]};
-	assign miss_idx_whi[2] = {k_lo_b[110], miss1_r[15] ? sel1_r[0] : sel2_r[0]};
-	assign miss_idx_whi[3] = {k_lo_b[91], miss1_r[9]  ? sel1_r[1] : sel2_r[1]};
+	assign miss_idx_wlo[0] = {k_lo_b[84], miss1_r[13] ? sel1_r[8]  : sel2_r[8]};
+	assign miss_idx_wlo[1] = {k_lo_b[88], miss1_r[14] ? sel1_r[9]  : sel2_r[9]};
+	assign miss_idx_wlo[2] = {k_lo_b[108], miss1_r[13] ? sel1_r[10] : sel2_r[10]};
+	assign miss_idx_wlo[3] = {k_lo_b[109], miss1_r[14] ? sel1_r[11] : sel2_r[11]};
+	assign miss_idx_whi[0] = {k_lo_b[85], miss1_r[15] ? sel1_r[12] : sel2_r[12]};
+	assign miss_idx_whi[1] = {k_lo_b[89], miss1_r[9]  ? sel1_r[13] : sel2_r[13]};
+	assign miss_idx_whi[2] = {k_lo_b[110], miss1_r[15] ? sel1_r[14] : sel2_r[14]};
+	assign miss_idx_whi[3] = {k_lo_b[91], miss1_r[9]  ? sel1_r[15] : sel2_r[15]};
 
 	(* keep = "true" *) wire [3:0] req_hit_g;
 	(* keep = "true" *) wire [3:0] we_lo_g, we_hi_g;
@@ -1035,20 +1037,30 @@ module atg_vf_fetch #(
 		end
 	endgenerate
 
-	/* 2 split OR reductions for en != 0 (fanout <= 16) */
-	(* keep = "true" *) wire [2:0] en_nz_c0, en_nz_c1;
+	/* Registered |en reduction (4 copies, fanout <= 4 each; en is idle during vb_valid) */
+	(* keep = "true" *) wire [2:0] en_nz_c0;
 	assign en_nz_c0[0] = |en[5:0];
 	assign en_nz_c0[1] = |en[11:6];
 	assign en_nz_c0[2] = |en[15:12];
-	assign en_nz_c1[0] = |en[7:0];
-	assign en_nz_c1[1] = |en[15:8];
-	assign en_nz_c1[2] = 1'b0;
-	(* keep = "true" *) wire en_nz_0 = |en_nz_c0;
-	(* keep = "true" *) wire en_nz_1 = |en_nz_c1;
-	(* keep = "true" *) wire idle_go_0    = st_is_idle_r[13] && vb_v1 && (en_nz_0 || vb_last);
-	(* keep = "true" *) wire idle_go_1    = st_is_idle_r[14] && vb_v1 && (en_nz_1 || vb_last);
-	(* keep = "true" *) wire idle_attr_go = st_is_idle_r[15] && vb_v1 && en_nz_0;
-	(* keep = "true" *) wire idle_none_go = st_is_idle_r[16] && vb_v1 && !en_nz_1 && vb_last;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] en_nz_r;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) en_nz_r <= 4'd0;
+		else          en_nz_r <= {4{|en_nz_c0}};
+	end
+	(* keep = "true" *) wire idle_go_0    = st_is_idle_r[13] && vb_v1 && (en_nz_r[0] || vb_last);
+	(* keep = "true" *) wire idle_go_1    = st_is_idle_r[14] && vb_v1 && (en_nz_r[1] || vb_last);
+	(* keep = "true" *) wire idle_attr_go = st_is_idle_r[15] && vb_v1 && en_nz_r[2];
+	(* keep = "true" *) wire idle_none_go = st_is_idle_r[16] && vb_v1 && !en_nz_r[3] && vb_last;
+
+	(* keep = "true" *) wire p2_hit_rd1  = h1_hit_r && (!xline_r || h2_hit_r);
+	(* keep = "true" *) wire p2_hit_rd2  = h1_hit_r && (!xline_r || h2_hit_r);
+	(* keep = "true" *) wire p2_hit_ctl  = h1_hit_r && (!xline_r || h2_hit_r);
+	(* keep = "true" *) wire p2_pend_ctl = !(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r);
+	(* keep = "true" *) wire p2_req_ctl  = !((h1_hit_r && (!xline_r || h2_hit_r)) || (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r)));
+	(* keep = "true" *) wire data_hit_clr = e_sel1_hit_r[0] && (!xline_r || e_sel2_hit_r[0]);
+	(* keep = "true" *) wire data_hit_rd0 = e_sel1_hit_r[1] && (!xline_r || e_sel2_hit_r[1]);
+	(* keep = "true" *) wire data_hit_rd1 = e_sel1_hit_r[2] && (!xline_r || e_sel2_hit_r[2]);
+	(* keep = "true" *) wire data_hit_rd2 = e_sel1_hit_r[3] && (!xline_r || e_sel2_hit_r[3]);
 
 	wire [3:0] k_init_w = prio16(en);
 	wire [3:0] k_next_w = prio16(rem_next_r);
@@ -1143,9 +1155,12 @@ module atg_vf_fetch #(
 			st_is_oob_r     <= 40'd0;
 			st_is_tag_r     <= 40'd0;
 			st_is_plan1_r   <= 8'd0;
-			st_is_plan2_r   <= 16'd0;
+			st_is_plan2_r   <= 20'd0;
 			st_is_req_r     <= 20'd0;
 			st_is_data_r    <= 8'd0;
+			e_sel1_hit_r    <= 4'd0;
+			e_sel2_hit_r    <= 4'd0;
+			data_hit_r      <= 4'd0;
 			st_is_rd_r      <= {RD_W{1'b0}};
 			st_is_rd2_r     <= 4'd0;
 			st_is_sh1_r     <= 28'd0;
@@ -1246,7 +1261,7 @@ module atg_vf_fetch #(
 			f1_v_r <= 1'b0;
 			f1_idx_r <= 3'd0;
 			f2_idx_r <= 3'd0;
-			for (si = 0; si < 8; si = si + 1) begin
+			for (si = 0; si < 16; si = si + 1) begin
 				sel1_r[si] <= 3'd0;
 				sel2_r[si] <= 3'd0;
 			end
@@ -1733,26 +1748,42 @@ module atg_vf_fetch #(
 				f1_idx_r <= f1_idx_w;
 				f2_idx_r <= f2_idx_w;
 			end
-			if (ce_plan1_b[2]) st_is_plan2_r[7:0]  <= 8'hFF;
-			if (ce_plan1_b[3]) st_is_plan2_r[15:8] <= 8'hFF;
+			if (ce_plan1_b[2]) st_is_plan2_r[7:0]   <= 8'hFF;
+			if (ce_plan1_b[3]) st_is_plan2_r[19:8]  <= 12'hFFF;
 
-			if (st_is_plan2_r[6]) st_is_plan2_r[7:0]  <= 8'd0;
-			if (st_is_plan2_r[7]) st_is_plan2_r[15:8] <= 8'd0;
+			if (st_is_plan2_r[6]) st_is_plan2_r[7:0]   <= 8'd0;
+			if (st_is_plan2_r[7]) st_is_plan2_r[19:8]  <= 12'd0;
 
 			if (st_is_plan2_r[1]) begin
 				for (ri = 0; ri < 4; ri = ri + 1)
+					sel1_r[ri] <= sel1_calc;
+			end
+			if (st_is_plan2_r[16]) begin
+				for (ri = 8; ri < 12; ri = ri + 1)
 					sel1_r[ri] <= sel1_calc;
 			end
 			if (st_is_plan2_r[10]) begin
 				for (ri = 4; ri < 8; ri = ri + 1)
 					sel1_r[ri] <= sel1_calc;
 			end
+			if (st_is_plan2_r[17]) begin
+				for (ri = 12; ri < 16; ri = ri + 1)
+					sel1_r[ri] <= sel1_calc;
+			end
 			if (st_is_plan2_r[2]) begin
 				for (ri = 0; ri < 4; ri = ri + 1)
 					sel2_r[ri] <= sel2_calc;
 			end
+			if (st_is_plan2_r[18]) begin
+				for (ri = 8; ri < 12; ri = ri + 1)
+					sel2_r[ri] <= sel2_calc;
+			end
 			if (st_is_plan2_r[0]) begin
 				for (ri = 4; ri < 8; ri = ri + 1)
+					sel2_r[ri] <= sel2_calc;
+			end
+			if (st_is_plan2_r[19]) begin
+				for (ri = 12; ri < 16; ri = ri + 1)
 					sel2_r[ri] <= sel2_calc;
 			end
 			if (st_is_plan2_r[4])
@@ -1761,23 +1792,23 @@ module atg_vf_fetch #(
 				miss1_r[15:0] <= {16{!h1_hit_r && !p1_pnd_r}};
 			if (st_is_plan2_r[11])
 				miss1_r[31:16] <= {16{!h1_hit_r && !p1_pnd_r}};
-			if (st_is_plan2_r[3]) begin
-				if (h1_hit_r && (!xline_r || h2_hit_r)) begin
-					for (ri = 0; ri < RD_W; ri = ri + 1)
-						if ((ri / RD_CSZ) == 0) st_is_rd_r[ri] <= 1'b1;
-				end else if (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r)) begin
-					st_is_data_r <= 8'hFF;
-				end else begin
-					st_is_req_r[9:0] <= 10'h3FF;
-				end
+			if (st_is_plan2_r[3] && p2_hit_ctl) begin
+				for (ri = 0; ri < RD_W; ri = ri + 1)
+					if ((ri / RD_CSZ) == 0) st_is_rd_r[ri] <= 1'b1;
 			end
-			if (st_is_plan2_r[14] && !((h1_hit_r && (!xline_r || h2_hit_r)) || (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r))))
+			if (st_is_plan2_r[15] && !p2_hit_ctl) begin
+				if (p2_pend_ctl)
+					st_is_data_r <= 8'hFF;
+				else
+					st_is_req_r[9:0] <= 10'h3FF;
+			end
+			if (st_is_plan2_r[14] && p2_req_ctl)
 				st_is_req_r[19:10] <= 10'h3FF;
-			if (st_is_plan2_r[12] && (h1_hit_r && (!xline_r || h2_hit_r))) begin
+			if (st_is_plan2_r[12] && p2_hit_rd1) begin
 				for (ri = 0; ri < RD_W; ri = ri + 1)
 					if ((ri / RD_CSZ) == 1) st_is_rd_r[ri] <= 1'b1;
 			end
-			if (st_is_plan2_r[13] && (h1_hit_r && (!xline_r || h2_hit_r))) begin
+			if (st_is_plan2_r[13] && p2_hit_rd2) begin
 				for (ri = 0; ri < RD_W; ri = ri + 1)
 					if ((ri / RD_CSZ) == 2) st_is_rd_r[ri] <= 1'b1;
 			end
@@ -1822,10 +1853,20 @@ module atg_vf_fetch #(
 			if (st_is_req_r[9] && rq_pend_r[6] && req_ready && !miss1_r[6])
 				miss2_r <= 8'd0;
 
-			if (st_is_data_r[0] && e_sel1_hit && (!xline_r || e_sel2_hit))
+			if (st_is_data_r[0] && data_hit_r[0]) begin
 				st_is_data_r <= 8'd0;
+				e_sel1_hit_r <= 4'd0;
+				e_sel2_hit_r <= 4'd0;
+				data_hit_r   <= 4'd0;
+			end else begin
+				e_sel1_hit_r <= {4{st_is_data_r[0] && e_sel1_hit}};
+				e_sel2_hit_r <= {4{st_is_data_r[0] && e_sel2_hit}};
+				data_hit_r   <= {data_hit_rd2, data_hit_rd1, data_hit_rd0, data_hit_clr} & {4{st_is_data_r[0]}};
+			end
 			for (ri = 0; ri < RD_W; ri = ri + 1) begin : blk_data_to_rd
-				if (st_is_data_r[1 + (ri / ((LINE_BYTES == 32) ? 6 : 10))] && e_sel1_hit && (!xline_r || e_sel2_hit))
+				if (st_is_data_r[1 + (ri / ((LINE_BYTES == 32) ? 6 : 10))] &&
+				    ((ri / RD_CSZ == 0) ? data_hit_r[1] :
+				     ((ri / RD_CSZ == 1) ? data_hit_r[2] : data_hit_r[3])))
 					st_is_rd_r[ri] <= 1'b1;
 			end
 
@@ -1920,7 +1961,7 @@ module atg_vf_fetch #(
 		num_bo_unused, elm_co_unused, eld_co_unused, div_cnt_bo_unused,
 		bnd_co_unused, l2_co_unused, osum_co_unused,
 		mul_co_w[40], mul_cv_w[40], csaA_c_raw[40], csaB_c_raw[40],
-		clr_cache_warp_r, miss_line_w0, miss_line_w1, miss_line_w3, en_nz_c1[2]};
+		clr_cache_warp_r, miss_line_w0, miss_line_w1, miss_line_w3};
 endmodule
 
 `default_nettype wire

@@ -107,10 +107,16 @@ module atg_mc_skid #(
 	genvar gt, gq, gg, gs;
 	generate
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
-			assign t_clr_n[gt]  = !(skid_valid_t[gt] && out_ready);
-			assign t_pass_n[gt] = !(in_ready_t[gt] && (out_ready || !out_valid_t[gt]));
+`ifdef SYNTH_KINTEX7
+			wire out_rdy_t;
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ordy_t (.I0(out_ready), .O(out_rdy_t));
+`else
+			wire out_rdy_t = out_ready;
+`endif
+			assign t_clr_n[gt]  = !(skid_valid_t[gt] && out_rdy_t);
+			assign t_pass_n[gt] = !(in_ready_t[gt] && (out_rdy_t || !out_valid_t[gt]));
 			assign t_in_n[gt]   = !(in_valid && in_ready_t[gt]);
-			assign t_set_p[gt]  = !t_in_n[gt] && !out_ready && out_valid_t[gt];
+			assign t_set_p[gt]  = !t_in_n[gt] && !out_rdy_t && out_valid_t[gt];
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					skid_valid_t[gt] <= 1'b0;

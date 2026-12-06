@@ -132,10 +132,10 @@ module atg_rx_frag #(
 
 	reg [6:0] vc;	/* VARYING_COUNT, 0-64 */
 	reg [6:0] vc_m1;
-	reg ms4;	/* MS_CTRL[3:0] = 1 (2x) or 2 (4x) */
-	reg ms2;	/* MS_CTRL[3:0] = 1 (2x) */
-	reg cent;	/* MS_CTRL[4] */
-	reg sample_sh;	/* MS_CTRL[5] */
+	(* max_fanout = 16 *) reg ms4;	/* MS_CTRL[3:0] = 1 (2x) or 2 (4x) */
+	(* max_fanout = 16 *) reg ms2;	/* MS_CTRL[3:0] = 1 (2x) */
+	(* max_fanout = 16 *) reg cent;	/* MS_CTRL[4] */
+	(* max_fanout = 16 *) reg sample_sh;	/* MS_CTRL[5] */
 	reg dclip;	/* DEPTH_CLAMP[1] (CAPS[30]): r3 not clamped when depth clip and not clamp */
 
 	wire [6:0] st_vc_m1;
@@ -254,7 +254,7 @@ module atg_rx_frag #(
 	(* dont_touch = "true", extract_reset = "no" *) reg [2:0] r_qi_rep [0:6];
 `endif
 	/* Sample shading splitter (MS_CTRL[5] && ms4): iterate covered samples per quad. */
-	reg [1:0] ss_s;
+	(* max_fanout = 16 *) reg [1:0] ss_s;
 	wire ss_en = sample_sh && ms4;
 	wire [1:0] ss_max = ms2 ? 2'd1 : 2'd3;
 	wire [3:0] ss_cov = {fq_scov[{2'd3, ss_s}], fq_scov[{2'd2, ss_s}], fq_scov[{2'd1, ss_s}], fq_scov[{2'd0, ss_s}]};
@@ -344,13 +344,12 @@ module atg_rx_frag #(
 		wire q_clr_sync_lo = r_qclr_lo[gi_t];
 		wire q_clr_sync_hi = r_qclr_hi[gi_t];
 `else
-		(* dont_touch = "true" *) wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		(* dont_touch = "true" *) wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		(* dont_touch = "true" *) wire q_we_s  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		wire q_we_s0 = q_we_s;
-		wire q_we_s1 = q_we_s;
-		(* dont_touch = "true" *) wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
-		(* dont_touch = "true" *) wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int);
+		wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_s0 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_s1 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
+		wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int);
 `endif
 
 	always @(posedge clk or posedge rst_sync) begin

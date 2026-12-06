@@ -82,13 +82,15 @@ module atg_rx_cov_asic (
 `endif
 
 `ifndef SYNTH_ASIC
-	reg r_load;
+`ifndef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_load_g;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			r_load <= 1'b0;
+			r_load_g <= 3'b000;
 		else
-			r_load <= i_load_rl;
+			r_load_g <= {3{i_load_rl}};
 	end
+`endif
 `endif
 
 	wire [5:0] w_load_op [0:2];
@@ -101,16 +103,13 @@ module atg_rx_cov_asic (
 	generate
 		for (gg = 0; gg < 3; gg = gg + 1) begin : g_ld_buf
 			for (gsl = 0; gsl < 6; gsl = gsl + 1) begin : g_ld_s
-`ifdef SYNTH_KINTEX7
-				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_w_op (.I0(r_load), .O(w_load_op[gg][gsl]));
-				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_w_oq (.I0(r_load), .O(w_load_oq[gg][gsl]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign w_load_op[gg][gsl] = r_load;
-				assign w_load_oq[gg][gsl] = r_load;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				assign w_load_op[gg][gsl] = r_load_g[gg];
+				assign w_load_oq[gg][gsl] = r_load_g[gg];
 `else
-				(* keep = "true", dont_touch = "true" *) reg r_ld_op_s, r_ld_oq_s;
+				(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_ld_op_s, r_ld_oq_s;
 `ifdef SYNTH_ASIC
-				(* keep = "true", dont_touch = "true" *) reg r_ld_op_sb, r_ld_oq_sb;
+				(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_ld_op_sb, r_ld_oq_sb;
 `endif
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
@@ -254,6 +253,13 @@ module atg_rx_cov_asic (
 		(* extract_reset = "no" *) reg signed [15:0] oq1_r [0:2];
 		(* extract_reset = "no" *) reg signed [15:0] b_s5_op_r [0:2];
 		(* extract_reset = "no" *) reg signed [15:0] b_s5_oq_r [0:2];
+		(* keep = "true", dont_touch = "true" *) reg [5:0] r_ms2_k7;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_ms2_k7 <= 6'd0;
+			else
+				r_ms2_k7 <= {6{i_ms2}};
+		end
 		genvar gr;
 		for (gr = 0; gr < 3; gr = gr + 1) begin : g_r_pipe
 `ifdef SYNTH_KINTEX7
@@ -278,7 +284,7 @@ module atg_rx_cov_asic (
 			always @(posedge clk) begin
 				if (we_op1) op1_r[gr]     <= op1[16 * gr +: 16];
 				if (we_oq1) oq1_r[gr]     <= oq1[16 * gr +: 16];
-				if (we_bop) b_s5_op_r[gr] <= i_ms2 ? ms2_s5[16 * gr +: 16] : b_s5[16 * gr +: 16];
+				if (we_bop) b_s5_op_r[gr] <= r_ms2_k7[gr] ? ms2_s5[16 * gr +: 16] : b_s5[16 * gr +: 16];
 				if (we_boq) b_s5_oq_r[gr] <= b_s5[16 * gr +: 16];
 			end
 		end
@@ -289,7 +295,11 @@ module atg_rx_cov_asic (
 		wire [47:0] op_n, oq_n_4x;
 		am_add #(.W(48)) u_op (.a(op1_r_w), .b(b_s5_op_r_w), .ci(1'b0), .s(op_n), .co(carry_unused[1]));
 		am_sub #(.W(48)) u_oq (.a(oq1_r_w), .b(b_s5_oq_r_w), .bi(1'b0), .d(oq_n_4x), .bo(carry_unused[3]));
-		wire [47:0] oq_n = i_ms2 ? op_n : oq_n_4x;
+		wire [47:0] oq_n = {
+			r_ms2_k7[5] ? op_n[47:32] : oq_n_4x[47:32],
+			r_ms2_k7[4] ? op_n[31:16] : oq_n_4x[31:16],
+			r_ms2_k7[3] ? op_n[15:0]  : oq_n_4x[15:0]
+		};
 `endif
 		wire [47:0] pa_in = op[ge];
 		wire [47:0] qa_in = oq[ge];

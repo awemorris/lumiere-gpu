@@ -133,10 +133,13 @@ module atg_blt_port #(
 `ifdef SYNTH_KINTEX7
 	localparam NUM_SLICES = (LINE_BYTES * 8) / 16;
 
-	(* keep = "true", dont_touch = "true" *) wire ce_b0_root, ce_b1_root, ce_bd_root;
-	LUT5 #(.INIT(32'h00000002)) u_root_b0 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root));
-	LUT5 #(.INIT(32'h00000020)) u_root_b1 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root));
-	LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
+	(* keep = "true", dont_touch = "true" *) wire ce_b0_root_lo, ce_b0_root_hi, ce_b1_root_lo, ce_b1_root_hi, ce_bd_root_lo, ce_bd_root_hi;
+	LUT5 #(.INIT(32'h00000002)) u_root_b0_lo (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root_lo));
+	LUT5 #(.INIT(32'h00000002)) u_root_b0_hi (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root_hi));
+	LUT5 #(.INIT(32'h00000020)) u_root_b1_lo (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root_lo));
+	LUT5 #(.INIT(32'h00000020)) u_root_b1_hi (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root_hi));
+	LUT5 #(.INIT(32'h00002200)) u_root_bd_lo (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root_lo));
+	LUT5 #(.INIT(32'h00002200)) u_root_bd_hi (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root_hi));
 
 	(* keep = "true", dont_touch = "true" *) wire iss_lo_root, iss_hi_root;
 	LUT1 #(.INIT(2'b10)) u_iss_lo (.I0(i_write), .O(iss_lo_root));
@@ -150,9 +153,9 @@ module atg_blt_port #(
 			(* keep = "true", dont_touch = "true" *) wire ce_bd;
 			(* keep = "true", dont_touch = "true" *) wire ce_iss;
 
-			LUT1 #(.INIT(2'b10)) u_buf_b0 (.I0(ce_b0_root), .O(ce_b0));
-			LUT1 #(.INIT(2'b10)) u_buf_b1 (.I0(ce_b1_root), .O(ce_b1));
-			LUT1 #(.INIT(2'b10)) u_buf_bd (.I0(ce_bd_root), .O(ce_bd));
+			LUT1 #(.INIT(2'b10)) u_buf_b0 (.I0((si < (NUM_SLICES / 2)) ? ce_b0_root_lo : ce_b0_root_hi), .O(ce_b0));
+			LUT1 #(.INIT(2'b10)) u_buf_b1 (.I0((si < (NUM_SLICES / 2)) ? ce_b1_root_lo : ce_b1_root_hi), .O(ce_b1));
+			LUT1 #(.INIT(2'b10)) u_buf_bd (.I0((si < (NUM_SLICES / 2)) ? ce_bd_root_lo : ce_bd_root_hi), .O(ce_bd));
 			LUT1 #(.INIT(2'b10)) u_buf_iss (.I0(si < 8 ? iss_lo_root : iss_hi_root), .O(ce_iss));
 
 			always @(posedge clk) begin
@@ -379,10 +382,10 @@ module atg_blt_port #(
 
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) wire q_fire_free, iss_free, q_fire_rep, iss_rep;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qff (.I0(q_fire),         .O(q_fire_free));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_isf (.I0(can_issue_ctrl), .O(iss_free));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qfr (.I0(q_fire),         .O(q_fire_rep));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_isr (.I0(can_issue_ctrl), .O(iss_rep));
+	assign q_fire_free = q_fire;
+	assign iss_free    = can_issue_ctrl;
+	assign q_fire_rep  = q_fire;
+	assign iss_rep     = can_issue_ctrl;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

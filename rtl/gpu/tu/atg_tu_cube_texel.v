@@ -16,7 +16,8 @@
 
 module atg_tu_cube_texel #(
 	parameter LAT = 0,
-	parameter ENABLE_3D_CUBE = 1
+	parameter ENABLE_3D_CUBE = 1,
+	parameter PRE_CMP = 0
 ) (
 	input  wire               clk,
 	input  wire               rst_n,
@@ -25,13 +26,18 @@ module atg_tu_cube_texel #(
 	input  wire signed [23:0] i,
 	input  wire signed [23:0] j,
 	input  wire [15:0]        n,
+	input  wire               pre_i_cmp_bo,
+	input  wire               pre_j_cmp_bo,
+	input  wire [15:0]        pre_n1,
+	input  wire [15:0]        pre_n1i,
+	input  wire [15:0]        pre_n1j,
 	output wire [34:0]        t
 );
 
 	wire [2:0] face_out;
 	wire [15:0] u_out, v_out;
 
-	atg_tu_cube_edge #(.LAT(LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE)) u_cube_edge (
+	atg_tu_cube_edge #(.LAT(LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE), .PRE_CMP(PRE_CMP)) u_cube_edge (
 		.clk(clk),
 		.rst_n(rst_n),
 		.en(en),
@@ -39,6 +45,11 @@ module atg_tu_cube_texel #(
 		.u_in(i[16:0]),
 		.v_in(j[16:0]),
 		.size(n),
+		.pre_u_cmp_bo(pre_i_cmp_bo),
+		.pre_v_cmp_bo(pre_j_cmp_bo),
+		.pre_n1(pre_n1),
+		.pre_n1u(pre_n1i),
+		.pre_n1v(pre_n1j),
 		.face_out(face_out),
 		.u_out(u_out),
 		.v_out(v_out)

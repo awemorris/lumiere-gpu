@@ -123,9 +123,16 @@ module atg_mc_l2 #(
 	localparam S_WRITE_COMMIT = 4'd14;
 	localparam S_BYPASS_RET   = 4'd15;
 
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire l2_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_l2_rst (.I0(rst_n), .O(l2_rst_high));
+`else
+	wire l2_rst_high = !rst_n;
+`endif
+
 	(* keep = "true", dont_touch = "true" *) reg [3:0] state, state_b, state_c, state_d, state_e, state_f, state_g;
 	reg [3:0] saved_state;
-	reg [3:0] wait_phase;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] wait_phase, wait_phase_b, wait_phase_c;
 	assign fsm = state;
 
 	localparam WAY_W = WAYS > 8 ? 4 : (WAYS > 4 ? 3 : (WAYS > 2 ? 2 : 1));
@@ -137,7 +144,7 @@ module atg_mc_l2 #(
 	localparam VB_SZ = (NSETS >= 8) ? 8 : NSETS;
 	localparam N_VB = (NSETS + VB_SZ - 1) / VB_SZ;
 	localparam N_VBG = (N_VB + 7) / 8;
-	localparam N_MRG = (N_VB + 1) / 2;
+	localparam N_MRG = N_VB;
 	localparam N_MRG_H = (N_MRG + 1) / 2;
 	localparam TAG_LO_W  = (TAG_W > 1) ? ((TAG_W + 1) / 2) : 1;
 	localparam TAG_LO0_W = (TAG_LO_W > 5) ? 5 : TAG_LO_W;
@@ -176,6 +183,7 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true" *) reg [2*N_GRP-1:0] m_be_lk_g, m_be_fr_g;
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       fl_is_max_g;
 	(* keep = "true", dont_touch = "true" *) reg             fl_is_max_m;
+	reg             fl_done_r;
 	(* keep = "true", dont_touch = "true" *) reg [WAY_W-1:0] vway_c [0:5];
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       avw_q [0:7];
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       vway_tq [0:7];
@@ -188,6 +196,7 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] req_set_w [0:WAYS-1];
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] fl_set_w  [0:WAYS-1];
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] tag_raddr_r [0:WAYS-1];
+	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] dirty_raddr_r [0:WAYS-1];
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] tag_raddr_m [0:WAYS-1];
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] bram_raddr_m [0:WAYS-1];
 	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_ma [0:WAYS-1];
@@ -245,7 +254,7 @@ module atg_mc_l2 #(
 
 	/* Registered incoming request */
 	reg req_write;
-	(* keep = "true", dont_touch = "true" *) reg req_write_a, req_write_b;
+	(* keep = "true", dont_touch = "true" *) reg req_write_a, req_write_b, req_write_b2;
 	reg [LA_W-1:0] req_line;
 	reg [LINE_BYTES-1:0] req_be;
 	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES-1:0] req_be_m;
@@ -254,6 +263,7 @@ module atg_mc_l2 #(
 	reg req_id;
 	reg req_nc;
 	(* keep = "true", dont_touch = "true" *) reg req_nc_a, req_nc_b1, req_nc_b2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg req_nc_b3, req_nc_b4;
 	reg req_high;
 	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] req_nc_g, req_write_g, req_write_g2, hit_g, victim_dirty_g;
 	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0] req_nc_s, req_write_s, req_write_s2, hit_s, victim_dirty_s;
@@ -270,7 +280,8 @@ module atg_mc_l2 #(
 		for (gw = 0; gw < WAYS; gw = gw + 1) begin : g_tag
 			wire [TAG_W-1:0] w_tag_din = (gw < (WAYS / 2)) ? req_tag_wa : req_tag_wb;
 			(* ram_style = "block" *) reg [TAG_LO0_W-1:0] tag_ram_lo0 [0:NSETS-1];
-			reg [TAG_LO0_W-1:0] tag_lo0_q;
+			reg [TAG_LO0_W-1:0] tag_lo0_s1;
+			(* dont_touch = "true" *) reg [TAG_LO0_W-1:0] tag_lo0_q;
 `ifndef SYNTHESIS
 			integer ti;
 			initial begin
@@ -281,13 +292,15 @@ module atg_mc_l2 #(
 			always @(posedge clk) begin
 				if (tag_we_lo0_r[gw])
 					tag_ram_lo0[bram_waddr[gw][0]] <= w_tag_din[TAG_LO0_W-1:0];
-				tag_lo0_q <= tag_ram_lo0[tag_raddr_r[gw]];
+				tag_lo0_s1 <= tag_ram_lo0[tag_raddr_r[gw]];
+				tag_lo0_q  <= tag_lo0_s1;
 			end
 
 			wire [TAG_LO_W-1:0] tag_lo_q;
 			if (TAG_LO1_W > 0) begin : g_tag_lo1
 				(* ram_style = "block" *) reg [TAG_LO1_W-1:0] tag_ram_lo1 [0:NSETS-1];
-				reg [TAG_LO1_W-1:0] tag_lo1_q;
+				reg [TAG_LO1_W-1:0] tag_lo1_s1;
+				(* dont_touch = "true" *) reg [TAG_LO1_W-1:0] tag_lo1_q;
 `ifndef SYNTHESIS
 				integer tl1;
 				initial begin
@@ -298,7 +311,8 @@ module atg_mc_l2 #(
 				always @(posedge clk) begin
 					if (tag_we_lo1_r[gw])
 						tag_ram_lo1[bram_waddr[gw][0]] <= w_tag_din[TAG_LO_W-1:TAG_LO0_W];
-					tag_lo1_q <= tag_ram_lo1[tag_raddr_r[gw]];
+					tag_lo1_s1 <= tag_ram_lo1[tag_raddr_r[gw]];
+					tag_lo1_q  <= tag_lo1_s1;
 				end
 				assign tag_lo_q = {tag_lo1_q, tag_lo0_q};
 			end else begin : g_tag_no_lo1
@@ -307,7 +321,8 @@ module atg_mc_l2 #(
 
 			if (TAG_HI_W > 0) begin : g_tag_hi
 				(* ram_style = "block" *) reg [TAG_HI0_W-1:0] tag_ram_hi0 [0:NSETS-1];
-				reg [TAG_HI0_W-1:0] tag_hi0_q;
+				reg [TAG_HI0_W-1:0] tag_hi0_s1;
+				(* dont_touch = "true" *) reg [TAG_HI0_W-1:0] tag_hi0_q;
 `ifndef SYNTHESIS
 				integer thi;
 				initial begin
@@ -318,11 +333,13 @@ module atg_mc_l2 #(
 				always @(posedge clk) begin
 					if (tag_we_hi0_r[gw])
 						tag_ram_hi0[bram_waddr[gw][0]] <= w_tag_din[TAG_LO_W +: TAG_HI0_W];
-					tag_hi0_q <= tag_ram_hi0[tag_raddr_r[gw]];
+					tag_hi0_s1 <= tag_ram_hi0[tag_raddr_r[gw]];
+					tag_hi0_q  <= tag_hi0_s1;
 				end
 				if (TAG_HI1_W > 0) begin : g_tag_hi1
 					(* ram_style = "block" *) reg [TAG_HI1_W-1:0] tag_ram_hi1 [0:NSETS-1];
-					reg [TAG_HI1_W-1:0] tag_hi1_q;
+					reg [TAG_HI1_W-1:0] tag_hi1_s1;
+					(* dont_touch = "true" *) reg [TAG_HI1_W-1:0] tag_hi1_q;
 `ifndef SYNTHESIS
 					integer thi1;
 					initial begin
@@ -333,7 +350,8 @@ module atg_mc_l2 #(
 					always @(posedge clk) begin
 						if (tag_we_hi1_r[gw])
 							tag_ram_hi1[bram_waddr[gw][0]] <= w_tag_din[TAG_W-1:TAG_LO_W+TAG_HI0_W];
-						tag_hi1_q <= tag_ram_hi1[tag_raddr_r[gw]];
+						tag_hi1_s1 <= tag_ram_hi1[tag_raddr_r[gw]];
+						tag_hi1_q  <= tag_hi1_s1;
 					end
 					always @(*) way_tag_r[gw] = {tag_hi1_q, tag_hi0_q, tag_lo_q};
 				end else begin : g_tag_no_hi1
@@ -377,8 +395,10 @@ module atg_mc_l2 #(
 	wire [WAYS-1:0] way_hit_w;
 	reg [WAYS-1:0] way_hit_r;
 	reg [WAYS-1:0] way_valid_r;
-	reg [WAYS-1:0] way_dirty_r;
-	reg [14:0] cur_plru_r;
+	reg [WAYS-1:0] way_dirty_s1;
+	(* dont_touch = "true" *) reg [WAYS-1:0] way_dirty_r;
+	reg [14:0] cur_plru_s1;
+	(* dont_touch = "true" *) reg [14:0] cur_plru_r;
 	reg [WAYS-1:0] set_dirty_r;
 	wire set_has_dirty;
 	reg set_has_dirty_r;
@@ -392,7 +412,7 @@ module atg_mc_l2 #(
 	genvar gvb, gvbs;
 	generate
 		for (gw = 0; gw < WAYS; gw = gw + 1) begin : g_meta
-			/* Dirty bit as resetless 1-bit synchronous SRAM ($mem_v2) */
+			/* Dirty bit as resetless 1-bit synchronous SRAM (SRAM latency = 2) */
 			(* ram_style = "block" *) reg dirty_ram [0:NSETS-1];
 `ifndef SYNTHESIS
 			integer di;
@@ -403,14 +423,15 @@ module atg_mc_l2 #(
 `endif
 			always @(posedge clk) begin
 				if (dirty_wr_en[gw])
-					dirty_ram[tag_raddr_r[gw]] <= dirty_wr_val[gw];
-				way_dirty_r[gw] <= dirty_ram[tag_raddr_r[gw]];
+					dirty_ram[dirty_raddr_r[gw]] <= dirty_wr_val[gw];
+				way_dirty_s1[gw] <= dirty_ram[dirty_raddr_r[gw]];
+				way_dirty_r[gw]  <= way_dirty_s1[gw];
 			end
 
 			/* Resettable valid bits split into 8-set banks (fanout <= 10/bank via N_MRG) */
 			for (gvb = 0; gvb < N_VB; gvb = gvb + 1) begin : g_vbank
 				localparam integer BG  = gvb / 8;
-				localparam integer MRG = gvb / 2;
+				localparam integer MRG = gvb;
 				localparam integer B0  = gvb * VB_SZ;
 				localparam integer BW  = (B0 + VB_SZ <= NSETS) ? VB_SZ : (NSETS - B0);
 				(* keep = "true", dont_touch = "true" *) reg [BW-1:0] valid_bank;
@@ -421,8 +442,8 @@ module atg_mc_l2 #(
 				wire [BW-1:0] lo_1h;
 				for (gvbs = 0; gvbs < BW; gvbs = gvbs + 1) begin : g_vbit
 					assign lo_1h[gvbs] = (m_addr[2:0] == gvbs[2:0]);
-					always @(posedge clk or negedge rst_n) begin
-						if (!rst_n)
+					always @(posedge clk or posedge l2_rst_high) begin
+						if (l2_rst_high)
 							valid_bank[gvbs] <= 1'b0;
 						else if (vb_set_en && lo_1h[gvbs])
 							valid_bank[gvbs] <= 1'b1;
@@ -480,8 +501,9 @@ module atg_mc_l2 #(
 			plru_ram_lo[tag_raddr_r[0]] <= plru_wr_data_r[7:0];
 		if (plru_wr_en_hi_r)
 			plru_ram_hi[tag_raddr_r[0]] <= plru_wr_data_r[14:8];
-		cur_plru_r[7:0]  <= plru_ram_lo[tag_raddr_r[0]];
-		cur_plru_r[14:8] <= plru_ram_hi[tag_raddr_r[0]];
+		cur_plru_s1[7:0]  <= plru_ram_lo[tag_raddr_r[0]];
+		cur_plru_s1[14:8] <= plru_ram_hi[tag_raddr_r[0]];
+		cur_plru_r <= cur_plru_s1;
 	end
 
 	wire hit = |way_hit_r;
@@ -687,8 +709,8 @@ module atg_mc_l2 #(
 					m_req_wdata[gs*8 +: 8] <= 8'd0;
 			end
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
+			always @(posedge clk or posedge l2_rst_high) begin
+				if (l2_rst_high)
 					m_req_be[gs] <= 1'b0;
 				else if (m_be_lk_g[gs >> 2])
 					m_req_be[gs] <= req_nc_s[gs] ? req_be_m[gs] : victim_dirty_be[gs >> 3];
@@ -698,26 +720,28 @@ module atg_mc_l2 #(
 		end
 	endgenerate
 
-	/* Data Block RAMs: 64 x 8-bit banks per way (WR_EN FO = 8, RD/WR ADDR FO = 8, SRAM latency = 2) */
-	genvar gb_r;
+	/* Data Block RAMs: 16 x 32-bit banks per way (WR_EN FO = 1, RD/WR ADDR FO = 2, SRAM latency = 2) */
+	genvar gw_r;
 	generate
 		for (w = 0; w < WAYS; w = w + 1) begin : g_bram
 			wire [LINE_BITS-1:0] w_din_bus = (w < (WAYS / 2)) ? bram_wdata_a2_r : bram_wdata_b2_r;
-			for (gb_r = 0; gb_r < NB_RAM; gb_r = gb_r + 1) begin : g_bank
-				localparam integer BGR = gb_r / 8;
-				(* ram_style = "block" *) reg [7:0] data_mem [0:NSETS-1];
+			for (gw_r = 0; gw_r < (NB_RAM / 4); gw_r = gw_r + 1) begin : g_bank
+				localparam integer BGR = gw_r / 2;
+				(* ram_style = "block" *) reg [31:0] data_mem [0:NSETS-1];
 `ifndef SYNTHESIS
 				integer bki;
 				initial begin
 					for (bki = 0; bki < NSETS; bki = bki + 1)
-						data_mem[bki] = 8'd0;
+						data_mem[bki] = 32'd0;
 				end
 `endif
 				always @(posedge clk) begin
-					if (bram_we_b[w][gb_r])
-						data_mem[bram_waddr[w][BGR]] <= w_din_bus[gb_r*8 +: 8];
-					way_rdata[w][gb_r*8 +: 8] <= data_mem[bram_raddr[w][BGR]];
-					way_rdata_r[w][gb_r*8 +: 8] <= way_rdata[w][gb_r*8 +: 8];
+					if (bram_we_b[w][gw_r*4 + 0]) data_mem[bram_waddr[w][BGR]][7:0]   <= w_din_bus[gw_r*32 + 0  +: 8];
+					if (bram_we_b[w][gw_r*4 + 1]) data_mem[bram_waddr[w][BGR]][15:8]  <= w_din_bus[gw_r*32 + 8  +: 8];
+					if (bram_we_b[w][gw_r*4 + 2]) data_mem[bram_waddr[w][BGR]][23:16] <= w_din_bus[gw_r*32 + 16 +: 8];
+					if (bram_we_b[w][gw_r*4 + 3]) data_mem[bram_waddr[w][BGR]][31:24] <= w_din_bus[gw_r*32 + 24 +: 8];
+					way_rdata[w][gw_r*32 +: 32]   <= data_mem[bram_raddr[w][BGR]];
+					way_rdata_r[w][gw_r*32 +: 32] <= way_rdata[w][gw_r*32 +: 32];
 				end
 			end
 		end
@@ -797,9 +821,9 @@ module atg_mc_l2 #(
 	wire unused_lim_eq0 = lim_eq_r[0];
 
 	/* Unconditional zero-enable address pipeline (every FF FO <= 9) */
-	always @(posedge clk or negedge rst_n) begin : p_addr_pipe
+	always @(posedge clk or posedge l2_rst_high) begin : p_addr_pipe
 		integer ai, aj;
-		if (!rst_n) begin
+		if (l2_rst_high) begin
 			st_fl_mux_tr <= {WAYS{1'b0}};
 			st_fl_mux_tm <= {WAYS{1'b0}};
 			st_fl_mux_bm <= {WAYS{1'b0}};
@@ -832,6 +856,7 @@ module atg_mc_l2 #(
 				st_fl_mux_mm[ai]   <= st_fl_mux_g[ai >> 1];
 				st_fl_mux_mb[ai]   <= st_fl_mux_g[ai >> 1];
 				tag_raddr_r[ai]    <= st_fl_mux_tr[ai] ? fl_set_w[ai] : req_set_w[ai];
+				dirty_raddr_r[ai]  <= st_fl_mux_tr[ai] ? fl_set_w[ai] : req_set_w[ai];
 				tag_raddr_m[ai]    <= st_fl_mux_tm[ai] ? fl_set_w[ai] : req_set_w[ai];
 				bram_raddr_m[ai]   <= st_fl_mux_bm[ai] ? fl_set_w[ai] : req_set_w[ai];
 				meta_raddr_ma[ai]  <= st_fl_mux_mm[ai] ? fl_set_w[ai] : req_set_w[ai];
@@ -854,8 +879,8 @@ module atg_mc_l2 #(
 	reg [LINE_BITS-1:0]  m_rsp_rdata_q;
 	(* keep = "true", dont_touch = "true" *) reg [6:0] m_rsp_wg_q;
 	(* keep = "true", dont_touch = "true" *) reg [2:0] m_rsp_rg_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin
+		if (l2_rst_high) begin
 			m_rsp_valid_q  <= 1'b0;
 			m_rsp_valid_qb <= 1'b0;
 			m_rsp_write_q  <= 1'b0;
@@ -921,8 +946,8 @@ module atg_mc_l2 #(
 	assign idle = (state_c == S_IDLE);
 
 	/* Pipelined capture of incoming request metadata (port_fo <= 3, FF FO <= 15) */
-	always @(posedge clk or negedge rst_n) begin : p_req_cap
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin : p_req_cap
+		if (l2_rst_high) begin
 			s_req_line_q0 <= {LA_W{1'b0}};
 			s_req_line_q1 <= {LA_W{1'b0}};
 			s_req_user_q0 <= {UW{1'b0}};
@@ -930,6 +955,7 @@ module atg_mc_l2 #(
 			req_write     <= 1'b0;
 			req_write_a   <= 1'b0;
 			req_write_b   <= 1'b0;
+			req_write_b2  <= 1'b0;
 			req_line      <= {LA_W{1'b0}};
 			req_tag_ca    <= {TAG_W{1'b0}};
 			req_tag_cb    <= {TAG_W{1'b0}};
@@ -941,6 +967,8 @@ module atg_mc_l2 #(
 			req_nc_a      <= 1'b0;
 			req_nc_b1     <= 1'b0;
 			req_nc_b2     <= 1'b0;
+			req_nc_b3     <= 1'b0;
+			req_nc_b4     <= 1'b0;
 			req_high      <= 1'b0;
 		end else begin
 			s_req_line_q0 <= s_req_line;
@@ -950,11 +978,14 @@ module atg_mc_l2 #(
 			if (st_idle_fl_c[2]) begin
 				req_write   <= s_req_write;
 				req_write_a <= s_req_write;
-				req_write_b <= s_req_write;
+				req_write_b  <= s_req_write;
+				req_write_b2 <= s_req_write;
 				req_nc    <= s_req_nc;
 				req_nc_a  <= s_req_nc;
 				req_nc_b1 <= s_req_nc;
 				req_nc_b2 <= s_req_nc;
+				req_nc_b3 <= s_req_nc;
+				req_nc_b4 <= s_req_nc;
 				req_id    <= s_req_id;
 				req_high  <= s_req_high;
 			end
@@ -976,8 +1007,8 @@ module atg_mc_l2 #(
 	end
 
 	/* Flush/invalidate descriptor capture (zero primary s_req_valid fanout) */
-	always @(posedge clk or negedge rst_n) begin : p_inv_cap
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin : p_inv_cap
+		if (l2_rst_high) begin
 			inv_clean_r  <= 1'b0;
 			inv_clean_rb <= 1'b0;
 			inv_range_r  <= 1'b0;
@@ -1004,8 +1035,8 @@ module atg_mc_l2 #(
 		for (gu = 0; gu < N_UCH; gu = gu + 1) begin : g_rsp_u
 			localparam integer U0 = gu * UW_CH;
 			localparam integer WU = (U0 + UW_CH <= UW) ? UW_CH : (UW - U0);
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or posedge l2_rst_high) begin
+				if (l2_rst_high) begin
 					s_rsp_user[U0 +: WU] <= {WU{1'b0}};
 				end else if (st_lk_rsp_u[gu] || st_wc_p1_u[gu]) begin
 					s_rsp_user[U0 +: WU] <= req_user[U0 +: WU];
@@ -1018,8 +1049,8 @@ module atg_mc_l2 #(
 
 	/* Sliced m_req_line, m_req_user, m_req_key, m_req_write, m_req_id (FO <= 13) */
 	wire [LA_W-1:0] evict_line_bus = {victim_tag_r, req_set};
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin
+		if (l2_rst_high) begin
 			m_req_line  <= {LA_W{1'b0}};
 			m_req_user  <= {UW{1'b0}};
 			m_req_key   <= 8'd0;
@@ -1140,8 +1171,8 @@ module atg_mc_l2 #(
 
 	/* Replicated slice-tree enable registers (fanout <= 14 everywhere, 1-hot pulse driven) */
 	integer gi, gj, gk;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin
+		if (l2_rst_high) begin
 			st_idle_c     <= {N_GRP{1'b1}};
 			st_flush_c    <= {N_GRP{1'b0}};
 			st_fl_mux_g   <= 8'd0;
@@ -1556,7 +1587,7 @@ module atg_mc_l2 #(
 			end
 			if (rw_p5_c[1]) begin
 				for (gi = WAYS / 2; gi < WAYS; gi = gi + 1)
-					lk_we_w[gi] <= !req_nc_b1 && req_write_b && way_hit_r[gi];
+					lk_we_w[gi] <= !req_nc_b3 && req_write_b2 && way_hit_r[gi];
 				for (gi = 0; gi < 4; gi = gi + 1)
 					vway_tq[gi] <= vway_tq_m;
 			end
@@ -1582,7 +1613,7 @@ module atg_mc_l2 #(
 			if (rw_p6_c[5]) begin
 				for (gi = 3; gi < 6; gi = gi + 1) vway_c[gi] <= victim_way_idx;
 			end
-			if (rw_p6_c[6]) plru_lk_hit_s[7:0]  <= {8{!req_nc_b1 && hit && !req_write_b}};
+			if (rw_p6_c[6]) plru_lk_hit_s[7:0]  <= {8{!req_nc_b4 && hit && !req_write_b2}};
 			if (rw_p6_c[7]) begin
 				plru_lk_hit_s[14:8] <= {7{!req_nc_b2 && hit && !req_write_b}};
 				rw_p7_c[6:0]        <= 7'h7F;
@@ -1888,9 +1919,9 @@ module atg_mc_l2 #(
 	end
 
 	/* Sliced metadata capture blocks (fanout <= 9/enable) */
-	always @(posedge clk or negedge rst_n) begin : p_meta_vecs
+	always @(posedge clk or posedge l2_rst_high) begin : p_meta_vecs
 		integer mi;
-		if (!rst_n) begin
+		if (l2_rst_high) begin
 			for (mi = 0; mi < 4; mi = mi + 1) begin
 				way_tag_q4[mi]   <= {TAG_W{1'b0}};
 				flush_tag_q4[mi] <= {TAG_W{1'b0}};
@@ -1986,12 +2017,13 @@ module atg_mc_l2 #(
 	wire [3:0] next_wait_phase;
 	wire next_wait_phase_co;
 	am_add #(.W(4)) u_wp_add (
-		.a(wait_phase), .b(4'd0), .ci(1'b1), .s(next_wait_phase), .co(next_wait_phase_co)
+		.a(wait_phase_c), .b(4'd0), .ci(1'b1), .s(next_wait_phase), .co(next_wait_phase_co)
 	);
 
 	/* Main state machine (strictly small scalar control FFs, <= 14 loads/gate) */
-	always @(posedge clk or negedge rst_n) begin : p_main_fsm
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin : p_main_fsm
+		if (l2_rst_high) begin
+			fl_done_r <= 1'b0;
 			state   <= S_IDLE;
 			state_b <= S_IDLE;
 			state_c <= S_IDLE;
@@ -2006,7 +2038,7 @@ module atg_mc_l2 #(
 			st_fl_main_g   <= 4'd0;
 			st_idle_main_g <= 1'b1;
 			state_frw_q    <= 3'd0;
-			wait_phase <= 4'd0;
+			wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 			ctrl_inv_done <= 1'b0;
 			inv_active_r <= 1'b0;
 			rw_p0_c   <= 3'd0;
@@ -2047,7 +2079,7 @@ module atg_mc_l2 #(
 			case (state)
 				S_IDLE: begin
 					if (accept_idle_w) begin
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						rw_p0_c        <= 3'b111;
 						state          <= S_READ_WAIT;
 						state_b        <= S_READ_WAIT;
@@ -2059,7 +2091,7 @@ module atg_mc_l2 #(
 						st_idle_main_g <= 1'b0;
 					end else if (start_fl_g[3]) begin
 						inv_active_r   <= 1'b1;
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state          <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;
@@ -2077,9 +2109,9 @@ module atg_mc_l2 #(
 				end
 
 				S_READ_WAIT: begin
-					case (wait_phase)
+					case (wait_phase_c)
 						4'd9: begin
-							wait_phase <= 4'd0;
+							wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 							state      <= S_LOOKUP;
 							state_b    <= S_LOOKUP;
 							state_c    <= S_LOOKUP;
@@ -2088,7 +2120,7 @@ module atg_mc_l2 #(
 							state_f    <= S_LOOKUP;
 							state_g    <= S_LOOKUP;
 						end
-						default: wait_phase <= next_wait_phase;
+						default: begin wait_phase <= next_wait_phase; wait_phase_b <= next_wait_phase; wait_phase_c <= next_wait_phase; end
 					endcase
 				end
 
@@ -2111,7 +2143,7 @@ module atg_mc_l2 #(
 							state_f        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 							state_g        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						end else begin
-							wait_phase <= 4'd0;
+							wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 							state      <= S_WRITE_COMMIT;
 							state_b    <= S_WRITE_COMMIT;
 							state_c    <= S_WRITE_COMMIT;
@@ -2140,10 +2172,10 @@ module atg_mc_l2 #(
 				end
 
 				S_WRITE_COMMIT: begin
-					if (wait_phase == 4'd0) begin
-						wait_phase <= 4'd1;
+					if (wait_phase_b == 4'd0) begin
+						wait_phase <= 4'd1; wait_phase_b <= 4'd1; wait_phase_c <= 4'd1;
 					end else begin
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state          <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						state_b        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						state_c        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
@@ -2198,7 +2230,7 @@ module atg_mc_l2 #(
 
 				S_REFILL_WAIT: begin
 					if (m_rsp_rg_q[1]) begin
-						wait_phase <= 4'd0;
+						wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state      <= S_WRITE_COMMIT;
 						state_b    <= S_WRITE_COMMIT;
 						state_c    <= S_WRITE_COMMIT;
@@ -2251,7 +2283,7 @@ module atg_mc_l2 #(
 
 				S_FLUSH_STEP: begin
 					if (accept_fls_w) begin
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state_is_fl_a  <= 1'b0;
 						state_is_fl_a2 <= 1'b0;
 						state_is_fl_a3 <= 1'b0;
@@ -2265,11 +2297,12 @@ module atg_mc_l2 #(
 						state_f        <= S_READ_WAIT;
 						state_g        <= S_READ_WAIT;
 					end else begin
-						case (wait_phase)
-							4'd3: begin wait_phase <= 4'd4; fs_p4_c <= 2'b11; end
+						case (wait_phase_b)
+							4'd3: begin wait_phase <= 4'd4; wait_phase_b <= 4'd4; wait_phase_c <= 4'd4; fs_p4_c <= 2'b11; end
 							4'd7: begin
+								fl_done_r <= !set_has_dirty_ctl[3] && fl_is_max_m;
 								if (set_has_dirty_ctl[3]) begin
-									wait_phase     <= 4'd0;
+									wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 									state_is_fl_a  <= 1'b0;
 									state_is_fl_a2 <= 1'b0;
 									state_is_fl_a3 <= 1'b0;
@@ -2284,12 +2317,13 @@ module atg_mc_l2 #(
 									state_f        <= S_FLUSH_RWAIT;
 									state_g        <= S_FLUSH_RWAIT;
 								end else begin
-									wait_phase <= 4'd8;
+									wait_phase <= 4'd8; wait_phase_b <= 4'd8; wait_phase_c <= 4'd8;
 								end
 							end
 							4'd8: begin
-								wait_phase <= 4'd0;
-								if (fl_is_max_m) begin
+								wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
+								fl_done_r  <= 1'b0;
+								if (fl_done_r) begin
 									state_is_fl_a  <= 1'b0;
 									state_is_fl_a2 <= 1'b0;
 									state_is_fl_a3 <= 1'b0;
@@ -2305,13 +2339,13 @@ module atg_mc_l2 #(
 									state_g        <= S_IDLE;
 								end
 							end
-							default: wait_phase <= next_wait_phase;
+							default: begin wait_phase <= next_wait_phase; wait_phase_b <= next_wait_phase; wait_phase_c <= next_wait_phase; end
 						endcase
 					end
 				end
 
 				S_FLUSH_RWAIT: begin
-					if (wait_phase > 4'd5) begin
+					if (wait_phase_b > 4'd5) begin
 						wait_phase  <= 4'd0;
 						state_frw_q <= 3'd0;
 						state       <= S_FLUSH_READ;
@@ -2322,7 +2356,7 @@ module atg_mc_l2 #(
 						state_f     <= S_FLUSH_READ;
 						state_g     <= S_FLUSH_READ;
 					end else begin
-						wait_phase <= next_wait_phase;
+						wait_phase <= next_wait_phase; wait_phase_b <= next_wait_phase; wait_phase_c <= next_wait_phase;
 					end
 				end
 
@@ -2340,7 +2374,7 @@ module atg_mc_l2 #(
 
 				S_FLUSH_WAIT: begin
 					if (m_rsp_wg_q[4]) begin
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state          <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;
@@ -2366,7 +2400,7 @@ module atg_mc_l2 #(
 						state_f <= S_FLUSH_EVICT;
 						state_g <= S_FLUSH_EVICT;
 					end else begin
-						wait_phase     <= 4'd0;
+						wait_phase     <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0;
 						state          <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;
@@ -2395,8 +2429,8 @@ module atg_mc_l2 #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin : p_main_data
-		if (!rst_n) begin
+	always @(posedge clk or posedge l2_rst_high) begin : p_main_data
+		if (l2_rst_high) begin
 			s_rsp_valid <= 1'b0;
 			s_rsp_write <= 1'b0;
 			s_rsp_error <= 1'b0;

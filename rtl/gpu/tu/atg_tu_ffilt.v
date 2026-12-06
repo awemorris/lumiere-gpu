@@ -345,7 +345,7 @@ module atg_tu_ffilt (
 		haz_0to6_b_q[{cur_haz_d4_r, 2'd1}],
 		haz_0to6_b_q[{cur_haz_d4_r, 2'd0}]
 	};
-	wire haz    = haz_0to6_c[c_haz_r];
+	wire haz    = haz_0to6_q[{cur_haz_r, c_haz_r}];
 	wire haz_b  = haz_0to6_d[c_d];
 	wire haz_b2 = haz_0to6_d2[c_e];
 	wire haz_b3 = haz_0to6_d3[c_h];

@@ -62,27 +62,28 @@ module atg_su_wb_skid #(
 	localparam N_SK_RST = (N_SK_SL + 3) / 4;
 	wire out_ready_lo, out_ready_hi, in_valid_lo, in_valid_hi;
 	wire rst_p_lo, rst_p_hi;
+	wire [3:0] rst_p_q;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdy_lo (.I0(out_ready), .O(out_ready_lo));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rdy_hi (.I0(out_ready), .O(out_ready_hi));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_val_lo (.I0(in_valid),  .O(in_valid_lo));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_val_hi (.I0(in_valid),  .O(in_valid_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_lo (.I0(rst_p),     .O(rst_p_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_hi (.I0(rst_p),     .O(rst_p_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_q0 (.I0(rst_p),     .O(rst_p_q[0]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_q1 (.I0(rst_p),     .O(rst_p_q[1]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_q2 (.I0(rst_p),     .O(rst_p_q[2]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rst_q3 (.I0(rst_p),     .O(rst_p_q[3]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign out_ready_lo = out_ready;
 	assign out_ready_hi = out_ready;
 	assign in_valid_lo = in_valid;
 	assign in_valid_hi = in_valid;
-	assign rst_p_lo = rst_p;
-	assign rst_p_hi = rst_p;
+	assign rst_p_q = {4{rst_p}};
 `else
 	assign out_ready_lo = out_ready;
 	assign out_ready_hi = out_ready;
 	assign in_valid_lo  = in_valid;
 	assign in_valid_hi  = in_valid;
-	assign rst_p_lo     = rst_p;
-	assign rst_p_hi     = rst_p;
+	assign rst_p_q      = {4{rst_p}};
 `endif
 	wire [N_SK_GRP-1:0] out_ready_g;
 	wire [N_SK_GRP-1:0] in_valid_g;
@@ -103,9 +104,9 @@ module atg_su_wb_skid #(
 		end
 		for (gkg = 0; gkg < N_SK_RST; gkg = gkg + 1) begin : g_sk_rst
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rst (.I0((gkg < (N_SK_RST / 2)) ? rst_p_lo : rst_p_hi), .O(rst_p_g[gkg]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rst (.I0(rst_p_q[(gkg * 4) / N_SK_RST]), .O(rst_p_g[gkg]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign rst_p_g[gkg] = (gkg < (N_SK_RST / 2)) ? rst_p_lo : rst_p_hi;
+			assign rst_p_g[gkg] = rst_p_q[(gkg * 4) / N_SK_RST];
 `else
 			assign rst_p_g[gkg] = rst_p;
 `endif
@@ -754,6 +755,7 @@ module atg_su_wb #(
 
 		/* Constant-1 barrier FFs so ASIC synth cannot collapse replicated enables/slices. */
 		(* dont_touch = "true" *) reg [15:0] en_post_wb0, en_post_wb1, en_post_wb2, en_post_wb3, en_post_wb4, en_post_wb5, en_post_wb6;
+		(* dont_touch = "true" *) reg [15:0] en_post_wb24, en_post_wb25, en_post_wb26, en_post_wb27;
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
 				en_post_wb0 <= 16'd0;
@@ -763,6 +765,10 @@ module atg_su_wb #(
 				en_post_wb4 <= 16'd0;
 				en_post_wb5 <= 16'd0;
 				en_post_wb6 <= 16'd0;
+				en_post_wb24 <= 16'd0;
+				en_post_wb25 <= 16'd0;
+				en_post_wb26 <= 16'd0;
+				en_post_wb27 <= 16'd0;
 			end else begin
 				en_post_wb0 <= 16'hFFFF;
 				en_post_wb1 <= 16'hFFFF;
@@ -771,6 +777,10 @@ module atg_su_wb #(
 				en_post_wb4 <= 16'hFFFF;
 				en_post_wb5 <= 16'hFFFF;
 				en_post_wb6 <= 16'hFFFF;
+				en_post_wb24 <= 16'hFFFF;
+				en_post_wb25 <= 16'hFFFF;
+				en_post_wb26 <= 16'hFFFF;
+				en_post_wb27 <= 16'hFFFF;
 			end
 		end
 
@@ -864,27 +874,43 @@ module atg_su_wb #(
 
 		wire [DW-1:0] fq_data = {NPHYS{fq_word}};
 
+		wire [NL-1:0] lk_valid_rr, lk_valid_rdy, lk_valid_we, lk_valid_lq;
+		genvar g_lkv;
+		for (g_lkv = 0; g_lkv < NL; g_lkv = g_lkv + 1) begin : g_lkv_buf
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkv_rr  (.I0(lk_valid[g_lkv]), .O(lk_valid_rr[g_lkv]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkv_rdy (.I0(lk_valid[g_lkv]), .O(lk_valid_rdy[g_lkv]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkv_we  (.I0(lk_valid[g_lkv]), .O(lk_valid_we[g_lkv]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkv_lq  (.I0(lk_valid[g_lkv]), .O(lk_valid_lq[g_lkv]));
+`else
+			assign lk_valid_rr[g_lkv]  = lk_valid[g_lkv];
+			assign lk_valid_rdy[g_lkv] = lk_valid[g_lkv];
+			assign lk_valid_we[g_lkv]  = lk_valid[g_lkv];
+			assign lk_valid_lq[g_lkv]  = lk_valid[g_lkv];
+`endif
+		end
+
 		/* Pre-decoded pairwise priority matrix (<= 9 cmos3 total through u_lskid). */
 		reg  [NL-1:0] rr_ge_r;
 		(* keep = "true" *) reg [NL*NL-1:0] rr_before_r;
 		wire [NL-1:0] win_fast;
 		genvar g_lk, g_kk;
 		for (g_lk = 0; g_lk < NL; g_lk = g_lk + 1) begin : g_lk_pe
-			assign win_fast[g_lk] = lk_valid[g_lk] && !(|(lk_valid & rr_before_r[g_lk*NL +: NL]));
+			assign win_fast[g_lk] = lk_valid_rr[g_lk] && !(|(lk_valid_rr & rr_before_r[g_lk*NL +: NL]));
 		end
-		wire          ksel_v   = |lk_valid;
+		wire          ksel_v   = |lk_valid_we;
 		wire [NL-1:0] lk_s_one = win_fast;
 
 		wire [NL-1:0] lk_we_in;
 		wire [NL-1:0] lk_rq_in;
 		genvar gwe;
 		for (gwe = 0; gwe < NL; gwe = gwe + 1) begin : g_lk_we
-			assign lk_we_in[gwe] = lk_valid[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] != 7'd63);
-			assign lk_rq_in[gwe] = lk_valid[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] == 7'd63);
+			assign lk_we_in[gwe] = lk_valid_we[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] != 7'd63);
+			assign lk_rq_in[gwe] = lk_valid_we[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] == 7'd63);
 		end
 
-		wire [NL-1:0] lk_one_c0 = lk_s_one & {NL{en_post_wb17[10]}};
-		wire [NL-1:0] lk_one_c1 = lk_s_one & {NL{en_post_wb17[11]}};
+		(* keep = "true" *) wire [NL-1:0] lk_one_c0 = lk_s_one & {NL{en_post_wb17[10]}};
+		(* keep = "true" *) wire [NL-1:0] lk_one_c1 = lk_s_one & {NL{en_post_wb17[11]}};
 		wire [NL-1:0] lk_one_ln = lk_s_one & {NL{en_post_wb17[12]}};
 		reg [WARP_W-1:0] lk_s_warp;
 		reg [GRP_W-1:0]  lk_s_grp;
@@ -961,14 +987,14 @@ module atg_su_wb #(
 		wire lq_done    = !lq_wr || (!sv_arb_lq && !fq_valid_lq);
 		wire lq_head_we = lq_done || !lq_valid;
 		wire lq_head_we_ctl, lq_head_we_d0a, lq_head_we_d0c, lq_head_we_d0b, lq_head_we_d1, lq1_ctl_we0a, lq1_ctl_we0d, lq1_ctl_we0b, lq1_ctl_we0c, lq1_ctl_we1;
-		wire lq1_rr_ge_we;
-		wire [NL-1:0] lk_v_c0 = lk_valid & {NL{en_post_wb12[8]}};
-		wire [NL-1:0] lk_v_c1 = lk_valid & {NL{en_post_wb12[9]}};
-		wire [NL-1:0] lk_v_rr = lk_valid & {NL{en_post_wb12[10]}};
-		wire [NL-1:0] lk_v_sl = lk_valid & {NL{en_post_wb12[11]}};
-		wire [NL-1:0] lk_v_d0 = lk_valid & {NL{en_post_wb12[12]}};
-		wire [NL-1:0] lk_v_d1 = lk_valid & {NL{en_post_wb12[13]}};
-		wire [NL-1:0] lk_v_d2 = lk_valid & {NL{en_post_wb12[14]}};
+		(* keep = "true" *) wire lq1_rr_ge_we;
+		wire [NL-1:0] lk_v_c0 = lk_valid_lq & {NL{en_post_wb12[8]}};
+		wire [NL-1:0] lk_v_c1 = lk_valid_lq & {NL{en_post_wb12[9]}};
+		wire [NL-1:0] lk_v_rr = lk_valid_lq & {NL{en_post_wb12[10]}};
+		wire [NL-1:0] lk_v_sl = lk_valid_lq & {NL{en_post_wb12[11]}};
+		wire [NL-1:0] lk_v_d0 = lk_valid_lq & {NL{en_post_wb12[12]}};
+		wire [NL-1:0] lk_v_d1 = lk_valid_lq & {NL{en_post_wb12[13]}};
+		wire [NL-1:0] lk_v_d2 = lk_valid_lq & {NL{en_post_wb12[14]}};
 		wire lq1_take_ctl0 = (|lk_v_c0) && lq_in_rdy && en_post_wb5[0];
 		wire lq1_take_ctl1 = (|lk_v_c1) && lq_in_rdy && en_post_wb11[14];
 		wire [3:0] lq1_take_sl_g = {4{(|lk_v_sl) && lq_in_rdy}} & {en_post_wb5[7:5], en_post_wb5[1]};
@@ -985,11 +1011,20 @@ module atg_su_wb #(
 		assign lq1_ctl_we0b   = lq1_take_ctl0 && en_post_wb4[5];
 		assign lq1_ctl_we0c   = lq1_take_ctl0 && en_post_wb5[8];
 		assign lq1_ctl_we1    = lq1_take_ctl1 && en_post_wb4[6];
-		assign lq1_rr_ge_we   = (|lk_v_rr) && lq_in_rdy && en_post_wb4[7];
-		wire [NL-1:0] lq1_rr_row_we;
+		wire lq1_rr_we_raw = (|lk_v_rr) && lq_in_rdy;
+		wire lq1_rr_we_a, lq1_rr_we_b;
+`ifdef SYNTH_KINTEX7
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rrwe_a (.I0(lq1_rr_we_raw), .O(lq1_rr_we_a));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rrwe_b (.I0(lq1_rr_we_raw), .O(lq1_rr_we_b));
+`else
+		assign lq1_rr_we_a = lq1_rr_we_raw;
+		assign lq1_rr_we_b = lq1_rr_we_raw;
+`endif
+		assign lq1_rr_ge_we   = lq1_rr_we_a && en_post_wb4[7];
+		(* keep = "true" *) wire [NL-1:0] lq1_rr_row_we;
 		genvar grw;
 		for (grw = 0; grw < NL; grw = grw + 1) begin : g_rr_we
-			assign lq1_rr_row_we[grw] = (|lk_v_rr) && lq_in_rdy && en_post_wb12[grw];
+			assign lq1_rr_row_we[grw] = ((grw < 3) ? lq1_rr_we_a : lq1_rr_we_b) && en_post_wb12[grw];
 		end
 
 		wire [DW/8-1:0] lq1_d_we;
@@ -1013,16 +1048,33 @@ module atg_su_wb #(
 
 		genvar glkr;
 		for (glkr = 0; glkr < NL; glkr = glkr + 1) begin : g_lkr
-			assign lk_ready[glkr] = lq1_rdy_sk[glkr] && lk_valid[glkr] && !(|(lk_valid & rr_before_r[glkr*NL +: NL]));
+			assign lk_ready[glkr] = lq1_rdy_sk[glkr] && lk_valid_rdy[glkr] && !(|(lk_valid_rdy & rr_before_r[glkr*NL +: NL]));
 		end
 
-		localparam N_KS_GRP = (DW / 8 + 7) / 8;
-		wire [NL-1:0] lk_one_grp [0:N_KS_GRP-1];
+		wire [NL-1:0] lk_s_one_b0, lk_s_one_b1, lk_s_one_b2, lk_s_one_b3;
+		genvar g_lksb;
+		for (g_lksb = 0; g_lksb < NL; g_lksb = g_lksb + 1) begin : g_lks_buf
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkso0 (.I0(lk_s_one[g_lksb]), .O(lk_s_one_b0[g_lksb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkso1 (.I0(lk_s_one[g_lksb]), .O(lk_s_one_b1[g_lksb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkso2 (.I0(lk_s_one[g_lksb]), .O(lk_s_one_b2[g_lksb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lkso3 (.I0(lk_s_one[g_lksb]), .O(lk_s_one_b3[g_lksb]));
+`else
+			assign lk_s_one_b0[g_lksb] = lk_s_one[g_lksb];
+			assign lk_s_one_b1[g_lksb] = lk_s_one[g_lksb];
+			assign lk_s_one_b2[g_lksb] = lk_s_one[g_lksb];
+			assign lk_s_one_b3[g_lksb] = lk_s_one[g_lksb];
+`endif
+		end
+		localparam N_KS_GRP = (DW / 8 + 1) / 2;
+		wire [63:0] en_ks_grp = {en_post_wb27, en_post_wb26, en_post_wb25, en_post_wb24};
+		(* keep = "true" *) wire [NL-1:0] lk_one_grp [0:N_KS_GRP-1];
 		genvar gkg;
 		for (gkg = 0; gkg < N_KS_GRP; gkg = gkg + 1) begin : g_ksel_grp
 			genvar gkb;
 			for (gkb = 0; gkb < NL; gkb = gkb + 1) begin : g_ksel_grp_bit
-				assign lk_one_grp[gkg][gkb] = lk_s_one[gkb] && en_post_wb3[gkg];
+				wire lk_so_s = (gkg < 16) ? lk_s_one_b0[gkb] : (gkg < 32) ? lk_s_one_b1[gkb] : (gkg < 48) ? lk_s_one_b2[gkb] : lk_s_one_b3[gkb];
+				assign lk_one_grp[gkg][gkb] = lk_so_s && en_ks_grp[gkg];
 			end
 		end
 
@@ -1055,10 +1107,10 @@ module atg_su_wb #(
 			wire wb_sel1_r_hi = !(sv_lqd_r_hi[0] || sv_lqd_r_hi[1] || sv_lqd_r_hi[2] || sv_lqd_r_hi[3]);
 			wire wb_sel0_r_hi = !(sv_lqd_r_hi[0] || sv_lqd_r_hi[1]) && (sv_lqd_r_hi[2] || sv_lqd_r_hi[3] || !(sv_lqd_r_hi[4] || sv_lqd_r_hi[5]));
 
-			wire [NL-1:0] lk_one_h;
+			(* keep = "true" *) wire [NL-1:0] lk_one_h;
 			genvar ghb;
 			for (ghb = 0; ghb < NL; ghb = ghb + 1) begin : g_lk1h_h_bit
-				assign lk_one_h[ghb] = lk_one_grp[glqd / 8][ghb] && ((glqd < 16) ? en_post_wb0[glqd % 16] : en_post_wb1[glqd % 16]);
+				assign lk_one_h[ghb] = lk_one_grp[glqd / 2][ghb];
 			end
 
 			reg [7:0] d_h;

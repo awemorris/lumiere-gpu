@@ -107,6 +107,7 @@ module atg_cp_seq #(
 	output wire f_mem,
 	output wire f_flush,
 	output wire f_64,
+	output wire f_addr_hi_nz,
 	input wire f_busy,
 	/* The occlusion counter (atg_rop_occ, QUERY) */
 	input wire [39:0] occ_count,
@@ -346,6 +347,7 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwa3 (.I0(fw_active), .O(fw_act_b[3]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwa4 (.I0(fw_active), .O(fw_act_b[4]));
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] use_fw_data_k7_r;
 	wire [4:0] use_fw_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ufw0 (.I0(use_fw), .O(use_fw_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ufw1 (.I0(use_fw), .O(use_fw_b[1]));
@@ -356,10 +358,14 @@ module atg_cp_seq #(
 	wire in_valid;
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hCA)) u_in_v (.I0(n_valid), .I1(fw_valid), .I2(use_fw), .O(in_valid));
 	(* keep = "true" *) wire [31:0] in_data = {
-		use_fw_b[3] ? fw_data[31:24] : n_data[31:24],
-		use_fw_b[2] ? fw_data[23:16] : n_data[23:16],
-		use_fw_b[1] ? fw_data[15:8]  : n_data[15:8],
-		use_fw_b[0] ? fw_data[7:0]   : n_data[7:0]
+		use_fw_data_k7_r[7] ? fw_data[31:28] : n_data[31:28],
+		use_fw_data_k7_r[6] ? fw_data[27:24] : n_data[27:24],
+		use_fw_data_k7_r[5] ? fw_data[23:20] : n_data[23:20],
+		use_fw_data_k7_r[4] ? fw_data[19:16] : n_data[19:16],
+		use_fw_data_k7_r[3] ? fw_data[15:12] : n_data[15:12],
+		use_fw_data_k7_r[2] ? fw_data[11:8]  : n_data[11:8],
+		use_fw_data_k7_r[1] ? fw_data[7:4]   : n_data[7:4],
+		use_fw_data_k7_r[0] ? fw_data[3:0]   : n_data[3:0]
 	};
 	(* keep = "true" *) wire [31:0] hdr = {
 		fw_act_b[3] ? fw_data[31:24] : n_data[31:24],
@@ -512,13 +518,15 @@ module atg_cp_seq #(
 	(* max_fanout = 16 *) reg is_set_r, is_dset_r, is_fence_cmd_r, is_fc_or_res_r, is_query_caps_r, is_disp_ghci_r;
 	reg [3:0] is_disp_ghci_rep;
 	reg is_set_r1, is_dset_r1, is_sopen_r1, is_sclose_r1, is_vmmap_r1, is_bsess_r, is_ghci_lc_r;
+	reg bsess_pend_r, bsess_hi_ok_r, bsess_lo_ok_r;
+	reg is_cmd_fence_only_r;
 	reg [8:0] lc_off_chk_r;
 	reg is_fop_fence_r, is_fop_res_q_r, is_wait_fence_r, is_write_mem_r, is_bind_desc_r;
 	reg [3:0] wm_flags_r;
 	reg wm_hdr_bad_r;
 	reg [2:0] bd_flags_r;
-	reg bd_hdr_bad_r, bd_va_zero_r, bar_inval_desc_r, bar_hdr_bad_r, bar_flush_l2_r;
-	reg hdr_flags_bad_r, mmu_off_bad_r, mmu_en_r;
+	reg bd_hdr_bad_r, bd_va_lo_z_r, bd_va_hi_z_r, bd_va_hi2_z_r, bar_inval_desc_r, bar_hdr_bad_r, bar_flush_l2_r;
+	reg hdr_flags_hi_nz_r, hdr_flags_op_r, mmu_off_bad_r, mmu_en_r;
 	reg [3:0] bar_inv_r;
 	(* max_fanout = 16 *) reg is_dispatch_r, is_mesh_r, is_load_const_r, is_draw_raw_r, is_barrier_r;
 	assign cs_mesh = is_mesh_r;
@@ -531,7 +539,7 @@ module atg_cp_seq #(
 	(* max_fanout = 16 *) reg [6:0] qc_k;
 	(* max_fanout = 16, dont_touch = "true" *) reg [6:0] qc_k_cap;
 	reg [31:0] qc_w0, qc_w1;
-	reg qc_align_err;
+	reg qc_align_err, qc_align_p_r;
 
 	wire [60:0] qc_addr_inc61 = fn_inc61({qc_cur_addr_hi, qc_cur_addr[31:3]});
 	wire [31:0] qc_cur_addr_n = {qc_addr_inc61[28:0], qc_cur_addr[2:0]};
@@ -641,6 +649,13 @@ module atg_cp_seq #(
 	(* max_fanout = 16 *) reg [8:0] pay_wait_r;
 	wire pay_hold_0, pay_hold_1, pay_hold_2;
 	wire [3:0] pay_take_b;
+	reg ghci_no_fw_r;
+`ifdef SYNTH_KINTEX7
+	reg pay_last_pend_r;
+	reg pay_last_inv_lo_r, pay_last_inv_lo_a13_r, pay_last_inv_lo_b01_r, pay_last_inv_lo_b2_hi_a23_r, pay_last_inv_hi_r, pay_last_inv_hi_b_r, pay_last_inv_hi_b23_r, pay_last_inv_hi_c_r, pay_last_inv_hi_c1_d_r, pay_last_inv_hi_ef_r, pay_last_inv_hi_g_r, pay_last_ovf_lo_r, pay_last_ovf_hi_r, pay_last_bad_reg_r, pay_last_bad_set_r;
+`else
+	wire pay_last_pend_r = 1'b0;
+`endif
 
 `ifdef SYNTH_KINTEX7
 	wire hdr_take_fsm;
@@ -670,17 +685,18 @@ module atg_cp_seq #(
 		.O(pay_hold_2)
 	);
 
+	wire pay_st_ok = st_is_pay_r && !pay_last_pend_r;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000008)) u_ptk0 (
-		.I0(st_is_pay_r), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[2]), .O(pay_take_b[0])
+		.I0(pay_st_ok), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[2]), .O(pay_take_b[0])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000008)) u_ptk1 (
-		.I0(st_is_pay_r), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[2]), .O(pay_take_b[1])
+		.I0(pay_st_ok), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[2]), .O(pay_take_b[1])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000008)) u_ptk2 (
-		.I0(st_is_pay_r), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[3]), .O(pay_take_b[2])
+		.I0(pay_st_ok), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[3]), .O(pay_take_b[2])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000008)) u_ptk3 (
-		.I0(st_is_pay_r), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[3]), .O(pay_take_b[3])
+		.I0(pay_st_ok), .I1(in_valid), .I2(pay_hold_0), .I3(pay_hold_1), .I4(pay_hold_2), .I5(seq_abort_b[3]), .O(pay_take_b[3])
 	);
 	wire pay_hold_n = !(pay_hold_0 | pay_hold_1 | pay_hold_2);
 	wire pay_pre_go = st_is_pay_r && !seq_abort && in_valid;
@@ -844,8 +860,8 @@ module atg_cp_seq #(
 
 	wire idle_n_rdy  = st_is_idle_r && !halt && !seq_abort && !fw_act_b[4];
 	wire idle_fw_rdy = st_is_idle_r && !halt && !seq_abort && fw_act_b[4];
-	wire pay_n_rdy   = st_is_pay_r && !seq_abort && !use_fw_b[4];
-	wire pay_fw_rdy  = st_is_pay_r && !seq_abort && use_fw_b[4];
+	wire pay_n_rdy   = st_is_pay_r && !pay_last_pend_r && !seq_abort && !use_fw_b[4];
+	wire pay_fw_rdy  = st_is_pay_r && !pay_last_pend_r && !seq_abort && use_fw_b[4];
 
 `ifdef SYNTH_KINTEX7
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hAAAAAAAE)) u_nrdy_lut (
@@ -1106,7 +1122,7 @@ module atg_cp_seq #(
 	assign qca_ce_hi = qca_exec_en || qca_wait_en;
 `endif
 
-	reg pay_chk_any_r, pay_inv_op_r, pay_bad_reg_r;
+	reg pay_chk_any_r, pay_inv_op_lo_r, pay_inv_op_lo_a13_r, pay_inv_op_lo_b01_r, pay_inv_op_lo_b2_hi_a23_r, pay_inv_op_hi_r, pay_inv_op_hi_b_r, pay_inv_op_hi_b23_r, pay_inv_op_hi_c_r, pay_inv_op_hi_c1_d_r, pay_inv_op_hi_ef_r, pay_inv_op_hi_g_r, pay_ovf_nz_r, pay_bad_reg_r, pay_lc_hi_z0_r, pay_lc_hi_z1_r, pay_last_lc_hi_z0_r, pay_last_lc_hi_z1_r, pay_lc_no_ovf_r, pay_last_lc_no_ovf_r;
 	wire [9:0] lc_end_chk;
 	wire lc_end_co;
 	am_add #(.W(10)) u_lc_end (
@@ -1117,36 +1133,80 @@ module atg_cp_seq #(
 	am_add #(.W(8)) u_lc_need (
 		.a({2'd0, in_data[5:0]}), .b(8'd2), .ci(1'b0), .s(lc_need_n), .co(lc_need_co)
 	);
-	wire lc_val_bad_c = (in_data[31:6] != 26'd0) || (in_data[5:0] == 6'd0) ||
-		(in_data[5] && (|in_data[4:0])) || (lc_end_chk[9] && (|lc_end_chk[8:0]));
-	wire lc_len_bad_c = (n != lc_need_n);
-	wire pay_bad_reg_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_c;
-	wire pay_inv_op_c =
-		(is_sopen_r1 && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
-		(is_sopen_r1 && p_is_1_r && pay_nz32_c) ||
-		(is_sopen_r1 && (HAS_HW_WALKER == 0) && (p_is_2_r || p_is_3_r || p_is_4_r) && pay_nz32_c) ||
-		(is_sclose_r1 && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'd0) || (in_data[15:0] == 16'hFFFF))) ||
-		(is_bsess_r && p_is_0_r && ((in_data[31:16] != 16'd0) || (in_data[15:0] == 16'hFFFF) || ((HAS_HW_WALKER == 0) && (HAS_PROT == 0) && (in_data[15:0] != 16'd0)))) ||
-		(is_query_caps_r && p_is_2_r && (in_data < 32'd64)) ||
-		(is_query_caps_r && p_is_3_r && pay_nz32_c) ||
-		(is_vmmap_r1 && p_is_0_r && (in_data[31:16] != 16'd0)) ||
-		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0)) ||
-		(is_ghci_lc_r && p_is_1_r && lc_val_bad_c) ||
-		((is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && (in_data[31:3] != 29'd0)) ||
+	wire lc_val_bad_lo_c = (in_data[5:0] == 6'd0) || (in_data[5] && (|in_data[4:0]));
+	wire lc_val_bad_ovf_c = lc_end_chk[9] && (|lc_end_chk[8:0]);
+	wire lc_val_bad_hi_c = (in_data[31:6] != 26'd0);
+	wire lc_val_bad_c = lc_val_bad_hi_c || lc_val_bad_lo_c || lc_val_bad_ovf_c;
+	wire lc_len_bad_c = (n_m2_r != {2'd0, in_data[5:0]});
+	wire pay_bad_reg_lo_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_lo_c;
+	wire pay_bad_reg_c = pay_bad_reg_lo_c && !lc_val_bad_hi_c && !lc_val_bad_ovf_c;
+	wire pay_nz16_lo_c = |in_data[15:0];
+	wire pay_nz16_hi_c = |in_data[31:16];
+	wire pay_lt64_lo_z_c = !(|in_data[15:6]);
+	wire pay_lt64_hi_z_c = !(|in_data[31:16]);
+	wire pay_lt64_c    = pay_lt64_lo_z_c && pay_lt64_hi_z_c;
+	wire pay_inv_op_lo_a02_c = (is_sopen_r1 || is_sclose_r1 || is_bsess_r) && p_is_0_r && (pay_nz16_hi_c || (&in_data[15:0]));
+	wire pay_inv_op_lo_a13_c = p_is_0_r && (((is_sopen_r1 || is_sclose_r1) && !pay_nz16_lo_c) || (is_bsess_r && (HAS_HW_WALKER == 0) && (HAS_PROT == 0) && pay_nz16_lo_c));
+	wire pay_inv_op_lo_a_c = pay_inv_op_lo_a02_c || pay_inv_op_lo_a13_c;
+	wire pay_sopen_hi_p = is_sopen_r1 && (p_is_1_r || ((HAS_HW_WALKER == 0) && (p_is_2_r || p_is_3_r || p_is_4_r)));
+	wire pay_inv_op_lo_a_c_unused = pay_inv_op_lo_a_c;
+	wire pay_inv_op_lo_b01_c = (pay_sopen_hi_p || (is_query_caps_r && p_is_3_r)) && (pay_nz16_lo_c || pay_nz16_hi_c);
+	wire pay_inv_op_lo_b2_c = (is_query_caps_r && p_is_2_r) && pay_lt64_c;
+	wire pay_inv_op_lo_b_c = pay_inv_op_lo_b01_c || pay_inv_op_lo_b2_c;
+	wire pay_inv_op_lo_c = pay_inv_op_lo_a_c || pay_inv_op_lo_b_c;
+	wire pay_inv_op_hi_a_c =
+		(is_vmmap_r1 && p_is_0_r && pay_nz16_hi_c) ||
+		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0));
+	wire pay_inv_op_hi_a2_c = (is_cmd_fence_only_r && p_is_4_r) && pay_nz16_hi_c;
+	wire pay_inv_op_hi_a3_c = (is_cmd_fence_only_r && p_is_4_r) && (|in_data[15:3]);
+	wire pay_inv_op_lo_b2_hi_a23_c = pay_inv_op_lo_b2_c || ((is_cmd_fence_only_r && p_is_4_r) && (pay_nz16_hi_c || (|in_data[15:3])));
+	wire pay_inv_op_hi_f_c = is_ghci_lc_r && p_is_1_r && lc_val_bad_lo_c;
+	wire pay_inv_op_hi_g_c = is_ghci_lc_r && p_is_1_r && lc_val_bad_ovf_c;
+	wire pay_inv_op_hi_e_c = is_ghci_lc_r && p_is_1_r && lc_val_bad_hi_c;
+	wire pay_inv_op_hi_ef_c = is_ghci_lc_r && p_is_1_r && (pay_nz16_hi_c || (|in_data[15:6]) || lc_val_bad_lo_c);
+	wire pay_inv_op_hi_b_c =
 		((is_cmd_fence_r || (is_wait_fence_r && is_ghci_hdr_r)) && !is_write_mem_r && !is_bind_desc_r && p_is_0_r && (in_data[2:0] != 3'd0)) ||
 		(is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (in_data[2:0] != 3'd0) : (in_data[1:0] != 2'd0)))) ||
-		(is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (in_data[3:0] != 4'd0) : (in_data[4:0] != 5'd0)))) ||
-		(is_bind_desc_r && p_is_2_r && ((in_data[15:0] >= 16'd8) || (bd_va_zero_r && (in_data[31:16] != 16'd0)))) ||
+		(is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (in_data[3:0] != 4'd0) : (in_data[4:0] != 5'd0))));
+	wire pay_inv_op_hi_b2_c = is_bind_desc_r && p_is_2_r && (|in_data[15:3]);
+	wire pay_inv_op_hi_b3_c = is_bind_desc_r && p_is_2_r && bd_va_lo_z_r && bd_va_hi_z_r && bd_va_hi2_z_r && pay_nz16_hi_c;
+	wire pay_inv_op_hi_b23_c = is_bind_desc_r && p_is_2_r && ((|in_data[15:3]) || (bd_va_lo_z_r && bd_va_hi_z_r && bd_va_hi2_z_r && pay_nz16_hi_c));
+	wire pay_inv_op_hi_c_c =
 		(is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && (
-			(p_is_0_r && (bar_hdr_bad_r || in_data[9] || (in_data[31:11] != 21'd0))) ||
-			(p_is_1_r && (in_data[9] || (in_data[31:11] != 21'd0))) ||
-			(p_is_2_r && (in_data[31:7] != 25'd0))
-		)) ||
-		(p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r));
-	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
+			(p_is_0_r && (bar_hdr_bad_r || in_data[9] || (|in_data[15:11]))) ||
+			(p_is_1_r && (in_data[9] || (|in_data[15:11])))
+		));
+	wire pay_inv_op_hi_c1_c =
+		(is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r && (|in_data[15:7])) ||
+		(p_is_0_r && ((hdr_flags_hi_nz_r && hdr_flags_op_r) || mmu_off_bad_r));
+	wire pay_inv_op_hi_d_c =
+		(is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && (p_is_0_r || p_is_1_r || p_is_2_r) && pay_nz16_hi_c);
+	wire pay_inv_op_hi_c1_d_c = pay_inv_op_hi_c1_c || pay_inv_op_hi_d_c;
+	wire pay_inv_op_hi_c = pay_inv_op_hi_a_c || pay_inv_op_hi_a2_c || pay_inv_op_hi_a3_c || pay_inv_op_hi_b_c || pay_inv_op_hi_b2_c || pay_inv_op_hi_b3_c || pay_inv_op_hi_c_c || pay_inv_op_hi_c1_c || pay_inv_op_hi_d_c || pay_inv_op_hi_e_c || pay_inv_op_hi_f_c || pay_inv_op_hi_g_c;
+	wire pay_inv_op_c = pay_inv_op_lo_c || pay_inv_op_hi_c;
+`ifdef SYNTH_KINTEX7
+	wire pay_inv_g0_k7, pay_inv_g1_k7, bad_inv_op_comb;
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_pay_inv_g0 (
+		.I0(pay_inv_op_lo_r), .I1(pay_inv_op_lo_a13_r), .I2(pay_inv_op_lo_b01_r),
+		.I3(pay_inv_op_lo_b2_hi_a23_r), .I4(pay_inv_op_hi_r), .I5(pay_inv_op_hi_b_r),
+		.O(pay_inv_g0_k7)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFEFFFEFFFE)) u_pay_inv_g1 (
+		.I0(pay_inv_op_hi_b23_r), .I1(pay_inv_op_hi_c_r), .I2(pay_inv_op_hi_c1_d_r),
+		.I3(pay_inv_op_hi_ef_r), .I4(pay_inv_op_hi_g_r), .I5(pay_ovf_nz_r),
+		.O(pay_inv_g1_k7)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hE0)) u_bad_inv_op_comb (
+		.I0(pay_inv_g0_k7), .I1(pay_inv_g1_k7), .I2(pay_chk_any_r),
+		.O(bad_inv_op_comb)
+	);
+`else
+	wire bad_inv_op_comb = pay_chk_any_r && (pay_inv_op_lo_r || pay_inv_op_lo_a13_r || pay_inv_op_lo_b01_r || pay_inv_op_lo_b2_hi_a23_r || pay_inv_op_hi_r || pay_inv_op_hi_b_r || pay_inv_op_hi_b23_r || pay_inv_op_hi_c_r || pay_inv_op_hi_c1_d_r || pay_inv_op_hi_ef_r || (pay_inv_op_hi_g_r && pay_ovf_nz_r));
+`endif
 	wire bad_absent_comb = 1'b0;
 	wire pay_last_inv_c = pay_inv_op_c;
-	wire pay_last_bad_c = pay_bad_reg_c || (!p[0] && ((is_set_r1 && pay_set_bad_c) || (is_dset_r1 && pay_dset_bad_c)));
+	wire pay_last_bad_set_c = !p[0] && ((is_set_r1 && pay_set_bad_c) || (is_dset_r1 && pay_dset_bad_c));
+	wire pay_last_bad_c = pay_bad_reg_c || pay_last_bad_set_c;
 	wire pay_last_fault_c = pay_last_inv_c || pay_last_bad_c;
 	wire seq_cli_fault_pay_last = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) && (|tag) && pay_last_inv_c;
 
@@ -1158,7 +1218,7 @@ module atg_cp_seq #(
 		.I4(pay_chk_v_r),
 		.O(bad_idx_lut)
 	);
-	wire bad_idx_comb = bad_idx_lut || (pay_chk_any_r && pay_bad_reg_r);
+	wire bad_idx_comb = bad_idx_lut || (pay_chk_any_r && pay_bad_reg_r && pay_lc_hi_z0_r && pay_lc_hi_z1_r && (pay_lc_no_ovf_r || !pay_ovf_nz_r));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire bad_idx_lut;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF8880000)) u_bad_idx (
@@ -1203,8 +1263,22 @@ module atg_cp_seq #(
 			pay_chk_v_r <= 1'b0;
 			pay_chk_p0_r <= 1'b0;
 			pay_chk_any_r <= 1'b0;
-			pay_inv_op_r <= 1'b0;
+			pay_inv_op_lo_r <= 1'b0;
+			pay_inv_op_lo_a13_r <= 1'b0;
+			pay_inv_op_lo_b01_r <= 1'b0;
+			pay_inv_op_lo_b2_hi_a23_r <= 1'b0;
+			pay_inv_op_hi_r <= 1'b0;
+			pay_inv_op_hi_b_r <= 1'b0;
+			pay_inv_op_hi_b23_r <= 1'b0;
+			pay_inv_op_hi_c_r <= 1'b0;
+			pay_inv_op_hi_c1_d_r <= 1'b0;
+			pay_inv_op_hi_ef_r <= 1'b0;
+			pay_inv_op_hi_g_r <= 1'b0;
+			pay_ovf_nz_r <= 1'b0;
 			pay_bad_reg_r <= 1'b0;
+			pay_lc_hi_z0_r <= 1'b0;
+			pay_lc_hi_z1_r <= 1'b0;
+			pay_lc_no_ovf_r <= 1'b0;
 			pay_set_bad_r <= 1'b0;
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
@@ -1216,8 +1290,22 @@ module atg_cp_seq #(
 			pay_chk_v_r <= pay_go_ok_g[0] && !p[0];
 			pay_chk_p0_r <= pay_go_ok_g[0] && p_is_0_rep[0];
 			pay_chk_any_r <= pay_go_ok_g[0];
-			pay_inv_op_r <= pay_inv_op_c;
-			pay_bad_reg_r <= pay_bad_reg_c;
+			pay_inv_op_lo_r <= pay_inv_op_lo_a02_c;
+			pay_inv_op_lo_a13_r <= pay_inv_op_lo_a13_c;
+			pay_inv_op_lo_b01_r <= pay_inv_op_lo_b01_c;
+			pay_inv_op_lo_b2_hi_a23_r <= pay_inv_op_lo_b2_hi_a23_c;
+			pay_inv_op_hi_r <= pay_inv_op_hi_a_c;
+			pay_inv_op_hi_b_r <= pay_inv_op_hi_b_c;
+			pay_inv_op_hi_b23_r <= pay_inv_op_hi_b23_c;
+			pay_inv_op_hi_c_r <= pay_inv_op_hi_c_c;
+			pay_inv_op_hi_c1_d_r <= pay_inv_op_hi_c1_d_c;
+			pay_inv_op_hi_ef_r <= pay_inv_op_hi_ef_c;
+			pay_inv_op_hi_g_r <= is_ghci_lc_r && p_is_1_r && lc_end_chk[9];
+			pay_ovf_nz_r <= |lc_end_chk[8:0];
+			pay_bad_reg_r <= pay_bad_reg_lo_c;
+			pay_lc_hi_z0_r <= pay_lt64_hi_z_c;
+			pay_lc_hi_z1_r <= pay_lt64_lo_z_c;
+			pay_lc_no_ovf_r <= !lc_end_chk[9];
 			pay_set_bad_r <= pay_set_bad_c;
 			pay_dset_bad_r <= pay_dset_bad_c;
 			pay_nz32_r <= pay_nz32_c;
@@ -1233,15 +1321,29 @@ module atg_cp_seq #(
 			pay_chk_v_r <= 1'b0;
 			pay_chk_p0_r <= 1'b0;
 			pay_chk_any_r <= 1'b0;
-			pay_inv_op_r <= 1'b0;
+			pay_inv_op_lo_r <= 1'b0;
+			pay_inv_op_lo_a13_r <= 1'b0;
+			pay_inv_op_lo_b01_r <= 1'b0;
+			pay_inv_op_lo_b2_hi_a23_r <= 1'b0;
+			pay_inv_op_hi_r <= 1'b0;
+			pay_inv_op_hi_b_r <= 1'b0;
+			pay_inv_op_hi_b23_r <= 1'b0;
+			pay_inv_op_hi_c_r <= 1'b0;
+			pay_inv_op_hi_c1_d_r <= 1'b0;
+			pay_inv_op_hi_ef_r <= 1'b0;
+			pay_inv_op_hi_g_r <= 1'b0;
+			pay_ovf_nz_r <= 1'b0;
 			pay_bad_reg_r <= 1'b0;
+			pay_lc_hi_z0_r <= 1'b0;
+			pay_lc_hi_z1_r <= 1'b0;
+			pay_lc_no_ovf_r <= 1'b0;
 			pay_set_bad_r <= 1'b0;
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
 		end else begin
 `ifdef SYNTH_KINTEX7
-			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (!bound_sess_closed || is_set_r);
-			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (!bound_sess_closed || is_set_r) && (pay_idx[9:8] != 2'b11)}};
+			uop_we_r <= ((pay_take_b[0] && !p_is_last_r && !bad_idx_comb && !bad_inv_op_comb) || (pay_done_c && !(pay_last_inv_k7 || ((pay_last_bad_reg_r && pay_last_lc_hi_z0_r && pay_last_lc_hi_z1_r && (pay_last_lc_no_ovf_r || !pay_last_ovf_nz_r)) || pay_last_bad_set_r)))) && pay_we && !nop_r && (!bound_sess_closed || is_set_r);
+			uop_we_state_r <= {12{((pay_take_b[0] && !p_is_last_r && !bad_idx_comb && !bad_inv_op_comb) || (pay_done_c && !(pay_last_inv_k7 || ((pay_last_bad_reg_r && pay_last_lc_hi_z0_r && pay_last_lc_hi_z1_r && (pay_last_lc_no_ovf_r || !pay_last_ovf_nz_r)) || pay_last_bad_set_r)))) && pay_we && !nop_r && (!bound_sess_closed || is_set_r) && (pay_idx[9:8] != 2'b11)}};
 `elsif SYNTH_KINTEX_ULTRASCALE
 			uop_we_r <= pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (!bound_sess_closed || is_set_r);
 			uop_we_state_r <= {12{pay_take_b[0] && pay_we && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_r && (!bound_sess_closed || is_set_r) && (pay_idx[9:8] != 2'b11)}};
@@ -1252,9 +1354,9 @@ module atg_cp_seq #(
 			uop_idx_r <= pay_idx;
 			uop_wdata_r <= in_data;
 `ifdef SYNTH_KINTEX7
-			pay_chk_v_r <= pay_take_b[0] && !p[0];
+			pay_chk_v_r <= pay_take_b[0] && !p[0] && !p_is_last_r;
 			pay_chk_p0_r <= pay_take_b[0] && p_is_0_r;
-			pay_chk_any_r <= pay_take_b[0];
+			pay_chk_any_r <= pay_take_b[0] && !p_is_last_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			pay_chk_v_r <= pay_take_b[0] && !p[0];
 			pay_chk_p0_r <= pay_take_b[0] && p_is_0_r;
@@ -1264,8 +1366,22 @@ module atg_cp_seq #(
 			pay_chk_p0_r <= pay_hold_n && (pay_pre_go && p_is_0_r);
 			pay_chk_any_r <= pay_hold_n && pay_pre_go;
 `endif
-			pay_inv_op_r <= pay_inv_op_c;
-			pay_bad_reg_r <= pay_bad_reg_c;
+			pay_inv_op_lo_r <= pay_inv_op_lo_a02_c;
+			pay_inv_op_lo_a13_r <= pay_inv_op_lo_a13_c;
+			pay_inv_op_lo_b01_r <= pay_inv_op_lo_b01_c;
+			pay_inv_op_lo_b2_hi_a23_r <= pay_inv_op_lo_b2_hi_a23_c;
+			pay_inv_op_hi_r <= pay_inv_op_hi_a_c;
+			pay_inv_op_hi_b_r <= pay_inv_op_hi_b_c;
+			pay_inv_op_hi_b23_r <= pay_inv_op_hi_b23_c;
+			pay_inv_op_hi_c_r <= pay_inv_op_hi_c_c;
+			pay_inv_op_hi_c1_d_r <= pay_inv_op_hi_c1_d_c;
+			pay_inv_op_hi_ef_r <= pay_inv_op_hi_ef_c;
+			pay_inv_op_hi_g_r <= is_ghci_lc_r && p_is_1_r && lc_end_chk[9];
+			pay_ovf_nz_r <= |lc_end_chk[8:0];
+			pay_bad_reg_r <= pay_bad_reg_lo_c;
+			pay_lc_hi_z0_r <= pay_lt64_hi_z_c;
+			pay_lc_hi_z1_r <= pay_lt64_lo_z_c;
+			pay_lc_no_ovf_r <= !lc_end_chk[9];
 			pay_set_bad_r <= pay_set_bad_c;
 			pay_dset_bad_r <= pay_dset_bad_c;
 			pay_nz32_r <= pay_nz32_c;
@@ -1500,10 +1616,7 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_cfws3b (.I0(caps_fw_stall), .O(cfws_w1_hi));
 	assign cfws_b[1] = cfws_w0_lo;
 	assign cfws_b[3] = cfws_w1_lo;
-	wire [2:0] f_ready_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frdy0 (.I0(f_ready), .O(f_ready_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frdy1 (.I0(f_ready), .O(f_ready_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frdy2 (.I0(f_ready), .O(f_ready_b[2]));
+	wire [2:0] f_ready_b = {3{f_ready}};
 	wire [2:0] p_is0_ce_b;
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_pi0ce0 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(p_is0_ce_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_pi0ce1 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(p_is0_ce_b[1]));
@@ -1550,7 +1663,8 @@ module atg_cp_seq #(
 	assign occ_clear = occ_exec_c || (st_is_freq_r && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `endif
 	assign f_valid = !seq_abort && !(bound_sess_closed && !is_allowed_op_r) && f_valid_r;
-	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
+	reg [1:0] f_op_r;
+	assign f_op = is_qc_req_fop_r ? 2'd1 : f_op_r;
 `ifdef SYNTH_ASIC
 	wire [31:0] f_addr_hi_w = {
 		is_qc_req_fa1_b3_r ? qc_cur_addr_hi[31:24] : (is_fc_b_r[3] ? a0_hi[31:24] : 8'd0),
@@ -1615,11 +1729,31 @@ module atg_cp_seq #(
 		is_qc_req_fx_b1_r ? qc_w1[15:8]  : (is_q_b[2] ? 8'd0          : (is_fcr_b[0] ? a2[15:8]  : 8'd0)),
 		is_qc_req_fx_b0_r ? qc_w1[7:0]   : (is_q_b[2] ? occ_q[39:32]  : (is_fcr_b[0] ? a2[7:0]   : 8'd0))
 	};
-	assign f_irq = (is_qc_req_fop_r || is_write_mem_r) ? 1'b0 : (is_fence_cmd_r ? fence_flags[0] : flags[0]);
-	assign f_mem = (is_qc_req_fop_r || is_write_mem_r) ? 1'b1 : (is_fence_cmd_r ? fence_flags[1] : 1'b1);
+	reg f_irq_r, f_mem_r, f_64_r, f_addr_hi_nz_r;
+	assign f_irq = is_qc_req_fop_r ? 1'b0 : f_irq_r;
+	assign f_mem = is_qc_req_fop_r ? 1'b1 : f_mem_r;
 	assign f_flush = f_flush_r;
-	assign f_64 = is_write_mem_r ? wm_flags_r[2] : (is_fence_cmd_r || is_qc_req_f64_r);
+	assign f_64 = is_qc_req_fop_r ? is_qc_req_f64_r : f_64_r;
 `endif
+	reg a0_hi_nz_r, qc_hi_nz_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			a0_hi_nz_r <= 1'b0;
+			qc_hi_nz_r <= 1'b0;
+			f_irq_r <= 1'b0;
+			f_mem_r <= 1'b1;
+			f_64_r  <= 1'b0;
+			f_addr_hi_nz_r <= 1'b0;
+		end else begin
+			a0_hi_nz_r <= |a0_hi;
+			qc_hi_nz_r <= |qc_cur_addr_hi;
+			f_irq_r <= is_write_mem_r ? 1'b0 : (is_fence_cmd_r ? fence_flags[0] : flags[0]);
+			f_mem_r <= is_write_mem_r ? 1'b1 : (is_fence_cmd_r ? fence_flags[1] : 1'b1);
+			f_64_r  <= is_write_mem_r ? wm_flags_r[2] : is_fence_cmd_r;
+			f_addr_hi_nz_r <= (is_fc_b[0] && !(is_fop_fence_r && !is_write_mem_r && !(is_fence_cmd_r ? fence_flags[1] : 1'b1))) ? (|a0_hi) : 1'b0;
+		end
+	end
+	assign f_addr_hi_nz = is_qc_req_fop_r ? qc_hi_nz_r : f_addr_hi_nz_r;
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] f_pulse_rep;
 	reg [3:0] f_kind;
@@ -1969,6 +2103,8 @@ module atg_cp_seq #(
 	assign h_op_a = h_op;
 	assign h_op_b = h_op;
 	assign h_op_b2 = h_op;
+	(* keep = "true" *) wire fcmd_m0_k7 = (h_op_b == CMD_FENCE) || (h_op_b == CMD_WAIT_FENCE) || (h_op_b == CMD_WRITE_MEM);
+	(* keep = "true" *) wire fcmd_m1_k7 = (!h_vendor && (h_op_b == OP_QUERY)) || (is_ghci_hdr_r ? (h_op_b == CMD_BIND_DESCRIPTOR_TABLE) : (h_op_b == OP_BIND_DESC));
 	wire [3:0] a0_we_b4, a0_hi_we_b4, a1_we_b4, a2_we_b4, fflags_we_b4, f_fa_we_b4;
 	wire [1:0] sidx_we_b2;
 	assign a0_we_b4[0]     = pay_go_ok_g[1] && p_is_0_rep[1];
@@ -2010,6 +2146,8 @@ module atg_cp_seq #(
 	assign h_op_a = h_op;
 	assign h_op_b = h_op;
 	assign h_op_b2 = h_op;
+	(* keep = "true" *) wire fcmd_m0_k7 = (h_op_b == CMD_FENCE) || (h_op_b == CMD_WAIT_FENCE) || (h_op_b == CMD_WRITE_MEM);
+	(* keep = "true" *) wire fcmd_m1_k7 = (!h_vendor && (h_op_b == OP_QUERY)) || (is_ghci_hdr_r ? (h_op_b == CMD_BIND_DESCRIPTOR_TABLE) : (h_op_b == OP_BIND_DESC));
 	wire sidx_we_pre = pay_pre_go && !p[0] && (is_set_r || is_dset_r);
 	wire f_fa_we_pre = pay_pre_go && !p[0];
 	wire a0_we_pre   = pay_pre_go && p_is_0_r;
@@ -2128,7 +2266,7 @@ module atg_cp_seq #(
 	assign fault_rep = f_pulse_rep;
 	assign fault_kind = f_kind;
 	assign fault_addr = f_faddr;
-	assign fault_tag = ((f_kind == GHCI_FAULT_KIND_BAD_REG) && is_ghci_hdr_r && !use_fw) ? 8'd0 : tag;
+	assign fault_tag = ((f_kind == GHCI_FAULT_KIND_BAD_REG) && ghci_no_fw_r) ? 8'd0 : tag;
 `ifdef SYNTH_KINTEX7
 	assign busy = !(st_is_idle_r || (st_c == Q_DEAD));
 	assign cmd_active = !(st_is_idle_r || (st_c == Q_DEAD) || (st_is_pay_r && use_fw && !fw_valid));
@@ -2151,33 +2289,53 @@ module atg_cp_seq #(
 
 	reg dec_fault_r2;
 `ifdef SYNTH_KINTEX7
+	wire pay_pre_done = st_is_pay_r && in_valid && !pay_hold_0 && !pay_hold_1 && !pay_hold_2 && !seq_abort_b[2] && p_is_last_r && !pay_last_pend_r;
 	wire pay_done_c;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000200000000)) u_pay_done (
-		.I0(in_valid), .I1(pay_hold_0), .I2(pay_hold_1), .I3(pay_hold_2), .I4(seq_abort_b[2]), .I5(p_is_last_r),
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h2)) u_pay_done (
+		.I0(pay_last_pend_r), .I1(seq_abort_b[2]),
 		.O(pay_done_c)
 	);
-	wire seq_cli_fault_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) && (|tag) && bad_inv_op_comb;
+	wire pay_last_inv_k7 = pay_last_inv_lo_r || pay_last_inv_lo_a13_r || pay_last_inv_lo_b01_r || pay_last_inv_lo_b2_hi_a23_r || pay_last_inv_hi_r || pay_last_inv_hi_b_r || pay_last_inv_hi_b23_r || pay_last_inv_hi_c_r || pay_last_inv_hi_c1_d_r || pay_last_inv_hi_ef_r || (pay_last_inv_hi_g_r && (pay_last_ovf_lo_r || pay_last_ovf_hi_r));
+	wire cli_elig_pay_k7 = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) && (|tag);
+	wire seq_cli_fault_pay = cli_elig_pay_k7 && bad_inv_op_comb;
+	wire seq_cli_fault_pay_last_k7 = cli_elig_pay_k7 && pay_last_inv_k7;
 	wire pay_chk_en_k7 = !nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2);
-	wire pay_bad_idx_eff_k7 = pay_chk_en_k7 && (bad_idx_comb || (pay_done_c && !bad_inv_op_comb && pay_last_bad_c));
-	wire pay_bad_inv_fatal_k7 = pay_chk_en_k7 && ((bad_inv_op_comb && !seq_cli_fault_pay) ||
-		(pay_done_c && !bad_idx_comb && pay_last_inv_c && !seq_cli_fault_pay_last));
-	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && (seq_cli_fault_pay || (pay_done_c && !bad_idx_comb && !bad_inv_op_comb && seq_cli_fault_pay_last)));
+	wire pay_done_last_bad_k7 = pay_done_c && ((pay_last_bad_reg_r && pay_last_lc_hi_z0_r && pay_last_lc_hi_z1_r && (pay_last_lc_no_ovf_r || !(pay_last_ovf_lo_r || pay_last_ovf_hi_r))) || pay_last_bad_set_r);
+	wire pay_last_fatal_k7 = pay_done_c && !bad_idx_comb && pay_last_inv_k7 && !seq_cli_fault_pay_last_k7;
+	wire pay_last_cli_k7 = pay_done_c && !bad_idx_comb && seq_cli_fault_pay_last_k7;
+	wire pay_bad_idx_eff_k7, pay_bad_inv_fatal_k7, pay_nop_pre_k7;
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF1F0000FF000000)) u_pay_bad_idx_eff (
+		.I0(pay_inv_g0_k7), .I1(pay_inv_g1_k7), .I2(pay_chk_any_r),
+		.I3(bad_idx_comb), .I4(pay_chk_en_k7), .I5(pay_done_last_bad_k7),
+		.O(pay_bad_idx_eff_k7)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFF000000E00000)) u_pay_bad_inv_fatal (
+		.I0(pay_inv_g0_k7), .I1(pay_inv_g1_k7), .I2(pay_chk_any_r),
+		.I3(cli_elig_pay_k7), .I4(pay_chk_en_k7), .I5(pay_last_fatal_k7),
+		.O(pay_bad_inv_fatal_k7)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFF0000E0000000)) u_pay_nop_pre (
+		.I0(pay_inv_g0_k7), .I1(pay_inv_g1_k7), .I2(pay_chk_any_r),
+		.I3(cli_elig_pay_k7), .I4(pay_chk_en_k7), .I5(pay_last_cli_k7),
+		.O(pay_nop_pre_k7)
+	);
+	wire pay_nop_eff_k7 = nop_r || pay_nop_pre_k7;
 	wire [3:0] pay_nx_c;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0EFF0EFF)) u_pnx0 (
-		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00FF00FF0EFF0EFF)) u_pnx0 (
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_pre_k7), .I3(pay_done_c), .I4(is_barrier_r), .I5(nop_r), .O(pay_nx_c[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0F0E0F0E)) u_pnx1 (
-		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h000000000F0E0F0E)) u_pnx1 (
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_pre_k7), .I3(pay_done_c), .I4(is_barrier_r), .I5(nop_r), .O(pay_nx_c[1])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0E0E0E0E)) u_pnx2 (
-		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h000000000E0E0E0E)) u_pnx2 (
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_pre_k7), .I3(pay_done_c), .I4(is_barrier_r), .I5(nop_r), .O(pay_nx_c[2])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h01000000)) u_pnx3 (
-		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000001000000)) u_pnx3 (
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_pre_k7), .I3(pay_done_c), .I4(is_barrier_r), .I5(nop_r), .O(pay_nx_c[3])
 	);
 	wire pay_is_idle_c;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF000F000)) u_p_idle (
-		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00FF00F000F000)) u_p_idle (
+		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_pre_k7), .I3(pay_done_c), .I4(is_barrier_r), .I5(nop_r), .O(pay_is_idle_c)
 	);
 
 	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
@@ -2594,6 +2752,28 @@ module atg_cp_seq #(
 `endif
 			f_valid_r <= 1'b0;
 			f_flush_r <= 1'b0;
+`ifdef SYNTH_KINTEX7
+			pay_last_pend_r <= 1'b0;
+			pay_last_inv_lo_r <= 1'b0;
+			pay_last_inv_lo_a13_r <= 1'b0;
+			pay_last_inv_lo_b01_r <= 1'b0;
+			pay_last_inv_lo_b2_hi_a23_r <= 1'b0;
+			pay_last_inv_hi_r <= 1'b0;
+			pay_last_inv_hi_b_r <= 1'b0;
+			pay_last_inv_hi_b23_r <= 1'b0;
+			pay_last_inv_hi_c_r <= 1'b0;
+			pay_last_inv_hi_c1_d_r <= 1'b0;
+			pay_last_inv_hi_ef_r <= 1'b0;
+			pay_last_inv_hi_g_r <= 1'b0;
+			pay_last_ovf_lo_r <= 1'b0;
+			pay_last_ovf_hi_r <= 1'b0;
+			pay_last_bad_reg_r <= 1'b0;
+			pay_last_bad_set_r <= 1'b0;
+			pay_last_lc_hi_z0_r <= 1'b0;
+			pay_last_lc_hi_z1_r <= 1'b0;
+			pay_last_lc_no_ovf_r <= 1'b0;
+			qc_align_p_r <= 1'b0;
+`endif
 			st <= Q_IDLE;
 			st_c <= Q_IDLE;
 			st_c_qc <= Q_IDLE;
@@ -2644,8 +2824,12 @@ module atg_cp_seq #(
 			dec_fault_r2 <= 1'b0;
 			dec_short_r2 <= 1'b0;
 			use_fw <= 1'b0;
+`ifdef SYNTH_KINTEX7
+			use_fw_data_k7_r <= 8'd0;
+`endif
 			hdr_r <= 32'd0;
 			is_ghci_hdr_r <= 1'b0;
+			ghci_no_fw_r <= 1'b0;
 			ghci_n_r <= 8'd0;
 			is_set_r <= 1'b0;
 			is_dset_r <= 1'b0;
@@ -2671,10 +2855,15 @@ module atg_cp_seq #(
 			is_sclose_r1 <= 1'b0;
 			is_vmmap_r1 <= 1'b0;
 			is_bsess_r <= 1'b0;
+			bsess_pend_r <= 1'b0;
+			bsess_hi_ok_r <= 1'b0;
+			bsess_lo_ok_r <= 1'b0;
+			is_cmd_fence_only_r <= 1'b0;
 			is_ghci_lc_r <= 1'b0;
 			lc_off_chk_r <= 9'd0;
 			bound_session <= 16'd0;
 			is_fop_fence_r <= 1'b0;
+			f_op_r <= 2'd2;
 			is_fop_res_q_r <= 1'b0;
 			is_write_mem_r <= 1'b0;
 			wm_flags_r <= 4'd0;
@@ -2682,10 +2871,13 @@ module atg_cp_seq #(
 			is_bind_desc_r <= 1'b0;
 			bd_flags_r <= 3'd0;
 			bd_hdr_bad_r <= 1'b0;
-			bd_va_zero_r <= 1'b0;
+			bd_va_lo_z_r <= 1'b0;
+			bd_va_hi_z_r <= 1'b0;
+			bd_va_hi2_z_r <= 1'b0;
 			bar_inval_desc_r <= 1'b0;
 			bar_hdr_bad_r <= 1'b0;
-			hdr_flags_bad_r <= 1'b0;
+			hdr_flags_hi_nz_r <= 1'b0;
+			hdr_flags_op_r <= 1'b0;
 			mmu_off_bad_r <= 1'b0;
 			mmu_en_r <= 1'b0;
 			bar_flush_l2_r <= 1'b0;
@@ -2833,10 +3025,12 @@ module atg_cp_seq #(
 			if (hdr_take_b[6]) hdr_r[31:24] <= hdr[31:24];
 			if (hdr_take_b[2]) begin
 				use_fw <= fw_act_b[4];
+				use_fw_data_k7_r <= {8{fw_act_b[4]}};
 				side <= fw_act_b[4] ? fw_side : 7'd0;
 			end
 			if (hdr_take_b[4]) begin
 				is_ghci_hdr_r <= is_ghci_hdr_comb;
+				ghci_no_fw_r <= is_ghci_hdr_comb && !fw_act_b[4];
 				ghci_n_r <= ghci_n_comb;
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2846,10 +3040,12 @@ module atg_cp_seq #(
 			if (hdr_take_b[6]) hdr_r[31:24] <= hdr[31:24];
 			if (hdr_take_b[2]) begin
 				use_fw <= fw_act_b[4];
+				use_fw_data_k7_r <= {8{fw_act_b[4]}};
 				side <= fw_act_b[4] ? fw_side : 7'd0;
 			end
 			if (hdr_take_b[4]) begin
 				is_ghci_hdr_r <= is_ghci_hdr_comb;
+				ghci_no_fw_r <= is_ghci_hdr_comb && !fw_act_b[4];
 				ghci_n_r <= ghci_n_comb;
 			end
 `elsif SYNTH_ASIC
@@ -2873,6 +3069,7 @@ module atg_cp_seq #(
 			if (st_idle_hdr_r[10]) begin
 				hdr_flt_r[23:16]     <= hdr[23:16];
 				is_ghci_hdr_r        <= is_ghci_hdr_comb;
+				ghci_no_fw_r         <= is_ghci_hdr_comb && !fw_act_b[4];
 				is_ghci_rep_r[3:0]   <= {4{is_ghci_hdr_comb}};
 				is_ghci_rep_r[13:12] <= {2{is_ghci_hdr_comb}};
 			end
@@ -2896,12 +3093,21 @@ module atg_cp_seq #(
 				use_fw <= fw_act_b[4];
 				side <= fw_act_b[4] ? fw_side : 7'd0;
 				is_ghci_hdr_r <= is_ghci_hdr_comb;
+				ghci_no_fw_r <= is_ghci_hdr_comb && !fw_act_b[4];
 				ghci_n_r <= ghci_n_comb;
 			end
 `endif
 `ifdef SYNTH_ASIC
 			if (uop_we && (uop_idx == 10'h1FC))
 				bound_session <= uop_wdata[15:0];
+`ifdef SYNTH_KINTEX7
+			else if (bsess_pend_r && bsess_hi_ok_r && bsess_lo_ok_r)
+				bound_session <= a0[15:0];
+			bsess_pend_r <= p_is0_ce_b[2] && is_bsess_r;
+			bsess_hi_ok_r <= (in_data[31:16] == 16'd0);
+			bsess_lo_ok_r <= (in_data[15:0] != 16'hFFFF) &&
+				((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0));
+`endif
 			if (uop_we && (uop_idx == 10'h1FB))
 				mmu_en_r <= uop_wdata[0];
 			if (st_dec_b[0]) begin
@@ -2946,26 +3152,38 @@ module atg_cp_seq #(
 `else
 			if (uop_we && (uop_idx == 10'h1FC))
 				bound_session <= uop_wdata[15:0];
+`ifdef SYNTH_KINTEX7
+			else if (bsess_pend_r && bsess_hi_ok_r && bsess_lo_ok_r)
+				bound_session <= a0[15:0];
+			bsess_pend_r <= p_is0_ce_b[2] && is_bsess_r;
+			bsess_hi_ok_r <= (in_data[31:16] == 16'd0);
+			bsess_lo_ok_r <= (in_data[15:0] != 16'hFFFF) &&
+				((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0));
+`endif
 			if (uop_we && (uop_idx == 10'h1FB))
 				mmu_en_r <= uop_wdata[0];
 			if (st_dec_b[0]) begin
 				vendor <= h_vendor;
 				op <= h_op_a;
 				qc_align_err <= 1'b0;
+			end else if (qc_align_p_r) begin
+				qc_align_err <= 1'b1;
 			end
+			qc_align_p_r <= p_is0_ce_b[2] && (|in_data[5:0]);
 			if (p_is0_ce_b[0]) qc_addr_lo[15:0] <= in_data[15:0];
 			if (p_is0_ce_b[1]) qc_addr_lo[31:16] <= in_data[31:16];
 			if (p_is0_ce_b[2]) begin
 `ifdef SYNTH_KINTEX7
-				if (in_data[5:0] != 6'd0) qc_align_err <= 1'b1;
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (in_data[5:0] != 6'd0) qc_align_err <= 1'b1;
 `else
 				if (pay_align_bad_c) qc_align_err <= 1'b1;
 `endif
+`ifndef SYNTH_KINTEX7
 				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF) &&
 					((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0)))
 					bound_session <= in_data[15:0];
+`endif
 				if (is_ghci_lc_r) lc_off_chk_r <= in_data[8:0];
 			end
 `ifdef SYNTH_KINTEX7
@@ -3036,7 +3254,8 @@ module atg_cp_seq #(
 				bd_hdr_bad_r <= is_ghci_rep_r[5] && (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor_a && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
-				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor_a && (hdr_r[31:16] != 16'd0) &&
+				hdr_flags_hi_nz_r <= (hdr_r[31:16] != 16'd0);
+				hdr_flags_op_r <= (GHCI_ONLY != 0) && !h_vendor_a &&
 					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
 					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == 8'h32);
@@ -3171,7 +3390,7 @@ module atg_cp_seq #(
 				is_sclose_r1 <= !h_vendor && (h_op_b == CMD_SESSION_CLOSE);
 				is_vmmap_r1 <= !h_vendor && ((h_op_b == CMD_VM_MAP) || (h_op_b == CMD_VM_UNMAP));
 				is_bsess_r <= !h_vendor && (h_op_b == CMD_BIND_SESSION);
-				is_fence_cmd_r <= (h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == CMD_WRITE_MEM || (!h_vendor && h_op_b == OP_QUERY) || (is_ghci_hdr_r ? (h_op_b == CMD_BIND_DESCRIPTOR_TABLE) : (h_op_b == OP_BIND_DESC)));
+				is_fence_cmd_r <= fcmd_m0_k7 || fcmd_m1_k7;
 				is_fop_fence_r <= is_ghci_hdr_r ? (hdr_r[7:0] == 8'd5 || hdr_r[7:0] == CMD_FENCE) :
 					(!hdr_r[30] && (hdr_r[29:24] == 6'd5 || hdr_r[29:24] == 6'h33));
 				is_fop_res_q_r <= !h_vendor && (h_op_b == OP_RESULT || h_op_b == OP_QUERY || (h_op_b == CMD_WRITE_MEM && hdr_r[18]));
@@ -3183,10 +3402,12 @@ module atg_cp_seq #(
 				bd_hdr_bad_r <= is_ghci_hdr_r && (hdr_r[31:19] != 13'd0);
 				bar_inval_desc_r <= 1'b0;
 				bar_hdr_bad_r <= !h_vendor && (h_op_b == CMD_BARRIER) && (hdr_r[31:16] != 16'd0);
-				hdr_flags_bad_r <= (GHCI_ONLY != 0) && !h_vendor && (hdr_r[31:16] != 16'd0) &&
+				hdr_flags_hi_nz_r <= (hdr_r[31:16] != 16'd0);
+				hdr_flags_op_r <= (GHCI_ONLY != 0) && !h_vendor &&
 					(h_op_b == CMD_QUERY_CAPS || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH ||
 					 h_op_b == CMD_FENCE || h_op_b == CMD_WAIT_FENCE || h_op_b == 8'h32);
+				is_cmd_fence_only_r <= !h_vendor && (h_op_b == CMD_FENCE);
 				mmu_off_bad_r <= (GHCI_ONLY != 0) && (HAS_HW_WALKER != 0) && !mmu_en_r && !h_vendor &&
 					(h_op_b == CMD_BIND_DESCRIPTOR_TABLE || h_op_b == CMD_DRAW_MESH_TASKS ||
 					 h_op_b == CMD_LOAD_CONST || h_op_b == CMD_DISPATCH || h_op_b == CMD_BARRIER || h_op_b == CMD_WRITE_MEM ||
@@ -3419,8 +3640,11 @@ module atg_cp_seq #(
 			desc_bind_valid <= 1'b0;
 			desc_inval <= (bar_done_w && bar_inval_desc_r) ||
 				(exec_go_b[1] && !seq_abort && !nop_r && inv_inv_dec_r && flags[4]);
-			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
-				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
+			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r)) begin
+				bd_va_lo_z_r  <= (a0 == 32'd0);
+				bd_va_hi_z_r  <= (in_data[31:16] == 16'd0);
+				bd_va_hi2_z_r <= (in_data[15:0] == 16'd0);
+			end
 `ifdef SYNTH_KINTEX7
 			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -3536,6 +3760,7 @@ module atg_cp_seq #(
 			dec_fault_r2 <= dec_fault_s;
 			dec_short_r2 <= dec_short_s;
 `ifdef SYNTH_ASIC
+			f_op_r <= is_fop_fence_r ? 2'd0 : is_fop_res_q_r ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 			st_exec_rdy_r <= st_exec_next;
 			st_is_exec_b2 <= st_exec_next;
 			st_is_dec_r <= hdr_take_fsm_b;
@@ -3617,6 +3842,51 @@ module atg_cp_seq #(
 				settle <= (settle_p_pre && pay_hold_n_g[7]) || (settle_e_pre && pb_all_ok);
 			end
 `elsif SYNTH_KINTEX7
+			if (!st_is_pay_r || seq_abort_b[2] || pay_last_pend_r) begin
+				pay_last_pend_r   <= 1'b0;
+			end else if (pay_pre_done && !bad_idx_comb && !(bad_inv_op_comb && !seq_cli_fault_pay)) begin
+				pay_last_pend_r   <= 1'b1;
+			end
+			if (!st_is_pay_r || seq_abort_b[2] || pay_last_pend_r) begin
+				pay_last_inv_lo_r <= 1'b0;
+			pay_last_inv_lo_a13_r <= 1'b0;
+			pay_last_inv_lo_b01_r <= 1'b0;
+			pay_last_inv_lo_b2_hi_a23_r <= 1'b0;
+				pay_last_inv_hi_r <= 1'b0;
+			pay_last_inv_hi_b_r <= 1'b0;
+			pay_last_inv_hi_b23_r <= 1'b0;
+			pay_last_inv_hi_c_r <= 1'b0;
+			pay_last_inv_hi_c1_d_r <= 1'b0;
+			pay_last_inv_hi_ef_r <= 1'b0;
+			pay_last_inv_hi_g_r <= 1'b0;
+			pay_last_ovf_lo_r <= 1'b0;
+			pay_last_ovf_hi_r <= 1'b0;
+				pay_last_bad_reg_r <= 1'b0;
+				pay_last_bad_set_r <= 1'b0;
+				pay_last_lc_hi_z0_r <= 1'b0;
+				pay_last_lc_hi_z1_r <= 1'b0;
+				pay_last_lc_no_ovf_r <= 1'b0;
+			end else if (pay_pre_done) begin
+				pay_last_inv_lo_r <= pay_inv_op_lo_a02_c;
+				pay_last_inv_lo_a13_r <= pay_inv_op_lo_a13_c;
+				pay_last_inv_lo_b01_r <= pay_inv_op_lo_b01_c;
+				pay_last_inv_lo_b2_hi_a23_r <= pay_inv_op_lo_b2_hi_a23_c;
+				pay_last_inv_hi_r <= pay_inv_op_hi_a_c;
+				pay_last_inv_hi_b_r <= pay_inv_op_hi_b_c;
+				pay_last_inv_hi_b23_r <= pay_inv_op_hi_b23_c;
+				pay_last_inv_hi_c_r <= pay_inv_op_hi_c_c;
+				pay_last_inv_hi_c1_d_r <= pay_inv_op_hi_c1_d_c;
+				pay_last_inv_hi_ef_r <= pay_inv_op_hi_ef_c;
+				pay_last_inv_hi_g_r <= is_ghci_lc_r && p_is_1_r && lc_end_chk[9];
+				pay_last_ovf_lo_r <= |lc_end_chk[5:0];
+				pay_last_ovf_hi_r <= |lc_end_chk[8:6];
+				pay_last_bad_reg_r <= pay_bad_reg_lo_c;
+				pay_last_bad_set_r <= pay_last_bad_set_c;
+				pay_last_lc_hi_z0_r <= pay_lt64_hi_z_c;
+				pay_last_lc_hi_z1_r <= pay_lt64_lo_z_c;
+				pay_last_lc_no_ovf_r <= !lc_end_chk[9];
+			end
+			f_op_r <= is_fop_fence_r ? 2'd0 : is_fop_res_q_r ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !f_ready_b[1] && !(bound_sess_closed && !is_allowed_op_r)) || ((st_c == Q_FLUSH) && l2_flush_done) ||
@@ -3625,6 +3895,7 @@ module atg_cp_seq #(
 				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
 				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `elsif SYNTH_KINTEX_ULTRASCALE
+			f_op_r <= is_fop_fence_r ? 2'd0 : is_fop_res_q_r ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !f_ready_b[1] && !(bound_sess_closed && !is_allowed_op_r)) || ((st_c == Q_FLUSH) && l2_flush_done) ||
@@ -3633,6 +3904,7 @@ module atg_cp_seq #(
 				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
 				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `else
+			f_op_r <= is_fop_fence_r ? 2'd0 : is_fop_res_q_r ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= hdr_take_fsm;
 			st_is_dec2_r <= (st_next == Q_DEC2);
@@ -3793,21 +4065,34 @@ module atg_cp_seq #(
 					f_kind <= pay_last_inv_c ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG;
 				end
 `else
+`ifdef SYNTH_KINTEX7
+				f_kind <= bad_inv_op_comb ? GHCI_FAULT_KIND_INVALID_OP : bad_idx_comb ? GHCI_FAULT_KIND_BAD_REG : (pay_last_inv_k7 ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG);
+				if (bad_inv_op_comb && (!nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2 && !seq_cli_fault_pay))) begin
+					f_pulse_rep <= 7'h7F;
+					nop_r <= seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r);
+					st_is_pay_r <= seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r);
+				end else if (bad_idx_comb && (!nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2))) begin
+					f_pulse_rep <= 7'h7F;
+					st_is_pay_r <= 1'b0;
+				end else if (pay_done_c) begin
+					if ((pay_last_inv_k7 || ((pay_last_bad_reg_r && pay_last_lc_hi_z0_r && pay_last_lc_hi_z1_r && (pay_last_lc_no_ovf_r || !(pay_last_ovf_lo_r || pay_last_ovf_hi_r))) || pay_last_bad_set_r)) && (!nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2 && !seq_cli_fault_pay_last_k7))) begin
+						f_pulse_rep <= 7'h7F;
+					end
+					st_is_pay_r <= 1'b0;
+					settle <= !nop_r && !(pay_last_inv_k7 || ((pay_last_bad_reg_r && pay_last_lc_hi_z0_r && pay_last_lc_hi_z1_r && (pay_last_lc_no_ovf_r || !(pay_last_ovf_lo_r || pay_last_ovf_hi_r))) || pay_last_bad_set_r));
+				end
+`else
 				if (bad_inv_op_comb && (!nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2 && !seq_cli_fault_pay))) begin
 					f_pulse_rep <= 7'h7F;
 					f_kind <= GHCI_FAULT_KIND_INVALID_OP;
 					nop_r <= seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r);
-`ifdef SYNTH_KINTEX7
-					st_is_pay_r <= seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r);
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 					st_is_pay_r <= seq_cli_fault_pay && !(pay_take_b[3] && p_is_last_r);
 `endif
 				end else if (bad_idx_comb && (!nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2))) begin
 					f_pulse_rep <= 7'h7F;
 					f_kind <= GHCI_FAULT_KIND_BAD_REG;
-`ifdef SYNTH_KINTEX7
-					st_is_pay_r <= 1'b0;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 					st_is_pay_r <= 1'b0;
 `endif
 				end else if (pay_take_b[3] && p_is_last_r) begin
@@ -3815,14 +4100,12 @@ module atg_cp_seq #(
 						f_pulse_rep <= 7'h7F;
 						f_kind <= pay_last_inv_c ? GHCI_FAULT_KIND_INVALID_OP : GHCI_FAULT_KIND_BAD_REG;
 					end
-`ifdef SYNTH_KINTEX7
-					st_is_pay_r <= 1'b0;
-					settle <= !nop_r && !pay_last_fault_c;
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 					st_is_pay_r <= 1'b0;
 					settle <= !nop_r && !pay_last_fault_c;
 `endif
 				end
+`endif
 `endif
 			Q_EXEC: begin
 				if (!seq_abort && !nop_r && !bound_sess_closed && is_bind_desc_r && ego_ok && pb_all_ok) begin

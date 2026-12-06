@@ -234,20 +234,8 @@ module atg_tu_eac #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r11_1_vp, r11_1_vn;
 	(* extract_reset = "no" *) reg [13:0] vb1_r11_p, vb1_r11_n, vb1_alp_p, vb1_alp_n;
 	(* extract_reset = "no" *) reg r11_1_st, sg1_vb;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			mg_1_r     <= 4'd0;
-			mg3_1_hi_r <= 5'd0;
-			m_lo_1_r   <= 3'd0; r11_1_plo <= 2'd0;
-			m_hi_1_a   <= 6'd0; m_hi_1_b  <= 6'd0;
-			msgn1_lo   <= 4'd0; msgn1_hi  <= 4'd0;
-			msgn1_vb   <= 2'd0;
-			r11_1_vp   <= 2'd0; r11_1_vn  <= 2'd0;
-			vb1_r11_p  <= 14'd0; vb1_r11_n <= 14'd0;
-			vb1_alp_p  <= 14'd0; vb1_alp_n <= 14'd0;
-			r11_1_st   <= 1'b0; sg1_vb     <= 1'b0;
-		end else begin
-			mg_1_r     <= mg_w[3:0];
+	always @(posedge clk) begin
+		mg_1_r     <= mg_w[3:0];
 			mg3_1_hi_r <= mg3_w[5:1];
 			m_lo_1_r   <= m_lo_e0; r11_1_plo <= {2{r11_plo_e0}};
 			m_hi_1_a   <= m_hi_e0; m_hi_1_b  <= m_hi_e0;
@@ -262,7 +250,6 @@ module atg_tu_eac #(
 			vb1_alp_n  <= vb_alp_neg;
 			r11_1_st   <= i_r11;
 			sg1_vb     <= i_sg;
-		end
 	end
 
 	/* ---- E1 -> E1b: 1-hot mul/shift select for t_lo_pos/t_hi_pos, sign XOR after mux, 3:2 CSA ---- */
@@ -323,18 +310,11 @@ module atg_tu_eac #(
 
 	(* extract_reset = "no" *) reg [13:0] ev_s2, ev_c2;
 	(* extract_reset = "no" *) reg r11_2, sg2;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			ev_s2 <= 14'd0;
-			ev_c2 <= 14'd0;
-			r11_2 <= 1'b0;
-			sg2   <= 1'b0;
-		end else begin
-			ev_s2 <= cs0_s;
-			ev_c2 <= cs0_c;
-			r11_2 <= r11_1_st;
-			sg2   <= sg1_vb;
-		end
+	always @(posedge clk) begin
+		ev_s2 <= cs0_s;
+		ev_c2 <= cs0_c;
+		r11_2 <= r11_1_st;
+		sg2   <= sg1_vb;
 	end
 
 	/* ---- E1b -> E2: final 14-bit adder (<= 9 FO4) ---- */
@@ -346,20 +326,12 @@ module atg_tu_eac #(
 	(* extract_reset = "no", max_fanout = 16 *) reg [13:0] ev3;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r11_3_a, r11_3_b;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg sg3_a, sg3_b;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			ev3 <= 14'd0;
-			r11_3_a <= 1'b0;
-			r11_3_b <= 1'b0;
-			sg3_a <= 1'b0;
-			sg3_b <= 1'b0;
-		end else begin
-			ev3 <= ev;
-			r11_3_a <= r11_2;
-			r11_3_b <= r11_2;
-			sg3_a <= sg2;
-			sg3_b <= sg2;
-		end
+	always @(posedge clk) begin
+		ev3 <= ev;
+		r11_3_a <= r11_2;
+		r11_3_b <= r11_2;
+		sg3_a <= sg2;
+		sg3_b <= sg2;
 	end
 
 	/* ---- E2: shallow bit-level clamp (<= 5 FO4) ---- */
@@ -377,7 +349,7 @@ module atg_tu_eac #(
 		r11_3_a ? o_r11[4:0]  : o_u8[4:0]
 	};
 
-	wire unused_ok = &{1'b0, e_nc, vb_bo_nc0, vb_bo_nc1, vb_m128_nc, vb_alp_nc0, vb_alp_nc1};
+	wire unused_ok = &{1'b0, rst_n, e_nc, vb_bo_nc0, vb_bo_nc1, vb_m128_nc, vb_alp_nc0, vb_alp_nc1};
 endmodule
 
 `default_nettype wire

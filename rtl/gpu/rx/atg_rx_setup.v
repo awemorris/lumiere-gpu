@@ -800,11 +800,11 @@ module atg_rx_setup #(
 				`RX_BUF1(u_st_fma_lo, st_rep_a[gps], st_fma_s[gsb][gps]);
 				`RX_BUF1(u_st_fmb_lo, st_rep_a[gps], st_fmb_s[gsb][gps]);
 				`RX_BUF1(u_st_faa_lo, st_rep_a[gps], st_faa_s[gsb][gps]);
-				`RX_BUF1(u_st_fab_lo, st_rep_a[gps], st_fab_s[gsb][gps]);
+				assign st_fab_s[gsb][gps] = st_rep_a[gps];
 				`RX_BUF1(u_st_fma_hi, st_rep_b[gps], st_fma_s[gsb + 4][gps]);
 				`RX_BUF1(u_st_fmb_hi, st_rep_b[gps], st_fmb_s[gsb + 4][gps]);
 				`RX_BUF1(u_st_faa_hi, st_rep_b[gps], st_faa_s[gsb + 4][gps]);
-				`RX_BUF1(u_st_fab_hi, st_rep_b[gps], st_fab_s[gsb + 4][gps]);
+				assign st_fab_s[gsb + 4][gps] = st_rep_b[gps];
 				`RX_BUF1(u_psa_lo,    p_step[gps],       p_step_a_s[gsb][gps]);
 				`RX_BUF1(u_psb_lo,    p_step[gps],       p_step_b_s[gsb][gps]);
 				`RX_BUF1(u_psa_hi,    p_step_rep_a[gps], p_step_a_s[gsb + 4][gps]);
@@ -826,8 +826,8 @@ module atg_rx_setup #(
 			`RX_BUF1(u_st_rlo1,  st_rep_c[gps], st_R_lo1[gps]);
 			`RX_BUF1(u_st_rhi0,  st_rep_c[gps], st_R_hi0[gps]);
 			`RX_BUF1(u_st_rhi1,  st_rep_c[gps], st_R_hi1[gps]);
-			`RX_BUF1(u_st_pllo,  st_rep_c[gps], st_pl_lo[gps]);
-			`RX_BUF1(u_st_plhi,  st_rep_c[gps], st_pl_hi[gps]);
+			assign st_pl_lo[gps] = st_rep_c[gps];
+			assign st_pl_hi[gps] = st_rep_c[gps];
 			`RX_BUF1(u_st_fdbl0, st_rep_c[gps], st_fdb_lo0[gps]);
 			`RX_BUF1(u_st_fdbl1, st_rep_c[gps], st_fdb_lo1[gps]);
 			`RX_BUF1(u_st_fdbh0, st_rep_c[gps], st_fdb_hi0[gps]);
@@ -836,8 +836,8 @@ module atg_rx_setup #(
 			`RX_BUF1(u_st_thi,   st_rep_c[gps], st_T_hi[gps]);
 
 			`RX_BUF1(u_psc,    p_step[gps],       p_step_ctrl[gps]);
-			`RX_BUF1(u_ps_pll, p_step_rep_a[gps], p_step_pl_lo[gps]);
-			`RX_BUF1(u_ps_plh, p_step_rep_a[gps], p_step_pl_hi[gps]);
+			assign p_step_pl_lo[gps] = p_step_rep_a[gps];
+			assign p_step_pl_hi[gps] = p_step_rep_a[gps];
 			`RX_BUF1(u_ps_tl,  p_step_rep_a[gps], p_step_T_lo[gps]);
 			`RX_BUF1(u_ps_th,  p_step_rep_a[gps], p_step_T_hi[gps]);
 		end
@@ -846,7 +846,7 @@ module atg_rx_setup #(
 			`RX_BUF1(u_sq_rlo1, seq_step_rep_b[gsq], seq_R_lo1[gsq]);
 			`RX_BUF1(u_sq_rhi0, seq_step_rep_c[gsq], seq_R_hi0[gsq]);
 			`RX_BUF1(u_sq_rhi1, seq_step_rep_d[gsq], seq_R_hi1[gsq]);
-			`RX_BUF1(u_sq_pllo, seq_step_rep_a[gsq], seq_pl_lo[gsq]);
+			assign seq_pl_lo[gsq] = seq_step_rep_a[gsq];
 			`RX_BUF1(u_sq_plhi, seq_step_rep_b[gsq], seq_pl_hi[gsq]);
 			`RX_BUF1(u_sq_fdbl, seq_step_rep_c[gsq], seq_fdb_lo[gsq]);
 			`RX_BUF1(u_sq_fdbh, seq_step_rep_d[gsq], seq_fdb_hi[gsq]);
@@ -866,7 +866,7 @@ module atg_rx_setup #(
 	endgenerate
 
 	(* extract_reset = "no", extract_enable = "no" *) reg [15:0] pl_lo [0:11];
-	(* extract_reset = "no", extract_enable = "no" *) reg [15:0] pl_hi [0:11];
+	(* extract_reset = "no" *) reg [15:0] pl_hi [0:11];
 	wire [31:0] pl [0:11];
 	genvar gpl;
 	generate
@@ -940,7 +940,7 @@ module atg_rx_setup #(
 	`RX_BUF1(u_fao_pllo, fa_o, fa_o_pl_lo);
 	`RX_BUF1(u_fao_plhi, fa_o, fa_o_pl_hi);
 	`RX_BUF1(u_fao_cst,  fa_o, fa_o_c_st);
-	`RX_BUF1(u_fao_csq,  fa_o, fa_o_c_seq);
+	assign fa_o_c_seq = fa_o;
 	`RX_BUF1(u_fao_cps,  fa_o, fa_o_c_ps);
 	`RX_BUF1(u_fao_cv,   fa_o, fa_o_c_v);
 
@@ -949,7 +949,7 @@ module atg_rx_setup #(
 	`RX_BUF1(u_fmo_pllo, fm_o, fm_o_pl_lo);
 	`RX_BUF1(u_fmo_plhi, fm_o, fm_o_pl_hi);
 	`RX_BUF1(u_fmo_cst,  fm_o, fm_o_c_st);
-	`RX_BUF1(u_fmo_csq,  fm_o, fm_o_c_seq);
+	assign fm_o_c_seq = fm_o;
 	`RX_BUF1(u_fmo_cps,  fm_o, fm_o_c_ps);
 	`RX_BUF1(u_fmo_cv,   fm_o, fm_o_c_v);
 
@@ -980,7 +980,7 @@ module atg_rx_setup #(
 `endif
 
 	wire e_empty_buf;
-	`RX_BUF1(u_buf_empty, e_empty, e_empty_buf);
+	assign e_empty_buf = e_empty;
 
 	/* the bias's r for D16 (2^-16) and D24 (2^-24) */
 `ifdef MUT_BIAS_R
@@ -1681,7 +1681,8 @@ module atg_rx_setup #(
 		assign fa_b6[B1:B0] = fa_b_sl6; assign fa_b7[B1:B0] = fa_b_sl7; assign fa_b8[B1:B0] = fa_b_sl8;
 		assign fa_b9[B1:B0] = fa_b_sl9; assign fa_b10[B1:B0] = fa_b_sl10; assign fa_b11[B1:B0] = fa_b_sl11;
 `else
-		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fm_a_sl, fm_b_sl, fa_a_sl, fa_b_sl;
+		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fm_a_sl, fm_b_sl, fa_a_sl;
+		(* extract_reset = "no" *) reg [3:0] fa_b_sl;
 		assign fm_a[B1:B0] = fm_a_sl;
 		assign fm_b[B1:B0] = fm_b_sl;
 		assign fa_a[B1:B0] = fa_a_sl;
@@ -2414,24 +2415,24 @@ module atg_rx_setup #(
 	endgenerate
 	wire unused_pl_in_v = &{1'b0, in_valid_pl};
 `else
-	wire pl_clr_cond = (st_pl_lo == S_IDLE) && in_valid_pl;
-	wire pl_point_cond = (st_pl_lo == S_EDGE) && e_done && !e_empty_buf && (kind == 2'd0);
+	(* keep = "true" *) wire pl_clr_cond = st_oh[S_IDLE] && in_valid_pl;
+	(* keep = "true" *) wire pl_point_cond = st_oh[S_EDGE] && e_done && !e_empty_buf && (kind == 2'd0);
 	wire pl_point_cond_lo, pl_point_cond_hi;
-	`RX_BUF1(u_pplc_l, pl_point_cond, pl_point_cond_lo);
-	`RX_BUF1(u_pplc_h, pl_point_cond, pl_point_cond_hi);
+	assign pl_point_cond_lo = pl_point_cond;
+	assign pl_point_cond_hi = pl_point_cond;
 	 wire [11:0] clr_pl_lo, clr_pl_hi, pt_pl_lo, pt_pl_hi;
 	 wire we_pl8_div_lo, we_pl8_div_hi, we_pl11_div_lo, we_pl11_div_hi;
-	`RX_BUF1(u_wpl8dl,  (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_lo == 5'd1) || (seq_pl_lo == 5'd2)) && fa_o_pl_lo, we_pl8_div_lo);
-	`RX_BUF1(u_wpl8dh,  (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_hi == 5'd1) || (seq_pl_hi == 5'd2)) && fa_o_pl_hi, we_pl8_div_hi);
-	`RX_BUF1(u_wpl11dl, (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_lo == 5'd4) && fa_o_pl_lo, we_pl11_div_lo);
-	`RX_BUF1(u_wpl11dh, (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_hi == 5'd4) && fa_o_pl_hi, we_pl11_div_hi);
+	assign we_pl8_div_lo  = (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_lo == 5'd1) || (seq_pl_lo == 5'd2)) && fa_o_pl_lo;
+	assign we_pl8_div_hi  = (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_hi == 5'd1) || (seq_pl_hi == 5'd2)) && fa_o_pl_hi;
+	assign we_pl11_div_lo = (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_lo == 5'd4) && fa_o_pl_lo;
+	assign we_pl11_div_hi = (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_hi == 5'd4) && fa_o_pl_hi;
 	genvar gpc;
 	generate
 		for (gpc = 0; gpc < 12; gpc = gpc + 1) begin : g_pl_ctrl_buf
-			`RX_BUF1(u_cpl_l, pl_clr_cond,      clr_pl_lo[gpc]);
-			`RX_BUF1(u_cpl_h, pl_clr_cond,      clr_pl_hi[gpc]);
-			`RX_BUF1(u_ppl_l, pl_point_cond_lo, pt_pl_lo[gpc]);
-			`RX_BUF1(u_ppl_h, pl_point_cond_hi, pt_pl_hi[gpc]);
+			assign clr_pl_lo[gpc] = pl_clr_cond;
+			assign clr_pl_hi[gpc] = pl_clr_cond;
+			assign pt_pl_lo[gpc]  = pl_point_cond_lo;
+			assign pt_pl_hi[gpc]  = pl_point_cond_hi;
 		end
 	endgenerate
 `endif
@@ -2596,47 +2597,47 @@ module atg_rx_setup #(
 			pl_lo[8] <= 16'd0; pl_lo[9] <= 16'd0; pl_lo[10] <= 16'd0; pl_lo[11] <= 16'd0;
 		end else begin
 			if (clr_pl_lo[0] || pt_pl_lo[0]) pl_lo[0] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && (p_plane_pl_l == 2'd0)) pl_lo[0] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && r_p_plane_pl_lo[0]) pl_lo[0] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[1] || pt_pl_lo[1]) pl_lo[1] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && (p_plane_pl_l == 2'd0)) pl_lo[1] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && r_p_plane_pl_lo[0]) pl_lo[1] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[2]) pl_lo[2] <= 16'd0;
 		else if (pt_pl_lo[2]) pl_lo[2] <= R_lo[33];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && (p_plane_pl_l == 2'd0)) pl_lo[2] <= fa_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && r_p_plane_pl_lo[0]) pl_lo[2] <= fa_r_pl[15:0];
 		else if ((st_pl_lo == S_BIAS) && (seq_pl_lo >= 5'd8) && fa_o_pl_lo) pl_lo[2] <= fa_r_pl[15:0];
 
 		if (clr_pl_lo[3] || pt_pl_lo[3]) pl_lo[3] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && (p_plane_pl_l == 2'd1)) pl_lo[3] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && r_p_plane_pl_lo[1]) pl_lo[3] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[4] || pt_pl_lo[4]) pl_lo[4] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && (p_plane_pl_l == 2'd1)) pl_lo[4] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && r_p_plane_pl_lo[1]) pl_lo[4] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[5]) pl_lo[5] <= 16'd0;
 		else if (pt_pl_lo[5]) pl_lo[5] <= ONE[15:0];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && (p_plane_pl_l == 2'd1)) pl_lo[5] <= fa_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && r_p_plane_pl_lo[1]) pl_lo[5] <= fa_r_pl[15:0];
 
 		if (clr_pl_lo[6]) pl_lo[6] <= 16'd0;
 		else if (pt_pl_lo[6]) pl_lo[6] <= inv_ps[15:0];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && (p_plane_pl_l == 2'd2)) pl_lo[6] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && r_p_plane_pl_lo[2]) pl_lo[6] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[7] || pt_pl_lo[7]) pl_lo[7] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && (p_plane_pl_l == 2'd2)) pl_lo[7] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && r_p_plane_pl_lo[2]) pl_lo[7] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[8]) pl_lo[8] <= 16'd0;
 		else if (we_pl8_div_lo) pl_lo[8] <= fa_r_pl[15:0];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && (p_plane_pl_l == 2'd2)) pl_lo[8] <= fa_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && r_p_plane_pl_lo[2]) pl_lo[8] <= fa_r_pl[15:0];
 
 		if (clr_pl_lo[9] || pt_pl_lo[9]) pl_lo[9] <= 16'd0;
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && (p_plane_pl_l == 2'd3)) pl_lo[9] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd6) && fm_o_pl_lo && r_p_plane_pl_lo[3]) pl_lo[9] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[10]) pl_lo[10] <= 16'd0;
 		else if (pt_pl_lo[10]) pl_lo[10] <= inv_ps[15:0];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && (p_plane_pl_l == 2'd3)) pl_lo[10] <= fm_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo == 4'd10) && fm_o_pl_lo && r_p_plane_pl_lo[3]) pl_lo[10] <= fm_r_pl[15:0];
 
 		if (clr_pl_lo[11]) pl_lo[11] <= 16'd0;
 		else if (we_pl11_div_lo) pl_lo[11] <= fa_r_pl[15:0];
-		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && (p_plane_pl_l == 2'd3)) pl_lo[11] <= fa_r_pl[15:0];
+		else if ((st_pl_lo == S_PLANE) && (p_step_pl_lo >= 4'd14) && fa_o_pl_lo && r_p_plane_pl_lo[3]) pl_lo[11] <= fa_r_pl[15:0];
 		end
 	end
 
@@ -2647,47 +2648,47 @@ module atg_rx_setup #(
 			pl_hi[8] <= 16'd0; pl_hi[9] <= 16'd0; pl_hi[10] <= 16'd0; pl_hi[11] <= 16'd0;
 		end else begin
 			if (clr_pl_hi[0] || pt_pl_hi[0]) pl_hi[0] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && (p_plane_pl_h == 2'd0)) pl_hi[0] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && r_p_plane_pl_hi[0]) pl_hi[0] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[1] || pt_pl_hi[1]) pl_hi[1] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && (p_plane_pl_h == 2'd0)) pl_hi[1] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && r_p_plane_pl_hi[0]) pl_hi[1] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[2]) pl_hi[2] <= 16'd0;
 		else if (pt_pl_hi[2]) pl_hi[2] <= R_hi[33];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && (p_plane_pl_h == 2'd0)) pl_hi[2] <= fa_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && r_p_plane_pl_hi[0]) pl_hi[2] <= fa_r_pl[31:16];
 		else if ((st_pl_hi == S_BIAS) && (seq_pl_hi >= 5'd8) && fa_o_pl_hi) pl_hi[2] <= fa_r_pl[31:16];
 
 		if (clr_pl_hi[3] || pt_pl_hi[3]) pl_hi[3] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && (p_plane_pl_h == 2'd1)) pl_hi[3] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && r_p_plane_pl_hi[1]) pl_hi[3] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[4] || pt_pl_hi[4]) pl_hi[4] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && (p_plane_pl_h == 2'd1)) pl_hi[4] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && r_p_plane_pl_hi[1]) pl_hi[4] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[5]) pl_hi[5] <= 16'd0;
 		else if (pt_pl_hi[5]) pl_hi[5] <= ONE[31:16];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && (p_plane_pl_h == 2'd1)) pl_hi[5] <= fa_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && r_p_plane_pl_hi[1]) pl_hi[5] <= fa_r_pl[31:16];
 
 		if (clr_pl_hi[6]) pl_hi[6] <= 16'd0;
 		else if (pt_pl_hi[6]) pl_hi[6] <= inv_ps[31:16];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && (p_plane_pl_h == 2'd2)) pl_hi[6] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && r_p_plane_pl_hi[2]) pl_hi[6] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[7] || pt_pl_hi[7]) pl_hi[7] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && (p_plane_pl_h == 2'd2)) pl_hi[7] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && r_p_plane_pl_hi[2]) pl_hi[7] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[8]) pl_hi[8] <= 16'd0;
 		else if (we_pl8_div_hi) pl_hi[8] <= fa_r_pl[31:16];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && (p_plane_pl_h == 2'd2)) pl_hi[8] <= fa_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && r_p_plane_pl_hi[2]) pl_hi[8] <= fa_r_pl[31:16];
 
 		if (clr_pl_hi[9] || pt_pl_hi[9]) pl_hi[9] <= 16'd0;
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && (p_plane_pl_h == 2'd3)) pl_hi[9] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd6) && fm_o_pl_hi && r_p_plane_pl_hi[3]) pl_hi[9] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[10]) pl_hi[10] <= 16'd0;
 		else if (pt_pl_hi[10]) pl_hi[10] <= inv_ps[31:16];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && (p_plane_pl_h == 2'd3)) pl_hi[10] <= fm_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi == 4'd10) && fm_o_pl_hi && r_p_plane_pl_hi[3]) pl_hi[10] <= fm_r_pl[31:16];
 
 		if (clr_pl_hi[11]) pl_hi[11] <= 16'd0;
 		else if (we_pl11_div_hi) pl_hi[11] <= fa_r_pl[31:16];
-		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && (p_plane_pl_h == 2'd3)) pl_hi[11] <= fa_r_pl[31:16];
+		else if ((st_pl_hi == S_PLANE) && (p_step_pl_hi >= 4'd14) && fa_o_pl_hi && r_p_plane_pl_hi[3]) pl_hi[11] <= fa_r_pl[31:16];
 		end
 	end
 
@@ -2958,8 +2959,8 @@ module atg_rx_setup #(
 	};
 
 	wire fm_o_c_seq_nx, fa_o_c_seq_nx;
-	`RX_BUF1(u_fmonx, fm_o_c_seq, fm_o_c_seq_nx);
-	`RX_BUF1(u_faonx, fa_o_c_seq, fa_o_c_seq_nx);
+	assign fm_o_c_seq_nx = fm_o_c_seq;
+	assign fa_o_c_seq_nx = fa_o_c_seq;
 `ifdef SYNTH_ASIC
 	wire sn_pw_fd = fd_o_v[7];
 	wire sn_r0 = seq_oh[0] && fm_o_v[34];
@@ -4062,6 +4063,12 @@ module atg_rx_setup #(
 	endgenerate
 `endif
 
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_p_plane_pl_lo, r_p_plane_pl_hi;
+	always @(posedge clk or posedge rst_setup_pp) begin
+		if (rst_setup_pp) begin r_p_plane_pl_lo <= 4'b0001; r_p_plane_pl_hi <= 4'b0001; end
+		else if (pp_rst_k[2]) begin r_p_plane_pl_lo <= 4'b0001; r_p_plane_pl_hi <= 4'b0001; end
+		else if (pp_adv_k[2]) begin r_p_plane_pl_lo <= {r_p_plane_pl_lo[2:0], 1'b0}; r_p_plane_pl_hi <= {r_p_plane_pl_hi[2:0], 1'b0}; end
+	end
 	always @(posedge clk or posedge rst_setup_pp) begin
 		if (rst_setup_pp) p_plane <= 2'd0;
 		else if (pp_rst_p) p_plane <= 2'd0;

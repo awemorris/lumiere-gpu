@@ -247,9 +247,35 @@ module atg_mmu #(
 
 	wire [NUM_CLIENTS-1:0] out_done_mask;
 
-	genvar gc;
+	wire [3:0] cp_fl_sess_l1 [0:NUM_CLIENTS-1];
+	wire [3:0] cp_fl_sess_l2;
+	wire [NUM_CLIENTS-1:0] cp_fl_trig_l1, cp_fl_all_l1;
+	wire cp_fl_trig_l2, cp_fl_all_l2;
+	genvar gc, gfs;
 	generate
+`ifdef SYNTH_KINTEX7
+		for (gfs = 0; gfs < 4; gfs = gfs + 1) begin : g_fs_l2
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fsl2 (.I0(cp_flush_session[gfs]), .O(cp_fl_sess_l2[gfs]));
+		end
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ftl2 (.I0(cp_flush_trigger), .O(cp_fl_trig_l2));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fal2 (.I0(cp_flush_all), .O(cp_fl_all_l2));
+`else
+		assign cp_fl_sess_l2 = cp_flush_session;
+		assign cp_fl_trig_l2 = cp_flush_trigger;
+		assign cp_fl_all_l2  = cp_flush_all;
+`endif
 	for (gc = 0; gc < NUM_CLIENTS; gc = gc + 1) begin : g_l1
+`ifdef SYNTH_KINTEX7
+		for (gfs = 0; gfs < 4; gfs = gfs + 1) begin : g_fs_l1
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fsl1 (.I0(cp_flush_session[gfs]), .O(cp_fl_sess_l1[gc][gfs]));
+		end
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ftl1 (.I0(cp_flush_trigger), .O(cp_fl_trig_l1[gc]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fal1 (.I0(cp_flush_all), .O(cp_fl_all_l1[gc]));
+`else
+		assign cp_fl_sess_l1[gc] = cp_flush_session;
+		assign cp_fl_trig_l1[gc] = cp_flush_trigger;
+		assign cp_fl_all_l1[gc]  = cp_flush_all;
+`endif
 		wire [3:0]          c_sess = client_req_session[gc*4 +: 4];
 		wire [VPN_BITS-1:0] c_vpn  = client_req_va[gc*VA_BITS + 12 +: VPN_BITS];
 		wire                cl_req_val = req_valid_buf[gc] & st_is_idle_c[gc] & ~out_done_mask[gc];
@@ -307,9 +333,9 @@ module atg_mmu #(
 		) u_l1 (
 			.clk(clk_mmu),
 			.rst_active(rst_global),
-			.flush_trigger(cp_flush_trigger),
-			.flush_all(cp_flush_all),
-			.flush_session(cp_flush_session),
+			.flush_trigger(cp_fl_trig_l1[gc]),
+			.flush_all(cp_fl_all_l1[gc]),
+			.flush_session(cp_fl_sess_l1[gc]),
 			.req_valid(cl_req_val),
 			.req_session(c_sess),
 			.req_vpn(c_vpn),
@@ -384,9 +410,9 @@ module atg_mmu #(
 	) u_l2 (
 		.clk(clk_mmu),
 		.rst_active(rst_global),
-		.flush_trigger(cp_flush_trigger),
-		.flush_all(cp_flush_all),
-		.flush_session(cp_flush_session),
+		.flush_trigger(cp_fl_trig_l2),
+		.flush_all(cp_fl_all_l2),
+		.flush_session(cp_fl_sess_l2),
 		.lookup_valid(l2_lookup_valid),
 		.lookup_session(l2_lk_session),
 		.lookup_vpn(l2_lookup_vpn),
@@ -609,10 +635,11 @@ module atg_mmu #(
 	generate
 	for (gout = 0; gout < NUM_CLIENTS; gout = gout + 1) begin : g_client_out
 		wire [FC_W-1:0] act_ref_g = (gout < (NUM_CLIENTS / 2)) ? active_client_ref_a : active_client_ref_b;
-		wire refill_now_hi  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		wire refill_now_lo  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		wire refill_now_flg = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		wire refill_now_ctl = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		(* keep = "true", dont_touch = "true" *) wire refill_now_hi  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		(* keep = "true", dont_touch = "true" *) wire refill_now_hi2 = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		(* keep = "true", dont_touch = "true" *) wire refill_now_lo  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		(* keep = "true", dont_touch = "true" *) wire refill_now_flg = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		(* keep = "true", dont_touch = "true" *) wire refill_now_ctl = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
 
 		reg [PA_BITS-1:16] r_l1_pa_w0_hi;
 		reg [15:0]         r_l1_pa_w0_lo;
@@ -620,7 +647,7 @@ module atg_mmu #(
 		reg [PA_BITS-1:16] r_l1_pa_w1_hi;
 		reg [15:0]         r_l1_pa_w1_lo;
 		reg [5:0]          r_l1_flg_w1;
-		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_pa;
+		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_pa, r_l1_hit_w1_pb;
 		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_flg;
 		reg [PA_BITS-1:16] r_ref_pa_hi;
 		reg [15:0]         r_ref_pa_lo;
@@ -642,6 +669,7 @@ module atg_mmu #(
 				r_l1_pa_w1_lo   <= 16'd0;
 				r_l1_flg_w1     <= 6'd0;
 				r_l1_hit_w1_pa  <= 1'b0;
+				r_l1_hit_w1_pb  <= 1'b0;
 				r_l1_hit_w1_flg <= 1'b0;
 				r_ref_pa_hi     <= {(PA_BITS-16){1'b0}};
 				r_ref_pa_lo     <= 16'd0;
@@ -656,9 +684,11 @@ module atg_mmu #(
 				r_l1_flg_w1     <= l1_flags_w1[gout*6 +: 6];
 
 				r_l1_hit_w1_pa  <= l1_hit_w1[gout];
+				r_l1_hit_w1_pb  <= l1_hit_w1[gout];
 				r_l1_hit_w1_flg <= l1_hit_w1[gout];
 
-				if (refill_now_hi)  r_ref_pa_hi <= r_refill_pfn[PPN_BITS-1:4];
+				if (refill_now_hi)  r_ref_pa_hi[23:16]         <= r_refill_pfn[11:4];
+				if (refill_now_hi2) r_ref_pa_hi[PA_BITS-1:24]  <= r_refill_pfn[PPN_BITS-1:12];
 				if (refill_now_lo)  r_ref_pa_lo <= {r_refill_pfn[3:0], active_offset};
 				if (refill_now_flg) r_ref_flg   <= r_refill_flags;
 			end
@@ -691,8 +721,11 @@ module atg_mmu #(
 			end
 		end
 
-		wire [PA_BITS-1:16] l1_pa_hi_mux = r_l1_hit_w1_pa  ? r_l1_pa_w1_hi : r_l1_pa_w0_hi;
-		wire [15:0]         l1_pa_lo_mux = r_l1_hit_w1_pa  ? r_l1_pa_w1_lo : r_l1_pa_w0_lo;
+		wire [PA_BITS-1:16] l1_pa_hi_mux = {
+			r_l1_hit_w1_pa ? r_l1_pa_w1_hi[PA_BITS-1:24] : r_l1_pa_w0_hi[PA_BITS-1:24],
+			r_l1_hit_w1_pb ? r_l1_pa_w1_hi[23:16] : r_l1_pa_w0_hi[23:16]
+		};
+		wire [15:0]         l1_pa_lo_mux = r_l1_hit_w1_pb  ? r_l1_pa_w1_lo : r_l1_pa_w0_lo;
 		wire [5:0]          l1_flg_mux   = r_l1_hit_w1_flg ? r_l1_flg_w1   : r_l1_flg_w0;
 
 		always @(*) begin
@@ -824,20 +857,20 @@ module atg_mmu #(
 	wire act_ce_a, act_ce_a2, act_ce_b, act_ce_b2, act_ce_c, act_ce_c2, act_ce_d;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea (.I0(any_miss_a), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_a));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb (.I0(any_miss_b), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_b));
-	assign act_ce_a2 = act_ce_a;
-	assign act_ce_b2 = act_ce_b;
-	assign act_ce_c  = act_ce_b;
-	assign act_ce_c2 = act_ce_b;
-	assign act_ce_d  = act_ce_b;
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea2(.I0(any_miss_a), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_a2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb2(.I0(any_miss_b), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_b2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec (.I0(any_miss_c), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec2(.I0(any_miss_d), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aced (.I0(any_miss_d), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_d));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire act_ce_a, act_ce_a2, act_ce_b, act_ce_b2, act_ce_c, act_ce_c2, act_ce_d;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea (.I0(any_miss_a), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_a));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb (.I0(any_miss_b), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_b));
-	assign act_ce_a2 = act_ce_a;
-	assign act_ce_b2 = act_ce_b;
-	assign act_ce_c  = act_ce_b;
-	assign act_ce_c2 = act_ce_b;
-	assign act_ce_d  = act_ce_b;
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea2(.I0(any_miss_a), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_a2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb2(.I0(any_miss_b), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_b2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec (.I0(any_miss_c), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec2(.I0(any_miss_d), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c2));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aced (.I0(any_miss_d), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_d));
 `else
 	wire act_ce_a  = (state_ce  == S_IDLE && any_miss_a);
 	wire act_ce_a2 = (state_ce  == S_IDLE && any_miss_b);

@@ -404,6 +404,77 @@ module atg_rop_fmul #(
 	wire [31:0] r4_w = {s_out, e_out, m_out};
 	reg [31:0] r4_out;
 
+`ifdef SYNTH_KINTEX7
+	wire rst_p_a, rst_p_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rsta (.I0(rst_n), .O(rst_p_a));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rstb (.I0(rst_n), .O(rst_p_b));
+	always @(posedge clk or posedge rst_p_a) begin
+		if (rst_p_a) begin
+			r1_ea_zero  <= 1'b0;
+			r1_eb_zero  <= 1'b0;
+			r1_ea_ff    <= 1'b0;
+			r1_eb_ff    <= 1'b0;
+			r1_a_mnz    <= 1'b0;
+			r1_b_mnz    <= 1'b0;
+			r1_s        <= 1'b0;
+			r1b_ea_zero <= 1'b0;
+			r1b_eb_zero <= 1'b0;
+			r1b_ea_ff   <= 1'b0;
+			r1b_eb_ff   <= 1'b0;
+			r1b_a_mnz   <= 1'b0;
+			r1b_b_mnz   <= 1'b0;
+			r1b_s       <= 1'b0;
+		end else begin
+			if (en_s1_a) begin
+				r1_ea_zero <= ea_zero;
+				r1_eb_zero <= eb_zero;
+				r1_ea_ff   <= ea_ff;
+				r1_eb_ff   <= eb_ff;
+				r1_a_mnz   <= a_m_nz;
+				r1_b_mnz   <= b_m_nz;
+				r1_s       <= s1_w;
+			end
+			if (en_s1b_a) begin
+				r1b_ea_zero <= r1_ea_zero;
+				r1b_eb_zero <= r1_eb_zero;
+				r1b_ea_ff   <= r1_ea_ff;
+				r1b_eb_ff   <= r1_eb_ff;
+				r1b_a_mnz   <= r1_a_mnz;
+				r1b_b_mnz   <= r1_b_mnz;
+				r1b_s       <= r1_s;
+			end
+		end
+	end
+	always @(posedge clk or posedge rst_p_b) begin
+		if (rst_p_b) begin
+			r2_nan      <= 1'b0;
+			r2_inf      <= 1'b0;
+			r2_sp       <= 1'b0;
+			r2_s        <= 1'b0;
+			r3_nan      <= 1'b0;
+			r3_inf      <= 1'b0;
+			r3_sp_a     <= 1'b0;
+			r3_sp_b     <= 1'b0;
+			r3_sp_c     <= 1'b0;
+			r3_s        <= 1'b0;
+		end else begin
+			if (en_s2_a) begin
+				r2_nan <= nan2_w;
+				r2_inf <= inf2_w;
+				r2_sp  <= sp2_w;
+				r2_s   <= r1b_s;
+			end
+			if (en_s3_a) begin
+				r3_nan  <= r2_nan;
+				r3_inf  <= r2_inf;
+				r3_sp_a <= r2_sp;
+				r3_sp_b <= r2_sp;
+				r3_sp_c <= r2_sp;
+				r3_s    <= r2_s;
+			end
+		end
+	end
+`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r1_ea_zero  <= 1'b0;
@@ -465,6 +536,7 @@ module atg_rop_fmul #(
 			end
 		end
 	end
+`endif
 
 	always @(posedge clk) begin
 		if (en_s4_a) r4_out[15:0]  <= r4_w[15:0];
@@ -515,13 +587,16 @@ module atg_rop_fmul #(
 	wire unused_ok = &{1'b0, en_co_unused, ep1_co_unused, ep2_co_unused, LAT[31:0], r2_e_p1[9:8], r2_e_p2[9:8], en_s2_d, en_s2_e, en_s2_f};
 `else
 	reg [47:0] r2_p;
-	(* keep = "true", dont_touch = "true" *) reg r2_p47_a, r2_p47_b, r2_p47_c, r2_p47_d, r2_p47_e;
+	(* keep = "true", dont_touch = "true" *) reg r2_p47_a, r2_p47_b, r2_p47_c, r2_p47_d, r2_p47_e, r2_p47_f;
 
 	/* =========================================================================
 	 * Stage 3: Normalize shift, RNE round bit, mantissa group propagates,
 	 * and precomputed exponent overflow/underflow flags (<= 3 LUT levels).
 	 * ========================================================================= */
-	wire [11:0] m3_lo = r2_p47_a ? r2_p[35:24] : r2_p[34:23];
+	wire [11:0] m3_lo = {
+		r2_p47_a ? r2_p[35:30] : r2_p[34:29],
+		r2_p47_f ? r2_p[29:24] : r2_p[28:23]
+	};
 	wire [10:0] m3_hi = r2_p47_b ? r2_p[46:36] : r2_p[45:35];
 	wire [22:0] m3    = {m3_hi, m3_lo};
 	wire g3           = r2_p47_c ? r2_p[23] : r2_p[22];
@@ -596,6 +671,73 @@ module atg_rop_fmul #(
 
 	(* max_fanout = 16 *) reg [31:0] r4_out;
 
+`ifdef SYNTH_KINTEX7
+	wire rst_p2_a, rst_p2_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rst2a (.I0(rst_n), .O(rst_p2_a));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rst2b (.I0(rst_n), .O(rst_p2_b));
+	always @(posedge clk or posedge rst_p2_a) begin
+		if (rst_p2_a) begin
+			r1_ea_zero  <= 1'b0;
+			r1_eb_zero  <= 1'b0;
+			r1_ea_ff    <= 1'b0;
+			r1_eb_ff    <= 1'b0;
+			r1_a_mnz    <= 1'b0;
+			r1_b_mnz    <= 1'b0;
+			r1_s        <= 1'b0;
+			r1b_ea_zero <= 1'b0;
+			r1b_eb_zero <= 1'b0;
+			r1b_ea_ff   <= 1'b0;
+			r1b_eb_ff   <= 1'b0;
+			r1b_a_mnz   <= 1'b0;
+			r1b_b_mnz   <= 1'b0;
+			r1b_s       <= 1'b0;
+		end else begin
+			if (en_s1_a) begin
+				r1_ea_zero <= ea_zero;
+				r1_eb_zero <= eb_zero;
+				r1_ea_ff   <= ea_ff;
+				r1_eb_ff   <= eb_ff;
+				r1_a_mnz   <= a_m_nz;
+				r1_b_mnz   <= b_m_nz;
+				r1_s       <= s1_w;
+			end
+			if (en_s1b_a) begin
+				r1b_ea_zero <= r1_ea_zero;
+				r1b_eb_zero <= r1_eb_zero;
+				r1b_ea_ff   <= r1_ea_ff;
+				r1b_eb_ff   <= r1_eb_ff;
+				r1b_a_mnz   <= r1_a_mnz;
+				r1b_b_mnz   <= r1_b_mnz;
+				r1b_s       <= r1_s;
+			end
+		end
+	end
+	always @(posedge clk or posedge rst_p2_b) begin
+		if (rst_p2_b) begin
+			r2_nan      <= 1'b0;
+			r2_inf      <= 1'b0;
+			r2_sp       <= 1'b0;
+			r2_s        <= 1'b0;
+			r3_nan      <= 1'b0;
+			r3_inf      <= 1'b0;
+			r3_sp       <= 1'b0;
+			r3_s        <= 1'b0;
+		end else begin
+			if (en_s2_a) begin
+				r2_nan <= nan2_w;
+				r2_inf <= inf2_w;
+				r2_sp  <= sp2_w;
+				r2_s   <= r1b_s;
+			end
+			if (en_s3_a) begin
+				r3_nan <= r2_nan;
+				r3_inf <= r2_inf;
+				r3_sp  <= r2_sp;
+				r3_s   <= r2_s;
+			end
+		end
+	end
+`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r1_ea_zero  <= 1'b0;
@@ -653,6 +795,7 @@ module atg_rop_fmul #(
 			end
 		end
 	end
+`endif
 
 	always @(posedge clk) begin
 		if (en_s4_a) r4_out[15:0]  <= r4_w[15:0];
@@ -674,6 +817,7 @@ module atg_rop_fmul #(
 			r2_p47_c    <= p2[47];
 			r2_p47_d    <= p2[47];
 			r2_p47_e    <= p2[47];
+			r2_p47_f    <= p2[47];
 		end
 		if (en_s3_a) begin
 			r3_m3_and0     <= m3_and0_w;

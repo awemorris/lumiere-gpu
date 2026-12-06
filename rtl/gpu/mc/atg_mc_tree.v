@@ -131,15 +131,23 @@ module atg_mc_tree #(
 	wire [NX-1:0] leaf_rsp_ready;
 	wire [NX*RFW-1:0] leaf_rsp_data;
 
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire tree_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_tree_rst_inv (.I0(rst_n), .O(tree_rst_high));
+`else
+	wire tree_rst_high = ~rst_n;
+`endif
+
 `ifndef SYNTH_KINTEX7
+
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	/* ASIC flush distribution tree (PORT_IN flush FO <= 8 even at NCLIENT=16) */
 	(* keep = "true", dont_touch = "true" *) reg [4:0] flush_q0;
 	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_cross_q;
 	(* keep = "true", dont_touch = "true" *) reg [4*NX-1:0]    flush_leaf_q;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_mid_q, flush_mid_leaf_q, flush_req_sk_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tree_rst_high) begin
+		if (tree_rst_high) begin
 			flush_q0         <= 5'd0;
 			flush_cross_q    <= {NCLIENT{1'b0}};
 			flush_leaf_q     <= {(4*NX){1'b0}};
@@ -200,7 +208,7 @@ module atg_mc_tree #(
 			localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
 			(* dont_touch = "true" *) reg data_phase;
-			(* dont_touch = "true" *) reg [1:0] data_phase_d;
+			(* dont_touch = "true" *) reg [2:0] data_phase_d;
 /* verilator lint_off SELRANGE */
 			wire outside_c = (VRAM_AW < ADDR_W) ?
 				(c_req_line[c*LA_W + LAW_C +: (LA_W - LAW_C > 0 ? LA_W - LAW_C : 1)] !=
@@ -223,13 +231,13 @@ module atg_mc_tree #(
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					data_phase   <= 1'b0;
-					data_phase_d <= 2'b00;
+					data_phase_d <= 3'b000;
 				end else if (flush) begin
 					data_phase   <= 1'b0;
-					data_phase_d <= 2'b00;
+					data_phase_d <= 3'b000;
 				end else if (leaf_req_valid[J] && leaf_req_ready[J]) begin
 					data_phase   <= !leaf_req_last[J];
-					data_phase_d <= {2{!leaf_req_last[J]}};
+					data_phase_d <= {3{!leaf_req_last[J]}};
 				end
 			end
 
@@ -239,7 +247,7 @@ module atg_mc_tree #(
 			for (gs_c = 0; gs_c < NS_DP; gs_c = gs_c + 1) begin : g_dp_slice
 				localparam B0_DP = gs_c * 8;
 				localparam BW_DP = (B0_DP + 8 <= FW) ? 8 : (FW - B0_DP);
-				localparam DP_G = (gs_c * 2) / NS_DP;
+				localparam DP_G = (gs_c * 3) / NS_DP;
 				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dp (
 					.I0(data_phase_d[DP_G]), .O(dp_b[gs_c])
 				);
@@ -369,6 +377,8 @@ module atg_mc_tree #(
 `ifdef SYNTH_KINTEX7
 	reg locked;
 	reg [CW-1:0] locked_client;
+	(* dont_touch = "true" *) reg locked_b;
+	(* dont_touch = "true" *) reg [CW-1:0] locked_client_b;
 	reg [CW-1:0] rr_ptr;
 
 	reg grant_v;
@@ -435,11 +445,11 @@ module atg_mc_tree #(
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
 				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
-					.I0(leaf_req_valid[0]),
-					.I1(leaf_req_valid[1]),
+					.I0((gg_m >= 3) ? leaf_req_valid_b[0] : leaf_req_valid[0]),
+					.I1((gg_m >= 3) ? leaf_req_valid_b[1] : leaf_req_valid[1]),
 					.I2(rr_ptr[0]),
-					.I3(locked_client[0]),
-					.I4(locked),
+					.I3((gg_m >= 6) ? locked_client_b[0] : locked_client[0]),
+					.I4((gg_m >= 6) ? locked_b : locked),
 					.O(gidx_pre[gg_m][0])
 				);
 			end else begin : g_idx_gen
@@ -478,21 +488,30 @@ module atg_mc_tree #(
 	end
 	endgenerate
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	wire flush_arb_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fl_arbb (.I0(flush), .O(flush_arb_b));
+	always @(posedge clk or posedge tree_rst_high) begin
+		if (tree_rst_high) begin
 			locked <= 1'b0;
 			locked_client <= {CW{1'b0}};
+			locked_b <= 1'b0;
+			locked_client_b <= {CW{1'b0}};
 			rr_ptr <= {CW{1'b0}};
-		end else if (flush) begin
+		end else if (flush_arb_b) begin
 			locked <= 1'b0;
 			locked_client <= {CW{1'b0}};
+			locked_b <= 1'b0;
+			locked_client_b <= {CW{1'b0}};
 			rr_ptr <= {CW{1'b0}};
 		end else if (skid_fire) begin
 			if (!grant_last) begin
 				locked <= 1'b1;
 				locked_client <= grant_idx;
+				locked_b <= 1'b1;
+				locked_client_b <= grant_idx;
 			end else begin
 				locked <= 1'b0;
+				locked_b <= 1'b0;
 				rr_ptr <= next_rr;
 			end
 		end
@@ -566,11 +585,11 @@ module atg_mc_tree #(
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
 				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
-					.I0(leaf_req_valid[0]),
-					.I1(leaf_req_valid[1]),
+					.I0((gg_m >= 3) ? leaf_req_valid_b[0] : leaf_req_valid[0]),
+					.I1((gg_m >= 3) ? leaf_req_valid_b[1] : leaf_req_valid[1]),
 					.I2(rr_ptr[0]),
-					.I3(locked_client[0]),
-					.I4(locked),
+					.I3((gg_m >= 6) ? locked_client_b[0] : locked_client[0]),
+					.I4((gg_m >= 6) ? locked_b : locked),
 					.O(gidx_pre[gg_m][0])
 				);
 			end else begin : g_idx_gen
@@ -609,21 +628,30 @@ module atg_mc_tree #(
 	end
 	endgenerate
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	wire flush_arb_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fl_arbb (.I0(flush), .O(flush_arb_b));
+	always @(posedge clk or posedge tree_rst_high) begin
+		if (tree_rst_high) begin
 			locked <= 1'b0;
 			locked_client <= {CW{1'b0}};
+			locked_b <= 1'b0;
+			locked_client_b <= {CW{1'b0}};
 			rr_ptr <= {CW{1'b0}};
-		end else if (flush) begin
+		end else if (flush_arb_b) begin
 			locked <= 1'b0;
 			locked_client <= {CW{1'b0}};
+			locked_b <= 1'b0;
+			locked_client_b <= {CW{1'b0}};
 			rr_ptr <= {CW{1'b0}};
 		end else if (skid_fire) begin
 			if (!grant_last) begin
 				locked <= 1'b1;
 				locked_client <= grant_idx;
+				locked_b <= 1'b1;
+				locked_client_b <= grant_idx;
 			end else begin
 				locked <= 1'b0;
+				locked_b <= 1'b0;
 				rr_ptr <= next_rr;
 			end
 		end
@@ -803,8 +831,8 @@ module atg_mc_tree #(
 	assign r_req_valid = sk_out_valid;
 	assign {r_req_last, r_req_data} = sk_out_data;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tree_rst_high) begin
+		if (tree_rst_high) begin
 			sk_in_ready <= 1'b1;
 			sk_out_valid <= 1'b0;
 			sk_valid <= 1'b0;
@@ -889,8 +917,8 @@ module atg_mc_tree #(
 	assign r_req_valid = sk_out_valid;
 	assign {r_req_last, r_req_data} = sk_out_data;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tree_rst_high) begin
+		if (tree_rst_high) begin
 			sk_in_ready <= 1'b1;
 			sk_out_valid <= 1'b0;
 			sk_valid <= 1'b0;

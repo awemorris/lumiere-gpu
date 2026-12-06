@@ -16,6 +16,13 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+`ifdef SYNTH_ASIC
+`define ATG_BLT_ACC_ASIC 1
+`elsif SYNTH_KINTEX7
+`define ATG_BLT_ACC_ASIC 1
+`endif
+
+
 (* keep_hierarchy = "yes" *)
 module atg_blt_acc #(
 	parameter W = 32
@@ -33,19 +40,13 @@ module atg_blt_acc #(
 );
 	(* keep = "true", dont_touch = "true" *) wire rst_acc_high = !rst_n;
 	wire go_my, go_idle, go_ms0, go_ms1, go_ms_ce, go_hi, go_r0, go_r1, go_ce0, go_ce1;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmy (.I0(go), .O(go_my));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gidl (.I0(go), .O(go_idle));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gms0 (.I0(go), .O(go_ms0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gms1 (.I0(go), .O(go_ms1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmsce (.I0(go), .O(go_ms_ce));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ghi (.I0(go), .O(go_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr0 (.I0(go), .O(go_r0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr1 (.I0(go), .O(go_r1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gce0 (.I0(go), .O(go_ce0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gce1 (.I0(go), .O(go_ce1));
-`elsif SYNTH_KINTEX_ULTRASCALE
+	wire go_my_lo, go_my_hi, go_my_0;
+	wire go_r00_w, go_r01_w, go_r10_w, go_r11_w;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	assign go_my = go;
+	assign go_my_lo = go;
+	assign go_my_hi = go;
+	assign go_my_0  = go;
 	assign go_idle = go;
 	assign go_ms0 = go;
 	assign go_ms1 = go;
@@ -55,14 +56,40 @@ module atg_blt_acc #(
 	assign go_r1 = go;
 	assign go_ce0 = go;
 	assign go_ce1 = go;
+	assign go_r00_w = go;
+	assign go_r01_w = go;
+	assign go_r10_w = go;
+	assign go_r11_w = go;
 `else
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmy    (.I0(go), .O(go_my));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmylo  (.I0(go), .O(go_my_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmyhi  (.I0(go), .O(go_my_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmy0   (.I0(go), .O(go_my_0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gidl   (.I0(go), .O(go_idle));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gms0   (.I0(go), .O(go_ms0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gms1   (.I0(go), .O(go_ms1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmsce  (.I0(go), .O(go_ms_ce));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ghi    (.I0(go), .O(go_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr0    (.I0(go), .O(go_r0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr1    (.I0(go), .O(go_r1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gce0   (.I0(go), .O(go_ce0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gce1   (.I0(go), .O(go_ce1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr00   (.I0(go), .O(go_r00_w));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr01   (.I0(go), .O(go_r01_w));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr10   (.I0(go), .O(go_r10_w));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr11   (.I0(go), .O(go_r11_w));
+`else
 	(* keep = "true", dont_touch = "true" *) wire [1:0] go_n_lvl0 = {~go, ~go};
 	(* keep = "true", dont_touch = "true" *) wire [9:0] go_b_n = {10{1'b0}} | {
 		~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1],
 		~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0]
 	};
 	assign go_my    = go_b_n[0];
+	assign go_my_lo = go_b_n[0];
+	assign go_my_hi = go_b_n[0];
+	assign go_my_0  = go_b_n[0];
 	assign go_idle  = go_b_n[1];
 	assign go_ms0   = go_b_n[2];
 	assign go_ms1   = go_b_n[3];
@@ -72,8 +99,16 @@ module atg_blt_acc #(
 	assign go_r1    = go_b_n[7];
 	assign go_ce0   = go_b_n[8];
 	assign go_ce1   = go_b_n[9];
+	assign go_r00_w = ~go_n_lvl0[0];
+	assign go_r01_w = ~go_n_lvl0[0];
+	assign go_r10_w = ~go_n_lvl0[1];
+	assign go_r11_w = ~go_n_lvl0[1];
+`endif
 `else
 	assign go_my = go;
+	assign go_my_lo = go;
+	assign go_my_hi = go;
+	assign go_my_0  = go;
 	assign go_idle = go;
 	assign go_ms0 = go;
 	assign go_ms1 = go;
@@ -83,6 +118,10 @@ module atg_blt_acc #(
 	assign go_r1 = go;
 	assign go_ce0 = go;
 	assign go_ce1 = go;
+	assign go_r00_w = go;
+	assign go_r01_w = go;
+	assign go_r10_w = go;
+	assign go_r11_w = go;
 `endif
 `endif
 
@@ -100,14 +139,10 @@ module atg_blt_acc #(
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [WHI-1:0] r_hi;
 	assign r = {r_hi, r_lo};
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 	(* keep = "true", dont_touch = "true" *) reg idle_my_r, idle_my0_r, idle_ms_r, idle_r0_r, idle_r1_r;
 	(* keep = "true", dont_touch = "true" *) reg [9:0] idle_mux_r;
 	(* keep = "true", dont_touch = "true" *) reg my0_r0, my0_r1, my0_r2, my0_r3;
-	(* keep = "true", dont_touch = "true" *) wire go_r00_w = ~go_n_lvl0[0];
-	(* keep = "true", dont_touch = "true" *) wire go_r01_w = ~go_n_lvl0[0];
-	(* keep = "true", dont_touch = "true" *) wire go_r10_w = ~go_n_lvl0[1];
-	(* keep = "true", dont_touch = "true" *) wire go_r11_w = ~go_n_lvl0[1];
 	wire step = !idle_q;
 	(* keep = "true" *) wire ce_my  = go_my || !idle_my_r;
 	(* keep = "true" *) wire ce_my0 = go_my || !idle_my0_r;
@@ -142,7 +177,7 @@ module atg_blt_acc #(
 	/* One adder for both sums (a step of the multiply, or the final add: never in one cycle). */
 	wire [W-1:0] sum;
 	wire sum_co_unused;
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 	wire [W-1:0] b_mux = {
 		idle_mux_r[9]  ? d[W-1:28]  : ms[W-1:28],
 		idle_mux_r[8]  ? d[27:24]   : ms[27:24],
@@ -167,7 +202,7 @@ module atg_blt_acc #(
 			my_lo <= 16'd0;
 			my_hi <= 1'b0;
 			idle_q <= 1'b1;
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 			idle_my_r  <= 1'b1;
 			idle_my0_r <= 1'b1;
 			idle_ms_r  <= 1'b1;
@@ -181,15 +216,16 @@ module atg_blt_acc #(
 `endif
 		end else begin
 			if (ce_my) begin
-				my_lo[14:0] <= go_my ? y[14:0] : my_lo[15:1];
-				my_hi <= go_my ? y[16] : 1'b0;
+				my_lo[7:0]  <= go_my_lo ? y[7:0]  : my_lo[8:1];
+				my_lo[14:8] <= go_my_hi ? y[14:8] : my_lo[15:9];
+				my_hi       <= go_my_hi ? y[16]   : 1'b0;
 			end
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 			if (ce_my0) begin
-				my0_r0 <= go_my ? y[0] : my_lo[1];
-				my0_r1 <= go_my ? y[0] : my_lo[1];
-				my0_r2 <= go_my ? y[0] : my_lo[1];
-				my0_r3 <= go_my ? y[0] : my_lo[1];
+				my0_r0 <= go_my_0 ? y[0] : my_lo[1];
+				my0_r1 <= go_my_0 ? y[0] : my_lo[1];
+				my0_r2 <= go_my_0 ? y[0] : my_lo[1];
+				my0_r3 <= go_my_0 ? y[0] : my_lo[1];
 			end
 `endif
 			if (ce_ms0) begin
@@ -197,7 +233,7 @@ module atg_blt_acc #(
 			end
 			if (go_idle) begin
 				idle_q <= 1'b0;
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 				idle_my_r  <= 1'b0;
 				idle_my0_r <= 1'b0;
 				idle_ms_r  <= 1'b0;
@@ -207,7 +243,7 @@ module atg_blt_acc #(
 `endif
 			end else if (step) begin
 				idle_q <= !my_hi && (my_lo[15:1] == 15'd0);
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 				idle_my_r  <= !my_hi && (my_lo[15:1] == 15'd0);
 				idle_my0_r <= !my_hi && (my_lo[15:1] == 15'd0);
 				idle_ms_r  <= !my_hi && (my_lo[15:1] == 15'd0);
@@ -228,7 +264,7 @@ module atg_blt_acc #(
 		end else begin
 			if (ce_ms1)
 				ms_lo[15:1] <= go_ms1 ? s[15:1] : ms_lo[14:0];
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 			ms_lo[0] <= go_ms1 ? s[0] : (!idle_ms_r ? 1'b0 : ms_lo[0]);
 `else
 			ms_lo[0] <= go_ms1 ? s[0] : (!idle_q ? 1'b0 : ms_lo[0]);
@@ -237,7 +273,7 @@ module atg_blt_acc #(
 			if (ce_hi)
 				ms_hi <= go_hi ? s[W-1:16] : {ms_hi[WHI-2:0], ms_lo[15]};
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 			if (ce_r00)
 				r_lo[7:0]    <= go_r00_w ? b[7:0]    : sum[7:0];
 			if (ce_r01)
@@ -256,11 +292,12 @@ module atg_blt_acc #(
 		end
 	end
 
-`ifdef SYNTH_ASIC
+`ifdef ATG_BLT_ACC_ASIC
 	wire unused_ok = &{1'b0, sum_co_unused, unused_idle_lh};
 `else
 	wire unused_ok = &{1'b0, sum_co_unused};
 `endif
 endmodule
 
+`undef ATG_BLT_ACC_ASIC
 `default_nettype wire

@@ -954,9 +954,9 @@ module atg_su_exp #(
 			w_fd_mr6_r <= fd_mr6;
 		end
 
-		reg [3:0] m5 [0:ROWS-1];
-		reg [1:0] mr6_lo [0:ROWS-1];
-		reg [1:0] mr6_hi [0:ROWS-1];
+		(* ram_style = "registers" *) reg [3:0] m5 [0:ROWS-1];
+		(* ram_style = "registers" *) reg [1:0] mr6_lo [0:ROWS-1];
+		(* ram_style = "registers" *) reg [1:0] mr6_hi [0:ROWS-1];
 		always @(posedge clk) begin
 			if (w_we_m5_r)    m5[w_r_wa_m5_r]        <= w_d_m5_r;
 			if (w_we_mr6_0_r) mr6_lo[w_z_wa_mr6_0_r] <= w_fd_mr6_r[1:0];
@@ -1084,10 +1084,10 @@ module atg_su_exp #(
 				w_d_sl_r <= d_sl;
 			end
 
-			reg [3:0] m0_lo [0:C_DEPTH-1], m0_hi [0:C_DEPTH-1];
-			reg [3:0] m1_lo [0:C_DEPTH-1], m1_hi [0:C_DEPTH-1];
-			reg [3:0] m2_lo [0:C_DEPTH-1], m2_hi [0:C_DEPTH-1];
-			reg [3:0] m3_lo [0:C_DEPTH-1], m3_hi [0:C_DEPTH-1];
+			(* ram_style = "registers" *) reg [3:0] m0_lo [0:C_DEPTH-1], m0_hi [0:C_DEPTH-1];
+			(* ram_style = "registers" *) reg [3:0] m1_lo [0:C_DEPTH-1], m1_hi [0:C_DEPTH-1];
+			(* ram_style = "registers" *) reg [3:0] m2_lo [0:C_DEPTH-1], m2_hi [0:C_DEPTH-1];
+			(* ram_style = "registers" *) reg [3:0] m3_lo [0:C_DEPTH-1], m3_hi [0:C_DEPTH-1];
 			always @(posedge clk) begin
 				if (w_we_0_lo_r) m0_lo[w_c_wa_0_lo_r] <= w_d_sl_r[3:0];
 				if (w_we_0_hi_r) m0_hi[w_c_wa_0_hi_r] <= w_d_sl_r[7:4];
@@ -1193,10 +1193,10 @@ module atg_su_exp #(
 			end
 
 			if (DUAL_SOURCE != 0) begin : g_ms1
-				reg [7:0] ms1_0 [0:ROWS-1];
-				reg [7:0] ms1_1 [0:ROWS-1];
-				reg [7:0] ms1_2 [0:ROWS-1];
-				reg [7:0] ms1_3 [0:ROWS-1];
+				(* ram_style = "registers" *) reg [7:0] ms1_0 [0:ROWS-1];
+				(* ram_style = "registers" *) reg [7:0] ms1_1 [0:ROWS-1];
+				(* ram_style = "registers" *) reg [7:0] ms1_2 [0:ROWS-1];
+				(* ram_style = "registers" *) reg [7:0] ms1_3 [0:ROWS-1];
 				always @(posedge clk) begin
 					if (w_we_s0_r) ms1_0[w_r_wa_s0_r] <= w_d_h_r;
 					if (w_we_s1_r) ms1_1[w_r_wa_s1_r] <= w_d_h_r;
@@ -1213,8 +1213,8 @@ module atg_su_exp #(
 				assign rdat1[128 * b + 64 + bh * 8 +: 8] = 8'd0;
 				assign rdat1[128 * b + 96 + bh * 8 +: 8] = 8'd0;
 			end
-			reg [7:0] m4 [0:ROWS-1];
-			reg [7:0] mz [0:ROWS-1];
+			(* ram_style = "registers" *) reg [7:0] m4 [0:ROWS-1];
+			(* ram_style = "registers" *) reg [7:0] mz [0:ROWS-1];
 			always @(posedge clk) begin
 				if (w_we_m4_r) m4[w_r_wa_m4_r] <= w_d_h_r;
 				if (w_we_mz_r) mz[w_z_wa_mz_r] <= w_fd_h_r;

@@ -139,9 +139,29 @@ module atg_vf_asm (
 
 	assign iv_ready = !sk1_v_r[31];
 
+	/* Fanout buffers for iv_valid and conv_done */
+	wire [3:0] iv_valid_b;
+	wire [1:0] conv_done_b;
+`ifdef SYNTH_KINTEX7
+	genvar gb_iv;
+	generate
+		for (gb_iv = 0; gb_iv < 4; gb_iv = gb_iv + 1) begin : g_iv_buf
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_iv_b (.O(iv_valid_b[gb_iv]), .I0(iv_valid));
+		end
+		for (gb_iv = 0; gb_iv < 2; gb_iv = gb_iv + 1) begin : g_cd_buf
+			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			LUT1 #(.INIT(2'b10)) u_cd_b (.O(conv_done_b[gb_iv]), .I0(conv_done));
+		end
+	endgenerate
+`else
+	assign iv_valid_b  = {4{iv_valid}};
+	assign conv_done_b = {2{conv_done}};
+`endif
+
 	wire sk_pop = sk0_v && !in_v;
-	wire ce_sk0 = (!sk0_v_r[14] && iv_valid) || ((sk0_v_r[14] && !in_v_r[14]) && (sk1_v_r[30] || iv_valid));
-	wire ce_sk1 = sk0_v_r[15] && in_v_r[15] && !sk1_v_r[30] && iv_valid;
+	wire ce_sk0 = (!sk0_v_r[14] && iv_valid_b[0]) || ((sk0_v_r[14] && !in_v_r[14]) && (sk1_v_r[30] || iv_valid_b[0]));
+	wire ce_sk1 = sk0_v_r[15] && in_v_r[15] && !sk1_v_r[30] && iv_valid_b[0];
 	wire sel_sk0_meta = sk1_v_r[29];
 
 	wire [1:0] ce_sk0_idx_b, ce_sk0_inst_b;
@@ -156,10 +176,10 @@ module atg_vf_asm (
 		for (gb = 0; gb < 2; gb = gb + 1) begin : g_sk_hw
 			wire skp_idx  = sk0_v_r[8 + gb]  && !in_v_r[8 + gb];
 			wire skp_inst = sk0_v_r[12 + gb] && !in_v_r[12 + gb];
-			assign ce_sk0_idx_b[gb]  = (!sk0_v_r[8 + gb]  && iv_valid) || (skp_idx  && (sk1_v_r[16 + gb] || iv_valid));
-			assign ce_sk0_inst_b[gb] = (!sk0_v_r[12 + gb] && iv_valid) || (skp_inst && (sk1_v_r[20 + gb] || iv_valid));
-			assign ce_sk1_idx_b[gb]  = sk0_v_r[gb]     && in_v_r[gb]     && !sk1_v_r[24 + gb] && iv_valid;
-			assign ce_sk1_inst_b[gb] = sk0_v_r[4 + gb] && in_v_r[4 + gb] && !sk1_v_r[28 + gb] && iv_valid;
+			assign ce_sk0_idx_b[gb]  = (!sk0_v_r[8 + gb]  && iv_valid_b[0]) || (skp_idx  && (sk1_v_r[16 + gb] || iv_valid_b[0]));
+			assign ce_sk0_inst_b[gb] = (!sk0_v_r[12 + gb] && iv_valid_b[0]) || (skp_inst && (sk1_v_r[20 + gb] || iv_valid_b[0]));
+			assign ce_sk1_idx_b[gb]  = sk0_v_r[gb]     && in_v_r[gb]     && !sk1_v_r[24 + gb] && iv_valid_b[0];
+			assign ce_sk1_inst_b[gb] = sk0_v_r[4 + gb] && in_v_r[4 + gb] && !sk1_v_r[28 + gb] && iv_valid_b[0];
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_in_buf
 			assign ce_in_idx_b[gb]    = sk0_v_r[gb]     && !in_v_r[gb];
@@ -231,7 +251,7 @@ module atg_vf_asm (
 	reg [7:0] ptbase;
 	reg [1:0] carry;	/* carried vertices still to send */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] carry_z_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] vb_valid_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] vb_valid_r;
 	reg sg_v;	/* the vertex held back from vb */
 	reg [31:0] sg_idx, sg_inst;
 	reg [4:0] sg_lane;
@@ -456,10 +476,12 @@ module atg_vf_asm (
 	wire [1:0] carry_next;
 	wire fni_co_unused, fnd_bo_unused, ln_co_unused, cy_bo_unused;
 	assign f_wp_next = f_wp_c ^ {&f_wp_c[3:0], &f_wp_c[2:0], &f_wp_c[1:0], f_wp_c[0], 1'b1};
-	wire [4:0] f_rp_next_0 = f_rp_c ^ {&f_rp_c[3:0], &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
-	wire [4:0] f_rp_next_1 = {f_rp_inc_c[0], f_rp_c[3:0]} ^ {(&f_rp_c[2:0] && f_rp_c[3]), &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
-	wire [4:0] f_rp_next_2 = {f_rp_c[4], f_rp_inc_c[1], f_rp_c[2:0]} ^ {(&f_rp_c[2:0] && f_rp_inc_c[1]), &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
-	wire [4:0] f_rp_next_3 = {f_rp_c[4:3], f_rp_inc_c[2], f_rp_c[1:0]} ^ {(&f_rp_c[1:0] && f_rp_inc_c[2] && f_rp_c[3]), (&f_rp_c[1:0] && f_rp_inc_c[2]), &f_rp_c[1:0], f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_0 = f_rp_c ^ {&f_rp_c[3:0], &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_1 = {f_rp_inc_c[0], f_rp_c[3:0]} ^ {(&f_rp_c[2:0] && f_rp_c[3]), &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_2 = {f_rp_c[4], f_rp_inc_c[1], f_rp_c[2:0]} ^ {(&f_rp_c[2:0] && f_rp_inc_c[1]), &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_3 = {f_rp_c[4:3], f_rp_inc_c[2], f_rp_c[1:0]} ^ {(&f_rp_c[1:0] && f_rp_inc_c[2] && f_rp_c[3]), (&f_rp_c[1:0] && f_rp_inc_c[2]), &f_rp_c[1:0], f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_4 = {f_rp_c[4:2], f_rp_inc_c[3], f_rp_c[0]} ^ {(&f_rp_c[3:2] && f_rp_inc_c[3] && f_rp_c[0]), (&f_rp_c[2] && f_rp_inc_c[3] && f_rp_c[0]), (f_rp_inc_c[3] && f_rp_c[0]), f_rp_c[0], 1'b1};
+	(* keep = "true" *) wire [4:0] f_rp_next_5 = {f_rp_inc_c[0], f_rp_c[3:0]} ^ {(&f_rp_c[2:0] && f_rp_c[3]), &f_rp_c[2:0], &f_rp_c[1:0], f_rp_c[0], 1'b1};
 	wire [4:0] f_rp_next   = f_rp_next_0;
 	am_add #(.W(6)) u_fn_inc (.a(f_n), .b(6'd0), .ci(1'b1), .s(f_n_inc), .co(fni_co_unused));
 	am_sub #(.W(6)) u_fn_dec (.a(f_n), .b(6'd0), .bi(1'b1), .d(f_n_dec), .bo(fnd_bo_unused));
@@ -517,7 +539,7 @@ module atg_vf_asm (
 	wire [3:0] ce_b_idx_b, ce_b_inst_b, ce_cur_inst_b;
 	wire [3:0] ce_used_b, sel_used_clr_b, ce_vlmask_b;
 	wire [2:0] ce_hvtx_b;
-	wire [9:0] ce_pl_b;
+	(* keep = "true" *) wire [9:0] ce_pl_b;
 
 	generate
 		for (gb = 0; gb < 10; gb = gb + 1) begin : g_pl_ce
@@ -544,8 +566,8 @@ module atg_vf_asm (
 			assign sel_gwa_inst_b[gb]  = (t_gwa == T_LINES && c_ins == 2'd0) || (t_gwa == T_LSTRIP) || ((t_gwa == T_TRIS || t_gwa == T_STRIP || t_gwa == T_FAN) && c_ins == 2'd0);
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_dp_buf
-			wire vf_i  = !vb_valid_r[gb] || vb_ready;
-			wire vf_n  = !vb_valid_r[3 - gb] || vb_ready;
+			wire vf_i  = !vb_valid_r[8 + gb] || vb_ready;
+			wire vf_n  = !vb_valid_r[11 - gb] || vb_ready;
 			wire cp_i  = st_is_send_r[gb]   && vf_i && !carry_z_r[gb];
 			wire cp_n  = st_is_send_r[4+gb] && vf_n && !carry_z_r[4+gb];
 			wire ic_i  = in_inst_ne_r[gb]   && (cnt_2 != 2'd0);
@@ -568,7 +590,7 @@ module atg_vf_asm (
 
 			assign ce_used_b[gb]      = (st_is_alloc_r[gb] && vl_gnt) || u_add_v_r[gb];
 			assign sel_used_clr_b[gb] = st_is_alloc_r[gb];
-			assign ce_vlmask_b[gb]    = st_is_wait_r[gb]  && conv_done;
+			assign ce_vlmask_b[gb]    = st_is_wait_r[gb]  && conv_done_b[0];
 		end
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_hv_ce
 			assign ce_hvtx_b[gb] = st_is_prims_1_r[gb] && f_n_gt0_r[gb] && (!h_v_r[gb] || prim_ready);
@@ -633,7 +655,7 @@ module atg_vf_asm (
 			st_is_prims_r <= 16'd0;
 			st_is_prims_1_r <= 16'd0;
 			vb_valid <= 1'b0;
-			vb_valid_r <= 8'd0;
+			vb_valid_r <= 16'd0;
 			vb_index <= 32'd0;
 			vb_inst <= 32'd0;
 			vb_lane <= 5'd0;
@@ -729,18 +751,18 @@ module atg_vf_asm (
 				sk1_last <= iv_last;
 			end
 			if ((sk0_v_r[8] && !in_v_r[8]) ? !sk1_v_r[24] : !sk0_v_r[8])
-				sk0_v_r[7:0] <= {8{iv_valid}};
+				sk0_v_r[7:0] <= {8{iv_valid_b[1]}};
 			else if (sk0_v_r[8] && !in_v_r[8] && sk1_v_r[24])
 				sk0_v_r[7:0] <= 8'hFF;
 			if ((sk0_v_r[9] && !in_v_r[9]) ? !sk1_v_r[25] : !sk0_v_r[9])
-				sk0_v_r[15:8] <= {8{iv_valid}};
+				sk0_v_r[15:8] <= {8{iv_valid_b[1]}};
 			else if (sk0_v_r[9] && !in_v_r[9] && sk1_v_r[25])
 				sk0_v_r[15:8] <= 8'hFF;
 			for (fi = 0; fi < 4; fi = fi + 1) begin : blk_sk1v
 				if (sk0_v_r[2 + fi] && !in_v_r[2 + fi] && sk1_v_r[24 + fi])
 					sk1_v_r[8*fi +: 8] <= 8'd0;
 				else if (sk0_v_r[2 + fi] && in_v_r[2 + fi] && !sk1_v_r[24 + fi])
-					sk1_v_r[8*fi +: 8] <= {8{iv_valid}};
+					sk1_v_r[8*fi +: 8] <= {8{(fi < 2) ? iv_valid_b[2] : iv_valid_b[3]}};
 			end
 
 			/* Pre-added vertex stage in_* */
@@ -822,14 +844,19 @@ module atg_vf_asm (
 			if (ce_vb_all_0) begin
 				vb_valid        <= st_is_close_r[8] ? 1'b1 : sg_v;
 				vb_valid_r[3:0] <= {4{st_is_close_r[8] ? 1'b1 : sg_v}};
+				vb_valid_r[11:8] <= {4{st_is_close_r[8] ? 1'b1 : sg_v}};
 			end else if (vb_valid_r[0] && vb_ready) begin
 				vb_valid        <= 1'b0;
 				vb_valid_r[3:0] <= 4'd0;
+				vb_valid_r[11:8] <= 4'd0;
 			end
-			if (ce_vb_all_1)
-				vb_valid_r[7:4] <= {4{st_is_close_r[9] ? 1'b1 : sg_v}};
-			else if (vb_valid_r[1] && vb_ready)
-				vb_valid_r[7:4] <= 4'd0;
+			if (ce_vb_all_1) begin
+				vb_valid_r[7:4]   <= {4{st_is_close_r[9] ? 1'b1 : sg_v}};
+				vb_valid_r[15:12] <= {4{st_is_close_r[9] ? 1'b1 : sg_v}};
+			end else if (vb_valid_r[1] && vb_ready) begin
+				vb_valid_r[7:4]   <= 4'd0;
+				vb_valid_r[15:12] <= 4'd0;
+			end
 
 			if (st_is_close_r[12] && (!vb_valid_r[4] || vb_ready))
 				sg_v <= 1'b0;
@@ -1011,8 +1038,8 @@ module atg_vf_asm (
 				end
 			end
 			if (st_is_send_r[18]) begin
-				if ((st_is_send_r[18] && (!vb_valid_r[2] || vb_ready) && carry_z_r[18] && in_v_r[12] && in_rst_r[10] && in_last_r[1]) ||
-				    (st_is_send_r[18] && (!vb_valid_r[2] || vb_ready) && carry_z_r[18] && in_v_r[12] && !in_rst_r[10] && lane_early_b[10] && (cnt_1 == 2'd0)) ||
+				if ((st_is_send_r[18] && (!vb_valid_r[10] || vb_ready) && carry_z_r[18] && in_v_r[12] && in_rst_r[10] && in_last_r[1]) ||
+				    (st_is_send_r[18] && (!vb_valid_r[10] || vb_ready) && carry_z_r[18] && in_v_r[12] && !in_rst_r[10] && lane_early_b[10] && (cnt_1 == 2'd0)) ||
 				    (s_put_ctrl_2 && (in_last_r[1] || lane_is31_r))) begin
 					st_is_close_r[7:0] <= 8'hFF;
 				end
@@ -1025,19 +1052,19 @@ module atg_vf_asm (
 				end
 			end
 
-			if (st_is_close_r[6] && (!vb_valid_r[2] || vb_ready)) begin
+			if (st_is_close_r[6] && (!vb_valid_r[10] || vb_ready)) begin
 				st_is_close_r[7:0] <= 8'd0;
 				st_is_wait_r       <= 8'hFF;
 			end
 			if (st_is_close_r[7] && (!vb_valid_r[3] || vb_ready))
 				st_is_close_r[15:8] <= 8'd0;
-			if (st_is_wait_r[4] && conv_done) begin
+			if (st_is_wait_r[4] && conv_done_b[0]) begin
 				vl_go <= 1'b1;
 				st_is_wait_r <= 8'd0;
 			end
-			if (st_is_wait_r[5] && conv_done)
+			if (st_is_wait_r[5] && conv_done_b[1])
 				st_is_go_r[7:0]  <= 8'hFF;
-			if (st_is_wait_r[6] && conv_done)
+			if (st_is_wait_r[6] && conv_done_b[1])
 				st_is_go_r[15:8] <= 8'hFF;
 
 			if (fhd_ld_lo) f_head_q[10:0]  <= f_mem_rdata[10:0];
@@ -1049,7 +1076,7 @@ module atg_vf_asm (
 			for (fi = 0; fi < 22; fi = fi + 1) begin
 				if (fhd_ld_rp_b[fi]) begin : blk_rprd
 					reg [4:0] rn;
-					rn = (fi < 6) ? f_rp_next_0 : (fi < 12) ? f_rp_next_1 : (fi < 18) ? f_rp_next_2 : f_rp_next_3;
+					rn = (fi < 4) ? f_rp_next_0 : (fi < 8) ? f_rp_next_1 : (fi < 12) ? f_rp_next_2 : (fi < 16) ? f_rp_next_3 : (fi < 19) ? f_rp_next_4 : f_rp_next_5;
 					f_rp_lo_half[fi] <= rn[3:0];
 					f_rp_hi_half[fi] <= rn[3:0];
 					f_rp_top[fi]     <= rn[4];

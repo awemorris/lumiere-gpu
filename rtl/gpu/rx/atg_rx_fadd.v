@@ -1263,29 +1263,84 @@ module atg_rx_fadd_asic_dual_core #(
 	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_lo  = nib_nz[1] ? lz_n1 : (nib_nz[0] ? lz_n0 : 5'd27);
 	(* keep = "true", dont_touch = "true" *) wire [4:0] lz = hi_nz ? lz_hi : (mid_nz ? lz_mid : lz_lo);
 
-	wire p54_nz = nib_nz[5] | nib_nz[4];
-	wire p32_nz = nib_nz[3] | nib_nz[2];
-	wire p10_nz = nib_nz[1] | nib_nz[0];
-	wire [3:0] p54_oh = {nib_nz[5] ? n_oh3[5] : n_oh3[4], nib_nz[5] ? n_oh2[5] : n_oh2[4], nib_nz[5] ? n_oh1[5] : n_oh1[4], nib_nz[5] ? n_oh0[5] : n_oh0[4]};
-	wire [3:0] p32_oh = {nib_nz[3] ? n_oh3[3] : n_oh3[2], nib_nz[3] ? n_oh2[3] : n_oh2[2], nib_nz[3] ? n_oh1[3] : n_oh1[2], nib_nz[3] ? n_oh0[3] : n_oh0[2]};
-	wire [3:0] p10_oh = {nib_nz[1] ? n_oh3[1] : n_oh3[0], nib_nz[1] ? n_oh2[1] : n_oh2[0], nib_nz[1] ? n_oh1[1] : n_oh1[0], nib_nz[1] ? n_oh0[1] : n_oh0[0]};
-	wire [3:0] lz10_oh_base;
-	assign lz10_oh_base[0] = close_diff2[24] || (p54_nz ? p54_oh[0] : (p32_nz ? p32_oh[0] : (p10_nz && p10_oh[0])));
-	assign lz10_oh_base[1] = !close_diff2[24] && (p54_nz ? p54_oh[1] : (p32_nz ? p32_oh[1] : (p10_nz && p10_oh[1])));
-	assign lz10_oh_base[2] = !close_diff2[24] && (p54_nz ? p54_oh[2] : (p32_nz ? p32_oh[2] : (p10_nz && p10_oh[2])));
-	assign lz10_oh_base[3] = !close_diff2[24] && (p54_nz ? p54_oh[3] : (p32_nz ? p32_oh[3] : (p10_nz ? p10_oh[3] : 1'b1)));
+	/* 3-level LUT6 lz10_oh using 6-bit chunks (4 LUTs total through nl_s1_3_w) */
+	wire c3_nz_a = |close_diff2[23:18];
+	wire c2_nz_a = |close_diff2[17:12];
+	wire c1_nz_a = |close_diff2[11:6];
+	wire c0_nz_a = |close_diff2[5:0];
+	wire [3:0] c3_oh_a = {
+		!close_diff2[23] & !close_diff2[22] & close_diff2[21],
+		!close_diff2[23] & (close_diff2[22] | (!close_diff2[21] & !close_diff2[20] & !close_diff2[19] & close_diff2[18])),
+		close_diff2[23] | (!close_diff2[22] & !close_diff2[21] & !close_diff2[20] & close_diff2[19]),
+		!close_diff2[23] & !close_diff2[22] & !close_diff2[21] & close_diff2[20]
+	};
+	wire [3:0] c2_oh_a = {
+		close_diff2[17] | (!close_diff2[16] & !close_diff2[15] & !close_diff2[14] & close_diff2[13]),
+		!close_diff2[17] & !close_diff2[16] & !close_diff2[15] & close_diff2[14],
+		!close_diff2[17] & !close_diff2[16] & close_diff2[15],
+		!close_diff2[17] & (close_diff2[16] | (!close_diff2[15] & !close_diff2[14] & !close_diff2[13] & close_diff2[12]))
+	};
+	wire [3:0] c1_oh_a = {
+		!close_diff2[11] & !close_diff2[10] & close_diff2[9],
+		!close_diff2[11] & (close_diff2[10] | (!close_diff2[9] & !close_diff2[8] & !close_diff2[7] & close_diff2[6])),
+		close_diff2[11] | (!close_diff2[10] & !close_diff2[9] & !close_diff2[8] & close_diff2[7]),
+		!close_diff2[11] & !close_diff2[10] & !close_diff2[9] & close_diff2[8]
+	};
+	wire [3:0] c0_oh_a = {
+		close_diff2[5] | (!close_diff2[4] & !close_diff2[3] & !close_diff2[2] & close_diff2[1]) | (!(|close_diff2[5:0])),
+		!close_diff2[5] & !close_diff2[4] & !close_diff2[3] & close_diff2[2],
+		!close_diff2[5] & !close_diff2[4] & close_diff2[3],
+		!close_diff2[5] & (close_diff2[4] | (!close_diff2[3] & !close_diff2[2] & !close_diff2[1] & close_diff2[0]))
+	};
+	wire hi_nz_a = c3_nz_a | c2_nz_a;
+	wire [3:0] hi_oh_a = c3_nz_a ? c3_oh_a : c2_oh_a;
+	wire [3:0] lo_oh_a = c1_nz_a ? c1_oh_a : c0_oh_a;
+	wire [3:0] lz10_oh_base = {
+		!close_diff2[24] & (hi_nz_a ? hi_oh_a[3] : lo_oh_a[3]),
+		!close_diff2[24] & (hi_nz_a ? hi_oh_a[2] : lo_oh_a[2]),
+		!close_diff2[24] & (hi_nz_a ? hi_oh_a[1] : lo_oh_a[1]),
+		close_diff2[24] | (hi_nz_a ? hi_oh_a[0] : lo_oh_a[0])
+	};
 	(* keep = "true", dont_touch = "true" *) wire [3:0] lz10_oh_a = lz10_oh_base;
-	wire p54_nz_b = nib_nz_b[5] | nib_nz_b[4];
-	wire p32_nz_b = nib_nz_b[3] | nib_nz_b[2];
-	wire p10_nz_b = nib_nz_b[1] | nib_nz_b[0];
-	wire [3:0] p54_oh_b = {nib_nz_b[5] ? n_oh3_b[5] : n_oh3_b[4], nib_nz_b[5] ? n_oh2_b[5] : n_oh2_b[4], nib_nz_b[5] ? n_oh1_b[5] : n_oh1_b[4], nib_nz_b[5] ? n_oh0_b[5] : n_oh0_b[4]};
-	wire [3:0] p32_oh_b = {nib_nz_b[3] ? n_oh3_b[3] : n_oh3_b[2], nib_nz_b[3] ? n_oh2_b[3] : n_oh2_b[2], nib_nz_b[3] ? n_oh1_b[3] : n_oh1_b[2], nib_nz_b[3] ? n_oh0_b[3] : n_oh0_b[2]};
-	wire [3:0] p10_oh_b = {nib_nz_b[1] ? n_oh3_b[1] : n_oh3_b[0], nib_nz_b[1] ? n_oh2_b[1] : n_oh2_b[0], nib_nz_b[1] ? n_oh1_b[1] : n_oh1_b[0], nib_nz_b[1] ? n_oh0_b[1] : n_oh0_b[0]};
-	wire [3:0] lz10_oh_b;
-	assign lz10_oh_b[0] = close_diff2_b[24] || (p54_nz_b ? p54_oh_b[0] : (p32_nz_b ? p32_oh_b[0] : (p10_nz_b && p10_oh_b[0])));
-	assign lz10_oh_b[1] = !close_diff2_b[24] && (p54_nz_b ? p54_oh_b[1] : (p32_nz_b ? p32_oh_b[1] : (p10_nz_b && p10_oh_b[1])));
-	assign lz10_oh_b[2] = !close_diff2_b[24] && (p54_nz_b ? p54_oh_b[2] : (p32_nz_b ? p32_oh_b[2] : (p10_nz_b && p10_oh_b[2])));
-	assign lz10_oh_b[3] = !close_diff2_b[24] && (p54_nz_b ? p54_oh_b[3] : (p32_nz_b ? p32_oh_b[3] : (p10_nz_b ? p10_oh_b[3] : 1'b1)));
+
+	wire c3_nz_b = |close_diff2_b[23:18];
+	wire c2_nz_b = |close_diff2_b[17:12];
+	wire c1_nz_b = |close_diff2_b[11:6];
+	wire c0_nz_b = |close_diff2_b[5:0];
+	wire [3:0] c3_oh_b = {
+		!close_diff2_b[23] & !close_diff2_b[22] & close_diff2_b[21],
+		!close_diff2_b[23] & (close_diff2_b[22] | (!close_diff2_b[21] & !close_diff2_b[20] & !close_diff2_b[19] & close_diff2_b[18])),
+		close_diff2_b[23] | (!close_diff2_b[22] & !close_diff2_b[21] & !close_diff2_b[20] & close_diff2_b[19]),
+		!close_diff2_b[23] & !close_diff2_b[22] & !close_diff2_b[21] & close_diff2_b[20]
+	};
+	wire [3:0] c2_oh_b = {
+		close_diff2_b[17] | (!close_diff2_b[16] & !close_diff2_b[15] & !close_diff2_b[14] & close_diff2_b[13]),
+		!close_diff2_b[17] & !close_diff2_b[16] & !close_diff2_b[15] & close_diff2_b[14],
+		!close_diff2_b[17] & !close_diff2_b[16] & close_diff2_b[15],
+		!close_diff2_b[17] & (close_diff2_b[16] | (!close_diff2_b[15] & !close_diff2_b[14] & !close_diff2_b[13] & close_diff2_b[12]))
+	};
+	wire [3:0] c1_oh_b = {
+		!close_diff2_b[11] & !close_diff2_b[10] & close_diff2_b[9],
+		!close_diff2_b[11] & (close_diff2_b[10] | (!close_diff2_b[9] & !close_diff2_b[8] & !close_diff2_b[7] & close_diff2_b[6])),
+		close_diff2_b[11] | (!close_diff2_b[10] & !close_diff2_b[9] & !close_diff2_b[8] & close_diff2_b[7]),
+		!close_diff2_b[11] & !close_diff2_b[10] & !close_diff2_b[9] & close_diff2_b[8]
+	};
+	wire [3:0] c0_oh_b = {
+		close_diff2_b[5] | (!close_diff2_b[4] & !close_diff2_b[3] & !close_diff2_b[2] & close_diff2_b[1]) | (!(|close_diff2_b[5:0])),
+		!close_diff2_b[5] & !close_diff2_b[4] & !close_diff2_b[3] & close_diff2_b[2],
+		!close_diff2_b[5] & !close_diff2_b[4] & close_diff2_b[3],
+		!close_diff2_b[5] & (close_diff2_b[4] | (!close_diff2_b[3] & !close_diff2_b[2] & !close_diff2_b[1] & close_diff2_b[0]))
+	};
+	wire hi_nz_b = c3_nz_b | c2_nz_b;
+	wire [3:0] hi_oh_b = c3_nz_b ? c3_oh_b : c2_oh_b;
+	wire [3:0] lo_oh_b = c1_nz_b ? c1_oh_b : c0_oh_b;
+	wire [3:0] lz10_oh_b = {
+		!close_diff2_b[24] & (hi_nz_b ? hi_oh_b[3] : lo_oh_b[3]),
+		!close_diff2_b[24] & (hi_nz_b ? hi_oh_b[2] : lo_oh_b[2]),
+		!close_diff2_b[24] & (hi_nz_b ? hi_oh_b[1] : lo_oh_b[1]),
+		close_diff2_b[24] | (hi_nz_b ? hi_oh_b[0] : lo_oh_b[0])
+	};
+	wire unused_lz_old = &{1'b0, c0_nz_a, c0_nz_b};
 
 	wire is_close3_w = close_cand2 && (close_diff2[24:23] == 2'b00);
 	wire sz3_w       = close_cand2 && !hi_nz && !mid_nz && !(nib_nz[1] | nib_nz[0]);
@@ -2029,16 +2084,31 @@ module atg_rx_fadd_asic_dual_core #(
 			(* keep = "true", dont_touch = "true" *) reg [79:0] r_ovalid_v;
 			(* extract_reset = "no" *) reg [31:0] r_or;
 			(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r_or_b;
-			integer i_ov;
 
 			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+				if (!rst_n)
 					r_ovalid <= 1'b0;
-					r_ovalid_v <= 80'd0;
-				end else begin
+				else
 					r_ovalid <= o_valid_comb;
-					for (i_ov = 0; i_ov < 80; i_ov = i_ov + 1)
-						r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+			end
+
+			genvar g_ov;
+			for (g_ov = 0; g_ov < 8; g_ov = g_ov + 1) begin : g_ovalid_rst
+				(* keep = "true", dont_touch = "true" *) wire rst_n_ov;
+`ifdef SYNTH_KINTEX7
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rst_ov (.I0(rst_n), .O(rst_n_ov));
+`else
+				assign rst_n_ov = rst_n;
+`endif
+				integer i_ov;
+				always @(posedge clk or negedge rst_n_ov) begin
+					if (!rst_n_ov) begin
+						for (i_ov = 0; i_ov < 10; i_ov = i_ov + 1)
+							r_ovalid_v[g_ov * 10 + i_ov] <= 1'b0;
+					end else begin
+						for (i_ov = 0; i_ov < 10; i_ov = i_ov + 1)
+							r_ovalid_v[g_ov * 10 + i_ov] <= r_v3_v[g_ov];
+					end
 				end
 			end
 

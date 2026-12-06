@@ -119,6 +119,13 @@ module atg_dc_dma #(
 `endif
 
 `ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire dma_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_dma_rst_inv (.I0(rst_n), .O(dma_rst_high));
+`else
+	wire dma_rst_high = ~rst_n;
+`endif
+
+`ifdef SYNTH_KINTEX7
 	wire fs_ab_s, fs_st, fs_iss;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fs_abs (.I0(frame_start), .O(fs_ab_s));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fs_st  (.I0(frame_start), .O(fs_st));
@@ -815,8 +822,8 @@ module atg_dc_dma #(
 	wire issue_step_ctla = issue_step, issue_step_ctlk = issue_step;
 	wire issue_step_ctlr = issue_step, issue_step_nr = issue_step;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			rq_k <= 16'd0;
 			k_is_nl_r <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -874,8 +881,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			rq_row <= 16'd0;
 			row_is_last_r <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -901,8 +908,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 `ifdef SYNTH_ASIC
 			enable_q_ab <= 11'd0;
 			start_d1 <= 16'd0;
@@ -967,8 +974,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			used        <= {(LFIFO_LOG2 + 1){1'b0}};
 			used_ge31_r <= 1'b0;
 			used_ge32_r <= 1'b0;
@@ -1003,8 +1010,8 @@ module atg_dc_dma #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_nl_last <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1017,8 +1024,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_nl_m2 <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1031,8 +1038,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_h_last <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1045,8 +1052,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_h_m2 <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1060,8 +1067,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			epoch <= 4'd0;
 			tag_q <= 4'd0;
 			rq_active <= 1'b0;
@@ -1206,8 +1213,8 @@ module atg_dc_dma #(
 	end
 
 `ifndef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			f_w <= 16'd0;
 			f_h <= 16'd0;
 		end else if (clr_ctl1) begin
@@ -1220,8 +1227,8 @@ module atg_dc_dma #(
 	end
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			req_line_lo <= 14'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1236,8 +1243,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			req_line_hi <= {(AW-14){1'b0}};
 `ifndef SYNTH_ASIC
 		else if (clr_rqline_hi)
@@ -1254,8 +1261,8 @@ module atg_dc_dma #(
 	wire [AW-1:0] rq_cur_src_hi = start_curh ? fb_base_ext[LINE_SHIFT +: AW] : rq_next_row_r;
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_cur_lo <= 14'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1284,8 +1291,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_cur_hi <= {(AW-14){1'b0}};
 `ifdef SYNTH_ASIC
 		else begin
@@ -1306,8 +1313,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_row_line_lo <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -1328,8 +1335,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_row_line_hi <= {(AW-16){1'b0}};
 `ifdef SYNTH_ASIC
 		else begin
@@ -1357,8 +1364,8 @@ module atg_dc_dma #(
 	end
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			nrow_st          <= 2'd0;
 			nrow_c16_q       <= 1'b0;
 			nrow_rdy_r       <= 1'b0;
@@ -1393,8 +1400,8 @@ module atg_dc_dma #(
 		end
 	end
 `else
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			nrow_st      <= 2'd0;
 			nrow_c16_q   <= 1'b0;
 			nrow_rdy_r   <= 1'b0;
@@ -1415,28 +1422,28 @@ module atg_dc_dma #(
 			nrow_rdy_nhi <= 1'b1;
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_next_row_lo <= 16'd0;
 		else if (!nrow_rdy_nr)
 			rq_next_row_lo <= nrow_sum_w[15:0];
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_next_row_lo_r <= 16'd0;
 		else if (!nrow_rdy_nr2)
 			rq_next_row_lo_r <= nrow_sum_w[15:0];
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rq_next_row_hi <= {(AW-16){1'b0}};
 		else if (!nrow_rdy_nhi)
 			rq_next_row_hi <= nrow_sum_w[AW-1:16];
 	end
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_stride_lo <= 14'd0;
 `ifdef SYNTH_ASIC
 		else if (start_d1[0])
@@ -1449,8 +1456,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_stride_hi <= {(AW-14){1'b0}};
 `ifdef SYNTH_ASIC
 		else begin
@@ -1496,8 +1503,8 @@ module atg_dc_dma #(
 	reg rsp_err_d2;
 	reg [LW-1:0] rsp_rdata_q2;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			rsp_keep_ctl <= 1'b0;
 			rsp_err_ctl  <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -1549,8 +1556,8 @@ module atg_dc_dma #(
 	generate
 		for (gk = 0; gk < 8; gk = gk + 1) begin : g_rkgrp
 			localparam integer K_LO = gk * (NUM_K_GRPS / 8);
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
+			always @(posedge clk or posedge dma_rst_high) begin
+				if (dma_rst_high)
 					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){1'b0}};
 				else
 					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){keep_in_k[gk]}};
@@ -1559,16 +1566,16 @@ module atg_dc_dma #(
 	endgenerate
 `else
 	localparam integer GRP_LO = (NUM_L_SLICES > 16) ? 16 : NUM_L_SLICES;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
 		else if (abort_rsp_k0)
 			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
 		else
 			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{keep_in}};
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			rsp_err_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
 		else if (abort_rsp_e0)
 			rsp_err_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
@@ -1577,16 +1584,16 @@ module atg_dc_dma #(
 	end
 	generate
 	if (NUM_L_SLICES > 16) begin : g_rsp_hi
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or posedge dma_rst_high) begin
+			if (dma_rst_high)
 				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
 			else if (abort_rsp_k1)
 				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
 			else
 				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){keep_in}};
 		end
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or posedge dma_rst_high) begin
+			if (dma_rst_high)
 				rsp_err_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
 			else if (abort_rsp_e1)
 				rsp_err_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
@@ -1604,8 +1611,8 @@ module atg_dc_dma #(
 	end
 	wire keep = rsp_keep_ctl;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			err <= 1'b0;
 		else if (clr_err)
 			err <= 1'b0;
@@ -1629,12 +1636,16 @@ module atg_dc_dma #(
 	reg l_valid_r;
 `ifdef SYNTH_ASIC
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] l_valid_v;
-`endif
 	wire l_will_empty = (l_rp_p1 == l_wp);
+`else
+	reg [LFIFO_LOG2:0] l_wp_d1;
+	reg keep_d1;
+	wire l_will_empty = (l_rp_p1 == l_wp_d1);
+`endif
 	assign l_valid = l_valid_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
 `ifdef SYNTH_ASIC
 		end else if (abort_d1_l1) begin
@@ -1646,8 +1657,8 @@ module atg_dc_dma #(
 	end
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			l_wp_a <= {(LFIFO_LOG2 + 1){1'b0}};
 		else if (abort_d1_l2)
 			l_wp_a <= {(LFIFO_LOG2 + 1){1'b0}};
@@ -1656,8 +1667,8 @@ module atg_dc_dma #(
 	end
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
 			l_rp_p1 <= {{LFIFO_LOG2{1'b0}}, 1'b1};
 			l_valid_r <= 1'b0;
@@ -1697,19 +1708,26 @@ module atg_dc_dma #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			l_rp_p1 <= {{LFIFO_LOG2{1'b0}}, 1'b1};
 			l_valid_r <= 1'b0;
+			l_wp_d1 <= {(LFIFO_LOG2 + 1){1'b0}};
+			keep_d1 <= 1'b0;
 		end else if (abort_lfifo1) begin
 			l_rp_p1 <= {{LFIFO_LOG2{1'b0}}, 1'b1};
 			l_valid_r <= 1'b0;
+			l_wp_d1 <= {(LFIFO_LOG2 + 1){1'b0}};
+			keep_d1 <= 1'b0;
 		end else begin
+			l_wp_d1 <= l_wp;
+			keep_d1 <= keep;
 			if (l_pop)
 				l_rp_p1 <= l_rp_p1_next;
-			case ({keep, l_pop})
+			case ({keep_d1, l_pop})
 			2'b10: l_valid_r <= 1'b1;
 			2'b01: l_valid_r <= !l_will_empty;
+			2'b11: l_valid_r <= 1'b1;
 			default: ;
 			endcase
 		end
@@ -1729,7 +1747,7 @@ module atg_dc_dma #(
 	generate
 		for (gti = 0; gti < 4; gti = gti + 1) begin : g_slice_tree
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_k (.I0(keep), .O(keep_tree[gti]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_p (.I0(l_pop), .O(l_pop_tree[gti]));
+			(* keep = "true" *) LUT4 #(.INIT(16'hA800)) u_t_p (.I0(px_valid_k7), .I1(row_end_pop), .I2(ppl_match), .I3(px_ready), .O(l_pop_tree[gti]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_e (.I0(rsp_err_ctl), .O(rsp_error_tree[gti]));
 		end
 	endgenerate
@@ -1743,11 +1761,11 @@ module atg_dc_dma #(
 		end
 	endgenerate
 
-	wire [LFIFO_LOG2-1:0] l_wp_tree [0:3];
-	wire [LFIFO_LOG2-1:0] l_rp_tree [0:3];
+	wire [LFIFO_LOG2-1:0] l_wp_tree [0:7];
+	wire [LFIFO_LOG2-1:0] l_rp_tree [0:7];
 	genvar gptr;
 	generate
-		for (gptr = 0; gptr < 4; gptr = gptr + 1) begin : g_ptr_tree
+		for (gptr = 0; gptr < 8; gptr = gptr + 1) begin : g_ptr_tree
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp0 (.I0(l_wp_next[0]), .O(l_wp_tree[gptr][0]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp1 (.I0(l_wp_next[1]), .O(l_wp_tree[gptr][1]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp2 (.I0(l_wp_next[2]), .O(l_wp_tree[gptr][2]));
@@ -1811,8 +1829,8 @@ module atg_dc_dma #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [LFIFO_LOG2-1:0] s_wp_err, s_rp_err;
 	reg err_mem_lo0 [0:LFIFO-1], err_mem_lo1 [0:LFIFO-1];
 	reg err_mem_hi0 [0:LFIFO-1], err_mem_hi1 [0:LFIFO-1];
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			rsp_keep_b <= 8'd0;
 			s_wp_err   <= {LFIFO_LOG2{1'b0}};
 			s_rp_err   <= {LFIFO_LOG2{1'b0}};
@@ -1848,8 +1866,8 @@ module atg_dc_dma #(
 	(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_wp;
 	(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_rp;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			s_wp <= {LFIFO_LOG2{1'b0}};
 			s_rp <= {LFIFO_LOG2{1'b0}};
 		end else if (abort) begin
@@ -1889,8 +1907,8 @@ module atg_dc_dma #(
 	for (ibnk = 0; ibnk < 8; ibnk = ibnk + 1) begin : g_l_bank
 		(* keep = "true", equivalent_register_removal = "no" *) reg [LFIFO_LOG2-1:0] s_wp_b;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [LFIFO_LOG2-1:0] s_rp_b;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or posedge dma_rst_high) begin
+			if (dma_rst_high) begin
 				s_wp_b <= {LFIFO_LOG2{1'b0}};
 				s_rp_b <= {LFIFO_LOG2{1'b0}};
 			end else begin
@@ -1925,8 +1943,8 @@ module atg_dc_dma #(
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_ab_grp (.I0(abort_lg_tree[igrp / 16]), .O(abort_grp));
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_wp_r;
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_rp_r;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or posedge dma_rst_high) begin
+			if (dma_rst_high) begin
 				s_wp_r <= {LFIFO_LOG2{1'b0}};
 				s_rp_r <= {LFIFO_LOG2{1'b0}};
 			end else if (abort_grp) begin
@@ -1934,47 +1952,54 @@ module atg_dc_dma #(
 				s_rp_r <= {LFIFO_LOG2{1'b0}};
 			end else begin
 				if (keep_b[igrp])
-					s_wp_r <= l_wp_tree[igrp / 16];
+					s_wp_r <= l_wp_tree[igrp / 8];
 				if (l_pop_b[igrp])
-					s_rp_r <= l_rp_tree[igrp / 16];
+					s_rp_r <= l_rp_tree[igrp / 8];
 			end
 		end
+
+		wire [4:0] dpra_nxt = l_pop_b[igrp] ? l_rp_tree[igrp / 8] : s_rp_r;
+		wire [3:0] dpo_w;
+		(* dont_touch = "true" *) reg [3:0] l_data_q;
+		always @(posedge clk)
+			l_data_q <= dpo_w;
+		assign l_data[igrp*4 +: 4] = l_data_q;
 
 		RAM32X1D u_ram0 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 0]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 0])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[0])
 		);
 		RAM32X1D u_ram1 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 1]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 1])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[1])
 		);
 		RAM32X1D u_ram2 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 2]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 2])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[2])
 		);
 		RAM32X1D u_ram3 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 3]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 3])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[3])
 		);
 `elsif SYNTH_KINTEX_ULTRASCALE
 		wire abort_grp;
 		assign abort_grp = abort_lg_tree[igrp / 16];
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_wp_r;
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_rp_r;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or posedge dma_rst_high) begin
+			if (dma_rst_high) begin
 				s_wp_r <= {LFIFO_LOG2{1'b0}};
 				s_rp_r <= {LFIFO_LOG2{1'b0}};
 			end else if (abort_grp) begin
@@ -1982,42 +2007,50 @@ module atg_dc_dma #(
 				s_rp_r <= {LFIFO_LOG2{1'b0}};
 			end else begin
 				if (keep_b[igrp])
-					s_wp_r <= l_wp_tree[igrp / 16];
+					s_wp_r <= l_wp_tree[igrp / 8];
 				if (l_pop_b[igrp])
-					s_rp_r <= l_rp_tree[igrp / 16];
+					s_rp_r <= l_rp_tree[igrp / 8];
 			end
 		end
+
+		wire [4:0] dpra_nxt = l_pop_b[igrp] ? l_rp_tree[igrp / 8] : s_rp_r;
+		wire [3:0] dpo_w;
+		(* dont_touch = "true" *) reg [3:0] l_data_q;
+		always @(posedge clk)
+			l_data_q <= dpo_w;
+		assign l_data[igrp*4 +: 4] = l_data_q;
 
 		RAM32X1D u_ram0 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 0]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 0])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[0])
 		);
 		RAM32X1D u_ram1 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 1]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 1])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[1])
 		);
 		RAM32X1D u_ram2 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 2]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 2])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[2])
 		);
 		RAM32X1D u_ram3 (
 			.WCLK(clk), .WE(keep_b[igrp]),
 			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 3]),
 			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 3])
+			.DPRA0(dpra_nxt[0]), .DPRA1(dpra_nxt[1]), .DPRA2(dpra_nxt[2]), .DPRA3(dpra_nxt[3]), .DPRA4(dpra_nxt[4]),
+			.SPO(), .DPO(dpo_w[3])
 		);
 `else
 		reg [3:0] grp_mem [0:LFIFO-1];
+		reg [3:0] l_data_q;
 		always @(posedge clk) begin
 			if (rsp_keep_grp[igrp / 4])
 `ifdef SYNTH_ASIC
@@ -2025,8 +2058,9 @@ module atg_dc_dma #(
 `else
 				grp_mem[s_wp] <= rsp_err_grp[igrp / 4] ? 4'd0 : rsp_rdata_q[igrp*4 +: 4];
 `endif
+			l_data_q <= grp_mem[l_pop ? l_rp_p1[LFIFO_LOG2-1:0] : s_rp];
 		end
-		assign l_data[igrp*4 +: 4] = grp_mem[s_rp];
+		assign l_data[igrp*4 +: 4] = l_data_q;
 `endif
 	end
 	endgenerate
@@ -2085,8 +2119,8 @@ module atg_dc_dma #(
 	};
 	wire next_is_row_end = &eq_w_m2;
 	wire zero_w_last = ~(|f_w_last);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			row_end_r <= 1'b0;
 `ifdef SYNTH_ASIC
 			row_end_b   <= 5'd0;
@@ -2272,8 +2306,8 @@ module atg_dc_dma #(
 	am_add #(.W(3)) a_ocnt (.a(ofifo_cnt), .b(3'd0), .ci(1'b1), .s(cnt_inc), .co(ofifo_co_un[0]));
 	am_sub #(.W(3)) s_ocnt (.a(ofifo_cnt), .b(3'd0), .bi(1'b1), .d(cnt_dec), .bo(ofifo_co_un[1]));
 	integer iof;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			ofifo_cnt <= 3'd0;
 			o_valid_q <= 4'd0;
 			up_go_v   <= 22'h3FFFFF;
@@ -2378,8 +2412,8 @@ module atg_dc_dma #(
 	(* keep = "true" *) reg sum_push, sum_push_lo, sum_push_hi;
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg sum_push_m0, sum_push_m1, sum_push_m2, push_w_m0, push_w_m1, push_w_m2;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_px[15:0]  <= 16'd0;
 			sum_px[31:16] <= 16'd0;
 		end else begin
@@ -2387,8 +2421,8 @@ module atg_dc_dma #(
 			sum_px[31:16] <= px_data[31:16];
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_push <= 1'b0; sum_push_lo <= 1'b0; sum_push_hi <= 1'b0;
 			sum_push_m0 <= 1'b0; sum_push_m1 <= 1'b0; sum_push_m2 <= 1'b0;
 			push_w_m0   <= 1'b0; push_w_m1   <= 1'b0; push_w_m2   <= 1'b0;
@@ -2403,8 +2437,8 @@ module atg_dc_dma #(
 		end
 	end
 `else
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_px[15:0] <= 16'd0;
 		end else if (abort_spx_l) begin
 			sum_px[15:0] <= 16'd0;
@@ -2412,8 +2446,8 @@ module atg_dc_dma #(
 			sum_px[15:0] <= px_data[15:0];
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_px[31:16] <= 16'd0;
 		end else if (abort_spx_h) begin
 			sum_px[31:16] <= 16'd0;
@@ -2421,8 +2455,8 @@ module atg_dc_dma #(
 			sum_px[31:16] <= px_data[31:16];
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_push <= 1'b0;
 			sum_push_lo <= 1'b0;
 			sum_push_hi <= 1'b0;
@@ -2551,8 +2585,8 @@ module atg_dc_dma #(
 `endif
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			up_active <= 1'b0;
 			up_active_v <= 22'd0;
 		end else begin
@@ -2582,8 +2616,8 @@ module atg_dc_dma #(
 		end
 	end
 `else
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			up_active <= 1'b0;
 		else if (abort_act)
 			up_active <= start_up && fb_w_ff != 16'd0 && fb_h_c0 != 16'd0;
@@ -2592,8 +2626,8 @@ module atg_dc_dma #(
 	end
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_w_last <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2606,8 +2640,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			f_w_m2 <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2620,8 +2654,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			scan_sum[15:0] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2634,8 +2668,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			scan_sum[31:16] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2648,8 +2682,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			scan_words[15:0] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2662,8 +2696,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			scan_words[31:16] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2676,8 +2710,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			sum_acc[15:0] <= 16'd0;
 			sum_c16_q     <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -2709,8 +2743,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			sum_acc[31:16] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2727,8 +2761,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			words_acc[15:0] <= 16'd0;
 			words_c16_q     <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -2765,8 +2799,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			words_acc[31:16] <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2783,8 +2817,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			up_x <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
@@ -2805,8 +2839,8 @@ module atg_dc_dma #(
 `ifdef SYNTH_ASIC
 	integer ip;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			up_idx[2:0]   <= 3'd0;
 			up_idx_m[2:0] <= 3'd0;
 			ppl_match_r   <= 1'b0;
@@ -2887,8 +2921,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high) begin
 			up_idx[5:3]   <= 3'd0;
 			up_idx_m[5:3] <= 3'd0;
 `ifdef SYNTH_ASIC
@@ -2912,8 +2946,8 @@ module atg_dc_dma #(
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge dma_rst_high) begin
+		if (dma_rst_high)
 			up_row <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin

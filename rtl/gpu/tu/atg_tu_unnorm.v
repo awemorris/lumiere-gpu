@@ -30,27 +30,25 @@ module atg_tu_unnorm #(
 	wire [31:0] tx_s0;
 	atg_tu_fx32 #(.LAT(LAT >= 2 ? 2 : LAT)) u_tx (.clk(clk), .rst_n(rst_n), .en(en), .f(f), .sh(5'd8), .q(tx_s0));
 
-	wire signed [31:0] txs0 = tx_s0;
-	wire tx0_lt_min = txs0[31] && (txs0[30:28] != 3'b111);
-	wire tx0_gt_max = !txs0[31] && (txs0[30:28] != 3'b000 && (txs0[30:28] != 3'b001 || txs0[27:0] != 28'd0));
-
 	reg [31:0] r_tx;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_lt_min;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_gt_max;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r_tx     <= 32'd0;
-			r_lt_min <= 4'd0;
-			r_gt_max <= 4'd0;
+			r_tx <= 32'd0;
 		end else if (en) begin
-			r_tx     <= tx_s0;
-			r_lt_min <= {4{tx0_lt_min}};
-			r_gt_max <= {4{tx0_gt_max}};
+			r_tx <= tx_s0;
 		end
 	end
 	wire [31:0] tx = (LAT >= 2) ? r_tx : tx_s0;
-	wire [3:0]  tx_lt_min = (LAT >= 2) ? r_lt_min : {4{tx0_lt_min}};
-	wire [3:0]  tx_gt_max = (LAT >= 2) ? r_gt_max : {4{tx0_gt_max}};
+	wire tx_lt_min_w = tx[31] && (tx[30:28] != 3'b111);
+	(* keep = "true" *) wire gt_nz0 = |tx[5:0];
+	(* keep = "true" *) wire gt_nz1 = |tx[11:6];
+	(* keep = "true" *) wire gt_nz2 = |tx[17:12];
+	(* keep = "true" *) wire gt_nz3 = |tx[23:18];
+	(* keep = "true" *) wire gt_nz4 = |tx[27:24];
+	(* keep = "true" *) wire gt_nz_all = gt_nz0 | gt_nz1 | gt_nz2 | gt_nz3 | gt_nz4;
+	(* keep = "true" *) wire tx_gt_max_w = !tx[31] && (tx[30:28] != 3'b000 && (tx[30:28] != 3'b001 || gt_nz_all));
+	wire [3:0] tx_lt_min = {4{tx_lt_min_w}};
+	wire [3:0] tx_gt_max = {4{tx_gt_max_w}};
 	wire [29:0] c_min = -30'sd268435456;
 	wire [29:0] c_max =  30'sd268435456;
 	assign c[7:0]   = tx_lt_min[0] ? c_min[7:0]   : tx_gt_max[0] ? c_max[7:0]   : tx[7:0];

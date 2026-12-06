@@ -479,7 +479,7 @@ module atg_vf_index #(
 	reg [31:0] e_v;
 	reg [31:0] e_n;
 	reg e_n_is1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] e_n_is1_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] e_n_is1_b;
 	reg e_line_cross;
 	reg [31:0] e_inst, e_ileft;
 	reg e_ileft_is1;
@@ -723,22 +723,22 @@ module atg_vf_index #(
 	assign ce_ivinst_b[2] = e_have_walk_6;
 	assign ce_ivinst_b[3] = e_have_walk_7;
 
-	assign sel_ea_b[0]     = st_is_init4_r[17] || e_n_is1_b[1];
-	assign sel_ea_b[1]     = st_is_init4_r[18] || e_n_is1_b[2];
-	assign sel_ea_b[2]     = st_is_init4_r[19] || e_n_is1_b[3];
-	assign sel_ea_b[3]     = st_is_init4_r[20] || e_n_is1_b[1];
-	assign sel_ea_rep_b[0] = st_is_init4_r[21] || e_n_is1_b[2];
-	assign sel_ea_rep_b[1] = st_is_init4_r[22] || e_n_is1_b[3];
-	assign sel_ea_rep_b[2] = st_is_init4_r[23] || e_n_is1_b[1];
-	assign sel_ea_rep_b[3] = st_is_init4_r[1]  || e_n_is1_b[2];
-	assign sel_ev_b[0]     = st_is_init4_r[2]  || e_n_is1_b[3];
-	assign sel_ev_b[1]     = st_is_init4_r[3]  || e_n_is1_b[1];
-	assign sel_ev_b[2]     = st_is_init4_r[4]  || e_n_is1_b[2];
-	assign sel_ev_b[3]     = st_is_init4_r[5]  || e_n_is1_b[3];
-	assign sel_en_b[0]     = st_is_init4_r[6]  || e_n_is1_b[1];
-	assign sel_en_b[1]     = st_is_init4_r[7]  || e_n_is1_b[2];
-	assign sel_en_b[2]     = st_is_init4_r[8]  || e_n_is1_b[3];
-	assign sel_en_b[3]     = st_is_init4_r[9]  || e_n_is1_b[1];
+	assign sel_ea_b[0]     = st_is_init4_r[17] || e_n_is1_b[4];
+	assign sel_ea_b[1]     = st_is_init4_r[18] || e_n_is1_b[5];
+	assign sel_ea_b[2]     = st_is_init4_r[19] || e_n_is1_b[6];
+	assign sel_ea_b[3]     = st_is_init4_r[20] || e_n_is1_b[7];
+	assign sel_ea_rep_b[0] = st_is_init4_r[21] || e_n_is1_b[8];
+	assign sel_ea_rep_b[1] = st_is_init4_r[22] || e_n_is1_b[9];
+	assign sel_ea_rep_b[2] = st_is_init4_r[23] || e_n_is1_b[10];
+	assign sel_ea_rep_b[3] = st_is_init4_r[1]  || e_n_is1_b[11];
+	assign sel_ev_b[0]     = st_is_init4_r[2]  || e_n_is1_b[12];
+	assign sel_ev_b[1]     = st_is_init4_r[3]  || e_n_is1_b[13];
+	assign sel_ev_b[2]     = st_is_init4_r[4]  || e_n_is1_b[14];
+	assign sel_ev_b[3]     = st_is_init4_r[5]  || e_n_is1_b[15];
+	assign sel_en_b[0]     = st_is_init4_r[6]  || e_n_is1_b[4];
+	assign sel_en_b[1]     = st_is_init4_r[7]  || e_n_is1_b[5];
+	assign sel_en_b[2]     = st_is_init4_r[8]  || e_n_is1_b[6];
+	assign sel_en_b[3]     = st_is_init4_r[9]  || e_n_is1_b[7];
 	assign sel_ei_b[0]     = st_is_init4_r[10];
 	assign sel_ei_b[1]     = st_is_init4_r[11];
 	assign sel_ei_b[2]     = st_is_init4_r[12];
@@ -936,7 +936,7 @@ module atg_vf_index #(
 			e_v <= 32'd0;
 			e_n <= 32'd0;
 			e_n_is1 <= 1'b0;
-			e_n_is1_b <= 4'd0;
+			e_n_is1_b <= 16'd0;
 			e_line_cross <= 1'b0;
 			e_inst <= 32'd0;
 			e_ileft <= 32'd0;
@@ -1149,9 +1149,9 @@ module atg_vf_index #(
 				st_is_walk_r[23:16] <= 8'hFF;
 			if (st_is_init4_r[27]) begin
 				e_slot_b  <= 8'd0;
-				e_n_is1_b <= {4{s_count_is1}};
+				e_n_is1_b <= {16{s_count_is1}};
 			end else if (e_have_walk_4) begin
-				e_n_is1_b <= {4{e_n_is1_b[0] ? s_count_is1 : en_is2}};
+				e_n_is1_b <= {16{e_n_is1_b[0] ? s_count_is1 : en_is2}};
 			end
 		end
 	end

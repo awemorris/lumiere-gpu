@@ -78,7 +78,7 @@ module atg_su_tex_fifo #(
 	generate
 	for (gtf = 0; gtf < N_TF_SL; gtf = gtf + 1) begin : g_tf_sl
 		localparam TF_W = (gtf * 4 + 4 <= W) ? 4 : (W - gtf * 4);
-		(* ram_style = "distributed" *) reg [TF_W-1:0] mem_sl [0:(1 << DEPTH_LOG2) - 1];
+		(* ram_style = "registers" *) reg [TF_W-1:0] mem_sl [0:(1 << DEPTH_LOG2) - 1];
 		wire push_s;
 		wire [DEPTH_LOG2-1:0] wp_s;
 		wire [DEPTH_LOG2-1:0] rp_s;

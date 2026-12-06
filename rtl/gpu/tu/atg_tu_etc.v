@@ -129,9 +129,10 @@ module atg_tu_etc (
 		i_block[119:112],
 		i_block[127:120]
 	};
-	(* keep = "true" *) wire rgbb_i_raw   = i_fmt == 4'd4 || i_fmt == 4'd5;	/* RGBA8: the colour block second */
-	(* keep = "true" *) wire rgbb_i_raw_b = i_fmt == 4'd4 || i_fmt == 4'd5;
-	wire rgbb_i_eac = !rgbb_i_raw;
+	(* keep = "true", dont_touch = "true" *) wire rgbb_i_raw   = i_fmt == 4'd4 || i_fmt == 4'd5;	/* RGBA8: the colour block second */
+	(* keep = "true", dont_touch = "true" *) wire rgbb_i_raw_b = i_fmt == 4'd4 || i_fmt == 4'd5;
+	(* keep = "true", dont_touch = "true" *) wire rgbb_i_raw_c = i_fmt == 4'd4 || i_fmt == 4'd5;
+	wire rgbb_i_eac = !rgbb_i_raw_c;
 
 	/* Compute r2/g2/b2 (5b unsigned + 3b signed using 3b am_add + shallow upper bits -> cuts wa_i/wb_i FO) */
 	wire [5:0] r2_wa, g2_wa, b2_wa, r2_wb, g2_wb, b2_wb;
@@ -292,9 +293,9 @@ module atg_tu_etc (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] fmt0_ab0, fmt0_ab1, fmt0_abc0, fmt0_abc1, fmt0_ctl0, fmt0_ctl1, fmt0_ctl2, fmt0_ctl3;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] fmt0_chi0, fmt0_chi1, fmt0_chi2;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [13:0] rgbb0_rep;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] x_t_a [0:1], x_t_b [0:1], y_t_a [0:1], y_t_b [0:1];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] x_t_a [0:5], x_t_b [0:5], y_t_a [0:5], y_t_b [0:5];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] x_t_idx_a, x_t_idx_b;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] y_oh_a, y_oh_b;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] y_oh_a, y_oh_a2, y_oh_a3, y_oh_b;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] idv_a0_dmag0, idv_b0_dmag0, idv_a0_dmag1, idv_b0_dmag1, tm_a0_dmag, tm_b0_dmag, opq0_dmag;
 	(* extract_reset = "no" *) reg [5:0] r2_a0, g2_a0, b2_a0, r2_b0, g2_b0, b2_b0;
 	(* extract_reset = "no" *) reg h_ge_a0, h_ge_b0;
@@ -337,12 +338,12 @@ module atg_tu_etc (
 			fmt0_chi0 <= 3'd0; fmt0_chi1 <= 3'd0; fmt0_chi2 <= 3'd0;
 			rgbb0_rep <= 14'd0;
 			x_t_idx_a <= 2'd0; x_t_idx_b <= 2'd0;
-			y_oh_a    <= 4'd0; y_oh_b    <= 4'd0;
+			y_oh_a    <= 4'd0; y_oh_a2   <= 4'd0; y_oh_a3   <= 4'd0; y_oh_b    <= 4'd0;
 			idv_a0_dmag0 <= 4'd0; idv_b0_dmag0 <= 4'd0;
 			idv_a0_dmag1 <= 4'd0; idv_b0_dmag1 <= 4'd0;
 			tm_a0_dmag   <= 4'd0; tm_b0_dmag   <= 4'd0;
 			opq0_dmag    <= 4'd0;
-			for (c = 0; c < 2; c = c + 1) begin
+			for (c = 0; c < 6; c = c + 1) begin
 				x_t_a[c] <= 2'd0; x_t_b[c] <= 2'd0;
 				y_t_a[c] <= 2'd0; y_t_b[c] <= 2'd0;
 			end
@@ -399,12 +400,12 @@ module atg_tu_etc (
 			rgbb0_rep[7:0]  <= {8{rgbb_i_raw}};
 			rgbb0_rep[13:8] <= {6{rgbb_i_raw_b}};
 			x_t_idx_a <= i_s;     x_t_idx_b <= i_s;
-			y_oh_a    <= y_oh_e0; y_oh_b    <= y_oh_e0;
+			y_oh_a    <= y_oh_e0; y_oh_a2   <= y_oh_e0; y_oh_a3   <= y_oh_e0; y_oh_b    <= y_oh_e0;
 			idv_a0_dmag0 <= {4{idv_wa}}; idv_b0_dmag0 <= {4{idv_wb}};
 			idv_a0_dmag1 <= {4{idv_wa}}; idv_b0_dmag1 <= {4{idv_wb}};
 			tm_a0_dmag   <= {4{tm_wa}};  tm_b0_dmag   <= {4{tm_wb}};
 			opq0_dmag    <= {4{opq_e0}};
-			for (c = 0; c < 2; c = c + 1) begin
+			for (c = 0; c < 6; c = c + 1) begin
 				x_t_a[c] <= i_s; x_t_b[c] <= i_s;
 				y_t_a[c] <= i_t; y_t_b[c] <= i_t;
 			end
@@ -476,13 +477,13 @@ module atg_tu_etc (
 	wire [3:0] x_oh_b = { x_t_idx_b[1] && x_t_idx_b[0],  x_t_idx_b[1] && !x_t_idx_b[0], !x_t_idx_b[1] && x_t_idx_b[0], !x_t_idx_b[1] && !x_t_idx_b[0]};
 	wire [1:0] idx_a0 = {
 		sel16_1hot(wa_lo0[31:16], x_oh_a, y_oh_a),
-		sel16_1hot(wa_lo0[15:0],  x_oh_a, y_oh_a)
+		sel16_1hot(wa_lo0[15:0],  x_oh_a, y_oh_a2)
 	};
 	wire [1:0] idx_b0 = {
 		sel16_1hot(wb_lo0[31:16], x_oh_b, y_oh_b),
 		sel16_1hot(wb_lo0[15:0],  x_oh_b, y_oh_b)
 	};
-	wire idx_a0_0_b = sel16_1hot(wa_lo0_b, x_oh_a, y_oh_a);
+	wire idx_a0_0_b = sel16_1hot(wa_lo0_b, x_oh_a, y_oh_a3);
 	wire idx_b0_0_b = sel16_1hot(wb_lo0_b, x_oh_b, y_oh_b);
 	wire [1:0] idx_a0_b = {idx_a0[1], idx_a0_0_b};
 	wire [1:0] idx_b0_b = {idx_b0[1], idx_b0_0_b};
@@ -663,8 +664,8 @@ module atg_tu_etc (
 	wire [11:0] qpa_s [0:2], qpa_c [0:2], qpb_s [0:2], qpb_c [0:2];
 	generate
 	for (g = 0; g < 3; g = g + 1) begin : g_t
-		localparam integer TX0 = (g == 2) ? 1 : 0;
-		localparam integer TX1 = (g == 0) ? 0 : 1;
+		localparam integer TX0 = 2 * g;
+		localparam integer TX1 = 2 * g + 1;
 		wire [8:0] pa0_lo = {
 			x_t_a[TX1][0] ? dh_a0[g][8:5] : 4'd0,
 			x_t_a[TX0][0] ? dh_a0[g][4:0] : 5'd0

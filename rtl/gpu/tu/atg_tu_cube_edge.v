@@ -23,7 +23,8 @@
 
 module atg_tu_cube_edge #(
 	parameter LAT = 0,
-	parameter ENABLE_3D_CUBE = 1
+	parameter ENABLE_3D_CUBE = 1,
+	parameter PRE_CMP = 0
 ) (
 	input  wire               clk,
 	input  wire               rst_n,
@@ -32,6 +33,11 @@ module atg_tu_cube_edge #(
 	input  wire signed [16:0] u_in,
 	input  wire signed [16:0] v_in,         /* Texel coordinates (signed, bit 16 is sign) */
 	input  wire [15:0]        size,         /* Face size (n) */
+	input  wire               pre_u_cmp_bo,
+	input  wire               pre_v_cmp_bo,
+	input  wire [15:0]        pre_n1,
+	input  wire [15:0]        pre_n1u,
+	input  wire [15:0]        pre_n1v,
 
 	output wire [2:0]         face_out,     /* Transformed face index */
 	output wire [15:0]        u_out,
@@ -54,11 +60,22 @@ module atg_tu_cube_edge #(
 	wire u_cmp_bo, v_cmp_bo;
 	wire [2:0] sub_bo_unused;
 
-	am_sub #(.W(16)) u_cmp_u (.a(u_in[15:0]), .b(size), .bi(1'b0), .d(u_cmp_d), .bo(u_cmp_bo));
-	am_sub #(.W(16)) u_cmp_v (.a(v_in[15:0]), .b(size), .bi(1'b0), .d(v_cmp_d), .bo(v_cmp_bo));
-	am_sub #(.W(16)) u_sub_n1 (.a(size), .b(16'd0), .bi(1'b1), .d(n1), .bo(sub_bo_unused[0]));
-	am_sub #(.W(16)) u_sub_n1u (.a(size), .b(u_in[15:0]), .bi(1'b1), .d(n1u), .bo(sub_bo_unused[1]));
-	am_sub #(.W(16)) u_sub_n1v (.a(size), .b(v_in[15:0]), .bi(1'b1), .d(n1v), .bo(sub_bo_unused[2]));
+	if (PRE_CMP == 0) begin : g_cmp
+		am_sub #(.W(16)) u_cmp_u (.a(u_in[15:0]), .b(size), .bi(1'b0), .d(u_cmp_d), .bo(u_cmp_bo));
+		am_sub #(.W(16)) u_cmp_v (.a(v_in[15:0]), .b(size), .bi(1'b0), .d(v_cmp_d), .bo(v_cmp_bo));
+		am_sub #(.W(16)) u_sub_n1 (.a(size), .b(16'd0), .bi(1'b1), .d(n1), .bo(sub_bo_unused[0]));
+		am_sub #(.W(16)) u_sub_n1u (.a(size), .b(u_in[15:0]), .bi(1'b1), .d(n1u), .bo(sub_bo_unused[1]));
+		am_sub #(.W(16)) u_sub_n1v (.a(size), .b(v_in[15:0]), .bi(1'b1), .d(n1v), .bo(sub_bo_unused[2]));
+	end else begin : g_precmp
+		assign u_cmp_bo = pre_u_cmp_bo;
+		assign v_cmp_bo = pre_v_cmp_bo;
+		assign n1       = pre_n1;
+		assign n1u      = pre_n1u;
+		assign n1v      = pre_n1v;
+		assign u_cmp_d  = 16'd0;
+		assign v_cmp_d  = 16'd0;
+		assign sub_bo_unused = 3'd0;
+	end
 
 	wire oi_lo_s0 = u_in[16];
 	wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
@@ -66,7 +83,10 @@ module atg_tu_cube_edge #(
 	wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
 	wire oi_s0 = oi_lo_s0 || oi_hi_s0;
 	wire oj_s0 = oj_lo_s0 || oj_hi_s0;
-	wire [1:0] e_s0 = oi_s0 ? {1'b0, oi_hi_s0} : {1'b1, oj_hi_s0};
+	(* keep = "true" *) wire [1:0] e_s0 = {
+		!(u_in[16] | !u_cmp_bo),
+		(u_in[16] | !u_cmp_bo) ? (!u_in[16] & !u_cmp_bo) : (!v_in[16] & !v_cmp_bo)
+	};
 
 	reg [2:0] g_s0;
 	reg [1:0] xi_s0, xj_s0;
@@ -143,7 +163,8 @@ module atg_tu_cube_edge #(
 		assign u_out    = u_in[15:0];
 		assign v_out    = v_in[15:0];
 
-		wire unused_cube_edge_stub = &{1'b0, clk, rst_n, en, u_in[16], v_in[16], size};
+		wire unused_cube_edge_stub = &{1'b0, clk, rst_n, en, u_in[16], v_in[16], size,
+			pre_u_cmp_bo, pre_v_cmp_bo, pre_n1, pre_n1u, pre_n1v};
 
 	end
 	endgenerate

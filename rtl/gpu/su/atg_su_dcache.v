@@ -106,10 +106,10 @@ module atg_su_dcache #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [V_SL-1:0] st_mwait_v, q_write_v, q_drop_v;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_NSL-1:0] r_hit_n;
 	wire [NL-1:0] valid;
-	reg [TW0-1:0] tags_0 [0:NL-1];
-	reg [TW1-1:0] tags_1 [0:NL-1];
-	reg [TW2-1:0] tags_2 [0:NL-1];
-	reg [TW3-1:0] tags_3 [0:NL-1];
+	(* ram_style = "registers" *) reg [TW0-1:0] tags_0 [0:NL-1];
+	(* ram_style = "registers" *) reg [TW1-1:0] tags_1 [0:NL-1];
+	(* ram_style = "registers" *) reg [TW2-1:0] tags_2 [0:NL-1];
+	(* ram_style = "registers" *) reg [TW3-1:0] tags_3 [0:NL-1];
 	(* ram_style = "block" *) reg [LB_HALF-1:0] data_lo [0:NL-1];
 	(* ram_style = "block" *) reg [LB_HALF-1:0] data_hi [0:NL-1];
 	/* The request in progress. */

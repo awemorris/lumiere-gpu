@@ -307,6 +307,22 @@ module atg_tu_foot #(
 	reg [1:0]  rA_ra;
 	reg        rA_blk, rA_row, rA_col;
 	reg [1:0]  rA_gwi;
+	wire pre_cmp_i0_w, pre_cmp_i1_w, pre_cmp_j0_w, pre_cmp_j1_w;
+	wire [15:0] pre_n1_w, pre_n1_i0_w, pre_n1_i1_w, pre_n1_j0_w, pre_n1_j1_w;
+	wire [15:0] pre_ci0_d, pre_ci1_d, pre_cj0_d, pre_cj1_d;
+	wire [4:0]  pre_n1_bo_un;
+	am_sub #(.W(16)) u_pcmp_i0 (.a(i0[15:0]), .b(wl), .bi(1'b0), .d(pre_ci0_d), .bo(pre_cmp_i0_w));
+	am_sub #(.W(16)) u_pcmp_i1 (.a(i1[15:0]), .b(wl), .bi(1'b0), .d(pre_ci1_d), .bo(pre_cmp_i1_w));
+	am_sub #(.W(16)) u_pcmp_j0 (.a(j0[15:0]), .b(wl), .bi(1'b0), .d(pre_cj0_d), .bo(pre_cmp_j0_w));
+	am_sub #(.W(16)) u_pcmp_j1 (.a(j1[15:0]), .b(wl), .bi(1'b0), .d(pre_cj1_d), .bo(pre_cmp_j1_w));
+	am_sub #(.W(16)) u_pn1     (.a(wl), .b(16'd0),    .bi(1'b1), .d(pre_n1_w),    .bo(pre_n1_bo_un[0]));
+	am_sub #(.W(16)) u_pn1_i0  (.a(wl), .b(i0[15:0]), .bi(1'b1), .d(pre_n1_i0_w), .bo(pre_n1_bo_un[1]));
+	am_sub #(.W(16)) u_pn1_i1  (.a(wl), .b(i1[15:0]), .bi(1'b1), .d(pre_n1_i1_w), .bo(pre_n1_bo_un[2]));
+	am_sub #(.W(16)) u_pn1_j0  (.a(wl), .b(j0[15:0]), .bi(1'b1), .d(pre_n1_j0_w), .bo(pre_n1_bo_un[3]));
+	am_sub #(.W(16)) u_pn1_j1  (.a(wl), .b(j1[15:0]), .bi(1'b1), .d(pre_n1_j1_w), .bo(pre_n1_bo_un[4]));
+	(* max_fanout = 16 *) reg rA_cmp_i0, rA_cmp_i1, rA_cmp_j0, rA_cmp_j1;
+	(* max_fanout = 16 *) reg [15:0] rA_n1, rA_n1_i0, rA_n1_i1, rA_n1_j0, rA_n1_j1;
+	wire unused_pcmp_d = &{1'b0, pre_ci0_d, pre_ci1_d, pre_cj0_d, pre_cj1_d, pre_n1_bo_un};
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
@@ -314,6 +330,8 @@ module atg_tu_foot #(
 			rA_i1_wi <= 24'sd0; rA_i1_c10 <= 24'sd0; rA_i1_c11 <= 24'sd0;
 			rA_j0_wj <= 24'sd0; rA_j0_c00 <= 24'sd0; rA_j0_c10 <= 24'sd0; rA_j0_cj <= 24'sd0;
 			rA_j1_wj <= 24'sd0; rA_j1_c01 <= 24'sd0; rA_j1_c11 <= 24'sd0;
+			rA_cmp_i0 <= 1'b0; rA_cmp_i1 <= 1'b0; rA_cmp_j0 <= 1'b0; rA_cmp_j1 <= 1'b0;
+			rA_n1 <= 16'd0; rA_n1_i0 <= 16'd0; rA_n1_i1 <= 16'd0; rA_n1_j0 <= 16'd0; rA_n1_j1 <= 16'd0;
 			rA_ki <= 24'sd0;
 			rA_zd <= 33'sd0; rA_xd <= 33'sd0; rA_yd <= 33'sd0;
 			rA_fuv <= 16'd0; rA_fw <= 8'd0;
@@ -334,6 +352,8 @@ module atg_tu_foot #(
 			rA_i1_wi <= i1; rA_i1_c10 <= i1; rA_i1_c11 <= i1;
 			rA_j0_wj <= j0; rA_j0_c00 <= j0; rA_j0_c10 <= j0; rA_j0_cj <= j0;
 			rA_j1_wj <= j1; rA_j1_c01 <= j1; rA_j1_c11 <= j1;
+			rA_cmp_i0 <= pre_cmp_i0_w; rA_cmp_i1 <= pre_cmp_i1_w; rA_cmp_j0 <= pre_cmp_j0_w; rA_cmp_j1 <= pre_cmp_j1_w;
+			rA_n1 <= pre_n1_w; rA_n1_i0 <= pre_n1_i0_w; rA_n1_i1 <= pre_n1_i1_w; rA_n1_j0 <= pre_n1_j0_w; rA_n1_j1 <= pre_n1_j1_w;
 			rA_ki <= ki;
 			rA_zd <= zd; rA_xd <= xd; rA_yd <= yd;
 			rA_fuv <= a_fuv; rA_fw <= a_fw;
@@ -472,12 +492,21 @@ module atg_tu_foot #(
 
 	wire [34:0] c00l, c10, c01, c11;
 	wire [15:0] ci0, cj0;
+	wire inB_cmp_i0 = (LAT >= 2) ? rA_cmp_i0 : pre_cmp_i0_w;
+	wire inB_cmp_i1 = (LAT >= 2) ? rA_cmp_i1 : pre_cmp_i1_w;
+	wire inB_cmp_j0 = (LAT >= 2) ? rA_cmp_j0 : pre_cmp_j0_w;
+	wire inB_cmp_j1 = (LAT >= 2) ? rA_cmp_j1 : pre_cmp_j1_w;
+	wire [15:0] inB_n1    = (LAT >= 2) ? rA_n1    : pre_n1_w;
+	wire [15:0] inB_n1_i0 = (LAT >= 2) ? rA_n1_i0 : pre_n1_i0_w;
+	wire [15:0] inB_n1_i1 = (LAT >= 2) ? rA_n1_i1 : pre_n1_i1_w;
+	wire [15:0] inB_n1_j0 = (LAT >= 2) ? rA_n1_j0 : pre_n1_j0_w;
+	wire [15:0] inB_n1_j1 = (LAT >= 2) ? rA_n1_j1 : pre_n1_j1_w;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_cube_texel
-		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE)) u_c00 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_0), .i(inB_i0_c00), .j(inB_j0_c00), .n(inB_wl_c00), .t(c00l));
-		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE)) u_c10 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_1), .i(inB_i1_c10), .j(inB_j0_c10), .n(inB_wl_c10), .t(c10));
-		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE)) u_c01 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_2), .i(inB_i0_c01), .j(inB_j1_c01), .n(inB_wl_c01), .t(c01));
-		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE)) u_c11 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_3), .i(inB_i1_c11), .j(inB_j1_c11), .n(inB_wl_c11), .t(c11));
+		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE), .PRE_CMP(LAT >= 2 ? 1 : 0)) u_c00 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_0), .i(inB_i0_c00), .j(inB_j0_c00), .n(inB_wl_c00), .pre_i_cmp_bo(inB_cmp_i0), .pre_j_cmp_bo(inB_cmp_j0), .pre_n1(inB_n1), .pre_n1i(inB_n1_i0), .pre_n1j(inB_n1_j0), .t(c00l));
+		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE), .PRE_CMP(LAT >= 2 ? 1 : 0)) u_c10 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_1), .i(inB_i1_c10), .j(inB_j0_c10), .n(inB_wl_c10), .pre_i_cmp_bo(inB_cmp_i1), .pre_j_cmp_bo(inB_cmp_j0), .pre_n1(inB_n1), .pre_n1i(inB_n1_i1), .pre_n1j(inB_n1_j0), .t(c10));
+		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE), .PRE_CMP(LAT >= 2 ? 1 : 0)) u_c01 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_2), .i(inB_i0_c01), .j(inB_j1_c01), .n(inB_wl_c01), .pre_i_cmp_bo(inB_cmp_i0), .pre_j_cmp_bo(inB_cmp_j1), .pre_n1(inB_n1), .pre_n1i(inB_n1_i0), .pre_n1j(inB_n1_j1), .t(c01));
+		atg_tu_cube_texel #(.LAT(W_LAT), .ENABLE_3D_CUBE(ENABLE_3D_CUBE), .PRE_CMP(LAT >= 2 ? 1 : 0)) u_c11 (.clk(clk), .rst_n(rst_n), .en(en), .tface(inB_face_3), .i(inB_i1_c11), .j(inB_j1_c11), .n(inB_wl_c11), .pre_i_cmp_bo(inB_cmp_i1), .pre_j_cmp_bo(inB_cmp_j1), .pre_n1(inB_n1), .pre_n1i(inB_n1_i1), .pre_n1j(inB_n1_j1), .t(c11));
 		atg_tu_iclamp #(.LAT(W_LAT)) u_ci0 (.clk(clk), .rst_n(rst_n), .en(en), .v({{9{inB_i0_ci[23]}}, inB_i0_ci}), .n(inB_wl_ci), .c(ci0));
 		atg_tu_iclamp #(.LAT(W_LAT)) u_cj0 (.clk(clk), .rst_n(rst_n), .en(en), .v({{9{inB_j0_cj[23]}}, inB_j0_cj}), .n(inB_wl_cj), .c(cj0));
 	end else begin : g_no_cube_texel

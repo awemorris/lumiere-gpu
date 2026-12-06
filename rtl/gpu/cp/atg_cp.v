@@ -1469,37 +1469,151 @@ module atg_cp #(
 			fw_bound_sess_r <= s_uop_wdata[15:0];
 	end
 	wire [15:0] eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
-	wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
-	wire u_sess_close_p = s_seq_sess_close_p || (s_uop_we && (s_uop_idx == 10'h1FE));
-	wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
+	reg sclose_p_r, s_uop_1fd_r, s_uop_1fe_r;
+	reg [15:0] sclose_id_r;
+	reg [20:0] s_uop_wdata_r;
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			sclose_p_r    <= 1'b0;
+			sclose_id_r   <= 16'd0;
+			s_uop_1fd_r   <= 1'b0;
+			s_uop_1fe_r   <= 1'b0;
+			s_uop_wdata_r <= 21'd0;
+		end else begin
+			sclose_p_r    <= s_seq_sess_close_p;
+			sclose_id_r   <= s_seq_sess_op_id;
+			s_uop_1fd_r   <= s_uop_we && (s_uop_idx == 10'h1FD);
+			s_uop_1fe_r   <= s_uop_we && (s_uop_idx == 10'h1FE);
+			s_uop_wdata_r <= s_uop_wdata[20:0];
+		end
+	end
+	wire u_sess_open_p  = s_seq_sess_open_p  || s_uop_1fd_r;
+	wire u_sess_close_p = sclose_p_r         || s_uop_1fe_r;
+`ifdef SYNTH_KINTEX7
+	wire [3:0] u_sess_close_p_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b0 (.I0(u_sess_close_p), .O(u_sess_close_p_b[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b1 (.I0(u_sess_close_p), .O(u_sess_close_p_b[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b2 (.I0(u_sess_close_p), .O(u_sess_close_p_b[2]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3 (.I0(u_sess_close_p), .O(u_sess_close_p_b[3]));
+`else
+	wire [3:0] u_sess_close_p_b = {4{u_sess_close_p}};
+`endif
+	wire [15:0] u_sess_op_id = s_uop_1fe_r ? s_uop_wdata_r[15:0] : sclose_id_r;
 
 	reg [30:1] sess_cam_v;
 	reg [30:1] sess_faulted;
 	reg [15:0] sess_cam_id [1:30];
 	reg [4:0] sess_slot_hit, sess_slot_free;
 	reg sess_cam_found, sess_cam_full;
+	reg [4:0] sess_slot_hit_r;
+	reg sess_cam_found_r;
+	reg sess_faulted_hit_r;
 	integer sc_i;
 	wire [30:1] sess_cam_match;
 	genvar sc_g;
 	generate
 		for (sc_g = 1; sc_g <= 30; sc_g = sc_g + 1) begin : g_sc_match
-			assign sess_cam_match[sc_g] = sess_cam_v[sc_g] && (sess_cam_id[sc_g] == eff_bound_sess_16);
+			wire [4:0] sc_eq_c3 = {
+				(sess_cam_id[sc_g][15:12] == eff_bound_sess_16[15:12]),
+				(sess_cam_id[sc_g][11:9]  == eff_bound_sess_16[11:9]),
+				(sess_cam_id[sc_g][8:6]   == eff_bound_sess_16[8:6]),
+				(sess_cam_id[sc_g][5:3]   == eff_bound_sess_16[5:3]),
+				(sess_cam_id[sc_g][2:0]   == eff_bound_sess_16[2:0])
+			};
+			/* Split [15:12] into [15] and [14:12] so every chunk fits in 1 LUT6 */
+			wire sc_eq_hi = (sess_cam_id[sc_g][14:12] == eff_bound_sess_16[14:12]);
+			wire sc_eq_top = (sess_cam_id[sc_g][15] == eff_bound_sess_16[15]);
+			assign sess_cam_match[sc_g] = sess_cam_v[sc_g] && sc_eq_top && sc_eq_hi && (&sc_eq_c3[3:0]);
 		end
 	endgenerate
-	always @(*) begin
-		sess_cam_found = 1'b0;
+	wire [5:0] sess_grp_match = {
+		|sess_cam_match[30:26], |sess_cam_match[25:21], |sess_cam_match[20:16],
+		|sess_cam_match[15:11], |sess_cam_match[10:6],  |sess_cam_match[5:1]
+	};
+	/* Explicit 1-hot bit ORs (<= 15 bits per bit -> 2 LUTs after sess_cam_match) */
+	wire [30:1] m_b = sess_cam_match;
+	wire [4:0] sess_slot_hit_w;
+	(* keep = "true" *) wire [2:0] sh0_g = {m_b[29]|m_b[27]|m_b[25]|m_b[23]|m_b[21], m_b[19]|m_b[17]|m_b[15]|m_b[13]|m_b[11], m_b[9]|m_b[7]|m_b[5]|m_b[3]|m_b[1]};
+	(* keep = "true" *) wire [2:0] sh1_g = {m_b[30]|m_b[27]|m_b[26]|m_b[23]|m_b[22], m_b[19]|m_b[18]|m_b[15]|m_b[14]|m_b[11], m_b[10]|m_b[7]|m_b[6]|m_b[3]|m_b[2]};
+	(* keep = "true" *) wire [2:0] sh2_g = {m_b[30]|m_b[29]|m_b[28]|m_b[23]|m_b[22], m_b[21]|m_b[20]|m_b[15]|m_b[14]|m_b[13], m_b[12]|m_b[7]|m_b[6]|m_b[5]|m_b[4]};
+	(* keep = "true" *) wire [2:0] sh3_g = {m_b[30]|m_b[29]|m_b[28]|m_b[27]|m_b[26], m_b[25]|m_b[24]|m_b[15]|m_b[14]|m_b[13], m_b[12]|m_b[11]|m_b[10]|m_b[9]|m_b[8]};
+	(* keep = "true" *) wire [2:0] sh4_g = {m_b[30]|m_b[29]|m_b[28]|m_b[27]|m_b[26], m_b[25]|m_b[24]|m_b[23]|m_b[22]|m_b[21], m_b[20]|m_b[19]|m_b[18]|m_b[17]|m_b[16]};
+	assign sess_slot_hit_w = {|sh4_g, |sh3_g, |sh2_g, |sh1_g, |sh0_g};
+	always @(*) begin : g_sc_enc
+		sess_cam_found = |sess_grp_match;
 		sess_cam_full = 1'b1;
-		sess_slot_hit = 5'd0;
+		sess_slot_hit = sess_slot_hit_w;
 		sess_slot_free = 5'd0;
 		for (sc_i = 30; sc_i >= 1; sc_i = sc_i - 1) begin
 			if (!sess_cam_v[sc_i]) begin
 				sess_slot_free = sc_i[4:0];
 				sess_cam_full = 1'b0;
 			end
-			if (sess_cam_match[sc_i]) begin
-				sess_cam_found = 1'b1;
-				sess_slot_hit = sc_i[4:0];
+		end
+	end
+	wire [30:1] sopen_slot_match;
+	generate
+		for (sc_g = 1; sc_g <= 30; sc_g = sc_g + 1) begin : g_sopen_match
+			wire [3:0] so_nib = {
+				(sess_cam_id[sc_g][15:12] == s_seq_sess_op_id[15:12]),
+				(sess_cam_id[sc_g][11:8]  == s_seq_sess_op_id[11:8]),
+				(sess_cam_id[sc_g][7:4]   == s_seq_sess_op_id[7:4]),
+				(sess_cam_id[sc_g][3:0]   == s_seq_sess_op_id[3:0])
+			};
+			assign sopen_slot_match[sc_g] = sess_cam_v[sc_g] && (&so_nib);
+		end
+	endgenerate
+	reg sopen_hit_r, sopen_nz_r, sopen_p_r;
+	reg [15:0] sopen_id_r;
+	reg [30:1] open_free_slot_r;
+	reg [30:1] open_free_slot_c;
+	always @(*) begin : g_open_free_c
+		reg [30:1] open_free_oh;
+		reg [5:0] grp_has_free;
+		reg [5:0] grp_prior_free;
+		reg [5:0] open_go_grp;
+		integer og_i, og_j;
+		for (og_i = 0; og_i < 6; og_i = og_i + 1) begin
+			grp_has_free[og_i] = 1'b0;
+			for (og_j = 1; og_j <= 5; og_j = og_j + 1) begin
+				if ((og_i * 5 + og_j <= ((HAS_HW_WALKER != 0) ? 15 : 30)) && !sess_cam_v[og_i * 5 + og_j])
+					grp_has_free[og_i] = 1'b1;
 			end
+		end
+		grp_prior_free[0] = 1'b0;
+		for (og_i = 1; og_i < 6; og_i = og_i + 1)
+			grp_prior_free[og_i] = grp_prior_free[og_i - 1] | grp_has_free[og_i - 1];
+		for (og_i = 0; og_i < 6; og_i = og_i + 1) begin
+			open_go_grp[og_i] = grp_has_free[og_i] && !grp_prior_free[og_i];
+			for (og_j = 1; og_j <= 5; og_j = og_j + 1) begin
+				open_free_oh[og_i * 5 + og_j] = !sess_cam_v[og_i * 5 + og_j] &&
+					((og_j == 1) || sess_cam_v[og_i * 5 + 1]) &&
+					((og_j <= 2) || sess_cam_v[og_i * 5 + 2]) &&
+					((og_j <= 3) || sess_cam_v[og_i * 5 + 3]) &&
+					((og_j <= 4) || sess_cam_v[og_i * 5 + 4]);
+				open_free_slot_c[og_i * 5 + og_j] = open_go_grp[og_i] && open_free_oh[og_i * 5 + og_j] && (og_i * 5 + og_j <= ((HAS_HW_WALKER != 0) ? 15 : 30));
+			end
+		end
+	end
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			sess_slot_hit_r    <= 5'd0;
+			sess_cam_found_r   <= 1'b0;
+			sess_faulted_hit_r <= 1'b0;
+			sopen_hit_r        <= 1'b0;
+			sopen_nz_r         <= 1'b0;
+			sopen_p_r          <= 1'b0;
+			sopen_id_r         <= 16'd0;
+			open_free_slot_r   <= 30'd0;
+		end else begin
+			sess_slot_hit_r    <= sess_slot_hit;
+			sess_cam_found_r   <= sess_cam_found;
+			sess_faulted_hit_r <= sess_faulted[sess_slot_hit];
+			sopen_hit_r        <= |sopen_slot_match;
+			sopen_nz_r         <= |s_seq_sess_op_id;
+			sopen_p_r          <= s_seq_sess_open_p && sopen_nz_r && !sopen_hit_r;
+			sopen_id_r         <= s_seq_sess_op_id;
+			open_free_slot_r   <= open_free_slot_c;
 		end
 	end
 	always @(posedge clk or negedge s_core_rst_n) begin
@@ -1511,42 +1625,34 @@ module atg_cp #(
 		end else begin
 			if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
 				sess_faulted[fault_session_tag[4:0]] <= 1'b1;
-			if (u_sess_close_p) begin
-				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
-						sess_cam_v[sc_i] <= 1'b0;
+			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
+				if (u_sess_close_p_b[(sc_i - 1) >> 3] && sess_cam_v[sc_i] &&
+					(sess_cam_id[sc_i][15:12] == u_sess_op_id[15:12]) &&
+					(sess_cam_id[sc_i][11:8]  == u_sess_op_id[11:8]) &&
+					(sess_cam_id[sc_i][7:4]   == u_sess_op_id[7:4]) &&
+					(sess_cam_id[sc_i][3:0]   == u_sess_op_id[3:0])) begin
+					sess_cam_v[sc_i] <= 1'b0;
+					sess_faulted[sc_i] <= 1'b0;
+				end
+			if (s_uop_1fd_r && (|s_uop_wdata_r[20:16]) && (!(&s_uop_wdata_r[20:16])) && (|s_uop_wdata_r[15:0])) begin
+				if (!u_sess_close_p_b[3]) begin
+					sess_cam_v[s_uop_wdata_r[20:16]] <= 1'b1;
+					sess_faulted[s_uop_wdata_r[20:16]] <= 1'b0;
+				end
+				sess_cam_id[s_uop_wdata_r[20:16]] <= s_uop_wdata_r[15:0];
+			end else if (sopen_p_r) begin : g_cam_open
+				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1) begin
+					if (open_free_slot_r[sc_i]) begin
+						sess_cam_v[sc_i] <= 1'b1;
 						sess_faulted[sc_i] <= 1'b0;
+						sess_cam_id[sc_i] <= sopen_id_r;
 					end
-			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
-				sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
-				sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
-				sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
-			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
-				reg open_hit, open_full;
-				reg [4:0] open_free;
-				open_hit = 1'b0;
-				open_full = 1'b1;
-				open_free = 5'd0;
-				for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
-					if (!sess_cam_v[sc_i]) begin
-						open_free = sc_i[4:0];
-						open_full = 1'b0;
-					end
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
-				end
-				for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
-					if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
-				end
-				if (!open_hit && !open_full) begin
-					sess_cam_v[open_free] <= 1'b1;
-					sess_faulted[open_free] <= 1'b0;
-					sess_cam_id[open_free] <= s_seq_sess_op_id;
 				end
 			end
 		end
 	end
-	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
+	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
+	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted_hit_r || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 
@@ -1555,8 +1661,19 @@ module atg_cp #(
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
+	reg eff_bound_nz_r;
+	reg [4:0] active_slot_r;
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			eff_bound_nz_r <= 1'b0;
+			active_slot_r  <= 5'd0;
+		end else begin
+			eff_bound_nz_r <= |eff_bound_sess_16;
+			active_slot_r  <= (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
+		end
+	end
 	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
-		((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
+		(eff_bound_nz_r ? {3'd0, active_slot_r} : s_seq_fault_tag) : 8'd0;
 
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
@@ -2452,7 +2569,7 @@ module atg_cp #(
 	wire [2:0] s_kick_code;
 	wire [3:0] s_seq_inv;
 	wire s_seq_occ_clear;
-	wire s_f_valid, s_f_ready, s_f_irq, s_f_mem, s_f_flush, s_f_busy;
+	wire s_f_valid, s_f_ready, s_f_irq, s_f_mem, s_f_flush, s_f_busy, s_f_addr_hi_nz;
 	wire [1:0] s_f_op;
 	wire [63:0] s_f_addr;
 	wire [31:0] s_f_value, s_f_aux;
@@ -2768,7 +2885,7 @@ module atg_cp #(
 		.l2_flush_done(l2_flush_done), .l2_idle(l2_idle),
 		.f_valid(s_f_valid), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
-		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_busy(s_f_busy),
+		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_addr_hi_nz(s_f_addr_hi_nz), .f_busy(s_f_busy),
 		.occ_count(occ_count), .occ_clear(s_seq_occ_clear),
 		.busy(s_seq_busy), .cmd_active(s_cmd_active), .seq_st(s_seq_st),
 		.fault(s_seq_fault), .fault_rep(s_seq_fault_rep), .fault_kind(s_seq_fault_kind), .fault_addr(s_seq_fault_addr),
@@ -2881,7 +2998,7 @@ module atg_cp #(
 	assign cp_fence_ev = s_ev_fence;
 `endif
 
-	wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	wire f_addr_oob = s_f_valid && (ADDR_W < 64) && s_f_addr_hi_nz;
 	wire s_f_ready_raw;
 	assign s_f_ready = s_f_ready_raw && !f_addr_oob;
 	assign s_fence_fault = s_fence_fault_raw || f_addr_oob;
