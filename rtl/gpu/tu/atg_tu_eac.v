@@ -213,15 +213,17 @@ module atg_tu_eac #(
 	wire [13:0] vb_alp_pos = {6'd0, i_w[63:56]};
 
 	/* Register mg_1_r + mg3_1_hi_r + 1-hot pre-decoded mul + r11_plo (keeps i_w[52] FF loads <= 14) */
-	wire [1:0] mul_lo_e0 = (i_r11 && mul_z_w) ? 2'd1 : i_w[53:52];
+	(* keep = "true" *) wire r11_a = i_r11;
+	(* keep = "true" *) wire r11_b = i_r11;
+	wire [1:0] mul_lo_e0 = (r11_a && mul_z_w) ? 2'd1 : i_w[53:52];
 	wire [1:0] mul_hi_e0 = i_w[55:54];
-	wire r11_plo_e0 = i_r11 && !mul_z_w;
+	wire r11_plo_e0 = r11_a && !mul_z_w;
 	wire [2:0] m_lo_e0 = {
 		(mul_lo_e0 == 2'd3), (mul_lo_e0 == 2'd2), (mul_lo_e0 == 2'd1)
 	};
 	wire [5:0] m_hi_e0 = {
-		i_r11  && (mul_hi_e0 == 2'd3), i_r11  && (mul_hi_e0 == 2'd2), i_r11  && (mul_hi_e0 == 2'd1),
-		!i_r11 && (mul_hi_e0 == 2'd3), !i_r11 && (mul_hi_e0 == 2'd2), !i_r11 && (mul_hi_e0 == 2'd1)
+		r11_b  && (mul_hi_e0 == 2'd3), r11_b  && (mul_hi_e0 == 2'd2), r11_b  && (mul_hi_e0 == 2'd1),
+		!r11_b && (mul_hi_e0 == 2'd3), !r11_b && (mul_hi_e0 == 2'd2), !r11_b && (mul_hi_e0 == 2'd1)
 	};
 
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] mg_1_r;

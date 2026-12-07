@@ -462,6 +462,46 @@ module atg_tu #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX7
+	wire [63:0] desc_bind_va_t0, desc_bind_va_t1, desc_bind_va_s0, desc_bind_va_s1;
+	wire [15:0] desc_bind_size_t0, desc_bind_size_t1, desc_bind_size_s0, desc_bind_size_s1;
+	wire [31:0] st_wdata_bc0, st_wdata_bc1, st_wdata_bc2, st_wdata_bc3;
+	genvar g_dbv;
+	generate
+	for (g_dbv = 0; g_dbv < 64; g_dbv = g_dbv + 1) begin : g_dbv_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbvt0 (.I0(desc_bind_va[g_dbv]), .O(desc_bind_va_t0[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbvt1 (.I0(desc_bind_va[g_dbv]), .O(desc_bind_va_t1[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbvs0 (.I0(desc_bind_va[g_dbv]), .O(desc_bind_va_s0[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbvs1 (.I0(desc_bind_va[g_dbv]), .O(desc_bind_va_s1[g_dbv]));
+	end
+	for (g_dbv = 0; g_dbv < 16; g_dbv = g_dbv + 1) begin : g_dbs_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbst0 (.I0(desc_bind_size[g_dbv]), .O(desc_bind_size_t0[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbst1 (.I0(desc_bind_size[g_dbv]), .O(desc_bind_size_t1[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbss0 (.I0(desc_bind_size[g_dbv]), .O(desc_bind_size_s0[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbss1 (.I0(desc_bind_size[g_dbv]), .O(desc_bind_size_s1[g_dbv]));
+	end
+	for (g_dbv = 0; g_dbv < 32; g_dbv = g_dbv + 1) begin : g_bcw_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcw0 (.I0(st_wdata[g_dbv]), .O(st_wdata_bc0[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcw1 (.I0(st_wdata[g_dbv]), .O(st_wdata_bc1[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcw2 (.I0(st_wdata[g_dbv]), .O(st_wdata_bc2[g_dbv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcw3 (.I0(st_wdata[g_dbv]), .O(st_wdata_bc3[g_dbv]));
+	end
+	endgenerate
+`else
+	wire [63:0] desc_bind_va_t0 = desc_bind_va;
+	wire [63:0] desc_bind_va_t1 = desc_bind_va;
+	wire [63:0] desc_bind_va_s0 = desc_bind_va;
+	wire [63:0] desc_bind_va_s1 = desc_bind_va;
+	wire [15:0] desc_bind_size_t0 = desc_bind_size;
+	wire [15:0] desc_bind_size_t1 = desc_bind_size;
+	wire [15:0] desc_bind_size_s0 = desc_bind_size;
+	wire [15:0] desc_bind_size_s1 = desc_bind_size;
+	wire [31:0] st_wdata_bc0 = st_wdata;
+	wire [31:0] st_wdata_bc1 = st_wdata;
+	wire [31:0] st_wdata_bc2 = st_wdata;
+	wire [31:0] st_wdata_bc3 = st_wdata;
+`endif
+
 	integer dt_bp, dt_s;
 	reg [31:0] bcol_tbl [0:63];
 	reg [5:0]  bcol_widx;
@@ -469,17 +509,49 @@ module atg_tu #(
 	wire bcol_co_unused;
 	am_add #(.W(6)) u_bcol_widx_add (.a(bcol_widx), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1), .co(bcol_co_unused));
 
+	(* keep = "true" *) wire bcol_we_lo = st_we && (st_idx == {1'b0, GHCI_S_BORDER_DATA});
+	(* keep = "true" *) wire bcol_we_hi = st_we && (st_idx == {1'b0, GHCI_S_BORDER_DATA});
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] bcol_widx_hi;
+	(* keep = "true" *) wire tva_en0 = desc_bind_valid && !desc_bind_kind;
+	(* keep = "true" *) wire tva_en1 = desc_bind_valid && !desc_bind_kind;
+	(* keep = "true" *) wire tva_en2 = desc_bind_valid && !desc_bind_kind;
+	(* keep = "true" *) wire tva_en3 = desc_bind_valid && !desc_bind_kind;
+	(* keep = "true" *) wire sva_en0 = desc_bind_valid && desc_bind_kind;
+	(* keep = "true" *) wire sva_en1 = desc_bind_valid && desc_bind_kind;
+	(* keep = "true" *) wire sva_en2 = desc_bind_valid && desc_bind_kind;
+	(* keep = "true" *) wire sva_en3 = desc_bind_valid && desc_bind_kind;
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin : g_bcol_rst
 			integer bi;
 			bcol_widx <= 6'd0;
+			bcol_widx_hi <= 6'd0;
 			for (bi = 0; bi < 64; bi = bi + 1)
 				bcol_tbl[bi] <= 32'd0;
-		end else if (st_we && (st_idx == {1'b0, GHCI_S_BORDER_IDX})) begin
-			bcol_widx <= st_wdata[5:0];
-		end else if (st_we && (st_idx == {1'b0, GHCI_S_BORDER_DATA})) begin
-			bcol_tbl[bcol_widx] <= st_wdata;
-			bcol_widx <= bcol_widx_p1;
+		end else begin
+			if (st_we && (st_idx == {1'b0, GHCI_S_BORDER_IDX})) begin
+				bcol_widx <= st_wdata[5:0];
+				bcol_widx_hi <= st_wdata[5:0];
+			end else if (bcol_we_lo) begin
+				bcol_widx <= bcol_widx_p1;
+				bcol_widx_hi <= bcol_widx_p1;
+			end
+			if (bcol_we_lo) begin
+				case (bcol_widx[1:0])
+				2'd0: bcol_tbl[bcol_widx][15:0] <= st_wdata_bc0[15:0];
+				2'd1: bcol_tbl[bcol_widx][15:0] <= st_wdata_bc1[15:0];
+				2'd2: bcol_tbl[bcol_widx][15:0] <= st_wdata_bc2[15:0];
+				2'd3: bcol_tbl[bcol_widx][15:0] <= st_wdata_bc3[15:0];
+				endcase
+			end
+			if (bcol_we_hi) begin
+				case (bcol_widx_hi[1:0])
+				2'd0: bcol_tbl[bcol_widx_hi][31:16] <= st_wdata_bc0[31:16];
+				2'd1: bcol_tbl[bcol_widx_hi][31:16] <= st_wdata_bc1[31:16];
+				2'd2: bcol_tbl[bcol_widx_hi][31:16] <= st_wdata_bc2[31:16];
+				2'd3: bcol_tbl[bcol_widx_hi][31:16] <= st_wdata_bc3[31:16];
+				endcase
+			end
 		end
 	end
 
@@ -550,13 +622,37 @@ module atg_tu #(
 				dt_tex_valid    <= 1'b0;
 				dt_samp_valid   <= 1'b0;
 				if (!desc_bind_kind) begin
-					tex_tbl_va[desc_bind_cs][desc_bind_set] <= desc_bind_va;
-					tex_tbl_va_nz[desc_bind_cs][desc_bind_set] <= (desc_bind_va != 64'd0);
-					tex_tbl_sz[desc_bind_cs][desc_bind_set] <= desc_bind_size;
+					if (!desc_bind_cs) begin
+						if (tva_en0) tex_tbl_va[0][desc_bind_set][15:0]  <= desc_bind_va_t0[15:0];
+						if (tva_en1) tex_tbl_va[0][desc_bind_set][31:16] <= desc_bind_va_t0[31:16];
+						if (tva_en2) tex_tbl_va[0][desc_bind_set][47:32] <= desc_bind_va_t0[47:32];
+						if (tva_en3) tex_tbl_va[0][desc_bind_set][63:48] <= desc_bind_va_t0[63:48];
+						tex_tbl_va_nz[0][desc_bind_set] <= (desc_bind_va_t0 != 64'd0);
+						tex_tbl_sz[0][desc_bind_set] <= desc_bind_size_t0;
+					end else begin
+						if (tva_en0) tex_tbl_va[1][desc_bind_set][15:0]  <= desc_bind_va_t1[15:0];
+						if (tva_en1) tex_tbl_va[1][desc_bind_set][31:16] <= desc_bind_va_t1[31:16];
+						if (tva_en2) tex_tbl_va[1][desc_bind_set][47:32] <= desc_bind_va_t1[47:32];
+						if (tva_en3) tex_tbl_va[1][desc_bind_set][63:48] <= desc_bind_va_t1[63:48];
+						tex_tbl_va_nz[1][desc_bind_set] <= (desc_bind_va_t1 != 64'd0);
+						tex_tbl_sz[1][desc_bind_set] <= desc_bind_size_t1;
+					end
 				end else begin
-					samp_tbl_va[desc_bind_cs][desc_bind_set] <= desc_bind_va;
-					samp_tbl_va_nz[desc_bind_cs][desc_bind_set] <= (desc_bind_va != 64'd0);
-					samp_tbl_sz[desc_bind_cs][desc_bind_set] <= desc_bind_size;
+					if (!desc_bind_cs) begin
+						if (sva_en0) samp_tbl_va[0][desc_bind_set][15:0]  <= desc_bind_va_s0[15:0];
+						if (sva_en1) samp_tbl_va[0][desc_bind_set][31:16] <= desc_bind_va_s0[31:16];
+						if (sva_en2) samp_tbl_va[0][desc_bind_set][47:32] <= desc_bind_va_s0[47:32];
+						if (sva_en3) samp_tbl_va[0][desc_bind_set][63:48] <= desc_bind_va_s0[63:48];
+						samp_tbl_va_nz[0][desc_bind_set] <= (desc_bind_va_s0 != 64'd0);
+						samp_tbl_sz[0][desc_bind_set] <= desc_bind_size_s0;
+					end else begin
+						if (sva_en0) samp_tbl_va[1][desc_bind_set][15:0]  <= desc_bind_va_s1[15:0];
+						if (sva_en1) samp_tbl_va[1][desc_bind_set][31:16] <= desc_bind_va_s1[31:16];
+						if (sva_en2) samp_tbl_va[1][desc_bind_set][47:32] <= desc_bind_va_s1[47:32];
+						if (sva_en3) samp_tbl_va[1][desc_bind_set][63:48] <= desc_bind_va_s1[63:48];
+						samp_tbl_va_nz[1][desc_bind_set] <= (desc_bind_va_s1 != 64'd0);
+						samp_tbl_sz[1][desc_bind_set] <= desc_bind_size_s1;
+					end
 				end
 			end
 			if (desc_inval || inv) begin

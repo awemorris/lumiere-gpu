@@ -104,6 +104,8 @@ module atg_su_rf #(
 	wire scrub_we_1b0, scrub_we_1b1, scrub_we_1b2, scrub_we_1b3;
 	wire scrub_we_2b0, scrub_we_2b1, scrub_we_2b2, scrub_we_2b3, scrub_ctl, scrub_ctl_a, scrub_ctl_b;
 	wire scrub_wd = scrub_wd0;
+	wire [63:0] scrub_wd_b;
+	wire [7:0] scrub_ctl_b_arr;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_sc   (.I0(scrub),     .O(scrub_sc));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_wd   (.I0(scrub),     .O(scrub_wd0));
@@ -118,6 +120,12 @@ module atg_su_rf #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctl  (.I0(scrub),     .O(scrub_ctl));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctla (.I0(scrub),     .O(scrub_ctl_a));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctlb (.I0(scrub),     .O(scrub_ctl_b));
+	genvar gswd;
+	generate
+		for (gswd = 0; gswd < 8; gswd = gswd + 1) begin : g_sctlb
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sctlb (.I0(scrub_ctl_b), .O(scrub_ctl_b_arr[gswd]));
+		end
+	endgenerate
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_wd (.I0(sc_on_raw), .O(sc_on_wd));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_ct (.I0(sc_on_raw), .O(sc_on));
@@ -128,15 +136,27 @@ module atg_su_rf #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_w2h(.I0(sc_on_raw), .O(sc_on_we_2h));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_dl (.I0(sc_on_raw), .O(sc_on_din_lo));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_dh (.I0(sc_on_raw), .O(sc_on_din_hi));
-	assign scrub_wd1 = scrub_wd0;
-	assign scrub_wd2 = scrub_wd0;
-	assign scrub_wd3 = scrub_wd0;
+	wire [15:0] scrub_wd_m;
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_wd1 (.I0(scrub), .O(scrub_wd1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_wd2 (.I0(scrub), .O(scrub_wd2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_wd3 (.I0(scrub), .O(scrub_wd3));
+	generate
+		for (gswd = 0; gswd < 16; gswd = gswd + 1) begin : g_swd_m
+			wire swd_m = (gswd < 4) ? scrub_wd0 : (gswd < 8) ? scrub_wd1 : (gswd < 12) ? scrub_wd2 : scrub_wd3;
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_swdm (.I0(swd_m), .O(scrub_wd_m[gswd]));
+		end
+		for (gswd = 0; gswd < 64; gswd = gswd + 1) begin : g_swd_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_swdb (.I0(scrub_wd_m[gswd >> 2]), .O(scrub_wd_b[gswd]));
+		end
+	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub;
 	assign scrub_wd0 = scrub;
 	assign scrub_wd1 = scrub;
 	assign scrub_wd2 = scrub;
 	assign scrub_wd3 = scrub;
+	assign scrub_wd_b = {64{scrub}};
+	assign scrub_ctl_b_arr = {8{scrub}};
 	assign scrub_we_1b0 = scrub;
 	assign scrub_we_1b1 = scrub;
 	assign scrub_we_1b2 = scrub;
@@ -164,6 +184,8 @@ module atg_su_rf #(
 	assign scrub_wd1    = scrub && en_post_rf[5];
 	assign scrub_wd2    = scrub && en_post_rf[6];
 	assign scrub_wd3    = scrub && en_post_rf[7];
+	assign scrub_wd_b   = {{16{scrub_wd3}}, {16{scrub_wd2}}, {16{scrub_wd1}}, {16{scrub_wd0}}};
+	assign scrub_ctl_b_arr = {8{scrub_ctl_b}};
 	assign scrub_ctl_a  = scrub && en_post_rf[2];
 	assign scrub_ctl    = scrub && en_post_rf[3];
 	assign scrub_ctl_b  = scrub && en_post_rf[4];
@@ -221,17 +243,31 @@ module atg_su_rf #(
 	(* dont_touch = "true" *) reg [A_W-1:0] wa_r1;
 	(* dont_touch = "true" *) reg [A_W-1:0] wa_r2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sc_on_r, sc_last_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sc_on_wd_r, sc_last_wd_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [63:0] sc_on_wd_r, sc_last_wd_r;
 	wire [NPHYS*32-1:0] wd_r;
 
 	wire sc_last_eq = ({{(32-A_W){1'b0}}, sc_a} == DEPTH - 2);
+	wire sc_last_eq_r;
+	wire [3:0] sc_last_eq_wd;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scler (.I0(sc_last_eq), .O(sc_last_eq_r));
+	genvar gsle;
+	generate
+		for (gsle = 0; gsle < 4; gsle = gsle + 1) begin : g_slew
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sclew (.I0(sc_last_eq), .O(sc_last_eq_wd[gsle]));
+		end
+	endgenerate
+`else
+	assign sc_last_eq_r  = sc_last_eq;
+	assign sc_last_eq_wd = {4{sc_last_eq}};
+`endif
 	integer ksc;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			sc_on_r      <= 8'd0;
 			sc_last_r    <= {8{(DEPTH <= 1)}};
-			sc_on_wd_r   <= 4'd0;
-			sc_last_wd_r <= {4{(DEPTH <= 1)}};
+			sc_on_wd_r   <= 64'd0;
+			sc_last_wd_r <= {64{(DEPTH <= 1)}};
 		end else begin
 			for (ksc = 0; ksc < 6; ksc = ksc + 1) begin
 				if (scrub_ctl_a) begin
@@ -241,7 +277,7 @@ module atg_su_rf #(
 					if (sc_last_r[ksc])
 						sc_on_r[ksc] <= 1'b0;
 					else
-						sc_last_r[ksc] <= sc_last_eq;
+						sc_last_r[ksc] <= sc_last_eq_r;
 				end
 			end
 			for (ksc = 6; ksc < 8; ksc = ksc + 1) begin
@@ -252,18 +288,18 @@ module atg_su_rf #(
 					if (sc_last_r[ksc])
 						sc_on_r[ksc] <= 1'b0;
 					else
-						sc_last_r[ksc] <= sc_last_eq;
+						sc_last_r[ksc] <= sc_last_eq_r;
 				end
 			end
-			for (ksc = 0; ksc < 4; ksc = ksc + 1) begin
-				if (scrub_ctl_b) begin
+			for (ksc = 0; ksc < 64; ksc = ksc + 1) begin
+				if (scrub_ctl_b_arr[ksc >> 3]) begin
 					sc_on_wd_r[ksc]   <= 1'b1;
 					sc_last_wd_r[ksc] <= (DEPTH <= 1);
 				end else if (sc_on_wd_r[ksc]) begin
 					if (sc_last_wd_r[ksc])
 						sc_on_wd_r[ksc] <= 1'b0;
 					else
-						sc_last_wd_r[ksc] <= sc_last_eq;
+						sc_last_wd_r[ksc] <= sc_last_eq_wd[ksc >> 4];
 				end
 			end
 		end
@@ -347,8 +383,8 @@ module atg_su_rf #(
 		for (l = 0; l < NPHYS; l = l + 1) begin : lane
 			for (glh = 0; glh < 4; glh = glh + 1) begin : g_wd_byte
 				(* shreg_extract = "no" *) reg [7:0] wd_b;
-				wire scrub_wd_l = ((l * 4) / NPHYS == 0) ? scrub_wd0 : ((l * 4) / NPHYS == 1) ? scrub_wd1 : ((l * 4) / NPHYS == 2) ? scrub_wd2 : scrub_wd3;
-				wire wd_zero_b = (scrub_wd_l || sc_on_wd_r[(l * 4) / NPHYS]) && en_post_wd[l*4 + glh];
+				wire scrub_wd_l = scrub_wd_b[l * 2 + (glh >> 1)];
+				wire wd_zero_b = (scrub_wd_l || sc_on_wd_r[l * 2 + (glh >> 1)]) && en_post_wd[l*4 + glh];
 				always @(posedge clk or posedge rst_p) begin
 					if (rst_p)
 						wd_b <= 8'd0;

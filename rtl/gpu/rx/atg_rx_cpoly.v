@@ -1254,9 +1254,14 @@ module atg_rx_cpoly (
 	wire st_dop_nxt_raw = ((st == S_DFETCH) || (st == S_DW && res_v_b[5] && !r_d_last));
 `endif
 `ifdef SYNTH_KINTEX7
+	wire [3:0] i_nxt_a, i_nxt_b, i_nxt_c;
+	wire [9:0] i_nxt_oh_a, i_nxt_oh_b, i_nxt_oh_c;
 	genvar g_cp_b;
 	generate
 	for (g_cp_b = 0; g_cp_b < 4; g_cp_b = g_cp_b + 1) begin : g_cp_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ina  (.I0(i_nxt[g_cp_b]), .O(i_nxt_a[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_inb  (.I0(i_nxt[g_cp_b]), .O(i_nxt_b[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_inc  (.I0(i_nxt[g_cp_b]), .O(i_nxt_c[g_cp_b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_mb0  (.I0(m[g_cp_b]),      .O(m_b0[g_cp_b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_mb1  (.I0(m[g_cp_b]),      .O(m_b1[g_cp_b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pna  (.I0(pi_nxt[g_cp_b]), .O(pi_nxt_a[g_cp_b]));
@@ -1278,6 +1283,11 @@ module atg_rx_cpoly (
 				.O(ib_oh_w[g_cp_b][gi_v])
 			);
 		end
+	end
+	for (g_cp_b = 0; g_cp_b < 10; g_cp_b = g_cp_b + 1) begin : g_ioh_buf
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h0001 << g_cp_b)) u_ioha (.I0(i_nxt_a[0]), .I1(i_nxt_a[1]), .I2(i_nxt_a[2]), .I3(i_nxt_a[3]), .O(i_nxt_oh_a[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h0001 << g_cp_b)) u_iohb (.I0(i_nxt_b[0]), .I1(i_nxt_b[1]), .I2(i_nxt_b[2]), .I3(i_nxt_b[3]), .O(i_nxt_oh_b[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h0001 << g_cp_b)) u_iohc (.I0(i_nxt_c[0]), .I1(i_nxt_c[1]), .I2(i_nxt_c[2]), .I3(i_nxt_c[3]), .O(i_nxt_oh_c[g_cp_b]));
 	end
 	endgenerate
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sdna (.I0(st_dop_nxt_raw), .O(st_dop_nxt_a));
@@ -1643,6 +1653,8 @@ module atg_rx_cpoly (
 			for (q = 0; q < 10; q = q + 1)
 `ifdef SYNTH_ASIC
 				r_i_oh[10 * gs_idx + q] <= (i_nxt_sl[gs_idx / 4] == q[3:0]);
+`elsif SYNTH_KINTEX7
+				r_i_oh[10 * gs_idx + q] <= (gs_idx < 11) ? i_nxt_oh_a[q] : ((gs_idx < 22) ? i_nxt_oh_b[q] : i_nxt_oh_c[q]);
 `else
 				r_i_oh[10 * gs_idx + q] <= (i_nxt == q[3:0]);
 `endif

@@ -346,6 +346,7 @@ module atg_su_sb #(
 
 		/* Stage 0 -> 1 registers */
 		reg [5:0] r_rs1, r_rs2, r_rs3, r_rs1p, r_rs2p, r_rs3p, r_tex_r, r_samp_r;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] r_tex_b, r_samp_b, r_rs2p_b;
 		reg [5:0] r_rd, r_rd_p1, r_rd_p2, r_rd_p3;
 		reg       r_src1, r_src2, r_src3, r_src4, r_src5, r_src6, r_src7, r_src8, r_dst;
 		reg       r_wide, r_is_long, r_need_e;
@@ -943,8 +944,11 @@ module atg_su_sb #(
 				r_src7  <= src7;
 				r_src8  <= src8;
 				r_tex_r  <= r_tex_src;
+				r_tex_b  <= r_tex_src;
 				r_samp_r <= r_samp_src;
+				r_samp_b <= r_samp_src;
 				r_rs2p   <= rs2p[5:0];
+				r_rs2p_b <= rs2p[5:0];
 			end
 			if (s0_we_4e) begin
 				r_dst       <= dst;
@@ -1250,9 +1254,9 @@ module atg_su_sb #(
 						(r_src3 && (r_rs3_f  == f_rd[sm*7 +: 6])) ||
 						(r_src4 && (r_rs1p_f == f_rd[sm*7 +: 6])) ||
 						(r_src5 && (r_rs3p_f == f_rd[sm*7 +: 6])) ||
-						(r_src6 && (r_tex_r  == f_rd[sm*7 +: 6])) ||
-						(r_src7 && (r_samp_r == f_rd[sm*7 +: 6])) ||
-						(r_src8 && (r_rs2p   == f_rd[sm*7 +: 6])) ||
+						(r_src6 && (r_tex_b  == f_rd[sm*7 +: 6])) ||
+						(r_src7 && (r_samp_b == f_rd[sm*7 +: 6])) ||
+						(r_src8 && (r_rs2p_b == f_rd[sm*7 +: 6])) ||
 						(r_dst && r_is_long && (f_rd[sm*7 +: 6] != 6'h3F) && (
 							(f_rd[sm*7 +: 6] == r_rd_f) ||
 							(r_wide_f && (f_rd[sm*7 +: 6] == r_rd_p1_f || f_rd[sm*7 +: 6] == r_rd_p2_f || f_rd[sm*7 +: 6] == r_rd_p3_f))
@@ -1283,9 +1287,9 @@ module atg_su_sb #(
 							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
 							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
 							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6])) ||
-							(r_src6 && (r_tex_r  == c_rd[sm*6 +: 6])) ||
-							(r_src7 && (r_samp_r == c_rd[sm*6 +: 6])) ||
-							(r_src8 && (r_rs2p   == c_rd[sm*6 +: 6]))
+							(r_src6 && (r_tex_b  == c_rd[sm*6 +: 6])) ||
+							(r_src7 && (r_samp_b == c_rd[sm*6 +: 6])) ||
+							(r_src8 && (r_rs2p_b == c_rd[sm*6 +: 6]))
 						)) ||
 						(r_dst && r_is_long && (
 							(c_rd[sm*6 +: 6] == r_rd_c) ||
@@ -1301,9 +1305,9 @@ module atg_su_sb #(
 							(r_src3 && (r_rs3_c  == c_rd[sm*6 +: 6])) ||
 							(r_src4 && (r_rs1p_c == c_rd[sm*6 +: 6])) ||
 							(r_src5 && (r_rs3p_c == c_rd[sm*6 +: 6])) ||
-							(r_src6 && (r_tex_r  == c_rd[sm*6 +: 6])) ||
-							(r_src7 && (r_samp_r == c_rd[sm*6 +: 6])) ||
-							(r_src8 && (r_rs2p   == c_rd[sm*6 +: 6]))
+							(r_src6 && (r_tex_b  == c_rd[sm*6 +: 6])) ||
+							(r_src7 && (r_samp_b == c_rd[sm*6 +: 6])) ||
+							(r_src8 && (r_rs2p_b == c_rd[sm*6 +: 6]))
 						)) ||
 						(r_dst && r_is_long && (
 							(c_rd[sm*6 +: 6] == r_rd_c) ||
@@ -1484,12 +1488,16 @@ module atg_su_sb #(
 	wire replay = (FAST_REL == 0) ? pipe_replay : (replay_long || (!is_long && cnt_wait));
 	wire hold = wb_stall || hz_short || f_valid[NIF-1];
 	wire go = u_valid && go_gate && !hold;
+	(* keep = "true" *) wire go_ival = u_valid && go_gate && !hold;
+	(* keep = "true" *) wire go_iss  = u_valid && go_gate && !hold;
+	(* keep = "true" *) wire go_rdy  = u_valid && go_gate && !hold;
+	(* keep = "true" *) wire go_flt  = u_valid && go_gate && !hold;
 	wire no_issue = (FAST_REL == 0) ? pipe_no_issue : (ill || is_nop || is_wait || replay_eff);
-	assign i_valid = go && !no_issue;
+	assign i_valid = go_ival && !no_issue;
 	wire issued = i_valid && i_ready;
-	wire issued_long = go && !(FAST_REL == 0 ? pipe_ill_st3 : ill) && !replay_long && i_ready;
+	wire issued_long = go_iss && !(FAST_REL == 0 ? pipe_ill_st3 : ill) && !replay_long && i_ready;
 	wire fast_ready = i_ready || ((FAST_REL == 0) ? pipe_fast_ready : (ill || is_nop || is_wait));
-	assign u_ready = go && fast_ready;
+	assign u_ready = go_rdy && fast_ready;
 	assign i_warp = u_warp_out;
 	assign i_pc = u_pc;
 	assign i_uop = u_uop;
@@ -1501,7 +1509,7 @@ module atg_su_sb #(
 	wire ill_eff = (FAST_REL == 0) ? pipe_ill_st3 : ill;
 	wire wc_kind_eff = (FAST_REL == 0) ? pipe_wc_kind_st3 : wc_kind;
 	assign fb_kind = ill_eff ? 2'd1 : replay ? 2'd2 : (issued_cand && wc_kind_eff) ? 2'd1 : 2'd0;
-	assign fault = go && ill_eff;
+	assign fault = go_flt && ill_eff;
 	assign fault_pc = u_pc;
 	assign fault_warp = u_warp_out;
 

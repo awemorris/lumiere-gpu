@@ -180,6 +180,11 @@ module atg_su_lsu #(
 `endif
 	wire [DW-1:0] radr, rdat, rcmp, res, radr_hi, rdat_hi, x_adr_hi;
 	reg rld64, rsd64, ra64, ratom64;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rld64_dc_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg rld64_st_r, rld64_l_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg rld64_al_r, rsd64_al_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rsd64_hit_r, rsd64_w_r, rsd64_be_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] ratom64_r;
 	reg lsu_fault_r, lsu_fault_pulse_r, lsu_fault_wr_r;
 	reg [7:0] lsu_fault_kind_r;
 	reg [63:0] lsu_fault_addr_r;
@@ -280,12 +285,13 @@ module atg_su_lsu #(
 	wire areq_clr_0, areq_clr_1, areq_clr_2, areq_clr_3, areq_clr_4, areq_clr_5, areq_clr_6, areq_clr_7;
 	wire idle_is_atom_0, idle_is_atom_1;
 `ifdef SYNTH_KINTEX7
+	(* keep = "true" *) wire st_is_ldat2_pre = (st == LINE_DAT2);
 	genvar gldg;
 	generate
 		for (gldg = 0; gldg < 4; gldg = gldg + 1) begin : g_st_ldat_g
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld0 (.I0(st == LINE_DAT),  .O(st_ldat_g[gldg]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld1 (.I0(st == LINE_DAT1), .O(st_ldat1_g[gldg]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld2 (.I0(st == LINE_DAT2), .O(st_ldat2_g[gldg]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld2 (.I0(st_is_ldat2_pre), .O(st_ldat2_g[gldg]));
 		end
 	endgenerate
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_tk_top (.I0(take_lsu_raw), .O(take));
@@ -822,7 +828,7 @@ module atg_su_lsu #(
 						rdat_hi_h <= (op == ATG_LSU_SD64 && !is_a64_op) ? x_c[la*32 + gh*8 +: 8] : 8'd0;
 					end else if ((st == PASS2) && x_valid) begin
 						rdat_hi_h <= x_a[la*32 + gh*8 +: 8];
-					end else if (dc_we_h && rld64) begin
+					end else if (dc_we_h && rld64_dc_r[la >> 3]) begin
 						rdat_hi_h <= dc_err_h ? 8'd0 : rsel_hi_h;
 					end
 					if (take_radr_h)
@@ -873,13 +879,29 @@ module atg_su_lsu #(
 		for (la = 0; la < LB / 16; la = la + 1) begin : g_cwd_sl
 			localparam W_IDX = la / 2;
 			localparam H_IDX = la % 2;
-			wire [DW-1:0] wdat_w = (rsd64 && ((W_IDX % 2) != 0)) ? rdat_hi : rdat;
+			wire [NPHYS-1:0] rsd64_w_l;
+			wire rsd64_hit_lo, rsd64_hit_hi;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rsh0 (.I0(rsd64_hit_r[la]), .O(rsd64_hit_lo));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rsh1 (.I0(rsd64_hit_r[la]), .O(rsd64_hit_hi));
+			for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_rswl
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rswl (.I0(rsd64_w_r[la]), .O(rsd64_w_l[gl]));
+			end
+`else
+			assign rsd64_hit_lo = rsd64_hit_r[la];
+			assign rsd64_hit_hi = rsd64_hit_r[la];
+			assign rsd64_w_l    = {NPHYS{rsd64_w_r[la]}};
+`endif
+			wire [DW-1:0] wdat_w;
+			for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_wdat_l
+				assign wdat_w[gl*32 +: 32] = (rsd64_w_l[gl] && ((W_IDX % 2) != 0)) ? rdat_hi[gl*32 +: 32] : rdat[gl*32 +: 32];
+			end
 			wire [NPHYS-1:0] hit_raw;
 			for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_sl_hit
 				wire [WW-1:0] wo_g = (H_IDX == 0) ? rwo_wr_a_bus[gl*WW +: WW] : rwo_wr_b_bus[gl*WW +: WW];
 				wire lh_g = (H_IDX == 0) ? lhit_a[gl] : lhit_b[gl];
 				wire pd_g = (H_IDX == 0) ? pend_a[gl] : pend_b[gl];
-				assign hit_raw[gl] = pd_g && lh_g && (rsd64 ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX[WW-1:0]));
+				assign hit_raw[gl] = pd_g && lh_g && (((gl < (NPHYS/2)) ? rsd64_hit_lo : rsd64_hit_hi) ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX[WW-1:0]));
 			end
 			(* shreg_extract = "no", dont_touch = "true" *) reg [NPHYS-1:0] sl_hit_0_r, sl_hit_1_r;
 			wire sl_hit_we_0, sl_hit_we_1;
@@ -909,13 +931,13 @@ module atg_su_lsu #(
 					localparam integer B = ggc * 4;
 					wire [3:0] h_vec0 = sl_hit_0_r[B +: 4];
 					wire [3:0] h_vec1 = sl_hit_1_r[B +: 4];
-					wire [3:0] oh_0 = {
+					(* keep = "true" *) wire [3:0] oh_0 = {
 						h_vec0[3],
 						!h_vec0[3] && h_vec0[2],
 						!h_vec0[3] && !h_vec0[2] && h_vec0[1],
 						!h_vec0[3] && !h_vec0[2] && !h_vec0[1]
 					};
-					wire [3:0] oh_1 = {
+					(* keep = "true" *) wire [3:0] oh_1 = {
 						h_vec1[3],
 						!h_vec1[3] && h_vec1[2],
 						!h_vec1[3] && !h_vec1[2] && h_vec1[1],
@@ -1022,11 +1044,19 @@ module atg_su_lsu #(
 		end
 		for (la = 0; la < LINE_BYTES / 16; la = la + 1) begin : g_cbe_sl
 			wire [15:0] lbe_sl;
+			wire rsd64_be_lo, rsd64_be_hi;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rsbl (.I0(rsd64_be_r[la]), .O(rsd64_be_lo));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rsbh (.I0(rsd64_be_r[la]), .O(rsd64_be_hi));
+`else
+			assign rsd64_be_lo = rsd64_be_r[la];
+			assign rsd64_be_hi = rsd64_be_r[la];
+`endif
 			for (gh = 0; gh < 4; gh = gh + 1) begin : g_cbe_w
 				localparam W_IDX = la * 4 + gh;
 				(* dont_touch = "true" *) wire [NPHYS-1:0] be_hit;
 				for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_be_l
-					assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (rsd64 ? (rwo_wr_be_bus[gl*WW + 1 +: (WW > 1 ? WW-1 : 1)] == W_IDX[WW-1:1]) : (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]));
+					assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (((gl < (NPHYS/2)) ? rsd64_be_lo : rsd64_be_hi) ? (rwo_wr_be_bus[gl*WW + 1 +: (WW > 1 ? WW-1 : 1)] == W_IDX[WW-1:1]) : (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]));
 				end
 				(* dont_touch = "true" *) wire w_any_hit = |be_hit;
 				assign lbe_sl[gh*4 +: 4] = {4{w_any_hit}};
@@ -1426,7 +1456,7 @@ module atg_su_lsu #(
 		prep_fault_addr = 64'd0;
 		for (fl_i = NPHYS - 1; fl_i >= 0; fl_i = fl_i - 1) begin
 			if (lanes[fl_i]) begin
-				prep_align_bad[fl_i] = (rld64 || rsd64) ? (x_adr[fl_i*32 +: 3] != 3'd0) : (x_adr[fl_i*32 +: 2] != 2'd0);
+				prep_align_bad[fl_i] = (rld64_al_r || rsd64_al_r) ? (x_adr[fl_i*32 +: 3] != 3'd0) : (x_adr[fl_i*32 +: 2] != 2'd0);
 				prep_range_bad[fl_i] = ra64 && (({x_adr_hi[fl_i*32 +: 32], x_adr[fl_i*32 +: 32]} & va_hi_mask) != 64'd0);
 				if (prep_align_bad[fl_i] || prep_range_bad[fl_i]) begin
 					prep_any_fault = 1'b1;
@@ -1437,12 +1467,25 @@ module atg_su_lsu #(
 		end
 	end
 
+	(* keep = "true" *) wire op_sd64_0 = (op == ATG_LSU_SD64);
+	(* keep = "true" *) wire op_sd64_1 = (op == ATG_LSU_SD64);
+	(* keep = "true" *) wire op_sd64_2 = (op == ATG_LSU_SD64);
+	(* keep = "true" *) wire op_sd64_3 = (op == ATG_LSU_SD64);
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			rld64 <= 1'b0;
+			rld64_dc_r <= 4'd0;
+			rld64_st_r <= 1'b0;
+			rld64_l_r  <= 1'b0;
 			rsd64 <= 1'b0;
 			ra64 <= 1'b0;
 			ratom64 <= 1'b0;
+			rld64_al_r <= 1'b0;
+			rsd64_al_r <= 1'b0;
+			rsd64_hit_r <= 16'd0;
+			rsd64_be_r  <= 16'd0;
+			rsd64_w_r   <= 16'd0;
+			ratom64_r   <= 8'd0;
 			lsu_fault_r <= 1'b0;
 			lsu_fault_pulse_r <= 1'b0;
 			lsu_fault_wr_r <= 1'b0;
@@ -1607,7 +1650,16 @@ module atg_su_lsu #(
 				ratom <= is_atom_op;
 				ratom64 <= (op == ATG_LSU_ATOM64);
 				rld64 <= (op == ATG_LSU_LD64);
-				rsd64 <= (op == ATG_LSU_SD64);
+				rld64_dc_r <= {4{(op == ATG_LSU_LD64)}};
+				rld64_st_r <= (op == ATG_LSU_LD64);
+				rld64_l_r  <= (op == ATG_LSU_LD64);
+				rsd64 <= op_sd64_0;
+				rld64_al_r <= (op == ATG_LSU_LD64);
+				rsd64_al_r <= op_sd64_0;
+				rsd64_hit_r <= {16{op_sd64_1}};
+				rsd64_be_r  <= {16{op_sd64_2}};
+				rsd64_w_r   <= {16{op_sd64_3}};
+				ratom64_r   <= {8{(op == ATG_LSU_ATOM64)}};
 				ra64 <= is_a64_op;
 				lsu_fault_r <= 1'b0;
 				rst_w <= is_lw_op || (is_atom_op && x_uop[ATG_UOP_WRD]);
@@ -1768,7 +1820,7 @@ module atg_su_lsu #(
 				end
 			end
 			BEAT: if (l_ready) begin
-				if (rld64 && !lsu_fault_r) begin
+				if (rld64_st_r && !lsu_fault_r) begin
 					st <= BEAT2;
 				end else begin
 					st          <= IDLE;
@@ -1908,7 +1960,24 @@ module atg_su_lsu #(
 			assign at_gdat_a[gat*32 + 24 +: 8] =
 				pa_3[0] ? rdat[(B+0)*32 + 24 +: 8] : pa_3[1] ? rdat[(B+1)*32 + 24 +: 8] :
 				pa_3[2] ? rdat[(B+2)*32 + 24 +: 8] : pa_3[3] ? rdat[(B+3)*32 + 24 +: 8] : 8'd0;
-			wire [DW-1:0] rcmp_at = ratom64 ? rdat_hi : rcmp;
+			wire [7:0] ratom64_b;
+`ifdef SYNTH_KINTEX7
+			genvar grb;
+			for (grb = 0; grb < 8; grb = grb + 1) begin : g_ratb
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ratb (.I0(ratom64_r[gat]), .O(ratom64_b[grb]));
+			end
+`else
+			assign ratom64_b = {8{ratom64_r[gat]}};
+`endif
+			wire [DW-1:0] rcmp_at;
+			assign rcmp_at[B*32 + 0  +: 16] = ratom64_b[0] ? rdat_hi[B*32 + 0  +: 16] : rcmp[B*32 + 0  +: 16];
+			assign rcmp_at[B*32 + 16 +: 16] = ratom64_b[1] ? rdat_hi[B*32 + 16 +: 16] : rcmp[B*32 + 16 +: 16];
+			assign rcmp_at[B*32 + 32 +: 16] = ratom64_b[2] ? rdat_hi[B*32 + 32 +: 16] : rcmp[B*32 + 32 +: 16];
+			assign rcmp_at[B*32 + 48 +: 16] = ratom64_b[3] ? rdat_hi[B*32 + 48 +: 16] : rcmp[B*32 + 48 +: 16];
+			assign rcmp_at[B*32 + 64 +: 16] = ratom64_b[4] ? rdat_hi[B*32 + 64 +: 16] : rcmp[B*32 + 64 +: 16];
+			assign rcmp_at[B*32 + 80 +: 16] = ratom64_b[5] ? rdat_hi[B*32 + 80 +: 16] : rcmp[B*32 + 80 +: 16];
+			assign rcmp_at[B*32 + 96 +: 16] = ratom64_b[6] ? rdat_hi[B*32 + 96 +: 16] : rcmp[B*32 + 96 +: 16];
+			assign rcmp_at[B*32 + 112+: 16] = ratom64_b[7] ? rdat_hi[B*32 + 112+: 16] : rcmp[B*32 + 112+: 16];
 			assign at_gdat_b[gat*32 +: 8] =
 				pb_0[0] ? rcmp_at[(B+0)*32 +: 8] : pb_0[1] ? rcmp_at[(B+1)*32 +: 8] :
 				pb_0[2] ? rcmp_at[(B+2)*32 +: 8] : pb_0[3] ? rcmp_at[(B+3)*32 +: 8] : 8'd0;
@@ -2035,7 +2104,7 @@ module atg_su_lsu #(
 	assign l_data = (st == BEAT2) ? rdat_hi : res;
 	assign l_lanes = lanes;
 	assign l_wr = rst_w && !lsu_fault_r;
-	assign l_last = (st == BEAT2) ? rlast : ((rld64 && !lsu_fault_r) ? 1'b0 : rlast);
+	assign l_last = (st == BEAT2) ? rlast : ((rld64_l_r && !lsu_fault_r) ? 1'b0 : rlast);
 	assign l_sbe = rsbe;
 	assign l_cls = ATG_CLS_M;
 

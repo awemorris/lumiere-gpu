@@ -229,7 +229,7 @@ module atg_mc #(
 	localparam [ADDR_W:0] LOCAL_END = {1'b0, LOCAL_BASE} + {1'b0, LOCAL_BYTES};
 
 	/* The tree. */
-	wire t_req_valid, t_req_ready, t_req_last;
+	wire t_req_valid, t_req_ready, t_req_ready_b, t_req_last;
 	wire [LINE_BITS-1:0] t_req_data;
 	wire t_rsp_valid, t_rsp_ready, t_rsp_idle;
 	wire [RFW-1:0] t_rsp_data;
@@ -302,7 +302,7 @@ module atg_mc #(
 
 	/* Split flush fanout across independent replicated CP registers or LUT1 buffers */
 `ifdef SYNTH_KINTEX7
-	wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
+	wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_cnt2_raw, flush_l2_raw, flush_prot;
 	generate
 		if (USE_FLUSH_REP) begin : g_frep
 			assign flush_tree_raw = flush_rep[0];
@@ -310,10 +310,12 @@ module atg_mc #(
 			assign flush_cnt_raw  = flush_rep[2];
 			assign flush_l2_raw   = flush_rep[3];
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flp (.I0(flush_rep[1]), .O(flush_prot));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flc2 (.I0(flush_rep[2]), .O(flush_cnt2_raw));
 		end else begin : g_fbuf
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flt (.I0(flush), .O(flush_tree_raw));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fla (.I0(flush), .O(flush_asm_raw));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flc (.I0(flush), .O(flush_cnt_raw));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flc2 (.I0(flush), .O(flush_cnt2_raw));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fll (.I0(flush), .O(flush_l2_raw));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_flp (.I0(flush), .O(flush_prot));
 		end
@@ -321,6 +323,7 @@ module atg_mc #(
 	wire flush_tree = flush_tree_raw;
 	wire flush_asm  = flush_asm_raw;
 	wire flush_cnt  = flush_cnt_raw;
+	wire flush_cnt2 = flush_cnt2_raw;
 	wire flush_l2   = flush_l2_raw;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
@@ -342,6 +345,7 @@ module atg_mc #(
 	wire flush_tree = flush_tree_raw;
 	wire flush_asm  = flush_asm_raw;
 	wire flush_cnt  = flush_cnt_raw;
+	wire flush_cnt2 = flush_cnt_raw;
 	wire flush_l2   = flush_l2_raw;
 `else
 	(* keep = "true", dont_touch = "true" *) reg [5:0] flush_mc_q;
@@ -353,6 +357,7 @@ module atg_mc #(
 	wire flush_tree = flush_mc_q[0];
 	wire flush_asm  = flush_mc_q[1];
 	wire flush_cnt  = flush_mc_q[2];
+	wire flush_cnt2 = flush_mc_q[2];
 	wire flush_l2   = flush_mc_q[3];
 	wire flush_prot = flush_mc_q[4];
 	wire flush_asmb = flush_mc_q[5];
@@ -374,7 +379,7 @@ module atg_mc #(
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error),
-			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
+			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_ready_b(t_req_ready_b), .r_req_data(t_req_data),
 			.r_req_last(t_req_last),
 			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
 			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
@@ -661,10 +666,15 @@ module atg_mc #(
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(t_req_ready)
 			);
+			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h77777737)) u_trdy2 (
+				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
+				.O(t_req_ready_b)
+			);
 			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
+			assign t_req_ready_b = t_req_ready_raw;
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -678,15 +688,21 @@ module atg_mc #(
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(t_req_ready)
 			);
+			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h77777737)) u_trdy2 (
+				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
+				.O(t_req_ready_b)
+			);
 			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
+			assign t_req_ready_b = t_req_ready_raw;
 		end
 	endgenerate
 `else
 	assign a_take = a_take_raw;
 	assign t_req_ready = t_req_ready_raw;
+	assign t_req_ready_b = t_req_ready_raw;
 `endif
 
 	/*
@@ -812,8 +828,8 @@ module atg_mc #(
 			bad_prot_r <= 1'b0;
 			bad_mem_r <= 1'b0;
 		end else begin
-			bad_r  <= bad && (!flush_cnt || bad_keep);
-			bad_rq <= {7{bad && (!flush_cnt || bad_keep)}};
+			bad_r  <= bad && (!flush_cnt2 || bad_keep);
+			bad_rq <= {7{bad && (!flush_cnt2 || bad_keep)}};
 			bad_head_r <= bad_head;
 			bad_line_r <= bad_line;
 			bad_prot_r <= bad_prot;

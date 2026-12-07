@@ -75,6 +75,7 @@ module atg_mc_tree #(
 	/* The root. */
 	output wire r_req_valid,
 	input wire r_req_ready,
+	input wire r_req_ready_b,
 	output wire [LINE_BYTES*8-1:0] r_req_data,
 	output wire r_req_last,
 	input wire r_rsp_valid,
@@ -124,6 +125,7 @@ module atg_mc_tree #(
 	wire [NX-1:0] leaf_req_valid;
 	wire [NX-1:0] leaf_req_valid_b;
 	wire [NX-1:0] leaf_req_valid_c;
+	wire [NX-1:0] leaf_req_valid_d;
 	wire [NX-1:0] leaf_req_ready;
 	wire [NX*FW-1:0] leaf_req_data;
 	wire [NX-1:0] leaf_req_last;
@@ -225,6 +227,7 @@ module atg_mc_tree #(
 			assign leaf_req_valid[J] = c_req_valid[c] && go_c;
 			assign leaf_req_valid_b[J] = leaf_req_valid[J];
 			assign leaf_req_valid_c[J] = leaf_req_valid[J];
+			assign leaf_req_valid_d[J] = leaf_req_valid[J];
 			assign leaf_req_last[J]  = data_phase || !c_req_write[c];
 			assign c_req_ready[c]    = leaf_req_ready[J] && leaf_req_last[J] && go_c;
 
@@ -294,6 +297,7 @@ module atg_mc_tree #(
 			);
 			assign leaf_req_valid_b[J] = leaf_req_valid[J];
 			assign leaf_req_valid_c[J] = leaf_req_valid[J];
+			assign leaf_req_valid_d[J] = leaf_req_valid[J];
 `else
 			wire pre_req_valid, pre_req_ready, pre_req_last;
 			wire [FW-1:0] pre_req_data;
@@ -328,6 +332,7 @@ module atg_mc_tree #(
 			assign leaf_req_valid[J] = leaf_sk_v[0];
 			assign leaf_req_valid_b[J] = leaf_sk_v[1];
 			assign leaf_req_valid_c[J] = leaf_sk_v[2];
+			assign leaf_req_valid_d[J] = leaf_sk_v[3];
 			assign leaf_req_last[J] = leaf_req_vec[FW];
 			assign leaf_req_data[J*FW +: FW] = leaf_req_vec[FW-1:0];
 			genvar gls;
@@ -342,7 +347,7 @@ module atg_mc_tree #(
 					.out_data(leaf_req_vec[LB0 +: LBW])
 				);
 			end
-			wire unused_lsk = &{1'b0, leaf_sk_v[N_LSK-1], pre_sk_r[N_LSK-1:1]};
+			wire unused_lsk = &{1'b0, pre_sk_r[N_LSK-1:1]};
 `endif
 		end
 	end
@@ -369,8 +374,8 @@ module atg_mc_tree #(
 	generate
 	for (j = 0; j < NX; j = j + 1) begin : g_prio_split
 		localparam C = (SPLIT_ROOT && j >= ROOT_CLIENT) ? (j + 1) : j;
-		assign prio_req[j] = leaf_req_valid[j] && (HIGH_MASK[C] != 0);
-		assign norm_req[j] = leaf_req_valid[j] && (HIGH_MASK[C] == 0);
+		assign prio_req[j] = leaf_req_valid_d[j] && (HIGH_MASK[C] != 0);
+		assign norm_req[j] = leaf_req_valid_c[j] && (HIGH_MASK[C] == 0);
 	end
 	endgenerate
 
@@ -1011,7 +1016,7 @@ module atg_mc_tree #(
 				.clk(clk), .rst_n(rst_n), .flush(flush_req_sk_q[grs]),
 				.in_valid(grant_v), .in_ready(req_sk_ir[grs]), .in_ready_b(), .in_ready_c(),
 				.in_data(req_sk_in[RB0 +: RBW]),
-				.out_valid(req_sk_ov[grs]), .out_valid_b(), .out_ready(r_req_ready),
+				.out_valid(req_sk_ov[grs]), .out_valid_b(), .out_ready((grs >= 4) ? r_req_ready_b : r_req_ready),
 				.out_data(req_sk_out[RB0 +: RBW])
 			);
 		end

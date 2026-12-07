@@ -2591,7 +2591,25 @@ module atg_rop_wb #(
 	wire lf_st_wait = (r_st_look && r_look_hit) || (r_st_fill && fill_done);
 
 	/* Direct 1-hot next-state signals (no 5-bit binary encode -> 4:1 mux -> 5-bit decode chain!) */
+`ifdef SYNTH_KINTEX7
+	(* keep = "true" *) wire st0_miss;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'h222222A222A222A2)) u_st0_miss (
+		.I0(st0_miss_cand), .I1(shf_nf_ok),
+		.I2(haz_v16_rep[6]), .I3(haz_vrel_or0_rep[6]),
+		.I4(haz_vhit_a_rep[6]), .I5(haz_arel_or0_rep[6]),
+		.O(st0_miss)
+	);
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true" *) wire st0_miss;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'h222222A222A222A2)) u_st0_miss (
+		.I0(st0_miss_cand), .I1(shf_nf_ok),
+		.I2(haz_v16_rep[6]), .I3(haz_vrel_or0_rep[6]),
+		.I4(haz_vhit_a_rep[6]), .I5(haz_arel_or0_rep[6]),
+		.O(st0_miss)
+	);
+`else
 	(* keep = "true" *) wire st0_miss = st0_miss_cand && !stream_hit_free;
+`endif
 	wire blend_fin_go = (r_st_blend && r_pmask_z) || r_st_bcommit;
 `ifdef SYNTH_KINTEX7
 	wire nxt_idle = idle_grp[6] ? (!idle_flush_go && !st0_miss) : (
@@ -2661,20 +2679,32 @@ module atg_rop_wb #(
 	wire nxt_flw        = (r_st_flush && r_edirty_nz) || (r_st_flw && !evw_done);
 
 `ifdef SYNTH_KINTEX7
+	(* keep = "true" *) wire st0_other_a = (nxt_rw3 | nxt_rw5) | (nxt_row | nxt_evw) | (nxt_bp1 | nxt_blend);
+	(* keep = "true" *) wire st0_other_b = (nxt_bcommit | nxt_flw) | (nxt_flush_prep | nxt_rp2);
+	wire st0_bit_w;
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'hFE)) u_st_n0 (
+		.I0(nxt_rw1), .I1(st0_other_a), .I2(st0_other_b), .O(st0_bit_w)
+	);
 	wire [4:0] st_next_full = {
 		(nxt_flush | nxt_flw) | (nxt_lp | nxt_flush_prep) | (nxt_rw6 | nxt_rp2),
 		((nxt_look | nxt_evw) | (nxt_fill | nxt_bp1)) | ((nxt_bp2 | nxt_blend) | (nxt_bwait | nxt_bcommit)),
 		((nxt_rw4 | nxt_rw5) | (nxt_rp | nxt_row)) | ((nxt_bp2 | nxt_blend) | (nxt_bwait | nxt_bcommit)) | (nxt_rw6 | nxt_rp2),
 		((nxt_rw2 | nxt_rw3) | (nxt_rp | nxt_row)) | ((nxt_fill | nxt_bp1) | (nxt_bwait | nxt_bcommit)) | (nxt_lp | nxt_flush_prep),
-		((nxt_rw1 | nxt_rw3) | (nxt_rw5 | nxt_row)) | ((nxt_evw | nxt_bp1) | (nxt_blend | nxt_bcommit)) | (nxt_flw | nxt_flush_prep | nxt_rp2)
+		st0_bit_w
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true" *) wire st0_other_a = (nxt_rw3 | nxt_rw5) | (nxt_row | nxt_evw) | (nxt_bp1 | nxt_blend);
+	(* keep = "true" *) wire st0_other_b = (nxt_bcommit | nxt_flw) | (nxt_flush_prep | nxt_rp2);
+	wire st0_bit_w;
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'hFE)) u_st_n0 (
+		.I0(nxt_rw1), .I1(st0_other_a), .I2(st0_other_b), .O(st0_bit_w)
+	);
 	wire [4:0] st_next_full = {
 		(nxt_flush | nxt_flw) | (nxt_lp | nxt_flush_prep) | (nxt_rw6 | nxt_rp2),
 		((nxt_look | nxt_evw) | (nxt_fill | nxt_bp1)) | ((nxt_bp2 | nxt_blend) | (nxt_bwait | nxt_bcommit)),
 		((nxt_rw4 | nxt_rw5) | (nxt_rp | nxt_row)) | ((nxt_bp2 | nxt_blend) | (nxt_bwait | nxt_bcommit)) | (nxt_rw6 | nxt_rp2),
 		((nxt_rw2 | nxt_rw3) | (nxt_rp | nxt_row)) | ((nxt_fill | nxt_bp1) | (nxt_bwait | nxt_bcommit)) | (nxt_lp | nxt_flush_prep),
-		((nxt_rw1 | nxt_rw3) | (nxt_rw5 | nxt_row)) | ((nxt_evw | nxt_bp1) | (nxt_blend | nxt_bcommit)) | (nxt_flw | nxt_flush_prep | nxt_rp2)
+		st0_bit_w
 	};
 `else
 	wire nxt_bw_or_bc = (r_st_blend && !r_pmask_z) || r_st_bwait;

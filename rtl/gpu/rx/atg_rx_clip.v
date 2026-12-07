@@ -846,12 +846,37 @@ module atg_rx_clip #(
 	wire [1:0] osel2_nxt_a = (st_sl_a2 == S_EMIT) ? 2'd3 : (out_raw_trig_a ? 2'd1 : ((out_pt_ok_a || out_triv_acc_a) ? 2'd2 : 2'd0));
 	wire [1:0] osel2_nxt_b = (st_sl_b2 == S_EMIT) ? 2'd3 : (out_raw_trig_b ? 2'd1 : ((out_pt_ok_b || out_triv_acc_b) ? 2'd2 : 2'd0));
 	wire [1:0] osel2_nxt_c = (st_sl_c2 == S_EMIT) ? 2'd3 : (out_raw_trig_c ? 2'd1 : ((out_pt_ok_c || out_triv_acc_c) ? 2'd2 : 2'd0));
-	(* keep = "true" *) wire [1:0] ovv1_nxt_a = out_pt_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	(* keep = "true" *) wire [1:0] ovv1_nxt_b = out_pt_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	(* keep = "true" *) wire [1:0] ovv1_nxt_c = out_pt_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire [1:0] ovv2_nxt_a = ((st_sl_a2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire [1:0] ovv2_nxt_b = ((st_sl_b2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
-	wire [1:0] ovv2_nxt_c = ((st_sl_c2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11)) ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+`ifdef SYNTH_KINTEX7
+	wire [1:0] ovv1_nxt_a;
+	wire [1:0] ovv1_nxt_b;
+	wire [1:0] ovv1_nxt_c;
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv1a0 (.I0(out_pt_ok_a), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_a[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv1a1 (.I0(out_pt_ok_a), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_a[1]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv1b0 (.I0(out_pt_ok_b), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_b[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv1b1 (.I0(out_pt_ok_b), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_b[1]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv1c0 (.I0(out_pt_ok_c), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_c[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv1c1 (.I0(out_pt_ok_c), .I1(kind[1]), .I2(kind[0]), .O(ovv1_nxt_c[1]));
+`else
+	(* keep = "true", dont_touch = "true" *) wire [1:0] ovv1_nxt_a = out_pt_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	(* keep = "true", dont_touch = "true" *) wire [1:0] ovv1_nxt_b = out_pt_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	(* keep = "true", dont_touch = "true" *) wire [1:0] ovv1_nxt_c = out_pt_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+`endif
+	wire ovv2_ok_a = (st_sl_a2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire ovv2_ok_b = (st_sl_b2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire ovv2_ok_c = (st_sl_c2 == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+`ifdef SYNTH_KINTEX7
+	wire [1:0] ovv2_nxt_a, ovv2_nxt_b, ovv2_nxt_c;
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv2a0 (.I0(ovv2_ok_a), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_a[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv2a1 (.I0(ovv2_ok_a), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_a[1]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv2b0 (.I0(ovv2_ok_b), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_b[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv2b1 (.I0(ovv2_ok_b), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_b[1]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_ovv2c0 (.I0(ovv2_ok_c), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_c[0]));
+	(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h45)) u_ovv2c1 (.I0(ovv2_ok_c), .I1(kind[1]), .I2(kind[0]), .O(ovv2_nxt_c[1]));
+`else
+	wire [1:0] ovv2_nxt_a = ovv2_ok_a ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv2_nxt_b = ovv2_ok_b ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+	wire [1:0] ovv2_nxt_c = ovv2_ok_c ? 2'd0 : ((kind == 2'd1) ? 2'd1 : 2'd2);
+`endif
 	wire owe0_nxt_a = out_all_trig_a || (st_sl_a0 == S_EMIT && es == 3'd1);
 	wire owe0_nxt_b = out_all_trig_b || (st_sl_b0 == S_EMIT && es == 3'd1);
 	wire owe0_nxt_c = out_all_trig_c || (st_sl_c0 == S_EMIT && es == 3'd1);
@@ -929,8 +954,11 @@ module atg_rx_clip #(
 
 	(* keep = "true", dont_touch = "true" *) wire ent_we_lo = (st == S_IDLE) && (rk_ent_lo || prim_valid);
 	(* keep = "true", dont_touch = "true" *) wire ent_we_hi = (st == S_IDLE) && (rk_ent_hi || prim_valid);
-	(* keep = "true", dont_touch = "true" *) wire hdr_we_lo = (st == S_OUT)  && !(cl_valid && cl_ready);
-	(* keep = "true", dont_touch = "true" *) wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
+	(* keep = "true", dont_touch = "true" *) wire hdr_we_lo  = (st == S_OUT)  && !(cl_valid && cl_ready);
+	(* keep = "true", dont_touch = "true" *) wire hdr_we_pid = (st == S_OUT)  && !(cl_valid && cl_ready);
+	(* keep = "true", dont_touch = "true" *) wire hdr_we_hi  = (st == S_OUT)  && !(cl_valid && cl_ready);
+	(* keep = "true", dont_touch = "true" *) wire prim_id_we  = (st == S_IDLE) && prim_valid;
+	(* keep = "true", dont_touch = "true" *) wire prim_cnt_we = (st == S_IDLE) && prim_valid;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -940,18 +968,16 @@ module atg_rx_clip #(
 			cur_prim_id_r <= 15'd0;
 			r_out_prim_id <= 15'd0;
 		end else begin
-			if (st == S_IDLE && prim_valid) begin
-				cur_prim_id_r <= prim_cnt_r;
-				prim_cnt_r    <= prim_last ? 15'd0 : prim_cnt_nxt;
-			end
+			if (prim_id_we)  cur_prim_id_r <= prim_cnt_r;
+			if (prim_cnt_we) prim_cnt_r    <= prim_last ? 15'd0 : prim_cnt_nxt;
 			if (ent_we_lo)
 				ent[11:0]  <= rk_ent_lo ? 12'd0 : prim_vtx[11:0];
 			if (ent_we_hi)
 				ent[23:12] <= rk_ent_hi ? 12'd0 : prim_vtx[23:12];
-			if (hdr_we_lo) begin
+			if (hdr_we_lo)
 				r_out_hdr[15:0]  <= ent[15:0];
+			if (hdr_we_pid)
 				r_out_prim_id    <= cur_prim_id_r;
-			end
 			if (hdr_we_hi)
 				r_out_hdr[29:16] <= {kind, raw, ofl ? fl : 3'd0, ent[23:16]};
 		end

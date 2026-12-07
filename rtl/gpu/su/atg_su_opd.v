@@ -679,14 +679,85 @@ module atg_su_opd #(
 	am_add #(.W(4)) u_acl_hi (.a(a_cl_hi0), .b(4'd1), .ci(1'b0), .s(a_cl_hi1), .co(a_cl_hi_co_unused));
 	wire [DW-1:0] a_cl_comb;
 	wire [DW-1:0] a_vtx_r, a_inst_r;
-	(* ram_style = "distributed" *) reg [31:0] sys_vtx_mem  [0:(1<<(WARP_W+5))-1];
-	(* ram_style = "distributed" *) reg [31:0] sys_inst_mem [0:(1<<(WARP_W+5))-1];
-	always @(posedge clk) begin
-		if (vl_sys_we && !vl_sys_sel)
-			sys_vtx_mem[{vl_sys_warp, vl_sys_lane}] <= vl_sys_data;
-		if (vl_sys_we &&  vl_sys_sel)
-			sys_inst_mem[{vl_sys_warp, vl_sys_lane}] <= vl_sys_data;
-	end
+	wire [31:0] sys_vtx_rd [0:31];
+	wire [31:0] sys_inst_rd [0:31];
+	wire [31:0] sys_vtx_b_rd [0:31];
+	wire [31:0] sys_inst_b_rd [0:31];
+	wire [WARP_W-1:0] a_q_warp_m [0:7];
+	wire [WARP_W-1:0] vl_sys_warp_g_lo [0:15];
+	wire [WARP_W-1:0] vl_sys_warp_g_hi [0:15];
+	wire [31:0] vl_sys_data_g [0:15];
+	genvar gsl, gsb, gsw;
+	generate
+		for (gsl = 0; gsl < 8; gsl = gsl + 1) begin : g_sys_wm
+`ifdef SYNTH_KINTEX7
+			for (gsw = 0; gsw < WARP_W; gsw = gsw + 1) begin : g_wmb
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqwm (.I0(a_q_warp[gsw]), .O(a_q_warp_m[gsl][gsw]));
+			end
+`else
+			assign a_q_warp_m[gsl] = a_q_warp;
+`endif
+		end
+		for (gsl = 0; gsl < 16; gsl = gsl + 1) begin : g_sys_wg
+`ifdef SYNTH_KINTEX7
+			for (gsw = 0; gsw < WARP_W; gsw = gsw + 1) begin : g_vlwb
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vlwgl (.I0(vl_sys_warp[gsw]), .O(vl_sys_warp_g_lo[gsl][gsw]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vlwgh (.I0(vl_sys_warp[gsw]), .O(vl_sys_warp_g_hi[gsl][gsw]));
+			end
+			for (gsb = 0; gsb < 32; gsb = gsb + 1) begin : g_vldb
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vldg (.I0(vl_sys_data[gsb]), .O(vl_sys_data_g[gsl][gsb]));
+			end
+`else
+			assign vl_sys_warp_g_lo[gsl] = vl_sys_warp;
+			assign vl_sys_warp_g_hi[gsl] = vl_sys_warp;
+			assign vl_sys_data_g[gsl]    = vl_sys_data;
+`endif
+		end
+		for (gsl = 0; gsl < 32; gsl = gsl + 1) begin : g_sys_lane
+			(* ram_style = "registers" *) reg [31:0] sys_vtx_m  [0:(1<<WARP_W)-1];
+			(* ram_style = "registers" *) reg [31:0] sys_inst_m [0:(1<<WARP_W)-1];
+			wire we_vtx_base  = vl_sys_we && !vl_sys_sel && (vl_sys_lane == gsl[4:0]);
+			wire we_inst_base = vl_sys_we &&  vl_sys_sel && (vl_sys_lane == gsl[4:0]);
+			wire we_vtx_lo, we_vtx_hi, we_inst_lo, we_inst_hi;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvl (.I0(we_vtx_base),  .O(we_vtx_lo));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvh (.I0(we_vtx_base),  .O(we_vtx_hi));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wil (.I0(we_inst_base), .O(we_inst_lo));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wih (.I0(we_inst_base), .O(we_inst_hi));
+`else
+			assign we_vtx_lo  = we_vtx_base;
+			assign we_vtx_hi  = we_vtx_base;
+			assign we_inst_lo = we_inst_base;
+			assign we_inst_hi = we_inst_base;
+`endif
+			always @(posedge clk) begin
+				if (we_vtx_lo)
+					sys_vtx_m[vl_sys_warp_g_lo[gsl >> 1]][15:0]  <= vl_sys_data_g[gsl >> 1][15:0];
+				if (we_vtx_hi)
+					sys_vtx_m[vl_sys_warp_g_hi[gsl >> 1]][31:16] <= vl_sys_data_g[gsl >> 1][31:16];
+				if (we_inst_lo)
+					sys_inst_m[vl_sys_warp_g_lo[gsl >> 1]][15:0]  <= vl_sys_data_g[gsl >> 1][15:0];
+				if (we_inst_hi)
+					sys_inst_m[vl_sys_warp_g_hi[gsl >> 1]][31:16] <= vl_sys_data_g[gsl >> 1][31:16];
+			end
+			for (gsb = 0; gsb < 4; gsb = gsb + 1) begin : g_sys_byte
+				wire [WARP_W-1:0] aq_wv, aq_wi;
+`ifdef SYNTH_KINTEX7
+				for (gsw = 0; gsw < WARP_W; gsw = gsw + 1) begin : g_aqwb
+					(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqwv (.I0(a_q_warp_m[gsl >> 2][gsw]), .O(aq_wv[gsw]));
+					(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqwi (.I0(a_q_warp_m[gsl >> 2][gsw]), .O(aq_wi[gsw]));
+				end
+`else
+				assign aq_wv = a_q_warp_m[gsl >> 2];
+				assign aq_wi = a_q_warp_m[gsl >> 2];
+`endif
+				assign sys_vtx_rd[gsl][gsb*8 +: 8]  = sys_vtx_m[aq_wv][gsb*8 +: 8];
+				assign sys_inst_rd[gsl][gsb*8 +: 8] = sys_inst_m[aq_wi][gsb*8 +: 8];
+			end
+			assign sys_vtx_b_rd[gsl]  = (REG_IO == 0) ? sys_vtx_m[b_warp]  : 32'd0;
+			assign sys_inst_b_rd[gsl] = (REG_IO == 0) ? sys_inst_m[b_warp] : 32'd0;
+		end
+	endgenerate
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] a_lid_run_b;
 	reg a_lid_run, a_lid_done;
 	reg [3:0] a_lid_cnt;
@@ -737,9 +808,31 @@ module atg_su_opd #(
 				.bo(a_dm_sub_bo)
 			);
 			wire a_dm_sub_hi_unused = a_dm_sub_d[8];
-			wire [7:0] a_dm_r_nxt = !a_dm_sub_bo ? a_dm_sub_d[7:0] : {a_dm_r[6:0], a_dm_n[7]};
-			wire [7:0] a_dm_q_nxt = {a_dm_q[6:0], !a_dm_sub_bo};
+			wire dm_bo_r_lo, dm_bo_r_hi, dm_bo_q;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dmbrl (.I0(a_dm_sub_bo), .O(dm_bo_r_lo));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dmbrh (.I0(a_dm_sub_bo), .O(dm_bo_r_hi));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dmbq  (.I0(a_dm_sub_bo), .O(dm_bo_q));
+`else
+			assign dm_bo_r_lo = a_dm_sub_bo;
+			assign dm_bo_r_hi = a_dm_sub_bo;
+			assign dm_bo_q    = a_dm_sub_bo;
+`endif
+			wire [7:0] a_dm_r_nxt = {
+				!dm_bo_r_hi ? a_dm_sub_d[7:4] : a_dm_r[6:3],
+				!dm_bo_r_lo ? a_dm_sub_d[3:0] : {a_dm_r[2:0], a_dm_n[7]}
+			};
+			wire [7:0] a_dm_q_nxt = {a_dm_q[6:0], !dm_bo_q};
 			wire a_cl_we_l = (REG_IO != 0) && a_act_pre_r[la % 7] && !a_wait_pre_r[la % 7] && en_post_opd11[la % 8] && !a_lid_run_b[la] && !a_lid_done;
+			wire [7:0] a_cl_we_b;
+`ifdef SYNTH_KINTEX7
+			genvar gclw;
+			for (gclw = 0; gclw < 8; gclw = gclw + 1) begin : g_aclwb
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aclwb (.I0(a_cl_we_l), .O(a_cl_we_b[gclw]));
+			end
+`else
+			assign a_cl_we_b = {8{a_cl_we_l}};
+`endif
 
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
@@ -755,29 +848,45 @@ module atg_su_opd #(
 					a_dm_orig <= 8'd0;
 					a_dm_dx   <= 8'd0;
 					a_dm_dy   <= 8'd0;
-				end else if (a_cl_we_l) begin
-					a_cl_l   <= a_cl_s;
-					a_vtx_l  <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_mem[{a_q_warp, a_ln}] : 32'd0;
-					a_inst_l <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_mem[{a_q_warp, a_ln}] : 32'd0;
-					a_dm_n   <= a_cl_s[7:0];
-					a_dm_r   <= 8'd0;
-					a_dm_q   <= 8'd0;
-					a_dm_dx  <= q_ext[7:0];
-					a_dm_dy  <= q_ext[15:8];
-				end else if (a_lid_run_b[la]) begin
-					if (a_lid_p0_end_b[la]) begin
-						a_lidx_l  <= (a_dm_dx == 8'd0) ? a_cl_l[7:0] : (a_dm_dx == 8'd1) ? 8'd0 : a_dm_r_nxt;
-						a_dm_n    <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
-						a_dm_orig <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
-						a_dm_r    <= 8'd0;
-						a_dm_q    <= 8'd0;
-					end else if (a_lid_p1_end_b[la]) begin
-						a_lidy_l  <= (a_dm_dx == 8'd0) ? 8'd0 : (a_dm_dy == 8'd0) ? a_dm_orig : (a_dm_dy == 8'd1) ? 8'd0 : a_dm_r_nxt;
-						a_lidz_l  <= (a_dm_dx == 8'd0 || a_dm_dy == 8'd0) ? 8'd0 : (a_dm_dy == 8'd1) ? a_dm_orig : a_dm_q_nxt;
-					end else begin
-						a_dm_n <= {a_dm_n[6:0], 1'b0};
-						a_dm_r <= a_dm_r_nxt;
-						a_dm_q <= a_dm_q_nxt;
+				end else begin
+					if (a_cl_we_b[0]) a_cl_l <= a_cl_s;
+					if (a_cl_we_b[1]) a_vtx_l[15:0]  <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_rd[a_ln][15:0]  : 16'd0;
+					if (a_cl_we_b[2]) a_vtx_l[31:16] <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_rd[a_ln][31:16] : 16'd0;
+					if (a_cl_we_b[3]) a_inst_l[15:0]  <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_rd[a_ln][15:0]  : 16'd0;
+					if (a_cl_we_b[4]) a_inst_l[31:16] <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_rd[a_ln][31:16] : 16'd0;
+					if (a_cl_we_b[5]) begin
+						a_dm_n <= a_cl_s[7:0];
+						a_dm_r <= 8'd0;
+					end else if (a_lid_run_b[la]) begin
+						if (a_lid_p0_end_b[la]) begin
+							a_dm_n <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
+							a_dm_r <= 8'd0;
+						end else if (!a_lid_p1_end_b[la]) begin
+							a_dm_n <= {a_dm_n[6:0], 1'b0};
+							a_dm_r <= a_dm_r_nxt;
+						end
+					end
+					if (a_cl_we_b[6]) begin
+						a_dm_dx <= q_ext[7:0];
+						a_dm_dy <= q_ext[15:8];
+					end
+					if (a_cl_we_b[7]) begin
+						a_dm_q <= 8'd0;
+					end else if (a_lid_run_b[la]) begin
+						if (a_lid_p0_end_b[la]) begin
+							a_dm_orig <= (a_dm_dx == 8'd1) ? a_cl_l[7:0] : a_dm_q_nxt;
+							a_dm_q    <= 8'd0;
+						end else if (!a_lid_p1_end_b[la]) begin
+							a_dm_q <= a_dm_q_nxt;
+						end
+					end
+					if (!a_cl_we_b[0] && a_lid_run_b[la]) begin
+						if (a_lid_p0_end_b[la])
+							a_lidx_l <= (a_dm_dx == 8'd0) ? a_cl_l[7:0] : (a_dm_dx == 8'd1) ? 8'd0 : a_dm_r_nxt;
+						else if (a_lid_p1_end_b[la]) begin
+							a_lidy_l <= (a_dm_dx == 8'd0) ? 8'd0 : (a_dm_dy == 8'd0) ? a_dm_orig : (a_dm_dy == 8'd1) ? 8'd0 : a_dm_r_nxt;
+							a_lidz_l <= (a_dm_dx == 8'd0 || a_dm_dy == 8'd0) ? 8'd0 : (a_dm_dy == 8'd1) ? a_dm_orig : a_dm_q_nxt;
+						end
 					end
 				end
 			end
@@ -2249,9 +2358,9 @@ module atg_su_opd #(
 			wire [15:0] dm_x = divmod8_fn(cl_s[7:0], b_q_ext[7:0]);
 			wire [15:0] dm_y = (b_q_ext[7:0] == 8'd0) ? 16'd0 : (b_q_ext[15:8] == 8'd0) ? {8'd0, dm_x[15:8]} : divmod8_fn(dm_x[15:8], b_q_ext[15:8]);
 			wire is_vs_b = (b_q_info[ATG_WI_KIND +: 2] == 2'd0);
-			wire [31:0] cl_1 = ((b_n1 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n1 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n1 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n1 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n1 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
-			wire [31:0] cl_2 = ((b_n2 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n2 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n2 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n2 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n2 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
-			wire [31:0] cl_3 = ((b_n3 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n3 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n3 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n3 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n3 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
+			wire [31:0] cl_1 = ((b_n1 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n1 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n1 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n1 == 7'd120 && is_vs_b) ? sys_vtx_b_rd[ln] : (b_n1 == 7'd121 && is_vs_b) ? sys_inst_b_rd[ln] : cl;
+			wire [31:0] cl_2 = ((b_n2 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n2 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n2 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n2 == 7'd120 && is_vs_b) ? sys_vtx_b_rd[ln] : (b_n2 == 7'd121 && is_vs_b) ? sys_inst_b_rd[ln] : cl;
+			wire [31:0] cl_3 = ((b_n3 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n3 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n3 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n3 == 7'd120 && is_vs_b) ? sys_vtx_b_rd[ln] : (b_n3 == 7'd121 && is_vs_b) ? sys_inst_b_rd[ln] : cl;
 
 			/* Early operand paths: evaluated in parallel from register sources */
 			wire fwd_hit_1 = (hit_alu_ex4_1 && fwd_alu_ex4_lanes[l]) ||

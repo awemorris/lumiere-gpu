@@ -269,6 +269,8 @@ module atg_rop_ms #(
 	endgenerate
 `endif
 
+	(* keep = "true" *) wire we_ms_ctrl_a = st_we && (st_idx == GHCI_S_MS_CTRL);
+	(* keep = "true" *) wire we_ms_ctrl_b = st_we && (st_idx == GHCI_S_MS_CTRL);
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
 			ms4_rep <= 6'd0;
@@ -308,9 +310,11 @@ module atg_rop_ms #(
 `else
 			zf_le_r <= zf_le;
 `endif
-			if (st_we && st_idx == GHCI_S_MS_CTRL) begin
+			if (we_ms_ctrl_a) begin
 				ms4_rep <= {6{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
 				ms2_rep <= {6{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+			end
+			if (we_ms_ctrl_b) begin
 				a2c <= st_wdata[8];
 				a2one <= st_wdata[9];
 				a2one_rep <= {8{st_wdata[9]}};
@@ -477,8 +481,9 @@ module atg_rop_ms #(
 	wire [3:0] en_prep_mid;
 	wire [1:0] en_d1_mid;
 	wire [17:0] en_zr_buf;
-	wire [3:0] en_col_mid;
+	wire [4:0] en_col_mid;
 	wire [65:0] en_col_buf;
+	wire [7:0] en_col_alpha_hi;
 	wire [7:0] a2one_sel_buf;
 	genvar g_zds, g_cb;
 	generate
@@ -493,7 +498,7 @@ module atg_rop_ms #(
 	for (g_zds = 0; g_zds < 2; g_zds = g_zds + 1) begin : g_pd_mid
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dm (.I0(en_d1_load), .O(en_d1_mid[g_zds]));
 	end
-	for (g_zds = 0; g_zds < 12; g_zds = g_zds + 1) begin : g_buf_zr
+	for (g_zds = 0; g_zds < 13; g_zds = g_zds + 1) begin : g_buf_zr
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bzr (
 			.I0(en_if_mid[g_zds / 6]), .O(en_zr_buf[g_zds])
 		);
@@ -506,7 +511,9 @@ module atg_rop_ms #(
 	end
 	always @(posedge clk) begin
 		if (en_zr_buf[8])
-			r_a2c_4x <= i_a2c_4x_w;
+			r_a2c_4x[7:0] <= i_a2c_4x_w[7:0];
+		if (en_zr_buf[12])
+			r_a2c_4x[15:8] <= i_a2c_4x_w[15:8];
 		if (en_zr_buf[11])
 			r_a2c_1x <= i_a2c_1x_w;
 		if (en_zr_buf[9])
@@ -515,14 +522,19 @@ module atg_rop_ms #(
 			r_mask <= i_mask;
 	end
 
-	for (g_zds = 0; g_zds < 4; g_zds = g_zds + 1) begin : g_col_mid
+	for (g_zds = 0; g_zds < 5; g_zds = g_zds + 1) begin : g_col_mid
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cm (
 			.I0(en_idle_only), .O(en_col_mid[g_zds])
 		);
 	end
 	for (g_zds = 0; g_zds < 66; g_zds = g_zds + 1) begin : g_col_leaf
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cl (
-			.I0(en_col_mid[g_zds / 17]), .O(en_col_buf[g_zds])
+			.I0(en_col_mid[g_zds / 14]), .O(en_col_buf[g_zds])
+		);
+	end
+	for (g_zds = 0; g_zds < 8; g_zds = g_zds + 1) begin : g_col_ahi
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cahi (
+			.I0(en_col_mid[4]), .O(en_col_alpha_hi[g_zds])
 		);
 	end
 	for (g_zds = 0; g_zds < 8; g_zds = g_zds + 1) begin : g_a2one_leaf
@@ -545,9 +557,18 @@ module atg_rop_ms #(
 		end else begin : g_non_alpha_d
 			assign col_d_in = i_color[16 * g_zds +: 16];
 		end
-		always @(posedge clk) begin
-			if (en_col_buf[g_zds])
-				o_color[16 * g_zds +: 16] <= col_d_in;
+		if (IS_ALPHA) begin : g_reg_ca
+			always @(posedge clk) begin
+				if (en_col_buf[g_zds])
+					o_color[16 * g_zds +: 8] <= col_d_in[7:0];
+				if (en_col_alpha_hi[ALPHA_IDX])
+					o_color[16 * g_zds + 8 +: 8] <= col_d_in[15:8];
+			end
+		end else begin : g_reg_cn
+			always @(posedge clk) begin
+				if (en_col_buf[g_zds])
+					o_color[16 * g_zds +: 16] <= col_d_in;
+			end
 		end
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync)
@@ -665,9 +686,18 @@ module atg_rop_ms #(
 		end else begin : g_non_alpha_d
 			assign col_d_in = i_color[16 * g_zds +: 16];
 		end
-		always @(posedge clk) begin
-			if (en_col_buf[g_zds])
-				o_color[16 * g_zds +: 16] <= col_d_in;
+		if (IS_ALPHA) begin : g_reg_ca
+			always @(posedge clk) begin
+				if (en_col_buf[g_zds])
+					o_color[16 * g_zds +: 8] <= col_d_in[7:0];
+				if (en_col_alpha_hi[ALPHA_IDX])
+					o_color[16 * g_zds + 8 +: 8] <= col_d_in[15:8];
+			end
+		end else begin : g_reg_cn
+			always @(posedge clk) begin
+				if (en_col_buf[g_zds])
+					o_color[16 * g_zds +: 16] <= col_d_in;
+			end
 		end
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync)
@@ -1083,12 +1113,16 @@ module atg_rop_ms #(
 			am_add #(.W(5)) u_add_c1 (.a(c_next), .b(5'd1), .ci(1'b0), .s(c1_inc), .co(c1_co_unused));
 			wire [4:0] c1 = c_next;
 `ifdef SYNTH_KINTEX7
-			wire [1:0] co_hi_a, co_hi_b;
+			wire [1:0] co_hi_a, co_hi_b, co_hi_c, co_hi_d;
 			wire [1:0] c1_hi_a, c1_hi_b, c1_lo_a, c1_lo_b;
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh0a (.I0(co[2]), .O(co_hi_a[0]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh1a (.I0(co[3]), .O(co_hi_a[1]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh0b (.I0(co[2]), .O(co_hi_b[0]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh1b (.I0(co[3]), .O(co_hi_b[1]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh0c (.I0(co[2]), .O(co_hi_c[0]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh1c (.I0(co[3]), .O(co_hi_c[1]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh0d (.I0(co[2]), .O(co_hi_d[0]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_coh1d (.I0(co[3]), .O(co_hi_d[1]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1h0a (.I0(c1[2]), .O(c1_hi_a[0]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1h1a (.I0(c1[3]), .O(c1_hi_a[1]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1h0b (.I0(c1[2]), .O(c1_hi_b[0]));
@@ -1131,8 +1165,8 @@ module atg_rop_ms #(
 			(* keep = "true", dont_touch = "true" *) wire fa_gt1_b   = fa_r[30] | (fa_e7f & fa_r[23] & fa_mant_nz);
 			(* keep = "true" *) wire zexp_sel_a = zexp[co_hi_a];
 			(* keep = "true" *) wire zexp_sel_b = zexp[co_hi_b];
-			(* keep = "true" *) wire [15:0] z_sel_a = z[{co_hi_a, 1'b0, 4'b0000} +: 16];
-			(* keep = "true" *) wire [15:0] z_sel_b = z[{co_hi_b, 1'b1, 4'b0000} +: 16];
+			(* keep = "true" *) wire [15:0] z_sel_a = {z[{co_hi_c, 1'b0, 4'b1000} +: 8], z[{co_hi_a, 1'b0, 4'b0000} +: 8]};
+			(* keep = "true" *) wire [15:0] z_sel_b = {z[{co_hi_d, 1'b1, 4'b1000} +: 8], z[{co_hi_b, 1'b1, 4'b0000} +: 8]};
 			wire [31:0] zs4 = {
 				zexp_sel_b ? z_sel_b : (!dc[1] ? (zcl_zero_b ? 16'd0 : (fa_gt1_b ? ONE[31:16] : fa_r[31:16])) : fa_r[31:16]),
 				zexp_sel_a ? z_sel_a : ((!dc[1] && zcl_zero_or_gt1_a) ? 16'd0 : fa_r[15:0])
@@ -1154,8 +1188,8 @@ module atg_rop_ms #(
 			};
 			(* keep = "true" *) wire zexp_sel_a = zexp[co_hi_a];
 			(* keep = "true" *) wire zexp_sel_b = zexp[co_hi_b];
-			(* keep = "true" *) wire [15:0] z_sel_a = z[{co_hi_a, 1'b0, 4'b0000} +: 16];
-			(* keep = "true" *) wire [15:0] z_sel_b = z[{co_hi_b, 1'b1, 4'b0000} +: 16];
+			(* keep = "true" *) wire [15:0] z_sel_a = {z[{co_hi_c, 1'b0, 4'b1000} +: 8], z[{co_hi_a, 1'b0, 4'b0000} +: 8]};
+			(* keep = "true" *) wire [15:0] z_sel_b = {z[{co_hi_d, 1'b1, 4'b1000} +: 8], z[{co_hi_b, 1'b1, 4'b0000} +: 8]};
 			wire [31:0] zs4 = {
 				zexp_sel_b ? z_sel_b : zcl[31:16],
 				zexp_sel_a ? z_sel_a : zcl[15:0]

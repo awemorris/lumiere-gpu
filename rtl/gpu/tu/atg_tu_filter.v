@@ -147,8 +147,12 @@ module atg_tu_filter #(
 	endgenerate
 	am_add #(.W(2)) u_k_wv_exp (.a(k_wv_exp_g_r), .b(2'd0), .ci(1'b1), .s(k_inc_wv_exp), .co(k_wv_exp_nc));
 
+	reg idle_r;
+	wire st_next_idle = !take && ((st == RUN && k == 2'd3) || (st == IDLE));
+	wire mid_next_z   = take ? !tc_ctl[4] : !mid;
+
 	assign tc_ready = rdy;
-	assign idle = st == IDLE && !mid && nq == 3'd0;
+	assign idle = idle_r;
 
 	/* nq + (a last pass taken) - (a quad returned) */
 	am_add #(.W(3)) u_nq (.a(nq), .b({3{fifo_pop}}), .ci(take && !tc_ctl[4]), .s(nq_main_n),
@@ -165,6 +169,7 @@ module atg_tu_filter #(
 			mid <= 1'b0;
 			nq <= 3'd0;
 			nq_lt4_r <= 5'h1F;
+			idle_r <= 1'b1;
 			rdy <= 1'b1;
 			rdy_d_r <= 5'h1F;
 			rdy_tk_r <= 10'h3FF;
@@ -172,6 +177,7 @@ module atg_tu_filter #(
 		end else begin
 			nq <= nq_main_n;
 			nq_lt4_r <= {5{(nq_main_n != 3'd4)}};
+			idle_r <= st_next_idle && mid_next_z && (nq_main_n == 3'd0);
 			rdy <= rdy_d_g[4];
 			rdy_d_r <= rdy_d_g;
 			rdy_tk_r <= {10{rdy_d_g[4]}};

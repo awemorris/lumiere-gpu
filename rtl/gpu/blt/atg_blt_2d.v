@@ -2308,8 +2308,8 @@ module atg_blt_2d #(
 	wire can_wr = q_free_leg && !fail_raw;
 	wire wr_go = r_st_wr && can_wr;
 
-	(* keep = "true" *) wire leg_req_needed = r_st_wr || (wr_idle && (r_st_drd || (r_st_crd && (rd_first || rd_second))));
-	wire leg_issue = q_free_leg && !fail_raw && leg_req_needed;
+	wire leg_rd_needed = wr_idle && (r_st_drd || (r_st_crd && (rd_first || rd_second)));
+	wire leg_issue = q_free_leg && !fail_raw && (r_st_wr || leg_rd_needed);
 	wire wr_go_ctl = wr_go;
 
 `ifdef SYNTH_KINTEX7
@@ -3571,7 +3571,7 @@ module atg_blt_2d #(
 		end
 	end
 
-	wire bst_can_fill_p = p_valid_fill && (!bank_active[bw_bank_dup] || !bank_closed[bw_bank_dup]);
+	wire bst_can_fill_p = p_valid && (!bank_active[bw_bank_dup] || !bank_closed[bw_bank_dup]);
 	wire bst_rd_need = mc_issue;
 
 `ifdef SYNTH_KINTEX7
@@ -6215,7 +6215,7 @@ module atg_blt_2d #(
 			m_burst <= 1'b0;
 		end else if (ik_cfg_ctl) begin
 			m_burst <= !o_blend;
-		end else if (r_st_start1) begin
+		end else if (r_st_start1_c) begin
 			m_burst <= m_burst && !((&r_sb_eq) && !mr_leg_a && r_smear_x);
 		end
 	end
@@ -6283,10 +6283,10 @@ module atg_blt_2d #(
 	genvar g_dpx;
 	generate
 		for (g_dpx = 1; g_dpx <= US; g_dpx = g_dpx + 1) begin : g_dpx_neg_fast
-			assign dpx_neg_n[g_dpx]    = dpx_neg_p[g_dpx]    ^ ((|dpx_neg_p[g_dpx-1:0])    & !m_rev);
-			assign dpx_tile_n[g_dpx]   = dpx_tile_p[g_dpx]   ^ ((|dpx_tile_p[g_dpx-1:0])   & !m_rev);
-			assign dpx_str_n[g_dpx]    = dpx_str_p[g_dpx]    ^ ((|dpx_str_p[g_dpx-1:0])    & !m_rev);
-			assign dpx_back_t_n[g_dpx] = dpx_back_t_p[g_dpx] ^ ((|dpx_back_t_p[g_dpx-1:0]) & !m_rev);
+			assign dpx_neg_n[g_dpx]    = dpx_neg_p[g_dpx]    ^ ((|dpx_neg_p[g_dpx-1:0])    & !r_mr_buf[60]);
+			assign dpx_tile_n[g_dpx]   = dpx_tile_p[g_dpx]   ^ ((|dpx_tile_p[g_dpx-1:0])   & !r_mr_buf[61]);
+			assign dpx_str_n[g_dpx]    = dpx_str_p[g_dpx]    ^ ((|dpx_str_p[g_dpx-1:0])    & !r_mr_buf[62]);
+			assign dpx_back_t_n[g_dpx] = dpx_back_t_p[g_dpx] ^ ((|dpx_back_t_p[g_dpx-1:0]) & !r_mr_buf[63]);
 		end
 	endgenerate
 	assign dpx_norm_neg =

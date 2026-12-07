@@ -191,9 +191,15 @@ module atg_cp_indirect (
 	wire [15:0] stride_nz_w = (stride != 32'd0) ? stride[15:0] : (is_indexed ? 16'd20 : 16'd16);
 	wire stride_zero_w = (stride == 32'd0);
 
+`ifdef SYNTH_KINTEX7
+	wire ind_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_ind_rst_h (.I0(rst_n), .O(ind_rst_high));
+`else
+	wire ind_rst_high = ~rst_n;
+`endif
 	integer ow;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge ind_rst_high) begin
+		if (ind_rst_high) begin
 			st <= S_IDLE;
 			st_b <= S_IDLE;
 			cur_addr <= 32'd0;

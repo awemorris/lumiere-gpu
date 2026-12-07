@@ -509,9 +509,9 @@ module atg_tlb_l1 #(
 	endgenerate
 
 	/* Decoupled 8:1 Multiplexers (<= 20 fanout per select bit) */
-	wire [SET_W-1:0] sel_pfn_lo_a, sel_pfn_lo_a2, sel_pfn_lo_b, sel_pfn_lo_b2;
-	wire [SET_W-1:0] sel_pfn_hi_a, sel_pfn_hi_a2, sel_pfn_hi_b;
-	wire [SET_W-1:0] sel_flg_a,    sel_flg_b;
+	wire [SET_W-1:0] sel_pfn_lo_a, sel_pfn_lo_a2, sel_pfn_lo_a3, sel_pfn_lo_b, sel_pfn_lo_b2;
+	wire [SET_W-1:0] sel_pfn_hi_a, sel_pfn_hi_a2, sel_pfn_hi_a3, sel_pfn_hi_b;
+	wire [SET_W-1:0] sel_flg_a, sel_flg_a2, sel_flg_b;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a0  (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_a[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a1  (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_a[1]));
@@ -519,6 +519,9 @@ module atg_tlb_l1 #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a20 (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_a2[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a21 (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_a2[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a22 (.I0(req_set_pfn_lo[2]), .O(sel_pfn_lo_a2[2]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a30 (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_a3[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a31 (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_a3[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_a32 (.I0(req_set_pfn_lo[2]), .O(sel_pfn_lo_a3[2]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_b0  (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_b[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_b1  (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_b[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_plo_b2  (.I0(req_set_pfn_lo[2]), .O(sel_pfn_lo_b[2]));
@@ -532,6 +535,9 @@ module atg_tlb_l1 #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a20 (.I0(req_set_pfn_hi[0]), .O(sel_pfn_hi_a2[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a21 (.I0(req_set_pfn_hi[1]), .O(sel_pfn_hi_a2[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a22 (.I0(req_set_pfn_hi[2]), .O(sel_pfn_hi_a2[2]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a30 (.I0(req_set_pfn_hi[0]), .O(sel_pfn_hi_a3[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a31 (.I0(req_set_pfn_hi[1]), .O(sel_pfn_hi_a3[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_a32 (.I0(req_set_pfn_hi[2]), .O(sel_pfn_hi_a3[2]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_b0  (.I0(req_set_pfn_hi[0]), .O(sel_pfn_hi_b[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_b1  (.I0(req_set_pfn_hi[1]), .O(sel_pfn_hi_b[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_phi_b2  (.I0(req_set_pfn_hi[2]), .O(sel_pfn_hi_b[2]));
@@ -539,6 +545,9 @@ module atg_tlb_l1 #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla_0   (.I0(req_set_flg[0]), .O(sel_flg_a[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla_1   (.I0(req_set_flg[1]), .O(sel_flg_a[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla_2   (.I0(req_set_flg[2]), .O(sel_flg_a[2]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla2_0  (.I0(req_set_flg[0]), .O(sel_flg_a2[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla2_1  (.I0(req_set_flg[1]), .O(sel_flg_a2[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_fla2_2  (.I0(req_set_flg[2]), .O(sel_flg_a2[2]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_flb_0   (.I0(req_set_flg[0]), .O(sel_flg_b[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_flb_1   (.I0(req_set_flg[1]), .O(sel_flg_b[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_flb_2   (.I0(req_set_flg[2]), .O(sel_flg_b[2]));
@@ -547,6 +556,7 @@ module atg_tlb_l1 #(
 	assign sel_pfn_lo_a[1] = req_set_pfn_lo[1];
 	assign sel_pfn_lo_a[2] = req_set_pfn_lo[2];
 	assign sel_pfn_lo_a2 = sel_pfn_lo_a;
+	assign sel_pfn_lo_a3 = sel_pfn_lo_a;
 	assign sel_pfn_lo_b[0] = req_set_pfn_lo[0];
 	assign sel_pfn_lo_b[1] = req_set_pfn_lo[1];
 	assign sel_pfn_lo_b[2] = req_set_pfn_lo[2];
@@ -556,20 +566,25 @@ module atg_tlb_l1 #(
 	assign sel_pfn_hi_a[1] = req_set_pfn_hi[1];
 	assign sel_pfn_hi_a[2] = req_set_pfn_hi[2];
 	assign sel_pfn_hi_a2 = sel_pfn_hi_a;
+	assign sel_pfn_hi_a3 = sel_pfn_hi_a;
 	assign sel_pfn_hi_b[0] = req_set_pfn_hi[0];
 	assign sel_pfn_hi_b[1] = req_set_pfn_hi[1];
 	assign sel_pfn_hi_b[2] = req_set_pfn_hi[2];
 	assign sel_flg_a = req_set_flg;
+	assign sel_flg_a2 = req_set_flg;
 	assign sel_flg_b = req_set_flg;
 `else
 	assign sel_pfn_lo_a  = req_set_pfn_lo;
 	assign sel_pfn_lo_a2 = req_set_pfn_lo;
+	assign sel_pfn_lo_a3 = req_set_pfn_lo;
 	assign sel_pfn_lo_b  = req_vpn[SET_W-1:0];
 	assign sel_pfn_lo_b2 = req_vpn[SET_W-1:0];
 	assign sel_pfn_hi_a  = req_set_pfn_hi;
 	assign sel_pfn_hi_a2 = req_set_pfn_hi;
+	assign sel_pfn_hi_a3 = req_set_pfn_hi;
 	assign sel_pfn_hi_b  = req_set_flg;
 	assign sel_flg_a     = req_set_flg;
+	assign sel_flg_a2    = req_set_flg;
 	assign sel_flg_b     = req_vpn[SET_W-1:0];
 `endif
 
@@ -580,13 +595,13 @@ module atg_tlb_l1 #(
 	genvar gwh;
 	generate
 		for (gwh = 0; gwh < PPN_BITS - 10; gwh = gwh + 1) begin : g_w1_phi_mux
-			wire [SET_W-1:0] s_wh = (gwh < 4) ? sel_pfn_lo_a2 : ((gwh < 8) ? sel_pfn_hi_a2 : sel_pfn_hi_b);
+			wire [SET_W-1:0] s_wh = (gwh < 4) ? sel_pfn_lo_a3 : ((gwh < 8) ? sel_pfn_hi_a3 : sel_pfn_hi_b);
 			assign w1_pfn_hi_sel[gwh] = set_w1_pfn_hi[s_wh][gwh];
 		end
 	endgenerate
 	wire [5:0]           w0_flags_sel  = set_w0_flags[sel_flg_a];
 	wire [5:0]           w1_flags_sel;
-	assign w1_flags_sel[3:0] = set_w1_flags[sel_flg_a][3:0];
+	assign w1_flags_sel[3:0] = set_w1_flags[sel_flg_a2][3:0];
 	assign w1_flags_sel[5:4] = set_w1_flags[sel_flg_b][5:4];
 
 	assign pfn_w0   = {w0_pfn_hi_sel, w0_pfn_lo_sel};

@@ -131,12 +131,13 @@ module atg_dc_dma #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fs_st  (.I0(frame_start), .O(fs_st));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fs_iss (.I0(frame_start), .O(fs_iss));
 
-	wire clr_t0, clr_t1, clr_ab_s, clr_st, clr_iss;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_t0  (.I0(clear), .O(clr_t0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_t1  (.I0(clear), .O(clr_t1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_abs (.I0(clear), .O(clr_ab_s));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_st  (.I0(clear), .O(clr_st));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_iss (.I0(clear), .O(clr_iss));
+	wire clr_t0, clr_t1, clr_ab_s, clr_st, clr_st2, clr_iss;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_t0  (.I0(clear), .O(clr_t0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_t1  (.I0(clear), .O(clr_t1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_abs (.I0(clear), .O(clr_ab_s));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_st  (.I0(clear), .O(clr_st));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_st2 (.I0(clear), .O(clr_st2));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_iss (.I0(clear), .O(clr_iss));
 	wire clr_k, clr_r, clr_ctl0, clr_ctl1, clr_used, clr_eq;
 	wire clr_rql, clr_rqh, clr_curl, clr_curh, clr_rowl, clr_rowh, clr_nr, clr_strl, clr_strh, clr_err;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr_k    (.I0(clr_t0), .O(clr_k));
@@ -163,28 +164,32 @@ module atg_dc_dma #(
 
 	wire abort = fs_ab_s || (enable_q_ab1 && !en_ab_s) || clr_ab_s;
 	wire start = fs_st && en_st && !clr_st;
+	wire start2;
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h08)) u_start2 (.I0(fs_st), .I1(en_st), .I2(clr_st2), .O(start2));
 
-	wire start_t0, start_t1;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_t0 (.I0(start), .O(start_t0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_t1 (.I0(start), .O(start_t1));
+	wire start_t0, start_t1, start_t2, start_t3;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_t0 (.I0(start), .O(start_t0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_t1 (.I0(start), .O(start_t1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_t2 (.I0(start2), .O(start_t2));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_t3 (.I0(start2), .O(start_t3));
 	wire start_k, start_r, start_ctl0, start_ctl1, start_fnl, start_fnm, start_fhl, start_fhm;
 	wire start_curl, start_curh, start_rowl, start_rowh, start_nr, start_strl, start_strh, start_up;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_k    (.I0(start_t0), .O(start_k));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_r    (.I0(start_t0), .O(start_r));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_ctl0 (.I0(start_t0), .O(start_ctl0));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_ctl1 (.I0(start_t0), .O(start_ctl1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_fnl  (.I0(start_t0), .O(start_fnl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_fnm  (.I0(start_t0), .O(start_fnm));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_fhl  (.I0(start_t0), .O(start_fhl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_fhm  (.I0(start_t0), .O(start_fhm));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_fnl  (.I0(start_t2), .O(start_fnl));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_fnm  (.I0(start_t2), .O(start_fnm));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_fhl  (.I0(start_t2), .O(start_fhl));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_fhm  (.I0(start_t2), .O(start_fhm));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_curl (.I0(start_t1), .O(start_curl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_curh (.I0(start_t1), .O(start_curh));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_rowl (.I0(start_t1), .O(start_rowl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_rowh (.I0(start_t1), .O(start_rowh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_nr   (.I0(start_t1), .O(start_nr));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_strl (.I0(start_t1), .O(start_strl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_strh (.I0(start_t1), .O(start_strh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_st_up   (.I0(start_t1), .O(start_up));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_nr   (.I0(start_t3), .O(start_nr));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_strl (.I0(start_t3), .O(start_strl));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_strh (.I0(start_t3), .O(start_strh));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_st_up   (.I0(start_t3), .O(start_up));
 
 	wire abort_t1, abort_slow;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ab_t1   (.I0(abort), .O(abort_t1));

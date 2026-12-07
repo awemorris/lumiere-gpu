@@ -99,6 +99,14 @@ module atg_rx_cov_asic (
 	wire [5:0] w_load_op_b [0:2];
 	wire [5:0] w_load_oq_b [0:2];
 `endif
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [17:0] r_ld_op_v;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [17:0] r_ld_oq_v;
+`ifdef SYNTH_ASIC
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [17:0] r_ld_op_vb;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [17:0] r_ld_oq_vb;
+`endif
+`endif
 	genvar gg, gsl;
 	generate
 		for (gg = 0; gg < 3; gg = gg + 1) begin : g_ld_buf
@@ -107,32 +115,29 @@ module atg_rx_cov_asic (
 				assign w_load_op[gg][gsl] = r_load_g[gg];
 				assign w_load_oq[gg][gsl] = r_load_g[gg];
 `else
-				(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_ld_op_s, r_ld_oq_s;
-`ifdef SYNTH_ASIC
-				(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_ld_op_sb, r_ld_oq_sb;
-`endif
+				localparam integer LD_IDX = 6 * gg + gsl;
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
-						r_ld_op_s  <= 1'b0;
-						r_ld_oq_s  <= 1'b0;
+						r_ld_op_v[LD_IDX] <= 1'b0;
+						r_ld_oq_v[LD_IDX] <= 1'b0;
 `ifdef SYNTH_ASIC
-						r_ld_op_sb <= 1'b0;
-						r_ld_oq_sb <= 1'b0;
+						r_ld_op_vb[LD_IDX] <= 1'b0;
+						r_ld_oq_vb[LD_IDX] <= 1'b0;
 `endif
 					end else begin
-						r_ld_op_s  <= i_load_v[gg];
-						r_ld_oq_s  <= i_load_v[gg];
+						r_ld_op_v[LD_IDX] <= i_load_v[gg];
+						r_ld_oq_v[LD_IDX] <= i_load_v[gg];
 `ifdef SYNTH_ASIC
-						r_ld_op_sb <= i_load_v[3 + gg];
-						r_ld_oq_sb <= i_load_v[3 + gg];
+						r_ld_op_vb[LD_IDX] <= i_load_v[3 + gg];
+						r_ld_oq_vb[LD_IDX] <= i_load_v[3 + gg];
 `endif
 					end
 				end
-				assign w_load_op[gg][gsl]   = r_ld_op_s;
-				assign w_load_oq[gg][gsl]   = r_ld_oq_s;
+				assign w_load_op[gg][gsl]   = r_ld_op_v[LD_IDX];
+				assign w_load_oq[gg][gsl]   = r_ld_oq_v[LD_IDX];
 `ifdef SYNTH_ASIC
-				assign w_load_op_b[gg][gsl] = r_ld_op_sb;
-				assign w_load_oq_b[gg][gsl] = r_ld_oq_sb;
+				assign w_load_op_b[gg][gsl] = r_ld_op_vb[LD_IDX];
+				assign w_load_oq_b[gg][gsl] = r_ld_oq_vb[LD_IDX];
 `endif
 `endif
 			end

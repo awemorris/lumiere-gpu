@@ -178,6 +178,14 @@ module atg_vf #(
 	wire iv_valid, iv_ready, iv_restart, iv_last;
 	wire [31:0] iv_index, iv_inst;
 	wire vb_valid, vb_ready, vb_last;
+	wire vb_valid_fx, vb_valid_cv;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vb_fx (.I0(vb_valid), .O(vb_valid_fx));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vb_cv (.I0(vb_valid), .O(vb_valid_cv));
+`else
+	assign vb_valid_fx = vb_valid;
+	assign vb_valid_cv = vb_valid;
+`endif
 	wire [31:0] vb_index, vb_inst;
 	wire [4:0] vb_lane;
 	wire af_valid, af_ready, af_last, af_oob;
@@ -350,7 +358,7 @@ module atg_vf #(
 
 	atg_vf_fetch #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) fetch (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_fx), .st_idx(st_idx_fx), .st_wdata(st_wdata_fx),
-		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
+		.vb_valid(vb_valid_fx), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane), .vb_last(vb_last),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last), .busy(fetch_busy),
@@ -361,7 +369,7 @@ module atg_vf #(
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
-		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
+		.vb_valid(vb_valid_cv), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane),
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
 		.conv_done(conv_done)

@@ -51,8 +51,19 @@ module atg_fmt_cvt (
 	(* keep = "true" *) wire rst_sync = !rst_n;
 
 	/* ---- U1 ---- */
-	wire [1:0] k_cval = i_k;
-	wire [1:0] k_wp   = i_k;
+	wire [1:0] k_cval, k_wp;
+`ifdef SYNTH_KINTEX7
+	genvar gk;
+	generate
+	for (gk = 0; gk < 2; gk = gk + 1) begin : g_k_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kc (.I0(i_k[gk]), .O(k_cval[gk]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kw (.I0(i_k[gk]), .O(k_wp[gk]));
+	end
+	endgenerate
+`else
+	assign k_cval = i_k;
+	assign k_wp   = i_k;
+`endif
 
 	wire [2:0] ty = i_inf[11:9];
 	wire isint = ty == ATG_FMT_UINT || ty == ATG_FMT_SINT;
@@ -108,7 +119,7 @@ module atg_fmt_cvt (
 	reg cval0_hi_one, cval0_lsb;
 	reg [7:1] cval0_st;
 	(* ram_style = "registers" *) reg [127:0] raw0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi [0:4];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi [0:4], pos0_hi_b [0:4], pos0_hi_2a, pos0_hi_2b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pos0_lo [0:10];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] w0_packed, w0_uw_pa, w0_uw_pb;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty0_0, ty0_1, ty0_2, ty0_3, ty0_k;
@@ -126,8 +137,11 @@ module atg_fmt_cvt (
 			cval0_lsb <= 1'b0;
 			cval0_st <= 7'd0;
 			raw0 <= 128'd0;
-			for (i = 0; i < 5; i = i + 1)
+			for (i = 0; i < 5; i = i + 1) begin
 				pos0_hi[i] <= 4'd0;
+				pos0_hi_b[i] <= 4'd0;
+			end
+			pos0_hi_2a <= 4'd0; pos0_hi_2b <= 4'd0;
 			for (i = 0; i < 11; i = i + 1)
 				pos0_lo[i] <= 3'd0;
 			w0_packed <= 24'd0;
@@ -164,8 +178,11 @@ module atg_fmt_cvt (
 			cval0_lsb <= cval_u1[0];
 			cval0_st <= cval_u1[7:1];
 			raw0 <= i_raw;
-			for (i = 0; i < 5; i = i + 1)
+			for (i = 0; i < 5; i = i + 1) begin
 				pos0_hi[i] <= pos[6:3];
+				pos0_hi_b[i] <= pos[6:3];
+			end
+			pos0_hi_2a <= pos[6:3]; pos0_hi_2b <= pos[6:3];
 			for (i = 0; i < 11; i = i + 1)
 				pos0_lo[i] <= pos[2:0];
 			w0_packed <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
@@ -205,13 +222,25 @@ module atg_fmt_cvt (
 		(k0_uw_a0 == 2'd0) ? w0_uw_pa[2:0] : (k0_uw_a0 == 2'd1) ? w0_uw_pa[8:6]  : (k0_uw_a0 == 2'd2) ? w0_uw_pa[14:12] : w0_uw_pa[20:18]
 	};
 	wire [5:0] w0_uwb = (k0_uw_b == 2'd0) ? w0_uw_pb[5:0] : (k0_uw_b == 2'd1) ? w0_uw_pb[11:6] : (k0_uw_b == 2'd2) ? w0_uw_pb[17:12] : w0_uw_pb[23:18];
-	wire [39:0] raw0_win = {
-		sel_byte16(raw0, 3'd4, pos0_hi[4]),
-		sel_byte16(raw0, 3'd3, pos0_hi[3]),
-		sel_byte16(raw0, 3'd2, pos0_hi[2]),
-		sel_byte16(raw0, 3'd1, pos0_hi[1]),
-		sel_byte16(raw0, 3'd0, pos0_hi[0])
-	};
+	wire [39:0] raw0_win;
+	genvar gsb_w;
+	generate
+	for (gsb_w = 0; gsb_w < 5; gsb_w = gsb_w + 1) begin : g_raw_win
+		if (gsb_w == 2) begin : g_sb2
+			wire [7:0] sb_lo0 = sel_byte16(raw0, 3'd2, pos0_hi[2]);
+			wire [7:0] sb_lo1 = sel_byte16(raw0, 3'd2, pos0_hi_2a);
+			wire [7:0] sb_hi0 = sel_byte16(raw0, 3'd2, pos0_hi_b[2]);
+			wire [7:0] sb_hi1 = sel_byte16(raw0, 3'd2, pos0_hi_2b);
+			assign raw0_win[8 * 2 +: 8] = {sb_hi1[7:6], sb_hi0[5:4], sb_lo1[3:2], sb_lo0[1:0]};
+			wire unused_sb2 = &{1'b0, sb_hi1[5:0], sb_hi0[7:6], sb_hi0[3:0], sb_lo1[7:4], sb_lo1[1:0], sb_lo0[7:2]};
+		end else begin : g_sb_oth
+			wire [7:0] sb_lo = sel_byte16(raw0, gsb_w[2:0], pos0_hi[gsb_w]);
+			wire [7:0] sb_hi = sel_byte16(raw0, gsb_w[2:0], pos0_hi_b[gsb_w]);
+			assign raw0_win[8 * gsb_w +: 8] = {sb_hi[7:4], sb_lo[3:0]};
+			wire unused_sb = &{1'b0, sb_hi[3:0], sb_lo[7:4]};
+		end
+	end
+	endgenerate
 	wire [31:0] fsel_w;
 	genvar gf;
 	generate
@@ -325,6 +354,7 @@ module atg_fmt_cvt (
 			cval1 <= {2'd0, {7{cval0_hi_one}}, 15'd0, cval0_st, cval0_lsb};
 			fld1_lo_a <= fsel_lo & msk_u1_lo;
 			fld1_lo_b <= fsel_lo & msk_u1_lo;
+			fld1_lo_b <= fsel_lo & msk_u1_lo;
 			fld1_hi <= fsel_hi & msk_u1_hi;
 			fld1_srgb_0 <= fsel_0 & msk_u1_0;
 			fld1_srgb_1 <= fsel_0 & msk_u1_0;
@@ -372,7 +402,7 @@ module atg_fmt_cvt (
 	wire neg_reg = w8_r ? fld1_lo_b[7] : fld1_lo_b[15];
 	wire [15:0] n16;
 
-	am_sub #(.W(16)) u_neg (.a(16'd0), .b(fld1_lo_a), .bi(1'b0), .d(n16), .bo(u_neg_nc));
+	am_sub #(.W(16)) u_neg (.a(16'd0), .b(fld1_lo_b), .bi(1'b0), .d(n16), .bo(u_neg_nc));
 
 	wire sn_neg_lo = (ty1_sn0 == ATG_FMT_SNORM) && neg_0;
 	wire sn_neg_hi = (ty1_sn1 == ATG_FMT_SNORM) && neg_0;
@@ -488,6 +518,7 @@ module atg_fmt_cvt (
 	(* max_fanout = 16 *) reg [2:0] kind2;
 	(* keep = "true" *) reg [7:0] dir2_0, dir2_1, dir2_2, dir2_3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] uc2_lo_0, uc2_lo_1, uc2_lo_2, uc2_lo_3, uc2_lo_4, uc2_lo_5, uc2_lo_6, uc2_lo_7;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] uc2_lo_8, uc2_lo_9, uc2_lo_10, uc2_lo_11, uc2_lo_12, uc2_lo_13, uc2_lo_14, uc2_lo_15;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] uc2_hi_0, uc2_hi_1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3, uw_code2_4, uw_code2_5, uw_code2_6, uw_code2_7, uw_code2_8, uw_code2_9, uw_code2_10, uw_code2_11, uw_code2_12, uw_code2_13, uw_code2_14, uw_code2_15;
 	reg neg2, snmin2, hs2;
@@ -503,6 +534,8 @@ module atg_fmt_cvt (
 			dir2_3 <= 8'd0;
 			uc2_lo_0 <= 16'd0; uc2_lo_1 <= 16'd0; uc2_lo_2 <= 16'd0; uc2_lo_3 <= 16'd0;
 			uc2_lo_4 <= 16'd0; uc2_lo_5 <= 16'd0; uc2_lo_6 <= 16'd0; uc2_lo_7 <= 16'd0;
+			uc2_lo_8 <= 16'd0; uc2_lo_9 <= 16'd0; uc2_lo_10 <= 16'd0; uc2_lo_11 <= 16'd0;
+			uc2_lo_12 <= 16'd0; uc2_lo_13 <= 16'd0; uc2_lo_14 <= 16'd0; uc2_lo_15 <= 16'd0;
 			uc2_hi_0 <= 8'd0; uc2_hi_1 <= 8'd0;
 			uw_code2_0 <= 4'd0;
 			uw_code2_1 <= 4'd0;
@@ -534,6 +567,8 @@ module atg_fmt_cvt (
 			dir2_3 <= dir_u2_3;
 			uc2_lo_0 <= uc_u2[15:0]; uc2_lo_1 <= uc_u2[15:0]; uc2_lo_2 <= uc_u2[15:0]; uc2_lo_3 <= uc_u2[15:0];
 			uc2_lo_4 <= uc_u2[15:0]; uc2_lo_5 <= uc_u2[15:0]; uc2_lo_6 <= uc_u2[15:0]; uc2_lo_7 <= uc_u2[15:0];
+			uc2_lo_8 <= uc_u2[15:0]; uc2_lo_9 <= uc_u2[15:0]; uc2_lo_10 <= uc_u2[15:0]; uc2_lo_11 <= uc_u2[15:0];
+			uc2_lo_12 <= uc_u2[15:0]; uc2_lo_13 <= uc_u2[15:0]; uc2_lo_14 <= uc_u2[15:0]; uc2_lo_15 <= uc_u2[15:0];
 			uc2_hi_0 <= uc_u2[23:16]; uc2_hi_1 <= uc_u2[23:16];
 			uw_code2_0 <= uw_code_u2;
 			uw_code2_1 <= uw_code_u2;
@@ -582,21 +617,21 @@ module atg_fmt_cvt (
 	endfunction
 
 	wire [79:0] r_full_0  = calc_r(uw_code2_0,  {uc2_hi_0, uc2_lo_0});
-	wire [79:0] r_full_1  = calc_r(uw_code2_1,  {uc2_hi_0, uc2_lo_0});
-	wire [79:0] r_full_2  = calc_r(uw_code2_2,  {uc2_hi_0, uc2_lo_1});
-	wire [79:0] r_full_3  = calc_r(uw_code2_3,  {uc2_hi_0, uc2_lo_1});
-	wire [79:0] r_full_4  = calc_r(uw_code2_4,  {uc2_hi_0, uc2_lo_2});
-	wire [79:0] r_full_5  = calc_r(uw_code2_5,  {uc2_hi_0, uc2_lo_2});
-	wire [79:0] r_full_6  = calc_r(uw_code2_6,  {uc2_hi_0, uc2_lo_3});
-	wire [79:0] r_full_7  = calc_r(uw_code2_7,  {uc2_hi_0, uc2_lo_3});
-	wire [79:0] r_full_8  = calc_r(uw_code2_8,  {uc2_hi_1, uc2_lo_4});
-	wire [79:0] r_full_9  = calc_r(uw_code2_9,  {uc2_hi_1, uc2_lo_4});
-	wire [79:0] r_full_10 = calc_r(uw_code2_10, {uc2_hi_1, uc2_lo_5});
-	wire [79:0] r_full_11 = calc_r(uw_code2_11, {uc2_hi_1, uc2_lo_5});
-	wire [79:0] r_full_12 = calc_r(uw_code2_12, {uc2_hi_1, uc2_lo_6});
-	wire [79:0] r_full_13 = calc_r(uw_code2_13, {uc2_hi_1, uc2_lo_6});
-	wire [79:0] r_full_14 = calc_r(uw_code2_14, {uc2_hi_1, uc2_lo_7});
-	wire [79:0] r_full_15 = calc_r(uw_code2_15, {uc2_hi_1, uc2_lo_7});
+	wire [79:0] r_full_1  = calc_r(uw_code2_1,  {uc2_hi_0, uc2_lo_1});
+	wire [79:0] r_full_2  = calc_r(uw_code2_2,  {uc2_hi_0, uc2_lo_2});
+	wire [79:0] r_full_3  = calc_r(uw_code2_3,  {uc2_hi_0, uc2_lo_3});
+	wire [79:0] r_full_4  = calc_r(uw_code2_4,  {uc2_hi_0, uc2_lo_4});
+	wire [79:0] r_full_5  = calc_r(uw_code2_5,  {uc2_hi_0, uc2_lo_5});
+	wire [79:0] r_full_6  = calc_r(uw_code2_6,  {uc2_hi_0, uc2_lo_6});
+	wire [79:0] r_full_7  = calc_r(uw_code2_7,  {uc2_hi_0, uc2_lo_7});
+	wire [79:0] r_full_8  = calc_r(uw_code2_8,  {uc2_hi_1, uc2_lo_8});
+	wire [79:0] r_full_9  = calc_r(uw_code2_9,  {uc2_hi_1, uc2_lo_9});
+	wire [79:0] r_full_10 = calc_r(uw_code2_10, {uc2_hi_1, uc2_lo_10});
+	wire [79:0] r_full_11 = calc_r(uw_code2_11, {uc2_hi_1, uc2_lo_11});
+	wire [79:0] r_full_12 = calc_r(uw_code2_12, {uc2_hi_1, uc2_lo_12});
+	wire [79:0] r_full_13 = calc_r(uw_code2_13, {uc2_hi_1, uc2_lo_13});
+	wire [79:0] r_full_14 = calc_r(uw_code2_14, {uc2_hi_1, uc2_lo_14});
+	wire [79:0] r_full_15 = calc_r(uw_code2_15, {uc2_hi_1, uc2_lo_15});
 
 	wire [79:0] r_u3 = {
 		r_full_15[79:75], r_full_14[74:70], r_full_13[69:65], r_full_12[64:60],

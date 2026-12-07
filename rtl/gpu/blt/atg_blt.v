@@ -133,15 +133,21 @@ module atg_blt #(
 `ifdef SYNTH_KINTEX7
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	(* keep = "true" *) wire blt_int_req_ready_wd = !req_valid_r || req_ready;
+	(* keep = "true" *) wire [2:0] blt_int_req_ready_wd;
+	genvar g_rdy_w;
+	generate
+		for (g_rdy_w = 0; g_rdy_w < 3; g_rdy_w = g_rdy_w + 1) begin : g_rdy_wd
+			(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_rdywd (.I0(req_valid_r), .I1(req_ready), .O(blt_int_req_ready_wd[g_rdy_w]));
+		end
+	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	(* keep = "true" *) wire blt_int_req_ready_wd = !req_valid_r || req_ready;
+	wire [2:0] blt_int_req_ready_wd = {3{!req_valid_r || req_ready}};
 `else
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	(* keep = "true" *) wire blt_int_req_ready_wd = !req_valid_r || req_ready;
+	wire [2:0] blt_int_req_ready_wd = {3{!req_valid_r || req_ready}};
 `endif
 	wire d_busy;
 	wire [3:0] d_fsm;
@@ -300,8 +306,15 @@ module atg_blt #(
 			assign blt_req_wdata[owi*16 +: 16] = own_wd[owi] ? r_req_wdata[owi*16 +: 16] : d_req_wdata[owi*16 +: 16];
 		end
 		for (owi = 0; owi < NUM_BE_SLICES; owi = owi + 1) begin : g_own_be
-			LUT1 #(.INIT(2'b10)) u_ow_be (.I0(own), .O(own_be[owi]));
-			assign blt_req_be[owi*16 +: 16] = own_be[owi] ? r_req_be[owi*16 +: 16] : d_req_be[owi*16 +: 16];
+			LUT2 #(.INIT(4'h4)) u_ow_be (.I0(d_req_valid), .I1(r_req_valid), .O(own_be[owi]));
+			if (owi == 0) begin : g_be0_crit
+				assign blt_req_be[0]     = (!d_req_valid && r_req_valid) ? r_req_be[0]     : d_req_be[0];
+				assign blt_req_be[9:1]   = own_be[0] ? r_req_be[9:1]   : d_req_be[9:1];
+				assign blt_req_be[11:10] = (!d_req_valid && r_req_valid) ? r_req_be[11:10] : d_req_be[11:10];
+				assign blt_req_be[15:12] = own_be[0] ? r_req_be[15:12] : d_req_be[15:12];
+			end else begin : g_be_rest
+				assign blt_req_be[owi*16 +: 16] = own_be[owi] ? r_req_be[owi*16 +: 16] : d_req_be[owi*16 +: 16];
+			end
 		end
 	endgenerate
 
@@ -333,13 +346,13 @@ module atg_blt #(
 	genvar gk7;
 	generate
 		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd), .O(k7_ce_wd[gk7]));
+			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
 		end
 		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
 			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));
 		end
 		for (gk7 = 0; gk7 < 2; gk7 = gk7 + 1) begin : g_k7_celn
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cel (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ln[gk7]));
+			(* dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_cel (.I0(req_valid_r), .I1(req_ready), .O(k7_ce_ln[gk7]));
 		end
 		(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cectl (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ctl));
 	endgenerate
@@ -422,13 +435,13 @@ module atg_blt #(
 	genvar gk7;
 	generate
 		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd), .O(k7_ce_wd[gk7]));
+			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
 		end
 		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
 			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));
 		end
 		for (gk7 = 0; gk7 < 2; gk7 = gk7 + 1) begin : g_k7_celn
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cel (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ln[gk7]));
+			(* dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_cel (.I0(req_valid_r), .I1(req_ready), .O(k7_ce_ln[gk7]));
 		end
 		(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cectl (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ctl));
 	endgenerate

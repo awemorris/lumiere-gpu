@@ -721,6 +721,38 @@ module atg_su #(
 	end
 	wire lds_fault = x_valid_lds && (x_uop_lds[3:0] == 4'd7) && warp_stage[x_warp_lds][1] && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
 
+	wire sb_fault_sr, sb_fault_pend, sb_fault_out_lo, sb_fault_out_hi;
+	wire lds_fault_sr, lds_fault_pend, lds_fault_out_lo, lds_fault_out_hi;
+	wire exp_fault_sr, exp_fault_pend, exp_fault_out_lo, exp_fault_out_hi;
+	wire [WARP_W-1:0] lsu_fw_pend, lsu_fw_out;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfs  (.I0(sb_fault),  .O(sb_fault_sr));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfp  (.I0(sb_fault),  .O(sb_fault_pend));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfol (.I0(sb_fault),  .O(sb_fault_out_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfoh (.I0(sb_fault),  .O(sb_fault_out_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfs  (.I0(lds_fault), .O(lds_fault_sr));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfp  (.I0(lds_fault), .O(lds_fault_pend));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfol (.I0(lds_fault), .O(lds_fault_out_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfoh (.I0(lds_fault), .O(lds_fault_out_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfs  (.I0(exp_fault), .O(exp_fault_sr));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfp  (.I0(exp_fault), .O(exp_fault_pend));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfol (.I0(exp_fault), .O(exp_fault_out_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfoh (.I0(exp_fault), .O(exp_fault_out_hi));
+	genvar glfw;
+	for (glfw = 0; glfw < WARP_W; glfw = glfw + 1) begin : g_lfw
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lfwp (.I0(lsu_fault_warp[glfw]), .O(lsu_fw_pend[glfw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lfwo (.I0(lsu_fault_warp[glfw]), .O(lsu_fw_out[glfw]));
+	end
+`else
+	assign sb_fault_sr     = sb_fault;  assign sb_fault_pend   = sb_fault;
+	assign sb_fault_out_lo = sb_fault;  assign sb_fault_out_hi = sb_fault;
+	assign lds_fault_sr    = lds_fault; assign lds_fault_pend  = lds_fault;
+	assign lds_fault_out_lo= lds_fault; assign lds_fault_out_hi= lds_fault;
+	assign exp_fault_sr    = exp_fault; assign exp_fault_pend  = exp_fault;
+	assign exp_fault_out_lo= exp_fault; assign exp_fault_out_hi= exp_fault;
+	assign lsu_fw_pend     = lsu_fault_warp;
+	assign lsu_fw_out      = lsu_fault_warp;
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			fault_rel_sr      <= 16'd0;
@@ -728,18 +760,18 @@ module atg_su #(
 			fault_rel_ready_r <= 1'b0;
 			fault_rel_warp_r  <= {WARP_W{1'b0}};
 		end else begin
-			fault_rel_sr <= (sb_fault || lsu_fault || lds_fault || exp_fault) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
-			if (sb_fault)
+			fault_rel_sr <= (sb_fault_sr || lsu_fault || lds_fault_sr || exp_fault_sr) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
+			if (sb_fault_pend)
 				fault_rel_pend[sb_fault_warp] <= 1'b1;
 			if (lsu_fault)
-				fault_rel_pend[lsu_fault_warp] <= 1'b1;
-			if (lds_fault)
+				fault_rel_pend[lsu_fw_pend] <= 1'b1;
+			if (lds_fault_pend)
 				fault_rel_pend[x_warp_lds] <= 1'b1;
-			if (exp_fault)
+			if (exp_fault_pend)
 				fault_rel_pend[exp_fault_warp] <= 1'b1;
-			if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fault_warp)) && (!lds_fault || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault || (fault_rel_warp_r != exp_fault_warp)))
+			if (fault_rel_fire && (!sb_fault_pend || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fw_pend)) && (!lds_fault_pend || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault_pend || (fault_rel_warp_r != exp_fault_warp)))
 				fault_rel_pend[fault_rel_warp_r] <= 1'b0;
-			fault_rel_ready_r <= !sb_fault && !lsu_fault && !lds_fault && !exp_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
+			fault_rel_ready_r <= !sb_fault_sr && !lsu_fault && !lds_fault_sr && !exp_fault_sr && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
 			fault_rel_warp_r  <= fault_rel_warp;
 		end
 	end
@@ -1504,7 +1536,7 @@ module atg_su #(
 	wire [63:0] lsu_fault_addr;
 	wire lsu_fault_wr;
 	wire [WARP_W-1:0] lsu_fault_warp;
-	reg [15:0] lsu_pc_r [0:NWARPS-1];
+	(* ram_style = "registers" *) reg [15:0] lsu_pc_r [0:NWARPS-1];
 	always @(posedge clk) begin
 		if (x_valid_lsu && lsu_ready)
 			lsu_pc_r[x_warp_lsu] <= x_pc;
@@ -1976,14 +2008,14 @@ module atg_su #(
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
 	wire lsu_is_mem_flt = (lsu_fault_kind == 8'd9) || (lsu_fault_kind == 8'd10);
-	assign fault = sb_fault || lsu_fault || lds_fault || exp_fault;
-	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
-	assign fault_addr = sb_fault ? {48'd0, sb_fault_pc} :
-		lds_fault ? {48'd0, x_pc} :
-		exp_fault ? {48'd0, exp_fault_pc} :
-		lsu_is_mem_flt ? lsu_fault_addr : {48'd0, lsu_pc_r[lsu_fault_warp]};
-	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
-	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
+	assign fault = sb_fault_out_lo || lsu_fault || lds_fault_out_lo || exp_fault_out_lo;
+	assign fault_kind = sb_fault_out_lo ? 8'h01 : lds_fault_out_lo ? 8'h01 : exp_fault_out_lo ? 8'h01 : lsu_fault_kind;
+	assign fault_addr = sb_fault_out_hi ? {48'd0, sb_fault_pc} :
+		lds_fault_out_hi ? {48'd0, x_pc} :
+		exp_fault_out_hi ? {48'd0, exp_fault_pc} :
+		lsu_is_mem_flt ? lsu_fault_addr : {48'd0, lsu_pc_r[lsu_fw_out]};
+	assign fault_stage = {2'd0, warp_stage[sb_fault_out_lo ? sb_fault_warp : lds_fault_out_lo ? x_warp_lds : exp_fault_out_lo ? exp_fault_warp : lsu_fw_out]};
+	assign fault_wr = sb_fault_out_lo ? 1'b0 : lds_fault_out_lo ? 1'b0 : exp_fault_out_lo ? 1'b0 : lsu_fault_wr;
 
 	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused};	/* T$: the TU's */
 endmodule

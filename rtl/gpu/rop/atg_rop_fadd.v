@@ -467,7 +467,23 @@ module atg_rop_fadd #(
 	assign y_clr_rep[2] = y_zero1_b || (r_ealtb_y[2] ? dba_hi1 : dab_hi1);
 	assign y_clr_rep[3] = y_zero1_b || (r_ealtb_y[3] ? dba_hi1 : dab_hi1);
 
+`ifdef SYNTH_KINTEX7
+	wire py2_bit0_x;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAAAAB55555554)) u_py2_b0 (
+		.I0(y_zero1_a), .I1(stk_pair[0]), .I2(stk_pair[1]),
+		.I3(stk_g4), .I4(stk_g5), .I5(sub1_a),
+		.O(py2_bit0_x)
+	);
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire py2_bit0_x;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAAAAB55555554)) u_py2_b0 (
+		.I0(y_zero1_a), .I1(stk_pair[0]), .I2(stk_pair[1]),
+		.I3(stk_g4), .I4(stk_g5), .I5(sub1_a),
+		.O(py2_bit0_x)
+	);
+`else
 	wire py2_bit0_x = (!y_zero1_a && (stk_pair[0] || stk_pair[1] || stk_g4 || stk_g5)) ^ sub1_a;
+`endif
 	wire [13:0] py2_raw_lo = {
 		y_clr_rep[1] ? 6'd0 : shr_1[13:8],
 		y_clr_rep[0] ? 7'd0 : shr_0[7:1],

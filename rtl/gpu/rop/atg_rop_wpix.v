@@ -1565,12 +1565,54 @@ module atg_rop_wpix #(
 	reg [31:0] sel_base, sel_stride;
 	reg [31:0] base_hi [0:7];
 	integer bhi;
+	wire [2:0] i_rt_bh0, i_rt_bh1, i_rt_bh2, i_rt_bh3;
+`ifdef SYNTH_KINTEX7
+	genvar grt_bh;
+	generate
+	for (grt_bh = 0; grt_bh < 3; grt_bh = grt_bh + 1) begin : g_rt_bh
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bh0 (.I0(i_rt_b[grt_bh]), .O(i_rt_bh0[grt_bh]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bh1 (.I0(i_rt_b[grt_bh]), .O(i_rt_bh1[grt_bh]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bh2 (.I0(i_rt_b[grt_bh]), .O(i_rt_bh2[grt_bh]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bh3 (.I0(i_rt_b[grt_bh]), .O(i_rt_bh3[grt_bh]));
+	end
+	endgenerate
+`else
+	assign i_rt_bh0 = i_rt_b;
+	assign i_rt_bh1 = i_rt_b;
+	assign i_rt_bh2 = i_rt_b;
+	assign i_rt_bh3 = i_rt_b;
+`endif
+`ifdef SYNTH_KINTEX7
+	(* keep = "true" *) wire [7:0] bhi_we_lo, bhi_we_hi;
+	assign bhi_we_lo[0] = st_we && (st_idx == GHCI_S_RT_BASE_HI);
+	assign bhi_we_hi[0] = st_we && (st_idx == GHCI_S_RT_BASE_HI);
+	assign bhi_we_lo[1] = (MRT_COUNT > 1) && st_we && (st_idx == GHCI_S_RT1_BASE_HI);
+	assign bhi_we_hi[1] = (MRT_COUNT > 1) && st_we && (st_idx == GHCI_S_RT1_BASE_HI);
+	assign bhi_we_lo[2] = (MRT_COUNT > 2) && st_we && (st_idx == GHCI_S_RT2_BASE_HI);
+	assign bhi_we_hi[2] = (MRT_COUNT > 2) && st_we && (st_idx == GHCI_S_RT2_BASE_HI);
+	assign bhi_we_lo[3] = (MRT_COUNT > 3) && st_we && (st_idx == GHCI_S_RT3_BASE_HI);
+	assign bhi_we_hi[3] = (MRT_COUNT > 3) && st_we && (st_idx == GHCI_S_RT3_BASE_HI);
+	assign bhi_we_lo[4] = (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT4_BASE_HI);
+	assign bhi_we_hi[4] = (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT4_BASE_HI);
+	assign bhi_we_lo[5] = (MRT_COUNT > 5) && st_we && (st_idx == GHCI_S_RT5_BASE_HI);
+	assign bhi_we_hi[5] = (MRT_COUNT > 5) && st_we && (st_idx == GHCI_S_RT5_BASE_HI);
+	assign bhi_we_lo[6] = (MRT_COUNT > 6) && st_we && (st_idx == GHCI_S_RT6_BASE_HI);
+	assign bhi_we_hi[6] = (MRT_COUNT > 6) && st_we && (st_idx == GHCI_S_RT6_BASE_HI);
+	assign bhi_we_lo[7] = (MRT_COUNT > 7) && st_we && (st_idx == GHCI_S_RT7_BASE_HI);
+	assign bhi_we_hi[7] = (MRT_COUNT > 7) && st_we && (st_idx == GHCI_S_RT7_BASE_HI);
+`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			for (bhi = 0; bhi < 8; bhi = bhi + 1)
 				base_hi[bhi] <= 32'd0;
 			o_base_hi <= 32'd0;
 		end else begin
+`ifdef SYNTH_KINTEX7
+			for (bhi = 0; bhi < 8; bhi = bhi + 1) begin
+				if (bhi_we_lo[bhi]) base_hi[bhi][15:0]  <= st_wdata[15:0];
+				if (bhi_we_hi[bhi]) base_hi[bhi][31:16] <= st_wdata[31:16];
+			end
+`else
 			if (st_we && (st_idx == GHCI_S_RT_BASE_HI)) base_hi[0] <= st_wdata;
 			if (MRT_COUNT > 1 && st_we && (st_idx == GHCI_S_RT1_BASE_HI)) base_hi[1] <= st_wdata;
 			if (MRT_COUNT > 2 && st_we && (st_idx == GHCI_S_RT2_BASE_HI)) base_hi[2] <= st_wdata;
@@ -1579,7 +1621,11 @@ module atg_rop_wpix #(
 			if (MRT_COUNT > 5 && st_we && (st_idx == GHCI_S_RT5_BASE_HI)) base_hi[5] <= st_wdata;
 			if (MRT_COUNT > 6 && st_we && (st_idx == GHCI_S_RT6_BASE_HI)) base_hi[6] <= st_wdata;
 			if (MRT_COUNT > 7 && st_we && (st_idx == GHCI_S_RT7_BASE_HI)) base_hi[7] <= st_wdata;
-			o_base_hi <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_b];
+`endif
+			o_base_hi[7:0]   <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_bh0][7:0];
+			o_base_hi[15:8]  <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_bh1][15:8];
+			o_base_hi[23:16] <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_bh2][23:16];
+			o_base_hi[31:24] <= base_hi[(MRT_COUNT == 1) ? 0 : i_rt_bh3][31:24];
 		end
 	end
 	(* keep = "true", dont_touch = "true" *) reg [31:0] sel_stride_b;
@@ -1618,6 +1664,16 @@ module atg_rop_wpix #(
 
 	(* keep = "true", dont_touch = "true" *) reg [1:0] path_rep [0:7];
 	(* keep = "true", dont_touch = "true" *) reg [15:0] pk_path2_en [0:3];
+`ifdef SYNTH_KINTEX7
+	wire [3:0] pk_p2_lo_k, pk_p2_hi_k;
+	genvar g_pkp;
+	generate
+	for (g_pkp = 0; g_pkp < 4; g_pkp = g_pkp + 1) begin : g_pkp_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pklo (.I0(path_c == 2'd2), .O(pk_p2_lo_k[g_pkp]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pkhi (.I0(path_c == 2'd2), .O(pk_p2_hi_k[g_pkp]));
+	end
+	endgenerate
+`endif
 	(* keep = "true", dont_touch = "true" *) reg [2:0] psl_slot_pk [0:3], psl_slot_f32_a [0:3], psl_slot_f32_b [0:3];
 	(* keep = "true", dont_touch = "true" *) reg [1:0] psl_pk_lo [0:3][0:7];
 	(* keep = "true", dont_touch = "true" *) reg [7:0] psl_pk_is16 [0:3];
@@ -1742,7 +1798,8 @@ module atg_rop_wpix #(
 				path_rep[is] <= path_c;
 				path_rep[4 + is] <= path_c;
 `ifdef SYNTH_KINTEX7
-				pk_path2_en[is] <= {16{path_c == 2'd2}};
+				pk_path2_en[is][7:0]  <= {8{pk_p2_lo_k[is]}};
+				pk_path2_en[is][15:8] <= {8{pk_p2_hi_k[is]}};
 `elsif SYNTH_KINTEX_ULTRASCALE
 				pk_path2_en[is] <= {16{path_c == 2'd2}};
 `else
@@ -2271,10 +2328,13 @@ module atg_rop_wpix #(
 		/* Replicate ln into chunks via ms_ln/eo_ln FF trees so fanout <= 16 */
 		wire [127:0] src_k_comb;
 `ifdef SYNTH_KINTEX7
+		wire ln1_m0, ln1_m1;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ln1_m0 (.I0(ln[1]), .O(ln1_m0));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ln1_m1 (.I0(ln[1]), .O(ln1_m1));
 		for (g_rep = 0; g_rep < 8; g_rep = g_rep + 1) begin : g_src_mux
 			wire [1:0] ln_b;
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ln0 (.I0(ln[0]), .O(ln_b[0]));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ln1 (.I0(ln[1]), .O(ln_b[1]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ln1 (.I0((g_rep < 4) ? ln1_m0 : ln1_m1), .O(ln_b[1]));
 			assign src_k_comb[16 * g_rep +: 16] = i_color[{ln_b, g_rep[2:0], 4'b0000} +: 16];
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2620,11 +2680,18 @@ module atg_rop_wpix #(
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) reg [31:0] f_done_rep;
 	wire fb_o_ready = !f_done_rep[0] || f_take;
+	wire fb_or_a, fb_or_b, fb_ov_a, fb_ov_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fb_ora (.I0(fb_o_ready), .O(fb_or_a));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fb_orb (.I0(fb_o_ready), .O(fb_or_b));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fb_ova (.I0(fb_o_valid), .O(fb_ov_a));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fb_ovb (.I0(fb_o_valid), .O(fb_ov_b));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_done_rep <= 32'd0;
-		else if (fb_o_ready)
-			f_done_rep <= {32{fb_o_valid}};
+		else begin
+			if (fb_or_a) f_done_rep[15:0]  <= {16{fb_ov_a}};
+			if (fb_or_b) f_done_rep[31:16] <= {16{fb_ov_b}};
+		end
 	end
 	assign f_done = f_done_rep[0];
 

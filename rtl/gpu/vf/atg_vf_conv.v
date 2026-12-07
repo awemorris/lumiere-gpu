@@ -1197,22 +1197,26 @@ module atg_vf_conv (
 		p_is_cvt_b2[6] ? cvt_out[23:16] : p_legacy_6[23:16]
 	};
 
-	reg vb_seen;
+	(* keep = "true", equivalent_register_removal = "no" *) reg vb_seen, vb_seen_b;
 	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys)
-			vb_seen <= 1'b0;
-		else if (vb_valid && vb_ready)
-			vb_seen <= 1'b1;
-		else if (conv_done)
-			vb_seen <= 1'b0;
+		if (rst_sys) begin
+			vb_seen   <= 1'b0;
+			vb_seen_b <= 1'b0;
+		end else if (vb_valid && vb_ready) begin
+			vb_seen   <= 1'b1;
+			vb_seen_b <= 1'b1;
+		end else if (conv_done) begin
+			vb_seen   <= 1'b0;
+			vb_seen_b <= 1'b0;
+		end
 	end
 
 	/* Replicated system input start triggers to limit fanout */
 	wire sys_start      = p_fin[6] & vb_seen;
 	wire sys_start_act  = p_fin_act[6] & vb_seen;
-	wire sys_start_cnt0 = p_fin_c0[6] & vb_seen;
-	wire sys_start_cnt1 = p_fin_c1[6] & vb_seen;
-	wire sys_start_cnt2 = p_fin_c2[6] & vb_seen;
+	wire sys_start_cnt0 = p_fin_c0[6] & vb_seen_b;
+	wire sys_start_cnt1 = p_fin_c1[6] & vb_seen_b;
+	wire sys_start_cnt2 = p_fin_c2[6] & vb_seen_b;
 
 	/* System input & output control logic with reset */
 	always @(posedge clk or posedge rst_sys) begin

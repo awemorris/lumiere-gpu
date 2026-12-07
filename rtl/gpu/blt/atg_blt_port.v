@@ -381,7 +381,7 @@ module atg_blt_port #(
 `endif
 
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) wire q_fire_free, iss_free, q_fire_rep, iss_rep;
+	wire q_fire_free, iss_free, q_fire_rep, iss_rep;
 	assign q_fire_free = q_fire;
 	assign iss_free    = can_issue_ctrl;
 	assign q_fire_rep  = q_fire;
@@ -411,7 +411,7 @@ module atg_blt_port #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *) wire q_fire_free, iss_free, q_fire_rep, iss_rep;
+	wire q_fire_free, iss_free, q_fire_rep, iss_rep;
 	assign q_fire_free = q_fire;
 	assign iss_free = can_issue_ctrl;
 	assign q_fire_rep = q_fire;

@@ -106,7 +106,7 @@ module atg_vf_vc #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_w_grp [0:1];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_lu_grp [0:7];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ev_grp [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ctrl_grp, c1_hit_i_grp, c1_hit_fwd_grp, c1_hit_ev_c_grp;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ctrl_grp, c1_hit_i_grp, c1_hit_fwd_grp, c1_hit_ev_c_grp, c1_hit_ev_c_grp_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] c1_hit_ap_grp [0:15];
 
 	(* keep = "true" *) wire [3:0] c1_hit_w0_b, c1_hit_w1_b;
@@ -171,15 +171,40 @@ module atg_vf_vc #(
 	 * then mask evicted entry in 1 LUT5/LUT6 per 2-entry group so c1_hit_ev_c_grp -> c0_grp_hit is <= 3 LUTs */
 	wire [NENTRIES-1:0] c0_match_raw;
 	wire [NENTRIES-1:0] c0_match_masked;
-	(* keep = "true" *) wire c1_evc_t0 = |c1_hit_ev_c_grp[5:0];
-	(* keep = "true" *) wire c1_evc_t1 = |c1_hit_ev_c_grp[11:6];
-	(* keep = "true" *) wire c1_evc_t2 = |c1_hit_ev_c_grp[16:12];
-	(* keep = "true" *) wire [3:0] c1_evict_grp;
+	(* keep = "true" *) wire c1_evc_0_t0 = |c1_hit_ev_c_grp[5:0];
+	(* keep = "true" *) wire c1_evc_0_t1 = |c1_hit_ev_c_grp[11:6];
+	(* keep = "true" *) wire c1_evc_0_t2 = |c1_hit_ev_c_grp[16:12];
+	(* keep = "true" *) wire c1_evc_1_t0 = |c1_hit_ev_c_grp[5:0];
+	(* keep = "true" *) wire c1_evc_1_t1 = |c1_hit_ev_c_grp[11:6];
+	(* keep = "true" *) wire c1_evc_1_t2 = |c1_hit_ev_c_grp[16:12];
+	(* keep = "true" *) wire c1_evc_m0_t0 = |c1_hit_ev_c_grp[5:0];
+	(* keep = "true" *) wire c1_evc_m0_t1 = |c1_hit_ev_c_grp[11:6];
+	(* keep = "true" *) wire c1_evc_m0_t2 = |c1_hit_ev_c_grp[16:12];
+	(* keep = "true" *) wire c1_evc_m1_t0 = |c1_hit_ev_c_grp[5:0];
+	(* keep = "true" *) wire c1_evc_m1_t1 = |c1_hit_ev_c_grp[11:6];
+	(* keep = "true" *) wire c1_evc_m1_t2 = |c1_hit_ev_c_grp[16:12];
+	(* keep = "true" *) wire c1_evc_2_t0 = |c1_hit_ev_c_grp_b[5:0];
+	(* keep = "true" *) wire c1_evc_2_t1 = |c1_hit_ev_c_grp_b[11:6];
+	(* keep = "true" *) wire c1_evc_2_t2 = |c1_hit_ev_c_grp_b[16:12];
+	(* keep = "true" *) wire c1_evc_3_t0 = |c1_hit_ev_c_grp_b[5:0];
+	(* keep = "true" *) wire c1_evc_3_t1 = |c1_hit_ev_c_grp_b[11:6];
+	(* keep = "true" *) wire c1_evc_3_t2 = |c1_hit_ev_c_grp_b[16:12];
+	(* keep = "true" *) wire c1_evc_4_t0 = |c1_hit_ev_c_grp_b[5:0];
+	(* keep = "true" *) wire c1_evc_4_t1 = |c1_hit_ev_c_grp_b[11:6];
+	(* keep = "true" *) wire c1_evc_4_t2 = |c1_hit_ev_c_grp_b[16:12];
+	wire [3:0] c1_evict_grp_0, c1_evict_grp_1, c1_evict_grp_2, c1_evict_grp_3, c1_evict_grp_4, c1_evict_grp_m;
 	generate
 		for (gs = 0; gs < 4; gs = gs + 1) begin: g_c0_eff_b
-			assign c1_evict_grp[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_t0 && !c1_evc_t1 && !c1_evc_t2;
+			assign c1_evict_grp_0[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_0_t0 && !c1_evc_0_t1 && !c1_evc_0_t2;
+			assign c1_evict_grp_1[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_1_t0 && !c1_evc_1_t1 && !c1_evc_1_t2;
+			assign c1_evict_grp_2[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_2_t0 && !c1_evc_2_t1 && !c1_evc_2_t2;
+			assign c1_evict_grp_3[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_3_t0 && !c1_evc_3_t1 && !c1_evc_3_t2;
+			assign c1_evict_grp_4[gs] = c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_4_t0 && !c1_evc_4_t1 && !c1_evc_4_t2;
+			assign c1_evict_grp_m[gs] = (gs < 2)
+				? (c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_m0_t0 && !c1_evc_m0_t1 && !c1_evc_m0_t2)
+				: (c1_valid_fwd[gs] && !c1_flushed_fwd[gs] && !c1_evc_m1_t0 && !c1_evc_m1_t1 && !c1_evc_m1_t2);
 			for (gi = 8*gs; gi < 8*gs + 8; gi = gi + 1) begin: g_e
-				assign c0_match_masked[gi] = c0_match_raw[gi] && !(c1_evict_grp[gs] && alloc_ptr_fwd[gi]);
+				assign c0_match_masked[gi] = c0_match_raw[gi] && !(c1_evict_grp_m[gs] && alloc_ptr_fwd[gi]);
 			end
 		end
 		for (gi = 0; gi < NENTRIES; gi = gi + 1) begin: g_commit_match
@@ -201,14 +226,14 @@ module atg_vf_vc #(
 	wire c0_same_c1_11 = c1_valid_c0[11] && !c1_flushed_c0[11] && (c1_idx_cmp11 == commit_index);
 
 	/* 17-bit partial ORs (16x 2-entry groups + c0_same_c1, 5 replicated copies for fanout <= 8) */
-	(* keep = "true", dont_touch = "true" *) wire [16:0] c0_grp_hit_0, c0_grp_hit_1, c0_grp_hit_2, c0_grp_hit_3, c0_grp_hit_4;
+	wire [16:0] c0_grp_hit_0, c0_grp_hit_1, c0_grp_hit_2, c0_grp_hit_3, c0_grp_hit_4;
 	generate
 		for (gs = 0; gs < 16; gs = gs + 1) begin: g_c0_grp16
-			(* dont_touch = "true" *) wire g_hit_0 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
-			(* dont_touch = "true" *) wire g_hit_1 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
-			(* dont_touch = "true" *) wire g_hit_2 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
-			(* dont_touch = "true" *) wire g_hit_3 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
-			(* dont_touch = "true" *) wire g_hit_4 = (c0_match_raw[2*gs] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_0 = (c0_match_raw[2*gs] && !(c1_evict_grp_0[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp_0[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_1 = (c0_match_raw[2*gs] && !(c1_evict_grp_1[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp_1[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_2 = (c0_match_raw[2*gs] && !(c1_evict_grp_2[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp_2[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_3 = (c0_match_raw[2*gs] && !(c1_evict_grp_3[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp_3[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
+			(* dont_touch = "true" *) wire g_hit_4 = (c0_match_raw[2*gs] && !(c1_evict_grp_4[gs >> 2] && alloc_ptr_fwd[2*gs])) || (c0_match_raw[2*gs + 1] && !(c1_evict_grp_4[gs >> 2] && alloc_ptr_fwd[2*gs + 1]));
 			assign c0_grp_hit_0[gs] = g_hit_0;
 			assign c0_grp_hit_1[gs] = g_hit_1;
 			assign c0_grp_hit_2[gs] = g_hit_2;
@@ -387,7 +412,7 @@ module atg_vf_vc #(
 				c1_hit_ev_grp[si_hit] <= 17'd0;
 			end
 			c1_hit_ctrl_grp <= 17'd0; c1_hit_i_grp    <= 17'd0;
-			c1_hit_fwd_grp  <= 17'd0; c1_hit_ev_c_grp <= 17'd0;
+			c1_hit_fwd_grp  <= 17'd0; c1_hit_ev_c_grp <= 17'd0; c1_hit_ev_c_grp_b <= 17'd0;
 			for (si_hit = 0; si_hit < 16; si_hit = si_hit + 1)
 				c1_hit_ap_grp[si_hit] <= 17'd0;
 		end else if (commit_valid) begin
@@ -401,6 +426,7 @@ module atg_vf_vc #(
 			c1_hit_i_grp    <= c0_grp_hit_0;
 			c1_hit_fwd_grp  <= c0_grp_hit_0;
 			c1_hit_ev_c_grp <= c0_grp_hit_0;
+			c1_hit_ev_c_grp_b <= c0_grp_hit_1;
 			for (si_hit = 0; si_hit < 8; si_hit = si_hit + 1) begin
 				c1_hit_ap_grp[si_hit]     <= c0_grp_hit_3;
 				c1_hit_ap_grp[8 + si_hit] <= c0_grp_hit_4;

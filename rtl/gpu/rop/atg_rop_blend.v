@@ -228,7 +228,7 @@ module atg_rop_blend #(
 	genvar g_bls;
 	generate
 	for (g_bls = 0; g_bls < MRT_COUNT; g_bls = g_bls + 1) begin : g_bls_reg
-		wire bls_we_raw = st_we_a && (
+		wire bls_we_raw = ((g_bls < 4) ? st_we_a : st_we_b) && (
 			(g_bls == 0) ? (st_idx_a1 == GHCI_S_BLEND) :
 			(g_bls < 4)  ? (is_blend1_3 && (s_k == g_bls[1:0])) :
 			               (is_blend4_7 && (s_ext_lo == g_bls[1:0]))
@@ -253,8 +253,8 @@ module atg_rop_blend #(
 				bls[g_bls][26:14] <= st_wdata_bl[26:14];
 		end
 `ifdef CFG_ROP_ENABLE_LOGICOP
-		wire lop_bcast = (st_wdata_bl2[31:8] == 24'd0);
-		wire lop_we_raw = st_we_a && ((st_idx_a1 == GHCI_S_ROP_CTRL) ||
+		(* keep = "true" *) wire lop_bcast = (st_wdata_bl2[31:8] == 24'd0);
+		(* keep = "true" *) wire lop_we_raw = ((g_bls < 4) ? st_we_a : st_we_b) && ((st_idx_a1 == GHCI_S_ROP_CTRL) ||
 			((st_idx_a1 == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast)));
 		wire lop_we_buf;
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_lop_we (.I0(lop_we_raw), .O(lop_we_buf));
@@ -500,11 +500,13 @@ module atg_rop_blend #(
 		else if (st_we_b && (st_idx == GHCI_S_WRITE_MASK))
 			wms[15:8] <= st_wdata_bl2[15:8];
 	end
+	(* keep = "true" *) wire wm_hi_nz_a = (st_wdata_bl2[31:16] != 16'd0);
+	(* keep = "true" *) wire wm_hi_nz_b = (st_wdata_bl2[31:16] != 16'd0);
 	always @(posedge clk or posedge rst_sync_c2) begin
 		if (rst_sync_c2)
 			wms[23:16] <= 8'd0;
 		else if (st_we_a) begin
-			if ((st_idx == GHCI_S_WRITE_MASK) && (st_wdata_bl2[31:16] != 16'd0))
+			if ((st_idx == GHCI_S_WRITE_MASK) && wm_hi_nz_a)
 				wms[23:16] <= st_wdata_bl2[23:16];
 			if (st_idx == GHCI_S_WRITE_MASK1)
 				wms[23:16] <= st_wdata_bl2[7:0];
@@ -514,7 +516,7 @@ module atg_rop_blend #(
 		if (rst_sync_c7)
 			wms[31:24] <= 8'd0;
 		else if (st_we_b) begin
-			if ((st_idx == GHCI_S_WRITE_MASK) && (st_wdata_bl2[31:16] != 16'd0))
+			if ((st_idx == GHCI_S_WRITE_MASK) && wm_hi_nz_b)
 				wms[31:24] <= st_wdata_bl2[31:24];
 			if (st_idx == GHCI_S_WRITE_MASK1)
 				wms[31:24] <= st_wdata_bl2[15:8];
@@ -753,6 +755,7 @@ module atg_rop_blend #(
 `endif
 		reg [31:0] kc1;
 		reg [127:0] s1, o1, d1, s1_m, d1_m, o1_m, s2, d2, o2;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] s1_sa_b;
 `ifdef CFG_ROP_DUAL_SOURCE
 		reg [127:0] s1_1;
 `endif
@@ -795,6 +798,7 @@ module atg_rop_blend #(
 			kc1 <= kc;
 			o1 <= b_dst;
 			s1 <= s1_n;
+			s1_sa_b <= {s1_n[127:120], s1_n[95:88], s1_n[63:56], s1_n[31:24]};
 `ifdef CFG_ROP_DUAL_SOURCE
 			s1_1 <= s1_1_n;
 `endif
@@ -837,6 +841,7 @@ module atg_rop_blend #(
 
 		for (gl = 0; gl < 4; gl = gl + 1) begin : g_l2
 			wire [7:0] sa_cur = s1[32 * gl + 24 +: 8];
+			wire [7:0] sa_cur_b = s1_sa_b[8 * gl +: 8];
 			wire [7:0] da_cur = d1[32 * gl + 24 +: 8];
 			wire [7:0] da_inv = ~da_cur;
 			wire sat_cond = u8_lt(sa_cur, da_inv);
@@ -853,8 +858,9 @@ module atg_rop_blend #(
 `endif
 				wire [4:0] f_s = gc == 3 ? {bl1[25], bl1[15:12]} : {bl1[23], bl1[4:1]};
 				wire [4:0] f_d = gc == 3 ? {bl1[26], bl1[19:16]} : {bl1[24], bl1[8:5]};
-				wire [7:0] fs_base = factor_nosat(f_s, sc, dc, kc1[8 * gc +: 8], sa_cur, da_cur, kc1[31:24], s1c, s1a);
-				wire [7:0] fd_base = factor_nosat(f_d, sc, dc, kc1[8 * gc +: 8], sa_cur, da_cur, kc1[31:24], s1c, s1a);
+				wire [7:0] sa_use = (gc < 2) ? sa_cur : sa_cur_b;
+				wire [7:0] fs_base = factor_nosat(f_s, sc, dc, kc1[8 * gc +: 8], sa_use, da_cur, kc1[31:24], s1c, s1a);
+				wire [7:0] fd_base = factor_nosat(f_d, sc, dc, kc1[8 * gc +: 8], sa_use, da_cur, kc1[31:24], s1c, s1a);
 				wire is_sat_s = (gc < 3) && (f_s == 5'd14);
 				wire is_sat_d = (gc < 3) && (f_d == 5'd14);
 				wire [7:0] fs = is_sat_s ? sat_a : fs_base;
@@ -1610,11 +1616,7 @@ module atg_rop_blend #(
 				wire [7:0] bp_mux = (sel_bp_d ? dv_c : 8'd0) | (sel_bp_s ? sv_c : 8'd0);
 `endif
 `ifdef SYNTH_KINTEX7
-				genvar gb;
-				for (gb = 0; gb < 8; gb = gb + 1) begin : g_bp_buf
-					(* keep = "true", dont_touch = "true" *)
-					LUT1 #(.INIT(2'h2)) u_bp (.I0(bp_mux[gb]), .O(r8_bp2_n[gl][gc][gb]));
-				end
+				assign r8_bp2_n[gl][gc] = bp_mux;
 `elsif SYNTH_KINTEX_ULTRASCALE
 				genvar gb;
 				for (gb = 0; gb < 8; gb = gb + 1) begin : g_bp_buf

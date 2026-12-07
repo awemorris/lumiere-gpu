@@ -200,6 +200,7 @@ module atg_su_sched #(
 	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_r[7:0]};
 	(* dont_touch = "true" *) reg [23:0] lanes_r;
 	(* dont_touch = "true" *) reg [3:0]  lanes_q_b;
+	(* dont_touch = "true" *) reg [4:0]  lanes_r_m;
 	(* dont_touch = "true" *) reg [4:0]  lanes_r_b;
 	am_mul #(.AW(9), .BW(9), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x_eff), .b(wg_y_eff), .p(lanes_xy));
 	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_lo (.clk(clk), .en(1'b1), .a(lanes_xy[7:0]),  .b(wg_z_r3_lo), .p(lanes_lo_w));
@@ -227,6 +228,7 @@ module atg_su_sched #(
 			lanes_hi_r <= 16'd0;
 			lanes_r    <= 24'd1;
 			lanes_q_b  <= 4'd0;
+			lanes_r_m  <= 5'd1;
 			lanes_r_b  <= 5'd1;
 			nw         <= 4'd1;
 			nw_m1_r    <= 4'd0;
@@ -240,6 +242,7 @@ module atg_su_sched #(
 			lanes_hi_r <= lanes_hi_w;
 			lanes_r    <= lanes;
 			lanes_q_b  <= lanes[8:5];
+			lanes_r_m  <= lanes[4:0];
 			lanes_r_b  <= lanes[4:0];
 			nw         <= nw_nxt;
 			nw_m1_r    <= nw_m1_w;
@@ -505,16 +508,18 @@ module atg_su_sched #(
 	reg [31:0] lmask;	/* (1 << lanes_r[4:0]) - 1 */
 	integer li;
 	always @(*) begin
-		for (li = 0; li < 16; li = li + 1)
+		for (li = 0; li < 8; li = li + 1)
 			lmask[li] = li < {27'd0, lanes_r[4:0]};
+		for (li = 8; li < 16; li = li + 1)
+			lmask[li] = li < {27'd0, lanes_r_m};
 		for (li = 16; li < 32; li = li + 1)
 			lmask[li] = li < {27'd0, lanes_r_b};
 	end
 	wire wl_ge32_raw = hi_nz || (q_lanes > wk);
-	wire wl_ge32_b0 = wl_ge32_raw && en_post_r1[4];
-	wire wl_ge32_b1 = wl_ge32_raw && en_post_r1[5];
-	wire wl_ge32_b2 = wl_ge32_raw && en_post_r1[6];
-	wire wl_ge32_b3 = wl_ge32_raw && en_post_r1[7];
+	(* keep = "true" *) wire wl_ge32_b0 = wl_ge32_raw && en_post_r1[4];
+	(* keep = "true" *) wire wl_ge32_b1 = wl_ge32_raw && en_post_r1[5];
+	(* keep = "true" *) wire wl_ge32_b2 = wl_ge32_raw && en_post_r1[6];
+	(* keep = "true" *) wire wl_ge32_b3 = wl_ge32_raw && en_post_r1[7];
 	wire [31:0] cmask = {
 		wl_ge32_b3 ? 8'hFF : lmask[31:24],
 		wl_ge32_b2 ? 8'hFF : lmask[23:16],

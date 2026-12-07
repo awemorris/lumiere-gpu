@@ -51,10 +51,10 @@ module atg_rx_bary (
 	wire [5:0] c1;
 	wire c1_co_unused;
 	am_add #(.W(6)) u_c1 (.a(c), .b(6'd0), .ci(1'b1), .s(c1), .co(c1_co_unused));
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_div_start;
 `ifdef SYNTH_ASIC
 	(* keep = "true", dont_touch = "true" *) reg [47:0] st_g;
 	(* keep = "true", dont_touch = "true" *) reg [95:0] c_g;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_div_start;
 	(* keep = "true", dont_touch = "true" *) reg [23:0] r_st_idle_pl;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_st_idle_coord;
 	(* keep = "true", dont_touch = "true" *) reg [11:0] r_st_prep0, r_st_prep1;
@@ -420,13 +420,13 @@ module atg_rx_bary (
 
 	(* extract_reset = "no" *) reg [31:0] r_fa1_a [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_fa1_b [0:3];
-	(* max_fanout = 16 *) reg [3:0] r_fa1_sub;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_fa1_sub;
 	reg [3:0] r_fa1_v;
 	wire fa1_o [0:3];
 	wire [31:0] fa1_r [0:3];
 
 	(* extract_reset = "no" *) reg [31:0] r_fa2_a [0:3];
-	reg [3:0] r_fa2_sub;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_fa2_sub;
 	reg [3:0] r_fa2_v;
 	wire fa2_o [0:3];
 	wire [31:0] fa2_r [0:3];
@@ -835,7 +835,7 @@ module atg_rx_bary (
 `else
 		atg_rx_fdiv u_fdiv (
 			.clk(clk), .rst_n(rst_n),
-			.i_start(div_start), .i_a(ONE), .i_b(v[1][gl]),
+			.i_start(r_div_start[gl]), .i_a(ONE), .i_b(v[1][gl]),
 			.busy(fd_busy[gl]), .o_done(fd_done[gl]), .o_r(fd_r[gl])
 		);
 `endif
@@ -859,18 +859,14 @@ module atg_rx_bary (
 		if (rst_sync) begin
 			o_done <= 1'b0;
 			div_start <= 1'b0;
-`ifdef SYNTH_ASIC
 			r_div_start <= 4'd0;
-`endif
 			st <= S_IDLE;
 			c <= 6'd0;
 			r_osel <= 12'd0;
 		end else begin
 			o_done <= 1'b0;
 			div_start <= 1'b0;
-`ifdef SYNTH_ASIC
 			r_div_start <= 4'd0;
-`endif
 			case (st)
 			S_IDLE: begin
 				c <= 6'd0;
@@ -904,9 +900,7 @@ module atg_rx_bary (
 				c <= c1;
 				if (c == 6'd22) begin
 					div_start <= 1'b1;
-`ifdef SYNTH_ASIC
 					r_div_start <= 4'hF;
-`endif
 					c <= 6'd0;
 					st <= S_DIV;
 				end

@@ -303,10 +303,10 @@ module atg_dc #(
 `endif
 
 	(* max_fanout = 16 *) wire p_hdr_en, p_vrr_en, p_flip_ready, p_plane2_en;
-	am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
-	am_sync sync_vrr (.clk(p_clk), .rst_n(prst_n), .d(vrr_en), .q(p_vrr_en));
-	am_sync sync_fr  (.clk(p_clk), .rst_n(prst_n), .d(flip_ready), .q(p_flip_ready));
-	am_sync sync_p2  (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en));
+	(* DONT_TOUCH = "TRUE" *) am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
+	(* DONT_TOUCH = "TRUE" *) am_sync sync_vrr (.clk(p_clk), .rst_n(prst_n), .d(vrr_en), .q(p_vrr_en));
+	(* DONT_TOUCH = "TRUE" *) am_sync sync_fr  (.clk(p_clk), .rst_n(prst_n), .d(flip_ready), .q(p_flip_ready));
+	(* DONT_TOUCH = "TRUE" *) am_sync sync_p2  (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en));
 `ifdef SYNTH_ASIC
 	wire p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1, p_plane2_en_hb0, p_plane2_en_hb1;
 	am_sync sync_p2_hr0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr0));
@@ -315,6 +315,14 @@ module atg_dc #(
 	am_sync sync_p2_hg1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hg1));
 	am_sync sync_p2_hb0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb0));
 	am_sync sync_p2_hb1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb1));
+`elsif SYNTH_KINTEX7
+	wire p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1, p_plane2_en_hb0, p_plane2_en_hb1;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hr0 (.I0(p_plane2_en), .O(p_plane2_en_hr0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hr1 (.I0(p_plane2_en), .O(p_plane2_en_hr1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hg0 (.I0(p_plane2_en), .O(p_plane2_en_hg0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hg1 (.I0(p_plane2_en), .O(p_plane2_en_hg1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hb0 (.I0(p_plane2_en), .O(p_plane2_en_hb0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2_hb1 (.I0(p_plane2_en), .O(p_plane2_en_hb1));
 `else
 	wire p_plane2_en_hr0 = p_plane2_en, p_plane2_en_hr1 = p_plane2_en;
 	wire p_plane2_en_hg0 = p_plane2_en, p_plane2_en_hg1 = p_plane2_en;
@@ -354,11 +362,13 @@ module atg_dc #(
 	 * sides of the pixel FIFO are reset together (am_afifo's rule). */
 	wire p_dc_reset;
 	(* max_fanout = 16 *) wire p_enable;
-	am_sync sync_en (.clk(p_clk), .rst_n(prst_n), .d(enable_b), .q(p_enable));
+	(* DONT_TOUCH = "TRUE" *) am_sync sync_en (.clk(p_clk), .rst_n(prst_n), .d(enable_b), .q(p_enable));
 	am_sync sync_rst (.clk(p_clk), .rst_n(prst_n), .d(dc_reset), .q(p_dc_reset));
-	(* max_fanout = 16 *) reg p_enable_q;
-	always @(posedge p_clk)
-		p_enable_q <= p_enable;
+	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg p_enable_q_tgen, p_enable_q_p2;
+	always @(posedge p_clk) begin
+		p_enable_q_tgen <= p_enable;
+		p_enable_q_p2 <= p_enable;
+	end
 	(* keep = "true" *) wire p_rst_high = !prst_n || p_dc_reset;
 	wire p_rst_n = !p_rst_high;
 
@@ -516,12 +526,51 @@ module atg_dc #(
 		wire [7:0] arb_in_tag = m_req_v_tag ? {1'b0, m_req_tag[6:0]} : {1'b1, c_req_tag[6:0]};
 		wire arb_in_ready;
 		wire [DC_AW+8-1:0] arb_out_data;
-		am_skid #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
-			.clk(clk_g), .rst_n(rst_n_net),
-			.in_valid(arb_in_valid), .in_ready(arb_in_ready),
-			.in_data({arb_in_tag, arb_in_line}),
-			.out_valid(req_valid), .out_ready(req_ready),
-			.out_data(arb_out_data)
+		wire [DC_AW+8-1:0] arb_in_data = {arb_in_tag, arb_in_line};
+		localparam integer ASK_W = DC_AW + 8;
+		localparam integer ASK_Q = (ASK_W + 3) / 4;
+		wire unused_ask_v1, unused_ask_v2, unused_ask_v3;
+		wire unused_ask_r1, unused_ask_r2, unused_ask_r3;
+		wire [3:0] arb_iv_b, req_rdy_b, ask_rst_n;
+`ifdef SYNTH_KINTEX7
+		genvar gi_ask;
+		for (gi_ask = 0; gi_ask < 4; gi_ask = gi_ask + 1) begin : g_ask_buf
+			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_aiv (.I0(m_req_v_ctl), .I1(c_req_valid), .O(arb_iv_b[gi_ask]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rrdy (.I0(req_ready), .O(req_rdy_b[gi_ask]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_arst (.I0(rst_n_net), .O(ask_rst_n[gi_ask]));
+		end
+`else
+		assign arb_iv_b = {4{arb_in_valid}};
+		assign req_rdy_b = {4{req_ready}};
+		assign ask_rst_n = {4{rst_n_net}};
+`endif
+		am_skid #(.WIDTH(ASK_Q), .RST_DATA(1)) u_req_skid_0 (
+			.clk(clk_g), .rst_n(ask_rst_n[0]),
+			.in_valid(arb_iv_b[0]), .in_ready(arb_in_ready),
+			.in_data(arb_in_data[0 +: ASK_Q]),
+			.out_valid(req_valid), .out_ready(req_rdy_b[0]),
+			.out_data(arb_out_data[0 +: ASK_Q])
+		);
+		am_skid #(.WIDTH(ASK_Q), .RST_DATA(1)) u_req_skid_1 (
+			.clk(clk_g), .rst_n(ask_rst_n[1]),
+			.in_valid(arb_iv_b[1]), .in_ready(unused_ask_r1),
+			.in_data(arb_in_data[ASK_Q +: ASK_Q]),
+			.out_valid(unused_ask_v1), .out_ready(req_rdy_b[1]),
+			.out_data(arb_out_data[ASK_Q +: ASK_Q])
+		);
+		am_skid #(.WIDTH(ASK_Q), .RST_DATA(1)) u_req_skid_2 (
+			.clk(clk_g), .rst_n(ask_rst_n[2]),
+			.in_valid(arb_iv_b[2]), .in_ready(unused_ask_r2),
+			.in_data(arb_in_data[2*ASK_Q +: ASK_Q]),
+			.out_valid(unused_ask_v2), .out_ready(req_rdy_b[2]),
+			.out_data(arb_out_data[2*ASK_Q +: ASK_Q])
+		);
+		am_skid #(.WIDTH(ASK_W - 3*ASK_Q), .RST_DATA(1)) u_req_skid_3 (
+			.clk(clk_g), .rst_n(ask_rst_n[3]),
+			.in_valid(arb_iv_b[3]), .in_ready(unused_ask_r3),
+			.in_data(arb_in_data[ASK_W-1 : 3*ASK_Q]),
+			.out_valid(unused_ask_v3), .out_ready(req_rdy_b[3]),
+			.out_data(arb_out_data[ASK_W-1 : 3*ASK_Q])
 		);
 		assign req_write = 1'b0;
 		assign req_line = arb_out_data[DC_AW-1:0];
@@ -658,7 +707,7 @@ module atg_dc #(
 	wire [11:0] p_line_p2 = p_line;
 `endif
 	atg_dc_tgen tgen (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
+		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q_tgen), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
 `ifdef SYNTH_ASIC
@@ -677,7 +726,7 @@ module atg_dc #(
 	atg_dc_plane2 #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)
 	) u_plane2 (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q),
+		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q_p2),
 		.plane_en(p_plane2_en),
 		.pos_x(plane2_pos_x), .pos_y(plane2_pos_y),
 		.width(plane2_width), .height(plane2_height),

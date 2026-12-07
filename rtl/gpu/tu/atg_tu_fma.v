@@ -218,12 +218,14 @@ module atg_tu_fma #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg sc4_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [7:0] c4_ec_r [0:7];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [20:0] zc4_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [24:0] zc4_lo_r;
 	always @(posedge clk) begin
 		c4 <= c_val;
 		sc4_r <= c_val[31];
 		for (jm = 0; jm < 8; jm = jm + 1)
 			c4_ec_r[jm] <= c_val[30:23];
 		zc4_r <= {21{(c_val[30:23] == 8'd0)}};
+		zc4_lo_r <= {25{(c_val[30:23] == 8'd0)}};
 	end
 
 	/* ---- A1: the addend ---- */
@@ -261,7 +263,7 @@ module atg_tu_fma #(
 		(* dont_touch = "true" *) am_add #(.W(12)) u_k50_c (.a({4'd0, c4_ec_r[BIX]}), .b(q100_4[BIX]), .ci(1'b0), .s(k_m50_w), .co(u_k50_lo_nc[gua]));
 		(* dont_touch = "true" *) am_add #(.W(12)) u_u_c   (.a({4'd0, c4_ec_r[BIX]}), .b(q175_4[BIX]), .ci(1'b0), .s(u_w),     .co(u_u_lo_nc[gua]));
 		assign u_a1_lo[gua]   = u_w;
-		assign big_lo_cp[gua] = !zc4_r[BIX] && !k_m50_w[11];
+		assign big_lo_cp[gua] = !zc4_lo_r[gua] && !k_m50_w[11];
 		assign amt5_lo_w[gua] = big_lo_cp[gua] ? 7'd74 : u_w[6:0];
 		if (gua == 0) assign u_a1_0 = u_w;
 		if (gua == 24 || gua == 21) begin : g_st_pre
@@ -352,14 +354,14 @@ module atg_tu_fma #(
 		st_hi_eq5[0] <= st_hi_eq_w[0]; st_hi_eq5[1] <= st_hi_eq_w[1];
 		eb99_5 <= eb99_4;
 		ec2_5 <= ec2;
-		mc5_a[11:0]  <= (zc4_r[13] || u_a1_lo[0][11]) ? 12'd0 : c4[11:0];
-		mc5_a[23:12] <= (zc4_r[14] || u_a1_lo[0][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_b[11:0]  <= (zc4_r[15] || u_a1_lo[1][11]) ? 12'd0 : c4[11:0];
-		mc5_b[23:12] <= (zc4_r[16] || u_a1_lo[1][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_c[11:0]  <= (zc4_r[17] || u_a1_lo[2][11]) ? 12'd0 : c4[11:0];
-		mc5_c[23:12] <= (zc4_r[18] || u_a1_lo[2][11]) ? 12'd0 : {1'b1, c4[22:12]};
-		mc5_d[11:0]  <= (zc4_r[19] || u_a1_lo[3][11]) ? 12'd0 : c4[11:0];
-		mc5_d[23:12] <= (zc4_r[20] || u_a1_lo[3][11]) ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_a[11:0]  <= (zc4_r[13] || u_a1_lo[4][11])  ? 12'd0 : c4[11:0];
+		mc5_a[23:12] <= (zc4_r[14] || u_a1_lo[5][11])  ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_b[11:0]  <= (zc4_r[15] || u_a1_lo[6][11])  ? 12'd0 : c4[11:0];
+		mc5_b[23:12] <= (zc4_r[16] || u_a1_lo[7][11])  ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_c[11:0]  <= (zc4_r[17] || u_a1_lo[8][11])  ? 12'd0 : c4[11:0];
+		mc5_c[23:12] <= (zc4_r[18] || u_a1_lo[9][11])  ? 12'd0 : {1'b1, c4[22:12]};
+		mc5_d[11:0]  <= (zc4_r[19] || u_a1_lo[10][11]) ? 12'd0 : c4[11:0];
+		mc5_d[23:12] <= (zc4_r[20] || u_a1_lo[11][11]) ? 12'd0 : {1'b1, c4[22:12]};
 		sc5_r     <= {13{sc4_r}};
 		sp5_r     <= {13{sp4}};
 		zc5_sub_r <= {13{zc}};

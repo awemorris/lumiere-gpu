@@ -86,10 +86,29 @@ module atg_dc_tgen (
 
 
 `ifdef SYNTH_KINTEX7
+	wire tgen_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_tgen_rst_h (.I0(rst_n), .O(tgen_rst_high));
+	wire [7:0] tgen_rst_m;
+	wire [63:0] tgen_rst_b;
+	genvar gi_tr;
+	generate
+		for (gi_tr = 0; gi_tr < 8; gi_tr = gi_tr + 1) begin : g_tr_mid
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_trm (.I0(tgen_rst_high), .O(tgen_rst_m[gi_tr]));
+		end
+		for (gi_tr = 0; gi_tr < 64; gi_tr = gi_tr + 1) begin : g_tr_leaf
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_trl (.I0(tgen_rst_m[gi_tr >> 3]), .O(tgen_rst_b[gi_tr]));
+		end
+	endgenerate
+`else
+	wire tgen_rst_high = ~rst_n;
+	wire [63:0] tgen_rst_b = {64{tgen_rst_high}};
+`endif
+
+`ifdef SYNTH_KINTEX7
 	reg vrr_en_q, flip_ready_q;
 	reg [11:0] vrr_vmax_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[0]) begin
+		if (tgen_rst_b[0]) begin
 			vrr_en_q <= 1'b0;
 			flip_ready_q <= 1'b0;
 			vrr_vmax_q <= 12'd0;
@@ -105,8 +124,8 @@ module atg_dc_tgen (
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg vrr_en_q, flip_ready_q;
 	reg [11:0] vrr_vmax_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[1]) begin
+		if (tgen_rst_b[1]) begin
 			vrr_en_q <= 1'b0;
 			flip_ready_q <= 1'b0;
 			vrr_vmax_q <= 12'd0;
@@ -122,8 +141,8 @@ module atg_dc_tgen (
 `elsif SYNTH_ASIC
 	reg vrr_en_q, flip_ready_q, vrr_vmax_nz_lo, vrr_vmax_nz_hi;
 	reg [11:0] vrr_vmax_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[2]) begin
+		if (tgen_rst_b[2]) begin
 			vrr_en_q <= 1'b0;
 			flip_ready_q <= 1'b0;
 			vrr_vmax_nz_lo <= 1'b0;
@@ -165,8 +184,8 @@ module atg_dc_tgen (
 	reg [11:0] p1_ha, p1_hss, p1_hs, p1_hshbp_m1;
 	reg [11:0] p1_va, p1_vss, p1_vs, p1_vsvbp_m1;
 	reg [1:0]  p1_pol;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[3]) begin
+		if (tgen_rst_b[3]) begin
 			p1_ha       <= 12'd0;
 			p1_hss      <= 12'd0;
 			p1_hs       <= 12'd0;
@@ -196,8 +215,8 @@ module atg_dc_tgen (
 	am_add #(.W(12)) u_p2_vse   (.a(p1_vss), .b(p1_vs),       .ci(1'b0), .s(p2_vse_w),   .co(p2_co_unused[2]));
 	am_add #(.W(12)) u_p2_vlast (.a(p1_vss), .b(p1_vsvbp_m1), .ci(1'b0), .s(p2_vlast_w), .co(p2_co_unused[3]));
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[4]) begin
+		if (tgen_rst_b[4]) begin
 			ha    <= 12'd0;
 			hss   <= 12'd0;
 			hse   <= 12'd0;
@@ -284,8 +303,8 @@ module atg_dc_tgen (
 	wire [11:0] bar_last_w;
 	am_sub #(.W(12)) s_barw (.a(bar_w), .b(12'd1), .bi(1'b0), .d(bar_last_w), .bo(cnt_co_unused[4]));
 	reg [11:0] bar_last_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[5]) begin
+		if (tgen_rst_b[5])
 			bar_last_r <= 12'd0;
 		else
 			bar_last_r <= bar_last_w;
@@ -295,8 +314,8 @@ module atg_dc_tgen (
 	wire [11:0] bar_last_w;
 	am_sub #(.W(12)) s_barw (.a(bar_w), .b(12'd1), .bi(1'b0), .d(bar_last_w), .bo(cnt_co_unused[4]));
 	reg [11:0] bar_last_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[6]) begin
+		if (tgen_rst_b[6])
 			bar_last_r <= 12'd0;
 		else
 			bar_last_r <= bar_last_w;
@@ -306,8 +325,8 @@ module atg_dc_tgen (
 	wire [11:0] bar_last_w;
 	am_sub #(.W(12)) s_barw (.a(bar_w), .b(12'd1), .bi(1'b0), .d(bar_last_w), .bo(cnt_co_unused[4]));
 	reg [11:0] bar_last_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[7]) begin
+		if (tgen_rst_b[7])
 			bar_last_r <= 12'd0;
 		else
 			bar_last_r <= bar_last_w;
@@ -325,8 +344,8 @@ module atg_dc_tgen (
 	am_sub #(.W(12)) s_va   (.a(va),    .b(12'd1), .bi(1'b0), .d(va_last_w),  .bo(cnt_co_unused[6]));
 	am_sub #(.W(12)) s_hlm1 (.a(hlast), .b(12'd1), .bi(1'b0), .d(hlast_m1_w), .bo(hlm1_bo_unused));
 	reg [11:0] ha_last_r, va_last_r, hlast_m1_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[8]) begin
+		if (tgen_rst_b[8]) begin
 			ha_last_r  <= 12'd0;
 			va_last_r  <= 12'd0;
 			hlast_m1_r <= 12'd0;
@@ -345,8 +364,8 @@ module atg_dc_tgen (
 	am_sub #(.W(12)) s_va   (.a(va),    .b(12'd1), .bi(1'b0), .d(va_last_w),  .bo(cnt_co_unused[6]));
 	am_sub #(.W(12)) s_hlm1 (.a(hlast), .b(12'd1), .bi(1'b0), .d(hlast_m1_w), .bo(hlm1_bo_unused));
 	reg [11:0] ha_last_r, va_last_r, hlast_m1_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[9]) begin
+		if (tgen_rst_b[9]) begin
 			ha_last_r  <= 12'd0;
 			va_last_r  <= 12'd0;
 			hlast_m1_r <= 12'd0;
@@ -367,8 +386,8 @@ module atg_dc_tgen (
 	am_sub #(.W(12)) s_hssm (.a(hss),   .b(12'd1), .bi(1'b0), .d(hss_m1_w),   .bo(hm1_bo_unused[1]));
 	am_sub #(.W(12)) s_hsem (.a(hse),   .b(12'd1), .bi(1'b0), .d(hse_m1_w),   .bo(hm1_bo_unused[2]));
 	reg [11:0] ha_last_r, va_last_r, hlast_m1_r, hss_m1_r, hse_m1_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[10]) begin
+		if (tgen_rst_b[10]) begin
 			ha_last_r  <= 12'd0;
 			va_last_r  <= 12'd0;
 			hlast_m1_r <= 12'd0;
@@ -398,8 +417,8 @@ module atg_dc_tgen (
 
 	wire [11:0] diff_vlast = v ^ vlast;
 	reg v_last_match_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[11]) begin
+		if (tgen_rst_b[11])
 			v_last_match_r <= 1'b0;
 		else
 			v_last_match_r <= ~(|diff_vlast);
@@ -409,8 +428,8 @@ module atg_dc_tgen (
 	wire v_act_end_match = ~(|diff_valast);
 
 	reg h_act_r, v_act_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[12]) begin
+		if (tgen_rst_b[12]) begin
 			h_act_r <= 1'b0;
 			v_act_r <= 1'b0;
 		end else if (!running) begin
@@ -448,8 +467,8 @@ module atg_dc_tgen (
 
 	wire [11:0] diff_vlast = v ^ vlast;
 	reg v_last_match_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[13]) begin
+		if (tgen_rst_b[13])
 			v_last_match_r <= 1'b0;
 		else
 			v_last_match_r <= ~(|diff_vlast);
@@ -459,8 +478,8 @@ module atg_dc_tgen (
 	wire v_act_end_match = ~(|diff_valast);
 
 	reg h_act_r, v_act_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[14]) begin
+		if (tgen_rst_b[14]) begin
 			h_act_r <= 1'b0;
 			v_act_r <= 1'b0;
 		end else if (!running) begin
@@ -498,8 +517,8 @@ module atg_dc_tgen (
 
 	wire [11:0] diff_vlast = v ^ vlast;
 	reg v_last_match_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[15]) begin
+		if (tgen_rst_b[15])
 			v_last_match_r <= 1'b0;
 		else
 			v_last_match_r <= ~(|diff_vlast);
@@ -510,8 +529,8 @@ module atg_dc_tgen (
 
 	(* keep = "true" *) reg h_act_r0, h_act_r1, h_act_r2, h_act_10a, h_act_10b, h_act_10c, h_act_10d, h_act_ctl;
 	(* keep = "true" *) reg v_act_r0, v_act_r1, v_act_r2, v_act_10a, v_act_10b, v_act_10c, v_act_10d, v_act_ctl;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[16]) begin
+		if (tgen_rst_b[16]) begin
 			h_act_r0 <= 1'b0; h_act_r1 <= 1'b0; h_act_r2 <= 1'b0; h_act_10a <= 1'b0;
 			h_act_10b <= 1'b0; h_act_10c <= 1'b0; h_act_10d <= 1'b0; h_act_ctl <= 1'b0;
 			v_act_r0 <= 1'b0; v_act_r1 <= 1'b0; v_act_r2 <= 1'b0; v_act_10a <= 1'b0;
@@ -557,8 +576,8 @@ module atg_dc_tgen (
 `endif
 `ifdef SYNTH_ASIC
 	reg hs_c_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[17]) begin
+		if (tgen_rst_b[17])
 			hs_c_r <= 1'b0;
 		else if (!run_h0)
 			hs_c_r <= 1'b0;
@@ -573,8 +592,8 @@ module atg_dc_tgen (
 `endif
 `ifdef SYNTH_KINTEX7
 	reg vs_c_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[18]) begin
+		if (tgen_rst_b[18])
 			vs_c_r <= 1'b0;
 		else
 			vs_c_r <= (v >= vss && v < vse);
@@ -582,8 +601,8 @@ module atg_dc_tgen (
 	wire vs_c = vs_c_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg vs_c_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[19]) begin
+		if (tgen_rst_b[19])
 			vs_c_r <= 1'b0;
 		else
 			vs_c_r <= (v >= vss && v < vse);
@@ -593,8 +612,8 @@ module atg_dc_tgen (
 	reg vs_c_r;
 	wire v_ge_vss = (v[11:6] > vss[11:6]) || ((v[11:6] == vss[11:6]) && (v[5:0] >= vss[5:0]));
 	wire v_lt_vse = (v[11:6] < vse[11:6]) || ((v[11:6] == vse[11:6]) && (v[5:0] < vse[5:0]));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[20]) begin
+		if (tgen_rst_b[20])
 			vs_c_r <= 1'b0;
 		else
 			vs_c_r <= v_ge_vss && v_lt_vse;
@@ -626,8 +645,8 @@ module atg_dc_tgen (
 	assign px_ready = running && px_valid && (take || vs_c);
 
 	wire h0_vss = (~(|h)) && (~(|(v ^ vss)));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[21]) begin
+		if (tgen_rst_b[21]) begin
 			tp <= 1'b0;
 			tp_r0 <= 1'b0; tp_r1 <= 1'b0; tp_r2 <= 1'b0;
 			tp_10a <= 1'b0; tp_10b <= 1'b0; tp_10c <= 1'b0; tp_10d <= 1'b0; tp_ctl <= 1'b0;
@@ -662,8 +681,8 @@ module atg_dc_tgen (
 	wire take = de_c && !tp;
 	assign px_ready = running && px_valid_ctl && (take || vs_c);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[22]) begin
+		if (tgen_rst_b[22]) begin
 			tp <= 1'b0;
 			fmt <= 2'd0;
 		end else if (!running || (h == 12'd0 && v == vss)) begin
@@ -681,8 +700,8 @@ module atg_dc_tgen (
 
 `ifdef SYNTH_KINTEX7
 	reg [11:0] eff_vmax_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[23]) begin
+		if (tgen_rst_b[23])
 			eff_vmax_r <= 12'd0;
 		else
 			eff_vmax_r <= (d_vrr_vmax != 12'd0) ? d_vrr_vmax : vlast;
@@ -690,8 +709,8 @@ module atg_dc_tgen (
 	wire [11:0] eff_vmax = eff_vmax_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg [11:0] eff_vmax_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[24]) begin
+		if (tgen_rst_b[24])
 			eff_vmax_r <= 12'd0;
 		else
 			eff_vmax_r <= (d_vrr_vmax != 12'd0) ? d_vrr_vmax : vlast;
@@ -699,8 +718,8 @@ module atg_dc_tgen (
 	wire [11:0] eff_vmax = eff_vmax_r;
 `elsif SYNTH_ASIC
 	reg [11:0] eff_vmax_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[25]) begin
+		if (tgen_rst_b[25])
 			eff_vmax_r <= 12'd0;
 		else begin
 			eff_vmax_r[5:0]  <= vrr_vmax_nz_lo ? d_vrr_vmax[5:0]  : vlast[5:0];
@@ -713,8 +732,8 @@ module atg_dc_tgen (
 `endif
 `ifdef SYNTH_KINTEX7
 	reg vrr_hold_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[26]) begin
+		if (tgen_rst_b[26])
 			vrr_hold_r <= 1'b0;
 		else
 			vrr_hold_r <= d_vrr_en && (~(|(v ^ vss))) && !d_flip_ready && !vrr_flip_latched && (vrr_lines < eff_vmax);
@@ -736,8 +755,8 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[27]) begin
+		if (tgen_rst_b[27]) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -759,8 +778,8 @@ module atg_dc_tgen (
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg vrr_hold_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[28]) begin
+		if (tgen_rst_b[28])
 			vrr_hold_r <= 1'b0;
 		else
 			vrr_hold_r <= d_vrr_en && (~(|(v ^ vss))) && !d_flip_ready && !vrr_flip_latched && (vrr_lines < eff_vmax);
@@ -782,8 +801,8 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[29]) begin
+		if (tgen_rst_b[29]) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -807,8 +826,8 @@ module atg_dc_tgen (
 	reg vrr_lt_vmax_r;
 	(* keep = "true" *) reg vrr_hold_v_lo_r, vrr_hold_v_hi_r, vrr_hold_vp2_lo_r, vrr_hold_vp2_hi_r, vrr_hold_l_r, vrr_hold_t_r;
 	wire vrr_en_cond = d_vrr_en && (~(|(v ^ vss))) && !d_flip_ready && !vrr_flip_latched && vrr_lt_vmax_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[30]) begin
+		if (tgen_rst_b[30]) begin
 			vrr_lt_vmax_r     <= 1'b0;
 			vrr_hold_v_lo_r   <= 1'b0;
 			vrr_hold_v_hi_r   <= 1'b0;
@@ -843,8 +862,8 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[31]) begin
+		if (tgen_rst_b[31]) begin
 			h_last_match_h0     <= 1'b0;
 			h_last_match_h1     <= 1'b0;
 			h_last_match_v      <= 1'b0;
@@ -870,8 +889,8 @@ module atg_dc_tgen (
 			h_last_match_t      <= h_next_is_last;
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[32]) begin
+		if (tgen_rst_b[32]) begin
 			h_last_match_vp2    <= 1'b0;
 			h_last_match_vp2_hi <= 1'b0;
 		end else if (!run_h1) begin
@@ -896,8 +915,8 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = (h_inc == hlast);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[33]) begin
+		if (tgen_rst_b[33]) begin
 			h_last_match_h0 <= 1'b0;
 			h_last_match_h1 <= 1'b0;
 			h_last_match_v  <= 1'b0;
@@ -921,8 +940,8 @@ module atg_dc_tgen (
 `endif
 	wire vrr_take = d_vrr_en && (v == vss) && h_last_match_t && !vrr_hold_t;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[34]) begin
+		if (tgen_rst_b[34]) begin
 			vrr_flip_latched <= 1'b0;
 `ifdef SYNTH_ASIC
 		end else if (!run_vrr) begin
@@ -938,8 +957,8 @@ module atg_dc_tgen (
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[35]) begin
+		if (tgen_rst_b[35]) begin
 			h[5:0] <= 6'd0;
 `ifdef SYNTH_ASIC
 		end else if (!run_h0) begin
@@ -955,8 +974,8 @@ module atg_dc_tgen (
 	end
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[36]) begin
+		if (tgen_rst_b[36]) begin
 			running <= 1'b0;
 			run_r0 <= 1'b0; run_r2 <= 1'b0;
 			run_10a <= 1'b0; run_10b <= 1'b0; run_10c <= 1'b0; run_10d <= 1'b0;
@@ -982,8 +1001,8 @@ module atg_dc_tgen (
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[37]) begin
+		if (tgen_rst_b[37])
 			h[11:6] <= 6'd0;
 		else if (!run_h1)
 			h[11:6] <= 6'd0;
@@ -993,8 +1012,8 @@ module atg_dc_tgen (
 			h[11:6] <= h_inc[11:6];
 	end
 `else
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[38]) begin
+		if (tgen_rst_b[38]) begin
 			h[11:6] <= 6'd0;
 			running <= 1'b0;
 		end else if (!enable && (!running || (h_last_match && v_last_match))) begin
@@ -1025,8 +1044,8 @@ module atg_dc_tgen (
 	reg [11:0] v_inc_q;
 	(* keep = "true" *) reg [11:0] v_inc_p2_q;
 	(* keep = "true" *) reg v_last_match_p2_q;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[39]) begin
+		if (tgen_rst_b[39]) begin
 			v_inc_q           <= 12'd0;
 			v_inc_p2_q        <= 12'd0;
 			v_last_match_p2_q <= 1'b0;
@@ -1044,8 +1063,8 @@ module atg_dc_tgen (
 	wire [11:0] v_step_val = vrr_hold_v ? vss : (v_last_match ? 12'd0 : v_inc);
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[40]) begin
+		if (tgen_rst_b[40]) begin
 			v <= 12'd0;
 `ifdef SYNTH_ASIC
 			v_p2 <= 12'd0;
@@ -1075,8 +1094,8 @@ module atg_dc_tgen (
 `endif
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[41]) begin
+		if (tgen_rst_b[41])
 			vrr_lines <= 12'd0;
 `ifdef SYNTH_ASIC
 		else if (!run_vrr)
@@ -1093,8 +1112,8 @@ module atg_dc_tgen (
 `else
 	wire bx_clr = !enable || !running || h_last_match_b;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[42]) begin
+		if (tgen_rst_b[42])
 			bx <= 12'd0;
 		else if (bx_clr)
 			bx <= 12'd0;
@@ -1104,8 +1123,8 @@ module atg_dc_tgen (
 			bx <= bx_inc;
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge tgen_rst_b[43]) begin
+		if (tgen_rst_b[43])
 			bar <= 3'd0;
 		else if (bx_clr)
 			bar <= 3'd0;
@@ -1201,8 +1220,8 @@ module atg_dc_tgen (
 	wire [29:0] px_10_c   = convert10(fmt_10c, px_data);
 	wire [29:0] px_10_d   = convert10(fmt_10d, px_data);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[44]) begin
+		if (tgen_rst_b[44]) begin
 			rgb <= 24'd0;
 			rgb10 <= 30'd0;
 			de <= 1'b0;
@@ -1290,8 +1309,8 @@ module atg_dc_tgen (
 `else
 	wire [29:0] px_data10 = convert10(fmt, px_data);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge tgen_rst_b[45]) begin
+		if (tgen_rst_b[45]) begin
 			rgb <= 24'd0;
 			rgb10 <= 30'd0;
 			de <= 1'b0;
