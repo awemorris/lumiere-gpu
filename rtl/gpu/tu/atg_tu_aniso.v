@@ -65,7 +65,7 @@ module atg_tu_aniso #(
 	localparam ST_DONE = 2'd3;
 
 	reg [1:0] st;
-	(* keep = "true", dont_touch = "true" *) reg ev_start_p, ev_start_n;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg ev_start_p, ev_start_p_b, ev_start_n, ev_start_n_b;
 	(* keep = "true", dont_touch = "true" *) reg [8:0] idle_q;
 	assign req_ready = (st == ST_IDLE);
 
@@ -83,11 +83,21 @@ module atg_tu_aniso #(
 	/* Major axis coordinates and sample count (XOR-encoded to prevent opt_merge) */
 	reg signed [31:0] maj_u_q, maj_v_q;
 	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_st_q [0:19];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_st_b_q [0:19];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_st_c_q [0:19];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_st_d_q [0:19];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_sw_a_q, num_samp_sw_b_q, num_samp_sw_c_q, num_samp_sw_d_q;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_w_r [0:11];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] num_samp_w_r [0:11];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] num_samp_w_b_r [0:11];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] num_samp_w_c_r [0:11];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_end_a_q, num_samp_end_b_q;
 	(* keep = "true", dont_touch = "true" *) reg [4:0] num_samp_acc_r [0:3];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_r [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_b_r [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_c_r [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_d_r [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_e_r [0:5];
+	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_c_f_r [0:5];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_sw_a_q, samp_idx_sw_b_q, samp_idx_sw_c_q, samp_idx_sw_d_q;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] samp_idx_st_q [0:19];
 	(* keep = "true", dont_touch = "true" *) reg [3:0] samp_idx_st_b_q [0:19];
@@ -95,12 +105,13 @@ module atg_tu_aniso #(
 	(* keep = "true", dont_touch = "true" *) reg [3:0] samp_idx_st_d_q [0:19];
 	(* keep = "true", dont_touch = "true" *) reg [4:0] samp_idx_next_a_q, samp_idx_next_b_q;
 	(* keep = "true", dont_touch = "true" *) reg       samp_is_last_a_q, samp_is_last_b_q;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] filt_cnt_r [0:1];
-	(* keep = "true", dont_touch = "true" *) reg [3:0] filt_idx_r [0:11];
-	(* keep = "true", dont_touch = "true" *) reg [11:0] filt_clr14_r, filt_samp_r;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  filt_cnt_clr_r, filt_cnt_samp_r;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [4:0] filt_cnt_k_r [0:6][0:3];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] filt_idx_k_r [0:6][0:11];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [11:0] filt_clr14_r, filt_clr14_b_r, filt_clr14_c_r, filt_clr14_d_r, filt_samp_r, filt_samp_b_r, filt_samp_c_r, filt_samp_d_r;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] filt_cnt_samp_k_r [0:6];
 	(* keep = "true", dont_touch = "true" *) reg [39:0] ev_c13_r, ev_c14_r;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  sgen_add_en2_p;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [39:0] ev_c14_b_r, ev_c14_c_r;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  sgen_add_en2_p, sgen_add_en2_p_b, sgen_add_en2_p_c, sgen_add_en2_p_d;
 	(* keep = "true", dont_touch = "true" *) reg [4:0] acc_cnt_r [0:3];
 	reg samp_out_valid;
 
@@ -125,6 +136,8 @@ module atg_tu_aniso #(
 	wire [15:0] ev_in_eval;
 	wire [15:0] ev_is_idle;
 	wire [15:0] ev_is_samp;
+	wire [15:0] ev_is_samp_b;
+	wire [15:0] ev_is_samp_c;
 	wire [15:0] ev_is14_w;
 	wire [15:0] ev_nc_c_w;
 	genvar gev;
@@ -132,43 +145,59 @@ module atg_tu_aniso #(
 	for (gev = 0; gev < 16; gev = gev + 1) begin : g_ev
 		(* keep = "true", dont_touch = "true" *) reg [3:0] cnt_q;
 		(* keep = "true", dont_touch = "true" *) reg [1:0] st_q;
+		(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [1:0] st_b_q, st_c_q;
 		wire [3:0] cur_c  = cnt_q ^ gev[3:0];
 		wire [1:0] cur_st = st_q  ^ gev[1:0];
+		wire [1:0] cur_st_b = st_b_q ^ gev[1:0];
+		wire [1:0] cur_st_c = st_c_q ^ gev[1:0];
 		wire [3:0] nxt_c;
-		wire       ev_st_trig = (gev < 8) ? ev_start_p : ~ev_start_n;
+		wire       ev_st_trig = (gev < 4) ? ev_start_p : (gev < 8) ? ev_start_p_b : (gev < 12) ? ~ev_start_n : ~ev_start_n_b;
 		wire       ev_ac_done = acc_end_hit_w[gev / 4];
 		am_add #(.W(4)) u_add_ev (.a(cur_c), .b(4'd0), .ci(1'b1), .s(nxt_c), .co(ev_nc_c_w[gev]));
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
-				st_q  <= ST_IDLE ^ gev[1:0];
+				st_q   <= ST_IDLE ^ gev[1:0];
+				st_b_q <= ST_IDLE ^ gev[1:0];
+				st_c_q <= ST_IDLE ^ gev[1:0];
 				cnt_q <= 4'd1    ^ gev[3:0];
 			end else begin
 				case (cur_st)
 				ST_IDLE: begin
 					cnt_q <= 4'd1 ^ gev[3:0];
-					if (ev_st_trig)
-						st_q <= ST_EVAL ^ gev[1:0];
+					if (ev_st_trig) begin
+						st_q   <= ST_EVAL ^ gev[1:0];
+						st_b_q <= ST_EVAL ^ gev[1:0];
+						st_c_q <= ST_EVAL ^ gev[1:0];
+					end
 				end
 				ST_EVAL: if (cur_c == 4'd14) begin
-					st_q <= ST_SAMP ^ gev[1:0];
+					st_q   <= ST_SAMP ^ gev[1:0];
+					st_b_q <= ST_SAMP ^ gev[1:0];
+					st_c_q <= ST_SAMP ^ gev[1:0];
 				end else begin
 					cnt_q <= nxt_c ^ gev[3:0];
 				end
 				ST_SAMP: if (ev_ac_done) begin
-					st_q <= ST_DONE ^ gev[1:0];
+					st_q   <= ST_DONE ^ gev[1:0];
+					st_b_q <= ST_DONE ^ gev[1:0];
+					st_c_q <= ST_DONE ^ gev[1:0];
 				end
 				default: begin
-					st_q  <= ST_IDLE ^ gev[1:0];
+					st_q   <= ST_IDLE ^ gev[1:0];
+					st_b_q <= ST_IDLE ^ gev[1:0];
+					st_c_q <= ST_IDLE ^ gev[1:0];
 					cnt_q <= 4'd1    ^ gev[3:0];
 				end
 				endcase
 			end
 		end
-		assign ev_cnt[gev]     = cur_c;
-		assign ev_in_eval[gev] = (cur_st == ST_EVAL);
-		assign ev_is_idle[gev] = (cur_st == ST_IDLE);
-		assign ev_is_samp[gev] = (cur_st == ST_SAMP);
-		assign ev_is14_w[gev]  = (cur_st == ST_EVAL) && (cur_c == 4'd14);
+		assign ev_cnt[gev]       = cur_c;
+		assign ev_in_eval[gev]   = (cur_st_b == ST_EVAL);
+		assign ev_is_idle[gev]   = (cur_st_c == ST_IDLE);
+		assign ev_is_samp[gev]   = (cur_st == ST_SAMP);
+		assign ev_is_samp_b[gev] = (cur_st_b == ST_SAMP);
+		assign ev_is_samp_c[gev] = (cur_st_c == ST_SAMP);
+		assign ev_is14_w[gev]    = (cur_st_b == ST_EVAL) && (cur_c == 4'd14);
 	end
 	endgenerate
 	assign nc_c_unused = &ev_nc_c_w;
@@ -182,6 +211,7 @@ module atg_tu_aniso #(
 	(* keep = "true", dont_touch = "true" *) reg [59:0] sq_a_lo0, sq_a_lo1, sq_a_hi0, sq_a_hi1;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] sq_sgn_lo, sq_sgn_hi;
 	(* keep = "true", dont_touch = "true" *) reg [95:0] sq_b_lo, sq_b_hi;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg sq_b_lo_58_b, sq_b_hi_10_b, sq_b_hi_58_b;
 	wire [23:0] sq_p_lo [0:3], sq_p_hi [0:3];
 	wire [3:0]  sq_p_lo_sgn;
 	wire [31:0] sq_ux_w, sq_vx_w, sq_uy_w, sq_vy_w;
@@ -198,7 +228,7 @@ module atg_tu_aniso #(
 			wire [14:0] ar = (gsr < 4) ? sq_a_lo0[gsq*15 +: 15] : sq_a_lo1[gsq*15 +: 15];
 			wire sg        = sq_sgn_lo[gsq*4 + ((gsr == 0) ? 0 : (gsr == 1) ? 1 : (gsr < 4) ? 2 : 3)];
 			for (gsb = 0; gsb < 24; gsb = gsb + 1) begin : g_lo_b
-				wire bb = sq_b_lo[(gsq*3 + (gsb / 8))*8 + gsr];
+				wire bb = (gsq == 2 && gsr == 2 && gsb >= 12 && gsb < 16) ? sq_b_lo_58_b : sq_b_lo[(gsq*3 + (gsb / 8))*8 + gsr];
 				if (gsb < gsr)
 					assign lo_pp[gsr][gsb] = 1'b0;
 				else if (gsb < gsr + 15)
@@ -246,7 +276,9 @@ module atg_tu_aniso #(
 			wire [14:0] ar = (gsr < 4) ? sq_a_hi0[gsq*15 +: 15] : sq_a_hi1[gsq*15 +: 15];
 			wire sg        = sq_sgn_hi[gsq*4 + ((gsr == 0) ? 0 : (gsr == 1) ? 1 : (gsr < 4) ? 2 : 3)];
 			for (gsb = 0; gsb < 24; gsb = gsb + 1) begin : g_hi_b
-				wire bb = sq_b_hi[(gsq*3 + (gsb / 8))*8 + gsr];
+				wire bb = (gsq == 0 && gsr == 2 && gsb >= 12 && gsb < 16) ? sq_b_hi_10_b :
+				          (gsq == 2 && gsr == 2 && gsb >= 12 && gsb < 16) ? sq_b_hi_58_b :
+				          sq_b_hi[(gsq*3 + (gsb / 8))*8 + gsr];
 				if (gsr < 7) begin : g_pos_r
 					if (gsb < gsr)
 						assign hi_pp[gsr][gsb] = 1'b0;
@@ -809,7 +841,7 @@ module atg_tu_aniso #(
 	wire samp_fire = samp_valid && samp_ready;
 
 	/* 4 XOR-encoded SGEN FSM domains (keeps samp_ready port_fo <= 13, opt_merge proof) */
-	wire [3:0] sg_is_wait, sg_is_add, sg_w3_hit, sg_wc_co_w;
+	wire [7:0] sg_is_wait, sg_is_add, sg_w3_hit, sg_wc_co_w;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] sgen_add_en_p, sgen_add_en_n;
 	genvar gsg;
 	generate
@@ -866,14 +898,27 @@ module atg_tu_aniso #(
 
 	assign wc_co_unused = &sg_wc_co_w;
 	wire [4:0] samp_idx_n_arr [0:5];
-	wire [5:0] idx_co_unused;
+	wire [4:0] samp_idx_n_b_arr [0:5];
+	wire [4:0] samp_idx_n_c_arr [0:5];
+	wire [4:0] samp_idx_n_d_arr [0:5];
+	wire [4:0] samp_idx_n_e_arr [0:5];
+	wire [4:0] samp_idx_n_f_arr [0:5];
+	wire [5:0] idx_co_unused, idx_b_co_unused, idx_c_co_unused, idx_d_co_unused, idx_e_co_unused, idx_f_co_unused;
 	genvar gsi;
 	generate
 	for (gsi = 0; gsi < 6; gsi = gsi + 1) begin : g_si
-		wire [4:0] si_cur = samp_idx_c_r[gsi] ^ {2'd0, gsi[2:0]};
-		am_add #(.W(5)) u_add_samp_idx (
-			.a(si_cur), .b(5'd0), .ci(1'b1), .s(samp_idx_n_arr[gsi]), .co(idx_co_unused[gsi])
-		);
+		wire [4:0] si_cur   = samp_idx_c_r[gsi]   ^ {2'd0, gsi[2:0]};
+		wire [4:0] si_cur_b = samp_idx_c_b_r[gsi] ^ {2'd0, gsi[2:0]};
+		wire [4:0] si_cur_c = samp_idx_c_c_r[gsi] ^ {2'd0, gsi[2:0]};
+		wire [4:0] si_cur_d = samp_idx_c_d_r[gsi] ^ {2'd0, gsi[2:0]};
+		wire [4:0] si_cur_e = samp_idx_c_e_r[gsi] ^ {2'd0, gsi[2:0]};
+		wire [4:0] si_cur_f = samp_idx_c_f_r[gsi] ^ {2'd0, gsi[2:0]};
+		am_add #(.W(5)) u_add_samp_idx   (.a(si_cur),   .b(5'd0), .ci(1'b1), .s(samp_idx_n_arr[gsi]),   .co(idx_co_unused[gsi]));
+		am_add #(.W(5)) u_add_samp_idx_b (.a(si_cur_b), .b(5'd0), .ci(1'b1), .s(samp_idx_n_b_arr[gsi]), .co(idx_b_co_unused[gsi]));
+		am_add #(.W(5)) u_add_samp_idx_c (.a(si_cur_c), .b(5'd0), .ci(1'b1), .s(samp_idx_n_c_arr[gsi]), .co(idx_c_co_unused[gsi]));
+		am_add #(.W(5)) u_add_samp_idx_d (.a(si_cur_d), .b(5'd0), .ci(1'b1), .s(samp_idx_n_d_arr[gsi]), .co(idx_d_co_unused[gsi]));
+		am_add #(.W(5)) u_add_samp_idx_e (.a(si_cur_e), .b(5'd0), .ci(1'b1), .s(samp_idx_n_e_arr[gsi]), .co(idx_e_co_unused[gsi]));
+		am_add #(.W(5)) u_add_samp_idx_f (.a(si_cur_f), .b(5'd0), .ci(1'b1), .s(samp_idx_n_f_arr[gsi]), .co(idx_f_co_unused[gsi]));
 	end
 	endgenerate
 
@@ -881,10 +926,10 @@ module atg_tu_aniso #(
 	genvar gst;
 	generate
 	for (gst = 0; gst < 20; gst = gst + 1) begin : g_st
-		wire signed [15:0] cur_samp_t_lo  = sample_t(num_samp_st_q[gst], samp_idx_st_q[gst]);
-		wire signed [15:0] cur_samp_t_mid = sample_t(num_samp_st_q[gst], samp_idx_st_c_q[gst]);
-		wire signed [15:0] cur_samp_t_hi0 = sample_t(num_samp_st_q[gst], samp_idx_st_b_q[gst]);
-		wire signed [15:0] cur_samp_t_hi1 = sample_t(num_samp_st_q[gst], samp_idx_st_d_q[gst]);
+		wire signed [15:0] cur_samp_t_lo  = sample_t(num_samp_st_q[gst],   samp_idx_st_q[gst]);
+		wire signed [15:0] cur_samp_t_mid = sample_t(num_samp_st_c_q[gst], samp_idx_st_c_q[gst]);
+		wire signed [15:0] cur_samp_t_hi0 = sample_t(num_samp_st_b_q[gst], samp_idx_st_b_q[gst]);
+		wire signed [15:0] cur_samp_t_hi1 = sample_t(num_samp_st_d_q[gst], samp_idx_st_d_q[gst]);
 		assign cur_samp_t_arr[gst] = {cur_samp_t_hi1[15:12], cur_samp_t_hi0[11:8], cur_samp_t_mid[7:4], cur_samp_t_lo[3:0]};
 	end
 	endgenerate
@@ -1044,18 +1089,54 @@ module atg_tu_aniso #(
 	 * 5. Texel Accumulation (1 texel/cycle, AW=17 x BW=8, LAT=3 + 1 add)
 	 * ------------------------------------------------------------- */
 	wire [16:0] cur_filt_w_arr [0:11];
-	wire [4:0]  filt_cnt_nxt_arr [0:1];
-	wire [1:0]  fw_co_unused;
-	genvar gfc, gfw;
+	wire [4:0]  filt_cnt_nxt_k_arr [0:6][0:3];
+	wire        fw_k_co_unused [0:6][0:3];
+	wire [3:0]  filt_valid_g;
+	wire [3:0]  filt_valid_k [0:6];
+	wire        filt_valid_v;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fv_v (.O(filt_valid_v), .I0(filt_valid));
+`else
+	assign filt_valid_v = filt_valid;
+`endif
+	genvar gfk, gfg, gfw;
 	generate
-	for (gfc = 0; gfc < 2; gfc = gfc + 1) begin : g_fc
-		wire [4:0] fc_cur = filt_cnt_r[gfc] ^ {4'd0, gfc[0]};
-		am_add #(.W(5)) u_add_fc (.a(fc_cur), .b(5'd0), .ci(1'b1), .s(filt_cnt_nxt_arr[gfc]), .co(fw_co_unused[gfc]));
+	for (gfg = 0; gfg < 4; gfg = gfg + 1) begin : g_fg
+`ifdef SYNTH_KINTEX7
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fv_g (.O(filt_valid_g[gfg]), .I0(filt_valid));
+`else
+		assign filt_valid_g[gfg] = filt_valid;
+`endif
+		for (gfk = 0; gfk < 7; gfk = gfk + 1) begin : g_fk
+`ifdef SYNTH_KINTEX7
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fv_k (.O(filt_valid_k[gfk][gfg]), .I0(filt_valid_g[gfg]));
+`else
+			assign filt_valid_k[gfk][gfg] = filt_valid_g[gfg];
+`endif
+			wire [4:0] fc_cur_k = filt_cnt_k_r[gfk][gfg] ^ {3'd0, gfg[1:0]};
+			am_add #(.W(5)) u_add_fc_k (.a(fc_cur_k), .b(5'd0), .ci(1'b1), .s(filt_cnt_nxt_k_arr[gfk][gfg]), .co(fw_k_co_unused[gfk][gfg]));
+		end
 	end
 	for (gfw = 0; gfw < 12; gfw = gfw + 1) begin : g_fw
-		wire [3:0] fi_cur = filt_idx_r[gfw] ^ gfw[3:0];
-		wire [4:0] ns_fw  = num_samp_w_r[gfw] ^ (5'd8 + gfw[3:0]);
-		assign cur_filt_w_arr[gfw] = sample_w(ns_fw, fi_cur);
+		wire [3:0] fi_cur   = filt_idx_k_r[0][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_b = filt_idx_k_r[1][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_c = filt_idx_k_r[2][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_d = filt_idx_k_r[3][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_e = filt_idx_k_r[4][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_f = filt_idx_k_r[5][gfw] ^ gfw[3:0];
+		wire [3:0] fi_cur_g = filt_idx_k_r[6][gfw] ^ gfw[3:0];
+		wire [4:0] ns_fw    = num_samp_w_r[gfw]   ^ (5'd8 + gfw[3:0]);
+		wire [4:0] ns_fw_b  = num_samp_w_b_r[gfw] ^ (5'd8 + gfw[3:0]);
+		wire [4:0] ns_fw_c  = num_samp_w_c_r[gfw] ^ (5'd8 + gfw[3:0]);
+		wire [16:0] cw_0 = sample_w(ns_fw,   fi_cur);
+		wire [16:0] cw_1 = sample_w(ns_fw_b, fi_cur_b);
+		wire [16:0] cw_2 = sample_w(ns_fw_c, fi_cur_c);
+		wire [16:0] cw_3 = sample_w(ns_fw_c, fi_cur_d);
+		wire [16:0] cw_4 = sample_w(ns_fw,   fi_cur_f);
+		wire [16:0] cw_5 = sample_w(ns_fw_b, fi_cur_e);
+		wire [16:0] cw_6 = sample_w(ns_fw_b, fi_cur_g);
+		wire [16:0] cw_7 = sample_w(ns_fw_c, fi_cur_g);
+		assign cur_filt_w_arr[gfw] = {cw_7[16:15], cw_3[14:13], cw_2[12:10], cw_6[9:8], cw_1[7:6], cw_5[5:4], cw_4[3:2], cw_0[1:0]};
 	end
 	endgenerate
 
@@ -1132,7 +1213,7 @@ module atg_tu_aniso #(
 	assign res_texel = {acc_a[23:16], acc_b[23:16], acc_g[23:16], acc_r[23:16]};
 
 	/* Unconditional datapath pipelines (zero idle/wait enable fanout) */
-	integer ia;
+	integer ia, ib;
 	always @(posedge clk) begin
 		sq_a_lo0[0*15 +: 15] <= dudx_q[22:8]; sq_a_lo1[0*15 +: 15] <= dudx_q[22:8];
 		sq_a_hi0[0*15 +: 15] <= dudx_q[22:8]; sq_a_hi1[0*15 +: 15] <= dudx_q[22:8];
@@ -1145,7 +1226,10 @@ module atg_tu_aniso #(
 		sq_sgn_lo <= {{4{dvdy_q[23]}}, {4{dudy_q[23]}}, {4{dvdx_q[23]}}, {4{dudx_q[23]}}};
 		sq_sgn_hi <= {{4{dvdy_q[23]}}, {4{dudy_q[23]}}, {4{dvdx_q[23]}}, {4{dudx_q[23]}}};
 		sq_b_lo   <= {{3{dvdy_q[15:8]}}, {3{dudy_q[15:8]}}, {3{dvdx_q[15:8]}}, {3{dudx_q[15:8]}}};
+		sq_b_lo_58_b <= dudy_q[10];
 		sq_b_hi   <= {{3{dvdy_q[23:16]}}, {3{dudy_q[23:16]}}, {3{dvdx_q[23:16]}}, {3{dudx_q[23:16]}}};
+		sq_b_hi_10_b <= dudx_q[18];
+		sq_b_hi_58_b <= dudy_q[18];
 
 		maj_a_lo0[0*31 +: 15] <= maj_u_q[14:0]; maj_a_lo0[0*31+15 +: 16] <= maj_u_q[30:15];
 		maj_a_lo1[0*31 +: 15] <= maj_u_q[14:0]; maj_a_lo1[0*31+15 +: 16] <= maj_u_q[30:15];
@@ -1193,7 +1277,7 @@ module atg_tu_aniso #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			st <= ST_IDLE;
-			ev_start_p <= 1'b0; ev_start_n <= 1'b1;
+			ev_start_p <= 1'b0; ev_start_p_b <= 1'b0; ev_start_n <= 1'b1; ev_start_n_b <= 1'b1;
 			idle_q <= 9'b101010101;
 			ev_c7_r <= 17'd0;
 			sgen_add_en_p <= 4'd0; sgen_add_en_n <= 4'hF;
@@ -1220,6 +1304,9 @@ module atg_tu_aniso #(
 			maj_u_q <= 32'd0; maj_v_q <= 32'd0;
 			for (ia = 0; ia < 20; ia = ia + 1) begin
 				num_samp_st_q[ia] <= 5'd1;
+				num_samp_st_b_q[ia] <= 5'd1;
+				num_samp_st_c_q[ia] <= 5'd1;
+				num_samp_st_d_q[ia] <= 5'd1;
 				samp_idx_st_q[ia] <= 4'd0;
 				samp_idx_st_b_q[ia] <= 4'd0;
 				samp_idx_st_c_q[ia] <= 4'd0;
@@ -1229,19 +1316,31 @@ module atg_tu_aniso #(
 			num_samp_sw_c_q <= 5'd1; num_samp_sw_d_q <= 5'd1;
 			num_samp_end_a_q <= 5'd1 ^ 5'd10; num_samp_end_b_q <= 5'd1 ^ 5'd11;
 			for (ia = 0; ia < 12; ia = ia + 1) begin
-				num_samp_w_r[ia] <= 5'd1 ^ (5'd8 + ia[3:0]);
-				filt_idx_r[ia]   <= 4'd0 ^ ia[3:0];
+				num_samp_w_r[ia]   <= 5'd1 ^ (5'd8 + ia[3:0]);
+				num_samp_w_b_r[ia] <= 5'd1 ^ (5'd8 + ia[3:0]);
+				num_samp_w_c_r[ia] <= 5'd1 ^ (5'd8 + ia[3:0]);
+				for (ib = 0; ib < 7; ib = ib + 1)
+					filt_idx_k_r[ib][ia] <= 4'd0 ^ ia[3:0];
 			end
-			for (ia = 0; ia < 2; ia = ia + 1) filt_cnt_r[ia] <= 5'd0 ^ {4'd0, ia[0]};
-			filt_clr14_r <= 12'd0; filt_samp_r <= 12'd0;
-			filt_cnt_clr_r <= 4'd0; filt_cnt_samp_r <= 4'd0;
-			ev_c13_r <= 40'd0; ev_c14_r <= 40'd0; sgen_add_en2_p <= 4'd0;
+			for (ib = 0; ib < 7; ib = ib + 1) begin
+				filt_cnt_samp_k_r[ib] <= 4'd0;
+				for (ia = 0; ia < 4; ia = ia + 1)
+					filt_cnt_k_r[ib][ia] <= 5'd0 ^ {3'd0, ia[1:0]};
+			end
+			filt_clr14_r <= 12'd0; filt_clr14_b_r <= 12'd0; filt_clr14_c_r <= 12'd0; filt_clr14_d_r <= 12'd0;
+			filt_samp_r <= 12'd0; filt_samp_b_r <= 12'd0; filt_samp_c_r <= 12'd0; filt_samp_d_r <= 12'd0;
+			ev_c13_r <= 40'd0; ev_c14_r <= 40'd0; ev_c14_b_r <= 40'd0; ev_c14_c_r <= 40'd0; sgen_add_en2_p <= 4'd0; sgen_add_en2_p_b <= 4'd0; sgen_add_en2_p_c <= 4'd0; sgen_add_en2_p_d <= 4'd0;
 			for (ia = 0; ia < 4; ia = ia + 1) begin
 				num_samp_acc_r[ia] <= 5'd1 ^ {2'd0, 1'b1, ia[1:0]};
 				acc_cnt_r[ia]      <= 5'd0 ^ {3'd0, ia[1:0]};
 			end
 			for (ia = 0; ia < 6; ia = ia + 1)
 				samp_idx_c_r[ia]   <= 5'd0 ^ {2'd0, ia[2:0]};
+				samp_idx_c_b_r[ia] <= 5'd0 ^ {2'd0, ia[2:0]};
+				samp_idx_c_c_r[ia] <= 5'd0 ^ {2'd0, ia[2:0]};
+				samp_idx_c_d_r[ia] <= 5'd0 ^ {2'd0, ia[2:0]};
+				samp_idx_c_e_r[ia] <= 5'd0 ^ {2'd0, ia[2:0]};
+				samp_idx_c_f_r[ia] <= 5'd0 ^ {2'd0, ia[2:0]};
 			samp_idx_sw_a_q <= 5'd0; samp_idx_sw_b_q <= 5'd0;
 			samp_idx_sw_c_q <= 5'd0; samp_idx_sw_d_q <= 5'd0;
 			samp_idx_next_a_q <= 5'd0 ^ 5'd0; samp_idx_next_b_q <= 5'd0 ^ 5'd1;
@@ -1264,7 +1363,9 @@ module atg_tu_aniso #(
 			default: st <= ST_IDLE;
 			endcase
 			ev_start_p <= (st == ST_IDLE && req_valid);
+			ev_start_p_b <= (st == ST_IDLE && req_valid);
 			ev_start_n <= !(st == ST_IDLE && req_valid);
+			ev_start_n_b <= !(st == ST_IDLE && req_valid);
 			idle_q[0] <= (st == ST_IDLE) ? !req_valid : 1'b0;
 			idle_q[1] <= (st == ST_IDLE) ?  req_valid : 1'b1;
 			idle_q[2] <= (st == ST_IDLE) ? !req_valid : (st == ST_DONE);
@@ -1378,24 +1479,38 @@ module atg_tu_aniso #(
 				if (ev_c13_r[ia]) raw_n_r[ia] <= raw_n_next ^ {1'b0, ia[3:0]};
 			end
 			ev_c14_r <= ev_c13_r;
+			ev_c14_b_r <= ev_c13_r;
+			ev_c14_c_r <= ev_c13_r;
 
-			for (ia = 0; ia < 20; ia = ia + 1)
-				if (ev_c14_r[ia]) num_samp_st_q[ia] <= clamped_n_arr[ia / 3];
+			for (ia = 0; ia < 20; ia = ia + 1) begin
+				if (ev_c14_r[ia])   num_samp_st_q[ia]   <= clamped_n_arr[ia / 3];
+				if (ev_c14_b_r[ia]) begin
+					num_samp_st_b_q[ia] <= clamped_n_arr[ia / 3];
+					num_samp_st_c_q[ia] <= clamped_n_arr[ia / 3];
+				end
+				if (ev_c14_c_r[ia]) num_samp_st_d_q[ia] <= clamped_n_arr[ia / 3];
+			end
 			if (ev_c14_r[20]) num_samp_sw_a_q <= clamped_n_arr[7];
 			if (ev_c14_r[21]) num_samp_sw_b_q <= clamped_n_arr[7];
 			if (ev_c14_r[22]) num_samp_sw_c_q <= clamped_n_arr[7];
 			if (ev_c14_r[23]) num_samp_sw_d_q <= clamped_n_arr[8];
 			if (ev_c14_r[24]) num_samp_end_a_q <= clamped_n_arr[8] ^ 5'd10;
 			if (ev_c14_r[25]) num_samp_end_b_q <= clamped_n_arr[8] ^ 5'd11;
-			for (ia = 0; ia < 12; ia = ia + 1)
-				if (ev_c14_r[28 + ia]) num_samp_w_r[ia] <= clamped_n_arr[9 + (ia / 3)] ^ (5'd8 + ia[3:0]);
+			for (ia = 0; ia < 12; ia = ia + 1) begin
+				if (ev_c14_r[28 + ia])   num_samp_w_r[ia]   <= clamped_n_arr[9 + (ia / 3)] ^ (5'd8 + ia[3:0]);
+				if (ev_c14_b_r[28 + ia]) num_samp_w_b_r[ia] <= clamped_n_arr[9 + (ia / 3)] ^ (5'd8 + ia[3:0]);
+				if (ev_c14_c_r[28 + ia]) num_samp_w_c_r[ia] <= clamped_n_arr[9 + (ia / 3)] ^ (5'd8 + ia[3:0]);
+			end
 			for (ia = 0; ia < 4; ia = ia + 1)
 				if (ev_c14_r[26 + ia]) num_samp_acc_r[ia] <= clamped_n_arr[13] ^ {2'd0, 1'b1, ia[1:0]};
 
 			for (ia = 0; ia < 4; ia = ia + 1) begin
 				sgen_add_en_p[ia] <= (ev_is_samp[8 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
 				sgen_add_en_n[ia] <= !(ev_is_samp[8 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
-				sgen_add_en2_p[ia] <= (ev_is_samp[12 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
+				sgen_add_en2_p[ia]   <= (ev_is_samp[12 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
+				sgen_add_en2_p_b[ia] <= (ev_is_samp_b[12 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
+				sgen_add_en2_p_c[ia] <= (ev_is_samp_b[12 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
+				sgen_add_en2_p_d[ia] <= (ev_is_samp_b[12 + ia] && sg_is_wait[ia] && sg_w3_hit[ia]);
 			end
 			if (sgen_add_en_p[0]) samp_u_q[15:0]  <= prod_su_hi_w[23:8];
 			if (!sgen_add_en_n[0]) samp_u_q[31:16] <= prod_su_hi_w[39:24];
@@ -1414,25 +1529,49 @@ module atg_tu_aniso #(
 			end
 
 			if (ev_c14_r[20]) samp_idx_c_r[0] <= 5'd0 ^ 5'd0; else if (ev_is_samp[12] && sgen_add_en2_p[0]) samp_idx_c_r[0] <= samp_idx_n_arr[0] ^ 5'd0;
+			if (ev_c14_b_r[20]) begin samp_idx_c_b_r[0] <= 5'd0 ^ 5'd0; samp_idx_c_c_r[0] <= 5'd0 ^ 5'd0; samp_idx_c_f_r[0] <= 5'd0 ^ 5'd0; end else begin if (ev_is_samp_b[12] && sgen_add_en2_p_b[0]) begin samp_idx_c_b_r[0] <= samp_idx_n_b_arr[0] ^ 5'd0; samp_idx_c_c_r[0] <= samp_idx_n_c_arr[0] ^ 5'd0; end if (ev_is_samp_b[12] && sgen_add_en2_p_d[0]) samp_idx_c_f_r[0] <= samp_idx_n_f_arr[0] ^ 5'd0; end
+			if (ev_c14_c_r[20]) begin samp_idx_c_d_r[0] <= 5'd0 ^ 5'd0; samp_idx_c_e_r[0] <= 5'd0 ^ 5'd0; end else if (ev_is_samp_c[12] && sgen_add_en2_p_c[0]) begin samp_idx_c_d_r[0] <= samp_idx_n_d_arr[0] ^ 5'd0; samp_idx_c_e_r[0] <= samp_idx_n_e_arr[0] ^ 5'd0; end
 			if (ev_c14_r[21]) samp_idx_c_r[1] <= 5'd0 ^ 5'd1; else if (ev_is_samp[13] && sgen_add_en2_p[1]) samp_idx_c_r[1] <= samp_idx_n_arr[1] ^ 5'd1;
+			if (ev_c14_b_r[21]) begin samp_idx_c_b_r[1] <= 5'd0 ^ 5'd1; samp_idx_c_c_r[1] <= 5'd0 ^ 5'd1; samp_idx_c_f_r[1] <= 5'd0 ^ 5'd1; end else begin if (ev_is_samp_b[13] && sgen_add_en2_p_b[1]) begin samp_idx_c_b_r[1] <= samp_idx_n_b_arr[1] ^ 5'd1; samp_idx_c_c_r[1] <= samp_idx_n_c_arr[1] ^ 5'd1; end if (ev_is_samp_b[13] && sgen_add_en2_p_d[1]) samp_idx_c_f_r[1] <= samp_idx_n_f_arr[1] ^ 5'd1; end
+			if (ev_c14_c_r[21]) begin samp_idx_c_d_r[1] <= 5'd0 ^ 5'd1; samp_idx_c_e_r[1] <= 5'd0 ^ 5'd1; end else if (ev_is_samp_c[13] && sgen_add_en2_p_c[1]) begin samp_idx_c_d_r[1] <= samp_idx_n_d_arr[1] ^ 5'd1; samp_idx_c_e_r[1] <= samp_idx_n_e_arr[1] ^ 5'd1; end
 			if (ev_c14_r[22]) samp_idx_c_r[2] <= 5'd0 ^ 5'd2; else if (ev_is_samp[14] && sgen_add_en2_p[2]) samp_idx_c_r[2] <= samp_idx_n_arr[2] ^ 5'd2;
-			if (ev_c14_r[23]) samp_idx_c_r[3] <= 5'd0 ^ 5'd3; else if (ev_is_samp[6]  && sgen_add_en2_p[3]) samp_idx_c_r[3] <= samp_idx_n_arr[3] ^ 5'd3;
-			if (ev_c14_r[24]) samp_idx_c_r[4] <= 5'd0 ^ 5'd4; else if (ev_is_samp[5]  && sgen_add_en2_p[0]) samp_idx_c_r[4] <= samp_idx_n_arr[4] ^ 5'd4;
-			if (ev_c14_r[25]) samp_idx_c_r[5] <= 5'd0 ^ 5'd5; else if (ev_is_samp[4]  && sgen_add_en2_p[1]) samp_idx_c_r[5] <= samp_idx_n_arr[5] ^ 5'd5;
+			if (ev_c14_b_r[22]) begin samp_idx_c_b_r[2] <= 5'd0 ^ 5'd2; samp_idx_c_c_r[2] <= 5'd0 ^ 5'd2; samp_idx_c_f_r[2] <= 5'd0 ^ 5'd2; end else begin if (ev_is_samp_b[14] && sgen_add_en2_p_b[2]) begin samp_idx_c_b_r[2] <= samp_idx_n_b_arr[2] ^ 5'd2; samp_idx_c_c_r[2] <= samp_idx_n_c_arr[2] ^ 5'd2; end if (ev_is_samp_b[14] && sgen_add_en2_p_d[2]) samp_idx_c_f_r[2] <= samp_idx_n_f_arr[2] ^ 5'd2; end
+			if (ev_c14_c_r[22]) begin samp_idx_c_d_r[2] <= 5'd0 ^ 5'd2; samp_idx_c_e_r[2] <= 5'd0 ^ 5'd2; end else if (ev_is_samp_c[14] && sgen_add_en2_p_c[2]) begin samp_idx_c_d_r[2] <= samp_idx_n_d_arr[2] ^ 5'd2; samp_idx_c_e_r[2] <= samp_idx_n_e_arr[2] ^ 5'd2; end
+			if (ev_c14_r[23]) samp_idx_c_r[3] <= 5'd0 ^ 5'd3; else if (ev_is_samp[6] && sgen_add_en2_p[3]) samp_idx_c_r[3] <= samp_idx_n_arr[3] ^ 5'd3;
+			if (ev_c14_b_r[23]) begin samp_idx_c_b_r[3] <= 5'd0 ^ 5'd3; samp_idx_c_c_r[3] <= 5'd0 ^ 5'd3; samp_idx_c_f_r[3] <= 5'd0 ^ 5'd3; end else begin if (ev_is_samp_b[6] && sgen_add_en2_p_b[3]) begin samp_idx_c_b_r[3] <= samp_idx_n_b_arr[3] ^ 5'd3; samp_idx_c_c_r[3] <= samp_idx_n_c_arr[3] ^ 5'd3; end if (ev_is_samp_b[6] && sgen_add_en2_p_d[3]) samp_idx_c_f_r[3] <= samp_idx_n_f_arr[3] ^ 5'd3; end
+			if (ev_c14_c_r[23]) begin samp_idx_c_d_r[3] <= 5'd0 ^ 5'd3; samp_idx_c_e_r[3] <= 5'd0 ^ 5'd3; end else if (ev_is_samp_c[6] && sgen_add_en2_p_c[3]) begin samp_idx_c_d_r[3] <= samp_idx_n_d_arr[3] ^ 5'd3; samp_idx_c_e_r[3] <= samp_idx_n_e_arr[3] ^ 5'd3; end
+			if (ev_c14_r[24]) samp_idx_c_r[4] <= 5'd0 ^ 5'd4; else if (ev_is_samp[5] && sgen_add_en2_p[0]) samp_idx_c_r[4] <= samp_idx_n_arr[4] ^ 5'd4;
+			if (ev_c14_b_r[24]) begin samp_idx_c_b_r[4] <= 5'd0 ^ 5'd4; samp_idx_c_c_r[4] <= 5'd0 ^ 5'd4; samp_idx_c_f_r[4] <= 5'd0 ^ 5'd4; end else begin if (ev_is_samp_c[5] && sgen_add_en2_p_b[0]) begin samp_idx_c_b_r[4] <= samp_idx_n_b_arr[4] ^ 5'd4; samp_idx_c_c_r[4] <= samp_idx_n_c_arr[4] ^ 5'd4; end if (ev_is_samp_c[5] && sgen_add_en2_p_d[0]) samp_idx_c_f_r[4] <= samp_idx_n_f_arr[4] ^ 5'd4; end
+			if (ev_c14_c_r[24]) begin samp_idx_c_d_r[4] <= 5'd0 ^ 5'd4; samp_idx_c_e_r[4] <= 5'd0 ^ 5'd4; end else if (ev_is_samp_c[5] && sgen_add_en2_p_c[0]) begin samp_idx_c_d_r[4] <= samp_idx_n_d_arr[4] ^ 5'd4; samp_idx_c_e_r[4] <= samp_idx_n_e_arr[4] ^ 5'd4; end
+			if (ev_c14_r[25]) samp_idx_c_r[5] <= 5'd0 ^ 5'd5; else if (ev_is_samp[4] && sgen_add_en2_p[1]) samp_idx_c_r[5] <= samp_idx_n_arr[5] ^ 5'd5;
+			if (ev_c14_b_r[25]) begin samp_idx_c_b_r[5] <= 5'd0 ^ 5'd5; samp_idx_c_c_r[5] <= 5'd0 ^ 5'd5; samp_idx_c_f_r[5] <= 5'd0 ^ 5'd5; end else begin if (ev_is_samp_b[4] && sgen_add_en2_p_b[1]) begin samp_idx_c_b_r[5] <= samp_idx_n_b_arr[5] ^ 5'd5; samp_idx_c_c_r[5] <= samp_idx_n_c_arr[5] ^ 5'd5; end if (ev_is_samp_b[4] && sgen_add_en2_p_d[1]) samp_idx_c_f_r[5] <= samp_idx_n_f_arr[5] ^ 5'd5; end
+			if (ev_c14_c_r[25]) begin samp_idx_c_d_r[5] <= 5'd0 ^ 5'd5; samp_idx_c_e_r[5] <= 5'd0 ^ 5'd5; end else if (ev_is_samp_c[4] && sgen_add_en2_p_c[1]) begin samp_idx_c_d_r[5] <= samp_idx_n_d_arr[5] ^ 5'd5; samp_idx_c_e_r[5] <= samp_idx_n_e_arr[5] ^ 5'd5; end
 
 			for (ia = 0; ia < 8; ia = ia + 1) begin
-				if (ev_c14_r[ia])      begin samp_idx_st_q[ia]      <= 4'd0; samp_idx_st_b_q[ia]      <= 4'd0; samp_idx_st_c_q[ia]      <= 4'd0; samp_idx_st_d_q[ia]      <= 4'd0; end else if (ev_is_samp[ia] && sg_is_add[ia % 4])     begin samp_idx_st_q[ia]      <= samp_idx_n_arr[ia / 4][3:0]; samp_idx_st_b_q[ia]      <= samp_idx_n_arr[ia / 4][3:0]; samp_idx_st_c_q[ia]      <= samp_idx_n_arr[ia / 4][3:0]; samp_idx_st_d_q[ia]      <= samp_idx_n_arr[ia / 4][3:0]; end
-				if (ev_c14_r[10 + ia]) begin samp_idx_st_q[10 + ia] <= 4'd0; samp_idx_st_b_q[10 + ia] <= 4'd0; samp_idx_st_c_q[10 + ia] <= 4'd0; samp_idx_st_d_q[10 + ia] <= 4'd0; end else if (ev_is_samp[ia] && sgen_add_en2_p[ia % 4]) begin samp_idx_st_q[10 + ia] <= samp_idx_n_arr[2 + (ia / 4)][3:0]; samp_idx_st_b_q[10 + ia] <= samp_idx_n_arr[2 + (ia / 4)][3:0]; samp_idx_st_c_q[10 + ia] <= samp_idx_n_arr[2 + (ia / 4)][3:0]; samp_idx_st_d_q[10 + ia] <= samp_idx_n_arr[2 + (ia / 4)][3:0]; end
+				if (ev_c14_r[ia]) samp_idx_st_q[ia] <= 4'd0; else if (ev_is_samp[ia] && sg_is_add[ia % 8]) samp_idx_st_q[ia] <= samp_idx_n_arr[ia / 4][3:0];
+				if (ev_c14_b_r[ia]) begin samp_idx_st_b_q[ia] <= 4'd0; samp_idx_st_c_q[ia] <= 4'd0; end else if (ev_is_samp_b[ia] && sg_is_add[ia % 8]) begin samp_idx_st_b_q[ia] <= samp_idx_n_b_arr[ia / 4][3:0]; samp_idx_st_c_q[ia] <= samp_idx_n_c_arr[ia / 4][3:0]; end
+				if (ev_c14_c_r[ia]) samp_idx_st_d_q[ia] <= 4'd0; else if (ev_is_samp_c[ia] && sg_is_add[ia % 8]) samp_idx_st_d_q[ia] <= samp_idx_n_d_arr[ia / 4][3:0];
+				if (ev_c14_r[10 + ia]) samp_idx_st_q[10 + ia] <= 4'd0; else if (ev_is_samp[ia] && sgen_add_en2_p[ia % 4]) samp_idx_st_q[10 + ia] <= samp_idx_n_arr[2 + (ia / 4)][3:0];
+				if (ev_c14_b_r[10 + ia]) begin samp_idx_st_b_q[10 + ia] <= 4'd0; samp_idx_st_c_q[10 + ia] <= 4'd0; end else begin if (ev_is_samp_b[ia] && sgen_add_en2_p_b[ia % 4]) samp_idx_st_b_q[10 + ia] <= samp_idx_n_b_arr[2 + (ia / 4)][3:0]; if (ev_is_samp_b[ia] && sgen_add_en2_p_d[ia % 4]) samp_idx_st_c_q[10 + ia] <= (ia >= 4 ? samp_idx_n_f_arr[2 + (ia / 4)][3:0] : samp_idx_n_c_arr[2 + (ia / 4)][3:0]); end
+				if (ev_c14_c_r[10 + ia]) samp_idx_st_d_q[10 + ia] <= 4'd0; else if (ev_is_samp_c[ia] && sgen_add_en2_p_c[ia % 4]) samp_idx_st_d_q[10 + ia] <= (ia >= 4 ? samp_idx_n_e_arr[2 + (ia / 4)][3:0] : samp_idx_n_d_arr[2 + (ia / 4)][3:0]);
 			end
-			if (ev_c14_r[8])  begin samp_idx_st_q[8]  <= 4'd0; samp_idx_st_b_q[8]  <= 4'd0; samp_idx_st_c_q[8]  <= 4'd0; samp_idx_st_d_q[8]  <= 4'd0; end else if (ev_is_samp[9]  && sg_is_add[1])     begin samp_idx_st_q[8]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_b_q[8]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_c_q[8]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_d_q[8]  <= samp_idx_n_arr[2][3:0]; end
-			if (ev_c14_r[9])  begin samp_idx_st_q[9]  <= 4'd0; samp_idx_st_b_q[9]  <= 4'd0; samp_idx_st_c_q[9]  <= 4'd0; samp_idx_st_d_q[9]  <= 4'd0; end else if (ev_is_samp[13] && sg_is_add[2])     begin samp_idx_st_q[9]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_b_q[9]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_c_q[9]  <= samp_idx_n_arr[2][3:0]; samp_idx_st_d_q[9]  <= samp_idx_n_arr[2][3:0]; end
-			if (ev_c14_r[18]) begin samp_idx_st_q[18] <= 4'd0; samp_idx_st_b_q[18] <= 4'd0; samp_idx_st_c_q[18] <= 4'd0; samp_idx_st_d_q[18] <= 4'd0; end else if (ev_is_samp[12] && sgen_add_en2_p[2]) begin samp_idx_st_q[18] <= samp_idx_n_arr[4][3:0]; samp_idx_st_b_q[18] <= samp_idx_n_arr[4][3:0]; samp_idx_st_c_q[18] <= samp_idx_n_arr[4][3:0]; samp_idx_st_d_q[18] <= samp_idx_n_arr[4][3:0]; end
-			if (ev_c14_r[19]) begin samp_idx_st_q[19] <= 4'd0; samp_idx_st_b_q[19] <= 4'd0; samp_idx_st_c_q[19] <= 4'd0; samp_idx_st_d_q[19] <= 4'd0; end else if (ev_is_samp[13] && sgen_add_en2_p[3]) begin samp_idx_st_q[19] <= samp_idx_n_arr[4][3:0]; samp_idx_st_b_q[19] <= samp_idx_n_arr[4][3:0]; samp_idx_st_c_q[19] <= samp_idx_n_arr[4][3:0]; samp_idx_st_d_q[19] <= samp_idx_n_arr[4][3:0]; end
+			if (ev_c14_r[8]) samp_idx_st_q[8] <= 4'd0; else if (ev_is_samp[9] && sg_is_add[1]) samp_idx_st_q[8] <= samp_idx_n_arr[2][3:0];
+			if (ev_c14_b_r[8]) begin samp_idx_st_b_q[8] <= 4'd0; samp_idx_st_c_q[8] <= 4'd0; end else if (ev_is_samp_b[9] && sg_is_add[1]) begin samp_idx_st_b_q[8] <= samp_idx_n_b_arr[2][3:0]; samp_idx_st_c_q[8] <= samp_idx_n_c_arr[2][3:0]; end
+			if (ev_c14_c_r[8]) samp_idx_st_d_q[8] <= 4'd0; else if (ev_is_samp_b[9] && sg_is_add[1]) samp_idx_st_d_q[8] <= samp_idx_n_e_arr[2][3:0];
+			if (ev_c14_r[9]) samp_idx_st_q[9] <= 4'd0; else if (ev_is_samp[13] && sg_is_add[5]) samp_idx_st_q[9] <= samp_idx_n_arr[2][3:0];
+			if (ev_c14_b_r[9]) begin samp_idx_st_b_q[9] <= 4'd0; samp_idx_st_c_q[9] <= 4'd0; end else if (ev_is_samp_b[13] && sg_is_add[5]) begin samp_idx_st_b_q[9] <= samp_idx_n_b_arr[2][3:0]; samp_idx_st_c_q[9] <= samp_idx_n_c_arr[2][3:0]; end
+			if (ev_c14_c_r[9]) samp_idx_st_d_q[9] <= 4'd0; else if (ev_is_samp_b[13] && sg_is_add[5]) samp_idx_st_d_q[9] <= samp_idx_n_e_arr[2][3:0];
+			if (ev_c14_r[18]) samp_idx_st_q[18] <= 4'd0; else if (ev_is_samp_c[12] && sgen_add_en2_p[2]) samp_idx_st_q[18] <= samp_idx_n_arr[4][3:0];
+			if (ev_c14_b_r[18]) begin samp_idx_st_b_q[18] <= 4'd0; samp_idx_st_c_q[18] <= 4'd0; end else if (ev_is_samp_b[12] && sgen_add_en2_p_b[2]) begin samp_idx_st_b_q[18] <= samp_idx_n_b_arr[4][3:0]; samp_idx_st_c_q[18] <= samp_idx_n_c_arr[4][3:0]; end
+			if (ev_c14_c_r[18]) samp_idx_st_d_q[18] <= 4'd0; else if (ev_is_samp_b[12] && sgen_add_en2_p_c[2]) samp_idx_st_d_q[18] <= samp_idx_n_d_arr[4][3:0];
+			if (ev_c14_r[19]) samp_idx_st_q[19] <= 4'd0; else if (ev_is_samp[13] && sgen_add_en2_p[3]) samp_idx_st_q[19] <= samp_idx_n_arr[4][3:0];
+			if (ev_c14_b_r[19]) begin samp_idx_st_b_q[19] <= 4'd0; samp_idx_st_c_q[19] <= 4'd0; end else if (ev_is_samp_b[13] && sgen_add_en2_p_b[3]) begin samp_idx_st_b_q[19] <= samp_idx_n_b_arr[4][3:0]; samp_idx_st_c_q[19] <= samp_idx_n_c_arr[4][3:0]; end
+			if (ev_c14_c_r[19]) samp_idx_st_d_q[19] <= 4'd0; else if (ev_is_samp_b[13] && sgen_add_en2_p_c[3]) samp_idx_st_d_q[19] <= samp_idx_n_d_arr[4][3:0];
 
 			if (ev_c14_r[32]) samp_idx_sw_a_q <= 5'd0; else if (ev_is_samp[1]  && sg_is_add[0]) samp_idx_sw_a_q <= samp_idx_n_arr[5];
 			if (ev_c14_r[33]) samp_idx_sw_b_q <= 5'd0; else if (ev_is_samp[2]  && sg_is_add[1]) samp_idx_sw_b_q <= samp_idx_n_arr[5];
-			if (ev_c14_r[34]) samp_idx_next_a_q <= 5'd0;        else if (ev_is_samp[14] && sg_is_add[2]) samp_idx_next_a_q <= samp_idx_n_arr[5];
-			if (ev_c14_r[35]) samp_idx_next_b_q <= 5'd0 ^ 5'd1; else if (ev_is_samp[14] && sg_is_add[3]) samp_idx_next_b_q <= samp_idx_n_arr[5] ^ 5'd1;
+			if (ev_c14_r[34]) samp_idx_next_a_q <= 5'd0;        else if (ev_is_samp[14] && sg_is_add[6]) samp_idx_next_a_q <= samp_idx_n_arr[5];
+			if (ev_c14_r[35]) samp_idx_next_b_q <= 5'd0 ^ 5'd1; else if (ev_is_samp[14] && sg_is_add[7]) samp_idx_next_b_q <= samp_idx_n_arr[5] ^ 5'd1;
 			if (ev_c14_r[36]) begin
 				samp_idx_sw_c_q <= 5'd0;
 				samp_is_last_a_q <= 1'b0; samp_is_last_b_q <= 1'b1;
@@ -1443,19 +1582,46 @@ module atg_tu_aniso #(
 			end
 			if (ev_c14_r[37]) samp_idx_sw_d_q <= 5'd0; else if (ev_is_samp[7] && sgen_add_en_p[3]) samp_idx_sw_d_q <= samp_idx_c_r[5] ^ 5'd5;
 
-			for (ia = 0; ia < 2; ia = ia + 1) begin
-				filt_cnt_clr_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
-				if (ev_is_idle[ia]) filt_cnt_samp_r[ia] <= 1'b0;
-				else if (filt_cnt_clr_r[ia]) filt_cnt_samp_r[ia] <= 1'b1;
-				if (filt_cnt_clr_r[ia]) filt_cnt_r[ia] <= 5'd0 ^ {4'd0, ia[0]};
-				else if (filt_cnt_samp_r[ia] && filt_valid) filt_cnt_r[ia] <= filt_cnt_nxt_arr[ia] ^ {4'd0, ia[0]};
+			for (ib = 0; ib < 7; ib = ib + 1) begin
+				for (ia = 0; ia < 4; ia = ia + 1) begin
+					if (ev_is_idle[ia * 3]) filt_cnt_samp_k_r[ib][ia] <= 1'b0;
+					else if ((ib < 2 ? filt_clr14_r[ia * 3] : (ib < 4 ? filt_clr14_b_r[ia * 3] : (ib < 6 ? filt_clr14_c_r[ia * 3] : filt_clr14_d_r[ia * 3])))) filt_cnt_samp_k_r[ib][ia] <= 1'b1;
+					if ((ib < 2 ? filt_clr14_r[ia * 3] : (ib < 4 ? filt_clr14_b_r[ia * 3] : (ib < 6 ? filt_clr14_c_r[ia * 3] : filt_clr14_d_r[ia * 3]))))
+						filt_cnt_k_r[ib][ia] <= 5'd0 ^ {3'd0, ia[1:0]};
+					else if (filt_cnt_samp_k_r[ib][ia] && filt_valid_k[ib][ia])
+						filt_cnt_k_r[ib][ia] <= filt_cnt_nxt_k_arr[ib][ia] ^ {3'd0, ia[1:0]};
+				end
 			end
 			for (ia = 0; ia < 12; ia = ia + 1) begin
-				filt_clr14_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
-				if (ev_is_idle[ia]) filt_samp_r[ia] <= 1'b0;
-				else if (filt_clr14_r[ia]) filt_samp_r[ia] <= 1'b1;
-				if (filt_clr14_r[ia]) filt_idx_r[ia] <= 4'd0 ^ ia[3:0];
-				else if (filt_samp_r[ia] && filt_valid) filt_idx_r[ia] <= filt_cnt_nxt_arr[ia / 6][3:0] ^ ia[3:0];
+				filt_clr14_r[ia]   <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
+				filt_clr14_b_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
+				filt_clr14_c_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
+				filt_clr14_d_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);
+				if (ev_is_idle[ia]) begin
+					filt_samp_r[ia]   <= 1'b0;
+					filt_samp_b_r[ia] <= 1'b0;
+					filt_samp_c_r[ia] <= 1'b0;
+					filt_samp_d_r[ia] <= 1'b0;
+				end else begin
+					if (filt_clr14_r[ia])   filt_samp_r[ia]   <= 1'b1;
+					if (filt_clr14_b_r[ia]) filt_samp_b_r[ia] <= 1'b1;
+					if (filt_clr14_c_r[ia]) filt_samp_c_r[ia] <= 1'b1;
+					if (filt_clr14_d_r[ia]) filt_samp_d_r[ia] <= 1'b1;
+				end
+				for (ib = 0; ib < 2; ib = ib + 1) begin
+					if (filt_clr14_r[ia]) filt_idx_k_r[ib][ia] <= 4'd0 ^ ia[3:0];
+					else if (filt_samp_r[ia] && filt_valid_k[ib][ia / 3]) filt_idx_k_r[ib][ia] <= filt_cnt_nxt_k_arr[ib][ia / 3][3:0] ^ ia[3:0];
+				end
+				for (ib = 2; ib < 4; ib = ib + 1) begin
+					if (filt_clr14_b_r[ia]) filt_idx_k_r[ib][ia] <= 4'd0 ^ ia[3:0];
+					else if (filt_samp_b_r[ia] && filt_valid_k[ib][ia / 3]) filt_idx_k_r[ib][ia] <= filt_cnt_nxt_k_arr[ib][ia / 3][3:0] ^ ia[3:0];
+				end
+				for (ib = 4; ib < 6; ib = ib + 1) begin
+					if (filt_clr14_c_r[ia]) filt_idx_k_r[ib][ia] <= 4'd0 ^ ia[3:0];
+					else if (filt_samp_c_r[ia] && filt_valid_k[ib][ia / 3]) filt_idx_k_r[ib][ia] <= filt_cnt_nxt_k_arr[ib][ia / 3][3:0] ^ ia[3:0];
+				end
+				if (filt_clr14_d_r[ia]) filt_idx_k_r[6][ia] <= 4'd0 ^ ia[3:0];
+				else if (filt_samp_d_r[ia] && filt_valid_k[6][ia / 3]) filt_idx_k_r[6][ia] <= filt_cnt_nxt_k_arr[6][ia / 3][3:0] ^ ia[3:0];
 			end
 
 			if (ev_is_idle[15] || ev_is14_w[15]) begin
@@ -1465,8 +1631,8 @@ module atg_tu_aniso #(
 				filt_v_d4_b0 <= 1'b0; filt_v_d4_b1 <= 1'b0;
 				filt_v_d4_a0 <= 1'b0; filt_v_d4_a1 <= 1'b0;
 				filt_v_d4_ctl_r <= 4'b1010;
-			end else if (ev_is_samp[15]) begin
-				filt_v_d1 <= filt_valid; filt_v_d2 <= filt_v_d1; filt_v_d3 <= filt_v_d2;
+			end else if (ev_is_samp_b[15]) begin
+				filt_v_d1 <= filt_valid_v; filt_v_d2 <= filt_v_d1; filt_v_d3 <= filt_v_d2;
 				filt_v_d4_r0 <= filt_v_d3; filt_v_d4_r1 <= filt_v_d3;
 				filt_v_d4_g0 <= filt_v_d3; filt_v_d4_g1 <= filt_v_d3;
 				filt_v_d4_b0 <= filt_v_d3; filt_v_d4_b1 <= filt_v_d3;
@@ -1475,8 +1641,8 @@ module atg_tu_aniso #(
 			end
 
 			if (ev_in_eval[4] && ev_cnt[4] == 4'd13) acc_r[12:0]  <= 13'd0; else if (ev_is_samp[0] && filt_v_d4_r0) acc_r[12:0]  <= acc_r_n[12:0];
-			if (ev_in_eval[5] && ev_cnt[5] == 4'd13) acc_r[24:13] <= 12'd0; else if (ev_is_samp[1] && filt_v_d4_r1) acc_r[24:13] <= acc_r_n[24:13];
-			if (ev_in_eval[6] && ev_cnt[6] == 4'd13) acc_g[12:0]  <= 13'd0; else if (ev_is_samp[2] && filt_v_d4_g0) acc_g[12:0]  <= acc_g_n[12:0];
+			if (ev_in_eval[5] && ev_cnt[5] == 4'd13) acc_r[24:13] <= 12'd0; else if (ev_is_samp_c[1] && filt_v_d4_r1) acc_r[24:13] <= acc_r_n[24:13];
+			if (ev_in_eval[6] && ev_cnt[6] == 4'd13) acc_g[12:0]  <= 13'd0; else if (ev_is_samp_c[2] && filt_v_d4_g0) acc_g[12:0]  <= acc_g_n[12:0];
 			if (ev_in_eval[7] && ev_cnt[7] == 4'd13) acc_g[24:13] <= 12'd0; else if (ev_is_samp[3] && filt_v_d4_g1) acc_g[24:13] <= acc_g_n[24:13];
 			if (ev_in_eval[8] && ev_cnt[8] == 4'd13) acc_b[12:0]  <= 13'd0; else if (ev_is_samp[4] && filt_v_d4_b0) acc_b[12:0]  <= acc_b_n[12:0];
 			if (ev_in_eval[9] && ev_cnt[9] == 4'd13) acc_b[24:13] <= 12'd0; else if (ev_is_samp[5] && filt_v_d4_b1) acc_b[24:13] <= acc_b_n[24:13];
@@ -1491,14 +1657,27 @@ module atg_tu_aniso #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, len_co_unused, acc_co_unused, idx_co_unused, fw_co_unused,
+	wire unused_ok = &{1'b0, len_co_unused, acc_co_unused, idx_co_unused,
+		fw_k_co_unused[0][0], fw_k_co_unused[0][1], fw_k_co_unused[0][2], fw_k_co_unused[0][3],
+		fw_k_co_unused[1][0], fw_k_co_unused[1][1], fw_k_co_unused[1][2], fw_k_co_unused[1][3],
+		fw_k_co_unused[2][0], fw_k_co_unused[2][1], fw_k_co_unused[2][2], fw_k_co_unused[2][3],
+		fw_k_co_unused[3][0], fw_k_co_unused[3][1], fw_k_co_unused[3][2], fw_k_co_unused[3][3],
+		fw_k_co_unused[4][0], fw_k_co_unused[4][1], fw_k_co_unused[4][2], fw_k_co_unused[4][3],
+		fw_k_co_unused[5][0], fw_k_co_unused[5][1], fw_k_co_unused[5][2], fw_k_co_unused[5][3],
+		fw_k_co_unused[6][0], fw_k_co_unused[6][1], fw_k_co_unused[6][2], fw_k_co_unused[6][3],
 		acc_cnt_co_unused, su_co_unused, wc_co_unused, nc_c_unused,
 		len_cmp_diff_unused, clamp_diff_unused[0], clamp_diff_unused[1], clamp_diff_unused[2], clamp_diff_unused[3],
 		clamp_diff_unused[4], clamp_diff_unused[5], clamp_diff_unused[6], clamp_diff_unused[7],
 		clamp_diff_unused[8], clamp_diff_unused[9], clamp_diff_unused[10], clamp_diff_unused[11],
 		clamp_diff_unused[12], clamp_diff_unused[13],
 		samp_idx_n_arr[0][4], samp_idx_n_arr[1][4], samp_idx_n_arr[2][4], samp_idx_n_arr[3][4], samp_idx_n_arr[4][4],
-		filt_cnt_nxt_arr[0][4], filt_cnt_nxt_arr[1][4], filt_cnt_clr_r[3:2], filt_cnt_samp_r[3:2],
+		filt_cnt_nxt_k_arr[0][0][4], filt_cnt_nxt_k_arr[0][1][4], filt_cnt_nxt_k_arr[0][2][4], filt_cnt_nxt_k_arr[0][3][4],
+		filt_cnt_nxt_k_arr[1][0][4], filt_cnt_nxt_k_arr[1][1][4], filt_cnt_nxt_k_arr[1][2][4], filt_cnt_nxt_k_arr[1][3][4],
+		filt_cnt_nxt_k_arr[2][0][4], filt_cnt_nxt_k_arr[2][1][4], filt_cnt_nxt_k_arr[2][2][4], filt_cnt_nxt_k_arr[2][3][4],
+		filt_cnt_nxt_k_arr[3][0][4], filt_cnt_nxt_k_arr[3][1][4], filt_cnt_nxt_k_arr[3][2][4], filt_cnt_nxt_k_arr[3][3][4],
+		filt_cnt_nxt_k_arr[4][0][4], filt_cnt_nxt_k_arr[4][1][4], filt_cnt_nxt_k_arr[4][2][4], filt_cnt_nxt_k_arr[4][3][4],
+		filt_cnt_nxt_k_arr[5][0][4], filt_cnt_nxt_k_arr[5][1][4], filt_cnt_nxt_k_arr[5][2][4], filt_cnt_nxt_k_arr[5][3][4],
+		filt_cnt_nxt_k_arr[6][0][4], filt_cnt_nxt_k_arr[6][1][4], filt_cnt_nxt_k_arr[6][2][4], filt_cnt_nxt_k_arr[6][3][4],
 		su_mc_nc, sv_mc_nc, su_c24_lo_s, su_c24_hi_s, sv_c24_lo_s, sv_c24_hi_s,
 		ev_c13_r[39:30], ev_c14_r[39:38],
 		nz_maj_w[0], nz_min_w[0], win_maj_q[15], win_min_q[15],

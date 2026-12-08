@@ -229,7 +229,7 @@ module atg_cp_fence #(
 	wire is_read = op == 2'd2;
 
 `ifdef SYNTH_KINTEX7
-	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3;
+	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3, fword_b4, fword_b5, fword_b6, fword_b7;
 	genvar g_fw;
 	generate
 		for (g_fw = 0; g_fw < WS; g_fw = g_fw + 1) begin : g_fword_buf
@@ -237,10 +237,14 @@ module atg_cp_fence #(
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb1 (.I0(word[g_fw]), .O(fword_b1[g_fw]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb2 (.I0(word[g_fw]), .O(fword_b2[g_fw]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb3 (.I0(word[g_fw]), .O(fword_b3[g_fw]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb4 (.I0(word[g_fw]), .O(fword_b4[g_fw]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb5 (.I0(word[g_fw]), .O(fword_b5[g_fw]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb6 (.I0(word[g_fw]), .O(fword_b6[g_fw]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb7 (.I0(word[g_fw]), .O(fword_b7[g_fw]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3;
+	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3, fword_b4, fword_b5, fword_b6, fword_b7;
 	genvar g_fw;
 	generate
 		for (g_fw = 0; g_fw < WS; g_fw = g_fw + 1) begin : g_fword_buf
@@ -248,6 +252,10 @@ module atg_cp_fence #(
 			assign fword_b1[g_fw] = word[g_fw];
 			assign fword_b2[g_fw] = word[g_fw];
 			assign fword_b3[g_fw] = word[g_fw];
+			assign fword_b4[g_fw] = word[g_fw];
+			assign fword_b5[g_fw] = word[g_fw];
+			assign fword_b6[g_fw] = word[g_fw];
+			assign fword_b7[g_fw] = word[g_fw];
 		end
 	endgenerate
 `else
@@ -369,10 +377,10 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b0, 5'd0} +: 8]
 	};
 	wire [31:0] mem_hi = {
-		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
-		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
-		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
-		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
+		rsp_rdata[{fword_b7[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b6[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b5[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b4[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [31:0] mem_lo = {
@@ -382,10 +390,10 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b0, 5'd0} +: 8]
 	};
 	wire [31:0] mem_hi = {
-		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
-		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
-		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
-		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
+		rsp_rdata[{fword_b7[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b6[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b5[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b4[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
 `else
 	/* Balanced 4:1 -> 4:1 byte extraction from rsp_rdata with per-nibble FF selects (fo <= 8). */

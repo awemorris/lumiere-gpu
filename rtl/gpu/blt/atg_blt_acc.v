@@ -39,7 +39,7 @@ module atg_blt_acc #(
 	output wire idle
 );
 	(* keep = "true", dont_touch = "true" *) wire rst_acc_high = !rst_n;
-	wire go_my, go_idle, go_ms0, go_ms1, go_ms_ce, go_hi, go_r0, go_r1, go_ce0, go_ce1;
+	wire go_my, go_idle, go_ms0, go_ms1, go_ms_ce, go_hi, go_hi_b, go_r0, go_r1, go_ce0, go_ce1;
 	wire go_my_lo, go_my_hi, go_my_0;
 	wire go_r00_w, go_r01_w, go_r10_w, go_r11_w;
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -52,6 +52,7 @@ module atg_blt_acc #(
 	assign go_ms1 = go;
 	assign go_ms_ce = go;
 	assign go_hi = go;
+	assign go_hi_b = go;
 	assign go_r0 = go;
 	assign go_r1 = go;
 	assign go_ce0 = go;
@@ -72,6 +73,7 @@ module atg_blt_acc #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gms1   (.I0(go), .O(go_ms1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gmsce  (.I0(go), .O(go_ms_ce));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ghi    (.I0(go), .O(go_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ghib   (.I0(go), .O(go_hi_b));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr0    (.I0(go), .O(go_r0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gr1    (.I0(go), .O(go_r1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_gce0   (.I0(go), .O(go_ce0));
@@ -95,6 +97,7 @@ module atg_blt_acc #(
 	assign go_ms1   = go_b_n[3];
 	assign go_ms_ce = go_b_n[4];
 	assign go_hi    = go_b_n[5];
+	assign go_hi_b  = go_b_n[5];
 	assign go_r0    = go_b_n[6];
 	assign go_r1    = go_b_n[7];
 	assign go_ce0   = go_b_n[8];
@@ -114,6 +117,7 @@ module atg_blt_acc #(
 	assign go_ms1 = go;
 	assign go_ms_ce = go;
 	assign go_hi = go;
+	assign go_hi_b = go;
 	assign go_r0 = go;
 	assign go_r1 = go;
 	assign go_ce0 = go;
@@ -270,8 +274,10 @@ module atg_blt_acc #(
 			ms_lo[0] <= go_ms1 ? s[0] : (!idle_q ? 1'b0 : ms_lo[0]);
 `endif
 
-			if (ce_hi)
-				ms_hi <= go_hi ? s[W-1:16] : {ms_hi[WHI-2:0], ms_lo[15]};
+			if (ce_hi) begin
+				ms_hi[7:0]     <= go_hi   ? s[23:16]  : {ms_hi[6:0], ms_lo[15]};
+				ms_hi[WHI-1:8] <= go_hi_b ? s[W-1:24] : ms_hi[WHI-2:7];
+			end
 
 `ifdef ATG_BLT_ACC_ASIC
 			if (ce_r00)

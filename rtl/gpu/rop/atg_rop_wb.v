@@ -181,7 +181,8 @@ module atg_rop_wb #(
 	wire [11:0] haz_cam_full_rep, haz_hv_clear_rep, haz_v16_rep, haz_vrel_or0_rep, haz_vrel_or1_rep;
 	wire [11:0] haz_arel_or0_rep, haz_arel_or1_rep, haz_vhit_a_rep;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
+	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec, sgs_nf_vec_b, no_bypass_vec_b;
+	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] haz_vhit_a_b, haz_vrel_or0_b, haz_arel_or0_b, haz_v16_b;
 	(* keep = "true", dont_touch = "true" *) wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
@@ -191,20 +192,30 @@ module atg_rop_wb #(
 		(* keep = "true" *) wire no_bypass_w = s1_v_drep[gdr] && !(is_idle_drep[gdr] && (s1_nocol_drep[gdr] || s1_sm_zero_drep[gdr] || (!pipe_v0_drep[gdr] && pipe_hi_empty_drep[gdr])));
 		assign sgs_nf_vec[gdr] = sgs_nf_w;
 		assign no_bypass_vec[gdr] = no_bypass_w;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_snfb (.O(sgs_nf_vec_b[gdr]),     .I0(sgs_nf_vec[gdr]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_nbpb (.O(no_bypass_vec_b[gdr]),  .I0(no_bypass_vec[gdr]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hvab (.O(haz_vhit_a_b[gdr]),     .I0(haz_vhit_a_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hvrb (.O(haz_vrel_or0_b[gdr]),   .I0(haz_vrel_or0_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_harb (.O(haz_arel_or0_b[gdr]),   .I0(haz_arel_or0_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hv16b (.O(haz_v16_b[gdr]),       .I0(haz_v16_rep[H_IDX]));
 	end
 	for (gdr = 0; gdr < N_DRDY; gdr = gdr + 1) begin : g_di_ready_rep
 		localparam integer D_IDX = gdr % N_DREP;
 		localparam integer H_IDX = (D_IDX < 5) ? D_IDX : (D_IDX + 2);
 		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hDDD5DD55DDDDDD5D)) u_drdy (
-			.I0(no_bypass_vec[D_IDX]), .I1(sgs_nf_vec[D_IDX]),
-			.I2(haz_vhit_a_rep[H_IDX]), .I3(haz_vrel_or0_rep[H_IDX]),
-			.I4(haz_arel_or0_rep[H_IDX]), .I5(haz_v16_rep[H_IDX]),
+			.I0((gdr < 120) ? no_bypass_vec[D_IDX]    : no_bypass_vec_b[D_IDX]),
+			.I1((gdr < 120) ? sgs_nf_vec[D_IDX]       : sgs_nf_vec_b[D_IDX]),
+			.I2((gdr < 120) ? haz_vhit_a_rep[H_IDX]   : haz_vhit_a_b[D_IDX]),
+			.I3((gdr < 120) ? haz_vrel_or0_rep[H_IDX] : haz_vrel_or0_b[D_IDX]),
+			.I4((gdr < 120) ? haz_arel_or0_rep[H_IDX] : haz_arel_or0_b[D_IDX]),
+			.I5((gdr < 120) ? haz_v16_rep[H_IDX]      : haz_v16_b[D_IDX]),
 			.O(di_ready_rep[gdr])
 		);
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
+	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec, sgs_nf_vec_b, no_bypass_vec_b;
+	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] haz_vhit_a_b, haz_vrel_or0_b, haz_arel_or0_b, haz_v16_b;
 	(* keep = "true", dont_touch = "true" *) wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
@@ -214,14 +225,23 @@ module atg_rop_wb #(
 		(* keep = "true" *) wire no_bypass_w = s1_v_drep[gdr] && !(is_idle_drep[gdr] && (s1_nocol_drep[gdr] || s1_sm_zero_drep[gdr] || (!pipe_v0_drep[gdr] && pipe_hi_empty_drep[gdr])));
 		assign sgs_nf_vec[gdr] = sgs_nf_w;
 		assign no_bypass_vec[gdr] = no_bypass_w;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_snfb (.O(sgs_nf_vec_b[gdr]),     .I0(sgs_nf_vec[gdr]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_nbpb (.O(no_bypass_vec_b[gdr]),  .I0(no_bypass_vec[gdr]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hvab (.O(haz_vhit_a_b[gdr]),     .I0(haz_vhit_a_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hvrb (.O(haz_vrel_or0_b[gdr]),   .I0(haz_vrel_or0_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_harb (.O(haz_arel_or0_b[gdr]),   .I0(haz_arel_or0_rep[H_IDX]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_hv16b (.O(haz_v16_b[gdr]),       .I0(haz_v16_rep[H_IDX]));
 	end
 	for (gdr = 0; gdr < N_DRDY; gdr = gdr + 1) begin : g_di_ready_rep
 		localparam integer D_IDX = gdr % N_DREP;
 		localparam integer H_IDX = (D_IDX < 5) ? D_IDX : (D_IDX + 2);
 		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hDDD5DD55DDDDDD5D)) u_drdy (
-			.I0(no_bypass_vec[D_IDX]), .I1(sgs_nf_vec[D_IDX]),
-			.I2(haz_vhit_a_rep[H_IDX]), .I3(haz_vrel_or0_rep[H_IDX]),
-			.I4(haz_arel_or0_rep[H_IDX]), .I5(haz_v16_rep[H_IDX]),
+			.I0((gdr < 120) ? no_bypass_vec[D_IDX]    : no_bypass_vec_b[D_IDX]),
+			.I1((gdr < 120) ? sgs_nf_vec[D_IDX]       : sgs_nf_vec_b[D_IDX]),
+			.I2((gdr < 120) ? haz_vhit_a_rep[H_IDX]   : haz_vhit_a_b[D_IDX]),
+			.I3((gdr < 120) ? haz_vrel_or0_rep[H_IDX] : haz_vrel_or0_b[D_IDX]),
+			.I4((gdr < 120) ? haz_arel_or0_rep[H_IDX] : haz_arel_or0_b[D_IDX]),
+			.I5((gdr < 120) ? haz_v16_rep[H_IDX]      : haz_v16_b[D_IDX]),
 			.O(di_ready_rep[gdr])
 		);
 	end
@@ -1389,16 +1409,26 @@ module atg_rop_wb #(
 	(* keep = "true", dont_touch = "true" *) wire [3:0] pre_lm_g [0:N_BGRP-1];
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) reg [N_BGRP-1:0] pv9_a_rep, pv9_b_rep;
+	(* keep = "true", dont_touch = "true" *) reg [N_BGRP-1:0] pv9_a_rep, pv9_b_rep, pv9_c_rep;
 	(* keep = "true", dont_touch = "true" *) wire [3:0] pre_lm_g_b [0:N_BGRP-1];
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			pv9_a_rep <= {N_BGRP{1'b0}};
-			pv9_b_rep <= {N_BGRP{1'b0}};
-		end else begin
-			pv9_a_rep <= {N_BGRP{pipe_v[8]}};
-			pv9_b_rep <= {N_BGRP{pipe_v[8]}};
-		end
+	wire pv8_a, pv8_b, pv8_c, rst_pv_a, rst_pv_b, rst_pv_c;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv8a (.O(pv8_a), .I0(pipe_v[8]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv8b (.O(pv8_b), .I0(pipe_v[8]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv8c (.O(pv8_c), .I0(pipe_v[8]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rpva (.O(rst_pv_a), .I0(rst_n));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rpvb (.O(rst_pv_b), .I0(rst_n));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rpvc (.O(rst_pv_c), .I0(rst_n));
+	always @(posedge clk or posedge rst_pv_a) begin
+		if (rst_pv_a) pv9_a_rep <= {N_BGRP{1'b0}};
+		else          pv9_a_rep <= {N_BGRP{pv8_a}};
+	end
+	always @(posedge clk or posedge rst_pv_b) begin
+		if (rst_pv_b) pv9_b_rep <= {N_BGRP{1'b0}};
+		else          pv9_b_rep <= {N_BGRP{pv8_b}};
+	end
+	always @(posedge clk or posedge rst_pv_c) begin
+		if (rst_pv_c) pv9_c_rep <= {N_BGRP{1'b0}};
+		else          pv9_c_rep <= {N_BGRP{pv8_c}};
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [1:0] pv9_mid;
@@ -1425,6 +1455,7 @@ module atg_rop_wb #(
 `ifdef SYNTH_KINTEX7
 		wire pv9_a = pv9_a_rep[gbg];
 		wire pv9_b = pv9_b_rep[gbg];
+		wire pv9_c = pv9_c_rep[gbg];
 		for (gbi = 0; gbi < 4; gbi = gbi + 1) begin : g_pm_lut
 			(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'hCA)) u_mk (
 				.I0(r_bmask[gbi]), .I1(pipe_mask[9][gbi]), .I2(pv9_a), .O(pre_mask_g[gbg][gbi])
@@ -1440,10 +1471,10 @@ module atg_rop_wb #(
 		end
 		for (gbi = 0; gbi < 4; gbi = gbi + 1) begin : g_lm_lut
 			(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'hCA)) u_lm (
-				.I0(r_blm[gbi]), .I1(pipe_lm[9][gbi]), .I2(pv9_b), .O(lm_g[gbi])
+				.I0(r_blm[gbi]), .I1(pipe_lm[9][gbi]), .I2(pv9_c), .O(lm_g[gbi])
 			);
 			(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'hCA)) u_lm_b (
-				.I0(r_blm[gbi]), .I1(pipe_lm[9][gbi]), .I2(pv9_b), .O(pre_lm_g_b[gbg][gbi])
+				.I0(r_blm[gbi]), .I1(pipe_lm[9][gbi]), .I2(pv9_c), .O(pre_lm_g_b[gbg][gbi])
 			);
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -1742,7 +1773,7 @@ module atg_rop_wb #(
 `endif
 
 	/* Buffered enables for high-fanout data registers */
-	wire fill_done_w = r_st_fill && (!r_row_read || (!req_valid && wait_rsp && rsp_valid));
+	wire fill_done_w = r_st_fill && (!r_row_read_fill || (!req_valid && wait_rsp && rsp_valid));
 	wire fill_we0_w = fill_done_w && !r_fill;
 	wire fill_we1_w = fill_done_w && r_fill;
 	wire req_wr_go_w = (r_st_look && !r_look_hit && r_edirty_nz) || (r_st_flush && r_edirty_nz);
@@ -2592,6 +2623,7 @@ module atg_rop_wb #(
 	reg r_scfg_tag_ok, r_scfg_ev_ok, r_bl_np_z;
 	reg r_j_eq_pnl, r_g_eq_pnp, r_ev_any;
 	reg r_row_drop, r_row_lw, r_row_multi, r_row_read;
+	(* keep = "true", dont_touch = "true" *) reg r_row_read_fill;
 	reg r_bl_multi;
 	reg [1:0] r_bl_path;
 `ifdef SYNTH_KINTEX7
@@ -2767,6 +2799,7 @@ module atg_rop_wb #(
 			r_row_lw <= 1'b0;
 			r_row_multi <= 1'b0;
 			r_row_read <= 1'b0;
+			r_row_read_fill <= 1'b0;
 			r_bl_multi <= 1'b0;
 			r_bl_path <= 2'd0;
 			r_bl_np_z <= 1'b0;
@@ -2803,6 +2836,7 @@ module atg_rop_wb #(
 				r_row_lw    <= p_lw;
 				r_row_multi <= p_multi;
 				r_row_read  <= p_read;
+				r_row_read_fill <= p_read;
 			end
 			if (r_st_bp1 || r_st_bp2 || r_st_bwait) begin
 				r_j_eq_pnl <= (j == p_nl);
@@ -2834,6 +2868,7 @@ module atg_rop_wb #(
 			r_row_lw <= 1'b0;
 			r_row_multi <= 1'b0;
 			r_row_read <= 1'b0;
+			r_row_read_fill <= 1'b0;
 			r_bl_multi <= 1'b0;
 			r_bl_path <= 2'd0;
 			r_bl_np_z <= 1'b0;
@@ -2870,6 +2905,7 @@ module atg_rop_wb #(
 				r_row_lw    <= p_lw;
 				r_row_multi <= p_multi;
 				r_row_read  <= p_read;
+				r_row_read_fill <= p_read;
 			end
 			if (r_st_bp1 || r_st_bp2 || r_st_bwait) begin
 				r_j_eq_pnl <= (j == p_nl);
@@ -2922,6 +2958,7 @@ module atg_rop_wb #(
 			r_row_lw <= 1'b0;
 			r_row_multi <= 1'b0;
 			r_row_read <= 1'b0;
+			r_row_read_fill <= 1'b0;
 			r_row_read_d1 <= 6'd0;
 			r_row_read_fw <= {N_FW{1'b0}};
 			r_row_read_ed0 <= {N_PRED{1'b0}};
@@ -3008,6 +3045,7 @@ module atg_rop_wb #(
 				r_row_lw    <= p_lw;
 				r_row_multi <= p_multi;
 				r_row_read  <= p_read;
+				r_row_read_fill <= p_read;
 				r_row_read_rw <= {7{p_read}};
 			end
 			if (r_st_bp1 || r_st_bp2 || r_st_bwait) begin

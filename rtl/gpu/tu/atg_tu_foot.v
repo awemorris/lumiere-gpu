@@ -59,6 +59,7 @@ module atg_tu_foot #(
 	input wire signed [30:0] cv,
 	input wire signed [30:0] cw,
 	input wire [15:0] wl,	/* the level's size (at least 1) */
+	input wire [15:0] wl_sub,
 	input wire [15:0] hl,
 	input wire [15:0] dl,
 	input wire [2:0] mu,	/* address modes (ghci_regs.vh) */
@@ -290,6 +291,11 @@ module atg_tu_foot #(
 	(* max_fanout = 16 *) reg signed [23:0] rA_j0_wj, rA_j0_c00, rA_j0_c10, rA_j0_cj;
 	(* max_fanout = 16 *) reg signed [23:0] rA_j1_wj, rA_j1_c01, rA_j1_c11;
 	reg signed [23:0] rA_ki;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rA_ki_l0a, rA_ki_l0b, rA_ki_l1a, rA_ki_l1b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rA_i0_wi_l0a, rA_i0_wi_l0b, rA_i0_wi_l1a, rA_i0_wi_l1b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rA_i1_wi_l0a, rA_i1_wi_l0b, rA_i1_wi_l1a, rA_i1_wi_l1b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rA_j0_wj_l0a, rA_j0_wj_l0b, rA_j0_wj_l1a, rA_j0_wj_l1b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rA_j1_wj_l0a, rA_j1_wj_l0b, rA_j1_wj_l1a, rA_j1_wj_l1b;
 	reg signed [32:0] rA_zd, rA_xd, rA_yd;
 	(* shreg_extract = "no", extract_reset = "no" *) reg [15:0] rA_fuv;
 	reg [7:0]  rA_fw;
@@ -298,7 +304,7 @@ module atg_tu_foot #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_hl_wj0, rA_hl_wj1, rA_hl_fj;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_dl_kw, rA_dl_kf;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  rA_mu_0, rA_mu_1, rA_mv_0, rA_mv_1, rA_mw;
-	reg [2:0]  rA_face_0, rA_face_1, rA_face_2, rA_face_3, rA_face;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  rA_face_0, rA_face_1, rA_face_2, rA_face_3, rA_face;
 	reg [31:0] rA_stride, rA_lbase, rA_plane;
 	reg [1:0]  rA_op;
 	reg        rA_gather, rA_cube, rA_is3d, rA_tiled, rA_lin, rA_ms, rA_ms2;
@@ -311,15 +317,15 @@ module atg_tu_foot #(
 	wire [15:0] pre_n1_w, pre_n1_i0_w, pre_n1_i1_w, pre_n1_j0_w, pre_n1_j1_w;
 	wire [15:0] pre_ci0_d, pre_ci1_d, pre_cj0_d, pre_cj1_d;
 	wire [4:0]  pre_n1_bo_un;
-	am_sub #(.W(16)) u_pcmp_i0 (.a(i0[15:0]), .b(wl), .bi(1'b0), .d(pre_ci0_d), .bo(pre_cmp_i0_w));
-	am_sub #(.W(16)) u_pcmp_i1 (.a(i1[15:0]), .b(wl), .bi(1'b0), .d(pre_ci1_d), .bo(pre_cmp_i1_w));
-	am_sub #(.W(16)) u_pcmp_j0 (.a(j0[15:0]), .b(wl), .bi(1'b0), .d(pre_cj0_d), .bo(pre_cmp_j0_w));
-	am_sub #(.W(16)) u_pcmp_j1 (.a(j1[15:0]), .b(wl), .bi(1'b0), .d(pre_cj1_d), .bo(pre_cmp_j1_w));
-	am_sub #(.W(16)) u_pn1     (.a(wl), .b(16'd0),    .bi(1'b1), .d(pre_n1_w),    .bo(pre_n1_bo_un[0]));
-	am_sub #(.W(16)) u_pn1_i0  (.a(wl), .b(i0[15:0]), .bi(1'b1), .d(pre_n1_i0_w), .bo(pre_n1_bo_un[1]));
-	am_sub #(.W(16)) u_pn1_i1  (.a(wl), .b(i1[15:0]), .bi(1'b1), .d(pre_n1_i1_w), .bo(pre_n1_bo_un[2]));
-	am_sub #(.W(16)) u_pn1_j0  (.a(wl), .b(j0[15:0]), .bi(1'b1), .d(pre_n1_j0_w), .bo(pre_n1_bo_un[3]));
-	am_sub #(.W(16)) u_pn1_j1  (.a(wl), .b(j1[15:0]), .bi(1'b1), .d(pre_n1_j1_w), .bo(pre_n1_bo_un[4]));
+	am_sub #(.W(16)) u_pcmp_i0 (.a(i0[15:0]), .b(wl_sub), .bi(1'b0), .d(pre_ci0_d), .bo(pre_cmp_i0_w));
+	am_sub #(.W(16)) u_pcmp_i1 (.a(i1[15:0]), .b(wl_sub), .bi(1'b0), .d(pre_ci1_d), .bo(pre_cmp_i1_w));
+	am_sub #(.W(16)) u_pcmp_j0 (.a(j0[15:0]), .b(wl_sub), .bi(1'b0), .d(pre_cj0_d), .bo(pre_cmp_j0_w));
+	am_sub #(.W(16)) u_pcmp_j1 (.a(j1[15:0]), .b(wl_sub), .bi(1'b0), .d(pre_cj1_d), .bo(pre_cmp_j1_w));
+	am_sub #(.W(16)) u_pn1     (.a(wl_sub), .b(16'd0),    .bi(1'b1), .d(pre_n1_w),    .bo(pre_n1_bo_un[0]));
+	am_sub #(.W(16)) u_pn1_i0  (.a(wl_sub), .b(i0[15:0]), .bi(1'b1), .d(pre_n1_i0_w), .bo(pre_n1_bo_un[1]));
+	am_sub #(.W(16)) u_pn1_i1  (.a(wl_sub), .b(i1[15:0]), .bi(1'b1), .d(pre_n1_i1_w), .bo(pre_n1_bo_un[2]));
+	am_sub #(.W(16)) u_pn1_j0  (.a(wl_sub), .b(j0[15:0]), .bi(1'b1), .d(pre_n1_j0_w), .bo(pre_n1_bo_un[3]));
+	am_sub #(.W(16)) u_pn1_j1  (.a(wl_sub), .b(j1[15:0]), .bi(1'b1), .d(pre_n1_j1_w), .bo(pre_n1_bo_un[4]));
 	(* max_fanout = 16 *) reg rA_cmp_i0, rA_cmp_i1, rA_cmp_j0, rA_cmp_j1;
 	(* max_fanout = 16 *) reg [15:0] rA_n1, rA_n1_i0, rA_n1_i1, rA_n1_j0, rA_n1_j1;
 	wire unused_pcmp_d = &{1'b0, pre_ci0_d, pre_ci1_d, pre_cj0_d, pre_cj1_d, pre_n1_bo_un};
@@ -333,6 +339,11 @@ module atg_tu_foot #(
 			rA_cmp_i0 <= 1'b0; rA_cmp_i1 <= 1'b0; rA_cmp_j0 <= 1'b0; rA_cmp_j1 <= 1'b0;
 			rA_n1 <= 16'd0; rA_n1_i0 <= 16'd0; rA_n1_i1 <= 16'd0; rA_n1_j0 <= 16'd0; rA_n1_j1 <= 16'd0;
 			rA_ki <= 24'sd0;
+			rA_ki_l0a <= 6'd0; rA_ki_l0b <= 6'd0; rA_ki_l1a <= 6'd0; rA_ki_l1b <= 6'd0;
+			rA_i0_wi_l0a <= 6'd0; rA_i0_wi_l0b <= 6'd0; rA_i0_wi_l1a <= 6'd0; rA_i0_wi_l1b <= 6'd0;
+			rA_i1_wi_l0a <= 6'd0; rA_i1_wi_l0b <= 6'd0; rA_i1_wi_l1a <= 6'd0; rA_i1_wi_l1b <= 6'd0;
+			rA_j0_wj_l0a <= 6'd0; rA_j0_wj_l0b <= 6'd0; rA_j0_wj_l1a <= 6'd0; rA_j0_wj_l1b <= 6'd0;
+			rA_j1_wj_l0a <= 6'd0; rA_j1_wj_l0b <= 6'd0; rA_j1_wj_l1a <= 6'd0; rA_j1_wj_l1b <= 6'd0;
 			rA_zd <= 33'sd0; rA_xd <= 33'sd0; rA_yd <= 33'sd0;
 			rA_fuv <= 16'd0; rA_fw <= 8'd0;
 			rA_wl_wi0 <= 16'd0; rA_wl_wi1 <= 16'd0; rA_wl_fi <= 16'd0;
@@ -355,6 +366,11 @@ module atg_tu_foot #(
 			rA_cmp_i0 <= pre_cmp_i0_w; rA_cmp_i1 <= pre_cmp_i1_w; rA_cmp_j0 <= pre_cmp_j0_w; rA_cmp_j1 <= pre_cmp_j1_w;
 			rA_n1 <= pre_n1_w; rA_n1_i0 <= pre_n1_i0_w; rA_n1_i1 <= pre_n1_i1_w; rA_n1_j0 <= pre_n1_j0_w; rA_n1_j1 <= pre_n1_j1_w;
 			rA_ki <= ki;
+			rA_ki_l0a <= ki[5:0]; rA_ki_l0b <= ki[5:0]; rA_ki_l1a <= ki[5:0]; rA_ki_l1b <= ki[5:0];
+			rA_i0_wi_l0a <= i0[5:0]; rA_i0_wi_l0b <= i0[5:0]; rA_i0_wi_l1a <= i0[5:0]; rA_i0_wi_l1b <= i0[5:0];
+			rA_i1_wi_l0a <= i1[5:0]; rA_i1_wi_l0b <= i1[5:0]; rA_i1_wi_l1a <= i1[5:0]; rA_i1_wi_l1b <= i1[5:0];
+			rA_j0_wj_l0a <= j0[5:0]; rA_j0_wj_l0b <= j0[5:0]; rA_j0_wj_l1a <= j0[5:0]; rA_j0_wj_l1b <= j0[5:0];
+			rA_j1_wj_l0a <= j1[5:0]; rA_j1_wj_l0b <= j1[5:0]; rA_j1_wj_l1a <= j1[5:0]; rA_j1_wj_l1b <= j1[5:0];
 			rA_zd <= zd; rA_xd <= xd; rA_yd <= yd;
 			rA_fuv <= a_fuv; rA_fw <= a_fw;
 			rA_wl_wi0 <= wl; rA_wl_wi1 <= wl; rA_wl_fi <= wl;
@@ -387,6 +403,26 @@ module atg_tu_foot #(
 	wire signed [23:0] inB_j1_c01 = (LAT >= 2) ? rA_j1_c01 : j1;
 	wire signed [23:0] inB_j1_c11 = (LAT >= 2) ? rA_j1_c11 : j1;
 	wire signed [23:0] inB_ki     = (LAT >= 2) ? rA_ki     : ki;
+	wire [5:0] inB_ki_l0a    = (LAT >= 2) ? rA_ki_l0a    : ki[5:0];
+	wire [5:0] inB_ki_l0b    = (LAT >= 2) ? rA_ki_l0b    : ki[5:0];
+	wire [5:0] inB_ki_l1a    = (LAT >= 2) ? rA_ki_l1a    : ki[5:0];
+	wire [5:0] inB_ki_l1b    = (LAT >= 2) ? rA_ki_l1b    : ki[5:0];
+	wire [5:0] inB_i0_wi_l0a = (LAT >= 2) ? rA_i0_wi_l0a : i0[5:0];
+	wire [5:0] inB_i0_wi_l0b = (LAT >= 2) ? rA_i0_wi_l0b : i0[5:0];
+	wire [5:0] inB_i0_wi_l1a = (LAT >= 2) ? rA_i0_wi_l1a : i0[5:0];
+	wire [5:0] inB_i0_wi_l1b = (LAT >= 2) ? rA_i0_wi_l1b : i0[5:0];
+	wire [5:0] inB_i1_wi_l0a = (LAT >= 2) ? rA_i1_wi_l0a : i1[5:0];
+	wire [5:0] inB_i1_wi_l0b = (LAT >= 2) ? rA_i1_wi_l0b : i1[5:0];
+	wire [5:0] inB_i1_wi_l1a = (LAT >= 2) ? rA_i1_wi_l1a : i1[5:0];
+	wire [5:0] inB_i1_wi_l1b = (LAT >= 2) ? rA_i1_wi_l1b : i1[5:0];
+	wire [5:0] inB_j0_wj_l0a = (LAT >= 2) ? rA_j0_wj_l0a : j0[5:0];
+	wire [5:0] inB_j0_wj_l0b = (LAT >= 2) ? rA_j0_wj_l0b : j0[5:0];
+	wire [5:0] inB_j0_wj_l1a = (LAT >= 2) ? rA_j0_wj_l1a : j0[5:0];
+	wire [5:0] inB_j0_wj_l1b = (LAT >= 2) ? rA_j0_wj_l1b : j0[5:0];
+	wire [5:0] inB_j1_wj_l0a = (LAT >= 2) ? rA_j1_wj_l0a : j1[5:0];
+	wire [5:0] inB_j1_wj_l0b = (LAT >= 2) ? rA_j1_wj_l0b : j1[5:0];
+	wire [5:0] inB_j1_wj_l1a = (LAT >= 2) ? rA_j1_wj_l1a : j1[5:0];
+	wire [5:0] inB_j1_wj_l1b = (LAT >= 2) ? rA_j1_wj_l1b : j1[5:0];
 	wire signed [32:0] inB_zd     = (LAT >= 2) ? rA_zd     : zd;
 	wire signed [32:0] inB_xd     = (LAT >= 2) ? rA_xd     : xd;
 	wire signed [32:0] inB_yd     = (LAT >= 2) ? rA_yd     : yd;
@@ -445,7 +481,7 @@ module atg_tu_foot #(
 	wire [15:0] kf;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_kw_kf
-		atg_tu_wrap   #(.LAT(W_LAT)) u_kw (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_ki), .n(inB_dl_kw), .mode(inB_mw), .w(kw));
+		atg_tu_wrap   #(.LAT(W_LAT)) u_kw (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_ki), .i_lut0a(inB_ki_l0a), .i_lut0b(inB_ki_l0b), .i_lut1a(inB_ki_l1a), .i_lut1b(inB_ki_l1b), .n(inB_dl_kw), .mode(inB_mw), .w(kw));
 		atg_tu_iclamp #(.LAT(W_LAT)) u_kf (.clk(clk), .rst_n(rst_n), .en(en), .v(inB_zd), .n(inB_dl_kf), .c(kf));
 	end else begin : g_no_kw_kf
 		assign kw = 17'd0;
@@ -454,10 +490,10 @@ module atg_tu_foot #(
 	endgenerate
 
 	wire [16:0] wi0, wi1, wj0, wj1;
-	atg_tu_wrap #(.LAT(W_LAT)) u_wi0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .n(inB_wl_wi0), .mode(inB_mu_0), .w(wi0));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wi1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i1_wi), .n(inB_wl_wi1), .mode(inB_mu_1), .w(wi1));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wj0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .n(inB_hl_wj0), .mode(inB_mv_0), .w(wj0));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wj1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j1_wj), .n(inB_hl_wj1), .mode(inB_mv_1), .w(wj1));
+	atg_tu_wrap #(.LAT(W_LAT)) u_wi0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .i_lut0a(inB_i0_wi_l0a), .i_lut0b(inB_i0_wi_l0b), .i_lut1a(inB_i0_wi_l1a), .i_lut1b(inB_i0_wi_l1b), .n(inB_wl_wi0), .mode(inB_mu_0), .w(wi0));
+	atg_tu_wrap #(.LAT(W_LAT)) u_wi1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i1_wi), .i_lut0a(inB_i1_wi_l0a), .i_lut0b(inB_i1_wi_l0b), .i_lut1a(inB_i1_wi_l1a), .i_lut1b(inB_i1_wi_l1b), .n(inB_wl_wi1), .mode(inB_mu_1), .w(wi1));
+	atg_tu_wrap #(.LAT(W_LAT)) u_wj0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .i_lut0a(inB_j0_wj_l0a), .i_lut0b(inB_j0_wj_l0b), .i_lut1a(inB_j0_wj_l1a), .i_lut1b(inB_j0_wj_l1b), .n(inB_hl_wj0), .mode(inB_mv_0), .w(wj0));
+	atg_tu_wrap #(.LAT(W_LAT)) u_wj1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j1_wj), .i_lut0a(inB_j1_wj_l0a), .i_lut0b(inB_j1_wj_l0b), .i_lut1a(inB_j1_wj_l1a), .i_lut1b(inB_j1_wj_l1b), .n(inB_hl_wj1), .mode(inB_mv_1), .w(wj1));
 
 	wire [15:0] fi, fj;
 	atg_tu_iclamp #(.LAT(W_LAT)) u_fi (.clk(clk), .rst_n(rst_n), .en(en), .v(inB_xd), .n(inB_wl_fi), .c(fi));

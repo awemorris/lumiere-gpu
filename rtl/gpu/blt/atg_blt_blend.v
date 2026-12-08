@@ -29,6 +29,7 @@ module atg_blt_blend #(
 	input wire clk,
 	input wire rst_n,
 	input wire go,
+	input wire go_b,
 	input wire [LINE_BYTES*8-1:0] src,
 	input wire [LINE_BYTES*8-1:0] dst,
 	output reg done,
@@ -81,7 +82,7 @@ module atg_blt_blend #(
 	 * then c_s + c_r, saturated (stage 3).
 	 */
 	wire [63:0] prod;
-	(* keep = "true", max_fanout = 16 *) wire [31:0] b_out;
+	(* keep = "true", dont_touch = "true", max_fanout = 16 *) wire [31:0] b_out;
 	wire [WS:0] bi_inc;
 	wire bi_co_unused;
 
@@ -201,9 +202,11 @@ module atg_blt_blend #(
 `ifdef SYNTH_ASIC
 			(* keep = "true" *) wire ce_lo = !go_out_lo && run_out_lo && c_v_lo && (c_i_lo == oi[WS-1:0]);
 			(* keep = "true" *) wire ce_hi = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
+			(* keep = "true" *) wire ce_hi2 = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
 `else
 			(* keep = "true" *) wire ce_lo = !go && run && c_v && (c_i == oi[WS-1:0]);
-			(* keep = "true" *) wire ce_hi = !go && run && c_v && (c_i == oi[WS-1:0]);
+			(* keep = "true" *) wire ce_hi = !go_b && run && c_v && (c_i == oi[WS-1:0]);
+			(* keep = "true" *) wire ce_hi2 = !go_b && run && c_v && (c_i == oi[WS-1:0]);
 `endif
 			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_lo;
 			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_hi;
@@ -211,7 +214,9 @@ module atg_blt_blend #(
 				if (ce_lo)
 					w_lo <= b_out[15:0];
 				if (ce_hi)
-					w_hi <= b_out[31:16];
+					w_hi[7:0] <= b_out[23:16];
+				if (ce_hi2)
+					w_hi[15:8] <= b_out[31:24];
 			end
 			assign out[oi*32 +: 16] = w_lo;
 			assign out[oi*32 + 16 +: 16] = w_hi;

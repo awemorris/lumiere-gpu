@@ -167,7 +167,7 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_t3_st2;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_u3_2;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_u3_3;
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_u4_2;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_u4_2, state_u4_3;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_v3_2;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y3_2;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y5_2;
@@ -191,8 +191,14 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y22;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y23;
 	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y24;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y25;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y26;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y27;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y28;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y29;
+	(* keep = "true", dont_touch = "true", fsm_encoding = "none", equivalent_register_removal = "no" *) reg [3:0] state_y30;
 	reg [3:0] saved_state;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] wait_phase, wait_phase_b, wait_phase_c, wait_phase_d, wait_phase_e, wait_phase_f, wait_phase_g, wait_phase_h, wait_phase_i, wait_phase_j, wait_phase_k, wait_phase_l, wait_phase_m, wait_phase_n, wait_phase_o, wait_phase_p, wait_phase_q, wait_phase_r, wait_phase_s, wait_phase_t, wait_phase_u, wait_phase_v, wait_phase_w, wait_phase_x, wait_phase_y, wait_phase_z, wait_phase_aa, wait_phase_ab, wait_phase_ac, wait_phase_ad, wait_phase_ae, wait_phase_af, wait_phase_ag, wait_phase_ah, wait_phase_ai, wait_phase_aj, wait_phase_nxt_r0, wait_phase_nxt_r1, wait_phase_nxt_r2, wait_phase_nxt_r3, wait_phase_nxt_r4, wait_phase_nxt_r5, wait_phase_nxt_r6, wait_phase_nxt_r7, wait_phase_nxt_r8, wait_phase_nxt_r9, wait_phase_nxt_r10, wait_phase_nxt_r11, wait_phase_nxt_r12, wait_phase_nxt_r13, wait_phase_nxt_r14, wait_phase_nxt_r15, wait_phase_nxt_r16, wait_phase_nxt_r17, wait_phase_nxt_r18, wait_phase_nxt_r19;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] wait_phase, wait_phase_b, wait_phase_c, wait_phase_d, wait_phase_e, wait_phase_f, wait_phase_g, wait_phase_h, wait_phase_i, wait_phase_j, wait_phase_k, wait_phase_l, wait_phase_m, wait_phase_n, wait_phase_o, wait_phase_p, wait_phase_q, wait_phase_r, wait_phase_s, wait_phase_t, wait_phase_u, wait_phase_v, wait_phase_w, wait_phase_x, wait_phase_y, wait_phase_z, wait_phase_aa, wait_phase_ab, wait_phase_ac, wait_phase_ad, wait_phase_ae, wait_phase_af, wait_phase_ag, wait_phase_ah, wait_phase_ai, wait_phase_aj, wait_phase_ak, wait_phase_al, wait_phase_am, wait_phase_an, wait_phase_ao, wait_phase_ap, wait_phase_aq, wait_phase_ar, wait_phase_as, wait_phase_at, wait_phase_au, wait_phase_av, wait_phase_aw, wait_phase_ax, wait_phase_ay, wait_phase_az, wait_phase_nxt_r0, wait_phase_nxt_r1, wait_phase_nxt_r2, wait_phase_nxt_r3, wait_phase_nxt_r4, wait_phase_nxt_r5, wait_phase_nxt_r6, wait_phase_nxt_r7, wait_phase_nxt_r8, wait_phase_nxt_r9, wait_phase_nxt_r10, wait_phase_nxt_r11, wait_phase_nxt_r12, wait_phase_nxt_r13, wait_phase_nxt_r14, wait_phase_nxt_r15, wait_phase_nxt_r16, wait_phase_nxt_r17, wait_phase_nxt_r18, wait_phase_nxt_r19, wait_phase_nxt_r20, wait_phase_nxt_r21, wait_phase_nxt_r22, wait_phase_nxt_r23, wait_phase_nxt_r24, wait_phase_nxt_r25, wait_phase_nxt_r26, wait_phase_nxt_r27, wait_phase_nxt_r28, wait_phase_nxt_r29, wait_phase_nxt_r30, wait_phase_nxt_r31, wait_phase_nxt_r32, wait_phase_nxt_r33, wait_phase_nxt_r34, wait_phase_nxt_r35, wait_phase_nxt_r36, wait_phase_nxt_r37, wait_phase_nxt_r38;
 	assign fsm = state;
 	wire [3:0] wp_st_b_0;
 	wire [3:0] wp_st_b_1;
@@ -250,6 +256,45 @@ module atg_mc_l2 #(
 	wire [3:0] wp_st_b_53;
 	wire [3:0] wp_st_b_54;
 	wire [3:0] wp_st_b_55;
+	wire [3:0] wp_st_b_56;
+	wire [3:0] wp_st_b_57;
+	wire [3:0] wp_st_b_58;
+	wire [3:0] wp_st_b_59;
+	wire [3:0] wp_st_b_60;
+	wire [3:0] wp_st_b_61;
+	wire [3:0] wp_st_b_62;
+	wire [3:0] wp_st_b_63;
+	wire [3:0] wp_st_b_64;
+	wire [3:0] wp_st_b_65;
+	wire [3:0] wp_st_b_66;
+	wire [3:0] wp_st_b_67;
+	wire [3:0] wp_st_b_68;
+	wire [3:0] wp_st_b_69;
+	wire [3:0] wp_st_b_70;
+	wire [3:0] wp_st_b_71;
+	wire [3:0] wp_st_b_72;
+	wire [3:0] wp_st_b_73;
+	wire [3:0] wp_st_b_74;
+	wire [3:0] wp_st_b_75;
+	wire [3:0] wp_st_b_76;
+	wire [3:0] wp_st_b_77;
+	wire [3:0] wp_st_b_78;
+	wire [3:0] wp_st_b_79;
+	wire [3:0] wp_st_b_80;
+	wire [3:0] wp_st_b_81;
+	wire [3:0] wp_st_b_82;
+	wire [3:0] wp_st_b_83;
+	wire [3:0] wp_st_b_84;
+	wire [3:0] wp_st_b_85;
+	wire [3:0] wp_st_b_86;
+	wire [3:0] wp_st_b_87;
+	wire [3:0] wp_st_b_88;
+	wire [3:0] wp_st_b_89;
+	wire [3:0] wp_st_b_90;
+	wire [3:0] wp_st_b_91;
+	wire [3:0] wp_st_b_92;
+	wire [3:0] wp_st_b_93;
+	wire [3:0] wp_st_b_94;
 `ifdef SYNTH_KINTEX7
 	genvar gi_wpb;
 	generate
@@ -310,6 +355,45 @@ module atg_mc_l2 #(
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_53 (.I0(state_u3[gi_wpb]), .O(wp_st_b_53[gi_wpb]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_54 (.I0(state_u4[gi_wpb]), .O(wp_st_b_54[gi_wpb]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_55 (.I0(state_u5[gi_wpb]), .O(wp_st_b_55[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_56 (.I0(state_u6[gi_wpb]), .O(wp_st_b_56[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_57 (.I0(state_u7[gi_wpb]), .O(wp_st_b_57[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_58 (.I0(state_v[gi_wpb]), .O(wp_st_b_58[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_59 (.I0(state_v2[gi_wpb]), .O(wp_st_b_59[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_60 (.I0(state_v3[gi_wpb]), .O(wp_st_b_60[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_61 (.I0(state_w[gi_wpb]), .O(wp_st_b_61[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_62 (.I0(state_w2[gi_wpb]), .O(wp_st_b_62[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_63 (.I0(state_w3[gi_wpb]), .O(wp_st_b_63[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_64 (.I0(state_x[gi_wpb]), .O(wp_st_b_64[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_65 (.I0(state_x2[gi_wpb]), .O(wp_st_b_65[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_66 (.I0(state_x3[gi_wpb]), .O(wp_st_b_66[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_67 (.I0(state_y[gi_wpb]), .O(wp_st_b_67[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_68 (.I0(state_y2[gi_wpb]), .O(wp_st_b_68[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_69 (.I0(state_y3[gi_wpb]), .O(wp_st_b_69[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_70 (.I0(state_y4[gi_wpb]), .O(wp_st_b_70[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_71 (.I0(state_y5[gi_wpb]), .O(wp_st_b_71[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_72 (.I0(state_y19[gi_wpb]), .O(wp_st_b_72[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_73 (.I0(state_y7[gi_wpb]), .O(wp_st_b_73[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_74 (.I0(state_y8[gi_wpb]), .O(wp_st_b_74[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_75 (.I0(state_y9[gi_wpb]), .O(wp_st_b_75[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_76 (.I0(state_y10[gi_wpb]), .O(wp_st_b_76[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_77 (.I0(state_y11[gi_wpb]), .O(wp_st_b_77[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_78 (.I0(state_y12[gi_wpb]), .O(wp_st_b_78[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_79 (.I0(state_y13[gi_wpb]), .O(wp_st_b_79[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_80 (.I0(state_y14[gi_wpb]), .O(wp_st_b_80[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_81 (.I0(state_y15[gi_wpb]), .O(wp_st_b_81[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_82 (.I0(state_y16[gi_wpb]), .O(wp_st_b_82[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_83 (.I0(state_y27[gi_wpb]), .O(wp_st_b_83[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_84 (.I0(state_y28[gi_wpb]), .O(wp_st_b_84[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_85 (.I0(state_y25[gi_wpb]), .O(wp_st_b_85[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_86 (.I0(state_y29[gi_wpb]), .O(wp_st_b_86[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_87 (.I0(state_y17[gi_wpb]), .O(wp_st_b_87[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_88 (.I0(state_y18[gi_wpb]), .O(wp_st_b_88[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_89 (.I0(state_y3[gi_wpb]), .O(wp_st_b_89[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_90 (.I0(state_y4[gi_wpb]), .O(wp_st_b_90[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_91 (.I0(state_y5[gi_wpb]), .O(wp_st_b_91[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_92 (.I0(state_y6[gi_wpb]), .O(wp_st_b_92[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_93 (.I0(state_y7[gi_wpb]), .O(wp_st_b_93[gi_wpb]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wpb_94 (.I0(state_y8[gi_wpb]), .O(wp_st_b_94[gi_wpb]));
 		end
 	endgenerate
 `else
@@ -369,6 +453,45 @@ module atg_mc_l2 #(
 	assign wp_st_b_53 = state_u3;
 	assign wp_st_b_54 = state_u4;
 	assign wp_st_b_55 = state_u5;
+	assign wp_st_b_56 = state_u6;
+	assign wp_st_b_57 = state_u7;
+	assign wp_st_b_58 = state_v;
+	assign wp_st_b_59 = state_v2;
+	assign wp_st_b_60 = state_v3;
+	assign wp_st_b_61 = state_w;
+	assign wp_st_b_62 = state_w2;
+	assign wp_st_b_63 = state_w3;
+	assign wp_st_b_64 = state_x;
+	assign wp_st_b_65 = state_x2;
+	assign wp_st_b_66 = state_x3;
+	assign wp_st_b_67 = state_y;
+	assign wp_st_b_68 = state_y2;
+	assign wp_st_b_69 = state_y3;
+	assign wp_st_b_70 = state_y4;
+	assign wp_st_b_71 = state_y5;
+	assign wp_st_b_72 = state_y19;
+	assign wp_st_b_73 = state_y7;
+	assign wp_st_b_74 = state_y8;
+	assign wp_st_b_75 = state_y9;
+	assign wp_st_b_76 = state_y10;
+	assign wp_st_b_77 = state_y11;
+	assign wp_st_b_78 = state_y12;
+	assign wp_st_b_79 = state_y13;
+	assign wp_st_b_80 = state_y14;
+	assign wp_st_b_81 = state_y15;
+	assign wp_st_b_82 = state_y16;
+	assign wp_st_b_83 = state_y27;
+	assign wp_st_b_84 = state_y28;
+	assign wp_st_b_85 = state_y25;
+	assign wp_st_b_86 = state_y29;
+	assign wp_st_b_87 = state_y17;
+	assign wp_st_b_88 = state_y18;
+	assign wp_st_b_89 = state_y3;
+	assign wp_st_b_90 = state_y4;
+	assign wp_st_b_91 = state_y5;
+	assign wp_st_b_92 = state_y6;
+	assign wp_st_b_93 = state_y7;
+	assign wp_st_b_94 = state_y8;
 `endif
 `ifdef SYNTH_KINTEX7
 	wire [3:0]  m_req_ready_r;
@@ -407,7 +530,7 @@ module atg_mc_l2 #(
 	localparam N_UCH = (UW + UW_CH - 1) / UW_CH;
 
 	/* Replicated control / address staging FFs (fanout <= 12 everywhere) */
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_idle_c, st_flush_c, st_by_ret_g;
+	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_idle_c, st_idle_c_b, st_flush_c, st_by_ret_g;
 	(* keep = "true", dont_touch = "true" *) reg [7:0]       st_fl_mux_g;
 	(* keep = "true", dont_touch = "true" *) reg [2:0]       st_idle_fl_c;
 	(* keep = "true", dont_touch = "true" *) reg [5:0]       st_idle_inv_c;
@@ -434,7 +557,7 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true" *) reg [2*N_GRP-1:0] m_be_lk_g, m_be_fr_g;
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       fl_is_max_g;
 	(* keep = "true", dont_touch = "true" *) reg             fl_is_max_m;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg fl_done_r, fl_done_r_b, fl_done_r_c, fl_done_r_d;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg fl_done_r, fl_done_r_b, fl_done_r_c, fl_done_r_d, fl_done_r_e, fl_done_r_f;
 	(* keep = "true", dont_touch = "true" *) reg [WAY_W-1:0] vway_c [0:5];
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       avw_q [0:7];
 	(* keep = "true", dont_touch = "true" *) reg [1:0]       vway_tq [0:7];
@@ -767,7 +890,9 @@ module atg_mc_l2 #(
 
 	wire hit = |way_hit_r;
 	wire hit_buf = hit;
-	wire hit_plru = (|way_hit_r[7:0]) || (|way_hit_r[15:8]);
+	(* keep = "true" *) wire hit_plru_lo = (|way_hit_r[7:0]) || (|way_hit_r[15:8]);
+	(* keep = "true" *) wire hit_plru_hi = (|way_hit_r[7:0]) || (|way_hit_r[15:8]);
+	(* keep = "true" *) wire hit_lk   = (|way_hit_r[3:0]) || (|way_hit_r[11:4]) || (|way_hit_r[15:12]);
 
 	/* Priority encoder on pre-registered way_hit_r (<= 7 cmos3) */
 	wire [WAY_W-1:0] hit_way_idx;
@@ -845,8 +970,8 @@ module atg_mc_l2 #(
 	genvar w;
 
 	/* Combinational Tree-PLRU update (split [6:0] / [10:7] / [14:11] -> FO <= 8) */
-	wire [WAY_W-1:0] cur_access_way_lo = (state_c == S_LOOKUP) ? hit_way_rc : active_victim_way_b;
-	wire [WAY_W-1:0] cur_access_way_m  = (state_d == S_LOOKUP) ? hit_way_rd : active_victim_way_c;
+	wire [WAY_W-1:0] cur_access_way_lo = (state_y12 == S_LOOKUP) ? hit_way_rc : active_victim_way_b;
+	wire [WAY_W-1:0] cur_access_way_m  = (state_e == S_LOOKUP) ? hit_way_rd : active_victim_way_c;
 	wire [WAY_W-1:0] cur_access_way_hi = (state_e == S_LOOKUP) ? hit_way_re : active_victim_way_d;
 	wire [3:0] plru_aw_lo = {{ (4-WAY_W){1'b0} }, cur_access_way_lo};
 	wire [3:0] plru_aw_m  = {{ (4-WAY_W){1'b0} }, cur_access_way_m};
@@ -1211,15 +1336,39 @@ module atg_mc_l2 #(
 	wire [8:0] ev_m_go_q;
 	wire [1:0] fw_m_go_q;
 	wire [5:0] accept_idle_fl_g;
-	wire [15:0] start_fl_g;
+	wire [47:0] start_fl_g;
 `ifdef SYNTH_KINTEX7
-	wire ctrl_inv_valid_sfl;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_civ_sfl (.I0(ctrl_inv_valid), .O(ctrl_inv_valid_sfl));
-	wire flush_sfl;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl_sfl (.I0(flush), .O(flush_sfl));
+	wire ctrl_inv_valid_sfl, ctrl_inv_valid_sfl_root;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_civ_sfl      (.I0(ctrl_inv_valid), .O(ctrl_inv_valid_sfl));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_civ_sfl_root (.I0(ctrl_inv_valid), .O(ctrl_inv_valid_sfl_root));
+	wire flush_sfl, flush_sfl_root;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl_sfl      (.I0(flush), .O(flush_sfl));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl_sfl_root (.I0(flush), .O(flush_sfl_root));
+	wire [11:0] s_req_valid_sfl;
+	wire [5:0] ctrl_inv_valid_sfl_v, flush_sfl_v, s_req_high_sfl, inv_active_c_v;
+	genvar gi_srvs;
+	generate
+		for (gi_srvs = 0; gi_srvs < 12; gi_srvs = gi_srvs + 1) begin : g_srv_sfl
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srv_sfl (.I0(s_req_valid), .O(s_req_valid_sfl[gi_srvs]));
+			if (gi_srvs < 6) begin : g_sfl6
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_civ_v (.I0(ctrl_inv_valid_sfl_root), .O(ctrl_inv_valid_sfl_v[gi_srvs]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl_v  (.I0(flush_sfl_root), .O(flush_sfl_v[gi_srvs]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srh_v (.I0(s_req_high), .O(s_req_high_sfl[gi_srvs]));
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_iac_v (.I0(inv_active_c), .O(inv_active_c_v[gi_srvs]));
+			end
+		end
+	endgenerate
+	wire st_idle_main_g_b;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_simg_b (.I0(st_idle_main_g), .O(st_idle_main_g_b));
 `else
-	wire ctrl_inv_valid_sfl = ctrl_inv_valid;
-	wire flush_sfl = flush;
+	wire ctrl_inv_valid_sfl = ctrl_inv_valid, ctrl_inv_valid_sfl_root = ctrl_inv_valid;
+	wire flush_sfl = flush, flush_sfl_root = flush;
+	wire [11:0] s_req_valid_sfl = {12{s_req_valid}};
+	wire [5:0] ctrl_inv_valid_sfl_v = {6{ctrl_inv_valid}};
+	wire [5:0] flush_sfl_v = {6{flush}};
+	wire [5:0] s_req_high_sfl = {6{s_req_high}};
+	wire [5:0] inv_active_c_v = {6{inv_active_c}};
+	wire st_idle_main_g_b = st_idle_main_g;
 `endif
 `ifdef SYNTH_KINTEX7
 	wire s_req_valid_g, s_req_valid_h, s_req_valid_i, s_req_valid_j, s_req_valid_k, s_req_valid_l, s_req_valid_m, s_req_valid_n, s_req_high_g;
@@ -1243,7 +1392,7 @@ module atg_mc_l2 #(
 			if (gq < 6) begin : g_q6
 				localparam integer ST_IDX = ((gq < 4) ? (gq * 2) : ((gq == 4) ? 5 : 7)) % N_GRP;
 				assign accept_idle_fl_g[gq] =
-					s_req_valid_g && ((st_idle_c[ST_IDX] && (s_req_high_g || (!ctrl_inv_valid && !flush))) ||
+					((gq < 3) ? s_req_valid_g : s_req_valid_m) && ((st_idle_c[ST_IDX] && (s_req_high_g || (!ctrl_inv_valid && !flush))) ||
 					                  (st_flush_c[ST_IDX] && s_req_high_g));
 			end
 			if (gq < 4) begin : g_q4
@@ -1271,31 +1420,48 @@ module atg_mc_l2 #(
 `endif
 	wire accept_fl_high_w0 = s_req_valid_j && s_req_high_e;
 	wire accept_fl_high_w1 = s_req_valid_k && s_req_high_d;
-	wire accept_idle_w = s_req_valid_i && st_idle_main_g && (s_req_high_c || (!ctrl_inv_valid && !flush));
+	wire accept_idle_w = s_req_valid_i && st_idle_main_g && (s_req_high_c || (!ctrl_inv_valid_sfl_root && !flush_sfl_root));
 	wire accept_fla_w  = accept_fl_high_w0 && st_fl_main_g[0];
 	wire accept_flb0_w = accept_fl_high_w0 && st_fl_main_g[1];
 	wire accept_flb1_w = accept_fl_high_w1 && st_fl_main_g[2];
 	wire accept_fls_w  = accept_fl_high_w1 && st_fl_main_g[3];
 	assign accept_main_w = accept_idle_w || accept_fls_w;
-		genvar gi_sfl;
+	genvar gi_sfl;
 	generate
-		for (gi_sfl = 0; gi_sfl < 8; gi_sfl = gi_sfl + 1) begin : g_sfl_buf
-			assign start_fl_g[gi_sfl] = st_idle_c[gi_sfl % N_GRP] &&
-			                            !(s_req_valid_h && (s_req_high || (!ctrl_inv_valid_sfl && !flush_sfl))) &&
-			                            ((ctrl_inv_valid_sfl && !inv_active_c) || flush_sfl);
+		for (gi_sfl = 0; gi_sfl < 48; gi_sfl = gi_sfl + 1) begin : g_sfl_buf
+			assign start_fl_g[gi_sfl] = ((gi_sfl < 24) ? st_idle_c[gi_sfl % N_GRP] : st_idle_c_b[gi_sfl % N_GRP]) &&
+			                            !(s_req_valid_sfl[gi_sfl >> 2] && (s_req_high_sfl[gi_sfl >> 3] || (!ctrl_inv_valid_sfl_v[gi_sfl >> 3] && !flush_sfl_v[gi_sfl >> 3]))) &&
+			                            ((ctrl_inv_valid_sfl_v[gi_sfl >> 3] && !inv_active_c_v[gi_sfl >> 3]) || flush_sfl_v[gi_sfl >> 3]);
 		end
 	endgenerate
-	wire [15:0] accept_idle_w_b;
+	wire [27:0] accept_idle_w_b;
 	wire [15:0] by_rsp_go_g;
 	wire [15:0] fl_evict_go_g;
 `ifdef SYNTH_KINTEX7
 	genvar gi_aiw;
 	generate
-		for (gi_aiw = 0; gi_aiw < 12; gi_aiw = gi_aiw + 1) begin : g_aiw_buf
-			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80808088)) u_aiw (
-				.I0(s_req_valid_i), .I1(st_idle_main_g), .I2(s_req_high_c),
-				.I3(ctrl_inv_valid), .I4(flush), .O(accept_idle_w_b[gi_aiw])
-			);
+		for (gi_aiw = 0; gi_aiw < 28; gi_aiw = gi_aiw + 1) begin : g_aiw_buf
+			if (gi_aiw < 10) begin : g_aiw_lo
+				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80808088)) u_aiw (
+					.I0(s_req_valid_i), .I1(st_idle_main_g), .I2(s_req_high_c),
+					.I3(ctrl_inv_valid), .I4(flush), .O(accept_idle_w_b[gi_aiw])
+				);
+			end else if (gi_aiw < 16) begin : g_aiw_mid
+				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80808088)) u_aiw (
+					.I0(s_req_valid_h), .I1(st_idle_main_g), .I2(s_req_high_d),
+					.I3(ctrl_inv_valid_sfl), .I4(flush_sfl), .O(accept_idle_w_b[gi_aiw])
+				);
+			end else if (gi_aiw < 20) begin : g_aiw_hi0
+				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80808088)) u_aiw (
+					.I0(s_req_valid_h), .I1(st_idle_main_g_b), .I2(s_req_high_b),
+					.I3(ctrl_inv_valid_sfl), .I4(flush_sfl), .O(accept_idle_w_b[gi_aiw])
+				);
+			end else begin : g_aiw_hi1
+				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h80808088)) u_aiw (
+					.I0(s_req_valid_l), .I1(st_idle_main_g_b), .I2(s_req_high_c),
+					.I3(ctrl_inv_valid_sfl_root), .I4(flush_sfl_root), .O(accept_idle_w_b[gi_aiw])
+				);
+			end
 			if (gi_aiw < 8) begin : g_lo
 				(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h82)) u_brg (
 					.I0(m_rsp_valid_q), .I1(m_rsp_write_q), .I2(req_write), .O(by_rsp_go_g[gi_aiw])
@@ -1303,7 +1469,7 @@ module atg_mc_l2 #(
 				(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_feg (
 					.I0(flush_in_range_r), .I1(inv_clean_r), .O(fl_evict_go_g[gi_aiw])
 				);
-			end else begin : g_hi
+			end else if (gi_aiw < 16) begin : g_hi
 				(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h82)) u_brg (
 					.I0(m_rsp_valid_qb), .I1(m_rsp_write_qb), .I2(req_write), .O(by_rsp_go_g[gi_aiw])
 				);
@@ -1314,7 +1480,7 @@ module atg_mc_l2 #(
 		end
 	endgenerate
 `else
-	assign accept_idle_w_b = {16{accept_idle_w}};
+	assign accept_idle_w_b = {28{accept_idle_w}};
 	assign by_rsp_go_g = {16{m_rsp_valid_q && (m_rsp_write_q == req_write)}};
 	assign fl_evict_go_g = {16{flush_in_range_r && inv_clean_r}};
 `endif
@@ -1590,6 +1756,7 @@ module atg_mc_l2 #(
 	always @(posedge clk or posedge l2_rst_high) begin
 		if (l2_rst_high) begin
 			st_idle_c     <= {N_GRP{1'b1}};
+			st_idle_c_b   <= {N_GRP{1'b1}};
 			st_flush_c    <= {N_GRP{1'b0}};
 			st_fl_mux_g   <= 8'd0;
 			st_by_ret_g   <= {N_GRP{1'b0}};
@@ -1897,7 +2064,7 @@ module atg_mc_l2 #(
 
 			for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 				if (accept_idle_fl_g[gi >> 1]) begin
-					st_idle_c[gi]   <= 1'b0;
+					st_idle_c[gi]   <= 1'b0; st_idle_c_b[gi] <= 1'b0;
 					st_flush_c[gi]  <= 1'b0;
 					if (st_flush_c[gi]) begin
 						saved_fl_c[gi] <= 1'b1;
@@ -1914,7 +2081,7 @@ module atg_mc_l2 #(
 						meta_wr_all_g[gi] <= 1'b1;
 				end else if (fs_p8_c[gi] && fl_is_max_g[gi >> 2]) begin
 					st_flush_c[gi]  <= 1'b0;
-					st_idle_c[gi]   <= 1'b1;
+					st_idle_c[gi]   <= 1'b1; st_idle_c_b[gi] <= 1'b1;
 				end
 			end
 			for (gi = 0; gi < 8; gi = gi + 1) begin
@@ -1926,19 +2093,19 @@ module atg_mc_l2 #(
 
 			if (start_fl_g[1]) begin
 				for (gi = 0; gi < 4; gi = gi + 1) begin
-					st_idle_c[gi]   <= 1'b0;
+					st_idle_c[gi]   <= 1'b0; st_idle_c_b[gi] <= 1'b0;
 					st_flush_c[gi]  <= 1'b1;
 					st_fl_mux_g[gi] <= 1'b1;
 				end
 			end
 			if (start_fl_g[2]) begin
 				for (gi = 4; gi < N_GRP; gi = gi + 1) begin
-					st_idle_c[gi]   <= 1'b0;
+					st_idle_c[gi]   <= 1'b0; st_idle_c_b[gi] <= 1'b0;
 					st_flush_c[gi]  <= 1'b1;
 				end
 				st_fl_mux_g[7:4] <= 4'hF;
 			end
-			if (start_fl_g[0]) begin
+			if (start_fl_g[3]) begin
 				st_idle_inv_c <= 6'd0;
 				inv_active_c  <= 1'b1;
 			end
@@ -2029,16 +2196,16 @@ module atg_mc_l2 #(
 				vd_r_b <= way_vd_r[victim_way_idx];
 				vd_r_c <= way_vd_r[victim_way_idx];
 			end
-			if (rw_p6_c[3]) lk_ret_idle_g  <= {N_GRP{!req_nc_a && hit_buf && !req_write_a}};
+			if (rw_p6_c[3]) lk_ret_idle_g  <= {N_GRP{!req_nc_a && hit_lk && !req_write_a}};
 			if (rw_p6_c[4]) begin
 				for (gi = 0; gi < 3; gi = gi + 1) vway_c[gi] <= victim_way_idx;
 			end
 			if (rw_p6_c[5]) begin
 				for (gi = 3; gi < 6; gi = gi + 1) vway_c[gi] <= victim_way_idx;
 			end
-			if (rw_p6_c[6]) plru_lk_hit_s[7:0]  <= {8{!req_nc_b4 && hit_plru && !req_write_b2}};
+			if (rw_p6_c[6]) plru_lk_hit_s[7:0]  <= {8{!req_nc_b4 && hit_plru_lo && !req_write_b2}};
 			if (rw_p6_c[7]) begin
-				plru_lk_hit_s[14:8] <= {7{!req_nc_b2 && hit_plru && !req_write_b}};
+				plru_lk_hit_s[14:8] <= {7{!req_nc_b2 && hit_plru_hi && !req_write_b}};
 				rw_p7_c[6:0]        <= 7'h7F;
 			end
 			if (rw_p6_c[8]) begin
@@ -2118,10 +2285,10 @@ module atg_mc_l2 #(
 			if (fs_p6_c)    set_has_dirty_ctl[11:0]  <= {12{shd_lo_w}};
 			if (fs_p6_c_b)  set_has_dirty_ctl[23:12] <= {12{shd_hi_w}};
 			if (fs_p7_c[2]) fl_is_max_g <= {2{(flush_set == MAX_SET)}};
-			if (fs_p7_c[0] && set_has_dirty_ctl[2]) begin
+			if (fs_p7_c[0] && set_has_dirty_ctl[0]) begin
 				for (gi = 0; gi < 3; gi = gi + 1) vway_c[gi] <= first_dirty_way_r;
 			end
-			if (fs_p7_c[1] && set_has_dirty_ctl[2]) begin
+			if (fs_p7_c[1] && set_has_dirty_ctl[16]) begin
 				for (gi = 3; gi < 6; gi = gi + 1) vway_c[gi] <= first_dirty_way_r;
 			end
 			if (fs_p7_c[3] && !set_has_dirty_ctl[3] && !accept_idle_fl_g[3])
@@ -2178,7 +2345,7 @@ module atg_mc_l2 #(
 					for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 						if (gi < 4) begin
 							if (saved_fl_c[0]) st_flush_c[gi] <= 1'b1;
-							else               st_idle_c[gi]  <= 1'b1;
+							else begin st_idle_c[gi]  <= 1'b1; st_idle_c_b[gi] <= 1'b1; end
 						end
 					end
 					if (saved_fl_c[2]) st_fl_mux_g[3:0] <= 4'hF;
@@ -2189,7 +2356,7 @@ module atg_mc_l2 #(
 					for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 						if (gi >= 4) begin
 							if (saved_fl_c[1]) st_flush_c[gi] <= 1'b1;
-							else               st_idle_c[gi]  <= 1'b1;
+							else begin st_idle_c[gi]  <= 1'b1; st_idle_c_b[gi] <= 1'b1; end
 						end
 					end
 				end
@@ -2225,7 +2392,7 @@ module atg_mc_l2 #(
 				for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 					if (gi < 4) begin
 						if (saved_fl_c[0]) st_flush_c[gi]  <= 1'b1;
-						else               st_idle_c[gi]   <= 1'b1;
+						else begin st_idle_c[gi]   <= 1'b1; st_idle_c_b[gi] <= 1'b1; end
 					end
 				end
 				if (saved_fl_c[2]) st_fl_mux_g[3:0] <= 4'hF;
@@ -2234,7 +2401,7 @@ module atg_mc_l2 #(
 				for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 					if (gi >= 4) begin
 						if (saved_fl_c[1]) st_flush_c[gi]  <= 1'b1;
-						else               st_idle_c[gi]   <= 1'b1;
+						else begin st_idle_c[gi]   <= 1'b1; st_idle_c_b[gi] <= 1'b1; end
 					end
 				end
 				if (saved_fl_c[3]) st_fl_mux_g[7:4] <= 4'hF;
@@ -2252,7 +2419,7 @@ module atg_mc_l2 #(
 			if (state_flrd_q[2] && !(fl_evict_go_g[1]))
 				st_flush_c <= {N_GRP{1'b1}};
 
-			case (state_t_st)
+			case (state_y30)
 				S_EVICT_REQ: begin
 					if (m_req_ready_b[15])
 						st_req_hold_g <= {N_GRP{1'b0}};
@@ -2267,6 +2434,14 @@ module atg_mc_l2 #(
 						st_rf_wait_g  <= {N_GRP{1'b1}};
 				end
 
+				default: begin end
+			endcase
+
+			case (wp_st_b_86)
+				S_FLUSH_RWAIT: begin
+					if (frw_p6_c && in_range_comb && inv_clean_rd)
+						st_fr_m <= 10'h3FF;
+				end
 				S_REFILL_REQ: begin
 					if (m_req_ready_b[15]) begin
 						st_req_hold_g <= {N_GRP{1'b0}};
@@ -2282,19 +2457,16 @@ module atg_mc_l2 #(
 					end
 				end
 
-				default: begin end
-			endcase
-
-			case (state_t3_st2)
 				S_BYPASS_RET: begin
 					if (saved_fl_c[4]) st_flush_c[3:0]  <= 4'hF;
-					else               st_idle_c[3:0]   <= 4'hF;
+					else begin st_idle_c[3:0]   <= 4'hF; st_idle_c_b[3:0] <= 4'hF; end
 					if (saved_fl_c[6]) st_fl_mux_g[3:0] <= 4'hF;
 					saved_fl_c <= 16'd0;
 				end
+				default: begin end
 			endcase
 
-			case (state_t3_st)
+			case (wp_st_b_83)
 				S_BYPASS_REQ: begin
 					if (m_req_ready_b[15]) begin
 						st_req_hold_g <= {N_GRP{1'b0}};
@@ -2311,10 +2483,6 @@ module atg_mc_l2 #(
 					end
 				end
 
-				S_FLUSH_RWAIT: begin
-					if (frw_p6_c && in_range_comb && inv_clean_rd)
-						st_fr_m <= 10'h3FF;
-				end
 
 				S_FLUSH_EVICT: begin
 					if (m_req_ready_b[15]) begin
@@ -2332,7 +2500,7 @@ module atg_mc_l2 #(
 
 				default: begin end
 			endcase
-			if (state_c == S_FLUSH_RWAIT && frw_p6_c && in_range_comb && inv_clean_rb)
+			if (state_y12 == S_FLUSH_RWAIT && frw_p6_c && in_range_comb && inv_clean_rb)
 				m_be_fr_g <= {(2*N_GRP){1'b1}};
 			if (ev_m_go_q[6])
 				st_ev_q[8:4] <= 5'd0;
@@ -2340,7 +2508,7 @@ module atg_mc_l2 #(
 				for (gi = 0; gi < N_GRP; gi = gi + 1) begin
 					if (gi >= 4) begin
 						if (saved_fl_c[5]) st_flush_c[gi]  <= 1'b1;
-						else               st_idle_c[gi]   <= 1'b1;
+						else begin st_idle_c[gi]   <= 1'b1; st_idle_c_b[gi] <= 1'b1; end
 					end
 				end
 				if (saved_fl_c[6]) st_fl_mux_g[7:4] <= 4'hF;
@@ -2449,7 +2617,12 @@ module atg_mc_l2 #(
 	wire [3:0] next_wait_phase_8, next_wait_phase_9, next_wait_phase_10, next_wait_phase_11;
 	wire [3:0] next_wait_phase_12, next_wait_phase_13, next_wait_phase_14, next_wait_phase_15;
 	wire [3:0] next_wait_phase_16, next_wait_phase_17, next_wait_phase_18, next_wait_phase_19;
-	wire [19:0] next_wait_phase_co;
+	wire [3:0] next_wait_phase_20, next_wait_phase_21, next_wait_phase_22, next_wait_phase_23;
+	wire [3:0] next_wait_phase_24, next_wait_phase_25, next_wait_phase_26, next_wait_phase_27;
+	wire [3:0] next_wait_phase_28, next_wait_phase_29, next_wait_phase_30, next_wait_phase_31;
+	wire [3:0] next_wait_phase_32, next_wait_phase_33, next_wait_phase_34, next_wait_phase_35;
+	wire [3:0] next_wait_phase_36, next_wait_phase_37, next_wait_phase_38;
+	wire [38:0] next_wait_phase_co;
 	am_add #(.W(4)) u_add_wp0 (.a(wait_phase_nxt_r0), .b(4'd0), .ci(1'b1), .s(next_wait_phase_0), .co(next_wait_phase_co[0]));
 	am_add #(.W(4)) u_add_wp1 (.a(wait_phase_nxt_r1), .b(4'd0), .ci(1'b1), .s(next_wait_phase_1), .co(next_wait_phase_co[1]));
 	am_add #(.W(4)) u_add_wp2 (.a(wait_phase_nxt_r2), .b(4'd0), .ci(1'b1), .s(next_wait_phase_2), .co(next_wait_phase_co[2]));
@@ -2470,12 +2643,30 @@ module atg_mc_l2 #(
 	am_add #(.W(4)) u_add_wp17 (.a(wait_phase_nxt_r17), .b(4'd0), .ci(1'b1), .s(next_wait_phase_17), .co(next_wait_phase_co[17]));
 	am_add #(.W(4)) u_add_wp18 (.a(wait_phase_nxt_r18), .b(4'd0), .ci(1'b1), .s(next_wait_phase_18), .co(next_wait_phase_co[18]));
 	am_add #(.W(4)) u_add_wp19 (.a(wait_phase_nxt_r19), .b(4'd0), .ci(1'b1), .s(next_wait_phase_19), .co(next_wait_phase_co[19]));
+	am_add #(.W(4)) u_add_wp20 (.a(wait_phase_nxt_r20), .b(4'd0), .ci(1'b1), .s(next_wait_phase_20), .co(next_wait_phase_co[20]));
+	am_add #(.W(4)) u_add_wp21 (.a(wait_phase_nxt_r21), .b(4'd0), .ci(1'b1), .s(next_wait_phase_21), .co(next_wait_phase_co[21]));
+	am_add #(.W(4)) u_add_wp22 (.a(wait_phase_nxt_r22), .b(4'd0), .ci(1'b1), .s(next_wait_phase_22), .co(next_wait_phase_co[22]));
+	am_add #(.W(4)) u_add_wp23 (.a(wait_phase_nxt_r23), .b(4'd0), .ci(1'b1), .s(next_wait_phase_23), .co(next_wait_phase_co[23]));
+	am_add #(.W(4)) u_add_wp24 (.a(wait_phase_nxt_r24), .b(4'd0), .ci(1'b1), .s(next_wait_phase_24), .co(next_wait_phase_co[24]));
+	am_add #(.W(4)) u_add_wp25 (.a(wait_phase_nxt_r25), .b(4'd0), .ci(1'b1), .s(next_wait_phase_25), .co(next_wait_phase_co[25]));
+	am_add #(.W(4)) u_add_wp26 (.a(wait_phase_nxt_r26), .b(4'd0), .ci(1'b1), .s(next_wait_phase_26), .co(next_wait_phase_co[26]));
+	am_add #(.W(4)) u_add_wp27 (.a(wait_phase_nxt_r27), .b(4'd0), .ci(1'b1), .s(next_wait_phase_27), .co(next_wait_phase_co[27]));
+	am_add #(.W(4)) u_add_wp28 (.a(wait_phase_nxt_r28), .b(4'd0), .ci(1'b1), .s(next_wait_phase_28), .co(next_wait_phase_co[28]));
+	am_add #(.W(4)) u_add_wp29 (.a(wait_phase_nxt_r29), .b(4'd0), .ci(1'b1), .s(next_wait_phase_29), .co(next_wait_phase_co[29]));
+	am_add #(.W(4)) u_add_wp30 (.a(wait_phase_nxt_r30), .b(4'd0), .ci(1'b1), .s(next_wait_phase_30), .co(next_wait_phase_co[30]));
+	am_add #(.W(4)) u_add_wp31 (.a(wait_phase_nxt_r31), .b(4'd0), .ci(1'b1), .s(next_wait_phase_31), .co(next_wait_phase_co[31]));
+	am_add #(.W(4)) u_add_wp32 (.a(wait_phase_nxt_r32), .b(4'd0), .ci(1'b1), .s(next_wait_phase_32), .co(next_wait_phase_co[32]));
+	am_add #(.W(4)) u_add_wp33 (.a(wait_phase_nxt_r33), .b(4'd0), .ci(1'b1), .s(next_wait_phase_33), .co(next_wait_phase_co[33]));
+	am_add #(.W(4)) u_add_wp34 (.a(wait_phase_nxt_r34), .b(4'd0), .ci(1'b1), .s(next_wait_phase_34), .co(next_wait_phase_co[34]));
+	am_add #(.W(4)) u_add_wp35 (.a(wait_phase_nxt_r35), .b(4'd0), .ci(1'b1), .s(next_wait_phase_35), .co(next_wait_phase_co[35]));
+	am_add #(.W(4)) u_add_wp36 (.a(wait_phase_nxt_r36), .b(4'd0), .ci(1'b1), .s(next_wait_phase_36), .co(next_wait_phase_co[36]));
+	am_add #(.W(4)) u_add_wp37 (.a(wait_phase_nxt_r37), .b(4'd0), .ci(1'b1), .s(next_wait_phase_37), .co(next_wait_phase_co[37]));
+	am_add #(.W(4)) u_add_wp38 (.a(wait_phase_nxt_r38), .b(4'd0), .ci(1'b1), .s(next_wait_phase_38), .co(next_wait_phase_co[38]));
 
 	/* Main state machine (strictly small scalar control FFs, <= 14 loads/gate) */
 	always @(posedge clk or posedge l2_rst_high) begin : p_main_fsm
 		if (l2_rst_high) begin
-			fl_done_r <= 1'b0; fl_done_r_b <= 1'b0; fl_done_r_c <= 1'b0;
-								fl_done_r_d <= 1'b0; fl_done_r_d <= 1'b0;
+			fl_done_r <= 1'b0; fl_done_r_b <= 1'b0; fl_done_r_c <= 1'b0; fl_done_r_d <= 1'b0; fl_done_r_e <= 1'b0; fl_done_r_f <= 1'b0;
 			state   <= S_IDLE;
 			state_b <= S_IDLE;
 			state_c <= S_IDLE;
@@ -2529,9 +2720,9 @@ module atg_mc_l2 #(
 			state_y8 <= S_IDLE;
 			state_z <= S_IDLE;
 			state_z2 <= S_IDLE;
-			state_z2_2 <= S_IDLE; state_t_st <= S_IDLE; state_z2_3 <= S_IDLE; state_z2_4 <= S_IDLE; state_y9 <= S_IDLE; state_y10 <= S_IDLE; state_y11 <= S_IDLE; state_y12 <= S_IDLE; state_y13 <= S_IDLE; state_y14 <= S_IDLE; state_y15 <= S_IDLE; state_y16 <= S_IDLE; state_y17 <= S_IDLE; state_y18 <= S_IDLE; state_y19 <= S_IDLE; state_y20 <= S_IDLE; state_y21 <= S_IDLE; state_y22 <= S_IDLE; state_y23 <= S_IDLE; state_y24 <= S_IDLE;
+			state_z2_2 <= S_IDLE; state_t_st <= S_IDLE; state_z2_3 <= S_IDLE; state_z2_4 <= S_IDLE; state_y9 <= S_IDLE; state_y10 <= S_IDLE; state_y11 <= S_IDLE; state_y12 <= S_IDLE; state_y13 <= S_IDLE; state_y14 <= S_IDLE; state_y15 <= S_IDLE; state_y16 <= S_IDLE; state_y17 <= S_IDLE; state_y18 <= S_IDLE; state_y19 <= S_IDLE; state_y20 <= S_IDLE; state_y21 <= S_IDLE; state_y22 <= S_IDLE; state_y23 <= S_IDLE; state_y24 <= S_IDLE; state_y25 <= S_IDLE; state_y26 <= S_IDLE; state_y27 <= S_IDLE; state_y28 <= S_IDLE; state_y29 <= S_IDLE; state_y30 <= S_IDLE;
 			state_t_2 <= S_IDLE; state_t3_2 <= S_IDLE; state_t3_st <= S_IDLE; state_t3_st2 <= S_IDLE; state_u3_2 <= S_IDLE; state_u3_3 <= S_IDLE;
-			state_u4_2 <= S_IDLE; state_v3_2 <= S_IDLE; state_y3_2 <= S_IDLE; state_y5_2 <= S_IDLE; state_z2_2 <= S_IDLE;
+			state_u4_2 <= S_IDLE; state_u4_3 <= S_IDLE; state_v3_2 <= S_IDLE; state_y3_2 <= S_IDLE; state_y5_2 <= S_IDLE; state_z2_2 <= S_IDLE;
 			state_is_fl_a  <= 1'b0;
 			state_is_fl_a2 <= 1'b0;
 			state_is_fl_a3 <= 1'b0;
@@ -2539,7 +2730,7 @@ module atg_mc_l2 #(
 			st_fl_main_g   <= 4'd0;
 			st_idle_main_g <= 1'b1;
 			state_frw_q    <= 3'd0;
-			wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0; wait_phase_d <= 4'd0; wait_phase_e <= 4'd0; wait_phase_f <= 4'd0; wait_phase_g <= 4'd0; wait_phase_h <= 4'd0; wait_phase_i <= 4'd0; wait_phase_j <= 4'd0; wait_phase_k <= 4'd0; wait_phase_l <= 4'd0; wait_phase_m <= 4'd0; wait_phase_n <= 4'd0; wait_phase_o <= 4'd0; wait_phase_p <= 4'd0; wait_phase_q <= 4'd0; wait_phase_r <= 4'd0; wait_phase_s <= 4'd0; wait_phase_t <= 4'd0; wait_phase_u <= 4'd0; wait_phase_v <= 4'd0; wait_phase_w <= 4'd0; wait_phase_x <= 4'd0; wait_phase_y <= 4'd0; wait_phase_z <= 4'd0; wait_phase_aa <= 4'd0; wait_phase_ab <= 4'd0; wait_phase_ac <= 4'd0; wait_phase_ad <= 4'd0; wait_phase_ae <= 4'd0; wait_phase_af <= 4'd0; wait_phase_ag <= 4'd0; wait_phase_ah <= 4'd0; wait_phase_ai <= 4'd0; wait_phase_aj <= 4'd0; wait_phase_nxt_r0 <= 4'd0; wait_phase_nxt_r1 <= 4'd0; wait_phase_nxt_r2 <= 4'd0; wait_phase_nxt_r3 <= 4'd0; wait_phase_nxt_r4 <= 4'd0; wait_phase_nxt_r5 <= 4'd0; wait_phase_nxt_r6 <= 4'd0; wait_phase_nxt_r7 <= 4'd0; wait_phase_nxt_r8 <= 4'd0; wait_phase_nxt_r9 <= 4'd0; wait_phase_nxt_r10 <= 4'd0; wait_phase_nxt_r11 <= 4'd0; wait_phase_nxt_r12 <= 4'd0; wait_phase_nxt_r13 <= 4'd0; wait_phase_nxt_r14 <= 4'd0; wait_phase_nxt_r15 <= 4'd0; wait_phase_nxt_r16 <= 4'd0; wait_phase_nxt_r17 <= 4'd0; wait_phase_nxt_r18 <= 4'd0; wait_phase_nxt_r19 <= 4'd0;
+			wait_phase <= 4'd0; wait_phase_b <= 4'd0; wait_phase_c <= 4'd0; wait_phase_d <= 4'd0; wait_phase_e <= 4'd0; wait_phase_f <= 4'd0; wait_phase_g <= 4'd0; wait_phase_h <= 4'd0; wait_phase_i <= 4'd0; wait_phase_j <= 4'd0; wait_phase_k <= 4'd0; wait_phase_l <= 4'd0; wait_phase_m <= 4'd0; wait_phase_n <= 4'd0; wait_phase_o <= 4'd0; wait_phase_p <= 4'd0; wait_phase_q <= 4'd0; wait_phase_r <= 4'd0; wait_phase_s <= 4'd0; wait_phase_t <= 4'd0; wait_phase_u <= 4'd0; wait_phase_v <= 4'd0; wait_phase_w <= 4'd0; wait_phase_x <= 4'd0; wait_phase_y <= 4'd0; wait_phase_z <= 4'd0; wait_phase_aa <= 4'd0; wait_phase_ab <= 4'd0; wait_phase_ac <= 4'd0; wait_phase_ad <= 4'd0; wait_phase_ae <= 4'd0; wait_phase_af <= 4'd0; wait_phase_ag <= 4'd0; wait_phase_ah <= 4'd0; wait_phase_ai <= 4'd0; wait_phase_aj <= 4'd0; wait_phase_ak <= 4'd0; wait_phase_al <= 4'd0; wait_phase_am <= 4'd0; wait_phase_an <= 4'd0; wait_phase_ao <= 4'd0; wait_phase_ap <= 4'd0; wait_phase_aq <= 4'd0; wait_phase_ar <= 4'd0; wait_phase_as <= 4'd0; wait_phase_at <= 4'd0; wait_phase_au <= 4'd0; wait_phase_av <= 4'd0; wait_phase_aw <= 4'd0; wait_phase_ax <= 4'd0; wait_phase_ay <= 4'd0; wait_phase_az <= 4'd0; wait_phase_nxt_r0 <= 4'd0; wait_phase_nxt_r1 <= 4'd0; wait_phase_nxt_r2 <= 4'd0; wait_phase_nxt_r3 <= 4'd0; wait_phase_nxt_r4 <= 4'd0; wait_phase_nxt_r5 <= 4'd0; wait_phase_nxt_r6 <= 4'd0; wait_phase_nxt_r7 <= 4'd0; wait_phase_nxt_r8 <= 4'd0; wait_phase_nxt_r9 <= 4'd0; wait_phase_nxt_r10 <= 4'd0; wait_phase_nxt_r11 <= 4'd0; wait_phase_nxt_r12 <= 4'd0; wait_phase_nxt_r13 <= 4'd0; wait_phase_nxt_r14 <= 4'd0; wait_phase_nxt_r15 <= 4'd0; wait_phase_nxt_r16 <= 4'd0; wait_phase_nxt_r17 <= 4'd0; wait_phase_nxt_r18 <= 4'd0; wait_phase_nxt_r19 <= 4'd0; wait_phase_nxt_r20 <= 4'd0; wait_phase_nxt_r21 <= 4'd0; wait_phase_nxt_r22 <= 4'd0; wait_phase_nxt_r23 <= 4'd0; wait_phase_nxt_r24 <= 4'd0; wait_phase_nxt_r25 <= 4'd0; wait_phase_nxt_r26 <= 4'd0; wait_phase_nxt_r27 <= 4'd0; wait_phase_nxt_r28 <= 4'd0; wait_phase_nxt_r29 <= 4'd0; wait_phase_nxt_r30 <= 4'd0; wait_phase_nxt_r31 <= 4'd0; wait_phase_nxt_r32 <= 4'd0; wait_phase_nxt_r33 <= 4'd0; wait_phase_nxt_r34 <= 4'd0; wait_phase_nxt_r35 <= 4'd0; wait_phase_nxt_r36 <= 4'd0; wait_phase_nxt_r37 <= 4'd0; wait_phase_nxt_r38 <= 4'd0;
 			ctrl_inv_done <= 1'b0;
 			inv_active_r <= 1'b0;
 			rw_p0_c   <= 3'd0;
@@ -2559,14 +2750,14 @@ module atg_mc_l2 #(
 			if (state_is_fl_a) begin
 				if (accept_fla_w) begin
 					rw_p0_c <= 3'b111;
-				end else if (wait_phase == 4'd8 && fl_is_max_m) begin
+				end else if (wait_phase_an == 4'd8 && fl_is_max_m) begin
 					ctrl_inv_done <= 1'b1;
 				end
 			end
 
 			if (state_is_fl_b) begin
 				if (!accept_flb0_w) begin
-					case (wait_phase_b)
+					case (wait_phase_ao)
 						4'd5: begin fs_p6_c <= 1'b1; fs_p6_c_b <= 1'b1; end
 						4'd6: begin
 							fs_p7_c     <= 4'hF;
@@ -2579,7 +2770,7 @@ module atg_mc_l2 #(
 
 			case (state)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) begin
+					if (accept_idle_w_b[2]) begin
 						rw_p0_c        <= 3'b111;
 					end else if (start_fl_g[4]) begin
 						inv_active_r   <= 1'b1;
@@ -2587,14 +2778,14 @@ module atg_mc_l2 #(
 				end
 
 				S_READ_WAIT: begin
-					if (wait_phase_c == 4'd9) begin
+					if (wait_phase_ap == 4'd9) begin
 					end
 				end
 
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-					end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
+					if (req_nc_m[0]) begin
+					end else if (hit_r_m[7]) begin
+						if (!req_write_m[0]) begin
 						end else begin
 						end
 					end else begin
@@ -2644,21 +2835,26 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[4]) begin
 					end else begin
-						case (wait_phase_f)
+						case (wait_phase_av)
 							4'd7: begin
 								fl_done_r   <= !set_has_dirty_ctl[3] && fl_is_max_m;
 								fl_done_r_b <= !set_has_dirty_ctl[9] && fl_is_max_m;
 								fl_done_r_c <= !set_has_dirty_ctl[10] && fl_is_max_m;
 								fl_done_r_d <= !set_has_dirty_ctl[11] && fl_is_max_m;
+								fl_done_r_e <= !set_has_dirty_ctl[13] && fl_is_max_m;
+								fl_done_r_f <= !set_has_dirty_ctl[14] && fl_is_max_m;
 								if (set_has_dirty_ctl[12]) begin
 									state_frw_q    <= 3'b111;
 								end
 							end
 							4'd8: begin
-								fl_done_r_b   <= 1'b0;
+								fl_done_r   <= 1'b0;
 								fl_done_r_b <= 1'b0;
 								fl_done_r_c <= 1'b0;
-								if (fl_done_r_c) begin
+								fl_done_r_d <= 1'b0;
+								fl_done_r_e <= 1'b0;
+								fl_done_r_f <= 1'b0;
+								if (fl_done_r_f) begin
 								end
 							end
 							default: begin end
@@ -2667,7 +2863,7 @@ module atg_mc_l2 #(
 				end
 
 				S_FLUSH_RWAIT: begin
-					if (wait_phase_h > 4'd5) begin
+					if (wait_phase_al > 4'd5) begin
 						state_frw_q <= 3'd0;
 					end
 				end
@@ -2694,18 +2890,18 @@ module atg_mc_l2 #(
 
 			case (state_b)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) begin
+					if (accept_idle_w_b[3]) begin
 						state_b <= S_READ_WAIT; end else if (start_fl_g[5]) begin
 						state_b <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_i == 4'd9) begin
+					if (wait_phase_z == 4'd9) begin
 						state_b <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_b <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
+					if (req_nc_m[1]) begin
+						state_b <= S_BYPASS_REQ; end else if (hit_r_m[8]) begin
+						if (!req_write_m[1]) begin
 							state_b <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_b <= S_WRITE_COMMIT; end
@@ -2715,7 +2911,7 @@ module atg_mc_l2 #(
 				end
 				S_WRITE_COMMIT: begin
 					if (wait_phase_j != 4'd0) begin
-						state_b <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+						state_b <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[1])   begin state_b <= S_EVICT_WAIT;   end
@@ -2725,12 +2921,12 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[1])   begin state_b <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[2]) begin state_b <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_b <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+					state_b <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[5]) begin
 						state_b <= S_READ_WAIT; end else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[13]) begin
-						state_b <= S_FLUSH_RWAIT; end else if (wait_phase_l == 4'd8 && fl_done_r_d) begin
+						state_b <= S_FLUSH_RWAIT; end else if (wait_phase_z == 4'd8 && fl_done_r) begin
 						state_b <= S_IDLE; end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_c > 4'd5) begin state_b <= S_FLUSH_READ;  end
@@ -2746,19 +2942,19 @@ module atg_mc_l2 #(
 
 			case (state_c)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) begin
+					if (accept_idle_w_b[4]) begin
 						state_c <= S_READ_WAIT; end else if (start_fl_g[6]) begin
 						state_c <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_m == 4'd9) begin
+					if (wait_phase_ar == 4'd9) begin
 						state_c <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_c <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_c <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					if (req_nc_m[2]) begin
+						state_c <= S_BYPASS_REQ; end else if (hit_r_m[0]) begin
+						if (!req_write_m[2]) begin
+							state_c <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_c <= S_WRITE_COMMIT; end
 					end else begin
@@ -2766,8 +2962,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_n != 4'd0) begin
-						state_c <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_o != 4'd0) begin
+						state_c <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[2])   begin state_c <= S_EVICT_WAIT;   end
@@ -2781,11 +2977,11 @@ module atg_mc_l2 #(
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[6]) begin
-						state_c <= S_READ_WAIT; end else if (wait_phase_o == 4'd7 && set_has_dirty_ctl[14]) begin
-						state_c <= S_FLUSH_RWAIT; end else if (wait_phase_p == 4'd8 && fl_done_r) begin
+						state_c <= S_READ_WAIT; end else if (wait_phase_am == 4'd7 && set_has_dirty_ctl[14]) begin
+						state_c <= S_FLUSH_RWAIT; end else if (wait_phase_al == 4'd8 && fl_done_r_d) begin
 						state_c <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase > 4'd5) begin state_c <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_av > 4'd5) begin state_c <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[2])         begin state_c <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[11])       begin state_c <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -2798,19 +2994,19 @@ module atg_mc_l2 #(
 
 			case (state_d)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) begin
+					if (accept_idle_w_b[5]) begin
 						state_d <= S_READ_WAIT; end else if (start_fl_g[7]) begin
 						state_d <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_q == 4'd9) begin
+					if (wait_phase_al == 4'd9) begin
 						state_d <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_d <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_d <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+					if (req_nc_m[0]) begin
+						state_d <= S_BYPASS_REQ; end else if (hit_r_m[7]) begin
+						if (!req_write_m[3]) begin
+							state_d <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_d <= S_WRITE_COMMIT; end
 					end else begin
@@ -2818,8 +3014,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_r != 4'd0) begin
-						state_d <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_at != 4'd0) begin
+						state_d <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[3])   begin state_d <= S_EVICT_WAIT;   end
@@ -2829,15 +3025,15 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[3])   begin state_d <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[4]) begin state_d <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_d <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+					state_d <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[7]) begin
-						state_d <= S_READ_WAIT; end else if (wait_phase_s == 4'd7 && set_has_dirty_ctl[15]) begin
-						state_d <= S_FLUSH_RWAIT; end else if (wait_phase_t == 4'd8 && fl_done_r_b) begin
+						state_d <= S_READ_WAIT; end else if (wait_phase_u == 4'd7 && set_has_dirty_ctl[15]) begin
+						state_d <= S_FLUSH_RWAIT; end else if (wait_phase_at == 4'd8 && fl_done_r_b) begin
 						state_d <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) begin state_d <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_w > 4'd5) begin state_d <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[3])         begin state_d <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[12])       begin state_d <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -2850,22 +3046,22 @@ module atg_mc_l2 #(
 
 			case (state_j)
 				S_IDLE: begin
-					if (accept_idle_w_b[1]) begin
+					if (accept_idle_w_b[6]) begin
 						state_j <= S_READ_WAIT;
-					end else if (start_fl_g[1]) begin
+					end else if (start_fl_g[8]) begin
 						state_j <= S_FLUSH_STEP;
 					end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_u == 4'd9) begin
+					if (wait_phase_x == 4'd9) begin
 						state_j <= S_LOOKUP;
 					end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
+					if (req_nc_m[1]) begin
 						state_j <= S_BYPASS_REQ;
-					end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
+					end else if (hit_r_m[8]) begin
+						if (!req_write_m[0]) begin
 							state_j <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 						end else begin
 							state_j <= S_WRITE_COMMIT;
@@ -2875,8 +3071,8 @@ module atg_mc_l2 #(
 					end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_v != 4'd0) begin
-						state_j <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_y != 4'd0) begin
+						state_j <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 					end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[4])   begin state_j <= S_EVICT_WAIT;   end
@@ -2886,20 +3082,20 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[4])   begin state_j <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[5]) begin state_j <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_j <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					state_j <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[8]) begin
 						state_j <= S_READ_WAIT;
-					end else if (wait_phase_w == 4'd7 && set_has_dirty_ctl[16]) begin
+					end else if (wait_phase_c == 4'd7 && set_has_dirty_ctl[9]) begin
 						state_j <= S_FLUSH_RWAIT;
-					end else if (wait_phase_x == 4'd8 && fl_done_r_b) begin
+					end else if (wait_phase_aa == 4'd8 && fl_done_r_f) begin
 						state_j <= S_IDLE;
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) begin state_j <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ab > 4'd5) begin state_j <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[4])         begin state_j <= S_FLUSH_WAIT;  end
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[16])       begin state_j <= S_FLUSH_STEP;  end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[0])       begin state_j <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
 					if (fl_evict_go_g[6]) begin
 						state_j <= S_FLUSH_EVICT;
@@ -2912,19 +3108,19 @@ module atg_mc_l2 #(
 
 			case (state_h)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) begin
-						state_h <= S_READ_WAIT; end else if (start_fl_g[1]) begin
+					if (accept_idle_w_b[7]) begin
+						state_h <= S_READ_WAIT; end else if (start_fl_g[9]) begin
 						state_h <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_y == 4'd9) begin
+					if (wait_phase_ac == 4'd9) begin
 						state_h <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_h <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_h <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+					if (req_nc_m[2]) begin
+						state_h <= S_BYPASS_REQ; end else if (hit_r_m[0]) begin
+						if (!req_write_m[1]) begin
+							state_h <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_h <= S_WRITE_COMMIT; end
 					end else begin
@@ -2932,8 +3128,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_z != 4'd0) begin
-						state_h <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_ad != 4'd0) begin
+						state_h <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[5])   begin state_h <= S_EVICT_WAIT;   end
@@ -2947,15 +3143,15 @@ module atg_mc_l2 #(
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[9]) begin
-						state_h <= S_READ_WAIT; end else if (wait_phase_aa == 4'd7 && set_has_dirty_ctl[17]) begin
-						state_h <= S_FLUSH_RWAIT; end else if (wait_phase_ab == 4'd8 && fl_done_r_c) begin
+						state_h <= S_READ_WAIT; end else if (wait_phase_ae == 4'd7 && set_has_dirty_ctl[17]) begin
+						state_h <= S_FLUSH_RWAIT; end else if (wait_phase_aq == 4'd8 && fl_done_r_f) begin
 						state_h <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) begin state_h <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ag > 4'd5) begin state_h <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[5])         begin state_h <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[8])       begin state_h <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
-					if (fl_evict_go_g[7]) begin
+					if (fl_evict_go_g[14]) begin
 						state_h <= S_FLUSH_EVICT; end else begin
 						state_h <= S_FLUSH_STEP;  end
 				end
@@ -2964,23 +3160,23 @@ module atg_mc_l2 #(
 
 			case (state_i)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) begin
+					if (accept_idle_w_b[8]) begin
 						state_i <= S_READ_WAIT;
-					end else if (start_fl_g[2]) begin
+					end else if (start_fl_g[10]) begin
 						state_i <= S_FLUSH_STEP;
 					end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_ac == 4'd9) begin
+					if (wait_phase_ah == 4'd9) begin
 						state_i <= S_LOOKUP;
 					end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
+					if (req_nc_m[3]) begin
 						state_i <= S_BYPASS_REQ;
-					end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_i <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+					end else if (hit_r_m[1]) begin
+						if (!req_write_m[2]) begin
+							state_i <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 						end else begin
 							state_i <= S_WRITE_COMMIT;
 						end
@@ -2989,29 +3185,29 @@ module atg_mc_l2 #(
 					end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_ad != 4'd0) begin
-						state_i <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_ai != 4'd0) begin
+						state_i <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 					end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[6])   begin state_i <= S_EVICT_WAIT;   end
 				S_EVICT_WAIT:  if (m_rsp_wg_q[14]) begin state_i <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[6])   begin state_i <= S_REFILL_WAIT;  end
-				S_REFILL_WAIT: if (m_rsp_rg_q[7]) begin state_i <= S_WRITE_COMMIT; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[16]) begin state_i <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[6])   begin state_i <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[7]) begin state_i <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_i <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+					state_i <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[10]) begin
 						state_i <= S_READ_WAIT;
-					end else if (wait_phase_ae == 4'd7 && set_has_dirty_ctl[18]) begin
+					end else if (wait_phase_aj == 4'd7 && set_has_dirty_ctl[18]) begin
 						state_i <= S_FLUSH_RWAIT;
-					end else if (wait_phase_af == 4'd8 && fl_done_r_c) begin
+					end else if (wait_phase_am == 4'd8 && fl_done_r_f) begin
 						state_i <= S_IDLE;
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) begin state_i <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_an > 4'd5) begin state_i <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[6])         begin state_i <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[14])       begin state_i <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -3026,19 +3222,19 @@ module atg_mc_l2 #(
 
 			case (state_e)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) begin
-						state_e <= S_READ_WAIT; end else if (start_fl_g[1]) begin
+					if (accept_idle_w_b[9]) begin
+						state_e <= S_READ_WAIT; end else if (start_fl_g[11]) begin
 						state_e <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_ag == 4'd9) begin
+					if (wait_phase_d == 4'd9) begin
 						state_e <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_e <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_e <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+					if (req_nc_m[4]) begin
+						state_e <= S_BYPASS_REQ; end else if (hit_r_m[2]) begin
+						if (!req_write_m[3]) begin
+							state_e <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_e <= S_WRITE_COMMIT; end
 					end else begin
@@ -3046,8 +3242,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_ah != 4'd0) begin
-						state_e <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_d != 4'd0) begin
+						state_e <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[7])   begin state_e <= S_EVICT_WAIT;   end
@@ -3057,19 +3253,19 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[7])   begin state_e <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[8]) begin state_e <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_e <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+					state_e <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[11]) begin
-						state_e <= S_READ_WAIT; end else if (wait_phase_ai == 4'd7 && set_has_dirty_ctl[19]) begin
-						state_e <= S_FLUSH_RWAIT; end else if (wait_phase_aj == 4'd8 && fl_done_r_d) begin
+						state_e <= S_READ_WAIT; end else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[19]) begin
+						state_e <= S_FLUSH_RWAIT; end else if (wait_phase_as == 4'd8 && fl_done_r_b) begin
 						state_e <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) begin state_e <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) begin state_e <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[7])         begin state_e <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[15])       begin state_e <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
-					if (fl_evict_go_g[9]) begin
+					if (fl_evict_go_g[14]) begin
 						state_e <= S_FLUSH_EVICT; end else begin
 						state_e <= S_FLUSH_STEP;  end
 				end
@@ -3078,12 +3274,12 @@ module atg_mc_l2 #(
 
 			case (state_f)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) begin
-						state_f <= S_READ_WAIT; end else if (start_fl_g[4]) begin
+					if (accept_idle_w_b[10]) begin
+						state_f <= S_READ_WAIT; end else if (start_fl_g[12]) begin
 						state_f <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase == 4'd9) begin
+					if (wait_phase_j == 4'd9) begin
 						state_f <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
@@ -3098,28 +3294,28 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_b != 4'd0) begin
-						state_f <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_k != 4'd0) begin
+						state_f <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[8])   begin state_f <= S_EVICT_WAIT;   end
-				S_EVICT_WAIT:  if (m_rsp_wg_q[16]) begin state_f <= S_REFILL_REQ;   end
+				S_EVICT_WAIT:  if (m_rsp_wg_q[1]) begin state_f <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[8])   begin state_f <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[9]) begin state_f <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[8])   begin state_f <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[9]) begin state_f <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_f <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+					state_f <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[12]) begin
-						state_f <= S_READ_WAIT; end else if (wait_phase_c == 4'd7 && set_has_dirty_ctl[20]) begin
-						state_f <= S_FLUSH_RWAIT; end else if (wait_phase_d == 4'd8 && fl_done_r) begin
+						state_f <= S_READ_WAIT; end else if (wait_phase_ap == 4'd7 && set_has_dirty_ctl[20]) begin
+						state_f <= S_FLUSH_RWAIT; end else if (wait_phase_as == 4'd8 && fl_done_r_d) begin
 						state_f <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) begin state_f <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ar > 4'd5) begin state_f <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[8])         begin state_f <= S_FLUSH_WAIT;  end
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[16])       begin state_f <= S_FLUSH_STEP;  end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[9])       begin state_f <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
 					if (fl_evict_go_g[10]) begin
 						state_f <= S_FLUSH_EVICT; end else begin
@@ -3130,19 +3326,19 @@ module atg_mc_l2 #(
 
 			case (state_g)
 				S_IDLE: begin
-					if (accept_idle_w_b[2]) begin
-						state_g <= S_READ_WAIT; end else if (start_fl_g[5]) begin
+					if (accept_idle_w_b[20]) begin
+						state_g <= S_READ_WAIT; end else if (start_fl_g[13]) begin
 						state_g <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_f == 4'd9) begin
+					if (wait_phase_o == 4'd9) begin
 						state_g <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
 					if (req_nc_m[10]) begin
 						state_g <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_g <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+							state_g <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_g <= S_WRITE_COMMIT; end
 					end else begin
@@ -3150,8 +3346,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_h != 4'd0) begin
-						state_g <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_an != 4'd0) begin
+						state_g <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[9])   begin state_g <= S_EVICT_WAIT;   end
@@ -3161,15 +3357,15 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[9])   begin state_g <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[10]) begin state_g <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_g <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+					state_g <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[0]) begin
-						state_g <= S_READ_WAIT; end else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[21]) begin
-						state_g <= S_FLUSH_RWAIT; end else if (wait_phase_j == 4'd8 && fl_done_r_b) begin
+						state_g <= S_READ_WAIT; end else if (wait_phase_al == 4'd7 && set_has_dirty_ctl[21]) begin
+						state_g <= S_FLUSH_RWAIT; end else if (wait_phase_c == 4'd8 && fl_done_r_f) begin
 						state_g <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) begin state_g <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_am > 4'd5) begin state_g <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[9])         begin state_g <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[17])       begin state_g <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -3182,14 +3378,14 @@ module atg_mc_l2 #(
 
 			case (state_k)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) begin
+					if (accept_idle_w_b[21]) begin
 						state_k <= S_READ_WAIT;
-					end else if (start_fl_g[6]) begin
+					end else if (start_fl_g[14]) begin
 						state_k <= S_FLUSH_STEP;
 					end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_k == 4'd9) begin
+					if (wait_phase_as == 4'd9) begin
 						state_k <= S_LOOKUP;
 					end
 				end
@@ -3198,7 +3394,7 @@ module atg_mc_l2 #(
 						state_k <= S_BYPASS_REQ;
 					end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_k <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+							state_k <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 						end else begin
 							state_k <= S_WRITE_COMMIT;
 						end
@@ -3207,29 +3403,29 @@ module atg_mc_l2 #(
 					end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_l != 4'd0) begin
-						state_k <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_u != 4'd0) begin
+						state_k <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 					end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[10])   begin state_k <= S_EVICT_WAIT;   end
-				S_EVICT_WAIT:  if (m_rsp_wg_q[16]) begin state_k <= S_REFILL_REQ;   end
+				S_EVICT_WAIT:  if (m_rsp_wg_q[10]) begin state_k <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[17])   begin state_k <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[11]) begin state_k <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[18])   begin state_k <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[11]) begin state_k <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_k <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+					state_k <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[14]) begin
 						state_k <= S_READ_WAIT;
-					end else if (wait_phase_m == 4'd7 && set_has_dirty_ctl[22]) begin
+					end else if (wait_phase_at == 4'd7 && set_has_dirty_ctl[22]) begin
 						state_k <= S_FLUSH_RWAIT;
-					end else if (wait_phase_n == 4'd8 && fl_done_r_c) begin
+					end else if (wait_phase_w == 4'd8 && fl_done_r_f) begin
 						state_k <= S_IDLE;
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) begin state_k <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_x > 4'd5) begin state_k <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[19])         begin state_k <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[17])       begin state_k <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -3246,50 +3442,50 @@ module atg_mc_l2 #(
 
 			case (state)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state <= S_READ_WAIT;
-					else if (start_fl_g[7]) state <= S_FLUSH_STEP;
+					if (accept_idle_w_b[22]) state <= S_READ_WAIT;
+					else if (start_fl_g[15]) state <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_b == 4'd9) state <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_y == 4'd9) state <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[10]) state <= S_BYPASS_REQ;
 					else if (hit_r_m[10]) state <= (!req_write_m[10]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
 					else state <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_g != 4'd0) state <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[1])  state <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[22])    state <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[47])    state <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[1])  state <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[3])     state <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[1])  state <= S_BYPASS_WAIT;
 				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state <= S_BYPASS_RET;
-				S_BYPASS_RET:  state <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_RET:  state <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[15]) state <= S_READ_WAIT;
-					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[4]) state <= S_FLUSH_RWAIT;
-					else if (wait_phase_b == 4'd8 && fl_done_r_d) state <= S_IDLE;
+					else if (wait_phase_aa == 4'd7 && set_has_dirty_ctl[4]) state <= S_FLUSH_RWAIT;
+					else if (wait_phase_ab == 4'd8 && fl_done_r_d) state <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_ac > 4'd5) state <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[1])  state <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[22])    state <= S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[50])    state <= S_FLUSH_STEP;
 				S_FLUSH_READ:  state <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state <= S_IDLE;
 			endcase
 
 			case (state_m)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) begin
-						state_m <= S_READ_WAIT; end else if (start_fl_g[2]) begin
+					if (accept_idle_w_b[23]) begin
+						state_m <= S_READ_WAIT; end else if (start_fl_g[16]) begin
 						state_m <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_o == 4'd9) begin
+					if (wait_phase_ad == 4'd9) begin
 						state_m <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
 					if (req_nc_m[10]) begin
 						state_m <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_m <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+							state_m <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_m <= S_WRITE_COMMIT; end
 					end else begin
@@ -3297,8 +3493,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_p != 4'd0) begin
-						state_m <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_ae != 4'd0) begin
+						state_m <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[1])   begin state_m <= S_EVICT_WAIT;   end
@@ -3308,19 +3504,19 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[1])   begin state_m <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[13]) begin state_m <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_m <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+					state_m <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[16]) begin
-						state_m <= S_READ_WAIT; end else if (wait_phase_q == 4'd7 && set_has_dirty_ctl[4]) begin
-						state_m <= S_FLUSH_RWAIT; end else if (wait_phase_r == 4'd8 && fl_done_r) begin
+						state_m <= S_READ_WAIT; end else if (wait_phase_aq == 4'd7 && set_has_dirty_ctl[4]) begin
+						state_m <= S_FLUSH_RWAIT; end else if (wait_phase_ag == 4'd8 && fl_done_r_d) begin
 						state_m <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_y > 4'd5) begin state_m <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ah > 4'd5) begin state_m <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[1])         begin state_m <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[22])       begin state_m <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
-					if (fl_evict_go_g[14]) begin
+					if (fl_evict_go_g[0]) begin
 						state_m <= S_FLUSH_EVICT; end else begin
 						state_m <= S_FLUSH_STEP;  end
 				end
@@ -3331,19 +3527,19 @@ module atg_mc_l2 #(
 
 			case (state_n)
 				S_IDLE: begin
-					if (accept_idle_w_b[1]) begin
-						state_n <= S_READ_WAIT; end else if (start_fl_g[1]) begin
+					if (accept_idle_w_b[15]) begin
+						state_n <= S_READ_WAIT; end else if (start_fl_g[17]) begin
 						state_n <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_s == 4'd9) begin
+					if (wait_phase_ai == 4'd9) begin
 						state_n <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
 					if (req_nc_m[10]) begin
 						state_n <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_n <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+							state_n <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_n <= S_WRITE_COMMIT; end
 					end else begin
@@ -3351,8 +3547,8 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_t != 4'd0) begin
-						state_n <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_aj != 4'd0) begin
+						state_n <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[3])   begin state_n <= S_EVICT_WAIT;   end
@@ -3362,15 +3558,15 @@ module atg_mc_l2 #(
 				S_BYPASS_REQ:  if (m_req_ready_b[3])   begin state_n <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[14]) begin state_n <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_n <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+					state_n <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[17]) begin
-						state_n <= S_READ_WAIT; end else if (wait_phase_u == 4'd7 && set_has_dirty_ctl[4]) begin
-						state_n <= S_FLUSH_RWAIT; end else if (wait_phase_v == 4'd8 && fl_done_r_b) begin
+						state_n <= S_READ_WAIT; end else if (wait_phase_z == 4'd7 && set_has_dirty_ctl[4]) begin
+						state_n <= S_FLUSH_RWAIT; end else if (wait_phase_g == 4'd8 && fl_done_r_e) begin
 						state_n <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) begin state_n <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_c > 4'd5) begin state_n <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[3])         begin state_n <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[23])       begin state_n <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -3385,19 +3581,19 @@ module atg_mc_l2 #(
 
 			case (state_p)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) begin
-						state_p <= S_READ_WAIT; end else if (start_fl_g[2]) begin
+					if (accept_idle_w_b[16]) begin
+						state_p <= S_READ_WAIT; end else if (start_fl_g[18]) begin
 						state_p <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_w == 4'd9) begin
+					if (wait_phase_d == 4'd9) begin
 						state_p <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
 					if (req_nc_m[10]) begin
 						state_p <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_p <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+							state_p <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_p <= S_WRITE_COMMIT; end
 					end else begin
@@ -3405,28 +3601,28 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_x != 4'd0) begin
+					if (wait_phase_am != 4'd0) begin
 						state_p <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[5])   begin state_p <= S_EVICT_WAIT;   end
-				S_EVICT_WAIT:  if (m_rsp_wg_q[24]) begin state_p <= S_REFILL_REQ;   end
+				S_EVICT_WAIT:  if (m_rsp_wg_q[31]) begin state_p <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[5])   begin state_p <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[5]) begin state_p <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[5])   begin state_p <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[15]) begin state_p <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_p <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+					state_p <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[18]) begin
-						state_p <= S_READ_WAIT; end else if (wait_phase_y == 4'd7 && set_has_dirty_ctl[5]) begin
-						state_p <= S_FLUSH_RWAIT; end else if (wait_phase_z == 4'd8 && fl_done_r_c) begin
+						state_p <= S_READ_WAIT; end else if (wait_phase_c == 4'd7 && set_has_dirty_ctl[5]) begin
+						state_p <= S_FLUSH_RWAIT; end else if (wait_phase_ak == 4'd8 && fl_done_r_f) begin
 						state_p <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_e > 4'd5) begin state_p <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_an > 4'd5) begin state_p <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[5])         begin state_p <= S_FLUSH_WAIT;  end
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[24])       begin state_p <= S_FLUSH_STEP;  end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[46])       begin state_p <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
 					if (fl_evict_go_g[0]) begin
 						state_p <= S_FLUSH_EVICT; end else begin
@@ -3439,19 +3635,19 @@ module atg_mc_l2 #(
 
 			case (state_q)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) begin
-						state_q <= S_READ_WAIT; end else if (start_fl_g[2]) begin
+					if (accept_idle_w_b[17]) begin
+						state_q <= S_READ_WAIT; end else if (start_fl_g[19]) begin
 						state_q <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_aa == 4'd9) begin
+					if (wait_phase_j == 4'd9) begin
 						state_q <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
 					if (req_nc_m[10]) begin
 						state_q <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
 						if (!req_write_m[10]) begin
-							state_q <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+							state_q <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_q <= S_WRITE_COMMIT; end
 					end else begin
@@ -3459,28 +3655,28 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_ab != 4'd0) begin
+					if (wait_phase_k != 4'd0) begin
 						state_q <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[7])   begin state_q <= S_EVICT_WAIT;   end
-				S_EVICT_WAIT:  if (m_rsp_wg_q[25]) begin state_q <= S_REFILL_REQ;   end
+				S_EVICT_WAIT:  if (m_rsp_wg_q[18]) begin state_q <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[7])   begin state_q <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[6]) begin state_q <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[7])   begin state_q <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[0]) begin state_q <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_q <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+					state_q <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[19]) begin
-						state_q <= S_READ_WAIT; end else if (wait_phase_ac == 4'd7 && set_has_dirty_ctl[5]) begin
-						state_q <= S_FLUSH_RWAIT; end else if (wait_phase_ad == 4'd8 && fl_done_r_d) begin
+						state_q <= S_READ_WAIT; end else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[5]) begin
+						state_q <= S_FLUSH_RWAIT; end else if (wait_phase_ao == 4'd8 && fl_done_r_e) begin
 						state_q <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) begin state_q <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_ar > 4'd5) begin state_q <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[7])         begin state_q <= S_FLUSH_WAIT;  end
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[25])       begin state_q <= S_FLUSH_STEP;  end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[28])       begin state_q <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
 					if (fl_evict_go_g[1]) begin
 						state_q <= S_FLUSH_EVICT; end else begin
@@ -3491,12 +3687,12 @@ module atg_mc_l2 #(
 
 			case (state_o)
 				S_IDLE: begin
-					if (accept_idle_w_b[4]) begin
-						state_o <= S_READ_WAIT; end else if (start_fl_g[4]) begin
+					if (accept_idle_w_b[18]) begin
+						state_o <= S_READ_WAIT; end else if (start_fl_g[20]) begin
 						state_o <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_ae == 4'd9) begin
+					if (wait_phase_o == 4'd9) begin
 						state_o <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
@@ -3511,26 +3707,26 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_af != 4'd0) begin
-						state_o <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_ao != 4'd0) begin
+						state_o <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[11])   begin state_o <= S_EVICT_WAIT;   end
 				S_EVICT_WAIT:  if (m_rsp_wg_q[19]) begin state_o <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[27])   begin state_o <= S_REFILL_WAIT;  end
-				S_REFILL_WAIT: if (m_rsp_rg_q[7]) begin state_o <= S_WRITE_COMMIT; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[26]) begin state_o <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[28])   begin state_o <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[1]) begin state_o <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_o <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+					state_o <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[20]) begin
-						state_o <= S_READ_WAIT; end else if (wait_phase_ag == 4'd7 && set_has_dirty_ctl[6]) begin
-						state_o <= S_FLUSH_RWAIT; end else if (wait_phase_ah == 4'd8 && fl_done_r) begin
+						state_o <= S_READ_WAIT; end else if (wait_phase_al == 4'd7 && set_has_dirty_ctl[6]) begin
+						state_o <= S_FLUSH_RWAIT; end else if (wait_phase_c == 4'd8 && fl_done_r_d) begin
 						state_o <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) begin state_o <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_an > 4'd5) begin state_o <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[29])         begin state_o <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[19])       begin state_o <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
@@ -3543,12 +3739,12 @@ module atg_mc_l2 #(
 
 			case (state_r)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) begin
-						state_r <= S_READ_WAIT; end else if (start_fl_g[5]) begin
+					if (accept_idle_w_b[19]) begin
+						state_r <= S_READ_WAIT; end else if (start_fl_g[21]) begin
 						state_r <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
-					if (wait_phase_ai == 4'd9) begin
+					if (wait_phase_c == 4'd9) begin
 						state_r <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
@@ -3563,28 +3759,28 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_aj != 4'd0) begin
-						state_r <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+					if (wait_phase_u != 4'd0) begin
+						state_r <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
 				S_EVICT_REQ:   if (m_req_ready_b[12])   begin state_r <= S_EVICT_WAIT;   end
-				S_EVICT_WAIT:  if (m_rsp_wg_q[20]) begin state_r <= S_REFILL_REQ;   end
+				S_EVICT_WAIT:  if (m_rsp_wg_q[18]) begin state_r <= S_REFILL_REQ;   end
 				S_REFILL_REQ:  if (m_req_ready_b[12])   begin state_r <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[8]) begin state_r <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[12])   begin state_r <= S_BYPASS_WAIT;  end
 				S_BYPASS_WAIT: if (by_rsp_go_g[2]) begin state_r <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_r <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+					state_r <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[21]) begin
-						state_r <= S_READ_WAIT; end else if (wait_phase == 4'd7 && set_has_dirty_ctl[6]) begin
-						state_r <= S_FLUSH_RWAIT; end else if (wait_phase_b == 4'd8 && fl_done_r_b) begin
+						state_r <= S_READ_WAIT; end else if (wait_phase_as == 4'd7 && set_has_dirty_ctl[6]) begin
+						state_r <= S_FLUSH_RWAIT; end else if (wait_phase_w == 4'd8 && fl_done_r) begin
 						state_r <= S_IDLE; end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_n > 4'd5) begin state_r <= S_FLUSH_READ;  end
+				S_FLUSH_RWAIT: if (wait_phase_x > 4'd5) begin state_r <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[12])         begin state_r <= S_FLUSH_WAIT;  end
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[20])       begin state_r <= S_FLUSH_STEP;  end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[28])       begin state_r <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
 					if (fl_evict_go_g[1]) begin
 						state_r <= S_FLUSH_EVICT; end else begin
@@ -3595,24 +3791,24 @@ module atg_mc_l2 #(
 
 			case (state_u3)
 				S_IDLE: begin
-					if (!accept_idle_w_b[6] && start_fl_g[6])
+					if (!accept_idle_w_b[0] && start_fl_g[22])
 						state_is_fl_a  <= 1'b1;
 				end
 				S_LOOKUP: begin
 					if (!req_nc_m[18] && hit_r_m[18] && !req_write_m[18])
-						state_is_fl_a  <= saved_fl_c[13];
+						state_is_fl_a  <= saved_fl_c[6];
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_c != 4'd0)
+					if (wait_phase_y != 4'd0)
 						state_is_fl_a  <= saved_fl_c[14];
 				end
 				S_BYPASS_RET: begin
-					state_is_fl_a  <= saved_fl_c[15];
+					state_is_fl_a  <= saved_fl_c[12];
 				end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[22])
 						state_is_fl_a  <= 1'b0;
-					else if ((wait_phase_d == 4'd7 && set_has_dirty_ctl[23]) || (wait_phase_d == 4'd8 && fl_done_r_b))
+					else if ((wait_phase_at == 4'd7 && set_has_dirty_ctl[23]) || (wait_phase_z == 4'd8 && fl_done_r_b))
 						state_is_fl_a  <= 1'b0;
 				end
 				S_FLUSH_WAIT: begin
@@ -3628,15 +3824,15 @@ module atg_mc_l2 #(
 
 			case (state_u6)
 				S_IDLE: begin
-					if (!accept_idle_w_b[7] && start_fl_g[7])
+					if (!accept_idle_w_b[1] && start_fl_g[23])
 						state_is_fl_a2 <= 1'b1;
 				end
 				S_LOOKUP: begin
 					if (!req_nc_m[18] && hit_r_m[18] && !req_write_m[18])
-						state_is_fl_a2 <= saved_fl_c[10];
+						state_is_fl_a2 <= saved_fl_c[11];
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_f != 4'd0)
+					if (wait_phase_aa != 4'd0)
 						state_is_fl_a2 <= saved_fl_c[1];
 				end
 				S_BYPASS_RET: begin
@@ -3645,7 +3841,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[23])
 						state_is_fl_a2 <= 1'b0;
-					else if ((wait_phase_h == 4'd7 && set_has_dirty_ctl[3]) || (wait_phase_h == 4'd8 && fl_done_r_c))
+					else if ((wait_phase_ab == 4'd7 && set_has_dirty_ctl[3]) || (wait_phase_ab == 4'd8 && fl_done_r_f))
 						state_is_fl_a2 <= 1'b0;
 				end
 				S_FLUSH_WAIT: begin
@@ -3661,7 +3857,7 @@ module atg_mc_l2 #(
 
 			case (state_u7)
 				S_IDLE: begin
-					if (!accept_idle_w_b[8] && start_fl_g[3])
+					if (!accept_idle_w_b[2] && start_fl_g[24])
 						state_is_fl_a3 <= 1'b1;
 				end
 				S_LOOKUP: begin
@@ -3669,8 +3865,8 @@ module atg_mc_l2 #(
 						state_is_fl_a3 <= saved_fl_c[3];
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_i != 4'd0)
-						state_is_fl_a3 <= saved_fl_c[4];
+					if (wait_phase_ac != 4'd0)
+						state_is_fl_a3 <= saved_fl_c[10];
 				end
 				S_BYPASS_RET: begin
 					state_is_fl_a3 <= saved_fl_c[11];
@@ -3678,7 +3874,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[24])
 						state_is_fl_a3 <= 1'b0;
-					else if ((wait_phase_j == 4'd7 && set_has_dirty_ctl[9]) || (wait_phase_j == 4'd8 && fl_done_r_c))
+					else if ((wait_phase_ad == 4'd7 && set_has_dirty_ctl[9]) || (wait_phase_ad == 4'd8 && fl_done_r_c))
 						state_is_fl_a3 <= 1'b0;
 				end
 				S_FLUSH_WAIT: begin
@@ -3692,7 +3888,7 @@ module atg_mc_l2 #(
 				default: begin end
 			endcase
 
-			case (state_u4)
+			case (state_u4_3)
 				S_IDLE: begin
 					if (!accept_idle_w_b[5] && start_fl_g[1]) begin
 						state_is_fl_b  <= 1'b1;
@@ -3716,10 +3912,10 @@ module atg_mc_l2 #(
 					st_fl_main_g   <= {4{saved_fl_c[4]}};
 				end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[25]) begin
+					if (accept_fls_w) begin
 						state_is_fl_b  <= 1'b0;
 						st_fl_main_g   <= 4'd0;
-					end else if ((wait_phase_l == 4'd7 && set_has_dirty_ctl[4]) || (wait_phase_l == 4'd8 && fl_done_r_b)) begin
+					end else if ((wait_phase_z == 4'd7 && set_has_dirty_ctl[4]) || (wait_phase_l == 4'd8 && fl_done_r_b)) begin
 						state_is_fl_b  <= 1'b0;
 						st_fl_main_g   <= 4'd0;
 					end
@@ -3731,7 +3927,7 @@ module atg_mc_l2 #(
 					end
 				end
 				S_FLUSH_READ: begin
-					if (!(fl_evict_go_g[7])) begin
+					if (!(fl_evict_go_g[0])) begin
 						state_is_fl_b  <= 1'b1;
 						st_fl_main_g   <= 4'hF;
 					end
@@ -3741,22 +3937,22 @@ module atg_mc_l2 #(
 
 			case (state_u5)
 				S_IDLE: begin
-					if (accept_idle_w_b[10] || start_fl_g[2])
+					if (accept_idle_w_b[0] || start_fl_g[0])
 						st_idle_main_g <= 1'b0;
 				end
 				S_LOOKUP: begin
-					if (!req_nc_m[20] && hit_r_m[20] && !req_write_m[20])
-						st_idle_main_g <= !saved_fl_c[8];
+					if (!req_nc_m[0] && hit_r_m[0] && !req_write_m[0])
+						st_idle_main_g <= !saved_fl_c[0];
 				end
 				S_WRITE_COMMIT: begin
 					if (wait_phase_m != 4'd0)
-						st_idle_main_g <= !saved_fl_c[13];
+						st_idle_main_g <= !saved_fl_c[1];
 				end
 				S_BYPASS_RET: begin
-					st_idle_main_g <= !saved_fl_c[6];
+					st_idle_main_g <= !saved_fl_c[2];
 				end
 				S_FLUSH_STEP: begin
-					if (!accept_fls_w_b[26] && wait_phase_n == 4'd8 && fl_done_r_c)
+					if (!accept_fls_w_b[0] && wait_phase_n == 4'd8 && fl_done_r_c)
 						st_idle_main_g <= 1'b1;
 				end
 				default: begin end
@@ -3764,8 +3960,8 @@ module atg_mc_l2 #(
 
 			case (state_s)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) begin
-						state_s <= S_READ_WAIT; end else if (start_fl_g[4]) begin
+					if (accept_idle_w_b[1]) begin
+						state_s <= S_READ_WAIT; end else if (start_fl_g[1]) begin
 						state_s <= S_FLUSH_STEP; end
 				end
 				S_READ_WAIT: begin
@@ -3773,18 +3969,18 @@ module atg_mc_l2 #(
 						state_s <= S_LOOKUP; end
 				end
 				S_LOOKUP: begin
-					if (req_nc_m[10]) begin
-						state_s <= S_BYPASS_REQ; end else if (hit_r_m[10]) begin
-						if (!req_write_m[10]) begin
-							state_s <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+					if (req_nc_m[1]) begin
+						state_s <= S_BYPASS_REQ; end else if (hit_r_m[1]) begin
+						if (!req_write_m[1]) begin
+							state_s <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 							end else begin
 							state_s <= S_WRITE_COMMIT; end
 					end else begin
-						state_s <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+						state_s <= victim_dirty_ctl[0] ? S_EVICT_REQ : S_REFILL_REQ;
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_p != 4'd0) begin
+					if (wait_phase_au != 4'd0) begin
 						state_s <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
@@ -3793,21 +3989,21 @@ module atg_mc_l2 #(
 				S_REFILL_REQ:  if (m_req_ready_b[21])   begin state_s <= S_REFILL_WAIT;  end
 				S_REFILL_WAIT: if (m_rsp_rg_q[9]) begin state_s <= S_WRITE_COMMIT; end
 				S_BYPASS_REQ:  if (m_req_ready_b[22])   begin state_s <= S_BYPASS_WAIT;  end
-				S_BYPASS_WAIT: if (by_rsp_go_g[3]) begin state_s <= S_BYPASS_RET; end
+				S_BYPASS_WAIT: if (by_rsp_go_g[0]) begin state_s <= S_BYPASS_RET; end
 				S_BYPASS_RET: begin
-					state_s <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+					state_s <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 					end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[27]) begin
-						state_s <= S_READ_WAIT; end else if (wait_phase_q == 4'd7 && set_has_dirty_ctl[7]) begin
-						state_s <= S_FLUSH_RWAIT; end else if (wait_phase_r == 4'd8 && fl_done_r_d) begin
+					if (accept_fls_w_b[1]) begin
+						state_s <= S_READ_WAIT; end else if (wait_phase_ag == 4'd7 && set_has_dirty_ctl[7]) begin
+						state_s <= S_FLUSH_RWAIT; end else if (wait_phase_av == 4'd8 && fl_done_r_d) begin
 						state_s <= S_IDLE; end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_w > 4'd5) begin state_s <= S_FLUSH_READ;  end
 				S_FLUSH_EVICT: if (m_req_ready_b[23])         begin state_s <= S_FLUSH_WAIT;  end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[21])       begin state_s <= S_FLUSH_STEP;  end
 				S_FLUSH_READ:  begin
-					if (fl_evict_go_g[8]) begin
+					if (fl_evict_go_g[1]) begin
 						state_s <= S_FLUSH_EVICT; end else begin
 						state_s <= S_FLUSH_STEP;  end
 				end
@@ -3816,1373 +4012,1403 @@ module atg_mc_l2 #(
 
 			case (state_t)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_t <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_t <= S_FLUSH_STEP;
+					if (accept_idle_w_b[2]) state_t <= S_READ_WAIT;
+					else if (start_fl_g[2]) state_t <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_i == 4'd9) state_t <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ac == 4'd9) state_t <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_t <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_t <= (!req_write_m[10]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[2]) state_t <= S_BYPASS_REQ;
+					else if (hit_r_m[2]) state_t <= (!req_write_m[2]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t <= victim_dirty_ctl[1] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_t <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ac != 4'd0) state_t <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[9])  state_t <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[26])    state_t <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[12])    state_t <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[9])  state_t <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[10])    state_t <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[9])  state_t <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_t <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[1]) state_t <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[28]) state_t <= S_READ_WAIT;
-					else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[6]) state_t <= S_FLUSH_RWAIT;
+					if (accept_fls_w_b[2]) state_t <= S_READ_WAIT;
+					else if (wait_phase_ac == 4'd7 && set_has_dirty_ctl[6]) state_t <= S_FLUSH_RWAIT;
 					else if (wait_phase_i == 4'd8 && fl_done_r) state_t <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) state_t <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[9])  state_t <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[26])    state_t <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[13])    state_t <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t <= S_IDLE;
 			endcase
 			case (state_t_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_t_2 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_t_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[3]) state_t_2 <= S_READ_WAIT;
+					else if (start_fl_g[3]) state_t_2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_i == 4'd9) state_t_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_t_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_t_2 <= (!req_write_m[10]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t_2 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[3]) state_t_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[3]) state_t_2 <= (!req_write_m[3]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t_2 <= victim_dirty_ctl[2] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_t_2 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_t_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[9])  state_t_2 <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[26])    state_t_2 <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[14])    state_t_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[9])  state_t_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[10])    state_t_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[9])  state_t_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_t_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t_2 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_t_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t_2 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[29]) state_t_2 <= S_READ_WAIT;
+					if (accept_fls_w_b[3]) state_t_2 <= S_READ_WAIT;
 					else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[6]) state_t_2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_i == 4'd8 && fl_done_r_b) state_t_2 <= S_IDLE;
+					else if (wait_phase_i == 4'd8 && fl_done_r_e) state_t_2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) state_t_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[9])  state_t_2 <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[26])    state_t_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t_2 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[15])    state_t_2 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t_2 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t_2 <= S_IDLE;
 			endcase
 			case (state_t_st)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_t_st <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_t_st <= S_FLUSH_STEP;
+					if (accept_idle_w_b[4]) state_t_st <= S_READ_WAIT;
+					else if (start_fl_g[4]) state_t_st <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_i == 4'd9) state_t_st <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_t_st <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_t_st <= (!req_write_m[10]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t_st <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[4]) state_t_st <= S_BYPASS_REQ;
+					else if (hit_r_m[4]) state_t_st <= (!req_write_m[4]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t_st <= victim_dirty_ctl[3] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_t_st <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_t_st <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[37])  state_t_st <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[26])    state_t_st <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[37])  state_t_st <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[10])    state_t_st <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[37])  state_t_st <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_t_st <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t_st <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[3]) state_t_st <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t_st <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[29]) state_t_st <= S_READ_WAIT;
+					if (accept_fls_w_b[4]) state_t_st <= S_READ_WAIT;
 					else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[6]) state_t_st <= S_FLUSH_RWAIT;
-					else if (wait_phase_i == 4'd8 && fl_done_r_b) state_t_st <= S_IDLE;
+					else if (wait_phase_i == 4'd8 && fl_done_r_e) state_t_st <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) state_t_st <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[37])  state_t_st <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[26])    state_t_st <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t_st <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t_st <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t_st <= S_IDLE;
 			endcase
 
 			case (state_u)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_u <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_u <= S_FLUSH_STEP;
+					if (accept_idle_w_b[5]) state_u <= S_READ_WAIT;
+					else if (start_fl_g[5]) state_u <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_h == 4'd9) state_u <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_aw == 4'd9) state_u <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_u <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_u <= (!req_write_m[10]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[5]) state_u <= S_BYPASS_REQ;
+					else if (hit_r_m[5]) state_u <= (!req_write_m[5]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u <= victim_dirty_ctl[4] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ax != 4'd0) state_u <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[20]) state_u <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[27])    state_u <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[10]) state_u <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[36])    state_u <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[17]) state_u <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_u <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_u <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[30]) state_u <= S_READ_WAIT;
-					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[6]) state_u <= S_FLUSH_RWAIT;
-					else if (wait_phase_h == 4'd8 && fl_done_r_c) state_u <= S_IDLE;
+					if (accept_fls_w_b[5]) state_u <= S_READ_WAIT;
+					else if (wait_phase_ay == 4'd7 && set_has_dirty_ctl[6]) state_u <= S_FLUSH_RWAIT;
+					else if (wait_phase_az == 4'd8 && fl_done_r_c) state_u <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_u <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_v > 4'd5) state_u <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[18]) state_u <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[53])    state_u <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[30])    state_u <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u <= S_IDLE;
 			endcase
 
 			case (state_u2)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_u2 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_u2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[6]) state_u2 <= S_READ_WAIT;
+					else if (start_fl_g[6]) state_u2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_h == 4'd9) state_u2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_z == 4'd9) state_u2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_u2 <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_u2 <= (!req_write_m[10]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u2 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[6]) state_u2 <= S_BYPASS_REQ;
+					else if (hit_r_m[6]) state_u2 <= (!req_write_m[6]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u2 <= victim_dirty_ctl[5] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u2 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_au != 4'd0) state_u2 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[19]) state_u2 <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_u2 <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[39])    state_u2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[20]) state_u2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[37])    state_u2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[10]) state_u2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_u2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u2 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[5]) state_u2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u2 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[31]) state_u2 <= S_READ_WAIT;
-					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[6]) state_u2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_h == 4'd8 && fl_done_r_d) state_u2 <= S_IDLE;
+					if (accept_fls_w_b[6]) state_u2 <= S_READ_WAIT;
+					else if (wait_phase_av == 4'd7 && set_has_dirty_ctl[6]) state_u2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_aw == 4'd8 && fl_done_r_d) state_u2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_u2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_ax > 4'd5) state_u2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[17]) state_u2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[17])    state_u2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u2 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u2 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u2 <= S_IDLE;
 			endcase
 
 			case (state_v)
 				S_IDLE: begin
-					if (accept_idle_w_b[9]) state_v <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_v <= S_FLUSH_STEP;
+					if (accept_idle_w_b[7]) state_v <= S_READ_WAIT;
+					else if (start_fl_g[7]) state_v <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_i == 4'd9) state_v <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_v <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_v <= (!req_write_m[10]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_v <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[7]) state_v <= S_BYPASS_REQ;
+					else if (hit_r_m[7]) state_v <= (!req_write_m[7]) ? (saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_v <= victim_dirty_ctl[6] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_v <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_v <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[30]) state_v <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[28])    state_v <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[31]) state_v <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[12])    state_v <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[32]) state_v <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_v <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_v <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_v <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_v <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[0]) state_v <= S_READ_WAIT;
+					if (accept_fls_w_b[7]) state_v <= S_READ_WAIT;
 					else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[7]) state_v <= S_FLUSH_RWAIT;
 					else if (wait_phase_i == 4'd8 && fl_done_r) state_v <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) state_v <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[33]) state_v <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[19])    state_v <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_v <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_v <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_v <= S_IDLE;
 			endcase
 
 			case (state_w)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_w <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_w <= S_FLUSH_STEP;
+					if (accept_idle_w_b[8]) state_w <= S_READ_WAIT;
+					else if (start_fl_g[8]) state_w <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_j == 4'd9) state_w <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ay == 4'd9) state_w <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_w <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_w <= (!req_write_m[10]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_w <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[8]) state_w <= S_BYPASS_REQ;
+					else if (hit_r_m[8]) state_w <= (!req_write_m[8]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_w <= victim_dirty_ctl[7] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_w <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_az != 4'd0) state_w <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[12]) state_w <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[29])    state_w <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[12]) state_w <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[13])    state_w <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[12]) state_w <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_w <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_w <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_w <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_w <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[1]) state_w <= S_READ_WAIT;
-					else if (wait_phase_j == 4'd7 && set_has_dirty_ctl[7]) state_w <= S_FLUSH_RWAIT;
-					else if (wait_phase_j == 4'd8 && fl_done_r_b) state_w <= S_IDLE;
+					if (accept_fls_w_b[8]) state_w <= S_READ_WAIT;
+					else if (wait_phase_v == 4'd7 && set_has_dirty_ctl[7]) state_w <= S_FLUSH_RWAIT;
+					else if (wait_phase_z == 4'd8 && fl_done_r_e) state_w <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) state_w <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_au > 4'd5) state_w <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[12]) state_w <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56])    state_w <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_w <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_w <= (fl_evict_go_g[8]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_w <= S_IDLE;
 			endcase
 
 			case (state_x)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_x <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_x <= S_FLUSH_STEP;
+					if (accept_idle_w_b[9]) state_x <= S_READ_WAIT;
+					else if (start_fl_g[9]) state_x <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_b == 4'd9) state_x <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ae == 4'd9) state_x <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_x <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_x <= (!req_write_m[10]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_x <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[9]) state_x <= S_BYPASS_REQ;
+					else if (hit_r_m[9]) state_x <= (!req_write_m[9]) ? (saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_x <= victim_dirty_ctl[8] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_x <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ae != 4'd0) state_x <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_x <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[30])    state_x <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_x <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[14])    state_x <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_x <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_x <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_x <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_x <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_x <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[2]) state_x <= S_READ_WAIT;
-					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[6]) state_x <= S_FLUSH_RWAIT;
-					else if (wait_phase_b == 4'd8 && fl_done_r_c) state_x <= S_IDLE;
+					if (accept_fls_w_b[9]) state_x <= S_READ_WAIT;
+					else if (wait_phase_ae == 4'd7 && set_has_dirty_ctl[6]) state_x <= S_FLUSH_RWAIT;
+					else if (wait_phase_av == 4'd8 && fl_done_r_c) state_x <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state_x <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_aw > 4'd5) state_x <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_x <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61])    state_x <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_x <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_x <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_x <= S_IDLE;
 			endcase
 
 			case (state_y)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_y <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_y <= S_FLUSH_STEP;
+					if (accept_idle_w_b[10]) state_y <= S_READ_WAIT;
+					else if (start_fl_g[10]) state_y <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_d == 4'd9) state_y <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[10]) state_y <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_y <= (!req_write_m[10]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					else if (hit_r_m[10]) state_y <= (!req_write_m[10]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y <= victim_dirty_ctl[9] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_d != 4'd0) state_y <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_d != 4'd0) state_y <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[32])    state_y <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[15])    state_y <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[11]) state_y <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[3]) state_y <= S_READ_WAIT;
+					if (accept_fls_w_b[10]) state_y <= S_READ_WAIT;
 					else if (wait_phase_d == 4'd7 && set_has_dirty_ctl[7]) state_y <= S_FLUSH_RWAIT;
 					else if (wait_phase_d == 4'd8 && fl_done_r_d) state_y <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) state_y <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[33])    state_y <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y <= (fl_evict_go_g[10]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y <= S_IDLE;
 			endcase
 
 			case (state_y2)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_y2 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_y2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[11]) state_y2 <= S_READ_WAIT;
+					else if (start_fl_g[11]) state_y2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_k == 4'd9) state_y2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_af == 4'd9) state_y2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_y2 <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_y2 <= (!req_write_m[10]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y2 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[11]) state_y2 <= S_BYPASS_REQ;
+					else if (hit_r_m[11]) state_y2 <= (!req_write_m[11]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y2 <= victim_dirty_ctl[10] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_y2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_af != 4'd0) state_y2 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[34])    state_y2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[28])    state_y2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state_y2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_y2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y2 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[4]) state_y2 <= S_READ_WAIT;
-					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[7]) state_y2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_k == 4'd8 && fl_done_r) state_y2 <= S_IDLE;
+					if (accept_fls_w_b[11]) state_y2 <= S_READ_WAIT;
+					else if (wait_phase_af == 4'd7 && set_has_dirty_ctl[7]) state_y2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_af == 4'd8 && fl_done_r) state_y2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_y2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_ax > 4'd5) state_y2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[35])    state_y2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y2 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y2 <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y2 <= S_IDLE;
 			endcase
 
 			case (state_t2)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_t2 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_t2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[12]) state_t2 <= S_READ_WAIT;
+					else if (start_fl_g[12]) state_t2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_j == 4'd9) state_t2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ay == 4'd9) state_t2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_t2 <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_t2 <= (!req_write_m[10]) ? (saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t2 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[12]) state_t2 <= S_BYPASS_REQ;
+					else if (hit_r_m[12]) state_t2 <= (!req_write_m[12]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t2 <= victim_dirty_ctl[11] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_t2 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_az != 4'd0) state_t2 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[9])  state_t2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[26])    state_t2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[9])  state_t2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[10])    state_t2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[9])  state_t2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_t2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[11]) state_t2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t2 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[5]) state_t2 <= S_READ_WAIT;
-					else if (wait_phase_j == 4'd7 && set_has_dirty_ctl[8]) state_t2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_j == 4'd8 && fl_done_r_b) state_t2 <= S_IDLE;
+					if (accept_fls_w_b[12]) state_t2 <= S_READ_WAIT;
+					else if (wait_phase_v == 4'd7 && set_has_dirty_ctl[8]) state_t2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_z == 4'd8 && fl_done_r_e) state_t2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) state_t2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_au > 4'd5) state_t2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[9])  state_t2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[26])    state_t2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t2 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t2 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t2 <= S_IDLE;
 			endcase
 
 			case (state_x2)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_x2 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_x2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[13]) state_x2 <= S_READ_WAIT;
+					else if (start_fl_g[13]) state_x2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_b == 4'd9) state_x2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_av == 4'd9) state_x2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_x2 <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_x2 <= (!req_write_m[10]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					if (req_nc_m[13]) state_x2 <= S_BYPASS_REQ;
+					else if (hit_r_m[13]) state_x2 <= (!req_write_m[13]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
 					else state_x2 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_x2 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_aw != 4'd0) state_x2 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_x2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[20])    state_x2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_x2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[24])    state_x2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_x2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[14]) state_x2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_x2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state_x2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_x2 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[6]) state_x2 <= S_READ_WAIT;
-					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[9]) state_x2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_b == 4'd8 && fl_done_r_c) state_x2 <= S_IDLE;
+					if (accept_fls_w_b[13]) state_x2 <= S_READ_WAIT;
+					else if (wait_phase_ax == 4'd7 && set_has_dirty_ctl[9]) state_x2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ay == 4'd8 && fl_done_r_c) state_x2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state_x2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_az > 4'd5) state_x2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_x2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63])    state_x2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_x2 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_x2 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_x2 <= S_IDLE;
 			endcase
 
 			case (state_z)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state_z <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_z <= S_FLUSH_STEP;
+					if (accept_idle_w_b[14]) state_z <= S_READ_WAIT;
+					else if (start_fl_g[14]) state_z <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_x == 4'd9) state_z <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[10]) state_z <= S_BYPASS_REQ;
-					else if (hit_r_m[10]) state_z <= (!req_write_m[10]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_z <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[14]) state_z <= S_BYPASS_REQ;
+					else if (hit_r_m[14]) state_z <= (!req_write_m[14]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_z <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_x != 4'd0) state_z <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_x != 4'd0) state_z <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[2])  state_z <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[18])    state_z <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[2])  state_z <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[7])     state_z <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[2])  state_z <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_z <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_z <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_z <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_z <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[7]) state_z <= S_READ_WAIT;
+					if (accept_fls_w_b[14]) state_z <= S_READ_WAIT;
 					else if (wait_phase_x == 4'd7 && set_has_dirty_ctl[10]) state_z <= S_FLUSH_RWAIT;
 					else if (wait_phase_x == 4'd8 && fl_done_r_d) state_z <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_x > 4'd5) state_z <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[2])  state_z <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[19])    state_z <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_z <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_z <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_z <= S_IDLE;
 			endcase
 
 			case (state_z2)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_z2 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_z2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[15]) state_z2 <= S_READ_WAIT;
+					else if (start_fl_g[15]) state_z2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase == 4'd9) state_z2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_v == 4'd9) state_z2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[11]) state_z2 <= S_BYPASS_REQ;
-					else if (hit_r_m[11]) state_z2 <= (!req_write_m[11]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_z2 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[15]) state_z2 <= S_BYPASS_REQ;
+					else if (hit_r_m[15]) state_z2 <= (!req_write_m[15]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_z2 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_z2 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_z != 4'd0) state_z2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[2])  state_z2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[20])    state_z2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[2])  state_z2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[7])     state_z2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[2])  state_z2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_z2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_z2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[14]) state_z2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_z2 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[8]) state_z2 <= S_READ_WAIT;
-					else if (wait_phase == 4'd7 && set_has_dirty_ctl[10]) state_z2 <= S_FLUSH_RWAIT;
-					else if (wait_phase == 4'd8 && fl_done_r) state_z2 <= S_IDLE;
+					if (accept_fls_w_b[15]) state_z2 <= S_READ_WAIT;
+					else if (wait_phase_au == 4'd7 && set_has_dirty_ctl[10]) state_z2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_av == 4'd8 && fl_done_r) state_z2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase > 4'd5) state_z2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_aw > 4'd5) state_z2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[2])  state_z2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[21])    state_z2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_z2 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_z2 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_z2 <= S_IDLE;
 			endcase
 			case (state_z2_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_z2_2 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_z2_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[16]) state_z2_2 <= S_READ_WAIT;
+					else if (start_fl_g[16]) state_z2_2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase == 4'd9) state_z2_2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ax == 4'd9) state_z2_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[11]) state_z2_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[11]) state_z2_2 <= (!req_write_m[11]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_z2_2 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[16]) state_z2_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[16]) state_z2_2 <= (!req_write_m[16]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_z2_2 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_z2_2 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ay != 4'd0) state_z2_2 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[2])  state_z2_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[22])    state_z2_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[2])  state_z2_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[7])     state_z2_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[2])  state_z2_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_z2_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_z2_2 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_z2_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_z2_2 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) state_z2_2 <= S_READ_WAIT;
-					else if (wait_phase == 4'd7 && set_has_dirty_ctl[10]) state_z2_2 <= S_FLUSH_RWAIT;
-					else if (wait_phase == 4'd8 && fl_done_r_b) state_z2_2 <= S_IDLE;
+					if (accept_fls_w_b[16]) state_z2_2 <= S_READ_WAIT;
+					else if (wait_phase_az == 4'd7 && set_has_dirty_ctl[10]) state_z2_2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_v == 4'd8 && fl_done_r_e) state_z2_2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase > 4'd5) state_z2_2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_z > 4'd5) state_z2_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[2])  state_z2_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[23])    state_z2_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_z2_2 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_z2_2 <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_z2_2 <= S_IDLE;
 			endcase
 			case (state_z2_3)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_z2_3 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_z2_3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[17]) state_z2_3 <= S_READ_WAIT;
+					else if (start_fl_g[17]) state_z2_3 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase == 4'd9) state_z2_3 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_au == 4'd9) state_z2_3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[11]) state_z2_3 <= S_BYPASS_REQ;
-					else if (hit_r_m[11]) state_z2_3 <= (!req_write_m[11]) ? (saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_z2_3 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[17]) state_z2_3 <= S_BYPASS_REQ;
+					else if (hit_r_m[17]) state_z2_3 <= (!req_write_m[17]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_z2_3 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_z2_3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_av != 4'd0) state_z2_3 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[38])  state_z2_3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[24])    state_z2_3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[38])  state_z2_3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[7])     state_z2_3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[38])  state_z2_3 <= S_BYPASS_WAIT;
 				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_z2_3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_z2_3 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_RET:  state_z2_3 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) state_z2_3 <= S_READ_WAIT;
-					else if (wait_phase == 4'd7 && set_has_dirty_ctl[10]) state_z2_3 <= S_FLUSH_RWAIT;
-					else if (wait_phase == 4'd8 && fl_done_r_b) state_z2_3 <= S_IDLE;
+					if (accept_fls_w_b[17]) state_z2_3 <= S_READ_WAIT;
+					else if (wait_phase_v == 4'd7 && set_has_dirty_ctl[10]) state_z2_3 <= S_FLUSH_RWAIT;
+					else if (wait_phase_v == 4'd8 && fl_done_r_e) state_z2_3 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase > 4'd5) state_z2_3 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_v > 4'd5) state_z2_3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[38])  state_z2_3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[25])    state_z2_3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_z2_3 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_z2_3 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_z2_3 <= S_IDLE;
 			endcase
 			case (state_z2_4)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_z2_4 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_z2_4 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[18]) state_z2_4 <= S_READ_WAIT;
+					else if (start_fl_g[18]) state_z2_4 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase == 4'd9) state_z2_4 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_v == 4'd9) state_z2_4 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[11]) state_z2_4 <= S_BYPASS_REQ;
-					else if (hit_r_m[11]) state_z2_4 <= (!req_write_m[11]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_z2_4 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[18]) state_z2_4 <= S_BYPASS_REQ;
+					else if (hit_r_m[18]) state_z2_4 <= (!req_write_m[18]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_z2_4 <= victim_dirty_ctl[17] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_z2_4 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_z2_4 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[36])  state_z2_4 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[24])    state_z2_4 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[36])  state_z2_4 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[7])     state_z2_4 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[36])  state_z2_4 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_z2_4 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_z2_4 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[1]) state_z2_4 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_z2_4 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[19]) state_z2_4 <= S_READ_WAIT;
+					if (accept_fls_w_b[18]) state_z2_4 <= S_READ_WAIT;
 					else if (wait_phase == 4'd7 && set_has_dirty_ctl[10]) state_z2_4 <= S_FLUSH_RWAIT;
-					else if (wait_phase == 4'd8 && fl_done_r_b) state_z2_4 <= S_IDLE;
+					else if (wait_phase == 4'd8 && fl_done_r_e) state_z2_4 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase > 4'd5) state_z2_4 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[36])  state_z2_4 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[25])    state_z2_4 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_z2_4 <= (fl_evict_go_g[10]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_z2_4 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_z2_4 <= S_IDLE;
 			endcase
 
 			case (state_t3)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state_t3 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_t3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[19]) state_t3 <= S_READ_WAIT;
+					else if (start_fl_g[19]) state_t3 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_g == 4'd9) state_t3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[12]) state_t3 <= S_BYPASS_REQ;
-					else if (hit_r_m[12]) state_t3 <= (!req_write_m[12]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t3 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[19]) state_t3 <= S_BYPASS_REQ;
+					else if (hit_r_m[19]) state_t3 <= (!req_write_m[19]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t3 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_g != 4'd0) state_t3 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_g != 4'd0) state_t3 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[15]) state_t3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[21])    state_t3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[17]) state_t3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[25])    state_t3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[18]) state_t3 <= S_BYPASS_WAIT;
 				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_t3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t3 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_RET:  state_t3 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[10]) state_t3 <= S_READ_WAIT;
+					if (accept_fls_w_b[19]) state_t3 <= S_READ_WAIT;
 					else if (wait_phase_g == 4'd7 && set_has_dirty_ctl[14]) state_t3 <= S_FLUSH_RWAIT;
 					else if (wait_phase_g == 4'd8 && fl_done_r_c) state_t3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_g > 4'd5) state_t3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[19]) state_t3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[22])    state_t3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t3 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t3 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t3 <= S_IDLE;
 			endcase
 			case (state_t3_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_t3_2 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_t3_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[20]) state_t3_2 <= S_READ_WAIT;
+					else if (start_fl_g[20]) state_t3_2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_e == 4'd9) state_t3_2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_aw == 4'd9) state_t3_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[12]) state_t3_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[12]) state_t3_2 <= (!req_write_m[12]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t3_2 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[20]) state_t3_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[20]) state_t3_2 <= (!req_write_m[20]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t3_2 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_e != 4'd0) state_t3_2 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ax != 4'd0) state_t3_2 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[20]) state_t3_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[49])    state_t3_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_t3_2 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[26])    state_t3_2 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[11])    state_t3_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_t3_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_t3_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t3_2 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[3]) state_t3_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t3_2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[11]) state_t3_2 <= S_READ_WAIT;
-					else if (wait_phase_e == 4'd7 && set_has_dirty_ctl[14]) state_t3_2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_e == 4'd8 && fl_done_r_d) state_t3_2 <= S_IDLE;
+					if (accept_fls_w_b[20]) state_t3_2 <= S_READ_WAIT;
+					else if (wait_phase_ay == 4'd7 && set_has_dirty_ctl[14]) state_t3_2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_az == 4'd8 && fl_done_r_d) state_t3_2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_e > 4'd5) state_t3_2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_v > 4'd5) state_t3_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_t3_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_t3_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t3_2 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t3_2 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t3_2 <= S_IDLE;
 			endcase
 			case (state_t3_st)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_t3_st <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_t3_st <= S_FLUSH_STEP;
+					if (accept_idle_w_b[21]) state_t3_st <= S_READ_WAIT;
+					else if (start_fl_g[21]) state_t3_st <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_j == 4'd9) state_t3_st <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[12]) state_t3_st <= S_BYPASS_REQ;
-					else if (hit_r_m[12]) state_t3_st <= (!req_write_m[12]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t3_st <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[21]) state_t3_st <= S_BYPASS_REQ;
+					else if (hit_r_m[21]) state_t3_st <= (!req_write_m[21]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t3_st <= victim_dirty_ctl[20] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_t3_st <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_t3_st <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[39]) state_t3_st <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[50])    state_t3_st <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[39]) state_t3_st <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[26])    state_t3_st <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[12])    state_t3_st <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[39]) state_t3_st <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_t3_st <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t3_st <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_t3_st <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t3_st <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[12]) state_t3_st <= S_READ_WAIT;
+					if (accept_fls_w_b[21]) state_t3_st <= S_READ_WAIT;
 					else if (wait_phase_j == 4'd7 && set_has_dirty_ctl[14]) state_t3_st <= S_FLUSH_RWAIT;
 					else if (wait_phase_j == 4'd8 && fl_done_r) state_t3_st <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) state_t3_st <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[39]) state_t3_st <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_t3_st <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t3_st <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t3_st <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t3_st <= S_IDLE;
 			endcase
 			case (state_t3_st2)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_t3_st2 <= S_READ_WAIT;
-					else if (start_fl_g[0]) state_t3_st2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[22]) state_t3_st2 <= S_READ_WAIT;
+					else if (start_fl_g[22]) state_t3_st2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_j == 4'd9) state_t3_st2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[12]) state_t3_st2 <= S_BYPASS_REQ;
-					else if (hit_r_m[12]) state_t3_st2 <= (!req_write_m[12]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_t3_st2 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[22]) state_t3_st2 <= S_BYPASS_REQ;
+					else if (hit_r_m[22]) state_t3_st2 <= (!req_write_m[22]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_t3_st2 <= victim_dirty_ctl[21] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_t3_st2 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_j != 4'd0) state_t3_st2 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[38]) state_t3_st2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[51])    state_t3_st2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[38]) state_t3_st2 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[26])    state_t3_st2 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[13])    state_t3_st2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[38]) state_t3_st2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_t3_st2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_t3_st2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[5]) state_t3_st2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_t3_st2 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[12]) state_t3_st2 <= S_READ_WAIT;
+					if (accept_fls_w_b[22]) state_t3_st2 <= S_READ_WAIT;
 					else if (wait_phase_j == 4'd7 && set_has_dirty_ctl[14]) state_t3_st2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_j == 4'd8 && fl_done_r_b) state_t3_st2 <= S_IDLE;
+					else if (wait_phase_j == 4'd8 && fl_done_r_e) state_t3_st2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) state_t3_st2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[38]) state_t3_st2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_t3_st2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_t3_st2 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_t3_st2 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_t3_st2 <= S_IDLE;
 			endcase
 
 			case (state_u3)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_u3 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_u3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[23]) state_u3 <= S_READ_WAIT;
+					else if (start_fl_g[23]) state_u3 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_h == 4'd9) state_u3 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_z == 4'd9) state_u3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[13]) state_u3 <= S_BYPASS_REQ;
-					else if (hit_r_m[13]) state_u3 <= (!req_write_m[13]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u3 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[23]) state_u3 <= S_BYPASS_REQ;
+					else if (hit_r_m[23]) state_u3 <= (!req_write_m[23]) ? (saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u3 <= victim_dirty_ctl[22] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u3 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_au != 4'd0) state_u3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[18]) state_u3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[27])    state_u3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[19]) state_u3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[38])    state_u3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[20]) state_u3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_u3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u3 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_u3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u3 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[1]) state_u3 <= S_READ_WAIT;
+					if (accept_fls_w_b[23]) state_u3 <= S_READ_WAIT;
 					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[15]) state_u3 <= S_FLUSH_RWAIT;
 					else if (wait_phase_h == 4'd8 && fl_done_r_c) state_u3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_u3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[10]) state_u3 <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[53])    state_u3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u3 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[31])    state_u3 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u3 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u3 <= S_IDLE;
 			endcase
 			case (state_u3_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_u3_2 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_u3_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[24]) state_u3_2 <= S_READ_WAIT;
+					else if (start_fl_g[24]) state_u3_2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_h == 4'd9) state_u3_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[13]) state_u3_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[13]) state_u3_2 <= (!req_write_m[13]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u3_2 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[0]) state_u3_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[0]) state_u3_2 <= (!req_write_m[0]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u3_2 <= victim_dirty_ctl[23] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u3_2 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u3_2 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[17]) state_u3_2 <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_u3_2 <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[41])    state_u3_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[18]) state_u3_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[11])    state_u3_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[19]) state_u3_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_u3_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u3_2 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_u3_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u3_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[14]) state_u3_2 <= S_READ_WAIT;
+					if (accept_fls_w_b[24]) state_u3_2 <= S_READ_WAIT;
 					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[15]) state_u3_2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_h == 4'd8 && fl_done_r_d) state_u3_2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_u3_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[20]) state_u3_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49])    state_u3_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u3_2 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u3_2 <= (fl_evict_go_g[8]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u3_2 <= S_IDLE;
 			endcase
 			case (state_u3_3)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_u3_3 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_u3_3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[25]) state_u3_3 <= S_READ_WAIT;
+					else if (start_fl_g[25]) state_u3_3 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_h == 4'd9) state_u3_3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[13]) state_u3_3 <= S_BYPASS_REQ;
-					else if (hit_r_m[13]) state_u3_3 <= (!req_write_m[13]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u3_3 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[1]) state_u3_3 <= S_BYPASS_REQ;
+					else if (hit_r_m[1]) state_u3_3 <= (!req_write_m[1]) ? (saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u3_3 <= victim_dirty_ctl[0] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u3_3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_u3_3 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[10]) state_u3_3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[27])    state_u3_3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[17]) state_u3_3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[36])    state_u3_3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[18]) state_u3_3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_u3_3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u3_3 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_u3_3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u3_3 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[15]) state_u3_3 <= S_READ_WAIT;
+					if (accept_fls_w_b[25]) state_u3_3 <= S_READ_WAIT;
 					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[15]) state_u3_3 <= S_FLUSH_RWAIT;
 					else if (wait_phase_h == 4'd8 && fl_done_r) state_u3_3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_u3_3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[19]) state_u3_3 <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[53])    state_u3_3 <= S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[32])    state_u3_3 <= S_FLUSH_STEP;
 				S_FLUSH_READ:  state_u3_3 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u3_3 <= S_IDLE;
 			endcase
 
 			case (state_v2)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_v2 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_v2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[26]) state_v2 <= S_READ_WAIT;
+					else if (start_fl_g[26]) state_v2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_i == 4'd9) state_v2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[14]) state_v2 <= S_BYPASS_REQ;
-					else if (hit_r_m[14]) state_v2 <= (!req_write_m[14]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_v2 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[2]) state_v2 <= S_BYPASS_REQ;
+					else if (hit_r_m[2]) state_v2 <= (!req_write_m[2]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_v2 <= victim_dirty_ctl[1] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_v2 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_i != 4'd0) state_v2 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[34]) state_v2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[60])    state_v2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[35]) state_v2 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[16])    state_v2 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[35])    state_v2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[11]) state_v2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_v2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_v2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_v2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_v2 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[16]) state_v2 <= S_READ_WAIT;
+					if (accept_fls_w_b[26]) state_v2 <= S_READ_WAIT;
 					else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[4]) state_v2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_i == 4'd8 && fl_done_r_b) state_v2 <= S_IDLE;
+					else if (wait_phase_i == 4'd8 && fl_done_r_e) state_v2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) state_v2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[27]) state_v2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61])    state_v2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_v2 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_v2 <= (fl_evict_go_g[10]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_v2 <= S_IDLE;
 			endcase
 
 			case (state_w2)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_w2 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_w2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[27]) state_w2 <= S_READ_WAIT;
+					else if (start_fl_g[27]) state_w2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_m == 4'd9) state_w2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ai == 4'd9) state_w2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[15]) state_w2 <= S_BYPASS_REQ;
-					else if (hit_r_m[15]) state_w2 <= (!req_write_m[15]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_w2 <= victim_dirty_ctl[17] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[3]) state_w2 <= S_BYPASS_REQ;
+					else if (hit_r_m[3]) state_w2 <= (!req_write_m[3]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_w2 <= victim_dirty_ctl[2] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_w2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ai != 4'd0) state_w2 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[12]) state_w2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[29])    state_w2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[12]) state_w2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[20])    state_w2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[12]) state_w2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_w2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_w2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_w2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_w2 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[17]) state_w2 <= S_READ_WAIT;
+					if (accept_fls_w_b[27]) state_w2 <= S_READ_WAIT;
 					else if (wait_phase_m == 4'd7 && set_has_dirty_ctl[5]) state_w2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_m == 4'd8 && fl_done_r_c) state_w2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) state_w2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[12]) state_w2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56])    state_w2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_w2 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_w2 <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_w2 <= S_IDLE;
 			endcase
 
 			case (state_x3)
 				S_IDLE: begin
-					if (accept_idle_w_b[1]) state_x3 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_x3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[0]) state_x3 <= S_READ_WAIT;
+					else if (start_fl_g[28]) state_x3 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase == 4'd9) state_x3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[16]) state_x3 <= S_BYPASS_REQ;
-					else if (hit_r_m[16]) state_x3 <= (!req_write_m[16]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_x3 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[4]) state_x3 <= S_BYPASS_REQ;
+					else if (hit_r_m[4]) state_x3 <= (!req_write_m[4]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_x3 <= victim_dirty_ctl[3] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_x3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase != 4'd0) state_x3 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_x3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[30])    state_x3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_x3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[27])    state_x3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_x3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_x3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_x3 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[11]) state_x3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_x3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[18]) state_x3 <= S_READ_WAIT;
+					if (accept_fls_w_b[28]) state_x3 <= S_READ_WAIT;
 					else if (wait_phase == 4'd7 && set_has_dirty_ctl[6]) state_x3 <= S_FLUSH_RWAIT;
 					else if (wait_phase == 4'd8 && fl_done_r_d) state_x3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase > 4'd5) state_x3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_x3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61])    state_x3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_x3 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_x3 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_x3 <= S_IDLE;
 			endcase
 
 			case (state_y3)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_y3 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_y3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[1]) state_y3 <= S_READ_WAIT;
+					else if (start_fl_g[29]) state_y3 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_k == 4'd9) state_y3 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_av == 4'd9) state_y3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[17]) state_y3 <= S_BYPASS_REQ;
-					else if (hit_r_m[17]) state_y3 <= (!req_write_m[17]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y3 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[5]) state_y3 <= S_BYPASS_REQ;
+					else if (hit_r_m[5]) state_y3 <= (!req_write_m[5]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y3 <= victim_dirty_ctl[4] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_y3 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_aw != 4'd0) state_y3 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[36])    state_y3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y3 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[16])    state_y3 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[39])    state_y3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_y3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y3 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state_y3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y3 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[19]) state_y3 <= S_READ_WAIT;
-					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[7]) state_y3 <= S_FLUSH_RWAIT;
-					else if (wait_phase_k == 4'd8 && fl_done_r) state_y3 <= S_IDLE;
+					if (accept_fls_w_b[29]) state_y3 <= S_READ_WAIT;
+					else if (wait_phase_ax == 4'd7 && set_has_dirty_ctl[7]) state_y3 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ay == 4'd8 && fl_done_r) state_y3 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_y3 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_az > 4'd5) state_y3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[37])    state_y3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y3 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y3 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y3 <= S_IDLE;
 			endcase
 			case (state_y3_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state_y3_2 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_y3_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[2]) state_y3_2 <= S_READ_WAIT;
+					else if (start_fl_g[30]) state_y3_2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_k == 4'd9) state_y3_2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_v == 4'd9) state_y3_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[17]) state_y3_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[17]) state_y3_2 <= (!req_write_m[17]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y3_2 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[6]) state_y3_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[6]) state_y3_2 <= (!req_write_m[6]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y3_2 <= victim_dirty_ctl[5] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_y3_2 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_z != 4'd0) state_y3_2 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y3_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[38])    state_y3_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y3_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[30])    state_y3_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y3_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_y3_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y3_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_y3_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y3_2 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[20]) state_y3_2 <= S_READ_WAIT;
-					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[7]) state_y3_2 <= S_FLUSH_RWAIT;
-					else if (wait_phase_k == 4'd8 && fl_done_r_b) state_y3_2 <= S_IDLE;
+					if (accept_fls_w_b[30]) state_y3_2 <= S_READ_WAIT;
+					else if (wait_phase_au == 4'd7 && set_has_dirty_ctl[7]) state_y3_2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_av == 4'd8 && fl_done_r_e) state_y3_2 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_y3_2 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_aw > 4'd5) state_y3_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y3_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[39])    state_y3_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y3_2 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y3_2 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y3_2 <= S_IDLE;
 			endcase
 
 			case (state_y4)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_y4 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_y4 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[3]) state_y4 <= S_READ_WAIT;
+					else if (start_fl_g[31]) state_y4 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_l == 4'd9) state_y4 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_aa == 4'd9) state_y4 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[18]) state_y4 <= S_BYPASS_REQ;
-					else if (hit_r_m[18]) state_y4 <= (!req_write_m[18]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y4 <= victim_dirty_ctl[20] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[7]) state_y4 <= S_BYPASS_REQ;
+					else if (hit_r_m[7]) state_y4 <= (!req_write_m[7]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y4 <= victim_dirty_ctl[6] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_l != 4'd0) state_y4 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_aa != 4'd0) state_y4 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y4 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[40])    state_y4 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y4 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[31])    state_y4 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y4 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state_y4 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y4 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[14]) state_y4 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y4 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[21]) state_y4 <= S_READ_WAIT;
-					else if (wait_phase_l == 4'd7 && set_has_dirty_ctl[11]) state_y4 <= S_FLUSH_RWAIT;
-					else if (wait_phase_l == 4'd8 && fl_done_r_c) state_y4 <= S_IDLE;
+					if (accept_fls_w_b[31]) state_y4 <= S_READ_WAIT;
+					else if (wait_phase_aa == 4'd7 && set_has_dirty_ctl[11]) state_y4 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ax == 4'd8 && fl_done_r_c) state_y4 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_l > 4'd5) state_y4 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_ay > 4'd5) state_y4 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y4 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[41])    state_y4 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y4 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y4 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y4 <= S_IDLE;
 			endcase
 
 			case (state_y5)
 				S_IDLE: begin
-					if (accept_idle_w_b[2]) state_y5 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_y5 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[4]) state_y5 <= S_READ_WAIT;
+					else if (start_fl_g[32]) state_y5 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_l == 4'd9) state_y5 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_az == 4'd9) state_y5 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[19]) state_y5 <= S_BYPASS_REQ;
-					else if (hit_r_m[19]) state_y5 <= (!req_write_m[19]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y5 <= victim_dirty_ctl[21] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[8]) state_y5 <= S_BYPASS_REQ;
+					else if (hit_r_m[8]) state_y5 <= (!req_write_m[8]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y5 <= victim_dirty_ctl[7] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_l != 4'd0) state_y5 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_v != 4'd0) state_y5 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y5 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[42])    state_y5 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y5 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[15])    state_y5 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y5 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_y5 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y5 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_y5 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y5 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[22]) state_y5 <= S_READ_WAIT;
-					else if (wait_phase_l == 4'd7 && set_has_dirty_ctl[12]) state_y5 <= S_FLUSH_RWAIT;
-					else if (wait_phase_l == 4'd8 && fl_done_r_d) state_y5 <= S_IDLE;
+					if (accept_fls_w_b[0]) state_y5 <= S_READ_WAIT;
+					else if (wait_phase_z == 4'd7 && set_has_dirty_ctl[12]) state_y5 <= S_FLUSH_RWAIT;
+					else if (wait_phase_au == 4'd8 && fl_done_r_d) state_y5 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_l > 4'd5) state_y5 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_av > 4'd5) state_y5 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y5 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[43])    state_y5 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y5 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y5 <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y5 <= S_IDLE;
 			endcase
 			case (state_y5_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_y5_2 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_y5_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[5]) state_y5_2 <= S_READ_WAIT;
+					else if (start_fl_g[33]) state_y5_2 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_l == 4'd9) state_y5_2 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_aw == 4'd9) state_y5_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[19]) state_y5_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[19]) state_y5_2 <= (!req_write_m[19]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y5_2 <= victim_dirty_ctl[21] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[9]) state_y5_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[9]) state_y5_2 <= (!req_write_m[9]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y5_2 <= victim_dirty_ctl[8] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_l != 4'd0) state_y5_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ax != 4'd0) state_y5_2 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[14]) state_y5_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[44])    state_y5_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[24]) state_y5_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[28])    state_y5_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[25]) state_y5_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_y5_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y5_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_y5_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y5_2 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[23]) state_y5_2 <= S_READ_WAIT;
-					else if (wait_phase_l == 4'd7 && set_has_dirty_ctl[12]) state_y5_2 <= S_FLUSH_RWAIT;
+					if (accept_fls_w_b[1]) state_y5_2 <= S_READ_WAIT;
+					else if (wait_phase_ay == 4'd7 && set_has_dirty_ctl[12]) state_y5_2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_l == 4'd8 && fl_done_r) state_y5_2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_l > 4'd5) state_y5_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[26]) state_y5_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[45])    state_y5_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y5_2 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y5_2 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y5_2 <= S_IDLE;
 			endcase
 
 			case (state_u4)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_u4 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_u4 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[6]) state_u4 <= S_READ_WAIT;
+					else if (start_fl_g[34]) state_u4 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_k == 4'd9) state_u4 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_az == 4'd9) state_u4 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[14]) state_u4 <= S_BYPASS_REQ;
-					else if (hit_r_m[14]) state_u4 <= (!req_write_m[14]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u4 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[10]) state_u4 <= S_BYPASS_REQ;
+					else if (hit_r_m[10]) state_u4 <= (!req_write_m[10]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u4 <= victim_dirty_ctl[9] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_u4 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_u4 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[28]) state_u4 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[23])    state_u4 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[29]) state_u4 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[17])    state_u4 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[30]) state_u4 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_u4 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u4 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[1]) state_u4 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u4 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[24]) state_u4 <= S_READ_WAIT;
+					if (accept_fls_w_b[2]) state_u4 <= S_READ_WAIT;
 					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[4]) state_u4 <= S_FLUSH_RWAIT;
 					else if (wait_phase_k == 4'd8 && fl_done_r_b) state_u4 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_u4 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[31]) state_u4 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63])    state_u4 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u4 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u4 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u4 <= S_IDLE;
 			endcase
 			case (state_u4_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[4]) state_u4_2 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_u4_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[7]) state_u4_2 <= S_READ_WAIT;
+					else if (start_fl_g[35]) state_u4_2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_k == 4'd9) state_u4_2 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[14]) state_u4_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[14]) state_u4_2 <= (!req_write_m[14]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u4_2 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[11]) state_u4_2 <= S_BYPASS_REQ;
+					else if (hit_r_m[11]) state_u4_2 <= (!req_write_m[11]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u4_2 <= victim_dirty_ctl[10] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_u4_2 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_u4_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[32]) state_u4_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[28])    state_u4_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[33]) state_u4_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[18])    state_u4_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[34]) state_u4_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_u4_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u4_2 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_u4_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u4_2 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[25]) state_u4_2 <= S_READ_WAIT;
+					if (accept_fls_w_b[3]) state_u4_2 <= S_READ_WAIT;
 					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[4]) state_u4_2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_k == 4'd8 && fl_done_r_c) state_u4_2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_u4_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[35]) state_u4_2 <= S_FLUSH_WAIT;
-				S_FLUSH_WAIT:  if (m_rsp_wg_q[53])    state_u4_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u4_2 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[33])    state_u4_2 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u4_2 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u4_2 <= S_IDLE;
+			endcase
+			case (state_u4_3)
+				S_IDLE: begin
+					if (accept_idle_w_b[7]) state_u4_3 <= S_READ_WAIT;
+					else if (start_fl_g[35]) state_u4_3 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_k == 4'd9) state_u4_3 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[11]) state_u4_3 <= S_BYPASS_REQ;
+					else if (hit_r_m[11]) state_u4_3 <= (!req_write_m[11]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u4_3 <= victim_dirty_ctl[10] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_k != 4'd0) state_u4_3 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[32]) state_u4_3 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[28])    state_u4_3 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[33]) state_u4_3 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[18])    state_u4_3 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[34]) state_u4_3 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_u4_3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u4_3 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[3]) state_u4_3 <= S_READ_WAIT;
+					else if (wait_phase_k == 4'd7 && set_has_dirty_ctl[4]) state_u4_3 <= S_FLUSH_RWAIT;
+					else if (wait_phase_k == 4'd8 && fl_done_r_c) state_u4_3 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) state_u4_3 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[35]) state_u4_3 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[33])    state_u4_3 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u4_3 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_u4_3 <= S_IDLE;
 			endcase
 
 			case (state_u5)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_u5 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_u5 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[8]) state_u5 <= S_READ_WAIT;
+					else if (start_fl_g[36]) state_u5 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_m == 4'd9) state_u5 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[15]) state_u5 <= S_BYPASS_REQ;
-					else if (hit_r_m[15]) state_u5 <= (!req_write_m[15]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u5 <= victim_dirty_ctl[17] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[12]) state_u5 <= S_BYPASS_REQ;
+					else if (hit_r_m[12]) state_u5 <= (!req_write_m[12]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u5 <= victim_dirty_ctl[11] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_u5 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_u5 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[12]) state_u5 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[49])    state_u5 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[12]) state_u5 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[21])    state_u5 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[12]) state_u5 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[1]) state_u5 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u5 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[3]) state_u5 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u5 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[26]) state_u5 <= S_READ_WAIT;
+					if (accept_fls_w_b[4]) state_u5 <= S_READ_WAIT;
 					else if (wait_phase_m == 4'd7 && set_has_dirty_ctl[5]) state_u5 <= S_FLUSH_RWAIT;
 					else if (wait_phase_m == 4'd8 && fl_done_r_d) state_u5 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) state_u5 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[12]) state_u5 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49])    state_u5 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u5 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u5 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u5 <= S_IDLE;
 			endcase
 
 			case (state_u6)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_u6 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_u6 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[9]) state_u6 <= S_READ_WAIT;
+					else if (start_fl_g[37]) state_u6 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_b == 4'd9) state_u6 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_v == 4'd9) state_u6 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[16]) state_u6 <= S_BYPASS_REQ;
-					else if (hit_r_m[16]) state_u6 <= (!req_write_m[16]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u6 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[13]) state_u6 <= S_BYPASS_REQ;
+					else if (hit_r_m[13]) state_u6 <= (!req_write_m[13]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u6 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_u6 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_z != 4'd0) state_u6 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_u6 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[24])    state_u6 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_u6 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[14])    state_u6 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_u6 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_u6 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u6 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_u6 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u6 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[27]) state_u6 <= S_READ_WAIT;
-					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[6]) state_u6 <= S_FLUSH_RWAIT;
+					if (accept_fls_w_b[5]) state_u6 <= S_READ_WAIT;
+					else if (wait_phase_au == 4'd7 && set_has_dirty_ctl[6]) state_u6 <= S_FLUSH_RWAIT;
 					else if (wait_phase_b == 4'd8 && fl_done_r) state_u6 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state_u6 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_u6 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63])    state_u6 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u6 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u6 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u6 <= S_IDLE;
 			endcase
 
 			case (state_u7)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_u7 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_u7 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[10]) state_u7 <= S_READ_WAIT;
+					else if (start_fl_g[38]) state_u7 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_f == 4'd9) state_u7 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[17]) state_u7 <= S_BYPASS_REQ;
-					else if (hit_r_m[17]) state_u7 <= (!req_write_m[17]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_u7 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[14]) state_u7 <= S_BYPASS_REQ;
+					else if (hit_r_m[14]) state_u7 <= (!req_write_m[14]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_u7 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_f != 4'd0) state_u7 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_f != 4'd0) state_u7 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[4]) state_u7 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[3])    state_u7 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[4]) state_u7 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[17])   state_u7 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[4]) state_u7 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[3]) state_u7 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_u7 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[5]) state_u7 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_u7 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[28]) state_u7 <= S_READ_WAIT;
+					if (accept_fls_w_b[6]) state_u7 <= S_READ_WAIT;
 					else if (wait_phase_f == 4'd7 && set_has_dirty_ctl[7]) state_u7 <= S_FLUSH_RWAIT;
 					else if (wait_phase_f == 4'd8 && fl_done_r_b) state_u7 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) state_u7 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[4]) state_u7 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[3])    state_u7 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_u7 <= (fl_evict_go_g[8]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_u7 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_u7 <= S_IDLE;
 			endcase
 
 			case (state_v3)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_v3 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_v3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[11]) state_v3 <= S_READ_WAIT;
+					else if (start_fl_g[39]) state_v3 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_b == 4'd9) state_v3 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[16]) state_v3 <= S_BYPASS_REQ;
-					else if (hit_r_m[16]) state_v3 <= (!req_write_m[16]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_v3 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[15]) state_v3 <= S_BYPASS_REQ;
+					else if (hit_r_m[15]) state_v3 <= (!req_write_m[15]) ? (saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_v3 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_v3 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_v3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_v3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[30])    state_v3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_v3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[24])    state_v3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_v3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_v3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_v3 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_v3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_v3 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[29]) state_v3 <= S_READ_WAIT;
+					if (accept_fls_w_b[7]) state_v3 <= S_READ_WAIT;
 					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[6]) state_v3 <= S_FLUSH_RWAIT;
 					else if (wait_phase_b == 4'd8 && fl_done_r_c) state_v3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state_v3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_v3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61])    state_v3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_v3 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_v3 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_v3 <= S_IDLE;
 			endcase
 			case (state_v3_2)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_v3_2 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_v3_2 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[12]) state_v3_2 <= S_READ_WAIT;
+					else if (start_fl_g[40]) state_v3_2 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_b == 4'd9) state_v3_2 <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[16]) state_v3_2 <= S_BYPASS_REQ;
-					else if (hit_r_m[16]) state_v3_2 <= (!req_write_m[16]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_v3_2 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
+					else if (hit_r_m[16]) state_v3_2 <= (!req_write_m[16]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_v3_2 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_v3_2 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_b != 4'd0) state_v3_2 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[13]) state_v3_2 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[25])    state_v3_2 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[21]) state_v3_2 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[25])    state_v3_2 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[22]) state_v3_2 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_v3_2 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_v3_2 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_v3_2 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_v3_2 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[30]) state_v3_2 <= S_READ_WAIT;
+					if (accept_fls_w_b[8]) state_v3_2 <= S_READ_WAIT;
 					else if (wait_phase_b == 4'd7 && set_has_dirty_ctl[6]) state_v3_2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_b == 4'd8 && fl_done_r_d) state_v3_2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) state_v3_2 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[23]) state_v3_2 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63])    state_v3_2 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_v3_2 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_v3_2 <= (fl_evict_go_g[8]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_v3_2 <= S_IDLE;
 			endcase
 
 			case (state_w3)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_w3 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_w3 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[13]) state_w3 <= S_READ_WAIT;
+					else if (start_fl_g[41]) state_w3 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_d == 4'd9) state_w3 <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[17]) state_w3 <= S_BYPASS_REQ;
-					else if (hit_r_m[17]) state_w3 <= (!req_write_m[17]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_w3 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
+					else if (hit_r_m[17]) state_w3 <= (!req_write_m[17]) ? (saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_w3 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_d != 4'd0) state_w3 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_d != 4'd0) state_w3 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[16]) state_w3 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[11])    state_w3 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[16]) state_w3 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[30])    state_w3 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[16]) state_w3 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_w3 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_w3 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_w3 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_w3 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[31]) state_w3 <= S_READ_WAIT;
+					if (accept_fls_w_b[9]) state_w3 <= S_READ_WAIT;
 					else if (wait_phase_d == 4'd7 && set_has_dirty_ctl[7]) state_w3 <= S_FLUSH_RWAIT;
 					else if (wait_phase_d == 4'd8 && fl_done_r) state_w3 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) state_w3 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[16]) state_w3 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[11])    state_w3 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_w3 <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_w3 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_w3 <= S_IDLE;
 			endcase
 
 			case (state_y6)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state_y6 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_y6 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[14]) state_y6 <= S_READ_WAIT;
+					else if (start_fl_g[42]) state_y6 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_h == 4'd9) state_y6 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[21]) state_y6 <= S_BYPASS_REQ;
-					else if (hit_r_m[21]) state_y6 <= (!req_write_m[21]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y6 <= victim_dirty_ctl[22] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[18]) state_y6 <= S_BYPASS_REQ;
+					else if (hit_r_m[18]) state_y6 <= (!req_write_m[18]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y6 <= victim_dirty_ctl[17] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_y6 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_h != 4'd0) state_y6 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[15]) state_y6 <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_y6 <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[44])    state_y6 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[17]) state_y6 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[37])    state_y6 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[18]) state_y6 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_y6 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y6 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y6 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y6 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[0]) state_y6 <= S_READ_WAIT;
+					if (accept_fls_w_b[10]) state_y6 <= S_READ_WAIT;
 					else if (wait_phase_h == 4'd7 && set_has_dirty_ctl[15]) state_y6 <= S_FLUSH_RWAIT;
 					else if (wait_phase_h == 4'd8 && fl_done_r_b) state_y6 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) state_y6 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[19]) state_y6 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50])    state_y6 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y6 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y6 <= (fl_evict_go_g[10]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y6 <= S_IDLE;
 			endcase
 
 			case (state_y7)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_y7 <= S_READ_WAIT;
-					else if (start_fl_g[0]) state_y7 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[15]) state_y7 <= S_READ_WAIT;
+					else if (start_fl_g[43]) state_y7 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_o == 4'd9) state_y7 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_ah == 4'd9) state_y7 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[22]) state_y7 <= S_BYPASS_REQ;
-					else if (hit_r_m[22]) state_y7 <= (!req_write_m[22]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y7 <= victim_dirty_ctl[23] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[19]) state_y7 <= S_BYPASS_REQ;
+					else if (hit_r_m[19]) state_y7 <= (!req_write_m[19]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y7 <= victim_dirty_ctl[18] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_o != 4'd0) state_y7 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ah != 4'd0) state_y7 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[0]) state_y7 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[7])    state_y7 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[0]) state_y7 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[19])   state_y7 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[0]) state_y7 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_y7 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y7 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_y7 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y7 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[1]) state_y7 <= S_READ_WAIT;
+					if (accept_fls_w_b[11]) state_y7 <= S_READ_WAIT;
 					else if (wait_phase_o == 4'd7 && set_has_dirty_ctl[8]) state_y7 <= S_FLUSH_RWAIT;
 					else if (wait_phase_o == 4'd8 && fl_done_r_c) state_y7 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_o > 4'd5) state_y7 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[0]) state_y7 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[7])    state_y7 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y7 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y7 <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y7 <= S_IDLE;
 			endcase
 
 			case (state_y8)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_y8 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_y8 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[16]) state_y8 <= S_READ_WAIT;
+					else if (start_fl_g[44]) state_y8 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_u == 4'd9) state_y8 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y8 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y8 <= (!req_write_m[23]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y8 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[20]) state_y8 <= S_BYPASS_REQ;
+					else if (hit_r_m[20]) state_y8 <= (!req_write_m[20]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y8 <= victim_dirty_ctl[19] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_u != 4'd0) state_y8 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_u != 4'd0) state_y8 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[11]) state_y8 <= S_EVICT_WAIT;
-				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_y8 <= S_REFILL_REQ;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[58])    state_y8 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[27]) state_y8 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[22])    state_y8 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[28]) state_y8 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y8 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y8 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[11]) state_y8 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y8 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[2]) state_y8 <= S_READ_WAIT;
+					if (accept_fls_w_b[12]) state_y8 <= S_READ_WAIT;
 					else if (wait_phase_u == 4'd7 && set_has_dirty_ctl[9]) state_y8 <= S_FLUSH_RWAIT;
 					else if (wait_phase_u == 4'd8 && fl_done_r_d) state_y8 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_u > 4'd5) state_y8 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[29]) state_y8 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_y8 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y8 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y8 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y8 <= S_IDLE;
 			endcase
 			case (state_y9)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_y9 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_y9 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[17]) state_y9 <= S_READ_WAIT;
+					else if (start_fl_g[45]) state_y9 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_m == 4'd9) state_y9 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y9 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y9 <= (!req_write_m[23]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y9 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[21]) state_y9 <= S_BYPASS_REQ;
+					else if (hit_r_m[21]) state_y9 <= (!req_write_m[21]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y9 <= victim_dirty_ctl[20] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_n != 4'd0) state_y9 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_n != 4'd0) state_y9 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[30]) state_y9 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[29])    state_y9 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[31]) state_y9 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[16])    state_y9 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[32])    state_y9 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[32]) state_y9 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y9 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y9 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[12]) state_y9 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y9 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[3]) state_y9 <= S_READ_WAIT;
+					if (accept_fls_w_b[13]) state_y9 <= S_READ_WAIT;
 					else if (wait_phase_o == 4'd7 && set_has_dirty_ctl[9]) state_y9 <= S_FLUSH_RWAIT;
-					else if (wait_phase_p == 4'd8 && fl_done_r) state_y9 <= S_IDLE;
+					else if (wait_phase_av == 4'd8 && fl_done_r) state_y9 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_q > 4'd5) state_y9 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_ag > 4'd5) state_y9 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[33]) state_y9 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56])    state_y9 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y9 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y9 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y9 <= S_IDLE;
 			endcase
 			case (state_y10)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_y10 <= S_READ_WAIT;
-					else if (start_fl_g[3]) state_y10 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[18]) state_y10 <= S_READ_WAIT;
+					else if (start_fl_g[46]) state_y10 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_r == 4'd9) state_y10 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_aw == 4'd9) state_y10 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y10 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y10 <= (!req_write_m[23]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y10 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[22]) state_y10 <= S_BYPASS_REQ;
+					else if (hit_r_m[22]) state_y10 <= (!req_write_m[22]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y10 <= victim_dirty_ctl[21] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_s != 4'd0) state_y10 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_s != 4'd0) state_y10 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[34]) state_y10 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[50])    state_y10 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[35]) state_y10 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[40])    state_y10 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[11]) state_y10 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y10 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y10 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[13]) state_y10 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y10 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[4]) state_y10 <= S_READ_WAIT;
+					if (accept_fls_w_b[14]) state_y10 <= S_READ_WAIT;
 					else if (wait_phase_t == 4'd7 && set_has_dirty_ctl[9]) state_y10 <= S_FLUSH_RWAIT;
 					else if (wait_phase_m == 4'd8 && fl_done_r_b) state_y10 <= S_IDLE;
 				end
@@ -5194,430 +5420,610 @@ module atg_mc_l2 #(
 			endcase
 			case (state_y11)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_y11 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_y11 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[19]) state_y11 <= S_READ_WAIT;
+					else if (start_fl_g[47]) state_y11 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_o == 4'd9) state_y11 <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[23]) state_y11 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y11 <= (!req_write_m[23]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y11 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					else if (hit_r_m[23]) state_y11 <= (!req_write_m[23]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y11 <= victim_dirty_ctl[22] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_p != 4'd0) state_y11 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ax != 4'd0) state_y11 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[28]) state_y11 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[51])    state_y11 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[29]) state_y11 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[41])    state_y11 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[30]) state_y11 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y11 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y11 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[14]) state_y11 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y11 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[5]) state_y11 <= S_READ_WAIT;
+					if (accept_fls_w_b[15]) state_y11 <= S_READ_WAIT;
 					else if (wait_phase_q == 4'd7 && set_has_dirty_ctl[9]) state_y11 <= S_FLUSH_RWAIT;
-					else if (wait_phase_r == 4'd8 && fl_done_r_c) state_y11 <= S_IDLE;
+					else if (wait_phase_ay == 4'd8 && fl_done_r_c) state_y11 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_s > 4'd5) state_y11 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[31]) state_y11 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_y11 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y11 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y11 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y11 <= S_IDLE;
 			endcase
 			case (state_y12)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_y12 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_y12 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[20]) state_y12 <= S_READ_WAIT;
+					else if (start_fl_g[0]) state_y12 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_t == 4'd9) state_y12 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y12 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y12 <= (!req_write_m[23]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y12 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[0]) state_y12 <= S_BYPASS_REQ;
+					else if (hit_r_m[0]) state_y12 <= (!req_write_m[0]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y12 <= victim_dirty_ctl[23] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_y12 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_y12 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[32]) state_y12 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[29])    state_y12 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[33]) state_y12 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[42])    state_y12 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[34]) state_y12 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y12 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y12 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[15]) state_y12 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y12 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[6]) state_y12 <= S_READ_WAIT;
+					if (accept_fls_w_b[16]) state_y12 <= S_READ_WAIT;
 					else if (wait_phase_n == 4'd7 && set_has_dirty_ctl[9]) state_y12 <= S_FLUSH_RWAIT;
 					else if (wait_phase_o == 4'd8 && fl_done_r_d) state_y12 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_p > 4'd5) state_y12 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_az > 4'd5) state_y12 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[35]) state_y12 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56])    state_y12 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y12 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y12 <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y12 <= S_IDLE;
 			endcase
 			case (state_y13)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_y13 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_y13 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[21]) state_y13 <= S_READ_WAIT;
+					else if (start_fl_g[1]) state_y13 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_q == 4'd9) state_y13 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y13 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y13 <= (!req_write_m[23]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y13 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[1]) state_y13 <= S_BYPASS_REQ;
+					else if (hit_r_m[1]) state_y13 <= (!req_write_m[1]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y13 <= victim_dirty_ctl[0] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_r != 4'd0) state_y13 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_v != 4'd0) state_y13 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[11]) state_y13 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[51])    state_y13 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[27]) state_y13 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[43])    state_y13 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[28]) state_y13 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y13 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y13 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[0]) state_y13 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y13 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[7]) state_y13 <= S_READ_WAIT;
+					if (accept_fls_w_b[17]) state_y13 <= S_READ_WAIT;
 					else if (wait_phase_s == 4'd7 && set_has_dirty_ctl[9]) state_y13 <= S_FLUSH_RWAIT;
 					else if (wait_phase_t == 4'd8 && fl_done_r) state_y13 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) state_y13 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[29]) state_y13 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51])    state_y13 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y13 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y13 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y13 <= S_IDLE;
 			endcase
 			case (state_y14)
 				S_IDLE: begin
-					if (accept_idle_w_b[7]) state_y14 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_y14 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[22]) state_y14 <= S_READ_WAIT;
+					else if (start_fl_g[2]) state_y14 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_n == 4'd9) state_y14 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y14 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y14 <= (!req_write_m[23]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y14 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[2]) state_y14 <= S_BYPASS_REQ;
+					else if (hit_r_m[2]) state_y14 <= (!req_write_m[2]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y14 <= victim_dirty_ctl[1] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_o != 4'd0) state_y14 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_o != 4'd0) state_y14 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[30]) state_y14 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[59])    state_y14 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[31]) state_y14 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[22])    state_y14 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[32]) state_y14 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y14 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y14 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[1]) state_y14 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y14 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[8]) state_y14 <= S_READ_WAIT;
-					else if (wait_phase_p == 4'd7 && set_has_dirty_ctl[10]) state_y14 <= S_FLUSH_RWAIT;
+					if (accept_fls_w_b[18]) state_y14 <= S_READ_WAIT;
+					else if (wait_phase_z == 4'd7 && set_has_dirty_ctl[10]) state_y14 <= S_FLUSH_RWAIT;
 					else if (wait_phase_q == 4'd8 && fl_done_r_b) state_y14 <= S_IDLE;
 				end
-				S_FLUSH_RWAIT: if (wait_phase_r > 4'd5) state_y14 <= S_FLUSH_READ;
+				S_FLUSH_RWAIT: if (wait_phase_au > 4'd5) state_y14 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[33]) state_y14 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60])    state_y14 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y14 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y14 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y14 <= S_IDLE;
 			endcase
 			case (state_y15)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_y15 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_y15 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[23]) state_y15 <= S_READ_WAIT;
+					else if (start_fl_g[3]) state_y15 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_s == 4'd9) state_y15 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y15 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y15 <= (!req_write_m[23]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y15 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[3]) state_y15 <= S_BYPASS_REQ;
+					else if (hit_r_m[3]) state_y15 <= (!req_write_m[3]) ? (saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y15 <= victim_dirty_ctl[2] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_t != 4'd0) state_y15 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_t != 4'd0) state_y15 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[34]) state_y15 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[29])    state_y15 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[35]) state_y15 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[17])    state_y15 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[11]) state_y15 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y15 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y15 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[2]) state_y15 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y15 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) state_y15 <= S_READ_WAIT;
+					if (accept_fls_w_b[19]) state_y15 <= S_READ_WAIT;
 					else if (wait_phase_m == 4'd7 && set_has_dirty_ctl[11]) state_y15 <= S_FLUSH_RWAIT;
 					else if (wait_phase_n == 4'd8 && fl_done_r_c) state_y15 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_o > 4'd5) state_y15 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[27]) state_y15 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56])    state_y15 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y15 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y15 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y15 <= S_IDLE;
 			endcase
 			case (state_y16)
 				S_IDLE: begin
-					if (accept_idle_w_b[8]) state_y16 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_y16 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[24]) state_y16 <= S_READ_WAIT;
+					else if (start_fl_g[4]) state_y16 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_p == 4'd9) state_y16 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_av == 4'd9) state_y16 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y16 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y16 <= (!req_write_m[23]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y16 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[4]) state_y16 <= S_BYPASS_REQ;
+					else if (hit_r_m[4]) state_y16 <= (!req_write_m[4]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y16 <= victim_dirty_ctl[3] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_q != 4'd0) state_y16 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_q != 4'd0) state_y16 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[28]) state_y16 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[16])    state_y16 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[29]) state_y16 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[41])    state_y16 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[30]) state_y16 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y16 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y16 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[3]) state_y16 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y16 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[10]) state_y16 <= S_READ_WAIT;
-					else if (wait_phase_r == 4'd7 && set_has_dirty_ctl[12]) state_y16 <= S_FLUSH_RWAIT;
+					if (accept_fls_w_b[20]) state_y16 <= S_READ_WAIT;
+					else if (wait_phase_aw == 4'd7 && set_has_dirty_ctl[12]) state_y16 <= S_FLUSH_RWAIT;
 					else if (wait_phase_s == 4'd8 && fl_done_r_d) state_y16 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_t > 4'd5) state_y16 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[31]) state_y16 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[17])    state_y16 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y16 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y16 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y16 <= S_IDLE;
 			endcase
 			case (state_y17)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_y17 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_y17 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[25]) state_y17 <= S_READ_WAIT;
+					else if (start_fl_g[5]) state_y17 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_m == 4'd9) state_y17 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y17 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y17 <= (!req_write_m[23]) ? (saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y17 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[5]) state_y17 <= S_BYPASS_REQ;
+					else if (hit_r_m[5]) state_y17 <= (!req_write_m[5]) ? (saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y17 <= victim_dirty_ctl[4] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_n != 4'd0) state_y17 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_n != 4'd0) state_y17 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[36]) state_y17 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[53])    state_y17 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[36]) state_y17 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[42])    state_y17 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[36]) state_y17 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y17 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y17 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[4]) state_y17 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y17 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[11]) state_y17 <= S_READ_WAIT;
+					if (accept_fls_w_b[21]) state_y17 <= S_READ_WAIT;
 					else if (wait_phase_o == 4'd7 && set_has_dirty_ctl[13]) state_y17 <= S_FLUSH_RWAIT;
 					else if (wait_phase_p == 4'd8 && fl_done_r) state_y17 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_q > 4'd5) state_y17 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[36]) state_y17 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[53])    state_y17 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y17 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y17 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y17 <= S_IDLE;
 			endcase
 			case (state_y18)
 				S_IDLE: begin
-					if (accept_idle_w_b[11]) state_y18 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_y18 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[26]) state_y18 <= S_READ_WAIT;
+					else if (start_fl_g[6]) state_y18 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_r == 4'd9) state_y18 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y18 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y18 <= (!req_write_m[23]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y18 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[6]) state_y18 <= S_BYPASS_REQ;
+					else if (hit_r_m[6]) state_y18 <= (!req_write_m[6]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y18 <= victim_dirty_ctl[5] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_s != 4'd0) state_y18 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_s != 4'd0) state_y18 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[37]) state_y18 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_y18 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[37]) state_y18 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[43])    state_y18 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[37]) state_y18 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y18 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y18 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[5]) state_y18 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y18 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[12]) state_y18 <= S_READ_WAIT;
+					if (accept_fls_w_b[22]) state_y18 <= S_READ_WAIT;
 					else if (wait_phase_t == 4'd7 && set_has_dirty_ctl[14]) state_y18 <= S_FLUSH_RWAIT;
 					else if (wait_phase_m == 4'd8 && fl_done_r_b) state_y18 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_n > 4'd5) state_y18 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[37]) state_y18 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[54])    state_y18 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y18 <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y18 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y18 <= S_IDLE;
 			endcase
 			case (state_y19)
 				S_IDLE: begin
-					if (accept_idle_w_b[0]) state_y19 <= S_READ_WAIT;
-					else if (start_fl_g[4]) state_y19 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[27]) state_y19 <= S_READ_WAIT;
+					else if (start_fl_g[7]) state_y19 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_o == 4'd9) state_y19 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y19 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y19 <= (!req_write_m[23]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y19 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[7]) state_y19 <= S_BYPASS_REQ;
+					else if (hit_r_m[7]) state_y19 <= (!req_write_m[7]) ? (saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y19 <= victim_dirty_ctl[6] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_p != 4'd0) state_y19 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_p != 4'd0) state_y19 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[38]) state_y19 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[53])    state_y19 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[38]) state_y19 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[44])    state_y19 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[38]) state_y19 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y19 <= S_BYPASS_RET;
+				S_BYPASS_WAIT: if (by_rsp_go_g[6]) state_y19 <= S_BYPASS_RET;
 				S_BYPASS_RET:  state_y19 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[2]) state_y19 <= S_READ_WAIT;
+					if (accept_fls_w_b[23]) state_y19 <= S_READ_WAIT;
 					else if (wait_phase_q == 4'd7 && set_has_dirty_ctl[15]) state_y19 <= S_FLUSH_RWAIT;
 					else if (wait_phase_r == 4'd8 && fl_done_r_c) state_y19 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_s > 4'd5) state_y19 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[38]) state_y19 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[54])    state_y19 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y19 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y19 <= (fl_evict_go_g[7]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y19 <= S_IDLE;
 			endcase
 			case (state_y20)
 				S_IDLE: begin
-					if (accept_idle_w_b[6]) state_y20 <= S_READ_WAIT;
-					else if (start_fl_g[5]) state_y20 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[0]) state_y20 <= S_READ_WAIT;
+					else if (start_fl_g[8]) state_y20 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_t == 4'd9) state_y20 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y20 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y20 <= (!req_write_m[23]) ? (saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y20 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[8]) state_y20 <= S_BYPASS_REQ;
+					else if (hit_r_m[8]) state_y20 <= (!req_write_m[8]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y20 <= victim_dirty_ctl[7] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_y20 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_m != 4'd0) state_y20 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[39]) state_y20 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[57])    state_y20 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[39]) state_y20 <= S_REFILL_WAIT;
-				S_REFILL_WAIT: if (m_rsp_rg_q[16])    state_y20 <= S_WRITE_COMMIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[34])    state_y20 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[39]) state_y20 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y20 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y20 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[7]) state_y20 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y20 <= saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[14]) state_y20 <= S_READ_WAIT;
+					if (accept_fls_w_b[24]) state_y20 <= S_READ_WAIT;
 					else if (wait_phase_n == 4'd7 && set_has_dirty_ctl[16]) state_y20 <= S_FLUSH_RWAIT;
 					else if (wait_phase_o == 4'd8 && fl_done_r_d) state_y20 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_p > 4'd5) state_y20 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[39]) state_y20 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[58])    state_y20 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y20 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y20 <= (fl_evict_go_g[8]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y20 <= S_IDLE;
 			endcase
 			case (state_y21)
 				S_IDLE: begin
-					if (accept_idle_w_b[9]) state_y21 <= S_READ_WAIT;
-					else if (start_fl_g[6]) state_y21 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[1]) state_y21 <= S_READ_WAIT;
+					else if (start_fl_g[9]) state_y21 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_q == 4'd9) state_y21 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y21 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y21 <= (!req_write_m[23]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y21 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[9]) state_y21 <= S_BYPASS_REQ;
+					else if (hit_r_m[9]) state_y21 <= (!req_write_m[9]) ? (saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y21 <= victim_dirty_ctl[8] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_r != 4'd0) state_y21 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_r != 4'd0) state_y21 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[36]) state_y21 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[61])    state_y21 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[36]) state_y21 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[46])    state_y21 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[36]) state_y21 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y21 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y21 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[8]) state_y21 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y21 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[15]) state_y21 <= S_READ_WAIT;
+					if (accept_fls_w_b[25]) state_y21 <= S_READ_WAIT;
 					else if (wait_phase_s == 4'd7 && set_has_dirty_ctl[17]) state_y21 <= S_FLUSH_RWAIT;
 					else if (wait_phase_t == 4'd8 && fl_done_r) state_y21 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) state_y21 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[36]) state_y21 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61])    state_y21 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y21 <= (fl_evict_go_g[3]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y21 <= (fl_evict_go_g[9]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y21 <= S_IDLE;
 			endcase
 			case (state_y22)
 				S_IDLE: begin
-					if (accept_idle_w_b[3]) state_y22 <= S_READ_WAIT;
-					else if (start_fl_g[7]) state_y22 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[2]) state_y22 <= S_READ_WAIT;
+					else if (start_fl_g[10]) state_y22 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_n == 4'd9) state_y22 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y22 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y22 <= (!req_write_m[23]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y22 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[10]) state_y22 <= S_BYPASS_REQ;
+					else if (hit_r_m[10]) state_y22 <= (!req_write_m[10]) ? (saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y22 <= victim_dirty_ctl[9] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_o != 4'd0) state_y22 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_o != 4'd0) state_y22 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[37]) state_y22 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[26])    state_y22 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[37]) state_y22 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[47])    state_y22 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[37]) state_y22 <= S_BYPASS_WAIT;
 				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y22 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y22 <= saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_RET:  state_y22 <= saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[16]) state_y22 <= S_READ_WAIT;
+					if (accept_fls_w_b[26]) state_y22 <= S_READ_WAIT;
 					else if (wait_phase_p == 4'd7 && set_has_dirty_ctl[18]) state_y22 <= S_FLUSH_RWAIT;
 					else if (wait_phase_q == 4'd8 && fl_done_r_b) state_y22 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_r > 4'd5) state_y22 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[37]) state_y22 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[48])    state_y22 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y22 <= (fl_evict_go_g[4]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y22 <= (fl_evict_go_g[10]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y22 <= S_IDLE;
 			endcase
 			case (state_y23)
 				S_IDLE: begin
-					if (accept_idle_w_b[10]) state_y23 <= S_READ_WAIT;
-					else if (start_fl_g[2]) state_y23 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[3]) state_y23 <= S_READ_WAIT;
+					else if (start_fl_g[11]) state_y23 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_s == 4'd9) state_y23 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y23 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y23 <= (!req_write_m[23]) ? (saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y23 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[11]) state_y23 <= S_BYPASS_REQ;
+					else if (hit_r_m[11]) state_y23 <= (!req_write_m[11]) ? (saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y23 <= victim_dirty_ctl[10] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_t != 4'd0) state_y23 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_t != 4'd0) state_y23 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[38]) state_y23 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[63])    state_y23 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[38]) state_y23 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[40])    state_y23 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[38]) state_y23 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y23 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y23 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[10]) state_y23 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y23 <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[17]) state_y23 <= S_READ_WAIT;
+					if (accept_fls_w_b[27]) state_y23 <= S_READ_WAIT;
 					else if (wait_phase_m == 4'd7 && set_has_dirty_ctl[19]) state_y23 <= S_FLUSH_RWAIT;
 					else if (wait_phase_n == 4'd8 && fl_done_r_c) state_y23 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_o > 4'd5) state_y23 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[38]) state_y23 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63])    state_y23 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y23 <= (fl_evict_go_g[5]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y23 <= (fl_evict_go_g[11]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y23 <= S_IDLE;
 			endcase
 			case (state_y24)
 				S_IDLE: begin
-					if (accept_idle_w_b[5]) state_y24 <= S_READ_WAIT;
-					else if (start_fl_g[1]) state_y24 <= S_FLUSH_STEP;
+					if (accept_idle_w_b[4]) state_y24 <= S_READ_WAIT;
+					else if (start_fl_g[12]) state_y24 <= S_FLUSH_STEP;
 				end
 				S_READ_WAIT: if (wait_phase_p == 4'd9) state_y24 <= S_LOOKUP;
 				S_LOOKUP: begin
-					if (req_nc_m[23]) state_y24 <= S_BYPASS_REQ;
-					else if (hit_r_m[23]) state_y24 <= (!req_write_m[23]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
-					else state_y24 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+					if (req_nc_m[12]) state_y24 <= S_BYPASS_REQ;
+					else if (hit_r_m[12]) state_y24 <= (!req_write_m[12]) ? (saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y24 <= victim_dirty_ctl[11] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_q != 4'd0) state_y24 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_q != 4'd0) state_y24 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[39]) state_y24 <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[49])    state_y24 <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[39]) state_y24 <= S_REFILL_WAIT;
 				S_REFILL_WAIT: if (m_rsp_rg_q[41])    state_y24 <= S_WRITE_COMMIT;
 				S_BYPASS_REQ:  if (m_req_ready_b[39]) state_y24 <= S_BYPASS_WAIT;
-				S_BYPASS_WAIT: if (by_rsp_go_g[9]) state_y24 <= S_BYPASS_RET;
-				S_BYPASS_RET:  state_y24 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_BYPASS_WAIT: if (by_rsp_go_g[11]) state_y24 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y24 <= saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[18]) state_y24 <= S_READ_WAIT;
+					if (accept_fls_w_b[28]) state_y24 <= S_READ_WAIT;
 					else if (wait_phase_r == 4'd7 && set_has_dirty_ctl[20]) state_y24 <= S_FLUSH_RWAIT;
 					else if (wait_phase_s == 4'd8 && fl_done_r_d) state_y24 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_t > 4'd5) state_y24 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[39]) state_y24 <= S_FLUSH_WAIT;
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50])    state_y24 <= S_FLUSH_STEP;
-				S_FLUSH_READ:  state_y24 <= (fl_evict_go_g[6]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y24 <= (fl_evict_go_g[12]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
 				default: state_y24 <= S_IDLE;
 			endcase
 
+			case (state_y25)
+				S_IDLE: begin
+					if (accept_idle_w_b[5]) state_y25 <= S_READ_WAIT;
+					else if (start_fl_g[13]) state_y25 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y25 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[13]) state_y25 <= S_BYPASS_REQ;
+					else if (hit_r_m[13]) state_y25 <= (!req_write_m[13]) ? (saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y25 <= victim_dirty_ctl[12] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y25 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[6]) state_y25 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[9])    state_y25 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[6]) state_y25 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[16])     state_y25 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[6]) state_y25 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[12])   state_y25 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y25 <= saved_fl_c[9] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[29]) state_y25 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[0]) state_y25 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y25 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y25 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[6]) state_y25 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[10])    state_y25 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y25 <= (fl_evict_go_g[13]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y25 <= S_IDLE;
+			endcase
+			case (state_y26)
+				S_IDLE: begin
+					if (accept_idle_w_b[6]) state_y26 <= S_READ_WAIT;
+					else if (start_fl_g[14]) state_y26 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y26 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[14]) state_y26 <= S_BYPASS_REQ;
+					else if (hit_r_m[14]) state_y26 <= (!req_write_m[14]) ? (saved_fl_c[10] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y26 <= victim_dirty_ctl[13] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y26 <= saved_fl_c[11] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[8]) state_y26 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[18])    state_y26 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[8]) state_y26 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[14])     state_y26 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[8]) state_y26 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[13])   state_y26 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y26 <= saved_fl_c[12] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[30]) state_y26 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[16]) state_y26 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y26 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y26 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[8]) state_y26 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[28])    state_y26 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y26 <= (fl_evict_go_g[14]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y26 <= S_IDLE;
+			endcase
+			case (state_y27)
+				S_IDLE: begin
+					if (accept_idle_w_b[7]) state_y27 <= S_READ_WAIT;
+					else if (start_fl_g[15]) state_y27 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y27 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[15]) state_y27 <= S_BYPASS_REQ;
+					else if (hit_r_m[15]) state_y27 <= (!req_write_m[15]) ? (saved_fl_c[13] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y27 <= victim_dirty_ctl[14] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y27 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[10]) state_y27 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[0])    state_y27 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[10]) state_y27 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[33])     state_y27 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[10]) state_y27 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[14])   state_y27 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y27 <= saved_fl_c[15] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[31]) state_y27 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[1]) state_y27 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y27 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y27 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[10]) state_y27 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[1])    state_y27 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y27 <= (fl_evict_go_g[15]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y27 <= S_IDLE;
+			endcase
+			case (state_y28)
+				S_IDLE: begin
+					if (accept_idle_w_b[8]) state_y28 <= S_READ_WAIT;
+					else if (start_fl_g[16]) state_y28 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y28 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[16]) state_y28 <= S_BYPASS_REQ;
+					else if (hit_r_m[16]) state_y28 <= (!req_write_m[16]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y28 <= victim_dirty_ctl[15] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y28 <= saved_fl_c[1] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[20]) state_y28 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[9])    state_y28 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[20]) state_y28 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[35])     state_y28 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[20]) state_y28 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[15])   state_y28 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y28 <= saved_fl_c[2] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[0]) state_y28 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[0]) state_y28 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y28 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y28 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[20]) state_y28 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[10])    state_y28 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y28 <= (fl_evict_go_g[0]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y28 <= S_IDLE;
+			endcase
+			case (state_y29)
+				S_IDLE: begin
+					if (accept_idle_w_b[9]) state_y29 <= S_READ_WAIT;
+					else if (start_fl_g[17]) state_y29 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y29 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[17]) state_y29 <= S_BYPASS_REQ;
+					else if (hit_r_m[17]) state_y29 <= (!req_write_m[17]) ? (saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y29 <= victim_dirty_ctl[16] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y29 <= saved_fl_c[4] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[32]) state_y29 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[18])    state_y29 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[32]) state_y29 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[45])     state_y29 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[32]) state_y29 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[0])   state_y29 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y29 <= saved_fl_c[5] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[1]) state_y29 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[16]) state_y29 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y29 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y29 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[32]) state_y29 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[28])    state_y29 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y29 <= (fl_evict_go_g[1]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y29 <= S_IDLE;
+			endcase
+			case (state_y30)
+				S_IDLE: begin
+					if (accept_idle_w_b[10]) state_y30 <= S_READ_WAIT;
+					else if (start_fl_g[18]) state_y30 <= S_FLUSH_STEP;
+				end
+				S_READ_WAIT: if (wait_phase_am == 4'd9) state_y30 <= S_LOOKUP;
+				S_LOOKUP: begin
+					if (req_nc_m[18]) state_y30 <= S_BYPASS_REQ;
+					else if (hit_r_m[18]) state_y30 <= (!req_write_m[18]) ? (saved_fl_c[6] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
+					else state_y30 <= victim_dirty_ctl[17] ? S_EVICT_REQ : S_REFILL_REQ;
+				end
+				S_WRITE_COMMIT: if (wait_phase_an != 4'd0) state_y30 <= saved_fl_c[7] ? S_FLUSH_STEP : S_IDLE;
+				S_EVICT_REQ:   if (m_req_ready_b[33]) state_y30 <= S_EVICT_WAIT;
+				S_EVICT_WAIT:  if (m_rsp_wg_q[0])    state_y30 <= S_REFILL_REQ;
+				S_REFILL_REQ:  if (m_req_ready_b[33]) state_y30 <= S_REFILL_WAIT;
+				S_REFILL_WAIT: if (m_rsp_rg_q[29])     state_y30 <= S_WRITE_COMMIT;
+				S_BYPASS_REQ:  if (m_req_ready_b[33]) state_y30 <= S_BYPASS_WAIT;
+				S_BYPASS_WAIT: if (by_rsp_go_g[1])   state_y30 <= S_BYPASS_RET;
+				S_BYPASS_RET:  state_y30 <= saved_fl_c[8] ? S_FLUSH_STEP : S_IDLE;
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[2]) state_y30 <= S_READ_WAIT;
+					else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[1]) state_y30 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ap == 4'd8 && fl_done_r_f) state_y30 <= S_IDLE;
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) state_y30 <= S_FLUSH_READ;
+				S_FLUSH_EVICT: if (m_req_ready_b[33]) state_y30 <= S_FLUSH_WAIT;
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[1])    state_y30 <= S_FLUSH_STEP;
+				S_FLUSH_READ:  state_y30 <= (fl_evict_go_g[2]) ? S_FLUSH_EVICT : S_FLUSH_STEP;
+				default: state_y30 <= S_IDLE;
+			endcase
 			case (wp_st_b_0)
-				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[2]) begin wait_phase <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[19]) begin wait_phase <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase == 4'd9) begin wait_phase <= 4'd0; end
 				               else begin wait_phase <= next_wait_phase_0; end
-				S_LOOKUP:      if (!req_nc_m[20] && hit_r_m[20] && req_write_m[20]) begin wait_phase <= 4'd0; end
+				S_LOOKUP:      if (!req_nc_m[19] && hit_r_m[19] && req_write_m[19]) begin wait_phase <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase == 4'd0) begin wait_phase <= 4'd1; end
 				                else begin wait_phase <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[12]) begin wait_phase <= 4'd0; end
@@ -5637,14 +6043,14 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: if (wait_phase > 4'd5) begin wait_phase <= 4'd0; end
 				               else begin wait_phase <= next_wait_phase_2; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[0]) begin wait_phase <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_1)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[5]) begin wait_phase_b <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[12] || start_fl_g[20]) begin wait_phase_b <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_b == 4'd9) begin wait_phase_b <= 4'd0; end
 				               else begin wait_phase_b <= next_wait_phase_3; end
-				S_LOOKUP:      if (!req_nc_m[16] && hit_r_m[16] && req_write_m[16]) begin wait_phase_b <= 4'd0; end
+				S_LOOKUP:      if (!req_nc_m[20] && hit_r_m[20] && req_write_m[20]) begin wait_phase_b <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_b == 4'd0) begin wait_phase_b <= 4'd1; end
 				                else begin wait_phase_b <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[26]) begin wait_phase_b <= 4'd0; end
@@ -5664,21 +6070,21 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: if (wait_phase_b > 4'd5) begin wait_phase_b <= 4'd0; end
 				               else begin wait_phase_b <= next_wait_phase_5; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[1]) begin wait_phase_b <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_b <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_b <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_2)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[4]) begin wait_phase_c <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_c == 4'd9) begin wait_phase_c <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[13] || start_fl_g[21]) begin wait_phase_c <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_at == 4'd9) begin wait_phase_c <= 4'd0; end
 				               else begin wait_phase_c <= next_wait_phase_6; end
 				S_LOOKUP:      if (!req_nc_m[21] && hit_r_m[21] && req_write_m[21]) begin wait_phase_c <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_c == 4'd0) begin wait_phase_c <= 4'd1; end
+				S_WRITE_COMMIT: if (wait_phase_at == 4'd0) begin wait_phase_c <= 4'd1; end
 				                else begin wait_phase_c <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[23]) begin wait_phase_c <= 4'd0; end
 				S_FLUSH_STEP: begin
 					if (accept_flb1_w) begin wait_phase_c <= 4'd0;
 					end else begin
-						case (wait_phase_c)
+						case (wait_phase_at)
 							4'd3: begin wait_phase_c <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[21]) begin wait_phase_c <= 4'd0; end
 							      else begin wait_phase_c <= 4'd8; end
@@ -5687,17 +6093,17 @@ module atg_mc_l2 #(
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_c > 4'd5) begin wait_phase_c <= 4'd0; end
+				S_FLUSH_RWAIT: if (wait_phase_at > 4'd5) begin wait_phase_c <= 4'd0; end
 				               else begin wait_phase_c <= next_wait_phase_8; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[2]) begin wait_phase_c <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_c <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_c <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_3)
-				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[5]) begin wait_phase_d <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[14] || start_fl_g[22]) begin wait_phase_d <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_d == 4'd9) begin wait_phase_d <= 4'd0; end
 				               else begin wait_phase_d <= next_wait_phase_9; end
-				S_LOOKUP:      if (!req_nc_m[17] && hit_r_m[17] && req_write_m[17]) begin wait_phase_d <= 4'd0; end
+				S_LOOKUP:      if (!req_nc_m[22] && hit_r_m[22] && req_write_m[22]) begin wait_phase_d <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_d == 4'd0) begin wait_phase_d <= 4'd1; end
 				                else begin wait_phase_d <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[31]) begin wait_phase_d <= 4'd0; end
@@ -5716,14 +6122,14 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: if (wait_phase_d > 4'd5) begin wait_phase_d <= 4'd0; end
 				               else begin wait_phase_d <= next_wait_phase_11; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[3]) begin wait_phase_d <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_d <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_d <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_4)
-				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[6]) begin wait_phase_e <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[15] || start_fl_g[23]) begin wait_phase_e <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_e == 4'd9) begin wait_phase_e <= 4'd0; end
 				               else begin wait_phase_e <= next_wait_phase_12; end
-				S_LOOKUP:      if (!req_nc_m[22] && hit_r_m[22] && req_write_m[22]) begin wait_phase_e <= 4'd0; end
+				S_LOOKUP:      if (!req_nc_m[23] && hit_r_m[23] && req_write_m[23]) begin wait_phase_e <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_e == 4'd0) begin wait_phase_e <= 4'd1; end
 				                else begin wait_phase_e <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[4]) begin wait_phase_e <= 4'd0; end
@@ -5742,11 +6148,11 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: if (wait_phase_e > 4'd5) begin wait_phase_e <= 4'd0; end
 				               else begin wait_phase_e <= next_wait_phase_14; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[6]) begin wait_phase_e <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_e <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_e <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_5)
-				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[7]) begin wait_phase_f <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[16] || start_fl_g[24]) begin wait_phase_f <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_f == 4'd9) begin wait_phase_f <= 4'd0; end
 				               else begin wait_phase_f <= next_wait_phase_15; end
 				S_LOOKUP:      if (wp_lk_go_g[0]) begin wait_phase_f <= 4'd0; end
@@ -5768,19 +6174,19 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: if (wait_phase_f > 4'd5) begin wait_phase_f <= 4'd0; end
 				               else begin wait_phase_f <= next_wait_phase_17; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[7]) begin wait_phase_f <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_f <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_f <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_6)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[6]) begin wait_phase_g <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[17] || start_fl_g[25]) begin wait_phase_g <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_g == 4'd9) begin wait_phase_g <= 4'd0; end
 				               else begin wait_phase_g <= next_wait_phase_18; end
-				S_LOOKUP:      if (!req_nc_m[11] && hit_r_m[11] && req_write_m[11]) begin wait_phase_g <= 4'd0; end
+				S_LOOKUP:      if (!req_nc_m[0] && hit_r_m[0] && req_write_m[0]) begin wait_phase_g <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_g == 4'd0) begin wait_phase_g <= 4'd1; end
 				                else begin wait_phase_g <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[6]) begin wait_phase_g <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[19]) begin wait_phase_g <= 4'd0;
+					if (accept_fls_w_b[3]) begin wait_phase_g <= 4'd0;
 					end else begin
 						case (wait_phase_g)
 							4'd3: begin wait_phase_g <= 4'd4; end
@@ -5792,68 +6198,68 @@ module atg_mc_l2 #(
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_g > 4'd5) begin wait_phase_g <= 4'd0; end
-				               else begin wait_phase_g <= next_wait_phase_0; end
+				               else begin wait_phase_g <= next_wait_phase_20; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[8]) begin wait_phase_g <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_g <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_g <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_7)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[1]) begin wait_phase_h <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_h == 4'd9) begin wait_phase_h <= 4'd0; end
-				               else begin wait_phase_h <= next_wait_phase_1; end
-				S_LOOKUP:      if (!req_nc_m[21] && hit_r_m[21] && req_write_m[21]) begin wait_phase_h <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_h == 4'd0) begin wait_phase_h <= 4'd1; end
+				S_IDLE:        if (accept_idle_w_b[18] || start_fl_g[26]) begin wait_phase_h <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_al == 4'd9) begin wait_phase_h <= 4'd0; end
+				               else begin wait_phase_h <= next_wait_phase_21; end
+				S_LOOKUP:      if (!req_nc_m[1] && hit_r_m[1] && req_write_m[1]) begin wait_phase_h <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_al == 4'd0) begin wait_phase_h <= 4'd1; end
 				                else begin wait_phase_h <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[38]) begin wait_phase_h <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[20]) begin wait_phase_h <= 4'd0;
+					if (accept_fls_w_b[4]) begin wait_phase_h <= 4'd0;
 					end else begin
-						case (wait_phase_h)
+						case (wait_phase_al)
 							4'd3: begin wait_phase_h <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[15]) begin wait_phase_h <= 4'd0; end
 							      else begin wait_phase_h <= 4'd8; end
 							4'd8: begin wait_phase_h <= 4'd0; end
-							default: begin wait_phase_h <= next_wait_phase_2; end
+							default: begin wait_phase_h <= next_wait_phase_22; end
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_h > 4'd5) begin wait_phase_h <= 4'd0; end
-				               else begin wait_phase_h <= next_wait_phase_3; end
+				S_FLUSH_RWAIT: if (wait_phase_al > 4'd5) begin wait_phase_h <= 4'd0; end
+				               else begin wait_phase_h <= next_wait_phase_23; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[9]) begin wait_phase_h <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_h <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_h <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_8)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[2]) begin wait_phase_i <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_i == 4'd9) begin wait_phase_i <= 4'd0; end
-				               else begin wait_phase_i <= next_wait_phase_4; end
-				S_LOOKUP:      if (!req_nc_m[12] && hit_r_m[12] && req_write_m[12]) begin wait_phase_i <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_i == 4'd0) begin wait_phase_i <= 4'd1; end
+				S_IDLE:        if (accept_idle_w_b[19] || start_fl_g[27]) begin wait_phase_i <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_l == 4'd9) begin wait_phase_i <= 4'd0; end
+				               else begin wait_phase_i <= next_wait_phase_24; end
+				S_LOOKUP:      if (!req_nc_m[2] && hit_r_m[2] && req_write_m[2]) begin wait_phase_i <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_l == 4'd0) begin wait_phase_i <= 4'd1; end
 				                else begin wait_phase_i <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[8]) begin wait_phase_i <= 4'd0; end
 				S_FLUSH_STEP: begin
 					if (accept_fla_w) begin wait_phase_i <= 4'd0;
 					end else begin
-						case (wait_phase_i)
+						case (wait_phase_l)
 							4'd3: begin wait_phase_i <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[13]) begin wait_phase_i <= 4'd0; end
 							      else begin wait_phase_i <= 4'd8; end
 							4'd8: begin wait_phase_i <= 4'd0; end
-							default: begin wait_phase_i <= next_wait_phase_5; end
+							default: begin wait_phase_i <= next_wait_phase_25; end
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_i > 4'd5) begin wait_phase_i <= 4'd0; end
-				               else begin wait_phase_i <= next_wait_phase_6; end
+				S_FLUSH_RWAIT: if (wait_phase_l > 4'd5) begin wait_phase_i <= 4'd0; end
+				               else begin wait_phase_i <= next_wait_phase_26; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[10]) begin wait_phase_i <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_i <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_i <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_9)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[7]) begin wait_phase_j <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[28]) begin wait_phase_j <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_j == 4'd9) begin wait_phase_j <= 4'd0; end
-				               else begin wait_phase_j <= next_wait_phase_7; end
-				S_LOOKUP:      if (!req_nc_m[22] && hit_r_m[22] && req_write_m[22]) begin wait_phase_j <= 4'd0; end
+				               else begin wait_phase_j <= next_wait_phase_27; end
+				S_LOOKUP:      if (!req_nc_m[3] && hit_r_m[3] && req_write_m[3]) begin wait_phase_j <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_j == 4'd0) begin wait_phase_j <= 4'd1; end
 				                else begin wait_phase_j <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[16]) begin wait_phase_j <= 4'd0; end
@@ -5865,21 +6271,21 @@ module atg_mc_l2 #(
 							4'd7: if (set_has_dirty_ctl[8]) begin wait_phase_j <= 4'd0; end
 							      else begin wait_phase_j <= 4'd8; end
 							4'd8: begin wait_phase_j <= 4'd0; end
-							default: begin wait_phase_j <= next_wait_phase_8; end
+							default: begin wait_phase_j <= next_wait_phase_28; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_j > 4'd5) begin wait_phase_j <= 4'd0; end
-				               else begin wait_phase_j <= next_wait_phase_9; end
+				               else begin wait_phase_j <= next_wait_phase_29; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[11]) begin wait_phase_j <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_j <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_j <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_10)
-				S_IDLE:        if (accept_idle_w_b[1] || start_fl_g[4]) begin wait_phase_k <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[21] || start_fl_g[29]) begin wait_phase_k <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_k == 4'd9) begin wait_phase_k <= 4'd0; end
-				               else begin wait_phase_k <= next_wait_phase_10; end
-				S_LOOKUP:      if (!req_nc_m[13] && hit_r_m[13] && req_write_m[13]) begin wait_phase_k <= 4'd0; end
+				               else begin wait_phase_k <= next_wait_phase_30; end
+				S_LOOKUP:      if (!req_nc_m[4] && hit_r_m[4] && req_write_m[4]) begin wait_phase_k <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_k == 4'd0) begin wait_phase_k <= 4'd1; end
 				                else begin wait_phase_k <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[17]) begin wait_phase_k <= 4'd0; end
@@ -5891,876 +6297,876 @@ module atg_mc_l2 #(
 							4'd7: if (set_has_dirty_ctl[14]) begin wait_phase_k <= 4'd0; end
 							      else begin wait_phase_k <= 4'd8; end
 							4'd8: begin wait_phase_k <= 4'd0; end
-							default: begin wait_phase_k <= next_wait_phase_11; end
+							default: begin wait_phase_k <= next_wait_phase_31; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_k > 4'd5) begin wait_phase_k <= 4'd0; end
-				               else begin wait_phase_k <= next_wait_phase_12; end
+				               else begin wait_phase_k <= next_wait_phase_32; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[12]) begin wait_phase_k <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_k <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_k <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_11)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[5]) begin wait_phase_l <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[22] || start_fl_g[30]) begin wait_phase_l <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_l == 4'd9) begin wait_phase_l <= 4'd0; end
-				               else begin wait_phase_l <= next_wait_phase_13; end
+				               else begin wait_phase_l <= next_wait_phase_33; end
 				S_LOOKUP:      if (wp_lk_go_g[1]) begin wait_phase_l <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_l == 4'd0) begin wait_phase_l <= 4'd1; end
 				                else begin wait_phase_l <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[13]) begin wait_phase_l <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[21]) begin wait_phase_l <= 4'd0;
+					if (accept_fls_w_b[5]) begin wait_phase_l <= 4'd0;
 					end else begin
 						case (wait_phase_l)
 							4'd3: begin wait_phase_l <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[22]) begin wait_phase_l <= 4'd0; end
 							      else begin wait_phase_l <= 4'd8; end
 							4'd8: begin wait_phase_l <= 4'd0; end
-							default: begin wait_phase_l <= next_wait_phase_14; end
+							default: begin wait_phase_l <= next_wait_phase_34; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_l > 4'd5) begin wait_phase_l <= 4'd0; end
-				               else begin wait_phase_l <= next_wait_phase_15; end
+				               else begin wait_phase_l <= next_wait_phase_35; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49]) begin wait_phase_l <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_l <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_l <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_12)
-				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[6]) begin wait_phase_m <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[23] || start_fl_g[31]) begin wait_phase_m <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_m == 4'd9) begin wait_phase_m <= 4'd0; end
-				               else begin wait_phase_m <= next_wait_phase_16; end
+				               else begin wait_phase_m <= next_wait_phase_0; end
 				S_LOOKUP:      if (wp_lk_go_g[2]) begin wait_phase_m <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_m == 4'd0) begin wait_phase_m <= 4'd1; end
 				                else begin wait_phase_m <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[20]) begin wait_phase_m <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[22]) begin wait_phase_m <= 4'd0;
+					if (accept_fls_w_b[6]) begin wait_phase_m <= 4'd0;
 					end else begin
 						case (wait_phase_m)
 							4'd3: begin wait_phase_m <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[23]) begin wait_phase_m <= 4'd0; end
 							      else begin wait_phase_m <= 4'd8; end
 							4'd8: begin wait_phase_m <= 4'd0; end
-							default: begin wait_phase_m <= next_wait_phase_17; end
+							default: begin wait_phase_m <= next_wait_phase_1; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) begin wait_phase_m <= 4'd0; end
-				               else begin wait_phase_m <= next_wait_phase_18; end
+				               else begin wait_phase_m <= next_wait_phase_2; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50]) begin wait_phase_m <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_m <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_m <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_13)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[7]) begin wait_phase_n <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_n == 4'd9) begin wait_phase_n <= 4'd0; end
-				               else begin wait_phase_n <= next_wait_phase_19; end
+				S_IDLE:        if (accept_idle_w_b[24] || start_fl_g[32]) begin wait_phase_n <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ar == 4'd9) begin wait_phase_n <= 4'd0; end
+				               else begin wait_phase_n <= next_wait_phase_3; end
 				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_n <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_n == 4'd0) begin wait_phase_n <= 4'd1; end
+				S_WRITE_COMMIT: if (wait_phase_ar == 4'd0) begin wait_phase_n <= 4'd1; end
 				                else begin wait_phase_n <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[21]) begin wait_phase_n <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[23]) begin wait_phase_n <= 4'd0;
+					if (accept_fls_w_b[7]) begin wait_phase_n <= 4'd0;
 					end else begin
-						case (wait_phase_n)
+						case (wait_phase_ar)
 							4'd3: begin wait_phase_n <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[9]) begin wait_phase_n <= 4'd0; end
 							      else begin wait_phase_n <= 4'd8; end
 							4'd8: begin wait_phase_n <= 4'd0; end
-							default: begin wait_phase_n <= next_wait_phase_0; end
+							default: begin wait_phase_n <= next_wait_phase_4; end
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_n > 4'd5) begin wait_phase_n <= 4'd0; end
-				               else begin wait_phase_n <= next_wait_phase_1; end
+				S_FLUSH_RWAIT: if (wait_phase_ar > 4'd5) begin wait_phase_n <= 4'd0; end
+				               else begin wait_phase_n <= next_wait_phase_5; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_n <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_n <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_n <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_14)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[4]) begin wait_phase_o <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[25] || start_fl_g[33]) begin wait_phase_o <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_o == 4'd9) begin wait_phase_o <= 4'd0; end
-				               else begin wait_phase_o <= next_wait_phase_2; end
+				               else begin wait_phase_o <= next_wait_phase_6; end
 				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_o <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_o == 4'd0) begin wait_phase_o <= 4'd1; end
 				                else begin wait_phase_o <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[41]) begin wait_phase_o <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[24]) begin wait_phase_o <= 4'd0;
+					if (accept_fls_w_b[8]) begin wait_phase_o <= 4'd0;
 					end else begin
 						case (wait_phase_o)
 							4'd3: begin wait_phase_o <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[10]) begin wait_phase_o <= 4'd0; end
 							      else begin wait_phase_o <= 4'd8; end
 							4'd8: begin wait_phase_o <= 4'd0; end
-							default: begin wait_phase_o <= next_wait_phase_3; end
+							default: begin wait_phase_o <= next_wait_phase_7; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_o > 4'd5) begin wait_phase_o <= 4'd0; end
-				               else begin wait_phase_o <= next_wait_phase_4; end
+				               else begin wait_phase_o <= next_wait_phase_8; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[16]) begin wait_phase_o <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_o <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_o <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_15)
-				S_IDLE:        if (accept_idle_w_b[2] || start_fl_g[1]) begin wait_phase_p <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[26] || start_fl_g[34]) begin wait_phase_p <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_p == 4'd9) begin wait_phase_p <= 4'd0; end
-				               else begin wait_phase_p <= next_wait_phase_5; end
+				               else begin wait_phase_p <= next_wait_phase_9; end
 				S_LOOKUP:      if (wp_lk_go_g[5]) begin wait_phase_p <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_p == 4'd0) begin wait_phase_p <= 4'd1; end
 				                else begin wait_phase_p <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[42]) begin wait_phase_p <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[25]) begin wait_phase_p <= 4'd0;
+					if (accept_fls_w_b[9]) begin wait_phase_p <= 4'd0;
 					end else begin
 						case (wait_phase_p)
 							4'd3: begin wait_phase_p <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[11]) begin wait_phase_p <= 4'd0; end
 							      else begin wait_phase_p <= 4'd8; end
 							4'd8: begin wait_phase_p <= 4'd0; end
-							default: begin wait_phase_p <= next_wait_phase_6; end
+							default: begin wait_phase_p <= next_wait_phase_10; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_p > 4'd5) begin wait_phase_p <= 4'd0; end
-				               else begin wait_phase_p <= next_wait_phase_7; end
+				               else begin wait_phase_p <= next_wait_phase_11; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[13]) begin wait_phase_p <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_p <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_p <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_16)
-				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[2]) begin wait_phase_q <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[27] || start_fl_g[35]) begin wait_phase_q <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_q == 4'd9) begin wait_phase_q <= 4'd0; end
-				               else begin wait_phase_q <= next_wait_phase_8; end
+				               else begin wait_phase_q <= next_wait_phase_12; end
 				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_q <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_q == 4'd0) begin wait_phase_q <= 4'd1; end
 				                else begin wait_phase_q <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[43]) begin wait_phase_q <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[26]) begin wait_phase_q <= 4'd0;
+					if (accept_fls_w_b[10]) begin wait_phase_q <= 4'd0;
 					end else begin
 						case (wait_phase_q)
 							4'd3: begin wait_phase_q <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[12]) begin wait_phase_q <= 4'd0; end
 							      else begin wait_phase_q <= 4'd8; end
 							4'd8: begin wait_phase_q <= 4'd0; end
-							default: begin wait_phase_q <= next_wait_phase_9; end
+							default: begin wait_phase_q <= next_wait_phase_13; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_q > 4'd5) begin wait_phase_q <= 4'd0; end
-				               else begin wait_phase_q <= next_wait_phase_10; end
+				               else begin wait_phase_q <= next_wait_phase_14; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_q <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_q <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_q <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_17)
-				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[0]) begin wait_phase_r <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[36]) begin wait_phase_r <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_r == 4'd9) begin wait_phase_r <= 4'd0; end
-				               else begin wait_phase_r <= next_wait_phase_11; end
+				               else begin wait_phase_r <= next_wait_phase_15; end
 				S_LOOKUP:      if (wp_lk_go_g[7]) begin wait_phase_r <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_r == 4'd0) begin wait_phase_r <= 4'd1; end
 				                else begin wait_phase_r <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[22]) begin wait_phase_r <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[27]) begin wait_phase_r <= 4'd0;
+					if (accept_fls_w_b[11]) begin wait_phase_r <= 4'd0;
 					end else begin
 						case (wait_phase_r)
 							4'd3: begin wait_phase_r <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[13]) begin wait_phase_r <= 4'd0; end
 							      else begin wait_phase_r <= 4'd8; end
 							4'd8: begin wait_phase_r <= 4'd0; end
-							default: begin wait_phase_r <= next_wait_phase_12; end
+							default: begin wait_phase_r <= next_wait_phase_16; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_r > 4'd5) begin wait_phase_r <= 4'd0; end
-				               else begin wait_phase_r <= next_wait_phase_13; end
+				               else begin wait_phase_r <= next_wait_phase_17; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49]) begin wait_phase_r <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_r <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_r <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_18)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[4]) begin wait_phase_s <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[1] || start_fl_g[37]) begin wait_phase_s <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_s == 4'd9) begin wait_phase_s <= 4'd0; end
-				               else begin wait_phase_s <= next_wait_phase_14; end
+				               else begin wait_phase_s <= next_wait_phase_18; end
 				S_LOOKUP:      if (wp_lk_go_g[8]) begin wait_phase_s <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_s == 4'd0) begin wait_phase_s <= 4'd1; end
 				                else begin wait_phase_s <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[18]) begin wait_phase_s <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[28]) begin wait_phase_s <= 4'd0;
+					if (accept_fls_w_b[12]) begin wait_phase_s <= 4'd0;
 					end else begin
 						case (wait_phase_s)
 							4'd3: begin wait_phase_s <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[14]) begin wait_phase_s <= 4'd0; end
 							      else begin wait_phase_s <= 4'd8; end
 							4'd8: begin wait_phase_s <= 4'd0; end
-							default: begin wait_phase_s <= next_wait_phase_15; end
+							default: begin wait_phase_s <= next_wait_phase_19; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_s > 4'd5) begin wait_phase_s <= 4'd0; end
-				               else begin wait_phase_s <= next_wait_phase_16; end
+				               else begin wait_phase_s <= next_wait_phase_20; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50]) begin wait_phase_s <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_s <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_s <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_19)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[5]) begin wait_phase_t <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[2] || start_fl_g[38]) begin wait_phase_t <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_t == 4'd9) begin wait_phase_t <= 4'd0; end
-				               else begin wait_phase_t <= next_wait_phase_17; end
+				               else begin wait_phase_t <= next_wait_phase_21; end
 				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_t <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_t == 4'd0) begin wait_phase_t <= 4'd1; end
 				                else begin wait_phase_t <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[40]) begin wait_phase_t <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[29]) begin wait_phase_t <= 4'd0;
+					if (accept_fls_w_b[13]) begin wait_phase_t <= 4'd0;
 					end else begin
 						case (wait_phase_t)
 							4'd3: begin wait_phase_t <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[15]) begin wait_phase_t <= 4'd0; end
 							      else begin wait_phase_t <= 4'd8; end
 							4'd8: begin wait_phase_t <= 4'd0; end
-							default: begin wait_phase_t <= next_wait_phase_18; end
+							default: begin wait_phase_t <= next_wait_phase_22; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_t > 4'd5) begin wait_phase_t <= 4'd0; end
-				               else begin wait_phase_t <= next_wait_phase_19; end
+				               else begin wait_phase_t <= next_wait_phase_23; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_t <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_t <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_t <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_20)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[6]) begin wait_phase_u <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[39]) begin wait_phase_u <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_u == 4'd9) begin wait_phase_u <= 4'd0; end
-				               else begin wait_phase_u <= next_wait_phase_0; end
+				               else begin wait_phase_u <= next_wait_phase_24; end
 				S_LOOKUP:      if (wp_lk_go_g[10]) begin wait_phase_u <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_u == 4'd0) begin wait_phase_u <= 4'd1; end
 				                else begin wait_phase_u <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[41]) begin wait_phase_u <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[30]) begin wait_phase_u <= 4'd0;
+					if (accept_fls_w_b[14]) begin wait_phase_u <= 4'd0;
 					end else begin
 						case (wait_phase_u)
 							4'd3: begin wait_phase_u <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_u <= 4'd0; end
 							      else begin wait_phase_u <= 4'd8; end
 							4'd8: begin wait_phase_u <= 4'd0; end
-							default: begin wait_phase_u <= next_wait_phase_1; end
+							default: begin wait_phase_u <= next_wait_phase_25; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_u > 4'd5) begin wait_phase_u <= 4'd0; end
-				               else begin wait_phase_u <= next_wait_phase_2; end
+				               else begin wait_phase_u <= next_wait_phase_26; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[53]) begin wait_phase_u <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_u <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_u <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_21)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[7]) begin wait_phase_v <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_v == 4'd9) begin wait_phase_v <= 4'd0; end
-				               else begin wait_phase_v <= next_wait_phase_3; end
+				S_IDLE:        if (accept_idle_w_b[4] || start_fl_g[40]) begin wait_phase_v <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_as == 4'd9) begin wait_phase_v <= 4'd0; end
+				               else begin wait_phase_v <= next_wait_phase_27; end
 				S_LOOKUP:      if (wp_lk_go_g[11]) begin wait_phase_v <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_v == 4'd0) begin wait_phase_v <= 4'd1; end
+				S_WRITE_COMMIT: if (wait_phase_as == 4'd0) begin wait_phase_v <= 4'd1; end
 				                else begin wait_phase_v <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[42]) begin wait_phase_v <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[31]) begin wait_phase_v <= 4'd0;
+					if (accept_fls_w_b[15]) begin wait_phase_v <= 4'd0;
 					end else begin
-						case (wait_phase_v)
+						case (wait_phase_as)
 							4'd3: begin wait_phase_v <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[17]) begin wait_phase_v <= 4'd0; end
 							      else begin wait_phase_v <= 4'd8; end
 							4'd8: begin wait_phase_v <= 4'd0; end
-							default: begin wait_phase_v <= next_wait_phase_4; end
+							default: begin wait_phase_v <= next_wait_phase_28; end
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_v > 4'd5) begin wait_phase_v <= 4'd0; end
-				               else begin wait_phase_v <= next_wait_phase_5; end
+				S_FLUSH_RWAIT: if (wait_phase_as > 4'd5) begin wait_phase_v <= 4'd0; end
+				               else begin wait_phase_v <= next_wait_phase_29; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49]) begin wait_phase_v <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_v <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_v <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_22)
-				S_IDLE:        if (accept_idle_w_b[4] || start_fl_g[5]) begin wait_phase_w <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[41]) begin wait_phase_w <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_w == 4'd9) begin wait_phase_w <= 4'd0; end
-				               else begin wait_phase_w <= next_wait_phase_6; end
+				               else begin wait_phase_w <= next_wait_phase_30; end
 				S_LOOKUP:      if (wp_lk_go_g[12]) begin wait_phase_w <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_w == 4'd0) begin wait_phase_w <= 4'd1; end
 				                else begin wait_phase_w <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[43]) begin wait_phase_w <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[0]) begin wait_phase_w <= 4'd0;
+					if (accept_fls_w_b[16]) begin wait_phase_w <= 4'd0;
 					end else begin
 						case (wait_phase_w)
 							4'd3: begin wait_phase_w <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[18]) begin wait_phase_w <= 4'd0; end
 							      else begin wait_phase_w <= 4'd8; end
 							4'd8: begin wait_phase_w <= 4'd0; end
-							default: begin wait_phase_w <= next_wait_phase_7; end
+							default: begin wait_phase_w <= next_wait_phase_31; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_w > 4'd5) begin wait_phase_w <= 4'd0; end
-				               else begin wait_phase_w <= next_wait_phase_8; end
+				               else begin wait_phase_w <= next_wait_phase_32; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50]) begin wait_phase_w <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_w <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_w <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_23)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[1]) begin wait_phase_x <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[42]) begin wait_phase_x <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_x == 4'd9) begin wait_phase_x <= 4'd0; end
-				               else begin wait_phase_x <= next_wait_phase_9; end
+				               else begin wait_phase_x <= next_wait_phase_33; end
 				S_LOOKUP:      if (wp_lk_go_g[13]) begin wait_phase_x <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_x == 4'd0) begin wait_phase_x <= 4'd1; end
 				                else begin wait_phase_x <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[22]) begin wait_phase_x <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[1]) begin wait_phase_x <= 4'd0;
+					if (accept_fls_w_b[17]) begin wait_phase_x <= 4'd0;
 					end else begin
 						case (wait_phase_x)
 							4'd3: begin wait_phase_x <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[19]) begin wait_phase_x <= 4'd0; end
 							      else begin wait_phase_x <= 4'd8; end
 							4'd8: begin wait_phase_x <= 4'd0; end
-							default: begin wait_phase_x <= next_wait_phase_10; end
+							default: begin wait_phase_x <= next_wait_phase_34; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_x > 4'd5) begin wait_phase_x <= 4'd0; end
-				               else begin wait_phase_x <= next_wait_phase_11; end
+				               else begin wait_phase_x <= next_wait_phase_35; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_x <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_x <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_x <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_24)
-				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[2]) begin wait_phase_y <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[43]) begin wait_phase_y <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_y == 4'd9) begin wait_phase_y <= 4'd0; end
-				               else begin wait_phase_y <= next_wait_phase_12; end
+				               else begin wait_phase_y <= next_wait_phase_0; end
 				S_LOOKUP:      if (wp_lk_go_g[14]) begin wait_phase_y <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_y == 4'd0) begin wait_phase_y <= 4'd1; end
 				                else begin wait_phase_y <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[19]) begin wait_phase_y <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[2]) begin wait_phase_y <= 4'd0;
+					if (accept_fls_w_b[18]) begin wait_phase_y <= 4'd0;
 					end else begin
 						case (wait_phase_y)
 							4'd3: begin wait_phase_y <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[20]) begin wait_phase_y <= 4'd0; end
 							      else begin wait_phase_y <= 4'd8; end
 							4'd8: begin wait_phase_y <= 4'd0; end
-							default: begin wait_phase_y <= next_wait_phase_13; end
+							default: begin wait_phase_y <= next_wait_phase_1; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_y > 4'd5) begin wait_phase_y <= 4'd0; end
-				               else begin wait_phase_y <= next_wait_phase_14; end
+				               else begin wait_phase_y <= next_wait_phase_2; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[19]) begin wait_phase_y <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_y <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_y <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_25)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[1]) begin wait_phase_z <= 4'd0; end
-				S_READ_WAIT:   if (wait_phase_z == 4'd9) begin wait_phase_z <= 4'd0; end
-				               else begin wait_phase_z <= next_wait_phase_15; end
+				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[44]) begin wait_phase_z <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_aq == 4'd9) begin wait_phase_z <= 4'd0; end
+				               else begin wait_phase_z <= next_wait_phase_3; end
 				S_LOOKUP:      if (wp_lk_go_g[15]) begin wait_phase_z <= 4'd0; end
-				S_WRITE_COMMIT: if (wait_phase_z == 4'd0) begin wait_phase_z <= 4'd1; end
+				S_WRITE_COMMIT: if (wait_phase_aq == 4'd0) begin wait_phase_z <= 4'd1; end
 				                else begin wait_phase_z <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[24]) begin wait_phase_z <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[3]) begin wait_phase_z <= 4'd0;
+					if (accept_fls_w_b[19]) begin wait_phase_z <= 4'd0;
 					end else begin
-						case (wait_phase_z)
+						case (wait_phase_aq)
 							4'd3: begin wait_phase_z <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[21]) begin wait_phase_z <= 4'd0; end
 							      else begin wait_phase_z <= 4'd8; end
 							4'd8: begin wait_phase_z <= 4'd0; end
-							default: begin wait_phase_z <= next_wait_phase_16; end
+							default: begin wait_phase_z <= next_wait_phase_4; end
 						endcase
 					end
 				end
-				S_FLUSH_RWAIT: if (wait_phase_z > 4'd5) begin wait_phase_z <= 4'd0; end
-				               else begin wait_phase_z <= next_wait_phase_17; end
+				S_FLUSH_RWAIT: if (wait_phase_aq > 4'd5) begin wait_phase_z <= 4'd0; end
+				               else begin wait_phase_z <= next_wait_phase_5; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[20]) begin wait_phase_z <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_z <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_z <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_26)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[4]) begin wait_phase_aa <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[9] || start_fl_g[45]) begin wait_phase_aa <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_aa == 4'd9) begin wait_phase_aa <= 4'd0; end
-				               else begin wait_phase_aa <= next_wait_phase_18; end
+				               else begin wait_phase_aa <= next_wait_phase_6; end
 				S_LOOKUP:      if (wp_lk_go_g[0]) begin wait_phase_aa <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_aa == 4'd0) begin wait_phase_aa <= 4'd1; end
 				                else begin wait_phase_aa <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[25]) begin wait_phase_aa <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[4]) begin wait_phase_aa <= 4'd0;
+					if (accept_fls_w_b[20]) begin wait_phase_aa <= 4'd0;
 					end else begin
 						case (wait_phase_aa)
 							4'd3: begin wait_phase_aa <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[22]) begin wait_phase_aa <= 4'd0; end
 							      else begin wait_phase_aa <= 4'd8; end
 							4'd8: begin wait_phase_aa <= 4'd0; end
-							default: begin wait_phase_aa <= next_wait_phase_19; end
+							default: begin wait_phase_aa <= next_wait_phase_7; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_aa > 4'd5) begin wait_phase_aa <= 4'd0; end
-				               else begin wait_phase_aa <= next_wait_phase_0; end
+				               else begin wait_phase_aa <= next_wait_phase_8; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[21]) begin wait_phase_aa <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_aa <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_aa <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_27)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[5]) begin wait_phase_ab <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[46]) begin wait_phase_ab <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ab == 4'd9) begin wait_phase_ab <= 4'd0; end
-				               else begin wait_phase_ab <= next_wait_phase_1; end
+				               else begin wait_phase_ab <= next_wait_phase_9; end
 				S_LOOKUP:      if (wp_lk_go_g[1]) begin wait_phase_ab <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ab == 4'd0) begin wait_phase_ab <= 4'd1; end
 				                else begin wait_phase_ab <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[26]) begin wait_phase_ab <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[5]) begin wait_phase_ab <= 4'd0;
+					if (accept_fls_w_b[21]) begin wait_phase_ab <= 4'd0;
 					end else begin
 						case (wait_phase_ab)
 							4'd3: begin wait_phase_ab <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[23]) begin wait_phase_ab <= 4'd0; end
 							      else begin wait_phase_ab <= 4'd8; end
 							4'd8: begin wait_phase_ab <= 4'd0; end
-							default: begin wait_phase_ab <= next_wait_phase_2; end
+							default: begin wait_phase_ab <= next_wait_phase_10; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ab > 4'd5) begin wait_phase_ab <= 4'd0; end
-				               else begin wait_phase_ab <= next_wait_phase_3; end
+				               else begin wait_phase_ab <= next_wait_phase_11; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[22]) begin wait_phase_ab <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_ab <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_ab <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_48)
-				S_IDLE:        if (accept_idle_w_b[1] || start_fl_g[5]) begin wait_phase_ac <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[47]) begin wait_phase_ac <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ac == 4'd9) begin wait_phase_ac <= 4'd0; end
-				               else begin wait_phase_ac <= next_wait_phase_1; end
+				               else begin wait_phase_ac <= next_wait_phase_12; end
 				S_LOOKUP:      if (wp_lk_go_g[2]) begin wait_phase_ac <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ac == 4'd0) begin wait_phase_ac <= 4'd1; end
 				                else begin wait_phase_ac <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[16]) begin wait_phase_ac <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[3]) begin wait_phase_ac <= 4'd0;
+					if (accept_fls_w_b[22]) begin wait_phase_ac <= 4'd0;
 					end else begin
 						case (wait_phase_ac)
 							4'd3: begin wait_phase_ac <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[9]) begin wait_phase_ac <= 4'd0; end
 							      else begin wait_phase_ac <= 4'd8; end
 							4'd8: begin wait_phase_ac <= 4'd0; end
-							default: begin wait_phase_ac <= next_wait_phase_2; end
+							default: begin wait_phase_ac <= next_wait_phase_13; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ac > 4'd5) begin wait_phase_ac <= 4'd0; end
-				               else begin wait_phase_ac <= next_wait_phase_3; end
+				               else begin wait_phase_ac <= next_wait_phase_14; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[48]) begin wait_phase_ac <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_ac <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_ac <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_49)
-				S_IDLE:        if (accept_idle_w_b[2] || start_fl_g[5]) begin wait_phase_ad <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[12] || start_fl_g[0]) begin wait_phase_ad <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ad == 4'd9) begin wait_phase_ad <= 4'd0; end
-				               else begin wait_phase_ad <= next_wait_phase_1; end
+				               else begin wait_phase_ad <= next_wait_phase_15; end
 				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_ad <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ad == 4'd0) begin wait_phase_ad <= 4'd1; end
 				                else begin wait_phase_ad <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[17]) begin wait_phase_ad <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[4]) begin wait_phase_ad <= 4'd0;
+					if (accept_fls_w_b[23]) begin wait_phase_ad <= 4'd0;
 					end else begin
 						case (wait_phase_ad)
 							4'd3: begin wait_phase_ad <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[10]) begin wait_phase_ad <= 4'd0; end
 							      else begin wait_phase_ad <= 4'd8; end
 							4'd8: begin wait_phase_ad <= 4'd0; end
-							default: begin wait_phase_ad <= next_wait_phase_2; end
+							default: begin wait_phase_ad <= next_wait_phase_16; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ad > 4'd5) begin wait_phase_ad <= 4'd0; end
-				               else begin wait_phase_ad <= next_wait_phase_3; end
+				               else begin wait_phase_ad <= next_wait_phase_17; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49]) begin wait_phase_ad <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_ad <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_ad <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_50)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[5]) begin wait_phase_ae <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[13] || start_fl_g[1]) begin wait_phase_ae <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ae == 4'd9) begin wait_phase_ae <= 4'd0; end
-				               else begin wait_phase_ae <= next_wait_phase_1; end
+				               else begin wait_phase_ae <= next_wait_phase_18; end
 				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_ae <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ae == 4'd0) begin wait_phase_ae <= 4'd1; end
 				                else begin wait_phase_ae <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[18]) begin wait_phase_ae <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[5]) begin wait_phase_ae <= 4'd0;
+					if (accept_fls_w_b[24]) begin wait_phase_ae <= 4'd0;
 					end else begin
 						case (wait_phase_ae)
 							4'd3: begin wait_phase_ae <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[11]) begin wait_phase_ae <= 4'd0; end
 							      else begin wait_phase_ae <= 4'd8; end
 							4'd8: begin wait_phase_ae <= 4'd0; end
-							default: begin wait_phase_ae <= next_wait_phase_2; end
+							default: begin wait_phase_ae <= next_wait_phase_19; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ae > 4'd5) begin wait_phase_ae <= 4'd0; end
-				               else begin wait_phase_ae <= next_wait_phase_3; end
+				               else begin wait_phase_ae <= next_wait_phase_20; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50]) begin wait_phase_ae <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_ae <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_ae <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_51)
-				S_IDLE:        if (accept_idle_w_b[4] || start_fl_g[5]) begin wait_phase_af <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[14] || start_fl_g[2]) begin wait_phase_af <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_af == 4'd9) begin wait_phase_af <= 4'd0; end
-				               else begin wait_phase_af <= next_wait_phase_1; end
+				               else begin wait_phase_af <= next_wait_phase_21; end
 				S_LOOKUP:      if (wp_lk_go_g[5]) begin wait_phase_af <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_af == 4'd0) begin wait_phase_af <= 4'd1; end
 				                else begin wait_phase_af <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[19]) begin wait_phase_af <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[6]) begin wait_phase_af <= 4'd0;
+					if (accept_fls_w_b[25]) begin wait_phase_af <= 4'd0;
 					end else begin
 						case (wait_phase_af)
 							4'd3: begin wait_phase_af <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[12]) begin wait_phase_af <= 4'd0; end
 							      else begin wait_phase_af <= 4'd8; end
 							4'd8: begin wait_phase_af <= 4'd0; end
-							default: begin wait_phase_af <= next_wait_phase_2; end
+							default: begin wait_phase_af <= next_wait_phase_22; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_af > 4'd5) begin wait_phase_af <= 4'd0; end
-				               else begin wait_phase_af <= next_wait_phase_3; end
+				               else begin wait_phase_af <= next_wait_phase_23; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_af <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_af <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_af <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_52)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[5]) begin wait_phase_ag <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[15] || start_fl_g[3]) begin wait_phase_ag <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ag == 4'd9) begin wait_phase_ag <= 4'd0; end
-				               else begin wait_phase_ag <= next_wait_phase_1; end
+				               else begin wait_phase_ag <= next_wait_phase_24; end
 				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_ag <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ag == 4'd0) begin wait_phase_ag <= 4'd1; end
 				                else begin wait_phase_ag <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[20]) begin wait_phase_ag <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[7]) begin wait_phase_ag <= 4'd0;
+					if (accept_fls_w_b[26]) begin wait_phase_ag <= 4'd0;
 					end else begin
 						case (wait_phase_ag)
 							4'd3: begin wait_phase_ag <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[13]) begin wait_phase_ag <= 4'd0; end
 							      else begin wait_phase_ag <= 4'd8; end
 							4'd8: begin wait_phase_ag <= 4'd0; end
-							default: begin wait_phase_ag <= next_wait_phase_2; end
+							default: begin wait_phase_ag <= next_wait_phase_25; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ag > 4'd5) begin wait_phase_ag <= 4'd0; end
-				               else begin wait_phase_ag <= next_wait_phase_3; end
+				               else begin wait_phase_ag <= next_wait_phase_26; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[52]) begin wait_phase_ag <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_ag <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_ag <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_53)
-				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[5]) begin wait_phase_ah <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[16] || start_fl_g[4]) begin wait_phase_ah <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ah == 4'd9) begin wait_phase_ah <= 4'd0; end
-				               else begin wait_phase_ah <= next_wait_phase_1; end
+				               else begin wait_phase_ah <= next_wait_phase_27; end
 				S_LOOKUP:      if (wp_lk_go_g[7]) begin wait_phase_ah <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ah == 4'd0) begin wait_phase_ah <= 4'd1; end
 				                else begin wait_phase_ah <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[21]) begin wait_phase_ah <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[8]) begin wait_phase_ah <= 4'd0;
+					if (accept_fls_w_b[27]) begin wait_phase_ah <= 4'd0;
 					end else begin
 						case (wait_phase_ah)
 							4'd3: begin wait_phase_ah <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[14]) begin wait_phase_ah <= 4'd0; end
 							      else begin wait_phase_ah <= 4'd8; end
 							4'd8: begin wait_phase_ah <= 4'd0; end
-							default: begin wait_phase_ah <= next_wait_phase_2; end
+							default: begin wait_phase_ah <= next_wait_phase_28; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ah > 4'd5) begin wait_phase_ah <= 4'd0; end
-				               else begin wait_phase_ah <= next_wait_phase_3; end
+				               else begin wait_phase_ah <= next_wait_phase_29; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[53]) begin wait_phase_ah <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_ah <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_ah <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_54)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[5]) begin wait_phase_ai <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[17] || start_fl_g[5]) begin wait_phase_ai <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_ai == 4'd9) begin wait_phase_ai <= 4'd0; end
-				               else begin wait_phase_ai <= next_wait_phase_1; end
+				               else begin wait_phase_ai <= next_wait_phase_30; end
 				S_LOOKUP:      if (wp_lk_go_g[8]) begin wait_phase_ai <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_ai == 4'd0) begin wait_phase_ai <= 4'd1; end
 				                else begin wait_phase_ai <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[22]) begin wait_phase_ai <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) begin wait_phase_ai <= 4'd0;
+					if (accept_fls_w_b[28]) begin wait_phase_ai <= 4'd0;
 					end else begin
 						case (wait_phase_ai)
 							4'd3: begin wait_phase_ai <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[15]) begin wait_phase_ai <= 4'd0; end
 							      else begin wait_phase_ai <= 4'd8; end
 							4'd8: begin wait_phase_ai <= 4'd0; end
-							default: begin wait_phase_ai <= next_wait_phase_2; end
+							default: begin wait_phase_ai <= next_wait_phase_31; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ai > 4'd5) begin wait_phase_ai <= 4'd0; end
-				               else begin wait_phase_ai <= next_wait_phase_3; end
+				               else begin wait_phase_ai <= next_wait_phase_32; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[54]) begin wait_phase_ai <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_ai <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_ai <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_55)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[5]) begin wait_phase_aj <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[18] || start_fl_g[6]) begin wait_phase_aj <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_aj == 4'd9) begin wait_phase_aj <= 4'd0; end
-				               else begin wait_phase_aj <= next_wait_phase_1; end
+				               else begin wait_phase_aj <= next_wait_phase_33; end
 				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_aj <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_aj == 4'd0) begin wait_phase_aj <= 4'd1; end
 				                else begin wait_phase_aj <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[23]) begin wait_phase_aj <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[10]) begin wait_phase_aj <= 4'd0;
+					if (accept_fls_w_b[29]) begin wait_phase_aj <= 4'd0;
 					end else begin
 						case (wait_phase_aj)
 							4'd3: begin wait_phase_aj <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_aj <= 4'd0; end
 							      else begin wait_phase_aj <= 4'd8; end
 							4'd8: begin wait_phase_aj <= 4'd0; end
-							default: begin wait_phase_aj <= next_wait_phase_2; end
+							default: begin wait_phase_aj <= next_wait_phase_34; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_aj > 4'd5) begin wait_phase_aj <= 4'd0; end
-				               else begin wait_phase_aj <= next_wait_phase_3; end
+				               else begin wait_phase_aj <= next_wait_phase_35; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[55]) begin wait_phase_aj <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_aj <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_aj <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_28)
-				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[6]) begin wait_phase_nxt_r0 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[19] || start_fl_g[7]) begin wait_phase_nxt_r0 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r0 == 4'd9) begin wait_phase_nxt_r0 <= 4'd0; end
-				               else begin wait_phase_nxt_r0 <= next_wait_phase_4; end
+				               else begin wait_phase_nxt_r0 <= next_wait_phase_0; end
 				S_LOOKUP:      if (wp_lk_go_g[2]) begin wait_phase_nxt_r0 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r0 == 4'd0) begin wait_phase_nxt_r0 <= 4'd1; end
 				                else begin wait_phase_nxt_r0 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[27]) begin wait_phase_nxt_r0 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[6]) begin wait_phase_nxt_r0 <= 4'd0;
+					if (accept_fls_w_b[30]) begin wait_phase_nxt_r0 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r0)
 							4'd3: begin wait_phase_nxt_r0 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[9]) begin wait_phase_nxt_r0 <= 4'd0; end
 							      else begin wait_phase_nxt_r0 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r0 <= 4'd0; end
-							default: begin wait_phase_nxt_r0 <= next_wait_phase_5; end
+							default: begin wait_phase_nxt_r0 <= next_wait_phase_0; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r0 > 4'd5) begin wait_phase_nxt_r0 <= 4'd0; end
-				               else begin wait_phase_nxt_r0 <= next_wait_phase_6; end
+				               else begin wait_phase_nxt_r0 <= next_wait_phase_0; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[23]) begin wait_phase_nxt_r0 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_nxt_r0 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_nxt_r0 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_29)
-				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[7]) begin wait_phase_nxt_r1 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[8]) begin wait_phase_nxt_r1 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r1 == 4'd9) begin wait_phase_nxt_r1 <= 4'd0; end
-				               else begin wait_phase_nxt_r1 <= next_wait_phase_7; end
+				               else begin wait_phase_nxt_r1 <= next_wait_phase_1; end
 				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_nxt_r1 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r1 == 4'd0) begin wait_phase_nxt_r1 <= 4'd1; end
 				                else begin wait_phase_nxt_r1 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[28]) begin wait_phase_nxt_r1 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[7]) begin wait_phase_nxt_r1 <= 4'd0;
+					if (accept_fls_w_b[31]) begin wait_phase_nxt_r1 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r1)
 							4'd3: begin wait_phase_nxt_r1 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[10]) begin wait_phase_nxt_r1 <= 4'd0; end
 							      else begin wait_phase_nxt_r1 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r1 <= 4'd0; end
-							default: begin wait_phase_nxt_r1 <= next_wait_phase_8; end
+							default: begin wait_phase_nxt_r1 <= next_wait_phase_1; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r1 > 4'd5) begin wait_phase_nxt_r1 <= 4'd0; end
-				               else begin wait_phase_nxt_r1 <= next_wait_phase_9; end
+				               else begin wait_phase_nxt_r1 <= next_wait_phase_1; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[24]) begin wait_phase_nxt_r1 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_nxt_r1 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_nxt_r1 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_30)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[6]) begin wait_phase_nxt_r2 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[21] || start_fl_g[9]) begin wait_phase_nxt_r2 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r2 == 4'd9) begin wait_phase_nxt_r2 <= 4'd0; end
-				               else begin wait_phase_nxt_r2 <= next_wait_phase_10; end
+				               else begin wait_phase_nxt_r2 <= next_wait_phase_2; end
 				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_nxt_r2 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r2 == 4'd0) begin wait_phase_nxt_r2 <= 4'd1; end
 				                else begin wait_phase_nxt_r2 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[18]) begin wait_phase_nxt_r2 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[8]) begin wait_phase_nxt_r2 <= 4'd0;
+					if (accept_fls_w_b[0]) begin wait_phase_nxt_r2 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r2)
 							4'd3: begin wait_phase_nxt_r2 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[11]) begin wait_phase_nxt_r2 <= 4'd0; end
 							      else begin wait_phase_nxt_r2 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r2 <= 4'd0; end
-							default: begin wait_phase_nxt_r2 <= next_wait_phase_11; end
+							default: begin wait_phase_nxt_r2 <= next_wait_phase_2; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r2 > 4'd5) begin wait_phase_nxt_r2 <= 4'd0; end
-				               else begin wait_phase_nxt_r2 <= next_wait_phase_12; end
+				               else begin wait_phase_nxt_r2 <= next_wait_phase_2; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[25]) begin wait_phase_nxt_r2 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_nxt_r2 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_nxt_r2 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_31)
-				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[1]) begin wait_phase_nxt_r3 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[22] || start_fl_g[10]) begin wait_phase_nxt_r3 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r3 == 4'd9) begin wait_phase_nxt_r3 <= 4'd0; end
-				               else begin wait_phase_nxt_r3 <= next_wait_phase_13; end
+				               else begin wait_phase_nxt_r3 <= next_wait_phase_3; end
 				S_LOOKUP:      if (wp_lk_go_g[5]) begin wait_phase_nxt_r3 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r3 == 4'd0) begin wait_phase_nxt_r3 <= 4'd1; end
 				                else begin wait_phase_nxt_r3 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[30]) begin wait_phase_nxt_r3 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) begin wait_phase_nxt_r3 <= 4'd0;
+					if (accept_fls_w_b[1]) begin wait_phase_nxt_r3 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r3)
 							4'd3: begin wait_phase_nxt_r3 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[12]) begin wait_phase_nxt_r3 <= 4'd0; end
 							      else begin wait_phase_nxt_r3 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r3 <= 4'd0; end
-							default: begin wait_phase_nxt_r3 <= next_wait_phase_14; end
+							default: begin wait_phase_nxt_r3 <= next_wait_phase_3; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r3 > 4'd5) begin wait_phase_nxt_r3 <= 4'd0; end
-				               else begin wait_phase_nxt_r3 <= next_wait_phase_15; end
+				               else begin wait_phase_nxt_r3 <= next_wait_phase_3; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[26]) begin wait_phase_nxt_r3 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_nxt_r3 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_nxt_r3 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_32)
-				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[1]) begin wait_phase_nxt_r4 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[23] || start_fl_g[11]) begin wait_phase_nxt_r4 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r4 == 4'd9) begin wait_phase_nxt_r4 <= 4'd0; end
-				               else begin wait_phase_nxt_r4 <= next_wait_phase_16; end
+				               else begin wait_phase_nxt_r4 <= next_wait_phase_4; end
 				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_nxt_r4 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r4 == 4'd0) begin wait_phase_nxt_r4 <= 4'd1; end
 				                else begin wait_phase_nxt_r4 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[31]) begin wait_phase_nxt_r4 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[10]) begin wait_phase_nxt_r4 <= 4'd0;
+					if (accept_fls_w_b[2]) begin wait_phase_nxt_r4 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r4)
 							4'd3: begin wait_phase_nxt_r4 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[13]) begin wait_phase_nxt_r4 <= 4'd0; end
 							      else begin wait_phase_nxt_r4 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r4 <= 4'd0; end
-							default: begin wait_phase_nxt_r4 <= next_wait_phase_17; end
+							default: begin wait_phase_nxt_r4 <= next_wait_phase_4; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r4 > 4'd5) begin wait_phase_nxt_r4 <= 4'd0; end
-				               else begin wait_phase_nxt_r4 <= next_wait_phase_18; end
+				               else begin wait_phase_nxt_r4 <= next_wait_phase_4; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[54]) begin wait_phase_nxt_r4 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_nxt_r4 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_nxt_r4 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_33)
-				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[1]) begin wait_phase_nxt_r5 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[24] || start_fl_g[12]) begin wait_phase_nxt_r5 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r5 == 4'd9) begin wait_phase_nxt_r5 <= 4'd0; end
-				               else begin wait_phase_nxt_r5 <= next_wait_phase_19; end
+				               else begin wait_phase_nxt_r5 <= next_wait_phase_5; end
 				S_LOOKUP:      if (wp_lk_go_g[7]) begin wait_phase_nxt_r5 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r5 == 4'd0) begin wait_phase_nxt_r5 <= 4'd1; end
 				                else begin wait_phase_nxt_r5 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[39]) begin wait_phase_nxt_r5 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[11]) begin wait_phase_nxt_r5 <= 4'd0;
+					if (accept_fls_w_b[3]) begin wait_phase_nxt_r5 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r5)
 							4'd3: begin wait_phase_nxt_r5 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[14]) begin wait_phase_nxt_r5 <= 4'd0; end
 							      else begin wait_phase_nxt_r5 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r5 <= 4'd0; end
-							default: begin wait_phase_nxt_r5 <= next_wait_phase_0; end
+							default: begin wait_phase_nxt_r5 <= next_wait_phase_5; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r5 > 4'd5) begin wait_phase_nxt_r5 <= 4'd0; end
-				               else begin wait_phase_nxt_r5 <= next_wait_phase_1; end
+				               else begin wait_phase_nxt_r5 <= next_wait_phase_5; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[49]) begin wait_phase_nxt_r5 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_nxt_r5 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_nxt_r5 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_34)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[1]) begin wait_phase_nxt_r6 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[25] || start_fl_g[13]) begin wait_phase_nxt_r6 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r6 == 4'd9) begin wait_phase_nxt_r6 <= 4'd0; end
-				               else begin wait_phase_nxt_r6 <= next_wait_phase_2; end
+				               else begin wait_phase_nxt_r6 <= next_wait_phase_6; end
 				S_LOOKUP:      if (wp_lk_go_g[8]) begin wait_phase_nxt_r6 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r6 == 4'd0) begin wait_phase_nxt_r6 <= 4'd1; end
 				                else begin wait_phase_nxt_r6 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[44]) begin wait_phase_nxt_r6 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[12]) begin wait_phase_nxt_r6 <= 4'd0;
+					if (accept_fls_w_b[4]) begin wait_phase_nxt_r6 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r6)
 							4'd3: begin wait_phase_nxt_r6 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[15]) begin wait_phase_nxt_r6 <= 4'd0; end
 							      else begin wait_phase_nxt_r6 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r6 <= 4'd0; end
-							default: begin wait_phase_nxt_r6 <= next_wait_phase_3; end
+							default: begin wait_phase_nxt_r6 <= next_wait_phase_6; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r6 > 4'd5) begin wait_phase_nxt_r6 <= 4'd0; end
-				               else begin wait_phase_nxt_r6 <= next_wait_phase_4; end
+				               else begin wait_phase_nxt_r6 <= next_wait_phase_6; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[50]) begin wait_phase_nxt_r6 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_nxt_r6 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_nxt_r6 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_35)
-				S_IDLE:        if (accept_idle_w_b[1] || start_fl_g[1]) begin wait_phase_nxt_r7 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[26] || start_fl_g[14]) begin wait_phase_nxt_r7 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r7 == 4'd9) begin wait_phase_nxt_r7 <= 4'd0; end
-				               else begin wait_phase_nxt_r7 <= next_wait_phase_5; end
+				               else begin wait_phase_nxt_r7 <= next_wait_phase_7; end
 				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_nxt_r7 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r7 == 4'd0) begin wait_phase_nxt_r7 <= 4'd1; end
 				                else begin wait_phase_nxt_r7 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[17]) begin wait_phase_nxt_r7 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[3]) begin wait_phase_nxt_r7 <= 4'd0;
+					if (accept_fls_w_b[5]) begin wait_phase_nxt_r7 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r7)
 							4'd3: begin wait_phase_nxt_r7 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r7 <= 4'd0; end
 							      else begin wait_phase_nxt_r7 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r7 <= 4'd0; end
-							default: begin wait_phase_nxt_r7 <= next_wait_phase_6; end
+							default: begin wait_phase_nxt_r7 <= next_wait_phase_7; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r7 > 4'd5) begin wait_phase_nxt_r7 <= 4'd0; end
 				               else begin wait_phase_nxt_r7 <= next_wait_phase_7; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[51]) begin wait_phase_nxt_r7 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_nxt_r7 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_nxt_r7 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_36)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[1]) begin wait_phase_nxt_r8 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[27] || start_fl_g[15]) begin wait_phase_nxt_r8 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r8 == 4'd9) begin wait_phase_nxt_r8 <= 4'd0; end
 				               else begin wait_phase_nxt_r8 <= next_wait_phase_8; end
 				S_LOOKUP:      if (wp_lk_go_g[10]) begin wait_phase_nxt_r8 <= 4'd0; end
@@ -6768,259 +7174,259 @@ module atg_mc_l2 #(
 				                else begin wait_phase_nxt_r8 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[18]) begin wait_phase_nxt_r8 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[4]) begin wait_phase_nxt_r8 <= 4'd0;
+					if (accept_fls_w_b[6]) begin wait_phase_nxt_r8 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r8)
 							4'd3: begin wait_phase_nxt_r8 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r8 <= 4'd0; end
 							      else begin wait_phase_nxt_r8 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r8 <= 4'd0; end
-							default: begin wait_phase_nxt_r8 <= next_wait_phase_9; end
+							default: begin wait_phase_nxt_r8 <= next_wait_phase_8; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r8 > 4'd5) begin wait_phase_nxt_r8 <= 4'd0; end
-				               else begin wait_phase_nxt_r8 <= next_wait_phase_10; end
+				               else begin wait_phase_nxt_r8 <= next_wait_phase_8; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[52]) begin wait_phase_nxt_r8 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_nxt_r8 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_nxt_r8 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_37)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[1]) begin wait_phase_nxt_r9 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[16]) begin wait_phase_nxt_r9 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r9 == 4'd9) begin wait_phase_nxt_r9 <= 4'd0; end
-				               else begin wait_phase_nxt_r9 <= next_wait_phase_11; end
+				               else begin wait_phase_nxt_r9 <= next_wait_phase_9; end
 				S_LOOKUP:      if (wp_lk_go_g[11]) begin wait_phase_nxt_r9 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r9 == 4'd0) begin wait_phase_nxt_r9 <= 4'd1; end
 				                else begin wait_phase_nxt_r9 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[19]) begin wait_phase_nxt_r9 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[5]) begin wait_phase_nxt_r9 <= 4'd0;
+					if (accept_fls_w_b[7]) begin wait_phase_nxt_r9 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r9)
 							4'd3: begin wait_phase_nxt_r9 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r9 <= 4'd0; end
 							      else begin wait_phase_nxt_r9 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r9 <= 4'd0; end
-							default: begin wait_phase_nxt_r9 <= next_wait_phase_12; end
+							default: begin wait_phase_nxt_r9 <= next_wait_phase_9; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r9 > 4'd5) begin wait_phase_nxt_r9 <= 4'd0; end
-				               else begin wait_phase_nxt_r9 <= next_wait_phase_13; end
+				               else begin wait_phase_nxt_r9 <= next_wait_phase_9; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[53]) begin wait_phase_nxt_r9 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_nxt_r9 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_nxt_r9 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_38)
-				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[1]) begin wait_phase_nxt_r10 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[1] || start_fl_g[17]) begin wait_phase_nxt_r10 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r10 == 4'd9) begin wait_phase_nxt_r10 <= 4'd0; end
-				               else begin wait_phase_nxt_r10 <= next_wait_phase_14; end
+				               else begin wait_phase_nxt_r10 <= next_wait_phase_10; end
 				S_LOOKUP:      if (wp_lk_go_g[12]) begin wait_phase_nxt_r10 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r10 == 4'd0) begin wait_phase_nxt_r10 <= 4'd1; end
 				                else begin wait_phase_nxt_r10 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[24]) begin wait_phase_nxt_r10 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[6]) begin wait_phase_nxt_r10 <= 4'd0;
+					if (accept_fls_w_b[8]) begin wait_phase_nxt_r10 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r10)
 							4'd3: begin wait_phase_nxt_r10 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r10 <= 4'd0; end
 							      else begin wait_phase_nxt_r10 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r10 <= 4'd0; end
-							default: begin wait_phase_nxt_r10 <= next_wait_phase_15; end
+							default: begin wait_phase_nxt_r10 <= next_wait_phase_10; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r10 > 4'd5) begin wait_phase_nxt_r10 <= 4'd0; end
-				               else begin wait_phase_nxt_r10 <= next_wait_phase_16; end
+				               else begin wait_phase_nxt_r10 <= next_wait_phase_10; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[54]) begin wait_phase_nxt_r10 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_nxt_r10 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_nxt_r10 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_39)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[1]) begin wait_phase_nxt_r11 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[2] || start_fl_g[18]) begin wait_phase_nxt_r11 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r11 == 4'd9) begin wait_phase_nxt_r11 <= 4'd0; end
-				               else begin wait_phase_nxt_r11 <= next_wait_phase_17; end
+				               else begin wait_phase_nxt_r11 <= next_wait_phase_11; end
 				S_LOOKUP:      if (wp_lk_go_g[13]) begin wait_phase_nxt_r11 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r11 == 4'd0) begin wait_phase_nxt_r11 <= 4'd1; end
 				                else begin wait_phase_nxt_r11 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[25]) begin wait_phase_nxt_r11 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[7]) begin wait_phase_nxt_r11 <= 4'd0;
+					if (accept_fls_w_b[9]) begin wait_phase_nxt_r11 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r11)
 							4'd3: begin wait_phase_nxt_r11 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r11 <= 4'd0; end
 							      else begin wait_phase_nxt_r11 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r11 <= 4'd0; end
-							default: begin wait_phase_nxt_r11 <= next_wait_phase_18; end
+							default: begin wait_phase_nxt_r11 <= next_wait_phase_11; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r11 > 4'd5) begin wait_phase_nxt_r11 <= 4'd0; end
-				               else begin wait_phase_nxt_r11 <= next_wait_phase_19; end
+				               else begin wait_phase_nxt_r11 <= next_wait_phase_11; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[55]) begin wait_phase_nxt_r11 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_nxt_r11 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_nxt_r11 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_40)
-				S_IDLE:        if (accept_idle_w_b[9] || start_fl_g[0]) begin wait_phase_nxt_r12 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[19]) begin wait_phase_nxt_r12 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r12 == 4'd9) begin wait_phase_nxt_r12 <= 4'd0; end
-				               else begin wait_phase_nxt_r12 <= next_wait_phase_0; end
+				               else begin wait_phase_nxt_r12 <= next_wait_phase_12; end
 				S_LOOKUP:      if (wp_lk_go_g[14]) begin wait_phase_nxt_r12 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r12 == 4'd0) begin wait_phase_nxt_r12 <= 4'd1; end
 				                else begin wait_phase_nxt_r12 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[26]) begin wait_phase_nxt_r12 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[23]) begin wait_phase_nxt_r12 <= 4'd0;
+					if (accept_fls_w_b[10]) begin wait_phase_nxt_r12 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r12)
 							4'd3: begin wait_phase_nxt_r12 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r12 <= 4'd0; end
 							      else begin wait_phase_nxt_r12 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r12 <= 4'd0; end
-							default: begin wait_phase_nxt_r12 <= next_wait_phase_1; end
+							default: begin wait_phase_nxt_r12 <= next_wait_phase_12; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r12 > 4'd5) begin wait_phase_nxt_r12 <= 4'd0; end
-				               else begin wait_phase_nxt_r12 <= next_wait_phase_2; end
+				               else begin wait_phase_nxt_r12 <= next_wait_phase_12; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56]) begin wait_phase_nxt_r12 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_nxt_r12 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_nxt_r12 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_41)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[1]) begin wait_phase_nxt_r13 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[4] || start_fl_g[20]) begin wait_phase_nxt_r13 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r13 == 4'd9) begin wait_phase_nxt_r13 <= 4'd0; end
-				               else begin wait_phase_nxt_r13 <= next_wait_phase_3; end
+				               else begin wait_phase_nxt_r13 <= next_wait_phase_13; end
 				S_LOOKUP:      if (wp_lk_go_g[15]) begin wait_phase_nxt_r13 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r13 == 4'd0) begin wait_phase_nxt_r13 <= 4'd1; end
 				                else begin wait_phase_nxt_r13 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[27]) begin wait_phase_nxt_r13 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[9]) begin wait_phase_nxt_r13 <= 4'd0;
+					if (accept_fls_w_b[11]) begin wait_phase_nxt_r13 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r13)
 							4'd3: begin wait_phase_nxt_r13 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r13 <= 4'd0; end
 							      else begin wait_phase_nxt_r13 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r13 <= 4'd0; end
-							default: begin wait_phase_nxt_r13 <= next_wait_phase_4; end
+							default: begin wait_phase_nxt_r13 <= next_wait_phase_13; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r13 > 4'd5) begin wait_phase_nxt_r13 <= 4'd0; end
-				               else begin wait_phase_nxt_r13 <= next_wait_phase_5; end
+				               else begin wait_phase_nxt_r13 <= next_wait_phase_13; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60]) begin wait_phase_nxt_r13 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_nxt_r13 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_nxt_r13 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_42)
-				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[3]) begin wait_phase_nxt_r14 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[21]) begin wait_phase_nxt_r14 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r14 == 4'd9) begin wait_phase_nxt_r14 <= 4'd0; end
-				               else begin wait_phase_nxt_r14 <= next_wait_phase_6; end
+				               else begin wait_phase_nxt_r14 <= next_wait_phase_14; end
 				S_LOOKUP:      if (wp_lk_go_g[0]) begin wait_phase_nxt_r14 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r14 == 4'd0) begin wait_phase_nxt_r14 <= 4'd1; end
 				                else begin wait_phase_nxt_r14 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[28]) begin wait_phase_nxt_r14 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[21]) begin wait_phase_nxt_r14 <= 4'd0;
+					if (accept_fls_w_b[12]) begin wait_phase_nxt_r14 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r14)
 							4'd3: begin wait_phase_nxt_r14 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r14 <= 4'd0; end
 							      else begin wait_phase_nxt_r14 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r14 <= 4'd0; end
-							default: begin wait_phase_nxt_r14 <= next_wait_phase_7; end
+							default: begin wait_phase_nxt_r14 <= next_wait_phase_14; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r14 > 4'd5) begin wait_phase_nxt_r14 <= 4'd0; end
-				               else begin wait_phase_nxt_r14 <= next_wait_phase_8; end
+				               else begin wait_phase_nxt_r14 <= next_wait_phase_14; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61]) begin wait_phase_nxt_r14 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_nxt_r14 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_nxt_r14 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_43)
-				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[1]) begin wait_phase_nxt_r15 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[6] || start_fl_g[22]) begin wait_phase_nxt_r15 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r15 == 4'd9) begin wait_phase_nxt_r15 <= 4'd0; end
-				               else begin wait_phase_nxt_r15 <= next_wait_phase_9; end
+				               else begin wait_phase_nxt_r15 <= next_wait_phase_15; end
 				S_LOOKUP:      if (wp_lk_go_g[1]) begin wait_phase_nxt_r15 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r15 == 4'd0) begin wait_phase_nxt_r15 <= 4'd1; end
 				                else begin wait_phase_nxt_r15 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[19]) begin wait_phase_nxt_r15 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[11]) begin wait_phase_nxt_r15 <= 4'd0;
+					if (accept_fls_w_b[13]) begin wait_phase_nxt_r15 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r15)
 							4'd3: begin wait_phase_nxt_r15 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r15 <= 4'd0; end
 							      else begin wait_phase_nxt_r15 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r15 <= 4'd0; end
-							default: begin wait_phase_nxt_r15 <= next_wait_phase_10; end
+							default: begin wait_phase_nxt_r15 <= next_wait_phase_15; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r15 > 4'd5) begin wait_phase_nxt_r15 <= 4'd0; end
-				               else begin wait_phase_nxt_r15 <= next_wait_phase_11; end
+				               else begin wait_phase_nxt_r15 <= next_wait_phase_15; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[56]) begin wait_phase_nxt_r15 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_nxt_r15 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_nxt_r15 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_44)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[6]) begin wait_phase_nxt_r16 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[7] || start_fl_g[23]) begin wait_phase_nxt_r16 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r16 == 4'd9) begin wait_phase_nxt_r16 <= 4'd0; end
-				               else begin wait_phase_nxt_r16 <= next_wait_phase_12; end
+				               else begin wait_phase_nxt_r16 <= next_wait_phase_16; end
 				S_LOOKUP:      if (wp_lk_go_g[2]) begin wait_phase_nxt_r16 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r16 == 4'd0) begin wait_phase_nxt_r16 <= 4'd1; end
 				                else begin wait_phase_nxt_r16 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[24]) begin wait_phase_nxt_r16 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[11]) begin wait_phase_nxt_r16 <= 4'd0;
+					if (accept_fls_w_b[14]) begin wait_phase_nxt_r16 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r16)
 							4'd3: begin wait_phase_nxt_r16 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r16 <= 4'd0; end
 							      else begin wait_phase_nxt_r16 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r16 <= 4'd0; end
-							default: begin wait_phase_nxt_r16 <= next_wait_phase_13; end
+							default: begin wait_phase_nxt_r16 <= next_wait_phase_16; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r16 > 4'd5) begin wait_phase_nxt_r16 <= 4'd0; end
-				               else begin wait_phase_nxt_r16 <= next_wait_phase_14; end
+				               else begin wait_phase_nxt_r16 <= next_wait_phase_16; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[60]) begin wait_phase_nxt_r16 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_nxt_r16 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_nxt_r16 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_45)
-				S_IDLE:        if (accept_idle_w_b[3] || start_fl_g[1]) begin wait_phase_nxt_r17 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[8] || start_fl_g[24]) begin wait_phase_nxt_r17 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r17 == 4'd9) begin wait_phase_nxt_r17 <= 4'd0; end
-				               else begin wait_phase_nxt_r17 <= next_wait_phase_15; end
+				               else begin wait_phase_nxt_r17 <= next_wait_phase_17; end
 				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_nxt_r17 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r17 == 4'd0) begin wait_phase_nxt_r17 <= 4'd1; end
 				                else begin wait_phase_nxt_r17 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[25]) begin wait_phase_nxt_r17 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[21]) begin wait_phase_nxt_r17 <= 4'd0;
+					if (accept_fls_w_b[15]) begin wait_phase_nxt_r17 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r17)
 							4'd3: begin wait_phase_nxt_r17 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r17 <= 4'd0; end
 							      else begin wait_phase_nxt_r17 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r17 <= 4'd0; end
-							default: begin wait_phase_nxt_r17 <= next_wait_phase_16; end
+							default: begin wait_phase_nxt_r17 <= next_wait_phase_17; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r17 > 4'd5) begin wait_phase_nxt_r17 <= 4'd0; end
 				               else begin wait_phase_nxt_r17 <= next_wait_phase_17; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[61]) begin wait_phase_nxt_r17 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_nxt_r17 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_nxt_r17 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_46)
-				S_IDLE:        if (accept_idle_w_b[0] || start_fl_g[1]) begin wait_phase_nxt_r18 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[9] || start_fl_g[25]) begin wait_phase_nxt_r18 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r18 == 4'd9) begin wait_phase_nxt_r18 <= 4'd0; end
 				               else begin wait_phase_nxt_r18 <= next_wait_phase_18; end
 				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_nxt_r18 <= 4'd0; end
@@ -7028,47 +7434,831 @@ module atg_mc_l2 #(
 				                else begin wait_phase_nxt_r18 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[26]) begin wait_phase_nxt_r18 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[22]) begin wait_phase_nxt_r18 <= 4'd0;
+					if (accept_fls_w_b[16]) begin wait_phase_nxt_r18 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r18)
 							4'd3: begin wait_phase_nxt_r18 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r18 <= 4'd0; end
 							      else begin wait_phase_nxt_r18 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r18 <= 4'd0; end
-							default: begin wait_phase_nxt_r18 <= next_wait_phase_19; end
+							default: begin wait_phase_nxt_r18 <= next_wait_phase_18; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r18 > 4'd5) begin wait_phase_nxt_r18 <= 4'd0; end
-				               else begin wait_phase_nxt_r18 <= next_wait_phase_0; end
+				               else begin wait_phase_nxt_r18 <= next_wait_phase_18; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[62]) begin wait_phase_nxt_r18 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_nxt_r18 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_nxt_r18 <= 4'd0; end
 				default: begin end
 			endcase
 			case (wp_st_b_47)
-				S_IDLE:        if (accept_idle_w_b[5] || start_fl_g[1]) begin wait_phase_nxt_r19 <= 4'd0; end
+				S_IDLE:        if (accept_idle_w_b[10] || start_fl_g[26]) begin wait_phase_nxt_r19 <= 4'd0; end
 				S_READ_WAIT:   if (wait_phase_nxt_r19 == 4'd9) begin wait_phase_nxt_r19 <= 4'd0; end
-				               else begin wait_phase_nxt_r19 <= next_wait_phase_1; end
+				               else begin wait_phase_nxt_r19 <= next_wait_phase_19; end
 				S_LOOKUP:      if (wp_lk_go_g[5]) begin wait_phase_nxt_r19 <= 4'd0; end
 				S_WRITE_COMMIT: if (wait_phase_nxt_r19 == 4'd0) begin wait_phase_nxt_r19 <= 4'd1; end
 				                else begin wait_phase_nxt_r19 <= 4'd0; end
 				S_REFILL_WAIT: if (m_rsp_rg_q[27]) begin wait_phase_nxt_r19 <= 4'd0; end
 				S_FLUSH_STEP: begin
-					if (accept_fls_w_b[23]) begin wait_phase_nxt_r19 <= 4'd0;
+					if (accept_fls_w_b[17]) begin wait_phase_nxt_r19 <= 4'd0;
 					end else begin
 						case (wait_phase_nxt_r19)
 							4'd3: begin wait_phase_nxt_r19 <= 4'd4; end
 							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_nxt_r19 <= 4'd0; end
 							      else begin wait_phase_nxt_r19 <= 4'd8; end
 							4'd8: begin wait_phase_nxt_r19 <= 4'd0; end
-							default: begin wait_phase_nxt_r19 <= next_wait_phase_2; end
+							default: begin wait_phase_nxt_r19 <= next_wait_phase_19; end
 						endcase
 					end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_nxt_r19 > 4'd5) begin wait_phase_nxt_r19 <= 4'd0; end
-				               else begin wait_phase_nxt_r19 <= next_wait_phase_3; end
+				               else begin wait_phase_nxt_r19 <= next_wait_phase_19; end
 				S_FLUSH_WAIT:  if (m_rsp_wg_q[63]) begin wait_phase_nxt_r19 <= 4'd0; end
-				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_nxt_r19 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_nxt_r19 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_56)
+				S_IDLE:        if (accept_idle_w_b[11] || start_fl_g[27]) begin wait_phase_nxt_r20 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r20 == 4'd9) begin wait_phase_nxt_r20 <= 4'd0; end
+				               else begin wait_phase_nxt_r20 <= next_wait_phase_20; end
+				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_nxt_r20 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r20 == 4'd0) begin wait_phase_nxt_r20 <= 4'd1; end
+				                else begin wait_phase_nxt_r20 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[10]) begin wait_phase_nxt_r20 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[18]) begin wait_phase_nxt_r20 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r20)
+							4'd3: begin wait_phase_nxt_r20 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[20]) begin wait_phase_nxt_r20 <= 4'd0; end
+							      else begin wait_phase_nxt_r20 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r20 <= 4'd0; end
+							default: begin wait_phase_nxt_r20 <= next_wait_phase_20; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r20 > 4'd5) begin wait_phase_nxt_r20 <= 4'd0; end
+				               else begin wait_phase_nxt_r20 <= next_wait_phase_20; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[40]) begin wait_phase_nxt_r20 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_nxt_r20 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_57)
+				S_READ_WAIT: if (wait_phase_nxt_r21 == 4'd9) begin wait_phase_nxt_r21 <= 4'd0; end
+				             else begin wait_phase_nxt_r21 <= next_wait_phase_21; end
+				default:     begin wait_phase_nxt_r21 <= 4'd0; end
+			endcase
+			case (wp_st_b_58)
+				S_IDLE:        if (accept_idle_w_b[12] || start_fl_g[28]) begin wait_phase_nxt_r22 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r22 == 4'd9) begin wait_phase_nxt_r22 <= 4'd0; end
+				               else begin wait_phase_nxt_r22 <= next_wait_phase_22; end
+				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_nxt_r22 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r22 == 4'd0) begin wait_phase_nxt_r22 <= 4'd1; end
+				                else begin wait_phase_nxt_r22 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[12]) begin wait_phase_nxt_r22 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[19]) begin wait_phase_nxt_r22 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r22)
+							4'd3: begin wait_phase_nxt_r22 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[22]) begin wait_phase_nxt_r22 <= 4'd0; end
+							      else begin wait_phase_nxt_r22 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r22 <= 4'd0; end
+							default: begin wait_phase_nxt_r22 <= next_wait_phase_22; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r22 > 4'd5) begin wait_phase_nxt_r22 <= 4'd0; end
+				               else begin wait_phase_nxt_r22 <= next_wait_phase_22; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[42]) begin wait_phase_nxt_r22 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_nxt_r22 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_59)
+				S_IDLE:        if (accept_idle_w_b[13] || start_fl_g[29]) begin wait_phase_nxt_r23 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r23 == 4'd9) begin wait_phase_nxt_r23 <= 4'd0; end
+				               else begin wait_phase_nxt_r23 <= next_wait_phase_23; end
+				S_LOOKUP:      if (wp_lk_go_g[7]) begin wait_phase_nxt_r23 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r23 == 4'd0) begin wait_phase_nxt_r23 <= 4'd1; end
+				                else begin wait_phase_nxt_r23 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[13]) begin wait_phase_nxt_r23 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[20]) begin wait_phase_nxt_r23 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r23)
+							4'd3: begin wait_phase_nxt_r23 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[23]) begin wait_phase_nxt_r23 <= 4'd0; end
+							      else begin wait_phase_nxt_r23 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r23 <= 4'd0; end
+							default: begin wait_phase_nxt_r23 <= next_wait_phase_23; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r23 > 4'd5) begin wait_phase_nxt_r23 <= 4'd0; end
+				               else begin wait_phase_nxt_r23 <= next_wait_phase_23; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[43]) begin wait_phase_nxt_r23 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_nxt_r23 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_60)
+				S_READ_WAIT: if (wait_phase_nxt_r24 == 4'd9) begin wait_phase_nxt_r24 <= 4'd0; end
+				             else begin wait_phase_nxt_r24 <= next_wait_phase_24; end
+				default:     begin wait_phase_nxt_r24 <= 4'd0; end
+			endcase
+			case (wp_st_b_61)
+				S_IDLE:        if (accept_idle_w_b[14] || start_fl_g[30]) begin wait_phase_nxt_r25 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r25 == 4'd9) begin wait_phase_nxt_r25 <= 4'd0; end
+				               else begin wait_phase_nxt_r25 <= next_wait_phase_25; end
+				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_nxt_r25 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r25 == 4'd0) begin wait_phase_nxt_r25 <= 4'd1; end
+				                else begin wait_phase_nxt_r25 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[15]) begin wait_phase_nxt_r25 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[21]) begin wait_phase_nxt_r25 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r25)
+							4'd3: begin wait_phase_nxt_r25 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[1]) begin wait_phase_nxt_r25 <= 4'd0; end
+							      else begin wait_phase_nxt_r25 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r25 <= 4'd0; end
+							default: begin wait_phase_nxt_r25 <= next_wait_phase_25; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r25 > 4'd5) begin wait_phase_nxt_r25 <= 4'd0; end
+				               else begin wait_phase_nxt_r25 <= next_wait_phase_25; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[45]) begin wait_phase_nxt_r25 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_nxt_r25 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_62)
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r26 > 4'd5) begin wait_phase_nxt_r26 <= 4'd0; end
+				               else begin wait_phase_nxt_r26 <= next_wait_phase_26; end
+				default:       begin wait_phase_nxt_r26 <= 4'd0; end
+			endcase
+			case (wp_st_b_63)
+				S_READ_WAIT: if (wait_phase_nxt_r27 == 4'd9) begin wait_phase_nxt_r27 <= 4'd0; end
+				             else begin wait_phase_nxt_r27 <= next_wait_phase_27; end
+				default:     begin wait_phase_nxt_r27 <= 4'd0; end
+			endcase
+			case (wp_st_b_64)
+				S_IDLE:        if (accept_idle_w_b[15] || start_fl_g[31]) begin wait_phase_nxt_r28 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r28 == 4'd9) begin wait_phase_nxt_r28 <= 4'd0; end
+				               else begin wait_phase_nxt_r28 <= next_wait_phase_28; end
+				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_nxt_r28 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r28 == 4'd0) begin wait_phase_nxt_r28 <= 4'd1; end
+				                else begin wait_phase_nxt_r28 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[32]) begin wait_phase_nxt_r28 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[22]) begin wait_phase_nxt_r28 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r28)
+							4'd3: begin wait_phase_nxt_r28 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[14]) begin wait_phase_nxt_r28 <= 4'd0; end
+							      else begin wait_phase_nxt_r28 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r28 <= 4'd0; end
+							default: begin wait_phase_nxt_r28 <= next_wait_phase_28; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r28 > 4'd5) begin wait_phase_nxt_r28 <= 4'd0; end
+				               else begin wait_phase_nxt_r28 <= next_wait_phase_28; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[52]) begin wait_phase_nxt_r28 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_nxt_r28 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_65)
+				S_IDLE:        if (accept_idle_w_b[16] || start_fl_g[32]) begin wait_phase_nxt_r29 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r29 == 4'd9) begin wait_phase_nxt_r29 <= 4'd0; end
+				               else begin wait_phase_nxt_r29 <= next_wait_phase_29; end
+				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_nxt_r29 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r29 == 4'd0) begin wait_phase_nxt_r29 <= 4'd1; end
+				                else begin wait_phase_nxt_r29 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[21]) begin wait_phase_nxt_r29 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[23]) begin wait_phase_nxt_r29 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r29)
+							4'd3: begin wait_phase_nxt_r29 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[15]) begin wait_phase_nxt_r29 <= 4'd0; end
+							      else begin wait_phase_nxt_r29 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r29 <= 4'd0; end
+							default: begin wait_phase_nxt_r29 <= next_wait_phase_29; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r29 > 4'd5) begin wait_phase_nxt_r29 <= 4'd0; end
+				               else begin wait_phase_nxt_r29 <= next_wait_phase_29; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[19]) begin wait_phase_nxt_r29 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[0])) begin wait_phase_nxt_r29 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_66)
+				S_READ_WAIT: if (wait_phase_nxt_r30 == 4'd9) begin wait_phase_nxt_r30 <= 4'd0; end
+				             else begin wait_phase_nxt_r30 <= next_wait_phase_30; end
+				default:     begin wait_phase_nxt_r30 <= 4'd0; end
+			endcase
+			case (wp_st_b_67)
+				S_IDLE:        if (accept_idle_w_b[17] || start_fl_g[33]) begin wait_phase_nxt_r31 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r31 == 4'd9) begin wait_phase_nxt_r31 <= 4'd0; end
+				               else begin wait_phase_nxt_r31 <= next_wait_phase_31; end
+				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_nxt_r31 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r31 == 4'd0) begin wait_phase_nxt_r31 <= 4'd1; end
+				                else begin wait_phase_nxt_r31 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[31]) begin wait_phase_nxt_r31 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[24]) begin wait_phase_nxt_r31 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r31)
+							4'd3: begin wait_phase_nxt_r31 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[17]) begin wait_phase_nxt_r31 <= 4'd0; end
+							      else begin wait_phase_nxt_r31 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r31 <= 4'd0; end
+							default: begin wait_phase_nxt_r31 <= next_wait_phase_31; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r31 > 4'd5) begin wait_phase_nxt_r31 <= 4'd0; end
+				               else begin wait_phase_nxt_r31 <= next_wait_phase_31; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[55]) begin wait_phase_nxt_r31 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_nxt_r31 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_68)
+				S_IDLE:        if (accept_idle_w_b[18] || start_fl_g[34]) begin wait_phase_nxt_r32 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r32 == 4'd9) begin wait_phase_nxt_r32 <= 4'd0; end
+				               else begin wait_phase_nxt_r32 <= next_wait_phase_32; end
+				S_LOOKUP:      if (wp_lk_go_g[11]) begin wait_phase_nxt_r32 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r32 == 4'd0) begin wait_phase_nxt_r32 <= 4'd1; end
+				                else begin wait_phase_nxt_r32 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[34]) begin wait_phase_nxt_r32 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[25]) begin wait_phase_nxt_r32 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r32)
+							4'd3: begin wait_phase_nxt_r32 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[20]) begin wait_phase_nxt_r32 <= 4'd0; end
+							      else begin wait_phase_nxt_r32 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r32 <= 4'd0; end
+							default: begin wait_phase_nxt_r32 <= next_wait_phase_32; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r32 > 4'd5) begin wait_phase_nxt_r32 <= 4'd0; end
+				               else begin wait_phase_nxt_r32 <= next_wait_phase_32; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[57]) begin wait_phase_nxt_r32 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_nxt_r32 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_69)
+				S_READ_WAIT: if (wait_phase_nxt_r33 == 4'd9) begin wait_phase_nxt_r33 <= 4'd0; end
+				             else begin wait_phase_nxt_r33 <= next_wait_phase_33; end
+				default:     begin wait_phase_nxt_r33 <= 4'd0; end
+			endcase
+			case (wp_st_b_70)
+				S_IDLE:        if (accept_idle_w_b[19] || start_fl_g[35]) begin wait_phase_nxt_r34 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r34 == 4'd9) begin wait_phase_nxt_r34 <= 4'd0; end
+				               else begin wait_phase_nxt_r34 <= next_wait_phase_34; end
+				S_LOOKUP:      if (wp_lk_go_g[13]) begin wait_phase_nxt_r34 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r34 == 4'd0) begin wait_phase_nxt_r34 <= 4'd1; end
+				                else begin wait_phase_nxt_r34 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[30]) begin wait_phase_nxt_r34 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[26]) begin wait_phase_nxt_r34 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r34)
+							4'd3: begin wait_phase_nxt_r34 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[22]) begin wait_phase_nxt_r34 <= 4'd0; end
+							      else begin wait_phase_nxt_r34 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r34 <= 4'd0; end
+							default: begin wait_phase_nxt_r34 <= next_wait_phase_34; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r34 > 4'd5) begin wait_phase_nxt_r34 <= 4'd0; end
+				               else begin wait_phase_nxt_r34 <= next_wait_phase_34; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[59]) begin wait_phase_nxt_r34 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_nxt_r34 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_71)
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[36]) begin wait_phase_nxt_r35 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r35 == 4'd9) begin wait_phase_nxt_r35 <= 4'd0; end
+				               else begin wait_phase_nxt_r35 <= next_wait_phase_35; end
+				S_LOOKUP:      if (wp_lk_go_g[14]) begin wait_phase_nxt_r35 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r35 == 4'd0) begin wait_phase_nxt_r35 <= 4'd1; end
+				                else begin wait_phase_nxt_r35 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[37]) begin wait_phase_nxt_r35 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[24]) begin wait_phase_nxt_r35 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r35)
+							4'd3: begin wait_phase_nxt_r35 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[23]) begin wait_phase_nxt_r35 <= 4'd0; end
+							      else begin wait_phase_nxt_r35 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r35 <= 4'd0; end
+							default: begin wait_phase_nxt_r35 <= next_wait_phase_35; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r35 > 4'd5) begin wait_phase_nxt_r35 <= 4'd0; end
+				               else begin wait_phase_nxt_r35 <= next_wait_phase_35; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[60]) begin wait_phase_nxt_r35 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[15])) begin wait_phase_nxt_r35 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_72)
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[15]) begin wait_phase_ak <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ak == 4'd9) begin wait_phase_ak <= 4'd0; end
+				               else begin wait_phase_ak <= next_wait_phase_36; end
+				S_LOOKUP:      if (wp_lk_go_g[0]) begin wait_phase_ak <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ak == 4'd0) begin wait_phase_ak <= 4'd1; end
+				                else begin wait_phase_ak <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[1]) begin wait_phase_ak <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[1]) begin wait_phase_ak <= 4'd0;
+					end else begin
+						case (wait_phase_ak)
+							4'd3: begin wait_phase_ak <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[1]) begin wait_phase_ak <= 4'd0; end
+							      else begin wait_phase_ak <= 4'd8; end
+							4'd8: begin wait_phase_ak <= 4'd0; end
+							default: begin wait_phase_ak <= next_wait_phase_36; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ak > 4'd5) begin wait_phase_ak <= 4'd0; end
+				               else begin wait_phase_ak <= next_wait_phase_36; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[1]) begin wait_phase_ak <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[1])) begin wait_phase_ak <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_73)
+				S_IDLE:        if (accept_idle_w_b[21] || start_fl_g[16]) begin wait_phase_al <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_al == 4'd9) begin wait_phase_al <= 4'd0; end
+				               else begin wait_phase_al <= next_wait_phase_36; end
+				S_LOOKUP:      if (wp_lk_go_g[1]) begin wait_phase_al <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_al == 4'd0) begin wait_phase_al <= 4'd1; end
+				                else begin wait_phase_al <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[2]) begin wait_phase_al <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[2]) begin wait_phase_al <= 4'd0;
+					end else begin
+						case (wait_phase_al)
+							4'd3: begin wait_phase_al <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[2]) begin wait_phase_al <= 4'd0; end
+							      else begin wait_phase_al <= 4'd8; end
+							4'd8: begin wait_phase_al <= 4'd0; end
+							default: begin wait_phase_al <= next_wait_phase_36; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_al > 4'd5) begin wait_phase_al <= 4'd0; end
+				               else begin wait_phase_al <= next_wait_phase_36; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[2]) begin wait_phase_al <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[2])) begin wait_phase_al <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_74)
+				S_IDLE:        if (accept_idle_w_b[22] || start_fl_g[17]) begin wait_phase_am <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_am == 4'd9) begin wait_phase_am <= 4'd0; end
+				               else begin wait_phase_am <= next_wait_phase_37; end
+				S_LOOKUP:      if (wp_lk_go_g[2]) begin wait_phase_am <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_am == 4'd0) begin wait_phase_am <= 4'd1; end
+				                else begin wait_phase_am <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[3]) begin wait_phase_am <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[3]) begin wait_phase_am <= 4'd0;
+					end else begin
+						case (wait_phase_am)
+							4'd3: begin wait_phase_am <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[3]) begin wait_phase_am <= 4'd0; end
+							      else begin wait_phase_am <= 4'd8; end
+							4'd8: begin wait_phase_am <= 4'd0; end
+							default: begin wait_phase_am <= next_wait_phase_37; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_am > 4'd5) begin wait_phase_am <= 4'd0; end
+				               else begin wait_phase_am <= next_wait_phase_37; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[3]) begin wait_phase_am <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_am <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_75)
+				S_IDLE:        if (accept_idle_w_b[23] || start_fl_g[18]) begin wait_phase_an <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_an == 4'd9) begin wait_phase_an <= 4'd0; end
+				               else begin wait_phase_an <= next_wait_phase_37; end
+				S_LOOKUP:      if (wp_lk_go_g[3]) begin wait_phase_an <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_an == 4'd0) begin wait_phase_an <= 4'd1; end
+				                else begin wait_phase_an <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[4]) begin wait_phase_an <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[4]) begin wait_phase_an <= 4'd0;
+					end else begin
+						case (wait_phase_an)
+							4'd3: begin wait_phase_an <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[4]) begin wait_phase_an <= 4'd0; end
+							      else begin wait_phase_an <= 4'd8; end
+							4'd8: begin wait_phase_an <= 4'd0; end
+							default: begin wait_phase_an <= next_wait_phase_37; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_an > 4'd5) begin wait_phase_an <= 4'd0; end
+				               else begin wait_phase_an <= next_wait_phase_37; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[4]) begin wait_phase_an <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[4])) begin wait_phase_an <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_76)
+				S_IDLE:        if (accept_idle_w_b[24] || start_fl_g[19]) begin wait_phase_ao <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ao == 4'd9) begin wait_phase_ao <= 4'd0; end
+				               else begin wait_phase_ao <= next_wait_phase_38; end
+				S_LOOKUP:      if (wp_lk_go_g[4]) begin wait_phase_ao <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ao == 4'd0) begin wait_phase_ao <= 4'd1; end
+				                else begin wait_phase_ao <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[5]) begin wait_phase_ao <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[5]) begin wait_phase_ao <= 4'd0;
+					end else begin
+						case (wait_phase_ao)
+							4'd3: begin wait_phase_ao <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[5]) begin wait_phase_ao <= 4'd0; end
+							      else begin wait_phase_ao <= 4'd8; end
+							4'd8: begin wait_phase_ao <= 4'd0; end
+							default: begin wait_phase_ao <= next_wait_phase_38; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ao > 4'd5) begin wait_phase_ao <= 4'd0; end
+				               else begin wait_phase_ao <= next_wait_phase_38; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[5]) begin wait_phase_ao <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[5])) begin wait_phase_ao <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_77)
+				S_IDLE:        if (accept_idle_w_b[25] || start_fl_g[20]) begin wait_phase_ap <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ap == 4'd9) begin wait_phase_ap <= 4'd0; end
+				               else begin wait_phase_ap <= next_wait_phase_38; end
+				S_LOOKUP:      if (wp_lk_go_g[5]) begin wait_phase_ap <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ap == 4'd0) begin wait_phase_ap <= 4'd1; end
+				                else begin wait_phase_ap <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[6]) begin wait_phase_ap <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[6]) begin wait_phase_ap <= 4'd0;
+					end else begin
+						case (wait_phase_ap)
+							4'd3: begin wait_phase_ap <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[6]) begin wait_phase_ap <= 4'd0; end
+							      else begin wait_phase_ap <= 4'd8; end
+							4'd8: begin wait_phase_ap <= 4'd0; end
+							default: begin wait_phase_ap <= next_wait_phase_38; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ap > 4'd5) begin wait_phase_ap <= 4'd0; end
+				               else begin wait_phase_ap <= next_wait_phase_38; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[6]) begin wait_phase_ap <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[6])) begin wait_phase_ap <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_81)
+				S_IDLE:        if (accept_idle_w_b[22] || start_fl_g[22]) begin wait_phase_aq <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_aq == 4'd9) begin wait_phase_aq <= 4'd0; end
+				               else begin wait_phase_aq <= next_wait_phase_36; end
+				S_LOOKUP:      if (wp_lk_go_g[10]) begin wait_phase_aq <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_aq == 4'd0) begin wait_phase_aq <= 4'd1; end
+				                else begin wait_phase_aq <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[10]) begin wait_phase_aq <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[20]) begin wait_phase_aq <= 4'd0;
+					end else begin
+						case (wait_phase_aq)
+							4'd3: begin wait_phase_aq <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[3]) begin wait_phase_aq <= 4'd0; end
+							      else begin wait_phase_aq <= 4'd8; end
+							4'd8: begin wait_phase_aq <= 4'd0; end
+							default: begin wait_phase_aq <= next_wait_phase_36; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_aq > 4'd5) begin wait_phase_aq <= 4'd0; end
+				               else begin wait_phase_aq <= next_wait_phase_36; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[32]) begin wait_phase_aq <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[14])) begin wait_phase_aq <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_82)
+				S_IDLE:        if (accept_idle_w_b[23] || start_fl_g[23]) begin wait_phase_ar <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ar == 4'd9) begin wait_phase_ar <= 4'd0; end
+				               else begin wait_phase_ar <= next_wait_phase_37; end
+				S_LOOKUP:      if (wp_lk_go_g[11]) begin wait_phase_ar <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ar == 4'd0) begin wait_phase_ar <= 4'd1; end
+				                else begin wait_phase_ar <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[11]) begin wait_phase_ar <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[22]) begin wait_phase_ar <= 4'd0;
+					end else begin
+						case (wait_phase_ar)
+							4'd3: begin wait_phase_ar <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[18]) begin wait_phase_ar <= 4'd0; end
+							      else begin wait_phase_ar <= 4'd8; end
+							4'd8: begin wait_phase_ar <= 4'd0; end
+							default: begin wait_phase_ar <= next_wait_phase_37; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ar > 4'd5) begin wait_phase_ar <= 4'd0; end
+				               else begin wait_phase_ar <= next_wait_phase_37; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[33]) begin wait_phase_ar <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[3])) begin wait_phase_ar <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_87)
+				S_IDLE:        if (accept_idle_w_b[24] || start_fl_g[24]) begin wait_phase_as <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_as == 4'd9) begin wait_phase_as <= 4'd0; end
+				               else begin wait_phase_as <= next_wait_phase_38; end
+				S_LOOKUP:      if (wp_lk_go_g[12]) begin wait_phase_as <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_as == 4'd0) begin wait_phase_as <= 4'd1; end
+				                else begin wait_phase_as <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[12]) begin wait_phase_as <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[25]) begin wait_phase_as <= 4'd0;
+					end else begin
+						case (wait_phase_as)
+							4'd3: begin wait_phase_as <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[19]) begin wait_phase_as <= 4'd0; end
+							      else begin wait_phase_as <= 4'd8; end
+							4'd8: begin wait_phase_as <= 4'd0; end
+							default: begin wait_phase_as <= next_wait_phase_38; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_as > 4'd5) begin wait_phase_as <= 4'd0; end
+				               else begin wait_phase_as <= next_wait_phase_38; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[34]) begin wait_phase_as <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_as <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_88)
+				S_IDLE:        if (accept_idle_w_b[25] || start_fl_g[25]) begin wait_phase_at <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_at == 4'd9) begin wait_phase_at <= 4'd0; end
+				               else begin wait_phase_at <= next_wait_phase_38; end
+				S_LOOKUP:      if (wp_lk_go_g[13]) begin wait_phase_at <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_at == 4'd0) begin wait_phase_at <= 4'd1; end
+				                else begin wait_phase_at <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[13]) begin wait_phase_at <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[27]) begin wait_phase_at <= 4'd0;
+					end else begin
+						case (wait_phase_at)
+							4'd3: begin wait_phase_at <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[22]) begin wait_phase_at <= 4'd0; end
+							      else begin wait_phase_at <= 4'd8; end
+							4'd8: begin wait_phase_at <= 4'd0; end
+							default: begin wait_phase_at <= next_wait_phase_38; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_at > 4'd5) begin wait_phase_at <= 4'd0; end
+				               else begin wait_phase_at <= next_wait_phase_38; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[35]) begin wait_phase_at <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_at <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_89)
+				S_IDLE:        if (accept_idle_w_b[18] || start_fl_g[40]) begin wait_phase_au <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_au == 4'd9) begin wait_phase_au <= 4'd0; end
+				               else begin wait_phase_au <= next_wait_phase_20; end
+				S_LOOKUP:      if (wp_lk_go_g[8]) begin wait_phase_au <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_au == 4'd0) begin wait_phase_au <= 4'd1; end
+				                else begin wait_phase_au <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[20]) begin wait_phase_au <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[20]) begin wait_phase_au <= 4'd0;
+					end else begin
+						case (wait_phase_au)
+							4'd3: begin wait_phase_au <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[16]) begin wait_phase_au <= 4'd0; end
+							      else begin wait_phase_au <= 4'd8; end
+							4'd8: begin wait_phase_au <= 4'd0; end
+							default: begin wait_phase_au <= next_wait_phase_20; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_au > 4'd5) begin wait_phase_au <= 4'd0; end
+				               else begin wait_phase_au <= next_wait_phase_20; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[36]) begin wait_phase_au <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_au <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_90)
+				S_IDLE:        if (accept_idle_w_b[19] || start_fl_g[41]) begin wait_phase_av <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_av == 4'd9) begin wait_phase_av <= 4'd0; end
+				               else begin wait_phase_av <= next_wait_phase_22; end
+				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_av <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_av == 4'd0) begin wait_phase_av <= 4'd1; end
+				                else begin wait_phase_av <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[21]) begin wait_phase_av <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[21]) begin wait_phase_av <= 4'd0;
+					end else begin
+						case (wait_phase_av)
+							4'd3: begin wait_phase_av <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[17]) begin wait_phase_av <= 4'd0; end
+							      else begin wait_phase_av <= 4'd8; end
+							4'd8: begin wait_phase_av <= 4'd0; end
+							default: begin wait_phase_av <= next_wait_phase_22; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_av > 4'd5) begin wait_phase_av <= 4'd0; end
+				               else begin wait_phase_av <= next_wait_phase_22; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[37]) begin wait_phase_av <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_av <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_91)
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[42]) begin wait_phase_aw <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_aw == 4'd9) begin wait_phase_aw <= 4'd0; end
+				               else begin wait_phase_aw <= next_wait_phase_23; end
+				S_LOOKUP:      if (wp_lk_go_g[10]) begin wait_phase_aw <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_aw == 4'd0) begin wait_phase_aw <= 4'd1; end
+				                else begin wait_phase_aw <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[22]) begin wait_phase_aw <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[22]) begin wait_phase_aw <= 4'd0;
+					end else begin
+						case (wait_phase_aw)
+							4'd3: begin wait_phase_aw <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[18]) begin wait_phase_aw <= 4'd0; end
+							      else begin wait_phase_aw <= 4'd8; end
+							4'd8: begin wait_phase_aw <= 4'd0; end
+							default: begin wait_phase_aw <= next_wait_phase_23; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_aw > 4'd5) begin wait_phase_aw <= 4'd0; end
+				               else begin wait_phase_aw <= next_wait_phase_23; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[38]) begin wait_phase_aw <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[10])) begin wait_phase_aw <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_92)
+				S_IDLE:        if (accept_idle_w_b[21] || start_fl_g[43]) begin wait_phase_ax <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ax == 4'd9) begin wait_phase_ax <= 4'd0; end
+				               else begin wait_phase_ax <= next_wait_phase_25; end
+				S_LOOKUP:      if (wp_lk_go_g[11]) begin wait_phase_ax <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ax == 4'd0) begin wait_phase_ax <= 4'd1; end
+				                else begin wait_phase_ax <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[23]) begin wait_phase_ax <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[23]) begin wait_phase_ax <= 4'd0;
+					end else begin
+						case (wait_phase_ax)
+							4'd3: begin wait_phase_ax <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[19]) begin wait_phase_ax <= 4'd0; end
+							      else begin wait_phase_ax <= 4'd8; end
+							4'd8: begin wait_phase_ax <= 4'd0; end
+							default: begin wait_phase_ax <= next_wait_phase_25; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ax > 4'd5) begin wait_phase_ax <= 4'd0; end
+				               else begin wait_phase_ax <= next_wait_phase_25; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[39]) begin wait_phase_ax <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[11])) begin wait_phase_ax <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_93)
+				S_IDLE:        if (accept_idle_w_b[22] || start_fl_g[44]) begin wait_phase_ay <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_ay == 4'd9) begin wait_phase_ay <= 4'd0; end
+				               else begin wait_phase_ay <= next_wait_phase_28; end
+				S_LOOKUP:      if (wp_lk_go_g[12]) begin wait_phase_ay <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_ay == 4'd0) begin wait_phase_ay <= 4'd1; end
+				                else begin wait_phase_ay <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[24]) begin wait_phase_ay <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[24]) begin wait_phase_ay <= 4'd0;
+					end else begin
+						case (wait_phase_ay)
+							4'd3: begin wait_phase_ay <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[20]) begin wait_phase_ay <= 4'd0; end
+							      else begin wait_phase_ay <= 4'd8; end
+							4'd8: begin wait_phase_ay <= 4'd0; end
+							default: begin wait_phase_ay <= next_wait_phase_28; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_ay > 4'd5) begin wait_phase_ay <= 4'd0; end
+				               else begin wait_phase_ay <= next_wait_phase_28; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[40]) begin wait_phase_ay <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[12])) begin wait_phase_ay <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_94)
+				S_IDLE:        if (accept_idle_w_b[23] || start_fl_g[45]) begin wait_phase_az <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_az == 4'd9) begin wait_phase_az <= 4'd0; end
+				               else begin wait_phase_az <= next_wait_phase_29; end
+				S_LOOKUP:      if (wp_lk_go_g[13]) begin wait_phase_az <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_az == 4'd0) begin wait_phase_az <= 4'd1; end
+				                else begin wait_phase_az <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[25]) begin wait_phase_az <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[25]) begin wait_phase_az <= 4'd0;
+					end else begin
+						case (wait_phase_az)
+							4'd3: begin wait_phase_az <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[21]) begin wait_phase_az <= 4'd0; end
+							      else begin wait_phase_az <= 4'd8; end
+							4'd8: begin wait_phase_az <= 4'd0; end
+							default: begin wait_phase_az <= next_wait_phase_29; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_az > 4'd5) begin wait_phase_az <= 4'd0; end
+				               else begin wait_phase_az <= next_wait_phase_29; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[41]) begin wait_phase_az <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[13])) begin wait_phase_az <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_78)
+				S_IDLE:        if (accept_idle_w_b[26] || start_fl_g[21]) begin wait_phase_nxt_r36 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r36 == 4'd9) begin wait_phase_nxt_r36 <= 4'd0; end
+				               else begin wait_phase_nxt_r36 <= next_wait_phase_36; end
+				S_LOOKUP:      if (wp_lk_go_g[6]) begin wait_phase_nxt_r36 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r36 == 4'd0) begin wait_phase_nxt_r36 <= 4'd1; end
+				                else begin wait_phase_nxt_r36 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[7]) begin wait_phase_nxt_r36 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[7]) begin wait_phase_nxt_r36 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r36)
+							4'd3: begin wait_phase_nxt_r36 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[7]) begin wait_phase_nxt_r36 <= 4'd0; end
+							      else begin wait_phase_nxt_r36 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r36 <= 4'd0; end
+							default: begin wait_phase_nxt_r36 <= next_wait_phase_36; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r36 > 4'd5) begin wait_phase_nxt_r36 <= 4'd0; end
+				               else begin wait_phase_nxt_r36 <= next_wait_phase_36; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[7]) begin wait_phase_nxt_r36 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[7])) begin wait_phase_nxt_r36 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_79)
+				S_IDLE:        if (accept_idle_w_b[27] || start_fl_g[22]) begin wait_phase_nxt_r37 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r37 == 4'd9) begin wait_phase_nxt_r37 <= 4'd0; end
+				               else begin wait_phase_nxt_r37 <= next_wait_phase_37; end
+				S_LOOKUP:      if (wp_lk_go_g[7]) begin wait_phase_nxt_r37 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r37 == 4'd0) begin wait_phase_nxt_r37 <= 4'd1; end
+				                else begin wait_phase_nxt_r37 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[8]) begin wait_phase_nxt_r37 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[8]) begin wait_phase_nxt_r37 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r37)
+							4'd3: begin wait_phase_nxt_r37 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[8]) begin wait_phase_nxt_r37 <= 4'd0; end
+							      else begin wait_phase_nxt_r37 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r37 <= 4'd0; end
+							default: begin wait_phase_nxt_r37 <= next_wait_phase_37; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r37 > 4'd5) begin wait_phase_nxt_r37 <= 4'd0; end
+				               else begin wait_phase_nxt_r37 <= next_wait_phase_37; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[8]) begin wait_phase_nxt_r37 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[8])) begin wait_phase_nxt_r37 <= 4'd0; end
+				default: begin end
+			endcase
+			case (wp_st_b_80)
+				S_IDLE:        if (accept_idle_w_b[20] || start_fl_g[23]) begin wait_phase_nxt_r38 <= 4'd0; end
+				S_READ_WAIT:   if (wait_phase_nxt_r38 == 4'd9) begin wait_phase_nxt_r38 <= 4'd0; end
+				               else begin wait_phase_nxt_r38 <= next_wait_phase_38; end
+				S_LOOKUP:      if (wp_lk_go_g[9]) begin wait_phase_nxt_r38 <= 4'd0; end
+				S_WRITE_COMMIT: if (wait_phase_nxt_r38 == 4'd0) begin wait_phase_nxt_r38 <= 4'd1; end
+				                else begin wait_phase_nxt_r38 <= 4'd0; end
+				S_REFILL_WAIT: if (m_rsp_rg_q[9]) begin wait_phase_nxt_r38 <= 4'd0; end
+				S_FLUSH_STEP: begin
+					if (accept_fls_w_b[9]) begin wait_phase_nxt_r38 <= 4'd0;
+					end else begin
+						case (wait_phase_nxt_r38)
+							4'd3: begin wait_phase_nxt_r38 <= 4'd4; end
+							4'd7: if (set_has_dirty_ctl[9]) begin wait_phase_nxt_r38 <= 4'd0; end
+							      else begin wait_phase_nxt_r38 <= 4'd8; end
+							4'd8: begin wait_phase_nxt_r38 <= 4'd0; end
+							default: begin wait_phase_nxt_r38 <= next_wait_phase_38; end
+						endcase
+					end
+				end
+				S_FLUSH_RWAIT: if (wait_phase_nxt_r38 > 4'd5) begin wait_phase_nxt_r38 <= 4'd0; end
+				               else begin wait_phase_nxt_r38 <= next_wait_phase_38; end
+				S_FLUSH_WAIT:  if (m_rsp_wg_q[9]) begin wait_phase_nxt_r38 <= 4'd0; end
+				S_FLUSH_READ:  if (!(fl_evict_go_g[9])) begin wait_phase_nxt_r38 <= 4'd0; end
 				default: begin end
 			endcase
 		end
@@ -7152,18 +8342,20 @@ module atg_mc_l2 #(
 				lim_eq_r   <= lim_eq_w;
 				frw_p6_c   <= 1'b1;
 			end
-			if (state_frw_q[2] && wait_phase_e > 4'd5)
+			if (state_frw_q[2] && wait_phase_e > 4'd5) begin
 				flush_in_range_r  <= in_range_comb;
 				flush_in_range_rb <= in_range_comb;
 				flush_in_range_rc <= in_range_comb;
 				flush_in_range_rd <= in_range_comb;
 				flush_in_range_re <= in_range_comb;
+			end
 
-			case (state_z2_3)
+			case (wp_st_b_85)
+				S_IDLE: flush_set <= {SET_W{1'b0}};
 				S_READ_WAIT: begin
-					if (wait_phase_c == 4'd4)
+					if (wait_phase_ak == 4'd4)
 						vway_tq_m <= vic_way_w2;
-					else if (wait_phase_c == 4'd6) begin
+					else if (wait_phase_al == 4'd6) begin
 						hit_r      <= hit;
 						hit_way_r  <= hit_way_idx;
 						hit_way_rb <= hit_way_idx;
@@ -7192,14 +8384,13 @@ module atg_mc_l2 #(
 				default: begin end
 			endcase
 			case (state_z2_2)
-				S_IDLE: flush_set <= {SET_W{1'b0}};
 				S_LOOKUP: begin
 					if (req_nc_m[10] || !hit_r_m[10])
 						m_req_valid <= 1'b1;
 				end
 				default: begin end
 			endcase
-			case (state_z2_4)
+			case (state_y26)
 				S_EVICT_REQ: if (m_req_ready_b[16]) m_req_valid <= 1'b0;
 				S_EVICT_WAIT: if (m_rsp_wg_q[9]) m_req_valid <= 1'b1;
 				S_REFILL_REQ: if (m_req_ready_b[16]) m_req_valid <= 1'b0;
@@ -7224,7 +8415,7 @@ module atg_mc_l2 #(
 				pending_rsp_write <= req_write;
 				pending_rsp_error <= m_rsp_error_q;
 			end
-			if (state_d == S_LOOKUP && !req_nc_m[23] && !hit_r_m[23]) begin
+			if (state_y15 == S_LOOKUP && !req_nc_m[23] && !hit_r_m[23]) begin
 				active_victim_way_b <= victim_way_r;
 			end
 			if (state_g == S_LOOKUP) begin

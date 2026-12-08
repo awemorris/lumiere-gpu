@@ -164,7 +164,7 @@ module atg_rx_cpoly (
 	(* max_fanout = 16 *) reg [1:0] cdone;	/* CUT: edge k's vertex handled (1: copy p, 3: write isect) */
 	reg [9:0] r_ins;
 	(* extract_reset = "no" *) reg [9:0] r_ins_succ;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_ins_pi, r_ins_pi_b, r_ins_pi_k7, r_ins_pbp, r_ins_qi;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_ins_pi, r_ins_pi_b, r_ins_pi_k7, r_ins_pi_k7_b, r_ins_pbp, r_ins_qi;
 	(* extract_reset = "no" *) reg [3:0] r_nm1;
 	reg [223:0] r_pbp;
 	(* max_fanout = 16 *) reg dec_step;
@@ -1603,6 +1603,7 @@ module atg_rx_cpoly (
 		r_ins_pi       <= ins_pi_nxt;
 		r_ins_pi_b     <= ins_pi_nxt;
 		r_ins_pi_k7    <= ins_pi_nxt;
+		r_ins_pi_k7_b  <= ins_pi_nxt;
 `ifdef SYNTH_ASIC
 		r_ins_pi_c     <= ins_pi_nxt;
 		r_ins_pi_d     <= ins_pi_nxt;
@@ -2142,6 +2143,13 @@ module atg_rx_cpoly (
 		end
 	end
 `else
+	(* keep = "true" *) wire cut_xing_ce = (st == S_CUT) && !cdone[0] && !r_cut_end && (cdone != 2'd0) && xing;
+	always @(posedge clk) begin
+		if (cut_xing_ce) begin
+			ia <= r_ins_pi_k7 ? pi : qi;
+			ib <= r_ins_pi_k7_b ? qi : pi;
+		end
+	end
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			st <= S_IDLE;
@@ -2271,13 +2279,11 @@ module atg_rx_cpoly (
 				done <= 1'b1;
 				st <= S_IDLE;
 			end else if (cdone == 2'd0) begin
-				if (r_ins_pi_k7)
+				if (r_ins_pi_k7_b)
 					cdone <= 2'd1;
 				else
 					cdone <= 2'd2;
 			end else if (xing) begin
-				ia <= r_ins_pi_k7 ? pi : qi;
-				ib <= r_ins_pi_k7 ? qi : pi;
 				ph <= 3'd0;
 				c <= 3'd0;
 				iop_rdy <= 1'b0;
@@ -2300,7 +2306,7 @@ module atg_rx_cpoly (
 			end
 		end
 		default:	/* S_IW */
-			if (res_v_b[6]) begin
+			if (res_v_b[3]) begin
 				st <= S_IOP;
 				ph <= ph == 3'd4 ? 3'd2 : ph1;
 				if (ph == 3'd4) begin
@@ -2317,7 +2323,7 @@ module atg_rx_cpoly (
 	end
 `endif
 
-	wire unused_ok = &{1'b0, fd_busy, j, ins16[15:10], cmd_valid_b[2:1], res_v_b[3], rd_idx_b[0], ia_b[0], ib_b[0], i_b[0]};
+	wire unused_ok = &{1'b0, fd_busy, j, ins16[15:10], cmd_valid_b[2:1], rd_idx_b[0], ia_b[0], ib_b[0], i_b[0]};
 endmodule
 
 `default_nettype wire

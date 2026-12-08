@@ -111,21 +111,24 @@ module atg_dc_cursor #(
 
 	wire pipe_clr = frame_start || !enable;
 `ifdef SYNTH_KINTEX7
-	wire pipe_clr_lo, pipe_clr_hi;
+	wire pipe_clr_lo, pipe_clr_hi, pipe_clr_hi2;
 	wire pipe_clr_c0a, pipe_clr_c0b, pipe_clr_c0c;
 	wire pipe_clr_c1a, pipe_clr_c1b, pipe_clr_c1c;
-	wire pipe_clr_c2, pipe_clr_c3, pipe_clr_c4, pipe_clr_c5;
+	wire pipe_clr_c2a, pipe_clr_c2b, pipe_clr_c3a, pipe_clr_c3b, pipe_clr_c4, pipe_clr_c5;
 	wire pipe_clr_s0, pipe_clr_s1, pipe_clr_s2, pipe_clr_s3;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcl   (.I0(pipe_clr), .O(pipe_clr_lo));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pch   (.I0(pipe_clr), .O(pipe_clr_hi));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pch2  (.I0(pipe_clr), .O(pipe_clr_hi2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0a (.I0(pipe_clr_lo), .O(pipe_clr_c0a));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0b (.I0(pipe_clr_lo), .O(pipe_clr_c0b));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0c (.I0(pipe_clr_lo), .O(pipe_clr_c0c));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1a (.I0(pipe_clr_lo), .O(pipe_clr_c1a));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1b (.I0(pipe_clr_lo), .O(pipe_clr_c1b));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1c (.I0(pipe_clr_lo), .O(pipe_clr_c1c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2  (.I0(pipe_clr_lo), .O(pipe_clr_c2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3  (.I0(pipe_clr_lo), .O(pipe_clr_c3));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2a (.I0(pipe_clr_lo), .O(pipe_clr_c2a));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2b (.I0(pipe_clr_lo), .O(pipe_clr_c2b));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3a (.I0(pipe_clr_lo), .O(pipe_clr_c3a));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3b (.I0(pipe_clr_lo), .O(pipe_clr_c3b));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc4  (.I0(pipe_clr_lo), .O(pipe_clr_c4));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc5  (.I0(pipe_clr_lo), .O(pipe_clr_c5));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs0  (.I0(pipe_clr_hi), .O(pipe_clr_s0));
@@ -133,21 +136,24 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs2  (.I0(pipe_clr_hi), .O(pipe_clr_s2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs3  (.I0(pipe_clr_hi), .O(pipe_clr_s3));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire pipe_clr_lo, pipe_clr_hi;
+	wire pipe_clr_lo, pipe_clr_hi, pipe_clr_hi2;
 	wire pipe_clr_c0a, pipe_clr_c0b, pipe_clr_c0c;
 	wire pipe_clr_c1a, pipe_clr_c1b, pipe_clr_c1c;
-	wire pipe_clr_c2, pipe_clr_c3, pipe_clr_c4, pipe_clr_c5;
+	wire pipe_clr_c2a, pipe_clr_c2b, pipe_clr_c3a, pipe_clr_c3b, pipe_clr_c4, pipe_clr_c5;
 	wire pipe_clr_s0, pipe_clr_s1, pipe_clr_s2, pipe_clr_s3;
 	assign pipe_clr_lo = pipe_clr;
 	assign pipe_clr_hi = pipe_clr;
+	assign pipe_clr_hi2 = pipe_clr;
 	assign pipe_clr_c0a = pipe_clr_lo;
 	assign pipe_clr_c0b = pipe_clr_lo;
 	assign pipe_clr_c0c = pipe_clr_lo;
 	assign pipe_clr_c1a = pipe_clr_lo;
 	assign pipe_clr_c1b = pipe_clr_lo;
 	assign pipe_clr_c1c = pipe_clr_lo;
-	assign pipe_clr_c2 = pipe_clr_lo;
-	assign pipe_clr_c3 = pipe_clr_lo;
+	assign pipe_clr_c2a = pipe_clr_lo;
+	assign pipe_clr_c2b = pipe_clr_lo;
+	assign pipe_clr_c3a = pipe_clr_lo;
+	assign pipe_clr_c3b = pipe_clr_lo;
 	assign pipe_clr_c4 = pipe_clr_lo;
 	assign pipe_clr_c5 = pipe_clr_lo;
 	assign pipe_clr_s0 = pipe_clr_hi;
@@ -155,10 +161,10 @@ module atg_dc_cursor #(
 	assign pipe_clr_s2 = pipe_clr_hi;
 	assign pipe_clr_s3 = pipe_clr_hi;
 `else
-	wire pipe_clr_lo = pipe_clr, pipe_clr_hi = pipe_clr;
+	wire pipe_clr_lo = pipe_clr, pipe_clr_hi = pipe_clr, pipe_clr_hi2 = pipe_clr;
 	wire pipe_clr_c0a = pipe_clr, pipe_clr_c0b = pipe_clr, pipe_clr_c0c = pipe_clr;
 	wire pipe_clr_c1a = pipe_clr, pipe_clr_c1b = pipe_clr, pipe_clr_c1c = pipe_clr;
-	wire pipe_clr_c2 = pipe_clr, pipe_clr_c3 = pipe_clr, pipe_clr_c4 = pipe_clr, pipe_clr_c5 = pipe_clr;
+	wire pipe_clr_c2a = pipe_clr, pipe_clr_c2b = pipe_clr, pipe_clr_c3a = pipe_clr, pipe_clr_c3b = pipe_clr, pipe_clr_c4 = pipe_clr, pipe_clr_c5 = pipe_clr;
 	wire pipe_clr_s0 = pipe_clr, pipe_clr_s1 = pipe_clr, pipe_clr_s2 = pipe_clr, pipe_clr_s3 = pipe_clr;
 `endif
 	reg [13:0] req_line_lo;
@@ -1342,9 +1348,9 @@ module atg_dc_cursor #(
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
 	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
 	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
-	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
+	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c0, pe_s2a_c1, pe_s2a_c2, pe_s2a_ctl;
 	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
-	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
+	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v0, pe_s2c_v1, pe_s2c_v2, pe_s2c_ctl;
 	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
 	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
@@ -1372,13 +1378,18 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc (.I0(pipe_en_1), .O(pe_s1b_c));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc2 (.I0(pipe_en_1), .O(pe_s1b_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bt (.I0(pipe_en_1), .O(pe_s1b_ctl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2al (.I0(pipe_en_1), .O(pe_s2a_pxl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ah (.I0(pipe_en_1), .O(pe_s2a_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a0 (.I0(pipe_en_1), .O(pe_s2a_t0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a1 (.I0(pipe_en_1), .O(pe_s2a_t1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a2 (.I0(pipe_en_1), .O(pe_s2a_t2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac (.I0(pipe_en_1), .O(pe_s2a_c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2at (.I0(pipe_en_1), .O(pe_s2a_ctl));
+	wire pipe_en_1b, pipe_en_3b;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b  (.I0(pipe_en_1), .O(pipe_en_1b));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b  (.I0(pipe_en_3), .O(pipe_en_3b));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2al (.I0(pipe_en_1b), .O(pe_s2a_pxl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ah (.I0(pipe_en_1b), .O(pe_s2a_pxh));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a0 (.I0(pipe_en_1b), .O(pe_s2a_t0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a1 (.I0(pipe_en_1b), .O(pe_s2a_t1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a2 (.I0(pipe_en_1b), .O(pe_s2a_t2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac0(.I0(pipe_en_1b), .O(pe_s2a_c0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac1(.I0(pipe_en_1b), .O(pe_s2a_c1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac2(.I0(pipe_en_1b), .O(pe_s2a_c2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2at (.I0(pipe_en_1b), .O(pe_s2a_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bl (.I0(pipe_en_2), .O(pe_s2b_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bh (.I0(pipe_en_2), .O(pe_s2b_pxh));
@@ -1390,7 +1401,9 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bt (.I0(pipe_en_2), .O(pe_s2b_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cl (.I0(pipe_en_2), .O(pe_s2c_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ch (.I0(pipe_en_2), .O(pe_s2c_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv (.I0(pipe_en_2), .O(pe_s2c_v));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv0(.I0(pipe_en_2), .O(pe_s2c_v0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv1(.I0(pipe_en_2), .O(pe_s2c_v1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv2(.I0(pipe_en_2), .O(pe_s2c_v2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ct (.I0(pipe_en_2), .O(pe_s2c_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3al (.I0(pipe_en_3), .O(pe_s3a_pxl));
@@ -1401,26 +1414,26 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av (.I0(pipe_en_3), .O(pe_s3a_v));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av2 (.I0(pipe_en_3), .O(pe_s3a_v2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3at (.I0(pipe_en_3), .O(pe_s3a_ctl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bl (.I0(pipe_en_3), .O(pe_s3b_pxl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bh (.I0(pipe_en_3), .O(pe_s3b_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b0 (.I0(pipe_en_3), .O(pe_s3b_nt0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b1 (.I0(pipe_en_3), .O(pe_s3b_nt1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b2 (.I0(pipe_en_3), .O(pe_s3b_nt2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv (.I0(pipe_en_3), .O(pe_s3b_v));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv2 (.I0(pipe_en_3), .O(pe_s3b_v2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bt (.I0(pipe_en_3), .O(pe_s3b_ctl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_ol  (.I0(pipe_en_3), .O(pe_out_l));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oh  (.I0(pipe_en_3), .O(pe_out_h));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oc  (.I0(pipe_en_3), .O(pe_out_ctl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bl (.I0(pipe_en_3b), .O(pe_s3b_pxl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bh (.I0(pipe_en_3b), .O(pe_s3b_pxh));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b0 (.I0(pipe_en_3b), .O(pe_s3b_nt0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b1 (.I0(pipe_en_3b), .O(pe_s3b_nt1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b2 (.I0(pipe_en_3b), .O(pe_s3b_nt2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv (.I0(pipe_en_3b), .O(pe_s3b_v));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv2 (.I0(pipe_en_3b), .O(pe_s3b_v2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bt (.I0(pipe_en_3b), .O(pe_s3b_ctl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_ol  (.I0(pipe_en_3b), .O(pe_out_l));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oh  (.I0(pipe_en_3b), .O(pe_out_h));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oc  (.I0(pipe_en_3b), .O(pe_out_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire pe_s0a_pxl, pe_s0a_pxh, pe_s0a_ctl;
 	wire pe_s0b_pxl, pe_s0b_pxh, pe_s0b_ctl;
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
 	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
 	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
-	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
+	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c0, pe_s2a_c1, pe_s2a_c2, pe_s2a_ctl;
 	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
-	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
+	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v0, pe_s2c_v1, pe_s2c_v2, pe_s2c_ctl;
 	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
 	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
@@ -1453,7 +1466,9 @@ module atg_dc_cursor #(
 	assign pe_s2a_t0 = pipe_en_1;
 	assign pe_s2a_t1 = pipe_en_1;
 	assign pe_s2a_t2 = pipe_en_1;
-	assign pe_s2a_c = pipe_en_1;
+	assign pe_s2a_c0 = pipe_en_1;
+	assign pe_s2a_c1 = pipe_en_1;
+	assign pe_s2a_c2 = pipe_en_1;
 	assign pe_s2a_ctl = pipe_en_1;
 
 	assign pe_s2b_pxl = pipe_en_2;
@@ -1466,7 +1481,9 @@ module atg_dc_cursor #(
 	assign pe_s2b_ctl = pipe_en_2;
 	assign pe_s2c_pxl = pipe_en_2;
 	assign pe_s2c_pxh = pipe_en_2;
-	assign pe_s2c_v = pipe_en_2;
+	assign pe_s2c_v0 = pipe_en_2;
+	assign pe_s2c_v1 = pipe_en_2;
+	assign pe_s2c_v2 = pipe_en_2;
 	assign pe_s2c_ctl = pipe_en_2;
 
 	assign pe_s3a_pxl = pipe_en_3;
@@ -1516,7 +1533,7 @@ module atg_dc_cursor #(
 	wire pe_s2a_t0 = pipe_en_1;
 	wire pe_s2a_t1 = pipe_en_1;
 	wire pe_s2a_t2 = pipe_en_1;
-	wire pe_s2a_c = pipe_en_1;
+	wire pe_s2a_c0 = pipe_en_1, pe_s2a_c1 = pipe_en_1, pe_s2a_c2 = pipe_en_1;
 	wire pe_s2a_ctl = pipe_en_1;
 	wire pe_s2b_pxl = pipe_en_2;
 	wire pe_s2b_pxh = pipe_en_2;
@@ -1528,7 +1545,7 @@ module atg_dc_cursor #(
 	wire pe_s2b_ctl = pipe_en_2;
 	wire pe_s2c_pxl = pipe_en_2;
 	wire pe_s2c_pxh = pipe_en_2;
-	wire pe_s2c_v = pipe_en_2;
+	wire pe_s2c_v0 = pipe_en_2, pe_s2c_v1 = pipe_en_2, pe_s2c_v2 = pipe_en_2;
 	wire pe_s2c_ctl = pipe_en_2;
 	wire pe_s3a_pxl = pipe_en_3;
 	wire pe_s3a_pxh = pipe_en_3;
@@ -1741,8 +1758,9 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vx (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_x));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vy (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_y));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vc (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_ctl));
-	wire x_is_eol_x, x_is_eol_y;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x (.I0(x_is_eol), .O(x_is_eol_x));
+	wire x_is_eol_x0, x_is_eol_x1, x_is_eol_y;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x0 (.I0(x_is_eol), .O(x_is_eol_x0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x1 (.I0(x_is_eol), .O(x_is_eol_x1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_y (.I0(x_is_eol), .O(x_is_eol_y));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire pe_s0a_v_addr, pe_s0a_v_x, pe_s0a_v_y, pe_s0a_v_ctl;
@@ -1750,8 +1768,9 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vx (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_x));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vy (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_y));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vc (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_ctl));
-	wire x_is_eol_x, x_is_eol_y;
-	assign x_is_eol_x = x_is_eol;
+	wire x_is_eol_x0, x_is_eol_x1, x_is_eol_y;
+	assign x_is_eol_x0 = x_is_eol;
+	assign x_is_eol_x1 = x_is_eol;
 	assign x_is_eol_y = x_is_eol;
 `else
 	wire pe_s0a_valid = pe_s0a_ctl && i_valid;
@@ -1759,7 +1778,8 @@ module atg_dc_cursor #(
 	wire pe_s0a_v_x = pe_s0a_valid;
 	wire pe_s0a_v_y = pe_s0a_valid;
 	wire pe_s0a_v_ctl = pe_s0a_valid;
-	wire x_is_eol_x = x_is_eol;
+	wire x_is_eol_x0 = x_is_eol;
+	wire x_is_eol_x1 = x_is_eol;
 	wire x_is_eol_y = x_is_eol;
 `endif
 
@@ -1858,24 +1878,42 @@ module atg_dc_cursor #(
 `else
 	always @(posedge clk or posedge cursor_rst_high) begin
 		if (cursor_rst_high) begin
-			x          <= 16'd0;
+			x[7:0]     <= 8'd0;
 			x_is_eol_r <= 1'b0;
-		end else if (pipe_clr_c2) begin
-			x          <= 16'd0;
+		end else if (pipe_clr_c2a) begin
+			x[7:0]     <= 8'd0;
 			x_is_eol_r <= ~(|(fb_width ^ 16'd1));
 		end else if (pe_s0a_v_x) begin
-			x          <= x_is_eol_x ? 16'd0 : x_inc;
-			x_is_eol_r <= x_is_eol_x ? x_last_is0 : x_eq_m1;
+			x[7:0]     <= x_is_eol_x0 ? 8'd0 : x_inc[7:0];
+			x_is_eol_r <= x_is_eol_x0 ? x_last_is0 : x_eq_m1;
 		end
 	end
 
 	always @(posedge clk or posedge cursor_rst_high) begin
 		if (cursor_rst_high)
-			y <= 16'd0;
-		else if (pipe_clr_c3)
-			y <= 16'd0;
+			x[15:8] <= 8'd0;
+		else if (pipe_clr_c2b)
+			x[15:8] <= 8'd0;
+		else if (pe_s0a_v_x)
+			x[15:8] <= x_is_eol_x1 ? 8'd0 : x_inc[15:8];
+	end
+
+	always @(posedge clk or posedge cursor_rst_high) begin
+		if (cursor_rst_high)
+			y[7:0] <= 8'd0;
+		else if (pipe_clr_c3a)
+			y[7:0] <= 8'd0;
 		else if (pe_s0a_v_y && x_is_eol_y)
-			y <= y_inc;
+			y[7:0] <= y_inc[7:0];
+	end
+
+	always @(posedge clk or posedge cursor_rst_high) begin
+		if (cursor_rst_high)
+			y[15:8] <= 8'd0;
+		else if (pipe_clr_c3b)
+			y[15:8] <= 8'd0;
+		else if (pe_s0a_v_y && x_is_eol_y)
+			y[15:8] <= y_inc[15:8];
 	end
 
 	always @(posedge clk or posedge cursor_rst_high) begin
@@ -2131,7 +2169,17 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fph0 (.I0(s0c_fmt_p[0]), .O(s0c_fmt_ph[0]));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fph1 (.I0(s0c_fmt_p[1]), .O(s0c_fmt_ph[1]));
 
-	wire [23:0] mix_c = (s0c_fmt_c == 2'd1) ? {cb, cg, cr} : {cr, cg, cb};
+	wire [1:0] s0c_fmt_cl, s0c_fmt_ch;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fcl0 (.I0(s0c_fmt_c[0]), .O(s0c_fmt_cl[0]));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fcl1 (.I0(s0c_fmt_c[1]), .O(s0c_fmt_cl[1]));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fch0 (.I0(s0c_fmt_c[0]), .O(s0c_fmt_ch[0]));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fch1 (.I0(s0c_fmt_c[1]), .O(s0c_fmt_ch[1]));
+
+	wire [23:0] mix_c = {
+		(s0c_fmt_ch == 2'd1) ? cb : cr,
+		cg,
+		(s0c_fmt_cl == 2'd1) ? cr : cb
+	};
 	wire [23:0] mix_p = {
 		(s0c_fmt_ph == 2'd2) ? {r8, g8[7:4]} : {s0c_px_hi[7:0], s0c_px_lo[15:12]},
 		(s0c_fmt_pl == 2'd2) ? {g8[3:0], b8} : s0c_px_lo[11:0]
@@ -2567,10 +2615,10 @@ module atg_dc_cursor #(
 			st2a_c0 <= 8'd0;
 			st2a_c1 <= 8'd0;
 			st2a_c2 <= 8'd0;
-		end else if (pe_s2a_c) begin
-			st2a_c0 <= st2a_in_c0;
-			st2a_c1 <= st2a_in_c1;
-			st2a_c2 <= st2a_in_c2;
+		end else begin
+			if (pe_s2a_c0) st2a_c0 <= st2a_in_c0;
+			if (pe_s2a_c1) st2a_c1 <= st2a_in_c1;
+			if (pe_s2a_c2) st2a_c2 <= st2a_in_c2;
 		end
 	end
 
@@ -2704,10 +2752,10 @@ module atg_dc_cursor #(
 			st2c_v0 <= 8'd0;
 			st2c_v1 <= 8'd0;
 			st2c_v2 <= 8'd0;
-		end else if (pe_s2c_v) begin
-			st2c_v0 <= st2c_sum_wire[0][8] ? 8'hFF : st2c_sum_wire[0][7:0];
-			st2c_v1 <= st2c_sum_wire[1][8] ? 8'hFF : st2c_sum_wire[1][7:0];
-			st2c_v2 <= st2c_sum_wire[2][8] ? 8'hFF : st2c_sum_wire[2][7:0];
+		end else begin
+			if (pe_s2c_v0) st2c_v0 <= st2c_sum_wire[0][8] ? 8'hFF : st2c_sum_wire[0][7:0];
+			if (pe_s2c_v1) st2c_v1 <= st2c_sum_wire[1][8] ? 8'hFF : st2c_sum_wire[1][7:0];
+			if (pe_s2c_v2) st2c_v2 <= st2c_sum_wire[2][8] ? 8'hFF : st2c_sum_wire[2][7:0];
 		end
 	end
 
@@ -2834,7 +2882,7 @@ module atg_dc_cursor #(
 			st3b_fmt_lo0 <= 2'd0; st3b_fmt_lo1 <= 2'd0; st3b_fmt_hi <= 2'd0;
 			st3b_in_v <= 6'd0;
 `else
-		end else if (pipe_clr_hi) begin
+		end else if (pipe_clr_hi2) begin
 			st3b_valid <= 1'b0;
 			st3b_in <= 1'b0;
 			st3b_fmt <= 2'd0;
@@ -2965,19 +3013,18 @@ module atg_dc_cursor #(
 		endcase
 	end
 
-	wire st3b_in_lo, st3b_in_hi;
+	wire st3b_in_lo0, st3b_in_lo1, st3b_in_hi;
 `ifdef SYNTH_KINTEX7
-	assign st3b_in_lo = st3b_in;
-	assign st3b_in_hi = st3b_in;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign st3b_in_lo = st3b_in;
-	assign st3b_in_hi = st3b_in;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in0 (.I0(st3b_in), .O(st3b_in_lo0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in1 (.I0(st3b_in), .O(st3b_in_lo1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in2 (.I0(st3b_in), .O(st3b_in_hi));
 `else
-	assign st3b_in_lo = st3b_in;
-	assign st3b_in_hi = st3b_in;
+	assign st3b_in_lo0 = st3b_in;
+	assign st3b_in_lo1 = st3b_in;
+	assign st3b_in_hi  = st3b_in;
 `endif
 
-	assign nxt_out_data_lo = st3b_in_lo ? blended_lo : st3b_px_lo;
+	assign nxt_out_data_lo = {st3b_in_lo1 ? blended_lo[15:8] : st3b_px_lo[15:8], st3b_in_lo0 ? blended_lo[7:0] : st3b_px_lo[7:0]};
 	assign nxt_out_data_hi = st3b_in_hi ? blended_hi : st3b_px_hi;
 `endif
 
@@ -3110,7 +3157,7 @@ module atg_dc_cursor #(
 		if (cursor_rst_high) begin
 			st_out_valid_lo <= 1'b0;
 			st_out_valid_hi <= 1'b0;
-		end else if (pipe_clr_hi) begin
+		end else if (pipe_clr_hi2) begin
 			st_out_valid_lo <= 1'b0;
 			st_out_valid_hi <= 1'b0;
 		end else if (pe_out_ctl) begin

@@ -61,7 +61,12 @@ module atg_tu_cube #(
 	                 DIV_CMP = 4'd9,
 	                 DIV_UPD = 4'd10;
 
-	wire rst_inv = !rst_n;
+	wire rst_inv;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_cube_rst (.I0(rst_n), .O(rst_inv));
+`else
+	assign rst_inv = !rst_n;
+`endif
 
 	(* extract_reset = "no" *) reg [31:0] rx, ry, rz;
 	(* extract_reset = "no" *) reg rfix;
@@ -134,7 +139,7 @@ module atg_tu_cube #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] st, st_p5, st_div;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] st_idle_r;
 	(* max_fanout = 16 *) reg [4:0] n;
-	(* extract_reset = "no" *) reg [3:0] zero_s_r, zero_t_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] zero_s_r, zero_t_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [23:0] mm_s_lo, mm_s_hi, mm_t_lo, mm_t_hi;
 	(* extract_reset = "no", max_fanout = 16 *) reg [26:0] ns_num, nt_num;	/* sc' + 3 m, tc' + 3 m */
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [24:0] rs_lo, rs_hi, rt_lo, rt_hi;

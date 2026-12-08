@@ -245,7 +245,9 @@ module atg_dc_tgen (
 	/* The counters, and the test pattern's bar and place in it.  running
 	 * rises one cycle after enable with the counters still at the start of
 	 * the vsync line. */
+	/* verilator lint_off MULTIDRIVEN */
 	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [11:0] h, v, bx;
+	/* verilator lint_on MULTIDRIVEN */
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg [11:0] v_p2;
 `endif
@@ -417,13 +419,18 @@ module atg_dc_tgen (
 
 	wire [11:0] diff_vlast = v ^ vlast;
 	reg v_last_match_r;
+	(* keep = "true" *) reg v_last_match_r2;
 	always @(posedge clk or posedge tgen_rst_b[11]) begin
-		if (tgen_rst_b[11])
-			v_last_match_r <= 1'b0;
-		else
-			v_last_match_r <= ~(|diff_vlast);
+		if (tgen_rst_b[11]) begin
+			v_last_match_r  <= 1'b0;
+			v_last_match_r2 <= 1'b0;
+		end else begin
+			v_last_match_r  <= ~(|diff_vlast);
+			v_last_match_r2 <= ~(|diff_vlast);
+		end
 	end
-	wire v_last_match = v_last_match_r;
+	wire v_last_match   = v_last_match_r;
+	wire v_last_match_b = v_last_match_r2;
 	wire [11:0] diff_valast = v ^ va_last;
 	wire v_act_end_match = ~(|diff_valast);
 
@@ -474,6 +481,7 @@ module atg_dc_tgen (
 			v_last_match_r <= ~(|diff_vlast);
 	end
 	wire v_last_match = v_last_match_r;
+	wire v_last_match_b = v_last_match_r;
 	wire [11:0] diff_valast = v ^ va_last;
 	wire v_act_end_match = ~(|diff_valast);
 
@@ -524,6 +532,7 @@ module atg_dc_tgen (
 			v_last_match_r <= ~(|diff_vlast);
 	end
 	wire v_last_match = v_last_match_r;
+	wire v_last_match_b = v_last_match_r;
 	wire [11:0] diff_valast = v ^ va_last;
 	wire v_act_end_match = ~(|diff_valast);
 
@@ -573,6 +582,7 @@ module atg_dc_tgen (
 	wire de_c_rgb10 = de_c;
 	wire [11:0] diff_vlast = v ^ vlast;
 	wire v_last_match = ~(|diff_vlast);
+	wire v_last_match_b = v_last_match;
 `endif
 `ifdef SYNTH_ASIC
 	reg hs_c_r;
@@ -623,19 +633,22 @@ module atg_dc_tgen (
 	wire vs_c = v >= vss && v < vse;
 `endif
 `ifdef SYNTH_KINTEX7
-	wire px_valid_rgb, px_valid_10l, px_valid_10h, px_valid_ctl;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_r   (.I0(px_valid), .O(px_valid_rgb));
+	wire px_valid_rgb_lo, px_valid_rgb_hi, px_valid_10l, px_valid_10h, px_valid_ctl;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_rl  (.I0(px_valid), .O(px_valid_rgb_lo));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_rh  (.I0(px_valid), .O(px_valid_rgb_hi));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_10l (.I0(px_valid), .O(px_valid_10l));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_10h (.I0(px_valid), .O(px_valid_10h));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_ctl (.I0(px_valid), .O(px_valid_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire px_valid_rgb, px_valid_10l, px_valid_10h, px_valid_ctl;
-	assign px_valid_rgb = px_valid;
+	wire px_valid_rgb_lo, px_valid_rgb_hi, px_valid_10l, px_valid_10h, px_valid_ctl;
+	assign px_valid_rgb_lo = px_valid;
+	assign px_valid_rgb_hi = px_valid;
 	assign px_valid_10l = px_valid;
 	assign px_valid_10h = px_valid;
 	assign px_valid_ctl = px_valid;
 `else
-	wire px_valid_rgb = px_valid;
+	wire px_valid_rgb_lo = px_valid;
+	wire px_valid_rgb_hi = px_valid;
 	wire px_valid_10l = px_valid;
 	wire px_valid_10h = px_valid;
 	wire px_valid_ctl = px_valid;
@@ -974,6 +987,12 @@ module atg_dc_tgen (
 	end
 
 `ifdef SYNTH_ASIC
+`ifdef SYNTH_KINTEX7
+	wire v_last_match_b;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vlm (.I0(v_last_match), .O(v_last_match_b));
+`else
+	wire v_last_match_b = v_last_match;
+`endif
 	always @(posedge clk or posedge tgen_rst_b[36]) begin
 		if (tgen_rst_b[36]) begin
 			running <= 1'b0;
@@ -989,15 +1008,15 @@ module atg_dc_tgen (
 			run_10b <= enable || (running && !(h_last_match && v_last_match));
 			run_10c <= enable || (running && !(h_last_match && v_last_match));
 			run_10d <= enable || (running && !(h_last_match && v_last_match));
-			run_h0 <= enable || (running && !(h_last_match && v_last_match));
-			run_h1 <= enable || (running && !(h_last_match && v_last_match));
-			run_bx <= enable || (running && !(h_last_match && v_last_match));
-			run_v <= enable || (running && !(h_last_match && v_last_match));
-			run_v_hi <= enable || (running && !(h_last_match && v_last_match));
-			run_vp2 <= enable || (running && !(h_last_match && v_last_match));
-			run_vp2_hi <= enable || (running && !(h_last_match && v_last_match));
-			run_vrr <= enable || (running && !(h_last_match && v_last_match));
-			run_act <= enable || (running && !(h_last_match && v_last_match));
+			run_h0 <= enable || (running && !(h_last_match && v_last_match_b));
+			run_h1 <= enable || (running && !(h_last_match && v_last_match_b));
+			run_bx <= enable || (running && !(h_last_match && v_last_match_b));
+			run_v <= enable || (running && !(h_last_match && v_last_match_b));
+			run_v_hi <= enable || (running && !(h_last_match && v_last_match_b));
+			run_vp2 <= enable || (running && !(h_last_match && v_last_match_b));
+			run_vp2_hi <= enable || (running && !(h_last_match && v_last_match_b));
+			run_vrr <= enable || (running && !(h_last_match && v_last_match_b));
+			run_act <= enable || (running && !(h_last_match && v_last_match_b));
 		end
 	end
 
@@ -1060,7 +1079,7 @@ module atg_dc_tgen (
 	wire [5:0]  v_step_val_p2_lo = vrr_hold_vp2    ? vss[5:0]  : (v_last_match_p2_q ? 6'd0 : v_inc_p2_q[5:0]);
 	wire [11:6] v_step_val_p2_hi = vrr_hold_vp2_hi ? vss[11:6] : (v_last_match_p2_q ? 6'd0 : v_inc_p2_q[11:6]);
 `else
-	wire [11:0] v_step_val = vrr_hold_v ? vss : (v_last_match ? 12'd0 : v_inc);
+	wire [11:0] v_step_val = vrr_hold_v ? vss : (v_last_match_b ? 12'd0 : v_inc);
 `endif
 
 	always @(posedge clk or posedge tgen_rst_b[40]) begin
@@ -1330,7 +1349,7 @@ module atg_dc_tgen (
 				rgb[11:0] <= 12'd0;
 			end else if (tp) begin
 				rgb[11:0] <= pattern[11:0];
-			end else if (px_valid_rgb) begin
+			end else if (px_valid_rgb_lo) begin
 				rgb[11:0] <= convert(fmt, px_data) & 12'hFFF;
 			end else begin
 				rgb[11:0] <= 12'd0;
@@ -1339,7 +1358,7 @@ module atg_dc_tgen (
 				rgb[23:12] <= 12'd0;
 			end else if (tp) begin
 				rgb[23:12] <= pattern[23:12];
-			end else if (px_valid_rgb) begin
+			end else if (px_valid_rgb_hi) begin
 				rgb[23:12] <= (convert(fmt, px_data) >> 12);
 			end else begin
 				rgb[23:12] <= 12'd0;

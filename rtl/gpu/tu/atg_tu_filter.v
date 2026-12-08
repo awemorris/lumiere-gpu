@@ -454,11 +454,12 @@ module atg_tu_filter #(
 			end
 	end
 
-	(* extract_reset = "no" *) reg [127:0] by5, by5_hi;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [127:0] by5, by5_hi, by5_top;
 	reg [3:0] ok5;
 	always @(posedge clk) begin
 		by5 <= by;
 		by5_hi <= by;
+		by5_top <= by;
 		ok5 <= ok;
 	end
 
@@ -496,7 +497,7 @@ module atg_tu_filter #(
 	generate
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
 		atg_tu_fsum sum (
-			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_by_hi(by5_hi[gc*32 +: 32]),
+			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_by_hi(by5_hi[gc*32 +: 32]), .i_by_top(by5_top[gc*32 +: 32]),
 			.i_w(w5_ch[gc]), .i_wp(wp5), .i_al(al[gc*40 +: 40]),
 			.i_acc(4'b1111), .o_rr(rr[gc])
 		);

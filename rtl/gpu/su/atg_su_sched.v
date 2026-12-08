@@ -108,21 +108,61 @@ module atg_su_sched #(
 	wire [15:0] st_wdata_m1;
 	wire wdata_m1_bo_unused;
 	am_sub #(.W(16)) u_wdata_m1 (.a(st_wdata[15:0]), .b(16'd0), .bi(1'b1), .d(st_wdata_m1), .bo(wdata_m1_bo_unused));
-	(* keep = "true" *) wire we_vs_lo = st_we && (st_idx == GHCI_S_VS_BASE);
-	(* keep = "true" *) wire we_vs_hi = st_we && (st_idx == GHCI_S_VS_BASE);
-	(* keep = "true" *) wire we_fs_lo = st_we && (st_idx == GHCI_S_FS_BASE);
-	(* keep = "true" *) wire we_fs_hi = st_we && (st_idx == GHCI_S_FS_BASE);
-	(* keep = "true" *) wire we_cs_lo = st_we && (st_idx == GHCI_S_CS_BASE);
-	(* keep = "true" *) wire we_cs_hi = st_we && (st_idx == GHCI_S_CS_BASE);
-	(* keep = "true" *) wire we_wg_x  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_wg_y  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_wg_z  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_gx    = st_we && (st_idx == GHCI_S_GRID_X);
-	(* keep = "true" *) wire we_gx_m1 = st_we && (st_idx == GHCI_S_GRID_X);
-	(* keep = "true" *) wire we_gy    = st_we && (st_idx == GHCI_S_GRID_Y);
-	(* keep = "true" *) wire we_gy_m1 = st_we && (st_idx == GHCI_S_GRID_Y);
-	(* keep = "true" *) wire we_gz    = st_we && (st_idx == GHCI_S_GRID_Z);
-	(* keep = "true" *) wire we_gz_m1 = st_we && (st_idx == GHCI_S_GRID_Z);
+	wire we_vsh_lo, we_vsh_hi, we_fsh_lo, we_fsh_hi, we_csh_lo, we_csh_hi;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvshl (.I0(st_we && (st_idx == GHCI_S_VS_BASE_HI)), .O(we_vsh_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvshh (.I0(st_we && (st_idx == GHCI_S_VS_BASE_HI)), .O(we_vsh_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wfshl (.I0(st_we && (st_idx == GHCI_S_FS_BASE_HI)), .O(we_fsh_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wfshh (.I0(st_we && (st_idx == GHCI_S_FS_BASE_HI)), .O(we_fsh_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcshl (.I0(st_we && (st_idx == GHCI_S_CS_BASE_HI)), .O(we_csh_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcshh (.I0(st_we && (st_idx == GHCI_S_CS_BASE_HI)), .O(we_csh_hi));
+`else
+	assign we_vsh_lo = st_we && (st_idx == GHCI_S_VS_BASE_HI);
+	assign we_vsh_hi = st_we && (st_idx == GHCI_S_VS_BASE_HI);
+	assign we_fsh_lo = st_we && (st_idx == GHCI_S_FS_BASE_HI);
+	assign we_fsh_hi = st_we && (st_idx == GHCI_S_FS_BASE_HI);
+	assign we_csh_lo = st_we && (st_idx == GHCI_S_CS_BASE_HI);
+	assign we_csh_hi = st_we && (st_idx == GHCI_S_CS_BASE_HI);
+`endif
+	wire we_vs_lo, we_vs_hi, we_fs_lo, we_fs_hi, we_cs_lo, we_cs_hi;
+	wire we_gx, we_gx_m1, we_gy, we_gy_m1, we_gz, we_gz_m1;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvsl  (.I0(st_we && (st_idx == GHCI_S_VS_BASE)), .O(we_vs_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wvsh  (.I0(st_we && (st_idx == GHCI_S_VS_BASE)), .O(we_vs_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wfsl  (.I0(st_we && (st_idx == GHCI_S_FS_BASE)), .O(we_fs_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wfsh  (.I0(st_we && (st_idx == GHCI_S_FS_BASE)), .O(we_fs_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcsl  (.I0(st_we && (st_idx == GHCI_S_CS_BASE)), .O(we_cs_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcsh  (.I0(st_we && (st_idx == GHCI_S_CS_BASE)), .O(we_cs_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgx   (.I0(st_we && (st_idx == GHCI_S_GRID_X)),  .O(we_gx));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgxm1 (.I0(st_we && (st_idx == GHCI_S_GRID_X)),  .O(we_gx_m1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgy   (.I0(st_we && (st_idx == GHCI_S_GRID_Y)),  .O(we_gy));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgym1 (.I0(st_we && (st_idx == GHCI_S_GRID_Y)),  .O(we_gy_m1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgz   (.I0(st_we && (st_idx == GHCI_S_GRID_Z)),  .O(we_gz));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wgzm1 (.I0(st_we && (st_idx == GHCI_S_GRID_Z)),  .O(we_gz_m1));
+`else
+	assign we_vs_lo = st_we && (st_idx == GHCI_S_VS_BASE);
+	assign we_vs_hi = st_we && (st_idx == GHCI_S_VS_BASE);
+	assign we_fs_lo = st_we && (st_idx == GHCI_S_FS_BASE);
+	assign we_fs_hi = st_we && (st_idx == GHCI_S_FS_BASE);
+	assign we_cs_lo = st_we && (st_idx == GHCI_S_CS_BASE);
+	assign we_cs_hi = st_we && (st_idx == GHCI_S_CS_BASE);
+	assign we_gx    = st_we && (st_idx == GHCI_S_GRID_X);
+	assign we_gx_m1 = st_we && (st_idx == GHCI_S_GRID_X);
+	assign we_gy    = st_we && (st_idx == GHCI_S_GRID_Y);
+	assign we_gy_m1 = st_we && (st_idx == GHCI_S_GRID_Y);
+	assign we_gz    = st_we && (st_idx == GHCI_S_GRID_Z);
+	assign we_gz_m1 = st_we && (st_idx == GHCI_S_GRID_Z);
+`endif
+	wire we_wg_x, we_wg_y, we_wg_z;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wwgx (.I0(st_we && (st_idx == GHCI_S_WG_SIZE)), .O(we_wg_x));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wwgy (.I0(st_we && (st_idx == GHCI_S_WG_SIZE)), .O(we_wg_y));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wwgz (.I0(st_we && (st_idx == GHCI_S_WG_SIZE)), .O(we_wg_z));
+`else
+	assign we_wg_x  = st_we && (st_idx == GHCI_S_WG_SIZE);
+	assign we_wg_y  = st_we && (st_idx == GHCI_S_WG_SIZE);
+	assign we_wg_z  = st_we && (st_idx == GHCI_S_WG_SIZE);
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			{vs_base, fs_base, cs_base} <= 96'd0;
@@ -137,9 +177,12 @@ module atg_su_sched #(
 			if (we_fs_hi) fs_base[31:16] <= st_wdata[31:16];
 			if (we_cs_lo) cs_base[15:0]  <= st_wdata[15:0];
 			if (we_cs_hi) cs_base[31:16] <= st_wdata[31:16];
-			if (st_we && (st_idx == GHCI_S_VS_BASE_HI)) vs_base_hi <= st_wdata;
-			if (st_we && (st_idx == GHCI_S_FS_BASE_HI)) fs_base_hi <= st_wdata;
-			if (st_we && (st_idx == GHCI_S_CS_BASE_HI)) cs_base_hi <= st_wdata;
+			if (we_vsh_lo) vs_base_hi[15:0]  <= st_wdata[15:0];
+			if (we_vsh_hi) vs_base_hi[31:16] <= st_wdata[31:16];
+			if (we_fsh_lo) fs_base_hi[15:0]  <= st_wdata[15:0];
+			if (we_fsh_hi) fs_base_hi[31:16] <= st_wdata[31:16];
+			if (we_csh_lo) cs_base_hi[15:0]  <= st_wdata[15:0];
+			if (we_csh_hi) cs_base_hi[31:16] <= st_wdata[31:16];
 			if (we_wg_x)  wg_x           <= st_wdata[7:0];
 			if (we_wg_y)  wg_y           <= st_wdata[15:8];
 			if (we_wg_z)  wg_z           <= st_wdata[23:16];
@@ -355,7 +398,8 @@ module atg_su_sched #(
 
 	/* Post-reset kept 1-hot enable FFs to bound primary input & comb fanout (<= 16) */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_r0, en_post_r1, en_post_r2, en_post_r3, en_post_r4, en_post_r5, en_post_r6, en_post_r7, en_post_r8, en_post_r9, en_post_cs2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*4-1:0] en_post_cs, en_post_fl, en_post_vl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*4-1:0] en_post_fl, en_post_vl;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*8-1:0] en_post_cs;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_r0  <= 16'd0;
@@ -368,7 +412,7 @@ module atg_su_sched #(
 			en_post_r7  <= 16'd0;
 			en_post_r8  <= 16'd0;
 			en_post_r9  <= 16'd0;
-			en_post_cs  <= {(NWARPS*4){1'b0}};
+			en_post_cs  <= {(NWARPS*8){1'b0}};
 			en_post_fl  <= {(NWARPS*4){1'b0}};
 			en_post_vl  <= {(NWARPS*4){1'b0}};
 			en_post_cs2 <= 16'd0;
@@ -383,26 +427,49 @@ module atg_su_sched #(
 			en_post_r7  <= 16'hFFFF;
 			en_post_r8  <= 16'hFFFF;
 			en_post_r9  <= 16'hFFFF;
-			en_post_cs  <= {(NWARPS*4){1'b1}};
+			en_post_cs  <= {(NWARPS*8){1'b1}};
 			en_post_fl  <= {(NWARPS*4){1'b1}};
 			en_post_vl  <= {(NWARPS*4){1'b1}};
 			en_post_cs2 <= 16'hFFFF;
 		end
 	end
 
-	wire vl_go_w, vl_go_w2, vl_go_k_in, vl_go_i_in, vl_go_m_in;
+	wire vl_go_w, vl_go_w2, vl_go_k_in, vl_go_i0, vl_go_i1, vl_go_m_in;
+	wire fl_go_w, fl_go_w2, fl_go_w3, fl_go_w4, fl_go_k_in, fl_go_i0, fl_go_i1, fl_go_hi_in, fl_go_m0, fl_go_m1;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgw  (.I0(vl_go), .O(vl_go_w));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgw2 (.I0(vl_go), .O(vl_go_w2));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgk  (.I0(vl_go), .O(vl_go_k_in));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgi  (.I0(vl_go), .O(vl_go_i_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgi0 (.I0(vl_go), .O(vl_go_i0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgi1 (.I0(vl_go), .O(vl_go_i1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgm  (.I0(vl_go), .O(vl_go_m_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgw  (.I0(fl_go), .O(fl_go_w));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgw2 (.I0(fl_go), .O(fl_go_w2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgw3 (.I0(fl_go), .O(fl_go_w3));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgw4 (.I0(fl_go), .O(fl_go_w4));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgk  (.I0(fl_go), .O(fl_go_k_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgi0 (.I0(fl_go), .O(fl_go_i0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgi1 (.I0(fl_go), .O(fl_go_i1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fghi (.I0(fl_go), .O(fl_go_hi_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgm0 (.I0(fl_go), .O(fl_go_m0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgm1 (.I0(fl_go), .O(fl_go_m1));
 `else
 	assign vl_go_w = vl_go;
 	assign vl_go_w2 = vl_go;
 	assign vl_go_k_in = vl_go;
-	assign vl_go_i_in = vl_go;
+	assign vl_go_i0 = vl_go;
+	assign vl_go_i1 = vl_go;
 	assign vl_go_m_in = vl_go;
+	assign fl_go_w = fl_go;
+	assign fl_go_w2 = fl_go;
+	assign fl_go_w3 = fl_go;
+	assign fl_go_w4 = fl_go;
+	assign fl_go_k_in = fl_go;
+	assign fl_go_i0 = fl_go;
+	assign fl_go_i1 = fl_go;
+	assign fl_go_hi_in = fl_go;
+	assign fl_go_m0 = fl_go;
+	assign fl_go_m1 = fl_go;
 `endif
 	wire [1:0] vl_go_k;
 	wire [1:0] fl_go_k;
@@ -414,8 +481,10 @@ module atg_su_sched #(
 	generate
 		for (gwev = 0; gwev < 5; gwev = gwev + 1) begin : g_go_we_fan
 			wire vgw = ((gwev < 3) ? vl_go_w : vl_go_w2) && en_post_r8[gwev];
-			wire fgw_a = fl_go && en_post_r9[gwev];
-			wire fgw_b = fl_go && en_post_r9[8 + gwev];
+			wire fg_src_a = (gwev < 3) ? fl_go_w : (gwev == 3) ? fl_go_w2 : fl_go_w3;
+			wire fg_src_b = (gwev < 3) ? fl_go_w : (gwev == 3) ? fl_go_w2 : fl_go_w4;
+			wire fgw_a = fg_src_a && en_post_r9[gwev];
+			wire fgw_b = fg_src_b && en_post_r9[8 + gwev];
 			assign vl_go_we[gwev*2]     = vgw;
 			assign vl_go_we[gwev*2 + 1] = vgw;
 			assign fl_go_we[gwev*2]     = fgw_a;
@@ -429,19 +498,19 @@ module atg_su_sched #(
 			assign vl_go_k[gvk] = vl_go_k_in && en_post_r0[gvk];
 		end
 		for (gvk = 0; gvk < 2; gvk = gvk + 1) begin : g_fl_fan
-			assign fl_go_k[gvk]  = fl_go && en_post_r1[gvk];
-			assign fl_go_fa[gvk] = fl_go && en_post_r1[2 + gvk];
+			assign fl_go_k[gvk]  = fl_go_k_in && en_post_r1[gvk];
+			assign fl_go_fa[gvk] = ((gvk == 0) ? fl_go_i0 : fl_go_i1) && en_post_r1[2 + gvk];
 		end
 		for (gvk = 0; gvk < 2; gvk = gvk + 1) begin : g_go_info_fan
-			assign vl_go_info[gvk] = vl_go_i_in && en_post_r3[gvk];
+			assign vl_go_info[gvk] = ((gvk == 0) ? vl_go_i0 : vl_go_i1) && en_post_r3[gvk];
 		end
 		assign vl_go_info[3:2] = 2'd0;
 		for (gvk = 0; gvk < 4; gvk = gvk + 1) begin : g_fl_hi_fan
-			assign fl_go_hi[gvk] = fl_go && en_post_r4[gvk];
+			assign fl_go_hi[gvk] = fl_go_hi_in && en_post_r4[gvk];
 		end
 		for (gvk = 0; gvk < 5; gvk = gvk + 1) begin : g_mask_go_fan
 			assign vl_go_m[gvk] = vl_go_m_in && en_post_r3[8 + gvk];
-			assign fl_go_m[gvk] = fl_go && en_post_r1[8 + gvk];
+			assign fl_go_m[gvk] = ((gvk < 3) ? fl_go_m0 : fl_go_m1) && en_post_r1[8 + gvk];
 		end
 	endgenerate
 	wire [9:0] vl_go_info_10 = {
@@ -482,7 +551,34 @@ module atg_su_sched #(
 	assign cs_skip_ctl = cs_skip_raw;
 `endif
 	wire cs_busy_blk = cs_act && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
-	wire fl_req_can = (HAS_GFX != 0) && fl_req && !fl_wait && !alloc_cool_r && any_free_r;
+	wire fl_req_a, fl_req_b, fl_req_c, vl_req_a, vl_req_b, cs_kick_a, cs_kick_b;
+	wire cs_kick_ctl, cs_kick_idx, cs_kick_idy, cs_kick_idz;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_flra (.I0(fl_req), .O(fl_req_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_flrb (.I0(fl_req), .O(fl_req_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_flrc (.I0(fl_req), .O(fl_req_c));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vlra (.I0(vl_req), .O(vl_req_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vlrb (.I0(vl_req), .O(vl_req_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cska (.I0(cs_kick), .O(cs_kick_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cskb (.I0(cs_kick), .O(cs_kick_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cskctl (.I0(cs_kick_a && !cs_act), .O(cs_kick_ctl));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cskidx (.I0(cs_kick_a && !cs_act), .O(cs_kick_idx));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cskidy (.I0(cs_kick_a && !cs_act), .O(cs_kick_idy));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cskidz (.I0(cs_kick_a && !cs_act), .O(cs_kick_idz));
+`else
+	assign fl_req_a = fl_req;
+	assign fl_req_b = fl_req;
+	assign fl_req_c = fl_req;
+	assign vl_req_a = vl_req;
+	assign vl_req_b = vl_req;
+	assign cs_kick_a = cs_kick;
+	assign cs_kick_b = cs_kick;
+	assign cs_kick_ctl = cs_kick_a && !cs_act;
+	assign cs_kick_idx = cs_kick_a && !cs_act;
+	assign cs_kick_idy = cs_kick_a && !cs_act;
+	assign cs_kick_idz = cs_kick_a && !cs_act;
+`endif
+	wire fl_req_can = (HAS_GFX != 0) && fl_req_a && !fl_wait && !alloc_cool_r && any_free_r;
 	wire vl_req_can = (HAS_GFX != 0) && vl_req && !vl_wait && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_r && n_free_gt_frag_r;
 	wire fl_g = fl_req_can && !launching_vg && !cs_busy_blk;
 	wire vl_g = vl_req_can && !fl_req_can && !launching_vg && !cs_busy_blk;
@@ -495,8 +591,8 @@ module atg_su_sched #(
 	generate
 		for (gfa_r = 0; gfa_r < 10; gfa_r = gfa_r + 1) begin : g_fa_ctl
 			wire cs_b_f  = cs_act_fa[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r];
-			wire fl_r_f  = (HAS_GFX != 0) && fl_req && !fl_wait_fa[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
-			wire vl_r_f  = (HAS_GFX != 0) && vl_req && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok_fa_unused[gfa_r]) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
+			wire fl_r_f  = (HAS_GFX != 0) && ((gfa_r < 5) ? fl_req_b : fl_req_c) && !fl_wait_fa[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
+			wire vl_r_f  = (HAS_GFX != 0) && ((gfa_r < 5) ? vl_req_a : vl_req_b) && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok_fa_unused[gfa_r]) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
 			assign fl_g_fa[gfa_r]      = fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 			assign vl_g_fa[gfa_r]      = vl_r_f && !fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 			assign any_fl_vl_fa[gfa_r] = (fl_r_f || vl_r_f) && !launching_vg_fa[gfa_r] && !cs_b_f;
@@ -800,7 +896,21 @@ module atg_su_sched #(
 	endgenerate
 	wire [159:0] q_info_out;
 	reg [14:0] prim_id_slot [0:NWARPS-1];
-	assign q_ext = {1'b0, prim_id_slot[q_warp], wg_y, wg_x};
+	wire [WARP_W-1:0] q_warp_ext0, q_warp_ext1;
+`ifdef SYNTH_KINTEX7
+	genvar gqwex;
+	generate
+		for (gqwex = 0; gqwex < WARP_W; gqwex = gqwex + 1) begin : g_qwe_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qwe0 (.I0(q_warp[gqwex]), .O(q_warp_ext0[gqwex]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qwe1 (.I0(q_warp[gqwex]), .O(q_warp_ext1[gqwex]));
+		end
+	endgenerate
+`else
+	assign q_warp_ext0 = q_warp;
+	assign q_warp_ext1 = q_warp;
+`endif
+	wire [14:0] prim_id_q = prim_id_slot[q_warp_ext0];
+	assign q_ext = {1'b0, prim_id_q[14:8], prim_id_slot[q_warp_ext1][7:0], wg_y, wg_x};
 	genvar gqi;
 	generate
 		for (gqi = 0; gqi < 14; gqi = gqi + 1) begin : g_qinfo_sl
@@ -823,7 +933,14 @@ module atg_su_sched #(
 			assign q_info_out[QB0 +: QBW] = q_i_sl;
 		end
 	endgenerate
-	assign q_info = q_info_out;
+	assign q_info[103:0] = q_info_out[103:0];
+	assign q_info[159:106] = q_info_out[159:106];
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qik0 (.I0(q_info_out[104]), .O(q_info[104]));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qik1 (.I0(q_info_out[105]), .O(q_info[105]));
+`else
+	assign q_info[105:104] = q_info_out[105:104];
+`endif
 
 	/* Precompute and register fetch address per warp independently from selection tournament */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] st_fetch_fa_r, st_wc_fa_r;
@@ -1175,7 +1292,7 @@ module atg_su_sched #(
 		for (gws = 0; gws < 40; gws = gws + 1) begin : g_info_sl
 			wire vl_we_s = vl_we_g[gws / 4] && en_post_vl[gwi*4 + (gws % 4)];
 			wire fl_we_s = fl_we_g[gws / 4] && en_post_fl[gwi*4 + (gws % 4)];
-			wire cs_we_s = cs_we_g[gws / 4] && en_post_cs[gwi*4 + (gws % 4)];
+			wire cs_we_s = cs_we_g[gws / 4] && en_post_cs[gwi*8 + (gws % 8)];
 			(* shreg_extract = "no" *) reg [3:0] info_sl_r;
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p)
@@ -1476,14 +1593,19 @@ module atg_su_sched #(
 					fl_wait_fa[kw] <= 1'b0;
 			end
 			/* Compute. */
-			if (cs_kick && !cs_act) begin
+			if (cs_kick_ctl) begin
 				cs_act     <= 1'b1;
 				cs_is_mesh <= cs_mesh;
-				{id_x, id_y, id_z} <= 48'd0;
 				rot <= 8'd0;
 				rot_last_r <= (NSU_M1 == 32'd0);
 				mine_wg_r  <= (SU_INDEX == 32'd0);
 			end
+			if (cs_kick_idx)
+				id_x <= 16'd0;
+			if (cs_kick_idy)
+				id_y <= 16'd0;
+			if (cs_kick_idz)
+				id_z <= 16'd0;
 			if (cs_try) begin
 				launching    <= 1'b1;
 				launching_vg <= 1'b1;
@@ -1499,8 +1621,29 @@ module atg_su_sched #(
 				if (last_id)
 					cs_act <= 1'b0;
 			end
-			for (kw = 0; kw < 10; kw = kw + 1) begin
-				if (cs_kick && !cs_act_fa[kw]) begin
+			for (kw = 0; kw < 5; kw = kw + 1) begin
+				if (cs_kick_b && !cs_act_fa[kw]) begin
+					cs_act_fa[kw]  <= 1'b1;
+					mine_wg_fa[kw] <= (SU_INDEX == 32'd0);
+				end
+				if (cs_try_fa[kw]) begin
+					launching_fa_r[kw]   <= 1'b1;
+					launching_info_r[kw] <= 1'b1;
+					launching_vg_fa[kw]  <= 1'b1;
+				end
+				if (cs_try_fa[kw] || cs_skip_fa[kw]) begin
+					mine_wg_fa[kw] <= nxt_mine_wg;
+					if (last_id)
+						cs_act_fa[kw] <= 1'b0;
+				end
+				if (cs_launch_fa[kw] && wk_eq_nw_fa[kw]) begin
+					launching_fa_r[kw]   <= 1'b0;
+					launching_info_r[kw] <= 1'b0;
+					launching_vg_fa[kw]  <= 1'b0;
+				end
+			end
+			for (kw = 5; kw < 10; kw = kw + 1) begin
+				if (cs_kick_b && !cs_act_fa[kw]) begin
 					cs_act_fa[kw]  <= 1'b1;
 					mine_wg_fa[kw] <= (SU_INDEX == 32'd0);
 				end

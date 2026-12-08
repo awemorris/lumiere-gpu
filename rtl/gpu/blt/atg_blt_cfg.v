@@ -249,6 +249,7 @@ module atg_blt_cfg #(
 	wire we_op_lo = st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
 `else
 	(* keep = "true" *) wire we_op_lo         = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_OP[4:0]);
+	(* keep = "true", dont_touch = "true" *) wire we_op_md         = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_OP[4:0]);
 	(* keep = "true" *) wire we_op_hi         = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_OP[4:0]);
 	(* keep = "true" *) wire we_dst_base_lo   = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_DST_BASE[4:0]);
 	(* keep = "true" *) wire we_dst_base_hi   = idx_ok_0 && (st_idx_0 == GHCI_S_BLT_DST_BASE[4:0]);
@@ -397,7 +398,8 @@ module atg_blt_cfg #(
 			if (we_resolve_lo_d) s_resolve[15:0] <= r_c_lo_buf0;
 			if (we_resolve_hi_d) s_resolve[31:16] <= r_c_hi_buf1;
 `else
-			if (we_op_lo) s_op[15:0] <= st_wdata_a[15:0];
+			if (we_op_lo) s_op[7:0]  <= st_wdata_a[7:0];
+			if (we_op_md) s_op[15:8] <= st_wdata_a[15:8];
 			if (we_op_hi) s_op[31:16] <= st_wdata_a[31:16];
 			if (we_dst_base_lo) s_dst_base[15:0] <= st_wdata_a[15:0];
 			if (we_dst_base_hi_buf) s_dst_base[31:16] <= st_wdata_a[31:16];
@@ -641,16 +643,20 @@ module atg_blt_cfg #(
 	(* keep = "true" *) wire cy0_gt_lo = cy0 > dy;
 	(* keep = "true" *) wire cy0_gt_hi = cy0 > dy;
 	(* keep = "true" *) wire cx1_lt_lo = cx1 < r_dx_end;
+	(* keep = "true", dont_touch = "true" *) wire cx1_lt_md = cx1 < r_dx_end;
 	(* keep = "true" *) wire cx1_lt_hi = cx1 < r_dx_end;
 	(* keep = "true" *) wire cy1_lt_lo = cy1 < r_dy_end;
+	(* keep = "true", dont_touch = "true" *) wire cy1_lt_md = cy1 < r_dy_end;
 	(* keep = "true" *) wire cy1_lt_hi = cy1 < r_dy_end;
 	assign x0[15:0] = (clip_en_x0 && cx0_gt_lo) ? cx0[15:0] : dx[15:0];
 	assign x0[16]   = (clip_en_hi && cx0_gt_hi) ? cx0[16]   : dx[16];
 	assign y0[15:0] = (clip_en_y0 && cy0_gt_lo) ? cy0[15:0] : dy[15:0];
 	assign y0[16]   = (clip_en_hi && cy0_gt_hi) ? cy0[16]   : dy[16];
-	assign x1[15:0] = (clip_en_x1 && cx1_lt_lo) ? cx1[15:0] : r_dx_end[15:0];
+	assign x1[7:0]  = (clip_en_x1 && cx1_lt_lo) ? cx1[7:0]  : r_dx_end[7:0];
+	assign x1[15:8] = (clip_en_x1 && cx1_lt_md) ? cx1[15:8] : r_dx_end[15:8];
 	assign x1[16]   = (clip_en_hi && cx1_lt_hi) ? cx1[16]   : r_dx_end[16];
-	assign y1[15:0] = (clip_en_y1 && cy1_lt_lo) ? cy1[15:0] : r_dy_end[15:0];
+	assign y1[7:0]  = (clip_en_y1 && cy1_lt_lo) ? cy1[7:0]  : r_dy_end[7:0];
+	assign y1[15:8] = (clip_en_y1 && cy1_lt_md) ? cy1[15:8] : r_dy_end[15:8];
 	assign y1[16]   = (clip_en_hi && cy1_lt_hi) ? cy1[16]   : r_dy_end[16];
 `endif
 	assign src_xy = s_src_xy;

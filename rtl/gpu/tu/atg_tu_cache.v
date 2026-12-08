@@ -167,7 +167,7 @@ module atg_tu_cache #(
 	(* keep = "true", dont_touch = "true" *) reg ta_ready_r;
 	(* keep = "true", max_fanout = 12 *) reg tc_valid_r;
 	(* keep = "true" *) reg req_valid_r;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] lane;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] lane, lane_b, lane_c, lane_d, lane_e;
 	reg drop;
 	(* keep = "true", extract_reset = "no" *) reg [ADDR_W-LINE_SHIFT-1:0] mline;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [IW-1:0] mline_set_v0, mline_set_v1, mline_set_v2, mline_set_v3;
@@ -400,10 +400,24 @@ module atg_tu_cache #(
 		end
 	endfunction
 
-	wire [1:0] nxt_lane = {lane[1] ^ lane[0], ~lane[0]};
+	wire [1:0] nxt_lane   = {lane[1] ^ lane[0], ~lane[0]};
+	wire [1:0] nxt_lane_b = {lane_c[1] ^ lane_c[0], ~lane_c[0]};
+	wire [1:0] nxt_lane_c = {lane_d[1] ^ lane_d[0], ~lane_d[0]};
+	wire [1:0] nxt_lane_d = {lane_e[1] ^ lane_e[0], ~lane_e[0]};
+	wire [3:0] inv_b;
+`ifdef SYNTH_KINTEX7
+	genvar ginv;
+	generate
+	for (ginv = 0; ginv < 4; ginv = ginv + 1) begin : g_inv_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_invb (.O(inv_b[ginv]), .I0(inv));
+	end
+	endgenerate
+`else
+	assign inv_b = {4{inv}};
+`endif
 	(* keep = "true", dont_touch = "true" *) reg [23:0] no_more_lanes_q;
-	wire no_more_next = (lane == 2'd0) ? (tc_mask[3:2] == 2'b00) :
-	                    (lane == 2'd1) ? !tc_mask[3] : 1'b1;
+	wire no_more_next = (lane_b == 2'd0) ? (tc_mask[3:2] == 2'b00) :
+	                    (lane_b == 2'd1) ? !tc_mask[3] : 1'b1;
 
 	assign ta_ready = ta_ready_r;
 	assign tc_valid = tc_valid_r;
@@ -682,7 +696,7 @@ module atg_tu_cache #(
 		end
 		if (lchk_ce[26]) begin
 			mline[ADDR_W-LINE_SHIFT-1:21] <= miss_line_next[ADDR_W-LINE_SHIFT-1:21];
-			rd_lane <= lane;
+			rd_lane <= lane_b;
 		end
 		if (lchk_ce[2]) begin
 			b0_raddr_q <= b0_raddr;
@@ -964,7 +978,7 @@ module atg_tu_cache #(
 				mw_way_oh[j]         <= dec2to4(fill_way_q);
 			end
 			if (mwait_ok_drp)
-				drop_q_rep[j*4 +: 4] <= {4{drop || inv_ctl_r[6] || inv}};
+				drop_q_rep[j*4 +: 4] <= {4{drop || inv_ctl_r[6] || inv_b[1]}};
 			if (mwait_ok_pls)
 				mw_plru_new[j]       <= mw_plru_pre;
 		end
@@ -998,6 +1012,10 @@ module atg_tu_cache #(
 			tc_valid_r <= 1'b0;
 			req_valid_r <= 1'b0;
 			lane <= 2'd0;
+			lane_b <= 2'd0;
+			lane_c <= 2'd0;
+			lane_d <= 2'd0;
+			lane_e <= 2'd0;
 			cur_mask <= 1'b0;
 			no_more_lanes_q <= 24'd0;
 			drop <= 1'b0;
@@ -1057,8 +1075,8 @@ module atg_tu_cache #(
 			lfetch_ce_rd  <= {(2*REPS){lfetch_en[0]}};
 			lfetch_ce_grp <= {REPS{lfetch_en[1]}};
 			lfetch_ce_f   <= {{3{lfetch_en[3]}}, {3{lfetch_en[2]}}, {3{lfetch_en[1]}}, {3{lfetch_en[0]}}};
-			inv_l1_r  <= {4{inv}};
-			inv_ctl_r <= {8{inv}};
+			inv_l1_r  <= {4{inv_b[0]}};
+			inv_ctl_r <= {8{inv_b[0]}};
 			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
 				inv_l2_r[g_idx] <= inv_l1_r[g_idx >> 2];
 				lex_plru_grp_en0[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
@@ -1136,16 +1154,24 @@ module atg_tu_cache #(
 
 			if (st_cap_meta_r[9]) begin
 				lane <= 2'd0;
+				lane_b <= 2'd0;
+				lane_c <= 2'd0;
+				lane_d <= 2'd0;
+				lane_e <= 2'd0;
 				cur_mask <= ta_mask[0];
 			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
 				lane <= nxt_lane;
+				lane_b <= nxt_lane;
+				lane_c <= nxt_lane;
+				lane_d <= nxt_lane;
+				lane_e <= nxt_lane;
 				cur_mask <= tc_mask[nxt_lane];
 			end
 
 			if (st_cap_meta_r[15]) begin
 				for (j = 0; j < 6; j = j + 1)
 					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[1]) || (st[LANE_EXTRACT] && !no_more_lanes_q[1])) begin
 				for (j = 0; j < 6; j = j + 1)
 					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
 			end
@@ -1153,30 +1179,30 @@ module atg_tu_cache #(
 			if (st_cap_meta_r[16]) begin
 				for (j = 6; j < 12; j = j + 1)
 					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) begin
 				for (j = 6; j < 12; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+					nxt_lane_r[j] <= {nxt_lane_b[1] ^ nxt_lane_b[0], ~nxt_lane_b[0]};
 			end
 
 			if (st_cap_meta_r[17]) begin
 				for (j = 12; j < 18; j = j + 1)
 					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[3]) || (st[LANE_EXTRACT] && !no_more_lanes_q[3])) begin
 				for (j = 12; j < 18; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+					nxt_lane_r[j] <= {nxt_lane_c[1] ^ nxt_lane_c[0], ~nxt_lane_c[0]};
 			end
 
 			if (st_cap_meta_r[18]) begin
 				for (j = 18; j < 24; j = j + 1)
 					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[4]) || (st[LANE_EXTRACT] && !no_more_lanes_q[4])) begin
 				for (j = 18; j < 24; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+					nxt_lane_r[j] <= {nxt_lane_d[1] ^ nxt_lane_d[0], ~nxt_lane_d[0]};
 			end
 
 			if (st_cap_meta_r[19]) begin
 				no_more_lanes_q[11:0] <= {12{ta_mask[3:1] == 3'b000}};
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[5]) || (st[LANE_EXTRACT] && !no_more_lanes_q[5])) begin
 				no_more_lanes_q[11:0] <= {12{no_more_next}};
 			end
 
@@ -1187,18 +1213,18 @@ module atg_tu_cache #(
 			end
 
 			if (st[LANE_TAG_WAIT]) begin
-				s0_vld_q <= (inv_ctl_r[0] || inv) ? {WAYS{1'b0}} : s0_vld4_cur;
-				s1_vld_q <= (inv_ctl_r[1] || inv) ? {WAYS{1'b0}} : s1_vld4_cur;
-				s2_vld_q <= (inv_ctl_r[2] || inv) ? {WAYS{1'b0}} : s2_vld4_cur;
-				s3_vld_q <= (inv_ctl_r[3] || inv) ? {WAYS{1'b0}} : s3_vld4_cur;
+				s0_vld_q <= (inv_ctl_r[0] || inv_b[1]) ? {WAYS{1'b0}} : s0_vld4_cur;
+				s1_vld_q <= (inv_ctl_r[1] || inv_b[1]) ? {WAYS{1'b0}} : s1_vld4_cur;
+				s2_vld_q <= (inv_ctl_r[2] || inv_b[1]) ? {WAYS{1'b0}} : s2_vld4_cur;
+				s3_vld_q <= (inv_ctl_r[3] || inv_b[1]) ? {WAYS{1'b0}} : s3_vld4_cur;
 			end
 
 			if (st[LANE_CMP]) begin
 				for (j = 0; j < WAYS; j = j + 1) begin
-					s0_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
-					s1_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
-					s2_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
-					s3_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
+					s0_hit_w_q[j] <= !(inv_ctl_r[4] || inv_b[2]) && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
+					s1_hit_w_q[j] <= !(inv_ctl_r[4] || inv_b[2]) && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
+					s2_hit_w_q[j] <= !(inv_ctl_r[5] || inv_b[2]) && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
+					s3_hit_w_q[j] <= !(inv_ctl_r[5] || inv_b[2]) && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
 				end
 				s0_need_q <= use_slot[0] && !border0 && !slot_err[0];
 				s1_need_q <= use_slot[1] && !border1 && !slot_err[1];
@@ -1207,7 +1233,7 @@ module atg_tu_cache #(
 			end
 
 			if (st[LANE_CHECK] && any_miss) begin
-				drop <= inv_ctl_r[6] || inv;
+				drop <= inv_ctl_r[6] || inv_b[1];
 				req_valid_r <= 1'b1;
 			end else if (st[MREQ] && req_ready) begin
 				req_valid_r <= 1'b0;
@@ -1249,7 +1275,7 @@ module atg_tu_cache #(
 				s2_hit_w_q <= {WAYS{1'b0}};
 				s3_hit_w_q <= {WAYS{1'b0}};
 			end
-			if (inv_ctl_r[6] || inv)
+			if (inv_ctl_r[6] || inv_b[1])
 				drop <= 1'b1;
 		end
 	end
@@ -1303,19 +1329,19 @@ module atg_tu_cache #(
 	always @(posedge clk) begin
 		if (ce_lw_vld4[0]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s0_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s0_idx[g_idx]];
+				s0_vld4_q[g_idx] <= (inv_ctl_r[7] || inv_b[3]) ? {WAYS{1'b0}} : vld[vld4_s0_idx[g_idx]];
 		end
 		if (ce_lw_vld4[1]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s1_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s1_idx[g_idx]];
+				s1_vld4_q[g_idx] <= (inv_ctl_r[7] || inv_b[3]) ? {WAYS{1'b0}} : vld[vld4_s1_idx[g_idx]];
 		end
 		if (ce_lw_vld4[2]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s2_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s2_idx[g_idx]];
+				s2_vld4_q[g_idx] <= (inv_ctl_r[7] || inv_b[3]) ? {WAYS{1'b0}} : vld[vld4_s2_idx[g_idx]];
 		end
 		if (ce_lw_vld4[3]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s3_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s3_idx[g_idx]];
+				s3_vld4_q[g_idx] <= (inv_ctl_r[7] || inv_b[3]) ? {WAYS{1'b0}} : vld[vld4_s3_idx[g_idx]];
 		end
 		if (st[LANE_CHECK] && any_miss) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1) begin

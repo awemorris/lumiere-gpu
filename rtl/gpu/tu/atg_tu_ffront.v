@@ -318,24 +318,28 @@ module atg_tu_ffront (
 	wire [67:0] e_inf_43 = atg_fmt_info(8'h24);
 	wire [67:0] e_inf_37 = atg_fmt_info(8'h20);
 	(* keep = "true" *) wire [1:0] ek_s = e_kind;
-	wire [1:0] ek_s_lo, ek_s_hi;
+	wire [1:0] ek_s_lo, ek_s_hi0, ek_s_hi1;
 `ifdef SYNTH_KINTEX7
 	genvar gek;
 	generate
 	for (gek = 0; gek < 2; gek = gek + 1) begin : g_ek_s
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ek_lo (.O(ek_s_lo[gek]), .I0(ek_s[gek]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ek_hi (.O(ek_s_hi[gek]), .I0(ek_s[gek]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ek_lo  (.O(ek_s_lo[gek]),  .I0(ek_s[gek]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ek_hi0 (.O(ek_s_hi0[gek]), .I0(ek_s[gek]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ek_hi1 (.O(ek_s_hi1[gek]), .I0(ek_s[gek]));
 	end
 	endgenerate
 `else
-	assign ek_s_lo = ek_s;
-	assign ek_s_hi = ek_s;
+	assign ek_s_lo  = ek_s;
+	assign ek_s_hi0 = ek_s;
+	assign ek_s_hi1 = ek_s;
 `endif
 	wire [67:0] e_inf_lo =
 		ek_s_lo[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s_lo[0] ? e_inf_43 : e_inf_37;
-	wire [67:0] e_inf_hi =
-		ek_s_hi[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s_hi[0] ? e_inf_43 : e_inf_37;
-	wire [67:0] e_inf = {e_inf_hi[67:34], e_inf_lo[33:0]};
+	wire [67:0] e_inf_hi0 =
+		ek_s_hi0[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s_hi0[0] ? e_inf_43 : e_inf_37;
+	wire [67:0] e_inf_hi1 =
+		ek_s_hi1[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s_hi1[0] ? e_inf_43 : e_inf_37;
+	wire [67:0] e_inf = {e_inf_hi1[67:51], e_inf_hi0[50:34], e_inf_lo[33:0]};
 	wire [127:0] e_raw = {
 		96'd0,
 		esgn_raw_3 ? 5'd0 : e_tx[31:27], es_eg_hi ? neg_g[10:6] : e_tx[26:22], es_eg_lo ? neg_g[5:0] : e_tx[21:16],
@@ -1175,8 +1179,8 @@ module atg_tu_ffront (
 		wire [4:0] pair_u_v_c = eg3_c[3] ? {2'd0, eg3_c[2:0]} : off6(eg2_c[2:0]);
 		wire [4:0] pair_l_v_c = eg1_c[3] ? off12(eg1_c[2:0])    : off18(eg0_c[2:0]);
 		wire [4:0] lz_u3_c = pair_u_nz_c ? pair_u_v_c : pair_l_nz_c ? pair_l_v_c : 5'd0;
-		(* keep = "true" *) wire [4:0] lz_u3_d  = pair_u_nz_c ? pair_u_v_c : pair_l_nz_c ? pair_l_v_c : 5'd0;
-		(* keep = "true" *) wire [4:0] lz_u3_d2 = pair_u_nz_c ? pair_u_v_c : pair_l_nz_c ? pair_l_v_c : 5'd0;
+		(* keep = "true", dont_touch = "true" *) wire [4:0] lz_u3_d  = pair_u_nz_c ? pair_u_v_c : pair_l_nz_c ? pair_l_v_c : 5'd0;
+		(* keep = "true", dont_touch = "true" *) wire [4:0] lz_u3_d2 = pair_u_nz_c ? pair_u_v_c : pair_l_nz_c ? pair_l_v_c : 5'd0;
 
 		(* extract_reset = "no", max_fanout = 16 *) reg [2:0] kind3b;
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] kind3b_dir [0:3];

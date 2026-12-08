@@ -297,7 +297,7 @@ module atg_su_dcache #(
 	wire [LB-1:0] merged;
 	wire [LB-1:0] dc_wdata_in;
 	wire [LB-1:0] dc_wdata_r;
-	wire mrspv_ctl, mrspv_sl0, mrspv_sl1, mrspv_v0, mrspv_v1;
+	wire mrspv_ctl, mrspv_sl0, mrspv_sl1, mrspv_v0, mrspv_v1, mrspv_slv;
 	wire inv_ctl, inv_v0, inv_v1;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_c  (.I0(m_rsp_valid), .O(mrspv_ctl));
@@ -305,6 +305,7 @@ module atg_su_dcache #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_s1 (.I0(m_rsp_valid), .O(mrspv_sl1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_v0 (.I0(m_rsp_valid), .O(mrspv_v0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_v1 (.I0(m_rsp_valid), .O(mrspv_v1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_slv (.I0(m_rsp_valid), .O(mrspv_slv));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_c  (.I0(inv),         .O(inv_ctl));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v0 (.I0(inv),         .O(inv_v0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v1 (.I0(inv),         .O(inv_v1));
@@ -314,6 +315,7 @@ module atg_su_dcache #(
 	assign mrspv_sl1 = m_rsp_valid;
 	assign mrspv_v0 = m_rsp_valid;
 	assign mrspv_v1 = m_rsp_valid;
+	assign mrspv_slv = m_rsp_valid;
 	assign inv_ctl = inv;
 	assign inv_v0 = inv;
 	assign inv_v1 = inv;
@@ -323,6 +325,7 @@ module atg_su_dcache #(
 	assign mrspv_sl1 = m_rsp_valid;
 	assign mrspv_v0  = m_rsp_valid;
 	assign mrspv_v1  = m_rsp_valid;
+	assign mrspv_slv = m_rsp_valid;
 	assign inv_ctl   = inv;
 	assign inv_v0    = inv;
 	assign inv_v1    = inv;
@@ -380,7 +383,7 @@ module atg_su_dcache #(
 			end
 			assign val_q_g[gvs] = valid[gvs*V_SW + q_idx_v_sl_r[2:0]];
 			wire [35:0] q_idx_pad = {{(36-IW){1'b0}}, q_idx_v_sl_r};
-			(* keep = "true", max_fanout = 12 *) wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
+			(* keep = "true", max_fanout = 12 *) wire v_set_sl = st_mwait_v[gvs] && mrspv_slv && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
 				(q_idx_pad[35:3] == gvs);
 			wire inv_v_sl;
 `ifdef SYNTH_KINTEX7

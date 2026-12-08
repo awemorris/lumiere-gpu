@@ -24,6 +24,10 @@ module atg_tu_wrap #(
 	input wire rst_n,
 	input wire en,
 	input wire signed [23:0] i,
+	input wire [5:0] i_lut0a,
+	input wire [5:0] i_lut0b,
+	input wire [5:0] i_lut1a,
+	input wire [5:0] i_lut1b,
 	input wire [15:0] n,
 	input wire [2:0] mode,
 	output wire [16:0] w
@@ -37,8 +41,9 @@ module atg_tu_wrap #(
 	wire [8:0] carry_unused;
 
 	wire [15:0] n_b, n_c;
-	wire [3:0]  n_d;
-	wire mode_a0_0, mode_a0_1;
+	wire [3:0]  n_d_0, n_d_1, n_d_2, n_d_3;
+	wire mode_a0_0, mode_a0_1a, mode_a0_1b;
+	wire [2:0] mode_b, mode_b2;
 `ifdef SYNTH_KINTEX7
 	genvar gb;
 	generate
@@ -50,40 +55,73 @@ module atg_tu_wrap #(
 	end
 	for (gb = 0; gb < 4; gb = gb + 1) begin : g_nd_buf
 		(* keep = "true", dont_touch = "true" *)
-		LUT1 #(.INIT(2'b10)) u_ndbuf (.I0(n[gb]), .O(n_d[gb]));
+		LUT1 #(.INIT(2'b10)) u_ndbuf0 (.I0(n[gb]), .O(n_d_0[gb]));
+		(* keep = "true", dont_touch = "true" *)
+		LUT1 #(.INIT(2'b10)) u_ndbuf1 (.I0(n[gb]), .O(n_d_1[gb]));
+		(* keep = "true", dont_touch = "true" *)
+		LUT1 #(.INIT(2'b10)) u_ndbuf2 (.I0(n[gb]), .O(n_d_2[gb]));
+		(* keep = "true", dont_touch = "true" *)
+		LUT1 #(.INIT(2'b10)) u_ndbuf3 (.I0(n[gb]), .O(n_d_3[gb]));
+	end
+	for (gb = 0; gb < 3; gb = gb + 1) begin : g_m_buf
+		(* keep = "true", dont_touch = "true" *)
+		LUT1 #(.INIT(2'b10)) u_mbbuf0 (.I0(mode[gb]), .O(mode_b[gb]));
+		(* keep = "true", dont_touch = "true" *)
+		LUT1 #(.INIT(2'b10)) u_mbbuf1 (.I0(mode[gb]), .O(mode_b2[gb]));
 	end
 	(* keep = "true", dont_touch = "true" *)
-	LUT1 #(.INIT(2'b10)) u_mbuf0 (.I0(mode[0]), .O(mode_a0_0));
+	LUT1 #(.INIT(2'b10)) u_mbuf0  (.I0(mode[0]), .O(mode_a0_0));
 	(* keep = "true", dont_touch = "true" *)
-	LUT1 #(.INIT(2'b10)) u_mbuf1 (.I0(mode[0]), .O(mode_a0_1));
+	LUT1 #(.INIT(2'b10)) u_mbuf1a (.I0(mode[0]), .O(mode_a0_1a));
+	(* keep = "true", dont_touch = "true" *)
+	LUT1 #(.INIT(2'b10)) u_mbuf1b (.I0(mode[0]), .O(mode_a0_1b));
 	endgenerate
 `else
 	assign n_b = n;
 	assign n_c = n;
-	assign n_d = n[3:0];
+	assign n_d_0 = n[3:0];
+	assign n_d_1 = n[3:0];
+	assign n_d_2 = n[3:0];
+	assign n_d_3 = n[3:0];
+	assign mode_b = mode;
+	assign mode_b2 = mode;
 	assign mode_a0_0 = mode[0];
-	assign mode_a0_1 = mode[0];
+	assign mode_a0_1a = mode[0];
+	assign mode_a0_1b = mode[0];
 `endif
 	wire [15:0] n_a = n;
-	wire [2:0] mode_b = mode;
 
 	/* lt_n: i + n < 0 */
 	am_add #(.W(24)) u_lt_n (.a(i), .b({{8{1'b0}}, n_a}), .ci(1'b0), .s(in_sum), .co(carry_unused[3]));
 	wire lt_n_s0 = in_sum[23];
 
+	wire [16:0] i_mb0, i_mb1;
+`ifdef SYNTH_KINTEX7
+	genvar gi_b;
+	generate
+	for (gi_b = 0; gi_b < 17; gi_b = gi_b + 1) begin : g_w_ibuf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_imb0 (.O(i_mb0[gi_b]), .I0(i[gi_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_imb1 (.O(i_mb1[gi_b]), .I0(i[gi_b]));
+	end
+	endgenerate
+`else
+	assign i_mb0 = i[16:0];
+	assign i_mb1 = i[16:0];
+`endif
+
 	/* ge_n: i >= n */
-	am_sub #(.W(24)) u_ge_n (.a(i), .b({8'd0, n_a}), .bi(1'b0), .d(gen_d), .bo(carry_unused[4]));
+	am_sub #(.W(24)) u_ge_n (.a({i[23:17], i_mb0}), .b({8'd0, n_a}), .bi(1'b0), .d(gen_d), .bo(carry_unused[4]));
 	wire ge_n_s0 = !gen_d[23];
 
 	/* ge_2n: i >= 2n (used for mirrored repeat p = 2n) */
-	am_sub #(.W(24)) u_ge_2n (.a(i), .b({7'd0, n_a, 1'b0}), .bi(1'b0), .d(ge2n_d), .bo(carry_unused[5]));
+	am_sub #(.W(24)) u_ge_2n (.a({i[23:17], i_mb1}), .b({7'd0, n_a, 1'b0}), .bi(1'b0), .d(ge2n_d), .bo(carry_unused[5]));
 	wire ge_2n_s0 = !ge2n_d[23];
 
 	/* u_mb0 / u_mb1: i +/- n and i +/- 2n directly on n (<= 10 cmos3, muxed after Stage 0) */
-	am_add #(.W(17)) u_mb0_add (.a(i[16:0]), .b({1'b0, n_b}), .ci(1'b0), .s(mb0_add), .co(carry_unused[0]));
-	am_sub #(.W(17)) u_mb0_sub (.a(i[16:0]), .b({1'b0, n_b}), .bi(1'b0), .d(mb0_sub), .bo(carry_unused[6]));
-	am_add #(.W(17)) u_mb1_add (.a(i[16:0]), .b({n_b, 1'b0}), .ci(1'b0), .s(mb1_add), .co(carry_unused[7]));
-	am_sub #(.W(17)) u_mb1_sub (.a(i[16:0]), .b({n_b, 1'b0}), .bi(1'b0), .d(mb1_sub), .bo(carry_unused[8]));
+	am_add #(.W(17)) u_mb0_add (.a(i_mb0), .b({1'b0, n_b}), .ci(1'b0), .s(mb0_add), .co(carry_unused[0]));
+	am_sub #(.W(17)) u_mb0_sub (.a(i_mb0), .b({1'b0, n_b}), .bi(1'b0), .d(mb0_sub), .bo(carry_unused[6]));
+	am_add #(.W(17)) u_mb1_add (.a(i_mb1), .b({n_b, 1'b0}), .ci(1'b0), .s(mb1_add), .co(carry_unused[7]));
+	am_sub #(.W(17)) u_mb1_sub (.a(i_mb1), .b({n_b, 1'b0}), .bi(1'b0), .d(mb1_sub), .bo(carry_unused[8]));
 
 	/* u_mir: 2n - 1 - i directly in parallel */
 	am_sub #(.W(16)) u_mir (.a({n_c[14:0], 1'b0}), .b(i[15:0]), .bi(1'b1), .d(mir), .bo(carry_unused[1]));
@@ -93,8 +131,29 @@ module atg_tu_wrap #(
 
 	/* Per-p 128-entry constant lookup tables decoupled from p[3:0] + 16:1 mux */
 	wire [3:0] m_p_w [0:15];
-	wire [6:0] lut_idx0 = {mode_a0_0, i[5:0]};
-	wire [6:0] lut_idx1 = {mode_a0_1, i[5:0]};
+	wire [5:0] i_lut1a_0, i_lut1a_1, i_lut1b_0, i_lut1b_1;
+`ifdef SYNTH_KINTEX7
+	genvar gil;
+	generate
+	for (gil = 0; gil < 6; gil = gil + 1) begin : g_w_lut1b
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_il1a0 (.O(i_lut1a_0[gil]), .I0(i_lut1a[gil]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_il1a1 (.O(i_lut1a_1[gil]), .I0(i_lut1a[gil]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_il1b0 (.O(i_lut1b_0[gil]), .I0(i_lut1b[gil]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_il1b1 (.O(i_lut1b_1[gil]), .I0(i_lut1b[gil]));
+	end
+	endgenerate
+`else
+	assign i_lut1a_0 = i_lut1a;
+	assign i_lut1a_1 = i_lut1a;
+	assign i_lut1b_0 = i_lut1b;
+	assign i_lut1b_1 = i_lut1b;
+`endif
+	wire [6:0] lut_idx0a = {mode_a0_0, i_lut0a};
+	wire [6:0] lut_idx0b = {mode_a0_0, i_lut0b};
+	wire [6:0] lut_idx1a_0 = {mode_a0_1a, i_lut1a_0};
+	wire [6:0] lut_idx1a_1 = {mode_a0_1a, i_lut1a_1};
+	wire [6:0] lut_idx1b_0 = {mode_a0_1b, i_lut1b_0};
+	wire [6:0] lut_idx1b_1 = {mode_a0_1b, i_lut1b_1};
 	genvar gp;
 	generate
 	for (gp = 0; gp < 16; gp = gp + 1) begin : g_lut_p
@@ -117,10 +176,14 @@ module atg_tu_wrap #(
 				end
 			end
 		end
-		assign m_p_w[gp] = lut_p[(gp < 8) ? lut_idx0 : lut_idx1];
+		assign m_p_w[gp] = lut_p[(gp < 4) ? lut_idx0a : (gp < 8) ? lut_idx0b : (gp < 10) ? lut_idx1a_0 : (gp < 12) ? lut_idx1a_1 : (gp < 14) ? lut_idx1b_0 : lut_idx1b_1];
 	end
 	endgenerate
-	wire [3:0] m_small_s0 = m_p_w[mode_b[0] ? {n_d[2:0], 1'b0} : n_d[3:0]];
+	wire [3:0] m_small_s0_0 = m_p_w[mode_b[0] ? {n_d_0[2:0], 1'b0} : n_d_0[3:0]];
+	wire [3:0] m_small_s0_1 = m_p_w[mode_b[0] ? {n_d_1[2:0], 1'b0} : n_d_1[3:0]];
+	wire [3:0] m_small_s0_2 = m_p_w[mode_b[0] ? {n_d_2[2:0], 1'b0} : n_d_2[3:0]];
+	wire [3:0] m_small_s0_3 = m_p_w[mode_b[0] ? {n_d_3[2:0], 1'b0} : n_d_3[3:0]];
+	wire [3:0] m_small_s0 = {m_small_s0_3[3], m_small_s0_2[2], m_small_s0_1[1], m_small_s0_0[0]};
 	wire n_ge16_s0 = (n_c[15:4] != 12'd0);
 	wire n_ge8_s0  = (n_c[15:3] != 13'd0);
 
@@ -163,7 +226,7 @@ module atg_tu_wrap #(
 			r_n1        <= n1;
 			r_i         <= i[15:0];
 			r_m_small   <= m_small_s0;
-			r_mode[0]   <= mode_b; r_mode[1] <= mode_b; r_mode[2] <= mode_b; r_mode[3] <= mode_b; r_mode[4] <= mode_b;
+			r_mode[0]   <= mode_b; r_mode[1] <= mode_b; r_mode[2] <= mode_b; r_mode[3] <= mode_b2; r_mode[4] <= mode_b2;
 		end
 	end
 

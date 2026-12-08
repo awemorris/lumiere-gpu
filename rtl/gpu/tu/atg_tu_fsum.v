@@ -24,7 +24,8 @@ module atg_tu_fsum (
 	input wire clk,
 	input wire rst_n,
 	input wire [31:0] i_by,	/* texel t's byte in [8t +: 8] (bits [15:0] of sh_p) */
-	input wire [31:0] i_by_hi,	/* replicated i_by for bits [24:16] of sh_p (gate_fo <= 9) */
+	input wire [31:0] i_by_hi,	/* replicated i_by for bits [16:9] of sh_p */
+	input wire [31:0] i_by_top,	/* replicated i_by for bits [24:17] of sh_p */
 	input wire [67:0] i_w,	/* texel t's weight in [17t +: 17] */
 	input wire [16:0] i_wp,
 	input wire [39:0] i_al,
@@ -37,15 +38,28 @@ module atg_tu_fsum (
 	for (g = 0; g < 4; g = g + 1) begin : g_pr
 		/* 3-stage 17x8 unsigned CSA + 25b am_add (<= 9 cmos3/stage, FF/gate FO <= 9) */
 		wire [16:0] pa_in = i_w[g*17 +: 17];
+		wire [16:0] pa_in_lo, pa_in_hi;
+`ifdef SYNTH_KINTEX7
+		genvar gp_b;
+		for (gp_b = 0; gp_b < 17; gp_b = gp_b + 1) begin : g_pa_buf
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_palo (.O(pa_in_lo[gp_b]), .I0(pa_in[gp_b]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pahi (.O(pa_in_hi[gp_b]), .I0(pa_in[gp_b]));
+		end
+`else
+		assign pa_in_lo = pa_in;
+		assign pa_in_hi = pa_in;
+`endif
 		wire [7:0]  pb_in = i_by[g*8 +: 8];
 		wire [7:0]  pb_in_hi = i_by_hi[g*8 +: 8];
+		wire [7:0]  pb_in_top = i_by_top[g*8 +: 8];
 		wire [24:0] p8 [0:7];
 		for (gk = 0; gk < 8; gk = gk + 1) begin : g_p8
-			wire [24:0] sh_p = {{(8 - gk){1'b0}}, pa_in, {gk{1'b0}}};
+			wire [16:0] pa_sel = (gk < 4) ? pa_in_lo : pa_in_hi;
+			wire [24:0] sh_p = {{(8 - gk){1'b0}}, pa_sel, {gk{1'b0}}};
 			assign p8[gk] = {
-				pb_in_hi[gk] ? sh_p[24:17] : 8'd0,
-				pb_in_hi[gk] ? sh_p[16:9]  : 8'd0,
-				pb_in[gk]    ? sh_p[8:0]   : 9'd0
+				pb_in_top[gk] ? sh_p[24:17] : 8'd0,
+				pb_in_hi[gk]  ? sh_p[16:9]  : 8'd0,
+				pb_in[gk]     ? sh_p[8:0]   : 9'd0
 			};
 		end
 		wire [24:0] p_s1a [0:1], p_c1a [0:1];
@@ -87,16 +101,24 @@ module atg_tu_fsum (
 	end
 	endgenerate
 
-	reg [16:0] wp6, wp7, wp8, wp9;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [16:0] wp10_lo [0:1], wp10_mid [0:1], wp10_hi [0:1];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [16:0] wp6, wp7, wp8, wp9_a, wp9_b;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [16:0] wp10_lo_a0 [0:1], wp10_lo_a1 [0:1], wp10_lo_b0 [0:1], wp10_lo_b1 [0:1], wp10_mid_a [0:1], wp10_mid_b [0:1], wp10_hi_a0 [0:1], wp10_hi_a1 [0:1], wp10_hi_b0 [0:1], wp10_hi_b1 [0:1];
 	always @(posedge clk) begin
 		wp6  <= i_wp;
 		wp7  <= wp6;
 		wp8  <= wp7;
-		wp9  <= wp8;
-		wp10_lo[0]  <= wp9; wp10_lo[1]  <= wp9;
-		wp10_mid[0] <= wp9; wp10_mid[1] <= wp9;
-		wp10_hi[0]  <= wp9; wp10_hi[1]  <= wp9;
+		wp9_a <= wp8;
+		wp9_b <= wp8;
+		wp10_lo_a0[0] <= wp9_a; wp10_lo_a0[1] <= wp9_a;
+		wp10_lo_a1[0] <= wp9_a; wp10_lo_a1[1] <= wp9_a;
+		wp10_lo_b0[0] <= wp9_a; wp10_lo_b0[1] <= wp9_a;
+		wp10_lo_b1[0] <= wp9_a; wp10_lo_b1[1] <= wp9_a;
+		wp10_mid_a[0] <= wp9_a; wp10_mid_a[1] <= wp9_a;
+		wp10_mid_b[0] <= wp9_b; wp10_mid_b[1] <= wp9_b;
+		wp10_hi_a0[0] <= wp9_b; wp10_hi_a0[1] <= wp9_b;
+		wp10_hi_a1[0] <= wp9_b; wp10_hi_a1[1] <= wp9_b;
+		wp10_hi_b0[0] <= wp9_b; wp10_hi_b0[1] <= wp9_b;
+		wp10_hi_b1[0] <= wp9_b; wp10_hi_b1[1] <= wp9_b;
 	end
 
 	wire [25:0] s01, s23, rs;
@@ -124,16 +146,28 @@ module atg_tu_fsum (
 	generate
 	for (gk = 0; gk < 17; gk = gk + 1) begin : g_pp
 		wire [23:0] ra = (gk < 5) ? r9_0 : (gk < 10) ? r9_1 : (gk < 14) ? r9_2 : r9_3;
-		wire wb_lo  = (gk < 9) ? wp10_lo[0][gk]  : wp10_lo[1][gk];
-		wire wb_mid = (gk < 9) ? wp10_mid[0][gk] : wp10_mid[1][gk];
-		wire wb_hi  = (gk < 9) ? wp10_hi[0][gk]  : wp10_hi[1][gk];
+		wire wb_lo_a0  = (gk < 9) ? wp10_lo_a0[0][gk] : wp10_lo_a0[1][gk];
+		wire wb_lo_a1  = (gk < 9) ? wp10_lo_a1[0][gk] : wp10_lo_a1[1][gk];
+		wire wb_lo_b0  = (gk < 9) ? wp10_lo_b0[0][gk] : wp10_lo_b0[1][gk];
+		wire wb_lo_b1  = (gk < 9) ? wp10_lo_b1[0][gk] : wp10_lo_b1[1][gk];
+		wire wb_mid_a  = (gk < 9) ? wp10_mid_a[0][gk] : wp10_mid_a[1][gk];
+		wire wb_mid_b  = (gk < 9) ? wp10_mid_b[0][gk] : wp10_mid_b[1][gk];
+		wire wb_hi_a0  = (gk < 9) ? wp10_hi_a0[0][gk] : wp10_hi_a0[1][gk];
+		wire wb_hi_a1  = (gk < 9) ? wp10_hi_a1[0][gk] : wp10_hi_a1[1][gk];
+		wire wb_hi_b0  = (gk < 9) ? wp10_hi_b0[0][gk] : wp10_hi_b0[1][gk];
+		wire wb_hi_b1  = (gk < 9) ? wp10_hi_b1[0][gk] : wp10_hi_b1[1][gk];
 		wire [39:0] sh_a = {{(16 - gk){1'b0}}, ra, {gk{1'b0}}};
 		wire [39:0] masked = {
-			wb_hi  ? sh_a[39:32] : 8'd0,
-			wb_hi  ? sh_a[31:24] : 8'd0,
-			wb_mid ? sh_a[23:16] : 8'd0,
-			wb_lo  ? sh_a[15:8]  : 8'd0,
-			wb_lo  ? sh_a[7:0]   : 8'd0
+			wb_hi_b1 ? sh_a[39:36] : 4'd0,
+			wb_hi_b0 ? sh_a[35:32] : 4'd0,
+			wb_hi_a1 ? sh_a[31:28] : 4'd0,
+			wb_hi_a0 ? sh_a[27:24] : 4'd0,
+			wb_mid_b ? sh_a[23:20] : 4'd0,
+			wb_mid_a ? sh_a[19:16] : 4'd0,
+			wb_lo_b1 ? sh_a[15:12] : 4'd0,
+			wb_lo_b0 ? sh_a[11:8]  : 4'd0,
+			wb_lo_a1 ? sh_a[7:4]   : 4'd0,
+			wb_lo_a0 ? sh_a[3:0]   : 4'd0
 		};
 		assign pp[gk] = masked;
 	end

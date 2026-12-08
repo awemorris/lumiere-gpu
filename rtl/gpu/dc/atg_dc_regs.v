@@ -732,13 +732,17 @@ module atg_dc_regs #(
 	integer k;
 	wire vsync_pend = ev_vsync_hi && pend;
 `ifdef SYNTH_KINTEX7
-	wire vsync_pend_lo, vsync_pend_hi;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vpl (.I0(vsync_pend), .O(vsync_pend_lo));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vph (.I0(vsync_pend), .O(vsync_pend_hi));
+	wire vsync_pend_lo0, vsync_pend_lo1, vsync_pend_hi0, vsync_pend_hi1;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vpl0 (.I0(vsync_pend), .O(vsync_pend_lo0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vpl1 (.I0(vsync_pend), .O(vsync_pend_lo1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vph0 (.I0(vsync_pend), .O(vsync_pend_hi0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_vph1 (.I0(vsync_pend), .O(vsync_pend_hi1));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire vsync_pend_lo, vsync_pend_hi;
-	assign vsync_pend_lo = vsync_pend;
-	assign vsync_pend_hi = vsync_pend;
+	wire vsync_pend_lo0, vsync_pend_lo1, vsync_pend_hi0, vsync_pend_hi1;
+	assign vsync_pend_lo0 = vsync_pend;
+	assign vsync_pend_lo1 = vsync_pend;
+	assign vsync_pend_hi0 = vsync_pend;
+	assign vsync_pend_hi1 = vsync_pend;
 `elsif SYNTH_ASIC
 	wire vsync_pend_c0 = ev_vsync_hi && pend_c0;
 	wire vsync_pend_c1 = ev_vsync_hi && pend_c1;
@@ -754,8 +758,10 @@ module atg_dc_regs #(
 		w_next_q0 ? ((r_fb_next_lo[10:0] & ~w_next_wmask_q[10:0])  | (w_next_wdata_q[10:0]  & w_next_wmask_q[10:0]))  : r_fb_next_lo[10:0]
 	};
 `else
-	wire vsync_pend_lo = vsync_pend;
-	wire vsync_pend_hi = vsync_pend;
+	wire vsync_pend_lo0 = vsync_pend;
+	wire vsync_pend_lo1 = vsync_pend;
+	wire vsync_pend_hi0 = vsync_pend;
+	wire vsync_pend_hi1 = vsync_pend;
 `endif
 
 	always @(posedge clk or posedge rst_high) begin
@@ -841,19 +847,33 @@ module atg_dc_regs #(
 		end
 `else
 		end else begin
-			if (vsync_pend_lo)
-				r_fb_base_lo <= r_fb_next_lo;
+			if (vsync_pend_lo0)
+				r_fb_base_lo[7:0] <= r_fb_next_lo[7:0];
 			else if (flip_valid_b0 && (!en_eff_blo || stg_imm))
-				r_fb_base_lo <= flip_base[15:0];
+				r_fb_base_lo[7:0] <= flip_base[7:0];
 			else if (w_next_bl && !en_eff_blo)
-				r_fb_base_lo <= next_new[15:0];
+				r_fb_base_lo[7:0] <= next_new[7:0];
 
-			if (vsync_pend_hi)
-				r_fb_base_hi <= r_fb_next_hi;
+			if (vsync_pend_lo1)
+				r_fb_base_lo[15:8] <= r_fb_next_lo[15:8];
+			else if (flip_valid_b0 && (!en_eff_blo || stg_imm))
+				r_fb_base_lo[15:8] <= flip_base[15:8];
+			else if (w_next_bl && !en_eff_blo)
+				r_fb_base_lo[15:8] <= next_new[15:8];
+
+			if (vsync_pend_hi0)
+				r_fb_base_hi[7:0] <= r_fb_next_hi[7:0];
 			else if (flip_valid_b1 && (!en_eff_bhi || stg_imm))
-				r_fb_base_hi <= flip_base[31:16];
+				r_fb_base_hi[7:0] <= flip_base[23:16];
 			else if (w_next_bh && !en_eff_bhi)
-				r_fb_base_hi <= next_new[31:16];
+				r_fb_base_hi[7:0] <= next_new[23:16];
+
+			if (vsync_pend_hi1)
+				r_fb_base_hi[15:8] <= r_fb_next_hi[15:8];
+			else if (flip_valid_b1 && (!en_eff_bhi || stg_imm))
+				r_fb_base_hi[15:8] <= flip_base[31:24];
+			else if (w_next_bh && !en_eff_bhi)
+				r_fb_base_hi[15:8] <= next_new[31:24];
 
 			if (flip_valid_n0 && en_eff_nlo && !stg_imm)
 				r_fb_next_lo <= flip_base[15:0];
@@ -1481,10 +1501,6 @@ module atg_dc_regs #(
 		I_STATUS:             rdata_b0_lo = {2'd0, st_bad, st_rec_err, st_rd_err, !r_enable && idle_in, st_underflow, r_enable};
 		I_DC_IRQ_STATUS:      rdata_b0_lo = {2'd0, disp_irq_status};
 		I_DC_IRQ_ENABLE:      rdata_b0_lo = {2'd0, disp_irq_enable};
-		I_FB_BASE:            rdata_b0_lo = r_fb_base_lo[7:0];
-		I_FB_NEXT:            rdata_b0_lo = r_fb_next_lo[7:0];
-		I_FB_STRIDE:          rdata_b0_lo = r_stride_lo[7:0];
-		I_FB_SIZE:            rdata_b0_lo = r_size_lo[7:0];
 		default:              rdata_b0_lo = 8'd0;
 		endcase
 	end
@@ -1505,6 +1521,10 @@ module atg_dc_regs #(
 
 	always @(*) begin
 		case (ridx_b0_m1)
+		I_FB_BASE:         rdata_b0_m1 = r_fb_base_lo[7:0];
+		I_FB_NEXT:         rdata_b0_m1 = r_fb_next_lo[7:0];
+		I_FB_STRIDE:       rdata_b0_m1 = r_stride_lo[7:0];
+		I_FB_SIZE:         rdata_b0_m1 = r_size_lo[7:0];
 		I_TIMING_8:        rdata_b0_m1 = timing_lo[16*8 +: 8];
 		I_FRAME_COUNT:     rdata_b0_m1 = r_frame_count_lo[7:0];
 		I_PCLK_SEL:        rdata_b0_m1 = {4'd0, r_pclk_sel};

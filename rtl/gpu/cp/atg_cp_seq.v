@@ -1213,6 +1213,14 @@ module atg_cp_seq #(
 `ifdef SYNTH_KINTEX7
 	wire nz16_lo_g0_k7, nz16_lo_g1_k7, nz16_lo_g2_k7, pay_nz16_lo_c;
 	wire nz16_hi_g0_k7, nz16_hi_g1_k7, nz16_hi_g2_k7, pay_nz16_hi_c;
+	wire [9:0] in_data_b4, in_data_b5;
+	genvar g_idb4;
+	generate
+		for (g_idb4 = 0; g_idb4 < 10; g_idb4 = g_idb4 + 1) begin : g_idb4_lut
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_idb4 (.I0(in_data[g_idb4]), .O(in_data_b4[g_idb4]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_idb5 (.I0(in_data[g_idb4]), .O(in_data_b5[g_idb4]));
+		end
+	endgenerate
 	wire [5:0] in_data_b, in_data_b2, in_data_b3;
 	genvar g_idb;
 	generate
@@ -1223,7 +1231,7 @@ module atg_cp_seq #(
 		end
 	endgenerate
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz16_lo_g0 (.I0(in_data_b[0]),  .I1(in_data_b[1]),  .I2(in_data_b[2]),  .I3(in_data_b[3]),  .I4(in_data_b[4]),  .I5(in_data_b[5]),  .O(nz16_lo_g0_k7));
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz16_lo_g1 (.I0(in_data[6]),  .I1(in_data[7]),  .I2(in_data[8]),  .I3(in_data[9]),  .I4(in_data[10]), .I5(in_data[11]), .O(nz16_lo_g1_k7));
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz16_lo_g1 (.I0(in_data_b4[6]),  .I1(in_data_b4[7]),  .I2(in_data_b4[8]),  .I3(in_data_b4[9]),  .I4(in_data[10]), .I5(in_data[11]), .O(nz16_lo_g1_k7));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hFFFE))                u_nz16_lo_g2 (.I0(in_data[12]), .I1(in_data[13]), .I2(in_data[14]), .I3(in_data[15]), .O(nz16_lo_g2_k7));
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hFE))                   u_nz16_lo    (.I0(nz16_lo_g0_k7), .I1(nz16_lo_g1_k7), .I2(nz16_lo_g2_k7), .O(pay_nz16_lo_c));
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz16_hi_g0 (.I0(in_data[16]), .I1(in_data[17]), .I2(in_data[18]), .I3(in_data[19]), .I4(in_data[20]), .I5(in_data[21]), .O(nz16_hi_g0_k7));
@@ -1231,6 +1239,7 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hFFFE))                u_nz16_hi_g2 (.I0(in_data[28]), .I1(in_data[29]), .I2(in_data[30]), .I3(in_data[31]), .O(nz16_hi_g2_k7));
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hFE))                   u_nz16_hi    (.I0(nz16_hi_g0_k7), .I1(nz16_hi_g1_k7), .I2(nz16_hi_g2_k7), .O(pay_nz16_hi_c));
 `else
+	wire [9:0] in_data_b4 = in_data[9:0], in_data_b5 = in_data[9:0];
 	wire [5:0] in_data_b = in_data[5:0];
 	wire [5:0] in_data_b2 = in_data[5:0];
 	wire [5:0] in_data_b3 = in_data[5:0];
@@ -1279,7 +1288,7 @@ module atg_cp_seq #(
 `ifdef SYNTH_KINTEX7
 	wire nz32_g0, nz32_g1, nz32_g2, nz32_g3, nz32_g4, nz32_all, nz_31_6_k7, ef_g4_k7, pay_inv_op_hi_ef_c;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g0 (.I0(in_data_b2[0]),  .I1(in_data_b2[1]),  .I2(in_data_b2[2]),  .I3(in_data_b2[3]),  .I4(in_data_b2[4]),  .I5(in_data_b2[5]),  .O(nz32_g0));
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g1 (.I0(in_data[6]),  .I1(in_data[7]),  .I2(in_data[8]),  .I3(in_data[9]),  .I4(in_data[10]), .I5(in_data[11]), .O(nz32_g1));
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g1 (.I0(in_data_b5[6]),  .I1(in_data_b5[7]),  .I2(in_data_b5[8]),  .I3(in_data_b5[9]),  .I4(in_data[10]), .I5(in_data[11]), .O(nz32_g1));
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g2 (.I0(in_data[12]), .I1(in_data[13]), .I2(in_data[14]), .I3(in_data[15]), .I4(in_data[16]), .I5(in_data[17]), .O(nz32_g2));
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g3 (.I0(in_data[18]), .I1(in_data[19]), .I2(in_data[20]), .I3(in_data[21]), .I4(in_data[22]), .I5(in_data[23]), .O(nz32_g3));
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_nz32_g4 (.I0(in_data[24]), .I1(in_data[25]), .I2(in_data[26]), .I3(in_data[27]), .I4(in_data[28]), .I5(in_data[29]), .O(nz32_g4));
@@ -1300,7 +1309,7 @@ module atg_cp_seq #(
 	wire pay_inv_op_hi_a_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hCC80C080)) u_hi_a_k7 (
 		.I0(is_vmmap_r1), .I1(p_is_0_r), .I2(pay_nz16_hi_c),
-		.I3(is_ghci_lc_r), .I4(|in_data[15:9]),
+		.I3(is_ghci_lc_r), .I4(|{in_data[15:10], in_data_b4[9]}),
 		.O(pay_inv_op_hi_a_c)
 	);
 `else
@@ -1309,11 +1318,11 @@ module atg_cp_seq #(
 		(is_ghci_lc_r && p_is_0_r && (in_data[31:9] != 23'd0));
 `endif
 	wire pay_inv_op_hi_a2_c = (is_cmd_fence_only_r && p_is_4_r) && pay_nz16_hi_c;
-	wire pay_inv_op_hi_a3_c = (is_cmd_fence_only_r && p_is_4_r) && (|in_data[15:3]);
+	wire pay_inv_op_hi_a3_c = (is_cmd_fence_only_r && p_is_4_r) && (|{in_data[15:10], in_data_b5[9:3]});
 	wire pay_inv_op_lo_b2_hi_a23_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF40EA40)) u_b2_a23 (
 		.I0(nz_31_6_k7), .I1(is_query_caps_r), .I2(p_is_2_r),
-		.I3(is_cmd_fence_only_r && p_is_4_r), .I4(|in_data[5:3]),
+		.I3(is_cmd_fence_only_r && p_is_4_r), .I4(|in_data_b4[5:3]),
 		.O(pay_inv_op_lo_b2_hi_a23_c)
 	);
 `else
@@ -1325,7 +1334,7 @@ module atg_cp_seq #(
 	wire pay_inv_op_hi_a_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hCC80C080)) u_hi_a_k7 (
 		.I0(is_vmmap_r1), .I1(p_is_0_r), .I2(pay_nz16_hi_c),
-		.I3(is_ghci_lc_r), .I4(|in_data[15:9]),
+		.I3(is_ghci_lc_r), .I4(|{in_data[15:10], in_data_b4[9]}),
 		.O(pay_inv_op_hi_a_c)
 	);
 `else
@@ -1347,15 +1356,15 @@ module atg_cp_seq #(
 		((is_cmd_fence_r || (is_wait_fence_r && is_ghci_hdr_r)) && !is_write_mem_r && !is_bind_desc_r && p_is_0_r2 && (in_data_b[2:0] != 3'd0)) ||
 		(is_write_mem_r && p_is_0_r2 && (wm_hdr_bad_r || (wm_flags_r[2] ? (in_data_b[2:0] != 3'd0) : (in_data_b[1:0] != 2'd0)))) ||
 		(is_bind_desc_r && p_is_0_r2 && (bd_hdr_bad_r || (bd_flags_r[2] ? (in_data_b[3:0] != 4'd0) : (in_data_b[4:0] != 5'd0))));
-	wire pay_inv_op_hi_b2_c = is_bind_desc_r && p_is_2_r && (|in_data[15:3]);
+	wire pay_inv_op_hi_b2_c = is_bind_desc_r && p_is_2_r && (|{in_data[15:10], in_data_b5[9:3]});
 	wire pay_inv_op_hi_b3_c = is_bind_desc_r && p_is_2_r && bd_va_lo_z_r && bd_va_hi_z_r && bd_va_hi2_z_r && pay_nz16_hi_c;
 `ifdef SYNTH_KINTEX7
 	wire bd_15_10_nz_k7 = |in_data[15:10];
-	wire bd_9_4_nz_k7   = |in_data[9:4];
+	wire bd_9_4_nz_k7   = |in_data_b5[9:4];
 	wire bd_va_all_z_k7 = bd_va_lo_z_r && bd_va_hi_z_r && bd_va_hi2_z_r;
 	wire pay_inv_op_hi_b23_c;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFEFEFE00000000)) u_bd_p2_bad (
-		.I0(bd_15_10_nz_k7), .I1(bd_9_4_nz_k7), .I2(in_data[3]),
+		.I0(bd_15_10_nz_k7), .I1(bd_9_4_nz_k7), .I2(in_data_b5[3]),
 		.I3(pay_nz16_hi_c), .I4(bd_va_all_z_k7), .I5(is_bind_desc_r && p_is_2_r),
 		.O(pay_inv_op_hi_b23_c)
 	);
@@ -2306,8 +2315,8 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we2 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[2]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we3 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we0 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_hi0_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_hi0_we_b[1]));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we0 (.I0(pay_take_b[2]), .I1(p_is_0_r2), .O(a0_hi0_we_b[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r2), .O(a0_hi0_we_b[1]));
 
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_a0hwe0 (.I0(pay_take_b[2]), .I1(is_fence_cmd_r), .I2(p_is_1_r), .O(a0_hi_we_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_a0hwe1 (.I0(pay_take_b[2]), .I1(is_fence_cmd_r), .I2(p_is_1_r), .O(a0_hi_we_b[1]));
@@ -2362,8 +2371,8 @@ module atg_cp_seq #(
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we2 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[2]));
 	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0we3 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_we_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we0 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_hi0_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r), .O(a0_hi0_we_b[1]));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we0 (.I0(pay_take_b[2]), .I1(p_is_0_r2), .O(a0_hi0_we_b[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_a0h0we1 (.I0(pay_take_b[2]), .I1(p_is_0_r2), .O(a0_hi0_we_b[1]));
 
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_a0hwe0 (.I0(pay_take_b[2]), .I1(is_fence_cmd_r), .I2(p_is_1_r), .O(a0_hi_we_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h80)) u_a0hwe1 (.I0(pay_take_b[2]), .I1(is_fence_cmd_r), .I2(p_is_1_r), .O(a0_hi_we_b[1]));
@@ -2511,12 +2520,12 @@ module atg_cp_seq #(
 			else if (a0_hi_we_b[0]) a0_hi[15:0] <= {in_data[15:6], in_data_b3[5:0]};
 			if (a0_hi0_we_b[1]) a0_hi[31:16] <= 16'd0;
 			else if (a0_hi_we_b[1]) a0_hi[31:16] <= in_data[31:16];
-			if (a1_we_b[0]) a1[15:0] <= {in_data[15:6], in_data_b3[5:0]};
+			if (a1_we_b[0]) a1[15:0] <= {in_data[15:10], in_data_b4[9:0]};
 			if (a1_we_b[1]) a1[31:16] <= in_data[31:16];
-			if (a2_we_b[0]) a2[15:0] <= {in_data[15:6], in_data_b3[5:0]};
+			if (a2_we_b[0]) a2[15:0] <= {in_data[15:10], in_data_b4[9:0]};
 			if (a2_we_b[1]) a2[31:16] <= in_data[31:16];
 			if (st_dec_b[6]) fence_flags[15:0] <= 16'd0;
-			else if (fflags_we_b[0]) fence_flags[15:0] <= {in_data[15:6], in_data_b3[5:0]};
+			else if (fflags_we_b[0]) fence_flags[15:0] <= {in_data[15:10], in_data_b5[9:0]};
 			if (st_dec_b[7]) fence_flags[31:16] <= 16'd0;
 			else if (fflags_we_b[1]) fence_flags[31:16] <= in_data[31:16];
 			if (sidx_we_b[0]) sidx[4:0] <= is_dset_r ? {in_data[6], in_data_b3[5:2]} : in_data_b3[4:0];

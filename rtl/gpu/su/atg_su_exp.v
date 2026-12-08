@@ -512,7 +512,9 @@ module atg_su_exp #(
 	wire [2:0] d_rtw_fl_in  = rtw_fl_r[dwarp_rep[63*WARP_W +: WARP_W]*3 +: 3];
 	wire       d_rtw_amo_in = rtw_amo_r[dwarp_rep[62*WARP_W +: WARP_W]];
 	wire [WARP_W-1:0] fl_slot_dr;
+	wire fl_go_dr;
 `ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fgdr (.I0(fl_go), .O(fl_go_dr));
 	genvar gfsdr;
 	generate
 		for (gfsdr = 0; gfsdr < WARP_W; gfsdr = gfsdr + 1) begin : g_flsdr
@@ -520,10 +522,11 @@ module atg_su_exp #(
 		end
 	endgenerate
 `else
+	assign fl_go_dr = fl_go;
 	assign fl_slot_dr = fl_slot_top;
 `endif
 	atg_su_exp_drain #(.NWARPS(NWARPS), .WARP_W(WARP_W)) drain (
-		.clk(clk), .rst_n(rst_n), .fl_go(fl_go), .fl_slot(fl_slot_dr), .fl_seq(fl_info[47:32]),
+		.clk(clk), .rst_n(rst_n), .fl_go(fl_go_dr), .fl_slot(fl_slot_dr), .fl_seq(fl_info[47:32]),
 		.wc_end(wc_end), .wc_warp(wc_warp), .d_cov(dcov), .d_rtw(d_rtw_in),
 		.d_rtw_fl(d_rtw_fl_in), .d_rtw_amo(d_rtw_amo_in),
 		.d_warp(dwarp), .d_q(dq), .d_rt(drt), .d_warp_rep(dwarp_rep), .d_q_rep(dq_rep),

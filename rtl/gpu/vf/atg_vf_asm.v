@@ -1009,13 +1009,16 @@ module atg_vf_asm (
 			if (st_is_next && in_v) begin
 				if (in_rst || (in_inst_ne && cnt_2 != 2'd0)) begin
 					if (in_rst && in_last_r[0]) begin
-						st_is_prims_r[7:0] <= 8'hFF;
-						st_is_prims_1_r[7:0] <= 8'hFF;
+						st_is_prims_r[3:0] <= 4'hF;
 					end
 				end else begin
 					st_is_alloc_r[7:0] <= 8'hFF;
 				end
 			end
+			if (st_is_next_r[15] && in_v_r[19] && in_rst_r[15] && in_last_r[1])
+				st_is_prims_r[7:4] <= 4'hF;
+			if (st_is_next_r[13] && in_v_r[19] && in_rst_r[14] && in_last_r[2])
+				st_is_prims_1_r[7:0] <= 8'hFF;
 			if (st_is_next_r[10] && in_v_r[10]) begin
 				if (in_rst_r[10] || (in_inst_ne_r[10] && cnt_5 != 2'd0)) begin
 					if (in_rst_r[10] && in_last_r[2])
@@ -1037,10 +1040,11 @@ module atg_vf_asm (
 					if (in_rst_r[4] && in_last_r[1]) begin
 						st_is_prims_r[15:8]   <= 8'hFF;
 						st_is_prims_r[16]     <= 1'b1;
-						st_is_prims_1_r[15:8] <= 8'hFF;
 					end
 				end
 			end
+			if (st_is_next_r[14] && in_v_r[13] && in_rst_r[13] && in_last_r[3])
+				st_is_prims_1_r[15:8] <= 8'hFF;
 			if (st_is_next_r[12] && in_v_r[16] && !(in_rst_r[12] || (in_inst_ne_r[12] && cnt_6 != 2'd0)))
 				st_is_alloc_r[15:8] <= 8'hFF;
 			if (st_is_next_r[5] && in_v_r[5] && !(in_rst_r[5] || (in_inst_ne_r[5] && cnt_7 != 2'd0)))
@@ -1133,7 +1137,9 @@ module atg_vf_asm (
 			if (st_is_go_r[8])
 				st_is_go_r[15:8] <= 8'd0;
 			if (st_is_go_r[9])
-				st_is_prims_r[7:0] <= 8'hFF;
+				st_is_prims_r[3:0] <= 4'hF;
+			if (st_is_go_r[13])
+				st_is_prims_r[7:4] <= 4'hF;
 			if (st_is_go_r[10]) begin
 				st_is_prims_r[15:8] <= 8'hFF;
 				st_is_prims_r[16]   <= 1'b1;
@@ -1158,7 +1164,9 @@ module atg_vf_asm (
 					h_v_r[15:8] <= 8'd0;
 			end
 			if (st_is_prims_r[11] && f_n_is0_r[0] && (!fin_r[6] || (!h_v_r[13] || h_take_2)))
-				st_is_prims_r[7:0]   <= 8'd0;
+				st_is_prims_r[3:0]   <= 4'd0;
+			if (st_is_prims_r[16] && f_n_is0_r[8] && (!fin_r[6] || (!h_v_r[13] || h_take_2)))
+				st_is_prims_r[7:4]   <= 4'd0;
 			if (st_is_prims_r[14] && f_n_is0_r[3] && (!fin_r[4] || (!h_v_r[14] || h_take_0)))
 				st_is_prims_1_r[7:0] <= 8'd0;
 			if (st_is_prims_r[12] && f_n_is0_r[1] && (!fin_r[7] || (!h_v_r[14] || h_take_1))) begin

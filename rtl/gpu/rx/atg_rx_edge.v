@@ -1641,6 +1641,7 @@ module atg_rx_edge (
 `ifdef SYNTH_ASIC
 		wire s_dx1 = r_mp_dx1[gs], s_dx2 = r_mp_dx2[gs], s_ea0 = r_mp_ea0[gs], s_eb0 = r_mp_eb0[gs];
 		wire s_ea1 = r_mp_ea1[gs], s_eb1 = r_mp_eb1[gs], s_ea2 = r_mp_ea2[gs], s_eb2 = r_mp_eb2[gs];
+		wire s_ea1_b = s_ea1, s_ea2_b = s_ea2, s_eb2_b = s_eb2;
 `else
 		(* keep = "true" *) wire s_dx1 = phase_oh_b[14];
 		(* keep = "true" *) wire s_dx2 = phase_oh_b[15];
@@ -1648,9 +1649,12 @@ module atg_rx_edge (
 		wire s_ea0_b = (gs < 2) ? phase_oh_e[21] : phase_oh[21];
 		(* keep = "true" *) wire s_eb0 = phase_oh_b[22];
 		(* keep = "true" *) wire s_ea1 = phase_oh_b[23];
+		(* keep = "true" *) wire s_ea1_b = phase_oh_c[23];
 		(* keep = "true" *) wire s_eb1 = phase_oh_b[24];
 		(* keep = "true" *) wire s_ea2 = phase_oh_b[25];
+		(* keep = "true" *) wire s_ea2_b = phase_oh_c[25];
 		(* keep = "true" *) wire s_eb2 = phase_oh_b[26];
+		(* keep = "true" *) wire s_eb2_b = phase_oh_c[26];
 `endif
 		wire [W-1:0] ma_t0 = ({W{s_dx1}} & dx1_25[LO +: W])    | ({W{s_dx2}} & dx2_25[LO +: W]);
 		wire [W-1:0] ma_t1 = ({W{s_ea0}} & eA_ext[0][LO +: W]) | ({W{s_ea1}} & eA_ext[1][LO +: W]);
@@ -1659,9 +1663,9 @@ module atg_rx_edge (
 		assign ma_comb[LO +: W] = (ma_t0 | ma_t1) | (ma_t2 | ma_t3);
 
 		wire [W-1:0] mb_t0 = ({W{s_dx1}} & dy2_25[LO +: W]) | ({W{s_dx2}} & dy1_25[LO +: W]);
-		wire [W-1:0] mb_t1 = ({W{s_ea0_b}} & oX[0][LO +: W])  | ({W{s_ea1}} & oX[1][LO +: W]);
-		wire [W-1:0] mb_t2 = ({W{s_ea2}} & oX[2][LO +: W])  | ({W{s_eb0}} & oY[0][LO +: W]);
-		wire [W-1:0] mb_t3 = ({W{s_eb1}} & oY[1][LO +: W])  | ({W{s_eb2}} & oY[2][LO +: W]);
+		wire [W-1:0] mb_t1 = ({W{s_ea0_b}} & oX[0][LO +: W])  | ({W{s_ea1_b}} & oX[1][LO +: W]);
+		wire [W-1:0] mb_t2 = ({W{s_ea2_b}} & oX[2][LO +: W])  | ({W{s_eb0}} & oY[0][LO +: W]);
+		wire [W-1:0] mb_t3 = ({W{s_eb1}} & oY[1][LO +: W])  | ({W{s_eb2_b}} & oY[2][LO +: W]);
 		assign mb_comb[LO +: W] = (mb_t0 | mb_t1) | (mb_t2 | mb_t3);
 	end
 	endgenerate

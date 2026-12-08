@@ -359,6 +359,7 @@ module atg_rx_scan #(
 `endif
 	(* max_fanout = 16 *) reg r_tile_row_end;
 	(* max_fanout = 16 *) reg r_tile_col_end;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_tre_qte, r_tce_qte;
 	(* max_fanout = 16 *) reg wm;		/* warp mode: a non-raw triangle with an SU */
 	(* max_fanout = 16, equivalent_register_removal = "no" *) reg fend, fend_scov_lo, fend_scov_hi, fend_ccov, fend_end;	/* S_FQ: the end marker (no quad) */
 
@@ -2596,13 +2597,14 @@ module atg_rx_scan #(
 	wire cstep_c = cstep && !r_tile_row_end;
 
 	wire [2:0] cond_coarse_e_b, cond_step_r_b, cond_step_c_b, cond_we_er_b, cond_we_ec_b;
+	wire qte_b = (r_tre_qte && r_tce_qte);
 	wire qte_step_c, qte_cce;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_qtes (.I0(qte), .O(qte_step_c));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_qtec (.I0(qte), .O(qte_cce));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_qtes (.I0(qte_b), .O(qte_step_c));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_qtec (.I0(qte_b), .O(qte_cce));
 `else
-	assign qte_step_c = qte;
-	assign qte_cce    = qte;
+	assign qte_step_c = qte_b;
+	assign qte_cce    = qte_b;
 `endif
 	wire cce_b   = (st_fsm_2 == S_TILE_WAIT && ctv_edge) ||
 	               (st_fsm_2 == S_STEP && qte_cce && !cur_last_tile && ctv_edge);
@@ -3783,6 +3785,8 @@ module atg_rx_scan #(
 			r_inb <= 4'd0;
 			r_tile_row_end <= 1'b0;
 			r_tile_col_end <= 1'b0;
+			r_tre_qte <= 1'b0;
+			r_tce_qte <= 1'b0;
 			r_tre_s0 <= 1'b0;
 			r_tce_s0 <= 1'b0;
 			r_lve_inb_nokill <= 4'd0;
@@ -3796,6 +3800,8 @@ module atg_rx_scan #(
 			r_inb <= inb_comb;
 			r_tile_row_end <= tile_row_end; r_tre_s0 <= tile_row_end;
 			r_tile_col_end <= tile_col_end; r_tce_s0 <= tile_col_end;
+			r_tre_qte <= tile_row_end;
+			r_tce_qte <= tile_col_end;
 		end
 		S_EVAL0: begin
 			for (k = 0; k < 4; k = k + 1) begin
@@ -3885,6 +3891,8 @@ module atg_rx_scan #(
 `endif
 			r_tile_row_end <= 1'b0;
 			r_tile_col_end <= 1'b0;
+			r_tre_qte <= 1'b0;
+			r_tce_qte <= 1'b0;
 			r_lve_inb_nokill <= 4'd0;
 			r_w_empty_triv <= 1'b1;
 			r_esamp_c24 <= 48'd0;
@@ -3902,6 +3910,8 @@ module atg_rx_scan #(
 `endif
 			r_tile_row_end <= tile_row_end;
 			r_tile_col_end <= tile_col_end;
+			r_tre_qte <= tile_row_end;
+			r_tce_qte <= tile_col_end;
 		end
 		S_EVAL0: begin
 			for (k = 0; k < 12; k = k + 1)

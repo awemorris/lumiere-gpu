@@ -123,20 +123,34 @@ module atg_su_tex #(
 	wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 	wire wide = cform || three;	/* two operand passes */
 	wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
-	wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
+	wire rmode_a, rmode_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rmda (.I0(x_uop[ATG_UOP_SUB + 4]), .O(rmode_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rmdb (.I0(x_uop[ATG_UOP_SUB + 4]), .O(rmode_b));
+`else
+	assign rmode_a = x_uop[ATG_UOP_SUB + 4];
+	assign rmode_b = x_uop[ATG_UOP_SUB + 4];
+`endif
+	wire rmode = rmode_a;	/* w1[21] Register mode (.idx) */
 	wire rmode_pass = rmode && !is_texsz;
-	wire [NPHYS-1:0] exec, exec_ln, exec_rq;
+	wire [NPHYS-1:0] exec, exec_hi, exec_rm, exec_qm, exec_ln, exec_rq;
 `ifdef SYNTH_KINTEX7
 	genvar gexb;
 	generate
 		for (gexb = 0; gexb < NPHYS; gexb = gexb + 1) begin : g_ex_buf
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exa  (.I0(x_mask[gexb]), .O(exec[gexb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exh  (.I0(x_mask[gexb]), .O(exec_hi[gexb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exrm (.I0(x_mask[gexb]), .O(exec_rm[gexb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exqm (.I0(x_mask[gexb]), .O(exec_qm[gexb]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exln (.I0(x_mask[gexb]), .O(exec_ln[gexb]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exb  (.I0(x_mask[gexb]), .O(exec_rq[gexb]));
 		end
 	endgenerate
 `else
 	assign exec = x_mask[NPHYS-1:0];
+	assign exec_hi = x_mask[NPHYS-1:0];
+	assign exec_rm = x_mask[NPHYS-1:0];
+	assign exec_qm = x_mask[NPHYS-1:0];
 	assign exec_ln = x_mask[NPHYS-1:0];
 	assign exec_rq = x_mask[NPHYS-1:0];
 `endif
@@ -146,13 +160,26 @@ module atg_su_tex #(
 	reg [15:0] rm_xa, rm_xb;
 	integer rli;
 	always @(*) begin
-		rm_xa = x_a[15:0];
-		rm_xb = x_b[15:0];
+		rm_xa[7:0] = x_a[7:0];
 		for (rli = NPHYS - 1; rli >= 0; rli = rli - 1) begin
-			if (exec[rli]) begin
-				rm_xa = x_a[rli*32 +: 16];
-				rm_xb = x_b[rli*32 +: 16];
-			end
+			if (exec[rli])
+				rm_xa[7:0] = x_a[rli*32 +: 8];
+		end
+	end
+	integer rlih;
+	always @(*) begin
+		rm_xa[15:8] = x_a[15:8];
+		for (rlih = NPHYS - 1; rlih >= 0; rlih = rlih - 1) begin
+			if (exec_hi[rlih])
+				rm_xa[15:8] = x_a[rlih*32 + 8 +: 8];
+		end
+	end
+	integer rlib;
+	always @(*) begin
+		rm_xb = x_b[15:0];
+		for (rlib = NPHYS - 1; rlib >= 0; rlib = rlib - 1) begin
+			if (exec_rm[rlib])
+				rm_xb = x_b[rlib*32 +: 16];
 		end
 	end
 
@@ -163,17 +190,29 @@ module atg_su_tex #(
 	always @(*) begin
 		ql = {QW{1'b0}};
 		for (i = 0; i < NQ; i = i + 1) begin
-			qm[i] = exec[4*i +: 4] != 4'd0;
+			qm[i] = exec_qm[4*i +: 4] != 4'd0;
 			if (qm[i])
 				ql = i[QW-1:0];
 		end
 	end
+	wire rq_rdy_idle, rq_rdy_dref, rq_rdy_rmode, rq_rdy_x;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rqri (.I0(rq_ready), .O(rq_rdy_idle));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rqrd (.I0(rq_ready), .O(rq_rdy_dref));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rqrm (.I0(rq_ready), .O(rq_rdy_rmode));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rqrx (.I0(rq_ready), .O(rq_rdy_x));
+`else
+	assign rq_rdy_idle  = rq_ready;
+	assign rq_rdy_dref  = rq_ready;
+	assign rq_rdy_rmode = rq_ready;
+	assign rq_rdy_x     = rq_ready;
+`endif
 	wire take = mine && x_ready;
-	wire take_idle = (st == IDLE) && rq_ready && mine;
-	wire take_dref = (st_c == DREF) && rq_ready && mine;
-	wire take_rmode = (st_c == RMODE) && rq_ready && mine;
+	wire take_idle = (st == IDLE) && rq_rdy_idle && mine;
+	wire take_dref = (st_c == DREF) && rq_rdy_dref && mine;
+	wire take_rmode = (st_c == RMODE) && rq_rdy_rmode && mine;
 	wire [19:0] rq_rdy_mine_g;
-	wire [3:0]  rq_rdy_mine_p = {4{rq_ready && mine}} & en_post_tex1[3:0];
+	wire [3:0]  rq_rdy_mine_p = {4{rq_rdy_x && mine}} & en_post_tex1[3:0];
 	genvar grm;
 	generate
 		for (grm = 0; grm < 20; grm = grm + 1) begin : g_rq_rdy_mine
@@ -194,7 +233,7 @@ module atg_su_tex #(
 	/* The record goes to the return half with the group's last pass. */
 	wire push = take && (rmode_pass ? (st_c == RMODE) : (st_c == DREF || !wide));
 
-	assign x_ready = (st_c == IDLE || st_c == DREF || st_c == RMODE) && rq_ready;
+	assign x_ready = (st_c == IDLE || st_c == DREF || st_c == RMODE) && rq_rdy_x;
 	wire [3:0] qmask = lanes[q*4 +: 4];
 	assign tx_valid = st_d == SEND && qmask != 4'd0;
 	assign tx_mask = qmask;
@@ -334,24 +373,47 @@ module atg_su_tex #(
 	assign tx_tag = {3'd0, wpad[2:0], qnum, rd};
 	assign tx_last = last && q == lastq;
 
-	(* dont_touch = "true" *) wire take_idle_a = !rst_p && take_idle;
-	(* dont_touch = "true" *) wire take_idle_b = !rst_p && take_idle;
+	wire take_idle_a;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tia (.I0(take_idle), .O(take_idle_a));
+`else
+	assign take_idle_a = !rst_p && take_idle;
+`endif
 	(* dont_touch = "true" *) wire take_idle_c = !rst_p && take_idle;
 
+	wire take_idle_b_op, take_idle_b_sl_lo, take_idle_b_sl_hi, take_idle_b_sm;
+	wire take_rmode_sl_lo, take_rmode_sl_hi, take_rmode_sm, take_rmode_ctl;
 `ifdef SYNTH_KINTEX7
-	wire take_idle_b0 = take_idle;
-	wire take_idle_b1 = take_idle;
-	wire take_idle_c0 = take_idle;
-	wire take_idle_c1a = take_idle;
-	wire take_idle_c1b = take_idle;
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib_op   (.I0(take_idle),  .O(take_idle_b_op));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib_sllo (.I0(take_idle),  .O(take_idle_b_sl_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib_slhi (.I0(take_idle),  .O(take_idle_b_sl_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib_sm   (.I0(take_idle),  .O(take_idle_b_sm));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trm_sllo (.I0(take_rmode), .O(take_rmode_sl_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trm_slhi (.I0(take_rmode), .O(take_rmode_sl_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trm_sm   (.I0(take_rmode), .O(take_rmode_sm));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trm_ctl  (.I0(take_rmode), .O(take_rmode_ctl));
+	wire take_idle_b0, take_idle_b1, take_idle_c0, take_idle_c1a, take_idle_c1b;
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib0  (.I0(take_idle), .O(take_idle_b0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tib1  (.I0(take_idle), .O(take_idle_b1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tic0  (.I0(take_idle), .O(take_idle_c0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tic1a (.I0(take_idle), .O(take_idle_c1a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tic1b (.I0(take_idle), .O(take_idle_c1b));
 	wire take_dref_c0 = take_dref_c;
 	wire take_dref_c1a = take_dref_c;
 	wire take_dref_c1b = take_dref_c;
 	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
 	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
-	wire send_adv_0 = (st_b == SEND) && (!tx_valid || tx_ready);
-	wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_0 = (st_d == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_1 = (st_d == SEND) && (!tx_valid || tx_ready);
 `elsif SYNTH_KINTEX_ULTRASCALE
+	assign take_idle_b_op    = take_idle;
+	assign take_idle_b_sl_lo = take_idle;
+	assign take_idle_b_sl_hi = take_idle;
+	assign take_idle_b_sm    = take_idle;
+	assign take_rmode_sl_lo  = take_rmode;
+	assign take_rmode_sl_hi  = take_rmode;
+	assign take_rmode_sm     = take_rmode;
+	assign take_rmode_ctl    = take_rmode;
 	wire take_idle_b0 = take_idle;
 	wire take_idle_b1 = take_idle;
 	wire take_idle_c0 = take_idle;
@@ -362,9 +424,17 @@ module atg_su_tex #(
 	wire take_dref_c1b = take_dref_c;
 	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
 	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
-	wire send_adv_0 = (st_b == SEND) && (!tx_valid || tx_ready);
-	wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_0 = (st_d == SEND) && (!tx_valid || tx_ready);
+	wire send_adv_1 = (st_d == SEND) && (!tx_valid || tx_ready);
 `else
+	assign take_idle_b_op    = (st_b == IDLE) && take_idle && en_post_tex1[4];
+	assign take_idle_b_sl_lo = (st_b == IDLE) && take_idle && en_post_tex1[4];
+	assign take_idle_b_sl_hi = (st_b == IDLE) && take_idle && en_post_tex1[4];
+	assign take_idle_b_sm    = (st_b == IDLE) && take_idle && en_post_tex1[4];
+	assign take_rmode_sl_lo  = take_rmode;
+	assign take_rmode_sl_hi  = take_rmode;
+	assign take_rmode_sm     = take_rmode;
+	assign take_rmode_ctl    = take_rmode;
 	wire take_idle_b0 = (st_b == IDLE) && take_idle && en_post_tex1[4];
 	wire take_idle_b1 = (st_b == IDLE) && take_idle && en_post_tex1[5];
 	wire take_idle_c0 = (st_c == IDLE) && take_idle && en_post_tex1[6];
@@ -375,8 +445,8 @@ module atg_su_tex #(
 	wire take_dref_c1b = (st_c == DREF) && take_dref_c && en_post_tex1[12];
 	wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq) && en_post_tex1[14];
 	wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq) && en_post_tex1[15];
-	wire send_adv_0   = (st_b == SEND) && (!tx_valid || tx_ready) && en_post_tex1[10];
-	wire send_adv_1   = (st_b == SEND) && (!tx_valid || tx_ready) && en_post_tex1[11];
+	wire send_adv_0   = (st_d == SEND) && (!tx_valid || tx_ready) && en_post_tex1[10];
+	wire send_adv_1   = (st_d == SEND) && (!tx_valid || tx_ready) && en_post_tex1[11];
 `endif
 
 	integer kqr;
@@ -420,15 +490,25 @@ module atg_su_tex #(
 				tx_vs <= x_info[17:16] == 2'd0;
 				tx_cs <= x_info[17:16] == 2'd2;
 			end
-			if (take_idle_b) begin
+			if (take_idle_b_op)
 				tx_op <= {1'b0, x_uop[ATG_UOP_OP +: 7]};
-				if (!rmode) begin
-					tx_slot <= {10'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
+			if (take_idle_b_sl_lo) begin
+				if (!rmode_b)
+					tx_slot[7:0] <= {2'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
+				else if (is_texsz)
+					tx_slot[7:0] <= rm_xb[7:0];
+			end
+			if (take_idle_b_sl_hi) begin
+				if (!rmode_b)
+					tx_slot[15:8] <= 8'd0;
+				else if (is_texsz)
+					tx_slot[15:8] <= rm_xb[15:8];
+			end
+			if (take_idle_b_sm) begin
+				if (!rmode_b)
 					tx_samp_slot <= {10'd0, x_uop[ATG_UOP_SAMP_SLOT +: 6]};
-				end else if (is_texsz) begin
-					tx_slot <= rm_xb;
+				else if (is_texsz)
 					tx_samp_slot <= 16'd0;
-				end
 			end
 			if (take_idle_c) begin
 				tx_off <= x_uop[ATG_UOP_IMM +: 12];
@@ -494,21 +574,27 @@ module atg_su_tex #(
 					st_d <= IDLE;
 				end
 			end
-			RMODE: if (take_rmode) begin
-				tx_slot <= rm_xa;
-				tx_samp_slot <= rm_xb;
-				last <= x_last;
-				lastq <= ql;
-				if (qm != {NQ{1'b0}}) begin
-					st <= SEND;
-					st_b <= SEND;
-					st_c <= SEND;
-					st_d <= SEND;
-				end else begin
-					st <= IDLE;
-					st_b <= IDLE;
-					st_c <= IDLE;
-					st_d <= IDLE;
+			RMODE: begin
+				if (take_rmode_sl_lo)
+					tx_slot[7:0] <= rm_xa[7:0];
+				if (take_rmode_sl_hi)
+					tx_slot[15:8] <= rm_xa[15:8];
+				if (take_rmode_sm)
+					tx_samp_slot <= rm_xb;
+				if (take_rmode_ctl) begin
+					last <= x_last;
+					lastq <= ql;
+					if (qm != {NQ{1'b0}}) begin
+						st <= SEND;
+						st_b <= SEND;
+						st_c <= SEND;
+						st_d <= SEND;
+					end else begin
+						st <= IDLE;
+						st_b <= IDLE;
+						st_c <= IDLE;
+						st_d <= IDLE;
+					end
 				end
 			end
 			SEND: if (!tx_valid || tx_ready) begin

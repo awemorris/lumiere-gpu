@@ -125,9 +125,12 @@ module atg_tu_fpre (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  d16_2_r;
 	reg dnan2;
 	reg [3:0] tnan2;
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wv2 [0:3];
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wa2, wb2;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [7:0] wu2_b [0:3];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [8:0] wv2 [0:3];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [7:0] wv2_b [0:3];
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [8:0] wa2, wb2;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no", shreg_extract = "no" *) reg [7:0] wa2_b, wb2_b;
 
 	wire [3:0] tnan_w;
 	genvar gk, gt;
@@ -175,11 +178,15 @@ module atg_tu_fpre (
 		tnan2 <= tnan_w;
 		for (t = 0; t < 4; t = t + 1) begin
 			/* Gate non-bilinear at P1->P2 so u_w runs at LAT=3 straight to o_w */
-			wu2[t] <= !i_bil[t]     ? (t == 0 ? 9'd256 : 9'd0) : (t[0] ? {1'b0, i_wl[7:0]}  : ru);
-			wv2[t] <= !i_bil[4 + t] ? (t == 0 ? 9'd256 : 9'd0) : (t[1] ? {1'b0, i_wl[15:8]} : rv);
+			wu2[t]   <= !i_bil[t]     ? (t == 0 ? 9'd256 : 9'd0) : (t[0] ? {1'b0, i_wl[7:0]}  : ru);
+			wu2_b[t] <= !i_bil[t]     ? 8'd0                     : (t[0] ? i_wl[7:0]          : ru[7:0]);
+			wv2[t]   <= !i_bil[4 + t] ? (t == 0 ? 9'd256 : 9'd0) : (t[1] ? {1'b0, i_wl[15:8]} : rv);
+			wv2_b[t] <= !i_bil[4 + t] ? 8'd0                     : (t[1] ? i_wl[15:8]         : rv[7:0]);
 		end
-		wa2 <= i_p17 ? {1'b0, i_wl[31:24]} : rw;
-		wb2 <= i_p18 ? {1'b0, i_wl[23:16]} : rl;
+		wa2   <= i_p17 ? {1'b0, i_wl[31:24]} : rw;
+		wa2_b <= i_p17 ? i_wl[31:24]         : rw[7:0];
+		wb2   <= i_p18 ? {1'b0, i_wl[23:16]} : rl;
+		wb2_b <= i_p18 ? i_wl[23:16]         : rl[7:0];
 	end
 
 	/* ---- P2 → P3: sliced 2-stage right shifters (max FO <= 14) ---- */
@@ -254,27 +261,35 @@ module atg_tu_fpre (
 	wire wp5_add_nc;
 	generate
 	for (gt = 0; gt < 4; gt = gt + 1) begin : g_w
-		wire [7:0] wa_w = wu2[gt][7:0];
-		wire [7:0] wb_w = wv2[gt][7:0];
+		wire [7:0] wa_w   = wu2[gt][7:0];
+		wire [7:0] wa_w_b = wu2_b[gt];
+		wire [7:0] wb_w   = wv2[gt][7:0];
+		wire [7:0] wb_w_b = wv2_b[gt];
 		/* P2->P3: low & high 4-bit partial-product 4:2 compressors (depth <= 6, FO <= 9) */
 		wire [10:0] plo0 = wb_w[0] ? {3'd0, wa_w}       : 11'd0;
 		wire [10:0] plo1 = wb_w[1] ? {2'd0, wa_w, 1'd0} : 11'd0;
 		wire [10:0] plo2 = wb_w[2] ? {1'd0, wa_w, 2'd0} : 11'd0;
 		wire [10:0] plo3 = wb_w[3] ? {wa_w, 3'd0}       : 11'd0;
+		wire [10:0] plo0_b = wb_w_b[0] ? {3'd0, wa_w_b}       : 11'd0;
+		wire [10:0] plo1_b = wb_w_b[1] ? {2'd0, wa_w_b, 1'd0} : 11'd0;
+		wire [10:0] plo2_b = wb_w_b[2] ? {1'd0, wa_w_b, 2'd0} : 11'd0;
 		wire [10:0] lo_t  = plo0 ^ plo1;
 		wire [10:0] lo_u  = plo2 ^ plo3;
-		wire [10:0] lo_co = (plo0 & plo1) | (lo_t & plo2);
+		wire [10:0] lo_co = (plo0_b & plo1_b) | ((plo0_b ^ plo1_b) & plo2_b);
 		wire [10:0] lo_ci = {lo_co[9:0], 1'b0};
 		wire [10:0] lo_sp = lo_t ^ lo_u;
 		wire [10:0] lo_cv = (lo_sp & lo_ci) | (~lo_sp & plo3);
 
-		wire [11:0] phi0 = wb_w[4] ? {4'd0, wa_w}       : 12'd0;
-		wire [11:0] phi1 = wb_w[5] ? {3'd0, wa_w, 1'd0} : 12'd0;
-		wire [11:0] phi2 = wb_w[6] ? {2'd0, wa_w, 2'd0} : 12'd0;
-		wire [11:0] phi3 = wb_w[7] ? {1'd0, wa_w, 3'd0} : 12'd0;
+		wire [11:0] phi0 = wb_w[4] ? {4'd0, wa_w_b}       : 12'd0;
+		wire [11:0] phi1 = wb_w[5] ? {3'd0, wa_w_b, 1'd0} : 12'd0;
+		wire [11:0] phi2 = wb_w[6] ? {2'd0, wa_w_b, 2'd0} : 12'd0;
+		wire [11:0] phi3 = wb_w[7] ? {1'd0, wa_w_b, 3'd0} : 12'd0;
+		wire [11:0] phi0_b = wb_w_b[4] ? {4'd0, wa_w}       : 12'd0;
+		wire [11:0] phi1_b = wb_w_b[5] ? {3'd0, wa_w, 1'd0} : 12'd0;
+		wire [11:0] phi2_b = wb_w_b[6] ? {2'd0, wa_w, 2'd0} : 12'd0;
 		wire [11:0] hi_t  = phi0 ^ phi1;
 		wire [11:0] hi_u  = phi2 ^ phi3;
-		wire [11:0] hi_co = (phi0 & phi1) | (hi_t & phi2);
+		wire [11:0] hi_co = (phi0_b & phi1_b) | ((phi0_b ^ phi1_b) & phi2_b);
 		wire [11:0] hi_ci = {hi_co[10:0], 1'b0};
 		wire [11:0] hi_sp = hi_t ^ hi_u;
 		wire [11:0] hi_cv = (hi_sp & hi_ci) | (~hi_sp & phi3);
@@ -335,20 +350,25 @@ module atg_tu_fpre (
 	wire [10:0] wp_plo1 = wb2[1] ? {2'd0, wa2[7:0], 1'd0} : 11'd0;
 	wire [10:0] wp_plo2 = wb2[2] ? {1'd0, wa2[7:0], 2'd0} : 11'd0;
 	wire [10:0] wp_plo3 = wb2[3] ? {wa2[7:0], 3'd0}       : 11'd0;
+	wire [10:0] wp_plo0_b = wb2_b[0] ? {3'd0, wa2_b}       : 11'd0;
+	wire [10:0] wp_plo1_b = wb2_b[1] ? {2'd0, wa2_b, 1'd0} : 11'd0;
+	wire [10:0] wp_plo2_b = wb2_b[2] ? {1'd0, wa2_b, 2'd0} : 11'd0;
 	wire [10:0] wp_lo_t  = wp_plo0 ^ wp_plo1;
 	wire [10:0] wp_lo_u  = wp_plo2 ^ wp_plo3;
-	wire [10:0] wp_lo_co = (wp_plo0 & wp_plo1) | (wp_lo_t & wp_plo2);
+	wire [10:0] wp_lo_co = (wp_plo0_b & wp_plo1_b) | ((wp_plo0_b ^ wp_plo1_b) & wp_plo2_b);
 	wire [10:0] wp_lo_ci = {wp_lo_co[9:0], 1'b0};
 	wire [10:0] wp_lo_sp = wp_lo_t ^ wp_lo_u;
 	wire [10:0] wp_lo_cv = (wp_lo_sp & wp_lo_ci) | (~wp_lo_sp & wp_plo3);
 
-	wire [11:0] wp_phi0 = wb2[4] ? {4'd0, wa2[7:0]}       : 12'd0;
-	wire [11:0] wp_phi1 = wb2[5] ? {3'd0, wa2[7:0], 1'd0} : 12'd0;
-	wire [11:0] wp_phi2 = wb2[6] ? {2'd0, wa2[7:0], 2'd0} : 12'd0;
-	wire [11:0] wp_phi3 = wb2[7] ? {1'd0, wa2[7:0], 3'd0} : 12'd0;
+	wire [11:0] wp_phi0 = wb2_b[4] ? {4'd0, wa2_b}       : 12'd0;
+	wire [11:0] wp_phi1 = wb2_b[5] ? {3'd0, wa2_b, 1'd0} : 12'd0;
+	wire [11:0] wp_phi2 = wb2_b[6] ? {2'd0, wa2_b, 2'd0} : 12'd0;
+	wire [11:0] wp_phi3 = wb2_b[7] ? {1'd0, wa2_b, 3'd0} : 12'd0;
+	wire [11:0] wp_phi1_b = wb2[5] ? {3'd0, wa2[7:0], 1'd0} : 12'd0;
+	wire [11:0] wp_phi2_b = wb2[6] ? {2'd0, wa2[7:0], 2'd0} : 12'd0;
 	wire [11:0] wp_hi_t  = wp_phi0 ^ wp_phi1;
 	wire [11:0] wp_hi_u  = wp_phi2 ^ wp_phi3;
-	wire [11:0] wp_hi_co = (wp_phi0 & wp_phi1) | (wp_hi_t & wp_phi2);
+	wire [11:0] wp_hi_co = (wp_phi0 & wp_phi1_b) | ((wp_phi0 ^ wp_phi1_b) & wp_phi2_b);
 	wire [11:0] wp_hi_ci = {wp_hi_co[10:0], 1'b0};
 	wire [11:0] wp_hi_sp = wp_hi_t ^ wp_hi_u;
 	wire [11:0] wp_hi_cv = (wp_hi_sp & wp_hi_ci) | (~wp_hi_sp & wp_phi3);

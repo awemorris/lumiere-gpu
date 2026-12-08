@@ -102,7 +102,7 @@ module atg_su_icache #(
 	reg miss_pend_r;
 	wire [NLINES-1:0] valid;
 	(* max_fanout = 12 *) reg [ADDR_W-LINE_SHIFT-1:0] mline;	/* the line being filled */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [ADDR_W-LINE_SHIFT-1:0] mline_m, mline_ca, mline_cb;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [ADDR_W-LINE_SHIFT-1:0] mline_m, mline_m2, mline_m3, mline_ca, mline_cb;
 	(* dont_touch = "true" *) reg [IX_W-1:0] m_idx_d_r;
 	wire [LB-1:0] fill;
 	(* max_fanout = 12 *) reg inv_seen;
@@ -121,8 +121,16 @@ module atg_su_icache #(
 	assign rsp_v_d   = rsp_valid && en_post_ic5[1];
 	assign rsp_v_tag = rsp_valid && en_post_ic5[2];
 `endif
-	wire rsp_wr_ctl = rsp_write && en_post_ic5[8];
-	wire rsp_wr_tag = rsp_write && en_post_ic5[9];
+	wire rsp_write_a, rsp_write_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwa (.I0(rsp_write), .O(rsp_write_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rwb (.I0(rsp_write), .O(rsp_write_b));
+`else
+	assign rsp_write_a = rsp_write;
+	assign rsp_write_b = rsp_write;
+`endif
+	wire rsp_wr_ctl = rsp_write_a && en_post_ic5[8];
+	wire rsp_wr_tag = rsp_write_a && en_post_ic5[9];
 	wire st_mwait_nxt = (state == S_MREQ) ? req_ready : ((state == S_MWAIT) ? !(rsp_v_ctl && !rsp_wr_ctl) : 1'b0);
 	wire st_mwait_nxt_d, st_mwait_nxt_f0, st_mwait_nxt_f1;
 `ifdef SYNTH_KINTEX7
@@ -229,7 +237,7 @@ module atg_su_icache #(
 			(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] fill_wr_pend_d_b;
 			(* dont_touch = "true" *) reg [IX_W-1:0] m_idx_d_sl;
 			wire rsp_v_dsl  = rsp_valid && en_post_ic5[4 + gdsl];
-			wire rsp_wr_dsl = rsp_write && en_post_ic5[(12 + gdsl) & 15];
+			wire rsp_wr_dsl = rsp_write_a && en_post_ic5[(12 + gdsl) & 15];
 			wire data_we_next_sl = st_mwait_d_sl && rsp_v_dsl && !rsp_wr_dsl && !rsp_err_d && !inv_seen && !((gdsl < (N_DSL / 2)) ? inv_d0 : inv_d1);
 			/* Speculative BRAM read gated only by (ic_req && st_idle_m_r) so tag compare does not feed ENARDEN (Rule 4); rv<=take qualifies use downstream. */
 			wire data_re_sl = ic_req && st_idle_m_r[gdsl % 4];
@@ -268,7 +276,7 @@ module atg_su_icache #(
 			(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fill_zero_pipe_sl_n;
 			(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rfill_sl_n;
 			wire rsp_v_fsl  = rsp_valid && en_post_ic3[gsl / 2];
-			wire rsp_wr_fsl = rsp_write && en_post_ic3[(8 + (gsl / 2)) % 16];
+			wire rsp_wr_fsl = rsp_write_b && en_post_ic3[(8 + (gsl / 2)) % 16];
 			wire fill_we_sl_raw = st_mwait_f_r[gsl] && rsp_v_fsl && !rsp_wr_fsl;
 			wire fill_we_sl;
 `ifdef SYNTH_KINTEX7
@@ -329,7 +337,7 @@ module atg_su_icache #(
 `else
 			assign inv_v_sl = inv && en_post_ic0[gvs];
 `endif
-			wire [35:0] m_idx_pad = {{(36-IX_W){1'b0}}, mline_m[IX_W-1:0] & {IX_W{en_post_ic2[4 + (gvs / 2)]}}};
+			wire [35:0] m_idx_pad = {{(36-IX_W){1'b0}}, mline_m3[IX_W-1:0] & {IX_W{en_post_ic2[4 + (gvs / 2)]}}};
 			(* keep = "true" *) wire v_set_sl = (state == S_MWAIT) && rsp_v_ctl && !rsp_wr_ctl && !rsp_err_v && !inv_seen &&
 				(m_idx_pad[35:V_SH] == gvs);
 			for (gvi = 0; gvi < V_SW; gvi = gvi + 1) begin : g_val_bit
@@ -347,8 +355,23 @@ module atg_su_icache #(
 		end
 	endgenerate
 
-	(* keep = "true" *) wire [IX_W-1:0] m_idx_lo = mline_m[IX_W-1:0];
-	(* keep = "true" *) wire [IX_W-1:0] m_idx_hi = mline_m[IX_W-1:0];
+	wire [IX_W-1:0] m_idx_lo, m_idx_hi, m_idx_lo2, m_idx_hi2;
+`ifdef SYNTH_KINTEX7
+	genvar gmix;
+	generate
+		for (gmix = 0; gmix < IX_W; gmix = gmix + 1) begin : g_mix_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mlob  (.I0(mline_m[gmix]),  .O(m_idx_lo[gmix]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mhib  (.I0(mline_m[gmix]),  .O(m_idx_hi[gmix]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mlo2b (.I0(mline_m2[gmix]), .O(m_idx_lo2[gmix]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mhi2b (.I0(mline_m2[gmix]), .O(m_idx_hi2[gmix]));
+		end
+	endgenerate
+`else
+	assign m_idx_lo  = mline_m[IX_W-1:0];
+	assign m_idx_hi  = mline_m[IX_W-1:0];
+	assign m_idx_lo2 = mline_m[IX_W-1:0];
+	assign m_idx_hi2 = mline_m[IX_W-1:0];
+`endif
 	(* keep = "true", dont_touch = "true" *) reg fill_wr_pend_tlo, fill_wr_pend_thi;
 	wire tag_we_lo_next = st_mwait_tlo_r && rsp_v_tag && !rsp_wr_tag && !rsp_err_t && !inv_seen && !inv_ctl;
 	wire tag_we_hi_next = st_mwait_thi_r && rsp_v_tag && !rsp_wr_tag && !rsp_err_t && !inv_seen && !inv_ctl;
@@ -388,8 +411,8 @@ module atg_su_icache #(
 `endif
 			for (gicb = 0; gicb < IX_W; gicb = gicb + 1) begin : g_bit
 `ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mlo (.I0(m_idx_lo[gicb]), .O(m_idx_lo_g[gicg][gicb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mhi (.I0(m_idx_hi[gicb]), .O(m_idx_hi_g[gicg][gicb]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mlo (.I0((gicg < (N_IC_GRP / 2)) ? m_idx_lo[gicb] : m_idx_lo2[gicb]), .O(m_idx_lo_g[gicg][gicb]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mhi (.I0((gicg < (N_IC_GRP / 2)) ? m_idx_hi[gicb] : m_idx_hi2[gicb]), .O(m_idx_hi_g[gicg][gicb]));
 				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iv  (.I0(idx_v[gicb]),    .O(idx_v_g[gicg][gicb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign m_idx_lo_g[gicg][gicb] = m_idx_lo[gicb];
@@ -440,7 +463,7 @@ module atg_su_icache #(
 	wire cam_miss = st_idle_m_r[0] && !inv_ctl && ic_req && cam_v2_r && !cam_hit_r && (line == cam_line_r2);
 	wire miss_fire = cam_miss;
 	wire miss_0, miss_1, miss_2, miss_3, miss_4, miss_5;
-	wire miss_m0, miss_m1, miss_ca0, miss_ca1, miss_cb0, miss_cb1;
+	wire miss_m0, miss_m0_2, miss_m0_3, miss_m1, miss_m1_2, miss_m1_3, miss_ca0, miss_ca1, miss_cb0, miss_cb1;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m0 (.I0(miss_fire), .O(miss_0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m1 (.I0(miss_fire), .O(miss_1));
@@ -449,7 +472,11 @@ module atg_su_icache #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m4 (.I0(miss_fire), .O(miss_4));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m5 (.I0(miss_fire), .O(miss_5));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm0  (.I0(miss_fire), .O(miss_m0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm02 (.I0(miss_fire), .O(miss_m0_2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm03 (.I0(miss_fire), .O(miss_m0_3));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm1  (.I0(miss_fire), .O(miss_m1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm12 (.I0(miss_fire), .O(miss_m1_2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm13 (.I0(miss_fire), .O(miss_m1_3));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mca0 (.I0(miss_fire), .O(miss_ca0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mca1 (.I0(miss_fire), .O(miss_ca1));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mcb0 (.I0(miss_fire), .O(miss_cb0));
@@ -461,7 +488,8 @@ module atg_su_icache #(
 	assign miss_3 = miss_fire;
 	assign miss_4 = miss_fire;
 	assign miss_5 = miss_fire;
-	assign miss_m0  = miss_fire; assign miss_m1  = miss_fire;
+	assign miss_m0  = miss_fire; assign miss_m0_2 = miss_fire; assign miss_m0_3 = miss_fire;
+	assign miss_m1  = miss_fire; assign miss_m1_2 = miss_fire; assign miss_m1_3 = miss_fire;
 	assign miss_ca0 = miss_fire; assign miss_ca1 = miss_fire;
 	assign miss_cb0 = miss_fire; assign miss_cb1 = miss_fire;
 `else
@@ -472,7 +500,11 @@ module atg_su_icache #(
 	assign miss_4   = miss_fire && en_post_ic4[4];
 	assign miss_5   = miss_fire && en_post_ic4[5];
 	assign miss_m0  = miss_fire && en_post_ic4[6];
+	assign miss_m0_2 = miss_fire && en_post_ic4[6];
+	assign miss_m0_3 = miss_fire && en_post_ic4[6];
 	assign miss_m1  = miss_fire && en_post_ic4[7];
+	assign miss_m1_2 = miss_fire && en_post_ic4[7];
+	assign miss_m1_3 = miss_fire && en_post_ic4[7];
 	assign miss_ca0 = miss_fire && en_post_ic4[8];
 	assign miss_ca1 = miss_fire && en_post_ic4[9];
 	assign miss_cb0 = miss_fire && en_post_ic4[10];
@@ -511,6 +543,8 @@ module atg_su_icache #(
 			inv_seen <= 1'b0;
 			mline    <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			mline_m  <= {(ADDR_W-LINE_SHIFT){1'b0}};
+			mline_m2 <= {(ADDR_W-LINE_SHIFT){1'b0}};
+			mline_m3 <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			mline_ca <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			mline_cb <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			m_idx_d_r <= {IX_W{1'b0}};
@@ -555,10 +589,12 @@ module atg_su_icache #(
 				mline[17:9] <= line[17:9];
 			if (miss_2)
 				mline[LA_W-1:18] <= line[LA_W-1:18];
-			if (miss_m0)
-				mline_m[13:0] <= line[13:0];
-			if (miss_m1)
-				mline_m[LA_W-1:14] <= line[LA_W-1:14];
+			if (miss_m0)   mline_m[13:0]  <= line[13:0];
+			if (miss_m0_2) mline_m2[13:0] <= line[13:0];
+			if (miss_m0_3) mline_m3[13:0] <= line[13:0];
+			if (miss_m1)   mline_m[LA_W-1:14]  <= line[LA_W-1:14];
+			if (miss_m1_2) mline_m2[LA_W-1:14] <= line[LA_W-1:14];
+			if (miss_m1_3) mline_m3[LA_W-1:14] <= line[LA_W-1:14];
 			if (miss_ca0)
 				mline_ca[13:0] <= line[13:0];
 			if (miss_ca1)

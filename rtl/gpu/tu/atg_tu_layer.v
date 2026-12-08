@@ -36,12 +36,13 @@ module atg_tu_layer #(
 	wire kin_s0 = !k_s0[8] && k_s0 >= 9'd1 && k_s0 <= 9'd24;
 
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 3) */
-	(* keep = "true", dont_touch = "true" *) reg [8:0]  r0_k, r0_k_rb_a, r0_k_rb_b, r0_k_sb_a, r0_k_sb_b;
+	(* keep = "true", dont_touch = "true" *) reg [8:0]  r0_k, r0_k_qs_hi, r0_k_rb_a, r0_k_rb_b, r0_k_sb_a, r0_k_sb_b;
 	(* keep = "true", dont_touch = "true" *) reg        r0_kin_q_lo, r0_kin_q_hi, r0_kin_rb_a, r0_kin_rb_b, r0_kin_sb_a, r0_kin_sb_b;
 	reg [31:0] r0_f;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			r0_k        <= 9'd0;
+			r0_k_qs_hi  <= 9'd0;
 			r0_k_rb_a   <= 9'd0;
 			r0_k_rb_b   <= 9'd0;
 			r0_k_sb_a   <= 9'd0;
@@ -55,6 +56,7 @@ module atg_tu_layer #(
 			r0_f        <= 32'd0;
 		end else if (en) begin
 			r0_k        <= k_s0;
+			r0_k_qs_hi  <= k_s0;
 			r0_k_rb_a   <= k_s0;
 			r0_k_rb_b   <= k_s0;
 			r0_k_sb_a   <= k_s0;
@@ -70,6 +72,7 @@ module atg_tu_layer #(
 	end
 
 	wire [8:0]  k        = (LAT >= 3) ? r0_k        : k_s0;
+	wire [8:0]  k_qs_hi  = (LAT >= 3) ? r0_k_qs_hi  : k_s0;
 	wire [8:0]  k_rb_a   = (LAT >= 3) ? r0_k_rb_a   : k_s0;
 	wire [8:0]  k_rb_b   = (LAT >= 3) ? r0_k_rb_b   : k_s0;
 	wire [8:0]  k_sb_a   = (LAT >= 3) ? r0_k_sb_a   : k_s0;
@@ -82,8 +85,50 @@ module atg_tu_layer #(
 	wire        kin_sb_b = (LAT >= 3) ? r0_kin_sb_b : kin_s0;
 	wire [31:0] f_s      = (LAT >= 3) ? r0_f        : f;
 
-	am_shift #(.W(24), .SW(5)) u_qs (.a({1'b1, f_s[22:0]}), .amt(k[4:0]), .left(1'b0), .arith(1'b0),
-		.y(qs));
+	wire [4:0] k_lo, k_hi, kq_lo, kq_hi;
+	wire k_mid0, k_mid1;
+`ifdef SYNTH_KINTEX7
+	genvar g_kl;
+	generate
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_klm0 (.O(k_mid0), .I0(k[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_klm1 (.O(k_mid1), .I0(k[1]));
+	for (g_kl = 0; g_kl < 5; g_kl = g_kl + 1) begin : g_kl_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kllo (.O(k_lo[g_kl]),  .I0(k[g_kl]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_klhi (.O(k_hi[g_kl]),  .I0(k[g_kl]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kqlo (.O(kq_lo[g_kl]), .I0(k_qs_hi[g_kl]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kqhi (.O(kq_hi[g_kl]), .I0(k_qs_hi[g_kl]));
+	end
+	endgenerate
+`else
+	assign k_lo = k[4:0]; assign k_hi = k[4:0];
+	assign k_mid0 = k[0]; assign k_mid1 = k[1];
+	assign kq_lo = k_qs_hi[4:0]; assign kq_hi = k_qs_hi[4:0];
+`endif
+	wire [23:0] l_ar = {1'b1, f_s[22:0]};
+	wire [23:0] la_s0, la_s1, la_s2, la_s3;
+	assign la_s0[11:0]  = k_lo[0] ? l_ar[12:1]           : l_ar[11:0];
+	assign la_s0[17:12] = k_mid0  ? l_ar[18:13]          : l_ar[17:12];
+	assign la_s0[23:18] = k_hi[0] ? {1'b0, l_ar[23:19]}  : l_ar[23:18];
+	assign la_s1[11:0]  = k_lo[1] ? la_s0[13:2]          : la_s0[11:0];
+	assign la_s1[17:12] = k_mid1  ? la_s0[19:14]         : la_s0[17:12];
+	assign la_s1[23:18] = k_hi[1] ? {2'b0, la_s0[23:20]} : la_s0[23:18];
+	assign la_s2[11:0]  = k_lo[2] ? la_s1[15:4]          : la_s1[11:0];
+	assign la_s2[23:12] = k_hi[2] ? {4'b0, la_s1[23:16]} : la_s1[23:12];
+	assign la_s3[11:0]  = k_lo[3] ? la_s2[19:8]          : la_s2[11:0];
+	assign la_s3[23:12] = k_hi[3] ? {8'b0, la_s2[23:20]} : la_s2[23:12];
+	wire [11:0] qs_lo_12 = k_lo[4] ? {4'b0, la_s3[23:16]} : la_s3[11:0];
+	wire [23:12] lb_s0, lb_s1, lb_s2, lb_s3;
+	assign lb_s0[17:12] = kq_lo[0] ? l_ar[18:13]          : l_ar[17:12];
+	assign lb_s0[23:18] = kq_hi[0] ? {1'b0, l_ar[23:19]}  : l_ar[23:18];
+	assign lb_s1[17:12] = kq_lo[1] ? lb_s0[19:14]         : lb_s0[17:12];
+	assign lb_s1[23:18] = kq_hi[1] ? {2'b0, lb_s0[23:20]} : lb_s0[23:18];
+	assign lb_s2[17:12] = kq_lo[2] ? lb_s1[21:16]         : lb_s1[17:12];
+	assign lb_s2[23:18] = kq_hi[2] ? {4'b0, lb_s1[23:22]} : lb_s1[23:18];
+	assign lb_s3[17:12] = kq_lo[3] ? {2'b0, lb_s2[23:20]} : lb_s2[17:12];
+	assign lb_s3[23:18] = kq_hi[3] ? 6'd0                 : lb_s2[23:18];
+	wire [23:12] qs_hi_12 = {kq_hi[4] ? 6'd0 : lb_s3[23:18], kq_lo[4] ? 6'd0 : lb_s3[17:12]};
+	assign qs = {qs_hi_12, qs_lo_12};
+	wire unused_k4_hi = k_hi[4];
 	wire [11:0] q_lo = kin_q_lo ? qs[11:0]  : 12'd0;
 	wire [11:0] q_hi = kin_q_hi ? qs[23:12] : 12'd0;
 	wire [23:0] q = {q_hi, q_lo};
@@ -285,7 +330,7 @@ module atg_tu_layer #(
 	assign l[15:8] = s3_zero_neg[1] ? 8'd0 : s3_ovf[1] ? s3_c1[15:8] : s3_tv[15:8];
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en} : 1'b0;
-	wire unused_ok = &{1'b0, unused_lat0, cmp_d_unused};
+	wire unused_ok = &{1'b0, unused_lat0, unused_k4_hi, cmp_d_unused};
 endmodule
 
 `default_nettype wire

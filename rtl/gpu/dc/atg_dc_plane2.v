@@ -777,21 +777,26 @@ module atg_dc_plane2 #(
 	am_add #(.W(17)) a_sum_r_tot (.a(csa_r_s), .b({csa_r_c[15:0], 1'b0}), .ci(1'b0), .s(sum_r_tot), .co(co_r_unused[1]));
 	wire [7:0] r_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[23:16] : ((d_alpha == 8'h00) ? d_prim_rgb[23:16] : sum_r_tot[15:8]);
 
+	(* keep = "true" *) wire d_alpha_ff_g = (d_alpha == 8'hFF);
+	(* keep = "true" *) wire d_alpha_00_g = (d_alpha == 8'h00);
+	(* keep = "true" *) wire d_alpha_ff_b = (d_alpha == 8'hFF);
+	(* keep = "true" *) wire d_alpha_00_b = (d_alpha == 8'h00);
+	(* keep = "true" *) wire d_act_ov_g   = d_active_overlay;
+	(* keep = "true" *) wire d_act_ov_b   = d_active_overlay;
+
 	am_add #(.W(17)) a_sum_g_tot (.a(csa_g_s), .b({csa_g_c[15:0], 1'b0}), .ci(1'b0), .s(sum_g_tot), .co(co_g_unused[1]));
-	wire [7:0] g_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[15:8]  : ((d_alpha == 8'h00) ? d_prim_rgb[15:8]  : sum_g_tot[15:8]);
+	wire [7:0] g_blend = d_alpha_ff_g ? d_sel_ov_rgb[15:8]  : (d_alpha_00_g ? d_prim_rgb[15:8]  : sum_g_tot[15:8]);
 
 	am_add #(.W(17)) a_sum_b_tot (.a(csa_b_s), .b({csa_b_c[15:0], 1'b0}), .ci(1'b0), .s(sum_b_tot), .co(co_b_unused[1]));
-	wire [7:0] b_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[7:0]   : ((d_alpha == 8'h00) ? d_prim_rgb[7:0]   : sum_b_tot[15:8]);
+	wire [7:0] b_blend = d_alpha_ff_b ? d_sel_ov_rgb[7:0]   : (d_alpha_00_b ? d_prim_rgb[7:0]   : sum_b_tot[15:8]);
 
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge p2_rst_b[9]) begin
 		if (p2_rst_b[9]) begin
 			out_rgb[15:0] <= 16'd0;
 		end else begin
-			if (!d_active_overlay)
-				out_rgb[15:0] <= d_prim_rgb[15:0];
-			else
-				out_rgb[15:0] <= {g_blend, b_blend};
+			out_rgb[15:8] <= (!d_act_ov_g) ? d_prim_rgb[15:8] : g_blend;
+			out_rgb[7:0]  <= (!d_act_ov_b) ? d_prim_rgb[7:0]  : b_blend;
 		end
 	end
 	always @(posedge clk or posedge p2_rst_b[10]) begin

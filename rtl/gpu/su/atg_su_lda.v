@@ -117,7 +117,12 @@ module atg_su_lda #(
 			en_post_lda2 <= 16'hFFFF;
 		end
 	end
-	(* dont_touch = "true" *) wire scrub_i = scrub;
+	wire scrub_i;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sci (.I0(scrub), .O(scrub_i));
+`else
+	assign scrub_i = scrub;
+`endif
 	wire [NWARPS*24-1:0] pmap;
 	wire map_we = pw_we && pw_addr == 12'hFFF;
 	wire pos_we = pw_we && (pw_addr[11:4] == 8'hF0) && (pw_addr[3:2] < 2'd3);
@@ -283,23 +288,40 @@ module atg_su_lda #(
 	wire [31:0] waddr = {{(32-AW){1'b0}}, waddr_a};
 
 	/* The write port: the RX's writes or the scrub's zeros (registered for 0-LUT BRAM ADDR, Rule 4). */
-	wire sc_on;
+	wire sc_on, sc_on_a, sc_on_b, sc_on_c, sc_on_d;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scoa (.I0(sc_on), .O(sc_on_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scob (.I0(sc_on), .O(sc_on_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scoc (.I0(sc_on), .O(sc_on_c));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scod (.I0(sc_on), .O(sc_on_d));
+`else
+	assign sc_on_a = sc_on;
+	assign sc_on_b = sc_on;
+	assign sc_on_c = sc_on;
+	assign sc_on_d = sc_on;
+`endif
 	wire [AW-1:0] sc_a;
 
-	wire scrub_sc, scrub_we, wd_zero_lo, wd_zero_hi;
+	wire scrub_sc, scrub_we, scrub_we_a, scrub_we_b, wd_zero_lo, wd_zero_hi;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub_i),           .O(scrub_sc));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub_i),           .O(scrub_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzl  (.I0(scrub_we || sc_on), .O(wd_zero_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzh  (.I0(scrub_we || sc_on), .O(wd_zero_hi));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwea (.I0(scrub_i),           .O(scrub_we_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scweb (.I0(scrub_i),           .O(scrub_we_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzl  (.I0(scrub_we || sc_on_a), .O(wd_zero_lo));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzh  (.I0(scrub_we || sc_on_a), .O(wd_zero_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub_i;
 	assign scrub_we = scrub_i;
+	assign scrub_we_a = scrub_i;
+	assign scrub_we_b = scrub_i;
 	assign wd_zero_lo = scrub_we || sc_on;
 	assign wd_zero_hi = scrub_we || sc_on;
 `else
 	assign scrub_sc   = scrub_i;
 	assign scrub_we   = scrub_i;
+	assign scrub_we_a = scrub_i;
+	assign scrub_we_b = scrub_i;
 	assign wd_zero_lo = scrub_i || sc_on;
 	assign wd_zero_hi = scrub_i || sc_on;
 `endif
@@ -311,17 +333,21 @@ module atg_su_lda #(
 	wire sc_a_co_unused;
 	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scb_out (.I0(sc_on), .O(scrub_busy));
+`else
 	assign scrub_busy = sc_on;
+`endif
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] t_we_c0, t_we_c1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [AW-1:0] t_wa_r0, t_wa_r1;
 	reg sc_last_r;
 	(* shreg_extract = "no", max_fanout = 12 *) reg [15:0] t_wd_lo_r, t_wd_hi_r;
 	wire [31:0] t_wd_r = {t_wd_hi_r, t_wd_lo_r};
-	wire wd_zero_b0 = (scrub_i || (sc_on && en_post_lda1[6])) && en_post_lda1[0];
-	wire wd_zero_b1 = (scrub_i || (sc_on && en_post_lda1[7])) && en_post_lda1[1];
-	wire wd_zero_b2 = (scrub_i || (sc_on && en_post_lda1[8])) && en_post_lda1[2];
-	wire wd_zero_b3 = (scrub_i || (sc_on && en_post_lda1[9])) && en_post_lda1[3];
-	wire sc_on_st = sc_on && en_post_lda1[5];
+	wire wd_zero_b0 = (scrub_we   || (sc_on_b && en_post_lda1[6])) && en_post_lda1[0];
+	wire wd_zero_b1 = (scrub_we   || (sc_on_b && en_post_lda1[7])) && en_post_lda1[1];
+	wire wd_zero_b2 = (scrub_we_a || (sc_on_c && en_post_lda1[8])) && en_post_lda1[2];
+	wire wd_zero_b3 = (scrub_we_a || (sc_on_c && en_post_lda1[9])) && en_post_lda1[3];
+	wire sc_on_st = sc_on_d && en_post_lda1[5];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			t_we_c0 <= 4'd0;
@@ -332,7 +358,7 @@ module atg_su_lda #(
 			t_wd_lo_r <= 16'd0;
 			t_wd_hi_r <= 16'd0;
 		end else begin
-			if (scrub_we) begin
+			if (scrub_we_b) begin
 				t_we_c0 <= 4'hF;
 				t_we_c1 <= 4'hF;
 				t_wa_r0 <= {AW{1'b0}};

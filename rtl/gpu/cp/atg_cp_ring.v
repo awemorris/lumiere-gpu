@@ -2174,6 +2174,14 @@ module atg_cp_ring #(
 	end
 	wire [2:0] doorbell = doorbell_r;
 	wire [2:0] doorbell_w = doorbell_w_r;
+	wire [2:0] doorbell_w_lo, doorbell_w_hi;
+	genvar gdb_w;
+	generate
+		for (gdb_w = 0; gdb_w < 3; gdb_w = gdb_w + 1) begin : g_db_w
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dbl (.I0(doorbell_w_r[gdb_w]), .O(doorbell_w_lo[gdb_w]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dbh (.I0(doorbell_w_r[gdb_w]), .O(doorbell_w_hi[gdb_w]));
+		end
+	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *) reg [4:0] hcr_we_cfg_b;
 	(* dont_touch = "true" *) reg hcr_we_db, hcr_we_dma, hcr_we_sync;
@@ -2213,6 +2221,8 @@ module atg_cp_ring #(
 	end
 	wire [2:0] doorbell = doorbell_r;
 	wire [2:0] doorbell_w = doorbell_w_r;
+	wire [2:0] doorbell_w_lo = doorbell_w_r;
+	wire [2:0] doorbell_w_hi = doorbell_w_r;
 `else
 	(* keep = "true" *) reg hcr_we_cfg;
 	(* keep = "true" *) reg [3:0] hcr_we_cfg_open_r;
@@ -2239,6 +2249,8 @@ module atg_cp_ring #(
 		end
 	end
 	wire [2:0] doorbell_w = doorbell;
+	wire [2:0] doorbell_w_lo = doorbell;
+	wire [2:0] doorbell_w_hi = doorbell;
 `endif
 
 	wire [21:0] wptr_new0 = ((wptr[0] & ~wmask_c[21:0]) | (wdata_c[21:0] & wmask_c[21:0])) & mask[0];
@@ -2810,12 +2822,14 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_sis6 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_idle_sel_b[6]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_sis7 (.I0(st_b0[0]), .I1(st_b0[1]), .I2(st_b0[2]), .I3(st_b0[3]), .O(st_idle_sel_b[7]));
 
-	wire [4:0] st_radv_b;
+	wire [6:0] st_radv_b;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra0 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra1 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra2 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[2]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra3 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[3]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra4 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_radv_b[4]));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra5 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[5]));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra6 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[6]));
 
 	wire rptr_adv_q0 = st_radv_b[4] && (active_qid == 2'd0);
 	wire rptr_adv_q1 = st_radv_b[4] && (active_qid == 2'd1);
@@ -2845,7 +2859,7 @@ module atg_cp_ring #(
 		else
 			q0_empty_r <= q_empty[0];
 	end
-	wire rptr_we_q0, rptr_we_q1, rptr_we_q2;
+	wire rptr_we_q0, rptr_we_q1, rptr_we_q1_hi, rptr_we_q2, rptr_we_q2_hi;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAAAAAAAAAFEEE)) u_rwe_q0 (
 		.I0(rptr_adv_q0), .I1(rptr_rst_en), .I2(imm_rest_en),
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
@@ -2856,10 +2870,20 @@ module atg_cp_ring #(
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
 		.O(rptr_we_q1)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAAAAAFEEEAAAA)) u_rwe_q1h (
+		.I0(rptr_adv_q1), .I1(rptr_rst_en), .I2(imm_rest_en),
+		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
+		.O(rptr_we_q1_hi)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAFEEEAAAAAAAA)) u_rwe_q2 (
 		.I0(rptr_adv_q2), .I1(rptr_rst_en), .I2(imm_rest_en),
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
 		.O(rptr_we_q2)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAFEEEAAAAAAAA)) u_rwe_q2h (
+		.I0(rptr_adv_q2), .I1(rptr_rst_en), .I2(imm_rest_en),
+		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
+		.O(rptr_we_q2_hi)
 	);
 
 	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
@@ -2877,14 +2901,14 @@ module atg_cp_ring #(
 				rptr[0][10:0]  <= st_radv_b[0] ? p_end_r[10:0]  : saved_rptr[10:0];
 				rptr[0][21:11] <= st_radv_b[1] ? p_end_r[21:11] : saved_rptr[21:11];
 			end
-			if (rptr_we_q1) begin
-				rptr[1][10:0]  <= st_radv_b[1] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q1)
+				rptr[1][10:0]  <= st_radv_b[5] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q1_hi)
 				rptr[1][21:11] <= st_radv_b[2] ? p_end_r[21:11] : saved_rptr[21:11];
-			end
-			if (rptr_we_q2) begin
-				rptr[2][10:0]  <= st_radv_b[2] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q2)
+				rptr[2][10:0]  <= st_radv_b[6] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q2_hi)
 				rptr[2][21:11] <= st_radv_b[3] ? p_end_r[21:11] : saved_rptr[21:11];
-			end
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2906,12 +2930,14 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_sis6 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_idle_sel_b[6]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_sis7 (.I0(st_b0[0]), .I1(st_b0[1]), .I2(st_b0[2]), .I3(st_b0[3]), .O(st_idle_sel_b[7]));
 
-	wire [4:0] st_radv_b;
+	wire [6:0] st_radv_b;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra0 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra1 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra2 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[2]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra3 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[3]));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra4 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_radv_b[4]));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra5 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[5]));
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0010)) u_sra6 (.I0(st_b1[0]), .I1(st_b1[1]), .I2(st_b1[2]), .I3(st_b1[3]), .O(st_radv_b[6]));
 
 	wire rptr_adv_q0 = st_radv_b[4] && (active_qid == 2'd0);
 	wire rptr_adv_q1 = st_radv_b[4] && (active_qid == 2'd1);
@@ -2941,7 +2967,7 @@ module atg_cp_ring #(
 		else
 			q0_empty_r <= q_empty[0];
 	end
-	wire rptr_we_q0, rptr_we_q1, rptr_we_q2;
+	wire rptr_we_q0, rptr_we_q1, rptr_we_q1_hi, rptr_we_q2, rptr_we_q2_hi;
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAAAAAAAAAFEEE)) u_rwe_q0 (
 		.I0(rptr_adv_q0), .I1(rptr_rst_en), .I2(imm_rest_en),
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
@@ -2952,10 +2978,20 @@ module atg_cp_ring #(
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
 		.O(rptr_we_q1)
 	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAAAAAFEEEAAAA)) u_rwe_q1h (
+		.I0(rptr_adv_q1), .I1(rptr_rst_en), .I2(imm_rest_en),
+		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
+		.O(rptr_we_q1_hi)
+	);
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAFEEEAAAAAAAA)) u_rwe_q2 (
 		.I0(rptr_adv_q2), .I1(rptr_rst_en), .I2(imm_rest_en),
 		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
 		.O(rptr_we_q2)
+	);
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hAAAAFEEEAAAAAAAA)) u_rwe_q2h (
+		.I0(rptr_adv_q2), .I1(rptr_rst_en), .I2(imm_rest_en),
+		.I3(q0_empty_r), .I4(interrupted_qid[0]), .I5(interrupted_qid[1]),
+		.O(rptr_we_q2_hi)
 	);
 
 	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
@@ -2973,14 +3009,14 @@ module atg_cp_ring #(
 				rptr[0][10:0]  <= st_radv_b[0] ? p_end_r[10:0]  : saved_rptr[10:0];
 				rptr[0][21:11] <= st_radv_b[1] ? p_end_r[21:11] : saved_rptr[21:11];
 			end
-			if (rptr_we_q1) begin
-				rptr[1][10:0]  <= st_radv_b[1] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q1)
+				rptr[1][10:0]  <= st_radv_b[5] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q1_hi)
 				rptr[1][21:11] <= st_radv_b[2] ? p_end_r[21:11] : saved_rptr[21:11];
-			end
-			if (rptr_we_q2) begin
-				rptr[2][10:0]  <= st_radv_b[2] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q2)
+				rptr[2][10:0]  <= st_radv_b[6] ? p_end_r[10:0]  : saved_rptr[10:0];
+			if (rptr_we_q2_hi)
 				rptr[2][21:11] <= st_radv_b[3] ? p_end_r[21:11] : saved_rptr[21:11];
-			end
 		end
 	end
 `elsif SYNTH_ASIC
@@ -4233,8 +4269,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h2000)) u_srd2_2 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_rdec2_b[2]));
 
 	wire [1:0] save_rptr_we_b;
-	assign save_rptr_we_b[0] = save_rptr_raw;
-	assign save_rptr_we_b[1] = save_rptr_raw;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srwe0 (.I0(save_rptr_raw), .O(save_rptr_we_b[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srwe1 (.I0(save_rptr_raw), .O(save_rptr_we_b[1]));
 
 	wire [1:0] dma_wptr_we_b;
 	assign dma_wptr_we_b[0] = 1'b0;
@@ -4313,8 +4349,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h2000)) u_srd2_2 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_rdec2_b[2]));
 
 	wire [1:0] save_rptr_we_b;
-	assign save_rptr_we_b[0] = save_rptr_raw;
-	assign save_rptr_we_b[1] = save_rptr_raw;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srwe0 (.I0(save_rptr_raw), .O(save_rptr_we_b[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_srwe1 (.I0(save_rptr_raw), .O(save_rptr_we_b[1]));
 
 	wire [1:0] dma_wptr_we_b;
 	assign dma_wptr_we_b[0] = 1'b0;
@@ -5661,19 +5697,22 @@ module atg_cp_ring #(
 			if (doorbell0_rep[2] && (active_qid == 2'd0))
 				stale <= 1'b1;
 `else
-			if (doorbell_w[0]) begin
-				wptr[0] <= wptr_new0;
+			if (doorbell_w_lo[0]) wptr[0][10:0]  <= wptr_new0[10:0];
+			if (doorbell_w_hi[0]) begin
+				wptr[0][21:11] <= wptr_new0[21:11];
 				if (active_qid == 2'd0)
 					stale <= 1'b1;
 			end
 `endif
-			if (doorbell_w[1]) begin
-				wptr[1] <= wptr_new1;
+			if (doorbell_w_lo[1]) wptr[1][10:0]  <= wptr_new1[10:0];
+			if (doorbell_w_hi[1]) begin
+				wptr[1][21:11] <= wptr_new1[21:11];
 				if (active_qid == 2'd1)
 					stale <= 1'b1;
 			end
-			if (doorbell_w[2]) begin
-				wptr[2] <= wptr_new2;
+			if (doorbell_w_lo[2]) wptr[2][10:0]  <= wptr_new2[10:0];
+			if (doorbell_w_hi[2]) begin
+				wptr[2][21:11] <= wptr_new2[21:11];
 				if (active_qid == 2'd2)
 					stale <= 1'b1;
 			end

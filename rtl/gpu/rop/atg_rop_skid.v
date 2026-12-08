@@ -75,7 +75,7 @@ module atg_rop_skid #(
 		end
 	end
 
-	localparam NUM_SLICES = (W + 15) / 16;
+	localparam NUM_SLICES = (W + 11) / 12;
 	localparam NUM_GROUPS = (NUM_SLICES + 15) / 16;
 
 	reg [W-1:0] r_out_data;
@@ -117,8 +117,8 @@ module atg_rop_skid #(
 		end
 
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_slice
-			localparam LO = si * 16;
-			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
+			localparam LO = si * 12;
+			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 12 + 11);
 			localparam GRP_IDX = si / 16;
 
 `ifdef SYNTH_KINTEX7
@@ -174,7 +174,7 @@ module atg_rop_skid_rep #(
 	localparam SLICE_W = (R_W >= 10) ? (R_W - 1) : R_W;
 	localparam CTRL_R  = R_W - 1;
 	reg skid_valid;
-	localparam NUM_SLICES = (W + 15) / 16;
+	localparam NUM_SLICES = (W + 11) / 12;
 
 	reg [W-1:0] r_out_data;
 	reg [W-1:0] r_skid_data;
@@ -202,18 +202,35 @@ module atg_rop_skid_rep #(
 	localparam integer GRP_SZ_A = 6;
 	localparam integer NUM_SL_A = (W + SL_W_A - 1) / SL_W_A;
 	localparam integer N_GRP_A = (NUM_SL_A + GRP_SZ_A - 1) / GRP_SZ_A;
+	localparam integer N_RST_G = (N_GRP_A + 4) / 5;
+	localparam integer N_RST_SL = (NUM_SL_A + 13) / 14;
 	(* keep = "true", dont_touch = "true" *) reg [NUM_SL_A-1:0] skid_valid_sl;
 	(* keep = "true", dont_touch = "true" *) reg [N_GRP_A-1:0] skid_valid_g, out_valid_g, in_ready_g;
+	(* keep = "true", dont_touch = "true" *) wire [N_RST_G-1:0] rst_inv_g;
+	(* keep = "true", dont_touch = "true" *) wire [N_RST_SL-1:0] rst_inv_sl;
 `endif
 	genvar gr, si;
 	generate
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+		for (gr = 0; gr < N_RST_G; gr = gr + 1) begin : g_rst_ga
+			(* keep = "true", dont_touch = "true" *) wire r_i = !rst_n;
+			assign rst_inv_g[gr] = r_i;
+		end
+		for (gr = 0; gr < N_RST_SL; gr = gr + 1) begin : g_rst_sla
+			(* keep = "true", dont_touch = "true" *) wire r_i = !rst_n;
+			assign rst_inv_sl[gr] = r_i;
+		end
+`endif
 		for (gr = 0; gr < R_W; gr = gr + 1) begin : g_iv
 `ifdef SYNTH_KINTEX7
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iv (.I0(in_valid), .O(in_valid_g[gr]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign in_valid_g[gr] = in_valid;
 `else
-			assign in_valid_g[gr] = in_valid;
+			(* keep = "true", dont_touch = "true" *) wire iv_b = !(!in_valid);
+			assign in_valid_g[gr] = iv_b;
 `endif
 		end
 `ifdef SYNTH_KINTEX7
@@ -326,13 +343,14 @@ module atg_rop_skid_rep #(
 `else
 		for (gr = 0; gr < N_GRP_A; gr = gr + 1) begin : g_ctrl_a
 			localparam integer R_G = gr % R_W;
+			localparam integer RG_RST = gr / 5;
 			wire g_in_rdy_w   = in_valid_g[R_G] && in_ready_g[gr];
 			wire g_pass_ok_w  = out_ready_vec[R_G] || !out_valid_g[gr];
 			wire g_clr_skid_w = skid_valid_g[gr] && out_ready_vec[R_G];
 			wire g_set_skid_w = !skid_valid_g[gr] && !g_pass_ok_w && g_in_rdy_w;
 			wire g_skid_nxt_w = !out_ready_vec[R_G] && (skid_valid_g[gr] || (out_valid_g[gr] && g_in_rdy_w));
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or posedge rst_inv_g[RG_RST]) begin
+				if (rst_inv_g[RG_RST]) begin
 					skid_valid_g[gr] <= 1'b0;
 					out_valid_g[gr]  <= 1'b0;
 					in_ready_g[gr]   <= 1'b1;
@@ -349,12 +367,13 @@ module atg_rop_skid_rep #(
 			localparam LO = si * SL_W_A;
 			localparam HI = (si == NUM_SL_A - 1) ? (W - 1) : (si * SL_W_A + SL_W_A - 1);
 			localparam integer G_IDX = si / GRP_SZ_A;
+			localparam integer SL_RST = si / 14;
 			wire g_clr_w  = g_ctrl_a[G_IDX].g_clr_skid_w;
 			wire g_set_w  = g_ctrl_a[G_IDX].g_set_skid_w;
 			wire g_inr_w  = g_ctrl_a[G_IDX].g_in_rdy_w;
 			wire g_pass_w = g_ctrl_a[G_IDX].g_pass_ok_w;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
+			always @(posedge clk or posedge rst_inv_sl[SL_RST]) begin
+				if (rst_inv_sl[SL_RST])
 					skid_valid_sl[si] <= 1'b0;
 				else if (g_clr_w)
 					skid_valid_sl[si] <= 1'b0;
@@ -374,8 +393,8 @@ module atg_rop_skid_rep #(
 
 `ifdef SYNTH_KINTEX7
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_slice
-			localparam LO = si * 16;
-			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
+			localparam LO = si * 12;
+			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 12 + 11);
 			localparam integer R_IDX = si % SLICE_W;
 			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;
@@ -409,8 +428,8 @@ module atg_rop_skid_rep #(
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_slice
-			localparam LO = si * 16;
-			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
+			localparam LO = si * 12;
+			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 12 + 11);
 			localparam integer R_IDX = si % SLICE_W;
 			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;

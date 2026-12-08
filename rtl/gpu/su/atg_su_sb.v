@@ -92,7 +92,7 @@ module atg_su_sb #(
 	wire rst_p = !rst_n;
 
 	wire [WARP_W-1:0] u_warp_r, u_warp_ev, u_warp_r0, u_warp_r1, u_warp_r2, u_warp_r3, u_warp_cnt;
-	wire [WARP_W-1:0] u_warp_m, u_warp_f, u_warp_c, u_warp_w, u_warp_out;
+	wire [WARP_W-1:0] u_warp_m, u_warp_f, u_warp_c, u_warp_w, u_warp_out, u_warp_out_b;
 	wire u_valid_a, u_valid_b, u_valid_c, u_valid_c2, u_valid_d;
 
 `ifdef SYNTH_KINTEX7
@@ -116,6 +116,7 @@ module atg_su_sb #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uwc  (.I0(u_warp[guwo]), .O(u_warp_c[guwo]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uww  (.I0(u_warp[guwo]), .O(u_warp_w[guwo]));
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uwo  (.I0(u_warp[guwo]), .O(u_warp_out[guwo]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_uwob (.I0(u_warp[guwo]), .O(u_warp_out_b[guwo]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -135,6 +136,7 @@ module atg_su_sb #(
 			assign u_warp_c[guwo] = u_warp[guwo];
 			assign u_warp_w[guwo] = u_warp[guwo];
 			assign u_warp_out[guwo] = u_warp[guwo];
+			assign u_warp_out_b[guwo] = u_warp[guwo];
 		end
 	endgenerate
 `else
@@ -151,6 +153,7 @@ module atg_su_sb #(
 	assign u_warp_c   = u_warp;
 	assign u_warp_w   = u_warp;
 	assign u_warp_out = u_warp;
+	assign u_warp_out_b = u_warp;
 `endif
 
 
@@ -1523,20 +1526,58 @@ module atg_su_sb #(
 	wire issued_long = go_iss && !(FAST_REL == 0 ? pipe_ill_st3 : ill) && !replay_long && i_ready;
 	wire fast_ready = i_ready || ((FAST_REL == 0) ? pipe_fast_ready : (ill || is_nop || is_wait));
 	assign u_ready = go_rdy && fast_ready;
+`ifdef SYNTH_KINTEX7
+	genvar giw;
+	generate
+		for (giw = 0; giw < WARP_W; giw = giw + 1) begin : g_iw_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iwb (.I0(u_warp_out_b[giw]), .O(i_warp[giw]));
+		end
+	endgenerate
+	assign i_pc = u_pc;
+	genvar giu;
+	generate
+		for (giu = 0; giu < UOP_W; giu = giu + 1) begin : g_iu_buf
+			if (giu <= 3 || (giu >= 19 && giu <= 23) || (giu >= 33 && giu <= 37) || giu == 99) begin : g_b
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iub (.I0(u_uop[giu]), .O(i_uop[giu]));
+			end else begin : g_p
+				assign i_uop[giu] = u_uop[giu];
+			end
+		end
+	endgenerate
+`else
 	assign i_warp = u_warp_out;
 	assign i_pc = u_pc;
 	assign i_uop = u_uop;
+`endif
 	assign i_sbe = need_e ? free_e : {(SBE_W+1){1'b1}};
 
 	wire issued_cand = !no_issue && i_ready;
 	assign fb_valid = u_valid_fb && u_ready;
+`ifdef SYNTH_KINTEX7
+	genvar gfbw;
+	generate
+		for (gfbw = 0; gfbw < WARP_W; gfbw = gfbw + 1) begin : g_fbw_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fbwb (.I0(u_warp_out_b[gfbw]), .O(fb_warp[gfbw]));
+		end
+	endgenerate
+`else
 	assign fb_warp = u_warp_out;
+`endif
 	wire ill_eff = (FAST_REL == 0) ? pipe_ill_st3 : ill;
 	wire wc_kind_eff = (FAST_REL == 0) ? pipe_wc_kind_st3 : wc_kind;
 	assign fb_kind = ill_eff ? 2'd1 : replay ? 2'd2 : (issued_cand && wc_kind_eff) ? 2'd1 : 2'd0;
 	assign fault = go_flt && ill_eff;
 	assign fault_pc = u_pc;
+`ifdef SYNTH_KINTEX7
+	genvar gflw;
+	generate
+		for (gflw = 0; gflw < WARP_W; gflw = gflw + 1) begin : g_flw_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_flwb (.I0(u_warp_out_b[gflw]), .O(fault_warp[gflw]));
+		end
+	endgenerate
+`else
 	assign fault_warp = u_warp_out;
+`endif
 
 	genvar w;
 	generate

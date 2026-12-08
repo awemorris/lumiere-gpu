@@ -305,6 +305,17 @@ module atg_su_rf #(
 		end
 	end
 
+	wire [7:0] w_en_b;
+`ifdef SYNTH_KINTEX7
+	genvar gwen;
+	generate
+		for (gwen = 0; gwen < 8; gwen = gwen + 1) begin : g_wen_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wenb (.I0(w_en), .O(w_en_b[gwen]));
+		end
+	endgenerate
+`else
+	assign w_en_b = {8{w_en}};
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			we_r1_b0 <= {NPHYS{1'b0}};
@@ -316,14 +327,14 @@ module atg_su_rf #(
 			we_r2_b2 <= {NPHYS{1'b0}};
 			we_r2_b3 <= {NPHYS{1'b0}};
 		end else begin
-			we_r1_b0 <= scrub_we_1b0 ? {NPHYS{1'b1}} : (sc_on_r[0] ? (sc_last_r[0] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r1_b1 <= scrub_we_1b1 ? {NPHYS{1'b1}} : (sc_on_r[0] ? (sc_last_r[0] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r1_b2 <= scrub_we_1b2 ? {NPHYS{1'b1}} : (sc_on_r[1] ? (sc_last_r[1] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r1_b3 <= scrub_we_1b3 ? {NPHYS{1'b1}} : (sc_on_r[1] ? (sc_last_r[1] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r2_b0 <= scrub_we_2b0 ? {NPHYS{1'b1}} : (sc_on_r[2] ? (sc_last_r[2] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r2_b1 <= scrub_we_2b1 ? {NPHYS{1'b1}} : (sc_on_r[2] ? (sc_last_r[2] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r2_b2 <= scrub_we_2b2 ? {NPHYS{1'b1}} : (sc_on_r[3] ? (sc_last_r[3] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
-			we_r2_b3 <= scrub_we_2b3 ? {NPHYS{1'b1}} : (sc_on_r[3] ? (sc_last_r[3] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en ? w_lanes : {NPHYS{1'b0}}));
+			we_r1_b0 <= scrub_we_1b0 ? {NPHYS{1'b1}} : (sc_on_r[0] ? (sc_last_r[0] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[0] ? w_lanes : {NPHYS{1'b0}}));
+			we_r1_b1 <= scrub_we_1b1 ? {NPHYS{1'b1}} : (sc_on_r[0] ? (sc_last_r[0] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[1] ? w_lanes : {NPHYS{1'b0}}));
+			we_r1_b2 <= scrub_we_1b2 ? {NPHYS{1'b1}} : (sc_on_r[1] ? (sc_last_r[1] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[2] ? w_lanes : {NPHYS{1'b0}}));
+			we_r1_b3 <= scrub_we_1b3 ? {NPHYS{1'b1}} : (sc_on_r[1] ? (sc_last_r[1] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[3] ? w_lanes : {NPHYS{1'b0}}));
+			we_r2_b0 <= scrub_we_2b0 ? {NPHYS{1'b1}} : (sc_on_r[2] ? (sc_last_r[2] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[4] ? w_lanes : {NPHYS{1'b0}}));
+			we_r2_b1 <= scrub_we_2b1 ? {NPHYS{1'b1}} : (sc_on_r[2] ? (sc_last_r[2] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[5] ? w_lanes : {NPHYS{1'b0}}));
+			we_r2_b2 <= scrub_we_2b2 ? {NPHYS{1'b1}} : (sc_on_r[3] ? (sc_last_r[3] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[6] ? w_lanes : {NPHYS{1'b0}}));
+			we_r2_b3 <= scrub_we_2b3 ? {NPHYS{1'b1}} : (sc_on_r[3] ? (sc_last_r[3] ? {NPHYS{1'b0}} : {NPHYS{1'b1}}) : (w_en_b[7] ? w_lanes : {NPHYS{1'b0}}));
 		end
 	end
 
