@@ -344,35 +344,39 @@ module atg_dc_hdr #(
 `ifdef SYNTH_KINTEX7
 	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
-	reg hdr_en_q3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg hdr_en_q3_r, hdr_en_q3_g, hdr_en_q3_b;
 	always @(posedge pclk) begin
-		r_idx_q   <= r_idx;
-		g_idx_q   <= g_idx;
-		b_idx_q   <= b_idx;
-		in_r_q3   <= in_r_q2;
-		in_g_q3   <= in_g_q2;
-		in_b_q3   <= in_b_q2;
-		hdr_en_q3 <= hdr_en_q2;
+		r_idx_q     <= r_idx;
+		g_idx_q     <= g_idx;
+		b_idx_q     <= b_idx;
+		in_r_q3     <= in_r_q2;
+		in_g_q3     <= in_g_q2;
+		in_b_q3     <= in_b_q2;
+		hdr_en_q3_r <= hdr_en_q2;
+		hdr_en_q3_g <= hdr_en_q2;
+		hdr_en_q3_b <= hdr_en_q2;
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
-	reg hdr_en_q3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg hdr_en_q3_r, hdr_en_q3_g, hdr_en_q3_b;
 	always @(posedge pclk) begin
-		r_idx_q   <= r_idx;
-		g_idx_q   <= g_idx;
-		b_idx_q   <= b_idx;
-		in_r_q3   <= in_r_q2;
-		in_g_q3   <= in_g_q2;
-		in_b_q3   <= in_b_q2;
-		hdr_en_q3 <= hdr_en_q2;
+		r_idx_q     <= r_idx;
+		g_idx_q     <= g_idx;
+		b_idx_q     <= b_idx;
+		in_r_q3     <= in_r_q2;
+		in_g_q3     <= in_g_q2;
+		in_b_q3     <= in_b_q2;
+		hdr_en_q3_r <= hdr_en_q2;
+		hdr_en_q3_g <= hdr_en_q2;
+		hdr_en_q3_b <= hdr_en_q2;
 	end
 `elsif SYNTH_ASIC
 	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] r_idx_q2, g_idx_q2, b_idx_q2;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
 	reg [9:0] in_r_q4, in_g_q4, in_b_q4;
-	reg hdr_en_q3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg hdr_en_q3_r, hdr_en_q3_g, hdr_en_q3_b;
 	(* keep = "true" *) reg hdr_en_q4_r0, hdr_en_q4_r1, hdr_en_q4_g0, hdr_en_q4_g1, hdr_en_q4_b0, hdr_en_q4_b1;
 	always @(posedge pclk) begin
 		r_idx_q   <= r_idx;
@@ -381,19 +385,21 @@ module atg_dc_hdr #(
 		in_r_q3   <= in_r_q2;
 		in_g_q3   <= in_g_q2;
 		in_b_q3   <= in_b_q2;
-		hdr_en_q3 <= hdr_en_q2;
+		hdr_en_q3_r <= hdr_en_q2;
+		hdr_en_q3_g <= hdr_en_q2;
+		hdr_en_q3_b <= hdr_en_q2;
 		r_idx_q2  <= r_idx_q;
 		g_idx_q2  <= g_idx_q;
 		b_idx_q2  <= b_idx_q;
 		in_r_q4   <= in_r_q3;
 		in_g_q4   <= in_g_q3;
 		in_b_q4   <= in_b_q3;
-		hdr_en_q4_r0 <= hdr_en_q3;
-		hdr_en_q4_r1 <= hdr_en_q3;
-		hdr_en_q4_g0 <= hdr_en_q3;
-		hdr_en_q4_g1 <= hdr_en_q3;
-		hdr_en_q4_b0 <= hdr_en_q3;
-		hdr_en_q4_b1 <= hdr_en_q3;
+		hdr_en_q4_r0 <= hdr_en_q3_r;
+		hdr_en_q4_r1 <= hdr_en_q3_r;
+		hdr_en_q4_g0 <= hdr_en_q3_g;
+		hdr_en_q4_g1 <= hdr_en_q3_g;
+		hdr_en_q4_b0 <= hdr_en_q3_b;
+		hdr_en_q4_b1 <= hdr_en_q3_b;
 	end
 `endif
 
@@ -409,24 +415,16 @@ module atg_dc_hdr #(
 			out_g <= 10'd0;
 			out_b <= 10'd0;
 `ifdef SYNTH_KINTEX7
-		end else if (!hdr_en_q3) begin
-			out_r <= in_r_q3;
-			out_g <= in_g_q3;
-			out_b <= in_b_q3;
 		end else begin
-			out_r <= lut[r_idx_q];
-			out_g <= lut[g_idx_q];
-			out_b <= lut[b_idx_q];
+			out_r <= hdr_en_q3_r ? lut[r_idx_q] : in_r_q3;
+			out_g <= hdr_en_q3_g ? lut[g_idx_q] : in_g_q3;
+			out_b <= hdr_en_q3_b ? lut[b_idx_q] : in_b_q3;
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
-		end else if (!hdr_en_q3) begin
-			out_r <= in_r_q3;
-			out_g <= in_g_q3;
-			out_b <= in_b_q3;
 		end else begin
-			out_r <= lut[r_idx_q];
-			out_g <= lut[g_idx_q];
-			out_b <= lut[b_idx_q];
+			out_r <= hdr_en_q3_r ? lut[r_idx_q] : in_r_q3;
+			out_g <= hdr_en_q3_g ? lut[g_idx_q] : in_g_q3;
+			out_b <= hdr_en_q3_b ? lut[b_idx_q] : in_b_q3;
 		end
 `elsif SYNTH_ASIC
 		end else begin

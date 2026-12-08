@@ -330,16 +330,19 @@ module atg_rx_frag #(
 		(!fq_ccov_eff[3] && (fq_scov_eff[15:12] != 4'd0));
 
 	wire fq_end_x, fq_end_y, fq_end_s0, fq_end_s1;
+	wire fq_end_col;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqex  (.I0(fq_end_eff), .O(fq_end_x));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqey  (.I0(fq_end_eff), .O(fq_end_y));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqes0 (.I0(fq_end_eff), .O(fq_end_s0));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqes1 (.I0(fq_end_eff), .O(fq_end_s1));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqecol  (.I0(fq_end_eff), .O(fq_end_col));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqex    (.I0(fq_end_col), .O(fq_end_x));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqey    (.I0(fq_end_col), .O(fq_end_y));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqes0   (.I0(fq_end_col), .O(fq_end_s0));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fqes1   (.I0(fq_end_col), .O(fq_end_s1));
 `else
-	assign fq_end_x  = fq_end_eff;
-	assign fq_end_y  = fq_end_eff;
-	assign fq_end_s0 = fq_end_eff;
-	assign fq_end_s1 = fq_end_eff;
+	assign fq_end_col = fq_end_eff;
+	assign fq_end_x   = fq_end_eff;
+	assign fq_end_y   = fq_end_eff;
+	assign fq_end_s0  = fq_end_eff;
+	assign fq_end_s1  = fq_end_eff;
 `endif
 	for (gi_t = 0; gi_t < 8; gi_t = gi_t + 1) begin : g_quad_arr
 `ifdef SYNTH_ASIC
@@ -368,10 +371,10 @@ module atg_rx_frag #(
 		wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
 		wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int);
 `else
-		wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		wire q_we_s0 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-		wire q_we_s1 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_col && (n[2:0] == gi_t[2:0]);
+		wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_col && (n[2:0] == gi_t[2:0]);
+		wire q_we_s0 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_col && (n[2:0] == gi_t[2:0]);
+		wire q_we_s1 = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_col && (n[2:0] == gi_t[2:0]);
 		wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
 		wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int);
 `endif
@@ -609,6 +612,14 @@ module atg_rx_frag #(
 	wire rd_now_c = r_st_copy_ds[1] && r_copy_armed_b && !rd_done && !c_pt_busy;
 `else
 	wire rd_now = (st == S_COPY) && r_copy_armed && !rd_done && !c_pt_busy;
+`ifdef SYNTH_KINTEX7
+	wire rd_now_idx, rd_now_w;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rdnidx (.I0(rd_now), .O(rd_now_idx));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rdnw   (.I0(rd_now), .O(rd_now_w));
+`else
+	wire rd_now_idx = rd_now;
+	wire rd_now_w   = rd_now;
+`endif
 `endif
 	assign pt_rd = r_pt_rd;
 	assign pt_idx = r_pt_idx;
@@ -893,7 +904,7 @@ module atg_rx_frag #(
 	assign sel_qnxt_b = {5{sel_qnxt_raw}};
 `endif
 `endif
-	wire [2:0] qi1_qx_lo, qi1_qx_hi, qi1_qy_lo, qi1_qy_hi, qi1_s4_lo, qi1_s4_hi, qi1_os, qi1_cc, qi1_nc;
+	wire [2:0] qi1_qx_lo, qi1_qx_hi, qi1_qy_lo, qi1_qy_hi, qi1_s4_lo, qi1_s4_hi, qi1_os_lo, qi1_os_hi, qi1_cc, qi1_nc;
 `ifdef SYNTH_ASIC
 	assign qi1_qx_lo = {r_qi_rep[6][2]  ^ (&r_qi_rep[6][1:0]),  r_qi_rep[6][1]  ^ r_qi_rep[6][0],  ~r_qi_rep[6][0]};
 	assign qi1_qx_hi = {r_qi_rep[7][2]  ^ (&r_qi_rep[7][1:0]),  r_qi_rep[7][1]  ^ r_qi_rep[7][0],  ~r_qi_rep[7][0]};
@@ -901,7 +912,8 @@ module atg_rx_frag #(
 	assign qi1_qy_hi = {r_qi_rep[9][2]  ^ (&r_qi_rep[9][1:0]),  r_qi_rep[9][1]  ^ r_qi_rep[9][0],  ~r_qi_rep[9][0]};
 	assign qi1_s4_lo = {r_qi_rep[10][2] ^ (&r_qi_rep[10][1:0]), r_qi_rep[10][1] ^ r_qi_rep[10][0], ~r_qi_rep[10][0]};
 	assign qi1_s4_hi = {r_qi_rep[11][2] ^ (&r_qi_rep[11][1:0]), r_qi_rep[11][1] ^ r_qi_rep[11][0], ~r_qi_rep[11][0]};
-	assign qi1_os    = {r_qi_rep[12][2] ^ (&r_qi_rep[12][1:0]), r_qi_rep[12][1] ^ r_qi_rep[12][0], ~r_qi_rep[12][0]};
+	assign qi1_os_lo = {r_qi_rep[12][2] ^ (&r_qi_rep[12][1:0]), r_qi_rep[12][1] ^ r_qi_rep[12][0], ~r_qi_rep[12][0]};
+	assign qi1_os_hi = qi1_os_lo;
 	assign qi1_cc    = {r_qi_rep[13][2] ^ (&r_qi_rep[13][1:0]), r_qi_rep[13][1] ^ r_qi_rep[13][0], ~r_qi_rep[13][0]};
 	assign qi1_nc    = {r_qi_rep[14][2] ^ (&r_qi_rep[14][1:0]), r_qi_rep[14][1] ^ r_qi_rep[14][0], ~r_qi_rep[14][0]};
 `elsif SYNTH_KINTEX7
@@ -914,7 +926,8 @@ module atg_rx_frag #(
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1qyh (.I0(qi1[g_q1b]), .O(qi1_qy_hi[g_q1b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1s4l (.I0(qi1[g_q1b]), .O(qi1_s4_lo[g_q1b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1s4h (.I0(qi1[g_q1b]), .O(qi1_s4_hi[g_q1b]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1os  (.I0(qi1[g_q1b]), .O(qi1_os[g_q1b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1osl (.I0(qi1[g_q1b]), .O(qi1_os_lo[g_q1b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1osh (.I0(qi1[g_q1b]), .O(qi1_os_hi[g_q1b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1cc  (.I0(qi1[g_q1b]), .O(qi1_cc[g_q1b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_q1nc  (.I0(qi1[g_q1b]), .O(qi1_nc[g_q1b]));
 	end
@@ -929,7 +942,8 @@ module atg_rx_frag #(
 		assign qi1_qy_hi[g_q1b] = qi1[g_q1b];
 		assign qi1_s4_lo[g_q1b] = qi1[g_q1b];
 		assign qi1_s4_hi[g_q1b] = qi1[g_q1b];
-		assign qi1_os[g_q1b] = qi1[g_q1b];
+		assign qi1_os_lo[g_q1b] = qi1[g_q1b];
+		assign qi1_os_hi[g_q1b] = qi1[g_q1b];
 		assign qi1_cc[g_q1b] = qi1[g_q1b];
 		assign qi1_nc[g_q1b] = qi1[g_q1b];
 	end
@@ -938,7 +952,7 @@ module atg_rx_frag #(
 	assign qi1_qx_lo = qi1[2:0]; assign qi1_qx_hi = qi1[2:0];
 	assign qi1_qy_lo = qi1[2:0]; assign qi1_qy_hi = qi1[2:0];
 	assign qi1_s4_lo = qi1[2:0]; assign qi1_s4_hi = qi1[2:0];
-	assign qi1_os    = qi1[2:0];
+	assign qi1_os_lo = qi1[2:0]; assign qi1_os_hi = qi1[2:0];
 	assign qi1_cc    = qi1[2:0];
 	assign qi1_nc    = qi1[2:0];
 `endif
@@ -952,7 +966,7 @@ module atg_rx_frag #(
 		r_qx_q1    <= {qbx_arr[qi1_qx_hi][15:8], qbx_arr[qi1_qx_lo][7:0]};
 		r_qy_q1    <= {qby_arr[qi1_qy_hi][15:8], qby_arr[qi1_qy_lo][7:0]};
 		r_s4q_q1   <= {qbs_arr[qi1_s4_hi][15:8], qbs_arr[qi1_s4_lo][7:0]};
-		r_osel_q1  <= qosel_arr[qi1_os];
+		r_osel_q1  <= {qosel_arr[qi1_os_hi][11:6], qosel_arr[qi1_os_lo][5:0]};
 		r_ccq_q1   <= qcc[4 * qi1_cc +: 4];
 		r_needc_q1 <= qneedc_arr[qi1_nc];
 `ifdef SYNTH_ASIC
@@ -1406,15 +1420,19 @@ module atg_rx_frag #(
 				end
 			S_COPY: begin
 				r_copy_armed <= 1'b1;
+				if (rd_now_idx) begin
+					r_pt_idx <= ent[8 * cv +: 8];
+					r_pt_v <= cv;
+				end
+				if (rd_now_w) begin
+					r_pt_word <= pos_phase ? {5'd0, cw[1:0]} : cw_p4;
+					r_pt_w <= {pos_phase, cw[5:0]};
+				end
 				if (rd_now) begin
 					r_pt_rd <= 1'b1;
 					r_pt_rd_b <= 1'b1;
 					r_pt_rd_c <= 1'b1;
 					r_pt_rd_d <= 1'b1;
-					r_pt_idx <= ent[8 * cv +: 8];
-					r_pt_word <= pos_phase ? {5'd0, cw[1:0]} : cw_p4;
-					r_pt_v <= cv;
-					r_pt_w <= {pos_phase, cw[5:0]};
 					if (pos_phase ? (cw == 7'd3) : (cw == vc_m1)) begin
 						cw <= 7'd0;
 						if (cv == 2'd2) begin

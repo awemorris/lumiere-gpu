@@ -82,6 +82,7 @@ module atg_vf_fetch #(
 	reg [20:0] a_desc [0:15];	/* DESC[20:0]: stride, format, per-instance */
 	reg [7:0]  a_div  [0:15];	/* DESC[31:24] */
 	reg [15:0] en;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_p;
 	reg [7:0]  a_vk   [0:15];	/* ATTR_DST[31:24]: the VkFormat, 0 = DESC[19:16] */
 	reg [31:0] a_lim  [0:15];
 
@@ -160,6 +161,7 @@ module atg_vf_fetch #(
 			wd_nz_s1 <= 2'd0;
 			s_finst <= 32'd0;
 			en <= 16'd0;
+			en_p <= 16'd0;
 			for (i = 0; i < 16; i = i + 1) begin
 				a_base[i] <= 32'd0;
 				a_base_hi[i] <= 32'd0;
@@ -183,6 +185,7 @@ module atg_vf_fetch #(
 				if (we_div_w[i])   a_div[i]         <= st_wd_s1[i / 2][31:24];
 				if (we_dst[i]) begin
 					en[i]   <= wd_nz_s1[i / 8];
+					en_p[i] <= wd_nz_s1[i / 8];
 					a_vk[i] <= st_wd_s1[i / 2][31:24];
 				end
 				if (we_lim_lo[i])  a_lim[i][15:0]   <= st_wd_s1[i / 2][15:0];
@@ -249,7 +252,7 @@ module atg_vf_fetch #(
 	/* One-hot FSM state registers (replicated FFs, fanout <= 16 without collapsible buffers) */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [17:0] st_is_idle_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg        st_is_idle_rdy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_attr1_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_attr1_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [26:0] st_is_attr2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] st_is_elem_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_div_r;
@@ -311,7 +314,7 @@ module atg_vf_fetch #(
 	reg [3:0]  k_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [221:0] k_lo_vec;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0]  k_hi_vec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]   k_lo_src [0:3];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]   k_lo_src [0:5];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]   k_hi_src0, k_hi_src1, k_hi_src2;
 	reg [3:0]  next_k_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] next_k_lo_vec;
@@ -675,7 +678,7 @@ module atg_vf_fetch #(
 	wire [2:0] f2_idx_w = prio8_hi(free_mask_r);
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg h1_hit_r, h1_hit_m0, h1_hit_m1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg p1_pnd_r, p1_pnd_m0, p1_pnd_m1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg p1_pnd_r, p1_pnd_m0, p1_pnd_m0_b, p1_pnd_m1;
 	reg        h2_hit_r, p2_pnd_r;
 	reg        match1_r, match2_r;
 	reg [2:0]  m1_idx_r, m2_idx_r;
@@ -709,7 +712,7 @@ module atg_vf_fetch #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel2_r [0:15];
 	wire [2:0] sel1 = sel1_r[0];
 	wire [2:0] sel2 = sel2_r[0];
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [32:0] miss1_r;
+	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [39:0] miss1_r;
 	wire miss1 = miss1_r[0];
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0]  miss2_r;
 	wire miss2 = miss2_r[0];
@@ -857,7 +860,7 @@ module atg_vf_fetch #(
 	assign busy     = !st_is_idle;
 
 	/* Independent CEs and selects driven by distinct replicated FF bits (fanout <= 16) */
-	wire [12:0] ce_vin_b;
+	wire [13:0] ce_vin_b;
 	wire [1:0]  ce_num_b, ce_elm_b, ce_remn_b;
 	wire [5:0]  ce_attr2_b;
 	wire [3:0]  ce_cbase_b, ce_clim_b;
@@ -887,7 +890,7 @@ module atg_vf_fetch #(
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_vin_buf_lo
 			assign ce_vin_b[gb] = st_is_idle_r[gb] && vb_v0;
 		end
-		for (gb = 9; gb < 13; gb = gb + 1) begin : g_vin_buf_hi
+		for (gb = 9; gb < 14; gb = gb + 1) begin : g_vin_buf_hi
 			assign ce_vin_b[gb] = st_is_idle_r[gb] && vb_v1;
 		end
 		for (gb = 0; gb < 2; gb = gb + 1) begin : g_ce2_buf
@@ -1014,11 +1017,22 @@ module atg_vf_fetch #(
 	(* keep = "true" *) wire [1:0] ce_rqline_b = {req_issue_b, req_issue_a};
 	(* keep = "true" *) wire       ce_rqtag_b  = req_issue_c;
 	(* keep = "true" *) wire       ce_rqpend_b = req_issue_d;
+	wire ce_rr_upd_base = ce_rqpend_b && (miss1_r[5] ? (sel1_r[0] == rr0_b[3]) : (sel2_r[0] == rr0_b[3]));
+	wire ce_rr_upd_a, ce_rr_upd_a2, ce_rr_upd_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_crrua  (.I0(ce_rr_upd_base), .O(ce_rr_upd_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_crrua2 (.I0(ce_rr_upd_base), .O(ce_rr_upd_a2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_crrub  (.I0(ce_rr_upd_base), .O(ce_rr_upd_b));
+`else
+	assign ce_rr_upd_a = ce_rr_upd_base;
+	assign ce_rr_upd_a2 = ce_rr_upd_base;
+	assign ce_rr_upd_b = ce_rr_upd_base;
+`endif
 
-	wire [4:0] miss_idx_req [0:3];
-	wire [4:0] miss_idx_wlo [0:3];
-	wire [4:0] miss_idx_whi [0:3];
-	assign miss_idx_req[0] = {k_lo_b[80], miss1_r[10] ? sel1_r[0] : sel2_r[0]};
+	(* keep = "true" *) wire [4:0] miss_idx_req [0:3];
+	(* keep = "true" *) wire [4:0] miss_idx_wlo [0:3];
+	(* keep = "true" *) wire [4:0] miss_idx_whi [0:3];
+	assign miss_idx_req[0] = {k_lo_b[80], miss1_r[37] ? sel1_r[0] : sel2_r[0]};
 	assign miss_idx_req[1] = {k_lo_b[81], miss1_r[11] ? sel1_r[1] : sel2_r[1]};
 	assign miss_idx_req[2] = {k_lo_b[82], miss1_r[12] ? sel1_r[2] : sel2_r[2]};
 	assign miss_idx_req[3] = {k_lo_b[83], miss1_r[5]  ? sel1_r[3] : sel2_r[3]};
@@ -1026,10 +1040,10 @@ module atg_vf_fetch #(
 	assign miss_idx_wlo[1] = {k_lo_b[88], miss1_r[14] ? sel1_r[9]  : sel2_r[9]};
 	assign miss_idx_wlo[2] = {k_lo_b[108], miss1_r[15] ? sel1_r[10] : sel2_r[10]};
 	assign miss_idx_wlo[3] = {k_lo_b[109], miss1_r[32] ? sel1_r[11] : sel2_r[11]};
-	assign miss_idx_whi[0] = {k_lo_b[85], miss1_r[28] ? sel1_r[12] : sel2_r[12]};
-	assign miss_idx_whi[1] = {k_lo_b[89], miss1_r[29] ? sel1_r[13] : sel2_r[13]};
-	assign miss_idx_whi[2] = {k_lo_b[110], miss1_r[30] ? sel1_r[14] : sel2_r[14]};
-	assign miss_idx_whi[3] = {k_lo_b[91], miss1_r[31] ? sel1_r[15] : sel2_r[15]};
+	assign miss_idx_whi[0] = {k_lo_b[85], miss1_r[33] ? sel1_r[12] : sel2_r[12]};
+	assign miss_idx_whi[1] = {k_lo_b[89], miss1_r[34] ? sel1_r[13] : sel2_r[13]};
+	assign miss_idx_whi[2] = {k_lo_b[110], miss1_r[35] ? sel1_r[14] : sel2_r[14]};
+	assign miss_idx_whi[3] = {k_lo_b[91], miss1_r[36] ? sel1_r[15] : sel2_r[15]};
 
 	(* keep = "true" *) wire [3:0] req_hit_g;
 	(* keep = "true" *) wire [3:0] we_lo_g, we_hi_g;
@@ -1068,8 +1082,10 @@ module atg_vf_fetch #(
 
 	(* keep = "true" *) wire p2_hit_rd1  = h1_hit_r && (!xline_r || h2_hit_r);
 	(* keep = "true" *) wire p2_hit_rd2  = h1_hit_r && (!xline_r || h2_hit_r);
-	(* keep = "true" *) wire p2_hit_ctl  = h1_hit_r && (!xline_r || h2_hit_r);
-	(* keep = "true" *) wire p2_pend_ctl = !(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r);
+	(* keep = "true" *) wire p2_hit_ctl_a = h1_hit_r && (!xline_r || h2_hit_r);
+	(* keep = "true" *) wire p2_hit_ctl_b = h1_hit_r && (!xline_r || h2_hit_r);
+	(* keep = "true" *) wire p2_pend_ctl_a = !(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r);
+	(* keep = "true" *) wire p2_pend_ctl_b = !(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r);
 	(* keep = "true" *) wire p2_req_ctl  = !((h1_hit_r && (!xline_r || h2_hit_r)) || (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r)));
 	(* keep = "true" *) wire data_hit_clr = e_sel1_hit_r[0] && (!xline_r || e_sel2_hit_r[0]);
 	(* keep = "true" *) wire data_hit_rd0 = e_sel1_hit_r[1] && (!xline_r || e_sel2_hit_r[1]);
@@ -1077,10 +1093,10 @@ module atg_vf_fetch #(
 	(* keep = "true" *) wire data_hit_rd2 = e_sel1_hit_r[3] && (!xline_r || e_sel2_hit_r[3]);
 
 	wire [3:0] k_init_w, k_init_1, k_init_2, k_init_3;
-	(* dont_touch = "true" *) atg_vf_prio16 u_pinit0 (.en(en), .k(k_init_w));
-	(* dont_touch = "true" *) atg_vf_prio16 u_pinit1 (.en(en), .k(k_init_1));
-	(* dont_touch = "true" *) atg_vf_prio16 u_pinit2 (.en(en), .k(k_init_2));
-	(* dont_touch = "true" *) atg_vf_prio16 u_pinit3 (.en(en), .k(k_init_3));
+	(* dont_touch = "true" *) atg_vf_prio16 u_pinit0 (.en(en),   .k(k_init_w));
+	(* dont_touch = "true" *) atg_vf_prio16 u_pinit1 (.en(en_p), .k(k_init_1));
+	(* dont_touch = "true" *) atg_vf_prio16 u_pinit2 (.en(en_p), .k(k_init_2));
+	(* dont_touch = "true" *) atg_vf_prio16 u_pinit3 (.en(en_p), .k(k_init_3));
 	wire [3:0] k_next_w = prio16(rem_next_r);
 	wire [1:0] k_init_b0 = k_init_w[1:0];
 	wire [1:0] k_init_b1 = k_init_1[1:0];
@@ -1163,7 +1179,7 @@ module atg_vf_fetch #(
 		if (rst_sync) begin
 			st_is_idle_r    <= 18'h3FFFF;
 			st_is_idle_rdy  <= 1'b1;
-			st_is_attr1_r   <= 16'd0;
+			st_is_attr1_r   <= 24'd0;
 			st_is_attr2_r   <= 27'd0;
 			st_is_elem_r    <= 15'd0;
 			st_is_div_r     <= 20'd0;
@@ -1205,7 +1221,7 @@ module atg_vf_fetch #(
 			k_hi_src0    <= 2'd0;
 			k_hi_src1    <= 2'd0;
 			k_hi_src2    <= 2'd0;
-			for (si = 0; si < 4; si = si + 1) begin
+			for (si = 0; si < 6; si = si + 1) begin
 				k_lo_src[si]     <= 2'd0;
 				cur_stride_r[si] <= 16'd0;
 				s_rr[si]         <= 3'd0;
@@ -1277,6 +1293,7 @@ module atg_vf_fetch #(
 			h1_hit_m1 <= 1'b0;
 			p1_pnd_r <= 1'b0;
 			p1_pnd_m0 <= 1'b0;
+			p1_pnd_m0_b <= 1'b0;
 			p1_pnd_m1 <= 1'b0;
 			h2_hit_r <= 1'b0;
 			p2_pnd_r <= 1'b0;
@@ -1291,7 +1308,7 @@ module atg_vf_fetch #(
 				sel1_r[si] <= 3'd0;
 				sel2_r[si] <= 3'd0;
 			end
-			miss1_r <= 33'd0;
+			miss1_r <= 40'd0;
 			miss2_r <= 8'd0;
 			rq_pend_r <= 8'd0;
 			rq_pend_ext <= 1'b0;
@@ -1337,10 +1354,11 @@ module atg_vf_fetch #(
 				k_lo_vec[3:0] <= {2{k_init_b0}};
 			end
 			if (ce_vin_b[6]) begin
-				for (ri = 0; ri < 4; ri = ri + 1)
+				for (ri = 0; ri < 6; ri = ri + 1)
 					k_lo_src[ri] <= k_init_b0;
-				k_lo_vec[11:4] <= {4{k_init_b0}};
 			end
+			if (ce_vin_b[13])
+				k_lo_vec[11:4] <= {4{k_init_b0}};
 			for (ri = 0; ri < 4; ri = ri + 1) begin : blk_klo_in
 				if (ce_vin_b[7 + ri])
 					k_lo_vec[12 + 16*ri +: 16] <= {8{(ri < 2) ? k_init_b1 : k_init_b2}};
@@ -1353,27 +1371,32 @@ module atg_vf_fetch #(
 				k_lo_vec[103:90] <= {7{k_init_b3}};
 				k_hi_src2        <= k_init_w[3:2];
 			end
-			if (st_is_attr1_r[6])  k_hi_vec[31:16]  <= {8{k_hi_src1}};
+			if (st_is_attr1_r[6])  k_hi_vec[23:16]  <= {4{k_hi_src1}};
+			if (st_is_attr1_r[20]) k_hi_vec[31:24]  <= {4{k_hi_src1}};
 			if (st_is_attr1_r[8])  k_hi_vec[39:32]  <= {4{k_hi_src2}};
 			if (st_is_attr1_r[7])  k_lo_vec[107:104]<= {2{k_lo_src[0]}};
-			if (st_is_attr1_r[9])  k_lo_vec[123:108]<= {8{k_lo_src[1]}};
-			if (st_is_attr1_r[10]) k_lo_vec[139:124]<= {8{k_lo_src[2]}};
-			if (st_is_attr1_r[11]) k_lo_vec[155:140]<= {8{k_lo_src[2]}};
-			if (st_is_attr1_r[12]) k_lo_vec[171:156]<= {8{k_lo_src[3]}};
-			if (st_is_attr1_r[13]) k_lo_vec[181:172]<= {5{k_lo_src[3]}};
+			if (st_is_attr1_r[9])  k_lo_vec[115:108]<= {4{k_lo_src[1]}};
+			if (st_is_attr1_r[18]) k_lo_vec[123:116]<= {4{k_lo_src[1]}};
+			if (st_is_attr1_r[10]) k_lo_vec[131:124]<= {4{k_lo_src[2]}};
+			if (st_is_attr1_r[16]) k_lo_vec[139:132]<= {4{k_lo_src[2]}};
+			if (st_is_attr1_r[11]) k_lo_vec[147:140]<= {4{k_lo_src[4]}};
+			if (st_is_attr1_r[17]) k_lo_vec[155:148]<= {4{k_lo_src[4]}};
+			if (st_is_attr1_r[12]) k_lo_vec[163:156]<= {4{k_lo_src[3]}};
+			if (st_is_attr1_r[19]) k_lo_vec[171:164]<= {4{k_lo_src[3]}};
+			if (st_is_attr1_r[13]) k_lo_vec[181:172]<= {5{k_lo_src[5]}};
 
 			if (ce_num_b[0])   num_r[15:0]     <= num_w[15:0];
 			if (ce_num_b[1])   num_r[31:16]    <= num_w[31:16];
 			if (ce_elm_b[0])   el_memo_r[15:0] <= el_memo_w[15:0];
 			if (ce_elm_b[1])   el_memo_r[31:16] <= el_memo_w[31:16];
-			if (ce_remn_b[0]) begin
+			if (ce_remn_b[0])
 				rem_next_r[7:0] <= rem[7:0] & ~k_dec_w[7:0];
+			if (st_is_attr1_r[22])
 				k_hi_vec[7:0]   <= {4{k_hi_src0}};
-			end
-			if (ce_remn_b[1]) begin
+			if (ce_remn_b[1])
 				rem_next_r[15:8] <= rem[15:8] & ~k_dec_w[15:8];
+			if (st_is_attr1_r[23])
 				k_hi_vec[15:8]   <= {4{k_hi_src0}};
-			end
 
 			/* Stage 2 attribute 4:1 mux (<= 8 FFs per ce_attr2_b / k_hi_b) */
 			if (ce_cbase_b[0]) begin
@@ -1570,7 +1593,7 @@ module atg_vf_fetch #(
 			if (idle_go_1)
 				st_is_idle_r[17:8] <= 10'd0;
 			if (idle_attr_go)
-				st_is_attr1_r <= 16'hFFFF;
+				st_is_attr1_r <= 24'hFFFFFF;
 			if (idle_none_go)
 				st_is_none_r <= 12'hFFF;
 
@@ -1595,6 +1618,8 @@ module atg_vf_fetch #(
 				st_is_attr1_r[15:8] <= 8'd0;
 				st_is_attr2_r[15:8] <= 8'hFF;
 			end
+			if (st_is_attr1_r[21])
+				st_is_attr1_r[23:16] <= 8'd0;
 			if (st_is_attr1_r[13])
 				st_is_attr2_r[26:16] <= 11'h7FF;
 
@@ -1763,6 +1788,7 @@ module atg_vf_fetch #(
 				h1_hit_m1 <= |hit1_mask_r;
 				p1_pnd_r <= |pnd1_mask_r;
 				p1_pnd_m0 <= |pnd1_mask_r;
+				p1_pnd_m0_b <= |pnd1_mask_r;
 				p1_pnd_m1 <= |pnd1_mask_r;
 				h2_hit_r <= |hit2_mask_r;
 				p2_pnd_r <= |pnd2_mask_r;
@@ -1819,19 +1845,24 @@ module atg_vf_fetch #(
 			if (st_is_plan2_r[4])
 				miss2_r <= {8{xline_r && !h2_hit_r && !p2_pnd_r}};
 			if (st_is_plan2_r[5]) begin
-				miss1_r[15:0] <= {16{!h1_hit_m0 && !p1_pnd_m0}};
-				miss1_r[32]   <= !h1_hit_m0 && !p1_pnd_m0;
+				miss1_r[7:0]  <= {8{!h1_hit_m0 && !p1_pnd_m0}};
+				miss1_r[32]   <= !h1_hit_m0 && !p1_pnd_m0_b;
+				miss1_r[37]   <= !h1_hit_m0 && !p1_pnd_m0_b;
 			end
-			if (st_is_plan2_r[11])
+			if (st_is_plan2_r[6])
+				miss1_r[15:8] <= {8{!h1_hit_m0 && !p1_pnd_m0_b}};
+			if (st_is_plan2_r[11]) begin
 				miss1_r[31:16] <= {16{!h1_hit_m1 && !p1_pnd_m1}};
-			if (st_is_plan2_r[3] && p2_hit_ctl) begin
+				miss1_r[36:33] <= {4{!h1_hit_m1 && !p1_pnd_m1}};
+			end
+			if (st_is_plan2_r[3] && p2_hit_ctl_a) begin
 				for (ri = 0; ri < RD_W; ri = ri + 1)
 					if ((ri / RD_CSZ) == 0) st_is_rd_r[ri] <= 1'b1;
 			end
-			if (st_is_plan2_r[15] && !p2_hit_ctl) begin
-				if (p2_pend_ctl)
+			if (st_is_plan2_r[15] && !p2_hit_ctl_b) begin
+				if (p2_pend_ctl_a)
 					st_is_data_r <= 8'hFF;
-				else
+				if (!p2_pend_ctl_b)
 					st_is_req_r[9:0] <= 10'h3FF;
 			end
 			if (st_is_plan2_r[14] && p2_req_ctl)
@@ -1869,20 +1900,27 @@ module atg_vf_fetch #(
 				st_is_data_r       <= 8'hFF;
 			end
 
-			if (ce_rqpend_b && (miss1_r[5] ? (sel1_r[0] == rr0_b[3]) : (sel2_r[0] == rr0_b[3]))) begin
+			if (ce_rr_upd_a) begin
 				s_rr[k_lo_b[79]] <= rr1_w;
+			end
+			if (ce_rr_upd_a2)
 				rr0_vec[8:0]     <= {3{rr1_w}};
+			if (ce_rr_upd_b) begin
 				rr0_vec[17:9]    <= {3{rr1_w_b}};
 			end
 
 			if (st_is_req_r[5] && rq_pend_r[6] && req_ready && miss1_r[6])
 				miss1_r[7:0] <= 8'd0;
-			if (st_is_req_r[6] && rq_pend_r[6] && req_ready && miss1_r[7])
+			if (st_is_req_r[6] && rq_pend_r[6] && req_ready && miss1_r[7]) begin
 				miss1_r[15:8] <= 8'd0;
+				miss1_r[37]   <= 1'b0;
+			end
 			if (st_is_req_r[7] && rq_pend_r[7] && req_ready && miss1_r[8])
 				miss1_r[23:16] <= 8'd0;
-			if (st_is_req_r[8] && rq_pend_r[7] && req_ready && miss1_r[9])
+			if (st_is_req_r[8] && rq_pend_r[7] && req_ready && miss1_r[9]) begin
 				miss1_r[31:24] <= 8'd0;
+				miss1_r[36:33] <= 4'd0;
+			end
 			if (st_is_req_r[9] && rq_pend_r[6] && req_ready && !miss1_r[6])
 				miss2_r <= 8'd0;
 
@@ -1971,7 +2009,7 @@ module atg_vf_fetch #(
 			if (st_is_post_emit_r[30]) k_lo_vec[99:94]   <= {3{next_k_lo_b[8]}};
 			if (st_is_post_emit_r[31]) k_lo_vec[103:100] <= {2{next_k_lo_b[9]}};
 			if (st_is_post_emit_r[21]) begin
-				for (ri = 0; ri < 4; ri = ri + 1)
+				for (ri = 0; ri < 6; ri = ri + 1)
 					k_lo_src[ri] <= next_k_lo_b[0];
 				k_hi_src0 <= next_k_r[3:2];
 				if (rem_next_z_vec[0] && !st_we)
@@ -1982,7 +2020,10 @@ module atg_vf_fetch #(
 				k_hi_src2 <= next_k_r[3:2];
 			end
 			if (st_is_post_emit_r[23] && !rem_next_z_vec[2]) st_is_attr1_r[7:0]  <= 8'hFF;
-			if (st_is_post_emit_r[24] && !rem_next_z_vec[3]) st_is_attr1_r[15:8] <= 8'hFF;
+			if (st_is_post_emit_r[24] && !rem_next_z_vec[3]) begin
+				st_is_attr1_r[15:8]  <= 8'hFF;
+				st_is_attr1_r[23:16] <= 8'hFF;
+			end
 			if (st_is_post_emit_r[25] && rem_next_z_vec[4])  st_is_idle_r[7:0]   <= 8'hFF;
 			if (st_is_post_emit_r[26] && rem_next_z_vec[5])  st_is_idle_r[17:8]  <= 10'h3FF;
 		end

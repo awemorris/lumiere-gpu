@@ -67,7 +67,7 @@ module atg_rx_cpoly (
 	reg [127:0] r_vd;	/* registered vertex {x, y, z, w} for S_DOP */
 	reg half;	/* the current polygon's half */
 `ifndef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg [9:0] r_half_v [0:27];
+	(* keep = "true", dont_touch = "true" *) reg [10:0] r_half_v [0:27];
 `endif
 	(* keep = "true", dont_touch = "true" *) reg [27:0] r_half_v_ab;
 	(* keep = "true", dont_touch = "true" *) reg [13:0] r_half_w0;
@@ -164,7 +164,7 @@ module atg_rx_cpoly (
 	(* max_fanout = 16 *) reg [1:0] cdone;	/* CUT: edge k's vertex handled (1: copy p, 3: write isect) */
 	reg [9:0] r_ins;
 	(* extract_reset = "no" *) reg [9:0] r_ins_succ;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_ins_pi, r_ins_pi_b, r_ins_pbp, r_ins_qi;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_ins_pi, r_ins_pi_b, r_ins_pi_k7, r_ins_pbp, r_ins_qi;
 	(* extract_reset = "no" *) reg [3:0] r_nm1;
 	reg [223:0] r_pbp;
 	(* max_fanout = 16 *) reg dec_step;
@@ -173,7 +173,7 @@ module atg_rx_cpoly (
 	reg iop_rdy;
 	(* max_fanout = 16 *) reg [3:0] ia, ib;	/* the edge's inside and outside vertices */
 `ifndef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [111:0] r_pi_rep;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [223:0] r_pi_rep;
 `endif
 	(* keep = "true", dont_touch = "true" *) reg [55:0] r_ia_rep, r_ib_rep;
 	(* keep = "true", dont_touch = "true" *) reg [279:0] r_ia_oh, r_ib_oh;
@@ -322,9 +322,7 @@ module atg_rx_cpoly (
 	generate
 	for (gi_s = 0; gi_s < 14; gi_s = gi_s + 1) begin : g_idx_l1
 `ifdef SYNTH_KINTEX7
-		for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_il_bit
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ldib (.I0(ld_idx[gi_b]), .O(ld_idx_l1[gi_s][gi_b]));
-		end
+		assign ld_idx_l1[gi_s] = 4'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_il_bit
 			assign ld_idx_l1[gi_s][gi_b] = ld_idx[gi_b];
@@ -333,6 +331,14 @@ module atg_rx_cpoly (
 		assign ld_idx_l1[gi_s] = ld_idx;
 `endif
 	end
+	wire [3:0] ld_idx_oh_in;
+`ifdef SYNTH_KINTEX7
+	for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_ldoh_in
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ldoh_in (.I0(ld_idx[gi_b]), .O(ld_idx_oh_in[gi_b]));
+	end
+`else
+	assign ld_idx_oh_in = ld_idx;
+`endif
 	wire [3:0] rd_idx_m0, rd_idx_m1;
 `ifdef SYNTH_KINTEX7
 	for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_rdm_bit
@@ -512,7 +518,7 @@ module atg_rx_cpoly (
 		localparam integer HB = 2 * SL + BY;
 		assign rd_idx_b[gi_sub] = rd_idx_l1[SL];
 `ifndef SYNTH_ASIC
-		assign pi_b[gi_sub]     = r_pi_rep[4 * HB +: 4];
+		assign pi_b[gi_sub]     = r_pi_rep[4 * gi_sub +: 4];
 `else
 		assign pi_b[gi_sub]     = 4'd0;
 `endif
@@ -552,7 +558,7 @@ module atg_rx_cpoly (
 			assign pb_p_data[BIT_IDX] = r_pi_iw[HB] ? iw_full_w[BIT_IDX] :
 				(r_half_p[SL] ? p1_sel : p0_sel);
 `else
-			wire h_sel_rd = r_half_v[HB][0];
+			wire h_sel_rd = r_half_v[HB][10];
 			wire h_sel_ab = r_half_v_ab[HB];
 			assign pb_rd_data[BIT_IDX] = h_sel_rd ? (|(rd_oh & pv1)) : (|(rd_oh & pv0));
 			assign pb_va_data[BIT_IDX] = h_sel_ab ? (|(va_oh & pv1)) : (|(va_oh & pv0));
@@ -597,7 +603,7 @@ module atg_rx_cpoly (
 `ifdef SYNTH_ASIC
 			assign pb_vd_data[4 * gi_sub + gi_b] = r_half_vd[gi_sub] ? (|(vd_oh & dv1)) : (|(vd_oh & dv0));
 `else
-			assign pb_vd_data[4 * gi_sub + gi_b] = r_half_v[HB][0] ? (|(vd_oh & dv1)) : (|(vd_oh & dv0));
+			assign pb_vd_data[4 * gi_sub + gi_b] = r_half_v[HB][10] ? (|(vd_oh & dv1)) : (|(vd_oh & dv0));
 `endif
 		end
 	end
@@ -1211,7 +1217,7 @@ module atg_rx_cpoly (
 `endif
 `endif
 	wire [3:0] m_b0, m_b1;
-	wire [3:0] pi_nxt_a, pi_nxt_b;
+	wire [3:0] pi_nxt_a, pi_nxt_b, pi_nxt_c, pi_nxt_d;
 	wire st_dop_nxt_a, st_dop_nxt_b, st_dop_nxt_c, st_dop_nxt_d, st_dop_nxt_e, st_dop_nxt_f;
 	wire [3:0] ia_oh_b [0:3], ib_oh_b [0:3];
 	wire [9:0] ia_oh_w [0:3], ib_oh_w [0:3], pi_oh_w [0:3];
@@ -1266,6 +1272,8 @@ module atg_rx_cpoly (
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_mb1  (.I0(m[g_cp_b]),      .O(m_b1[g_cp_b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pna  (.I0(pi_nxt[g_cp_b]), .O(pi_nxt_a[g_cp_b]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pnb  (.I0(pi_nxt[g_cp_b]), .O(pi_nxt_b[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pnc  (.I0(pi_nxt[g_cp_b]), .O(pi_nxt_c[g_cp_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pnd  (.I0(pi_nxt[g_cp_b]), .O(pi_nxt_d[g_cp_b]));
 		for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_iab_buf
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_iab (.I0(ia[gi_b]), .O(ia_oh_b[g_cp_b][gi_b]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ibb (.I0(ib[gi_b]), .O(ib_oh_b[g_cp_b][gi_b]));
@@ -1304,6 +1312,8 @@ module atg_rx_cpoly (
 		assign m_b1[g_cp_b] = m[g_cp_b];
 		assign pi_nxt_a[g_cp_b] = pi_nxt[g_cp_b];
 		assign pi_nxt_b[g_cp_b] = pi_nxt[g_cp_b];
+		assign pi_nxt_c[g_cp_b] = pi_nxt[g_cp_b];
+		assign pi_nxt_d[g_cp_b] = pi_nxt[g_cp_b];
 		for (gi_b = 0; gi_b < 4; gi_b = gi_b + 1) begin : g_iab_buf
 			assign ia_oh_b[g_cp_b][gi_b] = ia[gi_b];
 			assign ib_oh_b[g_cp_b][gi_b] = ib[gi_b];
@@ -1354,6 +1364,8 @@ module atg_rx_cpoly (
 		((r_st_c[2:0] == S_CUT) ? (r_cdone_b[1] ? r_qi_b1 : pi) : 4'hC);
 	assign pi_nxt_a = pi_nxt;
 	assign pi_nxt_b = pi_nxt_c0;
+	assign pi_nxt_c = pi_nxt;
+	assign pi_nxt_d = pi_nxt_c0;
 	assign st_dop_nxt_a = (r_st_c[2:0]   == S_DFETCH) || ((r_st_c[2:0]   == S_DW) && res_v_b_asic[0] && !r_fa_d_last_rep[0]);
 	assign st_dop_nxt_b = (r_st_c[5:3]   == S_DFETCH) || ((r_st_c[5:3]   == S_DW) && res_v_b_asic[1] && !r_fa_d_last_rep[1]);
 	assign st_dop_nxt_c = (r_st_c[8:6]   == S_DFETCH) || ((r_st_c[8:6]   == S_DW) && res_v_b_asic[2] && !r_fa_d_last_rep[2]);
@@ -1380,6 +1392,8 @@ module atg_rx_cpoly (
 	assign m_b1 = m;
 	assign pi_nxt_a = pi_nxt;
 	assign pi_nxt_b = pi_nxt;
+	assign pi_nxt_c = pi_nxt;
+	assign pi_nxt_d = pi_nxt;
 	assign st_dop_nxt_a = st_dop_nxt_raw;
 	assign st_dop_nxt_b = st_dop_nxt_raw;
 	assign st_dop_nxt_c = st_dop_nxt_raw;
@@ -1414,7 +1428,7 @@ module atg_rx_cpoly (
 `endif
 `ifndef SYNTH_ASIC
 			for (gs_idx = 0; gs_idx < 28; gs_idx = gs_idx + 1)
-				r_half_v[gs_idx] <= 10'd0;
+				r_half_v[gs_idx] <= 11'd0;
 `endif
 			r_half_v_ab <= 28'd0;
 			r_half_w0 <= 14'd0;
@@ -1572,7 +1586,7 @@ module atg_rx_cpoly (
 			r_pbp_iw_en <= {14{r_fa_s3[2] && r_st_iw_rep[2] && (r_ph_cut[8:6] == 3'd4) && (c == 3'd6)}};
 `else
 			for (gs_idx = 0; gs_idx < 28; gs_idx = gs_idx + 1) begin
-				r_half_v[gs_idx] <= {10{nh_v_leaf[gs_idx]}};
+				r_half_v[gs_idx] <= {11{nh_v_leaf[gs_idx]}};
 				r_half_v_ab[gs_idx] <= nh_v_ab_leaf[gs_idx];
 			end
 			r_half_w0 <= {14{nh_m_mid[0]}};
@@ -1588,6 +1602,7 @@ module atg_rx_cpoly (
 		r_ins_succ     <= ins_succ_w;
 		r_ins_pi       <= ins_pi_nxt;
 		r_ins_pi_b     <= ins_pi_nxt;
+		r_ins_pi_k7    <= ins_pi_nxt;
 `ifdef SYNTH_ASIC
 		r_ins_pi_c     <= ins_pi_nxt;
 		r_ins_pi_d     <= ins_pi_nxt;
@@ -1609,8 +1624,8 @@ module atg_rx_cpoly (
 			reg [9:0] ld_oh_a, ld_oh_b;
 			integer lq;
 			for (lq = 0; lq < 10; lq = lq + 1) begin
-				ld_oh_a[lq] = (ld_idx == lq[3:0]);
-				ld_oh_b[lq] = (ld_idx == lq[3:0]);
+				ld_oh_a[lq] = (ld_idx_oh_in == lq[3:0]);
+				ld_oh_b[lq] = (ld_idx_oh_in == lq[3:0]);
 			end
 			for (gs_idx = 0; gs_idx < 7; gs_idx = gs_idx + 1)
 				r_ld_idx_oh[10 * gs_idx +: 10] <= ld_oh_a;
@@ -1624,8 +1639,11 @@ module atg_rx_cpoly (
 			r_ib_oh[10 * gs_idx +: 10] <= ib_oh_w[gs_idx / 7];
 		end
 `else
+		for (gs_idx = 0; gs_idx < 56; gs_idx = gs_idx + 1)
+			r_pi_rep[4 * gs_idx +: 4] <= (gs_idx < 14) ? pi_nxt_a :
+			                             (gs_idx < 28) ? pi_nxt_c :
+			                             (gs_idx < 42) ? pi_nxt_b : pi_nxt_d;
 		for (gs_idx = 0; gs_idx < 28; gs_idx = gs_idx + 1) begin
-			r_pi_rep[4 * gs_idx +: 4] <= (gs_idx < 14) ? pi_nxt_a : pi_nxt_b;
 			r_ia_oh[10 * gs_idx +: 10] <= ia_oh_w[gs_idx / 7];
 			r_ib_oh[10 * gs_idx +: 10] <= ib_oh_w[gs_idx / 7];
 		end
@@ -2253,13 +2271,13 @@ module atg_rx_cpoly (
 				done <= 1'b1;
 				st <= S_IDLE;
 			end else if (cdone == 2'd0) begin
-				if (r_ins_pi_b)
+				if (r_ins_pi_k7)
 					cdone <= 2'd1;
 				else
 					cdone <= 2'd2;
 			end else if (xing) begin
-				ia <= r_ins_pi_b ? pi : qi;
-				ib <= r_ins_pi_b ? qi : pi;
+				ia <= r_ins_pi_k7 ? pi : qi;
+				ib <= r_ins_pi_k7 ? qi : pi;
 				ph <= 3'd0;
 				c <= 3'd0;
 				iop_rdy <= 1'b0;

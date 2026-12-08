@@ -271,11 +271,33 @@ module atg_rop_order (
 	endgenerate
 	wire n1_co_unused = 1'b0;
 
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_ord0, rst_inv_ord1, rst_inv_ord2;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rio0 (.I0(rst_n), .O(rst_inv_ord0));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rio1 (.I0(rst_n), .O(rst_inv_ord1));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rio2 (.I0(rst_n), .O(rst_inv_ord2));
+`else
+	wire rst_inv_ord0 = !rst_n;
+	wire rst_inv_ord1 = !rst_n;
+	wire rst_inv_ord2 = !rst_n;
+`endif
 	integer go_k;
-	always @(posedge clk or negedge rst_n)
-		if (!rst_n) begin
+	always @(posedge clk or posedge rst_inv_ord0)
+		if (rst_inv_ord0)
 			next <= 16'd0;
+		else if ((ex_take && ex_last) || (dx_take && dx_last)) begin
+			next[7:0]  <= next1[7:0];
+			next[15:8] <= next1[15:8];
+		end
+
+	always @(posedge clk or posedge rst_inv_ord1)
+		if (rst_inv_ord1)
 			issued <= 16'd0;
+		else if (ord_valid)
+			issued <= seq1;
+
+	always @(posedge clk or posedge rst_inv_ord2)
+		if (rst_inv_ord2) begin
 			r_ex_ready <= 1'b0;
 `ifdef SYNTH_KINTEX7
 			r_ex_ready_port <= 1'b0;
@@ -312,10 +334,6 @@ module atg_rop_order (
 				next0_rep <= {9{next1[0]}};
 `endif
 			r_dx_ready <= !r_ex_ready && !r_dx_ready && q_skid_in_ready && !ex_ok && dx_ok;
-			if (ord_valid)
-				issued <= seq1;
-			if ((ex_take && ex_last) || (dx_take && dx_last))
-				next <= next1;
 		end
 endmodule
 

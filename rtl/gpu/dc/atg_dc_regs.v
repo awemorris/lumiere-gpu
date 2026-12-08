@@ -66,6 +66,7 @@ module atg_dc_regs #(
 	output wire [287:0] timing,
 	output wire pclk_sel,
 	output wire dc_reset,
+	(* keep = "true", dont_touch = "true" *) output reg dc_reset_dma,
 `ifdef SYNTH_ASIC
 	output reg enable_cur,
 	output reg enable_dma,
@@ -471,6 +472,7 @@ module atg_dc_regs #(
 	always @(posedge clk or posedge rst_high) begin
 		if (rst_high) begin
 			dc_reset_q <= 1'b0;
+			dc_reset_dma <= 1'b0;
 `ifdef SYNTH_ASIC
 			dc_reset_cur  <= 1'b0;
 			dc_reset_mode <= 1'b0;
@@ -478,10 +480,12 @@ module atg_dc_regs #(
 		end else begin
 `ifdef SYNTH_ASIC
 			dc_reset_q    <= (reset_left != 6'd0) || do_reset_q_dc;
+			dc_reset_dma  <= (reset_left != 6'd0) || do_reset_q_dc;
 			dc_reset_cur  <= (reset_left != 6'd0) || do_reset_q_dc;
 			dc_reset_mode <= (reset_left != 6'd0) || do_reset_q_dc;
 `else
 			dc_reset_q <= (reset_left != 6'd0) || do_reset_q;
+			dc_reset_dma <= (reset_left != 6'd0) || do_reset_q;
 `endif
 		end
 	end
@@ -627,6 +631,15 @@ module atg_dc_regs #(
 	wire fb_nh_we_lo = !(en_fall && pend) && flip_valid_ctl && !(!en_eff_ctl || stg_imm) && stg_pri_meta;
 	wire fb_nh_we_hi = fb_nh_we_lo;
 	wire ns_we_lo = fb_nh_we_lo, ns_we_hi = fb_nh_we_lo;
+`endif
+`ifdef SYNTH_KINTEX7
+	wire p2_base_we_raw = (d_we_ext_l && idx_ext_l == I_PLANE2_BASE);
+	wire p2_base_we_lo0, p2_base_we_lo1;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_p2b0 (.I0(p2_base_we_raw), .O(p2_base_we_lo0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_p2b1 (.I0(p2_base_we_raw), .O(p2_base_we_lo1));
+`else
+	wire p2_base_we_lo0 = (d_we_ext_l && idx_ext_l == I_PLANE2_BASE);
+	wire p2_base_we_lo1 = p2_base_we_lo0;
 `endif
 
 `ifdef SYNTH_KINTEX7
@@ -1093,8 +1106,10 @@ module atg_dc_regs #(
 				r_plane2_en <= ctrl_new[ATG_DC_CTRL_PLANE2];
 			end
 `ifndef SYNTH_ASIC
-			if (d_we_ext_l && idx_ext_l == I_PLANE2_BASE)
-				r_plane2_base_lo <= (r_plane2_base_lo & ~d_wmask_ext[15:0])  | wbits_ext[15:0];
+			if (p2_base_we_lo0)
+				r_plane2_base_lo[7:0] <= (r_plane2_base_lo[7:0] & ~d_wmask_ext[7:0]) | wbits_ext[7:0];
+			if (p2_base_we_lo1)
+				r_plane2_base_lo[15:8] <= (r_plane2_base_lo[15:8] & ~d_wmask_ext[15:8]) | wbits_ext[15:8];
 			if (d_we_ext_h && idx_ext_h == I_PLANE2_BASE)
 				r_plane2_base_hi <= (r_plane2_base_hi & ~d_wmask_ext[31:16]) | wbits_ext[31:16];
 

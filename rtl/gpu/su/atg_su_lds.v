@@ -105,22 +105,28 @@ module atg_su_lds #(
 			ram[init_i] = 32'd0;
 	end
 	wire rst_p = !rst_n;
-	wire scrub_sc, scrub_we, scrub_ctl;
+	wire scrub_sc, scrub_we, scrub_ctl, scrub_li_raw, scrub_wd_raw;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub), .O(scrub_sc));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub), .O(scrub_we));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scctl (.I0(scrub), .O(scrub_ctl));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scli  (.I0(scrub), .O(scrub_li_raw));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwd  (.I0(scrub), .O(scrub_wd_raw));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub;
 	assign scrub_we = scrub;
 	assign scrub_ctl = scrub;
+	assign scrub_li_raw = scrub;
+	assign scrub_wd_raw = scrub;
 `else
 	assign scrub_sc  = scrub;
 	assign scrub_we  = scrub && en_post_lds6[12];
 	assign scrub_ctl = scrub && en_post_lds6[13];
+	assign scrub_li_raw = scrub;
+	assign scrub_wd_raw = scrub;
 `endif
-	wire scrub_li = scrub && en_post_lds6[14];
-	wire scrub_wd = scrub && en_post_lds6[15];
+	wire scrub_li = scrub_li_raw && en_post_lds6[14];
+	wire scrub_wd = scrub_wd_raw && en_post_lds6[15];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds7, en_post_lds8, en_post_lds9;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -330,6 +336,17 @@ module atg_su_lds #(
 
 	/* Session protection scrub counter. */
 	wire sc_on, sc_on2, sc_on3;
+	wire sc_on2_a, sc_on2_b, sc_on2_c, sc_on3_a, sc_on3_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scon2a (.I0(sc_on2), .O(sc_on2_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scon2b (.I0(sc_on2), .O(sc_on2_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scon2c (.I0(sc_on2), .O(sc_on2_c));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scon3a (.I0(sc_on3), .O(sc_on3_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scon3b (.I0(sc_on3), .O(sc_on3_b));
+`else
+	assign sc_on2_a = sc_on2; assign sc_on2_b = sc_on2; assign sc_on2_c = sc_on2;
+	assign sc_on3_a = sc_on3; assign sc_on3_b = sc_on3;
+`endif
 	wire [AW-1:0] sc_a, sc_a2_unused, sc_a3_unused;
 
 	atg_su_scrub #(.DEPTH(NW), .AW(AW)) sc (
@@ -465,23 +482,26 @@ module atg_su_lds #(
 	wire [LW-1:0] li_next_s [0:7];
 	genvar glns;
 	generate
-		for (glns = 0; glns < 8; glns = glns + 1) begin : g_li_nxt_s
+		for (glns = 0; glns < 4; glns = glns + 1) begin : g_li_nxt_s
 			assign li_next_s[glns] = li_next & {LW{en_post_lds5[glns]}};
 		end
+		for (glns = 4; glns < 8; glns = glns + 1) begin : g_li_nxt_sb
+			assign li_next_s[glns] = li_next_b & {LW{en_post_lds5[glns]}};
+		end
 	endgenerate
-	wire lds_acc_step_dat0 = !scrub_li && !sc_on2 && st_acc_v[0] && (!atom_active_d || (aph == 3'd6));
-	wire lds_acc_step_dat1 = !scrub_li && !sc_on2 && st_acc_v[1] && (!atom_active_d || (aph == 3'd6));
-	wire lds_acc_step_cmp0 = !scrub_li && !sc_on2 && st_acc_v[2] && (!atom_active_c || (aph == 3'd6));
-	wire lds_acc_step_cmp1 = !scrub_li && !sc_on2 && st_acc_v[3] && (!atom_active_c || (aph == 3'd6));
-	wire lds_acc_step_raw0 = !scrub_li && !sc_on3 && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[2];
-	wire lds_acc_step_raw1 = !scrub_li && !sc_on3 && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[3];
-	wire lds_li_ok_oh      = !scrub_li && !sc_on2 && en_post_lds8[5];
-	wire lds_li_ok_g0      = !scrub_li && !sc_on2 && en_post_lds8[6];
-	wire lds_li_ok_g1      = !scrub_li && !sc_on2 && en_post_lds8[7];
-	wire lds_li_ok_tk      = !scrub_li && !sc_on2 && en_post_lds8[8];
-	wire lds_li_ok_bt      = !scrub_li && !sc_on2 && en_post_lds8[9];
-	wire lds_wd_ok_tk      = !scrub_wd && !sc_on3 && en_post_lds8[10];
-	wire lds_wd_ok_bt      = !scrub_wd && !sc_on3 && en_post_lds8[11];
+	wire lds_acc_step_dat0 = !scrub_li && !sc_on2_a && st_acc_v[0] && (!atom_active_d || (aph == 3'd6));
+	wire lds_acc_step_dat1 = !scrub_li && !sc_on2_a && st_acc_v[1] && (!atom_active_d || (aph == 3'd6));
+	wire lds_acc_step_cmp0 = !scrub_li && !sc_on2_a && st_acc_v[2] && (!atom_active_c || (aph == 3'd6));
+	wire lds_acc_step_cmp1 = !scrub_li && !sc_on2_a && st_acc_v[3] && (!atom_active_c || (aph == 3'd6));
+	wire lds_acc_step_raw0 = !scrub_li && !sc_on3_a && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[2];
+	wire lds_acc_step_raw1 = !scrub_li && !sc_on3_a && st_acc_v[0] && (!atom_active_e || (aph == 3'd6)) && en_post_lds8[3];
+	wire lds_li_ok_oh      = !scrub_li && !sc_on2_b && en_post_lds8[5];
+	wire lds_li_ok_g0      = !scrub_li && !sc_on2_b && en_post_lds8[6];
+	wire lds_li_ok_g1      = !scrub_li && !sc_on2_b && en_post_lds8[7];
+	wire lds_li_ok_tk      = !scrub_li && !sc_on2_c && en_post_lds8[8];
+	wire lds_li_ok_bt      = !scrub_li && !sc_on2_c && en_post_lds8[9];
+	wire lds_wd_ok_tk      = !scrub_wd && !sc_on3_b && en_post_lds8[10];
+	wire lds_wd_ok_bt      = !scrub_wd && !sc_on3_b && en_post_lds8[11];
 	wire lds_bt_a_en       = (st == BEAT) && l_ready && en_post_lds8[12];
 	wire lds_bt_b_en       = (st == BEAT) && l_ready && en_post_lds8[13];
 	wire lds_li_clr_oh0   = lds_li_ok_oh && lds_idle_chk_0 && en_post_lds5[10];
@@ -547,7 +567,11 @@ module atg_su_lds #(
 	wire sc_a_co_unused;
 	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scb_out (.I0(sc_on), .O(scrub_busy));
+`else
 	assign scrub_busy = sc_on;
+`endif
 
 	wire lds_idle_ce_a0, lds_idle_ce_a0b, lds_idle_ce_a1_0, lds_idle_ce_a1_1, lds_idle_ce_a1_2, lds_idle_ce_b0, lds_idle_ce_b1;
 	wire atom_bc_ce_raw = !scrub_ctl && !sc_on && st_acc_v[2] && atom_active_b && (aph == 3'd0);
@@ -589,12 +613,21 @@ module atg_su_lds #(
 			wire tk_raw_b = lds_wd_ok_tk && st_idle_m[glt] && mine && !ram_we_m[glt];
 			wire bt_raw_a = lds_li_ok_bt && st_beat_m[glt] && lds_bt_a_en;
 			wire bt_raw_b = lds_wd_ok_bt && st_beat_m[glt] && lds_bt_b_en;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltka (.I0(tk_raw_a && en_post_lds6[4 + (glt % 4)]),  .O(lds_take_ln_a[glt]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkb (.I0(tk_raw_b && en_post_lds6[8 + (glt % 4)]),  .O(lds_take_ln_b[glt]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkc (.I0(tk_raw_b && en_post_lds7[4 + (glt % 4)]),  .O(lds_take_ln_c[glt]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lbta (.I0(bt_raw_a && en_post_lds7[8 + (glt % 4)]),  .O(lds_beat_ln_a[glt]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lbtb (.I0(bt_raw_b && en_post_lds7[12 + (glt % 4)]), .O(lds_beat_ln_b[glt]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lbtc (.I0(bt_raw_b && en_post_lds7[4 + (glt % 4)]),  .O(lds_beat_ln_c[glt]));
+`else
 			assign lds_take_ln_a[glt] = tk_raw_a && en_post_lds6[4 + (glt % 4)];
 			assign lds_take_ln_b[glt] = tk_raw_b && en_post_lds6[8 + (glt % 4)];
 			assign lds_take_ln_c[glt] = tk_raw_b && en_post_lds7[4 + (glt % 4)];
 			assign lds_beat_ln_a[glt] = bt_raw_a && en_post_lds7[8 + (glt % 4)];
 			assign lds_beat_ln_b[glt] = bt_raw_b && en_post_lds7[12 + (glt % 4)];
 			assign lds_beat_ln_c[glt] = bt_raw_b && en_post_lds7[4 + (glt % 4)];
+`endif
 		end
 	endgenerate
 
@@ -771,10 +804,10 @@ module atg_su_lds #(
 				li_lane4 <= {LW{1'b0}};
 				li_atom  <= {LW{1'b0}};
 			end else if (lds_acc_step_dat0) begin
-				li_lane2 <= li_next;
-				li_lane3 <= li_next;
-				li_lane4 <= li_next;
-				li_atom  <= li_next;
+				li_lane2 <= li_next_b;
+				li_lane3 <= li_next_b;
+				li_lane4 <= li_next_b;
+				li_atom  <= li_next_b;
 			end
 			if (lds_we_b) begin
 				ram_we_r <= 1'b1;

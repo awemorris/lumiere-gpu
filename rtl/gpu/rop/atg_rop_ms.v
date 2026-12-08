@@ -271,12 +271,33 @@ module atg_rop_ms #(
 
 	(* keep = "true" *) wire we_ms_ctrl_a = st_we && (st_idx == GHCI_S_MS_CTRL);
 	(* keep = "true" *) wire we_ms_ctrl_b = st_we && (st_idx == GHCI_S_MS_CTRL);
-	always @(posedge clk or negedge rst_n)
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_ms0, rst_inv_ms1;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rims0 (.I0(rst_n), .O(rst_inv_ms0));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rims1 (.I0(rst_n), .O(rst_inv_ms1));
+`else
+	wire rst_inv_ms0 = !rst_n;
+	wire rst_inv_ms1 = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_ms0)
+		if (rst_inv_ms0) begin
 			ms4_rep <= 6'd0;
 			ms2_rep <= 6'd0;
 			a2c <= 1'b0;
 			a2one <= 1'b0;
+		end else begin
+			if (we_ms_ctrl_a) begin
+				ms4_rep <= {6{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
+				ms2_rep <= {6{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
+			end
+			if (we_ms_ctrl_b) begin
+				a2c <= st_wdata[8];
+				a2one <= st_wdata[9];
+			end
+		end
+
+	always @(posedge clk or posedge rst_inv_ms1)
+		if (rst_inv_ms1) begin
 			a2one_rep <= 8'd0;
 			dc <= 2'd0;
 			dc1_rep <= 4'd0;
@@ -310,15 +331,8 @@ module atg_rop_ms #(
 `else
 			zf_le_r <= zf_le;
 `endif
-			if (we_ms_ctrl_a) begin
-				ms4_rep <= {6{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
-				ms2_rep <= {6{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
-			end
-			if (we_ms_ctrl_b) begin
-				a2c <= st_wdata[8];
-				a2one <= st_wdata[9];
+			if (we_ms_ctrl_b)
 				a2one_rep <= {8{st_wdata[9]}};
-			end
 			if (st_we && st_idx == GHCI_S_DEPTH_CLAMP) begin
 				dc <= st_wdata[1:0];
 				dc1_rep <= {4{st_wdata[1]}};
@@ -418,6 +432,11 @@ module atg_rop_ms #(
 	localparam [2:0] S_IDLE = 3'd0, S_Z = 3'd1, S_OUT = 3'd2, S_PREP = 3'd3, S_D1 = 3'd4, S_D1_PRE = 3'd5;
 	reg [2:0] st;
 	reg [127:0] z;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) reg [127:0] z_d1_lo;
+`else
+	wire [127:0] z_d1_lo = z;
+`endif
 	wire [31:0] fa_in_a_w;
 	wire [31:0] fa_in_b_w;
 	wire fa_sz_ival;
@@ -442,7 +461,7 @@ module atg_rop_ms #(
 	for (g = 0; g < 4; g = g + 1) begin : g_d1
 		wire [31:0] lo_g = (g == 0) ? zmin : (g == 1) ? zmin_b : zmin_d;
 		wire [31:0] hi_g = (g == 0) ? zmax : (g == 1) ? zmax_b : zmax_d;
-		atg_rop_ms_fle_s1 u_d1_lo_s1 (.a(z[32 * g +: 32]), .b(lo_g), .s1(d1_lo_s1_w[17 * g +: 17]));
+		atg_rop_ms_fle_s1 u_d1_lo_s1 (.a(z_d1_lo[32 * g +: 32]), .b(lo_g), .s1(d1_lo_s1_w[17 * g +: 17]));
 		atg_rop_ms_fle_s1 u_d1_hi_s1 (.a(hi_g), .b(z[32 * g +: 32]), .s1(d1_hi_s1_w[17 * g +: 17]));
 		atg_rop_ms_fle_s2 #(.NAN_TRUE(1)) u_d1_lo_s2 (.s1(r_d1_lo_s1[17 * g +: 17]), .le(d1_cmp_ulo[g]));
 		atg_rop_ms_fle_s2 #(.NAN_TRUE(0)) u_d1_hi_s2 (.s1(r_d1_hi_s1[17 * g +: 17]), .le(d1_cmp_uhi[g]));
@@ -849,8 +868,14 @@ module atg_rop_ms #(
 			end
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) is_d1_pre_g <= 6'd0;
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_ms_d1p;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rimsd1 (.I0(rst_n), .O(rst_inv_ms_d1p));
+`else
+	wire rst_inv_ms_d1p = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_ms_d1p) begin
+		if (rst_inv_ms_d1p) is_d1_pre_g <= 6'd0;
 		else        is_d1_pre_g <= {6{(st == S_PREP) && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[2])}};
 	end
 
@@ -881,8 +906,12 @@ module atg_rop_ms #(
 	end
 	for (gi_r = 0; gi_r < 16; gi_r = gi_r + 1) begin : g_reg_z_asic
 		always @(posedge clk) begin
-			if (is_idle_g[132 + gi_r])
+			if (is_idle_g[132 + gi_r]) begin
 				z[8 * gi_r +: 8] <= i_depth[8 * gi_r +: 8];
+`ifdef SYNTH_KINTEX7
+				z_d1_lo[8 * gi_r +: 8] <= i_depth[8 * gi_r +: 8];
+`endif
+			end
 		end
 	end
 	always @(*) begin : b_a2one_sel_comb
@@ -938,8 +967,14 @@ module atg_rop_ms #(
 		r_st_prep_ms[31:24] <= {8{st_prep_nxt[3]}};
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_ms_st;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rimsst (.I0(rst_n), .O(rst_inv_ms_st));
+`else
+	wire rst_inv_ms_st = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_ms_st) begin
+		if (rst_inv_ms_st) begin
 			st <= S_IDLE;
 			o_valid <= 1'b0;
 			o_beat <= 5'd0;
@@ -1168,8 +1203,8 @@ module atg_rop_ms #(
 			(* keep = "true" *) wire [15:0] z_sel_a = {z[{co_hi_c, 1'b0, 4'b1000} +: 8], z[{co_hi_a, 1'b0, 4'b0000} +: 8]};
 			(* keep = "true" *) wire [15:0] z_sel_b = {z[{co_hi_d, 1'b1, 4'b1000} +: 8], z[{co_hi_b, 1'b1, 4'b0000} +: 8]};
 			wire [31:0] zs4 = {
-				zexp_sel_b ? z_sel_b : (!dc[1] ? (zcl_zero_b ? 16'd0 : (fa_gt1_b ? ONE[31:16] : fa_r[31:16])) : fa_r[31:16]),
-				zexp_sel_a ? z_sel_a : ((!dc[1] && zcl_zero_or_gt1_a) ? 16'd0 : fa_r[15:0])
+				zexp_sel_b ? z_sel_b : (!dc1_rep[1] ? (zcl_zero_b ? 16'd0 : (fa_gt1_b ? ONE[31:16] : fa_r[31:16])) : fa_r[31:16]),
+				zexp_sel_a ? z_sel_a : ((!dc1_rep[0] && zcl_zero_or_gt1_a) ? 16'd0 : fa_r[15:0])
 			};
 `elsif SYNTH_KINTEX_ULTRASCALE
 			wire fa_is_nan = fa_e0 & fa_e24 & fa_mant_nz;
@@ -1563,9 +1598,25 @@ module atg_rop_ms #(
 `endif
 `endif
 
+`ifdef SYNTH_KINTEX7
+			wire rst_inv_msc;
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rimsc (.I0(rst_n), .O(rst_inv_msc));
+			wire [3:0] rst_inv_zsen;
+			for (g_ms = 0; g_ms < 4; g_ms = g_ms + 1) begin : g_riz
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_riz (.I0(rst_n), .O(rst_inv_zsen[g_ms]));
+				always @(posedge clk or posedge rst_inv_zsen[g_ms]) begin
+					if (rst_inv_zsen[g_ms])
+						r_zs_en_final_rep[16 * g_ms +: 16] <= 16'd0;
+					else
+						r_zs_en_final_rep[16 * g_ms +: 16] <= {16{zs_pipe2_en_rep[g_ms]}};
+				end
+			end
+`else
+			wire rst_inv_msc = !rst_n;
+`endif
 			integer ml;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or posedge rst_inv_msc) begin
+				if (rst_inv_msc) begin
 					c <= 5'd0;
 					c_next <= 5'd1;
 					r_co <= 4'd12;
@@ -1575,7 +1626,9 @@ module atg_rop_ms #(
 					zs_pipe2_en <= 1'b0;
 					zs_pipe2_en_rep <= 4'd0;
 					r_zs_en_final <= 1'b0;
+`ifndef SYNTH_KINTEX7
 					r_zs_en_final_rep <= 64'd0;
+`endif
 				end else begin
 `ifdef SYNTH_KINTEX7
 					zs_pipe_en <= (st == S_Z) && (c >= 5'd4 && c < 5'd20);
@@ -1588,8 +1641,10 @@ module atg_rop_ms #(
 					zs_pipe2_en <= zs_pipe1b_en;
 					zs_pipe2_en_rep <= {4{zs_pipe1b_en}};
 					r_zs_en_final <= zs_pipe2_en;
+`ifndef SYNTH_KINTEX7
 					for (ml = 0; ml < 64; ml = ml + 1)
 						r_zs_en_final_rep[ml] <= zs_pipe2_en_rep[ml / 16];
+`endif
 
 `ifdef SYNTH_KINTEX7
 					if (st == S_PREP) begin

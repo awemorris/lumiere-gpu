@@ -2448,14 +2448,43 @@ module atg_rop_ds #(
 	end
 `endif
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_ds;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rids (.I0(rst_n), .O(rst_inv_ds));
+	always @(posedge clk or posedge rst_inv_ds) begin
+		if (rst_inv_ds) begin
+			r_row_sel[7:0] <= 8'd0;
+		end else begin
+			if ((st_rep[5] == S_IDLE) && qv_f && qb0_c)
+				r_row_sel[7:0] <= 8'd0;
+			else if ((st_rep[5] == S_ROW) && !r_row_nz_rep[2][r_r4_rep[4]] && !r_rep[5])
+				r_row_sel[7:0] <= 8'hFF;
+			else if ((st_rep[5] == S_WR) && (!wr_any_rep[1] || (wait_rsp && rsp_valid)))
+				r_row_sel[7:0] <= 8'hFF;
+		end
+	end
+	always @(posedge clk or posedge rst_inv_ds) begin
+		if (rst_inv_ds) begin
+			r_row_sel[15:8] <= 8'd0;
+		end else begin
+			if ((st_rep[6] == S_IDLE) && qv_g && qb0_d)
+				r_row_sel[15:8] <= 8'd0;
+			else if ((st_rep[6] == S_ROW) && !r_row_nz_rep[3][r_r4_rep[5]] && !r_rep[5])
+				r_row_sel[15:8] <= 8'hFF;
+			else if ((st_rep[6] == S_WR) && (!wr_any_rep[2] || (wait_rsp && rsp_valid)))
+				r_row_sel[15:8] <= 8'hFF;
+		end
+	end
+`else
+	wire rst_inv_ds = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_ds) begin
+		if (rst_inv_ds) begin
 			req_valid <= 1'b0;
 			wait_rsp <= 1'b0;
 `ifdef SYNTH_KINTEX7
 			pm <= 16'd0;
 			d_smask <= 16'd0;
-			r_row_sel <= 16'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			pm <= 16'd0;
 			d_smask <= 16'd0;
@@ -2584,27 +2613,11 @@ module atg_rop_ds #(
 `endif
 						pm <= q_smask;
 					end
-`ifdef MUT_DS_BEAT
-					if (qv_e) begin
-`else
+`ifdef SYNTH_KINTEX7
 					if (qv_e && qb0_b) begin
-`endif
 						r_r4_rep <= 6'd0;
 					end
-`ifdef MUT_DS_BEAT
-					if (qv_f) begin
-`else
-					if (qv_f && qb0_c) begin
 `endif
-						r_row_sel[7:0] <= 8'd0;
-					end
-`ifdef MUT_DS_BEAT
-					if (qv_g) begin
-`else
-					if (qv_g && qb0_d) begin
-`endif
-						r_row_sel[15:8] <= 8'd0;
-					end
 				end
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (q_valid) begin
@@ -2639,10 +2652,6 @@ module atg_rop_ds #(
 `ifdef SYNTH_KINTEX7
 				if (!r_row_nz_rep[0][r_r4_rep[2]] && !r_rep[5])
 					r_r4_rep <= 6'h3F;
-				if (!r_row_nz_rep[2][r_r4_rep[4]] && !r_rep[5])
-					r_row_sel[7:0] <= 8'hFF;
-				if (!r_row_nz_rep[3][r_r4_rep[5]] && !r_rep[5])
-					r_row_sel[15:8] <= 8'hFF;
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (!r_row_nz_rep[0][r_r4_rep[2]] && !r_rep[5])
 					r_r4_rep <= 6'h3F;
@@ -2740,29 +2749,29 @@ module atg_rop_ds #(
 			end
 			S_WR:
 `ifdef SYNTH_KINTEX7
-				if (!wr_any) begin
-					r_rep <= 6'h3F;
-					r_rep4_b <= 1'b1;
-					r_r4_rep <= 6'h3F;
-					r_row_sel[7:0] <= 8'hFF;
-					r_row_sel[15:8] <= 8'hFF;
-				end else if (!wait_rsp) begin
-					if (!req_valid) begin
-						req_valid <= 1'b1;
-						req_write <= 1'b1;
-					end else if (req_ready) begin
-						req_valid <= 1'b0;
-						wait_rsp <= 1'b1;
+				begin
+					if (!wr_any) begin
+						r_rep <= 6'h3F;
+						r_rep4_b <= 1'b1;
+					end else if (wait_rsp && rsp_valid) begin
+						r_rep <= 6'h3F;
+						r_rep4_b <= 1'b1;
 					end
-				end else if (rsp_valid) begin
-					wait_rsp <= 1'b0;
-					wr_any <= 1'b0;
-					wr_any_rep <= 3'd0;
-					r_rep <= 6'h3F;
-					r_rep4_b <= 1'b1;
-					r_r4_rep <= 6'h3F;
-					r_row_sel[7:0] <= 8'hFF;
-					r_row_sel[15:8] <= 8'hFF;
+					if (!wr_any_rep[0] || (wait_rsp && rsp_valid))
+						r_r4_rep <= 6'h3F;
+					if (wr_any && !wait_rsp) begin
+						if (!req_valid) begin
+							req_valid <= 1'b1;
+							req_write <= 1'b1;
+						end else if (req_ready) begin
+							req_valid <= 1'b0;
+							wait_rsp <= 1'b1;
+						end
+					end else if (wr_any && wait_rsp && rsp_valid) begin
+						wait_rsp <= 1'b0;
+						wr_any <= 1'b0;
+						wr_any_rep <= 3'd0;
+					end
 				end
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (!wr_any) begin

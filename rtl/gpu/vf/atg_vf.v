@@ -213,8 +213,16 @@ module atg_vf #(
 	 * response error/tag nets so Rule 2 (fanout <= 16) is strictly met.
 	 */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] vmux_lock_r, vmux_lock_k_r;
-	wire vmux_pick = !ix_req_valid && fx_req_valid;
-	wire vmux_any  = ix_req_valid || fx_req_valid;
+	wire ix_req_v_pick, ix_req_v_any;
+`ifdef SYNTH_KINTEX7
+	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ixrv0 (.O(ix_req_v_pick), .I0(ix_req_valid));
+	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ixrv1 (.O(ix_req_v_any),  .I0(ix_req_valid));
+`else
+	assign ix_req_v_pick = ix_req_valid;
+	assign ix_req_v_any  = ix_req_valid;
+`endif
+	wire vmux_pick = !ix_req_v_pick && fx_req_valid;
+	wire vmux_any  = ix_req_v_any || fx_req_valid;
 	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
 	wire [6:0] vmux_k_b;
 

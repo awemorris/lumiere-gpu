@@ -99,18 +99,6 @@ module atg_cp_ring #(
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
 	input wire rsp_error
 );
-`ifdef SYNTH_KINTEX7
-	wire ring_core_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_ring_crst_h (.I0(core_rst_n), .O(ring_core_rst_high));
-`else
-	wire ring_core_rst_high = ~core_rst_n;
-`endif
-`ifdef SYNTH_KINTEX7
-	wire ring_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_ring_rst_h (.I0(rst_n), .O(ring_rst_high));
-`else
-	wire ring_rst_high = ~rst_n;
-`endif
 	`include "ghci_regs.vh"
 
 	localparam LA_W = ADDR_W - LINE_SHIFT;
@@ -199,8 +187,8 @@ module atg_cp_ring #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] size_n_hi [0:2];
 	(* keep = "true", dont_touch = "true" *) wire ring_core_rst_high;
 	(* keep = "true", dont_touch = "true" *) wire ring_rst_high;
-	assign ring_core_rst_high = !core_rst_n;
-	assign ring_rst_high = !rst_n;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_ring_crst_h (.I0(core_rst_n), .O(ring_core_rst_high));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_ring_rst_h  (.I0(rst_n), .O(ring_rst_high));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16 *) reg [4:0] size [0:2];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] size_m_lo [0:2];
@@ -250,6 +238,24 @@ module atg_cp_ring #(
 	reg [4:0] size_m_hi [0:2];
 	reg [4:0] size_n_lo [0:2];
 	reg [4:0] size_n_hi [0:2];
+`endif
+`ifdef SYNTH_KINTEX7
+	wire [7:0] ring_crst_m, ring_rst_m;
+	wire [63:0] ring_crst_b, ring_rst_b;
+	genvar gi_rr;
+	generate
+		for (gi_rr = 0; gi_rr < 8; gi_rr = gi_rr + 1) begin : g_rr_mid
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rcrm (.I0(ring_core_rst_high), .O(ring_crst_m[gi_rr]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rrm  (.I0(ring_rst_high),      .O(ring_rst_m[gi_rr]));
+		end
+		for (gi_rr = 0; gi_rr < 64; gi_rr = gi_rr + 1) begin : g_rr_leaf
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rcrl (.I0(ring_crst_m[gi_rr >> 3]), .O(ring_crst_b[gi_rr]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rrl  (.I0(ring_rst_m[gi_rr >> 3]),  .O(ring_rst_b[gi_rr]));
+		end
+	endgenerate
+`else
+	wire [63:0] ring_crst_b = {64{!core_rst_n}};
+	wire [63:0] ring_rst_b  = {64{!rst_n}};
 `endif
 	reg [21:0] wptr [0:2];
 	reg [21:0] rptr [0:2];
@@ -954,13 +960,13 @@ module atg_cp_ring #(
 
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) reg [31:0] wdata_a, wdata_b, wdata_c, wdata_d;
-	(* dont_touch = "true" *) reg [4:0] dec_sz_r;
+	(* dont_touch = "true" *) reg [4:0] dec_sz_r, dec_sz_b0_r, dec_sz_b1_r;
 	(* dont_touch = "true" *) reg dec_sz_nz_r;
 	(* dont_touch = "true" *) reg [8:0] wdata_d1;
 	(* dont_touch = "true" *) reg [31:0] wmask_a, wmask_b, wmask_c;
 	wire [4:0] hcr_dec_sz_w = decode_ring_size(hcr_wdata);
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[0]) begin
+		if (ring_rst_b[0]) begin
 			wdata_a  <= 32'd0;
 			wdata_b  <= 32'd0;
 			wdata_c  <= 32'd0;
@@ -986,13 +992,13 @@ module atg_cp_ring #(
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *) reg [31:0] wdata_a, wdata_b, wdata_c, wdata_d;
-	(* dont_touch = "true" *) reg [4:0] dec_sz_r;
+	(* dont_touch = "true" *) reg [4:0] dec_sz_r, dec_sz_b0_r, dec_sz_b1_r;
 	(* dont_touch = "true" *) reg dec_sz_nz_r;
 	(* dont_touch = "true" *) reg [8:0] wdata_d1;
 	(* dont_touch = "true" *) reg [31:0] wmask_a, wmask_b, wmask_c;
 	wire [4:0] hcr_dec_sz_w = decode_ring_size(hcr_wdata);
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[1]) begin
+		if (ring_rst_b[1]) begin
 			wdata_a  <= 32'd0;
 			wdata_b  <= 32'd0;
 			wdata_c  <= 32'd0;
@@ -1023,8 +1029,8 @@ module atg_cp_ring #(
 	(* keep = "true" *) reg [8:0]  wdata_d1;
 	(* keep = "true" *) reg [31:0] wmask_a, wmask_b, wmask_c;
 	wire [4:0] hcr_dec_sz_w = decode_ring_size(hcr_wdata);
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[2]) begin
+		if (ring_rst_b[2]) begin
 			wdata_a  <= 32'd0;
 			wdata_b  <= 32'd0;
 			wdata_c  <= 32'd0;
@@ -1311,8 +1317,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) reg rsp_is_tag0_r, rsp_is_tag1_r, rsp_is_tag2_r, rsp_is_tag3_r;
 	(* DONT_TOUCH = "TRUE" *) reg rsp_err_tag0_r, rsp_error_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES*8-1:0] rsp_rdata_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[0]) begin
+		if (ring_crst_b[0]) begin
 			rsp_ok_tag0_r  <= 1'b0;
 			rsp_ok_tag1_r  <= 1'b0;
 			rsp_is_tag0_r  <= 1'b0;
@@ -1402,8 +1408,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) reg rsp_is_tag0_r, rsp_is_tag1_r, rsp_is_tag2_r, rsp_is_tag3_r;
 	(* DONT_TOUCH = "TRUE" *) reg rsp_err_tag0_r, rsp_error_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES*8-1:0] rsp_rdata_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[1]) begin
+		if (ring_crst_b[1]) begin
 			rsp_ok_tag0_r  <= 1'b0;
 			rsp_ok_tag1_r  <= 1'b0;
 			rsp_is_tag0_r  <= 1'b0;
@@ -1502,8 +1508,8 @@ module atg_cp_ring #(
 	(* keep = "true" *) reg [15:0] st_is_idle_mt, st_rn_mt, hit_n_mt, k_eq_n_mt;
 	(* keep = "true" *) reg [3:0] pf_req_b, pf_rsp_b, pf_idle_b;
 	(* keep = "true" *) reg [3:0] rsp_tag0_rep, rsp_tag1_rep;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[2]) begin
+		if (ring_crst_b[2]) begin
 			rsp_ok_tag0_rep <= 16'd0;
 			rsp_ok_tag1_rep <= 16'd0;
 			rsp_is_tag0_r   <= 1'b0;
@@ -1540,8 +1546,8 @@ module atg_cp_ring #(
 	reg rsp_is_tag0_r, rsp_is_tag1_r, rsp_is_tag2_r, rsp_is_tag3_r;
 	reg rsp_err_tag0_r, rsp_error_r;
 	reg [LINE_BYTES*8-1:0] rsp_rdata_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[3]) begin
+		if (ring_crst_b[3]) begin
 			rsp_ok_tag0_r  <= 1'b0;
 			rsp_ok_tag1_r  <= 1'b0;
 			rsp_is_tag0_r  <= 1'b0;
@@ -2134,9 +2140,10 @@ module atg_cp_ring #(
 	(* dont_touch = "true" *) reg hcr_we_db, hcr_we_dma, hcr_we_sync;
 	(* dont_touch = "true" *) reg [9:0] widx_a, widx_b;
 	(* dont_touch = "true" *) reg [2:0] doorbell_r, doorbell_w_r;
+	(* dont_touch = "true" *) reg doorbell_w_p0_r, doorbell_w_p1_r;
 	wire hcr_we_lo64 = hcr_we && (hcr_widx[9:6] == 4'd0);
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[3]) begin
+		if (ring_rst_b[3]) begin
 			hcr_we_cfg_b <= 5'd0;
 			hcr_we_db    <= 1'b0;
 			hcr_we_dma   <= 1'b0;
@@ -2145,6 +2152,8 @@ module atg_cp_ring #(
 			widx_b       <= 10'd0;
 			doorbell_r   <= 3'd0;
 			doorbell_w_r <= 3'd0;
+			doorbell_w_p0_r <= 1'b0;
+			doorbell_w_p1_r <= 1'b0;
 		end else begin
 			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open && !halt}};
 			hcr_we_cfg_b[4]   <= hcr_we_lo64;
@@ -2157,6 +2166,8 @@ module atg_cp_ring #(
 			doorbell_r[1]     <= 1'b0;
 			doorbell_r[2]     <= 1'b0;
 			doorbell_w_r[0]   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
+			doorbell_w_p0_r   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
+			doorbell_w_p1_r   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
 			doorbell_w_r[1]   <= 1'b0;
 			doorbell_w_r[2]   <= 1'b0;
 		end
@@ -2168,9 +2179,10 @@ module atg_cp_ring #(
 	(* dont_touch = "true" *) reg hcr_we_db, hcr_we_dma, hcr_we_sync;
 	(* dont_touch = "true" *) reg [9:0] widx_a, widx_b;
 	(* dont_touch = "true" *) reg [2:0] doorbell_r, doorbell_w_r;
+	(* dont_touch = "true" *) reg doorbell_w_p0_r, doorbell_w_p1_r;
 	wire hcr_we_lo64 = hcr_we && (hcr_widx[9:6] == 4'd0);
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[4]) begin
+		if (ring_rst_b[4]) begin
 			hcr_we_cfg_b <= 5'd0;
 			hcr_we_db    <= 1'b0;
 			hcr_we_dma   <= 1'b0;
@@ -2179,6 +2191,8 @@ module atg_cp_ring #(
 			widx_b       <= 10'd0;
 			doorbell_r   <= 3'd0;
 			doorbell_w_r <= 3'd0;
+			doorbell_w_p0_r <= 1'b0;
+			doorbell_w_p1_r <= 1'b0;
 		end else begin
 			hcr_we_cfg_b[3:0] <= {4{hcr_we_lo64 && open && !halt}};
 			hcr_we_cfg_b[4]   <= hcr_we_lo64;
@@ -2191,6 +2205,8 @@ module atg_cp_ring #(
 			doorbell_r[1]     <= 1'b0;
 			doorbell_r[2]     <= 1'b0;
 			doorbell_w_r[0]   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
+			doorbell_w_p0_r   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
+			doorbell_w_p1_r   <= hcr_we_lo64 && (hcr_widx[5:0] == I_WPTR0[5:0]);
 			doorbell_w_r[1]   <= 1'b0;
 			doorbell_w_r[2]   <= 1'b0;
 		end
@@ -2203,8 +2219,8 @@ module atg_cp_ring #(
 	(* keep = "true" *) reg [9:0] widx_a, widx_b;
 	(* keep = "true" *) reg [2:0] doorbell;
 	(* keep = "true" *) reg [3:0] doorbell0_rep;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[5]) begin
+		if (ring_rst_b[5]) begin
 			hcr_we_cfg <= 1'b0;
 			hcr_we_cfg_open_r <= 4'd0;
 			widx_a     <= 10'd0;
@@ -2365,8 +2381,8 @@ module atg_cp_ring #(
 `ifdef SYNTH_KINTEX7
 	reg [21:0] mask_av_r;
 	reg [22:0] nwords_act_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[6]) begin
+		if (ring_rst_b[6]) begin
 			mask_av_r    <= 22'd0;
 			nwords_act_r <= 23'd0;
 		end else begin
@@ -2391,8 +2407,8 @@ module atg_cp_ring #(
 	reg [5:0] av_hi0_r, av_hi1_r;
 	reg [8:0] rem_lo8_r, rem_mid0_r, rem_mid1_r;
 	reg [7:0] rem_hi0_r, rem_hi1_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[7]) begin
+		if (ring_rst_b[7]) begin
 			av_lo8_r   <= 9'd0;
 			av_mid0_r  <= 9'd0;
 			av_mid1_r  <= 9'd0;
@@ -2434,8 +2450,8 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg [21:0] mask_av_r;
 	reg [22:0] nwords_act_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[8]) begin
+		if (ring_rst_b[8]) begin
 			mask_av_r    <= 22'd0;
 			nwords_act_r <= 23'd0;
 		end else begin
@@ -2460,8 +2476,8 @@ module atg_cp_ring #(
 	reg [5:0] av_hi0_r, av_hi1_r;
 	reg [8:0] rem_lo8_r, rem_mid0_r, rem_mid1_r;
 	reg [7:0] rem_hi0_r, rem_hi1_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[9]) begin
+		if (ring_rst_b[9]) begin
 			av_lo8_r   <= 9'd0;
 			av_mid0_r  <= 9'd0;
 			av_mid1_r  <= 9'd0;
@@ -2505,8 +2521,8 @@ module atg_cp_ring #(
 	reg [21:0] wptr_act_r;
 	reg [21:0] mask_act_r;
 	reg [22:0] nwords_act_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[10]) begin
+		if (ring_rst_b[10]) begin
 			wptr_act_r   <= 22'd0;
 			mask_act_r   <= 22'd0;
 			nwords_act_r <= 23'd0;
@@ -2528,8 +2544,8 @@ module atg_cp_ring #(
 	reg        rem_lo15_c_r0, rem_lo15_c_r1;
 	reg [6:0]  av_hi0_r, av_hi1_r;
 	reg [8:0]  rem_hi0_r, rem_hi1_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[11]) begin
+		if (ring_rst_b[11]) begin
 			av_lo15_r     <= 16'd0;
 			av_hi0_r      <= 7'd0;
 			av_hi1_r      <= 7'd0;
@@ -2565,8 +2581,8 @@ module atg_cp_ring #(
 	reg [21:0] wptr_act_r;
 	reg [21:0] mask_act_r;
 	reg [22:0] nwords_act_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[12]) begin
+		if (ring_rst_b[12]) begin
 			wptr_act_r   <= 22'd0;
 			mask_act_r   <= 22'd0;
 			nwords_act_r <= 23'd0;
@@ -2587,8 +2603,8 @@ module atg_cp_ring #(
 	reg [15:0] av_lo15_r, rem_lo15_r;
 	reg [6:0]  av_hi0_r, av_hi1_r;
 	reg [8:0]  rem_hi0_r, rem_hi1_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[13]) begin
+		if (ring_rst_b[13]) begin
 			av_lo15_r  <= 16'd0;
 			av_hi0_r   <= 7'd0;
 			av_hi1_r   <= 7'd0;
@@ -2616,14 +2632,14 @@ module atg_cp_ring #(
 	(* max_fanout = 16 *) reg [21:0] avail_r;
 	wire [21:0] avail_check = avail_r;
 `ifdef SYNTH_KINTEX7
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high)
+	always @(posedge clk or posedge ring_rst_b[14]) begin
+		if (ring_rst_b[14])
 `elsif SYNTH_KINTEX_ULTRASCALE
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high)
+	always @(posedge clk or posedge ring_rst_b[15]) begin
+		if (ring_rst_b[15])
 `else
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high)
+	always @(posedge clk or posedge ring_rst_b[16]) begin
+		if (ring_rst_b[16])
 `endif
 			avail_r <= 22'd0;
 		else
@@ -2635,14 +2651,14 @@ module atg_cp_ring #(
 	reg [8:0] rem_lo8_p1_r;
 	wire rem_lo8_p1_s_co_unused = 1'b0;
 `ifdef SYNTH_KINTEX7
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[17]) begin
+		if (ring_rst_b[17]) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[18]) begin
+		if (ring_rst_b[18]) begin
 `else
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[19]) begin
+		if (ring_rst_b[19]) begin
 `endif
 			rem_words_r    <= 23'd0;
 			rem_words_bo_r <= 1'b0;
@@ -2813,16 +2829,16 @@ module atg_cp_ring #(
 		.I0(q0_empty_r), .I1(imm_rest_en), .I2(st_is_radv_hw), .I3(ring_core_rst_high),
 		.O(hw_rst_all)
 	);
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[4]) begin
+		if (ring_crst_b[4])
 			has_work_r <= 3'd0;
 		else if (hw_rst_all)
 			has_work_r <= 3'd0;
 		else
 			has_work_r <= has_work;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[5]) begin
+		if (ring_crst_b[5])
 			q0_empty_r <= 1'b0;
 		else if (hw_rst_all || doorbell[0])
 			q0_empty_r <= 1'b0;
@@ -2849,8 +2865,8 @@ module atg_cp_ring #(
 	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
 		(hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0]);
 	reg [21:0] p_end_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[6]) begin
+		if (ring_crst_b[6]) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
@@ -2909,16 +2925,16 @@ module atg_cp_ring #(
 		.I0(q0_empty_r), .I1(imm_rest_en), .I2(st_is_radv_hw), .I3(ring_core_rst_high),
 		.O(hw_rst_all)
 	);
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[7]) begin
+		if (ring_crst_b[7])
 			has_work_r <= 3'd0;
 		else if (hw_rst_all)
 			has_work_r <= 3'd0;
 		else
 			has_work_r <= has_work;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[8]) begin
+		if (ring_crst_b[8])
 			q0_empty_r <= 1'b0;
 		else if (hw_rst_all || doorbell[0])
 			q0_empty_r <= 1'b0;
@@ -2945,8 +2961,8 @@ module atg_cp_ring #(
 	wire rptr_mmio_rst_q0 = (hcr_we_cfg_b[0] && (widx_a[5:0] == I_BASE0_LO[5:0] || widx_a[5:0] == I_BASE0[5:0] || widx_a[5:0] == I_BASE0_HI[5:0])) ||
 		(hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0]);
 	reg [21:0] p_end_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[9]) begin
+		if (ring_crst_b[9]) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
@@ -2968,16 +2984,16 @@ module atg_cp_ring #(
 		end
 	end
 `elsif SYNTH_ASIC
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[10]) begin
+		if (ring_crst_b[10])
 			has_work_r <= 3'd0;
 		else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r))
 			has_work_r <= 3'd0;
 		else
 			has_work_r <= has_work;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[11]) begin
+		if (ring_crst_b[11]) begin
 			q0_empty_r   <= 1'b0;
 			q0_empty_rep <= 2'd0;
 		end else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r) || doorbell0_rep[3]) begin
@@ -3011,8 +3027,8 @@ module atg_cp_ring #(
 	wire rptr_mmio_rst_q0_lo = (hcr_we_cfg_open_r[0] && (widx_a == I_BASE0_LO || widx_a == I_BASE0)) ||
 		(hcr_we_cfg_open_r[2] && (widx_a == I_BASE0_HI)) ||
 		(hcr_we_cfg_open_r[3] && (widx_b == I_SIZE0 && wmask_c[0]));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[12]) begin
+		if (ring_crst_b[12]) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
@@ -3048,16 +3064,16 @@ module atg_cp_ring #(
 		end
 	end
 `else
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[13]) begin
+		if (ring_crst_b[13])
 			has_work_r <= 3'd0;
 		else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r))
 			has_work_r <= 3'd0;
 		else
 			has_work_r <= has_work;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[14]) begin
+		if (ring_crst_b[14])
 			q0_empty_r <= 1'b0;
 		else if ((st == R_ADV) || (st == R_IDLE && preempt_active && ctx_base_zero && q0_empty_r) || doorbell[0])
 			q0_empty_r <= 1'b0;
@@ -3078,8 +3094,8 @@ module atg_cp_ring #(
 	wire rptr_we_q2 = rptr_adv_q2 || ((rptr_rst_en || (imm_rest_en && q0_empty_r)) && (interrupted_qid == 2'd2));
 	wire rptr_mmio_rst_q0 = hcr_we_cfg && open &&
 		((widx_a == I_BASE0_LO) || (widx_a == I_BASE0) || (widx_a == I_BASE0_HI) || (widx_b == I_SIZE0 && wmask_c[0]));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[15]) begin
+		if (ring_crst_b[15]) begin
 			rptr[0] <= 22'd0;
 			rptr[1] <= 22'd0;
 			rptr[2] <= 22'd0;
@@ -3246,8 +3262,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_kclr1 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(k_clr_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00060002)) u_kce0 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .I4(rn_go_k7), .O(k_ce_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00060002)) u_kce1 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .I4(rn_go_k7), .O(k_ce_b[1]));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[16]) begin
+		if (ring_crst_b[16]) begin
 			k <= 16'd0;
 		end else begin
 			if (k_ce_b[0]) k[7:0]  <= k_clr_b[0] ? 8'd0 : k_n[7:0];
@@ -3263,8 +3279,8 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_kclr1 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(k_clr_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00060002)) u_kce0 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .I4(rn_go_k7), .O(k_ce_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00060002)) u_kce1 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .I4(rn_go_k7), .O(k_ce_b[1]));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[17]) begin
+		if (ring_crst_b[17]) begin
 			k <= 16'd0;
 		end else begin
 			if (k_ce_b[0]) k[7:0]  <= k_clr_b[0] ? 8'd0 : k_n[7:0];
@@ -3445,18 +3461,31 @@ module atg_cp_ring #(
 	genvar g_dm0;
 	generate
 		for (g_dm0 = 0; g_dm0 < 22; g_dm0 = g_dm0 + 1) begin : g_dec_m0
+`ifdef SYNTH_KINTEX7
+			assign dec_mask0_w[g_dm0] = ({27'd0, (g_dm0 < 11) ? dec_sz_b0_r : dec_sz_b1_r} > g_dm0 + 2);
+`else
 			assign dec_mask0_w[g_dm0] = ({27'd0, dec_sz_r} > g_dm0 + 2);
+`endif
 		end
 	endgenerate
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_fault_r0, r_fault_r1;
+	always @(posedge clk or posedge ring_core_rst_high) begin
+		if (ring_core_rst_high) begin
+			r_fault_r0 <= 1'b0;
+			r_fault_r1 <= 1'b0;
+		end else if (cfg_fault_now || (st == R_FAULT)) begin
+			r_fault_r0 <= 1'b1;
+			r_fault_r1 <= 1'b1;
+		end
+	end
 	wire [21:0] w0_bit;
 	genvar g_w0p;
 	generate
 		for (g_w0p = 0; g_w0p < 22; g_w0p = g_w0p + 1) begin : g_w0_p
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00B8000000B80000)) u_w0b (
 				.I0(wdata_c[g_w0p]), .I1(wmask_c[g_w0p]), .I2(wptr[0][g_w0p]),
-				.I3(mask0_r[g_w0p]), .I4(doorbell_w[0]), .I5(1'b0),
+				.I3(mask0_r[g_w0p]), .I4((g_w0p < 11) ? doorbell_w_p0_r : doorbell_w_p1_r), .I5(1'b0),
 				.O(w0_bit[g_w0p])
 			);
 		end
@@ -3468,7 +3497,7 @@ module atg_cp_ring #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hF8880000F8880000)) u_w0h (
 				.I0(wdata_c[22 + g_w0h*2]),     .I1(wmask_c[22 + g_w0h*2]),
 				.I2(wdata_c[22 + g_w0h*2 + 1]), .I3(wmask_c[22 + g_w0h*2 + 1]),
-				.I4(doorbell_w[0]), .I5(1'b0),
+				.I4(doorbell_w_p1_r), .I5(1'b0),
 				.O(w0_hi_p[g_w0h])
 			);
 		end
@@ -3498,8 +3527,8 @@ module atg_cp_ring #(
 `ifdef SYNTH_KINTEX7
 	wire pf_trigger = !wptr0_oob && !run_cfg_bad && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	(* keep = "true", equivalent_register_removal = "no" *) reg pf_trigger_r0, pf_trigger_r1;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[18]) begin
+		if (ring_crst_b[18]) begin
 			pf_trigger_r0 <= 1'b0;
 			pf_trigger_r1 <= 1'b0;
 		end else begin
@@ -3514,8 +3543,8 @@ module atg_cp_ring #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire pf_trigger = !wptr0_oob && !run_cfg_bad && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	(* keep = "true", equivalent_register_removal = "no" *) reg pf_trigger_r0, pf_trigger_r1;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[19]) begin
+		if (ring_crst_b[19]) begin
 			pf_trigger_r0 <= 1'b0;
 			pf_trigger_r1 <= 1'b0;
 		end else begin
@@ -3531,8 +3560,8 @@ module atg_cp_ring #(
 	wire pf_trigger = !wptr0_oob && !run_cfg_bad && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	reg pf_trigger_r0;
 	(* keep = "true" *) reg [9:0] pf_trigger_rep;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[20]) begin
+		if (ring_crst_b[20]) begin
 			pf_trigger_r0  <= 1'b0;
 			pf_trigger_rep <= 10'd0;
 		end else begin
@@ -3555,14 +3584,14 @@ module atg_cp_ring #(
 	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next = hn_hdr_en ? cur_hit_comb : (hn_set_other ? 1'b1 : (hn_clr_other ? 1'b0 : hit_n_r));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[21]) begin
+		if (ring_crst_b[21])
 			hit_n_r <= 1'b0;
 		else
 			hit_n_r <= hit_n_next;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[22]) begin
+		if (ring_crst_b[22]) begin
 			buf_valid  <= 8'd0;
 			next_hit_r <= 1'b0;
 		end else begin
@@ -3571,8 +3600,8 @@ module atg_cp_ring #(
 		end
 	end
 	reg empty_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[23]) begin
+		if (ring_crst_b[23])
 			empty_r <= 1'b1;
 		else if (doorbell[0] || doorbell[1] || doorbell[2])
 			empty_r <= 1'b0;
@@ -3582,8 +3611,8 @@ module atg_cp_ring #(
 `else
 	wire pf_trigger = !wptr0_oob && !run_cfg_bad && (st == R_N) && !k_eq_n && !next_hit_r && !nl_settle_r[0] && (pf_st == PF_IDLE) && !ctx_req && go;
 	reg pf_trigger_r0;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[24]) begin
+		if (ring_crst_b[24])
 			pf_trigger_r0 <= 1'b0;
 		else
 			pf_trigger_r0 <= pf_trigger;
@@ -3603,14 +3632,14 @@ module atg_cp_ring #(
 	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next = hn_hdr_en ? cur_hit_comb : (hn_set_other ? 1'b1 : (hn_clr_other ? 1'b0 : hit_n_r));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[25]) begin
+		if (ring_crst_b[25])
 			hit_n_r <= 1'b0;
 		else
 			hit_n_r <= hit_n_next;
 	end
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[26]) begin
+		if (ring_crst_b[26]) begin
 			buf_valid  <= 8'd0;
 			next_hit_r <= 1'b0;
 		end else begin
@@ -3619,8 +3648,8 @@ module atg_cp_ring #(
 		end
 	end
 	reg empty_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[27]) begin
+		if (ring_crst_b[27])
 			empty_r <= 1'b1;
 		else if (doorbell[0] || doorbell[1] || doorbell[2])
 			empty_r <= 1'b0;
@@ -3633,6 +3662,7 @@ module atg_cp_ring #(
 	reg [3:0] f_kind;
 	reg [31:0] f_addr;
 	reg        f_addr_zero_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg f_addr_zero_r_lo, f_addr_zero_r_lo2, f_addr_zero_r_hi, f_addr_zero_r_hi2;
 	reg [31:0] f_addr_hi;
 	reg ret_pulse;
 
@@ -3746,15 +3776,15 @@ module atg_cp_ring #(
 		.I3(hn_set_other), .I4(hn_clr_other), .I5(hit_n_r),
 		.O(hit_n_next)
 	);
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[28]) begin
+		if (ring_crst_b[28])
 			hit_n_r <= 1'b0;
 		else
 			hit_n_r <= hit_n_next;
 	end
 
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[29]) begin
+		if (ring_crst_b[29]) begin
 			buf_valid  <= 8'd0;
 			next_hit_r <= 1'b0;
 		end else begin
@@ -3764,8 +3794,8 @@ module atg_cp_ring #(
 	end
 
 	reg empty_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[30]) begin
+		if (ring_crst_b[30])
 			empty_r <= 1'b1;
 		else if (doorbell[0] || doorbell[1] || doorbell[2])
 			empty_r <= 1'b0;
@@ -3882,15 +3912,15 @@ module atg_cp_ring #(
 		.I3(hn_set_other), .I4(hn_clr_other), .I5(hit_n_r),
 		.O(hit_n_next)
 	);
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[31]) begin
+		if (ring_crst_b[31])
 			hit_n_r <= 1'b0;
 		else
 			hit_n_r <= hit_n_next;
 	end
 
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[32]) begin
+		if (ring_crst_b[32]) begin
 			buf_valid  <= 8'd0;
 			next_hit_r <= 1'b0;
 		end else begin
@@ -3900,8 +3930,8 @@ module atg_cp_ring #(
 	end
 
 	reg empty_r;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high)
+	always @(posedge clk or posedge ring_crst_b[33]) begin
+		if (ring_crst_b[33])
 			empty_r <= 1'b1;
 		else if (doorbell[0] || doorbell[1] || doorbell[2])
 			empty_r <= 1'b0;
@@ -3913,8 +3943,10 @@ module atg_cp_ring #(
 	assign fault = f_pulse_rep[0];
 	assign fault_rep = f_pulse_rep;
 	assign fault_kind = f_addr_zero_r ? GHCI_FAULT_KIND_KICK_ABSENT : f_kind;
-	assign fault_addr = f_addr_zero_r ? 32'd0 : f_addr;
-	assign fault_addr_hi = f_addr_zero_r ? 32'd0 : f_addr_hi;
+	assign fault_addr[15:0] = f_addr_zero_r_lo ? 16'd0 : f_addr[15:0];
+	assign fault_addr[31:16] = f_addr_zero_r_lo2 ? 16'd0 : f_addr[31:16];
+	assign fault_addr_hi[15:0] = f_addr_zero_r_hi ? 16'd0 : f_addr_hi[15:0];
+	assign fault_addr_hi[31:16] = f_addr_zero_r_hi2 ? 16'd0 : f_addr_hi[31:16];
 	assign fault_tag = tag;
 	assign retire = ret_pulse;
 	assign empty = empty_r;
@@ -3952,28 +3984,66 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_csreq0 (.I0(ctx_save_req), .O(ctx_save_req_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_csreq1 (.I0(ctx_save_req), .O(ctx_save_req_b[1]));
 	(* dont_touch = "true" *) reg r_req_valid;
+	(* dont_touch = "true" *) reg [6:0] r_req_valid_rep;
 	(* dont_touch = "true", extract_reset = "no" *) reg r_req_write;
 	(* dont_touch = "true", extract_reset = "no" *) reg [LA_W-1:0] r_req_line;
 	(* dont_touch = "true", extract_reset = "no" *) reg [LINE_BYTES-1:0] r_req_be;
 	(* dont_touch = "true", extract_reset = "no" *) reg [7:0] r_req_tag;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
-			r_req_valid <= 1'b0;
-			r_req_write <= 1'b0;
-			r_req_line  <= {LA_W{1'b0}};
-			r_req_be    <= {LINE_BYTES{1'b0}};
-			r_req_tag   <= 8'd0;
+	wire [6:0] r_req_ce;
+	genvar gi_rrq;
+	generate
+		for (gi_rrq = 0; gi_rrq < 7; gi_rrq = gi_rrq + 1) begin : g_rrq_ce
+			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hB)) u_rrq_ce (.I0(r_req_valid_rep[gi_rrq]), .I1(req_ready), .O(r_req_ce[gi_rrq]));
+		end
+	endgenerate
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) begin
+			r_req_valid     <= 1'b0;
+			r_req_valid_rep <= 7'd0;
 		end else if (!r_req_valid || req_ready) begin
-			r_req_valid <= ctx_req || demand_req || (pf_st == PF_REQ);
+			r_req_valid     <= ctx_req || demand_req || (pf_st == PF_REQ);
+			r_req_valid_rep <= {7{ctx_req || demand_req || (pf_st == PF_REQ)}};
+		end
+	end
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) begin
+			r_req_write <= 1'b0;
+			r_req_tag   <= 8'd0;
+		end else if (r_req_ce[0]) begin
 			r_req_write <= ctx_save_req;
-			r_req_line  <= {
-				ctx_req_b[1] ? ctx_line[LA_W-1:14] : (demand_req_b[1] ? want_line[LA_W-1:14] : pf_line[LA_W-1:14]),
-				ctx_req_b[0] ? ctx_line[13:0]      : (demand_req_b[0] ? want_line[13:0]      : pf_line[13:0])
-			};
-			r_req_be    <= {{(LINE_BYTES-16){ctx_save_req_b[1]}}, {16{ctx_save_req_b[0]}}};
 			r_req_tag   <= ctx_save_req ? 8'd2 : (ctx_rest_req ? 8'd3 : (demand_req ? 8'd0 : 8'd1));
 		end
 	end
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) r_req_line[13:0] <= 14'd0;
+		else if (r_req_ce[1]) r_req_line[13:0] <= ctx_req_b[0] ? ctx_line[13:0] : (demand_req_b[0] ? want_line[13:0] : pf_line[13:0]);
+	end
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) r_req_line[LA_W-1:14] <= {(LA_W-14){1'b0}};
+		else if (r_req_ce[2]) r_req_line[LA_W-1:14] <= ctx_req_b[1] ? ctx_line[LA_W-1:14] : (demand_req_b[1] ? want_line[LA_W-1:14] : pf_line[LA_W-1:14]);
+	end
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) r_req_be[15:0] <= 16'd0;
+		else if (r_req_ce[3]) r_req_be[15:0] <= {16{ctx_save_req_b[0]}};
+	end
+	always @(posedge clk or posedge ring_crst_b[34]) begin
+		if (ring_crst_b[34]) r_req_be[31:16] <= 16'd0;
+		else if (r_req_ce[4]) r_req_be[31:16] <= {16{ctx_save_req_b[1]}};
+	end
+	generate
+		if (LINE_BYTES > 32) begin : g_rreq_be_hi
+			always @(posedge clk or posedge ring_crst_b[34]) begin
+				if (ring_crst_b[34]) r_req_be[47:32] <= 16'd0;
+				else if (r_req_ce[5]) r_req_be[47:32] <= {16{ctx_save_req_b[1]}};
+			end
+			always @(posedge clk or posedge ring_crst_b[34]) begin
+				if (ring_crst_b[34]) r_req_be[LINE_BYTES-1:48] <= {(LINE_BYTES-48){1'b0}};
+				else if (r_req_ce[6]) r_req_be[LINE_BYTES-1:48] <= {(LINE_BYTES-48){ctx_save_req_b[1]}};
+			end
+		end else begin : g_rreq_be_nohi
+			wire unused_rreq_ce = &{1'b0, r_req_ce[6:5]};
+		end
+	endgenerate
 	assign req_valid = r_req_valid;
 	assign req_write = r_req_write;
 	assign req_line  = r_req_line;
@@ -3994,8 +4064,8 @@ module atg_cp_ring #(
 	(* dont_touch = "true", extract_reset = "no" *) reg [LA_W-1:0] r_req_line;
 	(* dont_touch = "true", extract_reset = "no" *) reg [LINE_BYTES-1:0] r_req_be;
 	(* dont_touch = "true", extract_reset = "no" *) reg [7:0] r_req_tag;
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[35]) begin
+		if (ring_crst_b[35]) begin
 			r_req_valid <= 1'b0;
 			r_req_write <= 1'b0;
 			r_req_line  <= {LA_W{1'b0}};
@@ -4059,13 +4129,42 @@ module atg_cp_ring #(
 	wire [LINE_BYTES-1:0] ring_req_be_c = ctx_save_req ? {LINE_BYTES{1'b1}} : {LINE_BYTES{1'b0}};
 	wire [LINE_BYTES*8-1:0] ring_req_wdata_c = ctx_save_req ? ctx_save_wdata : {(LINE_BYTES * 8){1'b0}};
 	wire [7:0] ring_req_tag_c = ctx_save_req ? 8'd2 : (ctx_rest_req ? 8'd3 : (demand_req ? 8'd0 : 8'd1));
-	am_skid #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
-		.clk(clk), .rst_n(core_rst_n),
-		.in_valid(ring_req_valid_c), .in_ready(ring_req_ready),
-		.in_data({ctx_save_req, ring_req_line_c, ring_req_be_c, ring_req_wdata_c, ring_req_tag_c}),
-		.out_valid(req_valid), .out_ready(req_ready),
-		.out_data({req_write, req_line, req_be, req_wdata, req_tag})
-	);
+	localparam integer RSK_TOT = 1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8;
+	localparam integer RSK_W = 8;
+	localparam integer N_RSK = (RSK_TOT + RSK_W - 1) / RSK_W;
+	wire [RSK_TOT-1:0] rsk_in_vec = {ctx_save_req, ring_req_line_c, ring_req_be_c, ring_req_wdata_c, ring_req_tag_c};
+	wire [RSK_TOT-1:0] rsk_out_vec;
+	wire [N_RSK-1:0] rsk_in_r, rsk_out_v;
+	assign ring_req_ready = rsk_in_r[0];
+	assign req_valid = rsk_out_v[0];
+	assign {req_write, req_line, req_be, req_wdata, req_tag} = rsk_out_vec;
+	wire unused_rsk_w = &{1'b0, rsk_in_r[N_RSK-1:1], rsk_out_v[N_RSK-1:1]};
+	genvar gi_rsk;
+	generate
+		for (gi_rsk = 0; gi_rsk < N_RSK; gi_rsk = gi_rsk + 1) begin : g_rsk
+			localparam integer R0 = gi_rsk * RSK_W;
+			localparam integer RW_SL = (R0 + RSK_W <= RSK_TOT) ? RSK_W : (RSK_TOT - R0);
+			(* DONT_TOUCH = "TRUE" *) am_skid #(.WIDTH(RW_SL), .RST_DATA(0)) u_req_skid (
+				.clk(clk), .rst_n(core_rst_n),
+				.in_valid(ring_req_valid_c), .in_ready(rsk_in_r[gi_rsk]),
+				.in_data(rsk_in_vec[R0 +: RW_SL]),
+				.out_valid(rsk_out_v[gi_rsk]), .out_ready(req_ready),
+				.out_data(rsk_out_vec[R0 +: RW_SL])
+			);
+		end
+	endgenerate
+`endif
+
+	wire [3:0] ring_req_ready_b;
+`ifdef SYNTH_KINTEX7
+	genvar gi_rrr;
+	generate
+		for (gi_rrr = 0; gi_rrr < 4; gi_rrr = gi_rrr + 1) begin : g_rrr_b
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rrr_b (.I0(ring_req_ready), .O(ring_req_ready_b[gi_rrr]));
+		end
+	endgenerate
+`else
+	assign ring_req_ready_b = {4{ring_req_ready}};
 `endif
 
 	/* Registers surviving CTRL.RESET */
@@ -4236,14 +4335,14 @@ module atg_cp_ring #(
 
 	integer bi;
 `ifdef SYNTH_KINTEX7
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[20]) begin
+		if (ring_rst_b[20]) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[21]) begin
+		if (ring_rst_b[21]) begin
 `else
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
+	always @(posedge clk or posedge ring_rst_b[22]) begin
+		if (ring_rst_b[22]) begin
 `endif
 			for (bi = 0; bi < 3; bi = bi + 1) begin
 				base[bi] <= 64'd0;
@@ -4731,11 +4830,11 @@ module atg_cp_ring #(
 	wire ring_fsm_flt_k7 = (st_rdec2_b[0] && (h_bad_words_r || h_bad_avail_r || h_novf_r)) || ((st == R_RSP) && rsp_is_tag0_r && rsp_error_r);
 	wire f_pulse_d_k7;
 	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hF4)) u_fpulse_d (.I0(r_fault_r0), .I1(cfg_fault_now), .I2(ring_fsm_flt_k7), .O(f_pulse_d_k7));
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[36]) begin
+		if (ring_crst_b[36]) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[37]) begin
+		if (ring_crst_b[37]) begin
 `elsif SYNTH_ASIC
 	wire nx_is_idle_w = !cfg_fault_now && (
 		(st == R_IDLE && !idle_save_c && !idle_rest_c && !idle_hdr_c) ||
@@ -4756,8 +4855,8 @@ module atg_cp_ring #(
 		(st_b == R_N && hit_n && n_ready && k_eq_n) ||
 		(st_b == R_V && v_done));
 	wire nx_is_dec2_w    = !cfg_fault_now && (st == R_DEC);
-	wire nx_is_csr_rsp_w = !cfg_fault_now && ((st == R_CTX_SAVE_REQ && ring_req_ready) || (st == R_CTX_SAVE_RSP && !rsp_is_tag2_r));
-	wire nx_is_crr_rsp_w = !cfg_fault_now && ((st == R_CTX_REST_REQ && ring_req_ready) || (st == R_CTX_REST_RSP && !rsp_is_tag3_r));
+	wire nx_is_csr_rsp_w = !cfg_fault_now && ((st == R_CTX_SAVE_REQ && ring_req_ready_b[0]) || (st == R_CTX_SAVE_RSP && !rsp_is_tag2_r));
+	wire nx_is_crr_rsp_w = !cfg_fault_now && ((st == R_CTX_REST_REQ && ring_req_ready_b[0]) || (st == R_CTX_REST_RSP && !rsp_is_tag3_r));
 	wire [3:0] st_nx_asic = st_next_final;
 	wire unused_st_nx_asic = &{1'b0, st_nx_asic};
 	wire nx_is_hdr_w = !cfg_fault_now && (
@@ -4771,17 +4870,17 @@ module atg_cp_ring #(
 	wire nx_is_req_w = !cfg_fault_now && (
 		(st == R_HDR && (hdr_wait == 2'b00) && (!hit_n_r || stale)) ||
 		(st == R_N && !hit_n) ||
-		(st == R_REQ && !ring_req_ready));
+		(st == R_REQ && !ring_req_ready_b[0]));
 	wire nx_is_rsp_w = !cfg_fault_now && (
-		(st == R_REQ && ring_req_ready) ||
+		(st == R_REQ && ring_req_ready_b[0]) ||
 		(st == R_RSP && !rsp_is_tag0_r));
 	wire nx_is_csr_w = !cfg_fault_now && (
 		(st == R_IDLE && idle_save_c) ||
 		(st == R_ADV && preempt_pending && aqid_nz_b[1] && !ctx_base_zero) ||
-		(st == R_CTX_SAVE_REQ && !ring_req_ready));
+		(st == R_CTX_SAVE_REQ && !ring_req_ready_b[0]));
 	wire nx_is_crr_w = !cfg_fault_now && (
 		(st == R_IDLE && idle_rest_c) ||
-		(st == R_CTX_REST_REQ && !ring_req_ready));
+		(st == R_CTX_REST_REQ && !ring_req_ready_b[0]));
 	wire nx_is_dec_w = !cfg_fault_now &&
 		(st == R_HDR && (hdr_wait == 2'b00) && hit_n_r && !stale);
 
@@ -4857,28 +4956,28 @@ module atg_cp_ring #(
 		end
 	endgenerate
 
-	wire [3:0] dm_rsp_set_c = st_rreq_b & {4{ring_req_ready}};
+	wire [3:0] dm_rsp_set_c = st_rreq_b & {4{ring_req_ready_b[1]}};
 	wire [3:0] dm_rsp_clr_c = st_rrsp_b & rsp_tag0_rep;
-	wire [3:0] pf_rsp_set_c = pf_req_b  & {4{ring_req_ready && !demand_req && !ctx_req}};
+	wire [3:0] pf_rsp_set_c = pf_req_b  & {4{ring_req_ready_b[1] && !demand_req && !ctx_req}};
 	wire [3:0] pf_rsp_clr_c = pf_rsp_b  & rsp_tag1_rep;
 	wire pf_nx_idle_w = (pf_st == PF_IDLE) ? !pf_start : ((pf_st == PF_RSP) ? rsp_is_tag1_r : 1'b0);
-	wire pf_nx_req_w  = (pf_st == PF_IDLE) ? pf_start  : ((pf_st == PF_REQ) ? !(ring_req_ready && !demand_req && !ctx_req) : 1'b0);
-	wire pf_nx_rsp_w  = (pf_st == PF_REQ)  ? (ring_req_ready && !demand_req && !ctx_req) : ((pf_st == PF_RSP) ? !rsp_is_tag1_r : 1'b0);
+	wire pf_nx_req_w  = (pf_st == PF_IDLE) ? pf_start  : ((pf_st == PF_REQ) ? !(ring_req_ready_b[1] && !demand_req && !ctx_req) : 1'b0);
+	wire pf_nx_rsp_w  = (pf_st == PF_REQ)  ? (ring_req_ready_b[1] && !demand_req && !ctx_req) : ((pf_st == PF_RSP) ? !rsp_is_tag1_r : 1'b0);
 
 	wire [3:0] pf_nx_rsp_g, nx_rsp_g;
 	genvar g_rxg;
 	generate
 		for (g_rxg = 0; g_rxg < 4; g_rxg = g_rxg + 1) begin : g_rxg_blk
-			assign nx_rsp_g[g_rxg]    = !cfg_fault_now && ((st_rreq_b[g_rxg] && ring_req_ready) || (st_rrsp_b[g_rxg] && !rsp_is_tag0_r));
-			assign pf_nx_rsp_g[g_rxg] = (pf_req_b[g_rxg] && ring_req_ready && !demand_req && !ctx_req) || (pf_rsp_b[g_rxg] && !rsp_is_tag1_r);
+			assign nx_rsp_g[g_rxg]    = !cfg_fault_now && ((st_rreq_b[g_rxg] && ring_req_ready_b[2]) || (st_rrsp_b[g_rxg] && !rsp_is_tag0_r));
+			assign pf_nx_rsp_g[g_rxg] = (pf_req_b[g_rxg] && ring_req_ready_b[2] && !demand_req && !ctx_req) || (pf_rsp_b[g_rxg] && !rsp_is_tag1_r);
 		end
 	endgenerate
 
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[38]) begin
+		if (ring_crst_b[38]) begin
 `else
-	always @(posedge clk or posedge ring_core_rst_high) begin
-		if (ring_core_rst_high) begin
+	always @(posedge clk or posedge ring_crst_b[39]) begin
+		if (ring_crst_b[39]) begin
 `endif
 			for (bi = 0; bi < 3; bi = bi + 1) begin
 				wptr[bi] <= 22'd0;
@@ -4989,8 +5088,8 @@ module atg_cp_ring #(
 			st_rreq_f        <= 4'd0;
 			st_rcrr_f        <= 4'd0;
 `ifdef SYNTH_KINTEX7
-			r_fault_r0       <= 1'b0;
-			r_fault_r1       <= 1'b0;
+			st_rreq_f        <= 4'd0;
+			st_rcrr_f        <= 4'd0;
 `endif
 			st_rcsr_f        <= 10'd0;
 			ctx_req_f        <= 4'd0;
@@ -5045,6 +5144,10 @@ module atg_cp_ring #(
 			f_kind    <= 4'd0;
 			f_addr    <= 32'd0;
 			f_addr_zero_r <= 1'b0;
+			f_addr_zero_r_lo <= 1'b0;
+			f_addr_zero_r_lo2 <= 1'b0;
+			f_addr_zero_r_hi <= 1'b0;
+			f_addr_zero_r_hi2 <= 1'b0;
 			f_addr_hi <= 32'd0;
 			ret_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
@@ -5085,20 +5188,53 @@ module atg_cp_ring #(
 		end else begin
 `ifdef SYNTH_KINTEX7
 			f_pulse_rep <= {7{f_pulse_d_k7}};
-			if (cfg_fault_now && !r_fault_r0) f_addr_zero_r <= 1'b1;
-			else if (fa_we_b[0]) f_addr_zero_r <= 1'b0;
+			if (cfg_fault_now && !r_fault_r0) begin
+				f_addr_zero_r <= 1'b1;
+				f_addr_zero_r_lo <= 1'b1;
+				f_addr_zero_r_lo2 <= 1'b1;
+				f_addr_zero_r_hi <= 1'b1;
+				f_addr_zero_r_hi2 <= 1'b1;
+			end else if (fa_we_b[0]) begin
+				f_addr_zero_r <= 1'b0;
+				f_addr_zero_r_lo <= 1'b0;
+				f_addr_zero_r_lo2 <= 1'b0;
+				f_addr_zero_r_hi <= 1'b0;
+				f_addr_zero_r_hi2 <= 1'b0;
+			end
 `else
 			if (cfg_fault_now) begin
 				f_pulse_rep <= 7'h7F;
 				f_addr_zero_r <= 1'b1;
+				f_addr_zero_r_lo <= 1'b1;
+				f_addr_zero_r_lo2 <= 1'b1;
+				f_addr_zero_r_hi <= 1'b1;
+				f_addr_zero_r_hi2 <= 1'b1;
 			end else begin
 				f_pulse_rep <= 7'd0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-				if (fa_we_b[0]) f_addr_zero_r <= 1'b0;
+				if (fa_we_b[0]) begin
+					f_addr_zero_r <= 1'b0;
+					f_addr_zero_r_lo <= 1'b0;
+					f_addr_zero_r_lo2 <= 1'b0;
+					f_addr_zero_r_hi <= 1'b0;
+					f_addr_zero_r_hi2 <= 1'b0;
+				end
 `elsif SYNTH_ASIC
-				if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) f_addr_zero_r <= 1'b0;
+				if (st_rdec2_f[6] || (st_rrsp_b[0] && rsp_err_tag0_r)) begin
+					f_addr_zero_r <= 1'b0;
+					f_addr_zero_r_lo <= 1'b0;
+					f_addr_zero_r_lo2 <= 1'b0;
+					f_addr_zero_r_hi <= 1'b0;
+					f_addr_zero_r_hi2 <= 1'b0;
+				end
 `else
-				if ((st == R_DEC2) || ((st == R_RSP) && rsp_err_tag0_r)) f_addr_zero_r <= 1'b0;
+				if ((st == R_DEC2) || ((st == R_RSP) && rsp_err_tag0_r)) begin
+					f_addr_zero_r <= 1'b0;
+					f_addr_zero_r_lo <= 1'b0;
+					f_addr_zero_r_lo2 <= 1'b0;
+					f_addr_zero_r_hi <= 1'b0;
+					f_addr_zero_r_hi2 <= 1'b0;
+				end
 `endif
 			end
 `endif
@@ -5614,7 +5750,7 @@ module atg_cp_ring #(
 				end
 			end
 			PF_REQ: begin
-				if (ring_req_ready && !demand_req && !ctx_req) begin
+				if (ring_req_ready_b[3] && !demand_req && !ctx_req) begin
 					pf_st <= PF_RSP;
 					pf_st_is_rsp_r <= 1'b1;
 				end
@@ -5633,10 +5769,6 @@ module atg_cp_ring #(
 			// ---------------------------------------------------------
 `ifdef SYNTH_KINTEX7
 			st <= cfg_fault_now ? R_FAULT : st_fin_c;
-			if (cfg_fault_now || (st == R_FAULT)) begin
-				r_fault_r0 <= 1'b1;
-				r_fault_r1 <= 1'b1;
-			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			st <= cfg_fault_now ? R_FAULT : st_fin_c;
 `elsif SYNTH_ASIC
@@ -5788,7 +5920,7 @@ module atg_cp_ring #(
 			end
 
 			R_REQ: begin
-				if (ring_req_ready && demand_req) begin
+				if (ring_req_ready_b[3] && demand_req) begin
 					st_is_rsp_r <= 1'b1;
 				end
 			end

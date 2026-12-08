@@ -441,7 +441,19 @@ module atg_rop_fadd #(
 	for (gs = 2; gs < 6; gs = gs + 1) begin : g_stk_chunk
 		wire [3:0] ch = my1[4 * gs +: 4];
 		assign st_full[gs] = |ch;
+`ifdef SYNTH_KINTEX7
+		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAFFFEFEFEEEEE)) u_stp (
+			.I0(ch[0]), .I1(ch[1]), .I2(ch[2]), .I3(ch[3]),
+			.I4(d1_c[0]), .I5(d1_c[1]), .O(st_part[gs])
+		);
+`elsif SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAFFFEFEFEEEEE)) u_stp (
+			.I0(ch[0]), .I1(ch[1]), .I2(ch[2]), .I3(ch[3]),
+			.I4(d1_c[0]), .I5(d1_c[1]), .O(st_part[gs])
+		);
+`else
 		assign st_part[gs] = ch[0] || ((!d1_c[1] || !d1_c[0]) && ch[1]) || ((d1_c[1] ^ d1_c[0]) && ch[2]) || ((d1_c[1] && !d1_c[0]) && ch[3]);
+`endif
 	end
 	endgenerate
 
@@ -456,11 +468,39 @@ module atg_rop_fadd #(
 
 	(* keep = "true", dont_touch = "true" *) wire [1:0] stk_pair;
 	assign stk_pair[0] = ((d1_ge3 & !d1_ge7)  & st_part[0]) | ((d1_ge7  & !d1_ge11) & (st_full[0] | st_part[1])) | (d1_ge11 & (st_full[0] | st_full[1]));
+`ifdef SYNTH_KINTEX7
+	wire stk_p1_s0 = (d1_ge11 & !d1_ge15) | d1_ge19;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFCCFCFCAAAA0000)) u_stk_p1 (
+		.I0(st_part[2]), .I1(st_full[2]), .I2(st_part[3]), .I3(st_full[3]),
+		.I4(stk_p1_s0), .I5(d1_ge15), .O(stk_pair[1])
+	);
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire stk_p1_s0 = (d1_ge11 & !d1_ge15) | d1_ge19;
+	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFCCFCFCAAAA0000)) u_stk_p1 (
+		.I0(st_part[2]), .I1(st_full[2]), .I2(st_part[3]), .I3(st_full[3]),
+		.I4(stk_p1_s0), .I5(d1_ge15), .O(stk_pair[1])
+	);
+`else
 	assign stk_pair[1] = ((d1_ge11 & !d1_ge15) & st_part[2]) | ((d1_ge15 & !d1_ge19) & (st_full[2] | st_part[3])) | (d1_ge19 & (st_full[2] | st_full[3]));
+`endif
 
 	(* keep = "true", dont_touch = "true" *) wire clr_sel_0 = ealtb1 ? dba_hi1 : dab_hi1;
 	(* keep = "true", dont_touch = "true" *) wire stk_g4 = ((d1_ge19 & !d1_ge23) & st_part[4]) | (d1_ge23 & st_full[4]);
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire stk_g5;
+	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'hFFFFCCA0)) u_stk_g5 (
+		.I0(st_part[5]), .I1(st_full[5]), .I2(d1_ge23), .I3(d1_ge27), .I4(clr_sel_0),
+		.O(stk_g5)
+	);
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *) wire stk_g5;
+	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'hFFFFCCA0)) u_stk_g5 (
+		.I0(st_part[5]), .I1(st_full[5]), .I2(d1_ge23), .I3(d1_ge27), .I4(clr_sel_0),
+		.O(stk_g5)
+	);
+`else
 	(* keep = "true", dont_touch = "true" *) wire stk_g5 = clr_sel_0 | ((d1_ge23 & !d1_ge27) & st_part[5]) | (d1_ge27 & st_full[5]);
+`endif
 	(* keep = "true", dont_touch = "true" *) wire [3:0] y_clr_rep;
 	assign y_clr_rep[0] = y_zero1_a || (r_ealtb_y[0] ? dba_hi1 : dab_hi1);
 	assign y_clr_rep[1] = y_zero1_a || (r_ealtb_y[1] ? dba_hi1 : dab_hi1);

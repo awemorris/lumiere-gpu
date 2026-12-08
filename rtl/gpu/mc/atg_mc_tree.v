@@ -76,6 +76,7 @@ module atg_mc_tree #(
 	output wire r_req_valid,
 	input wire r_req_ready,
 	input wire r_req_ready_b,
+	input wire r_req_ready_c,
 	output wire [LINE_BYTES*8-1:0] r_req_data,
 	output wire r_req_last,
 	input wire r_rsp_valid,
@@ -126,6 +127,10 @@ module atg_mc_tree #(
 	wire [NX-1:0] leaf_req_valid_b;
 	wire [NX-1:0] leaf_req_valid_c;
 	wire [NX-1:0] leaf_req_valid_d;
+	wire [NX-1:0] leaf_req_valid_e;
+	wire [NX-1:0] leaf_req_valid_f;
+	wire [NX-1:0] leaf_req_valid_g;
+	wire [NX-1:0] leaf_req_valid_h;
 	wire [NX-1:0] leaf_req_ready;
 	wire [NX*FW-1:0] leaf_req_data;
 	wire [NX-1:0] leaf_req_last;
@@ -228,6 +233,10 @@ module atg_mc_tree #(
 			assign leaf_req_valid_b[J] = leaf_req_valid[J];
 			assign leaf_req_valid_c[J] = leaf_req_valid[J];
 			assign leaf_req_valid_d[J] = leaf_req_valid[J];
+			assign leaf_req_valid_e[J] = leaf_req_valid[J];
+			assign leaf_req_valid_f[J] = leaf_req_valid[J];
+			assign leaf_req_valid_g[J] = leaf_req_valid[J];
+			assign leaf_req_valid_h[J] = leaf_req_valid[J];
 			assign leaf_req_last[J]  = data_phase || !c_req_write[c];
 			assign c_req_ready[c]    = leaf_req_ready[J] && leaf_req_last[J] && go_c;
 
@@ -298,6 +307,10 @@ module atg_mc_tree #(
 			assign leaf_req_valid_b[J] = leaf_req_valid[J];
 			assign leaf_req_valid_c[J] = leaf_req_valid[J];
 			assign leaf_req_valid_d[J] = leaf_req_valid[J];
+			assign leaf_req_valid_e[J] = leaf_req_valid[J];
+			assign leaf_req_valid_f[J] = leaf_req_valid[J];
+			assign leaf_req_valid_g[J] = leaf_req_valid[J];
+			assign leaf_req_valid_h[J] = leaf_req_valid[J];
 `else
 			wire pre_req_valid, pre_req_ready, pre_req_last;
 			wire [FW-1:0] pre_req_data;
@@ -327,12 +340,20 @@ module atg_mc_tree #(
 			localparam integer LSK_W = (FW + 1 + N_LSK - 1) / N_LSK;
 			wire [FW:0] pre_req_vec = {pre_req_last, pre_req_data};
 			wire [FW:0] leaf_req_vec;
-			wire [N_LSK-1:0] leaf_sk_v, pre_sk_r;
+			wire [N_LSK-1:0] leaf_sk_v, leaf_sk_v_b, pre_sk_r;
 			assign pre_req_ready = pre_sk_r[0];
 			assign leaf_req_valid[J] = leaf_sk_v[0];
 			assign leaf_req_valid_b[J] = leaf_sk_v[1];
 			assign leaf_req_valid_c[J] = leaf_sk_v[2];
 			assign leaf_req_valid_d[J] = leaf_sk_v[3];
+`ifdef SYNTH_KINTEX7
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_lrv_e (.I0(leaf_sk_v_b[0]), .O(leaf_req_valid_e[J]));
+`else
+			assign leaf_req_valid_e[J] = leaf_sk_v_b[0];
+`endif
+			assign leaf_req_valid_f[J] = leaf_sk_v_b[1];
+			assign leaf_req_valid_g[J] = leaf_sk_v_b[2];
+			assign leaf_req_valid_h[J] = leaf_sk_v_b[3];
 			assign leaf_req_last[J] = leaf_req_vec[FW];
 			assign leaf_req_data[J*FW +: FW] = leaf_req_vec[FW-1:0];
 			genvar gls;
@@ -343,7 +364,7 @@ module atg_mc_tree #(
 					.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[4*J + gls]),
 					.in_valid(pre_req_valid), .in_ready(pre_sk_r[gls]), .in_ready_b(), .in_ready_c(),
 					.in_data(pre_req_vec[LB0 +: LBW]),
-					.out_valid(leaf_sk_v[gls]), .out_valid_b(), .out_ready(leaf_req_ready[J]),
+					.out_valid(leaf_sk_v[gls]), .out_valid_b(leaf_sk_v_b[gls]), .out_ready(leaf_req_ready[J]),
 					.out_data(leaf_req_vec[LB0 +: LBW])
 				);
 			end
@@ -394,7 +415,7 @@ module atg_mc_tree #(
 		grant_v = 1'b0;
 		grant_idx = {CW{1'b0}};
 		if (locked) begin
-			grant_v = leaf_req_valid[locked_client];
+			grant_v = leaf_req_valid_g[locked_client];
 			grant_idx = locked_client;
 		end else if (|prio_req) begin
 			/* Priority Level 1: Strict priority */
@@ -446,12 +467,23 @@ module atg_mc_tree #(
 	wire [CW-1:0] gidx_pre [0:NG_MX-1];
 	wire [CW-1:0] gidx_grp [0:NB_MX-1];
 	genvar gg_m, gb_m, gs_m, gl_m;
+	wire [1:0] lrv_e_k7;
 	generate
+		if (NX == 2 && HIGH_MASK == 2'b00) begin : g_lrv_e_nx2
+`ifdef SYNTH_KINTEX7
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_lrv_e0 (.I0(leaf_req_valid_e[0]), .O(lrv_e_k7[0]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_lrv_e1 (.I0(leaf_req_valid_e[1]), .O(lrv_e_k7[1]));
+`else
+			assign lrv_e_k7 = leaf_req_valid_e[1:0];
+`endif
+		end else begin : g_lrv_e_unused
+			assign lrv_e_k7 = 2'b00;
+		end
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
 				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
-					.I0((gg_m >= 3) ? leaf_req_valid_b[0] : leaf_req_valid[0]),
-					.I1((gg_m >= 3) ? leaf_req_valid_b[1] : leaf_req_valid[1]),
+					.I0((gg_m >= 4) ? leaf_req_valid_f[0] : ((gg_m >= 2) ? leaf_req_valid_h[0] : lrv_e_k7[0])),
+					.I1((gg_m >= 4) ? leaf_req_valid_f[1] : ((gg_m >= 2) ? leaf_req_valid_h[1] : lrv_e_k7[1])),
 					.I2(rr_ptr[0]),
 					.I3((gg_m >= 6) ? locked_client_b[0] : locked_client[0]),
 					.I4((gg_m >= 6) ? locked_b : locked),
@@ -534,7 +566,7 @@ module atg_mc_tree #(
 		grant_v = 1'b0;
 		grant_idx = {CW{1'b0}};
 		if (locked) begin
-			grant_v = leaf_req_valid[locked_client];
+			grant_v = leaf_req_valid_g[locked_client];
 			grant_idx = locked_client;
 		end else if (|prio_req) begin
 			/* Priority Level 1: Strict priority */
@@ -586,12 +618,23 @@ module atg_mc_tree #(
 	wire [CW-1:0] gidx_pre [0:NG_MX-1];
 	wire [CW-1:0] gidx_grp [0:NB_MX-1];
 	genvar gg_m, gb_m, gs_m, gl_m;
+	wire [1:0] lrv_e_k7;
 	generate
+		if (NX == 2 && HIGH_MASK == 2'b00) begin : g_lrv_e_nx2
+`ifdef SYNTH_KINTEX7
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_lrv_e0 (.I0(leaf_req_valid_e[0]), .O(lrv_e_k7[0]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_lrv_e1 (.I0(leaf_req_valid_e[1]), .O(lrv_e_k7[1]));
+`else
+			assign lrv_e_k7 = leaf_req_valid_e[1:0];
+`endif
+		end else begin : g_lrv_e_unused
+			assign lrv_e_k7 = 2'b00;
+		end
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
 				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
-					.I0((gg_m >= 3) ? leaf_req_valid_b[0] : leaf_req_valid[0]),
-					.I1((gg_m >= 3) ? leaf_req_valid_b[1] : leaf_req_valid[1]),
+					.I0((gg_m >= 4) ? leaf_req_valid_f[0] : ((gg_m >= 2) ? leaf_req_valid_h[0] : lrv_e_k7[0])),
+					.I1((gg_m >= 4) ? leaf_req_valid_f[1] : ((gg_m >= 2) ? leaf_req_valid_h[1] : lrv_e_k7[1])),
 					.I2(rr_ptr[0]),
 					.I3((gg_m >= 6) ? locked_client_b[0] : locked_client[0]),
 					.I4((gg_m >= 6) ? locked_b : locked),
@@ -847,13 +890,13 @@ module atg_mc_tree #(
 			sk_valid <= 1'b0;
 		end else begin
 			if (sk_valid) begin
-				if (r_req_ready) begin
+				if (r_req_ready_b) begin
 					sk_out_valid <= 1'b1;
 					sk_valid <= 1'b0;
 					sk_in_ready <= 1'b1;
 				end
 			end else begin
-				if (r_req_ready || !sk_out_valid) begin
+				if (r_req_ready_b || !sk_out_valid) begin
 					sk_out_valid <= grant_v;
 				end else if (grant_v && sk_in_ready) begin
 					sk_valid <= 1'b1;
@@ -883,7 +926,7 @@ module atg_mc_tree #(
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
-				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
+				.I0(sk_ov_g[GRP]), .I1((gs_k < (NS_SK / 2)) ? r_req_ready_c : r_req_ready_b), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ls (
@@ -933,13 +976,13 @@ module atg_mc_tree #(
 			sk_valid <= 1'b0;
 		end else begin
 			if (sk_valid) begin
-				if (r_req_ready) begin
+				if (r_req_ready_b) begin
 					sk_out_valid <= 1'b1;
 					sk_valid <= 1'b0;
 					sk_in_ready <= 1'b1;
 				end
 			end else begin
-				if (r_req_ready || !sk_out_valid) begin
+				if (r_req_ready_b || !sk_out_valid) begin
 					sk_out_valid <= grant_v;
 				end else if (grant_v && sk_in_ready) begin
 					sk_valid <= 1'b1;
@@ -969,7 +1012,7 @@ module atg_mc_tree #(
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
-				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
+				.I0(sk_ov_g[GRP]), .I1((gs_k < (NS_SK / 2)) ? r_req_ready_c : r_req_ready_b), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ls (

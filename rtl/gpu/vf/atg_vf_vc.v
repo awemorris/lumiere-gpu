@@ -111,7 +111,7 @@ module atg_vf_vc #(
 
 	(* keep = "true" *) wire [3:0] c1_hit_w0_b, c1_hit_w1_b;
 	(* keep = "true" *) wire [7:0] c1_hit_lu_b [0:7];
-	(* keep = "true" *) wire [15:0] c1_hit_ev_b [0:7];
+	(* dont_touch = "true" *) wire [15:0] c1_hit_ev_b [0:7];
 	(* keep = "true" *) wire [3:0] c1_hit_ctrl_b, c1_hit_ev_c_b;
 	(* keep = "true" *) wire [7:0] c1_hit_i_b, c1_hit_fwd_b;
 	(* keep = "true" *) wire [15:0] c1_hit_ap;
@@ -129,7 +129,11 @@ module atg_vf_vc #(
 				assign c1_hit_lu_b[gs][gk] = |c1_hit_lu_grp[gs];
 			end
 			for (gk = 0; gk < 16; gk = gk + 1) begin : g_hit_red16_b
+`ifdef SYNTH_KINTEX7
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_chev (.I0(|c1_hit_ev_grp[gs]), .O(c1_hit_ev_b[gs][gk]));
+`else
 				assign c1_hit_ev_b[gs][gk] = |c1_hit_ev_grp[gs];
+`endif
 			end
 		end
 		for (gs = 0; gs < 16; gs = gs + 1) begin : g_hit_red16

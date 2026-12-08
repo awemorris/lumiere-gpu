@@ -505,6 +505,7 @@ module atg_su_lane #(
 	reg st;
 	reg [GRP_W-1:0] e_cnt;
 	(* dont_touch = "true" *) reg [GRP_W-1:0] e_cnt_b;
+	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [GRP_W-1:0] e_cnt_b_el;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -513,7 +514,7 @@ module atg_su_lane #(
 	(* keep = "true" *) reg [NPHYS*3*GRP_W-1:0] e_cnt_rep;
 	(* keep = "true" *) reg [NPHYS*2*4*GRP_W-1:0] e_cnt_n_rep;
 	(* keep = "true" *) reg [31:0] st_idle_rep;
-	wire e_last = {{(32-GRP_W){1'b0}}, e_cnt_b} == G - 1;
+	wire e_last = {{(32-GRP_W){1'b0}}, e_cnt_b_el} == G - 1;
 	wire emit = st == S_EMIT;
 `ifdef SYNTH_KINTEX7
 	wire emit_out_pre = emit;
@@ -1228,6 +1229,7 @@ module atg_su_lane #(
 			st <= S_IDLE;
 			e_cnt <= {GRP_W{1'b0}};
 			e_cnt_b <= {GRP_W{1'b0}};
+			e_cnt_b_el <= {GRP_W{1'b0}};
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -1349,6 +1351,7 @@ module atg_su_lane #(
 				st <= S_EMIT;
 				e_cnt <= {GRP_W{1'b0}};
 				e_cnt_b <= {GRP_W{1'b0}};
+				e_cnt_b_el <= {GRP_W{1'b0}};
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -1374,6 +1377,7 @@ module atg_su_lane #(
 				end else begin
 					e_cnt <= e_cnt_next;
 					e_cnt_b <= e_cnt_next;
+					e_cnt_b_el <= e_cnt_next;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -1867,15 +1871,24 @@ module atg_su_lane_fp_sub (
 	wire eb_ff = eb_ff_lo && eb_ff_hi;
 	wire a_zero = !(ea_nz_lo || ea_nz_hi);
 	wire b_zero = !(eb_nz_lo || eb_nz_hi);
+	wire [3:0] b_zero_b;
+`ifdef SYNTH_KINTEX7
+	genvar gbz;
+	for (gbz = 0; gbz < 4; gbz = gbz + 1) begin : g_bz_b
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bz_b (.I0(b_zero), .O(b_zero_b[gbz]));
+	end
+`else
+	assign b_zero_b = {4{b_zero}};
+`endif
 	wire [23:0] ma = {
 		(a_zero && en_post_fps1[0]) ? 8'd0 : {1'b1, i_a[22:16]},
 		(a_zero && en_post_fps1[1]) ? 8'd0 : i_a[15:8],
 		(a_zero && en_post_fps1[2]) ? 8'd0 : i_a[7:0]
 	};
 	wire [23:0] mb = {
-		(b_zero && en_post_fps1[3]) ? 8'd0 : {1'b1, b_in[22:16]},
-		(b_zero && en_post_fps1[4]) ? 8'd0 : b_in[15:8],
-		(b_zero && en_post_fps1[5]) ? 8'd0 : b_in[7:0]
+		(b_zero_b[0] && en_post_fps1[3]) ? 8'd0 : {1'b1, b_in[22:16]},
+		(b_zero_b[1] && en_post_fps1[4]) ? 8'd0 : b_in[15:8],
+		(b_zero_b[2] && en_post_fps1[5]) ? 8'd0 : b_in[7:0]
 	};
 	wire ma_nz = (|i_a[22:16]) || (|i_a[15:8]) || (|i_a[7:0]);
 	wire mb_nz = (|b_in[22:16]) || (|b_in[15:8]) || (|b_in[7:0]);
@@ -1926,7 +1939,7 @@ module atg_su_lane_fp_sub (
 		end
 	endgenerate
 	wire [7:0] d1_ba = (a_zero && en_post_fps1[6]) ? 8'd255 : dab_ba;
-	wire [7:0] d1_ab = (b_zero && en_post_fps1[7]) ? 8'd255 : dab_ab;
+	wire [7:0] d1_ab = (b_zero_b[3] && en_post_fps1[7]) ? 8'd255 : dab_ab;
 	wire sp1_w = nan_a || nan_b || (inf_a && inf_b && i_a[31] != b_in[31]) || inf_a || inf_b || (a_zero && b_zero);
 	wire [31:0] spv1_w = (nan_a || nan_b || (inf_a && inf_b && i_a[31] != b_in[31])) ? 32'h7FC00000 :
 		inf_a ? {i_a[31], 8'hFF, 23'd0} :
@@ -2012,9 +2025,31 @@ module atg_su_lane_fp_sub (
 	wire d1_ge27_a = (r_d1_e >= 8'd27);
 	wire d1_ge27_b = (r_d1_f >= 8'd27);
 	wire d1_ge27_s = (r_d1_stk2 >= 8'd27);
+	wire [2:0] d1_ge27_a_b;
+	wire [1:0] d1_ge27_b_b;
+`ifdef SYNTH_KINTEX7
+	genvar gdg;
+	for (gdg = 0; gdg < 3; gdg = gdg + 1) begin : g_dg_ab
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dga_b (.I0(d1_ge27_a), .O(d1_ge27_a_b[gdg]));
+	end
+	for (gdg = 0; gdg < 2; gdg = gdg + 1) begin : g_dg_bb
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dgb_b (.I0(d1_ge27_b), .O(d1_ge27_b_b[gdg]));
+	end
+`else
+	assign d1_ge27_a_b = {3{d1_ge27_a}};
+	assign d1_ge27_b_b = {2{d1_ge27_b}};
+`endif
 	assign sh = {
-		d1_ge27_b ? 13'd0 : sh_raw[26:14],
-		d1_ge27_a ? 14'd0 : sh_raw[13:0]
+		d1_ge27_b_b[0] ? 13'd0 : sh_raw[26:14],
+		d1_ge27_a_b[0] ? 14'd0 : sh_raw[13:0]
+	};
+	wire [19:0] sh_s0 = {
+		d1_ge27_b_b[1] ? 6'd0 : sh_raw[19:14],
+		d1_ge27_a_b[1] ? 14'd0 : sh_raw[13:0]
+	};
+	wire [19:0] sh_s1 = {
+		d1_ge27_b_b[1] ? 6'd0 : sh_raw[19:14],
+		d1_ge27_a_b[2] ? 14'd0 : sh_raw[13:0]
 	};
 	wire [26:0] stk_mask;
 	genvar gsk;
@@ -2062,8 +2097,8 @@ module atg_su_lane_fp_sub (
 		r_px2  <= {r_mx1, 3'b000};
 		r_px2_sum <= {r_mx1, 3'b000};
 		r_py2  <= {sh[26:1], sh[0] | stk};
-		r_py2_sum0 <= {py2_hi_in, sh[19:1], sh[0] | stk};
-		r_py2_sum1 <= {py2_hi_in, sh[19:1], sh[0] | stk};
+		r_py2_sum0 <= {py2_hi_in, sh_s0[19:1], sh_s0[0] | stk};
+		r_py2_sum1 <= {py2_hi_in, sh_s1[19:1], sh_s1[0] | stk};
 	end
 
 	/* Stage 3: 12b+8b+8b carry-select add/sub (only 2 carry mux stages -> <= 12 cmos3). */

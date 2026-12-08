@@ -216,27 +216,36 @@ module atg_tu_fma #(
 	assign c_tag = t3;
 	(* extract_reset = "no", max_fanout = 16 *) reg [31:0] c4;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg sc4_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [7:0] c4_ec_r [0:7];
+	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [7:0] c4_ec_r [0:8];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [20:0] zc4_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [24:0] zc4_lo_r;
+	wire zc4_cmp_raw = (c_val[30:23] == 8'd0);
+	wire [2:0] zc4_cmp_b;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_zc4_0 (.O(zc4_cmp_b[0]), .I0(zc4_cmp_raw));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_zc4_1 (.O(zc4_cmp_b[1]), .I0(zc4_cmp_raw));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_zc4_2 (.O(zc4_cmp_b[2]), .I0(zc4_cmp_raw));
+`else
+	assign zc4_cmp_b = {3{zc4_cmp_raw}};
+`endif
 	always @(posedge clk) begin
 		c4 <= c_val;
 		sc4_r <= c_val[31];
-		for (jm = 0; jm < 8; jm = jm + 1)
+		for (jm = 0; jm < 9; jm = jm + 1)
 			c4_ec_r[jm] <= c_val[30:23];
-		zc4_r <= {21{(c_val[30:23] == 8'd0)}};
-		zc4_lo_r <= {25{(c_val[30:23] == 8'd0)}};
+		zc4_r <= {{11{zc4_cmp_b[1]}}, {10{zc4_cmp_b[0]}}};
+		zc4_lo_r <= {{13{zc4_cmp_b[2]}}, {12{zc4_cmp_b[1]}}};
 	end
 
 	/* ---- A1: the addend ---- */
-	wire [7:0] ec = c4_ec_r[0];
+	wire [7:0] ec = c4_ec_r[8];
 	wire zc = zc4_r[9];
 	wire mc_nz_lo_a = (c4[5:0]   != 6'd0);
 	wire mc_nz_lo_b = (c4[11:6]  != 6'd0);
 	wire mc_nz_hi_a = (c4[17:12] != 6'd0);
 	wire mc_nz_hi_b = (c4[22:18] != 5'd0);
 	wire mc_nz = mc_nz_lo_a || mc_nz_lo_b || mc_nz_hi_a || mc_nz_hi_b;
-	wire ec_ff    = (c4_ec_r[0] == 8'hFF);
+	wire ec_ff    = (c4_ec_r[8] == 8'hFF);
 	wire ec_ff_lo0 = (c4_ec_r[1] == 8'hFF);
 	wire ec_ff_lo1 = (c4_ec_r[4] == 8'hFF);
 	wire ec_ff_nz  = (c4_ec_r[2] == 8'hFF);

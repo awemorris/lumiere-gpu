@@ -394,6 +394,12 @@ module atg_rx_fix2f_pipe_split #(
 	wire sign_w_a = (SIGNED != 0) ? i_v[W-1]   : 1'b0;
 	wire sign_w_b = (SIGNED != 0) ? i_v_b[W-1] : 1'b0;
 	wire sign_w_c = (SIGNED != 0) ? i_sign_c   : 1'b0;
+	wire sign_w_c_b;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sgnc_b (.I0(sign_w_c), .O(sign_w_c_b));
+`else
+	assign sign_w_c_b = sign_w_c;
+`endif
 	wire [W-1:0] m_w;
 	wire m_co_unused;
 	generate
@@ -438,7 +444,7 @@ module atg_rx_fix2f_pipe_split #(
 		assign or_lo[23] = iv_o9_0_b    | iv_o9_1_b    | iv_o3_b[6]   | iv_pad_b[21] | iv_pad_b[22];
 		genvar g_ab;
 		for (g_ab = 0; g_ab < W; g_ab = g_ab + 1) begin : g_abs_bit
-			wire s_bit = (g_ab < 7) ? sign_w_a : ((g_ab < 14) ? sign_w_b : sign_w_c);
+			wire s_bit = (g_ab < 7) ? sign_w_a : ((g_ab < 14) ? sign_w_b : ((g_ab < 17) ? sign_w_c : sign_w_c_b));
 			wire v_bit = (g_ab < 15) ? i_v[g_ab] : i_v_b[g_ab];
 			assign m_w[g_ab] = v_bit ^ (s_bit & or_lo[g_ab]);
 		end
@@ -462,7 +468,7 @@ module atg_rx_fix2f_pipe_split #(
 	(* extract_reset = "no" *) reg r_sign1;
 	always @(posedge clk) begin
 		r_m1    <= m24_w;
-		r_sign1 <= sign_w_c;
+		r_sign1 <= sign_w_c_b;
 	end
 
 	atg_rx_fix2f_s2to5 #(.E0(E0)) u_s2to5 (

@@ -390,6 +390,20 @@ module atg_su_sched #(
 		end
 	end
 
+	wire vl_go_w, vl_go_w2, vl_go_k_in, vl_go_i_in, vl_go_m_in;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgw  (.I0(vl_go), .O(vl_go_w));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgw2 (.I0(vl_go), .O(vl_go_w2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgk  (.I0(vl_go), .O(vl_go_k_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgi  (.I0(vl_go), .O(vl_go_i_in));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vgm  (.I0(vl_go), .O(vl_go_m_in));
+`else
+	assign vl_go_w = vl_go;
+	assign vl_go_w2 = vl_go;
+	assign vl_go_k_in = vl_go;
+	assign vl_go_i_in = vl_go;
+	assign vl_go_m_in = vl_go;
+`endif
 	wire [1:0] vl_go_k;
 	wire [1:0] fl_go_k;
 	wire [1:0] fl_go_fa;
@@ -399,33 +413,34 @@ module atg_su_sched #(
 	genvar gwev;
 	generate
 		for (gwev = 0; gwev < 5; gwev = gwev + 1) begin : g_go_we_fan
-			wire vgw = vl_go && en_post_r8[gwev];
-			wire fgw = fl_go && en_post_r9[gwev];
+			wire vgw = ((gwev < 3) ? vl_go_w : vl_go_w2) && en_post_r8[gwev];
+			wire fgw_a = fl_go && en_post_r9[gwev];
+			wire fgw_b = fl_go && en_post_r9[8 + gwev];
 			assign vl_go_we[gwev*2]     = vgw;
 			assign vl_go_we[gwev*2 + 1] = vgw;
-			assign fl_go_we[gwev*2]     = fgw;
-			assign fl_go_we[gwev*2 + 1] = fgw;
+			assign fl_go_we[gwev*2]     = fgw_a;
+			assign fl_go_we[gwev*2 + 1] = fgw_b;
 		end
 	endgenerate
 	wire [4:0] vl_go_m, fl_go_m;
 	genvar gvk;
 	generate
 		for (gvk = 0; gvk < 2; gvk = gvk + 1) begin : g_go_fan
-			assign vl_go_k[gvk] = vl_go && en_post_r0[gvk];
+			assign vl_go_k[gvk] = vl_go_k_in && en_post_r0[gvk];
 		end
 		for (gvk = 0; gvk < 2; gvk = gvk + 1) begin : g_fl_fan
 			assign fl_go_k[gvk]  = fl_go && en_post_r1[gvk];
 			assign fl_go_fa[gvk] = fl_go && en_post_r1[2 + gvk];
 		end
 		for (gvk = 0; gvk < 2; gvk = gvk + 1) begin : g_go_info_fan
-			assign vl_go_info[gvk] = vl_go && en_post_r3[gvk];
+			assign vl_go_info[gvk] = vl_go_i_in && en_post_r3[gvk];
 		end
 		assign vl_go_info[3:2] = 2'd0;
 		for (gvk = 0; gvk < 4; gvk = gvk + 1) begin : g_fl_hi_fan
 			assign fl_go_hi[gvk] = fl_go && en_post_r4[gvk];
 		end
 		for (gvk = 0; gvk < 5; gvk = gvk + 1) begin : g_mask_go_fan
-			assign vl_go_m[gvk] = vl_go && en_post_r3[8 + gvk];
+			assign vl_go_m[gvk] = vl_go_m_in && en_post_r3[8 + gvk];
 			assign fl_go_m[gvk] = fl_go && en_post_r1[8 + gvk];
 		end
 	endgenerate
@@ -451,6 +466,12 @@ module atg_su_sched #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] vl_s, fl_s;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [10*WARP_W-1:0] vl_s_info, fl_s_info;
 	(* keep = "true" *) wire cs_try  = cs_act && !launching && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
+	wire cs_try_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cstryb (.I0(cs_try), .O(cs_try_b));
+`else
+	assign cs_try_b = cs_try;
+`endif
 	(* keep = "true" *) wire cs_skip_raw = cs_act && !launching && !mine_wg;
 	wire cs_skip, cs_skip_ctl;
 `ifdef SYNTH_KINTEX7
@@ -639,7 +660,7 @@ module atg_su_sched #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] last_warp_oh, last_warp_oh_pc, last_warp_oh_f0, last_warp_oh_f1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg active_valid, active_valid_pc, active_valid_f0, active_valid_f1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg hold_v, hold_v_pc, hold_v_f0, hold_v_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg hold_v_pc_b, hold_v_f0_b, hold_v_f1_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg hold_v_pc_b, hold_v_pc_c0, hold_v_pc_c1, hold_v_pc_c2, hold_v_pc_c3, hold_v_pc_d, hold_v_pc_e, hold_v_f0_b, hold_v_f1_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] hold_w, hold_w_pc, hold_w_f0, hold_w_f1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] hold_oh, hold_oh_pc, hold_oh_f0, hold_oh_f1;
 
@@ -658,6 +679,12 @@ module atg_su_sched #(
 	wire [4*NWARPS-1:0] lwoh_arr    = {last_warp_oh_f1, last_warp_oh_f0, last_warp_oh_pc, last_warp_oh};
 	wire [3:0]          av_arr      = {active_valid_f1, active_valid_f0, active_valid_pc, active_valid};
 	wire [3:0]          hv_arr      = {hold_v_f1, hold_v_f0, hold_v_pc, hold_v};
+	wire [3:0]          hv_arr_b    = {hold_v_f1, hold_v_f0, hold_v_pc_c0, hold_v};
+	wire [3:0]          hv_arr_c1   = {hold_v_f1, hold_v_f0, hold_v_pc_c1, hold_v};
+	wire [3:0]          hv_arr_c2   = {hold_v_f1, hold_v_f0, hold_v_pc_c2, hold_v};
+	wire [3:0]          hv_arr_c3   = {hold_v_f1, hold_v_f0, hold_v_pc_c3, hold_v};
+	wire [3:0]          hv_arr_d    = {hold_v_f1, hold_v_f0, hold_v_pc_d, hold_v};
+	wire [3:0]          hv_arr_e    = {hold_v_f1, hold_v_f0, hold_v_pc_e, hold_v};
 	wire [4*WARP_W-1:0] hw_arr      = {hold_w_f1, hold_w_f0, hold_w_pc, hold_w};
 	wire [4*NWARPS-1:0] hoh_arr     = {hold_oh_f1, hold_oh_f0, hold_oh_pc, hold_oh};
 	wire [4*NWARPS-1:0] fix_mux_arr;
@@ -676,6 +703,12 @@ module atg_su_sched #(
 			wire [NWARPS-1:0] slwoh = lwoh_arr[gsel*NWARPS +: NWARPS];
 			wire              sav = av_arr[gsel];
 			wire              shv = hv_arr[gsel];
+			wire              shv_b = hv_arr_b[gsel];
+			wire              shv_c1 = hv_arr_c1[gsel];
+			wire              shv_c2 = hv_arr_c2[gsel];
+			wire              shv_c3 = hv_arr_c3[gsel];
+			wire              shv_d = hv_arr_d[gsel];
+			wire              shv_e = hv_arr_e[gsel];
 			wire [WARP_W-1:0] shw = hw_arr[gsel*WARP_W +: WARP_W];
 			wire [NWARPS-1:0] shoh = hoh_arr[gsel*NWARPS +: NWARPS];
 			wire s_active_live = sav && |(slwoh & sc);
@@ -698,11 +731,11 @@ module atg_su_sched #(
 				wire w1_win  = w1_ok13 && w1_ok02;
 				wire w2_win  = w2_ok23 && w2_ok01;
 				wire w3_win  = w3_ok03 && w3_ok12;
-				wire [3:0] fix_oh  = shv ? shoh : slwoh;
-				wire [WARP_W-1:0] fixed_w = shv ? shw : slw;
+				wire [3:0] fix_oh  = {(shv_c3 ? shoh[3] : slwoh[3]), (shv_c2 ? shoh[2] : slwoh[2]), (shv_c1 ? shoh[1] : slwoh[1]), (shv_b ? shoh[0] : slwoh[0])};
+				wire [WARP_W-1:0] fixed_w = shv_d ? shw : slw;
 				wire [3:0] gto_oh  = {w3_win, w2_win, w1_win, w0_win};
 				assign fsel_arr[gsel*WARP_W +: WARP_W] = (gsel == 0) ? (s_uf_sel ? fixed_w : {(!w0_win && !w1_win), (!w0_win && !w2_win)}) : {WARP_W{1'b0}};
-				assign fsel_v_arr[gsel]                 = shv || (|sc);
+				assign fsel_v_arr[gsel]                 = shv_e || (|sc);
 				assign fix_mux_arr[gsel*NWARPS +: NWARPS]  = (gsel == 0) ? {NWARPS{1'b0}} : fix_oh;
 				assign cand_sel_arr[gsel*NWARPS +: NWARPS] = (gsel == 0) ? {NWARPS{1'b0}} : gto_oh;
 				assign ufm_lo_arr[gsel]                    = s_uf_lo;
@@ -800,11 +833,28 @@ module atg_su_sched #(
 	wire [4:0] fb_v_fa_sl;
 	wire [5*WARP_W-1:0] fb_w_fa_sl;
 	wire [9:0] fb_k_fa_sl;
+	wire [3:0] wc_valid_g;
+	wire [WARP_W-1:0] wc_warp_g [0:3];
+`ifdef SYNTH_KINTEX7
+	genvar gwcb, gwcw;
+	generate
+		for (gwcb = 0; gwcb < 4; gwcb = gwcb + 1) begin : g_wc_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcvb (.I0(wc_valid), .O(wc_valid_g[gwcb]));
+			for (gwcw = 0; gwcw < WARP_W; gwcw = gwcw + 1) begin : g_wcw_b
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcwb (.I0(wc_warp[gwcw]), .O(wc_warp_g[gwcb][gwcw]));
+			end
+		end
+	endgenerate
+`else
+	assign wc_valid_g = {4{wc_valid}};
+	assign wc_warp_g[0] = wc_warp; assign wc_warp_g[1] = wc_warp;
+	assign wc_warp_g[2] = wc_warp; assign wc_warp_g[3] = wc_warp;
+`endif
 	genvar gfas;
 	generate
 		for (gfas = 0; gfas < 6; gfas = gfas + 1) begin : g_fa_wc_en
-			assign wc_v_fa_sl[gfas]                  = wc_valid && en_post_r5[gfas];
-			assign wc_w_fa_sl[gfas*WARP_W +: WARP_W] = wc_warp & {WARP_W{en_post_r5[gfas]}};
+			assign wc_v_fa_sl[gfas]                  = wc_valid_g[gfas / 3] && en_post_r5[gfas];
+			assign wc_w_fa_sl[gfas*WARP_W +: WARP_W] = wc_warp_g[gfas / 3] & {WARP_W{en_post_r5[gfas]}};
 		end
 		for (gfas = 0; gfas < 5; gfas = gfas + 1) begin : g_fa_ft_en
 			assign fb_v_fa_sl[gfas]                  = fb_valid && en_post_r5[6 + gfas];
@@ -1151,8 +1201,8 @@ module atg_su_sched #(
 	wire fb_v_st = fb_valid && en_post_r1[14];
 	wire [WARP_W-1:0] fb_w_st = fb_warp & {WARP_W{en_post_r1[14]}};
 	wire [1:0] fb_k_st = fb_kind & {2{en_post_r1[14]}};
-	wire wc_v_st = wc_valid && en_post_r1[15];
-	wire [WARP_W-1:0] wc_w_st = wc_warp & {WARP_W{en_post_r1[15]}};
+	wire wc_v_st = wc_valid_g[2] && en_post_r1[15];
+	wire [WARP_W-1:0] wc_w_st = wc_warp_g[2] & {WARP_W{en_post_r1[15]}};
 	wire [1:0] wc_op_st = wc_op & {2{en_post_r1[15]}};
 	wire [2:0] wc_nxt_op_w = (wc_op_st == 2'd3) ? S_FREE : (wc_op_st == 2'd1) ? S_ENDED : (wc_op_st == 2'd2) ? S_BAR : S_READY;
 	wire       wc_op_is_0  = (wc_op_st == 2'd0);
@@ -1263,7 +1313,7 @@ module atg_su_sched #(
 			tag <= {(NWARPS*4){1'b0}};
 			{rr, hold_v, hold_w} <= {(2*WARP_W+1){1'b0}};
 			{hold_v_pc, hold_v_f0, hold_v_f1} <= 3'b000;
-			{hold_v_pc_b, hold_v_f0_b, hold_v_f1_b} <= 3'b000;
+			{hold_v_pc_b, hold_v_pc_c0, hold_v_pc_c1, hold_v_pc_c2, hold_v_pc_c3, hold_v_pc_d, hold_v_pc_e, hold_v_f0_b, hold_v_f1_b} <= 9'd0;
 			{hold_w_pc, hold_w_f0, hold_w_f1} <= {(3*WARP_W){1'b0}};
 			rr_ge_r  <= {NWARPS{1'b1}};
 			rr_ge_pc <= {NWARPS{1'b1}};
@@ -1354,7 +1404,13 @@ module atg_su_sched #(
 			hold_v_pc <= fsel_v_arr[1] && !f_ready_ctl;
 			hold_v_f0 <= fsel_v_arr[2] && !f_ready_ctl;
 			hold_v_f1 <= fsel_v_arr[3] && !f_ready_ctl;
-			hold_v_pc_b <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_b  <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_c0 <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_c1 <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_c2 <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_c3 <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_d <= fsel_v_arr[1] && !f_ready_ctl;
+			hold_v_pc_e <= fsel_v_arr[1] && !f_ready_ctl;
 			hold_v_f0_b <= fsel_v_arr[2] && !f_ready_ctl;
 			hold_v_f1_b <= fsel_v_arr[3] && !f_ready_ctl;
 			hold_w    <= fsel_arr[0*WARP_W +: WARP_W];
@@ -1433,8 +1489,9 @@ module atg_su_sched #(
 				launching_vg <= 1'b1;
 				launching_st <= 1'b1;
 				wk <= 4'd0;
-				wk_is_last_r <= {13{(nw == 4'd1)}};
 			end
+			if (cs_try_b)
+				wk_is_last_r <= {13{(nw == 4'd1)}};
 			if (rot_step_en) begin
 				rot        <= rot_last ? 8'd0 : rot1[7:0];
 				rot_last_r <= rot_last ? (NSU_M1 == 32'd0) : ({23'd0, rot1} == NSU_M1);
@@ -1492,10 +1549,10 @@ module atg_su_sched #(
 	wire [WARP_W-1:0] fb_w_pc1 = fb_warp & {WARP_W{en_post_r1[13]}};
 	wire [1:0] fb_k_pc0 = fb_kind & {2{en_post_r1[12]}};
 	wire [1:0] fb_k_pc1 = fb_kind & {2{en_post_r1[13]}};
-	wire wc_v_pc0 = wc_valid && en_post_r1[12];
-	wire wc_v_pc1 = wc_valid && en_post_r1[13];
-	wire [WARP_W-1:0] wc_w_pc0 = wc_warp & {WARP_W{en_post_r1[12]}};
-	wire [WARP_W-1:0] wc_w_pc1 = wc_warp & {WARP_W{en_post_r1[13]}};
+	wire wc_v_pc0 = wc_valid_g[3] && en_post_r1[12];
+	wire wc_v_pc1 = wc_valid_g[3] && en_post_r1[13];
+	wire [WARP_W-1:0] wc_w_pc0 = wc_warp_g[3] & {WARP_W{en_post_r1[12]}};
+	wire [WARP_W-1:0] wc_w_pc1 = wc_warp_g[3] & {WARP_W{en_post_r1[13]}};
 
 	genvar gwp;
 	generate

@@ -265,11 +265,23 @@ module atg_su_dec #(
 		wire            p0_valid;
 		wire            p0_out_ready;
 		wire [P0_W-1:0] p0_out_vec;
+		wire [10:0]     d_valid_b;
+		wire [10:0]     p0_out_ready_b;
+`ifdef SYNTH_KINTEX7
+		genvar gdv;
+		for (gdv = 0; gdv < 11; gdv = gdv + 1) begin : g_dv_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dv_b (.I0(d_valid), .O(d_valid_b[gdv]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_or_b (.I0(p0_out_ready), .O(p0_out_ready_b[gdv]));
+		end
+`else
+		assign d_valid_b = {11{d_valid}};
+		assign p0_out_ready_b = {11{p0_out_ready}};
+`endif
 
 		am_skid #(.WIDTH(P0_W), .RST_DATA(0)) u_p0_sk (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(d_ready), .in_data(p0_in_vec),
-			.out_valid(p0_valid), .out_ready(p0_out_ready), .out_data(p0_out_vec)
+			.in_valid(d_valid_b[0]), .in_ready(d_ready), .in_data(p0_in_vec),
+			.out_valid(p0_valid), .out_ready(p0_out_ready_b[0]), .out_data(p0_out_vec)
 		);
 
 		wire [19:0] p0_t_in20 = {d_w1[21:17], d_w0[24:20], d_w0[14:12], d_w0[31:25]};
@@ -290,53 +302,53 @@ module atg_su_dec #(
 
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_op (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_op_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_op), .out_ready(p0_out_ready), .out_data(p0_op_vec)
+			.in_valid(d_valid_b[1]), .in_ready(p0_rdy_op_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_op), .out_ready(p0_out_ready_b[1]), .out_data(p0_op_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_oi (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_oi_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_oi), .out_ready(p0_out_ready), .out_data(p0_oi_vec)
+			.in_valid(d_valid_b[2]), .in_ready(p0_rdy_oi_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_oi), .out_ready(p0_out_ready_b[2]), .out_data(p0_oi_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_fp (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_fp_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_fp), .out_ready(p0_out_ready), .out_data(p0_fp_vec)
+			.in_valid(d_valid_b[3]), .in_ready(p0_rdy_fp_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_fp), .out_ready(p0_out_ready_b[3]), .out_data(p0_fp_vec)
 		);
 		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth0 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot0_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot0), .out_ready(p0_out_ready), .out_data(p0_oth0_vec)
+			.in_valid(d_valid_b[4]), .in_ready(p0_rdy_ot0_un), .in_data(p0_t_in27),
+			.out_valid(p0_v_ot0), .out_ready(p0_out_ready_b[4]), .out_data(p0_oth0_vec)
 		);
 		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth0b (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot0b_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot0b), .out_ready(p0_out_ready), .out_data(p0_oth0b_vec)
+			.in_valid(d_valid_b[5]), .in_ready(p0_rdy_ot0b_un), .in_data(p0_t_in27),
+			.out_valid(p0_v_ot0b), .out_ready(p0_out_ready_b[5]), .out_data(p0_oth0b_vec)
 		);
 		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth1 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot1_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot1), .out_ready(p0_out_ready), .out_data(p0_oth1_vec)
+			.in_valid(d_valid_b[6]), .in_ready(p0_rdy_ot1_un), .in_data(p0_t_in27),
+			.out_valid(p0_v_ot1), .out_ready(p0_out_ready_b[6]), .out_data(p0_oth1_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c0 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c0_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c0), .out_ready(p0_out_ready), .out_data(p0_c0_vec)
+			.in_valid(d_valid_b[7]), .in_ready(p0_rdy_c0_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_c0), .out_ready(p0_out_ready_b[7]), .out_data(p0_c0_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c1 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c1_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c1), .out_ready(p0_out_ready), .out_data(p0_c1_vec)
+			.in_valid(d_valid_b[8]), .in_ready(p0_rdy_c1_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_c1), .out_ready(p0_out_ready_b[8]), .out_data(p0_c1_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c2 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c2_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c2), .out_ready(p0_out_ready), .out_data(p0_c2_vec)
+			.in_valid(d_valid_b[9]), .in_ready(p0_rdy_c2_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_c2), .out_ready(p0_out_ready_b[9]), .out_data(p0_c2_vec)
 		);
 		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c3 (
 			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c3_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c3), .out_ready(p0_out_ready), .out_data(p0_c3_vec)
+			.in_valid(d_valid_b[10]), .in_ready(p0_rdy_c3_un), .in_data(p0_t_in20),
+			.out_valid(p0_v_c3), .out_ready(p0_out_ready_b[10]), .out_data(p0_c3_vec)
 		);
 
 		wire [31:0] p0_w1, p0_w0;

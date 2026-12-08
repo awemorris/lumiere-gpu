@@ -116,7 +116,9 @@ module atg_su_div #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_idle_rep;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] st_ret_rep;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] st_div_rep;
+`ifndef SYNTH_KINTEX7
 	(* keep = "true", equivalent_register_removal = "no" *) reg [27:0] st_div_op_v, step_ph_op_v, s_load_op_v, s_end_op_v;
+`endif
 	(* keep = "true", equivalent_register_removal = "no" *) reg rop0_a, rop0_b, rop0_c, rop0_d;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] s_load_d0a_v, s_load_d0b_v, s_load_nb_v, s_end_d0a_v, s_end_d0b_v;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_load_ctl0, s_load_ctl1, s_load_ctl2, s_load_ctl3, s_load_cur;
@@ -173,7 +175,7 @@ module atg_su_div #(
 	reg s_load_r, s_end_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_load_r2, s_load_r3, s_load_r4, s_load_r5, s_end_r2;
 	(* dont_touch = "true" *) reg step_ph, step_ph_b, step_ph_c, step_ph_d, step_ph_s;
-	(* keep = "true", equivalent_register_removal = "no" *) reg step_ph_f0, step_ph_f1, step_ph_f2, step_ph_f3, step_ph_f4, step_ph_f5;
+	(* keep = "true", equivalent_register_removal = "no" *) reg step_ph_f0, step_ph_f1, step_ph_f2, step_ph_f3, step_ph_f4, step_ph_f4b, step_ph_f5, step_ph_f5b, step_ph_f5c;
 	wire step_ph_e;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sphe (.I0(step_ph), .O(step_ph_e));
@@ -712,32 +714,32 @@ module atg_su_div #(
 	wire sgn_lb31_h0 = !((gdh == 0) ? rop0_a : rop0_c) && lb31_b[gdh] && en_post_div8[13 + gdh];
 	wire sgn_lb31_h1 = !((gdh == 0) ? rop0_b : rop0_d) && lb31_b[gdh] && ((gdh == 0) ? en_post_div8[15] : en_post_div9[7]);
 	localparam integer OP_B = gdh * 14;
-	wire load_dn0_a = st_div_op_v[OP_B + 0]  && step_ph_op_v[OP_B + 0]  && s_load_op_v[OP_B + 0];
-	wire load_dn0_b = st_div_op_v[OP_B + 1]  && step_ph_op_v[OP_B + 1]  && s_load_op_v[OP_B + 1];
-	wire load_dn1_a = st_div_op_v[OP_B + 2]  && step_ph_op_v[OP_B + 2]  && s_load_op_v[OP_B + 2];
-	wire load_dn1_b = st_div_op_v[OP_B + 3]  && step_ph_op_v[OP_B + 3]  && s_load_op_v[OP_B + 3];
-	wire step_dn0_a = st_div_op_v[OP_B + 0]  && step_ph_op_v[OP_B + 0]  && !s_load_op_v[OP_B + 0] && !s_end_op_v[OP_B + 0];
-	wire step_dn0_b = st_div_op_v[OP_B + 1]  && step_ph_op_v[OP_B + 1]  && !s_load_op_v[OP_B + 1] && !s_end_op_v[OP_B + 1];
-	wire step_dn1_a = st_div_op_v[OP_B + 2]  && step_ph_op_v[OP_B + 2]  && !s_load_op_v[OP_B + 2] && !s_end_op_v[OP_B + 2];
-	wire step_dn1_b = st_div_op_v[OP_B + 3]  && step_ph_op_v[OP_B + 3]  && !s_load_op_v[OP_B + 3] && !s_end_op_v[OP_B + 3];
-	wire load_dd0   = st_div_op_v[OP_B + 4]  && step_ph_op_v[OP_B + 4]  && s_load_op_v[OP_B + 4];
-	wire load_dd1   = st_div_op_v[OP_B + 5]  && step_ph_op_v[OP_B + 5]  && s_load_op_v[OP_B + 5];
-	wire load_q0_a  = st_div_op_v[OP_B + 6]  && step_ph_op_v[OP_B + 6]  && s_load_op_v[OP_B + 6];
-	wire load_q0_b  = st_div_op_v[OP_B + 7]  && step_ph_op_v[OP_B + 7]  && s_load_op_v[OP_B + 7];
-	wire load_q1_a  = st_div_op_v[OP_B + 8]  && step_ph_op_v[OP_B + 8]  && s_load_op_v[OP_B + 8];
-	wire load_q1_b  = st_div_op_v[OP_B + 9]  && step_ph_op_v[OP_B + 9]  && s_load_op_v[OP_B + 9];
-	wire step_q0_a  = st_div_op_v[OP_B + 6]  && step_ph_op_v[OP_B + 6]  && !s_load_op_v[OP_B + 6] && !s_end_op_v[OP_B + 6];
-	wire step_q0_b  = st_div_op_v[OP_B + 7]  && step_ph_op_v[OP_B + 7]  && !s_load_op_v[OP_B + 7] && !s_end_op_v[OP_B + 7];
-	wire step_q1_a  = st_div_op_v[OP_B + 8]  && step_ph_op_v[OP_B + 8]  && !s_load_op_v[OP_B + 8] && !s_end_op_v[OP_B + 8];
-	wire step_q1_b  = st_div_op_v[OP_B + 9]  && step_ph_op_v[OP_B + 9]  && !s_load_op_v[OP_B + 9] && !s_end_op_v[OP_B + 9];
-	wire load_r0_a  = st_div_op_v[OP_B + 10] && step_ph_op_v[OP_B + 10] && s_load_op_v[OP_B + 10];
-	wire load_r0_b  = st_div_op_v[OP_B + 11] && step_ph_op_v[OP_B + 11] && s_load_op_v[OP_B + 11];
-	wire load_r1_a  = st_div_op_v[OP_B + 12] && step_ph_op_v[OP_B + 12] && s_load_op_v[OP_B + 12];
-	wire load_r1_b  = st_div_op_v[OP_B + 13] && step_ph_op_v[OP_B + 13] && s_load_op_v[OP_B + 13];
-	wire step_r0_a  = st_div_op_v[OP_B + 10] && step_ph_op_v[OP_B + 10] && !s_load_op_v[OP_B + 10] && !s_end_op_v[OP_B + 10];
-	wire step_r0_b  = st_div_op_v[OP_B + 11] && step_ph_op_v[OP_B + 11] && !s_load_op_v[OP_B + 11] && !s_end_op_v[OP_B + 11];
-	wire step_r1_a  = st_div_op_v[OP_B + 12] && step_ph_op_v[OP_B + 12] && !s_load_op_v[OP_B + 12] && !s_end_op_v[OP_B + 12];
-	wire step_r1_b  = st_div_op_v[OP_B + 13] && step_ph_op_v[OP_B + 13] && !s_load_op_v[OP_B + 13] && !s_end_op_v[OP_B + 13];
+	(* dont_touch = "true" *) wire load_dn0_a = st_div_op_v[OP_B + 0]  && step_ph_op_v[OP_B + 0]  && s_load_op_v[OP_B + 0];
+	(* dont_touch = "true" *) wire load_dn0_b = st_div_op_v[OP_B + 1]  && step_ph_op_v[OP_B + 1]  && s_load_op_v[OP_B + 1];
+	(* dont_touch = "true" *) wire load_dn1_a = st_div_op_v[OP_B + 2]  && step_ph_op_v[OP_B + 2]  && s_load_op_v[OP_B + 2];
+	(* dont_touch = "true" *) wire load_dn1_b = st_div_op_v[OP_B + 3]  && step_ph_op_v[OP_B + 3]  && s_load_op_v[OP_B + 3];
+	(* dont_touch = "true" *) wire step_dn0_a = st_div_op_v[OP_B + 0]  && step_ph_op_v[OP_B + 0]  && !s_load_op_v[OP_B + 0] && !s_end_op_v[OP_B + 0];
+	(* dont_touch = "true" *) wire step_dn0_b = st_div_op_v[OP_B + 1]  && step_ph_op_v[OP_B + 1]  && !s_load_op_v[OP_B + 1] && !s_end_op_v[OP_B + 1];
+	(* dont_touch = "true" *) wire step_dn1_a = st_div_op_v[OP_B + 2]  && step_ph_op_v[OP_B + 2]  && !s_load_op_v[OP_B + 2] && !s_end_op_v[OP_B + 2];
+	(* dont_touch = "true" *) wire step_dn1_b = st_div_op_v[OP_B + 3]  && step_ph_op_v[OP_B + 3]  && !s_load_op_v[OP_B + 3] && !s_end_op_v[OP_B + 3];
+	(* dont_touch = "true" *) wire load_dd0   = st_div_op_v[OP_B + 4]  && step_ph_op_v[OP_B + 4]  && s_load_op_v[OP_B + 4];
+	(* dont_touch = "true" *) wire load_dd1   = st_div_op_v[OP_B + 5]  && step_ph_op_v[OP_B + 5]  && s_load_op_v[OP_B + 5];
+	(* dont_touch = "true" *) wire load_q0_a  = st_div_op_v[OP_B + 6]  && step_ph_op_v[OP_B + 6]  && s_load_op_v[OP_B + 6];
+	(* dont_touch = "true" *) wire load_q0_b  = st_div_op_v[OP_B + 7]  && step_ph_op_v[OP_B + 7]  && s_load_op_v[OP_B + 7];
+	(* dont_touch = "true" *) wire load_q1_a  = st_div_op_v[OP_B + 8]  && step_ph_op_v[OP_B + 8]  && s_load_op_v[OP_B + 8];
+	(* dont_touch = "true" *) wire load_q1_b  = st_div_op_v[OP_B + 9]  && step_ph_op_v[OP_B + 9]  && s_load_op_v[OP_B + 9];
+	(* dont_touch = "true" *) wire step_q0_a  = st_div_op_v[OP_B + 6]  && step_ph_op_v[OP_B + 6]  && !s_load_op_v[OP_B + 6] && !s_end_op_v[OP_B + 6];
+	(* dont_touch = "true" *) wire step_q0_b  = st_div_op_v[OP_B + 7]  && step_ph_op_v[OP_B + 7]  && !s_load_op_v[OP_B + 7] && !s_end_op_v[OP_B + 7];
+	(* dont_touch = "true" *) wire step_q1_a  = st_div_op_v[OP_B + 8]  && step_ph_op_v[OP_B + 8]  && !s_load_op_v[OP_B + 8] && !s_end_op_v[OP_B + 8];
+	(* dont_touch = "true" *) wire step_q1_b  = st_div_op_v[OP_B + 9]  && step_ph_op_v[OP_B + 9]  && !s_load_op_v[OP_B + 9] && !s_end_op_v[OP_B + 9];
+	(* dont_touch = "true" *) wire load_r0_a  = st_div_op_v[OP_B + 10] && step_ph_op_v[OP_B + 10] && s_load_op_v[OP_B + 10];
+	(* dont_touch = "true" *) wire load_r0_b  = st_div_op_v[OP_B + 11] && step_ph_op_v[OP_B + 11] && s_load_op_v[OP_B + 11];
+	(* dont_touch = "true" *) wire load_r1_a  = st_div_op_v[OP_B + 12] && step_ph_op_v[OP_B + 12] && s_load_op_v[OP_B + 12];
+	(* dont_touch = "true" *) wire load_r1_b  = st_div_op_v[OP_B + 13] && step_ph_op_v[OP_B + 13] && s_load_op_v[OP_B + 13];
+	(* dont_touch = "true" *) wire step_r0_a  = st_div_op_v[OP_B + 10] && step_ph_op_v[OP_B + 10] && !s_load_op_v[OP_B + 10] && !s_end_op_v[OP_B + 10];
+	(* dont_touch = "true" *) wire step_r0_b  = st_div_op_v[OP_B + 11] && step_ph_op_v[OP_B + 11] && !s_load_op_v[OP_B + 11] && !s_end_op_v[OP_B + 11];
+	(* dont_touch = "true" *) wire step_r1_a  = st_div_op_v[OP_B + 12] && step_ph_op_v[OP_B + 12] && !s_load_op_v[OP_B + 12] && !s_end_op_v[OP_B + 12];
+	(* dont_touch = "true" *) wire step_r1_b  = st_div_op_v[OP_B + 13] && step_ph_op_v[OP_B + 13] && !s_load_op_v[OP_B + 13] && !s_end_op_v[OP_B + 13];
 `endif
 `ifdef SYNTH_KINTEX7
 		always @(posedge clk) begin
@@ -1026,10 +1028,12 @@ module atg_su_div #(
 			st_idle_rep  <= 8'hFF;
 			st_ret_rep   <= 2'd0;
 			st_div_rep   <= 12'd0;
+`ifndef SYNTH_KINTEX7
 			st_div_op_v  <= 28'd0;
 			step_ph_op_v <= 28'd0;
 			s_load_op_v  <= 28'hFFFFFFF;
 			s_end_op_v   <= 28'd0;
+`endif
 			li <= {LW{1'b0}};
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -1069,7 +1073,7 @@ module atg_su_div #(
 			step_ph_d <= 1'b0;
 			step_ph_s <= 1'b0;
 			step_ph_f0 <= 1'b0; step_ph_f1 <= 1'b0; step_ph_f2 <= 1'b0;
-			step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f5 <= 1'b0;
+			step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f4b <= 1'b0; step_ph_f5 <= 1'b0; step_ph_f5b <= 1'b0; step_ph_f5c <= 1'b0;
 			d0_bo16_r0 <= 1'b0;
 			d0_bo16_r1 <= 1'b0;
 			d0_bo16_r2 <= 1'b0;
@@ -1091,6 +1095,7 @@ module atg_su_div #(
 			end else if (st_div_rep[0] && step_ph_f0 && !s_load_r4 && s_end_r) begin
 				s_load_d0a_v <= 8'hFF; s_load_ctl0 <= 1'b1; s_load_ctl2 <= 1'b1;
 			end
+`ifndef SYNTH_KINTEX7
 			if (st_idle_rep[4] && mine && en_post_div15[1])
 				s_load_op_v[13:0] <= 14'h3FFF;
 			else if (st_div_rep[4] && step_ph_f0 && s_load_ctl0)
@@ -1103,11 +1108,12 @@ module atg_su_div #(
 				s_load_op_v[27:14] <= 14'd0;
 			else if (st_div_rep[5] && step_ph_f0 && !s_load_r4 && s_end_r)
 				s_load_op_v[27:14] <= 14'h3FFF;
+`endif
 			if (st_idle_rep[0] && mine && en_post_div7[7]) begin
 				s_load_d0b_v <= 8'hFF; s_load_ctl1 <= 1'b1; s_load_ctl3 <= 1'b1;
-			end else if (st_div_rep[0] && step_ph_f1 && s_load_ctl1) begin
+			end else if (st_div_rep[9] && step_ph_f1 && s_load_ctl1) begin
 				s_load_d0b_v <= 8'd0;  s_load_ctl1 <= 1'b0; s_load_ctl3 <= 1'b0;
-			end else if (st_div_rep[0] && step_ph_f1 && !s_load_r4 && s_end_r) begin
+			end else if (st_div_rep[9] && step_ph_f1 && !s_load_r4 && s_end_r) begin
 				s_load_d0b_v <= 8'hFF; s_load_ctl1 <= 1'b1; s_load_ctl3 <= 1'b1;
 			end
 			if (st_idle_rep[1] && mine && en_post_div7[8]) begin
@@ -1122,6 +1128,7 @@ module atg_su_div #(
 				s_load_nb_v <= 8'hFF; s_load_cur <= 1'b1;
 				s_end_ctl0  <= 1'b0;  s_end_ctl1 <= 1'b0; s_end_ctl2 <= 1'b0; s_end_ctl3 <= 1'b0;
 			end
+`ifndef SYNTH_KINTEX7
 			if (st_idle_rep[6] && mine && en_post_div15[3])
 				s_end_op_v[13:0] <= 14'd0;
 			else if (st_div_rep[6] && step_ph_f2 && s_load_cur)
@@ -1138,6 +1145,7 @@ module atg_su_div #(
 				s_end_op_v[27:14] <= 14'h3FFF;
 			else if (st_div_rep[7] && step_ph_f2 && !s_load_r2 && s_end_r)
 				s_end_op_v[27:14] <= 14'd0;
+`endif
 			if (st_idle_rep[1] && mine && en_post_div7[9]) begin
 				s_end_d0a_v <= 8'd0; s_end_cur <= 1'b0;
 			end else if (st_div_rep[1] && step_ph_f3 && s_load_r2) begin
@@ -1194,7 +1202,7 @@ module atg_su_div #(
 				step_ph_d <= 1'b0;
 				step_ph_s <= 1'b0;
 				step_ph_f0 <= 1'b0; step_ph_f1 <= 1'b0; step_ph_f2 <= 1'b0;
-				step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f5 <= 1'b0;
+				step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f4b <= 1'b0; step_ph_f5 <= 1'b0; step_ph_f5b <= 1'b0; step_ph_f5c <= 1'b0;
 			end else if (st_div_rep[3] && en_post_div8[4]) begin
 				if (!step_ph_f5) begin
 					step_ph   <= 1'b1;
@@ -1203,7 +1211,7 @@ module atg_su_div #(
 					step_ph_d <= 1'b1;
 					step_ph_s <= 1'b1;
 					step_ph_f0 <= 1'b1; step_ph_f1 <= 1'b1; step_ph_f2 <= 1'b1;
-					step_ph_f3 <= 1'b1; step_ph_f4 <= 1'b1; step_ph_f5 <= 1'b1;
+					step_ph_f3 <= 1'b1; step_ph_f4 <= 1'b1; step_ph_f4b <= 1'b1; step_ph_f5 <= 1'b1; step_ph_f5b <= 1'b1; step_ph_f5c <= 1'b1;
 				end else begin
 					step_ph <= 1'b0;
 					step_ph_b <= 1'b0;
@@ -1211,9 +1219,10 @@ module atg_su_div #(
 					step_ph_d <= 1'b0;
 					step_ph_s <= 1'b0;
 					step_ph_f0 <= 1'b0; step_ph_f1 <= 1'b0; step_ph_f2 <= 1'b0;
-					step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f5 <= 1'b0;
+					step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f4b <= 1'b0; step_ph_f5 <= 1'b0; step_ph_f5b <= 1'b0; step_ph_f5c <= 1'b0;
 				end
 			end
+`ifndef SYNTH_KINTEX7
 			if (st_idle_rep[6] && mine && en_post_div15[10])
 				step_ph_op_v[13:0] <= 14'd0;
 			else if (st_div_rep[6] && en_post_div15[11])
@@ -1221,12 +1230,13 @@ module atg_su_div #(
 			if (st_idle_rep[7] && mine && en_post_div15[12])
 				step_ph_op_v[27:14] <= 14'd0;
 			else if (st_div_rep[7] && en_post_div15[13])
-				step_ph_op_v[27:14] <= !step_ph_f4 ? 14'h3FFF : 14'd0;
-			if (st_div_rep[3] && step_ph_f5 && s_load_r5 && en_post_div8[5]) begin
+				step_ph_op_v[27:14] <= !step_ph_f4b ? 14'h3FFF : 14'd0;
+`endif
+			if (st_div_rep[3] && step_ph_f5b && s_load_r5 && en_post_div8[5]) begin
 				r32 <= 1'b0;
 				step <= 6'd1;
 				s_load_r <= 1'b0; s_load_r2 <= 1'b0; s_load_r3 <= 1'b0; s_load_r4 <= 1'b0; s_load_r5 <= 1'b0;
-			end else if (st_div_rep[3] && step_ph_f5 && !s_load_r5 && !s_end_r2 && en_post_div8[6]) begin
+			end else if (st_div_rep[3] && step_ph_f5c && !s_load_r5 && !s_end_r2 && en_post_div8[6]) begin
 				if (step == 6'd1) begin
 `ifdef SYNTH_KINTEX7
 					after_q_a0 <= ~after_rev_n;
@@ -1257,7 +1267,7 @@ module atg_su_div #(
 				end
 				r32 <= trial_pos ? d0[32] : r[31];
 				step <= step_next;
-			end else if (st_div_rep[3] && step_ph_f5 && !s_load_r5 && s_end_r2 && en_post_div9[15]) begin
+			end else if (st_div_rep[3] && step_ph_f5b && !s_load_r5 && s_end_r2 && en_post_div9[15]) begin
 				step <= 6'd0;
 				s_load_r <= 1'b1; s_load_r2 <= 1'b1; s_load_r3 <= 1'b1; s_load_r4 <= 1'b1; s_load_r5 <= 1'b1;
 			end

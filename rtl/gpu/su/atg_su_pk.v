@@ -237,7 +237,7 @@ module atg_su_pk #(
 		end
 `endif
 		wire [31:0] lb = {lb_hi, lb_lo};
-		wire sub_l;
+		wire sub_l, sub_l_hi;
 		wire [3:0] op_lo_l, op_hi_l;
 		wire [2:0] rm_lo_l, rm_hi_l;
 		wire sat_lo_l, sat_hi_l;
@@ -260,7 +260,11 @@ module atg_su_pk #(
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bovr_lo (.I0(ovr_lo_lane), .O(ovr_lo_l));
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bovr_hi (.I0(ovr_hi_lane), .O(ovr_hi_l));
 		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bsub    (.I0(sub),          .O(sub_l));
-		wire [15:0] un_h = sub_l ? la[31:16] : la[15:0];
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bsub_hi (.I0(sub),          .O(sub_l_hi));
+		wire [15:0] un_h = {
+			(sub_l_hi ? la[31:24] : la[15:8]),
+			(sub_l    ? la[23:16] : la[7:0])
+		};
 `elsif SYNTH_KINTEX_ULTRASCALE
 		genvar gob;
 		for (gob = 0; gob < 4; gob = gob + 1) begin : g_op_buf

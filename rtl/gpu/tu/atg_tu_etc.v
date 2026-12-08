@@ -295,7 +295,7 @@ module atg_tu_etc (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [13:0] rgbb0_rep;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] x_t_a [0:5], x_t_b [0:5], y_t_a [0:5], y_t_b [0:5];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] x_t_idx_a, x_t_idx_b;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] y_oh_a, y_oh_a2, y_oh_a3, y_oh_b;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] y_oh_a, y_oh_a2, y_oh_a3, y_oh_b, y_oh_b2;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] idv_a0_dmag0, idv_b0_dmag0, idv_a0_dmag1, idv_b0_dmag1, tm_a0_dmag, tm_b0_dmag, opq0_dmag;
 	(* extract_reset = "no" *) reg [5:0] r2_a0, g2_a0, b2_a0, r2_b0, g2_b0, b2_b0;
 	(* extract_reset = "no" *) reg h_ge_a0, h_ge_b0;
@@ -338,7 +338,7 @@ module atg_tu_etc (
 			fmt0_chi0 <= 3'd0; fmt0_chi1 <= 3'd0; fmt0_chi2 <= 3'd0;
 			rgbb0_rep <= 14'd0;
 			x_t_idx_a <= 2'd0; x_t_idx_b <= 2'd0;
-			y_oh_a    <= 4'd0; y_oh_a2   <= 4'd0; y_oh_a3   <= 4'd0; y_oh_b    <= 4'd0;
+			y_oh_a    <= 4'd0; y_oh_a2   <= 4'd0; y_oh_a3   <= 4'd0; y_oh_b    <= 4'd0; y_oh_b2   <= 4'd0;
 			idv_a0_dmag0 <= 4'd0; idv_b0_dmag0 <= 4'd0;
 			idv_a0_dmag1 <= 4'd0; idv_b0_dmag1 <= 4'd0;
 			tm_a0_dmag   <= 4'd0; tm_b0_dmag   <= 4'd0;
@@ -400,7 +400,7 @@ module atg_tu_etc (
 			rgbb0_rep[7:0]  <= {8{rgbb_i_raw}};
 			rgbb0_rep[13:8] <= {6{rgbb_i_raw_b}};
 			x_t_idx_a <= i_s;     x_t_idx_b <= i_s;
-			y_oh_a    <= y_oh_e0; y_oh_a2   <= y_oh_e0; y_oh_a3   <= y_oh_e0; y_oh_b    <= y_oh_e0;
+			y_oh_a    <= y_oh_e0; y_oh_a2   <= y_oh_e0; y_oh_a3   <= y_oh_e0; y_oh_b    <= y_oh_e0; y_oh_b2   <= y_oh_e0;
 			idv_a0_dmag0 <= {4{idv_wa}}; idv_b0_dmag0 <= {4{idv_wb}};
 			idv_a0_dmag1 <= {4{idv_wa}}; idv_b0_dmag1 <= {4{idv_wb}};
 			tm_a0_dmag   <= {4{tm_wa}};  tm_b0_dmag   <= {4{tm_wb}};
@@ -484,7 +484,7 @@ module atg_tu_etc (
 		sel16_1hot(wb_lo0[15:0],  x_oh_b, y_oh_b)
 	};
 	wire idx_a0_0_b = sel16_1hot(wa_lo0_b, x_oh_a, y_oh_a3);
-	wire idx_b0_0_b = sel16_1hot(wb_lo0_b, x_oh_b, y_oh_b);
+	wire idx_b0_0_b = sel16_1hot(wb_lo0_b, x_oh_b, y_oh_b2);
 	wire [1:0] idx_a0_b = {idx_a0[1], idx_a0_0_b};
 	wire [1:0] idx_b0_b = {idx_b0[1], idx_b0_0_b};
 	wire fmt0_ab0_v   = (fmt0_ab0   == 3'd2);

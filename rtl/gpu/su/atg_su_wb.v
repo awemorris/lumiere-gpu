@@ -596,16 +596,32 @@ module atg_su_wb #(
 	end
 	/* 8-bit byte slices for short result muxing (bounded fanout <= 9). */
 	wire [DW-1:0] sd_01_bus, sd_23_bus, sd_45_bus;
+`ifdef SYNTH_KINTEX7
+	wire [NS*16-1:0] sv_sd_b;
+	genvar gsvb;
+	for (gsvb = 0; gsvb < NS*8; gsvb = gsvb + 1) begin : g_sv_sd_b
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_svsd0 (.I0(s_valid_rep[gsvb]), .O(sv_sd_b[gsvb*2 + 0]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_svsd1 (.I0(s_valid_rep[gsvb]), .O(sv_sd_b[gsvb*2 + 1]));
+	end
+`endif
 	genvar gsd;
 	generate
 	for (gsd = 0; gsd < DW / 8; gsd = gsd + 1) begin : g_sd_sl
 		localparam integer SV_SL = (gsd * 8) / (DW / 8);
 		wire en_sd_b = ((gsd % 32) < 16) ? en_post_wb7[gsd % 16] : en_post_wb8[gsd % 16];
+`ifdef SYNTH_KINTEX7
+		wire sv0_s = (USE_SV_REP ? sv_sd_b[(0*8 + SV_SL)*2 + gsd[1]] : s_valid_sd[0]) && en_sd_b;
+		wire sv1_s = (USE_SV_REP ? sv_sd_b[(1*8 + SV_SL)*2 + gsd[1]] : s_valid_sd[1]) && en_sd_b;
+		wire sv2_s = (USE_SV_REP ? sv_sd_b[(2*8 + SV_SL)*2 + gsd[1]] : s_valid_sd[2]) && en_sd_b;
+		wire sv3_s = (USE_SV_REP ? sv_sd_b[(3*8 + SV_SL)*2 + gsd[1]] : s_valid_sd[3]) && en_sd_b;
+		wire sv4_s = (USE_SV_REP ? sv_sd_b[(4*8 + SV_SL)*2 + gsd[1]] : s_valid_sd[4]) && en_sd_b;
+`else
 		wire sv0_s = (USE_SV_REP ? s_valid_rep[0*8 + SV_SL] : s_valid_sd[0]) && en_sd_b;
 		wire sv1_s = (USE_SV_REP ? s_valid_rep[1*8 + SV_SL] : s_valid_sd[1]) && en_sd_b;
 		wire sv2_s = (USE_SV_REP ? s_valid_rep[2*8 + SV_SL] : s_valid_sd[2]) && en_sd_b;
 		wire sv3_s = (USE_SV_REP ? s_valid_rep[3*8 + SV_SL] : s_valid_sd[3]) && en_sd_b;
 		wire sv4_s = (USE_SV_REP ? s_valid_rep[4*8 + SV_SL] : s_valid_sd[4]) && en_sd_b;
+`endif
 		wire v01_s = sv0_s || sv1_s;
 		wire v23_s = sv2_s || sv3_s;
 		wire [7:0] sd_01_s = sv0_s ? s_data[0*DW + gsd*8 +: 8] : s_data[1*DW + gsd*8 +: 8];
@@ -1162,14 +1178,29 @@ module atg_su_wb #(
 			end
 		end
 
+`ifdef SYNTH_KINTEX7
+		wire [NS*16-1:0] sv_lqd_b;
+		genvar glqvb;
+		for (glqvb = 0; glqvb < NS*8; glqvb = glqvb + 1) begin : g_sv_lqd_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_svlqd0 (.I0(s_valid_rep[glqvb]), .O(sv_lqd_b[glqvb*2 + 0]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_svlqd1 (.I0(s_valid_rep[glqvb]), .O(sv_lqd_b[glqvb*2 + 1]));
+		end
+`endif
 		genvar glqd;
 		for (glqd = 0; glqd < DW / 8; glqd = glqd + 1) begin : g_lqd_sl
 			localparam integer LQ_SL = ((glqd * 8) / (DW / 8) + 1) % 8;
 			wire en_lqd_b = ((glqd % 32) < 16) ? en_post_wb9[glqd % 16] : en_post_wb10[glqd % 16];
+`ifdef SYNTH_KINTEX7
+			wire [NS-1:0] sv_lqd = (USE_SV_REP ?
+				{sv_lqd_b[(5*8+LQ_SL)*2 + glqd[1]], sv_lqd_b[(4*8+LQ_SL)*2 + glqd[1]], sv_lqd_b[(3*8+LQ_SL)*2 + glqd[1]],
+				 sv_lqd_b[(2*8+LQ_SL)*2 + glqd[1]], sv_lqd_b[(1*8+LQ_SL)*2 + glqd[1]], sv_lqd_b[(0*8+LQ_SL)*2 + glqd[1]]} :
+				s_valid_sel) & {NS{en_lqd_b}};
+`else
 			wire [NS-1:0] sv_lqd = (USE_SV_REP ?
 				{s_valid_rep[5*8+LQ_SL], s_valid_rep[4*8+LQ_SL], s_valid_rep[3*8+LQ_SL],
 				 s_valid_rep[2*8+LQ_SL], s_valid_rep[1*8+LQ_SL], s_valid_rep[0*8+LQ_SL]} :
 				s_valid_sel) & {NS{en_lqd_b}};
+`endif
 			wire en_sel_w    = (glqd < 16) ? en_post_wb5[glqd % 16]  : en_post_wb6[glqd % 16];
 			wire en_sel_w_hi = (glqd < 16) ? en_post_wb19[glqd % 16] : en_post_wb20[glqd % 16];
 			wire en_sel_r    = (glqd < 16) ? en_post_wb13[glqd % 16] : en_post_wb14[glqd % 16];

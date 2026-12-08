@@ -128,9 +128,15 @@ module atg_rx #(
 	wire [3:0] fq_ccov;
 
 	/* One PT read port: atg_rx_frag's copy has priority, the clip waits while pt_busy. */
-	assign pt_rd = c_pt_rd || f_pt_rd;
+	wire f_pt_rd_b;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fptrd_b (.I0(f_pt_rd), .O(f_pt_rd_b));
+`else
+	assign f_pt_rd_b = f_pt_rd;
+`endif
+	assign pt_rd = c_pt_rd || f_pt_rd_b;
 	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
-	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
+	assign pt_word = f_pt_rd_b ? f_pt_word : c_pt_word;
 	/* Sequence numbers: the scan's (direct quads) and the warps' never overlap. */
 	assign sq_req = s_sq_req || f_sq_req;
 
@@ -169,9 +175,9 @@ module atg_rx #(
 	assign prim_ready = prim_pipe_ready_lo;
 	assign prim_pipe_valid = prim_pipe_valid_lo;
 	assign prim_pipe_data = {prim_pipe_data_hi, prim_pipe_data_lo};
-	wire unused_skid = prim_pipe_ready_hi ^ prim_pipe_valid_hi;
+	wire unused_skid = prim_pipe_ready_hi;
 
-	wire prim_c_valid = prim_pipe_valid;
+	wire prim_c_valid = prim_pipe_valid_hi;
 	wire prim_c_ready;
 	assign prim_pipe_ready = prim_c_ready;
 	wire [25:0] prim_c_vtx = prim_pipe_data[25:0];
@@ -310,11 +316,19 @@ module atg_rx #(
 		.sq_req(s_sq_req), .sq_seq(sq_seq), .busy(scan_busy)
 	);
 
+	wire sp_tri_764_frag;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sptri764_f (.I0(sp_tri[764]), .O(sp_tri_764_frag));
+`else
+	assign sp_tri_764_frag = sp_tri[764];
+`endif
+	wire [767:0] sp_tri_frag = {sp_tri[767:765], sp_tri_764_frag, sp_tri[763:0]};
+
 	atg_rx_frag #(
 		.ENABLE_MSAA(ENABLE_MSAA)
 	) frag (
 		.clk(clk), .rst_n(rst_n_frag), .st_we(frag_st_we), .st_idx(frag_st_idx), .st_wdata(frag_st_wdata),
-		.t_load(sp_valid_frag && sp_ready), .t_tri(sp_tri), .t_prim_id(sp_prim_id),
+		.t_load(sp_valid_frag && sp_ready), .t_tri(sp_tri_frag), .t_prim_id(sp_prim_id),
 		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .busy(frag_busy),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),

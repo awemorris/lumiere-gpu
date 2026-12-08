@@ -98,17 +98,33 @@ module atg_su_fetch #(
 
 	/* Decouple f_ready from ic_ready: f_ready is asserted whenever queue has room */
 	assign f_ready = room_f_r;
-	wire push_w     = f_valid && room_ctl_r;
-	wire push_w_q   = f_valid && room_q_r;
-	wire push_w_ic0 = f_valid && room_ic0_r;
-	wire push_w_ic1 = f_valid && room_ic1_r;
-	wire push_w_ic2 = f_valid && room_ic2_r;
-	wire push_w_ic3 = f_valid && room_ic3_r;
-	wire push_w_ic4 = f_valid && room_ic4_r;
-	wire push_w_ic5 = f_valid && room_ic5_r;
-	wire push_w_pc  = f_valid && room_pc_r;
-	wire push_w_alo = f_valid && room_alo_r;
-	wire push_w_ahi = f_valid && room_ahi_r;
+	wire f_valid_ctl, f_valid_pc;
+	wire [5:0] f_valid_ic;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fv_ctl (.I0(f_valid), .O(f_valid_ctl));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fv_pc  (.I0(f_valid), .O(f_valid_pc));
+	genvar gfv;
+	generate
+		for (gfv = 0; gfv < 6; gfv = gfv + 1) begin : g_fv_ic
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fv_ic (.I0(f_valid), .O(f_valid_ic[gfv]));
+		end
+	endgenerate
+`else
+	assign f_valid_ctl = f_valid;
+	assign f_valid_pc  = f_valid;
+	assign f_valid_ic  = {6{f_valid}};
+`endif
+	wire push_w     = f_valid_ctl && room_ctl_r;
+	wire push_w_q   = f_valid_ctl && room_q_r;
+	wire push_w_ic0 = f_valid_ic[0] && room_ic0_r;
+	wire push_w_ic1 = f_valid_ic[1] && room_ic1_r;
+	wire push_w_ic2 = f_valid_ic[2] && room_ic2_r;
+	wire push_w_ic3 = f_valid_ic[3] && room_ic3_r;
+	wire push_w_ic4 = f_valid_ic[4] && room_ic4_r;
+	wire push_w_ic5 = f_valid_ic[5] && room_ic5_r;
+	wire push_w_pc  = f_valid_pc && room_pc_r;
+	wire push_w_alo = f_valid_pc && room_alo_r;
+	wire push_w_ahi = f_valid_pc && room_ahi_r;
 	wire [3:0] push_ctl, push_q_ce, push_pc_ce, push_alo_ce, push_ahi_ce;
 	genvar gpf;
 	generate

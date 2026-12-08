@@ -105,7 +105,7 @@ module atg_dc #(
 	output wire sda_t,
 	input wire sda_i
 );
-	wire enable, test_pattern, blank, dc_reset, dma_idle, dma_done, dma_err;
+	wire enable, test_pattern, blank, dc_reset, dc_reset_dma, dma_idle, dma_done, dma_err;
 	wire [1:0] format;
 	wire [31:0] fb_stride, fb_size, fb_base, fb_base_hi, cursor_base_hi, scan_sum, scan_words;
 	wire cur_imm;
@@ -369,8 +369,19 @@ module atg_dc #(
 		p_enable_q_tgen <= p_enable;
 		p_enable_q_p2 <= p_enable;
 	end
-	(* keep = "true" *) wire p_rst_high = !prst_n || p_dc_reset;
-	wire p_rst_n = !p_rst_high;
+	(* dont_touch = "true" *) wire p_rst_high = !prst_n || p_dc_reset;
+	(* dont_touch = "true" *) wire p_rst_n = !p_rst_high;
+	wire [5:0] p_rst_n_sub;
+`ifdef SYNTH_KINTEX7
+	genvar gi_prst;
+	generate
+		for (gi_prst = 0; gi_prst < 6; gi_prst = gi_prst + 1) begin : g_prst_sub
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_prst_sub (.I0(p_rst_n), .O(p_rst_n_sub[gi_prst]));
+		end
+	endgenerate
+`else
+	assign p_rst_n_sub = {6{p_rst_n}};
+`endif
 
 	/* The current line, approximate (status only). */
 	wire [11:0] g_line;
@@ -398,7 +409,7 @@ module atg_dc #(
 		.enable(enable), .test_pattern(test_pattern), .blank(blank), .format(format), .fb_base(fb_base),
 		.fb_base_hi(fb_base_hi), .cursor_base_hi(cursor_base_hi), .cur_imm(cur_imm),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
-		.dc_reset(dc_reset),
+		.dc_reset(dc_reset), .dc_reset_dma(dc_reset_dma),
 `ifdef SYNTH_ASIC
 		.enable_cur(enable_cur), .enable_dma(enable_dma), .dc_reset_cur(dc_reset_cur), .dc_reset_mode(dc_reset_mode),
 `endif
@@ -433,7 +444,7 @@ module atg_dc #(
 	wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_l3, m_req_v_tag, m_req_v_ctl;
 `endif
 	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dma (
-		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
+		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset_dma),
 `ifdef SYNTH_ASIC
 		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
 `else
@@ -659,7 +670,7 @@ module atg_dc #(
 	atg_dc_fifo #(.W(32), .DEPTH_LOG2(FIFO_LOG2)) pixels (
 		.w_clk(clk_g), .w_rst_n(g_rst_n), .w_valid(px_w_valid), .w_ready(px_w_ready),
 		.w_data(px_w_data),
-		.r_clk(p_clk), .r_rst_n(p_rst_n), .r_valid(px_r_valid),
+		.r_clk(p_clk), .r_rst_n(p_rst_n_sub[0]), .r_valid(px_r_valid),
 `ifdef SYNTH_ASIC
 		.r_valid_vec(px_r_valid_vec),
 `endif
@@ -707,7 +718,7 @@ module atg_dc #(
 	wire [11:0] p_line_p2 = p_line;
 `endif
 	atg_dc_tgen tgen (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q_tgen), .test_pattern(test_pattern || blank),
+		.clk(p_clk), .rst_n(p_rst_n_sub[1]), .enable(p_enable_q_tgen), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
 `ifdef SYNTH_ASIC
@@ -726,7 +737,7 @@ module atg_dc #(
 	atg_dc_plane2 #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)
 	) u_plane2 (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q_p2),
+		.clk(p_clk), .rst_n(p_rst_n_sub[2]), .enable(p_enable_q_p2),
 		.plane_en(p_plane2_en),
 		.pos_x(plane2_pos_x), .pos_y(plane2_pos_y),
 		.width(plane2_width), .height(plane2_height),
@@ -757,7 +768,7 @@ module atg_dc #(
 	atg_dc_hdr #(
 		.CSC_ENABLE(1)
 	) u_hdr (
-		.pclk(p_clk), .prst_n(p_rst_n),
+		.pclk(p_clk), .prst_n(p_rst_n_sub[3]),
 		.hdr_en(p_hdr_en),
 		.in_r(hdr_in_r), .in_g(hdr_in_g), .in_b(hdr_in_b),
 		.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
@@ -813,7 +824,7 @@ module atg_dc #(
 	end
 
 	atg_dc_tmds tmds_enc (
-		.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r), .tmds(tmds)
+		.clk(p_clk), .rst_n(p_rst_n_sub[4]), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r), .tmds(tmds)
 	);
 
 	/* The parallel output (KC705 ADV7511). */
@@ -822,7 +833,7 @@ module atg_dc #(
 		wire [15:0] ycc;
 
 		atg_dc_ycc ycc_enc (
-			.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_px_r), .de(de_px_r), .hs(hs_px_r), .vs(vs_px_r),
+			.clk(p_clk), .rst_n(p_rst_n_sub[5]), .rgb(final_rgb_px_r), .de(de_px_r), .hs(hs_px_r), .vs(vs_px_r),
 			.ycc(ycc), .ycc_de(px_de), .ycc_hs(px_hs), .ycc_vs(px_vs)
 		);
 		assign px_rgb = {8'd0, ycc};

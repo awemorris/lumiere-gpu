@@ -85,9 +85,48 @@ module atg_su_exec #(
 		.out_valid(s1_valid), .out_ready(1'b1), .out_data(s1_data)
 	);
 
-	wire [WARP_W-1:0] s1_warp = s1_data[DW + UOP_W + 16 + 1 + GRP_W +: WARP_W];
-	wire [GRP_W-1:0]  s1_grp  = s1_data[DW + UOP_W + 16 + 1 +: GRP_W];
-	wire              s1_last = s1_data[DW + UOP_W + 16];
+	wire [WARP_W-1:0] s1_warp_raw = s1_data[DW + UOP_W + 16 + 1 + GRP_W +: WARP_W];
+	wire [WARP_W-1:0] s1_warp, s1_warp_b0, s1_warp_b1, s1_warp_b2, s1_warp_b3;
+	wire [GRP_W-1:0]  s1_grp_raw = s1_data[DW + UOP_W + 16 + 1 +: GRP_W];
+	wire [GRP_W-1:0]  s1_grp_lo, s1_grp_hi;
+	wire [GRP_W-1:0]  s1_grp = s1_grp_lo;
+	wire              s1_last_raw = s1_data[DW + UOP_W + 16];
+	wire              s1_last;
+	wire s1_valid_a, s1_valid_b, s1_valid_c, s1_valid_d, s1_valid_e;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1va (.I0(s1_valid), .O(s1_valid_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1vb (.I0(s1_valid), .O(s1_valid_b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1vc (.I0(s1_valid), .O(s1_valid_c));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1vd (.I0(s1_valid), .O(s1_valid_d));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1ve (.I0(s1_valid), .O(s1_valid_e));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1la (.I0(s1_last_raw), .O(s1_last));
+	genvar gsw;
+	for (gsw = 0; gsw < GRP_W; gsw = gsw + 1) begin : g_s1g_buf
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1gl (.I0(s1_grp_raw[gsw]), .O(s1_grp_lo[gsw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1gh (.I0(s1_grp_raw[gsw]), .O(s1_grp_hi[gsw]));
+	end
+	for (gsw = 0; gsw < WARP_W; gsw = gsw + 1) begin : g_s1w_buf
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w  (.I0(s1_warp_raw[gsw]), .O(s1_warp[gsw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w0 (.I0(s1_warp[gsw]),     .O(s1_warp_b0[gsw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w1 (.I0(s1_warp[gsw]),     .O(s1_warp_b1[gsw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w2 (.I0(s1_warp[gsw]),     .O(s1_warp_b2[gsw]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1w3 (.I0(s1_warp[gsw]),     .O(s1_warp_b3[gsw]));
+	end
+`else
+	assign s1_valid_a = s1_valid;
+	assign s1_valid_b = s1_valid;
+	assign s1_valid_c = s1_valid;
+	assign s1_valid_d = s1_valid;
+	assign s1_valid_e = s1_valid;
+	assign s1_last    = s1_last_raw;
+	assign s1_warp    = s1_warp_raw;
+	assign s1_warp_b0 = s1_warp_raw;
+	assign s1_warp_b1 = s1_warp_raw;
+	assign s1_warp_b2 = s1_warp_raw;
+	assign s1_warp_b3 = s1_warp_raw;
+	assign s1_grp_lo  = s1_grp_raw;
+	assign s1_grp_hi  = s1_grp_raw;
+`endif
 	wire [15:0]       s1_pc   = s1_data[DW + UOP_W +: 16];
 	wire [UOP_W-1:0]  s1_uop  = s1_data[DW +: UOP_W];
 	wire [DW-1:0]     s1_a    = s1_data[DW-1:0];
@@ -120,8 +159,10 @@ module atg_su_exec #(
 	wire [1:0] s1_wc_op = (s1_op == ATG_EXEC_END) ? 2'd1 : (s1_op == ATG_EXEC_BAR) ? 2'd2 : 2'd0;
 	localparam integer NG = 32 / NPHYS;
 	localparam integer NWG = NWARPS * NG;
-	wire [NWG-1:0] s1_wg_1h = ({{(NWG-1){1'b0}}, 1'b1} << ({s1_warp, s1_grp}));
-	wire [NWARPS-1:0] s1_warp_1h = ({{(NWARPS-1){1'b0}}, 1'b1} << s1_warp);
+	wire [NWG/2-1:0] s1_wg_1h_lo = ({{(NWG/2-1){1'b0}}, 1'b1} << ({s1_warp_b0, s1_grp_lo})) & {NWG/2{!s1_warp_b0[WARP_W-1]}};
+	wire [NWG/2-1:0] s1_wg_1h_hi = ({{(NWG/2-1){1'b0}}, 1'b1} << ({s1_warp_b1[WARP_W-2:0], s1_grp_hi})) & {NWG/2{s1_warp_b1[WARP_W-1]}};
+	wire [NWG-1:0] s1_wg_1h = {s1_wg_1h_hi, s1_wg_1h_lo};
+	wire [NWARPS-1:0] s1_warp_1h = ({{(NWARPS-1){1'b0}}, 1'b1} << s1_warp_b2);
 	wire [NG-1:0] s1_grp_1h = ({{(NG-1){1'b0}}, 1'b1} << s1_grp);
 	wire s1_br_j     = (s1_op == ATG_EXEC_J);
 	wire s1_br_bexnz = (s1_op == ATG_EXEC_BEXNZ);
@@ -154,7 +195,7 @@ module atg_su_exec #(
 	reg [6:0]                              s2_rd;
 	reg [7:0]                              s2_pc_p1_lo, s2_pc_p1_hi, s2_pc_tgt_lo, s2_pc_tgt_hi;
 
-	wire [3:0] s1_vg = {4{s1_valid}} & en_post_exec5[15:12];
+	wire [3:0] s1_vg = {s1_valid_d, s1_valid_c, {2{s1_valid_a}}} & en_post_exec5[15:12];
 	wire s1_v_ce0  = s1_vg[0] && en_post_exec0[10];
 	wire s1_v_ce1  = s1_vg[0] && en_post_exec0[11];
 	wire s1_v_ce2  = s1_vg[0] && en_post_exec0[12];
@@ -165,21 +206,51 @@ module atg_su_exec #(
 	wire s1_v_ce4c = s1_vg[1] && en_post_exec4[2];
 	wire s1_v_ce5a = s1_vg[1] && en_post_exec0[15];
 	wire s1_v_ce5b = s1_vg[1] && en_post_exec4[3];
-	wire s1_v_ce6a = s1_vg[2] && en_post_exec2[0];
-	wire s1_v_ce6b = s1_vg[2] && en_post_exec4[4];
-	wire s1_v_ce6c = s1_vg[2] && en_post_exec4[5];
-	wire s1_v_ce6d = s1_vg[2] && en_post_exec4[6];
-	wire s1_v_ce7a = s1_vg[2] && en_post_exec2[1];
-	wire s1_v_ce7b = s1_vg[2] && en_post_exec4[7];
-	wire s1_v_ce7c = s1_vg[2] && en_post_exec4[12];
-	wire s1_v_ce7d = s1_vg[2] && en_post_exec4[13];
-	wire s1_v_ce8  = s1_vg[2] && en_post_exec2[2];
-	wire [7:0] s1_v_ce_brm = {8{s1_vg[3]}} & en_post_exec5[7:0];
+	wire s1_vg_2a, s1_vg_2b, s1_vg_2c, s1_vg_2d;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_s1vg2a (.I0(s1_valid_c), .I1(en_post_exec5[14]), .O(s1_vg_2a));
+	(* dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_s1vg2b (.I0(s1_valid_e), .I1(en_post_exec5[14]), .O(s1_vg_2b));
+	(* dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_s1vg2d (.I0(s1_valid_e), .I1(en_post_exec5[14]), .O(s1_vg_2d));
+	(* dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_s1vg2c (.I0(s1_valid_e), .I1(en_post_exec5[15]), .O(s1_vg_2c));
+`else
+	assign s1_vg_2a = s1_vg[2];
+	assign s1_vg_2b = s1_vg[2];
+	assign s1_vg_2d = s1_vg[2];
+	assign s1_vg_2c = s1_vg[2];
+`endif
+	wire s1_v_ce6a = s1_vg_2a && en_post_exec2[0];
+	wire s1_v_ce6b = s1_vg_2a && en_post_exec4[4];
+	wire s1_v_ce6c = s1_vg_2a && en_post_exec4[5];
+	wire s1_v_ce6d = s1_vg_2a && en_post_exec4[6];
+	(* dont_touch = "true" *) wire s1_v_ce7a = s1_vg_2b && en_post_exec2[1];
+	(* dont_touch = "true" *) wire s1_v_ce7b = s1_vg_2d && en_post_exec4[7];
+	wire s1_v_ce7c = s1_vg_2c && en_post_exec4[12];
+	wire s1_v_ce7d = s1_vg_2c && en_post_exec4[13];
+	wire s1_v_ce8  = s1_vg_2c && en_post_exec2[2];
+	wire [NWG/2-1:0] s1_v_ce_brm;
+	genvar gbrm;
+	generate
+		for (gbrm = 0; gbrm < NWG/2; gbrm = gbrm + 1) begin : g_brm_ce
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_brm_ce (.I0(s1_vg[3]), .I1(en_post_exec5[gbrm % 8]), .O(s1_v_ce_brm[gbrm]));
+`else
+			assign s1_v_ce_brm[gbrm] = s1_vg[3] && en_post_exec5[gbrm % 8];
+`endif
+		end
+	endgenerate
 	wire s1_is_exec_op_a = s1_is_exec_op && en_post_exec4[14];
 	wire s1_is_exec_op_b = s1_is_exec_op && en_post_exec4[15];
 	wire s1_is_exec_op_c = s1_is_exec_op && en_post_exec5[8];
-	wire [NPHYS-1:0] s1_bt_brm0 = (s1_br_ball ? ~s1_bt : s1_bt) & {NPHYS{en_post_exec5[9]}};
-	wire [NPHYS-1:0] s1_bt_brm1 = (s1_br_ball ? ~s1_bt : s1_bt) & {NPHYS{en_post_exec5[10]}};
+	wire s1_br_ball_0, s1_br_ball_1;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1bb0 (.I0(s1_br_ball), .O(s1_br_ball_0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_s1bb1 (.I0(s1_br_ball), .O(s1_br_ball_1));
+`else
+	assign s1_br_ball_0 = s1_br_ball;
+	assign s1_br_ball_1 = s1_br_ball;
+`endif
+	(* dont_touch = "true" *) wire [NPHYS-1:0] s1_bt_brm0 = (s1_br_ball_0 ? ~s1_bt : s1_bt) & {NPHYS{en_post_exec5[9]}};
+	(* dont_touch = "true" *) wire [NPHYS-1:0] s1_bt_brm1 = (s1_br_ball_1 ? ~s1_bt : s1_bt) & {NPHYS{en_post_exec5[10]}};
 
 	integer kb_wg, kb_ln;
 	always @(posedge clk or posedge rst_p) begin
@@ -249,19 +320,19 @@ module atg_su_exec #(
 			en_post_exec3 <= 16'hFFFF;
 			en_post_exec4 <= 16'hFFFF;
 			en_post_exec5 <= 16'hFFFF;
-			s2_valid      <= s1_valid;
-			s2_valid_kl   <= s1_valid;
-			s2_valid_ex   <= s1_valid;
-			s1_valid_wc   <= s1_valid;
-			s2_wc_v_ce0   <= s1_valid && s1_is_wc;
-			s2_wc_v_ce1   <= s1_valid && s1_is_wc;
-			s2_wc_v_ce2   <= s1_valid && s1_is_wc;
+			s2_valid      <= s1_valid_b;
+			s2_valid_kl   <= s1_valid_b;
+			s2_valid_ex   <= s1_valid_b;
+			s1_valid_wc   <= s1_valid_b;
+			s2_wc_v_ce0   <= s1_valid_b && s1_is_wc;
+			s2_wc_v_ce1   <= s1_valid_b && s1_is_wc;
+			s2_wc_v_ce2   <= s1_valid_b && s1_is_wc;
 			if (s1_v_ce0) begin
-				s2_warp       <= s1_warp;
-				s2_warp_ex_lo_r <= s1_warp;
-				s2_warp_ex_hi_r <= s1_warp;
-				s2_warp_nz_r  <= s1_warp;
-				s2_warp_x_r   <= s1_warp;
+				s2_warp       <= s1_warp_b3;
+				s2_warp_ex_lo_r <= s1_warp_b3;
+				s2_warp_ex_hi_r <= s1_warp_b3;
+				s2_warp_nz_r  <= s1_warp_b2;
+				s2_warp_x_r   <= s1_warp_b2;
 				s2_warp_1h_nz <= s1_warp_1h;
 			end
 			if (s1_v_ce1) begin
@@ -315,7 +386,7 @@ module atg_su_exec #(
 			if (s1_v_ce6d)
 				s2_wg_1h_br2_b <= s1_wg_1h;
 			for (kb_wg = 0; kb_wg < NWG; kb_wg = kb_wg + 1) begin
-				if (s1_v_ce_brm[(kb_wg / 2) % 8]) begin
+				if (s1_v_ce_brm[kb_wg / 2]) begin
 					for (kb_ln = 0; kb_ln < NPHYS; kb_ln = kb_ln + 1)
 						s2_br_mask[kb_wg*NPHYS + kb_ln] <= s1_wg_1h[kb_wg] && ((kb_wg < NWG / 2) ? s1_bt_brm0[kb_ln] : s1_bt_brm1[kb_ln]);
 				end
@@ -578,10 +649,18 @@ module atg_su_exec #(
 			wire [WARP_W-1:0] init_wg = init_warp & {WARP_W{en_post_exec3[gw]}};
 `endif
 
+			wire [WARP_W-1:0] init_warp_w;
+			wire init_valid_w;
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iniv (.I0(init_valid), .O(init_valid_w));
+			for (gbb = 0; gbb < WARP_W; gbb = gbb + 1) begin : g_iniw
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iniw (.I0(init_warp[gbb]), .O(init_warp_w[gbb]));
+			end
+`endif
 			for (gg = 0; gg < 32/NPHYS; gg = gg + 1) begin : g_grp_state
 `ifdef SYNTH_KINTEX7
-				wire w_init_kl = init_valid && (init_warp == gw[WARP_W-1:0]);
-				wire w_init_ex = init_valid && (init_warp == gw[WARP_W-1:0]);
+				(* dont_touch = "true" *) wire w_init_kl = init_valid_w && (init_warp_w == gw[WARP_W-1:0]);
+				(* dont_touch = "true" *) wire w_init_ex = init_valid_w && (init_warp_w == gw[WARP_W-1:0]);
 				wire g_match = w_match && (s2_grp == gg[GRP_W-1:0]);
 				wire kill_ce = w_init_kl || (g_match && s2_is_kill);
 				wire exec_ce = w_init_ex || (g_match && exec_op_match);
@@ -607,12 +686,19 @@ module atg_su_exec #(
 						kill_sl_r <= kill_d;
 				end
 
+				wire [1:0] op_gw_g;
+`ifdef SYNTH_KINTEX7
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_opg0 (.I0(op_gw[0]), .O(op_gw_g[0]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_opg1 (.I0(op_gw[1]), .O(op_gw_g[1]));
+`else
+				assign op_gw_g = op_gw;
+`endif
 				reg [NPHYS-1:0] exec_d;
 				always @(*) begin
 					if (w_init_ex)
 						exec_d = init_mask[gg*NPHYS +: NPHYS];
 `ifdef SYNTH_KINTEX7
-					else case (op_gw)
+					else case (op_gw_g)
 `else
 					else case (op_g)
 `endif

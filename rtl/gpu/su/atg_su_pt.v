@@ -188,7 +188,7 @@ module atg_su_pt #(
 	wire [31:0] pt_word32 = {25'd0, pt_word};
 	wire ra_co_unused;
 	/* Pipeline Stage P1 before u_waddr to cut x_warp -> wblk -> wrow_w32 -> u_waddr (24 cmos3 -> <=10). */
-	reg wr_p1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg wr_p1, wr_p1_b, wr_p1_c, wr_p1_d;
 	reg [AW-1:0] wrow_w_p1;
 	reg [AW-1:0] wword_p1;
 	reg [NPHYS-1:0] wr_mask_p1;
@@ -196,12 +196,18 @@ module atg_su_pt #(
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			wr_p1      <= 1'b0;
+			wr_p1_b    <= 1'b0;
+			wr_p1_c    <= 1'b0;
+			wr_p1_d    <= 1'b0;
 			wrow_w_p1  <= {AW{1'b0}};
 			wword_p1   <= {AW{1'b0}};
 			wr_mask_p1 <= {NPHYS{1'b0}};
 			wr_data_p1 <= {(NPHYS*32){1'b0}};
 		end else begin
 			wr_p1      <= wr;
+			wr_p1_b    <= wr;
+			wr_p1_c    <= wr;
+			wr_p1_d    <= wr;
 			wrow_w_p1  <= wrow_w_aw;
 			wword_p1   <= wword[AW-1:0];
 			wr_mask_p1 <= wr_mask_eff;
@@ -322,6 +328,17 @@ module atg_su_pt #(
 	(* max_fanout = 8 *) reg [AW-1:0] m_wa_r;
 	wire [NPHYS*32-1:0] m_wd_r;
 	wire sc_last_w = ({{(32-AW){1'b0}}, sc_a} == DEPTH - 1);
+	wire [3:0] sc_last_w_b;
+`ifdef SYNTH_KINTEX7
+	genvar gslw;
+	generate
+		for (gslw = 0; gslw < 4; gslw = gslw + 1) begin : g_sclw_b
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sclw (.I0(sc_last_w), .O(sc_last_w_b[gslw]));
+		end
+	endgenerate
+`else
+	assign sc_last_w_b = {4{sc_last_w}};
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			m_we_b0 <= {NPHYS{1'b0}};
@@ -330,20 +347,20 @@ module atg_su_pt #(
 			m_we_b3 <= {NPHYS{1'b0}};
 		end else begin
 			if (scrub_ctl_b0)     m_we_b0 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b0) m_we_b0 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else if (sc_on_ctl_b0) m_we_b0 <= sc_last_w_b[0] ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
 			else                   m_we_b0 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b1)     m_we_b1 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b1) m_we_b1 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b1 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else if (sc_on_ctl_b1) m_we_b1 <= sc_last_w_b[1] ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                   m_we_b1 <= wr_p1_d ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b2)     m_we_b2 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b2) m_we_b2 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b2 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else if (sc_on_ctl_b2) m_we_b2 <= sc_last_w_b[2] ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                   m_we_b2 <= wr_p1_b ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b3)     m_we_b3 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b3) m_we_b3 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b3 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else if (sc_on_ctl_b3) m_we_b3 <= sc_last_w_b[3] ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                   m_we_b3 <= wr_p1_c ? wr_mask_p1 : {NPHYS{1'b0}};
 		end
 	end
 
@@ -360,12 +377,27 @@ module atg_su_pt #(
 		end
 	end
 
+	(* keep = "true" *) wire wd_zero_base = scrub_wd || sc_on_ctl_wa;
+	wire [1:0] wd_zero_m;
+	wire [15:0] wd_zero_q;
+`ifdef SYNTH_KINTEX7
+	genvar gwdz;
+	generate
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzm0 (.I0(wd_zero_base), .O(wd_zero_m[0]));
+		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzm1 (.I0(wd_zero_base), .O(wd_zero_m[1]));
+		for (gwdz = 0; gwdz < 16; gwdz = gwdz + 1) begin : g_wdz_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzb (.I0(wd_zero_m[gwdz / 8]), .O(wd_zero_q[gwdz]));
+		end
+	endgenerate
+`else
+	assign wd_zero_q = {16{wd_zero_base}};
+`endif
 	genvar b, gbh;
 	generate
 	for (b = 0; b < NPHYS; b = b + 1) begin : g_bank
 		for (gbh = 0; gbh < 4; gbh = gbh + 1) begin : g_wd_byte
 			(* shreg_extract = "no" *) reg [7:0] m_wd_b;
-			wire wd_zero_b = (scrub_wd || sc_on_raw) && en_post_pt1[((b * 2 + gbh / 2) & 15)];
+			wire wd_zero_b = wd_zero_q[b * 2 + gbh / 2] && en_post_pt1[((b * 2 + gbh / 2) & 15)];
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p)
 					m_wd_b <= 8'd0;

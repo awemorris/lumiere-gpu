@@ -76,7 +76,10 @@ module atg_tu_fpre (
 	am_sub #(.W(24)) u_p24_hi (.a({1'b1, i_vw[22:0]}), .b(24'd0),              .bi(p24_bo_u0), .d(p24_hi), .bo(p24_bo_u1));
 	assign p24 = {p24_hi, p24_lo};
 	/* Split 40-bit p16 into 16b + 12b + carry-selected 12b so cmos3 <= 12 */
-	wire p16_bi_m12 = |{i_vw[15:1], i_vw0_b};
+	(* keep = "true" *) wire p16_bi_0 = (|i_vw[5:1]) | i_vw0_b;
+	(* keep = "true" *) wire p16_bi_1 = |i_vw[11:6];
+	(* keep = "true" *) wire p16_bi_2 = |i_vw[15:12];
+	(* keep = "true" *) wire p16_bi_m12 = p16_bi_0 | p16_bi_1 | p16_bi_2;
 	am_sub #(.W(16)) u_p16_l16   (.a(16'd0),                 .b({i_vw[15:1], i_vw0_b}),     .bi(1'b0),       .d(p16_l16),   .bo(p16_bo_l16));
 	am_sub #(.W(12)) u_p16_m12   (.a({i_vw[11:1], i_vw0_b}), .b({4'd0, 1'b1, i_vw[22:16]}), .bi(p16_bi_m12), .d(p16_m12),   .bo(p16_bo_m12));
 	am_sub #(.W(12)) u_p16_h12_1 (.a({1'b1, i_vw[22:12]}),   .b(12'd0),                     .bi(1'b1),       .d(p16_h12_1), .bo(p16_bo_h12_1));

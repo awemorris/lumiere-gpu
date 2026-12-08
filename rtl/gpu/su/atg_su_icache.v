@@ -448,9 +448,12 @@ module atg_su_icache #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m3 (.I0(miss_fire), .O(miss_3));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m4 (.I0(miss_fire), .O(miss_4));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_m5 (.I0(miss_fire), .O(miss_5));
-	assign miss_m0  = miss_0; assign miss_m1  = miss_1;
-	assign miss_ca0 = miss_0; assign miss_ca1 = miss_1;
-	assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm0  (.I0(miss_fire), .O(miss_m0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mm1  (.I0(miss_fire), .O(miss_m1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mca0 (.I0(miss_fire), .O(miss_ca0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mca1 (.I0(miss_fire), .O(miss_ca1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mcb0 (.I0(miss_fire), .O(miss_cb0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mcb1 (.I0(miss_fire), .O(miss_cb1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign miss_0 = miss_fire;
 	assign miss_1 = miss_fire;

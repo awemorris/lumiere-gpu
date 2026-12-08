@@ -573,7 +573,7 @@ module atg_cp_regs #(
 	reg rd_state_q;
 
 `ifdef SYNTH_KINTEX7
-	wire [6:0] reg_rd_b;
+	wire [8:0] reg_rd_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb0 (.I0(reg_rd), .O(reg_rd_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb1 (.I0(reg_rd), .O(reg_rd_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb2 (.I0(reg_rd), .O(reg_rd_b[2]));
@@ -581,6 +581,8 @@ module atg_cp_regs #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb4 (.I0(reg_rd), .O(reg_rd_b[4]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb5 (.I0(reg_rd), .O(reg_rd_b[5]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb6 (.I0(reg_rd), .O(reg_rd_b[6]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb7 (.I0(reg_rd), .O(reg_rd_b[7]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb8 (.I0(reg_rd), .O(reg_rd_b[8]));
 
 	wire [16:0] raddr_b0, raddr_case;
 	wire [11:2] raddr_b1_lo, raddr_b1_hi;
@@ -625,7 +627,7 @@ module atg_cp_regs #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [6:0] reg_rd_b;
+	wire [8:0] reg_rd_b;
 	assign reg_rd_b[0] = reg_rd;
 	assign reg_rd_b[1] = reg_rd;
 	assign reg_rd_b[2] = reg_rd;
@@ -633,6 +635,8 @@ module atg_cp_regs #(
 	assign reg_rd_b[4] = reg_rd;
 	assign reg_rd_b[5] = reg_rd;
 	assign reg_rd_b[6] = reg_rd;
+	assign reg_rd_b[7] = reg_rd;
+	assign reg_rd_b[8] = reg_rd;
 
 	wire [16:0] raddr_b0, raddr_case;
 	wire [11:2] raddr_b1_lo, raddr_b1_hi;
@@ -980,8 +984,9 @@ module atg_cp_regs #(
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else if (reg_rd_b[3]) begin
-			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
+		end else begin
+			if (reg_rd_b[7]) own_abc_q[15:0]  <= own_a_pre[15:0]  | own_b_pre[15:0]  | own_c_pre[15:0];
+			if (reg_rd_b[8]) own_abc_q[31:16] <= own_a_pre[31:16] | own_b_pre[31:16] | own_c_pre[31:16];
 		end
 	end
 
@@ -1113,8 +1118,9 @@ module atg_cp_regs #(
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else if (reg_rd_b[3]) begin
-			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
+		end else begin
+			if (reg_rd_b[7]) own_abc_q[15:0]  <= own_a_pre[15:0]  | own_b_pre[15:0]  | own_c_pre[15:0];
+			if (reg_rd_b[8]) own_abc_q[31:16] <= own_a_pre[31:16] | own_b_pre[31:16] | own_c_pre[31:16];
 		end
 	end
 

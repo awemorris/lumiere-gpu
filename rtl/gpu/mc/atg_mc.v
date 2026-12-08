@@ -229,7 +229,7 @@ module atg_mc #(
 	localparam [ADDR_W:0] LOCAL_END = {1'b0, LOCAL_BASE} + {1'b0, LOCAL_BYTES};
 
 	/* The tree. */
-	wire t_req_valid, t_req_ready, t_req_ready_b, t_req_last;
+	wire t_req_valid, t_req_ready, t_req_ready_b, t_req_ready_c, t_req_last;
 	wire [LINE_BITS-1:0] t_req_data;
 	wire t_rsp_valid, t_rsp_ready, t_rsp_idle;
 	wire [RFW-1:0] t_rsp_data;
@@ -379,7 +379,7 @@ module atg_mc #(
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error),
-			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_ready_b(t_req_ready_b), .r_req_data(t_req_data),
+			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_ready_b(t_req_ready_b), .r_req_ready_c(t_req_ready_c), .r_req_data(t_req_data),
 			.r_req_last(t_req_last),
 			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
 			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
@@ -670,11 +670,16 @@ module atg_mc #(
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(t_req_ready_b)
 			);
+			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h77777737)) u_trdy3 (
+				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
+				.O(t_req_ready_c)
+			);
 			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
 			assign t_req_ready_b = t_req_ready_raw;
+			assign t_req_ready_c = t_req_ready_raw;
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -692,17 +697,23 @@ module atg_mc #(
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(t_req_ready_b)
 			);
+			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h77777737)) u_trdy3 (
+				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
+				.O(t_req_ready_c)
+			);
 			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
 			assign t_req_ready_b = t_req_ready_raw;
+			assign t_req_ready_c = t_req_ready_raw;
 		end
 	endgenerate
 `else
 	assign a_take = a_take_raw;
 	assign t_req_ready = t_req_ready_raw;
 	assign t_req_ready_b = t_req_ready_raw;
+	assign t_req_ready_c = t_req_ready_raw;
 `endif
 
 	/*

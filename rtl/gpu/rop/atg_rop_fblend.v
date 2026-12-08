@@ -66,11 +66,11 @@ module atg_rop_fblend (
 	genvar gor, gol;
 	generate
 	for (gor = 0; gor < 4; gor = gor + 1) begin : g_oe_r
-		LUT2 #(.INIT(4'hD)) u_oer (.I0(o_valid), .I1(o_ready), .O(out_en_root[gor]));
+		(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_oer (.I0(o_valid), .I1(o_ready), .O(out_en_root[gor]));
 	end
 	for (gor = 0; gor < 4; gor = gor + 1) begin : g_oe_l_grp
 		for (gol = 0; gol < 8; gol = gol + 1) begin : g_oe_l
-			LUT1 #(.INIT(2'h2)) u_oel (.I0(out_en_root[gor]), .O(out_en_leaf[gor * 8 + gol]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_oel (.I0(out_en_root[gor]), .O(out_en_leaf[gor * 8 + gol]));
 		end
 	end
 	endgenerate
@@ -154,9 +154,15 @@ module atg_rop_fblend (
 	endgenerate
 `endif
 
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_fb2;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rifb2 (.I0(rst_n), .O(rst_inv_fb2));
+`else
+	wire rst_inv_fb2 = !rst_n;
+`endif
 	(* max_fanout = 16 *) reg r_ready;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or posedge rst_inv_fb2) begin
+		if (rst_inv_fb2)
 			r_ready <= 1'b1;
 		else
 `ifdef SYNTH_KINTEX7
@@ -398,8 +404,14 @@ module atg_rop_fblend (
 	endgenerate
 
 	integer i_in, i_l, i_c, i_st;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_fb0;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rifb0 (.I0(rst_n), .O(rst_inv_fb0));
+`else
+	wire rst_inv_fb0 = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_fb0) begin
+		if (rst_inv_fb0)
 			r_in_valid <= 1'b0;
 		else if (pe_leaf[0])
 			r_in_valid <= i_valid;
@@ -1629,8 +1641,14 @@ module atg_rop_fblend (
 	generate
 	for (gst = 0; gst < 4; gst = gst + 1) begin : g_s4_st
 		localparam integer PREV = (gst > 0) ? (gst - 1) : 0;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+		wire rst_inv_fb1;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rifb1 (.I0(rst_n), .O(rst_inv_fb1));
+`else
+		wire rst_inv_fb1 = !rst_n;
+`endif
+		always @(posedge clk or posedge rst_inv_fb1) begin
+			if (rst_inv_fb1) begin
 				v4_pipe[gst] <= 1'b0;
 				if (gst == 3)
 					v4_pipe_3_rep <= 8'd0;
@@ -1796,8 +1814,10 @@ module atg_rop_fblend (
 	integer out_i;
 
 `ifdef SYNTH_KINTEX7
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	wire rst_inv_rv;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rirv (.I0(rst_n), .O(rst_inv_rv));
+	always @(posedge clk or posedge rst_inv_rv) begin
+		if (rst_inv_rv) begin
 			r_valid <= 1'b0;
 		end else if (out_en_root[2]) begin
 			r_valid <= v4_pipe[3];

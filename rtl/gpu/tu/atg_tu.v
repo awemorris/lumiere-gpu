@@ -215,10 +215,10 @@ module atg_tu #(
 
 	reg        desc_table_mode;
 	reg        legacy_desc_wr;
-	reg [63:0] tex_tbl_va  [0:1][0:7];
+	reg [15:0] tex_tbl_va_w  [0:1][0:7][0:3];
 	reg [7:0]  tex_tbl_va_nz [0:1];
 	reg [15:0] tex_tbl_sz  [0:1][0:7];
-	reg [63:0] samp_tbl_va [0:1][0:7];
+	reg [15:0] samp_tbl_va_w [0:1][0:7][0:3];
 	reg [7:0]  samp_tbl_va_nz [0:1];
 	reg [15:0] samp_tbl_sz [0:1][0:7];
 
@@ -390,9 +390,44 @@ module atg_tu #(
 			endcase
 		end
 	endfunction
+	function [2:0] tu_fmt_row_cls;
+		input [7:0] fmt;
+		begin
+			case (fmt)
+			8'h10, 8'h11, 8'h12, 8'h13, 8'h73:
+				tu_fmt_row_cls = 3'd0;
+			8'h01, 8'h02, 8'h03,
+			8'h18, 8'h19, 8'h1A, 8'h1B,
+			8'h30, 8'h31, 8'h32, 8'h33, 8'h34, 8'h70:
+				tu_fmt_row_cls = 3'd1;
+			8'h40, 8'h41, 8'h42, 8'h43, 8'h44,
+			8'h5A, 8'h5B, 8'h5C, 8'h75:
+				tu_fmt_row_cls = 3'd3;
+			8'h6A, 8'h6B, 8'h6C:
+				tu_fmt_row_cls = 3'd4;
+			8'h80, 8'h81, 8'h82, 8'h83, 8'h88, 8'h89,
+			8'h90, 8'h91, 8'h92, 8'h93, 8'h96, 8'h97:
+				tu_fmt_row_cls = 3'd5;
+			8'h84, 8'h85, 8'h86, 8'h87,
+			8'h8A, 8'h8B, 8'h8C, 8'h8D, 8'h8E, 8'h8F,
+			8'h94, 8'h95, 8'h98, 8'h99:
+				tu_fmt_row_cls = 3'd6;
+			default:
+				tu_fmt_row_cls = 3'd2;
+			endcase
+		end
+	endfunction
+	reg [2:0]  dt_mip_fmt_cls_r;
 	reg [15:0] dt_mip_w_eff_r;
 	reg [31:0] dt_mip_row_raw_r;
-	wire [31:0] dt_mip_row_raw = tu_fmt_row_bytes(dt_tex_raw[119:112], dt_mip_w_eff_r, dt_mip_w_eff_r[15:2]);
+	wire [31:0] dt_mip_row_raw =
+		(dt_mip_fmt_cls_r == 3'd0) ? {16'd0, dt_mip_w_eff_r} :
+		(dt_mip_fmt_cls_r == 3'd1) ? {15'd0, dt_mip_w_eff_r, 1'b0} :
+		(dt_mip_fmt_cls_r == 3'd3) ? {13'd0, dt_mip_w_eff_r, 3'b0} :
+		(dt_mip_fmt_cls_r == 3'd4) ? {12'd0, dt_mip_w_eff_r, 4'b0} :
+		(dt_mip_fmt_cls_r == 3'd5) ? {15'd0, dt_mip_w_eff_r[15:2], 3'b0} :
+		(dt_mip_fmt_cls_r == 3'd6) ? {14'd0, dt_mip_w_eff_r[15:2], 4'b0} :
+		                             {14'd0, dt_mip_w_eff_r, 2'd0};
 	wire [31:0] dt_mip_row_raw_ms = dt_mip_row_raw << dt_samples_log2;
 	wire [31:0] dt_mip_row_eff = (dt_mip_idx == 4'd0 && dt_tex_row_nz_r) ? dt_tex_raw[159:128] :
 		dt_mip_row_raw_r;
@@ -450,8 +485,16 @@ module atg_tu #(
 	reg        dt_st_we_r;
 	reg [9:0]  dt_st_idx_r;
 	reg [31:0] dt_st_wdata_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_tu_dt, rst_inv_tu_bc;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_ritudt (.I0(rst_n), .O(rst_inv_tu_dt));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_ritubc (.I0(rst_n), .O(rst_inv_tu_bc));
+`else
+	wire rst_inv_tu_dt = !rst_n;
+	wire rst_inv_tu_bc = !rst_n;
+`endif
+	always @(posedge clk or posedge rst_inv_tu_dt) begin
+		if (rst_inv_tu_dt) begin
 			dt_st_we_r    <= 1'b0;
 			dt_st_idx_r   <= 10'd0;
 			dt_st_wdata_r <= 32'd0;
@@ -521,8 +564,8 @@ module atg_tu #(
 	(* keep = "true" *) wire sva_en2 = desc_bind_valid && desc_bind_kind;
 	(* keep = "true" *) wire sva_en3 = desc_bind_valid && desc_bind_kind;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin : g_bcol_rst
+	always @(posedge clk or posedge rst_inv_tu_bc) begin
+		if (rst_inv_tu_bc) begin : g_bcol_rst
 			integer bi;
 			bcol_widx <= 6'd0;
 			bcol_widx_hi <= 6'd0;
@@ -559,16 +602,67 @@ module atg_tu #(
 	wire [67:0]  dt_fmt_inf_w  = atg_fmt_info(dt_rsp_raw_w[119:112]);
 	wire [22:0]  dt_fmt_feat_w = atg_fmt_feat_caps(dt_rsp_raw_w[119:112], ENABLE_ETC2 != 0, ENABLE_BC != 0, 1'b1);
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire rst_inv_tu;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_ritu (.I0(rst_n), .O(rst_inv_tu));
+	(* keep = "true" *) wire tu_sess_rst_dt = st_we && (st_idx == 10'h1FC);
+	(* keep = "true" *) wire [3:0] tu_sess_rst_tbl = {4{st_we && (st_idx == 10'h1FC)}};
+`else
+	wire rst_inv_tu = !rst_n;
+	wire tu_sess_rst_dt = st_we && (st_idx == 10'h1FC);
+	wire [3:0] tu_sess_rst_tbl = {4{st_we && (st_idx == 10'h1FC)}};
+`endif
+	genvar gtbp, gts, gtw;
+	generate
+	for (gtbp = 0; gtbp < 2; gtbp = gtbp + 1) begin : g_tbl_bp
+		for (gts = 0; gts < 8; gts = gts + 1) begin : g_tbl_s
+			wire tva_wr_raw = desc_bind_valid && !desc_bind_kind && (desc_bind_cs == gtbp[0]) && (desc_bind_set == gts[2:0]);
+			wire sva_wr_raw = desc_bind_valid &&  desc_bind_kind && (desc_bind_cs == gtbp[0]) && (desc_bind_set == gts[2:0]);
+			wire tva_clr_raw = tu_sess_rst_tbl[gtbp];
+			wire sva_clr_raw = tu_sess_rst_tbl[2 + gtbp];
+			for (gtw = 0; gtw < 4; gtw = gtw + 1) begin : g_tbl_w
+				wire tva_wr_b, sva_wr_b, tva_clr_b, sva_clr_b;
+`ifdef SYNTH_KINTEX7
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tw (.O(tva_wr_b),  .I0(tva_wr_raw));
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sw (.O(sva_wr_b),  .I0(sva_wr_raw));
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tc (.O(tva_clr_b), .I0(tva_clr_raw));
+				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sc (.O(sva_clr_b), .I0(sva_clr_raw));
+`else
+				assign tva_wr_b  = tva_wr_raw;
+				assign sva_wr_b  = sva_wr_raw;
+				assign tva_clr_b = tva_clr_raw;
+				assign sva_clr_b = sva_clr_raw;
+`endif
+				wire [15:0] tva_din = gtbp ? desc_bind_va_t1[16*gtw +: 16] : desc_bind_va_t0[16*gtw +: 16];
+				wire [15:0] sva_din = gtbp ? desc_bind_va_s1[16*gtw +: 16] : desc_bind_va_s0[16*gtw +: 16];
+				always @(posedge clk or posedge rst_inv_tu) begin
+					if (rst_inv_tu)
+						tex_tbl_va_w[gtbp][gts][gtw] <= 16'd0;
+					else if (tva_clr_b)
+						tex_tbl_va_w[gtbp][gts][gtw] <= 16'd0;
+					else if (tva_wr_b)
+						tex_tbl_va_w[gtbp][gts][gtw] <= tva_din;
+				end
+				always @(posedge clk or posedge rst_inv_tu) begin
+					if (rst_inv_tu)
+						samp_tbl_va_w[gtbp][gts][gtw] <= 16'd0;
+					else if (sva_clr_b)
+						samp_tbl_va_w[gtbp][gts][gtw] <= 16'd0;
+					else if (sva_wr_b)
+						samp_tbl_va_w[gtbp][gts][gtw] <= sva_din;
+				end
+			end
+		end
+	end
+	endgenerate
+	always @(posedge clk or posedge rst_inv_tu) begin
+		if (rst_inv_tu) begin
 			desc_table_mode <= 1'b0;
 			legacy_desc_wr  <= 1'b0;
 			for (dt_bp = 0; dt_bp < 2; dt_bp = dt_bp + 1)
 				for (dt_s = 0; dt_s < 8; dt_s = dt_s + 1) begin
-					tex_tbl_va[dt_bp][dt_s]  <= 64'd0;
 					tex_tbl_va_nz[dt_bp][dt_s] <= 1'b0;
 					tex_tbl_sz[dt_bp][dt_s]  <= 16'd0;
-					samp_tbl_va[dt_bp][dt_s] <= 64'd0;
 					samp_tbl_va_nz[dt_bp][dt_s] <= 1'b0;
 					samp_tbl_sz[dt_bp][dt_s] <= 16'd0;
 				end
@@ -598,21 +692,39 @@ module atg_tu #(
 			dt_fault_addr <= 64'd0;
 		end else begin
 			dt_fault      <= 1'b0;
-			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
-				integer ti, tj;
+			if (tu_sess_rst_dt) begin
 				desc_table_mode <= 1'b0;
 				legacy_desc_wr  <= 1'b0;
 				dt_tex_valid    <= 1'b0;
 				dt_samp_valid   <= 1'b0;
-				for (ti = 0; ti < 2; ti = ti + 1)
-					for (tj = 0; tj < 8; tj = tj + 1) begin
-						tex_tbl_va[ti][tj]  <= 64'd0;
-						tex_tbl_va_nz[ti][tj] <= 1'b0;
-						tex_tbl_sz[ti][tj]  <= 16'd0;
-						samp_tbl_va[ti][tj] <= 64'd0;
-						samp_tbl_va_nz[ti][tj] <= 1'b0;
-						samp_tbl_sz[ti][tj] <= 16'd0;
-					end
+			end
+			if (tu_sess_rst_tbl[0]) begin : g_tu_sr0
+				integer tj;
+				for (tj = 0; tj < 8; tj = tj + 1) begin
+					tex_tbl_va_nz[0][tj] <= 1'b0;
+					tex_tbl_sz[0][tj]    <= 16'd0;
+				end
+			end
+			if (tu_sess_rst_tbl[1]) begin : g_tu_sr1
+				integer tj;
+				for (tj = 0; tj < 8; tj = tj + 1) begin
+					tex_tbl_va_nz[1][tj] <= 1'b0;
+					tex_tbl_sz[1][tj]    <= 16'd0;
+				end
+			end
+			if (tu_sess_rst_tbl[2]) begin : g_tu_sr2
+				integer tj;
+				for (tj = 0; tj < 8; tj = tj + 1) begin
+					samp_tbl_va_nz[0][tj] <= 1'b0;
+					samp_tbl_sz[0][tj]    <= 16'd0;
+				end
+			end
+			if (tu_sess_rst_tbl[3]) begin : g_tu_sr3
+				integer tj;
+				for (tj = 0; tj < 8; tj = tj + 1) begin
+					samp_tbl_va_nz[1][tj] <= 1'b0;
+					samp_tbl_sz[1][tj]    <= 16'd0;
+				end
 			end
 			if (st_we && ((st_idx >= {1'b0, GHCI_S_TU} && st_idx < 10'h190) || (st_idx[9:8] == GHCI_S_TU_VS[9:8])))
 				legacy_desc_wr <= 1'b1;
@@ -623,33 +735,17 @@ module atg_tu #(
 				dt_samp_valid   <= 1'b0;
 				if (!desc_bind_kind) begin
 					if (!desc_bind_cs) begin
-						if (tva_en0) tex_tbl_va[0][desc_bind_set][15:0]  <= desc_bind_va_t0[15:0];
-						if (tva_en1) tex_tbl_va[0][desc_bind_set][31:16] <= desc_bind_va_t0[31:16];
-						if (tva_en2) tex_tbl_va[0][desc_bind_set][47:32] <= desc_bind_va_t0[47:32];
-						if (tva_en3) tex_tbl_va[0][desc_bind_set][63:48] <= desc_bind_va_t0[63:48];
 						tex_tbl_va_nz[0][desc_bind_set] <= (desc_bind_va_t0 != 64'd0);
 						tex_tbl_sz[0][desc_bind_set] <= desc_bind_size_t0;
 					end else begin
-						if (tva_en0) tex_tbl_va[1][desc_bind_set][15:0]  <= desc_bind_va_t1[15:0];
-						if (tva_en1) tex_tbl_va[1][desc_bind_set][31:16] <= desc_bind_va_t1[31:16];
-						if (tva_en2) tex_tbl_va[1][desc_bind_set][47:32] <= desc_bind_va_t1[47:32];
-						if (tva_en3) tex_tbl_va[1][desc_bind_set][63:48] <= desc_bind_va_t1[63:48];
 						tex_tbl_va_nz[1][desc_bind_set] <= (desc_bind_va_t1 != 64'd0);
 						tex_tbl_sz[1][desc_bind_set] <= desc_bind_size_t1;
 					end
 				end else begin
 					if (!desc_bind_cs) begin
-						if (sva_en0) samp_tbl_va[0][desc_bind_set][15:0]  <= desc_bind_va_s0[15:0];
-						if (sva_en1) samp_tbl_va[0][desc_bind_set][31:16] <= desc_bind_va_s0[31:16];
-						if (sva_en2) samp_tbl_va[0][desc_bind_set][47:32] <= desc_bind_va_s0[47:32];
-						if (sva_en3) samp_tbl_va[0][desc_bind_set][63:48] <= desc_bind_va_s0[63:48];
 						samp_tbl_va_nz[0][desc_bind_set] <= (desc_bind_va_s0 != 64'd0);
 						samp_tbl_sz[0][desc_bind_set] <= desc_bind_size_s0;
 					end else begin
-						if (sva_en0) samp_tbl_va[1][desc_bind_set][15:0]  <= desc_bind_va_s1[15:0];
-						if (sva_en1) samp_tbl_va[1][desc_bind_set][31:16] <= desc_bind_va_s1[31:16];
-						if (sva_en2) samp_tbl_va[1][desc_bind_set][47:32] <= desc_bind_va_s1[47:32];
-						if (sva_en3) samp_tbl_va[1][desc_bind_set][63:48] <= desc_bind_va_s1[63:48];
 						samp_tbl_va_nz[1][desc_bind_set] <= (desc_bind_va_s1 != 64'd0);
 						samp_tbl_sz[1][desc_bind_set] <= desc_bind_size_s1;
 					end
@@ -665,8 +761,8 @@ module atg_tu #(
 				dt_op    <= tx_op;
 				dt_slot     <= tx_slot;
 				dt_samp     <= tx_samp_slot;
-				dt_tex_va_r <= tex_tbl_va[tx_cs][tx_slot[15:13]];
-				dt_samp_va_r<= samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
+				dt_tex_va_r <= {tex_tbl_va_w[tx_cs][tx_slot[15:13]][3], tex_tbl_va_w[tx_cs][tx_slot[15:13]][2], tex_tbl_va_w[tx_cs][tx_slot[15:13]][1], tex_tbl_va_w[tx_cs][tx_slot[15:13]][0]};
+				dt_samp_va_r<= {samp_tbl_va_w[tx_cs][tx_samp_slot[15:13]][3], samp_tbl_va_w[tx_cs][tx_samp_slot[15:13]][2], samp_tbl_va_w[tx_cs][tx_samp_slot[15:13]][1], samp_tbl_va_w[tx_cs][tx_samp_slot[15:13]][0]};
 				dt_vs       <= tx_vs;
 				dt_cs    <= tx_cs;
 				dt_mask  <= tx_mask;
@@ -762,8 +858,9 @@ module atg_tu #(
 				end
 			end
 			DT_MIP_SUM: begin
-				dt_mip_w_eff_r <= dt_mip_w_eff;
-				dt_st          <= DT_MIP_S0B;
+				dt_mip_w_eff_r   <= dt_mip_w_eff;
+				dt_mip_fmt_cls_r <= tu_fmt_row_cls(dt_tex_raw[119:112]);
+				dt_st            <= DT_MIP_S0B;
 			end
 			DT_MIP_S0B: begin
 				dt_mip_row_raw_r <= dt_mip_row_raw_ms;

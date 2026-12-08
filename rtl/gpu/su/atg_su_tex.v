@@ -125,7 +125,21 @@ module atg_su_tex #(
 	wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
 	wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
 	wire rmode_pass = rmode && !is_texsz;
-	wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
+	wire [NPHYS-1:0] exec, exec_ln, exec_rq;
+`ifdef SYNTH_KINTEX7
+	genvar gexb;
+	generate
+		for (gexb = 0; gexb < NPHYS; gexb = gexb + 1) begin : g_ex_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exa  (.I0(x_mask[gexb]), .O(exec[gexb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exln (.I0(x_mask[gexb]), .O(exec_ln[gexb]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exb  (.I0(x_mask[gexb]), .O(exec_rq[gexb]));
+		end
+	endgenerate
+`else
+	assign exec = x_mask[NPHYS-1:0];
+	assign exec_ln = x_mask[NPHYS-1:0];
+	assign exec_rq = x_mask[NPHYS-1:0];
+`endif
 	wire rq_ready;
 
 	/* First active EXEC lane's low 16 bits for uniform Register-mode .idx */
@@ -513,7 +527,7 @@ module atg_su_tex #(
 			end
 			endcase
 			if (take_idle_c0)
-				lanes <= exec;
+				lanes <= exec_ln;
 			if (take_idle_c1a) begin
 				if (wide) begin
 					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
@@ -531,7 +545,7 @@ module atg_su_tex #(
 				end
 			end
 			if (take_dref_c0)
-				lanes <= exec;
+				lanes <= exec_ln;
 			if (take_dref_c1a) begin
 				st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 				if (!rmode_pass && qm == {NQ{1'b0}})
@@ -543,7 +557,7 @@ module atg_su_tex #(
 					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
 			end
 			if (take_rmode) begin
-				lanes <= exec;
+				lanes <= exec_ln;
 				if (qm == {NQ{1'b0}})
 					st_idle_ql <= {(4*NQ){1'b1}};
 			end
@@ -558,7 +572,7 @@ module atg_su_tex #(
 		.clk(clk), .rst_n(rst_n),
 		.rq_valid(push), .rq_ready(rq_ready), .rq_warp(x_warp), .rq_grp(x_grp),
 		.rq_rd(x_uop[ATG_UOP_RD +: 7]), .rq_sbe(x_sbe), .rq_last(x_last),
-		.rq_sz(x_uop[ATG_UOP_OP +: 2] == 2'd3), .rq_qmask(qm), .rq_lanes(exec),
+		.rq_sz(x_uop[ATG_UOP_OP +: 2] == 2'd3), .rq_qmask(qm), .rq_lanes(exec_rq),
 		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_data(tr_data),
 		.l_valid(l_valid), .l_ready(l_ready), .l_warp(l_warp), .l_grp(l_grp), .l_rd(l_rd),
 		.l_data(l_data), .l_lanes(l_lanes), .l_wr(l_wr), .l_last(l_last), .l_sbe(l_sbe),

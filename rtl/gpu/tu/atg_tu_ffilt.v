@@ -87,7 +87,7 @@ module atg_tu_ffilt (
 		endcase
 	endfunction
 
-	(* keep = "true", dont_touch = "true" *) reg [2:0] st, st_c_r, st_c_cfg_r, st_c_b_r, st_rem_r, st_kf_r, st_kf_b_r, st_finp_r, st_fwe_r, st_out_r;
+	(* keep = "true", dont_touch = "true" *) reg [2:0] st, st_c_r, st_c_cfg_r, st_c_b_r, st_rem_r, st_kf_r, st_kf_c_r, st_kf_b_r, st_finp_r, st_fwe_r, st_out_r;
 	(* keep = "true", dont_touch = "true" *) reg [11:0] st_kfr_r;
 	(* keep = "true", dont_touch = "true" *) reg [35:0] st_iss_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] st_iss_is_run_r;
@@ -147,7 +147,7 @@ module atg_tu_ffilt (
 	(* extract_reset = "no", max_fanout = 16 *) reg blk, stq, gathq;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg gathq_wk_lo_r, gathq_wk_hi_r, gathq_op_r, gathq_op_b_r, gathq_op_c_r, gathq_op_d_r, gathq_op_e_r, gathq_op_f_r, gathq_op_g_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg gathq_cs_r, gathq_aid_r, gathq_aid2_r, gathq_aid2_b_r, gathq_aid2_c_r, gathq_lastc_r, gathq_lastc_b_r, gathq_lastc_c_r, gathq_lastc_d_r, gathq_lastc_e_r, gathq_lastc_f_r, gathq_lastc_g_r, gathq_hist_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg more_main_r, more_cur_r, more_cur_b_r, more_ld_r, more_dr_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg more_main_r, more_main_b_r, more_main_c_r, more_main_d_r, more_main_e_r, more_cur_r, more_cur_b_r, more_cur_c_r, more_cur_d_r, more_ld_r, more_dr_r, more_dr_b_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] gathq_fin_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [95:0] swz_fin_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [47:0] ncomp_fin_r;
@@ -160,6 +160,7 @@ module atg_tu_ffilt (
 	(* extract_reset = "no", max_fanout = 16 *) reg [11:0] swzq;
 	(* extract_reset = "no", max_fanout = 16 *) reg [3:0] ifmt;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] byp_q, byp_q_b_r, byp_q_c_r, byp_q_d_r, byp_q_e_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] not_gath_nbyp_0_r, not_gath_nbyp_1_r, not_gath_nbyp_4_r, not_gath_nbyp_ha_r, not_gath_nbyp_hb_r, not_gath_nbyp_hc_r;
 	(* extract_reset = "no", max_fanout = 16 *) reg [15:0] pr_q, nz_q;
 
 	/* Gather word index computed in LOAD1 from registered inf_q, gsw, gsrc */
@@ -347,7 +348,7 @@ module atg_tu_ffilt (
 		haz_0to6_b_q[{cur_haz_d4_r, 2'd1}],
 		haz_0to6_b_q[{cur_haz_d4_r, 2'd0}]
 	};
-	wire haz    = haz_0to6_q[{cur_haz_r, c_haz_r}];
+	wire haz = haz_0to6_q[{cur_haz_r, c_haz_r}];
 	wire haz_b  = haz_0to6_b_q[{cur_haz_d_q_r, c_d}];
 	wire haz_b2 = haz_0to6_d2[c_e];
 	wire haz_b3 = haz_0to6_d3[c_h];
@@ -394,8 +395,8 @@ module atg_tu_ffilt (
 	wire [15:0] rem_e_n_nxt = rem_e_cur & ~cur1;
 	wire [1:0] c_inc, c_b_inc, c_c_inc, c_d_inc, c_e_inc, c_f_inc, c_g_inc, c_h_inc, kf_inc, kf_inc_b, kf_inc_c, kf_inc_d;
 	wire u_c_f_nc, u_c_g_nc, u_c_h_nc;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] kf;	/* FIN's lane */
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] kf_fin_c, kf_fin_d, kf_fin_e, kf_fin_f, kf_fin_g, kf_fin_h;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] kf, kf_b, kf_c;	/* FIN's lane */
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] kf_fin_c, kf_fin_c_b, kf_fin_c_c, kf_fin_d, kf_fin_e, kf_fin_f, kf_fin_f_b, kf_fin_g, kf_fin_h;
 	(* extract_reset = "no", max_fanout = 16 *) reg [127:0] acc_kf_q;
 
 	/* Separate c + 1 (RUN) and kf + 1 (FIN) adders so st/kf never mix into c. */
@@ -446,14 +447,31 @@ module atg_tu_ffilt (
 		.o_up(upv), .o_wf(wfv), .o_busy(f_busy0), .o_busy_v(f_busy0_v), .o_busy_v2(f_busy0_v2)
 	);
 
-	wire [1:0] csv_pre = meta_pre[9:8];
+	wire [1:0] csv_pre_a, csv_pre_b, csv_pre_c, csv_pre_d;
+`ifdef SYNTH_KINTEX7
+	genvar gcsv;
+	generate
+	for (gcsv = 0; gcsv < 2; gcsv = gcsv + 1) begin : g_csv_pre
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_csv_a (.O(csv_pre_a[gcsv]), .I0(meta_pre[8 + gcsv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_csv_b (.O(csv_pre_b[gcsv]), .I0(meta_pre[8 + gcsv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_csv_c (.O(csv_pre_c[gcsv]), .I0(meta_pre[8 + gcsv]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_csv_d (.O(csv_pre_d[gcsv]), .I0(meta_pre[8 + gcsv]));
+	end
+	endgenerate
+`else
+	assign csv_pre_a = meta_pre[9:8];
+	assign csv_pre_b = meta_pre[9:8];
+	assign csv_pre_c = meta_pre[9:8];
+	assign csv_pre_d = meta_pre[9:8];
+`endif
 	wire tbv_pre = meta_pre[3], esv_pre = meta_pre[2], ersv_pre = meta_pre[1], egsv_pre = meta_pre[0];
 	wire [3:0] bval_pre_use_v;
 	genvar gbv;
 	generate
 	for (gbv = 0; gbv < 4; gbv = gbv + 1) begin : g_bv_use
-		assign bval_pre_use_v[gbv] = ({1'b0, csv_pre} < ncomp_bv_r[gbv]) ?
-			(bcls_bv_r[gbv] == 2'd2 || (bcls_bv_r[gbv] == 2'd1 && csv_pre == 2'd3)) : (csv_pre == 2'd3);
+		wire [1:0] csv_bv = (gbv < 2) ? csv_pre_a : csv_pre_b;
+		assign bval_pre_use_v[gbv] = ({1'b0, csv_bv} < ncomp_bv_r[gbv]) ?
+			(bcls_bv_r[gbv] == 2'd2 || (bcls_bv_r[gbv] == 2'd1 && csv_bv == 2'd3)) : (csv_bv == 2'd3);
 	end
 	endgenerate
 	(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg val_tb_0_q, val_tb_1_q, val_tb_2_q, val_tb_3_q;
@@ -465,14 +483,14 @@ module atg_tu_ffilt (
 		val_tb_1_q <= tbv_pre;   wval_tb_1_q <= tbv_pre;
 		val_tb_2_q <= tbv_pre;   wval_tb_2_q <= tbv_pre;
 		val_tb_3_q <= tbv_pre;   wval_tb_3_q <= tbv_pre;
-		val_bval_q[15:0]   <= (bcls_bv_r[0] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
-		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
-		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
-		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
-		val_ev_sgn_en_q  <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
-		wval_ev_sgn_en_q <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
-		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
-		wval_ev_sgn_q    <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
+		val_bval_q[15:0]   <= (bcls_bv_r[0] == 2'd3) ? r_bcol_custom_q[csv_pre_a * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
+		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre_b * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
+		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre_c * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
+		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre_d * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
+		val_ev_sgn_en_q  <= blk && !tbv_pre && (csv_pre_a == 2'd0 || csv_pre_a == 2'd1);
+		wval_ev_sgn_en_q <= blk && !tbv_pre && (csv_pre_b == 2'd0 || csv_pre_b == 2'd1);
+		val_ev_sgn_q     <= (csv_pre_c == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
+		wval_ev_sgn_q    <= (csv_pre_d == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
 	end
 
 	wire [1:0] opv = metav[11:10];
@@ -564,6 +582,14 @@ module atg_tu_ffilt (
 	wire [15:0] busy_v  = f_busy0_v  | f_busy_v;
 	wire [7:0]  busy_v2 = f_busy0_v2 | f_busy_v2;
 	wire busy = busy_v[0];
+	wire busy_v0_b, busy_v0_c;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bv0_b (.O(busy_v0_b), .I0(busy_v[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bv0_c (.O(busy_v0_c), .I0(busy_v[0]));
+`else
+	assign busy_v0_b = busy_v[0];
+	assign busy_v0_c = busy_v[0];
+`endif
 
 	/* The result of lane kf (FIN takes the lanes one a cycle, using pre-fetched acc_kf_q). */
 	reg [127:0] fin_raw;
@@ -691,12 +717,12 @@ module atg_tu_ffilt (
 	(* keep = "true", dont_touch = "true" *) reg [15:0] acc_fma_p1l, acc_fma_p1h, acc_fma_n1l, acc_fma_n1h;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] fin_we_p0, fin_we_n1, fin_we_p2, fin_we_n3;
 	(* keep = "true", dont_touch = "true" *) reg [17:0] load_ce_r;
-	(* keep = "true", dont_touch = "true" *) reg [81:0] load1_ce_r;
+	(* keep = "true", dont_touch = "true" *) reg [89:0] load1_ce_r;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] fin_ce_r, fin_ce_kf_r, kfl_ce_r;
 	wire wrv_pre = vldv_pre && (meta_pre[11:10] != OP_FMA);
 	wire [3:0] aid_pre = meta_pre[7:4];
-	wire [3:0] aid_dec_lo = {aid_pre[1:0] == 2'd3, aid_pre[1:0] == 2'd2, aid_pre[1:0] == 2'd1, aid_pre[1:0] == 2'd0};
-	wire [3:0] aid_dec_hi = {aid_pre[3:2] == 2'd3, aid_pre[3:2] == 2'd2, aid_pre[3:2] == 2'd1, aid_pre[3:2] == 2'd0};
+	(* keep = "true" *) wire [3:0] aid_dec_lo = {aid_pre[1:0] == 2'd3, aid_pre[1:0] == 2'd2, aid_pre[1:0] == 2'd1, aid_pre[1:0] == 2'd0};
+	(* keep = "true" *) wire [3:0] aid_dec_hi = {aid_pre[3:2] == 2'd3, aid_pre[3:2] == 2'd2, aid_pre[3:2] == 2'd1, aid_pre[3:2] == 2'd0};
 	wire fma_vld_9 = fma_vld_pipe[8];
 	wire [3:0] fma_tag_9 = fma_tag_pipe[8];
 	wire [15:0] drain_ce_g;
@@ -717,14 +743,14 @@ module atg_tu_ffilt (
 			acc_fma_p1l <= 16'd0; acc_fma_p1h <= 16'd0; acc_fma_n1l <= 16'hFFFF; acc_fma_n1h <= 16'hFFFF;
 			fin_we_p0 <= 8'd0; fin_we_n1 <= 8'hFF; fin_we_p2 <= 8'd0; fin_we_n3 <= 8'hFF;
 			load_ce_r   <= 18'h3FFC0;
-			load1_ce_r  <= {41{2'b10}};
+			load1_ce_r  <= {45{2'b10}};
 			fin_ce_r    <= 16'd0;
 			fin_ce_kf_r <= 16'd0;
 			kfl_ce_r    <= 16'd0;
 		end else begin
 			load_ce_r[5:0]  <= (st == IDLE && tc_valid) ? 6'h3F : 6'd0;
 			load_ce_r[17:6] <= (st == IDLE && tc_valid) ? 12'd0 : 12'hFFF;
-			for (i = 0; i < 82; i = i + 1)
+			for (i = 0; i < 90; i = i + 1)
 				load1_ce_r[i] <= (i[0] ? load_ce_r[7 + (i / 10)] : ~load_ce_r[7 + (i / 10)]);
 			for (i = 0; i < 16; i = i + 1)
 				kfl_ce_r[i] <= ((30 + i / 2) % 2) != 0 ? !load1_ce_r[30 + (i / 2)] : load1_ce_r[30 + (i / 2)];
@@ -780,30 +806,34 @@ module atg_tu_ffilt (
 	wire [3:0] rem_ld_e = { !load1_ce_r[57], load1_ce_r[56], !load1_ce_r[55], load1_ce_r[54] };
 	reg st_rem_is_run_r;
 `ifdef SYNTH_KINTEX7
-	wire rem_run_pre = st_rem_is_run_r && !rem_empty_dr_r && !rol_dr_r && lastc_c && st_iss_is_run_r[2] && !rem_empty_iss_r[2];
-	(* dont_touch = "true" *) wire [3:0] rem_ce_a;
+	wire rem_run_pre   = st_rem_is_run_r && !rem_empty_dr_r && !rol_dr_r && lastc_c && st_iss_is_run_r[2] && !rem_empty_iss_r[2];
+	wire rem_run_b_pre = st_ld_is_run_r[0] && !rem_empty_ld_r[5] && !rol_ld_r[5] && lastc_c && st_iss_is_run_r[6] && !rem_empty_iss_r[6];
+	wire rem_run_c_pre = st_ld_is_run_r[1] && !rem_empty_ld_r[4] && !rol_ld_r[4] && lastc_c && st_iss_is_run_r[6] && !rem_empty_iss_r[6];
+	wire rem_run_d_pre = st_ld_is_run_r[2] && !rem_empty_ld_r[6] && !rol_ld_r[6] && lastc_c && st_iss_is_run_r[6] && !rem_empty_iss_r[6];
+	wire rem_run_e_pre = st_ld_is_run_r[3] && !rem_empty_ld_r[7] && !rol_ld_r[7] && lastc_c && st_iss_is_run_r[6] && !rem_empty_iss_r[6];
+	(* dont_touch = "true" *) wire [3:0] rem_ce_a, rem_ce_b, rem_ce_c, rem_ce_d, rem_ce_e;
 	genvar grem_a;
 	generate
 	for (grem_a = 0; grem_a < 4; grem_a = grem_a + 1) begin : g_rem_cea
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rca (
-			.I0(rem_ld_a[grem_a]), .I1(rem_run_pre),
-			.I2(haz_mode_0_r), .I3(haz),
-			.O(rem_ce_a[grem_a])
-		);
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rca (.I0(rem_ld_a[grem_a]), .I1(rem_run_pre),   .I2(haz_mode_0_r), .I3(haz), .O(rem_ce_a[grem_a]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rcb (.I0(rem_ld_b[grem_a]), .I1(rem_run_b_pre), .I2(haz_mode_1_r), .I3(haz), .O(rem_ce_b[grem_a]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rcc (.I0(rem_ld_c[grem_a]), .I1(rem_run_c_pre), .I2(haz_mode_1_r), .I3(haz), .O(rem_ce_c[grem_a]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rcd (.I0(rem_ld_d[grem_a]), .I1(rem_run_d_pre), .I2(haz_mode_1_r), .I3(haz), .O(rem_ce_d[grem_a]));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hAAEA)) u_rce (.I0(rem_ld_e[grem_a]), .I1(rem_run_e_pre), .I2(haz_mode_1_r), .I3(haz), .O(rem_ce_e[grem_a]));
 	end
 	endgenerate
 `else
 	wire rem_run_en = st_rem_is_run_r && !rem_empty_dr_r && issue_v[2] && !rol_dr_r && lastc_c;
-	(* dont_touch = "true" *) wire [3:0] rem_ce_a = rem_ld_a | {4{rem_run_en}};
-`endif
 	wire rem_run_b  = st_ld_is_run_r[0] && !rem_empty_ld_r[5] && issue_v[6] && !rol_ld_r[5] && lastc_c;
 	wire rem_run_c  = st_ld_is_run_r[1] && !rem_empty_ld_r[4] && issue_v[6] && !rol_ld_r[4] && lastc_c;
 	wire rem_run_d  = st_ld_is_run_r[2] && !rem_empty_ld_r[6] && issue_v[6] && !rol_ld_r[6] && lastc_c;
 	wire rem_run_e  = st_ld_is_run_r[3] && !rem_empty_ld_r[7] && issue_v[6] && !rol_ld_r[7] && lastc_c;
+	(* dont_touch = "true" *) wire [3:0] rem_ce_a = rem_ld_a | {4{rem_run_en}};
 	(* dont_touch = "true" *) wire [3:0] rem_ce_b = rem_ld_b | {4{rem_run_b}};
 	(* dont_touch = "true" *) wire [3:0] rem_ce_c = rem_ld_c | {4{rem_run_c}};
 	(* dont_touch = "true" *) wire [3:0] rem_ce_d = rem_ld_d | {4{rem_run_d}};
 	(* dont_touch = "true" *) wire [3:0] rem_ce_e = rem_ld_e | {4{rem_run_e}};
+`endif
 	wire [25:0] cur_ce_s;
 	wire [3:0] cur_ik_tx_ce;
 	genvar gcur;
@@ -831,9 +861,18 @@ module atg_tu_ffilt (
 		assign rem_nxt_e[ga*4 +: 4] = rem_ld_e[ga] ? wk[ga*4 +: 4] : rem_e_n_nxt[ga*4 +: 4];
 	end
 	endgenerate
+`ifdef SYNTH_KINTEX7
+	(* keep = "true" *) wire [15:0] rem_in_main = rem & (~cur1 | {16{st_cur_r[16*3 +: 3] == LOAD2}});
+	(* keep = "true" *) wire [15:0] rem_in_slw  = rem & (~cur1 | {16{st_cur_r[17*3 +: 3] == LOAD2}});
+	(* keep = "true" *) wire [15:0] rem_in_wt   = rem & (~cur1 | {16{st_cur_r[18*3 +: 3] == LOAD2}});
+	wire [3:0]  cur_nxt     = prio16(rem_in_main);
+	wire [3:0]  cur_nxt_slw = prio16(rem_in_slw);
+	wire [3:0]  cur_nxt_wt  = prio16(rem_in_wt);
+`else
 	wire [3:0]  cur_nxt     = (st_cur_r[16*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
 	wire [3:0]  cur_nxt_slw = (st_cur_r[17*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
 	wire [3:0]  cur_nxt_wt  = (st_cur_r[18*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
+`endif
 	wire [3:0]  cur_nxt_b   = (st_cur_r[26*3 +: 3] == LOAD2) ? prio16(rem_b_cur) : prio16(rem_b_n_nxt);
 	wire [3:0]  cur_nxt_c   = (st_cur_r[10*3 +: 3] == LOAD2) ? prio16(rem_c_cur) : prio16(rem_c_n_nxt);
 	wire [3:0]  cur_nxt_d   = (st_cur_r[8*3 +: 3] == LOAD2)  ? prio16(rem_d_cur) : prio16(rem_d_n_nxt);
@@ -878,6 +917,7 @@ module atg_tu_ffilt (
 			st_rem_r <= IDLE;
 			st_rem_is_run_r <= 1'b0;
 			st_kf_r <= IDLE;
+			st_kf_c_r <= IDLE;
 			st_kf_b_r <= IDLE;
 			st_finp_r <= IDLE;
 			st_kfr_r <= {4{IDLE}};
@@ -909,10 +949,15 @@ module atg_tu_ffilt (
 			rol_dr_r  <= 1'b0;
 			c <= 2'd0; c_b <= 2'd0; c_c <= 2'd0; c_d <= 2'd0; c_e <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; c_h <= 2'd0;
 			kf <= 2'd0;
+			kf_b <= 2'd0;
+			kf_c <= 2'd0;
 			kf_fin_c <= 2'd0;
+			kf_fin_c_b <= 2'd0;
+			kf_fin_c_c <= 2'd0;
 			kf_fin_d <= 2'd0;
 			kf_fin_e <= 2'd0;
 			kf_fin_f <= 2'd0;
+			kf_fin_f_b <= 2'd0;
 			kf_fin_g <= 2'd0;
 			kf_fin_h <= 2'd0;
 			kf_fin_r <= 32'd0;
@@ -974,6 +1019,19 @@ module atg_tu_ffilt (
 			if (cur_ce_s[15]) rol_cur_r[15:8] <= {8{rol_nxt_c}};
 			if (cur_ce_s[13]) rol_ld_r        <= {8{rol_nxt_d}};
 			if (cur_ce_s[12]) rol_dr_r        <= rol_nxt_c;
+`ifdef SYNTH_KINTEX7
+			begin : p_st_k7
+				reg st_run_exit_pre, st_run_0, st_run_2, st_nonrun_0, st_nonrun_2;
+				st_run_exit_pre = st_iss_is_run_r[1] && !rem_empty_iss_r[1] && rem_one_left && lastc;
+				st_run_0 = (st == RUN) && !more_main_r && (rem_empty || (st_run_exit_pre && !(haz_mode_0_r && haz)));
+				st_run_2 = (st == RUN) && !(more_main_r && (rem_empty || (st_run_exit_pre && !(haz_mode_0_r && haz))));
+				st_nonrun_0 = (st == IDLE && tc_valid) || (st == LOAD1) || ((st == DRAIN) && !busy_v[0]) || ((st == FIN) && (kf == 2'd3)) || ((st == OUT) && !tr_ready);
+				st_nonrun_2 = (st == LOAD2) || (st == DRAIN) || (st == FIN) || ((st == OUT) && !tr_ready);
+				st[0] <= st_nonrun_0 || st_run_0;
+				st[1] <= (st == LOAD) || (st == LOAD1) || ((st == DRAIN) && !busy_v[0]) || (st == FIN) || ((st == OUT) && !tr_ready);
+				st[2] <= st_nonrun_2 || st_run_2;
+			end
+`else
 			case (st)
 			IDLE: if (tc_valid) st <= LOAD;
 			LOAD:  st <= LOAD1;
@@ -984,22 +1042,27 @@ module atg_tu_ffilt (
 			FIN:   if (kf == 2'd3) st <= OUT;
 			default: if (tr_ready) st <= IDLE;
 			endcase
+`endif
 			case (st_c_r)
 			IDLE:  if (load1_ce_r[58]) st_c_r <= LOAD2;
 			LOAD2: begin c <= 2'd0; c_haz_r <= 2'd0; c_haz2_r <= 2'd0; c_b <= 2'd0; st_c_r <= RUN; end
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_r <= more_main_r ? IDLE : DRAIN;
-			       else if (issue_v[2]) begin c <= lastc ? 2'd0 : c_inc; c_haz_r <= lastc ? 2'd0 : c_inc; c_haz2_r <= lastc ? 2'd0 : c_inc; c_b <= lastc_b ? 2'd0 : c_b_inc; end
-			DRAIN: if (!busy_v[0]) st_c_r <= FIN;
-			FIN:   if (kf_fin_c == 2'd3) st_c_r <= IDLE;
+			RUN:   begin
+			       if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_r <= more_main_b_r ? IDLE : DRAIN;
+			       if (!rem_empty && issue_v[2]) begin c <= lastc ? 2'd0 : c_inc; c_haz_r <= lastc ? 2'd0 : c_inc; c_haz2_r <= lastc ? 2'd0 : c_inc; c_b <= lastc_b ? 2'd0 : c_b_inc; end
+			       end
+			DRAIN: if (!busy_v0_b) st_c_r <= FIN;
+			FIN:   if (kf_fin_c_b == 2'd3) st_c_r <= IDLE;
 			default: st_c_r <= IDLE;
 			endcase
 			case (st_c_cfg_r)
 			IDLE:  if (load1_ce_r[58]) st_c_cfg_r <= LOAD2;
 			LOAD2: begin c_c <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; st_c_cfg_r <= RUN; end
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_cfg_r <= more_main_r ? IDLE : DRAIN;
-			       else if (issue_v[2]) begin c_c <= lastc_c ? 2'd0 : c_c_inc; c_f <= lastc_f ? 2'd0 : c_f_inc; c_g <= lastc_g ? 2'd0 : c_g_inc; end
+			RUN:   begin
+			       if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_cfg_r <= more_main_b_r ? IDLE : DRAIN;
+			       if (!rem_empty && issue_v[2]) begin c_c <= lastc_c ? 2'd0 : c_c_inc; c_f <= lastc_f ? 2'd0 : c_f_inc; c_g <= lastc_g ? 2'd0 : c_g_inc; end
+			       end
 			DRAIN: if (!busy_v[3]) st_c_cfg_r <= FIN;
-			FIN:   if (kf_fin_c == 2'd3) st_c_cfg_r <= IDLE;
+			FIN:   if (kf_fin_c_b == 2'd3) st_c_cfg_r <= IDLE;
 			default: st_c_cfg_r <= IDLE;
 			endcase
 			case (st_c_b_r)
@@ -1014,50 +1077,58 @@ module atg_tu_ffilt (
 			case (st_rem_r)
 			IDLE:  if (load1_ce_r[58]) begin rem_empty <= (wk == 16'd0); rem_empty_kfr_r <= (wk == 16'd0); st_rem_r <= LOAD2; end
 			LOAD2: begin st_rem_r <= RUN; st_rem_is_run_r <= 1'b1; end
-			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) begin st_rem_r <= more_main_r ? IDLE : DRAIN; st_rem_is_run_r <= 1'b0; end
+			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) begin st_rem_r <= more_main_b_r ? IDLE : DRAIN; st_rem_is_run_r <= 1'b0; end
 			       else if (issue_v[2] && lastc) begin rem_empty <= 1'b0; rem_empty_kfr_r <= 1'b0; end
-			DRAIN: if (!busy_v[0]) st_rem_r <= FIN;
+			DRAIN: if (!busy_v0_b) st_rem_r <= FIN;
 			FIN:   if (kf_fin_d == 2'd3) st_rem_r <= IDLE;
 			default: st_rem_r <= IDLE;
 			endcase
 			case (st_kf_r)
 			IDLE:  if (load1_ce_r[58]) st_kf_r <= LOAD2;
 			LOAD2: st_kf_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_kf_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[0]) begin kf <= 2'd0; kf_fin_c <= 2'd0; kf_fin_d <= 2'd0; st_kf_r <= FIN; end
-			FIN:   begin kf <= kf_inc; kf_fin_c <= kf_inc_c; kf_fin_d <= kf_inc_b; if (kf == 2'd3) st_kf_r <= IDLE; end
+			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_kf_r <= more_main_b_r ? IDLE : DRAIN;
+			DRAIN: if (!busy_v0_b) begin kf <= 2'd0; kf_b <= 2'd0; kf_c <= 2'd0; st_kf_r <= FIN; end
+			FIN:   begin kf <= kf_inc; kf_b <= kf_inc; kf_c <= kf_inc; if (kf == 2'd3) st_kf_r <= IDLE; end
 			default: st_kf_r <= IDLE;
+			endcase
+			case (st_kf_c_r)
+			IDLE:  if (load1_ce_r[58]) st_kf_c_r <= LOAD2;
+			LOAD2: st_kf_c_r <= RUN;
+			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_kf_c_r <= more_main_b_r ? IDLE : DRAIN;
+			DRAIN: if (!busy_v0_b) begin kf_fin_c <= 2'd0; kf_fin_c_b <= 2'd0; kf_fin_c_c <= 2'd0; kf_fin_d <= 2'd0; st_kf_c_r <= FIN; end
+			FIN:   begin kf_fin_c <= kf_inc_c; kf_fin_c_b <= kf_inc_c; kf_fin_c_c <= kf_inc_c; kf_fin_d <= kf_inc_b; if (kf_fin_c == 2'd3) st_kf_c_r <= IDLE; end
+			default: st_kf_c_r <= IDLE;
 			endcase
 			case (st_kf_b_r)
 			IDLE:  if (!load1_ce_r[77]) st_kf_b_r <= LOAD2;
 			LOAD2: st_kf_b_r <= RUN;
 			RUN:   if (rem_empty || (issue_v[12] && rem_one_left_b && lastc_cur_hi)) st_kf_b_r <= more_cur_b_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[1]) begin kf_fin_e <= 2'd0; kf_fin_f <= 2'd0; kf_fin_g <= 2'd0; kf_fin_h <= 2'd0; st_kf_b_r <= FIN; end
-			FIN:   begin kf_fin_e <= kf_inc_b; kf_fin_f <= kf_inc_c; kf_fin_g <= kf_inc_d; kf_fin_h <= kf_inc_d; if (kf_fin_e == 2'd3) st_kf_b_r <= IDLE; end
+			DRAIN: if (!busy_v[1]) begin kf_fin_e <= 2'd0; kf_fin_f <= 2'd0; kf_fin_f_b <= 2'd0; kf_fin_g <= 2'd0; kf_fin_h <= 2'd0; st_kf_b_r <= FIN; end
+			FIN:   begin kf_fin_e <= kf_inc_b; kf_fin_f <= kf_inc_c; kf_fin_f_b <= kf_inc_c; kf_fin_g <= kf_inc_d; kf_fin_h <= kf_inc_d; if (kf_fin_e == 2'd3) st_kf_b_r <= IDLE; end
 			default: st_kf_b_r <= IDLE;
 			endcase
 			case (st_finp_r)
 			IDLE:  if (!load1_ce_r[59]) st_finp_r <= LOAD2;
 			LOAD2: st_finp_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_finp_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[0]) begin st_finp_r <= FIN; st_fin_p_r <= 11'h7FF; end
-			FIN:   if (kf == 2'd3) begin st_finp_r <= IDLE; st_fin_p_r <= 11'd0; end
+			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_finp_r <= more_main_c_r ? IDLE : DRAIN;
+			DRAIN: if (!busy_v0_c) begin st_finp_r <= FIN; st_fin_p_r <= 11'h7FF; end
+			FIN:   if (kf_c == 2'd3) begin st_finp_r <= IDLE; st_fin_p_r <= 11'd0; end
 			default: st_finp_r <= IDLE;
 			endcase
 			for (i = 0; i < 4; i = i + 1) begin
 				case (st_kfr_r[i*3 +: 3])
 				IDLE:  if ((i < 2) ? !load1_ce_r[59] : load1_ce_r[74]) st_kfr_r[i*3 +: 3] <= LOAD2;
 				LOAD2: st_kfr_r[i*3 +: 3] <= RUN;
-				RUN:   if (rem_empty_kfr_r || (issue_v[2] && rem_one_left_c && lastc_g)) st_kfr_r[i*3 +: 3] <= more_main_r ? IDLE : DRAIN;
+				RUN:   if (rem_empty_kfr_r || (issue_v[2] && rem_one_left_c && lastc_g)) st_kfr_r[i*3 +: 3] <= more_main_c_r ? IDLE : DRAIN;
 				DRAIN: if (!(i == 0 ? busy_v[1] : i == 1 ? busy_v[6] : i == 2 ? busy_v[7] : busy_v[2])) st_kfr_r[i*3 +: 3] <= FIN;
-				FIN:   if ((i < 2 ? kf_fin_c : kf_fin_d) == 2'd3) st_kfr_r[i*3 +: 3] <= IDLE;
+				FIN:   if ((i < 2 ? kf_fin_c_b : kf_fin_d) == 2'd3) st_kfr_r[i*3 +: 3] <= IDLE;
 				default: st_kfr_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
 			case (st_fwe_r)
 			IDLE:  if (!load1_ce_r[59]) st_fwe_r <= LOAD2;
 			LOAD2: st_fwe_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_fwe_r <= more_main_r ? IDLE : DRAIN;
+			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_fwe_r <= more_main_c_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[2]) st_fwe_r <= FIN;
 			FIN:   if (kf_fin_d == 2'd3) st_fwe_r <= IDLE;
 			default: st_fwe_r <= IDLE;
@@ -1065,19 +1136,19 @@ module atg_tu_ffilt (
 			case (st_out_r)
 			IDLE:  if (load1_ce_r[58]) st_out_r <= LOAD2;
 			LOAD2: st_out_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[0]) st_out_r <= FIN;
-			FIN:   if (kf == 2'd3) st_out_r <= OUT;
+			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_c_r ? IDLE : DRAIN;
+			DRAIN: if (!busy_v0_c) st_out_r <= FIN;
+			FIN:   if (kf_b == 2'd3) st_out_r <= OUT;
 			default: if (tr_ready) st_out_r <= IDLE;
 			endcase
 			for (i = 0; i < 12; i = i + 1) begin
 				case (st_iss_r[i*3 +: 3])
 				IDLE:  if (((60 + i / 4) % 2) != 0 ? !load1_ce_r[60 + (i / 4)] : load1_ce_r[60 + (i / 4)]) begin rem_empty_iss_r[i] <= (wk_1 == 16'd0); st_iss_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: begin st_iss_r[i*3 +: 3] <= RUN; st_iss_is_run_r[i] <= 1'b1; end
-				RUN:   if (rem_empty_iss_r[i] || ((st_iss_r[(3 + (i / 4))*3 +: 3] == RUN) && !rem_empty_iss_r[3 + (i / 4)] && rem_one_left_b && lastc_b && !(i < 6 ? haz_fma_0 : haz_fma_1))) begin st_iss_r[i*3 +: 3] <= more_main_r ? IDLE : DRAIN; st_iss_is_run_r[i] <= 1'b0; end
+				RUN:   if (rem_empty_iss_r[i] || ((st_iss_r[(3 + (i / 4))*3 +: 3] == RUN) && !rem_empty_iss_r[3 + (i / 4)] && rem_one_left_b && lastc_b && !(i < 6 ? haz_fma_0 : haz_fma_1))) begin st_iss_r[i*3 +: 3] <= (i < 6 ? more_main_e_r : more_main_d_r) ? IDLE : DRAIN; st_iss_is_run_r[i] <= 1'b0; end
 				       else if ((st_iss_r[(3 + (i / 4))*3 +: 3] == RUN) && !rem_empty_iss_r[3 + (i / 4)] && lastc_b && !(i < 6 ? haz_fma_0 : haz_fma_1)) rem_empty_iss_r[i] <= 1'b0;
 				DRAIN: if (!(i < 6 ? busy_v2[7] : busy_v[2])) st_iss_r[i*3 +: 3] <= FIN;
-				FIN:   if ((i < 6 ? kf_fin_c : kf_fin_d) == 2'd3) st_iss_r[i*3 +: 3] <= IDLE;
+				FIN:   if ((i < 6 ? kf_fin_c_c : kf_fin_d) == 2'd3) st_iss_r[i*3 +: 3] <= IDLE;
 				default: st_iss_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
@@ -1088,15 +1159,15 @@ module atg_tu_ffilt (
 			if (st_kfr_r[2*3 +: 3] == DRAIN && !busy_v2[5]) kf_fin_r[23:16] <= 8'd0;
 			else if (st_fin_p_r[6]) kf_fin_r[23:16] <= {4{kf_inc_c}};
 			if (st_kfr_r[3*3 +: 3] == DRAIN && !busy_v2[6]) kf_fin_r[31:24] <= 8'd0;
-			else if (st_fin_p_r[7]) kf_fin_r[31:24] <= {4{kf_inc_c}};
+			else if (st_fin_p_r[7]) kf_fin_r[31:24] <= {4{kf_inc_d}};
 
 			for (i = 0; i < 27; i = i + 1) begin
 				case (st_cur_r[i*3 +: 3])
 				IDLE:  if ((i == 26) ? !load1_ce_r[65] : (i >= 22) ? load1_ce_r[78] : (i >= 20) ? load1_ce_r[74] : (((63 + i / 4) % 2) != 0 ? !load1_ce_r[63 + (i / 4)] : load1_ce_r[63 + (i / 4)])) begin if (i < 16) rem_empty_cur_r[i] <= (wk_2 == 16'd0); st_cur_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_cur_r[i*3 +: 3] <= RUN;
-				RUN:   if (rem_empty_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] || ((st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && rol_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6))) st_cur_r[i*3 +: 3] <= ((i < 10) ? more_cur_r : more_cur_b_r) ? IDLE : DRAIN; else if (i < 16 && (st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6)) rem_empty_cur_r[i] <= 1'b0;
+				RUN:   if (rem_empty_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] || ((st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && rol_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6))) st_cur_r[i*3 +: 3] <= ((i < 10) ? more_cur_r : (i < 16) ? more_cur_b_r : (i < 22) ? more_cur_c_r : more_cur_d_r) ? IDLE : DRAIN; else if (i < 16 && (st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6)) rem_empty_cur_r[i] <= 1'b0;
 				DRAIN: if (!(i < 6 ? busy_v[4] : i < 12 ? busy_v[5] : i < 17 ? busy_v[14] : i < 22 ? busy_v[15] : busy_v2[0])) st_cur_r[i*3 +: 3] <= FIN;
-				FIN:   if ((i < 10 ? kf_fin_e : kf_fin_f) == 2'd3) st_cur_r[i*3 +: 3] <= IDLE;
+				FIN:   if ((i < 10 ? kf_fin_e : (i < 18 ? kf_fin_f : kf_fin_f_b)) == 2'd3) st_cur_r[i*3 +: 3] <= IDLE;
 				default: st_cur_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
@@ -1106,7 +1177,7 @@ module atg_tu_ffilt (
 				LOAD2: begin st_ld_r[i*3 +: 3] <= RUN; st_ld_is_run_r[i] <= 1'b1; end
 				RUN:   if (rem_empty_ld_r[i*2] || (issue_v[7] && rol_ld_r[i*2] && lastc_c)) begin st_ld_r[i*3 +: 3] <= more_ld_r ? IDLE : DRAIN; st_ld_is_run_r[i] <= 1'b0; end
 				DRAIN: if (!busy_v[3]) st_ld_r[i*3 +: 3] <= FIN;
-				FIN:   if ((i < 2 ? kf : kf_fin_c) == 2'd3) st_ld_r[i*3 +: 3] <= OUT;
+				FIN:   if ((i < 2 ? kf_b : kf_fin_c_b) == 2'd3) st_ld_r[i*3 +: 3] <= OUT;
 				default: if (tr_ready) st_ld_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
@@ -1120,7 +1191,7 @@ module atg_tu_ffilt (
 				case (st_drain_r[i*3 +: 3])
 				IDLE:  if (((70 + i / 4) % 2) != 0 ? !load1_ce_r[70 + (i / 4)] : load1_ce_r[70 + (i / 4)]) begin if (i == 0) rem_empty_dr_r <= (wk == 16'd0); st_drain_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_drain_r[i*3 +: 3] <= RUN;
-				RUN:   if (rem_empty_dr_r || (issue_v[10 + (i / 8)] && rol_dr_r && ((i < 8) ? lastc_cur_lo : lastc_cur_hi))) st_drain_r[i*3 +: 3] <= more_dr_r ? IDLE : DRAIN; else if (i == 0 && issue_v[11] && lastc_cur_lo) rem_empty_dr_r <= 1'b0;
+				RUN:   if (rem_empty_dr_r || (issue_v[10 + (i / 8)] && rol_dr_r && ((i < 8) ? lastc_cur_lo : lastc_cur_hi))) st_drain_r[i*3 +: 3] <= ((i < 8) ? more_dr_r : more_dr_b_r) ? IDLE : DRAIN; else if (i == 0 && issue_v[11] && lastc_cur_lo) rem_empty_dr_r <= 1'b0;
 				DRAIN: if (!(i < 4 ? busy_v[6] : i < 8 ? busy_v[7] : i < 12 ? busy_v[12] : busy_v[13])) st_drain_r[i*3 +: 3] <= FIN;
 				FIN:   if ((i < 8 ? kf_fin_g : kf_fin_h) == 2'd3) st_drain_r[i*3 +: 3] <= IDLE;
 				default: st_drain_r[i*3 +: 3] <= IDLE;
@@ -1146,14 +1217,14 @@ module atg_tu_ffilt (
 			cur <= cur_nxt;
 			rem_one_left   <= rol_nxt;
 			rem_one_left_c <= rol_nxt;
-			haz_mode_0_r   <= !gathq_op_r && !byp_q[cur_nxt[1:0]];
+			haz_mode_0_r   <= not_gath_nbyp_0_r[cur_nxt[1:0]];
 		end
 		if (cur_ce_s[1]) begin
 			cur_aid_r      <= cur_nxt[1:0];
 			cur_haz_r      <= cur_nxt[1:0];
 			cur_haz_b_r    <= cur_nxt[1:0];
 			rem_one_left_b <= rol_nxt_b;
-			haz_mode_1_r   <= !gathq_op_b_r && !byp_q_b_r[cur_nxt[1:0]];
+			haz_mode_1_r   <= not_gath_nbyp_1_r[cur_nxt[1:0]];
 		end
 		if (cur_ce_s[10]) cur_it_slw_r[7:0]   <= {4{cur_nxt_slw[3:2]}};
 		if (cur_ce_s[11]) cur_it_slw_r[15:8]  <= {4{cur_nxt_slw[3:2]}};
@@ -1186,16 +1257,16 @@ module atg_tu_ffilt (
 			haz_mode_2_r  <= !gathq_op_c_r && !byp_q_c_r[cur_nxt_b[1:0]];
 			haz_mode_3_r  <= !gathq_op_d_r && !byp_q_d_r[cur_nxt_b[1:0]];
 			haz_mode_3b_r <= !gathq_op_d_r && !byp_q_d_r[cur_nxt_b[1:0]];
-			haz_mode_4_r  <= !gathq_op_e_r && !byp_q_e_r[cur_nxt_c[1:0]];
+			haz_mode_4_r  <= not_gath_nbyp_4_r[cur_nxt_c[1:0]];
 		end
 		if (cur_ce_s[24]) begin
 			haz_mode_5_r <= !gathq_op_f_r && !byp_q_f_r[cur_nxt_b[1:0]];
 			haz_mode_6_r <= !gathq_op_g_r && !byp_q_g_r[cur_nxt_b[1:0]];
 		end
 		if (cur_ce_s[25]) begin
-			hist_fma_mode_a_r <= !gathq_hist_r && !byp_q_e_r[cur_nxt_c[1:0]];
-			hist_fma_mode_b_r <= !gathq_hist_r && !byp_q_f_r[cur_nxt_c[1:0]];
-			hist_fma_mode_c_r <= !gathq_hist_r && !byp_q_g_r[cur_nxt_c[1:0]];
+			hist_fma_mode_a_r <= not_gath_nbyp_ha_r[cur_nxt_c[1:0]];
+			hist_fma_mode_b_r <= not_gath_nbyp_hb_r[cur_nxt_c[1:0]];
+			hist_fma_mode_c_r <= not_gath_nbyp_hc_r[cur_nxt_c[1:0]];
 		end
 		if (cur_ce_s[4]) cur_ik_wt_r[7:0]  <= {4{cur_nxt_wt[1:0]}};
 		if (cur_ce_s[5]) cur_ik_wt_r[15:8] <= {4{cur_nxt_wt[1:0]}};
@@ -1255,6 +1326,17 @@ module atg_tu_ffilt (
 		end
 	end
 
+`ifdef SYNTH_KINTEX7
+	wire [7:0] lce17_bc;
+	genvar gbc;
+	generate
+	for (gbc = 0; gbc < 8; gbc = gbc + 1) begin : g_lce17_bc
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_bcce (.I0(load_ce_r[17]), .O(lce17_bc[gbc]));
+	end
+	endgenerate
+`else
+	wire [7:0] lce17_bc = {8{!load_ce_r[17]}};
+`endif
 	/* The quad's constants (LOAD and LOAD1). */
 	always @(posedge clk) begin
 		if (load_ce_r[0]) begin
@@ -1299,8 +1381,19 @@ module atg_tu_ffilt (
 			default: begin ncm1_d <= 2'd0; ncm1_e <= 2'd0; ncm1_h <= 2'd0; end
 			endcase
 		end
-		if (load1_ce_r[76]) begin byp_q_e_r <= byp_l; byp_q_f_r <= byp_l; end
-		if (!load1_ce_r[81]) byp_q_g_r <= byp_l;
+		if (load1_ce_r[76]) begin
+			byp_q_e_r <= byp_l;
+			byp_q_f_r <= byp_l;
+			not_gath_nbyp_0_r  <= ~byp_l & {4{!gath_b_r}};
+			not_gath_nbyp_1_r  <= ~byp_l & {4{!gath_b_r}};
+			not_gath_nbyp_4_r  <= ~byp_l & {4{!gath_b_r}};
+			not_gath_nbyp_ha_r <= ~byp_l & {4{!gath_b2_r}};
+			not_gath_nbyp_hb_r <= ~byp_l & {4{!gath_b2_r}};
+		end
+		if (!load1_ce_r[81]) begin
+			byp_q_g_r <= byp_l;
+			not_gath_nbyp_hc_r <= ~byp_l & {4{!gath_b2_r}};
+		end
 		if (load_ce_r[4]) begin
 			ncomp_wk_r <= ncomp_l; ncomp_a_r <= ncomp_l; ncomp_b_r <= ncomp_l;
 			gsw <= gsw_l;
@@ -1316,18 +1409,31 @@ module atg_tu_ffilt (
 			pr_q[15:12] <= pr_l[15:12];
 			nz_q[11:0]  <= nz_l[11:0];
 		end
-		if (!load_ce_r[17]) begin gath_b2_r <= gath; r_bcol_custom <= i_bcol_custom; end
+		if (!load_ce_r[17]) gath_b2_r <= gath;
+		begin : p_bc_wr
+			integer ibc;
+			for (ibc = 0; ibc < 8; ibc = ibc + 1)
+				if (lce17_bc[ibc]) r_bcol_custom[16*ibc +: 16] <= i_bcol_custom[16*ibc +: 16];
+		end
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end
 		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; end
-		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; r_bcol_custom_q <= r_bcol_custom; end
+		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; end
+		if (load1_ce_r[82])  r_bcol_custom_q[15:0]   <= r_bcol_custom[15:0];
+		if (!load1_ce_r[83]) r_bcol_custom_q[31:16]  <= r_bcol_custom[31:16];
+		if (load1_ce_r[84])  r_bcol_custom_q[47:32]  <= r_bcol_custom[47:32];
+		if (!load1_ce_r[85]) r_bcol_custom_q[63:48]  <= r_bcol_custom[63:48];
+		if (load1_ce_r[86])  r_bcol_custom_q[79:64]  <= r_bcol_custom[79:64];
+		if (!load1_ce_r[87]) r_bcol_custom_q[95:80]  <= r_bcol_custom[95:80];
+		if (load1_ce_r[88])  r_bcol_custom_q[111:96] <= r_bcol_custom[111:96];
+		if (!load1_ce_r[89]) r_bcol_custom_q[127:112] <= r_bcol_custom[127:112];
 		if (!load1_ce_r[3]) begin one[15:0] <= isint_l ? 16'd1 : 16'h0000; end
 		if (load1_ce_r[4])  begin one[31:16] <= isint_l ? 16'd0 : 16'h3F80; end
 		if (!load1_ce_r[5]) begin gsw_lo_q <= gsw_l; gsw_mi_q <= gsw_l; gsw_hi_q <= gsw_l; gsw_tp_q <= gsw_l; end
 		if (load1_ce_r[6])   begin gathq_op_r <= gath_b_r; gathq_op_b_r <= gath_b_r; gathq_op_c_r <= gath_b_r; gathq_op_d_r <= gath_b_r; gathq_op_e_r <= gath_b_r; gathq_op_f_r <= gath_b_r; gathq_op_g_r <= gath_b_r; gathq_cs_r <= gath_b_r; gathq_aid_r <= gath_b_r; gathq_aid2_r <= gath_b_r; end
 		if (load1_ce_r[80])  begin gathq_aid2_b_r <= gath_b2_r; gathq_aid2_c_r <= gath_b2_r; gathq_lastc_r <= gath_b2_r; gathq_lastc_b_r <= gath_b2_r; gathq_lastc_c_r <= gath_b2_r; gathq_lastc_d_r <= gath_b2_r; gathq_lastc_e_r <= gath_b2_r; gathq_lastc_f_r <= gath_b2_r; gathq_lastc_g_r <= gath_b2_r; gathq_hist_r <= gath_b2_r; end
-		if (!load1_ce_r[7]) begin more_main_r <= more; more_cur_r <= more; more_cur_b_r <= more; more_ld_r <= more; more_dr_r <= more; swzq <= swz; end
+		if (!load1_ce_r[7]) begin more_main_r <= more; more_main_b_r <= more; more_main_c_r <= more; more_main_d_r <= more; more_main_e_r <= more; more_cur_r <= more; more_cur_b_r <= more; more_cur_c_r <= more; more_cur_d_r <= more; more_ld_r <= more; more_dr_r <= more; more_dr_b_r <= more; swzq <= swz; end
 
 		if (load1_ce_r[8])  b8_r  <= {16{inf_q[5:1] == 5'd8}};
 		if (!load1_ce_r[9]) b16_r <= {16{inf_q[5:1] == 5'd16}};

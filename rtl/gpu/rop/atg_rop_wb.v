@@ -80,9 +80,18 @@ module atg_rop_wb #(
 );
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_rs (.I0(rst_n), .O(rst_sync));
+	wire [15:0] rst_sync_t;
+	genvar grs;
+	generate
+	for (grs = 0; grs < 16; grs = grs + 1) begin : g_rs_t
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rst (.I0(rst_sync), .O(rst_sync_t[grs]));
+	end
+	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+	wire [15:0] rst_sync_t = {16{rst_sync}};
 `endif
 
 	/* Registered input skid buffer to keep module boundary flop-to-flop (Rule 3) */
@@ -1581,13 +1590,21 @@ module atg_rop_wb #(
 	generate
 	for (gb = 0; gb < 4; gb = gb + 1) begin : g_rep_gen
 		genvar gq;
+`ifdef SYNTH_KINTEX7
+		wire [7:0] bp0_lo, bp0_hi;
+		for (gq = 0; gq < 8; gq = gq + 1) begin : g_bp0_buf
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bp0l (.I0(b_pix[32 * gb + gq]), .O(bp0_lo[gq]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bp0h (.I0(b_pix[32 * gb + gq]), .O(bp0_hi[gq]));
+		end
+`endif
 		for (gq = 0; gq < 16; gq = gq + 1) begin : g_m_slice
 `ifdef SYNTH_KINTEX7
 			wire [1:0] u8_sel = pre_u8_sel_rep[8 * gb + (gq / 2)];
+			wire [7:0] bp0_q = (gq < 8) ? bp0_lo : bp0_hi;
 			assign m_raw[gb][8 * gq +: 8] =
-				(u8_sel == 2'd3) ? b_pix[32 * gb + 8 * (gq % 4) +: 8] :
-				(u8_sel == 2'd2) ? b_pix[32 * gb + 8 * (gq % 2) +: 8] :
-				(u8_sel == 2'd1) ? b_pix[32 * gb +: 8] :
+				(u8_sel == 2'd3) ? (((gq % 4) == 0) ? bp0_q : b_pix[32 * gb + 8 * (gq % 4) +: 8]) :
+				(u8_sel == 2'd2) ? (((gq % 2) == 0) ? bp0_q : b_pix[32 * gb + 8 * (gq % 2) +: 8]) :
+				(u8_sel == 2'd1) ? bp0_q :
 				                   p_res[128 * gb + 8 * gq +: 8];
 `elsif SYNTH_KINTEX_ULTRASCALE
 			wire [1:0] u8_sel = pre_u8_sel_rep[8 * gb + (gq / 2)];
@@ -1733,6 +1750,10 @@ module atg_rop_wb #(
 	                   (r_st_evw && !req_valid && !wait_rsp && r_row_read);
 	wire req_go_w = req_wr_go_w || req_rd_go_w;
 `ifdef SYNTH_KINTEX7
+	wire req_go_wr_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rgwrb (.I0(req_go_w), .O(req_go_wr_b));
+`endif
+`ifdef SYNTH_KINTEX7
 	wire en_s_blend_go = (st == S_BLEND) && !r_pmask_z;
 	/* Rule 1 fix: color/xy/mask are only read when st != S_IDLE, so latch whenever is_idle_reg && s1_v (1 LUT) */
 	wire en_s_idle_miss = idle_grp[10] && s1_v;
@@ -1799,6 +1820,7 @@ module atg_rop_wb #(
 	wire [N_RGO-1:0] req_go_leaf;
 	wire [N_PRED-1:0] r_wdata_leaf;
 	wire [N_RWR-1:0] req_wr_leaf;
+	wire [N_BE16-1:0] req_rd_leaf;
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwm0 (.I0(r), .O(r_wdata_mid[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwm1 (.I0(r), .O(r_wdata_mid[1]));
 
@@ -1852,7 +1874,10 @@ module atg_rop_wb #(
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rgl (.I0(req_go_w), .O(req_go_leaf[gb]));
 	end
 	for (gb = 0; gb < N_RWR; gb = gb + 1) begin : g_req_wr_leaf
-		assign req_wr_leaf[gb] = req_wr_go_w;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwl (.I0(req_wr_go_w), .O(req_wr_leaf[gb]));
+	end
+	for (gb = 0; gb < N_BE16; gb = gb + 1) begin : g_req_rd_leaf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rrl (.I0(req_rd_go_w), .O(req_rd_leaf[gb]));
 	end
 	for (gb = 0; gb < 42; gb = gb + 1) begin : g_ebl_leaf
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ebll (.I0(ebl_mid[gb / 14]), .O(ebl_leaf[gb]));
@@ -1885,6 +1910,7 @@ module atg_rop_wb #(
 	wire [N_RGO-1:0] req_go_leaf;
 	wire [N_PRED-1:0] r_wdata_leaf;
 	wire [N_RWR-1:0] req_wr_leaf;
+	wire [N_BE16-1:0] req_rd_leaf;
 	assign req_go_mid[0] = req_go_w;
 	assign req_go_mid[1] = req_go_w;
 	assign r_wdata_mid[0] = r;
@@ -1940,7 +1966,10 @@ module atg_rop_wb #(
 		assign req_go_leaf[gb] = req_go_mid[gb / (N_RGO / 2)];
 	end
 	for (gb = 0; gb < N_RWR; gb = gb + 1) begin : g_req_wr_leaf
-		assign req_wr_leaf[gb] = req_wr_go_w;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rwl (.I0(req_wr_go_w), .O(req_wr_leaf[gb]));
+	end
+	for (gb = 0; gb < N_BE16; gb = gb + 1) begin : g_req_rd_leaf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rrl (.I0(req_rd_go_w), .O(req_rd_leaf[gb]));
 	end
 	for (gb = 0; gb < 42; gb = gb + 1) begin : g_ebl_leaf
 		assign ebl_leaf[gb] = ebl_mid[gb / 14];
@@ -3071,6 +3100,50 @@ module atg_rop_wb #(
 	reg r_pipe_v_04_nz;
 
 `ifdef SYNTH_KINTEX7
+	genvar gcwr;
+	generate
+	for (gcwr = 0; gcwr < N_BE16; gcwr = gcwr + 1) begin : g_cwr
+		always @(posedge clk or posedge rst_sync_t[gcwr % 4]) begin
+			if (rst_sync_t[gcwr % 4])
+				commit_wr0_en[16 * gcwr +: 16] <= 16'd0;
+			else
+				commit_wr0_en[16 * gcwr +: 16] <= lce_leaf[2 * N_PRED + gcwr] ? pre_wr0_en[16 * gcwr +: 16] : 16'd0;
+		end
+		always @(posedge clk or posedge rst_sync_t[4 + (gcwr % 4)]) begin
+			if (rst_sync_t[4 + (gcwr % 4)])
+				commit_wr1_en[16 * gcwr +: 16] <= 16'd0;
+			else
+				commit_wr1_en[16 * gcwr +: 16] <= lce_leaf[2 * N_PRED + N_BE16 + gcwr] ? pre_wr1_en[16 * gcwr +: 16] : 16'd0;
+		end
+	end
+	for (gcwr = 0; gcwr < N_PRED; gcwr = gcwr + 1) begin : g_wdce
+		always @(posedge clk or posedge rst_sync_t[8 + (gcwr / 16)]) begin
+			if (rst_sync_t[8 + (gcwr / 16)])
+				r_wdata_ce_r[gcwr] <= 1'b0;
+			else
+				r_wdata_ce_r[gcwr] <= r_st_lp || r_st_flush_prep;
+		end
+	end
+	endgenerate
+	always @(posedge clk or posedge rst_sync_t[10]) begin
+		if (rst_sync_t[10]) begin
+			release_valid <= 1'b0;
+			release_id    <= 4'd0;
+			release_oh    <= 16'd0;
+		end else if (commit_v && commit_is_stream) begin
+			release_valid <= 1'b1;
+			release_id    <= commit_id;
+			release_oh    <= {
+				(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
+				(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
+				(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
+				(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
+			};
+		end else begin
+			release_valid <= 1'b0;
+			release_oh    <= 16'd0;
+		end
+	end
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			fsm_b_valid <= 1'b0;
@@ -3120,16 +3193,12 @@ module atg_rop_wb #(
 			bwait_d1 <= 1'b0;
 			r_look_hit <= 1'b0;
 			r_edirty_nz <= 1'b0;
-			r_wdata_ce_r <= {N_PRED{1'b0}};
 			r_pmask <= 4'd0;
 			r_pmask_z <= 1'b0;
 			s1_sh0 <= 1'b0;
 			s1_sh1 <= 1'b0;
 			s1_sh0_drep <= {N_DREP{1'b0}};
 			s1_sh1_drep <= {N_DREP{1'b0}};
-			release_valid <= 1'b0;
-			release_id <= 4'd0;
-			release_oh <= 16'd0;
 		end else begin
 			if (!idle_grp[7] || di_ready) begin
 				s1_sh0 <= s1_sh0_nxt;
@@ -3143,22 +3212,28 @@ module atg_rop_wb #(
 			end
 			fsm_b_valid <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd0);
 			f_go        <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd1);
-			r_wdata_ce_r <= {N_PRED{r_st_lp || r_st_flush_prep}};
 			if (req_valid && req_ready) begin
 				req_valid <= 1'b0;
 				wait_rsp <= 1'b1;
 			end else if (req_go_w) begin
 				req_valid <= 1'b1;
 			end
+`ifdef SYNTH_KINTEX7
+			if (req_go_wr_b)
+				req_write <= req_wr_go_w;
+`else
 			if (req_go_w)
 				req_write <= req_wr_go_w;
+`endif
 			if (req_go_leaf[N_BE16 + 0])
 				req_line[15:0] <= req_wr_leaf[N_BE16 + 0] ? etag[r_req_ln][15:0] : addr_ext[LINE_SHIFT +: 16];
 			if (req_go_leaf[N_BE16 + 1])
 				req_line[LA_W-1:16] <= req_wr_leaf[N_BE16 + 1] ? etag[r_req_ln][LA_W-1:16] : addr_ext[ADDR_W-1 : LINE_SHIFT+16];
 			for (l = 0; l < N_BE16; l = l + 1) begin
-				if (req_go_leaf[l])
-					req_be[16 * l +: 16] <= req_wr_leaf[l] ? ((l < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l +: 16] : edirty[0][16 * l +: 16]) : 16'd0;
+				if (req_wr_leaf[l])
+					req_be[16 * l +: 16] <= (l < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l +: 16] : edirty[0][16 * l +: 16];
+				else if (req_rd_leaf[l])
+					req_be[16 * l +: 16] <= 16'd0;
 			end
 			for (l = 0; l < N_PRED; l = l + 1) begin
 				if (r_wdata_ce_r[l])
@@ -3166,8 +3241,6 @@ module atg_rop_wb #(
 			end
 			if (rsp_valid)
 				wait_rsp <= 1'b0;
-			release_valid <= 1'b0;
-			release_oh <= 16'd0;
 
 			/* Advance 11-stage streaming shift register */
 			pipe_nz_1_r <= (pipe_v[9:5] != 5'd0) || lce_leaf[N_LCE - 1];
@@ -3207,20 +3280,6 @@ module atg_rop_wb #(
 			if (lce_leaf[N_LCE - 1]) begin
 				commit_is_stream <= pipe_v[10] && b_rvalid;
 				commit_id <= pipe_id[10];
-			end
-			for (l = 0; l < N_BE16; l = l + 1) begin
-				commit_wr0_en[16 * l +: 16] <= lce_leaf[2 * N_PRED + l] ? pre_wr0_en[16 * l +: 16] : 16'd0;
-				commit_wr1_en[16 * l +: 16] <= lce_leaf[2 * N_PRED + N_BE16 + l] ? pre_wr1_en[16 * l +: 16] : 16'd0;
-			end
-			if (commit_v && commit_is_stream) begin
-				release_valid <= 1'b1;
-				release_id <= commit_id;
-				release_oh <= {
-					(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
-					(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
-					(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
-					(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
-				};
 			end
 
 			r <= r_nxt; r_fsm <= r_nxt; r_fill <= r_nxt; r_tag <= r_nxt;
@@ -3283,6 +3342,50 @@ module atg_rop_wb #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
+	genvar gcwr;
+	generate
+	for (gcwr = 0; gcwr < N_BE16; gcwr = gcwr + 1) begin : g_cwr
+		always @(posedge clk or posedge rst_sync_t[gcwr % 4]) begin
+			if (rst_sync_t[gcwr % 4])
+				commit_wr0_en[16 * gcwr +: 16] <= 16'd0;
+			else
+				commit_wr0_en[16 * gcwr +: 16] <= lce_leaf[2 * N_PRED + gcwr] ? pre_wr0_en[16 * gcwr +: 16] : 16'd0;
+		end
+		always @(posedge clk or posedge rst_sync_t[4 + (gcwr % 4)]) begin
+			if (rst_sync_t[4 + (gcwr % 4)])
+				commit_wr1_en[16 * gcwr +: 16] <= 16'd0;
+			else
+				commit_wr1_en[16 * gcwr +: 16] <= lce_leaf[2 * N_PRED + N_BE16 + gcwr] ? pre_wr1_en[16 * gcwr +: 16] : 16'd0;
+		end
+	end
+	for (gcwr = 0; gcwr < N_PRED; gcwr = gcwr + 1) begin : g_wdce
+		always @(posedge clk or posedge rst_sync_t[8 + (gcwr / 16)]) begin
+			if (rst_sync_t[8 + (gcwr / 16)])
+				r_wdata_ce_r[gcwr] <= 1'b0;
+			else
+				r_wdata_ce_r[gcwr] <= r_st_lp || r_st_flush_prep;
+		end
+	end
+	endgenerate
+	always @(posedge clk or posedge rst_sync_t[10]) begin
+		if (rst_sync_t[10]) begin
+			release_valid <= 1'b0;
+			release_id    <= 4'd0;
+			release_oh    <= 16'd0;
+		end else if (commit_v && commit_is_stream) begin
+			release_valid <= 1'b1;
+			release_id    <= commit_id;
+			release_oh    <= {
+				(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
+				(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
+				(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
+				(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
+			};
+		end else begin
+			release_valid <= 1'b0;
+			release_oh    <= 16'd0;
+		end
+	end
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			fsm_b_valid <= 1'b0;
@@ -3332,16 +3435,12 @@ module atg_rop_wb #(
 			bwait_d1 <= 1'b0;
 			r_look_hit <= 1'b0;
 			r_edirty_nz <= 1'b0;
-			r_wdata_ce_r <= {N_PRED{1'b0}};
 			r_pmask <= 4'd0;
 			r_pmask_z <= 1'b0;
 			s1_sh0 <= 1'b0;
 			s1_sh1 <= 1'b0;
 			s1_sh0_drep <= {N_DREP{1'b0}};
 			s1_sh1_drep <= {N_DREP{1'b0}};
-			release_valid <= 1'b0;
-			release_id <= 4'd0;
-			release_oh <= 16'd0;
 		end else begin
 			if (!idle_grp[7] || di_ready) begin
 				s1_sh0 <= s1_sh0_nxt;
@@ -3355,22 +3454,28 @@ module atg_rop_wb #(
 			end
 			fsm_b_valid <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd0);
 			f_go        <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd1);
-			r_wdata_ce_r <= {N_PRED{r_st_lp || r_st_flush_prep}};
 			if (req_valid && req_ready) begin
 				req_valid <= 1'b0;
 				wait_rsp <= 1'b1;
 			end else if (req_go_w) begin
 				req_valid <= 1'b1;
 			end
+`ifdef SYNTH_KINTEX7
+			if (req_go_wr_b)
+				req_write <= req_wr_go_w;
+`else
 			if (req_go_w)
 				req_write <= req_wr_go_w;
+`endif
 			if (req_go_leaf[N_BE16 + 0])
 				req_line[15:0] <= req_wr_leaf[N_BE16 + 0] ? etag[r_req_ln][15:0] : addr_ext[LINE_SHIFT +: 16];
 			if (req_go_leaf[N_BE16 + 1])
 				req_line[LA_W-1:16] <= req_wr_leaf[N_BE16 + 1] ? etag[r_req_ln][LA_W-1:16] : addr_ext[ADDR_W-1 : LINE_SHIFT+16];
 			for (l = 0; l < N_BE16; l = l + 1) begin
-				if (req_go_leaf[l])
-					req_be[16 * l +: 16] <= req_wr_leaf[l] ? ((l < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l +: 16] : edirty[0][16 * l +: 16]) : 16'd0;
+				if (req_wr_leaf[l])
+					req_be[16 * l +: 16] <= (l < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l +: 16] : edirty[0][16 * l +: 16];
+				else if (req_rd_leaf[l])
+					req_be[16 * l +: 16] <= 16'd0;
 			end
 			for (l = 0; l < N_PRED; l = l + 1) begin
 				if (r_wdata_ce_r[l])
@@ -3378,8 +3483,6 @@ module atg_rop_wb #(
 			end
 			if (rsp_valid)
 				wait_rsp <= 1'b0;
-			release_valid <= 1'b0;
-			release_oh <= 16'd0;
 
 			/* Advance 11-stage streaming shift register */
 			pipe_nz_1_r <= (pipe_v[9:5] != 5'd0) || lce_leaf[N_LCE - 1];
@@ -3419,20 +3522,6 @@ module atg_rop_wb #(
 			if (lce_leaf[N_LCE - 1]) begin
 				commit_is_stream <= pipe_v[10] && b_rvalid;
 				commit_id <= pipe_id[10];
-			end
-			for (l = 0; l < N_BE16; l = l + 1) begin
-				commit_wr0_en[16 * l +: 16] <= lce_leaf[2 * N_PRED + l] ? pre_wr0_en[16 * l +: 16] : 16'd0;
-				commit_wr1_en[16 * l +: 16] <= lce_leaf[2 * N_PRED + N_BE16 + l] ? pre_wr1_en[16 * l +: 16] : 16'd0;
-			end
-			if (commit_v && commit_is_stream) begin
-				release_valid <= 1'b1;
-				release_id <= commit_id;
-				release_oh <= {
-					(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
-					(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
-					(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
-					(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
-				};
 			end
 
 			r <= r_nxt; r_fsm <= r_nxt; r_fill <= r_nxt; r_tag <= r_nxt;
@@ -3607,8 +3696,13 @@ module atg_rop_wb #(
 					req_valid_fw[l] <= 1'b1;
 				end
 			end
+`ifdef SYNTH_KINTEX7
+			if (req_go_wr_b)
+				req_write <= req_wr_go_w;
+`else
 			if (req_go_w)
 				req_write <= req_wr_go_w;
+`endif
 			if (req_go_a[0])
 				req_line[5:0] <= req_wr_a[0] ?
 					(r_req_ln_rep[0] ? etag[1][5:0] : etag[0][5:0]) :

@@ -356,6 +356,8 @@ module atg_cp #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *) wire cp_rst_high;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_cp_rst (.I0(rst_n), .O(cp_rst_high));
+`else
+	wire cp_rst_high = ~rst_n;
 `endif
 
 `ifdef SYNTH_KINTEX7
@@ -383,8 +385,8 @@ module atg_cp #(
 		end
 	end
 `else
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			st_we <= 1'b0;
 			st_idx <= 10'd0;
 			st_wdata <= 32'd0;
@@ -691,8 +693,8 @@ module atg_cp #(
 		{4{reg_wstrb[1]}},
 		{4{reg_wstrb[0]}}
 	};
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			hcr_we_ctl      <= 1'b0;
 			hcr_we_fence    <= 1'b0;
 			hcr_we_dbg      <= 1'b0;
@@ -775,8 +777,8 @@ module atg_cp #(
 	wire [16:0] reg_waddr_regs = reg_waddr;
 	(* keep = "true" *) reg alias_we_state;
 	(* keep = "true" *) reg [9:0] alias_idx_state;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			hcr_we_ctl      <= 1'b0;
 			hcr_we_fence    <= 1'b0;
 			hcr_we_dbg      <= 1'b0;
@@ -895,8 +897,8 @@ module atg_cp #(
 	reg [31:0] hcr_wdata_r;
 	reg [31:0] hcr_wmask_r;
 	reg [9:0] hcr_ridx_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			hcr_we_r    <= 1'b0;
 			hcr_widx_r  <= 10'd0;
 			hcr_wdata_r <= 32'd0;
@@ -1013,8 +1015,8 @@ module atg_cp #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] caps_fw_stall_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg caps_fw_stall_ridx_lo, caps_fw_stall_ridx_hi;
 	reg [8:0] s_caps_r_idx_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			caps_index <= 9'd0;
 			caps_data <= 32'd0;
 			caps_fw_stall <= 1'b0;
@@ -1042,8 +1044,8 @@ module atg_cp #(
 	end
 `else
 	reg [8:0] s_caps_r_idx_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			caps_index <= 9'd0;
 			caps_data <= 32'd0;
 			caps_fw_stall <= 1'b0;
@@ -1100,13 +1102,36 @@ module atg_cp #(
 	reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r, fw_fault_addr_ovr_v_r;
 	reg fw_async_fault_r;
 	reg [3:0] fw_async_fault_kind_r;
-	reg [15:0] fw_fault_syndrome_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] fw_fault_syndrome_r;
+	wire ovr_lo_ce_raw = sb_we && (sb_idx == 6'h1E);
+	wire ovr_hi_ce_raw = sb_we && (sb_idx == 6'h1F);
+`ifdef SYNTH_KINTEX7
+	wire ovr_lo_ce0, ovr_lo_ce1, ovr_hi_ce0, ovr_hi_ce1;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ovrl0 (.I0(ovr_lo_ce_raw), .O(ovr_lo_ce0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ovrl1 (.I0(ovr_lo_ce_raw), .O(ovr_lo_ce1));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ovrh0 (.I0(ovr_hi_ce_raw), .O(ovr_hi_ce0));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ovrh1 (.I0(ovr_hi_ce_raw), .O(ovr_hi_ce1));
+`else
+	wire ovr_lo_ce0 = ovr_lo_ce_raw;
+	wire ovr_lo_ce1 = ovr_lo_ce_raw;
+	wire ovr_hi_ce0 = ovr_hi_ce_raw;
+	wire ovr_hi_ce1 = ovr_hi_ce_raw;
+`endif
 	reg [63:0] fw_fault_addr_ovr_r;
 	wire [31:0] cli_fault_info, cli_fault_sess;
 	wire [63:0] cli_fault_addr;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+`ifdef SYNTH_KINTEX7
+	wire [3:0] s_core_rst_n_f;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrnf0 (.I0(s_core_rst_n), .O(s_core_rst_n_f[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrnf1 (.I0(s_core_rst_n), .O(s_core_rst_n_f[1]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrnf2 (.I0(s_core_rst_n), .O(s_core_rst_n_f[2]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrnf3 (.I0(s_core_rst_n), .O(s_core_rst_n_f[3]));
+`else
+	wire [3:0] s_core_rst_n_f = {4{s_core_rst_n}};
+`endif
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			fault_log_en_r <= 1'b0;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
@@ -1119,11 +1144,9 @@ module atg_cp #(
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
 			fw_async_fault_r <= 1'b0;
-			if (!s_core_rst_n) begin
+			if (!s_core_rst_n_f[0]) begin
 				fault_log_en_r <= 1'b0;
 				fw_async_fault_kind_r <= 4'd0;
-				fw_fault_syndrome_r <= 16'd0;
-				fw_fault_addr_ovr_v_r <= 1'b0;
 			end else begin
 				if (sb_we && (sb_idx == 6'h15)) begin
 					fault_log_en_r <= sb_wdata[0];
@@ -1135,23 +1158,69 @@ module atg_cp #(
 					fw_async_fault_r <= 1'b1;
 					fw_async_fault_kind_r <= sb_wdata[3:0];
 				end
+			end
+			if (!s_core_rst_n_f[1]) begin
+				fw_fault_syndrome_r <= 16'd0;
+			end else begin
 				if (sb_we && (sb_idx == 6'h19))
 					fw_fault_syndrome_r <= sb_wdata[15:0];
 				else if (s_ev_fault || fault_session_clear)
 					fw_fault_syndrome_r <= 16'd0;
-				if (sb_we && (sb_idx == 6'h1E)) begin
-					fw_fault_addr_ovr_r[31:0] <= sb_wdata;
-					fw_fault_addr_ovr_v_r <= 1'b1;
-				end else if (sb_we && (sb_idx == 6'h1F)) begin
-					fw_fault_addr_ovr_r[63:32] <= sb_wdata;
+			end
+			if (!s_core_rst_n_f[2]) begin
+				fw_fault_addr_ovr_v_r <= 1'b0;
+			end else begin
+				if (ovr_lo_ce0) fw_fault_addr_ovr_r[15:0]  <= sb_wdata[15:0];
+				if (ovr_lo_ce1) fw_fault_addr_ovr_r[31:16] <= sb_wdata[31:16];
+				if (ovr_lo_ce_raw || ovr_hi_ce_raw) begin
 					fw_fault_addr_ovr_v_r <= 1'b1;
 				end else if (s_ev_fault || fault_session_clear) begin
 					fw_fault_addr_ovr_v_r <= 1'b0;
 				end
 			end
+			if (s_core_rst_n_f[3]) begin
+				if (ovr_hi_ce0) fw_fault_addr_ovr_r[47:32] <= sb_wdata[15:0];
+				if (ovr_hi_ce1) fw_fault_addr_ovr_r[63:48] <= sb_wdata[31:16];
+			end
 		end
 	end
 
+`ifdef SYNTH_KINTEX7
+	wire [3:0] sb_re_b;
+	wire [23:0] sb_idx_b;
+	genvar gi_sbr, gi_sbi;
+	generate
+		for (gi_sbr = 0; gi_sbr < 4; gi_sbr = gi_sbr + 1) begin : g_sbr_b
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sbr_b (.I0(sb_re), .O(sb_re_b[gi_sbr]));
+			for (gi_sbi = 0; gi_sbi < 6; gi_sbi = gi_sbi + 1) begin : g_sbi_b
+				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sbi_b (.I0(sb_idx[gi_sbi]), .O(sb_idx_b[gi_sbr*6 + gi_sbi]));
+			end
+			always @(*) begin
+				sb_rdata[gi_sbr*8 +: 8] = 8'd0;
+				if (sb_re_b[gi_sbr]) begin
+					case (sb_idx_b[gi_sbr*6 +: 6])
+					6'h16: sb_rdata[gi_sbr*8 +: 8] = cli_fault_info[gi_sbr*8 +: 8];
+					6'h17: sb_rdata[gi_sbr*8 +: 8] = cli_fault_addr[gi_sbr*8 +: 8];
+					6'h18: sb_rdata[gi_sbr*8 +: 8] = cli_fault_addr[32 + gi_sbr*8 +: 8];
+					6'h19: sb_rdata[gi_sbr*8 +: 8] = s_ts_hi[gi_sbr*8 +: 8];
+					6'h1A: sb_rdata[gi_sbr*8 +: 8] = LOCAL_BASE[gi_sbr*8 +: 8];
+					6'h1B: sb_rdata[gi_sbr*8 +: 8] = LOCAL_BYTES[gi_sbr*8 +: 8];
+					6'h1C: sb_rdata[gi_sbr*8 +: 8] = HOST_LIMIT[gi_sbr*8 +: 8];
+					6'h1D: sb_rdata[gi_sbr*8 +: 8] = cli_fault_sess[gi_sbr*8 +: 8];
+					6'h26: sb_rdata[gi_sbr*8 +: 8] = (gi_sbr == 0) ? RESIDENT_WARPS : ((gi_sbr == 1) ? NREGS : 8'd0);
+					6'h27: sb_rdata[gi_sbr*8 +: 8] = s_ts_lo[gi_sbr*8 +: 8];
+					6'h34: sb_rdata[gi_sbr*8 +: 8] = (gi_sbr == 0) ? caps_index[7:0] : ((gi_sbr == 1) ? {7'd0, caps_index[8]} : 8'd0);
+					6'h35: sb_rdata[gi_sbr*8 +: 8] = caps_data[gi_sbr*8 +: 8];
+					6'h36: sb_rdata[gi_sbr*8 +: 8] = s_boot_caps[gi_sbr*8 +: 8];
+					6'h3E: sb_rdata[gi_sbr*8 +: 8] = s_cap_dev_caps[gi_sbr*8 +: 8];
+					6'h3F: sb_rdata[gi_sbr*8 +: 8] = (gi_sbr == 0) ? UNITS : 8'd0;
+					default: sb_rdata[gi_sbr*8 +: 8] = 8'd0;
+					endcase
+				end
+			end
+		end
+	endgenerate
+`else
 	always @(*) begin
 		sb_rdata = 32'd0;
 		if (sb_re) begin
@@ -1175,6 +1244,7 @@ module atg_cp #(
 			endcase
 		end
 	end
+`endif
 
 	atg_cp_caps #(
 		.GCLK_HZ(GCLK_HZ),
@@ -1398,6 +1468,29 @@ module atg_cp #(
 	wire s_seq_fault_tag_nz;
 
 `ifdef SYNTH_KINTEX7
+	wire s_core_rst_high;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_scr_h (.I0(s_core_rst_n), .O(s_core_rst_high));
+	wire [4:0] s_core_rst_m;
+	wire [30:1] s_core_rst_b;
+	wire [15:0] s_core_rst_misc_b;
+	genvar gi_scr;
+	generate
+		for (gi_scr = 0; gi_scr < 5; gi_scr = gi_scr + 1) begin : g_scr_mid
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrm (.I0(s_core_rst_high), .O(s_core_rst_m[gi_scr]));
+		end
+		for (gi_scr = 1; gi_scr <= 30; gi_scr = gi_scr + 1) begin : g_scr_leaf
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrl (.I0(s_core_rst_m[(gi_scr - 1) >> 3]), .O(s_core_rst_b[gi_scr]));
+		end
+		for (gi_scr = 0; gi_scr < 16; gi_scr = gi_scr + 1) begin : g_scr_misc
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scrmisc (.I0(s_core_rst_m[4]), .O(s_core_rst_misc_b[gi_scr]));
+		end
+	endgenerate
+`else
+	wire [30:1] s_core_rst_b = {30{!s_core_rst_n}};
+	wire [15:0] s_core_rst_misc_b = {16{!s_core_rst_n}};
+`endif
+
+`ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire s_core_rst_inv;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_top_rst_inv (.I0(s_core_rst_n), .O(s_core_rst_inv));
 
@@ -1432,8 +1525,8 @@ module atg_cp #(
 `else
 	reg r_ring_busy;
 	reg r_cp_busy0;
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[0]) begin
+		if (s_core_rst_misc_b[0]) begin
 			r_ring_busy <= 1'b0;
 			r_cp_busy0 <= 1'b0;
 		end else begin
@@ -1449,7 +1542,7 @@ module atg_cp #(
 	wire [3:0] su_effective_stage = su_fault_stage;
 	wire [3:0] su_fault_kind = (x_fault_kind[3:0] == 4'd8) ? GHCI_FAULT_KIND_INVALID_OP : x_fault_kind[3:0];
 
-	wire [15:0] s_seq_bound_sess_16;
+	wire [15:0] s_seq_bound_sess_16, s_seq_bound_sess_cam0, s_seq_bound_sess_cam1;
 	wire s_seq_sess_open_p, s_seq_sess_close_p, s_seq_bsess_p;
 	wire [15:0] s_seq_sess_op_id;
 	reg [31:0] bind_epoch_r;
@@ -1465,8 +1558,8 @@ module atg_cp #(
 `else
 	wire be_ce_lo = bind_epoch_ce_raw, be_ce_hi = bind_epoch_ce_raw;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			bind_epoch_r <= 32'd0;
 			s_seq_bsess_r <= 1'b0;
 		end else begin
@@ -1478,71 +1571,100 @@ module atg_cp #(
 		end
 	end
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] fw_bound_sess_r, fw_bound_sess_cam0_r, fw_bound_sess_cam1_r;
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	wire fw_bs_ce_raw = s_uop_we && (s_uop_idx == 10'h1FC);
+	wire [2:0] fw_bs_ce;
+`ifdef SYNTH_KINTEX7
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwbs0 (.I0(fw_bs_ce_raw), .O(fw_bs_ce[0]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwbs1 (.I0(fw_bs_ce_raw), .O(fw_bs_ce[1]));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwbs2 (.I0(fw_bs_ce_raw), .O(fw_bs_ce[2]));
+`else
+	assign fw_bs_ce = {3{fw_bs_ce_raw}};
+`endif
+	always @(posedge clk or posedge s_core_rst_misc_b[1]) begin
+		if (s_core_rst_misc_b[1]) begin
 			fw_bound_sess_r <= 16'd0;
 			fw_bound_sess_cam0_r <= 16'd0;
 			fw_bound_sess_cam1_r <= 16'd0;
-		end else if (s_uop_we && (s_uop_idx == 10'h1FC)) begin
-			fw_bound_sess_r <= s_uop_wdata[15:0];
-			fw_bound_sess_cam0_r <= s_uop_wdata[15:0];
-			fw_bound_sess_cam1_r <= s_uop_wdata[15:0];
+		end else begin
+			if (fw_bs_ce[0]) fw_bound_sess_r <= s_uop_wdata[15:0];
+			if (fw_bs_ce[1]) fw_bound_sess_cam0_r <= s_uop_wdata[15:0];
+			if (fw_bs_ce[2]) fw_bound_sess_cam1_r <= s_uop_wdata[15:0];
 		end
 	end
 	wire [15:0] eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
-`ifdef SYNTH_KINTEX7
-	wire [15:0] eff_bound_sess_cam0, eff_bound_sess_cam1;
-	genvar gi_ebs;
-	generate
-		for (gi_ebs = 0; gi_ebs < 16; gi_ebs = gi_ebs + 1) begin : g_ebs_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ebs0 (.I0(eff_bound_sess_16[gi_ebs]), .O(eff_bound_sess_cam0[gi_ebs]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ebs1 (.I0(eff_bound_sess_16[gi_ebs]), .O(eff_bound_sess_cam1[gi_ebs]));
-		end
-	endgenerate
-`else
-	wire [15:0] eff_bound_sess_cam0 = (HAS_CPU != 0) ? fw_bound_sess_cam0_r : s_seq_bound_sess_16;
-	wire [15:0] eff_bound_sess_cam1 = (HAS_CPU != 0) ? fw_bound_sess_cam1_r : s_seq_bound_sess_16;
-`endif
-	(* keep = "true", equivalent_register_removal = "no" *) reg sclose_p_r, s_uop_1fd_r, s_uop_1fe_r, s_uop_1fe_r_lo, s_uop_1fe_r_hi;
-	reg [15:0] sclose_id_r;
-	reg [20:0] s_uop_wdata_r;
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	wire [15:0] eff_bound_sess_cam0 = (HAS_CPU != 0) ? fw_bound_sess_cam0_r : s_seq_bound_sess_cam0;
+	wire [15:0] eff_bound_sess_cam1 = (HAS_CPU != 0) ? fw_bound_sess_cam1_r : s_seq_bound_sess_cam1;
+	(* keep = "true", dont_touch = "true" *) reg sclose_p_r, s_uop_1fd_r, s_uop_1fd_r2, s_uop_1fe_r, s_uop_1fe_r_lo, s_uop_1fe_r_lo2, s_uop_1fe_r_hi, s_uop_1fe_r_hi2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] uop_1fd_go_q;
+	wire uop_1fd_go_w = s_uop_we && (s_uop_idx == 10'h1FD) && (|s_uop_wdata[20:16]) && (!(&s_uop_wdata[20:16])) && (|s_uop_wdata[15:0]);
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] sclose_id_r, sclose_id_r2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] s_uop_wslot_0, s_uop_wslot_1, s_uop_wslot_2, s_uop_wslot_3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] s_uop_wdata_q0_r, s_uop_wdata_q1_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] s_uop_wdata_r, s_uop_wdata_r2;
+	always @(posedge clk or posedge s_core_rst_misc_b[2]) begin
+		if (s_core_rst_misc_b[2]) begin
 			sclose_p_r    <= 1'b0;
 			sclose_id_r   <= 16'd0;
+			sclose_id_r2  <= 16'd0;
 			s_uop_1fd_r   <= 1'b0;
+			s_uop_1fd_r2  <= 1'b0;
+			uop_1fd_go_q  <= 4'd0;
 			s_uop_1fe_r    <= 1'b0;
 			s_uop_1fe_r_lo <= 1'b0;
+			s_uop_1fe_r_lo2 <= 1'b0;
 			s_uop_1fe_r_hi <= 1'b0;
-			s_uop_wdata_r  <= 21'd0;
+			s_uop_1fe_r_hi2 <= 1'b0;
+			s_uop_wdata_r  <= 16'd0;
+			s_uop_wdata_r2 <= 16'd0;
+			s_uop_wdata_q0_r <= 16'd0;
+			s_uop_wdata_q1_r <= 16'd0;
+			s_uop_wslot_0  <= 5'd0;
+			s_uop_wslot_1  <= 5'd0;
+			s_uop_wslot_2  <= 5'd0;
+			s_uop_wslot_3  <= 5'd0;
 		end else begin
 			sclose_p_r     <= s_seq_sess_close_p;
 			sclose_id_r    <= s_seq_sess_op_id;
+			sclose_id_r2   <= s_seq_sess_op_id;
 			s_uop_1fd_r    <= s_uop_we && (s_uop_idx == 10'h1FD);
+			s_uop_1fd_r2   <= s_uop_we && (s_uop_idx == 10'h1FD);
+			uop_1fd_go_q   <= {4{uop_1fd_go_w}};
 			s_uop_1fe_r    <= s_uop_we && (s_uop_idx == 10'h1FE);
 			s_uop_1fe_r_lo <= s_uop_we && (s_uop_idx == 10'h1FE);
+			s_uop_1fe_r_lo2 <= s_uop_we && (s_uop_idx == 10'h1FE);
 			s_uop_1fe_r_hi <= s_uop_we && (s_uop_idx == 10'h1FE);
-			s_uop_wdata_r  <= s_uop_wdata[20:0];
+			s_uop_1fe_r_hi2 <= s_uop_we && (s_uop_idx == 10'h1FE);
+			s_uop_wdata_r  <= s_uop_wdata[15:0];
+			s_uop_wdata_r2 <= s_uop_wdata[15:0];
+			s_uop_wdata_q0_r <= s_uop_wdata[15:0];
+			s_uop_wdata_q1_r <= s_uop_wdata[15:0];
+			s_uop_wslot_0  <= s_uop_wdata[20:16];
+			s_uop_wslot_1  <= s_uop_wdata[20:16];
+			s_uop_wslot_2  <= s_uop_wdata[20:16];
+			s_uop_wslot_3  <= s_uop_wdata[20:16];
 		end
 	end
 	wire u_sess_open_p  = s_seq_sess_open_p  || s_uop_1fd_r;
 	wire u_sess_close_p = sclose_p_r         || s_uop_1fe_r;
 `ifdef SYNTH_KINTEX7
 	wire [3:0] u_sess_close_p_b;
-	wire u_sess_close_p_b3_v, u_sess_close_p_b3_f;
+	wire u_sess_close_p_b3_v, u_sess_close_p_b3_v2, u_sess_close_p_b3_f;
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b0 (.I0(u_sess_close_p), .O(u_sess_close_p_b[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b1 (.I0(u_sess_close_p), .O(u_sess_close_p_b[1]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b2 (.I0(u_sess_close_p), .O(u_sess_close_p_b[2]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3 (.I0(u_sess_close_p), .O(u_sess_close_p_b[3]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3_v (.I0(u_sess_close_p), .O(u_sess_close_p_b3_v));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3_v  (.I0(u_sess_close_p), .O(u_sess_close_p_b3_v));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3_v2 (.I0(u_sess_close_p), .O(u_sess_close_p_b3_v2));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_scp_b3_f (.I0(u_sess_close_p), .O(u_sess_close_p_b3_f));
 `else
 	wire [3:0] u_sess_close_p_b = {4{u_sess_close_p}};
-	wire u_sess_close_p_b3_v = u_sess_close_p, u_sess_close_p_b3_f = u_sess_close_p;
+	wire u_sess_close_p_b3_v = u_sess_close_p, u_sess_close_p_b3_v2 = u_sess_close_p, u_sess_close_p_b3_f = u_sess_close_p;
 `endif
-	wire [15:0] u_sess_op_id;
-	assign u_sess_op_id[7:0]  = s_uop_1fe_r_lo ? s_uop_wdata_r[7:0]  : sclose_id_r[7:0];
-	assign u_sess_op_id[15:8] = s_uop_1fe_r_hi ? s_uop_wdata_r[15:8] : sclose_id_r[15:8];
+	wire [15:0] u_sess_op_id, u_sess_op_id2;
+	assign u_sess_op_id[7:0]   = s_uop_1fe_r_lo  ? s_uop_wdata_r[7:0]  : sclose_id_r[7:0];
+	assign u_sess_op_id[15:8]  = s_uop_1fe_r_hi  ? s_uop_wdata_r[15:8] : sclose_id_r[15:8];
+	assign u_sess_op_id2[7:0]  = s_uop_1fe_r_lo2 ? s_uop_wdata_r2[7:0]  : sclose_id_r2[7:0];
+	assign u_sess_op_id2[15:8] = s_uop_1fe_r_hi2 ? s_uop_wdata_r2[15:8] : sclose_id_r2[15:8];
 
 	reg [30:1] sess_cam_v;
 	reg [30:1] sess_faulted;
@@ -1642,7 +1764,7 @@ module atg_cp #(
 	endgenerate
 	reg sopen_hit_r, sopen_nz_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sopen_p_r_g;
-	reg [15:0] sopen_id_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] sopen_id_q0_r, sopen_id_q1_r;
 	reg [30:1] open_free_slot_r;
 	reg [30:1] open_free_slot_c;
 	always @(*) begin : g_open_free_c
@@ -1673,15 +1795,16 @@ module atg_cp #(
 			end
 		end
 	end
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[3]) begin
+		if (s_core_rst_misc_b[3]) begin
 			sess_slot_hit_r    <= 5'd0;
 			sess_cam_found_r   <= 1'b0;
 			sess_faulted_hit_r <= 1'b0;
 			sopen_hit_r        <= 1'b0;
 			sopen_nz_r         <= 1'b0;
 			sopen_p_r_g        <= 4'd0;
-			sopen_id_r         <= 16'd0;
+			sopen_id_q0_r      <= 16'd0;
+			sopen_id_q1_r      <= 16'd0;
 			open_free_slot_r   <= 30'd0;
 		end else begin
 			sess_slot_hit_r    <= sess_slot_hit;
@@ -1690,47 +1813,55 @@ module atg_cp #(
 			sopen_hit_r        <= |sopen_slot_match;
 			sopen_nz_r         <= |s_seq_sess_op_id;
 			sopen_p_r_g        <= {4{s_seq_sess_open_p && sopen_nz_r && !sopen_hit_r}};
-			sopen_id_r         <= s_seq_sess_op_id;
+			sopen_id_q0_r      <= s_seq_sess_op_id;
+			sopen_id_q1_r      <= s_seq_sess_op_id;
 			open_free_slot_r   <= open_free_slot_c;
 		end
 	end
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
-			sess_cam_v <= 30'd0;
-			sess_faulted <= 30'd0;
-			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-				sess_cam_id[sc_i] <= 16'd0;
-		end else begin
-			if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
-				sess_faulted[fault_session_tag[4:0]] <= 1'b1;
-			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-				if (u_sess_close_p_b[(sc_i - 1) >> 3] && sess_cam_v[sc_i] &&
-					(sess_cam_id[sc_i][15]    == u_sess_op_id[15]) &&
-					(sess_cam_id[sc_i][14:12] == u_sess_op_id[14:12]) &&
-					(sess_cam_id[sc_i][11:9]  == u_sess_op_id[11:9]) &&
-					(sess_cam_id[sc_i][8:6]   == u_sess_op_id[8:6]) &&
-					(sess_cam_id[sc_i][5:3]   == u_sess_op_id[5:3]) &&
-					(sess_cam_id[sc_i][2:0]   == u_sess_op_id[2:0])) begin
-					sess_cam_v[sc_i] <= 1'b0;
-					sess_faulted[sc_i] <= 1'b0;
-				end
-			if (s_uop_1fd_r && (|s_uop_wdata_r[20:16]) && (!(&s_uop_wdata_r[20:16])) && (|s_uop_wdata_r[15:0])) begin
-				if (!u_sess_close_p_b3_v)
-					sess_cam_v[s_uop_wdata_r[20:16]] <= 1'b1;
-				if (!u_sess_close_p_b3_f)
-					sess_faulted[s_uop_wdata_r[20:16]] <= 1'b0;
-				sess_cam_id[s_uop_wdata_r[20:16]] <= s_uop_wdata_r[15:0];
-			end else begin : g_cam_open
-				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1) begin
-					if (sopen_p_r_g[(sc_i - 1) >> 3] && open_free_slot_r[sc_i]) begin
-						sess_cam_v[sc_i] <= 1'b1;
-						sess_faulted[sc_i] <= 1'b0;
-						sess_cam_id[sc_i] <= sopen_id_r;
+
+	generate
+		for (sc_g = 1; sc_g <= 30; sc_g = sc_g + 1) begin : g_cam_slot
+			localparam integer SC_Q = (sc_g - 1) >> 3;
+			wire [4:0] sc_wslot = (SC_Q == 0) ? s_uop_wslot_0 :
+			                      (SC_Q == 1) ? s_uop_wslot_1 :
+			                      (SC_Q == 2) ? s_uop_wslot_2 : s_uop_wslot_3;
+			wire [15:0] sc_op_id = (sc_g <= 15) ? u_sess_op_id : u_sess_op_id2;
+			wire sc_1fd_go = uop_1fd_go_q[SC_Q];
+			wire sc_uop_hit = sc_1fd_go && (sc_wslot == sc_g[4:0]);
+			wire sc_close_hit = u_sess_close_p_b[SC_Q] && sess_cam_v[sc_g] &&
+				(sess_cam_id[sc_g][15]    == sc_op_id[15]) &&
+				(sess_cam_id[sc_g][14:12] == sc_op_id[14:12]) &&
+				(sess_cam_id[sc_g][11:9]  == sc_op_id[11:9]) &&
+				(sess_cam_id[sc_g][8:6]   == sc_op_id[8:6]) &&
+				(sess_cam_id[sc_g][5:3]   == sc_op_id[5:3]) &&
+				(sess_cam_id[sc_g][2:0]   == sc_op_id[2:0]);
+			always @(posedge clk or posedge s_core_rst_b[sc_g]) begin
+				if (s_core_rst_b[sc_g]) begin
+					sess_cam_v[sc_g]   <= 1'b0;
+					sess_faulted[sc_g] <= 1'b0;
+					sess_cam_id[sc_g]  <= 16'd0;
+				end else begin
+					if (fault_session_clear && (fault_session_tag[4:0] == sc_g[4:0]))
+						sess_faulted[sc_g] <= 1'b1;
+					if (sc_close_hit) begin
+						sess_cam_v[sc_g]   <= 1'b0;
+						sess_faulted[sc_g] <= 1'b0;
+					end
+					if (sc_uop_hit) begin
+						if (!((sc_g <= 15) ? u_sess_close_p_b3_v : u_sess_close_p_b3_v2))
+							sess_cam_v[sc_g] <= 1'b1;
+						if (!u_sess_close_p_b3_f)
+							sess_faulted[sc_g] <= 1'b0;
+						sess_cam_id[sc_g] <= (sc_g <= 15) ? s_uop_wdata_q0_r : s_uop_wdata_q1_r;
+					end else if (!sc_1fd_go && sopen_p_r_g[SC_Q] && open_free_slot_r[sc_g]) begin
+						sess_cam_v[sc_g]   <= 1'b1;
+						sess_faulted[sc_g] <= 1'b0;
+						sess_cam_id[sc_g]  <= (sc_g <= 15) ? sopen_id_q0_r : sopen_id_q1_r;
 					end
 				end
 			end
 		end
-	end
+	endgenerate
 	wire eff_bound_g0_w = |eff_bound_sess_16[5:0];
 	wire eff_bound_g1_w = |eff_bound_sess_16[11:6];
 	wire eff_bound_g2_w = |eff_bound_sess_16[15:12];
@@ -1747,8 +1878,8 @@ module atg_cp #(
 	assign s_disp_fault_tag = 8'd0;
 	reg eff_bound_nz_r;
 	reg [4:0] active_slot_r;
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[4]) begin
+		if (s_core_rst_misc_b[4]) begin
 			eff_bound_nz_r <= 1'b0;
 			active_slot_r  <= 5'd0;
 		end else begin
@@ -1799,7 +1930,7 @@ module atg_cp #(
 		.ring_empty(s_ring_empty), .ring_busy(ring_busy_ctl), .cmd_active(s_cmd_active || v_valid),
 		.wdt_hold((!s_cmd_active && cpu_stall) || s_disp_wait),
 		.replay_busy(s_replay_busy),
-		.seq_st(s_seq_st), .f_busy(s_f_busy),
+		.seq_st(s_seq_st), .f_busy(s_f_busy_ctl),
 		.mc_fault(mc_fault), .mc_fault_client(mc_fault_client), .mc_fault_addr(mc_fault_addr),
 		.mc_fault_write(mc_fault_write), .mc_fault_prot(mc_fault_prot),
 		.mc_fault_mem(mc_fault_mem), .mc_fault_tag(mc_fault_tag),
@@ -1834,7 +1965,7 @@ module atg_cp #(
 		.seq_fault_is_fw(u_fw && seq_fault_b[0] && !ring_fault_b[0]),
 		.fault_log_en(fault_log_en_r),
 		.fault_log_irq_pulse(fault_log_irq_pulse_r),
-		.fw_fault_syndrome(fw_fault_syndrome_r),
+		.fw_fault_syndrome({4'd0, fw_fault_syndrome_r[11:0]}),
 		.cli_fault_clr(cli_fault_clr_r),
 		.fw_fault_addr_ovr_v(fw_fault_addr_ovr_v_r),
 		.fw_fault_addr_ovr(fw_fault_addr_ovr_r),
@@ -2282,8 +2413,8 @@ module atg_cp #(
 	wire amb_c_in_rdy   = amb_c_inv && amb_in_rdy_c;
 	wire amb_c_set_skid = !amb_skid_v_c && !amb_c_pass_ok && amb_c_in_rdy;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge cp_rst_high) begin
+		if (cp_rst_high) begin
 			amb_lock_c   <= 1'b0;
 			amb_lk0_c    <= 1'b0;
 			amb_lk1_c    <= 1'b0;
@@ -2675,8 +2806,8 @@ module atg_cp #(
 	genvar gi_rs;
 	generate
 		for (gi_rs = 0; gi_rs < 8; gi_rs = gi_rs + 1) begin : g_rs_b
-			always @(posedge clk or negedge s_core_rst_n) begin
-				if (!s_core_rst_n) begin
+			always @(posedge clk or posedge s_core_rst_misc_b[5]) begin
+				if (s_core_rst_misc_b[5]) begin
 					rs_out_valid_b[gi_rs]  <= 1'b0;
 					rs_skid_valid_b[gi_rs] <= 1'b0;
 					rs_out_data[gi_rs*4 +: 4]  <= 4'd0;
@@ -2692,8 +2823,8 @@ module atg_cp #(
 			end
 		end
 	endgenerate
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n)
+	always @(posedge clk or posedge s_core_rst_misc_b[6]) begin
+		if (s_core_rst_misc_b[6])
 			rs_in_ready <= 1'b1;
 		else
 			rs_in_ready <= s_n_ready || !rs_stall_g;
@@ -2706,8 +2837,8 @@ module atg_cp #(
 	reg [31:0] rs_out_data, rs_skid_data;
 	wire       rs_load_out = s_n_ready || !rs_out_valid;
 	wire       rs_stall_g  = rs_skid_valid || (rs_out_valid && s_n_valid_raw && rs_in_ready);
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[7]) begin
+		if (s_core_rst_misc_b[7]) begin
 			rs_in_ready   <= 1'b1;
 			rs_out_valid  <= 1'b0;
 			rs_skid_valid <= 1'b0;
@@ -2734,6 +2865,12 @@ module atg_cp #(
 	wire [3:0] s_seq_inv;
 	wire s_seq_occ_clear;
 	wire s_f_valid, s_f_ready, s_f_irq, s_f_mem, s_f_flush, s_f_busy, s_f_addr_hi_nz;
+`ifdef SYNTH_KINTEX7
+	wire s_f_busy_ctl;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fbc (.I0(s_f_busy), .O(s_f_busy_ctl));
+`else
+	wire s_f_busy_ctl = s_f_busy;
+`endif
 	wire [1:0] s_f_op;
 	wire [63:0] s_f_addr;
 	wire [31:0] s_f_value, s_f_aux;
@@ -2768,8 +2905,8 @@ module atg_cp #(
 		end
 	end
 `else
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[8]) begin
+		if (s_core_rst_misc_b[8]) begin
 			step_active <= 1'b0;
 		end else begin
 			if (!lc_halted || s_seq_abort)
@@ -2943,8 +3080,8 @@ module atg_cp #(
 	genvar gi_fw;
 	generate
 		for (gi_fw = 0; gi_fw < 8; gi_fw = gi_fw + 1) begin : g_fw_b
-			always @(posedge clk or negedge s_core_rst_n) begin
-				if (!s_core_rst_n) begin
+			always @(posedge clk or posedge s_core_rst_misc_b[9]) begin
+				if (s_core_rst_misc_b[9]) begin
 					fw_out_valid_b[gi_fw]  <= 1'b0;
 					fw_skid_valid_b[gi_fw] <= 1'b0;
 					fw_out_data[gi_fw*4 +: 4]  <= 4'd0;
@@ -2960,8 +3097,8 @@ module atg_cp #(
 			end
 		end
 	endgenerate
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[10]) begin
+		if (s_core_rst_misc_b[10]) begin
 			fw_in_ready          <= 1'b1;
 			fw_out_valid_b[9:8]  <= 2'd0;
 			fw_skid_valid_b[9:8] <= 2'd0;
@@ -2991,8 +3128,8 @@ module atg_cp #(
 	reg [6:0]  fw_out_side, fw_skid_side;
 	wire       fw_load_out = s_fw_ready || !fw_out_valid;
 	wire       fw_stall_g  = fw_skid_valid || (fw_out_valid && fw_valid && fw_in_ready);
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[11]) begin
+		if (s_core_rst_misc_b[11]) begin
 			fw_in_ready   <= 1'b1;
 			fw_out_valid  <= 1'b0;
 			fw_skid_valid <= 1'b0;
@@ -3060,6 +3197,8 @@ module atg_cp #(
 		.caps_r_data(s_caps_r_data),
 		.caps_fw_stall(caps_fw_stall_seq),
 		.bound_session(s_seq_bound_sess_16),
+		.bound_session_cam0(s_seq_bound_sess_cam0),
+		.bound_session_cam1(s_seq_bound_sess_cam1),
 		.sess_open_pulse(s_seq_sess_open_p),
 		.sess_close_pulse(s_seq_sess_close_p),
 		.sess_op_id(s_seq_sess_op_id),
@@ -3117,8 +3256,8 @@ module atg_cp #(
 	always @(posedge clk or posedge s_core_rst_inv) begin
 		if (s_core_rst_inv) begin
 `else
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
+	always @(posedge clk or posedge s_core_rst_misc_b[12]) begin
+		if (s_core_rst_misc_b[12]) begin
 `endif
 			blt_kick_r   <= 1'b0;
 			draw_kick_r  <= 1'b0;

@@ -283,9 +283,9 @@ module atg_mmu #(
 `ifdef SYNTH_KINTEX7
 		wire [VPN_BITS-1:0] c_vpn_l1;
 		assign c_vpn_l1[2:0] = c_vpn[2:0];
-		assign c_vpn_l1[VPN_BITS-1:9] = c_vpn[VPN_BITS-1:9];
+		assign c_vpn_l1[VPN_BITS-1:10] = c_vpn[VPN_BITS-1:10];
 		genvar gcv;
-		for (gcv = 3; gcv < 9; gcv = gcv + 1) begin : g_cv_b
+		for (gcv = 3; gcv < 10; gcv = gcv + 1) begin : g_cv_b
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_cvpn (.I0(c_vpn[gcv]), .O(c_vpn_l1[gcv]));
 		end
 `else
@@ -1009,7 +1009,7 @@ module atg_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_ref_vpn_hi, r_en_l2_ref_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_wlk_vpn_hi, r_en_wlk_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_flt_vpn_hi, r_en_flt_vpn_lo;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_act_meta, r_en_act_offset;
+	(* keep = "true", dont_touch = "true" *) reg r_en_act_meta, r_en_act_offset;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_meta, r_en_wlk_sess_a, r_en_wlk_sess_b, r_en_wlk_sess_c;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_lk_vpn_hi, r_en_l2_lk_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_lk_w0_a, r_en_l2_lk_w0_b, r_en_l2_lk_w0_c;
@@ -1237,6 +1237,19 @@ module atg_mmu #(
 `endif
 
 	integer smi;
+`ifdef SYNTH_KINTEX7
+	wire [3:0] sel_session_act, sel_session_l2;
+	genvar gi_ssa;
+	generate
+		for (gi_ssa = 0; gi_ssa < 4; gi_ssa = gi_ssa + 1) begin : g_ssa_buf
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ssab (.I0(sel_session[gi_ssa]), .O(sel_session_act[gi_ssa]));
+			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ssal (.I0(sel_session[gi_ssa]), .O(sel_session_l2[gi_ssa]));
+		end
+	endgenerate
+`else
+	wire [3:0] sel_session_act = sel_session;
+	wire [3:0] sel_session_l2 = sel_session;
+`endif
 	always @(posedge clk_mmu or posedge rst_mmu_int) begin
 		if (rst_mmu_int) begin
 			active_session    <= 4'd0;
@@ -1257,15 +1270,15 @@ module atg_mmu #(
 			l2_lookup_session <= 4'd0;
 		end else begin
 			if (r_en_act_meta) begin
-				active_session <= sel_session;
+				active_session <= sel_session_act;
 				active_type    <= sel_type;
 			end
 			for (smi = 0; smi < NUM_CLIENTS; smi = smi + 1)
 				if (r_en_l1_sess[smi]) l1_ref_sess_c[smi] <= sel_session;
 			if (r_en_l2_meta) begin
-				l2_ref_sess       <= sel_session;
-				l2_lk_session     <= sel_session;
-				l2_lookup_session <= sel_session;
+				l2_ref_sess       <= sel_session_l2;
+				l2_lk_session     <= sel_session_l2;
+				l2_lookup_session <= sel_session_l2;
 			end
 			if (r_en_wlk_sess_a) begin
 				wlk_session   <= sel_session;

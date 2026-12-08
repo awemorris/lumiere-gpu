@@ -245,7 +245,7 @@ module atg_tu_desc (
 	(* dont_touch = "true" *) wire in_vs_d = st_idx[9:8] == GHCI_S_TU_VS[9:8];
 	wire in_tu = st_we && (in_fs || in_vs_a);
 	(* dont_touch = "true" *) wire in_tu_a = in_tu;
-	(* dont_touch = "true" *) wire in_tu_b = in_tu;
+	(* keep = "true" *) wire in_tu_b = st_we && (in_fs || (st_idx[9:8] == GHCI_S_TU_VS[9:8]));
 	/* The slot (vertex: 16-31) and the word. */
 	wire [8:0] s_off = in_vs_b ? {1'b1, st_idx[7:0]} : {1'b0, s_fs_hi[3:0], st_idx[3:0]};
 	(* dont_touch = "true" *) wire [4:0] wslot_d_a0  = s_off[8:4];
@@ -567,6 +567,7 @@ module atg_tu_desc (
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] acc_clr_q;
 	(* keep = "true", dont_touch = "true" *) reg done_lo0, done_lo1, done_hi0, done_hi1;
 	wire idle_load_w = (st == S_IDLE) && dirty_nz && !mark && !mark_q_lo;
+	(* keep = "true" *) wire r_busy_other = mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
 	wire done_next_w = (st == S_DRAIN) && v_p9_drain && (cl_p[16] == 4'd12);
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] ce_lw;
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] ce_lf;
@@ -778,7 +779,7 @@ module atg_tu_desc (
 			end
 
 			dirty <= (dirty & ~clr) | set;
-			r_busy <= in_tu_b || mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
+			r_busy <= in_tu_b || r_busy_other;
 			b_we_off0_q <= {5{v_p9_we_off[0]}};
 			b_we_off1_q <= {5{v_p9_we_off[1]}};
 			b_we_off2_q <= {5{v_p9_we_off[2]}};

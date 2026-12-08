@@ -1189,17 +1189,20 @@ module atg_dc_tgen (
 	end
 
 `ifdef SYNTH_KINTEX7
-	wire clr_rgb, clr_rgb10_lo, clr_rgb10_hi;
-	LUT1 #(.INIT(2'b10)) u_buf_clr_rgb (.I0(!running || !de_c_rgb), .O(clr_rgb));
+	wire clr_rgb, clr_rgb_hi, clr_rgb10_lo, clr_rgb10_hi;
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_rgb  (.I0(!running || !de_c_rgb), .O(clr_rgb));
+	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_buf_clr_rgbh (.I0(!running || !de_c_rgb), .O(clr_rgb_hi));
 	LUT1 #(.INIT(2'b10)) u_buf_clr_10l (.I0(!running || !de_c_rgb10), .O(clr_rgb10_lo));
 	LUT1 #(.INIT(2'b10)) u_buf_clr_10h (.I0(!running || !de_c_rgb10), .O(clr_rgb10_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire clr_rgb, clr_rgb10_lo, clr_rgb10_hi;
+	wire clr_rgb, clr_rgb_hi, clr_rgb10_lo, clr_rgb10_hi;
 	assign clr_rgb = !running || !de_c_rgb;
+	assign clr_rgb_hi = !running || !de_c_rgb;
 	assign clr_rgb10_lo = !running || !de_c_rgb10;
 	assign clr_rgb10_hi = !running || !de_c_rgb10;
 `else
 	wire clr_rgb = !running || !de_c;
+	wire clr_rgb_hi = clr_rgb;
 	wire clr_rgb10_lo = clr_rgb;
 	wire clr_rgb10_hi = clr_rgb;
 `endif
@@ -1324,13 +1327,22 @@ module atg_dc_tgen (
 			hs <= (running && hs_c) == pol[0];
 			vs <= (running && vs_c) == pol[1];
 			if (clr_rgb) begin
-				rgb <= 24'd0;
+				rgb[11:0] <= 12'd0;
 			end else if (tp) begin
-				rgb <= pattern;
+				rgb[11:0] <= pattern[11:0];
 			end else if (px_valid_rgb) begin
-				rgb <= convert(fmt, px_data);
+				rgb[11:0] <= convert(fmt, px_data) & 12'hFFF;
 			end else begin
-				rgb <= 24'd0;
+				rgb[11:0] <= 12'd0;
+			end
+			if (clr_rgb_hi) begin
+				rgb[23:12] <= 12'd0;
+			end else if (tp) begin
+				rgb[23:12] <= pattern[23:12];
+			end else if (px_valid_rgb) begin
+				rgb[23:12] <= (convert(fmt, px_data) >> 12);
+			end else begin
+				rgb[23:12] <= 12'd0;
 			end
 
 			if (clr_rgb10_lo) begin

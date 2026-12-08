@@ -315,7 +315,7 @@ module atg_tu_outq #(
 `else
 	localparam integer NUM_GRPS   = (NUM_SLICES + 1) / 2;
 	localparam integer NUM_VBUFS  = NUM_GRPS;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_GRPS-1:0] r_ready_g, r_ready_g_b;
+	(* keep = "true", dont_touch = "true" *) reg [NUM_GRPS-1:0] r_ready_g, r_ready_g_b, r_ready_g_c, r_ready_g_d;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] wp_g_r [0:NUM_GRPS-1];
 	wire rst_inv_rg, rst_inv_w0, rst_inv_w1;
 	wire push_rg, push_w0, push_w1;
@@ -343,14 +343,20 @@ module atg_tu_outq #(
 		if (rst_inv_rg) begin
 			r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
 			r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
+			r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
+			r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
 		end else case ({push_rg_a, pop})
 			2'b10: begin
 				r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
 				r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
+				r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
+				r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
 			end
 			2'b01: begin
 				r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
 				r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
+				r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
+				r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
 			end
 			default: ;
 		endcase
@@ -359,14 +365,20 @@ module atg_tu_outq #(
 		if (rst_inv_rg) begin
 			r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
 			r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
+			r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
+			r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
 		end else case ({push_rg_b, pop})
 			2'b10: begin
 				r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
 				r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
+				r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
+				r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
 			end
 			2'b01: begin
 				r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
 				r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
+				r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
+				r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
 			end
 			default: ;
 		endcase
@@ -416,17 +428,18 @@ module atg_tu_outq #(
 		localparam VB = G;
 
 `ifdef SYNTH_KINTEX7
-		wire rg_sl = (si % 2 == 0) ? r_ready_g[G] : r_ready_g_b[G];
+		wire rg_sl_lo = (si % 2 == 0) ? r_ready_g[G] : r_ready_g_b[G];
+		wire rg_sl_hi = (si % 2 == 0) ? r_ready_g_c[G] : r_ready_g_d[G];
 		wire we0_lo, we1_lo, we2_lo, we3_lo;
 		wire we0_hi, we1_hi, we2_hi, we3_hi;
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h1000)) u_w0l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we0_lo));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h2000)) u_w1l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we1_lo));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_w2l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we2_lo));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h8000)) u_w3l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we3_lo));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h1000)) u_w0h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we0_hi));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h2000)) u_w1h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we1_hi));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_w2h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we2_hi));
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h8000)) u_w3h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl), .I3(in_vld_b[VB]), .O(we3_hi));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h1000)) u_w0l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_lo), .I3(in_vld_b[VB]), .O(we0_lo));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h2000)) u_w1l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_lo), .I3(in_vld_b[VB]), .O(we1_lo));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_w2l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_lo), .I3(in_vld_b[VB]), .O(we2_lo));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h8000)) u_w3l (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_lo), .I3(in_vld_b[VB]), .O(we3_lo));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h1000)) u_w0h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_hi), .I3(in_vld_b[VB]), .O(we0_hi));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h2000)) u_w1h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_hi), .I3(in_vld_b[VB]), .O(we1_hi));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_w2h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_hi), .I3(in_vld_b[VB]), .O(we2_hi));
+		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h8000)) u_w3h (.I0(wp_g_r[G][0]), .I1(wp_g_r[G][1]), .I2(rg_sl_hi), .I3(in_vld_b[VB]), .O(we3_hi));
 `else
 		(* keep = "true", dont_touch = "true" *) wire we0_lo = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd0);
 		(* keep = "true", dont_touch = "true" *) wire we1_lo = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd1);

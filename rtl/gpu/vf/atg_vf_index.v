@@ -443,8 +443,8 @@ module atg_vf_index #(
 	reg [LB-1:0] rsp_d_r;
 	reg [NHALVES-1:0] rsp_all1_r;
 	wire rd_rsp_in = rsp_valid && !rsp_write;
-	wire rd_rsp = rsp_v_r[0];
-	wire rd_rsp_ok = rsp_v_r[0] && !rsp_err_r;
+	wire rd_rsp = rsp_v_r[2];
+	wire rd_rsp_ok = rsp_v_r[2] && !rsp_err_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] bv_free0_r, bv_free1_r;
 	wire we_buf0_a = rsp_v_r[0] && !rsp_tag0_r[0];
 	wire we_buf1_a = rsp_v_r[1] &&  rsp_tag0_r[1];
@@ -623,7 +623,7 @@ module atg_vf_index #(
 	wire eil_is2 = &eil_is2_c;
 
 	/* Line boundary crossing pre-registered in e_line_cross */
-	wire pop = st_is_walk_r[1] && ind_b[4] && (e_slot_b[0] ? bv[1] : bv[0]) && (!iv_valid_b[0] || iv_ready_b[0]) && (e_n_is1_b[0] || e_line_cross);
+	wire pop = st_is_walk_r[1] && ind_b[4] && (e_slot_b[0] ? bv[1] : bv[0]) && (!iv_valid_b[0] || iv_ready_b[0]) && (e_n_is1_b[15] || e_line_cross);
 	wire rq_cand = !rq_pend && st_is_walk_r[2] && ind_b[5] && rq_more;
 	wire rq_new = rq_cand && (!nalloc[1] || pop);
 

@@ -221,6 +221,9 @@ module atg_tlb_l2 #(
 				);
 			end
 		end
+		wire [1:0] ref_45_b;
+		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b0 (.I0(refill_set_in[4]), .O(ref_45_b[0]));
+		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b1 (.I0(refill_set_in[5]), .O(ref_45_b[1]));
 		for (gcpb = 0; gcpb < 2; gcpb = gcpb + 1) begin : g_pf
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw0 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
@@ -235,22 +238,22 @@ module atg_tlb_l2 #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w2[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w2[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw3 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w3[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w3[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g2[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g2[gcpb])
 			);
 		end
 	endgenerate
@@ -271,6 +274,9 @@ module atg_tlb_l2 #(
 				);
 			end
 		end
+		wire [1:0] ref_45_b;
+		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b0 (.I0(refill_set_in[4]), .O(ref_45_b[0]));
+		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b1 (.I0(refill_set_in[5]), .O(ref_45_b[1]));
 		for (gcpb = 0; gcpb < 2; gcpb = gcpb + 1) begin : g_pf
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw0 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
@@ -285,22 +291,22 @@ module atg_tlb_l2 #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w2[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w2[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw3 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w3[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w3[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g2[gcpb])
+				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g2[gcpb])
 			);
 		end
 	endgenerate
