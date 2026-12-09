@@ -3277,7 +3277,7 @@ module atg_mc_l2 #(
 					end
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[11]) begin
-						state_e <= S_READ_WAIT; end else if (wait_phase_ao == 4'd7 && set_has_dirty_ctl[13]) begin
+						state_e <= S_READ_WAIT; end else if (wait_phase_ae == 4'd7 && set_has_dirty_ctl[13]) begin
 						state_e <= S_FLUSH_RWAIT; end else if (wait_phase_as == 4'd8 && fl_done_r_b) begin
 						state_e <= S_IDLE; end
 				end
@@ -3691,7 +3691,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[19]) begin
 						state_q <= S_READ_WAIT; end else if (wait_phase_i == 4'd7 && set_has_dirty_ctl[21]) begin
-						state_q <= S_FLUSH_RWAIT; end else if (wait_phase_ao == 4'd8 && fl_done_r_e) begin
+						state_q <= S_FLUSH_RWAIT; end else if (wait_phase_af == 4'd8 && fl_done_r_e) begin
 						state_q <= S_IDLE; end
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ar > 4'd5) begin state_q <= S_FLUSH_READ;  end
@@ -3727,7 +3727,7 @@ module atg_mc_l2 #(
 						end
 				end
 				S_WRITE_COMMIT: begin
-					if (wait_phase_ao != 4'd0) begin
+					if (wait_phase_ag != 4'd0) begin
 						state_o <= saved_fl_c[22] ? S_FLUSH_STEP : S_IDLE;
 						end
 				end
@@ -4143,7 +4143,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[5]) state_u <= S_READ_WAIT;
 					else if (wait_phase_ay == 4'd7 && set_has_dirty_ctl[8]) state_u <= S_FLUSH_RWAIT;
-					else if (wait_phase_az == 4'd8 && fl_done_r_c) state_u <= S_IDLE;
+					else if (wait_phase_ab == 4'd8 && fl_done_r_c) state_u <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_v > 4'd5) state_u <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[18]) state_u <= S_FLUSH_WAIT;
@@ -4173,7 +4173,7 @@ module atg_mc_l2 #(
 				S_BYPASS_RET:  state_u2 <= saved_fl_c[14] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[6]) state_u2 <= S_READ_WAIT;
-					else if (wait_phase_az == 4'd7 && set_has_dirty_ctl[9]) state_u2 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ac == 4'd7 && set_has_dirty_ctl[9]) state_u2 <= S_FLUSH_RWAIT;
 					else if (wait_phase_aw == 4'd8 && fl_done_r_d) state_u2 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_ax > 4'd5) state_u2 <= S_FLUSH_READ;
@@ -4225,7 +4225,7 @@ module atg_mc_l2 #(
 					else if (hit_r_m[8]) state_w <= (!req_write_m[8]) ? (saved_fl_c[18] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
 					else state_w <= victim_dirty_ctl[7] ? S_EVICT_REQ : S_REFILL_REQ;
 				end
-				S_WRITE_COMMIT: if (wait_phase_az != 4'd0) state_w <= saved_fl_c[19] ? S_FLUSH_STEP : S_IDLE;
+				S_WRITE_COMMIT: if (wait_phase_ad != 4'd0) state_w <= saved_fl_c[19] ? S_FLUSH_STEP : S_IDLE;
 				S_EVICT_REQ:   if (m_req_ready_b[12]) state_w <= S_EVICT_WAIT;
 				S_EVICT_WAIT:  if (m_rsp_wg_q[54])    state_w <= S_REFILL_REQ;
 				S_REFILL_REQ:  if (m_req_ready_b[12]) state_w <= S_REFILL_WAIT;
@@ -5489,7 +5489,7 @@ module atg_mc_l2 #(
 				S_BYPASS_RET:  state_y10 <= saved_fl_c[20] ? S_FLUSH_STEP : S_IDLE;
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[14]) state_y10 <= S_READ_WAIT;
-					else if (wait_phase_t == 4'd7 && set_has_dirty_ctl[3]) state_y10 <= S_FLUSH_RWAIT;
+					else if (wait_phase_ag == 4'd7 && set_has_dirty_ctl[3]) state_y10 <= S_FLUSH_RWAIT;
 					else if (wait_phase_m == 4'd8 && fl_done_r_b) state_y10 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_n > 4'd5) state_y10 <= S_FLUSH_READ;
@@ -5533,7 +5533,7 @@ module atg_mc_l2 #(
 					if (accept_idle_w_b[20]) state_y12 <= S_READ_WAIT;
 					else if (start_fl_g[0]) state_y12 <= S_FLUSH_STEP;
 				end
-				S_READ_WAIT: if (wait_phase_t == 4'd9) state_y12 <= S_LOOKUP;
+				S_READ_WAIT: if (wait_phase_q == 4'd9) state_y12 <= S_LOOKUP;
 				S_LOOKUP: begin
 					if (req_nc_m[0]) state_y12 <= S_BYPASS_REQ;
 					else if (hit_r_m[0]) state_y12 <= (!req_write_m[0]) ? (saved_fl_c[0] ? S_FLUSH_STEP : S_IDLE) : S_WRITE_COMMIT;
@@ -5580,7 +5580,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w_b[17]) state_y13 <= S_READ_WAIT;
 					else if (wait_phase_s == 4'd7 && set_has_dirty_ctl[6]) state_y13 <= S_FLUSH_RWAIT;
-					else if (wait_phase_t == 4'd8 && fl_done_r) state_y13 <= S_IDLE;
+					else if (wait_phase_aa == 4'd8 && fl_done_r) state_y13 <= S_IDLE;
 				end
 				S_FLUSH_RWAIT: if (wait_phase_m > 4'd5) state_y13 <= S_FLUSH_READ;
 				S_FLUSH_EVICT: if (m_req_ready_b[29]) state_y13 <= S_FLUSH_WAIT;

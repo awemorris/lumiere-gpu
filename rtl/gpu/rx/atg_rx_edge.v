@@ -1838,15 +1838,14 @@ module atg_rx_edge (
 
 	am_sub #(.W(48)) u_dd_n (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n), .bo(carry_unused[34]));
 `ifdef SYNTH_KINTEX7
-	wire [47:0] dd_n_k1, dd_n_k2, dd_n_k3;
-	wire [2:0] dd_n_k_bo_unused;
+	wire [47:0] dd_n_k1, dd_n_k2, dd_n_k3, dd_n_k4, dd_n_k5, dd_n_k6;
+	wire [5:0] dd_n_k_bo_unused;
 	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k1 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k1), .bo(dd_n_k_bo_unused[0]));
 	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k2 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k2), .bo(dd_n_k_bo_unused[1]));
 	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k3 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k3), .bo(dd_n_k_bo_unused[2]));
-	wire dd_n_k1_b47, dd_n_k2_b47, dd_n_k3_b47;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ddk1b (.I0(dd_n_k1[47]), .O(dd_n_k1_b47));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ddk2b (.I0(dd_n_k2[47]), .O(dd_n_k2_b47));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ddk3b (.I0(dd_n_k3[47]), .O(dd_n_k3_b47));
+	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k4 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k4), .bo(dd_n_k_bo_unused[3]));
+	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k5 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k5), .bo(dd_n_k_bo_unused[4]));
+	(* dont_touch = "true" *) am_sub #(.W(48)) u_dd_n_k6 (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n_k6), .bo(dd_n_k_bo_unused[5]));
 `endif
 	/* the edges of the ordered triangle: A = y1 - y0, B = x0 - x1, oX = sx - x0, oY = sy - y0 */
 	wire [23:0] eA_n [0:2];
@@ -3049,11 +3048,11 @@ module atg_rx_edge (
 `ifdef SYNTH_KINTEX7
 		if (we_dd_k7[0]) r_dd_ccw          <= {12{dd_n[47]}};
 		if (we_dd_k7[1]) r_dd_ccw_k7[11:0]  <= {12{dd_n_k1[47]}};
-		if (we_dd_k7[1]) r_dd_ccw_k7[23:12] <= {12{dd_n_k1_b47}};
+		if (we_dd_k7[1]) r_dd_ccw_k7[23:12] <= {12{dd_n_k4[47]}};
 		if (we_dd_k7[2]) r_dd_ccw_k7[35:24] <= {12{dd_n_k2[47]}};
-		if (we_dd_k7[2]) r_dd_ccw_k7[47:36] <= {12{dd_n_k2_b47}};
+		if (we_dd_k7[2]) r_dd_ccw_k7[47:36] <= {12{dd_n_k5[47]}};
 		if (we_dd_k7[3]) r_dd_ccw_k7[59:48] <= {12{dd_n_k3[47]}};
-		if (we_dd_k7[3]) r_dd_ccw_k7[71:60] <= {12{dd_n_k3_b47}};
+		if (we_dd_k7[3]) r_dd_ccw_k7[71:60] <= {12{dd_n_k6[47]}};
 `else
 		if (we_dd_raw)  r_dd_ccw   <= {12{dd_n[47]}};
 `endif

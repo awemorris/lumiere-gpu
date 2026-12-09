@@ -343,12 +343,10 @@ module atg_blt #(
 	wire [K7_NUM_BE-1:0] k7_ce_be;
 	wire [1:0] k7_ce_ln;
 	wire k7_ce_ctl;
-	wire d_req_valid_b;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_drv_b (.I0(d_req_valid), .O(d_req_valid_b));
 	genvar gk7;
 	generate
 		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid_b), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
+			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
 		end
 		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
 			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));
@@ -434,12 +432,10 @@ module atg_blt #(
 	wire [K7_NUM_BE-1:0] k7_ce_be;
 	wire [1:0] k7_ce_ln;
 	wire k7_ce_ctl;
-	wire d_req_valid_b;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_drv_b (.I0(d_req_valid), .O(d_req_valid_b));
 	genvar gk7;
 	generate
 		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid_b), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
+			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
 		end
 		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
 			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));

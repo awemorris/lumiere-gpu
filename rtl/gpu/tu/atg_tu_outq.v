@@ -343,19 +343,17 @@ module atg_tu_outq #(
 	assign push_w1b = push;
 `endif
 	localparam integer NUM_RG_B = (NUM_GRPS + 3) / 4;
-	wire [NUM_RG_B-1:0] rg_rst_b, rg_push_b, rg_pop_b, rg_wf_b;
+	wire [NUM_RG_B-1:0] rg_rst_b, rg_push_b, rg_wf_b;
 `ifdef SYNTH_KINTEX7
 	genvar g_rgb;
 	for (g_rgb = 0; g_rgb < NUM_RG_B; g_rgb = g_rgb + 1) begin : g_rg_buf
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rgrst  (.I0(rst_n),     .O(rg_rst_b[g_rgb]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgpush (.I0(push),      .O(rg_push_b[g_rgb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgpop  (.I0(pop),       .O(rg_pop_b[g_rgb]));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgwf   (.I0(will_full), .O(rg_wf_b[g_rgb]));
 	end
 `else
 	assign rg_rst_b  = {NUM_RG_B{rst_inv_rg}};
 	assign rg_push_b = {NUM_RG_B{push_rg}};
-	assign rg_pop_b  = {NUM_RG_B{pop}};
 	assign rg_wf_b   = {NUM_RG_B{will_full}};
 `endif
 	genvar gi_rg;
@@ -372,7 +370,7 @@ module atg_tu_outq #(
 				r_rg_b <= 1'b0;
 				r_rg_c <= 1'b1;
 				r_rg_d <= 1'b0;
-			end else case ({rg_push_b[RGB], rg_pop_b[RGB]})
+			end else case ({rg_push_b[RGB], pop})
 				2'b10: begin
 					r_rg_a <= !rg_wf_b[RGB];
 					r_rg_b <= rg_wf_b[RGB];

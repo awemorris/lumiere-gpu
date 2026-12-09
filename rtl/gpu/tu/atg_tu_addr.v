@@ -589,7 +589,16 @@ module atg_tu_addr #(
 `endif
 		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
 		assign lfx_w_l[gl] = lfx_w;
-		wire signed [16:0] lam1_sat = r_lfx_ov_pos[gl] ? 17'sd32767 : r_lfx_ov_neg[gl] ? -17'sd32768 : $signed(r_lfx[gl]);
+`ifdef SYNTH_KINTEX7
+		wire r_lfx_ov_pos_hi;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_lfxoph (.O(r_lfx_ov_pos_hi), .I0(r_lfx_ov_pos[gl]));
+`else
+		wire r_lfx_ov_pos_hi = r_lfx_ov_pos[gl];
+`endif
+		wire signed [16:0] lam1_sat = {
+			r_lfx_ov_pos_hi  ? 9'h07F : r_lfx_ov_neg[gl] ? 9'h180 : r_lfx[gl][16:8],
+			r_lfx_ov_pos[gl] ? 8'hFF  : r_lfx_ov_neg[gl] ? 8'h00  : r_lfx[gl][7:0]
+		};
 		assign lam1_l[gl] = lam1_sat;
 
 		/* Stage A0B: LOD Raw Selection (using r_lam_quad[gl] and r_lam1[gl]) */
@@ -826,7 +835,15 @@ module atg_tu_addr #(
 	wire split = f32 && r_psl == 3'd3 && linq && (r_blk || !gather_ctl);
 	wire quad = f32 && r_psl == 3'd4 && r_blk && linq;	/* 16-byte blocks: 4 passes */
 
-	wire [7:0] desc_busy_b = {8{desc_busy}};
+	wire [7:0] desc_busy_b;
+`ifdef SYNTH_KINTEX7
+	genvar gdb;
+	for (gdb = 0; gdb < 8; gdb = gdb + 1) begin : g_dbb
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbb (.O(desc_busy_b[gdb]), .I0(desc_busy));
+	end
+`else
+	assign desc_busy_b = {8{desc_busy}};
+`endif
 	assign tx_ready = st[IDLE] && !desc_busy_b[0];
 	assign ta_valid = ta_valid_r;
 
@@ -931,6 +948,26 @@ module atg_tu_addr #(
 	(* dont_touch = "true" *) wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
 	(* keep = "true", dont_touch = "true" *) reg [21:0] la1b_ce;
 	(* keep = "true", dont_touch = "true" *) reg [23:0] la2d_ce;
+	wire la2d_ce4_hi, la2d_ce15_hi, la2d_ce17_hi, la0bf_ce5_hi, ld_desc_ce6_nlev, cwait_l0_ce1_f, dec_desc_ce4_unn, la0bg_ce7_hi;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d4h  (.O(la2d_ce4_hi),     .I0(la2d_ce[4]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d15h (.O(la2d_ce15_hi),    .I0(la2d_ce[15]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d17h (.O(la2d_ce17_hi),    .I0(la2d_ce[17]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l0b5h  (.O(la0bf_ce5_hi),    .I0(la0bf_ce[5]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ldd6n  (.O(ld_desc_ce6_nlev), .I0(ld_desc_ce[6]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cwl01f (.O(cwait_l0_ce1_f),   .I0(cwait_l0_ce[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dd4u   (.O(dec_desc_ce4_unn), .I0(dec_desc_ce[4]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l0bg7h (.O(la0bg_ce7_hi),     .I0(la0bg_ce[7]));
+`else
+	assign la2d_ce4_hi     = la2d_ce[4];
+	assign la2d_ce15_hi    = la2d_ce[15];
+	assign la2d_ce17_hi    = la2d_ce[17];
+	assign la0bf_ce5_hi    = la0bf_ce[5];
+	assign ld_desc_ce6_nlev = ld_desc_ce[6];
+	assign cwait_l0_ce1_f   = cwait_l0_ce[1];
+	assign dec_desc_ce4_unn = dec_desc_ce[4];
+	assign la0bg_ce7_hi     = la0bg_ce[7];
+`endif
 
 	integer k, si;
 	always @(posedge clk or posedge rst_inv) begin
@@ -1053,7 +1090,7 @@ module atg_tu_addr #(
 			if (ld_desc_ce[15]) r_tfmt[7:4]        <= tfmt[7:4];
 			if (ld_desc_ce[13]) r_tfmt[15:8]       <= tfmt[15:8];
 			if (ld_desc_ce[14]) r_tfmt[20:16]      <= tfmt[20:16];
-			if (ld_desc_ce[6])  r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : (image[3:0] > 4'd13) ? 4'd13 : image[3:0];
+			if (ld_desc_ce6_nlev) r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : (image[3:0] > 4'd13) ? 4'd13 : image[3:0];
 			if (ld_desc_ce[7])  r_cnt_zero         <= (image[31:16] == 16'd0);
 
 			if (wdesc2_en[5]) begin
@@ -1393,6 +1430,8 @@ module atg_tu_addr #(
 			r_ms2_b     <= {4{ms2}};
 			r_ms_ctl    <= ms;
 			r_ms_log2   <= ms_samples_log2;
+		end
+		if (dec_desc_ce4_unn) begin
 			r_unn_tcrd  <= {4{unn}};
 			r_unn_lamp  <= {4{unn}};
 			r_unn_lam   <= {4{unn}};
@@ -1497,7 +1536,8 @@ module atg_tu_addr #(
 		if (cwait_j2_ce[3]) lt2[26:14] <= c_t[26:14];
 
 		if (cwait_l0_ce[0]) cs[0][13:0]  <= c_s[13:0];
-		if (cwait_l0_ce[1]) begin cs[0][26:14] <= c_s[26:14]; cf[0] <= c_face; end
+		if (cwait_l0_ce[1])   cs[0][26:14] <= c_s[26:14];
+		if (cwait_l0_ce1_f)   cf[0]        <= c_face;
 		if (cwait_l0_ce[2]) ct[0][13:0]  <= c_t[13:0];
 		if (cwait_l0_ce[3]) ct[0][26:14] <= c_t[26:14];
 
@@ -1535,9 +1575,11 @@ module atg_tu_addr #(
 			if (la0bc_ce[k*2 + 1]) r_lam1[k][16:9] <= lam1_l[k][16:9];
 			if (la0bc_ce[8 + k])   r_lay[k]        <= lay_w[k];
 			if (la0bf_ce[k*2 + 0]) r_lstr[k][15:0]  <= lstr_l[k][15:0];
-			if (la0bf_ce[k*2 + 1]) r_lstr[k][31:16] <= lstr_l[k][31:16];
+			if (la0bf_ce[k*2 + 1]) r_lstr[k][23:16] <= lstr_l[k][23:16];
+			if ((k == 2) ? la0bf_ce5_hi : la0bf_ce[k*2 + 1]) r_lstr[k][31:24] <= lstr_l[k][31:24];
 			if (la0bg_ce[k*2 + 0]) r_lb1[k][15:0]   <= lb1_w_l[k][15:0];
-			if (la0bg_ce[k*2 + 1]) r_lb1[k][31:16]  <= lb1_w_l[k][31:16];
+			if (la0bg_ce[k*2 + 1]) r_lb1[k][23:16]  <= lb1_w_l[k][23:16];
+			if ((k == 3) ? la0bg_ce7_hi : la0bg_ce[k*2 + 1]) r_lb1[k][31:24] <= lb1_w_l[k][31:24];
 			if (la0c_ce[k*2 + 0])  r_lam_quad[k][8:0]  <= lam_quad[8:0];
 			if (la0c_ce[k*2 + 1])  r_lam_quad[k][16:9] <= lam_quad[16:9];
 			if (la0c2_ce[k*3 + 0]) r_lsum[k][10:0]  <= lsum_l[k][10:0];
@@ -1588,9 +1630,12 @@ module atg_tu_addr #(
 			if (la2d_ce[k*6 + 0])  r_lbase[k][15:0]  <= lbase_n_l[k][15:0];
 			if (la2d_ce[k*6 + 1])  r_lbase[k][31:16] <= lbase_n_l[k][31:16];
 			if (la2d_ce[k*6 + 2])  r_plane[k][15:0]  <= plane_l[k][15:0];
-			if (la2d_ce[k*6 + 3])  r_plane[k][31:16] <= plane_l[k][31:16];
-			if (la2d_ce[k*6 + 4])  r_val[k][15:0]    <= val_l[k][15:0];
-			if (la2d_ce[k*6 + 5])  r_val[k][31:16]   <= val_l[k][31:16];
+			if (la2d_ce[k*6 + 3])  r_plane[k][23:16] <= plane_l[k][23:16];
+			if ((k == 2) ? la2d_ce15_hi : la2d_ce[k*6 + 3]) r_plane[k][31:24] <= plane_l[k][31:24];
+			if (la2d_ce[k*6 + 4]) r_val[k][7:0]  <= val_l[k][7:0];
+			if ((k == 0) ? la2d_ce4_hi : la2d_ce[k*6 + 4]) r_val[k][15:8] <= val_l[k][15:8];
+			if (la2d_ce[k*6 + 5]) r_val[k][23:16] <= val_l[k][23:16];
+			if ((k == 2) ? la2d_ce17_hi : la2d_ce[k*6 + 5]) r_val[k][31:24] <= val_l[k][31:24];
 		end
 
 		if (la0bh_ce[0]) r_lam_u[8:0]  <= lam_u[8:0];

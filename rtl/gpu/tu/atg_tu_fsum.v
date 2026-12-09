@@ -56,10 +56,20 @@ module atg_tu_fsum (
 		for (gk = 0; gk < 8; gk = gk + 1) begin : g_p8
 			wire [16:0] pa_sel = (gk < 4) ? pa_in_lo : pa_in_hi;
 			wire [24:0] sh_p = {{(8 - gk){1'b0}}, pa_sel, {gk{1'b0}}};
+`ifdef SYNTH_KINTEX7
+			wire pb_lo_b, pb_hi_b;
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pblo (.O(pb_lo_b), .I0(pb_in[gk]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pbhi (.O(pb_hi_b), .I0(pb_in_hi[gk]));
+`else
+			wire pb_lo_b = pb_in[gk];
+			wire pb_hi_b = pb_in_hi[gk];
+`endif
 			assign p8[gk] = {
 				pb_in_top[gk] ? sh_p[24:17] : 8'd0,
-				pb_in_hi[gk]  ? sh_p[16:9]  : 8'd0,
-				pb_in[gk]     ? sh_p[8:0]   : 9'd0
+				pb_hi_b       ? sh_p[16:13] : 4'd0,
+				pb_in_hi[gk]  ? sh_p[12:9]  : 4'd0,
+				pb_lo_b       ? sh_p[8:4]   : 5'd0,
+				pb_in[gk]     ? sh_p[3:0]   : 4'd0
 			};
 		end
 		wire [24:0] p_s1a [0:1], p_c1a [0:1];

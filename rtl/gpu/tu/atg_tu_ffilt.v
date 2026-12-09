@@ -899,8 +899,15 @@ module atg_tu_ffilt (
 	wire [3:0]  cur_nxt_slw = prio16(rem_in_slw);
 	wire [3:0]  cur_nxt_wt  = prio16(rem_in_wt);
 `else
+`ifdef SYNTH_KINTEX7
+	wire st_cur_53_b;
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sc53b (.O(st_cur_53_b), .I0(st_cur_r[17*3 + 2]));
+	wire [2:0] st_cur_slw_b = {st_cur_53_b, st_cur_r[17*3 +: 2]};
+`else
+	wire [2:0] st_cur_slw_b = st_cur_r[17*3 +: 3];
+`endif
 	wire [3:0]  cur_nxt     = (st_cur_r[16*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
-	wire [3:0]  cur_nxt_slw = (st_cur_r[17*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
+	wire [3:0]  cur_nxt_slw = (st_cur_slw_b == LOAD2)        ? prio16(rem)       : prio16(rem_n);
 	wire [3:0]  cur_nxt_wt  = (st_cur_r[18*3 +: 3] == LOAD2) ? prio16(rem)       : prio16(rem_n);
 `endif
 	wire [3:0]  cur_nxt_b   = (st_cur_r[26*3 +: 3] == LOAD2) ? prio16(rem_b_cur) : prio16(rem_b_n_nxt);

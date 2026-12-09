@@ -233,7 +233,7 @@ module atg_tu #(
 	reg [11:0] dt_off;
 	reg [15:0] dt_tag;
 	reg        dt_last;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [2:0] dt_wr_cnt, dt_wr_cnt_u, dt_wr_cnt_u2, dt_wr_cnt_u3, dt_wr_cnt_uc;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [2:0] dt_wr_cnt, dt_wr_cnt_u, dt_wr_cnt_u_b, dt_wr_cnt_u2, dt_wr_cnt_u3, dt_wr_cnt_uc, dt_wr_cnt_uc_b;
 	(* keep = "true", dont_touch = "true" *) reg [2:0] dt_wr_cnt_b, dt_wr_cnt_b1, dt_wr_cnt_b2, dt_wr_cnt_b3, dt_wr_cnt_c, dt_wr_cnt_d, dt_wr_cnt_d1, dt_wr_cnt_d2, dt_wr_cnt_d3;
 	reg [255:0] dt_tex_raw;
 	reg [127:0] dt_samp_raw;
@@ -292,10 +292,12 @@ module atg_tu #(
 		dt_tex_sel_b[1] ? dt_tex_byte_addr[15:8]  : dt_samp_byte_addr[15:8],
 		dt_tex_sel_b[0] ? dt_tex_byte_addr[7:0]   : dt_samp_byte_addr[7:0]
 	};
-	wire [2:0] dt_wr_cnt_next, dt_wr_cnt_next_c;
-	wire dt_wrc_co_un, dt_wrc_c_co_un;
-	am_add #(.W(3)) u_dt_wrc   (.a(dt_wr_cnt_u),  .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next),   .co(dt_wrc_co_un));
-	am_add #(.W(3)) u_dt_wrc_c (.a(dt_wr_cnt_uc), .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next_c), .co(dt_wrc_c_co_un));
+	wire [2:0] dt_wr_cnt_next, dt_wr_cnt_next_b, dt_wr_cnt_next_c, dt_wr_cnt_next_cb;
+	wire dt_wrc_co_un, dt_wrc_b_co_un, dt_wrc_c_co_un, dt_wrc_cb_co_un;
+	am_add #(.W(3)) u_dt_wrc     (.a(dt_wr_cnt_u),    .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next),    .co(dt_wrc_co_un));
+	am_add #(.W(3)) u_dt_wrc_b   (.a(dt_wr_cnt_u_b),  .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next_b),  .co(dt_wrc_b_co_un));
+	am_add #(.W(3)) u_dt_wrc_c   (.a(dt_wr_cnt_uc),   .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next_c),  .co(dt_wrc_c_co_un));
+	am_add #(.W(3)) u_dt_wrc_c_b (.a(dt_wr_cnt_uc_b), .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next_cb), .co(dt_wrc_cb_co_un));
 
 	wire cache_req_valid, cache_req_ready;
 	wire cache_req_write;
@@ -1651,7 +1653,8 @@ module atg_tu #(
 	wire [39:0] rst_inv_crd;
 	wire [2:0]  dt_mip_sum_ce;
 	wire [3:0]  dt_req_va_ce, dt_fault_ce, dt_mip_wh_ce;
-	wire [1:0]  dt_mip_s1_ce, dt_tex_meta_ce;
+	wire [2:0]  dt_mip_s1_ce;
+	wire [1:0]  dt_tex_meta_ce;
 	wire [2:0]  dt_mip_s0b_ce;
 	wire        dt_tex_raw_go_b, dt_samp_raw_go_b, dt_samp_meta_ce, dt_mip_wh_ld_w, dt_mip_wh_ld_h;
 	wire        rst_inv_tu_va;
@@ -1679,7 +1682,7 @@ module atg_tu #(
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dftce  (.O(dt_fault_ce[gtr]), .I0(dt_fault_go));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dmwhce (.O(dt_mip_wh_ce[gtr]), .I0(dt_mip_wh_en));
 	end
-	for (gtr = 0; gtr < 2; gtr = gtr + 1) begin : g_dms1_ce
+	for (gtr = 0; gtr < 3; gtr = gtr + 1) begin : g_dms1_ce
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dms1 (.O(dt_mip_s1_ce[gtr]), .I0(dt_st == DT_MIP_S1));
 	end
 	for (gtr = 0; gtr < 3; gtr = gtr + 1) begin : g_dmsum_ce
@@ -1723,7 +1726,7 @@ module atg_tu #(
 	assign dt_req_va_ce = {4{dt_req_active}};
 	assign dt_fault_ce = {4{dt_fault_go}};
 	assign dt_mip_wh_ce = {4{dt_mip_wh_en}};
-	assign dt_mip_s1_ce = {2{dt_st == DT_MIP_S1}};
+	assign dt_mip_s1_ce = {3{dt_st == DT_MIP_S1}};
 `endif
 	always @(posedge clk or posedge rst_inv_tu_va) begin
 		if (rst_inv_tu_va) begin
@@ -1779,13 +1782,13 @@ module atg_tu #(
 			dt_wr_cnt   <= 3'd1; dt_wr_cnt_b <= 3'd1; dt_wr_cnt_b1 <= 3'd1;
 		end
 		if (dt_chk_wr_b[0]) begin
-			dt_wr_cnt_u <= 3'd0; dt_wr_cnt_u2 <= 3'd0; dt_wr_cnt_b2 <= 3'd0; dt_wr_cnt_b3 <= 3'd0;
+			dt_wr_cnt_u <= 3'd0; dt_wr_cnt_u_b <= 3'd0; dt_wr_cnt_u2 <= 3'd0; dt_wr_cnt_b2 <= 3'd0; dt_wr_cnt_b3 <= 3'd0;
 		end else if (dt_tex_raw_go || dt_samp_raw_go || (dt_tex_wr_cnt_r[2] && dt_wr_cnt_u2 == 3'd6)) begin
-			dt_wr_cnt_u <= 3'd0; dt_wr_cnt_u2 <= 3'd0; dt_wr_cnt_b2 <= 3'd0; dt_wr_cnt_b3 <= 3'd0;
+			dt_wr_cnt_u <= 3'd0; dt_wr_cnt_u_b <= 3'd0; dt_wr_cnt_u2 <= 3'd0; dt_wr_cnt_b2 <= 3'd0; dt_wr_cnt_b3 <= 3'd0;
 		end else if (dt_tex_wr_cnt_r[2]) begin
-			dt_wr_cnt_u <= dt_wr_cnt_next; dt_wr_cnt_u2 <= dt_wr_cnt_next; dt_wr_cnt_b2 <= dt_wr_cnt_next; dt_wr_cnt_b3 <= dt_wr_cnt_next;
+			dt_wr_cnt_u <= dt_wr_cnt_next; dt_wr_cnt_u_b <= dt_wr_cnt_next_b; dt_wr_cnt_u2 <= dt_wr_cnt_next; dt_wr_cnt_b2 <= dt_wr_cnt_next_b; dt_wr_cnt_b3 <= dt_wr_cnt_next_b;
 		end else if (dt_samp_wr_cnt_b[0] && dt_wr_cnt_u2 != 3'd1) begin
-			dt_wr_cnt_u <= 3'd1; dt_wr_cnt_u2 <= 3'd1; dt_wr_cnt_b2 <= 3'd1; dt_wr_cnt_b3 <= 3'd1;
+			dt_wr_cnt_u <= 3'd1; dt_wr_cnt_u_b <= 3'd1; dt_wr_cnt_u2 <= 3'd1; dt_wr_cnt_b2 <= 3'd1; dt_wr_cnt_b3 <= 3'd1;
 		end
 		if (dt_chk_wr_b[1]) begin
 			dt_wr_cnt_c <= 3'd0; dt_wr_cnt_d <= 3'd0; dt_wr_cnt_d1 <= 3'd0;
@@ -1797,13 +1800,13 @@ module atg_tu #(
 			dt_wr_cnt_c <= 3'd1; dt_wr_cnt_d <= 3'd1; dt_wr_cnt_d1 <= 3'd1;
 		end
 		if (dt_chk_wr_b[1]) begin
-			dt_wr_cnt_u3 <= 3'd0; dt_wr_cnt_uc <= 3'd0; dt_wr_cnt_d2 <= 3'd0; dt_wr_cnt_d3 <= 3'd0;
+			dt_wr_cnt_u3 <= 3'd0; dt_wr_cnt_uc <= 3'd0; dt_wr_cnt_uc_b <= 3'd0; dt_wr_cnt_d2 <= 3'd0; dt_wr_cnt_d3 <= 3'd0;
 		end else if (dt_tex_raw_go || dt_samp_raw_go || (dt_tex_wr_cnt_r[3] && dt_wr_cnt_u3 == 3'd6)) begin
-			dt_wr_cnt_u3 <= 3'd0; dt_wr_cnt_uc <= 3'd0; dt_wr_cnt_d2 <= 3'd0; dt_wr_cnt_d3 <= 3'd0;
+			dt_wr_cnt_u3 <= 3'd0; dt_wr_cnt_uc <= 3'd0; dt_wr_cnt_uc_b <= 3'd0; dt_wr_cnt_d2 <= 3'd0; dt_wr_cnt_d3 <= 3'd0;
 		end else if (dt_tex_wr_cnt_r[3]) begin
-			dt_wr_cnt_u3 <= dt_wr_cnt_next_c; dt_wr_cnt_uc <= dt_wr_cnt_next_c; dt_wr_cnt_d2 <= dt_wr_cnt_next_c; dt_wr_cnt_d3 <= dt_wr_cnt_next_c;
+			dt_wr_cnt_u3 <= dt_wr_cnt_next_cb; dt_wr_cnt_uc <= dt_wr_cnt_next_c; dt_wr_cnt_uc_b <= dt_wr_cnt_next_cb; dt_wr_cnt_d2 <= dt_wr_cnt_next_cb; dt_wr_cnt_d3 <= dt_wr_cnt_next_cb;
 		end else if (dt_samp_wr_cnt_b[1] && dt_wr_cnt_u3 != 3'd1) begin
-			dt_wr_cnt_u3 <= 3'd1; dt_wr_cnt_uc <= 3'd1; dt_wr_cnt_d2 <= 3'd1; dt_wr_cnt_d3 <= 3'd1;
+			dt_wr_cnt_u3 <= 3'd1; dt_wr_cnt_uc <= 3'd1; dt_wr_cnt_uc_b <= 3'd1; dt_wr_cnt_d2 <= 3'd1; dt_wr_cnt_d3 <= 3'd1;
 		end
 		if (dt_st == DT_SAMP_REQ) begin
 			for (isw = 0; isw < 8; isw = isw + 1)
@@ -1908,7 +1911,8 @@ module atg_tu #(
 		if (dt_mip_s0b_ce[1]) dt_mip_row_raw_r[31:16] <= dt_mip_row_raw_ms[31:16];
 		if (dt_mip_s0b_ce[2]) dt_h_eff_r              <= dt_h_eff;
 		if (dt_mip_s1_ce[0]) dt_row_eff_r[15:0]  <= dt_mip_row_eff[15:0];
-		if (dt_mip_s1_ce[1]) dt_row_eff_r[31:16] <= dt_mip_row_eff[31:16];
+		if (dt_mip_s1_ce[1]) dt_row_eff_r[23:16] <= dt_mip_row_eff[23:16];
+		if (dt_mip_s1_ce[2]) dt_row_eff_r[31:24] <= dt_mip_row_eff[31:24];
 		if (dt_mip_wh_ce[0]) dt_mip_w[7:0]  <= dt_mip_wh_ld_w ? dt_rsp_raw_w[71:64] : ((dt_mip_w[15:1] != 15'd0) ? dt_mip_w[8:1] : 8'd1);
 		if (dt_mip_wh_ce[1]) dt_mip_w[15:8] <= dt_mip_wh_ld_w ? dt_rsp_raw_w[79:72] : {1'b0, dt_mip_w[15:9]};
 		if (dt_mip_wh_ce[2]) dt_mip_h[7:0]  <= dt_mip_wh_ld_h ? dt_rsp_raw_w[87:80] : ((dt_mip_h[15:1] != 15'd0) ? dt_mip_h[8:1] : 8'd1);
