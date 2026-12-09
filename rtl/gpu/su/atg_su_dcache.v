@@ -578,8 +578,10 @@ module atg_su_dcache #(
 				q_line_hi[5:0] <= u_req_line_reg[LA_LO +: 6];
 			if (dc_idle_ce_1d)
 				q_line_hi[11:6] <= u_req_line_reg[LA_LO+6 +: 6];
-			if (dc_idle_ce_1c)
-				q_line_hi[LA_HI-1:12] <= u_req_line_reg[LA_W-1:LA_LO+12];
+			if (dc_idle_ce_1c) begin
+				for (kbs = 12; kbs < LA_HI; kbs = kbs + 1)
+					q_line_hi[kbs] <= u_req_line_reg[LA_LO + kbs];
+			end
 			if (dc_idle_ce_2) begin
 				q_tag <= u_req_tag;
 			end

@@ -53,15 +53,15 @@ set_false_path -to [get_ports {led[*]}]
 set_property -dict { PACKAGE_PIN E15 IOSTANDARD LVCMOS18 } [get_ports fan_pwm]
 set_false_path -to [get_ports fan_pwm]
 
-## HDMI0 direct TMDS LVDS output
+## HDMI0 direct TMDS output (Bank 65 shares VCCO=1.2V with DDR4)
 set_property PACKAGE_PIN T25 [get_ports hdmi_tmds_clk_p]
-set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_p]
-set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_n]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports hdmi_tmds_clk_p]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports hdmi_tmds_clk_n]
 set_property PACKAGE_PIN N24 [get_ports {hdmi_tmds_p[0]}]
 set_property PACKAGE_PIN V24 [get_ports {hdmi_tmds_p[1]}]
 set_property PACKAGE_PIN V23 [get_ports {hdmi_tmds_p[2]}]
-set_property IOSTANDARD LVDS [get_ports {hdmi_tmds_p[*]}]
-set_property IOSTANDARD LVDS [get_ports {hdmi_tmds_n[*]}]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_p[*]}]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_n[*]}]
 set_property -dict { PACKAGE_PIN Y16 IOSTANDARD LVCMOS33 } [get_ports hdmi_oe]
 set_false_path -to [get_ports {hdmi_tmds_p[*] hdmi_tmds_n[*] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe}]
 

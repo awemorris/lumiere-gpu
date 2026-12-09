@@ -261,12 +261,14 @@ module atg_dc_dma #(
 	assign fs_st = frame_start;
 	assign fs_iss = frame_start;
 
-	wire clr_t0, clr_t1, clr_ab_s, clr_st, clr_iss;
+	wire clr_t0, clr_t1, clr_ab_s, clr_st, clr_iss, clr_ab0, clr_ab1;
 	assign clr_t0 = clear;
 	assign clr_t1 = clear;
 	assign clr_ab_s = clear;
 	assign clr_st = clear;
 	assign clr_iss = clear;
+	assign clr_ab0 = clear;
+	assign clr_ab1 = clear;
 	wire clr_k = clr_t0, clr_k_b = clr_t0, clr_r = clr_t0, clr_r_b = clr_t0, clr_ctl0 = clr_t0, clr_ctl1 = clr_t0, clr_used = clr_t0, clr_eq = clr_t0;
 	wire clr_rql = clr_t1, clr_rqh = clr_t1, clr_curl = clr_t1, clr_curh = clr_t1, clr_rowl = clr_t1, clr_rowl_b = clr_t1, clr_rowh = clr_t1, clr_nr = clr_t1, clr_strl = clr_t1, clr_strh = clr_t1, clr_err = clr_t1;
 
@@ -278,9 +280,11 @@ module atg_dc_dma #(
 	wire abort = fs_ab_s || (enable_q_ab1 && !en_ab_s) || clr_ab_s;
 	wire start = fs_st && en_st && !clr_st;
 
-	wire start_t0, start_t1;
+	wire start_t0, start_t1, start_t2, start_t3;
 	assign start_t0 = start;
 	assign start_t1 = start;
+	assign start_t2 = start;
+	assign start_t3 = start;
 	wire start_k = start_t0, start_k_b = start_t0, start_r = start_t0, start_r_b = start_t0, start_ctl0 = start_t0, start_ctl1 = start_t0, start_fnl = start_t2, start_fnm = start_t2, start_fhl = start_t2, start_fhm = start_t2;
 	wire start_curl = start_t1, start_curh = start_t1, start_rowl = start_t1, start_rowl_b = start_t1, start_rowh = start_t1, start_nr = start_t3, start_strl = start_t3, start_strh = start_t3, start_up = start_t3;
 

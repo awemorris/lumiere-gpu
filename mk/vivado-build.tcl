@@ -18,8 +18,8 @@
 # version and the directives they were built with (docs/style.md).
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
-set_param general.maxThreads 2
-catch {set_param synth.maxThreads 1}
+set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 2}]
+catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 1}]}
 
 if {[llength $argv] < 5} {
 	puts "usage: vivado-build.tcl ROOT TOP_DIR TOP OUT PART"

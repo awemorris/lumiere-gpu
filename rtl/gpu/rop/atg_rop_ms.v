@@ -503,6 +503,7 @@ module atg_rop_ms #(
 	wire [4:0] en_col_mid;
 	wire [65:0] en_col_buf;
 	wire [7:0] en_col_alpha_hi;
+	wire [7:0] en_col_alpha_hi;
 	wire [7:0] a2one_sel_buf;
 	genvar g_zds, g_cb;
 	generate
@@ -649,6 +650,7 @@ module atg_rop_ms #(
 	wire [17:0] en_zr_buf;
 	wire [4:0] en_col_mid;
 	wire [65:0] en_col_buf;
+	wire [7:0] en_col_alpha_hi;
 	wire [7:0] a2one_sel_buf;
 	genvar g_zds, g_cb;
 	generate
@@ -686,6 +688,9 @@ module atg_rop_ms #(
 	end
 	for (g_zds = 0; g_zds < 66; g_zds = g_zds + 1) begin : g_col_leaf
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cl (.I0(en_col_mid[g_zds / 14]), .O(en_col_buf[g_zds]));
+	end
+	for (g_zds = 0; g_zds < 8; g_zds = g_zds + 1) begin : g_col_alpha_hi
+		assign en_col_alpha_hi[g_zds] = en_col_mid[4];
 	end
 	for (g_zds = 0; g_zds < 8; g_zds = g_zds + 1) begin : g_a2one_leaf
 		assign a2one_sel_buf[g_zds] = a2one && !i_dbg;
@@ -1167,12 +1172,16 @@ module atg_rop_ms #(
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1l0b (.I0(c1[0]), .O(c1_lo_b[0]));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1l1b (.I0(c1[1]), .O(c1_lo_b[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			wire [1:0] co_hi_a, co_hi_b;
+			wire [1:0] co_hi_a, co_hi_b, co_hi_c, co_hi_d;
 			wire [1:0] c1_hi_a, c1_hi_b, c1_lo_a, c1_lo_b;
 			assign co_hi_a[0] = co[2];
 			assign co_hi_a[1] = co[3];
 			assign co_hi_b[0] = co[2];
 			assign co_hi_b[1] = co[3];
+			assign co_hi_c[0] = co[2];
+			assign co_hi_c[1] = co[3];
+			assign co_hi_d[0] = co[2];
+			assign co_hi_d[1] = co[3];
 			assign c1_hi_a[0] = c1[2];
 			assign c1_hi_a[1] = c1[3];
 			assign c1_hi_b[0] = c1[2];

@@ -903,9 +903,24 @@ module atg_mc_l2 #(
 
 	wire hit = |way_hit_r;
 	wire hit_buf = hit;
-	(* keep = "true" *) wire hit_plru_lo = (|way_hit_r[7:0]) || (|way_hit_r[15:8]);
-	(* keep = "true" *) wire hit_plru_hi = (|way_hit_r[7:0]) || (|way_hit_r[15:8]);
-	(* keep = "true" *) wire hit_lk   = (|way_hit_r[3:0]) || (|way_hit_r[11:4]) || (|way_hit_r[15:12]);
+	wire hit_plru_lo, hit_plru_hi, hit_lk;
+	generate
+		if (WAYS >= 16) begin : g_hit_plru16
+			(* keep = "true" *) wire hpl = (|way_hit_r[7:0]) || (|way_hit_r[WAYS-1:8]);
+			(* keep = "true" *) wire hph = (|way_hit_r[7:0]) || (|way_hit_r[WAYS-1:8]);
+			(* keep = "true" *) wire hlk = (|way_hit_r[3:0]) || (|way_hit_r[11:4]) || (|way_hit_r[WAYS-1:12]);
+			assign hit_plru_lo = hpl;
+			assign hit_plru_hi = hph;
+			assign hit_lk = hlk;
+		end else begin : g_hit_plru8
+			(* keep = "true" *) wire hpl = |way_hit_r;
+			(* keep = "true" *) wire hph = |way_hit_r;
+			(* keep = "true" *) wire hlk = |way_hit_r;
+			assign hit_plru_lo = hpl;
+			assign hit_plru_hi = hph;
+			assign hit_lk = hlk;
+		end
+	endgenerate
 
 	/* Priority encoder on pre-registered way_hit_r (<= 7 cmos3) */
 	wire [WAY_W-1:0] hit_way_idx;

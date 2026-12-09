@@ -531,26 +531,24 @@ module atg_dc_plane2 #(
 	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
 	(* max_fanout = 16 *) reg [7:0] alpha_q2;
 	(* max_fanout = 16 *) reg active_overlay_q2;
-	always @(posedge clk or posedge p2_rst_b[2]) begin
-		if (p2_rst_b[2]) p_r_ov_q <= 16'd0; else p_r_ov_q <= p_r_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[3]) begin
-		if (p2_rst_b[3]) p_r_prim_q <= 16'd0; else p_r_prim_q <= p_r_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[4]) begin
-		if (p2_rst_b[4]) p_g_ov_q <= 16'd0; else p_g_ov_q <= p_g_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[5]) begin
-		if (p2_rst_b[5]) p_g_prim_q <= 16'd0; else p_g_prim_q <= p_g_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[6]) begin
-		if (p2_rst_b[6]) p_b_ov_q <= 16'd0; else p_b_ov_q <= p_b_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[7]) begin
-		if (p2_rst_b[7]) p_b_prim_q <= 16'd0; else p_b_prim_q <= p_b_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[8]) begin
-		if (p2_rst_b[8]) active_overlay_q2 <= 1'b0; else active_overlay_q2 <= active_overlay;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			p_r_ov_q <= 16'd0;
+			p_r_prim_q <= 16'd0;
+			p_g_ov_q <= 16'd0;
+			p_g_prim_q <= 16'd0;
+			p_b_ov_q <= 16'd0;
+			p_b_prim_q <= 16'd0;
+			active_overlay_q2 <= 1'b0;
+		end else begin
+			p_r_ov_q <= p_r_ov;
+			p_r_prim_q <= p_r_prim;
+			p_g_ov_q <= p_g_ov;
+			p_g_prim_q <= p_g_prim;
+			p_b_ov_q <= p_b_ov;
+			p_b_prim_q <= p_b_prim;
+			active_overlay_q2 <= active_overlay;
+		end
 	end
 	always @(posedge clk) begin
 		sel_ov_rgb_q2 <= p2_sel_ov_rgb;
@@ -570,26 +568,24 @@ module atg_dc_plane2 #(
 	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
 	(* max_fanout = 16 *) reg [7:0] alpha_q2;
 	(* max_fanout = 16 *) reg active_overlay_q2;
-	always @(posedge clk or posedge p2_rst_b[2]) begin
-		if (p2_rst_b[2]) p_r_ov_q <= 16'd0; else p_r_ov_q <= p_r_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[3]) begin
-		if (p2_rst_b[3]) p_r_prim_q <= 16'd0; else p_r_prim_q <= p_r_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[4]) begin
-		if (p2_rst_b[4]) p_g_ov_q <= 16'd0; else p_g_ov_q <= p_g_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[5]) begin
-		if (p2_rst_b[5]) p_g_prim_q <= 16'd0; else p_g_prim_q <= p_g_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[6]) begin
-		if (p2_rst_b[6]) p_b_ov_q <= 16'd0; else p_b_ov_q <= p_b_ov;
-	end
-	always @(posedge clk or posedge p2_rst_b[7]) begin
-		if (p2_rst_b[7]) p_b_prim_q <= 16'd0; else p_b_prim_q <= p_b_prim;
-	end
-	always @(posedge clk or posedge p2_rst_b[8]) begin
-		if (p2_rst_b[8]) active_overlay_q2 <= 1'b0; else active_overlay_q2 <= active_overlay;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			p_r_ov_q <= 16'd0;
+			p_r_prim_q <= 16'd0;
+			p_g_ov_q <= 16'd0;
+			p_g_prim_q <= 16'd0;
+			p_b_ov_q <= 16'd0;
+			p_b_prim_q <= 16'd0;
+			active_overlay_q2 <= 1'b0;
+		end else begin
+			p_r_ov_q <= p_r_ov;
+			p_r_prim_q <= p_r_prim;
+			p_g_ov_q <= p_g_ov;
+			p_g_prim_q <= p_g_prim;
+			p_b_ov_q <= p_b_ov;
+			p_b_prim_q <= p_b_prim;
+			active_overlay_q2 <= active_overlay;
+		end
 	end
 	always @(posedge clk) begin
 		sel_ov_rgb_q2 <= p2_sel_ov_rgb;
