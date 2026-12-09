@@ -3423,7 +3423,6 @@ module atg_cp_seq #(
 			if (hdr_take_b[6]) hdr_r[31:24] <= hdr[31:24];
 			if (hdr_take_b[2]) begin
 				use_fw <= fw_act_b[4];
-				use_fw_data_k7_r <= {8{fw_act_b[4]}};
 				side <= fw_act_b[4] ? fw_side : 7'd0;
 			end
 			if (hdr_take_b[4]) begin

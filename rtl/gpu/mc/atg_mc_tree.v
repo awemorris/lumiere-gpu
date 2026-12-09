@@ -556,6 +556,8 @@ module atg_mc_tree #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg locked;
 	reg [CW-1:0] locked_client;
+	(* dont_touch = "true" *) reg locked_b;
+	(* dont_touch = "true" *) reg [CW-1:0] locked_client_b;
 	reg [CW-1:0] rr_ptr;
 
 	reg grant_v;

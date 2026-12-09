@@ -626,7 +626,6 @@ module atg_rx_scan #(
 	);
 	wire we_sp_cv = we_sp_cv_0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire we_sp_cv;
 	wire we_sp_cv_0, we_sp_cv_1, we_sp_cv_2;
 	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'h00010000)) u_wspcv0 (
 		.I0(st_fsm_5[0]), .I1(st_fsm_5[1]), .I2(st_fsm_5[2]), .I3(st_fsm_5[3]),

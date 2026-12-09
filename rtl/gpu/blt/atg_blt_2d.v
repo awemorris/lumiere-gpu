@@ -2786,6 +2786,7 @@ module atg_blt_2d #(
 	wire br_step_en = !s3_valid || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire br_pipe_rdy_raw;
+	wire br_rdy_val = br_pipe_rdy_raw;
 	wire [15:0]  br_rdy_mid;
 	wire [255:0] br_rdy_leaf;
 	LUT2 #(.INIT(4'hD)) u_bpr_raw (.I0(s3_valid), .I1(req_ready), .O(br_pipe_rdy_raw));
@@ -5765,6 +5766,7 @@ module atg_blt_2d #(
 	wire cl_w   = ce_clip_l[0];
 	wire cl_w_b = ce_clip_l[20];
 	wire cl_wm1 = ce_clip_l[13];
+	wire cl_wm1_b = ce_clip_l[13];
 	wire cl_wm1_b = ce_clip_l[23];
 	wire cl_r   = ce_clip_l[1];
 	wire cl_sx  = ce_clip_l[2];
@@ -5981,6 +5983,7 @@ module atg_blt_2d #(
 	wire cl_w   = ce_clip_l[0];
 	wire cl_w_b = ce_clip_l[20];
 	wire cl_wm1 = ce_clip_l[13];
+	wire cl_wm1_b = ce_clip_l[13];
 	wire cl_r   = ce_clip_l[1];
 	wire cl_sx  = ce_clip_l[2];
 	wire cl_sx_b = ce_clip_l[21];
@@ -6016,7 +6019,11 @@ module atg_blt_2d #(
 		end
 	endgenerate
 	wire st_px  = ce_start_l[0];
+	wire st_px_b = ce_start_l[0];
 	wire st_spx = ce_start_l[1];
+	wire st_spx_b = ce_start_l[1];
+	wire st_yd_b = ce_start_l[14];
+	wire st_ys_b = ce_start_l[15];
 	wire st_db0 = ce_start_l[2];
 	wire st_db1 = ce_start_l[3];
 	wire st_sb0 = ce_start_l[4];
