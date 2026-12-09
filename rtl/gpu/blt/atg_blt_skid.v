@@ -19,11 +19,13 @@ module atg_blt_skid #(
 	input wire in_valid,
 	input wire in_valid_b,
 	output reg in_ready,
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) output reg in_ready_b,
 	input wire [W-1:0] in_data,
 
 	output reg out_valid,
 	(* keep = "true", dont_touch = "true" *) output reg out_valid_b,
 	input wire out_ready,
+	input wire out_ready_b,
 	output wire [W-1:0] out_data
 );
 `ifdef SYNTH_ASIC
@@ -188,12 +190,14 @@ module atg_blt_skid #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			in_ready   <= 1'b1;
+			in_ready_b <= 1'b1;
 			out_valid  <= 1'b0;
 			out_valid_b <= 1'b0;
 			skid_valid <= 1'b0;
 			skid_valid_b <= 1'b0;
 		end else if (clr) begin
 			in_ready   <= 1'b1;
+			in_ready_b <= 1'b1;
 			out_valid  <= 1'b0;
 			out_valid_b <= 1'b0;
 			skid_valid <= 1'b0;
@@ -206,6 +210,7 @@ module atg_blt_skid #(
 					skid_valid <= 1'b0;
 					skid_valid_b <= 1'b0;
 					in_ready   <= 1'b1;
+					in_ready_b <= 1'b1;
 				end
 			end else begin
 				if (out_ready || !out_valid) begin
@@ -215,6 +220,7 @@ module atg_blt_skid #(
 					skid_valid <= 1'b1;
 					skid_valid_b <= 1'b1;
 					in_ready   <= 1'b0;
+					in_ready_b <= 1'b0;
 				end
 			end
 		end
@@ -229,12 +235,14 @@ module atg_blt_skid #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			in_ready   <= 1'b1;
+			in_ready_b <= 1'b1;
 			out_valid  <= 1'b0;
 			out_valid_b <= 1'b0;
 			skid_valid <= 1'b0;
 			skid_valid_b <= 1'b0;
 		end else if (clr) begin
 			in_ready   <= 1'b1;
+			in_ready_b <= 1'b1;
 			out_valid  <= 1'b0;
 			out_valid_b <= 1'b0;
 			skid_valid <= 1'b0;
@@ -247,6 +255,7 @@ module atg_blt_skid #(
 					skid_valid <= 1'b0;
 					skid_valid_b <= 1'b0;
 					in_ready   <= 1'b1;
+					in_ready_b <= 1'b1;
 				end
 			end else begin
 				if (out_ready || !out_valid) begin
@@ -256,6 +265,7 @@ module atg_blt_skid #(
 					skid_valid <= 1'b1;
 					skid_valid_b <= 1'b1;
 					in_ready   <= 1'b0;
+					in_ready_b <= 1'b0;
 				end
 			end
 		end
@@ -277,7 +287,7 @@ module atg_blt_skid #(
 			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
 			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
 			LUT4 #(.INIT(16'hF0C4)) u_ldo (
-				.I0(out_valid),
+				.I0((si < 3) ? out_valid_b : out_valid),
 				.I1(in_valid),
 				.I2(out_ready),
 				.I3(skid_valid),
@@ -287,7 +297,7 @@ module atg_blt_skid #(
 				.I0(out_valid_b),
 				.I1(in_valid_b),
 				.I2(in_ready),
-				.I3(out_ready),
+				.I3(out_ready_b),
 				.O(ld_skid_b)
 			);
 			LUT1 #(.INIT(2'b10)) u_skv (.I0(skid_valid_b), .O(sk_valid_b));
@@ -296,7 +306,7 @@ module atg_blt_skid #(
 			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
 			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
 			LUT4 #(.INIT(16'hF0C4)) u_ldo (
-				.I0(out_valid),
+				.I0((si < 3) ? out_valid_b : out_valid),
 				.I1(in_valid),
 				.I2(out_ready),
 				.I3(skid_valid),
@@ -306,7 +316,7 @@ module atg_blt_skid #(
 				.I0(out_valid_b),
 				.I1(in_valid_b),
 				.I2(in_ready),
-				.I3(out_ready),
+				.I3(out_ready_b),
 				.O(ld_skid_b)
 			);
 			assign sk_valid_b = skid_valid;

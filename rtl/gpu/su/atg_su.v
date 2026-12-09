@@ -731,6 +731,12 @@ module atg_su #(
 			if (fault_rel_pend[fri])
 				fault_rel_warp = fri[WARP_W-1:0];
 	end
+	wire wc_valid_exp;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcvexp (.I0(wc_valid), .O(wc_valid_exp));
+`else
+	assign wc_valid_exp = wc_valid;
+`endif
 	wire fault_rel_fire = fault_rel_ready_r && !wc_valid;
 	reg lds_bytes_nonzero_r;
 	always @(posedge clk or posedge rst_p) begin
@@ -1320,6 +1326,19 @@ module atg_su #(
 	assign vl_slot_rf_b  = vl_slot_wb;
 `endif
 
+	wire [31:0] q_exec_opd, q_killed_opd;
+`ifdef SYNTH_KINTEX7
+	genvar gqe;
+	generate
+		for (gqe = 0; gqe < 32; gqe = gqe + 1) begin : g_qek_buf
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qeopd (.I0(q_exec[gqe]),   .O(q_exec_opd[gqe]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qkopd (.I0(q_killed[gqe]), .O(q_killed_opd[gqe]));
+		end
+	endgenerate
+`else
+	assign q_exec_opd   = q_exec;
+	assign q_killed_opd = q_killed;
+`endif
 	atg_su_opd #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
 		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1)
@@ -1330,7 +1349,7 @@ module atg_su #(
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data({r_data2, r_data1}),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
-		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
+		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec_opd), .q_killed(q_killed_opd),
 		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
@@ -1833,8 +1852,8 @@ module atg_su #(
 			wire exp_xr_valid;
 			wire [WARP_W-1:0] exp_xr_warp;
 			wire exp_wc_end = (SHARED_PT != 0) ?
-				(wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] != 2'd0)) :
-				(wc_valid && (wc_op == 2'd1));
+				(wc_valid_exp && (wc_op == 2'd1) && (warp_stage[wc_warp] != 2'd0)) :
+				(wc_valid_exp && (wc_op == 2'd1));
 
 			atg_su_exp #(
 				.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
@@ -1890,7 +1909,7 @@ module atg_su #(
 					.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 					.pt_ok(pt_ok), .pt_take(vl_gnt), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase),
 					.vl_go(vl_go_pt), .vl_mask(vl_mask), .pt_done(pt_done),
-					.wc_end(wc_valid && wc_op == 2'd1), .wc_warp(wc_warp)
+					.wc_end(wc_valid_exp && wc_op == 2'd1), .wc_warp(wc_warp)
 				);
 				wire unused_spt = &{1'b0, vl_go_ptbase, pt_exp_ready};
 			end else begin : g_shared_pt
@@ -1939,7 +1958,7 @@ module atg_su #(
 				wire pt_p1_ready = !pt_p1_valid || !pt_q_full_r;
 				wire pt_wr_fire = pt_wr_want && pt_p1_ready;
 				wire end_push = pend_has && !pt_wr_want && pt_p1_ready && !exp_xr_valid;
-				wire wc_vtx_end = wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
+				wire wc_vtx_end = wc_valid_exp && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
 				wire pt_q_full_nxt = (pt_q_cnt == 4'd8 && !pt_exp_ready) ||
 					(pt_q_cnt == 4'd7 && pt_p1_valid && !pt_exp_ready);
 
@@ -2005,7 +2024,7 @@ module atg_su #(
 					xr_c_v <= 1'b0;
 					xr_c_w <= {WARP_W{1'b0}};
 				end else begin
-					xr_c_v <= wc_valid && (wc_op == 2'd1);
+					xr_c_v <= wc_valid_exp && (wc_op == 2'd1);
 					xr_c_w <= wc_warp;
 				end
 			end

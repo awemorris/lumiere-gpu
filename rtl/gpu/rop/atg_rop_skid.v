@@ -184,19 +184,33 @@ module atg_rop_skid_rep #(
 `ifdef SYNTH_KINTEX7
 	wire [NUM_SLICES-1:0] skid_valid_s;
 	wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
+	wire [SLICE_W-1:0] skid_valid_gb, out_valid_gb, in_ready_gb;
+	wire [SLICE_W-1:0] in_valid_ga, in_valid_gb;
 	localparam integer RST_S_N = (NUM_SLICES + 7) / 8;
 	wire rst_sync_c;
+	wire [1:0] rst_mid, in_valid_mid;
 	wire [SLICE_W-1:0] rst_sync_g;
 	wire [RST_S_N-1:0] rst_sync_s;
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstc (.I0(rst_n), .O(rst_sync_c));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rstm0 (.I0(rst_n), .O(rst_mid[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rstm1 (.I0(rst_n), .O(rst_mid[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivm0  (.I0(in_valid), .O(in_valid_mid[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivm1  (.I0(in_valid), .O(in_valid_mid[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [NUM_SLICES-1:0] skid_valid_s;
 	wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
+	wire [SLICE_W-1:0] skid_valid_gb, out_valid_gb, in_ready_gb;
+	wire [SLICE_W-1:0] in_valid_ga, in_valid_gb;
 	localparam integer RST_S_N = (NUM_SLICES + 7) / 8;
 	wire rst_sync_c;
+	wire [1:0] rst_mid, in_valid_mid;
 	wire [SLICE_W-1:0] rst_sync_g;
 	wire [RST_S_N-1:0] rst_sync_s;
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstc (.I0(rst_n), .O(rst_sync_c));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rstm0 (.I0(rst_n), .O(rst_mid[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rstm1 (.I0(rst_n), .O(rst_mid[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivm0  (.I0(in_valid), .O(in_valid_mid[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivm1  (.I0(in_valid), .O(in_valid_mid[1]));
 `else
 	localparam integer SL_W_A = 7;
 	localparam integer GRP_SZ_A = 6;
@@ -225,7 +239,7 @@ module atg_rop_skid_rep #(
 `endif
 		for (gr = 0; gr < R_W; gr = gr + 1) begin : g_iv
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iv (.I0(in_valid), .O(in_valid_g[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iv (.I0(in_valid_mid[gr >= 8]), .O(in_valid_g[gr]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign in_valid_g[gr] = in_valid;
 `else
@@ -235,14 +249,14 @@ module atg_rop_skid_rep #(
 		end
 `ifdef SYNTH_KINTEX7
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_rst_g
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_n), .O(rst_sync_g[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_mid[gr >= 8]), .O(rst_sync_g[gr]));
 		end
 		for (gr = 0; gr < RST_S_N; gr = gr + 1) begin : g_rst_s
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rsts (.I0(rst_n), .O(rst_sync_s[gr]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_rst_g
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_n), .O(rst_sync_g[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_mid[gr >= 8]), .O(rst_sync_g[gr]));
 		end
 		for (gr = 0; gr < RST_S_N; gr = gr + 1) begin : g_rst_s
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rsts (.I0(rst_n), .O(rst_sync_s[gr]));
@@ -285,27 +299,53 @@ module atg_rop_skid_rep #(
 `ifdef SYNTH_KINTEX7
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
 			(* keep = "true", dont_touch = "true" *) reg in_ready_gr, out_valid_gr, skid_valid_gr;
+			(* keep = "true", dont_touch = "true" *) reg in_ready_gr_b, out_valid_gr_b, skid_valid_gr_b;
 			assign in_ready_g[gr]   = in_ready_gr;
 			assign out_valid_g[gr]  = out_valid_gr;
 			assign skid_valid_g[gr] = skid_valid_gr;
+			assign in_ready_gb[gr]   = in_ready_gr_b;
+			assign out_valid_gb[gr]  = out_valid_gr_b;
+			assign skid_valid_gb[gr] = skid_valid_gr_b;
+			wire or_a, or_b;
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ora_c (.O(or_a), .I0(out_ready_vec[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_orb_c (.O(or_b), .I0(out_ready_vec[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_iva (.O(in_valid_ga[gr]), .I0(in_valid_g[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ivb (.O(in_valid_gb[gr]), .I0(in_valid_g[gr]));
 			always @(posedge clk or posedge rst_sync_g[gr]) begin
 				if (rst_sync_g[gr]) begin
-					in_ready_gr   <= 1'b1;
-					out_valid_gr  <= 1'b0;
-					skid_valid_gr <= 1'b0;
+					in_ready_gr     <= 1'b1;
+					out_valid_gr    <= 1'b0;
+					skid_valid_gr   <= 1'b0;
+					in_ready_gr_b   <= 1'b1;
+					out_valid_gr_b  <= 1'b0;
+					skid_valid_gr_b <= 1'b0;
 				end else begin
 					if (skid_valid_gr) begin
-						if (out_ready_vec[gr]) begin
+						if (or_a) begin
 							out_valid_gr  <= 1'b1;
 							skid_valid_gr <= 1'b0;
 							in_ready_gr   <= 1'b1;
 						end
 					end else begin
-						if (out_ready_vec[gr] || !out_valid_gr) begin
+						if (or_a || !out_valid_gr) begin
 							out_valid_gr <= in_valid_g[gr];
 						end else if (in_valid_g[gr] && in_ready_gr) begin
 							skid_valid_gr <= 1'b1;
 							in_ready_gr   <= 1'b0;
+						end
+					end
+					if (skid_valid_gr_b) begin
+						if (or_b) begin
+							out_valid_gr_b  <= 1'b1;
+							skid_valid_gr_b <= 1'b0;
+							in_ready_gr_b   <= 1'b1;
+						end
+					end else begin
+						if (or_b || !out_valid_gr_b) begin
+							out_valid_gr_b <= in_valid_g[gr];
+						end else if (in_valid_g[gr] && in_ready_gr_b) begin
+							skid_valid_gr_b <= 1'b1;
+							in_ready_gr_b   <= 1'b0;
 						end
 					end
 				end
@@ -314,27 +354,53 @@ module atg_rop_skid_rep #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
 			(* keep = "true", dont_touch = "true" *) reg in_ready_gr, out_valid_gr, skid_valid_gr;
+			(* keep = "true", dont_touch = "true" *) reg in_ready_gr_b, out_valid_gr_b, skid_valid_gr_b;
 			assign in_ready_g[gr]   = in_ready_gr;
 			assign out_valid_g[gr]  = out_valid_gr;
 			assign skid_valid_g[gr] = skid_valid_gr;
+			assign in_ready_gb[gr]   = in_ready_gr_b;
+			assign out_valid_gb[gr]  = out_valid_gr_b;
+			assign skid_valid_gb[gr] = skid_valid_gr_b;
+			wire or_a, or_b;
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ora_c (.O(or_a), .I0(out_ready_vec[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_orb_c (.O(or_b), .I0(out_ready_vec[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_iva (.O(in_valid_ga[gr]), .I0(in_valid_g[gr]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ivb (.O(in_valid_gb[gr]), .I0(in_valid_g[gr]));
 			always @(posedge clk or posedge rst_sync_g[gr]) begin
 				if (rst_sync_g[gr]) begin
-					in_ready_gr   <= 1'b1;
-					out_valid_gr  <= 1'b0;
-					skid_valid_gr <= 1'b0;
+					in_ready_gr     <= 1'b1;
+					out_valid_gr    <= 1'b0;
+					skid_valid_gr   <= 1'b0;
+					in_ready_gr_b   <= 1'b1;
+					out_valid_gr_b  <= 1'b0;
+					skid_valid_gr_b <= 1'b0;
 				end else begin
 					if (skid_valid_gr) begin
-						if (out_ready_vec[gr]) begin
+						if (or_a) begin
 							out_valid_gr  <= 1'b1;
 							skid_valid_gr <= 1'b0;
 							in_ready_gr   <= 1'b1;
 						end
 					end else begin
-						if (out_ready_vec[gr] || !out_valid_gr) begin
+						if (or_a || !out_valid_gr) begin
 							out_valid_gr <= in_valid_g[gr];
 						end else if (in_valid_g[gr] && in_ready_gr) begin
 							skid_valid_gr <= 1'b1;
 							in_ready_gr   <= 1'b0;
+						end
+					end
+					if (skid_valid_gr_b) begin
+						if (or_b) begin
+							out_valid_gr_b  <= 1'b1;
+							skid_valid_gr_b <= 1'b0;
+							in_ready_gr_b   <= 1'b1;
+						end
+					end else begin
+						if (or_b || !out_valid_gr_b) begin
+							out_valid_gr_b <= in_valid_g[gr];
+						end else if (in_valid_g[gr] && in_ready_gr_b) begin
+							skid_valid_gr_b <= 1'b1;
+							in_ready_gr_b   <= 1'b0;
 						end
 					end
 				end
@@ -396,27 +462,33 @@ module atg_rop_skid_rep #(
 			localparam LO = si * 12;
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 12 + 11);
 			localparam integer R_IDX = si % SLICE_W;
+			localparam integer IS_HI = (si >= (NUM_SLICES / 2));
+			wire s_or  = out_ready_vec[R_IDX];
+			wire s_iv  = IS_HI ? in_valid_gb[R_IDX]  : in_valid_ga[R_IDX];
+			wire s_sk  = IS_HI ? skid_valid_gb[R_IDX] : skid_valid_g[R_IDX];
+			wire s_ov  = IS_HI ? out_valid_gb[R_IDX]  : out_valid_g[R_IDX];
+			wire s_ir  = IS_HI ? in_ready_gb[R_IDX]   : in_ready_g[R_IDX];
 			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;
 			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
 				if (rst_sync_s[si / 8]) begin
 					skid_valid_si <= 1'b0;
-				end else if (skid_valid_g[R_IDX]) begin
-					if (out_ready_vec[R_IDX])
+				end else if (s_sk) begin
+					if (s_or)
 						skid_valid_si <= 1'b0;
-				end else if (!out_ready_vec[R_IDX] && out_valid_g[R_IDX] && in_valid_g[R_IDX] && in_ready_g[R_IDX]) begin
+				end else if (!s_or && s_ov && s_iv && s_ir) begin
 					skid_valid_si <= 1'b1;
 				end
 			end
 			wire ld_out_b, ld_skid_b;
 			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hA8B8)) u_ldo (
-				.I0(out_ready_vec[R_IDX]), .I1(skid_valid_g[R_IDX]),
-				.I2(in_valid_g[R_IDX]), .I3(out_valid_g[R_IDX]),
+				.I0(s_or), .I1(s_sk),
+				.I2(s_iv), .I3(s_ov),
 				.O(ld_out_b)
 			);
 			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_lds (
-				.I0(out_ready_vec[R_IDX]), .I1(in_valid_g[R_IDX]),
-				.I2(in_ready_g[R_IDX]), .I3(out_valid_g[R_IDX]),
+				.I0(s_or), .I1(s_iv),
+				.I2(s_ir), .I3(s_ov),
 				.O(ld_skid_b)
 			);
 			always @(posedge clk) begin
@@ -431,27 +503,33 @@ module atg_rop_skid_rep #(
 			localparam LO = si * 12;
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 12 + 11);
 			localparam integer R_IDX = si % SLICE_W;
+			localparam integer IS_HI = (si >= (NUM_SLICES / 2));
+			wire s_or  = out_ready_vec[R_IDX];
+			wire s_iv  = IS_HI ? in_valid_gb[R_IDX]  : in_valid_ga[R_IDX];
+			wire s_sk  = IS_HI ? skid_valid_gb[R_IDX] : skid_valid_g[R_IDX];
+			wire s_ov  = IS_HI ? out_valid_gb[R_IDX]  : out_valid_g[R_IDX];
+			wire s_ir  = IS_HI ? in_ready_gb[R_IDX]   : in_ready_g[R_IDX];
 			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;
 			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
 				if (rst_sync_s[si / 8]) begin
 					skid_valid_si <= 1'b0;
-				end else if (skid_valid_g[R_IDX]) begin
-					if (out_ready_vec[R_IDX])
+				end else if (s_sk) begin
+					if (s_or)
 						skid_valid_si <= 1'b0;
-				end else if (!out_ready_vec[R_IDX] && out_valid_g[R_IDX] && in_valid_g[R_IDX] && in_ready_g[R_IDX]) begin
+				end else if (!s_or && s_ov && s_iv && s_ir) begin
 					skid_valid_si <= 1'b1;
 				end
 			end
 			wire ld_out_b, ld_skid_b;
 			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hA8B8)) u_ldo (
-				.I0(out_ready_vec[R_IDX]), .I1(skid_valid_g[R_IDX]),
-				.I2(in_valid_g[R_IDX]), .I3(out_valid_g[R_IDX]),
+				.I0(s_or), .I1(s_sk),
+				.I2(s_iv), .I3(s_ov),
 				.O(ld_out_b)
 			);
 			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_lds (
-				.I0(out_ready_vec[R_IDX]), .I1(in_valid_g[R_IDX]),
-				.I2(in_ready_g[R_IDX]), .I3(out_valid_g[R_IDX]),
+				.I0(s_or), .I1(s_iv),
+				.I2(s_ir), .I3(s_ov),
 				.O(ld_skid_b)
 			);
 			always @(posedge clk) begin

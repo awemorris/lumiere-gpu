@@ -104,12 +104,12 @@ module atg_tu_foot #(
 	endgenerate
 	am_sub #(.W(5)) u_du_m1 (.a({off[3],  off[3:0]}),  .b(5'd1), .bi(1'b0), .d(du_m1_5), .bo(carry_unused[3]));
 	am_sub #(.W(5)) u_dv_m1 (.a({off[7],  off[7:4]}),  .b(5'd1), .bi(1'b0), .d(dv_m1_5), .bo(carry_unused[4]));
-	wire du_m1_s_lo = du_m1_5[4];
-	wire du_m1_s_hi = du_m1_5[4];
-	wire dv_m1_s_lo = dv_m1_5[4];
-	wire dv_m1_s_hi = dv_m1_5[4];
-	wire dw_m1_s_lo = dw_m1_5[4];
-	wire dw_m1_s_hi = dw_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire du_m1_s_lo = du_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire du_m1_s_hi = du_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire dv_m1_s_lo = dv_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire dv_m1_s_hi = dv_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire dw_m1_s_lo = dw_m1_5[4];
+	(* keep = "true", dont_touch = "true" *) wire dw_m1_s_hi = dw_m1_5[4];
 	wire signed [23:0] du_m1_w = {{12{du_m1_s_hi}}, {7{du_m1_s_lo}}, du_m1_5};
 	wire signed [23:0] dv_m1_w = {{12{dv_m1_s_hi}}, {7{dv_m1_s_lo}}, dv_m1_5};
 	wire signed [23:0] dw_m1_w = {{12{dw_m1_s_hi}}, {7{dw_m1_s_lo}}, dw_m1_5};

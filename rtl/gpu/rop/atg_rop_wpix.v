@@ -1584,22 +1584,29 @@ module atg_rop_wpix #(
 `endif
 `ifdef SYNTH_KINTEX7
 	(* keep = "true" *) wire [7:0] bhi_we_lo, bhi_we_hi;
-	assign bhi_we_lo[0] = st_we && (st_idx == GHCI_S_RT_BASE_HI);
-	assign bhi_we_hi[0] = st_we && (st_idx == GHCI_S_RT_BASE_HI);
-	assign bhi_we_lo[1] = (MRT_COUNT > 1) && st_we && (st_idx == GHCI_S_RT1_BASE_HI);
-	assign bhi_we_hi[1] = (MRT_COUNT > 1) && st_we && (st_idx == GHCI_S_RT1_BASE_HI);
-	assign bhi_we_lo[2] = (MRT_COUNT > 2) && st_we && (st_idx == GHCI_S_RT2_BASE_HI);
-	assign bhi_we_hi[2] = (MRT_COUNT > 2) && st_we && (st_idx == GHCI_S_RT2_BASE_HI);
-	assign bhi_we_lo[3] = (MRT_COUNT > 3) && st_we && (st_idx == GHCI_S_RT3_BASE_HI);
-	assign bhi_we_hi[3] = (MRT_COUNT > 3) && st_we && (st_idx == GHCI_S_RT3_BASE_HI);
-	assign bhi_we_lo[4] = (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT4_BASE_HI);
-	assign bhi_we_hi[4] = (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT4_BASE_HI);
-	assign bhi_we_lo[5] = (MRT_COUNT > 5) && st_we && (st_idx == GHCI_S_RT5_BASE_HI);
-	assign bhi_we_hi[5] = (MRT_COUNT > 5) && st_we && (st_idx == GHCI_S_RT5_BASE_HI);
-	assign bhi_we_lo[6] = (MRT_COUNT > 6) && st_we && (st_idx == GHCI_S_RT6_BASE_HI);
-	assign bhi_we_hi[6] = (MRT_COUNT > 6) && st_we && (st_idx == GHCI_S_RT6_BASE_HI);
-	assign bhi_we_lo[7] = (MRT_COUNT > 7) && st_we && (st_idx == GHCI_S_RT7_BASE_HI);
-	assign bhi_we_hi[7] = (MRT_COUNT > 7) && st_we && (st_idx == GHCI_S_RT7_BASE_HI);
+	wire [8:0] st_idx_bhi;
+	genvar g_sib;
+	generate
+	for (g_sib = 0; g_sib < 9; g_sib = g_sib + 1) begin : g_st_idx_bhi
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sib (.O(st_idx_bhi[g_sib]), .I0(st_idx[g_sib]));
+	end
+	endgenerate
+	assign bhi_we_lo[0] = st_we && (st_idx_bhi == GHCI_S_RT_BASE_HI);
+	assign bhi_we_hi[0] = st_we && (st_idx_bhi == GHCI_S_RT_BASE_HI);
+	assign bhi_we_lo[1] = (MRT_COUNT > 1) && st_we && (st_idx_bhi == GHCI_S_RT1_BASE_HI);
+	assign bhi_we_hi[1] = (MRT_COUNT > 1) && st_we && (st_idx_bhi == GHCI_S_RT1_BASE_HI);
+	assign bhi_we_lo[2] = (MRT_COUNT > 2) && st_we && (st_idx_bhi == GHCI_S_RT2_BASE_HI);
+	assign bhi_we_hi[2] = (MRT_COUNT > 2) && st_we && (st_idx_bhi == GHCI_S_RT2_BASE_HI);
+	assign bhi_we_lo[3] = (MRT_COUNT > 3) && st_we && (st_idx_bhi == GHCI_S_RT3_BASE_HI);
+	assign bhi_we_hi[3] = (MRT_COUNT > 3) && st_we && (st_idx_bhi == GHCI_S_RT3_BASE_HI);
+	assign bhi_we_lo[4] = (MRT_COUNT > 4) && st_we && (st_idx_bhi == GHCI_S_RT4_BASE_HI);
+	assign bhi_we_hi[4] = (MRT_COUNT > 4) && st_we && (st_idx_bhi == GHCI_S_RT4_BASE_HI);
+	assign bhi_we_lo[5] = (MRT_COUNT > 5) && st_we && (st_idx_bhi == GHCI_S_RT5_BASE_HI);
+	assign bhi_we_hi[5] = (MRT_COUNT > 5) && st_we && (st_idx_bhi == GHCI_S_RT5_BASE_HI);
+	assign bhi_we_lo[6] = (MRT_COUNT > 6) && st_we && (st_idx_bhi == GHCI_S_RT6_BASE_HI);
+	assign bhi_we_hi[6] = (MRT_COUNT > 6) && st_we && (st_idx_bhi == GHCI_S_RT6_BASE_HI);
+	assign bhi_we_lo[7] = (MRT_COUNT > 7) && st_we && (st_idx_bhi == GHCI_S_RT7_BASE_HI);
+	assign bhi_we_hi[7] = (MRT_COUNT > 7) && st_we && (st_idx_bhi == GHCI_S_RT7_BASE_HI);
 `endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

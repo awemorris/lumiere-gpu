@@ -1397,7 +1397,7 @@ module atg_dc_regs #(
 
 	/* Reads: Split into 8-bit lanes and smaller sub-cases with kept LUT1 buffers (Rule 2 fanout <= 16). */
 `ifdef SYNTH_KINTEX7
-	wire [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_m1, ridx_b0_hi;
+	wire [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_m1, ridx_b0_m2, ridx_b0_hi;
 	wire [5:0] ridx_b1_lo, ridx_b1_m0, ridx_b1_m1, ridx_b1_hi;
 	wire [5:0] ridx_b2_lo, ridx_b2_m0, ridx_b2_m1, ridx_b2_hi;
 	wire [5:0] ridx_b3_lo, ridx_b3_m0, ridx_b3_m1, ridx_b3_hi;
@@ -1407,6 +1407,7 @@ module atg_dc_regs #(
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_0l   (.I0(d_ridx[gri]), .O(ridx_b0_lo[gri]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_0m0  (.I0(d_ridx[gri]), .O(ridx_b0_m0[gri]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_0m1  (.I0(d_ridx[gri]), .O(ridx_b0_m1[gri]));
+			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_0m2  (.I0(d_ridx[gri]), .O(ridx_b0_m2[gri]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_0h   (.I0(d_ridx[gri]), .O(ridx_b0_hi[gri]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_1l   (.I0(d_ridx[gri]), .O(ridx_b1_lo[gri]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_1m0  (.I0(d_ridx[gri]), .O(ridx_b1_m0[gri]));
@@ -1423,7 +1424,7 @@ module atg_dc_regs #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_m1, ridx_b0_hi;
+	wire [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_m1, ridx_b0_m2, ridx_b0_hi;
 	wire [5:0] ridx_b1_lo, ridx_b1_m0, ridx_b1_m1, ridx_b1_hi;
 	wire [5:0] ridx_b2_lo, ridx_b2_m0, ridx_b2_m1, ridx_b2_hi;
 	wire [5:0] ridx_b3_lo, ridx_b3_m0, ridx_b3_m1, ridx_b3_hi;
@@ -1433,6 +1434,7 @@ module atg_dc_regs #(
 			assign ridx_b0_lo[gri] = d_ridx[gri];
 			assign ridx_b0_m0[gri] = d_ridx[gri];
 			assign ridx_b0_m1[gri] = d_ridx[gri];
+			assign ridx_b0_m2[gri] = d_ridx[gri];
 			assign ridx_b0_hi[gri] = d_ridx[gri];
 			assign ridx_b1_lo[gri] = d_ridx[gri];
 			assign ridx_b1_m0[gri] = d_ridx[gri];
@@ -1454,6 +1456,7 @@ module atg_dc_regs #(
 	(* keep = "true" *) reg [5:0] ridx_b2_lo, ridx_b2_m0, ridx_b2_hi;
 	(* keep = "true" *) reg [5:0] ridx_b3_lo, ridx_b3_m0, ridx_b3_hi;
 	wire [5:0] ridx_b0_m1 = ridx_b0_m0;
+	wire [5:0] ridx_b0_m2 = ridx_b0_m0;
 	wire [5:0] ridx_b1_m1 = ridx_b1_m0;
 	wire [5:0] ridx_b2_m1 = ridx_b2_m0;
 	wire [5:0] ridx_b3_m1 = ridx_b3_m0;
@@ -1471,7 +1474,7 @@ module atg_dc_regs #(
 		end
 	end
 `else
-	wire [5:0] ridx_b0_lo = d_ridx, ridx_b0_m0 = d_ridx, ridx_b0_m1 = d_ridx, ridx_b0_hi = d_ridx;
+	wire [5:0] ridx_b0_lo = d_ridx, ridx_b0_m0 = d_ridx, ridx_b0_m1 = d_ridx, ridx_b0_m2 = d_ridx, ridx_b0_hi = d_ridx;
 	wire [5:0] ridx_b1_lo = d_ridx, ridx_b1_m0 = d_ridx, ridx_b1_m1 = d_ridx, ridx_b1_hi = d_ridx;
 	wire [5:0] ridx_b2_lo = d_ridx, ridx_b2_m0 = d_ridx, ridx_b2_m1 = d_ridx, ridx_b2_hi = d_ridx;
 	wire [5:0] ridx_b3_lo = d_ridx, ridx_b3_m0 = d_ridx, ridx_b3_m1 = d_ridx, ridx_b3_hi = d_ridx;
@@ -1491,7 +1494,7 @@ module atg_dc_regs #(
 	localparam [5:0] I_I2C_2    = I_I2C + 6'd2;
 	wire unused_rd_meta = &{1'b0, idx_bo_unused[11:4], idx_bo_unused[1:0], frame_co_lo};
 
-	reg [7:0] rdata_b0_lo, rdata_b0_m0, rdata_b0_m1, rdata_b0_hi;
+	reg [7:0] rdata_b0_lo, rdata_b0_m0, rdata_b0_m1, rdata_b0_m2, rdata_b0_hi;
 	always @(*) begin
 		case (ridx_b0_lo)
 		GHCI_DC_ID[7:2]:      rdata_b0_lo = GHCI_DC_ID_VALUE[7:0];
@@ -1501,6 +1504,8 @@ module atg_dc_regs #(
 		I_STATUS:             rdata_b0_lo = {2'd0, st_bad, st_rec_err, st_rd_err, !r_enable && idle_in, st_underflow, r_enable};
 		I_DC_IRQ_STATUS:      rdata_b0_lo = {2'd0, disp_irq_status};
 		I_DC_IRQ_ENABLE:      rdata_b0_lo = {2'd0, disp_irq_enable};
+		I_FRAME_COUNT:        rdata_b0_lo = r_frame_count_lo[7:0];
+		I_PCLK_SEL:           rdata_b0_lo = {4'd0, r_pclk_sel};
 		default:              rdata_b0_lo = 8'd0;
 		endcase
 	end
@@ -1515,6 +1520,7 @@ module atg_dc_regs #(
 		I_TIMING_5:        rdata_b0_m0 = timing_lo[16*5 +: 8];
 		I_TIMING_6:        rdata_b0_m0 = timing_lo[16*6 +: 8];
 		I_TIMING_7:        rdata_b0_m0 = timing_lo[16*7 +: 8];
+		I_SCAN_SUM:        rdata_b0_m0 = scan_sum[7:0];
 		default:           rdata_b0_m0 = 8'd0;
 		endcase
 	end
@@ -1525,14 +1531,17 @@ module atg_dc_regs #(
 		I_FB_NEXT:         rdata_b0_m1 = r_fb_next_lo[7:0];
 		I_FB_STRIDE:       rdata_b0_m1 = r_stride_lo[7:0];
 		I_FB_SIZE:         rdata_b0_m1 = r_size_lo[7:0];
-		I_TIMING_8:        rdata_b0_m1 = timing_lo[16*8 +: 8];
-		I_FRAME_COUNT:     rdata_b0_m1 = r_frame_count_lo[7:0];
-		I_PCLK_SEL:        rdata_b0_m1 = {4'd0, r_pclk_sel};
-		I_I2C_0, I_I2C_1, I_I2C_2:
-		                   rdata_b0_m1 = (HAS_I2C != 0) ? i2c_rdata[7:0] : 8'd0;
-		I_SCAN_SUM:        rdata_b0_m1 = scan_sum[7:0];
-		I_SCAN_WORDS:      rdata_b0_m1 = scan_words[7:0];
 		default:           rdata_b0_m1 = 8'd0;
+		endcase
+	end
+
+	always @(*) begin
+		case (ridx_b0_m2)
+		I_TIMING_8:        rdata_b0_m2 = timing_lo[16*8 +: 8];
+		I_I2C_0, I_I2C_1, I_I2C_2:
+		                   rdata_b0_m2 = (HAS_I2C != 0) ? i2c_rdata[7:0] : 8'd0;
+		I_SCAN_WORDS:      rdata_b0_m2 = scan_words[7:0];
+		default:           rdata_b0_m2 = 8'd0;
 		endcase
 	end
 
@@ -1549,7 +1558,7 @@ module atg_dc_regs #(
 		default:           rdata_b0_hi = 8'd0;
 		endcase
 	end
-	wire [7:0] d_rdata_b0 = rdata_b0_lo | rdata_b0_m0 | rdata_b0_m1 | rdata_b0_hi;
+	wire [7:0] d_rdata_b0 = rdata_b0_lo | rdata_b0_m0 | rdata_b0_m1 | rdata_b0_m2 | rdata_b0_hi;
 
 	reg [7:0] rdata_b1_lo, rdata_b1_m0, rdata_b1_m1, rdata_b1_hi;
 	always @(*) begin

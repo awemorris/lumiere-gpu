@@ -354,12 +354,15 @@ module atg_tu #(
 	wire       dt_arr = dt_tex_raw[213];
 	wire [2:0] dt_img_type = (dt_dim == 2'd2) ? 3'd2 : (dt_dim == 2'd3) ? 3'd3 : (dt_arr ? 3'd1 : 3'd0);
 	wire [3:0] dt_samples_log2 = (dt_tex_raw[199:192] == 8'd4) ? 4'd2 : (dt_tex_raw[199:192] == 8'd2) ? 4'd1 : 4'd0;
-	wire [1:0] dt_samps_log2_ms;
+	wire [1:0] dt_samps_log2_ms_lo, dt_samps_log2_ms_hi;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms0 (.O(dt_samps_log2_ms[0]), .I0(dt_samples_log2[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms1 (.O(dt_samps_log2_ms[1]), .I0(dt_samples_log2[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms0l (.O(dt_samps_log2_ms_lo[0]), .I0(dt_samples_log2[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms1l (.O(dt_samps_log2_ms_lo[1]), .I0(dt_samples_log2[1]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms0h (.O(dt_samps_log2_ms_hi[0]), .I0(dt_samples_log2[0]));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dslms1h (.O(dt_samps_log2_ms_hi[1]), .I0(dt_samples_log2[1]));
 `else
-	assign dt_samps_log2_ms = dt_samples_log2[1:0];
+	assign dt_samps_log2_ms_lo = dt_samples_log2[1:0];
+	assign dt_samps_log2_ms_hi = dt_samples_log2[1:0];
 `endif
 	wire dt_tex_raw_208_b, dt_tex_raw_208_c, dt_tex_raw_208_d;
 `ifdef SYNTH_KINTEX7
@@ -522,7 +525,13 @@ module atg_tu #(
 		(dt_mip_fmt_cls_b_r == 3'd6) ? {14'd0, dt_mip_w_eff_b_r[15:2], 4'b0} :
 		                               {14'd0, dt_mip_w_eff_b_r, 2'd0};
 	assign dt_mip_row_raw = {dt_mip_row_raw_b[31:16], dt_mip_row_raw_a[15:0]};
-	wire [31:0] dt_mip_row_raw_ms = dt_mip_row_raw << dt_samps_log2_ms;
+	wire [15:0] dt_mip_row_raw_ms_lo = dt_mip_row_raw[15:0] << dt_samps_log2_ms_lo;
+	wire [15:0] dt_mip_row_raw_ms_hi =
+		(dt_samps_log2_ms_hi == 2'd0) ? dt_mip_row_raw[31:16] :
+		(dt_samps_log2_ms_hi == 2'd1) ? dt_mip_row_raw[30:15] :
+		(dt_samps_log2_ms_hi == 2'd2) ? dt_mip_row_raw[29:14] :
+		                                dt_mip_row_raw[28:13];
+	wire [31:0] dt_mip_row_raw_ms = {dt_mip_row_raw_ms_hi, dt_mip_row_raw_ms_lo};
 	wire dt_mip_idx0_lo, dt_mip_idx0_hi;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dmid0l (.O(dt_mip_idx0_lo), .I0(dt_mip_idx == 4'd0));
@@ -798,39 +807,47 @@ module atg_tu #(
 	integer dt_bp, dt_s;
 	reg [31:0] bcol_tbl [0:63];
 	reg [5:0]  bcol_widx;
-	wire [5:0] bcol_widx_p1_a, bcol_widx_p1_a2, bcol_widx_p1_b, bcol_widx_p1_c, bcol_widx_p1_d;
-	wire bcol_co_a, bcol_co_a2, bcol_co_b, bcol_co_c, bcol_co_d;
+	wire [5:0] bcol_widx_p1_a, bcol_widx_p1_a2, bcol_widx_p1_b, bcol_widx_p1_c, bcol_widx_p1_c2, bcol_widx_p1_d, bcol_widx_p1_d2;
+	wire bcol_co_a, bcol_co_a2, bcol_co_b, bcol_co_c, bcol_co_c2, bcol_co_d, bcol_co_d2;
 	am_add #(.W(6)) u_bcol_widx_add_a  (.a(bcol_widx_add_a_r),  .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_a),  .co(bcol_co_a));
 	am_add #(.W(6)) u_bcol_widx_add_a2 (.a(bcol_widx_add_a2_r), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_a2), .co(bcol_co_a2));
 	am_add #(.W(6)) u_bcol_widx_add_b  (.a(bcol_widx_add_b_r),  .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_b),  .co(bcol_co_b));
-	am_add #(.W(6)) u_bcol_widx_add_c (.a(bcol_widx_hi),     .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_c), .co(bcol_co_c));
+	am_add #(.W(6)) u_bcol_widx_add_c  (.a(bcol_widx_add_c_r),  .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_c),  .co(bcol_co_c));
+	am_add #(.W(6)) u_bcol_widx_add_c2 (.a(bcol_widx_add_c2_r), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_c2), .co(bcol_co_c2));
 	am_add #(.W(6)) u_bcol_widx_add_d  (.a(bcol_widx_add_d_r),  .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_d),  .co(bcol_co_d));
+	am_add #(.W(6)) u_bcol_widx_add_d2 (.a(bcol_widx_add_d2_r), .b(6'd1), .ci(1'b0), .s(bcol_widx_p1_d2), .co(bcol_co_d2));
 
 	wire bcol_we_w     = st_we && (st_idx == {1'b0, GHCI_S_BORDER_DATA});
 	wire bcol_idx_we_w = st_we && (st_idx == {1'b0, GHCI_S_BORDER_IDX});
-	wire bcol_we_w_lo, bcol_we_w_hi;
-	wire bcol_we_lo0, bcol_we_lo0_b, bcol_we_lo0_c, bcol_we_lo0_d, bcol_we_lo1, bcol_we_lo1_b, bcol_we_lo1_c, bcol_we_lo1_d, bcol_we_lo2, bcol_we_lo2_b, bcol_we_lo2_c, bcol_we_lo3, bcol_we_lo3_b, bcol_we_lo3_c, bcol_we_lo3_d;
+	wire bcol_we_w_lo, bcol_we_w_lo2, bcol_we_w_hi;
+	wire bcol_we_lo0, bcol_we_lo0_b, bcol_we_lo0_c, bcol_we_lo0_d, bcol_we_lo0_e, bcol_we_lo1, bcol_we_lo1_b, bcol_we_lo1_c, bcol_we_lo1_d, bcol_we_lo1_e, bcol_we_lo2, bcol_we_lo2_b, bcol_we_lo2_c, bcol_we_lo2_d, bcol_we_lo3, bcol_we_lo3_b, bcol_we_lo3_c, bcol_we_lo3_d, bcol_we_lo3_e;
 	wire bcol_we_lo_0, bcol_we_lo_0b, bcol_we_lo_1, bcol_we_lo_1b, bcol_we_lo_2, bcol_we_lo_3, bcol_we_lo_3b;
 	wire bcol_we_hi_0, bcol_we_hi_0b, bcol_we_hi_1, bcol_we_hi_1b, bcol_we_hi_2, bcol_we_hi_2b, bcol_we_hi_3, bcol_we_hi_3b;
-	wire bcol_idx_we0, bcol_idx_we0_b, bcol_idx_we1, bcol_idx_we2, bcol_idx_we3, bcol_idx_we4, bcol_idx_we4_b, bcol_idx_we4_c, bcol_idx_we5, bcol_idx_we5_b, bcol_idx_we6, bcol_idx_we7, bcol_idx_we7_b;
+	wire bcol_idx_we_w2;
+	wire bcol_idx_we0, bcol_idx_we0_b, bcol_idx_we1, bcol_idx_we2, bcol_idx_we2_b, bcol_idx_we2_c, bcol_idx_we3, bcol_idx_we4, bcol_idx_we4_b, bcol_idx_we4_c, bcol_idx_we4_d, bcol_idx_we5, bcol_idx_we5_b, bcol_idx_we5_c, bcol_idx_we6, bcol_idx_we6_b, bcol_idx_we7, bcol_idx_we7_b, bcol_idx_we7_c;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwew_lo(.O(bcol_we_w_lo),  .I0(bcol_we_w));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwew_hi(.O(bcol_we_w_hi),  .I0(bcol_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwew_lo (.O(bcol_we_w_lo),  .I0(bcol_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwew_lo2(.O(bcol_we_w_lo2), .I0(bcol_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwew_hi (.O(bcol_we_w_hi),  .I0(bcol_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel0  (.O(bcol_we_lo0),   .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel0b (.O(bcol_we_lo0_b), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel0c (.O(bcol_we_lo0_c), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel0d (.O(bcol_we_lo0_d), .I0(bcol_we_w_lo));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel0e (.O(bcol_we_lo0_e), .I0(bcol_we_w_lo2));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel1  (.O(bcol_we_lo1),   .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel1b (.O(bcol_we_lo1_b), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel1c (.O(bcol_we_lo1_c), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel1d (.O(bcol_we_lo1_d), .I0(bcol_we_w_lo));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel1e (.O(bcol_we_lo1_e), .I0(bcol_we_w_lo2));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel2  (.O(bcol_we_lo2),   .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel2b (.O(bcol_we_lo2_b), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel2c (.O(bcol_we_lo2_c), .I0(bcol_we_w_lo));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel2d (.O(bcol_we_lo2_d), .I0(bcol_we_w_lo2));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel3  (.O(bcol_we_lo3),   .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel3b (.O(bcol_we_lo3_b), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel3c (.O(bcol_we_lo3_c), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel3d (.O(bcol_we_lo3_d), .I0(bcol_we_w_lo));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel3e (.O(bcol_we_lo3_e), .I0(bcol_we_w_lo2));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel_0 (.O(bcol_we_lo_0),  .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel_0b(.O(bcol_we_lo_0b), .I0(bcol_we_w_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcwel_1  (.O(bcol_we_lo_1),  .I0(bcol_we_w_lo));
@@ -849,7 +866,8 @@ module atg_tu #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe0  (.O(bcol_idx_we0),  .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe0_b(.O(bcol_idx_we0_b),.I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe1  (.O(bcol_idx_we1),  .I0(bcol_idx_we_w));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe2  (.O(bcol_idx_we2),  .I0(bcol_idx_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe2   (.O(bcol_idx_we2),   .I0(bcol_idx_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe2b  (.O(bcol_idx_we2_b), .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe3  (.O(bcol_idx_we3),  .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe4  (.O(bcol_idx_we4),  .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe4b (.O(bcol_idx_we4_b),.I0(bcol_idx_we_w));
@@ -859,19 +877,26 @@ module atg_tu #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe6  (.O(bcol_idx_we6),  .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe7  (.O(bcol_idx_we7),  .I0(bcol_idx_we_w));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe7b (.O(bcol_idx_we7_b),.I0(bcol_idx_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe_w2(.O(bcol_idx_we_w2), .I0(bcol_idx_we_w));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe2c (.O(bcol_idx_we2_c), .I0(bcol_idx_we_w2));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe4d (.O(bcol_idx_we4_d), .I0(bcol_idx_we_w2));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe5c (.O(bcol_idx_we5_c), .I0(bcol_idx_we_w2));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe6b (.O(bcol_idx_we6_b), .I0(bcol_idx_we_w2));
+	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bciwe7c (.O(bcol_idx_we7_c), .I0(bcol_idx_we_w2));
 `else
-	assign bcol_we_w_lo = bcol_we_w; assign bcol_we_w_hi = bcol_we_w;
-	assign bcol_we_lo0 = bcol_we_w; assign bcol_we_lo0_b = bcol_we_w; assign bcol_we_lo0_c = bcol_we_w; assign bcol_we_lo0_d = bcol_we_w;
-	assign bcol_we_lo1 = bcol_we_w; assign bcol_we_lo1_b = bcol_we_w; assign bcol_we_lo1_c = bcol_we_w; assign bcol_we_lo1_d = bcol_we_w;
-	assign bcol_we_lo2 = bcol_we_w; assign bcol_we_lo2_b = bcol_we_w; assign bcol_we_lo2_c = bcol_we_w;
-	assign bcol_we_lo3 = bcol_we_w; assign bcol_we_lo3_b = bcol_we_w; assign bcol_we_lo3_c = bcol_we_w; assign bcol_we_lo3_d = bcol_we_w;
+	assign bcol_we_w_lo = bcol_we_w; assign bcol_we_w_lo2 = bcol_we_w; assign bcol_we_w_hi = bcol_we_w;
+	assign bcol_we_lo0 = bcol_we_w; assign bcol_we_lo0_b = bcol_we_w; assign bcol_we_lo0_c = bcol_we_w; assign bcol_we_lo0_d = bcol_we_w; assign bcol_we_lo0_e = bcol_we_w;
+	assign bcol_we_lo1 = bcol_we_w; assign bcol_we_lo1_b = bcol_we_w; assign bcol_we_lo1_c = bcol_we_w; assign bcol_we_lo1_d = bcol_we_w; assign bcol_we_lo1_e = bcol_we_w;
+	assign bcol_we_lo2 = bcol_we_w; assign bcol_we_lo2_b = bcol_we_w; assign bcol_we_lo2_c = bcol_we_w; assign bcol_we_lo2_d = bcol_we_w;
+	assign bcol_we_lo3 = bcol_we_w; assign bcol_we_lo3_b = bcol_we_w; assign bcol_we_lo3_c = bcol_we_w; assign bcol_we_lo3_d = bcol_we_w; assign bcol_we_lo3_e = bcol_we_w;
 	assign bcol_we_lo_0 = bcol_we_w; assign bcol_we_lo_0b = bcol_we_w; assign bcol_we_lo_1 = bcol_we_w; assign bcol_we_lo_1b = bcol_we_w; assign bcol_we_lo_2 = bcol_we_w; assign bcol_we_lo_3 = bcol_we_w; assign bcol_we_lo_3b = bcol_we_w;
 	assign bcol_we_hi_0 = bcol_we_w; assign bcol_we_hi_0b = bcol_we_w; assign bcol_we_hi_1 = bcol_we_w; assign bcol_we_hi_1b = bcol_we_w; assign bcol_we_hi_2 = bcol_we_w; assign bcol_we_hi_2b = bcol_we_w; assign bcol_we_hi_3 = bcol_we_w; assign bcol_we_hi_3b = bcol_we_w;
-	assign bcol_idx_we0 = bcol_idx_we_w; assign bcol_idx_we0_b = bcol_idx_we_w; assign bcol_idx_we1 = bcol_idx_we_w; assign bcol_idx_we2 = bcol_idx_we_w; assign bcol_idx_we3 = bcol_idx_we_w;
-	assign bcol_idx_we4 = bcol_idx_we_w; assign bcol_idx_we4_b = bcol_idx_we_w; assign bcol_idx_we4_c = bcol_idx_we_w; assign bcol_idx_we5 = bcol_idx_we_w; assign bcol_idx_we5_b = bcol_idx_we_w; assign bcol_idx_we6 = bcol_idx_we_w; assign bcol_idx_we7 = bcol_idx_we_w; assign bcol_idx_we7_b = bcol_idx_we_w;
+	assign bcol_idx_we_w2 = bcol_idx_we_w;
+	assign bcol_idx_we0 = bcol_idx_we_w; assign bcol_idx_we0_b = bcol_idx_we_w; assign bcol_idx_we1 = bcol_idx_we_w; assign bcol_idx_we2 = bcol_idx_we_w; assign bcol_idx_we2_b = bcol_idx_we_w; assign bcol_idx_we2_c = bcol_idx_we_w; assign bcol_idx_we3 = bcol_idx_we_w;
+	assign bcol_idx_we4 = bcol_idx_we_w; assign bcol_idx_we4_b = bcol_idx_we_w; assign bcol_idx_we4_c = bcol_idx_we_w; assign bcol_idx_we4_d = bcol_idx_we_w; assign bcol_idx_we5 = bcol_idx_we_w; assign bcol_idx_we5_b = bcol_idx_we_w; assign bcol_idx_we5_c = bcol_idx_we_w; assign bcol_idx_we6 = bcol_idx_we_w; assign bcol_idx_we6_b = bcol_idx_we_w; assign bcol_idx_we7 = bcol_idx_we_w; assign bcol_idx_we7_b = bcol_idx_we_w; assign bcol_idx_we7_c = bcol_idx_we_w;
 `endif
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] bcol_widx_0a, bcol_widx_0b, bcol_widx_0c, bcol_widx_b, bcol_widx_b_0b, bcol_widx_c, bcol_widx_c_0b, bcol_widx_d, bcol_widx_d_0b, bcol_widx_hi, bcol_widx_hi_0a, bcol_widx_hi_0b, bcol_widx_hi_b, bcol_widx_hi_c, bcol_widx_hi_c_0b, bcol_widx_hi_d, bcol_widx_hi_d_0b;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] bcol_widx_2, bcol_widx_2_0a, bcol_widx_2_0b, bcol_widx_b_2, bcol_widx_c_2, bcol_widx_d_2, bcol_widx_d_2_0b, bcol_widx_hi_2, bcol_widx_hi_2_0b, bcol_widx_hi_b_2, bcol_widx_hi_b_2_0b, bcol_widx_hi_c_2, bcol_widx_hi_d_2, bcol_widx_hi_d_2_0a, bcol_widx_hi_d_2_0b, bcol_widx_add_a_r, bcol_widx_add_a2_r, bcol_widx_add_b_r, bcol_widx_add_d_r;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] bcol_widx_0a, bcol_widx_0b, bcol_widx_0c, bcol_widx_b, bcol_widx_b_0b, bcol_widx_c, bcol_widx_c_0b, bcol_widx_d, bcol_widx_d_0b, bcol_widx_hi, bcol_widx_hi_0a, bcol_widx_hi_0b, bcol_widx_hi_b, bcol_widx_hi_b_0b, bcol_widx_hi_c, bcol_widx_hi_c_0b, bcol_widx_hi_d, bcol_widx_hi_d_0b;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [5:0] bcol_widx_2, bcol_widx_2_0a, bcol_widx_2_0b, bcol_widx_b_2, bcol_widx_b_2_0b, bcol_widx_c_2, bcol_widx_c_2_0b, bcol_widx_d_2, bcol_widx_d_2_0b, bcol_widx_hi_2, bcol_widx_hi_2_0b, bcol_widx_hi_b_2, bcol_widx_hi_b_2_0b, bcol_widx_hi_c_2, bcol_widx_hi_c_2_0b, bcol_widx_hi_d_2, bcol_widx_hi_d_2_0a, bcol_widx_hi_d_2_0b, bcol_widx_add_a_r, bcol_widx_add_a2_r, bcol_widx_add_b_r, bcol_widx_add_c_r, bcol_widx_add_c2_r, bcol_widx_add_d_r, bcol_widx_add_d2_r;
 	wire tva_en0, tva_en1, tva_en2, tva_en3;
 	wire sva_en0, sva_en1, sva_en2, sva_en3;
 `ifdef SYNTH_KINTEX7
@@ -908,26 +933,27 @@ module atg_tu #(
 			bcol_widx_hi <= 6'd0;
 			bcol_widx_hi_0a <= 6'd0;
 			bcol_widx_hi_0b <= 6'd0;
-			bcol_widx_hi_b <= 6'd0;
+			bcol_widx_hi_b <= 6'd0; bcol_widx_hi_b_0b <= 6'd0;
 			bcol_widx_hi_c <= 6'd0;
 			bcol_widx_hi_c_0b <= 6'd0;
 			bcol_widx_hi_d <= 6'd0; bcol_widx_hi_d_0b <= 6'd0;
 			bcol_widx_add_a_r <= 6'd0;
 			bcol_widx_add_a2_r <= 6'd0;
 			bcol_widx_add_b_r <= 6'd0;
-			bcol_widx_add_d_r <= 6'd0;
+			bcol_widx_add_c_r <= 6'd0; bcol_widx_add_c2_r <= 6'd0;
+			bcol_widx_add_d_r <= 6'd0; bcol_widx_add_d2_r <= 6'd0;
 			bcol_widx_2 <= 6'd0;
 			bcol_widx_2_0a <= 6'd0;
 			bcol_widx_2_0b <= 6'd0;
-			bcol_widx_b_2 <= 6'd0;
-			bcol_widx_c_2 <= 6'd0;
+			bcol_widx_b_2 <= 6'd0; bcol_widx_b_2_0b <= 6'd0;
+			bcol_widx_c_2 <= 6'd0; bcol_widx_c_2_0b <= 6'd0;
 			bcol_widx_d_2 <= 6'd0;
 			bcol_widx_d_2_0b <= 6'd0;
 			bcol_widx_hi_2 <= 6'd0;
 			bcol_widx_hi_2_0b <= 6'd0;
 			bcol_widx_hi_b_2 <= 6'd0;
 			bcol_widx_hi_b_2_0b <= 6'd0;
-			bcol_widx_hi_c_2 <= 6'd0;
+			bcol_widx_hi_c_2 <= 6'd0; bcol_widx_hi_c_2_0b <= 6'd0;
 			bcol_widx_hi_d_2 <= 6'd0;
 			bcol_widx_hi_d_2_0a <= 6'd0;
 			bcol_widx_hi_d_2_0b <= 6'd0;
@@ -973,6 +999,11 @@ module atg_tu #(
 				bcol_widx_add_a_r <= bcol_widx_p1_a2;
 				bcol_widx_add_a2_r <= bcol_widx_p1_a2;
 			end
+			if (bcol_idx_we4_d) begin
+				bcol_widx_b_2_0b <= st_wdata_bc0_idx;
+			end else if (bcol_we_lo0_e) begin
+				bcol_widx_b_2_0b <= bcol_widx_p1_a2;
+			end
 			if (bcol_idx_we1) begin
 				bcol_widx_c <= st_wdata_bc4_idx;
 				bcol_widx_c_0b <= st_wdata_bc4_idx;
@@ -1001,6 +1032,11 @@ module atg_tu #(
 				bcol_widx_c_2 <= bcol_widx_p1_b;
 				bcol_widx_add_b_r <= bcol_widx_p1_b;
 			end
+			if (bcol_idx_we5_c) begin
+				bcol_widx_c_2_0b <= st_wdata_bc4_idx;
+			end else if (bcol_we_lo1_e) begin
+				bcol_widx_c_2_0b <= bcol_widx_p1_b;
+			end
 			if (bcol_idx_we2) begin
 				bcol_widx_hi <= st_wdata_bc0_idx_b;
 				bcol_widx_hi_0a <= st_wdata_bc0_idx_b;
@@ -1010,10 +1046,19 @@ module atg_tu #(
 				bcol_widx_hi_0a <= bcol_widx_p1_c;
 				bcol_widx_hi_0b <= bcol_widx_p1_c;
 			end
-			if (bcol_idx_we2) begin
+			if (bcol_idx_we2_b) begin
 				bcol_widx_hi_b <= st_wdata_bc0_idx_b;
+				bcol_widx_add_c_r <= st_wdata_bc0_idx_b;
 			end else if (bcol_we_lo2_b) begin
 				bcol_widx_hi_b <= bcol_widx_p1_c;
+				bcol_widx_add_c_r <= bcol_widx_p1_c;
+			end
+			if (bcol_idx_we2_c) begin
+				bcol_widx_hi_b_0b <= st_wdata_bc0_idx_b;
+				bcol_widx_add_c2_r <= st_wdata_bc0_idx_b;
+			end else if (bcol_we_lo2_d) begin
+				bcol_widx_hi_b_0b <= bcol_widx_p1_c2;
+				bcol_widx_add_c2_r <= bcol_widx_p1_c2;
 			end
 			if (bcol_idx_we6) begin
 				bcol_widx_hi_2 <= st_wdata_bc0_idx_b;
@@ -1022,12 +1067,12 @@ module atg_tu #(
 				bcol_widx_hi_2 <= bcol_widx_p1_c;
 				bcol_widx_hi_2_0b <= bcol_widx_p1_c;
 			end
-			if (bcol_idx_we6) begin
+			if (bcol_idx_we6_b) begin
 				bcol_widx_hi_b_2 <= st_wdata_bc0_idx_b;
 				bcol_widx_hi_b_2_0b <= st_wdata_bc0_idx_b;
 			end else if (bcol_we_lo2_c) begin
-				bcol_widx_hi_b_2 <= bcol_widx_p1_c;
-				bcol_widx_hi_b_2_0b <= bcol_widx_p1_c;
+				bcol_widx_hi_b_2 <= bcol_widx_p1_c2;
+				bcol_widx_hi_b_2_0b <= bcol_widx_p1_c2;
 			end
 			if (bcol_idx_we3) begin
 				bcol_widx_hi_c <= st_wdata_bc4_idx_b;
@@ -1049,8 +1094,8 @@ module atg_tu #(
 				bcol_widx_hi_d_2_0b <= st_wdata_bc4_idx_b;
 			end else if (bcol_we_lo3_c) begin
 				bcol_widx_hi_d_2 <= bcol_widx_p1_d;
-				bcol_widx_hi_d_2_0a <= bcol_widx_p1_d;
-				bcol_widx_hi_d_2_0b <= bcol_widx_p1_d;
+				bcol_widx_hi_d_2_0a <= bcol_widx_p1_d2;
+				bcol_widx_hi_d_2_0b <= bcol_widx_p1_d2;
 			end
 			if (bcol_idx_we7_b) begin
 				bcol_widx_hi_c_2 <= st_wdata_bc4_idx_b;
@@ -1058,6 +1103,13 @@ module atg_tu #(
 			end else if (bcol_we_lo3_d) begin
 				bcol_widx_hi_c_2 <= bcol_widx_p1_d;
 				bcol_widx_add_d_r <= bcol_widx_p1_d;
+			end
+			if (bcol_idx_we7_c) begin
+				bcol_widx_hi_c_2_0b <= st_wdata_bc4_idx_b;
+				bcol_widx_add_d2_r <= st_wdata_bc4_idx_b;
+			end else if (bcol_we_lo3_e) begin
+				bcol_widx_hi_c_2_0b <= bcol_widx_p1_d2;
+				bcol_widx_add_d2_r <= bcol_widx_p1_d2;
 			end
 			if (bcol_we_lo_0) begin : g_bcol_wr_lo0
 				integer bi;
@@ -1091,8 +1143,8 @@ module atg_tu #(
 			if (bcol_we_lo_1b) begin : g_bcol_wr_lo1b
 				integer bi;
 				for (bi = 8; bi < 16; bi = bi + 1) begin
-					if (bcol_widx_b_0b == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][7:0]  <= (bi[1:0] == 2'd0) ? st_wdata_bc0[7:0]   : (bi[1:0] == 2'd1) ? st_wdata_bc1[7:0]   : (bi[1:0] == 2'd2) ? st_wdata_bc2[7:0]   : st_wdata_bc3[7:0];
-					if (bcol_widx_b_2  == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][15:8] <= (bi[1:0] == 2'd0) ? st_wdata_bc0[15:8]  : (bi[1:0] == 2'd1) ? st_wdata_bc1[15:8]  : (bi[1:0] == 2'd2) ? st_wdata_bc2[15:8]  : st_wdata_bc3[15:8];
+					if (bcol_widx_b_0b   == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][7:0]  <= (bi[1:0] == 2'd0) ? st_wdata_bc0[7:0]   : (bi[1:0] == 2'd1) ? st_wdata_bc1[7:0]   : (bi[1:0] == 2'd2) ? st_wdata_bc2[7:0]   : st_wdata_bc3[7:0];
+					if (bcol_widx_b_2_0b == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][15:8] <= (bi[1:0] == 2'd0) ? st_wdata_bc0[15:8]  : (bi[1:0] == 2'd1) ? st_wdata_bc1[15:8]  : (bi[1:0] == 2'd2) ? st_wdata_bc2[15:8]  : st_wdata_bc3[15:8];
 				end
 			end
 			if (bcol_we_lo_2) begin : g_bcol_wr_lo2
@@ -1102,8 +1154,8 @@ module atg_tu #(
 					if (bcol_widx_c_2 == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][15:8] <= (bi[1:0] == 2'd0) ? st_wdata_bc4[15:8]  : (bi[1:0] == 2'd1) ? st_wdata_bc5[15:8]  : (bi[1:0] == 2'd2) ? st_wdata_bc6[15:8]  : st_wdata_bc7[15:8];
 				end
 				for (bi = 8; bi < 16; bi = bi + 1) begin
-					if (bcol_widx_c_0b == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][7:0]  <= (bi[1:0] == 2'd0) ? st_wdata_bc4[7:0]   : (bi[1:0] == 2'd1) ? st_wdata_bc5[7:0]   : (bi[1:0] == 2'd2) ? st_wdata_bc6[7:0]   : st_wdata_bc7[7:0];
-					if (bcol_widx_c_2  == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][15:8] <= (bi[1:0] == 2'd0) ? st_wdata_bc4[15:8]  : (bi[1:0] == 2'd1) ? st_wdata_bc5[15:8]  : (bi[1:0] == 2'd2) ? st_wdata_bc6[15:8]  : st_wdata_bc7[15:8];
+					if (bcol_widx_c_0b   == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][7:0]  <= (bi[1:0] == 2'd0) ? st_wdata_bc4[7:0]   : (bi[1:0] == 2'd1) ? st_wdata_bc5[7:0]   : (bi[1:0] == 2'd2) ? st_wdata_bc6[7:0]   : st_wdata_bc7[7:0];
+					if (bcol_widx_c_2_0b == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][15:8] <= (bi[1:0] == 2'd0) ? st_wdata_bc4[15:8]  : (bi[1:0] == 2'd1) ? st_wdata_bc5[15:8]  : (bi[1:0] == 2'd2) ? st_wdata_bc6[15:8]  : st_wdata_bc7[15:8];
 				end
 			end
 			if (bcol_we_lo_3) begin : g_bcol_wr_lo3
@@ -1143,8 +1195,11 @@ module atg_tu #(
 			end
 			if (bcol_we_hi_1) begin : g_bcol_wr_hi1
 				integer bi;
-				for (bi = 0; bi < 16; bi = bi + 1) begin
-					if (bcol_widx_hi_b   == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][23:16]  <= (bi[1:0] == 2'd0) ? st_wdata_bc0[23:16] : (bi[1:0] == 2'd1) ? st_wdata_bc1[23:16] : (bi[1:0] == 2'd2) ? st_wdata_bc2[23:16] : st_wdata_bc3[23:16];
+				for (bi = 0; bi < 8; bi = bi + 1) begin
+					if (bcol_widx_hi_b    == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][23:16]  <= (bi[1:0] == 2'd0) ? st_wdata_bc0[23:16] : (bi[1:0] == 2'd1) ? st_wdata_bc1[23:16] : (bi[1:0] == 2'd2) ? st_wdata_bc2[23:16] : st_wdata_bc3[23:16];
+				end
+				for (bi = 8; bi < 16; bi = bi + 1) begin
+					if (bcol_widx_hi_b_0b == {2'd1, bi[3:0]}) bcol_tbl[16 + bi][23:16]  <= (bi[1:0] == 2'd0) ? st_wdata_bc0[23:16] : (bi[1:0] == 2'd1) ? st_wdata_bc1[23:16] : (bi[1:0] == 2'd2) ? st_wdata_bc2[23:16] : st_wdata_bc3[23:16];
 				end
 			end
 			if (bcol_we_hi_1b) begin : g_bcol_wr_hi1b
@@ -1167,8 +1222,11 @@ module atg_tu #(
 			end
 			if (bcol_we_hi_2b) begin : g_bcol_wr_hi2b
 				integer bi;
-				for (bi = 0; bi < 16; bi = bi + 1) begin
-					if (bcol_widx_hi_c_2 == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][31:24]  <= (bi[1:0] == 2'd0) ? st_wdata_bc4[31:24] : (bi[1:0] == 2'd1) ? st_wdata_bc5[31:24] : (bi[1:0] == 2'd2) ? st_wdata_bc6[31:24] : st_wdata_bc7[31:24];
+				for (bi = 0; bi < 8; bi = bi + 1) begin
+					if (bcol_widx_hi_c_2    == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][31:24]  <= (bi[1:0] == 2'd0) ? st_wdata_bc4[31:24] : (bi[1:0] == 2'd1) ? st_wdata_bc5[31:24] : (bi[1:0] == 2'd2) ? st_wdata_bc6[31:24] : st_wdata_bc7[31:24];
+				end
+				for (bi = 8; bi < 16; bi = bi + 1) begin
+					if (bcol_widx_hi_c_2_0b == {2'd2, bi[3:0]}) bcol_tbl[32 + bi][31:24]  <= (bi[1:0] == 2'd0) ? st_wdata_bc4[31:24] : (bi[1:0] == 2'd1) ? st_wdata_bc5[31:24] : (bi[1:0] == 2'd2) ? st_wdata_bc6[31:24] : st_wdata_bc7[31:24];
 				end
 			end
 			if (bcol_we_hi_3) begin : g_bcol_wr_hi3
@@ -1364,12 +1422,19 @@ module atg_tu #(
 	wire [2:0] tx_slot_b [0:19];
 	wire [2:0] tx_samp_b [0:19];
 `ifdef SYNTH_KINTEX7
+	wire [2:0] tx_slot_g0, tx_slot_g1, tx_samp_g0, tx_samp_g1;
 	genvar gts_b, gts_k;
 	generate
+	for (gts_b = 0; gts_b < 3; gts_b = gts_b + 1) begin : g_txs_grp
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsg0  (.O(tx_slot_g0[gts_b]), .I0(tx_slot[13 + gts_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsg1  (.O(tx_slot_g1[gts_b]), .I0(tx_slot[13 + gts_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsag0 (.O(tx_samp_g0[gts_b]), .I0(tx_samp_slot[13 + gts_b]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsag1 (.O(tx_samp_g1[gts_b]), .I0(tx_samp_slot[13 + gts_b]));
+	end
 	for (gts_k = 0; gts_k < 20; gts_k = gts_k + 1) begin : g_txs_k
 		for (gts_b = 0; gts_b < 3; gts_b = gts_b + 1) begin : g_txs_buf
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsb  (.O(tx_slot_b[gts_k][gts_b]), .I0(tx_slot[13 + gts_b]));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsab (.O(tx_samp_b[gts_k][gts_b]), .I0(tx_samp_slot[13 + gts_b]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsb  (.O(tx_slot_b[gts_k][gts_b]), .I0((gts_k < 10) ? tx_slot_g0[gts_b] : tx_slot_g1[gts_b]));
+			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_tsab (.O(tx_samp_b[gts_k][gts_b]), .I0((gts_k < 10) ? tx_samp_g0[gts_b] : tx_samp_g1[gts_b]));
 		end
 	end
 	endgenerate
@@ -1606,7 +1671,8 @@ module atg_tu #(
 	genvar gtr;
 	generate
 	for (gtr = 0; gtr < 4; gtr = gtr + 1) begin : g_dtr_g
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dtrg (.O(dt_tex_raw_ce_g[gtr]), .I0(dt_tex_raw_go));
+		(* keep = "true", dont_touch = "true" *) wire dtrg_w = (dt_st == DT_TEX_RSP) && rsp_valid && (rsp_tag == 8'h80) && !rsp_err_go && !dt_tex_bad_w;
+		assign dt_tex_raw_ce_g[gtr] = dtrg_w;
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ridtg (.O(rst_inv_dt_g[gtr]), .I0(rst_inv_tu_dt));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ricrdg (.O(rst_inv_crd_g[gtr]), .I0(rst_inv_tu_dt));
 		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_drvace (.O(dt_req_va_ce[gtr]), .I0(dt_req_active));

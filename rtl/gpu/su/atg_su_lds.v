@@ -153,11 +153,29 @@ module atg_su_lds #(
 	assign sc_on_a = sc_on;
 	assign sc_on_b = sc_on;
 `endif
-	wire lds_take_raw = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r;
-	wire lds_take_g0  = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r && en_post_lds0[10];
-	wire lds_take_g1  = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r && en_post_lds0[11];
-	wire lds_take_li0 = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r && en_post_lds8[0];
-	wire lds_take_li1 = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r && en_post_lds8[1];
+	wire lds_take_raw_base = !scrub_ctl && !sc_on_a && (st == IDLE) && mine && !ram_we_r;
+	wire lds_take_raw, lds_take_raw_a, lds_take_raw_b;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltr0 (.I0(lds_take_raw_base), .O(lds_take_raw));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltra (.I0(lds_take_raw_base), .O(lds_take_raw_a));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltrb (.I0(lds_take_raw_base), .O(lds_take_raw_b));
+`else
+	assign lds_take_raw   = lds_take_raw_base;
+	assign lds_take_raw_a = lds_take_raw_base;
+	assign lds_take_raw_b = lds_take_raw_base;
+`endif
+	wire lds_take_g0, lds_take_g1, lds_take_li0, lds_take_li1;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkg0  (.I0(lds_take_raw), .O(lds_take_g0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkg1  (.I0(lds_take_raw), .O(lds_take_g1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkli0 (.I0(lds_take_raw), .O(lds_take_li0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ltkli1 (.I0(lds_take_raw), .O(lds_take_li1));
+`else
+	assign lds_take_g0  = lds_take_raw && en_post_lds0[10];
+	assign lds_take_g1  = lds_take_raw && en_post_lds0[11];
+	assign lds_take_li0 = lds_take_raw && en_post_lds8[0];
+	assign lds_take_li1 = lds_take_raw && en_post_lds8[1];
+`endif
 	wire lds_idle_chk_0 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[12];
 	wire lds_idle_chk_1 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[13];
 	wire lds_idle_chk_2 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[14];
@@ -617,14 +635,14 @@ module atg_su_lds #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_abc5 (.I0(atom_bc_ce_raw), .O(atom_bc_ce_5));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_abc6 (.I0(atom_bc_ce_raw), .O(atom_bc_ce_6));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_abc7 (.I0(atom_bc_ce_raw), .O(atom_bc_ce_7));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea0  (.I0(lds_take_raw), .O(lds_idle_ce_a0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea0b (.I0(lds_take_raw), .O(lds_idle_ce_a0b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea10 (.I0(lds_take_raw), .O(lds_idle_ce_a1_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea11 (.I0(lds_take_raw), .O(lds_idle_ce_a1_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea13 (.I0(lds_take_raw), .O(lds_idle_ce_a1_3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea12 (.I0(lds_take_raw), .O(lds_idle_ce_a1_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_liceb0  (.I0(lds_take_raw), .O(lds_idle_ce_b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_liceb1  (.I0(lds_take_raw), .O(lds_idle_ce_b1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea0  (.I0(lds_take_raw_a), .O(lds_idle_ce_a0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea0b (.I0(lds_take_raw_a), .O(lds_idle_ce_a0b));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea10 (.I0(lds_take_raw_a), .O(lds_idle_ce_a1_0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea11 (.I0(lds_take_raw_a), .O(lds_idle_ce_a1_1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea13 (.I0(lds_take_raw_b), .O(lds_idle_ce_a1_3));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea12 (.I0(lds_take_raw_b), .O(lds_idle_ce_a1_2));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_liceb0  (.I0(lds_take_raw_b), .O(lds_idle_ce_b0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_liceb1  (.I0(lds_take_raw_b), .O(lds_idle_ce_b1));
 `else
 	assign atom_bc_ce_0 = atom_bc_ce_raw && en_post_lds1[0];
 	assign atom_bc_ce_1 = atom_bc_ce_raw && en_post_lds1[1];

@@ -765,26 +765,30 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
+	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_vrr2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
 	always @(posedge clk or posedge tgen_rst_b[27]) begin
 		if (tgen_rst_b[27]) begin
-			h_last_match_h0 <= 1'b0;
-			h_last_match_h1 <= 1'b0;
-			h_last_match_v  <= 1'b0;
-			h_last_match_b  <= 1'b0;
-			h_last_match_t  <= 1'b0;
+			h_last_match_h0   <= 1'b0;
+			h_last_match_h1   <= 1'b0;
+			h_last_match_v    <= 1'b0;
+			h_last_match_vrr2 <= 1'b0;
+			h_last_match_b    <= 1'b0;
+			h_last_match_t    <= 1'b0;
 		end else if (!running) begin
-			h_last_match_h0 <= 1'b0;
-			h_last_match_h1 <= 1'b0;
-			h_last_match_v  <= 1'b0;
-			h_last_match_b  <= 1'b0;
-			h_last_match_t  <= 1'b0;
+			h_last_match_h0   <= 1'b0;
+			h_last_match_h1   <= 1'b0;
+			h_last_match_v    <= 1'b0;
+			h_last_match_vrr2 <= 1'b0;
+			h_last_match_b    <= 1'b0;
+			h_last_match_t    <= 1'b0;
 		end else begin
-			h_last_match_h0 <= h_next_is_last;
-			h_last_match_h1 <= h_next_is_last;
-			h_last_match_v  <= h_next_is_last;
+			h_last_match_h0   <= h_next_is_last;
+			h_last_match_h1   <= h_next_is_last;
+			h_last_match_v    <= h_next_is_last;
+			h_last_match_vrr2 <= h_next_is_last;
 			h_last_match_b  <= h_next_is_last;
 			h_last_match_t  <= h_next_is_last;
 		end
@@ -811,6 +815,7 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
+	wire h_last_match_vrr2 = h_last_match_v;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
@@ -925,6 +930,7 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
+	wire h_last_match_vrr2 = h_last_match_v;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
 	wire h_next_is_last = (h_inc == hlast);
@@ -1057,7 +1063,7 @@ module atg_dc_tgen (
 	wire vrr_step = run_vrr && h_last_match_vrr;
 `else
 	wire v_step = running && h_last_match_v;
-	wire vrr_step = running && h_last_match_v;
+	wire vrr_step = running && h_last_match_vrr2;
 `endif
 `ifdef SYNTH_ASIC
 	reg [11:0] v_inc_q;

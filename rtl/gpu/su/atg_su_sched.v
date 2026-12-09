@@ -661,10 +661,18 @@ module atg_su_sched #(
 	endgenerate
 	wire cs_launch     = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r;
 	wire cs_launch_st  = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[8];
-	wire cs_launch_ctl = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[9];
-	wire cs_launch_wka = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[10];
-	wire cs_launch_wkb = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[11];
-	wire cs_launch_wkc = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[12];
+	wire cs_launch_ctl, cs_launch_wka, cs_launch_wkb, cs_launch_wkc;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cslctl (.I0(cs_launch), .O(cs_launch_ctl));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cslwka (.I0(cs_launch), .O(cs_launch_wka));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cslwkb (.I0(cs_launch), .O(cs_launch_wkb));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cslwkc (.I0(cs_launch), .O(cs_launch_wkc));
+`else
+	assign cs_launch_ctl = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[9];
+	assign cs_launch_wka = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[10];
+	assign cs_launch_wkb = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[11];
+	assign cs_launch_wkc = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[12];
+`endif
 	wire [9:0] cs_launch_info;
 	genvar gci;
 	generate
@@ -1284,10 +1292,21 @@ module atg_su_sched #(
 		wire [9:0] fl_we_g;
 		wire [9:0] cs_we_g;
 		genvar gwe;
-		for (gwe = 0; gwe < 10; gwe = gwe + 1) begin : g_we_buf
+		for (gwe = 0; gwe < 8; gwe = gwe + 1) begin : g_we_buf
 			assign vl_we_g[gwe] = vl_go_we[gwe] && (vl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
 			assign fl_we_g[gwe] = fl_go_we[gwe] && (fl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
 			assign cs_we_g[gwe] = cs_launch_info[gwe] && (free_slot_info_r[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
+		end
+		for (gwe = 8; gwe < 10; gwe = gwe + 1) begin : g_we_buf_hi
+`ifdef SYNTH_KINTEX7
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vlweg (.I0(vl_go_we[gwe] && (vl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0])), .O(vl_we_g[gwe]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_flweg (.I0(fl_go_we[gwe] && (fl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0])), .O(fl_we_g[gwe]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_csweg (.I0(cs_launch_info[gwe] && (free_slot_info_r[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0])), .O(cs_we_g[gwe]));
+`else
+			assign vl_we_g[gwe] = vl_go_we[gwe] && (vl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
+			assign fl_we_g[gwe] = fl_go_we[gwe] && (fl_s_info[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
+			assign cs_we_g[gwe] = cs_launch_info[gwe] && (free_slot_info_r[gwe*WARP_W +: WARP_W] == gwi[WARP_W-1:0]);
+`endif
 		end
 		for (gws = 0; gws < 40; gws = gws + 1) begin : g_info_sl
 			wire vl_we_s = vl_we_g[gws / 4] && en_post_vl[gwi*4 + (gws % 4)];
@@ -1388,7 +1407,12 @@ module atg_su_sched #(
 	wire cs_adv_id_z0 = cs_adv_id_raw && en_post_r6[4];
 	wire cs_adv_id_z1 = cs_adv_id_raw && en_post_r6[5];
 	wire cs_launch_wk   = cs_launch && wk_is_last_r[10];
-	wire cs_launch_wk_c = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && wk_is_last_r[11];
+	wire cs_launch_wk_c;
+`ifdef SYNTH_KINTEX7
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cslwk_c (.I0(cs_launch && wk_is_last_r[11]), .O(cs_launch_wk_c));
+`else
+	assign cs_launch_wk_c = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && wk_is_last_r[11];
+`endif
 	wire [9:0] wk_eq_nw_fa = wk_is_last_r[9:0];
 	wire f_ready_rr_0 = f_ready && en_post_r6[6];
 	wire f_ready_rr_1 = f_ready && en_post_r6[7];

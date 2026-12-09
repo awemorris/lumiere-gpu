@@ -30,6 +30,7 @@ module atg_blt_blend #(
 	input wire rst_n,
 	input wire go,
 	input wire go_b,
+	input wire go_c,
 	input wire [LINE_BYTES*8-1:0] src,
 	input wire [LINE_BYTES*8-1:0] dst,
 	output reg done,
@@ -204,7 +205,7 @@ module atg_blt_blend #(
 			(* keep = "true" *) wire ce_hi = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
 			(* keep = "true" *) wire ce_hi2 = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
 `else
-			(* keep = "true" *) wire ce_lo = !go && run && c_v && (c_i == oi[WS-1:0]);
+			(* keep = "true" *) wire ce_lo = !go_c && run && c_v && (c_i == oi[WS-1:0]);
 			(* keep = "true" *) wire ce_hi = !go_b && run && c_v && (c_i == oi[WS-1:0]);
 			(* keep = "true" *) wire ce_hi2 = !go_b && run && c_v && (c_i == oi[WS-1:0]);
 `endif

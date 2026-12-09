@@ -680,8 +680,21 @@ module atg_tu_etc (
 			x_t_a[TX1][1] ? dh_a0[g][8:4] : 5'd0,
 			x_t_a[TX0][1] ? {dh_a0[g][3:0], 1'b0} : 5'd0
 		};
+`ifdef SYNTH_KINTEX7
+		wire yta_p3h, yta_p3l, ytb_p3h, ytb_p3l;
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ytaph (.O(yta_p3h), .I0(y_t_a[TX1][1]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ytapl (.O(yta_p3l), .I0(y_t_a[TX1][1]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ytbph (.O(ytb_p3h), .I0(y_t_b[TX1][1]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ytbpl (.O(ytb_p3l), .I0(y_t_b[TX1][1]));
+`else
+		wire yta_p3h = y_t_a[TX1][1];
+		wire yta_p3l = y_t_a[TX1][1];
+		wire ytb_p3h = y_t_b[TX1][1];
+		wire ytb_p3l = y_t_b[TX1][1];
+`endif
 		wire [9:0] pa3_lo = {
-			y_t_a[TX1][1] ? dv_a0[g][8:4] : 5'd0,
+			yta_p3h ? dv_a0[g][8:7] : 2'd0,
+			yta_p3l ? dv_a0[g][6:4] : 3'd0,
 			y_t_a[TX0][1] ? {dv_a0[g][3:0], 1'b0} : 5'd0
 		};
 		wire [11:0] pa2 = {{2{pa2_lo[9]}}, pa2_lo};
@@ -713,7 +726,8 @@ module atg_tu_etc (
 			x_t_b[TX0][1] ? {dh_b0[g][3:0], 1'b0} : 5'd0
 		};
 		wire [9:0] pb3_lo = {
-			y_t_b[TX1][1] ? dv_b0[g][8:4] : 5'd0,
+			ytb_p3h ? dv_b0[g][8:7] : 2'd0,
+			ytb_p3l ? dv_b0[g][6:4] : 3'd0,
 			y_t_b[TX0][1] ? {dv_b0[g][3:0], 1'b0} : 5'd0
 		};
 		wire [11:0] pb2 = {{2{pb2_lo[9]}}, pb2_lo};

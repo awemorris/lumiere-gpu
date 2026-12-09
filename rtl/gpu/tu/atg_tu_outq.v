@@ -315,7 +315,7 @@ module atg_tu_outq #(
 `else
 	localparam integer NUM_GRPS   = (NUM_SLICES + 1) / 2;
 	localparam integer NUM_VBUFS  = NUM_GRPS;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [NUM_GRPS-1:0] r_ready_g, r_ready_g_b, r_ready_g_c, r_ready_g_d;
+	wire [NUM_GRPS-1:0] r_ready_g, r_ready_g_b, r_ready_g_c, r_ready_g_d;
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [1:0] wp_g_r [0:NUM_GRPS-1];
 	wire rst_inv_rg, rst_inv_w0a, rst_inv_w0b, rst_inv_w1a, rst_inv_w1b;
 	wire push_rg, push_w0a, push_w0b, push_w1a, push_w1b;
@@ -342,55 +342,54 @@ module atg_tu_outq #(
 	assign push_w1a = push;
 	assign push_w1b = push;
 `endif
-	(* keep = "true", dont_touch = "true" *) wire push_rg_a = push_rg;
-	(* keep = "true", dont_touch = "true" *) wire push_rg_b = push_rg;
-	(* keep = "true", dont_touch = "true" *) wire will_full_a = will_full;
-	(* keep = "true", dont_touch = "true" *) wire will_full_b = will_full;
+	localparam integer NUM_RG_B = (NUM_GRPS + 3) / 4;
+	wire [NUM_RG_B-1:0] rg_rst_b, rg_push_b, rg_pop_b, rg_wf_b;
+`ifdef SYNTH_KINTEX7
+	genvar g_rgb;
+	for (g_rgb = 0; g_rgb < NUM_RG_B; g_rgb = g_rgb + 1) begin : g_rg_buf
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rgrst  (.I0(rst_n),     .O(rg_rst_b[g_rgb]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgpush (.I0(push),      .O(rg_push_b[g_rgb]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgpop  (.I0(pop),       .O(rg_pop_b[g_rgb]));
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rgwf   (.I0(will_full), .O(rg_wf_b[g_rgb]));
+	end
+`else
+	assign rg_rst_b  = {NUM_RG_B{rst_inv_rg}};
+	assign rg_push_b = {NUM_RG_B{push_rg}};
+	assign rg_pop_b  = {NUM_RG_B{pop}};
+	assign rg_wf_b   = {NUM_RG_B{will_full}};
+`endif
+	genvar gi_rg;
+	for (gi_rg = 0; gi_rg < NUM_GRPS; gi_rg = gi_rg + 1) begin : g_rg_bit
+		localparam integer RGB = gi_rg / 4;
+		(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_rg_a, r_rg_b, r_rg_c, r_rg_d;
+		assign r_ready_g[gi_rg]   = r_rg_a;
+		assign r_ready_g_b[gi_rg] = r_rg_b;
+		assign r_ready_g_c[gi_rg] = r_rg_c;
+		assign r_ready_g_d[gi_rg] = r_rg_d;
+		always @(posedge clk or posedge rg_rst_b[RGB]) begin
+			if (rg_rst_b[RGB]) begin
+				r_rg_a <= 1'b1;
+				r_rg_b <= 1'b0;
+				r_rg_c <= 1'b1;
+				r_rg_d <= 1'b0;
+			end else case ({rg_push_b[RGB], rg_pop_b[RGB]})
+				2'b10: begin
+					r_rg_a <= !rg_wf_b[RGB];
+					r_rg_b <= rg_wf_b[RGB];
+					r_rg_c <= !rg_wf_b[RGB];
+					r_rg_d <= rg_wf_b[RGB];
+				end
+				2'b01: begin
+					r_rg_a <= 1'b1;
+					r_rg_b <= 1'b0;
+					r_rg_c <= 1'b1;
+					r_rg_d <= 1'b0;
+				end
+				default: ;
+			endcase
+		end
+	end
 	integer gw;
-	always @(posedge clk or posedge rst_inv_rg) begin
-		if (rst_inv_rg) begin
-			r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
-			r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b0}};
-			r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
-			r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b0}};
-		end else case ({push_rg_a, pop})
-			2'b10: begin
-				r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
-				r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){will_full_a}};
-				r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){!will_full_a}};
-				r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){will_full_a}};
-			end
-			2'b01: begin
-				r_ready_g[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
-				r_ready_g_b[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b0}};
-				r_ready_g_c[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b1}};
-				r_ready_g_d[NUM_GRPS/2-1:0] <= {(NUM_GRPS/2){1'b0}};
-			end
-			default: ;
-		endcase
-	end
-	always @(posedge clk or posedge rst_inv_rg) begin
-		if (rst_inv_rg) begin
-			r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
-			r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b0}};
-			r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
-			r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b0}};
-		end else case ({push_rg_b, pop})
-			2'b10: begin
-				r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
-				r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){will_full_b}};
-				r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){!will_full_b}};
-				r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){will_full_b}};
-			end
-			2'b01: begin
-				r_ready_g[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
-				r_ready_g_b[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b0}};
-				r_ready_g_c[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b1}};
-				r_ready_g_d[NUM_GRPS-1:NUM_GRPS/2] <= {(NUM_GRPS - NUM_GRPS/2){1'b0}};
-			end
-			default: ;
-		endcase
-	end
 	(* keep = "true", dont_touch = "true" *) wire [1:0] wp_next_a = wp_next[1:0];
 	(* keep = "true", dont_touch = "true" *) wire [1:0] wp_next_b = wp_next[1:0];
 	always @(posedge clk or posedge rst_inv_w0a) begin
