@@ -1,4 +1,6 @@
 # HamGeek XCKU5P Vivado non-project build wrapper
+# Target FPGA config: gfx-fpga-test-minimal (generate include/atg_config.vh with:
+#   make -C ../.. include/atg_config.vh CFG=gfx-fpga-test-minimal)
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
 ROOT         := $(abspath ../..)

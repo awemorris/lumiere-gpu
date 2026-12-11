@@ -87,7 +87,10 @@ module atg_mc_amb2rt #(
 	localparam integer N_DPL  = 26;
 	wire [FW-1:0] hdr_padded = {{(FW - EXTHW){1'b0}}, header};
 
-	(* keep = "true", dont_touch = "true" *) reg [N_DPX-1:0] dp_x;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_DPX-1:0] dp_x;
 	wire [N_DPX-1:0] go_x, fire_x;
 
 	assign t_req_valid = req_valid && go_x[0];

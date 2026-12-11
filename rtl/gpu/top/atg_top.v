@@ -593,14 +593,14 @@ module atg_top #(
 	assign j_rdata = reg_rdata;
 	assign j_busy = j_busy_q;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire rst_top_high;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rst_top (.I0(rst_n), .O(rst_top_high));
+	(* keep = "true" *) wire rst_top_high;
+	assign rst_top_high = |(((2'b01) >> (rst_n)) & 1'b1);
 
-	(* keep = "true", dont_touch = "true" *) wire a_busy;
-	(* dont_touch = "true" *) LUT2 #(.INIT(4'hE)) u_abusy (.I0(a_reg_wr), .I1(a_reg_rd), .O(a_busy));
+	(* keep = "true" *) wire a_busy;
+	assign a_busy = |(((4'hE) >> ({a_reg_rd, a_reg_wr})) & 1'b1);
 	wire j_go = HAS_JTAG != 0 && !a_busy;
 
-	(* keep = "true", dont_touch = "true" *) wire [4:0] a_busy_b;
+	(* keep = "true" *) wire [4:0] a_busy_b;
 	genvar gab;
 	generate
 		for (gab = 0; gab < 5; gab = gab + 1) begin : g_abusy_buf
@@ -608,15 +608,15 @@ module atg_top #(
 		end
 	endgenerate
 
-	(* dont_touch = "true" *) reg [4:0] reg_wr_q;
-	(* dont_touch = "true" *) reg [16:0] reg_waddr_cp, reg_waddr_xr;
-	(* dont_touch = "true" *) reg [31:0] reg_wdata_cp, reg_wdata_xr;
-	(* dont_touch = "true" *) reg [3:0] reg_wstrb_cp, reg_wstrb_xr;
-	(* dont_touch = "true" *) reg [3:0] reg_rd_q;
-	(* dont_touch = "true" *) reg [16:0] reg_raddr_cp, reg_raddr_xr;
-	(* dont_touch = "true" *) reg [31:0] xr_rdata_q;
-	(* dont_touch = "true" *) reg [31:0] j_rdata_q;
-	(* dont_touch = "true" *) reg j_busy_q;
+	reg [4:0] reg_wr_q;
+	reg [16:0] reg_waddr_cp, reg_waddr_xr;
+	reg [31:0] reg_wdata_cp, reg_wdata_xr;
+	reg [3:0] reg_wstrb_cp, reg_wstrb_xr;
+	reg [3:0] reg_rd_q;
+	reg [16:0] reg_raddr_cp, reg_raddr_xr;
+	reg [31:0] xr_rdata_q;
+	reg [31:0] j_rdata_q;
+	reg j_busy_q;
 
 	wire reg_wr_d = a_reg_wr || (j_go && j_wr);
 	wire [16:0] reg_waddr_d = a_busy_b[0] ? a_reg_waddr : j_waddr;

@@ -142,14 +142,9 @@ module atg_mc_asm #(
 			localparam HGRP = (gs >= 11) ? 2 : ((gs >= 5) ? 1 : 0);
 			localparam FGRP = (gs >= 8) ? 1 : 0;
 			/* head_en = t_valid && !hdr && !full in 1 LUT4 */
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_he (
-				.I0(tv_g[HGRP]), .I1(full_g[FGRP]), .I2(1'b0), .I3(hdr_g[HGRP]),
-				.O(head_en_b[gs])
-			);
+			assign head_en_b[gs] = |(((16'h0002) >> ({hdr_g[HGRP], 1'b0, full_g[FGRP], tv_g[HGRP]})) & 1'b1);
 			/* data_en = t_valid && hdr in 1 LUT2 (full is always 0 when hdr is 1) */
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_de (
-				.I0(tv_g[HGRP]), .I1(hdr_g[HGRP]), .O(data_en_b[gs])
-			);
+			assign data_en_b[gs] = |(((4'h8) >> ({hdr_g[HGRP], tv_g[HGRP]})) & 1'b1);
 			always @(posedge clk) begin
 				if (head_en_b[gs])
 					head[gs*16 +: 16] <= t_data[gs*16 +: 16];

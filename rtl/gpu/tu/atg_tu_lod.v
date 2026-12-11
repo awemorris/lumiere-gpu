@@ -47,10 +47,22 @@ module atg_tu_lod #(
 	/* Delay cs, ct, w0, h0, d0, cube, ax for LAT >= 4 to match u_fx pipeline (reset-free datapath) */
 	(* extract_reset = "no" *) reg [80:0] r_cs, r_ct, r2_cs, r2_ct;
 	(* extract_reset = "no" *) reg [15:0] r_w0_in, r_h0_in, r_d0_in, r2_w0_in, r2_h0_in, r2_d0_in;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_cube_fa, r2_cube_fa;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_ax0_fa, r2_ax0_fa;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_ax_n, r2_ax_n;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_cube_n, r2_cube_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [11:0] r_cube_fa, r2_cube_fa;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [11:0] r_ax0_fa, r2_ax0_fa;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [3:0] r_ax_n, r2_ax_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [1:0] r_cube_n, r2_cube_n;
 	always @(posedge clk) begin
 		if (en) begin
 			r_cs     <= cs;
@@ -148,7 +160,10 @@ module atg_tu_lod #(
 	/* --- Stage 0A -> Stage 0B Pipeline Registers (LAT >= 2) --- */
 	(* extract_reset = "no" *) reg [95:0] r_fa;
 	(* extract_reset = "no" *) reg [15:0] r_n0;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] r_p_n [0:9];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [3:0] r_p_n [0:9];
 	reg        r_is3d0;
 
 	integer j_l;
@@ -214,7 +229,10 @@ module atg_tu_lod #(
 
 	/* Stage 0B1 -> Stage 0B2 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_d1, r_d2;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] r_d1_sgn_r, r_d2_sgn_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [5:0] r_d1_sgn_r, r_d2_sgn_r;
 	(* extract_reset = "no" *) reg [13:0] r_nl2;
 	reg        r_is3d_b1;
 	always @(posedge clk) begin
@@ -324,7 +342,10 @@ module atg_tu_lod #(
 
 	/* Stage 0B3 -> Stage 0B4 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_m1_b3, r_m2_b3;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_m1_ge_m2_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0] r_m1_ge_m2_r;
 	(* srl_style = "register", extract_reset = "no" *) reg [16:0] r_nbias_b3;
 	reg        r_is3d_b3;
 	always @(posedge clk) begin
@@ -517,8 +538,14 @@ module atg_tu_lod #(
 
 	/* Stage 1C -> Stage 1D Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [16:0] r1c_lsum;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] r1c_mx_zero;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] r1c_is3d;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0] r1c_mx_zero;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0] r1c_is3d;
 	always @(posedge clk) begin
 		if (en) r1c_lsum <= lsum;
 	end

@@ -648,7 +648,10 @@ module atg_su_pk_half #(
 		);
 
 		/* Stage 4 fabric register directly after DSP PREG (0 Post-DSP LUTs) */
-		(* dont_touch = "true" *) reg [31:0] s4_prod;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		reg [31:0] s4_prod;
 		always @(posedge clk)
 			s4_prod <= prod_mul;
 `endif
@@ -996,12 +999,18 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s3_valid;
 		(* shreg_extract = "no" *) reg        s3_ovr_en;
 		(* shreg_extract = "no" *) reg [15:0] s3_ovr_val;
-		(* dont_touch = "true" *) reg [3:0]  s3_o_pipe, s3_o_mux_lo, s3_o_mux_hi;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		reg [3:0]  s3_o_pipe, s3_o_mux_lo, s3_o_mux_hi;
 		(* shreg_extract = "no" *) reg [2:0]  s3_r;
 		(* shreg_extract = "no" *) reg        s3_sat;
 		(* keep = "true", equivalent_register_removal = "no" *) reg s3_sat_lo, s3_sat_hi;
 		(* shreg_extract = "no" *) reg [13:0] s3_al_s1_r;
-		(* dont_touch = "true" *) reg [10:0] s3_mc_cw;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		reg [10:0] s3_mc_cw;
 		(* shreg_extract = "no" *) reg        s3_sp, s3_sc, s3_rdn, s3_zc;
 		(* shreg_extract = "no" *) reg        s3_spec_hit;
 		(* shreg_extract = "no" *) reg [15:0] s3_spec_res;
@@ -1228,10 +1237,22 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg [36:0] s4_cw;
 		(* shreg_extract = "no" *) reg [6:0]  s4_eb;
 		(* shreg_extract = "no" *) reg        s4_big, s4_sp, s4_sc, s4_rdn, s4_zc;
-		(* dont_touch = "true", shreg_extract = "no" *) reg s4_eff_sub_p_r, s4_eff_sub_c0_r, s4_eff_sub_c1_r;
-		(* dont_touch = "true", shreg_extract = "no" *) reg s4_eff_sub_hi0_r, s4_eff_sub_hi1_r, s4_eff_sub_ci_r;
-		(* dont_touch = "true", shreg_extract = "no" *) reg s4_pw_sel_pc0_r, s4_pw_sel_pc0_b_r, s4_pw_sel_pc1_r;
-		(* dont_touch = "true", shreg_extract = "no" *) reg s4_pw_sel_cp0_r, s4_pw_sel_cp0_b_r, s4_pw_sel_cp1_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+		reg s4_eff_sub_p_r, s4_eff_sub_c0_r, s4_eff_sub_c1_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+		reg s4_eff_sub_hi0_r, s4_eff_sub_hi1_r, s4_eff_sub_ci_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+		reg s4_pw_sel_pc0_r, s4_pw_sel_pc0_b_r, s4_pw_sel_pc1_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+		reg s4_pw_sel_cp0_r, s4_pw_sel_cp0_b_r, s4_pw_sel_cp1_r;
 		(* shreg_extract = "no" *) reg        s4_spec_hit;
 		(* shreg_extract = "no" *) reg [15:0] s4_spec_res;
 		(* shreg_extract = "no" *) reg [15:0] s4_other_pre;
@@ -1459,7 +1480,10 @@ module atg_su_pk_half #(
 			am_add #(.W(9))  u_s4_cp_h1 (.a(s4_cw[18:10]),   .b(~s4_pw_cp[18:10]),  .ci(1'b1),            .s(s4_cp_h1), .co(s4_cp_ch1));
 
 			(* shreg_extract = "no" *) reg        s45_valid, s45_ovr_en, s45_is_fma, s45_sat;
-			(* dont_touch = "true", shreg_extract = "no" *) reg s45_eff_sub_lo0_r, s45_eff_sub_lo1_r, s45_eff_sub_hi0_r, s45_eff_sub_hi1_r, s45_eff_sub_sr_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+			(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+			reg s45_eff_sub_lo0_r, s45_eff_sub_lo1_r, s45_eff_sub_hi0_r, s45_eff_sub_hi1_r, s45_eff_sub_sr_r;
 			(* shreg_extract = "no" *) reg        s45_sp, s45_sc, s45_rdn, s45_spec_hit;
 			(* shreg_extract = "no" *) reg        s45_pc_c10, s45_pc_ch0, s45_pc_ch1, s45_cp_c10, s45_cp_ch0, s45_cp_ch1;
 			(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s45_pc_c10_lo, s45_pc_c10_hi, s45_cp_c10_lo, s45_cp_c10_hi;
@@ -2295,7 +2319,10 @@ module atg_su_pk_half #(
 		};
 
 		/* --- Stage 6 registers --- */
-		(* dont_touch = "true", shreg_extract = "no" *) reg [1:0]  s6_rm_mode, s6_rm_mode_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true", shreg_extract = "no" *)
+`endif
+		reg [1:0]  s6_rm_mode, s6_rm_mode_b;
 		(* shreg_extract = "no" *) reg        s6_sat;
 		(* shreg_extract = "no" *) reg [9:0]  s6_m;
 		(* shreg_extract = "no" *) reg [5:0]  s6_er, s6_er_p1;

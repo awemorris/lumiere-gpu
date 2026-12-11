@@ -63,16 +63,47 @@ module atg_tu_fword (
 	                     (i_ctl18[15:14] == 2'd2) ? i_ctl18[44:42] : i_ctl18[47:45];
 	wire [1:0] gsrc_m18 = (gsw_m18 >= 3'd3 && gsw_m18 <= 3'd6) ? zsrc(gsw_m18[1:0]) : i_ctl18[15:14];
 
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0]  gsw_b_r19 [0:3][0:1];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]  gsrc_b_r19 [0:3][0:1];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0]  gsw_u_r19 [0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]  gsrc_u_r19 [0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        c13_b_r19 [0:3][0:7];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        c9_b_r19 [0:3][0:2];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  c13_u_r19, c9_u_r19, c8_u_r19, c1_u_r19;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        fin_zero_b_r19 [0:3][0:2];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  s_mode_0_r19;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  q_mode_u_r19, s_mode_u_r19, mk_u_r19;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [2:0]  gsw_b_r19 [0:3][0:1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [1:0]  gsrc_b_r19 [0:3][0:1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [2:0]  gsw_u_r19 [0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [1:0]  gsrc_u_r19 [0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg        c13_b_r19 [0:3][0:7];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg        c9_b_r19 [0:3][0:2];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [1:0]  c13_u_r19, c9_u_r19;
+	(* extract_reset = "no" *) reg        c8_r19, c1_r19;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg        fin_zero_b_r19 [0:3][0:2];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [3:0]  s_mode_0_r19;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [1:0]  q_mode_u_r19, s_mode_u_r19, mk_u_r19;
 	(* extract_reset = "no" *) reg [3:0]  ok_r19;
 	(* extract_reset = "no" *) reg [31:0] vw_r19;
 
@@ -95,28 +126,43 @@ module atg_tu_fword (
 			end
 		end
 		s_mode_0_r19 <= {4{(i_ctl18[2] && !i_ctl18[16])}};
-		c13_u_r19 <= {4{i_ctl18[13]}};
-		c9_u_r19  <= {4{i_ctl18[9]}};
-		c8_u_r19  <= {4{i_ctl18[8]}};
-		c1_u_r19  <= {4{i_ctl18[1]}};
-		q_mode_u_r19 <= {4{i_ctl18[2] &&  i_ctl18[16]}};
-		s_mode_u_r19 <= {4{i_ctl18[2] && !i_ctl18[16]}};
-		mk_u_r19     <= {4{i_mk18}};
+		c13_u_r19 <= {2{i_ctl18[13]}};
+		c9_u_r19  <= {2{i_ctl18[9]}};
+		c8_r19    <= i_ctl18[8];
+		c1_r19    <= i_ctl18[1];
+		q_mode_u_r19 <= {2{i_ctl18[2] &&  i_ctl18[16]}};
+		s_mode_u_r19 <= {2{i_ctl18[2] && !i_ctl18[16]}};
+		mk_u_r19     <= {2{i_mk18}};
 		ok_r19 <= i_ok18;
 		vw_r19 <= i_vw18;
 	end
 
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0] sc_u_r19 [0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0] sc_b_r19 [0:3][0:7];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] base_use_rn_r19 [0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [2:0] sc_u_r19 [0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [2:0] sc_b_r19 [0:3][0:7];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+`endif
+	reg [3:0] base_use_rn_r19 [0:3];
 	(* extract_reset = "no" *) reg [31:0] swz_lt18_r19;
 	(* extract_reset = "no" *) reg [31:0] gw_m_r19 [0:3];
 	always @(posedge clk) begin
 		swz_lt18_r19 <= i_lt18[31:0];
 	end
 
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg        use_rn_b_q [0:3][0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [1:0]  sel_rn_b_q [0:3][0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+`endif
+	reg        use_rn_b_q [0:3][0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+`endif
+	reg [1:0]  sel_rn_b_q [0:3][0:3];
 	(* extract_reset = "no" *) reg [7:0]  alt_val_b_q [0:3][0:3];
 	(* extract_reset = "no" *) reg        msb_ovr_q   [0:1];
 	(* extract_reset = "no" *) reg        msb_val_q   [0:1];
@@ -139,11 +185,11 @@ module atg_tu_fword (
 		/* P18_mid -> P19 (<= 11 cmos3, fanout <= 16 via per-channel/byte FF replication) */
 		wire [1:0] swz_src_u = (sc_u_r19[gc] >= 3'd3 && sc_u_r19[gc] <= 3'd6) ? zsrc(sc_u_r19[gc][1:0]) : CH;
 		wire swz_use_rn_w = (sc_u_r19[gc] != 3'd1) && (sc_u_r19[gc] != 3'd2) && base_use_rn_r19[gc][swz_src_u];
-		wire c13_use_rn = !c9_u_r19[gc] && (gsw_u_r19[gc] != 3'd1) && (gsw_u_r19[gc] != 3'd2) && (!c8_u_r19[gc] || (gsrc_u_r19[gc] == 2'd0 && !c1_u_r19[gc]));
-		wire mid_use_rn = c13_u_r19[gc] ? c13_use_rn : swz_use_rn_w;
-		wire [1:0] mid_sel = c13_u_r19[gc] ? CH : swz_src_u;
-		wire fin_use_rn = mk_u_r19[gc] && (q_mode_u_r19[gc] ? (gc < 2) : (!s_mode_u_r19[gc] && mid_use_rn));
-		wire [1:0] fin_sel = q_mode_u_r19[gc] ? CH : mid_sel;
+		wire c13_use_rn = !c9_u_r19[gc >> 1] && (gsw_u_r19[gc] != 3'd1) && (gsw_u_r19[gc] != 3'd2) && (!c8_r19 || (gsrc_u_r19[gc] == 2'd0 && !c1_r19));
+		wire mid_use_rn = c13_u_r19[gc >> 1] ? c13_use_rn : swz_use_rn_w;
+		wire [1:0] mid_sel = c13_u_r19[gc >> 1] ? CH : swz_src_u;
+		wire fin_use_rn = mk_u_r19[gc >> 1] && (q_mode_u_r19[gc >> 1] ? (gc < 2) : (!s_mode_u_r19[gc >> 1] && mid_use_rn));
+		wire [1:0] fin_sel = q_mode_u_r19[gc >> 1] ? CH : mid_sel;
 
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_byte
 			localparam integer GB3 = (gb < 2) ? 0 : (gb == 2) ? 1 : 2;

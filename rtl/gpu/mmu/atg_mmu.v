@@ -247,50 +247,13 @@ module atg_mmu #(
 
 	wire [NUM_CLIENTS-1:0] out_done_mask;
 
-	wire [3:0] cp_fl_sess_l1 [0:NUM_CLIENTS-1];
-	wire [3:0] cp_fl_sess_l2;
-	wire [NUM_CLIENTS-1:0] cp_fl_trig_l1, cp_fl_all_l1;
-	wire cp_fl_trig_l2, cp_fl_all_l2;
-	genvar gc, gfs;
+	genvar gc;
 	generate
-`ifdef SYNTH_KINTEX7
-		for (gfs = 0; gfs < 4; gfs = gfs + 1) begin : g_fs_l2
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fsl2 (.I0(cp_flush_session[gfs]), .O(cp_fl_sess_l2[gfs]));
-		end
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ftl2 (.I0(cp_flush_trigger), .O(cp_fl_trig_l2));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fal2 (.I0(cp_flush_all), .O(cp_fl_all_l2));
-`else
-		assign cp_fl_sess_l2 = cp_flush_session;
-		assign cp_fl_trig_l2 = cp_flush_trigger;
-		assign cp_fl_all_l2  = cp_flush_all;
-`endif
 	for (gc = 0; gc < NUM_CLIENTS; gc = gc + 1) begin : g_l1
-`ifdef SYNTH_KINTEX7
-		for (gfs = 0; gfs < 4; gfs = gfs + 1) begin : g_fs_l1
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fsl1 (.I0(cp_flush_session[gfs]), .O(cp_fl_sess_l1[gc][gfs]));
-		end
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ftl1 (.I0(cp_flush_trigger), .O(cp_fl_trig_l1[gc]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_fal1 (.I0(cp_flush_all), .O(cp_fl_all_l1[gc]));
-`else
-		assign cp_fl_sess_l1[gc] = cp_flush_session;
-		assign cp_fl_trig_l1[gc] = cp_flush_trigger;
-		assign cp_fl_all_l1[gc]  = cp_flush_all;
-`endif
 		wire [3:0]          c_sess = client_req_session[gc*4 +: 4];
 		wire [VPN_BITS-1:0] c_vpn  = client_req_va[gc*VA_BITS + 12 +: VPN_BITS];
 		wire                cl_req_val = req_valid_buf[gc] & st_is_idle_c[gc] & ~out_done_mask[gc];
 
-`ifdef SYNTH_KINTEX7
-		wire [VPN_BITS-1:0] c_vpn_l1;
-		assign c_vpn_l1[2:0] = c_vpn[2:0];
-		assign c_vpn_l1[VPN_BITS-1:10] = c_vpn[VPN_BITS-1:10];
-		genvar gcv;
-		for (gcv = 3; gcv < 10; gcv = gcv + 1) begin : g_cv_b
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_b_cvpn (.I0(c_vpn[gcv]), .O(c_vpn_l1[gcv]));
-		end
-`else
-		wire [VPN_BITS-1:0] c_vpn_l1 = c_vpn;
-`endif
 `ifdef SYNTH_KINTEX7
 		wire [2:0] c_set_pfn_lo;
 		wire [2:0] c_set_pfn_hi;
@@ -344,12 +307,12 @@ module atg_mmu #(
 		) u_l1 (
 			.clk(clk_mmu),
 			.rst_active(rst_global),
-			.flush_trigger(cp_fl_trig_l1[gc]),
-			.flush_all(cp_fl_all_l1[gc]),
-			.flush_session(cp_fl_sess_l1[gc]),
+			.flush_trigger(cp_flush_trigger),
+			.flush_all(cp_flush_all),
+			.flush_session(cp_flush_session),
 			.req_valid(cl_req_val),
 			.req_session(c_sess),
-			.req_vpn(c_vpn_l1),
+			.req_vpn(c_vpn),
 			.req_set_pfn_lo(c_set_pfn_lo),
 			.req_set_pfn_hi(c_set_pfn_hi),
 			.req_set_flg(c_set_flg),
@@ -421,9 +384,9 @@ module atg_mmu #(
 	) u_l2 (
 		.clk(clk_mmu),
 		.rst_active(rst_global),
-		.flush_trigger(cp_fl_trig_l2),
-		.flush_all(cp_fl_all_l2),
-		.flush_session(cp_fl_sess_l2),
+		.flush_trigger(cp_flush_trigger),
+		.flush_all(cp_flush_all),
+		.flush_session(cp_flush_session),
 		.lookup_valid(l2_lookup_valid),
 		.lookup_session(l2_lk_session),
 		.lookup_vpn(l2_lookup_vpn),
@@ -512,15 +475,10 @@ module atg_mmu #(
 
 	/* Decoupled session root table read multiplexers (<= 16 fanout per select bit) */
 	wire [3:0] wlk_sess_g0, wlk_sess_g1, wlk_sess_g2, wlk_sess_g3;
-	wire [3:0] wlk_sess_g4, wlk_sess_g5, wlk_sess_g6, wlk_sess_g7;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g0_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g1_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g3_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g4_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g5_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g6_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wlk_sess_g7_r;
 `ifdef SYNTH_KINTEX7
 	LUT1 #(.INIT(2'h2)) u_b_ws0_0 (.I0(wlk_session[0]), .O(wlk_sess_g0[0]));
 	LUT1 #(.INIT(2'h2)) u_b_ws0_1 (.I0(wlk_session[1]), .O(wlk_sess_g0[1]));
@@ -566,37 +524,21 @@ module atg_mmu #(
 	assign wlk_sess_g1 = wlk_sess_g1_r;
 	assign wlk_sess_g2 = wlk_sess_g2_r;
 	assign wlk_sess_g3 = wlk_sess_g3_r;
-	assign wlk_sess_g4 = wlk_sess_g4_r;
-	assign wlk_sess_g5 = wlk_sess_g5_r;
-	assign wlk_sess_g6 = wlk_sess_g6_r;
-	assign wlk_sess_g7 = wlk_sess_g7_r;
 `endif
 
 	wire [PPN_BITS-1:0] root_pt_g0 = session_root_pt[wlk_sess_g0];
 	wire [PPN_BITS-1:0] root_pt_g1 = session_root_pt[wlk_sess_g1];
 	wire [PPN_BITS-1:0] root_pt_g2 = session_root_pt[wlk_sess_g2];
 	wire [PPN_BITS-1:0] root_pt_g3 = session_root_pt[wlk_sess_g3];
-	wire [PPN_BITS-1:0] root_pt_g4 = session_root_pt[wlk_sess_g4];
-	wire [PPN_BITS-1:0] root_pt_g5 = session_root_pt[wlk_sess_g5];
-	wire [PPN_BITS-1:0] root_pt_g6 = session_root_pt[wlk_sess_g6];
-	wire [PPN_BITS-1:0] root_pt_g7 = session_root_pt[wlk_sess_g7];
-	localparam PO0 = PPN_BITS / 8;
-	localparam PO1 = PPN_BITS / 8;
-	localparam PO2 = PPN_BITS / 8;
-	localparam PO3 = PPN_BITS / 8;
-	localparam PO4 = PPN_BITS / 8;
-	localparam PO5 = PPN_BITS / 8;
-	localparam PO6 = PPN_BITS / 8;
-	localparam PO7 = PPN_BITS - PO0 - PO1 - PO2 - PO3 - PO4 - PO5 - PO6;
+	localparam PQ0 = PPN_BITS / 4;
+	localparam PQ1 = PPN_BITS / 4;
+	localparam PQ2 = PPN_BITS / 4;
+	localparam PQ3 = PPN_BITS - PQ0 - PQ1 - PQ2;
 	wire [PPN_BITS-1:0] walker_root_pt = {
-		root_pt_g7[PO0+PO1+PO2+PO3+PO4+PO5+PO6 +: PO7],
-		root_pt_g6[PO0+PO1+PO2+PO3+PO4+PO5     +: PO6],
-		root_pt_g5[PO0+PO1+PO2+PO3+PO4         +: PO5],
-		root_pt_g4[PO0+PO1+PO2+PO3             +: PO4],
-		root_pt_g3[PO0+PO1+PO2                 +: PO3],
-		root_pt_g2[PO0+PO1                     +: PO2],
-		root_pt_g1[PO0                         +: PO1],
-		root_pt_g0[0                           +: PO0]
+		root_pt_g3[PQ0+PQ1+PQ2 +: PQ3],
+		root_pt_g2[PQ0+PQ1     +: PQ2],
+		root_pt_g1[PQ0         +: PQ1],
+		root_pt_g0[0           +: PQ0]
 	};
 
 	atg_mmu_walker #(
@@ -667,11 +609,10 @@ module atg_mmu #(
 	generate
 	for (gout = 0; gout < NUM_CLIENTS; gout = gout + 1) begin : g_client_out
 		wire [FC_W-1:0] act_ref_g = (gout < (NUM_CLIENTS / 2)) ? active_client_ref_a : active_client_ref_b;
-		(* keep = "true", dont_touch = "true" *) wire refill_now_hi  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		(* keep = "true", dont_touch = "true" *) wire refill_now_hi2 = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		(* keep = "true", dont_touch = "true" *) wire refill_now_lo  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		(* keep = "true", dont_touch = "true" *) wire refill_now_flg = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
-		(* keep = "true", dont_touch = "true" *) wire refill_now_ctl = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		wire refill_now_hi  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		wire refill_now_lo  = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		wire refill_now_flg = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
+		wire refill_now_ctl = st_is_refill_c[gout] & (act_ref_g == gout[FC_W-1:0]);
 
 		reg [PA_BITS-1:16] r_l1_pa_w0_hi;
 		reg [15:0]         r_l1_pa_w0_lo;
@@ -679,7 +620,7 @@ module atg_mmu #(
 		reg [PA_BITS-1:16] r_l1_pa_w1_hi;
 		reg [15:0]         r_l1_pa_w1_lo;
 		reg [5:0]          r_l1_flg_w1;
-		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_pa, r_l1_hit_w1_pb;
+		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_pa;
 		(* keep = "true", equivalent_register_removal = "no" *) reg r_l1_hit_w1_flg;
 		reg [PA_BITS-1:16] r_ref_pa_hi;
 		reg [15:0]         r_ref_pa_lo;
@@ -701,7 +642,6 @@ module atg_mmu #(
 				r_l1_pa_w1_lo   <= 16'd0;
 				r_l1_flg_w1     <= 6'd0;
 				r_l1_hit_w1_pa  <= 1'b0;
-				r_l1_hit_w1_pb  <= 1'b0;
 				r_l1_hit_w1_flg <= 1'b0;
 				r_ref_pa_hi     <= {(PA_BITS-16){1'b0}};
 				r_ref_pa_lo     <= 16'd0;
@@ -716,11 +656,9 @@ module atg_mmu #(
 				r_l1_flg_w1     <= l1_flags_w1[gout*6 +: 6];
 
 				r_l1_hit_w1_pa  <= l1_hit_w1[gout];
-				r_l1_hit_w1_pb  <= l1_hit_w1[gout];
 				r_l1_hit_w1_flg <= l1_hit_w1[gout];
 
-				if (refill_now_hi)  r_ref_pa_hi[23:16]         <= r_refill_pfn[11:4];
-				if (refill_now_hi2) r_ref_pa_hi[PA_BITS-1:24]  <= r_refill_pfn[PPN_BITS-1:12];
+				if (refill_now_hi)  r_ref_pa_hi <= r_refill_pfn[PPN_BITS-1:4];
 				if (refill_now_lo)  r_ref_pa_lo <= {r_refill_pfn[3:0], active_offset};
 				if (refill_now_flg) r_ref_flg   <= r_refill_flags;
 			end
@@ -753,11 +691,8 @@ module atg_mmu #(
 			end
 		end
 
-		wire [PA_BITS-1:16] l1_pa_hi_mux = {
-			r_l1_hit_w1_pa ? r_l1_pa_w1_hi[PA_BITS-1:24] : r_l1_pa_w0_hi[PA_BITS-1:24],
-			r_l1_hit_w1_pb ? r_l1_pa_w1_hi[23:16] : r_l1_pa_w0_hi[23:16]
-		};
-		wire [15:0]         l1_pa_lo_mux = r_l1_hit_w1_pb  ? r_l1_pa_w1_lo : r_l1_pa_w0_lo;
+		wire [PA_BITS-1:16] l1_pa_hi_mux = r_l1_hit_w1_pa  ? r_l1_pa_w1_hi : r_l1_pa_w0_hi;
+		wire [15:0]         l1_pa_lo_mux = r_l1_hit_w1_pa  ? r_l1_pa_w1_lo : r_l1_pa_w0_lo;
 		wire [5:0]          l1_flg_mux   = r_l1_hit_w1_flg ? r_l1_flg_w1   : r_l1_flg_w0;
 
 		always @(*) begin
@@ -889,20 +824,20 @@ module atg_mmu #(
 	wire act_ce_a, act_ce_a2, act_ce_b, act_ce_b2, act_ce_c, act_ce_c2, act_ce_d;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea (.I0(any_miss_a), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_a));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb (.I0(any_miss_b), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_b));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea2(.I0(any_miss_a), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_a2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb2(.I0(any_miss_b), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_b2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec (.I0(any_miss_c), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec2(.I0(any_miss_d), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aced (.I0(any_miss_d), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_d));
+	assign act_ce_a2 = act_ce_a;
+	assign act_ce_b2 = act_ce_b;
+	assign act_ce_c  = act_ce_b;
+	assign act_ce_c2 = act_ce_b;
+	assign act_ce_d  = act_ce_b;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire act_ce_a, act_ce_a2, act_ce_b, act_ce_b2, act_ce_c, act_ce_c2, act_ce_d;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea (.I0(any_miss_a), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_a));
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb (.I0(any_miss_b), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_b));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acea2(.I0(any_miss_a), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_a2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aceb2(.I0(any_miss_b), .I1(state_ce2[0]), .I2(state_ce2[1]), .I3(state_ce2[2]), .O(act_ce_b2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec (.I0(any_miss_c), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_acec2(.I0(any_miss_d), .I1(state_ce3[0]), .I2(state_ce3[1]), .I3(state_ce3[2]), .O(act_ce_c2));
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_aced (.I0(any_miss_d), .I1(state_ce[0]),  .I2(state_ce[1]),  .I3(state_ce[2]),  .O(act_ce_d));
+	assign act_ce_a2 = act_ce_a;
+	assign act_ce_b2 = act_ce_b;
+	assign act_ce_c  = act_ce_b;
+	assign act_ce_c2 = act_ce_b;
+	assign act_ce_d  = act_ce_b;
 `else
 	wire act_ce_a  = (state_ce  == S_IDLE && any_miss_a);
 	wire act_ce_a2 = (state_ce  == S_IDLE && any_miss_b);
@@ -1009,8 +944,8 @@ module atg_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_ref_vpn_hi, r_en_l2_ref_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_wlk_vpn_hi, r_en_wlk_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_flt_vpn_hi, r_en_flt_vpn_lo;
-	(* keep = "true", dont_touch = "true" *) reg r_en_act_meta, r_en_act_offset;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_meta, r_en_wlk_sess_a, r_en_wlk_sess_b, r_en_wlk_sess_c;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_act_meta, r_en_act_offset;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_meta, r_en_wlk_sess_a, r_en_wlk_sess_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_lk_vpn_hi, r_en_l2_lk_vpn_lo;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_lk_w0_a, r_en_l2_lk_w0_b, r_en_l2_lk_w0_c;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_en_l2_lk_w1_a, r_en_l2_lk_w1_b, r_en_l2_lk_w1_c;
@@ -1039,7 +974,7 @@ module atg_mmu #(
 			r_en_wlk_vpn_hi    <= 1'b0; r_en_wlk_vpn_lo    <= 1'b0;
 			r_en_flt_vpn_hi    <= 1'b0; r_en_flt_vpn_lo    <= 1'b0;
 			r_en_act_meta      <= 1'b0; r_en_act_offset    <= 1'b0;
-			r_en_l2_meta       <= 1'b0; r_en_wlk_sess_a    <= 1'b0; r_en_wlk_sess_b <= 1'b0; r_en_wlk_sess_c <= 1'b0;
+			r_en_l2_meta       <= 1'b0; r_en_wlk_sess_a    <= 1'b0; r_en_wlk_sess_b <= 1'b0;
 			r_en_l2_lk_vpn_hi  <= 1'b0; r_en_l2_lk_vpn_lo  <= 1'b0;
 			r_en_l2_lk_w0_a    <= 1'b0; r_en_l2_lk_w0_b    <= 1'b0; r_en_l2_lk_w0_c <= 1'b0;
 			r_en_l2_lk_w1_a    <= 1'b0; r_en_l2_lk_w1_b    <= 1'b0; r_en_l2_lk_w1_c <= 1'b0;
@@ -1058,7 +993,7 @@ module atg_mmu #(
 			r_en_wlk_vpn_hi    <= kick_idle_0; r_en_wlk_vpn_lo    <= kick_idle_0;
 			r_en_flt_vpn_hi    <= kick_idle_2; r_en_flt_vpn_lo    <= kick_idle_2;
 			r_en_act_meta      <= kick_idle_2; r_en_act_offset    <= kick_idle_2;
-			r_en_l2_meta       <= kick_idle_2; r_en_wlk_sess_a    <= kick_idle_2; r_en_wlk_sess_b <= kick_idle_2; r_en_wlk_sess_c <= kick_idle_2;
+			r_en_l2_meta       <= kick_idle_2; r_en_wlk_sess_a    <= kick_idle_2; r_en_wlk_sess_b <= kick_idle_2;
 			r_en_l2_lk_vpn_hi  <= kick_idle_2; r_en_l2_lk_vpn_lo  <= kick_idle_2;
 			r_en_l2_lk_w0_a    <= kick_idle_3; r_en_l2_lk_w0_b    <= kick_idle_3; r_en_l2_lk_w0_c <= kick_idle_3;
 			r_en_l2_lk_w1_a    <= kick_idle_3; r_en_l2_lk_w1_b    <= kick_idle_3; r_en_l2_lk_w1_c <= kick_idle_3;
@@ -1237,19 +1172,6 @@ module atg_mmu #(
 `endif
 
 	integer smi;
-`ifdef SYNTH_KINTEX7
-	wire [3:0] sel_session_act, sel_session_l2;
-	genvar gi_ssa;
-	generate
-		for (gi_ssa = 0; gi_ssa < 4; gi_ssa = gi_ssa + 1) begin : g_ssa_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ssab (.I0(sel_session[gi_ssa]), .O(sel_session_act[gi_ssa]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ssal (.I0(sel_session[gi_ssa]), .O(sel_session_l2[gi_ssa]));
-		end
-	endgenerate
-`else
-	wire [3:0] sel_session_act = sel_session;
-	wire [3:0] sel_session_l2 = sel_session;
-`endif
 	always @(posedge clk_mmu or posedge rst_mmu_int) begin
 		if (rst_mmu_int) begin
 			active_session    <= 4'd0;
@@ -1262,38 +1184,28 @@ module atg_mmu #(
 			wlk_sess_g1_r     <= 4'd0;
 			wlk_sess_g2_r     <= 4'd0;
 			wlk_sess_g3_r     <= 4'd0;
-			wlk_sess_g4_r     <= 4'd0;
-			wlk_sess_g5_r     <= 4'd0;
-			wlk_sess_g6_r     <= 4'd0;
-			wlk_sess_g7_r     <= 4'd0;
 			l2_lk_session     <= 4'd0;
 			l2_lookup_session <= 4'd0;
 		end else begin
 			if (r_en_act_meta) begin
-				active_session <= sel_session_act;
+				active_session <= sel_session;
 				active_type    <= sel_type;
 			end
 			for (smi = 0; smi < NUM_CLIENTS; smi = smi + 1)
 				if (r_en_l1_sess[smi]) l1_ref_sess_c[smi] <= sel_session;
 			if (r_en_l2_meta) begin
-				l2_ref_sess       <= sel_session_l2;
-				l2_lk_session     <= sel_session_l2;
-				l2_lookup_session <= sel_session_l2;
+				l2_ref_sess       <= sel_session;
+				l2_lk_session     <= sel_session;
+				l2_lookup_session <= sel_session;
 			end
 			if (r_en_wlk_sess_a) begin
 				wlk_session   <= sel_session;
 				wlk_sess_g0_r <= sel_session;
 				wlk_sess_g1_r <= sel_session;
 			end
-			if (r_en_wlk_sess_c) begin
-				wlk_sess_g4_r <= sel_session;
-				wlk_sess_g5_r <= sel_session;
-			end
 			if (r_en_wlk_sess_b) begin
 				wlk_sess_g2_r <= sel_session;
 				wlk_sess_g3_r <= sel_session;
-				wlk_sess_g6_r <= sel_session;
-				wlk_sess_g7_r <= sel_session;
 			end
 		end
 	end

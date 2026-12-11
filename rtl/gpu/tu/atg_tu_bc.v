@@ -52,7 +52,10 @@ module atg_tu_bc #(
 	if (ENABLE_BC) begin : g_bc
 
 	reg         out_valid_r;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] out_valid_rep_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] out_valid_rep_r;
 	reg [31:0]  out_rgba_r;
 	reg [63:0]  out_fp16_r;
 

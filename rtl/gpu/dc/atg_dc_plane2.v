@@ -95,23 +95,15 @@ module atg_dc_plane2 #(
 	am_add #(.W(12)) a_end_y (.a(pos_y), .b(height), .ci(1'b0), .s(end_y), .co(box_co_unused[1]));
 
 `ifdef SYNTH_KINTEX7
-	wire p2_rst_h;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_p2_rst_h (.I0(rst_n), .O(p2_rst_h));
-	wire [11:0] p2_rst_b;
-	genvar gi_p2r;
-	generate
-		for (gi_p2r = 0; gi_p2r < 12; gi_p2r = gi_p2r + 1) begin : g_p2r_l
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_p2r (.I0(p2_rst_h), .O(p2_rst_b[gi_p2r]));
-		end
-	endgenerate
 	reg [11:0] end_x_r, end_y_r;
-	always @(posedge clk or posedge p2_rst_b[0]) begin
-		if (p2_rst_b[0]) end_x_r <= 12'd0;
-		else end_x_r <= end_x;
-	end
-	always @(posedge clk or posedge p2_rst_b[1]) begin
-		if (p2_rst_b[1]) end_y_r <= 12'd0;
-		else end_y_r <= end_y;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			end_x_r <= 12'd0;
+			end_y_r <= 12'd0;
+		end else begin
+			end_x_r <= end_x;
+			end_y_r <= end_y;
+		end
 	end
 	wire in_box = (cur_x >= pos_x) && (cur_x < end_x_r) && (cur_y >= pos_y) && (cur_y < end_y_r);
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -533,20 +525,14 @@ module atg_dc_plane2 #(
 	(* max_fanout = 16 *) reg active_overlay_q2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			p_r_ov_q <= 16'd0;
-			p_r_prim_q <= 16'd0;
-			p_g_ov_q <= 16'd0;
-			p_g_prim_q <= 16'd0;
-			p_b_ov_q <= 16'd0;
-			p_b_prim_q <= 16'd0;
+			p_r_ov_q <= 16'd0; p_r_prim_q <= 16'd0;
+			p_g_ov_q <= 16'd0; p_g_prim_q <= 16'd0;
+			p_b_ov_q <= 16'd0; p_b_prim_q <= 16'd0;
 			active_overlay_q2 <= 1'b0;
 		end else begin
-			p_r_ov_q <= p_r_ov;
-			p_r_prim_q <= p_r_prim;
-			p_g_ov_q <= p_g_ov;
-			p_g_prim_q <= p_g_prim;
-			p_b_ov_q <= p_b_ov;
-			p_b_prim_q <= p_b_prim;
+			p_r_ov_q <= p_r_ov; p_r_prim_q <= p_r_prim;
+			p_g_ov_q <= p_g_ov; p_g_prim_q <= p_g_prim;
+			p_b_ov_q <= p_b_ov; p_b_prim_q <= p_b_prim;
 			active_overlay_q2 <= active_overlay;
 		end
 	end
@@ -570,20 +556,14 @@ module atg_dc_plane2 #(
 	(* max_fanout = 16 *) reg active_overlay_q2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			p_r_ov_q <= 16'd0;
-			p_r_prim_q <= 16'd0;
-			p_g_ov_q <= 16'd0;
-			p_g_prim_q <= 16'd0;
-			p_b_ov_q <= 16'd0;
-			p_b_prim_q <= 16'd0;
+			p_r_ov_q <= 16'd0; p_r_prim_q <= 16'd0;
+			p_g_ov_q <= 16'd0; p_g_prim_q <= 16'd0;
+			p_b_ov_q <= 16'd0; p_b_prim_q <= 16'd0;
 			active_overlay_q2 <= 1'b0;
 		end else begin
-			p_r_ov_q <= p_r_ov;
-			p_r_prim_q <= p_r_prim;
-			p_g_ov_q <= p_g_ov;
-			p_g_prim_q <= p_g_prim;
-			p_b_ov_q <= p_b_ov;
-			p_b_prim_q <= p_b_prim;
+			p_r_ov_q <= p_r_ov; p_r_prim_q <= p_r_prim;
+			p_g_ov_q <= p_g_ov; p_g_prim_q <= p_g_prim;
+			p_b_ov_q <= p_b_ov; p_b_prim_q <= p_b_prim;
 			active_overlay_q2 <= active_overlay;
 		end
 	end
@@ -687,7 +667,7 @@ module atg_dc_plane2 #(
 	reg [15:0] csa_r_s_s12, csa_r_c_s12, csa_g_s_s12, csa_g_c_s12, csa_b_s_s12, csa_b_c_s12;
 	reg [23:0] s12_sel_ov_rgb, s12_prim_rgb, s13_sel_ov_rgb, s13_prim_rgb, s14_sel_ov_rgb, s14_prim_rgb;
 	reg [7:0]  s12_alpha, s13_alpha;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [7:0] s14_alpha_r, s14_alpha_g, s14_alpha_b;
+	(* keep = "true" *) reg [7:0] s14_alpha_r, s14_alpha_g, s14_alpha_b;
 	reg s12_active_overlay, s13_active_overlay;
 	(* keep = "true" *) reg s14_act_r, s14_act_g, s14_act_b;
 	reg s12_prim_v, s13_prim_v, s14_prim_v;
@@ -773,41 +753,12 @@ module atg_dc_plane2 #(
 	am_add #(.W(17)) a_sum_r_tot (.a(csa_r_s), .b({csa_r_c[15:0], 1'b0}), .ci(1'b0), .s(sum_r_tot), .co(co_r_unused[1]));
 	wire [7:0] r_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[23:16] : ((d_alpha == 8'h00) ? d_prim_rgb[23:16] : sum_r_tot[15:8]);
 
-	(* keep = "true" *) wire d_alpha_ff_g = (d_alpha == 8'hFF);
-	(* keep = "true" *) wire d_alpha_00_g = (d_alpha == 8'h00);
-	(* keep = "true" *) wire d_alpha_ff_b = (d_alpha == 8'hFF);
-	(* keep = "true" *) wire d_alpha_00_b = (d_alpha == 8'h00);
-	(* keep = "true" *) wire d_act_ov_g   = d_active_overlay;
-	(* keep = "true" *) wire d_act_ov_b   = d_active_overlay;
-
 	am_add #(.W(17)) a_sum_g_tot (.a(csa_g_s), .b({csa_g_c[15:0], 1'b0}), .ci(1'b0), .s(sum_g_tot), .co(co_g_unused[1]));
-	wire [7:0] g_blend = d_alpha_ff_g ? d_sel_ov_rgb[15:8]  : (d_alpha_00_g ? d_prim_rgb[15:8]  : sum_g_tot[15:8]);
+	wire [7:0] g_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[15:8]  : ((d_alpha == 8'h00) ? d_prim_rgb[15:8]  : sum_g_tot[15:8]);
 
 	am_add #(.W(17)) a_sum_b_tot (.a(csa_b_s), .b({csa_b_c[15:0], 1'b0}), .ci(1'b0), .s(sum_b_tot), .co(co_b_unused[1]));
-	wire [7:0] b_blend = d_alpha_ff_b ? d_sel_ov_rgb[7:0]   : (d_alpha_00_b ? d_prim_rgb[7:0]   : sum_b_tot[15:8]);
+	wire [7:0] b_blend = (d_alpha == 8'hFF) ? d_sel_ov_rgb[7:0]   : ((d_alpha == 8'h00) ? d_prim_rgb[7:0]   : sum_b_tot[15:8]);
 
-`ifdef SYNTH_KINTEX7
-	always @(posedge clk or posedge p2_rst_b[9]) begin
-		if (p2_rst_b[9]) begin
-			out_rgb[15:0] <= 16'd0;
-		end else begin
-			out_rgb[15:8] <= (!d_act_ov_g) ? d_prim_rgb[15:8] : g_blend;
-			out_rgb[7:0]  <= (!d_act_ov_b) ? d_prim_rgb[7:0]  : b_blend;
-		end
-	end
-	always @(posedge clk or posedge p2_rst_b[10]) begin
-		if (p2_rst_b[10]) begin
-			out_rgb[23:16] <= 8'd0;
-			out_valid      <= 1'b0;
-		end else begin
-			out_valid <= prim_valid;
-			if (!d_active_overlay)
-				out_rgb[23:16] <= d_prim_rgb[23:16];
-			else
-				out_rgb[23:16] <= r_blend;
-		end
-	end
-`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			out_rgb   <= 24'd0;
@@ -820,7 +771,6 @@ module atg_dc_plane2 #(
 				out_rgb <= {r_blend, g_blend, b_blend};
 		end
 	end
-`endif
 `endif
 
 	wire unused_ok = &{1'b0, box_co_unused, diff_bo_unused,

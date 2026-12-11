@@ -85,10 +85,8 @@ module atg_vf #(
 		LUT1 #(.INIT(2'b10)) u_we_fx (.O(st_we_fx), .I0(st_we));
 		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 		LUT1 #(.INIT(2'b10)) u_we_cv (.O(st_we_cv), .I0(st_we));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
-		LUT1 #(.INIT(2'b10)) u_dk_ix (.O(draw_kick_ix), .I0(draw_kick));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
-		LUT1 #(.INIT(2'b10)) u_dk_vc (.O(draw_kick_vc), .I0(draw_kick));
+		assign draw_kick_ix = draw_kick;
+		assign draw_kick_vc = draw_kick;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign st_we_ix = st_we;
 		assign st_we_as = st_we;
@@ -178,14 +176,6 @@ module atg_vf #(
 	wire iv_valid, iv_ready, iv_restart, iv_last;
 	wire [31:0] iv_index, iv_inst;
 	wire vb_valid, vb_ready, vb_last;
-	wire vb_valid_fx, vb_valid_cv;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vb_fx (.I0(vb_valid), .O(vb_valid_fx));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vb_cv (.I0(vb_valid), .O(vb_valid_cv));
-`else
-	assign vb_valid_fx = vb_valid;
-	assign vb_valid_cv = vb_valid;
-`endif
 	wire [31:0] vb_index, vb_inst;
 	wire [4:0] vb_lane;
 	wire af_valid, af_ready, af_last, af_oob;
@@ -213,16 +203,8 @@ module atg_vf #(
 	 * response error/tag nets so Rule 2 (fanout <= 16) is strictly met.
 	 */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] vmux_lock_r, vmux_lock_k_r;
-	wire ix_req_v_pick, ix_req_v_any;
-`ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ixrv0 (.O(ix_req_v_pick), .I0(ix_req_valid));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ixrv1 (.O(ix_req_v_any),  .I0(ix_req_valid));
-`else
-	assign ix_req_v_pick = ix_req_valid;
-	assign ix_req_v_any  = ix_req_valid;
-`endif
-	wire vmux_pick = !ix_req_v_pick && fx_req_valid;
-	wire vmux_any  = ix_req_v_any || fx_req_valid;
+	wire vmux_pick = !ix_req_valid && fx_req_valid;
+	wire vmux_any  = ix_req_valid || fx_req_valid;
 	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
 	wire [6:0] vmux_k_b;
 
@@ -366,7 +348,7 @@ module atg_vf #(
 
 	atg_vf_fetch #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) fetch (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_fx), .st_idx(st_idx_fx), .st_wdata(st_wdata_fx),
-		.vb_valid(vb_valid_fx), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
+		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane), .vb_last(vb_last),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last), .busy(fetch_busy),
@@ -377,7 +359,7 @@ module atg_vf #(
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
-		.vb_valid(vb_valid_cv), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
+		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane),
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
 		.conv_done(conv_done)

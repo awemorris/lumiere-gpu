@@ -88,7 +88,10 @@ module atg_rx_fdiv_core (
 	input wire [31:0] i_b,
 	output wire busy,
 	output reg o_done,
-	(* keep = "true", dont_touch = "true" *) output reg [11:0] o_done_v,
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	output reg [11:0] o_done_v,
 	output reg [31:0] o_r
 );
 	wire rst_sync = !rst_n;
@@ -122,25 +125,64 @@ module atg_rx_fdiv_core (
 	wire [23:0] ma = {1'b1, i_a[22:0]};
 	wire [23:0] mb = {1'b1, i_b[22:0]};
 
-	(* keep = "true", dont_touch = "true" *) reg prep_ctrl_a, prep_ctrl_b, prep_ctrl_c, prep_ctrl_d0, prep_ctrl_d1, prep_ctrl_e, prep_ctrl_e1, prep_ctrl_f0, prep_ctrl_f1, prep_ctrl_g, prep_ctrl_r0, prep_ctrl_r1, prep_ctrl_fsm, prep_ctrl_fsm_b, prep_ctrl_fsm2, prep_ctrl_fsm2_b, prep_ctrl_h, prep_ctrl_q, prep_ctrl_p, prep_ctrl_p1, prep_ctrl_p2, prep_ctrl_qa1, prep_ctrl_qa2, prep_ctrl_qb1, prep_ctrl_qb2;
-	(* keep = "true", dont_touch = "true" *) reg run_ctrl_a, run_ctrl_b, run_ctrl_c, run_ctrl_c0, run_ctrl_c1, run_ctrl_c2, run_ctrl_d, run_ctrl_rnd, run_ctrl_rnd_b;
-	(* keep = "true", dont_touch = "true" *) reg run_q0_a, run_q0_a1, run_q0_b, run_q0_b1, run_q0_t0, run_q0_t1, run_q0_t2, run_q0_t3, run_q1_a, run_q1_a1, run_q1_b, run_q1_b1;
-	(* keep = "true", dont_touch = "true" *) reg run_r0, run_r0_s0, run_r0_s1, run_r0_c0, run_r0_c1, run_r1, run_r1_s0, run_r1_s1, run_r1_c0, run_r1_c1;
-	(* keep = "true", dont_touch = "true" *) reg r_last, r_last_0, r_last_1, r_last_2, r_last_rnd, r_last_rnd_b;
-	(* keep = "true", dont_touch = "true" *) reg round_s1_ctrl, round_s1_neg, round_s1_neg_b, round_s1_a, round_s1_b, round_s1_c, round_s1_c1, round_s1_d0, round_s1_d1, round_s1_d2, round_s1_d3, round_s1_d4, round_s1_e, round_s1_f, round_s1_g;
-	(* keep = "true", dont_touch = "true" *) reg round_s2_ctrl, round_s2_a, round_s2_b, round_s2_c, round_s2_c0, round_s2_c1, round_s2_d, round_s2_e, round_s2_f, round_s2_g, round_s2_h;
-	(* keep = "true", dont_touch = "true" *) reg [17:0] r_idle_rep;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg prep_ctrl_a, prep_ctrl_b, prep_ctrl_c, prep_ctrl_d0, prep_ctrl_d1, prep_ctrl_e, prep_ctrl_e1, prep_ctrl_f0, prep_ctrl_f1, prep_ctrl_g, prep_ctrl_r0, prep_ctrl_r1, prep_ctrl_fsm, prep_ctrl_fsm_b, prep_ctrl_fsm2, prep_ctrl_fsm2_b, prep_ctrl_h, prep_ctrl_q, prep_ctrl_p, prep_ctrl_p1, prep_ctrl_p2, prep_ctrl_qa1, prep_ctrl_qa2, prep_ctrl_qb1, prep_ctrl_qb2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg run_ctrl_a, run_ctrl_b, run_ctrl_c, run_ctrl_c0, run_ctrl_c1, run_ctrl_c2, run_ctrl_d, run_ctrl_rnd, run_ctrl_rnd_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg run_q0_a, run_q0_a1, run_q0_b, run_q0_b1, run_q0_t0, run_q0_t1, run_q0_t2, run_q0_t3, run_q1_a, run_q1_a1, run_q1_b, run_q1_b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg run_r0, run_r0_s0, run_r0_s1, run_r0_c0, run_r0_c1, run_r1, run_r1_s0, run_r1_s1, run_r1_c0, run_r1_c1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_last, r_last_0, r_last_1, r_last_2, r_last_rnd, r_last_rnd_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg round_s1_ctrl, round_s1_neg, round_s1_neg_b, round_s1_a, round_s1_b, round_s1_c, round_s1_c1, round_s1_d0, round_s1_d1, round_s1_d2, round_s1_d3, round_s1_d4, round_s1_e, round_s1_f, round_s1_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg round_s2_ctrl, round_s2_a, round_s2_b, round_s2_c, round_s2_c0, round_s2_c1, round_s2_d, round_s2_e, round_s2_f, round_s2_g, round_s2_h;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [17:0] r_idle_rep;
 	reg sgn;
-	(* keep = "true", dont_touch = "true" *) reg r_sp_any, r_sp_any_a, r_sp_any_b, r_sp_any_c0, r_sp_any_c1, r_sp_any_d, r_sp_any_e, r_sp_any_e1, r_sp_any_e2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_sp_any, r_sp_any_a, r_sp_any_b, r_sp_any_c0, r_sp_any_c1, r_sp_any_d, r_sp_any_e, r_sp_any_e1, r_sp_any_e2;
 	reg r_sp_nan, r_sp_exp_ff;
-	(* keep = "true", dont_touch = "true" *) reg r_ma_lt_mb_a, r_ma_lt_mb_a0, r_ma_lt_mb_a1, r_ma_lt_mb_b0, r_ma_lt_mb_b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_ma_lt_mb_a, r_ma_lt_mb_a0, r_ma_lt_mb_a1, r_ma_lt_mb_b0, r_ma_lt_mb_b1;
 	(* extract_reset = "no" *) reg [9:0] r_eab;
 	(* extract_reset = "no" *) reg [23:0] r_ma;
-	(* keep = "true", dont_touch = "true" *) reg r_round_up_a, r_round_up_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_round_up_a, r_round_up_b;
 	(* extract_reset = "no" *) reg [24:0] r_m0_inc;
 	(* extract_reset = "no" *) reg [7:0] r_ef_0, r_ef_1;
-	(* keep = "true", dont_touch = "true" *) reg r_mz_0_a0, r_mz_0_a1, r_mz_0_b, r_mz_0_nz0, r_mz_0_nz1, r_mz_0_nzb, r_mz_0_z0, r_mz_0_z1, r_mz_0_zb;
-	(* keep = "true", dont_touch = "true" *) reg r_mz_1_a0, r_mz_1_a1, r_mz_1_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_mz_0_a0, r_mz_0_a1, r_mz_0_b, r_mz_0_nz0, r_mz_0_nz1, r_mz_0_nzb, r_mz_0_z0, r_mz_0_z1, r_mz_0_zb;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_mz_1_a0, r_mz_1_a1, r_mz_1_b;
 	reg [4:0] cnt;
 	reg [9:0] e;
 	(* extract_reset = "no" *) reg [23:0] d_lo, d_hi;
@@ -244,19 +286,55 @@ module atg_rx_fdiv_core (
 	endgenerate
 `endif
 
-	(* keep = "true", dont_touch = "true" *) wire prep_sp_a0 = prep_ctrl_a && r_sp_any_a;
-	(* keep = "true", dont_touch = "true" *) wire prep_sp_a1 = prep_ctrl_a && r_sp_any_b;
-	(* keep = "true", dont_touch = "true" *) wire prep_sp_b0 = prep_ctrl_d0 && r_sp_any_d;
-	(* keep = "true", dont_touch = "true" *) wire prep_sp_b1 = prep_ctrl_d1 && r_sp_any_e;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire prep_sp_a0 = prep_ctrl_a && r_sp_any_a;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire prep_sp_a1 = prep_ctrl_a && r_sp_any_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire prep_sp_b0 = prep_ctrl_d0 && r_sp_any_d;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire prep_sp_b1 = prep_ctrl_d1 && r_sp_any_e;
 
-	(* keep = "true", dont_touch = "true" *) wire ce_q0_a0 = run_q0_a || prep_ctrl_a;
-	(* keep = "true", dont_touch = "true" *) wire ce_q0_a1 = run_q0_a1 || prep_ctrl_qa1;
-	(* keep = "true", dont_touch = "true" *) wire ce_q0_b0 = run_q0_b || prep_ctrl_c;
-	(* keep = "true", dont_touch = "true" *) wire ce_q0_b1 = run_q0_b1 || prep_ctrl_qb1;
-	(* keep = "true", dont_touch = "true" *) wire ce_q1_a0 = run_q1_a || prep_ctrl_b;
-	(* keep = "true", dont_touch = "true" *) wire ce_q1_a1 = run_q1_a1 || prep_ctrl_qa2;
-	(* keep = "true", dont_touch = "true" *) wire ce_q1_b0 = run_q1_b || prep_ctrl_c;
-	(* keep = "true", dont_touch = "true" *) wire ce_q1_b1 = run_q1_b1 || prep_ctrl_qb2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q0_a0 = run_q0_a || prep_ctrl_a;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q0_a1 = run_q0_a1 || prep_ctrl_qa1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q0_b0 = run_q0_b || prep_ctrl_c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q0_b1 = run_q0_b1 || prep_ctrl_qb1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q1_a0 = run_q1_a || prep_ctrl_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q1_a1 = run_q1_a1 || prep_ctrl_qa2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q1_b0 = run_q1_b || prep_ctrl_c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire ce_q1_b1 = run_q1_b1 || prep_ctrl_qb2;
 	(* keep = "true" *) wire ce_q0_a = ce_q0_a0;
 	(* keep = "true" *) wire ce_q1_a = ce_q1_a0;
 	(* keep = "true" *) wire ce_r0   = run_r0 || prep_ctrl_a;

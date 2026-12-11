@@ -24,16 +24,25 @@ module atg_su_scrub #(
 	input wire rst_n,
 	input wire start,
 	output reg on,
-	(* dont_touch = "true" *) output reg [AW-1:0] a
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	output reg [AW-1:0] a
 );
 	wire [AW-1:0] a_next;
 	wire a_co_unused;
 	am_add #(.W(AW)) u_a (.a(a), .b({AW{1'b0}}), .ci(1'b1), .s(a_next), .co(a_co_unused));
 
-	(* dont_touch = "true" *) reg on_int;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	reg on_int;
 	reg a_last_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] en_post_sc;
-	(* dont_touch = "true" *) wire rst_p = !rst_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire rst_p = !rst_n;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			en_post_sc <= 4'd0;

@@ -145,7 +145,7 @@ module atg_tlb_l2 #(
 
 	/* Replacement pointer per set distributed into 16 slices */
 	wire [31:0] sl_cur_ptr_out;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] r_cur_ptr_g;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r_cur_ptr_g0, r_cur_ptr_g1, r_cur_ptr_g2, r_cur_ptr_g3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r_cur_ptr_w0, r_cur_ptr_w1, r_cur_ptr_w2, r_cur_ptr_w3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r_cur_ptr_inc [0:7];
 
@@ -155,12 +155,15 @@ module atg_tlb_l2 #(
 	(* max_fanout = 16 *) reg [PPN_BITS-1:0] r_ref_pfn;
 	(* max_fanout = 16 *) reg [5:0]          r_ref_flags;
 
-	wire [1:0] cur_ptr_w0, cur_ptr_w1, cur_ptr_w2, cur_ptr_w3, cur_ptr_g, cur_ptr_g2;
+	wire [1:0] cur_ptr_w0, cur_ptr_w1, cur_ptr_w2, cur_ptr_w3, cur_ptr_g;
 
 	integer gpi;
 	always @(posedge clk_l2 or posedge rst_l2_int) begin
 		if (rst_l2_int) begin
-			r_cur_ptr_g    <= 32'd0;
+			r_cur_ptr_g0   <= 2'd0;
+			r_cur_ptr_g1   <= 2'd0;
+			r_cur_ptr_g2   <= 2'd0;
+			r_cur_ptr_g3   <= 2'd0;
 			r_cur_ptr_w0   <= 2'd0;
 			r_cur_ptr_w1   <= 2'd0;
 			r_cur_ptr_w2   <= 2'd0;
@@ -173,13 +176,16 @@ module atg_tlb_l2 #(
 			r_ref_pfn      <= {PPN_BITS{1'b0}};
 			r_ref_flags    <= 6'd0;
 		end else begin
-			r_cur_ptr_g    <= {16{cur_ptr_g}};
+			r_cur_ptr_g0   <= cur_ptr_g;
+			r_cur_ptr_g1   <= cur_ptr_g;
+			r_cur_ptr_g2   <= cur_ptr_g;
+			r_cur_ptr_g3   <= cur_ptr_g;
 			r_cur_ptr_w0   <= cur_ptr_w0;
 			r_cur_ptr_w1   <= cur_ptr_w1;
 			r_cur_ptr_w2   <= cur_ptr_w2;
 			r_cur_ptr_w3   <= cur_ptr_w3;
 			for (gpi = 0; gpi < 8; gpi = gpi + 1)
-				r_cur_ptr_inc[gpi] <= cur_ptr_g2;
+				r_cur_ptr_inc[gpi] <= cur_ptr_g;
 			r_ref_sess_ram   <= refill_session;
 			r_ref_sess_ram_b <= refill_session;
 			r_ref_vpn      <= refill_vpn[VPN_BITS-1:6];
@@ -221,9 +227,6 @@ module atg_tlb_l2 #(
 				);
 			end
 		end
-		wire [1:0] ref_45_b;
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b0 (.I0(refill_set_in[4]), .O(ref_45_b[0]));
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b1 (.I0(refill_set_in[5]), .O(ref_45_b[1]));
 		for (gcpb = 0; gcpb < 2; gcpb = gcpb + 1) begin : g_pf
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw0 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
@@ -238,22 +241,17 @@ module atg_tlb_l2 #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w2[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w2[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw3 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w3[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w3[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g[gcpb])
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg2 (
-				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
-				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g2[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g[gcpb])
 			);
 		end
 	endgenerate
@@ -274,9 +272,6 @@ module atg_tlb_l2 #(
 				);
 			end
 		end
-		wire [1:0] ref_45_b;
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b0 (.I0(refill_set_in[4]), .O(ref_45_b[0]));
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_r45b1 (.I0(refill_set_in[5]), .O(ref_45_b[1]));
 		for (gcpb = 0; gcpb < 2; gcpb = gcpb + 1) begin : g_pf
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw0 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
@@ -291,22 +286,17 @@ module atg_tlb_l2 #(
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw2 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w2[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w2[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpw3 (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_w3[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_w3[gcpb])
 			);
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg (
 				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
 				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g[gcpb])
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_cpg2 (
-				.I0(grp_ptr[0][gcpb]), .I1(grp_ptr[1][gcpb]),
-				.I2(grp_ptr[2][gcpb]), .I3(grp_ptr[3][gcpb]),
-				.I4(ref_45_b[0]), .I5(ref_45_b[1]), .O(cur_ptr_g2[gcpb])
+				.I4(refill_set_in[4]), .I5(refill_set_in[5]), .O(cur_ptr_g[gcpb])
 			);
 		end
 	endgenerate
@@ -321,7 +311,6 @@ module atg_tlb_l2 #(
 	assign cur_ptr_w3[1] = sl_cur_ptr_out[refill_set_w3_flg_b[5:2]*2 + 1];
 	assign cur_ptr_g[0]  = sl_cur_ptr_out[refill_set_w0_vpn_c[5:2]*2];
 	assign cur_ptr_g[1]  = sl_cur_ptr_out[refill_set_w1_vpn_c[5:2]*2 + 1];
-	assign cur_ptr_g2 = cur_ptr_g;
 `endif
 	(* keep = "true", equivalent_register_removal = "no" *) reg we0_vpn_a, we0_vpn_b, we0_vpn_c, we0_sess;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we0_pfn_a, we0_pfn_b, we0_pfn_c, we0_pfn_d;
@@ -428,14 +417,10 @@ module atg_tlb_l2 #(
 			wire [5:0] wa1_v = (gvsl == 0) ? refill_set_w1_vpn_a : ((gvsl == 1) ? refill_set_w1_vpn_b : refill_set_w1_vpn_c);
 			wire [5:0] wa2_v = (gvsl == 0) ? refill_set_w2_vpn_a : ((gvsl == 1) ? refill_set_w2_vpn_b : refill_set_w2_vpn_c);
 			wire [5:0] wa3_v = (gvsl == 0) ? refill_set_w3_vpn_a : ((gvsl == 1) ? refill_set_w3_vpn_b : refill_set_w3_vpn_c);
-			wire [5:0] ra0_v = (gvsl == 2) ? lookup_set_w0_flg : lookup_set_w0_vpn;
-			wire [5:0] ra1_v = (gvsl == 2) ? lookup_set_w1_flg : lookup_set_w1_vpn;
-			wire [5:0] ra2_v = (gvsl == 2) ? lookup_set_w2_flg : lookup_set_w2_vpn;
-			wire [5:0] ra3_v = (gvsl == 2) ? lookup_set_w3_flg : lookup_set_w3_vpn;
-			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w0_vpn (.clk(clk_l2), .we(we0_v), .waddr(wa0_v), .din(r_ref_vpn[VB +: VW]), .raddr(ra0_v), .dout(dout0_vpn[VB +: VW]));
-			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w1_vpn (.clk(clk_l2), .we(we1_v), .waddr(wa1_v), .din(r_ref_vpn[VB +: VW]), .raddr(ra1_v), .dout(dout1_vpn[VB +: VW]));
-			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w2_vpn (.clk(clk_l2), .we(we2_v), .waddr(wa2_v), .din(r_ref_vpn[VB +: VW]), .raddr(ra2_v), .dout(dout2_vpn[VB +: VW]));
-			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w3_vpn (.clk(clk_l2), .we(we3_v), .waddr(wa3_v), .din(r_ref_vpn[VB +: VW]), .raddr(ra3_v), .dout(dout3_vpn[VB +: VW]));
+			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w0_vpn (.clk(clk_l2), .we(we0_v), .waddr(wa0_v), .din(r_ref_vpn[VB +: VW]), .raddr(lookup_set_w0_vpn), .dout(dout0_vpn[VB +: VW]));
+			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w1_vpn (.clk(clk_l2), .we(we1_v), .waddr(wa1_v), .din(r_ref_vpn[VB +: VW]), .raddr(lookup_set_w1_vpn), .dout(dout1_vpn[VB +: VW]));
+			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w2_vpn (.clk(clk_l2), .we(we2_v), .waddr(wa2_v), .din(r_ref_vpn[VB +: VW]), .raddr(lookup_set_w2_vpn), .dout(dout2_vpn[VB +: VW]));
+			atg_ram64x1d_array #(.WIDTH(VW)) u_ram_w3_vpn (.clk(clk_l2), .we(we3_v), .waddr(wa3_v), .din(r_ref_vpn[VB +: VW]), .raddr(lookup_set_w3_vpn), .dout(dout3_vpn[VB +: VW]));
 		end
 
 		for (gpsl = 0; gpsl < N_PFN_SL; gpsl = gpsl + 1) begin : g_pfn_sl
@@ -475,10 +460,10 @@ module atg_tlb_l2 #(
 
 	/* Distributed session RAMs (read path for Stage 1 tag compare, eliminates 256-bit muxes) */
 	wire [3:0] dout0_sess, dout1_sess, dout2_sess, dout3_sess;
-	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w0_sess (.clk(clk_l2), .we(we0_sess), .waddr(refill_set_w0_vpn_c), .din(r_ref_sess_ram), .raddr(lookup_set_w0_sl), .dout(dout0_sess));
-	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w1_sess (.clk(clk_l2), .we(we1_sess), .waddr(refill_set_w1_vpn_c), .din(r_ref_sess_ram), .raddr(lookup_set_w1_sl), .dout(dout1_sess));
-	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w2_sess (.clk(clk_l2), .we(we2_sess), .waddr(refill_set_w2_vpn_c), .din(r_ref_sess_ram), .raddr(lookup_set_w2_sl), .dout(dout2_sess));
-	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w3_sess (.clk(clk_l2), .we(we3_sess), .waddr(refill_set_w3_vpn_c), .din(r_ref_sess_ram), .raddr(lookup_set_w3_sl), .dout(dout3_sess));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w0_sess (.clk(clk_l2), .we(we0_sess), .waddr(refill_set_w0_vpn_a), .din(r_ref_sess_ram), .raddr(lookup_set_w0_sl), .dout(dout0_sess));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w1_sess (.clk(clk_l2), .we(we1_sess), .waddr(refill_set_w1_vpn_a), .din(r_ref_sess_ram), .raddr(lookup_set_w1_sl), .dout(dout1_sess));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w2_sess (.clk(clk_l2), .we(we2_sess), .waddr(refill_set_w2_vpn_a), .din(r_ref_sess_ram), .raddr(lookup_set_w2_sl), .dout(dout2_sess));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w3_sess (.clk(clk_l2), .we(we3_sess), .waddr(refill_set_w3_vpn_a), .din(r_ref_sess_ram), .raddr(lookup_set_w3_sl), .dout(dout3_sess));
 
 	/* Replicated buffer trees for slice read selects (<= 10 fanout per buffer) */
 	wire [1:0] l2_set_w0_sl_g [0:7];
@@ -574,20 +559,6 @@ module atg_tlb_l2 #(
 	for (gsl = 0; gsl < 16; gsl = gsl + 1) begin : g_slice
 		wire [3:0] sl_id = gsl[3:0];
 
-		(* keep = "true", dont_touch = "true" *) wire [3:0] fl_sess_sl;
-		(* keep = "true", dont_touch = "true" *) wire       fl_trig_sl, fl_all_sl;
-`ifdef SYNTH_KINTEX7
-		genvar gfss;
-		for (gfss = 0; gfss < 4; gfss = gfss + 1) begin : g_fss_b
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fss_b (.I0(flush_session[gfss]), .O(fl_sess_sl[gfss]));
-		end
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ft_b (.I0(flush_trigger), .O(fl_trig_sl));
-		(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fa_b (.I0(flush_all), .O(fl_all_sl));
-`else
-		assign fl_sess_sl = flush_session;
-		assign fl_trig_sl = flush_trigger;
-		assign fl_all_sl  = flush_all;
-`endif
 		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_sl_sess_0, r_sl_sess_1, r_sl_sess_2, r_sl_sess_3;
 		(* keep = "true", equivalent_register_removal = "no" *) reg       r_sl_trig_0, r_sl_trig_1, r_sl_trig_2, r_sl_trig_3;
 		(* keep = "true", equivalent_register_removal = "no" *) reg       r_sl_all_0,  r_sl_all_1,  r_sl_all_2,  r_sl_all_3;
@@ -600,12 +571,12 @@ module atg_tlb_l2 #(
 				r_sl_all_0        <= 1'b0; r_sl_all_1  <= 1'b0; r_sl_all_2  <= 1'b0; r_sl_all_3  <= 1'b0;
 				sl_ref_sess_local <= 4'd0;
 			end else begin
-				r_sl_sess_0       <= fl_sess_sl; r_sl_sess_1 <= fl_sess_sl;
-				r_sl_sess_2       <= fl_sess_sl; r_sl_sess_3 <= fl_sess_sl;
-				r_sl_trig_0       <= fl_trig_sl; r_sl_trig_1 <= fl_trig_sl;
-				r_sl_trig_2       <= fl_trig_sl; r_sl_trig_3 <= fl_trig_sl;
-				r_sl_all_0        <= fl_all_sl;  r_sl_all_1  <= fl_all_sl;
-				r_sl_all_2        <= fl_all_sl;  r_sl_all_3  <= fl_all_sl;
+				r_sl_sess_0       <= flush_session; r_sl_sess_1 <= flush_session;
+				r_sl_sess_2       <= flush_session; r_sl_sess_3 <= flush_session;
+				r_sl_trig_0       <= flush_trigger; r_sl_trig_1 <= flush_trigger;
+				r_sl_trig_2       <= flush_trigger; r_sl_trig_3 <= flush_trigger;
+				r_sl_all_0        <= flush_all;     r_sl_all_1  <= flush_all;
+				r_sl_all_2        <= flush_all;     r_sl_all_3  <= flush_all;
 				sl_ref_sess_local <= (gsl < 8) ? r_ref_sess_ram : r_ref_sess_ram_b;
 			end
 		end
@@ -625,31 +596,32 @@ module atg_tlb_l2 #(
 		wire [1:0] sl_cur_ref_lo = ref_set_in_g[gsl >> 1];
 		wire [3:0] sl_cur_ref_hi = ref_set_hi_g[gsl >> 1];
 
-		wire [1:0] sl_cur_ptr_local = r_cur_ptr_g[gsl*2 +: 2];
+		wire [1:0] sl_cur_ptr_local =
+			(gsl < 4)  ? r_cur_ptr_g0 :
+			(gsl < 8)  ? r_cur_ptr_g1 :
+			(gsl < 12) ? r_cur_ptr_g2 : r_cur_ptr_g3;
 
 		wire sl_ref_we_in = (gsl < 4)  ? refill_we_sl0 :
 		                    (gsl < 8)  ? refill_we_sl1 :
 		                    (gsl < 12) ? refill_we_sl2 : refill_we_sl3;
 
 		/* Local registered match and lower set address to isolate fanout */
-		(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sl_cur_set_lo, sl_cur_set_lo_b;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sl_cur_set_lo;
 		(* keep = "true", equivalent_register_removal = "no" *) reg       sl_match_w01;
 		(* keep = "true", equivalent_register_removal = "no" *) reg       sl_match_w23;
 		(* keep = "true", equivalent_register_removal = "no" *) reg       sl_match_ptr;
 
 		always @(posedge clk_l2 or posedge rst_l2_int) begin
 			if (rst_l2_int) begin
-				sl_cur_set_lo   <= 2'd0;
-				sl_cur_set_lo_b <= 2'd0;
-				sl_match_w01    <= 1'b0;
-				sl_match_w23    <= 1'b0;
-				sl_match_ptr    <= 1'b0;
+				sl_cur_set_lo <= 2'd0;
+				sl_match_w01  <= 1'b0;
+				sl_match_w23  <= 1'b0;
+				sl_match_ptr  <= 1'b0;
 			end else begin
-				sl_cur_set_lo   <= sl_cur_ref_lo;
-				sl_cur_set_lo_b <= sl_cur_ref_lo;
-				sl_match_w01    <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
-				sl_match_w23    <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
-				sl_match_ptr    <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
+				sl_cur_set_lo <= sl_cur_ref_lo;
+				sl_match_w01  <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
+				sl_match_w23  <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
+				sl_match_ptr  <= (sl_cur_ref_hi == sl_id) & sl_ref_we_in;
 			end
 		end
 
@@ -714,12 +686,12 @@ module atg_tlb_l2 #(
 					sess1[sl_cur_set_lo] <= sl_ref_sess_local;
 				end
 				if (we_sl2) begin
-					v2[sl_cur_set_lo_b]    <= 1'b1;
-					sess2[sl_cur_set_lo_b] <= sl_ref_sess_local;
+					v2[sl_cur_set_lo]    <= 1'b1;
+					sess2[sl_cur_set_lo] <= sl_ref_sess_local;
 				end
 				if (we_sl3) begin
-					v3[sl_cur_set_lo_b]    <= 1'b1;
-					sess3[sl_cur_set_lo_b] <= sl_ref_sess_local;
+					v3[sl_cur_set_lo]    <= 1'b1;
+					sess3[sl_cur_set_lo] <= sl_ref_sess_local;
 				end
 			end
 		end
@@ -789,6 +761,7 @@ module atg_tlb_l2 #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg                r1_v0, r1_v1, r1_v2, r1_v3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_L2_OUT_SL:0] r1_v0_sl, r1_v1_sl, r1_v2_sl, r1_v3_sl;
 	(* max_fanout = 16 *) reg [TAG_W-1:0]    r1_tag0, r1_tag1, r1_tag2, r1_tag3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0]    r1_tag0_n, r1_tag1_n, r1_tag2_n, r1_tag3_n;
 	(* max_fanout = 16 *) reg [PPN_BITS-1:0] r1_pfn0, r1_pfn1, r1_pfn2, r1_pfn3;
 	(* max_fanout = 16 *) reg [5:0]          r1_flags0, r1_flags1, r1_flags2, r1_flags3;
 
@@ -840,6 +813,10 @@ module atg_tlb_l2 #(
 		r1_tag1   <= {read_sess1, dout1_vpn};
 		r1_tag2   <= {read_sess2, dout2_vpn};
 		r1_tag3   <= {read_sess3, dout3_vpn};
+		r1_tag0_n <= ~{read_sess0, dout0_vpn};
+		r1_tag1_n <= ~{read_sess1, dout1_vpn};
+		r1_tag2_n <= ~{read_sess2, dout2_vpn};
+		r1_tag3_n <= ~{read_sess3, dout3_vpn};
 		r1_pfn0   <= dout0_pfn;
 		r1_pfn1   <= dout1_pfn;
 		r1_pfn2   <= dout2_pfn;
@@ -1103,10 +1080,10 @@ module atg_tlb_l2 #(
 	generate
 		for (gk2 = 0; gk2 < N_L2_CMP; gk2 = gk2 + 1) begin : g_l2_pad
 			if (gk2 < TAG_W) begin : g_t
-				assign l2_eq0_pad[gk2] = ~(r1_tag0[gk2] ^ r1_lookup_tag_w0[gk2]);
-				assign l2_eq1_pad[gk2] = ~(r1_tag1[gk2] ^ r1_lookup_tag_w1[gk2]);
-				assign l2_eq2_pad[gk2] = ~(r1_tag2[gk2] ^ r1_lookup_tag_w2[gk2]);
-				assign l2_eq3_pad[gk2] = ~(r1_tag3[gk2] ^ r1_lookup_tag_w3[gk2]);
+				assign l2_eq0_pad[gk2] = ~((r1_tag0[gk2] & r1_lookup_tag_n0[gk2]) | (r1_tag0_n[gk2] & r1_lookup_tag_w0[gk2]));
+				assign l2_eq1_pad[gk2] = ~((r1_tag1[gk2] & r1_lookup_tag_n1[gk2]) | (r1_tag1_n[gk2] & r1_lookup_tag_w1[gk2]));
+				assign l2_eq2_pad[gk2] = ~((r1_tag2[gk2] & r1_lookup_tag_n2[gk2]) | (r1_tag2_n[gk2] & r1_lookup_tag_w2[gk2]));
+				assign l2_eq3_pad[gk2] = ~((r1_tag3[gk2] & r1_lookup_tag_n3[gk2]) | (r1_tag3_n[gk2] & r1_lookup_tag_w3[gk2]));
 			end else begin : g_c
 				assign l2_eq0_pad[gk2] = 1'b1;
 				assign l2_eq1_pad[gk2] = 1'b1;

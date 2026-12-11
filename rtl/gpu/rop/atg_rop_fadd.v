@@ -106,11 +106,42 @@ module atg_rop_fadd #(
 `endif
 	wire ea_lt_eb = dab_bo_unused;
 
-	/* 31-bit magnitude comparison using single-CARRY4 am_sub (0 pre/post LUTs) */
-	wire [30:0] altb_d_unused, altb_dy_unused;
-	wire altb1_w, altb1_my_w;
-	am_sub #(.W(31)) u_altb   (.a(i_a[30:0]), .b(i_b[30:0]), .bi(1'b0), .d(altb_d_unused),  .bo(altb1_w));
-	am_sub #(.W(31)) u_altb_y (.a(i_a[30:0]), .b(i_b[30:0]), .bi(1'b0), .d(altb_dy_unused), .bo(altb1_my_w));
+	/* Pure-LUT 31-bit magnitude comparison (Level 1..3 -> folded into Level 4 muxes) */
+	(* keep = "true" *) wire [10:0] lt0, eq0;
+	generate
+	for (gc = 0; gc < 10; gc = gc + 1) begin : g_cmp_s0
+		wire [2:0] sa = i_a[3 * gc +: 3];
+		wire [2:0] sb = i_b[3 * gc +: 3];
+		assign eq0[gc] = (sa == sb);
+		assign lt0[gc] = (~sa[2] & sb[2]) |
+			((sa[2] ~^ sb[2]) & ((~sa[1] & sb[1]) | ((sa[1] ~^ sb[1]) & (~sa[0] & sb[0]))));
+	end
+	endgenerate
+	assign eq0[10] = (i_a[30] == i_b[30]);
+	assign lt0[10] = (~i_a[30] & i_b[30]);
+
+	(* keep = "true" *) wire [3:0] lt1, eq1;
+	generate
+	for (gc = 0; gc < 3; gc = gc + 1) begin : g_cmp_s1
+		assign eq1[gc] = eq0[3 * gc + 2] & eq0[3 * gc + 1] & eq0[3 * gc];
+		assign lt1[gc] = lt0[3 * gc + 2] | (eq0[3 * gc + 2] & lt0[3 * gc + 1]) |
+			(eq0[3 * gc + 2] & eq0[3 * gc + 1] & lt0[3 * gc]);
+	end
+	endgenerate
+	assign eq1[3] = eq0[10] & eq0[9];
+	assign lt1[3] = lt0[10] | (eq0[10] & lt0[9]);
+
+	/* Replicated Level-3 comparator terms (each <= 4 inputs per bit slice, fanout <= 12) */
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [11:0] lt_hi_r, lt_lo_r;
+	generate
+	for (gc = 0; gc < 12; gc = gc + 1) begin : g_cmp_s2_rep
+		assign lt_hi_r[gc] = lt1[3] | (eq1[3] & lt1[2]);
+		assign lt_lo_r[gc] = eq1[3] & eq1[2] & (lt1[1] | (eq1[1] & lt1[0]));
+	end
+	endgenerate
 
 	function [3:0] fadd_cla3;
 		input [2:0] a, b;
@@ -153,10 +184,15 @@ module atg_rop_fadd #(
 	wire sp_zero1_w = !sp_nan1_w && !sp_inf1_w && (za && zb);
 	wire sp1_w      = sp_nan1_w || sp_inf1_w || sp_zero1_w;
 
-	(* keep = "true", dont_touch = "true" *) wire sx_norm1_w = altb1_w ? b_sign : i_a[31];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire sx_norm1_w = (lt_hi_r[1] | lt_lo_r[1]) ? b_sign : i_a[31];
 	wire sp_sx1_w   = !sp_nan1_w && (inf_a ? i_a[31] : inf_b ? b_sign : (i_a[31] && b_sign));
 	wire sub1_w     = (i_a[31] != b_sign);
 	wire y_zero1_w  = za || zb;
+	wire altb1_w    = lt_hi_r[0] | lt_lo_r[0];
+	wire altb1_my_w = lt_hi_r[2] | lt_lo_r[2];
 
 	/* Direct 5-bit difference + [7:5] in-range check for d1_coarse_oh_w (<= 10 cmos3, 0 extra FO on ea/eb) */
 	wire d_b2_ab = (ea[1:0] < eb[1:0]);
@@ -223,19 +259,58 @@ module atg_rop_fadd #(
 
 	(* keep = "true" *) reg r_v1, r_sp1, r_sp_nan1, r_sp_inf1, r_sx_norm1, r_sp_sx1;
 	(* keep = "true" *) reg r_ealtb1, r_dab_hi1, r_dba_hi1, r_dab_cc1, r_dba_cc1, r_cc_en1;
-	(* keep = "true", dont_touch = "true" *) reg r_ealtb_lo_a, r_ealtb_lo_b, r_ealtb_mid_a, r_ealtb_mid_b;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_ealtb_y;
-	(* keep = "true", dont_touch = "true" *) reg r_y_zero1_a, r_y_zero1_b;
-	(* keep = "true", dont_touch = "true" *) reg r_sub1_a, r_sub1_b, r_sub1_c, r_sub1_d, r_sub1_e;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] r_d1_a, r_d1_b, r_d1_c, r_d1_d;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_d1_lo_oh_a, r_d1_lo_oh_b, r_d1_mid_oh_a, r_d1_mid_oh_b;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_d1_lo_dba_a, r_d1_lo_dba_b, r_d1_mid_dba_a, r_d1_mid_dba_b;
-	(* keep = "true", dont_touch = "true" *) reg [6:0] r_d1_coarse_oh_a, r_d1_coarse_oh_b;
-	(* keep = "true", dont_touch = "true" *) reg r_d1_e0, r_d1_f0;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_d1_e0_rep;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] r_altb_ex;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_altb_mx;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_altb_my;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_ealtb_lo_a, r_ealtb_lo_b, r_ealtb_mid_a, r_ealtb_mid_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] r_ealtb_y;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_y_zero1_a, r_y_zero1_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_sub1_a, r_sub1_b, r_sub1_c, r_sub1_d, r_sub1_e;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [4:0] r_d1_a, r_d1_b, r_d1_c, r_d1_d;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] r_d1_lo_oh_a, r_d1_lo_oh_b, r_d1_mid_oh_a, r_d1_mid_oh_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] r_d1_lo_dba_a, r_d1_lo_dba_b, r_d1_mid_dba_a, r_d1_mid_dba_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [6:0] r_d1_coarse_oh_a, r_d1_coarse_oh_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_d1_e0, r_d1_f0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0] r_d1_e0_rep;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0] r_altb_ex;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] r_altb_mx;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0] r_altb_my;
 	reg [7:0]  r_ea1, r_eb1;
 	reg [22:0] r_ma1, r_mb1;
 
@@ -260,7 +335,7 @@ module atg_rop_fadd #(
 			r_sub1_d    <= sub1_w;
 			r_sub1_e    <= sub1_w;
 			r_altb_ex   <= {2{altb1_w}};
-			r_altb_mx   <= {8{altb1_w}};
+			r_altb_mx   <= {4{altb1_w}};
 			r_altb_my   <= {8{altb1_my_w}};
 		end
 		if (en_s1[1]) begin
@@ -313,20 +388,6 @@ module atg_rop_fadd #(
 		if (en_s1[8]) r_mb1[22:19] <= b_in[22:19];
 	end
 
-	reg [1:0] r_st_full_a, r_st_full_b, r_st_part_a, r_st_part_b;
-	always @(posedge clk) begin
-		if (en_s1[4]) begin
-			r_st_full_a[0] <= |i_a[3:0];
-			r_st_full_b[0] <= |b_in[3:0];
-			r_st_part_a[0] <= i_a[0] || ((!d1_w[1] || !d1_w[0]) && i_a[1]) || ((d1_w[1] ^ d1_w[0]) && i_a[2]) || ((d1_w[1] && !d1_w[0]) && i_a[3]);
-			r_st_part_b[0] <= b_in[0] || ((!d1_w[1] || !d1_w[0]) && b_in[1]) || ((d1_w[1] ^ d1_w[0]) && b_in[2]) || ((d1_w[1] && !d1_w[0]) && b_in[3]);
-			r_st_full_a[1] <= |i_a[7:4];
-			r_st_full_b[1] <= |b_in[7:4];
-			r_st_part_a[1] <= i_a[4] || ((!d1_w[1] || !d1_w[0]) && i_a[5]) || ((d1_w[1] ^ d1_w[0]) && i_a[6]) || ((d1_w[1] && !d1_w[0]) && i_a[7]);
-			r_st_part_b[1] <= b_in[4] || ((!d1_w[1] || !d1_w[0]) && b_in[5]) || ((d1_w[1] ^ d1_w[0]) && b_in[6]) || ((d1_w[1] && !d1_w[0]) && b_in[7]);
-		end
-	end
-
 	wire v1          = r_v1;
 	wire sp1         = r_sp1;
 	wire sp_nan1     = r_sp_nan1;
@@ -350,7 +411,7 @@ module atg_rop_fadd #(
 		assign ex1[gc] = r_altb_ex[gc / 4] ? r_eb1[gc] : r_ea1[gc];
 	end
 	for (gc = 0; gc < 23; gc = gc + 1) begin : g_m1_s2
-		assign mx1[gc] = r_altb_mx[gc / 3] ? r_mb1[gc] : r_ma1[gc];
+		assign mx1[gc] = r_altb_mx[gc / 6] ? r_mb1[gc] : r_ma1[gc];
 		assign my1[gc] = r_altb_my[gc / 3] ? r_ma1[gc] : r_mb1[gc];
 	end
 	endgenerate
@@ -431,29 +492,16 @@ module atg_rop_fadd #(
 	assign shr_2 = shr_w;
 `endif
 
-	(* keep = "true", dont_touch = "true" *) wire [5:0] st_full, st_part;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [5:0] st_full, st_part;
 	genvar gs;
 	generate
-	for (gs = 0; gs < 2; gs = gs + 1) begin : g_stk_pre
-		assign st_full[gs] = r_altb_my[gs] ? r_st_full_a[gs] : r_st_full_b[gs];
-		assign st_part[gs] = r_altb_my[gs] ? r_st_part_a[gs] : r_st_part_b[gs];
-	end
-	for (gs = 2; gs < 6; gs = gs + 1) begin : g_stk_chunk
+	for (gs = 0; gs < 6; gs = gs + 1) begin : g_stk_chunk
 		wire [3:0] ch = my1[4 * gs +: 4];
 		assign st_full[gs] = |ch;
-`ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAFFFEFEFEEEEE)) u_stp (
-			.I0(ch[0]), .I1(ch[1]), .I2(ch[2]), .I3(ch[3]),
-			.I4(d1_c[0]), .I5(d1_c[1]), .O(st_part[gs])
-		);
-`elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAFFFEFEFEEEEE)) u_stp (
-			.I0(ch[0]), .I1(ch[1]), .I2(ch[2]), .I3(ch[3]),
-			.I4(d1_c[0]), .I5(d1_c[1]), .O(st_part[gs])
-		);
-`else
 		assign st_part[gs] = ch[0] || ((!d1_c[1] || !d1_c[0]) && ch[1]) || ((d1_c[1] ^ d1_c[0]) && ch[2]) || ((d1_c[1] && !d1_c[0]) && ch[3]);
-`endif
 	end
 	endgenerate
 
@@ -466,68 +514,34 @@ module atg_rop_fadd #(
 	wire d1_ge23 = d1_c[4] & (d1_c[3] | (&d1_c[2:0]));
 	wire d1_ge27 = d1_c[4] & d1_c[3] & (d1_c[2] | (d1_c[1] & d1_c[0]));
 
-	(* keep = "true", dont_touch = "true" *) wire [1:0] stk_pair;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [2:0] stk_pair;
 	assign stk_pair[0] = ((d1_ge3 & !d1_ge7)  & st_part[0]) | ((d1_ge7  & !d1_ge11) & (st_full[0] | st_part[1])) | (d1_ge11 & (st_full[0] | st_full[1]));
-`ifdef SYNTH_KINTEX7
-	wire stk_p1_s0 = (d1_ge11 & !d1_ge15) | d1_ge19;
-	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFCCFCFCAAAA0000)) u_stk_p1 (
-		.I0(st_part[2]), .I1(st_full[2]), .I2(st_part[3]), .I3(st_full[3]),
-		.I4(stk_p1_s0), .I5(d1_ge15), .O(stk_pair[1])
-	);
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire stk_p1_s0 = (d1_ge11 & !d1_ge15) | d1_ge19;
-	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFCCFCFCAAAA0000)) u_stk_p1 (
-		.I0(st_part[2]), .I1(st_full[2]), .I2(st_part[3]), .I3(st_full[3]),
-		.I4(stk_p1_s0), .I5(d1_ge15), .O(stk_pair[1])
-	);
-`else
 	assign stk_pair[1] = ((d1_ge11 & !d1_ge15) & st_part[2]) | ((d1_ge15 & !d1_ge19) & (st_full[2] | st_part[3])) | (d1_ge19 & (st_full[2] | st_full[3]));
-`endif
+	assign stk_pair[2] = ((d1_ge19 & !d1_ge23) & st_part[4]) | ((d1_ge23 & !d1_ge27) & (st_full[4] | st_part[5])) | (d1_ge27 & (st_full[4] | st_full[5]));
 
-	(* keep = "true", dont_touch = "true" *) wire clr_sel_0 = ealtb1 ? dba_hi1 : dab_hi1;
-	(* keep = "true", dont_touch = "true" *) wire stk_g4 = ((d1_ge19 & !d1_ge23) & st_part[4]) | (d1_ge23 & st_full[4]);
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire stk_g5;
-	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'hFFFFCCA0)) u_stk_g5 (
-		.I0(st_part[5]), .I1(st_full[5]), .I2(d1_ge23), .I3(d1_ge27), .I4(clr_sel_0),
-		.O(stk_g5)
-	);
-`elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire stk_g5;
-	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'hFFFFCCA0)) u_stk_g5 (
-		.I0(st_part[5]), .I1(st_full[5]), .I2(d1_ge23), .I3(d1_ge27), .I4(clr_sel_0),
-		.O(stk_g5)
-	);
-`else
-	(* keep = "true", dont_touch = "true" *) wire stk_g5 = clr_sel_0 | ((d1_ge23 & !d1_ge27) & st_part[5]) | (d1_ge27 & st_full[5]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
 `endif
-	(* keep = "true", dont_touch = "true" *) wire [3:0] y_clr_rep;
+	wire clr_sel_0 = ealtb1 ? dba_hi1 : dab_hi1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [3:0] y_clr_rep;
 	assign y_clr_rep[0] = y_zero1_a || (r_ealtb_y[0] ? dba_hi1 : dab_hi1);
 	assign y_clr_rep[1] = y_zero1_a || (r_ealtb_y[1] ? dba_hi1 : dab_hi1);
 	assign y_clr_rep[2] = y_zero1_b || (r_ealtb_y[2] ? dba_hi1 : dab_hi1);
 	assign y_clr_rep[3] = y_zero1_b || (r_ealtb_y[3] ? dba_hi1 : dab_hi1);
 
-`ifdef SYNTH_KINTEX7
-	wire py2_bit0_x;
-	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAAAAB55555554)) u_py2_b0 (
-		.I0(y_zero1_a), .I1(stk_pair[0]), .I2(stk_pair[1]),
-		.I3(stk_g4), .I4(stk_g5), .I5(sub1_a),
-		.O(py2_bit0_x)
-	);
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire py2_bit0_x;
-	(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hAAAAAAAB55555554)) u_py2_b0 (
-		.I0(y_zero1_a), .I1(stk_pair[0]), .I2(stk_pair[1]),
-		.I3(stk_g4), .I4(stk_g5), .I5(sub1_a),
-		.O(py2_bit0_x)
-	);
-`else
-	wire py2_bit0_x = (!y_zero1_a && (stk_pair[0] || stk_pair[1] || stk_g4 || stk_g5)) ^ sub1_a;
-`endif
+	wire stk_p01 = clr_sel_0 || stk_pair[0];
+	wire stk_p2z = stk_pair[1] || stk_pair[2];
+	wire py2_bit0 = !y_zero1_a && (stk_p01 || stk_p2z);
 	wire [13:0] py2_raw_lo = {
 		y_clr_rep[1] ? 6'd0 : shr_1[13:8],
 		y_clr_rep[0] ? 7'd0 : shr_0[7:1],
-		py2_bit0_x
+		py2_bit0
 	};
 	wire [26:14] py2_raw_hi = {
 		y_clr_rep[3] ? 7'd0 : shr_2[26:20],
@@ -669,19 +683,27 @@ module atg_rop_fadd #(
 	wire close_cand2_w = close_cand1;
 	wire [7:0] ex2_w   = ex1;
 	wire [26:0] px2_w  = {mx1, 3'b000};
-	(* keep = "true" *) wire [26:0] py2_w = {
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [26:0] py2_w = {
 		py2_raw[26:18] ^ {9{sub1_c}},
 		py2_raw[17:9]  ^ {9{sub1_b}},
-		py2_raw[8:1]   ^ {8{sub1_a}},
-		py2_raw[0]
+		py2_raw[8:0]   ^ {9{sub1_a}}
 	};
 
 	reg r_v2, r_sp2, r_sp_nan2, r_sp_inf2, r_sx2, r_close_cand2;
-	(* keep = "true", dont_touch = "true" *) reg r_sub2_a, r_sub2_b, r_sub2_c, r_sub2_ci, r_sub2_ci0, r_sub2_ci1a, r_sub2_ci1b, r_sub2_ci2a, r_sub2_ci2b, r_sub2_ci3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_sub2_a, r_sub2_b, r_sub2_c, r_sub2_ci, r_sub2_ci0, r_sub2_ci1a, r_sub2_ci1b, r_sub2_ci2a, r_sub2_ci2b, r_sub2_ci3;
 	reg [7:0] r_ex2, r_ex2_p1, r_ex2_sub1;
 	reg [26:0] r_px2, r_py2;
 	reg [24:0] r_close_diff2;
-	(* keep = "true", dont_touch = "true" *) reg r_cdiff24_a, r_cdiff24_b, r_cdiff24_c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_cdiff24_a, r_cdiff24_b, r_cdiff24_c;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1008,7 +1030,10 @@ module atg_rop_fadd #(
 `endif
 
 	/* 3-level nibble LZC on registered close_diff2[24:0] (3 LUT levels max, 0 CARRY4s) */
-	(* keep = "true", dont_touch = "true" *) wire [5:0] nib_nz;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [5:0] nib_nz;
 	(* keep = "true" *) wire [5:0] n_oh0, n_oh1, n_oh2, n_oh3;
 	generate
 	for (gs = 0; gs < 6; gs = gs + 1) begin : g_lzc_nib
@@ -1021,19 +1046,55 @@ module atg_rop_fadd #(
 	end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n5 = close_diff2[23] ? 5'd1  : close_diff2[22] ? 5'd2  : close_diff2[21] ? 5'd3  : 5'd4;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n4 = close_diff2[19] ? 5'd5  : close_diff2[18] ? 5'd6  : close_diff2[17] ? 5'd7  : 5'd8;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n3 = close_diff2[15] ? 5'd9  : close_diff2[14] ? 5'd10 : close_diff2[13] ? 5'd11 : 5'd12;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n2 = close_diff2[11] ? 5'd13 : close_diff2[10] ? 5'd14 : close_diff2[9]  ? 5'd15 : 5'd16;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n1 = close_diff2[7]  ? 5'd17 : close_diff2[6]  ? 5'd18 : close_diff2[5]  ? 5'd19 : 5'd20;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_n0 = close_diff2[3]  ? 5'd21 : close_diff2[2]  ? 5'd22 : close_diff2[1]  ? 5'd23 : 5'd24;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n5 = close_diff2[23] ? 5'd1  : close_diff2[22] ? 5'd2  : close_diff2[21] ? 5'd3  : 5'd4;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n4 = close_diff2[19] ? 5'd5  : close_diff2[18] ? 5'd6  : close_diff2[17] ? 5'd7  : 5'd8;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n3 = close_diff2[15] ? 5'd9  : close_diff2[14] ? 5'd10 : close_diff2[13] ? 5'd11 : 5'd12;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n2 = close_diff2[11] ? 5'd13 : close_diff2[10] ? 5'd14 : close_diff2[9]  ? 5'd15 : 5'd16;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n1 = close_diff2[7]  ? 5'd17 : close_diff2[6]  ? 5'd18 : close_diff2[5]  ? 5'd19 : 5'd20;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_n0 = close_diff2[3]  ? 5'd21 : close_diff2[2]  ? 5'd22 : close_diff2[1]  ? 5'd23 : 5'd24;
 
-	(* keep = "true", dont_touch = "true" *) wire hi_nz  = close_diff2[24] | nib_nz[5] | nib_nz[4];
-	(* keep = "true", dont_touch = "true" *) wire mid_nz = nib_nz[3] | nib_nz[2];
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_hi  = close_diff2[24] ? 5'd0 : (nib_nz[5] ? lz_n5 : lz_n4);
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_mid = nib_nz[3] ? lz_n3 : lz_n2;
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz_lo  = nib_nz[1] ? lz_n1 : (nib_nz[0] ? lz_n0 : 5'd27);
-	(* keep = "true", dont_touch = "true" *) wire [4:0] lz = hi_nz ? lz_hi : (mid_nz ? lz_mid : lz_lo);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire hi_nz  = close_diff2[24] | nib_nz[5] | nib_nz[4];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire mid_nz = nib_nz[3] | nib_nz[2];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_hi  = close_diff2[24] ? 5'd0 : (nib_nz[5] ? lz_n5 : lz_n4);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_mid = nib_nz[3] ? lz_n3 : lz_n2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz_lo  = nib_nz[1] ? lz_n1 : (nib_nz[0] ? lz_n0 : 5'd27);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [4:0] lz = hi_nz ? lz_hi : (mid_nz ? lz_mid : lz_lo);
 
 	wire p54_nz = nib_nz[5] | nib_nz[4];
 	wire p32_nz = nib_nz[3] | nib_nz[2];
@@ -1041,20 +1102,23 @@ module atg_rop_fadd #(
 	wire [3:0] p54_oh = {nib_nz[5] ? n_oh3[5] : n_oh3[4], nib_nz[5] ? n_oh2[5] : n_oh2[4], nib_nz[5] ? n_oh1[5] : n_oh1[4], nib_nz[5] ? n_oh0[5] : n_oh0[4]};
 	wire [3:0] p32_oh = {nib_nz[3] ? n_oh3[3] : n_oh3[2], nib_nz[3] ? n_oh2[3] : n_oh2[2], nib_nz[3] ? n_oh1[3] : n_oh1[2], nib_nz[3] ? n_oh0[3] : n_oh0[2]};
 	wire [3:0] p10_oh = {nib_nz[1] ? n_oh3[1] : n_oh3[0], nib_nz[1] ? n_oh2[1] : n_oh2[0], nib_nz[1] ? n_oh1[1] : n_oh1[0], nib_nz[1] ? n_oh0[1] : n_oh0[0]};
-	wire p54_sh0 = p54_oh[1] | p54_oh[3], p54_sh1 = p54_oh[2] | p54_oh[3];
-	wire p32_sh0 = p32_oh[1] | p32_oh[3], p32_sh1 = p32_oh[2] | p32_oh[3];
-	wire p10_sh0 = p10_oh[1] | p10_oh[3], p10_sh1 = p10_oh[2] | p10_oh[3];
-	(* keep = "true" *) wire [1:0] lz10_sh_a = {
-		!r_cdiff24_a && (p54_nz ? p54_sh1 : (p32_nz ? p32_sh1 : (p10_nz ? p10_sh1 : 1'b1))),
-		!r_cdiff24_a && (p54_nz ? p54_sh0 : (p32_nz ? p32_sh0 : (p10_nz ? p10_sh0 : 1'b1)))
+	wire [3:0] lz10_oh_a = {
+		!r_cdiff24_a && (p54_nz ? p54_oh[3] : (p32_nz ? p32_oh[3] : (p10_nz ? p10_oh[3] : 1'b1))),
+		!r_cdiff24_a && (p54_nz ? p54_oh[2] : (p32_nz ? p32_oh[2] : (p10_nz && p10_oh[2]))),
+		!r_cdiff24_a && (p54_nz ? p54_oh[1] : (p32_nz ? p32_oh[1] : (p10_nz && p10_oh[1]))),
+		 r_cdiff24_a || (p54_nz ? p54_oh[0] : (p32_nz ? p32_oh[0] : (p10_nz && p10_oh[0])))
 	};
-	(* keep = "true" *) wire [1:0] lz10_sh_b = {
-		!r_cdiff24_b && (p54_nz ? p54_sh1 : (p32_nz ? p32_sh1 : (p10_nz ? p10_sh1 : 1'b1))),
-		!r_cdiff24_b && (p54_nz ? p54_sh0 : (p32_nz ? p32_sh0 : (p10_nz ? p10_sh0 : 1'b1)))
+	wire [3:0] lz10_oh_b = {
+		!r_cdiff24_b && (p54_nz ? p54_oh[3] : (p32_nz ? p32_oh[3] : (p10_nz ? p10_oh[3] : 1'b1))),
+		!r_cdiff24_b && (p54_nz ? p54_oh[2] : (p32_nz ? p32_oh[2] : (p10_nz && p10_oh[2]))),
+		!r_cdiff24_b && (p54_nz ? p54_oh[1] : (p32_nz ? p32_oh[1] : (p10_nz && p10_oh[1]))),
+		 r_cdiff24_b || (p54_nz ? p54_oh[0] : (p32_nz ? p32_oh[0] : (p10_nz && p10_oh[0])))
 	};
-	(* keep = "true" *) wire [1:0] lz10_sh_c = {
-		!r_cdiff24_c && (p54_nz ? p54_sh1 : (p32_nz ? p32_sh1 : (p10_nz ? p10_sh1 : 1'b1))),
-		!r_cdiff24_c && (p54_nz ? p54_sh0 : (p32_nz ? p32_sh0 : (p10_nz ? p10_sh0 : 1'b1)))
+	wire [3:0] lz10_oh_c = {
+		!r_cdiff24_c && (p54_nz ? p54_oh[3] : (p32_nz ? p32_oh[3] : (p10_nz ? p10_oh[3] : 1'b1))),
+		!r_cdiff24_c && (p54_nz ? p54_oh[2] : (p32_nz ? p32_oh[2] : (p10_nz && p10_oh[2]))),
+		!r_cdiff24_c && (p54_nz ? p54_oh[1] : (p32_nz ? p32_oh[1] : (p10_nz && p10_oh[1]))),
+		 r_cdiff24_c || (p54_nz ? p54_oh[0] : (p32_nz ? p32_oh[0] : (p10_nz && p10_oh[0])))
 	};
 
 	wire is_close3_w = close_cand2 && (close_diff2[24:23] == 2'b00);
@@ -1076,19 +1140,31 @@ module atg_rop_fadd #(
 	wire [24:0] nl_s1_3_w;
 	generate
 	for (gs = 0; gs < 25; gs = gs + 1) begin : g_nls1_s3
-		wire [1:0] sh_sel = (gs < 9) ? lz10_sh_a : (gs < 17) ? lz10_sh_b : lz10_sh_c;
-		assign nl_s1_3_w[gs] = (sh_sel == 2'd0) ? c_in_pad3[gs + 3] :
-		                       (sh_sel == 2'd1) ? c_in_pad3[gs + 2] :
-		                       (sh_sel == 2'd2) ? c_in_pad3[gs + 1] :
-		                                          c_in_pad3[gs];
+		wire [3:0] oh_sel = (gs < 9) ? lz10_oh_a : (gs < 17) ? lz10_oh_b : lz10_oh_c;
+		assign nl_s1_3_w[gs] = (oh_sel[0] & c_in_pad3[gs + 3]) |
+		                       (oh_sel[1] & c_in_pad3[gs + 2]) |
+		                       (oh_sel[2] & c_in_pad3[gs + 1]) |
+		                       (oh_sel[3] & c_in_pad3[gs]);
 	end
 	endgenerate
 
 	reg r_v3, r_sp_nan3, r_sp_inf3, r_sx3;
-	(* keep = "true", dont_touch = "true" *) reg r_sp3_a, r_sp3_b, r_sz3_a, r_sz3_b;
-	(* keep = "true", dont_touch = "true" *) reg r_is_close_a0, r_is_close_a1, r_is_close_b0, r_is_close_b1, r_is_close_c;
-	(* keep = "true", dont_touch = "true" *) reg r_far_c_a0, r_far_c_a1, r_far_c_b0, r_far_c_b1, r_far_c_c0, r_far_c_c1, r_far_c_d, r_far_c_e, r_far_c_f;
-	(* keep = "true", dont_touch = "true" *) reg r_far_norm_a0, r_far_norm_a1, r_far_norm_b0, r_far_norm_b1, r_far_norm_c0, r_far_norm_c1, r_far_norm_d, r_far_norm_e, r_far_norm_f;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_sp3_a, r_sp3_b, r_sz3_a, r_sz3_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_is_close_a0, r_is_close_a1, r_is_close_b0, r_is_close_b1, r_is_close_c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_far_c_a0, r_far_c_a1, r_far_c_b0, r_far_c_b1, r_far_c_c0, r_far_c_c1, r_far_c_d, r_far_c_e, r_far_c_f;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_far_norm_a0, r_far_norm_a1, r_far_norm_b0, r_far_norm_b1, r_far_norm_c0, r_far_norm_c1, r_far_norm_d, r_far_norm_e, r_far_norm_f;
 	reg [26:6] r_sum3;
 	reg [1:0] r_fmu_c3;
 	reg [2:0] r_fmu_n3;
@@ -1099,9 +1175,15 @@ module atg_rop_fadd #(
 	reg [23:18] r_p18_3;
 	reg [26:24] r_p24_3;
 	reg [24:0] r_nls1_3;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] r_lz3_a0, r_lz3_a1, r_lz3_ac, r_lz3_b0, r_lz3_b1, r_lz3_b2, r_lz3_b3, r_lz3_b4, r_lz3_b4_hi;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [4:0] r_lz3_a0, r_lz3_a1, r_lz3_ac, r_lz3_b0, r_lz3_b1, r_lz3_b2, r_lz3_b3, r_lz3_b4, r_lz3_b4_hi;
 	reg [7:0] r_ex2_3, r_ex2_p1_3, r_ex2_sub1_3;
-	(* keep = "true", dont_touch = "true" *) reg r_ex2_0_3, r_ex2_0_3a, r_ex2_0_3b, r_ex2_0_3c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r_ex2_0_3, r_ex2_0_3a, r_ex2_0_3b, r_ex2_0_3c;
 	reg r_ex2_le31_3, r_ex2_1_3, r_ex2_254_3;
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1261,8 +1343,14 @@ module atg_rop_fadd #(
 	 * - Far path: 2-level factored-carry mantissa selection & 3-level output pack.
 	 * ========================================================================= */
 	wire [48:0] nl_s1_pad = {nls1_3, 24'd0};
-	(* keep = "true", dont_touch = "true" *) wire [24:0] nl_hi0;
-	(* keep = "true", dont_touch = "true" *) wire [24:13] nl_hi1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [24:0] nl_hi0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [24:13] nl_hi1;
 	genvar gk;
 	generate
 	for (gk = 0; gk < 7; gk = gk + 1) begin : g_nl_lo0
@@ -1292,24 +1380,54 @@ module atg_rop_fadd #(
 		                    (lz3_b3[3:2] == 2'd2) ? nl_s1_pad[gk]      : 1'b0;
 	end
 	endgenerate
-	(* keep = "true", dont_touch = "true" *) wire close_m22 = lz3_b4_hi[4] ? nl_hi1[23] : nl_hi0[23];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire close_m22 = lz3_b4_hi[4] ? nl_hi1[23] : nl_hi0[23];
 
 	wire [7:0] close_e;
 	wire close_e_bo_unused;
 	am_sub #(.W(8)) u_close_e (.a(ex2_3), .b({3'd0, lz3_b4}), .bi(1'b0), .d(close_e), .bo(close_e_bo_unused));
 
-	(* keep = "true", dont_touch = "true" *) wire cudf_lo = (ex2_3[2:0] <= lz3_ac[2:0]);
-	(* keep = "true", dont_touch = "true" *) wire cudf_eq = is_close_c && ex2_le31_3 && (ex2_3[4:3] == lz3_ac[4:3]);
-	(* keep = "true", dont_touch = "true" *) wire cudf_lt = is_close_c && ex2_le31_3 && (ex2_3[4:3] < lz3_ac[4:3]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire cudf_lo = (ex2_3[2:0] <= lz3_ac[2:0]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire cudf_eq = is_close_c && ex2_le31_3 && (ex2_3[4:3] == lz3_ac[4:3]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire cudf_lt = is_close_c && ex2_le31_3 && (ex2_3[4:3] < lz3_ac[4:3]);
 
 	/* Far path Stage 4 */
-	(* keep = "true", dont_touch = "true" *) wire cin_6  = far_c_f ? cin6_c3 : (far_norm_f ? cin6_n3 : cin6_u3);
-	(* keep = "true", dont_touch = "true" *) wire cin_12 = (far_c_c1 ? cin6_c3 : (far_norm_c1 ? cin6_n3 : cin6_u3)) & p6_3[11];
-	(* keep = "true", dont_touch = "true" *) wire p24_sel = far_c_c1 ? 1'b0 : (far_norm_c1 ? p24_3[26] : p24_3[25]);
-	(* keep = "true", dont_touch = "true" *) wire far_m0_cout = cin_12 & p12_3[17] & p18_3[23] & p24_sel;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire cin_6  = far_c_f ? cin6_c3 : (far_norm_f ? cin6_n3 : cin6_u3);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire cin_12 = (far_c_c1 ? cin6_c3 : (far_norm_c1 ? cin6_n3 : cin6_u3)) & p6_3[11];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire p24_sel = far_c_c1 ? 1'b0 : (far_norm_c1 ? p24_3[26] : p24_3[25]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire far_m0_cout = cin_12 & p12_3[17] & p18_3[23] & p24_sel;
 
-	(* keep = "true", dont_touch = "true" *) wire [22:4] mu_bit;
-	(* keep = "true", dont_touch = "true" *) wire [22:4] p_mux;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [22:4] mu_bit;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [22:4] p_mux;
 	wire [10:5] w_p6  = {p6_3[10:6], 1'b1};
 	wire [16:11] w_p12 = {p12_3[16:12], 1'b1};
 	wire [22:17] w_p18 = {p18_3[22:18], 1'b1};
@@ -1346,11 +1464,17 @@ module atg_rop_fadd #(
 	assign p_mux[21] = far_c_c1 ? (p18_3[23] & p24_3[24]) : (far_norm_c1 ? p18_3[23] : p18_3[22]);
 	assign p_mux[22] = far_c_c1 ? p24_3[25] : (far_norm_c1 ? p24_3[24] : 1'b1);
 
-	(* keep = "true", dont_touch = "true" *) wire [22:0] far_m;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [22:0] far_m;
 	assign far_m[0] = far_c_f ? fmu_c3[0] : (far_norm_f ? fmu_n3[0] : fmu_u3[0]);
 	assign far_m[1] = far_c_f ? fmu_c3[1] : (far_norm_f ? fmu_n3[1] : fmu_u3[1]);
 	assign far_m[2] = far_c_f ? (sum3[6] ^ cin6_c3) : (far_norm_f ? fmu_n3[2] : fmu_u3[2]);
-	(* keep = "true", dont_touch = "true" *) wire mu3_c = sum3[7] ^ (cin6_c3 & p6_3[6]);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire mu3_c = sum3[7] ^ (cin6_c3 & p6_3[6]);
 	assign far_m[3] = far_c_f ? mu3_c : (far_norm_f ? (sum3[6] ^ cin6_n3) : fmu_u3[3]);
 
 	generate
@@ -1367,12 +1491,27 @@ module atg_rop_fadd #(
 	assign far_m[22] = mu_bit[22] ^ (cin_12 & p12_3[17] & p18_3[23] & p_mux[22]);
 
 	/* Final packing (<= 3-4 LUT levels total, 0 CARRY4s) */
-	(* keep = "true", dont_touch = "true" *) wire far_mz_a = !is_close_c && (r_ex2_0_3a || (ex2_1_3 && !far_c_d && !far_norm_d) || (ex2_254_3 && far_c_d));
-	(* keep = "true", dont_touch = "true" *) wire far_mz_b = !is_close_c && (r_ex2_0_3b || (ex2_1_3 && !far_c_d && !far_norm_d) || (ex2_254_3 && far_c_d));
-	(* keep = "true", dont_touch = "true" *) wire force_mz_a = r_sp3_a || r_sz3_a || far_mz_a || cudf_lt || (cudf_eq && cudf_lo);
-	(* keep = "true", dont_touch = "true" *) wire force_mz_b = sp3     || sz3     || far_mz_b || cudf_lt || (cudf_eq && cudf_lo);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire far_mz_a = !is_close_c && (r_ex2_0_3a || (ex2_1_3 && !far_c_d && !far_norm_d) || (ex2_254_3 && far_c_d));
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire far_mz_b = !is_close_c && (r_ex2_0_3b || (ex2_1_3 && !far_c_d && !far_norm_d) || (ex2_254_3 && far_c_d));
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire force_mz_a = r_sp3_a || r_sz3_a || far_mz_a || cudf_lt || (cudf_eq && cudf_lo);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire force_mz_b = sp3     || sz3     || far_mz_b || cudf_lt || (cudf_eq && cudf_lo);
 
-	(* keep = "true", dont_touch = "true" *) wire [22:0] m_out;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [22:0] m_out;
 	generate
 	for (gi = 0; gi < 12; gi = gi + 1) begin : g_mout_lo
 		wire ic_lo = (gi < 6) ? is_close_a0 : is_close_a1;
@@ -1389,15 +1528,39 @@ module atg_rop_fadd #(
 	wire unused_lz3_bits = &{1'b0, lz3_a0[4], lz3_a0[1:0], lz3_a1[4], lz3_a1[1:0], lz3_b0[4], lz3_b0[1:0],
 		lz3_b1[4], lz3_b1[1:0], lz3_b2[4], lz3_b2[1:0], lz3_b3[4], lz3_b3[1:0], lz3_b4_hi[3:0]};
 
-	(* keep = "true", dont_touch = "true" *) wire use_close_e = !sp3 && !sz3 && is_close_c && !cudf_lt && !(cudf_eq && cudf_lo);
-	(* keep = "true", dont_touch = "true" *) wire sp_force_ff = sp_nan3 || sp_inf3;
-	(* keep = "true", dont_touch = "true" *) wire sp_force_0  = (sp3 && !sp_nan3 && !sp_inf3) || sz3 || is_close_c;
-	(* keep = "true", dont_touch = "true" *) wire far_zero_c0 = r_ex2_0_3b || (ex2_1_3 && !far_c_e && !far_norm_e);
-	(* keep = "true", dont_touch = "true" *) wire far_ovf_c1  = ex2_254_3 && (far_c_e || far_norm_e);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire use_close_e = !sp3 && !sz3 && is_close_c && !cudf_lt && !(cudf_eq && cudf_lo);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire sp_force_ff = sp_nan3 || sp_inf3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire sp_force_0  = (sp3 && !sp_nan3 && !sp_inf3) || sz3 || is_close_c;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire far_zero_c0 = r_ex2_0_3b || (ex2_1_3 && !far_c_e && !far_norm_e);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire far_ovf_c1  = ex2_254_3 && (far_c_e || far_norm_e);
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] ebit_c0, ebit_c1;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] far_e_c0, far_e_c1;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] e_out;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [7:0] ebit_c0, ebit_c1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [7:0] far_e_c0, far_e_c1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire [7:0] e_out;
 	generate
 	for (gi = 0; gi < 8; gi = gi + 1) begin : g_eout
 		wire fc_e = (gi < 4) ? far_c_d : far_c_e;
@@ -1414,7 +1577,10 @@ module atg_rop_fadd #(
 	endgenerate
 
 	wire o_valid_comb = v3;
-	(* keep = "true", dont_touch = "true" *) wire s_out = !sp_nan3 && sx3 && !sz3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	wire s_out = !sp_nan3 && sx3 && !sz3;
 	wire [31:0] o_r_comb = {s_out, e_out, m_out};
 
 	reg r_ovalid;

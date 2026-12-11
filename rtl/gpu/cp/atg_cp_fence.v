@@ -177,8 +177,8 @@ module atg_cp_fence #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire fence_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_fence_rst (.I0(rst_n), .O(fence_rst_high));
+	(* keep = "true" *) wire fence_rst_high;
+	assign fence_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	wire last_we_host = hcr_we && (hcr_widx == I_LAST);
 	wire last_we_rsp = (st == F_RSP) && rsp_valid && !rsp_error && (op == 2'd0);
@@ -189,7 +189,7 @@ module atg_cp_fence #(
 	genvar g_lw;
 	generate
 		for (g_lw = 0; g_lw < 4; g_lw = g_lw + 1) begin : g_lwe_buf
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_lwe (.I0(last_we_host), .I1(last_we_fence), .O(last_we_b[g_lw]));
+			assign last_we_b[g_lw] = |(((4'hE) >> ({last_we_fence, last_we_host})) & 1'b1);
 			assign last_we_fence_b[g_lw] = last_we_fence;
 		end
 	endgenerate
@@ -197,8 +197,8 @@ module atg_cp_fence #(
 	wire [1:0] f_op1_b, f_op2_b;
 	assign f_op1_b[0] = f_op == 2'd1;
 	assign f_op1_b[1] = f_op == 2'd1;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h4)) u_fop2_0 (.I0(f_op[0]), .I1(f_op[1]), .O(f_op2_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h4)) u_fop2_1 (.I0(f_op[0]), .I1(f_op[1]), .O(f_op2_b[1]));
+	assign f_op2_b[0] = |(((4'h4) >> ({f_op[1], f_op[0]})) & 1'b1);
+	assign f_op2_b[1] = |(((4'h4) >> ({f_op[1], f_op[0]})) & 1'b1);
 
 	wire [3:0] f64_be_b;
 	genvar g_64b;
@@ -229,7 +229,7 @@ module atg_cp_fence #(
 	wire is_read = op == 2'd2;
 
 `ifdef SYNTH_KINTEX7
-	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3, fword_b4, fword_b5, fword_b6, fword_b7;
+	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3;
 	genvar g_fw;
 	generate
 		for (g_fw = 0; g_fw < WS; g_fw = g_fw + 1) begin : g_fword_buf
@@ -237,14 +237,10 @@ module atg_cp_fence #(
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb1 (.I0(word[g_fw]), .O(fword_b1[g_fw]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb2 (.I0(word[g_fw]), .O(fword_b2[g_fw]));
 			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb3 (.I0(word[g_fw]), .O(fword_b3[g_fw]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb4 (.I0(word[g_fw]), .O(fword_b4[g_fw]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb5 (.I0(word[g_fw]), .O(fword_b5[g_fw]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb6 (.I0(word[g_fw]), .O(fword_b6[g_fw]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwb7 (.I0(word[g_fw]), .O(fword_b7[g_fw]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3, fword_b4, fword_b5, fword_b6, fword_b7;
+	wire [WS-1:0] fword_b0, fword_b1, fword_b2, fword_b3;
 	genvar g_fw;
 	generate
 		for (g_fw = 0; g_fw < WS; g_fw = g_fw + 1) begin : g_fword_buf
@@ -252,10 +248,6 @@ module atg_cp_fence #(
 			assign fword_b1[g_fw] = word[g_fw];
 			assign fword_b2[g_fw] = word[g_fw];
 			assign fword_b3[g_fw] = word[g_fw];
-			assign fword_b4[g_fw] = word[g_fw];
-			assign fword_b5[g_fw] = word[g_fw];
-			assign fword_b6[g_fw] = word[g_fw];
-			assign fword_b7[g_fw] = word[g_fw];
 		end
 	endgenerate
 `else
@@ -265,7 +257,10 @@ module atg_cp_fence #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fw_l2_hi_r [0:7];
 `endif
 
-	(* dont_touch = "true" *) reg f_ready_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	reg f_ready_r;
 	assign f_ready = f_ready_r;
 `ifdef SYNTH_KINTEX7
 	assign f_busy = st != F_IDLE && st != F_DEAD;
@@ -331,8 +326,8 @@ module atg_cp_fence #(
 	genvar g_ws, g_wb;
 	generate
 		for (g_ws = 0; g_ws < NW_PAIR; g_ws = g_ws + 1) begin : g_fws
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_fws_lo (.I0(f_wide_wdata_r), .I1(op == 2'd1), .O(fw_sel_b[g_ws*2]));
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_fws_hi (.I0(f_wide_wdata_r), .I1(op == 2'd1), .O(fw_sel_b[g_ws*2 + 1]));
+			assign fw_sel_b[g_ws*2] = |(((4'hE) >> ({op == 2'd1, f_wide_wdata_r})) & 1'b1);
+			assign fw_sel_b[g_ws*2 + 1] = |(((4'hE) >> ({op == 2'd1, f_wide_wdata_r})) & 1'b1);
 			assign req_wdata[g_ws*64 +: 32] = value;
 			assign req_wdata[g_ws*64 + 32 +: 16] = fw_sel_b[g_ws*2]     ? aux[15:0]  : value[15:0];
 			assign req_wdata[g_ws*64 + 48 +: 16] = fw_sel_b[g_ws*2 + 1] ? aux[31:16] : value[31:16];
@@ -377,10 +372,10 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b0, 5'd0} +: 8]
 	};
 	wire [31:0] mem_hi = {
-		rsp_rdata[{fword_b7[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
-		rsp_rdata[{fword_b6[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
-		rsp_rdata[{fword_b5[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
-		rsp_rdata[{fword_b4[WS-1:1], 1'b1, 5'd0} +: 8]
+		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [31:0] mem_lo = {
@@ -390,10 +385,10 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b0, 5'd0} +: 8]
 	};
 	wire [31:0] mem_hi = {
-		rsp_rdata[{fword_b7[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
-		rsp_rdata[{fword_b6[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
-		rsp_rdata[{fword_b5[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
-		rsp_rdata[{fword_b4[WS-1:1], 1'b1, 5'd0} +: 8]
+		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
 `else
 	/* Balanced 4:1 -> 4:1 byte extraction from rsp_rdata with per-nibble FF selects (fo <= 8). */
@@ -634,19 +629,19 @@ module atg_cp_fence #(
 	wire [31:0] last_out_w = last;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire st_idle_c0, st_idle_c1, st_idle_c2;
-	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h01)) u_fidle0 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(st_idle_c0));
-	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h01)) u_fidle1 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(st_idle_c1));
-	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h01)) u_fidle2 (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(st_idle_c2));
+	assign st_idle_c0 = |(((8'h01) >> ({st[2], st[1], st[0]})) & 1'b1);
+	assign st_idle_c1 = |(((8'h01) >> ({st[2], st[1], st[0]})) & 1'b1);
+	assign st_idle_c2 = |(((8'h01) >> ({st[2], st[1], st[0]})) & 1'b1);
 	wire [8:0] f_val_b;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv0 (.I0(f_valid), .I1(st_idle_c0), .O(f_val_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv1 (.I0(f_valid), .I1(st_idle_c0), .O(f_val_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv2 (.I0(f_valid), .I1(st_idle_c0), .O(f_val_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv3 (.I0(f_valid), .I1(st_idle_c1), .O(f_val_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv4 (.I0(f_valid), .I1(st_idle_c1), .O(f_val_b[4]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv5 (.I0(f_valid), .I1(st_idle_c1), .O(f_val_b[5]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv6 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[6]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv7 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[7]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_fv8 (.I0(f_valid), .I1(st_idle_c2), .O(f_val_b[8]));
+	assign f_val_b[0] = |(((4'h8) >> ({st_idle_c0, f_valid})) & 1'b1);
+	assign f_val_b[1] = |(((4'h8) >> ({st_idle_c0, f_valid})) & 1'b1);
+	assign f_val_b[2] = |(((4'h8) >> ({st_idle_c0, f_valid})) & 1'b1);
+	assign f_val_b[3] = |(((4'h8) >> ({st_idle_c1, f_valid})) & 1'b1);
+	assign f_val_b[4] = |(((4'h8) >> ({st_idle_c1, f_valid})) & 1'b1);
+	assign f_val_b[5] = |(((4'h8) >> ({st_idle_c1, f_valid})) & 1'b1);
+	assign f_val_b[6] = |(((4'h8) >> ({st_idle_c2, f_valid})) & 1'b1);
+	assign f_val_b[7] = |(((4'h8) >> ({st_idle_c2, f_valid})) & 1'b1);
+	assign f_val_b[8] = |(((4'h8) >> ({st_idle_c2, f_valid})) & 1'b1);
 	wire [31:0] last_out_w = last;
 `else
 
@@ -1185,8 +1180,8 @@ module atg_cp_fence #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire sel_last_pre = (hcr_ridx[5:0] == I_LAST[5:0]);
 	wire [1:0] sel_last_b;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000002)) u_sl0 (.I0(sel_last_pre), .I1(hcr_ridx[6]), .I2(hcr_ridx[7]), .I3(hcr_ridx[8]), .I4(hcr_ridx[9]), .O(sel_last_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00000002)) u_sl1 (.I0(sel_last_pre), .I1(hcr_ridx[6]), .I2(hcr_ridx[7]), .I3(hcr_ridx[8]), .I4(hcr_ridx[9]), .O(sel_last_b[1]));
+	assign sel_last_b[0] = |(((32'h00000002) >> ({hcr_ridx[9], hcr_ridx[8], hcr_ridx[7], hcr_ridx[6], sel_last_pre})) & 1'b1);
+	assign sel_last_b[1] = |(((32'h00000002) >> ({hcr_ridx[9], hcr_ridx[8], hcr_ridx[7], hcr_ridx[6], sel_last_pre})) & 1'b1);
 	assign hcr_rdata = {sel_last_b[1] ? last[31:16] : 16'd0, sel_last_b[0] ? last[15:0] : 16'd0};
 `elsif SYNTH_ASIC
 	wire [9:0] rf_s0 = (HAS_HCR_REP != 0) ? hcr_ridx_rep[9:0]   : hcr_ridx;

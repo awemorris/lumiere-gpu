@@ -329,6 +329,7 @@ make sim           # Comprehensive Icarus Verilog regression suite
 make verilator     # System-level cycle-accurate Verilator simulation producing raster output
 make check         # Run lint, sim-quick, and verilator in sequence
 make vivado        # Run Vivado batch synthesis, place & route, and bitstream generation
+                   # (FPGA target config: make include/atg_config.vh CFG=gfx-fpga-test-minimal)
 make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ```
 

@@ -62,10 +62,8 @@ module atg_mc_cnt #(
 		.I0(rst_n), .O(cnt_rst_sync)
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire cnt_rst_sync;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_cnt_rst (
-		.I0(rst_n), .O(cnt_rst_sync)
-	);
+	(* keep = "true" *) wire cnt_rst_sync;
+	assign cnt_rst_sync = |(((2'h1) >> (rst_n)) & 1'b1);
 `endif
 
 	/*

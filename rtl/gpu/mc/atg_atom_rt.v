@@ -104,12 +104,30 @@ module atg_atom_rt #(
 	localparam N_AGRP = 8;
 	localparam SL_W = (REQ_W + N_AGRP - 1) / N_AGRP;
 
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_g [0:N_AGRP-1];
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_skr0 [0:K-1];
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_skr1 [0:K-1];
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_skr2 [0:K-1];
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_skr3 [0:K-1];
-	(* keep = "true", dont_touch = "true" *) reg [KW-1:0] last_won_fa, last_won_fb, last_won_fc, last_won_fd;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_g [0:N_AGRP-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_skr0 [0:K-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_skr1 [0:K-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_skr2 [0:K-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_skr3 [0:K-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [KW-1:0] last_won_fa, last_won_fb, last_won_fc, last_won_fd;
 	reg [KW-1:0] last_won;
 	reg [KW-1:0] pick0, pick1, pick2, pick3;
 	wire         pick_valid0 = |sk_v0;

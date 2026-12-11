@@ -133,21 +133,12 @@ module atg_blt #(
 `ifdef SYNTH_KINTEX7
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	(* keep = "true" *) wire [2:0] blt_int_req_ready_wd;
-	genvar g_rdy_w;
-	generate
-		for (g_rdy_w = 0; g_rdy_w < 3; g_rdy_w = g_rdy_w + 1) begin : g_rdy_wd
-			(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_rdywd (.I0(req_valid_r), .I1(req_ready), .O(blt_int_req_ready_wd[g_rdy_w]));
-		end
-	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	wire [2:0] blt_int_req_ready_wd = {3{!req_valid_r || req_ready}};
 `else
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
-	wire [2:0] blt_int_req_ready_wd = {3{!req_valid_r || req_ready}};
 `endif
 	wire d_busy;
 	wire [3:0] d_fsm;
@@ -306,15 +297,8 @@ module atg_blt #(
 			assign blt_req_wdata[owi*16 +: 16] = own_wd[owi] ? r_req_wdata[owi*16 +: 16] : d_req_wdata[owi*16 +: 16];
 		end
 		for (owi = 0; owi < NUM_BE_SLICES; owi = owi + 1) begin : g_own_be
-			LUT2 #(.INIT(4'h4)) u_ow_be (.I0(d_req_valid), .I1(r_req_valid), .O(own_be[owi]));
-			if (owi == 0) begin : g_be0_crit
-				assign blt_req_be[0]     = (!d_req_valid && r_req_valid) ? r_req_be[0]     : d_req_be[0];
-				assign blt_req_be[9:1]   = own_be[0] ? r_req_be[9:1]   : d_req_be[9:1];
-				assign blt_req_be[11:10] = (!d_req_valid && r_req_valid) ? r_req_be[11:10] : d_req_be[11:10];
-				assign blt_req_be[15:12] = own_be[0] ? r_req_be[15:12] : d_req_be[15:12];
-			end else begin : g_be_rest
-				assign blt_req_be[owi*16 +: 16] = own_be[owi] ? r_req_be[owi*16 +: 16] : d_req_be[owi*16 +: 16];
-			end
+			LUT1 #(.INIT(2'b10)) u_ow_be (.I0(own), .O(own_be[owi]));
+			assign blt_req_be[owi*16 +: 16] = own_be[owi] ? r_req_be[owi*16 +: 16] : d_req_be[owi*16 +: 16];
 		end
 	endgenerate
 
@@ -337,42 +321,15 @@ module atg_blt #(
 			req_valid_r <= d_req_valid || r_req_valid;
 	end
 
-	localparam K7_NUM_WD = LBITS / 16;
-	localparam K7_NUM_BE = LINE_BYTES / 16;
-	wire [K7_NUM_WD-1:0] k7_ce_wd;
-	wire [K7_NUM_BE-1:0] k7_ce_be;
-	wire [1:0] k7_ce_ln;
-	wire k7_ce_ctl;
-	genvar gk7;
-	generate
-		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
-		end
-		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));
-		end
-		for (gk7 = 0; gk7 < 2; gk7 = gk7 + 1) begin : g_k7_celn
-			(* dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_cel (.I0(req_valid_r), .I1(req_ready), .O(k7_ce_ln[gk7]));
-		end
-		(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cectl (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ctl));
-	endgenerate
-
 	always @(posedge clk) begin
-		if (k7_ce_ctl) begin
+		if ((d_req_valid || r_req_valid) && blt_int_req_ready) begin
 			req_write_r <= blt_req_write;
+			req_line_r  <= blt_req_line;
+			req_be_r    <= blt_req_be;
+			req_wdata_r <= blt_req_wdata;
 			req_tag_r   <= blt_req_tag;
 		end
-		if (k7_ce_ln[0]) req_line_r[13:0]      <= blt_req_line[13:0];
-		if (k7_ce_ln[1]) req_line_r[LA_W-1:14] <= blt_req_line[LA_W-1:14];
 	end
-	generate
-		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_wd
-			always @(posedge clk) if (k7_ce_wd[gk7]) req_wdata_r[gk7*16 +: 16] <= blt_req_wdata[gk7*16 +: 16];
-		end
-		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_be
-			always @(posedge clk) if (k7_ce_be[gk7]) req_be_r[gk7*16 +: 16] <= blt_req_be[gk7*16 +: 16];
-		end
-	endgenerate
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;
 	assign req_line  = req_line_r;
@@ -426,42 +383,15 @@ module atg_blt #(
 			req_valid_r <= d_req_valid || r_req_valid;
 	end
 
-	localparam K7_NUM_WD = LBITS / 16;
-	localparam K7_NUM_BE = LINE_BYTES / 16;
-	wire [K7_NUM_WD-1:0] k7_ce_wd;
-	wire [K7_NUM_BE-1:0] k7_ce_be;
-	wire [1:0] k7_ce_ln;
-	wire k7_ce_ctl;
-	genvar gk7;
-	generate
-		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_cewd
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cew (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready_wd[gk7 % 3]), .O(k7_ce_wd[gk7]));
-		end
-		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_cebe
-			(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_ceb (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_be[gk7]));
-		end
-		for (gk7 = 0; gk7 < 2; gk7 = gk7 + 1) begin : g_k7_celn
-			(* dont_touch = "true" *) LUT2 #(.INIT(4'hD)) u_cel (.I0(req_valid_r), .I1(req_ready), .O(k7_ce_ln[gk7]));
-		end
-		(* dont_touch = "true" *) LUT3 #(.INIT(8'hE0)) u_cectl (.I0(d_req_valid), .I1(r_req_valid), .I2(blt_int_req_ready), .O(k7_ce_ctl));
-	endgenerate
-
 	always @(posedge clk) begin
-		if (k7_ce_ctl) begin
+		if ((d_req_valid || r_req_valid) && blt_int_req_ready) begin
 			req_write_r <= blt_req_write;
+			req_line_r  <= blt_req_line;
+			req_be_r    <= blt_req_be;
+			req_wdata_r <= blt_req_wdata;
 			req_tag_r   <= blt_req_tag;
 		end
-		if (k7_ce_ln[0]) req_line_r[13:0]      <= blt_req_line[13:0];
-		if (k7_ce_ln[1]) req_line_r[LA_W-1:14] <= blt_req_line[LA_W-1:14];
 	end
-	generate
-		for (gk7 = 0; gk7 < K7_NUM_WD; gk7 = gk7 + 1) begin : g_k7_wd
-			always @(posedge clk) if (k7_ce_wd[gk7]) req_wdata_r[gk7*16 +: 16] <= blt_req_wdata[gk7*16 +: 16];
-		end
-		for (gk7 = 0; gk7 < K7_NUM_BE; gk7 = gk7 + 1) begin : g_k7_be
-			always @(posedge clk) if (k7_ce_be[gk7]) req_be_r[gk7*16 +: 16] <= blt_req_be[gk7*16 +: 16];
-		end
-	endgenerate
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;
 	assign req_line  = req_line_r;

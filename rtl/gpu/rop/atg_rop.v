@@ -160,7 +160,7 @@ module atg_rop #(
 	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	/* keep = "true" on rst_sync so its net name matches *rst* in asic-lint */
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+	(* keep = "true" *) wire rst_sync = !rst_n;
 `endif
 	wire rst_n_net = rst_n;
 

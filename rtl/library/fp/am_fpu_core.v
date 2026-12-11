@@ -1519,6 +1519,15 @@ module am_fpu_core #(
 
 		/* Fast Stage 2 FRACT k/kadj/kp2 2+7 carry-select add + collapsed 1-level def mux (<= 12 cmos3) */
 		wire s2_fract_use_msb = !s2_fl_nan_r && !s2_fl_pass_fk && s2_rint_nz;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [8:0]  s2_fk9            = s2_f_off150[8:0] + {4'd0, s2_rint_msb};
+		wire [8:0]  s2_fka9           = s2_f_off101[8:0] + {4'd0, s2_rint_msb};
+		wire [8:0]  s2_fkp9           = s2_f_off152[8:0] + {4'd0, s2_rint_msb};
+		wire [5:0]  s2_fhp_unused     = 6'd0;
+		wire [11:0] s2_fract_k_add    = {3'd0, s2_fk9};
+		wire [11:0] s2_fract_kadj_add = {{3{s2_fka9[8]}}, s2_fka9};
+		wire [11:0] s2_fract_kp2_add  = {3'd0, s2_fkp9};
+`else
 		wire [1:0] s2_fk_lo, s2_fka_lo, s2_fkp_lo;
 		wire [2:0] s2_fk_co;
 		wire [6:0] s2_fk_h0, s2_fk_h1, s2_fka_h0, s2_fka_h1, s2_fkp_h0, s2_fkp_h1;
@@ -1538,6 +1547,7 @@ module am_fpu_core #(
 		wire [11:0] s2_fract_k_add    = {3'd0, s2_fk_hi, s2_fk_lo};
 		wire [11:0] s2_fract_kadj_add = {{3{s2_fka_hi[6]}}, s2_fka_hi, s2_fka_lo};
 		wire [11:0] s2_fract_kp2_add  = {3'd0, s2_fkp_hi, s2_fkp_lo};
+`endif
 		wire [2:0]  s2_fract_carry_unused = {s2_f_off150[11:9] != 3'd0, s2_f_off101[11:9] != 3'd0, s2_f_off152[11:9] != 3'd0};
 		wire        s2_fract_kbig   = !s2_fl_nan_r && !s2_fl_pass_fk && (|(s2_n_t50 & s2_t50_bmask));
 		wire        s2_fract_kright = s2_fract_use_msb || s2_fz_kright;

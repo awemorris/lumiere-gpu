@@ -47,13 +47,25 @@ module atg_mc_skid #(
 	reg [WIDTH-1:0] skid_data;
 	assign out_data = out_data_r;
 
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0]  flush_t_q;
-	(* keep = "true", dont_touch = "true" *) reg [N_QUAD-1:0] flush_q_q;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0]  flush_g_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_TOP-1:0]  flush_t_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_QUAD-1:0] flush_q_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_GRP-1:0]  flush_g_q;
 
 	generate
 		if (USE_Q != 0) begin : g_fl_pre
-			(* keep = "true", dont_touch = "true" *) reg [4:0] flush_p_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+			(* keep = "true", dont_touch = "true" *)
+`endif
+			reg [4:0] flush_p_q;
 			localparam integer T_GRP = N_GRP / 3;
 			localparam integer M_GRP = N_GRP / 3;
 			localparam integer H_GRP = N_GRP - T_GRP - M_GRP;
@@ -85,11 +97,26 @@ module atg_mc_skid #(
 		end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
-	(* keep = "true", dont_touch = "true" *) reg               in_ready_ext_q;
-	(* keep = "true", dont_touch = "true" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
-	(* keep = "true", dont_touch = "true" *) reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg               in_ready_ext_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
 
 	assign in_ready    = in_ready_ext_q;
 	assign in_ready_b  = in_ready_g[N_GRP-1];
@@ -107,16 +134,10 @@ module atg_mc_skid #(
 	genvar gt, gq, gg, gs;
 	generate
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
-`ifdef SYNTH_KINTEX7
-			wire out_rdy_t;
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ordy_t (.I0(out_ready), .O(out_rdy_t));
-`else
-			wire out_rdy_t = out_ready;
-`endif
-			assign t_clr_n[gt]  = !(skid_valid_t[gt] && out_rdy_t);
-			assign t_pass_n[gt] = !(in_ready_t[gt] && (out_rdy_t || !out_valid_t[gt]));
+			assign t_clr_n[gt]  = !(skid_valid_t[gt] && out_ready);
+			assign t_pass_n[gt] = !(in_ready_t[gt] && (out_ready || !out_valid_t[gt]));
 			assign t_in_n[gt]   = !(in_valid && in_ready_t[gt]);
-			assign t_set_p[gt]  = !t_in_n[gt] && !out_rdy_t && out_valid_t[gt];
+			assign t_set_p[gt]  = !t_in_n[gt] && !out_ready && out_valid_t[gt];
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					skid_valid_t[gt] <= 1'b0;

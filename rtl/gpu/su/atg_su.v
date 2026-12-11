@@ -106,9 +106,9 @@ module atg_su_skid #(
 			wire sl_in_valid  = in_valid_g[gs];
 			(* shreg_extract = "no" *) reg [SL_W-1:0] out_d_sl;
 			(* shreg_extract = "no" *) reg [SL_W-1:0] skid_d_sl;
-			(* dont_touch = "true" *) reg out_v_sl;
-			(* dont_touch = "true" *) reg skid_v_sl;
-			(* dont_touch = "true" *) reg in_r_sl;
+			reg out_v_sl;
+			reg skid_v_sl;
+			reg in_r_sl;
 			wire load_out_s = skid_v_sl ? sl_out_ready : (sl_in_valid && (sl_out_ready || !out_v_sl));
 			wire skid_load_s = sl_in_valid && in_r_sl;
 			wire [SL_W-1:0] next_out_s = skid_v_sl ? skid_d_sl : in_data[SL_B +: SL_W];
@@ -277,31 +277,11 @@ module atg_su_amb_mux #(
 	assign o_req_wdata = i_req_wdata[k3_ctl * SLB +: SLB];
 	assign o_req_tag = {k3_tag, tag_k[TAG_LO-1:0]};
 
-	wire o_rsp_tag7_a, o_rsp_tag7_b, o_rsp_valid_a, o_rsp_valid_b;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ort7a (.I0(o_rsp_tag[7]), .O(o_rsp_tag7_a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ort7b (.I0(o_rsp_tag[7]), .O(o_rsp_tag7_b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_orva  (.I0(o_rsp_valid),  .O(o_rsp_valid_a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_orvb  (.I0(o_rsp_valid),  .O(o_rsp_valid_b));
-`else
-	assign o_rsp_tag7_a = o_rsp_tag[7];
-	assign o_rsp_tag7_b = o_rsp_tag[7];
-	assign o_rsp_valid_a = o_rsp_valid;
-	assign o_rsp_valid_b = o_rsp_valid;
-`endif
 	genvar g;
 	generate
 		for (g = 0; g < N; g = g + 1) begin : g_port
-			wire o_rsp_tag7_g = (g < (N / 2)) ? o_rsp_tag7_a : o_rsp_tag7_b;
-			wire o_rsp_valid_g = (g < (N / 2)) ? o_rsp_valid_a : o_rsp_valid_b;
-			wire [7:TAG_LO] rt_hi;
-			if (TAG_LO == 7) begin : g_t7
-				assign rt_hi = o_rsp_tag7_g;
-			end else begin : g_tn
-				assign rt_hi = {o_rsp_tag7_g, o_rsp_tag[6:TAG_LO]};
-			end
 			assign i_req_ready[g] = o_req_valid && o_req_ready && k3 == g;
-			assign i_rsp_valid[g] = o_rsp_valid_g && rt_hi == g;
+			assign i_rsp_valid[g] = o_rsp_valid && o_rsp_tag[7:TAG_LO] == g;
 		end
 	endgenerate
 
@@ -731,12 +711,6 @@ module atg_su #(
 			if (fault_rel_pend[fri])
 				fault_rel_warp = fri[WARP_W-1:0];
 	end
-	wire wc_valid_exp;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcvexp (.I0(wc_valid), .O(wc_valid_exp));
-`else
-	assign wc_valid_exp = wc_valid;
-`endif
 	wire fault_rel_fire = fault_rel_ready_r && !wc_valid;
 	reg lds_bytes_nonzero_r;
 	always @(posedge clk or posedge rst_p) begin
@@ -747,43 +721,6 @@ module atg_su #(
 	end
 	wire lds_fault = x_valid_lds && (x_uop_lds[3:0] == 4'd7) && warp_stage[x_warp_lds][1] && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
 
-	wire sb_fault_sr, sb_fault_pend, sb_fault_out_lo, sb_fault_out_hi_lo, sb_fault_out_hi_hi;
-	wire lds_fault_sr, lds_fault_pend, lds_fault_out_lo, lds_fault_out_hi_lo0, lds_fault_out_hi_lo1, lds_fault_out_hi_hi;
-	wire exp_fault_sr, exp_fault_pend, exp_fault_out_lo, exp_fault_out_hi_lo0, exp_fault_out_hi_lo1, exp_fault_out_hi_hi;
-	wire [WARP_W-1:0] lsu_fw_pend, lsu_fw_out;
-`ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfs   (.I0(sb_fault),  .O(sb_fault_sr));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfp   (.I0(sb_fault),  .O(sb_fault_pend));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfol  (.I0(sb_fault),  .O(sb_fault_out_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfohl (.I0(sb_fault),  .O(sb_fault_out_hi_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sbfohh (.I0(sb_fault),  .O(sb_fault_out_hi_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfs   (.I0(lds_fault), .O(lds_fault_sr));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfp   (.I0(lds_fault), .O(lds_fault_pend));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfol  (.I0(lds_fault), .O(lds_fault_out_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfohl0 (.I0(lds_fault), .O(lds_fault_out_hi_lo0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfohl1 (.I0(lds_fault), .O(lds_fault_out_hi_lo1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ldfohh  (.I0(lds_fault), .O(lds_fault_out_hi_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfs  (.I0(exp_fault), .O(exp_fault_sr));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfp  (.I0(exp_fault), .O(exp_fault_pend));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfol (.I0(exp_fault), .O(exp_fault_out_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfohl0 (.I0(exp_fault), .O(exp_fault_out_hi_lo0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfohl1 (.I0(exp_fault), .O(exp_fault_out_hi_lo1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_exfohh  (.I0(exp_fault), .O(exp_fault_out_hi_hi));
-	genvar glfw;
-	for (glfw = 0; glfw < WARP_W; glfw = glfw + 1) begin : g_lfw
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lfwp (.I0(lsu_fault_warp[glfw]), .O(lsu_fw_pend[glfw]));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lfwo (.I0(lsu_fault_warp[glfw]), .O(lsu_fw_out[glfw]));
-	end
-`else
-	assign sb_fault_sr     = sb_fault;  assign sb_fault_pend   = sb_fault;
-	assign sb_fault_out_lo = sb_fault;  assign sb_fault_out_hi_lo = sb_fault; assign sb_fault_out_hi_hi = sb_fault;
-	assign lds_fault_sr    = lds_fault; assign lds_fault_pend  = lds_fault;
-	assign lds_fault_out_lo= lds_fault; assign lds_fault_out_hi_lo0= lds_fault; assign lds_fault_out_hi_lo1= lds_fault; assign lds_fault_out_hi_hi= lds_fault;
-	assign exp_fault_sr    = exp_fault; assign exp_fault_pend  = exp_fault;
-	assign exp_fault_out_lo= exp_fault; assign exp_fault_out_hi_lo0= exp_fault; assign exp_fault_out_hi_lo1= exp_fault; assign exp_fault_out_hi_hi= exp_fault;
-	assign lsu_fw_pend     = lsu_fault_warp;
-	assign lsu_fw_out      = lsu_fault_warp;
-`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			fault_rel_sr      <= 16'd0;
@@ -791,18 +728,18 @@ module atg_su #(
 			fault_rel_ready_r <= 1'b0;
 			fault_rel_warp_r  <= {WARP_W{1'b0}};
 		end else begin
-			fault_rel_sr <= (sb_fault_sr || lsu_fault || lds_fault_sr || exp_fault_sr) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
-			if (sb_fault_pend)
+			fault_rel_sr <= (sb_fault || lsu_fault || lds_fault || exp_fault) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
+			if (sb_fault)
 				fault_rel_pend[sb_fault_warp] <= 1'b1;
 			if (lsu_fault)
-				fault_rel_pend[lsu_fw_pend] <= 1'b1;
-			if (lds_fault_pend)
+				fault_rel_pend[lsu_fault_warp] <= 1'b1;
+			if (lds_fault)
 				fault_rel_pend[x_warp_lds] <= 1'b1;
-			if (exp_fault_pend)
+			if (exp_fault)
 				fault_rel_pend[exp_fault_warp] <= 1'b1;
-			if (fault_rel_fire && (!sb_fault_pend || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fw_pend)) && (!lds_fault_pend || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault_pend || (fault_rel_warp_r != exp_fault_warp)))
+			if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fault_warp)) && (!lds_fault || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault || (fault_rel_warp_r != exp_fault_warp)))
 				fault_rel_pend[fault_rel_warp_r] <= 1'b0;
-			fault_rel_ready_r <= !sb_fault_sr && !lsu_fault && !lds_fault_sr && !exp_fault_sr && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
+			fault_rel_ready_r <= !sb_fault && !lsu_fault && !lds_fault && !exp_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
 			fault_rel_warp_r  <= fault_rel_warp;
 		end
 	end
@@ -1024,47 +961,12 @@ module atg_su #(
 		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
 	);
 
-	wire [3:0] sch_fv_b, f_rdy_b;
-	wire [2:0] fet_sk_rdy_un, fet_sk_v_un;
-`ifdef SYNTH_KINTEX7
-	genvar gfsk;
-	generate
-		for (gfsk = 0; gfsk < 4; gfsk = gfsk + 1) begin : g_fsk_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sfvb (.I0(sch_f_valid), .O(sch_fv_b[gfsk]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_frdb (.I0(f_ready),     .O(f_rdy_b[gfsk]));
-		end
-	endgenerate
-`else
-	assign sch_fv_b = {4{sch_f_valid}};
-	assign f_rdy_b  = {4{f_ready}};
-`endif
-	atg_su_skid #(.W(WARP_W + 16)) u_fetch_skid (
+	atg_su_skid #(.W(WARP_W + 16 + 33)) u_fetch_skid (
 		.clk(clk), .rst_n(rst_n),
-		.in_valid(sch_fv_b[0]), .in_ready(sch_f_ready),
-		.in_data({sch_f_warp, sch_f_pc}),
-		.out_valid(f_valid), .out_ready(f_rdy_b[0]),
-		.out_data({f_warp, f_pc})
-	);
-	atg_su_skid #(.W(11)) u_fetch_skid1 (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(sch_fv_b[1]), .in_ready(fet_sk_rdy_un[0]),
-		.in_data(sch_f_addr[10:0]),
-		.out_valid(fet_sk_v_un[0]), .out_ready(f_rdy_b[1]),
-		.out_data(f_addr[10:0])
-	);
-	atg_su_skid #(.W(11)) u_fetch_skid2 (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(sch_fv_b[2]), .in_ready(fet_sk_rdy_un[1]),
-		.in_data(sch_f_addr[21:11]),
-		.out_valid(fet_sk_v_un[1]), .out_ready(f_rdy_b[2]),
-		.out_data(f_addr[21:11])
-	);
-	atg_su_skid #(.W(12)) u_fetch_skid3 (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(sch_fv_b[3]), .in_ready(fet_sk_rdy_un[2]),
-		.in_data({sch_f_addr[31:22], sch_f_addr_cy}),
-		.out_valid(fet_sk_v_un[2]), .out_ready(f_rdy_b[3]),
-		.out_data({f_addr[31:22], sk_f_addr_cy})
+		.in_valid(sch_f_valid), .in_ready(sch_f_ready),
+		.in_data({sch_f_warp, sch_f_pc, sch_f_addr, sch_f_addr_cy}),
+		.out_valid(f_valid), .out_ready(f_ready),
+		.out_data({f_warp, f_pc, f_addr, sk_f_addr_cy})
 	);
 
 	wire fet_d_valid, fet_d_ready;
@@ -1136,39 +1038,13 @@ module atg_su #(
 	wire [63:0] skid_d_instr;
 
 	/* Registered skid buffer between fetch and dec to break the 4.9ns decode path */
-	wire [4:0] fet_dv_b, sk_dr_b;
-	wire [3:0] fet_d_sk_rdy_un, fet_d_sk_v_un;
-`ifdef SYNTH_KINTEX7
-	genvar gfdsk;
-	generate
-		for (gfdsk = 0; gfdsk < 5; gfdsk = gfdsk + 1) begin : g_fdsk_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fdvb (.I0(fet_d_valid),  .O(fet_dv_b[gfdsk]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_skdr (.I0(skid_d_ready), .O(sk_dr_b[gfdsk]));
-		end
-	endgenerate
-`else
-	assign fet_dv_b = {5{fet_d_valid}};
-	assign sk_dr_b  = {5{skid_d_ready}};
-`endif
-	atg_su_skid #(.W(WARP_W + 16), .SL_S(6)) u_fet_skid (
+	atg_su_skid #(.W(WARP_W + 16 + 64), .SL_S(6)) u_fet_skid (
 		.clk(clk), .rst_n(rst_n),
-		.in_valid(fet_dv_b[0]), .in_ready(fet_d_ready),
-		.in_data({fet_d_warp, fet_d_pc}),
-		.out_valid(skid_d_valid), .out_ready(sk_dr_b[0]),
-		.out_data({skid_d_warp, skid_d_pc})
+		.in_valid(fet_d_valid), .in_ready(fet_d_ready),
+		.in_data({fet_d_warp, fet_d_pc, fet_d_instr}),
+		.out_valid(skid_d_valid), .out_ready(skid_d_ready),
+		.out_data({skid_d_warp, skid_d_pc, skid_d_instr})
 	);
-	genvar gfins;
-	generate
-		for (gfins = 0; gfins < 4; gfins = gfins + 1) begin : g_fdsk_i
-			atg_su_skid #(.W(16), .SL_S(6)) u_fet_skid_i (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(fet_dv_b[1 + gfins]), .in_ready(fet_d_sk_rdy_un[gfins]),
-				.in_data(fet_d_instr[gfins*16 +: 16]),
-				.out_valid(fet_d_sk_v_un[gfins]), .out_ready(sk_dr_b[1 + gfins]),
-				.out_data(skid_d_instr[gfins*16 +: 16])
-			);
-		end
-	endgenerate
 
 	wire dec_u_valid, dec_u_ready;
 	wire [WARP_W-1:0] dec_u_warp;
@@ -1208,45 +1084,12 @@ module atg_su #(
 	);
 
 	/* Registered skid buffer on dec-to-sb interface to break the 5.2ns hazard-check feedback loop */
-	wire [8:0] dec_uv_b, u_rdy_b;
-	wire [7:0] dec_sk_rdy_un, dec_sk_v_un;
-`ifdef SYNTH_KINTEX7
-	genvar gdsk;
-	generate
-		for (gdsk = 0; gdsk < 9; gdsk = gdsk + 1) begin : g_dsk_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_duvb (.I0(dec_u_valid), .O(dec_uv_b[gdsk]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_urdb (.I0(u_ready),     .O(u_rdy_b[gdsk]));
-		end
-	endgenerate
-`else
-	assign dec_uv_b = {9{dec_u_valid}};
-	assign u_rdy_b  = {9{u_ready}};
-`endif
-	atg_su_skid #(.W(WARP_W + 16)) u_dec_skid (
+	atg_su_skid #(.W(WARP_W + 16 + UOP_W)) u_dec_skid (
 		.clk(clk), .rst_n(rst_n),
-		.in_valid(dec_uv_b[0]), .in_ready(dec_u_ready),
-		.in_data({dec_u_warp, dec_u_pc}),
-		.out_valid(u_valid), .out_ready(u_rdy_b[0]),
-		.out_data({u_warp, u_pc})
-	);
-	genvar gduop;
-	generate
-		for (gduop = 0; gduop < 7; gduop = gduop + 1) begin : g_dsk_uop
-			atg_su_skid #(.W(15)) u_dec_skid_s (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(dec_uv_b[1 + gduop]), .in_ready(dec_sk_rdy_un[gduop]),
-				.in_data(dec_u_uop[gduop*15 +: 15]),
-				.out_valid(dec_sk_v_un[gduop]), .out_ready(u_rdy_b[1 + gduop]),
-				.out_data(u_uop[gduop*15 +: 15])
-			);
-		end
-	endgenerate
-	atg_su_skid #(.W(UOP_W - 105)) u_dec_skid_hi (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(dec_uv_b[8]), .in_ready(dec_sk_rdy_un[7]),
-		.in_data(dec_u_uop[UOP_W-1:105]),
-		.out_valid(dec_sk_v_un[7]), .out_ready(u_rdy_b[8]),
-		.out_data(u_uop[UOP_W-1:105])
+		.in_valid(dec_u_valid), .in_ready(dec_u_ready),
+		.in_data({dec_u_warp, dec_u_pc, dec_u_uop}),
+		.out_valid(u_valid), .out_ready(u_ready),
+		.out_data({u_warp, u_pc, u_uop})
 	);
 
 	atg_su_sb #(
@@ -1305,40 +1148,7 @@ module atg_su #(
 
 	wire vl_sys_hit = vl_we && (vl_reg == 6'd60 || vl_reg == 6'd61);
 	wire vl_we_rf   = vl_we && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
-	wire [4:0] vl_lane_opd_b, vl_lane_rf_b;
-	wire [WARP_W-1:0] vl_slot_opd_b, vl_slot_rf_b;
-`ifdef SYNTH_KINTEX7
-	generate
-		genvar gvlb;
-		for (gvlb = 0; gvlb < 5; gvlb = gvlb + 1) begin : g_vll_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vll_o (.I0(vl_lane[gvlb]), .O(vl_lane_opd_b[gvlb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vll_r (.I0(vl_lane[gvlb]), .O(vl_lane_rf_b[gvlb]));
-		end
-		for (gvlb = 0; gvlb < WARP_W; gvlb = gvlb + 1) begin : g_vls_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vls_o (.I0(vl_slot_wb[gvlb]), .O(vl_slot_opd_b[gvlb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_vls_r (.I0(vl_slot_wb[gvlb]), .O(vl_slot_rf_b[gvlb]));
-		end
-	endgenerate
-`else
-	assign vl_lane_opd_b = vl_lane;
-	assign vl_lane_rf_b  = vl_lane;
-	assign vl_slot_opd_b = vl_slot_wb;
-	assign vl_slot_rf_b  = vl_slot_wb;
-`endif
 
-	wire [31:0] q_exec_opd, q_killed_opd;
-`ifdef SYNTH_KINTEX7
-	genvar gqe;
-	generate
-		for (gqe = 0; gqe < 32; gqe = gqe + 1) begin : g_qek_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qeopd (.I0(q_exec[gqe]),   .O(q_exec_opd[gqe]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qkopd (.I0(q_killed[gqe]), .O(q_killed_opd[gqe]));
-		end
-	endgenerate
-`else
-	assign q_exec_opd   = q_exec;
-	assign q_killed_opd = q_killed;
-`endif
 	atg_su_opd #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
 		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1)
@@ -1349,7 +1159,7 @@ module atg_su #(
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data({r_data2, r_data1}),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
-		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec_opd), .q_killed(q_killed_opd),
+		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
 		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
@@ -1367,7 +1177,7 @@ module atg_su #(
 		.fwd_fpu_ex5_rd(fpu_fwd_ex5_rd), .fwd_fpu_ex5_data(fpu_fwd_ex5_data), .fwd_fpu_ex5_lanes(fpu_fwd_ex5_lanes),
 		.fwd_wb_valid(fwd_wb_valid), .fwd_wb_warp(fwd_wb_warp), .fwd_wb_grp(fwd_wb_grp),
 		.fwd_wb_rd(fwd_wb_rd), .fwd_wb_data(fwd_wb_data), .fwd_wb_lanes(fwd_wb_lanes),
-		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg[0]), .vl_sys_warp(vl_slot_opd_b), .vl_sys_lane(vl_lane_opd_b), .vl_sys_data(vl_data),
+		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane), .vl_sys_data(vl_data),
 		.x_end_out(x_end)
 	);
 
@@ -1694,7 +1504,7 @@ module atg_su #(
 	wire [63:0] lsu_fault_addr;
 	wire lsu_fault_wr;
 	wire [WARP_W-1:0] lsu_fault_warp;
-	(* ram_style = "registers" *) reg [15:0] lsu_pc_r [0:NWARPS-1];
+	reg [15:0] lsu_pc_r [0:NWARPS-1];
 	always @(posedge clk) begin
 		if (x_valid_lsu && lsu_ready)
 			lsu_pc_r[x_warp_lsu] <= x_pc;
@@ -1852,8 +1662,8 @@ module atg_su #(
 			wire exp_xr_valid;
 			wire [WARP_W-1:0] exp_xr_warp;
 			wire exp_wc_end = (SHARED_PT != 0) ?
-				(wc_valid_exp && (wc_op == 2'd1) && (warp_stage[wc_warp] != 2'd0)) :
-				(wc_valid_exp && (wc_op == 2'd1));
+				(wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] != 2'd0)) :
+				(wc_valid && (wc_op == 2'd1));
 
 			atg_su_exp #(
 				.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
@@ -1909,7 +1719,7 @@ module atg_su #(
 					.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 					.pt_ok(pt_ok), .pt_take(vl_gnt), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase),
 					.vl_go(vl_go_pt), .vl_mask(vl_mask), .pt_done(pt_done),
-					.wc_end(wc_valid_exp && wc_op == 2'd1), .wc_warp(wc_warp)
+					.wc_end(wc_valid && wc_op == 2'd1), .wc_warp(wc_warp)
 				);
 				wire unused_spt = &{1'b0, vl_go_ptbase, pt_exp_ready};
 			end else begin : g_shared_pt
@@ -1958,7 +1768,7 @@ module atg_su #(
 				wire pt_p1_ready = !pt_p1_valid || !pt_q_full_r;
 				wire pt_wr_fire = pt_wr_want && pt_p1_ready;
 				wire end_push = pend_has && !pt_wr_want && pt_p1_ready && !exp_xr_valid;
-				wire wc_vtx_end = wc_valid_exp && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
+				wire wc_vtx_end = wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
 				wire pt_q_full_nxt = (pt_q_cnt == 4'd8 && !pt_exp_ready) ||
 					(pt_q_cnt == 4'd7 && pt_p1_valid && !pt_exp_ready);
 
@@ -2024,7 +1834,7 @@ module atg_su #(
 					xr_c_v <= 1'b0;
 					xr_c_w <= {WARP_W{1'b0}};
 				end else begin
-					xr_c_v <= wc_valid_exp && (wc_op == 2'd1);
+					xr_c_v <= wc_valid && (wc_op == 2'd1);
 					xr_c_w <= wc_warp;
 				end
 			end
@@ -2105,8 +1915,8 @@ module atg_su #(
 		.l_last({div_l_last, xu_l_last, tex_l_last, cbank_l_last, lds_l_last, lsu_l_last}),
 		.l_sbe({div_l_sbe, xu_l_sbe, tex_l_sbe, cbank_l_sbe, lds_l_sbe, lsu_l_sbe}),
 		.l_cls({div_l_cls, xu_l_cls, tex_l_cls, cbank_l_cls, lds_l_cls, lsu_l_cls}),
-		.in_we({fl_we, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_rf_b}), .in_reg({fl_reg, vl_reg}),
-		.in_lane({fl_lane_wb, vl_lane_rf_b}), .in_data({fl_data_wb, vl_data}),
+		.in_we({fl_we, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg, vl_reg}),
+		.in_lane({fl_lane_wb, vl_lane}), .in_data({fl_data_wb, vl_data}),
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),
 		.rel_valid(rel_valid), .rel_warp(rel_warp), .rel_sbe(rel_sbe), .rel_cls(rel_cls),
@@ -2166,39 +1976,16 @@ module atg_su #(
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
 	wire lsu_is_mem_flt = (lsu_fault_kind == 8'd9) || (lsu_fault_kind == 8'd10);
-	wire [3:0] lsu_is_mem_flt_b;
-`ifdef SYNTH_KINTEX7
-	genvar gfmb;
-	generate
-		for (gfmb = 0; gfmb < 4; gfmb = gfmb + 1) begin : g_fmb
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_fmb (.I0(lsu_is_mem_flt), .O(lsu_is_mem_flt_b[gfmb]));
-		end
-	endgenerate
-`else
-	assign lsu_is_mem_flt_b = {4{lsu_is_mem_flt}};
-`endif
-	assign fault = sb_fault_out_lo || lsu_fault || lds_fault_out_lo || exp_fault_out_lo;
-	assign fault_kind = sb_fault_out_lo ? 8'h01 : lds_fault_out_lo ? 8'h01 : exp_fault_out_lo ? 8'h01 : lsu_fault_kind;
-	assign fault_addr[7:0] = sb_fault_out_hi_lo ? sb_fault_pc[7:0] :
-		lds_fault_out_hi_lo0 ? x_pc[7:0] :
-		exp_fault_out_hi_lo0 ? exp_fault_pc[7:0] :
-		lsu_is_mem_flt_b[0] ? lsu_fault_addr[7:0] : lsu_pc_r[lsu_fw_out][7:0];
-	assign fault_addr[15:8] = sb_fault_out_hi_lo ? sb_fault_pc[15:8] :
-		lds_fault_out_hi_lo1 ? x_pc[15:8] :
-		exp_fault_out_hi_lo1 ? exp_fault_pc[15:8] :
-		lsu_is_mem_flt_b[1] ? lsu_fault_addr[15:8] : lsu_pc_r[lsu_fw_out][15:8];
-	assign fault_addr[39:16] = sb_fault_out_hi_hi ? 24'd0 :
-		lds_fault_out_hi_hi ? 24'd0 :
-		exp_fault_out_hi_hi ? 24'd0 :
-		lsu_is_mem_flt_b[2] ? lsu_fault_addr[39:16] : 24'd0;
-	assign fault_addr[63:40] = sb_fault_out_hi_hi ? 24'd0 :
-		lds_fault_out_hi_hi ? 24'd0 :
-		exp_fault_out_hi_hi ? 24'd0 :
-		lsu_is_mem_flt_b[3] ? lsu_fault_addr[63:40] : 24'd0;
-	assign fault_stage = {2'd0, warp_stage[sb_fault_out_lo ? sb_fault_warp : lds_fault_out_lo ? x_warp_lds : exp_fault_out_lo ? exp_fault_warp : lsu_fw_out]};
-	assign fault_wr = sb_fault_out_lo ? 1'b0 : lds_fault_out_lo ? 1'b0 : exp_fault_out_lo ? 1'b0 : lsu_fault_wr;
+	assign fault = sb_fault || lsu_fault || lds_fault || exp_fault;
+	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
+	assign fault_addr = sb_fault ? {48'd0, sb_fault_pc} :
+		lds_fault ? {48'd0, x_pc} :
+		exp_fault ? {48'd0, exp_fault_pc} :
+		lsu_is_mem_flt ? lsu_fault_addr : {48'd0, lsu_pc_r[lsu_fault_warp]};
+	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
+	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
 
-	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, fet_sk_rdy_un, fet_sk_v_un, fet_d_sk_rdy_un, fet_d_sk_v_un, dec_sk_rdy_un, dec_sk_v_un};	/* T$: the TU's */
+	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused};	/* T$: the TU's */
 endmodule
 
 `default_nettype wire

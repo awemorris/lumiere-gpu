@@ -22,6 +22,7 @@
 
 module atg_tu_addr #(
 	parameter ENABLE_BILINEAR = 1,
+	parameter ENABLE_MIPMAP = 1,
 	parameter ENABLE_TRILINEAR = 1,
 	parameter ENABLE_3D_CUBE = 1,
 	parameter ENABLE_BC = 1,
@@ -56,7 +57,7 @@ module atg_tu_addr #(
 	input wire ta_ready,
 	(* extract_reset = "no" *) output reg [511:0] ta_addr,
 	output reg [31:0] ta_base_hi,
-	(* keep = "true", dont_touch = "true" *) output reg [15:0] ta_addr_cy,
+	output reg [15:0] ta_addr_cy,
 	output reg [15:0] ta_bord,
 	(* extract_reset = "no" *) output reg [127:0] ta_wts,
 	output reg [15:0] ta_tag,
@@ -127,17 +128,24 @@ module atg_tu_addr #(
 
 	wire rst_inv = !rst_n;
 
-	(* keep = "true", dont_touch = "true" *) reg [50:0] st;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] st_is_idle_crd;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] st_is_idle_wd1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [50:0] st;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0] st_is_idle_crd;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] st_is_idle_wd1;
 	(* max_fanout = 12 *) reg [3:0] pas;	/* {column, row, level, slice} */
 	(* max_fanout = 12 *) reg [7:0] opr;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg r_op_texb, r_op_texl, r_gather_ctl, r_gather_ctl_m, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_gather_ctl_f, r_gather_ctl_l;
+	(* keep = "true", equivalent_register_removal = "no" *) reg r_op_texb, r_op_texl, r_gather_ctl, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] r_qlod;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] r_op_texsz, r_op_b1, r_miplin;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] r_op_texf;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_op_texf_lo, r_op_texf_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg r_cmp, r_filt, r_f32;
 	reg [3:0] r_nlev_pre;
 	reg [1:0] r_gwi_src;
@@ -147,10 +155,13 @@ module atg_tu_addr #(
 	reg       r_cnt_zero;
 	reg [2:0] r_jnext;
 	reg [1:0] r_jlane;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] r_jlane_mux [0:11];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0] r_jlane_mux [0:11];
 	(* max_fanout = 12 *) reg [4:0] slot;
 	(* max_fanout = 12 *) reg [4:0] samp_slot;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] slot_bram0, slot_bram0_b, slot_bram0_c, slot_bram0_d, slot_bram1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] slot_bram0, slot_bram1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] samp_slot_bram;
 	(* keep = "true", equivalent_register_removal = "no" *) reg ta_valid_r;
 	reg [4:0] r_nxt;
@@ -161,7 +172,7 @@ module atg_tu_addr #(
 	(* extract_reset = "no" *) reg [31:0] r_tcrd_un0 [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_tcrd_un1 [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_lyr_w4 [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_cw4_neg_lo, r_cw4_neg_hi;
+	(* extract_reset = "no" *) reg [3:0]  r_cw4_neg_lo, r_cw4_neg_hi;
 	(* extract_reset = "no" *) reg [31:0] r_sfl [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_foot_x [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_foot_y [0:3];
@@ -180,7 +191,7 @@ module atg_tu_addr #(
 	/* Intermediate registers for pipelined Stage A */
 	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam_u, r_lam_v, r_lam_w;
 	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam_uv, r_lam_w_d;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg r_uv_ge_v, r_uv_ge_w_lo, r_uv_ge_w_lo2, r_uv_ge_w_hi, r_uv_ge_w_hi_b, r_uv_ge_w_hi2;
+	(* extract_reset = "no" *) reg r_uv_ge_v, r_uv_ge_w_lo, r_uv_ge_w_hi;
 	/* Extract reset attributes and anti-merge replication on wide control/lane registers */
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg signed [16:0] r_lam_quad [0:3];
 	(* max_fanout = 12, extract_reset = "no" *) reg [16:0] r_lfx [0:3];
@@ -216,28 +227,25 @@ module atg_tu_addr #(
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_lin, r_lin_wts;
 	(* max_fanout = 12, extract_reset = "no" *) reg [7:0] r_fl [0:3];
 	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_wl [0:3], r_hl [0:3], r_dl [0:3], r_hl1 [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] r_wl_val [0:3];
 	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_lbase [0:3], r_plane [0:3], r_val [0:3];
 
 	/* Quad slot descriptor snapshot registers (latched on quad start) */
 	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_base, r_stride;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r_stride_b;
 	reg [31:0] r_base_hi;
 	wire [31:0] base_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_w0_a, r_w0_b, r_w0_u, r_w0_v, r_w0_w, r_h0_a, r_h0_b, r_h0_u, r_h0_v, r_h0_w;
 	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_cnt;
 	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_nlev, r_maxl;
 	(* max_fanout = 12, extract_reset = "no" *) reg [12:0] r_fc;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_legacy, r_depth, r_blk, r_f565, r_tiled, r_cube;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_is3dr_b;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_legacy, r_depth, r_blk, r_f565, r_tiled, r_is3dr, r_cube;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_ms_ctl, r_nofetch_ctl;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]  r_ms_log2;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms2_b;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms_b, r_unn_tcrd, r_unn_lamp, r_unn_lam;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_arr_b, r_arr_b_lo, r_arr_b_hi;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0] r_is3d_lod, r_cube_lod;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_is3d_foot, r_is3d_dsz;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_cube_hl, r_cube_tcrd, r_cube_lay, r_cube_foot;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_arr_b;
+	(* extract_reset = "no" *) reg [2:0] r_is3d_lod, r_cube_lod;
+	(* extract_reset = "no" *) reg [3:0] r_is3d_foot, r_is3d_dsz;
+	(* extract_reset = "no" *) reg [3:0] r_cube_hl, r_cube_tcrd, r_cube_lay, r_cube_foot;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_qlod_lraw, r_not_texb_lraw;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_val_dsz_b0, r_val_dsz_b1, r_val_texsz_lo_b0, r_val_texsz_lo_b1, r_val_texsz_hi, r_val_qlod_lo, r_val_qlod_hi, r_val_cmp_lo, r_val_cmp_hi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] r_nofetch_a;
@@ -270,9 +278,6 @@ module atg_tu_addr #(
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(desc_busy), .rd_slot(slot),
 		.rd_slot_bram0(slot_bram0),
-		.rd_slot_bram0_b(slot_bram0_b),
-		.rd_slot_bram0_c(slot_bram0_c),
-		.rd_slot_bram0_d(slot_bram0_d),
 		.rd_slot_bram1(slot_bram1),
 		.rd_samp_slot(samp_slot),
 		.rd_samp_slot_bram(samp_slot_bram),
@@ -286,16 +291,46 @@ module atg_tu_addr #(
 	);
 
 	/* Pipelined decode of registered descriptor outputs (used in DECODE_DESC & DECODE_DESC2) */
-	(* dont_touch = "true" *) wire w0_zero_a = (r_dsize_raw[15:0]  == 16'd0);
-	(* dont_touch = "true" *) wire w0_zero_b = (r_dsize_raw[15:0]  == 16'd0);
-	(* dont_touch = "true" *) wire w0_zero_u = (r_dsize_raw[15:0]  == 16'd0);
-	(* dont_touch = "true" *) wire w0_zero_v = (r_dsize_raw[15:0]  == 16'd0);
-	(* dont_touch = "true" *) wire w0_zero_w = (r_dsize_raw[15:0]  == 16'd0);
-	(* dont_touch = "true" *) wire h0_zero_a = (r_dsize_raw[31:16] == 16'd0);
-	(* dont_touch = "true" *) wire h0_zero_b = (r_dsize_raw[31:16] == 16'd0);
-	(* dont_touch = "true" *) wire h0_zero_u = (r_dsize_raw[31:16] == 16'd0);
-	(* dont_touch = "true" *) wire h0_zero_v = (r_dsize_raw[31:16] == 16'd0);
-	(* dont_touch = "true" *) wire h0_zero_w = (r_dsize_raw[31:16] == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire w0_zero_a = (r_dsize_raw[15:0]  == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire w0_zero_b = (r_dsize_raw[15:0]  == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire w0_zero_u = (r_dsize_raw[15:0]  == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire w0_zero_v = (r_dsize_raw[15:0]  == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire w0_zero_w = (r_dsize_raw[15:0]  == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire h0_zero_a = (r_dsize_raw[31:16] == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire h0_zero_b = (r_dsize_raw[31:16] == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire h0_zero_u = (r_dsize_raw[31:16] == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire h0_zero_v = (r_dsize_raw[31:16] == 16'd0);
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire h0_zero_w = (r_dsize_raw[31:16] == 16'd0);
 	wire [15:0] w0_a = w0_zero_a ? 16'd1 : r_dsize_raw[15:0];
 	wire [15:0] w0_b = w0_zero_b ? 16'd1 : r_dsize_raw[15:0];
 	wire [15:0] w0_u = w0_zero_u ? 16'd1 : r_dsize_raw[15:0];
@@ -373,9 +408,9 @@ module atg_tu_addr #(
 
 	/* Active quad operations (derived from registered opr and registered descriptor) */
 	wire [1:0] op = opr[1:0];
-	wire [3:0] gather_foot = r_gather_ctl_f;
-	wire [3:0] gather_lane = r_gather_ctl_l;
-	wire       gather_ctl  = r_gather_ctl_m;
+	wire [3:0] gather_foot = {4{r_gather_ctl}};
+	wire [3:0] gather_lane = {4{r_gather_ctl}};
+	wire       gather_ctl  = r_gather_ctl;
 	wire nlevq = r_nlevq;
 	wire dszq = r_dszq;
 	wire smpq = r_smpq;	/* texsz.s */
@@ -397,7 +432,7 @@ module atg_tu_addr #(
 	wire cmp_d2    = depth_d2 && r_samp_cmp && !r_op_b1[4] && !r_qlod[4];
 	wire filt_d2   = legacy_d2 ? (!depth_d2 || cmp_d2) : (r_fc[6] || cmp_d2);
 	wire f32_d2    = (ENABLE_FFILT != 0) && !legacy_d2 && !r_nofetch && !((r_fc[5] && (bcol[2:1] != 2'd3)) || cmp_d2);
-	wire miplin_d2 = ENABLE_TRILINEAR ? (filt_d2 && !r_gather_ctl_m && !r_unn_tcrd[0] && r_samp_miplin) : 1'b0;
+	wire miplin_d2 = ENABLE_TRILINEAR ? (filt_d2 && !r_gather_ctl && !r_unn_tcrd[0] && r_samp_miplin) : 1'b0;
 	wire cmp = r_cmp;
 	wire filt = r_filt;
 	wire f32 = r_f32;	/* the fp32 path */
@@ -459,6 +494,8 @@ module atg_tu_addr #(
 
 	/* Parallel Quad LOD Evaluation across u, v, w axes (LAT=5 -> 11 cycles) */
 	wire signed [16:0] lam_u, lam_v;
+	generate
+	if (ENABLE_MIPMAP) begin : g_lodu_uv
 `ifndef SYNTH_ASIC
 	(* keep_hierarchy = "yes" *)
 `endif
@@ -481,6 +518,11 @@ module atg_tu_addr #(
 		.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[1]), .cube(r_cube_lod[1]),
 		.w0(r_w0_v), .h0(r_h0_v), .d0(r_cnt), .ax(2'd1), .lam(lam_v)
 	);
+	end else begin : g_no_lodu_uv
+		assign lam_u = 17'sh1000;
+		assign lam_v = 17'sh1000;
+	end
+	endgenerate
 	wire [16:0] uv_cmp_d;
 	wire        uv_cmp_bo;
 	am_sub #(.W(17)) u_uv_cmp (.a({~r_lam_u[16], r_lam_u[15:0]}), .b({~r_lam_v[16], r_lam_v[15:0]}), .bi(1'b0), .d(uv_cmp_d), .bo(uv_cmp_bo));
@@ -493,7 +535,7 @@ module atg_tu_addr #(
 	wire        uvw_cmp_bo;
 	wire signed [16:0] lam_quad;
 	generate
-	if (ENABLE_3D_CUBE) begin : g_lodu_w
+	if (ENABLE_MIPMAP && ENABLE_3D_CUBE) begin : g_lodu_w
 `ifndef SYNTH_ASIC
 		(* keep_hierarchy = "yes" *)
 `endif
@@ -506,7 +548,7 @@ module atg_tu_addr #(
 			.w0(r_w0_w), .h0(r_h0_w), .d0(r_cnt), .ax(2'd2), .lam(lam_w)
 		);
 		am_sub #(.W(17)) u_uvw_cmp (.a({~r_lam_uv[16], r_lam_uv[15:0]}), .b({~r_lam_w_d[16], r_lam_w_d[15:0]}), .bi(1'b0), .d(uvw_cmp_d), .bo(uvw_cmp_bo));
-		assign lam_quad = $signed({r_uv_ge_w_hi ? r_lam_uv[16:13] : r_lam_w_d[16:13], r_uv_ge_w_hi_b ? r_lam_uv[12:9] : r_lam_w_d[12:9], r_uv_ge_w_lo ? r_lam_uv[8:0] : r_lam_w_d[8:0]});
+		assign lam_quad = $signed({r_uv_ge_w_hi ? r_lam_uv[16:9] : r_lam_w_d[16:9], r_uv_ge_w_lo ? r_lam_uv[8:0] : r_lam_w_d[8:0]});
 	end else begin : g_no_lodu_w
 		assign lam_w = 17'sh1000;
 		assign uvw_cmp_d = 17'd0;
@@ -515,21 +557,7 @@ module atg_tu_addr #(
 	end
 	endgenerate
 
-	wire [1:0] st1_jlane;
-	wire [2:0] r_jnext_b;
-	wire jnext_xor_b;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_st1jl0 (.O(st1_jlane[0]), .I0(st[CWAIT] && cwait_rdy[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_st1jl1 (.O(st1_jlane[1]), .I0(st[CWAIT] && cwait_rdy[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rjn0   (.O(r_jnext_b[0]), .I0(r_jnext[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rjn1   (.O(r_jnext_b[1]), .I0(r_jnext[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rjn2   (.O(r_jnext_b[2]), .I0(r_jnext[2]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_jnxor  (.O(jnext_xor_b),  .I0(r_jnext[2] || r_jnext == 3'd3));
-`else
-	assign st1_jlane = {2{st[CWAIT] && cwait_rdy[1]}};
-	assign r_jnext_b = r_jnext;
-	assign jnext_xor_b = (r_jnext[2] || r_jnext == 3'd3);
-`endif
+	/* 4 Lanes Parallel Stage A and Stage B */
 	wire [31:0] lfx_w_l [0:3];
 	wire signed [16:0] lam1_l [0:3];
 	wire [32:0] lsum_l [0:3];
@@ -589,21 +617,18 @@ module atg_tu_addr #(
 `endif
 		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
 		assign lfx_w_l[gl] = lfx_w;
-`ifdef SYNTH_KINTEX7
-		wire r_lfx_ov_pos_hi;
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_lfxoph (.O(r_lfx_ov_pos_hi), .I0(r_lfx_ov_pos[gl]));
-`else
-		wire r_lfx_ov_pos_hi = r_lfx_ov_pos[gl];
-`endif
-		wire signed [16:0] lam1_sat = {
-			r_lfx_ov_pos_hi  ? 9'h07F : r_lfx_ov_neg[gl] ? 9'h180 : r_lfx[gl][16:8],
-			r_lfx_ov_pos[gl] ? 8'hFF  : r_lfx_ov_neg[gl] ? 8'h00  : r_lfx[gl][7:0]
-		};
+		wire signed [16:0] lam1_sat = r_lfx_ov_pos[gl] ? 17'sd32767 : r_lfx_ov_neg[gl] ? -17'sd32768 : $signed(r_lfx[gl]);
 		assign lam1_l[gl] = lam1_sat;
 
 		/* Stage A0B: LOD Raw Selection (using r_lam_quad[gl] and r_lam1[gl]) */
-		(* dont_touch = "true" *) wire lq_s_lo   = r_lam_quad[gl][16];
-		(* dont_touch = "true" *) wire lq_s_hi   = r_lam_quad[gl][16];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lq_s_lo   = r_lam_quad[gl][16];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lq_s_hi   = r_lam_quad[gl][16];
 		wire lam1_s_lo = r_lam1[gl][16];
 		wire lam1_s_hi = r_lam1[gl][16];
 		wire [32:0] lsum;
@@ -631,8 +656,14 @@ module atg_tu_addr #(
 			.ci(1'b0), .s(bsum), .co(lsum_carry_unused[gl*2 + 1])
 		);
 		assign bsum_l[gl] = bsum;
-		(* dont_touch = "true" *) wire lamp_unn_lo = r_unn_lamp[gl];
-		(* dont_touch = "true" *) wire lamp_unn_hi = r_unn_lamp[gl];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lamp_unn_lo = r_unn_lamp[gl];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lamp_unn_hi = r_unn_lamp[gl];
 		wire signed [16:0] bsum_sat = tu_sat16(r_bsum[gl]);
 		assign lamp_l[gl] = $signed({
 			lamp_unn_hi ? 8'd0 : bsum_sat[16:9],
@@ -647,10 +678,16 @@ module atg_tu_addr #(
 		assign lt_minlod_l[gl] = minlod_cmp_bo;
 		wire gt_max_lo = r_gt_maxlod[gl];
 		wire gt_max_hi = r_gt_maxlod[gl];
-		(* dont_touch = "true" *) wire lam_unn_lo = r_unn_lam[gl];
-		(* dont_touch = "true" *) wire lam_unn_hi = r_unn_lam[gl];
-		(* keep = "true", dont_touch = "true" *) wire use_min_lo = r_lt_minlod[gl] || r_max_lt_min;
-		(* keep = "true", dont_touch = "true" *) wire use_min_hi = r_lt_minlod[gl] || r_max_lt_min;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lam_unn_lo = r_unn_lam[gl];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* dont_touch = "true" *)
+`endif
+		wire lam_unn_hi = r_unn_lam[gl];
+		wire use_min_lo = r_lt_minlod[gl] || r_max_lt_min;
+		wire use_min_hi = r_lt_minlod[gl] || r_max_lt_min;
 		wire [8:0] lamc_lo = gt_max_lo ? r_maxlod[8:0]  : r_lamp[gl][8:0];
 		wire [7:0] lamc_hi = gt_max_hi ? r_maxlod[16:9] : r_lamp[gl][16:9];
 		assign lam_l[gl] = $signed({
@@ -688,7 +725,7 @@ module atg_tu_addr #(
 			miplin_lvl ? llin : lmin;
 		wire lin_filt = ENABLE_BILINEAR ? (filt && (mag ? r_samp_mag_lin : r_samp_min_lin)) : 1'b0;
 		wire lin_w = r_op_b1[gl] || r_qlod[gl] ? 1'b0 : gather_lane[gl] ? 1'b1 : lin_filt;
-		assign lvl_l[gl] = lvl_w;
+		assign lvl_l[gl] = ENABLE_MIPMAP ? lvl_w : 4'd0;
 		assign lin_l[gl] = lin_w;
 		assign lrnd_unused[gl] = {r_lrnd[gl][16], r_lrnd[gl][7:0]};
 		assign lmaxf_unused[gl] = lmaxf[16];
@@ -704,7 +741,7 @@ module atg_tu_addr #(
 
 		wire [15:0] wl_nxt = r_wl_s[gl] == 16'd0 ? 16'd1 : r_wl_s[gl];
 		wire [15:0] hl1_nxt = r_hl_s[gl] == 16'd0 ? 16'd1 : r_hl_s[gl];
-		wire is3dr_dl_l = r_is3dr_b[gl];
+		wire is3dr_dl_l = r_is3dr;
 		wire [15:0] hl_nxt = r_cube_hl[gl] ? wl_nxt : hl1_nxt;
 		wire [15:0] dl_nxt = !is3dr_dl_l || r_dl_s[gl] == 16'd0 ? 16'd1 : r_dl_s[gl];
 		assign wl_l[gl] = wl_nxt;
@@ -742,20 +779,12 @@ module atg_tu_addr #(
 			assign cnt1_l[gl]       = cnt1;
 			assign sfl_ge_cnt_l[gl] = (sfl[31:16] != 16'd0) || !sfl_cmp_bo;
 			assign sfl_gt5_l[gl]    = (sfl[31:3] != 29'd0) || (sfl[2:1] == 2'b11);
-			(* keep = "true", dont_touch = "true" *) wire lay_texf_arr_lo  = r_op_texf_lo[gl] && r_arr_b_lo[gl];
-			(* keep = "true", dont_touch = "true" *) wire lay_texf_cube_lo = r_op_texf_lo[gl] && !r_arr_b_lo[gl] && r_cube_lay[gl];
-			(* keep = "true", dont_touch = "true" *) wire lay_norm_arr_lo  = !r_op_texf_lo[gl] && r_arr_b_lo[gl];
-			(* keep = "true", dont_touch = "true" *) wire lay_texf_arr_hi  = r_op_texf_hi[gl] && r_arr_b_hi[gl];
-			(* keep = "true", dont_touch = "true" *) wire lay_texf_cube_hi = r_op_texf_hi[gl] && !r_arr_b_hi[gl] && r_cube_lay[gl];
-			(* keep = "true", dont_touch = "true" *) wire lay_norm_arr_hi  = !r_op_texf_hi[gl] && r_arr_b_hi[gl];
-			wire [15:0] lay = {
-				lay_texf_arr_hi  ? (r_sfl_ge_cnt[gl] ? r_cnt1[gl][15:8] : sfl[15:8]) :
-				lay_texf_cube_hi ? (r_sfl_gt5[gl]    ? 8'd0             : sfl[15:8]) :
-				lay_norm_arr_hi  ? lyr[15:8] : 8'd0,
-				lay_texf_arr_lo  ? (r_sfl_ge_cnt[gl] ? r_cnt1[gl][7:0]  : sfl[7:0])  :
-				lay_texf_cube_lo ? (r_sfl_gt5[gl]    ? 8'd5             : sfl[7:0])  :
-				lay_norm_arr_lo  ? lyr[7:0]  : 8'd0
-			};
+			wire lay_texf_arr  = r_op_texf[4 + gl] && r_arr_b[gl];
+			wire lay_texf_cube = r_op_texf[4 + gl] && !r_arr_b[gl] && r_cube_lay[gl];
+			wire lay_norm_arr  = !r_op_texf[4 + gl] && r_arr_b[gl];
+			wire [15:0] lay = lay_texf_arr  ? (r_sfl_ge_cnt[gl] ? r_cnt1[gl] : sfl[15:0]) :
+			                  lay_texf_cube ? (r_sfl_gt5[gl]    ? 16'd5      : sfl[15:0]) :
+			                  lay_norm_arr  ? lyr : 16'd0;
 			assign lay_w[gl] = lay;
 			wire [39:0] lstr_lo_w, lstr_hi_w;
 			wire        lstr_sum_co_u;
@@ -780,8 +809,13 @@ module atg_tu_addr #(
 		end
 		wire unused_sfl_cmp = &{1'b0, sfl_cmp_d, unused_lod_cmp};
 		assign lb1_w_l[gl] = lb1_w;
-		am_add #(.W(32)) u_lbase (.a(r_lb1[gl]), .b(loff_l[gl]), .ci(1'b0), .s(lbase_n_l[gl]),
-			.co(lbase_co_unused[gl]));
+		if (ENABLE_MIPMAP) begin : g_lbase
+			am_add #(.W(32)) u_lbase (.a(r_lb1[gl]), .b(loff_l[gl]), .ci(1'b0), .s(lbase_n_l[gl]),
+				.co(lbase_co_unused[gl]));
+		end else begin : g_no_lbase
+			assign lbase_n_l[gl] = r_lb1[gl];
+			assign lbase_co_unused[gl] = 1'b0;
+		end
 
 		wire dsz_arr  = r_arr_b[gl];
 		wire dsz_is3d = !r_arr_b[gl] && r_is3d_dsz[gl];
@@ -789,11 +823,11 @@ module atg_tu_addr #(
 		wire [15:0] val_lo_s0 = smpq ? ((r_ms_log2 == 2'd2) ? 16'd4 : (r_ms_log2 == 2'd1) ? 16'd2 : 16'd1) : nlevq ? {12'd0, r_nlev} : 16'd0;
 		wire [15:0] val_lo = {
 			r_val_dsz_b1[gl]      ? dsz[15:8]       :
-			r_val_texsz_lo_b1[gl] ? r_wl_val[gl][15:8] :
+			r_val_texsz_lo_b1[gl] ? r_wl[gl][15:8]  :
 			r_val_qlod_lo[gl]     ? r_dq[gl][15:8]  :
 			r_val_cmp_lo[gl]      ? cw3[15:8]       : val_lo_s0[15:8],
 			r_val_dsz_b0[gl]      ? dsz[7:0]        :
-			r_val_texsz_lo_b0[gl] ? r_wl_val[gl][7:0]  :
+			r_val_texsz_lo_b0[gl] ? r_wl[gl][7:0]   :
 			r_val_qlod_lo[gl]     ? r_dq[gl][7:0]   :
 			r_val_cmp_lo[gl]      ? cw3[7:0]        : val_lo_s0[7:0]
 		};
@@ -821,9 +855,9 @@ module atg_tu_addr #(
 			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
 			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
 			.cu(cu_l[gl]), .cv(cv_l[gl]), .cw(cwz_l[gl]),
-			.wl(r_wl[gl]), .wl_sub(r_wl_val[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),
+			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),
 			.lbase(r_lbase[gl]), .plane(r_plane[gl]),
-			.stride(r_stride_b), .addr(f_addr_l[gl]), .bord(f_bord_l[gl]),
+			.stride(r_stride), .addr(f_addr_l[gl]), .bord(f_bord_l[gl]),
 			.fuv(f_fuv_l[gl]), .fw(f_fw_l[gl])
 		);
 		wire [15:0] wts_lo_w = r_lin_wts[gl] ? f_fuv_l[gl] : 16'd0;
@@ -835,23 +869,21 @@ module atg_tu_addr #(
 	wire split = f32 && r_psl == 3'd3 && linq && (r_blk || !gather_ctl);
 	wire quad = f32 && r_psl == 3'd4 && r_blk && linq;	/* 16-byte blocks: 4 passes */
 
-	wire [7:0] desc_busy_b;
-`ifdef SYNTH_KINTEX7
-	genvar gdb;
-	for (gdb = 0; gdb < 8; gdb = gdb + 1) begin : g_dbb
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dbb (.O(desc_busy_b[gdb]), .I0(desc_busy));
-	end
-`else
-	assign desc_busy_b = {8{desc_busy}};
-`endif
+	wire [7:0] desc_busy_b = {8{desc_busy}};
 	assign tx_ready = st[IDLE] && !desc_busy_b[0];
 	assign ta_valid = ta_valid_r;
 
 	wire [1:0] tsz = r_legacy ? 2'd0 : r_psl == 3'd0 ? 2'd2 : r_psl == 3'd1 ? 2'd1 : 2'd0;
 	wire [1:0] nsl = r_psl == 3'd3 ? 2'd1 : r_psl == 3'd4 ? 2'd2 : 2'd0;
 	wire [7:0] vkf = r_legacy || r_fc[4] ? 8'd0 : r_tfmt[7:0];
-	(* dont_touch = "true" *) wire qlod_ctl = r_qlod_ctl;
-	(* dont_touch = "true" *) wire [49:0] ta_ctl_w = {quad, pas[3], r_tfmt[20:9], r_fc[8], vkf, nsl, tsz, pas[2], split, f32, r_f565,
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire qlod_ctl = r_qlod_ctl;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [49:0] ta_ctl_w = {quad, pas[3], r_tfmt[20:9], r_fc[8], vkf, nsl, tsz, pas[2], split, f32, r_f565,
 		pas[1:0], qlod_ctl, gather_ctl ? opr[5:4] : 2'd0, gather_ctl, r_cmp_op, cmp, r_depth, r_bcls, pas != 4'd0,
 		!r_nxt[4],
 		r_op_texf[8], r_nofetch_ctl, r_fc[9], linq};
@@ -859,28 +891,82 @@ module atg_tu_addr #(
 	assign ta_bcol_idx = r_dlod_raw[27:24];
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
-	(* dont_touch = "true" *) wire [7:0]  idle_ce_g;
-	(* dont_touch = "true" *) wire [79:0] idle_ce_s;
-	(* keep = "true", dont_touch = "true" *) wire [12:0] idle_meta_ce = {13{st[IDLE] && tx_valid && !desc_busy_b[5]}};
-	(* dont_touch = "true" *) wire [3:0]  wdesc1_en;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [7:0]  idle_ce_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [79:0] idle_ce_s;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [8:0]  idle_meta_ce = {9{st[IDLE] && tx_valid && !desc_busy_b[5]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  wdesc1_en;
 	assign wdesc1_en[0] = st_is_idle_wd1[0] && tx_valid && !desc_busy_b[6];
 	assign wdesc1_en[1] = st_is_idle_wd1[1] && tx_valid && !desc_busy_b[6];
 	assign wdesc1_en[2] = st_is_idle_wd1[2] && tx_valid && !desc_busy_b[6];
 	assign wdesc1_en[3] = st_is_idle_wd1[3] && tx_valid && !desc_busy_b[7];
-	(* dont_touch = "true" *) wire [8:0]  wdesc2_en = {9{st[WAIT_DESC1]}};
-	(* dont_touch = "true" *) wire [1:0]  ld_desc_en = {2{st[WAIT_DESC2]}};
-	(* dont_touch = "true" *) wire [1:0]  dec_desc_en = {2{st[LOAD_DESC]}};
-	(* dont_touch = "true" *) wire [1:0]  la1_en = {2{st[LA1A]}};
-	(* dont_touch = "true" *) wire [1:0]  la1b_en = {2{st[LA1BA]}};
-	(* dont_touch = "true" *) wire [1:0]  la2d_en = {2{st[LA2C2]}};
-	(* dont_touch = "true" *) wire [3:0]  lb3_en = {4{st[LB2F]}};
-	(* dont_touch = "true" *) wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
-	(* keep = "true", dont_touch = "true" *) reg [32:0] wdesc1_ce;
-	(* keep = "true", dont_touch = "true" *) reg [52:0] wdesc2_ce;
-	(* keep = "true", dont_touch = "true" *) reg [33:0] lb3_ce_a;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  lb3_ce_wts;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  lb3_ce_val;
-	(* keep = "true", dont_touch = "true" *) reg        lb3_ce_bord;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [6:0]  wdesc2_en = {7{st[WAIT_DESC1]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  ld_desc_en = {2{st[WAIT_DESC2]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  dec_desc_en = {2{st[LOAD_DESC]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  la1_en = {2{st[LA1A]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  la1b_en = {2{st[LA1BA]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  la2d_en = {2{st[LA2C2]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  lb3_en = {4{st[LB2F]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [32:0] wdesc1_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [52:0] wdesc2_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [31:0] lb3_ce_a;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  lb3_ce_wts;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  lb3_ce_val;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg        lb3_ce_bord;
 	genvar gs;
 	generate
 	for (gs = 0; gs < 8; gs = gs + 1) begin : g_ce_grp
@@ -898,76 +984,144 @@ module atg_tu_addr #(
 	endgenerate
 
 	/* Fanout-decoupled registered state enables (<= 16 FFs per enable flip-flop, dont_touch) */
-	(* keep = "true", dont_touch = "true" *) reg [23:0] ld_desc_ce;
-	(* keep = "true", dont_touch = "true" *) reg [29:0] dec_desc_ce;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] dec_desc2_ce;
-
-	(* dont_touch = "true" *) wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
-	wire st_cwait_cond, st_cube_jn;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_stcw   (.O(st_cwait_cond), .I0(st[CWAIT]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_stcbjn (.O(st_cube_jn),    .I0(st[CUBE]));
-`else
-	assign st_cwait_cond = st[CWAIT];
-	assign st_cube_jn    = st[CUBE];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
 `endif
-	(* keep = "true" *) wire cwait_cond_j1 = st_cwait_cond && (job == 3'd1);
-	(* keep = "true" *) wire cwait_cond_j2 = st_cwait_cond && (job == 3'd2);
-	(* keep = "true" *) wire cwait_cond_l0 = st_cwait_cond && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0);
-	(* keep = "true" *) wire cwait_cond_l1 = st_cwait_cond && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1);
-	(* keep = "true" *) wire cwait_cond_l2 = st_cwait_cond && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2);
-	(* keep = "true" *) wire cwait_cond_l3 = st_cwait_cond && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3);
-	(* dont_touch = "true" *) wire [3:0]  cwait_j1_ce = {4{cwait_cond_j1 && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_j2_ce = {4{cwait_cond_j2 && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l0_ce = {4{cwait_cond_l0 && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l1_ce = {4{cwait_cond_l1 && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l2_ce = {4{cwait_cond_l2 && !c_bsy}};
-	(* dont_touch = "true" *) wire [3:0]  cwait_l3_ce = {4{cwait_cond_l3 && !c_bsy}};
-
-	(* keep = "true", dont_touch = "true" *) reg [4:0]  la0_ce;
-	(* dont_touch = "true" *) wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0bf_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0bg_ce;
-	(* keep = "true", dont_touch = "true" *) reg [5:0]  la0bh_ce;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]  la0bi_ce;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]  la0bj_ce;
-	(* keep = "true", dont_touch = "true" *) reg        la0bk_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0c_ce;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] la0c2_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0d_ce;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] la0e_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0e2_ce;
-	(* keep = "true", dont_touch = "true" *) reg        la0f_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0g_ce;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  la0b_hi_ce;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] la0bb_ce;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] la0bc_ce;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] la1a_ce;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] la1_ce;
-	(* dont_touch = "true" *) wire [1:0]  la1ba_g   = {2{st[LA1BA]}};
-	(* dont_touch = "true" *) wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
-	(* keep = "true", dont_touch = "true" *) reg [21:0] la1b_ce;
-	(* keep = "true", dont_touch = "true" *) reg [23:0] la2d_ce;
-	wire la2d_ce4_hi, la2d_ce15_hi, la2d_ce17_hi, la0bf_ce5_hi, ld_desc_ce6_nlev, cwait_l0_ce1_f, dec_desc_ce4_unn, la0bg_ce7_hi;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d4h  (.O(la2d_ce4_hi),     .I0(la2d_ce[4]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d15h (.O(la2d_ce15_hi),    .I0(la2d_ce[15]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l2d17h (.O(la2d_ce17_hi),    .I0(la2d_ce[17]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l0b5h  (.O(la0bf_ce5_hi),    .I0(la0bf_ce[5]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_ldd6n  (.O(ld_desc_ce6_nlev), .I0(ld_desc_ce[6]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_cwl01f (.O(cwait_l0_ce1_f),   .I0(cwait_l0_ce[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dd4u   (.O(dec_desc_ce4_unn), .I0(dec_desc_ce[4]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_l0bg7h (.O(la0bg_ce7_hi),     .I0(la0bg_ce[7]));
-`else
-	assign la2d_ce4_hi     = la2d_ce[4];
-	assign la2d_ce15_hi    = la2d_ce[15];
-	assign la2d_ce17_hi    = la2d_ce[17];
-	assign la0bf_ce5_hi    = la0bf_ce[5];
-	assign ld_desc_ce6_nlev = ld_desc_ce[6];
-	assign cwait_l0_ce1_f   = cwait_l0_ce[1];
-	assign dec_desc_ce4_unn = dec_desc_ce[4];
-	assign la0bg_ce7_hi     = la0bg_ce[7];
+	reg [15:0] ld_desc_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
 `endif
+	reg [28:0] dec_desc_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [15:0] dec_desc2_ce;
+
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_j2_ce = {4{cwait_rdy[0] && (job == 3'd2)}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_l0_ce = {4{cwait_rdy[0] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0)}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_l1_ce = {4{cwait_rdy[1] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1)}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
+
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [4:0]  la0_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0bf_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0bg_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0]  la0bh_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0]  la0bi_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [1:0]  la0bj_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg        la0bk_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0c_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] la0c2_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0d_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] la0e_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0e2_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg        la0f_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0g_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  la0b_hi_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [15:0] la0bb_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] la0bc_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] la1a_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [15:0] la1_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [1:0]  la1ba_g   = {2{st[LA1BA]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [17:0] la1b_ce;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [23:0] la2d_ce;
 
 	integer k, si;
 	always @(posedge clk or posedge rst_inv) begin
@@ -976,8 +1130,8 @@ module atg_tu_addr #(
 			st_is_idle_crd <= 8'hFF;
 			st_is_idle_wd1 <= 4'hF;
 			opr <= 8'd0;
-			r_op_texb <= 1'b0; r_op_texf <= 10'd0; r_op_texf_lo <= 4'd0; r_op_texf_hi <= 4'd0; r_op_texsz <= 5'd0; r_op_texl <= 1'b0; r_op_b1 <= 5'd0;
-			r_gather_ctl <= 1'b0; r_gather_ctl_m <= 1'b0; r_gather_ctl_f <= 4'd0; r_gather_ctl_l <= 4'd0; r_qlod <= 7'd0; r_qlod_ctl <= 1'b0; r_nlevq <= 1'b0; r_dszq <= 1'b0; r_smpq <= 1'b0;
+			r_op_texb <= 1'b0; r_op_texf <= 10'd0; r_op_texsz <= 5'd0; r_op_texl <= 1'b0; r_op_b1 <= 5'd0;
+			r_gather_ctl <= 1'b0; r_qlod <= 7'd0; r_qlod_ctl <= 1'b0; r_nlevq <= 1'b0; r_dszq <= 1'b0; r_smpq <= 1'b0;
 			r_nofetch <= 1'b0; r_nofetch_a_op <= 1'b0; r_n_lane_op <= 1'b0;
 			r_cmp <= 1'b0; r_filt <= 1'b0; r_f32 <= 1'b0; r_miplin <= 5'd0;
 			r_nlev_pre <= 4'd1;
@@ -995,9 +1149,6 @@ module atg_tu_addr #(
 			r_tfmt <= 21'd0;
 			slot <= 5'd0;
 			slot_bram0 <= 5'd0;
-			slot_bram0_b <= 5'd0;
-			slot_bram0_c <= 5'd0;
-			slot_bram0_d <= 5'd0;
 			slot_bram1 <= 5'd0;
 			samp_slot <= 5'd0;
 			samp_slot_bram <= 5'd0;
@@ -1017,8 +1168,8 @@ module atg_tu_addr #(
 			ta_bord <= 16'd0;
 			wdesc1_ce    <= 33'd0;
 			wdesc2_ce    <= 53'd0;
-			ld_desc_ce   <= 24'd0;
-			dec_desc_ce  <= 30'd0;
+			ld_desc_ce   <= 16'd0;
+			dec_desc_ce  <= 29'd0;
 			dec_desc2_ce <= 16'd0;
 			la0_ce       <= 5'd0;
 			la0bf_ce     <= 8'd0;
@@ -1039,9 +1190,9 @@ module atg_tu_addr #(
 			la0bc_ce     <= 12'd0;
 			la1a_ce      <= 12'd0;
 			la1_ce       <= 16'd0;
-			la1b_ce      <= 22'd0;
+			la1b_ce      <= 18'd0;
 			la2d_ce      <= 24'd0;
-			lb3_ce_a     <= 34'd0;
+			lb3_ce_a     <= 32'd0;
 			lb3_ce_wts   <= 8'd0;
 			lb3_ce_val   <= 8'd0;
 			lb3_ce_bord  <= 1'b0;
@@ -1052,11 +1203,6 @@ module atg_tu_addr #(
 			if (idle_meta_ce[3]) begin
 				slot       <= {tx_vs, tx_slot[3:0]};
 				slot_bram0 <= {tx_vs, tx_slot[3:0]};
-				slot_bram0_b <= {tx_vs, tx_slot[3:0]};
-			end
-			if (idle_meta_ce[10]) begin
-				slot_bram0_c <= {tx_vs, tx_slot[3:0]};
-				slot_bram0_d <= {tx_vs, tx_slot[3:0]};
 				slot_bram1 <= {tx_vs, tx_slot[3:0]};
 			end
 			if (idle_meta_ce[4]) begin
@@ -1090,7 +1236,7 @@ module atg_tu_addr #(
 			if (ld_desc_ce[15]) r_tfmt[7:4]        <= tfmt[7:4];
 			if (ld_desc_ce[13]) r_tfmt[15:8]       <= tfmt[15:8];
 			if (ld_desc_ce[14]) r_tfmt[20:16]      <= tfmt[20:16];
-			if (ld_desc_ce6_nlev) r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : (image[3:0] > 4'd13) ? 4'd13 : image[3:0];
+			if (ld_desc_ce[6])  r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : (image[3:0] > 4'd13) ? 4'd13 : image[3:0];
 			if (ld_desc_ce[7])  r_cnt_zero         <= (image[31:16] == 16'd0);
 
 			if (wdesc2_en[5]) begin
@@ -1098,15 +1244,10 @@ module atg_tu_addr #(
 				r_op_texsz   <= {5{opr[1:0] == OP_TEXSZ}};
 				r_op_texl    <= (opr[1:0] == OP_TEXL);
 				r_op_b1      <= {5{opr[1]}};
-				r_nlevq      <= (opr[1:0] == OP_TEXSZ) && opr[6] && !opr[3];
-			end
-			if (wdesc2_en[7]) begin
-				r_gather_ctl   <= (opr[1:0] == OP_TEXL) && opr[3];
-				r_gather_ctl_m <= (opr[1:0] == OP_TEXL) && opr[3];
-				r_gather_ctl_f <= {4{(opr[1:0] == OP_TEXL) && opr[3]}};
-				r_gather_ctl_l <= {4{(opr[1:0] == OP_TEXL) && opr[3]}};
+				r_gather_ctl <= (opr[1:0] == OP_TEXL) && opr[3];
 				r_qlod       <= {7{(opr[1:0] == OP_TEXB) && opr[6]}};
 				r_qlod_ctl   <= (opr[1:0] == OP_TEXB) && opr[6];
+				r_nlevq      <= (opr[1:0] == OP_TEXSZ) && opr[6] && !opr[3];
 			end
 			if (wdesc2_en[6]) begin
 				r_op_texf    <= {10{opr[1:0] == OP_TEXF}};
@@ -1115,10 +1256,6 @@ module atg_tu_addr #(
 				r_nofetch    <= (opr[1:0] == OP_TEXSZ) || ((opr[1:0] == OP_TEXB) && opr[6]);
 				r_nofetch_a_op <= (opr[1:0] == OP_TEXSZ) || ((opr[1:0] == OP_TEXB) && opr[6]);
 				r_n_lane_op  <= !opr[1] && !opr[6];
-			end
-			if (wdesc2_en[8]) begin
-				r_op_texf_lo <= {4{opr[1:0] == OP_TEXF}};
-				r_op_texf_hi <= {4{opr[1:0] == OP_TEXF}};
 				for (k = 0; k < 4; k = k + 1) begin
 					r_cw2_gt0[k] <= (crd[160*k + 68 +: 27] != 27'd0);
 					r_cw2_neg[k] <= crd[160*k + 95];
@@ -1145,15 +1282,15 @@ module atg_tu_addr #(
 				r_lfetch_const[3] <= r_cw2_neg[3] ? 4'd0 : (r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl)) ? r_maxl : crd[544 +: 4];
 			end
 
-			if (st_cube_jn) begin
+			if (st[CUBE]) begin
 				r_jnext <= jnext;
 				r_jlane <= jlane;
 			end
 
 			wdesc1_ce    <= {{9{wdesc1_en[3]}}, {8{wdesc1_en[2]}}, {8{wdesc1_en[1]}}, {8{wdesc1_en[0]}}};
 			wdesc2_ce    <= {{11{wdesc2_en[4]}}, {11{wdesc2_en[3]}}, {10{wdesc2_en[2]}}, {10{wdesc2_en[1]}}, {11{wdesc2_en[0]}}};
-			ld_desc_ce   <= {{8{ld_desc_en[0]}}, {8{ld_desc_en[1]}}, {8{ld_desc_en[0]}}};
-			dec_desc_ce  <= {{16{dec_desc_en[1]}}, {14{dec_desc_en[0]}}};
+			ld_desc_ce   <= {{8{ld_desc_en[1]}}, {8{ld_desc_en[0]}}};
+			dec_desc_ce  <= {{15{dec_desc_en[1]}}, {14{dec_desc_en[0]}}};
 			dec_desc2_ce <= {16{st[DECODE_DESC]}};
 			la0_ce       <= {5{(st[DECODE_DESC2] && !(n_lod || n_lane)) || (st[CWAIT] && cwait_rdy[3] && (r_jnext == 3'd6))}};
 			la0bf_ce     <= {8{st[LA0BE]}};
@@ -1174,9 +1311,9 @@ module atg_tu_addr #(
 			la0bc_ce     <= {{6{la0bc_en[1]}}, {6{la0bc_en[0]}}};
 			la1a_ce      <= {12{st[LA0G] || (out_rdy_g[0] && !r_nxt[4])}};
 			la1_ce       <= {{8{la1_en[1]}}, {8{la1_en[0]}}};
-			la1b_ce      <= {{4{la1b_en[0]}}, {9{la1b_en[1]}}, {9{la1b_en[0]}}};
+			la1b_ce      <= {{9{la1b_en[1]}}, {9{la1b_en[0]}}};
 			la2d_ce      <= {{12{la2d_en[1]}}, {12{la2d_en[0]}}};
-			lb3_ce_a     <= {{2{lb3_en[0]}}, {11{lb3_en[2]}}, {11{lb3_en[1]}}, {10{lb3_en[0]}}};
+			lb3_ce_a     <= {{11{lb3_en[2]}}, {11{lb3_en[1]}}, {10{lb3_en[0]}}};
 			lb3_ce_wts   <= {8{lb3_en[3]}};
 			lb3_ce_val   <= {8{lb3_en[3]}};
 			lb3_ce_bord  <= lb3_en[2];
@@ -1242,29 +1379,19 @@ module atg_tu_addr #(
 				st_is_idle_wd1 <= 4'hF;
 			end
 
-			if (idle_meta_ce[11]) begin
-				for (k = 0; k < 6; k = k + 1)
-					r_jlane_mux[k] <= 2'd0;
-			end else if (st1_jlane[0]) begin
-				for (k = 0; k < 6; k = k + 1)
-					r_jlane_mux[k] <= jnext_xor_b ? (r_jnext_b[1:0] ^ 2'b10) : r_jnext_b[1:0];
-			end
-			if (idle_meta_ce[12]) begin
-				for (k = 6; k < 12; k = k + 1)
-					r_jlane_mux[k] <= 2'd0;
-			end else if (st1_jlane[1]) begin
-				for (k = 6; k < 12; k = k + 1)
-					r_jlane_mux[k] <= (r_jnext[2] || r_jnext == 3'd3) ? (r_jnext[1:0] ^ 2'b10) : r_jnext[1:0];
-			end
-			if (idle_meta_ce[9]) begin
+			if (idle_meta_ce[7]) begin
 				pas  <= 4'd0;
 				linq <= 1'b0;
 				depf <= 1'b0;
 				mipf <= 1'b0;
 				job  <= 3'd0;
+				for (k = 0; k < 12; k = k + 1)
+					r_jlane_mux[k] <= 2'd0;
 			end else begin
-				if (st[CWAIT] && cwait_rdy[1]) begin
+				if (st[CWAIT] && cwait_rdy[3]) begin
 					job <= r_jnext;
+					for (k = 0; k < 12; k = k + 1)
+						r_jlane_mux[k] <= (r_jnext[2] || r_jnext == 3'd3) ? (r_jnext[1:0] ^ 2'b10) : r_jnext[1:0];
 				end
 				if (st[LB3]) begin
 					linq <= (r_lin[0] && ta_mask[0]) || (r_lin[1] && ta_mask[1]) ||
@@ -1301,34 +1428,6 @@ module atg_tu_addr #(
 		end
 	end
 
-	wire [15:0] ta_addr_cy_co;
-	wire [15:0] ta_addr_cy_d_un;
-	wire [15:0] ta_addr_cy_q;
-	genvar gcy_k, gcy_s;
-	generate
-	for (gcy_k = 0; gcy_k < 4; gcy_k = gcy_k + 1) begin : g_cy_k
-		for (gcy_s = 0; gcy_s < 4; gcy_s = gcy_s + 1) begin : g_cy_s
-			wire [31:0] cy_d_w;
-			am_sub #(.W(32)) u_cy (
-				.a(f_addr_l[gcy_k][gcy_s*32 +: 32]), .b(r_base), .bi(1'b0),
-				.d(cy_d_w), .bo(ta_addr_cy_co[gcy_k*4 + gcy_s])
-			);
-			assign ta_addr_cy_d_un[gcy_k*4 + gcy_s] = ^cy_d_w;
-`ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) FDRE #(.INIT(1'b0)) u_cy_ff (
-				.C(clk), .CE(lb3_ce_a[gcy_k*8 + gcy_s*2]),
-				.R(lb3_ce_a[gcy_k*8 + gcy_s*2] && r_nofetch_a[gcy_k*8 + gcy_s*2]),
-				.D(ta_addr_cy_co[gcy_k*4 + gcy_s]),
-				.Q(ta_addr_cy_q[gcy_k*4 + gcy_s])
-			);
-`endif
-		end
-	end
-	endgenerate
-`ifdef SYNTH_KINTEX7
-	always @(*) ta_addr_cy = ta_addr_cy_q;
-`endif
-
 	/* Datapath registers: free-running without reset */
 	always @(posedge clk) begin
 		for (si = 0; si < 80; si = si + 1) begin
@@ -1356,7 +1455,7 @@ module atg_tu_addr #(
 			if (wdesc2_ce[k*8 + 4]) r_foot_z[k][15:0]   <= crd[160*k + 128 +: 16];
 			if (wdesc2_ce[k*8 + 5]) r_foot_z[k][31:16]  <= crd[160*k + 144 +: 16];
 			if (wdesc2_ce[k*8 + 6]) r_sfl[k][7:0]       <= r_cw4_neg_lo[k] ? 8'd0  : r_tcrd_w4[k][7:0];
-			if (wdesc2_ce[33 + k])  r_sfl[k][15:8]      <= r_cw4_neg_hi[k] ? 8'd0  : r_tcrd_w4[k][15:8];
+			if (wdesc2_ce[33 + k])  r_sfl[k][15:8]      <= r_cw4_neg_lo[k] ? 8'd0  : r_tcrd_w4[k][15:8];
 			if (wdesc2_ce[k*8 + 7]) r_sfl[k][31:16]     <= r_cw4_neg_hi[k] ? 16'd0 : r_tcrd_w4[k][31:16];
 			if (wdesc2_ce[32])      r_foot_smp[k]       <= crd[160*k + 64  +: 2];
 			if (wdesc2_ce[37 + k*4 + 0]) r_tcrd_un0[k][15:0]  <= crd[160*k + 0  +: 16];
@@ -1378,28 +1477,21 @@ module atg_tu_addr #(
 				ta_value[k*32 + 16 +: 16] <= r_val[k][31:16];
 		end
 
-`ifndef SYNTH_KINTEX7
 		for (k = 0; k < 4; k = k + 1) begin
 			for (si = 0; si < 4; si = si + 1) begin
 				if (lb3_ce_a[k*8 + si*2])
-					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && !ta_addr_cy_co[k*4 + si];
+					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && (f_addr_l[k][si*32 +: 32] < r_base);
 			end
 		end
-`endif
-		if (ld_desc_ce[0])  r_base[5:0]        <= base[5:0];
-		if (ld_desc_ce[20]) r_base[10:6]       <= base[10:6];
-		if (ld_desc_ce[21]) r_base[15:11]      <= base[15:11];
-		if (ld_desc_ce[16]) r_base_hi[15:0]    <= base_hi[15:0];
-		if (ld_desc_ce[17]) r_base_hi[31:16]   <= base_hi[31:16];
-		if (lb3_ce_a[32]) ta_base_hi[15:0]  <= r_base_hi[15:0];
-		if (lb3_ce_a[33]) ta_base_hi[31:16] <= r_base_hi[31:16];
-		if (ld_desc_ce[1])  r_base[21:16]      <= base[21:16];
-		if (ld_desc_ce[22]) r_base[26:22]      <= base[26:22];
-		if (ld_desc_ce[23]) r_base[31:27]      <= base[31:27];
+		if (ld_desc_ce[0]) begin
+			r_base[15:0]  <= base[15:0];
+			r_base_hi     <= base_hi;
+		end
+		if (lb3_ce_a[0])
+			ta_base_hi <= r_base_hi;
+		if (ld_desc_ce[1])  r_base[31:16]      <= base[31:16];
 		if (ld_desc_ce[2])  r_stride[15:0]     <= stride[15:0];
 		if (ld_desc_ce[3])  r_stride[31:16]    <= stride[31:16];
-		if (ld_desc_ce[18]) r_stride_b[15:0]   <= stride[15:0];
-		if (ld_desc_ce[19]) r_stride_b[31:16]  <= stride[31:16];
 		if (ld_desc_ce[4])  r_dsize_raw[15:0]  <= dsize[15:0];
 		if (ld_desc_ce[5])  r_dsize_raw[31:16] <= dsize[31:16];
 		if (ld_desc_ce[6])  r_image_raw[15:0]  <= image[15:0];
@@ -1430,23 +1522,17 @@ module atg_tu_addr #(
 			r_ms2_b     <= {4{ms2}};
 			r_ms_ctl    <= ms;
 			r_ms_log2   <= ms_samples_log2;
-		end
-		if (dec_desc_ce4_unn) begin
 			r_unn_tcrd  <= {4{unn}};
 			r_unn_lamp  <= {4{unn}};
 			r_unn_lam   <= {4{unn}};
+			r_is3dr     <= is3dr;
 		end
 		if (dec_desc_ce[5]) begin
 			r_arr_b     <= {4{arr}};
-			r_arr_b_lo  <= {4{arr}};
-			r_arr_b_hi  <= {4{arr}};
 			r_cube      <= cube;
-		end
-		if (dec_desc_ce[29]) begin
 			r_is3d_lod  <= {3{is3d}};
 			r_is3d_foot <= {4{is3d}};
 			r_is3d_dsz  <= {4{is3d}};
-			r_is3dr_b   <= {4{is3dr}};
 		end
 		if (dec_desc_ce[6])  r_fc <= fc;
 		if (dec_desc_ce[7])  r_minlod[4:0] <= minlod[4:0];
@@ -1536,8 +1622,7 @@ module atg_tu_addr #(
 		if (cwait_j2_ce[3]) lt2[26:14] <= c_t[26:14];
 
 		if (cwait_l0_ce[0]) cs[0][13:0]  <= c_s[13:0];
-		if (cwait_l0_ce[1])   cs[0][26:14] <= c_s[26:14];
-		if (cwait_l0_ce1_f)   cf[0]        <= c_face;
+		if (cwait_l0_ce[1]) begin cs[0][26:14] <= c_s[26:14]; cf[0] <= c_face; end
 		if (cwait_l0_ce[2]) ct[0][13:0]  <= c_t[13:0];
 		if (cwait_l0_ce[3]) ct[0][26:14] <= c_t[26:14];
 
@@ -1575,11 +1660,9 @@ module atg_tu_addr #(
 			if (la0bc_ce[k*2 + 1]) r_lam1[k][16:9] <= lam1_l[k][16:9];
 			if (la0bc_ce[8 + k])   r_lay[k]        <= lay_w[k];
 			if (la0bf_ce[k*2 + 0]) r_lstr[k][15:0]  <= lstr_l[k][15:0];
-			if (la0bf_ce[k*2 + 1]) r_lstr[k][23:16] <= lstr_l[k][23:16];
-			if ((k == 2) ? la0bf_ce5_hi : la0bf_ce[k*2 + 1]) r_lstr[k][31:24] <= lstr_l[k][31:24];
+			if (la0bf_ce[k*2 + 1]) r_lstr[k][31:16] <= lstr_l[k][31:16];
 			if (la0bg_ce[k*2 + 0]) r_lb1[k][15:0]   <= lb1_w_l[k][15:0];
-			if (la0bg_ce[k*2 + 1]) r_lb1[k][23:16]  <= lb1_w_l[k][23:16];
-			if ((k == 3) ? la0bg_ce7_hi : la0bg_ce[k*2 + 1]) r_lb1[k][31:24] <= lb1_w_l[k][31:24];
+			if (la0bg_ce[k*2 + 1]) r_lb1[k][31:16]  <= lb1_w_l[k][31:16];
 			if (la0c_ce[k*2 + 0])  r_lam_quad[k][8:0]  <= lam_quad[8:0];
 			if (la0c_ce[k*2 + 1])  r_lam_quad[k][16:9] <= lam_quad[16:9];
 			if (la0c2_ce[k*3 + 0]) r_lsum[k][10:0]  <= lsum_l[k][10:0];
@@ -1617,8 +1700,7 @@ module atg_tu_addr #(
 			if (la1ba_ce[k*3 + 0]) r_wl_s[k] <= wl_s_nxt_l[k];
 			if (la1ba_ce[k*3 + 1]) r_hl_s[k] <= hl_s_nxt_l[k];
 			if (la1ba_ce[k*3 + 2]) r_dl_s[k] <= dl_s_nxt_l[k];
-			if (la1b_ce[k*4 + 0])  r_wl[k] <= wl_l[k];
-			if (la1b_ce[18 + k])   r_wl_val[k] <= wl_l[k];
+			if (la1b_ce[k*4 + 0])  r_wl[k]   <= wl_l[k];
 			if (la1b_ce[k*4 + 1])  r_hl[k]   <= hl_l[k];
 			if (la1b_ce[k*4 + 2])  r_dl[k]   <= dl_l[k];
 			if (la1b_ce[k*4 + 3])  r_hl1[k]  <= hl1_l[k];
@@ -1630,12 +1712,9 @@ module atg_tu_addr #(
 			if (la2d_ce[k*6 + 0])  r_lbase[k][15:0]  <= lbase_n_l[k][15:0];
 			if (la2d_ce[k*6 + 1])  r_lbase[k][31:16] <= lbase_n_l[k][31:16];
 			if (la2d_ce[k*6 + 2])  r_plane[k][15:0]  <= plane_l[k][15:0];
-			if (la2d_ce[k*6 + 3])  r_plane[k][23:16] <= plane_l[k][23:16];
-			if ((k == 2) ? la2d_ce15_hi : la2d_ce[k*6 + 3]) r_plane[k][31:24] <= plane_l[k][31:24];
-			if (la2d_ce[k*6 + 4]) r_val[k][7:0]  <= val_l[k][7:0];
-			if ((k == 0) ? la2d_ce4_hi : la2d_ce[k*6 + 4]) r_val[k][15:8] <= val_l[k][15:8];
-			if (la2d_ce[k*6 + 5]) r_val[k][23:16] <= val_l[k][23:16];
-			if ((k == 2) ? la2d_ce17_hi : la2d_ce[k*6 + 5]) r_val[k][31:24] <= val_l[k][31:24];
+			if (la2d_ce[k*6 + 3])  r_plane[k][31:16] <= plane_l[k][31:16];
+			if (la2d_ce[k*6 + 4])  r_val[k][15:0]    <= val_l[k][15:0];
+			if (la2d_ce[k*6 + 5])  r_val[k][31:16]   <= val_l[k][31:16];
 		end
 
 		if (la0bh_ce[0]) r_lam_u[8:0]  <= lam_u[8:0];
@@ -1655,11 +1734,8 @@ module atg_tu_addr #(
 		if (la0bj_ce[1]) r_lam_uv[16:9] <= lam_uv_sel[16:9];
 
 		if (la0bk_ce) begin
-			r_uv_ge_w_lo  <= !uvw_cmp_bo;
-			r_uv_ge_w_lo2 <= !uvw_cmp_bo;
-			r_uv_ge_w_hi   <= !uvw_cmp_bo;
-			r_uv_ge_w_hi_b <= !uvw_cmp_bo;
-			r_uv_ge_w_hi2  <= !uvw_cmp_bo;
+			r_uv_ge_w_lo <= !uvw_cmp_bo;
+			r_uv_ge_w_hi <= !uvw_cmp_bo;
 		end
 	end
 
@@ -1678,11 +1754,6 @@ module atg_tu_addr #(
 			.u_in(17'sd0),
 			.v_in(17'sd0),
 			.size(16'd1),
-			.pre_u_cmp_bo(1'b0),
-			.pre_v_cmp_bo(1'b0),
-			.pre_n1(16'd0),
-			.pre_n1u(16'd0),
-			.pre_n1v(16'd0),
 			.face_out(cube_edge_fout),
 			.u_out(cube_edge_uout),
 			.v_out(cube_edge_vout)

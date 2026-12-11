@@ -443,8 +443,8 @@ module atg_vf_index #(
 	reg [LB-1:0] rsp_d_r;
 	reg [NHALVES-1:0] rsp_all1_r;
 	wire rd_rsp_in = rsp_valid && !rsp_write;
-	wire rd_rsp = rsp_v_r[2];
-	wire rd_rsp_ok = rsp_v_r[2] && !rsp_err_r;
+	wire rd_rsp = rsp_v_r[0];
+	wire rd_rsp_ok = rsp_v_r[0] && !rsp_err_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] bv_free0_r, bv_free1_r;
 	wire we_buf0_a = rsp_v_r[0] && !rsp_tag0_r[0];
 	wire we_buf1_a = rsp_v_r[1] &&  rsp_tag0_r[1];
@@ -479,7 +479,7 @@ module atg_vf_index #(
 	reg [31:0] e_v;
 	reg [31:0] e_n;
 	reg e_n_is1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] e_n_is1_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] e_n_is1_b;
 	reg e_line_cross;
 	reg [31:0] e_inst, e_ileft;
 	reg e_ileft_is1;
@@ -525,18 +525,7 @@ module atg_vf_index #(
 	wire raw_is_restart = ind && s_restart && (u32 ? (h0_all1 && h1_all1) : (e_a[1] ? h1_all1 : h0_all1));
 
 	wire e_have_walk = st_is_walk_r[15] && (!ind || (e_slot ? bv[1] : bv[0]));
-	wire [2:0] iv_ready_b;
-`ifdef SYNTH_KINTEX7
-	genvar gir_b;
-	generate
-		for (gir_b = 0; gir_b < 3; gir_b = gir_b + 1) begin : g_ivr_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivr (.I0(iv_ready), .O(iv_ready_b[gir_b]));
-		end
-	endgenerate
-`else
-	assign iv_ready_b = {3{iv_ready}};
-`endif
-	wire out_free = !iv_valid_r || iv_ready_b[0];
+	wire out_free = !iv_valid_r || iv_ready;
 	wire take = e_have_walk && out_free;
 
 	assign iv_valid   = iv_valid_r;
@@ -623,7 +612,7 @@ module atg_vf_index #(
 	wire eil_is2 = &eil_is2_c;
 
 	/* Line boundary crossing pre-registered in e_line_cross */
-	wire pop = st_is_walk_r[1] && ind_b[4] && (e_slot_b[0] ? bv[1] : bv[0]) && (!iv_valid_b[0] || iv_ready_b[0]) && (e_n_is1_b[15] || e_line_cross);
+	wire pop = st_is_walk_r[1] && ind_b[4] && (e_slot_b[0] ? bv[1] : bv[0]) && (!iv_valid_b[0] || iv_ready) && (e_n_is1_b[0] || e_line_cross);
 	wire rq_cand = !rq_pend && st_is_walk_r[2] && ind_b[5] && rq_more;
 	wire rq_new = rq_cand && (!nalloc[1] || pop);
 
@@ -673,25 +662,24 @@ module atg_vf_index #(
 	assign ce_lm1_b[1]  = st_is_init3_r[2];
 	assign ce_lm1_b[2]  = st_is_init3_r[3];
 
-	wire e_have_walk_0  = st_is_walk_r[3]  && (!ind_b[0] || (e_slot_b[0] ? bv[1] : bv[0])) && (!iv_valid_b[0] || iv_ready_b[0]);
-	wire e_have_walk_1  = st_is_walk_r[4]  && (!ind_b[1] || (e_slot_b[1] ? bv[1] : bv[0])) && (!iv_valid_b[1] || iv_ready_b[0]);
-	wire e_have_walk_2  = st_is_walk_r[5]  && (!ind_b[2] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready_b[0]);
-	wire e_have_walk_3  = st_is_walk_r[6]  && (!ind_b[3] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready_b[0]);
-	(* keep = "true" *) wire e_have_walk_4  = st_is_walk_r[7]  && (!ind_b[4] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready_b[0]);
-	(* keep = "true" *) wire e_have_walk_4b = st_is_walk_r[7]  && (!ind_b[4] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready_b[1]);
-	wire e_have_walk_5  = st_is_walk_r[8]  && (!ind_b[5] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready_b[1]);
-	wire e_have_walk_6  = st_is_walk_r[9]  && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready_b[1]);
-	wire e_have_walk_7  = st_is_walk_r[10] && (!ind_b[7] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready_b[1]);
-	wire e_have_walk_8  = st_is_walk_r[11] && (!ind_b[0] || (e_slot_b[1] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready_b[1]);
-	wire e_have_walk_9  = st_is_walk_r[12] && (!ind_b[1] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready_b[1]);
-	wire e_have_walk_10 = st_is_walk_r[13] && (!ind_b[2] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready_b[2]);
-	wire e_have_walk_11 = st_is_walk_r[16] && (!ind_b[3] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready_b[2]);
-	wire e_have_walk_12 = st_is_walk_r[17] && (!ind_b[4] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready_b[2]);
-	wire e_have_walk_13 = st_is_walk_r[18] && (!ind_b[5] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready_b[2]);
-	wire e_have_inst_0 = st_is_walk_r[6]  && e_n_is1_b[1] && (!ind_b[7] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready_b[2]);
-	wire e_have_inst_1 = st_is_walk_r[7]  && e_n_is1_b[2] && (!ind_b[7] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready_b[2]);
-	wire e_have_inst_2 = st_is_walk_r[11] && e_n_is1_b[3] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready_b[2]);
-	wire e_have_inst_3 = st_is_walk_r[12] && e_n_is1_b[1] && (!ind_b[5] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready_b[2]);
+	wire e_have_walk_0  = st_is_walk_r[3]  && (!ind_b[0] || (e_slot_b[0] ? bv[1] : bv[0])) && (!iv_valid_b[0] || iv_ready);
+	wire e_have_walk_1  = st_is_walk_r[4]  && (!ind_b[1] || (e_slot_b[1] ? bv[1] : bv[0])) && (!iv_valid_b[1] || iv_ready);
+	wire e_have_walk_2  = st_is_walk_r[5]  && (!ind_b[2] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready);
+	wire e_have_walk_3  = st_is_walk_r[6]  && (!ind_b[3] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready);
+	wire e_have_walk_4  = st_is_walk_r[7]  && (!ind_b[4] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
+	wire e_have_walk_5  = st_is_walk_r[8]  && (!ind_b[5] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_walk_6  = st_is_walk_r[9]  && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_walk_7  = st_is_walk_r[10] && (!ind_b[7] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
+	wire e_have_walk_8  = st_is_walk_r[11] && (!ind_b[0] || (e_slot_b[1] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready);
+	wire e_have_walk_9  = st_is_walk_r[12] && (!ind_b[1] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready);
+	wire e_have_walk_10 = st_is_walk_r[13] && (!ind_b[2] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
+	wire e_have_walk_11 = st_is_walk_r[16] && (!ind_b[3] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_walk_12 = st_is_walk_r[17] && (!ind_b[4] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_walk_13 = st_is_walk_r[18] && (!ind_b[5] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
+	wire e_have_inst_0 = st_is_walk_r[6]  && e_n_is1_b[1] && (!ind_b[7] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
+	wire e_have_inst_1 = st_is_walk_r[7]  && e_n_is1_b[2] && (!ind_b[7] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_inst_2 = st_is_walk_r[11] && e_n_is1_b[3] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_inst_3 = st_is_walk_r[12] && e_n_is1_b[1] && (!ind_b[5] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
 
 	assign ce_ea_b[0]     = st_is_init4_r[1]  || e_have_walk_8;
 	assign ce_ea_b[1]     = st_is_init4_r[2]  || e_have_walk_9;
@@ -735,22 +723,22 @@ module atg_vf_index #(
 	assign ce_ivinst_b[2] = e_have_walk_6;
 	assign ce_ivinst_b[3] = e_have_walk_7;
 
-	assign sel_ea_b[0]     = st_is_init4_r[17] || e_n_is1_b[4];
-	assign sel_ea_b[1]     = st_is_init4_r[18] || e_n_is1_b[5];
-	assign sel_ea_b[2]     = st_is_init4_r[19] || e_n_is1_b[6];
-	assign sel_ea_b[3]     = st_is_init4_r[20] || e_n_is1_b[7];
-	assign sel_ea_rep_b[0] = st_is_init4_r[21] || e_n_is1_b[8];
-	assign sel_ea_rep_b[1] = st_is_init4_r[22] || e_n_is1_b[9];
-	assign sel_ea_rep_b[2] = st_is_init4_r[23] || e_n_is1_b[10];
-	assign sel_ea_rep_b[3] = st_is_init4_r[1]  || e_n_is1_b[11];
-	assign sel_ev_b[0]     = st_is_init4_r[2]  || e_n_is1_b[12];
-	assign sel_ev_b[1]     = st_is_init4_r[3]  || e_n_is1_b[13];
-	assign sel_ev_b[2]     = st_is_init4_r[4]  || e_n_is1_b[14];
-	assign sel_ev_b[3]     = st_is_init4_r[5]  || e_n_is1_b[15];
-	assign sel_en_b[0]     = st_is_init4_r[6]  || e_n_is1_b[4];
-	assign sel_en_b[1]     = st_is_init4_r[7]  || e_n_is1_b[5];
-	assign sel_en_b[2]     = st_is_init4_r[8]  || e_n_is1_b[6];
-	assign sel_en_b[3]     = st_is_init4_r[9]  || e_n_is1_b[7];
+	assign sel_ea_b[0]     = st_is_init4_r[17] || e_n_is1_b[1];
+	assign sel_ea_b[1]     = st_is_init4_r[18] || e_n_is1_b[2];
+	assign sel_ea_b[2]     = st_is_init4_r[19] || e_n_is1_b[3];
+	assign sel_ea_b[3]     = st_is_init4_r[20] || e_n_is1_b[1];
+	assign sel_ea_rep_b[0] = st_is_init4_r[21] || e_n_is1_b[2];
+	assign sel_ea_rep_b[1] = st_is_init4_r[22] || e_n_is1_b[3];
+	assign sel_ea_rep_b[2] = st_is_init4_r[23] || e_n_is1_b[1];
+	assign sel_ea_rep_b[3] = st_is_init4_r[1]  || e_n_is1_b[2];
+	assign sel_ev_b[0]     = st_is_init4_r[2]  || e_n_is1_b[3];
+	assign sel_ev_b[1]     = st_is_init4_r[3]  || e_n_is1_b[1];
+	assign sel_ev_b[2]     = st_is_init4_r[4]  || e_n_is1_b[2];
+	assign sel_ev_b[3]     = st_is_init4_r[5]  || e_n_is1_b[3];
+	assign sel_en_b[0]     = st_is_init4_r[6]  || e_n_is1_b[1];
+	assign sel_en_b[1]     = st_is_init4_r[7]  || e_n_is1_b[2];
+	assign sel_en_b[2]     = st_is_init4_r[8]  || e_n_is1_b[3];
+	assign sel_en_b[3]     = st_is_init4_r[9]  || e_n_is1_b[1];
 	assign sel_ei_b[0]     = st_is_init4_r[10];
 	assign sel_ei_b[1]     = st_is_init4_r[11];
 	assign sel_ei_b[2]     = st_is_init4_r[12];
@@ -855,20 +843,6 @@ module atg_vf_index #(
 		end
 	endgenerate
 
-	wire [3:0] we_buf0_a_g, we_buf1_a_g;
-`ifdef SYNTH_KINTEX7
-	genvar gwb_a;
-	generate
-		for (gwb_a = 0; gwb_a < 4; gwb_a = gwb_a + 1) begin : g_wba_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wb0a (.I0(we_buf0_a), .O(we_buf0_a_g[gwb_a]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wb1a (.I0(we_buf1_a), .O(we_buf1_a_g[gwb_a]));
-		end
-	endgenerate
-`else
-	assign we_buf0_a_g = {4{we_buf0_a}};
-	assign we_buf1_a_g = {4{we_buf1_a}};
-`endif
-	localparam integer ALL1_CHUNK = (NHALVES >= 4) ? (NHALVES / 4) : 1;
 	integer bi, wi;
 	always @(posedge clk) begin
 		rsp_err_r  <= rsp_error;
@@ -879,11 +853,11 @@ module atg_vf_index #(
 				buf0[16*bi +: 16] <= rsp_d_r[16*bi +: 16];
 			if (we_buf1_b[bi])
 				buf1[16*bi +: 16] <= rsp_d_r[16*bi +: 16];
-			if (we_buf0_a_g[(bi / ALL1_CHUNK) & 3])
-				buf0_all1[bi] <= rsp_all1_r[bi];
-			if (we_buf1_a_g[(bi / ALL1_CHUNK) & 3])
-				buf1_all1[bi] <= rsp_all1_r[bi];
 		end
+		if (we_buf0_a)
+			buf0_all1 <= rsp_all1_r;
+		if (we_buf1_a)
+			buf1_all1 <= rsp_all1_r;
 	end
 
 	/* Flattened next-state logic for bv, bv_free*_r, and nalloc to avoid chained priority trees */
@@ -962,7 +936,7 @@ module atg_vf_index #(
 			e_v <= 32'd0;
 			e_n <= 32'd0;
 			e_n_is1 <= 1'b0;
-			e_n_is1_b <= 16'd0;
+			e_n_is1_b <= 4'd0;
 			e_line_cross <= 1'b0;
 			e_inst <= 32'd0;
 			e_ileft <= 32'd0;
@@ -1088,7 +1062,7 @@ module atg_vf_index #(
 				iv_valid_b   <= 8'hFF;
 				iv_restart_r <= raw_is_restart;
 				iv_last_r    <= e_n_is1 && e_ileft_is1;
-			end else if (iv_valid_r && iv_ready_b[0]) begin
+			end else if (iv_valid_r && iv_ready) begin
 				iv_valid_r <= 1'b0;
 				iv_valid_b <= 8'd0;
 			end
@@ -1175,9 +1149,9 @@ module atg_vf_index #(
 				st_is_walk_r[23:16] <= 8'hFF;
 			if (st_is_init4_r[27]) begin
 				e_slot_b  <= 8'd0;
-				e_n_is1_b <= {16{s_count_is1}};
-			end else if (e_have_walk_4b) begin
-				e_n_is1_b <= {16{e_n_is1_b[0] ? s_count_is1 : en_is2}};
+				e_n_is1_b <= {4{s_count_is1}};
+			end else if (e_have_walk_4) begin
+				e_n_is1_b <= {4{e_n_is1_b[0] ? s_count_is1 : en_is2}};
 			end
 		end
 	end

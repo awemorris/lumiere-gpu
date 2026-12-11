@@ -82,33 +82,87 @@ module atg_mc_atom #(
 	localparam integer N_BE_SL = (LINE_BYTES + 7) / 8;
 
 	reg [2:0] st;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] st_idle_g;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] st_rwait_g;
-	(* keep = "true", dont_touch = "true" *) reg [16:0] st_calc_g;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] st_calc2_g;
-	(* keep = "true", dont_touch = "true" *) reg [N_BE_SL-1:0] st_wreq_g;
-	(* keep = "true", dont_touch = "true" *) reg st_wreq_fsm_r;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] st_wwait_g;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] rreq_clr_r, st_calc_en_r, st_calc2_en_r;
-	(* keep = "true", dont_touch = "true" *) reg out_busy_r, out_req_valid_r, out_req_write_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] st_idle_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0] st_rwait_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [16:0] st_calc_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0] st_calc2_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_BE_SL-1:0] st_wreq_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg st_wreq_fsm_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0] st_wwait_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [2:0] rreq_clr_r, st_calc_en_r, st_calc2_en_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg out_busy_r, out_req_valid_r, out_req_write_r;
 
 	reg [AW-1:0] rr, rk;
-	(* keep = "true", dont_touch = "true" *) reg [2*AW-1:0] rr_m;
-	(* keep = "true", dont_touch = "true" *) reg [16*AW-1:0] rr_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [2*AW-1:0] rr_m;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [16*AW-1:0] rr_g;
 	reg [3:0] rop;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] rop_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [15:0] rop_q;
 	reg [LA_W-1:0] rline;
-	(* keep = "true", dont_touch = "true" *) reg [4*WW-1:0] rwi_g;
-	(* keep = "true", dont_touch = "true" *) reg [WW-1:0] rwi_be_copy;
-	(* keep = "true", dont_touch = "true" *) reg [32*WW-1:0] rwi_sl;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [4*WW-1:0] rwi_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [WW-1:0] rwi_be_copy;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [32*WW-1:0] rwi_sl;
 	reg [31:0] ra_ar, ra_cmp, rb;
 	reg [31:0] rold_ar, rold_cmp;
 	reg [LINE_BYTES-1:0] rbe;
 
 	reg [31:0] res_add_r, res_sub_r, res_and_r, res_or_r, res_xor_r;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] cmp_gts_q, cmp_lts_q, cmp_gtu_q, cmp_ltu_q, cmp_cas_q;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] rword_new_0, rword_new_1;
-	(* keep = "true", dont_touch = "true" *) reg [N_BE_SL-1:0] st_calc_be_g;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] cmp_gts_q, cmp_lts_q, cmp_gtu_q, cmp_ltu_q, cmp_cas_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [31:0] rword_new_0, rword_new_1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_BE_SL-1:0] st_calc_be_g;
 
 	/*
 	 * The next requester: the first valid one after rr, round the ring:

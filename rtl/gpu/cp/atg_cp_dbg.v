@@ -137,8 +137,8 @@ module atg_cp_dbg #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire dbg_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_dbg_rst (.I0(rst_n), .O(dbg_rst_high));
+	(* keep = "true" *) wire dbg_rst_high;
+	assign dbg_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	wire addr_we = !busy && wr_addr;
 	wire [1:0] addr_we_b;
@@ -158,33 +158,18 @@ module atg_cp_dbg #(
 	assign data_we_rsp_b[3] = data_we_rsp;
 
 	wire [3:0] data_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe0 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe1 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe2 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe3 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[3]));
+	assign data_we_b[0] = |(((4'hE) >> ({data_we_rsp, data_we_host})) & 1'b1);
+	assign data_we_b[1] = |(((4'hE) >> ({data_we_rsp, data_we_host})) & 1'b1);
+	assign data_we_b[2] = |(((4'hE) >> ({data_we_rsp, data_we_host})) & 1'b1);
+	assign data_we_b[3] = |(((4'hE) >> ({data_we_rsp, data_we_host})) & 1'b1);
 
 	wire [1:0] rd_addr_b, rd_data_b;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000010000000000)) u_rda0 (
-		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
-		.O(rd_addr_b[0])
-	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000010000000000)) u_rda1 (
-		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
-		.O(rd_addr_b[1])
-	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000020000000000)) u_rdd0 (
-		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
-		.O(rd_data_b[0])
-	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000020000000000)) u_rdd1 (
-		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
-		.O(rd_data_b[1])
-	);
+	assign rd_addr_b[0] = |(((64'h0000010000000000) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
+	assign rd_addr_b[1] = |(((64'h0000010000000000) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
+	assign rd_data_b[0] = |(((64'h0000020000000000) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
+	assign rd_data_b[1] = |(((64'h0000020000000000) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
 	wire rd_stat_dbg;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000040000000000)) u_rds (
-		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
-		.O(rd_stat_dbg)
-	);
+	assign rd_stat_dbg = |(((64'h0000040000000000) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
 
 	wire [WS-1:0] word_be_lo, word_be_hi;
 	wire [WS-1:0] word_b0, word_b1, word_b2, word_b3;

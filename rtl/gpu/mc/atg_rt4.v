@@ -87,9 +87,18 @@ module atg_rt4 #(
 	localparam integer RLW = (RFW + N_RLANES - 1) / N_RLANES;
 
 	/* Flush distribution tree (PORT_IN flush FO = 12, per-skid FF FO <= 7) */
-	(* keep = "true", dont_touch = "true" *) reg [11:0]         flush_q0;
-	(* keep = "true", dont_touch = "true" *) reg [N_LANES-1:0]  fl_c0_q, fl_c1_q, fl_c2_q, fl_c3_q, fl_out_q, fl_mid_l, fl_leaf_l;
-	(* keep = "true", dont_touch = "true" *) reg [N_RLANES-1:0] fl_pr_q, fl_cr0_q, fl_cr1_q, fl_cr2_q, fl_cr3_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [11:0]         flush_q0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_LANES-1:0]  fl_c0_q, fl_c1_q, fl_c2_q, fl_c3_q, fl_out_q, fl_mid_l, fl_leaf_l;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [N_RLANES-1:0] fl_pr_q, fl_cr0_q, fl_cr1_q, fl_cr2_q, fl_cr3_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			flush_q0  <= 12'd0;
@@ -175,13 +184,34 @@ module atg_rt4 #(
 			wire [BW-1:0] mux_data_l;
 
 			for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
-				(* keep = "true", dont_touch = "true" *) reg [1:0] flush_mid, flush_leaf;
-				(* keep = "true", dont_touch = "true" *) reg lock_m, lock_oh_m, lock_m_rr, lock_m_la, lock_m_lb, lock_m_lc;
-				(* keep = "true", dont_touch = "true" *) reg [3:0] owner_oh_m, owner_oh_mb;
-				(* keep = "true", dont_touch = "true" *) reg rr_gt_01_q, rr_gt_02_q, rr_gt_03_q;
-				(* keep = "true", dont_touch = "true" *) reg rr_gt_10_q, rr_gt_12_q, rr_gt_13_q;
-				(* keep = "true", dont_touch = "true" *) reg rr_gt_20_q, rr_gt_21_q, rr_gt_23_q;
-				(* keep = "true", dont_touch = "true" *) reg rr_gt_30_q, rr_gt_31_q, rr_gt_32_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg [1:0] flush_mid, flush_leaf;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg lock_m, lock_oh_m, lock_m_rr, lock_m_la, lock_m_lb, lock_m_lc;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg [3:0] owner_oh_m, owner_oh_mb;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg rr_gt_01_q, rr_gt_02_q, rr_gt_03_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg rr_gt_10_q, rr_gt_12_q, rr_gt_13_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg rr_gt_20_q, rr_gt_21_q, rr_gt_23_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				(* keep = "true", dont_touch = "true" *)
+`endif
+				reg rr_gt_30_q, rr_gt_31_q, rr_gt_32_q;
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
 						flush_mid  <= 2'd0;
@@ -308,8 +338,14 @@ module atg_rt4 #(
 					localparam integer SB0 = S_IDX * SL_W_L;
 					localparam integer SBW = (SB0 + SL_W_L <= BW) ? SL_W_L : ((SB0 < BW) ? (BW - SB0) : 0);
 					if (SBW > 0) begin : g_sact
-						(* keep = "true", dont_touch = "true" *) reg lock_s;
-						(* keep = "true", dont_touch = "true" *) reg [3:0] owner_oh_s;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+						(* keep = "true", dont_touch = "true" *)
+`endif
+						reg lock_s;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+						(* keep = "true", dont_touch = "true" *)
+`endif
+						reg [3:0] owner_oh_s;
 						wire [3:0] pick_oh_s = lock_s ? owner_oh_s : win_new_m;
 						wire fire_l   = (gs < 2) ? fire_la : ((gs < 4) ? fire_lb : fire_lc);
 						wire fl_l     = flush_leaf[gs >= 3];

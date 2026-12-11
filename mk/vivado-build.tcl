@@ -136,8 +136,21 @@ if {[env_or VIVADO_SYNTH_ONLY 0]} {
 	puts "vivado-build: synthesis completed (VIVADO_SYNTH_ONLY=1)"
 	return
 }
+if {[env_or VIVADO_STRIP_DONT_TOUCH 0]} {
+	set gpu_dt_cells [get_cells -quiet -hier -filter {DONT_TOUCH == 1 && NAME =~ gpu/*}]
+	if {[llength $gpu_dt_cells] > 0} {
+		puts "vivado-build: stripping DONT_TOUCH on [llength $gpu_dt_cells] GPU cells"
+		set_property DONT_TOUCH false $gpu_dt_cells
+	}
+	set gpu_dt_nets [get_nets -quiet -hier -filter {DONT_TOUCH == 1 && NAME =~ gpu/*}]
+	if {[llength $gpu_dt_nets] > 0} {
+		puts "vivado-build: stripping DONT_TOUCH on [llength $gpu_dt_nets] GPU nets"
+		set_property DONT_TOUCH false $gpu_dt_nets
+	}
+}
 set opt_cmd [list opt_design -directive $d_opt]
 eval $opt_cmd
+report_utilization -file $out_dir/post_opt_util.rpt
 place_design -directive $d_place
 
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]

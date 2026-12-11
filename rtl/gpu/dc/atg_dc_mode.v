@@ -81,10 +81,9 @@ module atg_dc_mode #(
 	LUT1 #(.INIT(2'b01)) u_mode_rst_hi (.I0(rst_n), .O(mode_rst_hi));
 	wire rst_high = mode_rst_lo;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", DONT_TOUCH = "TRUE" *) wire mode_rst_lo;
-	(* keep = "true", DONT_TOUCH = "TRUE" *) wire mode_rst_hi;
-	LUT1 #(.INIT(2'b01)) u_mode_rst_lo (.I0(rst_n), .O(mode_rst_lo));
-	LUT1 #(.INIT(2'b01)) u_mode_rst_hi (.I0(rst_n), .O(mode_rst_hi));
+	wire mode_rst_lo, mode_rst_hi;
+	assign mode_rst_lo = |(((2'b01) >> (rst_n)) & 1'b1);
+	assign mode_rst_hi = mode_rst_lo;
 	wire rst_high = mode_rst_lo;
 `else
 	wire rst_high = !rst_n;

@@ -31,7 +31,10 @@ module atg_tu_iclamp #(
 	wire v_lt0_s0 = v[32];
 	wire v_hi_nz_s0 = (v[31:16] != 16'd0);
 
-	(* dont_touch = "true" *) wire rst_inv = !rst_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire rst_inv = !rst_n;
 
 	(* extract_reset = "no" *) reg        r_lt0, r_v_hi_nz, r_cmp_bo;
 	(* extract_reset = "no" *) reg [15:0] r_n1, r_v;

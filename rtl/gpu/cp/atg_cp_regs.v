@@ -236,8 +236,8 @@ module atg_cp_regs #(
 	endgenerate
 	assign hcr_wmask = hcr_wmask_b;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire regs_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_regs_rst (.I0(rst_n), .O(regs_rst_high));
+	(* keep = "true" *) wire regs_rst_high;
+	assign regs_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	wire [3:0] reg_wstrb_m;
 	wire [31:0] hcr_wmask_b;
@@ -298,11 +298,11 @@ module atg_cp_regs #(
 	assign scratch_we_b[0] = is_scratch_wr;
 	assign scratch_we_b[1] = is_scratch_wr;
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] perf_rst_b;
+	(* keep = "true" *) wire [7:0] perf_rst_b;
 	genvar g_pc;
 	generate
 		for (g_pc = 0; g_pc < 8; g_pc = g_pc + 1) begin : g_perf_clr
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pc (.I0(regs_rst_high), .I1(perf_clear_raw), .O(perf_rst_b[g_pc]));
+			assign perf_rst_b[g_pc] = |(((4'hE) >> ({perf_clear_raw, regs_rst_high})) & 1'b1);
 		end
 	endgenerate
 `ifdef SYNTH_ASIC
@@ -573,7 +573,7 @@ module atg_cp_regs #(
 	reg rd_state_q;
 
 `ifdef SYNTH_KINTEX7
-	wire [8:0] reg_rd_b;
+	wire [6:0] reg_rd_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb0 (.I0(reg_rd), .O(reg_rd_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb1 (.I0(reg_rd), .O(reg_rd_b[1]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb2 (.I0(reg_rd), .O(reg_rd_b[2]));
@@ -581,8 +581,6 @@ module atg_cp_regs #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb4 (.I0(reg_rd), .O(reg_rd_b[4]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb5 (.I0(reg_rd), .O(reg_rd_b[5]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb6 (.I0(reg_rd), .O(reg_rd_b[6]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb7 (.I0(reg_rd), .O(reg_rd_b[7]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb8 (.I0(reg_rd), .O(reg_rd_b[8]));
 
 	wire [16:0] raddr_b0, raddr_case;
 	wire [11:2] raddr_b1_lo, raddr_b1_hi;
@@ -627,7 +625,7 @@ module atg_cp_regs #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [8:0] reg_rd_b;
+	wire [6:0] reg_rd_b;
 	assign reg_rd_b[0] = reg_rd;
 	assign reg_rd_b[1] = reg_rd;
 	assign reg_rd_b[2] = reg_rd;
@@ -635,8 +633,6 @@ module atg_cp_regs #(
 	assign reg_rd_b[4] = reg_rd;
 	assign reg_rd_b[5] = reg_rd;
 	assign reg_rd_b[6] = reg_rd;
-	assign reg_rd_b[7] = reg_rd;
-	assign reg_rd_b[8] = reg_rd;
 
 	wire [16:0] raddr_b0, raddr_case;
 	wire [11:2] raddr_b1_lo, raddr_b1_hi;
@@ -984,9 +980,8 @@ module atg_cp_regs #(
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else begin
-			if (reg_rd_b[7]) own_abc_q[15:0]  <= own_a_pre[15:0]  | own_b_pre[15:0]  | own_c_pre[15:0];
-			if (reg_rd_b[8]) own_abc_q[31:16] <= own_a_pre[31:16] | own_b_pre[31:16] | own_c_pre[31:16];
+		end else if (reg_rd_b[3]) begin
+			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
 		end
 	end
 
@@ -1098,29 +1093,18 @@ module atg_cp_regs #(
 	genvar g_ob;
 	generate
 		for (g_ob = 0; g_ob < 32; g_ob = g_ob + 1) begin : g_own_ab_lut
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_oa (
-				.I0(scratch[g_ob]),       .I1(sel_scr_b[g_ob >> 4]),
-				.I2(counter[g_ob]),       .I3(sel_cnt_b[g_ob >> 4]),
-				.I4(prf_word_all[g_ob]),  .I5(sel_prf_b[g_ob >> 4]),
-				.O(own_a_pre[g_ob])
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_ob (
-				.I0(diag_cp_pc[g_ob]),     .I1(sel_pc_b[g_ob >> 4]),
-				.I2(diag_cp_status[g_ob]), .I3(sel_st_b[g_ob >> 4]),
-				.I4(counter_hi[g_ob]),     .I5(sel_cnthi_b[g_ob >> 4]),
-				.O(own_b_pre[g_ob])
-			);
+			assign own_a_pre[g_ob] = |(((64'hFFFFF888F888F888) >> ({sel_prf_b[g_ob >> 4], prf_word_all[g_ob], sel_cnt_b[g_ob >> 4], counter[g_ob], sel_scr_b[g_ob >> 4], scratch[g_ob]})) & 1'b1);
+			assign own_b_pre[g_ob] = |(((64'hFFFFF888F888F888) >> ({sel_cnthi_b[g_ob >> 4], counter_hi[g_ob], sel_st_b[g_ob >> 4], diag_cp_status[g_ob], sel_pc_b[g_ob >> 4], diag_cp_pc[g_ob]})) & 1'b1);
 		end
 	endgenerate
 	assign own_c_pre = {own_const_hi_w[31:16], own_const_lo_w[15:0]};
 
-	(* dont_touch = "true" *) reg [31:0] own_abc_q;
+	reg [31:0] own_abc_q;
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
-		end else begin
-			if (reg_rd_b[7]) own_abc_q[15:0]  <= own_a_pre[15:0]  | own_b_pre[15:0]  | own_c_pre[15:0];
-			if (reg_rd_b[8]) own_abc_q[31:16] <= own_a_pre[31:16] | own_b_pre[31:16] | own_c_pre[31:16];
+		end else if (reg_rd_b[3]) begin
+			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
 		end
 	end
 
@@ -1140,22 +1124,8 @@ module atg_cp_regs #(
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_ox (
-				.I0(rd_hcr_b[g_rd >> 3]),
-				.I1(own_abc_q[g_rd]),
-				.I2(rd_hcr_hi_b[g_rd >> 3]),
-				.I3(x_rdata[g_rd]),
-				.O(hcr_hi_x_own[g_rd])
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_ohcr (
-				.I0(fence_rdata[g_rd]),
-				.I1(dbg_rdata[g_rd]),
-				.I2(irq_rdata[g_rd]),
-				.I3(ring_rdata[g_rd]),
-				.I4(ctl_rdata[g_rd]),
-				.I5(hcr_hi_x_own[g_rd]),
-				.O(reg_rdata[g_rd])
-			);
+			assign hcr_hi_x_own[g_rd] = |(((16'hF888) >> ({x_rdata[g_rd], rd_hcr_hi_b[g_rd >> 3], own_abc_q[g_rd], rd_hcr_b[g_rd >> 3]})) & 1'b1);
+			assign reg_rdata[g_rd] = |(((64'hFFFFFFFFFFFFFFFE) >> ({hcr_hi_x_own[g_rd], ctl_rdata[g_rd], ring_rdata[g_rd], irq_rdata[g_rd], dbg_rdata[g_rd], fence_rdata[g_rd]})) & 1'b1);
 		end
 	endgenerate
 	wire [31:0] unused_lo_sub = lo_sub_rdata;

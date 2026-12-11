@@ -120,13 +120,31 @@ module atg_tu_frnd (
 
 	(* extract_reset = "no", shreg_extract = "no", max_fanout = 16 *) reg [80:0] np15, np16;
 	(* max_fanout = 16 *) reg [1:0] nc15, nc16;
-	(* keep = "true", dont_touch = "true" *) reg [6:0] lz16;
-	(* keep = "true", dont_touch = "true" *) reg [6:0] lz16_st_lo, lz16_st_hi;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] lz16_hi_b0, lz16_hi_b1_lo, lz16_hi_b1_hi, lz16_hi_b2_lo, lz16_hi_b2_hi, lz16_hi_b3_lo, lz16_hi_b3_hi;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] lz16_lo_s0, lz16_lo_s1, lz16_lo_s2, lz16_lo_s3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [6:0] lz16;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [6:0] lz16_st_lo, lz16_st_hi;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] lz16_hi_b0, lz16_hi_b1, lz16_hi_b2, lz16_hi_b3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [2:0] lz16_lo_s0, lz16_lo_s1, lz16_lo_s2, lz16_lo_s3;
 	(* extract_reset = "no" *) reg [13:0] nib_nz16;
-	(* keep = "true", dont_touch = "true" *) reg z16;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] z17_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg z16;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] z17_b;
 
 	wire [83:0] lzv = {np15, 3'b000};
 	(* keep = "true" *) wire [13:0] c_nz;
@@ -172,13 +190,10 @@ module atg_tu_frnd (
 		lz16 <= lz;
 		lz16_st_lo <= lz;
 		lz16_st_hi <= lz;
-		lz16_hi_b0    <= lz[6:3];
-		lz16_hi_b1_lo <= lz[6:3];
-		lz16_hi_b1_hi <= lz[6:3];
-		lz16_hi_b2_lo <= lz[6:3];
-		lz16_hi_b2_hi <= lz[6:3];
-		lz16_hi_b3_lo <= lz[6:3];
-		lz16_hi_b3_hi <= lz[6:3];
+		lz16_hi_b0 <= lz[6:3];
+		lz16_hi_b1 <= lz[6:3];
+		lz16_hi_b2 <= lz[6:3];
+		lz16_hi_b3 <= lz[6:3];
 		lz16_lo_s0 <= lz[2:0];
 		lz16_lo_s1 <= lz[2:0];
 		lz16_lo_s2 <= lz[2:0];
@@ -218,15 +233,9 @@ module atg_tu_frnd (
 
 	/* Padded 88-bit source so B(0)=[80:73]..B(10)={np16[0],7'd0} and B(11..13)=0 */
 	wire [111:0] np16_pad = {np16, 31'd0};
-	wire [7:0] win_b3_lo_w = sel_b11(lz16_hi_b3_lo, np16_pad[111:24]);
-	wire [7:0] win_b3_hi_w = sel_b11(lz16_hi_b3_hi, np16_pad[111:24]);
-	wire [7:0] win_b2_lo_w = sel_b11(lz16_hi_b2_lo, np16_pad[103:16]);
-	wire [7:0] win_b2_hi_w = sel_b11(lz16_hi_b2_hi, np16_pad[103:16]);
-	wire [7:0] win_b1_lo_w = sel_b11(lz16_hi_b1_lo, np16_pad[95:8]);
-	wire [7:0] win_b1_hi_w = sel_b11(lz16_hi_b1_hi, np16_pad[95:8]);
-	wire [7:0] win_b3 = {win_b3_hi_w[7:4], win_b3_lo_w[3:0]};
-	wire [7:0] win_b2 = {win_b2_hi_w[7:4], win_b2_lo_w[3:0]};
-	wire [7:0] win_b1 = {win_b1_hi_w[7:4], win_b1_lo_w[3:0]};
+	wire [7:0] win_b3 = sel_b11(lz16_hi_b3, np16_pad[111:24]);
+	wire [7:0] win_b2 = sel_b11(lz16_hi_b2, np16_pad[103:16]);
+	wire [7:0] win_b1 = sel_b11(lz16_hi_b1, np16_pad[95:8]);
 	wire [7:0] win_b0 = sel_b11(lz16_hi_b0, np16_pad[87:0]);
 	wire [31:0] ny_win = {win_b3, win_b2, win_b1, win_b0};
 
@@ -283,8 +292,14 @@ module atg_tu_frnd (
 	(* keep = "true" *) wire b_any  = |b_grp;
 	(* keep = "true" *) wire nz_any = |nz_grp;
 
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [24:0] ny17_b0, ny17_b1, ny17_b2, ny17_b3;	/* bits 80:56 */
-	(* keep = "true", dont_touch = "true" *) reg [3:0] nst17_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+`endif
+	reg [24:0] ny17_b0, ny17_b1, ny17_b2, ny17_b3;	/* bits 80:56 */
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0] nst17_b;
 	(* max_fanout = 16 *) reg [7:0] ne0_17, ne1_17;
 	always @(posedge clk) begin
 		ny17_b0 <= ny_top;

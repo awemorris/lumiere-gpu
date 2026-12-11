@@ -51,10 +51,10 @@ module atg_rx_bary (
 	wire [5:0] c1;
 	wire c1_co_unused;
 	am_add #(.W(6)) u_c1 (.a(c), .b(6'd0), .ci(1'b1), .s(c1), .co(c1_co_unused));
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_div_start;
 `ifdef SYNTH_ASIC
 	(* keep = "true", dont_touch = "true" *) reg [47:0] st_g;
 	(* keep = "true", dont_touch = "true" *) reg [95:0] c_g;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_div_start;
 	(* keep = "true", dont_touch = "true" *) reg [23:0] r_st_idle_pl;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_st_idle_coord;
 	(* keep = "true", dont_touch = "true" *) reg [11:0] r_st_prep0, r_st_prep1;
@@ -88,10 +88,10 @@ module atg_rx_bary (
 	(* extract_reset = "no" *) reg signed [4:0] r_oy8 [0:3];
 	(* extract_reset = "no" *) reg [20:0] r_i8 [0:3];
 	(* extract_reset = "no" *) reg [20:0] r_j8 [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_i8_sgn_c, r_j8_sgn_c;
 `ifdef SYNTH_ASIC
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [20:0] r_i8_b [0:3];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [20:0] r_j8_b [0:3];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_i8_sgn_c, r_j8_sgn_c;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  r_ox8_s_rep [0:3];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  r_oy8_s_rep [0:3];
 `endif
@@ -258,9 +258,6 @@ module atg_rx_bary (
 `ifdef SYNTH_ASIC
 		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(rst_n), .i_v(r_i8[gl]), .i_v_b(r_i8_b[gl]), .i_sign_c(r_i8_sgn_c[gl]), .o_f(fi_comb[gl]));
 		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(rst_n), .i_v(r_j8[gl]), .i_v_b(r_j8_b[gl]), .i_sign_c(r_j8_sgn_c[gl]), .o_f(fj_comb[gl]));
-`elsif SYNTH_KINTEX7
-		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(rst_n), .i_v(r_i8[gl]), .i_v_b(r_i8[gl]), .i_sign_c(r_i8_sgn_c[gl]), .o_f(fi_comb[gl]));
-		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(rst_n), .i_v(r_j8[gl]), .i_v_b(r_j8[gl]), .i_sign_c(r_j8_sgn_c[gl]), .o_f(fj_comb[gl]));
 `else
 		atg_rx_fix2f_pipe #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(rst_n), .i_v(r_i8[gl]), .o_f(fi_comb[gl]));
 		atg_rx_fix2f_pipe #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(rst_n), .i_v(r_j8[gl]), .o_f(fj_comb[gl]));
@@ -338,8 +335,10 @@ module atg_rx_bary (
 			if (we_i8j8_hi) begin
 				r_i8[gl][20:16] <= i8_comb[gl][20:16];
 				r_j8[gl][20:16] <= j8_comb[gl][20:16];
+`ifdef SYNTH_ASIC
 				r_i8_sgn_c[gl]  <= i8_comb[gl][20];
 				r_j8_sgn_c[gl]  <= j8_comb[gl][20];
+`endif
 			end
 `ifdef SYNTH_ASIC
 			if (we_i8_lo_b) r_i8_b[gl][15:0]  <= i8_comb[gl][15:0];
@@ -421,13 +420,13 @@ module atg_rx_bary (
 
 	(* extract_reset = "no" *) reg [31:0] r_fa1_a [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_fa1_b [0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_fa1_sub;
+	reg [3:0] r_fa1_sub;
 	reg [3:0] r_fa1_v;
 	wire fa1_o [0:3];
 	wire [31:0] fa1_r [0:3];
 
 	(* extract_reset = "no" *) reg [31:0] r_fa2_a [0:3];
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *) reg [3:0] r_fa2_sub;
+	reg [3:0] r_fa2_sub;
 	reg [3:0] r_fa2_v;
 	wire fa2_o [0:3];
 	wire [31:0] fa2_r [0:3];
@@ -445,19 +444,15 @@ module atg_rx_bary (
 		(st == S_PL && (c == 6'd11 || c == 6'd13 || c == 6'd15 || c == 6'd17)) ||
 		(st == S_BC && c == 6'd10);
 	wire is_bc_raw = (st == S_BC);
-	wire [3:0] is_bc_mid;
+	wire [1:0] is_bc_mid;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcm0 (.I0(is_bc_raw), .O(is_bc_mid[0]));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcm1 (.I0(is_bc_raw), .O(is_bc_mid[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcm2 (.I0(is_bc_raw), .O(is_bc_mid[2]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_bcm3 (.I0(is_bc_raw), .O(is_bc_mid[3]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign is_bc_mid[0] = is_bc_raw;
 	assign is_bc_mid[1] = is_bc_raw;
-	assign is_bc_mid[2] = is_bc_raw;
-	assign is_bc_mid[3] = is_bc_raw;
 `else
-	assign is_bc_mid = {4{is_bc_raw}};
+	assign is_bc_mid = {2{is_bc_raw}};
 `endif
 
 	generate
@@ -470,7 +465,7 @@ module atg_rx_bary (
 		wire [31:0] ds_nxt = fa1_r[gl];
 `endif
 
-		wire is_bc_l = is_bc_mid[gl];
+		wire is_bc_l = is_bc_mid[gl / 2];
 
 `ifdef SYNTH_ASIC
 		for (gh = 0; gh < 8; gh = gh + 1) begin : g_half
@@ -599,8 +594,8 @@ module atg_rx_bary (
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c1b      (.I0(c[1]),        .O(c1_b));
 			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_c2b      (.I0(c[2]),        .O(c2_b));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h08)) u_plraw (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(is_pl_raw_h));
-			(* keep = "true", dont_touch = "true" *) LUT3 #(.INIT(8'h10)) u_dzfmb (.I0(is_pl_raw_h), .I1(is_bc_l), .I2(c[0]), .O(dz_c0_fmb_raw));
+			assign is_pl_raw_h = |(((8'h08) >> ({st[2], st[1], st[0]})) & 1'b1);
+			assign dz_c0_fmb_raw = |(((8'h10) >> ({c[0], is_bc_l, is_pl_raw_h})) & 1'b1);
 			assign dz_c0_fmb_lo = dz_c0_fmb_raw;
 			assign dz_c0_fmb_hi = dz_c0_fmb_raw;
 			assign is_bc_fma = is_bc_l;
@@ -610,10 +605,10 @@ module atg_rx_bary (
 			assign is_pl_fmb_lo = is_pl_raw_h;
 			assign is_pl_fmb_hi = is_pl_raw_h;
 			assign is_pl_v = is_pl_raw_h;
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h1)) u_nr_h     (.I0(rst_sync),    .O(nr_h));
+			assign nr_h = |(((2'h1) >> (rst_sync)) & 1'b1);
 			assign c0_fma = c[0];
-			(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_plc0l    (.I0(is_pl_raw_h), .I1(c[0]), .O(pl_c0_fmb_lo));
-			(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_plc0h    (.I0(is_pl_raw_h), .I1(c[0]), .O(pl_c0_fmb_hi));
+			assign pl_c0_fmb_lo = |(((4'h8) >> ({c[0], is_pl_raw_h})) & 1'b1);
+			assign pl_c0_fmb_hi = |(((4'h8) >> ({c[0], is_pl_raw_h})) & 1'b1);
 			assign c1_a = c[1];
 			assign c2_a = c[2];
 			assign c1_b = c[1];
@@ -840,7 +835,7 @@ module atg_rx_bary (
 `else
 		atg_rx_fdiv u_fdiv (
 			.clk(clk), .rst_n(rst_n),
-			.i_start(r_div_start[gl]), .i_a(ONE), .i_b(v[1][gl]),
+			.i_start(div_start), .i_a(ONE), .i_b(v[1][gl]),
 			.busy(fd_busy[gl]), .o_done(fd_done[gl]), .o_r(fd_r[gl])
 		);
 `endif
@@ -864,14 +859,18 @@ module atg_rx_bary (
 		if (rst_sync) begin
 			o_done <= 1'b0;
 			div_start <= 1'b0;
+`ifdef SYNTH_ASIC
 			r_div_start <= 4'd0;
+`endif
 			st <= S_IDLE;
 			c <= 6'd0;
 			r_osel <= 12'd0;
 		end else begin
 			o_done <= 1'b0;
 			div_start <= 1'b0;
+`ifdef SYNTH_ASIC
 			r_div_start <= 4'd0;
+`endif
 			case (st)
 			S_IDLE: begin
 				c <= 6'd0;
@@ -905,7 +904,9 @@ module atg_rx_bary (
 				c <= c1;
 				if (c == 6'd22) begin
 					div_start <= 1'b1;
+`ifdef SYNTH_ASIC
 					r_div_start <= 4'hF;
+`endif
 					c <= 6'd0;
 					st <= S_DIV;
 				end

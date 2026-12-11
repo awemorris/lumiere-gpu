@@ -80,7 +80,10 @@ module atg_tu_decp (
 	/* Pass-through register for non-BC formats */
 	reg non_bc_valid;
 	reg [31:0] non_bc_rgba;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] is_bc_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [4:0] is_bc_q;
 	wire non_bc_en = out_ready || !non_bc_valid;
 
 	always @(posedge clk or negedge rst_n) begin

@@ -48,8 +48,14 @@ module atg_su_exp_drain #(
 	output reg [WARP_W-1:0] d_warp,
 	output reg [2:0] d_q,
 	output reg [2:0] d_rt,
-	(* keep = "true", dont_touch = "true" *) output reg [68*WARP_W-1:0] d_warp_rep,
-	(* keep = "true", dont_touch = "true" *) output reg [172*3-1:0] d_q_rep,
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	output reg [68*WARP_W-1:0] d_warp_rep,
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	output reg [172*3-1:0] d_q_rep,
 	output wire d_first,
 	output wire d_lastb,
 	output wire d_nocol,
@@ -65,7 +71,10 @@ module atg_su_exp_drain #(
 );
 	localparam [1:0] S_IDLE = 2'd0, S_FIRST = 2'd1, S_DRAIN = 2'd2, S_RET = 2'd3;
 
-	(* dont_touch = "true" *) wire rst_p = !rst_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	wire rst_p = !rst_n;
 
 	(* max_fanout = 12 *) reg [NWARPS-1:0] frag, ended;
 	reg [NWARPS*16-1:0] seq;
@@ -164,7 +173,10 @@ module atg_su_exp_drain #(
 	endgenerate
 
 	assign ex_valid = st == S_DRAIN;
-	(* dont_touch = "true" *) reg [WARP_W-1:0] d_warp_seq;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* dont_touch = "true" *)
+`endif
+	reg [WARP_W-1:0] d_warp_seq;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] d_warp_seq0, d_warp_seq1, d_warp_seq2, d_warp_seq3;
 	assign ex_seq = {
 		seq[d_warp_seq3*16 + 12 +: 4],
@@ -186,8 +198,6 @@ module atg_su_exp_drain #(
 	wire warp_ce_raw = (st == S_IDLE) && cand_v;
 	wire q_ce_raw    = (st == S_DRAIN) && ex_ready && d_lastb_w && !qlast;
 	wire [11:0] warp_ce_b;
-	wire [3:0]  warp_ce_m, q_ce_m;
-	wire [11:0] dq1_m;
 	wire [42:0] q_clr_ce_b;
 	wire [12*WARP_W-1:0] cand_b;
 	wire [42:0] q_ce_b;
@@ -205,22 +215,9 @@ module atg_su_exp_drain #(
 	wire unused_ed_mid = &{1'b0, en_post_ed4, en_post_ed5, en_post_ed6, en_post_ed7, en_post_ed8, en_post_ed9, en_post_ed10, en_post_ed11, en_post_ed12, en_post_ed13, en_post_ed14, first_low_rtw, q_clr_ce_mid, q_ce_mid, dq1_mid_0, dq1_mid_1, dq1_mid_2, dq1_mid_3, dq1_mid_4, dq1_mid_5, dq1_mid_6, dq1_mid_7};
 	genvar gdb_i, gdb_j;
 	generate
-`ifdef SYNTH_KINTEX7
-		for (gdb_i = 0; gdb_i < 4; gdb_i = gdb_i + 1) begin : g_wcem
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wcem (.I0(warp_ce_raw), .O(warp_ce_m[gdb_i]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qcem (.I0(q_ce_raw),    .O(q_ce_m[gdb_i]));
-			for (gdb_j = 0; gdb_j < 3; gdb_j = gdb_j + 1) begin : g_qdm
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qdm (.I0(dq1[gdb_j]), .O(dq1_m[gdb_i*3 + gdb_j]));
-			end
-		end
-`else
-		assign warp_ce_m = {4{warp_ce_raw}};
-		assign q_ce_m    = {4{q_ce_raw}};
-		assign dq1_m     = {4{dq1}};
-`endif
 		for (gdb_i = 0; gdb_i < 12; gdb_i = gdb_i + 1) begin : g_wrep_buf
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wce  (.I0(warp_ce_m[gdb_i / 3]), .O(warp_ce_b[gdb_i]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wce  (.I0(warp_ce_raw), .O(warp_ce_b[gdb_i]));
 			for (gdb_j = 0; gdb_j < WARP_W; gdb_j = gdb_j + 1) begin : g_wcb
 				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wc (.I0(cand[gdb_j]), .O(cand_b[gdb_i*WARP_W + gdb_j]));
 			end
@@ -236,10 +233,10 @@ module atg_su_exp_drain #(
 		end
 		for (gdb_i = 0; gdb_i < 43; gdb_i = gdb_i + 1) begin : g_qrep_buf
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qcce (.I0(warp_ce_m[gdb_i / 11]), .O(q_clr_ce_b[gdb_i]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qce  (.I0(q_ce_m[gdb_i / 11]),    .O(q_ce_b[gdb_i]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qcce (.I0(warp_ce_raw), .O(q_clr_ce_b[gdb_i]));
+			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qce  (.I0(q_ce_raw),    .O(q_ce_b[gdb_i]));
 			for (gdb_j = 0; gdb_j < 3; gdb_j = gdb_j + 1) begin : g_qdb
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qd (.I0(dq1_m[(gdb_i / 11)*3 + gdb_j]), .O(dq1_b[gdb_i*3 + gdb_j]));
+				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qd (.I0(dq1[gdb_j]), .O(dq1_b[gdb_i*3 + gdb_j]));
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign q_clr_ce_b[gdb_i] = warp_ce_raw;

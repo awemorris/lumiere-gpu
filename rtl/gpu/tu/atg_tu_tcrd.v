@@ -46,22 +46,6 @@ module atg_tu_tcrd #(
 	output wire signed [30:0] cw
 );
 	wire rst_inv = !rst_n;
-	wire [55:0] en_b;
-	wire [13:0] rst_b;
-`ifdef SYNTH_KINTEX7
-	genvar gt_b;
-	generate
-	for (gt_b = 0; gt_b < 56; gt_b = gt_b + 1) begin : g_tcrd_eb
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_eb (.O(en_b[gt_b]), .I0(en));
-	end
-	for (gt_b = 0; gt_b < 14; gt_b = gt_b + 1) begin : g_tcrd_rb
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rb (.O(rst_b[gt_b]), .I0(rst_inv));
-	end
-	endgenerate
-`else
-	assign en_b = {56{en}};
-	assign rst_b = {14{rst_inv}};
-`endif
 
 	wire signed [29:0] nu, nv, nw, un0, un1;
 	wire signed [46:0] pu, pv, pw;
@@ -89,55 +73,41 @@ module atg_tu_tcrd #(
 	reg r_cube_d2, r_unn_d2;
 
 	always @(posedge clk) begin
-		if (en_b[5])  r_un0[14:0]     <= un0[14:0];
-		if (en_b[6])  r_un0[29:15]    <= un0[29:15];
-		if (en_b[7])  r_un1[14:0]     <= un1[14:0];
-		if (en_b[8])  r_un1[29:15]    <= un1[29:15];
-		if (en_b[9])  r_un0_d[14:0]   <= r_un0[14:0];
-		if (en_b[10]) r_un0_d[29:15]  <= r_un0[29:15];
-		if (en_b[11]) r_un1_d[14:0]   <= r_un1[14:0];
-		if (en_b[12]) r_un1_d[29:15]  <= r_un1[29:15];
-		if (en_b[13]) r_un0_d2[14:0]  <= r_un0_d[14:0];
-		if (en_b[14]) r_un0_d2[29:15] <= r_un0_d[29:15];
-		if (en_b[15]) r_un1_d2[14:0]  <= r_un1_d[14:0];
-		if (en_b[16]) r_un1_d2[29:15] <= r_un1_d[29:15];
+		if (en) begin
+			r_un0    <= un0;
+			r_un1    <= un1;
+			r_un0_d  <= r_un0;
+			r_un1_d  <= r_un1;
+			r_un0_d2 <= r_un0_d;
+			r_un1_d2 <= r_un1_d;
+		end
 	end
 
-	always @(posedge clk or posedge rst_b[0]) begin
-		if (rst_b[0]) r_nu[14:0]  <= 15'sd0; else if (en_b[17]) r_nu[14:0]  <= nu[14:0];
-	end
-	always @(posedge clk or posedge rst_b[1]) begin
-		if (rst_b[1]) r_nu[29:15] <= 15'sd0; else if (en_b[18]) r_nu[29:15] <= nu[29:15];
-	end
-	always @(posedge clk or posedge rst_b[2]) begin
-		if (rst_b[2]) r_nv[14:0]  <= 15'sd0; else if (en_b[19]) r_nv[14:0]  <= nv[14:0];
-	end
-	always @(posedge clk or posedge rst_b[3]) begin
-		if (rst_b[3]) r_nv[29:15] <= 15'sd0; else if (en_b[20]) r_nv[29:15] <= nv[29:15];
-	end
-	always @(posedge clk or posedge rst_b[4]) begin
-		if (rst_b[4]) r_nw[14:0]  <= 15'sd0; else if (en_b[21]) r_nw[14:0]  <= nw[14:0];
-	end
-	always @(posedge clk or posedge rst_b[5]) begin
-		if (rst_b[5]) r_nw[29:15] <= 15'sd0; else if (en_b[22]) r_nw[29:15] <= nw[29:15];
-	end
-	always @(posedge clk or posedge rst_b[6]) begin
-		if (rst_b[6]) r_fcs[13:0]  <= 14'sd0; else if (en_b[23]) r_fcs[13:0]  <= fcs[13:0];
-	end
-	always @(posedge clk or posedge rst_b[7]) begin
-		if (rst_b[7]) r_fcs[26:14] <= 13'sd0; else if (en_b[24]) r_fcs[26:14] <= fcs[26:14];
-	end
-	always @(posedge clk or posedge rst_b[8]) begin
-		if (rst_b[8]) r_fct[13:0]  <= 14'sd0; else if (en_b[25]) r_fct[13:0]  <= fct[13:0];
-	end
-	always @(posedge clk or posedge rst_b[9]) begin
-		if (rst_b[9]) r_fct[26:14] <= 13'sd0; else if (en_b[26]) r_fct[26:14] <= fct[26:14];
-	end
-	always @(posedge clk or posedge rst_b[10]) begin
-		if (rst_b[10]) begin
-			r_cube <= 1'b0; r_unn <= 1'b0; r_cube_d <= 1'b0; r_unn_d <= 1'b0; r_cube_d2 <= 1'b0; r_unn_d2 <= 1'b0;
-		end else if (en_b[27]) begin
-			r_cube <= cube; r_unn <= unn; r_cube_d <= r_cube; r_unn_d <= r_unn; r_cube_d2 <= r_cube_d; r_unn_d2 <= r_unn_d;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			r_nu      <= 30'sd0;
+			r_nv      <= 30'sd0;
+			r_nw      <= 30'sd0;
+			r_fcs     <= 27'sd0;
+			r_fct     <= 27'sd0;
+			r_cube    <= 1'b0;
+			r_unn     <= 1'b0;
+			r_cube_d  <= 1'b0;
+			r_unn_d   <= 1'b0;
+			r_cube_d2 <= 1'b0;
+			r_unn_d2  <= 1'b0;
+		end else if (en) begin
+			r_nu      <= nu;
+			r_nv      <= nv;
+			r_nw      <= nw;
+			r_fcs     <= fcs;
+			r_fct     <= fct;
+			r_cube    <= cube;
+			r_unn     <= unn;
+			r_cube_d  <= r_cube;
+			r_unn_d   <= r_unn;
+			r_cube_d2 <= r_cube_d;
+			r_unn_d2  <= r_unn_d;
 		end
 	end
 
@@ -170,9 +140,9 @@ module atg_tu_tcrd #(
 	assign pu   = {pu_w, pu_sum[7:0], pu_lo[7:0]};
 	assign pv   = {pv_w, pv_sum[7:0], pv_lo[7:0]};
 `else
-	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en_b[28]), .a(in_nu), .b({1'b0, wl}),
+	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl}),
 		.p(pu));
-	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en_b[29]), .a(in_nv), .b({1'b0, hl}),
+	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl}),
 		.p(pv));
 	assign pu_w = pu[46:16];
 	assign pv_w = pv[46:16];
@@ -189,13 +159,13 @@ module atg_tu_tcrd #(
 		assign pw_w = pw_sum[38:8];
 		assign pw   = {pw_w, pw_sum[7:0], pw_lo[7:0]};
 `else
-		am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pw (.clk(mclk), .en(en_b[30]), .a(in_nw), .b({1'b0, dl}),
+		am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pw (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl}),
 			.p(pw));
 		assign pw_w = pw[46:16];
 `endif
-		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qu (.clk(mclk), .en(en_b[31]), .a(in_fcs), .b({1'b0, wl}),
+		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qu (.clk(mclk), .en(en), .a(in_fcs), .b({1'b0, wl}),
 			.p(qu));
-		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qv (.clk(mclk), .en(en_b[32]), .a(in_fct), .b({1'b0, wl}),
+		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qv (.clk(mclk), .en(en), .a(in_fct), .b({1'b0, wl}),
 			.p(qv));
 	end else begin : g_no_mul_3d_cube
 		assign pw = 47'sd0;
@@ -209,54 +179,46 @@ module atg_tu_tcrd #(
 	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d3, r_un1_d3, r_un0_d4, r_un1_d4;
 	(* extract_reset = "no" *) reg signed [30:0] r_s2_pu, r_s2_pv, r_s2_pw;
 	(* extract_reset = "no" *) reg signed [27:0] r_s2_qu, r_s2_qv;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] r_cube_u_b, r_cube_v_b, r_cube_u_b2, r_cube_v_b2;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] r_unn_u_b, r_unn_v_b, r_unn_u_b2, r_unn_v_b2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0] r_cube_u_b, r_cube_v_b, r_cube_u_b2, r_cube_v_b2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0] r_unn_u_b, r_unn_v_b, r_unn_u_b2, r_unn_v_b2;
 	always @(posedge clk) begin
-		if (en_b[33]) r_un0_d3[14:0]  <= r_un0_d2[14:0];
-		if (en_b[46]) r_un0_d3[29:15] <= r_un0_d2[29:15];
-		if (en_b[34]) r_un1_d3[14:0]  <= r_un1_d2[14:0];
-		if (en_b[47]) r_un1_d3[29:15] <= r_un1_d2[29:15];
-		if (en_b[35]) r_un0_d4[14:0]  <= r_un0_d3[14:0];
-		if (en_b[48]) r_un0_d4[29:15] <= r_un0_d3[29:15];
-		if (en_b[36]) r_un1_d4[14:0]  <= r_un1_d3[14:0];
-		if (en_b[49]) r_un1_d4[29:15] <= r_un1_d3[29:15];
-		if (en_b[37]) r_s2_pu[15:0]  <= pu_w[15:0];
-		if (en_b[38]) r_s2_pu[30:16] <= pu_w[30:16];
-		if (en_b[39]) r_s2_pv[15:0]  <= pv_w[15:0];
-		if (en_b[40]) r_s2_pv[30:16] <= pv_w[30:16];
-		if (en_b[41]) r_s2_pw[15:0]  <= pw_w[15:0];
-		if (en_b[42]) r_s2_pw[30:16] <= pw_w[30:16];
-		if (en_b[43]) r_s2_qu[13:0]  <= qu[29:16];
-		if (en_b[50]) r_s2_qv[13:0]  <= qv[29:16];
-		if (en_b[44]) r_s2_qu[27:14] <= qu[43:30];
-		if (en_b[51]) r_s2_qv[27:14] <= qv[43:30];
-	end
-	always @(posedge clk or posedge rst_b[11]) begin
-		if (rst_b[11]) begin
-			r_cube_u_b <= 6'd0; r_cube_v_b <= 6'd0;
-		end else if (en_b[45]) begin
-			r_cube_u_b <= {6{r_cube_d2}}; r_cube_v_b <= {6{r_cube_d2}};
+		if (en) begin
+			r_un0_d3 <= r_un0_d2;
+			r_un1_d3 <= r_un1_d2;
+			r_un0_d4 <= r_un0_d3;
+			r_un1_d4 <= r_un1_d3;
+			r_s2_pu  <= pu_w;
+			r_s2_pv  <= pv_w;
+			r_s2_pw  <= pw_w;
+			r_s2_qu  <= qu[43:16];
+			r_s2_qv  <= qv[43:16];
 		end
 	end
-	always @(posedge clk or posedge rst_b[11]) begin
-		if (rst_b[11]) begin
-			r_unn_u_b <= 6'd0; r_unn_v_b <= 6'd0;
-		end else if (en_b[52]) begin
-			r_unn_u_b <= {6{r_unn_d2}}; r_unn_v_b <= {6{r_unn_d2}};
-		end
-	end
-	always @(posedge clk or posedge rst_b[12]) begin
-		if (rst_b[12]) begin
-			r_cube_u_b2 <= 6'd0; r_cube_v_b2 <= 6'd0;
-		end else if (en_b[53]) begin
-			r_cube_u_b2 <= r_cube_u_b; r_cube_v_b2 <= r_cube_v_b;
-		end
-	end
-	always @(posedge clk or posedge rst_b[12]) begin
-		if (rst_b[12]) begin
-			r_unn_u_b2 <= 6'd0; r_unn_v_b2 <= 6'd0;
-		end else if (en_b[54]) begin
-			r_unn_u_b2 <= r_unn_u_b; r_unn_v_b2 <= r_unn_v_b;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			r_cube_u_b  <= 6'd0;
+			r_cube_v_b  <= 6'd0;
+			r_unn_u_b   <= 6'd0;
+			r_unn_v_b   <= 6'd0;
+			r_cube_u_b2 <= 6'd0;
+			r_cube_v_b2 <= 6'd0;
+			r_unn_u_b2  <= 6'd0;
+			r_unn_v_b2  <= 6'd0;
+		end else if (en) begin
+			r_cube_u_b  <= {6{r_cube_d2}};
+			r_cube_v_b  <= {6{r_cube_d2}};
+			r_unn_u_b   <= {6{r_unn_d2}};
+			r_unn_v_b   <= {6{r_unn_d2}};
+			r_cube_u_b2 <= r_cube_u_b;
+			r_cube_v_b2 <= r_cube_v_b;
+			r_unn_u_b2  <= r_unn_u_b;
+			r_unn_v_b2  <= r_unn_v_b;
 		end
 	end
 

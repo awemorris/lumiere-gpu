@@ -181,11 +181,26 @@ module atg_mc_noc #(
 	wire [NX*RFW-1:0] leaf_rsp_data;
 
 	/* Flush distribution FFs (PORT_IN flush FO <= 4 at any NCLIENT) */
-	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_q0;
-	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_leaf_q;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]         flush_sub_q;
-	(* keep = "true", dont_touch = "true" *) reg               flush_root_q;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_sreq_q, flush_srsp_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0]         flush_q0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [NCLIENT-1:0] flush_leaf_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [2:0]         flush_sub_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg               flush_root_q;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [3:0]         flush_sreq_q, flush_srsp_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			flush_q0     <= 4'd0;

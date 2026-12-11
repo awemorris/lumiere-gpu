@@ -84,12 +84,6 @@ module atg_dc_cursor #(
 	input wire rsp_error
 );
 	localparam LW = LINE_BYTES * 8;
-`ifdef SYNTH_KINTEX7
-	wire cursor_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_cursor_rst_h (.I0(rst_n), .O(cursor_rst_high));
-`else
-	wire cursor_rst_high = ~rst_n;
-`endif
 	localparam AW = ADDR_W - LINE_SHIFT;
 	localparam WS = LINE_SHIFT - 2;	/* log2(words in a line) */
 	localparam NL_W = 14 - LINE_SHIFT;	/* log2(lines of the image) */
@@ -111,24 +105,21 @@ module atg_dc_cursor #(
 
 	wire pipe_clr = frame_start || !enable;
 `ifdef SYNTH_KINTEX7
-	wire pipe_clr_lo, pipe_clr_hi, pipe_clr_hi2;
+	wire pipe_clr_lo, pipe_clr_hi;
 	wire pipe_clr_c0a, pipe_clr_c0b, pipe_clr_c0c;
 	wire pipe_clr_c1a, pipe_clr_c1b, pipe_clr_c1c;
-	wire pipe_clr_c2a, pipe_clr_c2b, pipe_clr_c3a, pipe_clr_c3b, pipe_clr_c4, pipe_clr_c5;
+	wire pipe_clr_c2, pipe_clr_c3, pipe_clr_c4, pipe_clr_c5;
 	wire pipe_clr_s0, pipe_clr_s1, pipe_clr_s2, pipe_clr_s3;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcl   (.I0(pipe_clr), .O(pipe_clr_lo));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pch   (.I0(pipe_clr), .O(pipe_clr_hi));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pch2  (.I0(pipe_clr), .O(pipe_clr_hi2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0a (.I0(pipe_clr_lo), .O(pipe_clr_c0a));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0b (.I0(pipe_clr_lo), .O(pipe_clr_c0b));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc0c (.I0(pipe_clr_lo), .O(pipe_clr_c0c));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1a (.I0(pipe_clr_lo), .O(pipe_clr_c1a));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1b (.I0(pipe_clr_lo), .O(pipe_clr_c1b));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc1c (.I0(pipe_clr_lo), .O(pipe_clr_c1c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2a (.I0(pipe_clr_lo), .O(pipe_clr_c2a));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2b (.I0(pipe_clr_lo), .O(pipe_clr_c2b));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3a (.I0(pipe_clr_lo), .O(pipe_clr_c3a));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3b (.I0(pipe_clr_lo), .O(pipe_clr_c3b));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc2  (.I0(pipe_clr_lo), .O(pipe_clr_c2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc3  (.I0(pipe_clr_lo), .O(pipe_clr_c3));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc4  (.I0(pipe_clr_lo), .O(pipe_clr_c4));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcc5  (.I0(pipe_clr_lo), .O(pipe_clr_c5));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs0  (.I0(pipe_clr_hi), .O(pipe_clr_s0));
@@ -136,24 +127,21 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs2  (.I0(pipe_clr_hi), .O(pipe_clr_s2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pcs3  (.I0(pipe_clr_hi), .O(pipe_clr_s3));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire pipe_clr_lo, pipe_clr_hi, pipe_clr_hi2;
+	wire pipe_clr_lo, pipe_clr_hi;
 	wire pipe_clr_c0a, pipe_clr_c0b, pipe_clr_c0c;
 	wire pipe_clr_c1a, pipe_clr_c1b, pipe_clr_c1c;
-	wire pipe_clr_c2a, pipe_clr_c2b, pipe_clr_c3a, pipe_clr_c3b, pipe_clr_c4, pipe_clr_c5;
+	wire pipe_clr_c2, pipe_clr_c3, pipe_clr_c4, pipe_clr_c5;
 	wire pipe_clr_s0, pipe_clr_s1, pipe_clr_s2, pipe_clr_s3;
 	assign pipe_clr_lo = pipe_clr;
 	assign pipe_clr_hi = pipe_clr;
-	assign pipe_clr_hi2 = pipe_clr;
 	assign pipe_clr_c0a = pipe_clr_lo;
 	assign pipe_clr_c0b = pipe_clr_lo;
 	assign pipe_clr_c0c = pipe_clr_lo;
 	assign pipe_clr_c1a = pipe_clr_lo;
 	assign pipe_clr_c1b = pipe_clr_lo;
 	assign pipe_clr_c1c = pipe_clr_lo;
-	assign pipe_clr_c2a = pipe_clr_lo;
-	assign pipe_clr_c2b = pipe_clr_lo;
-	assign pipe_clr_c3a = pipe_clr_lo;
-	assign pipe_clr_c3b = pipe_clr_lo;
+	assign pipe_clr_c2 = pipe_clr_lo;
+	assign pipe_clr_c3 = pipe_clr_lo;
 	assign pipe_clr_c4 = pipe_clr_lo;
 	assign pipe_clr_c5 = pipe_clr_lo;
 	assign pipe_clr_s0 = pipe_clr_hi;
@@ -161,10 +149,10 @@ module atg_dc_cursor #(
 	assign pipe_clr_s2 = pipe_clr_hi;
 	assign pipe_clr_s3 = pipe_clr_hi;
 `else
-	wire pipe_clr_lo = pipe_clr, pipe_clr_hi = pipe_clr, pipe_clr_hi2 = pipe_clr;
+	wire pipe_clr_lo = pipe_clr, pipe_clr_hi = pipe_clr;
 	wire pipe_clr_c0a = pipe_clr, pipe_clr_c0b = pipe_clr, pipe_clr_c0c = pipe_clr;
 	wire pipe_clr_c1a = pipe_clr, pipe_clr_c1b = pipe_clr, pipe_clr_c1c = pipe_clr;
-	wire pipe_clr_c2a = pipe_clr, pipe_clr_c2b = pipe_clr, pipe_clr_c3a = pipe_clr, pipe_clr_c3b = pipe_clr, pipe_clr_c4 = pipe_clr, pipe_clr_c5 = pipe_clr;
+	wire pipe_clr_c2 = pipe_clr, pipe_clr_c3 = pipe_clr, pipe_clr_c4 = pipe_clr, pipe_clr_c5 = pipe_clr;
 	wire pipe_clr_s0 = pipe_clr, pipe_clr_s1 = pipe_clr, pipe_clr_s2 = pipe_clr, pipe_clr_s3 = pipe_clr;
 `endif
 	reg [13:0] req_line_lo;
@@ -249,8 +237,8 @@ module atg_dc_cursor #(
 		(&pend_base_ext[LINE_SHIFT + 10 +: 8]) ? pb_hi_hi_p1[AW-19:0] : pend_base_ext[LINE_SHIFT + 18 +: AW - 18],
 		pb_hi_lo_p1[7:0]
 	};
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pend_base_hi_p1 <= {(AW-10){1'b0}};
 		else
 			pend_base_hi_p1 <= pb_hi_p1_w;
@@ -330,8 +318,8 @@ module atg_dc_cursor #(
 		for (gfl = 0; gfl < NUM_FF_SLICES; gfl = gfl + 1) begin : g_ff_slice
 			reg [15:0] ff_mem0, ff_mem1, ff_mem2, ff_mem3;
 			reg ff_we0, ff_we1, ff_we2, ff_we3;
-			always @(posedge clk or posedge cursor_rst_high) begin
-				if (cursor_rst_high) begin
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
 					ff_we0 <= 1'b0; ff_we1 <= 1'b0; ff_we2 <= 1'b0; ff_we3 <= 1'b0;
 				end else begin
 					ff_we0 <= ff_push_s[gfl / 4] && (ff_wp_s[gfl / 4] == 2'd0);
@@ -358,8 +346,8 @@ module atg_dc_cursor #(
 	endgenerate
 
 	integer irp;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			ff_wp <= 2'd0;
 			begin : g_ff_rst_wp
 				integer wi;
@@ -535,8 +523,8 @@ module atg_dc_cursor #(
 	wire l_err_hi1 = ff_err_mem1b[ff_rp_err_hi];
 	integer iw;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			mem_we_q <= 11'd0;
 		else
 			mem_we_q <= {11{mem_we_v[9]}};
@@ -634,29 +622,24 @@ module atg_dc_cursor #(
 `ifdef SYNTH_KINTEX7
 		localparam integer FT_IDX = gff / 4;
 		wire ff_we0_g, ff_we1_g, ff_we2_g, ff_we3_g, ff_err_g;
-		wire ff_we0_gh, ff_we1_gh, ff_we2_gh, ff_we3_gh;
 		wire [1:0] ff_rp_g;
-		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we0_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we1_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we2_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3  (.I0(ff_push_t[FT_IDX]),     .I1(ff_wp_t[FT_IDX][0]),     .I2(ff_wp_t[FT_IDX][1]),     .O(ff_we3_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we0_gh));
-		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we1_gh));
-		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we2_gh));
-		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3h (.I0(ff_push_t[FT_IDX + 4]), .I1(ff_wp_t[FT_IDX + 4][0]), .I2(ff_wp_t[FT_IDX + 4][1]), .O(ff_we3_gh));
+		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we0_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we1_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we2_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we3_g));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eg  (.I0(ff_err_t[FT_IDX]), .O(ff_err_g));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_rg0 (.I0(ff_rp_t[FT_IDX][0]), .O(ff_rp_g[0]));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_rg1 (.I0(ff_rp_t[FT_IDX][1]), .O(ff_rp_g[1]));
 		reg [15:0] ff_mem0, ff_mem1, ff_mem2, ff_mem3;
 		always @(posedge clk) begin
-			if (ff_we0_g)  ff_mem0[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
-			if (ff_we0_gh) ff_mem0[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
-			if (ff_we1_g)  ff_mem1[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
-			if (ff_we1_gh) ff_mem1[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
-			if (ff_we2_g)  ff_mem2[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
-			if (ff_we2_gh) ff_mem2[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
-			if (ff_we3_g)  ff_mem3[7:0]  <= ff_err_g ? 8'd0 : rsp_rdata[gff*16 +: 8];
-			if (ff_we3_gh) ff_mem3[15:8] <= ff_err_g ? 8'd0 : rsp_rdata[gff*16+8 +: 8];
+			if (ff_we0_g)
+				ff_mem0 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
+			if (ff_we1_g)
+				ff_mem1 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
+			if (ff_we2_g)
+				ff_mem2 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
+			if (ff_we3_g)
+				ff_mem3 <= ff_err_g ? 16'd0 : rsp_rdata[gff*16 +: 16];
 		end
 		assign l_data[gff*16 +: 16] =
 			(ff_rp_g == 2'd0) ? ff_mem0 :
@@ -666,10 +649,10 @@ module atg_dc_cursor #(
 		localparam integer FT_IDX = gff / 4;
 		wire ff_we0_g, ff_we1_g, ff_we2_g, ff_we3_g, ff_err_g;
 		wire [1:0] ff_rp_g;
-		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we0_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we1_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we2_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we3_g));
+		assign ff_we0_g = |(((8'h02) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
+		assign ff_we1_g = |(((8'h20) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
+		assign ff_we2_g = |(((8'h08) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
+		assign ff_we3_g = |(((8'h80) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
 		assign ff_err_g = ff_err_t[FT_IDX];
 		assign ff_rp_g[0] = ff_rp_t[FT_IDX][0];
 		assign ff_rp_g[1] = ff_rp_t[FT_IDX][1];
@@ -702,8 +685,8 @@ module atg_dc_cursor #(
 	end
 	endgenerate
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			ff_wp <= 2'd0;
 			ff_rp <= 2'd0;
 			ff_count <= 3'd0;
@@ -780,8 +763,8 @@ module atg_dc_cursor #(
 	reg [11:0] mem_waddr_q;
 	reg [31:0] mem_wdata_q;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			mem_we_q <= 1'b0;
 		else
 			mem_we_q <= mem_we;
@@ -819,8 +802,8 @@ module atg_dc_cursor #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pend_base_en_d1;
 	always @(posedge clk)
 		flip_base_q <= flip_base;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			pend_base_en_d1 <= 3'd0;
 			pend_base_hi32 <= 32'd0;
 			pend_imm <= 1'b0;
@@ -832,8 +815,8 @@ module atg_dc_cursor #(
 			end
 		end
 	end
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			pend_base_lo <= 16'd0;
 			pend_base_hi <= 16'd0;
 		end else begin
@@ -849,8 +832,8 @@ module atg_dc_cursor #(
 	wire cur_base_en_0 = st_is_ready_b[0] && (frame_start || pend_imm);
 	wire cur_base_en_1 = st_is_ready_b[1] && (frame_start || pend_imm);
 	wire cur_base_en_2 = st_is_ready_b[2] && (frame_start || pend_imm);
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			cur_base_lo <= 16'd0;
 			cur_base_hi <= 16'd0;
 		end else begin
@@ -867,8 +850,8 @@ module atg_dc_cursor #(
 	wire req_line_en_hi = st_is_load_rl[1] && !req_valid_l1;
 	wire unused_pb_en_unused = pend_base_en_0 ^ pend_base_en_lo ^ pend_base_en_hi;
 `else
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			pend_base_hi32 <= 32'd0;
 			pend_imm <= 1'b0;
 		end else if (flip_valid) begin
@@ -877,15 +860,15 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pend_base_lo <= 16'd0;
 		else if (pend_base_en_lo)
 			pend_base_lo <= flip_base[15:0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pend_base_hi <= 16'd0;
 		else if (pend_base_en_hi)
 			pend_base_hi <= flip_base[31:16];
@@ -904,15 +887,15 @@ module atg_dc_cursor #(
 	assign cur_base_en_hi = cur_base_en;
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			cur_base_lo <= 16'd0;
 		else if (cur_base_en_lo)
 			cur_base_lo <= pend_base_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			cur_base_hi <= 16'd0;
 		else if (cur_base_en_hi)
 			cur_base_hi <= pend_base_hi;
@@ -932,22 +915,22 @@ module atg_dc_cursor #(
 `endif
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			req_line_lo <= 14'd0;
 		else if (req_line_en_lo)
 			req_line_lo <= rq_line[13:0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			req_line_hi <= {(AW-14){1'b0}};
 		else if (req_line_en_hi)
 			req_line_hi <= rq_line[AW-1:14];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			taken <= 1'b0;
 			taken_cancel <= 1'b0;
 			err <= 1'b0;
@@ -1246,13 +1229,13 @@ module atg_dc_cursor #(
 	wire pe_s0a_pxl = acc_v[5], pe_s0a_pxh = acc_v[6], pe_s0a_ctl = 1'b1;
 	wire pe_s0b_pxl = 1'b1, pe_s0b_pxh = 1'b1, pe_s0b_ctl = 1'b1;
 	wire pe_s0c_pxl = 1'b1, pe_s0c_pxh = 1'b1, pe_s0c_ctl = 1'b1;
-	wire pe_s1_pxl  = 1'b1, pe_s1_pxh  = 1'b1, pe_s1_c = 1'b1, pe_s1_c2 = 1'b1, pe_s1_ctl = 1'b1;
-	wire pe_s1b_pxl = 1'b1, pe_s1b_pxh = 1'b1, pe_s1b_pa0 = 1'b1, pe_s1b_pa1 = 1'b1, pe_s1b_pa2 = 1'b1, pe_s1b_c = 1'b1, pe_s1b_c2 = 1'b1, pe_s1b_ctl = 1'b1;
+	wire pe_s1_pxl  = 1'b1, pe_s1_pxh  = 1'b1, pe_s1_c = 1'b1, pe_s1_ctl = 1'b1;
+	wire pe_s1b_pxl = 1'b1, pe_s1b_pxh = 1'b1, pe_s1b_pa0 = 1'b1, pe_s1b_pa1 = 1'b1, pe_s1b_pa2 = 1'b1, pe_s1b_c = 1'b1, pe_s1b_ctl = 1'b1;
 	wire pe_s2a_pxl = 1'b1, pe_s2a_pxh = 1'b1, pe_s2a_t0 = 1'b1, pe_s2a_t1 = 1'b1, pe_s2a_t2 = 1'b1, pe_s2a_c = 1'b1, pe_s2a_ctl = 1'b1;
-	wire pe_s2b_pxl = 1'b1, pe_s2b_pxh = 1'b1, pe_s2b_u0 = 1'b1, pe_s2b_u1 = 1'b1, pe_s2b_u2 = 1'b1, pe_s2b_c = 1'b1, pe_s2b_c2 = 1'b1, pe_s2b_ctl = 1'b1;
+	wire pe_s2b_pxl = 1'b1, pe_s2b_pxh = 1'b1, pe_s2b_u0 = 1'b1, pe_s2b_u1 = 1'b1, pe_s2b_u2 = 1'b1, pe_s2b_c = 1'b1, pe_s2b_ctl = 1'b1;
 	wire pe_s2c_pxl = 1'b1, pe_s2c_pxh = 1'b1, pe_s2c_v = 1'b1, pe_s2c_ctl = 1'b1;
-	wire pe_s3a_pxl = 1'b1, pe_s3a_pxh = 1'b1, pe_s3a_vm0 = 1'b1, pe_s3a_vm1 = 1'b1, pe_s3a_vm2 = 1'b1, pe_s3a_v = 1'b1, pe_s3a_v2 = 1'b1, pe_s3a_ctl = 1'b1;
-	wire pe_s3b_pxl = 1'b1, pe_s3b_pxh = 1'b1, pe_s3b_nt0 = 1'b1, pe_s3b_nt1 = 1'b1, pe_s3b_nt2 = 1'b1, pe_s3b_v = 1'b1, pe_s3b_v2 = 1'b1, pe_s3b_ctl = 1'b1;
+	wire pe_s3a_pxl = 1'b1, pe_s3a_pxh = 1'b1, pe_s3a_vm0 = 1'b1, pe_s3a_vm1 = 1'b1, pe_s3a_vm2 = 1'b1, pe_s3a_v = 1'b1, pe_s3a_ctl = 1'b1;
+	wire pe_s3b_pxl = 1'b1, pe_s3b_pxh = 1'b1, pe_s3b_nt0 = 1'b1, pe_s3b_nt1 = 1'b1, pe_s3b_nt2 = 1'b1, pe_s3b_v = 1'b1, pe_s3b_ctl = 1'b1;
 `else
 	(* max_fanout = 16 *) wire pipe_en;
 	wire skid_in_ready;
@@ -1260,11 +1243,7 @@ module atg_dc_cursor #(
 	assign i_ready = pipe_en;
 
 `ifdef SYNTH_KINTEX7
-	wire skid_rst_n_0, skid_rst_n_1, skid_rst_n_2, skid_rst_n_3;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sk_rst0 (.I0(rst_n), .O(skid_rst_n_0));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sk_rst1 (.I0(rst_n), .O(skid_rst_n_1));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sk_rst2 (.I0(rst_n), .O(skid_rst_n_2));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sk_rst3 (.I0(rst_n), .O(skid_rst_n_3));
+	wire skid_rst_n_0 = rst_n, skid_rst_n_1 = rst_n, skid_rst_n_2 = rst_n, skid_rst_n_3 = rst_n;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire skid_rst_n_0 = rst_n, skid_rst_n_1 = rst_n, skid_rst_n_2 = rst_n, skid_rst_n_3 = rst_n;
 `else
@@ -1346,13 +1325,13 @@ module atg_dc_cursor #(
 	wire pe_s0a_pxl, pe_s0a_pxh, pe_s0a_ctl;
 	wire pe_s0b_pxl, pe_s0b_pxh, pe_s0b_ctl;
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
-	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
-	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
-	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c0, pe_s2a_c1, pe_s2a_c2, pe_s2a_ctl;
-	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
-	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v0, pe_s2c_v1, pe_s2c_v2, pe_s2c_ctl;
-	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
-	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
+	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_ctl;
+	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_ctl;
+	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
+	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_ctl;
+	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
+	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_ctl;
+	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_0al (.I0(pipe_en), .O(pe_s0a_pxl));
@@ -1367,7 +1346,6 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1l  (.I0(pipe_en), .O(pe_s1_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1h  (.I0(pipe_en), .O(pe_s1_pxh));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ca (.I0(pipe_en), .O(pe_s1_c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ca2 (.I0(pipe_en), .O(pe_s1_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1ct (.I0(pipe_en), .O(pe_s1_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bl (.I0(pipe_en_1), .O(pe_s1b_pxl));
@@ -1376,20 +1354,14 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b1 (.I0(pipe_en_1), .O(pe_s1b_pa1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b2 (.I0(pipe_en_1), .O(pe_s1b_pa2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc (.I0(pipe_en_1), .O(pe_s1b_c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bc2 (.I0(pipe_en_1), .O(pe_s1b_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1bt (.I0(pipe_en_1), .O(pe_s1b_ctl));
-	wire pipe_en_1b, pipe_en_3b;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_1b  (.I0(pipe_en_1), .O(pipe_en_1b));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b  (.I0(pipe_en_3), .O(pipe_en_3b));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2al (.I0(pipe_en_1b), .O(pe_s2a_pxl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ah (.I0(pipe_en_1b), .O(pe_s2a_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a0 (.I0(pipe_en_1b), .O(pe_s2a_t0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a1 (.I0(pipe_en_1b), .O(pe_s2a_t1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a2 (.I0(pipe_en_1b), .O(pe_s2a_t2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac0(.I0(pipe_en_1b), .O(pe_s2a_c0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac1(.I0(pipe_en_1b), .O(pe_s2a_c1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac2(.I0(pipe_en_1b), .O(pe_s2a_c2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2at (.I0(pipe_en_1b), .O(pe_s2a_ctl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2al (.I0(pipe_en_1), .O(pe_s2a_pxl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ah (.I0(pipe_en_1), .O(pe_s2a_pxh));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a0 (.I0(pipe_en_1), .O(pe_s2a_t0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a1 (.I0(pipe_en_1), .O(pe_s2a_t1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2a2 (.I0(pipe_en_1), .O(pe_s2a_t2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ac (.I0(pipe_en_1), .O(pe_s2a_c));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2at (.I0(pipe_en_1), .O(pe_s2a_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bl (.I0(pipe_en_2), .O(pe_s2b_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bh (.I0(pipe_en_2), .O(pe_s2b_pxh));
@@ -1397,13 +1369,10 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2b1 (.I0(pipe_en_2), .O(pe_s2b_u1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2b2 (.I0(pipe_en_2), .O(pe_s2b_u2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bc (.I0(pipe_en_2), .O(pe_s2b_c));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bc2 (.I0(pipe_en_2), .O(pe_s2b_c2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2bt (.I0(pipe_en_2), .O(pe_s2b_ctl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cl (.I0(pipe_en_2), .O(pe_s2c_pxl));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ch (.I0(pipe_en_2), .O(pe_s2c_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv0(.I0(pipe_en_2), .O(pe_s2c_v0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv1(.I0(pipe_en_2), .O(pe_s2c_v1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv2(.I0(pipe_en_2), .O(pe_s2c_v2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2cv (.I0(pipe_en_2), .O(pe_s2c_v));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_2ct (.I0(pipe_en_2), .O(pe_s2c_ctl));
 
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3al (.I0(pipe_en_3), .O(pe_s3a_pxl));
@@ -1412,30 +1381,28 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3a1 (.I0(pipe_en_3), .O(pe_s3a_vm1));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3a2 (.I0(pipe_en_3), .O(pe_s3a_vm2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av (.I0(pipe_en_3), .O(pe_s3a_v));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3av2 (.I0(pipe_en_3), .O(pe_s3a_v2));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3at (.I0(pipe_en_3), .O(pe_s3a_ctl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bl (.I0(pipe_en_3b), .O(pe_s3b_pxl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bh (.I0(pipe_en_3b), .O(pe_s3b_pxh));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b0 (.I0(pipe_en_3b), .O(pe_s3b_nt0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b1 (.I0(pipe_en_3b), .O(pe_s3b_nt1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b2 (.I0(pipe_en_3b), .O(pe_s3b_nt2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv (.I0(pipe_en_3b), .O(pe_s3b_v));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv2 (.I0(pipe_en_3b), .O(pe_s3b_v2));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bt (.I0(pipe_en_3b), .O(pe_s3b_ctl));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_ol  (.I0(pipe_en_3b), .O(pe_out_l));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oh  (.I0(pipe_en_3b), .O(pe_out_h));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oc  (.I0(pipe_en_3b), .O(pe_out_ctl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bl (.I0(pipe_en_3), .O(pe_s3b_pxl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bh (.I0(pipe_en_3), .O(pe_s3b_pxh));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b0 (.I0(pipe_en_3), .O(pe_s3b_nt0));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b1 (.I0(pipe_en_3), .O(pe_s3b_nt1));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3b2 (.I0(pipe_en_3), .O(pe_s3b_nt2));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bv (.I0(pipe_en_3), .O(pe_s3b_v));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_3bt (.I0(pipe_en_3), .O(pe_s3b_ctl));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_ol  (.I0(pipe_en_3), .O(pe_out_l));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oh  (.I0(pipe_en_3), .O(pe_out_h));
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_pe_oc  (.I0(pipe_en_3), .O(pe_out_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire pe_s0a_pxl, pe_s0a_pxh, pe_s0a_ctl;
 	wire pe_s0b_pxl, pe_s0b_pxh, pe_s0b_ctl;
 	wire pe_s0c_pxl, pe_s0c_pxh, pe_s0c_ctl;
-	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_c2, pe_s1_ctl;
-	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_c2, pe_s1b_ctl;
-	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c0, pe_s2a_c1, pe_s2a_c2, pe_s2a_ctl;
-	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_c2, pe_s2b_ctl;
-	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v0, pe_s2c_v1, pe_s2c_v2, pe_s2c_ctl;
-	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_v2, pe_s3a_ctl;
-	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_v2, pe_s3b_ctl;
+	wire pe_s1_pxl, pe_s1_pxh, pe_s1_c, pe_s1_ctl;
+	wire pe_s1b_pxl, pe_s1b_pxh, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2, pe_s1b_c, pe_s1b_ctl;
+	wire pe_s2a_pxl, pe_s2a_pxh, pe_s2a_t0, pe_s2a_t1, pe_s2a_t2, pe_s2a_c, pe_s2a_ctl;
+	wire pe_s2b_pxl, pe_s2b_pxh, pe_s2b_u0, pe_s2b_u1, pe_s2b_u2, pe_s2b_c, pe_s2b_ctl;
+	wire pe_s2c_pxl, pe_s2c_pxh, pe_s2c_v, pe_s2c_ctl;
+	wire pe_s3a_pxl, pe_s3a_pxh, pe_s3a_vm0, pe_s3a_vm1, pe_s3a_vm2, pe_s3a_v, pe_s3a_ctl;
+	wire pe_s3b_pxl, pe_s3b_pxh, pe_s3b_nt0, pe_s3b_nt1, pe_s3b_nt2, pe_s3b_v, pe_s3b_ctl;
 	wire pe_out_l, pe_out_h, pe_out_ctl;
 
 	assign pe_s0a_pxl = pipe_en;
@@ -1450,7 +1417,6 @@ module atg_dc_cursor #(
 	assign pe_s1_pxl = pipe_en;
 	assign pe_s1_pxh = pipe_en;
 	assign pe_s1_c = pipe_en;
-	assign pe_s1_c2 = pipe_en;
 	assign pe_s1_ctl = pipe_en;
 
 	assign pe_s1b_pxl = pipe_en_1;
@@ -1459,16 +1425,13 @@ module atg_dc_cursor #(
 	assign pe_s1b_pa1 = pipe_en_1;
 	assign pe_s1b_pa2 = pipe_en_1;
 	assign pe_s1b_c = pipe_en_1;
-	assign pe_s1b_c2 = pipe_en_1;
 	assign pe_s1b_ctl = pipe_en_1;
 	assign pe_s2a_pxl = pipe_en_1;
 	assign pe_s2a_pxh = pipe_en_1;
 	assign pe_s2a_t0 = pipe_en_1;
 	assign pe_s2a_t1 = pipe_en_1;
 	assign pe_s2a_t2 = pipe_en_1;
-	assign pe_s2a_c0 = pipe_en_1;
-	assign pe_s2a_c1 = pipe_en_1;
-	assign pe_s2a_c2 = pipe_en_1;
+	assign pe_s2a_c = pipe_en_1;
 	assign pe_s2a_ctl = pipe_en_1;
 
 	assign pe_s2b_pxl = pipe_en_2;
@@ -1477,13 +1440,10 @@ module atg_dc_cursor #(
 	assign pe_s2b_u1 = pipe_en_2;
 	assign pe_s2b_u2 = pipe_en_2;
 	assign pe_s2b_c = pipe_en_2;
-	assign pe_s2b_c2 = pipe_en_2;
 	assign pe_s2b_ctl = pipe_en_2;
 	assign pe_s2c_pxl = pipe_en_2;
 	assign pe_s2c_pxh = pipe_en_2;
-	assign pe_s2c_v0 = pipe_en_2;
-	assign pe_s2c_v1 = pipe_en_2;
-	assign pe_s2c_v2 = pipe_en_2;
+	assign pe_s2c_v = pipe_en_2;
 	assign pe_s2c_ctl = pipe_en_2;
 
 	assign pe_s3a_pxl = pipe_en_3;
@@ -1492,7 +1452,6 @@ module atg_dc_cursor #(
 	assign pe_s3a_vm1 = pipe_en_3;
 	assign pe_s3a_vm2 = pipe_en_3;
 	assign pe_s3a_v = pipe_en_3;
-	assign pe_s3a_v2 = pipe_en_3;
 	assign pe_s3a_ctl = pipe_en_3;
 	assign pe_s3b_pxl = pipe_en_3;
 	assign pe_s3b_pxh = pipe_en_3;
@@ -1500,7 +1459,6 @@ module atg_dc_cursor #(
 	assign pe_s3b_nt1 = pipe_en_3;
 	assign pe_s3b_nt2 = pipe_en_3;
 	assign pe_s3b_v = pipe_en_3;
-	assign pe_s3b_v2 = pipe_en_3;
 	assign pe_s3b_ctl = pipe_en_3;
 	assign pe_out_l = pipe_en_3;
 	assign pe_out_h = pipe_en_3;
@@ -1518,7 +1476,6 @@ module atg_dc_cursor #(
 	wire pe_s1_pxl = pipe_en;
 	wire pe_s1_pxh = pipe_en;
 	wire pe_s1_c = pipe_en;
-	wire pe_s1_c2 = pipe_en;
 	wire pe_s1_ctl = pipe_en;
 	wire pe_s1b_pxl = pipe_en_1;
 	wire pe_s1b_pxh = pipe_en_1;
@@ -1526,14 +1483,13 @@ module atg_dc_cursor #(
 	wire pe_s1b_pa1 = pipe_en_1;
 	wire pe_s1b_pa2 = pipe_en_1;
 	wire pe_s1b_c = pipe_en_1;
-	wire pe_s1b_c2 = pipe_en_1;
 	wire pe_s1b_ctl = pipe_en_1;
 	wire pe_s2a_pxl = pipe_en_1;
 	wire pe_s2a_pxh = pipe_en_1;
 	wire pe_s2a_t0 = pipe_en_1;
 	wire pe_s2a_t1 = pipe_en_1;
 	wire pe_s2a_t2 = pipe_en_1;
-	wire pe_s2a_c0 = pipe_en_1, pe_s2a_c1 = pipe_en_1, pe_s2a_c2 = pipe_en_1;
+	wire pe_s2a_c = pipe_en_1;
 	wire pe_s2a_ctl = pipe_en_1;
 	wire pe_s2b_pxl = pipe_en_2;
 	wire pe_s2b_pxh = pipe_en_2;
@@ -1541,11 +1497,10 @@ module atg_dc_cursor #(
 	wire pe_s2b_u1 = pipe_en_2;
 	wire pe_s2b_u2 = pipe_en_2;
 	wire pe_s2b_c = pipe_en_2;
-	wire pe_s2b_c2 = pipe_en_2;
 	wire pe_s2b_ctl = pipe_en_2;
 	wire pe_s2c_pxl = pipe_en_2;
 	wire pe_s2c_pxh = pipe_en_2;
-	wire pe_s2c_v0 = pipe_en_2, pe_s2c_v1 = pipe_en_2, pe_s2c_v2 = pipe_en_2;
+	wire pe_s2c_v = pipe_en_2;
 	wire pe_s2c_ctl = pipe_en_2;
 	wire pe_s3a_pxl = pipe_en_3;
 	wire pe_s3a_pxh = pipe_en_3;
@@ -1553,7 +1508,6 @@ module atg_dc_cursor #(
 	wire pe_s3a_vm1 = pipe_en_3;
 	wire pe_s3a_vm2 = pipe_en_3;
 	wire pe_s3a_v = pipe_en_3;
-	wire pe_s3a_v2 = pipe_en_3;
 	wire pe_s3a_ctl = pipe_en_3;
 	wire pe_s3b_pxl = pipe_en_3;
 	wire pe_s3b_pxh = pipe_en_3;
@@ -1561,7 +1515,6 @@ module atg_dc_cursor #(
 	wire pe_s3b_nt1 = pipe_en_3;
 	wire pe_s3b_nt2 = pipe_en_3;
 	wire pe_s3b_v = pipe_en_3;
-	wire pe_s3b_v2 = pipe_en_3;
 	wire pe_s3b_ctl = pipe_en_3;
 	wire pe_out_l = pipe_en_3;
 	wire pe_out_h = pipe_en_3;
@@ -1633,8 +1586,8 @@ module atg_dc_cursor #(
 	assign bl_co_unused[4] = (&x_co_unused[1:0]) ^ (&x_lo_inc) ^ (&x_hi_inc) ^
 		(&x_l_n0) ^ (&x_l_n1) ^ (&x_l_n2) ^ (&x_l_n3) ^ (&x_m_n0) ^ (&x_m_n1) ^ (&x_m_n2) ^ (&x_m_n3) ^ (&xw_co_unused);
 	assign bl_co_unused[5] = 1'b0;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			x_last     <= 16'd0;
 			x_last_m1  <= 16'd0;
 			x_last_is0 <= 1'b0;
@@ -1645,8 +1598,8 @@ module atg_dc_cursor #(
 		end
 	end
 	reg cur_gate;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			cur_gate <= 1'b0;
 `ifdef SYNTH_ASIC
 		else if (pipe_clr_d1[12])
@@ -1677,15 +1630,15 @@ module atg_dc_cursor #(
 	reg [11:0] s0a_addr;
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			vis <= 1'b0;
 		else if (pipe_clr_d1[4])
 			vis <= show;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_x <= 16'd0;
 		else begin
 			if (pipe_clr_d1[3]) pos_x[12:0]  <= pos[12:0];
@@ -1693,15 +1646,15 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_x_hi_p1 <= 11'd0;
 		else if (pipe_clr_d1[4])
 			pos_x_hi_p1 <= pos_x_hi_p1_w;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_y <= 16'd0;
 		else begin
 			if (pipe_clr_d1[5]) pos_y[14:0] <= pos[30:16];
@@ -1709,43 +1662,43 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_y_hi_p1 <= 11'd0;
 		else if (pipe_clr_d1[6])
 			pos_y_hi_p1 <= pos_y_hi_p1_w;
 	end
 `else
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			vis <= 1'b0;
 		else if (frame_start || !enable)
 			vis <= show;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_x       <= 16'd0;
 		else if (pipe_clr_c0b)
 			pos_x       <= pos[15:0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_x_hi_p1 <= 11'd0;
 		else if (pipe_clr_c0c)
 			pos_x_hi_p1 <= pos_x_hi_p1_w;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_y       <= 16'd0;
 		else if (pipe_clr_c1b)
 			pos_y       <= pos[31:16];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			pos_y_hi_p1 <= 11'd0;
 		else if (pipe_clr_c1c)
 			pos_y_hi_p1 <= pos_y_hi_p1_w;
@@ -1758,19 +1711,17 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vx (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_x));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vy (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_y));
 	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vc (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_ctl));
-	wire x_is_eol_x0, x_is_eol_x1, x_is_eol_y;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x0 (.I0(x_is_eol), .O(x_is_eol_x0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x1 (.I0(x_is_eol), .O(x_is_eol_x1));
+	wire x_is_eol_x, x_is_eol_y;
+	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_x (.I0(x_is_eol), .O(x_is_eol_x));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eol_y (.I0(x_is_eol), .O(x_is_eol_y));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire pe_s0a_v_addr, pe_s0a_v_x, pe_s0a_v_y, pe_s0a_v_ctl;
-	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_va (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_addr));
-	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vx (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_x));
-	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vy (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_y));
-	(* keep = "true" *) LUT2 #(.INIT(4'h8)) u_pe0a_vc (.I0(pe_s0a_ctl), .I1(i_valid), .O(pe_s0a_v_ctl));
-	wire x_is_eol_x0, x_is_eol_x1, x_is_eol_y;
-	assign x_is_eol_x0 = x_is_eol;
-	assign x_is_eol_x1 = x_is_eol;
+	assign pe_s0a_v_addr = |(((4'h8) >> ({i_valid, pe_s0a_ctl})) & 1'b1);
+	assign pe_s0a_v_x = |(((4'h8) >> ({i_valid, pe_s0a_ctl})) & 1'b1);
+	assign pe_s0a_v_y = |(((4'h8) >> ({i_valid, pe_s0a_ctl})) & 1'b1);
+	assign pe_s0a_v_ctl = |(((4'h8) >> ({i_valid, pe_s0a_ctl})) & 1'b1);
+	wire x_is_eol_x, x_is_eol_y;
+	assign x_is_eol_x = x_is_eol;
 	assign x_is_eol_y = x_is_eol;
 `else
 	wire pe_s0a_valid = pe_s0a_ctl && i_valid;
@@ -1778,16 +1729,15 @@ module atg_dc_cursor #(
 	wire pe_s0a_v_x = pe_s0a_valid;
 	wire pe_s0a_v_y = pe_s0a_valid;
 	wire pe_s0a_v_ctl = pe_s0a_valid;
-	wire x_is_eol_x0 = x_is_eol;
-	wire x_is_eol_x1 = x_is_eol;
+	wire x_is_eol_x = x_is_eol;
 	wire x_is_eol_y = x_is_eol;
 `endif
 
 `ifdef SYNTH_ASIC
 	(* keep = "true", equivalent_register_removal = "no" *) reg x_is_eol_hi, x_is_eol_y0, x_is_eol_y1;
 	reg [11:0] s0a_addr_lo, s0a_addr_hi;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			x           <= 16'd0;
 			x_is_eol_r  <= 1'b0;
 			x_is_eol_hi <= 1'b0;
@@ -1824,8 +1774,8 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st0a_valid <= 1'b0;
 		else if (pipe_clr)
 			st0a_valid <= 1'b0;
@@ -1833,8 +1783,8 @@ module atg_dc_cursor #(
 			st0a_valid <= acc_v[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			s0a_dx_bo    <= 1'b0;
 			s0a_dx_eq0   <= 1'b0;
 			s0a_dx_eq1   <= 1'b0;
@@ -1866,8 +1816,8 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			s0a_addr_lo <= 12'd0;
 			s0a_addr_hi <= 12'd0;
 		end else begin
@@ -1876,48 +1826,30 @@ module atg_dc_cursor #(
 		end
 	end
 `else
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
-			x[7:0]     <= 8'd0;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			x          <= 16'd0;
 			x_is_eol_r <= 1'b0;
-		end else if (pipe_clr_c2a) begin
-			x[7:0]     <= 8'd0;
+		end else if (pipe_clr_c2) begin
+			x          <= 16'd0;
 			x_is_eol_r <= ~(|(fb_width ^ 16'd1));
 		end else if (pe_s0a_v_x) begin
-			x[7:0]     <= x_is_eol_x0 ? 8'd0 : x_inc[7:0];
-			x_is_eol_r <= x_is_eol_x0 ? x_last_is0 : x_eq_m1;
+			x          <= x_is_eol_x ? 16'd0 : x_inc;
+			x_is_eol_r <= x_is_eol_x ? x_last_is0 : x_eq_m1;
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			x[15:8] <= 8'd0;
-		else if (pipe_clr_c2b)
-			x[15:8] <= 8'd0;
-		else if (pe_s0a_v_x)
-			x[15:8] <= x_is_eol_x1 ? 8'd0 : x_inc[15:8];
-	end
-
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			y[7:0] <= 8'd0;
-		else if (pipe_clr_c3a)
-			y[7:0] <= 8'd0;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			y <= 16'd0;
+		else if (pipe_clr_c3)
+			y <= 16'd0;
 		else if (pe_s0a_v_y && x_is_eol_y)
-			y[7:0] <= y_inc[7:0];
+			y <= y_inc;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			y[15:8] <= 8'd0;
-		else if (pipe_clr_c3b)
-			y[15:8] <= 8'd0;
-		else if (pe_s0a_v_y && x_is_eol_y)
-			y[15:8] <= y_inc[15:8];
-	end
-
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st0a_valid <= 1'b0;
 		else if (pipe_clr_c0a)
 			st0a_valid <= 1'b0;
@@ -1925,8 +1857,8 @@ module atg_dc_cursor #(
 			st0a_valid <= i_valid;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			s0a_dx_bo    <= 1'b0;
 			s0a_dx_eq0   <= 1'b0;
 			s0a_dx_eq1   <= 1'b0;
@@ -1956,23 +1888,23 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0a_addr <= 12'd0;
 		else if (pe_s0a_v_addr)
 			s0a_addr <= {dy_lo, dx_lo};
 	end
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0a_px_lo <= 16'd0;
 		else if (pe_s0a_pxl && i_valid)
 			s0a_px_lo <= i_data[15:0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0a_px_hi <= 16'd0;
 		else if (pe_s0a_pxh && i_valid)
 			s0a_px_hi <= i_data[31:16];
@@ -2013,8 +1945,8 @@ module atg_dc_cursor #(
 
 	wire s0a_dx_in = s0a_dx_bo ? s0a_dx_eq1 : s0a_dx_eq0;
 	wire s0a_dy_in = s0a_dy_bo ? s0a_dy_eq1 : s0a_dy_eq0;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st0b_valid <= 1'b0;
 			s0b_in <= 1'b0;
 			s0b_fmt <= 2'd0;
@@ -2036,15 +1968,15 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0b_px_lo <= 16'd0;
 		else if (pe_s0b_pxl)
 			s0b_px_lo <= s0a_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0b_px_hi <= 16'd0;
 		else if (pe_s0b_pxh)
 			s0b_px_hi <= s0a_px_hi;
@@ -2089,8 +2021,8 @@ module atg_dc_cursor #(
 	end
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st0c_valid <= 1'b0;
 			s0c_in <= 1'b0;
 			s0c_fmt_p <= 2'd0;
@@ -2120,23 +2052,23 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0c_px_lo <= 16'd0;
 		else if (pe_s0c_pxl)
 			s0c_px_lo <= s0b_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			s0c_px_hi <= 16'd0;
 		else if (pe_s0c_pxh)
 			s0c_px_hi <= s0b_px_hi;
 	end
 
 `ifdef SYNTH_ASIC
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			s0c_mix_p_a <= 24'd0;
 			s0c_mix_p_b <= 24'd0;
 			s0c_mix_p_c <= 24'd0;
@@ -2169,17 +2101,7 @@ module atg_dc_cursor #(
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fph0 (.I0(s0c_fmt_p[0]), .O(s0c_fmt_ph[0]));
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fph1 (.I0(s0c_fmt_p[1]), .O(s0c_fmt_ph[1]));
 
-	wire [1:0] s0c_fmt_cl, s0c_fmt_ch;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fcl0 (.I0(s0c_fmt_c[0]), .O(s0c_fmt_cl[0]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fcl1 (.I0(s0c_fmt_c[1]), .O(s0c_fmt_cl[1]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fch0 (.I0(s0c_fmt_c[0]), .O(s0c_fmt_ch[0]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fch1 (.I0(s0c_fmt_c[1]), .O(s0c_fmt_ch[1]));
-
-	wire [23:0] mix_c = {
-		(s0c_fmt_ch == 2'd1) ? cb : cr,
-		cg,
-		(s0c_fmt_cl == 2'd1) ? cr : cb
-	};
+	wire [23:0] mix_c = (s0c_fmt_c == 2'd1) ? {cb, cg, cr} : {cr, cg, cb};
 	wire [23:0] mix_p = {
 		(s0c_fmt_ph == 2'd2) ? {r8, g8[7:4]} : {s0c_px_hi[7:0], s0c_px_lo[15:12]},
 		(s0c_fmt_pl == 2'd2) ? {g8[3:0], b8} : s0c_px_lo[11:0]
@@ -2268,8 +2190,8 @@ module atg_dc_cursor #(
 			.ci(1'b0), .s(hi_s1_w), .co(pahi_co_un[k])
 		);
 		reg [9:0] hi_s1, hi_s2;
-		always @(posedge clk or posedge cursor_rst_high) begin
-			if (cursor_rst_high) begin
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				hi_s1 <= 10'd0; hi_s2 <= 10'd0; st1_pa_hi[k] <= 10'd0;
 			end else begin
 				hi_s1 <= hi_s1_w; hi_s2 <= hi_s1; st1_pa_hi[k] <= hi_s2;
@@ -2290,8 +2212,8 @@ module atg_dc_cursor #(
 	endgenerate
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1_valid <= 1'b0;
 			st1_in <= 1'b0;
 			st1_fmt <= 2'd0;
@@ -2308,32 +2230,27 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1_c0 <= 8'd0;
 			st1_c1 <= 8'd0;
+			st1_c2 <= 8'd0;
 		end else if (pe_s1_c) begin
 			st1_c0 <= mix_c[7:0];
 			st1_c1 <= mix_c[15:8];
+			st1_c2 <= mix_c[23:16];
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			st1_c2 <= 8'd0;
-		else if (pe_s1_c2)
-			st1_c2 <= mix_c[23:16];
-	end
-
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1_px_lo <= 16'd0;
 		else if (pe_s1_pxl)
 			st1_px_lo <= s0c_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1_px_hi <= 16'd0;
 		else if (pe_s1_pxh)
 			st1_px_hi <= s0c_px_hi;
@@ -2351,8 +2268,8 @@ module atg_dc_cursor #(
 	reg st1c_valid, st1c_in;
 	reg [1:0] st1c_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_valid <= 1'b0;
 			st1b_in <= 1'b0;
 			st1b_fmt <= 2'd0;
@@ -2369,8 +2286,8 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_c0 <= 8'd0; st1b_c1 <= 8'd0; st1b_c2 <= 8'd0;
 			st1c_c0 <= 8'd0; st1c_c1 <= 8'd0; st1c_c2 <= 8'd0;
 		end else begin
@@ -2379,8 +2296,8 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_px_lo <= 16'd0;
 			st1c_px_lo <= 16'd0;
 		end else begin
@@ -2389,8 +2306,8 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_px_hi <= 16'd0;
 			st1c_px_hi <= 16'd0;
 		end else begin
@@ -2419,8 +2336,8 @@ module atg_dc_cursor #(
 	reg [15:0] st1d_px_lo, st1d_px_hi;
 	reg st1d_valid, st1d_in;
 	reg [1:0] st1d_fmt;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1d_palomid0 <= 14'd0; st1d_palomid1 <= 14'd0; st1d_palomid2 <= 14'd0;
 			st1d_pahi0 <= 10'd0; st1d_pahi1 <= 10'd0; st1d_pahi2 <= 10'd0;
 			st1d_c0 <= 8'd0; st1d_c1 <= 8'd0; st1d_c2 <= 8'd0;
@@ -2455,8 +2372,8 @@ module atg_dc_cursor #(
 	reg [15:0] st1e_px_lo, st1e_px_hi;
 	reg st1e_valid, st1e_in;
 	reg [1:0] st1e_fmt;
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1e_pa0 <= 16'd0; st1e_pa1 <= 16'd0; st1e_pa2 <= 16'd0;
 			st1e_c0 <= 8'd0; st1e_c1 <= 8'd0; st1e_c2 <= 8'd0;
 			st1e_px_lo <= 16'd0; st1e_px_hi <= 16'd0;
@@ -2484,8 +2401,8 @@ module atg_dc_cursor #(
 	reg st1b_valid, st1b_in;
 	reg [1:0] st1b_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_valid <= 1'b0;
 			st1b_in <= 1'b0;
 			st1b_fmt <= 2'd0;
@@ -2500,52 +2417,48 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1b_pa0 <= 16'd0;
 		else if (pe_s1b_pa0)
 			st1b_pa0 <= st1_pa[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1b_pa1 <= 16'd0;
 		else if (pe_s1b_pa1)
 			st1b_pa1 <= st1_pa[1];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1b_pa2 <= 16'd0;
 		else if (pe_s1b_pa2)
 			st1b_pa2 <= st1_pa[2];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st1b_c0 <= 8'd0;
 			st1b_c1 <= 8'd0;
+			st1b_c2 <= 8'd0;
 		end else if (pe_s1b_c) begin
 			st1b_c0 <= st1_c0;
 			st1b_c1 <= st1_c1;
+			st1b_c2 <= st1_c2;
 		end
 	end
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			st1b_c2 <= 8'd0;
-		else if (pe_s1b_c2)
-			st1b_c2 <= st1_c2;
-	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1b_px_lo <= 16'd0;
 		else if (pe_s1b_pxl)
 			st1b_px_lo <= st1_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st1b_px_hi <= 16'd0;
 		else if (pe_s1b_pxh)
 			st1b_px_hi <= st1_px_hi;
@@ -2571,8 +2484,8 @@ module atg_dc_cursor #(
 	reg st2a_valid, st2a_in;
 	reg [1:0] st2a_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2a_valid <= 1'b0;
 			st2a_in <= 1'b0;
 			st2a_fmt <= 2'd0;
@@ -2589,48 +2502,48 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2a_t0 <= 16'd0;
 		else if (pe_s2a_t0)
 			st2a_t0 <= st2a_t_wire[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2a_t1 <= 16'd0;
 		else if (pe_s2a_t1)
 			st2a_t1 <= st2a_t_wire[1];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2a_t2 <= 16'd0;
 		else if (pe_s2a_t2)
 			st2a_t2 <= st2a_t_wire[2];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2a_c0 <= 8'd0;
 			st2a_c1 <= 8'd0;
 			st2a_c2 <= 8'd0;
-		end else begin
-			if (pe_s2a_c0) st2a_c0 <= st2a_in_c0;
-			if (pe_s2a_c1) st2a_c1 <= st2a_in_c1;
-			if (pe_s2a_c2) st2a_c2 <= st2a_in_c2;
+		end else if (pe_s2a_c) begin
+			st2a_c0 <= st2a_in_c0;
+			st2a_c1 <= st2a_in_c1;
+			st2a_c2 <= st2a_in_c2;
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2a_px_lo <= 16'd0;
 		else if (pe_s2a_pxl)
 			st2a_px_lo <= st2a_in_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2a_px_hi <= 16'd0;
 		else if (pe_s2a_pxh)
 			st2a_px_hi <= st2a_in_px_hi;
@@ -2649,8 +2562,8 @@ module atg_dc_cursor #(
 	reg st2b_valid, st2b_in;
 	reg [1:0] st2b_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2b_valid <= 1'b0;
 			st2b_in <= 1'b0;
 			st2b_fmt <= 2'd0;
@@ -2667,52 +2580,48 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2b_u0 <= 16'd0;
 		else if (pe_s2b_u0)
 			st2b_u0 <= st2b_u_wire[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2b_u1 <= 16'd0;
 		else if (pe_s2b_u1)
 			st2b_u1 <= st2b_u_wire[1];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2b_u2 <= 16'd0;
 		else if (pe_s2b_u2)
 			st2b_u2 <= st2b_u_wire[2];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2b_c0 <= 8'd0;
 			st2b_c1 <= 8'd0;
+			st2b_c2 <= 8'd0;
 		end else if (pe_s2b_c) begin
 			st2b_c0 <= st2a_c0;
 			st2b_c1 <= st2a_c1;
+			st2b_c2 <= st2a_c2;
 		end
 	end
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			st2b_c2 <= 8'd0;
-		else if (pe_s2b_c2)
-			st2b_c2 <= st2a_c2;
-	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2b_px_lo <= 16'd0;
 		else if (pe_s2b_pxl)
 			st2b_px_lo <= st2a_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2b_px_hi <= 16'd0;
 		else if (pe_s2b_pxh)
 			st2b_px_hi <= st2a_px_hi;
@@ -2729,8 +2638,8 @@ module atg_dc_cursor #(
 	reg st2c_valid, st2c_in;
 	reg [1:0] st2c_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2c_valid <= 1'b0;
 			st2c_in <= 1'b0;
 			st2c_fmt <= 2'd0;
@@ -2747,27 +2656,27 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st2c_v0 <= 8'd0;
 			st2c_v1 <= 8'd0;
 			st2c_v2 <= 8'd0;
-		end else begin
-			if (pe_s2c_v0) st2c_v0 <= st2c_sum_wire[0][8] ? 8'hFF : st2c_sum_wire[0][7:0];
-			if (pe_s2c_v1) st2c_v1 <= st2c_sum_wire[1][8] ? 8'hFF : st2c_sum_wire[1][7:0];
-			if (pe_s2c_v2) st2c_v2 <= st2c_sum_wire[2][8] ? 8'hFF : st2c_sum_wire[2][7:0];
+		end else if (pe_s2c_v) begin
+			st2c_v0 <= st2c_sum_wire[0][8] ? 8'hFF : st2c_sum_wire[0][7:0];
+			st2c_v1 <= st2c_sum_wire[1][8] ? 8'hFF : st2c_sum_wire[1][7:0];
+			st2c_v2 <= st2c_sum_wire[2][8] ? 8'hFF : st2c_sum_wire[2][7:0];
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2c_px_lo <= 16'd0;
 		else if (pe_s2c_pxl)
 			st2c_px_lo <= st2b_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st2c_px_hi <= 16'd0;
 		else if (pe_s2c_pxh)
 			st2c_px_hi <= st2b_px_hi;
@@ -2786,8 +2695,8 @@ module atg_dc_cursor #(
 	reg st3a_valid, st3a_in;
 	reg [1:0] st3a_fmt;
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st3a_valid <= 1'b0;
 			st3a_in <= 1'b0;
 			st3a_fmt <= 2'd0;
@@ -2804,53 +2713,48 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3a_vm0 <= 16'd0;
 		else if (pe_s3a_vm0)
 			st3a_vm0 <= st3a_vm_wire[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3a_vm1 <= 16'd0;
 		else if (pe_s3a_vm1)
 			st3a_vm1 <= st3a_vm_wire[1];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3a_vm2 <= 16'd0;
 		else if (pe_s3a_vm2)
 			st3a_vm2 <= st3a_vm_wire[2];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st3a_v0 <= 8'd0;
 			st3a_v1 <= 8'd0;
+			st3a_v2 <= 8'd0;
 		end else if (pe_s3a_v) begin
 			st3a_v0 <= st2c_v0;
 			st3a_v1 <= st2c_v1;
+			st3a_v2 <= st2c_v2;
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			st3a_v2 <= 8'd0;
-		else if (pe_s3a_v2)
-			st3a_v2 <= st2c_v2;
-	end
-
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3a_px_lo <= 16'd0;
 		else if (pe_s3a_pxl)
 			st3a_px_lo <= st2c_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3a_px_hi <= 16'd0;
 		else if (pe_s3a_pxh)
 			st3a_px_hi <= st2c_px_hi;
@@ -2873,8 +2777,8 @@ module atg_dc_cursor #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] st3b_in_v;
 `endif
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st3b_valid <= 1'b0;
 			st3b_in <= 1'b0;
 			st3b_fmt <= 2'd0;
@@ -2882,7 +2786,7 @@ module atg_dc_cursor #(
 			st3b_fmt_lo0 <= 2'd0; st3b_fmt_lo1 <= 2'd0; st3b_fmt_hi <= 2'd0;
 			st3b_in_v <= 6'd0;
 `else
-		end else if (pipe_clr_hi2) begin
+		end else if (pipe_clr_hi) begin
 			st3b_valid <= 1'b0;
 			st3b_in <= 1'b0;
 			st3b_fmt <= 2'd0;
@@ -2898,53 +2802,48 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3b_nt0 <= 16'd0;
 		else if (pe_s3b_nt0)
 			st3b_nt0 <= st3b_nt_wire[0];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3b_nt1 <= 16'd0;
 		else if (pe_s3b_nt1)
 			st3b_nt1 <= st3b_nt_wire[1];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3b_nt2 <= 16'd0;
 		else if (pe_s3b_nt2)
 			st3b_nt2 <= st3b_nt_wire[2];
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st3b_v0 <= 8'd0;
 			st3b_v1 <= 8'd0;
+			st3b_v2 <= 8'd0;
 		end else if (pe_s3b_v) begin
 			st3b_v0 <= st3a_v0;
 			st3b_v1 <= st3a_v1;
+			st3b_v2 <= st3a_v2;
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
-			st3b_v2 <= 8'd0;
-		else if (pe_s3b_v2)
-			st3b_v2 <= st3a_v2;
-	end
-
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3b_px_lo <= 16'd0;
 		else if (pe_s3b_pxl)
 			st3b_px_lo <= st3a_px_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st3b_px_hi <= 16'd0;
 		else if (pe_s3b_pxh)
 			st3b_px_hi <= st3a_px_hi;
@@ -2987,10 +2886,8 @@ module atg_dc_cursor #(
 
 	wire [1:0] st3b_fmt_lo, st3b_fmt_hi;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_l0 (.I0(st3b_fmt[0]), .O(st3b_fmt_lo[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_l1 (.I0(st3b_fmt[1]), .O(st3b_fmt_lo[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_h0 (.I0(st3b_fmt[0]), .O(st3b_fmt_hi[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_s3fmt_h1 (.I0(st3b_fmt[1]), .O(st3b_fmt_hi[1]));
+	assign st3b_fmt_lo = st3b_fmt;
+	assign st3b_fmt_hi = st3b_fmt;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign st3b_fmt_lo = st3b_fmt;
 	assign st3b_fmt_hi = st3b_fmt;
@@ -3013,18 +2910,19 @@ module atg_dc_cursor #(
 		endcase
 	end
 
-	wire st3b_in_lo0, st3b_in_lo1, st3b_in_hi;
+	wire st3b_in_lo, st3b_in_hi;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in0 (.I0(st3b_in), .O(st3b_in_lo0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in1 (.I0(st3b_in), .O(st3b_in_lo1));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_st3b_in2 (.I0(st3b_in), .O(st3b_in_hi));
+	assign st3b_in_lo = st3b_in;
+	assign st3b_in_hi = st3b_in;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	assign st3b_in_lo = st3b_in;
+	assign st3b_in_hi = st3b_in;
 `else
-	assign st3b_in_lo0 = st3b_in;
-	assign st3b_in_lo1 = st3b_in;
-	assign st3b_in_hi  = st3b_in;
+	assign st3b_in_lo = st3b_in;
+	assign st3b_in_hi = st3b_in;
 `endif
 
-	assign nxt_out_data_lo = {st3b_in_lo1 ? blended_lo[15:8] : st3b_px_lo[15:8], st3b_in_lo0 ? blended_lo[7:0] : st3b_px_lo[7:0]};
+	assign nxt_out_data_lo = st3b_in_lo ? blended_lo : st3b_px_lo;
 	assign nxt_out_data_hi = st3b_in_hi ? blended_hi : st3b_px_hi;
 `endif
 
@@ -3069,8 +2967,8 @@ module atg_dc_cursor #(
 	end
 	assign o_data = {obank3[ofifo_rp3], obank2[ofifo_rp2], obank1[ofifo_rp1], obank0[ofifo_rp0]};
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			i_ready_v    <= 8'd0;
 			o_valid_q    <= 3'd0;
 			pipe_clr_pre <= 2'd0;
@@ -3153,11 +3051,11 @@ module atg_dc_cursor #(
 		end
 	end
 `else
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st_out_valid_lo <= 1'b0;
 			st_out_valid_hi <= 1'b0;
-		end else if (pipe_clr_hi2) begin
+		end else if (pipe_clr_hi) begin
 			st_out_valid_lo <= 1'b0;
 			st_out_valid_hi <= 1'b0;
 		end else if (pe_out_ctl) begin
@@ -3166,15 +3064,15 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st_out_data_lo <= 16'd0;
 		else if (pe_out_l)
 			st_out_data_lo <= nxt_out_data_lo;
 	end
 
-	always @(posedge clk or posedge cursor_rst_high) begin
-		if (cursor_rst_high)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			st_out_data_hi <= 16'd0;
 		else if (pe_out_h)
 			st_out_data_hi <= nxt_out_data_hi;

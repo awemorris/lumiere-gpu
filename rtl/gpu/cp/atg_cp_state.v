@@ -186,8 +186,8 @@ module atg_cp_state #(
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpr0 (.I0(rp_rd), .O(rp_rd_b[0]));
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpr1 (.I0(rp_rd), .O(rp_rd_b[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *) wire state_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_st_rst (.I0(rst_n), .O(state_rst_high));
+	(* keep = "true" *) wire state_rst_high;
+	assign state_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 	wire [1:0] rp_rd_b;
 	assign rp_rd_b[0] = rp_rd;
 	assign rp_rd_b[1] = rp_rd;
@@ -440,13 +440,13 @@ module atg_cp_state #(
 		w_b[1] ? wdata[15:0]  : b_q_pipe[15:0]
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *) reg [9:0] alias_ridx_r;
-	(* dont_touch = "true" *) reg [9:0] b_ridx_r;
-	(* dont_touch = "true" *) reg [9:0] widx_r;
-	(* dont_touch = "true" *) reg [31:0] wdata_r;
-	(* dont_touch = "true" *) reg w_r;
-	(* dont_touch = "true" *) reg [31:0] a_q_pipe;
-	(* dont_touch = "true" *) reg [31:0] b_q_pipe;
+	reg [9:0] alias_ridx_r;
+	reg [9:0] b_ridx_r;
+	reg [9:0] widx_r;
+	reg [31:0] wdata_r;
+	reg w_r;
+	reg [31:0] a_q_pipe;
+	reg [31:0] b_q_pipe;
 	wire [2:0] w_b;
 	assign w_b[0] = w;
 	assign w_b[1] = w;

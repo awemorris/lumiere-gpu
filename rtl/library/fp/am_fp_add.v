@@ -506,8 +506,6 @@ module am_fp_add #(
 			assign mx1 = r_mx1;
 			assign my1 = r_my1;
 			assign d1 = r_d1;
-			assign d1_sh = d1;
-			assign d1_stk = d1;
 			assign d1_sh = r_d1_sh;
 			assign d1_stk = r_d1_stk;
 

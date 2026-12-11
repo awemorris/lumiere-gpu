@@ -225,22 +225,22 @@ module atg_cpu_muldiv (
 		op_r1_q[0] ? dr_res[7:0]   : dq_res[7:0]
 	};
 `else
-	wire [31:0] neg_a   = a ^ neg_a_mask;
-	wire [31:0] neg_b   = b ^ neg_b_mask;
-	wire [31:0] dq_res  = dq ^ ({32{neg_q}} & fn_neg_mask32(dq));
-	wire [31:0] dr_res  = dr[31:0] ^ ({32{neg_r}} & fn_neg_mask32(dr[31:0]));
+	wire [31:0] neg_a   = -a;
+	wire [31:0] neg_b   = -b;
+	wire [31:0] dq_res  = neg_q ? (~dq + 32'd1) : dq;
+	wire [31:0] dr_res  = neg_r ? (~dr[31:0] + 32'd1) : dr[31:0];
 	wire [31:0] div_res = op_r[1] ? dr_res : dq_res;
 	wire [31:0] a_abs = (d_signed && a[31]) ? neg_a : a;
 	wire [31:0] b_abs = (d_signed && b[31]) ? neg_b : b;
 `endif
 
 	/* One restoring step: 2x16-bit carry-select subtraction with 5 replicated comparators (gate_fo <= 16). */
+`ifdef SYNTH_ASIC
 	wire [32:0] trial      = {dr[31:0], dq[31]};
 	wire [16:0] sub_lo     = fn_ks_add16(trial[15:0],  dd_n[15:0],  1'b1);
 	wire [16:0] sub_hi0    = fn_ks_add16(trial[31:16], dd_n[31:16], 1'b0);
 	wire [16:0] sub_hi1    = fn_ks_add16(trial[31:16], dd_n[31:16], 1'b1);
 	wire        fast_take0 = trial[32] | sub_hi0[16];
-`ifdef SYNTH_ASIC
 	(* keep = "true" *) reg [15:0] dd_cmp0, dd_cmp1, dd_cmp2, dd_cmp3, dd_cmp4;
 	wire lo_co0 = !fn_cmp_lt16(trial[15:0], dd_cmp0);
 	wire lo_co1 = !fn_cmp_lt16(trial[15:0], dd_cmp1);
@@ -260,16 +260,10 @@ module atg_cpu_muldiv (
 	wire       dr_msb_n = take ? (trial[32] & co32) : trial[32];
 	wire [32:0] dr_step = {dr_msb_n, dr_hi_n1, dr_hi_n0, dr_lo_n1, dr_lo_n0};
 `else
-	wire        lo_co      = !fn_cmp_lt16(trial[15:0], dd[15:0]);
-	wire        co32       = sub_hi0[16] | (lo_co & sub_hi1[16]);
-	wire        take       = fast_take0 | (lo_co & sub_hi1[16]);
-	wire        sel_t      = !take;
-	wire        sel_0      = fast_take0 && !lo_co;
-	wire        sel_1      = lo_co && (fast_take0 || sub_hi1[16]);
-	wire [15:0] dr_lo_n    = ({16{take}} & sub_lo[15:0]) | ({16{sel_t}} & trial[15:0]);
-	wire [15:0] dr_hi_n    = ({16{sel_t}} & trial[31:16]) | ({16{sel_0}} & sub_hi0[15:0]) | ({16{sel_1}} & sub_hi1[15:0]);
-	wire        dr_msb_n   = take ? (trial[32] & co32) : trial[32];
-	wire [32:0] dr_step    = {dr_msb_n, dr_hi_n, dr_lo_n};
+	wire [32:0] trial      = {dr[31:0], dq[31]};
+	wire [33:0] sub_trial  = {1'b0, trial} + {2'b01, dd_n} + 34'd1;
+	wire        take       = sub_trial[33];
+	wire [32:0] dr_step    = take ? sub_trial[32:0] : trial;
 `endif
 	wire [5:0] cnt_n;
 	wire ar_co_cnt;
@@ -443,7 +437,11 @@ module atg_cpu_muldiv (
 	wire [47:0] ms_c = {{14{p10[33]}}, p10};
 	wire [47:0] ms_s = ms_a ^ ms_b ^ ms_c;
 	wire [47:0] ms_k = (ms_a & ms_b) | (ms_a & ms_c) | (ms_b & ms_c);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [47:0] p_hi48 = ms_s + {ms_k[46:0], 1'b0};
+`else
 	wire [47:0] p_hi48 = fn_ks_add48(ms_s, {ms_k[46:0], 1'b0});
+`endif
 	wire [63:0] p_prod = {p_hi48, p00[15:0]};
 `endif
 
@@ -807,7 +805,7 @@ module atg_cpu_muldiv (
 `ifdef SYNTH_ASIC
 	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, m_hi0_w[32], m_hi1_w[32], m_lo_w[32:16], m_lo_w_hi[32], m_lo_w_hi[15:0], m_s_r[31:16], m_c_r[31:16], b_neg_r[16], dd[31:16], sub_lo[16], dd_sub_inv};
 `else
-	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, p00[33:32], p11[33:32], ms_k[47], dd[31:16], sub_lo[16]};
+	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, p00[33:32], p11[33:32], ms_k[47], dd};
 `endif
 endmodule
 

@@ -184,7 +184,7 @@ module atg_su_alu #(
 `ifdef SYNTH_KINTEX7
 	(* shreg_extract = "no", dont_touch = "true" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* shreg_extract = "no", dont_touch = "true" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
 `else
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] s1_is_sll_n;
 `endif

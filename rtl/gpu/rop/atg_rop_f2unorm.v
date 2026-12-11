@@ -67,13 +67,34 @@ module atg_rop_f2unorm #(
 	wire is_max_s1  = (!is_zero_s1) && exp_ge_127;
 
 	/* Stage 1 -> Stage 2 Pipeline Registers */
-	(* keep = "true", dont_touch = "true" *) reg [35:0] r1_p;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] r1_sa_lo_rep;
-	(* keep = "true", dont_touch = "true" *) reg [23:0] r1_sa_mid_rep;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  r1_sa_hi_rep;
-	(* keep = "true", dont_touch = "true" *) reg [5:0]  r1_sa1_a0, r1_sa1_a1, r1_sa1_a2;
-	(* keep = "true", dont_touch = "true" *) reg [5:0]  r1_sa1_b0, r1_sa1_b1, r1_sa1_b2, r1_sa1_b3;
-	(* keep = "true", dont_touch = "true" *) reg r1_is_zero, r1_is_max;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [35:0] r1_p;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [31:0] r1_sa_lo_rep;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [23:0] r1_sa_mid_rep;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [7:0]  r1_sa_hi_rep;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0]  r1_sa1_a0, r1_sa1_a1, r1_sa1_a2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg [5:0]  r1_sa1_b0, r1_sa1_b1, r1_sa1_b2, r1_sa1_b3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", dont_touch = "true" *)
+`endif
+	reg r1_is_zero, r1_is_max;
 
 	/* =========================================================================
 	 * STAGE 2: Alignment Shift ps = p >> sa, Guard Bit g = p[sa1], Nibble Sticky st

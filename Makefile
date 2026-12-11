@@ -275,6 +275,13 @@ else
 	@echo "\`define CFG_TU_ENABLE_BILINEAR 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifeq ($(CONFIG_TU_ENABLE_MIPMAP),1)
+	@echo "\`define CFG_TU_ENABLE_MIPMAP 1" >> $@
+else
+	@echo "\`ifndef CFG_TU_ENABLE_MIPMAP" >> $@
+	@echo "\`define CFG_TU_ENABLE_MIPMAP 0" >> $@
+	@echo "\`endif" >> $@
+endif
 ifeq ($(CONFIG_TU_ENABLE_3D_CUBE),1)
 	@echo "\`define CFG_ENABLE_3D_CUBE 1" >> $@
 else
