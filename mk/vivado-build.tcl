@@ -150,7 +150,7 @@ if {[env_or VIVADO_STRIP_DONT_TOUCH 0]} {
 }
 set opt_cmd [list opt_design -directive $d_opt]
 eval $opt_cmd
-report_utilization -file $out_dir/post_opt_util.rpt
+report_utilization -file [file join $out post_opt_util.rpt]
 place_design -directive $d_place
 
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]

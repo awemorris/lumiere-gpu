@@ -725,9 +725,16 @@ module atg_cp_disp #(
 	reg  [ADDR_W-1:0] amb_add_a, amb_add_b;
 	wire [ADDR_W-1:0] amb_add_s;
 	wire              amb_add_co_unused;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [7:0]        amb_lo_sum_w = {1'b0, amb_add_a[6:0]} + {1'b0, amb_add_b[6:0]};
+	wire [ADDR_W-8:0] amb_hi_inc_w = amb_add_a[ADDR_W-1:7] + {{(ADDR_W-8){1'b0}}, 1'b1};
+	assign amb_add_s = {amb_lo_sum_w[7] ? amb_hi_inc_w : amb_add_a[ADDR_W-1:7], amb_lo_sum_w[6:0]};
+	assign amb_add_co_unused = 1'b0;
+`else
 	am_add #(.W(ADDR_W)) u_amb_add (
 		.a(amb_add_a), .b(amb_add_b), .ci(1'b0), .s(amb_add_s), .co(amb_add_co_unused)
 	);
+`endif
 
 	wire [31:0] ev_seq_inc_lo, ev_seq_inc_hi;
 	wire        ev_seq_co_lo, ev_seq_co_hi_unused;
@@ -739,6 +746,9 @@ module atg_cp_disp #(
 	am_add #(.W(16)) u_ev_wptr_add (.a(ev_wptr), .b(16'd0), .ci(1'b1), .s(ev_wptr_inc), .co(ev_wptr_co_unused));
 
 	reg [15:0] i2c_bytes_done, i2c_buf_idx;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg        i2c_dma_last_r, i2c_dma_rd_last_r;
+`endif
 	wire [15:0] i2c_bytes_done_inc, i2c_buf_idx_p4, i2c_rem_bytes;
 	wire        i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused;
 	am_add #(.W(16)) u_i2c_bd_add  (.a(i2c_bytes_done), .b(16'd0), .ci(1'b1), .s(i2c_bytes_done_inc), .co(i2c_inc_co0_unused));
@@ -1158,12 +1168,18 @@ module atg_cp_disp #(
 			set_cur_pos_lat <= 32'd0; set_cur_vis_lat <= 1'b0;
 			rst_from_active_ctrl <= 1'b0;
 			i2c_bytes_done <= 16'd0; i2c_buf_idx <= 16'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			i2c_dma_last_r <= 1'b0;
+			i2c_dma_rd_last_r <= 1'b0;
+`endif
 			i2c_status_r <= 16'd0; i2c_sub_st <= 3'd0; i2c_step_id <= 3'd0; i2c_last_byte_r <= 1'b0;
 			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
 			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
 			lb_wdata <= 512'd0; lb_rdata <= 512'd0; lb_wbe <= 64'd0;
-			for (ii = 0; ii < 256; ii = ii + 1)
-				i2c_buf[ii] <= 8'd0;
+			if (HAS_I2C != 0) begin
+				for (ii = 0; ii < 256; ii = ii + 1)
+					i2c_buf[ii] <= 8'd0;
+			end
 		end else begin
 			d_we <= 1'b0;
 			flip_valid <= 1'b0;
@@ -1662,19 +1678,24 @@ module atg_cp_disp #(
 					st <= ST_COMP_STEP;
 				end
 				OP_DISP_I2C_XFER: begin
-					i2c_bytes_done <= 16'd0;
-					i2c_buf_idx <= 16'd0;
-					i2c_status_r <= 16'd0;
-					i2c_step_id <= 3'd0;
-					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
-					amb_err_acc <= 1'b0;
-					sub_step <= 4'd0;
-					if (ctrl_act_hflags[0]) begin
-						st <= ST_I2C_DMA_RD;
+					if (HAS_I2C != 0) begin
+						i2c_bytes_done <= 16'd0;
+						i2c_buf_idx <= 16'd0;
+						i2c_status_r <= 16'd0;
+						i2c_step_id <= 3'd0;
+						amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+						amb_err_acc <= 1'b0;
+						sub_step <= 4'd0;
+						if (ctrl_act_hflags[0]) begin
+							st <= ST_I2C_DMA_RD;
+						end else begin
+							ctrl_i2c_started <= 1'b1;
+							i2c_sub_st <= 3'd0;
+							st <= ST_I2C_RUN;
+						end
 					end else begin
-						ctrl_i2c_started <= 1'b1;
-						i2c_sub_st <= 3'd0;
-						st <= ST_I2C_RUN;
+						ctrl_busy <= 1'b0;
+						st <= ST_IDLE;
 					end
 				end
 				default: begin
@@ -2227,7 +2248,9 @@ module atg_cp_disp #(
 
 			/* ------------------------------------ 0x57 CMD_DISP_I2C_XFER */
 			ST_I2C_DMA_RD: begin
-				if (disp_reset_wait) begin
+				if (HAS_I2C == 0) begin
+					st <= ST_IDLE;
+				end else if (disp_reset_wait) begin
 					rst_aux_pa <= ctrl_act_pa0;
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
@@ -2239,6 +2262,9 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd1) begin
 					amb_mode <= AMB_RD_DW1;
 					sub_step <= 4'd2;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					i2c_dma_rd_last_r <= (i2c_buf_idx_p4 >= ctrl_act_arg1[15:0]);
+`endif
 					ret_st <= ST_I2C_DMA_RD;
 					st <= ST_AMB_REQ;
 				end else begin
@@ -2246,7 +2272,11 @@ module atg_cp_disp #(
 					i2c_buf[{i2c_buf_idx[7:2], 2'd1}] <= amb_r_dw0[15:8];
 					i2c_buf[{i2c_buf_idx[7:2], 2'd2}] <= amb_r_dw0[23:16];
 					i2c_buf[{i2c_buf_idx[7:2], 2'd3}] <= amb_r_dw0[31:24];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					if (i2c_dma_rd_last_r) begin
+`else
 					if (i2c_buf_idx_p4 >= ctrl_act_arg1[15:0]) begin
+`endif
 						ctrl_i2c_started <= 1'b1;
 						i2c_step_id <= 3'd0;
 						i2c_sub_st <= 3'd0;
@@ -2406,7 +2436,9 @@ module atg_cp_disp #(
 			end
 
 			ST_I2C_DMA_WR: begin
-				if (sub_step == 4'd0) begin
+				if (HAS_I2C == 0) begin
+					st <= ST_IDLE;
+				end else if (sub_step == 4'd0) begin
 					amb_cur_addr <= amb_add_s;	/* buf_pa + 4 */
 					sub_step <= 4'd1;
 				end else if (sub_step == 4'd1) begin
@@ -2426,10 +2458,17 @@ module atg_cp_disp #(
 					else
 						amb_byte_be <= 4'b0001;
 					sub_step <= 4'd2;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					i2c_dma_last_r <= (i2c_buf_idx_p4 >= i2c_bytes_done);
+`endif
 					ret_st <= ST_I2C_DMA_WR;
 					st <= ST_AMB_REQ;
 				end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					if (i2c_dma_last_r) begin
+`else
 					if (i2c_buf_idx_p4 >= i2c_bytes_done) begin
+`endif
 						sub_step <= 4'd0;
 						st <= ST_I2C_HDR_WR;
 					end else begin

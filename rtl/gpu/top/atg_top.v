@@ -596,11 +596,11 @@ module atg_top #(
 	(* keep = "true" *) wire rst_top_high;
 	assign rst_top_high = |(((2'b01) >> (rst_n)) & 1'b1);
 
-	(* keep = "true" *) wire a_busy;
-	assign a_busy = |(((4'hE) >> ({a_reg_rd, a_reg_wr})) & 1'b1);
+	wire a_busy;
+	assign a_busy = a_reg_wr || a_reg_rd;
 	wire j_go = HAS_JTAG != 0 && !a_busy;
 
-	(* keep = "true" *) wire [4:0] a_busy_b;
+	wire [4:0] a_busy_b;
 	genvar gab;
 	generate
 		for (gab = 0; gab < 5; gab = gab + 1) begin : g_abusy_buf
@@ -1302,7 +1302,8 @@ module atg_top #(
 		.USE_FLUSH_REP(1),
 		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
-		.SU_BASE(C_SU)
+		.SU_BASE(C_SU),
+		.HAS_BLT(HAS_BLT)
 	) mc (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -1740,7 +1741,11 @@ module atg_top #(
 
 	/* Inter-module NoC / registered repeaters when USE_NOC_FABRIC != 0 */
 	generate
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		if (1'b0) begin : g_noc_inter_rep
+`else
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
+`endif
 			am_skid #(.WIDTH(30), .RST_DATA(0)) u_prim_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),

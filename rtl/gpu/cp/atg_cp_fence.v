@@ -360,6 +360,7 @@ module atg_cp_fence #(
 	assign req_be = req_be_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16 *) reg [LINE_BYTES-1:0] req_be_r;
+	reg f_64_r;
 	assign req_be = req_be_r;
 `endif
 	assign req_tag = 8'd0;
@@ -826,6 +827,8 @@ module atg_cp_fence #(
 			p64_b1_eq_r <= 1'b0;
 			p64_b0_ge_r <= 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
+			f_64_r <= 1'b0;
+			req_be_r <= {LINE_BYTES{1'b0}};
 			passed_32_r <= 1'b0;
 			p64_b3_gt_r <= 1'b0;
 			p64_b3_eq_r <= 1'b0;
@@ -1036,20 +1039,14 @@ module atg_cp_fence #(
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];
 			if (f_val_b[5]) aux[31:16] <= f_aux[31:16];
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (f_val_b[7]) begin : g_be_lo
+			if (f_val_b[0]) f_64_r <= f_64;
+			if ((st == F_REQ) && !req_valid_r) begin : g_be_ku
 				integer kb;
-				for (kb = 0; kb < 2; kb = kb + 1) begin
-					req_be_r[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)] <= f_op2_b[0] ? {(LINE_BYTES/4){1'b0}} :
-						(f64_be_b[kb] || f_op1_b[kb>>1]) ? be_pair[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)] :
-						be_word[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)];
-				end
-			end
-			if (f_val_b[8]) begin : g_be_hi
-				integer kb;
-				for (kb = 2; kb < 4; kb = kb + 1) begin
-					req_be_r[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)] <= f_op2_b[1] ? {(LINE_BYTES/4){1'b0}} :
-						(f64_be_b[kb] || f_op1_b[kb>>1]) ? be_pair[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)] :
-						be_word[kb*(LINE_BYTES/4) +: (LINE_BYTES/4)];
+				for (kb = 0; kb < LINE_BYTES / 4; kb = kb + 1) begin
+					req_be_r[kb*4 +: 4] <= (op == 2'd2) ? 4'h0 :
+						(f_64_r || (op == 2'd1)) ?
+							({{(33 - WS){1'b0}}, word[WS-1:1]} == (kb / 2) ? 4'hF : 4'h0) :
+							({{(32 - WS){1'b0}}, word} == kb ? 4'hF : 4'h0);
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};

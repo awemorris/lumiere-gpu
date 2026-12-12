@@ -622,23 +622,24 @@ module atg_su_sched #(
 	genvar gc;
 
 	/* Registered pairwise relative ages for GTO Oldest policy (0 CARRY4s, 0 Pre-LUTs!) */
+	wire [3:0] cand_pad = (NWARPS >= 4) ? cand[3:0] : {{(4-NWARPS){1'b0}}, cand};
 	reg cmp01_r, cmp02_r, cmp03_r, cmp12_r, cmp13_r, cmp23_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			{cmp01_r, cmp02_r, cmp03_r, cmp12_r, cmp13_r, cmp23_r} <= 6'd0;
 		end else begin
-			if (!cand[1])      cmp01_r <= 1'b0;
-			else if (!cand[0]) cmp01_r <= 1'b1;
-			if (!cand[2])      cmp02_r <= 1'b0;
-			else if (!cand[0]) cmp02_r <= 1'b1;
-			if (!cand[3])      cmp03_r <= 1'b0;
-			else if (!cand[0]) cmp03_r <= 1'b1;
-			if (!cand[2])      cmp12_r <= 1'b0;
-			else if (!cand[1]) cmp12_r <= 1'b1;
-			if (!cand[3])      cmp13_r <= 1'b0;
-			else if (!cand[1]) cmp13_r <= 1'b1;
-			if (!cand[3])      cmp23_r <= 1'b0;
-			else if (!cand[2]) cmp23_r <= 1'b1;
+			if (!cand_pad[1])      cmp01_r <= 1'b0;
+			else if (!cand_pad[0]) cmp01_r <= 1'b1;
+			if (!cand_pad[2])      cmp02_r <= 1'b0;
+			else if (!cand_pad[0]) cmp02_r <= 1'b1;
+			if (!cand_pad[3])      cmp03_r <= 1'b0;
+			else if (!cand_pad[0]) cmp03_r <= 1'b1;
+			if (!cand_pad[2])      cmp12_r <= 1'b0;
+			else if (!cand_pad[1]) cmp12_r <= 1'b1;
+			if (!cand_pad[3])      cmp13_r <= 1'b0;
+			else if (!cand_pad[1]) cmp13_r <= 1'b1;
+			if (!cand_pad[3])      cmp23_r <= 1'b0;
+			else if (!cand_pad[2]) cmp23_r <= 1'b1;
 		end
 	end
 

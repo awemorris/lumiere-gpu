@@ -30,6 +30,7 @@ module atg_mc_noc #(
 	parameter ROOT_KEEP = 0,
 	parameter ROOT_CLIENT = 0,
 	parameter SU_BASE = NCLIENT,
+	parameter HAS_BLT = 1,
 	parameter RW = HAS_ROOT + 6,
 	parameter ADDR_W = 32,
 	parameter LINE_BYTES = 32,
@@ -113,6 +114,11 @@ module atg_mc_noc #(
 	localparam N_SU_C = N_NONCP - N_FF;
 	localparam N_SU_W = (N_SU_C + 1) / 2;
 	localparam N_SU_E = N_SU_C - N_SU_W;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam COMPACT_FF = (N_SU_E == 0 && HAS_BLT == 0 && N_FF == 6 && !(SPLIT_ROOT && ROOT_CLIENT == 1)) ? 1 : 0;
+`else
+	localparam COMPACT_FF = 0;
+`endif
 	localparam RBIT0 = 10 + HAS_ROOT;
 	localparam RBIT1 = RBIT0 + 2;
 	localparam RBIT2 = RBIT0 + 4;
@@ -135,6 +141,16 @@ module atg_mc_noc #(
 					p2 = 2'd0;
 					if (jj == 0) begin
 						p0 = 2'd0;
+					end else if (COMPACT_FF != 0 && jj <= N_FF) begin
+						if (jj == 1) begin
+							p0 = 2'd0;
+						end else if (jj <= 5) begin
+							p0 = 2'd1;
+							idx = jj - 2;
+							p1 = idx[1:0];
+						end else begin
+							p0 = 2'd3;
+						end
 					end else if (jj <= N_FF) begin
 						p0 = 2'd1;
 						idx = jj - 1;
@@ -254,6 +270,18 @@ module atg_mc_noc #(
 				.t_rsp_data(s_rsp_data)
 			);
 			wire unused_rc_rdy = rc_rsp_ready_unused;
+		end else if (COMPACT_FF != 0 && c == 1) begin : g_blt_unused
+			assign c_req_ready[1] = 1'b0;
+			assign c_rsp_valid[1] = 1'b0;
+			assign c_rsp_write[1] = 1'b0;
+			assign c_rsp_tag[1*8 +: 8] = 8'd0;
+			assign c_rsp_rdata[1*LB +: LB] = {LB{1'b0}};
+			assign c_rsp_error[1] = 1'b0;
+			assign leaf_req_valid[1] = 1'b0;
+			assign leaf_req_data[1*FW +: FW] = {FW{1'b0}};
+			assign leaf_req_last[1] = 1'b0;
+			assign leaf_rsp_ready[1] = 1'b1;
+			wire unused_blt_leaf = &{1'b0, leaf_req_ready[1], leaf_rsp_valid[1], leaf_rsp_data[1*RFW +: RFW]};
 		end else begin : g_tree_leaf
 			localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;
 			atg_mc_amb2rt #(
@@ -341,7 +369,27 @@ module atg_mc_noc #(
 		wire root_idle;
 		wire unused_fl_s = &{1'b0, flush_sreq_q, flush_srsp_q};
 
-		if (N_FF > 0) begin : g_ff
+		if (COMPACT_FF != 0) begin : g_ff_compact
+			atg_noc_sub16 #(
+				.N(4), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2), .RSP_BP(0)
+			) u_sub_ff (
+				.clk(clk), .rst_n(rst_n), .flush(flush_sub_q[0]),
+				.c_req_valid(leaf_req_valid[2 +: 4]),
+				.c_req_ready(leaf_req_ready[2 +: 4]),
+				.c_req_data(leaf_req_data[2*FW +: 4*FW]),
+				.c_req_last(leaf_req_last[2 +: 4]),
+				.p_req_valid(ff_req_v), .p_req_ready(ff_req_r),
+				.p_req_data(ff_req_d), .p_req_last(ff_req_l),
+				.p_rsp_valid(ff_rsp_v), .p_rsp_ready(ff_rsp_r), .p_rsp_data(ff_rsp_d),
+				.c_rsp_valid(leaf_rsp_valid[2 +: 4]),
+				.c_rsp_ready(leaf_rsp_ready[2 +: 4]),
+				.c_rsp_data(leaf_rsp_data[2*RFW +: 4*RFW]),
+				.rsp_idle(ff_idle)
+			);
+			assign leaf_req_ready[1] = 1'b0;
+			assign leaf_rsp_valid[1] = 1'b0;
+			assign leaf_rsp_data[1*RFW +: RFW] = {RFW{1'b0}};
+		end else if (N_FF > 0) begin : g_ff
 			atg_noc_sub16 #(
 				.N(N_FF), .FW(FW), .RFW(RFW), .RBIT1(RBIT1), .RBIT2(RBIT2), .RSP_BP(0)
 			) u_sub_ff (
@@ -421,6 +469,76 @@ module atg_mc_noc #(
 			wire unused_se = &{1'b0, se_req_r, se_rsp_v, se_rsp_d};
 		end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		if (COMPACT_FF != 0) begin : g_rt_root_compact
+			atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0), .RSP_BP(0)) u_rt_root (
+				.clk(clk), .rst_n(rst_n), .flush(flush_root_q),
+				.c0_req_valid(leaf_req_valid[0]), .c0_req_ready(leaf_req_ready[0]),
+				.c0_req_data(leaf_req_data[0*FW +: FW]), .c0_req_last(leaf_req_last[0]),
+				.c1_req_valid(ff_req_v), .c1_req_ready(ff_req_r),
+				.c1_req_data(ff_req_d), .c1_req_last(ff_req_l),
+				.c2_req_valid(sw_req_v), .c2_req_ready(sw_req_r),
+				.c2_req_data(sw_req_d), .c2_req_last(sw_req_l),
+				.c3_req_valid(leaf_req_valid[6]), .c3_req_ready(leaf_req_ready[6]),
+				.c3_req_data(leaf_req_data[6*FW +: FW]), .c3_req_last(leaf_req_last[6]),
+				.p_req_valid(r_req_valid), .p_req_ready(r_req_ready),
+				.p_req_data(r_req_data), .p_req_last(r_req_last),
+				.p_rsp_valid(r_rsp_valid), .p_rsp_ready(r_rsp_ready), .p_rsp_data(r_rsp_data),
+				.c0_rsp_valid(leaf_rsp_valid[0]), .c0_rsp_ready(leaf_rsp_ready[0]),
+				.c0_rsp_data(leaf_rsp_data[0*RFW +: RFW]),
+				.c1_rsp_valid(ff_rsp_v), .c1_rsp_ready(ff_rsp_r), .c1_rsp_data(ff_rsp_d),
+				.c2_rsp_valid(sw_rsp_v), .c2_rsp_ready(sw_rsp_r), .c2_rsp_data(sw_rsp_d),
+				.c3_rsp_valid(leaf_rsp_valid[6]), .c3_rsp_ready(leaf_rsp_ready[6]),
+				.c3_rsp_data(leaf_rsp_data[6*RFW +: RFW]),
+				.rsp_idle(root_idle)
+			);
+			assign se_req_r = 1'b0;
+			assign se_rsp_v = 1'b0;
+			assign se_rsp_d = {RFW{1'b0}};
+		end else if (N_SU_E == 0) begin : g_rt_root3
+			atg_rt3 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0), .RSP_BP(0)) u_rt_root (
+				.clk(clk), .rst_n(rst_n), .flush(flush_root_q),
+				.c0_req_valid(leaf_req_valid[0]), .c0_req_ready(leaf_req_ready[0]),
+				.c0_req_data(leaf_req_data[0*FW +: FW]), .c0_req_last(leaf_req_last[0]),
+				.c1_req_valid(ff_req_v), .c1_req_ready(ff_req_r),
+				.c1_req_data(ff_req_d), .c1_req_last(ff_req_l),
+				.c2_req_valid(sw_req_v), .c2_req_ready(sw_req_r),
+				.c2_req_data(sw_req_d), .c2_req_last(sw_req_l),
+				.p_req_valid(r_req_valid), .p_req_ready(r_req_ready),
+				.p_req_data(r_req_data), .p_req_last(r_req_last),
+				.p_rsp_valid(r_rsp_valid), .p_rsp_ready(r_rsp_ready), .p_rsp_data(r_rsp_data),
+				.c0_rsp_valid(leaf_rsp_valid[0]), .c0_rsp_ready(leaf_rsp_ready[0]),
+				.c0_rsp_data(leaf_rsp_data[0*RFW +: RFW]),
+				.c1_rsp_valid(ff_rsp_v), .c1_rsp_ready(ff_rsp_r), .c1_rsp_data(ff_rsp_d),
+				.c2_rsp_valid(sw_rsp_v), .c2_rsp_ready(sw_rsp_r), .c2_rsp_data(sw_rsp_d),
+				.rsp_idle(root_idle)
+			);
+			assign se_req_r = 1'b0;
+			assign se_rsp_v = 1'b0;
+			assign se_rsp_d = {RFW{1'b0}};
+		end else begin : g_rt_root4
+			atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0), .RSP_BP(0)) u_rt_root (
+				.clk(clk), .rst_n(rst_n), .flush(flush_root_q),
+				.c0_req_valid(leaf_req_valid[0]), .c0_req_ready(leaf_req_ready[0]),
+				.c0_req_data(leaf_req_data[0*FW +: FW]), .c0_req_last(leaf_req_last[0]),
+				.c1_req_valid(ff_req_v), .c1_req_ready(ff_req_r),
+				.c1_req_data(ff_req_d), .c1_req_last(ff_req_l),
+				.c2_req_valid(sw_req_v), .c2_req_ready(sw_req_r),
+				.c2_req_data(sw_req_d), .c2_req_last(sw_req_l),
+				.c3_req_valid(se_req_v), .c3_req_ready(se_req_r),
+				.c3_req_data(se_req_d), .c3_req_last(se_req_l),
+				.p_req_valid(r_req_valid), .p_req_ready(r_req_ready),
+				.p_req_data(r_req_data), .p_req_last(r_req_last),
+				.p_rsp_valid(r_rsp_valid), .p_rsp_ready(r_rsp_ready), .p_rsp_data(r_rsp_data),
+				.c0_rsp_valid(leaf_rsp_valid[0]), .c0_rsp_ready(leaf_rsp_ready[0]),
+				.c0_rsp_data(leaf_rsp_data[0*RFW +: RFW]),
+				.c1_rsp_valid(ff_rsp_v), .c1_rsp_ready(ff_rsp_r), .c1_rsp_data(ff_rsp_d),
+				.c2_rsp_valid(sw_rsp_v), .c2_rsp_ready(sw_rsp_r), .c2_rsp_data(sw_rsp_d),
+				.c3_rsp_valid(se_rsp_v), .c3_rsp_ready(se_rsp_r), .c3_rsp_data(se_rsp_d),
+				.rsp_idle(root_idle)
+			);
+		end
+`else
 		atg_rt4 #(.FW(FW), .RFW(RFW), .RBIT(RBIT0), .RSP_BP(0)) u_rt_root (
 			.clk(clk), .rst_n(rst_n), .flush(flush_root_q),
 			.c0_req_valid(leaf_req_valid[0]), .c0_req_ready(leaf_req_ready[0]),
@@ -441,6 +559,7 @@ module atg_mc_noc #(
 			.c3_rsp_valid(se_rsp_v), .c3_rsp_ready(se_rsp_r), .c3_rsp_data(se_rsp_d),
 			.rsp_idle(root_idle)
 		);
+`endif
 
 		assign rsp_idle = root_idle && ff_idle && sw_idle && se_idle;
 	end

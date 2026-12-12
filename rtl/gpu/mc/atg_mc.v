@@ -109,7 +109,8 @@ module atg_mc #(
 	parameter USE_FLUSH_REP = 0,
 	parameter HAS_MMU_WALK = 0,
 	parameter USE_NOC_FABRIC = 0,	/* 0: flat crossbar (FPGA minimal), 1: Fat-Tree NoC (atg_rt2/3/4) */
-	parameter SU_BASE = NCLIENT	/* client index where SU subtree starts (used when USE_NOC_FABRIC=1) */
+	parameter SU_BASE = NCLIENT,	/* client index where SU subtree starts (used when USE_NOC_FABRIC=1) */
+	parameter HAS_BLT = 1		/* 0 when BLT client slot 1 is unused */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -381,7 +382,7 @@ module atg_mc #(
 	end else begin : g_noc
 		atg_mc_noc #(
 			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
-			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .SU_BASE(SU_BASE), .RW(RW),
+			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .SU_BASE(SU_BASE), .HAS_BLT(HAS_BLT), .RW(RW),
 			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
 		) tree (

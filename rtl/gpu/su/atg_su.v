@@ -314,7 +314,7 @@ module atg_su #(
 `else
 	parameter NWARPS = 4,
 `endif
-	parameter WARP_W = 2,	/* log2(NWARPS) */
+	parameter WARP_W = (NWARPS <= 2) ? 1 : ((NWARPS <= 4) ? 2 : 3),	/* log2(NWARPS) */
 `ifdef CFG_SU_GRP_W
 	parameter GRP_W = `CFG_SU_GRP_W,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 `else
