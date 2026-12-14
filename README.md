@@ -10,10 +10,11 @@ Gonna illuminate the world!
 
 ---
 
-`Lumiere GPU` (ATG1) is an open-source, synthesis-ready RTL-IP and
-driver software for a modern GPU, delivering Vulkan-class graphics and
-parallel compute.  It is architected to fulfill the core paradigms and
-feature sets of Vulkan, DirectX 12, and Metal.
+`Lumiere GPU` (ATG1) is an open-source hardware reference implementation (Verilog RTL) and
+accompanying driver software provided strictly for **research, educational, and
+architectural evaluation purposes**, modeling the core paradigms and feature sets of
+Vulkan, DirectX 12, and Metal.  The author does **not** recommend, endorse, or induce
+the synthesis, fabrication, deployment, or commercial use of this RTL.
 
 Lumiere proposes [GHCI 1.0](docs/ghci.md), a standardized set of `GPU
 Host Controller Interface` and `Shader ISA`.
@@ -53,21 +54,44 @@ Lumiere GPU can also be configured as a `Scalable Compute Cluster`.
 
 ![Scalable Compute Cluster](docs/imgs/compute-cluster.png)
 
-### Target Markets
+### Motivation & Scope
 
-This GPU is not intended to replace existing GPUs. Primarily, the
-author anticipates realistic demand in filling the gap for open-source
-GPU IP within the RISC-V market.  Additionally, it could carve out a
-new niche as an affordable inference accelerator.  There is no
-intention to replace high-end GPUs.
+This project is an academic and technical exploration of GPU microarchitecture
+and is not intended to replace existing commercial GPUs.  While the author hopes
+this repository contributes to open technical discussion and exploration of GPU
+architectures within the RISC-V ecosystem (or as a reference for parallel compute
+accelerators), any hardware implementation or commercialization—if pursued by third
+parties—must be undertaken solely at their own discretion and responsibility after
+conducting independent patent clearance and obtaining all necessary patent licenses.
 
-### Disclaimer
+### Patent & Legal Disclaimer
 
-Regarding patents, the core architecture can be built using only
-foundational technologies, while advanced features can be enabled on
-an "opt-in" basis once users obtain the necessary patent licenses.
-Developers must enable only those options for which they want to use
-and/or hold a patent license.
+1. **No Patent License or Non-Infringement Warranty:**
+   This repository is licensed under the Zlib License (copyright only).  No patent
+   license—express, implied, or by estoppel—is granted by the author.  The author
+   has **not** conducted any patent clearance or freedom-to-operate (FTO) search
+   and makes **no representation or warranty** that the RTL (in whole or in part,
+   whether in default, minimal, or optional configurations) is free from third-party
+   patent claims.
+
+2. **No Encouragement or Inducement to Synthesize:**
+   The RTL, configuration presets, and build scripts are provided solely as a
+   technical reference for study and simulation.  Publishing this code does **not**
+   constitute an invitation, recommendation, or inducement to synthesize, manufacture,
+   program into an FPGA, tape out an ASIC, sell, or use any hardware implementation.
+
+3. **Sole Responsibility of the Synthesizing / Using Party:**
+   Any individual or entity that chooses to synthesize, implement (on FPGA or ASIC),
+   manufacture, distribute, or otherwise use hardware derived from this RTL does so
+   **entirely at their own risk and sole responsibility**.  Before performing any
+   synthesis or hardware implementation, you are solely responsible for conducting
+   your own patent review and obtaining all necessary third-party patent licenses.
+
+4. **Configurable Feature Gates (`menuconfig`):**
+   Optional feature switches (`config/*.mk` / `menuconfig`) are provided solely as a
+   technical mechanism to allow users who have independently evaluated their licensing
+   requirements to enable or disable specific functional blocks.  Enabling or disabling
+   any preset or option does not guarantee freedom from patent infringement.
 
 ![menuconfig](docs/imgs/menuconfig.png)
 
@@ -320,6 +344,11 @@ The Texture Unit (`atg_tu`) services sampling instructions (`texl`, `texb`, `tex
 -----------------------------------
 
 Running `make` lists all supported build and simulation targets:
+
+> **Note:** Simulation targets (`lint`, `sim`, `verilator`) are for behavioral
+> verification.  Before running synthesis or generating bitstreams (`make vivado`,
+> `make oxc`), ensure you have independently reviewed and obtained any required
+> third-party patent licenses at your own responsibility.
 
 ```bash
 make help          # Show build configuration and target list

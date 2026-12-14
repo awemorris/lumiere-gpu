@@ -103,6 +103,10 @@ set from_synth [env_or VIVADO_FROM_SYNTH ""]
 if {$from_synth ne ""} {
 	close_project -quiet
 	open_checkpoint $from_synth
+	if {[info exists ::env(VIVADO_EXTRA_XDC)] && $::env(VIVADO_EXTRA_XDC) ne ""} {
+		puts "vivado-build: reading extra XDC $::env(VIVADO_EXTRA_XDC)"
+		read_xdc $::env(VIVADO_EXTRA_XDC)
+	}
 } else {
 	set synth_define "SYNTH_GENERIC"
 	if {[string match "*7k*" $part] || [string match "*kc705*" $topdir]} {

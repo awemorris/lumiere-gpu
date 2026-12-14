@@ -2363,9 +2363,18 @@ module am_fpu_core #(
 
 		(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] s5_win_blk0;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] s5_win_blk1;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] s5_win_blk2, s5_win_blk3;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [36:0] s5_win_blk4;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [76:0] s5_sum_b_lo, s5_sum_b_hi, s5_sum_ctl, s5_sum_st, s5_sum_thr;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [39:0] s5_win_blk2, s5_win_blk3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [36:0] s5_win_blk4;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [76:0] s5_sum_b_lo, s5_sum_b_hi, s5_sum_ctl, s5_sum_st, s5_sum_thr;
 		reg        s5_sr;
 		reg [7:0]  s5_exp_base;
 		reg [27:0] s5_td_ge1_0, s5_td_ge1_1, s5_td_ovf_0, s5_td_ovf_1, s5_td_udf0_p1, s5_td_udf1_p1;

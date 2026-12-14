@@ -357,6 +357,30 @@ module atg_mc #(
 
 	generate
 	if (USE_NOC_FABRIC == 0) begin : g_xbar
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		atg_mc_ring #(
+			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
+			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .HAS_BLT(HAS_BLT), .TREE_L(TREE_L), .RW(RW),
+			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
+		) tree (
+			.clk(clk), .rst_n(rst_n), .flush(flush_tree), .hold(tree_hold),
+			.c_req_valid(c_req_valid), .c_req_ready(c_req_ready_raw), .c_req_write(c_req_write),
+			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
+			.c_req_tag(c_req_tag),
+			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
+			.c_req_tbl(HAS_PROT != 0 ? c_req_tbl : {NCLIENT{1'b0}}),
+			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
+			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
+			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error),
+			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
+			.r_req_last(t_req_last),
+			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
+			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
+			.s_req_last(s_req_last), .s_rsp_valid(s_rsp_valid), .s_rsp_data(s_rsp_data),
+			.rsp_idle(t_rsp_idle)
+		);
+`else
 		atg_mc_tree #(
 			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
 			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .TREE_L(TREE_L), .RW(RW), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
@@ -378,6 +402,7 @@ module atg_mc #(
 			.s_req_last(s_req_last), .s_rsp_valid(s_rsp_valid), .s_rsp_data(s_rsp_data),
 			.rsp_idle(t_rsp_idle)
 		);
+`endif
 		wire unused_noc_meta = &{1'b0, c_req_session, c_req_exec_type, SU_BASE[0]};
 	end else begin : g_noc
 		atg_mc_noc #(
@@ -1084,16 +1109,22 @@ module atg_mc #(
 		assign axi_req_key = g_user[15:8];
 		assign l2_idle = 1'b1;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		assign g_ready = axi_req_ready;
-		assign axi_req_valid = g_valid;
-		assign axi_req_write = g_write;
-		assign axi_req_line = g_line;
-		assign axi_req_be = g_be;
-		assign axi_req_wdata = g_wdata;
-		assign axi_req_user = g_user;
-		assign axi_req_id = g_host;
-		assign axi_req_key = g_user[15:8];
-		assign l2_idle = 1'b1;
+		localparam integer N_NL2_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1;
+		wire [N_NL2_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host};
+		wire [N_NL2_W-1:0] nl2_out_vec;
+		wire               nl2_out_v;
+		am_skid #(.WIDTH(N_NL2_W), .RST_DATA(0)) u_nol2_skid (
+			.clk(clk), .rst_n(rst_n),
+			.in_valid(g_valid), .in_ready(g_ready),
+			.in_data(nl2_in_vec),
+			.out_valid(nl2_out_v), .out_ready(axi_req_ready),
+			.out_data(nl2_out_vec)
+		);
+		assign axi_req_valid = nl2_out_v;
+		assign {axi_req_write, axi_req_line, axi_req_be, axi_req_wdata, axi_req_user, axi_req_id} = nl2_out_vec;
+		assign axi_req_key = axi_req_user[15:8];
+		assign l2_idle = !nl2_out_v;
+		assign l2_flush_done = 1'b1;
 `else
 		/* Split read and write skids so DC/read traffic never stalls behind w_busy writes. */
 		localparam integer N_NL2_WW = LA_W + LINE_BYTES + LINE_BITS + UW + 1;

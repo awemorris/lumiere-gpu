@@ -226,6 +226,10 @@ module atg_tu #(
 	reg [15:0] tex_tbl_sz  [0:1][0:7];
 	reg [63:0] samp_tbl_va [0:1][0:7];
 	reg [15:0] samp_tbl_sz [0:1][0:7];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [7:0] tex_tbl_va_zero  [0:1];
+	reg [7:0] samp_tbl_va_zero [0:1];
+`endif
 
 	reg [3:0]  dt_st;
 	reg [7:0]  dt_op;
@@ -250,8 +254,13 @@ module atg_tu #(
 	wire dt_tsz_co_un, dt_ssz_co_un;
 	am_add #(.W(19)) u_dt_tsz (.a({5'd0, tx_slot[12:0], 1'b0}), .b(19'd2), .ci(1'b0), .s(dt_tex_sz_need), .co(dt_tsz_co_un));
 	am_add #(.W(19)) u_dt_ssz (.a({6'd0, tx_samp_slot[12:0]}), .b(19'd1), .ci(1'b0), .s(dt_samp_sz_need), .co(dt_ssz_co_un));
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire dt_tex_null_in  = tex_tbl_va_zero[tx_cs][tx_slot[15:13]] || (dt_tex_sz_need > {3'd0, tex_tbl_sz[tx_cs][tx_slot[15:13]]});
+	wire dt_samp_null_in = dt_need_samp && (samp_tbl_va_zero[tx_cs][tx_samp_slot[15:13]] || (dt_samp_sz_need > {3'd0, samp_tbl_sz[tx_cs][tx_samp_slot[15:13]]}));
+`else
 	wire dt_tex_null_in  = (tex_tbl_va[tx_cs][tx_slot[15:13]] == 64'd0) || (dt_tex_sz_need > {3'd0, tex_tbl_sz[tx_cs][tx_slot[15:13]]});
 	wire dt_samp_null_in = dt_need_samp && ((samp_tbl_va[tx_cs][tx_samp_slot[15:13]] == 64'd0) || (dt_samp_sz_need > {3'd0, samp_tbl_sz[tx_cs][tx_samp_slot[15:13]]}));
+`endif
 	wire dt_tex_hit_in   = dt_tex_valid && (dt_tex_cs == tx_cs) && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
 	wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
 
@@ -470,6 +479,10 @@ module atg_tu #(
 					tex_tbl_sz[dt_bp][dt_s]  <= 16'd0;
 					samp_tbl_va[dt_bp][dt_s] <= 64'd0;
 					samp_tbl_sz[dt_bp][dt_s] <= 16'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					tex_tbl_va_zero[dt_bp][dt_s]  <= 1'b1;
+					samp_tbl_va_zero[dt_bp][dt_s] <= 1'b1;
+`endif
 				end
 			dt_st         <= DT_IDLE;
 			dt_op         <= 8'd0;
@@ -518,6 +531,10 @@ module atg_tu #(
 						tex_tbl_sz[ti][tj]  <= 16'd0;
 						samp_tbl_va[ti][tj] <= 64'd0;
 						samp_tbl_sz[ti][tj] <= 16'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						tex_tbl_va_zero[ti][tj]  <= 1'b1;
+						samp_tbl_va_zero[ti][tj] <= 1'b1;
+`endif
 					end
 			end
 			if (st_we && ((st_idx >= {1'b0, GHCI_S_TU} && st_idx < 10'h190) || (st_idx[9:8] == GHCI_S_TU_VS[9:8])))
@@ -530,9 +547,15 @@ module atg_tu #(
 				if (!desc_bind_kind) begin
 					tex_tbl_va[desc_bind_cs][desc_bind_set] <= desc_bind_va;
 					tex_tbl_sz[desc_bind_cs][desc_bind_set] <= desc_bind_size;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					tex_tbl_va_zero[desc_bind_cs][desc_bind_set] <= (desc_bind_va == 64'd0);
+`endif
 				end else begin
 					samp_tbl_va[desc_bind_cs][desc_bind_set] <= desc_bind_va;
 					samp_tbl_sz[desc_bind_cs][desc_bind_set] <= desc_bind_size;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					samp_tbl_va_zero[desc_bind_cs][desc_bind_set] <= (desc_bind_va == 64'd0);
+`endif
 				end
 			end
 			if (desc_inval || inv) begin

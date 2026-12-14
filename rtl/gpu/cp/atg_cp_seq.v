@@ -2894,9 +2894,15 @@ module atg_cp_seq #(
 					qc_align_err <= 1'b1;
 					qc_alerr_rep_r <= 6'h3F;
 				end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				if (is_bsess_r && (in_data[31:16] == 16'd0) &&
+					((HAS_HW_WALKER != 0 || HAS_PROT != 0) ? (in_data[15:0] != 16'hFFFF) : (in_data[15:0] == 16'd0)))
+					bound_session <= (HAS_HW_WALKER != 0 || HAS_PROT != 0) ? in_data[15:0] : 16'd0;
+`else
 				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF) &&
 					((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0)))
 					bound_session <= in_data[15:0];
+`endif
 				if (is_ghci_lc_r) lc_off_chk_r <= in_data[8:0];
 			end
 			if (pay_go_ok_g[5] && p_is_1_rep[3]) qc_addr_hi[15:0]  <= in_data[15:0];
@@ -2934,9 +2940,15 @@ module atg_cp_seq #(
 `else
 				if (pay_align_bad_c) qc_align_err <= 1'b1;
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				if (is_bsess_r && (in_data[31:16] == 16'd0) &&
+					((HAS_HW_WALKER != 0 || HAS_PROT != 0) ? (in_data[15:0] != 16'hFFFF) : (in_data[15:0] == 16'd0)))
+					bound_session <= (HAS_HW_WALKER != 0 || HAS_PROT != 0) ? in_data[15:0] : 16'd0;
+`else
 				if (is_bsess_r && (in_data[31:16] == 16'd0) && (in_data[15:0] != 16'hFFFF) &&
 					((HAS_HW_WALKER != 0 || HAS_PROT != 0) || (in_data[15:0] == 16'd0)))
 					bound_session <= in_data[15:0];
+`endif
 				if (is_ghci_lc_r) lc_off_chk_r <= in_data[8:0];
 			end
 `ifdef SYNTH_KINTEX7

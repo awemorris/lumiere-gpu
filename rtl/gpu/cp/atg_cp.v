@@ -1566,31 +1566,36 @@ module atg_cp #(
 `endif
 			if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
 				sess_faulted[fault_session_tag[4:0]] <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 			if (u_sess_close_p) begin
 				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
 					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
 						sess_cam_v[sc_i] <= 1'b0;
 						sess_faulted[sc_i] <= 1'b0;
 					end
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			end else if (s_uop_1fd_we_r) begin
+			end
+			if (s_uop_1fd_we_r) begin
 				sess_cam_v[s_uop_1fd_slot_r] <= 1'b1;
 				sess_faulted[s_uop_1fd_slot_r] <= 1'b0;
 				sess_cam_id[s_uop_1fd_slot_r] <= s_uop_1fd_id_r;
-`else
-			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
-				sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
-				sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
-				sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
-`endif
-`ifdef SYNTH_KINTEX_ULTRASCALE
 			end else if (s_open_we_r) begin
 				if (!s_open_hit_r && !s_open_full_r) begin
 					sess_cam_v[s_open_free_r] <= 1'b1;
 					sess_faulted[s_open_free_r] <= 1'b0;
 					sess_cam_id[s_open_free_r] <= s_open_id_r;
 				end
+			end
 `else
+			if (u_sess_close_p) begin
+				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
+					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
+						sess_cam_v[sc_i] <= 1'b0;
+						sess_faulted[sc_i] <= 1'b0;
+					end
+			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
+				sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
+				sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
+				sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
 			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
 				reg open_hit, open_full;
 				reg [4:0] open_free;
@@ -1612,8 +1617,8 @@ module atg_cp #(
 					sess_faulted[open_free] <= 1'b0;
 					sess_cam_id[open_free] <= s_seq_sess_op_id;
 				end
-`endif
 			end
+`endif
 		end
 	end
 `ifdef SYNTH_KINTEX_ULTRASCALE

@@ -105,14 +105,14 @@ module atg_rop_wb #(
 		.out_data({di_xy, di_smask, di_color, di_rt, di_nocol})
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	atg_rop_skid_rep #(.W(D_SKID_W), .R_W(10)) u_d_skid (
+	atg_rop_skid_rep #(.W(D_SKID_W), .R_W(36)) u_d_skid (
 		.clk(clk),
 		.rst_n(rst_n),
 		.in_valid(d_valid),
 		.in_ready(d_ready),
 		.in_data({d_xy, d_smask, d_color, d_rt, d_nocol}),
 		.out_valid(di_valid),
-		.out_ready_vec(di_ready_rep[57:48]),
+		.out_ready_vec(di_ready_rep[83:48]),
 		.out_data({di_xy, di_smask, di_color, di_rt, di_nocol})
 	);
 `else
@@ -228,14 +228,14 @@ module atg_rop_wb #(
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
-	(* keep = "true" *) wire [N_DRDY-1:0] di_ready_rep;
+	wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
+	wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
 	for (gdr = 0; gdr < N_DREP; gdr = gdr + 1) begin : g_di_rdy_pre
 		localparam integer H_IDX = (gdr < 5) ? gdr : (gdr + 2);
-		(* keep = "true" *) wire sgs_nf_w = is_idle_drep[gdr] && line_stream_ok_drep[gdr] && s1_sh0_drep[gdr] && s1_sh1_drep[gdr] && !haz_cam_full_rep[H_IDX];
-		(* keep = "true" *) wire no_bypass_w = s1_v_drep[gdr] && !(is_idle_drep[gdr] && (s1_nocol_drep[gdr] || s1_sm_zero_drep[gdr] || (!pipe_v0_drep[gdr] && pipe_hi_empty_drep[gdr])));
+		wire sgs_nf_w = is_idle_drep[gdr] && line_stream_ok_drep[gdr] && s1_sh0_drep[gdr] && s1_sh1_drep[gdr] && !haz_cam_full_rep[H_IDX];
+		wire no_bypass_w = s1_v_drep[gdr] && !(is_idle_drep[gdr] && (s1_nocol_drep[gdr] || s1_sm_zero_drep[gdr] || (!pipe_v0_drep[gdr] && pipe_hi_empty_drep[gdr])));
 		assign sgs_nf_vec[gdr] = sgs_nf_w;
 		assign no_bypass_vec[gdr] = no_bypass_w;
 	end

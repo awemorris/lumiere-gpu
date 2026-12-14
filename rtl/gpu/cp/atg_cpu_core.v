@@ -2357,7 +2357,11 @@ module atg_cpu_core #(
 	wire d_is_mem   = d_is_ld || d_is_st;
 	wire d_has_rd   = d_is_lui || d_is_auipc || d_is_jal || d_is_jalr || d_is_ld || d_is_imm || d_is_op || d_is_m;
 	wire [31:0] d_ea_b     = d_is_st ? d_imm_s : d_imm_i;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] d_pc_imm_b = i_rdata[6] ? (i_rdata[2] ? d_imm_j : d_imm_b) : d_imm_u;
+`else
 	wire [31:0] d_pc_imm_b = d_is_jal ? d_imm_j : (d_is_br ? d_imm_b : d_imm_u);
+`endif
 
 	wire [31:0] d_alu_b_imm = (d_is_lui || d_is_auipc) ? d_imm_u : d_imm_i;
 	wire d_alu_b_sel_imm = d_is_lui || d_is_imm || d_is_auipc;

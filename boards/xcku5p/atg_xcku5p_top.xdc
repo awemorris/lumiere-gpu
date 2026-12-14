@@ -157,3 +157,6 @@ set_property CONFIG_MODE SPIx4 [current_design]
 set_property BITSTREAM.CONFIG.CONFIGRATE 51.0 [current_design]
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 set_property BITSTREAM.CONFIG.UNUSEDPIN Pullup [current_design]
+
+## Software-controlled core reset (BUFGCE fanout > 30k; async recovery > 1 cycle at 400 MHz)
+set_false_path -from [get_cells -quiet -hier -filter {NAME =~ *st_crst_n_r_reg*}]

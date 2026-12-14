@@ -4,7 +4,7 @@
 
 TARGET_PRESET                  = kc705
 CONFIG_TARGET_PLATFORM         = fpga
-CONFIG_USE_NOC_FABRIC          = 1
+CONFIG_USE_NOC_FABRIC          = 0
 CONFIG_NSU                     = 1
 
 # Functional Blocks (Minimal 3D graphics + display, BLT off)
@@ -73,7 +73,7 @@ CONFIG_HOST_PA_BITS            = 40
 CONFIG_CP_AUTONOMOUS_MMU       = 0
 CONFIG_CP_USE_RV32_CORE        = 1
 CONFIG_MC_ENABLE_PROT          = 0
-CONFIG_MC_L2_CACHE_KB          = 4
+CONFIG_MC_L2_CACHE_KB          = 0
 CONFIG_MC_L2_WAYS              = 2
 CONFIG_VF_CACHE_LINES          = 2
 CONFIG_DC_ENABLE_CURSOR        = 0
