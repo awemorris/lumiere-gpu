@@ -581,7 +581,13 @@ module atg_tu #(
 			end
 
 			case (dt_st)
-			DT_IDLE: if (tx_valid && use_mem_desc) begin
+			DT_IDLE: begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				/* Preload table base/offset without gating CE on null/hit checks (cuts tx_samp_slot -> CE). */
+				dt_tbl_va_r  <= !dt_tex_hit_in ? tex_tbl_va[tx_cs][tx_slot[15:13]] : samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
+				dt_tbl_off_r <= !dt_tex_hit_in ? {46'd0, tx_slot[12:0], 5'd0} : {47'd0, tx_samp_slot[12:0], 4'd0};
+`endif
+				if (tx_valid && use_mem_desc) begin
 				dt_op    <= tx_op;
 				dt_slot  <= tx_slot;
 				dt_samp  <= tx_samp_slot;
@@ -597,18 +603,11 @@ module atg_tu #(
 					dt_st <= DT_NULL;
 				else if (!dt_tex_hit_in) begin
 					dt_st <= DT_TEX_REQ;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-					dt_tbl_va_r  <= tex_tbl_va[tx_cs][tx_slot[15:13]];
-					dt_tbl_off_r <= {46'd0, tx_slot[12:0], 5'd0};
-`endif
 				end else if (!dt_samp_hit_in) begin
 					dt_st <= DT_SAMP_REQ;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-					dt_tbl_va_r  <= samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
-					dt_tbl_off_r <= {47'd0, tx_samp_slot[12:0], 4'd0};
-`endif
 				end else
 					dt_st <= DT_ISSUE;
+				end
 			end
 			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;

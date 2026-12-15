@@ -1874,7 +1874,18 @@ module atg_top #(
 	wire [SU_STAT_PORTS*4-1:0] su_fsm_v;
 	wire [3:0] su_fsm = NSU > 0 ? su_fsm_v[3:0] : 4'd0;
 	wire [7:0] pipe_busy_mask = {blt_busy, sa_busy, su_busy, tu_busy, rop_busy, rx_busy, vf_busy, !mc_unit_idle};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] diag_pipe_fsm_r;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			diag_pipe_fsm_r <= 32'd0;
+		else
+			diag_pipe_fsm_r <= {pipe_busy_mask, blt_fsm, mc_fsm, su_fsm, rop_fsm, rx_fsm, vf_fsm};
+	end
+	assign diag_pipe_fsm = diag_pipe_fsm_r;
+`else
 	assign diag_pipe_fsm = {pipe_busy_mask, blt_fsm, mc_fsm, su_fsm, rop_fsm, rx_fsm, vf_fsm};
+`endif
 	wire unused_su_fsm = &{1'b0, su_fsm_v};
 
 	generate

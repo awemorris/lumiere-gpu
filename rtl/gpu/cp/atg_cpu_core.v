@@ -173,6 +173,9 @@ module atg_cpu_core #(
 	reg rd_nz_e;
 	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
 	reg is_m_e, is_mret_e, is_wfi_e, is_fast_e, legal_ab_e, legal_cs_e, is_mem_e, has_rd_e, pc_out_e;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg legal_ab_lo_e, legal_ab_hi_e, has_rd_ab_e, has_rd_c_e;
+`endif
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] has_rd_b, rd_nz_b, legal_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg legal_f_r, pc_out_f_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pc_out_alu_b, pc_out_bad_b;
@@ -380,7 +383,9 @@ module atg_cpu_core #(
 	wire ku_ab_lo1 = (d_op5[2:0] == 3'b000) ? ku_f3_st : (d_op5[2:0] == 3'b101);
 	wire ku_ab_lo  = d_op5[3] ? ku_ab_lo1 : ku_ab_lo0;
 	wire ku_ab_hi  = (d_op5[2:0] == 3'b000) ? ku_f3_br : (d_op5[2:0] == 3'b001) ? ku_f3_zr : (d_op5[2:0] == 3'b011);
-	wire d_leg_ab  = d_opc_op && (d_op5[4] ? (d_op5[3] && ku_ab_hi) : ku_ab_lo);
+	wire ku_leg_ab_lo = d_opc_op && !d_op5[4] && ku_ab_lo;
+	wire ku_leg_ab_hi = d_opc_op && d_op5[4] && d_op5[3] && ku_ab_hi;
+	wire d_leg_ab  = ku_leg_ab_lo || ku_leg_ab_hi;
 
 	wire ku_f7_lo4z  = (d_f7[4:1] == 4'd0) && !d_f7[6];
 	wire ku_f7_z     = ku_f7_lo4z && !d_f7[5] && !d_f7[0];
@@ -464,9 +469,15 @@ module atg_cpu_core #(
 	wire is_m          = is_m_e;
 	wire is_mret       = is_mret_e;
 	wire is_wfi        = is_wfi_e;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire legal         = legal_ab_lo_e || legal_ab_hi_e || legal_cs_e;
+	wire is_mem        = is_mem_e;
+	wire has_rd        = has_rd_ab_e || has_rd_c_e;
+`else
 	wire legal         = legal_ab_e || legal_cs_e;
 	wire is_mem        = is_mem_e;
 	wire has_rd        = has_rd_e;
+`endif
 
 	/* E's operands: W holds the instruction just before it (program order). */
 	wire [31:0] rs1 = {
@@ -1849,6 +1860,12 @@ module atg_cpu_core #(
 			legal_cs_e      <= 1'b0;
 			is_mem_e        <= 1'b0;
 			has_rd_e        <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			legal_ab_lo_e   <= 1'b0;
+			legal_ab_hi_e   <= 1'b0;
+			has_rd_ab_e     <= 1'b0;
+			has_rd_c_e      <= 1'b0;
+`endif
 			pc_out_e        <= 1'b0;
 			has_rd_b        <= 4'd0;
 			rd_nz_b         <= 4'd0;
@@ -2298,6 +2315,9 @@ module atg_cpu_core #(
 	reg rd_nz_e;
 	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
 	reg is_m_e, is_mret_e, is_wfi_e, is_fast_e, legal_ab_e, legal_cs_e, is_mem_e, has_rd_e, pc_out_e;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg legal_ab_lo_e, legal_ab_hi_e, has_rd_ab_e, has_rd_c_e;
+`endif
 	reg br_sel_j_e, br_sel_eq_e, br_sel_lt_e, br_sel_ltu_e;
 	reg [31:0] ea_b_e, pc_imm_b_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
@@ -2401,7 +2421,9 @@ module atg_cpu_core #(
 	wire ku_ab_lo1 = (d_op5[2:0] == 3'b000) ? ku_f3_st : (d_op5[2:0] == 3'b101);
 	wire ku_ab_lo  = d_op5[3] ? ku_ab_lo1 : ku_ab_lo0;
 	wire ku_ab_hi  = (d_op5[2:0] == 3'b000) ? ku_f3_br : (d_op5[2:0] == 3'b001) ? ku_f3_zr : (d_op5[2:0] == 3'b011);
-	wire d_leg_ab  = d_opc_op && (d_op5[4] ? (d_op5[3] && ku_ab_hi) : ku_ab_lo);
+	wire ku_leg_ab_lo = d_opc_op && !d_op5[4] && ku_ab_lo;
+	wire ku_leg_ab_hi = d_opc_op && d_op5[4] && d_op5[3] && ku_ab_hi;
+	wire d_leg_ab  = ku_leg_ab_lo || ku_leg_ab_hi;
 
 	wire ku_f7_lo4z  = (d_f7[4:1] == 4'd0) && !d_f7[6];
 	wire ku_f7_z     = ku_f7_lo4z && !d_f7[5] && !d_f7[0];
@@ -2479,9 +2501,15 @@ module atg_cpu_core #(
 	wire is_m          = is_m_e;
 	wire is_mret       = is_mret_e;
 	wire is_wfi        = is_wfi_e;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire legal         = legal_ab_lo_e || legal_ab_hi_e || legal_cs_e;
+	wire is_mem        = is_mem_e;
+	wire has_rd        = has_rd_ab_e || has_rd_c_e;
+`else
 	wire legal         = legal_ab_e || legal_cs_e;
 	wire is_mem        = is_mem_e;
 	wire has_rd        = has_rd_e;
+`endif
 
 	/* E's operands: W holds the instruction just before it (program order). */
 	wire [31:0] rs1 = {
@@ -2830,6 +2858,12 @@ module atg_cpu_core #(
 			legal_cs_e      <= 1'b0;
 			is_mem_e        <= 1'b0;
 			has_rd_e        <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			legal_ab_lo_e   <= 1'b0;
+			legal_ab_hi_e   <= 1'b0;
+			has_rd_ab_e     <= 1'b0;
+			has_rd_c_e      <= 1'b0;
+`endif
 			pc_out_e        <= 1'b0;
 			ea_b_e          <= 32'd0;
 			pc_imm_b_e      <= 32'd0;
@@ -2878,6 +2912,12 @@ module atg_cpu_core #(
 				legal_cs_e      <= d_leg_cs;
 				is_mem_e        <= d_is_mem;
 				has_rd_e        <= d_has_rd;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				legal_ab_lo_e   <= ku_leg_ab_lo;
+				legal_ab_hi_e   <= ku_leg_ab_hi;
+				has_rd_ab_e     <= ku_rd_ab;
+				has_rd_c_e      <= ku_leg_c;
+`endif
 				pc_out_e        <= pc_d[31:17] != 15'd0;
 				ea_b_e          <= d_ea_b;
 				pc_imm_b_e      <= d_pc_imm_b;

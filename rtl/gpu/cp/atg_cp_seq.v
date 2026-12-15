@@ -2418,9 +2418,10 @@ module atg_cp_seq #(
 	wire ku_inv_fatal_last = pay_done_c && pay_chk_en_k7 && !use_fw && !ku_cli_en_pay;
 	wire ku_inv_nop_last   = pay_done_c && pay_chk_en_k7 && !bad_idx_comb && !bad_inv_op_comb && !use_fw && ku_cli_en_pay;
 	wire ku_fk_en          = st_is_pay_r && ku_inv_fatal_last && !bad_idx_comb;
-	wire ku_dead_g0 = ku_dead_base || (ku_dead_last_bad_en && pay_last_bad_c) || (ku_inv_fatal_last && ku_hit_hi);
+	wire ku_dead_g0 = ku_dead_base || (ku_dead_last_bad_en && pay_last_bad_c) || (ku_inv_fatal_last && ku_hit_hi) || (ku_inv_fatal_last && ku_en_const);
+	wire ku_dead_lo_nz = (ku_en_b01_r && (|n_data[1:0])) || (ku_en_b2_r && n_data[2]) || (ku_en_b3_r && n_data[3]) || (ku_en_lo5_r && n_data[4]);
 	wire ku_dead_g1 = (ku_inv_fatal_last && ku_hit_16_z) || (ku_inv_fatal_last && ku_hit_16_ff) ||
-		(ku_inv_fatal_last && ku_hit_md) || (ku_inv_fatal_last && ku_hit_lo);
+		(ku_inv_fatal_last && ku_hit_md) || (ku_inv_fatal_last && ku_dead_lo_nz);
 	wire ku_pay_dead_c = ku_dead_g0 || ku_dead_g1;
 	wire pay_bad_idx_eff_k7 = ku_pay_dead_c;
 	wire pay_bad_inv_fatal_k7 = 1'b0;
@@ -2496,8 +2497,8 @@ module atg_cp_seq #(
 	wire idle_stay_c = st_is_idle_r && (halt || seq_abort_b[2] || !hdr_valid);
 	assign st_idle_next = |(((64'hFFFFFFFFF0F0CCAA) >> ({idle_stay_c, st_is_exec_r, st_is_pay_r, exec_is_idle_c, pay_is_idle_c, id_oth})) & 1'b1);
 	wire ex_from_dec2 = dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r && seq_cli_fault_dec)) && h_zero_r && !is_barrier_r;
-	wire ex_from_pay;
-	assign ex_from_pay = |(((32'h00000100) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	wire ku_ex_en  = !is_barrier_r && pay_done_c && !pay_nop_eff_k7;
+	wire ex_from_pay = ku_ex_en && !ku_dead_g0 && !ku_dead_g1;
 	wire ex_2 = (st_g2[1:0] == 2'b01) ? ex_from_dec2 : 1'b0;
 	assign st_exec_next = |(((32'hF0F0CCAA) >> ({st_is_exec_r, st_is_pay_r, exec_is_exec_c, ex_from_pay, st_g4[3] && !st_g4[2] ? ex_2 : 1'b0})) & 1'b1);
 `else
