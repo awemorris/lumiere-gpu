@@ -1252,6 +1252,23 @@ module am_fpu_core #(
 			!s2_n_lo[24] & !rn_lo_g54 & !rn_lo_g32 & !rn_lo_nz[1] & rn_lo_nz[0]
 		};
 		wire s2_rint_nz = s2_n24_oh_ctl | (|rn_nib_nz);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire ku_msb_g54 = rn_nib_nz[5] | rn_nib_nz[4];
+		wire ku_msb_g32 = rn_nib_nz[3] | rn_nib_nz[2];
+		wire ku_p54_b1  = rn_nib_nz[5] ? rn_nib_b1[5] : rn_nib_b1[4];
+		wire ku_p32_b1  = rn_nib_nz[3] ? rn_nib_b1[3] : rn_nib_b1[2];
+		wire ku_p10_b1  = rn_nib_nz[1] ? rn_nib_b1[1] : rn_nib_b1[0];
+		wire ku_p54_b0  = rn_nib_nz[5] ? rn_nib_b0[5] : rn_nib_b0[4];
+		wire ku_p32_b0  = rn_nib_nz[3] ? rn_nib_b0[3] : rn_nib_b0[2];
+		wire ku_p10_b0  = rn_nib_nz[1] ? rn_nib_b0[1] : rn_nib_b0[0];
+		wire [4:0] s2_rint_msb = {
+			s2_n24_oh_ctl | ku_msb_g54,
+			!s2_n24_oh_ctl & !ku_msb_g54 & ku_msb_g32,
+			!s2_n24_oh_ctl & (rn_nib_nz[5] | (!rn_nib_nz[4] & (rn_nib_nz[3] | (!rn_nib_nz[2] & rn_nib_nz[1])))),
+			!s2_n24_oh_ctl & (ku_msb_g54 ? ku_p54_b1 : ku_msb_g32 ? ku_p32_b1 : ku_p10_b1),
+			!s2_n24_oh_ctl & (ku_msb_g54 ? ku_p54_b0 : ku_msb_g32 ? ku_p32_b0 : ku_p10_b0)
+		};
+`else
 		wire [4:0] s2_rint_msb = {
 			s2_n24_oh_ctl | rn_win_oh[5] | rn_win_oh[4],
 			s2_n24_oh_ctl | rn_win_oh[3] | rn_win_oh[2],
@@ -1259,6 +1276,7 @@ module am_fpu_core #(
 			|(rn_win_oh[5:0] & rn_nib_b1),
 			|(rn_win_oh[5:0] & rn_nib_b0)
 		};
+`endif
 		wire [15:0] rn_hp54 = rn_hi_nz[5] ? rn_win_hi[5] : rn_win_hi[4];
 		wire [15:0] rn_hp32 = rn_hi_nz[3] ? rn_win_hi[3] : rn_win_hi[2];
 		wire [15:0] rn_hp10 = rn_hi_nz[1] ? rn_win_hi[1] : rn_win_hi[0];
@@ -1519,15 +1537,6 @@ module am_fpu_core #(
 
 		/* Fast Stage 2 FRACT k/kadj/kp2 2+7 carry-select add + collapsed 1-level def mux (<= 12 cmos3) */
 		wire s2_fract_use_msb = !s2_fl_nan_r && !s2_fl_pass_fk && s2_rint_nz;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-		wire [8:0]  s2_fk9            = s2_f_off150[8:0] + {4'd0, s2_rint_msb};
-		wire [8:0]  s2_fka9           = s2_f_off101[8:0] + {4'd0, s2_rint_msb};
-		wire [8:0]  s2_fkp9           = s2_f_off152[8:0] + {4'd0, s2_rint_msb};
-		wire [5:0]  s2_fhp_unused     = 6'd0;
-		wire [11:0] s2_fract_k_add    = {3'd0, s2_fk9};
-		wire [11:0] s2_fract_kadj_add = {{3{s2_fka9[8]}}, s2_fka9};
-		wire [11:0] s2_fract_kp2_add  = {3'd0, s2_fkp9};
-`else
 		wire [1:0] s2_fk_lo, s2_fka_lo, s2_fkp_lo;
 		wire [2:0] s2_fk_co;
 		wire [6:0] s2_fk_h0, s2_fk_h1, s2_fka_h0, s2_fka_h1, s2_fkp_h0, s2_fkp_h1;
@@ -1547,7 +1556,6 @@ module am_fpu_core #(
 		wire [11:0] s2_fract_k_add    = {3'd0, s2_fk_hi, s2_fk_lo};
 		wire [11:0] s2_fract_kadj_add = {{3{s2_fka_hi[6]}}, s2_fka_hi, s2_fka_lo};
 		wire [11:0] s2_fract_kp2_add  = {3'd0, s2_fkp_hi, s2_fkp_lo};
-`endif
 		wire [2:0]  s2_fract_carry_unused = {s2_f_off150[11:9] != 3'd0, s2_f_off101[11:9] != 3'd0, s2_f_off152[11:9] != 3'd0};
 		wire        s2_fract_kbig   = !s2_fl_nan_r && !s2_fl_pass_fk && (|(s2_n_t50 & s2_t50_bmask));
 		wire        s2_fract_kright = s2_fract_use_msb || s2_fz_kright;
@@ -1587,6 +1595,13 @@ module am_fpu_core #(
 			end
 		endfunction
 		wire [7:0] s2_msk_def  = f_st_msk8(s2_def_kp[2:0]);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [7:0] ku_msk_54   = rn_nib_nz[5] ? rn_nib_msk[5] : rn_nib_msk[4];
+		wire [7:0] ku_msk_32   = rn_nib_nz[3] ? rn_nib_msk[3] : rn_nib_msk[2];
+		wire [7:0] ku_msk_10   = rn_nib_nz[1] ? rn_nib_msk[1] : rn_nib_msk[0];
+		wire [7:0] ku_msk_lo   = ku_msb_g32 ? ku_msk_32 : ku_msk_10;
+		wire [7:0] s2_msk_fadd = s2_n24_oh_m ? s2_off_msk_e0 : (ku_msb_g54 ? ku_msk_54 : ku_msk_lo);
+`else
 		wire [7:0] s2_msk_fadd =
 			({8{s2_n24_oh_m}}  & s2_off_msk_e0) |
 			({8{rn_win_oh[5]}} & rn_nib_msk[5]) |
@@ -1595,6 +1610,7 @@ module am_fpu_core #(
 			({8{rn_win_oh[2]}} & rn_nib_msk[2]) |
 			({8{rn_win_oh[1]}} & rn_nib_msk[1]) |
 			({8{rn_win_oh[0]}} & rn_nib_msk[0]);
+`endif
 		wire [7:0] s2_st_msk8_w = s2_use_fadd_kp ? s2_msk_fadd : s2_msk_def;
 		wire signed [11:0] s2_fma_ks = s2_fma_k;
 		wire s2_fma_kbig_w   = s2_is_fract_ctl ? s2_fract_kbig   : (s2_fma_ks > 12'sd49);
@@ -2342,12 +2358,44 @@ module am_fpu_core #(
 		 * Note: s5_msb <= U  <=>  !(s5_msb >= U + 1). */
 		wire [11:0] s4_thr_ge1_0_w, s4_thr_ge1_1_w, s4_thr_ovf_0_w, s4_thr_ovf_1_w, s4_thr_udf0_p1_w, s4_thr_udf1_p1_w;
 		wire [5:0]  fma_thr_bo_unused;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		/* 3:2 CSA + 12b add for (K+2) + (~s4_ab) + (~s4_adj) -> single CARRY8 depth */
+		wire [11:0] s4_nab = ~s4_ab;
+		wire [11:0] s4_nadj = ~s4_adj;
+		wire [11:0] s4_csa_p = s4_nab ^ s4_nadj;
+		wire [11:0] s4_csa_g = s4_nab & s4_nadj;
+		localparam [11:0] THR_K0 = 12'd304;
+		localparam [11:0] THR_K1 = 12'd303;
+		localparam [11:0] THR_K2 = 12'd432;
+		localparam [11:0] THR_K3 = 12'd431;
+		localparam [11:0] THR_K4 = 12'd178;
+		localparam [11:0] THR_K5 = 12'd177;
+		wire [11:0] s4_k0_s = s4_csa_p ^ THR_K0;
+		wire [11:0] s4_k0_c = {((s4_csa_p[10:0] & THR_K0[10:0]) | s4_csa_g[10:0]), 1'b0};
+		wire [11:0] s4_k1_s = s4_csa_p ^ THR_K1;
+		wire [11:0] s4_k1_c = {((s4_csa_p[10:0] & THR_K1[10:0]) | s4_csa_g[10:0]), 1'b0};
+		wire [11:0] s4_k2_s = s4_csa_p ^ THR_K2;
+		wire [11:0] s4_k2_c = {((s4_csa_p[10:0] & THR_K2[10:0]) | s4_csa_g[10:0]), 1'b0};
+		wire [11:0] s4_k3_s = s4_csa_p ^ THR_K3;
+		wire [11:0] s4_k3_c = {((s4_csa_p[10:0] & THR_K3[10:0]) | s4_csa_g[10:0]), 1'b0};
+		wire [11:0] s4_k4_s = s4_csa_p ^ THR_K4;
+		wire [11:0] s4_k4_c = {((s4_csa_p[10:0] & THR_K4[10:0]) | s4_csa_g[10:0]), 1'b0};
+		wire [11:0] s4_k5_s = s4_csa_p ^ THR_K5;
+		wire [11:0] s4_k5_c = {((s4_csa_p[10:0] & THR_K5[10:0]) | s4_csa_g[10:0]), 1'b0};
+		am_add #(.W(12)) u_fma_t_ge1_0 (.a(s4_k0_s), .b(s4_k0_c), .ci(1'b0), .s(s4_thr_ge1_0_w),   .co(fma_thr_bo_unused[0]));
+		am_add #(.W(12)) u_fma_t_ge1_1 (.a(s4_k1_s), .b(s4_k1_c), .ci(1'b0), .s(s4_thr_ge1_1_w),   .co(fma_thr_bo_unused[1]));
+		am_add #(.W(12)) u_fma_t_ovf_0 (.a(s4_k2_s), .b(s4_k2_c), .ci(1'b0), .s(s4_thr_ovf_0_w),   .co(fma_thr_bo_unused[2]));
+		am_add #(.W(12)) u_fma_t_ovf_1 (.a(s4_k3_s), .b(s4_k3_c), .ci(1'b0), .s(s4_thr_ovf_1_w),   .co(fma_thr_bo_unused[3]));
+		am_add #(.W(12)) u_fma_t_udf_0 (.a(s4_k4_s), .b(s4_k4_c), .ci(1'b0), .s(s4_thr_udf0_p1_w), .co(fma_thr_bo_unused[4]));
+		am_add #(.W(12)) u_fma_t_udf_1 (.a(s4_k5_s), .b(s4_k5_c), .ci(1'b0), .s(s4_thr_udf1_p1_w), .co(fma_thr_bo_unused[5]));
+`else
 		am_sub #(.W(12)) u_fma_t_ge1_0 (.a(12'd302), .b(s4_t1), .bi(1'b0), .d(s4_thr_ge1_0_w),   .bo(fma_thr_bo_unused[0]));
 		am_sub #(.W(12)) u_fma_t_ge1_1 (.a(12'd301), .b(s4_t1), .bi(1'b0), .d(s4_thr_ge1_1_w),   .bo(fma_thr_bo_unused[1]));
 		am_sub #(.W(12)) u_fma_t_ovf_0 (.a(12'd430), .b(s4_t1), .bi(1'b0), .d(s4_thr_ovf_0_w),   .bo(fma_thr_bo_unused[2]));
 		am_sub #(.W(12)) u_fma_t_ovf_1 (.a(12'd429), .b(s4_t1), .bi(1'b0), .d(s4_thr_ovf_1_w),   .bo(fma_thr_bo_unused[3]));
 		am_sub #(.W(12)) u_fma_t_udf_0 (.a(12'd176), .b(s4_t1), .bi(1'b0), .d(s4_thr_udf0_p1_w), .bo(fma_thr_bo_unused[4]));
 		am_sub #(.W(12)) u_fma_t_udf_1 (.a(12'd175), .b(s4_t1), .bi(1'b0), .d(s4_thr_udf1_p1_w), .bo(fma_thr_bo_unused[5]));
+`endif
 		wire [27:0] s4_td_ge1_0_w   = f_enc_thr(s4_thr_ge1_0_w);
 		wire [27:0] s4_td_ge1_1_w   = f_enc_thr(s4_thr_ge1_1_w);
 		wire [27:0] s4_td_ovf_0_w   = f_enc_thr(s4_thr_ovf_0_w);
@@ -2416,6 +2464,7 @@ module am_fpu_core #(
 				s5_rm          <= 3'd0;
 				s5_rdn         <= 1'b0;
 				s5_spec_hit    <= 1'b0;
+				s5_spec_v      <= 5'd0;
 				s5_spec_res    <= 32'd0;
 			end else if (en) begin
 				s5_rs_other    <= s4_other;
@@ -2522,6 +2571,23 @@ module am_fpu_core #(
 			wire [1:0] sms_lo = nib_nz_c[3] ? nib_m3 : nib_nz_c[2] ? nib_m2 : nib_nz_c[1] ? nib_m1 : nib_m0;
 			assign blk_sub_msb[gb5*4 +: 4] = {sms_hi, sms_lo};
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (gk5 = 0; gk5 < 13; gk5 = gk5 + 1) begin : g_wnib_lo
+				wire wn3 = bin_lo[15] ? wcur[gk5 + 15] : bin_lo[14] ? wcur[gk5 + 14] : (bin_lo[13] ? wcur[gk5 + 13] : wcur[gk5 + 12]);
+				wire wn2 = bin_lo[11] ? wcur[gk5 + 11] : bin_lo[10] ? wcur[gk5 + 10] : (bin_lo[9]  ? wcur[gk5 + 9]  : wcur[gk5 + 8]);
+				wire wn1 = bin_lo[7]  ? wcur[gk5 + 7]  : bin_lo[6]  ? wcur[gk5 + 6]  : (bin_lo[5]  ? wcur[gk5 + 5]  : wcur[gk5 + 4]);
+				wire wn0 = bin_lo[3]  ? wcur[gk5 + 3]  : bin_lo[2]  ? wcur[gk5 + 2]  : (bin_lo[1]  ? wcur[gk5 + 1]  : wcur[gk5]);
+				assign blk_sh_lo[gb5][gk5] = nib_nz_lo[3] ? wn3 : nib_nz_lo[2] ? wn2 : (nib_nz_lo[1] ? wn1 : wn0);
+			end
+			for (gk5 = 0; gk5 < 12; gk5 = gk5 + 1) begin : g_wnib_hi
+				localparam integer WO = gk5 + 13;
+				wire wn3h = bin_hi[15] ? wcur[WO + 15] : bin_hi[14] ? wcur[WO + 14] : (bin_hi[13] ? wcur[WO + 13] : wcur[WO + 12]);
+				wire wn2h = bin_hi[11] ? wcur[WO + 11] : bin_hi[10] ? wcur[WO + 10] : (bin_hi[9]  ? wcur[WO + 9]  : wcur[WO + 8]);
+				wire wn1h = bin_hi[7]  ? wcur[WO + 7]  : bin_hi[6]  ? wcur[WO + 6]  : (bin_hi[5]  ? wcur[WO + 5]  : wcur[WO + 4]);
+				wire wn0h = bin_hi[3]  ? wcur[WO + 3]  : bin_hi[2]  ? wcur[WO + 2]  : (bin_hi[1]  ? wcur[WO + 1]  : wcur[WO]);
+				assign blk_sh_hi[gb5][gk5] = nib_nz_hi[3] ? wn3h : nib_nz_hi[2] ? wn2h : (nib_nz_hi[1] ? wn1h : wn0h);
+			end
+`else
 			wire [12:0] wnib3_lo, wnib2_lo, wnib1_lo, wnib0_lo;
 			for (gk5 = 0; gk5 < 13; gk5 = gk5 + 1) begin : g_wnib_lo
 				assign wnib3_lo[gk5] = (l1h_lo3[3] & wcur[gk5 + 15]) | (l1h_lo3[2] & wcur[gk5 + 14]) | (l1h_lo3[1] & wcur[gk5 + 13]) | (l1h_lo3[0] & wcur[gk5 + 12]);
@@ -2539,6 +2605,7 @@ module am_fpu_core #(
 				assign wnib0_hi[gk5] = (l1h_hi0[3] & wcur[WO + 3])  | (l1h_hi0[2] & wcur[WO + 2])  | (l1h_hi0[1] & wcur[WO + 1])  | (l1h_hi0[0] & wcur[WO]);
 				assign blk_sh_hi[gb5][gk5] = (b_shi_hi[3] & wnib3_hi[gk5]) | (b_shi_hi[2] & wnib2_hi[gk5]) | (b_shi_hi[1] & wnib1_hi[gk5]) | (b_shi_hi[0] & wnib0_hi[gk5]);
 			end
+`endif
 		end
 
 		wire [4:0] top_blk_1h = {
@@ -2578,6 +2645,19 @@ module am_fpu_core #(
 
 		wire [6:0] s5_msb = {s5_top_blk, s5_sub_msb};
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [12:0] s5_win_43_lo  = s5_blk_nz_lo[4] ? blk_sh_lo[4] : blk_sh_lo[3];
+		wire [12:0] s5_win_21_lo  = s5_blk_nz_lo[2] ? blk_sh_lo[2] : blk_sh_lo[1];
+		wire        s5_sel_43_lo  = s5_blk_nz_lo[4] | s5_blk_nz_lo[3];
+		wire        s5_sel_21_lo  = s5_blk_nz_lo[2] | s5_blk_nz_lo[1];
+		wire [12:0] s5_win_210_lo = s5_sel_21_lo ? s5_win_21_lo : blk_sh_lo[0];
+		wire [11:0] s5_win_43_hi  = s5_blk_nz_hi[4] ? blk_sh_hi[4] : blk_sh_hi[3];
+		wire [11:0] s5_win_21_hi  = s5_blk_nz_hi[2] ? blk_sh_hi[2] : blk_sh_hi[1];
+		wire        s5_sel_43_hi  = s5_blk_nz_hi[4] | s5_blk_nz_hi[3];
+		wire        s5_sel_21_hi  = s5_blk_nz_hi[2] | s5_blk_nz_hi[1];
+		wire [11:0] s5_win_210_hi = s5_sel_21_hi ? s5_win_21_hi : blk_sh_hi[0];
+		wire [24:0] s5_win_top    = {s5_sel_43_hi ? s5_win_43_hi : s5_win_210_hi, s5_sel_43_lo ? s5_win_43_lo : s5_win_210_lo};
+`else
 		wire [12:0] s5_win_34_lo = ({13{top_blk_1h_lo[4]}} & blk_sh_lo[4]) | ({13{top_blk_1h_lo[3]}} & blk_sh_lo[3]);
 		wire [12:0] s5_win_12_lo = ({13{top_blk_1h_lo[2]}} & blk_sh_lo[2]) | ({13{top_blk_1h_lo[1]}} & blk_sh_lo[1]);
 		wire [12:0] s5_win_0_lo  = ({13{top_blk_1h_lo[0]}} & blk_sh_lo[0]);
@@ -2585,6 +2665,7 @@ module am_fpu_core #(
 		wire [11:0] s5_win_12_hi = ({12{top_blk_1h_hi[2]}} & blk_sh_hi[2]) | ({12{top_blk_1h_hi[1]}} & blk_sh_hi[1]);
 		wire [11:0] s5_win_0_hi  = ({12{top_blk_1h_hi[0]}} & blk_sh_hi[0]);
 		wire [24:0] s5_win_top   = {(s5_win_34_hi | s5_win_12_hi) | s5_win_0_hi, (s5_win_34_lo | s5_win_12_lo) | s5_win_0_lo};
+`endif
 
 		wire [23:0] s5_m = s5_win_top[24:1];
 		wire s5_g = s5_win_top[0];
@@ -2623,6 +2704,18 @@ module am_fpu_core #(
 			blk_st_nz[1] & ~|blk_st_nz[4:2],
 			~|blk_st_nz[4:1]
 		};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [7:0] ku_er_43   = blk_st_nz[4] ? blk_er[4] : blk_er[3];
+		wire [7:0] ku_er_21   = blk_st_nz[2] ? blk_er[2] : blk_er[1];
+		wire       ku_er_s43  = blk_st_nz[4] | blk_st_nz[3];
+		wire       ku_er_s21  = blk_st_nz[2] | blk_st_nz[1];
+		wire [7:0] ku_er_210  = ku_er_s21 ? ku_er_21 : blk_er[0];
+		wire [7:0] s5_er      = ku_er_s43 ? ku_er_43 : ku_er_210;
+		wire [7:0] ku_erp_43  = blk_st_nz[4] ? blk_er_p1[4] : blk_er_p1[3];
+		wire [7:0] ku_erp_21  = blk_st_nz[2] ? blk_er_p1[2] : blk_er_p1[1];
+		wire [7:0] ku_erp_210 = ku_er_s21 ? ku_erp_21 : blk_er_p1[0];
+		wire [7:0] s5_er_p1   = ku_er_s43 ? ku_erp_43 : ku_erp_210;
+`else
 		wire [7:0] s5_er =
 			({8{top_blk_1h_er[4]}} & blk_er[4]) |
 			({8{top_blk_1h_er[3]}} & blk_er[3]) |
@@ -2635,6 +2728,7 @@ module am_fpu_core #(
 			({8{top_blk_1h_er[2]}} & blk_er_p1[2]) |
 			({8{top_blk_1h_er[1]}} & blk_er_p1[1]) |
 			({8{top_blk_1h_er[0]}} & blk_er_p1[0]);
+`endif
 		wire [9:0] fma_carry_unused5 = {er_hi_co_unused1, er_hi_co_unused0};
 
 		/* Fast per-block prefix OR sticky computation; isolated s5_sum_st register keeps FO <= 16 */
@@ -2674,12 +2768,27 @@ module am_fpu_core #(
 		reg [31:0] s6_bypass_val;
 
 		reg [23:0] s6_m;
-		(* keep = "true", equivalent_register_removal = "no" *) reg        s6_g, s6_g_0, s6_g_1, s6_g_lsb, s6_m_lsb;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [4:1]  s6_top_blk_v0, s6_top_blk_v1, s6_top_blk_v2, s6_top_blk_v3, s6_top_blk_v4;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [4:1]  s6_blk_st_v0, s6_blk_st_v1, s6_blk_st_v2, s6_blk_st_v3, s6_blk_st_v4;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg        s6_g, s6_g_0, s6_g_1, s6_g_lsb, s6_m_lsb;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [4:1]  s6_top_blk_v0, s6_top_blk_v1, s6_top_blk_v2, s6_top_blk_v3, s6_top_blk_v4;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [4:1]  s6_blk_st_v0, s6_blk_st_v1, s6_blk_st_v2, s6_blk_st_v3, s6_blk_st_v4;
 		reg [7:0]  s6_er8, s6_er_p1;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [4:0]  s6_sr_v, s6_up_need_gst_v, s6_up_need_g_v, s6_up_rne_v, s6_odd_v, s6_ovf_inf_v;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [4:0]  s6_os_c0, s6_os_c1, s6_on_c0, s6_on_c1, s6_za_c0, s6_za_c1, s6_nm_c0, s6_nm_c1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [4:0]  s6_sr_v, s6_up_need_gst_v, s6_up_need_g_v, s6_up_rne_v, s6_odd_v, s6_ovf_inf_v;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+		reg [4:0]  s6_os_c0, s6_os_c1, s6_on_c0, s6_on_c1, s6_za_c0, s6_za_c1, s6_nm_c0, s6_nm_c1;
 
 		wire s5_ge1_0_w =  f_msb_ge_td(s5_td_ge1_0,   s5_blk_nz_thr, blk_thr_all);
 		wire s5_ge1_1_w =  f_msb_ge_td(s5_td_ge1_1,   s5_blk_nz_thr, blk_thr_all);
@@ -2801,6 +2910,12 @@ module am_fpu_core #(
 			|(s6_top_blk_v0 & s6_blk_st_v0)
 		};
 		wire s6_st_top0_unused = top_blk_1h[0] & blk_st[0];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [24:0] s6_m_p1;
+		wire        s6_inc_co_unused;
+		am_add #(.W(25)) u_s6_inc (.a({1'b0, s6_m}), .b(25'd1), .ci(1'b0), .s(s6_m_p1), .co(s6_inc_co_unused));
+		wire        s6_m_all1 = s6_m_p1[24];
+`else
 		wire [5:0]  s6_g4;
 		wire [6:0]  s6_p4;
 		wire [23:0] s6_inc_mask;
@@ -2816,6 +2931,7 @@ module am_fpu_core #(
 		end
 		wire s6_m_all1 = s6_p4[6];
 		wire [24:0] s6_m_p1 = {s6_m_all1, s6_m ^ s6_inc_mask};
+`endif
 		wire s6_rnd_carry_unused = s6_g;
 
 		wire [4:0] s6_up_0v = (s6_up_need_gst_v & {5{s6_g_0}}) | (s6_up_need_g_v & {5{s6_g_0}}) | (s6_up_rne_v & {5{s6_g_0 & s6_m_lsb}});

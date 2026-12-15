@@ -1109,22 +1109,32 @@ module atg_mc #(
 		assign axi_req_key = g_user[15:8];
 		assign l2_idle = 1'b1;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		localparam integer N_NL2_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1;
+		localparam integer N_NL2_W  = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1;
+		localparam integer N_NL2_S  = 4;
+		localparam integer NL2_SW   = (N_NL2_W + N_NL2_S - 1) / N_NL2_S;
 		wire [N_NL2_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host};
 		wire [N_NL2_W-1:0] nl2_out_vec;
-		wire               nl2_out_v;
-		am_skid #(.WIDTH(N_NL2_W), .RST_DATA(0)) u_nol2_skid (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(g_valid), .in_ready(g_ready),
-			.in_data(nl2_in_vec),
-			.out_valid(nl2_out_v), .out_ready(axi_req_ready),
-			.out_data(nl2_out_vec)
-		);
-		assign axi_req_valid = nl2_out_v;
+		wire [N_NL2_S-1:0] nl2_in_rdy, nl2_out_v;
+		genvar g_nl2;
+		for (g_nl2 = 0; g_nl2 < N_NL2_S; g_nl2 = g_nl2 + 1) begin : g_nl2_sk
+			localparam integer B0 = g_nl2 * NL2_SW;
+			localparam integer BW = (B0 + NL2_SW <= N_NL2_W) ? NL2_SW : (N_NL2_W - B0);
+			(* keep = "true" *) wire nl2_out_rdy_s = axi_req_ready;
+			am_skid #(.WIDTH(BW), .RST_DATA(0)) u_nol2_skid (
+				.clk(clk), .rst_n(rst_n),
+				.in_valid(g_valid), .in_ready(nl2_in_rdy[g_nl2]),
+				.in_data(nl2_in_vec[B0 +: BW]),
+				.out_valid(nl2_out_v[g_nl2]), .out_ready(nl2_out_rdy_s),
+				.out_data(nl2_out_vec[B0 +: BW])
+			);
+		end
+		assign g_ready = nl2_in_rdy[0];
+		assign axi_req_valid = nl2_out_v[0];
 		assign {axi_req_write, axi_req_line, axi_req_be, axi_req_wdata, axi_req_user, axi_req_id} = nl2_out_vec;
 		assign axi_req_key = axi_req_user[15:8];
-		assign l2_idle = !nl2_out_v;
+		assign l2_idle = !nl2_out_v[0];
 		assign l2_flush_done = 1'b1;
+		wire unused_nl2_ctl = &{1'b0, nl2_in_rdy[N_NL2_S-1:1], nl2_out_v[N_NL2_S-1:1]};
 `else
 		/* Split read and write skids so DC/read traffic never stalls behind w_busy writes. */
 		localparam integer N_NL2_WW = LA_W + LINE_BYTES + LINE_BITS + UW + 1;

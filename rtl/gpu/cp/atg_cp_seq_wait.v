@@ -250,6 +250,73 @@ module atg_cp_seq_wait #(
 `endif
 		;
 	wire pre_bar_std = sop_w_or_b || sop_ssig;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Flatten op[5:0] mask decoding into 64-bit LUT6 tables to keep pre shallow. */
+	function [63:0] fn_ghci_rom;
+		input integer bit_idx;
+		integer k;
+		reg [7:0] m;
+		begin
+			fn_ghci_rom = 64'd0;
+			for (k = 0; k < 64; k = k + 1) begin
+				m = 8'd0;
+				if (k == CMD_BIND_VERTEX_BUFFERS[5:0] || k == CMD_BIND_INDEX_BUFFER[5:0] ||
+				    k == CMD_DRAW[5:0] || k == CMD_DRAW_INDEXED[5:0] || k == CMD_DRAW_INDIRECT[5:0])
+					m = m | B_VF;
+				if (k == CMD_FENCE[5:0] || k == CMD_WRITE_MEM[5:0])
+					m = m | B_ALL;
+				if (k == CMD_BIND_PIPELINE[5:0])
+					m = m | B_PROGW;
+				if (k == CMD_BIND_DESCRIPTOR_TABLE[5:0])
+					m = m | B_TUW;
+				if (k == CMD_SET_VIEWPORT[5:0] || k == CMD_SET_SCISSOR[5:0] || k == CMD_SET_DYNAMIC_STATE[5:0])
+					m = m | B_RXROP;
+				if (k == CMD_LOAD_CONST[5:0])
+					m = m | B_LCPRE;
+				if (k == CMD_DISPATCH[5:0] || k == CMD_DRAW_MESH_TASKS[5:0])
+					m = m | B_SU;
+				fn_ghci_rom[k] = m[bit_idx];
+			end
+		end
+	endfunction
+	function [63:0] fn_std_rom;
+		input integer bit_idx;
+		integer k;
+		reg [7:0] m;
+		begin
+			fn_std_rom = 64'd0;
+			for (k = 0; k < 64; k = k + 1) begin
+				m = 8'd0;
+				if (k == OP_BLIT[5:0])
+					m = m | B_BLT;
+				if (k == OP_DRAW[5:0])
+					m = m | B_VF;
+				if (k == OP_LOAD_CONST[5:0])
+					m = m | B_LCPRE;
+				if (k == OP_FENCE[5:0] || k == OP_RESULT[5:0])
+					m = m | B_ALL;
+				fn_std_rom[k] = m[bit_idx];
+			end
+		end
+	endfunction
+	wire [7:0] pre_ghci_lo, pre_std_lo;
+	genvar gp_i;
+	generate
+		for (gp_i = 0; gp_i < 8; gp_i = gp_i + 1) begin : g_pre_lut
+			localparam [63:0] GHCI_ROM = fn_ghci_rom(gp_i);
+			localparam [63:0] STD_ROM  = fn_std_rom(gp_i);
+			wire g_fix = |((GHCI_ROM >> op[5:0]) & 1'b1);
+			wire s_fix = |((STD_ROM  >> op[5:0]) & 1'b1);
+			wire s_dyn = ((op[5:0] == OP_QUERY[5:0]) && !flags[0] && B_ALL[gp_i]) ||
+`ifndef MUT_DISP_NOWAIT
+				((op[5:0] == OP_FLIP[5:0]) && flags[0] && B_ALL[gp_i]) ||
+`endif
+				(((op[5:0] == OP_WAIT_IDLE[5:0]) || (op[5:0] == OP_BARRIER[5:0]) || (op[5:0] == OP_SEMAPHORE_SIGNAL[5:0])) && bar_mask[gp_i]);
+			assign pre_ghci_lo[gp_i] = op_ok && (g_fix || ((op[5:0] == CMD_BARRIER[5:0]) && bar_mask[gp_i]));
+			assign pre_std_lo[gp_i]  = op_hi_z && (vendor ? ((op[5:0] == VOP_DRAW_RAW[5:0]) && B_RX[gp_i]) : (s_fix || s_dyn));
+		end
+	endgenerate
+`else
 	wire [7:0] pre_std_lo =
 		({8{vendor && op_hi_z && (op[5:0] == VOP_DRAW_RAW[5:0])}} & B_RX) |
 		({8{sop_blit}}    & B_BLT) |
@@ -266,6 +333,7 @@ module atg_cp_seq_wait #(
 		({8{gop_rxrop}}             & B_RXROP) |
 		({8{gop_lc}}                & B_LCPRE) |
 		({8{gop_su}}                & B_SU);
+`endif
 	wire is_ghci_pre = HAS_GHCI_B ? is_ghci_b : is_ghci;
 	wire [7:0] pre_lo = is_ghci_pre ? pre_ghci_lo : pre_std_lo;
 

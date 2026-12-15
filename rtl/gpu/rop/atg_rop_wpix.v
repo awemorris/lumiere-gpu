@@ -2644,6 +2644,11 @@ module atg_rop_wpix #(
 		assign dst_k_comb[127:64] = blk[127:64];
 
 		always @(posedge wpix_act_clk) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			slot_dst128_r[k][63:0] <= dst_k_comb[63:0];
+			slot_dst_fb[k]         <= dst_k_comb[63:0];
+			slot_dst32_out[k]      <= dst_k_comb[31:0];
+`else
 			if (rst_sync) begin
 				slot_dst128_r[k][63:0] <= 64'd0;
 				slot_dst_fb[k]         <= 64'd0;
@@ -2653,6 +2658,7 @@ module atg_rop_wpix #(
 				slot_dst_fb[k]         <= dst_k_comb[63:0];
 				slot_dst32_out[k]      <= dst_k_comb[31:0];
 			end
+`endif
 
 			if (dst_rst_64)
 				slot_dst128_r[k][79:64] <= 16'd0;
@@ -2683,6 +2689,11 @@ module atg_rop_wpix #(
 		assign dst_k_comb[127:64] = blk[127:64];
 
 		always @(posedge wpix_act_clk) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			slot_dst128_r[k][63:0] <= dst_k_comb[63:0];
+			slot_dst_fb[k]         <= dst_k_comb[63:0];
+			slot_dst32_out[k]      <= dst_k_comb[31:0];
+`else
 			if (rst_sync) begin
 				slot_dst128_r[k][63:0] <= 64'd0;
 				slot_dst_fb[k]         <= 64'd0;
@@ -2692,6 +2703,7 @@ module atg_rop_wpix #(
 				slot_dst_fb[k]         <= dst_k_comb[63:0];
 				slot_dst32_out[k]      <= dst_k_comb[31:0];
 			end
+`endif
 
 			if (dst_rst_64)
 				slot_dst128_r[k][79:64] <= 16'd0;

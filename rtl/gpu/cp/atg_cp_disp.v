@@ -961,7 +961,11 @@ module atg_cp_disp #(
 	);
 
 	/* 24B Query_modes helper: returned_modes = min(max_modes, TOTAL_MODES) */
-	wire [31:0] qm_ret_modes = (ctrl_act_arg0 >= TOTAL_MODES) ? TOTAL_MODES : ctrl_act_arg0;
+	wire qm_arg0_nz  = (ctrl_act_arg0 != 32'd0);
+	wire qm_arg0_ge2 = (ctrl_act_arg0[31:1] != 31'd0);
+	wire [31:0] qm_ret_modes = (DC_TEST_MODE != 0) ?
+		(qm_arg0_nz ? 32'd1 : 32'd0) :
+		(qm_arg0_ge2 ? 32'd2 : {31'd0, ctrl_act_arg0[0]});
 
 	/* Helper: mode descriptor pack into 512 bits */
 	wire [223:0] m_e0 = fn_mode_entry(1'b0);
@@ -2142,8 +2146,8 @@ module atg_cp_disp #(
 					ret_st <= ST_QMODES_WR;
 					st <= ST_AMB_REQ;
 				end else begin
-					if ((qmodes_idx == 2'd0 && qm_ret_modes >= 32'd1) ||
-					    (qmodes_idx == 2'd1 && qm_ret_modes >= 32'd2)) begin
+					if ((qmodes_idx == 2'd0 && qm_arg0_nz) ||
+					    (qmodes_idx == 2'd1 && (DC_TEST_MODE == 0) && qm_arg0_ge2)) begin
 						qmodes_idx <= (qmodes_idx == 2'd0) ? 2'd1 : 2'd2;
 						sub_step <= 4'd0;
 					end else begin

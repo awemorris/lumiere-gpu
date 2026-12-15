@@ -37,7 +37,7 @@ module atg_cp_st_pipe #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]       r_wdata;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [CTRL_W-1:0] r_ctrl;
 	/* Forbid BUFGCE insertion on reset while allowing local fanout/LUT1 replication. */
-	(* clock_buffer_type = "none", max_fanout = 64, equivalent_register_removal = "no" *) reg r_rst_n;
+	(* keep = "true", clock_buffer_type = "none", max_fanout = 32, equivalent_register_removal = "no" *) reg r_rst_n;
 
 	/* Async reset only on tiny strobe/control bits to keep **async_default** load minimal. */
 	always @(posedge clk or negedge rst_n) begin

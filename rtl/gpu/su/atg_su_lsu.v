@@ -467,7 +467,12 @@ module atg_su_lsu #(
 	wire [NPHYS-1:0] amask_llc2 = amask & {NPHYS{en_post_lsu33[11]}};
 	wire [NPHYS-1:0] amask_llc3 = amask & {NPHYS{en_post_lsu33[12]}};
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg x_ready_r;
+	assign x_ready = x_ready_r;
+`else
 	assign x_ready = (st == IDLE) || (st == PASS2);
+`endif
 
 	/* The first pending lane and the lanes in its line. */
 	wire [NPHYS-1:0] pend_rev, pend_clr_rev;
@@ -1556,6 +1561,9 @@ module atg_su_lsu #(
 			en_post_lsu42 <= 16'hFFFF;
 `endif
 			st <= IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			x_ready_r <= 1'b1;
+`endif
 			st_idle_rep <= 4'hF;
 			st_wait_rep <= 4'd0;
 			st_areq_rep <= 4'd0;
@@ -1731,6 +1739,9 @@ module atg_su_lsu #(
 				end else begin
 					prep_r <= {NPHYS{1'b1}};
 					st <= PREP;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					x_ready_r <= 1'b0;
+`endif
 				end
 				st_idle_rep <= 4'd0;
 			end
@@ -1739,6 +1750,9 @@ module atg_su_lsu #(
 				rlast <= x_last;
 				rsbe <= x_sbe;
 				st <= PREP;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				x_ready_r <= 1'b0;
+`endif
 			end
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			PREP: begin
@@ -1853,17 +1867,26 @@ module atg_su_lsu #(
 					st <= BEAT2;
 				end else begin
 					st          <= IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					x_ready_r   <= 1'b1;
+`endif
 					st_idle_rep <= 4'hF;
 					idle_r      <= {NPHYS{1'b1}};
 				end
 			end
 			BEAT2: if (l_ready) begin
 				st          <= IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				x_ready_r   <= 1'b1;
+`endif
 				st_idle_rep <= 4'hF;
 				idle_r      <= {NPHYS{1'b1}};
 			end
 			default: begin
 				st          <= IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				x_ready_r   <= 1'b1;
+`endif
 				st_idle_rep <= 4'hF;
 				idle_r      <= {NPHYS{1'b1}};
 			end

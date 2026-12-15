@@ -385,7 +385,7 @@ module atg_xcku5p_mig (
 
 	am_axi_pipe #(
 		.A_W(30), .D_W(256), .ID_W(1),
-		.PIPE_AW(0), .PIPE_W(1), .PIPE_B(0), .PIPE_AR(0), .PIPE_R(0)
+		.PIPE_AW(1), .PIPE_W(1), .PIPE_B(0), .PIPE_AR(0), .PIPE_R(0)
 	) ddr4_pipe (
 		.clk(ui_clk), .rst_n(aresetn),
 		.s_awid(1'b0), .s_awaddr(u_awaddr[29:0]), .s_awlen(u_awlen),

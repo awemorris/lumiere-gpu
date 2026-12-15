@@ -266,11 +266,23 @@ module atg_tu #(
 
 	wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ);
 	wire [63:0] dt_tex_byte_addr, dt_samp_byte_addr;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [63:0] dt_tbl_va_r, dt_tbl_off_r, dt_fault_addr_r;
+	wire [63:0] dt_cur_byte_addr;
+	wire dt_ba_co_un;
+	wire dt_tba_co_un = dt_ba_co_un;
+	wire dt_sba_co_un = 1'b0;
+	am_add #(.W(64)) u_dt_ba (.a(dt_tbl_va_r), .b(dt_tbl_off_r), .ci(1'b0), .s(dt_cur_byte_addr), .co(dt_ba_co_un));
+	assign dt_tex_byte_addr  = dt_cur_byte_addr;
+	assign dt_samp_byte_addr = dt_cur_byte_addr;
+	reg        dt_bad_a_r, dt_bad_b_r, dt_bad_c_r;
+`else
 	wire dt_tba_co_un, dt_sba_co_un;
 	am_add #(.W(64)) u_dt_tba (.a(tex_tbl_va[dt_cs][dt_slot[15:13]]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
 	am_add #(.W(64)) u_dt_sba (.a(samp_tbl_va[dt_cs][dt_samp[15:13]]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
 	reg        dt_bad_a_r, dt_bad_b_r, dt_bad_c_r;
 	wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ || dt_st == DT_TEX_RSP || dt_st == DT_TEX_CHK || dt_st == DT_TEX_CHK2 || dt_st == DT_MIP_SUM || dt_st == DT_MIP_SUM2 || dt_st == DT_MIP_WAIT) ? dt_tex_byte_addr : dt_samp_byte_addr;
+`endif
 	wire [2:0] dt_wr_cnt_next;
 	wire dt_wrc_co_un;
 	am_add #(.W(3)) u_dt_wrc (.a(dt_wr_cnt), .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next), .co(dt_wrc_co_un));
@@ -536,6 +548,11 @@ module atg_tu #(
 						samp_tbl_va_zero[ti][tj] <= 1'b1;
 `endif
 					end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			dt_tbl_va_r     <= 64'd0;
+			dt_tbl_off_r    <= 64'd0;
+			dt_fault_addr_r <= 64'd0;
+`endif
 			end
 			if (st_we && ((st_idx >= {1'b0, GHCI_S_TU} && st_idx < 10'h190) || (st_idx[9:8] == GHCI_S_TU_VS[9:8])))
 				legacy_desc_wr <= 1'b1;
@@ -578,17 +595,30 @@ module atg_tu #(
 				dt_wr_cnt <= 3'd0;
 				if (dt_tex_null_in || dt_samp_null_in)
 					dt_st <= DT_NULL;
-				else if (!dt_tex_hit_in)
+				else if (!dt_tex_hit_in) begin
 					dt_st <= DT_TEX_REQ;
-				else if (!dt_samp_hit_in)
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_tbl_va_r  <= tex_tbl_va[tx_cs][tx_slot[15:13]];
+					dt_tbl_off_r <= {46'd0, tx_slot[12:0], 5'd0};
+`endif
+				end else if (!dt_samp_hit_in) begin
 					dt_st <= DT_SAMP_REQ;
-				else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_tbl_va_r  <= samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
+					dt_tbl_off_r <= {47'd0, tx_samp_slot[12:0], 4'd0};
+`endif
+				end else
 					dt_st <= DT_ISSUE;
 			end
 			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
-			DT_TEX_REQ: if (req_ready)
-				dt_st <= DT_TEX_RSP;
+			DT_TEX_REQ: begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_fault_addr_r <= dt_cur_byte_addr;
+`endif
+				if (req_ready)
+					dt_st <= DT_TEX_RSP;
+			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
@@ -638,7 +668,11 @@ module atg_tu #(
 			DT_TEX_CHK2: begin
 				if (dt_bad_a_r || dt_bad_b_r || dt_bad_c_r) begin
 					dt_fault <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_fault_addr <= dt_fault_addr_r;
+`else
 					dt_fault_addr <= dt_cur_byte_addr;
+`endif
 					dt_st <= DT_NULL;
 				end else begin
 					dt_tex_valid <= 1'b1;
@@ -670,7 +704,11 @@ module atg_tu #(
 				if ((dt_mip_wait_cnt == 3'd0) && (dt_mip_idx == 4'd0) &&
 				    (dt_tex_raw[159:128] != 32'd0) && (dt_tex_raw[159:128] != dt_mip_row_ms_r)) begin
 					dt_fault <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_fault_addr <= dt_fault_addr_r;
+`else
 					dt_fault_addr <= dt_cur_byte_addr;
+`endif
 					dt_tex_valid <= 1'b0;
 					dt_st <= DT_NULL;
 				end else if (dt_mip_wait_cnt < 3'd3) begin
@@ -686,7 +724,11 @@ module atg_tu #(
 					if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
 						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] < dt_mip_acc_next_r)) begin
 							dt_fault <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							dt_fault_addr <= dt_fault_addr_r;
+`else
 							dt_fault_addr <= dt_cur_byte_addr;
+`endif
 							dt_tex_valid <= 1'b0;
 							dt_st <= DT_NULL;
 						end else begin
@@ -700,9 +742,13 @@ module atg_tu #(
 			DT_TEX_WR: begin
 				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
-					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp)))
+					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp))) begin
 						dt_st <= DT_SAMP_REQ;
-					else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						dt_tbl_va_r  <= samp_tbl_va[dt_cs][dt_samp[15:13]];
+						dt_tbl_off_r <= {47'd0, dt_samp[12:0], 4'd0};
+`endif
+					end else
 						dt_st <= DT_WAIT_DESC;
 				end else begin
 					dt_wr_cnt <= dt_wr_cnt_next;

@@ -223,7 +223,10 @@ module atg_su_rf #(
 
 	localparam A_LO = (A_W > 4) ? (A_W / 2) : A_W;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] we_r1_b0, we_r1_b1, we_r1_b2, we_r1_b3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] we_r2_b0, we_r2_b1, we_r2_b2, we_r2_b3;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", equivalent_register_removal = "no" *)
+`endif
+	reg [NPHYS-1:0] we_r2_b0, we_r2_b1, we_r2_b2, we_r2_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *)
 `endif

@@ -1852,9 +1852,15 @@ module atg_cp_ctl #(
 			else if ((st == S_RS_PULSE) || (!(|busy_in) && mc_idle && (seq_st == 4'd0) && !submit_inc))
 				sess_abort_pending_r <= 1'b0;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			if ((st == S_RS_PULSE) ||
+			    (!faulted && !(|busy_in) && mc_idle_stuck_r && (seq_st == 4'd0) && !submit_inc && !sess_abort_pending_r))
+				done_epoch <= submit_epoch;
+`else
 			if ((st == S_RS_PULSE) ||
 			    (!faulted && !(|busy_in) && mc_idle && (seq_st == 4'd0) && !submit_inc && !sess_abort_pending_r))
 				done_epoch <= submit_epoch;
+`endif
 		end
 	end
 	assign disp_reset_wait = (st == S_RS_WAIT);

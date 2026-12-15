@@ -1554,9 +1554,9 @@ module atg_cp_ring #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS-1:0] pa_word_r [0:31];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_idx_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_widx_r [0:1];
+	reg [WS-1:0] pa_word_r [0:31];
+	reg [2:0] pa_idx_r [0:7];
+	reg [2:0] pa_widx_r [0:1];
 	wire [2:0] pa_widx_lo, pa_widx_hi;
 	genvar g_pwl;
 	generate
