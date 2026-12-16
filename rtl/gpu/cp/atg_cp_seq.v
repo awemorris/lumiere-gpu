@@ -2308,10 +2308,11 @@ module atg_cp_seq #(
 			);
 		end
 	endgenerate
+	/* A special command leaves EXEC for exec_alt_nx without waiting for exec_go, as exec_nx_c does. */
 	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?
 		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
-		(exec_done_st_r == Q_IDLE);
-	wire exec_is_idle_c = exec_go_b[0] && !seq_abort_b[3] && exec_no_abort_idle;
+		(exec_go_b[0] && (exec_done_st_r == Q_IDLE));
+	wire exec_is_idle_c = !seq_abort_b[3] && exec_no_abort_idle;
 	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
 
 	wire post_done_c = !settle && !(|(exec_post & busy_in));
@@ -2445,10 +2446,11 @@ module atg_cp_seq #(
 			assign exec_nx_c[g_exn] = |(((16'hCAC0 | ({16{Q_EXEC[g_exn]}} & 16'h000F)) >> ({exec_go_b[0], exec_spec_c, exec_alt_nx[g_exn], exec_done_st_r[g_exn]})) & 1'b1);
 		end
 	endgenerate
+	/* A special command leaves EXEC for exec_alt_nx without waiting for exec_go, as exec_nx_c does. */
 	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?
 		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
-		(exec_done_st_r == Q_IDLE);
-	wire exec_is_idle_c = exec_go_b[0] && !seq_abort_b[3] && exec_no_abort_idle;
+		(exec_go_b[0] && (exec_done_st_r == Q_IDLE));
+	wire exec_is_idle_c = !seq_abort_b[3] && exec_no_abort_idle;
 	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
 
 	wire post_done_c = !settle && !(|(exec_post & busy_in));

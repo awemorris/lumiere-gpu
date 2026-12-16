@@ -843,7 +843,7 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
+			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
@@ -929,7 +929,7 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			assign sk_lo_b[gs_k] = |(((16'hF8CC) >> ({sk_sv_g[GRP], sk_iv_g[GRP], r_req_ready, sk_ov_g[GRP]})) & 1'b1);
+			assign sk_lo_b[gs_k] = |(((16'hCCD0) >> ({sk_sv_g[GRP], sk_iv_g[GRP], r_req_ready, sk_ov_g[GRP]})) & 1'b1);
 			assign sk_ls_b[gs_k] = |(((4'h8) >> ({sk_ir_g[GRP], sk_iv_g[GRP]})) & 1'b1);
 			wire sk_ss_b0, sk_ss_b1;
 			assign sk_ss_b0 = sk_sv_g[GRP];
@@ -1754,7 +1754,7 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
+			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
@@ -1840,7 +1840,7 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			assign sk_lo_b[gs_k] = |(((16'hF8CC) >> ({sk_sv_g[GRP], sk_iv_g[GRP], r_req_ready, sk_ov_g[GRP]})) & 1'b1);
+			assign sk_lo_b[gs_k] = |(((16'hCCD0) >> ({sk_sv_g[GRP], sk_iv_g[GRP], r_req_ready, sk_ov_g[GRP]})) & 1'b1);
 			assign sk_ls_b[gs_k] = |(((4'h8) >> ({sk_ir_g[GRP], sk_iv_g[GRP]})) & 1'b1);
 			wire sk_ss_b0, sk_ss_b1;
 			assign sk_ss_b0 = sk_sv_g[GRP];

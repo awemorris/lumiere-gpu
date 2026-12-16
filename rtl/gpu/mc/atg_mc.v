@@ -252,11 +252,16 @@ module atg_mc #(
 			tree_hold_r <= ({NCLIENT{quiesce}} & ~QUIESCE_EXEMPT) | dc_preempt;
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
+	/* Keep non-root clients held across a flush and a few cycles after it, as the generic build does. */
+	reg [9:0] flush_hold_sr;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			tree_hold_r <= {NCLIENT{1'b0}};
-		else
-			tree_hold_r <= ({NCLIENT{quiesce}} & ~QUIESCE_EXEMPT) | dc_preempt;
+		if (!rst_n) begin
+			flush_hold_sr <= 10'd0;
+			tree_hold_r   <= {NCLIENT{1'b0}};
+		end else begin
+			flush_hold_sr <= {flush_hold_sr[8:0], flush || (USE_FLUSH_REP != 0 && (|flush_rep))};
+			tree_hold_r   <= ({NCLIENT{quiesce || flush || (|flush_hold_sr)}} & ~QUIESCE_EXEMPT) | dc_preempt;
+		end
 	end
 `else
 	/* Keep non-root clients held until pipelined tree/router flush waves drain. */
