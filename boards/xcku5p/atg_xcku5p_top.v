@@ -93,8 +93,8 @@ module atg_xcku5p_top #(
 	localparam [31:0] LOCAL_BASE = 32'h80000000;	/* 1 GiB DDR4 at [30:0] -> [29:0] */
 	localparam [31:0] LOCAL_BYTES = 32'h40000000;
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
-	localparam real GCLK_DIVIDE = 3.750;		/* 1500 MHz / 3.75 = 400 MHz */
-	localparam [31:0] GCLK_HZ = 32'd400000000;
+	localparam real GCLK_DIVIDE = 5.000;		/* 1500 MHz / 5.00 = 300 MHz */
+	localparam [31:0] GCLK_HZ = 32'd300000000;
 
 	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, pclk_sel, mem_ready, irq;
 	wire [16:0] s_awaddr, s_araddr;

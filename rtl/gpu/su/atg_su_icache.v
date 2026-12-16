@@ -558,6 +558,13 @@ module atg_su_icache #(
 			rv_pipe <= rv;
 			rfill_pipe <= rfill;
 			rsel_pipe <= rsel;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			rfill <= from_fill;
+			rfill_rep <= {8{from_fill}};
+			rsel <= wsel;
+			rsel_a <= wsel;
+			rsel_b <= wsel;
+`else
 			if (take) begin
 				rfill <= from_fill;
 				rfill_rep <= {8{from_fill}};
@@ -565,6 +572,7 @@ module atg_su_icache #(
 				rsel_a <= wsel;
 				rsel_b <= wsel;
 			end
+`endif
 			if (st_idle_ll_r[0] && cam_v2_ll_r[0] && cam_hit_ll_r[0] && !inv_ctl)
 				last_line_r[8:0]        <= cam_line_r2[8:0];
 			if (st_idle_ll_r[1] && cam_v2_ll_r[1] && cam_hit_ll_r[1] && !inv_ctl)

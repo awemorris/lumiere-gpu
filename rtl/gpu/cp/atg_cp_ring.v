@@ -1287,6 +1287,15 @@ module atg_cp_ring #(
 	reg [7:0] buf_valid;
 	(* max_fanout = 16 *) reg [LA_W-1:0] buf_tag [0:7];
 	reg [LINE_BYTES*8-1:0] buf_data [0:7];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	initial begin : init_ku_buf_tag
+		integer init_bi;
+		for (init_bi = 0; init_bi < 8; init_bi = init_bi + 1) begin
+			buf_tag[init_bi]  = {LA_W{1'b0}};
+			buf_data[init_bi] = {(LINE_BYTES*8){1'b0}};
+		end
+	end
+`endif
 
 `ifdef SYNTH_KINTEX7
 	(* DONT_TOUCH = "TRUE" *) reg [2:0] pf_idx_r;
@@ -3497,12 +3506,12 @@ module atg_cp_ring #(
 		.O(save_rptr_bvc)
 	);
 	wire bvc_db, bvc_pre_rsp, bvc_arb_0, bvc_arb_1, bvc_arb_hw, bvc_arb_db, bv_clr_fsm;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h00F0CCAA)) u_bvc_db (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF0F0CCAA)) u_bvc_db (
 		.I0(doorbell[0]), .I1(doorbell[1]), .I2(doorbell[2]),
 		.I3(active_qid[0]), .I4(active_qid[1]),
 		.O(bvc_db)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFF888)) u_bvc_pre_rsp (
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFF8F8)) u_bvc_pre_rsp (
 		.I0(save_rptr_bvc), .I1(ctx_base_z_r), .I2(imm_rest_en),
 		.I3(q0_empty_r), .I4(rptr_save_en), .I5(rptr_rst_en),
 		.O(bvc_pre_rsp)
@@ -3514,7 +3523,7 @@ module atg_cp_ring #(
 		.I0(preempt_pending), .I1(preempt_active), .I2(run), .I3(halt), .I4(step_pend),
 		.O(bvc_arb_1)
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFE0E3254)) u_bvc_arb_hw (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0F0F3355)) u_bvc_arb_hw (
 		.I0(hw_sel[0]), .I1(hw_sel[1]), .I2(hw_sel[2]),
 		.I3(active_qid[0]), .I4(active_qid[1]),
 		.O(bvc_arb_hw)
@@ -3529,7 +3538,7 @@ module atg_cp_ring #(
 	genvar g_bvd;
 	generate
 		for (g_bvd = 0; g_bvd < 8; g_bvd = g_bvd + 1) begin : g_bv_next
-			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0000FFFE)) u_bv_d (
+			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h000000FE)) u_bv_d (
 				.I0(buf_valid[g_bvd]), .I1(bv_pf_hit[g_bvd]), .I2(bv_dm_hit[g_bvd]),
 				.I3(bvc_arb_db), .I4(bvc_pre_rsp), .O(bv_d_next[g_bvd])
 			);
@@ -3540,7 +3549,7 @@ module atg_cp_ring #(
 	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00008F8F00008F80)) u_hn_lut (
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h8C808C8C8C808C80)) u_hn_lut (
 		.I0(cur_hit_comb), .I1(1'b1), .I2(hn_hdr_en),
 		.I3(hn_set_other), .I4(hn_clr_other), .I5(hit_n_r),
 		.O(hit_n_next)
@@ -3621,18 +3630,18 @@ module atg_cp_ring #(
 	assign save_rptr_raw = |(((64'h00000000000000E0) >> ({st[3], st[1], st[0], preempt_pending, active_qid[1], active_qid[0]})) & 1'b1);
 	assign save_rptr_bvc = |(((64'h00000000000000E0) >> ({st[3], st[1], st[0], preempt_pending, active_qid[1], active_qid[0]})) & 1'b1);
 	wire bvc_db, bvc_pre_rsp, bvc_arb_0, bvc_arb_1, bvc_arb_hw, bvc_arb_db, bv_clr_fsm;
-	assign bvc_db = |(((32'h00F0CCAA) >> ({active_qid[1], active_qid[0], doorbell[2], doorbell[1], doorbell[0]})) & 1'b1);
-	assign bvc_pre_rsp = |(((64'hFFFFFFFFFFFFF888) >> ({rptr_rst_en, rptr_save_en, q0_empty_r, imm_rest_en, ctx_base_z_r, save_rptr_bvc})) & 1'b1);
+	assign bvc_db = |(((32'hF0F0CCAA) >> ({active_qid[1], active_qid[0], doorbell[2], doorbell[1], doorbell[0]})) & 1'b1);
+	assign bvc_pre_rsp = |(((64'hFFFFFFFFFFFFF8F8) >> ({rptr_rst_en, rptr_save_en, q0_empty_r, imm_rest_en, ctx_base_z_r, save_rptr_bvc})) & 1'b1);
 	assign bvc_arb_0 = |(((16'h0001) >> ({st[3], st[2], st[1], st[0]})) & 1'b1);
 	assign bvc_arb_1 = |(((32'h11110010) >> ({step_pend, halt, run, preempt_active, preempt_pending})) & 1'b1);
-	assign bvc_arb_hw = |(((32'hFE0E3254) >> ({active_qid[1], active_qid[0], hw_sel[2], hw_sel[1], hw_sel[0]})) & 1'b1);
+	assign bvc_arb_hw = |(((32'h0F0F3355) >> ({active_qid[1], active_qid[0], hw_sel[2], hw_sel[1], hw_sel[0]})) & 1'b1);
 	assign bvc_arb_db = |(((16'hEAAA) >> ({bvc_arb_hw, bvc_arb_1, bvc_arb_0, bvc_db})) & 1'b1);
 	assign bv_clr_fsm = |(((8'hFE) >> ({ring_core_rst_high, bvc_pre_rsp, bvc_arb_db})) & 1'b1);
 	wire [7:0] bv_d_next;
 	genvar g_bvd;
 	generate
 		for (g_bvd = 0; g_bvd < 8; g_bvd = g_bvd + 1) begin : g_bv_next
-			assign bv_d_next[g_bvd] = |(((32'h0000FFFE) >> ({bvc_pre_rsp, bvc_arb_db, bv_dm_hit[g_bvd], bv_pf_hit[g_bvd], buf_valid[g_bvd]})) & 1'b1);
+			assign bv_d_next[g_bvd] = |(((32'h000000FE) >> ({bvc_pre_rsp, bvc_arb_db, bv_dm_hit[g_bvd], bv_pf_hit[g_bvd], buf_valid[g_bvd]})) & 1'b1);
 		end
 	endgenerate
 
@@ -3640,7 +3649,7 @@ module atg_cp_ring #(
 	wire hn_set_other = (pa_we_adv && (&want_word) && next_hit_r) || dm_wr_lo;
 	wire hn_clr_other = (pa_we_adv && (&want_word) && !next_hit_r) || bvc_db;
 	wire hit_n_next;
-	assign hit_n_next = |(((64'h00008F8F00008F80) >> ({hit_n_r, hn_clr_other, hn_set_other, hn_hdr_en, 1'b1, cur_hit_comb})) & 1'b1);
+	assign hit_n_next = |(((64'h8C808C8C8C808C80) >> ({hit_n_r, hn_clr_other, hn_set_other, hn_hdr_en, 1'b1, cur_hit_comb})) & 1'b1);
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high)
 			hit_n_r <= 1'b0;
@@ -4036,7 +4045,7 @@ module atg_cp_ring #(
 			pm_rr_r     <= (prio_mode == 4'd2);
 `ifdef SYNTH_KINTEX7
 			ctx_base_z_r <= (ctx_base == 32'd0);
-			if (we_b0lo_b[0]) base[0][15:0]  <= (base[0][15:0]  & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0]);
+			if (we_b0lo_b[0]) base[0][15:0]  <= ((base[0][15:0]  & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0])) & ((GHCI_ONLY != 0) ? 16'hFFFF : 16'hFFE0);
 			if (we_b0lo_b[1]) base[0][31:16] <=  (base[0][31:16] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
 			if (we_b0hi_b[0]) base[0][47:32] <=  (base[0][47:32] & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0]);
 			if (we_b0hi_b[1]) base[0][63:48] <=  (base[0][63:48] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
@@ -4101,7 +4110,7 @@ module atg_cp_ring #(
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			ctx_base_z_r <= (ctx_base == 32'd0);
-			if (we_b0lo_b[0]) base[0][15:0]  <= (base[0][15:0]  & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0]);
+			if (we_b0lo_b[0]) base[0][15:0]  <= ((base[0][15:0]  & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0])) & ((GHCI_ONLY != 0) ? 16'hFFFF : 16'hFFE0);
 			if (we_b0lo_b[1]) base[0][31:16] <=  (base[0][31:16] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
 			if (we_b0hi_b[0]) base[0][47:32] <=  (base[0][47:32] & ~wmask_a[15:0])  | (wdata_a[15:0]  & wmask_a[15:0]);
 			if (we_b0hi_b[1]) base[0][63:48] <=  (base[0][63:48] & ~wmask_a[31:16]) | (wdata_a[31:16] & wmask_a[31:16]);
@@ -4224,7 +4233,7 @@ module atg_cp_ring #(
 	wire idle_save_c = preempt_pending && aqid_nz_b[0] && !ctx_base_zero;
 	wire idle_rest_c = !idle_save_c && preempt_act_b[0] && q0_empty_b[1] && !ctx_base_zero;
 	wire idle_np, idle_hw, idle_age3, idle_hdr_c;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00FF57FF57FF57)) u_idle_np (
+	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000575757575757)) u_idle_np (
 		.I0(preempt_pending), .I1(active_qid[0]), .I2(active_qid[1]),
 		.I3(ctx_base_zero), .I4(preempt_act_b[0]), .I5(q0_empty_b[1]),
 		.O(idle_np)
@@ -4320,7 +4329,7 @@ module atg_cp_ring #(
 	wire idle_save_c = preempt_pending && aqid_nz_b[0] && !ctx_base_zero;
 	wire idle_rest_c = !idle_save_c && preempt_act_b[0] && q0_empty_b[1] && !ctx_base_zero;
 	wire idle_np, idle_hw, idle_age3, idle_hdr_c;
-	assign idle_np = |(((64'hFF00FF57FF57FF57) >> ({q0_empty_b[1], preempt_act_b[0], ctx_base_zero, active_qid[1], active_qid[0], preempt_pending})) & 1'b1);
+	assign idle_np = |(((64'h0000575757575757) >> ({q0_empty_b[1], preempt_act_b[0], ctx_base_zero, active_qid[1], active_qid[0], preempt_pending})) & 1'b1);
 	assign idle_hw = |(((32'hFEDC3210) >> ({hw_sel[2], hw_sel[1], hw_sel[0], active_qid[1], active_qid[0]})) & 1'b1);
 	assign idle_age3 = |(((4'h8) >> ({pa_hdr_age[1], pa_hdr_age[0]})) & 1'b1);
 	assign idle_hdr_c = |(((64'hF200000000000000) >> ({idle_age3, idle_hw, idle_np, step_pend, halt, run})) & 1'b1);
@@ -5075,9 +5084,12 @@ module atg_cp_ring #(
 				2'd2: if (pa_hdr_en2) pa_hdr_age <= 2'd3;
 				default: ;
 			endcase
-			if (ph_age1_ce[0]) pa_hdr_lo_r[15:0] <= {ph_c0 ? ph_s1_1 : ph_s1_0, ph_s0};
+			if (ph_age1_ce[0]) begin
+				pa_hdr_lo_r[9:0]   <= {ph_s0, base_act_r[1:0]};
+				pa_hdr_lo_r[17:10] <= ph_c0 ? ph_s1_1 : ph_s1_0;
+			end
 			if (ph_age1_ce[1]) begin
-				pa_hdr_lo_r[23:16] <= {ph_c1 ? ph_s2_1 : ph_s2_0, base_act_r[1:0]};
+				pa_hdr_lo_r[23:18] <= ph_c1 ? ph_s2_1 : ph_s2_0;
 				pa_hdr_c2_r0       <= ph_c2;
 				pa_hdr_c2_r1       <= ph_c2;
 			end
@@ -5103,9 +5115,12 @@ module atg_cp_ring #(
 				2'd2: if (pa_hdr_en2) pa_hdr_age <= 2'd3;
 				default: ;
 			endcase
-			if (ph_age1_ce[0]) pa_hdr_lo_r[15:0] <= {ph_c0 ? ph_s1_1 : ph_s1_0, ph_s0};
+			if (ph_age1_ce[0]) begin
+				pa_hdr_lo_r[9:0]   <= {ph_s0, base_act_r[1:0]};
+				pa_hdr_lo_r[17:10] <= ph_c0 ? ph_s1_1 : ph_s1_0;
+			end
 			if (ph_age1_ce[1]) begin
-				pa_hdr_lo_r[23:16] <= {ph_c1 ? ph_s2_1 : ph_s2_0, base_act_r[1:0]};
+				pa_hdr_lo_r[23:18] <= ph_c1 ? ph_s2_1 : ph_s2_0;
 				pa_hdr_c2_r0       <= ph_c2;
 				pa_hdr_c2_r1       <= ph_c2;
 			end

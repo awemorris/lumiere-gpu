@@ -834,7 +834,16 @@ module atg_cp_disp #(
 `endif
 
 	/* 256-byte I2C payload buffer (0x57 I2C_XFER) */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* ram_style = "distributed" *) reg [7:0]  i2c_buf [0:255];
+	integer ku_i2ci;
+	initial begin
+		for (ku_i2ci = 0; ku_i2ci < 256; ku_i2ci = ku_i2ci + 1)
+			i2c_buf[ku_i2ci] = 8'd0;
+	end
+`else
 	reg [7:0]  i2c_buf [0:255];
+`endif
 	reg [15:0] i2c_status_r;
 	reg [2:0]  i2c_sub_st;
 	reg [2:0]  i2c_step_id;
@@ -1180,10 +1189,12 @@ module atg_cp_disp #(
 			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
 			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
 			lb_wdata <= 512'd0; lb_rdata <= 512'd0; lb_wbe <= 64'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (HAS_I2C != 0) begin
 				for (ii = 0; ii < 256; ii = ii + 1)
 					i2c_buf[ii] <= 8'd0;
 			end
+`endif
 		end else begin
 			d_we <= 1'b0;
 			flip_valid <= 1'b0;

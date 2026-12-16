@@ -1110,7 +1110,7 @@ module atg_mc #(
 		assign l2_idle = 1'b1;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		localparam integer N_NL2_W  = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1;
-		localparam integer N_NL2_S  = 4;
+		localparam integer N_NL2_S  = 16;
 		localparam integer NL2_SW   = (N_NL2_W + N_NL2_S - 1) / N_NL2_S;
 		wire [N_NL2_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host};
 		wire [N_NL2_W-1:0] nl2_out_vec;
@@ -1119,7 +1119,7 @@ module atg_mc #(
 		for (g_nl2 = 0; g_nl2 < N_NL2_S; g_nl2 = g_nl2 + 1) begin : g_nl2_sk
 			localparam integer B0 = g_nl2 * NL2_SW;
 			localparam integer BW = (B0 + NL2_SW <= N_NL2_W) ? NL2_SW : (N_NL2_W - B0);
-			(* keep = "true" *) wire nl2_out_rdy_s = axi_req_ready;
+			(* keep = "true", max_fanout = 16 *) wire nl2_out_rdy_s = axi_req_ready;
 			am_skid #(.WIDTH(BW), .RST_DATA(0)) u_nol2_skid (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(g_valid), .in_ready(nl2_in_rdy[g_nl2]),
@@ -1128,13 +1128,22 @@ module atg_mc #(
 				.out_data(nl2_out_vec[B0 +: BW])
 			);
 		end
+		wire [7:0] nl2_key_out;
+		wire       nl2_key_in_rdy_un, nl2_key_out_v_un;
+		am_skid #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_skid (
+			.clk(clk), .rst_n(rst_n),
+			.in_valid(g_valid), .in_ready(nl2_key_in_rdy_un),
+			.in_data(g_user[15:8]),
+			.out_valid(nl2_key_out_v_un), .out_ready(axi_req_ready),
+			.out_data(nl2_key_out)
+		);
 		assign g_ready = nl2_in_rdy[0];
 		assign axi_req_valid = nl2_out_v[0];
 		assign {axi_req_write, axi_req_line, axi_req_be, axi_req_wdata, axi_req_user, axi_req_id} = nl2_out_vec;
-		assign axi_req_key = axi_req_user[15:8];
+		assign axi_req_key = nl2_key_out;
 		assign l2_idle = !nl2_out_v[0];
 		assign l2_flush_done = 1'b1;
-		wire unused_nl2_ctl = &{1'b0, nl2_in_rdy[N_NL2_S-1:1], nl2_out_v[N_NL2_S-1:1]};
+		wire unused_nl2_ctl = &{1'b0, nl2_in_rdy[N_NL2_S-1:1], nl2_out_v[N_NL2_S-1:1], nl2_key_in_rdy_un, nl2_key_out_v_un};
 `else
 		/* Split read and write skids so DC/read traffic never stalls behind w_busy writes. */
 		localparam integer N_NL2_WW = LA_W + LINE_BYTES + LINE_BITS + UW + 1;
@@ -1357,7 +1366,7 @@ module atg_mc #(
 		for (g_aws = 0; g_aws < AX_SKS; g_aws = g_aws + 1) begin : g_aw_skid_s
 			localparam B0 = g_aws * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
+			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(aw_sk_out_val), .I1(m_awready), .I2(ax_wr_take), .I3(aw_sk_val),
 				.O(aw_lo_b[g_aws])
 			);
@@ -1415,7 +1424,7 @@ module atg_mc #(
 		for (g_ars = 0; g_ars < AX_SKS; g_ars = g_ars + 1) begin : g_ar_skid_s
 			localparam B0 = g_ars * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_lo (
+			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(ar_sk_out_val), .I1(m_arready), .I2(ax_rd_take), .I3(ar_sk_val),
 				.O(ar_lo_b[g_ars])
 			);
@@ -1864,6 +1873,10 @@ module atg_mc #(
 	reg [AX_SKW-1:0] aw_sk_out_d, aw_sk_d;
 	reg ar_sk_in_rdy, ar_sk_out_val, ar_sk_val;
 	reg [AX_SKW-1:0] ar_sk_out_d, ar_sk_d;
+	initial begin : init_ku_ax_skid
+		aw_sk_d = {AX_SKW{1'b0}};
+		ar_sk_d = {AX_SKW{1'b0}};
+	end
 
 	wire [2:0] wv_g, wr_g, wb_g, mw_g;
 	wire rv_g, rr_g;
@@ -1924,7 +1937,7 @@ module atg_mc #(
 		for (g_aws = 0; g_aws < AX_SKS; g_aws = g_aws + 1) begin : g_aw_skid_s
 			localparam B0 = g_aws * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
-			assign aw_lo_b[g_aws] = |(((16'hF8CC) >> ({aw_sk_val, ax_wr_take, m_awready, aw_sk_out_val})) & 1'b1);
+			assign aw_lo_b[g_aws] = |(((16'hCCD0) >> ({aw_sk_val, ax_wr_take, m_awready, aw_sk_out_val})) & 1'b1);
 			assign aw_ls_b[g_aws] = |(((4'h8) >> ({aw_sk_in_rdy, ax_wr_take})) & 1'b1);
 			assign aw_ss_b[g_aws] = aw_sk_val;
 			wire [BW-1:0] aw_nxt;
@@ -1972,7 +1985,7 @@ module atg_mc #(
 		for (g_ars = 0; g_ars < AX_SKS; g_ars = g_ars + 1) begin : g_ar_skid_s
 			localparam B0 = g_ars * 14;
 			localparam BW = (B0 + 14 <= AX_SKW) ? 14 : (AX_SKW - B0);
-			assign ar_lo_b[g_ars] = |(((16'hF8CC) >> ({ar_sk_val, ax_rd_take, m_arready, ar_sk_out_val})) & 1'b1);
+			assign ar_lo_b[g_ars] = |(((16'hCCD0) >> ({ar_sk_val, ax_rd_take, m_arready, ar_sk_out_val})) & 1'b1);
 			assign ar_ls_b[g_ars] = |(((4'h8) >> ({ar_sk_in_rdy, ax_rd_take})) & 1'b1);
 			assign ar_ss_b[g_ars] = ar_sk_val;
 			wire [BW-1:0] ar_nxt;

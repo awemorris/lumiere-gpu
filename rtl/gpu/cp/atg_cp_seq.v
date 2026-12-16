@@ -963,7 +963,7 @@ module atg_cp_seq #(
 			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001))            u_z118  (.I0(d[8]), .I1(d[9]), .I2(d[10]), .I3(d[11]), .O(d_z11_8));
 			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h7FFFFFFF))        u_nz24  (.I0(z_g[2]), .I1(z_g[3]), .I2(z_g[4]), .I3(z_g[5]), .I4(d_z11_8), .O(pchk_nz24[g_pc]));
 			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h00000600005FFC10)) u_offok (.I0(d[2]), .I1(d[3]), .I2(d[4]), .I3(d[5]), .I4(d[6]), .I5(d[7]), .O(off_hi_ok));
-			(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hEF))               u_obad  (.I0(d[0]), .I1(d[1]), .I2(off_hi_ok), .O(pchk_off_bad[g_pc]));
+			(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'h0F))               u_obad  (.I0(d[0]), .I1(d[1]), .I2(off_hi_ok), .O(pchk_off_bad[g_pc]));
 
 			genvar g_kb;
 			for (g_kb = 0; g_kb < 5; g_kb = g_kb + 1) begin : g_qk_lo
@@ -1018,7 +1018,7 @@ module atg_cp_seq #(
 			assign d_z11_8 = |(((16'h0001) >> ({d[11], d[10], d[9], d[8]})) & 1'b1);
 			assign pchk_nz24[g_pc] = |(((32'h7FFFFFFF) >> ({d_z11_8, z_g[5], z_g[4], z_g[3], z_g[2]})) & 1'b1);
 			assign off_hi_ok = |(((64'h00000600005FFC10) >> ({d[7], d[6], d[5], d[4], d[3], d[2]})) & 1'b1);
-			assign pchk_off_bad[g_pc] = |(((8'hEF) >> ({off_hi_ok, d[1], d[0]})) & 1'b1);
+			assign pchk_off_bad[g_pc] = |(((8'h0F) >> ({off_hi_ok, d[1], d[0]})) & 1'b1);
 
 			genvar g_kb;
 			for (g_kb = 0; g_kb < 5; g_kb = g_kb + 1) begin : g_qk_lo
@@ -1147,8 +1147,8 @@ module atg_cp_seq #(
 	wire qca_wait_cond = (st_c == Q_QCAPS_WAIT) && !f_busy;
 	wire qca_exec_cond_lo = st_exec_qca_lo && !seq_abort_b[0] && !nop_r && is_query_caps_r && !qc_align_err && !qc_zero_r;
 	wire qca_exec_cond_hi = st_exec_qca_hi && !seq_abort_b[1] && !nop_r && is_query_caps_r && !qc_align_err && !qc_zero_r;
-	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hEA)) u_qcalo (.I0(qca_wait_cond), .I1(qca_exec_cond_lo), .I2(exec_go_b[0]), .O(qca_ce_lo));
-	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hEA)) u_qcahi (.I0(qca_wait_cond), .I1(qca_exec_cond_hi), .I2(exec_go_b[0]), .O(qca_ce_hi));
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hEE)) u_qcalo (.I0(qca_wait_cond), .I1(qca_exec_cond_lo), .I2(exec_go_b[0]), .O(qca_ce_lo));
+	(* DONT_TOUCH = "TRUE" *) LUT3 #(.INIT(8'hEE)) u_qcahi (.I0(qca_wait_cond), .I1(qca_exec_cond_hi), .I2(exec_go_b[0]), .O(qca_ce_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire st_exec_qca_lo, st_exec_qca_hi;
 	assign st_exec_qca_lo = |(((16'h0004) >> ({st_c[3], st_c[2], st_c[1], st_c[0]})) & 1'b1);
@@ -1156,8 +1156,8 @@ module atg_cp_seq #(
 	wire qca_wait_cond = (st_c == Q_QCAPS_WAIT) && !f_busy;
 	wire qca_exec_cond_lo = st_exec_qca_lo && !seq_abort_b[0] && !nop_r && is_query_caps_r && !qc_align_err && !qc_zero_r;
 	wire qca_exec_cond_hi = st_exec_qca_hi && !seq_abort_b[1] && !nop_r && is_query_caps_r && !qc_align_err && !qc_zero_r;
-	assign qca_ce_lo = |(((8'hEA) >> ({exec_go_b[0], qca_exec_cond_lo, qca_wait_cond})) & 1'b1);
-	assign qca_ce_hi = |(((8'hEA) >> ({exec_go_b[0], qca_exec_cond_hi, qca_wait_cond})) & 1'b1);
+	assign qca_ce_lo = |(((8'hEE) >> ({exec_go_b[0], qca_exec_cond_lo, qca_wait_cond})) & 1'b1);
+	assign qca_ce_hi = |(((8'hEE) >> ({exec_go_b[0], qca_exec_cond_hi, qca_wait_cond})) & 1'b1);
 `elsif SYNTH_ASIC
 	wire qca_exec_en = (st_c == Q_EXEC) && !seq_abort && !nop_rep[3] && is_qcaps_rep_r[1] && !qc_alerr_rep_r[1] && !qc_zero_rep_r[1];
 	wire qca_wait_en = (st_c == Q_QCAPS_WAIT) && !f_busy;
@@ -2277,20 +2277,20 @@ module atg_cp_seq #(
 	wire pay_bad_inv_fatal_k7 = 1'b0;
 	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && seq_cli_fault_pay) || (ku_inv_nop_last && ku_inv_raw_c);
 	wire [3:0] pay_nx_c;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0EFF0EFF)) u_pnx0 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hEEFFEEFF)) u_pnx0 (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0F0E0F0E)) u_pnx1 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hEFEEEFEE)) u_pnx1 (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[1])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h0E0E0E0E)) u_pnx2 (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hEEEEEEEE)) u_pnx2 (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[2])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h01000000)) u_pnx3 (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[3])
 	);
 	wire pay_is_idle_c;
-	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF000F000)) u_p_idle (
+	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h10001000)) u_p_idle (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_is_idle_c)
 	);
 
@@ -2303,7 +2303,7 @@ module atg_cp_seq #(
 	genvar g_exn;
 	generate
 		for (g_exn = 0; g_exn < 4; g_exn = g_exn + 1) begin : g_exec_nx
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCA00 | ({16{Q_EXEC[g_exn]}} & 16'h000F))) u_exnx (
+			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCAC0 | ({16{Q_EXEC[g_exn]}} & 16'h000F))) u_exnx (
 				.I0(exec_done_st_r[g_exn]), .I1(exec_alt_nx[g_exn]), .I2(exec_spec_c), .I3(exec_go_b[0]),
 				.O(exec_nx_c[g_exn])
 			);
@@ -2427,13 +2427,13 @@ module atg_cp_seq #(
 	wire pay_bad_inv_fatal_k7 = 1'b0;
 	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && seq_cli_fault_pay) || (ku_inv_nop_last && ku_inv_raw_c);
 	wire [3:0] pay_nx_c;
-	assign pay_nx_c[0] = |(((32'h0EFF0EFF) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
-	assign pay_nx_c[1] = |(((32'h0F0E0F0E) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
-	assign pay_nx_c[2] = |(((32'h0E0E0E0E) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_nx_c[0] = |(((32'hEEFFEEFF) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_nx_c[1] = |(((32'hEFEEEFEE) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_nx_c[2] = |(((32'hEEEEEEEE) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
 	wire ku_bar_en = is_barrier_r && pay_done_c && !pay_nop_eff_k7;
 	assign pay_nx_c[3] = ku_bar_en && !ku_dead_g0 && !ku_dead_g1;
 	wire pay_is_idle_c;
-	assign pay_is_idle_c = |(((32'hF000F000) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_is_idle_c = |(((32'h10001000) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
 
 	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
 	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
@@ -2444,7 +2444,7 @@ module atg_cp_seq #(
 	genvar g_exn;
 	generate
 		for (g_exn = 0; g_exn < 4; g_exn = g_exn + 1) begin : g_exec_nx
-			assign exec_nx_c[g_exn] = |(((16'hCA00 | ({16{Q_EXEC[g_exn]}} & 16'h000F)) >> ({exec_go_b[0], exec_spec_c, exec_alt_nx[g_exn], exec_done_st_r[g_exn]})) & 1'b1);
+			assign exec_nx_c[g_exn] = |(((16'hCAC0 | ({16{Q_EXEC[g_exn]}} & 16'h000F)) >> ({exec_go_b[0], exec_spec_c, exec_alt_nx[g_exn], exec_done_st_r[g_exn]})) & 1'b1);
 		end
 	endgenerate
 	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?

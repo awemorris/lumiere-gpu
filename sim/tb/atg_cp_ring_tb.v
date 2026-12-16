@@ -25,6 +25,9 @@ module ring_bench #(
 	parameter CLASS_V = 1,
 	parameter LINE_BYTES = 32,
 	parameter LINE_SHIFT = 5,
+	parameter GHCI_ONLY = 0,
+	parameter [31:0] RING_BASE = 32'h00000400,
+	parameter MEM_WORDS = 4096,
 	parameter SEED = 1
 ) (
 	input wire clk,
@@ -34,7 +37,7 @@ module ring_bench #(
 
 	localparam LA = 32 - LINE_SHIFT;
 	localparam LB = LINE_BYTES * 8;
-	localparam [31:0] BASE = 32'h00000400;
+	localparam [31:0] BASE = RING_BASE;
 	localparam NW = 1024;	/* RING_SIZE 4096 bytes (4 KiB) */
 
 	reg hcr_we = 0;
@@ -56,7 +59,7 @@ module ring_bench #(
 	wire [7:0] req_tag, rsp_tag;
 	reg core_rst_n = 1;
 
-	atg_cp_ring #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .CLASS_V(CLASS_V)) dut (
+	atg_cp_ring #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .CLASS_V(CLASS_V), .GHCI_ONLY(GHCI_ONLY)) dut (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(core_rst_n && rst_n),
 		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx), .hcr_ridx_rep(60'd0), .hcr_rdata(hcr_rdata),
@@ -72,7 +75,7 @@ module ring_bench #(
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
-	amb_mem #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .MEM_WORDS(4096),
+	amb_mem #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .MEM_WORDS(MEM_WORDS),
 		.SEED(SEED)) mem (
 		.clk(clk), .rst_n(rst_n),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
@@ -108,9 +111,15 @@ module ring_bench #(
 		input [5:0] op;
 		input [7:0] n;
 		reg [31:0] d;
+		reg [7:0] ghci_dw;
 		integer i;
 		begin
-			d = {1'b0, vendor, op, 8'h5A ^ wp[7:0], 8'h00, n};
+			if (GHCI_ONLY != 0) begin
+				ghci_dw = n + 8'd1;
+				d = {8'h00, 8'h5A ^ wp[7:0], ghci_dw, 8'h20};
+			end else begin
+				d = {1'b0, vendor, op, 8'h5A ^ wp[7:0], 8'h00, n};
+			end
 			put(d);
 			nq[nq_tail % 16384] = {n == 0, d};
 			nq_tail = nq_tail + 1;
@@ -143,12 +152,28 @@ module ring_bench #(
 	task pad_if;
 		input integer room;
 		reg [31:0] r;
+		integer j;
 		begin
 			if (NW - wp < room) begin
-				r = NW - wp - 1;
-				put({2'b11, 14'd0, r[15:0]});
-				wp = 0;
-				packets = packets + 1;
+				if (GHCI_ONLY != 0) begin
+					/* Class-3 PAD is ignored under GHCI_ONLY=1; emit NOP spanning remaining dwords. */
+					r = NW - wp;
+					put({16'd0, r[7:0], 8'h00});
+					nq[nq_tail % 16384] = {r == 1, {16'd0, r[7:0], 8'h00}};
+					nq_tail = nq_tail + 1;
+					for (j = 1; j < r; j = j + 1) begin
+						put(32'd0);
+						nq[nq_tail % 16384] = {j == r - 1, 32'd0};
+						nq_tail = nq_tail + 1;
+					end
+					wp = 0;
+					packets = packets + 1;
+				end else begin
+					r = NW - wp - 1;
+					put({2'b11, 14'd0, r[15:0]});
+					wp = 0;
+					packets = packets + 1;
+				end
 			end
 		end
 	endtask
@@ -226,10 +251,25 @@ module ring_bench #(
 		repeat (2) @(negedge clk);
 		hcr_write(GHCI_REG_RING_BASE_LO[11:0], BASE | 32'h1F);
 		hcr_write(GHCI_REG_RING_SIZE[11:0], 32'd4096);	/* 4 KiB */
+		@(negedge clk);
 		hcr_read(GHCI_REG_RING_BASE_LO[11:0], v);
-		if (v !== BASE) begin
-			errors = errors + 1;
-			$display("FAIL atg_cp_ring: RING_BASE %h", v);
+		if (GHCI_ONLY != 0) begin
+			if (v !== (BASE | 32'h1F)) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_ring: GHCI_ONLY RING_BASE masked %h (expected %h)", v, BASE | 32'h1F);
+			end
+			hcr_write(GHCI_REG_RING_BASE_LO[11:0], BASE);
+			@(negedge clk);
+			hcr_read(GHCI_REG_RING_BASE_LO[11:0], v);
+			if (v !== BASE) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_ring: GHCI_ONLY RING_BASE reload %h", v);
+			end
+		end else begin
+			if (v !== BASE) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_ring: RING_BASE %h", v);
+			end
 		end
 		hcr_read(GHCI_REG_RING_SIZE[11:0], v);
 		if (v !== 32'd4096) begin
@@ -335,9 +375,23 @@ module ring_bench #(
 			$display("PASS atg_cp_ring.halt");
 		e0 = errors;
 
+		/* idle_resume: resume from R_IDLE with RPTR != 0 at an arbitrary ring offset. */
+		hcr_read(GHCI_REG_RING_RPTR[11:0], v);
+		if (v == 0 || busy) begin
+			errors = errors + 1;
+			$display("FAIL atg_cp_ring.idle_resume: precond rptr=%0d busy=%b", v, busy);
+		end
+		pad_if(8);
+		pkt_n(1'b0, 6'd1, 8'd5);
+		doorbell();
+		drain("idle_resume");
+		if (errors == e0)
+			$display("PASS atg_cp_ring.idle_resume");
+		e0 = errors;
+
 		/* fault: a header whose n passes WPTR; or class V without a CPU. */
 		hcr_read(GHCI_REG_RING_RPTR[11:0], v);
-		if (CLASS_V == 0) begin
+		if (CLASS_V == 0 && GHCI_ONLY == 0) begin
 			put({2'b10, 6'd0, 8'h99, 16'd1});
 			put(32'd0);
 			doorbell();
@@ -365,15 +419,28 @@ module ring_bench #(
 			drain("fault");
 			hcr_read(GHCI_REG_RING_RPTR[11:0], v);
 		end
-		put({2'b00, 6'd1, 8'h77, 8'd0, 8'd6});
-		put(32'd1);
-		doorbell();
-		repeat (100) @(negedge clk);
-		if (faults != 1 || fault_kind !== GHCI_FAULT_KIND_BAD_REG || fault_tag !== 8'h77 ||
-		    fault_addr !== BASE + v * 4 || nq_head != nq_tail || busy) begin
-			errors = errors + 1;
-			$display("FAIL atg_cp_ring.fault: %0d faults kind %h tag %h addr %h", faults,
-				fault_kind, fault_tag, fault_addr);
+		if (GHCI_ONLY != 0) begin
+			put({16'd0, 8'd7, 8'h20});
+			put(32'd1);
+			doorbell();
+			repeat (100) @(negedge clk);
+			if (faults != 1 || fault_kind !== GHCI_FAULT_KIND_BAD_REG || fault_tag !== 8'd0 ||
+			    fault_addr !== BASE + v * 4 || nq_head != nq_tail || busy) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_ring.fault: %0d faults kind %h tag %h addr %h", faults,
+					fault_kind, fault_tag, fault_addr);
+			end
+		end else begin
+			put({2'b00, 6'd1, 8'h77, 8'd0, 8'd6});
+			put(32'd1);
+			doorbell();
+			repeat (100) @(negedge clk);
+			if (faults != 1 || fault_kind !== GHCI_FAULT_KIND_BAD_REG || fault_tag !== 8'h77 ||
+			    fault_addr !== BASE + v * 4 || nq_head != nq_tail || busy) begin
+				errors = errors + 1;
+				$display("FAIL atg_cp_ring.fault: %0d faults kind %h tag %h addr %h", faults,
+					fault_kind, fault_tag, fault_addr);
+			end
 		end
 		hcr_read(GHCI_REG_RING_RPTR[11:0], k);
 		if (k != v) begin
@@ -394,15 +461,22 @@ module atg_cp_ring_tb;
 	ring_bench #(.CLASS_V(1), .SEED(11)) b1 (.clk(clk), .rst_n(rst_n));
 	ring_bench #(.CLASS_V(0), .LINE_BYTES(64), .LINE_SHIFT(6), .SEED(12)) b0 (
 		.clk(clk), .rst_n(rst_n));
+	ring_bench #(.CLASS_V(0), .LINE_BYTES(64), .LINE_SHIFT(6),
+		.RING_BASE(32'h0003F800), .MEM_WORDS(67584), .SEED(13)) b_hi (
+		.clk(clk), .rst_n(rst_n));
+	ring_bench #(.CLASS_V(0), .LINE_BYTES(64), .LINE_SHIFT(6), .GHCI_ONLY(1),
+		.RING_BASE(32'h00001400), .MEM_WORDS(4096), .SEED(14)) b_ghci (
+		.clk(clk), .rst_n(rst_n));
 
 	initial begin
 		repeat (3) @(posedge clk);
 		rst_n = 1;
-		wait (b1.done && b0.done);
-		if (b1.errors == 0 && b0.errors == 0)
+		wait (b1.done && b0.done && b_hi.done && b_ghci.done);
+		if (b1.errors == 0 && b0.errors == 0 && b_hi.errors == 0 && b_ghci.errors == 0)
 			$display("PASS atg_cp_ring");
 		else
-			$display("FAIL atg_cp_ring: %0d + %0d errors", b1.errors, b0.errors);
+			$display("FAIL atg_cp_ring: %0d + %0d + %0d + %0d errors",
+				b1.errors, b0.errors, b_hi.errors, b_ghci.errors);
 		$finish;
 	end
 

@@ -2337,10 +2337,10 @@ module atg_cp #(
 	(* max_fanout = 16, extract_reset = "no" *) reg [31:0] rs_out_data, rs_skid_data;
 	wire [1:0] rs_load_out_b, rs_load_skid_b, rs_skid_sel_b;
 	wire rs_load_skid_raw = s_n_valid_raw && rs_in_ready;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_rslo0 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_rslo0 (
 		.I0(rs_out_valid), .I1(s_n_ready), .I2(s_n_valid_raw), .I3(rs_skid_valid), .O(rs_load_out_b[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_rslo1 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_rslo1 (
 		.I0(rs_out_valid), .I1(s_n_ready), .I2(s_n_valid_raw), .I3(rs_skid_valid), .O(rs_load_out_b[1])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rsls0 (.I0(rs_load_skid_raw), .O(rs_load_skid_b[0]));
@@ -2397,8 +2397,8 @@ module atg_cp #(
 	(* max_fanout = 16, extract_reset = "no" *) reg [31:0] rs_out_data, rs_skid_data;
 	wire [1:0] rs_load_out_b, rs_load_skid_b, rs_skid_sel_b;
 	wire rs_load_skid_raw = s_n_valid_raw && rs_in_ready;
-	assign rs_load_out_b[0] = |(((16'hF8CC) >> ({rs_skid_valid, s_n_valid_raw, s_n_ready, rs_out_valid})) & 1'b1);
-	assign rs_load_out_b[1] = |(((16'hF8CC) >> ({rs_skid_valid, s_n_valid_raw, s_n_ready, rs_out_valid})) & 1'b1);
+	assign rs_load_out_b[0] = |(((16'hCCD0) >> ({rs_skid_valid, s_n_valid_raw, s_n_ready, rs_out_valid})) & 1'b1);
+	assign rs_load_out_b[1] = |(((16'hCCD0) >> ({rs_skid_valid, s_n_valid_raw, s_n_ready, rs_out_valid})) & 1'b1);
 	assign rs_load_skid_b[0] = rs_load_skid_raw;
 	assign rs_load_skid_b[1] = rs_load_skid_raw;
 	assign rs_skid_sel_b[0] = rs_skid_valid;
@@ -2583,10 +2583,10 @@ module atg_cp #(
 	wire [6:0] fw_side_next = fw_skid_sel_b[0] ? fw_skid_side : fw_side;
 	wire [1:0] fw_load_out_b, fw_load_skid_b, fw_skid_sel_b;
 	wire fw_load_skid_raw = fw_valid && fw_in_ready;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_fwlo0 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_fwlo0 (
 		.I0(fw_out_valid), .I1(s_fw_ready), .I2(fw_valid), .I3(fw_skid_valid), .O(fw_load_out_b[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF8CC)) u_fwlo1 (
+	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_fwlo1 (
 		.I0(fw_out_valid), .I1(s_fw_ready), .I2(fw_valid), .I3(fw_skid_valid), .O(fw_load_out_b[1])
 	);
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fwls0 (.I0(fw_load_skid_raw), .O(fw_load_skid_b[0]));
@@ -2650,8 +2650,8 @@ module atg_cp #(
 	wire [6:0] fw_side_next = fw_skid_sel_b[0] ? fw_skid_side : fw_side;
 	wire [1:0] fw_load_out_b, fw_load_skid_b, fw_skid_sel_b;
 	wire fw_load_skid_raw = fw_valid && fw_in_ready;
-	assign fw_load_out_b[0] = |(((16'hF8CC) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);
-	assign fw_load_out_b[1] = |(((16'hF8CC) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);
+	assign fw_load_out_b[0] = |(((16'hCCD0) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);
+	assign fw_load_out_b[1] = |(((16'hCCD0) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);
 	assign fw_load_skid_b[0] = fw_load_skid_raw;
 	assign fw_load_skid_b[1] = fw_load_skid_raw;
 	assign fw_skid_sel_b[0] = fw_skid_valid;

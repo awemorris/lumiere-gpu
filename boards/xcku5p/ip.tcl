@@ -54,10 +54,18 @@ make atg_xcku5p_pcie_ip xilinx.com:ip:xdma:4.2 [list \
 	CONFIG.pf0_class_code_interface 00 \
 	CONFIG.pf0_bar0_enabled true \
 	CONFIG.pf0_bar0_type Memory \
+	CONFIG.pf0_bar0_64bit true \
 	CONFIG.pf0_bar0_scale Kilobytes \
 	CONFIG.pf0_bar0_size 128 \
 	CONFIG.pciebar2axibar_0 0x0000000000000000 \
 	CONFIG.pf0_bar1_enabled false \
+	CONFIG.pf0_bar2_enabled true \
+	CONFIG.pf0_bar2_type Memory \
+	CONFIG.pf0_bar2_64bit true \
+	CONFIG.pf0_bar2_prefetchable true \
+	CONFIG.pf0_bar2_scale Megabytes \
+	CONFIG.pf0_bar2_size 64 \
+	CONFIG.pciebar2axibar_2 0x0000000080000000 \
 	CONFIG.axibar_num 1 \
 	CONFIG.axibar_0 0x0000000000000000 \
 	CONFIG.axibar_highaddr_0 0x000000007FFFFFFF \

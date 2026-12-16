@@ -810,6 +810,18 @@ module atg_top #(
 	wire [MC_ADDR_W-1:0] aperture_base;
 	wire [MC_ADDR_W-1:0] aperture_limit;
 	wire mc_idle;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", equivalent_register_removal = "no" *) reg mc_idle_regs_r;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			mc_idle_regs_r <= 1'b1;
+		else
+			mc_idle_regs_r <= mc_idle;
+	end
+	wire mc_idle_regs = mc_idle_regs_r;
+`else
+	wire mc_idle_regs = mc_idle;
+`endif
 	wire mc_fault;
 	wire [7:0] mc_fault_client;
 	wire [MC_ADDR_W-1:0] mc_fault_addr;
@@ -1072,7 +1084,7 @@ module atg_top #(
 		.l2_idle(l2_idle),
 		.aperture_base(aperture_base),
 		.aperture_limit(aperture_limit),
-		.mc_idle(mc_idle),
+		.mc_idle(mc_idle_regs),
 		.mc_fault(mc_fault),
 		.mc_fault_client(mc_fault_client),
 		.mc_fault_addr(mc_fault_addr),

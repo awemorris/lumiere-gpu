@@ -150,15 +150,15 @@ module atg_xcku5p_pcie (
 	reg msi_q = 1'b0;
 	reg ack_q = 1'b0;
 
-	/* GPU -> host accesses: BRAM CDC s_clk -> user_clk (512-bit), then 512 -> 128 bit at user_clk */
+	/* GPU -> host accesses: CDC s_clk -> user_clk (512-bit), then 512 -> 128 bit at user_clk */
 	wire [63:0] h_awaddr, h_araddr, k_awaddr, k_araddr;
 	wire [7:0] h_awlen, h_arlen, k_awlen, k_arlen;
-	wire [2:0] h_awsize, h_arsize, h_awprot, h_arprot, k_awsize, k_arsize, k_awprot, k_arprot;
+	wire [2:0] h_awsize, h_arsize, h_arprot, k_awsize, k_arsize, k_awprot, k_arprot;
 	wire [1:0] h_awburst, h_arburst, h_bresp, h_rresp, k_awburst, k_arburst, k_bresp, k_rresp;
-	wire [3:0] h_awcache, h_arcache, h_awregion, h_arregion, h_awqos, h_arqos;
+	wire [3:0] h_arcache, h_awregion, h_arregion, h_arqos;
 	wire [3:0] k_awcache, k_arcache;
-	wire [3:0] k_awid, k_bid, k_arid, k_rid;
-	wire h_awlock, h_arlock;
+	wire [3:0] h_awid, k_awid, k_bid, k_arid, k_rid;
+	wire h_arlock;
 	wire h_awvalid, h_awready, h_wlast, h_wvalid, h_wready, h_bvalid, h_bready;
 	wire h_arvalid, h_arready, h_rlast, h_rvalid, h_rready;
 	wire k_awvalid, k_awready, k_wlast, k_wvalid, k_wready, k_bvalid, k_bready;
@@ -197,28 +197,49 @@ module atg_xcku5p_pcie (
 		.m_rlast(k_rlast), .m_rvalid(k_rvalid), .m_rready(k_rready)
 	);
 
+	/* Write normalization & 512 -> 128 conversion for XDMA s_axib */
+	atg_xcku5p_host_wr_norm #(
+		.NARROW_OK(0)
+	) host_wr_norm (
+		.clk(aclk), .rst_n(user_rst_n),
+		.s_awid(k_awid), .s_awaddr(k_awaddr), .s_awlen(k_awlen),
+		.s_awsize(k_awsize), .s_awburst(k_awburst),
+		.s_awcache(k_awcache), .s_awprot(k_awprot),
+		.s_awvalid(k_awvalid), .s_awready(k_awready),
+		.s_wdata(k_wdata), .s_wstrb(k_wstrb), .s_wlast(k_wlast),
+		.s_wvalid(k_wvalid), .s_wready(k_wready),
+		.s_bid(k_bid), .s_bresp(k_bresp), .s_bvalid(k_bvalid), .s_bready(k_bready),
+		.m_awid(h_awid), .m_awaddr(h_awaddr), .m_awregion(h_awregion),
+		.m_awlen(h_awlen), .m_awsize(h_awsize), .m_awburst(h_awburst),
+		.m_awvalid(h_awvalid), .m_awready(h_awready),
+		.m_wdata(h_wdata), .m_wstrb(h_wstrb), .m_wlast(h_wlast),
+		.m_wvalid(h_wvalid), .m_wready(h_wready),
+		.m_bid(4'd0), .m_bresp(h_bresp), .m_bvalid(h_bvalid), .m_bready(h_bready)
+	);
+
+	/* Read-only 512 -> 128 downsize path (write side tied off) */
 	atg_xcku5p_host_dn host_dn (
 		.s_axi_aclk(aclk), .s_axi_aresetn(user_rst_n),
-		.s_axi_awid(k_awid), .s_axi_awaddr(k_awaddr), .s_axi_awlen(k_awlen),
-		.s_axi_awsize(k_awsize), .s_axi_awburst(k_awburst), .s_axi_awlock(1'b0),
-		.s_axi_awcache(k_awcache), .s_axi_awprot(k_awprot), .s_axi_awregion(4'd0),
-		.s_axi_awqos(4'd0), .s_axi_awvalid(k_awvalid), .s_axi_awready(k_awready),
-		.s_axi_wdata(k_wdata), .s_axi_wstrb(k_wstrb), .s_axi_wlast(k_wlast),
-		.s_axi_wvalid(k_wvalid), .s_axi_wready(k_wready), .s_axi_bid(k_bid),
-		.s_axi_bresp(k_bresp), .s_axi_bvalid(k_bvalid), .s_axi_bready(k_bready),
+		.s_axi_awid(4'd0), .s_axi_awaddr(64'd0), .s_axi_awlen(8'd0),
+		.s_axi_awsize(3'd6), .s_axi_awburst(2'b01), .s_axi_awlock(1'b0),
+		.s_axi_awcache(4'd0), .s_axi_awprot(3'd0), .s_axi_awregion(4'd0),
+		.s_axi_awqos(4'd0), .s_axi_awvalid(1'b0), .s_axi_awready(),
+		.s_axi_wdata(512'd0), .s_axi_wstrb(64'd0), .s_axi_wlast(1'b0),
+		.s_axi_wvalid(1'b0), .s_axi_wready(), .s_axi_bid(),
+		.s_axi_bresp(), .s_axi_bvalid(), .s_axi_bready(1'b1),
 		.s_axi_arid(k_arid), .s_axi_araddr(k_araddr), .s_axi_arlen(k_arlen),
 		.s_axi_arsize(k_arsize), .s_axi_arburst(k_arburst), .s_axi_arlock(1'b0),
 		.s_axi_arcache(k_arcache), .s_axi_arprot(k_arprot), .s_axi_arregion(4'd0),
 		.s_axi_arqos(4'd0), .s_axi_arvalid(k_arvalid), .s_axi_arready(k_arready),
 		.s_axi_rid(k_rid), .s_axi_rdata(k_rdata), .s_axi_rresp(k_rresp),
 		.s_axi_rlast(k_rlast), .s_axi_rvalid(k_rvalid), .s_axi_rready(k_rready),
-		.m_axi_awaddr(h_awaddr), .m_axi_awlen(h_awlen), .m_axi_awsize(h_awsize),
-		.m_axi_awburst(h_awburst), .m_axi_awlock(h_awlock), .m_axi_awcache(h_awcache),
-		.m_axi_awprot(h_awprot), .m_axi_awregion(h_awregion), .m_axi_awqos(h_awqos),
-		.m_axi_awvalid(h_awvalid), .m_axi_awready(h_awready), .m_axi_wdata(h_wdata),
-		.m_axi_wstrb(h_wstrb), .m_axi_wlast(h_wlast), .m_axi_wvalid(h_wvalid),
-		.m_axi_wready(h_wready), .m_axi_bresp(h_bresp), .m_axi_bvalid(h_bvalid),
-		.m_axi_bready(h_bready), .m_axi_araddr(h_araddr), .m_axi_arlen(h_arlen),
+		.m_axi_awaddr(), .m_axi_awlen(), .m_axi_awsize(),
+		.m_axi_awburst(), .m_axi_awlock(), .m_axi_awcache(),
+		.m_axi_awprot(), .m_axi_awregion(), .m_axi_awqos(),
+		.m_axi_awvalid(), .m_axi_awready(1'b1), .m_axi_wdata(),
+		.m_axi_wstrb(), .m_axi_wlast(), .m_axi_wvalid(),
+		.m_axi_wready(1'b1), .m_axi_bresp(2'b00), .m_axi_bvalid(1'b0),
+		.m_axi_bready(), .m_axi_araddr(h_araddr), .m_axi_arlen(h_arlen),
 		.m_axi_arsize(h_arsize), .m_axi_arburst(h_arburst), .m_axi_arlock(h_arlock),
 		.m_axi_arcache(h_arcache), .m_axi_arprot(h_arprot), .m_axi_arregion(h_arregion),
 		.m_axi_arqos(h_arqos), .m_axi_arvalid(h_arvalid), .m_axi_arready(h_arready),
@@ -238,7 +259,7 @@ module atg_xcku5p_pcie (
 		.axi_ctl_aresetn(ctl_aresetn),
 		.usr_irq_req(msi_q), .usr_irq_ack(irq_ack),
 		.msi_enable(), .msi_vector_width(),
-		.s_axib_awid(4'd0), .s_axib_awaddr(h_awaddr), .s_axib_awregion(h_awregion),
+		.s_axib_awid(h_awid), .s_axib_awaddr(h_awaddr), .s_axib_awregion(h_awregion),
 		.s_axib_awlen(h_awlen), .s_axib_awsize(h_awsize), .s_axib_awburst(h_awburst),
 		.s_axib_awvalid(h_awvalid), .s_axib_awready(h_awready), .s_axib_wdata(h_wdata),
 		.s_axib_wstrb(h_wstrb), .s_axib_wlast(h_wlast), .s_axib_wvalid(h_wvalid),
@@ -412,7 +433,7 @@ module atg_xcku5p_pcie (
 		x_awaddr[31:0] & 32'd0, m0_bid, m0_rid, x_awlock[1], x_arlock[1],
 		x_awcache[7:4], x_arcache[7:4], x_awprot[5:3], x_arprot[5:3],
 		x_awregion[7:4], x_arregion[7:4], x_awqos[7:4], x_arqos[7:4],
-		h_awlock, h_arlock, h_awcache, h_arcache, h_awprot, h_arprot, h_awqos, h_arqos};
+		h_arlock, h_arcache, h_arprot, h_arqos};
 endmodule
 
 `default_nettype wire
