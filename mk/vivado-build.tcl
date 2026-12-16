@@ -42,6 +42,21 @@ if {$synth} {
 	read_verilog [concat [rtl_files [file join $root rtl]] [list [file join $topdir $top.v]] \
 		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
 	read_xdc [file join $topdir $top.xdc]
+	# TOP.NAME.xdc goes with a part of the top that only `define CFG_NAME in
+	# include/atg_config.vh keeps (e.g. the XCKU5P's DDR4 ports).
+	set cfgvh [file join $root include atg_config.vh]
+	if {[file exists $cfgvh]} {
+		set fh [open $cfgvh r]
+		set cfg [read $fh]
+		close $fh
+		foreach x [lsort [glob -nocomplain -directory $topdir $top.*.xdc]] {
+			set name [lindex [split [file tail $x] .] 1]
+			if {[regexp -line "^`define CFG_${name}( |\$)" $cfg]} {
+				puts "vivado-build: reading $x"
+				read_xdc $x
+			}
+		}
+	}
 	if {[info exists ipdir] && $ipdir ne ""} {
 		foreach xci [lsort [glob -directory $ipdir */*.xci]] {
 			read_ip $xci

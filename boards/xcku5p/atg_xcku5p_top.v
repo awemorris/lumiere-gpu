@@ -14,6 +14,12 @@
  *   - PCIe 3.0 x4 (xdma AXI Bridge) via atg_xcku5p_pcie
  *   - Direct TMDS LVDS HDMI0 (TMDS_p/n[2:0], TMDS_clk_p/n, HDMI0_OE) + Fan PWM + JTAG
  *   - Parameterized via include/atg_config.vh
+ *
+ * CFG_BOARD_LOCAL_DRAM (config CONFIG_BOARD_LOCAL_DRAM = 1) attaches the DDR4
+ * as 1 GiB of local memory at 0x8000_0000.  Without it the DDR4 ports, the
+ * MIG and its pipe are left out: the GPU has no local memory (UMA), all of
+ * its bus traffic goes to the host, BAR2 (the local window) answers reads
+ * with zeros and drops writes, and the 0x1F000 board registers read 0.
  */
 
 `timescale 1ns / 1ps
@@ -61,6 +67,7 @@ module atg_xcku5p_top #(
 	input wire ddr4_clk_p,
 	input wire ddr4_clk_n,
 	input wire cpu_reset,
+`ifdef CFG_BOARD_LOCAL_DRAM
 	inout wire [31:0] ddr4_dq,
 	inout wire [3:0] ddr4_dqs_p,
 	inout wire [3:0] ddr4_dqs_n,
@@ -75,6 +82,7 @@ module atg_xcku5p_top #(
 	output wire [0:0] ddr4_cke,
 	output wire [0:0] ddr4_cs_n,
 	output wire [0:0] ddr4_odt,
+`endif
 	output wire [7:0] led,
 	output wire fan_pwm,
 	output wire [2:0] hdmi_tmds_p,
@@ -90,8 +98,15 @@ module atg_xcku5p_top #(
 	input wire [3:0] pcie_rxp,
 	input wire [3:0] pcie_rxn
 );
+`ifdef CFG_BOARD_LOCAL_DRAM
 	localparam [31:0] LOCAL_BASE = 32'h80000000;	/* 1 GiB DDR4 at [30:0] -> [29:0] */
 	localparam [31:0] LOCAL_BYTES = 32'h40000000;
+	localparam [31:0] WINDOW_BYTES = 32'h04000000;
+`else
+	localparam [31:0] LOCAL_BASE = 32'h00000000;	/* no local memory */
+	localparam [31:0] LOCAL_BYTES = 32'h00000000;
+	localparam [31:0] WINDOW_BYTES = 32'h00000000;
+`endif
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
 	localparam real GCLK_DIVIDE = 5.000;		/* 1500 MHz / 5.00 = 300 MHz */
 	localparam [31:0] GCLK_HZ = 32'd300000000;
@@ -269,7 +284,7 @@ module atg_xcku5p_top #(
 		.DATA_W(512),
 		.LOCAL_BASE(LOCAL_BASE),
 		.LOCAL_BYTES(LOCAL_BYTES),
-		.WINDOW_BYTES(32'h04000000),
+		.WINDOW_BYTES(WINDOW_BYTES),
 		.HOST_LIMIT(HOST_LIMIT),
 		.SUBSYSTEM_VENDOR(16'h10EE),
 		.SUBSYSTEM_DEVICE(16'h0007),
@@ -357,6 +372,7 @@ module atg_xcku5p_top #(
 		.scl_t(), .scl_i(1'b1), .sda_t(), .sda_i(1'b1)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	am_axi_split #(
 		.A_W(64), .D_W(512), .ID_W(1), .BASE0({32'd0, LOCAL_BASE}), .SIZE0({32'd0, LOCAL_BYTES}),
 		.BASE1(64'h00000000_00000000), .SIZE1({32'd0, HOST_LIMIT}), .CNT_W(3), .WQ_LOG2(2)
@@ -390,6 +406,42 @@ module atg_xcku5p_top #(
 		.m1_arvalid(h_arvalid), .m1_arready(h_arready), .m1_rid(h_rid), .m1_rdata(h_rdata),
 		.m1_rresp(h_rresp), .m1_rlast(h_rlast), .m1_rvalid(h_rvalid), .m1_rready(h_rready)
 	);
+`else
+	/* No local memory: the whole bus goes to the host. */
+	assign h_awid = m_awid;
+	assign h_awaddr = m_awaddr;
+	assign h_awlen = m_awlen;
+	assign h_awsize = m_awsize;
+	assign h_awburst = m_awburst;
+	assign h_awcache = m_awcache;
+	assign h_awprot = m_awprot;
+	assign h_awvalid = m_awvalid;
+	assign m_awready = h_awready;
+	assign h_wdata = m_wdata;
+	assign h_wstrb = m_wstrb;
+	assign h_wlast = m_wlast;
+	assign h_wvalid = m_wvalid;
+	assign m_wready = h_wready;
+	assign m_bid = h_bid;
+	assign m_bresp = h_bresp;
+	assign m_bvalid = h_bvalid;
+	assign h_bready = m_bready;
+	assign h_arid = m_arid;
+	assign h_araddr = m_araddr;
+	assign h_arlen = m_arlen;
+	assign h_arsize = m_arsize;
+	assign h_arburst = m_arburst;
+	assign h_arcache = m_arcache;
+	assign h_arprot = m_arprot;
+	assign h_arvalid = m_arvalid;
+	assign m_arready = h_arready;
+	assign m_rid = h_rid;
+	assign m_rdata = h_rdata;
+	assign m_rresp = h_rresp;
+	assign m_rlast = h_rlast;
+	assign m_rvalid = h_rvalid;
+	assign h_rready = m_rready;
+`endif
 
 	am_axi_pipe #(
 		.A_W(64), .D_W(512), .ID_W(1),
@@ -425,8 +477,14 @@ module atg_xcku5p_top #(
 		.clk(user_clk), .rst_n(user_rst_n), .d(win_en), .q(win_en_u)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	am_axi_gate #(.A_W(26), .D_W(128), .ID_W(4), .CNT_W(4)) win_gate (
 		.clk(user_clk), .rst_n(user_rst_n), .en(win_en_u),
+`else
+	/* No local memory: BAR2 stays closed (reads return zeros, writes are dropped). */
+	am_axi_gate #(.A_W(26), .D_W(128), .ID_W(4), .CNT_W(4), .OPEN_AT_RESET(1'b0)) win_gate (
+		.clk(user_clk), .rst_n(user_rst_n), .en(1'b0),
+`endif
 		.s_awid(p2_awid), .s_awaddr(p2_awaddr), .s_awlen(p2_awlen), .s_awsize(p2_awsize),
 		.s_awburst(p2_awburst), .s_awvalid(p2_awvalid), .s_awready(p2_awready),
 		.s_wdata(p2_wdata), .s_wstrb(p2_wstrb), .s_wlast(p2_wlast), .s_wvalid(p2_wvalid),
@@ -445,6 +503,7 @@ module atg_xcku5p_top #(
 		.m_rlast(g2_rlast), .m_rvalid(g2_rvalid), .m_rready(g2_rready)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	am_axi_pipe #(
 		.A_W(64), .D_W(512), .ID_W(1),
 		.PIPE_AW(1), .PIPE_W(1), .PIPE_B(1), .PIPE_AR(1), .PIPE_R(1)
@@ -492,6 +551,21 @@ module atg_xcku5p_top #(
 		.ddr4_act_n(ddr4_act_n), .ddr4_reset_n(ddr4_reset_n), .ddr4_ck_p(ddr4_ck_p),
 		.ddr4_ck_n(ddr4_ck_n), .ddr4_cke(ddr4_cke), .ddr4_cs_n(ddr4_cs_n), .ddr4_odt(ddr4_odt)
 	);
+`else
+	assign mem_ready = 1'b1;
+	assign xr_rdata = 32'd0;
+	assign g2_awready = 1'b0;
+	assign g2_wready = 1'b0;
+	assign g2_bid = 4'd0;
+	assign g2_bresp = 2'b00;
+	assign g2_bvalid = 1'b0;
+	assign g2_arready = 1'b0;
+	assign g2_rid = 4'd0;
+	assign g2_rdata = 128'd0;
+	assign g2_rresp = 2'b00;
+	assign g2_rlast = 1'b0;
+	assign g2_rvalid = 1'b0;
+`endif
 
 	/* 10:1 DDR TMDS serializer on pclk_5x for direct LVDS HDMI0 output */
 	reg tmds_tog = 1'b0;
@@ -563,7 +637,14 @@ module atg_xcku5p_top #(
 	assign led = {3'd0, link_up, mem_ready, 1'b0, irq, beat[26]};
 
 	wire unused_ok = &{1'b0, px, px_de_unused, px_hs_unused, px_vs_unused,
+`ifdef CFG_BOARD_LOCAL_DRAM
 		dp_awid, dp_arid, dp_awaddr[63:32], dp_araddr[63:32],
+`else
+		ref_ibuf, ref_clk, ref_rst_n, win_en_u, xr_wr, xr_waddr, xr_wdata, xr_rd, xr_raddr,
+		g2_awid, g2_awaddr, g2_awlen, g2_awsize, g2_awburst, g2_awvalid, g2_wdata, g2_wstrb,
+		g2_wlast, g2_wvalid, g2_bready, g2_arid, g2_araddr, g2_arlen, g2_arsize, g2_arburst,
+		g2_arvalid, g2_rready,
+`endif
 		h_awcache, h_arcache, h_awprot, h_arprot, h_bid4[3:1], h_rid4[3:1], xr_wstrb,
 		x_req_ready, x_rsp_valid, x_rsp_write, x_rsp_error, x_rsp_rdata, x_rsp_tag};
 endmodule

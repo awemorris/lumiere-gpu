@@ -436,6 +436,9 @@ else
 	@echo "\`define CFG_DC_ENABLE_CURSOR 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifeq ($(CONFIG_BOARD_LOCAL_DRAM),1)
+	@echo "\`define CFG_BOARD_LOCAL_DRAM 1" >> $@
+endif
 	@echo "" >> $@
 	@echo "\`endif /* ATG_CONFIG_VH */" >> $@
 
