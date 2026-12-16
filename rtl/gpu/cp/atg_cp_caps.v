@@ -197,7 +197,7 @@ module atg_cp_caps #(
 	};
 
 	/* DEVICE_CAPS (device architecture capabilities) */
-	wire [31:0] calc_device_caps = {
+	localparam [31:0] calc_device_caps = {
 		(MS4 != 0) ? 1'b1 : 1'b0,                  /* [31] MSAA */
 		(HAS_DISP != 0) ? 1'b1 : 1'b0,             /* [30] DISP */
 		(HAS_BLT != 0) ? 1'b1 : 1'b0,              /* [29] BLT */
@@ -219,7 +219,7 @@ module atg_cp_caps #(
 	};
 
 	/* EXT_CAP_FEATURE (extended feature register) */
-	wire [31:0] calc_ext_cap_feature = {
+	localparam [31:0] calc_ext_cap_feature = {
 		((HAS_BLT != 0) && (BLT_SCALE != 0)) ? 1'b1 : 1'b0, /* [31] BLT_SCALE */
 		(RX_ENABLE_CPOLY != 0) ? 1'b1 : 1'b0,      /* [30] CLIP_POLY */
 		((NSU != 0) && (SU_SUBGROUP != 0)) ? 1'b1 : 1'b0, /* [29] SUBGROUP */
@@ -239,7 +239,7 @@ module atg_cp_caps #(
 	};
 
 	/* EXT_CAP_FMT0 (format feature summary register) */
-	wire [31:0] calc_ext_cap_fmt0 = {
+	localparam [31:0] calc_ext_cap_fmt0 = {
 		9'd0,                                      /* [31:23] reserved */
 		((HAS_TU != 0) && (HAS_TEX_TRILINEAR != 0)) ? 1'b1 : 1'b0, /* [22] TEX_TRILINEAR */
 		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0) && (HAS_SEAMLESS_CUBE != 0)) ? 1'b1 : 1'b0,  /* [21] TEX_CUBE */
@@ -278,14 +278,14 @@ module atg_cp_caps #(
 `define ATG_CAPS_DEF_MC_L2_CACHE_KB 16'd0
 `endif
 
-	wire [31:0] eff_mem_cache_cfg = (MEM_CACHE_CFG != 32'd0) ? MEM_CACHE_CFG : {
+	localparam [31:0] eff_mem_cache_cfg = (MEM_CACHE_CFG != 32'd0) ? MEM_CACHE_CFG : {
 		`ATG_CAPS_DEF_VF_CACHE_LINES, `ATG_CAPS_DEF_TU_L1_CACHE_KB,
 		`ATG_CAPS_DEF_MC_L2_WAYS, `ATG_CAPS_DEF_MC_L2_CACHE_KB
 	};
-	wire [31:0] calc_mem_cache_cfg = eff_mem_cache_cfg;
+	localparam [31:0] calc_mem_cache_cfg = eff_mem_cache_cfg;
 
 	/* Session protection caps */
-	wire [31:0] calc_prot_caps = HAS_PROT_EFF ? {PROT_GRANTS[15:0], 8'd12, PROT_SLOTS[7:0]} : 32'd0;
+	localparam [31:0] calc_prot_caps = HAS_PROT_EFF ? {PROT_GRANTS[15:0], 8'd12, PROT_SLOTS[7:0]} : 32'd0;
 
 	/* Capability presence mask (dw 18: bit n = capability ID n present) */
 	wire [10:0] eff_xcap = (XCAP_MASK != 11'd0) ? XCAP_MASK : (
@@ -439,7 +439,7 @@ module atg_cp_caps #(
 	assign fmt_val = calc_fmt_word(fmt_idx);
 
 	/* Extended Words 19..31 */
-	wire [31:0] calc_shader_stages = {
+	localparam [31:0] calc_shader_stages = {
 		27'd0,
 		1'b0,                                      /* [4] STREAM_OUT */
 		1'b0,                                      /* [3] TESSELLATION */
@@ -447,7 +447,7 @@ module atg_cp_caps #(
 		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [1] MESH_SHADER */
 		1'b0                                       /* [0] TASK_SHADER (reserved 0) */
 	};
-	wire [31:0] calc_disp_pclk_info = (HAS_DISP != 0) ? {
+	localparam [31:0] calc_disp_pclk_info = (HAS_DISP != 0) ? {
 		(DC_TEST_MODE != 0) ? 8'd1 : 8'd2,         /* [31:24] FIXED_MODE_COUNT */
 		3'd1,                                      /* [23:21] DISPLAY_COUNT */
 		(DC_HAS_I2C != 0) ? 1'b1 : 1'b0,           /* [20] HAS_I2C */
@@ -457,24 +457,24 @@ module atg_cp_caps #(
 		1'b0,                                      /* [16] ARBITRARY_PCLK */
 		16'd1000                                   /* [15:0] TOL_PPM */
 	} : 32'd0;
-	wire [31:0] calc_disp_limits_h = (HAS_DISP != 0) ? {16'd2200, 16'd1920} : 32'd0;
-	wire [31:0] calc_disp_limits_v = (HAS_DISP != 0) ? {16'd1125, 16'd1080} : 32'd0;
-	wire [31:0] calc_disp_min_h_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
-	wire [31:0] calc_disp_min_v_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
-	wire [31:0] calc_desc_limits = {
+	localparam [31:0] calc_disp_limits_h = (HAS_DISP != 0) ? {16'd2200, 16'd1920} : 32'd0;
+	localparam [31:0] calc_disp_limits_v = (HAS_DISP != 0) ? {16'd1125, 16'd1080} : 32'd0;
+	localparam [31:0] calc_disp_min_h_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
+	localparam [31:0] calc_disp_min_v_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
+	localparam [31:0] calc_desc_limits = {
 		11'd0,                                     /* [31:21] reserved */
 		1'b0,                                      /* [20] CAP_NON_UNIFORM_TEX_IDX */
 		4'd13,                                     /* [19:16] INDEX_BITS */
 		8'd32,                                     /* [15:8] DESC_CACHE_ENTRIES */
 		8'd8                                       /* [7:0] MAX_DESCRIPTOR_SETS */
 	};
-	wire [31:0] calc_tex_limits = {
+	localparam [31:0] calc_tex_limits = {
 		((HAS_TU != 0) && (NSU != 0)) ? 16'd16384 : 16'd0,                          /* [31:16] MAX_TEX_EXTENT */
 		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_ARRAY != 0)) ? 12'd2047 : 12'd0,   /* [15:4] MAX_ARRAY_LAYERS_M1 */
 		((HAS_TU != 0) && (NSU != 0)) ? 4'd13 : 4'd1                                /* [3:0] MAX_MIP_LEVELS */
 	};
-	wire [31:0] calc_timestamp_hz = (TIMESTAMP_HZ != 32'd0) ? TIMESTAMP_HZ : GCLK_HZ;
-	wire [31:0] calc_tex_limits_3d = {
+	localparam [31:0] calc_timestamp_hz = (TIMESTAMP_HZ != 32'd0) ? TIMESTAMP_HZ : GCLK_HZ;
+	localparam [31:0] calc_tex_limits_3d = {
 		16'd0,
 		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 16'd2048 : 16'd0  /* [15:0] MAX_TEX_DEPTH_3D */
 	};
