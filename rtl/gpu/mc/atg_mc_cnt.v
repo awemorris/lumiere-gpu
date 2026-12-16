@@ -528,6 +528,9 @@ module atg_mc_cnt #(
 	wire [9:0] ur_w = {5'h1F, ~n_unit_rsp};
 	wire [9:0] u1s = unit_m2 ^ ut_w ^ ur_w;
 	wire [9:0] u1c = (unit_m2 & ut_w) | (unit_m2 & ur_w) | (ut_w & ur_w);
+	/* unit_n + ut - n_unit_rsp in carry-save form, for the exact zero check (any number of responses a cycle). */
+	wire [9:0] u0s = unit_n ^ ut_w ^ ur_w;
+	wire [9:0] u0c = (unit_n & ut_w) | (unit_n & ur_w) | (ut_w & ur_w);
 
 	reg pend_is0_r, pend_is1_r;
 	reg chk_is0_r, chk_is1_r;
@@ -542,8 +545,12 @@ module atg_mc_cnt #(
 	                         : (pend_is0_r && tm_z1_r[1]);
 	wire chk_idle_c  = done_chk_s ? ((chk_is1_r && tcm_z1_r[1]) || (chk_is0_r && tcm_z1_r[0]))
 	                              : (chk_is0_r && tcm_z1_r[1]);
-	wire unit_idle_c = ru_any_r ? ((unit_is1_r && tu_z1_r[1]) || (unit_is0_r && tu_z1_r[0]))
-	                            : (unit_is0_r && tu_z1_r[1]);
+	/*
+	 * The ring can answer several units in one cycle, so unit_idle is the
+	 * exact unit_n + ut - n_unit_rsp == 0, not a check that assumes one
+	 * response a cycle: (A + B + 1 == 0) <=> &(A ^ B) with B = u0c << 1.
+	 */
+	wire unit_idle_c = &(u0s ^ {u0c[8:0], 1'b0});
 	wire ax_zero_c   = (ax_inc_s == ax_dec_s) ? ax_is0_r : (ax_inc_s ? 1'b0 : ax_is1_r);
 
 	/* (A + B + 1 == 0 mod 2^W) <=> &(A ^ B). */
@@ -554,7 +561,7 @@ module atg_mc_cnt #(
 	wire unit_is0_c = unit_idle_c;
 	wire unit_is1_c = &(u1s ^ {u1c[8:0], 1'b1});
 	wire [11:0] unused_cs2_co = {
-		u1c[9], 11'd0
+		u1c[9], u0c[9], unit_is0_r, tu_z1_r, unit_is1_r, 6'd0
 	};
 
 `ifdef SYNTH_KINTEX7

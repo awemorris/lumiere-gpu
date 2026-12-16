@@ -225,9 +225,17 @@ module atg_mc_ring #(
 			end
 			assign leaf_req_ready[s] = 1'b0;
 		end else begin : g_node
-			wire up_v = (s == 0) ? 1'b0 : st_req_v[s-1];
-			wire [FW-1:0] up_d = (s == 0) ? {FW{1'b0}} : st_req_d[(s-1)*FW +: FW];
-			wire up_l = (s == 0) ? 1'b0 : st_req_l[s-1];
+			wire up_v, up_l;
+			wire [FW-1:0] up_d;
+			if (s == 0) begin : g_up0
+				assign up_v = 1'b0;
+				assign up_d = {FW{1'b0}};
+				assign up_l = 1'b0;
+			end else begin : g_upn
+				assign up_v = st_req_v[s-1];
+				assign up_d = st_req_d[(s-1)*FW +: FW];
+				assign up_l = st_req_l[s-1];
+			end
 			wire loc_v = leaf_req_valid[s];
 			wire [FW-1:0] loc_d = leaf_req_data[s*FW +: FW];
 			wire loc_l = leaf_req_last[s];
@@ -310,13 +318,25 @@ module atg_mc_ring #(
 	for (s = 0; s < NX; s = s + 1) begin : g_rsp_ring
 		localparam C = (SPLIT_ROOT && s >= ROOT_CLIENT) ? (s + 1) : s;
 		if (HAS_BLT == 0 && s == 1 && !(SPLIT_ROOT && ROOT_CLIENT <= 1)) begin : g_rsp_skip_blt
-			assign rsp_pipe_v[s] = (s == 0) ? r_rsp_valid : rsp_pipe_v[s-1];
-			assign rsp_pipe_d[s*RFW +: RFW] = (s == 0) ? r_rsp_data : rsp_pipe_d[(s-1)*RFW +: RFW];
+			if (s == 0) begin : g_rsp_skip0
+				assign rsp_pipe_v[s] = r_rsp_valid;
+				assign rsp_pipe_d[s*RFW +: RFW] = r_rsp_data;
+			end else begin : g_rsp_skipn
+				assign rsp_pipe_v[s] = rsp_pipe_v[s-1];
+				assign rsp_pipe_d[s*RFW +: RFW] = rsp_pipe_d[(s-1)*RFW +: RFW];
+			end
 			assign leaf_rsp_valid[s] = 1'b0;
 			assign leaf_rsp_data[s*RFW +: RFW] = {RFW{1'b0}};
 		end else begin : g_rsp_node
-			wire in_v = (s == 0) ? r_rsp_valid : rsp_pipe_v[s-1];
-			wire [RFW-1:0] in_d = (s == 0) ? r_rsp_data : rsp_pipe_d[(s-1)*RFW +: RFW];
+			wire in_v;
+			wire [RFW-1:0] in_d;
+			if (s == 0) begin : g_in0
+				assign in_v = r_rsp_valid;
+				assign in_d = r_rsp_data;
+			end else begin : g_inn
+				assign in_v = rsp_pipe_v[s-1];
+				assign in_d = rsp_pipe_d[(s-1)*RFW +: RFW];
+			end
 			wire hit = in_v && (in_d[10 +: RW] == client_route(C));
 
 			reg rv_r, hit_r;
