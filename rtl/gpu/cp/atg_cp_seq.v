@@ -2313,7 +2313,8 @@ module atg_cp_seq #(
 		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
 		(exec_go_b[0] && (exec_done_st_r == Q_IDLE));
 	wire exec_is_idle_c = !seq_abort_b[3] && exec_no_abort_idle;
-	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
+	wire exec_disp_stay_c = !seq_abort_b[3] && !nop_r && !is_query_caps_r && is_disp_ghci_r && !disp_bad_w && !disp_enq_ready;
+	wire exec_is_exec_c = exec_spec_c ? exec_disp_stay_c : !exec_go_b[0];
 
 	wire post_done_c = !settle && !(|(exec_post & busy_in));
 	wire bar_done_c  = !settle && !bar_l2_wait_w && !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
@@ -2451,7 +2452,8 @@ module atg_cp_seq #(
 		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
 		(exec_go_b[0] && (exec_done_st_r == Q_IDLE));
 	wire exec_is_idle_c = !seq_abort_b[3] && exec_no_abort_idle;
-	wire exec_is_exec_c = !exec_spec_c && !exec_go_b[0];
+	wire exec_disp_stay_c = !seq_abort_b[3] && !nop_r && !is_query_caps_r && is_disp_ghci_r && !disp_bad_w && !disp_enq_ready;
+	wire exec_is_exec_c = exec_spec_c ? exec_disp_stay_c : !exec_go_b[0];
 
 	wire post_done_c = !settle && !(|(exec_post & busy_in));
 	wire bar_done_c  = !settle && !bar_l2_wait_w && !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
@@ -2630,7 +2632,8 @@ module atg_cp_seq #(
 	wire ex_from_dec2 = st_is_dec2_r &&
 		dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r && seq_cli_fault_dec)) && h_zero_r && !is_barrier_r;
 	wire exec_stay_no_pb = st_is_exec_r && !exec_spec_c;
-	wire st_exec_next = ex_from_dec2 || (pay_exec_pre && pay_hold_n) || (exec_stay_no_pb && (!ego_ok || !pb_all_ok));
+	wire exec_disp_stay_c = st_is_exec_r && !seq_abort && !nop_r && !is_query_caps_r && is_disp_ghci_r && !disp_bad_w && !disp_enq_ready;
+	wire st_exec_next = ex_from_dec2 || (pay_exec_pre && pay_hold_n) || (exec_stay_no_pb && (!ego_ok || !pb_all_ok)) || exec_disp_stay_c;
 
 	wire exec_freq_pre  = st_is_exec_r && !seq_abort && ego_ok && exec_done_is_freq_r;
 	wire exec_flush_pre = st_is_exec_r && !seq_abort && ego_ok && exec_done_is_flush_r;

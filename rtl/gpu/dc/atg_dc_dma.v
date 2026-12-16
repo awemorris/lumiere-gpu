@@ -1718,16 +1718,17 @@ module atg_dc_dma #(
 
 `ifdef SYNTH_KINTEX7
 	localparam NUM_BUFS = NUM_L_SLICES * 4;
+	localparam NUM_TREE = (NUM_BUFS + 15) / 16;
 	wire [NUM_BUFS-1:0] keep_b;
 	wire [NUM_BUFS-1:0] l_pop_b;
 	wire [NUM_BUFS-1:0] rsp_error_b;
 
-	wire [3:0] keep_tree;
-	wire [3:0] l_pop_tree;
-	wire [3:0] rsp_error_tree;
+	wire [NUM_TREE-1:0] keep_tree;
+	wire [NUM_TREE-1:0] l_pop_tree;
+	wire [NUM_TREE-1:0] rsp_error_tree;
 	genvar gti;
 	generate
-		for (gti = 0; gti < 4; gti = gti + 1) begin : g_slice_tree
+		for (gti = 0; gti < NUM_TREE; gti = gti + 1) begin : g_slice_tree
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_k (.I0(keep), .O(keep_tree[gti]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_p (.I0(l_pop), .O(l_pop_tree[gti]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_t_e (.I0(rsp_err_ctl), .O(rsp_error_tree[gti]));
@@ -1743,11 +1744,11 @@ module atg_dc_dma #(
 		end
 	endgenerate
 
-	wire [LFIFO_LOG2-1:0] l_wp_tree [0:3];
-	wire [LFIFO_LOG2-1:0] l_rp_tree [0:3];
+	wire [LFIFO_LOG2-1:0] l_wp_tree [0:NUM_TREE-1];
+	wire [LFIFO_LOG2-1:0] l_rp_tree [0:NUM_TREE-1];
 	genvar gptr;
 	generate
-		for (gptr = 0; gptr < 4; gptr = gptr + 1) begin : g_ptr_tree
+		for (gptr = 0; gptr < NUM_TREE; gptr = gptr + 1) begin : g_ptr_tree
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp0 (.I0(l_wp_next[0]), .O(l_wp_tree[gptr][0]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp1 (.I0(l_wp_next[1]), .O(l_wp_tree[gptr][1]));
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_wp2 (.I0(l_wp_next[2]), .O(l_wp_tree[gptr][2]));
@@ -1762,16 +1763,17 @@ module atg_dc_dma #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam NUM_BUFS = NUM_L_SLICES * 4;
+	localparam NUM_TREE = (NUM_BUFS + 15) / 16;
 	wire [NUM_BUFS-1:0] keep_b;
 	wire [NUM_BUFS-1:0] l_pop_b;
 	wire [NUM_BUFS-1:0] rsp_error_b;
 
-	wire [3:0] keep_tree;
-	wire [3:0] l_pop_tree;
-	wire [3:0] rsp_error_tree;
+	wire [NUM_TREE-1:0] keep_tree;
+	wire [NUM_TREE-1:0] l_pop_tree;
+	wire [NUM_TREE-1:0] rsp_error_tree;
 	genvar gti;
 	generate
-		for (gti = 0; gti < 4; gti = gti + 1) begin : g_slice_tree
+		for (gti = 0; gti < NUM_TREE; gti = gti + 1) begin : g_slice_tree
 			assign keep_tree[gti] = keep;
 			assign l_pop_tree[gti] = l_pop;
 			assign rsp_error_tree[gti] = rsp_err_ctl;
@@ -1787,11 +1789,11 @@ module atg_dc_dma #(
 		end
 	endgenerate
 
-	wire [LFIFO_LOG2-1:0] l_wp_tree [0:3];
-	wire [LFIFO_LOG2-1:0] l_rp_tree [0:3];
+	wire [LFIFO_LOG2-1:0] l_wp_tree [0:NUM_TREE-1];
+	wire [LFIFO_LOG2-1:0] l_rp_tree [0:NUM_TREE-1];
 	genvar gptr;
 	generate
-		for (gptr = 0; gptr < 4; gptr = gptr + 1) begin : g_ptr_tree
+		for (gptr = 0; gptr < NUM_TREE; gptr = gptr + 1) begin : g_ptr_tree
 			assign l_wp_tree[gptr][0] = l_wp_next[0];
 			assign l_wp_tree[gptr][1] = l_wp_next[1];
 			assign l_wp_tree[gptr][2] = l_wp_next[2];

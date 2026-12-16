@@ -541,6 +541,19 @@ module atg_cp_disp #(
 			disp_pkt_invalid_r <= disp_pkt_inv_f_r || disp_pkt_inv_a_r || disp_pkt_inv_b_r;
 		end
 	end
+	/* The verdict of a payload dword taken at T is in disp_pkt_invalid_r at T + 5
+	 * (pay_we_r, pkt_dw, dec_*_inv_r, disp_pkt_inv_*_r, disp_pkt_invalid_r): hold the
+	 * verdict and the enqueue back until it has settled. */
+	reg [3:0] disp_settle_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			disp_settle_r <= 4'd0;
+		else if (disp_pkt_clr || disp_pay_we)
+			disp_settle_r <= 4'b1111;
+		else
+			disp_settle_r <= {1'b0, disp_settle_r[3:1]};
+	end
+	wire disp_settled = !disp_settle_r[0];
 `else
 	reg disp_pkt_invalid_r;
 	always @(posedge clk or negedge rst_n) begin
@@ -549,8 +562,9 @@ module atg_cp_disp #(
 		else
 			disp_pkt_invalid_r <= disp_pkt_invalid_comb;
 	end
+	wire disp_settled = 1'b1;
 `endif
-	assign disp_pkt_invalid = disp_pkt_invalid_r;
+	assign disp_pkt_invalid = disp_pkt_invalid_r && disp_settled;
 
 	/* ------------------------------------------------ Three DSQ Queues (depth 8) */
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -611,7 +625,7 @@ module atg_cp_disp #(
 
 	reg [6:0] enq_seq;
 	wire do_enq = disp_enq_valid && disp_enq_ready;
-	assign disp_enq_ready = !disp_reset_wait && (
+	assign disp_enq_ready = disp_settled && !disp_reset_wait && (
 		enq_is_ctl ? (cq_count < DSQ_DEPTH) :
 		enq_is_pri ? (pq_count < DSQ_DEPTH) :
 		             (rq_count < 4'd8));

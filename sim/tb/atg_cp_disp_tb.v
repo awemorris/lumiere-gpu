@@ -449,6 +449,8 @@ module atg_cp_disp_tb;
 			if (ndw >= 8'd9) begin disp_pay_we = 1; disp_pay_idx = 4'd7; disp_pay_data = d8; @(negedge clk); end
 			if (ndw >= 8'd10)begin disp_pay_we = 1; disp_pay_idx = 4'd8; disp_pay_data = d9; @(negedge clk); end
 			disp_pay_we = 1'b0;
+			/* the registered decode settles 5 cycles after the last payload dword */
+			repeat (5) @(negedge clk);
 			#1;
 		end
 	endtask
@@ -532,7 +534,8 @@ module atg_cp_disp_tb;
 		@(negedge clk);
 		bd_hdr = {16'h0000, 8'd4, 8'h54};
 		bd_pkt_clr = 1'b1; @(negedge clk); bd_pkt_clr = 1'b0;
-		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk); bd_pay_we = 1'b0; #1;
+		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk); bd_pay_we = 1'b0;
+		repeat (5) @(negedge clk); #1;
 		check32("dec_54_absent", {30'd0, bd_pkt_absent, bd_pkt_invalid}, 32'd1);
 		if (errors == e0) $display("PASS atg_cp_disp.decode");
 
@@ -724,7 +727,17 @@ module atg_cp_disp_tb;
 		bd_pkt_clr = 1'b1; @(negedge clk); bd_pkt_clr = 1'b0;
 		bd_pay_we = 1'b1; bd_pay_idx = 4'd0; bd_pay_data = 32'd0; @(negedge clk);
 		bd_pay_we = 1'b1; bd_pay_idx = 4'd1; bd_pay_data = 32'h100; @(negedge clk);
-		bd_pay_we = 1'b0; bd_enq_valid = 1'b1; @(negedge clk); bd_enq_valid = 1'b0;
+		bd_pay_we = 1'b0;
+		repeat (5) @(negedge clk);
+		begin : wait_bd_ready
+			integer wt;
+			wt = 0;
+			while (!bd_enq_ready && wt < 500) begin
+				@(negedge clk);
+				wt = wt + 1;
+			end
+		end
+		bd_enq_valid = 1'b1; @(negedge clk); bd_enq_valid = 1'b0;
 		begin : wait_bd
 			integer bt;
 			reg saw_tk;
