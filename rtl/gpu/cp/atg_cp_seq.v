@@ -417,8 +417,7 @@ module atg_cp_seq #(
 	assign use_fw_b[3] = use_fw;
 	assign use_fw_b[4] = use_fw;
 
-	wire in_valid;
-	assign in_valid = |(((8'hCA) >> ({use_fw, fw_valid, n_valid})) & 1'b1);
+	wire in_valid = use_fw ? fw_valid : n_valid;
 	(* keep = "true" *) wire [31:0] in_data = {
 		use_fw_b[3] ? fw_data[31:24] : n_data[31:24],
 		use_fw_b[2] ? fw_data[23:16] : n_data[23:16],
@@ -431,8 +430,7 @@ module atg_cp_seq #(
 		fw_act_b[1] ? fw_data[15:8]  : n_data[15:8],
 		fw_act_b[0] ? fw_data[7:0]   : n_data[7:0]
 	};
-	wire hdr_valid;
-	assign hdr_valid = |(((8'hCA) >> ({fw_act_b[4], fw_valid, n_valid})) & 1'b1);
+	wire hdr_valid = fw_act_b[4] ? fw_valid : n_valid;
 	wire unused_ufw4 = use_fw_b[4];
 `elsif SYNTH_ASIC
 	wire [4:0] fw_act_b = {5{fw_active}};
@@ -1029,16 +1027,15 @@ module atg_cp_seq #(
 			end
 		end
 	endgenerate
-	wire pay_nz32_c, qc_zero_c, pay_set_bad_c, pay_dset_bad_c;
+	wire pay_nz32_c     = use_fw ? pchk_nz32[1] : pchk_nz32[0];
+	wire qc_zero_c      = use_fw ? !pchk_nz32[1] : !pchk_nz32[0];
+	wire pay_set_bad_c  = use_fw ? pchk_set_bad[1] : pchk_set_bad[0];
+	wire pay_dset_bad_c = use_fw ? (pchk_nz24[1] || pchk_off_bad[1]) : (pchk_nz24[0] || pchk_off_bad[0]);
 	wire [6:0] qc_total_k_c;
-	assign pay_nz32_c = |(((8'hCA) >> ({use_fw, pchk_nz32[1], pchk_nz32[0]})) & 1'b1);
-	assign qc_zero_c = |(((8'h35) >> ({use_fw, pchk_nz32[1], pchk_nz32[0]})) & 1'b1);
-	assign pay_set_bad_c = |(((8'hCA) >> ({use_fw, pchk_set_bad[1], pchk_set_bad[0]})) & 1'b1);
-	assign pay_dset_bad_c = |(((32'hFFF0EEEE) >> ({use_fw, pchk_off_bad[1], pchk_nz24[1], pchk_off_bad[0], pchk_nz24[0]})) & 1'b1);
 	genvar g_qm;
 	generate
 		for (g_qm = 0; g_qm < 7; g_qm = g_qm + 1) begin : g_qck_mux
-			assign qc_total_k_c[g_qm] = |(((8'hCA) >> ({use_fw, pchk_qc_k[1][g_qm], pchk_qc_k[0][g_qm]})) & 1'b1);
+			assign qc_total_k_c[g_qm] = use_fw ? pchk_qc_k[1][g_qm] : pchk_qc_k[0][g_qm];
 		end
 	endgenerate
 `else
