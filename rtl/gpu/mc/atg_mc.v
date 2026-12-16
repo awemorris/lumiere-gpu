@@ -682,11 +682,8 @@ module atg_mc #(
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(a_take)
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'h77777737)) u_trdy (
-				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
-				.O(t_req_ready)
-			);
-			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
+			assign t_req_ready = t_req_ready_raw;
+			wire unused_at_raw = a_take_raw;
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
@@ -695,9 +692,9 @@ module atg_mc #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	generate
 		if (HAS_PROT == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
-			assign a_take = |(((32'h44444404) >> ({g_ready, a_head[2], a_ap, a_full, err_v})) & 1'b1);
-			assign t_req_ready = |(((32'h77777737) >> ({g_ready, a_head[2], a_ap, a_full, err_v})) & 1'b1);
-			wire unused_at_raw = &{1'b0, a_take_raw, t_req_ready_raw};
+			assign a_take = a_full && !err_v && (!a_ap || a_head[2] || g_ready);
+			assign t_req_ready = t_req_ready_raw;
+			wire unused_at_raw = a_take_raw;
 		end else begin : g_gen_atake
 			assign a_take = a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
@@ -1883,18 +1880,14 @@ module atg_mc #(
 	genvar g_wg;
 	generate
 		for (g_wg = 0; g_wg < 3; g_wg = g_wg + 1) begin : g_w_ctrl_grp
-			assign wv_g[g_wg] = (HAS_PROT == 0 && HAS_DC == 0 && HAS_L2 == 0 && HAS_MMU_WALK == 0) ?
-				(!err_v && a_full && a_ap && !a_head[2] && a_head[1]) :
-				(axi_req_valid && axi_req_write);
+			assign wv_g[g_wg] = axi_req_valid && axi_req_write;
 			assign wr_g[g_wg] = (AX_NID == 1) ?
 				(!ax_w_busy && aw_sk_in_rdy && ax_wq_rdy[0] && rst_n) :
 				(ax_wr_can && rst_n);
 			assign wb_g[g_wg] = ax_w_busy;
 			assign mw_g[g_wg] = m_wready;
 		end
-		assign rv_g = (HAS_PROT == 0 && HAS_DC == 0 && HAS_L2 == 0 && HAS_MMU_WALK == 0) ?
-			(!err_v && a_full && a_ap && !a_head[2] && !a_head[1]) :
-			(axi_req_valid && !axi_req_write);
+		assign rv_g = axi_req_valid && !axi_req_write;
 		assign rr_g = (AX_NID == 1) ?
 			(ar_sk_in_rdy && ax_rq_rdy[0] && rst_n) :
 			(ax_rd_can && rst_n);
@@ -2244,7 +2237,7 @@ module atg_mc #(
 			assign w_sel_b[g_ws] = |(((4'h8) >> ({wr_g[GRP], wv_g[GRP]})) & 1'b1);
 			wire [15:0] wbuf_nxt;
 			for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbuf_b
-				assign wbuf_nxt[g_wb] = |(((8'hCA) >> ({w_sel_b[g_ws], axi_req_wdata[g_ws*16 + g_wb], w_buf_shifted[g_ws*16 + g_wb]})) & 1'b1);
+				assign wbuf_nxt[g_wb] = w_sel_b[g_ws] ? axi_req_wdata[g_ws*16 + g_wb] : w_buf_shifted[g_ws*16 + g_wb];
 			end
 			always @(posedge clk) begin
 				if (w_en_b[g_ws])
@@ -2256,7 +2249,7 @@ module atg_mc #(
 			assign w_sel_b[N_W16 + g_ws] = |(((4'h8) >> ({wr_g[2], wv_g[2]})) & 1'b1);
 			wire [15:0] wbe_nxt;
 			for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbe_b
-				assign wbe_nxt[g_wb] = |(((8'hCA) >> ({w_sel_b[N_W16 + g_ws], axi_req_be[g_ws*16 + g_wb], w_be_shifted[g_ws*16 + g_wb]})) & 1'b1);
+				assign wbe_nxt[g_wb] = w_sel_b[N_W16 + g_ws] ? axi_req_be[g_ws*16 + g_wb] : w_be_shifted[g_ws*16 + g_wb];
 			end
 			always @(posedge clk) begin
 				if (w_en_b[N_W16 + g_ws])

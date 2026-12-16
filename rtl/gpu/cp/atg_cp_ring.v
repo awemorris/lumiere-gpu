@@ -1431,7 +1431,7 @@ module atg_cp_ring #(
 	genvar g_wlm;
 	generate
 		for (g_wlm = 0; g_wlm < LA_W; g_wlm = g_wlm + 1) begin : g_wlm_gen
-			assign wr_line_mux[g_wlm] = |(((8'hCA) >> ({dm_wr_b[g_wlm >= 14 ? 1 : 0], want_line[g_wlm], pf_line[g_wlm]})) & 1'b1);
+			assign wr_line_mux[g_wlm] = dm_wr_b[g_wlm >= 14 ? 1 : 0] ? want_line[g_wlm] : pf_line[g_wlm];
 		end
 	endgenerate
 	wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
@@ -1893,13 +1893,21 @@ module atg_cp_ring #(
 				end
 				for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_lw_bit
 					wire lw_lo, lw_hi;
-					assign lw_lo = |(((64'hFF00F0F0CCCCAAAA) >> ({w_sel[1], w_sel[0], buf_data[g_ln][3*32 + g_by*8 + g_bt], buf_data[g_ln][2*32 + g_by*8 + g_bt], buf_data[g_ln][1*32 + g_by*8 + g_bt], buf_data[g_ln][0*32 + g_by*8 + g_bt]})) & 1'b1);
-					assign lw_hi = |(((64'hFF00F0F0CCCCAAAA) >> ({w_sel[1], w_sel[0], buf_data[g_ln][7*32 + g_by*8 + g_bt], buf_data[g_ln][6*32 + g_by*8 + g_bt], buf_data[g_ln][5*32 + g_by*8 + g_bt], buf_data[g_ln][4*32 + g_by*8 + g_bt]})) & 1'b1);
+					assign lw_lo = w_sel[1]
+						? (w_sel[0] ? buf_data[g_ln][3*32 + g_by*8 + g_bt] : buf_data[g_ln][2*32 + g_by*8 + g_bt])
+						: (w_sel[0] ? buf_data[g_ln][1*32 + g_by*8 + g_bt] : buf_data[g_ln][0*32 + g_by*8 + g_bt]);
+					assign lw_hi = w_sel[1]
+						? (w_sel[0] ? buf_data[g_ln][7*32 + g_by*8 + g_bt] : buf_data[g_ln][6*32 + g_by*8 + g_bt])
+						: (w_sel[0] ? buf_data[g_ln][5*32 + g_by*8 + g_bt] : buf_data[g_ln][4*32 + g_by*8 + g_bt]);
 					if (LINE_BYTES == 64) begin : g_lw64
 						wire lw_lo8, lw_hi8, lw_lo_hi, lw_hi_hi;
 						assign lw_lo8 = (w_sel[2]) ? (lw_hi) : (lw_lo);
-						assign lw_lo_hi = |(((64'hFF00F0F0CCCCAAAA) >> ({w_sel[1], w_sel[0], buf_data[g_ln][11*32 + g_by*8 + g_bt], buf_data[g_ln][10*32 + g_by*8 + g_bt], buf_data[g_ln][9*32  + g_by*8 + g_bt], buf_data[g_ln][8*32  + g_by*8 + g_bt]})) & 1'b1);
-						assign lw_hi_hi = |(((64'hFF00F0F0CCCCAAAA) >> ({w_sel[1], w_sel[0], buf_data[g_ln][15*32 + g_by*8 + g_bt], buf_data[g_ln][14*32 + g_by*8 + g_bt], buf_data[g_ln][13*32 + g_by*8 + g_bt], buf_data[g_ln][12*32 + g_by*8 + g_bt]})) & 1'b1);
+						assign lw_lo_hi = w_sel[1]
+							? (w_sel[0] ? buf_data[g_ln][11*32 + g_by*8 + g_bt] : buf_data[g_ln][10*32 + g_by*8 + g_bt])
+							: (w_sel[0] ? buf_data[g_ln][9*32  + g_by*8 + g_bt] : buf_data[g_ln][8*32  + g_by*8 + g_bt]);
+						assign lw_hi_hi = w_sel[1]
+							? (w_sel[0] ? buf_data[g_ln][15*32 + g_by*8 + g_bt] : buf_data[g_ln][14*32 + g_by*8 + g_bt])
+							: (w_sel[0] ? buf_data[g_ln][13*32 + g_by*8 + g_bt] : buf_data[g_ln][12*32 + g_by*8 + g_bt]);
 						assign lw_hi8 = (w_sel[2]) ? (lw_hi_hi) : (lw_lo_hi);
 						assign line_word[g_ln][g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
 					end else begin : g_lw32
@@ -1912,8 +1920,12 @@ module atg_cp_ring #(
 			for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_wd_bit
 				localparam IDX_COPY = g_by*2 + (g_bt >= 4 ? 1 : 0);
 				wire wd_lo, wd_hi;
-				assign wd_lo = |(((64'hFF00F0F0CCCCAAAA) >> ({pa_idx_r[IDX_COPY][1], pa_idx_r[IDX_COPY][0], line_word[3][g_by*8 + g_bt], line_word[2][g_by*8 + g_bt], line_word[1][g_by*8 + g_bt], line_word[0][g_by*8 + g_bt]})) & 1'b1);
-				assign wd_hi = |(((64'hFF00F0F0CCCCAAAA) >> ({pa_idx_r[IDX_COPY][1], pa_idx_r[IDX_COPY][0], line_word[7][g_by*8 + g_bt], line_word[6][g_by*8 + g_bt], line_word[5][g_by*8 + g_bt], line_word[4][g_by*8 + g_bt]})) & 1'b1);
+				assign wd_lo = pa_idx_r[IDX_COPY][1]
+					? (pa_idx_r[IDX_COPY][0] ? line_word[3][g_by*8 + g_bt] : line_word[2][g_by*8 + g_bt])
+					: (pa_idx_r[IDX_COPY][0] ? line_word[1][g_by*8 + g_bt] : line_word[0][g_by*8 + g_bt]);
+				assign wd_hi = pa_idx_r[IDX_COPY][1]
+					? (pa_idx_r[IDX_COPY][0] ? line_word[7][g_by*8 + g_bt] : line_word[6][g_by*8 + g_bt])
+					: (pa_idx_r[IDX_COPY][0] ? line_word[5][g_by*8 + g_bt] : line_word[4][g_by*8 + g_bt]);
 				assign want_data[g_by*8 + g_bt] = (pa_idx_r[IDX_COPY][2]) ? (wd_hi) : (wd_lo);
 			end
 		end

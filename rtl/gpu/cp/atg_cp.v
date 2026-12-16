@@ -2408,7 +2408,7 @@ module atg_cp #(
 	genvar gi_rso;
 	generate
 		for (gi_rso = 0; gi_rso < 32; gi_rso = gi_rso + 1) begin : g_rs_out_mux
-			assign rs_out_next[gi_rso] = |(((8'hCA) >> ({rs_skid_sel_b[gi_rso >= 16 ? 1 : 0], rs_skid_data[gi_rso], s_n_data_raw[gi_rso]})) & 1'b1);
+			assign rs_out_next[gi_rso] = rs_skid_sel_b[gi_rso >= 16 ? 1 : 0] ? rs_skid_data[gi_rso] : s_n_data_raw[gi_rso];
 		end
 	endgenerate
 
@@ -2661,7 +2661,7 @@ module atg_cp #(
 	genvar gi_fwo;
 	generate
 		for (gi_fwo = 0; gi_fwo < 32; gi_fwo = gi_fwo + 1) begin : g_fw_out_mux
-			assign fw_out_next[gi_fwo] = |(((8'hCA) >> ({fw_skid_sel_b[gi_fwo >= 16 ? 1 : 0], fw_skid_data[gi_fwo], fw_data[gi_fwo]})) & 1'b1);
+			assign fw_out_next[gi_fwo] = fw_skid_sel_b[gi_fwo >= 16 ? 1 : 0] ? fw_skid_data[gi_fwo] : fw_data[gi_fwo];
 		end
 	endgenerate
 
