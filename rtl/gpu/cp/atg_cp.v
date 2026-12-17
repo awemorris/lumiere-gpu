@@ -329,13 +329,13 @@ module atg_cp #(
 	localparam [31:0] ISA = UNITS[6] ? 32'h47534931 : 32'd0;	/* "GSI1" */
 	/* Host extended capability list (MEM 0x080, PROT 0x100, CPFW 0x020; legacy DISP2 0x400 removed in GHCI 1.0) */
 	localparam [10:0] XCAP_HOST = (HAS_CPU != 0 ? 11'h020 : 11'h000) |
-		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) |
+		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
 
 	/* Capability block dw18 EXTCAP_PRESENT (DBG, PERF, VEND, CPFW, MEM, PROT, FMT) */
 	localparam [10:0] XCAP_BLOCK = 11'h004 | 11'h008 | (HAS_CPU != 0 ? 11'h020 : 11'h000) |
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
-		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) | 11'h200 |
+		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) | 11'h200 |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
 
 	/*

@@ -190,7 +190,7 @@ module atg_cp_caps #(
 		2'd0,
 		((HAS_BOOT_DISP != 0) && (HAS_DISP != 0)) ? 1'b1 : 1'b0,
 		(HAS_CPU != 0) ? 1'b1 : 1'b0,
-		(LOCAL_BYTES != 32'd0) ? 1'b1 : 1'b0,
+		((LOCAL_BYTES != 32'd0) || (HOST_LIMIT != 32'd0)) ? 1'b1 : 1'b0,
 		HAS_PROT_EFF ? 1'b1 : 1'b0,
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,
 		1'b1
@@ -292,7 +292,7 @@ module atg_cp_caps #(
 		11'h004 | 11'h008 |
 		(HAS_CPU != 0 ? 11'h020 : 11'h000) |
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
-		(LOCAL_BYTES != 32'd0 ? 11'h080 : 11'h000) |
+		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) |
 		11'h200 |
 		(HAS_PROT_EFF ? 11'h100 : 11'h000) |
 		(HAS_SA != 0 ? 11'h040 : 11'h000)
