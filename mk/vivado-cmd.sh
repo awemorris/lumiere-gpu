@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wrapper to run Vivado batch scripts with strict host resource limits:
 #   1. Maximum 1 Vivado process on the host at any time (flock /tmp/vivado.lock)
-#   2. Maximum 2 threads (general.maxThreads=2, synth.maxThreads=1, locked in Vivado_init.tcl)
+#   2. Maximum 4 threads (general.maxThreads=4, synth.maxThreads=1, locked in Vivado_init.tcl)
 #   3. Mandatory 'sync' after execution to flush disk writeback cache
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -eu
@@ -31,13 +31,13 @@ if ! /sbin/ldconfig -p | grep -q 'libncurses\.so\.5 '; then
 	export LD_LIBRARY_PATH
 fi
 
-# Ensure Vivado_init.tcl is present and enforces 2-thread / 1-synth-thread cap
+# Ensure Vivado_init.tcl is present and enforces 4-thread / 1-synth-thread cap
 for init_dir in "$HOME/.Xilinx/Vivado" "$HOME/.Xilinx/Vivado/2026.1"; do
 	mkdir -p "$init_dir"
 	init_tcl="$init_dir/Vivado_init.tcl"
 	if [ ! -s "$init_tcl" ]; then
 		cat << 'EOF' > "$init_tcl"
-set_param general.maxThreads 2
+set_param general.maxThreads 4
 catch {set_param synth.maxThreads 1}
 if {[info commands _amaterrace_orig_set_param] eq ""} {
     rename set_param _amaterrace_orig_set_param
@@ -46,8 +46,8 @@ if {[info commands _amaterrace_orig_set_param] eq ""} {
             set pname [lindex $args end-1]
             set pval  [lindex $args end]
             if {$pname eq "general.maxThreads"} {
-                if {[string is integer -strict $pval] && $pval > 2} {
-                    set args [lreplace $args end end 2]
+                if {[string is integer -strict $pval] && $pval > 4} {
+                    set args [lreplace $args end end 4]
                 }
             } elseif {$pname eq "synth.maxThreads"} {
                 if {[string is integer -strict $pval] && $pval > 1} {
@@ -62,8 +62,8 @@ EOF
 	fi
 done
 
-export VIVADO_THREADS=2
-export VIVADO_MAX_THREADS=2
+export VIVADO_THREADS=4
+export VIVADO_MAX_THREADS=4
 
 has_mode=0
 for arg in "$@"; do
@@ -73,7 +73,7 @@ for arg in "$@"; do
 	fi
 done
 
-# Strictly limit to 1 Vivado process across the host, at most 2 threads, and sync before releasing lock
+# Strictly limit to 1 Vivado process across the host, at most 4 threads, and sync before releasing lock
 exec 9>/tmp/vivado.lock
 flock -x 9
 

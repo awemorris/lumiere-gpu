@@ -8,7 +8,7 @@
 # timing_summary.rpt, clock_interaction.rpt, drc.rpt, methodology.rpt.  No project.
 # Environment variables:
 #   VIVADO_THREADS                   general.maxThreads (default 4).
-#   VIVADO_SYNTH_THREADS             synth.maxThreads (default 4).
+#   VIVADO_SYNTH_THREADS             synth.maxThreads (default 1; do not spawn parallel synth helpers).
 #   VIVADO_MSG_LIMIT                 messaging.defaultLimit per ID (unset = Vivado 100).
 #   VIVADO_RTL_ONLY                  1 = run synth_design -rtl only; no checkpoint written.
 #   VIVADO_SYNTH_ONLY                1 = stop after synth_design (+ reports), before P&R.
@@ -28,7 +28,7 @@
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
 set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 4}]
-catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 4}]}
+catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 1}]}
 
 if {[llength $argv] < 5} {
 	puts "usage: vivado-build.tcl ROOT TOP_DIR TOP OUT PART"
