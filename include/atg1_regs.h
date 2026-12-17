@@ -37,6 +37,36 @@ extern "C" {
 #define GHCI_CPFW_DWORDS          0x1ACu
 #define GHCI_CPFW_MBOX(n)         (0x1B0u + 4u * (n)) /* n = 0..3 */
 
+/*
+ * Lumiere debug words in GHCI reserved offsets: debug only, temporary, not
+ * part of the GHCI specification; a later revision may remove or move them.
+ * ATG1_DBG_PIPE_FSM is the live unit-busy and state word; ATG1_DBG_PIPE_FSM_WDT
+ * is a copy latched when the watchdog fault is taken (cleared only by the
+ * power-on reset).  Layout: docs/rtl_guide_for_sw.md section 3.1.1.
+ */
+#define ATG1_DBG_PIPE_FSM         0x07Cu
+#define ATG1_DBG_PIPE_FSM_WDT     0x088u
+
+/* ATG1_DBG_PIPE_FSM fields: {busy[7:0], blt, mc, su, rop, rx, vf}. */
+#define ATG1_DBG_PIPE_BUSY_SHIFT  24u
+#define ATG1_DBG_PIPE_BUSY_MASK   0xFFu
+#define ATG1_DBG_PIPE_BLT_SHIFT   20u
+#define ATG1_DBG_PIPE_MC_SHIFT    16u
+#define ATG1_DBG_PIPE_SU_SHIFT    12u
+#define ATG1_DBG_PIPE_ROP_SHIFT   8u
+#define ATG1_DBG_PIPE_RX_SHIFT    4u
+#define ATG1_DBG_PIPE_VF_SHIFT    0u
+#define ATG1_DBG_PIPE_FSM_MASK    0xFu	/* each of blt, mc, su, rop, rx, vf */
+/* Bits of the busy field. */
+#define ATG1_DBG_PIPE_BUSY_MC     (1u << 0)
+#define ATG1_DBG_PIPE_BUSY_VF     (1u << 1)
+#define ATG1_DBG_PIPE_BUSY_RX     (1u << 2)
+#define ATG1_DBG_PIPE_BUSY_ROP    (1u << 3)
+#define ATG1_DBG_PIPE_BUSY_TU     (1u << 4)
+#define ATG1_DBG_PIPE_BUSY_SU     (1u << 5)
+#define ATG1_DBG_PIPE_BUSY_SA     (1u << 6)
+#define ATG1_DBG_PIPE_BUSY_BLT    (1u << 7)
+
 /* CPFW_CTRL and CPFW_STATUS bits */
 #define GHCI_CPFW_CTRL_LOAD       (1u << 0)
 #define GHCI_CPFW_CTRL_RUN        (1u << 1)

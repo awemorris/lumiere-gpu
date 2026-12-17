@@ -22,6 +22,16 @@ localparam [16:0] GHCI_CPFW_DBASE   = 17'h001A8;
 localparam [16:0] GHCI_CPFW_DWORDS  = 17'h001AC;
 localparam [16:0] GHCI_CPFW_MBOX0   = 17'h001B0;
 
+/*
+ * Lumiere debug words in GHCI reserved offsets (debug only, temporary, not
+ * part of the GHCI specification; a later revision may remove or move them).
+ * ATG1_DBG_PIPE_FSM is the live unit-busy and state word; ATG1_DBG_PIPE_FSM_WDT
+ * is a copy latched when the watchdog fault is taken (cleared only by the
+ * power-on reset).  Layout: docs/rtl_guide_for_sw.md section 3.1.1.
+ */
+localparam [16:0] ATG1_DBG_PIPE_FSM     = 17'h0007C;
+localparam [16:0] ATG1_DBG_PIPE_FSM_WDT = 17'h00088;
+
 /* CPFW_CTRL and CPFW_STATUS bits. */
 localparam GHCI_CPFW_CTRL_LOAD    = 0;
 localparam GHCI_CPFW_CTRL_RUN     = 1;

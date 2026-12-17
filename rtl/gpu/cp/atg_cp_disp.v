@@ -1101,13 +1101,15 @@ module atg_cp_disp #(
 			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
 			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0;
 			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0;
-			for (ii = 0; ii < 8; ii = ii + 1) begin
+			for (ii = 0; ii <= DSQ_HI; ii = ii + 1) begin
 				cq_op[ii] <= 8'd0; cq_gseq[ii] <= 7'd0; cq_hflags[ii] <= 16'd0;
 				cq_pa0[ii] <= 64'd0; cq_comp_pa[ii] <= 64'd0; cq_comp_v[ii] <= 64'd0;
 				cq_arg0[ii] <= 32'd0; cq_arg1[ii] <= 32'd0;
 				pq_gseq[ii] <= 7'd0; pq_base[ii] <= 64'd0; pq_stride[ii] <= 32'd0;
 				pq_fmt8[ii] <= 8'd0; pq_dcfmt[ii] <= 2'd0; pq_fflags[ii] <= 6'd0;
 				pq_val[ii] <= 31'd0; pq_rec_pa[ii] <= 64'd0; pq_epoch[ii] <= 32'd0;
+			end
+			for (ii = 0; ii < 8; ii = ii + 1) begin
 				rq_is_set[ii] <= 1'b0; rq_gseq[ii] <= 7'd0; rq_base[ii] <= 64'd0;
 				rq_fflags[ii] <= 6'd0; rq_val[ii] <= 31'd0; rq_rec_pa[ii] <= 64'd0; rq_epoch[ii] <= 32'd0;
 			end

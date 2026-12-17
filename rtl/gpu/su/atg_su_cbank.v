@@ -651,7 +651,7 @@ module atg_su_cbank #(
 					cb_idle_res_r[kcb*4 +: 4] <= 4'hF;
 			end
 			for (kcb = 0; kcb < LB / 8; kcb = kcb + 1)
-				st_lwait_rep[kcb] <= st_lwait_g[kcb / 8];
+				st_lwait_rep[kcb] <= st_lwait_g[(kcb * 4) / LINE_BYTES];
 			if (s_reg_we_lo) s_region[15:0]  <= st_wdata[15:0];
 			if (s_reg_we_hi) s_region[31:16] <= st_wdata[31:16];
 			if (s_adr_we_lo)  s_addr[15:0]    <= st_wdata[15:0];

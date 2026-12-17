@@ -66,11 +66,53 @@
 | `0x024` 〜 `0x034` | `RING_BASE_LO/HI`, `RING_SIZE`, `RING_WPTR` (Doorbell), `RING_RPTR` | `include/ghci_regs.h` |
 | `0x038` 〜 `0x03C` | `IRQ_STATUS` (W1C), `IRQ_ENABLE` | `include/ghci_regs.h` |
 | `0x048` 〜 `0x05C` | `WDT_CYCLES`, `SESSION_ACTIVE`, `FAULT_SESSION` | `include/ghci_regs.h` |
+| `0x07C`, `0x088` | `ATG1_DBG_PIPE_FSM` (今の値)、`ATG1_DBG_PIPE_FSM_WDT` (watchdog の fault を取った時の値)。デバッグ用の一時的な word で GHCI の仕様ではない (§3.1.1) | `include/atg1_regs.h` |
 | `0x100` 〜 `0x130` | MEM ウィンドウ情報 (`MEM_VRAM_BASE`, `MEM_VRAM_SIZE`, `MEM_HOST_LIMIT`, `MEM_WINDOW_SIZE`, `MEM_WINDOW_CTRL`) | `include/ghci_regs.h` |
 | `0x140` 〜 `0x15C` | `BOOT_DISP_*` (`STATUS`, `FORMAT`, `WIDTH`, `HEIGHT`, `STRIDE`, `FB_OFFSET`) | `include/ghci_regs.h` |
 | `0x170` 〜 `0x178` | `GHCI_CPFW_CTRL` (`LOAD`/`RUN`/`HALT`), `GHCI_CPFW_STATUS`, `GHCI_CPFW_VERSION` | `include/atg1_regs.h` |
 | `0x1A0` 〜 `0x1BC` | `GHCI_CPFW_IBASE`, `IWORDS`, `DBASE`, `DWORDS`, `MBOX(0..3)` | `include/atg1_regs.h` |
 | `0x1D0` 〜 `0x1DC` | PROT ウィンドウ (`CAP_PROT == 1` 時のみ有効、現構成では 0) | `include/ghci_regs.h` |
+
+### 3.1.1 デバッグ用の word `ATG1_DBG_PIPE_FSM` (0x07C) と `ATG1_DBG_PIPE_FSM_WDT` (0x088)
+
+**デバッグ専用の一時的な仕様であり、GHCI の仕様の一部ではない。** GHCI の上では `0x060` 〜 `0x0FF` は Reserved (reads 0) のままで、この 2 つはその範囲を借りている。後の revision で取り除くか別の場所に移すことがある。ドライバは値に依存した判断をしてはならず (log に出すだけ)、他の実装は 0 を読む。
+
+- `0x07C` `ATG1_DBG_PIPE_FSM`: `atg_top` の `diag_pipe_fsm` の今の値 (読みは副作用なし、CP が走っていても停止・fault の後でも答える)。値は数 cycle 前の採取 (`atg_top` と CP の中の register を通す)。書きは無視される。
+- `0x088` `ATG1_DBG_PIPE_FSM_WDT`: watchdog の fault を取った cycle の `0x07C` の値の写し。**`rst_n` (電源投入・MMCM の lock・cpu_reset) でだけ消え、`CTRL.RESET`・ドライバの再読み込みを越えて残る。** 値が意味を持つのは `FAULT_INFO` が watchdog の kind の時だけで、それ以外の fault の後は古い値のことがある。最初の watchdog の fault の後、fault の間は更新されないが、次の `CTRL.RESET` の後に再び fault すれば上書きされる。
+- K7 (`SYNTH_KINTEX7`) の構成には実装がなく、どちらも 0 を読む。
+- `0x07C`・`0x088` 以外の番地 (`0x078`・`0x080`・`0x084`・`0x08C` や別の page の同じ下位 bit) は従来どおり 0 を読む。
+
+値の構成 (`{busy[7:0], blt[3:0], mc[3:0], su[3:0], rop[3:0], rx[3:0], vf[3:0]}`):
+
+| bit | 名 | 1 の時の意味 |
+|---|---|---|
+| 31 | blt_busy | BLT が動いている (`HAS_BLT=0` では常に 0) |
+| 30 | sa_busy | SA が動いている (SA の無い構成では 0) |
+| 29 | su_busy | いずれかの SU か atomic が busy |
+| 28 | tu_busy | TU が busy (fsm の field は無い) |
+| 27 | rop_busy | order・ms・ds・wb の busy、ex_valid、dx_valid、occ のどれか (1 cycle 遅れの OR) |
+| 26 | rx_busy | prim_pipe_valid、clip、setup、scan、frag のどれか |
+| 25 | vf_busy | index、asm、fetch のどれか |
+| 24 | !mc_unit_idle | MC に CP の port と DC 以外の client の要求が残る。CP の firmware (C_CPU) と client 1 の要求も含む |
+| 23:20 | blt_fsm | `atg_blt_2d` の state[3:0] (burst・init の間は 15。BLT の無い構成では 0) |
+| 19 | mc: !(m_idle_fsm && l2_idle) | MC の AXI master (aw・w・ar) か L2 が動く |
+| 18 | mc: !axi_idle | AXI の未完了の取引 |
+| 17 | mc: !chk_idle | 確認 (保護) の数えが残る |
+| 16 | mc: !unit_idle | bit 24 と同じ信号 (C_CPU と client 1 の要求を含む) |
+| 15 | su: scrub_busy | SU の内部 memory の掃除 |
+| 14 | su: cbank_busy | 定数 bank |
+| 13 | su: sb_busy | issue と scoreboard |
+| 12 | su: sched_busy | warp の scheduler |
+| 11 | rop: wb_busy | write-back (pixel lock の CAM を含む) |
+| 10 | rop: ms_busy | multisample |
+| 9 | rop: ds_busy | depth・stencil |
+| 8 | rop: order_busy | quad を順に出す段 |
+| 7:4 | rx: frag・scan・setup・clip の busy | 7 が frag、4 が clip |
+| 3 | vf: prim_valid | VF から RX への primitive の valid (RX が受けない間 1) |
+| 2:0 | vf: fetch・asm・index の busy | 2 が fetch、0 が index |
+
+- SU の field は SU0 だけ (`NSU=1` の構成)。
+- 描画中に 0 でない値が出ることが、配線が正しいことの証拠になる (watchdog の時の値が 0 でも、配線の誤りとは区別できない)。
 
 ### 3.2 Command Processor (`rtl/gpu/cp/`) の内部構造
 ドライバが書き込んだリングバッファのコマンドは、以下のモジュール群で処理されます。

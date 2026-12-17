@@ -622,7 +622,8 @@ module atg_su_sched #(
 	genvar gc;
 
 	/* Registered pairwise relative ages for GTO Oldest policy (0 CARRY4s, 0 Pre-LUTs!) */
-	wire [3:0] cand_pad = (NWARPS >= 4) ? cand[3:0] : {{(4-NWARPS){1'b0}}, cand};
+	wire [NWARPS+3:0] cand_ext = {4'd0, cand};
+	wire [3:0] cand_pad = cand_ext[3:0];
 	reg cmp01_r, cmp02_r, cmp03_r, cmp12_r, cmp13_r, cmp23_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin

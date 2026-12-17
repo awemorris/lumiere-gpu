@@ -29,6 +29,14 @@ lassign $argv root topdir top out part ipdir
 file mkdir $out
 set_part $part
 
+# VIVADO_MSG_LIMIT (unset = Vivado's 100 per message ID) raises the number
+# of times each message ID is printed, so the log holds every warning and
+# can be counted whole (the default limit hides the rest of an ID).
+if {[info exists ::env(VIVADO_MSG_LIMIT)] && $::env(VIVADO_MSG_LIMIT) ne ""} {
+	set_param messaging.defaultLimit $::env(VIVADO_MSG_LIMIT)
+	puts "vivado-build: message limit $::env(VIVADO_MSG_LIMIT) per ID"
+}
+
 proc rtl_files {dir} {
 	set files [glob -nocomplain -directory $dir *.v]
 	foreach sub [glob -nocomplain -type d -directory $dir *] {

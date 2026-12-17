@@ -88,3 +88,7 @@ set_property BITSTREAM.CONFIG.UNUSEDPIN Pullup [current_design]
 
 ## Software-controlled core reset (BUFGCE fanout > 30k; async recovery > 1 cycle at 400 MHz)
 set_false_path -from [get_cells -quiet -hier -filter {NAME =~ *st_crst_n_r_reg*}]
+
+## Debug status word (read statically by the host): no timing path into its registers
+set_false_path -to [get_cells -quiet -hier -filter {NAME =~ *diag_pipe_fsm_r_reg*}]
+set_false_path -to [get_cells -quiet -hier -filter {NAME =~ *diag_pfsm_p_reg*}]

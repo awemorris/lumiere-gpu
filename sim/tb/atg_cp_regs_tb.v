@@ -115,7 +115,7 @@ module regs_bench #(
 		.ctl_rdata(ctl_rdata), .irq_rdata(32'd0), .ring_rdata(32'd0), .fence_rdata(32'd0),
 		.dbg_rdata(32'd0), .state_rdata(state_rdata), .x_rdata(32'd0),
 		.perf_busy(perf_busy), .perf_reset(perf_reset), .win_en(win_en),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0), .diag_snap(1'b0),
 		.cap_boot_caps(boot_caps), .disp_takeover(1'b0)
 	);
 endmodule

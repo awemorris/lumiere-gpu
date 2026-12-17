@@ -1269,6 +1269,7 @@ module atg_cp #(
 
 	wire s_disp_takeover;
 	wire [31:0] s_ts_lo, s_ts_hi;
+	wire s_ev_wdt;
 	atg_cp_regs #(
 		.GCLK_HZ(GCLK_HZ), .VENDOR_ID(VENDOR_ID), .DEVICE_ID(DEVICE_ID),
 		.DEVICE_VERSION(DEVICE_VERSION), .ISA_ID(ISA), .NATIVE_ISA_ID(ISA),
@@ -1345,7 +1346,7 @@ module atg_cp #(
 		.fence_rdata(s_fence_rdata), .dbg_rdata(s_dbg_rdata), .state_rdata(s_state_rdata),
 		.x_rdata(x_rdata), .perf_busy({2'd0, !mc_idle, blt_busy}),
 		.perf_reset(s_perf_reset), .win_en(win_en),
-		.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status), .diag_pipe_fsm(diag_pipe_fsm),
+		.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status), .diag_pipe_fsm(diag_pipe_fsm), .diag_snap(s_ev_wdt),
 		.cap_boot_caps(s_boot_caps),
 		.disp_takeover(s_disp_takeover),
 		.timestamp_lo(s_ts_lo), .timestamp_hi(s_ts_hi)
@@ -1363,7 +1364,7 @@ module atg_cp #(
 	wire [3:0] s_cp_state;
 	wire [2:0] s_lc_state;
 	wire [2:0] s_host_kick;
-	wire s_ev_halted, s_ev_fault, s_ev_wdt;
+	wire s_ev_halted, s_ev_fault;
 	wire s_replay_busy;
 	wire s_ring_empty, s_retire, s_ring_busy, s_seq_busy, s_cmd_active;
 	wire [3:0] s_seq_st;

@@ -140,10 +140,17 @@ module atg_cp_regs #(
 	input wire perf_reset,
 	/* MEM: WINDOW_CTRL.ENABLE, the local window is open (to the board's window path) */
 	output wire win_en,
-	/* Diagnostics (0x074, 0x078, 0x07C) */
+	/*
+	 * Diagnostics: DIAG_CP_PC (0x074) and DIAG_CP_STATUS (0x078) are retired
+	 * (read 0).  diag_pipe_fsm is read at 0x07C and, latched when diag_snap
+	 * pulses, at 0x088: GHCI reserved offsets used for a temporary debug
+	 * word (not part of the GHCI specification; a later revision may remove
+	 * or move it).  The K7 shape has no such word (reads 0).
+	 */
 	input wire [31:0] diag_cp_pc,
 	input wire [31:0] diag_cp_status,
 	input wire [31:0] diag_pipe_fsm,
+	input wire diag_snap,
 	/* Capability input from atg_cp_caps */
 	input wire [31:0] cap_boot_caps,
 	/* Display handover and timestamp (to atg_cp_disp) */
@@ -152,6 +159,7 @@ module atg_cp_regs #(
 	output wire [31:0] timestamp_hi
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 	/*
 	 * Legacy host registers, MEM/DISP2 window offsets: no longer in the GHCI 1.0 include/ghci_regs.vh (875e54b3
 	 * restore).  Module-local copies with the previous values keep the
@@ -497,6 +505,33 @@ module atg_cp_regs #(
 	end
 `endif
 
+	/*
+	 * Debug word (see diag_pipe_fsm above): two pipeline stages for the
+	 * long route from atg_top, then the copy latched by diag_snap.  The
+	 * latch is cleared only by rst_n, not by CTRL.RESET.  Not built for
+	 * the K7 shape.
+	 */
+`ifndef SYNTH_KINTEX7
+	reg [31:0] diag_pfsm_p, diag_pfsm_q, diag_pfsm_wdt_q;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk or posedge regs_rst_high) begin
+		if (regs_rst_high) begin
+`else
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+`endif
+			diag_pfsm_p <= 32'd0;
+			diag_pfsm_q <= 32'd0;
+			diag_pfsm_wdt_q <= 32'd0;
+		end else begin
+			diag_pfsm_p <= diag_pipe_fsm;
+			diag_pfsm_q <= diag_pfsm_p;
+			if (diag_snap)
+				diag_pfsm_wdt_q <= diag_pfsm_q;
+		end
+	end
+`endif
+
 	/* {is_valid, ridx[9:0]} in parallel: factor addr[16:10]==0 && addr[1:0]==0 so case checks 8b only (<= 9 cmos3). */
 	function [10:0] hcr_reg_rdec;
 		input [16:0] addr;
@@ -650,6 +685,10 @@ module atg_cp_regs #(
 
 	wire [9:0] ridx_next = hcr_reg_ridx(raddr_case);
 	wire rd_hcr_next = (ridx_next != HCR_IDX_INVALID);
+	/* 0x07C or 0x088 in page 0 (kept apart from rd_hcr_q: the HCR snoop index is unchanged). */
+	reg rd_dg_q;
+	wire rd_dg_next = (raddr_case[16:9] == 8'd0) && (raddr_case[1:0] == 2'b00) &&
+		((raddr_case[8:2] == ATG1_DBG_PIPE_FSM[8:2]) || (raddr_case[8:2] == ATG1_DBG_PIPE_FSM_WDT[8:2]));
 
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
@@ -662,6 +701,7 @@ module atg_cp_regs #(
 			rd_hcr_lo_q <= 1'b0;
 			rd_hcr_hi_q <= 1'b0;
 			rd_state_q <= 1'b0;
+			rd_dg_q <= 1'b0;
 		end else begin
 			if (reg_rd_b[0]) raddr_q <= raddr_b0;
 			if (reg_rd_b[1]) ridx_q <= ridx_next;
@@ -669,6 +709,7 @@ module atg_cp_regs #(
 			if (reg_rd_b[5]) ridx_q_ctl <= ridx_next;
 			if (reg_rd_b[6]) ridx_q_ring <= ridx_next;
 			if (reg_rd_b[2]) begin
+				rd_dg_q <= rd_dg_next;
 				rd_hcr_q <= rd_hcr_next;
 				rd_hcr_lo_q <= rd_hcr_next && (ridx_next[9:6] == 4'd0);
 				rd_hcr_hi_q <= rd_hcr_next && ((ridx_next[9:6] != 4'd0) || (ridx_next == HCR_IDX_SESSION_ACTIVE));
@@ -715,7 +756,7 @@ module atg_cp_regs #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_p0_ok_q_r, rd_state_q_r, rd_hcr_ring_q_r, rd_hcr_ctl_q_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rd_hcr_lo_q_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] rd_hcr_hi_q_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sel_scr_q, sel_cnt_q, sel_pc_q, sel_st_q, sel_cnthi_q;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sel_scr_q, sel_cnt_q, sel_pc_q, sel_st_q, sel_cnthi_q, sel_dgl_q, sel_dgs_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			ridx_q_ext <= 10'd0;
@@ -1031,8 +1072,10 @@ module atg_cp_regs #(
 	wire sel_pc_raw  = 1'b0;
 	wire sel_st_raw  = 1'b0;
 	wire sel_cnthi_raw = (roff_sel_in == GHCI_REG_TIMESTAMP_HI[11:0]);
+	wire sel_dgl_raw = (roff_sel_in == ATG1_DBG_PIPE_FSM[11:0]);
+	wire sel_dgs_raw = (roff_sel_in == ATG1_DBG_PIPE_FSM_WDT[11:0]);
 
-	wire [1:0] sel_scr_b, sel_cnt_b, sel_prf_b, sel_pc_b, sel_st_b, sel_cnthi_b;
+	wire [1:0] sel_scr_b, sel_cnt_b, sel_prf_b, sel_pc_b, sel_st_b, sel_cnthi_b, sel_dgl_b, sel_dgs_b;
 	genvar g_os;
 	generate
 		for (g_os = 0; g_os < 2; g_os = g_os + 1) begin : g_own_sel_buf
@@ -1042,6 +1085,8 @@ module atg_cp_regs #(
 			assign sel_pc_b[g_os] = sel_pc_raw;
 			assign sel_st_b[g_os] = sel_st_raw;
 			assign sel_cnthi_b[g_os] = sel_cnthi_raw;
+			assign sel_dgl_b[g_os] = sel_dgl_raw;
+			assign sel_dgs_b[g_os] = sel_dgs_raw;
 		end
 	endgenerate
 	wire [1:0] prf_idx_lo, prf_idx_hi;
@@ -1089,12 +1134,13 @@ module atg_cp_regs #(
 		perf[{prf_idx_lo, 5'd0} +: 16]
 	};
 
-	wire [31:0] own_a_pre, own_b_pre, own_c_pre;
+	wire [31:0] own_a_pre, own_b_pre, own_c_pre, own_d_pre;
 	genvar g_ob;
 	generate
 		for (g_ob = 0; g_ob < 32; g_ob = g_ob + 1) begin : g_own_ab_lut
 			assign own_a_pre[g_ob] = |(((64'hFFFFF888F888F888) >> ({sel_prf_b[g_ob >> 4], prf_word_all[g_ob], sel_cnt_b[g_ob >> 4], counter[g_ob], sel_scr_b[g_ob >> 4], scratch[g_ob]})) & 1'b1);
 			assign own_b_pre[g_ob] = |(((64'hFFFFF888F888F888) >> ({sel_cnthi_b[g_ob >> 4], counter_hi[g_ob], sel_st_b[g_ob >> 4], diag_cp_status[g_ob], sel_pc_b[g_ob >> 4], diag_cp_pc[g_ob]})) & 1'b1);
+			assign own_d_pre[g_ob] = (sel_dgl_b[g_ob >> 4] & diag_pfsm_q[g_ob]) | (sel_dgs_b[g_ob >> 4] & diag_pfsm_wdt_q[g_ob]);
 		end
 	endgenerate
 	assign own_c_pre = {own_const_hi_w[31:16], own_const_lo_w[15:0]};
@@ -1104,11 +1150,11 @@ module atg_cp_regs #(
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
 		end else if (reg_rd_b[3]) begin
-			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
+			own_abc_q <= own_a_pre | own_b_pre | own_c_pre | own_d_pre;
 		end
 	end
 
-	wire [3:0] rd_st_b, rd_hcr_b, rd_hcr_lo_b, rd_hcr_hi_b;
+	wire [3:0] rd_st_b, rd_hcr_b, rd_hcr_lo_b, rd_hcr_hi_b, rd_dg_b;
 	genvar g_rb;
 	generate
 		for (g_rb = 0; g_rb < 4; g_rb = g_rb + 1) begin : g_rd_sel_buf
@@ -1116,6 +1162,7 @@ module atg_cp_regs #(
 			assign rd_hcr_b[g_rb] = rd_hcr_q;
 			assign rd_hcr_lo_b[g_rb] = rd_hcr_lo_q;
 			assign rd_hcr_hi_b[g_rb] = rd_hcr_hi_q;
+			assign rd_dg_b[g_rb] = rd_dg_q;
 		end
 	endgenerate
 
@@ -1124,7 +1171,7 @@ module atg_cp_regs #(
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
-			assign hcr_hi_x_own[g_rd] = |(((16'hF888) >> ({x_rdata[g_rd], rd_hcr_hi_b[g_rd >> 3], own_abc_q[g_rd], rd_hcr_b[g_rd >> 3]})) & 1'b1);
+			assign hcr_hi_x_own[g_rd] = ((rd_hcr_b[g_rd >> 3] | rd_dg_b[g_rd >> 3]) & own_abc_q[g_rd]) | (rd_hcr_hi_b[g_rd >> 3] & x_rdata[g_rd]);
 			assign reg_rdata[g_rd] = |(((64'hFFFFFFFFFFFFFFFE) >> ({hcr_hi_x_own[g_rd], ctl_rdata[g_rd], ring_rdata[g_rd], irq_rdata[g_rd], dbg_rdata[g_rd], fence_rdata[g_rd]})) & 1'b1);
 		end
 	endgenerate
@@ -1171,6 +1218,8 @@ module atg_cp_regs #(
 			sel_pc_q    <= 2'd0;
 			sel_st_q    <= 2'd0;
 			sel_cnthi_q <= 2'd0;
+			sel_dgl_q   <= 2'd0;
+			sel_dgs_q   <= 2'd0;
 			r_off_q0    <= 10'd0;
 			r_off_q1    <= 10'd0;
 			r_off_q2    <= 10'd0;
@@ -1185,6 +1234,8 @@ module atg_cp_regs #(
 			sel_pc_q    <= 2'd0;
 			sel_st_q    <= 2'd0;
 			sel_cnthi_q <= {2{(roff_pre_lo == GHCI_REG_TIMESTAMP_HI[7:0])}};
+			sel_dgl_q   <= {2{p0_ok_c && (reg_raddr[9:2] == ATG1_DBG_PIPE_FSM[9:2])}};
+			sel_dgs_q   <= {2{p0_ok_c && (reg_raddr[9:2] == ATG1_DBG_PIPE_FSM_WDT[9:2])}};
 			r_off_q0    <= reg_raddr[11:2];
 			r_off_q1    <= reg_raddr[11:2];
 			r_off_q2    <= reg_raddr[11:2];
@@ -1222,7 +1273,9 @@ module atg_cp_regs #(
 			wire [7:0] hcr_other_lo_b = rd_hcr_lo_q_r[gi_rb] ?
 				(irq_rdata[RLO +: 8] | fence_rdata[RLO +: 8] | dbg_rdata[RLO +: 8]) : 8'd0;
 			wire [7:0] hix_b = rd_hcr_hi_q_r[gi_rb >> 1] ? x_rdata[RLO +: 8] : 8'd0;
-			wire [7:0] non_cr_b = rd_state_q_r[gi_rb] ? state_rdata[RLO +: 8] : (hcr_other_lo_b | own_sel_b | hix_b);
+			wire [7:0] dg_b = (sel_dgl_q[gi_rb >> 1] ? diag_pfsm_q[RLO +: 8] : 8'd0) |
+				(sel_dgs_q[gi_rb >> 1] ? diag_pfsm_wdt_q[RLO +: 8] : 8'd0);
+			wire [7:0] non_cr_b = rd_state_q_r[gi_rb] ? state_rdata[RLO +: 8] : (hcr_other_lo_b | own_sel_b | hix_b | dg_b);
 			wire [7:0] cr_ctl_n  = ~({8{rd_hcr_ctl_q_r[gi_rb]}}  & ctl_rdata[RLO +: 8]);
 			wire [7:0] cr_ring_n = ~({8{rd_hcr_ring_q_r[gi_rb]}} & ring_rdata[RLO +: 8]);
 			wire [7:0] cr_own_n  = ~({8{r_p0_ok_q_r[gi_rb]}}     & own_c_w[RLO +: 8]);
@@ -1233,7 +1286,7 @@ module atg_cp_regs #(
 `endif
 
 	wire unused_ok = &{1'b0, reg_waddr[1:0], reg_raddr[1:0], inc_co, raddr_q[1:0],
-		diag_pipe_fsm, counter, counter_hi_co, DEVICE_VERSION, ISA_ID, NATIVE_ISA_ID, VEND,
+		diag_pipe_fsm, diag_snap, counter, counter_hi_co, DEVICE_VERSION, ISA_ID, NATIVE_ISA_ID, VEND,
 		HAS_WINDOW, I_WINDOW_CTRL};
 
 endmodule

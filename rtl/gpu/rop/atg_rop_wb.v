@@ -1420,6 +1420,7 @@ module atg_rop_wb #(
 
 	/* Replicate pre_in_* into 8 groups of 4 bytes via explicit LUTs so fanouts <= 16 */
 	localparam integer N_BGRP = (LINE_BYTES + 3) / 4;
+	localparam integer N_PV9 = (N_BGRP + 3) / 4;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
@@ -1438,13 +1439,15 @@ module atg_rop_wb #(
 	wire [3:0] pre_lm_g [0:N_BGRP-1];
 
 `ifdef SYNTH_KINTEX7
-	wire [1:0] pv9_mid;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv9m0 (.I0(pipe_v[9]), .O(pv9_mid[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv9m1 (.I0(pipe_v[9]), .O(pv9_mid[1]));
+	wire [N_PV9-1:0] pv9_mid;
+	genvar gpv;
+	generate
+	for (gpv = 0; gpv < N_PV9; gpv = gpv + 1) begin : g_pv9m
+		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_pv9m (.I0(pipe_v[9]), .O(pv9_mid[gpv]));
+	end
+	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [1:0] pv9_mid;
-	assign pv9_mid[0] = pipe_v[9];
-	assign pv9_mid[1] = pipe_v[9];
+	wire [N_PV9-1:0] pv9_mid = {N_PV9{pipe_v[9]}};
 `else
 	localparam integer Q_DIV  = (N_BGRP + 3) / 4;
 	(* keep = "true", dont_touch = "true" *) reg [5*N_BGRP-1:0] pv9_pre_r;

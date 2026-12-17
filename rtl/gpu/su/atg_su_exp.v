@@ -2105,8 +2105,8 @@ module atg_su_exp #(
 				(tk_rtw_s == 3'd7), (tk_rtw_s == 3'd6), (tk_rtw_s == 3'd5), (tk_rtw_s == 3'd4),
 				(tk_rtw_s == 3'd3), (tk_rtw_s == 3'd2), (tk_rtw_s == 3'd1), (tk_rtw_s == 3'd0)
 			};
-			wire rtw_set = (xwr_s[1] ? ex_col_w1 : ex_col_w0) &&
-				(xwr_s[1] ? side_any_rtw1 : side_any_rtw0) && (xwr_s == grtw[WARP_W-1:0]);
+			wire rtw_set = (xwr_s[WARP_W-1] ? ex_col_w1 : ex_col_w0) &&
+				(xwr_s[WARP_W-1] ? side_any_rtw1 : side_any_rtw0) && (xwr_s == grtw[WARP_W-1:0]);
 			wire fl_clr_rtw = fl_go_fr && (fl_slot_top == grtw[WARP_W-1:0]);
 			wire [7:0] rtw_next = fl_clr_rtw
 				? (rtw_set ? tk_rtw_oh : 8'd0)

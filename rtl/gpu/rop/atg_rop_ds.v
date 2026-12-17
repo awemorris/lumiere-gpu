@@ -2635,6 +2635,9 @@ module atg_rop_ds #(
 `endif
 						pm <= q_smask;
 						front_rep <= {8{q_front || q_dbg}};
+						r_row_nz <= {|q_smask[15:8], |q_smask[7:0]};
+						r_row_nz_rep[0] <= {|q_smask[15:8], |q_smask[7:0]};
+						r_row_nz_rep[1] <= {|q_smask[15:8], |q_smask[7:0]};
 						r_rep <= 5'd0;
 						r_r4_rep <= 6'd0;
 						r_row_sel <= 16'd0;
@@ -2650,6 +2653,9 @@ module atg_rop_ds #(
 `endif
 						pm <= q_smask;
 						front_rep <= {8{q_front || q_dbg}};
+						r_row_nz <= {|q_smask[15:8], |q_smask[7:0]};
+						r_row_nz_rep[0] <= {|q_smask[15:8], |q_smask[7:0]};
+						r_row_nz_rep[1] <= {|q_smask[15:8], |q_smask[7:0]};
 						r_rep <= 5'd0;
 						r_r4_rep <= 6'd0;
 						r_row_sel <= 16'd0;

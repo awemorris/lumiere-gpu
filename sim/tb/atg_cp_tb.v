@@ -196,6 +196,7 @@ module atg_cp_tb;
 		.diag_cp_pc(32'd0),
 		.diag_cp_status(32'd0),
 		.diag_pipe_fsm(32'd0),
+		.diag_snap(1'b0),
 		.cap_boot_caps(def_boot_caps),
 		.disp_takeover(1'b0)
 	);
@@ -273,7 +274,7 @@ module atg_cp_tb;
 		.ctl_rdata(32'd0), .irq_rdata(32'd0), .ring_rdata(32'd0), .fence_rdata(32'd0),
 		.dbg_rdata(32'd0), .state_rdata(32'd0), .x_rdata(32'd0),
 		.perf_busy(4'd0), .perf_reset(1'b0), .win_en(),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0), .diag_snap(1'b0),
 		.cap_boot_caps(cust_boot_caps), .disp_takeover(1'b0)
 	);
 
@@ -336,6 +337,8 @@ module atg_cp_tb;
 		end
 	end
 
+	/* Input of the debug word at 0x07C / 0x088 of the atg_cp under test. */
+	reg [31:0] cp_diag = 32'd0;
 	atg_cp #(
 		.ADDR_W(32),
 		.LINE_BYTES(32),
@@ -350,7 +353,7 @@ module atg_cp_tb;
 		.clk(clk), .rst_n(rst_n),
 		.reg_wr(cp_reg_wr), .reg_waddr(cp_reg_waddr), .reg_wdata(cp_reg_wdata), .reg_wstrb(cp_reg_wstrb),
 		.reg_rd(cp_reg_rd), .reg_raddr(cp_reg_raddr), .reg_rdata(cp_reg_rdata),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(cp_diag),
 		.irq(), .mem_ready(1'b1), .core_rst_n(), .win_en(),
 		.mc_quiesce(), .mc_flush(), .mc_flush_rep(), .l2_flush(), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
@@ -833,6 +836,49 @@ module atg_cp_tb;
 			end else begin
 				$display("PASS: CMD_EXECUTE_COMMANDS faulted with kind 2 (KICK_ABSENT)");
 			end
+		end
+
+		/* -------------------------------------------------------------
+		 * Debug word: 0x07C follows diag_pipe_fsm; 0x088 takes the value
+		 * of 0x07C when the watchdog event pulses (forced here, the kind 2
+		 * fault above is not a watchdog) and survives CTRL.RESET.
+		 * ------------------------------------------------------------- */
+		cp_diag = 32'h13572468;
+		repeat (3) @(posedge clk);
+		cp_host_read(17'h0007C, val);
+		if (val !== 32'h13572468) begin
+			$display("FAIL: debug word 0x07C = 0x%08h (expected 13572468)", val);
+			errors = errors + 1;
+		end
+		cp_host_read(17'h00088, val);
+		if (val !== 32'd0) begin
+			$display("FAIL: debug word 0x088 before the watchdog event = 0x%08h (expected 0)", val);
+			errors = errors + 1;
+		end
+		@(negedge clk);
+		force u_cp_inst.s_ev_wdt = 1'b1;
+		@(negedge clk);
+		release u_cp_inst.s_ev_wdt;
+		cp_diag = 32'd0;
+		repeat (3) @(posedge clk);
+		cp_host_read(17'h00088, val);
+		if (val !== 32'h13572468) begin
+			$display("FAIL: debug word 0x088 after the watchdog event = 0x%08h (expected 13572468)", val);
+			errors = errors + 1;
+		end
+		cp_host_read(17'h0007C, val);
+		if (val !== 32'd0) begin
+			$display("FAIL: debug word 0x07C after diag_pipe_fsm = 0 reads 0x%08h (expected 0)", val);
+			errors = errors + 1;
+		end
+		cp_host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RESET));
+		repeat (400) @(posedge clk);
+		cp_host_read(17'h00088, val);
+		if (val !== 32'h13572468) begin
+			$display("FAIL: debug word 0x088 after CTRL.RESET = 0x%08h (expected 13572468)", val);
+			errors = errors + 1;
+		end else begin
+			$display("PASS: debug word 0x088 kept across CTRL.RESET");
 		end
 
 		if (errors == 0) begin

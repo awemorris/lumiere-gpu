@@ -125,6 +125,7 @@ module atg_ghci_tb;
 		.diag_cp_pc(32'h00000100),
 		.diag_cp_status(32'h00000002),
 		.diag_pipe_fsm(32'h00000003),
+		.diag_snap(1'b0),
 		.cap_boot_caps(boot_caps),
 		.disp_takeover(1'b0)
 	);
@@ -351,6 +352,18 @@ module atg_ghci_tb;
 		mmio_read(17'h00078, rdata); /* retired DIAG_CP_STATUS */
 		if (rdata !== 32'd0) begin
 			$display("FAIL: retired DIAG_CP_STATUS = %h (expected 0)", rdata);
+			errors = errors + 1;
+		end
+
+		/* Debug word (not GHCI): 0x07C is the fixed input above, 0x088 has no watchdog event yet. */
+		mmio_read(17'h0007C, rdata);
+		if (rdata !== 32'h00000003) begin
+			$display("FAIL: debug word 0x07C = %h (expected 00000003)", rdata);
+			errors = errors + 1;
+		end
+		mmio_read(17'h00088, rdata);
+		if (rdata !== 32'd0) begin
+			$display("FAIL: debug word 0x088 = %h (expected 0)", rdata);
 			errors = errors + 1;
 		end
 

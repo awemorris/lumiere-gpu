@@ -491,6 +491,9 @@ module ghci_probe #(
 			17'h00068: check32("Offset 0x068 (NATIVE_ISA_ID)", val, 32'd0);
 			17'h00074: check32("Offset 0x074 (DIAG_CP_PC retired 0)", val, 32'd0);
 			17'h00078: check32("Offset 0x078 (DIAG_CP_STATUS retired 0)", val, 32'd0);
+			/* Debug word (not GHCI): the unit-busy state of the running design, printed only. */
+			17'h0007C: $display("INFO Offset 0x07C (debug pipe word): %08h", val);
+			17'h00088: $display("INFO Offset 0x088 (debug pipe word at watchdog): %08h", val);
 			17'h00080: check32("Offset 0x080 (EXT_CAP_FMT0)", val, 32'd0);
 			17'h00084: check32("Offset 0x084 (EXT_CAP_FEATURE)", val, 32'd0);
 			default: begin

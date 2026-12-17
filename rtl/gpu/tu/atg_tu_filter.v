@@ -930,11 +930,13 @@ module atg_tu_filter #(
 	wire [DW-1:0] d1 = {lt1, r565_1, vw1, ctl1, mk1, fin1, last1, k1, tag1};
 	(* extract_reset = "no", shreg_extract = "no", max_fanout = 16 *) reg [DW-1:0] dl [2:20];
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [7:0] ctl19_c13;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] dl_c13_18_r;
 	(* max_fanout = 16 *) reg [20:2] vd;
 	always @(posedge clk) begin
 		dl[2] <= d1;
 		for (i = 3; i <= 20; i = i + 1)
 			dl[i] <= dl[i - 1];
+		dl_c13_18_r <= {4{dl[17][34]}};
 		ctl19_c13 <= {8{dl[19][34]}};
 	end
 	always @(posedge clk or posedge rst_inv) begin
@@ -965,7 +967,7 @@ module atg_tu_filter #(
 
 	atg_tu_fpre pre (
 		.clk(clk), .rst_n(rst_n), .i_vw(vw1), .i_lt(lt1), .i_wl(wl1), .i_bil(ENABLE_BILINEAR ? ctl1[0] : 1'b0), .i_p17(ctl1[17]),
-		.i_p18(ctl1[18]), .i_d32(ctl1[1]), .i_d16(ctl1[34:27] == 8'd124), .i_op(ctl1[12:10]),
+		.i_p18(ctl1[18]), .i_d32(ctl1[1]), .i_d16(ctl1[34:27] == 8'h70), .i_op(ctl1[12:10]),
 		.o_ok(ok), .o_w(w5), .o_wp(wp5), .o_fa(fa5)
 	);
 
@@ -1006,8 +1008,8 @@ module atg_tu_filter #(
 	generate
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
 		atg_tu_fsum sum (
-			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]),
-			.i_acc(ctl13[5]), .o_rr(rr[gc])
+			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]), .i_by_hi(by5[gc*32 +: 32]),
+			.i_acc({4{ctl13[5]}}), .o_rr(rr[gc])
 		);
 		always @(posedge clk)
 			rr14[gc] <= rr[gc];
@@ -1118,7 +1120,7 @@ module atg_tu_filter #(
 
 	atg_tu_fword word (
 		.clk(clk), .i_rn(rn20), .i_lt18(dl[18][246:119]), .i_vw18(dl[18][102:71]),
-		.i_ok18(ok6[18]), .i_ctl18(dl[18][70:21]), .i_mk18(dl[18][20]), .o_res(res)
+		.i_ok18(ok6[18]), .i_ctl18(dl[18][70:21]), .i_c13_dup(dl_c13_18_r), .i_mk18(dl[18][20]), .o_res(res)
 	);
 
 	(* extract_reset = "no" *) reg [127:0] res19;

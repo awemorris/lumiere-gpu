@@ -129,12 +129,12 @@ module atg_tu_coord #(
 	assign qs_hi_p[10:6] = (k_hi_s0_lo1 == 2'd0) ? f_s_l1[18:14] :
 	                       (k_hi_s0_lo1 == 2'd1) ? f_s_l1[10:6] :
 	                       (k_hi_s0_lo1 == 2'd2) ? {f_s_l1[2:0], 2'd0} : 5'd0;
-	assign qs_hi_p[15:11] = (k_hi_s0_hi0 == 2'd0) ? {5'd0} :
+	assign qs_hi_p[15:11] = (k_hi_s0_hi0 == 2'd0) ? {1'b1, f_s_l1[22:19]} :
 	                        (k_hi_s0_hi0 == 2'd1) ? f_s_l1[15:11] :
-	                        (k_hi_s0_hi0 == 2'd2) ? f_s_l1[7:3] : {f_s_l1[4:0]};
-	assign qs_hi_p[20:16] = (k_hi_s0_hi1 == 2'd0) ? {1'b1, f_s_l1[22:19]} :
+	                        (k_hi_s0_hi0 == 2'd2) ? f_s_l1[7:3] : 5'd0;
+	assign qs_hi_p[20:16] = (k_hi_s0_hi1 == 2'd0) ? 5'd0 :
 	                        (k_hi_s0_hi1 == 2'd1) ? f_s_l1[20:16] :
-	                        (k_hi_s0_hi1 == 2'd2) ? f_s_l1[12:8] : 5'd0;
+	                        (k_hi_s0_hi1 == 2'd2) ? f_s_l1[12:8] : f_s_l1[4:0];
 	am_shift #(.W(14), .SW(3)) u_qs_l_hi0 (.a(qs_hi_p[13:0]), .amt(k_b0[2:0]), .left(1'b1),
 		.arith(1'b0), .y(qs_l_hi0));
 	am_shift #(.W(14), .SW(3)) u_qs_l_hi1 (.a(qs_hi_p[20:7]), .amt(k_b1[2:0]), .left(1'b1),
