@@ -1,29 +1,34 @@
 # Vivado non-project batch build of one board top with all of rtl/:
 #   vivado -mode batch -source mk/vivado-build.tcl -tclargs ROOT TOP_DIR TOP OUT PART [IPDIR]
 # Reads TOP_DIR/TOP.v, TOP_DIR/lib/*.v (board helpers shared by the tops)
-# and TOP_DIR/TOP.xdc, every rtl/**/*.v, include/ for
-# `include, and with IPDIR every IPDIR/*/*.xci (the board's IP cores,
-# generated and synthesised out of context by its ip.tcl).  Writes
-# OUT/TOP.bit, TOP.dcp (routed), utilization.rpt, utilization_hier.rpt,
-# timing_summary.rpt, clock_interaction.rpt, drc.rpt.  No project.
-# The implementation's directives come from the environment (Vivado's
-# names; unset = Default): VIVADO_STRATEGY sets all four from a named
-# strategy (Default, Performance_Explore, Performance_ExtraTimingOpt,
-# Performance_NetDelay_high, Congestion_SpreadLogic_high), and
-# VIVADO_OPT_DIRECTIVE, VIVADO_PLACE_DIRECTIVE, VIVADO_PHYS_DIRECTIVE,
-# VIVADO_ROUTE_DIRECTIVE override one step.  The run writes
-# OUT/TOP_synth.dcp after synthesis; VIVADO_FROM_SYNTH names such a
-# checkpoint to implement instead of synthesising again (so several
-# strategies share one synthesis).  Board bitstreams record the Vivado
-# version and the directives they were built with (docs/style.md).
-# VIVADO_RTL_ONLY=1 stops after elaboration (synth_design -rtl).  A board
-# with TOP_DIR/ip.list reads only the cores of IPDIR named there (and in
-# ip.NAME.list when include/atg_config.vh defines CFG_NAME); TOP_DIR/waive.tcl
-# holds its message waivers.
+# and TOP_DIR/TOP.xdc, every rtl/**/*.v, include/ for `include, and with
+# IPDIR the board's IP cores (TOP_DIR/ip.list + ip.NAME.list when
+# include/atg_config.vh defines CFG_NAME, or all IPDIR/*/*.xci).  TOP_DIR/waive.tcl
+# holds per-message waivers.  Writes OUT/TOP.bit, TOP.dcp, utilization*.rpt,
+# timing_summary.rpt, clock_interaction.rpt, drc.rpt, methodology.rpt.  No project.
+# Environment variables:
+#   VIVADO_THREADS                   general.maxThreads (default 4).
+#   VIVADO_SYNTH_THREADS             synth.maxThreads (default 4).
+#   VIVADO_MSG_LIMIT                 messaging.defaultLimit per ID (unset = Vivado 100).
+#   VIVADO_RTL_ONLY                  1 = run synth_design -rtl only; no checkpoint written.
+#   VIVADO_SYNTH_ONLY                1 = stop after synth_design (+ reports), before P&R.
+#   VIVADO_REPORT_OPT                with VIVADO_SYNTH_ONLY=1, 1 = also run opt_design (default 0).
+#   VIVADO_SYNTH_DIRECTIVE           synth_design -directive (unset = Default).
+#   VIVADO_CONTROL_SET_OPT_THRESHOLD synth_design -control_set_opt_threshold (unset = Default).
+#   VIVADO_FROM_SYNTH                path to _synth.dcp to skip synthesis and run P&R only.
+#   VIVADO_EXTRA_XDC                 extra XDC read when resuming from VIVADO_FROM_SYNTH.
+#   VIVADO_STRATEGY                  named P&R strategy (Default, Performance_Explore, Performance_ExtraTimingOpt, Performance_NetDelay_high, Congestion_SpreadLogic_high).
+#   VIVADO_OPT_DIRECTIVE             override opt_design -directive.
+#   VIVADO_PLACE_DIRECTIVE           override place_design -directive.
+#   VIVADO_PHYS_DIRECTIVE            override phys_opt_design -directive.
+#   VIVADO_ROUTE_DIRECTIVE           override route_design -directive.
+#   VIVADO_STRIP_DONT_TOUCH          1 = clear DONT_TOUCH on gpu/* cells/nets before opt_design (default 0).
+#   VIVADO_NO_BITSTREAM              1 = stop after P&R and reports without write_bitstream (default 0).
+#   VIVADO_FORCE_BITSTREAM           1 = write bitstream even if WNS < 0 or WHS < 0 (default 0).
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
-set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 2}]
-catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 1}]}
+set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 4}]
+catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 4}]}
 
 if {[llength $argv] < 5} {
 	puts "usage: vivado-build.tcl ROOT TOP_DIR TOP OUT PART"
@@ -213,7 +218,9 @@ if {[env_or VIVADO_SYNTH_ONLY 0]} {
 	report_utilization -file [file join $out utilization.rpt]
 	report_utilization -hierarchical -hierarchical_depth 4 -file [file join $out utilization_hier.rpt]
 	report_timing_summary -max_paths 10 -file [file join $out timing_summary.rpt]
-	if {[env_or VIVADO_REPORT_OPT 1]} {
+	report_drc -file [file join $out drc.rpt]
+	report_methodology -file [file join $out methodology.rpt]
+	if {[env_or VIVADO_REPORT_OPT 0]} {
 		opt_design
 		report_utilization -file [file join $out opt_utilization.rpt]
 		report_utilization -hierarchical -hierarchical_depth 4 -file [file join $out opt_utilization_hier.rpt]
@@ -254,6 +261,7 @@ report_utilization -hierarchical -hierarchical_depth 3 -file [file join $out uti
 report_timing_summary -max_paths 10 -file [file join $out timing_summary.rpt]
 report_clock_interaction -file [file join $out clock_interaction.rpt]
 report_drc -file [file join $out drc.rpt]
+report_methodology -file [file join $out methodology.rpt]
 write_checkpoint -force [file join $out $top.dcp]
 
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
