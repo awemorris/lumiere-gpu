@@ -159,8 +159,8 @@ module atg_rop_hazard #(
 		end
 	end
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
-		wire [32:0] tag_pad  = {{(33-TAG_W){1'b0}}, tag[i]};
-		wire [32:0] atag_pad = {{(33-TAG_W){1'b0}}, alloc_tag};
+		wire [32:0] tag_pad  = tag[i];
+		wire [32:0] atag_pad = alloc_tag;
 
 		assign i_val_vec[i] = busy_s[0][i];
 		assign empty[i]     = free_s[0][i];
@@ -588,28 +588,28 @@ module atg_rop_hazard_pipe #(
 		assign i_val_vec[i] = i_val;
 		assign empty[i] = !valid[i];
 `ifdef SYNTH_KINTEX7
-		wire [32:0] tag_pad = {{(33-TAG_W){1'b0}}, tag[i]};
-		wire [32:0] pre_tag_pad = {{(33-TAG_W){1'b0}}, pre_tag_buf[H_IDX]};
+		wire [32:0] tag_pad = tag[i];
+		wire [32:0] pre_tag_pad = pre_tag_buf[H_IDX];
 		wire [10:0] eq3;
 		for (gs = 0; gs < 11; gs = gs + 1) begin : g_slice
 			assign eq3[gs] = (tag_pad[gs*3 +: 3] == pre_tag_pad[gs*3 +: 3]);
 		end
 		assign eq_cur[i] = &eq3;
 		assign cur_hit_vec[i] = i_val && eq_cur[i];
-		assign di_hit_vec[i] = i_val && (tag_pad == {{(33-TAG_W){1'b0}}, di_pre_tag});
+		assign di_hit_vec[i] = i_val && (tag_pad == di_pre_tag);
 `elsif SYNTH_KINTEX_ULTRASCALE
-		wire [32:0] tag_pad = {{(33-TAG_W){1'b0}}, tag[i]};
-		wire [32:0] pre_tag_pad = {{(33-TAG_W){1'b0}}, pre_tag_buf[H_IDX]};
+		wire [32:0] tag_pad = tag[i];
+		wire [32:0] pre_tag_pad = pre_tag_buf[H_IDX];
 		wire [10:0] eq3;
 		for (gs = 0; gs < 11; gs = gs + 1) begin : g_slice
 			assign eq3[gs] = (tag_pad[gs*3 +: 3] == pre_tag_pad[gs*3 +: 3]);
 		end
 		assign eq_cur[i] = &eq3;
 		assign cur_hit_vec[i] = i_val && eq_cur[i];
-		assign di_hit_vec[i] = i_val && (tag_pad == {{(33-TAG_W){1'b0}}, di_pre_tag});
+		assign di_hit_vec[i] = i_val && (tag_pad == di_pre_tag);
 `else
-		wire [32:0] tag_pad = {{(33-TAG_W){1'b0}}, tag[i]};
-		wire [32:0] pre_tag_pad = {{(33-TAG_W){1'b0}}, pre_tag_buf[H_IDX]};
+		wire [32:0] tag_pad = tag[i];
+		wire [32:0] pre_tag_pad = pre_tag_buf[H_IDX];
 		/* Pure binary 2->4->8->16->32 equality tree for cur_hit_vec (<= 10 cmos3 at r_vhit_oh) */
 		wire [32:0] eq_diff = tag_pad ^ pre_tag_pad;
 		wire [15:0] eq2;
@@ -630,7 +630,7 @@ module atg_rop_hazard_pipe #(
 		assign cur_hit_vec[i] = eq_lo_ok & eq_hi_v;
 		assign eq_cur[i] = cur_hit_vec[i];
 
-		wire [32:0] di_pad = {{(33-TAG_W){1'b0}}, di_pre_tag};
+		wire [32:0] di_pad = di_pre_tag;
 		wire [32:0] deq_diff = tag_pad ^ di_pad;
 		wire [15:0] deq2;
 		for (gs = 0; gs < 16; gs = gs + 1) begin : g_deq2
@@ -653,8 +653,8 @@ module atg_rop_hazard_pipe #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX7
-	wire [32:0] pre_pad_self = {{(33-TAG_W){1'b0}}, pre_tag_buf[2]};
-	wire [32:0] alloc_pad_self = {{(33-TAG_W){1'b0}}, alloc_tag_buf[0]};
+	wire [32:0] pre_pad_self = pre_tag_buf[2];
+	wire [32:0] alloc_pad_self = alloc_tag_buf[0];
 	wire [10:0] eq_self3;
 	generate
 	for (gs = 0; gs < 11; gs = gs + 1) begin : g_self_slice
@@ -663,8 +663,8 @@ module atg_rop_hazard_pipe #(
 	endgenerate
 	wire eq_alloc = &eq_self3;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [32:0] pre_pad_self = {{(33-TAG_W){1'b0}}, pre_tag_buf[2]};
-	wire [32:0] alloc_pad_self = {{(33-TAG_W){1'b0}}, alloc_tag_buf[0]};
+	wire [32:0] pre_pad_self = pre_tag_buf[2];
+	wire [32:0] alloc_pad_self = alloc_tag_buf[0];
 	wire [10:0] eq_self3;
 	generate
 	for (gs = 0; gs < 11; gs = gs + 1) begin : g_self_slice
@@ -673,8 +673,8 @@ module atg_rop_hazard_pipe #(
 	endgenerate
 	wire eq_alloc = &eq_self3;
 `else
-	wire [32:0] pre_pad_self = {{(33-TAG_W){1'b0}}, pre_tag_buf[2]};
-	wire [32:0] alloc_pad_self = {{(33-TAG_W){1'b0}}, alloc_tag_self};
+	wire [32:0] pre_pad_self = pre_tag_buf[2];
+	wire [32:0] alloc_pad_self = alloc_tag_self;
 	wire [32:0] eq_self_diff = pre_pad_self ^ alloc_pad_self;
 	wire [10:0] eqs3;
 	generate

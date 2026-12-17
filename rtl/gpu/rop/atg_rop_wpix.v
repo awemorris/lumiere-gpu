@@ -1056,8 +1056,8 @@ module atg_rop_wpix #(
 			end
 		end
 
-		(* rom_style = "distributed", ram_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
-		(* rom_style = "distributed", ram_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
+		(* rom_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
+		(* rom_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
 		wire [4:0] ps_k = inf_k[5:1];
 		/* ps_k is 1-hot power-of-2 (1,2,4,8,16); flat OR decode cuts psl_k depth to 1 cmos3 */
 		wire [2:0] psl_k = {ps_k[4], ps_k[3] | ps_k[2], ps_k[3] | ps_k[1]};

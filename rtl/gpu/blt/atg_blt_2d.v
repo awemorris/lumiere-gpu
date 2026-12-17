@@ -1152,6 +1152,8 @@ module atg_blt_2d #(
 `endif
 
 	genvar g_mri;
+	wire cl_tile8, ik_cfg_copy, sl_row;
+	wire [3:0] ik_mr_buf;
 	generate
 		for (g_mri = 0; g_mri < 64; g_mri = g_mri + 1) begin : g_mr_reg
 			(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_mr_bit;
@@ -1899,6 +1901,9 @@ module atg_blt_2d #(
 	                               (pslw_sxb1 == 3'd1) ? s_px_b_hi[ADDR_W-2:15] : s_px_b_hi[ADDR_W-1:16];
 	wire [ADDR_W-1:0] s_xb_b = {s_xb_b_hi, s_xb_b_lo};
 
+	wire g2_step_ctl_a, g2_step_ctl_b, g2_step_dl0, g2_step_dl1, g2_step_s00, g2_step_s01, g2_step_s10,
+		g2_step_s11, g_len_ctl, g_len_da0, g_len_da1, g_len_sa0, g_len_sa1, w_len_ctl, w_len_da0_a, w_len_da0_b,
+		w_len_da1, w_len_sa0_a, w_len_sa0_b, w_len_sa1;
 	always @(posedge clk) begin
 		if (w_len_da0_a) w_dst_row[15:0]        <= dst_row_b[15:0];
 		if (w_len_da1)   w_dst_row[ADDR_W-1:16] <= dst_row_b[ADDR_W-1:16];
@@ -4011,28 +4016,28 @@ module atg_blt_2d #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wsbb (.I0(walk_step_ws_b), .O(ws_buf[g_bi + 6]));
 		end
 	endgenerate
-	wire w_len_da0_a = wlen_buf[0];
-	wire w_len_da0_b = wlen_buf[1];
-	wire w_len_da1   = wlen_buf[2];
-	wire w_len_sa0_a = wlen_buf[3];
-	wire w_len_sa0_b = wlen_buf[4];
-	wire w_len_sa1   = wlen_buf[5];
-	wire w_len_ctl   = wlen_buf[6];
+	assign w_len_da0_a = wlen_buf[0];
+	assign w_len_da0_b = wlen_buf[1];
+	assign w_len_da1 = wlen_buf[2];
+	assign w_len_sa0_a = wlen_buf[3];
+	assign w_len_sa0_b = wlen_buf[4];
+	assign w_len_sa1 = wlen_buf[5];
+	assign w_len_ctl = wlen_buf[6];
 
-	wire g_len_da0 = glen_buf[0];
-	wire g_len_da1 = glen_buf[1];
-	wire g_len_sa0 = glen_buf[2];
-	wire g_len_sa1 = glen_buf[3];
-	wire g_len_ctl = glen_buf[4];
+	assign g_len_da0 = glen_buf[0];
+	assign g_len_da1 = glen_buf[1];
+	assign g_len_sa0 = glen_buf[2];
+	assign g_len_sa1 = glen_buf[3];
+	assign g_len_ctl = glen_buf[4];
 
-	wire g2_step_dl0   = g2s_buf[0];
-	wire g2_step_dl1   = g2s_buf[1];
-	wire g2_step_s00   = g2s_buf[2];
-	wire g2_step_s01   = g2s_buf[3];
-	wire g2_step_s10   = g2s_buf[4];
-	wire g2_step_s11   = g2s_buf[5];
-	wire g2_step_ctl_a = g2s_buf[6];
-	wire g2_step_ctl_b = g2s_buf[7];
+	assign g2_step_dl0 = g2s_buf[0];
+	assign g2_step_dl1 = g2s_buf[1];
+	assign g2_step_s00 = g2s_buf[2];
+	assign g2_step_s01 = g2s_buf[3];
+	assign g2_step_s10 = g2s_buf[4];
+	assign g2_step_s11 = g2s_buf[5];
+	assign g2_step_ctl_a = g2s_buf[6];
+	assign g2_step_ctl_b = g2s_buf[7];
 
 	wire rst_dst0 = rst_buf[0];
 	wire rst_dst1 = rst_buf[1];
@@ -4097,28 +4102,28 @@ module atg_blt_2d #(
 			assign ws_buf[g_bi + 6] = walk_step_ws_b;
 		end
 	endgenerate
-	wire w_len_da0_a = wlen_buf[0];
-	wire w_len_da0_b = wlen_buf[1];
-	wire w_len_da1   = wlen_buf[2];
-	wire w_len_sa0_a = wlen_buf[3];
-	wire w_len_sa0_b = wlen_buf[4];
-	wire w_len_sa1   = wlen_buf[5];
-	wire w_len_ctl   = wlen_buf[6];
+	assign w_len_da0_a = wlen_buf[0];
+	assign w_len_da0_b = wlen_buf[1];
+	assign w_len_da1 = wlen_buf[2];
+	assign w_len_sa0_a = wlen_buf[3];
+	assign w_len_sa0_b = wlen_buf[4];
+	assign w_len_sa1 = wlen_buf[5];
+	assign w_len_ctl = wlen_buf[6];
 
-	wire g_len_da0 = glen_buf[0];
-	wire g_len_da1 = glen_buf[1];
-	wire g_len_sa0 = glen_buf[2];
-	wire g_len_sa1 = glen_buf[3];
-	wire g_len_ctl = glen_buf[4];
+	assign g_len_da0 = glen_buf[0];
+	assign g_len_da1 = glen_buf[1];
+	assign g_len_sa0 = glen_buf[2];
+	assign g_len_sa1 = glen_buf[3];
+	assign g_len_ctl = glen_buf[4];
 
-	wire g2_step_dl0   = g2s_buf[0];
-	wire g2_step_dl1   = g2s_buf[1];
-	wire g2_step_s00   = g2s_buf[2];
-	wire g2_step_s01   = g2s_buf[3];
-	wire g2_step_s10   = g2s_buf[4];
-	wire g2_step_s11   = g2s_buf[5];
-	wire g2_step_ctl_a = g2s_buf[6];
-	wire g2_step_ctl_b = g2s_buf[7];
+	assign g2_step_dl0 = g2s_buf[0];
+	assign g2_step_dl1 = g2s_buf[1];
+	assign g2_step_s00 = g2s_buf[2];
+	assign g2_step_s01 = g2s_buf[3];
+	assign g2_step_s10 = g2s_buf[4];
+	assign g2_step_s11 = g2s_buf[5];
+	assign g2_step_ctl_a = g2s_buf[6];
+	assign g2_step_ctl_b = g2s_buf[7];
 
 	wire rst_dst0 = rst_buf[0];
 	wire rst_dst1 = rst_buf[1];
@@ -4145,16 +4150,26 @@ module atg_blt_2d #(
 	wire walk_step = is_burst && !bw_walk_done && w_ready;
 	wire row_step = walk_step && bsl_ctl;
 	wire walk_step_a = walk_step, walk_step_b = walk_step;
-	wire w_len_da0_a = walk_step, w_len_da0_b = walk_step, w_len_da1 = walk_step;
-	wire w_len_sa0_a = walk_step, w_len_sa0_b = walk_step, w_len_sa1 = walk_step;
-	wire w_len_ctl = walk_step;
-	wire g_len_da0 = g_step, g_len_da1 = g_step;
-	wire g_len_sa0 = g_step, g_len_sa1 = g_step;
-	wire g_len_ctl = g_step;
-	wire g2_step_dl0 = g2_step, g2_step_dl1 = g2_step;
-	wire g2_step_s00 = g2_step, g2_step_s01 = g2_step;
-	wire g2_step_s10 = g2_step, g2_step_s11 = g2_step;
-	wire g2_step_ctl_a = g2_step, g2_step_ctl_b = g2_step;
+	assign w_len_da0_a = walk_step;
+	assign w_len_da0_b = walk_step;
+	assign w_len_da1 = walk_step;
+	assign w_len_sa0_a = walk_step;
+	assign w_len_sa0_b = walk_step;
+	assign w_len_sa1 = walk_step;
+	assign w_len_ctl = walk_step;
+	assign g_len_da0 = g_step;
+	assign g_len_da1 = g_step;
+	assign g_len_sa0 = g_step;
+	assign g_len_sa1 = g_step;
+	assign g_len_ctl = g_step;
+	assign g2_step_dl0 = g2_step;
+	assign g2_step_dl1 = g2_step;
+	assign g2_step_s00 = g2_step;
+	assign g2_step_s01 = g2_step;
+	assign g2_step_s10 = g2_step;
+	assign g2_step_s11 = g2_step;
+	assign g2_step_ctl_a = g2_step;
+	assign g2_step_ctl_b = g2_step;
 	wire rst_dst0 = row_step, rst_dst1 = row_step;
 	wire rst_src0 = row_step, rst_src1 = row_step;
 	wire rst_ctl0 = row_step, rst_ctl1 = row_step;
@@ -5550,7 +5565,6 @@ module atg_blt_2d #(
 	wire ce_kick_ok = ce_kick && op_ok;
 
 	wire [15:0] ce_k_buf;
-	wire [3:0] ik_mr_buf;
 	genvar g_ki;
 	generate
 		for (g_ki = 0; g_ki < 6; g_ki = g_ki + 1) begin : g_ck0
@@ -5566,7 +5580,7 @@ module atg_blt_2d #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ckm (.I0(ce_kick), .O(ik_mr_buf[g_ki]));
 		end
 	endgenerate
-	wire ik_cfg_copy   = ce_k_buf[0];
+	assign ik_cfg_copy = ce_k_buf[0];
 	wire ik_cfg_dtile  = ce_k_buf[1];
 	wire ik_cfg_stile  = ce_k_buf[2];
 	wire ik_cfg_psl0_0 = ce_k_buf[3];
@@ -5621,7 +5635,8 @@ module atg_blt_2d #(
 		end
 	endgenerate
 	wire wg_px = wg_buf[0], wg_spx = wg_buf[1], wg_rem = wg_buf[2], wg_ctl = wg_buf[3];
-	wire sl_px = sl_buf[0], sl_spx = sl_buf[1], sl_rem = sl_buf[2], sl_ctl = sl_buf[3], sl_row = sl_buf[4];
+	wire sl_px = sl_buf[0], sl_spx = sl_buf[1], sl_rem = sl_buf[2], sl_ctl = sl_buf[3];
+	assign sl_row = sl_buf[4];
 	wire wg_row = wg_buf[3];
 
 	/* 1. S_CLIP: 15 leaves, each driving <= 17 FFs */
@@ -5651,7 +5666,7 @@ module atg_blt_2d #(
 	wire cl_db1 = ce_clip_l[10];
 	wire cl_sb0 = ce_clip_l[11];
 	wire cl_sb1 = ce_clip_l[12];
-	wire cl_tile8 = ce_clip_l[14];
+	assign cl_tile8 = ce_clip_l[14];
 
 	/* 2. S_START: 16 leaves, each driving <= 19 FFs */
 	wire ce_start_raw = r_st_start;
@@ -5745,7 +5760,6 @@ module atg_blt_2d #(
 	wire ce_kick_ok = ce_kick && op_ok;
 
 	wire [15:0] ce_k_buf;
-	wire [3:0] ik_mr_buf;
 	genvar g_ki;
 	generate
 		for (g_ki = 0; g_ki < 6; g_ki = g_ki + 1) begin : g_ck0
@@ -5761,7 +5775,7 @@ module atg_blt_2d #(
 			assign ik_mr_buf[g_ki] = ce_kick;
 		end
 	endgenerate
-	wire ik_cfg_copy   = ce_k_buf[0];
+	assign ik_cfg_copy = ce_k_buf[0];
 	wire ik_cfg_dtile  = ce_k_buf[1];
 	wire ik_cfg_stile  = ce_k_buf[2];
 	wire ik_cfg_psl0_0 = ce_k_buf[3];
@@ -5816,7 +5830,8 @@ module atg_blt_2d #(
 		end
 	endgenerate
 	wire wg_px = wg_buf[0], wg_spx = wg_buf[1], wg_rem = wg_buf[2], wg_ctl = wg_buf[3];
-	wire sl_px = sl_buf[0], sl_spx = sl_buf[1], sl_rem = sl_buf[2], sl_ctl = sl_buf[3], sl_row = sl_buf[4];
+	wire sl_px = sl_buf[0], sl_spx = sl_buf[1], sl_rem = sl_buf[2], sl_ctl = sl_buf[3];
+	assign sl_row = sl_buf[4];
 	wire wg_row = wg_buf[3];
 
 	/* 1. S_CLIP: 15 leaves, each driving <= 17 FFs */
@@ -5846,7 +5861,7 @@ module atg_blt_2d #(
 	wire cl_db1 = ce_clip_l[10];
 	wire cl_sb0 = ce_clip_l[11];
 	wire cl_sb1 = ce_clip_l[12];
-	wire cl_tile8 = ce_clip_l[14];
+	assign cl_tile8 = ce_clip_l[14];
 
 	/* 2. S_START: 16 leaves, each driving <= 19 FFs */
 	wire ce_start_raw = r_st_start;
@@ -5936,19 +5951,22 @@ module atg_blt_2d #(
 
 `else
 	wire ce_kick_sim = r_st_idle && kick && op_ok;
-	wire ik_cfg_copy = ce_kick_sim, ik_cfg_dtile = ce_kick_sim, ik_cfg_stile = ce_kick_sim;
+	wire ik_cfg_dtile = ce_kick_sim, ik_cfg_stile = ce_kick_sim;
+	assign ik_cfg_copy = ce_kick_sim;
 	wire ik_cfg_psl0_0 = ce_kick_sim, ik_cfg_psl0_1 = ce_kick_sim, ik_cfg_psl0_2 = ce_kick_sim;
 	wire ik_cfg_psl1 = ce_kick_sim, ik_cfg_ctl = ce_kick_sim;
 	wire ik_x0_l = ce_kick_sim, ik_x0_h = ce_kick_sim, ik_y0_l = ce_kick_sim, ik_y0_h = ce_kick_sim;
 	wire ik_x1_l = ce_kick_sim, ik_x1_h = ce_kick_sim, ik_y1_l = ce_kick_sim, ik_y1_h = ce_kick_sim;
-	wire [3:0] ik_mr_buf = {4{ce_kick_sim}};
+	assign ik_mr_buf = {4{ce_kick_sim}};
 	wire sd_sl0 = r_st_sd, sd_sl1 = r_st_sd, sd_s00 = r_st_sd, sd_s01 = r_st_sd;
 	wire sd_s10 = r_st_sd, sd_s11 = r_st_sd, sd_ctl0 = r_st_sd, sd_ctl1 = r_st_sd;
 	wire sd_off0 = r_st_sd, sd_off1 = r_st_sd, sd_off2 = r_st_sd, sd_off3 = r_st_sd;
 	wire sd_rpx = r_st_sd, sd_rspx = r_st_sd, sd_rrem = r_st_sd;
 	wire wg_px = wr_go, wg_spx = wr_go, wg_rem = wr_go, wg_row = wr_go, wg_ctl = wr_go;
-	wire sl_row = seg_last, sl_px = seg_last, sl_spx = seg_last, sl_rem = seg_last, sl_ctl = seg_last;
-	wire cl_w = r_st_clip, cl_wm1 = r_st_clip, cl_r = r_st_clip, cl_sx = r_st_clip, cl_sy = r_st_clip, cl_stp = r_st_clip, cl_tile8 = r_st_clip;
+	wire sl_px = seg_last, sl_spx = seg_last, sl_rem = seg_last, sl_ctl = seg_last;
+	assign sl_row = seg_last;
+	wire cl_w = r_st_clip, cl_wm1 = r_st_clip, cl_r = r_st_clip, cl_sx = r_st_clip, cl_sy = r_st_clip, cl_stp = r_st_clip;
+	assign cl_tile8 = r_st_clip;
 	wire cl_ds0 = r_st_clip, cl_ds1 = r_st_clip, cl_ss0 = r_st_clip, cl_ss1 = r_st_clip;
 	wire cl_db0 = r_st_clip, cl_db1 = r_st_clip, cl_sb0 = r_st_clip, cl_sb1 = r_st_clip;
 	wire st_px = r_st_start, st_spx = r_st_start;

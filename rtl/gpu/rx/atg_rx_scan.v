@@ -698,10 +698,10 @@ module atg_rx_scan #(
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
 			cur_tx <= 16'd0;
-			`SET_TRIV(1'b0);
+			`SET_TRIV(1'b0)
 		end else begin
 			if (we_tile_x_lo) cur_tx <= next_tile_tx;
-			if (we_tile_x_hi) `SET_TRIV(next_tile_triv);
+			if (we_tile_x_hi) `SET_TRIV(next_tile_triv)
 		end
 	end
 
@@ -820,10 +820,10 @@ module atg_rx_scan #(
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
 			cur_tx <= 16'd0;
-			`SET_TRIV(1'b0);
+			`SET_TRIV(1'b0)
 		end else begin
 			if (we_tile_x_lo) cur_tx <= next_tile_tx;
-			if (we_tile_x_hi) `SET_TRIV(next_tile_triv);
+			if (we_tile_x_hi) `SET_TRIV(next_tile_triv)
 		end
 	end
 
@@ -3496,30 +3496,30 @@ module atg_rx_scan #(
 `else
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
-			`SET_ZC(5'd0);
+			`SET_ZC(5'd0)
 			zc_oh <= 25'd1;
-			`SET_ZL(2'd0);
-			`SET_BZA(1'b0);
-			`SET_BZB(1'b0);
+			`SET_ZL(2'd0)
+			`SET_BZA(1'b0)
+			`SET_BZB(1'b0)
 			r_fm_v <= 1'b0;
 			r_fa_v <= 1'b0;
 		end else case (st_fsm_m5)
 		S_IDLE: begin
 			r_fm_v <= 1'b0;
-			`SET_BZA(1'b0);
-			`SET_BZB(1'b0);
+			`SET_BZA(1'b0)
+			`SET_BZB(1'b0)
 		end
 		S_EVAL: begin
-			`SET_ZC(5'd0);
+			`SET_ZC(5'd0)
 			zc_oh <= 25'd1;
 		end
 		S_Z: begin
-			`SET_ZC(zc1);
+			`SET_ZC(zc1)
 			zc_oh <= {zc_oh[23:0], 1'b0};
 			if (zc == 5'd2) begin
-				`SET_ZL(2'd0);
-				`SET_BZA(1'b0);
-				`SET_BZB(1'b0);
+				`SET_ZL(2'd0)
+				`SET_BZA(1'b0)
+				`SET_BZB(1'b0)
 				r_fm_v <= 1'b1;
 `ifdef SYNTH_KINTEX7
 `else
@@ -3527,7 +3527,7 @@ module atg_rx_scan #(
 				r_fm_b_q <= f_dx0_comb;
 `endif
 			end else if (zc >= 5'd3) begin
-				`SET_ZL(r_zl_next);
+				`SET_ZL(r_zl_next)
 `ifdef SYNTH_KINTEX7
 `else
 				case (zc)
@@ -3544,8 +3544,8 @@ module atg_rx_scan #(
 			end
 `ifdef SYNTH_KINTEX7
 			if (zc_1 == 5'd6) begin
-				`SET_BZA(1'b1);
-				`SET_BZB(1'b1);
+				`SET_BZA(1'b1)
+				`SET_BZB(1'b1)
 			end
 			if (zc_1 == 5'd10) r_fm_v <= 1'b0;
 			if (zc_0 == 5'd11 || zc_0 == 5'd12 || zc_0 == 5'd13 || zc_0 == 5'd14 || (zc_0 >= 5'd16 && zc_0 <= 5'd19))
@@ -3554,8 +3554,8 @@ module atg_rx_scan #(
 				r_fa_v <= 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 			if (zc_1 == 5'd6) begin
-				`SET_BZA(1'b1);
-				`SET_BZB(1'b1);
+				`SET_BZA(1'b1)
+				`SET_BZB(1'b1)
 			end
 			if (zc_1 == 5'd10) r_fm_v <= 1'b0;
 			if (zc_0 == 5'd11 || zc_0 == 5'd12 || zc_0 == 5'd13 || zc_0 == 5'd14 || (zc_0 >= 5'd16 && zc_0 <= 5'd19))
@@ -3564,8 +3564,8 @@ module atg_rx_scan #(
 				r_fa_v <= 1'b0;
 `else
 			if (zc_oh[6]) begin
-				`SET_BZA(1'b1);
-				`SET_BZB(1'b1);
+				`SET_BZA(1'b1)
+				`SET_BZB(1'b1)
 			end
 			if (zc_oh[10]) r_fm_v <= 1'b0;
 			if (zc_oh[11]) begin r_fa_v <= 1'b1; r_fa_a_lo <= t1_0[15:0]; r_fa_a_hi <= t1_0[31:16]; r_fa_b_lo <= fm_r[15:0]; r_fa_b_hi <= fm_r[31:16]; end
@@ -4150,7 +4150,7 @@ module atg_rx_scan #(
 		if (rst_n_inv) begin
 			cur_tx <= 16'd0;
 			cur_ty <= 16'd0;
-			`SET_TRIV(1'b0);
+			`SET_TRIV(1'b0)
 			cur_last_tile <= 1'b0;
 			cur_last_r <= 88'd0;
 			seq <= 16'd0;
@@ -4217,11 +4217,11 @@ module atg_rx_scan #(
 			end
 
 			if ((st_ctl[10] == S_SEQ) && (COARSE_SCAN == 0)) begin
-				`SET_TRIV(1'b0);
+				`SET_TRIV(1'b0)
 				cur_last_tile <= 1'b1;
 			end else if (((st_ctl[10] == S_TILE_WAIT) && coarse_tile_valid_b[15]) ||
 			             ((st_ctl[10] == S_STEP) && r_tre_r[81] && r_tce_r[81] && !cur_last_r[75] && coarse_tile_valid_b[15])) begin
-				`SET_TRIV(coarse_tile_trivial);
+				`SET_TRIV(coarse_tile_trivial)
 				cur_last_tile <= coarse_tile_last;
 			end
 
@@ -4448,7 +4448,7 @@ module atg_rx_scan #(
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
-			`SET_ST_HI(S_IDLE);
+			`SET_ST_HI(S_IDLE)
 		end else case (st_fsm_8)
 		S_IDLE: if (sp_val_ctrl) begin
 			if (u16_gt(sp_tri[335:320], sp_tri[303:288]) && u16_gt(sp_tri[351:336], sp_tri[319:304]))
@@ -4495,7 +4495,7 @@ module atg_rx_scan #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
-			`SET_ST_HI(S_IDLE);
+			`SET_ST_HI(S_IDLE)
 		end else case (st_fsm_8)
 		S_IDLE: if (sp_val_ctrl) begin
 			if (u16_gt(sp_tri[335:320], sp_tri[303:288]) && u16_gt(sp_tri[351:336], sp_tri[319:304]))
@@ -4538,7 +4538,7 @@ module atg_rx_scan #(
 
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
-			`SET_ST(S_IDLE);
+			`SET_ST(S_IDLE)
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -4581,9 +4581,9 @@ module atg_rx_scan #(
 				ent <= sp_tri[759:736];
 `endif
 				if (u16_gt(sp_tri[335:320], sp_tri[303:288]) && u16_gt(sp_tri[351:336], sp_tri[319:304])) begin
-					`SET_ST(S_SEQ);
+					`SET_ST(S_SEQ)
 				end else begin
-					`SET_ST(S_FREE);
+					`SET_ST(S_FREE)
 				end
 			end
 		end
@@ -4598,7 +4598,7 @@ module atg_rx_scan #(
 			ab8[2] <= ab8_comb[2];
 `endif
 			if (COARSE_SCAN != 0) begin
-				`SET_ST(S_TILE_WAIT);
+				`SET_ST(S_TILE_WAIT)
 			end else begin
 				/* Direct bounding box traversal bypassing coarse scan */
 `ifdef SYNTH_KINTEX7
@@ -4612,7 +4612,7 @@ module atg_rx_scan #(
 				er[1] <= er_direct_init[1]; ec[1] <= er_direct_init[1];
 				er[2] <= er_direct_init[2]; ec[2] <= er_direct_init[2];
 `endif
-				`SET_ST(S_WALK);
+				`SET_ST(S_WALK)
 			end
 		end
 
@@ -4629,10 +4629,10 @@ module atg_rx_scan #(
 				er[1] <= coarse_tile_e1; ec[1] <= coarse_tile_e1;
 				er[2] <= coarse_tile_e2; ec[2] <= coarse_tile_e2;
 `endif
-				`SET_ST(S_WALK);
+				`SET_ST(S_WALK)
 			end else if (!coarse_busy) begin
 				/* Traversal of all tiles complete */
-				`SET_ST(wm ? S_FQ : S_LAST);
+				`SET_ST(wm ? S_FQ : S_LAST)
 			end
 		end
 
@@ -4647,7 +4647,7 @@ module atg_rx_scan #(
 				r_er_c24[k]        <= er_c24_w[k];
 			end
 `endif
-			`SET_ST(S_SAMP);
+			`SET_ST(S_SAMP)
 		end
 
 		S_SAMP: begin
@@ -4659,11 +4659,11 @@ module atg_rx_scan #(
 				r_er_next[k][47:24] <= er_hi_w[k];
 			end
 `endif
-			`SET_ST(S_EVAL0);
+			`SET_ST(S_EVAL0)
 		end
 
 		S_EVAL0: begin
-			`SET_ST(S_EVAL1);
+			`SET_ST(S_EVAL1)
 		end
 
 		S_EVAL1: begin
@@ -4672,7 +4672,7 @@ module atg_rx_scan #(
 `else
 			r_esamp_sign <= esamp_sign;
 `endif
-			`SET_ST(S_EVAL2);
+			`SET_ST(S_EVAL2)
 		end
 
 		S_EVAL2: begin
@@ -4682,33 +4682,33 @@ module atg_rx_scan #(
 			r_quad_cov_ms4 <= quad_cov_asic;
 			r_w_empty_lve  <= w_empty_edge_lve;
 `endif
-			`SET_ST(S_EVAL);
+			`SET_ST(S_EVAL)
 		end
 
 		S_EVAL: begin
 `ifdef SYNTH_KINTEX7
 			if (!r_w_empty_st && wm) begin
-				`SET_ST(S_FQ);
+				`SET_ST(S_FQ)
 			end else if (!r_w_empty_st) begin
-				`SET_ST(S_Z);
+				`SET_ST(S_Z)
 			end else begin
-				`SET_ST(S_STEP);
+				`SET_ST(S_STEP)
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			if (!r_w_empty_st && wm) begin
-				`SET_ST(S_FQ);
+				`SET_ST(S_FQ)
 			end else if (!r_w_empty_st) begin
-				`SET_ST(S_Z);
+				`SET_ST(S_Z)
 			end else begin
-				`SET_ST(S_STEP);
+				`SET_ST(S_STEP)
 			end
 `else
 			if (!w_empty && wm) begin
-				`SET_ST(S_FQ);
+				`SET_ST(S_FQ)
 			end else if (!w_empty) begin
-				`SET_ST(S_Z);
+				`SET_ST(S_Z)
 			end else begin
-				`SET_ST(S_STEP);
+				`SET_ST(S_STEP)
 			end
 `endif
 		end
@@ -4717,7 +4717,7 @@ module atg_rx_scan #(
 			if (r_tile_row_end && r_tile_col_end) begin
 				/* End of quads in this coarse tile */
 				if (cur_last_tile) begin
-					`SET_ST(wm ? S_FQ : S_LAST);
+					`SET_ST(wm ? S_FQ : S_LAST)
 				end else if (ctv_fsm) begin
 					/* Immediate switch to next pre-fetched tile */
 `ifdef SYNTH_KINTEX7
@@ -4731,9 +4731,9 @@ module atg_rx_scan #(
 					er[1] <= coarse_tile_e1; ec[1] <= coarse_tile_e1;
 					er[2] <= coarse_tile_e2; ec[2] <= coarse_tile_e2;
 `endif
-					`SET_ST(S_WALK);
+					`SET_ST(S_WALK)
 				end else begin
-					`SET_ST(S_TILE_WAIT);
+					`SET_ST(S_TILE_WAIT)
 				end
 			end else begin
 				/* Step to next quad within tile */
@@ -4750,16 +4750,16 @@ module atg_rx_scan #(
 						ec[k] <= r_ec_next[k];
 				end
 `endif
-				`SET_ST(S_WALK);
+				`SET_ST(S_WALK)
 			end
 		end
 
 		S_FQ: begin
 			if (fq_ready) begin
 				if (fend) begin
-					`SET_ST(S_FREE);
+					`SET_ST(S_FREE)
 				end else begin
-					`SET_ST(S_STEP);
+					`SET_ST(S_STEP)
 				end
 			end
 		end
@@ -4811,23 +4811,23 @@ module atg_rx_scan #(
 `else
 			if (zc == 5'd24)
 `endif
-				`SET_ST(S_EMIT);
+				`SET_ST(S_EMIT)
 		end
 
 		S_EMIT: begin
 			if (!(pend && !(dx_valid && dx_ready))) begin
-				`SET_ST(S_STEP);
+				`SET_ST(S_STEP)
 			end
 		end
 
 		S_LAST: begin
 			if (dx_valid && dx_ready) begin
-				`SET_ST(S_FREE);
+				`SET_ST(S_FREE)
 			end
 		end
 
 		default: if (!f_busy && (fi == 2'd3)) begin	/* S_FREE */
-			`SET_ST(S_IDLE);
+			`SET_ST(S_IDLE)
 		end
 		endcase
 	end

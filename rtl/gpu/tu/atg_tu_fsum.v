@@ -41,7 +41,7 @@ module atg_tu_fsum (
 		wire [7:0]  pb_in_hi = i_by_hi[g*8 +: 8];
 		wire [24:0] p8 [0:7];
 		for (gk = 0; gk < 8; gk = gk + 1) begin : g_p8
-			wire [24:0] sh_p = {{(8 - gk){1'b0}}, pa_in, {gk{1'b0}}};
+			wire [24:0] sh_p = pa_in << gk;
 			assign p8[gk] = {
 				pb_in_hi[gk] ? sh_p[24:17] : 8'd0,
 				pb_in_hi[gk] ? sh_p[16:9]  : 8'd0,
@@ -133,7 +133,7 @@ module atg_tu_fsum (
 		wire wb_lo  = (gk < 9) ? wp10_lo[0][gk]  : wp10_lo[1][gk];
 		wire wb_mid = (gk < 9) ? wp10_mid[0][gk] : wp10_mid[1][gk];
 		wire wb_hi  = (gk < 9) ? wp10_hi[0][gk]  : wp10_hi[1][gk];
-		wire [39:0] sh_a = {{(16 - gk){1'b0}}, ra, {gk{1'b0}}};
+		wire [39:0] sh_a = ra << gk;
 		wire [39:0] masked = {
 			wb_hi  ? sh_a[39:32] : 8'd0,
 			wb_hi  ? sh_a[31:24] : 8'd0,

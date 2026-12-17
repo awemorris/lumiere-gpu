@@ -4026,7 +4026,6 @@ module atg_cp_seq #(
 						st_is_pay_r <= 1'b0;
 `endif
 					end else if (qc_zero_r) begin
-						;
 					end else begin
 						qc_k <= 7'd0;
 						qc_k_cap <= 7'd0;

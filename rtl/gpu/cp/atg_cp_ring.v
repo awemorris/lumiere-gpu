@@ -5474,7 +5474,6 @@ module atg_cp_ring #(
 					ret_n <= 1'b1;
 				end else if (n_ready) begin
 					if (k_eq_n) begin
-						;
 					end
 				end
 			end

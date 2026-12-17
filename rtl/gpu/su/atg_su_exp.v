@@ -2163,12 +2163,12 @@ module atg_su_exp #(
 	wire [7:0] mesh_k_prim = r_x_b[7:0];
 	wire [7:0] mesh_k_vert = r_x_b[15:8];
 	wire [9:0] mesh_pb_10 = 10'd512;
-	wire [LDS_AW-1:0] mesh_k_pbase = {{(LDS_AW > 10 ? LDS_AW - 10 : 0){1'b0}}, mesh_pb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0]};
+	wire [LDS_AW-1:0] mesh_k_pbase = mesh_pb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0];
 
 	wire mesh_done_unused;
 
 	wire [9:0] mesh_vb_10 = 10'd256;
-	wire [LDS_AW-1:0] mesh_k_vbase = {{(LDS_AW > 10 ? LDS_AW - 10 : 0){1'b0}}, mesh_vb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0]};
+	wire [LDS_AW-1:0] mesh_k_vbase = mesh_vb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0];
 
 	generate
 	if (HAS_MESH != 0) begin : g_mesh

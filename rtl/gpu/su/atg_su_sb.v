@@ -218,9 +218,10 @@ module atg_su_sb #(
 	wire rel_e = rel_valid && rel_sbe != {(SBE_W+1){1'b1}};
 	/* warp SB_ENTRIES + entry (an entry index's top bit carries into the warp). */
 	wire [WARP_W-1:0] rel_w;
+	wire [WARP_W-1:0] rel_sbe_top = rel_sbe[SBE_W];
 	am_add #(.W(WARP_W)) u_add_relw (
 		.a(rel_warp),
-		.b({{(WARP_W-1){1'b0}}, rel_sbe[SBE_W]}),
+		.b(rel_sbe_top),
 		.ci(1'b0),
 		.s(rel_w),
 		.co()

@@ -1254,12 +1254,13 @@ module atg_mc #(
 	wire [AX_SKW-1:0] ax_ar_in_data = {ax_q_id, axi_req_line};
 	wire [AX_SKW-1:0] ax_ar_out_data;
 
+	wire [AX_NID-1:0] ax_id_one = 1'b1;
 	wire [1:0] ax_wq_has_w = {1'b0, ax_wq_has};
 	wire [1:0] ax_rq_has_w = {1'b0, ax_rq_has};
 	wire ax_w_other = (AX_NID == 2) ? (ax_q_id ? ax_wq_has_w[0] : ax_wq_has_w[1]) :
-		|(ax_wq_has & ~({{(AX_NID-1){1'b0}}, 1'b1} << ax_q_id));
+		|(ax_wq_has & ~(ax_id_one << ax_q_id));
 	wire ax_r_other = (AX_NID == 2) ? (ax_q_id ? ax_rq_has_w[0] : ax_rq_has_w[1]) :
-		|(ax_rq_has & ~({{(AX_NID-1){1'b0}}, 1'b1} << ax_q_id));
+		|(ax_rq_has & ~(ax_id_one << ax_q_id));
 	wire ax_wr_can = ax_aw_in_ready && !ax_w_busy && ax_wq_rdy[ax_q_id] && !ax_w_other;
 	wire ax_rd_can = ax_ar_in_ready && ax_rq_rdy[ax_q_id] && !ax_r_other;
 
@@ -1862,12 +1863,13 @@ module atg_mc #(
 	wire [AX_SKW-1:0] ax_ar_in_data = {ax_q_id, axi_req_line};
 	wire [AX_SKW-1:0] ax_ar_out_data;
 
+	wire [AX_NID-1:0] ax_id_one = 1'b1;
 	wire [1:0] ax_wq_has_w = {1'b0, ax_wq_has};
 	wire [1:0] ax_rq_has_w = {1'b0, ax_rq_has};
 	wire ax_w_other = (AX_NID == 2) ? (ax_q_id ? ax_wq_has_w[0] : ax_wq_has_w[1]) :
-		|(ax_wq_has & ~({{(AX_NID-1){1'b0}}, 1'b1} << ax_q_id));
+		|(ax_wq_has & ~(ax_id_one << ax_q_id));
 	wire ax_r_other = (AX_NID == 2) ? (ax_q_id ? ax_rq_has_w[0] : ax_rq_has_w[1]) :
-		|(ax_rq_has & ~({{(AX_NID-1){1'b0}}, 1'b1} << ax_q_id));
+		|(ax_rq_has & ~(ax_id_one << ax_q_id));
 	wire ax_wr_can = ax_aw_in_ready && !ax_w_busy && ax_wq_rdy[ax_q_id] && !ax_w_other;
 	wire ax_rd_can = ax_ar_in_ready && ax_rq_rdy[ax_q_id] && !ax_r_other;
 
