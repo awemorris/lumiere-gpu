@@ -16,10 +16,8 @@ set_property PACKAGE_PIN T24 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
 
-## PCIe Gen3 x4 100 MHz differential reference clock (10.000 ns period).
-## Named sys_clk: the PCIe core's own constraints (TIMING-54 waivers) look the
-## clock up by that name.
-create_clock -name sys_clk -period 10.000 [get_ports pcie_refclk_p]
+## PCIe Gen3 x4 100 MHz differential reference clock (10.000 ns period)
+create_clock -name pcie_refclk -period 10.000 [get_ports pcie_refclk_p]
 set_property PACKAGE_PIN AB7 [get_ports pcie_refclk_p]
 
 ## JTAG BSCANE2 TCK (30 MHz max)
@@ -33,7 +31,7 @@ set_clock_groups -asynchronous \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
 	-group [get_clocks -include_generated_clocks ddr4_clk] \
-	-group [get_clocks -include_generated_clocks sys_clk] \
+	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
 
 ## System reset button (active-high to DDR4/MMCM, LVCMOS12)

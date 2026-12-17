@@ -88,14 +88,6 @@ make atg_xcku5p_bar0_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 4 \
 	CONFIG.SI_CLK.FREQ_HZ 250000000 CONFIG.MI_CLK.FREQ_HZ 250000000]
 
-make atg_xcku5p_bar2_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
-	CONFIG.PROTOCOL AXI4 CONFIG.DATA_WIDTH 512 CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 4 \
-	CONFIG.ACLK_ASYNC 1]
-
-make atg_xcku5p_host_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
-	CONFIG.PROTOCOL AXI4 CONFIG.DATA_WIDTH 512 CONFIG.ADDR_WIDTH 64 CONFIG.ID_WIDTH 4 \
-	CONFIG.ACLK_ASYNC 1]
-
 make atg_xcku5p_host_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 512 CONFIG.MI_DATA_WIDTH 128 \
 	CONFIG.ADDR_WIDTH 64 CONFIG.SI_ID_WIDTH 4 \
@@ -113,10 +105,6 @@ make atg_xcku5p_mem_xbar xilinx.com:ip:axi_crossbar:2.1 [list \
 make atg_xcku5p_axi_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 512 CONFIG.MI_DATA_WIDTH 256 \
 	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 1]
-
-make atg_xcku5p_axi_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
-	CONFIG.PROTOCOL AXI4 CONFIG.DATA_WIDTH 512 CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 1 \
-	CONFIG.ACLK_ASYNC 1]
 
 # DDR4 SDRAM: 2x MT40A256M16GE-075E (32-bit, 2666 MT/s, 1 GiB, 256-bit AXI4, 100 MHz refclk)
 make atg_xcku5p_ddr4 xilinx.com:ip:ddr4:2.2 [list \
