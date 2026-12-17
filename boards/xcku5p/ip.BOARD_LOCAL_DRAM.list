@@ -1,0 +1,5 @@
+# IP cores that only CFG_BOARD_LOCAL_DRAM instantiates (atg_xcku5p_mig).
+atg_xcku5p_bar2_up
+atg_xcku5p_mem_xbar
+atg_xcku5p_axi_dn
+atg_xcku5p_ddr4

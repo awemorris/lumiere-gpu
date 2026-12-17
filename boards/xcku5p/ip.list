@@ -1,0 +1,7 @@
+# IP cores (ip.tcl) that every configuration of atg_xcku5p_top instantiates.
+# mk/vivado-build.tcl reads only the cores named here and in ip.NAME.list
+# when include/atg_config.vh defines CFG_NAME.
+atg_xcku5p_pcie_ip
+atg_xcku5p_bar_xbar
+atg_xcku5p_bar0_dn
+atg_xcku5p_host_dn
