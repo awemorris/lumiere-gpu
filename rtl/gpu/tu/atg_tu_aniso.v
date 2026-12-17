@@ -1300,12 +1300,12 @@ module atg_tu_aniso #(
 		maj_a_lo0[3*31 +: 31] <= maj_v_q[30:0]; maj_a_lo1[3*31 +: 31] <= maj_v_q[30:0];
 		maj_sgn[3*8 +: 8]     <= {8{maj_v_q[31]}};
 
-		prod_su_lo_q <= {1'b0, prod_s_w[0][39:8]};
-		prod_su_lo_n <= ~{1'b0, prod_s_w[0][39:8]};
+		prod_su_lo_q <= {prod_s_w[0][39], prod_s_w[0][39:8]};
+		prod_su_lo_n <= ~{prod_s_w[0][39], prod_s_w[0][39:8]};
 		prod_su_hi_q <= prod_s_w[1];
 		prod_su_hi_n <= ~prod_s_w[1];
-		prod_sv_lo_q <= {1'b0, prod_s_w[2][39:8]};
-		prod_sv_lo_n <= ~{1'b0, prod_s_w[2][39:8]};
+		prod_sv_lo_q <= {prod_s_w[2][39], prod_s_w[2][39:8]};
+		prod_sv_lo_n <= ~{prod_s_w[2][39], prod_s_w[2][39:8]};
 		prod_sv_hi_q <= prod_s_w[3];
 		prod_sv_hi_n <= ~prod_s_w[3];
 
@@ -1405,15 +1405,15 @@ module atg_tu_aniso #(
 			endcase
 			ev_start_p <= (st == ST_IDLE && req_valid);
 			ev_start_n <= !(st == ST_IDLE && req_valid);
-			idle_q[0] <= (st == ST_IDLE) ? !req_valid : 1'b0;
-			idle_q[1] <= (st == ST_IDLE) ?  req_valid : 1'b1;
+			idle_q[0] <= (st == ST_IDLE) ? !req_valid : (st == ST_DONE);
+			idle_q[1] <= (st == ST_IDLE) ?  req_valid : (st != ST_DONE);
 			idle_q[2] <= (st == ST_IDLE) ? !req_valid : (st == ST_DONE);
 			idle_q[3] <= (st == ST_IDLE) ?  req_valid : (st != ST_DONE);
-			idle_q[4] <= (st == ST_IDLE) ? !req_valid : (st == ST_SAMP && !acc_end_hit_w[1]);
-			idle_q[5] <= (st == ST_IDLE) ?  req_valid : !(st == ST_SAMP && !acc_end_hit_w[1]);
+			idle_q[4] <= (st == ST_IDLE) ? !req_valid : (st == ST_DONE || (st == ST_SAMP && !acc_end_hit_w[1]));
+			idle_q[5] <= (st == ST_IDLE) ?  req_valid : !(st == ST_DONE || (st == ST_SAMP && !acc_end_hit_w[1]));
 			idle_q[6] <= (st == ST_IDLE) ? !req_valid : !(st == ST_EVAL && eval_cnt_b != 4'd14);
 			idle_q[7] <= (st == ST_IDLE) ?  req_valid : (st == ST_EVAL && eval_cnt_b != 4'd14);
-			idle_q[8] <= (st == ST_IDLE) ? !req_valid : (st == ST_EVAL && (eval_cnt_b == 4'd12 || eval_cnt_b == 4'd13));
+			idle_q[8] <= (st == ST_IDLE) ? !req_valid : (st == ST_DONE || (st == ST_EVAL && (eval_cnt_b == 4'd12 || eval_cnt_b == 4'd13)));
 
 			if (idle_hit_w[0]) dudx_q[10:0]  <= dudx[10:0];
 			if (idle_hit_w[1]) dudx_q[26:11] <= dudx[26:11];
@@ -1571,17 +1571,17 @@ module atg_tu_aniso #(
 
 			if (ev_c14_r[32]) samp_idx_sw_a_q <= 5'd0; else if (ev_is_samp[1]  && sg_is_add[0]) samp_idx_sw_a_q <= samp_idx_n_arr[5];
 			if (ev_c14_r[33]) samp_idx_sw_b_q <= 5'd0; else if (ev_is_samp[2]  && sg_is_add[1]) samp_idx_sw_b_q <= samp_idx_n_arr[5];
-			if (ev_c14_r[34]) samp_idx_next_a_q <= 5'd0;        else if (ev_is_samp[14] && sg_is_add[2]) samp_idx_next_a_q <= samp_idx_n_arr[5];
-			if (ev_c14_r[35]) samp_idx_next_b_q <= 5'd0 ^ 5'd1; else if (ev_is_samp[14] && sg_is_add[3]) samp_idx_next_b_q <= samp_idx_n_arr[5] ^ 5'd1;
+			if (ev_c14_r[34]) samp_idx_next_a_q <= 5'd0;        else if (ev_is_samp[14] && sg_is_wait[2]) samp_idx_next_a_q <= samp_idx_n_arr[5];
+			if (ev_c14_r[35]) samp_idx_next_b_q <= 5'd0 ^ 5'd1; else if (ev_is_samp[14] && sg_is_wait[3]) samp_idx_next_b_q <= samp_idx_n_arr[5] ^ 5'd1;
 			if (ev_c14_r[36]) begin
 				samp_idx_sw_c_q <= 5'd0;
 				samp_is_last_a_q <= 1'b0; samp_is_last_b_q <= 1'b1;
 			end else if (ev_is_samp[12] && sgen_add_en_p[3]) begin
-				samp_idx_sw_c_q <= samp_idx_c_r[5] ^ 5'd5;
+				samp_idx_sw_c_q <= samp_idx_n_arr[4];
 				samp_is_last_a_q <= (samp_idx_next_a_q == (num_samp_end_a_q ^ 5'd10));
 				samp_is_last_b_q <= (samp_idx_next_b_q ^ 5'd1) == (num_samp_end_b_q ^ 5'd11);
 			end
-			if (ev_c14_r[37]) samp_idx_sw_d_q <= 5'd0; else if (ev_is_samp[7] && sgen_add_en_p[3]) samp_idx_sw_d_q <= samp_idx_c_r[5] ^ 5'd5;
+			if (ev_c14_r[37]) samp_idx_sw_d_q <= 5'd0; else if (ev_is_samp[7] && sgen_add_en_p[3]) samp_idx_sw_d_q <= samp_idx_n_arr[4];
 
 			for (ia = 0; ia < 2; ia = ia + 1) begin
 				filt_cnt_clr_r[ia] <= (ev_in_eval[ia] && ev_cnt[ia] == 4'd13);

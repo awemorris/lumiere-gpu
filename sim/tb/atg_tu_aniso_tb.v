@@ -58,6 +58,60 @@ module atg_tu_aniso_tb;
 	integer total_weight = 0;
 	integer timeout = 0;
 
+	/* Every sample handshake, so samples beyond the expected count are seen. */
+	integer fire_cnt = 0;
+	reg [31:0] mon_u [0:63];
+	reg [16:0] mon_w [0:63];
+	always @(posedge clk) begin
+		if (rst_n && samp_valid && samp_ready) begin
+			mon_u[fire_cnt % 64] <= samp_u;
+			mon_w[fire_cnt % 64] <= samp_weight;
+			fire_cnt <= fire_cnt + 1;
+		end
+	end
+
+	/* The Gaussian weight of sample idx of n (the unit's table). */
+	function [16:0] exp_w;
+		input integer n;
+		input integer idx;
+		integer j;
+		begin
+			j = (idx < n - 1 - idx) ? idx : n - 1 - idx;
+			case (n)
+			1: exp_w = 17'd65536;
+			2: exp_w = 17'd32768;
+			3: exp_w = (j == 0) ? 17'd20172 : 17'd25192;
+			4: exp_w = (j == 0) ? 17'd14347 : 17'd18421;
+			5: exp_w = (j == 0) ? 17'd11071 : (j == 1) ? 17'd14074 : 17'd15246;
+			8: exp_w = (j == 0) ? 17'd6517 : (j == 1) ? 17'd7861 : (j == 2) ? 17'd8908 : 17'd9482;
+			16: exp_w = (j == 0) ? 17'd3083 : (j == 1) ? 17'd3440 : (j == 2) ? 17'd3778 : (j == 3) ? 17'd4085 :
+				(j == 4) ? 17'd4348 : (j == 5) ? 17'd4557 : (j == 6) ? 17'd4702 : 17'd4775;
+			default: exp_w = 17'h1FFFF;
+			endcase
+		end
+	endfunction
+
+	/* After the result: no further sample in DRAIN cycles, the count, and each weight. */
+	task check_samples;
+		input integer base;
+		input integer exp_samples;
+		input integer tid;
+		integer k;
+		begin
+			repeat (64) @(posedge clk);
+			if (fire_cnt - base != exp_samples) begin
+				$display("FAIL: test %0d: %0d samples handed out, expected %0d", tid, fire_cnt - base, exp_samples);
+				errors = errors + 1;
+			end
+			for (k = 0; k < exp_samples && k < fire_cnt - base; k = k + 1)
+				if (mon_w[(base + k) % 64] !== exp_w(exp_samples, k)) begin
+					$display("FAIL: test %0d: sample %0d weight 0x%05x != 0x%05x", tid, k,
+						mon_w[(base + k) % 64], exp_w(exp_samples, k));
+					errors = errors + 1;
+				end
+		end
+	endtask
+
 	task reset_dut;
 		begin
 			rst_n = 1'b0;
@@ -81,12 +135,13 @@ module atg_tu_aniso_tb;
 		input [31:0] uniform_color;
 		input [31:0] exp_color;
 
-		integer i;
+		integer i, base;
 		reg [31:0] saved_samples [0:15];
 		reg [16:0] saved_weights [0:15];
 		begin
 			sample_count = 0;
 			total_weight = 0;
+			base = fire_cnt;
 
 			// Wait until ready with timeout
 			timeout = 0;
@@ -167,6 +222,7 @@ module atg_tu_aniso_tb;
 			end else begin
 				$display("PASS: test with exp_samples=%0d color=0x%08x", exp_samples, res_texel);
 			end
+			check_samples(base, exp_samples, exp_samples);
 			@(posedge clk);
 		end
 	endtask
@@ -199,7 +255,8 @@ module atg_tu_aniso_tb;
 		// N=2: sample 0 gets 0x00000000, sample 1 gets 0xFFFFFFFF
 		// Weights for N=2 are 32768 each -> result channel: (0*32768 + 255*32768)/65536 = 127 = 0x7F
 		begin : test7
-			integer t_to;
+			integer t_to, base;
+			base = fire_cnt;
 			sample_count = 0;
 			total_weight = 0;
 			t_to = 0;
@@ -256,12 +313,14 @@ module atg_tu_aniso_tb;
 			end else begin
 				$display("PASS: test 7 non-uniform with bubble cycles color=0x%08x", res_texel);
 			end
+			check_samples(base, 2, 7);
 			@(posedge clk);
 		end
 
 		// Test 8: Backpressure on samp_ready (stall downstream)
 		begin : test8
-			integer t_to, i;
+			integer t_to, i, base;
+			base = fire_cnt;
 			sample_count = 0;
 			total_weight = 0;
 			t_to = 0;
@@ -314,7 +373,174 @@ module atg_tu_aniso_tb;
 			end else begin
 				$display("PASS: test 8 backpressure / stall test color=0x%08x", res_texel);
 			end
+			check_samples(base, 4, 8);
 			@(posedge clk);
+		end
+
+		// Test 9: 5:1 (5 samples, unequal weights) with a different texel per sample;
+		// the result is sum(c_i * w_i) >> 16 per channel.
+		begin : test9
+			integer t_to, i, base, ch, acc;
+			reg [31:0] tex [0:4];
+			reg [31:0] expc;
+			tex[0] = 32'h00FF0010; tex[1] = 32'h40C02080; tex[2] = 32'h80804020;
+			tex[3] = 32'hC04060F0; tex[4] = 32'hFF0080FF;
+			expc = 32'd0;
+			for (ch = 0; ch < 4; ch = ch + 1) begin
+				acc = 0;
+				for (i = 0; i < 5; i = i + 1)
+					acc = acc + ((tex[i] >> (ch * 8)) & 255) * exp_w(5, i);
+				expc = expc | (((acc >> 16) & 255) << (ch * 8));
+			end
+			base = fire_cnt;
+			sample_count = 0;
+			t_to = 0;
+			while (!req_ready && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			@(posedge clk);
+			req_valid <= 1'b1;
+			dudx <= 32'h0005_0000;
+			dudy <= 32'd0;
+			dvdx <= 32'd0;
+			dvdy <= 32'h0001_0000;
+			max_aniso <= 4'd0;
+			@(posedge clk);
+			req_valid <= 1'b0;
+			t_to = 0;
+			while (sample_count < 5 && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+				if (samp_valid && samp_ready)
+					sample_count = sample_count + 1;
+			end
+			for (i = 0; i < 5; i = i + 1) begin
+				@(posedge clk);
+				filt_valid <= 1'b1;
+				filt_texel <= tex[i];
+			end
+			@(posedge clk);
+			filt_valid <= 1'b0;
+			t_to = 0;
+			while (!res_valid && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			if (t_to >= 1000) begin
+				$display("FAIL: TIMEOUT waiting for res_valid in test 9");
+				errors = errors + 1;
+			end else if (res_texel !== expc) begin
+				$display("FAIL: test 9 weighted result 0x%08x != expected 0x%08x", res_texel, expc);
+				errors = errors + 1;
+			end else begin
+				$display("PASS: test 9 5:1 weighted color=0x%08x", res_texel);
+			end
+			check_samples(base, 5, 9);
+			@(posedge clk);
+		end
+
+		// Test 10: negative major axis (dudx = -5.0, dvdx = -0.5): u, v = (t_i * maj) >> 16.
+		begin : test10
+			integer t_to, i, base;
+			reg signed [63:0] tt, eu, ev;
+			base = fire_cnt;
+			t_to = 0;
+			while (!req_ready && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			@(posedge clk);
+			req_valid <= 1'b1;
+			dudx <= 32'hFFFB_0000;
+			dudy <= 32'd0;
+			dvdx <= 32'hFFFF_8000;
+			dvdy <= 32'h0001_0000;
+			max_aniso <= 4'd0;
+			@(posedge clk);
+			req_valid <= 1'b0;
+			t_to = 0;
+			while (fire_cnt - base < 5 && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			for (i = 0; i < 5; i = i + 1) begin
+				@(posedge clk);
+				filt_valid <= 1'b1;
+				filt_texel <= 32'h01020304;
+			end
+			@(posedge clk);
+			filt_valid <= 1'b0;
+			while (!res_valid && t_to < 2000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			check_samples(base, 5, 10);
+			for (i = 0; i < 5; i = i + 1) begin
+				tt = (i == 0) ? -26214 : (i == 1) ? -13107 : (i == 2) ? 0 : (i == 3) ? 13107 : 26214;
+				eu = (tt * $signed(64'hFFFF_FFFF_FFFB_0000)) >>> 16;
+				if (mon_u[(base + i) % 64] !== eu[31:0]) begin
+					$display("FAIL: test 10: sample %0d u 0x%08x != 0x%08x", i, mon_u[(base + i) % 64], eu[31:0]);
+					errors = errors + 1;
+				end
+			end
+			$display("DONE: test 10 negative major axis");
+			@(posedge clk);
+		end
+
+		// Test 11: a request already valid when the previous one ends (res_valid), 1:1 then 5:1.
+		begin : test11
+			integer t_to, base;
+			t_to = 0;
+			while (!req_ready && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			@(posedge clk);
+			req_valid <= 1'b1;
+			dudx <= 32'h0001_0000;
+			dudy <= 32'd0;
+			dvdx <= 32'd0;
+			dvdy <= 32'h0001_0000;
+			max_aniso <= 4'd0;
+			@(posedge clk);
+			req_valid <= 1'b0;
+			base = fire_cnt;
+			while (fire_cnt - base < 1 && t_to < 2000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			@(posedge clk);
+			filt_valid <= 1'b1;
+			filt_texel <= 32'h01020304;
+			@(posedge clk);
+			filt_valid <= 1'b0;
+			while (!res_valid && t_to < 3000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			// The next request is valid from the cycle after the result.
+			base = fire_cnt;
+			req_valid <= 1'b1;
+			dudx <= 32'h0005_0000;
+			@(posedge clk);
+			while (!req_ready) @(posedge clk);
+			@(posedge clk);
+			req_valid <= 1'b0;
+			t_to = 0;
+			while (fire_cnt - base < 5 && t_to < 1000) begin
+				@(posedge clk);
+				t_to = t_to + 1;
+			end
+			repeat (5) begin
+				@(posedge clk);
+				filt_valid <= 1'b1;
+				filt_texel <= 32'h01020304;
+			end
+			@(posedge clk);
+			filt_valid <= 1'b0;
+			check_samples(base, 5, 11);
+			$display("DONE: test 11 back-to-back request");
 		end
 
 		if (errors == 0) begin
