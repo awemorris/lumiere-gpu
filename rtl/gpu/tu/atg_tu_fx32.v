@@ -214,7 +214,7 @@ module atg_tu_fx32 #(
 		assign st_nib[gb_st] = (nib_gt[gb_st] && nib_all) || ((nk_st1[4:2] == gb_st[2:0]) && nib_part);
 	end
 	endgenerate
-	wire st = (nk[9] ? 1'b0 : (!kr_st || (|st_nib)));
+	wire st = (k_chk2[9] && !kr_st) || (kr_st && (|st_nib));
 	wire [31:0] qv_s0;
 	genvar gqv;
 	generate
@@ -385,7 +385,7 @@ module atg_tu_fx32 #(
 	assign q = q_out;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en, f_s_l[31:23], f_s_r[31:23]} : &{1'b0, f_s_l[31:23], f_s_r[31:23]};
-	wire unused_ok = &{1'b0, unused_rst, unused_lo3_hi, unused_lat0, k_a[9:3], k_b[9:3], nk_a[9:5], nk_b[9:5], nk_st1[9:5], qs_l_lo[31:16], qs_l_hi[15:0], qs_r_lo[31:12], qs_r_hi[31:24], qs_r_hi[11:0]};
+	wire unused_ok = &{1'b0, unused_rst, unused_lo3_hi, unused_lat0, k_a[9:3], k_b[9:3], nk[9:2], nk_a[9:5], nk_b[9:5], nk_st1[9:5], qs_l_lo[31:16], qs_l_hi[15:0], qs_r_lo[31:12], qs_r_hi[31:24], qs_r_hi[11:0]};
 endmodule
 
 `default_nettype wire
