@@ -44,14 +44,14 @@
 - **アドレス幅**: `GPU_VA_BITS=30`, `HOST_PA_BITS=40`
 
 ### 2.2 XCKU5P メモリマップ (`atg_xcku5p_top.v`)
-`am_axi_split` により GPU からのメモリアクセスがローカル DDR4 とホスト PCIe DMA に振り分けられます。
+現行の `config/gfx-fpga-test-minimal.mk` では `CONFIG_BOARD_LOCAL_DRAM = 0`（ローカル DDR4 / MIG 無効、ホストメモリ専用 UMA 構成）です。
 
 - **ホスト側アドレス空間 (`< HOST_LIMIT`)**: `0x0000_0000` 〜 `0x7FFF_FFFF` (`HOST_LIMIT = 0x8000_0000`)
-  - AXI ID `1` として PCIe DMA 経由でホストメモリへアクセス。
-- **ローカル VRAM (DDR4 1 GiB)**: `0x8000_0000` 〜 `0xBFFF_FFFF` (`LOCAL_BASE = 0x8000_0000`, `LOCAL_BYTES = 0x4000_0000`)
-  - AXI ID `0` としてオンボード DDR4 (`atg_xcku5p_mig`) へアクセス。
-- **ホスト可視 VRAM ウィンドウ (PCIe BAR2)**: `WINDOW_BYTES = 0x0400_0000` (64 MiB)
-  - `GHCI_REG_MEM_WINDOW_CTRL` (`0x130`) bit 0 (`ENABLE`, 初期値 1) で開閉。
+  - AXI ID `1` として PCIe DMA 経由でホストメモリへアクセス。すべての GPU バスアクセスはホスト側へ向かいます。
+- **ローカル VRAM (`MEM_VRAM_SIZE = 0`)**: `LOCAL_BASE = 0x0000_0000`, `LOCAL_BYTES = 0x0000_0000`
+  - DDR4 / MIG はインスタンス化されず、オンボードローカル VRAM は存在しません（`CONFIG_BOARD_LOCAL_DRAM = 1` に切り替えた場合のみ、`0x8000_0000` 〜 `0xBFFF_FFFF` に 1 GiB DDR4 が有効化されます）。
+- **ホスト可視 VRAM ウィンドウ (PCIe BAR2)**: `WINDOW_BYTES = 0x0000_0000`
+  - BAR2 へのホスト読み出しは `0` を返し、書き込みはドロップされます（`CONFIG_BOARD_LOCAL_DRAM = 1` 時のみ 64 MiB `0x0400_0000` が有効で、`GHCI_REG_MEM_WINDOW_CTRL` `0x130` bit 0 で開閉）。
 
 ---
 
