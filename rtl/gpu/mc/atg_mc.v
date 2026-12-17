@@ -110,7 +110,8 @@ module atg_mc #(
 	parameter HAS_MMU_WALK = 0,
 	parameter USE_NOC_FABRIC = 0,	/* 0: flat crossbar (FPGA minimal), 1: Fat-Tree NoC (atg_rt2/3/4) */
 	parameter SU_BASE = NCLIENT,	/* client index where SU subtree starts (used when USE_NOC_FABRIC=1) */
-	parameter HAS_BLT = 1		/* 0 when BLT client slot 1 is unused */
+	parameter HAS_BLT = 1,		/* 0 when BLT client slot 1 is unused */
+	parameter [NCLIENT-1:0] AXE_SELF_MASK = {NCLIENT{1'b0}}	/* clients that report their own AXI errors */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -527,6 +528,8 @@ module atg_mc #(
 	wire [UW-1:0] l2_rsp_user;
 	wire [LINE_BITS-1:0] l2_rsp_rdata;
 	wire l2_rsp_error;
+	wire [LA_W-1:0] l2_rsp_line;	/* the response's line (AXI errors; 0 with HAS_L2) */
+	wire [LA_W-1:0] ax_rsp_line;
 	wire l2_idle;
 	wire m_idle;
 	wire axi_pipe_idle;
@@ -540,6 +543,7 @@ module atg_mc #(
 	assign l2_rsp_user  = l2_rsp_raw_user;
 	assign l2_rsp_rdata = l2_rsp_raw_rdata;
 	assign l2_rsp_error = l2_rsp_raw_error;
+	assign l2_rsp_line = (HAS_L2 != 0) ? {LA_W{1'b0}} : ax_rsp_line;
 	assign axi_pipe_idle = 1'b1;
 	wire err_busy_w = err_v || bad_r;
 	wire m_idle_fsm = m_idle;
@@ -549,6 +553,7 @@ module atg_mc #(
 	assign l2_rsp_user  = l2_rsp_raw_user;
 	assign l2_rsp_rdata = l2_rsp_raw_rdata;
 	assign l2_rsp_error = l2_rsp_raw_error;
+	assign l2_rsp_line = (HAS_L2 != 0) ? {LA_W{1'b0}} : ax_rsp_line;
 	assign axi_pipe_idle = 1'b1;
 	wire err_busy_w = err_v || bad_r;
 	wire m_idle_fsm = m_idle;
@@ -600,10 +605,14 @@ module atg_mc #(
 			m_idle_q    <= m_idle;
 		end
 	end
+	reg [LA_W-1:0] l2_rsp_q1_a, l2_rsp_q2_a;
 	always @(posedge clk) begin
 		l2_rsp_q1_d <= l2_rsp_raw_rdata;
 		l2_rsp_q2_d <= l2_rsp_q1_d;
+		l2_rsp_q1_a <= (HAS_L2 != 0) ? {LA_W{1'b0}} : ax_rsp_line;
+		l2_rsp_q2_a <= l2_rsp_q1_a;
 	end
+	assign l2_rsp_line = l2_rsp_q2_a;
 	assign l2_rsp_valid  = l2_rsp_q2_v;
 	assign l2_rsp_write  = l2_rsp_q2_w;
 	assign l2_rsp_user   = l2_rsp_q2_u;
@@ -816,6 +825,38 @@ module atg_mc #(
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && !(err_v && !err_keep) :
 		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero;
 
+	/*
+	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
+	 * walks excluded: a table walk's error is a refusal with fault_mem): the
+	 * client already gets rsp_error; one pending entry gives it a fault pulse
+	 * with the client, the line and the direction, after a refusal's pulse
+	 * of the same cycle.  AXE_SELF_MASK's clients report their own.
+	 */
+	wire [7:0] axe_key = l2_rsp_user[15:8];
+	wire axe_self = (axe_key < NCLIENT) && AXE_SELF_MASK[axe_key];
+	wire axe_hit = l2_rsp_valid && l2_rsp_error && !l2_walk && !l2_mmu_walk && !axe_self;
+	reg axe_v, axe_write;
+	reg [7:0] axe_client, axe_tag;
+	reg [LA_W-1:0] axe_line;
+	wire axe_go = axe_v && !bad_r;
+	wire axe_ld = axe_hit && (!axe_v || axe_go);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			axe_v <= 1'b0;
+		else if (axe_ld)
+			axe_v <= 1'b1;
+		else if (axe_go)
+			axe_v <= 1'b0;
+	end
+	always @(posedge clk) begin
+		if (axe_ld) begin
+			axe_client <= axe_key;
+			axe_tag <= l2_rsp_user[7:0];
+			axe_write <= l2_rsp_write;
+			axe_line <= l2_rsp_line;
+		end
+	end
+
 	/* flush drops a refusal's response, but not the root client's (ROOT_KEEP). */
 	reg [HPW-1:0] bad_head_r;
 	reg [LA_W-1:0] bad_line_r;
@@ -856,8 +897,11 @@ module atg_mc #(
 			if (err_load_raw) begin
 				err_v <= 1'b1;
 				fault <= 1'b1;
-			end else if (err_out || flush_cnt && !err_keep) begin
-				err_v <= 1'b0;
+			end else begin
+				if (axe_go)
+					fault <= 1'b1;
+				if (err_out || flush_cnt && !err_keep)
+					err_v <= 1'b0;
 			end
 		end
 	end
@@ -886,12 +930,23 @@ module atg_mc #(
 				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_mem <= bad_mem_r;
 				fault_tag <= bad_head_r[11:4];
+			end else if (axe_go) begin
+				fault_client <= axe_client;
+				fault_write <= axe_write;
+				fault_prot <= 1'b0;
+				fault_slot <= 6'd0;
+				fault_mem <= 1'b0;
+				fault_tag <= axe_tag;
 			end
 			if (err_load_b[2]) begin
 				fault_addr[15:0] <= {bad_line_r[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
+			end else if (axe_go) begin
+				fault_addr[15:0] <= {axe_line[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
 			end
 			if (err_load_b[3]) begin
 				fault_addr[ADDR_W-1:16] <= bad_line_r[LA_W-1:16-LINE_SHIFT];
+			end else if (axe_go) begin
+				fault_addr[ADDR_W-1:16] <= axe_line[LA_W-1:16-LINE_SHIFT];
 			end
 		end
 	end
@@ -912,8 +967,11 @@ module atg_mc #(
 			if (err_load_raw) begin
 				err_v <= 1'b1;
 				fault <= 1'b1;
-			end else if (err_out || flush_cnt && !err_keep) begin
-				err_v <= 1'b0;
+			end else begin
+				if (axe_go)
+					fault <= 1'b1;
+				if (err_out || flush_cnt && !err_keep)
+					err_v <= 1'b0;
 			end
 		end
 	end
@@ -942,12 +1000,23 @@ module atg_mc #(
 				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_mem <= bad_mem_r;
 				fault_tag <= bad_head_r[11:4];
+			end else if (axe_go) begin
+				fault_client <= axe_client;
+				fault_write <= axe_write;
+				fault_prot <= 1'b0;
+				fault_slot <= 6'd0;
+				fault_mem <= 1'b0;
+				fault_tag <= axe_tag;
 			end
 			if (err_load_b[2]) begin
 				fault_addr[15:0] <= {bad_line_r[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
+			end else if (axe_go) begin
+				fault_addr[15:0] <= {axe_line[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
 			end
 			if (err_load_b[3]) begin
 				fault_addr[ADDR_W-1:16] <= bad_line_r[LA_W-1:16-LINE_SHIFT];
+			end else if (axe_go) begin
+				fault_addr[ADDR_W-1:16] <= axe_line[LA_W-1:16-LINE_SHIFT];
 			end
 		end
 	end
@@ -983,17 +1052,30 @@ module atg_mc #(
 				fault_client <= bad_head_r[19:12];
 				fault_write <= bad_head_r[1];
 				fault_prot <= bad_prot_r;
+			end else if (axe_go) begin
+				fault <= 1'b1;
+				fault_client <= axe_client;
+				fault_write <= axe_write;
+				fault_prot <= 1'b0;
 			end
 			if (bad_rq[2]) begin
 				fault_addr[15:LINE_SHIFT] <= bad_line_r[15-LINE_SHIFT:0];
+			end else if (axe_go) begin
+				fault_addr[15:LINE_SHIFT] <= axe_line[15-LINE_SHIFT:0];
 			end
 			if (bad_rq[3]) begin
 				fault_addr[ADDR_W-1:16] <= bad_line_r[LA_W-1:16-LINE_SHIFT];
+			end else if (axe_go) begin
+				fault_addr[ADDR_W-1:16] <= axe_line[LA_W-1:16-LINE_SHIFT];
 			end
 			if (bad_rq[4]) begin
 				fault_slot <= bad_head_r[HW+1 +: 6];
 				fault_mem  <= bad_mem_r;
 				fault_tag  <= bad_head_r[11:4];
+			end else if (axe_go) begin
+				fault_slot <= 6'd0;
+				fault_mem  <= 1'b0;
+				fault_tag  <= axe_tag;
 			end
 			if (bad_rq[5]) begin
 				fault_addr[LINE_SHIFT-1:0] <= {LINE_SHIFT{1'b0}};
@@ -1241,6 +1323,7 @@ module atg_mc #(
 
 	wire [AX_NID-1:0] ax_wq_rdy, ax_wq_has, ax_wq_any, ax_rq_rdy, ax_rq_has, ax_rq_any;
 	wire [AX_NID*UW-1:0] ax_wq_user, ax_rq_user;
+	wire [AX_NID*LA_W-1:0] ax_wq_line, ax_rq_line;
 
 	reg ax_w_busy;
 	reg [7:0] ax_w_beat;
@@ -1496,6 +1579,7 @@ module atg_mc #(
 
 			/* WQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
 			(* ram_style = "registers" *) reg [UW-1:0] wq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [LA_W-1:0] wq_line_mem [0:AX_D-1];
 			reg [AX_D*8-1:0] wq_keys;
 			reg [AX_D-1:0] wq_full;
 			reg [AX_O:0] wq_wp, wq_rp;
@@ -1513,6 +1597,7 @@ module atg_mc #(
 				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb (.I0(wq_rp[g_fe]), .O(wq_rp_b[g_fe]));
 			end
 			assign ax_wq_user[g_id*UW +: UW] = wq_mem[wq_rp_b];
+			assign ax_wq_line[g_id*LA_W +: LA_W] = wq_line_mem[wq_rp_b];
 			wire [AX_D-1:0] wq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_m
 				wire wq_m0 = (wq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -1577,13 +1662,16 @@ module atg_mc #(
 						wq_keys[g_fe*8 +: 8] <= axi_req_key;
 						wq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
 					end
-					if (wq_we_m)
+					if (wq_we_m) begin
 						wq_mem[g_fe][15:0] <= axi_req_user[15:0];
+						wq_line_mem[g_fe] <= axi_req_line;
+					end
 				end
 			end
 
 			/* RQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
 			(* ram_style = "registers" *) reg [UW-1:0] rq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [LA_W-1:0] rq_line_mem [0:AX_D-1];
 			reg [AX_D*8-1:0] rq_keys;
 			reg [AX_D-1:0] rq_full;
 			reg [AX_O:0] rq_wp, rq_rp;
@@ -1601,6 +1689,7 @@ module atg_mc #(
 				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpb (.I0(rq_rp[g_fe]), .O(rq_rp_b[g_fe]));
 			end
 			assign ax_rq_user[g_id*UW +: UW] = rq_mem[rq_rp_b];
+			assign ax_rq_line[g_id*LA_W +: LA_W] = rq_line_mem[rq_rp_b];
 			wire [AX_D-1:0] rq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_m
 				wire rq_m0 = (rq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -1665,8 +1754,10 @@ module atg_mc #(
 						rq_keys[g_fe*8 +: 8] <= axi_req_key;
 						rq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
 					end
-					if (rq_we_m)
+					if (rq_we_m) begin
 						rq_mem[g_fe][15:0] <= axi_req_user[15:0];
+						rq_line_mem[g_fe] <= axi_req_line;
+					end
 				end
 			end
 
@@ -1818,6 +1909,10 @@ module atg_mc #(
 			ax_rsp_error_r <= ax_r_done ? (ax_r_errs[ax_r_id] | m_rresp[1]) : m_bresp[1];
 		end
 	end
+	reg [LA_W-1:0] ax_rsp_line_r;
+	always @(posedge clk)
+		ax_rsp_line_r <= ax_r_done_u ? ax_rq_line[ax_r_id*LA_W +: LA_W] : ax_wq_line[ax_b_id*LA_W +: LA_W];
+	assign ax_rsp_line = ax_rsp_line_r;
 	wire unused_ax_ok = &{1'b0, unused_ax_wb_co, m_bresp[0], m_rresp[0]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam AX_NID = HAS_LOCAL != 0 ? 2 : 1;
@@ -1850,6 +1945,7 @@ module atg_mc #(
 
 	wire [AX_NID-1:0] ax_wq_rdy, ax_wq_has, ax_wq_any, ax_rq_rdy, ax_rq_has, ax_rq_any;
 	wire [AX_NID*UW-1:0] ax_wq_user, ax_rq_user;
+	wire [AX_NID*LA_W-1:0] ax_wq_line, ax_rq_line;
 
 	reg ax_w_busy;
 	reg [7:0] ax_w_beat;
@@ -2044,6 +2140,7 @@ module atg_mc #(
 
 			/* WQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
 			(* ram_style = "registers" *) reg [UW-1:0] wq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [LA_W-1:0] wq_line_mem [0:AX_D-1];
 			reg [AX_D*8-1:0] wq_keys;
 			reg [AX_D-1:0] wq_full;
 			reg [AX_O:0] wq_wp, wq_rp;
@@ -2061,6 +2158,7 @@ module atg_mc #(
 				assign wq_rp_b[g_fe] = wq_rp[g_fe];
 			end
 			assign ax_wq_user[g_id*UW +: UW] = wq_mem[wq_rp_b];
+			assign ax_wq_line[g_id*LA_W +: LA_W] = wq_line_mem[wq_rp_b];
 			wire [AX_D-1:0] wq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_m
 				wire wq_m0 = (wq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -2113,13 +2211,16 @@ module atg_mc #(
 						wq_keys[g_fe*8 +: 8] <= axi_req_key;
 						wq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
 					end
-					if (wq_we_m)
+					if (wq_we_m) begin
 						wq_mem[g_fe][15:0] <= axi_req_user[15:0];
+						wq_line_mem[g_fe] <= axi_req_line;
+					end
 				end
 			end
 
 			/* RQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
 			(* ram_style = "registers" *) reg [UW-1:0] rq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [LA_W-1:0] rq_line_mem [0:AX_D-1];
 			reg [AX_D*8-1:0] rq_keys;
 			reg [AX_D-1:0] rq_full;
 			reg [AX_O:0] rq_wp, rq_rp;
@@ -2137,6 +2238,7 @@ module atg_mc #(
 				assign rq_rp_b[g_fe] = rq_rp[g_fe];
 			end
 			assign ax_rq_user[g_id*UW +: UW] = rq_mem[rq_rp_b];
+			assign ax_rq_line[g_id*LA_W +: LA_W] = rq_line_mem[rq_rp_b];
 			wire [AX_D-1:0] rq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_m
 				wire rq_m0 = (rq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
@@ -2189,8 +2291,10 @@ module atg_mc #(
 						rq_keys[g_fe*8 +: 8] <= axi_req_key;
 						rq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
 					end
-					if (rq_we_m)
+					if (rq_we_m) begin
 						rq_mem[g_fe][15:0] <= axi_req_user[15:0];
+						rq_line_mem[g_fe] <= axi_req_line;
+					end
 				end
 			end
 
@@ -2316,18 +2420,22 @@ module atg_mc #(
 			ax_rsp_error_r <= ax_r_done ? (ax_r_errs[ax_r_id] | m_rresp[1]) : m_bresp[1];
 		end
 	end
+	reg [LA_W-1:0] ax_rsp_line_r;
+	always @(posedge clk)
+		ax_rsp_line_r <= ax_r_done_u ? ax_rq_line[ax_r_id*LA_W +: LA_W] : ax_wq_line[ax_b_id*LA_W +: LA_W];
+	assign ax_rsp_line = ax_rsp_line_r;
 	wire unused_ax_ok = &{1'b0, unused_ax_wb_co, m_bresp[0], m_rresp[0]};
 `else
 	am_axi_master #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-		.DATA_W(DATA_W), .UW(UW), .OUTSTANDING_LOG2(OUTSTANDING_LOG2),
+		.DATA_W(DATA_W), .UW(UW + LA_W), .OUTSTANDING_LOG2(OUTSTANDING_LOG2),
 		.NID(HAS_LOCAL != 0 ? 2 : 1), .ID_W(1), .KEY_W(8)
 	) axi (
 		.clk(clk), .rst_n(rst_n), .halt(1'b0), .idle(m_idle), .req_valid(axi_req_valid),
 		.req_ready(axi_req_ready), .req_write(axi_req_write), .req_line(axi_req_line), .req_be(axi_req_be),
-		.req_wdata(axi_req_wdata), .req_user(axi_req_user), .req_id(axi_req_id),
+		.req_wdata(axi_req_wdata), .req_user({axi_req_line, axi_req_user}), .req_id(axi_req_id),
 		.req_key(axi_req_key), .rsp_valid(ax_rsp_valid), .rsp_write(ax_rsp_write),
-		.rsp_user(ax_rsp_user), .rsp_rdata(ax_rsp_rdata), .rsp_error(ax_rsp_error),
+		.rsp_user({ax_rsp_line, ax_rsp_user}), .rsp_rdata(ax_rsp_rdata), .rsp_error(ax_rsp_error),
 		.m_awid(m_awid), .m_awaddr(m_awaddr), .m_awlen(m_awlen), .m_awsize(m_awsize),
 		.m_awburst(m_awburst), .m_awcache(m_awcache), .m_awprot(m_awprot),
 		.m_awvalid(m_awvalid), .m_awready(m_awready), .m_wdata(m_wdata),

@@ -536,11 +536,6 @@ module atg_top #(
 	(* dont_touch = "true" *) reg [16:0] reg_waddr_cp, reg_waddr_xr;
 	(* dont_touch = "true" *) reg [31:0] reg_wdata_cp, reg_wdata_xr;
 	(* dont_touch = "true" *) reg [3:0] reg_wstrb_cp, reg_wstrb_xr;
-	(* dont_touch = "true" *) reg [3:0] reg_rd_q;
-	(* dont_touch = "true" *) reg [16:0] reg_raddr_cp, reg_raddr_xr;
-	(* dont_touch = "true" *) reg [31:0] xr_rdata_q;
-	(* dont_touch = "true" *) reg [31:0] j_rdata_q;
-	(* dont_touch = "true" *) reg j_busy_q;
 
 	wire reg_wr_d = a_reg_wr || (j_go && j_wr);
 	wire [16:0] reg_waddr_d = a_busy_b[0] ? a_reg_waddr : j_waddr;
@@ -561,12 +556,6 @@ module atg_top #(
 			reg_wdata_xr <= 32'd0;
 			reg_wstrb_cp <= 4'd0;
 			reg_wstrb_xr <= 4'd0;
-			reg_rd_q <= 4'd0;
-			reg_raddr_cp <= 17'd0;
-			reg_raddr_xr <= 17'd0;
-			xr_rdata_q <= 32'd0;
-			j_rdata_q <= 32'd0;
-			j_busy_q <= 1'b0;
 		end else begin
 			reg_wr_q <= {5{reg_wr_d}};
 			reg_waddr_cp <= reg_waddr_d;
@@ -575,12 +564,6 @@ module atg_top #(
 			reg_wdata_xr <= reg_wdata_d;
 			reg_wstrb_cp <= reg_wstrb_d;
 			reg_wstrb_xr <= reg_wstrb_d;
-			reg_rd_q <= {4{reg_rd_d}};
-			reg_raddr_cp <= reg_raddr_d;
-			reg_raddr_xr <= reg_raddr_d;
-			xr_rdata_q <= xr_rdata;
-			j_rdata_q <= reg_rdata;
-			j_busy_q <= a_busy_b[3];
 		end
 	end
 
@@ -591,7 +574,7 @@ module atg_top #(
 	assign reg_rd = reg_rd_d;
 	assign reg_raddr = reg_raddr_d;
 	assign j_rdata = reg_rdata;
-	assign j_busy = j_busy_q;
+	assign j_busy = a_busy;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true" *) wire rst_top_high;
 	assign rst_top_high = |(((2'b01) >> (rst_n)) & 1'b1);
@@ -612,11 +595,6 @@ module atg_top #(
 	reg [16:0] reg_waddr_cp, reg_waddr_xr;
 	reg [31:0] reg_wdata_cp, reg_wdata_xr;
 	reg [3:0] reg_wstrb_cp, reg_wstrb_xr;
-	reg [3:0] reg_rd_q;
-	reg [16:0] reg_raddr_cp, reg_raddr_xr;
-	reg [31:0] xr_rdata_q;
-	reg [31:0] j_rdata_q;
-	reg j_busy_q;
 
 	wire reg_wr_d = a_reg_wr || (j_go && j_wr);
 	wire [16:0] reg_waddr_d = a_busy_b[0] ? a_reg_waddr : j_waddr;
@@ -637,12 +615,6 @@ module atg_top #(
 			reg_wdata_xr <= 32'd0;
 			reg_wstrb_cp <= 4'd0;
 			reg_wstrb_xr <= 4'd0;
-			reg_rd_q <= 4'd0;
-			reg_raddr_cp <= 17'd0;
-			reg_raddr_xr <= 17'd0;
-			xr_rdata_q <= 32'd0;
-			j_rdata_q <= 32'd0;
-			j_busy_q <= 1'b0;
 		end else begin
 			reg_wr_q <= {5{reg_wr_d}};
 			reg_waddr_cp <= reg_waddr_d;
@@ -651,12 +623,6 @@ module atg_top #(
 			reg_wdata_xr <= reg_wdata_d;
 			reg_wstrb_cp <= reg_wstrb_d;
 			reg_wstrb_xr <= reg_wstrb_d;
-			reg_rd_q <= {4{reg_rd_d}};
-			reg_raddr_cp <= reg_raddr_d;
-			reg_raddr_xr <= reg_raddr_d;
-			xr_rdata_q <= xr_rdata;
-			j_rdata_q <= reg_rdata;
-			j_busy_q <= a_busy_b[3];
 		end
 	end
 
@@ -667,7 +633,7 @@ module atg_top #(
 	assign reg_rd = reg_rd_d;
 	assign reg_raddr = reg_raddr_d;
 	assign j_rdata = reg_rdata;
-	assign j_busy = j_busy_q;
+	assign j_busy = a_busy;
 `else
 	wire a_busy = a_reg_wr || a_reg_rd;
 	wire j_go_wr = (HAS_JTAG != 0) && !a_reg_wr;
@@ -833,6 +799,10 @@ module atg_top #(
 	localparam [NCLIENT-1:0] MC_UNITS = ~({{(NCLIENT-1){1'b0}}, 1'b1} |
 		(HAS_EXT ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT : {NCLIENT{1'b0}}));
 	wire mc_unit_idle;
+	/* The MC clients that report their own AXI errors: the CP, the BLT and the DC. */
+	localparam [NCLIENT-1:0] AXE_SELF = {{(NCLIENT-1){1'b0}}, 1'b1} |
+		(HAS_BLT != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << 1 : {NCLIENT{1'b0}}) |
+		(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}});
 	/* Session protection: the MC's and the CP's sides (atg_cp_prot). */
 	localparam PROT = HAS_PROT != 0 && HAS_CPU != 0 && HAS_HW_WALKER == 0;
 	localparam [NCLIENT-1:0] RMW = HAS_ATOM != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_ATOM :
@@ -1315,7 +1285,8 @@ module atg_top #(
 		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
 		.SU_BASE(C_SU),
-		.HAS_BLT(HAS_BLT)
+		.HAS_BLT(HAS_BLT),
+		.AXE_SELF_MASK(AXE_SELF)
 	) mc (
 		.clk(clk),
 		.rst_n(rst_n),
