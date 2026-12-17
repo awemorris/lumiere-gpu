@@ -265,9 +265,9 @@ Pipeline State Objects (`GhciPipelineState`) and structured ring commands.
 | 0x100..0x13F | MEM Window | MEM_* | RO/RW | 64-bit `VRAM_BASE/SIZE`, `FW_VRAM_BASE/SIZE`, `HOST_LIMIT`, `WINDOW_SIZE`, and `WINDOW_CTRL` (§4.1, §11.3); present when `BOOT_CAPS[3] == 1`. |
 | 0x140..0x15F | BOOT_DISP Window | BOOT_DISP_* | RO | Read-only boot display status/geometry for PCIe GOP (§4.2, §13.3); present only in PCIe binding when `BOOT_CAPS[5] == 1`. |
 | 0x160..0x16F | Reserved | RESERVED_160..16F | RO | Reserved (reads 0, writes ignored). |
-| 0x170..0x17F | CPFW Window | CPFW (Part 1) | — | Vendor-defined firmware control/status (`BOOT_CAPS[4] == 1`); unused by standard drivers (§4.3). |
+| 0x170..0x17F | CPFW Window | CPFW (Part 1) | RW/RO | `CPFW_CTRL.RUN`, `CPFW_STATUS`, and `CPFW_VERSION` start the CP firmware and report its state (`BOOT_CAPS[4] == 1`, §4.3); the other bits and offsets are vendor-defined. |
 | 0x180..0x19F | Reserved | RESERVED_180..19F | RO | Reserved (reads 0, writes ignored). |
-| 0x1A0..0x1BF | CPFW Window | CPFW (Part 2) | — | Vendor-defined firmware load/mailbox registers (`BOOT_CAPS[4] == 1`); unused by standard drivers (§4.3). |
+| 0x1A0..0x1BF | CPFW Window | CPFW (Part 2) | — | Vendor-defined firmware load/mailbox registers (`BOOT_CAPS[4] == 1`); not used by standard drivers (§4.3). |
 | 0x1C0..0x1CF | Reserved | RESERVED_1C0..1CF | RO | Reserved (reads 0, writes ignored). |
 | 0x1D0..0x1DF | PROT Window | PROT_* | RO/RW | `PROT_CAPS`, `PROT_TABLE_BYTES`, 64-bit `PROT_TABLE_LO/HI` (§4.4, §11.6); present when `BOOT_CAPS[2] == 1`. |
 | 0x1E0..0xFFF | Reserved | RESERVED_1E0..FFF | RO | Reserved (reads 0, writes ignored). |
@@ -286,7 +286,7 @@ GHCI provides structured hardware capability discovery through early boot flags 
 | [1] | CAP_MMU | 1 = Autonomous hardware page table walker (MMU) present: per-session page tables (§11.2, §11.6); 0 = no MMU (flat physical addresses). Formerly `CAP_BOOT_HW_WALKER` |
 | [2] | CAP_PROT | 1 = Physical-range protection table (`PROT`) hardware and `PROT` window (`0x1D0..0x1DF`) present; 0 = `PROT` hardware absent. Permitted only when `CAP_MMU == 0` (§11.6); same name and value as `DEVICE_CAPS[24]` |
 | [3] | CAP_BOOT_MEM | 1 = `MEM` window (`0x100..0x13F`) present; 0 = absent (equivalent to UMA, unlimited `HOST_LIMIT`, and no local window) |
-| [4] | CAP_BOOT_CPFW | 1 = `CPFW` window (`0x170..0x17F`, `0x1A0..0x1BF`) present (vendor-defined; unused by standard drivers); 0 = absent |
+| [4] | CAP_BOOT_CPFW | 1 = `CPFW` window (`0x170..0x17F`, `0x1A0..0x1BF`) present: the CP runs firmware that the driver starts with `CPFW_CTRL.RUN` (§4.3); 0 = absent (no CP firmware to start) |
 | [5] | CAP_BOOT_BOOT_DISP | 1 = `BOOT_DISP` window (`0x140..0x15F`) implemented (PCIe binding only, discrete VRAM + display + local window); 0 = absent (other bus bindings, UMA, or no display) |
 | [7:6] | - | Reserved (reads 0) |
 | [11:8] | VA_BITS_ENC | Supported GPU virtual address width offset encoding ($VA = 30 + \text{raw}$: `0x0` = 30-bit, `0x2` = 32-bit, `0xA` = 40-bit; all other encodings are reserved) |
@@ -601,7 +601,7 @@ windows at fixed offsets within `0x100`–`0x1FF`, gated by `BOOT_CAPS` (`0x008`
 | `0x100..0x13F` | `MEM` | `BOOT_CAPS[3]` (`CAP_BOOT_MEM`) | 64-bit `VRAM_BASE/SIZE`, `FW_VRAM_BASE/SIZE`, `HOST_LIMIT`, `WINDOW_SIZE`, and `WINDOW_CTRL` (§11.3) |
 | `0x140..0x15F` | `BOOT_DISP` | `BOOT_CAPS[5]` (`CAP_BOOT_BOOT_DISP`) | Read-only boot display status/geometry (PCIe binding only, §13.3, §15.2) |
 | `0x160..0x16F` | — | — | Reserved (reads 0, writes ignored) |
-| `0x170..0x17F`, `0x1A0..0x1BF` | `CPFW` | `BOOT_CAPS[4]` (`CAP_BOOT_CPFW`) | Vendor-defined CP firmware window; unused by standard drivers |
+| `0x170..0x17F`, `0x1A0..0x1BF` | `CPFW` | `BOOT_CAPS[4]` (`CAP_BOOT_CPFW`) | CP firmware start (`CPFW_CTRL.RUN`) and state (`CPFW_STATUS`, `CPFW_VERSION`); load and mailbox registers vendor-defined (§4.3) |
 | `0x180..0x19F`, `0x1C0..0x1CF` | — | — | Reserved (reads 0, writes ignored) |
 | `0x1D0..0x1DF` | `PROT` | `BOOT_CAPS[2]` (`CAP_PROT`) | `PROT_CAPS`, `PROT_TABLE_BYTES`, 64-bit `PROT_TABLE_LO/HI` (§11.6) |
 | `0x1E0..0xFFF` | — | — | Reserved (reads 0, writes ignored) |
@@ -616,7 +616,21 @@ Exposes read-only pre-OS GOP boot display framebuffer offset, geometry, stride, 
 
 #### 4.3 CPFW Window (`0x170..0x17F`, `0x1A0..0x1BF`, `BOOT_CAPS[4] == 1`)
 
-In GHCI 1.0, the contents of the `CPFW` window and how CP firmware is loaded or started are vendor-defined, and standard drivers do not touch them (whether firmware is initialized via on-chip ROM, a vendor-specific tool, or a vendor extension is implementation-defined). It belongs to the control path because it brings the CP into a runnable state before the command ring operates.
+When `BOOT_CAPS[4] == 1`, part of the command processor is a firmware core that runs only after the driver starts it. The core is held stopped after power-on and after every `CTRL.RESET`, so the driver starts it at device attach and again in each recovery (§10), before it sets `CTRL.RUN`. Until the core runs, a command that the firmware executes stays at the ring's read pointer, and the watchdog reports it (`FAULT_INFO.kind` 4).
+
+| Offset | Name | Access | Description |
+|---|---|---|---|
+| `0x170` | `CPFW_CTRL` | RW | `[1] RUN`: 1 = the firmware core runs; cleared to 0 by `CTRL.RESET`. The other bits are vendor-defined; a standard driver writes them as 0. |
+| `0x174` | `CPFW_STATUS` | RO | `[0] READY`: 1 = a firmware image is present. `[1] FAULT`: 1 = the core has faulted. `[3] STOPPED`: 1 = the core is stopped or held in reset. `[15:8]` firmware state: 0 until the firmware has started; other values are vendor-defined. The other bits are vendor-defined. |
+| `0x178` | `CPFW_VERSION` | RO | Firmware version, written by the firmware when it starts (0 before it starts); the encoding is vendor-defined. |
+
+Starting the firmware (the driver, with `CTRL.RUN == 0`):
+
+1. Read `CPFW_STATUS`. If `READY == 0` or `FAULT == 1`, there is no runnable image: fail device attach (in a recovery, fail the recovery).
+2. Write `CPFW_CTRL` with `RUN = 1` and the other bits 0.
+3. Wait until `CPFW_STATUS.STOPPED == 0` and `CPFW_STATUS[15:8] != 0`. The device reaches this within 100 ms; if it does not, or `FAULT` becomes 1, fail as in step 1.
+
+How the image is placed in the device (on-chip ROM, the configuration bitstream, or the vendor-defined load registers at `0x1A0..0x1BF`) is implementation-defined, and standard drivers do not use those registers.
 
 #### 4.4 PROT Window (`0x1D0..0x1DF`, `BOOT_CAPS[2] == 1`)
 
@@ -660,9 +674,10 @@ A reset (`CTRL.RESET = 1`):
   2. Reset software ring write pointer: `RING_WPTR = 0` (matching hardware `RING_RPTR = 0`).
   3. Verify preserved MMIO registers (`RING_BASE_LO/HI`, `RING_SIZE`, `WDT_CYCLES`, `PROT_TABLE_LO[31:12]`/`PROT_TABLE_HI`).
   4. Write desired interrupt delivery mask to `IRQ_ENABLE` (`GHCI_IRQ_FENCE | GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG | GHCI_IRQ_DISPLAY`).
-  5. Set `CTRL.IRQ_GLOBAL = 1` and `CTRL.WDT_EN = 1`, then assert `CTRL.RUN = 1`.
-  6. Re-enable the fault log ring via `CMD_FAULT_LOG_SETUP` (`0x16`) if used.
-  7. If `CAP_MMU == 1`, re-initialize the MMU via `CMD_VM_QUERY_PT_MEM` (`0x17`) -> `CMD_MMU_ENABLE` (`0x18`, may reuse previous page table memory; CP re-initializes it) -> `CMD_VM_MAP` (`0x10`) for Session 0, then re-open client sessions via `CMD_SESSION_OPEN` (`0x12`) and re-establish client page mappings via `CMD_VM_MAP`. If `CAP_MMU == 0` and `CAP_PROT == 1`, `CTRL.RESET` cleared `PROT_TABLE_LO.ENABLE` and the CP forgot all client ownership, so before step 5 (while `IDLE`, with no client session open) the driver re-zeros the table memory and writes `PROT_TABLE_HI` then `PROT_TABLE_LO` with `ENABLE = 1`; it then re-opens client sessions and re-issues their `CMD_VM_MAP` ownership mappings. Outstanding pending fences for aborted sessions are completed by the driver writing the expected 64-bit monotonic sequence counter `target_seq` to memory so waiting threads unblock promptly (section 10). Host-side asset buffers in RAM require no reload.
+  5. If `BOOT_CAPS.CAP_BOOT_CPFW == 1`, start the CP firmware again (§4.3): `CTRL.RESET` stopped it and cleared `CPFW_CTRL.RUN`.
+  6. Set `CTRL.IRQ_GLOBAL = 1` and `CTRL.WDT_EN = 1`, then assert `CTRL.RUN = 1`.
+  7. Re-enable the fault log ring via `CMD_FAULT_LOG_SETUP` (`0x16`) if used.
+  8. If `CAP_MMU == 1`, re-initialize the MMU via `CMD_VM_QUERY_PT_MEM` (`0x17`) -> `CMD_MMU_ENABLE` (`0x18`, may reuse previous page table memory; CP re-initializes it) -> `CMD_VM_MAP` (`0x10`) for Session 0, then re-open client sessions via `CMD_SESSION_OPEN` (`0x12`) and re-establish client page mappings via `CMD_VM_MAP`. If `CAP_MMU == 0` and `CAP_PROT == 1`, `CTRL.RESET` cleared `PROT_TABLE_LO.ENABLE` and the CP forgot all client ownership, so before step 6 (while `IDLE`, with no client session open) the driver re-zeros the table memory and writes `PROT_TABLE_HI` then `PROT_TABLE_LO` with `ENABLE = 1`; it then re-opens client sessions and re-issues their `CMD_VM_MAP` ownership mappings. Outstanding pending fences for aborted sessions are completed by the driver writing the expected 64-bit monotonic sequence counter `target_seq` to memory so waiting threads unblock promptly (section 10). Host-side asset buffers in RAM require no reload.
 
 6. The command ring
 -------------------
@@ -3133,13 +3148,14 @@ A typical start, following the rules above:
 4. If `STATUS.FAULTED` is asserted, write `CTRL.RESET` and wait for it to clear. Wait for `STATUS.MEM_READY == 1` (memory calibration completed).
 5. If `BOOT_CAPS.CAP_PROT == 1` (only when `CAP_MMU == 0`), read `PROT_CAPS` / `PROT_TABLE_BYTES`, allocate and zero-fill the table in host memory below `MEM_HOST_LIMIT`, and write `PROT_TABLE_HI` then `PROT_TABLE_LO` (with `PROT_TABLE_LO[0] ENABLE = 1`) while `IDLE`; this is required before client sessions can be opened (§11.6).
 6. Allocate the primary command ring, 64-bit fence memory, and capability query response buffer (`CMD_QUERY_CAPS` destination) in host memory. Write `RING_BASE_LO`, `RING_BASE_HI` (host DMA physical address or IOVA), and `RING_SIZE`.
-7. Clear `IRQ_STATUS` (write 1 to clear), set `IRQ_ENABLE`, set `CTRL.WDT_EN = 1`, set `CTRL.IRQ_GLOBAL = 1`, and set `CTRL.RUN = 1`.
-8. Issue `CMD_QUERY_CAPS` (`0x15`; read `MAX_SESSIONS` from Word 14), and (if `CAP_MMU == 1 || CAP_PROT == 1`) optionally `CMD_FAULT_LOG_SETUP` (`0x16`), and (if `CAP_MMU == 1`) `CMD_VM_QUERY_PT_MEM` (`0x17`), followed by `CMD_FENCE` to the command ring; ring the doorbell via `RING_WPTR` and wait for fence completion.
-9. If `CAP_MMU == 1`, allocate Session 0's initial page table memory (`init_pt_bytes`, `init_pt_align`) from VRAM (outside `MEM_FW_VRAM` in discrete configs) or host memory (UMA), and submit `CMD_MMU_ENABLE` (`0x18`).
-10. Begin application workloads: open client sessions (`CMD_SESSION_OPEN` `0x12`, driver-chosen 16-bit numbers `0x0001..0xFFFE`, at most `MAX_SESSIONS` at once; requires `CAP_MMU == 1 || CAP_PROT == 1`), set up mappings (`CMD_VM_MAP` `0x10`), and submit graphics/compute/display command packets.
+7. If `BOOT_CAPS.CAP_BOOT_CPFW == 1`, start the CP firmware (§4.3).
+8. Clear `IRQ_STATUS` (write 1 to clear), set `IRQ_ENABLE`, set `CTRL.WDT_EN = 1`, set `CTRL.IRQ_GLOBAL = 1`, and set `CTRL.RUN = 1`.
+9. Issue `CMD_QUERY_CAPS` (`0x15`; read `MAX_SESSIONS` from Word 14), and (if `CAP_MMU == 1 || CAP_PROT == 1`) optionally `CMD_FAULT_LOG_SETUP` (`0x16`), and (if `CAP_MMU == 1`) `CMD_VM_QUERY_PT_MEM` (`0x17`), followed by `CMD_FENCE` to the command ring; ring the doorbell via `RING_WPTR` and wait for fence completion.
+10. If `CAP_MMU == 1`, allocate Session 0's initial page table memory (`init_pt_bytes`, `init_pt_align`) from VRAM (outside `MEM_FW_VRAM` in discrete configs) or host memory (UMA), and submit `CMD_MMU_ENABLE` (`0x18`).
+11. Begin application workloads: open client sessions (`CMD_SESSION_OPEN` `0x12`, driver-chosen 16-bit numbers `0x0001..0xFFFE`, at most `MAX_SESSIONS` at once; requires `CAP_MMU == 1 || CAP_PROT == 1`), set up mappings (`CMD_VM_MAP` `0x10`), and submit graphics/compute/display command packets.
 
 On a fault or timeout: read `STATUS`, `FAULT_INFO`, `FAULT_SESSION`, `FAULT_ADDR`, `SESSION_ACTIVE` (and the `0x16` fault log ring).
-Reset via `CTRL.RESET`, restore `RING_WPTR = 0`,
+Reset via `CTRL.RESET`, restart the CP firmware if `CAP_BOOT_CPFW == 1` (§4.3), restore `RING_WPTR = 0`,
 re-zero and re-enable the `PROT` table if `CAP_PROT == 1`,
 re-initialize `CMD_FAULT_LOG_SETUP` / `CMD_VM_QUERY_PT_MEM` / `CMD_MMU_ENABLE`,
 re-map Session 0, re-open client sessions via `CMD_SESSION_OPEN`, and complete outstanding fences by writing the expected 64-bit monotonic sequence `target_seq` to memory (section 10).
