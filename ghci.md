@@ -2498,7 +2498,7 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   [0.5, 2] and 2 ulp elsewhere; `sin` and `cos` within 2^-20 absolute on
   [-pi, pi]. Special values follow IEEE: `rcp(±0)` = ±inf, `rsq(-0)` =
   -inf, `log2(0)` = -inf; negative inputs of `rsq`, `fsqrt.s` and `log2`
-  give NaN. Transcendental instructions (`fsqrt.s` and `custom-3 funct3 = 3 sub 0..5`: `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`) are mandatory on every GHCI implementation with a Shader Unit (`NUM_SU > 0`); there is no capability bit for them in `CMD_QUERY_CAPS`.
+  give NaN. Transcendental instructions (`fsqrt.s` and `custom-3 funct3 = 3 sub 0..6`: `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`, `fract`) are mandatory on every GHCI implementation with a Shader Unit (`NUM_SU > 0`); there is no capability bit for them in `CMD_QUERY_CAPS`.
 - **fp16 halves** (packed): the same rules in binary16 (NaN `0x7E00`).
   `packh` converts two fp32 values (rs1 to the low half, rs2 to the high
   half) with RNE; `unpackh` converts one half exactly.
