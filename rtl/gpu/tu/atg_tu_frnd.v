@@ -42,10 +42,10 @@ module atg_tu_frnd (
 	wire [48:0] x;
 	wire [64:0] y;
 	wire [40:0] p_hi41;
+	reg [64:0] y14;
 	wire [80:0] p = {8'd0, p_hi41, y14[31:0]};
 	reg [48:0] x13;
 	reg [39:0] rr13, rr14;
-	reg [64:0] y14;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel_s0, sel_s1, sel_s2, sel_s3, sel_s4, sel_s5, sel_s6, sel_s7, sel_s8, sel_s9, sel_nc;
 
 	am_add #(.W(49)) u_x (.a({9'd0, i_rr}), .b({1'b0, i_rr, 8'd0}), .ci(1'b0), .s(x),

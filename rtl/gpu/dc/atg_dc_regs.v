@@ -186,6 +186,7 @@ module atg_dc_regs #(
 	(* keep = "true" *) reg do_reset_q;
 `endif
 
+	reg r_enable, r_test, r_output, r_blank;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", DONT_TOUCH = "TRUE" *) wire regs_rst_high;
 	LUT1 #(.INIT(2'b01)) u_regs_rst (.I0(rst_n), .O(regs_rst_high));
@@ -350,7 +351,6 @@ module atg_dc_regs #(
 	localparam [5:0] I_HDR_CTRL = ATG_DC_HDR_CTRL[7:2];
 	localparam [5:0] I_FLIP_READY = ATG_DC_FLIP_READY[7:2];
 
-	reg r_enable, r_test, r_output, r_blank;
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg r_enable_c0, r_enable_c1, r_enable_c2, r_enable_c3, r_enable_c4, r_enable_c5;
 	(* keep = "true" *) reg r_enable_c6, r_enable_c7, r_enable_c8, r_enable_c9;

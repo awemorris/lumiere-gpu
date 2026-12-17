@@ -224,6 +224,7 @@ module atg_mc_coalesce #(
 	wire can_merge   = in_req_valid && ok_merge_c;
 	wire in_nmerge_c = in_req_valid && !ok_merge_c;
 	wire g_tmo_hit   = (idle_cnt == TIMEOUT_LIMIT);
+	reg [2:0] al7_r;
 	wire coal_iss_c  = (in_req_valid && (!ok_merge_c || al7_r[1])) || (!in_req_valid && g_tmo_hit);
 	wire coal_iss_b  = (in_req_valid && (!ok_merge_c || al7_r[0])) || (!in_req_valid && g_tmo_hit);
 	wire coal_iss_d  = (in_req_valid && (!ok_merge_c || al7_r[2])) || (!in_req_valid && g_tmo_hit);
@@ -257,7 +258,6 @@ module atg_mc_coalesce #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
-	reg [2:0] al7_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif

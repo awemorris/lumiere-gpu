@@ -483,6 +483,8 @@ module atg_tu #(
 	wire [22:0]  dt_fmt_feat_w = atg_fmt_feat_caps(dt_rsp_raw_w[119:112], ENABLE_ETC2 != 0, ENABLE_BC != 0, 1'b1);
 	wire         dt_rsp_div3_w = dt_is_div3(dt_rsp_raw_w[111:96]);
 
+	wire u_ready, f_ready, u_idle, f_idle;
+	wire order_out_valid, order_out_ready;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			desc_table_mode <= 1'b0;
@@ -843,7 +845,6 @@ module atg_tu #(
 	 * (filter for 8-bit/UNORM8, ffilt for fp32) without mutual idle waiting.
 	 * An in-order commit FIFO records the issue sequence of quads so that
 	 * results from both paths return to the SU in strictly in-order fashion. */
-	wire u_ready, f_ready, u_idle, f_idle;
 	wire u_tr_valid, u_tr_ready, u_tr_last;
 	wire [15:0] u_tr_tag;
 	wire [511:0] u_tr_data;
@@ -880,7 +881,6 @@ module atg_tu #(
 	/* Order FIFO: records the path (0: filter, 1: ffilt) of each committed quad */
 	wire f32 = (ENABLE_FFILT != 0) && tc_ctl[20];
 	wire order_in_valid = tc_valid && tc_ready && !tc_ctl[4];
-	wire order_out_valid, order_out_ready;
 	wire [4:0] order_count;
 
 	/* Inline 16-entry order storage (8-way banked mem for fanout <= 9) + registered head copies */

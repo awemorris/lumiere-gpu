@@ -558,10 +558,12 @@ module atg_blt_2d #(
 	 * Segment Geometry & Addresses: Common Combinational Datapath
 	 * =========================================================================
 	 */
+	wire [ADDR_W-1:0] d_px, s_px, d_xb, s_xb, d_addr, s_addr, d_lo, s_lo;
 	wire [ADDR_W-1:0] cur_da_full = d_addr;
 	wire [ADDR_W-1:0] cur_sa_full = s_addr;
 
 	/* The segment's geometry (atg_blt_seg, combinational). */
+	wire [US:0] leg_seg_n;
 	wire [US:0] seg_n = leg_seg_n;
 	wire [ADDR_W-1:0] back, src_base_u;
 	reg [ADDR_W-1:0] r_leg_back;
@@ -649,48 +651,48 @@ module atg_blt_2d #(
 	wire [2:0] psl_sx = psl_sx0;
 	wire [2:0] psl_leg = psl_leg0;
 `elsif SYNTH_KINTEX_ULTRASCALE
+	wire mdt_px_row, mdt_px_b_0, mdt_px_b_0b, mdt_px_b_1, mdt_px, mdt_px_hi;
 	assign mdt_px_row = m_dtile;
 	assign mdt_px_b_0 = m_dtile;
 	assign mdt_px_b_0b = m_dtile;
 	assign mdt_px_b_1 = m_dtile;
 	assign mdt_px = m_dtile;
 	assign mdt_px_hi = m_dtile;
+	wire mdt_bstep0_a, mdt_bstep0_b, mdt_bstep1_a, mdt_bstep1_b, mdt_step0, mdt_step1;
 	assign mdt_bstep0_a = m_dtile;
 	assign mdt_bstep0_b = m_dtile;
 	assign mdt_bstep1_a = m_dtile;
 	assign mdt_bstep1_b = m_dtile;
 	assign mdt_step0 = m_dtile;
 	assign mdt_step1 = m_dtile;
+	wire mdt_ctl_a, mdt_ctl_b, mdt_h, mdt_acc;
 	assign mdt_ctl_a = m_dtile;
 	assign mdt_ctl_b = m_dtile;
 	assign mdt_h = m_dtile;
 	assign mdt_acc = m_dtile;
 
+	wire mst_px_row, mst_px_b_0, mst_px_b_0b, mst_px_b_1, mst_px, mst_px_hi;
 	assign mst_px_row = m_stile;
 	assign mst_px_b_0 = m_stile;
 	assign mst_px_b_0b = m_stile;
 	assign mst_px_b_1 = m_stile;
 	assign mst_px = m_stile;
 	assign mst_px_hi = m_stile;
+	wire mst_bstep0_a, mst_bstep0_b, mst_bstep1_a, mst_bstep1_b, mst_step0, mst_step1;
 	assign mst_bstep0_a = m_stile;
 	assign mst_bstep0_b = m_stile;
 	assign mst_bstep1_a = m_stile;
 	assign mst_bstep1_b = m_stile;
 	assign mst_step0 = m_stile;
 	assign mst_step1 = m_stile;
+	wire mst_ctl, mst_h, mst_acc;
 	assign mst_ctl = m_stile;
 	assign mst_h = m_stile;
 	assign mst_acc = m_stile;
 
-	wire mdt_px_row, mdt_px_b_0, mdt_px_b_0b, mdt_px_b_1, mdt_px, mdt_px_hi;
-	wire mst_px_row, mst_px_b_0, mst_px_b_0b, mst_px_b_1, mst_px, mst_px_hi;
 	wire mdt_px_b = mdt_px_b_0b;
 	wire mst_px_b = mst_px_b_0b;
-	wire mdt_bstep0_a, mdt_bstep0_b, mdt_bstep1_a, mdt_bstep1_b, mdt_step0, mdt_step1;
-	wire mst_bstep0_a, mst_bstep0_b, mst_bstep1_a, mst_bstep1_b, mst_step0, mst_step1;
-	wire mdt_ctl_a, mdt_ctl_b, mdt_h, mdt_acc;
 	wire mdt_ctl = mdt_ctl_a;
-	wire mst_ctl, mst_h, mst_acc;
 
 	wire [2:0] psl_dx0, psl_dx1, psl_sx0, psl_sx1, psl_ctl, psl_leg0, psl_leg1, psl_leg1_b, psl_snu, psl_rbv;
 	wire [2:0] pslw_dxb0_a, pslw_dxb0_b, pslw_dxb1;
@@ -765,7 +767,6 @@ module atg_blt_2d #(
 
 	/* Legacy FSM Segment Engine (completely isolated from burst) */
 	wire [US:0] leg_room;
-	wire [US:0] leg_seg_n;
 	wire leg_seg_last;
 	atg_blt_seg #(
 		.ADDR_W(ADDR_W),
@@ -1010,6 +1011,7 @@ module atg_blt_2d #(
 	assign rem_line_init_r[US] = da_px_init[US] ^ (&da_px_init[US-1:0]);
 	assign rem_line_init_co = 2'b00;
 `endif
+	wire mr_walk_rlr_init;
 	wire [US:0] rem_line_init = mr_walk_rlr_init ? rem_line_init_r : rem_line_init_f;
 
 `ifdef SYNTH_KINTEX7
@@ -1188,7 +1190,7 @@ module atg_blt_2d #(
 	wire mr_walk_spx    = mr_buf[4];
 	wire mr_walk_spx_lo = mr_buf[53];
 	wire mr_walk_lo     = mr_buf[5];
-	wire mr_walk_rlr_init = mr_buf[6];
+	assign mr_walk_rlr_init = mr_buf[6];
 	wire mr_walk_rlr_step = mr_buf[47];
 	wire mr_walk_dt0    = mr_buf[7];
 	wire mr_walk_dt1    = mr_buf[8];
@@ -1766,6 +1768,7 @@ module atg_blt_2d #(
 
 	/* Precomputed tile_room for next segment (pure 5-input LUT addsub, zero am_add/sub). */
 	assign unused_2b_co = 4'd0;
+	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_mr_walk_lo0, r_mr_walk_lo1;
 	wire [1:0] px_2b_next = {
 		px_b[1] ^ cur_bst_room[1] ^ ((r_mr_walk_lo0 ? ~px_b[0] : px_b[0]) & cur_bst_room[0]),
 		px_b[0] ^ cur_bst_room[0]
@@ -3577,6 +3580,7 @@ module atg_blt_2d #(
 	reg [LA_W-1:0] bst_rd_line;
 	reg [7:0] bst_rd_tag;
 
+	wire [3:0] bw_slot_p1, bw_slot_p2;
 	always @(*) begin
 		bst_rd_valid = 1'b0;
 		bst_rd_line = bst_rd_line_w;
@@ -4550,7 +4554,6 @@ module atg_blt_2d #(
 	 * bytes (S_SC), and the next pixel, row and the pixels left (S_WR).
 	 */
 	wire [16:0] c_width, c_rows, c_dx, c_dy, c_sx0, c_sy0, x1_last, s_end, s_last;
-	wire [ADDR_W-1:0] d_px, s_px, d_xb, s_xb, d_addr, s_addr, d_lo, s_lo;
 	wire [US:0] seg_bytes;
 	wire [1:0] ydl_inc, ysl_inc;
 	wire [16:0] rows_dec, px_next, spx_next, rem_next;
@@ -5121,7 +5124,6 @@ module atg_blt_2d #(
 	wire [16:0] rows_b_dec;
 	wire [3:0] bw_seg_cnt_next;
 	wire [3:0] br_seg_cnt_next;
-	wire [3:0] bw_slot_p1, bw_slot_p2;
 	wire [1:0] ydl_b_inc, ysl_b_inc;
 	wire [ADDR_W-1:0] dst_row_b_next, src_row_b_next;
 	wire [4:0] brdp0_up, brdp0_next, brdp1_up, brdp1_next;
@@ -6017,6 +6019,7 @@ module atg_blt_2d #(
 	wire [1:0] ydl_b_next_val = ce_ydl_init ? yd_start[1:0] : ydl_b_inc;
 	wire [1:0] ysl_b_next_val = ce_ydl_init ? ys_start[1:0] : ysl_b_inc;
 
+	reg [US:0] r_delta_px_norm, r_delta_px_back;
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
 			ydl_b <= 2'd0;
@@ -6076,7 +6079,6 @@ module atg_blt_2d #(
 		end
 	end
 
-	(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_mr_walk_lo0, r_mr_walk_lo1;
 	reg r_smear_x;
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
@@ -6218,7 +6220,6 @@ module atg_blt_2d #(
 		end
 	end
 
-	reg [US:0] r_delta_px_norm, r_delta_px_back;
 `ifdef SYNTH_KINTEX7
 	wire [US:0] dpx_norm_pos = (pslw_ctl0 == 3'd4) ? {5'b00000, b_dst_delta_norm[US-1:4]} :
 	                           (pslw_ctl0 == 3'd3) ? {4'b0000, b_dst_delta_norm[US-1:3]}  :

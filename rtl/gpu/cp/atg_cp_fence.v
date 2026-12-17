@@ -122,6 +122,7 @@ module atg_cp_fence #(
 	(* extract_enable = "no" *) reg [7:0] gap;
 	reg f_wide_r;
 	reg passed_r;
+	(* max_fanout = 16 *) reg f_wide_cmp_r;
 `ifdef SYNTH_KINTEX7
 	reg passed_32_r, p64_msb_xor_r;
 	reg p64_b3_gt_r, p64_b3_eq_r, p64_b2_gt_r, p64_b2_eq_r;
@@ -434,7 +435,6 @@ module atg_cp_fence #(
 `endif
 	wire [63:0] mem_qword = {mem_hi, mem_lo};
 	reg [63:0] mem_qword_r;
-	(* max_fanout = 16 *) reg f_wide_cmp_r;
 
 	/* 31-bit alternating NAND/NOR parallel-prefix unsigned a < b (<= 7 cmos3, zero am_sub). */
 	function fn_cmp_lt31;

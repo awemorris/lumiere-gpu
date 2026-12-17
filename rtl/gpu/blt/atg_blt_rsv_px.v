@@ -549,6 +549,7 @@ module atg_blt_rsv_px #(
 
 	genvar gk_p;
 	generate
+		wire [1:0] x_p_k [1:4];
 		for (gk_p = 1; gk_p <= 4; gk_p = gk_p + 1) begin : g_p_k
 			wire [5:0] m1_src = (gk_p <= 2) ? m1_in_line_a : m1_in_line_b;
 			wire       m1_ge8_k = (gk_p <= 2) ? m1_ge8_r      : m1_ge8_rb;
@@ -620,7 +621,6 @@ module atg_blt_rsv_px #(
 	reg  [19:0] grp_nb_r_v;
 	wire [6:0] gb_k [1:4], gb_kb [1:4], gb_k1 [1:4], gb_k1c [1:4], gb_k1b [1:4], gb_m1_k [1:4];
 	wire [4:0] grp_nb_k [1:4];
-	wire [1:0] x_p_k [1:4];
 	assign x_p_k[1] = (x[1:0] == 2'd0) ? 2'd1 : (x[1:0] == 2'd1) ? 2'd2 : (x[1:0] == 2'd2) ? 2'd3 : 2'd0;
 	assign x_p_k[2] = {~x[1], x[0]};
 	assign x_p_k[3] = (x[1:0] == 2'd0) ? 2'd3 : (x[1:0] == 2'd1) ? 2'd0 : (x[1:0] == 2'd2) ? 2'd1 : 2'd2;
@@ -1768,6 +1768,7 @@ module atg_blt_rsv_px #(
 
 	genvar gng_k, gng_j;
 	generate
+		wire [3:0] x_init_lo_oh_w;
 		for (gng_k = 1; gng_k <= 4; gng_k = gng_k + 1) begin : g_ng_i
 			wire [2:0] ia3 = m1_init_w[2:0];
 			wire ige8 = |m1_init_w[5:3];
@@ -2646,7 +2647,7 @@ module atg_blt_rsv_px #(
 	};
 	wire       x_c2_init_w   = r_n_init_oh_c[3] || (r_n_init_oh_c[2] && (|x[1:0])) || (r_n_init_oh_c[1] && x[1]) || (r_n_init_oh_c[0] && (&x[1:0]));
 	wire       r_last_init_w = !rem_has_high && (rem[2:0] <= n_geom_init_r);
-	wire [3:0] x_init_lo_oh_w = {
+	assign x_init_lo_oh_w = {
 		x[1:0] == 2'd3, x[1:0] == 2'd2, x[1:0] == 2'd1, x[1:0] == 2'd0
 	};
 	wire [ADDR_W-25:0] drow_hi_p1_w;

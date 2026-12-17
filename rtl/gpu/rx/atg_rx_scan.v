@@ -116,6 +116,7 @@ module atg_rx_scan #(
 	localparam [3:0] S_IDLE = 4'd0, S_SEQ = 4'd1, S_TILE_WAIT = 4'd2, S_WALK = 4'd3,
 		S_Z = 4'd4, S_EMIT = 4'd5, S_LAST = 4'd6, S_FREE = 4'd7, S_FQ = 4'd8, S_STEP = 4'd9,
 		S_SAMP = 4'd10, S_EVAL = 4'd11, S_EVAL0 = 4'd12, S_EVAL1 = 4'd13, S_EVAL2 = 4'd14;
+	wire coarse_tile_valid;
 `ifdef SYNTH_KINTEX7
 	wire rst_n_inv = !rst_n;
 	wire ctv_fsm = coarse_tile_valid;
@@ -178,6 +179,8 @@ module atg_rx_scan #(
 `ifndef SYNTH_ASIC
 	(* fsm_encoding = "none", extract_enable = "no", max_fanout = 16 *) reg [3:0] st;
 `endif
+	reg cur_trivial;
+	(* extract_enable = "no", extract_reset = "no" *) reg [4:0] zc;
 `ifdef SYNTH_KINTEX7
 	wire [3:0] st_fsm_0 = st;
 	wire [3:0] st_fsm_1 = st;
@@ -419,7 +422,6 @@ module atg_rx_scan #(
 	/* Coarse Tile Rasterizer Interface */
 	reg coarse_tri_valid;
 	wire coarse_tri_ready;
-	wire coarse_tile_valid;
 `ifdef SYNTH_ASIC
 	wire [23:0] coarse_tile_valid_b;
 	wire [4:0]  coarse_tile_last_b;
@@ -431,7 +433,6 @@ module atg_rx_scan #(
 	wire coarse_tile_trivial, coarse_tile_last, coarse_busy;
 
 	reg [15:0] cur_tx, cur_ty;
-	reg cur_trivial;
 	reg cur_last_tile;
 
 	/* The edges back to the quad origin (S_IDLE), one quad right (ec + 2 A) and
@@ -621,6 +622,11 @@ module atg_rx_scan #(
 	endgenerate
 `endif
 
+`ifndef SYNTH_ASIC
+	reg [15:0] r_fa_a_lo, r_fa_a_hi;
+	reg [15:0] r_fa_b_lo, r_fa_b_hi;
+`endif
+	wire s_e0_a_scan_ext, s_e0_b_scan_ext, s_e1_a_scan_ext, s_e1_b_scan_ext, s_e2_a_scan_ext, s_e2_b_scan_ext;
 	wire s_e0_a_scan = s_e0_a_scan_ext;
 	wire s_e0_b_scan = s_e0_b_scan_ext;
 	wire s_e1_a_scan = s_e1_a_scan_ext;
@@ -628,10 +634,11 @@ module atg_rx_scan #(
 	wire s_e2_a_scan = s_e2_a_scan_ext;
 	wire s_e2_b_scan = s_e2_b_scan_ext;
 
+	reg [31:0] t1_0, t1_1, t1_2, t1_3;
+	wire [31:0] fm_r, fa_r;
 `ifdef SYNTH_KINTEX7
 	wire [3:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
 	wire s_e0_a_coarse_reg, s_e0_b_coarse_reg, s_e1_a_coarse_reg, s_e1_b_coarse_reg, s_e2_a_coarse_reg, s_e2_b_coarse_reg;
-	wire s_e0_a_scan_ext, s_e0_b_scan_ext, s_e1_a_scan_ext, s_e1_b_scan_ext, s_e2_a_scan_ext, s_e2_b_scan_ext;
 	genvar g_seb;
 	generate
 	for (g_seb = 0; g_seb < 4; g_seb = g_seb + 1) begin : g_se_ce
@@ -754,7 +761,6 @@ module atg_rx_scan #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [3:0] se0a_ce_l, se0b_ce_l, se1a_ce_l, se1b_ce_l, se2a_ce_l, se2b_ce_l;
 	wire s_e0_a_coarse_reg, s_e0_b_coarse_reg, s_e1_a_coarse_reg, s_e1_b_coarse_reg, s_e2_a_coarse_reg, s_e2_b_coarse_reg;
-	wire s_e0_a_scan_ext, s_e0_b_scan_ext, s_e1_a_scan_ext, s_e1_b_scan_ext, s_e2_a_scan_ext, s_e2_b_scan_ext;
 	genvar g_seb;
 	generate
 	for (g_seb = 0; g_seb < 4; g_seb = g_seb + 1) begin : g_se_ce
@@ -874,9 +880,12 @@ module atg_rx_scan #(
 	wire s_e0_a_coarse_reg = sp_sgn_crs_v[0],  s_e0_b_coarse_reg = sp_sgn_crs_v[4];
 	wire s_e1_a_coarse_reg = sp_sgn_crs_v[8],  s_e1_b_coarse_reg = sp_sgn_crs_v[12];
 	wire s_e2_a_coarse_reg = sp_sgn_crs_v[16], s_e2_b_coarse_reg = sp_sgn_crs_v[20];
-	wire s_e0_a_scan_ext   = sp_sgn_crs_v[0],  s_e0_b_scan_ext   = sp_sgn_crs_v[4];
-	wire s_e1_a_scan_ext   = sp_sgn_crs_v[8],  s_e1_b_scan_ext   = sp_sgn_crs_v[12];
-	wire s_e2_a_scan_ext   = sp_sgn_crs_v[16], s_e2_b_scan_ext   = sp_sgn_crs_v[20];
+	assign s_e0_a_scan_ext = sp_sgn_crs_v[0];
+	assign s_e0_b_scan_ext = sp_sgn_crs_v[4];
+	assign s_e1_a_scan_ext = sp_sgn_crs_v[8];
+	assign s_e1_b_scan_ext = sp_sgn_crs_v[12];
+	assign s_e2_a_scan_ext = sp_sgn_crs_v[16];
+	assign s_e2_b_scan_ext = sp_sgn_crs_v[20];
 `else
 	wire [3:0] se0a_ce_l = {4{sp_tri[23]}}, se0b_ce_l = {4{sp_tri[47]}};
 	wire [3:0] se1a_ce_l = {4{sp_tri[119]}}, se1b_ce_l = {4{sp_tri[143]}};
@@ -884,9 +893,12 @@ module atg_rx_scan #(
 	wire s_e0_a_coarse_reg = sp_tri[23], s_e0_b_coarse_reg = sp_tri[47];
 	wire s_e1_a_coarse_reg = sp_tri[119], s_e1_b_coarse_reg = sp_tri[143];
 	wire s_e2_a_coarse_reg = sp_tri[215], s_e2_b_coarse_reg = sp_tri[239];
-	wire s_e0_a_scan_ext = sp_tri[23], s_e0_b_scan_ext = sp_tri[47];
-	wire s_e1_a_scan_ext = sp_tri[119], s_e1_b_scan_ext = sp_tri[143];
-	wire s_e2_a_scan_ext = sp_tri[215], s_e2_b_scan_ext = sp_tri[239];
+	assign s_e0_a_scan_ext = sp_tri[23];
+	assign s_e0_b_scan_ext = sp_tri[47];
+	assign s_e1_a_scan_ext = sp_tri[119];
+	assign s_e1_b_scan_ext = sp_tri[143];
+	assign s_e2_a_scan_ext = sp_tri[215];
+	assign s_e2_b_scan_ext = sp_tri[239];
 `endif
 `ifdef SYNTH_ASIC
 	wire [47:0] lowm0_muxed = {ms4_lm_r[2] ? lowmv[32 +: 16] : 16'd0, ms4_lm_r[1] ? lowmv[16 +: 16] : 16'd0, ms4_lm_r[0] ? lowmv[0 +: 16] : 16'd0};
@@ -973,6 +985,7 @@ module atg_rx_scan #(
 	wire hiz_cull;
 	wire [15:0] hiz_rd_zmax;
 	generate
+	reg [127:0] zv;
 	if (ENABLE_EARLY_Z != 0) begin : g_hiz
 		wire [10:0] hiz_rd_addr = {cur_ty[8:3], cur_tx[8:4]};
 `ifdef SYNTH_KINTEX7
@@ -1710,12 +1723,9 @@ module atg_rx_scan #(
 	 * Stage 11..19: fadd (two phases: Az*i + Bz*j, then + Cz).
 	 * Stage 21..24: write zv, transition to S_EMIT at zc == 24.
 	 */
-	(* extract_enable = "no", extract_reset = "no" *) reg [4:0] zc;
 	(* extract_enable = "no", extract_reset = "no" *) reg [24:0] zc_oh;
 	reg [1:0] r_zl;
 	(* extract_enable = "no", extract_reset = "no" *) reg [3:0] zmask;
-	reg [31:0] t1_0, t1_1, t1_2, t1_3;
-	reg [127:0] zv;
 
 	wire [16:0] dx0_comb, dy0_comb, dx1_comb, dy1_comb;
 	wire [3:0] dxy_carry_unused;
@@ -2040,13 +2050,10 @@ module atg_rx_scan #(
 	wire [31:0] r_fa_b11 = {r_fa_b11_hi, r_fa_b11_lo};
 	wire [31:0] fa_r_b;
 `else
-	reg [15:0] r_fa_a_lo, r_fa_a_hi;
-	reg [15:0] r_fa_b_lo, r_fa_b_hi;
 	wire [31:0] r_fa_a = {r_fa_a_hi, r_fa_a_lo};
 	wire [31:0] r_fa_b = {r_fa_b_hi, r_fa_b_lo};
 `endif
 	wire fm_o, fa_o;
-	wire [31:0] fm_r, fa_r;
 
 `ifdef SYNTH_ASIC
 	atg_rx_fmul_asic #(.LAT(4)) fmul (

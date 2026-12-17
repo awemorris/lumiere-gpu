@@ -353,15 +353,19 @@ module atg_tu_ffront (
 	am_sub #(.W(11)) u_ner (.a(11'd0), .b(er), .bi(1'b0), .d(ner), .bo(u_ner_nc));
 	am_sub #(.W(11)) u_neg (.a(11'd0), .b(eg), .bi(1'b0), .d(neg_g), .bo(u_neg_nc));
 
+	wire esgn_raw_0;
 	(* keep = "true" *) wire es_er_lo = esgn_raw_0 && er[10];
+	wire esgn_raw_1;
 	(* keep = "true" *) wire es_er_hi = esgn_raw_1 && er[10];
+	wire esgn_raw_2;
 	(* keep = "true" *) wire es_eg_lo = esgn_raw_2 && eg[10];
+	wire esgn_raw_3;
 	(* keep = "true" *) wire es_eg_hi = esgn_raw_3 && eg[10];
 	wire esgn        = esgn_pe_r[5];	/* signed EAC */
-	wire esgn_raw_0  = esgn_pe_r[0];
-	wire esgn_raw_1  = esgn_pe_r[1];
-	wire esgn_raw_2  = esgn_pe_r[2];
-	wire esgn_raw_3  = esgn_pe_r[3];
+	assign esgn_raw_0 = esgn_pe_r[0];
+	assign esgn_raw_1 = esgn_pe_r[1];
+	assign esgn_raw_2 = esgn_pe_r[2];
+	assign esgn_raw_3 = esgn_pe_r[3];
 	wire esgn_inf    = esgn_pe_r[4];
 	wire [67:0] e_inf_s2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
 		atg_fmt_c(7'd0, 6'd10), atg_fmt_c(7'd16, 6'd10), atg_fmt_c(7'd0, 6'd0),

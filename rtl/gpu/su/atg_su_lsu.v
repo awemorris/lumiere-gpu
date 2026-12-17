@@ -126,6 +126,9 @@ module atg_su_lsu #(
 		LINE_DAT1 = 4'd11, PASS2 = 4'd12, BEAT2 = 4'd13, PREP2 = 4'd14;
 
 	wire rst_p = !rst_n;
+	(* max_fanout = 12 *) reg [3:0] st;
+	wire [3:0] unit;
+	(* max_fanout = 12 *) wire [7:0] op;
 	wire take_lsu_raw = x_valid && (unit == ATG_UNIT_LSU) && (st == IDLE) && (op != ATG_LSU_FENCE);
 	wire [3:0] take_lsu_q;
 	wire prep_lsu_raw = (st == PREP);
@@ -164,7 +167,6 @@ module atg_su_lsu #(
 	assign op_ctl_b    = x_uop[ATG_UOP_OP + 4 +: 4];
 	assign op_ctl_c    = x_uop[ATG_UOP_OP + 4 +: 4];
 `endif
-	(* max_fanout = 12 *) reg [3:0] st;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
@@ -291,8 +293,8 @@ module atg_su_lsu #(
 	(* max_fanout = 12 *) reg [LW-1:0] ali;
 	reg inv_q;
 
-	wire [3:0] unit = x_uop[ATG_UOP_UNIT +: 4];
-	(* max_fanout = 12 *) wire [7:0] op = x_uop[ATG_UOP_OP +: 8];
+	assign unit = x_uop[ATG_UOP_UNIT +: 4];
+	assign op = x_uop[ATG_UOP_OP +: 8];
 	wire mine = x_valid && unit == ATG_UNIT_LSU;
 	wire take;
 	wire [3:0] st_ldat_g, st_ldat1_g, st_ldat2_g;

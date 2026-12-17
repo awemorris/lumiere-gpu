@@ -1297,6 +1297,9 @@ module atg_cp_ring #(
 	end
 `endif
 
+	wire [LA_W-1:0] want_line;
+	(* max_fanout = 16, extract_enable = "no" *) reg [LA_W-1:0] pf_line;
+	wire [2:0] pf_idx;
 `ifdef SYNTH_KINTEX7
 	(* DONT_TOUCH = "TRUE" *) reg [2:0] pf_idx_r;
 	(* DONT_TOUCH = "TRUE" *) reg rsp_ok_tag0_r, rsp_ok_tag1_r;
@@ -1350,6 +1353,7 @@ module atg_cp_ring #(
 	endgenerate
 	wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
 	wire [7:0] bv_pf_hit, bv_dm_hit;
+	wire [2:0] pa_widx_lo, pa_widx_hi;
 	genvar g_bi, g_sl;
 	generate
 		for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_buf_wr
@@ -1436,6 +1440,7 @@ module atg_cp_ring #(
 	endgenerate
 	wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
 	wire [7:0] bv_pf_hit, bv_dm_hit;
+	wire [2:0] pa_widx_lo, pa_widx_hi;
 	genvar g_bi, g_sl;
 	generate
 		for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_buf_wr
@@ -1553,7 +1558,6 @@ module atg_cp_ring #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WS-1:0] pa_word_r [0:31];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_idx_r [0:7];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pa_widx_r [0:1];
-	wire [2:0] pa_widx_lo, pa_widx_hi;
 	genvar g_pwl;
 	generate
 		for (g_pwl = 0; g_pwl < 3; g_pwl = g_pwl + 1) begin : g_pwidx_buf
@@ -1566,7 +1570,6 @@ module atg_cp_ring #(
 	reg [WS-1:0] pa_word_r [0:31];
 	reg [2:0] pa_idx_r [0:7];
 	reg [2:0] pa_widx_r [0:1];
-	wire [2:0] pa_widx_lo, pa_widx_hi;
 	genvar g_pwl;
 	generate
 		for (g_pwl = 0; g_pwl < 3; g_pwl = g_pwl + 1) begin : g_pwidx_buf
@@ -1594,7 +1597,7 @@ module atg_cp_ring #(
 	wire [2:0]   pa_widx_lo = pa_widx_r;
 `endif
 	wire [ADDR_W-1:0] want_addr = pa;
-	wire [LA_W-1:0] want_line = want_addr[ADDR_W-1:LINE_SHIFT];
+	assign want_line = want_addr[ADDR_W-1:LINE_SHIFT];
 	wire [WS-1:0] want_word = want_addr[LINE_SHIFT-1:2];
 	wire [2:0] want_idx = want_line[2:0];
 
@@ -3092,6 +3095,7 @@ module atg_cp_ring #(
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_stipa (.I0(st[0]), .I1(st[1]), .I2(st[2]), .I3(st[3]), .O(st_is_idle_pa));
 	wire [3:0] ph_age1_ce, we_sz0_ce;
 	wire [31:0] size0_enc_next = encode_ring_size(dec_sz_r);
+	wire [1:0] we_sz0_b, we_sz1_b, we_sz2_b;
 	genvar g_p1;
 	generate
 		for (g_p1 = 0; g_p1 < 4; g_p1 = g_p1 + 1) begin : g_ph1_sz0
@@ -3113,6 +3117,7 @@ module atg_cp_ring #(
 	assign st_is_idle_pa = |(((16'h0001) >> ({st[3], st[2], st[1], st[0]})) & 1'b1);
 	wire [3:0] ph_age1_ce, we_sz0_ce;
 	wire [31:0] size0_enc_next = encode_ring_size(dec_sz_r);
+	wire [1:0] we_sz0_b, we_sz1_b, we_sz2_b;
 	genvar g_p1;
 	generate
 		for (g_p1 = 0; g_p1 < 4; g_p1 = g_p1 + 1) begin : g_ph1_sz0
@@ -3123,6 +3128,7 @@ module atg_cp_ring #(
 `endif
 	assign pa_hdr = pa_hdr_r;
 	assign pa_hdr_co = ph_c2;
+	wire k_eq_n;
 `ifdef SYNTH_KINTEX7
 	assign k_n = fn_inc16_k7(k);
 	wire rn_go_k7 = hit_n_r && n_ready && !k_eq_n;
@@ -3273,8 +3279,7 @@ module atg_cp_ring #(
 `endif
 
 	(* max_fanout = 16 *) reg [1:0] pf_st;
-	(* max_fanout = 16, extract_enable = "no" *) reg [LA_W-1:0] pf_line;
-	wire [2:0] pf_idx = pf_line[2:0];
+	assign pf_idx = pf_line[2:0];
 `ifdef SYNTH_KINTEX7
 	wire [2:0] next_idx = next_line_r[2:0];
 	wire [2:0] nidx_tag0, nidx_tag1, nidx_tag2, nidx_tag3;
@@ -3309,7 +3314,7 @@ module atg_cp_ring #(
 	(* max_fanout = 16 *) reg k_eq_n_r;
 	reg [15:0] n_m1_r;
 	wire [15:0] n_m1_s = fn_dec16(n);
-	wire k_eq_n = k_eq_n_r;
+	assign k_eq_n = k_eq_n_r;
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
 	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
 	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
@@ -3922,7 +3927,6 @@ module atg_cp_ring #(
 	wire we_sz0_raw = hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0];
 	wire we_sz1_raw = 1'b0;
 	wire we_sz2_raw = 1'b0;
-	wire [1:0] we_sz0_b, we_sz1_b, we_sz2_b;
 	assign we_sz0_b[0] = we_sz0_raw;
 	assign we_sz0_b[1] = we_sz0_raw;
 	assign we_sz1_b[0] = we_sz1_raw;
@@ -4003,7 +4007,6 @@ module atg_cp_ring #(
 	wire we_sz0_raw = hcr_we_cfg_b[3] && (widx_b[5:0] == I_SIZE0[5:0]) && wmask_c[0];
 	wire we_sz1_raw = 1'b0;
 	wire we_sz2_raw = 1'b0;
-	wire [1:0] we_sz0_b, we_sz1_b, we_sz2_b;
 	assign we_sz0_b[0] = we_sz0_raw;
 	assign we_sz0_b[1] = we_sz0_raw;
 	assign we_sz1_b[0] = we_sz1_raw;

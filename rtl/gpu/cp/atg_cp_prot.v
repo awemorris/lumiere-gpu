@@ -685,6 +685,7 @@ module atg_cp_prot #(
 		(ut_ft_hit_w ? sw_td_tag_ft0_r : (ut_zero_w ? 8'd0 : tgt_bank_mux_w));
 	wire [15:0] ut_sess_core_w = ut_r1_hit_w ? sw_sess_id_r :
 		(ut_ft_hit_w ? sw_td_sess_ft0_r : (ut_zero_w ? 16'd0 : tgt_sess_r));
+	wire scrub_need;
 	wire stc_bind_w = (st_c == S_INV && !scrub_need) || (st_c == S_SWAIT && sw_cnt_c == 2'd2 && !scrub_busy);
 	wire sw_r1_pu_w = sw_go_r1 && sw_slot_nz_w3 && (sw_slot_r == prot_unit_sw_r);
 	wire [3:0] tgt_v_q_w = {
@@ -714,9 +715,9 @@ module atg_cp_prot #(
 `endif
 	assign scrub = st == S_SCRUB;
 `ifdef MUT_CPPROT_NOSCRUB
-	wire scrub_need = 1'b0;
+	assign scrub_need = 1'b0;
 `else
-	wire scrub_need = tgt_st_r != 6'd0 && r_kind != R_NONE && !(r_kind == R_SLOT && r_slot == tgt_st_r);
+	assign scrub_need = tgt_st_r != 6'd0 && r_kind != R_NONE && !(r_kind == R_SLOT && r_slot == tgt_st_r);
 `endif
 `ifdef MUT_CPPROT_NODRAIN
 	wire drained = 1'b1;

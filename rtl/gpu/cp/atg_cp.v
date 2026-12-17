@@ -406,6 +406,9 @@ module atg_cp #(
 	wire [31:0] s_state_rdata;
 	wire s_perf_reset;
 
+	wire s_run, s_halt, s_step, s_open, s_quiesce, s_mc_flush, s_ctrl_irq_global;
+	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
+	wire s_i_rsp_write, s_i_rsp_error;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) reg hcr_we_ctl, hcr_we_fence, hcr_we_dbg, hcr_we_disp, hcr_we_irq;
 	wire hcr_we_ring = s_hcr_we;
@@ -1101,6 +1104,12 @@ module atg_cp #(
 	wire [31:0] cli_fault_info, cli_fault_sess;
 	wire [63:0] cli_fault_addr;
 
+	wire s_ev_halted, s_ev_fault;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire s_core_rst_n;
+`else
+	wire s_core_rst_n;
+`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			fault_log_en_r <= 1'b0;
@@ -1148,6 +1157,7 @@ module atg_cp #(
 		end
 	end
 
+	wire [31:0] s_ts_lo, s_ts_hi;
 	always @(*) begin
 		sb_rdata = 32'd0;
 		if (sb_re) begin
@@ -1268,7 +1278,6 @@ module atg_cp #(
 	assign boot_caps = s_boot_caps;
 
 	wire s_disp_takeover;
-	wire [31:0] s_ts_lo, s_ts_hi;
 	wire s_ev_wdt;
 	atg_cp_regs #(
 		.GCLK_HZ(GCLK_HZ), .VENDOR_ID(VENDOR_ID), .DEVICE_ID(DEVICE_ID),
@@ -1353,24 +1362,16 @@ module atg_cp #(
 	);
 
 	/* Control: state machine, RESET order, watchdog, faults. */
-	wire s_run, s_halt, s_step, s_open, s_quiesce, s_mc_flush, s_ctrl_irq_global;
 	wire [3:0] s_mc_flush_rep;
 	wire [2:0] s_mc_flush_state_rep;
-`ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire s_core_rst_n;
-`else
-	wire s_core_rst_n;
-`endif
 	wire [3:0] s_cp_state;
 	wire [2:0] s_lc_state;
 	wire [2:0] s_host_kick;
-	wire s_ev_halted, s_ev_fault;
 	wire s_replay_busy;
 	wire s_ring_empty, s_retire, s_ring_busy, s_seq_busy, s_cmd_active;
 	wire [3:0] s_seq_st;
 	wire s_lock_fault;
 	wire s_dbg_done, s_dbg_busy;
-	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
 	wire [6:0] s_ring_fault_rep, s_seq_fault_rep, s_fence_fault_rep;
 	wire s_fence_fault_raw;
 	wire [6:0] s_fence_fault_rep_raw;
@@ -1452,6 +1453,8 @@ module atg_cp #(
 	wire [31:0] bind_epoch_next;
 	am_add #(.W(32)) u_bind_epoch_add (.a(bind_epoch_r), .b(32'd1), .ci(1'b0), .s(bind_epoch_next), .co());
 	assign bind_epoch = bind_epoch_r;
+	wire s_uop_we;
+	wire [9:0] s_uop_idx;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			bind_epoch_r <= 32'd0;
@@ -1459,6 +1462,7 @@ module atg_cp #(
 			bind_epoch_r <= bind_epoch_next;
 	end
 	reg [15:0] fw_bound_sess_r;
+	wire [31:0] s_uop_wdata;
 	always @(posedge clk or negedge s_core_rst_n) begin
 		if (!s_core_rst_n)
 			fw_bound_sess_r <= 16'd0;
@@ -1740,16 +1744,14 @@ module atg_cp #(
 	assign core_rst_n = s_core_rst_n;
 	assign mc_flush = s_mc_flush;
 	assign mc_flush_rep = s_mc_flush_rep;
+	wire s_f_valid, s_f_ready, s_f_irq, s_f_mem, s_f_flush, s_f_busy;
 	assign l2_flush = s_f_flush;
 	assign cp_halt = s_halt;
 	assign cp_open = open_out;
 	assign cp_idle = (s_lc_state == 3'd0) && (s_cp_state == 4'd0);
 
 	/* The state register file. */
-	wire s_uop_we;
 	wire [11:0] s_uop_we_state_rep;
-	wire [9:0] s_uop_idx;
-	wire [31:0] s_uop_wdata;
 
 	atg_cp_state #(
 `ifdef SYNTH_ASIC
@@ -1784,7 +1786,6 @@ module atg_cp #(
 	wire [4*LINE_BYTES-1:0] s_i_req_be;
 	wire [4*SLB-1:0] s_i_req_wdata;
 	wire [31:0] s_i_req_tag;
-	wire s_i_rsp_write, s_i_rsp_error;
 	wire [7:0] s_i_rsp_tag;
 	wire [SLB-1:0] s_i_rsp_rdata;
 
@@ -1923,6 +1924,7 @@ module atg_cp #(
 	wire [1:0] amb_k;
 	assign amb_k[0] = |(((32'hFF00_4545) >> ({amb_lock, amb_lock_k[0], s_i_req_valid[2], s_i_req_valid[1], s_i_req_valid[0]})) & 1'b1);
 	assign amb_k[1] = |(((16'hF011) >> ({amb_lock, amb_lock_k[1], s_i_req_valid[1], s_i_req_valid[0]})) & 1'b1);
+	reg req_valid_r;
 	wire amb_can = !req_valid_r || req_ready;
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
@@ -1981,7 +1983,6 @@ module atg_cp #(
 		(amb_k0_b[36] ? s_i_req_tag[1*8 +: 6] : s_i_req_tag[0*8 +: 6]);
 	wire [7:0] amb_req_tag = {amb_k1_b[36], amb_k0_b[36], amb_tag_low};
 
-	reg req_valid_r;
 	(* extract_reset = "no" *) reg req_write_r;
 	(* extract_reset = "no" *) reg [SLA_W-1:0] req_line_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES-1:0] req_be_r;
@@ -2511,7 +2512,6 @@ module atg_cp #(
 	wire [2:0] s_kick_code;
 	wire [3:0] s_seq_inv;
 	wire s_seq_occ_clear;
-	wire s_f_valid, s_f_ready, s_f_irq, s_f_mem, s_f_flush, s_f_busy;
 	wire [1:0] s_f_op;
 	wire [63:0] s_f_addr;
 	wire [31:0] s_f_value, s_f_aux;
@@ -2648,8 +2648,8 @@ module atg_cp #(
 	reg        fw_in_ready, fw_out_valid, fw_skid_valid;
 	(* max_fanout = 16, extract_reset = "no" *) reg [31:0] fw_out_data, fw_skid_data;
 	(* max_fanout = 16, extract_reset = "no" *) reg [6:0] fw_out_side, fw_skid_side;
-	wire [6:0] fw_side_next = fw_skid_sel_b[0] ? fw_skid_side : fw_side;
 	wire [1:0] fw_load_out_b, fw_load_skid_b, fw_skid_sel_b;
+	wire [6:0] fw_side_next = fw_skid_sel_b[0] ? fw_skid_side : fw_side;
 	wire fw_load_skid_raw = fw_valid && fw_in_ready;
 	assign fw_load_out_b[0] = |(((16'hCCD0) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);
 	assign fw_load_out_b[1] = |(((16'hCCD0) >> ({fw_skid_valid, fw_valid, s_fw_ready, fw_out_valid})) & 1'b1);

@@ -91,6 +91,7 @@ module atg_su_alu #(
 	wire [NPHYS*4-1:0] immb_buf;
 	wire [NPHYS-1:0]   immb_amt_buf;
 	wire [4:0]         imm_amt_g [0:3];
+	wire [31:0] imm;
 `ifdef SYNTH_KINTEX7
 	genvar g_ib, g_ig;
 	generate
@@ -156,7 +157,7 @@ module atg_su_alu #(
 		end
 	endgenerate
 `endif
-	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
+	assign imm = x_uop[ATG_UOP_IMM +: 32];
 	wire mine = x_valid && unit == ATG_UNIT_ALU && x_uop[ATG_UOP_WRD];
 
 	function [31:0] rev;

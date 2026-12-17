@@ -169,6 +169,7 @@ module atg_su_fetch #(
 		has_after_adv_0 ? q_addr[ip_next_0[1:0]][5:0]   : f_addr[5:0]
 	};
 	wire [WARP_W-1:0] cur_warp_adv = has_after_adv_5 ? q_warp[ip_next_5[1:0]] : f_warp;
+	wire [1:0] h;
 	wire unused_hip_dup = &{1'b0, hip, h,
 		wp0_co_u, wp1_co_u, wp2_co_u, wp3_co_u, wp4_co_u, wp5_co_u,
 		ip0_co_u, ip1_co_u, ip2_co_u, ip3_co_u, ip4_co_u, ip5_co_u};
@@ -179,7 +180,7 @@ module atg_su_fetch #(
 	wire fill_3 = ic_rv_c_r && (fp[1:0] == 2'd3);
 
 	wire rst_p = !rst_n;
-	wire [1:0] h = rp[1:0];
+	assign h = rp[1:0];
 	(* keep = "true", equivalent_register_removal = "no" *) reg d_valid_r, d_valid_r_ctl, d_valid_r_a, d_valid_r_b, d_valid_r_ha, d_valid_r_hb;
 	assign d_valid = d_valid_r;
 	assign d_warp = q_warp[h_lo_r];

@@ -349,6 +349,7 @@ module atg_cp_mmu #(
 	end
 
 	/* Sub-bus write decode: 1-cycle registered low-fanout write-enable/payload FFs */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_pt;
 	wire [63:0] root_comb64 = {r_root_hi, r_sb_wdata_pt};
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_sess;
@@ -360,7 +361,6 @@ module atg_cp_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_a;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_pt;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]          r_sb_wdata_ctl;
 
 	wire we_status = sb_we && (sb_idx == W_MMU_STATUS);

@@ -2692,6 +2692,8 @@ module atg_mc_l2 #(
 	reg [SET_W-1:0] tag_waddr;
 	reg [TAG_W-1:0] tag_wdata;
 	reg [WAY_W-1:0] tag_way;
+	wire [SET_W-1:0] req_set;
+	reg [SET_W-1:0] flush_set;
 	wire [SET_W-1:0] tag_raddr = (state == S_FLUSH_STEP || state == S_FLUSH_RWAIT) ? flush_set : req_set;
 
 	genvar gw;
@@ -2757,7 +2759,7 @@ module atg_mc_l2 #(
 	reg [14:0] plru_lk_hit_s;
 	reg req_high;
 
-	wire [SET_W-1:0] req_set = req_line[SET_W-1:0];
+	assign req_set = req_line[SET_W-1:0];
 	wire [TAG_W-1:0] req_tag = req_line[LA_W-1:SET_W];
 
 	/* Synchronous read data from BRAM for each way, plus clean Rule 4 pipeline regs */
@@ -2787,7 +2789,6 @@ module atg_mc_l2 #(
 	reg inv_range_r;
 	reg [LA_W-1:0] inv_base_r;
 	reg [LA_W-1:0] inv_limit_r;
-	reg [SET_W-1:0] flush_set;
 	reg inv_active_r;
 
 	/* Arithmetic for flush counters */
@@ -2814,6 +2815,7 @@ module atg_mc_l2 #(
 	wire meta_evict_clr     = (state == S_EVICT_WAIT) && m_rsp_valid && m_rsp_write;
 	wire meta_refill_set    = (state == S_REFILL_WAIT) && m_rsp_valid && !m_rsp_write;
 	wire meta_fwait_clr     = (state == S_FLUSH_WAIT) && m_rsp_valid && m_rsp_write;
+	wire in_range;
 	wire meta_fread_clr     = (state == S_FLUSH_READ) && !(in_range && inv_clean_r) && in_range;
 	wire meta_lk_set        = (state == S_LOOKUP);
 
@@ -3118,7 +3120,7 @@ module atg_mc_l2 #(
 	wire [LA_W-1:0] flush_line_addr = {flush_line_tag, flush_set};
 
 	/* Range check for Range Invalidation (pre-registered in S_FLUSH_RWAIT) */
-	wire in_range = !inv_range_r || (flush_line_addr >= inv_base_r && flush_line_addr < inv_limit_r);
+	assign in_range = !inv_range_r || (flush_line_addr >= inv_base_r && flush_line_addr < inv_limit_r);
 	reg [LA_W-1:0] flush_line_addr_r;
 	reg            flush_in_range_r;
 

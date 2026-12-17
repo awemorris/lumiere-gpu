@@ -249,6 +249,8 @@ module atg_mmu #(
 
 	genvar gc;
 	generate
+	(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-1:0] r_refill_pfn_c   [0:NUM_CLIENTS-1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]          r_refill_flags_c [0:NUM_CLIENTS-1];
 	for (gc = 0; gc < NUM_CLIENTS; gc = gc + 1) begin : g_l1
 		wire [3:0]          c_sess = client_req_session[gc*4 +: 4];
 		wire [VPN_BITS-1:0] c_vpn  = client_req_va[gc*VA_BITS + 12 +: VPN_BITS];
@@ -359,8 +361,6 @@ module atg_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] l2_lookup_set_w3_vpn, l2_lookup_set_w3_pfn_lo, l2_lookup_set_w3_pfn_hi, l2_lookup_set_w3_flg, l2_lookup_set_w3_sl;
 
 	/* Replicated L1 refill signals per client to strictly limit fanout <= 16 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-1:0] r_refill_pfn_c   [0:NUM_CLIENTS-1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]          r_refill_flags_c [0:NUM_CLIENTS-1];
 
 	/* Dedicated L2 refill signals */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-1:0] r_refill_pfn_l2;
@@ -1502,6 +1502,7 @@ module atg_mmu #(
 		end
 	endgenerate
 
+	reg [2:0] next_state_out, next_state_wlk;
 	wire next_is_refill = (next_state_out == S_REFILL);
 	wire next_is_idle   = (state_ce2 == S_REFILL) || (state_ce2 == S_IDLE && !any_miss_b);
 	wire next_is_walk_0 = (next_state_out == S_WALK);
@@ -1538,7 +1539,6 @@ module atg_mmu #(
 	end
 
 	/* MMU State Machine Control (split next-state cones for <= 12 gate fanout) */
-	reg [2:0] next_state_out, next_state_wlk;
 	always @(*) begin
 		next_state_out = state_ce;
 		case (state_ce)

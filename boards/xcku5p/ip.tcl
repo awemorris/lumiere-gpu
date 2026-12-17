@@ -34,6 +34,8 @@ proc make {name vlnv props} {
 	finish $name
 }
 
+# The cores on the PCIe user clock (pcie/aclk, 250 MHz) carry its FREQ_HZ: the
+# out-of-context synthesis constrains the clock with it.
 # PCIe Gen3 x4 AXI Bridge (FMC)
 make atg_xcku5p_pcie_ip xilinx.com:ip:xdma:4.2 [list \
 	CONFIG.functional_mode AXI_Bridge \
@@ -78,11 +80,13 @@ make atg_xcku5p_bar_xbar xilinx.com:ip:axi_crossbar:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.NUM_SI 1 CONFIG.NUM_MI 2 CONFIG.DATA_WIDTH 128 \
 	CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 4 \
 	CONFIG.M00_A00_BASE_ADDR 0x0000000000000000 CONFIG.M00_A00_ADDR_WIDTH 17 \
-	CONFIG.M01_A00_BASE_ADDR 0x0000000080000000 CONFIG.M01_A00_ADDR_WIDTH 26]
+	CONFIG.M01_A00_BASE_ADDR 0x0000000080000000 CONFIG.M01_A00_ADDR_WIDTH 26 \
+	CONFIG.CLKIF.FREQ_HZ 250000000]
 
 make atg_xcku5p_bar0_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 128 CONFIG.MI_DATA_WIDTH 64 \
-	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 4]
+	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 4 \
+	CONFIG.SI_CLK.FREQ_HZ 250000000 CONFIG.MI_CLK.FREQ_HZ 250000000]
 
 make atg_xcku5p_bar2_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.DATA_WIDTH 512 CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 4 \
@@ -94,7 +98,8 @@ make atg_xcku5p_host_cc xilinx.com:ip:axi_clock_converter:2.1 [list \
 
 make atg_xcku5p_host_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 512 CONFIG.MI_DATA_WIDTH 128 \
-	CONFIG.ADDR_WIDTH 64 CONFIG.SI_ID_WIDTH 4]
+	CONFIG.ADDR_WIDTH 64 CONFIG.SI_ID_WIDTH 4 \
+	CONFIG.SI_CLK.FREQ_HZ 250000000 CONFIG.MI_CLK.FREQ_HZ 250000000]
 
 make atg_xcku5p_bar2_up xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 128 CONFIG.MI_DATA_WIDTH 512 \

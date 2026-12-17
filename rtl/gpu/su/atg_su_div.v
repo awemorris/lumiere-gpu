@@ -438,6 +438,7 @@ module atg_su_div #(
 	wire cur_load_raw = cur_load_raw_a0;
 	wire idle_sel_raw = st_idle_rep[4];
 
+	wire rst_p;
 `ifdef SYNTH_KINTEX7
 	wire cur_load_ab0, cur_load_ab1, cur_load_ab2, cur_load_ab3;
 	wire cur_load_bb0, cur_load_bb1, cur_load_bb2, cur_load_bb3;
@@ -881,7 +882,7 @@ module atg_su_div #(
 	end
 	endgenerate
 
-	wire rst_p = !rst_n;
+	assign rst_p = !rst_n;
 	wire idle_mine_rm;
 	wire idle_mine_ctl1, idle_mine_ctl1b, idle_mine_ctl1c, idle_mine_ctl2;
 `ifdef SYNTH_KINTEX7

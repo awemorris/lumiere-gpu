@@ -93,6 +93,13 @@ module atg_rop_wb #(
 	wire [2:0] di_rt;
 	wire di_ready;
 	localparam integer D_SKID_W = 32 + 16 + 512 + 3 + 1;
+	localparam integer N_DREP = 10;
+	localparam integer N_DRDY = 164;
+`ifdef SYNTH_KINTEX7
+	(* keep = "true", dont_touch = "true" *) wire [N_DRDY-1:0] di_ready_rep;
+`else
+	wire [N_DRDY-1:0] di_ready_rep;
+`endif
 `ifdef SYNTH_KINTEX7
 	atg_rop_skid_rep #(.W(D_SKID_W), .R_W(10)) u_d_skid (
 		.clk(clk),
@@ -138,8 +145,6 @@ module atg_rop_wb #(
 	reg [15:0] s1_smask;
 	reg [511:0] s1_color;
 	reg [2:0] s1_rt;
-	localparam integer N_DREP = 10;
-	localparam integer N_DRDY = 164;
 	localparam integer N_IA   = 17;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
@@ -206,7 +211,6 @@ module atg_rop_wb #(
 	wire [11:0] haz_arel_or0_rep, haz_arel_or1_rep, haz_vhit_a_rep;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true", dont_touch = "true" *) wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
-	(* keep = "true", dont_touch = "true" *) wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
 	for (gdr = 0; gdr < N_DREP; gdr = gdr + 1) begin : g_di_rdy_pre
@@ -229,7 +233,6 @@ module atg_rop_wb #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [N_DREP-1:0] sgs_nf_vec, no_bypass_vec;
-	wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
 	for (gdr = 0; gdr < N_DREP; gdr = gdr + 1) begin : g_di_rdy_pre
@@ -246,7 +249,6 @@ module atg_rop_wb #(
 	end
 	endgenerate
 `else
-	wire [N_DRDY-1:0] di_ready_rep;
 	genvar gdr;
 	generate
 	for (gdr = 0; gdr < N_DRDY; gdr = gdr + 1) begin : g_di_ready_rep
@@ -262,6 +264,8 @@ module atg_rop_wb #(
 	end
 	endgenerate
 `endif
+	(* keep = "true" *) wire idle_or_drop;
+	wire stream_hit_free;
 	wire di_ready_fast_w = !s1_v || idle_or_drop;
 	assign di_ready = di_ready_fast_w || stream_hit_free;
 `ifdef SYNTH_KINTEX7
@@ -513,6 +517,7 @@ module atg_rop_wb #(
 	wire [4:0] p_ps;
 	wire [31:0] p_xoff;
 	wire [2:0] p_xsh;
+	reg [1:0] r_bl_path;
 	wire f_take = (st == S_BWAIT) && (r_bl_path == 2'd1) && f_done;
 
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] wb_row_base0, wb_row_base1, cur_row_base_r;
@@ -1024,13 +1029,13 @@ module atg_rop_wb #(
 
 	/* Flat idle_or_drop without multi-bit pipe_v reduction */
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire idle_or_drop =
+	assign idle_or_drop =
 		idle_grp[10] && (s1_nocol || s1_sm_zero || pipe_all_empty);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire idle_or_drop =
+	assign idle_or_drop =
 		idle_grp[10] && (s1_nocol || s1_sm_zero || pipe_all_empty);
 `else
-	(* keep = "true" *) wire idle_or_drop =
+	assign idle_or_drop =
 		idle_grp_r[9] && (s1_nocol || s1_sm_zero || pipe_all_empty);
 `endif
 
@@ -1070,7 +1075,7 @@ module atg_rop_wb #(
 	wire s_vm_n = !((haz_vrel_or0_rep[6] | haz_vrel_or1_rep[6]) & shf_nf_ok);
 	wire s_va_n = !((haz_arel_or0_rep[6] | haz_arel_or1_rep[6]) & (haz_vhit_a_rep[6] & shf_nf_ok));
 	wire s_hv_n = !(haz_hv_clear_rep[6] & shf_nf_ok);
-	wire stream_hit_free = !(s_vm_n & s_va_n) || !s_hv_n;
+	assign stream_hit_free = !(s_vm_n & s_va_n) || !s_hv_n;
 	(* keep = "true" *) wire stream_cand_haz = stream_gate_sh && sh_grp2_cand;
 	wire stream_cand_ok = idle_grp[5] && r_line_stream_ok && s1_sh0 && s1_sh1 && dval_col && !s1_sm_zero && !haz_cam_full_rep[5];
 	wire d_vm_n = !((haz_vrel_or0_rep[5] | haz_vrel_or1_rep[5]) & stream_cand_ok);
@@ -1082,7 +1087,7 @@ module atg_rop_wb #(
 	wire s_vm_n = !((haz_vrel_or0_rep[6] | haz_vrel_or1_rep[6]) & shf_nf_ok);
 	wire s_va_n = !((haz_arel_or0_rep[6] | haz_arel_or1_rep[6]) & (haz_vhit_a_rep[6] & shf_nf_ok));
 	wire s_hv_n = !(haz_hv_clear_rep[6] & shf_nf_ok);
-	wire stream_hit_free = !(s_vm_n & s_va_n) || !s_hv_n;
+	assign stream_hit_free = !(s_vm_n & s_va_n) || !s_hv_n;
 	(* keep = "true" *) wire stream_cand_haz = stream_gate_sh && sh_grp2_cand;
 	wire stream_cand_ok = idle_grp[5] && r_line_stream_ok && s1_sh0 && s1_sh1 && dval_col && !s1_sm_zero && !haz_cam_full_rep[5];
 	wire d_vm_n = !((haz_vrel_or0_rep[5] | haz_vrel_or1_rep[5]) & stream_cand_ok);
@@ -1090,7 +1095,7 @@ module atg_rop_wb #(
 	wire d_hv_n = !(haz_hv_clear_rep[5] & stream_cand_ok);
 	wire do_stream = !(d_vm_n & d_va_n) || !d_hv_n;
 `else
-	wire stream_hit_free = stream_gate_sh && haz_clear_rep[6];
+	assign stream_hit_free = stream_gate_sh && haz_clear_rep[6];
 	(* keep = "true" *) wire stream_cand_haz = stream_gate_sh && sh_grp2_cand;
 	wire do_stream = idle_grp_r[6] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
 	wire do_stream_b = idle_grp_r[13] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
@@ -1282,6 +1287,7 @@ module atg_rop_wb #(
 	endgenerate
 	(* keep = "true" *) wire hit_g0 = &hit_eq3[N_HEQ/2-1:0];
 	(* keep = "true" *) wire hit_g1 = &hit_eq3[N_HEQ-1:N_HEQ/2];
+	reg r_row_drop, r_row_lw, r_row_multi, r_row_read;
 	wire hit = ev[r_tag] && hit_g0 && hit_g1 && (erd[r_tag] || !r_row_read);
 
 	localparam integer N_DGRP = (LINE_BYTES + 5) / 6;
@@ -1764,6 +1770,7 @@ module atg_rop_wb #(
 `endif
 
 	/* Buffered enables for high-fanout data registers */
+	reg r_st_lp, r_st_look, r_st_evw, r_st_fill, r_st_bp1, r_st_bp2, r_st_bwait, r_st_flush_prep, r_st_flush, r_st_flw;
 	wire fill_done_w = r_st_fill && (!r_row_read || (!req_valid && wait_rsp && rsp_valid));
 	wire fill_we0_w = fill_done_w && !r_fill;
 	wire fill_we1_w = fill_done_w && r_fill;
@@ -1771,6 +1778,7 @@ module atg_rop_wb #(
 	wire req_rd_go_w = (r_st_look && !r_look_hit && !r_edirty_nz && r_row_read) ||
 	                   (r_st_evw && !req_valid && !wait_rsp && r_row_read);
 	wire req_go_w = req_wr_go_w || req_rd_go_w;
+	reg r_bl_multi;
 `ifdef SYNTH_KINTEX7
 	wire en_s_blend_go = (st == S_BLEND) && !r_pmask_z;
 	/* Rule 1 fix: color/xy/mask are only read when st != S_IDLE, so latch whenever is_idle_reg && s1_v (1 LUT) */
@@ -2599,12 +2607,8 @@ module atg_rop_wb #(
 	/* Pre-registered wpix control & FSM conditions + flattened 1-hot FSM next-state */
 	reg r_st_row, r_st_blend, r_st_bcommit;
 	reg r_st_rw1, r_st_rw2, r_st_rw3, r_st_rw4, r_st_rw5, r_st_rw6, r_st_rp, r_st_rp2;
-	reg r_st_lp, r_st_look, r_st_evw, r_st_fill, r_st_bp1, r_st_bp2, r_st_bwait, r_st_flush_prep, r_st_flush, r_st_flw;
 	reg r_scfg_tag_ok, r_scfg_ev_ok, r_bl_np_z;
 	reg r_j_eq_pnl, r_g_eq_pnp, r_ev_any;
-	reg r_row_drop, r_row_lw, r_row_multi, r_row_read;
-	reg r_bl_multi;
-	reg [1:0] r_bl_path;
 `ifdef SYNTH_KINTEX7
 	(* keep = "true" *) wire idle_flush_go = idle_grp[6] && !di_valid && !s1_v && !r_pipe_nz_0 && !pipe_nz_1 && r_idle_is16 && r_ev_any;
 	(* keep = "true" *) wire st0_miss_cand = idle_grp[5] && s1_v && !s1_nocol && pipe_all_empty && !s1_sm_zero;

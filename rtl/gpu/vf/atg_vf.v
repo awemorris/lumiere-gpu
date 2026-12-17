@@ -208,6 +208,7 @@ module atg_vf #(
 	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
 	wire [6:0] vmux_k_b;
 
+	reg          r_rsp_write, r_ix_rsp_error, r_fx_rsp_error;
 `ifdef SYNTH_KINTEX7
 	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
 	LUT1 #(.INIT(2'b10)) u_vk0 (.O(vmux_k_b[0]), .I0(vmux_k));
@@ -283,7 +284,6 @@ module atg_vf #(
 	 * breaks mc.tree -> g_vf.vf.index (40 cmos3) and decouples mc rsp_error from vf.fetch.
 	 */
 	reg          r_rsp_valid, r_ix_rsp_valid, r_fx_rsp_valid;
-	reg          r_rsp_write, r_ix_rsp_error, r_fx_rsp_error;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] r_ix_rsp_tag, r_fx_rsp_tag;
 	reg [LB-1:0] r_rsp_rdata;
 

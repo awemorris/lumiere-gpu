@@ -116,6 +116,7 @@ module atg_rop_ms #(
 	reg zf_le_r;
 	wire vz_we = st_we && (st_idx == GHCI_S_VIEWPORT + 9'd4 || st_idx == GHCI_S_VIEWPORT + 9'd5);
 	wire zf_le;
+	wire [31:0] fa_r;
 	atg_rop_ms_fle u_fle_vzo (.a(vzo), .b(fa_r), .le(zf_le));
 
 `ifdef SYNTH_KINTEX7
@@ -269,6 +270,7 @@ module atg_rop_ms #(
 	endgenerate
 `endif
 
+	reg zf_go;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
 			ms4_rep <= 6'd0;
@@ -324,7 +326,6 @@ module atg_rop_ms #(
 		end
 	/* f is added the cycle after a write of either word */
 	reg zf_prep;
-	reg zf_go;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			zf_prep <= 1'b0;
@@ -422,7 +423,6 @@ module atg_rop_ms #(
 	wire sz_done;
 
 	wire fa_o;
-	wire [31:0] fa_r;
 	atg_rop_fadd #(.LAT(4)) fadd (.clk(clk), .rst_n(rst_n), .en(1'b1), .i_valid(fa_sz_ival),
 		.i_a(fa_in_a_w), .i_b(fa_in_b_w),
 		.i_sub(1'b0), .o_valid(fa_o), .o_r(fa_r));

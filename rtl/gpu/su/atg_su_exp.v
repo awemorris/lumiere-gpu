@@ -714,6 +714,7 @@ module atg_su_exp #(
 `endif
 	end
 
+	wire rst_p;
 	for (b = 0; b < NPHYS; b = b + 1) begin : g_bank
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2095,7 +2096,7 @@ module atg_su_exp #(
 `endif
 
 
-	wire rst_p = !rst_n;
+	assign rst_p = !rst_n;
 	genvar grtw;
 	generate
 		for (grtw = 0; grtw < NWARPS; grtw = grtw + 1) begin : g_rtw_w

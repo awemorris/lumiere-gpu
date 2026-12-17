@@ -119,6 +119,7 @@ module atg_su_lds #(
 	assign scrub_we  = scrub && en_post_lds6[12];
 	assign scrub_ctl = scrub && en_post_lds6[13];
 `endif
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds0, en_post_lds1, en_post_lds2, en_post_lds3, en_post_lds4, en_post_lds5, en_post_lds6;
 	wire scrub_li = scrub && en_post_lds6[14];
 	wire scrub_wd = scrub && en_post_lds6[15];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds7, en_post_lds8, en_post_lds9;
@@ -133,6 +134,10 @@ module atg_su_lds #(
 			en_post_lds9 <= 16'hFFFF;
 		end
 	end
+	(* max_fanout = 12 *) reg [2:0] st;
+	(* max_fanout = 12 *) reg ram_we_r;
+	(* max_fanout = 12 *) wire mine;
+	wire sc_on, sc_on2, sc_on3;
 	wire lds_take_raw = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r;
 	wire lds_take_g0  = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds0[10];
 	wire lds_take_g1  = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds0[11];
@@ -142,11 +147,9 @@ module atg_su_lds #(
 	wire lds_idle_chk_1 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[13];
 	wire lds_idle_chk_2 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[14];
 	wire lds_idle_chk_3 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[15];
-	(* max_fanout = 12 *) reg [2:0] st;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] st_idle_m, st_beat_m, ram_we_m;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] lds_idle_a;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] lds_idle_d, lds_idle_c, lds_idle_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds0, en_post_lds1, en_post_lds2, en_post_lds3, en_post_lds4, en_post_lds5, en_post_lds6;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_lds0 <= 16'd0;
@@ -199,7 +202,6 @@ module atg_su_lds #(
 	reg [31:0] asum_r, w_other_r;
 	(* shreg_extract = "no", max_fanout = 12 *) reg pval_1, pval_2, pval_3;
 	reg [AW-1:0] ram_addr_r;
-	(* max_fanout = 12 *) reg ram_we_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ram_we_b;
 	wire [31:0] ram_wd_r;
 	reg [31:0] q;
@@ -208,7 +210,7 @@ module atg_su_lds #(
 `endif
 	reg [31:0] q_pipe;
 
-	(* max_fanout = 12 *) wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LDS;
+	assign mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LDS;
 	(* max_fanout = 12 *) wire is_sts = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_STS;
 	(* max_fanout = 12 *) wire is_atom = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_ATOM;
 	wire use_xmask_hi_a = (is_sts || is_atom) && en_post_lds5[8];
@@ -341,7 +343,6 @@ module atg_su_lds #(
 	assign x_ready = st == IDLE && !ram_we_r;
 
 	/* Session protection scrub counter. */
-	wire sc_on, sc_on2, sc_on3;
 	wire [AW-1:0] sc_a, sc_a2_unused, sc_a3_unused;
 
 	atg_su_scrub #(.DEPTH(NW), .AW(AW)) sc (

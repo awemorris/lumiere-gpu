@@ -955,6 +955,7 @@ module atg_tu_fpre (
 	(* extract_reset = "no", shreg_extract = "no" *) reg [131:0] kb3;
 	reg [3:0] kn3;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] fa3;
+	(* max_fanout = 16 *) reg d32_2, d32_3, d16_2;
 	always @(posedge clk) begin
 		z3 <= z24[71:47];
 		st24_3 <= (p24_2 & m24) != 48'd0;
@@ -1016,7 +1017,6 @@ module atg_tu_fpre (
 	assign cin16[7] = ci16 && s16_p8_0 && s16_p4[2] && (&s16_3[14:13]);
 
 	/* the compare's fields to P4 */
-	(* max_fanout = 16 *) reg d32_2, d32_3, d16_2;
 	(* max_fanout = 16 *) reg [2:0] op2, op3;
 	(* extract_reset = "no" *) reg [15:0] p4_eq2 [0:3];
 	(* extract_reset = "no" *) reg [15:0] p4_lt2 [0:3];

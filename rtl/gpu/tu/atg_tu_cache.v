@@ -134,6 +134,7 @@ module atg_tu_cache #(
 	(* keep = "true", extract_reset = "no" *) reg [TW-1:0] s2_tag_w_q [0:WAYS-1];
 	(* keep = "true", extract_reset = "no" *) reg [TW-1:0] s3_tag_w_q [0:WAYS-1];
 	(* keep = "true" *) reg [WAYS-1:0] s0_vld_q, s1_vld_q, s2_vld_q, s3_vld_q;
+	localparam integer N_P4 = (NSETS > 32) ? (NSETS / 32) : 1;
 	(* extract_reset = "no" *) reg [WAYS-1:0] s0_vld4_q [0:N_P4-1];
 	(* extract_reset = "no" *) reg [WAYS-1:0] s1_vld4_q [0:N_P4-1];
 	(* extract_reset = "no" *) reg [WAYS-1:0] s2_vld4_q [0:N_P4-1];
@@ -181,7 +182,6 @@ module atg_tu_cache #(
 	(* keep = "true", extract_reset = "no" *) reg [ADDR_W-LINE_SHIFT-1:0] mline;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [IW-1:0] mline_set_v0, mline_set_v1, mline_set_v2, mline_set_v3;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [IW-1:0] mline_set_p0, mline_set_p1, mline_set_p2;
-	localparam integer N_P4 = (NSETS > 32) ? (NSETS / 32) : 1;
 	localparam integer P4_BITS = (IW > 5) ? (IW - 5) : 1;
 	(* extract_reset = "no" *) reg [N_P4-1:0] mline_vld4_q0, mline_vld4_q1, mline_vld4_q2, mline_vld4_q3;
 	(* extract_reset = "no" *) reg [N_P4-1:0] mline_plru4_q0, mline_plru4_q1, mline_plru4_q2;

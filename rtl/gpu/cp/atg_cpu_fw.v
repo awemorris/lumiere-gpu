@@ -158,6 +158,7 @@ module atg_cpu_fw (
 	};
 
 	wire halting = halt || halt_req;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
 	wire loading = state_a != S_IDLE;
 
 	assign core_rst_n = !loading && !held;
@@ -165,6 +166,7 @@ module atg_cpu_fw (
 	assign core_run_rep = core_run_no_hreq_rep & ~(park_and_run_rep & {5{halt_req}});
 	assign fw_curr_state = fw_state;
 
+	reg ready = 1'b1;
 	wire [31:0] status = {16'd0, fw_state, 3'd0, loading, core_stopped_r || !core_rst_n,
 		alive, fault_st, ready};
 
@@ -219,8 +221,6 @@ module atg_cpu_fw (
 	end
 
 	reg [1:0] state;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
-	reg ready = 1'b1;
 	/* The kept registers: host writes only. Initialized by board reset (por_n). */
 	wire [3:0] hw_mask_b = {
 		|hcr_wmask[31:24],

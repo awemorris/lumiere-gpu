@@ -4514,6 +4514,7 @@ module atg_rx_setup #(
 		.busy(div_busy), .o_done(div_inv_done), .o_r(div_inv_ps)
 	);
 
+	reg [1:0] kind, kind_prim, kind_out, kind_edge, kind_fpu;
 `ifdef SYNTH_KINTEX7
 	assign prim_type = {1'b0, kind_prim};
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -4748,7 +4749,6 @@ module atg_rx_setup #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_enable = "no", extract_reset = "no" *)
 `endif
-	reg [1:0] kind, kind_prim, kind_out, kind_edge, kind_fpu;
 	reg [26:0] keep;
 	reg lastq;
 	reg raw;
@@ -4913,6 +4913,7 @@ module atg_rx_setup #(
 
 	genvar gfo;
 	generate
+		wire fa_o, fm_o, fd_o, fd_busy;
 		for (gfo = 0; gfo < 8; gfo = gfo + 1) begin : g_fo_sl
 			`RX_BUF1(u_fao_s, fa_o, fa_o_s[gfo]);
 			`RX_BUF1(u_fmo_s, fm_o, fm_o_s[gfo]);
@@ -4948,12 +4949,14 @@ module atg_rx_setup #(
 	wire [6:0] e_ra_b [0:7];
 	genvar gbf, gnb;
 	generate
+		wire [31:0] fa_r, fm_r, fd_r;
 		for (gbf = 0; gbf < 32; gbf = gbf + 1) begin : g_fpu_res_buf
 			`RX_BUF1(u_far_r, fa_r[gbf], fa_r_R[gbf]);
 			`RX_BUF1(u_far_p, fa_r[gbf], fa_r_pl[gbf]);
 			`RX_BUF1(u_fmr_r, fm_r[gbf], fm_r_R[gbf]);
 			`RX_BUF1(u_fmr_p, fm_r[gbf], fm_r_pl[gbf]);
 		end
+		wire [6:0] e_ra, e_wa;
 		for (gnb = 0; gnb < 8; gnb = gnb + 1) begin : g_era_nib
 			for (gbf = 0; gbf < 7; gbf = gbf + 1) begin : g_era_bit
 				`RX_BUF1(u_era, e_ra[gbf], e_ra_b[gnb][gbf]);
@@ -4962,6 +4965,7 @@ module atg_rx_setup #(
 	endgenerate
 
 	wire e_empty_buf;
+	wire e_we, e_done, e_front, e_empty;
 	`RX_BUF1(u_buf_empty, e_empty, e_empty_buf);
 
 	/* the bias's r for D16 (2^-16) and D24 (2^-24) */
@@ -4974,9 +4978,7 @@ module atg_rx_setup #(
 
 	/* atg_rx_edge (the integer steps), sharing the register file. */
 	reg e_start;
-	wire [6:0] e_ra, e_wa;
 	reg [31:0] e_rd;
-	wire e_we, e_done, e_front, e_empty;
 	wire [31:0] e_wd;
 	wire [287:0] e_edges;
 	wire [63:0] e_bbox;
@@ -5023,8 +5025,6 @@ module atg_rx_setup #(
 	wire [31:0] fa_a, fa_b, fm_a, fm_b;
 	wire [31:0] fd_a = ONE;
 	wire [31:0] fd_b = {fd_b_hi, fd_b_lo};
-	wire fa_o, fm_o, fd_o, fd_busy;
-	wire [31:0] fa_r, fm_r, fd_r;
 
 	atg_rx_fadd #(.LAT(4)) fadd (
 		.clk(clk), .rst_n(rst_n_fpu), .i_valid(fa_v), .i_a(fa_a), .i_b(fa_b),
@@ -5491,6 +5491,7 @@ module atg_rx_setup #(
 
 	genvar gs;
 	generate
+	(* keep = "true" *) reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
 	for (gs = 0; gs < 8; gs = gs + 1) begin : g_fpu_slice
 		localparam integer B0 = gs * 4;
 		localparam integer B1 = gs * 4 + 3;
@@ -6246,7 +6247,6 @@ module atg_rx_setup #(
 		seq_step_hi[4] ^ (&seq_step_hi[3:0]),
 		seq_step_hi[3] ^ (&seq_step_hi[2:0])
 	};
-	(* keep = "true" *) reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
 	(* keep = "true" *) reg xyz_use_fa_r, xyz_use_fa_hi_r;
 
 	(* keep = "true" *) reg [3:0] s_plane_done_st_r;
@@ -6311,6 +6311,7 @@ module atg_rx_setup #(
 	`RX_BUF1(u_fmonx, fm_o_c_seq, fm_o_c_seq_nx);
 	`RX_BUF1(u_faonx, fa_o_c_seq, fa_o_c_seq_nx);
 	(* keep = "true" *) reg [2:0] seq_next_lo;
+	wire xyz_adv;
 	always @(*) begin
 		seq_next_lo = seq_step[2:0];
 		case (st_rep_d)
@@ -6368,7 +6369,7 @@ module atg_rx_setup #(
 		(seq_hi_clr0 ? 2'd0 :
 		((st_oh[S_PERSP_XYZ] && xyz_adv) ? seq_inc_hi[4:3] : seq_step_hi[4:3]));
 	(* keep = "true" *) wire [4:0] seq_next = {seq_next_hi, seq_next_lo};
-	wire xyz_adv = seq_oh[0] || (xyz_use_fa_r ? fa_o_c_seq : fm_o_c_seq);
+	assign xyz_adv = seq_oh[0] || (xyz_use_fa_r ? fa_o_c_seq : fm_o_c_seq);
 	wire xyz_step_m1 = (seq_oh[2]  | seq_oh[5]  | seq_oh[8]) |
 	                   (seq_oh[13] | seq_oh[16] | seq_oh[19]) |
 	                   (seq_oh[24] | seq_oh[27] | seq_oh[30]);
@@ -6392,14 +6393,17 @@ module atg_rx_setup #(
 		.co(p_plane_inc_co_unused)
 	);
 
+	wire ps_adv_w;
+	wire ps_wrap_w;
+	wire ps_enter_w;
 	wire [3:0] p_step_next = ps_enter_w ? 4'd0 :
 	                         ps_wrap_w  ? 4'd0 :
 	                         ps_adv_w   ? p_step_ctrl_inc : p_step_ctrl;
 
 	/* Unchained 1-hot seq_oh_next and p_step_oh_next (<= 7 cmos3, zero post-next-oh OR trees) */
-	wire ps_adv_w  = (st_rep_f == S_PLANE) && (p_step_oh[0] || (r_ps_want_fa && fa_o_c_ps) || (r_ps_want_fm && fm_o_c_ps));
-	wire ps_wrap_w = (st_rep_f == S_PLANE) && r_ps_want_wrap && fa_o_c_ps;
-	wire ps_enter_w = (st_rep_f == S_PLANE_DIV) && (kind != 2'd0) && fd_o_plane_ctrl;
+	assign ps_adv_w = (st_rep_f == S_PLANE) && (p_step_oh[0] || (r_ps_want_fa && fa_o_c_ps) || (r_ps_want_fm && fm_o_c_ps));
+	assign ps_wrap_w = (st_rep_f == S_PLANE) && r_ps_want_wrap && fa_o_c_ps;
+	assign ps_enter_w = (st_rep_f == S_PLANE_DIV) && (kind != 2'd0) && fd_o_plane_ctrl;
 
 	wire ps_want_fa_adv   = p_step_oh[0] | p_step_oh[1] | p_step_oh[4] | p_step_oh[8] | p_step_oh[12];
 	wire ps_want_fm_adv   = p_step_oh[2] | p_step_oh[3] | p_step_oh[5] | p_step_oh[6] | p_step_oh[7] | p_step_oh[9] | p_step_oh[10] | p_step_oh[11];

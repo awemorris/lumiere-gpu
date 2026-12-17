@@ -411,6 +411,8 @@ module atg_cp_ctl #(
 	wire b1_c_ok  = !(b0_c0_n & b0_c1_n & b1_c2_n);
 	wire b1_d_ok  = !(b1_d0_n & b1_d1_n);
 	wire b1_n     = !(b1_c_ok | b1_d_ok);
+	wire use_override_st;
+	wire [3:0] override_st_val;
 	wire cp_nx_b0 = !(!(use_override_st & override_st_val[0]) & !( !(use_override_st | b0_n) ));
 	wire cp_nx_b1 = !(!(use_override_st & override_st_val[1]) & !( !(use_override_st | b1_n) ));
 	wire cp_nx_b2 = use_override_st ? override_st_val[2] : seq_b2_c;
@@ -419,9 +421,8 @@ module atg_cp_ctl #(
 	wire seq_nz_w = !(!(seq_st[3] | seq_st[2]) & !(seq_st[1] | seq_st[0]));
 	wire ring_seq_busy_w = ring_busy && (f_busy | seq_nz_w);
 	wire seq_f_idle_w = !f_busy && !seq_nz_w;
-	wire use_override_st = cp_is_wait_halt_mc || cp_is_fault || resetting || cp_is_blit;
-	wire [3:0] override_st_val =
-		cp_is_wait_halt_mc ? GHCI_ST_WAIT_MEM :
+	assign use_override_st = cp_is_wait_halt_mc || cp_is_fault || resetting || cp_is_blit;
+	assign override_st_val = cp_is_wait_halt_mc ? GHCI_ST_WAIT_MEM :
 		cp_is_fault        ? GHCI_ST_FAULT :
 		resetting          ? GHCI_ST_WAIT_MEM : GHCI_ST_BLIT;
 	wire unused_cp_flags = &{1'b0, cp_is_wait_mem_nomc, cp_is_exec, cp_is_decode};
@@ -1076,6 +1077,7 @@ module atg_cp_ctl #(
 `endif
 	reg axi_stuck_set_r;
 	wire axi_stuck_fault_w = axi_stuck_set_r && !axi_stuck;
+	wire is_locked_fault;
 	wire take_fault = any && (can_fault_r[0] || is_locked_fault);
 	wire take_fault_st = any && can_fault_r[1];
 	wire [7:0] win_tag = n_info[15:8];
@@ -1088,7 +1090,7 @@ module atg_cp_ctl #(
 		f_mc_v_r[1] ? f_mc_sess_id_r :
 		(win_tag_nz_c ? ((|f_other_sess_id_r) ? f_other_sess_id_r : {8'd0, win_tag}) : 16'd0);
 	wire is_session_fault = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (win_tag_nz_c || (|n_fault_sess));
-	wire is_locked_fault = f_locked_only_r && f_host_v_r[0] &&
+	assign is_locked_fault = f_locked_only_r && f_host_v_r[0] &&
 		!f_mc_v_r[0] && !f_s0_v_r[0] && !f_s1_v_r[0] && !f_s2_v_r[0];
 	wire is_nonfatal_fault = is_session_fault || is_locked_fault;
 	wire suppress_mmio_fault = fault_log_en && is_session_fault;

@@ -16,6 +16,10 @@
 # checkpoint to implement instead of synthesising again (so several
 # strategies share one synthesis).  Board bitstreams record the Vivado
 # version and the directives they were built with (docs/style.md).
+# VIVADO_RTL_ONLY=1 stops after elaboration (synth_design -rtl).  A board
+# with TOP_DIR/ip.list reads only the cores of IPDIR named there (and in
+# ip.NAME.list when include/atg_config.vh defines CFG_NAME); TOP_DIR/waive.tcl
+# holds its message waivers.
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
 set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 2}]
@@ -37,6 +41,14 @@ if {[info exists ::env(VIVADO_MSG_LIMIT)] && $::env(VIVADO_MSG_LIMIT) ne ""} {
 	puts "vivado-build: message limit $::env(VIVADO_MSG_LIMIT) per ID"
 }
 
+# TOP_DIR/waive.tcl, when it exists, holds the board's message waivers: one
+# set_msg_config per message, each with the reason it is safe, and none
+# for a whole message ID.  It is read before any file, so it covers every step.
+if {[file exists [file join $topdir waive.tcl]]} {
+	puts "vivado-build: sourcing [file join $topdir waive.tcl]"
+	source [file join $topdir waive.tcl]
+}
+
 proc rtl_files {dir} {
 	set files [glob -nocomplain -directory $dir *.v]
 	foreach sub [glob -nocomplain -type d -directory $dir *] {
@@ -50,24 +62,61 @@ if {$synth} {
 	read_verilog [concat [rtl_files [file join $root rtl]] [list [file join $topdir $top.v]] \
 		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
 	read_xdc [file join $topdir $top.xdc]
-	# TOP.NAME.xdc goes with a part of the top that only `define CFG_NAME in
-	# include/atg_config.vh keeps (e.g. the XCKU5P's DDR4 ports).
+	# The config's `define CFG_NAME lines choose the board's optional parts:
+	# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
+	set cfg ""
 	set cfgvh [file join $root include atg_config.vh]
 	if {[file exists $cfgvh]} {
 		set fh [open $cfgvh r]
 		set cfg [read $fh]
 		close $fh
-		foreach x [lsort [glob -nocomplain -directory $topdir $top.*.xdc]] {
-			set name [lindex [split [file tail $x] .] 1]
-			if {[regexp -line "^`define CFG_${name}( |\$)" $cfg]} {
-				puts "vivado-build: reading $x"
-				read_xdc $x
-			}
+	}
+	proc cfg_defined {cfg name} {
+		return [regexp -line "^`define CFG_${name}( |\$)" $cfg]
+	}
+	foreach x [lsort [glob -nocomplain -directory $topdir $top.*.xdc]] {
+		set name [lindex [split [file tail $x] .] 1]
+		if {[cfg_defined $cfg $name]} {
+			puts "vivado-build: reading $x"
+			read_xdc $x
 		}
 	}
+	# IPDIR holds the generated cores of the whole board.  A board with
+	# TOP_DIR/ip.list reads only the cores named there (one name per line,
+	# '#' starts a comment) and those of ip.NAME.list whose `define
+	# CFG_NAME the config keeps: a core the design does not instantiate
+	# would only leave constraints that find no cell.
 	if {[info exists ipdir] && $ipdir ne ""} {
-		foreach xci [lsort [glob -directory $ipdir */*.xci]] {
-			read_ip $xci
+		set lists [list]
+		if {[file exists [file join $topdir ip.list]]} {
+			lappend lists [file join $topdir ip.list]
+			foreach l [lsort [glob -nocomplain -directory $topdir ip.*.list]] {
+				if {[cfg_defined $cfg [lindex [split [file tail $l] .] 1]]} {
+					lappend lists $l
+				}
+			}
+		}
+		if {[llength $lists] == 0} {
+			foreach xci [lsort [glob -directory $ipdir */*.xci]] {
+				read_ip $xci
+			}
+		}
+		foreach l $lists {
+			puts "vivado-build: reading IP list $l"
+			set fh [open $l r]
+			set lines [split [read $fh] "\n"]
+			close $fh
+			foreach line $lines {
+				set name [string trim [lindex [split $line "#"] 0]]
+				if {$name eq ""} {
+					continue
+				}
+				set xci [file join $ipdir $name $name.xci]
+				if {![file exists $xci]} {
+					error "vivado-build: $l names $name but $xci does not exist"
+				}
+				read_ip $xci
+			}
 		}
 	}
 
@@ -145,6 +194,15 @@ if {$from_synth ne ""} {
 	}
 	if {[info exists ::env(VIVADO_CONTROL_SET_OPT_THRESHOLD)] && $::env(VIVADO_CONTROL_SET_OPT_THRESHOLD) ne ""} {
 		lappend synth_cmd -control_set_opt_threshold $::env(VIVADO_CONTROL_SET_OPT_THRESHOLD)
+	}
+	if {[env_or VIVADO_RTL_ONLY 0]} {
+		# Elaboration only: the RTL messages (synth_design's first step) in a
+		# fraction of the synthesis's time; nothing is written.
+		lappend synth_cmd -rtl
+		set t0 [clock seconds]
+		eval $synth_cmd
+		puts "vivado-build: elaboration completed in [expr {[clock seconds] - $t0}] s (VIVADO_RTL_ONLY=1)"
+		return
 	}
 	eval $synth_cmd
 	write_checkpoint -force [file join $out ${top}_synth.dcp]

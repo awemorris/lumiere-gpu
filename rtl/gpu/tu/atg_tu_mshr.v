@@ -68,7 +68,7 @@ module atg_tu_mshr #(
 	output wire empty,
 	output wire full,
 	output wire [NENTRIES-1:0] mshr_vld_vec,
-	output wire [NENTRIES*LA_W-1:0] mshr_line_vec
+	output wire [NENTRIES*(ADDR_W-LINE_SHIFT)-1:0] mshr_line_vec
 );
 
 `ifdef CFG_ENABLE_MSHR

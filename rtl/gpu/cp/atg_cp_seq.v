@@ -670,6 +670,7 @@ module atg_cp_seq #(
 
 	wire [8:0] pay_wait_act;
 	wire pay_hold = |(pay_wait_act & busy_in);
+	reg st_is_pay_r;
 	wire pay_take = st_is_pay_r && in_valid && !pay_hold && !seq_abort;
 	wire hdr_take_fast = st_is_idle_r && !seq_abort && hdr_valid;
 	wire hdr_take = hdr_take_fast && !halt;
@@ -677,7 +678,6 @@ module atg_cp_seq #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* DONT_TOUCH = "TRUE" *)
 `endif
-	reg st_is_pay_r;
 	reg [7:0] n_m1_r;
 	reg [7:0] n_m2_r;
 	reg p_is_0_r, p_is_1_r, p_is_2_r, p_is_3_r, p_is_4_r, p_is_last_r;
@@ -1137,6 +1137,7 @@ module atg_cp_seq #(
 `endif
 `endif
 	wire qca_ce_lo, qca_ce_hi;
+	wire [1:0] exec_go_b;
 `ifdef SYNTH_KINTEX7
 	wire st_exec_qca_lo, st_exec_qca_hi;
 	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0004)) u_sqcalo (.I0(st_c[0]), .I1(st_c[1]), .I2(st_c[2]), .I3(st_c[3]), .O(st_exec_qca_lo));
@@ -1186,10 +1187,12 @@ module atg_cp_seq #(
 		(in_data[5] && (|in_data[4:0])) || (lc_end_chk[9] && (|lc_end_chk[8:0]));
 	wire lc_len_bad_c = (n != lc_need_n);
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	reg ku_lc_p1_r;
 	wire pay_bad_reg_c = !use_fw && ku_lc_p1_r && lc_len_bad_c && !lc_val_bad_c;
 `else
 	wire pay_bad_reg_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_c;
 `endif
+	reg inv_draw_dec_r, inv_prog_dec_r, inv_inv_dec_r, is_cmd_fence_r;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	/* Firmware packets (use_fw) are validated by FW; separate n_data-independent enables from n_data predicates. */
 	wire ku_hi16_z_n0 = !(|n_data[31:28]);
@@ -1220,7 +1223,7 @@ module atg_cp_seq #(
 
 	reg ku_en_hi16_nz_r, ku_en_lo16_nz_r, ku_en_lo16_z_r, ku_en_lo16_ff_r, ku_en_lt64_r;
 	reg ku_en_any_15_11_r, ku_en_any_10_9_r, ku_en_any_8_7_r, ku_en_any_6_3_r, ku_en_bit9_r;
-	reg ku_en_lo2_r, ku_en_lo3_r, ku_en_lo4_r, ku_en_lo5_r, ku_bd_p2_r, ku_lc_p1_r;
+	reg ku_en_lo2_r, ku_en_lo3_r, ku_en_lo4_r, ku_en_lo5_r, ku_bd_p2_r;
 	reg ku_en_b01_r, ku_en_b2_r, ku_en_b3_r;
 
 	wire ku_en_const   = (p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r)) ||
@@ -1427,7 +1430,6 @@ module atg_cp_seq #(
 	reg [3:0] inv_code_r;
 	reg k_raw_dec_r, k_blt_dec_r, k_draw_dec_r, k_cs_dec_r;
 	reg k_lc_dec_r, k_perf_dec_r, k_flip_dec_r, k_disp_dec_r;
-	reg inv_draw_dec_r, inv_prog_dec_r, inv_inv_dec_r, is_cmd_fence_r;
 
 `ifdef SYNTH_KINTEX7
 	wire st_is_exec_ureq;
@@ -1456,7 +1458,6 @@ module atg_cp_seq #(
 	wire exec_post_nz = post_nz_r;
 
 	wire pre_busy_0, pre_busy_1, pre_busy_2, ego_ok;
-	wire [1:0] exec_go_b;
 
 `ifdef SYNTH_KINTEX7
 	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_pb0 (
@@ -1817,6 +1818,7 @@ module atg_cp_seq #(
 		default: gh_exp_dw_w = 5'd0;
 		endcase
 	end
+	wire ghci_fault_op;
 	wire gh_fixed_len_bad_w = !ghci_absent_op && !ghci_fault_op && (gh_exp_dw_w != 5'd0) && ((|gh5_dw_dec[7:5]) || (gh5_dw_dec[4:0] != gh_exp_dw_w));
 	wire gh_flt1 = gh_abs1 || gh_bad1;
 	wire gh_flt2 = gh_abs2 || gh_bad2;
@@ -1828,7 +1830,7 @@ module atg_cp_seq #(
 	wire gh_f3 = ~(gh_r3 & gh_flt3);
 	wire gh_f4 = ~(gh_r4 & gh_flt4);
 	wire gh_f5 = ~(gh_r5 & gh_flt5);
-	wire ghci_fault_op = !(!gh_bad_other & (gh_f1 & gh_f2 & gh_f3) & (gh_f4 & gh_f5));
+	assign ghci_fault_op = !(!gh_bad_other & (gh_f1 & gh_f2 & gh_f3) & (gh_f4 & gh_f5));
 
 	wire [3:0] gm_r1 = {
 		(h_lo_dec == 4'h0) || (h_lo_dec == 4'h1),

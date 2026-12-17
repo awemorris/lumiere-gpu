@@ -967,6 +967,7 @@ module atg_dc_dma #(
 `endif
 	end
 
+	wire l_pop;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			used        <= {(LFIFO_LOG2 + 1){1'b0}};
@@ -1472,7 +1473,6 @@ module atg_dc_dma #(
 	/* Sliced line FIFO (Rule 2 fanout isolation for 512-bit width) */
 	wire l_valid;
 	wire [LW-1:0] l_data;
-	wire l_pop;
 	wire l_in_ready = 1'b1;	/* always 1 when a response comes: the requests wait for room */
 	wire keep_in = rsp_read && rsp_tag[3:0] == epoch && !abort_rsp_in;
 `ifdef SYNTH_ASIC
@@ -2119,6 +2119,7 @@ module atg_dc_dma #(
 	reg ppl_match_r;
 	wire ppl_match = ppl_match_r;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] up_idx_m;
 `ifdef SYNTH_KINTEX7
 	wire row_end_pop, row_end_x, row_end_idx0, row_end_idx1, row_end_row, row_end_act;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rep  (.I0(row_end), .O(row_end_pop));
@@ -2803,7 +2804,6 @@ module atg_dc_dma #(
 `endif
 	end
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] up_idx_m;
 `ifdef SYNTH_ASIC
 	integer ip;
 `endif

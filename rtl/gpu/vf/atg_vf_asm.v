@@ -1577,6 +1577,7 @@ module atg_vf_asm (
 	wire n_rst = st_is_next && in_v && in_rst;
 	wire in_take = s_rst || s_put || n_rst;
 	wire seg_end = s_rst || (s_go && !in_rst && inst_chg);
+	wire h_take;
 	wire cnt_clr_w = seg_end ||
 		(st_is_next && in_v && (in_rst || (in_inst_ne && cnt_2 != 2'd0))) ||
 		(st_is_prims && (f_n == 6'd0) && fin && (!h_v || h_take));
@@ -1594,7 +1595,7 @@ module atg_vf_asm (
 	assign prim_vtx = {p_kind, h_vtx};
 	assign prim_free = h_free;
 	assign prim_last = fin && f_n == 6'd0;
-	wire h_take = prim_valid && prim_ready;
+	assign h_take = prim_valid && prim_ready;
 	wire [17:0] f_top_ram = {f_head_q[21] ? (f_head_q[17:15] | f_head_q[20:18]) : f_head_q[17:15], f_head_q[14:0]};
 	wire [17:0] f_top = f_top_ram;
 

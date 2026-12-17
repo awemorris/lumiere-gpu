@@ -795,6 +795,7 @@ module atg_su_xu #(
 		.bo(carry_unused[10]));
 	wire [33:0] snext = strl[34] ? srem : strl[33:0];
 	/* The step counts, less one. */
+	wire ph_rem, ph_root, ph_step;
 	wire [5:0] nsteps_m1 = rop_pipe == ATG_XU_RCP[2:0] ? 6'd27 : rop_pipe == ATG_XU_FSQRT[2:0] ? 6'd25 :
 		rop_pipe == ATG_XU_RSQ[2:0] ? (ph_step ? 6'd28 : 6'd29) :
 		(rop_pipe == ATG_XU_SIN[2:0] || rop_pipe == ATG_XU_COS[2:0]) ? 6'd25 : 6'd29;
@@ -2237,6 +2238,7 @@ module atg_su_xu #(
 
 	wire step_end_b0, step_end_b1, step_end_b2, step_end_b3;
 	wire step_last_b0, step_last_b1, step_last_b2, step_load_clr, ce_nexp_r;
+	reg step_is_last_r;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_seb0  (.I0((st_g == STEP) && (sub_st_step >= 4'd7)), .O(step_end_b0));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_seb1  (.I0((st_g == STEP) && (sub_st_step >= 4'd7)), .O(step_end_b1));
@@ -2269,7 +2271,6 @@ module atg_su_xu #(
 	assign ce_nexp_r     = (st_g == FIN) && (sub_st_fin_b == 4'd6) && en_post_xu16[13];
 `endif
 
-	reg step_is_last_r;
 	wire step_end   = step_end_b0;
 	wire step_last  = step_end_b0 && step_last_b0;
 	wire unused_nsteps_m1 = &{1'b0, nsteps_m1};
@@ -2599,7 +2600,6 @@ module atg_su_xu #(
 `endif
 
 
-	wire ph_rem, ph_root, ph_step;
 	wire ph_n_s0, ph_n_s1, ph_n_s2, ph_n_s3;
 `ifdef SYNTH_KINTEX7
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_phrem  (.I0(ph), .O(ph_rem));
@@ -3083,6 +3083,7 @@ module atg_su_xu #(
 		is_exp2_fr_hi ? ev_r[29:15] : 15'd0,
 		is_exp2_fr_lo ? ev_r[14:0]  : 15'd0
 	};
+	reg [14:0] fr_lo, fr_hi;
 `ifdef SYNTH_KINTEX7
 	wire [14:0] fr_next_lo = fr_we_load_lo ? fr_load_val[14:0]  : {fr_lo[13:0], prod_r_81_b};
 	wire [14:0] fr_next_hi = fr_we_load_hi ? fr_load_val[29:15] : {fr_hi[13:0], fr_lo[14]};
@@ -3105,7 +3106,6 @@ module atg_su_xu #(
 		fr_we_load_hi ? fr_load_val[19:15] : {fr_hi[3:0], fr_lo[14]}
 	};
 `endif
-	reg [14:0] fr_lo, fr_hi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			fr_lo <= 15'd0;

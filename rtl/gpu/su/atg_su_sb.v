@@ -183,6 +183,7 @@ module atg_su_sb #(
 	wire src3 = u_uop[ATG_UOP_USE3] && rs3_lt63;
 	wire src4 = pair && rs1_lt62;
 	/* A texture .3 form with Dref also reads rs1+3 (rs3 + 1). */
+	reg [15:0] en_post_sb_top3, en_post_sb_top4, en_post_sb_top5;
 	wire [5:0] rd_in_p1 = rd[5:0] & {6{en_post_sb_top5[12]}};
 	wire [5:0] rd_in_p2 = rd[5:0] & {6{en_post_sb_top5[13]}};
 	wire [5:0] rd_in_p3 = rd[5:0] & {6{en_post_sb_top5[14]}};
@@ -1514,6 +1515,7 @@ module atg_su_sb #(
 	assign i_sbe = need_e ? free_e : {(SBE_W+1){1'b1}};
 
 	wire issued_cand = !no_issue && i_ready;
+	wire u_valid_fb;
 	assign fb_valid = u_valid_fb && u_ready;
 	assign fb_warp = u_warp_out;
 	wire ill_eff = (FAST_REL == 0) ? pipe_ill_st3 : ill;
@@ -1560,7 +1562,6 @@ module atg_su_sb #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *)
 `endif
-	reg [15:0] en_post_sb_top3, en_post_sb_top4, en_post_sb_top5;
 	wire [23:0] e_wr_r0_b, e_wr_r1_b, e_wr_r2_b, e_wr_r3_b;
 	wire [3:0]  e_wr_wide_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
@@ -1579,7 +1580,7 @@ module atg_su_sb #(
 	wire [3:0] u_valid_al_hi_b  = {4{u_valid_g1}} & en_post_sb_bot[15:12];
 	wire [7:0] u_valid_al_hi2_b = {8{u_valid_g2}} & en_post_sb_top4[7:0];
 	wire u_valid_wr = u_valid && en_post_sb_bot[11];
-	wire u_valid_fb = u_valid && en_post_sb_rd[10];
+	assign u_valid_fb = u_valid && en_post_sb_rd[10];
 	wire [3:0] go_gate_b        = {4{go_gate}} & en_post_sb_top[7:4];
 	wire [3:0] go_gate_hi_b     = {4{go_gate}} & {en_post_sb_bot[10:7]};
 	wire [3:0] go_gate_hi2_b    = {4{go_gate}} & en_post_sb_top3[11:8];

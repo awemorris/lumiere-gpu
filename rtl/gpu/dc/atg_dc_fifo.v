@@ -171,6 +171,7 @@ module atg_dc_fifo #(
 `ifdef SYNTH_ASIC
 	wire next_w_ready = !(w_at_full || (w_push && w_almost_full));
 `endif
+	reg [P-1:0] r_gray;
 	always @(posedge w_clk) begin
 		if (w_rst_high) begin
 			w_bin     <= {P{1'b0}};
@@ -233,7 +234,6 @@ module atg_dc_fifo #(
 	// Read side (r_clk domain) - BRAM Synchronous Read
 	// -------------------------------------------------------------
 	(* max_fanout = 16 *) reg [P-1:0] r_bin;
-	reg [P-1:0] r_gray;
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray1;
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray2;
 

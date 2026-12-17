@@ -121,6 +121,7 @@ module atg_su_pt #(
 	reg [NWARPS-1:0] wv;	/* a vertex warp that owns a block */
 
 	generate
+		wire sc_on;
 		if (SHARED_PT != 0) begin : g_shared_pt_wr
 			wire [BW-1:0] s_xblk = pt_exp_blk[BW-1:0];
 			assign is_pos = 1'b0;
@@ -310,7 +311,7 @@ module atg_su_pt #(
 	assign sc_on_ctl_b3 = sc_on_raw && en_post_pt0[6];
 	assign sc_on_ctl_wa = sc_on_raw && en_post_pt0[7];
 `endif
-	wire sc_on = sc_on_ctl_b0;
+	assign sc_on = sc_on_ctl_b0;
 
 	atg_su_scrub #(.DEPTH(DEPTH), .AW(AW)) sc (
 		.clk(clk), .rst_n(rst_n), .start(scrub_sc), .on(sc_on_raw), .a(sc_a)

@@ -1659,8 +1659,8 @@ module atg_top #(
 	wire [2:0] vf_prim_free;
 	wire prim_valid, prim_ready, prim_last, rx_prim_ready;
 	wire [7:0] pt_done;
-	wire prim_ok = pt_done[prim_vtx[7:5]];
 	wire [25:0] prim_vtx;
+	wire prim_ok = pt_done[prim_vtx[7:5]];
 	wire [2:0] prim_free;
 	/* RX ↔ SU 0. */
 	wire pt_rd, pt_free;

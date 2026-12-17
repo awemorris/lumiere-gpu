@@ -719,8 +719,16 @@ module atg_su #(
 		else if (st_we && (st_idx == 9'h198))
 			lds_bytes_nonzero_r <= (st_wdata != 32'd0);
 	end
+	reg [1:0] warp_stage [0:NWARPS-1];
+	wire [UOP_W-1:0] x_uop_lds;
+	wire x_valid_lds, x_last_lds;
+	wire [WARP_W-1:0] x_warp_lds;
 	wire lds_fault = x_valid_lds && (x_uop_lds[3:0] == 4'd7) && warp_stage[x_warp_lds][1] && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
 
+	wire lsu_fault;
+	wire [WARP_W-1:0] lsu_fault_warp;
+	wire exp_fault;
+	wire [WARP_W-1:0] exp_fault_warp;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			fault_rel_sr      <= 16'd0;
@@ -912,7 +920,6 @@ module atg_su #(
 	wire [LB-1:0] im_rsp_rdata;
 
 	wire cs_is_mesh_act;
-	reg [1:0] warp_stage [0:NWARPS-1];
 	integer wsi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1375,9 +1382,10 @@ module atg_su #(
 
 	wire [DW-1:0] x_a_lds = x_a_grp[7*DW +: DW], x_b_lds = x_b_grp[7*DW +: DW], x_c_lds = x_c_grp[7*DW +: DW];
 	wire [NPHYS*2-1:0] x_mask_lds = x_mask_grp[7*NPHYS*2 +: NPHYS*2];
-	wire [UOP_W-1:0] x_uop_lds = x_uop_grp[7*UOP_W +: UOP_W];
-	wire x_valid_lds = x_valid_grp[7], x_last_lds = x_last_grp[7];
-	wire [WARP_W-1:0] x_warp_lds = x_warp_grp[7*WARP_W +: WARP_W];
+	assign x_uop_lds = x_uop_grp[7*UOP_W +: UOP_W];
+	assign x_valid_lds = x_valid_grp[7];
+	assign x_last_lds = x_last_grp[7];
+	assign x_warp_lds = x_warp_grp[7*WARP_W +: WARP_W];
 	wire [GRP_W-1:0] x_grp_lds = x_grp_grp[7*GRP_W +: GRP_W];
 	wire [SBE_W:0] x_sbe_lds = x_sbe_grp[7*(SBE_W+1) +: SBE_W+1];
 
@@ -1499,11 +1507,9 @@ module atg_su #(
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
 	);
 
-	wire lsu_fault;
 	wire [7:0] lsu_fault_kind;
 	wire [63:0] lsu_fault_addr;
 	wire lsu_fault_wr;
-	wire [WARP_W-1:0] lsu_fault_warp;
 	reg [15:0] lsu_pc_r [0:NWARPS-1];
 	always @(posedge clk) begin
 		if (x_valid_lsu && lsu_ready)
@@ -1652,8 +1658,6 @@ module atg_su #(
 
 	wire mesh_busy_unused;
 	wire pt_q_busy;
-	wire exp_fault;
-	wire [WARP_W-1:0] exp_fault_warp;
 	wire [15:0] exp_fault_pc;
 
 	generate

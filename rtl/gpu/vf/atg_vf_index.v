@@ -131,6 +131,7 @@ module atg_vf_index #(
 		st_wdata_loz_r <= (st_wdata[15:0] == 16'd0);
 	end
 
+	reg s_count_lo_z;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			we_ibase_r0 <= 1'b0; we_ibase_r1 <= 1'b0;
@@ -232,7 +233,6 @@ module atg_vf_index #(
 			assign first_sh[2*gb +: 2] = k_u32_b[gb] ? s_first[2*gb - 2 +: 2] : s_first[2*gb - 1 +: 2];
 		end
 	endgenerate
-	reg s_count_lo_z;
 	wire [31:0] k_a0;
 	wire [31:0] k_cm1;
 	wire        a0_lo_co, a0_co0, a0_co1, cm1_bo_unused;
@@ -366,6 +366,8 @@ module atg_vf_index #(
 	assign rql_next[10] = rq_l[10] ^ (rql_c8 && (&rq_l[9:8]));
 	assign rql_next[11] = rq_l[11] ^ (rql_c8 && (&rq_l[10:8]));
 	assign rql_next[12] = rq_l[12] ^ rql_c12;
+	wire [5:0] sel_rql_b;
+	wire [63:0] ka0_ext;
 	wire rql_lo_all1_nxt = sel_rql_b[0] ? (&ka0_ext[LINE_SHIFT+12:LINE_SHIFT]) :
 	                       (rq_wrap_b[0] ? (&l0[12:0]) : (&rq_l[12:1] && !rq_l[0]));
 	/* Fast 4-bit nibble-prefix incrementer for rq_l[LA_W-1:13] (<= 6 cmos3) */
@@ -644,7 +646,6 @@ module atg_vf_index #(
 	wire [5:0] ce_ea_rep_b;
 	wire [3:0] sel_ea_b, sel_ea_rep_b, sel_ev_b, sel_en_b, sel_ei_b, sel_rqi_b;
 	wire [7:0] sel_eil_b;
-	wire [5:0] sel_rql_b;
 
 	assign ce_a0_b[0]   = st_is_init2_r[1];
 	assign ce_a0_b[1]   = st_is_init2_r[2];
@@ -799,7 +800,7 @@ module atg_vf_index #(
 	wire [31:0] s_ibase_hi_p1;
 	wire s_ib_p1_co_unused;
 	am_add #(.W(32)) u_ib_p1 (.a(s_ibase_hi), .b(32'd0), .ci(1'b1), .s(s_ibase_hi_p1), .co(s_ib_p1_co_unused));
-	wire [63:0] ka0_ext = {k_a0_co_r ? s_ibase_hi_p1 : s_ibase_hi, k_a0_r};
+	assign ka0_ext = {k_a0_co_r ? s_ibase_hi_p1 : s_ibase_hi, k_a0_r};
 	wire [63:0] kalast_ext = {(k_a0_co_r || al_co) ? s_ibase_hi_p1 : s_ibase_hi, k_alast};
 	wire [LA_W-1:0] next_rql_val;
 	generate

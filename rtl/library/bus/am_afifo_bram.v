@@ -585,6 +585,7 @@ module am_afifo_bram #(
 			mem[w_bin[DEPTH_LOG2-1:0]] <= w_data;
 	end
 
+	reg [P-1:0] r_gray;
 	always @(posedge w_clk) begin
 		if (!w_rst_n) begin
 			w_bin    <= {P{1'b0}};
@@ -603,7 +604,6 @@ module am_afifo_bram #(
 	// Read side (r_clk domain) - BRAM Synchronous Read
 	// -------------------------------------------------------------
 	reg [P-1:0] r_bin;
-	reg [P-1:0] r_gray;
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray1;
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray2;
 
