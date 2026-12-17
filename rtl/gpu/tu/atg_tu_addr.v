@@ -360,13 +360,13 @@ module atg_tu_addr #(
 	wire is3d = ENABLE_3D_CUBE ? (!unn && is3dr) : 1'b0;
 	wire cube = ENABLE_3D_CUBE ? (!unn && traw == 3'd3) : 1'b0;
 	wire [15:0] cnt = r_cnt_zero ? 16'd1 : r_image_raw[GHCI_IMG_COUNT +: 16];
-	wire signed [16:0] minlod = $signed({5'd0, r_dlod_raw[GHCI_TEX_MIN_LOD + 4 +: 8], 4'd0});
+	wire signed [16:0] minlod = $signed({5'd0, r_dlod_raw[GHCI_TEX_MIN_LOD +: 8], 4'd0});
 	wire signed [16:0] maxlod = $signed({5'd0, ~r_dlod_raw[GHCI_TEX_MAX_LOD +: 12]});
 	wire signed [16:0] sbias = $signed({{4{r_samp_raw[31]}}, r_samp_raw[GHCI_SAMP_LOD_BIAS +: 13]});
 
-	wire [2:0] mu0 = {r_dlod_raw[0], r_samp_raw[GHCI_SAMP_WRAP_U +: 2]};
-	wire [2:0] mv0 = {r_dlod_raw[1], r_samp_raw[GHCI_SAMP_WRAP_V +: 2]};
-	wire [2:0] mw0 = {r_dlod_raw[2], r_samp_raw[GHCI_SAMP_WRAP_W +: 2]};
+	wire [2:0] mu0 = {r_dlod_raw[GHCI_TEX_MCE + 0], r_samp_raw[GHCI_SAMP_WRAP_U +: 2]};
+	wire [2:0] mv0 = {r_dlod_raw[GHCI_TEX_MCE + 1], r_samp_raw[GHCI_SAMP_WRAP_V +: 2]};
+	wire [2:0] mw0 = {r_dlod_raw[GHCI_TEX_MCE + 2], r_samp_raw[GHCI_SAMP_WRAP_W +: 2]};
 	wire [2:0] mu = (unn && (mu0 != 3'd2 && mu0 != 3'd3)) ? 3'd2 : mu0;
 	wire [2:0] mv = (unn && (mv0 != 3'd2 && mv0 != 3'd3)) ? 3'd2 : mv0;
 	wire [2:0] mw = (unn && (mw0 != 3'd2 && mw0 != 3'd3)) ? 3'd2 : mw0;
@@ -888,7 +888,7 @@ module atg_tu_addr #(
 		!r_nxt[4],
 		r_op_texf[8], r_nofetch_ctl, r_fc[9], linq};
 	assign ta_ctl = ta_ctl_w;
-	assign ta_bcol_idx = r_dlod_raw[27:24];
+	assign ta_bcol_idx = r_dlod_raw[GHCI_TEX_BORDER_IDX +: 4];
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
 `ifndef SYNTH_KINTEX_ULTRASCALE

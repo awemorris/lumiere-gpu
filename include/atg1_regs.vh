@@ -204,8 +204,10 @@ localparam GHCI_SAMP_COMPARE_OP = 10;	/* [12:10] CompareOp */
 localparam GHCI_SAMP_BORDER = 13;	/* [15:13] BorderColor */
 localparam GHCI_SAMP_UNNORM = 16;	/* unnormalizedCoordinates */
 localparam GHCI_SAMP_LOD_BIAS = 19;	/* [31:19] mipLodBias, signed 5.8 fixed */
-localparam GHCI_TEX_MIN_LOD = 0;	/* TEX_LOD [11:0]: minLod, 4.8 fixed */
+localparam GHCI_TEX_MCE = 0;		/* TEX_LOD [2:0]: mirror-clamp-to-edge of U, V, W; [3] reserved */
+localparam GHCI_TEX_MIN_LOD = 4;	/* TEX_LOD [11:4]: minLod, 4.4 fixed */
 localparam GHCI_TEX_MAX_LOD = 12;	/* TEX_LOD [23:12]: 15.996 - maxLod, 4.8 fixed */
+localparam GHCI_TEX_BORDER_IDX = 24;	/* TEX_LOD [27:24]: custom border color index */
 
 /* The program range (0x190-0x1AF, docs/ghci.md section 8.3). */
 localparam [8:0] GHCI_S_VS_BASE = 9'h190;

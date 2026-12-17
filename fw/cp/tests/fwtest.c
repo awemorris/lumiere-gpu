@@ -934,7 +934,33 @@ test_images(void)
 	host_u64(0);
 	host_u64(1);
 	host_u64(0x900);
-	host_check(host_frame_run(TAG, 5) == 0, "the frame's status");
+
+	/* A sampler: minLod 0.1, the W axis mirror-clamp-to-edge (4), maxLod 4.25. */
+	host_record(GHCI_VK_CREATE_SAMPLER, 5);
+	host_u64(DEVICE);
+	host_u64(1);
+	host_u32(ST_SAMPLER);
+	host_u64(0);
+	host_u32(0);
+	host_u32(1);
+	host_u32(1);
+	host_u32(1);
+	host_u32(2);
+	host_u32(2);
+	host_u32(4);
+	host_u32(0xBFC00000u);
+	host_u32(0);
+	host_u32(0x3F800000u);
+	host_u32(1);
+	host_u32(1);
+	host_u32(0x3DCCCCCDu);
+	host_u32(0x40880000u);
+	host_u32(3);
+	host_u32(0);
+	host_u64(0);
+	host_u64(1);
+	host_u64(0xA00);
+	host_check(host_frame_run(TAG, 6) == 0, "the frame's status");
 
 	/*
 	 * The image: rows of 102 texels at level 0 (an attachment rounds the
@@ -963,7 +989,15 @@ test_images(void)
 		host_check(sampler->a == (GHCI_SAMP_WRAP_U(2) | GHCI_SAMP_WRAP_V(2) | GHCI_SAMP_MAG_LINEAR |
 		    GHCI_SAMP_MIN_LINEAR | GHCI_SAMP_MIP_LINEAR | GHCI_SAMP_COMPARE | GHCI_SAMP_COMPARE_OP(1) |
 		    GHCI_SAMP_BORDER(3) | GHCI_SAMP_LOD_BIAS((uint32_t)-384)), "TEX_SAMPLER");
-		host_check(sampler->b == GHCI_TEX_LOD_VAL(128, 1088), "TEX_LOD");
+		host_check(sampler->b == GHCI_TEX_LOD_VAL(8, 1088), "TEX_LOD");
+	}
+	sampler = fw_object_find(TAG, 0xA00, FW_OBJ_SAMPLER);
+	host_check(sampler != NULL, "the mirror-clamp sampler");
+	if (sampler != NULL) {
+		host_check(sampler->a == (GHCI_SAMP_WRAP_U(2) | GHCI_SAMP_WRAP_V(2) | GHCI_SAMP_MAG_LINEAR |
+		    GHCI_SAMP_MIN_LINEAR | GHCI_SAMP_MIP_LINEAR | GHCI_SAMP_COMPARE | GHCI_SAMP_COMPARE_OP(1) |
+		    GHCI_SAMP_BORDER(3) | GHCI_SAMP_LOD_BIAS((uint32_t)-384)), "TEX_SAMPLER (mirror clamp)");
+		host_check(sampler->b == (GHCI_TEX_LOD_VAL(2, 1088) | GHCI_TEX_LOD_MCE(4)), "TEX_LOD (mirror clamp)");
 	}
 	(void)test_case("images", before);
 }

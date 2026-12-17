@@ -243,8 +243,10 @@ extern "C" {
 #define GHCI_SAMP_BORDER(b) (((unsigned)(b) & 7u) << 13) /* VkBorderColor */
 #define GHCI_SAMP_UNNORM (1u << 16) /* unnormalizedCoordinates */
 #define GHCI_SAMP_LOD_BIAS(x) (((unsigned)(x) & 0x1FFFu) << 19) /* mipLodBias x 256, signed */
-#define GHCI_TEX_LOD_VAL(minl, maxl) /* minLod, maxLod x 256, <= 0xFFF */ \
-	(((unsigned)(minl) & 0xFFFu) | ((0xFFFu - ((unsigned)(maxl) & 0xFFFu)) << 12))
+#define GHCI_TEX_LOD_MCE(m) ((unsigned)(m) & 7u) /* [2:0]: mirror-clamp-to-edge of U, V, W */
+#define GHCI_TEX_LOD_VAL(minl, maxl) /* minLod x 16 (4.4, <= 0xFF), maxLod x 256 (4.8, <= 0xFFF) */ \
+	((((unsigned)(minl) & 0xFFu) << 4) | ((0xFFFu - ((unsigned)(maxl) & 0xFFFu)) << 12))
+#define GHCI_TEX_LOD_BORDER_IDX(i) (((unsigned)(i) & 0xFu) << 24) /* [27:24]: custom border color index */
 
 /* The program range. */
 #define GHCI_S_VS_BASE (GHCI_S_PROG + 0u)

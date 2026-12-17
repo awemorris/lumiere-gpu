@@ -42,6 +42,7 @@ static void res_external_chain(struct fw_command *command, uint32_t stype);
 static int res_view_slot(const struct fw_image *image, uint32_t view_type, uint32_t base_level, uint32_t levels, uint32_t layers, struct fw_view *view);
 static uint32_t res_log2(uint32_t value);
 static uint32_t res_lod_fixed(uint32_t bits);
+static uint32_t res_lod_fixed4(uint32_t bits);
 
 /* CREATE_BUFFER: the create form with VkBufferCreateInfo. */
 void
@@ -447,6 +448,7 @@ fw_cmd_create_sampler(
 	uint32_t unnormalized;
 	uint32_t index;
 	uint32_t word;
+	uint32_t mce;
 	int32_t bias_fixed;
 
 	/* [sType][u64 0][flags][mag][min][mipmap][u v w][bias][aniso][max aniso][compare][op][min max][border][unnormalized]. */
@@ -492,7 +494,11 @@ fw_cmd_create_sampler(
 	if (sampler == NULL)
 		return;
 	sampler->a = word;
-	sampler->b = GHCI_TEX_LOD_VAL(res_lod_fixed(min_lod), res_lod_fixed(max_lod));
+	mce = 0;
+	for (index = 0; index < 3u; index++)
+		if (wrap[index] == 4u)
+			mce |= 1u << index;
+	sampler->b = GHCI_TEX_LOD_VAL(res_lod_fixed4(min_lod), res_lod_fixed(max_lod)) | GHCI_TEX_LOD_MCE(mce);
 }
 
 /* DESTROY_SAMPLER: the destroy form. */
@@ -641,4 +647,13 @@ res_lod_fixed(
 
 	/* Succeeded: the fixed-point level. */
 	return (uint32_t)value;
+}
+
+/* A level of detail (fp32) as the texture unit's unsigned 4.4 fixed point (minLod), saturated. */
+static uint32_t
+res_lod_fixed4(
+	uint32_t bits)
+{
+	/* RNE(lod x 16) in [0, 0xFF]. */
+	return (uint32_t)fw_f32_fixed(bits, 4, 0, 0xFF);
 }

@@ -12,11 +12,11 @@ None.
 
 ## 3. Ports
 
-`i` (24, signed), `n` (16), `mode` (2) / `w` (17): 4 ports.
+`i` (24, signed), `n` (16), `mode` (3) / `w` (17): 4 ports.
 
 ## 4. Behaviour
 
-Repeat i mod n, mirrored repeat i mod 2n folded (2n − 1 − m beyond n), clamp to edge and to border clamp(i, 0, n − 1) with the border bit for clamp to border outside the level.  i mod p for i in [−9, p + 7]: p ≥ 16 one correction (am_addsub); p < 16 (i + 9) mod p − 9 mod p from a table of constants, + p when negative (am_add, am_sub).
+Mode {mirror-clamp bit (TEX_LOD[2:0] of the axis), sampler wrap [1:0]}: 0 repeat, 1 mirrored repeat, 2 clamp to edge, 3 clamp to border, 4 mirror clamp to edge.  Repeat i mod n, mirrored repeat i mod 2n folded (2n − 1 − m beyond n), mirror clamp to edge (−1 − i for i < 0, n − 1 beyond n), clamp to edge and to border clamp(i, 0, n − 1) with the border bit for clamp to border outside the level.  i mod p for i in [−9, p + 7]: p ≥ 16 one correction (am_addsub); p < 16 (i + 9) mod p − 9 mod p from a table of constants, + p when negative (am_add, am_sub).
 
 ## 5. State machine
 
