@@ -1756,11 +1756,12 @@ module atg_cp #(
 	atg_cp_state #(
 `ifdef SYNTH_ASIC
 		.HAS_WE_REP(1),
-		.HAS_REPLAY_REP(1)
+		.HAS_REPLAY_REP(1),
 `else
 		.HAS_WE_REP(0),
-		.HAS_REPLAY_REP(0)
+		.HAS_REPLAY_REP(0),
 `endif
+		.HAS_ALIAS_RD(0)
 	) u_state (
 		.clk(clk), .rst_n(rst_n),
 		.alias_we(alias_we_state), .alias_idx(alias_idx_state), .alias_wdata(reg_wdata_state),

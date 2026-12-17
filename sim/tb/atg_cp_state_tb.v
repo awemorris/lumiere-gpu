@@ -9,7 +9,11 @@
  * atg_cp_state_tb: host and µop writes reach the RAM and st_*, the locks
  * (not open, the BLT range while the BLT is busy) refuse host writes with
  * lock_fault, a µop write wins over a host write, the CPU port reads, and
- * a replay broadcasts all 768 words in order (0x200-0x2FF included).
+ * a replay broadcasts all 768 words in order (0x200-0x2FF included).  The
+ * read latency follows the build (the KC705's and the Kintex UltraScale's
+ * 3 cycles, the ASIC's 2, otherwise 1); with TB_NO_ALIAS_RD defined the
+ * module is built without the host alias read port and alias_rdata is zero
+ * (not in the ASIC build, which always has it).
  */
 
 `timescale 1ns / 1ps
@@ -27,7 +31,27 @@ module atg_cp_state_tb;
 	wire lock_fault, st_we, replay_busy;
 	wire [9:0] st_idx;
 
-	atg_cp_state dut (
+	/* Read latency of the RAM's read ports in cycles (the KC705's and the
+	 * Kintex UltraScale's register the index and the RAM's output). */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam RD_LAT = 3;
+`elsif SYNTH_KINTEX7
+	localparam RD_LAT = 3;
+`elsif SYNTH_ASIC
+	localparam RD_LAT = 2;
+`else
+	localparam RD_LAT = 1;
+`endif
+	/* The ASIC build always has the host alias read port. */
+`ifdef SYNTH_ASIC
+	localparam HAS_ALIAS_RD = 1;
+`elsif TB_NO_ALIAS_RD
+	localparam HAS_ALIAS_RD = 0;
+`else
+	localparam HAS_ALIAS_RD = 1;
+`endif
+
+	atg_cp_state #(.HAS_ALIAS_RD(HAS_ALIAS_RD)) dut (
 		.clk(clk), .rst_n(rst_n),
 		.alias_we(alias_we), .alias_idx(alias_idx), .alias_wdata(alias_wdata),
 		.alias_ridx(alias_ridx), .alias_rdata(alias_rdata),
@@ -108,8 +132,9 @@ module atg_cp_state_tb;
 			@(negedge clk);
 			alias_ridx = idx;
 			cpu_ridx = idx;
-			@(negedge clk);
-			if (alias_rdata !== model[idx] || cpu_rdata !== model[idx]) begin
+			repeat (RD_LAT) @(negedge clk);
+			if ((HAS_ALIAS_RD ? alias_rdata !== model[idx] : alias_rdata !== 32'd0) ||
+			    cpu_rdata !== model[idx]) begin
 				errors = errors + 1;
 				$display("FAIL atg_cp_state.%0s: [%h] host %h cpu %h, expected %h", what, idx,
 					alias_rdata, cpu_rdata, model[idx]);
@@ -194,7 +219,7 @@ module atg_cp_state_tb;
 			@(negedge clk);
 			i = i + 1;
 		end
-		if (next != 768 || i != 769) begin
+		if (next != 768 || i != 768 + RD_LAT) begin
 			errors = errors + 1;
 			$display("FAIL atg_cp_state.replay: %0d words in %0d cycles", next, i);
 		end

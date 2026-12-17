@@ -33,7 +33,10 @@
 
 module atg_cp_state #(
 	parameter HAS_WE_REP = 0,
-	parameter HAS_REPLAY_REP = 0
+	parameter HAS_REPLAY_REP = 0,
+	/* 0: copy A (the host alias read port) is not built and alias_rdata is
+	 * zero.  Only the non-ASIC variants honour it. */
+	parameter HAS_ALIAS_RD = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -101,17 +104,13 @@ module atg_cp_state #(
 		end
 	end
 `else
-	reg [31:0] mem_a [0:767];
 	reg [31:0] mem_b [0:767];
-	reg [31:0] a_q;
 	reg [31:0] b_q;
 
 	integer init_i;
 	initial begin
-		for (init_i = 0; init_i < 768; init_i = init_i + 1) begin
-			mem_a[init_i] = 32'd0;
+		for (init_i = 0; init_i < 768; init_i = init_i + 1)
 			mem_b[init_i] = 32'd0;
-		end
 	end
 `endif
 
@@ -383,12 +382,10 @@ module atg_cp_state #(
 		uwe_b[5]  ? uop_wdata[5:0]   : (htake_b[5]  ? alias_wdata[5:0]   : b_q_pipe[5:0])
 	};
 `elsif SYNTH_KINTEX7
-	(* dont_touch = "true" *) reg [9:0] alias_ridx_r;
 	(* dont_touch = "true" *) reg [9:0] b_ridx_r;
 	(* dont_touch = "true" *) reg [9:0] widx_r;
 	(* dont_touch = "true" *) reg [31:0] wdata_r;
 	(* dont_touch = "true" *) reg w_r;
-	(* dont_touch = "true" *) reg [31:0] a_q_pipe;
 	(* dont_touch = "true" *) reg [31:0] b_q_pipe;
 	wire [2:0] w_b;
 	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb0 (.I0(w), .O(w_b[0]));
@@ -397,13 +394,11 @@ module atg_cp_state #(
 
 	always @(posedge clk or posedge state_rst_high) begin
 		if (state_rst_high) begin
-			alias_ridx_r <= 10'd0;
 			b_ridx_r     <= 10'd0;
 			w_r          <= 1'b0;
 			widx_r       <= 10'd0;
 			wdata_r      <= 32'd0;
 		end else begin
-			alias_ridx_r <= alias_ridx;
 			b_ridx_r <= rp_rd_b[1] ? rp_idx : cpu_ridx;
 			w_r <= w;
 			widx_r <= widx;
@@ -412,25 +407,18 @@ module atg_cp_state #(
 	end
 
 	always @(posedge clk) begin
-		if (w_r) begin
-			mem_a[widx_r] <= wdata_r;
+		if (w_r)
 			mem_b[widx_r] <= wdata_r;
-		end
-		a_q <= mem_a[alias_ridx_r];
 		b_q <= mem_b[b_ridx_r];
 	end
 
 	always @(posedge clk or posedge state_rst_high) begin
-		if (state_rst_high) begin
-			a_q_pipe <= 32'd0;
+		if (state_rst_high)
 			b_q_pipe <= 32'd0;
-		end else begin
-			a_q_pipe <= a_q;
+		else
 			b_q_pipe <= b_q;
-		end
 	end
 
-	assign alias_rdata = a_q_pipe;
 	assign cpu_rdata = b_q_pipe;
 	assign replay_busy = rp_rd || rp_out || rp_out_d1 || rp_out_d2;
 	assign st_we = w || rp_out_d2;
@@ -439,13 +427,47 @@ module atg_cp_state #(
 		w_b[2] ? wdata[31:16] : b_q_pipe[31:16],
 		w_b[1] ? wdata[15:0]  : b_q_pipe[15:0]
 	};
+	/* Copy A: the host alias read port (latency 3: index, RAM, output). */
+	generate if (HAS_ALIAS_RD) begin : g_alias_rd
+		(* dont_touch = "true" *) reg [9:0] alias_ridx_r;
+		(* dont_touch = "true" *) reg [31:0] a_q_pipe;
+		reg [31:0] a_q;
+		reg [31:0] mem_a [0:767];
+		integer init_a;
+		initial begin
+			for (init_a = 0; init_a < 768; init_a = init_a + 1)
+				mem_a[init_a] = 32'd0;
+		end
+
+		always @(posedge clk or posedge state_rst_high) begin
+			if (state_rst_high)
+				alias_ridx_r <= 10'd0;
+			else
+				alias_ridx_r <= alias_ridx;
+		end
+
+		always @(posedge clk) begin
+			if (w_r)
+				mem_a[widx_r] <= wdata_r;
+			a_q <= mem_a[alias_ridx_r];
+		end
+
+		always @(posedge clk or posedge state_rst_high) begin
+			if (state_rst_high)
+				a_q_pipe <= 32'd0;
+			else
+				a_q_pipe <= a_q;
+		end
+
+		assign alias_rdata = a_q_pipe;
+	end else begin : g_no_alias_rd
+		assign alias_rdata = 32'd0;
+	end endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [9:0] alias_ridx_r;
 	reg [9:0] b_ridx_r;
 	reg [9:0] widx_r;
 	reg [31:0] wdata_r;
 	reg w_r;
-	reg [31:0] a_q_pipe;
 	reg [31:0] b_q_pipe;
 	wire [2:0] w_b;
 	assign w_b[0] = w;
@@ -454,13 +476,11 @@ module atg_cp_state #(
 
 	always @(posedge clk or posedge state_rst_high) begin
 		if (state_rst_high) begin
-			alias_ridx_r <= 10'd0;
 			b_ridx_r     <= 10'd0;
 			w_r          <= 1'b0;
 			widx_r       <= 10'd0;
 			wdata_r      <= 32'd0;
 		end else begin
-			alias_ridx_r <= alias_ridx;
 			b_ridx_r <= rp_rd_b[1] ? rp_idx : cpu_ridx;
 			w_r <= w;
 			widx_r <= widx;
@@ -469,25 +489,18 @@ module atg_cp_state #(
 	end
 
 	always @(posedge clk) begin
-		if (w_r) begin
-			mem_a[widx_r] <= wdata_r;
+		if (w_r)
 			mem_b[widx_r] <= wdata_r;
-		end
-		a_q <= mem_a[alias_ridx_r];
 		b_q <= mem_b[b_ridx_r];
 	end
 
 	always @(posedge clk or posedge state_rst_high) begin
-		if (state_rst_high) begin
-			a_q_pipe <= 32'd0;
+		if (state_rst_high)
 			b_q_pipe <= 32'd0;
-		end else begin
-			a_q_pipe <= a_q;
+		else
 			b_q_pipe <= b_q;
-		end
 	end
 
-	assign alias_rdata = a_q_pipe;
 	assign cpu_rdata = b_q_pipe;
 	assign replay_busy = rp_rd || rp_out || rp_out_d1 || rp_out_d2;
 	assign st_we = w || rp_out_d2;
@@ -496,18 +509,71 @@ module atg_cp_state #(
 		w_b[2] ? wdata[31:16] : b_q_pipe[31:16],
 		w_b[1] ? wdata[15:0]  : b_q_pipe[15:0]
 	};
+	/* Copy A: the host alias read port (latency 3: index, RAM, output). */
+	generate if (HAS_ALIAS_RD) begin : g_alias_rd
+		reg [9:0] alias_ridx_r;
+		reg [31:0] a_q_pipe;
+		reg [31:0] a_q;
+		reg [31:0] mem_a [0:767];
+		integer init_a;
+		initial begin
+			for (init_a = 0; init_a < 768; init_a = init_a + 1)
+				mem_a[init_a] = 32'd0;
+		end
+
+		always @(posedge clk or posedge state_rst_high) begin
+			if (state_rst_high)
+				alias_ridx_r <= 10'd0;
+			else
+				alias_ridx_r <= alias_ridx;
+		end
+
+		always @(posedge clk) begin
+			if (w_r)
+				mem_a[widx_r] <= wdata_r;
+			a_q <= mem_a[alias_ridx_r];
+		end
+
+		always @(posedge clk or posedge state_rst_high) begin
+			if (state_rst_high)
+				a_q_pipe <= 32'd0;
+			else
+				a_q_pipe <= a_q;
+		end
+
+		assign alias_rdata = a_q_pipe;
+	end else begin : g_no_alias_rd
+		assign alias_rdata = 32'd0;
+	end endgenerate
 `else
 	assign replay_busy = rp_rd || rp_out;
 	always @(posedge clk) begin
-		if (w) begin
-			mem_a[widx] <= wdata;
+		if (w)
 			mem_b[widx] <= wdata;
-		end
-		a_q <= mem_a[alias_ridx];
 		b_q <= mem_b[rp_rd ? rp_idx : cpu_ridx];
 	end
 
-	assign alias_rdata = a_q;
+	/* Copy A: the host alias read port (latency 1). */
+	generate if (HAS_ALIAS_RD) begin : g_alias_rd
+		reg [31:0] a_q;
+		reg [31:0] mem_a [0:767];
+		integer init_a;
+		initial begin
+			for (init_a = 0; init_a < 768; init_a = init_a + 1)
+				mem_a[init_a] = 32'd0;
+		end
+
+		always @(posedge clk) begin
+			if (w)
+				mem_a[widx] <= wdata;
+			a_q <= mem_a[alias_ridx];
+		end
+
+		assign alias_rdata = a_q;
+	end else begin : g_no_alias_rd
+		assign alias_rdata = 32'd0;
+	end endgenerate
+
 	assign cpu_rdata = b_q;
 	assign st_we = w || rp_out;
 	assign st_idx = w ? widx : rp_oidx;

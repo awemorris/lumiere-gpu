@@ -4,11 +4,15 @@ RTL: `rtl/gpu/cp/atg_cp_state.v`.  Parent: atg_cp.  Implemented in: p004 (done).
 
 ## 1. Purpose and place
 
-The state register file STATE[0..511] (one BRAM): written through the host alias and the SET_REG µop, broadcast to the blocks, read back by the host and by the CP's CPU.
+The state register file STATE[0..767] (768 words): written through the host alias and the SET_REG µop, broadcast to the blocks, read back by the host and by the CP's CPU.
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `HAS_WE_REP` | 0 | 1: per-field replicated write enables (`uop_we_rep`) are used (ASIC). |
+| `HAS_REPLAY_REP` | 0 | 1: replicated replay controls (`replay_rep`) are used (ASIC). |
+| `HAS_ALIAS_RD` | 1 | 0: copy A (the host alias read port) is not built and `alias_rdata` is 0.  atg_cp passes 0: the host does not read STATE through the alias in GHCI 1.0.  The ASIC build always has the port. |
 
 ## 3. Ports
 
@@ -23,7 +27,7 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
 | `alias_idx` | in | 10 | Index. |
 | `alias_wdata` | in | 32 | Data (hcr_wdata). |
 | `alias_ridx` | in | 10 | Read index (combinational). |
-| `alias_rdata` | out | 32 | STATE[alias_ridx] one cycle later (BRAM read). |
+| `alias_rdata` | out | 32 | STATE[alias_ridx] after the read latency of the build (below); 0 when `HAS_ALIAS_RD` is 0. |
 | **SET_REG and µop payloads (from atg_cp_seq)** | | | |
 | `uop_we` | in | 1 | Write from the sequencer; always accepted. |
 | `uop_idx` | in | 10 | Index. |
@@ -38,10 +42,10 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
 | `st_wdata` | out | 32 | Value. |
 | **CPU read port (atg_cpu window)** | | | |
 | `cpu_ridx` | in | 10 | Read index. |
-| `cpu_rdata` | out | 32 | STATE[cpu_ridx] one cycle later. |
+| `cpu_rdata` | out | 32 | STATE[cpu_ridx] after the read latency of the build (below). |
 | **Replay after RESET (from atg_cp_ctl)** | | | |
 | `replay` | in | 1 | One-cycle pulse (the RESET pulse, `mc_flush`): broadcast STATE again. |
-| `replay_busy` | out | 1 | 1 while the replay runs (513 cycles from the cycle after `replay`). |
+| `replay_busy` | out | 1 | 1 while the replay runs (768 + read latency cycles from the cycle after `replay`). |
 
 20 ports.
 
@@ -53,10 +57,10 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
 - Two read ports: host (`alias_*`) and CPU (`cpu_*`).  **The RAM is duplicated** (two BRAM18 with
   the same writes): copy A answers the host alias, copy B the CPU port and the replay.
 - **Replay (bug 1 of p023, fixed in p004):** design §2.6 keeps STATE over CTRL.RESET, but the blocks'
-  copies (fed by `st_*`) are cleared by the core reset.  On `replay` the module reads STATE[0..511]
+  copies (fed by `st_*`) are cleared by the core reset.  On `replay` the module reads STATE[0..767]
   from copy B and broadcasts each word on `st_*`, one per cycle, from the second cycle after the
-  pulse; `replay_busy` is 1 for 513 cycles from the cycle after the pulse and atg_cp_ctl stays in
-  RESETTING until it falls (5.1 µs at 100 MHz).  During the replay `cpu_rdata` is undefined (the CPU
+  pulse; `replay_busy` is 1 for 768 + read latency cycles from the cycle after the pulse and atg_cp_ctl stays in
+  RESETTING until it falls (7.7 µs at 100 MHz with a latency of 3).  During the replay `cpu_rdata` is undefined (the CPU
   is held in RESETTING) and no write is expected (nothing is open, the sequencer is reset).
 - Vendor area 0x1E0-0x1FF (Amaterrace): 0x1E0-0x1E8 DRAW_RAW's 9 words, 0x1E9-0x1EB DISPATCH gx/gy/gz,
   0x1EC-0x1EE LOAD_CONST region/address/words, 0x1FF DBG_MARK.  The sequencer writes these with
@@ -68,7 +72,15 @@ None.
 
 ## 6. Latency and throughput
 
-One write per cycle; reads 1 cycle.
+One write per cycle.  The read latency (the cycles from a new `alias_ridx` or `cpu_ridx` to its data) depends on the build:
+
+| Build | Read latency |
+| --- | --- |
+| generic (default) | 1 |
+| `SYNTH_ASIC` | 2 |
+| `SYNTH_KINTEX7` (KC705), `SYNTH_KINTEX_ULTRASCALE` | 3 (the index and the RAM output are registered) |
+
+The CPU reads STATE_DATA at the earliest 4 cycles after it changes STATE_IDX (atg_cpu_win), so every latency above is accepted; a latency above 4 is not.  The host alias read is not used in GHCI 1.0.
 
 ## 7. Corner cases and errors
 
@@ -81,7 +93,7 @@ One write per cycle; reads 1 cycle.
 - `PASS atg_cp_state.write` — host and µop writes appear on st_* and read back
 - `PASS atg_cp_state.lock` — host write while !open or to the BLT range while blt_busy: no write, lock_fault
 - `PASS atg_cp_state.cpu` — the CPU port reads what was written
-- `PASS atg_cp_state.replay` — a replay broadcasts the 768 words in order in 769 cycles
+- `PASS atg_cp_state.replay` — a replay broadcasts the 768 words in order in 768 + read latency cycles (the testbench's `RD_LAT`).  With `-DTB_NO_ALIAS_RD` the module is built with `HAS_ALIAS_RD` 0 and the testbench expects `alias_rdata` to be 0
 - `PASS atg_cp_state` at the end.
 
 ## 9. References

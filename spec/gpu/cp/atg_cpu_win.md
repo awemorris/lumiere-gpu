@@ -114,8 +114,8 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
   (a load's data is m_rdata in the answer cycle; 3 cycles total);
   window → own registers (indices 0x00-0x0F) or sb_* (0x10-0x3F), read data registered (2 cycles total);
   a UOP write waits while the FIFO is full; anything else → answered with 0 (the firmware is trusted; a
-  store there is dropped).  STATE_DATA is read in the cycle taken: st_rdata is valid there because
-  a STATE_IDX store is answered a cycle later than it is taken.  Window accesses are whole words: d_be is
+  store there is dropped).  st_rdata is taken in the cycle a STATE_DATA load is taken, at the earliest 4 cycles
+  after STATE_IDX changed (a STATE_IDX store is answered a cycle later than it is taken).  The read latency of atg_cp_state must be 4 or less.  Window accesses are whole words: d_be is
   ignored.  Unused own indices read 0.
 - UOP_FIFO: am_fifo of {last, dword}; fw_valid = not empty.  The sequencer takes µops only while
   fw_active, so µops written outside a packet wait for the next one.
