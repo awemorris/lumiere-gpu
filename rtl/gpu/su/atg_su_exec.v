@@ -120,7 +120,7 @@ module atg_su_exec #(
 	wire [1:0] s1_wc_op = (s1_op == ATG_EXEC_END) ? 2'd1 : (s1_op == ATG_EXEC_BAR) ? 2'd2 : 2'd0;
 	localparam integer NG = 32 / NPHYS;
 	localparam integer NWG = NWARPS * NG;
-	wire [NWG-1:0] s1_wg_1h = ({{(NWG-1){1'b0}}, 1'b1} << ({s1_warp, s1_grp}));
+	wire [NWG-1:0] s1_wg_1h = ({{(NWG-1){1'b0}}, 1'b1} << ((NG == 1) ? {{GRP_W{1'b0}}, s1_warp} : {s1_warp, s1_grp}));
 	wire [NWARPS-1:0] s1_warp_1h = ({{(NWARPS-1){1'b0}}, 1'b1} << s1_warp);
 	wire [NG-1:0] s1_grp_1h = ({{(NG-1){1'b0}}, 1'b1} << s1_grp);
 	wire s1_br_j     = (s1_op == ATG_EXEC_J);

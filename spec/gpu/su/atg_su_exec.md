@@ -80,6 +80,7 @@ One group per cycle; wc_* comes the cycle after the last group of a branch/end/b
 ## 7. Corner cases and errors
 
 - A warp issues nothing after a branch until wc_valid (the scheduler waits on feedback kind 1).
+- The groups of one instruction arrive as 0..G-1 in order, and x_last is set on the last group only. A sequence that switches to another instruction before the last group leaves the branch decision (acc_any, acc_all) undefined.
 
 ## 8. What the TB checks
 
