@@ -379,7 +379,7 @@ module atg_su_lda #(
 	genvar q;
 	generate
 	for (q = 0; q < NC; q = q + 1) begin : g_copy
-		reg [31:0] m [0:DEPTH-1];
+		(* ram_style = "block" *) reg [31:0] m [0:DEPTH-1];
 		reg [AW-1:0] raddr_r;
 		reg rok_r;
 		wire [3:0] t_we_q = (q == 0) ? t_we_c0 : t_we_c1;

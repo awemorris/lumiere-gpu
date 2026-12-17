@@ -78,7 +78,6 @@ module atg_su_dcache #(
 	localparam N_SL = LB / 16;
 	localparam N_BSL = LB / 8;
 	localparam N_NSL = LB / 4;
-	localparam HB = LB_HALF / 8;
 	localparam V_SL = (NL >= 8) ? (NL / 8) : 1;
 	localparam V_SW = NL / V_SL;
 	localparam N_TEQ = (TW + 2) / 3;
@@ -261,13 +260,14 @@ module atg_su_dcache #(
 `endif
 	reg [LB-1:0] d_q_pipe;
 	(* max_fanout = 12 *) reg r_hit;	/* the response is d_q_pipe (a read hit) */
-	always @(posedge clk) begin
+	always @(posedge clk)
 		if (take_d_lo)
 			d_q_lo <= data_lo[u_req_line[IW-1:0]];
+	always @(posedge clk)
 		if (take_d_hi)
 			d_q_hi <= data_hi[u_req_line[IW-1:0]];
+	always @(posedge clk)
 		d_q_pipe <= {d_q_hi, d_q_lo};
-	end
 	/* The line with the written bytes merged, plus 16-bit sliced registers/muxes. */
 	wire [LB-1:0] q_old = d_q_pipe;
 	wire [LB-1:0] merged;
@@ -385,30 +385,28 @@ module atg_su_dcache #(
 	(* keep = "true", dont_touch = "true" *)
 `endif
 	reg wr_tag_pend_0, wr_tag_pend_1, wr_tag_pend_2, wr_tag_pend_3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [HB-1:0] wr_data_pend_lo_b, wr_data_pend_hi_b;
+	/* One write enable a RAM: a plain register, so that each RAM is written as a whole line
+	 * (no per-byte enables) and maps to block RAM. */
+	reg wr_data_pend_lo, wr_data_pend_hi;
 	wire wr_tag_next  = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && !q_write;
 	wire wr_data_next = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && (!q_write || q_hit);
 	wire wr_data_next_l0 = wr_data_next && en_post_dc0[8];
-	wire wr_data_next_l1 = wr_data_next && en_post_dc0[9];
 	wire wr_data_next_h0 = wr_data_next && en_post_dc0[10];
-	wire wr_data_next_h1 = wr_data_next && en_post_dc0[11];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			wr_tag_pend_0     <= 1'b0;
 			wr_tag_pend_1     <= 1'b0;
 			wr_tag_pend_2     <= 1'b0;
 			wr_tag_pend_3     <= 1'b0;
-			wr_data_pend_lo_b <= {HB{1'b0}};
-			wr_data_pend_hi_b <= {HB{1'b0}};
+			wr_data_pend_lo   <= 1'b0;
+			wr_data_pend_hi   <= 1'b0;
 		end else begin
 			wr_tag_pend_0     <= wr_tag_next;
 			wr_tag_pend_1     <= wr_tag_next;
 			wr_tag_pend_2     <= wr_tag_next;
 			wr_tag_pend_3     <= wr_tag_next;
-			wr_data_pend_lo_b[HB/2-1:0]  <= {(HB/2){wr_data_next_l0}};
-			wr_data_pend_lo_b[HB-1:HB/2] <= {(HB - HB/2){wr_data_next_l1}};
-			wr_data_pend_hi_b[HB/2-1:0]  <= {(HB/2){wr_data_next_h0}};
-			wr_data_pend_hi_b[HB-1:HB/2] <= {(HB - HB/2){wr_data_next_h1}};
+			wr_data_pend_lo   <= wr_data_next_l0;
+			wr_data_pend_hi   <= wr_data_next_h0;
 		end
 	end
 	always @(posedge clk) begin
@@ -421,17 +419,12 @@ module atg_su_dcache #(
 		if (wr_tag_pend_3)
 			tags_3[q_idx_w3_r] <= q_line[IW + TW0 + TW1 + TW2 +: TW3];
 	end
-	genvar gdh;
-	generate
-		for (gdh = 0; gdh < HB; gdh = gdh + 1) begin : g_dc_wr_b
-			always @(posedge clk) begin
-				if (wr_data_pend_lo_b[gdh])
-					data_lo[q_idx_d_lo][gdh*8 +: 8] <= dc_wdata_in[gdh*8 +: 8];
-				if (wr_data_pend_hi_b[gdh])
-					data_hi[q_idx_d_hi][gdh*8 +: 8] <= dc_wdata_in[LB_HALF + gdh*8 +: 8];
-			end
-		end
-	endgenerate
+	always @(posedge clk)
+		if (wr_data_pend_lo)
+			data_lo[q_idx_d_lo] <= dc_wdata_in[LB_HALF-1:0];
+	always @(posedge clk)
+		if (wr_data_pend_hi)
+			data_hi[q_idx_d_hi] <= dc_wdata_in[LB_HALF +: LB_HALF];
 
 	wire dc_idle_ce_0, dc_idle_ce_1, dc_idle_ce_2, dc_idle_ce_3, dc_idle_ce_4, dc_idle_ce_5;
 `ifdef SYNTH_KINTEX7
