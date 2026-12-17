@@ -145,3 +145,7 @@ This document preserves the historical Q&A and architectural review tag index (`
 | **N79** | In-Memory Render Pass Descriptor, 12.11 Multisampling | **Attachment Memory Layout & Subresource Rules (N47, N79)**: |
 | **N80** | 3.3 CTRL and STATUS, 10. Faults, watchdog, quiesce and reset | - `[0] RESET`: 1 = Issue GPU software reset. Self-clearing; hardware resets core logic, pipeline blo |
 | **N81** | `CMD_BEGIN_QUERY` (0x36) & `CMD_END_QUERY` (0x37) | - *Hardware Counter Architecture & Session Atomicity (N81)*: |
+
+## Implementation & Build Configuration Decisions
+
+- **SFU (Transcendental Unit `XU`) Mandatory in GHCI (2026-12-18)**: Hardware transcendental instructions (`fsqrt.s` and `rcp`/`rsq`/`exp2`/`log2`/`sin`/`cos`) are mandatory for every conforming GHCI GPU with a Shader Unit (`NUM_SU > 0`), and `CMD_QUERY_CAPS` intentionally has no capability bit for SFU. `CONFIG_SU_ENABLE_SFU = 0` exists solely as an out-of-spec debug/area-fit build knob for FPGA testing (when `0`, `atg_su` omits `atg_su_xu` and ties `xu_ready = 0` without raising `INVALID_OP`).

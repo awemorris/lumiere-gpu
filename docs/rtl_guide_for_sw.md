@@ -36,10 +36,11 @@
 
 ### 2.1 有効ブロック・主要パラメータ
 - **GPU クロック (`gclk`)**: **300 MHz**（`atg_xcku5p_top.v` にて `GCLK_DIVIDE = 5.000`, `GCLK_HZ = 300,000,000`）
-- **有効ユニット**: `VF=1`, `RX=1`, `TU=1`, `ROP=1`, `DISP=1`, `CPU=1` (RV32 CP ファームウェアコア)
-- **無効ユニット**: `BLT=0`, `MMU=0` (`CONFIG_CP_AUTONOMOUS_MMU=0`), `PROT=0` (`CONFIG_MC_ENABLE_PROT=0`), `L2=0` (`CONFIG_MC_L2_CACHE_KB=0`), `USE_NOC_FABRIC=0`
-- **Shader Unit (SU)**: `NSU=1`, `SU_NWARPS=2`, `SU_NPHYS=4`, `SU_NREGS=32`, `SU_LDS_KB=1`, `FP16=0`, `SUBGROUP=0`, `SFU=0`
-- **Display Controller (DC)**: `DC_HAS_I2C=0`, `DC_HAS_CURSOR=0` (`CFG_DC_ENABLE_CURSOR=0`)
+- **有効ユニット**: `VF=1`, `RX=1`, `TU=1`, `ROP=1`, `CPU=1` (RV32 CP ファームウェアコア)
+- **無効ユニット**: `DISP=0` (`CONFIG_HAS_DISP=0`), `BLT=0`, `MMU=0` (`CONFIG_CP_AUTONOMOUS_MMU=0`), `PROT=0` (`CONFIG_MC_ENABLE_PROT=0`), `L2=0` (`CONFIG_MC_L2_CACHE_KB=0`), `USE_NOC_FABRIC=0`
+- **Shader Unit (SU)**: `NSU=1`, `SU_NWARPS=2`, `SU_NPHYS=4`, `SU_NREGS=32`, `SU_LDS_KB=1`, `FP16=0`, `SUBGROUP=0`, `SFU=1`（SFU は GHCI 必須機能。`CONFIG_SU_ENABLE_SFU=0` は FPGA 収容確認向けの仕様外デバッグ用）
+- **Rasterizer (RX)**: `MSAA=0` (1x), `EARLY_Z=0`, `COARSE_SCAN=0`, `CPOLY=1` (`CONFIG_RX_ENABLE_CPOLY=1`)
+- **Display Controller (DC)**: `CONFIG_HAS_DISP=0` により無効（有効化時は `DC_HAS_I2C=0`, `DC_HAS_CURSOR=0`）
 - **アドレス幅**: `GPU_VA_BITS=30`, `HOST_PA_BITS=40`
 
 ### 2.2 XCKU5P メモリマップ (`atg_xcku5p_top.v`)
