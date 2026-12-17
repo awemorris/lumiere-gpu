@@ -58,6 +58,10 @@ module atg_top #(
 	parameter HAS_CPU = `ifdef CFG_CP_USE_RV32_CORE (`CFG_CP_USE_RV32_CORE != 0) `else 0 `endif,
 	parameter CPU_IMEM_INIT = "",	/* its IMEM image ($readmemh) */
 	parameter CPU_DMEM_INIT = "",	/* its DMEM image */
+	parameter CPU_DMEM_INIT_B0 = "",	/* its DMEM image, byte column 0 (bits 7:0); "" = CPU_DMEM_INIT */
+	parameter CPU_DMEM_INIT_B1 = "",	/* byte column 1 (bits 15:8) */
+	parameter CPU_DMEM_INIT_B2 = "",	/* byte column 2 (bits 23:16) */
+	parameter CPU_DMEM_INIT_B3 = "",	/* byte column 3 (bits 31:24) */
 	parameter CPU_IMEM_WORDS = 8192,	/* its IMEM in 32-bit words (KC705: 32768, 128 KiB) */
 	parameter CPU_DMEM_WORDS = 4096,	/* its DMEM in words (KC705: 8192, 32 KiB) */
 	parameter NSU = `ifdef CFG_NSU `CFG_NSU `else 0 `endif,	/* shader units */
@@ -73,6 +77,10 @@ module atg_top #(
 	parameter HAS_CPU = 0,	/* atg_cpu, the CP's firmware processor */
 	parameter CPU_IMEM_INIT = "",	/* its IMEM image ($readmemh) */
 	parameter CPU_DMEM_INIT = "",	/* its DMEM image */
+	parameter CPU_DMEM_INIT_B0 = "",	/* its DMEM image, byte column 0 (bits 7:0); "" = CPU_DMEM_INIT */
+	parameter CPU_DMEM_INIT_B1 = "",	/* byte column 1 (bits 15:8) */
+	parameter CPU_DMEM_INIT_B2 = "",	/* byte column 2 (bits 23:16) */
+	parameter CPU_DMEM_INIT_B3 = "",	/* byte column 3 (bits 31:24) */
 	parameter CPU_IMEM_WORDS = 8192,	/* its IMEM in 32-bit words (KC705: 32768, 128 KiB) */
 	parameter CPU_DMEM_WORDS = 4096,	/* its DMEM in words (KC705: 8192, 32 KiB) */
 	parameter NSU = 0,	/* shader units */
@@ -1384,7 +1392,9 @@ module atg_top #(
 		atg_cpu #(
 			.ADDR_W(MC_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.IMEM_WORDS(CPU_IMEM_WORDS), .DMEM_WORDS(CPU_DMEM_WORDS),
-			.IMEM_INIT(CPU_IMEM_INIT), .DMEM_INIT(CPU_DMEM_INIT)
+			.IMEM_INIT(CPU_IMEM_INIT), .DMEM_INIT(CPU_DMEM_INIT),
+			.DMEM_INIT_B0(CPU_DMEM_INIT_B0), .DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+			.DMEM_INIT_B2(CPU_DMEM_INIT_B2), .DMEM_INIT_B3(CPU_DMEM_INIT_B3)
 		) cpu (
 			.clk(clk), .rst_n(core_rst_n), .por_n(rst_n),
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),

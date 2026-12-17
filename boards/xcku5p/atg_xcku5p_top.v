@@ -61,7 +61,11 @@ module atg_xcku5p_top #(
 	parameter HAS_L2 = 0,
 `endif
 	parameter CPU_IMEM_INIT = "atg1-cp-kc705.imem.hex",
-	parameter CPU_DMEM_INIT = "atg1-cp-kc705.dmem.hex"
+	parameter CPU_DMEM_INIT = "atg1-cp-kc705.dmem.hex",
+	parameter CPU_DMEM_INIT_B0 = "atg1-cp-kc705.dmem.b0.hex",	/* the DMEM image per byte column (preferred over CPU_DMEM_INIT) */
+	parameter CPU_DMEM_INIT_B1 = "atg1-cp-kc705.dmem.b1.hex",
+	parameter CPU_DMEM_INIT_B2 = "atg1-cp-kc705.dmem.b2.hex",
+	parameter CPU_DMEM_INIT_B3 = "atg1-cp-kc705.dmem.b3.hex"
 ) (
 	input wire sys_clk,
 	input wire ddr4_clk_p,
@@ -291,6 +295,10 @@ module atg_xcku5p_top #(
 		.HAS_CPU(HAS_CPU),
 		.CPU_IMEM_INIT(CPU_IMEM_INIT),
 		.CPU_DMEM_INIT(CPU_DMEM_INIT),
+		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
+		.CPU_DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+		.CPU_DMEM_INIT_B2(CPU_DMEM_INIT_B2),
+		.CPU_DMEM_INIT_B3(CPU_DMEM_INIT_B3),
 		.CPU_IMEM_WORDS(32768),
 		.CPU_DMEM_WORDS(16384),
 		.NSU(`ifdef CFG_NSU `CFG_NSU `else NSU `endif),

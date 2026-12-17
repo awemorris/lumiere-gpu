@@ -23,7 +23,11 @@ module atg_cpu #(
 	parameter IMEM_WORDS = 8192,	/* IMEM size in 32-bit words (32 KiB) */
 	parameter DMEM_WORDS = 4096,	/* DMEM size in words (16 KiB) */
 	parameter IMEM_INIT = "",	/* IMEM image file */
-	parameter DMEM_INIT = ""	/* DMEM image file */
+	parameter DMEM_INIT = "",	/* DMEM image file (32-bit words) */
+	parameter DMEM_INIT_B0 = "",	/* DMEM image of byte column 0 (bits 7:0), one byte per line */
+	parameter DMEM_INIT_B1 = "",	/* byte column 1 (bits 15:8) */
+	parameter DMEM_INIT_B2 = "",	/* byte column 2 (bits 23:16) */
+	parameter DMEM_INIT_B3 = ""	/* byte column 3 (bits 31:24) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -140,7 +144,9 @@ module atg_cpu #(
 
 	atg_cpu_mem #(
 		.IMEM_WORDS(IMEM_WORDS), .DMEM_WORDS(DMEM_WORDS),
-		.IMEM_INIT(IMEM_INIT), .DMEM_INIT(DMEM_INIT)
+		.IMEM_INIT(IMEM_INIT), .DMEM_INIT(DMEM_INIT),
+		.DMEM_INIT_B0(DMEM_INIT_B0), .DMEM_INIT_B1(DMEM_INIT_B1),
+		.DMEM_INIT_B2(DMEM_INIT_B2), .DMEM_INIT_B3(DMEM_INIT_B3)
 	) mem (
 		.clk(clk), .rst_n(rst_n),
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),

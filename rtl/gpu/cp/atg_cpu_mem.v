@@ -26,7 +26,11 @@ module atg_cpu_mem #(
 	parameter IMEM_WORDS = 8192,	/* IMEM size in 32-bit words (32 KiB) */
 	parameter DMEM_WORDS = 4096,	/* DMEM size in words (16 KiB) */
 	parameter IMEM_INIT = "",	/* $readmemh file of the IMEM image ("" = none) */
-	parameter DMEM_INIT = ""	/* $readmemh file of the DMEM image */
+	parameter DMEM_INIT = "",	/* $readmemh file of the DMEM image (32-bit words; used when DMEM_INIT_B0 is "") */
+	parameter DMEM_INIT_B0 = "",	/* $readmemh file of DMEM byte column 0 (bits 7:0), one byte per line ("" = use DMEM_INIT) */
+	parameter DMEM_INIT_B1 = "",	/* the same for byte column 1 (bits 15:8) */
+	parameter DMEM_INIT_B2 = "",	/* the same for byte column 2 (bits 23:16) */
+	parameter DMEM_INIT_B3 = ""	/* the same for byte column 3 (bits 31:24) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -237,13 +241,10 @@ module atg_cpu_mem #(
 	assign x_rdata[31:16] = x_was_imem_hi ? 16'd0 : x_word[31:16];
 `else
 	reg [31:0] imem [0:IMEM_WORDS-1];
-	reg [31:0] dmem [0:DMEM_WORDS-1];
 
 	initial begin
 		if (IMEM_INIT != "")
 			$readmemh(IMEM_INIT, imem);
-		if (DMEM_INIT != "")
-			$readmemh(DMEM_INIT, dmem);
 	end
 
 	wire [IW-1:0] ia = i_addr[IW+1:2];
@@ -263,22 +264,14 @@ module atg_cpu_mem #(
 			imem[xia] <= x_wdata;
 	end
 
-	/* DMEM port A: data, byte writes. */
-	always @(posedge clk) begin
-		if (d_en) begin
-			d_rdata <= dmem[da];
-			if (d_we[0])
-				dmem[da][7:0] <= d_wdata[7:0];
-			if (d_we[1])
-				dmem[da][15:8] <= d_wdata[15:8];
-			if (d_we[2])
-				dmem[da][23:16] <= d_wdata[23:16];
-			if (d_we[3])
-				dmem[da][31:24] <= d_wdata[31:24];
-		end
-	end
-
-	/* DMEM port B: DMA, whole words. */
+	/*
+	 * DMEM: four 8-bit columns, each a true dual-port block RAM with one
+	 * always block per port (port A: data, byte write enable d_we[k];
+	 * port B: DMA, whole words).  The columns are initialised straight from
+	 * their own $readmemh files (DMEM_INIT_Bk, one byte per line); a 32-bit
+	 * image (DMEM_INIT) is split into the columns only when DMEM_INIT_B0
+	 * is empty.
+	 */
 	reg [31:0] x_word;
 	reg x_was_imem;
 
@@ -289,12 +282,53 @@ module atg_cpu_mem #(
 			x_was_imem <= x_imem;
 	end
 
-	always @(posedge clk) begin
-		if (x_en && !x_imem)
-			x_word <= dmem[xda];
-		if (x_en && !x_imem && x_we)
-			dmem[xda] <= x_wdata;
-	end
+	genvar gk;
+	generate
+		for (gk = 0; gk < 4; gk = gk + 1) begin : g_dmem_col
+			(* ram_style = "block" *) reg [7:0] dmem_b [0:DMEM_WORDS-1];
+
+			if (DMEM_INIT_B0 != "") begin : g_init_col
+				if (gk == 0) begin : g_b0
+					initial $readmemh(DMEM_INIT_B0, dmem_b);
+				end
+				if (gk == 1 && DMEM_INIT_B1 != "") begin : g_b1
+					initial $readmemh(DMEM_INIT_B1, dmem_b);
+				end
+				if (gk == 2 && DMEM_INIT_B2 != "") begin : g_b2
+					initial $readmemh(DMEM_INIT_B2, dmem_b);
+				end
+				if (gk == 3 && DMEM_INIT_B3 != "") begin : g_b3
+					initial $readmemh(DMEM_INIT_B3, dmem_b);
+				end
+			end else if (DMEM_INIT != "") begin : g_init_word
+				reg [31:0] img [0:DMEM_WORDS-1];
+				integer init_k;
+				initial begin
+					$readmemh(DMEM_INIT, img);
+					for (init_k = 0; init_k < DMEM_WORDS; init_k = init_k + 1)
+						dmem_b[init_k] = img[init_k][gk*8 +: 8];
+				end
+			end
+
+			/* DMEM port A: data, byte writes. */
+			always @(posedge clk) begin
+				if (d_en) begin
+					d_rdata[gk*8 +: 8] <= dmem_b[da];
+					if (d_we[gk])
+						dmem_b[da] <= d_wdata[gk*8 +: 8];
+				end
+			end
+
+			/* DMEM port B: DMA, whole words. */
+			always @(posedge clk) begin
+				if (x_en && !x_imem) begin
+					x_word[gk*8 +: 8] <= dmem_b[xda];
+					if (x_we)
+						dmem_b[xda] <= x_wdata[gk*8 +: 8];
+				end
+			end
+		end
+	endgenerate
 
 	assign x_rdata = x_was_imem ? 32'd0 : x_word;
 `endif

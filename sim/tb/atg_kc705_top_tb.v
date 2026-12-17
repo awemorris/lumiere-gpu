@@ -69,7 +69,11 @@ module atg_kc705_top_tb;
 		.HAS_BLT(1),
 		.HAS_L2(0),
 		.CPU_IMEM_INIT("fw/cp/images/atg1-cp-kc705.imem.hex"),
-		.CPU_DMEM_INIT("fw/cp/images/atg1-cp-kc705.dmem.hex")
+		.CPU_DMEM_INIT("fw/cp/images/atg1-cp-kc705.dmem.hex"),
+		.CPU_DMEM_INIT_B0("fw/cp/images/atg1-cp-kc705.dmem.b0.hex"),
+		.CPU_DMEM_INIT_B1("fw/cp/images/atg1-cp-kc705.dmem.b1.hex"),
+		.CPU_DMEM_INIT_B2("fw/cp/images/atg1-cp-kc705.dmem.b2.hex"),
+		.CPU_DMEM_INIT_B3("fw/cp/images/atg1-cp-kc705.dmem.b3.hex")
 	) dut (
 		.sys_clk_p(sys_clk), .sys_clk_n(!sys_clk), .cpu_reset(cpu_reset),
 		.ddr3_dq(ddr3_dq), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_dqs_n(ddr3_dqs_n),

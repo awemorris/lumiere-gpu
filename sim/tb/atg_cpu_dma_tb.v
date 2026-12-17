@@ -108,6 +108,26 @@ module atg_cpu_dma_harness #(
 	integer seed;
 	integer errors = 0;
 	integer i, j, e0, n;
+
+	/* DMEM of the atg_cpu_mem under test is four byte columns. */
+	function [31:0] dmem_word;
+		input integer a;
+		begin
+			dmem_word = {mem.g_dmem_col[3].dmem_b[a], mem.g_dmem_col[2].dmem_b[a],
+				mem.g_dmem_col[1].dmem_b[a], mem.g_dmem_col[0].dmem_b[a]};
+		end
+	endfunction
+
+	task dmem_set;
+		input integer a;
+		input [31:0] v;
+		begin
+			mem.g_dmem_col[0].dmem_b[a] = v[7:0];
+			mem.g_dmem_col[1].dmem_b[a] = v[15:8];
+			mem.g_dmem_col[2].dmem_b[a] = v[23:16];
+			mem.g_dmem_col[3].dmem_b[a] = v[31:24];
+		end
+	endtask
 	reg [31:0] w;
 
 	function bad;
@@ -246,7 +266,7 @@ module atg_cpu_dma_harness #(
 			for (j = 0; j < WPL; j = j + 1)
 				amem[i][32 * j +: 32] = {i[15:0], j[7:0], 8'hA5} ^ (LB << 24);
 		for (i = 0; i < 1024; i = i + 1) begin
-			mem.dmem[i] = 32'hD0D0_0000 + i;
+			dmem_set(i, 32'hD0D0_0000 + i);
 			mem.imem[i] = 32'h1111_0000 + i;
 		end
 		repeat (3) @(negedge clk);
@@ -269,8 +289,8 @@ module atg_cpu_dma_harness #(
 				w = aword(10 + j / WPL, j % WPL);
 			else
 				w = 32'hD0D0_0000 + i;
-			if (mem.dmem[i] !== w) begin
-				$display("FAIL LB=%0d read: dmem[%0d] %h want %h", LB, i, mem.dmem[i], w);
+			if (dmem_word(i) !== w) begin
+				$display("FAIL LB=%0d read: dmem[%0d] %h want %h", LB, i, dmem_word(i), w);
 				errors = errors + 1;
 			end
 		end
@@ -289,7 +309,7 @@ module atg_cpu_dma_harness #(
 		/* write: 12 lines of DMEM from offset 0 to line 200. */
 		e0 = errors;
 		for (i = 0; i < 1024; i = i + 1)
-			mem.dmem[i] = 32'hC0DE_0000 + i * 3;
+			dmem_set(i, 32'hC0DE_0000 + i * 3);
 		sbw(6'h10, BASE + 200 * LB);
 		sbw(6'h11, 0);
 		sbw(6'h12, 32'h0001_0000 | 12);
@@ -331,8 +351,8 @@ module atg_cpu_dma_harness #(
 			end
 		end
 		load(0, BASE + 310 * LB, 2);
-		if (mem.dmem[0] !== aword(310, 0) || mem.dmem[1] !== aword(310, 1) ||
-			mem.dmem[2] !== 32'hC0DE_0006) begin
+		if (dmem_word(0) !== aword(310, 0) || dmem_word(1) !== aword(310, 1) ||
+			dmem_word(2) !== 32'hC0DE_0006) begin
 			$display("FAIL LB=%0d DMEM load", LB);
 			errors = errors + 1;
 		end
@@ -355,7 +375,7 @@ module atg_cpu_dma_harness #(
 			$display("FAIL LB=%0d read error not reported", LB);
 			errors = errors + 1;
 		end
-		if (mem.dmem[11 * WPL] === aword(701, 0) || mem.dmem[9 * WPL] !== aword(699, 0)) begin
+		if (dmem_word(11 * WPL) === aword(701, 0) || dmem_word(9 * WPL) !== aword(699, 0)) begin
 			$display("FAIL LB=%0d read went on after the error", LB);
 			errors = errors + 1;
 		end

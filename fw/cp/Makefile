@@ -1,5 +1,7 @@
 # Builds the CP firmware (fw/cp/) into the BRAM init images of atg_cpu:
-# images/atg1-cp-kc705.imem.hex (32768 words) and .dmem.hex (16384 words).
+# images/atg1-cp-kc705.imem.hex (32768 words) and .dmem.hex (16384 words),
+# and .dmem.b0.hex .. .dmem.b3.hex (the same DMEM image split into its four
+# byte columns, 16384 lines of two hex digits each; b0 = bits 7:0).
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
 ROOT         := $(abspath ../..)
@@ -27,7 +29,9 @@ CFLAGS := --target=riscv32-unknown-elf -march=rv32im -mabi=ilp32 -msmall-data-li
 
 .PHONY: all formats programs clean
 
-all: $(IMG)/atg1-cp-$(BOARD).imem.hex $(IMG)/atg1-cp-$(BOARD).dmem.hex $(OUT)/atg1-cp-$(BOARD).bin
+DMEM_COLS := $(foreach n,0 1 2 3,$(IMG)/atg1-cp-$(BOARD).dmem.b$(n).hex)
+
+all: $(IMG)/atg1-cp-$(BOARD).imem.hex $(IMG)/atg1-cp-$(BOARD).dmem.hex $(DMEM_COLS) $(OUT)/atg1-cp-$(BOARD).bin
 
 $(OUT)/%.c.o: %.c fw.h hw.h $(ROOT)/include/ghci_frame.h $(ROOT)/include/ghci_layout.h
 	@mkdir -p $(OUT)
@@ -72,6 +76,10 @@ $(IMG)/atg1-cp-$(BOARD).imem.hex: $(OUT)/imem.bin
 
 $(IMG)/atg1-cp-$(BOARD).dmem.hex: $(OUT)/atg1-cp.dmem.bin
 	$(call pad_to_hex,$<,$(DMEM_WORDS),$@,DMEM image)
+
+# Byte column N of the DMEM image: the two hex digits at bits 8N+7:8N of each word.
+$(IMG)/atg1-cp-$(BOARD).dmem.b%.hex: $(IMG)/atg1-cp-$(BOARD).dmem.hex
+	awk -v off=$$(( 7 - 2 * $* )) '{ print substr($$0, off, 2) }' $< >$@
 
 formats:
 	python3 -I $(ROOT)/mk/fw-formats.py
