@@ -5,7 +5,8 @@
 # IPDIR the board's IP cores (TOP_DIR/ip.list + ip.NAME.list when
 # include/atg_config.vh defines CFG_NAME, or all IPDIR/*/*.xci).  TOP_DIR/waive.tcl
 # holds per-message waivers.  Writes OUT/TOP.bit, TOP.dcp, utilization*.rpt,
-# timing_summary.rpt, clock_interaction.rpt, drc.rpt, methodology.rpt.  No project.
+# timing_summary.rpt, timing_worst20.rpt, design_analysis.rpt, control_sets.rpt,
+# high_fanout.rpt, clock_interaction.rpt, drc.rpt, methodology.rpt.  No project.
 # Environment variables:
 #   VIVADO_THREADS                   general.maxThreads (default 4).
 #   VIVADO_SYNTH_THREADS             synth.maxThreads (default 1; do not spawn parallel synth helpers).
@@ -38,20 +39,42 @@ lassign $argv root topdir top out part ipdir
 file mkdir $out
 set_part $part
 
-# VIVADO_MSG_LIMIT (unset = Vivado's 100 per message ID) raises the number
-# of times each message ID is printed, so the log holds every warning and
-# can be counted whole (the default limit hides the rest of an ID).
-if {[info exists ::env(VIVADO_MSG_LIMIT)] && $::env(VIVADO_MSG_LIMIT) ne ""} {
-	set_param messaging.defaultLimit $::env(VIVADO_MSG_LIMIT)
-	puts "vivado-build: message limit $::env(VIVADO_MSG_LIMIT) per ID"
+proc env_or {name default} {
+	if {[info exists ::env($name)] && $::env($name) ne ""} {
+		return $::env($name)
+	}
+	return $default
 }
 
-# TOP_DIR/waive.tcl, when it exists, holds the board's message waivers: one
-# set_msg_config per message, each with the reason it is safe, and none
-# for a whole message ID.  It is read before any file, so it covers every step.
-if {[file exists [file join $topdir waive.tcl]]} {
-	puts "vivado-build: sourcing [file join $topdir waive.tcl]"
-	source [file join $topdir waive.tcl]
+# Apply VIVADO_MSG_LIMIT and TOP_DIR/waive.tcl; re-called after open_checkpoint
+# because open_checkpoint resets the active project context.
+proc apply_msg_settings {topdir} {
+	# VIVADO_MSG_LIMIT (unset = Vivado's 100 per message ID) raises the number
+	# of times each message ID is printed, so the log holds every warning and
+	# can be counted whole (the default limit hides the rest of an ID).
+	if {[info exists ::env(VIVADO_MSG_LIMIT)] && $::env(VIVADO_MSG_LIMIT) ne ""} {
+		set_param messaging.defaultLimit $::env(VIVADO_MSG_LIMIT)
+		puts "vivado-build: message limit $::env(VIVADO_MSG_LIMIT) per ID"
+	}
+	# TOP_DIR/waive.tcl, when it exists, holds the board's message waivers: one
+	# set_msg_config per message, each with the reason it is safe, and none
+	# for a whole message ID.
+	if {[file exists [file join $topdir waive.tcl]]} {
+		puts "vivado-build: sourcing [file join $topdir waive.tcl]"
+		source [file join $topdir waive.tcl]
+	}
+}
+apply_msg_settings $topdir
+
+if {[env_or VIVADO_FROM_SYNTH ""] ne "" && [env_or VIVADO_SYNTH_ONLY 0]} {
+	error "vivado-build: VIVADO_FROM_SYNTH and VIVADO_SYNTH_ONLY=1 cannot be used together"
+}
+
+proc report_analysis_bundle {out} {
+	report_timing -max_paths 20 -nworst 1 -sort_by slack -input_pins -nets -file [file join $out timing_worst20.rpt]
+	report_design_analysis -logic_level_distribution -max_paths 50 -file [file join $out design_analysis.rpt]
+	report_control_sets -verbose -file [file join $out control_sets.rpt]
+	report_high_fanout_nets -max_nets 20 -timing -file [file join $out high_fanout.rpt]
 }
 
 proc rtl_files {dir} {
@@ -141,13 +164,6 @@ array set strategies {
 	Performance_NetDelay_high {Default ExtraNetDelay_high AggressiveExplore NoTimingRelaxation}
 	Congestion_SpreadLogic_high {Default AltSpreadLogic_high AggressiveExplore AlternateCLBRouting}
 }
-proc env_or {name default} {
-	if {[info exists ::env($name)] && $::env($name) ne ""} {
-		return $::env($name)
-	}
-	return $default
-}
-
 proc report_dsp_cells {file_path label} {
 	set dsps [get_cells -hierarchical -filter {REF_NAME == DSP48E1 || REF_NAME == DSP48E2 || PRIMITIVE_TYPE =~ ADVANCED.MULT.* || PRIMITIVE_TYPE =~ ARITHMETIC.DSP.*}]
 	set f [open $file_path a]
@@ -180,6 +196,7 @@ set from_synth [env_or VIVADO_FROM_SYNTH ""]
 if {$from_synth ne ""} {
 	close_project -quiet
 	open_checkpoint $from_synth
+	apply_msg_settings $topdir
 	if {[info exists ::env(VIVADO_EXTRA_XDC)] && $::env(VIVADO_EXTRA_XDC) ne ""} {
 		puts "vivado-build: reading extra XDC $::env(VIVADO_EXTRA_XDC)"
 		read_xdc $::env(VIVADO_EXTRA_XDC)
@@ -218,6 +235,7 @@ if {[env_or VIVADO_SYNTH_ONLY 0]} {
 	report_utilization -file [file join $out utilization.rpt]
 	report_utilization -hierarchical -hierarchical_depth 4 -file [file join $out utilization_hier.rpt]
 	report_timing_summary -max_paths 10 -file [file join $out timing_summary.rpt]
+	report_analysis_bundle $out
 	report_drc -file [file join $out drc.rpt]
 	report_methodology -file [file join $out methodology.rpt]
 	if {[env_or VIVADO_REPORT_OPT 0]} {
@@ -259,6 +277,7 @@ report_dsp_cells [file join $out dsp_cells.rpt] "Post-Route"
 report_utilization -file [file join $out utilization.rpt]
 report_utilization -hierarchical -hierarchical_depth 3 -file [file join $out utilization_hier.rpt]
 report_timing_summary -max_paths 10 -file [file join $out timing_summary.rpt]
+report_analysis_bundle $out
 report_clock_interaction -file [file join $out clock_interaction.rpt]
 report_drc -file [file join $out drc.rpt]
 report_methodology -file [file join $out methodology.rpt]
