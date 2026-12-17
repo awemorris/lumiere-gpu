@@ -977,7 +977,7 @@ fw_prot_vm_map(
 			}
 		}
 		prot_invalidate(first, count);
-		return (error != 0) ? FW_VK_ERROR_DEVICE_LOST : GHCI_VM_MAP_OK;
+		return (error != 0) ? FW_VK_ERROR_DEVICE_LOST : (int)GHCI_VM_MAP_OK;
 	}
 
 	/* Allocate READ-only grant in CAM before mutating any table byte. */

@@ -48,8 +48,21 @@ uint32_t host_dones;
 int host_failures;
 
 /* The packet the window shows (PKT_ADDR, PKT_DWORDS). */
-static uint32_t host_pkt_addr;
+static uint64_t host_pkt_addr;
 static uint32_t host_pkt_dwords;
+
+/* The ring packet's dword0 (PKT_HDR): 0 for a class V packet (host_ring). */
+static uint32_t host_pkt_hdr;
+
+/*
+ * BIND_EPOCH: counts the SET_REGs of the session register the sequencer
+ * has run.  While held, a SET_REG only counts as pending: the counter moves
+ * when the hold is released.
+ */
+#define HOST_REG_SESSION 0x1FCu
+static uint32_t host_bind_epoch;
+static uint32_t host_bind_pending;
+static int host_bind_hold;
 
 /* The µop packet being collected from the FIFO: where it starts in host_uops. */
 static uint32_t host_uop_start;
@@ -127,6 +140,10 @@ host_reset(void)
 	host_dones = 0;
 	memset(host_state_set, 0, sizeof(host_state_set));
 	host_traced_uops = 0;
+	host_pkt_hdr = 0;
+	host_bind_epoch = 0;
+	host_bind_pending = 0;
+	host_bind_hold = 0;
 	host_walker_has = 1;
 	host_prot_has = 0;
 	host_prot_tbase = 0;
@@ -227,6 +244,10 @@ hw_read(
 		return (uint32_t)(host_pkt_addr >> 32);
 	case HW_PKT_DWORDS:
 		return host_pkt_dwords;
+	case HW_PKT_HDR:
+		return host_pkt_hdr;
+	case HW_BIND_EPOCH:
+		return host_bind_epoch;
 	case HW_UOP_FREE:
 		return 64;
 	case HW_DMA_STATUS:
@@ -235,7 +256,7 @@ hw_read(
 		if (!host_prot_has)
 			return 0;
 		return HW_PROT_INFO_HAS | (host_prot_tbase != 0 ? HW_PROT_INFO_TABLE : 0) | HW_PROT_INFO_DRAINED |
-		       host_prot_slots << 8 | host_prot_grants << 16;
+		       (host_prot_slots + 1u) << 8 | host_prot_grants << 16;
 	case HW_PROT_TBASE:
 		return host_prot_tbase;
 	case HW_PROT_G0:
@@ -375,14 +396,11 @@ host_prot_slot(
 
 	if (tag == 0u)
 		return 0u;
-	if (tag > 0xFFu) {
-		for (s = 1u; s < 64u; s++) {
-			if (host_slot_sess_id[s] == (uint16_t)tag)
-				return s;
-		}
-		return 0u;
+	for (s = 1u; s < 64u; s++) {
+		if (host_slot_sess_id[s] == (uint16_t)tag)
+			return s;
 	}
-	return host_slot_map[tag & 0xFFu];
+	return 0u;
 }
 
 /* The valid CAM entries of a slot (0: of every slot) for exactly [address, address + bytes). */
@@ -602,6 +620,57 @@ host_ring(
 	host_step(tag);
 }
 
+/*
+ * Runs a raw ring packet (a GHCI command of `hdr`: its opcode, size and
+ * flags) with the dwords after the header.
+ */
+void
+host_raw(
+	uint32_t tag,
+	uint32_t hdr,
+	const uint32_t *args,
+	uint32_t count)
+{
+	uint32_t index;
+
+	for (index = 0; index < count; index++)
+		host_poke(HOST_PACKET + index * 4u, args[index]);
+	host_pkt_addr = HOST_PACKET;
+	host_pkt_dwords = count;
+	host_pkt_hdr = hdr;
+	host_step(tag);
+	host_pkt_hdr = 0;
+}
+
+/* Sets the BIND_EPOCH the hardware shows (a board reset, or a bind that is not the firmware's). */
+void
+host_bind_epoch_set(
+	uint32_t value)
+{
+	host_bind_epoch = value;
+	host_bind_pending = 0;
+}
+
+/* Holds the counter (the session SET_REGs are pending) or releases it: the pending ones count. */
+void
+host_bind_epoch_hold(
+	int hold)
+{
+	host_bind_hold = hold;
+	if (!hold) {
+		host_bind_epoch += host_bind_pending;
+		host_bind_pending = 0;
+	}
+}
+
+/* Whether a SET_REG wrote the STATE word in the case. */
+int
+host_state_written(
+	uint32_t index)
+{
+	return index < HOST_STATE_WORDS && host_state_set[index] != 0;
+}
+
 /* Runs the packet the window shows; with a trace, as a step of the scene. */
 static void
 host_step(
@@ -803,6 +872,12 @@ host_run_uop(
 			}
 			host_state[packet[index]] = packet[index + 1u];
 			host_state_set[packet[index]] = 1;
+			if (packet[index] == HOST_REG_SESSION) {
+				if (host_bind_hold)
+					host_bind_pending++;
+				else
+					host_bind_epoch++;
+			}
 		}
 		return;
 	}

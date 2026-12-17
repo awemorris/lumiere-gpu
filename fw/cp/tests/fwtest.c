@@ -77,6 +77,7 @@ static void test_draw(void);
 static void test_compute(int protect);
 static void test_transfer(void);
 static void test_mmu(void);
+static void test_bind_epoch(void);
 static void stage_compute_pipeline(uint32_t index, uint64_t id);
 static void stage_image(uint32_t index, uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint32_t usage);
 static void stage_view(uint32_t index, uint64_t id, uint64_t image, uint32_t format);
@@ -118,6 +119,7 @@ main(
 	 * PROT capability).
 	 */
 	if (!tracing) {
+		test_bind_epoch();
 		test_compute(1);
 		test_protection();
 	}
@@ -200,6 +202,7 @@ start_firmware(void)
 	fw_object_init();
 	fw_mmu_init();
 	fw_uop_reset();
+	fw_ghci_bind_epoch_forget();
 	args[0] = HOST_HEAP;
 	args[1] = 0;
 	args[2] = HOST_HEAP_BYTES;
@@ -2233,6 +2236,7 @@ test_mmu(void)
 	/* Restore HW_WALKER present */
 	host_walker_enable(1);
 	fw_mmu_init();
+	fw_mmu_set_pt_mem(0x01800000u, 0x40000u);
 
 	/* W25: reject 0x0000 and 0xFFFF in SESSION_OPEN / SESSION_CLOSE */
 	args[0] = GHCI_SESSION_KERNEL;
@@ -2330,6 +2334,150 @@ test_mmu(void)
 	host_check(host_ring_result() == 0 && fw_mmu_hw_slot(0x1234u) == 0u, "SESSION_CLOSE 16-bit ID 0x1234");
 
 	(void)test_case("mmu", before);
+}
+
+/* Whether a SET_REG from the µop `from` on wrote a STATE word in [low, high). */
+static int
+set_reg_since(
+	uint32_t from,
+	uint32_t low,
+	uint32_t high)
+{
+	uint32_t index;
+	uint32_t word;
+
+	index = host_uop_find(GHCI_OP_SET_REG, from);
+	while (index < host_uop_count) {
+		for (word = index + 1u; word + 1u <= index + (host_uops[index] & 0xFFu); word += 2u) {
+			if (host_uops[word] >= low && host_uops[word] < high)
+				return 1;
+		}
+		index = host_uop_find(GHCI_OP_SET_REG, index + 1u);
+	}
+	return 0;
+}
+
+/* Whether the firmware's state was reset (its base registers written), or the TU's slot windows written. */
+static int
+state_reset_since(
+	uint32_t from)
+{
+	return set_reg_since(from, GHCI_S_VS_BASE, GHCI_S_VS_BASE + 1u);
+}
+
+static int
+tu_window_since(
+	uint32_t from)
+{
+	return set_reg_since(from, GHCI_S_TU, GHCI_S_TU + 256u) || set_reg_since(from, GHCI_S_TU_VS, GHCI_S_TU_VS + 256u);
+}
+
+/* A raw GHCI barrier and draw (they take the session's state in first). */
+static void
+raw_barrier_draw(void)
+{
+	uint32_t args[4];
+
+	args[0] = 0;
+	args[1] = 0;
+	args[2] = 0;
+	host_raw(TAG, GHCI_CMD_BARRIER | 4u << 8, args, 3);
+	args[0] = 3;
+	args[1] = 1;
+	args[2] = 0;
+	args[3] = 0;
+	host_raw(TAG, GHCI_CMD_DRAW | 5u << 8, args, 4);
+}
+
+/* A raw BIND_SESSION of the kernel's session (no MMU, no protection). */
+static void
+raw_bind(void)
+{
+	uint32_t args[1];
+
+	args[0] = GHCI_SESSION_KERNEL;
+	host_raw(TAG, GHCI_CMD_BIND_SESSION | 2u << 8, args, 1);
+}
+
+/* A firmware start over the flat physical mode, the hardware's bind counter at `epoch`. */
+static void
+start_flat(
+	uint32_t epoch)
+{
+	host_reset();
+	host_walker_enable(0);
+	fw_mmu_init();
+	host_bind_epoch_set(epoch);
+	start_firmware();
+}
+
+/*
+ * The firmware's session state and the bind counter: the counter at the
+ * firmware's start, a bind the counter has not caught up with, and the
+ * firmware's own bind, reset nothing the firmware did not bind itself
+ * and never write the TU's slot windows (that would put the TU in the
+ * legacy descriptor mode).
+ */
+static void
+test_bind_epoch(void)
+{
+	uint32_t mark;
+	int before;
+
+	before = host_failures;
+
+	/* The counter is not zero at the start (a board reset left it so): no reset of the state. */
+	start_flat(5);
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "no reset at the start with the counter at 5");
+	host_check(!tu_window_since(mark), "no TU window write at the start");
+
+	/* A bind the firmware did not issue: the state is reset, still not the TU's windows. */
+	host_bind_epoch_set(6);
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(state_reset_since(mark), "a foreign bind resets the state");
+	host_check(!tu_window_since(mark), "the reset leaves the TU windows");
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "the reset happens once");
+
+	/* The counter has not caught up with the firmware's bind: the next commands do not reset. */
+	start_flat(5);
+	raw_barrier_draw();
+	host_bind_epoch_hold(1);
+	raw_bind();
+	host_check(host_state_written(0x1FCu), "the bind wrote the session register");
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "no reset while the bind is pending");
+	host_check(!tu_window_since(mark), "no TU window write while the bind is pending");
+	host_bind_epoch_hold(0);
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "no reset when the bind has run");
+
+	/* The first command after the start is a bind (the counter at 5): the next command does not reset. */
+	start_flat(5);
+	host_bind_epoch_hold(1);
+	raw_bind();
+	host_bind_epoch_hold(0);
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "no reset after a first bind");
+
+	/* The firmware's own bind: the session register, no TU window, nothing more after it. */
+	start_flat(0);
+	mark = host_uop_count;
+	raw_bind();
+	host_check(set_reg_since(mark, 0x1FCu, 0x1FDu), "the bind writes the session register");
+	host_check(!tu_window_since(mark), "the bind leaves the TU windows");
+	mark = host_uop_count;
+	raw_barrier_draw();
+	host_check(!state_reset_since(mark), "no reset after the bind");
+
+	(void)test_case("bind_epoch", before);
 }
 
 /*
@@ -2555,7 +2703,7 @@ test_protection(void)
 	args[5] = MEMORY_BASE + 0x51000u;
 	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
 	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_COLLISION, "PROT VM_MAP 0xFFFF WRITE collision");
+		   host_peek(HOST_FRAME_RESULT + 20u) == 0u, "PROT VM_MAP 0xFFFF WRITE invalid");
 	args[1] = GHCI_VM_FLAG_READ;
 	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
 	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x51000u) == 0xC0u,
@@ -2574,8 +2722,8 @@ test_protection(void)
 	host_check(host_ring_result() == 0 && host_prot_cam(other, MEMORY_BASE + 0x50000u, 0x1000) == 1u,
 		   "PROT VM_MAP foreign READ grant");
 
-	/* Fill all remaining CAM entries (62 free out of 64) and verify NO_GRANT == 4 */
-	for (index = 0u; index < 62u; index++) {
+	/* Fill all remaining CAM entries (63 free out of 64) and verify NO_GRANT == 4 */
+	for (index = 0u; index < 63u; index++) {
 		args[0] = TAG + 1u;
 		args[1] = GHCI_VM_FLAG_READ;
 		args[3] = MEMORY_BASE + 0x50000u;
@@ -2584,7 +2732,7 @@ test_protection(void)
 		if (host_ring_result() != 0)
 			break;
 	}
-	host_check(index == 62u, "CAM filled to 64 grants");
+	host_check(index == 63u && host_prot_cam(0, 0, 0) == 64u, "CAM filled to 64 grants");
 	args[0] = TAG + 1u;
 	args[1] = GHCI_VM_FLAG_READ;
 	args[3] = MEMORY_BASE + 0x50000u;

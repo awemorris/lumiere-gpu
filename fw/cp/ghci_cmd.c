@@ -16,7 +16,14 @@
 #include "ghci_regs.h"
 #include "atg1_regs.h"
 
+/*
+ * The count of session binds the firmware has issued, in the units of
+ * HW_BIND_EPOCH; valid once bind_epoch_known is set.  The hardware counter
+ * moves when the sequencer executes the bind's SESSION µop, which may be
+ * later than the firmware's emit, and only the board reset sets it back.
+ */
 static uint32_t last_bind_epoch = 0u;
+static uint32_t bind_epoch_known = 0u;
 static uint32_t mmu_enabled = 0u;
 static uint32_t in_render_pass = 0u;
 static uint32_t bound_session_dropped = 0u;
@@ -381,7 +388,11 @@ ghci_reset_all_state(
 		fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, 0u);
 		fw_emit_set(GHCI_S_ATTR_DST + i, 0u);
 		fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0u);
-		fw_emit_set(GHCI_S_TU + 16u * i, 0u);
+		/*
+		 * No write to the TU slot window (GHCI_S_TU): the GHCI 1.0 paths
+		 * do not use it, and a write switches the TU to the legacy
+		 * descriptor mode.
+		 */
 	}
 	for (i = 0u; i < 6u; i++)
 		fw_emit_set(GHCI_S_VIEWPORT + i, 0u);
@@ -481,12 +492,40 @@ ghci_copy_in(
 	return 0;
 }
 
+/* Takes the hardware's bind count as the firmware's own at first use. */
+static void
+ghci_bind_epoch_init(void)
+{
+	if (bind_epoch_known != 0u)
+		return;
+	last_bind_epoch = hw_read(HW_BIND_EPOCH);
+	bind_epoch_known = 1u;
+}
+
+#ifdef FW_HOST
+/* Forgets the bind count, as a firmware start does (the host tests). */
+void
+fw_ghci_bind_epoch_forget(void)
+{
+	bind_epoch_known = 0u;
+	last_bind_epoch = 0u;
+}
+#endif
+
+/*
+ * A bind that the firmware did not issue (the counter is past the
+ * firmware's) resets the state; a counter that has not yet caught up with
+ * the firmware's own binds, or was set back by a board reset, does not.
+ */
 static void
 ghci_sync_session_state(
 	uint32_t tag)
 {
-	uint32_t epoch = hw_read(HW_BIND_EPOCH);
-	if (epoch == last_bind_epoch)
+	uint32_t epoch;
+
+	ghci_bind_epoch_init();
+	epoch = hw_read(HW_BIND_EPOCH);
+	if ((int32_t)(epoch - last_bind_epoch) <= 0)
 		return;
 	last_bind_epoch = epoch;
 	ghci_reset_all_state(tag, 0u, 0);
@@ -1780,12 +1819,15 @@ fw_cmd_bind_session_packet(
 		}
 	}
 	{
-		uint32_t old_epoch = hw_read(HW_BIND_EPOCH);
+		uint32_t old_epoch;
 		uint32_t spin = 0u;
+
+		ghci_bind_epoch_init();
+		old_epoch = hw_read(HW_BIND_EPOCH);
 		ghci_reset_all_state(command->tag, session_id, 1);
+		last_bind_epoch++;
 		while (hw_read(HW_BIND_EPOCH) == old_epoch && spin < 1000000u)
 			spin++;
-		last_bind_epoch = hw_read(HW_BIND_EPOCH);
 	}
 }
 

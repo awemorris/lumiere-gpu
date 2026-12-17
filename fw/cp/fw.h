@@ -558,6 +558,9 @@ uint32_t fw_prot_hw_tag(uint32_t tag);
 void fw_prot_mark_faulted(uint32_t session_id);
 int fw_prot_is_faulted(uint32_t session_id);
 void fw_ghci_mark_faulted(void);
+#ifdef FW_HOST
+void fw_ghci_bind_epoch_forget(void);
+#endif
 uint32_t ghci_bound_session(void);
 int ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word);
 int fw_prot_open(uint32_t tag);
