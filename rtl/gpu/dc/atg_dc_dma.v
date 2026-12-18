@@ -67,8 +67,8 @@ module atg_dc_dma #(
 	output wire idle,
 	output wire done,
 	output reg err,
-	output reg [31:0] scan_sum,
-	output reg [31:0] scan_words,
+	output wire [31:0] scan_sum,
+	output wire [31:0] scan_words,
 	/* AMB client port (design §4.1) */
 	output reg req_valid,
 `ifdef SYNTH_ASIC
@@ -1562,43 +1562,31 @@ module atg_dc_dma #(
 		end
 	endgenerate
 `else
-	localparam integer GRP_LO = (NUM_L_SLICES > 16) ? 16 : NUM_L_SLICES;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
-		else if (abort_rsp_k0)
-			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
-		else
-			rsp_keep_grp[GRP_LO-1:0] <= {GRP_LO{keep_in}};
-	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			rsp_err_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
-		else if (abort_rsp_e0)
-			rsp_err_grp[GRP_LO-1:0] <= {GRP_LO{1'b0}};
-		else
-			rsp_err_grp[GRP_LO-1:0] <= {GRP_LO{keep_in && rsp_error}};
-	end
+	/* One always per register (a slice driven from two async-reset always
+	 * blocks is a held set/reset flop to Vivado); slices 16 and up keep
+	 * their own abort copy. */
+	wire [NUM_L_SLICES-1:0] rsp_keep_grp_nx, rsp_err_grp_nx;
+	genvar gg;
 	generate
-	if (NUM_L_SLICES > 16) begin : g_rsp_hi
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
-				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
-			else if (abort_rsp_k1)
-				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
-			else
-				rsp_keep_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){keep_in}};
+		for (gg = 0; gg < NUM_L_SLICES; gg = gg + 1) begin : g_rsp_grp
+			wire ab_k = (gg < 16) ? abort_rsp_k0 : abort_rsp_k1;
+			wire ab_e = (gg < 16) ? abort_rsp_e0 : abort_rsp_e1;
+			assign rsp_keep_grp_nx[gg] = !ab_k && keep_in;
+			assign rsp_err_grp_nx[gg]  = !ab_e && keep_in && rsp_error;
 		end
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
-				rsp_err_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
-			else if (abort_rsp_e1)
-				rsp_err_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){1'b0}};
-			else
-				rsp_err_grp[NUM_L_SLICES-1:16] <= {(NUM_L_SLICES-16){keep_in && rsp_error}};
-		end
-	end
 	endgenerate
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rsp_keep_grp <= {NUM_L_SLICES{1'b0}};
+		else
+			rsp_keep_grp <= rsp_keep_grp_nx;
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rsp_err_grp <= {NUM_L_SLICES{1'b0}};
+		else
+			rsp_err_grp <= rsp_err_grp_nx;
+	end
 `endif
 	always @(posedge clk) begin
 		rsp_rdata_q <= rsp_rdata;
@@ -1640,6 +1628,9 @@ module atg_dc_dma #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
+`ifndef SYNTH_ASIC
+			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
+`endif
 `ifdef SYNTH_ASIC
 		end else if (abort_d1_l1) begin
 			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
@@ -2001,7 +1992,8 @@ module atg_dc_dma #(
 	/* The unpacker. */
 	reg up_active;
 	reg [15:0] up_row, up_x;
-	(* max_fanout = 16 *) reg [5:0] up_idx;
+	(* max_fanout = 16 *) reg [2:0] up_idx_lo, up_idx_hi;
+	wire [5:0] up_idx = {up_idx_hi, up_idx_lo};
 	/* FIXED_VGA: 32 bpp only, so the RGB565 paths are constant and trimmed. */
 	wire f_16_u = (FIXED_VGA != 0) ? 1'b0 : f_16;
 	wire f_16_lo0_u = (FIXED_VGA != 0) ? 1'b0 : f_16_lo0;
@@ -2087,7 +2079,8 @@ module atg_dc_dma #(
 	reg ppl_match_r;
 	wire ppl_match = ppl_match_r;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] up_idx_m;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] up_idx_m_lo, up_idx_m_hi;
+	wire [5:0] up_idx_m = {up_idx_m_hi, up_idx_m_lo};
 `ifdef SYNTH_KINTEX7
 	wire row_end_pop, row_end_x, row_end_idx0, row_end_idx1, row_end_row, row_end_act;
 	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rep  (.I0(row_end), .O(row_end_pop));
@@ -2352,17 +2345,18 @@ module atg_dc_dma #(
 `endif
 
 	/* Pipelined pixel accumulator (Rule 1 & Rule 4) */
-	reg [31:0] sum_px;
+	reg [15:0] sum_px_lo, sum_px_hi;
+	wire [31:0] sum_px = {sum_px_hi, sum_px_lo};
 	(* keep = "true" *) reg sum_push, sum_push_lo, sum_push_hi;
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg sum_push_m0, sum_push_m1, sum_push_m2, push_w_m0, push_w_m1, push_w_m2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			sum_px[15:0]  <= 16'd0;
-			sum_px[31:16] <= 16'd0;
+			sum_px_lo  <= 16'd0;
+			sum_px_hi <= 16'd0;
 		end else begin
-			sum_px[15:0]  <= px_data[15:0];
-			sum_px[31:16] <= px_data[31:16];
+			sum_px_lo  <= px_data[15:0];
+			sum_px_hi <= px_data[31:16];
 		end
 	end
 	always @(posedge clk or negedge rst_n) begin
@@ -2383,20 +2377,20 @@ module atg_dc_dma #(
 `else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			sum_px[15:0] <= 16'd0;
+			sum_px_lo <= 16'd0;
 		end else if (abort_spx_l) begin
-			sum_px[15:0] <= 16'd0;
+			sum_px_lo <= 16'd0;
 		end else begin
-			sum_px[15:0] <= px_data[15:0];
+			sum_px_lo <= px_data[15:0];
 		end
 	end
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			sum_px[31:16] <= 16'd0;
+			sum_px_hi <= 16'd0;
 		end else if (abort_spx_h) begin
-			sum_px[31:16] <= 16'd0;
+			sum_px_hi <= 16'd0;
 		end else begin
-			sum_px[31:16] <= px_data[31:16];
+			sum_px_hi <= px_data[31:16];
 		end
 	end
 	always @(posedge clk or negedge rst_n) begin
@@ -2416,7 +2410,10 @@ module atg_dc_dma #(
 	end
 `endif
 
-	(* max_fanout = 16 *) reg [31:0] sum_acc, words_acc;
+	/* Halves written by their own always blocks. */
+	(* max_fanout = 16 *) reg [15:0] sum_acc_lo, sum_acc_hi, words_acc_lo, words_acc_hi;
+	wire [31:0] sum_acc = {sum_acc_hi, sum_acc_lo};
+	wire [31:0] words_acc = {words_acc_hi, words_acc_lo};
 	reg sum_c16_q, words_c16_q;
 `ifdef SYNTH_ASIC
 	(* keep = "true", equivalent_register_removal = "no" *) reg sum_c16_sc0, sum_c16_sc1;
@@ -2598,79 +2595,84 @@ module atg_dc_dma #(
 `endif
 	end
 
+	/* Halves written by their own always blocks. */
+	reg [15:0] scan_sum_lo, scan_sum_hi, scan_words_lo, scan_words_hi;
+	assign scan_sum = {scan_sum_hi, scan_sum_lo};
+	assign scan_words = {scan_words_hi, scan_words_lo};
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			scan_sum[15:0] <= 16'd0;
+			scan_sum_lo <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[6]) scan_sum[10:0]  <= sum_acc[10:0];
-			if (abort_d1_acc[7]) scan_sum[15:11] <= sum_acc[15:11];
+			if (abort_d1_acc[6]) scan_sum_lo[10:0]  <= sum_acc[10:0];
+			if (abort_d1_acc[7]) scan_sum_lo[15:11] <= sum_acc[15:11];
 		end
 `else
 		else if (abort_scan_l)
-			scan_sum[15:0] <= sum_acc[15:0];
+			scan_sum_lo <= sum_acc[15:0];
 `endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			scan_sum[31:16] <= 16'd0;
+			scan_sum_hi <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[7]) scan_sum[23:16] <= sum_c16_sc0 ? scan_sum_hi_p1[7:0]  : sum_acc[23:16];
-			if (abort_d1_acc[8]) scan_sum[31:24] <= sum_c16_sc1 ? scan_sum_hi_p1[15:8] : sum_acc[31:24];
+			if (abort_d1_acc[7]) scan_sum_hi[7:0] <= sum_c16_sc0 ? scan_sum_hi_p1[7:0]  : sum_acc[23:16];
+			if (abort_d1_acc[8]) scan_sum_hi[15:8] <= sum_c16_sc1 ? scan_sum_hi_p1[15:8] : sum_acc[31:24];
 		end
 `else
 		else if (abort_scan_h)
-			scan_sum[31:16] <= sum_c16_q ? scan_sum_hi_p1 : sum_acc[31:16];
+			scan_sum_hi <= sum_c16_q ? scan_sum_hi_p1 : sum_acc[31:16];
 `endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			scan_words[15:0] <= 16'd0;
+			scan_words_lo <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[9])  scan_words[10:0]  <= words_acc[10:0];
-			if (abort_d1_acc[10]) scan_words[15:11] <= words_acc[15:11];
+			if (abort_d1_acc[9])  scan_words_lo[10:0]  <= words_acc[10:0];
+			if (abort_d1_acc[10]) scan_words_lo[15:11] <= words_acc[15:11];
 		end
 `else
 		else if (abort_sw_l)
-			scan_words[15:0] <= words_acc[15:0];
+			scan_words_lo <= words_acc[15:0];
 `endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			scan_words[31:16] <= 16'd0;
+			scan_words_hi <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[10]) scan_words[23:16] <= words_c16_sc0 ? scan_words_hi_p1[7:0]  : words_acc[23:16];
-			if (abort_d1_acc[11]) scan_words[31:24] <= words_c16_sc1 ? scan_words_hi_p1[15:8] : words_acc[31:24];
+			if (abort_d1_acc[10]) scan_words_hi[7:0] <= words_c16_sc0 ? scan_words_hi_p1[7:0]  : words_acc[23:16];
+			if (abort_d1_acc[11]) scan_words_hi[15:8] <= words_c16_sc1 ? scan_words_hi_p1[15:8] : words_acc[31:24];
 		end
 `else
 		else if (abort_sw_h)
-			scan_words[31:16] <= words_c16_q ? scan_words_hi_p1 : words_acc[31:16];
+			scan_words_hi <= words_c16_q ? scan_words_hi_p1 : words_acc[31:16];
 `endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			sum_acc[15:0] <= 16'd0;
+			sum_acc_lo <= 16'd0;
 			sum_c16_q     <= 1'b0;
 `ifdef SYNTH_ASIC
 			sum_c16_sc0 <= 1'b0;
 			sum_c16_sc1 <= 1'b0;
 		end else begin
-			if (abort_d1_acc[0])      sum_acc[11:0]  <= 12'd0;
-			else if (sum_push_m0 && !abort_v[3]) sum_acc[11:0]  <= sum_next[11:0];
+			if (abort_d1_acc[0])      sum_acc_lo[11:0]  <= 12'd0;
+			else if (sum_push_m0 && !abort_v[3]) sum_acc_lo[11:0]  <= sum_next[11:0];
 			if (abort_d1_acc[1]) begin
-				sum_acc[15:12] <= 4'd0;
+				sum_acc_lo[15:12] <= 4'd0;
 				sum_c16_q      <= 1'b0;
 				sum_c16_sc0    <= 1'b0;
 				sum_c16_sc1    <= 1'b0;
 			end else if (sum_push_m1 && !abort_v[4]) begin
-				sum_acc[15:12] <= sum_next[15:12];
+				sum_acc_lo[15:12] <= sum_next[15:12];
 				sum_c16_q      <= sum_c16_w;
 				sum_c16_sc0    <= sum_c16_w;
 				sum_c16_sc1    <= sum_c16_w;
@@ -2678,10 +2680,10 @@ module atg_dc_dma #(
 		end
 `else
 		end else if (abort_sum_l) begin
-			sum_acc[15:0] <= 16'd0;
+			sum_acc_lo <= 16'd0;
 			sum_c16_q     <= 1'b0;
 		end else if (sum_push_lo) begin
-			sum_acc[15:0] <= sum_next[15:0];
+			sum_acc_lo <= sum_next[15:0];
 			sum_c16_q     <= sum_c16_w;
 		end
 `endif
@@ -2689,55 +2691,55 @@ module atg_dc_dma #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			sum_acc[31:16] <= 16'd0;
+			sum_acc_hi <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[1])      sum_acc[23:16] <= 8'd0;
-			else if (sum_push_m1 && !abort_v[4]) sum_acc[23:16] <= sum_next[23:16];
-			if (abort_d1_acc[2])      sum_acc[31:24] <= 8'd0;
-			else if (sum_push_m2 && !abort_v[5]) sum_acc[31:24] <= sum_next[31:24];
+			if (abort_d1_acc[1])      sum_acc_hi[7:0] <= 8'd0;
+			else if (sum_push_m1 && !abort_v[4]) sum_acc_hi[7:0] <= sum_next[23:16];
+			if (abort_d1_acc[2])      sum_acc_hi[15:8] <= 8'd0;
+			else if (sum_push_m2 && !abort_v[5]) sum_acc_hi[15:8] <= sum_next[31:24];
 		end
 `else
 		else if (abort_sum_h)
-			sum_acc[31:16] <= 16'd0;
+			sum_acc_hi <= 16'd0;
 		else if (sum_push_hi)
-			sum_acc[31:16] <= sum_next[31:16];
+			sum_acc_hi <= sum_next[31:16];
 `endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			words_acc[15:0] <= 16'd0;
+			words_acc_lo <= 16'd0;
 			words_c16_q     <= 1'b0;
 `ifdef SYNTH_ASIC
 			words_c16_hi  <= 1'b0;
 			words_c16_sc0 <= 1'b0;
 			words_c16_sc1 <= 1'b0;
 		end else begin
-			if (abort_d1_acc[3])      words_acc[3:0]  <= 4'd0;
-			else if (push_w_m0 && !abort_v[5]) words_acc[3:0]  <= words_inc[3:0];
+			if (abort_d1_acc[3])      words_acc_lo[3:0]  <= 4'd0;
+			else if (push_w_m0 && !abort_v[5]) words_acc_lo[3:0]  <= words_inc[3:0];
 			if (abort_d1_acc[4]) begin
-				words_acc[14:4] <= 11'd0;
+				words_acc_lo[14:4] <= 11'd0;
 				words_c16_q     <= 1'b0;
 				words_c16_hi    <= 1'b0;
 				words_c16_sc0   <= 1'b0;
 				words_c16_sc1   <= 1'b0;
 			end else if (push_w_m1 && !abort_v[6]) begin
-				words_acc[14:4] <= words_inc[14:4];
+				words_acc_lo[14:4] <= words_inc[14:4];
 				words_c16_q     <= words_c16_w;
 				words_c16_hi    <= words_c16_w;
 				words_c16_sc0   <= words_c16_w;
 				words_c16_sc1   <= words_c16_w;
 			end
-			if (abort_d1_acc[5])      words_acc[15] <= 1'b0;
-			else if (push_w_m2 && !abort_v[7]) words_acc[15] <= words_inc[15];
+			if (abort_d1_acc[5])      words_acc_lo[15] <= 1'b0;
+			else if (push_w_m2 && !abort_v[7]) words_acc_lo[15] <= words_inc[15];
 		end
 `else
 		end else if (abort_w_l) begin
-			words_acc[15:0] <= 16'd0;
+			words_acc_lo <= 16'd0;
 			words_c16_q     <= 1'b0;
 		end else if (push_w_lo) begin
-			words_acc[15:0] <= words_inc[15:0];
+			words_acc_lo <= words_inc[15:0];
 			words_c16_q     <= words_c16_w;
 		end
 `endif
@@ -2745,19 +2747,19 @@ module atg_dc_dma #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			words_acc[31:16] <= 16'd0;
+			words_acc_hi <= 16'd0;
 `ifdef SYNTH_ASIC
 		else begin
-			if (abort_d1_acc[5])      words_acc[27:16] <= 12'd0;
-			else if (push_w_m2 && !abort_v[7]) words_acc[27:16] <= words_inc[27:16];
-			if (abort_d1_acc[3])      words_acc[31:28] <= 4'd0;
-			else if (push_w_m0 && !abort_v[2]) words_acc[31:28] <= words_inc[31:28];
+			if (abort_d1_acc[5])      words_acc_hi[11:0] <= 12'd0;
+			else if (push_w_m2 && !abort_v[7]) words_acc_hi[11:0] <= words_inc[27:16];
+			if (abort_d1_acc[3])      words_acc_hi[15:12] <= 4'd0;
+			else if (push_w_m0 && !abort_v[2]) words_acc_hi[15:12] <= words_inc[31:28];
 		end
 `else
 		else if (abort_w_h)
-			words_acc[31:16] <= 16'd0;
+			words_acc_hi <= 16'd0;
 		else if (push_w_hi)
-			words_acc[31:16] <= words_inc[31:16];
+			words_acc_hi <= words_inc[31:16];
 `endif
 	end
 
@@ -2784,8 +2786,8 @@ module atg_dc_dma #(
 `endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			up_idx[2:0]   <= 3'd0;
-			up_idx_m[2:0] <= 3'd0;
+			up_idx_lo   <= 3'd0;
+			up_idx_m_lo <= 3'd0;
 			ppl_match_r   <= 1'b0;
 `ifdef SYNTH_ASIC
 			ppl_match_b   <= 1'b0;
@@ -2804,12 +2806,12 @@ module atg_dc_dma #(
 			end
 
 			if (abort_d2_up[2]) begin
-				up_idx[2:0]     <= 3'd0;
-				up_idx_m[2:0]   <= 3'd0;
+				up_idx_lo     <= 3'd0;
+				up_idx_m_lo   <= 3'd0;
 				up_idx_p1_lo[7] <= 2'd0;
 			end else if (push_v[4]) begin
-				up_idx[2:0]     <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
-				up_idx_m[2:0]   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
+				up_idx_lo     <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
+				up_idx_m_lo   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
 				up_idx_p1_lo[7] <= (row_end_idx[0] || ppl_match_idx[0]) ? 2'd0 : up_idx_inc_b[1:0];
 			end
 
@@ -2853,12 +2855,12 @@ module atg_dc_dma #(
 		end
 `else
 		end else if (abort_idx) begin
-			up_idx[2:0]   <= 3'd0;
-			up_idx_m[2:0] <= 3'd0;
+			up_idx_lo   <= 3'd0;
+			up_idx_m_lo <= 3'd0;
 			ppl_match_r   <= 1'b0;
 		end else if (push_idx_lo) begin
-			up_idx[2:0]   <= row_end_idx0 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[2:0]);
-			up_idx_m[2:0] <= row_end_idx0 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[2:0]);
+			up_idx_lo   <= row_end_idx0 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[2:0]);
+			up_idx_m_lo <= row_end_idx0 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[2:0]);
 			ppl_match_r   <= (row_end_idx0 || ppl_match) ? 1'b0 : (up_idx == ppl_m2);
 		end
 `endif
@@ -2866,25 +2868,25 @@ module atg_dc_dma #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			up_idx[5:3]   <= 3'd0;
-			up_idx_m[5:3] <= 3'd0;
+			up_idx_hi   <= 3'd0;
+			up_idx_m_hi <= 3'd0;
 `ifdef SYNTH_ASIC
 		end else begin
 			if (abort_d2_up[2]) begin
-				up_idx[5:3]   <= 3'd0;
-				up_idx_m[5:3] <= 3'd0;
+				up_idx_hi   <= 3'd0;
+				up_idx_m_hi <= 3'd0;
 			end else if (push_v[4]) begin
-				up_idx[5:3]   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
-				up_idx_m[5:3] <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
+				up_idx_hi   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
+				up_idx_m_hi <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
 			end
 		end
 `else
 		end else if (abort_idx) begin
-			up_idx[5:3]   <= 3'd0;
-			up_idx_m[5:3] <= 3'd0;
+			up_idx_hi   <= 3'd0;
+			up_idx_m_hi <= 3'd0;
 		end else if (push_idx_hi) begin
-			up_idx[5:3]   <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
-			up_idx_m[5:3] <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
+			up_idx_hi   <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
+			up_idx_m_hi <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
 		end
 `endif
 	end

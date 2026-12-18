@@ -240,7 +240,10 @@ module atg_dc_tgen #(
 	/* The counters, and the test pattern's bar and place in it.  running
 	 * rises one cycle after enable with the counters still at the start of
 	 * the vsync line. */
-	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [11:0] h, v, bx;
+	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [11:0] v, bx;
+	/* h's halves are written by their own always blocks. */
+	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [5:0] h_lo, h_hi;
+	wire [11:0] h = {h_hi, h_lo};
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg [11:0] v_p2;
 `endif
@@ -587,22 +590,10 @@ module atg_dc_tgen #(
 	wire hs_c = h >= hss && h < hse;
 `endif
 `ifdef SYNTH_KINTEX7
-	reg vs_c_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			vs_c_r <= 1'b0;
-		else
-			vs_c_r <= (v >= vss && v < vse);
-	end
+	reg vs_c_r;	/* written with v (below): the range of v's next value */
 	wire vs_c = vs_c_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg vs_c_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			vs_c_r <= 1'b0;
-		else
-			vs_c_r <= (v >= vss && v < vse);
-	end
+	reg vs_c_r;	/* written with v (below): the range of v's next value */
 	wire vs_c = vs_c_r;
 `elsif SYNTH_ASIC
 	reg vs_c_r;
@@ -942,7 +933,7 @@ module atg_dc_tgen #(
 `ifdef SYNTH_ASIC
 		end else if (!run_vrr) begin
 `else
-		end else if (!enable) begin
+		end else if (!running) begin
 `endif
 			vrr_flip_latched <= 1'b0;
 		end else begin
@@ -955,17 +946,17 @@ module atg_dc_tgen #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			h[5:0] <= 6'd0;
+			h_lo <= 6'd0;
 `ifdef SYNTH_ASIC
 		end else if (!run_h0) begin
 `else
 		end else if (!running) begin
 `endif
-			h[5:0] <= 6'd0;
+			h_lo <= 6'd0;
 		end else if (h_last_match_h0) begin
-			h[5:0] <= 6'd0;
+			h_lo <= 6'd0;
 		end else begin
-			h[5:0] <= h_inc[5:0];
+			h_lo <= h_inc[5:0];
 		end
 	end
 
@@ -999,29 +990,29 @@ module atg_dc_tgen #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 		else if (!run_h1)
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 		else if (h_last_match_h1)
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 		else
-			h[11:6] <= h_inc[11:6];
+			h_hi <= h_inc[11:6];
 	end
 `else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 			running <= 1'b0;
 		end else if (!enable && (!running || (h_last_match && v_last_match))) begin
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 			running <= 1'b0;
 		end else if (!running) begin
 			running <= 1'b1;
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 		end else if (h_last_match_h1) begin
-			h[11:6] <= 6'd0;
+			h_hi <= 6'd0;
 		end else begin
-			h[11:6] <= h_inc[11:6];
+			h_hi <= h_inc[11:6];
 		end
 	end
 `endif
@@ -1058,6 +1049,27 @@ module atg_dc_tgen #(
 `else
 	wire [11:0] v_step_val = vrr_hold_v ? vss : (v_last_match ? 12'd0 : v_inc);
 `endif
+	/* vs_c_r follows the value v takes (the v always block below), so it is
+	 * the range of the counters' v in the same cycle as hs_c and de_c. */
+`ifdef SYNTH_KINTEX7
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			vs_c_r <= 1'b0;
+		else if (!running)
+			vs_c_r <= (p1_vss >= vss && p1_vss < vse);
+		else if (v_step)
+			vs_c_r <= (v_step_val >= vss && v_step_val < vse);
+	end
+`elsif SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			vs_c_r <= 1'b0;
+		else if (!running)
+			vs_c_r <= (p1_vss >= vss && p1_vss < vse);
+		else if (v_step)
+			vs_c_r <= (v_step_val >= vss && v_step_val < vse);
+	end
+`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1083,7 +1095,7 @@ module atg_dc_tgen #(
 				v_p2[11:6] <= v_step_val_p2_hi;
 		end
 `else
-		end else if (!enable)
+		end else if (!running)
 			v <= p1_vss;
 		else if (v_step)
 			v <= v_step_val;
@@ -1096,7 +1108,7 @@ module atg_dc_tgen #(
 `ifdef SYNTH_ASIC
 		else if (!run_vrr)
 `else
-		else if (!enable)
+		else if (!running)
 `endif
 			vrr_lines <= 12'd0;
 		else if (vrr_step)
@@ -1106,7 +1118,7 @@ module atg_dc_tgen #(
 `ifdef SYNTH_ASIC
 	wire bx_clr = !run_bx || h_last_match_b;
 `else
-	wire bx_clr = !enable || !running || h_last_match_b;
+	wire bx_clr = !running || h_last_match_b;
 `endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)

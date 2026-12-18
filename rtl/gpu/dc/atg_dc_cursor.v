@@ -616,6 +616,8 @@ module atg_dc_cursor #(
 	endgenerate
 `endif
 
+	/* The FPGA branches' write enables are LUT3s of {I2, I1, I0} = {wp[1],
+	 * wp[0], push}: entry n is written at INIT bit 2n + 1. */
 	genvar gff;
 	generate
 	for (gff = 0; gff < NUM_FF_SLICES; gff = gff + 1) begin : g_ff_slice
@@ -624,8 +626,8 @@ module atg_dc_cursor #(
 		wire ff_we0_g, ff_we1_g, ff_we2_g, ff_we3_g, ff_err_g;
 		wire [1:0] ff_rp_g;
 		(* keep = "true" *) LUT3 #(.INIT(8'h02)) u_we0 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we0_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we1 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we1_g));
-		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we2 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we2_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h08)) u_we1 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we1_g));
+		(* keep = "true" *) LUT3 #(.INIT(8'h20)) u_we2 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we2_g));
 		(* keep = "true" *) LUT3 #(.INIT(8'h80)) u_we3 (.I0(ff_push_t[FT_IDX]), .I1(ff_wp_t[FT_IDX][0]), .I2(ff_wp_t[FT_IDX][1]), .O(ff_we3_g));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_eg  (.I0(ff_err_t[FT_IDX]), .O(ff_err_g));
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_rg0 (.I0(ff_rp_t[FT_IDX][0]), .O(ff_rp_g[0]));
@@ -650,8 +652,8 @@ module atg_dc_cursor #(
 		wire ff_we0_g, ff_we1_g, ff_we2_g, ff_we3_g, ff_err_g;
 		wire [1:0] ff_rp_g;
 		assign ff_we0_g = |(((8'h02) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
-		assign ff_we1_g = |(((8'h20) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
-		assign ff_we2_g = |(((8'h08) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
+		assign ff_we1_g = |(((8'h08) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
+		assign ff_we2_g = |(((8'h20) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
 		assign ff_we3_g = |(((8'h80) >> ({ff_wp_t[FT_IDX][1], ff_wp_t[FT_IDX][0], ff_push_t[FT_IDX]})) & 1'b1);
 		assign ff_err_g = ff_err_t[FT_IDX];
 		assign ff_rp_g[0] = ff_rp_t[FT_IDX][0];
@@ -2395,7 +2397,7 @@ module atg_dc_cursor #(
 	wire [1:0]  st2a_in_fmt = st1e_fmt;
 	wire unused_pe_s1b_pa = &{1'b0, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2};
 `else
-	reg [15:0] st1b_pa0, st1b_pa1, st1b_pa2;
+	wire [15:0] st1b_pa0, st1b_pa1, st1b_pa2;
 	reg [7:0] st1b_c0, st1b_c1, st1b_c2;
 	reg [15:0] st1b_px_lo, st1b_px_hi;
 	reg st1b_valid, st1b_in;
@@ -2417,26 +2419,43 @@ module atg_dc_cursor #(
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			st1b_pa0 <= 16'd0;
-		else if (pe_s1b_pa0)
-			st1b_pa0 <= st1_pa[0];
-	end
+	/* The products of stage 1b: with LAT 1 the multiplies end at stage 1
+	 * and are registered here; with LAT 2 (the FPGA's DSP, MREG and PREG)
+	 * the multiplier's second register, enabled with pipe_en (equal to
+	 * pipe_en_1: copies of one skid ready), is this stage. */
+	generate
+	if (CURSOR_MUL_LAT == 1) begin : g_s1b_pa
+		reg [15:0] r_pa0, r_pa1, r_pa2;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_pa0 <= 16'd0;
+			else if (pe_s1b_pa0)
+				r_pa0 <= st1_pa[0];
+		end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			st1b_pa1 <= 16'd0;
-		else if (pe_s1b_pa1)
-			st1b_pa1 <= st1_pa[1];
-	end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_pa1 <= 16'd0;
+			else if (pe_s1b_pa1)
+				r_pa1 <= st1_pa[1];
+		end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			st1b_pa2 <= 16'd0;
-		else if (pe_s1b_pa2)
-			st1b_pa2 <= st1_pa[2];
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_pa2 <= 16'd0;
+			else if (pe_s1b_pa2)
+				r_pa2 <= st1_pa[2];
+		end
+		assign st1b_pa0 = r_pa0;
+		assign st1b_pa1 = r_pa1;
+		assign st1b_pa2 = r_pa2;
+	end else begin : g_s1b_pa_dsp
+		assign st1b_pa0 = st1_pa[0];
+		assign st1b_pa1 = st1_pa[1];
+		assign st1b_pa2 = st1_pa[2];
+		wire unused_pe_s1b_pa = &{1'b0, pe_s1b_pa0, pe_s1b_pa1, pe_s1b_pa2};
 	end
+	endgenerate
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

@@ -326,8 +326,13 @@ module atg_dc_cursor_tb;
 		/*
 		 * The DUT's own blenders, with its cursor pixel and primary pixel
 		 * registers set from here (no pixel is accepted meanwhile, so the
-		 * DUT does not write them).
+		 * DUT does not write them).  The generic branch has them (the
+		 * pipelined FPGA and ASIC branches are checked by the frames).
 		 */
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+`else
 		dut.q = 32'd0;
 		for (i = 0; i < 65536; i = i + 1) begin
 			dut.s_px = {16'd0, i[15:0]};
@@ -338,6 +343,7 @@ module atg_dc_cursor_tb;
 				i = 65536;
 			end
 		end
+`endif
 		format = 2'd0;
 		if (errors == e0)
 			$display("PASS atg_dc_cursor.fmt");

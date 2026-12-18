@@ -163,6 +163,23 @@ module atg_dc_tgen_tb;
 		end
 	endtask
 
+	/* Clears enable and waits until the counters have stopped: the frame in
+	 * progress is finished first (TEST_PATTERN and FORMAT are taken while
+	 * stopped). */
+	task stop;
+		integer n;
+		begin
+			enable = 0;
+			n = 0;
+			while (dut.running && n < 4000000) begin
+				@(posedge clk);
+				n = n + 1;
+			end
+			if (dut.running) fail("stop", n, 0);
+			@(posedge clk);
+		end
+	endtask
+
 	integer x, y, prev;
 	reg [31:0] first;
 	reg [23:0] want;
@@ -181,7 +198,7 @@ module atg_dc_tgen_tb;
 			enable = 1;
 			check_mode("64x16", 64, 4, 8, 4, 16, 2, 2, 3);
 			check_hsync_place("64x16", 4);
-			enable = 0;
+			stop;
 		end else begin
 			set_timing(640, 16, 96, 48, 480, 10, 2, 33, 0);
 			hpol = 0;
@@ -191,8 +208,7 @@ module atg_dc_tgen_tb;
 			check_mode("640x480", 640, 16, 96, 48, 480, 10, 2, 33);
 			check_hsync_place("640x480", 16);
 			if (line !== 12'd0 && line > 12'd524) fail("line range", line, 0);
-			enable = 0;
-			@(posedge clk);
+			stop;
 			set_timing(1280, 110, 40, 220, 720, 5, 5, 20, 3);
 			hpol = 1;
 			vpol = 1;
@@ -202,7 +218,7 @@ module atg_dc_tgen_tb;
 			enable = 1;
 			check_mode("720p", 1280, 110, 40, 220, 720, 5, 5, 20);
 			check_hsync_place("720p", 110);
-			enable = 0;
+			stop;
 		end
 		if (errors == e0)
 			$display("PASS atg_dc_tgen.timing");
@@ -236,8 +252,7 @@ module atg_dc_tgen_tb;
 		end
 		if (first - 32'h00100000 != 32'd160) fail("drained pixels", first - 32'h00100000, 160);
 		if (n_under != 0) fail("no underflow", n_under, 0);
-		enable = 0;
-		@(posedge clk);
+		stop;
 		/* Formats on a constant source. */
 		count_src = 0;
 		for (k = 1; k < 3; k = k + 1) begin
@@ -249,8 +264,7 @@ module atg_dc_tgen_tb;
 			@(negedge clk);
 			want = k == 1 ? 24'h996633 : {5'b01100, 3'b011, 6'b110100, 2'b11, 5'b11001, 3'b110};
 			if (rgb !== want) fail("format", rgb, want);
-			enable = 0;
-			@(posedge clk);
+			stop;
 		end
 		format = 2'd0;
 		count_src = 1;
@@ -289,9 +303,8 @@ module atg_dc_tgen_tb;
 		k = px_data;
 		@(negedge de);
 		if (px_data !== k) fail("no pop in TEST_PATTERN", px_data - k, 0);
-		enable = 0;
+		stop;
 		test_pattern = 0;
-		@(posedge clk);
 		if (errors == e0)
 			$display("PASS atg_dc_tgen.pattern");
 
@@ -316,8 +329,7 @@ module atg_dc_tgen_tb;
 		@(negedge clk);
 		if (rgb !== 24'd0) fail("underflow black", rgb, 0);
 		px_valid = 1;
-		enable = 0;
-		@(posedge clk);
+		stop;
 		if (errors == e0)
 			$display("PASS atg_dc_tgen.underflow");
 

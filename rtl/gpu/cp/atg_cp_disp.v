@@ -1230,7 +1230,14 @@ module atg_cp_disp #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			i2c_dma_last_r <= 1'b0;
 			i2c_dma_rd_last_r <= 1'b0;
+			md_invalid_desc_r <= 1'b0; md_supported_r <= 1'b0;
+			md_match0_r <= 1'b0; md_match1_r <= 1'b0;
+			md_hfp_r <= 16'd0; md_hsync_r <= 16'd0; md_hbp_r <= 16'd0;
+			md_vfp_r <= 16'd0; md_vsync_r <= 16'd0; md_vbp_r <= 16'd0;
 `endif
+			md_prog_psel <= 1'b0; md_prog_flags <= 2'd0;
+			md_prog_hfp <= 16'd0; md_prog_hs <= 16'd0; md_prog_hbp <= 16'd0;
+			md_prog_vfp <= 16'd0; md_prog_vs <= 16'd0; md_prog_vbp <= 16'd0;
 			i2c_status_r <= 16'd0; i2c_sub_st <= 3'd0; i2c_step_id <= 3'd0; i2c_last_byte_r <= 1'b0;
 			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
 			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;

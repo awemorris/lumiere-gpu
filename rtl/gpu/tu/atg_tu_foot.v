@@ -265,6 +265,10 @@ module atg_tu_foot #(
 	wire               a_j1_ci     = (LAT >= 5) ? r_pre_j1_ci     : (lin && cv[7]);
 	wire [15:0]        a_fuv       = (LAT >= 5) ? r_pre_fuv       : s0_fuv;
 	wire [7:0]         a_fw        = (LAT >= 5) ? r_pre_fw        : s0_fw;
+	/* The second column and row add the offsets of the same stage as the
+	 * first's (u_i0, u_j0 take r_pre_du/dv's through pre_du/dv_adj_w). */
+	wire signed [23:0] a_du        = (LAT >= 5) ? r_pre_du        : du;
+	wire signed [23:0] a_dv        = (LAT >= 5) ? r_pre_dv        : dv;
 
 	generate
 	if (ENABLE_3D_CUBE) begin : g_ki_zd
@@ -293,11 +297,11 @@ module atg_tu_foot #(
 		assign j1 = j0;
 		assign carry_unused[7] = 1'b0;
 		assign carry_unused[8] = 1'b0;
-		wire unused_ij1 = &{1'b0, a_cu_int_i1, a_cv_int_j1, a_i1_ci, a_j1_ci};
+		wire unused_ij1 = &{1'b0, a_cu_int_i1, a_cv_int_j1, a_i1_ci, a_j1_ci, a_du, a_dv};
 	end else begin : g_ij1
-		am_add #(.W(24)) u_i1 (.a(a_cu_int_i1), .b(du), .ci(a_i1_ci), .s(i1),
+		am_add #(.W(24)) u_i1 (.a(a_cu_int_i1), .b(a_du), .ci(a_i1_ci), .s(i1),
 			.co(carry_unused[7]));
-		am_add #(.W(24)) u_j1 (.a(a_cv_int_j1), .b(dv), .ci(a_j1_ci), .s(j1),
+		am_add #(.W(24)) u_j1 (.a(a_cv_int_j1), .b(a_dv), .ci(a_j1_ci), .s(j1),
 			.co(carry_unused[8]));
 	end
 	endgenerate

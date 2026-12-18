@@ -72,6 +72,15 @@ module atg_dc_wsi_tb;
 		.out_b(hdr_out_b)
 	);
 
+	/* The inputs of a unit test are held: wait out the unit's latency (the
+	 * FPGA and ASIC branches pipeline the multiplies and the LUT deeper than
+	 * the generic one). */
+	task settle;
+		begin
+			repeat (16) @(posedge pclk);
+		end
+	endtask
+
 	task test_hdr;
 		begin
 			$display("--- Testing HDR10 Pipeline (atg_dc_hdr) ---");
@@ -80,8 +89,7 @@ module atg_dc_wsi_tb;
 			hdr_in_r = 10'd500;
 			hdr_in_g = 10'd600;
 			hdr_in_b = 10'd700;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (hdr_out_r != 10'd500 || hdr_out_g != 10'd600 || hdr_out_b != 10'd700)
 				fail("HDR passthrough mismatch");
 
@@ -91,8 +99,7 @@ module atg_dc_wsi_tb;
 			hdr_in_r = 10'd0;
 			hdr_in_g = 10'd0;
 			hdr_in_b = 10'd0;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (hdr_out_r != 10'd0 || hdr_out_g != 10'd0 || hdr_out_b != 10'd0)
 				fail("HDR zero level mismatch");
 
@@ -100,8 +107,7 @@ module atg_dc_wsi_tb;
 			hdr_in_r = 10'd1023;
 			hdr_in_g = 10'd1023;
 			hdr_in_b = 10'd1023;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (hdr_out_r < 10'd1000 || hdr_out_g < 10'd1000 || hdr_out_b < 10'd1000)
 				fail("HDR peak white conversion mismatch");
 
@@ -109,8 +115,7 @@ module atg_dc_wsi_tb;
 			hdr_in_r = 10'd512;
 			hdr_in_g = 10'd512;
 			hdr_in_b = 10'd512;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			/* ST 2084 PQ value for 512 is approximately 9-10 out of 1023 (100 cd/m2 out of 10000) */
 			if (hdr_out_r < 10'd5 || hdr_out_r > 10'd20)
 				fail("HDR mid-gray PQ curve mapping mismatch");
@@ -189,24 +194,21 @@ module atg_dc_wsi_tb;
 			/* Point outside overlay window (5, 5) -> must output primary */
 			p2_cur_x = 12'd5;
 			p2_cur_y = 12'd5;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (p2_out_rgb != 24'h0000FF)
 				fail("Plane 2 outside window should output primary");
 
 			/* Point inside overlay window (15, 15) -> must output overlay green */
 			p2_cur_x = 12'd15;
 			p2_cur_y = 12'd15;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (p2_out_rgb != 24'h00FF00)
 				fail("Plane 2 inside window should output overlay RGB");
 
 			/* Test Color Keying: set colorkey to green (0x00FF00) */
 			p2_ck_en = 1'b1;
 			p2_ck = 24'h00FF00;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (p2_out_rgb != 24'h0000FF)
 				fail("Plane 2 color key matching should pass through primary");
 
@@ -215,8 +217,7 @@ module atg_dc_wsi_tb;
 			p2_alpha = 8'd128; /* ~50% blend */
 			p2_ov_rgb = 24'hFF0000; /* Red overlay */
 			p2_prim_rgb = 24'h0000FF; /* Blue primary */
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			/* Expected: Red ~ 128, Green ~ 0, Blue ~ 127 */
 			if (p2_out_rgb[23:16] < 8'd120 || p2_out_rgb[23:16] > 8'd135 ||
 			    p2_out_rgb[7:0]   < 8'd120 || p2_out_rgb[7:0]   > 8'd135)
@@ -229,8 +230,7 @@ module atg_dc_wsi_tb;
 			p2_ov_y = 8'd235;
 			p2_ov_u = 8'd128;
 			p2_ov_v = 8'd128;
-			@(posedge pclk);
-			@(posedge pclk);
+			settle;
 			if (p2_out_rgb[23:16] < 8'd230 || p2_out_rgb[15:8] < 8'd230 || p2_out_rgb[7:0] < 8'd230)
 				fail("Plane 2 YUV white conversion mismatch");
 
@@ -436,6 +436,9 @@ module atg_dc_wsi_tb;
 		begin
 			@(negedge clk);
 			d_ridx = addr[7:2];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			@(posedge clk);	/* the read data is registered (REG_RDATA) */
+`endif
 			#1;
 			data = d_rdata;
 		end

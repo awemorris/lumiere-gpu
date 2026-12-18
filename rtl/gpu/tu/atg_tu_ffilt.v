@@ -69,14 +69,29 @@ module atg_tu_ffilt (
 		LOAD1 = 3'd4, DRAIN = 3'd5, FIN = 3'd6, LOAD = 3'd7;
 	/* A step's kind */
 	localparam [1:0] OP_FMA = 2'd0, OP_BYP = 2'd1, OP_GATH = 2'd2;
-	wire [3:0] u_inc_nc;	/* the carries not used */
+	wire [2:0] u_inc_nc;	/* the carries not used */
 	wire [2:0] u_kf_inc_nc;
 	wire u_inc_d_nc, u_inc_e_nc, u_kf_inc_d_nc;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *)
 `endif
 	wire rst_inv = !rst_n;
-	integer i, m;
+	integer i, m, ia;
+
+	/* The bit of rem_empty_cur_r / rol_cur_r that the issue state machine k
+	 * (0-26) uses (g_cur_ce's CUR_IDX; 26 shares 11). */
+	function [3:0] cur_idx(input integer k);
+		begin
+			if (k < 16)
+				cur_idx = k[3:0];
+			else if (k == 26)
+				cur_idx = 4'd11;
+			else if (k >= 22)
+				cur_idx = k[3:0] + 4'd6;
+			else
+				cur_idx = k[3:0];
+		end
+	endfunction
 
 	/* The component that swizzle code 3-6 (R, G, B, A) takes, by its bits
 	 * 1:0. */
@@ -548,8 +563,8 @@ module atg_tu_ffilt (
 
 	/* Separate c + 1 (RUN) and kf + 1 (FIN) adders so st/kf never mix into c. */
 	am_add #(.W(2)) u_c_inc    (.a(c),   .b(2'd0), .ci(1'b1), .s(c_inc),    .co(u_inc_nc[0]));
-	am_add #(.W(2)) u_c_b_inc  (.a(c_b), .b(2'd0), .ci(1'b1), .s(c_b_inc),  .co(u_inc_nc[2]));
-	am_add #(.W(2)) u_c_c_inc  (.a(c_c), .b(2'd0), .ci(1'b1), .s(c_c_inc),  .co(u_inc_nc[3]));
+	am_add #(.W(2)) u_c_b_inc  (.a(c_b), .b(2'd0), .ci(1'b1), .s(c_b_inc),  .co(u_inc_nc[1]));
+	am_add #(.W(2)) u_c_c_inc  (.a(c_c), .b(2'd0), .ci(1'b1), .s(c_c_inc),  .co(u_inc_nc[2]));
 	am_add #(.W(2)) u_c_d_inc  (.a(c_d), .b(2'd0), .ci(1'b1), .s(c_d_inc),  .co(u_inc_d_nc));
 	am_add #(.W(2)) u_c_e_inc  (.a(c_e), .b(2'd0), .ci(1'b1), .s(c_e_inc),  .co(u_inc_e_nc));
 	am_add #(.W(2)) u_c_f_inc  (.a(c_f), .b(2'd0), .ci(1'b1), .s(c_f_inc),  .co(u_c_f_nc));
@@ -917,10 +932,10 @@ module atg_tu_ffilt (
 		end else begin
 			load_ce_r[5:0]  <= (st == IDLE && tc_valid) ? 6'h3F : 6'd0;
 			load_ce_r[17:6] <= (st == IDLE && tc_valid) ? 12'd0 : 12'hFFF;
-			for (i = 0; i < 82; i = i + 1)
-				load1_ce_r[i] <= (i[0] ? load_ce_r[7 + (i / 10)] : ~load_ce_r[7 + (i / 10)]);
-			for (i = 0; i < 16; i = i + 1)
-				kfl_ce_r[i] <= ((30 + i / 2) % 2) != 0 ? !load1_ce_r[30 + (i / 2)] : load1_ce_r[30 + (i / 2)];
+			for (ia = 0; ia < 82; ia = ia + 1)
+				load1_ce_r[ia] <= (ia[0] ? load_ce_r[7 + (ia / 10)] : ~load_ce_r[7 + (ia / 10)]);
+			for (ia = 0; ia < 16; ia = ia + 1)
+				kfl_ce_r[ia] <= ((30 + ia / 2) % 2) != 0 ? !load1_ce_r[30 + (ia / 2)] : load1_ce_r[30 + (ia / 2)];
 			acc_clr_p0[7:0]   <= {8{load1_ce_r[30]  && ctl_clr_p}};
 			acc_clr_p0[15:8]  <= {8{!load1_ce_r[31] && ctl_clr_p}};
 			acc_clr_n0[7:0]   <= {8{!load1_ce_r[32] || ctl_clr_n}};
@@ -929,19 +944,19 @@ module atg_tu_ffilt (
 			acc_clr_p1[15:8]  <= {8{!load1_ce_r[35] && !ctl[5]}};
 			acc_clr_n1[7:0]   <= {8{!load1_ce_r[36] || ctl[5]}};
 			acc_clr_n1[15:8]  <= {8{load1_ce_r[37]  || ctl[5]}};
-			for (i = 0; i < 16; i = i + 1) begin
-				acc_wrv_p0[i] <= wrv_pre_w[0] && aid_dec_hi[i / 4] && aid_dec_lo[i % 4];
-				acc_wrv_n0[i] <= wrv_pre_w[1] || !(aid_dec_hi[i / 4] && aid_dec_lo[i % 4]);
-				acc_wrv_p1[i] <= wrv_pre_w[2] && aid_dec_hi[i / 4] && aid_dec_lo[i % 4];
-				acc_wrv_n1[i] <= wrv_pre_w[3] || !(aid_dec_hi[i / 4] && aid_dec_lo[i % 4]);
-				acc_fma_p0l[i] <= fma_vld_8r[0 + (i / 8)]  && (fma_tag_8r[(0 + (i / 4))*4 +: 4]   == i[3:0]);
-				acc_fma_p0h[i] <= fma_vld_8r[2 + (i / 8)]  && (fma_tag_8r[(4 + (i / 4))*4 +: 4]   == i[3:0]);
-				acc_fma_n0l[i] <= fma_vld_8r[4 + (i / 8)]  || (fma_tag_8r_n[(0 + (i / 4))*4 +: 4] != (~i[3:0]));
-				acc_fma_n0h[i] <= fma_vld_8r[6 + (i / 8)]  || (fma_tag_8r_n[(4 + (i / 4))*4 +: 4] != (~i[3:0]));
-				acc_fma_p1l[i] <= fma_vld_8r[8 + (i / 8)]  && (fma_tag_8r[(8 + (i / 4))*4 +: 4]   == i[3:0]);
-				acc_fma_p1h[i] <= fma_vld_8r[10 + (i / 8)] && (fma_tag_8r[(12 + (i / 4))*4 +: 4]  == i[3:0]);
-				acc_fma_n1l[i] <= fma_vld_8r[12 + (i / 8)] || (fma_tag_8r_n[(8 + (i / 4))*4 +: 4] != (~i[3:0]));
-				acc_fma_n1h[i] <= fma_vld_8r[14 + (i / 8)] || (fma_tag_8r_n[(12 + (i / 4))*4 +: 4] != (~i[3:0]));
+			for (ia = 0; ia < 16; ia = ia + 1) begin
+				acc_wrv_p0[ia] <= wrv_pre_w[0] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4];
+				acc_wrv_n0[ia] <= wrv_pre_w[1] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
+				acc_wrv_p1[ia] <= wrv_pre_w[2] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4];
+				acc_wrv_n1[ia] <= wrv_pre_w[3] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
+				acc_fma_p0l[ia] <= fma_vld_8r[0 + (ia / 8)]  && (fma_tag_8r[(0 + (ia / 4))*4 +: 4]   == ia[3:0]);
+				acc_fma_p0h[ia] <= fma_vld_8r[2 + (ia / 8)]  && (fma_tag_8r[(4 + (ia / 4))*4 +: 4]   == ia[3:0]);
+				acc_fma_n0l[ia] <= fma_vld_8r[4 + (ia / 8)]  || (fma_tag_8r_n[(0 + (ia / 4))*4 +: 4] != (~ia[3:0]));
+				acc_fma_n0h[ia] <= fma_vld_8r[6 + (ia / 8)]  || (fma_tag_8r_n[(4 + (ia / 4))*4 +: 4] != (~ia[3:0]));
+				acc_fma_p1l[ia] <= fma_vld_8r[8 + (ia / 8)]  && (fma_tag_8r[(8 + (ia / 4))*4 +: 4]   == ia[3:0]);
+				acc_fma_p1h[ia] <= fma_vld_8r[10 + (ia / 8)] && (fma_tag_8r[(12 + (ia / 4))*4 +: 4]  == ia[3:0]);
+				acc_fma_n1l[ia] <= fma_vld_8r[12 + (ia / 8)] || (fma_tag_8r_n[(8 + (ia / 4))*4 +: 4] != (~ia[3:0]));
+				acc_fma_n1h[ia] <= fma_vld_8r[14 + (ia / 8)] || (fma_tag_8r_n[(12 + (ia / 4))*4 +: 4] != (~ia[3:0]));
 			end
 			fin_we_p0 <= (st_fwe_r == DRAIN && !busy_v2[0])      ? 8'hFF : 8'h00;
 			fin_we_n1 <= (st_fin_p_r[8] && kf == 2'd0)           ? 8'h00 : 8'hFF;
@@ -1096,7 +1111,7 @@ module atg_tu_ffilt (
 			rol_cur_r <= 16'd0;
 			rol_ld_r  <= 8'd0;
 			rol_dr_r  <= 1'b0;
-			c <= 2'd0; c_b <= 2'd0; c_c <= 2'd0; c_d <= 2'd0; c_e <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; c_h <= 2'd0;
+			c <= 2'd0; c_haz_r <= 2'd0; c_haz2_r <= 2'd0; c_b <= 2'd0; c_c <= 2'd0; c_d <= 2'd0; c_e <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; c_h <= 2'd0;
 			kf <= 2'd0;
 			kf_fin_c <= 2'd0;
 			kf_fin_d <= 2'd0;
@@ -1281,9 +1296,9 @@ module atg_tu_ffilt (
 
 			for (i = 0; i < 27; i = i + 1) begin
 				case (st_cur_r[i*3 +: 3])
-				IDLE:  if ((i == 26) ? !load1_ce_r[65] : (i >= 22) ? load1_ce_r[78] : (i >= 20) ? load1_ce_r[74] : (((63 + i / 4) % 2) != 0 ? !load1_ce_r[63 + (i / 4)] : load1_ce_r[63 + (i / 4)])) begin if (i < 16) rem_empty_cur_r[i] <= (wk_2 == 16'd0); st_cur_r[i*3 +: 3] <= LOAD2; end
+				IDLE:  if ((i == 26) ? !load1_ce_r[65] : (i >= 22) ? load1_ce_r[78] : (i >= 20) ? load1_ce_r[74] : (((63 + i / 4) % 2) != 0 ? !load1_ce_r[63 + (i / 4)] : load1_ce_r[63 + (i / 4)])) begin if (i < 16) rem_empty_cur_r[cur_idx(i)] <= (wk_2 == 16'd0); st_cur_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_cur_r[i*3 +: 3] <= RUN;
-				RUN:   if (rem_empty_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] || ((st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && rol_cur_r[(i < 16) ? i : (i == 26) ? 11 : (i >= 22) ? (i - 10) : (i >= 16 ? i - 16 : 0)] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6))) st_cur_r[i*3 +: 3] <= ((i < 10) ? more_cur_r : more_cur_b_r) ? IDLE : DRAIN; else if (i < 16 && (st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6)) rem_empty_cur_r[i] <= 1'b0;
+				RUN:   if (rem_empty_cur_r[cur_idx(i)] || ((st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && rol_cur_r[cur_idx(i)] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6))) st_cur_r[i*3 +: 3] <= ((i < 10) ? more_cur_r : more_cur_b_r) ? IDLE : DRAIN; else if (i < 16 && (st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6)) rem_empty_cur_r[cur_idx(i)] <= 1'b0;
 				DRAIN: if (!(i < 6 ? busy_v[4] : i < 12 ? busy_v[5] : i < 17 ? busy_v[14] : i < 22 ? busy_v[15] : busy_v2[0])) st_cur_r[i*3 +: 3] <= FIN;
 				FIN:   if ((i < 10 ? kf_fin_e : kf_fin_f) == 2'd3) st_cur_r[i*3 +: 3] <= IDLE;
 				default: st_cur_r[i*3 +: 3] <= IDLE;
