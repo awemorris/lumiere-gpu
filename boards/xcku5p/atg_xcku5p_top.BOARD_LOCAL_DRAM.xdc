@@ -1,14 +1,12 @@
 ## Read by mk/vivado-build.tcl only when include/atg_config.vh defines
 ## CFG_BOARD_LOCAL_DRAM (the DDR4 ports exist only then).
 
-## Bank 65 with the DDR4: the board's VCCO_65 is 1.2 V (the DDR4's rail) and
-## the HDMI0 outputs of atg_xcku5p_top.xdc stay LVDS, the standard they are
-## known to work with on this board at that 1.2 V (without the DDR4 Vivado
-## merely assumes 1.8 V for the bank; the pins and their drivers are the
-## same).  LVDS outputs ask for VCCO 1.8 V, so the DDR4's 1.2 V standards in
-## the same bank raise the bank voltage check (DRC BIVC-1); waive.tcl lowers
-## it to a warning for this configuration, and nothing else of the bank's
-## rules.
+## Bank 65 with the DDR4: the board's VCCO_65 is 1.2 V (the DDR4's rail).
+## The IO placer refuses LVDS outputs (VCCO 1.8 V) next to the DDR4's 1.2 V
+## standards, so with the DDR4 the HDMI0 outputs are DIFF_SSTL12, a 1.2 V
+## differential standard; a monitor was seen to lock on it (AC coupled).
+set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_clk_p hdmi_tmds_clk_n}]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_p[*] hdmi_tmds_n[*]}]
 
 ## DDR4 100 MHz differential reference clock (10.000 ns period), Bank 65.
 create_clock -name ddr4_clk -period 10.000 [get_ports ddr4_clk_p]

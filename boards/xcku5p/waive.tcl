@@ -29,23 +29,3 @@ set_msg_config -id {Vivado 12-13650} -string {/atg_xcku5p_mem_xbar/atg_xcku5p_me
 set_msg_config -id {Vivado 12-13650} -string {/atg_xcku5p_axi_dn/atg_xcku5p_axi_dn.xci} -suppress
 set_msg_config -id {Vivado 12-13650} -string {/atg_xcku5p_ddr4/atg_xcku5p_ddr4.xci} -suppress
 
-# With the DDR4 (CFG_BOARD_LOCAL_DRAM) Bank 65 holds the DDR4's 1.2 V
-# standards and the LVDS HDMI0 outputs.  The board's VCCO_65 is 1.2 V and the
-# LVDS outputs are known to drive a monitor at it (AC coupled; out of the
-# data sheet's 1.8 V for LVDS outputs, as in the configuration without the
-# DDR4, where Vivado only assumes 1.8 V).  The bank voltage check BIVC-1
-# reports the two voltages as an error; here it is a warning, only in this
-# configuration, so that the build without the DDR4 keeps the check.
-set waive_cfg [file join [file dirname [info script]] .. .. include atg_config.vh]
-if {[file exists $waive_cfg]} {
-	set waive_fh [open $waive_cfg r]
-	set waive_txt [read $waive_fh]
-	close $waive_fh
-	if {[regexp -line {^`define CFG_BOARD_LOCAL_DRAM( |$)} $waive_txt]} {
-		if {[catch {set_property SEVERITY {Warning} [get_drc_checks BIVC-1]} waive_err]} {
-			puts "waive.tcl: BIVC-1 not lowered: $waive_err"
-		} else {
-			puts "waive.tcl: BIVC-1 lowered to a warning (DDR4 and LVDS in Bank 65)"
-		}
-	}
-}
