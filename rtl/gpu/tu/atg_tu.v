@@ -251,6 +251,8 @@ module atg_tu #(
 
 	wire use_mem_desc = desc_table_mode || !legacy_desc_wr;
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
+	/* Legacy descriptor slots span 16 entries; a slot beyond that reads as a null descriptor. */
+	wire leg_oob = !use_mem_desc && ((|tx_slot[15:4]) || (dt_need_samp && (|tx_samp_slot[15:4])));
 	wire [18:0] dt_tex_sz_need, dt_samp_sz_need;
 	wire dt_tsz_co_un, dt_ssz_co_un;
 	am_add #(.W(19)) u_dt_tsz (.a({5'd0, tx_slot[12:0], 1'b0}), .b(19'd2), .ci(1'b0), .s(dt_tex_sz_need), .co(dt_tsz_co_un));
@@ -308,9 +310,9 @@ module atg_tu #(
 	reg [9:0]  dt_st_idx;
 	reg [31:0] dt_st_wdata;
 
-	wire addr_tx_valid = (dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && (dt_st == DT_IDLE) && tx_valid);
+	wire addr_tx_valid = (dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid);
 	wire addr_tx_ready;
-	assign tx_ready = (dt_st == DT_IDLE) && (use_mem_desc ? 1'b1 : addr_tx_ready);
+	assign tx_ready = (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
 
 	wire [9:0] dt_slot0_base = dt_vs ? GHCI_S_TU_VS : {1'b0, GHCI_S_TU};
 	wire [1:0] dt_dim = dt_tex_raw[201:200];
@@ -593,7 +595,7 @@ module atg_tu #(
 				dt_tbl_va_r  <= !dt_tex_hit_in ? tex_tbl_va[tx_cs][tx_slot[15:13]] : samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
 				dt_tbl_off_r <= !dt_tex_hit_in ? {46'd0, tx_slot[12:0], 5'd0} : {47'd0, tx_samp_slot[12:0], 4'd0};
 `endif
-				if (tx_valid && use_mem_desc) begin
+				if (tx_valid && (use_mem_desc || leg_oob)) begin
 				dt_op    <= tx_op;
 				dt_slot  <= tx_slot;
 				dt_samp  <= tx_samp_slot;
@@ -605,7 +607,7 @@ module atg_tu #(
 				dt_tag   <= tx_tag;
 				dt_last  <= tx_last;
 				dt_wr_cnt <= 3'd0;
-				if (dt_tex_null_in || dt_samp_null_in)
+				if (leg_oob || dt_tex_null_in || dt_samp_null_in)
 					dt_st <= DT_NULL;
 				else if (!dt_tex_hit_in) begin
 					dt_st <= DT_TEX_REQ;

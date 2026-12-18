@@ -265,26 +265,139 @@ module atg_tu_tb_run #(
 	end
 endmodule
 
+/*
+ * atg_tu_tb_oob: with the legacy descriptor registers in use (a STATE write
+ * into the TU range, no descriptor table), a texture or sampler slot beyond
+ * the 16 registers reads as a null descriptor: (0, 0, 0, 1) per texel
+ * (0 for the size query), no memory request and no hang.
+ */
+module atg_tu_tb_oob (
+	input wire clk,
+	input wire rst_n,
+	output reg done,
+	output reg [31:0] errs
+);
+	reg st_we = 1'b0;
+	reg [9:0] st_idx = 0;
+	reg tx_valid = 1'b0;
+	reg [7:0] tx_op = 0;
+	reg [15:0] tx_slot = 0, tx_samp_slot = 0;
+	reg [15:0] tx_tag = 0;
+	reg tr_ready = 1'b1;
+	wire tx_ready, tr_valid, tr_last, busy;
+	wire [15:0] tr_tag;
+	wire [511:0] tr_data;
+	wire req_valid;
+
+	atg_tu #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
+		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(32'd0),
+		.inv(1'b0), .busy(busy),
+		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),
+		.desc_bind_set(3'd0), .desc_bind_va(64'd0), .desc_bind_size(16'd0), .desc_inval(1'b0),
+		.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
+		.tx_samp_slot(tx_samp_slot), .tx_cs(1'b0), .tx_vs(1'b0),
+		.tx_mask(4'hF), .tx_coord(640'd0), .tx_off(12'd0), .tx_tag(tx_tag),
+		.tx_last(1'b1),
+		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_tag(tr_tag), .tr_data(tr_data),
+		.tr_last(tr_last),
+		.req_valid(req_valid), .req_ready(1'b1), .req_write(),
+		.req_line(), .req_be(), .req_wdata(), .req_tag(),
+		.rsp_valid(1'b0), .rsp_write(1'b0), .rsp_tag(8'd0), .rsp_rdata(256'd0),
+		.rsp_error(1'b0)
+	);
+
+	localparam [511:0] ONE_W = {4{32'h3F800000, 32'd0, 32'd0, 32'd0}};
+	integer c, t;
+	reg got;
+
+	always @(posedge clk)
+		if (rst_n && req_valid) begin
+			$display("FAIL atg_tu.oob: a memory request");
+			errs = errs + 1;
+		end
+
+	task quad(input [7:0] op, input [15:0] slot, input [15:0] samp, input [15:0] tag);
+		begin
+			tx_valid <= 1'b1;
+			tx_op <= op;
+			tx_slot <= slot;
+			tx_samp_slot <= samp;
+			tx_tag <= tag;
+			@(posedge clk);
+			t = 0;
+			while (!tx_ready && t < 200) begin
+				@(posedge clk);
+				t = t + 1;
+			end
+			if (!tx_ready) begin
+				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d not accepted", op, slot, samp);
+				errs = errs + 1;
+			end
+			tx_valid <= 1'b0;
+			got = 1'b0;
+			t = 0;
+			while (!got && t < 200) begin
+				@(posedge clk);
+				t = t + 1;
+				if (tr_valid && tr_ready) got = 1'b1;
+			end
+			if (!got) begin
+				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d: no return", op, slot, samp);
+				errs = errs + 1;
+			end else if (tr_data !== ((op[1:0] == 2'd3) ? 512'd0 : ONE_W) || tr_tag !== tag || tr_last !== 1'b1) begin
+				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d: %h tag %h last %b",
+					op, slot, samp, tr_data, tr_tag, tr_last);
+				errs = errs + 1;
+			end
+			repeat (4) @(posedge clk);
+		end
+	endtask
+
+	initial begin
+		done = 1'b0;
+		errs = 0;
+		@(posedge rst_n);
+		repeat (2) @(posedge clk);
+		st_we <= 1'b1;
+		st_idx <= 10'h090;
+		@(posedge clk);
+		st_we <= 1'b0;
+		repeat (4) @(posedge clk);
+		/* ops: 0 and 1 need a sampler, 2 and 3 do not (3 is the size query). */
+		quad(8'd0, 16'd16, 16'd0, 16'h0101);
+		quad(8'd0, 16'd0, 16'd16, 16'h0102);
+		quad(8'd1, 16'h0100, 16'd0, 16'h0103);
+		quad(8'd0, 16'hFFFF, 16'hFFFF, 16'h0104);
+		quad(8'd3, 16'd16, 16'd0, 16'h0105);
+		quad(8'd3, 16'h8000, 16'd0, 16'h0106);
+		quad(8'd2, 16'd17, 16'd0, 16'h0107);
+		if (errs == 0)
+			$display("PASS atg_tu.oob");
+		done = 1'b1;
+	end
+endmodule
+
 module atg_tu_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
 
-	wire d32, d64;
-	wire [31:0] e32, e64, n32, n64;
+	wire d32, d64, dob;
+	wire [31:0] e32, e64, n32, n64, eob;
 	atg_tu_tb_run #(.LINE_BYTES(32), .LINE_SHIFT(5), .SEED(21)) r32 (
 		.clk(clk), .rst_n(rst_n), .done(d32), .errs(e32), .nq(n32));
 	atg_tu_tb_run #(.LINE_BYTES(64), .LINE_SHIFT(6), .SEED(22)) r64 (
 		.clk(clk), .rst_n(rst_n), .done(d64), .errs(e64), .nq(n64));
+	atg_tu_tb_oob rob (.clk(clk), .rst_n(rst_n), .done(dob), .errs(eob));
 
 	initial begin
 		repeat (3) @(posedge clk);
 		rst_n <= 1'b1;
-		wait (d32 && d64);
-		if (e32 == 0 && e64 == 0 && n32 > 1000 && n64 > 1000)
+		wait (d32 && d64 && dob);
+		if (e32 == 0 && e64 == 0 && eob == 0 && n32 > 1000 && n64 > 1000)
 			$display("PASS atg_tu");
 		else
-			$display("FAIL atg_tu: %0d / %0d errors, %0d / %0d quads", e32, e64, n32, n64);
+			$display("FAIL atg_tu: %0d / %0d / %0d errors, %0d / %0d quads", e32, e64, eob, n32, n64);
 		$finish;
 	end
 
