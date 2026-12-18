@@ -578,7 +578,7 @@ module atg_dc_regs #(
 `endif
 		end
 	endgenerate
-	wire [11:0] idx_bo_unused;
+	wire [3:2] idx_bo_unused;
 	wire w_quasi = w_timing || (d_we_cfg && (idx_cfg == I_FB_STRIDE || idx_cfg == I_FB_SIZE ||
 		idx_cfg == I_PCLK_SEL));
 	/* A FORMAT change that keeps ENABLE 1 is refused (the rest of CTRL is taken). */
@@ -1417,7 +1417,7 @@ module atg_dc_regs #(
 	localparam [5:0] I_I2C_0    = I_I2C + 6'd0;
 	localparam [5:0] I_I2C_1    = I_I2C + 6'd1;
 	localparam [5:0] I_I2C_2    = I_I2C + 6'd2;
-	wire unused_rd_meta = &{1'b0, idx_bo_unused[11:4], idx_bo_unused[1:0], frame_co_lo};
+	wire unused_rd_meta = &{1'b0, idx_bo_unused, frame_co_lo};
 
 	reg [7:0] rdata_b0_lo, rdata_b0_m0, rdata_b0_m1, rdata_b0_hi;
 	always @(*) begin

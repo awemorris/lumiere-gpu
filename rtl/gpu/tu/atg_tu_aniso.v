@@ -1123,7 +1123,7 @@ module atg_tu_aniso #(
 	wire [15:0] su_m0_n, su_m1_n, sv_m0_n, sv_m1_n;
 	wire        su_cm_lo, su_cm_hi_n, sv_cm_lo, sv_cm_hi_n;
 	wire [23:0] su_c24_lo_s, su_c24_hi_s, sv_c24_lo_s, sv_c24_hi_s;
-	wire [7:0]  su_mc_nc, sv_mc_nc;
+	wire [3:0]  su_mc_nc, sv_mc_nc;
 	wire [15:0] su_h0_p, su_h1_p, su_h0_n, su_h1_n, sv_h0_p, sv_h1_p, sv_h0_n, sv_h1_n;
 	am_add #(.W(8))  u_add_su_lo_lo (.a(prod_su_lo_q[7:0]),  .b(prod_su_hi_q[7:0]),  .ci(1'b0), .s(su_l_s_u),    .co(su_l_co_lo));
 	am_add #(.W(8))  u_add_su_lo_hi (.a(prod_su_lo_n[7:0]),  .b(prod_su_hi_n[7:0]),  .ci(1'b1), .s(su_l_s_dup),  .co(su_l_co_hi_n));

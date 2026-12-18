@@ -141,10 +141,15 @@ module atg_rop_ds #(
 	(* keep = "true", dont_touch = "true" *)
 `endif
 	reg [11:0] d16_slo;
-`ifndef SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX7
+	/* Kintex-7 and UltraScale decode the depth format from depth[7:5] in atg_rop_ds_eval_s2b. */
+	wire [5:0] d24_rep_bus = 6'd0, d32_rep_bus = 6'd0;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire [5:0] d24_rep_bus = 6'd0, d32_rep_bus = 6'd0;
+`else
 	(* keep = "true", dont_touch = "true" *)
-`endif
 	reg [5:0] d24_rep_bus, d32_rep_bus;
+`endif
 	reg [26:0] sfront, sback;
 	reg [24:0] sops;
 `ifndef SYNTH_KINTEX_ULTRASCALE
@@ -294,8 +299,6 @@ module atg_rop_ds #(
 			sops <= 25'd0;
 			bmin <= 32'd0;
 			bmax <= 32'd0;
-			d24_rep_bus <= 6'd0;
-			d32_rep_bus <= 6'd0;
 		end else begin
 			if (we_sfront_b[0]) sfront[13:0]  <= st_wdata[13:0];
 			if (we_sfront_b[1]) sfront[26:14] <= st_wdata[26:14];
@@ -325,8 +328,6 @@ module atg_rop_ds #(
 				depth_d24_rep <= {18{st_wdata[7:5] == 3'b001}};
 				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
 				d16_buf[23:11] <= {13{st_wdata[7:5] == 3'b100}};
-				d24_rep_bus <= 6'd0;
-				d32_rep_bus <= 6'd0;
 			end
 			if (we_ms_b) begin
 				ms4_rep <= {7{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};

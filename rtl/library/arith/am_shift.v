@@ -67,6 +67,9 @@ module am_shift #(
 		end else begin : g_out_dyn
 			assign y = left ? lsh_dsp : rsh_dsp;
 		end
+		/* The LUT-path nets carry the same values so neither is left undriven. */
+		assign rsh = rsh_dsp;
+		assign lsh = lsh_dsp;
 	end else begin : g_lut_k7
 		if (DIR != 2) begin : g_rsh_k7
 			wire fill = ((DIR == 1) ? arith : (!left && arith)) ? a[W - 1] : 1'b0;
@@ -120,6 +123,9 @@ module am_shift #(
 		end else begin : g_out_dyn
 			assign y = left ? lsh_dsp : rsh_dsp;
 		end
+		/* The LUT-path nets carry the same values so neither is left undriven. */
+		assign rsh = rsh_dsp;
+		assign lsh = lsh_dsp;
 	end else begin : g_lut_k7
 		if (DIR != 2) begin : g_rsh_k7
 			wire fill = ((DIR == 1) ? arith : (!left && arith)) ? a[W - 1] : 1'b0;

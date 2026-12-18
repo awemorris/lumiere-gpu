@@ -285,7 +285,7 @@ module atg_blt_rsv #(
 	wire [ADDR_W-1:0] dst_back;
 	wire [16:0] c_dy, sy0;
 	wire [31:0] d_in_tile, d_first;
-	wire [3:0] st_co_unused;
+	wire [2:0] st_co_unused;
 
 	am_sub #(.W(ADDR_W)) s_back (.a(ext_dstride), .b(r_tile_back), .bi(1'b0), .d(dst_back), .bo(st_co_unused[0]));
 	wire [ADDR_W-1:0] dst_step_w;

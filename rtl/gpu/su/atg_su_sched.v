@@ -671,7 +671,6 @@ module atg_su_sched #(
 	wire [NWARPS-1:0] slot_rdy_or_fetch = st_rof_r;
 	wire [WARP_W-1:0] fsel;
 	wire [NWARPS-1:0] fsel_oh;
-	wire [WARP_W-1:0] fix_mux_pc_un, cand_sel_pc_un;
 	wire [NWARPS-1:0] fix_mux_pc, fix_mux_fa0, fix_mux_fa1;
 	wire [NWARPS-1:0] cand_sel_pc, cand_sel_fa0, cand_sel_fa1;
 	wire              ufm_pc_lo, ufm_pc_hi, ufm_fa0_lo, ufm_fa0_hi, ufm_fa1_lo, ufm_fa1_hi;
@@ -1572,7 +1571,7 @@ module atg_su_sched #(
 		en_post_r3[15:13], en_post_r3[7:4], en_post_r4[15:4], en_post_r5[15:11],
 		en_post_r7[15], en_post_r7[11:4], en_post_r7[3:1], en_post_r8[15:4], en_post_r9[15:4],
 		en_post_r3[3:2], vl_go_info[3:2],
-		en_post_fl, en_post_vl, en_post_cs, en_post_cs2, fl_go_hi, fix_mux_pc_un, cand_sel_pc_un, vl_go_l_unused_check,
+		en_post_fl, en_post_vl, en_post_cs, en_post_cs2, fl_go_hi, vl_go_l_unused_check,
 		vl_wait_fa, fl_wait_fa, vl_s_info, fl_s_info, pt_ok_fa_unused,
 		w_faddr_dirty, slot_rdy_or_fetch};
 endmodule

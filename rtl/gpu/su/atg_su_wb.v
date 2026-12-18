@@ -428,7 +428,12 @@ module atg_su_wb #(
 
 	/* The short result of this cycle: structured balanced 2-level MUX tree (at most one valid per cycle) */
 	wire [NS-1:0] s_valid_sd, s_valid_mux, s_valid_sel;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	/* The per-use copies of s_valid (the FPGA builds use s_valid_mux). */
 	wire [NS-1:0] s_valid_rd, s_valid_wg, s_valid_we, s_valid_la, s_valid_lb, s_valid_sv, s_valid_sa;
+`endif
+`endif
 	genvar gsv;
 	generate
 `ifdef SYNTH_KINTEX7
@@ -1532,9 +1537,13 @@ module atg_su_wb #(
 	/* verilator lint_on SYNCASYNCNET */
 `endif
 
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire unused_sv_copy = &{1'b0, s_valid_rd[5:4], s_valid_wg[5:4], s_valid_we, s_valid_la, s_valid_lb, s_valid_sv, s_valid_sa};
+`endif
+`endif
 	wire unused_ok = &{1'b0, fe_grp, (G != 0),
 		s_valid_sd[5], s_valid_mux, s_valid_sel,
-		s_valid_rd[5:4], s_valid_wg[5:4], s_valid_we, s_valid_la, s_valid_lb, s_valid_sv, s_valid_sa,
 		v_01_q0, v_01_q1, v_01_q2, v_01_q3, v_01_c,
 		v_23_q0, v_23_q1, v_23_q2, v_23_q3, v_23_c,
 		en_post_wb7, en_post_wb8, en_post_wb9, en_post_wb10, en_post_wb11,

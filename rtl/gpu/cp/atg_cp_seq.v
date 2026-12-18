@@ -2270,13 +2270,12 @@ module atg_cp_seq #(
 	wire ku_inv_fatal_last = pay_done_c && pay_chk_en_k7 && !use_fw && !ku_cli_en_pay;
 	wire ku_inv_nop_last   = pay_done_c && pay_chk_en_k7 && !bad_idx_comb && !bad_inv_op_comb && !use_fw && ku_cli_en_pay;
 	wire ku_fk_en          = st_is_pay_r && ku_inv_fatal_last && !bad_idx_comb;
+	/* Kintex-7 has no split n_data predicates; pay_last_inv_c is the same last-word check. */
 	wire ku_pay_dead_c = ku_dead_base || (ku_dead_last_bad_en && pay_last_bad_c) ||
-		(ku_inv_fatal_last && ku_hit_hi) || (ku_inv_fatal_last && ku_hit_16_z) ||
-		(ku_inv_fatal_last && ku_hit_16_ff) || (ku_inv_fatal_last && ku_hit_md) ||
-		(ku_inv_fatal_last && ku_hit_lo);
+		(ku_inv_fatal_last && pay_last_inv_c);
 	wire pay_bad_idx_eff_k7 = ku_pay_dead_c;
 	wire pay_bad_inv_fatal_k7 = 1'b0;
-	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && seq_cli_fault_pay) || (ku_inv_nop_last && ku_inv_raw_c);
+	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && seq_cli_fault_pay) || (ku_inv_nop_last && pay_last_inv_c);
 	wire [3:0] pay_nx_c;
 	(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hEEFFEEFF)) u_pnx0 (
 		.I0(pay_bad_idx_eff_k7), .I1(pay_bad_inv_fatal_k7), .I2(pay_nop_eff_k7), .I3(pay_done_c), .I4(is_barrier_r), .O(pay_nx_c[0])

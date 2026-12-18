@@ -135,7 +135,14 @@ module atg_blt_align #(
 			for (b2 = 0; b2 < 2; b2 = b2 + 1) begin : g_s2_bit
 				for (sl2 = 0; sl2 < S2_LEAF_CNT; sl2 = sl2 + 1) begin : g_s2_leaf
 					localparam integer R2 = (sl2 * OFF_REPS) / S2_LEAF_CNT;
-					wire in_s2_r = (LINE_BYTES >= 64) ? off_rep[R2*LINE_SHIFT + 4 + b2] : ((b2 == 1) ? 1'b0 : off_rep[R2*LINE_SHIFT + 4]);
+					wire in_s2_r;
+					if (LINE_BYTES >= 64) begin : g_r64
+						assign in_s2_r = off_rep[R2*LINE_SHIFT + 4 + b2];
+					end else if (b2 == 1) begin : g_r32h
+						assign in_s2_r = 1'b0;
+					end else begin : g_r32l
+						assign in_s2_r = off_rep[R2*LINE_SHIFT + 4];
+					end
 					(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_l2 (.I0(in_s2_r), .O(s2_sel[sl2][b2]));
 				end
 			end
@@ -278,7 +285,14 @@ module atg_blt_align #(
 			for (b2 = 0; b2 < 2; b2 = b2 + 1) begin : g_s2_bit
 				for (sl2 = 0; sl2 < S2_LEAF_CNT; sl2 = sl2 + 1) begin : g_s2_leaf
 					localparam integer R2 = (sl2 * OFF_REPS) / S2_LEAF_CNT;
-					wire in_s2_r = (LINE_BYTES >= 64) ? off_rep[R2*LINE_SHIFT + 4 + b2] : ((b2 == 1) ? 1'b0 : off_rep[R2*LINE_SHIFT + 4]);
+					wire in_s2_r;
+					if (LINE_BYTES >= 64) begin : g_r64
+						assign in_s2_r = off_rep[R2*LINE_SHIFT + 4 + b2];
+					end else if (b2 == 1) begin : g_r32h
+						assign in_s2_r = 1'b0;
+					end else begin : g_r32l
+						assign in_s2_r = off_rep[R2*LINE_SHIFT + 4];
+					end
 					assign s2_sel[sl2][b2] = in_s2_r;
 				end
 			end

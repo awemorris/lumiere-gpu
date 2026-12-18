@@ -198,7 +198,7 @@ module atg_tu_lod #(
 
 	/* The axis: the lanes' differences to lane 0, the larger magnitude mx */
 	wire [32:0] d1, d2, m1, m2;
-	wire [6:0] lod_carry_unused;
+	wire [5:0] lod_carry_unused;
 	am_sub #(.W(33)) u_d1 (.a({fa[63], fa[63:32]}), .b({fa[31], fa[31:0]}), .bi(1'b0), .d(d1),
 		.bo(lod_carry_unused[0]));
 	am_sub #(.W(33)) u_d2 (.a({fa[95], fa[95:64]}), .b({fa[31], fa[31:0]}), .bi(1'b0), .d(d2),
@@ -577,7 +577,7 @@ module atg_tu_lod #(
 	assign lam = (LAT >= 3) ? r_lam : lam_comb;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, rst_n, en} : 1'b0;
-	wire unused_ok = &{1'b0, cs[7:0], cs[34:27], cs[61:54], ct[7:0], ct[34:27], ct[61:54], unused_lat0, m_cmp_d_unused, lod_carry_unused[6], mx_ext[40]};
+	wire unused_ok = &{1'b0, cs[7:0], cs[34:27], cs[61:54], ct[7:0], ct[34:27], ct[61:54], unused_lat0, m_cmp_d_unused, lod_carry_unused, mx_ext[40]};
 endmodule
 
 `default_nettype wire
