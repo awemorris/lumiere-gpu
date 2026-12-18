@@ -77,7 +77,7 @@ module atg_cpu_dma_harness #(
 	atg_cpu_dma #(.ADDR_W(32), .LINE_BYTES(LB), .LINE_SHIFT(LS)) dut (
 		.clk(clk), .rst_n(rst_n),
 		.req_chk(req_chk), .req_tbl(req_tbl), .req_slot(req_slot), .dma_slot(dslot),
-		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata), .sb_rdata(sb_rdata),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep({6{sb_idx}}), .sb_wdata(sb_wdata), .sb_rdata(sb_rdata),
 		.ld_start(ld_start), .ld_imem(ld_imem), .ld_addr(ld_addr), .ld_words(ld_words),
 		.ld_done(ld_done), .ld_error(ld_error),
 		.x_en(x_en), .x_we(x_we), .x_imem(x_imem), .x_addr(x_addr), .x_wdata(x_wdata),

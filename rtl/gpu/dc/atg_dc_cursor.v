@@ -1629,7 +1629,9 @@ module atg_dc_cursor #(
 	reg s0a_cur_gate;
 	(* max_fanout = 16 *) reg [1:0] s0a_fmt;
 	reg [15:0] s0a_px_lo, s0a_px_hi;
-	reg [11:0] s0a_addr;
+`ifndef SYNTH_ASIC
+	reg [11:0] s0a_addr;	/* the ASIC uses s0a_addr_lo/_hi */
+`endif
 
 `ifdef SYNTH_ASIC
 	always @(posedge clk or negedge rst_n) begin
@@ -3102,9 +3104,12 @@ module atg_dc_cursor #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 `elsif SYNTH_ASIC
 `else
-	/* Testbench identity check wires (probed hierarchically by atg_dc_cursor_tb) */
+	/* Testbench identity check wires (probed hierarchically by atg_dc_cursor_tb,
+	 * which also drives q and s_px) */
+	/* verilator lint_off UNDRIVEN */
 	reg [31:0] q;
 	reg [31:0] s_px;
+	/* verilator lint_on UNDRIVEN */
 	wire [7:0] tb_cb = q[7:0], tb_cg = q[15:8], tb_cr = q[23:16], tb_ca = q[31:24];
 	wire [7:0] tb_r8 = {s_px[15:11], s_px[15:13]};
 	wire [7:0] tb_g8 = {s_px[10:5], s_px[10:9]};
@@ -3150,7 +3155,7 @@ module atg_dc_cursor #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `elsif SYNTH_ASIC
-		, pipe_en, s0a_addr, pe_s1b_ctl, pe_s1b_c, pe_s1b_pxl, pe_s1b_pxh,
+		, pipe_en, pe_s1b_ctl, pe_s1b_c, pe_s1b_pxl, pe_s1b_pxh,
 		pipe_clr_lo, pipe_clr_hi, pipe_clr_c0a, pipe_clr_c0b, pipe_clr_c0c,
 		pipe_clr_c1a, pipe_clr_c1b, pipe_clr_c1c, pipe_clr_c2, pipe_clr_c3,
 		pipe_clr_c4, pipe_clr_c5, pipe_clr_s0, pipe_clr_s1, pipe_clr_s2, pipe_clr_s3,

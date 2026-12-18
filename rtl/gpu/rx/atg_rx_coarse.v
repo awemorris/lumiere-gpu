@@ -1561,6 +1561,8 @@ module atg_rx_coarse (
 			r_tile_outside <= 1'b0;
 			r_is_trivial <= 1'b0;
 			r_last_tile <= 1'b0;
+			tile_x <= 16'd0;
+			tile_y <= 16'd0;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else

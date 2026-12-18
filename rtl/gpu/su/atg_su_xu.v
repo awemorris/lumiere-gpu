@@ -2645,7 +2645,11 @@ module atg_su_xu #(
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdweyh (.I0(cordic_we_raw), .O(cordic_we_cy_hi));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezl (.I0(cordic_we_raw), .O(cordic_we_z_lo));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezm (.I0(cordic_we_raw), .O(cordic_we_z_mid));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezh (.I0(cordic_we_raw), .O(cordic_we_z_hi));
+	/* z_hi is written by the three copies (hi0: z_hi, hi1/hi2: the bit-40 copies). */
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezh0 (.I0(cordic_we_raw), .O(cordic_we_z_hi0));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezh1 (.I0(cordic_we_raw), .O(cordic_we_z_hi1));
+	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwezh2 (.I0(cordic_we_raw), .O(cordic_we_z_hi2));
+	assign cordic_we_z_hi = cordic_we_z_hi0;
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ildcxl (.I0(cordic_load_commit), .O(is_load_cx_lo));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ildcxh (.I0(cordic_load_commit), .O(is_load_cx_hi));
 	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ildcyl (.I0(cordic_load_commit), .O(is_load_cy_lo));
