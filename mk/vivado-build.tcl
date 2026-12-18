@@ -71,7 +71,7 @@ if {[env_or VIVADO_FROM_SYNTH ""] ne "" && [env_or VIVADO_SYNTH_ONLY 0]} {
 }
 
 proc report_analysis_bundle {out} {
-	report_timing -max_paths 20 -nworst 1 -sort_by slack -input_pins -nets -file [file join $out timing_worst20.rpt]
+	report_timing -max_paths 20 -nworst 1 -sort_by slack -input_pins -file [file join $out timing_worst20.rpt]
 	report_design_analysis -logic_level_distribution -max_paths 50 -file [file join $out design_analysis.rpt]
 	report_control_sets -verbose -file [file join $out control_sets.rpt]
 	report_high_fanout_nets -max_nets 20 -timing -file [file join $out high_fanout.rpt]
