@@ -500,6 +500,7 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					tex_tbl_va_zero[dt_bp][dt_s]  <= 1'b1;
 					samp_tbl_va_zero[dt_bp][dt_s] <= 1'b1;
+					samp_tbl_sz_ge8k[dt_bp][dt_s] <= 1'b0;
 `endif
 				end
 			dt_st         <= DT_IDLE;
@@ -535,6 +536,17 @@ module atg_tu #(
 			dt_mip_row_ms_r   <= 32'd0;
 			dt_mip_acc_next_r <= 32'd0;
 			dt_h_eff_r        <= 16'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			dt_tbl_va_r       <= 64'd0;
+			dt_tbl_off_r      <= 64'd0;
+			dt_fault_addr_r   <= 64'd0;
+`endif
+			dt_mip_idx        <= 4'd0;
+			dt_mip_w          <= 16'd0;
+			dt_mip_h          <= 16'd0;
+			dt_mip_acc        <= 32'd0;
+			dt_fmt_ok_r       <= 1'b0;
+			dt_tex_div3_r     <= 1'b0;
 		end else begin
 			dt_fault      <= 1'b0;
 			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
