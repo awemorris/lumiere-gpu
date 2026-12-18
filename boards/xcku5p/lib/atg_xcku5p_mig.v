@@ -10,9 +10,10 @@
  * 2x MT40A256M16GE-075E (32-bit, 2666 MT/s, 1 GiB, 256-bit AXI4 ui_clk).
  *
  * Bridges:
- *   s2_* (BAR2, 128-bit in s2_clk) -> bar2_cc -> bar2_up (512-bit in clk)
- *   s_* (GPU, 512-bit in clk) + BAR2 -> mem_xbar -> axi_dn (512 -> 256-bit)
- *   -> axi_cc (clk -> ui_clk) -> atg_xcku5p_ddr4
+ *   s2_* (BAR2, 128-bit in s2_clk) -> bar2_up (512-bit in s2_clk)
+ *   -> bar2_cc (s2_clk -> clk)
+ *   s_* (GPU, 512-bit in clk) + BAR2 -> mem_xbar (clk) -> cc (clk -> ui_clk)
+ *   -> axi_dn (512 -> 256-bit in ui_clk) -> ddr4_pipe -> atg_xcku5p_ddr4
  */
 
 `timescale 1ns / 1ps

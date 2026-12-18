@@ -93,18 +93,26 @@ make atg_xcku5p_host_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.ADDR_WIDTH 64 CONFIG.SI_ID_WIDTH 4 \
 	CONFIG.SI_CLK.FREQ_HZ 250000000 CONFIG.MI_CLK.FREQ_HZ 250000000]
 
+# The cores of the local memory path (CFG_BOARD_LOCAL_DRAM) carry the
+# FREQ_HZ of the clock they run on for the same reason: bar2_up on the PCIe
+# user clock (250 MHz), mem_xbar on gclk (300 MHz, atg_xcku5p_top's
+# GCLK_DIVIDE; regenerate it when gclk changes) and axi_dn on the DDR4's
+# ui_clk (333.33 MHz, period 3.000 ns).
 make atg_xcku5p_bar2_up xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 128 CONFIG.MI_DATA_WIDTH 512 \
-	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 4]
+	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 4 \
+	CONFIG.SI_CLK.FREQ_HZ 250000000 CONFIG.MI_CLK.FREQ_HZ 250000000]
 
 make atg_xcku5p_mem_xbar xilinx.com:ip:axi_crossbar:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.NUM_SI 2 CONFIG.NUM_MI 1 CONFIG.DATA_WIDTH 512 \
 	CONFIG.ADDR_WIDTH 32 CONFIG.ID_WIDTH 1 CONFIG.M00_A00_BASE_ADDR 0x0000000000000000 \
-	CONFIG.M00_A00_ADDR_WIDTH 32]
+	CONFIG.M00_A00_ADDR_WIDTH 32 \
+	CONFIG.CLKIF.FREQ_HZ 300000000]
 
 make atg_xcku5p_axi_dn xilinx.com:ip:axi_dwidth_converter:2.1 [list \
 	CONFIG.PROTOCOL AXI4 CONFIG.SI_DATA_WIDTH 512 CONFIG.MI_DATA_WIDTH 256 \
-	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 1]
+	CONFIG.ADDR_WIDTH 32 CONFIG.SI_ID_WIDTH 1 \
+	CONFIG.SI_CLK.FREQ_HZ 333333333 CONFIG.MI_CLK.FREQ_HZ 333333333]
 
 # DDR4 SDRAM: 2x MT40A256M16GE-075E (32-bit, 2666 MT/s, 1 GiB, 256-bit AXI4, 100 MHz refclk)
 make atg_xcku5p_ddr4 xilinx.com:ip:ddr4:2.2 [list \

@@ -18,7 +18,8 @@
  * CFG_BOARD_LOCAL_DRAM (config CONFIG_BOARD_LOCAL_DRAM = 1) attaches the DDR4
  * as 1 GiB of local memory at 0x8000_0000.  Without it the DDR4 ports, the
  * MIG and its pipe are left out (the DDR4 reference clock's ports too, so
- * that Bank 65 holds only the LVDS HDMI outputs): the GPU has no local memory (UMA), all of
+ * that Bank 65 holds only the LVDS HDMI outputs; with the DDR4 the two share
+ * the bank, see atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc): the GPU has no local memory (UMA), all of
  * its bus traffic goes to the host, BAR2 (the local window) answers reads
  * with zeros and drops writes, and the 0x1F000 board registers read 0.
  */

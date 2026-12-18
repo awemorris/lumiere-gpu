@@ -14,8 +14,8 @@
  *   - ddr4_clk_p/n (100 MHz differential DIFF_SSTL12, pins T24/U24) -> IBUFDS ->
  *     ref_ibuf (feeds DDR4 c0_sys_clk_i directly) and BUFG ref_clk; only with
  *     CFG_BOARD_LOCAL_DRAM (the DDR4).  Without it there are no such ports and
- *     ref_ibuf, ref_clk and ref_rst_n are 0: Bank 65 then holds the LVDS HDMI
- *     outputs, which cannot share it with the DDR4's 1.2 V standards.
+ *     ref_ibuf, ref_clk and ref_rst_n are 0: Bank 65 then holds only the
+ *     LVDS HDMI outputs.
  *
  * MMCME4_BASE (VCO = 50 MHz * 30.000 = 1500 MHz):
  *   CLKOUT0: 1500 / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
