@@ -371,7 +371,9 @@ module atg_xcku5p_mig (
 
 	/* Pipeline W-channel between 512->256 downsizer and DDR4 MIG:
 	 * breaks the 7-LUT combinational mux path on 333.3 MHz ui_clk with
-	 * minimal LUT/FF overhead (only W violated in v9; AW/AR/B/R met easily).
+	 * minimal LUT/FF overhead.  With the DDR4 at the board's top level the
+	 * downsizer's AR path into the controller came within 0.13 ns at
+	 * synthesis, so every channel is registered.
 	 */
 	wire [29:0] d_awaddr, d_araddr;
 	wire [7:0] d_awlen, d_arlen;
@@ -386,7 +388,7 @@ module atg_xcku5p_mig (
 
 	am_axi_pipe #(
 		.A_W(30), .D_W(256), .ID_W(1),
-		.PIPE_AW(1), .PIPE_W(1), .PIPE_B(0), .PIPE_AR(0), .PIPE_R(0)
+		.PIPE_AW(1), .PIPE_W(1), .PIPE_B(1), .PIPE_AR(1), .PIPE_R(1)
 	) ddr4_pipe (
 		.clk(ui_clk), .rst_n(aresetn),
 		.s_awid(1'b0), .s_awaddr(u_awaddr[29:0]), .s_awlen(u_awlen),
