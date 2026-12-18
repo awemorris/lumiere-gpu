@@ -39,6 +39,9 @@
 #   atg_top_fw                 the CP firmware (the KC705's shape alone: 19 s)
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
+# atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too; run
+# them with :ku for the XCKU5P's SU path (atg_su_ids:ku also checks the
+# radix-4 local index divider of that path).
 # atg_top_raster and atg_top_shade are left out: atg_top_tex runs the warp
 # path through the same blocks and the RX/ROP unit testbenches the rest;
 # atg_top_msaa too (about 5 minutes on that host, busy): the RX, ROP, TU
@@ -56,7 +59,7 @@ out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 all=$(ls sim/tb/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
-LONG="atg_su atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw"
+LONG="atg_su atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw"
 QUICK="atg_su:+quick atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
