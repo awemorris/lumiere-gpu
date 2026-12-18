@@ -12,6 +12,8 @@ The DC's registers of the DISP2 window that are not the scan-out's (docs/ghci.md
 | --- | --- | --- |
 | `TEST_MODE` | `0` | 1: the table is one small mode of a simulation (the Verilator link's, `sim/verilator/link-build.sh`), not a board's two (§4).  No board sets it. |
 
+atg_dc with `FIXED_VGA` does not have this module (atg_dc §4.1).
+
 ## 3. Ports
 
 Clock/reset domain: clk (gclk).  Resets are synchronous and active low.

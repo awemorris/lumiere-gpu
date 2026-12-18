@@ -22,6 +22,8 @@ No children but the record writer's request logic (one AMB leaf of the CP's `am_
 | `LOCAL_BASE` | `0` | Local memory (the MEM capability): a FLIP's base must be in [LOCAL_BASE, LOCAL_BASE + LOCAL_BYTES). |
 | `LOCAL_BYTES` | `0` | 0: no local memory, no such check. |
 | `BASE_IDX` | `10'h080` | HCR word index of the DISP2 window (byte 0x200; 64 words). |
+| `FIXED_VGA` | `0` | 1: the one fixed mode 640x480@60 (§4.1).  Needs `LINE_BYTES` 64, `NPLANES` 1, no cursor, no I2C, no boot display, no RGB565 and `DC_TEST_MODE` 0 (another shape does not elaborate). |
+| `VGA_PCLK_KHZ` | `25200` | pixel_clock_khz of mode 0 (the 640x480 entry of QUERY_MODES and the one SET_MODE takes); the XCKU5P gives 25000 (its MMCM's clock). |
 
 ## 3. Ports
 
@@ -96,6 +98,12 @@ Clock/reset domain: clk (gclk).  Resets are synchronous and active low.
   so the sequencer's next DISP_SET write waits for it (the host may write in every cycle).
 - **Reads**: `d_ridx` = `hcr_ridx` − `BASE_IDX`; inside the window `hcr_rdata` = `d_rdata`, with
   STATUS[31] (a record due or being written) and TAKEN0/TAKEN1 from this module.
+
+### 4.1 FIXED_VGA and the optional blocks
+
+- `FIXED_VGA`: QUERY_MODES (0x55) returns one mode (total_modes 1).  SET_MODE (0x52) reads the descriptor's line and checks it as the response arrives, with no copy of the line and no mode arithmetic: INVALID_DESC (3) for struct_bytes != 64, flags[31:2] != 0, a reserved word != 0, pixel clock 0 or an active size 0; else OK (0) only if bytes 0..0x1B are those of the one mode, else UNSUPPORTED (1).  A non-monotonic timing is therefore UNSUPPORTED, not INVALID_DESC.  ENABLED (2), CHECK_ONLY and the cancel are as without it; OK writes actual_pclk_khz (VGA_PCLK_KHZ) and mode_id 0 before the status, and nothing is written to the DC's mode registers (they are constants there).  QUERY_STATE (0x53) gives ENABLE as it is and the mode embedded only once a mode is set (mode_id 0xFFFFFFFF before).
+- The 256-byte I2C buffer exists only with `HAS_I2C` (64 words of 4 byte lanes in distributed RAM, written a cycle after the state machine asks, no reset).
+- The cursor queue moves only with `HAS_CURSOR`; without it its pointers stay 0 and it is trimmed.
 
 ## 5. State machine
 

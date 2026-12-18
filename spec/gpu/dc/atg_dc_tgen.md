@@ -8,7 +8,9 @@ The DC's timing generator in the pixel clock: h/v counters, DE/HSYNC/VSYNC, pixe
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `FIXED_VGA` | `0` | 1: the bounds are the constants of 640x480@60 (H 640/656/752/800, V 480/490/492/525, syncs active low; `timing` is not used) and VRR is off. |
 
 ## 3. Ports
 

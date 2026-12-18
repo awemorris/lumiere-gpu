@@ -12,7 +12,8 @@ The DC's scan-out registers of the DISP2 window (docs/ghci.md §13.2): DC_ID/VER
 | --- | --- | --- |
 | `HAS_I2C` | `0` | ADV7511 I2C master present (KC705, DC_CAPS[2]). |
 | `HAS_CURSOR` | `0` | The cursor plane (DC_CAPS[8]). |
-| `MODES` | `2` | The modes of atg_dc_mode's table (DC_CAPS[11:9]): 2, or 1 with its `TEST_MODE`. |
+| `MODES` | `2` | The modes of atg_dc_mode's table (DC_CAPS[11:9]): 2, or 1 with its `TEST_MODE` or `FIXED_VGA`. |
+| `FIXED_VGA` | `0` | 1: FB_SIZE, TIMING_0..7, SYNC_POL and PCLK_SEL are the constants of 640x480@60 (writes are ignored, reads give the constants); plane 2, VRR and HDR are absent (their CTRL bits and outputs 0); SCAN_SUM/SCAN_WORDS read 0. |
 
 ## 3. Ports
 
