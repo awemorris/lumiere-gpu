@@ -31,7 +31,8 @@ module atg_tu_addr #(
 	parameter ENABLE_SEAMLESS_CUBE = 1,
 	parameter ENABLE_ARRAY = 1,
 	parameter ENABLE_MSAA = 1,
-	parameter ENABLE_FFILT = 1
+	parameter ENABLE_FFILT = 1,
+	parameter ONE_TAP = 0	/* atg_tu_foot's: one texel a lane (no bilinear, no gather) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -846,7 +847,8 @@ module atg_tu_addr #(
 			.ENABLE_3D_CUBE(ENABLE_3D_CUBE),
 			.ENABLE_BC(ENABLE_BC),
 			.ENABLE_ETC2(ENABLE_ETC2),
-			.ENABLE_MSAA(ENABLE_MSAA)
+			.ENABLE_MSAA(ENABLE_MSAA),
+			.ONE_TAP(ONE_TAP)
 		) u_foot (
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),

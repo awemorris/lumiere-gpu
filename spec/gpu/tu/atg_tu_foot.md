@@ -8,7 +8,9 @@ One lane's footprint and texel addresses (combinational; stage B of atg_tu_addr)
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `ONE_TAP` | `0` | 1: only slot 0 is computed (no second column or row, one row multiplier); slots 1-3 of `addr` and `bord` are copies of slot 0.  For footprints of one texel of at most 4 bytes (no bilinear, gather, 3D, cube or block formats), where the cache looks up slot 0 alone; a copy keeps any other lookup on the texel's own line.  The latency is LAT as with four slots (`atg_tu_foot_tb`). |
 
 ## 3. Ports
 

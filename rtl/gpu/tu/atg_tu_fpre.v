@@ -740,7 +740,9 @@ endmodule
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_tu_fpre (
+module atg_tu_fpre #(
+	parameter NEAREST = 0	/* nearest, one pass: the weights are constants (atg_tu_fsum's NEAREST) */
+) (
 	input wire clk,
 	input wire rst_n,
 	input wire [31:0] i_vw,	/* Dref, or the query's fixed-point values */
@@ -841,14 +843,9 @@ module atg_tu_fpre (
 	assign tkey[2] = key_sm[3];
 	assign tkey[3] = key_sm[4];
 
-	wire [8:0] ru, rv, rw, rl;
 	wire [15:0] fan0, fan1;
 	wire [5:0] w_nc;
 
-	am_sub #(.W(9)) u_ru (.a(9'd256), .b({1'b0, i_wl[7:0]}), .bi(1'b0), .d(ru), .bo(w_nc[0]));
-	am_sub #(.W(9)) u_rv (.a(9'd256), .b({1'b0, i_wl[15:8]}), .bi(1'b0), .d(rv), .bo(w_nc[1]));
-	am_sub #(.W(9)) u_rl (.a(9'd256), .b({1'b0, i_wl[23:16]}), .bi(1'b0), .d(rl), .bo(w_nc[2]));
-	am_sub #(.W(9)) u_rw (.a(9'd256), .b({1'b0, i_wl[31:24]}), .bi(1'b0), .d(rw), .bo(w_nc[3]));
 	/* the LOD query's magnitudes */
 	am_sub #(.W(16)) u_fa0 (.a(16'd0), .b(i_vw[15:0]), .bi(1'b0), .d(fan0), .bo(w_nc[4]));
 	am_sub #(.W(16)) u_fa1 (.a(16'd0), .b(i_vw[31:16]), .bi(1'b0), .d(fan1), .bo(w_nc[5]));
@@ -861,12 +858,7 @@ module atg_tu_fpre (
 	(* extract_reset = "no", shreg_extract = "no" *) reg [131:0] kb2;
 	reg dnan2;
 	reg [3:0] tnan2;
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wv2 [0:3];
-	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wa2, wb2;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] fa2;
-	(* keep = "true" *) wire [3:0] bil_u = {4{i_bil}};
-	(* keep = "true" *) wire [3:0] bil_v = {4{i_bil}};
 	/* texel t's key (D32F: the order key; D16, D24: the bits) and NaN */
 	wire [131:0] kbw;
 	wire [3:0] tnan_w;
@@ -908,13 +900,6 @@ module atg_tu_fpre (
 		kb2 <= kbw;
 		dnan2 <= dnan;
 		tnan2 <= tnan_w;
-		for (t = 0; t < 4; t = t + 1) begin
-			/* texel t's bilinear factors (without bilinear 256 × 256 for texel 0) */
-			wu2[t] <= !bil_u[t] ? (t == 0 ? 9'd256 : 9'd0) : t[0] ? {1'b0, i_wl[7:0]} : ru;
-			wv2[t] <= !bil_v[t] ? 9'd256 : t[1] ? {1'b0, i_wl[15:8]} : rv;
-		end
-		wa2 <= i_p17 ? {1'b0, i_wl[31:24]} : rw;
-		wb2 <= i_p18 ? {1'b0, i_wl[23:16]} : rl;
 		fa2 <= {i_vw[31] ? fan1 : i_vw[31:16], i_vw[15] ? fan0 : i_vw[15:0]};
 	end
 
@@ -934,18 +919,51 @@ module atg_tu_fpre (
 			m16[i] = i[5:0] < sam1_2;
 		end
 
+	/* The weights: P1 → P2 the factors (256 − f or f), P2 → P5 the products
+	 * (am_mul, 3 registers). */
 	wire [17:0] w5 [0:3];
 	wire [17:0] wp5;
 	generate
-	for (gt = 0; gt < 4; gt = gt + 1) begin : g_w
-		am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_w (
-			.clk(clk), .en(1'b1), .a(wu2[gt]), .b(wv2[gt]), .p(w5[gt])
+	if (NEAREST != 0) begin : g_w_nearest
+		/* Nearest, one pass: 65536 for texel 0 and W = 65536. */
+		assign w5[0] = 18'h10000;
+		assign w5[1] = 18'd0;
+		assign w5[2] = 18'd0;
+		assign w5[3] = 18'd0;
+		assign wp5 = 18'h10000;
+		assign w_nc[3:0] = 4'd0;
+		wire unused_w = &{1'b0, i_wl, i_bil, i_p17, i_p18};
+	end else begin : g_w_full
+		wire [8:0] ru, rv, rw, rl;
+		am_sub #(.W(9)) u_ru (.a(9'd256), .b({1'b0, i_wl[7:0]}), .bi(1'b0), .d(ru), .bo(w_nc[0]));
+		am_sub #(.W(9)) u_rv (.a(9'd256), .b({1'b0, i_wl[15:8]}), .bi(1'b0), .d(rv), .bo(w_nc[1]));
+		am_sub #(.W(9)) u_rl (.a(9'd256), .b({1'b0, i_wl[23:16]}), .bi(1'b0), .d(rl), .bo(w_nc[2]));
+		am_sub #(.W(9)) u_rw (.a(9'd256), .b({1'b0, i_wl[31:24]}), .bi(1'b0), .d(rw), .bo(w_nc[3]));
+		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
+		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wv2 [0:3];
+		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wa2, wb2;
+		(* keep = "true" *) wire [3:0] bil_u = {4{i_bil}};
+		(* keep = "true" *) wire [3:0] bil_v = {4{i_bil}};
+		integer tw;
+		always @(posedge clk) begin
+			for (tw = 0; tw < 4; tw = tw + 1) begin
+				/* texel tw's bilinear factors (without bilinear 256 × 256 for texel 0) */
+				wu2[tw] <= !bil_u[tw] ? (tw == 0 ? 9'd256 : 9'd0) : tw[0] ? {1'b0, i_wl[7:0]} : ru;
+				wv2[tw] <= !bil_v[tw] ? 9'd256 : tw[1] ? {1'b0, i_wl[15:8]} : rv;
+			end
+			wa2 <= i_p17 ? {1'b0, i_wl[31:24]} : rw;
+			wb2 <= i_p18 ? {1'b0, i_wl[23:16]} : rl;
+		end
+		for (gt = 0; gt < 4; gt = gt + 1) begin : g_w
+			am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_w (
+				.clk(clk), .en(1'b1), .a(wu2[gt]), .b(wv2[gt]), .p(w5[gt])
+			);
+		end
+		am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_wp (
+			.clk(clk), .en(1'b1), .a(wa2), .b(wb2), .p(wp5)
 		);
 	end
 	endgenerate
-	am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_wp (
-		.clk(clk), .en(1'b1), .a(wa2), .b(wb2), .p(wp5)
-	);
 
 	reg [24:0] z3;	/* bits 71:47 */
 	reg st24_3, st16_3;

@@ -231,6 +231,10 @@ module atg_top #(
 `else
 	parameter TU_ENABLE_SEAMLESS_CUBE = 1,
 `endif
+	/* The TU's reductions for a small FPGA (atg_tu's NEAREST_ONLY and
+	 * ONE_TAP; 0: the full unit).  A board top sets them. */
+	parameter TU_NEAREST_ONLY = 0,
+	parameter TU_ONE_TAP = 0,
 `ifdef CFG_ENABLE_MULTIVIEWPORT
 	parameter RX_ENABLE_MULTIVIEWPORT = (`CFG_ENABLE_MULTIVIEWPORT != 0),
 `else
@@ -2025,7 +2029,9 @@ module atg_top #(
 			.ENABLE_BC(TU_ENABLE_BC != 0),
 			.ENABLE_ANISO(TU_ENABLE_ANISO != 0),
 			.ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
-			.ENABLE_MSAA(RX_ENABLE_MSAA != 0)
+			.ENABLE_MSAA(RX_ENABLE_MSAA != 0),
+			.NEAREST_ONLY(TU_NEAREST_ONLY != 0),
+			.ONE_TAP(TU_ONE_TAP != 0)
 		) tu (
 			.clk(clk), .rst_n(tu_rst_n_u), .st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
 			.inv(tu_inv1_u), .busy(tu_busy),

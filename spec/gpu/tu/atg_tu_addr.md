@@ -10,7 +10,9 @@ Children: `atg_tu_desc` (the descriptors and their level offsets; 4 parallel lev
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `ONE_TAP` | `0` | Passed to atg_tu_foot. |
 
 ## 3. Ports
 

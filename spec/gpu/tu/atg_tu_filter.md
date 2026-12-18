@@ -8,7 +8,9 @@ TU filtering: converts texels (RGBA8/BGRA8 UNORM, D24, D32F) to fp32 RGBA, compa
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `NEAREST_ONLY` | `0` | 1: nearest in one pass only (no bilinear weights, no passes of mip or 3D linear): the sums are texel 0's bytes × 2^32 (atg_tu_fsum's and atg_tu_fpre's NEAREST), with the same latency; the words returned are those of the full unit for such quads (`atg_tu_filter_nearest_tb`). |
 
 ## 3. Ports
 

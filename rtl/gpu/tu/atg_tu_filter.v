@@ -38,10 +38,13 @@
 `include "atg_config.vh"
 module atg_tu_filter #(
 `ifdef CFG_TU_ENABLE_BILINEAR
-	parameter ENABLE_BILINEAR = `CFG_TU_ENABLE_BILINEAR
+	parameter ENABLE_BILINEAR = `CFG_TU_ENABLE_BILINEAR,
 `else
-	parameter ENABLE_BILINEAR = 1
+	parameter ENABLE_BILINEAR = 1,
 `endif
+	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
+	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
+	parameter NEAREST_ONLY = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -490,7 +493,7 @@ module atg_tu_filter #(
 	genvar gc;
 	generate
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
-		atg_tu_fsum sum (
+		atg_tu_fsum #(.NEAREST(NEAREST_ONLY)) sum (
 			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_by_hi(by5_hi[gc*32 +: 32]),
 			.i_w(w5_ch[gc]), .i_wp(wp5), .i_al(al[gc*40 +: 40]),
 			.i_acc(4'b1111), .o_rr(rr[gc])
@@ -725,10 +728,13 @@ endmodule
 `include "atg_config.vh"
 module atg_tu_filter #(
 `ifdef CFG_TU_ENABLE_BILINEAR
-	parameter ENABLE_BILINEAR = `CFG_TU_ENABLE_BILINEAR
+	parameter ENABLE_BILINEAR = `CFG_TU_ENABLE_BILINEAR,
 `else
-	parameter ENABLE_BILINEAR = 1
+	parameter ENABLE_BILINEAR = 1,
 `endif
+	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
+	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
+	parameter NEAREST_ONLY = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -965,7 +971,7 @@ module atg_tu_filter #(
 	wire [16:0] wp5;
 	wire [31:0] fa5;
 
-	atg_tu_fpre pre (
+	atg_tu_fpre #(.NEAREST(NEAREST_ONLY)) pre (
 		.clk(clk), .rst_n(rst_n), .i_vw(vw1), .i_lt(lt1), .i_wl(wl1), .i_bil(ENABLE_BILINEAR ? ctl1[0] : 1'b0), .i_p17(ctl1[17]),
 		.i_p18(ctl1[18]), .i_d32(ctl1[1]), .i_d16(ctl1[34:27] == 8'h70), .i_op(ctl1[12:10]),
 		.o_ok(ok), .o_w(w5), .o_wp(wp5), .o_fa(fa5)
@@ -1007,7 +1013,7 @@ module atg_tu_filter #(
 	genvar gc;
 	generate
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
-		atg_tu_fsum sum (
+		atg_tu_fsum #(.NEAREST(NEAREST_ONLY)) sum (
 			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]), .i_by_hi(by5[gc*32 +: 32]),
 			.i_acc({4{ctl13[5]}}), .o_rr(rr[gc])
 		);

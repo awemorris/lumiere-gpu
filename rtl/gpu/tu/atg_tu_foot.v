@@ -19,6 +19,11 @@
  *            Stage 1A: multipliers (u_kp, u_fs, u_m)
  *            Stage 1B: tile offsets (u_s1, u_sh, to) and base adders (u_a1)
  *            Stage 2:  final address adders (u_a2, u_a)
+ *
+ * ONE_TAP: one texel a lane (no bilinear, no gather; texels of at most 4
+ * bytes): only slot 0 is computed, and slots 1-3 are copies of it (the
+ * cache looks up slot 0 alone then; a copy keeps any other lookup on the
+ * texel's own line).  The latency is LAT as with four slots.
  */
 
 `timescale 1ns / 1ps
@@ -30,7 +35,8 @@ module atg_tu_foot #(
 	parameter ENABLE_3D_CUBE = 1,
 	parameter ENABLE_BC = 1,
 	parameter ENABLE_ETC2 = 1,
-	parameter ENABLE_MSAA = 1
+	parameter ENABLE_MSAA = 1,
+	parameter ONE_TAP = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -75,6 +81,7 @@ module atg_tu_foot #(
 );
 
 	wire rst_inv = !rst_n;
+	localparam NT = (ONE_TAP != 0) ? 1 : 4;	/* the slots computed */
 
 	wire off_u_s_lo = off[3];
 	wire off_u_s_hi = off[3];
@@ -279,10 +286,21 @@ module atg_tu_foot #(
 		.co(carry_unused[5]));
 	am_add #(.W(24)) u_j0 (.a(a_cv_int_j0), .b(a_dv_adj), .ci(1'b0), .s(j0),
 		.co(carry_unused[6]));
-	am_add #(.W(24)) u_i1 (.a(a_cu_int_i1), .b(du), .ci(a_i1_ci), .s(i1),
-		.co(carry_unused[7]));
-	am_add #(.W(24)) u_j1 (.a(a_cv_int_j1), .b(dv), .ci(a_j1_ci), .s(j1),
-		.co(carry_unused[8]));
+	generate
+	if (ONE_TAP != 0) begin : g_one_ij
+		/* The second column and row are not used. */
+		assign i1 = i0;
+		assign j1 = j0;
+		assign carry_unused[7] = 1'b0;
+		assign carry_unused[8] = 1'b0;
+		wire unused_ij1 = &{1'b0, a_cu_int_i1, a_cv_int_j1, a_i1_ci, a_j1_ci};
+	end else begin : g_ij1
+		am_add #(.W(24)) u_i1 (.a(a_cu_int_i1), .b(du), .ci(a_i1_ci), .s(i1),
+			.co(carry_unused[7]));
+		am_add #(.W(24)) u_j1 (.a(a_cv_int_j1), .b(dv), .ci(a_j1_ci), .s(j1),
+			.co(carry_unused[8]));
+	end
+	endgenerate
 
 	wire du_s_ext = du[23];
 	wire dv_s_ext = dv[23];
@@ -444,9 +462,17 @@ module atg_tu_foot #(
 
 	wire [16:0] wi0, wi1, wj0, wj1;
 	atg_tu_wrap #(.LAT(W_LAT)) u_wi0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .n(inB_wl_wi0), .mode(inB_mu_0), .w(wi0));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wi1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i1_wi), .n(inB_wl_wi1), .mode(inB_mu_1), .w(wi1));
 	atg_tu_wrap #(.LAT(W_LAT)) u_wj0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .n(inB_hl_wj0), .mode(inB_mv_0), .w(wj0));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wj1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j1_wj), .n(inB_hl_wj1), .mode(inB_mv_1), .w(wj1));
+	generate
+	if (ONE_TAP != 0) begin : g_one_w1
+		assign wi1 = wi0;
+		assign wj1 = wj0;
+		wire unused_w1 = &{1'b0, inB_i1_wi, inB_wl_wi1, inB_mu_1, inB_j1_wj, inB_hl_wj1, inB_mv_1};
+	end else begin : g_w1
+		atg_tu_wrap #(.LAT(W_LAT)) u_wi1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i1_wi), .n(inB_wl_wi1), .mode(inB_mu_1), .w(wi1));
+		atg_tu_wrap #(.LAT(W_LAT)) u_wj1 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j1_wj), .n(inB_hl_wj1), .mode(inB_mv_1), .w(wj1));
+	end
+	endgenerate
 
 	wire [15:0] fi, fj;
 	atg_tu_iclamp #(.LAT(W_LAT)) u_fi (.clk(clk), .rst_n(rst_n), .en(en), .v(inB_xd), .n(inB_wl_fi), .c(fi));
@@ -625,7 +651,7 @@ module atg_tu_foot #(
 	wire [1:0] b1_pt0 [0:3];
 	genvar gfb1;
 	generate
-	for (gfb1 = 0; gfb1 < 4; gfb1 = gfb1 + 1) begin : g_b1_ft
+	for (gfb1 = 0; gfb1 < NT; gfb1 = gfb1 + 1) begin : g_b1_ft
 		localparam [1:0] TB1 = gfb1;
 		wire g_loc = (gfb1 < 2) ? b1_gath_s[0] : b1_gath_s[1];
 		wire b_loc = (gfb1 < 2) ? b1_blk_s[0]  : b1_blk_s[1];
@@ -636,6 +662,10 @@ module atg_tu_foot #(
 		assign b1_ft0[gfb1] = (g_loc && !b_loc) || p_loc <= 3'd2 ? TB1 : p_loc == 3'd3 ? {b1_row, TB1[1]} : {b1_row, b1_col};
 `endif
 		assign b1_pt0[gfb1] = g_loc && !b_loc ? b1_gwi : p_loc == 3'd3 ? {1'b0, TB1[0]} : p_loc == 3'd4 ? TB1 : 2'd0;
+	end
+	for (gfb1 = NT; gfb1 < 4; gfb1 = gfb1 + 1) begin : g_b1_ft_off
+		assign b1_ft0[gfb1] = 2'd0;
+		assign b1_pt0[gfb1] = 2'd0;
 	end
 	endgenerate
 
@@ -757,7 +787,7 @@ module atg_tu_foot #(
 			rB2_row      <= 1'b0;
 			rB2_col      <= 1'b0;
 			rB2_gwi    <= 2'd0;
-			for (kb2 = 0; kb2 < 4; kb2 = kb2 + 1) begin
+			for (kb2 = 0; kb2 < NT; kb2 = kb2 + 1) begin
 				rB2_texf_i[kb2]      <= 2'd0;
 				rB2_texf_j[kb2]      <= 2'd0;
 				rB2_texf_f[kb2]      <= 2'd0;
@@ -820,7 +850,7 @@ module atg_tu_foot #(
 			rB2_row      <= b1_row;
 			rB2_col      <= b1_col;
 			rB2_gwi    <= b1_gwi;
-			for (kb2 = 0; kb2 < 4; kb2 = kb2 + 1) begin
+			for (kb2 = 0; kb2 < NT; kb2 = kb2 + 1) begin
 				rB2_texf_i[kb2]      <= {2{(kb2 < 2) ? b1_texf_s[0] : b1_texf_s[1]}};
 				rB2_texf_j[kb2]      <= {2{(kb2 < 2) ? b1_texf_s[0] : b1_texf_s[1]}};
 				rB2_texf_f[kb2]      <= {2{(kb2 < 2) ? b1_texf_s[0] : b1_texf_s[1]}};
@@ -901,7 +931,7 @@ module atg_tu_foot #(
 
 	genvar gt0;
 	generate
-	for (gt0 = 0; gt0 < 4; gt0 = gt0 + 1) begin : g_slot0
+	for (gt0 = 0; gt0 < NT; gt0 = gt0 + 1) begin : g_slot0
 		localparam [1:0] T0 = gt0;
 `ifdef MUT_TU_ROW
 		wire [1:0] ft0_raw = (sB_gather && !sB_blk) || sB_psl <= 3'd2 ? T0 : sB_psl == 3'd3 ? {1'b0, T0[1]} : {1'b0, sB_col};
@@ -949,6 +979,14 @@ module atg_tu_foot #(
 		assign tf_s0[gt0]   = (texf_f || !cube_f) ? 3'd0 : ct0_f;
 		assign part_s0[gt0] = pt0;
 		assign tb_s0[gt0]   = (texf_f || cube_f) ? 1'b0 : ((ft0_f[0] ? sB_wi1[16] : sB_wi0[16]) | (ft0_f[1] ? sB_wj1[16] : sB_wj0[16]) | s0_bk);
+	end
+	for (gt0 = NT; gt0 < 4; gt0 = gt0 + 1) begin : g_slot0_off
+		assign ti_s0[gt0]   = 16'd0;
+		assign tj_s0[gt0]   = 16'd0;
+		assign tj_m_s0[gt0] = 16'd0;
+		assign tf_s0[gt0]   = 3'd0;
+		assign part_s0[gt0] = 2'd0;
+		assign tb_s0[gt0]   = 1'b0;
 	end
 	endgenerate
 
@@ -1012,7 +1050,7 @@ module atg_tu_foot #(
 			r0_blk    <= 1'b0;
 			r0_cube   <= 1'b0;
 			r0_texf   <= 1'b0;
-			for (ki0 = 0; ki0 < 4; ki0 = ki0 + 1) begin
+			for (ki0 = 0; ki0 < NT; ki0 = ki0 + 1) begin
 				r0_ti[ki0]   <= 16'd0;
 				r0_tj[ki0]   <= 16'd0;
 				r0_tj_m[ki0] <= 16'd0;
@@ -1035,7 +1073,7 @@ module atg_tu_foot #(
 			r0_blk    <= sB_blk_r1;
 			r0_cube   <= sB_cube;
 			r0_texf   <= sB_texf;
-			for (ki0 = 0; ki0 < 4; ki0 = ki0 + 1) begin
+			for (ki0 = 0; ki0 < NT; ki0 = ki0 + 1) begin
 				r0_ti[ki0]   <= ti_s0[ki0];
 				r0_tj[ki0]   <= tj_s0[ki0];
 				r0_tj_m[ki0] <= tj_m_s0[ki0];
@@ -1083,13 +1121,29 @@ module atg_tu_foot #(
 	genvar gt1;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_s1a_cube
-		for (gt1 = 0; gt1 < 4; gt1 = gt1 + 1) begin : g_s1a
+		for (gt1 = 0; gt1 < NT; gt1 = gt1 + 1) begin : g_s1a
 			wire [15:0] s1_tj_mw = (LAT >= 1) ? r0_tj_m[gt1] : tj_m_s0[gt1];
 			wire [2:0]  s1_tf_w  = (LAT >= 1) ? r0_tf[gt1]   : tf_s0[gt1];
 			am_mul #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
 			am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
 				.b(s1_bm), .p(m_comb[gt1]));
 		end
+		for (gt1 = NT; gt1 < 4; gt1 = gt1 + 1) begin : g_s1a_off
+			assign fs_comb[gt1] = 35'd0;
+			assign m_comb[gt1] = 33'd0;
+		end
+	end else if (ONE_TAP != 0) begin : g_s1a_one
+		/* One slot: the row of slot 0 alone. */
+		assign fs_comb[0] = 35'd0;
+		assign fs_comb[1] = 35'd0;
+		assign fs_comb[2] = 35'd0;
+		assign fs_comb[3] = 35'd0;
+		wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
+		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+			.b(s1_bm), .p(m_comb[0]));
+		assign m_comb[1] = 33'd0;
+		assign m_comb[2] = 33'd0;
+		assign m_comb[3] = 33'd0;
 	end else begin : g_s1a_2d
 		assign fs_comb[0] = 35'd0;
 		assign fs_comb[1] = 35'd0;
@@ -1159,7 +1213,7 @@ module atg_tu_foot #(
 			r1_psl    <= 3'd0;  r1b_psl   <= 3'd0;  r1c_psl   <= 3'd0;
 			r1_fuv    <= 16'd0; r1b_fuv   <= 16'd0; r1c_fuv   <= 16'd0;
 			r1_fw     <= 8'd0;  r1b_fw    <= 8'd0;  r1c_fw    <= 8'd0;
-			for (ki1 = 0; ki1 < 4; ki1 = ki1 + 1) begin
+			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
 				r1_ti[ki1]    <= 16'd0; r1b_ti[ki1]   <= 16'd0; r1c_ti[ki1]   <= 16'd0; r1c_ti_off[ki1] <= 16'd0;
 				r1_tj[ki1]    <= 16'd0; r1b_tj[ki1]   <= 16'd0; r1c_tj[ki1]   <= 16'd0;
 				r1_part[ki1]  <= 2'd0;  r1b_part[ki1] <= 2'd0;  r1c_part[ki1] <= 2'd0;
@@ -1175,7 +1229,7 @@ module atg_tu_foot #(
 			r1_psl    <= s1_psl;    r1b_psl   <= r1_psl;    r1c_psl   <= r1b_psl;
 			r1_fuv    <= s1_fuv;    r1b_fuv   <= r1_fuv;    r1c_fuv   <= r1b_fuv;
 			r1_fw     <= s1_fw;     r1b_fw    <= r1_fw;     r1c_fw    <= r1b_fw;
-			for (ki1 = 0; ki1 < 4; ki1 = ki1 + 1) begin
+			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
 				r1_ti[ki1]    <= (LAT >= 1) ? r0_ti[ki1]   : ti_s0[ki1];
 				r1b_ti[ki1]   <= r1_ti[ki1];
 				r1c_ti[ki1]   <= r1b_ti[ki1];
@@ -1220,7 +1274,7 @@ module atg_tu_foot #(
 	wire [3:0]  cu_t1;
 	genvar gt_s1;
 	generate
-	for (gt_s1 = 0; gt_s1 < 4; gt_s1 = gt_s1 + 1) begin : g_slot_1b_s1
+	for (gt_s1 = 0; gt_s1 < NT; gt_s1 = gt_s1 + 1) begin : g_slot_1b_s1
 		wire [31:0] m_in  = m_comb[gt_s1][31:0];
 		wire [15:0] ti_in = (LAT >= 5) ? r1c_ti[gt_s1] : (LAT >= 3) ? r1b_ti[gt_s1] : (LAT >= 1) ? r0_ti[gt_s1] : ti_s0[gt_s1];
 		(* keep = "true" *) wire tb_in_lo = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2]     : (LAT >= 3) ? r1b_tiled[0] : s1_tiled) ||
@@ -1231,6 +1285,10 @@ module atg_tu_foot #(
 			{16'd0, tb_in_hi ? {2'b00, ti_in[15:10]} : ti_in[15:8], tb_in_lo ? ti_in[9:2] : ti_in[7:0]};
 		am_add #(.W(32)) u_s1 (.a(m_in), .b(ti_off_w), .ci(1'b0), .s(s1_comb[gt_s1]),
 			.co(cu_t1[gt_s1]));
+	end
+	for (gt_s1 = NT; gt_s1 < 4; gt_s1 = gt_s1 + 1) begin : g_slot_1b_s1_off
+		assign s1_comb[gt_s1] = 32'd0;
+		assign cu_t1[gt_s1] = 1'b0;
 	end
 	endgenerate
 
@@ -1266,7 +1324,7 @@ module atg_tu_foot #(
 			r1d_texf      <= 1'b0;
 			r1d_fuv       <= 16'd0;
 			r1d_fw        <= 8'd0;
-			for (ki1d = 0; ki1d < 4; ki1d = ki1d + 1) begin
+			for (ki1d = 0; ki1d < NT; ki1d = ki1d + 1) begin
 				r1d_psl[ki1d]  <= 3'd0;
 				r1d_s1[ki1d]   <= 32'd0;
 				r1d_fs[ki1d]   <= 32'd0;
@@ -1286,7 +1344,7 @@ module atg_tu_foot #(
 			r1d_texf      <= s1b_texf;
 			r1d_fuv       <= s1b_fuv;
 			r1d_fw        <= s1b_fw;
-			for (ki1d = 0; ki1d < 4; ki1d = ki1d + 1) begin
+			for (ki1d = 0; ki1d < NT; ki1d = ki1d + 1) begin
 				r1d_psl[ki1d]  <= s1b_psl;
 				r1d_s1[ki1d]   <= s1_comb[ki1d];
 				r1d_fs[ki1d]   <= fs_comb[ki1d][31:0];
@@ -1309,7 +1367,7 @@ module atg_tu_foot #(
 	wire [3:0]  unused_sh, unused_a1_co;
 	genvar gt;
 	generate
-	for (gt = 0; gt < 4; gt = gt + 1) begin : g_slot_1b
+	for (gt = 0; gt < NT; gt = gt + 1) begin : g_slot_1b
 		wire [31:0] s1 = (LAT >= 5) ? r1d_s1[gt] : s1_comb[gt];
 		wire [31:0] fs = (LAT >= 5) ? r1d_fs[gt] : fs_comb[gt][31:0];
 		wire [15:0] ti = (LAT >= 5) ? r1d_ti[gt] : (LAT >= 3) ? r1b_ti[gt] : (LAT >= 1) ? r0_ti[gt] : ti_s0[gt];
@@ -1346,6 +1404,12 @@ module atg_tu_foot #(
 			assign unused_a1_co[gt] = 1'b0;
 		end
 	end
+	for (gt = NT; gt < 4; gt = gt + 1) begin : g_slot_1b_off
+		assign to_comb[gt] = 32'd0;
+		assign a1_comb[gt] = 32'd0;
+		assign unused_sh[gt] = 1'b0;
+		assign unused_a1_co[gt] = 1'b0;
+	end
 	endgenerate
 
 	/* Stage 1B -> Stage 2 Pipeline Registers (when LAT >= 4) */
@@ -1365,7 +1429,7 @@ module atg_tu_foot #(
 			r2_blk <= 1'b0;
 			r2_fuv <= 16'd0;
 			r2_fw  <= 8'd0;
-			for (ki2 = 0; ki2 < 4; ki2 = ki2 + 1) begin
+			for (ki2 = 0; ki2 < NT; ki2 = ki2 + 1) begin
 				r2_to[ki2]   <= 32'd0;
 				r2_a1[ki2]   <= 32'd0;
 				r2_part[ki2] <= 2'd0;
@@ -1377,7 +1441,7 @@ module atg_tu_foot #(
 			r2_blk <= (LAT >= 5) ? r1d_blk_r2 : s1b_blk;
 			r2_fuv <= s1d_fuv;
 			r2_fw  <= s1d_fw;
-			for (ki2 = 0; ki2 < 4; ki2 = ki2 + 1) begin
+			for (ki2 = 0; ki2 < NT; ki2 = ki2 + 1) begin
 				r2_to[ki2]   <= to_comb[ki2];
 				r2_a1[ki2]   <= a1_comb[ki2];
 				r2_part[ki2] <= (LAT >= 5) ? r1d_part[ki2] : (LAT >= 3) ? r1b_part[ki2] : (LAT >= 1) ? r0_part[ki2] : part_s0[ki2];
@@ -1398,7 +1462,7 @@ module atg_tu_foot #(
 	wire [3:0]  cu_t2_0;
 	genvar gt2a;
 	generate
-	for (gt2a = 0; gt2a < 4; gt2a = gt2a + 1) begin : g_slot_2a
+	for (gt2a = 0; gt2a < NT; gt2a = gt2a + 1) begin : g_slot_2a
 		wire [31:0] to   = (LAT >= 4) ? r2_to[gt2a]   : to_comb[gt2a];
 		wire [31:0] a1   = (LAT >= 4) ? r2_a1[gt2a]   : a1_comb[gt2a];
 		wire [1:0]  part = (LAT >= 4) ? r2_part[gt2a] : (LAT >= 3) ? r1_part[gt2a] : (LAT >= 1) ? r0_part[gt2a] : part_s0[gt2a];
@@ -1410,6 +1474,11 @@ module atg_tu_foot #(
 		end else begin : g_no_part_blk
 			assign part_off_comb[gt2a] = {part, 2'd0};
 		end
+	end
+	for (gt2a = NT; gt2a < 4; gt2a = gt2a + 1) begin : g_slot_2a_off
+		assign a2_comb[gt2a] = 32'd0;
+		assign part_off_comb[gt2a] = 4'd0;
+		assign cu_t2_0[gt2a] = 1'b0;
 	end
 	endgenerate
 
@@ -1424,7 +1493,7 @@ module atg_tu_foot #(
 		if (rst_inv) begin
 			r2b_fuv <= 16'd0;
 			r2b_fw  <= 8'd0;
-			for (ki2b = 0; ki2b < 4; ki2b = ki2b + 1) begin
+			for (ki2b = 0; ki2b < NT; ki2b = ki2b + 1) begin
 				r2b_a2[ki2b]       <= 32'd0;
 				r2b_part_off[ki2b] <= 4'd0;
 				r2b_tb[ki2b]       <= 1'b0;
@@ -1432,7 +1501,7 @@ module atg_tu_foot #(
 		end else if (en) begin
 			r2b_fuv <= s2_fuv;
 			r2b_fw  <= s2_fw;
-			for (ki2b = 0; ki2b < 4; ki2b = ki2b + 1) begin
+			for (ki2b = 0; ki2b < NT; ki2b = ki2b + 1) begin
 				r2b_a2[ki2b]       <= a2_comb[ki2b];
 				r2b_part_off[ki2b] <= part_off_comb[ki2b];
 				r2b_tb[ki2b]       <= (LAT >= 4) ? r2_tb[ki2b] : (LAT >= 3) ? r1_tb[ki2b] : (LAT >= 1) ? r0_tb[ki2b] : tb_s0[ki2b];
@@ -1445,16 +1514,22 @@ module atg_tu_foot #(
 	wire [3:0] cu_t2_1;
 	genvar gt2;
 	generate
-	for (gt2 = 0; gt2 < 4; gt2 = gt2 + 1) begin : g_slot_2
+	for (gt2 = 0; gt2 < NT; gt2 = gt2 + 1) begin : g_slot_2
 		wire [31:0] a2_in  = (LAT >= 5) ? r2b_a2[gt2]       : a2_comb[gt2];
 		wire [3:0]  po_in  = (LAT >= 5) ? r2b_part_off[gt2] : part_off_comb[gt2];
 		wire        tb_in2 = (LAT >= 5) ? r2b_tb[gt2]       : (LAT >= 4) ? r2_tb[gt2] : (LAT >= 3) ? r1_tb[gt2] : (LAT >= 1) ? r0_tb[gt2] : tb_s0[gt2];
 		am_add #(.W(32)) u_a (.a(a2_in), .b({28'd0, po_in}), .ci(1'b0), .s(a[gt2*32 +: 32]), .co(cu_t2_1[gt2]));
 		assign bd[gt2] = tb_in2;
 	end
+	for (gt2 = NT; gt2 < 4; gt2 = gt2 + 1) begin : g_slot_2_off
+		assign a[gt2*32 +: 32] = 32'd0;
+		assign bd[gt2] = 1'b0;
+		assign cu_t2_1[gt2] = 1'b0;
+	end
 	endgenerate
-	assign addr = a;
-	assign bord = bd;
+	/* ONE_TAP: slots 1-3 are copies of slot 0. */
+	assign addr = (ONE_TAP != 0) ? {4{a[31:0]}} : a;
+	assign bord = (ONE_TAP != 0) ? {4{bd[0]}} : bd;
 	assign fuv = ENABLE_BILINEAR ? ((LAT >= 5) ? r2b_fuv : s2_fuv) : 16'd0;
 	assign fw  = ENABLE_3D_CUBE  ? ((LAT >= 5) ? r2b_fw  : s2_fw)  : 8'd0;
 

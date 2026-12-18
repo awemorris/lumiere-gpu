@@ -324,6 +324,13 @@ module atg_xcku5p_top #(
 		.DC_FIFO_LOG2(11),
 		.DC_PX_FMT(0),
 		.ROP_STENCIL(1),
+		/* LUTs for the XCKU5P with the DDR4 controller: no polygon
+		 * clipper (CAP_CLIP_POLY 0), the TU nearest in one pass and one
+		 * texel a lane (no gather).  Here, not in the configuration the
+		 * KC705 shares. */
+		.RX_ENABLE_CPOLY(0),
+		.TU_NEAREST_ONLY(1),
+		.TU_ONE_TAP(1),
 		.SU_NPHYS(`CFG_SU_NPHYS),
 		.SU_NWARPS(`CFG_SU_NWARPS),
 		.SU_WARP_W($clog2(`CFG_SU_NWARPS)),

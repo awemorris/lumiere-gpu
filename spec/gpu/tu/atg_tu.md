@@ -15,6 +15,8 @@ Children: `atg_tu_addr` (with its children `atg_tu_desc`, `atg_tu_cube`, `atg_tu
 | `ADDR_W` | `32` | GPU address width. |
 | `LINE_BYTES` | `32` | AMB line size: 32 or 64 (KC705). |
 | `LINE_SHIFT` | `5` | log2(LINE_BYTES). |
+| `NEAREST_ONLY` | `0` | 1: the 8-bit path filters nearest in one pass (atg_tu_filter's NEAREST_ONLY).  Needs ENABLE_BILINEAR, ENABLE_TRILINEAR and ENABLE_3D_CUBE 0, else the unit does not elaborate. |
+| `ONE_TAP` | `0` | 1: one texel a lane (atg_tu_foot's ONE_TAP; no gather: texg returns texel 0's component four times).  Needs ENABLE_BILINEAR, ENABLE_3D_CUBE, ENABLE_BC, ENABLE_ETC2 and ENABLE_FFILT 0, else the unit does not elaborate.  The XCKU5P sets both (atg_top's TU_NEAREST_ONLY, TU_ONE_TAP). |
 
 ## 3. Ports
 

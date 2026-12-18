@@ -8,7 +8,9 @@ One channel's sum of the 8-bit path: R = Σ byte × weight over the four texels,
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `NEAREST` | `0` | 1: nearest in one pass: o_rr = texel 0's byte × 2^32 (the weights 65536 and W 65536 give that), the byte through eight registers (o_rr in cycle 11 as before); i_w, i_wp, i_al and i_acc are not read. |
 
 ## 3. Ports
 

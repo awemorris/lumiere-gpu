@@ -8,7 +8,9 @@ The per-lane front of the 8-bit path (P1 → P5): Dref's conversions and the com
 
 ## 2. Parameters
 
-None.
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `NEAREST` | `0` | 1 (FPGA branch): the weights are constants (65536 for texel 0, W = 65536) and their factors and products are left out. |
 
 ## 3. Ports
 

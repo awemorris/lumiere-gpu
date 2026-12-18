@@ -137,7 +137,15 @@ module atg_tu #(
 	parameter ENABLE_SEAMLESS_CUBE = `ATG_TU_DEF_ENABLE_SEAMLESS_CUBE,
 	parameter ENABLE_ARRAY = `ATG_TU_DEF_ENABLE_ARRAY,
 	parameter ENABLE_MSAA = `ATG_TU_DEF_ENABLE_MSAA,
-	parameter ENABLE_FFILT = `ATG_TU_DEF_ENABLE_FFILT
+	parameter ENABLE_FFILT = `ATG_TU_DEF_ENABLE_FFILT,
+	/* Reductions for a small FPGA (both 0: the full unit).  NEAREST_ONLY:
+	 * the 8-bit path filters nearest in one pass (atg_tu_filter); needs
+	 * ENABLE_BILINEAR, ENABLE_TRILINEAR and ENABLE_3D_CUBE 0.  ONE_TAP: one
+	 * texel a lane (atg_tu_foot): no gather; needs ENABLE_BILINEAR,
+	 * ENABLE_3D_CUBE, ENABLE_BC, ENABLE_ETC2 and ENABLE_FFILT 0 (texels of
+	 * at most 4 bytes). */
+	parameter NEAREST_ONLY = 0,
+	parameter ONE_TAP = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -818,7 +826,8 @@ module atg_tu #(
 		.ENABLE_SEAMLESS_CUBE(ENABLE_SEAMLESS_CUBE),
 		.ENABLE_ARRAY(ENABLE_ARRAY),
 		.ENABLE_MSAA(ENABLE_MSAA),
-		.ENABLE_FFILT(ENABLE_FFILT)
+		.ENABLE_FFILT(ENABLE_FFILT),
+		.ONE_TAP(ONE_TAP)
 	) addr (
 		.clk(clk), .rst_n(rst_n), .st_we(dt_st_we ? 1'b1 : st_we), .st_idx(dt_st_we ? dt_st_idx : st_idx), .st_wdata(dt_st_we ? dt_st_wdata : st_wdata),
 		.desc_busy(desc_busy),
@@ -874,19 +883,7 @@ module atg_tu #(
 	wire [2:0] f_fifo_count;
 	wire f_fifo_in_ready;
 
-`ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
-`endif
-	atg_tu_outq #(.W(529)) u_ffilt_outq (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(f_tr_valid_raw),
-		.in_ready(f_fifo_in_ready),
-		.in_data({f_tr_last_raw, f_tr_tag_raw, f_tr_data_raw}),
-		.out_valid(f_tr_valid),
-		.out_ready(f_tr_ready),
-		.out_data(f_fifo_out),
-		.count(f_fifo_count)
-	);
+	/* The fp32 path's output queue (in g_ffilt below). */
 	assign f_tr_ready_raw = f_fifo_in_ready;
 	assign f_tr_data = f_fifo_out[511:0];
 	assign f_tr_tag = f_fifo_out[527:512];
@@ -984,7 +981,8 @@ module atg_tu #(
 	(* keep_hierarchy = "yes" *)
 `endif
 	atg_tu_filter #(
-		.ENABLE_BILINEAR(ENABLE_BILINEAR)
+		.ENABLE_BILINEAR(ENABLE_BILINEAR),
+		.NEAREST_ONLY(NEAREST_ONLY)
 	) filter (
 		.clk(clk), .rst_n(rst_n),
 		.tc_valid(tc_valid && !f32 && order_can_take), .tc_ready(u_ready), .tc_texels(tc_texels),
@@ -1008,6 +1006,19 @@ module atg_tu #(
 			.tr_valid(f_tr_valid_raw), .tr_ready(f_tr_ready_raw), .tr_tag(f_tr_tag_raw), .tr_data(f_tr_data_raw),
 			.tr_last(f_tr_last_raw)
 		);
+`ifndef SYNTH_ASIC
+		(* keep_hierarchy = "yes" *)
+`endif
+		atg_tu_outq #(.W(529)) u_ffilt_outq (
+			.clk(clk), .rst_n(rst_n),
+			.in_valid(f_tr_valid_raw),
+			.in_ready(f_fifo_in_ready),
+			.in_data({f_tr_last_raw, f_tr_tag_raw, f_tr_data_raw}),
+			.out_valid(f_tr_valid),
+			.out_ready(f_tr_ready),
+			.out_data(f_fifo_out),
+			.count(f_fifo_count)
+		);
 	end else begin : g_no_ffilt
 		assign f_ready = 1'b1;
 		assign f_idle = 1'b1;
@@ -1015,6 +1026,23 @@ module atg_tu #(
 		assign f_tr_tag_raw = 16'd0;
 		assign f_tr_data_raw = 512'd0;
 		assign f_tr_last_raw = 1'b0;
+		/* No fp32 path: no output queue. */
+		assign f_fifo_in_ready = 1'b1;
+		assign f_tr_valid = 1'b0;
+		assign f_fifo_out = 529'd0;
+		assign f_fifo_count = 3'd0;
+	end
+	endgenerate
+
+	/* A reduction with a filter it cannot serve does not elaborate. */
+	generate
+	if ((NEAREST_ONLY != 0) && ((ENABLE_BILINEAR != 0) || (ENABLE_TRILINEAR != 0) ||
+	    (ENABLE_3D_CUBE != 0))) begin : g_bad_nearest
+		atg_tu_error_nearest_only_needs_no_bilinear_trilinear_3d u_bad ();
+	end
+	if ((ONE_TAP != 0) && ((ENABLE_BILINEAR != 0) || (ENABLE_3D_CUBE != 0) ||
+	    (ENABLE_BC != 0) || (ENABLE_ETC2 != 0) || (ENABLE_FFILT != 0))) begin : g_bad_one_tap
+		atg_tu_error_one_tap_needs_no_bilinear_3d_bc_etc2_ffilt u_bad ();
 	end
 	endgenerate
 
