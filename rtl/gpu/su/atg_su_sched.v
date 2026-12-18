@@ -569,7 +569,20 @@ module atg_su_sched #(
 	assign init_warp = vl_go_l ? vl_s : fl_go_l ? fl_s : free_slot_r_st;
 
 	wire any_free_nxt = any_free;
-	wire n_free_ge_nw_nxt = n_free_ge_nw;
+	/*
+	 * The LDS is one RAM of the SU that every workgroup addresses from 0:
+	 * with shared memory (GHCI_S_LDS_BYTES != 0) a compute workgroup starts
+	 * only when every warp slot is free, one workgroup in flight at a time.
+	 * Reset as nonzero (the CP writes the state before each dispatch).
+	 */
+	reg lds_nz_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			lds_nz_r <= 1'b1;
+		else if (st_we && (st_idx == GHCI_S_LDS_BYTES))
+			lds_nz_r <= (st_wdata != 32'd0);
+	end
+	wire n_free_ge_nw_nxt = n_free_ge_nw && (!lds_nz_r || (&slot_free));
 	wire n_free_gt_frag_nxt = n_free_gt_frag;
 	wire alloc_cool_nxt = cs_launch_ctl || fl_g || vl_g;
 	integer kfa;

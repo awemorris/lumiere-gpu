@@ -558,7 +558,7 @@ module atg_su_opd #(
 				s1_1 = r1 - {1'b0, d[3:0]};
 				s1_2 = r1 - {d[3:0], 1'b0};
 				s1_3 = r1 - d3[4:0];
-				if (!s1_3[4] && (d3[6:5] == 2'd0)) begin
+				if (!s1_3[4] && (d3[6:4] == 3'd0)) begin
 					qhi[1:0] = 2'd3;
 					r = {2'd0, s1_3[3:0]};
 				end else if (!s1_2[4] && !d2[4]) begin
@@ -651,7 +651,7 @@ module atg_su_opd #(
 					s1_1 = r1 - {1'b0, d[3:0]};
 					s1_2 = r1 - d[3:0] * 2;
 					s1_3 = r1 - d3[4:0];
-					if (!s1_3[4] && (d3[6:5] == 2'd0)) begin
+					if (!s1_3[4] && (d3[6:4] == 3'd0)) begin
 						q[3:2] = 2'd3;
 						r = {2'd0, s1_3[3:0]};
 					end else if (!s1_2[4] && !d2[4]) begin
@@ -1428,23 +1428,23 @@ module atg_su_opd #(
 				assign a_ln_3 = a_ln_h;
 `endif
 
-				wire [15:0] a_cl_1 = (b_n1 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
-					(b_n1 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
-					(b_n1 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
-					(b_n1 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
-					(b_n1 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
+				wire [15:0] a_cl_1 = (a_n1 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
+					(a_n1 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
+					(a_n1 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
+					(a_n1 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
+					(a_n1 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
 					a_cl_r[lb*32 + lbh*16 +: 16];
-				wire [15:0] a_cl_2 = (b_n2 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
-					(b_n2 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
-					(b_n2 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
-					(b_n2 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
-					(b_n2 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
+				wire [15:0] a_cl_2 = (a_n2 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
+					(a_n2 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
+					(a_n2 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
+					(a_n2 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
+					(a_n2 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
 					a_cl_r[lb*32 + lbh*16 +: 16];
-				wire [15:0] a_cl_3 = (b_n3 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
-					(b_n3 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
-					(b_n3 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
-					(b_n3 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
-					(b_n3 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
+				wire [15:0] a_cl_3 = (a_n3 == 7'd109) ? a_lidx_r[lb*32 + lbh*16 +: 16] :
+					(a_n3 == 7'd110) ? a_lidy_r[lb*32 + lbh*16 +: 16] :
+					(a_n3 == 7'd111) ? a_lidz_r[lb*32 + lbh*16 +: 16] :
+					(a_n3 == 7'd120) ? a_vtx_r[lb*32 + lbh*16 +: 16] :
+					(a_n3 == 7'd121) ? a_inst_r[lb*32 + lbh*16 +: 16] :
 					a_cl_r[lb*32 + lbh*16 +: 16];
 
 				wire [7:0] a_op1_lo_pre =
