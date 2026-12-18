@@ -1914,18 +1914,16 @@ module atg_cp_disp #(
 					st <= ST_AMB_REQ;
 				end else begin
 `ifdef SYNTH_KINTEX_ULTRASCALE
-					if (FIXED_VGA == 0) begin
-						md_invalid_desc_r <= md_invalid_desc;
-						md_supported_r    <= md_supported;
-						md_match0_r       <= md_match0;
-						md_match1_r       <= md_match1;
-						md_hfp_r          <= md_hfp;
-						md_hsync_r        <= md_hsync;
-						md_hbp_r          <= md_hbp;
-						md_vfp_r          <= md_vfp;
-						md_vsync_r        <= md_vsync;
-						md_vbp_r          <= md_vbp;
-					end
+					md_invalid_desc_r <= md_invalid_desc;
+					md_supported_r    <= md_supported;
+					md_match0_r       <= md_match0;
+					md_match1_r       <= md_match1;
+					md_hfp_r          <= md_hfp;
+					md_hsync_r        <= md_hsync;
+					md_hbp_r          <= md_hbp;
+					md_vfp_r          <= md_vfp;
+					md_vsync_r        <= md_vsync;
+					md_vbp_r          <= md_vbp;
 `endif
 					sub_step <= 4'd0;
 					st <= ST_MODE_EVAL;
@@ -1974,16 +1972,16 @@ module atg_cp_disp #(
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
 				end else begin
-					if (FIXED_VGA == 0) begin
-						md_prog_psel <= md_match1_ev;
-						md_prog_hfp <= md_hfp_ev;
-						md_prog_hs <= md_hsync_ev;
-						md_prog_hbp <= md_hbp_ev;
-						md_prog_vfp <= md_vfp_ev;
-						md_prog_vs <= md_vsync_ev;
-						md_prog_vbp <= md_vbp_ev;
-						md_prog_flags <= md_flags[1:0];
-					end
+					/* With FIXED_VGA lb_rdata is never written (0), so these are
+					 * constants and trimmed. */
+					md_prog_psel <= md_match1_ev;
+					md_prog_hfp <= md_hfp_ev;
+					md_prog_hs <= md_hsync_ev;
+					md_prog_hbp <= md_hbp_ev;
+					md_prog_vfp <= md_vfp_ev;
+					md_prog_vs <= md_vsync_ev;
+					md_prog_vbp <= md_vbp_ev;
+					md_prog_flags <= md_flags[1:0];
 					mode_wr_status <= 32'd0;	/* OK */
 					mode_wr_pclk <= (FIXED_VGA != 0) ? VGA_PCLK_KHZ : md_pclk_khz;
 					mode_wr_id <= (FIXED_VGA != 0 || md_match0_ev) ? 32'd0 : 32'd1;
