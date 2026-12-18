@@ -265,6 +265,9 @@ place_design -directive $d_place
 
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 puts "vivado-build: post-place WNS $place_wns ns"
+report_design_analysis -congestion -file [file join $out place_congestion.rpt]
+report_timing_summary -max_paths 10 -file [file join $out place_timing_summary.rpt]
+puts "vivado-build: post-place reports written"
 
 phys_opt_design -directive $d_phys
 
