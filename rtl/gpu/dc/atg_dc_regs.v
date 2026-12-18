@@ -41,7 +41,8 @@
 module atg_dc_regs #(
 	parameter HAS_I2C = 0,	/* ADV7511 I2C master present (KC705, DC_CAPS[2]) */
 	parameter HAS_CURSOR = 0,	/* the cursor plane (DC_CAPS[8]) */
-	parameter MODES = 2	/* the modes of atg_dc_mode's table (DC_CAPS[11:9]) */
+	parameter MODES = 2,	/* the modes of atg_dc_mode's table (DC_CAPS[11:9]) */
+	parameter FIXED_VGA = 0	/* 1: the timing, FB_SIZE and PCLK_SEL are the 640x480@60 constants; no HDR, VRR, plane 2 */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -178,6 +179,13 @@ module atg_dc_regs #(
 	localparam [5:0] I_STG_BASE_HI = 6'h03;
 	localparam [5:0] I_STG_STRIDE  = 6'h17;
 	localparam [5:0] I_STG_META    = 6'h1E;
+
+	/* FIXED_VGA: the one mode's timing words (H_ACTIVE, H_FP, H_SYNC, H_BP,
+	 * V_ACTIVE, V_FP, V_SYNC, V_BP, SYNC_POL: both syncs active low) and
+	 * FB_SIZE.  Writes of these words are taken as before but have no
+	 * effect; they read as these constants. */
+	localparam [287:0] FX_TIMING = {32'd0, 32'd33, 32'd2, 32'd10, 32'd480, 32'd48, 32'd96, 32'd16, 32'd640};
+	localparam [31:0] FX_SIZE = {16'd480, 16'd640};
 
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg do_reset_q_lo0, do_reset_q_lo1, do_reset_q_hi0, do_reset_q_hi1;
@@ -426,15 +434,17 @@ module atg_dc_regs #(
 	assign cursor_base_hi = r_stg_meta[4] ? r_stg_base_hi : 32'd0;
 	assign cur_imm = stg_imm;
 	assign fb_stride = r_stride;
-	assign fb_size = r_size;
-	assign pclk_sel = r_pclk_sel[0];
+	assign fb_size = (FIXED_VGA != 0) ? FX_SIZE : r_size;
+	assign pclk_sel = (FIXED_VGA != 0) ? 1'b0 : r_pclk_sel[0];
 	wire [31:0] wbits_ctl = d_wdata_b0 & d_wmask_b0;
 	wire [31:0] wbits_cfg = d_wdata_b1 & d_wmask_b1;
 	wire [31:0] wbits_ext = d_wdata_b2 & d_wmask_b2;
 	wire [31:0] d_wmask_cfg = d_wmask_b1;
 	wire [31:0] d_wmask_ext = d_wmask_b2;
 	wire [31:0] wbits = wbits_ctl;
-	wire [31:0] ctrl_old = {21'd0, r_blank, r_plane2_en, r_vrr_en, r_hdr_en, r_output, r_format, 1'b0, r_test, 1'b0, r_enable};
+	wire fx_wsi_on = (FIXED_VGA == 0);	/* plane 2, VRR and HDR exist */
+	wire [31:0] ctrl_old = {21'd0, r_blank, r_plane2_en && fx_wsi_on, r_vrr_en && fx_wsi_on,
+		r_hdr_en && fx_wsi_on, r_output, r_format, 1'b0, r_test, 1'b0, r_enable};
 	wire [31:0] ctrl_new = (ctrl_old & ~d_wmask_b0) | wbits_ctl;
 	wire w_ctrl = d_we && idx == I_CTRL;
 	wire do_reset = w_ctrl && d_wmask[GHCI_DC_CTRL_RESET] && d_wdata[GHCI_DC_CTRL_RESET];
@@ -489,24 +499,42 @@ module atg_dc_regs #(
 	assign frame_count = r_frame_count;
 	assign ev_vblank = ev_vsync && r_enable;
 
-	assign hdr_en = r_hdr_en || r_hdr_ctrl[0];
-	assign vrr_en = r_vrr_en || r_vrr_ctrl[0];
-	assign vrr_vmax = r_vrr_ctrl[27:16];
-	assign flip_ready = r_flip_ready;
-	assign plane2_en = r_plane2_en || r_plane2_ctrl[0];
-	assign plane2_pos_x = r_plane2_pos[11:0];
-	assign plane2_pos_y = r_plane2_pos[27:16];
-	assign plane2_width = r_plane2_size[11:0];
-	assign plane2_height = r_plane2_size[27:16];
-	assign plane2_alpha = r_plane2_ctrl[15:8];
-	assign plane2_colorkey_en = r_plane2_ctrl[16];
-	assign plane2_yuv_mode = r_plane2_ctrl[17];
-	assign plane2_colorkey = r_plane2_colorkey[23:0];
+	generate
+	if (FIXED_VGA == 0) begin : g_wsi_out
+		assign hdr_en = r_hdr_en || r_hdr_ctrl[0];
+		assign vrr_en = r_vrr_en || r_vrr_ctrl[0];
+		assign vrr_vmax = r_vrr_ctrl[27:16];
+		assign flip_ready = r_flip_ready;
+		assign plane2_en = r_plane2_en || r_plane2_ctrl[0];
+		assign plane2_pos_x = r_plane2_pos[11:0];
+		assign plane2_pos_y = r_plane2_pos[27:16];
+		assign plane2_width = r_plane2_size[11:0];
+		assign plane2_height = r_plane2_size[27:16];
+		assign plane2_alpha = r_plane2_ctrl[15:8];
+		assign plane2_colorkey_en = r_plane2_ctrl[16];
+		assign plane2_yuv_mode = r_plane2_ctrl[17];
+		assign plane2_colorkey = r_plane2_colorkey[23:0];
+	end else begin : g_wsi_out_fixed
+		assign hdr_en = 1'b0;
+		assign vrr_en = 1'b0;
+		assign vrr_vmax = 12'd0;
+		assign flip_ready = 1'b0;
+		assign plane2_en = 1'b0;
+		assign plane2_pos_x = 12'd0;
+		assign plane2_pos_y = 12'd0;
+		assign plane2_width = 12'd0;
+		assign plane2_height = 12'd0;
+		assign plane2_alpha = 8'd0;
+		assign plane2_colorkey_en = 1'b0;
+		assign plane2_yuv_mode = 1'b0;
+		assign plane2_colorkey = 24'd0;
+	end
+	endgenerate
 
 	genvar t;
 	generate
 	for (t = 0; t < 9; t = t + 1) begin : g_timing
-		assign timing[32*t +: 32] = r_timing[t];
+		assign timing[32*t +: 32] = (FIXED_VGA != 0) ? FX_TIMING[32*t +: 32] : r_timing[t];
 	end
 	endgenerate
 
@@ -1631,7 +1659,29 @@ module atg_dc_regs #(
 	end
 	wire [7:0] d_rdata_b3 = rdata_b3_lo | rdata_b3_m0 | rdata_b3_m1 | rdata_b3_hi;
 
-	assign d_rdata = {d_rdata_b3, d_rdata_b2, d_rdata_b1, d_rdata_b0};
+	/* FIXED_VGA reads only the words that exist: ID, VERSION, CAPS, CTRL,
+	 * STATUS, the IRQ words, FB_*, FRAME_COUNT; the timing and FB_SIZE read
+	 * as their constants, the rest (PCLK_SEL, SCAN_*, plane 2, VRR, HDR) 0. */
+	wire [31:0] d_rdata_full = {d_rdata_b3, d_rdata_b2, d_rdata_b1, d_rdata_b0};
+	wire [31:0] d_rdata_lo = {rdata_b3_lo, rdata_b2_lo, rdata_b1_lo, rdata_b0_lo};
+	reg [31:0] d_rdata_fx;
+	always @(*) begin
+		case (d_ridx)
+		I_FB_SIZE:     d_rdata_fx = FX_SIZE;
+		I_TIMING_0:    d_rdata_fx = FX_TIMING[32*0 +: 32];
+		I_TIMING_1:    d_rdata_fx = FX_TIMING[32*1 +: 32];
+		I_TIMING_2:    d_rdata_fx = FX_TIMING[32*2 +: 32];
+		I_TIMING_3:    d_rdata_fx = FX_TIMING[32*3 +: 32];
+		I_TIMING_4:    d_rdata_fx = FX_TIMING[32*4 +: 32];
+		I_TIMING_5:    d_rdata_fx = FX_TIMING[32*5 +: 32];
+		I_TIMING_6:    d_rdata_fx = FX_TIMING[32*6 +: 32];
+		I_TIMING_7:    d_rdata_fx = FX_TIMING[32*7 +: 32];
+		I_TIMING_8:    d_rdata_fx = FX_TIMING[32*8 +: 32];
+		I_FRAME_COUNT: d_rdata_fx = r_frame_count;
+		default:       d_rdata_fx = d_rdata_lo;
+		endcase
+	end
+	assign d_rdata = (FIXED_VGA != 0) ? d_rdata_fx : d_rdata_full;
 endmodule
 
 `default_nettype wire

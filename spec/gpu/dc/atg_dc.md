@@ -20,6 +20,7 @@ Children: `atg_dc_regs`, `atg_dc_mode`, `atg_dc_dma`, `atg_dc_cursor` and `am_am
 | `FIFO_LOG2` | `11` | Pixel FIFO depth (2048 words, ws001-p038: 13.8 µs buffer margin at 1080p@60Hz). |
 | `PX_FMT` | `0` | The parallel output `px_*`: 0 RGB888 (`px_rgb` = {r, g, b}, same cycle as TMDS); 1 YCbCr 4:2:2 16-bit through atg_dc_ycc (`px_rgb` = {8'd0, C, Y}, `px_de/hs/vs` two pclk later): the KC705's ADV7511 (p012). |
 | `TEST_MODE` | `0` | 1: a simulation's one small mode (320 x 240 at 25 MHz) instead of the board's two: `atg_dc_mode`'s `TEST_MODE`, and `MODES` 1 to `atg_dc_regs` (DC_CAPS[11:9]).  The Verilator link only (p035 D6). |
+| `FIXED_VGA` | `0` | 1: only 640x480@60 at 32 bpp (the XCKU5P's DVI output, §4.1).  Needs `LINE_BYTES` 64, no cursor, no I2C, `PX_FMT` 0 and `TEST_MODE` 0 (another shape does not elaborate). |
 
 ## 3. Ports
 
@@ -43,7 +44,7 @@ Clock/reset domain: clk (gclk) and pclk as marked unless the row says otherwise.
 | `idle` | out | 1 | No memory read of the DC outstanding. |
 | `frame_count` | out | 32 | FRAME_COUNT. |
 | `ev_vblank`, `ev_error`, `ev_hotplug` | out | 1 | One-cycle pulses: IRQ_STATUS VBLANK (also the CP's WAIT_VSYNC), DISP_ERROR, HOTPLUG. |
-| `pclk_sel` | out | 1 | To the board's BUFGMUX (0 25.2 MHz, 1 74.25 MHz). |
+| `pclk_sel` | out | 1 | To the board's BUFGMUX (0 25.2 MHz, 1 74.25 MHz); 0 with `FIXED_VGA`. |
 | **Watermark preemption (gclk, ws001-p039)** | | | |
 | `dc_urgent` | out | 1 | Pixel AFIFO fill level < 40% (819 words). Synchronised to gclk; holds other MC clients. |
 | `dc_panic` | out | 1 | Pixel AFIFO fill level < 20% (409 words). Synchronised to gclk; zero-bubble MC preemption. |
@@ -77,6 +78,10 @@ Clock/reset domain: clk (gclk) and pclk as marked unless the row says otherwise.
 ## 4. Behaviour
 
 Wiring with clock crossings of the DC: am_afifo_bram for pixels, am_sync for ENABLE and CTRL.RESET (to pclk: the 32-cycle dc_reset pulse resets the pixel side too, so both sides of am_afifo are reset together) and for the event toggles, the line number, and watermarks `dc_urgent`/`dc_panic` (to gclk), plus a 3-bit register for the toggle edges.  scan_sum/scan_words and the read errors go from the DMA to the registers.  Watermarks: in the pclk domain, `px_fifo_count` is compared with `WM_URGENT` (< 40% fill, 819 words for 2048-word FIFO) and `WM_PANIC` (< 20% fill, 409 words); the resulting single-bit status levels are synchronised to gclk via `am_sync` to yield `dc_urgent` and `dc_panic` for preemption at `atg_mc` (ws001-p039).  The DC's CTRL.RESET resets the gclk side of the FIFO, the I2C master and the event synchronisers, and clears the DMA without its count of outstanding reads (the responses of reads issued before still come).  With `HAS_CURSOR` the cursor sits between the DMA's pixels and the pixel FIFO (no new clock crossing), takes `dma_done`, the frame start and CURSOR_POS/CTRL, and shares the AMB port (requester 0 the DMA, 1 the cursor); `idle` and the read errors cover both.  Without it `taken[1]`, `pending[1]` are 0.  The quasi-static configuration (timing, format, test pattern) goes to pclk directly (see atg_dc_regs §7).
+
+### 4.1 FIXED_VGA
+
+The DC of a board with one fixed mode.  `atg_dc_mode` is left out (mode words read 0, the connector is taken as connected, no hot-plug event); `atg_dc_regs` gives FB_SIZE, the timing, SYNC_POL (00) and PCLK_SEL (0) as constants of 640x480@60 (640/16/96/48, 480/10/2/33) and ignores their writes; `atg_dc_tgen` has the bounds as constants; `atg_dc_dma` has no RGB565 path; plane 2, HDR and VRR are left out (their CTRL bits read 0).  FB_BASE, FB_STRIDE, the flips, FORMAT 0, 1 and 3, the test pattern, BLANK, the events, the watermarks and the read errors are as without it.
 
 ## 5. State machine
 

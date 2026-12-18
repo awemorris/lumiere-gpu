@@ -87,6 +87,7 @@ module atg_cp_caps #(
 	parameter DC_HAS_CURSOR = 0,
 	parameter DC_HAS_I2C = 0,
 	parameter DC_TEST_MODE = 0,
+	parameter DC_FIXED_VGA = 0,	/* one fixed 640x480@60 mode (atg_cp_disp) */
 	parameter [31:0] TIMESTAMP_HZ = 32'd0,
 	parameter HAS_TU = 0,
 	parameter TU_BILINEAR = 0,
@@ -448,7 +449,7 @@ module atg_cp_caps #(
 		1'b0                                       /* [0] TASK_SHADER (reserved 0) */
 	};
 	localparam [31:0] calc_disp_pclk_info = (HAS_DISP != 0) ? {
-		(DC_TEST_MODE != 0) ? 8'd1 : 8'd2,         /* [31:24] FIXED_MODE_COUNT */
+		(DC_TEST_MODE != 0 || DC_FIXED_VGA != 0) ? 8'd1 : 8'd2,	/* [31:24] FIXED_MODE_COUNT */
 		3'd1,                                      /* [23:21] DISPLAY_COUNT */
 		(DC_HAS_I2C != 0) ? 1'b1 : 1'b0,           /* [20] HAS_I2C */
 		1'b0,                                      /* [19] HAS_SENSE */
@@ -457,8 +458,11 @@ module atg_cp_caps #(
 		1'b0,                                      /* [16] ARBITRARY_PCLK */
 		16'd1000                                   /* [15:0] TOL_PPM */
 	} : 32'd0;
-	localparam [31:0] calc_disp_limits_h = (HAS_DISP != 0) ? {16'd2200, 16'd1920} : 32'd0;
-	localparam [31:0] calc_disp_limits_v = (HAS_DISP != 0) ? {16'd1125, 16'd1080} : 32'd0;
+	/* DC_FIXED_VGA: the one mode's own totals and actives (800x525, 640x480). */
+	localparam [31:0] calc_disp_limits_h = (HAS_DISP == 0) ? 32'd0 :
+		(DC_FIXED_VGA != 0) ? {16'd800, 16'd640} : {16'd2200, 16'd1920};
+	localparam [31:0] calc_disp_limits_v = (HAS_DISP == 0) ? 32'd0 :
+		(DC_FIXED_VGA != 0) ? {16'd525, 16'd480} : {16'd1125, 16'd1080};
 	localparam [31:0] calc_disp_min_h_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
 	localparam [31:0] calc_disp_min_v_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
 	localparam [31:0] calc_desc_limits = {

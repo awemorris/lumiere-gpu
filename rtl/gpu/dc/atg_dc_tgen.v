@@ -42,7 +42,9 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_dc_tgen (
+module atg_dc_tgen #(
+	parameter FIXED_VGA = 0	/* 640x480@60, syncs active low: the bounds are constants */
+) (
 	input wire clk,
 	input wire rst_n,
 	input wire enable,
@@ -73,6 +75,8 @@ module atg_dc_tgen (
 	output wire [11:0] col,
 	output reg [29:0] rgb10
 );
+
+	localparam FX = (FIXED_VGA != 0);
 	/* The timing words (12 bits used of each). */
 	wire [11:0] t_ha = timing[11:0];
 	wire [11:0] t_hfp = timing[43:32];
@@ -99,7 +103,7 @@ module atg_dc_tgen (
 			vrr_vmax_q <= vrr_vmax;
 		end
 	end
-	wire d_vrr_en = vrr_en_q;
+	wire d_vrr_en = !FX && vrr_en_q;
 	wire d_flip_ready = flip_ready_q;
 	wire [11:0] d_vrr_vmax = vrr_vmax_q;
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -116,7 +120,7 @@ module atg_dc_tgen (
 			vrr_vmax_q <= vrr_vmax;
 		end
 	end
-	wire d_vrr_en = vrr_en_q;
+	wire d_vrr_en = !FX && vrr_en_q;
 	wire d_flip_ready = flip_ready_q;
 	wire [11:0] d_vrr_vmax = vrr_vmax_q;
 `elsif SYNTH_ASIC
@@ -137,18 +141,28 @@ module atg_dc_tgen (
 			vrr_vmax_q <= vrr_vmax;
 		end
 	end
-	wire d_vrr_en = vrr_en_q;
+	wire d_vrr_en = !FX && vrr_en_q;
 	wire d_flip_ready = flip_ready_q;
 	wire [11:0] d_vrr_vmax = vrr_vmax_q;
 `else
-	wire d_vrr_en = vrr_en;
+	wire d_vrr_en = !FX && vrr_en;
 	wire d_flip_ready = flip_ready;
 	wire [11:0] d_vrr_vmax = vrr_vmax;
 `endif
 
 	/* The bounds, registered. */
-	reg [11:0] ha, hss, hse, hlast, va, vss, vse, vlast, bar_w;
-	reg [1:0] pol;
+	reg [11:0] ha_q, hss_q, hse_q, hlast_q, va_q, vss_q, vse_q, vlast_q, bar_w_q;
+	reg [1:0] pol_q;
+	wire [11:0] ha    = FX ? 12'd640 : ha_q;
+	wire [11:0] hss   = FX ? 12'd656 : hss_q;
+	wire [11:0] hse   = FX ? 12'd752 : hse_q;
+	wire [11:0] hlast = FX ? 12'd799 : hlast_q;
+	wire [11:0] va    = FX ? 12'd480 : va_q;
+	wire [11:0] vss   = FX ? 12'd490 : vss_q;
+	wire [11:0] vse   = FX ? 12'd492 : vse_q;
+	wire [11:0] vlast = FX ? 12'd524 : vlast_q;
+	wire [11:0] bar_w = FX ? 12'd80  : bar_w_q;
+	wire [1:0]  pol   = FX ? 2'd0    : pol_q;
 
 	/* 2-stage pipelined timing computation (Rule 1: at most 1 adder per stage) */
 	wire [11:0] p1_hss_w, p1_hshbp_m1_w, p1_vss_w, p1_vsvbp_m1_w;
@@ -198,27 +212,27 @@ module atg_dc_tgen (
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			ha    <= 12'd0;
-			hss   <= 12'd0;
-			hse   <= 12'd0;
-			hlast <= 12'd0;
-			va    <= 12'd0;
-			vss   <= 12'd0;
-			vse   <= 12'd0;
-			vlast <= 12'd0;
-			bar_w <= 12'd0;
-			pol   <= 2'd0;
+			ha_q    <= 12'd0;
+			hss_q   <= 12'd0;
+			hse_q   <= 12'd0;
+			hlast_q <= 12'd0;
+			va_q    <= 12'd0;
+			vss_q   <= 12'd0;
+			vse_q   <= 12'd0;
+			vlast_q <= 12'd0;
+			bar_w_q <= 12'd0;
+			pol_q   <= 2'd0;
 		end else begin
-			ha    <= p1_ha;
-			hss   <= p1_hss;
-			hse   <= p2_hse_w;
-			hlast <= p2_hlast_w;
-			va    <= p1_va;
-			vss   <= p1_vss;
-			vse   <= p2_vse_w;
-			vlast <= p2_vlast_w;
-			bar_w <= {3'd0, p1_ha[11:3]};
-			pol   <= p1_pol;
+			ha_q    <= p1_ha;
+			hss_q   <= p1_hss;
+			hse_q   <= p2_hse_w;
+			hlast_q <= p2_hlast_w;
+			va_q    <= p1_va;
+			vss_q   <= p1_vss;
+			vse_q   <= p2_vse_w;
+			vlast_q <= p2_vlast_w;
+			bar_w_q <= {3'd0, p1_ha[11:3]};
+			pol_q   <= p1_pol;
 		end
 	end
 	wire [7:0] bnd_co_unused = {p1_co_unused, p2_co_unused};
@@ -301,7 +315,7 @@ module atg_dc_tgen (
 		else
 			bar_last_r <= bar_last_w;
 	end
-	wire [11:0] bar_last = bar_last_r;
+	wire [11:0] bar_last = FX ? 12'd79 : bar_last_r;
 `elsif SYNTH_ASIC
 	wire [11:0] bar_last_w;
 	am_sub #(.W(12)) s_barw (.a(bar_w), .b(12'd1), .bi(1'b0), .d(bar_last_w), .bo(cnt_co_unused[4]));
@@ -356,8 +370,9 @@ module atg_dc_tgen (
 			hlast_m1_r <= hlast_m1_w;
 		end
 	end
-	wire [11:0] ha_last = ha_last_r;
-	wire [11:0] va_last = va_last_r;
+	wire [11:0] ha_last = FX ? 12'd639 : ha_last_r;
+	wire [11:0] va_last = FX ? 12'd479 : va_last_r;
+	wire [11:0] hlast_m1 = FX ? 12'd798 : hlast_m1_r;
 `elsif SYNTH_ASIC
 	wire [11:0] ha_last_w, va_last_w, hlast_m1_w, hss_m1_w, hse_m1_w;
 	wire [2:0] hm1_bo_unused;
@@ -781,7 +796,7 @@ module atg_dc_tgen (
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
-	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
+	wire h_next_is_last = ~(|(h ^ hlast_m1));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			h_last_match_h0 <= 1'b0;

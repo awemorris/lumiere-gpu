@@ -14,6 +14,7 @@ The DC's scan-out DMA: reads the framebuffer FB_BASE line by line (FB_STRIDE, FB
 | `LINE_BYTES` | `32` | AMB line size: 32 or 64 (KC705). |
 | `LINE_SHIFT` | `5` | log2(LINE_BYTES). |
 | `LFIFO_LOG2` | `5` | log2 of the line FIFO depth (32 lines, ws001-p038). |
+| `FIXED_VGA` | `0` | 1: 32-bpp pixels only (FORMAT 2, RGB565, is not unpacked; the line count is the 32-bit one).  atg_dc's FIXED_VGA. |
 
 ## 3. Ports
 
@@ -57,6 +58,8 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
 ## 4. Behaviour
 
 At frame_start (with ENABLE) the base, stride, size and format are taken.  A row of w pixels (4 bytes, 2 for RGB565) is ceil(row bytes / LINE_BYTES) lines from base + y × stride (base and stride LINE_BYTES aligned, low bits ignored).  Read responses go to a line FIFO of 32 entries (am_fifo, LFIFO_LOG2 = 5); a request is made whenever the requests outstanding and the lines waiting fit in it (the responses have no back-pressure), streaming continuously at 1 request/cycle without bubbles while req_ready and room allow (Phase 038).  The unpacker sends the line's pixels in order, one per cycle, with px_valid/px_ready into the pixel FIFO.  frame_start during a frame and ENABLE falling abort it: no new request (one already offered stays until req_ready), the line FIFO and the unpacker are cleared, and the responses still to come are dropped: req_tag[3:0] is the frame's epoch and responses of an older epoch are not kept.  px_valid may fall without px_ready at an abort (am_afifo / am_afifo_bram does not mind).  ENABLE = 0 stops new requests; idle when the responses are in.
+
+Kintex UltraScale+ (`SYNTH_KINTEX_ULTRASCALE`): the line FIFO is 8 banks of distributed RAM (`ram_style = "distributed"`, 32 x 64 bits each, no reset), each with its own copy of the write and read pointers; the response's data is written as it came.  An error response marks its line in a 1-bit RAM of 32 entries (`l_err_mem`, with its own pointer pair), and that line's pixels are made 0 after the unpacker's multiplexer (32 bits), so a read error still shows black lines.  The other branches keep their line FIFOs.
 
 ## 5. State machine
 

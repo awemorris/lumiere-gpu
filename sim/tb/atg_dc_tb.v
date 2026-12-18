@@ -125,6 +125,9 @@ module atg_dc_tb;
 		begin
 			@(negedge clk);
 			d_ridx = addr[7:2];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			@(posedge clk);	/* the read data is registered (REG_RDATA) */
+`endif
 			#1;
 			data = d_rdata;
 		end

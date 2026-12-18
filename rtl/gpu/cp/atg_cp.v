@@ -61,6 +61,8 @@ module atg_cp #(
 	parameter DISP_PLANES = 2,	/* its planes: 2 with the cursor plane */
 	parameter DC_HAS_I2C = 0,	/* ADV7511 I2C master present (atg_dc) */
 	parameter DC_TEST_MODE = 0,	/* 1: simulation test mode (1 fixed mode) */
+	parameter DC_FIXED_VGA = 0,	/* 1: one fixed 640x480@60 mode (atg_cp_disp, CAPS) */
+	parameter [31:0] DC_VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel clock (DC_FIXED_VGA) */
 	parameter [7:0] DC_CLIENT = 8'hFF,	/* its MC client (refusals are not device faults) */
 	parameter HAS_DBG = 0,	/* a debug bridge outside the host bus (JTAG; the DBG capability) */
 	parameter PACKED = 0,	/* the SU has the packed arithmetic (CAPS[28]) */
@@ -1213,6 +1215,7 @@ module atg_cp #(
 		.DC_HAS_CURSOR(DISP_PLANES > 1),
 		.DC_HAS_I2C(DC_HAS_I2C),
 		.DC_TEST_MODE(DC_TEST_MODE),
+		.DC_FIXED_VGA(DC_FIXED_VGA),
 		.HAS_TU(HAS_TU),
 		.TU_BILINEAR(TU_BILINEAR),
 		.HAS_FFILT(HAS_FFILT),
@@ -3012,6 +3015,7 @@ module atg_cp #(
 			.HAS_FMT_SRGB(HAS_FMT_SRGB),
 			.HAS_FMT_RGB565(HAS_FMT_RGB565),
 			.DC_TEST_MODE(DC_TEST_MODE),
+			.FIXED_VGA(DC_FIXED_VGA), .VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
 			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
 			.HOST_LIMIT(HOST_LIMIT)
 		) u_disp (

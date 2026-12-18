@@ -6,7 +6,7 @@ Target device: `xcku5p-ffvb676-2-i` (Kintex UltraScale+ KU5P, -2 industrial).
 - **DDR4**: 2x `MT40A256M16GE-075E` (32-bit DQ bus, 2666 MT/s, 4:1 PHY = 256-bit AXI4 UI at 333.3 MHz, 1 GiB, 100 MHz differential refclk on `T24`/`U24`).
 - **PCIe**: PCIe 3.0 x4 (`xdma` in `AXI_Bridge` mode, 128-bit AXI, BAR0 128 KiB regs, BAR2 64 MiB local window, 1 MSI vector, 100 MHz refclk on `AB7`, `PERSTN` on `F22`).
 - **Display**: Direct TMDS LVDS HDMI0 (`T25` clk, `N24`/`V24`/`V23` data, `Y16` `HDMI0_OE`) driven via `ODDRE1` + `OBUFDS` at 5× DDR pixel clock.
-- **Clocks & Peripherals**: 50 MHz single-ended oscillator on `E18` (`MMCME4_BASE` VCO = 1500 MHz -> 400 MHz `gclk`, 25/75 MHz `pclk`, 125/375 MHz `pclk_5x`), 8 status LEDs (`LVCMOS18`), PWM fan (`E15`).
+- **Clocks & Peripherals**: 50 MHz single-ended oscillator on `E18` (`MMCME4_BASE` VCO = 1500 MHz -> 400 MHz `gclk`, 25 MHz `pclk`, 125 MHz `pclk_5x`: the display has the one mode 640x480@60, `DC_FIXED_VGA`), 8 status LEDs (`LVCMOS18`), PWM fan (`E15`).
 
 ## Current Status
 - Pinout, clocks, DDR4, PCIe, and HDMI0 constraints verified against HamGeek XCKU5P schematic and reference projects.

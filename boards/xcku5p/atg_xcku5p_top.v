@@ -117,7 +117,7 @@ module atg_xcku5p_top #(
 	localparam real GCLK_DIVIDE = 5.000;		/* 1500 MHz / 5.00 = 300 MHz */
 	localparam [31:0] GCLK_HZ = 32'd300000000;
 
-	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, pclk_sel, mem_ready, irq;
+	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, mem_ready, irq;
 	wire [16:0] s_awaddr, s_araddr;
 	wire [3:0] s_awid, s_bid, s_arid, s_rid;
 	wire [7:0] s_wstrb, s_arlen;
@@ -274,7 +274,7 @@ module atg_xcku5p_top #(
 `ifdef CFG_BOARD_LOCAL_DRAM
 		.ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
 `endif
-		.cpu_reset(cpu_reset), .pclk_sel(pclk_sel),
+		.cpu_reset(cpu_reset),
 		.gclk(clk), .grst_n(rst_n), .ref_ibuf(ref_ibuf), .ref_clk(ref_clk), .ref_rst_n(ref_rst_n),
 		.pclk(pclk), .pclk_5x(pclk_5x), .prst_n(prst_n)
 	);
@@ -323,6 +323,8 @@ module atg_xcku5p_top #(
 `endif
 		.DC_FIFO_LOG2(11),
 		.DC_PX_FMT(0),
+		.DC_FIXED_VGA(1),		/* the DVI output: one 640x480@60 mode */
+		.DC_VGA_PCLK_KHZ(32'd25000),	/* its pixel clock: mmcm_g CLKOUT1 */
 		.ROP_STENCIL(1),
 		/* LUTs for the XCKU5P with the DDR4 controller: no polygon
 		 * clipper (CAP_CLIP_POLY 0), the TU nearest in one pass and one
@@ -387,7 +389,7 @@ module atg_xcku5p_top #(
 		.x_rsp_rdata(x_rsp_rdata), .x_rsp_error(x_rsp_error), .x_vsync(1'b0),
 		.j_wr(j_wr), .j_waddr(j_waddr), .j_wdata(j_wdata), .j_wstrb(j_wstrb), .j_rd(j_rd), .j_raddr(j_raddr),
 		.j_rdata(j_rdata), .j_busy(j_busy),
-		.pclk(pclk), .prst_n(prst_n), .pclk_sel(pclk_sel),
+		.pclk(pclk), .prst_n(prst_n), .pclk_sel(),
 		.tmds(tmds), .px_rgb(px), .px_de(px_de_unused), .px_hs(px_hs_unused), .px_vs(px_vs_unused),
 		.scl_t(), .scl_i(1'b1), .sda_t(), .sda_i(1'b1)
 	);

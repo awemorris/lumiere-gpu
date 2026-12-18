@@ -47,6 +47,7 @@ module atg_dc #(
 	parameter FIFO_LOG2 = 11,	/* Pixel FIFO depth (2048 words, ws001-p038: 13.8 us margin at 1080p@60Hz) */
 	parameter PX_FMT = 0,	/* The parallel output: 0 RGB888 (px_rgb = {r, g, b}), 1 YCbCr 4:2:2 16-bit (px_rgb = {8'd0, C, Y}, the KC705's ADV7511, atg_dc_ycc) */
 	parameter TEST_MODE = 0,	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
+	parameter FIXED_VGA = 0,	/* 1: only 640x480@60, 32 bpp: no mode table, HDR, plane 2, VRR, RGB565 (DVI board) */
 	parameter I2C_CLK_DIV = 250,
 	parameter [31:0] SCL_TIMEOUT_CYCLES = 32'd2500000	/* 25 ms at 100 MHz (atg_dc_i2c) */
 ) (
@@ -303,10 +304,21 @@ module atg_dc #(
 `endif
 
 	(* max_fanout = 16 *) wire p_hdr_en, p_vrr_en, p_flip_ready, p_plane2_en;
-	am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
-	am_sync sync_vrr (.clk(p_clk), .rst_n(prst_n), .d(vrr_en), .q(p_vrr_en));
-	am_sync sync_fr  (.clk(p_clk), .rst_n(prst_n), .d(flip_ready), .q(p_flip_ready));
-	am_sync sync_p2  (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en));
+	generate
+	if (FIXED_VGA == 0) begin : g_wsi_sync
+		am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
+		am_sync sync_vrr (.clk(p_clk), .rst_n(prst_n), .d(vrr_en), .q(p_vrr_en));
+		am_sync sync_fr  (.clk(p_clk), .rst_n(prst_n), .d(flip_ready), .q(p_flip_ready));
+		am_sync sync_p2  (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en));
+	end else begin : g_wsi_fixed
+		/* FIXED_VGA: no HDR, VRR or plane 2 (atg_dc_regs holds them 0). */
+		assign p_hdr_en = 1'b0;
+		assign p_vrr_en = 1'b0;
+		assign p_flip_ready = 1'b0;
+		assign p_plane2_en = 1'b0;
+		wire unused_wsi = &{1'b0, hdr_en, vrr_en, flip_ready, plane2_en};
+	end
+	endgenerate
 `ifdef SYNTH_ASIC
 	wire p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1, p_plane2_en_hb0, p_plane2_en_hb1;
 	am_sync sync_p2_hr0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr0));
@@ -381,7 +393,8 @@ module atg_dc #(
 	wire [LINE_BYTES*8-1:0] m_req_wdata;
 	wire [7:0] m_req_tag;
 
-	atg_dc_regs #(.HAS_I2C(HAS_I2C), .HAS_CURSOR(HAS_CURSOR), .MODES(TEST_MODE != 0 ? 1 : 2)) regs (
+	atg_dc_regs #(.HAS_I2C(HAS_I2C), .HAS_CURSOR(HAS_CURSOR), .MODES((TEST_MODE != 0 || FIXED_VGA != 0) ? 1 : 2),
+		.FIXED_VGA(FIXED_VGA)) regs (
 		.clk(clk_g), .rst_n(rst_n_net),
 		.d_we(d_we_b0), .d_idx(d_idx_b0), .d_wdata(d_wdata_b0), .d_wmask(d_wmask_b0), .d_ridx(d_ridx_b0),
 		.d_rdata(regs_rdata),
@@ -408,21 +421,34 @@ module atg_dc #(
 		.plane2_colorkey(plane2_colorkey), .plane2_yuv_mode(plane2_yuv_mode)
 	);
 
-	atg_dc_mode #(.TEST_MODE(TEST_MODE)) mode (
+	generate
+	if (FIXED_VGA == 0) begin : g_mode
+		atg_dc_mode #(.TEST_MODE(TEST_MODE)) mode (
 `ifdef SYNTH_ASIC
-		.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_mode),
+			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_mode),
 `else
-		.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset),
+			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset),
 `endif
-		.d_we(d_we_b1), .d_idx(d_idx_b1), .d_wdata(d_wdata_b1), .d_wmask(d_wmask_b1), .d_ridx(d_ridx_b1),
-		.d_rdata(mode_rdata), .connected(connected), .ev_hotplug(ev_hotplug),
-		.cur_pos(cur_pos), .cur_show(cur_show), .cursor_base(cursor_base)
-	);
+			.d_we(d_we_b1), .d_idx(d_idx_b1), .d_wdata(d_wdata_b1), .d_wmask(d_wmask_b1), .d_ridx(d_ridx_b1),
+			.d_rdata(mode_rdata), .connected(connected), .ev_hotplug(ev_hotplug),
+			.cur_pos(cur_pos), .cur_show(cur_show), .cursor_base(cursor_base)
+		);
+	end else begin : g_mode_fixed
+		/* FIXED_VGA: no mode table and no sense; the sink counts as
+		 * connected (HAS_SENSE is 0), no cursor. */
+		assign mode_rdata = 32'd0;
+		assign connected = 1'b1;
+		assign ev_hotplug = 1'b0;
+		assign cur_pos = 32'd0;
+		assign cur_show = 1'b0;	/* cursor_base: g_no_cursor (no cursor with FIXED_VGA) */
+		wire unused_mode = &{1'b0, d_we_b1, d_idx_b1, d_wdata_b1, d_wmask_b1, d_ridx_b1};
+	end
+	endgenerate
 
 `ifdef SYNTH_ASIC
 	wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_l3, m_req_v_tag, m_req_v_ctl;
 `endif
-	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dma (
+	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .FIXED_VGA(FIXED_VGA)) dma (
 		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
 `ifdef SYNTH_ASIC
 		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
@@ -657,7 +683,7 @@ module atg_dc #(
 `else
 	wire [11:0] p_line_p2 = p_line;
 `endif
-	atg_dc_tgen tgen (
+	atg_dc_tgen #(.FIXED_VGA(FIXED_VGA)) tgen (
 		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
@@ -673,61 +699,80 @@ module atg_dc #(
 		.col(p_col), .rgb10(tgen_rgb10)
 	);
 
-	/* verilator lint_off PINCONNECTEMPTY */
-	atg_dc_plane2 #(
-		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)
-	) u_plane2 (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q),
-		.plane_en(p_plane2_en),
-		.pos_x(plane2_pos_x), .pos_y(plane2_pos_y),
-		.width(plane2_width), .height(plane2_height),
-		.alpha(plane2_alpha), .colorkey_en(plane2_colorkey_en),
-		.colorkey(plane2_colorkey), .yuv_mode(plane2_yuv_mode),
-		.cur_x(p_col), .cur_y(p_line_p2),
-		.prim_rgb(tgen_rgb), .prim_valid(de),
-		.out_rgb(p2_rgb), .out_valid(p2_de),
-		.ov_valid(1'b0), .ov_ready(), .ov_y(8'd0), .ov_u(8'd0), .ov_v(8'd0), .ov_rgb(24'd0),
-		.req_valid(), .req_ready(1'b0), .req_write(), .req_line(), .req_be(), .req_wdata(), .req_tag(),
-		.rsp_valid(1'b0), .rsp_write(1'b0), .rsp_tag(8'd0), .rsp_rdata({(LINE_BYTES*8){1'b0}}), .rsp_error(1'b0)
-	);
-	/* verilator lint_on PINCONNECTEMPTY */
+	generate
+	if (FIXED_VGA == 0) begin : g_wsi
+		/* verilator lint_off PINCONNECTEMPTY */
+		atg_dc_plane2 #(
+			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)
+		) u_plane2 (
+			.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q),
+			.plane_en(p_plane2_en),
+			.pos_x(plane2_pos_x), .pos_y(plane2_pos_y),
+			.width(plane2_width), .height(plane2_height),
+			.alpha(plane2_alpha), .colorkey_en(plane2_colorkey_en),
+			.colorkey(plane2_colorkey), .yuv_mode(plane2_yuv_mode),
+			.cur_x(p_col), .cur_y(p_line_p2),
+			.prim_rgb(tgen_rgb), .prim_valid(de),
+			.out_rgb(p2_rgb), .out_valid(p2_de),
+			.ov_valid(1'b0), .ov_ready(), .ov_y(8'd0), .ov_u(8'd0), .ov_v(8'd0), .ov_rgb(24'd0),
+			.req_valid(), .req_ready(1'b0), .req_write(), .req_line(), .req_be(), .req_wdata(), .req_tag(),
+			.rsp_valid(1'b0), .rsp_write(1'b0), .rsp_tag(8'd0), .rsp_rdata({(LINE_BYTES*8){1'b0}}), .rsp_error(1'b0)
+		);
+		/* verilator lint_on PINCONNECTEMPTY */
 
-	assign hdr_in_r = {
-		p_plane2_en_hr1 ? p2_rgb[23:19] : tgen_rgb10[29:25],
-		p_plane2_en_hr0 ? {p2_rgb[18:16], p2_rgb[23:22]} : tgen_rgb10[24:20]
-	};
-	assign hdr_in_g = {
-		p_plane2_en_hg1 ? p2_rgb[15:11] : tgen_rgb10[19:15],
-		p_plane2_en_hg0 ? {p2_rgb[10:8],  p2_rgb[15:14]} : tgen_rgb10[14:10]
-	};
-	assign hdr_in_b = {
-		p_plane2_en_hb1 ? p2_rgb[7:3]   : tgen_rgb10[9:5],
-		p_plane2_en_hb0 ? {p2_rgb[2:0],   p2_rgb[7:6]}   : tgen_rgb10[4:0]
-	};
+		assign hdr_in_r = {
+			p_plane2_en_hr1 ? p2_rgb[23:19] : tgen_rgb10[29:25],
+			p_plane2_en_hr0 ? {p2_rgb[18:16], p2_rgb[23:22]} : tgen_rgb10[24:20]
+		};
+		assign hdr_in_g = {
+			p_plane2_en_hg1 ? p2_rgb[15:11] : tgen_rgb10[19:15],
+			p_plane2_en_hg0 ? {p2_rgb[10:8],  p2_rgb[15:14]} : tgen_rgb10[14:10]
+		};
+		assign hdr_in_b = {
+			p_plane2_en_hb1 ? p2_rgb[7:3]   : tgen_rgb10[9:5],
+			p_plane2_en_hb0 ? {p2_rgb[2:0],   p2_rgb[7:6]}   : tgen_rgb10[4:0]
+		};
 
-	atg_dc_hdr #(
-		.CSC_ENABLE(1)
-	) u_hdr (
-		.pclk(p_clk), .prst_n(p_rst_n),
-		.hdr_en(p_hdr_en),
-		.in_r(hdr_in_r), .in_g(hdr_in_g), .in_b(hdr_in_b),
-		.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
-	);
+		atg_dc_hdr #(
+			.CSC_ENABLE(1)
+		) u_hdr (
+			.pclk(p_clk), .prst_n(p_rst_n),
+			.hdr_en(p_hdr_en),
+			.in_r(hdr_in_r), .in_g(hdr_in_g), .in_b(hdr_in_b),
+			.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
+		);
 
-	(* equivalent_register_removal = "no" *) reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
-	(* equivalent_register_removal = "no" *) reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
-	always @(posedge p_clk) begin
-		p_plane2_en_r <= p_plane2_en;
-		p_plane2_en_g <= p_plane2_en;
-		p_plane2_en_b <= p_plane2_en;
-		p_hdr_en_r    <= p_hdr_en;
-		p_hdr_en_g    <= p_hdr_en;
-		p_hdr_en_b    <= p_hdr_en;
+		(* equivalent_register_removal = "no" *) reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
+		(* equivalent_register_removal = "no" *) reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
+		always @(posedge p_clk) begin
+			p_plane2_en_r <= p_plane2_en;
+			p_plane2_en_g <= p_plane2_en;
+			p_plane2_en_b <= p_plane2_en;
+			p_hdr_en_r    <= p_hdr_en;
+			p_hdr_en_g    <= p_hdr_en;
+			p_hdr_en_b    <= p_hdr_en;
+		end
+
+		assign final_rgb[23:16] = blank ? 8'd0 : (p_hdr_en_r ? hdr_out_r[9:2] : (p_plane2_en_r ? p2_rgb[23:16] : tgen_rgb[23:16]));
+		assign final_rgb[15:8]  = blank ? 8'd0 : (p_hdr_en_g ? hdr_out_g[9:2] : (p_plane2_en_g ? p2_rgb[15:8]  : tgen_rgb[15:8]));
+		assign final_rgb[7:0]   = blank ? 8'd0 : (p_hdr_en_b ? hdr_out_b[9:2] : (p_plane2_en_b ? p2_rgb[7:0]   : tgen_rgb[7:0]));
+	end else begin : g_wsi_none
+		/* FIXED_VGA: the primary plane straight to the encoders. */
+		assign final_rgb = blank ? 24'd0 : tgen_rgb;
+		assign p2_rgb = 24'd0;
+		assign p2_de = 1'b0;
+		assign hdr_in_r = 10'd0;
+		assign hdr_in_g = 10'd0;
+		assign hdr_in_b = 10'd0;
+		assign hdr_out_r = 10'd0;
+		assign hdr_out_g = 10'd0;
+		assign hdr_out_b = 10'd0;
+		wire unused_wsi_none = &{1'b0, tgen_rgb10, p_col, p_line_p2, p_hdr_en, p_plane2_en,
+			p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1,
+			p_plane2_en_hb0, p_plane2_en_hb1, plane2_pos_x, plane2_pos_y, plane2_width,
+			plane2_height, plane2_alpha, plane2_colorkey_en, plane2_colorkey, plane2_yuv_mode};
 	end
-
-	assign final_rgb[23:16] = blank ? 8'd0 : (p_hdr_en_r ? hdr_out_r[9:2] : (p_plane2_en_r ? p2_rgb[23:16] : tgen_rgb[23:16]));
-	assign final_rgb[15:8]  = blank ? 8'd0 : (p_hdr_en_g ? hdr_out_g[9:2] : (p_plane2_en_g ? p2_rgb[15:8]  : tgen_rgb[15:8]));
-	assign final_rgb[7:0]   = blank ? 8'd0 : (p_hdr_en_b ? hdr_out_b[9:2] : (p_plane2_en_b ? p2_rgb[7:0]   : tgen_rgb[7:0]));
+	endgenerate
 
 	(* equivalent_register_removal = "no" *) reg [23:0] final_rgb_tmds_r, final_rgb_px_r;
 	(* equivalent_register_removal = "no" *) reg de_tmds_r, hs_tmds_r, vs_tmds_r;
@@ -796,6 +841,16 @@ module atg_dc #(
 		assign scl_t = 1'b1;
 		assign sda_t = 1'b1;
 		wire unused_i2c = &{1'b0, i2c_we, i2c_idx, i2c_ridx, i2c_wdata, scl_i, sda_i};
+	end
+	endgenerate
+
+	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, no cursor, no
+	 * I2C, the RGB parallel output, the board's modes.  Another shape does not
+	 * elaborate (the module below does not exist). */
+	generate
+	if (FIXED_VGA != 0 && (LINE_BYTES != 64 || HAS_CURSOR != 0 || HAS_I2C != 0 || PX_FMT != 0 ||
+		TEST_MODE != 0)) begin : g_fixed_vga_bad
+		atg_dc_fixed_vga_needs_line64_no_cursor_no_i2c_rgb_out u_bad ();
 	end
 	endgenerate
 
