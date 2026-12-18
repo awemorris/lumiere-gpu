@@ -136,7 +136,8 @@ module atg_tu_frnd (
 	(* keep = "true", dont_touch = "true" *)
 `endif
 	reg [2:0] lz16_lo_s0, lz16_lo_s1, lz16_lo_s2, lz16_lo_s3;
-	(* extract_reset = "no" *) reg [13:0] nib_nz16;
+	/* Nibble 13 has no lower nibble to stick to (nib_nz_term is 0..12). */
+	(* extract_reset = "no" *) reg [12:0] nib_nz16;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
@@ -198,7 +199,7 @@ module atg_tu_frnd (
 		lz16_lo_s1 <= lz[2:0];
 		lz16_lo_s2 <= lz[2:0];
 		lz16_lo_s3 <= lz[2:0];
-		for (gi_fr = 0; gi_fr < 14; gi_fr = gi_fr + 1)
+		for (gi_fr = 0; gi_fr < 13; gi_fr = gi_fr + 1)
 			nib_nz16[gi_fr] <= |np15[gi_fr*4 +: 4];
 		z16 <= z15;
 	end

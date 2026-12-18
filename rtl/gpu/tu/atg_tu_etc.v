@@ -46,7 +46,7 @@ module atg_tu_etc (
 	output reg [1:0] o_kind,
 	(* extract_reset = "no" *) output reg [31:0] o_texel
 );
-	integer c;
+	integer c, c_b, c_c;	/* one per always block */
 
 
 	function [7:0] clamp8;
@@ -798,10 +798,10 @@ module atg_tu_etc (
 			rgbb1_qp <= 1'b0;
 			base1 <= 24'd0;
 			dsub1_c <= 9'd0;
-			for (c = 0; c < 3; c = c + 1) begin
-				dmag_b1[c] <= 8'd0;
-				qpa_s1[c] <= 12'd0; qpa_c1[c] <= 12'd0;
-				qpb_s1[c] <= 12'd0; qpb_c1[c] <= 12'd0;
+			for (c_b = 0; c_b < 3; c_b = c_b + 1) begin
+				dmag_b1[c_b] <= 8'd0;
+				qpa_s1[c_b] <= 12'd0; qpa_c1[c_b] <= 12'd0;
+				qpb_s1[c_b] <= 12'd0; qpb_c1[c_b] <= 12'd0;
 			end
 		end else begin
 			fmt1 <= fmt0;
@@ -813,9 +813,9 @@ module atg_tu_etc (
 			dmag_b1[0] <= dmag_e1;
 			dmag_b1[1] <= dmag_e1_b;
 			dmag_b1[2] <= dmag_e1_c;
-			for (c = 0; c < 3; c = c + 1) begin
-				qpa_s1[c] <= qpa_s[c]; qpa_c1[c] <= qpa_c[c];
-				qpb_s1[c] <= qpb_s[c]; qpb_c1[c] <= qpb_c[c];
+			for (c_b = 0; c_b < 3; c_b = c_b + 1) begin
+				qpa_s1[c_b] <= qpa_s[c_b]; qpa_c1[c_b] <= qpa_c[c_b];
+				qpb_s1[c_b] <= qpb_s[c_b]; qpb_c1[c_b] <= qpb_c[c_b];
 			end
 		end
 	end
@@ -881,10 +881,10 @@ module atg_tu_etc (
 			trn2_c <= 4'd0;
 			pm2_c <= 3'd0;
 			rgbb2_c <= 9'd0;
-			for (c = 0; c < 3; c = c + 1) begin
-				qn_2[c] <= 12'd0;
-				qpa_2[c] <= 12'd0;
-				qpb_2[c] <= 12'd0;
+			for (c_c = 0; c_c < 3; c_c = c_c + 1) begin
+				qn_2[c_c] <= 12'd0;
+				qpa_2[c_c] <= 12'd0;
+				qpb_2[c_c] <= 12'd0;
 			end
 		end else begin
 			fmt2_rgb_r    <= {5{f1_rgb}};
@@ -895,10 +895,10 @@ module atg_tu_etc (
 			trn2_c <= {4{trn1}};
 			pm2_c <= {3{pm1}};
 			rgbb2_c <= {9{rgbb1_qp}};
-			for (c = 0; c < 3; c = c + 1) begin
-				qn_2[c] <= qn[c];
-				qpa_2[c] <= qpa_w[c];
-				qpb_2[c] <= qpb_w[c];
+			for (c_c = 0; c_c < 3; c_c = c_c + 1) begin
+				qn_2[c_c] <= qn[c_c];
+				qpa_2[c_c] <= qpa_w[c_c];
+				qpb_2[c_c] <= qpb_w[c_c];
 			end
 		end
 	end

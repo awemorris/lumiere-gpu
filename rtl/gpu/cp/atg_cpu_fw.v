@@ -233,7 +233,7 @@ module atg_cpu_fw (
 	wire hw_dbase_w  = hcr_we && (hcr_widx == R_DBASE);
 	wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] loading_fa_r, held_fa_r;
-	integer fb;
+	integer fb, fb_b;	/* one per always block */
 
 	always @(posedge clk or negedge por_n) begin
 		if (!por_n) begin
@@ -335,57 +335,57 @@ module atg_cpu_fw (
 					halt <= hcr_wdata[GHCI_CPFW_CTRL_HALT];
 			end
 			/* Mailboxes & version: alternating byte banks keep gate/FF fanout <= 16. */
-			for (fb = 0; fb < 4; fb = fb + 1) begin
-				if (sw_mbox0 || (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb]))
-					m0_use_b[fb] <= tog_b[fb];
-				if (sw_mbox0 && !tog_b[fb])
-					m0_a[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb] && !tog_b[fb])
-					m0_a[fb*8 +: 8] <= ((mbox0[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (sw_mbox0 && tog_b[fb])
-					m0_b[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb] && tog_b[fb])
-					m0_b[fb*8 +: 8] <= ((mbox0[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
+				if (sw_mbox0 || (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b]))
+					m0_use_b[fb_b] <= tog_b[fb_b];
+				if (sw_mbox0 && !tog_b[fb_b])
+					m0_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b] && !tog_b[fb_b])
+					m0_a[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox0 && tog_b[fb_b])
+					m0_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b] && tog_b[fb_b])
+					m0_b[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox1 || (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb]))
-					m1_use_b[fb] <= tog_b[fb];
-				if (sw_mbox1 && !tog_b[fb])
-					m1_a[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb] && !tog_b[fb])
-					m1_a[fb*8 +: 8] <= ((mbox1[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (sw_mbox1 && tog_b[fb])
-					m1_b[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb] && tog_b[fb])
-					m1_b[fb*8 +: 8] <= ((mbox1[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (sw_mbox1 || (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b]))
+					m1_use_b[fb_b] <= tog_b[fb_b];
+				if (sw_mbox1 && !tog_b[fb_b])
+					m1_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b] && !tog_b[fb_b])
+					m1_a[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox1 && tog_b[fb_b])
+					m1_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b] && tog_b[fb_b])
+					m1_b[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox2 || (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb]))
-					m2_use_b[fb] <= tog_b[fb];
-				if (sw_mbox2 && !tog_b[fb])
-					m2_a[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb] && !tog_b[fb])
-					m2_a[fb*8 +: 8] <= ((mbox2[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (sw_mbox2 && tog_b[fb])
-					m2_b[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb] && tog_b[fb])
-					m2_b[fb*8 +: 8] <= ((mbox2[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (sw_mbox2 || (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b]))
+					m2_use_b[fb_b] <= tog_b[fb_b];
+				if (sw_mbox2 && !tog_b[fb_b])
+					m2_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b] && !tog_b[fb_b])
+					m2_a[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox2 && tog_b[fb_b])
+					m2_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b] && tog_b[fb_b])
+					m2_b[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox3 || (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb]))
-					m3_use_b[fb] <= tog_b[fb];
-				if (sw_mbox3 && !tog_b[fb])
-					m3_a[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb] && !tog_b[fb])
-					m3_a[fb*8 +: 8] <= ((mbox3[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (sw_mbox3 && tog_b[fb])
-					m3_b[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb] && tog_b[fb])
-					m3_b[fb*8 +: 8] <= ((mbox3[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (sw_mbox3 || (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b]))
+					m3_use_b[fb_b] <= tog_b[fb_b];
+				if (sw_mbox3 && !tog_b[fb_b])
+					m3_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b] && !tog_b[fb_b])
+					m3_a[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox3 && tog_b[fb_b])
+					m3_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b] && tog_b[fb_b])
+					m3_b[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
 				if (sb_we && sb_idx == W_FW_VERSION)
-					ver_use_b[fb] <= tog_b[fb];
-				if (sb_we && sb_idx == W_FW_VERSION && !tog_b[fb])
-					ver_a[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
-				if (sb_we && sb_idx == W_FW_VERSION && tog_b[fb])
-					ver_b[fb*8 +: 8] <= sb_wdata[fb*8 +: 8];
+					ver_use_b[fb_b] <= tog_b[fb_b];
+				if (sb_we && sb_idx == W_FW_VERSION && !tog_b[fb_b])
+					ver_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				if (sb_we && sb_idx == W_FW_VERSION && tog_b[fb_b])
+					ver_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
 			end
 			if (sb_we && sb_idx == W_FW_STATUS) begin
 				fw_state <= sb_wdata[15:8];

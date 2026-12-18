@@ -141,12 +141,33 @@ module atg_tu_layer #(
 	wire [22:0] st_p1, st_p2, st_p3, st_p4, st_pref;
 	genvar gst;
 	generate
+	/* generate-if so that no select below bit 0 is elaborated */
 	for (gst = 0; gst < 23; gst = gst + 1) begin : g_stpref
-		assign st_p1[gst]   = (gst >= 1)  ? (f_s[gst]   | f_s[gst - 1])  : f_s[gst];
-		assign st_p2[gst]   = (gst >= 2)  ? (st_p1[gst] | st_p1[gst - 2]) : st_p1[gst];
-		assign st_p3[gst]   = (gst >= 4)  ? (st_p2[gst] | st_p2[gst - 4]) : st_p2[gst];
-		assign st_p4[gst]   = (gst >= 8)  ? (st_p3[gst] | st_p3[gst - 8]) : st_p3[gst];
-		assign st_pref[gst] = (gst >= 16) ? (st_p4[gst] | st_p4[gst - 16]) : st_p4[gst];
+		if (gst >= 1) begin : g_p1
+			assign st_p1[gst] = f_s[gst] | f_s[gst - 1];
+		end else begin : g_p1_n
+			assign st_p1[gst] = f_s[gst];
+		end
+		if (gst >= 2) begin : g_p2
+			assign st_p2[gst] = st_p1[gst] | st_p1[gst - 2];
+		end else begin : g_p2_n
+			assign st_p2[gst] = st_p1[gst];
+		end
+		if (gst >= 4) begin : g_p3
+			assign st_p3[gst] = st_p2[gst] | st_p2[gst - 4];
+		end else begin : g_p3_n
+			assign st_p3[gst] = st_p2[gst];
+		end
+		if (gst >= 8) begin : g_p4
+			assign st_p4[gst] = st_p3[gst] | st_p3[gst - 8];
+		end else begin : g_p4_n
+			assign st_p4[gst] = st_p3[gst];
+		end
+		if (gst >= 16) begin : g_pref
+			assign st_pref[gst] = st_p4[gst] | st_p4[gst - 16];
+		end else begin : g_pref_n
+			assign st_pref[gst] = st_p4[gst];
+		end
 	end
 	endgenerate
 

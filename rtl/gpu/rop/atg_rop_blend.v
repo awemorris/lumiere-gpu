@@ -1583,7 +1583,7 @@ module atg_rop_blend #(
 `endif
 		reg [7:0] r8_bp2 [0:3][0:3];
 		reg [2:0] fmt2_arr [0:3];
-		reg [3:0] m2_arr [0:3];
+		reg [3:0] m2_arr;	/* lane il: bit il of m1_m */
 
 		wire [7:0] r8_bp2_n [0:3][0:3];
 		for (gl = 0; gl < 4; gl = gl + 1) begin : g_bp2_l
@@ -1660,7 +1660,7 @@ module atg_rop_blend #(
 			o2 <= o1_m;
 			for (il = 0; il < 4; il = il + 1) begin
 				fmt2_arr[il] <= fmt1_m;
-				m2_arr[il] <= m1_m;
+				m2_arr[il] <= m1_m[il];
 				for (ic = 0; ic < 4; ic = ic + 1) begin
 					op_cur = op1_vec_m[il][3 * ic +: 3];
 					op_inv_p2[il][ic] <= (op_cur == 3'd2);
@@ -1688,7 +1688,8 @@ module atg_rop_blend #(
 		(* keep = "true", dont_touch = "true" *)
 `endif
 		reg [2:0] fmt_s7_hi_a [0:3], fmt_s7_hi_b [0:3];
-		reg [3:0] m_s4 [0:3], m_s5 [0:3], m_s6 [0:3];
+		/* Lane il keeps bit il of its mask only (the one m_s7 reads). */
+		reg [3:0] m_s4, m_s5, m_s6;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 		(* keep = "true", dont_touch = "true" *)
 `endif
@@ -1716,10 +1717,10 @@ module atg_rop_blend #(
 				m_s4[il] <= m2_arr[il];
 				m_s5[il] <= m_s4[il];
 				m_s6[il] <= m_s5[il];
-				m_s7_lo_a[il] <= m_s6[il][il];
-				m_s7_lo_b[il] <= m_s6[il][il];
-				m_s7_hi_a[il] <= m_s6[il][il];
-				m_s7_hi_b[il] <= m_s6[il][il];
+				m_s7_lo_a[il] <= m_s6[il];
+				m_s7_lo_b[il] <= m_s6[il];
+				m_s7_hi_a[il] <= m_s6[il];
+				m_s7_hi_b[il] <= m_s6[il];
 			end
 		end
 

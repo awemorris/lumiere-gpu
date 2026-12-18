@@ -90,40 +90,24 @@ module atg_cpu_alu #(
 	wire r_fill   = op_sra && a[31];
 
 	/* Unified 2-mux cascade shifter (omitted when NO_SHIFT=1 because core runs byte-sliced shifters). */
-	reg [31:0] sh_left;
-	reg [31:0] sh_right;
+	wire [31:0] sh_left;
+	wire [31:0] sh_right;
 	generate
 	if (NO_SHIFT == 0) begin : g_sh
-		reg [31:0] sl1, sl2, sl4, sl8;
-		reg [31:0] sr1, sr2, sr4, sr8;
-		integer si;
-		always @(*) begin
-			for (si = 0; si < 32; si = si + 1) begin
-				sl1[si] = sh[0] ? ((si >= 1) ? a[si-1] : 1'b0) : a[si];
-				sr1[si] = sh[0] ? ((si + 1 < 32) ? a[si+1] : r_fill) : a[si];
-			end
-			for (si = 0; si < 32; si = si + 1) begin
-				sl2[si] = sh[1] ? ((si >= 2) ? sl1[si-2] : 1'b0) : sl1[si];
-				sr2[si] = sh[1] ? ((si + 2 < 32) ? sr1[si+2] : r_fill) : sr1[si];
-			end
-			for (si = 0; si < 32; si = si + 1) begin
-				sl4[si] = sh[2] ? ((si >= 4) ? sl2[si-4] : 1'b0) : sl2[si];
-				sr4[si] = sh[2] ? ((si + 4 < 32) ? sr2[si+4] : r_fill) : sr2[si];
-			end
-			for (si = 0; si < 32; si = si + 1) begin
-				sl8[si] = sh[3] ? ((si >= 8) ? sl4[si-8] : 1'b0) : sl4[si];
-				sr8[si] = sh[3] ? ((si + 8 < 32) ? sr4[si+8] : r_fill) : sr4[si];
-			end
-			for (si = 0; si < 32; si = si + 1) begin
-				sh_left[si]  = sh[4] ? ((si >= 16) ? sl8[si-16] : 1'b0) : sl8[si];
-				sh_right[si] = sh[4] ? ((si + 16 < 32) ? sr8[si+16] : r_fill) : sr8[si];
-			end
-		end
+		/* Each stage is a wire: no always-block register whose end bit is a constant. */
+		wire [31:0] sl1 = sh[0] ? {a[30:0], 1'b0} : a;
+		wire [31:0] sr1 = sh[0] ? {r_fill, a[31:1]} : a;
+		wire [31:0] sl2 = sh[1] ? {sl1[29:0], 2'b0} : sl1;
+		wire [31:0] sr2 = sh[1] ? {{2{r_fill}}, sr1[31:2]} : sr1;
+		wire [31:0] sl4 = sh[2] ? {sl2[27:0], 4'b0} : sl2;
+		wire [31:0] sr4 = sh[2] ? {{4{r_fill}}, sr2[31:4]} : sr2;
+		wire [31:0] sl8 = sh[3] ? {sl4[23:0], 8'b0} : sl4;
+		wire [31:0] sr8 = sh[3] ? {{8{r_fill}}, sr4[31:8]} : sr4;
+		assign sh_left  = sh[4] ? {sl8[15:0], 16'b0} : sl8;
+		assign sh_right = sh[4] ? {{16{r_fill}}, sr8[31:16]} : sr8;
 	end else begin : g_nosh
-		always @(*) begin
-			sh_left  = 32'd0;
-			sh_right = 32'd0;
-		end
+		assign sh_left  = 32'd0;
+		assign sh_right = 32'd0;
 	end
 	endgenerate
 

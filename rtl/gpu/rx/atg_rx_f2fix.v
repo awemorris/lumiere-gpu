@@ -567,7 +567,8 @@ module atg_rx_fix2f_s2to5 #(
 		((r_lz2_hi_c == 2'd1) ? {r_m2[15:0], 8'd0} :
 		((r_lz2_hi_c == 2'd2) ? {r_m2[7:0], 16'd0} : 24'd0));
 
-	(* extract_reset = "no" *) reg [23:0] r_c3;
+	/* Bit 23 (the leading one after the coarse shift) is not stored: stage 4 reads up to bit 22. */
+	(* extract_reset = "no" *) reg [22:0] r_c3;
 	(* extract_reset = "no" *) reg [7:0] r_e3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
@@ -579,7 +580,7 @@ module atg_rx_fix2f_s2to5 #(
 	always @(posedge clk) begin
 		r_c3[7:0]   <= c3_lo[7:0];
 		r_c3[15:8]  <= c3_mid[15:8];
-		r_c3[23:16] <= c3_hi[23:16];
+		r_c3[22:16] <= c3_hi[22:16];
 		r_e3        <= e_w;
 		for (il3 = 0; il3 < 8; il3 = il3 + 1)
 			r_lz3_lo[il3] <= r_lz2_lo;
@@ -588,7 +589,7 @@ module atg_rx_fix2f_s2to5 #(
 	end
 
 	/* Stage 4: Fine left shift by r_lz3_lo (0..7) - 2 LUT6 levels, fanout <= 12 */
-	wire [30:0] c3_pad = {r_c3, 7'd0};
+	wire [29:0] c3_pad = {r_c3, 7'd0};
 	wire [22:0] mn4_w;
 	genvar gb;
 	generate
@@ -631,7 +632,7 @@ module atg_rx_fix2f_s2to5 #(
 		o_f[31:24] <= r_zero4_3 ? 8'd0 : {r_sign4, r_e4[7:1]};
 	end
 
-	wire unused_ok = &{1'b0, c3_lo[23:8], c3_mid[23:16], c3_mid[7:0], c3_hi[15:0], c3_pad[30]};
+	wire unused_ok = &{1'b0, c3_lo[23:8], c3_mid[23:16], c3_mid[7:0], c3_hi[15:0], c3_hi[23]};
 endmodule
 
 `default_nettype wire

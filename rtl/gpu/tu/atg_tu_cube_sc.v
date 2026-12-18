@@ -31,6 +31,7 @@ module atg_tu_cube_sc (
 	wire [8:0] sh_w, k_w_a, k_w_b;
 	wire [9:0] sh_gt2_sum;
 	wire [5:0] carry_unused;
+	assign carry_unused[2] = 1'b0;	/* no adder left in this slot */
 	am_sub #(.W(9)) u_sh  (.a({1'b0, v[30:23]}), .b({1'b0, em}), .bi(1'b0), .d(sh_w),  .bo(carry_unused[0]));
 	am_sub #(.W(9)) u_ka  (.a({1'b0, em}), .b({1'b0, v[30:23]}), .bi(1'b0), .d(k_w_a), .bo(carry_unused[1]));
 	am_sub #(.W(9)) u_kb  (.a({1'b0, em}), .b({1'b0, v[30:23]}), .bi(1'b0), .d(k_w_b), .bo(carry_unused[5]));
@@ -114,6 +115,7 @@ module atg_tu_cube_sc (
 	/* Stage 2 (P1 -> P2): 4x 7-bit 2-stage sliced right shift and sticky bit (FO <= 12) */
 	wire [26:0] qs_r;
 	wire [23:0] v_mant = {1'b1, v_p1[22:0]};
+	wire [63:0] v_mant_pad = {40'd0, v_mant};	/* the window reads up to bit 49; above 23 is 0 */
 	genvar gqs, gqb;
 	generate
 	for (gqs = 0; gqs < 4; gqs = gqs + 1) begin : g_qs_sl
@@ -124,9 +126,9 @@ module atg_tu_cube_sc (
 			localparam integer QBIT = QBASE + gqb;
 			wire [1:0] khi = k_p1_hi_r[gqs*3 + ((gqb >= 10) ? 2 : (gqb >= 5) ? 1 : 0)];
 			assign qc_win[gqb] =
-				(khi == 2'd0) ? ((QBIT      < 24) ? v_mant[QBIT]      : 1'b0) :
-				(khi == 2'd1) ? ((QBIT + 8  < 24) ? v_mant[QBIT + 8]  : 1'b0) :
-				(khi == 2'd2) ? ((QBIT + 16 < 24) ? v_mant[QBIT + 16] : 1'b0) :
+				(khi == 2'd0) ? v_mant_pad[QBIT] :
+				(khi == 2'd1) ? v_mant_pad[QBIT + 8] :
+				(khi == 2'd2) ? v_mant_pad[QBIT + 16] :
 				                1'b0;
 		end
 		for (gqb = 0; gqb < QW; gqb = gqb + 1) begin : g_qf

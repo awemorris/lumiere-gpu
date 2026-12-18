@@ -757,7 +757,7 @@ module atg_tu_filter #(
 	output wire tr_last
 );
 	localparam IDLE = 1'b0, RUN = 1'b1;
-	integer i, c, t;
+	integer i, i_b, i_c, c, t;	/* i, i_b, i_c: one per always block */
 
 	/* RGB565 as RGBA8 (for the filtered operations). */
 	function [31:0] x565;
@@ -1036,11 +1036,11 @@ module atg_tu_filter #(
 			acc_we2_r <= 10'd0;
 			acc_we3_r <= 10'd0;
 		end else begin
-			for (i = 0; i < 10; i = i + 1) begin
-				acc_we0_r[i] <= acc_lwe12[0];
-				acc_we1_r[i] <= acc_lwe12[1];
-				acc_we2_r[i] <= acc_lwe12[2];
-				acc_we3_r[i] <= acc_lwe12[3];
+			for (i_b = 0; i_b < 10; i_b = i_b + 1) begin
+				acc_we0_r[i_b] <= acc_lwe12[0];
+				acc_we1_r[i_b] <= acc_lwe12[1];
+				acc_we2_r[i_b] <= acc_lwe12[2];
+				acc_we3_r[i_b] <= acc_lwe12[3];
 			end
 		end
 	end
@@ -1158,10 +1158,10 @@ module atg_tu_filter #(
 		end else begin
 			v19 <= vd[20];
 			outq_vld19 <= vd[20] && fin20_d && (k20_d == 2'd3);
-			for (i = 0; i < 8; i = i + 1) begin
-				asmb_we0_r[i] <= asmb_lwe19[0];
-				asmb_we1_r[i] <= asmb_lwe19[1];
-				asmb_we2_r[i] <= asmb_lwe19[2];
+			for (i_c = 0; i_c < 8; i_c = i_c + 1) begin
+				asmb_we0_r[i_c] <= asmb_lwe19[0];
+				asmb_we1_r[i_c] <= asmb_lwe19[1];
+				asmb_we2_r[i_c] <= asmb_lwe19[2];
 			end
 		end
 	end

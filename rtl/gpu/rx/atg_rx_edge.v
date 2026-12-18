@@ -78,7 +78,7 @@ module atg_rx_edge (
 	(* equivalent_register_removal = "no", extract_enable = "no", max_fanout = 16 *) reg [15:0] r_is_pt_c;
 	wire [1:0] kind = md[1:0];
 	wire is_tri = r_is_tri_c[0];
-	integer k;
+	integer k, k_b;	/* one per always block */
 	genvar gi, gs;
 
 	wire [55:0] carry_unused;	/* the adders' carries */
@@ -4046,34 +4046,19 @@ module atg_rx_edge (
 		end
 	end
 `else
+	/* One always block per register; each 12/13-bit slice keeps its own leaf enable. */
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			phase_oh[11:0]    <= 12'd0;
-			phase_oh_b[11:0]  <= 12'd0;
-			phase_oh_c[11:0]  <= 12'd0;
+			phase_oh   <= 37'd0;
+			phase_oh_b <= 37'd0;
+			phase_oh_c <= 37'd0;
 		end else begin
 			if (start_leaf[0])  phase_oh[11:0]    <= 12'd1; else if (run_leaf[0])  phase_oh[11:0]    <= {phase_oh[10:0], 1'b0};
 			if (start_leaf[3])  phase_oh_b[11:0]  <= 12'd1; else if (run_leaf[3])  phase_oh_b[11:0]  <= {phase_oh_b[10:0], 1'b0};
 			if (start_leaf[6])  phase_oh_c[11:0]  <= 12'd1; else if (run_leaf[6])  phase_oh_c[11:0]  <= {phase_oh_c[10:0], 1'b0};
-		end
-	end
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			phase_oh[23:12]   <= 12'd0;
-			phase_oh_b[23:12] <= 12'd0;
-			phase_oh_c[23:12] <= 12'd0;
-		end else begin
 			if (start_leaf[1])  phase_oh[23:12]   <= 12'd0; else if (run_leaf[1])  phase_oh[23:12]   <= phase_oh[22:11];
 			if (start_leaf[4])  phase_oh_b[23:12] <= 12'd0; else if (run_leaf[4])  phase_oh_b[23:12] <= phase_oh_b[22:11];
 			if (start_leaf[7])  phase_oh_c[23:12] <= 12'd0; else if (run_leaf[7])  phase_oh_c[23:12] <= phase_oh_c[22:11];
-		end
-	end
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			phase_oh[36:24]   <= 13'd0;
-			phase_oh_b[36:24] <= 13'd0;
-			phase_oh_c[36:24] <= 13'd0;
-		end else begin
 			if (start_leaf[2])  phase_oh[36:24]   <= 13'd0; else if (run_leaf[2])  phase_oh[36:24]   <= phase_oh[35:23];
 			if (start_leaf[5])  phase_oh_b[36:24] <= 13'd0; else if (run_leaf[5])  phase_oh_b[36:24] <= phase_oh_b[35:23];
 			if (start_leaf[8])  phase_oh_c[36:24] <= 13'd0; else if (run_leaf[8])  phase_oh_c[36:24] <= phase_oh_c[35:23];
@@ -4305,11 +4290,11 @@ module atg_rx_edge (
 			r_is_line_c <= 48'd0;
 			r_is_pt_c   <= 16'd0;
 		end else begin
-			for (k = 0; k < 8; k = k + 1) begin : g_tri_c_ld
-				if (start_mode_t[k]) r_is_tri_c[8 * k +: 8]  <= {8{mtri[k]}};
+			for (k_b = 0; k_b < 8; k_b = k_b + 1) begin : g_tri_c_ld
+				if (start_mode_t[k_b]) r_is_tri_c[8 * k_b +: 8]  <= {8{mtri[k_b]}};
 			end
-			for (k = 0; k < 6; k = k + 1) begin : g_ln_c_ld
-				if (start_mode_l[k]) r_is_line_c[8 * k +: 8] <= {8{mline[k]}};
+			for (k_b = 0; k_b < 6; k_b = k_b + 1) begin : g_ln_c_ld
+				if (start_mode_l[k_b]) r_is_line_c[8 * k_b +: 8] <= {8{mline[k_b]}};
 			end
 			if (start_mode_b)
 				r_is_pt_c <= {16{mode_pt_w}};

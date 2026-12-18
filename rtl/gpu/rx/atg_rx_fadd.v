@@ -1328,7 +1328,10 @@ module atg_rx_fadd_asic_dual_core #(
 	wire sel_fc_a, sel_fn_a, sel_fu_a;
 	wire sel_fc_b, sel_fn_b, sel_fu_b;
 	wire sel_fc_c, sel_fn_c, sel_fu_c;
-	wire [26:6] sum3, sum3_b, sum3_c;
+	/* Each copy carries only the bits its far-path mantissa slice reads (fanout copies). */
+	wire [14:6] sum3;
+	wire [21:13] sum3_b;
+	wire [26:20] sum3_c;
 	wire [1:0] fmu_c3;
 	wire [2:0] fmu_n3;
 	wire [3:0] fmu_u3;
@@ -1337,7 +1340,8 @@ module atg_rx_fadd_asic_dual_core #(
 	wire [17:12] p12_3;
 	wire [23:18] p18_3;
 	wire [26:24] p24_3;
-	wire [24:0] close_diff3;
+	/* Bit 24 of the close difference only reaches nl[24], which is not used. */
+	wire [23:0] close_diff3;
 	wire [4:0] lz3_a, lz3_b, lz3_c, lz3_d, lz3_e, lz3_f, lz3_g, lz3_h;
 	wire [7:0] ex2_3, ex2_p1_3, ex2_sub1_3;
 	wire ex2_le31_3, ex2_0_3, ex2_1_3, ex2_254_3;
@@ -1346,7 +1350,7 @@ module atg_rx_fadd_asic_dual_core #(
 	 * - Close path: 1-stage 4-bit-granularity left shift and 8-bit exponent subtract.
 	 * - Far path: 2-level factored-carry mantissa selection & 3-level output pack.
 	 */
-	wire [48:0] nl_s1_pad = {close_diff3, 24'd0};
+	wire [48:0] nl_s1_pad = {1'b0, close_diff3, 24'd0};
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
@@ -1528,7 +1532,7 @@ module atg_rx_fadd_asic_dual_core #(
 		sum_c12_d_un, sum_c18_d_un, sum_c24_d_un, sum_c6_0_un, sum_c6_1_un,
 		sum_c12_0_un, sum_c12_1_un, sum_c18_0_un, sum_c18_1_un, eb_lt_ea_unused,
 `endif
-		nl[24], nl[0], close_e_bo_unused, dba_bo_unused,
+		nl[24], nl[0], close_diff3_w[24], close_e_bo_unused, dba_bo_unused,
 		close_sub_bo_unused, sum_co_unused, ex2_p1_co_unused, ex2_sub1_bo_unused,
 		cmp_diff_unused};
 
@@ -1629,9 +1633,9 @@ module atg_rx_fadd_asic_dual_core #(
 			assign sel_fu_a = !far_c_w && !sum[26];
 			assign sel_fu_b = !far_c_w && !sum[26];
 			assign sel_fu_c = !far_c_w && !sum[26];
-			assign sum3 = sum[26:6];
-			assign sum3_b = sum[26:6];
-			assign sum3_c = sum[26:6];
+			assign sum3 = sum[14:6];
+			assign sum3_b = sum[21:13];
+			assign sum3_c = sum[26:20];
 			assign fmu_c3 = fmu_c_w;
 			assign fmu_n3 = fmu_n_w;
 			assign fmu_u3 = fmu_u_w;
@@ -1642,7 +1646,7 @@ module atg_rx_fadd_asic_dual_core #(
 			assign p12_3 = p12_w;
 			assign p18_3 = p18_w;
 			assign p24_3 = p24_w;
-			assign close_diff3 = close_diff3_w;
+			assign close_diff3 = close_diff3_w[23:0];
 			assign lz3_a = lz;
 			assign lz3_b = lz;
 			assign lz3_c = lz;
@@ -1958,7 +1962,9 @@ module atg_rx_fadd_asic_dual_core #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			(* keep = "true", dont_touch = "true" *)
 `endif
-			reg [26:6] r_sum3, r_sum3_b, r_sum3_c;
+			reg [14:6] r_sum3;
+			reg [21:13] r_sum3_b;
+			reg [26:20] r_sum3_c;
 			reg [1:0] r_fmu_c3;
 			reg [2:0] r_fmu_n3;
 			reg [3:0] r_fmu_u3;
@@ -1967,7 +1973,7 @@ module atg_rx_fadd_asic_dual_core #(
 			reg [17:12] r_p12_3;
 			reg [23:18] r_p18_3;
 			reg [26:24] r_p24_3;
-			reg [24:0] r_close_diff3;
+			reg [23:0] r_close_diff3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			(* keep = "true", dont_touch = "true" *)
 `endif
@@ -2012,9 +2018,9 @@ module atg_rx_fadd_asic_dual_core #(
 				r_sel_fu_a    <= sel_fu_w;
 				r_sel_fu_b    <= sel_fu_w;
 				r_sel_fu_c    <= sel_fu_w;
-				r_sum3        <= sum[26:6];
-				r_sum3_b      <= sum[26:6];
-				r_sum3_c      <= sum[26:6];
+				r_sum3        <= sum[14:6];
+				r_sum3_b      <= sum[21:13];
+				r_sum3_c      <= sum[26:20];
 				r_fmu_c3      <= fmu_c_w;
 				r_fmu_n3      <= fmu_n_w;
 				r_fmu_u3      <= fmu_u_w;
@@ -2025,7 +2031,7 @@ module atg_rx_fadd_asic_dual_core #(
 				r_p12_3       <= p12_w;
 				r_p18_3       <= p18_w;
 				r_p24_3       <= p24_w;
-				r_close_diff3 <= close_diff3_w;
+				r_close_diff3 <= close_diff3_w[23:0];
 				r_lz3_a       <= lz;
 				r_lz3_b       <= lz;
 				r_lz3_c       <= lz;

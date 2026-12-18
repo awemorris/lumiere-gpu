@@ -2275,11 +2275,8 @@ module atg_cpu_dma #(
 	am_sub #(.W(WS + 1)) u_wnm1 (.a(words_now), .b({{WS{1'b0}}, 1'b1}), .bi(1'b0), .d(words_now_m1), .bo(unused_wnm1_bo));
 
 	/* j_line + 1 (<= 6 cmos3, supports LW > 32). */
-	reg [39:0] jl_ext;
-	always @(*) begin
-		jl_ext = 40'd0;
-		jl_ext[LW-1:0] = j_line;
-	end
+	wire [40:0] jl_ext_p = {{(41 - LW){1'b0}}, j_line};	/* LW <= 40 */
+	wire [39:0] jl_ext = jl_ext_p[39:0];
 	wire [39:0] jl_res = fn_inc40(jl_ext);
 	assign ar_co[3] = 1'b0;
 	assign j_line_n = jl_res[LW-1:0];
@@ -2591,7 +2588,7 @@ module atg_cpu_dma #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
+	wire unused_ok = &{1'b0, jl_ext_p[40], rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
 		ld_paddr[LINE_SHIFT-1:0], ar_co, unused_wnm1_bo};
 endmodule
 

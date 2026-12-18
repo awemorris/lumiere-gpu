@@ -275,7 +275,7 @@ module atg_cp_prot #(
 	reg fc_en_r, fc_en_r2;
 	reg [7:0] fc_tag_r;
 	reg [5:0] fc_slot_r;
-	integer fi, fj, fb_i, fr_i, fc_i;
+	integer fi, fi_b, fi_c, fj, fb_i, fr_i, fc_i;	/* fi, fi_b, fi_c: one per always block */
 
 	/* 4 mirrored 8-bank x 32-entry x 6-bit SRAM arrays (ABITS=5, WIDTH=6 -> ABITS+W=11 <= 16). */
 	genvar g_mb;
@@ -562,18 +562,18 @@ module atg_cp_prot #(
 	reg [5:0] v_slot_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			for (fi = 0; fi < 8; fi = fi + 1) begin
-				v_tag_q1_0_b[fi] <= 4'd0;
-				v_tag_q1_1_b[fi] <= 4'd0;
+			for (fi_b = 0; fi_b < 8; fi_b = fi_b + 1) begin
+				v_tag_q1_0_b[fi_b] <= 4'd0;
+				v_tag_q1_1_b[fi_b] <= 4'd0;
 			end
 			v_tag_q1_s_r <= 8'd0;
 			v_tag_q1_hi_b <= 3'd0;
 			v_tag_q1_b_d <= 3'd0;
 			v_slot_r <= 6'd0;
 		end else begin
-			for (fi = 0; fi < 8; fi = fi + 1) begin
-				v_tag_q1_0_b[fi] <= v_tag[3:0];
-				v_tag_q1_1_b[fi] <= v_tag[3:0];
+			for (fi_b = 0; fi_b < 8; fi_b = fi_b + 1) begin
+				v_tag_q1_0_b[fi_b] <= v_tag[3:0];
+				v_tag_q1_1_b[fi_b] <= v_tag[3:0];
 			end
 			v_tag_q1_s_r <= {8{v_tag[4]}};
 			v_tag_q1_hi_b <= v_tag[7:5];
@@ -743,8 +743,8 @@ module atg_cp_prot #(
 		if (!rst_n) begin
 			u_tag_q1 <= 8'd0;
 			u_tag_q1_a <= 8'd0; u_tag_q1_b <= 8'd0;
-			for (fi = 0; fi < 8; fi = fi + 1) begin
-				u_tag_q1_f0_b[fi] <= 4'd0; u_tag_q1_f1_b[fi] <= 4'd0;
+			for (fi_c = 0; fi_c < 8; fi_c = fi_c + 1) begin
+				u_tag_q1_f0_b[fi_c] <= 4'd0; u_tag_q1_f1_b[fi_c] <= 4'd0;
 			end
 			u_mv_q0_r <= 8'd0; u_mv_q1_r <= 8'd0;
 			u_tag_q1_f_s_r <= 8'd0;
@@ -782,11 +782,11 @@ module atg_cp_prot #(
 			wdt_tag_v_r <= 1'b0;
 			tgt <= 6'd0;
 			tgt_m0_r <= 6'd0; tgt_m1_r <= 6'd0; tgt_sw_r <= 6'd0; tgt_st_r <= 6'd0;
-			for (fi = 0; fi < 16; fi = fi + 1) tgt_b_r[fi] <= 3'd0;
+			for (fi_c = 0; fi_c < 16; fi_c = fi_c + 1) tgt_b_r[fi_c] <= 3'd0;
 			tgt_hi_r[0] <= 3'd0; tgt_hi_r[1] <= 3'd0;
-			for (fi = 0; fi < 4; fi = fi + 1) tgt_tv_r[fi] <= 3'd0;
+			for (fi_c = 0; fi_c < 4; fi_c = fi_c + 1) tgt_tv_r[fi_c] <= 3'd0;
 			tgt_tv_hi_r <= 4'd0;
-			for (fi = 0; fi < 8; fi = fi + 1) tgt_bank_d_r[fi] <= 8'd0;
+			for (fi_c = 0; fi_c < 8; fi_c = fi_c + 1) tgt_bank_d_r[fi_c] <= 8'd0;
 			tgt_v_r <= 1'b0;
 			r_kind <= R_RESET;
 			r_slot <= 6'd0;
@@ -796,8 +796,8 @@ module atg_cp_prot #(
 		end else begin
 			u_tag_q1 <= u_tag;
 			u_tag_q1_a <= u_tag; u_tag_q1_b <= u_tag;
-			for (fi = 0; fi < 8; fi = fi + 1) begin
-				u_tag_q1_f0_b[fi] <= u_tag[3:0]; u_tag_q1_f1_b[fi] <= u_tag[3:0];
+			for (fi_c = 0; fi_c < 8; fi_c = fi_c + 1) begin
+				u_tag_q1_f0_b[fi_c] <= u_tag[3:0]; u_tag_q1_f1_b[fi_c] <= u_tag[3:0];
 			end
 			u_mv_q0_r <= u_mv_cur_8; u_mv_q1_r <= u_mv_cur_8;
 			u_tag_q1_f_s_r <= {8{u_tag[4]}};
@@ -837,19 +837,19 @@ module atg_cp_prot #(
 				tgt_hi_r[1] <= cur_slot_tgt2_r[5:3];
 			end
 			if (st_b == S_IDLE && need_d) begin
-				for (fi = 0; fi < 4; fi = fi + 1) tgt_b_r[fi] <= cur_slot_tgt_r[2:0];
+				for (fi_c = 0; fi_c < 4; fi_c = fi_c + 1) tgt_b_r[fi_c] <= cur_slot_tgt_r[2:0];
 			end
 			if (st_c == S_IDLE && need_d) begin
-				for (fi = 4; fi < 8; fi = fi + 1) tgt_b_r[fi] <= cur_slot_tgt_r[2:0];
+				for (fi_c = 4; fi_c < 8; fi_c = fi_c + 1) tgt_b_r[fi_c] <= cur_slot_tgt_r[2:0];
 			end
 			if (st_b == S_IDLE && need_e) begin
-				for (fi = 8; fi < 12; fi = fi + 1) tgt_b_r[fi] <= cur_slot_tgt2_r[2:0];
+				for (fi_c = 8; fi_c < 12; fi_c = fi_c + 1) tgt_b_r[fi_c] <= cur_slot_tgt2_r[2:0];
 			end
 			if (st_c == S_IDLE && need_e) begin
-				for (fi = 12; fi < 16; fi = fi + 1) tgt_b_r[fi] <= cur_slot_tgt2_r[2:0];
+				for (fi_c = 12; fi_c < 16; fi_c = fi_c + 1) tgt_b_r[fi_c] <= cur_slot_tgt2_r[2:0];
 			end
 			if (st_c == S_IDLE && need_f) begin
-				for (fi = 0; fi < 4; fi = fi + 1) tgt_tv_r[fi] <= cur_slot_tgt3_r[2:0];
+				for (fi_c = 0; fi_c < 4; fi_c = fi_c + 1) tgt_tv_r[fi_c] <= cur_slot_tgt3_r[2:0];
 				tgt_tv_hi_r <= {4{cur_slot_tgt3_r[3]}};
 			end
 
@@ -905,15 +905,15 @@ module atg_cp_prot #(
 				else if (r_kind == R_SLOT && rk_rslot_neq_pu_w)
 					r_kind <= R_MIXED;
 			end
-			for (fi = 0; fi < 8; fi = fi + 1) begin
-				if (sw_ft_en_r[fi] && (sw_slot_ft1_r == {fi[2:0], tgt_b_r[fi*2]}))
-					tgt_bank_d_r[fi][3:0] <= sw_td_tag_ft1_r[3:0];
+			for (fi_c = 0; fi_c < 8; fi_c = fi_c + 1) begin
+				if (sw_ft_en_r[fi_c] && (sw_slot_ft1_r == {fi_c[2:0], tgt_b_r[fi_c*2]}))
+					tgt_bank_d_r[fi_c][3:0] <= sw_td_tag_ft1_r[3:0];
 				else
-					tgt_bank_d_r[fi][3:0] <= tag_d[{fi[2:0], tgt_b_r[fi*2]}][3:0];
-				if (sw_ft_en_r[fi] && (sw_slot_ft2_r == {fi[2:0], tgt_b_r[fi*2 + 1]}))
-					tgt_bank_d_r[fi][7:4] <= sw_td_tag_ft2_r[7:4];
+					tgt_bank_d_r[fi_c][3:0] <= tag_d[{fi_c[2:0], tgt_b_r[fi_c*2]}][3:0];
+				if (sw_ft_en_r[fi_c] && (sw_slot_ft2_r == {fi_c[2:0], tgt_b_r[fi_c*2 + 1]}))
+					tgt_bank_d_r[fi_c][7:4] <= sw_td_tag_ft2_r[7:4];
 				else
-					tgt_bank_d_r[fi][7:4] <= tag_d[{fi[2:0], tgt_b_r[fi*2 + 1]}][7:4];
+					tgt_bank_d_r[fi_c][7:4] <= tag_d[{fi_c[2:0], tgt_b_r[fi_c*2 + 1]}][7:4];
 			end
 			tgt_v_r <= (sw_go_ft_r && sw_slot_nz_ft_r && (sw_slot_ft0_r == tgt_sw_r)) ? 1'b1 :
 			           (sw_go_ft_r && (w_old_ft_r != 6'd0) && (w_old_ft_r != sw_slot_ft0_r) && (w_old_ft_r == tgt_sw_r)) ? 1'b0 : tgt_v_c;

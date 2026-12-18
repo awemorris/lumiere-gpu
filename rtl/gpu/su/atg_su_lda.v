@@ -125,7 +125,7 @@ module atg_su_lda #(
 	wire map_we = pw_we && pw_addr == 12'hFFF;
 	wire pos_we = pw_we && (pw_addr[11:4] == 8'hF0) && (pw_addr[3:2] < 2'd3);
 	reg [31:0] pos_tab [0:NWARPS-1][0:2][0:3];
-	integer pi_w, pi_v, pi_c;
+	integer pi_w, pi_v, pi_c, pi_c2;	/* pi_c, pi_c2: one per always block */
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			for (pi_w = 0; pi_w < NWARPS; pi_w = pi_w + 1)
@@ -346,8 +346,8 @@ module atg_su_lda #(
 				l_imm <= x_uop[ATG_UOP_IMM +: 9];
 				l_imm_hi <= x_uop[ATG_UOP_IMM + 9 +: 3];
 				l_dyn <= x_uop[ATG_UOP_SUB];
-				for (pi_c = 0; pi_c < NQ; pi_c = pi_c + 1)
-					l_xa[pi_c*5 +: 5] <= x_a[(pi_c * 4) * 32 +: 5];
+				for (pi_c2 = 0; pi_c2 < NQ; pi_c2 = pi_c2 + 1)
+					l_xa[pi_c2*5 +: 5] <= x_a[(pi_c2 * 4) * 32 +: 5];
 			end
 			if (take && en_post_lda2[12]) l_map[7:0]   <= c_map[7:0];
 			if (take && en_post_lda2[13]) l_map[15:8]  <= c_map[15:8];

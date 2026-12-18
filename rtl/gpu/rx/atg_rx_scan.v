@@ -176,7 +176,15 @@ module atg_rx_scan #(
 	wire sp_val_ctrl = sp_valid;
 `endif
 `endif
-`ifndef SYNTH_ASIC
+`ifdef SYNTH_KINTEX7
+	/* The FPGA state: st[1:0] and st[3:2] come from two always blocks (SET_ST, SET_ST_HI). */
+	(* fsm_encoding = "none", extract_enable = "no", max_fanout = 16 *) reg [1:0] st_lo, st_hi;
+	wire [3:0] st = {st_hi, st_lo};
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* fsm_encoding = "none", extract_enable = "no", max_fanout = 16 *) reg [1:0] st_lo, st_hi;
+	wire [3:0] st = {st_hi, st_lo};
+`elsif SYNTH_ASIC
+`else
 	(* fsm_encoding = "none", extract_enable = "no", max_fanout = 16 *) reg [3:0] st;
 `endif
 	reg cur_trivial;
@@ -221,8 +229,8 @@ module atg_rx_scan #(
 	assign cur_trivial_cov = cur_trivial;
 	assign cur_trivial_scov = cur_trivial;
 `endif
-`define SET_ST(val) begin st[1:0] <= (val); end
-`define SET_ST_HI(val) begin st[3:2] <= ((val) >> 2); end
+`define SET_ST(val) begin st_lo <= (val); end
+`define SET_ST_HI(val) begin st_hi <= ((val) >> 2); end
 `define SET_ZC(val) begin zc <= (val); end
 `define SET_TRIV(val) begin cur_trivial <= (val); end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -256,8 +264,8 @@ module atg_rx_scan #(
 	endgenerate
 	assign cur_trivial_cov = cur_trivial;
 	assign cur_trivial_scov = cur_trivial;
-`define SET_ST(val) begin st[1:0] <= (val); end
-`define SET_ST_HI(val) begin st[3:2] <= ((val) >> 2); end
+`define SET_ST(val) begin st_lo <= (val); end
+`define SET_ST_HI(val) begin st_hi <= ((val) >> 2); end
 `define SET_ZC(val) begin zc <= (val); end
 `define SET_TRIV(val) begin cur_trivial <= (val); end
 `else
@@ -374,7 +382,7 @@ module atg_rx_scan #(
 	reg [2:0] fl;
 	reg raw;
 	reg [1:0] fi;	/* S_FREE: vertex */
-	integer k;
+	integer k, k_b, k_c;	/* one per always block */
 
 	/* Multisampling: MS_CTRL[3:0] = 1 (2x) or 2 (4x) and SAMPLE_KILL[3:0]. */
 	reg ms4, ms2;
@@ -437,9 +445,14 @@ module atg_rx_scan #(
 
 	/* The edges back to the quad origin (S_IDLE), one quad right (ec + 2 A) and
 	 * one row down (er + 2 B); */
+	/* Registered next edges: the generic and ASIC steppers only. */
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *) reg [47:0] r_er_next [0:2];
 	(* extract_reset = "no" *) reg [47:0] r_ec_next [0:2];
 	reg [2:0] r_er_c24, r_ec_c24;
+`endif
+`endif
 	wire [47:0] er0 [0:2];
 	wire [47:0] ec_n [0:2];
 	wire [47:0] er_n [0:2];
@@ -620,6 +633,9 @@ module atg_rx_scan #(
 		assign cov_oq = 144'd0;
 	end
 	endgenerate
+	/* The second offset copy is the ASIC's (lanes 2 and 3). */
+	assign cov_op_b = 144'd0;
+	assign cov_oq_b = 144'd0;
 `endif
 
 `ifndef SYNTH_ASIC
@@ -1079,7 +1095,11 @@ module atg_rx_scan #(
 	wire [12*24-1:0] lve_lo_w;
 	wire [12*24-1:0] lve_hi_w;
 	wire [11:0] lve_c24_w;
-	reg  [11:0] r_lve_c24;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	reg  [11:0] r_lve_c24;	/* the generic and ASIC lve adders only */
+`endif
+`endif
 	wire [8:0] lve_carry_unused;
 	(* extract_reset = "no" *) reg [12*48-1:0] r_lve;
 	generate
@@ -3121,12 +3141,12 @@ module atg_rx_scan #(
 	wire we_dx_seq_hi  = ((st_emit_s[9] == S_EMIT) && pend_r[17] && dx_stall_emit_c) ||
 		((st_emit_s[9] == S_LAST) && dx_stall_emit_c);
 	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) dx_seq[7:0] <= 8'd0;
-		else if (we_dx_seq_lo) dx_seq[7:0] <= seq[7:0];
-	end
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) dx_seq[15:8] <= 8'd0;
-		else if (we_dx_seq_hi) dx_seq[15:8] <= seq[15:8];
+		if (rst_n_inv) begin
+			dx_seq <= 16'd0;
+		end else begin
+			if (we_dx_seq_lo) dx_seq[7:0] <= seq[7:0];
+			if (we_dx_seq_hi) dx_seq[15:8] <= seq[15:8];
+		end
 	end
 
 	genvar gdx;
@@ -3250,12 +3270,12 @@ module atg_rx_scan #(
 	assign we_dx_seq_hi = we_dx_seq_raw;
 `endif
 	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) dx_seq[7:0] <= 8'd0;
-		else if (we_dx_seq_lo) dx_seq[7:0] <= seq[7:0];
-	end
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) dx_seq[15:8] <= 8'd0;
-		else if (we_dx_seq_hi) dx_seq[15:8] <= seq[15:8];
+		if (rst_n_inv) begin
+			dx_seq <= 16'd0;
+		end else begin
+			if (we_dx_seq_lo) dx_seq[7:0] <= seq[7:0];
+			if (we_dx_seq_hi) dx_seq[15:8] <= seq[15:8];
+		end
 	end
 
 	always @(posedge clk or posedge rst_n_inv) begin
@@ -3818,8 +3838,8 @@ module atg_rx_scan #(
 		if (rst_n_inv) begin
 			r_lve_inb_kill <= 4'd0;
 		end else if (st_ev0_k) begin
-			for (k = 0; k < 4; k = k + 1) begin
-				r_lve_inb_kill[k] <= r_inb[k] && !kill[0] && !r_lve[48 * k + 47] && !r_lve[48 * (4 + k) + 47] && !r_lve[48 * (8 + k) + 47];
+			for (k_b = 0; k_b < 4; k_b = k_b + 1) begin
+				r_lve_inb_kill[k_b] <= r_inb[k_b] && !kill[0] && !r_lve[48 * k_b + 47] && !r_lve[48 * (4 + k_b) + 47] && !r_lve[48 * (8 + k_b) + 47];
 			end
 		end
 	end
@@ -3827,11 +3847,11 @@ module atg_rx_scan #(
 		if (rst_n_inv) begin
 			r_s_act_pre <= 16'd0;
 		end else if (st_ev0_s) begin
-			for (k = 0; k < 4; k = k + 1) begin
-				r_s_act_pre[4 * k + 0] <= r_inb[k] && !kill[0] && (0 < MSAA_SAMPLES);
-				r_s_act_pre[4 * k + 1] <= r_inb[k] && !kill[1] && (1 < MSAA_SAMPLES);
-				r_s_act_pre[4 * k + 2] <= r_inb[k] && !kill[2] && (2 < MSAA_SAMPLES) && !ms2;
-				r_s_act_pre[4 * k + 3] <= r_inb[k] && !kill[3] && (3 < MSAA_SAMPLES) && !ms2;
+			for (k_c = 0; k_c < 4; k_c = k_c + 1) begin
+				r_s_act_pre[4 * k_c + 0] <= r_inb[k_c] && !kill[0] && (0 < MSAA_SAMPLES);
+				r_s_act_pre[4 * k_c + 1] <= r_inb[k_c] && !kill[1] && (1 < MSAA_SAMPLES);
+				r_s_act_pre[4 * k_c + 2] <= r_inb[k_c] && !kill[2] && (2 < MSAA_SAMPLES) && !ms2;
+				r_s_act_pre[4 * k_c + 3] <= r_inb[k_c] && !kill[3] && (3 < MSAA_SAMPLES) && !ms2;
 			end
 		end
 	end
@@ -4852,9 +4872,14 @@ module atg_rx_scan #(
 		lve_comb, lve_lo_w, lve_hi_w, ec_n[0], ec_n[1], ec_n[2], er_n[0], er_n[1], er_n[2],
 		ec_lo_w[0], ec_lo_w[1], ec_lo_w[2], er_lo_w[0], er_lo_w[1], er_lo_w[2],
 		ec_hi_w[0], ec_hi_w[1], ec_hi_w[2], er_hi_w[0], er_hi_w[1], er_hi_w[2],
-		ec_c24_w, er_c24_w, r_ec_next[0], r_ec_next[1], r_ec_next[2],
-		r_er_next[0], r_er_next[1], r_er_next[2], r_ec_c24, r_er_c24, r_lve_c24,
+		ec_c24_w, er_c24_w,
 		r_z_is0_0_b_unused, r_z_is0_0_e_unused};
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire unused_next = &{1'b0, r_ec_next[0], r_ec_next[1], r_ec_next[2],
+		r_er_next[0], r_er_next[1], r_er_next[2], r_ec_c24, r_er_c24, r_lve_c24};
+`endif
+`endif
 endmodule
 
 `ifdef SYNTH_ASIC

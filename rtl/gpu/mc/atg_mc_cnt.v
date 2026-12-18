@@ -71,17 +71,15 @@ module atg_mc_cnt #(
 	 * before the stage-1 registers so stage-0 stays <=10 cmos3 even with
 	 * leaf_cross.data_phase, and stage-2 merges via 4:2 CSA + Kogge-Stone <=11 cmos3.
 	 */
-	reg [15:0] tm_in, tcm_in, tu_in, ru_in;
-	always @(*) begin
-		tm_in  = 16'd0;
-		tcm_in = 16'd0;
-		tu_in  = 16'd0;
-		ru_in  = 16'd0;
-		tm_in[NCLIENT-1:0]  = take & ~KEEP_MASK;
-		tcm_in[NCLIENT-1:0] = take & take_chk;
-		tu_in[NCLIENT-1:0]  = take & UNIT_MASK;
-		ru_in[NCLIENT-1:0]  = rsp & UNIT_MASK;
-	end
+	/* Zero-extended to 16 (NCLIENT <= 16; one more bit keeps the pad non-empty). */
+	wire [16:0] tm_in_p  = {{(17 - NCLIENT){1'b0}}, take & ~KEEP_MASK};
+	wire [16:0] tcm_in_p = {{(17 - NCLIENT){1'b0}}, take & take_chk};
+	wire [16:0] tu_in_p  = {{(17 - NCLIENT){1'b0}}, take & UNIT_MASK};
+	wire [16:0] ru_in_p  = {{(17 - NCLIENT){1'b0}}, rsp & UNIT_MASK};
+	wire [15:0] tm_in  = tm_in_p[15:0];
+	wire [15:0] tcm_in = tcm_in_p[15:0];
+	wire [15:0] tu_in  = tu_in_p[15:0];
+	wire [15:0] ru_in  = ru_in_p[15:0];
 
 	/* Fast 3:2 full adder and 2-layer 10-bit compressor (<= 6-7 nonINV gates). */
 	function [1:0] fn_fa;
@@ -717,7 +715,7 @@ module atg_mc_cnt #(
 		end
 `endif
 
-	wire unused_ok = &{1'b0, ax_co_unused, unused_cs2_co};
+	wire unused_ok = &{1'b0, ax_co_unused, unused_cs2_co, tm_in_p[16], tcm_in_p[16], tu_in_p[16], ru_in_p[16]};
 endmodule
 
 `default_nettype wire

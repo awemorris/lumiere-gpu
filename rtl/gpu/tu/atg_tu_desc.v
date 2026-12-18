@@ -235,7 +235,7 @@ module atg_tu_desc (
 	end
 	endgenerate
 	wire [4:0] s_fs_hi, s_fs_hi_1, s_fs_hi_2;
-	wire [9:0] carry_unused;
+	wire [8:0] carry_unused;
 	am_sub #(.W(5)) u_s_fs   (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi),   .bo(carry_unused[0]));
 	am_sub #(.W(5)) u_s_fs_1 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_1), .bo(carry_unused[7]));
 	am_sub #(.W(5)) u_s_fs_2 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_2), .bo(carry_unused[8]));
@@ -409,10 +409,13 @@ module atg_tu_desc (
 	(* extract_reset = "no" *) reg [11:0] wrh_hh_r;
 	(* extract_reset = "no" *) reg [26:0] wrh_cs_s_r, wrh_cs_c_r;
 	(* extract_reset = "no" *) reg [5:0]  wrh_ll_lo_r;
-	(* extract_reset = "no" *) reg [14:0] pd_lo0_l_r, pd_lo0_m_r, pd_lo1_l_r, pd_lo1_m_r;
-	(* extract_reset = "no" *) reg [12:0] pd_lo0_h_r, pd_lo1_h_r;
-	(* extract_reset = "no" *) reg [13:0] pd_lo2_l_r;
-	(* extract_reset = "no" *) reg [9:0]  pd_lo2_m_r;
+	/* The partial products keep only the bits that stay below 2^20 in pd_v*. */
+	(* extract_reset = "no" *) reg [14:0] pd_lo0_l_r, pd_lo0_m_r, pd_lo1_l_r;
+	(* extract_reset = "no" *) reg [10:0] pd_lo1_m_r;
+	(* extract_reset = "no" *) reg [12:0] pd_lo0_h_r;
+	(* extract_reset = "no" *) reg [4:0]  pd_lo1_h_r;
+	(* extract_reset = "no" *) reg [7:0]  pd_lo2_l_r;
+	(* extract_reset = "no" *) reg [1:0]  pd_lo2_m_r;
 	(* extract_reset = "no" *) reg [19:0] pd_sum_a_r, pd_sum_b_r;
 	(* extract_reset = "no" *) reg [5:0]  pd_lo0_lo_r;
 	(* extract_reset = "no" *) reg [31:0] r_t;
@@ -608,12 +611,12 @@ module atg_tu_desc (
 	am_mul #(.AW(9), .BW(4), .LAT(3)) u_pd_lo1_h (.clk(clk), .en(1'b1), .a(r_cp_lo[23:15]), .b(r_dl6b_h1), .p(pd_lo1_h_w));
 	am_mul #(.AW(8), .BW(6), .LAT(3)) u_pd_lo2_l (.clk(clk), .en(1'b1), .a(r_cp_hi[31:24]), .b(r_dl6b_l2), .p(pd_lo2_l_w));
 	am_mul #(.AW(8), .BW(2), .LAT(3)) u_pd_lo2_m (.clk(clk), .en(1'b1), .a(r_cp_hi[31:24]), .b(r_dl6b_t),  .p(pd_lo2_m_w));
-	wire [19:0] pd_v0 = {pd_lo2_l_r[7:0], 3'd0, pd_lo0_l_r[14:6]};
-	wire [19:0] pd_v1 = {pd_lo2_m_r[1:0], 3'd0, pd_lo0_m_r};
+	wire [19:0] pd_v0 = {pd_lo2_l_r, 3'd0, pd_lo0_l_r[14:6]};
+	wire [19:0] pd_v1 = {pd_lo2_m_r, 3'd0, pd_lo0_m_r};
 	wire [19:0] pd_v2 = {1'b0, pd_lo0_h_r, 6'd0};
 	wire [19:0] pd_v3 = {2'd0, pd_lo1_l_r, 3'd0};
-	wire [19:0] pd_v4 = {pd_lo1_m_r[10:0], 9'd0};
-	wire [19:0] pd_v5 = {pd_lo1_h_r[4:0],  15'd0};
+	wire [19:0] pd_v4 = {pd_lo1_m_r, 9'd0};
+	wire [19:0] pd_v5 = {pd_lo1_h_r, 15'd0};
 	wire [19:0] pd_sa = pd_v0 ^ pd_v1 ^ pd_v2;
 	wire [19:0] pd_ca_raw = (pd_v0 & pd_v1) | (pd_v0 & pd_v2) | (pd_v1 & pd_v2);
 	wire [19:0] pd_ca = {pd_ca_raw[18:0], 1'b0};
@@ -1035,8 +1038,8 @@ module atg_tu_desc (
 		r_cp11   <= r_cp10;
 		r_cp12   <= r_cp11;
 		pd_lo0_l_r <= pd_lo0_l_w; pd_lo0_m_r <= pd_lo0_m_w; pd_lo0_h_r <= pd_lo0_h_w;
-		pd_lo1_l_r <= pd_lo1_l_w; pd_lo1_m_r <= pd_lo1_m_w; pd_lo1_h_r <= pd_lo1_h_w;
-		pd_lo2_l_r <= pd_lo2_l_w; pd_lo2_m_r <= pd_lo2_m_w;
+		pd_lo1_l_r <= pd_lo1_l_w; pd_lo1_m_r <= pd_lo1_m_w[10:0]; pd_lo1_h_r <= pd_lo1_h_w[4:0];
+		pd_lo2_l_r <= pd_lo2_l_w[7:0]; pd_lo2_m_r <= pd_lo2_m_w[1:0];
 		pd_sum_a_r <= pd_sum_a;   pd_sum_b_r <= pd_sum_b;   pd_lo0_lo_r <= pd_lo0_l_r[5:0];
 		r_pd     <= pd_w;
 
@@ -1124,8 +1127,8 @@ module atg_tu_desc (
 	assign rd_fmt    = {rd_fmt_vld_d2_2 ? rd_fmt_q[20:14] : 7'd0, rd_fmt_vld_d2_1 ? rd_fmt_q[13:7] : 7'd0, rd_fmt_vld_d2_0 ? rd_fmt_q[6:0] : 7'd0};
 	assign rd_row    = rd_row_vld_d2 ? rd_row_q : 2'd0;
 
-	wire unused_ok = &{1'b0, carry_unused[9], s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
-		pd_lo1_m_r[14:11], pd_lo1_h_r[12:5], pd_lo2_l_r[13:8], pd_lo2_m_r[9:2],
+	wire unused_ok = &{1'b0, s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
+		pd_lo1_m_w[14:11], pd_lo1_h_w[12:5], pd_lo2_l_w[13:8], pd_lo2_m_w[9:2],
 		t_add_nc, wrh_add_nc, u_pd_add_nc, r_cp_hi[31:24], r_cp_hi[5:0],
 		ws_lo_full[10:8], hs_lo_full[10:8], dsh_lo_full[10:8],
 		ps_1_a[6:0], ps_1_b[6:0], ps_1_c[6:0], ps_1_d[6:0], ps_2_lo[6:0], ps_2_hi[6:0],

@@ -1697,13 +1697,9 @@ module atg_cp_ring #(
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
 	localparam CM_N = (LA_W + 2) / 3;
-	reg [44:0] cur_tag_p, want_line_p;
-	always @(*) begin
-		cur_tag_p = 45'd0;
-		want_line_p = 45'd0;
-		cur_tag_p[LA_W-1:0] = cur_tag_r;
-		want_line_p[LA_W-1:0] = want_line;
-	end
+	/* Zero-extended to 15 groups of 3 (LA_W < 45: ADDR_W <= 48). */
+	wire [44:0] cur_tag_p = {{(45 - LA_W){1'b0}}, cur_tag_r};
+	wire [44:0] want_line_p = {{(45 - LA_W){1'b0}}, want_line};
 	wire [14:0] cm_grp;
 	wire cur_hit_lo, cur_hit_mid, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
@@ -1860,13 +1856,9 @@ module atg_cp_ring #(
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
 	localparam CM_N = (LA_W + 2) / 3;
-	reg [44:0] cur_tag_p, want_line_p;
-	always @(*) begin
-		cur_tag_p = 45'd0;
-		want_line_p = 45'd0;
-		cur_tag_p[LA_W-1:0] = cur_tag_r;
-		want_line_p[LA_W-1:0] = want_line;
-	end
+	/* Zero-extended to 15 groups of 3 (LA_W < 45: ADDR_W <= 48). */
+	wire [44:0] cur_tag_p = {{(45 - LA_W){1'b0}}, cur_tag_r};
+	wire [44:0] want_line_p = {{(45 - LA_W){1'b0}}, want_line};
 	wire [14:0] cm_grp;
 	wire cur_hit_lo, cur_hit_mid, cur_hit_hi, cur_hit_comb;
 	genvar g_cm;
@@ -3025,13 +3017,9 @@ module atg_cp_ring #(
 	(* max_fanout = 16 *) reg [ADDR_W-1:0] pa_hdr_r;
 	reg [1:0] pa_hdr_age;
 
-	reg [47:0] pa_w_pad, base_hi_pad;
-	always @(*) begin
-		pa_w_pad = 48'd0;
-		pa_w_pad[ADDR_W-3:0] = pa[ADDR_W-1:2];
-		base_hi_pad = 48'd0;
-		base_hi_pad[ADDR_W-25:0] = base_act_r[ADDR_W-1:24];
-	end
+	/* Zero-extended to 48 (ADDR_W <= 48). */
+	wire [47:0] pa_w_pad = {{(50 - ADDR_W){1'b0}}, pa[ADDR_W-1:2]};
+	wire [47:0] base_hi_pad = {{(72 - ADDR_W){1'b0}}, base_act_r[ADDR_W-1:24]};
 `ifdef SYNTH_KINTEX7
 	wire [15:0] pa_w_lo15  = fn_inc16_k7({1'b0, pa_w_pad[14:0]});
 	wire [15:0] pa_w_mid15 = fn_inc16_k7({1'b0, pa_w_pad[29:15]});
@@ -3173,11 +3161,7 @@ module atg_cp_ring #(
 	 */
 	wire [LA_W-1:0] next_line;
 	wire unused_nl_co = 1'b0;
-	reg [47:0] want_line_pad;
-	always @(*) begin
-		want_line_pad = 48'd0;
-		want_line_pad[LA_W-1:0] = want_line;
-	end
+	wire [47:0] want_line_pad = {{(48 - LA_W){1'b0}}, want_line};
 	wire [47:0] next_line_inc = fn_inc48(want_line_pad);
 	assign next_line = next_line_inc[LA_W-1:0];
 `ifdef SYNTH_KINTEX7
@@ -3188,13 +3172,9 @@ module atg_cp_ring #(
 	reg [2:0] nl_settle_r;
 
 	wire [14:0] nm_grp;
-	reg [44:0] nxt_tag_p, next_line_p;
-	always @(*) begin
-		nxt_tag_p = 45'd0;
-		next_line_p = 45'd0;
-		nxt_tag_p[LA_W-1:0] = nxt_tag_r;
-		next_line_p[LA_W-1:0] = next_line_r;
-	end
+	/* Zero-extended to 15 groups of 3 (LA_W < 45: ADDR_W <= 48). */
+	wire [44:0] nxt_tag_p = {{(45 - LA_W){1'b0}}, nxt_tag_r};
+	wire [44:0] next_line_p = {{(45 - LA_W){1'b0}}, next_line_r};
 	wire nxt_hit_lo, nxt_hit_mid, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
@@ -3234,13 +3214,9 @@ module atg_cp_ring #(
 	reg [2:0] nl_settle_r;
 
 	wire [14:0] nm_grp;
-	reg [44:0] nxt_tag_p, next_line_p;
-	always @(*) begin
-		nxt_tag_p = 45'd0;
-		next_line_p = 45'd0;
-		nxt_tag_p[LA_W-1:0] = nxt_tag_r;
-		next_line_p[LA_W-1:0] = next_line_r;
-	end
+	/* Zero-extended to 15 groups of 3 (LA_W < 45: ADDR_W <= 48). */
+	wire [44:0] nxt_tag_p = {{(45 - LA_W){1'b0}}, nxt_tag_r};
+	wire [44:0] next_line_p = {{(45 - LA_W){1'b0}}, next_line_r};
 	wire nxt_hit_lo, nxt_hit_mid, nxt_hit_hi, nxt_hit_comb;
 	genvar g_nm;
 	generate
@@ -4016,7 +3992,7 @@ module atg_cp_ring #(
 	wire [4:0] dec_sz_c = decode_ring_size(wdata_c);
 `endif
 
-	integer bi;
+	integer bi, bj;	/* one loop variable per always block */
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge ring_rst_high) begin
 		if (ring_rst_high) begin
@@ -4623,13 +4599,13 @@ module atg_cp_ring #(
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
 `endif
-			for (bi = 0; bi < 3; bi = bi + 1) begin
-				wptr[bi] <= 22'd0;
-				queue_sema_id[bi] <= 3'd0;
+			for (bj = 0; bj < 3; bj = bj + 1) begin
+				wptr[bj] <= 22'd0;
+				queue_sema_id[bj] <= 3'd0;
 			end
 			queue_sema_wait <= 3'd0;
-			for (bi = 0; bi < 8; bi = bi + 1)
-				sema[bi] <= 8'd0;
+			for (bj = 0; bj < 8; bj = bj + 1)
+				sema[bj] <= 8'd0;
 
 			dma_wptr   <= 18'd0;
 			dma_rptr   <= 18'd0;
@@ -4693,28 +4669,28 @@ module atg_cp_ring #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `elsif SYNTH_ASIC
-			for (bi = 0; bi < 32; bi = bi + 1)
-				w4_oh_r[bi] <= 4'h1;
-			for (bi = 0; bi < 8; bi = bi + 1)
-				m4_oh_r[bi] <= 4'h1;
-			for (bi = 0; bi < 16; bi = bi + 1)
-				pa_hdr_low_rep[bi] <= 6'd0;
-			for (bi = 0; bi < 2; bi = bi + 1) begin
-				t4_oh_r[bi]    <= 4'h1;
-				pa_low_rep[bi] <= 6'd0;
+			for (bj = 0; bj < 32; bj = bj + 1)
+				w4_oh_r[bj] <= 4'h1;
+			for (bj = 0; bj < 8; bj = bj + 1)
+				m4_oh_r[bj] <= 4'h1;
+			for (bj = 0; bj < 16; bj = bj + 1)
+				pa_hdr_low_rep[bj] <= 6'd0;
+			for (bj = 0; bj < 2; bj = bj + 1) begin
+				t4_oh_r[bj]    <= 4'h1;
+				pa_low_rep[bj] <= 6'd0;
 			end
-			for (bi = 0; bi < 4; bi = bi + 1)
-				pa_widx_mid_r[bi] <= 3'd0;
-			for (bi = 0; bi < 41; bi = bi + 1)
-				pa_widx_rep[bi] <= 3'd0;
+			for (bj = 0; bj < 4; bj = bj + 1)
+				pa_widx_mid_r[bj] <= 3'd0;
+			for (bj = 0; bj < 41; bj = bj + 1)
+				pa_widx_rep[bj] <= 3'd0;
 			pa_word_gen <= {WS{1'b0}};
 			pa_widx_gen <= 3'd0;
-			for (bi = 0; bi < 37; bi = bi + 1)
-				pf_idx_rep[bi] <= 3'd0;
-			for (bi = 0; bi < 5; bi = bi + 1)
-				next_idx_rep[bi] <= 3'd0;
-			for (bi = 0; bi < 29; bi = bi + 1)
-				aqid_f[bi] <= 2'd0;
+			for (bj = 0; bj < 37; bj = bj + 1)
+				pf_idx_rep[bj] <= 3'd0;
+			for (bj = 0; bj < 5; bj = bj + 1)
+				next_idx_rep[bj] <= 3'd0;
+			for (bj = 0; bj < 29; bj = bj + 1)
+				aqid_f[bj] <= 2'd0;
 			preempt_act_rep <= 2'd0;
 			aqid_nz_rep     <= 2'd0;
 			st_is_rsp_rep    <= 36'd0;
@@ -4762,9 +4738,9 @@ module atg_cp_ring #(
 			nxt_valid_r <= 1'b0;
 			nl_settle_r <= 3'b000;
 `else
-			for (bi = 0; bi < 4; bi = bi + 1) begin
-				pa_word_r[bi] <= {WS{1'b0}};
-				pa_idx_r[bi]  <= 3'd0;
+			for (bj = 0; bj < 4; bj = bj + 1) begin
+				pa_word_r[bj] <= {WS{1'b0}};
+				pa_idx_r[bj]  <= 3'd0;
 			end
 			pa_widx_r   <= 3'd0;
 			pf_idx_r    <= 3'd0;
@@ -4786,10 +4762,10 @@ module atg_cp_ring #(
 			f_addr_hi <= 32'd0;
 			ret_pulse <= 1'b0;
 `ifdef SYNTH_KINTEX7
-			for (bi = 0; bi < 32; bi = bi + 1)
-				pa_word_r[bi] <= {WS{1'b0}};
-			for (bi = 0; bi < 8; bi = bi + 1)
-				pa_idx_r[bi] <= 3'd0;
+			for (bj = 0; bj < 32; bj = bj + 1)
+				pa_word_r[bj] <= {WS{1'b0}};
+			for (bj = 0; bj < 8; bj = bj + 1)
+				pa_idx_r[bj] <= 3'd0;
 			pa_widx_r[0] <= 3'd0;
 			pa_widx_r[1] <= 3'd0;
 			pf_idx_r    <= 3'd0;
@@ -4803,10 +4779,10 @@ module atg_cp_ring #(
 			nxt_valid_r <= 1'b0;
 			nl_settle_r <= 3'b000;
 `elsif SYNTH_KINTEX_ULTRASCALE
-			for (bi = 0; bi < 32; bi = bi + 1)
-				pa_word_r[bi] <= {WS{1'b0}};
-			for (bi = 0; bi < 8; bi = bi + 1)
-				pa_idx_r[bi] <= 3'd0;
+			for (bj = 0; bj < 32; bj = bj + 1)
+				pa_word_r[bj] <= {WS{1'b0}};
+			for (bj = 0; bj < 8; bj = bj + 1)
+				pa_idx_r[bj] <= 3'd0;
 			pa_widx_r[0] <= 3'd0;
 			pa_widx_r[1] <= 3'd0;
 			pf_idx_r    <= 3'd0;
@@ -5207,14 +5183,14 @@ module atg_cp_ring #(
 			if (pa_hdr_age2_f[0])  pa_hdr_r[11:0]        <= pa_hdr_lo_r[11:0];
 			if (pa_hdr_age2_f[1])  pa_hdr_r[23:12]       <= pa_hdr_lo_r[23:12];
 			if (pa_hdr_age2_f[2])  pa_hdr_r[ADDR_W-1:24] <= ph_hi_mux;
-			if (pa_hdr_age2_f[3])  for (bi = 0;  bi < 2;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
-			if (pa_hdr_age2_f[4])  for (bi = 2;  bi < 4;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
-			if (pa_hdr_age2_f[5])  for (bi = 4;  bi < 6;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
-			if (pa_hdr_age2_f[6])  for (bi = 6;  bi < 8;  bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_r[7:2];
-			if (pa_hdr_age2_f[8])  for (bi = 8;  bi < 10; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
-			if (pa_hdr_age2_f[9])  for (bi = 10; bi < 12; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
-			if (pa_hdr_age2_f[10]) for (bi = 12; bi < 14; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
-			if (pa_hdr_age2_f[11]) for (bi = 14; bi < 16; bi = bi + 1) pa_hdr_low_rep[bi] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[3])  for (bj = 0;  bj < 2;  bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[4])  for (bj = 2;  bj < 4;  bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[5])  for (bj = 4;  bj < 6;  bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[6])  for (bj = 6;  bj < 8;  bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_r[7:2];
+			if (pa_hdr_age2_f[8])  for (bj = 8;  bj < 10; bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[9])  for (bj = 10; bj < 12; bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[10]) for (bj = 12; bj < 14; bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_rep_r;
+			if (pa_hdr_age2_f[11]) for (bj = 14; bj < 16; bj = bj + 1) pa_hdr_low_rep[bj] <= pa_hdr_lo_rep_r;
 `else
 			if (pa_hdr_age == 2'd0) begin
 				base_act_r <= base_act;
@@ -5602,20 +5578,20 @@ module atg_cp_ring #(
 			if (pa_we_b0_lo) pa[7:0]  <= st_idle_sel_b[0] ? pa_hdr[7:0]  : pa_4[7:0];
 			if (pa_we_b0_hi) pa[15:8] <= st_idle_sel_b[0] ? pa_hdr[15:8] : pa_4[15:8];
 			if (pa_we_b[1]) pa[ADDR_W-1:16] <= st_idle_sel_b[1] ? pa_hdr[ADDR_W-1:16] : pa_4[ADDR_W-1:16];
-			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
-			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
-			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[0]) for (bj = 0;  bj < 6;  bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[1]) for (bj = 6;  bj < 12; bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[2]) for (bj = 12; bj < 16; bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[3]) for (bj = 16; bj < 22; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[4]) for (bj = 22; bj < 27; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[5]) for (bj = 27; bj < 32; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
 			if (pa_we_i[0]) begin
-				for (bi = 0; bi < 4; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
+				for (bj = 0; bj < 4; bj = bj + 1)
+					pa_idx_r[bj] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 				pa_widx_r[0] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 			end
 			if (pa_we_i[1]) begin
-				for (bi = 4; bi < 8; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
+				for (bj = 4; bj < 8; bj = bj + 1)
+					pa_idx_r[bj] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 				pa_widx_r[1] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 			end
 			if (pf_line_we_b[0] && pf_start) begin
@@ -5641,20 +5617,20 @@ module atg_cp_ring #(
 			if (pa_we_b0_lo) pa[7:0]  <= st_idle_sel_b[0] ? pa_hdr[7:0]  : pa_4[7:0];
 			if (pa_we_b0_hi) pa[15:8] <= st_idle_sel_b[0] ? pa_hdr[15:8] : pa_4[15:8];
 			if (pa_we_b[1]) pa[ADDR_W-1:16] <= st_idle_sel_b[1] ? pa_hdr[ADDR_W-1:16] : pa_4[ADDR_W-1:16];
-			if (pa_we_w[0]) for (bi = 0;  bi < 6;  bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[1]) for (bi = 6;  bi < 12; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[2]) for (bi = 12; bi < 16; bi = bi + 1) pa_word_r[bi] <= pa_nxt_lo[WS-1:0];
-			if (pa_we_w[3]) for (bi = 16; bi < 22; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
-			if (pa_we_w[4]) for (bi = 22; bi < 27; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
-			if (pa_we_w[5]) for (bi = 27; bi < 32; bi = bi + 1) pa_word_r[bi] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[0]) for (bj = 0;  bj < 6;  bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[1]) for (bj = 6;  bj < 12; bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[2]) for (bj = 12; bj < 16; bj = bj + 1) pa_word_r[bj] <= pa_nxt_lo[WS-1:0];
+			if (pa_we_w[3]) for (bj = 16; bj < 22; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[4]) for (bj = 22; bj < 27; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
+			if (pa_we_w[5]) for (bj = 27; bj < 32; bj = bj + 1) pa_word_r[bj] <= pa_nxt_hi[WS-1:0];
 			if (pa_we_i[0]) begin
-				for (bi = 0; bi < 4; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
+				for (bj = 0; bj < 4; bj = bj + 1)
+					pa_idx_r[bj] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 				pa_widx_r[0] <= pa_nxt_lo[LINE_SHIFT-2 +: 3];
 			end
 			if (pa_we_i[1]) begin
-				for (bi = 4; bi < 8; bi = bi + 1)
-					pa_idx_r[bi] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
+				for (bj = 4; bj < 8; bj = bj + 1)
+					pa_idx_r[bj] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 				pa_widx_r[1] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 			end
 			if (pf_line_we_b[0] && pf_start) begin
@@ -5665,12 +5641,12 @@ module atg_cp_ring #(
 `elsif SYNTH_ASIC
 			if (aq_ce_c[0]) begin
 				active_qid <= aq_d_c[0];
-				for (bi = 0; bi < 6; bi = bi + 1) aqid_f[bi] <= aq_d_c[0];
+				for (bj = 0; bj < 6; bj = bj + 1) aqid_f[bj] <= aq_d_c[0];
 				aqid_nz_rep <= {2{aq_d_c[0] != 2'd0}};
 			end
-			if (aq_ce_c[1]) for (bi = 6;  bi < 14; bi = bi + 1) aqid_f[bi] <= aq_d_c[1];
-			if (aq_ce_c[2]) for (bi = 14; bi < 22; bi = bi + 1) aqid_f[bi] <= aq_d_c[2];
-			if (aq_ce_c[3]) for (bi = 22; bi < 29; bi = bi + 1) aqid_f[bi] <= aq_d_c[3];
+			if (aq_ce_c[1]) for (bj = 6;  bj < 14; bj = bj + 1) aqid_f[bj] <= aq_d_c[1];
+			if (aq_ce_c[2]) for (bj = 14; bj < 22; bj = bj + 1) aqid_f[bj] <= aq_d_c[2];
+			if (aq_ce_c[3]) for (bj = 22; bj < 29; bj = bj + 1) aqid_f[bj] <= aq_d_c[3];
 			if (pa_adv_c[0])
 				k[7:0]   <= k_n[7:0];
 			if (pa_adv_c[13]) begin
@@ -5687,27 +5663,27 @@ module atg_cp_ring #(
 				pa_word_gen <= pa_we_hdr ? pa_hdr[LINE_SHIFT-1:2] : pa_4[LINE_SHIFT-1:2];
 				pa_widx_gen <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
 			end
-			for (bi = 0; bi < 32; bi = bi + 1) begin
-				if (w4_oh_we[bi]) w4_oh_r[bi] <= w4_oh_d[bi >> 2];
+			for (bj = 0; bj < 32; bj = bj + 1) begin
+				if (w4_oh_we[bj]) w4_oh_r[bj] <= w4_oh_d[bj >> 2];
 			end
-			for (bi = 0; bi < 8; bi = bi + 1) begin
-				if (m4_oh_we[bi]) m4_oh_r[bi] <= m4_oh_d[bi >> 1];
+			for (bj = 0; bj < 8; bj = bj + 1) begin
+				if (m4_oh_we[bj]) m4_oh_r[bj] <= m4_oh_d[bj >> 1];
 			end
-			for (bi = 0; bi < 2; bi = bi + 1) begin
-				if (t4_oh_we[bi]) t4_oh_r[bi] <= t4_oh_d[bi];
+			for (bj = 0; bj < 2; bj = bj + 1) begin
+				if (t4_oh_we[bj]) t4_oh_r[bj] <= t4_oh_d[bj];
 			end
 			if (pa_low_we[8])  pa_low_rep[0] <= pa_nxt_low_d[8];
 			if (pa_low_we[9])  pa_low_rep[1] <= pa_nxt_low_d[9];
-			for (bi = 0; bi < 4; bi = bi + 1)
-				pa_widx_mid_r[bi] <= pa[LINE_SHIFT +: 3];
-			for (bi = 0; bi < 37; bi = bi + 1)
-				pa_widx_rep[bi] <= pa_widx_mid_r[bi & 3];
-			for (bi = 37; bi < 41; bi = bi + 1) begin
-				if (pa_we_hdr || pa_we_adv) pa_widx_rep[bi] <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
+			for (bj = 0; bj < 4; bj = bj + 1)
+				pa_widx_mid_r[bj] <= pa[LINE_SHIFT +: 3];
+			for (bj = 0; bj < 37; bj = bj + 1)
+				pa_widx_rep[bj] <= pa_widx_mid_r[bj & 3];
+			for (bj = 37; bj < 41; bj = bj + 1) begin
+				if (pa_we_hdr || pa_we_adv) pa_widx_rep[bj] <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
 			end
-			for (bi = 0; bi < 37; bi = bi + 1) begin
-				if (pf_idle_f[bi >> 2] && pf_trigger_rep[bi >> 2])
-					pf_idx_rep[bi] <= next_idx_rep[bi >> 3];
+			for (bj = 0; bj < 37; bj = bj + 1) begin
+				if (pf_idle_f[bj >> 2] && pf_trigger_rep[bj >> 2])
+					pf_idx_rep[bj] <= next_idx_rep[bj >> 3];
 			end
 			if (pf_idle_f[0] && pf_trigger_rep[0]) pf_line[13:0]      <= next_line_r[13:0];
 			if (pf_idle_f[1] && pf_trigger_rep[1]) pf_line[LA_W-1:14] <= next_line_r[LA_W-1:14];
@@ -5720,9 +5696,9 @@ module atg_cp_ring #(
 			end
 			if (pa_we_hdr || pa_we_adv) begin
 				pa <= pa_we_hdr ? pa_hdr : pa_4;
-				for (bi = 0; bi < 4; bi = bi + 1) begin
-					pa_word_r[bi] <= pa_we_hdr ? pa_hdr[LINE_SHIFT-1:2] : pa_4[LINE_SHIFT-1:2];
-					pa_idx_r[bi]  <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
+				for (bj = 0; bj < 4; bj = bj + 1) begin
+					pa_word_r[bj] <= pa_we_hdr ? pa_hdr[LINE_SHIFT-1:2] : pa_4[LINE_SHIFT-1:2];
+					pa_idx_r[bj]  <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
 				end
 				pa_widx_r <= pa_we_hdr ? pa_hdr[LINE_SHIFT +: 3] : pa_4[LINE_SHIFT +: 3];
 			end

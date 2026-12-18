@@ -484,8 +484,9 @@ module atg_rx_frag #(
 	/* Pre-computed lane coordinates x + 0.5, y + 0.5 during S_BARY (LAT = 5 + 1 = 6 cycles, BARY takes > 40 cycles) */
 	wire [31:0] x2_p [0:1];
 	wire [31:0] y2_p [0:1];
-	(* extract_reset = "no" *) reg [15:0] r_xl [0:1];
-	(* extract_reset = "no" *) reg [15:0] r_yl [0:1];
+	/* The lane's x and y below 2^15 (the converter takes 15 bits). */
+	(* extract_reset = "no" *) reg [14:0] r_xl [0:1];
+	(* extract_reset = "no" *) reg [14:0] r_yl [0:1];
 	(* extract_reset = "no" *) reg [31:0] r_xc [0:1];
 	(* extract_reset = "no" *) reg [31:0] r_yc [0:1];
 	wire [3:0] xy_bo_unused;
@@ -499,14 +500,14 @@ module atg_rx_frag #(
 		(r_osel[2:0] == 3'd3) ? 3'd5 : (r_osel[2:0] == 3'd4) ? 3'd7 :
 		(r_osel[2:0] == 3'd5) ? 3'd6 : (r_osel[2:0] == 3'd6) ? 3'd2 : 3'd4;
 	for (gi_t = 0; gi_t < 2; gi_t = gi_t + 1) begin : g_xy_pipe
-		wire [15:0] xl_w = {qx[15:1], (gi_t == 1) ? 1'b1 : qx[0]};
-		wire [15:0] yl_w = {qy[15:1], (gi_t == 1) ? 1'b1 : qy[0]};
+		wire [14:0] xl_w = {qx[14:1], (gi_t == 1) ? 1'b1 : qx[0]};
+		wire [14:0] yl_w = {qy[14:1], (gi_t == 1) ? 1'b1 : qy[0]};
 		always @(posedge clk) begin
 			r_xl[gi_t] <= xl_w;
 			r_yl[gi_t] <= yl_w;
 		end
-		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_xl[gi_t][14:0], ss_x_frac}), .o_f(x2_p[gi_t]));
-		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_yl[gi_t][14:0], ss_y_frac}), .o_f(y2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_xl[gi_t], ss_x_frac}), .o_f(x2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_yl[gi_t], ss_y_frac}), .o_f(y2_p[gi_t]));
 
 		/* Subtract 3 from exponent (bits [30:23]) via 8-bit am_sub (0 Pre-LUTs, 0 Post-LUTs) */
 		wire [7:0] exp_x_m1, exp_y_m1;
