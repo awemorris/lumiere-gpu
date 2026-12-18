@@ -31,6 +31,8 @@ module atg_cp_disp #(
 	parameter HAS_FMT_SRGB = 1,
 	parameter HAS_FMT_RGB565 = 1,
 	parameter DC_TEST_MODE = 0,
+	parameter FIXED_VGA = 0,	/* 1: the one fixed 640x480@60 mode (SET_MODE compares, no mode programming) */
+	parameter [31:0] VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel_clock_khz (FIXED_VGA) */
 	parameter [31:0] LOCAL_BASE = 32'd0,
 	parameter [31:0] LOCAL_BYTES = 32'd0,
 	parameter [31:0] HOST_LIMIT = 32'd0
@@ -144,7 +146,7 @@ module atg_cp_disp #(
 	localparam [7:0] OP_DISP_EVENT_SETUP = 8'h56;
 	localparam [7:0] OP_DISP_I2C_XFER    = 8'h57;
 
-	localparam [31:0] TOTAL_MODES = (DC_TEST_MODE != 0) ? 32'd1 : 32'd2;
+	localparam [31:0] TOTAL_MODES = (DC_TEST_MODE != 0 || FIXED_VGA != 0) ? 32'd1 : 32'd2;
 
 	/* ------------------------------------------------ Pure LUT/carry helpers */
 	function [2:0] fn_inc3;
@@ -379,7 +381,7 @@ module atg_cp_disp #(
 					32'd0, 32'd0,
 					16'd525, 16'd492, 16'd490, 16'd480,
 					16'd800, 16'd752, 16'd656, 16'd640,
-					32'd25200
+					VGA_PCLK_KHZ
 				};
 			end else begin
 				fn_mode_entry = {
@@ -643,9 +645,21 @@ module atg_cp_disp #(
 	reg [31:0] active_cursor_pos;
 	reg [31:0] last_flip_cookie_pri, last_flip_cookie_cur;
 
-	reg [31:0] act_pclk_khz, act_mode_flags, act_mode_id;
-	reg [15:0] act_hactive, act_hsync_start, act_hsync_end, act_htotal;
-	reg [15:0] act_vactive, act_vsync_start, act_vsync_end, act_vtotal;
+	/* The mode in use; FIXED_VGA has only its one mode (gated by mode_valid where read). */
+	reg [31:0] act_pclk_khz_q, act_mode_flags_q, act_mode_id_q;
+	reg [15:0] act_hactive_q, act_hsync_start_q, act_hsync_end_q, act_htotal_q;
+	reg [15:0] act_vactive_q, act_vsync_start_q, act_vsync_end_q, act_vtotal_q;
+	wire [31:0] act_pclk_khz    = (FIXED_VGA != 0) ? VGA_PCLK_KHZ : act_pclk_khz_q;
+	wire [31:0] act_mode_flags  = (FIXED_VGA != 0) ? 32'd0   : act_mode_flags_q;
+	wire [31:0] act_mode_id     = (FIXED_VGA != 0) ? 32'd0   : act_mode_id_q;
+	wire [15:0] act_hactive     = (FIXED_VGA != 0) ? 16'd640 : act_hactive_q;
+	wire [15:0] act_hsync_start = (FIXED_VGA != 0) ? 16'd656 : act_hsync_start_q;
+	wire [15:0] act_hsync_end   = (FIXED_VGA != 0) ? 16'd752 : act_hsync_end_q;
+	wire [15:0] act_htotal      = (FIXED_VGA != 0) ? 16'd800 : act_htotal_q;
+	wire [15:0] act_vactive     = (FIXED_VGA != 0) ? 16'd480 : act_vactive_q;
+	wire [15:0] act_vsync_start = (FIXED_VGA != 0) ? 16'd490 : act_vsync_start_q;
+	wire [15:0] act_vsync_end   = (FIXED_VGA != 0) ? 16'd492 : act_vsync_end_q;
+	wire [15:0] act_vtotal      = (FIXED_VGA != 0) ? 16'd525 : act_vtotal_q;
 
 	reg        ctrl_busy, ctrl_i2c_started;
 	reg [7:0]  ctrl_act_op;
@@ -821,6 +835,7 @@ module atg_cp_disp #(
 	wire md_match0 = (m_req_key == m_tbl0[191:0]);
 	wire md_match1 = (DC_TEST_MODE == 0) && (m_req_key == m_tbl1[191:0]);
 	wire md_supported = !md_limits_bad && (md_match0 || md_match1);
+
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	reg        md_invalid_desc_r, md_supported_r, md_match0_r, md_match1_r;
 	reg [15:0] md_hfp_r, md_hsync_r, md_hbp_r, md_vfp_r, md_vsync_r, md_vbp_r;
@@ -847,17 +862,16 @@ module atg_cp_disp #(
 	wire [15:0] md_vbp_ev          = md_vbp;
 `endif
 
-	/* 256-byte I2C payload buffer (0x57 I2C_XFER) */
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* ram_style = "distributed" *) reg [7:0]  i2c_buf [0:255];
-	integer ku_i2ci;
-	initial begin
-		for (ku_i2ci = 0; ku_i2ci < 256; ku_i2ci = ku_i2ci + 1)
-			i2c_buf[ku_i2ci] = 8'd0;
-	end
-`else
-	reg [7:0]  i2c_buf [0:255];
-`endif
+	/* 256-byte I2C payload buffer (0x57 I2C_XFER): 64 words of 4 byte lanes,
+	 * written a cycle after the FSM asks (no reset, so it is a distributed
+	 * RAM; nothing reads a byte the cycle after it is written).  Without
+	 * I2C it does not exist. */
+	reg        i2c_bw4, i2c_bw1;
+	reg [5:0]  i2c_bw4_a;
+	reg [31:0] i2c_bw4_d;
+	reg [7:0]  i2c_bw1_a, i2c_bw1_d;
+	wire [7:0]  i2c_rd1;
+	wire [31:0] i2c_rd4;
 	reg [15:0] i2c_status_r;
 	reg [2:0]  i2c_sub_st;
 	reg [2:0]  i2c_step_id;
@@ -986,7 +1000,7 @@ module atg_cp_disp #(
 	/* 24B Query_modes helper: returned_modes = min(max_modes, TOTAL_MODES) */
 	wire qm_arg0_nz  = (ctrl_act_arg0 != 32'd0);
 	wire qm_arg0_ge2 = (ctrl_act_arg0[31:1] != 31'd0);
-	wire [31:0] qm_ret_modes = (DC_TEST_MODE != 0) ?
+	wire [31:0] qm_ret_modes = (DC_TEST_MODE != 0 || FIXED_VGA != 0) ?
 		(qm_arg0_nz ? 32'd1 : 32'd0) :
 		(qm_arg0_ge2 ? 32'd2 : {31'd0, ctrl_act_arg0[0]});
 
@@ -1004,7 +1018,7 @@ module atg_cp_disp #(
 	wire [7:0]  dc_wait_dec = fn_dec8(dc_wait_cnt);
 	wire [15:0] cq_cap_mask_w = fn_pow2_mask16(cq_arg0[cq_head][15:0]);
 	wire [15:0] ctrl_cap_mask_w = fn_pow2_mask16(ctrl_act_arg0[15:0]);
-	wire [223:0] qm_sel_w = (qmodes_idx == 2'd1) ? m_e0 : m_e1;
+	wire [223:0] qm_sel_w = (qmodes_idx == 2'd1 || FIXED_VGA != 0) ? m_e0 : m_e1;
 
 	wire st_idle_ready = (st == ST_IDLE) && !(disp_reset_wait && !reset_cancel_done) &&
 		!cp_halted && !cp_faulted && !disp_reset_wait;
@@ -1063,6 +1077,22 @@ module atg_cp_disp #(
 		assign rsp_rdata_512 = {256'd0, rsp_rdata};
 	end
 	endgenerate
+
+	/* FIXED_VGA's SET_MODE: the descriptor's line is checked as the response
+	 * arrives (no lb_rdata): INVALID_DESC for what needs no subtraction, else
+	 * OK only for the one mode's 224 bits (a non-monotonic timing is then
+	 * UNSUPPORTED, not INVALID_DESC). */
+	wire [223:0] fx_desc = {m_tbl0[191:0], 32'd64};
+	wire fx_rsp_inv =
+		(rsp_rdata_512[31:0] != 32'd64) ||
+		(|rsp_rdata_512[223:194]) ||
+		(|rsp_rdata_512[511:320]) ||
+		(rsp_rdata_512[63:32] == 32'd0) ||
+		(rsp_rdata_512[79:64] == 16'd0) || (rsp_rdata_512[143:128] == 16'd0);
+	wire fx_rsp_ok = (rsp_rdata_512[223:0] == fx_desc);
+	reg fx_inv_r, fx_ok_r;
+	wire md_invalid_desc_x = (FIXED_VGA != 0) ? fx_inv_r : md_invalid_desc_ev;
+	wire md_supported_x    = (FIXED_VGA != 0) ? fx_ok_r  : md_supported_ev;
 
 	/* Main control, DSQ, DC, and AMB state machine */
 	always @(posedge clk or negedge rst_n) begin
@@ -1134,17 +1164,17 @@ module atg_cp_disp #(
 			last_flip_cookie_pri <= 32'd0;
 			last_flip_cookie_cur <= 32'd0;
 
-			act_pclk_khz    <= (HAS_BOOT_DISP != 0) ? m_e0[31:0]    : 32'd0;
-			act_hactive     <= (HAS_BOOT_DISP != 0) ? m_e0[47:32]   : 16'd0;
-			act_hsync_start <= (HAS_BOOT_DISP != 0) ? m_e0[63:48]   : 16'd0;
-			act_hsync_end   <= (HAS_BOOT_DISP != 0) ? m_e0[79:64]   : 16'd0;
-			act_htotal      <= (HAS_BOOT_DISP != 0) ? m_e0[95:80]   : 16'd0;
-			act_vactive     <= (HAS_BOOT_DISP != 0) ? m_e0[111:96]  : 16'd0;
-			act_vsync_start <= (HAS_BOOT_DISP != 0) ? m_e0[127:112] : 16'd0;
-			act_vsync_end   <= (HAS_BOOT_DISP != 0) ? m_e0[143:128] : 16'd0;
-			act_vtotal      <= (HAS_BOOT_DISP != 0) ? m_e0[159:144] : 16'd0;
-			act_mode_flags  <= (HAS_BOOT_DISP != 0) ? m_e0[191:160] : 32'd0;
-			act_mode_id     <= (HAS_BOOT_DISP != 0) ? m_e0[223:192] : 32'hFFFF_FFFF;
+			act_pclk_khz_q    <= (HAS_BOOT_DISP != 0) ? m_e0[31:0]    : 32'd0;
+			act_hactive_q     <= (HAS_BOOT_DISP != 0) ? m_e0[47:32]   : 16'd0;
+			act_hsync_start_q <= (HAS_BOOT_DISP != 0) ? m_e0[63:48]   : 16'd0;
+			act_hsync_end_q   <= (HAS_BOOT_DISP != 0) ? m_e0[79:64]   : 16'd0;
+			act_htotal_q      <= (HAS_BOOT_DISP != 0) ? m_e0[95:80]   : 16'd0;
+			act_vactive_q     <= (HAS_BOOT_DISP != 0) ? m_e0[111:96]  : 16'd0;
+			act_vsync_start_q <= (HAS_BOOT_DISP != 0) ? m_e0[127:112] : 16'd0;
+			act_vsync_end_q   <= (HAS_BOOT_DISP != 0) ? m_e0[143:128] : 16'd0;
+			act_vtotal_q      <= (HAS_BOOT_DISP != 0) ? m_e0[159:144] : 16'd0;
+			act_mode_flags_q  <= (HAS_BOOT_DISP != 0) ? m_e0[191:160] : 32'd0;
+			act_mode_id_q     <= (HAS_BOOT_DISP != 0) ? m_e0[223:192] : 32'hFFFF_FFFF;
 
 			ctrl_busy <= 1'b0; ctrl_i2c_started <= 1'b0;
 			ctrl_act_op <= 8'd0; ctrl_act_gseq <= 7'd0; ctrl_act_hflags <= 16'd0;
@@ -1205,15 +1235,14 @@ module atg_cp_disp #(
 			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
 			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
 			lb_wdata <= 512'd0; lb_rdata <= 512'd0; lb_wbe <= 64'd0;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			if (HAS_I2C != 0) begin
-				for (ii = 0; ii < 256; ii = ii + 1)
-					i2c_buf[ii] <= 8'd0;
-			end
-`endif
+			fx_inv_r <= 1'b0; fx_ok_r <= 1'b0;
+			i2c_bw4 <= 1'b0; i2c_bw1 <= 1'b0;
+			i2c_bw4_a <= 6'd0; i2c_bw4_d <= 32'd0; i2c_bw1_a <= 8'd0; i2c_bw1_d <= 8'd0;
 		end else begin
 			d_we <= 1'b0;
 			flip_valid <= 1'b0;
+			i2c_bw4 <= 1'b0;
+			i2c_bw1 <= 1'b0;
 			ev_flip <= 1'b0;
 			disp_irq <= 1'b0;
 			disp_takeover <= 1'b0;
@@ -1511,7 +1540,10 @@ module atg_cp_disp #(
 					if (rsp_error)
 						amb_err_acc <= 1'b1;
 					if (amb_mode == AMB_RD_32L) begin
-						if (LINE_BYTES == 64) begin
+						if (FIXED_VGA != 0) begin
+							fx_inv_r <= fx_rsp_inv;
+							fx_ok_r <= fx_rsp_ok;
+						end else if (LINE_BYTES == 64) begin
 							lb_rdata <= rsp_rdata_512;
 						end else if (amb_half_beat) begin
 							lb_rdata[511:256] <= rsp_rdata_512[255:0];
@@ -1749,10 +1781,10 @@ module atg_cp_disp #(
 					active_fb_stride <= 32'd0;
 					active_scanout_fmt <= 8'd0;
 					active_cursor_base <= 64'd0;
-					act_pclk_khz <= 32'd0; act_hactive <= 16'd0; act_hsync_start <= 16'd0;
-					act_hsync_end <= 16'd0; act_htotal <= 16'd0; act_vactive <= 16'd0;
-					act_vsync_start <= 16'd0; act_vsync_end <= 16'd0; act_vtotal <= 16'd0;
-					act_mode_flags <= 32'd0; act_mode_id <= 32'hFFFF_FFFF;
+					act_pclk_khz_q <= 32'd0; act_hactive_q <= 16'd0; act_hsync_start_q <= 16'd0;
+					act_hsync_end_q <= 16'd0; act_htotal_q <= 16'd0; act_vactive_q <= 16'd0;
+					act_vsync_start_q <= 16'd0; act_vsync_end_q <= 16'd0; act_vtotal_q <= 16'd0;
+					act_mode_flags_q <= 32'd0; act_mode_id_q <= 32'hFFFF_FFFF;
 					if (boot_disp_active_q) begin
 						boot_disp_active_q <= 1'b0;
 						disp_takeover <= 1'b1;
@@ -1882,16 +1914,18 @@ module atg_cp_disp #(
 					st <= ST_AMB_REQ;
 				end else begin
 `ifdef SYNTH_KINTEX_ULTRASCALE
-					md_invalid_desc_r <= md_invalid_desc;
-					md_supported_r    <= md_supported;
-					md_match0_r       <= md_match0;
-					md_match1_r       <= md_match1;
-					md_hfp_r          <= md_hfp;
-					md_hsync_r        <= md_hsync;
-					md_hbp_r          <= md_hbp;
-					md_vfp_r          <= md_vfp;
-					md_vsync_r        <= md_vsync;
-					md_vbp_r          <= md_vbp;
+					if (FIXED_VGA == 0) begin
+						md_invalid_desc_r <= md_invalid_desc;
+						md_supported_r    <= md_supported;
+						md_match0_r       <= md_match0;
+						md_match1_r       <= md_match1;
+						md_hfp_r          <= md_hfp;
+						md_hsync_r        <= md_hsync;
+						md_hbp_r          <= md_hbp;
+						md_vfp_r          <= md_vfp;
+						md_vsync_r        <= md_vsync;
+						md_vbp_r          <= md_vbp;
+					end
 `endif
 					sub_step <= 4'd0;
 					st <= ST_MODE_EVAL;
@@ -1921,7 +1955,7 @@ module atg_cp_disp #(
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
-				end else if (md_invalid_desc_ev) begin
+				end else if (md_invalid_desc_x) begin
 					mode_wr_status <= 32'd3;	/* INVALID_DESC */
 					mode_wr_pclk <= 32'd0;
 					mode_wr_id <= 32'hFFFF_FFFF;
@@ -1930,7 +1964,7 @@ module atg_cp_disp #(
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
-				end else if (!md_supported_ev) begin
+				end else if (!md_supported_x) begin
 					mode_wr_status <= 32'd1;	/* UNSUPPORTED */
 					mode_wr_pclk <= 32'd0;
 					mode_wr_id <= 32'hFFFF_FFFF;
@@ -1940,37 +1974,46 @@ module atg_cp_disp #(
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
 				end else begin
-					md_prog_psel <= md_match1_ev;
-					md_prog_hfp <= md_hfp_ev;
-					md_prog_hs <= md_hsync_ev;
-					md_prog_hbp <= md_hbp_ev;
-					md_prog_vfp <= md_vfp_ev;
-					md_prog_vs <= md_vsync_ev;
-					md_prog_vbp <= md_vbp_ev;
-					md_prog_flags <= md_flags[1:0];
+					if (FIXED_VGA == 0) begin
+						md_prog_psel <= md_match1_ev;
+						md_prog_hfp <= md_hfp_ev;
+						md_prog_hs <= md_hsync_ev;
+						md_prog_hbp <= md_hbp_ev;
+						md_prog_vfp <= md_vfp_ev;
+						md_prog_vs <= md_vsync_ev;
+						md_prog_vbp <= md_vbp_ev;
+						md_prog_flags <= md_flags[1:0];
+					end
 					mode_wr_status <= 32'd0;	/* OK */
-					mode_wr_pclk <= md_pclk_khz;
-					mode_wr_id <= md_match0_ev ? 32'd0 : 32'd1;
+					mode_wr_pclk <= (FIXED_VGA != 0) ? VGA_PCLK_KHZ : md_pclk_khz;
+					mode_wr_id <= (FIXED_VGA != 0 || md_match0_ev) ? 32'd0 : 32'd1;
 					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
 					if (!ctrl_act_hflags[0]) begin
 						mode_valid <= 1'b1;
-						act_pclk_khz <= md_pclk_khz;
-						act_hactive <= md_hactive;
-						act_hsync_start <= md_hsync_start;
-						act_hsync_end <= md_hsync_end;
-						act_htotal <= md_htotal;
-						act_vactive <= md_vactive;
-						act_vsync_start <= md_vsync_start;
-						act_vsync_end <= md_vsync_end;
-						act_vtotal <= md_vtotal;
-						act_mode_flags <= md_flags;
-						act_mode_id <= md_match0_ev ? 32'd0 : 32'd1;
+						act_pclk_khz_q <= md_pclk_khz;
+						act_hactive_q <= md_hactive;
+						act_hsync_start_q <= md_hsync_start;
+						act_hsync_end_q <= md_hsync_end;
+						act_htotal_q <= md_htotal;
+						act_vactive_q <= md_vactive;
+						act_vsync_start_q <= md_vsync_start;
+						act_vsync_end_q <= md_vsync_end;
+						act_vtotal_q <= md_vtotal;
+						act_mode_flags_q <= md_flags;
+						act_mode_id_q <= md_match0_ev ? 32'd0 : 32'd1;
 						if (boot_disp_active_q) begin
 							boot_disp_active_q <= 1'b0;
 							disp_takeover <= 1'b1;
 						end
 						sub_step <= 4'd0;
-						st <= ST_MODE_PROG;
+						if (FIXED_VGA != 0) begin
+							/* The DC has the mode as constants: nothing to program. */
+							amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+							amb_err_acc <= 1'b0;
+							st <= ST_MODE_WR;
+						end else begin
+							st <= ST_MODE_PROG;
+						end
 					end else begin
 						amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
 						amb_err_acc <= 1'b0;
@@ -2174,7 +2217,7 @@ module atg_cp_disp #(
 					st <= ST_AMB_REQ;
 				end else begin
 					if ((qmodes_idx == 2'd0 && qm_arg0_nz) ||
-					    (qmodes_idx == 2'd1 && (DC_TEST_MODE == 0) && qm_arg0_ge2)) begin
+					    (qmodes_idx == 2'd1 && (DC_TEST_MODE == 0) && (FIXED_VGA == 0) && qm_arg0_ge2)) begin
 						qmodes_idx <= (qmodes_idx == 2'd0) ? 2'd1 : 2'd2;
 						sub_step <= 4'd0;
 					end else begin
@@ -2299,10 +2342,9 @@ module atg_cp_disp #(
 					ret_st <= ST_I2C_DMA_RD;
 					st <= ST_AMB_REQ;
 				end else begin
-					i2c_buf[{i2c_buf_idx[7:2], 2'd0}] <= amb_r_dw0[7:0];
-					i2c_buf[{i2c_buf_idx[7:2], 2'd1}] <= amb_r_dw0[15:8];
-					i2c_buf[{i2c_buf_idx[7:2], 2'd2}] <= amb_r_dw0[23:16];
-					i2c_buf[{i2c_buf_idx[7:2], 2'd3}] <= amb_r_dw0[31:24];
+					i2c_bw4 <= 1'b1;
+					i2c_bw4_a <= i2c_buf_idx[7:2];
+					i2c_bw4_d <= amb_r_dw0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					if (i2c_dma_rd_last_r) begin
 `else
@@ -2370,7 +2412,7 @@ module atg_cp_disp #(
 					end
 					3'd5: begin
 						if (ctrl_act_hflags[0]) begin
-							i2c_tx_byte <= i2c_buf[i2c_bytes_done[7:0]];
+							i2c_tx_byte <= i2c_rd1;
 							i2c_cmd_bits <= {3'b001, (i2c_bytes_done_inc == ctrl_act_arg1[15:0]), 1'b0};
 							i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b1; i2c_need_stop <= 1'b0;
 							i2c_sub_st <= 3'd1;
@@ -2457,7 +2499,9 @@ module atg_cp_disp #(
 					if (dc_wait_cnt != 8'd0) begin
 						dc_wait_cnt <= dc_wait_dec;
 					end else begin
-						i2c_buf[i2c_bytes_done[7:0]] <= d_rdata[7:0];
+						i2c_bw1 <= 1'b1;
+						i2c_bw1_a <= i2c_bytes_done[7:0];
+						i2c_bw1_d <= d_rdata[7:0];
 						i2c_bytes_done <= i2c_bytes_done_inc;
 						if (i2c_last_byte_r)
 							i2c_step_id <= 3'd7;
@@ -2474,12 +2518,7 @@ module atg_cp_disp #(
 					sub_step <= 4'd1;
 				end else if (sub_step == 4'd1) begin
 					amb_mode <= AMB_WR_VAR4;
-					amb_w_dw0 <= {
-						i2c_buf[{i2c_buf_idx[7:2], 2'd3}],
-						i2c_buf[{i2c_buf_idx[7:2], 2'd2}],
-						i2c_buf[{i2c_buf_idx[7:2], 2'd1}],
-						i2c_buf[{i2c_buf_idx[7:2], 2'd0}]
-					};
+					amb_w_dw0 <= i2c_rd4;
 					if (i2c_rem_bytes >= 16'd4)
 						amb_byte_be <= 4'b1111;
 					else if (i2c_rem_bytes == 16'd3)
@@ -2762,25 +2801,56 @@ module atg_cp_disp #(
 			else if (!(do_enq && enq_is_pri) && pop_pq)
 				pq_count <= fn_dec4(pq_count);
 
-			/* Cursor queue */
-			if (do_enq && enq_is_cur) begin
-				rq_is_set[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR);
-				rq_gseq[rq_tail] <= enq_seq;
-				rq_base[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]};
-				rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
-				rq_val[rq_tail] <= pkt_dw[7][30:0];
-				rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
-				rq_epoch[rq_tail] <= submit_epoch;
-				rq_tail <= fn_inc3(rq_tail);
+			/* Cursor queue: without the cursor plane its pointers stay 0, so it and
+			 * the states that serve it are constant and trimmed. */
+			if (HAS_CURSOR != 0) begin
+				if (do_enq && enq_is_cur) begin
+					rq_is_set[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR);
+					rq_gseq[rq_tail] <= enq_seq;
+					rq_base[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]};
+					rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
+					rq_val[rq_tail] <= pkt_dw[7][30:0];
+					rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
+					rq_epoch[rq_tail] <= submit_epoch;
+					rq_tail <= fn_inc3(rq_tail);
+				end
+				if (pop_rq)
+					rq_head <= fn_inc3(rq_head);
+				if ((do_enq && enq_is_cur) && !pop_rq)
+					rq_count <= fn_inc4(rq_count);
+				else if (!(do_enq && enq_is_cur) && pop_rq)
+					rq_count <= fn_dec4(rq_count);
 			end
-			if (pop_rq)
-				rq_head <= fn_inc3(rq_head);
-			if ((do_enq && enq_is_cur) && !pop_rq)
-				rq_count <= fn_inc4(rq_count);
-			else if (!(do_enq && enq_is_cur) && pop_rq)
-				rq_count <= fn_dec4(rq_count);
 		end
 	end
+
+	generate
+	if (HAS_I2C != 0) begin : g_i2c_buf
+		wire [31:0] rd1_w;
+		genvar gbl;
+		for (gbl = 0; gbl < 4; gbl = gbl + 1) begin : g_lane
+			(* ram_style = "distributed" *) reg [7:0] lane [0:63];
+			integer k;
+			initial begin
+				for (k = 0; k < 64; k = k + 1)
+					lane[k] = 8'd0;
+			end
+			wire we1 = i2c_bw1 && (i2c_bw1_a[1:0] == gbl);
+			always @(posedge clk) begin
+				if (i2c_bw4 || we1)
+					lane[i2c_bw4 ? i2c_bw4_a : i2c_bw1_a[7:2]] <= i2c_bw4 ? i2c_bw4_d[8*gbl +: 8] : i2c_bw1_d;
+			end
+			assign i2c_rd4[8*gbl +: 8] = lane[i2c_buf_idx[7:2]];
+			assign rd1_w[8*gbl +: 8] = lane[i2c_bytes_done[7:2]];
+		end
+		assign i2c_rd1 = i2c_bytes_done[1] ? (i2c_bytes_done[0] ? rd1_w[31:24] : rd1_w[23:16]) :
+			(i2c_bytes_done[0] ? rd1_w[15:8] : rd1_w[7:0]);
+	end else begin : g_no_i2c_buf
+		assign i2c_rd1 = 8'd0;
+		assign i2c_rd4 = 32'd0;
+		wire unused_i2c_buf = &{1'b0, i2c_bw4, i2c_bw1, i2c_bw4_a, i2c_bw4_d, i2c_bw1_a, i2c_bw1_d};
+	end
+	endgenerate
 
 	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
 		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_epoch_bo_unused, ev_seq_co_hi_unused,
@@ -2789,5 +2859,15 @@ module atg_cp_disp #(
 		pq_epoch_diff[30:0], lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
 		comp_lat_pa[63:32], rec_pa_lat[63:32], rst_aux_pa[63:32], ctrl_act_hflags,
 		ctrl_act_arg1[31:16], set_next_flags[7:3]};
+
+	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, one plane, no
+	 * I2C, no boot display, no RGB565, the board's modes.  Another shape does
+	 * not elaborate (the module below does not exist). */
+	generate
+	if (FIXED_VGA != 0 && (LINE_BYTES != 64 || HAS_CURSOR != 0 || NPLANES != 1 || HAS_I2C != 0 ||
+		HAS_BOOT_DISP != 0 || HAS_FMT_RGB565 != 0 || DC_TEST_MODE != 0)) begin : g_fixed_vga_bad
+		atg_cp_disp_fixed_vga_needs_line64_one_plane_no_i2c_boot_rgb565 u_bad ();
+	end
+	endgenerate
 endmodule
 
