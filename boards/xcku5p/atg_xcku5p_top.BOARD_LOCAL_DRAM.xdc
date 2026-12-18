@@ -8,6 +8,10 @@ create_clock -name ddr4_clk -period 10.000 [get_ports ddr4_clk_p]
 set_property PACKAGE_PIN T24 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
+## The reset button (P19, Bank 65) as the DDR4 example of the board vendor
+## has it: LVCMOS12, the bank's 1.2 V (atg_xcku5p_top.xdc sets LVCMOS18 for
+## the LVDS HDMI outputs; this file is read after it and overrides).
+set_property IOSTANDARD LVCMOS12 [get_ports cpu_reset]
 set_clock_groups -asynchronous \
 	-group [get_clocks -include_generated_clocks ddr4_clk] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \

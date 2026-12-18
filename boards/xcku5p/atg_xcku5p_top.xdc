@@ -30,8 +30,16 @@ set_clock_groups -asynchronous \
 	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
 
-## System reset button (active-high to DDR4/MMCM, LVCMOS12)
-set_property -dict { PACKAGE_PIN P19 IOSTANDARD LVCMOS12 } [get_ports cpu_reset]
+## System reset button K4 (KEY_PL3, P19 in Bank 65; active-high to the MMCM
+## and the resets).  The button pulls the pin to +1.2 V through 1 kohm and a
+## 20 kohm resistor holds it at GND when released.  LVCMOS18 here because the
+## LVDS HDMI outputs make Vivado take Bank 65 as 1.8 V and no 1.2 V standard
+## may share it (the vendor's HDMI example has its reset input, R20 in the
+## same bank, as LVCMOS18 too); the pin then idles low (no reset) and a pressed button gives
+## about 1.2 V, at the edge of LVCMOS18's VIH at 1.8 V (0.65 * VCCO), so the
+## button may not reset; the board's VCCO_65 is still 1.2 V.  With the DDR4
+## (CFG_BOARD_LOCAL_DRAM) atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc sets LVCMOS12.
+set_property -dict { PACKAGE_PIN P19 IOSTANDARD LVCMOS18 } [get_ports cpu_reset]
 set_false_path -from [get_ports cpu_reset]
 
 ## Status LEDs (LVCMOS18)
@@ -54,7 +62,8 @@ set_false_path -to [get_ports fan_pwm]
 ## the board vendor's HDMI example; Vivado takes the bank as 1.8 V for the
 ## LVDS outputs (the board's VCCO_65 is 1.2 V), so no 1.2 V standard may share
 ## Bank 65 with them: the DDR4 (T24/U24 and the rest of the bank) is
-## constrained only with the DDR4 (atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc).
+## constrained only with the DDR4 (atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc), and
+## the reset button (P19) is LVCMOS18 (see above).
 set_property PACKAGE_PIN T25 [get_ports hdmi_tmds_clk_p]
 set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_p]
 set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_n]
