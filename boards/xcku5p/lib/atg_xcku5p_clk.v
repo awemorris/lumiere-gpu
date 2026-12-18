@@ -20,9 +20,9 @@
  * MMCME4_BASE (VCO = 50 MHz * 30.000 = 1500 MHz):
  *   CLKOUT0: 1500 / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
  *   CLKOUT1: 1500 / 60 -> 25.00 MHz (640x480 pixel clock)
- *   CLKOUT2: 1500 / 20 -> 75.00 MHz (720p pixel clock)
  *   CLKOUT3: 1500 / 12 -> 125.00 MHz (640x480 5x TMDS DDR clock)
- *   CLKOUT4: 1500 / 4  -> 375.00 MHz (720p 5x TMDS DDR clock)
+ * The DVI output has the one 640x480@60 mode (DC_FIXED_VGA), so the pixel
+ * clocks are plain BUFGs (no 720p clocks, no BUFGMUX).
  */
 
 `timescale 1ns / 1ps
@@ -39,7 +39,6 @@ module atg_xcku5p_clk #(
 	input wire ddr4_clk_n,
 `endif
 	input wire cpu_reset,
-	input wire pclk_sel,
 	output wire gclk,
 	output wire grst_n,
 	output wire ref_ibuf,
@@ -51,7 +50,7 @@ module atg_xcku5p_clk #(
 );
 	wire sys_ibuf;
 	wire clkfb_out, clkfb_in, mmcm_locked;
-	wire g_out, px_a, px_b, px5_a, px5_b;
+	wire g_out, px_a, px5_a;
 
 	IBUF sys_buf (.I(sys_clk), .O(sys_ibuf));
 `ifdef CFG_BOARD_LOCAL_DRAM
@@ -71,9 +70,7 @@ module atg_xcku5p_clk #(
 		.CLKFBOUT_MULT_F(30.000),
 		.CLKOUT0_DIVIDE_F(GCLK_DIVIDE),
 		.CLKOUT1_DIVIDE(60),
-		.CLKOUT2_DIVIDE(20),
 		.CLKOUT3_DIVIDE(12),
-		.CLKOUT4_DIVIDE(4),
 		.STARTUP_WAIT("FALSE")
 	) mmcm_g (
 		.CLKIN1(sys_ibuf),
@@ -86,11 +83,11 @@ module atg_xcku5p_clk #(
 		.CLKOUT0B(),
 		.CLKOUT1(px_a),
 		.CLKOUT1B(),
-		.CLKOUT2(px_b),
+		.CLKOUT2(),
 		.CLKOUT2B(),
 		.CLKOUT3(px5_a),
 		.CLKOUT3B(),
-		.CLKOUT4(px5_b),
+		.CLKOUT4(),
 		.CLKOUT5(),
 		.CLKOUT6(),
 		.LOCKED(mmcm_locked)
@@ -98,8 +95,8 @@ module atg_xcku5p_clk #(
 
 	BUFG fb_bufg (.I(clkfb_out), .O(clkfb_in));
 	BUFG g_bufg (.I(g_out), .O(gclk));
-	BUFGMUX mux_px (.I0(px_a), .I1(px_b), .S(pclk_sel), .O(pclk));
-	BUFGMUX mux_px5 (.I0(px5_a), .I1(px5_b), .S(pclk_sel), .O(pclk_5x));
+	BUFG px_bufg (.I(px_a), .O(pclk));
+	BUFG px5_bufg (.I(px5_a), .O(pclk_5x));
 
 	wire grst_sync_n;
 	wire grst_raw_n = !cpu_reset && mmcm_locked;
