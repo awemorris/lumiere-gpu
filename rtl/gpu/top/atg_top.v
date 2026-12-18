@@ -103,6 +103,8 @@ module atg_top #(
 	parameter DC_FIFO_LOG2 = 11,	/* atg_dc's pixel FIFO (720p: 11) */
 	parameter DC_PX_FMT = 0,	/* atg_dc's parallel output (1: the ADV7511's YCbCr 4:2:2) */
 	parameter DC_TEST_MODE = 0,	/* 1: atg_dc names a simulation's one small mode (the Verilator link) */
+	parameter DC_FIXED_VGA = 0,	/* 1: atg_dc and atg_cp_disp keep only one fixed 640x480@60 32-bpp DVI mode */
+	parameter [31:0] DC_VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel clock as reported (the board's real clock) */
 	parameter ROP_STENCIL = 0,
 `ifdef CFG_ROP_MRT_COUNT
 	parameter [3:0] MRT_COUNT = `CFG_ROP_MRT_COUNT,
@@ -962,6 +964,8 @@ module atg_top #(
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
 		.DC_HAS_I2C(DC_HAS_I2C),
 		.DC_TEST_MODE(DC_TEST_MODE),
+		.DC_FIXED_VGA(DC_FIXED_VGA),
+		.DC_VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
 		.DC_CLIENT(C_DC8),
 		.HAS_DBG(HAS_JTAG),
 		.PACKED(NSU != 0 && SU_PACKED != 0),
@@ -2168,7 +2172,7 @@ module atg_top #(
 		atg_dc #(
 			.ADDR_W(MC_ADDR_W),
 			.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE),
+			.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE), .FIXED_VGA(DC_FIXED_VGA),
 			.I2C_CLK_DIV((GCLK_HZ >= 32'd150000000) ? 500 : 250),
 			.SCL_TIMEOUT_CYCLES(DC_SCL_TIMEOUT_CYCLES)
 		) dc (
