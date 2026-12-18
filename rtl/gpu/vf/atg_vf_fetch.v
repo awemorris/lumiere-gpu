@@ -3410,6 +3410,7 @@ module atg_vf_fetch #(
 			elem <= 32'd0;
 			boff <= 48'd0;
 			addr <= 32'd0;
+			addr_hi_cy <= 1'b0;
 			bend32_r <= 32'd0;
 			boff_hi_nz_r <= 1'b0;
 			oob_r <= 1'b0;

@@ -415,7 +415,7 @@ module atg_rop_ms #(
 	end
 
 	localparam [2:0] S_IDLE = 3'd0, S_Z = 3'd1, S_OUT = 3'd2, S_PREP = 3'd3, S_D1 = 3'd4, S_D1_PRE = 3'd5;
-	reg [2:0] st;
+	(* fsm_encoding = "none" *) reg [2:0] st;
 	reg [127:0] z;
 	wire [31:0] fa_in_a_w;
 	wire [31:0] fa_in_b_w;
@@ -691,8 +691,6 @@ module atg_rop_ms #(
 			r_d1_ulo <= 8'd0;
 			r_d1_uhi <= 8'd0;
 		end else begin
-			if (en_prep_mid[2])
-				o_smask <= sm;
 			if (st == S_D1_PRE) begin
 				for (l = 0; l < 4; l = l + 1) begin
 					r_d1_ulo[2 * l +: 2] <= {2{dc[0] && d1_cmp_ulo[l]}};
@@ -700,6 +698,11 @@ module atg_rop_ms #(
 				end
 			end
 		end
+	end
+	/* sample mask: data, qualified by o_valid (no reset) */
+	always @(posedge clk) begin
+		if (en_prep_mid[2])
+			o_smask <= sm;
 	end
 	generate
 	for (g_zds = 0; g_zds < 4; g_zds = g_zds + 1) begin : g_reg_d1s1

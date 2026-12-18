@@ -3521,26 +3521,8 @@ module atg_rx_scan #(
 				`SET_BZA(1'b0)
 				`SET_BZB(1'b0)
 				r_fm_v <= 1'b1;
-`ifdef SYNTH_KINTEX7
-`else
-				r_fm_a_q <= az;
-				r_fm_b_q <= f_dx0_comb;
-`endif
 			end else if (zc >= 5'd3) begin
 				`SET_ZL(r_zl_next)
-`ifdef SYNTH_KINTEX7
-`else
-				case (zc)
-				5'd3: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx1; end
-				5'd4: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx0; end
-				5'd5: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx1; end
-				5'd6: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy0; end
-				5'd7: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy0; end
-				5'd8: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy1; end
-				5'd9: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy1; end
-				default: ;
-				endcase
-`endif
 			end
 `ifdef SYNTH_KINTEX7
 			if (zc_1 == 5'd6) begin
@@ -3586,6 +3568,29 @@ module atg_rx_scan #(
 		default: ;
 		endcase
 	end
+
+`ifndef SYNTH_KINTEX7
+	/* fmul operands: data, qualified by r_fm_v (no reset) */
+	always @(posedge clk) begin
+		if (st_fsm_m5 == S_Z) begin
+			if (zc == 5'd2) begin
+				r_fm_a_q <= az;
+				r_fm_b_q <= f_dx0_comb;
+			end else if (zc >= 5'd3) begin
+				case (zc)
+				5'd3: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx1; end
+				5'd4: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx0; end
+				5'd5: begin r_fm_a_q <= az; r_fm_b_q <= r_fdx1; end
+				5'd6: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy0; end
+				5'd7: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy0; end
+				5'd8: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy1; end
+				5'd9: begin r_fm_a_q <= bz; r_fm_b_q <= r_fdy1; end
+				default: ;
+				endcase
+			end
+		end
+	end
+`endif
 `endif
 
 `ifdef SYNTH_ASIC
@@ -3700,6 +3705,9 @@ module atg_rx_scan #(
 			r_lve_inb_nokill <= 4'd0;
 			r_w_empty_triv <= 1'b1;
 			r_esamp_c24 <= 48'd0;
+			fl <= 3'd0;
+			raw <= 1'b0;
+			wm <= 1'b0;
 		end else case (st_fsm_m6)
 		S_IDLE: if (sp_val_ctrl) begin
 			fl <= sp_tri[762:760];
@@ -4398,6 +4406,7 @@ module atg_rx_scan #(
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;
 			fi <= 2'd0;
+			pt_free_idx <= 8'd0;
 		end else begin
 		pt_free <= 1'b0;
 		case (st_fsm_m7)

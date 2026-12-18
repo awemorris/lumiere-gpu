@@ -3356,6 +3356,8 @@ module atg_rop_wb #(
 			release_valid <= 1'b0;
 			release_id <= 4'd0;
 			release_oh <= 16'd0;
+			r_scfg_tag_ok <= 1'b0;
+			r_scfg_ev_ok <= 1'b0;
 		end else begin
 			if (!idle_grp[7] || di_ready) begin
 				s1_sh0 <= s1_sh0_nxt;
@@ -3376,20 +3378,6 @@ module atg_rop_wb #(
 			end else if (req_go_w) begin
 				req_valid <= 1'b1;
 			end
-			if (req_go_w)
-				req_write <= req_wr_go_w;
-			if (req_go_leaf[N_BE16 + 0])
-				req_line[15:0] <= req_wr_leaf[N_BE16 + 0] ? etag[r_req_ln][15:0] : addr_ext[LINE_SHIFT +: 16];
-			if (req_go_leaf[N_BE16 + 1])
-				req_line[LA_W-1:16] <= req_wr_leaf[N_BE16 + 1] ? etag[r_req_ln][LA_W-1:16] : addr_ext[ADDR_W-1 : LINE_SHIFT+16];
-			for (l = 0; l < N_BE16; l = l + 1) begin
-				if (req_go_leaf[l])
-					req_be[16 * l +: 16] <= req_wr_leaf[l] ? ((l < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l +: 16] : edirty[0][16 * l +: 16]) : 16'd0;
-			end
-			for (l = 0; l < N_PRED; l = l + 1) begin
-				if (r_wdata_ce_r[l])
-					req_wdata[16 * l +: 16] <= r_wdata_leaf[l] ? edat[1][16 * l +: 16] : edat[0][16 * l +: 16];
-			end
 			if (rsp_valid)
 				wait_rsp <= 1'b0;
 			release_valid <= 1'b0;
@@ -3406,27 +3394,6 @@ module atg_rop_wb #(
 			pipe_v[0] <= do_stream_pv;
 			for (ps_i = 1; ps_i <= 10; ps_i = ps_i + 1)
 				pipe_v[ps_i] <= pipe_v[ps_i - 1];
-
-			if (do_stream) begin
-				pipe_id[0] <= alloc_id;
-				pipe_soff[0] <= {str_line_off_p1, str_line_off, str_line_off_p1, str_line_off};
-				pipe_mask[0] <= s0_mask;
-				pipe_ent[0] <= 4'b1100;
-				pipe_ps[0] <= cached_ps;
-				pipe_lm[0] <= cached_lm;
-			end
-			for (ps_i = 1; ps_i <= 9; ps_i = ps_i + 1) begin
-				if (pipe_v[ps_i - 1]) begin
-					pipe_id[ps_i] <= pipe_id[ps_i - 1];
-					pipe_soff[ps_i] <= pipe_soff[ps_i - 1];
-					pipe_mask[ps_i] <= pipe_mask[ps_i - 1];
-					pipe_ent[ps_i] <= pipe_ent[ps_i - 1];
-					pipe_ps[ps_i] <= pipe_ps[ps_i - 1];
-					pipe_lm[ps_i] <= pipe_lm[ps_i - 1];
-				end
-			end
-			if (pipe_v[9])
-				pipe_id[10] <= pipe_id[9];
 
 			/* Stage B -> C: pre-gate commit_wr0_en and commit_wr1_en with lce_leaf every cycle */
 			commit_v <= lce_leaf[N_LCE - 1];
@@ -3507,6 +3474,46 @@ module atg_rop_wb #(
 			else if (r_st_bwait)
 				bwait_d1 <= 1'b1;
 		end
+	end
+
+	integer l_k, ps_k;
+	/* Request and streaming-pipe payload: data, qualified by req_valid / pipe_v (no reset) */
+	always @(posedge clk) begin
+		if (req_go_w)
+			req_write <= req_wr_go_w;
+		if (req_go_leaf[N_BE16 + 0])
+			req_line[15:0] <= req_wr_leaf[N_BE16 + 0] ? etag[r_req_ln][15:0] : addr_ext[LINE_SHIFT +: 16];
+		if (req_go_leaf[N_BE16 + 1])
+			req_line[LA_W-1:16] <= req_wr_leaf[N_BE16 + 1] ? etag[r_req_ln][LA_W-1:16] : addr_ext[ADDR_W-1 : LINE_SHIFT+16];
+		for (l_k = 0; l_k < N_BE16; l_k = l_k + 1) begin
+			if (req_go_leaf[l_k])
+				req_be[16 * l_k +: 16] <= req_wr_leaf[l_k] ? ((l_k < (N_BE16/2) ? r_dty_lo : r_dty_hi) ? edirty[1][16 * l_k +: 16] : edirty[0][16 * l_k +: 16]) : 16'd0;
+		end
+		for (l_k = 0; l_k < N_PRED; l_k = l_k + 1) begin
+			if (r_wdata_ce_r[l_k])
+				req_wdata[16 * l_k +: 16] <= r_wdata_leaf[l_k] ? edat[1][16 * l_k +: 16] : edat[0][16 * l_k +: 16];
+		end
+
+		if (do_stream) begin
+			pipe_id[0] <= alloc_id;
+			pipe_soff[0] <= {str_line_off_p1, str_line_off, str_line_off_p1, str_line_off};
+			pipe_mask[0] <= s0_mask;
+			pipe_ent[0] <= 4'b1100;
+			pipe_ps[0] <= cached_ps;
+			pipe_lm[0] <= cached_lm;
+		end
+		for (ps_k = 1; ps_k <= 9; ps_k = ps_k + 1) begin
+			if (pipe_v[ps_k - 1]) begin
+				pipe_id[ps_k] <= pipe_id[ps_k - 1];
+				pipe_soff[ps_k] <= pipe_soff[ps_k - 1];
+				pipe_mask[ps_k] <= pipe_mask[ps_k - 1];
+				pipe_ent[ps_k] <= pipe_ent[ps_k - 1];
+				pipe_ps[ps_k] <= pipe_ps[ps_k - 1];
+				pipe_lm[ps_k] <= pipe_lm[ps_k - 1];
+			end
+		end
+		if (pipe_v[9])
+			pipe_id[10] <= pipe_id[9];
 	end
 `else
 	(* keep = "true", dont_touch = "true" *) reg pipe_v7_a, pipe_v7_b;

@@ -4,7 +4,7 @@ RTL: `rtl/gpu/su/atg_su_cbank.v`.  Parent: atg_su.  Implemented in: p008.
 
 ## 1. Purpose and place
 
-The constant bank: 256 words loaded by LOAD_CONST (DMA from memory), read as c0-c31 operands (atg_su_opd's port) and by lwc (long beats).
+The constant bank: 512 words loaded by LOAD_CONST (DMA from memory), read as c0-c31 operands (atg_su_opd's port) and by lwc (long beats).
 
 ## 2. Parameters
 
@@ -19,7 +19,7 @@ The constant bank: 256 words loaded by LOAD_CONST (DMA from memory), read as c0-
 | `ADDR_W` | `32` | GPU address width. |
 | `LINE_BYTES` | `32` | AMB line size: 32 or 64 (KC705). |
 | `LINE_SHIFT` | `5` | log2(LINE_BYTES). |
-| `CONST_WORDS` | `256` | Size in words. |
+| `CONST_WORDS` | `512` | Size in words. |
 
 ## 3. Ports
 
@@ -84,7 +84,7 @@ Clock/reset domain: clk (gclk) unless the row says otherwise.  Resets are synchr
 
 ## 4. Behaviour
 
-lc_kick → read CONST_WORDS ≤ 256 words from the address into the bank (region 0 only in v1); busy until done.  lwc reads word rs1 + imm (uniform or per lane).  The AMB port shares the I$'s through am_amb_mux (requester 1).
+lc_kick → read CONST_WORDS ≤ 512 words from the address into the bank (region 0 only in v1); busy until done.  lwc reads word rs1 + imm (uniform or per lane).  The AMB port shares the I$'s through am_amb_mux (requester 1).
 
 ## 5. State machine
 

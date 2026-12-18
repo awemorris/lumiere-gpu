@@ -294,6 +294,8 @@ module atg_rop_ds #(
 			sops <= 25'd0;
 			bmin <= 32'd0;
 			bmax <= 32'd0;
+			d24_rep_bus <= 6'd0;
+			d32_rep_bus <= 6'd0;
 		end else begin
 			if (we_sfront_b[0]) sfront[13:0]  <= st_wdata[13:0];
 			if (we_sfront_b[1]) sfront[26:14] <= st_wdata[26:14];
@@ -2645,7 +2647,6 @@ module atg_rop_ds #(
 				end
 `elsif SYNTH_KINTEX_ULTRASCALE
 				if (q_valid) begin
-					d_beat <= q_beat;
 `ifdef MUT_DS_BEAT
 					if (1'b1) begin
 `else
@@ -2841,6 +2842,15 @@ module atg_rop_ds #(
 			endcase
 		end
 	end
+
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+	/* the quad's beat: data, qualified by d_valid (no reset) */
+	always @(posedge clk) begin : p_ku_d_beat
+		if ((st == S_IDLE) && q_valid)
+			d_beat <= q_beat;
+	end
+`endif
 
 	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
 		bo_co_unused, bo_rep_co_u,

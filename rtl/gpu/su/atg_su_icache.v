@@ -539,6 +539,7 @@ module atg_su_icache #(
 			mline_cb <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			m_idx_d_r <= {IX_W{1'b0}};
 			m_tag <= 8'd0;
+			rsp_err_r <= 1'b0;
 		end else begin
 			for (ip_i = 0; ip_i < N_PAIRS; ip_i = ip_i + 1) begin
 				if (ip_i * 2 + 1 < NLINES)

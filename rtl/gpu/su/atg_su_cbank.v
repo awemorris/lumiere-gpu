@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_su_cbank: The constant bank: 256 words loaded by LOAD_CONST (DMA
+ * atg_su_cbank: The constant bank: 512 words loaded by LOAD_CONST (DMA
  * from memory), read as c0-c31 operands (atg_su_opd's port) and by lwc
  * (long beats).
  *

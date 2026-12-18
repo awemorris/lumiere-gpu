@@ -510,17 +510,17 @@ module atg_su_alu #(
 			for (gb3 = 0; gb3 < 4; gb3 = gb3 + 1) begin : g_sh_bit
 				localparam integer B = gn3 * 4 + gb3;
 				wire s1_0 = sv_l[B];
-				wire s1_1 = (B + 8 < 32)  ? sv_l[B + 8]  : fill_n;
-				wire s1_2 = (B + 16 < 32) ? sv_l[B + 16] : fill_n;
-				wire s1_3 = (B + 24 < 32) ? sv_l[B + 24] : fill_n;
+				wire s1_1 = (B + 8 < 32)  ? sv_l[(B + 8) & 31]  : fill_n;
+				wire s1_2 = (B + 16 < 32) ? sv_l[(B + 16) & 31] : fill_n;
+				wire s1_3 = (B + 24 < 32) ? sv_l[(B + 24) & 31] : fill_n;
 				assign sh1[B] = (amt_n[4:3] == 2'd0) ? s1_0 :
 				                (amt_n[4:3] == 2'd1) ? s1_1 :
 				                (amt_n[4:3] == 2'd2) ? s1_2 : s1_3;
-				wire s2_1 = (B + 4 < 32) ? sh1[B + 4] : fill_n;
+				wire s2_1 = (B + 4 < 32) ? sh1[(B + 4) & 31] : fill_n;
 				assign sh2[B] = amt_n[2] ? s2_1 : sh1[B];
-				wire s3_1 = (B + 1 < 32) ? sh2[B + 1] : fill_n;
-				wire s3_2 = (B + 2 < 32) ? sh2[B + 2] : fill_n;
-				wire s3_3 = (B + 3 < 32) ? sh2[B + 3] : fill_n;
+				wire s3_1 = (B + 1 < 32) ? sh2[(B + 1) & 31] : fill_n;
+				wire s3_2 = (B + 2 < 32) ? sh2[(B + 2) & 31] : fill_n;
+				wire s3_3 = (B + 3 < 32) ? sh2[(B + 3) & 31] : fill_n;
 				assign s3_sh_comb[l3*33 + B] = (amt_n[1:0] == 2'd0) ? sh2[B] :
 				                               (amt_n[1:0] == 2'd1) ? s3_1 :
 				                               (amt_n[1:0] == 2'd2) ? s3_2 : s3_3;

@@ -817,6 +817,7 @@ module atg_cp_fence #(
 			f_wide_wdata_r <= 1'b0;
 			f_wide_cmp_r <= 1'b0;
 			passed_r <= 1'b0;
+			p64_msb_xor_r <= 1'b0;
 `ifdef SYNTH_KINTEX7
 			passed_32_r <= 1'b0;
 			p64_b3_gt_r <= 1'b0;

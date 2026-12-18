@@ -2201,6 +2201,8 @@ module atg_rx_cpoly (
 			r_none_in <= 1'b0;
 			r_d_last <= 1'b0;
 			iop_rdy <= 1'b0;
+			ia <= 4'd0;
+			ib <= 4'd0;
 			done <= 1'b0;
 			r_fa_v <= 1'b0;
 			r_fm_v <= 1'b0;

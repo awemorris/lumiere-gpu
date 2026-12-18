@@ -13,7 +13,7 @@
  * amb_mem behind their D$ port; at_* goes to atg_mc_atom, whose AMB port
  * shares that second amb_mem with the D$ through am_amb_mux.
  * For each program of sim/tb/su (built by su-tests) the data image
- * NAME.dat goes to 0x8000 of both memories, LOAD_CONST loads its first 256
+ * NAME.dat goes to 0x8000 of both memories, LOAD_CONST loads its first 512
  * words into the constant bank, and the program runs as a compute dispatch
  * (DISPATCH groups x 1 x 1); when the SU is idle every register that
  * the reference model gsi1model says the program wrote is compared, lane by lane, and
@@ -32,6 +32,12 @@
  * the registers written before it (sub.fexp).
  * +quick (the short run, sim/run.sh -q): NPHYS 4 (the KC705's), 8 and 32
  * only, without frand.
+ *
+ * The SU parameters are pinned here and do not follow include/atg_config.vh:
+ * 4 warps (a 128-lane workgroup needs all four, and the RF depth and the
+ * expected-register arrays assume four slots), NREGS 32, the hardware SFU
+ * (frand uses rcp/sqrt/sin), no SA and no mesh, and the full 512-word
+ * constant bank.
  */
 
 `timescale 1ns / 1ps
@@ -93,7 +99,8 @@ module atg_su_chk #(
 	wire [7:0] m_req_tag, x_rsp_tag;
 	wire x_rsp_write, x_rsp_error;
 
-	atg_su #(.NPHYS(NPHYS), .GRP_W(GRP_W), .SUBGROUP(SUBGROUP), .LDS_BYTES(4096)) dut (
+	atg_su #(.NPHYS(NPHYS), .NWARPS(4), .GRP_W(GRP_W), .NREGS(NREGS), .SUBGROUP(SUBGROUP),
+		.PACKED(0), .HAS_SFU(1), .HAS_SA(0), .HAS_MESH(0), .LDS_BYTES(4096)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(cs_kick), .cs_mesh(1'b0), .lc_kick(lc_kick), .inv(4'd0),
@@ -318,10 +325,10 @@ module atg_su_chk #(
 			end
 			repeat (3) @(negedge clk);
 			rst_n = 1'b1;
-			/* LOAD_CONST: region 0, the image's first 256 words. */
+			/* LOAD_CONST: region 0, the image's first 512 words. */
 			state(9'h1EC, 0);
 			state(9'h1ED, DATA);
-			state(9'h1EE, 256);
+			state(9'h1EE, 512);
 			@(negedge clk);
 			lc_kick = 1'b1;
 			@(negedge clk);

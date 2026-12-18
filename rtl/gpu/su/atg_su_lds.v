@@ -679,6 +679,8 @@ module atg_su_lds #(
 			ratom_v <= 5'd0;
 			rwrd <= 1'b0;
 			rsub <= 4'd0;
+			rsub_is_sgt_r <= 1'b0; rsub_is_slt_r <= 1'b0; rsub_is_ugt_r <= 1'b0;
+			rsub_is_ult_r <= 1'b0; rsub_is_cas_r <= 1'b0; rsub_is_const1_r <= 1'b0;
 			rsub_w0 <= 4'd0; rsub_w1 <= 4'd0; rsub_w2 <= 4'd0; rsub_w3 <= 4'd0;
 			rsub_a0 <= 4'd0; rsub_a1 <= 4'd0; rsub_a2 <= 4'd0; rsub_a3 <= 4'd0;
 			rsub_s0 <= 4'd0; rsub_s1 <= 4'd0; rsub_s2 <= 4'd0; rsub_s3 <= 4'd0;

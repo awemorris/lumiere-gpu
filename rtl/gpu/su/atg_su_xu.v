@@ -655,7 +655,7 @@ module atg_su_xu #(
 			                     (gy_m == 3) ? mb_y3 : (gy_m == 4) ? mb_y4 : mb_y5;
 			for (gj_m = 0; gj_m < 3; gj_m = gj_m + 1) begin : g_xmul_j
 				localparam integer EP_IDX = gy_m * 3 + gj_m;
-				wire ep_y = (EP_IDX < 16) ? en_post_xu34[EP_IDX] : en_post_xu35[EP_IDX - 16];
+				wire ep_y = (EP_IDX < 16) ? en_post_xu34[EP_IDX & 15] : en_post_xu35[(EP_IDX - 16) & 15];
 				wire [6:0] y_mj = y[gy_m*7 +: 7] & {7{ep_y}};
 				atg_su_xu_mul7x14 u_m (.clk(clk), .a(y_mj), .b(mb_cur[gj_m*14 +: 14]), .p(pm_w[gy_m][gj_m]));
 			end
@@ -4656,8 +4656,8 @@ module atg_su_xu_sh #(
 				wire s_r64 = rg && !hi_sat &&  c6;
 				wire s_rs  = rg &&  hi_sat;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_ob0
-					wire lt = (gb >= 64)    ? ((s_l0 & l1[gb]) | (s_l64 & l1[gb - 64])) : (s_l0 & l1[gb]);
-					wire rt = (gb + 64 < W) ? ((s_r0 & r1[gb]) | (s_r64 & r1[gb + 64]) | (s_rs & fg2)) : ((s_r0 & r1[gb]) | ((s_r64 | s_rs) & fg2));
+					wire lt = (gb >= 64)    ? ((s_l0 & l1[gb]) | (s_l64 & l1[(gb >= 64) ? gb - 64 : gb])) : (s_l0 & l1[gb]);
+					wire rt = (gb + 64 < W) ? ((s_r0 & r1[gb]) | (s_r64 & r1[(gb + 64 < W) ? gb + 64 : gb]) | (s_rs & fg2)) : ((s_r0 & r1[gb]) | ((s_r64 | s_rs) & fg2));
 					assign y[gb] = lt | rt;
 				end
 			end

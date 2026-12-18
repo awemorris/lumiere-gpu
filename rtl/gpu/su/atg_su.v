@@ -1217,24 +1217,6 @@ module atg_su #(
 			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_xc_1213 (.I0(x_c[gxab]), .O(x_c_b1213[gxab]));
 		end
 	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
-	genvar gxab;
-	generate
-		for (gxab = 0; gxab < DW; gxab = gxab + 1) begin : g_xa_buf
-			assign x_b_b01[gxab] = x_b[gxab];
-			assign x_b_b23[gxab] = x_b[gxab];
-			assign x_b_b46[gxab] = x_b[gxab];
-			assign x_b_b79[gxab] = x_b[gxab];
-			assign x_b_b1011[gxab] = x_b[gxab];
-			assign x_b_b1213[gxab] = x_b[gxab];
-			assign x_c_b01[gxab] = x_c[gxab];
-			assign x_c_b23[gxab] = x_c[gxab];
-			assign x_c_b46[gxab] = x_c[gxab];
-			assign x_c_b79[gxab] = x_c[gxab];
-			assign x_c_b1011[gxab] = x_c[gxab];
-			assign x_c_b1213[gxab] = x_c[gxab];
-		end
-	endgenerate
 `else
 	assign x_b_b01   = x_b; assign x_b_b23   = x_b; assign x_b_b46   = x_b;
 	assign x_b_b79   = x_b; assign x_b_b1011 = x_b; assign x_b_b1213 = x_b;
@@ -1279,27 +1261,6 @@ module atg_su #(
 			end
 			for (g_opb = 0; g_opb <= SBE_W; g_opb = g_opb + 1) begin : g_osbe
 				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_osbe (.I0(x_sbe[g_opb]), .O(xsbe_g[g_opb]));
-			end
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign xv_g = x_valid;
-			assign xl_g = x_last;
-			for (g_opb = 0; g_opb < DW; g_opb = g_opb + 1) begin : g_oxa
-				assign xa_g[g_opb] = x_a[g_opb];
-			end
-			for (g_opb = 0; g_opb < NPHYS*2; g_opb = g_opb + 1) begin : g_omsk
-				assign xmsk_g[g_opb] = x_mask[g_opb];
-			end
-			for (g_opb = 0; g_opb < UOP_W; g_opb = g_opb + 1) begin : g_ouop
-				assign xuop_g[g_opb] = xuop_src[g_opb];
-			end
-			for (g_opb = 0; g_opb < WARP_W; g_opb = g_opb + 1) begin : g_ow
-				assign xw_g[g_opb] = x_warp[g_opb];
-			end
-			for (g_opb = 0; g_opb < GRP_W; g_opb = g_opb + 1) begin : g_ogp
-				assign xgp_g[g_opb] = x_grp[g_opb];
-			end
-			for (g_opb = 0; g_opb <= SBE_W; g_opb = g_opb + 1) begin : g_osbe
-				assign xsbe_g[g_opb] = x_sbe[g_opb];
 			end
 `else
 			assign xa_g   = x_a;

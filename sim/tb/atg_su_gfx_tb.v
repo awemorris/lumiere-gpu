@@ -135,7 +135,7 @@ module atg_su_gfx_chk #(
 	wire [7:0] m_req_tag, x_rsp_tag;
 	wire x_rsp_write, x_rsp_error;
 
-	atg_su #(.NPHYS(NPHYS), .GRP_W(GRP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W),
+	atg_su #(.NPHYS(NPHYS), .NWARPS(NWARPS), .NREGS(NREGS), .GRP_W(GRP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W),
 		.FRAG_RESERVE(FRAG_RESERVE), .PACKED(1), .PK_SHARED(PK_SHARED), .SUBGROUP(1),
 		.PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY)) dut (

@@ -904,6 +904,7 @@ module atg_vf_index #(
 			u32_b <= 8'd0;
 			u32_cm1_b <= 2'd0;
 			k_a0_r <= 32'd0;
+			k_a0_co_r <= 1'b0;
 			k_cm1_r <= 32'd0;
 			a0 <= 32'd0;
 			l0 <= {LA_W{1'b0}};

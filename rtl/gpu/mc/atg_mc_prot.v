@@ -2187,14 +2187,6 @@ module atg_mc_prot #(
 				s1_v <= 1'b0;
 			end else if (j1_advance) begin
 				s1_v <= 1'b1;
-				s1_src_p <= src_p;
-				s1_p_err <= src_p && p_err;
-				s1_head <= j1_head;
-				s1_data <= src_p ? p_data : j_data;
-				s1_line <= j1_line;
-				s1_idx <= j1_idx;
-				s1_rng <= j1_rng;
-				s1_write <= j1_write;
 			end else if (s1_advance) begin
 				s1_v <= 1'b0;
 			end
@@ -2203,20 +2195,36 @@ module atg_mc_prot #(
 				j2_v <= 1'b0;
 			end else if (s1_advance) begin
 				j2_v <= 1'b1;
-				j2_src_p <= s1_src_p;
-				j2_p_err <= s1_p_err;
-				j2_write_r <= s1_write;
-				j2_head <= s1_head;
-				j2_data <= s1_data;
-				j2_line <= s1_line;
-				j2_idx <= s1_idx;
-				j2_rng <= s1_rng;
-				j2_b <= s_b;
-				j2_hit <= pl_hit;
-				j2_cam <= s_cam;
 			end else if (j2_done) begin
 				j2_v <= 1'b0;
 			end
+		end
+	end
+
+	/* Stage 1/2 payload: data, qualified by s1_v / j2_v (no reset) */
+	always @(posedge clk) begin
+		if (!flush && j1_advance) begin
+			s1_src_p <= src_p;
+			s1_p_err <= src_p && p_err;
+			s1_head  <= j1_head;
+			s1_data  <= src_p ? p_data : j_data;
+			s1_line  <= j1_line;
+			s1_idx   <= j1_idx;
+			s1_rng   <= j1_rng;
+			s1_write <= j1_write;
+		end
+		if (!flush && s1_advance) begin
+			j2_src_p   <= s1_src_p;
+			j2_p_err   <= s1_p_err;
+			j2_write_r <= s1_write;
+			j2_head    <= s1_head;
+			j2_data    <= s1_data;
+			j2_line    <= s1_line;
+			j2_idx     <= s1_idx;
+			j2_rng     <= s1_rng;
+			j2_b       <= s_b;
+			j2_hit     <= pl_hit;
+			j2_cam     <= s_cam;
 		end
 	end
 

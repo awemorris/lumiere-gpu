@@ -70,7 +70,7 @@
 #
 # Memory: DATA.hex (one 32-bit word per line) is the data image at DATA_BASE
 # (0x8000, 4096 words); everything else reads 0.  The constant bank holds the
-# image's first 256 words (the testbench's LOAD_CONST).  --mem-out writes the
+# image's first 512 words (the testbench's LOAD_CONST).  --mem-out writes the
 # image after the dispatch, one word per line.
 # Output: for slot 0..3, register 0..NREGS-1, lane 0..31 (slot-major), one
 # line of 9 hex digits: 1 and the value when the program wrote that lane's
@@ -92,7 +92,7 @@ import gsi1fp as FP  # noqa: E402
 M32 = 0xFFFFFFFF
 DATA_BASE = 0x8000
 DATA_WORDS = 4096
-CONST_WORDS = 256
+CONST_WORDS = 512
 LDS_WORDS = 1024
 
 

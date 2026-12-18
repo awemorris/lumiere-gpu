@@ -3255,49 +3255,33 @@ module atg_su_lane #(
 		end
 	end
 
+	/* One always block owns every slice of the replicated state, so that
+	 * each bit is written in the reset branch. */
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			st_idle_rep[15:0] <= 16'hFFFF;
-		end else if (stg_last_rlo) begin
-			st_idle_rep[15:0] <= 16'd0;
-		end else if (emit_rlo && e_last) begin
-			st_idle_rep[15:0] <= 16'hFFFF;
-		end
-	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			st_idle_rep[31:16] <= 16'hFFFF;
-		end else if (stg_last_rhi) begin
-			st_idle_rep[31:16] <= 16'd0;
-		end else if (emit_rhi && e_last) begin
-			st_idle_rep[31:16] <= 16'hFFFF;
-		end
-	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (stg_last_ec0) begin
-			e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (emit_ec0 && !e_last) begin
-			e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
-		end
-	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (stg_last_ec1) begin
-			e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (emit_ec1 && !e_last) begin
-			e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
-		end
-	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (stg_last_ec2) begin
-			e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
-		end else if (emit_ec2 && !e_last) begin
-			e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
+			st_idle_rep <= 32'hFFFFFFFF;
+			e_cnt_rep   <= {(NPHYS*3*GRP_W){1'b0}};
+		end else begin
+			if (stg_last_rlo)
+				st_idle_rep[15:0] <= 16'd0;
+			else if (emit_rlo && e_last)
+				st_idle_rep[15:0] <= 16'hFFFF;
+			if (stg_last_rhi)
+				st_idle_rep[31:16] <= 16'd0;
+			else if (emit_rhi && e_last)
+				st_idle_rep[31:16] <= 16'hFFFF;
+			if (stg_last_ec0)
+				e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
+			else if (emit_ec0 && !e_last)
+				e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
+			if (stg_last_ec1)
+				e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
+			else if (emit_ec1 && !e_last)
+				e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
+			if (stg_last_ec2)
+				e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
+			else if (emit_ec2 && !e_last)
+				e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS){e_cnt_next}};
 		end
 	end
 
