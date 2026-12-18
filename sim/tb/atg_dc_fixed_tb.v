@@ -15,6 +15,12 @@
  * framebuffer (stride 2560), a flip at a vsync to a padded one (stride
  * 4096, staged as atg_cp_disp stages it), a read error (black lines), and
  * the test pattern.
+ * Five 640x480 frames of two DCs: tens of minutes under iverilog (not in
+ * sim/run.sh -q); Verilator runs it in seconds:
+ *   verilator --binary --timing -Wno-fatal -Wno-lint -Wno-style -Iinclude
+ *     -Isim/tb --top-module atg_dc_fixed_tb sim/tb/atg_dc_fixed_tb.v (rtl/,
+ *     sim/models/) [-DSYNTH_KINTEX_ULTRASCALE]
+ * +progress prints the time every 100000 gclk cycles.
  */
 
 `timescale 1ns / 1ps

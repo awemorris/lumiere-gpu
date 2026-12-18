@@ -40,6 +40,9 @@
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
 # atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too.
+# atg_dc_fixed (two DCs over whole 640x480 frames: more than the default
+# timeout under iverilog; Verilator's --binary --timing runs it in seconds)
+# too.
 # atg_su_ids runs as atg_su_ids:ku (the XCKU5P's SU path, with its radix-4
 # local index divider) in the full run as well: its header names the known
 # failure of the other path.
@@ -60,7 +63,7 @@ out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 all=$(ls sim/tb/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
-LONG="atg_su atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw"
+LONG="atg_su atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
 QUICK="atg_su:+quick atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
