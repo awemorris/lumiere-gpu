@@ -163,6 +163,7 @@ module atg_su_sched_tb;
 		repeat (2) @(negedge clk);
 		rst_n = 1'b1;
 		state(9'h194, 32'h1000);
+		state(9'h198, 32'd0);		/* LDS_BYTES 0: workgroups may overlap (as the CP writes it) */
 		state(9'h199, 32'h010140);	/* 64 lanes for b first */
 		state(9'h1E9, 2);
 		state(9'h1EA, 2);

@@ -39,9 +39,10 @@
 #   atg_top_fw                 the CP firmware (the KC705's shape alone: 19 s)
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
-# atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too; run
-# them with :ku for the XCKU5P's SU path (atg_su_ids:ku also checks the
-# radix-4 local index divider of that path).
+# atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too.
+# atg_su_ids runs as atg_su_ids:ku (the XCKU5P's SU path, with its radix-4
+# local index divider) in the full run as well: its header names the known
+# failure of the other path.
 # atg_top_raster and atg_top_shade are left out: atg_top_tex runs the warp
 # path through the same blocks and the RX/ROP unit testbenches the rest;
 # atg_top_msaa too (about 5 minutes on that host, busy): the RX, ROP, TU
@@ -66,7 +67,9 @@ if [ "${1:-}" = -q ]; then
 		case " $LONG " in *" $n "*) ;; *) echo "$n" ;; esac
 	done) $QUICK
 elif [ $# -eq 0 ]; then
-	set -- $all
+	set -- $(for n in $all; do
+		if [ "$n" = atg_su_ids ]; then echo atg_su_ids:ku; else echo "$n"; fi
+	done)
 fi
 rtl=$(find rtl sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort)
 fail=0
