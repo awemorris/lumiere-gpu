@@ -7,12 +7,12 @@ CONFIG_TARGET_PLATFORM         = fpga
 CONFIG_USE_NOC_FABRIC          = 0
 CONFIG_NSU                     = 1
 
-# Functional Blocks (Minimal 3D graphics; display and BLT off)
+# Functional Blocks (Minimal 3D graphics and the display; BLT off)
 CONFIG_HAS_VF                  = 1
 CONFIG_HAS_RX                  = 1
 CONFIG_HAS_TU                  = 1
 CONFIG_HAS_ROP                 = 1
-CONFIG_HAS_DISP                = 0
+CONFIG_HAS_DISP                = 1
 CONFIG_HAS_BLT                 = 0
 
 # 1. Shader Unit (SU)
