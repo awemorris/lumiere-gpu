@@ -49,6 +49,9 @@
 `ifndef CFG_TU_ENABLE_BILINEAR
 `define CFG_TU_ENABLE_BILINEAR 1
 `endif
+`ifndef CFG_TU_ENABLE_MIPMAP
+`define CFG_TU_ENABLE_MIPMAP 1
+`endif
 `ifndef CFG_ENABLE_MSAA
 `define CFG_ENABLE_MSAA 1
 `endif
@@ -93,7 +96,22 @@ module atg_tu_tb_run #(
 	reg [7:0] rsp_tag = 0;
 	reg [LB-1:0] rsp_rdata = 0;
 
-	atg_tu #(.ADDR_W(32), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dut (
+	atg_tu #(
+		.ADDR_W(32),
+		.LINE_BYTES(LINE_BYTES),
+		.LINE_SHIFT(LINE_SHIFT),
+		.ENABLE_BILINEAR(`CFG_TU_ENABLE_BILINEAR),
+		.ENABLE_MIPMAP(`CFG_TU_ENABLE_MIPMAP),
+		.ENABLE_TRILINEAR(`CFG_ENABLE_TRILINEAR),
+		.ENABLE_3D_CUBE(`CFG_ENABLE_3D_CUBE),
+		.ENABLE_BC(`CFG_ENABLE_BC),
+		.ENABLE_ETC2(`CFG_ENABLE_ETC2),
+		.ENABLE_ANISO(`CFG_ENABLE_ANISO),
+		.ENABLE_SEAMLESS_CUBE(`CFG_ENABLE_SEAMLESS_CUBE),
+		.ENABLE_ARRAY(`CFG_ENABLE_ARRAY),
+		.ENABLE_MSAA(`CFG_ENABLE_MSAA),
+		.ENABLE_FFILT(`CFG_TU_ENABLE_FFILT)
+	) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.inv(1'b0), .busy(busy),
 		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),
@@ -220,7 +238,7 @@ module atg_tu_tb_run #(
 				st_we <= 1'b1;
 				st_idx <= sidx;
 				if (((sidx >= 10'h090 && sidx < 10'h190) ||
-				     (sidx >= 10'h290 && sidx < 10'h390)) && sidx[3:0] == 4'h6)
+				     (sidx >= 10'h200 && sidx < 10'h300)) && sidx[3:0] == 4'h6)
 					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
 				else
 					st_wdata <= sval;
@@ -289,7 +307,22 @@ module atg_tu_tb_oob (
 	wire [511:0] tr_data;
 	wire req_valid;
 
-	atg_tu #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
+	atg_tu #(
+		.ADDR_W(32),
+		.LINE_BYTES(32),
+		.LINE_SHIFT(5),
+		.ENABLE_BILINEAR(`CFG_TU_ENABLE_BILINEAR),
+		.ENABLE_MIPMAP(`CFG_TU_ENABLE_MIPMAP),
+		.ENABLE_TRILINEAR(`CFG_ENABLE_TRILINEAR),
+		.ENABLE_3D_CUBE(`CFG_ENABLE_3D_CUBE),
+		.ENABLE_BC(`CFG_ENABLE_BC),
+		.ENABLE_ETC2(`CFG_ENABLE_ETC2),
+		.ENABLE_ANISO(`CFG_ENABLE_ANISO),
+		.ENABLE_SEAMLESS_CUBE(`CFG_ENABLE_SEAMLESS_CUBE),
+		.ENABLE_ARRAY(`CFG_ENABLE_ARRAY),
+		.ENABLE_MSAA(`CFG_ENABLE_MSAA),
+		.ENABLE_FFILT(`CFG_TU_ENABLE_FFILT)
+	) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(32'd0),
 		.inv(1'b0), .busy(busy),
 		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),

@@ -172,7 +172,7 @@ module atg_tu_addr_tb;
 				st_we <= 1'b1;
 				st_idx <= sidx;
 				if (((sidx >= 10'h090 && sidx < 10'h190) ||
-				     (sidx >= 10'h290 && sidx < 10'h390)) && sidx[3:0] == 4'h6)
+				     (sidx >= 10'h200 && sidx < 10'h300)) && sidx[3:0] == 4'h6)
 					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
 				else
 					st_wdata <= sval;

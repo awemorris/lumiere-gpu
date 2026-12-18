@@ -108,10 +108,11 @@ for _v, _n, _t, _f in ((70, 'UNORM', UNORM, '|V'), (71, 'SNORM', SNORM, '|V'),
     _add(_v + 7, 'R16G16_' + _n, 4, _t, _rgba(16, 2), _f)
     _add(_v + 21, 'R16G16B16A16_' + _n, 8, _t, _rgba(16, 4), _f)
 for _v, _n, _t in ((98, 'UINT', UINT), (99, 'SINT', SINT), (100, 'SFLOAT', SFLOAT)):
-    _add(_v, 'R32_' + _n, 4, _t, _rgba(32, 1), 'SC|V')
-    _add(_v + 3, 'R32G32_' + _n, 8, _t, _rgba(32, 2), 'SC|V')
+    _f = 'SFC|V' if _t == SFLOAT else 'SC|V'
+    _add(_v, 'R32_' + _n, 4, _t, _rgba(32, 1), _f)
+    _add(_v + 3, 'R32G32_' + _n, 8, _t, _rgba(32, 2), _f)
     _add(_v + 6, 'R32G32B32_' + _n, 12, _t, _rgba(32, 3), '|V')
-    _add(_v + 9, 'R32G32B32A32_' + _n, 16, _t, _rgba(32, 4), 'SC|V')
+    _add(_v + 9, 'R32G32B32A32_' + _n, 16, _t, _rgba(32, 4), _f)
 _add(122, 'B10G11R11_UFLOAT_PACK32', 4, UFLOAT, [(0, 11), (11, 11), (22, 10)], 'SF')
 _add(123, 'E5B9G9R9_UFLOAT_PACK32', 4, E5, [(0, 9), (9, 9), (18, 9)], 'SF')
 _add(124, 'D16_UNORM', 2, UNORM, [(0, 16)], 'SFD', depth=True)
