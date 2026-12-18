@@ -12,7 +12,10 @@
  * Inputs:
  *   - sys_clk (50 MHz single-ended LVCMOS18, pin E18) -> IBUF -> MMCME4_BASE
  *   - ddr4_clk_p/n (100 MHz differential DIFF_SSTL12, pins T24/U24) -> IBUFDS ->
- *     ref_ibuf (feeds DDR4 c0_sys_clk_i directly) and BUFG ref_clk.
+ *     ref_ibuf (feeds DDR4 c0_sys_clk_i directly) and BUFG ref_clk; only with
+ *     CFG_BOARD_LOCAL_DRAM (the DDR4).  Without it there are no such ports and
+ *     ref_ibuf, ref_clk and ref_rst_n are 0: Bank 65 then holds the LVDS HDMI
+ *     outputs, which cannot share it with the DDR4's 1.2 V standards.
  *
  * MMCME4_BASE (VCO = 50 MHz * 30.000 = 1500 MHz):
  *   CLKOUT0: 1500 / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
@@ -25,12 +28,16 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+`include "atg_config.vh"
+
 module atg_xcku5p_clk #(
 	parameter real GCLK_DIVIDE = 3.750	/* 1500 MHz / GCLK_DIVIDE (3.75 = 400 MHz) */
 ) (
 	input wire sys_clk,
+`ifdef CFG_BOARD_LOCAL_DRAM
 	input wire ddr4_clk_p,
 	input wire ddr4_clk_n,
+`endif
 	input wire cpu_reset,
 	input wire pclk_sel,
 	output wire gclk,
@@ -43,14 +50,19 @@ module atg_xcku5p_clk #(
 	output wire prst_n
 );
 	wire sys_ibuf;
-	(* clock_buffer_type = "none" *) wire ddr4_ibuf;
 	wire clkfb_out, clkfb_in, mmcm_locked;
 	wire g_out, px_a, px_b, px5_a, px5_b;
 
 	IBUF sys_buf (.I(sys_clk), .O(sys_ibuf));
+`ifdef CFG_BOARD_LOCAL_DRAM
+	(* clock_buffer_type = "none" *) wire ddr4_ibuf;
 	IBUFDS ddr4_buf (.I(ddr4_clk_p), .IB(ddr4_clk_n), .O(ddr4_ibuf));
 	assign ref_ibuf = ddr4_ibuf;
 	BUFG ref_bufg (.I(ddr4_ibuf), .O(ref_clk));
+`else
+	assign ref_ibuf = 1'b0;
+	assign ref_clk = 1'b0;
+`endif
 
 	MMCME4_BASE #(
 		.BANDWIDTH("OPTIMIZED"),
@@ -106,7 +118,11 @@ module atg_xcku5p_clk #(
 	end
 	assign grst_n = grst_pipe;
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	am_sync sync_ref (.clk(ref_clk), .rst_n(!cpu_reset), .d(1'b1), .q(ref_rst_n));
+`else
+	assign ref_rst_n = 1'b0;
+`endif
 	am_sync sync_p (.clk(pclk), .rst_n(!cpu_reset && mmcm_locked), .d(1'b1), .q(prst_n));
 endmodule
 

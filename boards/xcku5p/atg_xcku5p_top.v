@@ -10,14 +10,15 @@
  *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE -> 400 MHz gclk (default),
  *     25/75 MHz pclk, 125/375 MHz pclk_5x (TMDS DDR)
  *   - 100 MHz differential DDR4 clock (T24/U24) -> 2x MT40A256M16GE-075E DDR4
- *     (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig
+ *     (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig (CFG_BOARD_LOCAL_DRAM only)
  *   - PCIe 3.0 x4 (xdma AXI Bridge) via atg_xcku5p_pcie
  *   - Direct TMDS LVDS HDMI0 (TMDS_p/n[2:0], TMDS_clk_p/n, HDMI0_OE) + Fan PWM + JTAG
  *   - Parameterized via include/atg_config.vh
  *
  * CFG_BOARD_LOCAL_DRAM (config CONFIG_BOARD_LOCAL_DRAM = 1) attaches the DDR4
  * as 1 GiB of local memory at 0x8000_0000.  Without it the DDR4 ports, the
- * MIG and its pipe are left out: the GPU has no local memory (UMA), all of
+ * MIG and its pipe are left out (the DDR4 reference clock's ports too, so
+ * that Bank 65 holds only the LVDS HDMI outputs): the GPU has no local memory (UMA), all of
  * its bus traffic goes to the host, BAR2 (the local window) answers reads
  * with zeros and drops writes, and the 0x1F000 board registers read 0.
  */
@@ -68,10 +69,10 @@ module atg_xcku5p_top #(
 	parameter CPU_DMEM_INIT_B3 = "atg1-cp-kc705.dmem.b3.hex"
 ) (
 	input wire sys_clk,
-	input wire ddr4_clk_p,
-	input wire ddr4_clk_n,
 	input wire cpu_reset,
 `ifdef CFG_BOARD_LOCAL_DRAM
+	input wire ddr4_clk_p,
+	input wire ddr4_clk_n,
 	inout wire [31:0] ddr4_dq,
 	inout wire [3:0] ddr4_dqs_p,
 	inout wire [3:0] ddr4_dqs_n,
@@ -268,7 +269,10 @@ module atg_xcku5p_top #(
 	);
 
 	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE)) clocks (
-		.sys_clk(sys_clk), .ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
+		.sys_clk(sys_clk),
+`ifdef CFG_BOARD_LOCAL_DRAM
+		.ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
+`endif
 		.cpu_reset(cpu_reset), .pclk_sel(pclk_sel),
 		.gclk(clk), .grst_n(rst_n), .ref_ibuf(ref_ibuf), .ref_clk(ref_clk), .ref_rst_n(ref_rst_n),
 		.pclk(pclk), .pclk_5x(pclk_5x), .prst_n(prst_n)

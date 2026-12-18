@@ -1,6 +1,23 @@
 ## Read by mk/vivado-build.tcl only when include/atg_config.vh defines
 ## CFG_BOARD_LOCAL_DRAM (the DDR4 ports exist only then).
 
+## DDR4 100 MHz differential reference clock (10.000 ns period), Bank 65.
+## The DDR4's 1.2 V standards cannot share Bank 65 with the LVDS HDMI
+## outputs of atg_xcku5p_top.xdc (see there).
+create_clock -name ddr4_clk -period 10.000 [get_ports ddr4_clk_p]
+set_property PACKAGE_PIN T24 [get_ports ddr4_clk_p]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_p]
+set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
+set_clock_groups -asynchronous \
+	-group [get_clocks -include_generated_clocks ddr4_clk] \
+	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1}]] \
+	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
+	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
+	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
+	-group [get_clocks -include_generated_clocks pcie_refclk] \
+	-group [get_clocks tck]
+
 ## DDR4 SDRAM (2x MT40A256M16GE-075E, 32-bit DQ)
 set_property PACKAGE_PIN AD24 [get_ports {ddr4_dq[0]}]
 set_property PACKAGE_PIN AF24 [get_ports {ddr4_dq[1]}]

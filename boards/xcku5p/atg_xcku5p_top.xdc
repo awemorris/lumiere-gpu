@@ -10,11 +10,8 @@
 create_clock -name sysclk -period 20.000 [get_ports sys_clk]
 set_property -dict { PACKAGE_PIN E18 IOSTANDARD LVCMOS18 } [get_ports sys_clk]
 
-## DDR4 100 MHz differential reference clock (10.000 ns period)
-create_clock -name ddr4_clk -period 10.000 [get_ports ddr4_clk_p]
-set_property PACKAGE_PIN T24 [get_ports ddr4_clk_p]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_p]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
+## The DDR4 reference clock (T24/U24, Bank 65) is in
+## atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc: its port exists only with the DDR4.
 
 ## PCIe Gen3 x4 100 MHz differential reference clock (10.000 ns period)
 create_clock -name pcie_refclk -period 10.000 [get_ports pcie_refclk_p]
@@ -30,7 +27,6 @@ set_clock_groups -asynchronous \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
-	-group [get_clocks -include_generated_clocks ddr4_clk] \
 	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
 
@@ -53,15 +49,20 @@ set_false_path -to [get_ports {led[*]}]
 set_property -dict { PACKAGE_PIN E15 IOSTANDARD LVCMOS18 } [get_ports fan_pwm]
 set_false_path -to [get_ports fan_pwm]
 
-## HDMI0 direct TMDS output (Bank 65 shares VCCO=1.2V with DDR4)
+## HDMI0 direct TMDS output (Bank 65; the schematic's HDMI1): 100 nF AC
+## coupling to the connector, 51 ohm bias there.  LVDS (current drive), as in
+## the board vendor's HDMI example; Vivado takes the bank as 1.8 V for the
+## LVDS outputs (the board's VCCO_65 is 1.2 V), so no 1.2 V standard may share
+## Bank 65 with them: the DDR4 (T24/U24 and the rest of the bank) is
+## constrained only with the DDR4 (atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc).
 set_property PACKAGE_PIN T25 [get_ports hdmi_tmds_clk_p]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports hdmi_tmds_clk_p]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports hdmi_tmds_clk_n]
+set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_p]
+set_property IOSTANDARD LVDS [get_ports hdmi_tmds_clk_n]
 set_property PACKAGE_PIN N24 [get_ports {hdmi_tmds_p[0]}]
 set_property PACKAGE_PIN V24 [get_ports {hdmi_tmds_p[1]}]
 set_property PACKAGE_PIN V23 [get_ports {hdmi_tmds_p[2]}]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_p[*]}]
-set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_n[*]}]
+set_property IOSTANDARD LVDS [get_ports {hdmi_tmds_p[*]}]
+set_property IOSTANDARD LVDS [get_ports {hdmi_tmds_n[*]}]
 set_property -dict { PACKAGE_PIN Y16 IOSTANDARD LVCMOS33 } [get_ports hdmi_oe]
 set_false_path -to [get_ports {hdmi_tmds_p[*] hdmi_tmds_n[*] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe}]
 
