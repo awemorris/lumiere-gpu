@@ -15,12 +15,12 @@ set_property IOSTANDARD LVCMOS12 [get_ports cpu_reset]
 set_clock_groups -asynchronous \
 	-group [get_clocks -include_generated_clocks ddr4_clk] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \
-	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1 || NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2 || NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
 	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
+## The serializer pairs are grouped as in atg_xcku5p_top.xdc (groups add up,
+## so a split pair here would make the handoff asynchronous again).
 
 ## DDR4 SDRAM (2x MT40A256M16GE-075E, 32-bit DQ)
 set_property PACKAGE_PIN AD24 [get_ports {ddr4_dq[0]}]

@@ -23,12 +23,24 @@ create_clock -name tck -period 33.333 [get_pins -hier -filter {NAME =~ *jtag/bsc
 ## Asynchronous clock domain groups
 set_clock_groups -asynchronous \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \
-	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
-	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1 || NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT2 || NAME =~ *clocks/mmcm_g/CLKOUT4}]] \
 	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
+
+## Serializer handoff (pclk -> pclk_5x).  The 640x480 pair (CLKOUT1 25 MHz,
+## CLKOUT3 125 MHz) and the 720p pair (CLKOUT2 75 MHz, CLKOUT4 375 MHz) come
+## from one MMCM with aligned edges, so each pair is one timed group: the
+## toggle into tmds_tog_s[0] is checked as a single-cycle path, and the encoder
+## word is taken by tmds_sh at least two pclk_5x cycles after it changes.
+## -quiet keeps builds without the display controller free of empty-match
+## warnings.
+set_multicycle_path -quiet -setup 2 -end \
+	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1 || NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
+	-to [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
+set_multicycle_path -quiet -hold 1 -end \
+	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1 || NAME =~ *clocks/mmcm_g/CLKOUT2}]] \
+	-to [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
 
 ## System reset button K4 (KEY_PL3, P19 in Bank 65; active-high to the MMCM
 ## and the resets).  The button pulls the pin to +1.2 V through 1 kohm and a
