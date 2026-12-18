@@ -48,7 +48,8 @@ module atg_dc_dma #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter LFIFO_LOG2 = 5	/* 32 entries (ws001-p038) */
+	parameter LFIFO_LOG2 = 5,	/* 32 entries (ws001-p038) */
+	parameter FIXED_VGA = 0	/* 640x480 32-bpp scanout only (no RGB565 unpack) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -90,6 +91,9 @@ module atg_dc_dma #(
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
 	input wire rsp_error
 );
+
+	/* FIXED_VGA: RGB565 is never selected (the fetch length is the 32-bpp one). */
+	wire nfx16 = (FIXED_VGA == 0);
 	localparam LW = LINE_BYTES * 8;
 	localparam AW = ADDR_W - LINE_SHIFT;
 	localparam [LFIFO_LOG2:0] LFIFO = 1 << LFIFO_LOG2;
@@ -470,11 +474,11 @@ module atg_dc_dma #(
 	wire [15:0] nl_last_16 = {rb_lo_nz16_d1[1] ? rb_hi_16[15:8] : rb_hi_16_m1[15:8], rb_lo_nz16_d1[0] ? rb_hi_16[7:0] : rb_hi_16_m1[7:0]};
 	wire [15:0] nl_m2_32   = {rb_lo_nz32_d1[3] ? rb_hi_32_m1[15:8] : rb_hi_32_m2[15:8], rb_lo_nz32_d1[2] ? rb_hi_32_m1[7:0] : rb_hi_32_m2[7:0]};
 	wire [15:0] nl_m2_16   = {rb_lo_nz16_d1[3] ? rb_hi_16_m1[15:8] : rb_hi_16_m2[15:8], rb_lo_nz16_d1[2] ? rb_hi_16_m1[7:0] : rb_hi_16_m2[7:0]};
-	assign calc_nl_last = {fmt_is16_lh ? nl_last_16[15:8] : nl_last_32[15:8], fmt_is16_ll ? nl_last_16[7:0] : nl_last_32[7:0]};
-	assign calc_nl_m2   = {fmt_is16_mh ? nl_m2_16[15:8]   : nl_m2_32[15:8],   fmt_is16_ml ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
+	assign calc_nl_last = {(nfx16 && fmt_is16_lh) ? nl_last_16[15:8] : nl_last_32[15:8], (nfx16 && fmt_is16_ll) ? nl_last_16[7:0] : nl_last_32[7:0]};
+	assign calc_nl_m2   = {(nfx16 && fmt_is16_mh) ? nl_m2_16[15:8]   : nl_m2_32[15:8],   (nfx16 && fmt_is16_ml) ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
 	wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz32_d1[4]);
 	wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz16_d1[4]);
-	assign nl_is_1 = fmt_is16_n ? nl_is_1_16 : nl_is_1_32;
+	assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
 `else
 	wire [15:0] rb_hi_32_m1, rb_hi_32_m2, rb_hi_16_m1, rb_hi_16_m2;
 	wire [15:0] row_co_unused_v;
@@ -515,11 +519,11 @@ module atg_dc_dma #(
 	wire [15:0] nl_last_16 = {lnz16_lh ? rb_hi_16[15:8]    : rb_hi_16_m1[15:8], lnz16_ll ? rb_hi_16[7:0]    : rb_hi_16_m1[7:0]};
 	wire [15:0] nl_m2_32   = {lnz32_mh ? rb_hi_32_m1[15:8] : rb_hi_32_m2[15:8], lnz32_ml ? rb_hi_32_m1[7:0] : rb_hi_32_m2[7:0]};
 	wire [15:0] nl_m2_16   = {lnz16_mh ? rb_hi_16_m1[15:8] : rb_hi_16_m2[15:8], lnz16_ml ? rb_hi_16_m1[7:0] : rb_hi_16_m2[7:0]};
-	assign calc_nl_last = {fmt_is16_lh ? nl_last_16[15:8] : nl_last_32[15:8], fmt_is16_ll ? nl_last_16[7:0] : nl_last_32[7:0]};
-	assign calc_nl_m2   = {fmt_is16_mh ? nl_m2_16[15:8]   : nl_m2_32[15:8],   fmt_is16_ml ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
+	assign calc_nl_last = {(nfx16 && fmt_is16_lh) ? nl_last_16[15:8] : nl_last_32[15:8], (nfx16 && fmt_is16_ll) ? nl_last_16[7:0] : nl_last_32[7:0]};
+	assign calc_nl_m2   = {(nfx16 && fmt_is16_mh) ? nl_m2_16[15:8]   : nl_m2_32[15:8],   (nfx16 && fmt_is16_ml) ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
 	wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz_32);
 	wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz_16);
-	assign nl_is_1 = fmt_is16_n ? nl_is_1_16 : nl_is_1_32;
+	assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
 `endif
 
 	/* Requests. */
@@ -1762,50 +1766,37 @@ module atg_dc_dma #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	localparam NUM_BUFS = NUM_L_SLICES * 4;
-	localparam NUM_TREE = (NUM_BUFS + 15) / 16;
-	wire [NUM_BUFS-1:0] keep_b;
-	wire [NUM_BUFS-1:0] l_pop_b;
-	wire [NUM_BUFS-1:0] rsp_error_b;
-
-	wire [NUM_TREE-1:0] keep_tree;
-	wire [NUM_TREE-1:0] l_pop_tree;
-	wire [NUM_TREE-1:0] rsp_error_tree;
-	genvar gti;
-	generate
-		for (gti = 0; gti < NUM_TREE; gti = gti + 1) begin : g_slice_tree
-			assign keep_tree[gti] = keep;
-			assign l_pop_tree[gti] = l_pop;
-			assign rsp_error_tree[gti] = rsp_err_ctl;
+	/*
+	 * The line FIFO in KU_NBANK banks of distributed RAM (RAM32M16), each with
+	 * its own copy of the pointers (fanout); the response's data is written
+	 * as it came, an error response only marks its line in l_err_mem, and
+	 * that line's pixels are made 0 after the unpacker's multiplexer (32
+	 * bits, not 512).  No reset on the memories (their entries are written
+	 * before they are read).
+	 */
+	localparam integer KU_NBANK = 8;
+	localparam integer KU_BW = LW / KU_NBANK;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [LFIFO_LOG2-1:0] s_wp_e, s_rp_e;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			s_wp_e <= {LFIFO_LOG2{1'b0}};
+			s_rp_e <= {LFIFO_LOG2{1'b0}};
+		end else if (abort_t1) begin
+			s_wp_e <= {LFIFO_LOG2{1'b0}};
+			s_rp_e <= {LFIFO_LOG2{1'b0}};
+		end else begin
+			if (keep)
+				s_wp_e <= l_wp_next[LFIFO_LOG2-1:0];
+			if (l_pop)
+				s_rp_e <= l_rp_p1[LFIFO_LOG2-1:0];
 		end
-	endgenerate
-
-	genvar gki;
-	generate
-		for (gki = 0; gki < NUM_BUFS; gki = gki + 1) begin : g_slice_bufs
-			assign keep_b[gki] = keep_tree[gki / 16];
-			assign l_pop_b[gki] = l_pop_tree[gki / 16];
-			assign rsp_error_b[gki] = rsp_error_tree[gki / 16];
-		end
-	endgenerate
-
-	wire [LFIFO_LOG2-1:0] l_wp_tree [0:NUM_TREE-1];
-	wire [LFIFO_LOG2-1:0] l_rp_tree [0:NUM_TREE-1];
-	genvar gptr;
-	generate
-		for (gptr = 0; gptr < NUM_TREE; gptr = gptr + 1) begin : g_ptr_tree
-			assign l_wp_tree[gptr][0] = l_wp_next[0];
-			assign l_wp_tree[gptr][1] = l_wp_next[1];
-			assign l_wp_tree[gptr][2] = l_wp_next[2];
-			assign l_wp_tree[gptr][3] = l_wp_next[3];
-			assign l_wp_tree[gptr][4] = l_wp_next[4];
-			assign l_rp_tree[gptr][0] = l_rp_p1[0];
-			assign l_rp_tree[gptr][1] = l_rp_p1[1];
-			assign l_rp_tree[gptr][2] = l_rp_p1[2];
-			assign l_rp_tree[gptr][3] = l_rp_p1[3];
-			assign l_rp_tree[gptr][4] = l_rp_p1[4];
-		end
-	endgenerate
+	end
+	(* ram_style = "distributed" *) reg l_err_mem [0:LFIFO-1];
+	always @(posedge clk) begin
+		if (keep)
+			l_err_mem[s_wp_e] <= rsp_err_ctl;
+	end
+	wire l_err_ku = l_err_mem[s_rp_e];
 `elsif SYNTH_ASIC
 	wire [4:0] l_pop_v;
 	wire [21:0] push_v;
@@ -1874,14 +1865,6 @@ module atg_dc_dma #(
 			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_ab_lgt (.I0(abort_t1), .O(abort_lg_tree[galg]));
 		end
 	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire [7:0] abort_lg_tree;
-	genvar galg;
-	generate
-		for (galg = 0; galg < 8; galg = galg + 1) begin : g_ab_lg_tree
-			assign abort_lg_tree[galg] = abort_t1;
-		end
-	endgenerate
 `endif
 
 `ifdef SYNTH_ASIC
@@ -1918,6 +1901,33 @@ module atg_dc_dma #(
 		end
 	end
 	endgenerate
+`elsif SYNTH_KINTEX_ULTRASCALE
+	genvar gkb;
+	generate
+	for (gkb = 0; gkb < KU_NBANK; gkb = gkb + 1) begin : g_l_bank
+		(* keep = "true", equivalent_register_removal = "no" *) reg [LFIFO_LOG2-1:0] s_wp_b, s_rp_b;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				s_wp_b <= {LFIFO_LOG2{1'b0}};
+				s_rp_b <= {LFIFO_LOG2{1'b0}};
+			end else if (abort_t1) begin
+				s_wp_b <= {LFIFO_LOG2{1'b0}};
+				s_rp_b <= {LFIFO_LOG2{1'b0}};
+			end else begin
+				if (keep)
+					s_wp_b <= l_wp_next[LFIFO_LOG2-1:0];
+				if (l_pop)
+					s_rp_b <= l_rp_p1[LFIFO_LOG2-1:0];
+			end
+		end
+		(* ram_style = "distributed" *) reg [KU_BW-1:0] l_mem [0:LFIFO-1];
+		always @(posedge clk) begin
+			if (keep)
+				l_mem[s_wp_b] <= rsp_rdata_q[gkb*KU_BW +: KU_BW];
+		end
+		assign l_data[gkb*KU_BW +: KU_BW] = l_mem[s_rp_b];
+	end
+	endgenerate
 `else
 	genvar igrp;
 	generate
@@ -1925,54 +1935,6 @@ module atg_dc_dma #(
 `ifdef SYNTH_KINTEX7
 		wire abort_grp;
 		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_ab_grp (.I0(abort_lg_tree[igrp / 16]), .O(abort_grp));
-		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_wp_r;
-		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_rp_r;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s_wp_r <= {LFIFO_LOG2{1'b0}};
-				s_rp_r <= {LFIFO_LOG2{1'b0}};
-			end else if (abort_grp) begin
-				s_wp_r <= {LFIFO_LOG2{1'b0}};
-				s_rp_r <= {LFIFO_LOG2{1'b0}};
-			end else begin
-				if (keep_b[igrp])
-					s_wp_r <= l_wp_tree[igrp / 16];
-				if (l_pop_b[igrp])
-					s_rp_r <= l_rp_tree[igrp / 16];
-			end
-		end
-
-		RAM32X1D u_ram0 (
-			.WCLK(clk), .WE(keep_b[igrp]),
-			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 0]),
-			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 0])
-		);
-		RAM32X1D u_ram1 (
-			.WCLK(clk), .WE(keep_b[igrp]),
-			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 1]),
-			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 1])
-		);
-		RAM32X1D u_ram2 (
-			.WCLK(clk), .WE(keep_b[igrp]),
-			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 2]),
-			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 2])
-		);
-		RAM32X1D u_ram3 (
-			.WCLK(clk), .WE(keep_b[igrp]),
-			.D(rsp_error_b[igrp] ? 1'b0 : rsp_rdata_q[igrp*4 + 3]),
-			.A0(s_wp_r[0]), .A1(s_wp_r[1]), .A2(s_wp_r[2]), .A3(s_wp_r[3]), .A4(s_wp_r[4]),
-			.DPRA0(s_rp_r[0]), .DPRA1(s_rp_r[1]), .DPRA2(s_rp_r[2]), .DPRA3(s_rp_r[3]), .DPRA4(s_rp_r[4]),
-			.SPO(), .DPO(l_data[igrp*4 + 3])
-		);
-`elsif SYNTH_KINTEX_ULTRASCALE
-		wire abort_grp;
-		assign abort_grp = abort_lg_tree[igrp / 16];
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_wp_r;
 		(* max_fanout = 16 *) reg [LFIFO_LOG2-1:0] s_rp_r;
 		always @(posedge clk or negedge rst_n) begin
@@ -2040,12 +2002,18 @@ module atg_dc_dma #(
 	reg up_active;
 	reg [15:0] up_row, up_x;
 	(* max_fanout = 16 *) reg [5:0] up_idx;
-	wire [5:0] ppl = f_16 ? PPL16 : PPL32;
+	/* FIXED_VGA: 32 bpp only, so the RGB565 paths are constant and trimmed. */
+	wire f_16_u = (FIXED_VGA != 0) ? 1'b0 : f_16;
+	wire f_16_lo0_u = (FIXED_VGA != 0) ? 1'b0 : f_16_lo0;
+	wire f_16_lo1_u = (FIXED_VGA != 0) ? 1'b0 : f_16_lo1;
+	wire f_16_hi0_u = (FIXED_VGA != 0) ? 1'b0 : f_16_hi0;
+	wire f_16_hi1_u = (FIXED_VGA != 0) ? 1'b0 : f_16_hi1;
+	wire [5:0] ppl = f_16_u ? PPL16 : PPL32;
 	wire push = px_valid && px_ready;
 	wire [15:0] calc_w_last, calc_w_m2;
 	reg [15:0] f_w_last, f_w_m2;
-	wire [5:0] ppl_last = f_16 ? PPL16_LAST : PPL32_LAST;
-	wire [5:0] ppl_m2   = f_16 ? PPL16_M2   : PPL32_M2;
+	wire [5:0] ppl_last = f_16_u ? PPL16_LAST : PPL32_LAST;
+	wire [5:0] ppl_m2   = f_16_u ? PPL16_M2   : PPL32_M2;
 	wire [7:0] up_co_unused;
 `ifdef SYNTH_ASIC
 	wire [3:0] wl_n0, wl_n1, wl_n2, wl_n3, wm_n0, wm_n1, wm_n2, wm_n3;
@@ -2362,18 +2330,25 @@ module atg_dc_dma #(
 
 `ifndef SYNTH_ASIC
 	assign l_pop = push && (row_end_pop || ppl_match);
-	assign px_data[1:0]   = f_16_lo0 ? l_data[{up_idx_d0a[LINE_SHIFT-2:0], 4'd0}  +: 2] : l_data[{up_idx_d0a[LINE_SHIFT-3:0], 5'd0}  +: 2];
-	assign px_data[3:2]   = f_16_lo0 ? l_data[{up_idx_d0b[LINE_SHIFT-2:0], 4'd2}  +: 2] : l_data[{up_idx_d0b[LINE_SHIFT-3:0], 5'd2}  +: 2];
-	assign px_data[5:4]   = f_16_lo0 ? l_data[{up_idx_d0c[LINE_SHIFT-2:0], 4'd4}  +: 2] : l_data[{up_idx_d0c[LINE_SHIFT-3:0], 5'd4}  +: 2];
-	assign px_data[7:6]   = f_16_lo0 ? l_data[{up_idx_d0d[LINE_SHIFT-2:0], 4'd6}  +: 2] : l_data[{up_idx_d0d[LINE_SHIFT-3:0], 5'd6}  +: 2];
-	assign px_data[9:8]   = f_16_lo1 ? l_data[{up_idx_d1a[LINE_SHIFT-2:0], 4'd8}  +: 2] : l_data[{up_idx_d1a[LINE_SHIFT-3:0], 5'd8}  +: 2];
-	assign px_data[11:10] = f_16_lo1 ? l_data[{up_idx_d1b[LINE_SHIFT-2:0], 4'd10} +: 2] : l_data[{up_idx_d1b[LINE_SHIFT-3:0], 5'd10} +: 2];
-	assign px_data[13:12] = f_16_lo1 ? l_data[{up_idx_d1c[LINE_SHIFT-2:0], 4'd12} +: 2] : l_data[{up_idx_d1c[LINE_SHIFT-3:0], 5'd12} +: 2];
-	assign px_data[15:14] = f_16_lo1 ? l_data[{up_idx_d1d[LINE_SHIFT-2:0], 4'd14} +: 2] : l_data[{up_idx_d1d[LINE_SHIFT-3:0], 5'd14} +: 2];
-	assign px_data[19:16] = f_16_hi0 ? 4'd0 : l_data[{up_idx_d2a[LINE_SHIFT-3:0], 5'd16} +: 4];
-	assign px_data[23:20] = f_16_hi0 ? 4'd0 : l_data[{up_idx_d2b[LINE_SHIFT-3:0], 5'd20} +: 4];
-	assign px_data[27:24] = f_16_hi1 ? 4'd0 : l_data[{up_idx_d3a[LINE_SHIFT-3:0], 5'd24} +: 4];
-	assign px_data[31:28] = f_16_hi1 ? 4'd0 : l_data[{up_idx_d3b[LINE_SHIFT-3:0], 5'd28} +: 4];
+	wire [31:0] px_data_mx;
+	assign px_data_mx[1:0]   = f_16_lo0_u ? l_data[{up_idx_d0a[LINE_SHIFT-2:0], 4'd0}  +: 2] : l_data[{up_idx_d0a[LINE_SHIFT-3:0], 5'd0}  +: 2];
+	assign px_data_mx[3:2]   = f_16_lo0_u ? l_data[{up_idx_d0b[LINE_SHIFT-2:0], 4'd2}  +: 2] : l_data[{up_idx_d0b[LINE_SHIFT-3:0], 5'd2}  +: 2];
+	assign px_data_mx[5:4]   = f_16_lo0_u ? l_data[{up_idx_d0c[LINE_SHIFT-2:0], 4'd4}  +: 2] : l_data[{up_idx_d0c[LINE_SHIFT-3:0], 5'd4}  +: 2];
+	assign px_data_mx[7:6]   = f_16_lo0_u ? l_data[{up_idx_d0d[LINE_SHIFT-2:0], 4'd6}  +: 2] : l_data[{up_idx_d0d[LINE_SHIFT-3:0], 5'd6}  +: 2];
+	assign px_data_mx[9:8]   = f_16_lo1_u ? l_data[{up_idx_d1a[LINE_SHIFT-2:0], 4'd8}  +: 2] : l_data[{up_idx_d1a[LINE_SHIFT-3:0], 5'd8}  +: 2];
+	assign px_data_mx[11:10] = f_16_lo1_u ? l_data[{up_idx_d1b[LINE_SHIFT-2:0], 4'd10} +: 2] : l_data[{up_idx_d1b[LINE_SHIFT-3:0], 5'd10} +: 2];
+	assign px_data_mx[13:12] = f_16_lo1_u ? l_data[{up_idx_d1c[LINE_SHIFT-2:0], 4'd12} +: 2] : l_data[{up_idx_d1c[LINE_SHIFT-3:0], 5'd12} +: 2];
+	assign px_data_mx[15:14] = f_16_lo1_u ? l_data[{up_idx_d1d[LINE_SHIFT-2:0], 4'd14} +: 2] : l_data[{up_idx_d1d[LINE_SHIFT-3:0], 5'd14} +: 2];
+	assign px_data_mx[19:16] = f_16_hi0_u ? 4'd0 : l_data[{up_idx_d2a[LINE_SHIFT-3:0], 5'd16} +: 4];
+	assign px_data_mx[23:20] = f_16_hi0_u ? 4'd0 : l_data[{up_idx_d2b[LINE_SHIFT-3:0], 5'd20} +: 4];
+	assign px_data_mx[27:24] = f_16_hi1_u ? 4'd0 : l_data[{up_idx_d3a[LINE_SHIFT-3:0], 5'd24} +: 4];
+	assign px_data_mx[31:28] = f_16_hi1_u ? 4'd0 : l_data[{up_idx_d3b[LINE_SHIFT-3:0], 5'd28} +: 4];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* A line of an error response is shown black (its data was written as it came). */
+	assign px_data = l_err_ku ? 32'd0 : px_data_mx;
+`else
+	assign px_data = px_data_mx;
+`endif
 `endif
 
 	/* Pipelined pixel accumulator (Rule 1 & Rule 4) */
