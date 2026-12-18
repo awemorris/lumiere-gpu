@@ -825,7 +825,7 @@ module atg_su_xu #(
 	wire [39:0] atn_full_lo = xu_atan(step_tab_atn_lo);
 	wire [39:0] atn_full_hi = xu_atan(step_tab_atn_hi);
 	wire [39:0] atn = {atn_full_hi[39:20], atn_full_lo[19:0]};
-	(* rom_style = "distributed", ram_style = "distributed" *) wire [39:0] atn_r;
+	(* rom_style = "distributed" *) wire [39:0] atn_r;
 	wire [10:0] lue;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *)
