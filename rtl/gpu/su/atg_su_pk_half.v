@@ -480,12 +480,18 @@ module atg_su_pk_half #(
 		for (gmk = 0; gmk < 6; gmk = gmk + 1) begin : g_mbk
 			wire uhb_k_lo  = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]) && en_post_pkh7[gmk];
 			wire uhb_k_hi  = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]) && en_post_pkh7[6 + gmk];
-			wire hbez_k    = hb_ez && ((gmk < 4) ? en_post_pkh7[12 + gmk] : en_post_pkh5[14 + gmk - 4]);
+			wire hbez_en;
+			if (gmk < 4) begin : g_hbez_lo
+				assign hbez_en = en_post_pkh7[12 + gmk];
+			end else begin : g_hbez_hi
+				assign hbez_en = en_post_pkh5[14 + gmk - 4];
+			end
+			wire hbez_k    = hb_ez && hbez_en;
 			wire hbnz_k_lo = uhb_k_lo && !hbez_k;
 			wire hbnz_k_hi = uhb_k_hi && !hbez_k;
 			wire ib_lo = (o_is_int_b == ATG_PK_IADD2[3:0] || o_is_int_b == ATG_PK_ISUB2[3:0] || o_is_int_b == ATG_PK_IMUL2[3:0]) && en_post_pkh2[gmk];
 			wire ib_hi = (o_is_int_b == ATG_PK_IADD2[3:0] || o_is_int_b == ATG_PK_ISUB2[3:0] || o_is_int_b == ATG_PK_IMUL2[3:0]) && en_post_pkh2[6 + gmk];
-			wire [10:0] mb_k = {hbnz_k_hi, hbnz_k_hi ? hb[9:5] : 5'd0, hbnz_k_lo ? hb[4:0] : 5'd0};
+			wire [10:0] mb_k = {!(uhb_k_hi && hbez_k), hbnz_k_hi ? hb[9:5] : 5'd0, hbnz_k_lo ? hb[4:0] : 5'd0};
 			assign s0_mul_b_k[gmk] = {ib_hi ? hb[15:8] : {5'd0, mb_k[10:8]}, ib_lo ? hb[7:0] : mb_k[7:0]};
 		end
 `endif
@@ -544,8 +550,13 @@ module atg_su_pk_half #(
 			s1_mul_a   <= s0_is_int_a ? ha : {5'd0, s0_ma};
 			s1_mul_b   <= s0_is_int_b ? hb : {5'd0, s0_mb};
 `else
+`ifdef SYNTH_ASIC
 			s1_mul_a  <= 16'd0;
 			s1_mul_b  <= 16'd0;
+`else
+			s1_mul_a  <= {s0_is_int_a_hi ? ha[15:8] : {5'd0, s0_ma[10:8]}, s0_is_int_a_lo ? ha[7:0] : s0_ma[7:0]};
+			s1_mul_b  <= {s0_is_int_b_hi ? hb[15:8] : {5'd0, s0_mb[10:8]}, s0_is_int_b_lo ? hb[7:0] : s0_mb[7:0]};
+`endif
 			s1_mul_a0 <= s0_mul_a_k[0];
 			s1_mul_a1 <= s0_mul_a_k[1];
 			s1_mul_a2 <= s0_mul_a_k[2];

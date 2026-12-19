@@ -4253,6 +4253,10 @@ module atg_su_xu #(
 					li <= after_q_0;
 					li_rq_0 <= after_q_0;
 					li_rq_1 <= after_q_0;
+					li_lx_b0_r <= after_q_0;
+					li_lx_b1_r <= after_q_1;
+					li_lx_b2_r <= after_q_2;
+					li_lx_b3_r <= after_q_3;
 					st <= LOAD;
 					st_cs <= LOAD;
 					st_g <= LOAD;

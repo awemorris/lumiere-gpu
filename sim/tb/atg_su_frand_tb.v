@@ -80,7 +80,7 @@ module atg_su_frand_tb #(
 		.pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(), .pt_exp_ready(1'b1), .pt_exp_end(), .pt_exp_blk(),
 		.pt_exp_grp(), .pt_exp_word(), .pt_exp_mask(), .pt_exp_data(),
-		.tx_valid(), .tx_ready(1'b1), .tx_op(), .tx_slot(), .tx_samp_slot(), .tx_vs(),
+		.tx_valid(), .tx_ready(1'b1), .tx_op(), .tx_slot(), .tx_samp_slot(), .tx_vs(), .tx_cs(),
 		.tx_mask(), .tx_coord(), .tx_off(), .tx_tag(), .tx_last(),
 		.tr_valid(1'b0), .tr_ready(), .tr_tag(16'd0), .tr_data(512'd0), .tr_last(1'b0),
 		.ex_valid(), .ex_ready(1'b1), .ex_seq(), .ex_xy(), .ex_mask(), .ex_color(),
@@ -94,13 +94,14 @@ module atg_su_frand_tb #(
 		.i_req_line(i_req_line), .i_req_be(i_req_be), .i_req_wdata(i_req_wdata),
 		.i_req_tag(i_req_tag), .i_rsp_valid(i_rsp_valid), .i_rsp_write(i_rsp_write),
 		.i_rsp_tag(i_rsp_tag), .i_rsp_rdata(i_rsp_rdata), .i_rsp_error(i_rsp_error),
-		.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
+		.at_valid(at_valid), .at_stage(), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
 		.at_error(at_error),
 		.sa_push_valid(), .sa_push_ready(1'b1), .sa_push_data(), .sa_pop_valid(1'b0),
 		.sa_pop_ready(), .sa_pop_data({(NPHYS*32){1'b0}}), .sa_ctl_valid(), .sa_ctl_data(),
 		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
-		.busy(busy), .fault(fault), .fault_addr(fault_addr), .fsm()
+		.busy(busy), .fault(fault), .fault_kind(), .fault_addr(fault_addr),
+		.fault_stage(), .fault_wr(), .fsm()
 	);
 
 	atg_mc_atom #(.NATOM(1), .AW(1)) atom (

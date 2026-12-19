@@ -71,6 +71,10 @@
 	packh r29, r0, r1
 	ffma2 r30, r29, r29, oneh2
 	fmul2 r31, r30, r29
+	# GHCI 1.0 (§12.10.3): exp to a target of another stage raises INVALID_OP.
+	# Slot 0 (warp == 0) is the vertex warp; slots 1-3 (warp != 0) are fragment warps.
+	slt r12, zero, warp
+	bnone r12, v_exp
 	# Fragment exports: colour from every EXEC lane, depth from some lanes.
 	exp r9, 0x100
 	exp r14, 0x101
@@ -87,8 +91,9 @@
 	exp r8, 0x105
 	srli r4, r8, 8
 	exp r4, 0x105
-	# Vertex exports (a fragment warp ignores them, and a vertex warp the
-	# fragment targets): position, varyings 0 and 15, then targets that are
+	j done_exp
+v_exp:
+	# Vertex exports: position, varyings 0 and 15, then targets that are
 	# not stored (point size, varying 16 beyond VARY_WORDS).
 	exp r0, 0x000
 	exp r1, 0x001
@@ -98,4 +103,5 @@
 	exp r31, 0x01F
 	exp r9, 0x004
 	exp r9, 0x020
+done_exp:
 	end

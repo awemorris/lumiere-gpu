@@ -446,7 +446,7 @@ def assemble_one(mn, args, pc, labels):
     if mn.endswith(".sat"):
         sat, mn = True, mn[:-4]
     tex_idx_reg = False
-    if mn.endswith(".idx"):
+    if mn.endswith(".idx") and mn.startswith("tex"):
         tex_idx_reg, mn = True, mn[:-4]
     atom = None
     shared = mn.startswith("atoms.")

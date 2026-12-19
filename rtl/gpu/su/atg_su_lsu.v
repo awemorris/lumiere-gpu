@@ -441,14 +441,13 @@ module atg_su_lsu #(
 `else
 	wire [3:0] use_exec_g = {4{use_exec_raw}} & en_post_lsu38[3:0];
 	(* keep = "true" *) wire [NPHYS-1:0] amask;
+	localparam integer N_AM_S = (NPHYS + 1) / 2;
 	genvar gam;
 	generate
-		for (gam = 0; gam < 4; gam = gam + 1) begin : g_am_s
+		for (gam = 0; gam < N_AM_S; gam = gam + 1) begin : g_am_s
 			localparam integer B_LO = gam * 2;
-			if (B_LO < NPHYS) begin : g_am_b
-				localparam integer W_AM = (B_LO + 2 <= NPHYS) ? 2 : (NPHYS - B_LO);
-				assign amask[B_LO +: W_AM] = use_exec_g[gam] ? x_mask[B_LO +: W_AM] : x_mask[NPHYS + B_LO +: W_AM];
-			end
+			localparam integer W_AM = (B_LO + 2 <= NPHYS) ? 2 : (NPHYS - B_LO);
+			assign amask[B_LO +: W_AM] = use_exec_g[gam & 3] ? x_mask[B_LO +: W_AM] : x_mask[NPHYS + B_LO +: W_AM];
 		end
 	endgenerate
 `endif

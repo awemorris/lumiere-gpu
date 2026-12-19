@@ -67,6 +67,7 @@ module atg_su_opd_skip_tb;
 	wire [WARP_W-1:0] a_q_warp, q_warp;
 	wire [WARP_W*4-1:0] a_q_warp_rep;
 	reg [159:0] w_info [0:NWARPS-1];
+	reg [31:0] q_ext_r = 32'd0;
 	wire [31:0] q_exec, q_killed;
 	wire [NWARPS*GRP_W-1:0] exec_last_grp;
 	wire [NWARPS-1:0] exec_pend;
@@ -102,7 +103,7 @@ module atg_su_opd_skip_tb;
 		.r_data(rf_q2),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(96'd0),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp),
-		.q_info(w_info[a_q_warp]), .q_ext(32'd0),
+		.q_info(w_info[a_q_warp]), .q_ext(q_ext_r),
 		.q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.rq_pop(rq_pop), .rq_data({DW{1'b0}}),
@@ -368,7 +369,7 @@ module atg_su_opd_skip_tb;
 	endfunction
 
 	integer e_before, gap, k, b, t, last_g, need_g, n0_beats, n0_last;
-	reg [UOP_W-1:0] u_alu, u_exec_set, u_kill;
+	reg [UOP_W-1:0] u_alu, u_exec_set, u_exec_set_lid, u_kill;
 	reg [31:0] new_mask;
 
 	initial begin
@@ -762,6 +763,113 @@ module atg_su_opd_skip_tb;
 			errs = errs + 1;
 		end
 		if (errs == e_before) $display("PASS atg_su_opd_skip.skip_disabled");
+
+		/* ------------------------------------------------------------
+		 * Case 10: exec.set reading lid operands (109..111), gap -1..5
+		 * Under -DSYNTH_KINTEX_ULTRASCALE, lid operands add 5 extra
+		 * cycles/beat (6 cycles between beats > 3-cycle exec_pend), so
+		 * beat 6's exec_pend drains before beat 7 reaches a_wait_last.
+		 * Only group 7 turns active, so mutations removing i_exec_dirty's
+		 * a-term (gap=-1), b-term (gap=0), or exec_pend_s1 (gap=1) FAIL.
+		 * ------------------------------------------------------------ */
+		e_before = errs;
+		for (k = 0; k < 3; k = k + 1) begin
+			if (k == 0) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				/* lidz (111) with wg_x=4, wg_y=7: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
+				q_ext_r = {16'd0, 8'd7, 8'd4};
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd111, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				rf_mask_r1[0] = 32'd0;
+`else
+				/* Non-KU multi-D lidz (atg_su_opd.v:1068-1071) is 1-beat stale
+				 * (known failure, see atg_su_ids_tb.v:22-24); put lidz in rs2
+				 * and drive grp 7 active via r1 so opd_skip + lid111 is still tested. */
+				q_ext_r = {16'd0, 8'd7, 8'd4};
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd111, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				rf_mask_r1[0] = 32'h8000_0000;
+`endif
+			end else if (k == 1) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				/* lidy (110) with wg_x=28, wg_y=2: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
+				q_ext_r = {16'd0, 8'd2, 8'd28};
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd110, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				rf_mask_r1[0] = 32'd0;
+`else
+				/* Same known non-KU multi-D lidy staleness: put lidy in rs2. */
+				q_ext_r = {16'd0, 8'd2, 8'd28};
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd110, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				rf_mask_r1[0] = 32'h8000_0000;
+`endif
+			end else begin
+				/* lidx (109) in rs2 triggers a_uses_lid_w; rs1=r1 sets grp 7 only */
+				q_ext_r = {16'd0, 8'd1, 8'd32};
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd109, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				rf_mask_r1[0] = 32'h8000_0000;
+			end
+			need_g = 7;
+
+			/* gap = -1: back-to-back load on exec.set's a_wait_last (tests i_exec_dirty a-term) */
+			init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
+			w_info[0][ATG_WI_LID +: 8] = 8'd0;
+			cap_n = 0;
+			@(negedge clk);
+			i_valid = 1'b1; i_warp = 2'd0; i_pc = 16'h0300 + k[15:0]; i_uop = u_exec_set_lid;
+			while (!i_ready) @(negedge clk);
+			@(negedge clk);
+			i_pc = 16'h0310 + k[15:0]; i_uop = u_alu;
+			while (!i_ready) @(negedge clk);
+			@(negedge clk);
+			i_valid = 1'b0;
+			t = 0;
+			while ((cap_n < 9 || !cap_last[cap_n - 1]) && t < 160) begin @(negedge clk); t = t + 1; end
+			repeat (4) @(negedge clk);
+			last_g = -1;
+			for (b = 0; b < cap_n; b = b + 1)
+				if (cap_pc[b] == (16'h0310 + k[15:0]))
+					last_g = cap_grp[b];
+			if (last_g < need_g) begin
+				$display("FAIL atg_su_opd_skip.exec_lid_gap-1 k=%0d: last_g=%0d < need_g=%0d", k, last_g, need_g);
+				errs = errs + 1;
+			end
+
+			/* gap = 0..5 from exec.set's x_valid && x_last to ALU load */
+			for (gap = 0; gap <= 5; gap = gap + 1) begin
+				init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
+				w_info[0][ATG_WI_LID +: 8] = 8'd0;
+				cap_n = 0;
+				@(negedge clk);
+				i_valid = 1'b1; i_warp = 2'd0; i_pc = 16'h0320 + k[15:0] * 16'd8 + gap[15:0]; i_uop = u_exec_set_lid;
+				while (!i_ready) @(negedge clk);
+				@(negedge clk);
+				i_valid = 1'b0;
+				t = 0;
+				while (!(x_valid && x_last && x_pc == (16'h0320 + k[15:0] * 16'd8 + gap[15:0])) && t < 120) begin
+					@(negedge clk);
+					t = t + 1;
+				end
+				repeat (gap) @(negedge clk);
+				i_valid = 1'b1; i_warp = 2'd0; i_pc = 16'h0360 + k[15:0] * 16'd8 + gap[15:0]; i_uop = u_alu;
+				if (!i_ready) begin
+					$display("FAIL atg_su_opd_skip.exec_lid_gap%0d k=%0d: i_ready=0 unexpectedly", gap, k);
+					errs = errs + 1;
+				end
+				@(negedge clk);
+				i_valid = 1'b0;
+				t = 0;
+				while ((cap_n < 9 || !cap_last[cap_n - 1]) && t < 160) begin @(negedge clk); t = t + 1; end
+				repeat (4) @(negedge clk);
+				last_g = -1;
+				for (b = 0; b < cap_n; b = b + 1)
+					if (cap_pc[b] == (16'h0360 + k[15:0] * 16'd8 + gap[15:0]))
+						last_g = cap_grp[b];
+				if (last_g < need_g) begin
+					$display("FAIL atg_su_opd_skip.exec_lid_gap%0d k=%0d: last_g=%0d < need_g=%0d", gap, k, last_g, need_g);
+					errs = errs + 1;
+				end
+			end
+		end
+		q_ext_r = 32'd0;
+		if (errs == e_before) $display("PASS atg_su_opd_skip.exec_lid_hazard_gaps");
 
 		if (errs == 0)
 			$display("PASS atg_su_opd_skip");

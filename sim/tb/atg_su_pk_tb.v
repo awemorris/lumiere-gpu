@@ -170,6 +170,7 @@ module atg_su_pk_tb;
 		err_s = 0;
 		ns_out = 0;
 		wait (rst_n);
+		@(posedge clk);
 		for (is = 0; is < NV; is = is + 1) begin
 			@(negedge clk);
 			xs_valid = 1'b1;
@@ -260,6 +261,7 @@ module atg_su_pk_tb;
 		$readmemh("sim/tb/su/pk_vec.hex", vec);
 		repeat (3) @(posedge clk);
 		rst_n = 1'b1;
+		@(posedge clk);
 		for (i = 0; i < NV; i = i + 1) begin
 			@(negedge clk);
 			x_valid = 1'b1;
