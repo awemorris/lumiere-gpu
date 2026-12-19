@@ -487,7 +487,7 @@ module atg_su_sched #(
 		for (gfa_r = 0; gfa_r < 10; gfa_r = gfa_r + 1) begin : g_fa_ctl
 			wire cs_b_f  = cs_act_fa[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r];
 			wire fl_r_f  = (HAS_GFX != 0) && fl_req && !fl_wait_fa[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
-			wire vl_r_f  = (HAS_GFX != 0) && vl_req && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok_fa_unused[gfa_r]) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
+			wire vl_r_f  = (HAS_GFX != 0) && vl_req && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
 			assign fl_g_fa[gfa_r]      = fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 			assign vl_g_fa[gfa_r]      = vl_r_f && !fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 			assign any_fl_vl_fa[gfa_r] = (fl_r_f || vl_r_f) && !launching_vg_fa[gfa_r] && !cs_b_f;
@@ -725,13 +725,13 @@ module atg_su_sched #(
 				wire [3:0] fix_oh  = shv ? shoh : slwoh;
 				wire [WARP_W-1:0] fixed_w = shv ? shw : slw;
 				wire [3:0] gto_oh  = {w3_win, w2_win, w1_win, w0_win};
-				assign fsel_arr[gsel*WARP_W +: WARP_W] = (gsel == 0) ? (s_uf_sel ? fixed_w : {(!w0_win && !w1_win), (!w0_win && !w2_win)}) : {WARP_W{1'b0}};
+				assign fsel_arr[gsel*WARP_W +: WARP_W] = s_uf_sel ? fixed_w : {(!w0_win && !w1_win), (!w0_win && !w2_win)};
 				assign fsel_v_arr[gsel]                 = shv || (|sc);
 				assign fix_mux_arr[gsel*NWARPS +: NWARPS]  = (gsel == 0) ? {NWARPS{1'b0}} : fix_oh;
 				assign cand_sel_arr[gsel*NWARPS +: NWARPS] = (gsel == 0) ? {NWARPS{1'b0}} : gto_oh;
 				assign ufm_lo_arr[gsel]                    = s_uf_lo;
 				assign ufm_hi_arr[gsel]                    = s_uf_hi;
-				assign fsel_oh_arr[gsel*NWARPS +: NWARPS]  = (gsel == 0) ? (s_uf_oh ? fix_oh : gto_oh) : {NWARPS{1'b0}};
+				assign fsel_oh_arr[gsel*NWARPS +: NWARPS]  = s_uf_oh ? fix_oh : gto_oh;
 			end else begin : g_sel_rr
 				wire [NWARPS-1:0] cand_hi = sc & sr;
 				wire [NWARPS-1:0] win_lo_1h, win_hi_1h;
@@ -743,22 +743,18 @@ module atg_su_sched #(
 					assign win_hi_1h[grr] = cand_hi[grr] && !(|cand_hi[grr-1:0]);
 				end
 				wire [NWARPS-1:0] win_rr_1h = (|cand_hi) ? win_hi_1h : win_lo_1h;
-				wire [NWARPS-1:0] s_foh     = (gsel == 0) ? ((shv && en_post_r7[0]) ? shoh : win_rr_1h) : {NWARPS{1'b0}};
+				wire [NWARPS-1:0] s_foh     = (shv && en_post_r7[gsel]) ? shoh : win_rr_1h;
 				assign fix_mux_arr[gsel*NWARPS +: NWARPS]  = (gsel == 0) ? {NWARPS{1'b0}} : shoh;
 				assign cand_sel_arr[gsel*NWARPS +: NWARPS] = (gsel == 0) ? {NWARPS{1'b0}} : win_rr_1h;
 				assign ufm_lo_arr[gsel]                    = shv && en_post_r7[4 + gsel];
 				assign ufm_hi_arr[gsel]                    = shv && en_post_r7[8 + gsel];
 				assign fsel_oh_arr[gsel*NWARPS +: NWARPS]  = s_foh;
 				for (gpb = 0; gpb < WARP_W; gpb = gpb + 1) begin : g_bin
-					if (gsel == 0) begin : g_bin0
-						wire [NWARPS-1:0] bmask;
-						for (grr = 0; grr < NWARPS; grr = grr + 1) begin : g_bm
-							assign bmask[grr] = s_foh[grr] && grr[gpb];
-						end
-						assign fsel_arr[gsel*WARP_W + gpb] = |bmask;
-					end else begin : g_binz
-						assign fsel_arr[gsel*WARP_W + gpb] = 1'b0;
+					wire [NWARPS-1:0] bmask;
+					for (grr = 0; grr < NWARPS; grr = grr + 1) begin : g_bm
+						assign bmask[grr] = s_foh[grr] && grr[gpb];
 					end
+					assign fsel_arr[gsel*WARP_W + gpb] = |bmask;
 				end
 				assign fsel_v_arr[gsel] = shv || (|sc);
 			end
