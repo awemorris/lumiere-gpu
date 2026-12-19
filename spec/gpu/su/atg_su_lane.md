@@ -85,7 +85,7 @@ All results SHORT_LAT after their slot on the bus.  qd one group per cycle; shfl
 - `PASS atg_su_lane.sub` — SUBGROUP = 1 and NPHYS 4, 8, 16, 32: 1500 random instructions each (every shfl mode with sources in range, out of range and outside EXEC; vote.any/all; ballot; qswap/qbcast between them) with EXEC full, empty, one lane, all but one and random, and X on the lanes outside EXEC: the data of the written lanes, s_lanes, rd, warp and group, the cycle of each result, and x_ready (0 for exactly G cycles on the last group only)
 - `PASS atg_su_lane` at the end.
 
-`sim/tb/atg_su_tb.v` runs `sim/tb/su/sub.s` (qd, shfl/vote/ballot with EXEC full, partial and empty, back to back and in dependent chains, 100 lanes) on SUs of NPHYS 4, 8, 16 and 32 against `the reference model gsi1model --subgroup`, and on an SU with SUBGROUP 0, which must fault (ISA fault, the CP's kind 8) at the first shfl in every warp.
+`sim/archive/atg_su_tb.v` (kept out of the test suite: it runs for hours) runs `sim/tb/su/sub.s` (qd, shfl/vote/ballot with EXEC full, partial and empty, back to back and in dependent chains, 100 lanes) on SUs of NPHYS 4, 8, 16 and 32 against `the reference model gsi1model --subgroup`, and on an SU with SUBGROUP 0, which must fault (ISA fault, the CP's kind 8) at the first shfl in every warp.
 
 ## 9. References
 

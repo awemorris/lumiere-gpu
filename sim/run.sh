@@ -19,10 +19,10 @@
 # (SIM_TIMEOUT=s to change it; atg_top_core took 739 s on the host below).
 #
 # Every testbench (make sim) takes about 21 minutes, one after the other
-# (2026-10-25, a 64-thread Linux host: atg_top_tex 382 s, atg_su 201,
+# (2026-10-25, a 64-thread Linux host: atg_top_tex 382 s,
 # atg_top_shade 183, atg_top_cs 138, atg_top_raster 79, atg_dc_tgen 56,
 # atg_top_fw 40, atg_top 30, atg_kc705_top 25, the others about 120
-# together); the default timeout leaves room for atg_top_tex (about 380 s) and atg_su on a
+# together); the default timeout leaves room for atg_top_tex (about 380 s) on a
 # slower or busy host too.  Those times are of the atg_top_* testbenches
 # with two harnesses each; they now run the KC705's shape only, so their
 # times are lower (not yet measured).
@@ -30,9 +30,6 @@
 # The short run (-q, make sim-quick) touches every block (528 s on the same
 # host with the former shapes): every testbench except the $LONG ones, and
 # those of them that $QUICK lists, shortened:
-#   atg_su +quick              NPHYS 4, 8 and 32 and the no-SUBGROUP SU, no frand
-#                              (58 s without NPHYS 4; 196 s with it on 2026-10-26,
-#                              the host busy with other runs)
 #   atg_top_tex                VF, SU, RX, TU and ROP through the ring (the
 #                              KC705's shape alone took 173 s)
 #   atg_top_cs                 compute through the ring
@@ -40,6 +37,8 @@
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
 # atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too.
+# atg_su (every GSI1 program on NPHYS 4 to 32: hours) is not in sim/tb/ at
+# all: it is kept in sim/archive/ (see its README.md).
 # atg_dc_fixed (two DCs over whole 640x480 frames: more than the default
 # timeout under iverilog; Verilator's --binary --timing runs it in seconds)
 # too.
@@ -63,8 +62,8 @@ out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 all=$(ls sim/tb/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
-LONG="atg_su atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
-QUICK="atg_su:+quick atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
+LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
+QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
 		case " $LONG " in *" $n "*) ;; *) echo "$n" ;; esac

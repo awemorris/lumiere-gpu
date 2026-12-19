@@ -74,7 +74,7 @@
 # image after the dispatch, one word per line.
 # Output: for slot 0..3, register 0..NREGS-1, lane 0..31 (slot-major), one
 # line of 9 hex digits: 1 and the value when the program wrote that lane's
-# register, 000000000 otherwise (sim/tb/atg_su_tb.v $readmemh's it).  With
+# register, 000000000 otherwise (sim/archive/atg_su_tb.v $readmemh's it).  With
 # --groups above 1 nothing is checked in the registers (all lines 0).
 # Warp k of a workgroup runs in slot k; lidn = 32 k + lane; EXEC starts with
 # the lanes below the workgroup size; wgx is the workgroup's number.

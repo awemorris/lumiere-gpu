@@ -12,7 +12,7 @@
  * the FPU), 16 and 32 (the NPHYS 16 SU with 8 scoreboard entries and
  * FRAG_RESERVE 2).  The
  * testbench is the VF (vl_*), the RX (fl_*, pt_free) and the ROP (ex_*)
- * of one SU; code and data memories as in atg_su_tb.  Two parts:
+ * of one SU; code and data memories as in atg_su_tb (sim/archive/).  Two parts:
  *
  *   gfx: sim/tb/su/gfx.s runs as one vertex warp (slot 0) and three
  *     fragment warps (slots 1-3, sequence numbers 1, 0, 2) whose r0-r6 the
