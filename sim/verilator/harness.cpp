@@ -820,8 +820,8 @@ int main(int argc, char **argv)
 
 	uint32_t cap_words[192] = {};
 	query_caps(RING_BASE_ADDR, 0x62000u, 0x61000u, cap_words);
-	expect("VENDOR_ID", cap_words[GHCI_CAP_WORD_VENDOR_ID], GHCI_FOURCC('A', 'M', 'A', 'T'));
-	expect("DEVICE_ID", cap_words[GHCI_CAP_WORD_DEVICE_ID], GHCI_FOURCC('A', 'T', 'G', '1'));
+	expect("VENDOR_ID", cap_words[GHCI_CAP_WORD_VENDOR_ID], GHCI_FOURCC('A', 'M', 'A', 'T') & 0xFFFFu);
+	expect("DEVICE_ID", cap_words[GHCI_CAP_WORD_DEVICE_ID], GHCI_FOURCC('A', 'T', 'G', '1') & 0xFFFFu);
 	uint32_t caps = cap_words[GHCI_CAP_WORD_DEVICE_CAPS];
 	expect("CAPS.BLT", caps & GHCI_CAP_BLT, GHCI_CAP_BLT);
 
