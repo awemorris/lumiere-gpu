@@ -56,7 +56,7 @@ module atg_su_exec_tb;
 		.x_ready(x_ready), .s_valid(s_valid), .s_warp(s_warp), .s_grp(s_grp), .s_rd(s_rd),
 		.s_data(s_data), .s_lanes(s_lanes), .wc_valid(wc_valid), .wc_warp(wc_warp),
 		.wc_op(wc_op), .wc_pc(wc_pc), .q_warp(q_warp), .q_exec(q_exec),
-		.q_killed(q_killed), .init_valid(init_valid), .init_warp(init_warp),
+		.q_killed(q_killed), .exec_last_grp(), .exec_pend(), .init_valid(init_valid), .init_warp(init_warp),
 		.init_mask(init_mask)
 	);
 

@@ -314,6 +314,11 @@ module atg_top #(
 	parameter SU_LDS_BYTES = 0,
 `endif
 	parameter SU_VARY_WORDS = 64,
+`ifdef CFG_SU_SKIP_EMPTY
+	parameter SU_SKIP_EMPTY = `CFG_SU_SKIP_EMPTY,
+`else
+	parameter SU_SKIP_EMPTY = 1,
+`endif
 	/* Session protection (docs/ghci.md section 11.6; needs HAS_CPU): the MC's check, the CP's
 	 * atg_cp_prot.  Slots, grant entries (and clog2), PLB lines (and clog2). */
 `ifdef CFG_MC_ENABLE_PROT
@@ -2361,7 +2366,8 @@ module atg_top #(
 			.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0), .DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
-			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0)
+			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
+			.SKIP_EMPTY(SU_SKIP_EMPTY)
 		) su (
 			.clk(clk), .rst_n(su_rst_n_u), .st_we(su_st_we_u), .st_idx(su_st_idx_u), .st_wdata(su_st_wdata_u),
 			.cs_kick(su_cs_kick_u), .cs_mesh(su_cs_mesh_u), .lc_kick(su_lc_kick_u), .inv(su_inv_u),
@@ -3186,6 +3192,7 @@ module atg_top #(
 			.VARY_WORDS(SU_VARY_WORDS), .ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), \
 			.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0), .DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0), \
 			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0), \
+			.SKIP_EMPTY(SU_SKIP_EMPTY), \
 			.HAS_ROP(HAS_ROP != 0 ? 1 : 0), .SU_RW(FAB_SU_RW), .FW(FAB_FW), .RFW(FAB_RFW), .PT_W(SU_PT_W)
 
 		if (NSU == 1) begin : g_fab_n1

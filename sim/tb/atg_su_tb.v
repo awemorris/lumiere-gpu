@@ -59,7 +59,7 @@ module atg_su_chk #(
 	localparam G = 32 / NPHYS;
 	localparam GRP_W = G > 1 ? $clog2(G) : 1;
 	localparam NREGS = 32;
-	localparam NP = 8;	/* programs */
+	localparam NP = FAULTS ? 8 : 12;	/* programs (8..11: 4-lane and 8-lane mem/frand) */
 	localparam DATA = 32'h8000;
 	localparam DWORDS = 4096;
 
@@ -184,6 +184,8 @@ module atg_su_chk #(
 	reg [32:0] exp [0:4*NREGS*32-1];
 	reg [31:0] dat [0:DWORDS-1];
 	reg [31:0] mexp [0:DWORDS-1];
+	reg [31:0] mexp_full [0:DWORDS-1];
+	reg mskip [0:DWORDS-1];
 	integer lane_err [0:NPHYS-1];
 	event check;
 	integer n_fault, f_bad, nf_exp, q;
@@ -239,7 +241,7 @@ module atg_su_chk #(
 		end
 	endtask
 
-	integer p, i, t, lanes, groups, l, merr;
+	integer p, i, t, lanes, groups, l, merr, r_i, s_i, ln_i, w_off;
 	reg quick;
 	initial begin
 		quick = $test$plusargs("quick");
@@ -255,6 +257,8 @@ module atg_su_chk #(
 				p = 4;	/* no frand */
 			for (i = 0; i < 4096; i = i + 1)
 				code[i] = 32'd0;
+			for (i = 0; i < DWORDS; i = i + 1)
+				mskip[i] = 1'b0;
 			lanes = 128;
 			groups = 1;
 			case (p)
@@ -302,7 +306,7 @@ module atg_su_chk #(
 				$readmemh("sim/tb/su/reduce.dat", dat);
 				$readmemh("sim/tb/su/reduce.mexp", mexp);
 			end
-			default: begin
+			7: begin
 				$readmemh("sim/tb/su/sub.hex", code);
 				if (FAULTS) begin
 					$readmemh("sim/tb/su/sub.fexp", exp);
@@ -313,6 +317,96 @@ module atg_su_chk #(
 				$readmemh("sim/tb/su/sub.dat", dat);
 				$readmemh("sim/tb/su/sub.mexp", mexp);
 				lanes = 100;
+			end
+			8, 9: begin
+				/* 4-lane / 8-lane dispatch of mem (lw, sw, atom, lwc, c*, sts, bar, lds, kill) */
+				$readmemh("sim/tb/su/mem.hex", code);
+				$readmemh("sim/tb/su/mem.exp", exp);
+				$readmemh("sim/tb/su/mem.dat", dat);
+				$readmemh("sim/tb/su/mem.mexp", mexp_full);
+				lanes = (p == 8) ? 4 : 8;
+				for (s_i = 0; s_i < 4; s_i = s_i + 1)
+					for (r_i = 0; r_i < NREGS; r_i = r_i + 1)
+						for (ln_i = 0; ln_i < 32; ln_i = ln_i + 1) begin
+							if (s_i > 0 || ln_i >= lanes || r_i == 15 || (r_i == 16 && ln_i == lanes - 1))
+								exp[(s_i * NREGS + r_i) * 32 + ln_i][32] = 1'b0;
+						end
+				for (i = 0; i < DWORDS; i = i + 1)
+					mexp[i] = dat[i];
+				for (ln_i = 0; ln_i < lanes; ln_i = ln_i + 1) begin
+					w_off = (32'h9000 - DATA) / 4 + ln_i;
+					mexp[w_off] = mexp_full[w_off];
+					w_off = (32'h9200 - DATA) / 4 + ln_i;
+					mexp[w_off] = mexp_full[w_off];
+					w_off = (32'h9400 - DATA) / 4 + ln_i;
+					mexp[w_off] = mexp_full[w_off];
+					w_off = (32'h9800 - DATA) / 4 + ln_i;
+					mexp[w_off] = mexp_full[w_off];
+					/* sw r15, 0x600(r8) stores unwritten LDS[lidn^32] on unkilled lanes (lane%8 != 5) */
+					if ((ln_i % 8) != 5)
+						mskip[(32'h9600 - DATA) / 4 + ln_i] = 1'b1;
+				end
+				/* Shared atomic word at 0x9A00 receives exactly `lanes` adds */
+				w_off = (32'h9A00 - DATA) / 4;
+				mexp[w_off] = dat[w_off] + lanes;
+			end
+			default: begin
+				/* 4-lane / 8-lane dispatch of div + xu (div, divu, rem, remu, fsqrt.s, rcp, rsq, exp2, log2, sin, cos, masked exec) */
+				lanes = (p == 10) ? 4 : 8;
+				code[ 0] = 32'h00a80093; code[ 1] = 32'h0000000c; /* addi r1, lidn, 10 */
+				code[ 2] = 32'h00300113; code[ 3] = 32'h0000000c; /* addi r2, zero, 3 */
+				code[ 4] = 32'h0220c1b3; code[ 5] = 32'h00000000; /* div  r3, r1, r2 */
+				code[ 6] = 32'h0220e233; code[ 7] = 32'h00000000; /* rem  r4, r1, r2 */
+				code[ 8] = 32'h800002b7; code[ 9] = 32'h00000040; /* movi r5, 0x80000010 */
+				code[10] = 32'h010282b3; code[11] = 32'h00000030; /* add  r5, r5, lidn */
+				code[12] = 32'h0222d333; code[13] = 32'h00000000; /* divu r6, r5, r2 */
+				code[14] = 32'h0222f3b3; code[15] = 32'h00000000; /* remu r7, r5, r2 */
+				code[16] = 32'h40800437; code[17] = 32'h00000000; /* movi r8, 0x40800000 (4.0) */
+				code[18] = 32'h400004b7; code[19] = 32'h00000000; /* movi r9, 0x40000000 (2.0) */
+				code[20] = 32'h580405d3; code[21] = 32'h00000000; /* fsqrt.s r11, r8 */
+				code[22] = 32'h0004b67b; code[23] = 32'h00000000; /* rcp  r12, r9 */
+				code[24] = 32'h000436fb; code[25] = 32'h00020000; /* rsq  r13, r8 */
+				code[26] = 32'h0004b77b; code[27] = 32'h00040000; /* exp2 r14, r9 */
+				code[28] = 32'h000437fb; code[29] = 32'h00060000; /* log2 r15, r8 */
+				code[30] = 32'h0000387b; code[31] = 32'h0008000c; /* sin  r16, zero */
+				code[32] = 32'h000038fb; code[33] = 32'h000a000c; /* cos  r17, zero */
+				code[34] = 32'h00001e7b; code[35] = 32'h00060000; /* exec.save r28 */
+				code[36] = 32'h00137913; code[37] = 32'h0000000c; /* andi r18, lane, 1 */
+				code[38] = 32'h0009107b; code[39] = 32'h00020000; /* exec.and r18 */
+				code[40] = 32'h0220c9b3; code[41] = 32'h00000000; /* div  r19, r1, r2 */
+				code[42] = 32'h58040a53; code[43] = 32'h00000000; /* fsqrt.s r20, r8 */
+				code[44] = 32'h000e107b; code[45] = 32'h00000000; /* exec.set r28 */
+				code[46] = 32'h00281a93; code[47] = 32'h0000000c; /* slli r21, lidn, 2 */
+				code[48] = 32'h00009b37; code[49] = 32'h00000000; /* movi r22, 0x9000 */
+				code[50] = 32'h015b0b33; code[51] = 32'h00000000; /* add  r22, r22, r21 */
+				code[52] = 32'h003b2023; code[53] = 32'h00000000; /* sw   r3, 0(r22) */
+				code[54] = 32'h0000700b; code[55] = 32'h00000000; /* end */
+				for (i = 0; i < 4 * NREGS * 32; i = i + 1)
+					exp[i] = 33'd0;
+				for (i = 0; i < DWORDS; i = i + 1) begin
+					dat[i] = 32'd0;
+					mexp[i] = 32'd0;
+				end
+				for (ln_i = 0; ln_i < lanes; ln_i = ln_i + 1) begin
+					exp[1  * 32 + ln_i] = {1'b1, 32'd10 + ln_i[31:0]};
+					exp[2  * 32 + ln_i] = {1'b1, 32'd3};
+					exp[3  * 32 + ln_i] = {1'b1, (32'd10 + ln_i[31:0]) / 32'd3};
+					exp[4  * 32 + ln_i] = {1'b1, (32'd10 + ln_i[31:0]) % 32'd3};
+					exp[6  * 32 + ln_i] = {1'b1, (32'h80000010 + ln_i[31:0]) / 32'd3};
+					exp[7  * 32 + ln_i] = {1'b1, (32'h80000010 + ln_i[31:0]) % 32'd3};
+					exp[11 * 32 + ln_i] = {1'b1, 32'h40000000};
+					exp[12 * 32 + ln_i] = {1'b1, 32'h3f000000};
+					exp[13 * 32 + ln_i] = {1'b1, 32'h3f000000};
+					exp[14 * 32 + ln_i] = {1'b1, 32'h40800000};
+					exp[15 * 32 + ln_i] = {1'b1, 32'h40000000};
+					exp[16 * 32 + ln_i] = {1'b1, 32'h00000000};
+					exp[17 * 32 + ln_i] = {1'b1, 32'h3f800000};
+					if (ln_i[0]) begin
+						exp[19 * 32 + ln_i] = {1'b1, (32'd10 + ln_i[31:0]) / 32'd3};
+						exp[20 * 32 + ln_i] = {1'b1, 32'h40000000};
+					end
+					mexp[(32'h9000 - DATA) / 4 + ln_i] = (32'd10 + ln_i[31:0]) / 32'd3;
+				end
 			end
 			endcase
 			n_fault = 0;
@@ -371,7 +465,7 @@ module atg_su_chk #(
 				errs = errs + lane_err[l];
 			merr = 0;
 			for (i = 0; i < DWORDS; i = i + 1)
-				if (dmem.peek(DATA + 4 * i) !== mexp[i]) begin
+				if (!mskip[i] && dmem.peek(DATA + 4 * i) !== mexp[i]) begin
 					if (merr < 3)
 						$display("FAIL atg_su NPHYS %0d program %0d: memory %h: %h want %h",
 							NPHYS, p, DATA + 4 * i, dmem.peek(DATA + 4 * i), mexp[i]);

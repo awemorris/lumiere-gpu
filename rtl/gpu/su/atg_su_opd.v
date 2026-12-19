@@ -31,11 +31,13 @@
 module atg_su_opd #(
 	parameter NPHYS = 8,	/* Physical lanes: 4, 8, 16 or 32 (a warp is 32 lanes, one instruction takes 32/NPHYS cycles) */
 	parameter WARP_W = 2,	/* log2(NWARPS) */
+	parameter NWARPS = (1 << WARP_W),	/* Resident warps (slots): 2, 4 or 8 */
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
 	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 	parameter WARP_BASE = 0,	/* The warp operand of slot 0: SU_INDEX x NWARPS, so warp numbers the GPU's resident warps */
-	parameter REG_IO = 0	/* 1: RF has registered output q1_pipe/q2_pipe (2-cycle read latency) */
+	parameter REG_IO = 0,	/* 1: RF has registered output q1_pipe/q2_pipe (2-cycle read latency) */
+	parameter SKIP_EMPTY = 1	/* 1: stop at highest non-empty EXEC group (dynamic last group, when REG_IO != 0 && G > 1) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -65,6 +67,8 @@ module atg_su_opd #(
 	input wire [31:0] q_ext,
 	input wire [31:0] q_exec,
 	input wire [31:0] q_killed,
+	input wire [NWARPS*GRP_W-1:0] exec_last_grp,
+	input wire [NWARPS-1:0] exec_pend,
 	/* rq (atg_su_rq) */
 	output wire rq_pop,
 	input wire [NPHYS*32-1:0] rq_data,
@@ -138,6 +142,8 @@ module atg_su_opd #(
 
 	localparam DW = NPHYS * 32;
 	localparam G = 32 / NPHYS;
+	localparam integer G_M1 = G - 1;
+	localparam [GRP_W-1:0] GRP_MAX = G_M1[GRP_W-1:0];
 
 	wire rst_p = !rst_n;
 
@@ -198,6 +204,8 @@ module atg_su_opd #(
 	reg a_pass_out;	/* output uop/rq_pop pass */
 	reg a_wait;	/* 1 = waiting for registered RF output (when REG_IO == 1) */
 	reg a_wait_last;
+	reg [GRP_W-1:0] a_last_grp_r;	/* registered highest non-empty EXEC group (or G-1 if guarded/disabled) */
+	reg a_is_last_r;	/* 1 = current Stage A group is the last group (a_grp == a_last_grp_r) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
 `endif
@@ -359,7 +367,53 @@ module atg_su_opd #(
 	wire a_needs_step1 = !a_rmode_pass_r && (a_uop[ATG_UOP_USE3] || a_pair_ctl_r || a_sd64_s0);
 	wire a_step_done = !a_needs_step1 || a_step_ctl;
 	wire a_pass_done = (!a_wide || a_pass_ctl) && (!a_extra_pass || a_rmode_pass_r) && a_step_done;
-	wire a_last = ({{(32-GRP_W){1'b0}}, a_grp_b_r} == G - 1) && a_pass_done;
+
+	/*
+	 * Dynamic last group (empty-group skip): when SKIP_EMPTY != 0, REG_IO != 0
+	 * and G > 1, atg_su_exec exports per-warp registered exec_last_grp (1 cycle
+	 * after exec_sl_r) and exec_pend (s1 | s2 | s3 in-flight EXEC updates).
+	 * On load (a_load_we_8), capture a_last_grp_r and 1-bit a_is_last_r so
+	 * every cycle's a_last is just (a_is_last_r && a_pass_done) — shallower
+	 * than comparing a_grp_b_r == G-1 — with zero combinational path from q_exec.
+	 * Guarded instructions (EXEC unit, subgroup ops shfl/vote/ballot, mesh export
+	 * imm[9], rq/SA ops) or instructions loaded while an EXEC update for the same
+	 * warp is still in Stage A/B or atg_su_exec s1..s3 (exec_pend) run all G
+	 * groups 0..G-1.
+	 * Note on warp launch: in atg_su, init_valid -> first i_valid for that warp
+	 * traverses sched (1) + u_fetch_skid (1) + fetch/u_ic_req_skid/icache/
+	 * ic_rvalid_r (>=4) + u_fet_skid (1) + dec (2) + u_dec_skid (1) + sb (3)
+	 * >= 13 cycles (>= 3 cycles), while init_valid -> exec_sl_r -> exec_last_grp
+	 * takes 2 cycles (and exec_pend also covers the 1-cycle window after init_valid).
+	 */
+	wire i_no_skip_uop =
+		(i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_EXEC) ||
+		((i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LANE) && (i_uop[ATG_UOP_OP +: 8] != ATG_LANE_QD)) ||
+		((i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_EXP) && i_uop[ATG_UOP_IMM + 9]) ||
+		(i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_RQ) ||
+		i_uop[ATG_UOP_RQS] || i_uop[ATG_UOP_RQD];
+	reg [GRP_W-1:0] i_exec_last_grp;
+	reg i_exec_pend;
+	integer iwi;
+	always @(*) begin
+		i_exec_last_grp = exec_last_grp[0 +: GRP_W];
+		i_exec_pend     = exec_pend[0];
+		for (iwi = 1; iwi < NWARPS; iwi = iwi + 1) begin
+			if (i_warp == iwi[WARP_W-1:0]) begin
+				i_exec_last_grp = exec_last_grp[iwi*GRP_W +: GRP_W];
+				i_exec_pend     = exec_pend[iwi];
+			end
+		end
+	end
+	wire i_exec_dirty =
+		(a_act && (a_unit_rdy == ATG_UNIT_EXEC) && (a_warp == i_warp)) ||
+		(b_valid && (b_unit_r == ATG_UNIT_EXEC) && (b_warp == i_warp)) ||
+		i_exec_pend;
+	wire [GRP_W-1:0] i_last_grp =
+		(SKIP_EMPTY != 0 && REG_IO != 0 && G > 1) ?
+			((i_no_skip_uop || i_exec_dirty) ? GRP_MAX : i_exec_last_grp) :
+			GRP_MAX;
+
+	wire a_last = a_is_last_r && a_pass_done;
 	wire a_last_ex = a_last && en_post_opd9[2];
 	wire a_last_kl = a_last && en_post_opd9[3];
 	wire a_last_e  = a_last && en_post_opd9[4];
@@ -1649,6 +1703,8 @@ module atg_su_opd #(
 			a_pass_out <= 1'b0;
 			a_wait <= 1'b0;
 			a_wait_last <= 1'b0;
+			a_last_grp_r <= GRP_MAX;
+			a_is_last_r <= (GRP_MAX == {GRP_W{1'b0}});
 			a_act_pre_r <= 8'd0;
 			a_wait_pre_r <= 8'd0;
 			a_lid_cnt_r <= 3'd0;
@@ -1759,6 +1815,12 @@ module atg_su_opd #(
 				a_k1_r <= a_k1_pre;
 				a_k2_r <= a_k2_pre;
 				a_k3_r <= a_k3_pre;
+			end
+			if (a_load_we_8) begin
+				a_last_grp_r <= i_last_grp;
+				a_is_last_r  <= (i_last_grp == {GRP_W{1'b0}});
+			end else if (a_adv_2 && en_post_opd8[9] && !(a_needs_step1 && !a_step && en_post_opd14[4]) && !(a_wide && !a_pass_ctl && en_post_opd11[8]) && !(a_extra_pass && !a_rmode_pass_r)) begin
+				a_is_last_r  <= (a_grp_next == a_last_grp_r);
 			end
 			if (a_pre_we_7a) begin
 				a_cov_g_r <= a_cov_g;
@@ -2641,7 +2703,7 @@ module atg_su_opd #(
 	wire unused_fwd_ex4 = &{1'b0,
 		fwd_fpu_ex4_valid, fwd_fpu_ex4_warp, fwd_fpu_ex4_grp, fwd_fpu_ex4_rd, fwd_fpu_ex4_data, fwd_fpu_ex4_lanes,
 		hit_fpu_ex4_1, hit_fpu_ex4_2, hit_fpu_ex4_3, a_cl_co_unused, a_mods[6]};
-	wire unused_ok = &{1'b0, a_n1, a_n2[6], a_n3[6], a_rf_r1, a_rf_r2, a_wait, mods[6], exec_g, kill_g, cov_g, grp_base, b_q_info, unused_fwd_ex4, cl_co_unused, a_cl_hi_co_unused, a_cl_co_unused, b_unit_r, b_sg_last_r, unit_ready, ir1_co_unused, ir3_co_unused, a_act_pre_r[7], a_wait_pre_r[7], a_adv_3, a_unit_e0, a_unit_e1, a_mods_e0, a_mods_e1, a_unit_e0_r, a_unit_e1_r, a_mods_e0_r, a_mods_e1_r, en_post_opd7[13:12], en_post_opd8[15:14], en_post_opd8[7], en_post_opd13[15:14], en_post_opd13[8:4], en_post_opd14[3:2]};
+	wire unused_ok = &{1'b0, a_n1, a_n2[6], a_n3[6], a_rf_r1, a_rf_r2, a_wait, mods[6], exec_g, kill_g, cov_g, grp_base, b_q_info, unused_fwd_ex4, cl_co_unused, a_cl_hi_co_unused, a_cl_co_unused, b_unit_r, b_sg_last_r, unit_ready, ir1_co_unused, ir3_co_unused, a_act_pre_r[7], a_wait_pre_r[7], a_adv_3, a_unit_e0, a_unit_e1, a_mods_e0, a_mods_e1, a_unit_e0_r, a_unit_e1_r, a_mods_e0_r, a_mods_e1_r, en_post_opd7[13:12], en_post_opd8[15:14], en_post_opd8[7], en_post_opd13[15:14], en_post_opd13[8:4], en_post_opd14[3:2], exec_last_grp, exec_pend, i_no_skip_uop, i_exec_dirty, i_exec_last_grp, i_exec_pend};
 endmodule
 
 `default_nettype wire

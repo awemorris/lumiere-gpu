@@ -42,6 +42,7 @@ module atg_su_tile #(
 	parameter SHARED_PT = 0,
 	parameter HAS_GFX = 1,
 	parameter HAS_TU = 1,
+	parameter SKIP_EMPTY = 1,
 	parameter SU_RW = 1,
 	parameter [SU_RW-1:0] ROUTE_D = {SU_RW{1'b0}},
 	parameter [SU_RW-1:0] ROUTE_I = {SU_RW{1'b0}},
@@ -377,7 +378,8 @@ module atg_su_tile #(
 		.HAS_MESH(HAS_MESH), .LDS_BYTES(LDS_BYTES), .PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
-		.SHARED_PT(SHARED_PT), .HAS_GFX(HAS_GFX), .HAS_TU(HAS_TU)
+		.SHARED_PT(SHARED_PT), .HAS_GFX(HAS_GFX), .HAS_TU(HAS_TU),
+		.SKIP_EMPTY(SKIP_EMPTY)
 	) u_su (
 		.clk(clk), .rst_n(rst_n),
 		.st_we(t_st_we), .st_idx(t_st_idx), .st_wdata(t_st_wdata),

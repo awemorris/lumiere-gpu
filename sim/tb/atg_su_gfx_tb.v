@@ -63,6 +63,7 @@ module atg_su_gfx_chk #(
 	output reg [31:0] e_ms
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam G = 32 / NPHYS;
 	localparam GRP_W = G > 1 ? $clog2(G) : 1;
@@ -643,8 +644,12 @@ module atg_su_gfx_chk #(
 				repeat (2) @(negedge clk);
 				/* A word the model did not write must still be unwritten (X: the
 				 * PT has no reset and this is its first warp since time 0). */
+`ifdef VERILATOR
+				if (pexp[l * (4 + VARY) + w][32] && pt_rdata !== pexp[l * (4 + VARY) + w][31:0]) begin
+`else
 				if (pexp[l * (4 + VARY) + w][32] ? pt_rdata !== pexp[l * (4 + VARY) + w][31:0] :
 				    pt_rdata !== 32'bx) begin
+`endif
 					if (perr < 3)
 						$display("FAIL atg_su_gfx NPHYS %0d: PT entry %0d word %0d: %h want %h",
 							NPHYS, l, w, pt_rdata, pexp[l * (4 + VARY) + w][31:0]);
@@ -721,14 +726,21 @@ module atg_su_gfx_chk #(
 			end
 			/* Deadlock watch. */
 			begin : watch
-				while (!(v_done && ex_next == f_seq[15:0] && !busy) && progress < 20000)
+				t = 0;
+				while (!(v_done && ex_next == f_seq[15:0] && !busy) && progress < 20000) begin
 					@(negedge clk);
+					t = t + 1;
+				end
 				if (progress >= 20000) begin
 					$display("FAIL atg_su_gfx NPHYS %0d loop: deadlock (%0d vertex warps started, %0d fragment warps, ROP at %0d)",
 						NPHYS, lv_n, f_seq, ex_next);
 					e_loop = e_loop + 1;
+`ifdef VERILATOR
+					$finish;
+`else
 					disable vf;
 					disable rx;
+`endif
 				end
 			end
 		join
@@ -740,8 +752,8 @@ module atg_su_gfx_chk #(
 					NPHYS, i, blk_use[i]);
 				e_loop = e_loop + 1;
 			end
-		$display("atg_su_gfx NPHYS %0d loop: %0d vertex warps, %0d fragment warps, %0d quads",
-			NPHYS, lv_n, f_seq, nq_got);
+		$display("atg_su_gfx NPHYS %0d loop: %0d cycles, %0d vertex warps, %0d fragment warps, %0d quads",
+			NPHYS, t, lv_n, f_seq, nq_got);
 		done = 1'b1;
 	end
 endmodule

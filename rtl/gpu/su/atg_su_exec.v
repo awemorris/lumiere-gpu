@@ -60,6 +60,8 @@ module atg_su_exec #(
 	input wire [WARP_W-1:0] q_warp,
 	output wire [31:0] q_exec,
 	output wire [31:0] q_killed,
+	output wire [NWARPS*GRP_W-1:0] exec_last_grp,
+	output wire [NWARPS-1:0] exec_pend,
 	input wire init_valid,
 	input wire [WARP_W-1:0] init_warp,
 	input wire [31:0] init_mask
@@ -672,6 +674,59 @@ module atg_su_exec #(
 	endgenerate
 	assign q_exec   = q_exec_w;
 	assign q_killed = q_kill_w;
+
+	/*
+	 * Per-warp registered highest non-empty EXEC group (1 cycle after exec_sl_r)
+	 * and 3-stage in-flight EXEC update mask (s1 | s2 | s3) for opd empty-group skip.
+	 * exec_pend covers the 3 cycles between x_valid leaving opd Stage B and
+	 * exec_last_grp reflecting the updated exec_sl_r:
+	 *   s1: beat in u_exec_skid output (s1_valid && s1_is_exec_op)
+	 *   s2: beat in s2_* registers (exec_sl_r writes on next posedge)
+	 *   s3: exec_sl_r updated, exec_last_grp registers on next posedge
+	 * (init_valid also sets s3 for 1 cycle; in atg_su, init_valid to first i_valid
+	 * for that warp is >= 13 cycles via sched->fetch_skid->fetch/icache->fet_skid->
+	 * dec->dec_skid->sb, well above the 2-cycle exec_sl_r->exec_last_grp latency.)
+	 */
+	genvar glw, glg;
+	generate
+		for (glw = 0; glw < NWARPS; glw = glw + 1) begin : g_last_grp
+			wire [NG-1:0] w_grp_nz;
+			for (glg = 0; glg < NG; glg = glg + 1) begin : g_wgnz
+				assign w_grp_nz[glg] = |exec_r[glw*32 + glg*NPHYS +: NPHYS];
+			end
+			reg [GRP_W-1:0] w_last_grp_d;
+			integer lgi;
+			always @(*) begin
+				w_last_grp_d = {GRP_W{1'b0}};
+				for (lgi = 0; lgi < NG; lgi = lgi + 1) begin
+					if (w_grp_nz[lgi])
+						w_last_grp_d = lgi[GRP_W-1:0];
+				end
+			end
+			reg [GRP_W-1:0] w_last_grp_r;
+			always @(posedge clk or posedge rst_p) begin
+				if (rst_p)
+					w_last_grp_r <= {GRP_W{1'b0}};
+				else
+					w_last_grp_r <= w_last_grp_d;
+			end
+			assign exec_last_grp[glw*GRP_W +: GRP_W] = w_last_grp_r;
+		end
+	endgenerate
+
+	wire [NWARPS-1:0] init_warp_1h = ({{(NWARPS-1){1'b0}}, 1'b1} << init_warp);
+	wire [NWARPS-1:0] exec_pend_s1 = (s1_valid && s1_is_exec_op) ? s1_warp_1h : {NWARPS{1'b0}};
+	reg [NWARPS-1:0] exec_pend_s2_r, exec_pend_s3_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			exec_pend_s2_r <= {NWARPS{1'b0}};
+			exec_pend_s3_r <= {NWARPS{1'b0}};
+		end else begin
+			exec_pend_s2_r <= exec_pend_s1;
+			exec_pend_s3_r <= exec_pend_s2_r | (init_valid ? init_warp_1h : {NWARPS{1'b0}});
+		end
+	end
+	assign exec_pend = exec_pend_s1 | exec_pend_s2_r | exec_pend_s3_r;
 
 	wire [EW-2:0] o = pipe_d[LAT_REM-1];
 	assign s_valid = pipe_v[LAT_REM-1];

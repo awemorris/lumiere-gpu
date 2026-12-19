@@ -44,6 +44,7 @@ module atg_su_fabric_n1 #(
 	parameter SHARED_PT = 0,
 	parameter HAS_GFX = 1,
 	parameter HAS_TU = 1,
+	parameter SKIP_EMPTY = 1,
 	parameter HAS_ROP = 1,
 	parameter SU_RW = 1,
 	parameter FW = LINE_BYTES * 8,
@@ -240,7 +241,7 @@ module atg_su_fabric_n1 #(
 		.HAS_MESH(HAS_MESH), .LDS_BYTES(LDS_BYTES), .PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
-		.SHARED_PT(SHARED_PT), .HAS_GFX(HAS_GFX), .HAS_TU(HAS_TU),
+		.SHARED_PT(SHARED_PT), .HAS_GFX(HAS_GFX), .HAS_TU(HAS_TU), .SKIP_EMPTY(SKIP_EMPTY),
 		.SU_RW(SU_RW), .ROUTE_D(ROUTE_D0[SU_RW-1:0]), .ROUTE_I(ROUTE_I0[SU_RW-1:0]),
 		.RBIT_SU(10), .FW(FW), .RFW(RFW), .PT_W(PT_W)
 	) su0 (

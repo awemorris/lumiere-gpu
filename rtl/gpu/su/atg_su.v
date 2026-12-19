@@ -373,7 +373,12 @@ module atg_su #(
 	parameter DUAL_SOURCE = 1,	/* Dual-source color1 export support (0/1) */
 	parameter SHARED_PT = 0,	/* 1: vertex PT writes + wc_end stream out to Spine PT */
 	parameter HAS_GFX = 1,		/* 1: VF/RX/ROP support; 0: compute-only SU */
-	parameter HAS_TU = 1		/* 1: atg_su_tex present; 0: stubbed */
+	parameter HAS_TU = 1,		/* 1: atg_su_tex present; 0: stubbed */
+`ifdef CFG_SU_SKIP_EMPTY
+	parameter SKIP_EMPTY = `CFG_SU_SKIP_EMPTY	/* 1: skip empty upper EXEC lane groups in opd */
+`else
+	parameter SKIP_EMPTY = 1
+`endif
 ) (
 	input wire clk,
 	(* keep = "true" *) input wire rst_n,
@@ -1156,9 +1161,12 @@ module atg_su #(
 	wire vl_sys_hit = vl_we && (vl_reg == 6'd60 || vl_reg == 6'd61);
 	wire vl_we_rf   = vl_we && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
 
+	wire [NWARPS*GRP_W-1:0] exec_last_grp;
+	wire [NWARPS-1:0] exec_pend;
+
 	atg_su_opd #(
-		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
-		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1)
+		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1), .SKIP_EMPTY(SKIP_EMPTY)
 	) opd (
 		.clk(clk), .rst_n(rst_n),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc), .i_uop(i_uop),
@@ -1167,6 +1175,7 @@ module atg_su #(
 		.r_data({r_data2, r_data1}),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
+		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
@@ -1465,6 +1474,7 @@ module atg_su #(
 		.s_data(exec_s_data), .s_lanes(exec_s_lanes),
 		.wc_valid(wc_valid), .wc_warp(wc_warp), .wc_op(wc_op), .wc_pc(wc_pc),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
+		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
 	);
 

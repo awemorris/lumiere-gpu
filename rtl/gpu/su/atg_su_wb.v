@@ -421,6 +421,8 @@ module atg_su_wb #(
 	 * instruction's G more bus cycles carry no result) and the cycles of the
 	 * stall's latency (2); source 1 also waits while source 0 has words, so
 	 * twice that.  NPHYS 4 (G 8) needs 64; a fixed 16 lost RX writes there.
+	 * With SKIP_EMPTY, skipped instructions emit <= G beats (fewer than G
+	 * each), so the worst-case in-flight short results still never exceed 2*G.
 	 */
 	localparam IN_LOG2 = $clog2(2 * (SHORT_LAT + 2 * G + 2));
 
