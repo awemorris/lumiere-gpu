@@ -49,7 +49,7 @@ if [ -f "$root/config.mk" ]; then
 	done < "$root/config.mk"
 fi
 CFG_CFLAGS="-DCFG_TU_ENABLE_BILINEAR=$CFG_BILINEAR -DCFG_TU_ENABLE_FFILT=$CFG_FFILT -DCFG_ROP_ENABLE_PACK=$CFG_ROP_PACK -DCFG_ENABLE_EARLY_Z=$CFG_EARLY_Z"
-CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F"
+CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARRAY=1 -DCFG_ENABLE_3D_CUBE=1 -DCFG_ENABLE_SEAMLESS_CUBE=1 -DCFG_ENABLE_TRILINEAR=1 -DCFG_TU_ENABLE_MIPMAP=1"
 
 # build NAME DEFINE PARAMS...: the harness as build/verilator/atg_top_NAME, then its run.
 build() {
@@ -74,8 +74,8 @@ build() {
 # $SU, $GFX and $FW are split on purpose: one word per -G.
 for m in ${*:-basic raster shade tex msaa compute core}; do
 	case $m in
-	# The registers, a FILL and a COPY, the debug port, the ring.
-	basic) build basic "" -GHAS_HW_WALKER=0 -GHAS_CPU=0 -GNSU=0 -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 -GHAS_BLT=1 -GBLT_BLEND=1 -GBLT_TILE=1 -GBLT_SCALE=1 ;;
+	# The registers, GHCI 1.0 FILL_BUFFER/COPY_IMAGE/BLIT/FENCE through the ring with CPFW.
+	basic) build basic "" -GNSU=0 -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 -GHAS_BLT=1 -GBLT_BLEND=1 -GBLT_TILE=1 -GBLT_SCALE=1 $FW ;;
 	# The raster scene: VF, SU, RX, ROP, CPFW, the colour buffer to a PNG.
 	raster) build raster -DRASTER -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=0 -GHAS_ROP=1 $SU $FW ;;
 	# The shaded scene: VF, SU, RX, ROP, CPFW, the colour buffer to a PNG.

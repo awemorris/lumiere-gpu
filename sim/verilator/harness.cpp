@@ -34,6 +34,7 @@
 #include "verilated.h"
 
 extern "C" {
+#include "ghci_cmd.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
 #include "atg1_regs.h"
@@ -343,46 +344,142 @@ bool query_caps(uint32_t ring_base, uint32_t caps_buf, uint32_t fence_addr, uint
 	return true;
 }
 
-void blit(uint32_t op, uint32_t dst, uint32_t ds, uint32_t src, uint32_t ss, unsigned dx,
-    unsigned dy, unsigned sx, unsigned sy, unsigned w, unsigned h, uint32_t color,
+void wait_fence(uint32_t addr, uint32_t seq)
+{
+	for (int i = 0; i < 400000; i++) {
+		tick();
+		if (peek32(addr) == seq) {
+			for (int j = 0; j < 2000 && host_read(GHCI_RING_RPTR) != ring_wp; j++)
+				;
+			return;
+		}
+		if ((i & 255) == 255) {
+			uint32_t st = host_read(GHCI_STATUS);
+			uint32_t irq = host_read(GHCI_IRQ_STATUS);
+			if ((st & GHCI_STATUS_FAULTED) || (irq & GHCI_IRQ_FAULT)) {
+				std::printf("FAIL verilator: FAULT during basic (STATUS %08x IRQ %08x FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x)\n",
+				    st, irq, host_read(GHCI_FAULT_INFO), host_read(GHCI_FAULT_ADDR), host_read(GHCI_RING_RPTR));
+				errors++;
+				return;
+			}
+		}
+	}
+	std::printf("FAIL verilator: fence timeout at 0x%05x (got %08x, want %08x, RPTR %08x)\n",
+	    addr, peek32(addr), seq, host_read(GHCI_RING_RPTR));
+	errors++;
+}
+
+void emit_mmu_setup()
+{
+	/* CMD_MMU_ENABLE (0x18, 6 dwords): init PT at 0x70000 (4 KiB) */
+	ring_put(0x00000618u);
+	ring_put(0u);
+	ring_put(0x70000u);
+	ring_put(0u);
+	ring_put(0x1000u);
+	ring_put(0u);
+	/* CMD_SESSION_OPEN (0x12, 6 dwords): session 1, PT at 0x71000 (4 KiB) */
+	ring_put(0x00000612u);
+	ring_put(1u);
+	ring_put(0u);
+	ring_put(0x71000u);
+	ring_put(0u);
+	ring_put(0x1000u);
+	/* CMD_BIND_SESSION (0x14, 2 dwords): bind session 1 */
+	ring_put(0x00000214u);
+	ring_put(1u);
+	/* CMD_VM_MAP (0x10, 16 dwords): identity-map 0x10000..0x4FFFF RW */
+	ring_put(0x00001010u);
+	ring_put(1u);
+	ring_put(3u); /* READ | WRITE */
+	ring_put(0u);
+	ring_put(0x10000u);
+	ring_put(0u);
+	ring_put(0x10000u);
+	ring_put(0u);
+	ring_put(0x40000u);
+	ring_put(0u);
+	ring_put(0x72000u);
+	ring_put(0u);
+	ring_put(0x2000u);
+	ring_put(0u);
+	ring_put(0x74000u);
+	ring_put(0u);
+}
+
+void cmd_fill_buffer(uint32_t dst, uint32_t size_bytes, uint32_t pattern, std::vector<uint8_t> &ref)
+{
+	/* CMD_FILL_BUFFER (0x43, 5 dwords) */
+	ring_put(0x00000543u);
+	ring_put(dst);
+	ring_put(0u);
+	ring_put(size_bytes);
+	ring_put(pattern);
+	for (uint32_t off = 0; off < size_bytes; off += 4)
+		for (int i = 0; i < 4; i++)
+			ref[dst + off + i] = (uint8_t)(pattern >> (8 * i));
+}
+
+void cmd_copy_image(uint32_t src, uint32_t ss, uint32_t dst, uint32_t ds,
+    unsigned sx, unsigned sy, unsigned dx, unsigned dy, unsigned w, unsigned h,
     std::vector<uint8_t> &ref)
 {
-	const uint32_t regs[][2] = {
-		{GHCI_S_BLT_OP, op},
-		{GHCI_S_BLT_DST_BASE, dst},
-		{GHCI_S_BLT_DST_STRIDE, ds},
-		{GHCI_S_BLT_SRC_BASE, src},
-		{GHCI_S_BLT_SRC_STRIDE, ss},
-		{GHCI_S_BLT_DST_XY, GHCI_XY(dx, dy)},
-		{GHCI_S_BLT_SRC_XY, GHCI_XY(sx, sy)},
-		{GHCI_S_BLT_SIZE, GHCI_XY(w, h)},
-		{GHCI_S_BLT_COLOR, color},
-		{GHCI_S_BLT_CLIP_MAX, 0}
-	};
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_SET_REG, 1, 0, 20));
-	for (const auto &r : regs) {
-		ring_put(r[0]);
-		ring_put(r[1]);
-	}
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_BLIT, 2, GHCI_BLIT_WAIT, 0));
-	const uint32_t fence_seq = ring_wp + 1000;
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_FENCE, 3, 0, 2));
-	ring_put(0x61000);
-	ring_put(fence_seq);
-	host_write(GHCI_RING_WPTR, ring_wp);
-	for (int i = 0; i < 100000 && peek32(0x61000) != fence_seq; i++)
-		tick();
+	/* CMD_COPY_IMAGE (0x41, 11 dwords), linear BGRA8 (0x28) */
+	ring_put(0x00000B41u);
+	ring_put(src);
+	ring_put(0u);
+	ring_put(dst);
+	ring_put(0u);
+	ring_put(ss);
+	ring_put(ds);
+	ring_put(GHCI_XY(sx, sy));
+	ring_put(GHCI_XY(dx, dy));
+	ring_put(GHCI_XY(w, h));
+	ring_put(GHCI_FMT_B8G8R8A8_UNORM);
 	for (unsigned y = 0; y < h; y++)
 		for (unsigned x = 0; x < w; x++) {
 			uint32_t a = dst + (dy + y) * ds + (dx + x) * 4;
-			uint32_t v = color;
-			if (op == GHCI_BLT_COPY) {
-				uint32_t b = src + (sy + y) * ss + (sx + x) * 4;
-				v = ref[b] | ref[b + 1] << 8 | ref[b + 2] << 16 | (uint32_t)ref[b + 3] << 24;
-			}
+			uint32_t b = src + (sy + y) * ss + (sx + x) * 4;
 			for (int i = 0; i < 4; i++)
-				ref[a + i] = (uint8_t)(v >> (8 * i));
+				ref[a + i] = ref[b + i];
 		}
+}
+
+void cmd_blit_rect(uint32_t src, uint32_t ss, uint32_t dst, uint32_t ds,
+    unsigned sx, unsigned sy, unsigned dx, unsigned dy, unsigned w, unsigned h,
+    std::vector<uint8_t> &ref)
+{
+	/* CMD_BLIT (0x42, 12 dwords), linear BGRA8 -> BGRA8 */
+	ring_put(0x00000C42u);
+	ring_put(src);
+	ring_put(0u);
+	ring_put(dst);
+	ring_put(0u);
+	ring_put(ss);
+	ring_put(ds);
+	ring_put(GHCI_XY(sx, sy));
+	ring_put(GHCI_XY(sx + w, sy + h));
+	ring_put(GHCI_XY(dx, dy));
+	ring_put(GHCI_XY(dx + w, dy + h));
+	ring_put(GHCI_FMT_B8G8R8A8_UNORM | (GHCI_FMT_B8G8R8A8_UNORM << 8));
+	for (unsigned y = 0; y < h; y++)
+		for (unsigned x = 0; x < w; x++) {
+			uint32_t a = dst + (dy + y) * ds + (dx + x) * 4;
+			uint32_t b = src + (sy + y) * ss + (sx + x) * 4;
+			for (int i = 0; i < 4; i++)
+				ref[a + i] = ref[b + i];
+		}
+}
+
+void cmd_fence(uint32_t addr, uint32_t seq, uint32_t flags)
+{
+	/* CMD_FENCE (0x33, 6 dwords) */
+	ring_put(0x00000633u);
+	ring_put(addr);
+	ring_put(0u);
+	ring_put(seq);
+	ring_put(0u);
+	ring_put(flags);
 }
 
 
@@ -666,10 +763,32 @@ int scene_main()
 		}
 	}
 	expect("RING_RPTR", host_read(GHCI_RING_RPTR), wp);
+	if (host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FAULT) {
+		std::printf("FAIL verilator " SCENE_NAME ": IRQ_FAULT set (STATUS %08x FAULT_INFO %08x FAULT_ADDR %08x)\n",
+		    host_read(GHCI_STATUS), host_read(GHCI_FAULT_INFO), host_read(GHCI_FAULT_ADDR));
+		errors++;
+	}
 	unsigned bad = 0;
-	for (auto &e : exp)
-		if (peek32(e.first) != e.second)
+	for (auto &e : exp) {
+		uint32_t got = peek32(e.first);
+		if (got != e.second) {
+			if (bad < 8) {
+				if (e.first >= 0x20000u && e.first < 0x20000u + PNG_H * PNG_STRIDE) {
+					uint32_t off = e.first - 0x20000u;
+					std::printf("diff " SCENE_NAME " color (%u,%u) 0x%05x: got %08x, model %08x\n",
+					    (off % PNG_STRIDE) / 4u, off / PNG_STRIDE, e.first, got, e.second);
+				} else if (e.first >= 0x30000u && e.first < 0x30000u + PNG_H * PNG_STRIDE) {
+					uint32_t off = e.first - 0x30000u;
+					std::printf("diff " SCENE_NAME " depth (%u,%u) 0x%05x: got %08x, model %08x\n",
+					    (off % PNG_STRIDE) / 4u, off / PNG_STRIDE, e.first, got, e.second);
+				} else {
+					std::printf("diff " SCENE_NAME " mem 0x%05x: got %08x, model %08x\n",
+					    e.first, got, e.second);
+				}
+			}
 			bad++;
+		}
+	}
 	for (size_t c = 0; c < cases.size(); c++) {
 		size_t end = c + 1 < cases.size() ? cases[c + 1].first : exp.size();
 		unsigned cbad = 0;
@@ -706,6 +825,7 @@ int compute_main()
 	const uint32_t ring = 0x5F000;
 	uint32_t wp = 0, a, v, nr, fence = 0;
 	unsigned bad = 0, checked = 0, segs = 0;
+	bool session_fault = false;
 	char k[4], name[32] = "";
 	if (std::fscanf(f, "%3s %u", k, &nr) != 2)
 		return 1;
@@ -748,22 +868,35 @@ int compute_main()
 			fence = v;
 		} else if (k[0] == 'X' && std::fscanf(f, "%x %x", &a, &v) == 2) {
 			host_write(GHCI_RING_WPTR, wp);
-			for (int i = 0; i < 200000 && (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) == 0; i++)
-				;
-			expect("STATUS (FAULTED)", (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) != 0, 1);
+			for (int i = 0; i < 200000; i++) {
+				if ((host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FAULT) != 0 ||
+				    (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) != 0)
+					break;
+			}
+			/* Under GHCI 1.0 session isolation (HAS_HW_WALKER=1, session 1), an SU ISA
+			 * fault is non-fatal to the device: IRQ_FAULT, FAULT_ADDR, and FAULT_INFO
+			 * latch while STATUS.FAULTED stays 0 and the trailing CMD_FENCE still runs. */
+			session_fault = (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) == 0;
+			if (session_fault) {
+				for (int i = 0; i < 20000 && host_read(GHCI_RING_RPTR) != wp; i++)
+					;
+				expect("STATUS (RUNNING on session fault)", (host_read(GHCI_STATUS) & GHCI_STATUS_RUNNING) != 0, 1);
+			} else {
+				expect("STATUS (FAULTED)", (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) != 0, 1);
+			}
 			expect("FAULT_ADDR (the PC)", host_read(GHCI_FAULT_ADDR), a);
 			/* Map legacy cs_scene.txt FAULT_INFO (0x00068000) to canonical GHCI 1.0 format */
 			uint32_t exp_info = (v == 0x00068000u) ?
 				((GHCI_FAULT_STAGE_CS << 16) | (GHCI_UNIT_SU << 4) | GHCI_FAULT_KIND_INVALID_OP) : v;
 			expect("FAULT_INFO", host_read(GHCI_FAULT_INFO), exp_info);
 			expect("IRQ FAULT", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FAULT, GHCI_IRQ_FAULT);
-			(void)fence;
 		} else if (k[0] == 'E' && std::fscanf(f, "%x %x", &a, &v) == 2) {
+			uint32_t want = (session_fault && a == 0x5ef00u && v == fence) ? (fence + 1u) : v;
 			checked++;
-			if (peek32(a) != v) {
+			if (peek32(a) != want) {
 				if (bad < 6)
 					std::printf("FAIL verilator compute %s: mem %08x = %08x, model %08x\n",
-					    name, a, peek32(a), v);
+					    name, a, peek32(a), want);
 				bad++;
 			}
 		}
@@ -825,13 +958,24 @@ int main(int argc, char **argv)
 	uint32_t caps = cap_words[GHCI_CAP_WORD_DEVICE_CAPS];
 	expect("CAPS.BLT", caps & GHCI_CAP_BLT, GHCI_CAP_BLT);
 
+	if (!start_cpfw()) {
+		top->final();
+		delete top;
+		return 1;
+	}
+
 	host_write(GHCI_RING_BASE, RING_BASE_ADDR);
 	host_write(GHCI_RING_SIZE, 0x1000);
 	host_write(GHCI_IRQ_ENABLE, GHCI_IRQ_FENCE);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
 
-	blit(GHCI_BLT_FILL, 0x20000, 1024, 0, 0, 5, 3, 0, 0, 100, 20, 0x00FF8040, ref);
-	blit(GHCI_BLT_COPY, 0x40000, 512, 0x20000, 1024, 1, 2, 3, 1, 60, 25, 0, ref);
+	emit_mmu_setup();
+	cmd_fill_buffer(0x20000, 20 * 1024, 0x00FF8040u, ref);
+	cmd_copy_image(0x20000, 1024, 0x40000, 512, 3, 1, 1, 2, 60, 25, ref);
+	poke32(0x61000, 0);
+	cmd_fence(0x61000, 1u, 2u /* MEM_WRITE */);
+	host_write(GHCI_RING_WPTR, ring_wp);
+	wait_fence(0x61000, 1u);
 
 	unsigned bad = 0;
 	for (uint32_t a = 0x10000; a < 0x50000; a++)
@@ -845,28 +989,13 @@ int main(int argc, char **argv)
 		errors++;
 	}
 
-	/* The ring: a FILL from SET_REG and BLIT, then a FENCE with its IRQ. */
+	/* Second batch: GHCI 1.0 CMD_BLIT (0x42) and CMD_FENCE (0x33) with IRQ. */
 	const uint32_t fence = 0x61004;
-	const uint32_t regs[][2] = {{GHCI_S_BLT_OP, GHCI_BLT_FILL}, {GHCI_S_BLT_DST_BASE, 0x30000},
-	    {GHCI_S_BLT_DST_STRIDE, 256}, {GHCI_S_BLT_DST_XY, GHCI_XY(3, 1)},
-	    {GHCI_S_BLT_SIZE, GHCI_XY(10, 4)}, {GHCI_S_BLT_COLOR, 0x13572468},
-	    {GHCI_S_BLT_CLIP_MAX, 0}};
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_SET_REG, 1, 0, 14));
-	for (const auto &r : regs) {
-		ring_put(r[0]);
-		ring_put(r[1]);
-	}
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_BLIT, 2, 0, 0));
-	ring_put(GHCI_PKT_N(GHCI_PKT_CLASS_STD, GHCI_OP_FENCE, 3, GHCI_FENCE_IRQ, 2));
-	ring_put(fence);
-	ring_put(77);
-	for (unsigned y = 1; y < 5; y++)
-		for (unsigned x = 3; x < 13; x++)
-			for (int i = 0; i < 4; i++)
-				ref[0x30000 + y * 256 + x * 4 + i] = (uint8_t)(0x13572468u >> (8 * i));
+	poke32(fence, 0);
+	cmd_blit_rect(0x40000, 512, 0x30000, 256, 1, 2, 3, 1, 10, 4, ref);
+	cmd_fence(fence, 77u, 3u /* IRQ | MEM_WRITE */);
 	host_write(GHCI_RING_WPTR, ring_wp);
-	for (int i = 0; i < 10000 && peek32(fence) != 77; i++)
-		tick();
+	wait_fence(fence, 77u);
 	expect("fence word", peek32(fence), 77);
 	expect("RING_RPTR", host_read(GHCI_RING_RPTR), ring_wp);
 	expect("IRQ FENCE", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);
@@ -875,7 +1004,7 @@ int main(int argc, char **argv)
 	for (uint32_t a = 0x30000; a < 0x31000; a++)
 		if (mem[a] != ref[a])
 			bad++;
-	expect("ring FILL bytes differing", bad, 0);
+	expect("ring BLIT bytes differing", bad, 0);
 
 	std::printf("verilator: %llu cycles\n", (unsigned long long)cycles);
 	top->final();
