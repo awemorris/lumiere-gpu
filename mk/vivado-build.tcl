@@ -201,6 +201,15 @@ if {$from_synth ne ""} {
 		puts "vivado-build: reading extra XDC $::env(VIVADO_EXTRA_XDC)"
 		read_xdc $::env(VIVADO_EXTRA_XDC)
 	}
+	# VIVADO_GCLK_DIVIDE: a new CLKOUT0_DIVIDE_F for the board MMCM, to try
+	# another core clock on the same netlist (GCLK_HZ in the RTL keeps the
+	# synthesized value).
+	if {[env_or VIVADO_GCLK_DIVIDE ""] ne ""} {
+		set mmcm [get_cells -hier -filter {REF_NAME =~ MMCME4* && NAME =~ *clocks*}]
+		puts "vivado-build: CLKOUT0_DIVIDE_F [get_property CLKOUT0_DIVIDE_F $mmcm] -> $::env(VIVADO_GCLK_DIVIDE) on $mmcm"
+		set_property CLKOUT0_DIVIDE_F $::env(VIVADO_GCLK_DIVIDE) $mmcm
+		report_clocks -file [file join $out clocks_after_divide.rpt]
+	}
 } else {
 	set synth_define "SYNTH_GENERIC"
 	if {[string match "*7k*" $part] || [string match "*kc705*" $topdir]} {
