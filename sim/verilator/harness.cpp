@@ -47,7 +47,7 @@ constexpr int BEAT_WORDS = BEAT_BYTES / 4;
 #if defined(MSAA) || defined(CORE)
 constexpr long MAX_CYCLES = 40000000;
 #else
-constexpr long MAX_CYCLES = 2000000;
+constexpr long MAX_CYCLES = 20000000;
 #endif
 
 struct Burst {
@@ -255,6 +255,33 @@ void wait_clear(uint32_t bits)
 	errors++;
 }
 
+bool start_cpfw()
+{
+	if (!(host_read(GHCI_REG_BOOT_CAPS) & GHCI_BOOT_CAP_CPFW))
+		return true;
+	uint32_t status = host_read(GHCI_CPFW_STATUS);
+	if (!(status & GHCI_CPFW_STATUS_READY) || (status & GHCI_CPFW_STATUS_FAULT)) {
+		std::printf("FAIL verilator: CPFW_STATUS %08x before RUN\n", status);
+		errors++;
+		return false;
+	}
+	host_write(GHCI_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
+	/* boot.S clears ~49 KiB .bss + main() zeroes object/heap/prot/mmu tables (~260k+ cycles). */
+	for (int i = 0; i < 20000; i++) {
+		for (int t = 0; t < 64; t++)
+			tick();
+		status = host_read(GHCI_CPFW_STATUS);
+		if ((status & 0xFF09u) == 0x0201u)
+			return true;
+		if ((status & GHCI_CPFW_STATUS_FAULT) || GHCI_CPFW_STATUS_STATE(status) == 0xEEu)
+			break;
+	}
+	std::printf("FAIL verilator: CPFW_STATUS %08x (cycles %llu): firmware did not start\n",
+	    status, (unsigned long long)cycles);
+	errors++;
+	return false;
+}
+
 bool query_caps(uint32_t ring_base, uint32_t caps_buf, uint32_t fence_addr, uint32_t cap_words[192])
 {
 	for (int i = 0; i < 192; i++)
@@ -282,18 +309,32 @@ bool query_caps(uint32_t ring_base, uint32_t caps_buf, uint32_t fence_addr, uint
 	host_write(GHCI_RING_WPTR, wp);
 
 	bool ok = false;
+	uint32_t st = 0;
 	for (int i = 0; i < 200000; i++) {
 		tick();
 		if (peek32(fence_addr) == 0xCAFE0001u) {
 			ok = true;
 			break;
 		}
+		if ((i & 255) == 255) {
+			st = host_read(GHCI_STATUS);
+			if (st & GHCI_STATUS_FAULTED)
+				break;
+		}
+	}
+	uint32_t fi = 0, fa = 0, rp = 0;
+	if (!ok) {
+		st = host_read(GHCI_STATUS);
+		fi = host_read(GHCI_FAULT_INFO);
+		fa = host_read(GHCI_FAULT_ADDR);
+		rp = host_read(GHCI_RING_RPTR);
 	}
 	host_write(GHCI_CTRL, GHCI_CTRL_RESET);
 	for (int i = 0; i < 100000 && (host_read(GHCI_CTRL) & GHCI_CTRL_RESET); i++)
 		;
 	if (!ok) {
-		std::printf("FAIL verilator: CMD_QUERY_CAPS timeout\n");
+		std::printf("FAIL verilator: CMD_QUERY_CAPS %s (STATUS %08x FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x)\n",
+		    (st & GHCI_STATUS_FAULTED) ? "FAULTED" : "timeout", st, fi, fa, rp);
 		errors++;
 		return false;
 	}
@@ -377,8 +418,8 @@ void blit(uint32_t op, uint32_t dst, uint32_t ds, uint32_t src, uint32_t ss, uns
 #endif
 #ifndef SCENE_RING
 #define SCENE_RING 0x5F000u
-#define SCENE_RING_LOG2 11
-#define SCENE_WAIT 200000
+#define SCENE_RING_LOG2 12
+#define SCENE_WAIT 1000000
 #define PNG_W 64u
 #define PNG_H 48u
 #define PNG_STRIDE 256u
@@ -607,6 +648,8 @@ int scene_main()
 		}
 	}
 #endif
+	if (!start_cpfw())
+		return 1;
 	host_write(GHCI_RING_BASE, ring);
 	host_write(GHCI_RING_SIZE, 1u << SCENE_RING_LOG2);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
@@ -666,8 +709,12 @@ int compute_main()
 	char k[4], name[32] = "";
 	if (std::fscanf(f, "%3s %u", k, &nr) != 2)
 		return 1;
+	if (!start_cpfw()) {
+		std::fclose(f);
+		return 1;
+	}
 	host_write(GHCI_RING_BASE, ring);
-	host_write(GHCI_RING_SIZE, 0x1000u);
+	host_write(GHCI_RING_SIZE, 0x10000u);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
 	while (std::fscanf(f, "%3s", k) == 1) {
 		if (k[0] == 'S' && std::fscanf(f, "%31s", name) == 1) {
@@ -678,8 +725,22 @@ int compute_main()
 			poke32(ring + 4 * wp++, v);
 		} else if (k[0] == 'F' && std::fscanf(f, "%x", &v) == 1) {
 			host_write(GHCI_RING_WPTR, wp);
-			for (int i = 0; i < 200000 && !(host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE); i++)
-				;
+			bool faulted = false;
+			for (int i = 0; i < 200000; i++) {
+				if (host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE)
+					break;
+				if (host_read(GHCI_STATUS) & GHCI_STATUS_FAULTED) {
+					faulted = true;
+					break;
+				}
+			}
+			if (faulted) {
+				std::printf("FAIL verilator compute %s: FAULTED, FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x\n",
+				    name, host_read(GHCI_FAULT_INFO), host_read(GHCI_FAULT_ADDR),
+				    host_read(GHCI_RING_RPTR));
+				errors++;
+				break;
+			}
 			expect("STATUS (RUNNING)", (host_read(GHCI_STATUS) & GHCI_STATUS_RUNNING) != 0, 1);
 			expect("RING_RPTR", host_read(GHCI_RING_RPTR), wp);
 			expect("IRQ FENCE", host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);
