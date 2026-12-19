@@ -241,6 +241,8 @@ module atg_su_opd_skip_tb;
 	reg              cap_last [0:CAP_MAX-1];
 	reg [2*NPHYS-1:0] cap_mask [0:CAP_MAX-1];
 	reg [15:0]       cap_pc   [0:CAP_MAX-1];
+	reg [DW-1:0]     cap_a    [0:CAP_MAX-1];
+	reg [DW-1:0]     cap_b    [0:CAP_MAX-1];
 	integer          cap_cyc  [0:CAP_MAX-1];
 	integer          cyc;
 
@@ -259,6 +261,8 @@ module atg_su_opd_skip_tb;
 				cap_last[cap_n] <= x_last;
 				cap_mask[cap_n] <= x_mask;
 				cap_pc[cap_n]   <= x_pc;
+				cap_a[cap_n]    <= x_a;
+				cap_b[cap_n]    <= x_b;
 				cap_cyc[cap_n]  <= cyc;
 				cap_n <= cap_n + 1;
 			end
@@ -478,6 +482,23 @@ module atg_su_opd_skip_tb;
 
 		issue_and_wait(2'd0, 16'h0032, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_SEL}, 7'd3, 7'd4, 7'd111, 1'b1, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
 		check_beats("lid111_use3_g1", 2'd0, 2, 1, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
+		if (cap_n == 2) begin : chk_lid111_ab
+			integer ln;
+			reg [31:0] exp_a, exp_b, got_a, got_b;
+			for (b = 0; b < 2; b = b + 1) begin
+				for (ln = 0; ln < NPHYS; ln = ln + 1) begin
+					exp_a = {2'd0, 2'd0, 6'd3, 17'd0, b[GRP_W-1:0], ln[1:0]};
+					exp_b = {2'd0, 2'd1, 6'd4, 17'd0, b[GRP_W-1:0], ln[1:0]};
+					got_a = cap_a[b][ln*32 +: 32];
+					got_b = cap_b[b][ln*32 +: 32];
+					if (got_a !== exp_a || got_b !== exp_b) begin
+						$display("FAIL atg_su_opd_skip.lid111_use3_g1 beat %0d lane %0d: a=%h (want %h) b=%h (want %h)",
+							b, ln, got_a, exp_a, got_b, exp_b);
+						errs = errs + 1;
+					end
+				end
+			end
+		end
 		if (errs == e_before) $display("PASS atg_su_opd_skip.lid_special");
 
 		/* ------------------------------------------------------------

@@ -42,9 +42,10 @@
 # atg_dc_fixed (two DCs over whole 640x480 frames: more than the default
 # timeout under iverilog; Verilator's --binary --timing runs it in seconds)
 # too.
-# atg_su_ids runs as atg_su_ids:ku (the XCKU5P's SU path, with its radix-4
-# local index divider) in the full run as well: its header names the known
-# failure of the other path.
+# atg_su_ids runs both without :ku (non-KU 1-cycle extra lid wait) and as
+# atg_su_ids:ku (the XCKU5P's SU path, with its radix-4 local index divider)
+# in the full run; atg_su_opd_skip also runs both default and :ku (in both
+# the full and -q runs).
 # atg_top_raster and atg_top_shade are left out: atg_top_tex runs the warp
 # path through the same blocks and the RX/ROP unit testbenches the rest;
 # atg_top_msaa too (about 5 minutes on that host, busy): the RX, ROP, TU
@@ -66,11 +67,17 @@ LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa 
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
-		case " $LONG " in *" $n "*) ;; *) echo "$n" ;; esac
+		case " $LONG " in *" $n "*) ;; *)
+			echo "$n"
+			if [ "$n" = atg_su_opd_skip ]; then echo atg_su_opd_skip:ku; fi
+		;; esac
 	done) $QUICK
 elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
-		if [ "$n" = atg_su_ids ]; then echo atg_su_ids:ku; else echo "$n"; fi
+		echo "$n"
+		case "$n" in
+			atg_su_ids|atg_su_opd_skip) echo "$n:ku" ;;
+		esac
 	done)
 fi
 rtl=$(find rtl sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort)
