@@ -17,10 +17,12 @@
  *     ref_ibuf, ref_clk and ref_rst_n are 0: Bank 65 then holds only the
  *     LVDS HDMI outputs.
  *
- * MMCME4_BASE (VCO = 50 MHz * 30.000 = 1500 MHz):
- *   CLKOUT0: 1500 / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
- *   CLKOUT1: 1500 / 60 -> 25.00 MHz (640x480 pixel clock)
- *   CLKOUT3: 1500 / 12 -> 125.00 MHz (640x480 5x TMDS DDR clock)
+ * MMCME4_BASE (VCO = 50 MHz * VCO_MULT, default 30.000 -> 1500 MHz):
+ *   CLKOUT0: VCO / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
+ *   CLKOUT1: VCO / PX_DIVIDE -> 25.00 MHz (640x480 pixel clock; default 60)
+ *   CLKOUT3: VCO / PX5_DIVIDE -> 125.00 MHz (640x480 5x TMDS DDR clock; default 12)
+ * The VCO must stay in 800-1600 MHz (speed grade -2), and VCO / PX_DIVIDE
+ * and VCO / PX5_DIVIDE must stay 25 and 125 MHz.
  * The DVI output has the one 640x480@60 mode (DC_FIXED_VGA), so the pixel
  * clocks are plain BUFGs (no 720p clocks, no BUFGMUX).
  */
@@ -31,7 +33,10 @@
 `include "atg_config.vh"
 
 module atg_xcku5p_clk #(
-	parameter real GCLK_DIVIDE = 3.750	/* 1500 MHz / GCLK_DIVIDE (3.75 = 400 MHz) */
+	parameter real GCLK_DIVIDE = 3.750,	/* VCO / GCLK_DIVIDE (1500 / 3.75 = 400 MHz) */
+	parameter real VCO_MULT = 30.000,	/* 50 MHz * VCO_MULT = VCO */
+	parameter integer PX_DIVIDE = 60,	/* VCO / PX_DIVIDE = 25 MHz */
+	parameter integer PX5_DIVIDE = 12	/* VCO / PX5_DIVIDE = 125 MHz */
 ) (
 	input wire sys_clk,
 `ifdef CFG_BOARD_LOCAL_DRAM
@@ -67,10 +72,10 @@ module atg_xcku5p_clk #(
 		.BANDWIDTH("OPTIMIZED"),
 		.CLKIN1_PERIOD(20.000),
 		.DIVCLK_DIVIDE(1),
-		.CLKFBOUT_MULT_F(30.000),
+		.CLKFBOUT_MULT_F(VCO_MULT),
 		.CLKOUT0_DIVIDE_F(GCLK_DIVIDE),
-		.CLKOUT1_DIVIDE(60),
-		.CLKOUT3_DIVIDE(12),
+		.CLKOUT1_DIVIDE(PX_DIVIDE),
+		.CLKOUT3_DIVIDE(PX5_DIVIDE),
 		.STARTUP_WAIT("FALSE")
 	) mmcm_g (
 		.CLKIN1(sys_ibuf),

@@ -7,7 +7,7 @@
 
 /*
  * atg_xcku5p_top: HamGeek XCKU5P board top configuration (xcku5p-ffvb676-2-i):
- *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE -> 400 MHz gclk (default),
+ *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE -> 350 MHz gclk (VCO 875 MHz),
  *     25/75 MHz pclk, 125/375 MHz pclk_5x (TMDS DDR)
  *   - 100 MHz differential DDR4 clock (T24/U24) -> 2x MT40A256M16GE-075E DDR4
  *     (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig (CFG_BOARD_LOCAL_DRAM only)
@@ -114,8 +114,11 @@ module atg_xcku5p_top #(
 	localparam [31:0] WINDOW_BYTES = 32'h00000000;
 `endif
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
-	localparam real GCLK_DIVIDE = 5.000;		/* 1500 MHz / 5.00 = 300 MHz */
-	localparam [31:0] GCLK_HZ = 32'd300000000;
+	localparam real VCO_MULT = 17.500;		/* 50 MHz * 17.5 = 875 MHz VCO */
+	localparam real GCLK_DIVIDE = 2.500;		/* 875 MHz / 2.5 = 350 MHz */
+	localparam integer PX_DIVIDE = 35;		/* 875 MHz / 35 = 25 MHz */
+	localparam integer PX5_DIVIDE = 7;		/* 875 MHz / 7 = 125 MHz */
+	localparam [31:0] GCLK_HZ = 32'd350000000;
 
 	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, mem_ready, irq;
 	wire [16:0] s_awaddr, s_araddr;
@@ -269,7 +272,8 @@ module atg_xcku5p_top #(
 		.urst_n(user_rst_n), .msi_req(msi_req), .msi_ack(msi_ack)
 	);
 
-	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE)) clocks (
+	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE), .VCO_MULT(VCO_MULT), .PX_DIVIDE(PX_DIVIDE),
+		.PX5_DIVIDE(PX5_DIVIDE)) clocks (
 		.sys_clk(sys_clk),
 `ifdef CFG_BOARD_LOCAL_DRAM
 		.ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
