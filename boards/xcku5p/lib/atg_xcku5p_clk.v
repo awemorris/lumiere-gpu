@@ -17,12 +17,16 @@
  *     ref_ibuf, ref_clk and ref_rst_n are 0: Bank 65 then holds only the
  *     LVDS HDMI outputs.
  *
- * MMCME4_BASE (VCO = 50 MHz * VCO_MULT, default 30.000 -> 1500 MHz):
- *   CLKOUT0: VCO / GCLK_DIVIDE -> gclk (default 3.750 -> 400.0 MHz)
- *   CLKOUT1: VCO / PX_DIVIDE -> 25.00 MHz (640x480 pixel clock; default 60)
- *   CLKOUT3: VCO / PX5_DIVIDE -> 125.00 MHz (640x480 5x TMDS DDR clock; default 12)
- * The VCO must stay in 800-1600 MHz (speed grade -2), and VCO / PX_DIVIDE
- * and VCO / PX5_DIVIDE must stay 25 and 125 MHz.
+ * Two MMCME4_BASEs, each fed by sys_clk through one BUFG (the two may sit in
+ * different clock regions), so that each runs at a high VCO with integer
+ * dividers (UG572: least jitter):
+ *   mmcm_g  (VCO = 50 MHz * VCO_MULT, default 28.000 -> 1400 MHz):
+ *     CLKOUT0: VCO / GCLK_DIVIDE -> gclk (default 4.000 -> 350.0 MHz)
+ *   mmcm_px (VCO = 50 MHz * 30 = 1500 MHz):
+ *     CLKOUT1: 1500 / 60 -> 25.00 MHz (640x480 pixel clock)
+ *     CLKOUT3: 1500 / 12 -> 125.00 MHz (640x480 5x TMDS DDR clock)
+ * The core and pixel clocks are asynchronous groups (the board XDC), so
+ * nothing needs them from one MMCM.  The VCOs must stay in 800-1600 MHz.
  * The DVI output has the one 640x480@60 mode (DC_FIXED_VGA), so the pixel
  * clocks are plain BUFGs (no 720p clocks, no BUFGMUX).
  */
@@ -33,10 +37,8 @@
 `include "atg_config.vh"
 
 module atg_xcku5p_clk #(
-	parameter real GCLK_DIVIDE = 3.750,	/* VCO / GCLK_DIVIDE (1500 / 3.75 = 400 MHz) */
-	parameter real VCO_MULT = 30.000,	/* 50 MHz * VCO_MULT = VCO */
-	parameter integer PX_DIVIDE = 60,	/* VCO / PX_DIVIDE = 25 MHz */
-	parameter integer PX5_DIVIDE = 12	/* VCO / PX5_DIVIDE = 125 MHz */
+	parameter real GCLK_DIVIDE = 4.000,	/* mmcm_g's VCO / GCLK_DIVIDE (1400 / 4 = 350 MHz) */
+	parameter real VCO_MULT = 28.000	/* 50 MHz * VCO_MULT = mmcm_g's VCO */
 ) (
 	input wire sys_clk,
 `ifdef CFG_BOARD_LOCAL_DRAM
@@ -53,11 +55,13 @@ module atg_xcku5p_clk #(
 	output wire pclk_5x,
 	output wire prst_n
 );
-	wire sys_ibuf;
+	wire sys_ibuf, sys_bufg;
 	wire clkfb_out, clkfb_in, mmcm_locked;
+	wire pxfb_out, pxfb_in, px_locked;
 	wire g_out, px_a, px5_a;
 
 	IBUF sys_buf (.I(sys_clk), .O(sys_ibuf));
+	BUFG sys_bufg_i (.I(sys_ibuf), .O(sys_bufg));
 `ifdef CFG_BOARD_LOCAL_DRAM
 	(* clock_buffer_type = "none" *) wire ddr4_ibuf;
 	IBUFDS ddr4_buf (.I(ddr4_clk_p), .IB(ddr4_clk_n), .O(ddr4_ibuf));
@@ -74,17 +78,45 @@ module atg_xcku5p_clk #(
 		.DIVCLK_DIVIDE(1),
 		.CLKFBOUT_MULT_F(VCO_MULT),
 		.CLKOUT0_DIVIDE_F(GCLK_DIVIDE),
-		.CLKOUT1_DIVIDE(PX_DIVIDE),
-		.CLKOUT3_DIVIDE(PX5_DIVIDE),
 		.STARTUP_WAIT("FALSE")
 	) mmcm_g (
-		.CLKIN1(sys_ibuf),
+		.CLKIN1(sys_bufg),
 		.CLKFBIN(clkfb_in),
 		.RST(cpu_reset),
 		.PWRDWN(1'b0),
 		.CLKFBOUT(clkfb_out),
 		.CLKFBOUTB(),
 		.CLKOUT0(g_out),
+		.CLKOUT0B(),
+		.CLKOUT1(),
+		.CLKOUT1B(),
+		.CLKOUT2(),
+		.CLKOUT2B(),
+		.CLKOUT3(),
+		.CLKOUT3B(),
+		.CLKOUT4(),
+		.CLKOUT5(),
+		.CLKOUT6(),
+		.LOCKED(mmcm_locked)
+	);
+
+	MMCME4_BASE #(
+		.BANDWIDTH("OPTIMIZED"),
+		.CLKIN1_PERIOD(20.000),
+		.DIVCLK_DIVIDE(1),
+		.CLKFBOUT_MULT_F(30.000),
+		.CLKOUT0_DIVIDE_F(60.000),
+		.CLKOUT1_DIVIDE(60),
+		.CLKOUT3_DIVIDE(12),
+		.STARTUP_WAIT("FALSE")
+	) mmcm_px (
+		.CLKIN1(sys_bufg),
+		.CLKFBIN(pxfb_in),
+		.RST(cpu_reset),
+		.PWRDWN(1'b0),
+		.CLKFBOUT(pxfb_out),
+		.CLKFBOUTB(),
+		.CLKOUT0(),
 		.CLKOUT0B(),
 		.CLKOUT1(px_a),
 		.CLKOUT1B(),
@@ -95,10 +127,11 @@ module atg_xcku5p_clk #(
 		.CLKOUT4(),
 		.CLKOUT5(),
 		.CLKOUT6(),
-		.LOCKED(mmcm_locked)
+		.LOCKED(px_locked)
 	);
 
 	BUFG fb_bufg (.I(clkfb_out), .O(clkfb_in));
+	BUFG pxfb_bufg (.I(pxfb_out), .O(pxfb_in));
 	BUFG g_bufg (.I(g_out), .O(gclk));
 	BUFG px_bufg (.I(px_a), .O(pclk));
 	BUFG px5_bufg (.I(px5_a), .O(pclk_5x));
@@ -125,7 +158,7 @@ module atg_xcku5p_clk #(
 `else
 	assign ref_rst_n = 1'b0;
 `endif
-	am_sync sync_p (.clk(pclk), .rst_n(!cpu_reset && mmcm_locked), .d(1'b1), .q(prst_n));
+	am_sync sync_p (.clk(pclk), .rst_n(!cpu_reset && px_locked), .d(1'b1), .q(prst_n));
 endmodule
 
 `default_nettype wire

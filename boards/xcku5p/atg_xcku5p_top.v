@@ -7,7 +7,7 @@
 
 /*
  * atg_xcku5p_top: HamGeek XCKU5P board top configuration (xcku5p-ffvb676-2-i):
- *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE -> 350 MHz gclk (VCO 875 MHz),
+ *   - 50 MHz single-ended oscillator (E18) -> MMCME4_BASE x2 -> 350 MHz gclk (mmcm_g, VCO 1400 MHz),
  *     25/75 MHz pclk, 125/375 MHz pclk_5x (TMDS DDR)
  *   - 100 MHz differential DDR4 clock (T24/U24) -> 2x MT40A256M16GE-075E DDR4
  *     (32-bit, 2666 MT/s, 1 GiB) via atg_xcku5p_mig (CFG_BOARD_LOCAL_DRAM only)
@@ -114,10 +114,8 @@ module atg_xcku5p_top #(
 	localparam [31:0] WINDOW_BYTES = 32'h00000000;
 `endif
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
-	localparam real VCO_MULT = 17.500;		/* 50 MHz * 17.5 = 875 MHz VCO */
-	localparam real GCLK_DIVIDE = 2.500;		/* 875 MHz / 2.5 = 350 MHz */
-	localparam integer PX_DIVIDE = 35;		/* 875 MHz / 35 = 25 MHz */
-	localparam integer PX5_DIVIDE = 7;		/* 875 MHz / 7 = 125 MHz */
+	localparam real VCO_MULT = 28.000;		/* 50 MHz * 28 = 1400 MHz VCO (mmcm_g) */
+	localparam real GCLK_DIVIDE = 4.000;		/* 1400 MHz / 4 = 350 MHz */
 	localparam [31:0] GCLK_HZ = 32'd350000000;
 
 	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, mem_ready, irq;
@@ -272,8 +270,7 @@ module atg_xcku5p_top #(
 		.urst_n(user_rst_n), .msi_req(msi_req), .msi_ack(msi_ack)
 	);
 
-	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE), .VCO_MULT(VCO_MULT), .PX_DIVIDE(PX_DIVIDE),
-		.PX5_DIVIDE(PX5_DIVIDE)) clocks (
+	atg_xcku5p_clk #(.GCLK_DIVIDE(GCLK_DIVIDE), .VCO_MULT(VCO_MULT)) clocks (
 		.sys_clk(sys_clk),
 `ifdef CFG_BOARD_LOCAL_DRAM
 		.ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
@@ -328,7 +325,7 @@ module atg_xcku5p_top #(
 		.DC_FIFO_LOG2(11),
 		.DC_PX_FMT(0),
 		.DC_FIXED_VGA(1),		/* the DVI output: one 640x480@60 mode */
-		.DC_VGA_PCLK_KHZ(32'd25000),	/* its pixel clock: mmcm_g CLKOUT1 */
+		.DC_VGA_PCLK_KHZ(32'd25000),	/* its pixel clock: mmcm_px CLKOUT1 */
 		.ROP_STENCIL(1),
 		/* LUTs for the XCKU5P with the DDR4 controller: no polygon
 		 * clipper (CAP_CLIP_POLY 0), the TU nearest in one pass and one

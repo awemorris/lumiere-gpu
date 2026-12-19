@@ -23,7 +23,7 @@ create_clock -name tck -period 33.333 [get_pins -hier -filter {NAME =~ *jtag/bsc
 ## Asynchronous clock domain groups
 set_clock_groups -asynchronous \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \
-	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1 || NAME =~ *clocks/mmcm_g/CLKOUT3}]] \
+	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_px/CLKOUT1 || NAME =~ *clocks/mmcm_px/CLKOUT3}]] \
 	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks tck]
 
@@ -35,10 +35,10 @@ set_clock_groups -asynchronous \
 ## -quiet keeps builds without the display controller free of empty-match
 ## warnings.
 set_multicycle_path -quiet -setup 2 -end \
-	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1}]] \
+	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_px/CLKOUT1}]] \
 	-to [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
 set_multicycle_path -quiet -hold 1 -end \
-	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT1}]] \
+	-from [get_clocks -quiet -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_px/CLKOUT1}]] \
 	-to [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
 
 ## System reset button K4 (KEY_PL3, P19 in Bank 65; active-high to the MMCM

@@ -205,7 +205,7 @@ if {$from_synth ne ""} {
 	# another core clock on the same netlist (GCLK_HZ in the RTL keeps the
 	# synthesized value).
 	if {[env_or VIVADO_GCLK_DIVIDE ""] ne ""} {
-		set mmcm [get_cells -hier -filter {REF_NAME =~ MMCME4* && NAME =~ *clocks*}]
+		set mmcm [get_cells -hier -filter {REF_NAME =~ MMCME4* && NAME =~ *clocks/mmcm_g}]
 		puts "vivado-build: CLKOUT0_DIVIDE_F [get_property CLKOUT0_DIVIDE_F $mmcm] -> $::env(VIVADO_GCLK_DIVIDE) on $mmcm"
 		set_property CLKOUT0_DIVIDE_F $::env(VIVADO_GCLK_DIVIDE) $mmcm
 		report_clocks -file [file join $out clocks_after_divide.rpt]
