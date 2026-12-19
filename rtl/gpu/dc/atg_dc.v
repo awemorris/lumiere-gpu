@@ -338,7 +338,7 @@ module atg_dc #(
 		.clk(clk_g), .rst_n(1'b1), .d({underflow_toggle, vsync_toggle, frame_toggle}),
 		.q(g_toggles)
 	);
-	always @(posedge clk_g) begin
+	always @(posedge clk_g or posedge rst_high) begin
 		if (rst_high)
 			g_toggles_q <= 3'd0;
 		else
@@ -348,7 +348,7 @@ module atg_dc #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:1] g_ev_regs;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_dma;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_cursor;
-	always @(posedge clk_g) begin
+	always @(posedge clk_g or posedge dc_rst_high) begin
 		if (dc_rst_high) begin
 			g_ev <= 3'd0;
 			g_ev_regs <= 2'd0;
@@ -650,7 +650,7 @@ module atg_dc #(
 	localparam [FIFO_LOG2:0] WM_PANIC  = (20 * (1 << FIFO_LOG2)) / 100;
 
 	reg p_urgent, p_panic;
-	always @(posedge p_clk) begin
+	always @(posedge p_clk or posedge prst_high) begin
 		if (prst_high) begin
 			p_urgent <= 1'b0;
 			p_panic  <= 1'b0;

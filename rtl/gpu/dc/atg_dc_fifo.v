@@ -172,7 +172,7 @@ module atg_dc_fifo #(
 	wire next_w_ready = !(w_at_full || (w_push && w_almost_full));
 `endif
 	reg [P-1:0] r_gray;
-	always @(posedge w_clk) begin
+	always @(posedge w_clk or posedge w_rst_high) begin
 		if (w_rst_high) begin
 			w_bin     <= {P{1'b0}};
 			w_bin_p1  <= {{(P-1){1'b0}}, 1'b1};
@@ -362,6 +362,8 @@ module atg_dc_fifo #(
 	// Direct unconditional flop of ram_rdata (strictly 0 logic levels from BRAM DO)
 	always @(posedge r_clk) begin
 		ram_pipe <= ram_rdata;
+	end
+	always @(posedge r_clk or posedge r_rst_high) begin
 		if (r_rst_high) begin
 			ram_pipe_valid <= 1'b0;
 `ifdef SYNTH_ASIC
@@ -468,7 +470,7 @@ module atg_dc_fifo #(
 		endcase
 	end
 
-	always @(posedge r_clk) begin
+	always @(posedge r_clk or posedge r_rst_high) begin
 		if (r_rst_high) begin
 			r_data_q <= {W{1'b0}};
 		end else begin
@@ -516,7 +518,7 @@ module atg_dc_fifo #(
 	wire [2:0] occ_next =
 		(ram_ren_ctl && !r_pop_occ) ? occ_inc :
 		(!ram_ren_ctl && r_pop_occ) ? occ_dec : occ;
-	always @(posedge r_clk) begin
+	always @(posedge r_clk or posedge r_rst_high) begin
 		if (r_rst_high) begin
 			r_bin            <= {P{1'b0}};
 			r_gray           <= {P{1'b0}};
@@ -628,7 +630,7 @@ module atg_dc_fifo #(
 	assign r_data  = r_data_q;
 	wire unused_fc_asic = &{1'b0, r_pop_fc, unused_ram_ren};
 `else
-	always @(posedge r_clk) begin
+	always @(posedge r_clk or posedge r_rst_high) begin
 		if (r_rst_high) begin
 			r_bin           <= {P{1'b0}};
 			r_gray          <= {P{1'b0}};

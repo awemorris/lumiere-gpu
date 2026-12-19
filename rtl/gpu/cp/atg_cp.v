@@ -1112,8 +1112,8 @@ module atg_cp #(
 `else
 	wire s_core_rst_n;
 `endif
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
 			fault_log_en_r <= 1'b0;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
@@ -1126,35 +1126,28 @@ module atg_cp #(
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
 			fw_async_fault_r <= 1'b0;
-			if (!s_core_rst_n) begin
-				fault_log_en_r <= 1'b0;
-				fw_async_fault_kind_r <= 4'd0;
+			if (sb_we && (sb_idx == 6'h15)) begin
+				fault_log_en_r <= sb_wdata[0];
+				fault_log_irq_pulse_r <= sb_wdata[1];
+			end
+			if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
+				cli_fault_clr_r <= 1'b1;
+			if (sb_we && (sb_idx == 6'h17)) begin
+				fw_async_fault_r <= 1'b1;
+				fw_async_fault_kind_r <= sb_wdata[3:0];
+			end
+			if (sb_we && (sb_idx == 6'h19))
+				fw_fault_syndrome_r <= sb_wdata[15:0];
+			else if (s_ev_fault || fault_session_clear)
 				fw_fault_syndrome_r <= 16'd0;
+			if (sb_we && (sb_idx == 6'h1E)) begin
+				fw_fault_addr_ovr_r[31:0] <= sb_wdata;
+				fw_fault_addr_ovr_v_r <= 1'b1;
+			end else if (sb_we && (sb_idx == 6'h1F)) begin
+				fw_fault_addr_ovr_r[63:32] <= sb_wdata;
+				fw_fault_addr_ovr_v_r <= 1'b1;
+			end else if (s_ev_fault || fault_session_clear) begin
 				fw_fault_addr_ovr_v_r <= 1'b0;
-			end else begin
-				if (sb_we && (sb_idx == 6'h15)) begin
-					fault_log_en_r <= sb_wdata[0];
-					fault_log_irq_pulse_r <= sb_wdata[1];
-				end
-				if (sb_we && (sb_idx == 6'h16) && sb_wdata[0])
-					cli_fault_clr_r <= 1'b1;
-				if (sb_we && (sb_idx == 6'h17)) begin
-					fw_async_fault_r <= 1'b1;
-					fw_async_fault_kind_r <= sb_wdata[3:0];
-				end
-				if (sb_we && (sb_idx == 6'h19))
-					fw_fault_syndrome_r <= sb_wdata[15:0];
-				else if (s_ev_fault || fault_session_clear)
-					fw_fault_syndrome_r <= 16'd0;
-				if (sb_we && (sb_idx == 6'h1E)) begin
-					fw_fault_addr_ovr_r[31:0] <= sb_wdata;
-					fw_fault_addr_ovr_v_r <= 1'b1;
-				end else if (sb_we && (sb_idx == 6'h1F)) begin
-					fw_fault_addr_ovr_r[63:32] <= sb_wdata;
-					fw_fault_addr_ovr_v_r <= 1'b1;
-				end else if (s_ev_fault || fault_session_clear) begin
-					fw_fault_addr_ovr_v_r <= 1'b0;
-				end
 			end
 		end
 	end
