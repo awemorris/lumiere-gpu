@@ -346,10 +346,12 @@ bool query_caps(uint32_t ring_base, uint32_t caps_buf, uint32_t fence_addr, uint
 
 void wait_fence(uint32_t addr, uint32_t seq)
 {
-	for (int i = 0; i < 400000; i++) {
+	for (int i = 0; i < 2000000; i++) {
 		tick();
 		if (peek32(addr) == seq) {
-			for (int j = 0; j < 2000 && host_read(GHCI_RING_RPTR) != ring_wp; j++)
+			for (int j = 0; j < 2000 &&
+			    (host_read(GHCI_RING_RPTR) != ring_wp ||
+			    !(host_read(GHCI_STATUS) & GHCI_STATUS_RING_EMPTY)); j++)
 				;
 			return;
 		}
@@ -973,6 +975,7 @@ int main(int argc, char **argv)
 	cmd_fill_buffer(0x20000, 20 * 1024, 0x00FF8040u, ref);
 	cmd_copy_image(0x20000, 1024, 0x40000, 512, 3, 1, 1, 2, 60, 25, ref);
 	poke32(0x61000, 0);
+	poke32(0x61004, 0);
 	cmd_fence(0x61000, 1u, 2u /* MEM_WRITE */);
 	host_write(GHCI_RING_WPTR, ring_wp);
 	wait_fence(0x61000, 1u);
@@ -990,8 +993,9 @@ int main(int argc, char **argv)
 	}
 
 	/* Second batch: GHCI 1.0 CMD_BLIT (0x42) and CMD_FENCE (0x33) with IRQ. */
-	const uint32_t fence = 0x61004;
+	const uint32_t fence = 0x61008;
 	poke32(fence, 0);
+	poke32(fence + 4, 0);
 	cmd_blit_rect(0x40000, 512, 0x30000, 256, 1, 2, 3, 1, 10, 4, ref);
 	cmd_fence(fence, 77u, 3u /* IRQ | MEM_WRITE */);
 	host_write(GHCI_RING_WPTR, ring_wp);
