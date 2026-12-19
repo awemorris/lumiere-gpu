@@ -832,7 +832,7 @@ module atg_su_opd #(
 	generate
 		for (geg = 0; geg < NPHYS; geg = geg + 1) begin : g_en_grp
 			assign a_stgb_en_g[geg] = ((REG_IO != 0) ? (a_act_en && a_wait_en && a_step_done) : (b_adv && a_act_en && a_step_done)) && en_post_opd5[geg % 8];
-			assign a_hold_en_g[geg] = (a_step_en && !a_wait_en) && en_post_opd5[8 + (geg % 8)];
+			assign a_hold_en_g[geg] = (a_step_en && !a_wait_pre_r[geg % 7]) && en_post_opd5[8 + (geg % 8)];
 		end
 	endgenerate
 
@@ -1065,7 +1065,7 @@ module atg_su_opd #(
 						a_lidz_l <= a_dm_y[15:8];
 					end
 `else
-					if ((REG_IO != 0) && a_wait_pre_r[la % 7]) begin
+					if ((REG_IO != 0) && a_wait_s1_r) begin
 						a_lidy_l <= a_dm_y[7:0];
 						a_lidz_l <= a_dm_y[15:8];
 					end
@@ -1992,6 +1992,16 @@ module atg_su_opd #(
 				end
 `else
 				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_2) begin
+					if (a_uses_lid_w) begin
+						a_wait_s1_r <= 1'b1;
+						a_wait <= 1'b0;
+						a_wait_last <= 1'b0;
+					end else begin
+						a_wait <= 1'b1;
+						a_wait_last <= a_last_b;
+					end
+				end else if (a_wait_s1_r) begin
+					a_wait_s1_r <= 1'b0;
 					a_wait <= 1'b1;
 					a_wait_last <= a_last_b;
 				end else if (a_adv_3a) begin

@@ -775,31 +775,15 @@ module atg_su_opd_skip_tb;
 		e_before = errs;
 		for (k = 0; k < 3; k = k + 1) begin
 			if (k == 0) begin
-`ifdef SYNTH_KINTEX_ULTRASCALE
 				/* lidz (111) with wg_x=4, wg_y=7: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
 				q_ext_r = {16'd0, 8'd7, 8'd4};
 				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd111, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
 				rf_mask_r1[0] = 32'd0;
-`else
-				/* Non-KU multi-D lidz (atg_su_opd.v:1068-1071) is 1-beat stale
-				 * (known failure, see atg_su_ids_tb.v:22-24); put lidz in rs2
-				 * and drive grp 7 active via r1 so opd_skip + lid111 is still tested. */
-				q_ext_r = {16'd0, 8'd7, 8'd4};
-				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd111, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
-				rf_mask_r1[0] = 32'h8000_0000;
-`endif
 			end else if (k == 1) begin
-`ifdef SYNTH_KINTEX_ULTRASCALE
 				/* lidy (110) with wg_x=28, wg_y=2: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
 				q_ext_r = {16'd0, 8'd2, 8'd28};
 				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd110, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
 				rf_mask_r1[0] = 32'd0;
-`else
-				/* Same known non-KU multi-D lidy staleness: put lidy in rs2. */
-				q_ext_r = {16'd0, 8'd2, 8'd28};
-				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd110, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
-				rf_mask_r1[0] = 32'h8000_0000;
-`endif
 			end else begin
 				/* lidx (109) in rs2 triggers a_uses_lid_w; rs1=r1 sets grp 7 only */
 				q_ext_r = {16'd0, 8'd1, 8'd32};

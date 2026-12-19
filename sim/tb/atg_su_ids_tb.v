@@ -19,9 +19,8 @@
  * and n % d for every n < 64 and d of 1 to 38.
  * The case with 32 lanes, 4 groups and no shared memory must keep both warps
  * in use at once (shared memory alone serializes the workgroups).
- * sim/run.sh runs it with :ku only (the XCKU5P's path).  Without
- * SYNTH_KINTEX_ULTRASCALE, non-KU multi-dimensional lidy/lidz is a known
- * failure: the 1-dimensional cases pass, cases 1, 2, 4, 5 and 6 do not.
+ * sim/run.sh runs it with :ku (the XCKU5P's path) and without :ku (non-KU
+ * 1-cycle extra lid wait).
  */
 
 `timescale 1ns / 1ps
