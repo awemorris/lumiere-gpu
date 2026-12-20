@@ -1331,7 +1331,7 @@ module atg_mc #(
 	assign m_awprot = 3'b000;
 	assign m_arprot = 3'b000;
 
-	assign ax_q_id = AX_NID > 1 ? axi_req_id : 1'b0;
+	wire ax_q_id = AX_NID > 1 ? axi_req_id : 1'b0;
 	wire ax_b_id = AX_NID > 1 ? m_bid : 1'b0;
 	wire ax_r_id = AX_NID > 1 ? m_rid : 1'b0;
 
