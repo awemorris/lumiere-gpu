@@ -687,6 +687,9 @@ module atg_cp_seq #(
 	wire [6:0] hdr_take_b;
 	wire [3:0] seq_abort_b;
 	(* max_fanout = 16 *) reg [8:0] pay_wait_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] pay_wait_sidx_r;
+`endif
 	wire pay_hold_0, pay_hold_1, pay_hold_2;
 	wire [3:0] pay_take_b;
 
@@ -823,8 +826,10 @@ module atg_cp_seq #(
 	always @(posedge clk or posedge seq_rst_high) begin
 		if (seq_rst_high) begin
 			pay_wait_r <= 9'd0;
+			pay_wait_sidx_r <= 9'd0;
 		end else if (pw_we_b) begin
 			pay_wait_r <= pw_d;
+			pay_wait_sidx_r <= pw_d;
 		end
 	end
 `elsif SYNTH_ASIC
@@ -2045,8 +2050,18 @@ module atg_cp_seq #(
 		end
 	endgenerate
 
-	assign sidx_we_b[0] = |(((16'h2220) >> ({is_dset_r, is_set_r, p[0], pay_take_b[1]})) & 1'b1);
-	assign sidx_we_b[1] = |(((16'h2220) >> ({is_dset_r, is_set_r, p[0], pay_take_b[1]})) & 1'b1);
+	wire sidx_pre_go_ku = st_is_pay_r && !seq_abort && in_valid && !p[0] && (is_set_r || is_dset_r);
+	wire sidx_ph0_ku = (pay_wait_sidx_r[1] & busy_in[1]) | (pay_wait_sidx_r[2] & busy_in[2]) | (pay_wait_sidx_r[3] & busy_in[3]);
+	wire sidx_ph1_ku = (pay_wait_sidx_r[4] & busy_in[4]) | (pay_wait_sidx_r[5] & busy_in[5]) | (pay_wait_sidx_r[6] & busy_in[6]);
+	wire unused_pws_ku = pay_wait_sidx_r[0] ^ pay_wait_sidx_r[7];
+	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'h01110000)) u_swe0_ku (
+		.I0(sidx_ph0_ku), .I1(sidx_ph1_ku), .I2(pay_wait_sidx_r[8]), .I3(busy_in[8]), .I4(sidx_pre_go_ku),
+		.O(sidx_we_b[0])
+	);
+	(* keep = "true", dont_touch = "true" *) LUT5 #(.INIT(32'h01110000)) u_swe1_ku (
+		.I0(sidx_ph0_ku), .I1(sidx_ph1_ku), .I2(pay_wait_sidx_r[8]), .I3(busy_in[8]), .I4(sidx_pre_go_ku),
+		.O(sidx_we_b[1])
+	);
 
 	assign f_fa_we_b[0] = |(((4'h2) >> ({p[0], pay_take_b[1]})) & 1'b1);
 	assign f_fa_we_b[1] = |(((4'h2) >> ({p[0], pay_take_b[1]})) & 1'b1);
