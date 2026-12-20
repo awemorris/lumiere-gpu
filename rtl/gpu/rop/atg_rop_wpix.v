@@ -149,6 +149,8 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) reg we_fmts0_lo_r, we_fmts0_hi_r, we_fmts1_lo_r, we_fmts1_hi_r;
 	(* keep = "true", dont_touch = "true" *) reg we_kc8_lo_r, we_kc8_hi_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
+	(* keep = "true", equivalent_register_removal = "no" *) reg ms4_o [0:3][0:3];
+	(* keep = "true", equivalent_register_removal = "no" *) reg ms2_o [0:3][0:3];
 	(* keep = "true" *) reg [31:0] st_wd_pre, st_wd_b0, st_wd_b1, st_wd_c0, st_wd_c1;
 	(* keep = "true" *) reg [7:0] st_we_d1;
 	(* keep = "true" *) reg [8:0] st_idx_d1 [0:7];
@@ -728,6 +730,9 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_k8lo (.I0(we_kc8_r),   .O(we_kc8_lo));
 	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_k8hi (.I0(we_kc8_r),   .O(we_kc8_hi));
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	integer i_ku_mso, j_ku_mso;
+`endif
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			fmt0 <= 2'd0;
@@ -737,6 +742,13 @@ module atg_rop_wpix #(
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (i_ku_mso = 0; i_ku_mso < 4; i_ku_mso = i_ku_mso + 1)
+				for (j_ku_mso = 0; j_ku_mso < 4; j_ku_mso = j_ku_mso + 1) begin
+					ms4_o[i_ku_mso][j_ku_mso] <= 1'b0;
+					ms2_o[i_ku_mso][j_ku_mso] <= 1'b0;
+				end
+`endif
 		end else begin
 			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
 			if (we_fmts0_lo)   fmts[15:0]  <= st_wd_c0[15:0];
@@ -749,8 +761,17 @@ module atg_rop_wpix #(
 			if (we_wm0_r)      wms[15:0]   <= st_wd_c0[15:0];
 			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_c0[31:16];
 			else if (we_wm1_r) wms[31:16]  <= st_wd_c1[15:0];
-			if (we_ms_r)       ms4         <= (st_wd_c0[3:0] == 4'd2);
-			if (we_ms_r)       ms2         <= (st_wd_c0[3:0] == 4'd1);
+			if (we_ms_r) begin
+				ms4 <= (st_wd_c0[3:0] == 4'd2);
+				ms2 <= (st_wd_c0[3:0] == 4'd1);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				for (i_ku_mso = 0; i_ku_mso < 4; i_ku_mso = i_ku_mso + 1)
+					for (j_ku_mso = 0; j_ku_mso < 4; j_ku_mso = j_ku_mso + 1) begin
+						ms4_o[i_ku_mso][j_ku_mso] <= (st_wd_c0[3:0] == 4'd2);
+						ms2_o[i_ku_mso][j_ku_mso] <= (st_wd_c0[3:0] == 4'd1);
+					end
+`endif
+			end
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -802,6 +823,9 @@ module atg_rop_wpix #(
 	assign we_kc8_lo = we_kc8_r;
 	assign we_kc8_hi = we_kc8_r;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	integer i_ku_mso, j_ku_mso;
+`endif
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			fmt0 <= 2'd0;
@@ -811,6 +835,13 @@ module atg_rop_wpix #(
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (i_ku_mso = 0; i_ku_mso < 4; i_ku_mso = i_ku_mso + 1)
+				for (j_ku_mso = 0; j_ku_mso < 4; j_ku_mso = j_ku_mso + 1) begin
+					ms4_o[i_ku_mso][j_ku_mso] <= 1'b0;
+					ms2_o[i_ku_mso][j_ku_mso] <= 1'b0;
+				end
+`endif
 		end else begin
 			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
 			if (we_fmts0_lo)   fmts[15:0]  <= st_wd_c0[15:0];
@@ -823,8 +854,17 @@ module atg_rop_wpix #(
 			if (we_wm0_r)      wms[15:0]   <= st_wd_c0[15:0];
 			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_c0[31:16];
 			else if (we_wm1_r) wms[31:16]  <= st_wd_c1[15:0];
-			if (we_ms_r)       ms4         <= (st_wd_c0[3:0] == 4'd2);
-			if (we_ms_r)       ms2         <= (st_wd_c0[3:0] == 4'd1);
+			if (we_ms_r) begin
+				ms4 <= (st_wd_c0[3:0] == 4'd2);
+				ms2 <= (st_wd_c0[3:0] == 4'd1);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				for (i_ku_mso = 0; i_ku_mso < 4; i_ku_mso = i_ku_mso + 1)
+					for (j_ku_mso = 0; j_ku_mso < 4; j_ku_mso = j_ku_mso + 1) begin
+						ms4_o[i_ku_mso][j_ku_mso] <= (st_wd_c0[3:0] == 4'd2);
+						ms2_o[i_ku_mso][j_ku_mso] <= (st_wd_c0[3:0] == 4'd1);
+					end
+`endif
+			end
 		end
 	end
 `else
@@ -1738,14 +1778,20 @@ module atg_rop_wpix #(
 	reg [1:0] f32_ps_sel_r [0:3][0:15];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
+`else
+	(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 	reg [4:0] psl_oh_o [0:3][0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
+`else
+	(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 	reg [LINE_SHIFT-1:0] psl_om_o [0:3][0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
+`else
+	(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 	reg ms_o [0:3][0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
@@ -2337,11 +2383,11 @@ module atg_rop_wpix #(
 			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_r[k];
 			wire ms_b = multi_slot[k];
 `elsif SYNTH_KINTEX_ULTRASCALE
-			wire ms4_b = ms4;
-			wire ms2_b = ms2;
-			wire [4:0] sh_oh_k = psl_oh_slot[k];
-			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_r[k];
-			wire ms_b = multi_slot[k];
+			wire ms4_b = ms4_o[k][g_chk];
+			wire ms2_b = ms2_o[k][g_chk];
+			wire [4:0] sh_oh_k = psl_oh_o[k][g_chk];
+			wire [LINE_SHIFT-1:0] psl_om_b = psl_om_o[k][g_chk];
+			wire ms_b = ms_o[k][g_chk];
 `else
 			wire ms4_b = ms4_o[k][g_chk];
 			wire ms2_b = ms2_o[k][g_chk];
@@ -2517,11 +2563,11 @@ module atg_rop_wpix #(
 				slot_dst_en64_lo[k] <= dst_en64_k;
 				slot_dst_en64_hi[k] <= dst_en64_k;
 `elsif SYNTH_KINTEX_ULTRASCALE
-				slot_o_r[k] <= o;
+				slot_o_r[k] <= o_b[0];
 				for (ir = 0; ir < 8; ir = ir + 1)
-					slot_o_rep[k][ir] <= o;
+					slot_o_rep[k][ir] <= o_b[ir >> 1];
 				for (ir = 0; ir < 12; ir = ir + 1)
-					slot_o_dst[k][ir] <= o_dst_masked_k;
+					slot_o_dst[k][ir] <= o_b[ir / 3][3:0] & dst_mask_c;
 				slot_dst_en64_lo[k] <= dst_en64_k;
 				slot_dst_en64_hi[k] <= dst_en64_k;
 `else
