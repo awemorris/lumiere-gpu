@@ -1091,6 +1091,9 @@ module atg_mc #(
 
 	/* Downstream AXI request/response wires */
 	wire axi_req_valid, axi_req_ready, axi_req_write, axi_req_id;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire ax_rd_ok_0, ax_rd_ok_1, ax_wr_ok_0, ax_wr_ok_1;
+`endif
 	wire [LA_W-1:0] axi_req_line;
 	wire [LINE_BYTES-1:0] axi_req_be;
 	wire [LINE_BITS-1:0] axi_req_wdata;
@@ -1203,7 +1206,12 @@ module atg_mc #(
 		for (g_nl2 = 0; g_nl2 < N_NL2_S; g_nl2 = g_nl2 + 1) begin : g_nl2_sk
 			localparam integer B0 = g_nl2 * NL2_SW;
 			localparam integer BW = (B0 + NL2_SW <= N_NL2_W) ? NL2_SW : (N_NL2_W - B0);
-			(* keep = "true", max_fanout = 16 *) wire nl2_out_rdy_s = axi_req_ready;
+			wire nl2_out_rdy_s;
+			(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_rdy (
+				.I0(ax_rd_ok_0), .I1(ax_rd_ok_1), .I2(ax_wr_ok_0), .I3(ax_wr_ok_1),
+				.I4(ax_q_id), .I5(axi_req_write),
+				.O(nl2_out_rdy_s)
+			);
 			am_skid #(.WIDTH(BW), .RST_DATA(0)) u_nol2_skid (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(g_valid), .in_ready(nl2_in_rdy[g_nl2]),
@@ -1213,12 +1221,17 @@ module atg_mc #(
 			);
 		end
 		wire [7:0] nl2_key_out;
-		wire       nl2_key_in_rdy_un, nl2_key_out_v_un;
+		wire       nl2_key_in_rdy_un, nl2_key_out_v_un, nl2_key_out_rdy_s;
+		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_key_rdy (
+			.I0(ax_rd_ok_0), .I1(ax_rd_ok_1), .I2(ax_wr_ok_0), .I3(ax_wr_ok_1),
+			.I4(ax_q_id), .I5(axi_req_write),
+			.O(nl2_key_out_rdy_s)
+		);
 		am_skid #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_skid (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(g_valid), .in_ready(nl2_key_in_rdy_un),
 			.in_data(g_user[15:8]),
-			.out_valid(nl2_key_out_v_un), .out_ready(axi_req_ready),
+			.out_valid(nl2_key_out_v_un), .out_ready(nl2_key_out_rdy_s),
 			.out_data(nl2_key_out)
 		);
 		assign g_ready = nl2_in_rdy[0];
@@ -1959,15 +1972,22 @@ module atg_mc #(
 	wire [AX_SKW-1:0] ax_ar_in_data = {ax_q_id, axi_req_line};
 	wire [AX_SKW-1:0] ax_ar_out_data;
 
-	wire [AX_NID-1:0] ax_id_one = 1'b1;
 	wire [1:0] ax_wq_has_w = {1'b0, ax_wq_has};
 	wire [1:0] ax_rq_has_w = {1'b0, ax_rq_has};
-	wire ax_w_other = (AX_NID == 2) ? (ax_q_id ? ax_wq_has_w[0] : ax_wq_has_w[1]) :
-		|(ax_wq_has & ~(ax_id_one << ax_q_id));
-	wire ax_r_other = (AX_NID == 2) ? (ax_q_id ? ax_rq_has_w[0] : ax_rq_has_w[1]) :
-		|(ax_rq_has & ~(ax_id_one << ax_q_id));
-	wire ax_wr_can = ax_aw_in_ready && !ax_w_busy && ax_wq_rdy[ax_q_id] && !ax_w_other;
-	wire ax_rd_can = ax_ar_in_ready && ax_rq_rdy[ax_q_id] && !ax_r_other;
+	wire [1:0] ax_wq_rdy_w = {1'b0, ax_wq_rdy};
+	wire [1:0] ax_rq_rdy_w = {1'b0, ax_rq_rdy};
+	assign ax_rd_ok_0 = (AX_NID == 1) ?
+		(ax_ar_in_ready && ax_rq_rdy_w[0] && rst_n) :
+		(ax_ar_in_ready && ax_rq_rdy_w[0] && !ax_rq_has_w[1] && rst_n);
+	assign ax_rd_ok_1 = (AX_NID == 2) ?
+		(ax_ar_in_ready && ax_rq_rdy_w[1] && !ax_rq_has_w[0] && rst_n) :
+		1'b0;
+	assign ax_wr_ok_0 = (AX_NID == 1) ?
+		(ax_aw_in_ready && !ax_w_busy && ax_wq_rdy_w[0] && rst_n) :
+		(ax_aw_in_ready && !ax_w_busy && ax_wq_rdy_w[0] && !ax_wq_has_w[1] && rst_n);
+	assign ax_wr_ok_1 = (AX_NID == 2) ?
+		(ax_aw_in_ready && !ax_w_busy && ax_wq_rdy_w[1] && !ax_wq_has_w[0] && rst_n) :
+		1'b0;
 
 	reg aw_sk_in_rdy, aw_sk_out_val, aw_sk_val;
 	reg [AX_SKW-1:0] aw_sk_out_d, aw_sk_d;
@@ -1984,16 +2004,12 @@ module atg_mc #(
 	generate
 		for (g_wg = 0; g_wg < 3; g_wg = g_wg + 1) begin : g_w_ctrl_grp
 			assign wv_g[g_wg] = axi_req_valid && axi_req_write;
-			assign wr_g[g_wg] = (AX_NID == 1) ?
-				(!ax_w_busy && aw_sk_in_rdy && ax_wq_rdy[0] && rst_n) :
-				(ax_wr_can && rst_n);
+			assign wr_g[g_wg] = (AX_NID == 1) ? ax_wr_ok_0 : (ax_q_id ? ax_wr_ok_1 : ax_wr_ok_0);
 			assign wb_g[g_wg] = ax_w_busy;
 			assign mw_g[g_wg] = m_wready;
 		end
 		assign rv_g = axi_req_valid && !axi_req_write;
-		assign rr_g = (AX_NID == 1) ?
-			(ar_sk_in_rdy && ax_rq_rdy[0] && rst_n) :
-			(ax_rd_can && rst_n);
+		assign rr_g = (AX_NID == 1) ? ax_rd_ok_0 : (ax_q_id ? ax_rd_ok_1 : ax_rd_ok_0);
 	endgenerate
 
 	wire ax_wr_take = wv_g[0] && wr_g[0];
