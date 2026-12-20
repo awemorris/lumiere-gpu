@@ -314,9 +314,32 @@ module atg_tu #(
 	assign req_tag   = dt_req_active ? ((dt_st == DT_TEX_REQ) ? 8'h80 : 8'h81) : cache_req_tag;
 	assign cache_req_ready = req_ready && !dt_req_active;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [127:0] dt_rsp_samp128 = rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
+	wire [1:0]   dt_rsp_wrap_u = dt_rsp_samp128[25:24];
+	wire [1:0]   dt_rsp_wrap_v = dt_rsp_samp128[33:32];
+	wire [1:0]   dt_rsp_wrap_w = dt_rsp_samp128[41:40];
+	wire [12:0]  dt_rsp_lod_bias = (dt_rsp_samp128[79:76] == 4'h0 || dt_rsp_samp128[79:76] == 4'hF) ?
+	                               dt_rsp_samp128[76:64] : (dt_rsp_samp128[79] ? 13'h1000 : 13'h0FFF);
+	wire [31:0]  dt_word_samp_from_rsp = {
+		dt_rsp_lod_bias, 2'd0, dt_rsp_samp128[120],
+		{dt_rsp_samp128[105:104], 1'b0},
+		dt_rsp_samp128[58:56], dt_rsp_samp128[48],
+		dt_rsp_samp128[16], dt_rsp_samp128[0], dt_rsp_samp128[8],
+		dt_rsp_wrap_w, dt_rsp_wrap_v, dt_rsp_wrap_u
+	};
+	reg          dt_st_we_r;
+	reg [9:0]    dt_st_idx_r;
+	reg [31:0]   dt_st_wdata_r;
+	reg          dt_null_rdy_r;
+	wire         dt_st_we    = dt_st_we_r;
+	wire [9:0]   dt_st_idx   = dt_st_idx_r;
+	wire [31:0]  dt_st_wdata = dt_st_wdata_r;
+`else
 	reg        dt_st_we;
 	reg [9:0]  dt_st_idx;
 	reg [31:0] dt_st_wdata;
+`endif
 
 	wire addr_tx_valid = (dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid);
 	wire addr_tx_ready;
@@ -440,6 +463,7 @@ module atg_tu #(
 	am_add #(.W(32)) u_dt_mip_acc (.a(dt_mip_acc), .b(dt_mip_plane_eff), .ci(1'b0), .s(dt_mip_acc_next), .co());
 	wire [31:0] dt_slice_pitch = (dt_tex_raw[191:160] != 32'd0) ? dt_tex_raw[191:160] : dt_mip_acc;
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	always @(*) begin
 		dt_st_we = 1'b0;
 		dt_st_idx = 10'd0;
@@ -466,6 +490,7 @@ module atg_tu #(
 			end
 		end
 	end
+`endif
 
 	integer dt_bp, dt_s;
 	reg [31:0] bcol_tbl [0:63];
@@ -548,6 +573,10 @@ module atg_tu #(
 			dt_tbl_va_r       <= 64'd0;
 			dt_tbl_off_r      <= 64'd0;
 			dt_fault_addr_r   <= 64'd0;
+			dt_st_we_r        <= 1'b0;
+			dt_st_idx_r       <= 10'd0;
+			dt_st_wdata_r     <= 32'd0;
+			dt_null_rdy_r     <= 1'b0;
 `endif
 			dt_mip_idx        <= 4'd0;
 			dt_mip_w          <= 16'd0;
@@ -637,8 +666,19 @@ module atg_tu #(
 					dt_st <= DT_ISSUE;
 				end
 			end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			DT_NULL: begin
+				if (!dt_null_rdy_r && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle)
+					dt_null_rdy_r <= 1'b1;
+				if (dt_null_rdy_r && tr_ready) begin
+					dt_st <= DT_IDLE;
+					dt_null_rdy_r <= 1'b0;
+				end
+			end
+`else
 			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
+`endif
 			DT_TEX_REQ: begin
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				dt_fault_addr_r <= dt_cur_byte_addr;
@@ -760,6 +800,11 @@ module atg_tu #(
 							dt_st <= DT_NULL;
 						end else begin
 							dt_st <= DT_TEX_WR;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							dt_st_we_r    <= 1'b1;
+							dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd0};
+							dt_st_wdata_r <= dt_tex_raw[31:0];
+`endif
 						end
 					end else begin
 						dt_st <= DT_MIP_SUM;
@@ -769,6 +814,9 @@ module atg_tu #(
 			DT_TEX_WR: begin
 				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r <= 1'b0;
+`endif
 					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp))) begin
 						dt_st <= DT_SAMP_REQ;
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -779,6 +827,17 @@ module atg_tu #(
 						dt_st <= DT_WAIT_DESC;
 				end else begin
 					dt_wr_cnt <= dt_wr_cnt_next;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r <= 1'b1;
+					case (dt_wr_cnt)
+					3'd0: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd1}; dt_st_wdata_r <= dt_tex_raw[95:64]; end
+					3'd1: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd2}; dt_st_wdata_r <= dt_word_img; end
+					3'd2: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd3}; dt_st_wdata_r <= dt_slice_pitch; end
+					3'd3: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd6}; dt_st_wdata_r <= dt_word_fmt; end
+					3'd4: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd7}; dt_st_wdata_r <= dt_word_row; end
+					default: begin dt_st_idx_r <= {dt_slot0_base[9:4], GHCI_TEX_BASE_HI}; dt_st_wdata_r <= dt_tex_raw[63:32]; end
+					endcase
+`endif
 				end
 			end
 			DT_SAMP_REQ: if (req_ready)
@@ -796,13 +855,27 @@ module atg_tu #(
 					dt_samp_idx   <= dt_samp;
 					dt_wr_cnt     <= 3'd0;
 					dt_st         <= DT_SAMP_WR;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r    <= 1'b1;
+					dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd4};
+					dt_st_wdata_r <= dt_word_samp_from_rsp;
+`endif
 				end
 			end
 			DT_SAMP_WR: begin
-				if (dt_wr_cnt == 3'd1)
+				if (dt_wr_cnt == 3'd1) begin
 					dt_st <= DT_WAIT_DESC;
-				else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r <= 1'b0;
+`endif
+				end else begin
 					dt_wr_cnt <= 3'd1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r    <= 1'b1;
+					dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd5};
+					dt_st_wdata_r <= dt_word_lod;
+`endif
+				end
 			end
 			DT_WAIT_DESC: if (!desc_busy)
 				dt_st <= DT_ISSUE;
@@ -1047,7 +1120,11 @@ module atg_tu #(
 	endgenerate
 
 	/* In-order return based on order_fifo (using replicated scalar FFs per 8b slice) */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire dt_null_active = (dt_st == DT_NULL) && dt_null_rdy_r;
+`else
 	wire dt_null_active = (dt_st == DT_NULL) && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle;
+`endif
 	wire [511:0] dt_null_data = (dt_op[1:0] == 2'd3) ? 512'd0 : {4{32'h3F800000, 32'd0, 32'd0, 32'd0}};
 	wire cur_is_f32 = ord_path_rep[66];
 	genvar gs;
