@@ -459,9 +459,12 @@ module am_fpu_core #(
 		};
 
 		reg [31:0] s1_a, s1_b, s1_c;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] s1_a_rint, s1_a_rint_st, s1_a_cmp, s1_a_cmp_xf, s1_a_cmp_off, s1_a_cmp_off2, s1_a_cmp_off3, s1_a_cmp_off4, s1_a_cmp_off5, s1_a_neg, s1_a_i2f, s1_b_cmp;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] s1_a_rint, s1_a_cmp, s1_a_cmp_xf, s1_a_cmp_off, s1_a_cmp_off2, s1_a_cmp_off3, s1_a_cmp_off4, s1_a_cmp_off5, s1_a_neg, s1_a_i2f, s1_b_cmp;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] s1_a_rint_st;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [6:0]  s1_rint_hi_oh_a, s1_rint_hi_oh_b;
 		(* keep = "true", equivalent_register_removal = "no" *) reg        s1_rint_e_ge150, s1_rint_e_lt126, s1_rint_e_hi011, s1_rint_e_hi100;
+`endif
 		(* keep = "true", equivalent_register_removal = "no" *) reg [4:0]  s1_op, s1_op_b, s1_op_d, s1_op_neg, s1_a_i2f_sgn;
 		(* keep = "true", equivalent_register_removal = "no" *) reg        s1_op_neg_s, s1_op_negu;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  s1_rm;
@@ -473,6 +476,7 @@ module am_fpu_core #(
 			if (!rst_n) begin
 				s1_a         <= 32'd0;
 				s1_a_rint    <= 32'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				s1_a_rint_st <= 32'd0;
 				s1_rint_hi_oh_a <= 7'd0;
 				s1_rint_hi_oh_b <= 7'd0;
@@ -480,6 +484,7 @@ module am_fpu_core #(
 				s1_rint_e_lt126 <= 1'b0;
 				s1_rint_e_hi011 <= 1'b0;
 				s1_rint_e_hi100 <= 1'b0;
+`endif
 				s1_a_cmp     <= 32'd0;
 				s1_a_cmp_xf   <= 32'd0;
 				s1_a_cmp_off  <= 32'd0;
@@ -506,6 +511,7 @@ module am_fpu_core #(
 			end else if (en) begin
 				s1_a         <= a;
 				s1_a_rint    <= a;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				s1_a_rint_st <= a;
 				s1_rint_hi_oh_a <= {
 					(a[30:25] == 6'd31), (a[30:25] == 6'd32), (a[30:25] == 6'd33),
@@ -519,6 +525,7 @@ module am_fpu_core #(
 				s1_rint_e_lt126 <= !a[30] && !(&a[29:24]);
 				s1_rint_e_hi011 <= (a[30:28] == 3'b011) && (&a[27:24]);
 				s1_rint_e_hi100 <= (a[30:28] == 3'b100);
+`endif
 				s1_a_cmp     <= a;
 				s1_a_cmp_xf   <= a;
 				s1_a_cmp_off  <= a;
@@ -2508,10 +2515,10 @@ module am_fpu_core #(
 		(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 		reg [36:0] s5_win_blk4;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", equivalent_register_removal = "no" *)
+		(* keep = "true", equivalent_register_removal = "no" *) reg [76:0] s5_sum_b_lo, s5_sum_b_hi, s5_sum_ctl, s5_sum_st, s5_sum_thr;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* keep = "true", equivalent_register_removal = "no" *) reg [76:0] s5_sum_thr0, s5_sum_thr1;
 `endif
-		(* keep = "true", equivalent_register_removal = "no" *) reg [76:0] s5_sum_b_lo, s5_sum_b_hi, s5_sum_ctl, s5_sum_st, s5_sum_thr, s5_sum_thr0, s5_sum_thr1;
 		reg        s5_sr;
 		reg [7:0]  s5_exp_base;
 		reg [27:0] s5_td_ge1_0, s5_td_ge1_1, s5_td_ovf_0, s5_td_ovf_1, s5_td_udf0_p1, s5_td_udf1_p1;
@@ -2542,8 +2549,10 @@ module am_fpu_core #(
 				s5_sum_ctl     <= 77'd0;
 				s5_sum_st      <= 77'd0;
 				s5_sum_thr     <= 77'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				s5_sum_thr0    <= 77'd0;
 				s5_sum_thr1    <= 77'd0;
+`endif
 				s5_sr          <= 1'b0;
 				s5_exp_base    <= 8'd0;
 				s5_td_ge1_0    <= 28'd0;
@@ -2576,8 +2585,10 @@ module am_fpu_core #(
 				s5_sum_ctl     <= s4_sum;
 				s5_sum_st      <= s4_sum;
 				s5_sum_thr     <= s4_sum;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 				s5_sum_thr0    <= s4_sum;
 				s5_sum_thr1    <= s4_sum;
+`endif
 				s5_sr          <= s4_sr;
 				s5_exp_base    <= s4_exp_base[7:0];
 				s5_td_ge1_0    <= s4_td_ge1_0_w;
@@ -2602,11 +2613,14 @@ module am_fpu_core #(
 		wire [79:0] blk_ctl_all = {{3'd0, s5_sum_ctl[76:64]},  s5_sum_ctl[63:0]};
 		wire [79:0] blk_st_all  = {{3'd0, s5_sum_st[76:64]},   s5_sum_st[63:0]};
 		wire [79:0] blk_thr_all  = {{3'd0, s5_sum_thr[76:64]},  s5_sum_thr[63:0]};
+`ifdef SYNTH_KINTEX_ULTRASCALE
 		wire [79:0] blk_thr0_all = {{3'd0, s5_sum_thr0[76:64]}, s5_sum_thr0[63:0]};
 		wire [79:0] blk_thr1_all = {{3'd0, s5_sum_thr1[76:64]}, s5_sum_thr1[63:0]};
+		wire [4:0]  s5_blk_nz_thr0, s5_blk_nz_thr1;
+`endif
 
 		wire [19:0] blk_s_hi, blk_s_lo;
-		wire [4:0]  s5_blk_nz_ctl, s5_blk_nz_lo, s5_blk_nz_hi, s5_blk_nz_thr, s5_blk_nz_thr0, s5_blk_nz_thr1;
+		wire [4:0]  s5_blk_nz_ctl, s5_blk_nz_lo, s5_blk_nz_hi, s5_blk_nz_thr;
 		wire [19:0] blk_sub_msb;
 		wire [12:0] blk_sh_lo [0:4];
 		wire [11:0] blk_sh_hi [0:4];
@@ -2623,8 +2637,10 @@ module am_fpu_core #(
 			wire [15:0] bin_lo = blk_lo_all[gb5*16 +: 16];
 			wire [15:0] bin_hi = blk_hi_all[gb5*16 +: 16];
 			wire [15:0] bin_th  = blk_thr_all[gb5*16 +: 16];
+`ifdef SYNTH_KINTEX_ULTRASCALE
 			wire [15:0] bin_th0 = blk_thr0_all[gb5*16 +: 16];
 			wire [15:0] bin_th1 = blk_thr1_all[gb5*16 +: 16];
+`endif
 			wire [39:0] wcur   = win_blk[gb5];
 
 			wire [3:0] nib_nz_c  = {|bin_c[15:12],  |bin_c[11:8],  |bin_c[7:4],  |bin_c[3:0]};
@@ -2659,8 +2675,10 @@ module am_fpu_core #(
 			assign s5_blk_nz_lo[gb5]  = |nib_nz_lo;
 			assign s5_blk_nz_hi[gb5]  = |nib_nz_hi;
 			assign s5_blk_nz_thr[gb5]  = |bin_th;
+`ifdef SYNTH_KINTEX_ULTRASCALE
 			assign s5_blk_nz_thr0[gb5] = |bin_th0;
 			assign s5_blk_nz_thr1[gb5] = |bin_th1;
+`endif
 
 			wire [1:0] nib_m3 = {|bin_c[15:14], bin_c[15] | (!bin_c[14] & bin_c[13])};
 			wire [1:0] nib_m2 = {|bin_c[11:10], bin_c[11] | (!bin_c[10] & bin_c[9])};
@@ -2904,7 +2922,6 @@ module am_fpu_core #(
 		wire s5_ovf_1_w =  f_msb_ge_td(s5_td_ovf_1,   s5_blk_nz_thr, blk_thr_all);
 		wire s5_udf_0_w = !f_msb_ge_td(s5_td_udf0_p1, s5_blk_nz_thr, blk_thr_all);
 		wire s5_udf_1_w = !f_msb_ge_td(s5_td_udf1_p1, s5_blk_nz_thr, blk_thr_all);
-		wire unused_s5_thr = &{1'b0, s5_blk_nz_thr0, s5_blk_nz_thr1, blk_thr0_all, blk_thr1_all};
 `endif
 		wire s5_hi_0_w  = s5_sat   ? s5_ge1_0_w : s5_ovf_0_w;
 		wire s5_hi_1_w  = s5_sat_b ? s5_ge1_1_w : s5_ovf_1_w;
