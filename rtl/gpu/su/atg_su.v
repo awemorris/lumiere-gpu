@@ -1157,6 +1157,7 @@ module atg_su #(
 	wire [6:0] alu_fwd_ex3_rd;
 	wire [UOP_W-1:0] x_uop_pt_ded;
 	wire [2*UOP_W-1:0] x_uop_rep;
+	wire [UOP_W-1:0] x_uop_lds_ded;
 
 	wire vl_sys_hit = vl_we && (vl_reg == 6'd60 || vl_reg == 6'd61);
 	wire vl_we_rf   = vl_we && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
@@ -1178,7 +1179,7 @@ module atg_su #(
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
-		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
+		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_uop_lds(x_uop_lds_ded), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
 		.x_info(x_info),
 		.unit_ready(unit_ready),
 		.fwd_alu_ex3_valid(alu_fwd_ex3_valid), .fwd_alu_ex3_warp(alu_fwd_ex3_warp), .fwd_alu_ex3_grp(alu_fwd_ex3_grp),
@@ -1243,6 +1244,7 @@ module atg_su #(
 			wire [SBE_W:0] xsbe_g;
 			wire xv_g, xl_g;
 			wire [UOP_W-1:0] xuop_src =
+				(g_grp == 7) ? x_uop_lds_ded :
 				(g_grp == 1 || g_grp == 2 || g_grp == 4) ? x_uop_rep[0 +: UOP_W] :
 				(g_grp == 3 || (g_grp >= 6 && g_grp <= 12)) ? x_uop_rep[UOP_W +: UOP_W] :
 				x_uop;

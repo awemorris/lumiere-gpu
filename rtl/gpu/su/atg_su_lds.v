@@ -571,7 +571,7 @@ module atg_su_lds #(
 
 	assign scrub_busy = sc_on;
 
-	wire lds_idle_ce_a0, lds_idle_ce_a0b, lds_idle_ce_a1_0, lds_idle_ce_a1_1, lds_idle_ce_a1_2, lds_idle_ce_b0, lds_idle_ce_b1;
+	wire lds_idle_ce_a0, lds_idle_ce_rsts, lds_idle_ce_a0b, lds_idle_ce_a1_0, lds_idle_ce_a1_1, lds_idle_ce_a1_2, lds_idle_ce_b0, lds_idle_ce_b1;
 	wire atom_bc_ce_raw = !scrub_ctl && !sc_on && st_acc_v[2] && atom_active_b && (aph == 3'd0);
 	wire atom_bc_ce_0 = atom_bc_ce_raw && en_post_lds1[0];
 	wire atom_bc_ce_1 = atom_bc_ce_raw && en_post_lds1[1];
@@ -582,6 +582,7 @@ module atg_su_lds #(
 	wire atom_bc_ce_6 = atom_bc_ce_raw && en_post_lds1[6];
 	wire atom_bc_ce_7 = atom_bc_ce_raw && en_post_lds1[7];
 	assign lds_idle_ce_a0   = lds_take_raw && en_post_lds1[8];
+	assign lds_idle_ce_rsts = lds_take_raw && en_post_lds1[14];
 	assign lds_idle_ce_a0b  = lds_take_raw && en_post_lds5[14];
 	assign lds_idle_ce_a1_0 = lds_take_raw && en_post_lds1[9];
 	assign lds_idle_ce_a1_1 = lds_take_raw && en_post_lds1[12];
@@ -710,6 +711,8 @@ module atg_su_lds #(
 			end
 			if (lds_idle_ce_a0) begin
 				lanes <= xl;
+			end
+			if (lds_idle_ce_rsts) begin
 				rsts <= is_sts;
 				rwrd <= x_uop[ATG_UOP_WRD];
 			end

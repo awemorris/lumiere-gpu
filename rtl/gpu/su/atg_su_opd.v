@@ -82,6 +82,7 @@ module atg_su_opd #(
 	output wire [UOP_W-1:0] x_uop,
 	output wire [UOP_W-1:0] x_uop_pt,
 	output wire [2*UOP_W-1:0] x_uop_rep,
+	output wire [UOP_W-1:0] x_uop_lds,
 	output wire [NPHYS*32-1:0] x_a,
 	output wire [NPHYS*32-1:0] x_b,
 	output wire [NPHYS*32-1:0] x_c,
@@ -166,9 +167,12 @@ module atg_su_opd #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] a_grp_base_cl_r, a_grp_base_e0_r, a_grp_base_e1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* dont_touch = "true" *)
+`else
+	(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 	reg [15:0] en_post_opd0, en_post_opd1, en_post_opd2, en_post_opd3, en_post_opd4, en_post_opd5, en_post_opd6, en_post_opd7, en_post_opd8, en_post_opd9, en_post_opd10, en_post_opd11, en_post_opd12, en_post_opd13, en_post_opd14, en_post_opd15, en_post_opd16;
 	(* keep = "true", equivalent_register_removal = "no" *) reg a_pair_ctl_r, a_pair_n3_r, a_pair_n3_b_r, a_pair_n3_cr_r, a_pair_n3_opc0_r, a_pair_n3_opc1_r;
+	reg a_sd64_op_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] a_unit_cr_r, a_unit_e0_r, a_unit_e1_r, a_unit_rdy_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] a_mods_cr_r, a_mods_e0_r, a_mods_e1_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg a_clr31_1_cr_r, a_inv31_1_cr_r, a_clr15_1_cr_r, a_inv15_1_cr_r;
@@ -253,7 +257,7 @@ module atg_su_opd #(
 	reg [WARP_W-1:0] b_warp;
 	reg [15:0] b_pc;
 	reg [UOP_W-1:0] b_uop;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_W-1:0] b_uop_pt, b_uop_fp, b_uop_ln;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_W-1:0] b_uop_pt, b_uop_fp, b_uop_ln, b_uop_lds;
 	reg [SBE_W:0] b_sbe;
 	reg [GRP_W-1:0] b_grp;
 	reg b_pass;
@@ -359,7 +363,11 @@ module atg_su_opd #(
 `endif
 	wire a_tex_rmode = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX) && a_uop[ATG_UOP_SUB + 4] && (a_uop[ATG_UOP_OP +: 2] != 2'd3);
 	wire a_texsz_rmode = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX) && a_uop[ATG_UOP_SUB + 4] && (a_uop[ATG_UOP_OP +: 2] == 2'd3);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire a_sd64_op = a_sd64_op_r;
+`else
 	wire a_sd64_op = (a_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LSU) && (a_uop[ATG_UOP_OP +: 8] == ATG_LSU_SD64);
+`endif
 	wire a_sd64_s0 = a_sd64_op && !a_pair_ctl_r;
 	wire a_sd64_a64 = a_sd64_op && a_pair_ctl_r;
 	wire a_extra_pass = a_tex_rmode || a_sd64_a64;
@@ -929,6 +937,8 @@ module atg_su_opd #(
 	reg b_use_rf1, b_use_rf2, b_use_rf3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* keep = "true", dont_touch = "true" *)
+`else
+	(* keep = "true", equivalent_register_removal = "no" *)
 `endif
 	reg [NPHYS*4-1:0] b_use_rf1_rep, b_use_rf2_rep, b_use_rf3_rep;
 	reg b_clr31_1, b_inv31_1, b_clr15_1, b_inv15_1;
@@ -1651,6 +1661,7 @@ module atg_su_opd #(
 			en_post_opd15 <= 16'd0;
 			en_post_opd16 <= 16'd0;
 			a_pair_ctl_r     <= 1'b0;
+			a_sd64_op_r      <= 1'b0;
 			a_pair_n3_r      <= 1'b0;
 			a_pair_n3_b_r    <= 1'b0;
 			a_pair_n3_cr_r   <= 1'b0;
@@ -1746,6 +1757,7 @@ module atg_su_opd #(
 			b_uop_pt <= {UOP_W{1'b0}};
 			b_uop_fp <= {UOP_W{1'b0}};
 			b_uop_ln <= {UOP_W{1'b0}};
+			b_uop_lds <= {UOP_W{1'b0}};
 			b_sbe <= {(SBE_W+1){1'b0}};
 			b_grp <= {GRP_W{1'b0}};
 			a_k1_r <= 3'd0;
@@ -1852,15 +1864,15 @@ module atg_su_opd #(
 			if (b_ctl_we_fp[5]) b_uop_fp[63:48] <= b_uop_next[63:48];
 			if (b_ctl_we_fp[6]) b_uop_fp[79:64] <= b_uop_next[79:64];
 			if (b_ctl_we_fp[7]) b_uop_fp[95:80] <= b_uop_next[95:80];
-			if (b_ctl_we_ln[2]) b_uop_ln[15:0]  <= b_uop_next[15:0];
-			if (b_ctl_we_ln[3]) b_uop_ln[31:16] <= b_uop_next[31:16];
-			if (b_ctl_we_ln[4]) b_uop_ln[47:32] <= b_uop_next[47:32];
-			if (b_ctl_we_ln[5]) b_uop_ln[63:48] <= b_uop_next[63:48];
-			if (b_ctl_we_ln[6]) b_uop_ln[79:64] <= b_uop_next[79:64];
-			if (b_ctl_we_ln[7]) b_uop_ln[95:80] <= b_uop_next[95:80];
+			if (b_ctl_we_ln[2]) begin b_uop_ln[15:0]  <= b_uop_next[15:0];  b_uop_lds[15:0]  <= b_uop_next[15:0];  end
+			if (b_ctl_we_ln[3]) begin b_uop_ln[31:16] <= b_uop_next[31:16]; b_uop_lds[31:16] <= b_uop_next[31:16]; end
+			if (b_ctl_we_ln[4]) begin b_uop_ln[47:32] <= b_uop_next[47:32]; b_uop_lds[47:32] <= b_uop_next[47:32]; end
+			if (b_ctl_we_ln[5]) begin b_uop_ln[63:48] <= b_uop_next[63:48]; b_uop_lds[63:48] <= b_uop_next[63:48]; end
+			if (b_ctl_we_ln[6]) begin b_uop_ln[79:64] <= b_uop_next[79:64]; b_uop_lds[79:64] <= b_uop_next[79:64]; end
+			if (b_ctl_we_ln[7]) begin b_uop_ln[95:80] <= b_uop_next[95:80]; b_uop_lds[95:80] <= b_uop_next[95:80]; end
 			if (b_ctl_we_pt[8]) b_uop_pt[UOP_W-1:96] <= b_uop_next[UOP_W-1:96];
 			if (b_ctl_we_fp[8]) b_uop_fp[UOP_W-1:96] <= b_uop_next[UOP_W-1:96];
-			if (b_ctl_we_ln[8]) b_uop_ln[UOP_W-1:96] <= b_uop_next[UOP_W-1:96];
+			if (b_ctl_we_ln[8]) begin b_uop_ln[UOP_W-1:96] <= b_uop_next[UOP_W-1:96]; b_uop_lds[UOP_W-1:96] <= b_uop_next[UOP_W-1:96]; end
 			if (b_ctl_we_8) begin
 				b_uop[UOP_W-1:96] <= b_uop_next[UOP_W-1:96];
 				b_warp <= a_warp;
@@ -2043,6 +2055,7 @@ module atg_su_opd #(
 				a_unit_e1_r  <= i_uop[ATG_UOP_UNIT +: 4];
 				a_unit_rdy_r <= i_uop[ATG_UOP_UNIT +: 4];
 				a_mods_cr_r  <= i_uop[ATG_UOP_MOD +: 6];
+				a_sd64_op_r  <= (i_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LSU) && (i_uop[ATG_UOP_OP +: 8] == ATG_LSU_SD64);
 			end
 			if (a_load_we_7b1) begin
 				a_mods_e0_r  <= i_uop[ATG_UOP_MOD +: 6];
@@ -2702,6 +2715,7 @@ module atg_su_opd #(
 		(REG_IO != 0) ? b_uop_ln : (b_uop_ln | ({{(UOP_W-1){1'b0}}, b_pass} << (ATG_UOP_OP + ATG_TEX_PASS2))),
 		(REG_IO != 0) ? b_uop_fp : (b_uop_fp | ({{(UOP_W-1){1'b0}}, b_pass} << (ATG_UOP_OP + ATG_TEX_PASS2)))
 	};
+	assign x_uop_lds = (REG_IO != 0) ? b_uop_lds : (b_uop_lds | ({{(UOP_W-1){1'b0}}, b_pass} << (ATG_UOP_OP + ATG_TEX_PASS2)));
 	assign x_a = va;
 	assign x_b = vb;
 	assign x_c = vc;
