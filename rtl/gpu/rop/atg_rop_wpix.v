@@ -1887,6 +1887,15 @@ module atg_rop_wpix #(
 				                 psl_oh_c[2] ? {{(LINE_SHIFT-4){1'b0}}, is[1:0], 2'b00} :
 				                 psl_oh_c[3] ? {{(LINE_SHIFT-5){1'b0}}, is[1:0], 3'b000} :
 				                               {is[LINE_SHIFT-5:0], 4'b0000});
+				for (is2 = 0; is2 < 4; is2 = is2 + 1) begin
+					psl_oh_o[is][is2] <= psl_oh_c;
+					psl_om_o[is][is2] <= (psl_oh_c[0] ? {{(LINE_SHIFT-2){1'b0}}, is[1:0]} :
+					                      psl_oh_c[1] ? {{(LINE_SHIFT-3){1'b0}}, is[1:0], 1'b0} :
+					                      psl_oh_c[2] ? {{(LINE_SHIFT-4){1'b0}}, is[1:0], 2'b00} :
+					                      psl_oh_c[3] ? {{(LINE_SHIFT-5){1'b0}}, is[1:0], 3'b000} :
+					                                    {is[LINE_SHIFT-5:0], 4'b0000});
+					ms_o[is][is2]     <= multi_c;
+				end
 `else
 				psl_oh_slot[is] <= 5'b00100;
 				psl_om_r[is] <= {LINE_SHIFT{1'b0}};
