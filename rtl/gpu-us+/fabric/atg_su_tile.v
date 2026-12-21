@@ -240,53 +240,53 @@ module atg_su_tile #(
 	wire [63:0] t_fl_info;
 	wire [15:0] t_ex_next;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tstwe (.I0(st_we),     .O(t_st_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tcsk  (.I0(cs_kick),   .O(t_cs_kick));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tcsm  (.I0(cs_mesh),   .O(t_cs_mesh));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tlck  (.I0(lc_kick),   .O(t_lc_kick));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tscrb (.I0(scrub),     .O(t_scrub));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvwe  (.I0(vl_we),     .O(t_vl_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvgo  (.I0(vl_go),     .O(t_vl_go));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfwe  (.I0(fl_we),     .O(t_fl_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfpwe (.I0(fl_pw_we),  .O(t_fl_pw_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfgo  (.I0(fl_go),     .O(t_fl_go));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tater (.I0(at_error),  .O(t_at_error));
+	LUT1 #(.INIT(2'b10)) u_tstwe (.I0(st_we),     .O(t_st_we));
+	LUT1 #(.INIT(2'b10)) u_tcsk  (.I0(cs_kick),   .O(t_cs_kick));
+	LUT1 #(.INIT(2'b10)) u_tcsm  (.I0(cs_mesh),   .O(t_cs_mesh));
+	LUT1 #(.INIT(2'b10)) u_tlck  (.I0(lc_kick),   .O(t_lc_kick));
+	LUT1 #(.INIT(2'b10)) u_tscrb (.I0(scrub),     .O(t_scrub));
+	LUT1 #(.INIT(2'b10)) u_tvwe  (.I0(vl_we),     .O(t_vl_we));
+	LUT1 #(.INIT(2'b10)) u_tvgo  (.I0(vl_go),     .O(t_vl_go));
+	LUT1 #(.INIT(2'b10)) u_tfwe  (.I0(fl_we),     .O(t_fl_we));
+	LUT1 #(.INIT(2'b10)) u_tfpwe (.I0(fl_pw_we),  .O(t_fl_pw_we));
+	LUT1 #(.INIT(2'b10)) u_tfgo  (.I0(fl_go),     .O(t_fl_go));
+	LUT1 #(.INIT(2'b10)) u_tater (.I0(at_error),  .O(t_at_error));
 	genvar gtb;
 	generate
 		for (gtb = 0; gtb < 4; gtb = gtb + 1) begin : g_tb4
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tinv (.I0(inv[gtb]), .O(t_inv[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tinv (.I0(inv[gtb]), .O(t_inv[gtb]));
 		end
 		for (gtb = 0; gtb < 5; gtb = gtb + 1) begin : g_tb5
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvln (.I0(vl_lane[gtb]), .O(t_vl_lane[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfln (.I0(fl_lane[gtb]), .O(t_fl_lane[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tvln (.I0(vl_lane[gtb]), .O(t_vl_lane[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfln (.I0(fl_lane[gtb]), .O(t_fl_lane[gtb]));
 		end
 		for (gtb = 0; gtb < 6; gtb = gtb + 1) begin : g_tb6
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvrg (.I0(vl_reg[gtb]), .O(t_vl_reg[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfrg (.I0(fl_reg[gtb]), .O(t_fl_reg[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tvrg (.I0(vl_reg[gtb]), .O(t_vl_reg[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfrg (.I0(fl_reg[gtb]), .O(t_fl_reg[gtb]));
 		end
 		for (gtb = 0; gtb < 8; gtb = gtb + 1) begin : g_tb8
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvpb (.I0(vl_go_ptbase[gtb]), .O(t_vl_go_ptbase[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tvpb (.I0(vl_go_ptbase[gtb]), .O(t_vl_go_ptbase[gtb]));
 		end
 		for (gtb = 0; gtb < 9; gtb = gtb + 1) begin : g_tb9
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tsti (.I0(st_idx[gtb]), .O(t_st_idx[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tsti (.I0(st_idx[gtb]), .O(t_st_idx[gtb]));
 		end
 		for (gtb = 0; gtb < 12; gtb = gtb + 1) begin : g_tb12
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfpa (.I0(fl_pw_addr[gtb]), .O(t_fl_pw_addr[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfpa (.I0(fl_pw_addr[gtb]), .O(t_fl_pw_addr[gtb]));
 		end
 		for (gtb = 0; gtb < 16; gtb = gtb + 1) begin : g_tb16
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_texn (.I0(ex_next[gtb]), .O(t_ex_next[gtb]));
+			LUT1 #(.INIT(2'b10)) u_texn (.I0(ex_next[gtb]), .O(t_ex_next[gtb]));
 		end
 		for (gtb = 0; gtb < 32; gtb = gtb + 1) begin : g_tb32
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tstw (.I0(st_wdata[gtb]),   .O(t_st_wdata[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvd  (.I0(vl_data[gtb]),    .O(t_vl_data[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tvm  (.I0(vl_mask[gtb]),    .O(t_vl_mask[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfd  (.I0(fl_data[gtb]),    .O(t_fl_data[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfpd (.I0(fl_pw_data[gtb]), .O(t_fl_pw_data[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfm  (.I0(fl_mask[gtb]),    .O(t_fl_mask[gtb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tato (.I0(at_old[gtb]),     .O(t_at_old[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tstw (.I0(st_wdata[gtb]),   .O(t_st_wdata[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tvd  (.I0(vl_data[gtb]),    .O(t_vl_data[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tvm  (.I0(vl_mask[gtb]),    .O(t_vl_mask[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfd  (.I0(fl_data[gtb]),    .O(t_fl_data[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfpd (.I0(fl_pw_data[gtb]), .O(t_fl_pw_data[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfm  (.I0(fl_mask[gtb]),    .O(t_fl_mask[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tato (.I0(at_old[gtb]),     .O(t_at_old[gtb]));
 		end
 		for (gtb = 0; gtb < 64; gtb = gtb + 1) begin : g_tb64
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tfi (.I0(fl_info[gtb]), .O(t_fl_info[gtb]));
+			LUT1 #(.INIT(2'b10)) u_tfi (.I0(fl_info[gtb]), .O(t_fl_info[gtb]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE

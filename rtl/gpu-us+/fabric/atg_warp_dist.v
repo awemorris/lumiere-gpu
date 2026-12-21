@@ -87,7 +87,7 @@ module atg_warp_dist #(
 	/* ---- Vertex warp distributor (VF -> SU) ---- */
 	localparam [1:0] V_IDLE = 2'd0, V_WAIT_GNT = 2'd1, V_LOCKED = 2'd2;
 	reg [1:0]    vl_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] vl_owner, vl_owner_b0, vl_owner_pb0, vl_owner_pb1;
+	reg [KW-1:0] vl_owner, vl_owner_b0, vl_owner_pb0, vl_owner_pb1;
 	reg [K-1:0]  vl_rr_ge_r;
 
 	/* Parallel unrotated 2-way RR arbiter over c_vl_avail */
@@ -193,7 +193,7 @@ module atg_warp_dist #(
 	/* ---- Fragment warp distributor (RX -> SU) ---- */
 	localparam [1:0] F_IDLE = 2'd0, F_WAIT_GNT = 2'd1, F_LOCKED = 2'd2;
 	reg [1:0]    fl_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] fl_owner, fl_owner_b0;
+	reg [KW-1:0] fl_owner, fl_owner_b0;
 	reg [K-1:0]  fl_rr_ge_r;
 
 	wire [K-1:0] fl_avail_hi = c_fl_avail & fl_rr_ge_r;

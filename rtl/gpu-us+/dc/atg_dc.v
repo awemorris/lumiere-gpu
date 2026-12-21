@@ -56,15 +56,15 @@ module atg_dc #(
 	input wire pclk,
 	input wire prst_n,
 	/* The internal register bus (from atg_cp_disp) */
-	(* max_fanout = 16 *) input wire d_we,
-	(* max_fanout = 16 *) input wire [5:0] d_idx,
-	(* max_fanout = 16 *) input wire [31:0] d_wdata,
-	(* max_fanout = 16 *) input wire [31:0] d_wmask,
-	(* max_fanout = 16 *) input wire [5:0] d_ridx,
+	 input wire d_we,
+	 input wire [5:0] d_idx,
+	 input wire [31:0] d_wdata,
+	 input wire [31:0] d_wmask,
+	 input wire [5:0] d_ridx,
 	output wire [31:0] d_rdata,
 	/* Flips and the status for the records (atg_cp_disp) */
-	(* max_fanout = 16 *) input wire flip_valid,
-	(* max_fanout = 16 *) input wire flip_plane,
+	 input wire flip_valid,
+	 input wire flip_plane,
 	input wire [31:0] flip_base,
 	output wire [1:0] taken,
 	output wire [1:0] taken_cancel,
@@ -123,33 +123,33 @@ module atg_dc #(
 	genvar gwb;
 	generate
 		for (gwb = 0; gwb < 32; gwb = gwb + 1) begin : g_wdata_buf
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_d0 (.I0(d_wdata[gwb]), .O(d_wdata_b0[gwb]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_d1 (.I0(d_wdata[gwb]), .O(d_wdata_b1[gwb]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_m0 (.I0(d_wmask[gwb]), .O(d_wmask_b0[gwb]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_m1 (.I0(d_wmask[gwb]), .O(d_wmask_b1[gwb]));
+			LUT1 #(.INIT(2'b10)) u_buf_d0 (.I0(d_wdata[gwb]), .O(d_wdata_b0[gwb]));
+			LUT1 #(.INIT(2'b10)) u_buf_d1 (.I0(d_wdata[gwb]), .O(d_wdata_b1[gwb]));
+			LUT1 #(.INIT(2'b10)) u_buf_m0 (.I0(d_wmask[gwb]), .O(d_wmask_b0[gwb]));
+			LUT1 #(.INIT(2'b10)) u_buf_m1 (.I0(d_wmask[gwb]), .O(d_wmask_b1[gwb]));
 		end
 	endgenerate
 	wire flip_valid_b0 = flip_valid;
 	wire flip_valid_b1;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fv1 (.I0(flip_valid), .O(flip_valid_b1));
+	LUT1 #(.INIT(2'b10)) u_buf_fv1 (.I0(flip_valid), .O(flip_valid_b1));
 	wire flip_plane_b0, flip_plane_b1;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fp0 (.I0(flip_plane), .O(flip_plane_b0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fp1 (.I0(flip_plane), .O(flip_plane_b1));
+	LUT1 #(.INIT(2'b10)) u_buf_fp0 (.I0(flip_plane), .O(flip_plane_b0));
+	LUT1 #(.INIT(2'b10)) u_buf_fp1 (.I0(flip_plane), .O(flip_plane_b1));
 	wire rsp_error_b0, rsp_error_b1;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_re0 (.I0(rsp_error), .O(rsp_error_b0));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_re1 (.I0(rsp_error), .O(rsp_error_b1));
+	LUT1 #(.INIT(2'b10)) u_buf_re0 (.I0(rsp_error), .O(rsp_error_b0));
+	LUT1 #(.INIT(2'b10)) u_buf_re1 (.I0(rsp_error), .O(rsp_error_b1));
 	wire d_we_b0 = d_we;
 	wire d_we_b1;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_we1 (.I0(d_we), .O(d_we_b1));
+	LUT1 #(.INIT(2'b10)) u_buf_we1 (.I0(d_we), .O(d_we_b1));
 	wire [5:0] d_idx_b0 = d_idx;
 	wire [5:0] d_idx_b1;
 	wire [5:0] d_ridx_b0, d_ridx_b1;
 	genvar gib;
 	generate
 		for (gib = 0; gib < 6; gib = gib + 1) begin : g_idx_buf
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_i1 (.I0(d_idx[gib]), .O(d_idx_b1[gib]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ri0 (.I0(d_ridx[gib]), .O(d_ridx_b0[gib]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ri1 (.I0(d_ridx[gib]), .O(d_ridx_b1[gib]));
+			LUT1 #(.INIT(2'b10)) u_buf_i1 (.I0(d_idx[gib]), .O(d_idx_b1[gib]));
+			LUT1 #(.INIT(2'b10)) u_buf_ri0 (.I0(d_ridx[gib]), .O(d_ridx_b0[gib]));
+			LUT1 #(.INIT(2'b10)) u_buf_ri1 (.I0(d_ridx[gib]), .O(d_ridx_b1[gib]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -204,35 +204,35 @@ module atg_dc #(
 	wire [2:0] g_toggles;
 	reg [2:0] g_toggles_q;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire dc_top_rst_high;
+	wire dc_top_rst_high;
 	LUT1 #(.INIT(2'b01)) u_top_rst_inv (.I0(rst_n), .O(dc_top_rst_high));
 	wire rst_high = dc_top_rst_high;
 
-	(* keep = "true" *) wire dc_top_prst_high;
+	wire dc_top_prst_high;
 	LUT1 #(.INIT(2'b01)) u_top_prst_inv (.I0(prst_n), .O(dc_top_prst_high));
 	wire prst_high = dc_top_prst_high;
 
-	(* keep = "true" *) wire dc_rst_high;
+	wire dc_rst_high;
 	LUT2 #(.INIT(4'b1101)) u_top_dc_rst (.I0(rst_n), .I1(dc_reset), .O(dc_rst_high));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire dc_top_rst_high;
+	wire dc_top_rst_high;
 	assign dc_top_rst_high = |(((2'b01) >> (rst_n)) & 1'b1);
 	wire rst_high = dc_top_rst_high;
 
-	(* keep = "true" *) wire dc_top_prst_high;
+	wire dc_top_prst_high;
 	assign dc_top_prst_high = |(((2'b01) >> (prst_n)) & 1'b1);
 	wire prst_high = dc_top_prst_high;
 
-	(* keep = "true" *) wire dc_rst_high;
+	wire dc_rst_high;
 	assign dc_rst_high = |(((4'b1101) >> ({dc_reset, rst_n})) & 1'b1);
 `else
-	(* keep = "true" *) wire rst_high = !rst_n;
-	(* keep = "true" *) wire prst_high = !prst_n;
+	wire rst_high = !rst_n;
+	wire prst_high = !prst_n;
 `ifdef SYNTH_ASIC
 	wire enable_cur, enable_dma, dc_reset_cur, dc_reset_mode;
-	(* keep = "true" *) wire dc_rst_high = !rst_n || dc_reset_mode;
+	wire dc_rst_high = !rst_n || dc_reset_mode;
 `else
-	(* keep = "true" *) wire dc_rst_high = !rst_n || dc_reset;
+	wire dc_rst_high = !rst_n || dc_reset;
 `endif
 `endif
 	wire dc_rst_n = !dc_rst_high;
@@ -253,33 +253,33 @@ module atg_dc #(
 	wire clk_g = clk;
 	wire p_clk = pclk;
 
-	(* keep = "true" *) wire rst_n_net = rst_n;
-	(* max_fanout = 16 *) wire rsp_error_b = rsp_error;
-	(* max_fanout = 16 *) wire enable_b = enable;
-	(* max_fanout = 16 *) wire flip_valid_b = flip_valid;
-	(* max_fanout = 16 *) wire flip_plane_b = flip_plane;
+	wire rst_n_net = rst_n;
+	wire rsp_error_b = rsp_error;
+	wire enable_b = enable;
+	wire flip_valid_b = flip_valid;
+	wire flip_plane_b = flip_plane;
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [1:0] format_dma, format_cursor, format_tgen;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_d0 (.I0(format[0]), .O(format_dma[0]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_d1 (.I0(format[1]), .O(format_dma[1]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_c0 (.I0(format[0]), .O(format_cursor[0]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_c1 (.I0(format[1]), .O(format_cursor[1]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_t0 (.I0(format[0]), .O(format_tgen[0]));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fmt_t1 (.I0(format[1]), .O(format_tgen[1]));
+	wire [1:0] format_dma, format_cursor, format_tgen;
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_d0 (.I0(format[0]), .O(format_dma[0]));
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_d1 (.I0(format[1]), .O(format_dma[1]));
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_c0 (.I0(format[0]), .O(format_cursor[0]));
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_c1 (.I0(format[1]), .O(format_cursor[1]));
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_t0 (.I0(format[0]), .O(format_tgen[0]));
+	LUT1 #(.INIT(2'b10)) u_buf_fmt_t1 (.I0(format[1]), .O(format_tgen[1]));
 
-	(* keep = "true" *) wire connected_regs;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_conn (.I0(connected), .O(connected_regs));
+	wire connected_regs;
+	LUT1 #(.INIT(2'b10)) u_buf_conn (.I0(connected), .O(connected_regs));
 
 	wire [15:0] fb_size_cur_w;
 	genvar gfb;
 	generate
 		for (gfb = 0; gfb < 16; gfb = gfb + 1) begin : g_fb_cur_buf
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_fbc (.I0(fb_size[gfb]), .O(fb_size_cur_w[gfb]));
+			LUT1 #(.INIT(2'b10)) u_buf_fbc (.I0(fb_size[gfb]), .O(fb_size_cur_w[gfb]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [1:0] format_dma, format_cursor, format_tgen;
+	wire [1:0] format_dma, format_cursor, format_tgen;
 	assign format_dma[0] = format[0];
 	assign format_dma[1] = format[1];
 	assign format_cursor[0] = format[0];
@@ -287,7 +287,7 @@ module atg_dc #(
 	assign format_tgen[0] = format[0];
 	assign format_tgen[1] = format[1];
 
-	(* keep = "true" *) wire connected_regs;
+	wire connected_regs;
 	assign connected_regs = connected;
 
 	wire [15:0] fb_size_cur_w;
@@ -303,7 +303,7 @@ module atg_dc #(
 	wire [15:0] fb_size_cur_w = fb_size[15:0];
 `endif
 
-	(* max_fanout = 16 *) wire p_hdr_en, p_vrr_en, p_flip_ready, p_plane2_en;
+	wire p_hdr_en, p_vrr_en, p_flip_ready, p_plane2_en;
 	generate
 	if (FIXED_VGA == 0) begin : g_wsi_sync
 		am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
@@ -344,10 +344,10 @@ module atg_dc #(
 		else
 			g_toggles_q <= g_toggles;
 	end
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:1] g_ev_regs;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_dma;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_cursor;
+	reg [2:0] g_ev;
+	reg [2:1] g_ev_regs;
+	reg [2:0] g_ev_dma;
+	reg [2:0] g_ev_cursor;
 	always @(posedge clk_g or posedge dc_rst_high) begin
 		if (dc_rst_high) begin
 			g_ev <= 3'd0;
@@ -365,13 +365,13 @@ module atg_dc #(
 	/* gclk → pclk: ENABLE, and CTRL.RESET (a 32-cycle pulse) so that both
 	 * sides of the pixel FIFO are reset together (am_afifo's rule). */
 	wire p_dc_reset;
-	(* max_fanout = 16 *) wire p_enable;
+	wire p_enable;
 	am_sync sync_en (.clk(p_clk), .rst_n(prst_n), .d(enable_b), .q(p_enable));
 	am_sync sync_rst (.clk(p_clk), .rst_n(prst_n), .d(dc_reset), .q(p_dc_reset));
-	(* max_fanout = 16 *) reg p_enable_q;
+	reg p_enable_q;
 	always @(posedge p_clk)
 		p_enable_q <= p_enable;
-	(* keep = "true" *) wire p_rst_high = !prst_n || p_dc_reset;
+	wire p_rst_high = !prst_n || p_dc_reset;
 	wire p_rst_n = !p_rst_high;
 
 	/* The current line, approximate (status only). */
@@ -506,11 +506,11 @@ module atg_dc #(
 		localparam integer DC_AW = ADDR_W - LINE_SHIFT;
 `ifdef SYNTH_KINTEX7
 		wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_tag, m_req_v_ctl;
-		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_mrv_l0  (.I0(m_req_valid), .O(m_req_v_l0));
-		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_mrv_l1  (.I0(m_req_valid), .O(m_req_v_l1));
-		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_mrv_l2  (.I0(m_req_valid), .O(m_req_v_l2));
-		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_mrv_tag (.I0(m_req_valid), .O(m_req_v_tag));
-		(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_mrv_ctl (.I0(m_req_valid), .O(m_req_v_ctl));
+		LUT1 #(.INIT(2'b10)) u_buf_mrv_l0  (.I0(m_req_valid), .O(m_req_v_l0));
+		LUT1 #(.INIT(2'b10)) u_buf_mrv_l1  (.I0(m_req_valid), .O(m_req_v_l1));
+		LUT1 #(.INIT(2'b10)) u_buf_mrv_l2  (.I0(m_req_valid), .O(m_req_v_l2));
+		LUT1 #(.INIT(2'b10)) u_buf_mrv_tag (.I0(m_req_valid), .O(m_req_v_tag));
+		LUT1 #(.INIT(2'b10)) u_buf_mrv_ctl (.I0(m_req_valid), .O(m_req_v_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_tag, m_req_v_ctl;
 		assign m_req_v_l0 = m_req_valid;
@@ -742,8 +742,8 @@ module atg_dc #(
 			.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
 		);
 
-		(* equivalent_register_removal = "no" *) reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
-		(* equivalent_register_removal = "no" *) reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
+		reg p_plane2_en_r, p_plane2_en_g, p_plane2_en_b;
+		reg p_hdr_en_r, p_hdr_en_g, p_hdr_en_b;
 		always @(posedge p_clk) begin
 			p_plane2_en_r <= p_plane2_en;
 			p_plane2_en_g <= p_plane2_en;
@@ -774,9 +774,9 @@ module atg_dc #(
 	end
 	endgenerate
 
-	(* equivalent_register_removal = "no" *) reg [23:0] final_rgb_tmds_r, final_rgb_px_r;
-	(* equivalent_register_removal = "no" *) reg de_tmds_r, hs_tmds_r, vs_tmds_r;
-	(* equivalent_register_removal = "no" *) reg de_px_r, hs_px_r, vs_px_r;
+	reg [23:0] final_rgb_tmds_r, final_rgb_px_r;
+	reg de_tmds_r, hs_tmds_r, vs_tmds_r;
+	reg de_px_r, hs_px_r, vs_px_r;
 	always @(posedge p_clk or negedge prst_n) begin
 		if (!prst_n) begin
 			final_rgb_tmds_r <= 24'd0;

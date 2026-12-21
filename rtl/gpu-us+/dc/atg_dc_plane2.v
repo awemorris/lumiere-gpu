@@ -174,7 +174,7 @@ module atg_dc_plane2 #(
 	localparam P2_MUL_LAT = 2;
 `elsif SYNTH_ASIC
 	localparam P2_MUL_LAT = 3;
-	(* keep = "true" *) reg [8:0] diff_u_g_q, diff_u_b_q, diff_v_r_q, diff_v_g_q;
+	reg [8:0] diff_u_g_q, diff_u_b_q, diff_v_r_q, diff_v_g_q;
 	reg [7:0] ov_y_q, ov_y_s1, ov_y_s2, ov_y_s3;
 	reg [23:0] ov_rgb_s0, ov_rgb_s1, ov_rgb_s2, ov_rgb_s3, ov_rgb_s4, ov_rgb_s5, ov_rgb_s6;
 	reg [23:0] prim_rgb_s0, prim_rgb_s1, prim_rgb_s2, prim_rgb_s3, prim_rgb_s4, prim_rgb_s5, prim_rgb_s6;
@@ -304,7 +304,7 @@ module atg_dc_plane2 #(
 	/* verilator lint_on UNUSEDSIGNAL */
 
 	reg [10:0] r_raw_hi_q, g_raw_hi_q, b_raw_hi_q;
-	(* keep = "true" *) reg yuv_mode_r, yuv_mode_g, yuv_mode_b;
+	reg yuv_mode_r, yuv_mode_g, yuv_mode_b;
 	always @(posedge clk) begin
 		r_raw_hi_q <= {r_co16 ? r_top1 : r_top0, r_mid_w};
 		g_raw_hi_q <= {g_co16 ? g_top1 : g_top0, g_mid_w};
@@ -362,9 +362,9 @@ module atg_dc_plane2 #(
 `endif
 
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q;
-	(* max_fanout = 16 *) reg [23:0] prim_rgb_q;
-	(* max_fanout = 16 *) reg [7:0]  alpha_q;
+	reg [23:0] sel_ov_rgb_q;
+	reg [23:0] prim_rgb_q;
+	reg [7:0]  alpha_q;
 	always @(posedge clk) begin
 		sel_ov_rgb_q <= sel_ov_rgb;
 		prim_rgb_q   <= prim_rgb;
@@ -374,9 +374,9 @@ module atg_dc_plane2 #(
 	wire [23:0] p2_prim_rgb   = prim_rgb_q;
 	wire [7:0]  p2_alpha      = alpha_q;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q;
-	(* max_fanout = 16 *) reg [23:0] prim_rgb_q;
-	(* max_fanout = 16 *) reg [7:0]  alpha_q;
+	reg [23:0] sel_ov_rgb_q;
+	reg [23:0] prim_rgb_q;
+	reg [7:0]  alpha_q;
 	always @(posedge clk) begin
 		sel_ov_rgb_q <= sel_ov_rgb;
 		prim_rgb_q   <= prim_rgb;
@@ -386,9 +386,9 @@ module atg_dc_plane2 #(
 	wire [23:0] p2_prim_rgb   = prim_rgb_q;
 	wire [7:0]  p2_alpha      = alpha_q;
 `elsif SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg [23:0] sel_ov_rgb_q;
-	(* keep = "true", dont_touch = "true" *) reg [23:0] prim_rgb_q;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  alpha_q;
+	reg [23:0] sel_ov_rgb_q;
+	reg [23:0] prim_rgb_q;
+	reg [7:0]  alpha_q;
 	reg prim_v_s7, in_box_s7;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -426,8 +426,8 @@ module atg_dc_plane2 #(
 	wire alpha_bo_unused;
 	am_sub #(.W(8)) s_inv_alpha (.a(8'hFF), .b(p2_alpha), .bi(1'b0), .d(inv_alpha), .bo(alpha_bo_unused));
 `ifdef SYNTH_ASIC
-	(* keep = "true" *) reg [7:0] inv_alpha_r, inv_alpha_g, inv_alpha_b;
-	(* keep = "true" *) reg [7:0] p2_alpha_r, p2_alpha_g, p2_alpha_b;
+	reg [7:0] inv_alpha_r, inv_alpha_g, inv_alpha_b;
+	reg [7:0] p2_alpha_r, p2_alpha_g, p2_alpha_b;
 	reg [23:0] p2_sel_ov_rgb_q, p2_prim_rgb_q;
 	reg active_overlay_q, b_prim_v_q;
 	always @(posedge clk or negedge rst_n) begin
@@ -517,12 +517,12 @@ module atg_dc_plane2 #(
 `endif
 
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) reg [15:0] p_r_ov_q, p_r_prim_q;
-	(* max_fanout = 16 *) reg [15:0] p_g_ov_q, p_g_prim_q;
-	(* max_fanout = 16 *) reg [15:0] p_b_ov_q, p_b_prim_q;
-	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
-	(* max_fanout = 16 *) reg [7:0] alpha_q2;
-	(* max_fanout = 16 *) reg active_overlay_q2;
+	reg [15:0] p_r_ov_q, p_r_prim_q;
+	reg [15:0] p_g_ov_q, p_g_prim_q;
+	reg [15:0] p_b_ov_q, p_b_prim_q;
+	reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
+	reg [7:0] alpha_q2;
+	reg active_overlay_q2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			p_r_ov_q <= 16'd0; p_r_prim_q <= 16'd0;
@@ -548,12 +548,12 @@ module atg_dc_plane2 #(
 	wire [7:0]  d_alpha = alpha_q2;
 	wire d_active_overlay = active_overlay_q2;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) reg [15:0] p_r_ov_q, p_r_prim_q;
-	(* max_fanout = 16 *) reg [15:0] p_g_ov_q, p_g_prim_q;
-	(* max_fanout = 16 *) reg [15:0] p_b_ov_q, p_b_prim_q;
-	(* max_fanout = 16 *) reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
-	(* max_fanout = 16 *) reg [7:0] alpha_q2;
-	(* max_fanout = 16 *) reg active_overlay_q2;
+	reg [15:0] p_r_ov_q, p_r_prim_q;
+	reg [15:0] p_g_ov_q, p_g_prim_q;
+	reg [15:0] p_b_ov_q, p_b_prim_q;
+	reg [23:0] sel_ov_rgb_q2, prim_rgb_q2;
+	reg [7:0] alpha_q2;
+	reg active_overlay_q2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			p_r_ov_q <= 16'd0; p_r_prim_q <= 16'd0;
@@ -667,9 +667,9 @@ module atg_dc_plane2 #(
 	reg [15:0] csa_r_s_s12, csa_r_c_s12, csa_g_s_s12, csa_g_c_s12, csa_b_s_s12, csa_b_c_s12;
 	reg [23:0] s12_sel_ov_rgb, s12_prim_rgb, s13_sel_ov_rgb, s13_prim_rgb, s14_sel_ov_rgb, s14_prim_rgb;
 	reg [7:0]  s12_alpha, s13_alpha;
-	(* keep = "true" *) reg [7:0] s14_alpha_r, s14_alpha_g, s14_alpha_b;
+	reg [7:0] s14_alpha_r, s14_alpha_g, s14_alpha_b;
 	reg s12_active_overlay, s13_active_overlay;
-	(* keep = "true" *) reg s14_act_r, s14_act_g, s14_act_b;
+	reg s14_act_r, s14_act_g, s14_act_b;
 	reg s12_prim_v, s13_prim_v, s14_prim_v;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

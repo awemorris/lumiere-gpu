@@ -99,7 +99,7 @@ module atg_ex_rt #(
 	 * (<= 12 sinks per g1 copy, <= 12 mux bits per grant_oh_rep slice). */
 	wire [K-1:0] cand = sk_match_next;
 	reg          g1_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g1_v_rep;
+	reg [3:0] g1_v_rep;
 	reg          grant_v_r;
 	reg [K-1:0]  grant_oh_r;
 	reg [K-1:0]  rr_ge_r;
@@ -141,9 +141,9 @@ module atg_ex_rt #(
 	localparam integer SL_W = 12;
 	localparam integer N_SL = (EX_W + SL_W - 1) / SL_W;
 	localparam integer N_TOP = (N_SL + 11) / 12;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP*K-1:0] g1_oh_top;
+	reg [N_TOP*K-1:0] g1_oh_top;
 	reg [K-1:0] g1_oh_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL*K-1:0] grant_oh_rep;
+	reg [N_SL*K-1:0] grant_oh_rep;
 	wire [EX_W-1:0] mux_ex;
 	genvar gs;
 	generate
@@ -220,9 +220,9 @@ module atg_ex_rt_skid #(
 	input wire clk,
 	input wire rst_n,
 	input wire in_valid,
-	(* keep = "true" *) output wire in_ready,
+	 output wire in_ready,
 	input wire [WIDTH-1:0] in_data,
-	(* keep = "true" *) output wire out_valid,
+	 output wire out_valid,
 	input wire out_ready,
 	output wire [WIDTH-1:0] out_data
 );
@@ -251,10 +251,10 @@ module atg_ex_rt_skid #(
 		localparam integer TOP_SZ  = 5;
 		localparam integer N_TOP   = (N_QUAD + TOP_SZ - 1) / TOP_SZ;
 
-		(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
+		reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
+		reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
+		reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
+		reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
 		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
 		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
@@ -387,8 +387,8 @@ module atg_ex_rt_skid #(
 	generate
 		for (gg0 = 0; gg0 < N_G0; gg0 = gg0 + 1) begin : g_sk_g0
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_g0_rdy (.I0(out_ready), .O(ordy_g0[gg0]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_g0_val (.I0(in_valid),  .O(ival_g0[gg0]));
+			LUT1 #(.INIT(2'b10)) u_g0_rdy (.I0(out_ready), .O(ordy_g0[gg0]));
+			LUT1 #(.INIT(2'b10)) u_g0_val (.I0(in_valid),  .O(ival_g0[gg0]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ordy_g0[gg0] = out_ready;
 			assign ival_g0[gg0] = in_valid;
@@ -399,8 +399,8 @@ module atg_ex_rt_skid #(
 		end
 		for (gg1 = 0; gg1 < N_G1; gg1 = gg1 + 1) begin : g_sk_g1
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_g1_rdy (.I0(ordy_g0[gg1 / 12]), .O(ordy_g1[gg1]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_g1_val (.I0(ival_g0[gg1 / 12]), .O(ival_g1[gg1]));
+			LUT1 #(.INIT(2'b10)) u_g1_rdy (.I0(ordy_g0[gg1 / 12]), .O(ordy_g1[gg1]));
+			LUT1 #(.INIT(2'b10)) u_g1_val (.I0(ival_g0[gg1 / 12]), .O(ival_g1[gg1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ordy_g1[gg1] = ordy_g0[gg1 / 12];
 			assign ival_g1[gg1] = ival_g0[gg1 / 12];
@@ -413,8 +413,8 @@ module atg_ex_rt_skid #(
 			localparam SL_B = gs * SL_S;
 			localparam SL_W = (SL_B + SL_S <= WIDTH) ? SL_S : (WIDTH - SL_B);
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_ordy (.I0(ordy_g1[gs / 12]), .O(out_ready_g[gs]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_ival (.I0(ival_g1[gs / 12]), .O(in_valid_g[gs]));
+			LUT1 #(.INIT(2'b10)) u_b_ordy (.I0(ordy_g1[gs / 12]), .O(out_ready_g[gs]));
+			LUT1 #(.INIT(2'b10)) u_b_ival (.I0(ival_g1[gs / 12]), .O(in_valid_g[gs]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign out_ready_g[gs] = ordy_g1[gs / 12];
 			assign in_valid_g[gs] = ival_g1[gs / 12];

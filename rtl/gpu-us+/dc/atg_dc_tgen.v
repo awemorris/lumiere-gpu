@@ -57,13 +57,13 @@ module atg_dc_tgen #(
 `endif
 	output wire px_ready,
 	input wire [31:0] px_data,
-	(* max_fanout = 16 *) output reg [23:0] rgb,
-	(* max_fanout = 16 *) output reg de,
-	(* max_fanout = 16 *) output reg hs,
-	(* max_fanout = 16 *) output reg vs,
-	(* max_fanout = 16 *) output reg frame_toggle,
-	(* max_fanout = 16 *) output reg vsync_toggle,
-	(* max_fanout = 16 *) output reg underflow_toggle,
+	 output reg [23:0] rgb,
+	 output reg de,
+	 output reg hs,
+	 output reg vs,
+	 output reg frame_toggle,
+	 output reg vsync_toggle,
+	 output reg underflow_toggle,
 	output wire [11:0] line,
 `ifdef SYNTH_ASIC
 	output wire [11:0] line_p2,
@@ -240,20 +240,20 @@ module atg_dc_tgen #(
 	/* The counters, and the test pattern's bar and place in it.  running
 	 * rises one cycle after enable with the counters still at the start of
 	 * the vsync line. */
-	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [11:0] v, bx;
+	(* extract_reset = "no" *)  reg [11:0] v, bx;
 	/* h's halves are written by their own always blocks. */
-	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [5:0] h_lo, h_hi;
+	(* extract_reset = "no" *)  reg [5:0] h_lo, h_hi;
 	wire [11:0] h = {h_hi, h_lo};
 `ifdef SYNTH_ASIC
-	(* keep = "true" *) reg [11:0] v_p2;
+	reg [11:0] v_p2;
 `endif
-	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [2:0] bar;
-	(* max_fanout = 16 *) reg running;
+	(* extract_reset = "no" *)  reg [2:0] bar;
+	reg running;
 `ifdef SYNTH_ASIC
-	(* keep = "true" *) reg run_r0, run_r2, run_10a, run_10b, run_10c, run_10d;
-	(* keep = "true" *) reg run_h0, run_h1, run_bx, run_v, run_v_hi, run_vp2, run_vp2_hi, run_vrr, run_act;
-	(* keep = "true" *) reg tp_r0, tp_r1, tp_r2, tp_10a, tp_10b, tp_10c, tp_10d, tp_ctl;
-	(* keep = "true" *) reg [1:0] fmt_r0, fmt_r1, fmt_r2, fmt_10a, fmt_10b, fmt_10c, fmt_10d;
+	reg run_r0, run_r2, run_10a, run_10b, run_10c, run_10d;
+	reg run_h0, run_h1, run_bx, run_v, run_v_hi, run_vp2, run_vp2_hi, run_vrr, run_act;
+	reg tp_r0, tp_r1, tp_r2, tp_10a, tp_10b, tp_10c, tp_10d, tp_ctl;
+	reg [1:0] fmt_r0, fmt_r1, fmt_r2, fmt_10a, fmt_10b, fmt_10c, fmt_10d;
 `endif
 
 	assign line = v;
@@ -265,8 +265,8 @@ module atg_dc_tgen #(
 	/* TEST_PATTERN and FORMAT are taken while stopped and at each vsync,
 	 * so a write of CTRL that clears them with ENABLE (whose am_sync is two
 	 * cycles slower) does not change the frame being shown. */
-	(* max_fanout = 16 *) reg tp;
-	(* max_fanout = 16 *) reg [1:0] fmt;
+	reg tp;
+	reg [1:0] fmt;
 
 	/* The counters' next values, and the last column of a bar, of the screen and its last line. */
 	wire [11:0] h_inc, v_inc, bx_inc;
@@ -526,8 +526,8 @@ module atg_dc_tgen #(
 	wire [11:0] diff_valast = v ^ va_last;
 	wire v_act_end_match = ~(|diff_valast);
 
-	(* keep = "true" *) reg h_act_r0, h_act_r1, h_act_r2, h_act_10a, h_act_10b, h_act_10c, h_act_10d, h_act_ctl;
-	(* keep = "true" *) reg v_act_r0, v_act_r1, v_act_r2, v_act_10a, v_act_10b, v_act_10c, v_act_10d, v_act_ctl;
+	reg h_act_r0, h_act_r1, h_act_r2, h_act_10a, h_act_10b, h_act_10c, h_act_10d, h_act_ctl;
+	reg v_act_r0, v_act_r1, v_act_r2, v_act_10a, v_act_10b, v_act_10c, v_act_10d, v_act_ctl;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			h_act_r0 <= 1'b0; h_act_r1 <= 1'b0; h_act_r2 <= 1'b0; h_act_10a <= 1'b0;
@@ -611,10 +611,10 @@ module atg_dc_tgen #(
 `endif
 `ifdef SYNTH_KINTEX7
 	wire px_valid_rgb, px_valid_10l, px_valid_10h, px_valid_ctl;
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_r   (.I0(px_valid), .O(px_valid_rgb));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_10l (.I0(px_valid), .O(px_valid_10l));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_10h (.I0(px_valid), .O(px_valid_10h));
-	(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pxv_ctl (.I0(px_valid), .O(px_valid_ctl));
+	LUT1 #(.INIT(2'b10)) u_buf_pxv_r   (.I0(px_valid), .O(px_valid_rgb));
+	LUT1 #(.INIT(2'b10)) u_buf_pxv_10l (.I0(px_valid), .O(px_valid_10l));
+	LUT1 #(.INIT(2'b10)) u_buf_pxv_10h (.I0(px_valid), .O(px_valid_10h));
+	LUT1 #(.INIT(2'b10)) u_buf_pxv_ctl (.I0(px_valid), .O(px_valid_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire px_valid_rgb, px_valid_10l, px_valid_10h, px_valid_ctl;
 	assign px_valid_rgb = px_valid;
@@ -680,7 +680,7 @@ module atg_dc_tgen #(
 `endif
 
 	reg vrr_flip_latched;
-	(* extract_reset = "no" *) (* max_fanout = 16 *) reg [11:0] vrr_lines;
+	(* extract_reset = "no" *)  reg [11:0] vrr_lines;
 	wire [11:0] vrr_lines_inc;
 	wire vrr_co_unused;
 	am_add #(.W(12)) a_vrr_lines (.a(vrr_lines), .b(12'd0), .ci(1'b1), .s(vrr_lines_inc), .co(vrr_co_unused));
@@ -736,11 +736,11 @@ module atg_dc_tgen #(
 	LUT1 #(.INIT(2'b10)) u_buf_bx_b (.I0(bx_match), .O(bx_match_b));
 	LUT1 #(.INIT(2'b10)) u_buf_bx_c (.I0(bx_match), .O(bx_match_c));
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
+	reg h_last_match_h0;
+	reg h_last_match_h1;
+	reg h_last_match_v;
+	reg h_last_match_b;
+	reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -782,11 +782,11 @@ module atg_dc_tgen #(
 	assign bx_match_b = bx_match;
 	assign bx_match_c = bx_match;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
+	reg h_last_match_h0;
+	reg h_last_match_h1;
+	reg h_last_match_v;
+	reg h_last_match_b;
+	reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -811,7 +811,7 @@ module atg_dc_tgen #(
 	end
 `elsif SYNTH_ASIC
 	reg vrr_lt_vmax_r;
-	(* keep = "true" *) reg vrr_hold_v_lo_r, vrr_hold_v_hi_r, vrr_hold_vp2_lo_r, vrr_hold_vp2_hi_r, vrr_hold_l_r, vrr_hold_t_r;
+	reg vrr_hold_v_lo_r, vrr_hold_v_hi_r, vrr_hold_vp2_lo_r, vrr_hold_vp2_hi_r, vrr_hold_l_r, vrr_hold_t_r;
 	wire vrr_en_cond = d_vrr_en && (~(|(v ^ vss))) && !d_flip_ready && !vrr_flip_latched && vrr_lt_vmax_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -839,15 +839,15 @@ module atg_dc_tgen #(
 	wire bx_match = ~(|(bx ^ bar_last));
 	wire bx_match_b = bx_match, bx_match_c = bx_match;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_vp2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_vp2_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_vrr;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
+	reg h_last_match_h0;
+	reg h_last_match_h1;
+	reg h_last_match_v;
+	reg h_last_match_v_hi;
+	reg h_last_match_vp2;
+	reg h_last_match_vp2_hi;
+	reg h_last_match_vrr;
+	reg h_last_match_b;
+	reg h_last_match_t;
 	wire h_next_is_last = ~(|(h ^ hlast_m1_r));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -896,11 +896,11 @@ module atg_dc_tgen #(
 	wire bx_match = bx == bar_last;
 	wire bx_match_b = bx_match;
 	wire bx_match_c = bx_match;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_h1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg h_last_match_t;
+	reg h_last_match_h0;
+	reg h_last_match_h1;
+	reg h_last_match_v;
+	reg h_last_match_b;
+	reg h_last_match_t;
 	wire h_next_is_last = (h_inc == hlast);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1029,8 +1029,8 @@ module atg_dc_tgen #(
 `endif
 `ifdef SYNTH_ASIC
 	reg [11:0] v_inc_q;
-	(* keep = "true" *) reg [11:0] v_inc_p2_q;
-	(* keep = "true" *) reg v_last_match_p2_q;
+	reg [11:0] v_inc_p2_q;
+	reg v_last_match_p2_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			v_inc_q           <= 12'd0;

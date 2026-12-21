@@ -63,9 +63,9 @@ module atg_dc_hdr #(
 	wire [9:0] m_in_r2 = in_r, m_in_g2 = in_g, m_in_b2 = in_b;
 `elsif SYNTH_ASIC
 	localparam HDR_LAT = 3;
-	(* keep = "true" *) reg [9:0] in_r_r_q, in_r_g_q, in_r_b_q;
-	(* keep = "true" *) reg [9:0] in_g_r_q, in_g_g_q, in_g_b_q;
-	(* keep = "true" *) reg [9:0] in_b_r_q, in_b_g_q, in_b_b_q;
+	reg [9:0] in_r_r_q, in_r_g_q, in_r_b_q;
+	reg [9:0] in_g_r_q, in_g_g_q, in_g_b_q;
+	reg [9:0] in_b_r_q, in_b_g_q, in_b_b_q;
 	reg hdr_en_in_q;
 	always @(posedge pclk) begin
 		in_r_r_q <= in_r; in_r_g_q <= in_r; in_r_b_q <= in_r;
@@ -329,20 +329,20 @@ module atg_dc_hdr #(
 	wire [9:0] r_csc;
 	wire r_co;
 	am_add #(.W(10)) u_add_rnd_r (.a(pipe_sum_r[21:12]), .b(10'd0), .ci(pipe_sum_r[11]), .s(r_csc), .co(r_co));
-	(* max_fanout = 16 *) wire [9:0] r_idx = (CSC_ENABLE != 0) ? (r_co ? 10'h3FF : r_csc) : pipe_in_r;
+	wire [9:0] r_idx = (CSC_ENABLE != 0) ? (r_co ? 10'h3FF : r_csc) : pipe_in_r;
 
 	wire [9:0] g_csc;
 	wire g_co;
 	am_add #(.W(10)) u_add_rnd_g (.a(pipe_sum_g[21:12]), .b(10'd0), .ci(pipe_sum_g[11]), .s(g_csc), .co(g_co));
-	(* max_fanout = 16 *) wire [9:0] g_idx = (CSC_ENABLE != 0) ? (g_co ? 10'h3FF : g_csc) : pipe_in_g;
+	wire [9:0] g_idx = (CSC_ENABLE != 0) ? (g_co ? 10'h3FF : g_csc) : pipe_in_g;
 
 	wire [9:0] b_csc;
 	wire b_co;
 	am_add #(.W(10)) u_add_rnd_b (.a(pipe_sum_b[21:12]), .b(10'd0), .ci(pipe_sum_b[11]), .s(b_csc), .co(b_co));
-	(* max_fanout = 16 *) wire [9:0] b_idx = (CSC_ENABLE != 0) ? (b_co ? 10'h3FF : b_csc) : pipe_in_b;
+	wire [9:0] b_idx = (CSC_ENABLE != 0) ? (b_co ? 10'h3FF : b_csc) : pipe_in_b;
 
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
+	reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
 	reg hdr_en_q3;
 	always @(posedge pclk) begin
@@ -355,7 +355,7 @@ module atg_dc_hdr #(
 		hdr_en_q3 <= hdr_en_q2;
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
+	reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
 	reg hdr_en_q3;
 	always @(posedge pclk) begin
@@ -368,12 +368,12 @@ module atg_dc_hdr #(
 		hdr_en_q3 <= hdr_en_q2;
 	end
 `elsif SYNTH_ASIC
-	(* max_fanout = 16 *) reg [9:0] r_idx_q, g_idx_q, b_idx_q;
+	reg [9:0] r_idx_q, g_idx_q, b_idx_q;
 	reg [9:0] r_idx_q2, g_idx_q2, b_idx_q2;
 	reg [9:0] in_r_q3, in_g_q3, in_b_q3;
 	reg [9:0] in_r_q4, in_g_q4, in_b_q4;
 	reg hdr_en_q3;
-	(* keep = "true" *) reg hdr_en_q4_r0, hdr_en_q4_r1, hdr_en_q4_g0, hdr_en_q4_g1, hdr_en_q4_b0, hdr_en_q4_b1;
+	reg hdr_en_q4_r0, hdr_en_q4_r1, hdr_en_q4_g0, hdr_en_q4_g1, hdr_en_q4_b0, hdr_en_q4_b1;
 	always @(posedge pclk) begin
 		r_idx_q   <= r_idx;
 		g_idx_q   <= g_idx;

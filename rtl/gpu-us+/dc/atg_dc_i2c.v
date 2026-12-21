@@ -63,9 +63,9 @@ module atg_dc_i2c #(
 
 	reg [2:0] state;
 `ifdef SYNTH_ASIC
-	(* keep = "true" *) reg [2:0] state_div, state_dat, state_q;
-	(* keep = "true" *) reg [1:0] q_q;
-	(* keep = "true" *) reg busy_cmd;
+	reg [2:0] state_div, state_dat, state_q;
+	reg [1:0] q_q;
+	reg busy_cmd;
 `endif
 	reg [1:0] q;
 	reg [DIV_W-1:0] div;

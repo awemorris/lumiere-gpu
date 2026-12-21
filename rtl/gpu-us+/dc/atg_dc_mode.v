@@ -42,7 +42,7 @@ module atg_dc_mode #(
 	output wire [31:0] d_rdata,
 	/* CONNECTED and its event */
 	output wire connected,
-	(* keep = "true" *) output reg ev_hotplug,
+	 output reg ev_hotplug,
 	/* The cursor's registers (to and from atg_dc_cursor) */
 	output wire [31:0] cur_pos,
 	output wire cur_show,
@@ -75,8 +75,8 @@ module atg_dc_mode #(
 	localparam [5:0] I_CURSOR_CTRL = GHCI_DC_CURSOR_CTRL[7:2];
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", DONT_TOUCH = "TRUE" *) wire mode_rst_lo;
-	(* keep = "true", DONT_TOUCH = "TRUE" *) wire mode_rst_hi;
+	wire mode_rst_lo;
+	wire mode_rst_hi;
 	LUT1 #(.INIT(2'b01)) u_mode_rst_lo (.I0(rst_n), .O(mode_rst_lo));
 	LUT1 #(.INIT(2'b01)) u_mode_rst_hi (.I0(rst_n), .O(mode_rst_hi));
 	wire rst_high = mode_rst_lo;
@@ -90,7 +90,7 @@ module atg_dc_mode #(
 	wire mode_rst_lo = rst_high;
 	wire mode_rst_hi = rst_high;
 `endif
-	(* max_fanout = 16 *) wire [5:0] idx = d_idx;
+	wire [5:0] idx = d_idx;
 `ifdef SYNTH_KINTEX7
 	wire [5:0] ridx_l, ridx_h;
 	genvar grm;

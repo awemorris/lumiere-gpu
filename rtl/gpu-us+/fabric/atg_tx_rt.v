@@ -164,7 +164,7 @@ module atg_tx_rt #(
 			localparam integer BW = (B0 + SL_W <= TX_W) ? SL_W : (TX_W - B0);
 			wire [K-1:0] sv_s    = sk_v_sl[gsl*K +: K];
 			wire         fire_s  = (|sv_s) && out_in_ready_sl[gsl];
-			(* keep = "true", equivalent_register_removal = "no" *) reg [K-1:0] rr_ge_s;
+			reg [K-1:0] rr_ge_s;
 			wire [K-1:0] sv_hi_s = sv_s & rr_ge_s;
 			wire [K-1:0] wl_s, wh_s;
 			assign wl_s[0] = sv_s[0];
@@ -267,9 +267,9 @@ module atg_tx_rt_skid #(
 	localparam integer TOP_SZ  = 4;
 	localparam integer N_TOP   = (N_QUAD + TOP_SZ - 1) / TOP_SZ;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] skid_valid_sl_r, skid_valid_sl_b, out_valid_sl_r, in_ready_sl_r;
+	reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
+	reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
+	reg [SKID_SL-1:0] skid_valid_sl_r, skid_valid_sl_b, out_valid_sl_r, in_ready_sl_r;
 	(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
 	wire [N_TOP-1:0]   t_skid_rdy, t_pass_ok, t_in_rdy;

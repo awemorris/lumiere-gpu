@@ -33,7 +33,7 @@ module atg_dc_tmds (
 	input wire vs,
 	output wire [29:0] tmds
 );
-	(* keep = "true" *) wire rst_high = !rst_n;
+	wire rst_high = !rst_n;
 
 	/* The number of ones of a nibble (pure logic, no ROM or arithmetic). */
 	function [2:0] ones4;
@@ -74,15 +74,15 @@ module atg_dc_tmds (
 	reg [3:0] s1_dh_same [0:2];
 	reg [3:0] s1_dh_diff [0:2];
 	reg [1:0] s1_ctrl    [0:2];
-	(* max_fanout = 16 *) reg s1_de;
+	reg s1_de;
 
 `ifdef SYNTH_KINTEX7
 	wire [23:0] rgb_a, rgb_b;
 	genvar gi;
 	generate
 		for (gi = 0; gi < 24; gi = gi + 1) begin : g_rgb_buf
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_a (.I0(rgb[gi]), .O(rgb_a[gi]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_b (.I0(rgb[gi]), .O(rgb_b[gi]));
+			LUT1 #(.INIT(2'b10)) u_buf_a (.I0(rgb[gi]), .O(rgb_a[gi]));
+			LUT1 #(.INIT(2'b10)) u_buf_b (.I0(rgb[gi]), .O(rgb_b[gi]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE

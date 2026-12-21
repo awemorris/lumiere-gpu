@@ -67,7 +67,7 @@ module atg_pt_exp_rt #(
 	wire [K-1:0] next_grant_oh = any_hi ? win_hi_1h : win_lo_1h;
 
 	reg          g1_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g1_v_rep;
+	reg [3:0] g1_v_rep;
 	reg          grant_v_r;
 	reg [K-1:0]  g1_oh_r, grant_oh_r;
 
@@ -92,8 +92,8 @@ module atg_pt_exp_rt #(
 	localparam integer SL_W = 12;
 	localparam integer N_SL = (W + SL_W - 1) / SL_W;
 	localparam integer N_TOP = (N_SL + 11) / 12;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP*K-1:0] g1_oh_top;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL*K-1:0] grant_oh_rep;
+	reg [N_TOP*K-1:0] g1_oh_top;
+	reg [N_SL*K-1:0] grant_oh_rep;
 	wire [W-1:0] mux_data;
 	genvar gs;
 	generate
