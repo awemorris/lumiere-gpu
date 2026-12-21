@@ -476,6 +476,7 @@ module atg_top #(
 	output wire sda_t,
 	input wire sda_i
 );
+	wire [3:0] active_mmu_session;	/* forward-declared: the fabric and x_fault_tag connections below use it before the MMU block assigns it */
 	/*
 	 * MC clients: 0 CP, 1 BLT, then the present blocks in this order: CPU,
 	 * VF, TU, ROP, the atomic unit (with any SU), SA, EXT, and two per SU.
@@ -3360,7 +3361,7 @@ module atg_top #(
 	endgenerate
 
 	/* Hardware MMU + per-unit am_mmu_bridge (HAS_HW_WALKER=1) or flat bypass */
-	wire [3:0] active_mmu_session = (PROT && prot_unit != 6'd0) ? prot_unit_tag[3:0] : cp_active_session;
+	assign active_mmu_session = (PROT && prot_unit != 6'd0) ? prot_unit_tag[3:0] : cp_active_session;
 	wire [MMU_NCLIENTS-1:0] mmu_req_valid;
 	wire [MMU_NCLIENTS*4-1:0] mmu_req_session;
 	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_req_va;
