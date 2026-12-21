@@ -200,16 +200,16 @@ module atg_cp_ctl #(
 	localparam [9:0] I_RING_SIZE    = HCR_IDX_RING_SIZE;
 	localparam [31:0] AP_MASK = ~((32'd1 << LINE_SHIFT) - 32'd1);
 
-	(* max_fanout = 16 *) reg [2:0] st;
+	reg [2:0] st;
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] lc_halting_rep;
+	reg [3:0] lc_halting_rep;
 	wire lc_halting_r = lc_halting_rep[1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] lc_abort_rep;
+	reg [1:0] lc_abort_rep;
 	wire lc_abort_r = lc_abort_rep[0];
 	assign lc_abort_o = lc_abort_rep[0];
 	assign lc_abort_seq_o = lc_abort_rep[1];
 `else
-	(* max_fanout = 12 *) reg lc_halting_r;
+	reg lc_halting_r;
 	wire [3:0] lc_halting_rep = {4{lc_halting_r}};
 	reg lc_abort_r;
 	assign lc_abort_o = lc_abort_r;
@@ -219,15 +219,15 @@ module atg_cp_ctl #(
 	assign lc_halting_o = lc_halting_rep[0];
 	assign lc_halted_o  = lc_halted_r;
 	reg ctrl_run;
-	(* max_fanout = 16 *) reg ctrl_halt;
+	reg ctrl_halt;
 	reg ctrl_wdt_en;
 	reg irq_global;
 	reg [31:0] wdt_cycles;
 	reg [31:0] ap_base;
 	reg [31:0] ap_limit;
-	(* max_fanout = 16 *) reg [31:0] fault_addr;
+	reg [31:0] fault_addr;
 	reg [31:0] fault_addr_hi;
-	(* max_fanout = 16 *) reg [31:0] fault_info;
+	reg [31:0] fault_info;
 	reg [15:0] fault_session;
 	reg sess_abort_pending_r;
 	reg [31:0] wdt_count;
@@ -313,20 +313,20 @@ module atg_cp_ctl #(
 	wire faulted = st == S_FAULTED;
 	reg st_crst_n_r;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire rst_ctl_int;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_rst_ctl_inv (.I0(rst_n), .O(rst_ctl_int));
+	wire rst_ctl_int;
+	LUT1 #(.INIT(2'h1)) u_rst_ctl_inv (.I0(rst_n), .O(rst_ctl_int));
 
-	(* keep = "true", dont_touch = "true" *) wire core_rst_n_sig;
-	(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h8AAA)) u_core_rst_n_lut (
+	wire core_rst_n_sig;
+	LUT4 #(.INIT(16'h8AAA)) u_core_rst_n_lut (
 		.I0(rst_n), .I1(st[0]), .I2(st[1]), .I3(st[2]), .O(core_rst_n_sig)
 	);
 	assign core_rst_n = core_rst_n_sig;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire rst_ctl_int;
+	wire rst_ctl_int;
 	assign rst_ctl_int = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	/* Keep core_rst_n as a fabric net so opt_design does not insert a BUFGCE before reset syncs. */
-	(* keep = "true" *) wire core_rst_n_sig;
+	wire core_rst_n_sig;
 	assign core_rst_n_sig = |(((4'h8) >> ({st_crst_n_r, rst_n})) & 1'b1);
 	assign core_rst_n = core_rst_n_sig;
 `else
@@ -334,24 +334,24 @@ module atg_cp_ctl #(
 	assign core_rst_n = rst_n && st_crst_n_r;
 `endif
 
-	(* max_fanout = 16 *) reg [3:0] open_r;
+	reg [3:0] open_r;
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] can_fault_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] halt_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] st_resetting_rep;
-	(* DONT_TOUCH = "TRUE" *) reg st_is_run_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [21:0] st_mcf_rep;
+	reg [23:0] can_fault_r;
+	reg [5:0] halt_r;
+	reg [6:0] st_resetting_rep;
+	reg st_is_run_r;
+	reg [21:0] st_mcf_rep;
 `else
-	(* max_fanout = 16 *) reg [3:0] can_fault_r;
+	reg [3:0] can_fault_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] halt_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg st_is_run_r;
-	(* keep = "true" *) reg [3:0] st_mcf_rep;
+	reg [3:0] st_mcf_rep;
 `endif
 	assign open = open_r[0];
 	assign ctrl_irq_global = irq_global;
@@ -527,7 +527,7 @@ module atg_cp_ctl #(
 	genvar g_mf;
 	generate
 		for (g_mf = 0; g_mf < 6; g_mf = g_mf + 1) begin : g_mfb
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_mfb (.I0(mmu_fault), .O(mmu_flt_b[g_mf]));
+			LUT1 #(.INIT(2'h2)) u_mfb (.I0(mmu_fault), .O(mmu_flt_b[g_mf]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -594,10 +594,10 @@ module atg_cp_ctl #(
 	genvar g_sf;
 	generate
 		for (g_sf = 0; g_sf < NSRC; g_sf = g_sf + 1) begin : g_sf_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sflo  (.I0(src_fault[g_sf]), .O(sf_lo[g_sf]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sfhi  (.I0(src_fault[g_sf]), .O(sf_hi[g_sf]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sfalo (.I0(src_fault[g_sf]), .O(sf_alo[g_sf]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sfahi (.I0(src_fault[g_sf]), .O(sf_ahi[g_sf]));
+			LUT1 #(.INIT(2'h2)) u_sflo  (.I0(src_fault[g_sf]), .O(sf_lo[g_sf]));
+			LUT1 #(.INIT(2'h2)) u_sfhi  (.I0(src_fault[g_sf]), .O(sf_hi[g_sf]));
+			LUT1 #(.INIT(2'h2)) u_sfalo (.I0(src_fault[g_sf]), .O(sf_alo[g_sf]));
+			LUT1 #(.INIT(2'h2)) u_sfahi (.I0(src_fault[g_sf]), .O(sf_ahi[g_sf]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -651,7 +651,7 @@ module atg_cp_ctl #(
 	genvar g_s1a;
 	generate
 		for (g_s1a = 0; g_s1a < 16; g_s1a = g_s1a + 1) begin : g_s1_addr_mux
-			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF0F0CCAA)) u_s1_alo (
+			LUT5 #(.INIT(32'hF0F0CCAA)) u_s1_alo (
 				.I0(src_addr[5*32 + g_s1a]),
 				.I1(src_addr[4*32 + g_s1a]),
 				.I2(src_addr[3*32 + g_s1a]),
@@ -659,7 +659,7 @@ module atg_cp_ctl #(
 				.I4(sf_alo[3]),
 				.O(f_s1_addr_lo_c[g_s1a])
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hF0F0CCAA)) u_s1_ahi (
+			LUT5 #(.INIT(32'hF0F0CCAA)) u_s1_ahi (
 				.I0(src_addr[5*32 + 16 + g_s1a]),
 				.I1(src_addr[4*32 + 16 + g_s1a]),
 				.I2(src_addr[3*32 + 16 + g_s1a]),
@@ -829,10 +829,10 @@ module atg_cp_ctl #(
 	end
 
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg [13:0] f_mc_v_r, f_host_v_r, f_s0_v_r, f_s1_v_r, f_s2_v_r;
+	reg [13:0] f_mc_v_r, f_host_v_r, f_s0_v_r, f_s1_v_r, f_s2_v_r;
 `else
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [7:0] f_mc_v_r, f_host_v_r, f_s0_v_r, f_s1_v_r, f_s2_v_r;
 `endif
@@ -1068,7 +1068,7 @@ module atg_cp_ctl #(
 	end
 
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] fault_info_nz_rep;
+	reg [2:0] fault_info_nz_rep;
 	wire fault_info_nz_r = fault_info_nz_rep[0];
 	wire fault_info_uncleared = fault_info_nz_rep[0];
 `else
@@ -1125,7 +1125,7 @@ module atg_cp_ctl #(
 	assign fault_session_tag = fault_session_tag_r;
 
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wdt_run_rep, wdt_step_rep;
+	reg [3:0] wdt_run_rep, wdt_step_rep;
 	wire wdt_run_r = wdt_run_rep[0];
 	wire wdt_step_r = wdt_step_rep[0];
 	always @(posedge clk or posedge rst_ctl_int) begin
@@ -1138,7 +1138,7 @@ module atg_cp_ctl #(
 		end
 	end
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] mc_idle_stuck_rep, stuck_hit_rep;
+	reg [3:0] mc_idle_stuck_rep, stuck_hit_rep;
 	wire mc_idle_stuck_r = mc_idle_stuck_rep[0];
 	wire stuck_hit_r = stuck_hit_rep[0];
 	always @(posedge clk or posedge rst_ctl_int) begin
@@ -1187,46 +1187,46 @@ module atg_cp_ctl #(
 
 `ifdef SYNTH_KINTEX7
 	wire [5:0] tf_buf;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf0 (.I0(take_fault_info), .O(tf_buf[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf1 (.I0(take_fault_info), .O(tf_buf[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf2 (.I0(take_fault_info), .O(tf_buf[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf3 (.I0(take_fault_info), .O(tf_buf[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf4 (.I0(take_fault_addr), .O(tf_buf[4]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tf5 (.I0(take_fault_addr), .O(tf_buf[5]));
+	LUT1 #(.INIT(2'h2)) u_tf0 (.I0(take_fault_info), .O(tf_buf[0]));
+	LUT1 #(.INIT(2'h2)) u_tf1 (.I0(take_fault_info), .O(tf_buf[1]));
+	LUT1 #(.INIT(2'h2)) u_tf2 (.I0(take_fault_info), .O(tf_buf[2]));
+	LUT1 #(.INIT(2'h2)) u_tf3 (.I0(take_fault_info), .O(tf_buf[3]));
+	LUT1 #(.INIT(2'h2)) u_tf4 (.I0(take_fault_addr), .O(tf_buf[4]));
+	LUT1 #(.INIT(2'h2)) u_tf5 (.I0(take_fault_addr), .O(tf_buf[5]));
 
-	(* keep = "true", dont_touch = "true" *) wire [5:0] fault_rst_b;
+	wire [5:0] fault_rst_b;
 	wire rs_pulse_c = (st == S_RS_PULSE);
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst0 (.I0(rs_pulse_c), .O(fault_rst_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst1 (.I0(rs_pulse_c), .O(fault_rst_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst2 (.I0(rs_pulse_c), .O(fault_rst_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst3 (.I0(rs_pulse_c), .O(fault_rst_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst4 (.I0(rs_pulse_c), .O(fault_rst_b[4]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_frst5 (.I0(rs_pulse_c), .O(fault_rst_b[5]));
+	LUT1 #(.INIT(2'h2)) u_frst0 (.I0(rs_pulse_c), .O(fault_rst_b[0]));
+	LUT1 #(.INIT(2'h2)) u_frst1 (.I0(rs_pulse_c), .O(fault_rst_b[1]));
+	LUT1 #(.INIT(2'h2)) u_frst2 (.I0(rs_pulse_c), .O(fault_rst_b[2]));
+	LUT1 #(.INIT(2'h2)) u_frst3 (.I0(rs_pulse_c), .O(fault_rst_b[3]));
+	LUT1 #(.INIT(2'h2)) u_frst4 (.I0(rs_pulse_c), .O(fault_rst_b[4]));
+	LUT1 #(.INIT(2'h2)) u_frst5 (.I0(rs_pulse_c), .O(fault_rst_b[5]));
 
-	(* keep = "true", dont_touch = "true" *) wire [1:0] wdt_cnt_rst_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wcr0 (.I0(wdt_cnt_clr), .O(wdt_cnt_rst_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wcr1 (.I0(wdt_cnt_clr), .O(wdt_cnt_rst_b[1]));
+	wire [1:0] wdt_cnt_rst_b;
+	LUT1 #(.INIT(2'h2)) u_wcr0 (.I0(wdt_cnt_clr), .O(wdt_cnt_rst_b[0]));
+	LUT1 #(.INIT(2'h2)) u_wcr1 (.I0(wdt_cnt_clr), .O(wdt_cnt_rst_b[1]));
 
-	(* keep = "true", dont_touch = "true" *) wire [1:0] stuck_cnt_rst_b;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hB)) u_scr0 (.I0(mc_idle_stuck_r), .I1(halt_int), .O(stuck_cnt_rst_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hB)) u_scr1 (.I0(mc_idle_stuck_r), .I1(halt_int), .O(stuck_cnt_rst_b[1]));
+	wire [1:0] stuck_cnt_rst_b;
+	LUT2 #(.INIT(4'hB)) u_scr0 (.I0(mc_idle_stuck_r), .I1(halt_int), .O(stuck_cnt_rst_b[0]));
+	LUT2 #(.INIT(4'hB)) u_scr1 (.I0(mc_idle_stuck_r), .I1(halt_int), .O(stuck_cnt_rst_b[1]));
 
 	wire [1:0] wr_fi_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wfi0 (.I0(wr_fault_info), .O(wr_fi_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wfi1 (.I0(wr_fault_info), .O(wr_fi_b[1]));
+	LUT1 #(.INIT(2'h2)) u_wfi0 (.I0(wr_fault_info), .O(wr_fi_b[0]));
+	LUT1 #(.INIT(2'h2)) u_wfi1 (.I0(wr_fault_info), .O(wr_fi_b[1]));
 
 	wire [1:0] wr_wdt_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ww0 (.I0(wr_wdt), .O(wr_wdt_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ww1 (.I0(wr_wdt), .O(wr_wdt_b[1]));
+	LUT1 #(.INIT(2'h2)) u_ww0 (.I0(wr_wdt), .O(wr_wdt_b[0]));
+	LUT1 #(.INIT(2'h2)) u_ww1 (.I0(wr_wdt), .O(wr_wdt_b[1]));
 
 
 	wire [1:0] stuck_en_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_stuck0 (.I0(stuck_en), .O(stuck_en_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_stuck1 (.I0(stuck_en), .O(stuck_en_b[1]));
+	LUT1 #(.INIT(2'h2)) u_stuck0 (.I0(stuck_en), .O(stuck_en_b[0]));
+	LUT1 #(.INIT(2'h2)) u_stuck1 (.I0(stuck_en), .O(stuck_en_b[1]));
 
 	wire [1:0] wdt_cnt_en_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wce0 (.I0(wdt_cnt_en), .O(wdt_cnt_en_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wce1 (.I0(wdt_cnt_en), .O(wdt_cnt_en_b[1]));
+	LUT1 #(.INIT(2'h2)) u_wce0 (.I0(wdt_cnt_en), .O(wdt_cnt_en_b[0]));
+	LUT1 #(.INIT(2'h2)) u_wce1 (.I0(wdt_cnt_en), .O(wdt_cnt_en_b[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [5:0] tf_buf;
 	assign tf_buf[0] = take_fault_info;
@@ -1236,7 +1236,7 @@ module atg_cp_ctl #(
 	assign tf_buf[4] = take_fault_addr;
 	assign tf_buf[5] = take_fault_addr;
 
-	(* keep = "true" *) wire [5:0] fault_rst_b;
+	wire [5:0] fault_rst_b;
 	wire rs_pulse_c = (st == S_RS_PULSE);
 	assign fault_rst_b[0] = rs_pulse_c;
 	assign fault_rst_b[1] = rs_pulse_c;
@@ -1245,11 +1245,11 @@ module atg_cp_ctl #(
 	assign fault_rst_b[4] = rs_pulse_c;
 	assign fault_rst_b[5] = rs_pulse_c;
 
-	(* keep = "true" *) wire [1:0] wdt_cnt_rst_b;
+	wire [1:0] wdt_cnt_rst_b;
 	assign wdt_cnt_rst_b[0] = wdt_cnt_clr;
 	assign wdt_cnt_rst_b[1] = wdt_cnt_clr;
 
-	(* keep = "true" *) wire [1:0] stuck_cnt_rst_b;
+	wire [1:0] stuck_cnt_rst_b;
 	assign stuck_cnt_rst_b[0] = |(((4'hB) >> ({halt_int, mc_idle_stuck_r})) & 1'b1);
 	assign stuck_cnt_rst_b[1] = |(((4'hB) >> ({halt_int, mc_idle_stuck_r})) & 1'b1);
 
@@ -1879,14 +1879,14 @@ module atg_cp_ctl #(
 	genvar g_cs;
 	generate
 		for (g_cs = 0; g_cs < 2; g_cs = g_cs + 1) begin : g_ctl_sel
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0001)) u_clok (.I0(hcr_ridx[6]), .I1(hcr_ridx[7]), .I2(hcr_ridx[8]), .I3(hcr_ridx[9]), .O(ctl_lo_ok[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_CTRL[5:0]))          u_sctrl (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_ctrl[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_INFO[5:0]))    u_sfinfo(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_finfo[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR[5:0]))    u_sfaddr(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddr[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR_HI[5:0])) u_sfaddh(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddh[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_SESSION[5:0])) u_sfsess(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_fsess[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_WDT[5:0]))           u_swdt  (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_wdt[g_cs]));
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000000000000001 << I_STATUS[5:0]))        u_sstat (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_status[g_cs]));
+			LUT4 #(.INIT(16'h0001)) u_clok (.I0(hcr_ridx[6]), .I1(hcr_ridx[7]), .I2(hcr_ridx[8]), .I3(hcr_ridx[9]), .O(ctl_lo_ok[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_CTRL[5:0]))          u_sctrl (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_ctrl[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_INFO[5:0]))    u_sfinfo(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_finfo[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR[5:0]))    u_sfaddr(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddr[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_ADDR_HI[5:0])) u_sfaddh(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_faddh[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_FAULT_SESSION[5:0])) u_sfsess(.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_fsess[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_WDT[5:0]))           u_swdt  (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_wdt[g_cs]));
+			LUT6 #(.INIT(64'h0000000000000001 << I_STATUS[5:0]))        u_sstat (.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]), .O(sel_status[g_cs]));
 		end
 	endgenerate
 

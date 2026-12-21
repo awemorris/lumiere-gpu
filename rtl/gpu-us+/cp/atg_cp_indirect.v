@@ -58,23 +58,23 @@ module atg_cp_indirect (
 	                 S_EMIT      = 3'd5,
 	                 S_WAIT_DRAW = 3'd6;
 
-	(* max_fanout = 12, extract_enable = "no" *) reg [2:0] st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] st_b;
+	(* extract_enable = "no" *) reg [2:0] st;
+	reg [2:0] st_b;
 	reg [31:0] cur_addr;
 	reg [31:0] eff_stride;
 	reg [31:0] draw_idx;
 	reg indexed_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] indexed_emit_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_rsp0_rep, st_rsp1_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [12:0] st_emit_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]  st_emit_hi_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] st_idle_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        cmd_ready_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        st_req1_v_r, st_req1_rep_r, st_req1_lo_r, st_req1_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        st_is_req0_r, st_req0_rep_r, st_is_rsp0_r, st_is_rsp1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  st_idle_ctl_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]  st_rsp0_ctl_r, st_rsp1_ctl_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  st_wdraw_ctl_r;
+	reg [7:0] indexed_emit_r;
+	reg [15:0] st_rsp0_rep, st_rsp1_rep;
+	reg [12:0] st_emit_rep;
+	reg [9:0]  st_emit_hi_rep;
+	reg [16:0] st_idle_rep;
+	reg        cmd_ready_r;
+	reg        st_req1_v_r, st_req1_rep_r, st_req1_lo_r, st_req1_hi_r;
+	reg        st_is_req0_r, st_req0_rep_r, st_is_rsp0_r, st_is_rsp1_r;
+	reg [1:0]  st_idle_ctl_r;
+	reg [5:0]  st_rsp0_ctl_r, st_rsp1_ctl_r;
+	reg [1:0]  st_wdraw_ctl_r;
 	reg [511:0] line_buf;
 
 	/* Next line calculation */
@@ -124,13 +124,13 @@ module atg_cp_indirect (
 	wire crosses = end_byte > 6'd32;
 
 	/* Balanced 4:1 -> 4:1 -> 2:1 byte-offset word extraction with per-nibble FF selects (<= 8 cmos3, fo <= 14). */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] off_s0_0, off_s0_1, off_s0_2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] off_s1_r [0:39];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] off_l1_r [0:319];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] off_l2_r [0:159];
-	(* keep = "true", equivalent_register_removal = "no" *) reg       off_l3_r [0:79];
+	reg [4:0] off_s0_0, off_s0_1, off_s0_2;
+	reg [4:0] off_s1_r [0:39];
+	reg [1:0] off_l1_r [0:319];
+	reg [1:0] off_l2_r [0:159];
+	reg       off_l3_r [0:79];
 	reg last_draw_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg last_draw_rep_r;
+	reg last_draw_rep_r;
 	reg [31:0] total_draws_m1_r;
 	wire [31:0] total_draws_m1_w;
 	wire unused_tdm1_co;

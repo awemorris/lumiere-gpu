@@ -228,23 +228,23 @@ module atg_cp_regs #(
 `endif
 	assign hcr_wdata = reg_wdata;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire regs_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_regs_rst (.I0(rst_n), .O(regs_rst_high));
+	wire regs_rst_high;
+	LUT1 #(.INIT(2'h1)) u_regs_rst (.I0(rst_n), .O(regs_rst_high));
 
 	wire [3:0] reg_wstrb_m;
 	wire [31:0] hcr_wmask_b;
 	genvar g_sb, g_sbit;
 	generate
 		for (g_sb = 0; g_sb < 4; g_sb = g_sb + 1) begin : g_sb_gen
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sb (.I0(reg_wstrb[g_sb]), .O(reg_wstrb_m[g_sb]));
+			LUT1 #(.INIT(2'h2)) u_sb (.I0(reg_wstrb[g_sb]), .O(reg_wstrb_m[g_sb]));
 			for (g_sbit = 0; g_sbit < 8; g_sbit = g_sbit + 1) begin : g_sbit_gen
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sbit (.I0(reg_wstrb_m[g_sb]), .O(hcr_wmask_b[g_sb*8 + g_sbit]));
+				LUT1 #(.INIT(2'h2)) u_sbit (.I0(reg_wstrb_m[g_sb]), .O(hcr_wmask_b[g_sb*8 + g_sbit]));
 			end
 		end
 	endgenerate
 	assign hcr_wmask = hcr_wmask_b;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire regs_rst_high;
+	wire regs_rst_high;
 	assign regs_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	wire [3:0] reg_wstrb_m;
@@ -278,19 +278,19 @@ module atg_cp_regs #(
 	wire perf_clear_raw = perf_reset;
 `ifdef SYNTH_KINTEX7
 	wire [1:0] scratch_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scwe0 (.I0(is_scratch_wr), .O(scratch_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scwe1 (.I0(is_scratch_wr), .O(scratch_we_b[1]));
+	LUT1 #(.INIT(2'h2)) u_scwe0 (.I0(is_scratch_wr), .O(scratch_we_b[0]));
+	LUT1 #(.INIT(2'h2)) u_scwe1 (.I0(is_scratch_wr), .O(scratch_we_b[1]));
 
-	(* keep = "true", dont_touch = "true" *) wire [7:0] perf_rst_b;
+	wire [7:0] perf_rst_b;
 	genvar g_pc;
 	generate
 		for (g_pc = 0; g_pc < 8; g_pc = g_pc + 1) begin : g_perf_clr
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_pc (.I0(regs_rst_high), .I1(perf_clear_raw), .O(perf_rst_b[g_pc]));
+			LUT2 #(.INIT(4'hE)) u_pc (.I0(regs_rst_high), .I1(perf_clear_raw), .O(perf_rst_b[g_pc]));
 		end
 	endgenerate
 `ifdef SYNTH_ASIC
 	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	reg [7:0] perf_rst_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			perf_rst_q <= 8'hFF;
@@ -306,7 +306,7 @@ module atg_cp_regs #(
 	assign scratch_we_b[0] = is_scratch_wr;
 	assign scratch_we_b[1] = is_scratch_wr;
 
-	(* keep = "true" *) wire [7:0] perf_rst_b;
+	wire [7:0] perf_rst_b;
 	genvar g_pc;
 	generate
 		for (g_pc = 0; g_pc < 8; g_pc = g_pc + 1) begin : g_perf_clr
@@ -315,7 +315,7 @@ module atg_cp_regs #(
 	endgenerate
 `ifdef SYNTH_ASIC
 	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	reg [7:0] perf_rst_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			perf_rst_q <= 8'hFF;
@@ -329,7 +329,7 @@ module atg_cp_regs #(
 `else
 `ifdef SYNTH_ASIC
 	wire [3:0] is_scr_wr_b = {4{is_scratch_wr}} & reg_wstrb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] perf_rst_q;
+	reg [7:0] perf_rst_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			perf_rst_q <= 8'hFF;
@@ -375,7 +375,7 @@ module atg_cp_regs #(
 	wire [32:0] cth_res = fn_inc32_co(counter_hi);
 	assign counter_hi_co = cth_res[32];
 	assign counter_hi_n  = cth_res[31:0];
-	(* keep = "true", equivalent_register_removal = "no" *) reg counter_co_r0, counter_co_r1;
+	reg counter_co_r0, counter_co_r1;
 
 	genvar g;
 	generate
@@ -581,22 +581,22 @@ module atg_cp_regs #(
 `ifdef SYNTH_ASIC
 	wire [9:0] ridx_q = 10'd0;
 `else
-	(* max_fanout = 16 *) reg [9:0] ridx_q;
+	reg [9:0] ridx_q;
 `endif
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ext;
+	reg [9:0] ridx_q_ext;
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ring;
+	reg [9:0] ridx_q_ctl;
+	reg [9:0] ridx_q_ring;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ring;
+	reg [9:0] ridx_q_ctl;
+	reg [9:0] ridx_q_ring;
 `elsif SYNTH_ASIC
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ctl, ridx_q_ctl_1, ridx_q_ctl_2;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_ring, ridx_q_ring_1, ridx_q_ring_2, ridx_q_ring_3, ridx_q_ring_4, ridx_q_ring_5;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_fence, ridx_q_fence_1, ridx_q_fence_2;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_irq;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_dbg;
-	(* max_fanout = 16, keep = "true", equivalent_register_removal = "no" *) reg [9:0] ridx_q_disp;
+	reg [9:0] ridx_q_ctl, ridx_q_ctl_1, ridx_q_ctl_2;
+	reg [9:0] ridx_q_ring, ridx_q_ring_1, ridx_q_ring_2, ridx_q_ring_3, ridx_q_ring_4, ridx_q_ring_5;
+	reg [9:0] ridx_q_fence, ridx_q_fence_1, ridx_q_fence_2;
+	reg [9:0] ridx_q_irq;
+	reg [9:0] ridx_q_dbg;
+	reg [9:0] ridx_q_disp;
 `endif
 `ifdef SYNTH_ASIC
 	wire [16:0] raddr_q = 17'd0;
@@ -609,25 +609,25 @@ module atg_cp_regs #(
 
 `ifdef SYNTH_KINTEX7
 	wire [6:0] reg_rd_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb0 (.I0(reg_rd), .O(reg_rd_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb1 (.I0(reg_rd), .O(reg_rd_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb2 (.I0(reg_rd), .O(reg_rd_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb3 (.I0(reg_rd), .O(reg_rd_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb4 (.I0(reg_rd), .O(reg_rd_b[4]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb5 (.I0(reg_rd), .O(reg_rd_b[5]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rdb6 (.I0(reg_rd), .O(reg_rd_b[6]));
+	LUT1 #(.INIT(2'h2)) u_rdb0 (.I0(reg_rd), .O(reg_rd_b[0]));
+	LUT1 #(.INIT(2'h2)) u_rdb1 (.I0(reg_rd), .O(reg_rd_b[1]));
+	LUT1 #(.INIT(2'h2)) u_rdb2 (.I0(reg_rd), .O(reg_rd_b[2]));
+	LUT1 #(.INIT(2'h2)) u_rdb3 (.I0(reg_rd), .O(reg_rd_b[3]));
+	LUT1 #(.INIT(2'h2)) u_rdb4 (.I0(reg_rd), .O(reg_rd_b[4]));
+	LUT1 #(.INIT(2'h2)) u_rdb5 (.I0(reg_rd), .O(reg_rd_b[5]));
+	LUT1 #(.INIT(2'h2)) u_rdb6 (.I0(reg_rd), .O(reg_rd_b[6]));
 
 	wire [16:0] raddr_b0, raddr_case;
 	wire [11:2] raddr_b1_lo, raddr_b1_hi;
 	genvar g_ra;
 	generate
 		for (g_ra = 0; g_ra < 17; g_ra = g_ra + 1) begin : g_raddr_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rab0 (.I0(reg_raddr[g_ra]), .O(raddr_b0[g_ra]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_racase (.I0(reg_raddr[g_ra]), .O(raddr_case[g_ra]));
+			LUT1 #(.INIT(2'h2)) u_rab0 (.I0(reg_raddr[g_ra]), .O(raddr_b0[g_ra]));
+			LUT1 #(.INIT(2'h2)) u_racase (.I0(reg_raddr[g_ra]), .O(raddr_case[g_ra]));
 		end
 		for (g_ra = 2; g_ra < 12; g_ra = g_ra + 1) begin : g_raddr_b1_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rab1l (.I0(reg_raddr[g_ra]), .O(raddr_b1_lo[g_ra]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rab1h (.I0(reg_raddr[g_ra]), .O(raddr_b1_hi[g_ra]));
+			LUT1 #(.INIT(2'h2)) u_rab1l (.I0(reg_raddr[g_ra]), .O(raddr_b1_lo[g_ra]));
+			LUT1 #(.INIT(2'h2)) u_rab1h (.I0(reg_raddr[g_ra]), .O(raddr_b1_hi[g_ra]));
 		end
 	endgenerate
 
@@ -753,10 +753,10 @@ module atg_cp_regs #(
 	wire [9:0] ridx_lo_c = hcr_reg_ridx_lo(reg_raddr);
 	wire rd_hcr_c = rdec_c[10];
 	wire p0_ok_c = (reg_raddr[16:10] == 7'd0) && (reg_raddr[1:0] == 2'b00);
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_p0_ok_q_r, rd_state_q_r, rd_hcr_ring_q_r, rd_hcr_ctl_q_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rd_hcr_lo_q_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] rd_hcr_hi_q_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sel_scr_q, sel_cnt_q, sel_pc_q, sel_st_q, sel_cnthi_q, sel_dgl_q, sel_dgs_q;
+	reg [3:0] r_p0_ok_q_r, rd_state_q_r, rd_hcr_ring_q_r, rd_hcr_ctl_q_r;
+	reg [7:0] rd_hcr_lo_q_r;
+	reg [1:0] rd_hcr_hi_q_r;
+	reg [1:0] sel_scr_q, sel_cnt_q, sel_pc_q, sel_st_q, sel_cnthi_q, sel_dgl_q, sel_dgs_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			ridx_q_ext <= 10'd0;
@@ -944,19 +944,19 @@ module atg_cp_regs #(
 	genvar g_os;
 	generate
 		for (g_os = 0; g_os < 2; g_os = g_os + 1) begin : g_own_sel_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sscr (.I0(sel_scr_raw), .O(sel_scr_b[g_os]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scnt (.I0(sel_cnt_raw), .O(sel_cnt_b[g_os]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sprf (.I0(sel_prf_raw), .O(sel_prf_b[g_os]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_spc  (.I0(sel_pc_raw),  .O(sel_pc_b[g_os]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sst  (.I0(sel_st_raw),  .O(sel_st_b[g_os]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_scnth (.I0(sel_cnthi_raw), .O(sel_cnthi_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_sscr (.I0(sel_scr_raw), .O(sel_scr_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_scnt (.I0(sel_cnt_raw), .O(sel_cnt_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_sprf (.I0(sel_prf_raw), .O(sel_prf_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_spc  (.I0(sel_pc_raw),  .O(sel_pc_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_sst  (.I0(sel_st_raw),  .O(sel_st_b[g_os]));
+			LUT1 #(.INIT(2'h2)) u_scnth (.I0(sel_cnthi_raw), .O(sel_cnthi_b[g_os]));
 		end
 	endgenerate
 	wire [1:0] prf_idx_lo, prf_idx_hi;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pilo0 (.I0(reg_raddr[2]), .O(prf_idx_lo[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pilo1 (.I0(reg_raddr[3]), .O(prf_idx_lo[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pihi0 (.I0(reg_raddr[2]), .O(prf_idx_hi[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_pihi1 (.I0(reg_raddr[3]), .O(prf_idx_hi[1]));
+	LUT1 #(.INIT(2'h2)) u_pilo0 (.I0(reg_raddr[2]), .O(prf_idx_lo[0]));
+	LUT1 #(.INIT(2'h2)) u_pilo1 (.I0(reg_raddr[3]), .O(prf_idx_lo[1]));
+	LUT1 #(.INIT(2'h2)) u_pihi0 (.I0(reg_raddr[2]), .O(prf_idx_hi[0]));
+	LUT1 #(.INIT(2'h2)) u_pihi1 (.I0(reg_raddr[3]), .O(prf_idx_hi[1]));
 
 	function [31:0] calc_own_const;
 		input [11:0] roff_in;
@@ -1001,13 +1001,13 @@ module atg_cp_regs #(
 	genvar g_ob;
 	generate
 		for (g_ob = 0; g_ob < 32; g_ob = g_ob + 1) begin : g_own_ab_lut
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_oa (
+			LUT6 #(.INIT(64'hFFFFF888F888F888)) u_oa (
 				.I0(scratch[g_ob]),       .I1(sel_scr_b[g_ob >> 4]),
 				.I2(counter[g_ob]),       .I3(sel_cnt_b[g_ob >> 4]),
 				.I4(prf_word_all[g_ob]),  .I5(sel_prf_b[g_ob >> 4]),
 				.O(own_a_pre[g_ob])
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_ob (
+			LUT6 #(.INIT(64'hFFFFF888F888F888)) u_ob (
 				.I0(diag_cp_pc[g_ob]),     .I1(sel_pc_b[g_ob >> 4]),
 				.I2(diag_cp_status[g_ob]), .I3(sel_st_b[g_ob >> 4]),
 				.I4(counter_hi[g_ob]),     .I5(sel_cnthi_b[g_ob >> 4]),
@@ -1017,7 +1017,7 @@ module atg_cp_regs #(
 	endgenerate
 	assign own_c_pre = {own_const_hi_w[31:16], own_const_lo_w[15:0]};
 
-	(* dont_touch = "true" *) reg [31:0] own_abc_q;
+	reg [31:0] own_abc_q;
 	always @(posedge clk or posedge regs_rst_high) begin
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
@@ -1030,10 +1030,10 @@ module atg_cp_regs #(
 	genvar g_rb;
 	generate
 		for (g_rb = 0; g_rb < 4; g_rb = g_rb + 1) begin : g_rd_sel_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rst   (.I0(rd_state_q),  .O(rd_st_b[g_rb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rhc   (.I0(rd_hcr_q),    .O(rd_hcr_b[g_rb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rhclo (.I0(rd_hcr_lo_q), .O(rd_hcr_lo_b[g_rb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rhchi (.I0(rd_hcr_hi_q), .O(rd_hcr_hi_b[g_rb]));
+			LUT1 #(.INIT(2'h2)) u_rst   (.I0(rd_state_q),  .O(rd_st_b[g_rb]));
+			LUT1 #(.INIT(2'h2)) u_rhc   (.I0(rd_hcr_q),    .O(rd_hcr_b[g_rb]));
+			LUT1 #(.INIT(2'h2)) u_rhclo (.I0(rd_hcr_lo_q), .O(rd_hcr_lo_b[g_rb]));
+			LUT1 #(.INIT(2'h2)) u_rhchi (.I0(rd_hcr_hi_q), .O(rd_hcr_hi_b[g_rb]));
 		end
 	endgenerate
 
@@ -1042,14 +1042,14 @@ module atg_cp_regs #(
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hF888)) u_ox (
+			LUT4 #(.INIT(16'hF888)) u_ox (
 				.I0(rd_hcr_b[g_rd >> 3]),
 				.I1(own_abc_q[g_rd]),
 				.I2(rd_hcr_hi_b[g_rd >> 3]),
 				.I3(x_rdata[g_rd]),
 				.O(hcr_hi_x_own[g_rd])
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_ohcr (
+			LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_ohcr (
 				.I0(fence_rdata[g_rd]),
 				.I1(dbg_rdata[g_rd]),
 				.I2(irq_rdata[g_rd]),
@@ -1210,7 +1210,7 @@ module atg_cp_regs #(
 	endfunction
 
 	wire [7:0] roff_pre_lo = {reg_raddr[7:2], 2'b00};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] r_off_q0, r_off_q1, r_off_q2, r_off_q3, r_off_q4, r_off_q5, r_off_q6, r_off_q7;
+	reg [9:0] r_off_q0, r_off_q1, r_off_q2, r_off_q3, r_off_q4, r_off_q5, r_off_q6, r_off_q7;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			sel_scr_q   <= 2'd0;

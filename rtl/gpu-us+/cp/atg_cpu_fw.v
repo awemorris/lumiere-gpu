@@ -93,12 +93,12 @@ module atg_cpu_fw (
 	reg run, halt, park, fault_st, alive, held;
 	reg core_stopped_r;
 	reg core_run_no_hreq_r, park_and_run_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
+	reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
 	reg [7:0] fw_state;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] tog_b, tog_cfg_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ib_use_b, iw_use_b, db_use_b, dw_use_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] m0_use_b, m1_use_b, m2_use_b, m3_use_b, ver_use_b;
+	reg [3:0] tog_b, tog_cfg_b;
+	reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
+	reg [3:0] ib_use_b, iw_use_b, db_use_b, dw_use_b;
+	reg [3:0] m0_use_b, m1_use_b, m2_use_b, m3_use_b, ver_use_b;
 	reg [31:0] ib_a = 32'd0, ib_b = 32'd0, iw_a = 32'd0, iw_b = 32'd0;
 	reg [31:0] db_a = 32'd0, db_b = 32'd0, dw_a = 32'd0, dw_b = 32'd0;
 	reg [31:0] ver_a, ver_b, m0_a, m0_b, m1_a, m1_b, m2_a, m2_b, m3_a, m3_b;
@@ -158,7 +158,7 @@ module atg_cpu_fw (
 	};
 
 	wire halting = halt || halt_req;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
+	reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
 	wire loading = state_a != S_IDLE;
 
 	assign core_rst_n = !loading && !held;
@@ -232,7 +232,7 @@ module atg_cpu_fw (
 	wire hw_iwords_w = hcr_we && (hcr_widx == R_IWORDS);
 	wire hw_dbase_w  = hcr_we && (hcr_widx == R_DBASE);
 	wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] loading_fa_r, held_fa_r;
+	reg [1:0] loading_fa_r, held_fa_r;
 	integer fb, fb_b;	/* one per always block */
 
 	always @(posedge clk or negedge por_n) begin

@@ -146,29 +146,29 @@ module atg_cpu_core #(
 	wire [32:0] pc_f_res = fn_ks_add32(pc_f, 32'd4, 1'b0);
 	wire [31:0] pc_f_4 = pc_f_res[31:0];	/* pc_f + 4 */
 	wire pc_f_co = pc_f_res[32];
-	(* DONT_TOUCH = "TRUE" *) reg [31:0] pc_d;	/* address of the instruction in D (d_inst) */
+	reg [31:0] pc_d;	/* address of the instruction in D (d_inst) */
 	reg [31:0] pc_d4;
 	reg d_vld;
 `ifdef SYNTH_ASIC
 	reg f2_vld, f2_hold_v, d_skid_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [32:0] f2_vld_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [38:0] f2_hold_v_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] d_skid_v_b, d_skid_v_imm;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] d_skid_v_dec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] d_skid_v_ra, d_skid_v_rb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] d_skid_ra_n [0:7], d_skid_rb_n [0:7];
+	reg [32:0] f2_vld_b;
+	reg [38:0] f2_hold_v_b;
+	reg [3:0] d_skid_v_b, d_skid_v_imm;
+	reg [6:0] d_skid_v_dec;
+	reg [15:0] d_skid_v_ra, d_skid_v_rb;
+	reg [4:0] d_skid_ra_n [0:7], d_skid_rb_n [0:7];
 	reg [31:0] pc_f2, pc_f2_4, f2_hold_pc, f2_hold_pc4, d_skid_inst;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:2] pc_f_io;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] d_skid_dec;
+	reg [31:2] pc_f_io;
+	reg [31:0] d_skid_dec;
 `endif
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] w_wen_ra, w_wen_rb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] w_rd_ra [0:7], w_rd_rb [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] w_val_ra, w_val_rb;
-	(* DONT_TOUCH = "TRUE" *) reg [31:0] pc_e;	/* address of the instruction in E */
+	reg [7:0] w_wen_ra, w_wen_rb;
+	reg [4:0] w_rd_ra [0:7], w_rd_rb [0:7];
+	reg [31:0] w_val_ra, w_val_rb;
+	reg [31:0] pc_e;	/* address of the instruction in E */
 	reg [31:0] pc_e4;
 	reg [4:0] rd_e;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] rd_wra0_r, rd_wra1_r, rd_wrb0_r, rd_wrb1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] rd_wba_r, rd_wbb_r;
+	reg [4:0] rd_wra0_r, rd_wra1_r, rd_wrb0_r, rd_wrb1_r;
+	reg [1:0] rd_wba_r, rd_wbb_r;
 	reg [2:0] f3_e;
 	reg rd_nz_e;
 	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
@@ -179,68 +179,68 @@ module atg_cpu_core #(
 	reg rs1_w_hit_e, rs2_w_hit_e;
 	reg [31:0] w_val_d_e;
 `endif
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] has_rd_b, rd_nz_b, legal_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg legal_f_r, pc_out_f_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pc_out_alu_b, pc_out_bad_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_auipc_b_r, is_jalr_b_r, is_ld_wb, is_m_wb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] alu_b_sel_imm_b_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg is_auipc_sh_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg is_mret_ctl, is_wfi_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_mret_pc_r, is_wfi_mepc_r;
+	reg [3:0] has_rd_b, rd_nz_b, legal_b;
+	reg legal_f_r, pc_out_f_r;
+	reg [3:0] pc_out_alu_b, pc_out_bad_b;
+	reg [3:0] is_auipc_b_r, is_jalr_b_r, is_ld_wb, is_m_wb;
+	reg [5:0] alu_b_sel_imm_b_r;
+	reg is_auipc_sh_r;
+	reg is_mret_ctl, is_wfi_ctl;
+	reg [3:0] is_mret_pc_r, is_wfi_mepc_r;
 	reg br_sel_j_e, br_sel_eq_e, br_sel_lt_e, br_sel_ltu_e;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] br_sel_j_b, br_sel_eq_b, br_sel_lt_b, br_sel_ltu_b;
+	reg [7:0] br_sel_j_b, br_sel_eq_b, br_sel_lt_b, br_sel_ltu_b;
 	reg [11:0] ea_b_lo_e;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] ea_b_hi_e;
+	reg [4:0] ea_b_hi_e;
 	reg [31:0] pc_imm_b_e;
-	(* DONT_TOUCH = "TRUE" *) reg [31:0] rs1_e, rs2_e;	/* its operands as read in D */
-	(* keep = "true" *) reg fwd1_e0, fwd1_e1, fwd1_e2, fwd1_e3;
-	(* keep = "true" *) reg fwd2_e0, fwd2_e1, fwd2_e2, fwd2_e3, fwd2_e4, fwd2_e5;	/* take them from W instead (decided in D: timing) */
+	reg [31:0] rs1_e, rs2_e;	/* its operands as read in D */
+	reg fwd1_e0, fwd1_e1, fwd1_e2, fwd1_e3;
+	reg fwd2_e0, fwd2_e1, fwd2_e2, fwd2_e3, fwd2_e4, fwd2_e5;	/* take them from W instead (decided in D: timing) */
 	reg e_vld;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [27:0] faulted_d, d_vld_d, e_vld_d, mem_done_d, jump_pend_d, alu_s2_d;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] faulted_alu, e_vld_alu, e_busy_alu, is_alu_alu;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [17:0] alu_s1_alu, alu_s2_alu;
-	(* keep = "true", equivalent_register_removal = "no" *) reg faulted_ctl, w_wen_lo, w_wen_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] w_wen_bk_lo, w_wen_bk_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] w_rd_bk [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] w_val_lo, w_val_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [58:0] faulted_f;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [13:0] faulted_e;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] faulted_w;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] faulted_pc_r, e_vld_pc_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] f3_ld0_r, f3_ld1_r, f3_ld2_r, f3_dbe_r, f3_dw_lo_r, f3_dw_hi0_r, f3_dw_hi1_r, f3_mul_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] f3_dbe_p0_r, f3_dbe_p1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] f3_dbe_p2_r, f3_dbe_p3_r, f3_dbe_p4_r, f3_dbe_p5_r, f3_dbe_p6_r, f3_dbe_p7_r, f3_dbe_p8_r, f3_dbe_p9_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] ea_b_lo_p_r [0:3], op1_p_r [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_vld_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [10:0] mem_prep_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [50:0] alu_s2_wb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_alu_wb;
+	reg [27:0] faulted_d, d_vld_d, e_vld_d, mem_done_d, jump_pend_d, alu_s2_d;
+	reg [14:0] faulted_alu, e_vld_alu, e_busy_alu, is_alu_alu;
+	reg [17:0] alu_s1_alu, alu_s2_alu;
+	reg faulted_ctl, w_wen_lo, w_wen_hi;
+	reg [7:0] w_wen_bk_lo, w_wen_bk_hi;
+	reg [1:0] w_rd_bk [0:7];
+	reg [31:0] w_val_lo, w_val_hi;
+	reg [58:0] faulted_f;
+	reg [13:0] faulted_e;
+	reg [6:0] faulted_w;
+	reg [3:0] faulted_pc_r, e_vld_pc_r;
+	reg [2:0] f3_ld0_r, f3_ld1_r, f3_ld2_r, f3_dbe_r, f3_dw_lo_r, f3_dw_hi0_r, f3_dw_hi1_r, f3_mul_r;
+	reg [1:0] f3_dbe_p0_r, f3_dbe_p1_r;
+	reg [1:0] f3_dbe_p2_r, f3_dbe_p3_r, f3_dbe_p4_r, f3_dbe_p5_r, f3_dbe_p6_r, f3_dbe_p7_r, f3_dbe_p8_r, f3_dbe_p9_r;
+	reg [1:0] ea_b_lo_p_r [0:3], op1_p_r [0:3];
+	reg [7:0] e_vld_b;
+	reg [10:0] mem_prep_b;
+	reg [50:0] alu_s2_wb;
+	reg [3:0] is_alu_wb;
 	reg e_busy;	/* its access or multiply/divide has started */
 	reg mem_prep_r, mem_req_r, mem_done_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] mem_req_b;
+	reg [7:0] mem_req_b;
 	reg d_valid_r, d_write_r;
 	reg [31:0] d_addr_r, mem_rdata_r;
 	reg [1:0] ea_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] ea_r_b0, ea_r_b1, ea_r_b2, ea_r_b3;
+	reg [1:0] ea_r_b0, ea_r_b1, ea_r_b2, ea_r_b3;
 	reg jump_s1_r, jump_pend_r, br_eq_p_r, br_lt_p_r, br_ltu_p_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] jump_s1_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] jump_pend_b, br_eq_p_b, br_lt_p_b, br_ltu_p_b;
+	reg [2:0] jump_s1_b;
+	reg [7:0] jump_pend_b, br_eq_p_b, br_lt_p_b, br_ltu_p_b;
 	reg md_s1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg md_s1_op_r, md_s1_busy_r;
+	reg md_s1_op_r, md_s1_busy_r;
 	reg [31:0] jump_tgt_r;
 	reg [31:0] op1_r, op2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] d_op2_lo_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] md_op1_r, md_op2_r;
-	(* DONT_TOUCH = "TRUE" *) reg w_wen;	/* W: the last completed instruction writes w_rd */
-	(* DONT_TOUCH = "TRUE" *) reg [4:0] w_rd;
-	(* DONT_TOUCH = "TRUE" *) reg [31:0] w_val;
-	(* DONT_TOUCH = "TRUE" *) reg [3:0] alu_op_e;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] alu_op_lo_e, alu_op_hi_e;
+	reg [7:0] d_op2_lo_r;
+	reg [31:0] md_op1_r, md_op2_r;
+	reg w_wen;	/* W: the last completed instruction writes w_rd */
+	reg [4:0] w_rd;
+	reg [31:0] w_val;
+	reg [3:0] alu_op_e;
+	reg [3:0] alu_op_lo_e, alu_op_hi_e;
 	reg [19:0] alu_b_imm_lo_e;
 	reg [11:0] alu_b_imm_hi_e;
 	reg alu_b_u_e, alu_b_i_sign_e;
-	(* DONT_TOUCH = "TRUE" *) reg alu_b_sel_imm_e;
-	(* DONT_TOUCH = "TRUE" *) reg is_alu_e;
+	reg alu_b_sel_imm_e;
+	reg is_alu_e;
 	reg faulted;
 	reg in_irq;
 	reg [31:0] mepc;
@@ -528,16 +528,16 @@ module atg_cpu_core #(
 	wire [31:0] alu_y;
 	wire alu_eq, alu_lt, alu_ltu;
 	reg irq_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] irq_r_b, in_irq_b;
+	reg [7:0] irq_r_b, in_irq_b;
 	reg alu_s1_r, alu_s2_r;
 	reg [31:0] alu_a_r, alu_b_r, alu_y_r;
 `ifdef SYNTH_ASIC
 	wire [4:0] sh_b_l = alu_b_sel_imm_b_r[4] ? alu_b_imm_e[4:0] : (fwd2_e4 ? w_val[4:0] : rs2_e[4:0]);
 	wire [4:0] sh_b_r = alu_b_sel_imm_b_r[5] ? alu_b_imm_e[4:0] : (fwd2_e5 ? w_val[4:0] : rs2_e[4:0]);
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_l_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_r_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_r0_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sh_rfill_r, alu_sll_r, alu_shr_r;
+	reg [4:0] sh_l_r [0:7];
+	reg [4:0] sh_r_r [0:7];
+	reg [4:0] sh_r0_hi_r;
+	reg [7:0] sh_rfill_r, alu_sll_r, alu_shr_r;
 	wire [31:0] alu_y_lo, alu_y_hi;
 	wire alu_eq_hi, alu_lt_hi, alu_ltu_hi;
 	atg_cpu_alu #(.NO_SHIFT(1)) alu (
@@ -850,7 +850,7 @@ module atg_cpu_core #(
 	end
 
 	/* Split load alignment (mem_req_r && d_ready -> mem_rdata_r) and width/sign decode (mem_done_r -> w_val). */
-	(* keep = "true", equivalent_register_removal = "no" *) reg ld_s7_b1, ld_s7_b2, ld_s7_b3, ld_s15_b2, ld_s15_b3;
+	reg ld_s7_b1, ld_s7_b2, ld_s7_b3, ld_s15_b2, ld_s15_b3;
 	wire [31:0] ld_sh_w = {
 		ea_r_b3 == 2'd0 ? d_rdata[31:24] : 8'd0,
 		ea_r_b2 == 2'd0 ? d_rdata[23:16] : ea_r_b2 == 2'd1 ? d_rdata[31:24] : 8'd0,
@@ -2331,13 +2331,13 @@ module atg_cpu_core #(
 	wire [31:0] pc_f_4 = pc_f_res[31:0];	/* pc_f + 4 */
 	wire pc_f_co = pc_f_res[32];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [31:0] pc_d;	/* address of the instruction in D (i_rdata) */
 	reg [31:0] pc_d4;
 	reg d_vld;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [31:0] pc_e;	/* address of the instruction in E */
 	reg [31:0] pc_e4;
@@ -2355,11 +2355,11 @@ module atg_cpu_core #(
 	reg br_sel_j_e, br_sel_eq_e, br_sel_lt_e, br_sel_ltu_e;
 	reg [31:0] ea_b_e, pc_imm_b_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [31:0] rs1_e, rs2_e;	/* its operands as read in D */
-	(* keep = "true" *) reg fwd1_e0, fwd1_e1, fwd1_e2, fwd1_e3;
-	(* keep = "true" *) reg fwd2_e0, fwd2_e1, fwd2_e2, fwd2_e3;	/* take them from W instead (decided in D: timing) */
+	reg fwd1_e0, fwd1_e1, fwd1_e2, fwd1_e3;
+	reg fwd2_e0, fwd2_e1, fwd2_e2, fwd2_e3;	/* take them from W instead (decided in D: timing) */
 	reg e_vld;
 	reg e_busy;	/* its access or multiply/divide has started */
 	reg mem_prep_r, mem_req_r, mem_done_r;
@@ -2371,31 +2371,31 @@ module atg_cpu_core #(
 	reg [31:0] jump_tgt_r;
 	reg [31:0] op1_r, op2_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg w_wen;	/* W: the last completed instruction writes w_rd */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] w_rd;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [31:0] w_val;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [3:0] alu_op_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [31:0] alu_b_imm_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg alu_b_sel_imm_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg is_alu_e;
 	reg faulted;

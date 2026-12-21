@@ -200,7 +200,7 @@ module atg_cpu_muldiv (
 	endfunction
 `endif
 
-	(* keep = "true" *) reg [3:0] neg_q_r, neg_r_r, op_r1_q;
+	reg [3:0] neg_q_r, neg_r_r, op_r1_q;
 	wire [31:0] neg_a_mask = fn_neg_mask32(a);
 	wire [31:0] neg_b_mask = fn_neg_mask32(b);
 `ifdef SYNTH_ASIC
@@ -241,7 +241,7 @@ module atg_cpu_muldiv (
 	wire [16:0] sub_hi0    = fn_ks_add16(trial[31:16], dd_n[31:16], 1'b0);
 	wire [16:0] sub_hi1    = fn_ks_add16(trial[31:16], dd_n[31:16], 1'b1);
 	wire        fast_take0 = trial[32] | sub_hi0[16];
-	(* keep = "true" *) reg [15:0] dd_cmp0, dd_cmp1, dd_cmp2, dd_cmp3, dd_cmp4;
+	reg [15:0] dd_cmp0, dd_cmp1, dd_cmp2, dd_cmp3, dd_cmp4;
 	wire lo_co0 = !fn_cmp_lt16(trial[15:0], dd_cmp0);
 	wire lo_co1 = !fn_cmp_lt16(trial[15:0], dd_cmp1);
 	wire lo_co2 = !fn_cmp_lt16(trial[15:0], dd_cmp2);
@@ -271,26 +271,26 @@ module atg_cpu_muldiv (
 
 `ifdef SYNTH_ASIC
 	/* 33x33 signed product via 5-cycle Radix-4 Booth CSA pipeline (<= 12 cmos3/stage, 5 cycles). */
-	(* keep = "true" *) reg [32:0] ma_p0, ma_p1, ma_p2, ma_p3;
-	(* keep = "true" *) reg [32:0] ma_n0, ma_n1, ma_n2, ma_n3;
-	(* keep = "true" *) reg [16:0] b_p1_a, b_p1_b, b_p1_c;
-	(* keep = "true" *) reg [16:0] b_n1_a, b_n1_b, b_n1_c;
-	(* keep = "true" *) reg [16:0] b_p2_a, b_p2_b, b_p2_c;
-	(* keep = "true" *) reg [16:0] b_n2_a, b_n2_b, b_n2_c;
-	(* keep = "true" *) reg [16:0] b_neg_r;
-	(* keep = "true" *) reg [2:0] st_r0, st_r1, st_r2, st_r3, st_r4, st_r5, st_r6, st_r7, st_r8, st_r9;
-	(* keep = "true" *) reg [9:0] cnt5_r;
-	(* keep = "true" *) reg [105:0] st_idle_rep;
-	(* keep = "true" *) reg [7:0]  st_div_rep;
-	(* keep = "true" *) reg [7:0]  y_div_en_rep;
-	(* keep = "true" *) reg [7:0]  y_mul_en_rep;
-	(* keep = "true" *) reg [3:0]  dzero_r;
-	(* keep = "true" *) reg        dd_sub_inv;
+	reg [32:0] ma_p0, ma_p1, ma_p2, ma_p3;
+	reg [32:0] ma_n0, ma_n1, ma_n2, ma_n3;
+	reg [16:0] b_p1_a, b_p1_b, b_p1_c;
+	reg [16:0] b_n1_a, b_n1_b, b_n1_c;
+	reg [16:0] b_p2_a, b_p2_b, b_p2_c;
+	reg [16:0] b_n2_a, b_n2_b, b_n2_c;
+	reg [16:0] b_neg_r;
+	reg [2:0] st_r0, st_r1, st_r2, st_r3, st_r4, st_r5, st_r6, st_r7, st_r8, st_r9;
+	reg [9:0] cnt5_r;
+	reg [105:0] st_idle_rep;
+	reg [7:0]  st_div_rep;
+	reg [7:0]  y_div_en_rep;
+	reg [7:0]  y_mul_en_rep;
+	reg [3:0]  dzero_r;
+	reg        dd_sub_inv;
 	reg [63:0] r1_0, r1_1, r1_2, r1_3, r1_4, r1_5, r1_6, r1_7, r1_8;
 	reg [63:0] r2_0, r2_1, r2_2, r2_3;
 	reg [63:0] m_s_r, m_c_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] m_s_lo_r0, m_c_lo_r0, m_s_lo_r1, m_c_lo_r1, m_s_lo_r2, m_c_lo_r2, m_s_lo_r3, m_c_lo_r3, m_s_lo_r4, m_c_lo_r4;
-	(* keep = "true" *) reg [3:0] op_lo_r;
+	reg [31:0] m_s_lo_r0, m_c_lo_r0, m_s_lo_r1, m_c_lo_r1, m_s_lo_r2, m_c_lo_r2, m_s_lo_r3, m_c_lo_r3, m_s_lo_r4, m_c_lo_r4;
+	reg [3:0] op_lo_r;
 
 	wire [34:0] b_ext_in = {b_signed && b[31], b_signed && b[31], b, 1'b0};
 	wire [16:0] b_p1_w, b_n1_w, b_p2_w, b_n2_w, b_neg_w_bus;

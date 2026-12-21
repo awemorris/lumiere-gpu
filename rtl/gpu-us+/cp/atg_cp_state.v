@@ -132,14 +132,14 @@ module atg_cp_state #(
 
 `ifdef SYNTH_KINTEX7
 	wire [4:0] uop_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_uwb0 (.I0(uop_we), .O(uop_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_uwb1 (.I0(uop_we), .O(uop_we_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_uwb2 (.I0(uop_we), .O(uop_we_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_uwb3 (.I0(uop_we), .O(uop_we_b[3]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_uwb4 (.I0(uop_we), .O(uop_we_b[4]));
+	LUT1 #(.INIT(2'h2)) u_uwb0 (.I0(uop_we), .O(uop_we_b[0]));
+	LUT1 #(.INIT(2'h2)) u_uwb1 (.I0(uop_we), .O(uop_we_b[1]));
+	LUT1 #(.INIT(2'h2)) u_uwb2 (.I0(uop_we), .O(uop_we_b[2]));
+	LUT1 #(.INIT(2'h2)) u_uwb3 (.I0(uop_we), .O(uop_we_b[3]));
+	LUT1 #(.INIT(2'h2)) u_uwb4 (.I0(uop_we), .O(uop_we_b[4]));
 	wire w = uop_we_b[0] || host_take;
-	(* keep = "true" *) wire [9:0] widx = uop_we_b[0] ? uop_idx : alias_idx;
-	(* keep = "true" *) wire [31:0] wdata = {
+	wire [9:0] widx = uop_we_b[0] ? uop_idx : alias_idx;
+	wire [31:0] wdata = {
 		uop_we_b[4] ? uop_wdata[31:24] : alias_wdata[31:24],
 		uop_we_b[3] ? uop_wdata[23:16] : alias_wdata[23:16],
 		uop_we_b[2] ? uop_wdata[15:8]  : alias_wdata[15:8],
@@ -153,8 +153,8 @@ module atg_cp_state #(
 	assign uop_we_b[3] = uop_we;
 	assign uop_we_b[4] = uop_we;
 	wire w = uop_we_b[0] || host_take;
-	(* keep = "true" *) wire [9:0] widx = uop_we_b[0] ? uop_idx : alias_idx;
-	(* keep = "true" *) wire [31:0] wdata = {
+	wire [9:0] widx = uop_we_b[0] ? uop_idx : alias_idx;
+	wire [31:0] wdata = {
 		uop_we_b[4] ? uop_wdata[31:24] : alias_wdata[31:24],
 		uop_we_b[3] ? uop_wdata[23:16] : alias_wdata[23:16],
 		uop_we_b[2] ? uop_wdata[15:8]  : alias_wdata[15:8],
@@ -179,13 +179,13 @@ module atg_cp_state #(
 	reg [9:0] rp_oidx_d1, rp_oidx_d2;
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire state_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_st_rst (.I0(rst_n), .O(state_rst_high));
+	wire state_rst_high;
+	LUT1 #(.INIT(2'h1)) u_st_rst (.I0(rst_n), .O(state_rst_high));
 	wire [1:0] rp_rd_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpr0 (.I0(rp_rd), .O(rp_rd_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rpr1 (.I0(rp_rd), .O(rp_rd_b[1]));
+	LUT1 #(.INIT(2'h2)) u_rpr0 (.I0(rp_rd), .O(rp_rd_b[0]));
+	LUT1 #(.INIT(2'h2)) u_rpr1 (.I0(rp_rd), .O(rp_rd_b[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire state_rst_high;
+	wire state_rst_high;
 	assign state_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 	wire [1:0] rp_rd_b;
 	assign rp_rd_b[0] = rp_rd;
@@ -240,13 +240,13 @@ module atg_cp_state #(
 
 `ifdef SYNTH_ASIC
 	assign replay_busy = rp_rd || rp_out || rp_out2;
-	(* keep = "true" *) wire state_rst_asic = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rp_rd_lo_rep, rp_rd_hi_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rp_rd_nx_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] u_w_a_r, u_w_b_r, h_w_a_r, h_w_b_r;
+	wire state_rst_asic = !rst_n;
+	reg [7:0] rp_rd_lo_rep, rp_rd_hi_rep;
+	reg [3:0] rp_rd_nx_b;
+	reg [11:0] u_w_a_r, u_w_b_r, h_w_a_r, h_w_b_r;
 	reg [9:0] u_widx_a_r, u_widx_b_r, h_widx_a_r, h_widx_b_r;
 	reg [31:0] u_wdata_r, h_wdata_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] a_byp_u_b, a_byp_h_b, b_byp_u_b, b_byp_h_b;
+	reg [3:0] a_byp_u_b, a_byp_h_b, b_byp_u_b, b_byp_h_b;
 	reg [31:0] a_byp_ud, a_byp_hd, b_byp_ud, b_byp_hd;
 	reg rp_out2;
 	reg [9:0] rp_oidx2;
@@ -382,15 +382,15 @@ module atg_cp_state #(
 		uwe_b[5]  ? uop_wdata[5:0]   : (htake_b[5]  ? alias_wdata[5:0]   : b_q_pipe[5:0])
 	};
 `elsif SYNTH_KINTEX7
-	(* dont_touch = "true" *) reg [9:0] b_ridx_r;
-	(* dont_touch = "true" *) reg [9:0] widx_r;
-	(* dont_touch = "true" *) reg [31:0] wdata_r;
-	(* dont_touch = "true" *) reg w_r;
-	(* dont_touch = "true" *) reg [31:0] b_q_pipe;
+	reg [9:0] b_ridx_r;
+	reg [9:0] widx_r;
+	reg [31:0] wdata_r;
+	reg w_r;
+	reg [31:0] b_q_pipe;
 	wire [2:0] w_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb0 (.I0(w), .O(w_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb1 (.I0(w), .O(w_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb2 (.I0(w), .O(w_b[2]));
+	LUT1 #(.INIT(2'h2)) u_wb0 (.I0(w), .O(w_b[0]));
+	LUT1 #(.INIT(2'h2)) u_wb1 (.I0(w), .O(w_b[1]));
+	LUT1 #(.INIT(2'h2)) u_wb2 (.I0(w), .O(w_b[2]));
 
 	always @(posedge clk or posedge state_rst_high) begin
 		if (state_rst_high) begin
@@ -429,8 +429,8 @@ module atg_cp_state #(
 	};
 	/* Copy A: the host alias read port (latency 3: index, RAM, output). */
 	generate if (HAS_ALIAS_RD) begin : g_alias_rd
-		(* dont_touch = "true" *) reg [9:0] alias_ridx_r;
-		(* dont_touch = "true" *) reg [31:0] a_q_pipe;
+		reg [9:0] alias_ridx_r;
+		reg [31:0] a_q_pipe;
 		reg [31:0] a_q;
 		reg [31:0] mem_a [0:767];
 		integer init_a;

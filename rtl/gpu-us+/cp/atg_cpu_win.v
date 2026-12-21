@@ -130,20 +130,20 @@ module atg_cpu_win #(
 
 	reg [2:0] state;
 	reg is_idle_r, ack_r, sub_cap_r, sub_rd_r, sb_we_r, sb_re_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [20:0] is_idle_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  st_sub_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  sub_rd_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  ack_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_idx_lo0_r, q_idx_lo1_r, q_idx_hi0_r, q_idx_hi1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_dmem_b, q_unmapped_b;
+	reg [20:0] is_idle_g;
+	reg [2:0]  st_sub_g;
+	reg [3:0]  sub_rd_g;
+	reg [7:0]  ack_g;
+	reg [3:0]  q_idx_lo0_r, q_idx_lo1_r, q_idx_hi0_r, q_idx_hi1_r;
+	reg [3:0]  q_dmem_b, q_unmapped_b;
 	reg q_dmem_ctl, q_own;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_sub_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  q_write_b;
+	reg [3:0]  q_sub_b;
+	reg [3:0]  q_write_b;
 	reg q_write_ctl;
 	reg [5:0] q_idx;
-	(* keep = "true" *) reg [5:0] sb_idx_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [35:0] sb_idx_rep_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] q_wdata_m, q_wdata_sb, q_wdata_sb_fw, q_wdata_uop;
+	reg [5:0] sb_idx_r;
+	reg [35:0] sb_idx_rep_r;
+	reg [31:0] q_wdata_m, q_wdata_sb, q_wdata_sb_fw, q_wdata_uop;
 	reg [31:0] q_addr;
 	reg [3:0]  q_be;
 	reg [31:0] q_rdata;
@@ -224,8 +224,8 @@ module atg_cpu_win #(
 	wire own_rd = sub_rd && q_own && !q_write_ctl;
 
 	reg q_uop_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] q_uop_s_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg q_uop_last_r, q_uop_last_s4, q_uop_last_c;
+	reg [9:0] q_uop_s_r;
+	reg q_uop_last_r, q_uop_last_s4, q_uop_last_c;
 	reg m_en_r;
 	reg [3:0] m_we_r;
 	reg [31:0] sub_rdata_r;
@@ -235,20 +235,20 @@ module atg_cpu_win #(
 
 	reg self_next;
 	reg uop_full_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] uop_full_s_r;
+	reg [9:0] uop_full_s_r;
 	reg [UOP_DEPTH_LOG2:0] uop_free_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2:0] uop_free_g [0:2];
+	reg [UOP_DEPTH_LOG2:0] uop_free_g [0:2];
 	localparam [UOP_DEPTH_LOG2:0] DEPTH_M1 = DEPTH - 1;
 	localparam UDEPTH = 1 << UOP_DEPTH_LOG2;
 
 	/* Byte-sliced 16x8 UOP FIFO RAMs with replicated pointers (ABITS+W=12 <= 16). */
 	reg [UOP_DEPTH_LOG2-1:0] uop_wp, uop_rp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2-1:0] uop_wp_g [0:4];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [UOP_DEPTH_LOG2-1:0] uop_rp_g [0:4];
+	reg [UOP_DEPTH_LOG2-1:0] uop_wp_g [0:4];
+	reg [UOP_DEPTH_LOG2-1:0] uop_rp_g [0:4];
 	reg [UOP_DEPTH_LOG2:0] uop_cnt;
 	reg uop_valid_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] uop_valid_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] uop_valid_p;
+	reg [2:0] uop_valid_g;
+	reg [7:0] uop_valid_p;
 	wire [9:0] uop_push_s;
 	wire [7:0] uop_pop_g = uop_valid_p & {8{fw_ready}};
 	assign f_valid = uop_valid_r;

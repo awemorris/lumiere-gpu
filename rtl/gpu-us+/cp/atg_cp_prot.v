@@ -162,49 +162,49 @@ module atg_cp_prot #(
 
 	/* Stage-1 registered W_SLOT pipeline + 4 mirrored 8x32x6b SRAMs (ABITS+W=11 <= 16, RD_ADDR port_fo=8). */
 	reg sw_go_r, sw_slot_nz_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg sw_go_r0, sw_go_r1, sw_go_r2;
+	reg sw_go_r0, sw_go_r1, sw_go_r2;
 	reg [7:0] sw_tag_r;
 	reg [15:0] sw_sess_id_r, sw_td_sess_ft0_r, tgt_sess_r, unit_sess_r;
 	reg [5:0] sw_slot_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_v_r, sw_slot_u_r, sw_slot_fc_r, sw_slot_sw_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_sw0_r, sw_slot_sw1_r, sw_slot_sw2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_bank_mdv_r, sw_bank_mdu_r, sw_bank_mdfc_r, sw_bank_mdsw_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_bank_v0_r, sw_bank_v1_r, sw_bank_f0_r, sw_bank_f1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] fc_bank_v0_r, fc_bank_v1_r, fc_bank_f0_r, fc_bank_f1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sw_tag_v0_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sw_tag_v1_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sw_tag_f0_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sw_tag_f1_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_mv_q0_r, sw_mv_q1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] u_mv_q0_r, u_mv_q1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg unit_tag_v_r, wdt_tag_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] fc_tag_v0_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] fc_tag_v1_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] fc_tag_v0_c_r [0:7], fc_tag_v1_c_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] fc_tag_v_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] fc_tag_v_hi_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] fc_tag_f0_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] fc_tag_f1_b_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] sw_slot_nz_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_tag_hi_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sw_tag_hi_b0, sw_tag_hi_b1, sw_tag_hi_b2, sw_tag_hi_b3, sw_tag_hi_b4, sw_tag_hi_b5;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] prot_unit_m0_r, prot_unit_m1_r, prot_unit_sw_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] r_slot_m0_r, r_slot_m1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_idle_rep;
+	reg [5:0] sw_slot_v_r, sw_slot_u_r, sw_slot_fc_r, sw_slot_sw_r;
+	reg [5:0] sw_slot_sw0_r, sw_slot_sw1_r, sw_slot_sw2_r;
+	reg [7:0] sw_bank_mdv_r, sw_bank_mdu_r, sw_bank_mdfc_r, sw_bank_mdsw_r;
+	reg [7:0] sw_bank_v0_r, sw_bank_v1_r, sw_bank_f0_r, sw_bank_f1_r;
+	reg [7:0] fc_bank_v0_r, fc_bank_v1_r, fc_bank_f0_r, fc_bank_f1_r;
+	reg [4:0] sw_tag_v0_b_r [0:7];
+	reg [4:0] sw_tag_v1_b_r [0:7];
+	reg [4:0] sw_tag_f0_b_r [0:7];
+	reg [4:0] sw_tag_f1_b_r [0:7];
+	reg [7:0] sw_mv_q0_r, sw_mv_q1_r;
+	reg [7:0] u_mv_q0_r, u_mv_q1_r;
+	reg unit_tag_v_r, wdt_tag_v_r;
+	reg [4:0] fc_tag_v0_b_r [0:7];
+	reg [4:0] fc_tag_v1_b_r [0:7];
+	reg [3:0] fc_tag_v0_c_r [0:7], fc_tag_v1_c_r [0:7];
+	reg [7:0] fc_tag_v_hi_r;
+	reg [2:0] fc_tag_v_hi_b;
+	reg [4:0] fc_tag_f0_b_r [0:7];
+	reg [4:0] fc_tag_f1_b_r [0:7];
+	reg [15:0] sw_slot_nz_b;
+	reg [7:0] sw_tag_hi_rep;
+	reg [2:0] sw_tag_hi_b0, sw_tag_hi_b1, sw_tag_hi_b2, sw_tag_hi_b3, sw_tag_hi_b4, sw_tag_hi_b5;
+	reg [5:0] prot_unit_m0_r, prot_unit_m1_r, prot_unit_sw_r;
+	reg [5:0] r_slot_m0_r, r_slot_m1_r;
+	reg [3:0] st_idle_rep;
 	/* Stage-2 registered updates for tag_v, tag_d, and slot_faulted (fanout <= 16, depth <= 11). */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_go_tv_r, sw_slot_nz_tv_r, sw_go_sf_r, sw_slot_nz_sf_r, fc_en_sf_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w_old_tv_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_tv_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] sw_slot_sf_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] fc_slot_sf_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] sw_td_bank_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_td_slot_lo_r [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_td_tag_r [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg sw_go_ft_r, sw_slot_nz_ft_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_ft_en_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w_old_ft_r, sw_slot_ft0_r, sw_slot_ft1_r, sw_slot_ft2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_td_tag_ft0_r, sw_td_tag_ft1_r, sw_td_tag_ft2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sw_tag_hi_oh0_r, sw_tag_hi_oh1_r, sw_tag_hi_oh2_r, sw_tag_hi_oh3_r;
+	reg [7:0] sw_go_tv_r, sw_slot_nz_tv_r, sw_go_sf_r, sw_slot_nz_sf_r, fc_en_sf_r;
+	reg [5:0] w_old_tv_r [0:7];
+	reg [5:0] sw_slot_tv_r [0:7];
+	reg [5:0] sw_slot_sf_r [0:7];
+	reg [5:0] fc_slot_sf_r [0:7];
+	reg [31:0] sw_td_bank_r;
+	reg [7:0] sw_td_slot_lo_r [0:3];
+	reg [7:0] sw_td_tag_r [0:3];
+	reg sw_go_ft_r, sw_slot_nz_ft_r;
+	reg [7:0] sw_ft_en_r;
+	reg [5:0] w_old_ft_r, sw_slot_ft0_r, sw_slot_ft1_r, sw_slot_ft2_r;
+	reg [7:0] sw_td_tag_ft0_r, sw_td_tag_ft1_r, sw_td_tag_ft2_r;
+	reg [7:0] sw_tag_hi_oh0_r, sw_tag_hi_oh1_r, sw_tag_hi_oh2_r, sw_tag_hi_oh3_r;
 	reg [5:0] sw_map_d_8 [0:7];
 	reg [5:0] fc_map_d_8 [0:7];
 	reg [5:0] v_map_d_8 [0:7];
@@ -309,16 +309,16 @@ module atg_cp_prot #(
 		end
 	endgenerate
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] v_tag_q1_0_b [0:7], v_tag_q1_1_b [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] v_tag_q1_s_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] v_tag_q1_hi_b, v_tag_q1_b_d;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] u_tag_q1_f0_b [0:7], u_tag_q1_f1_b [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] u_tag_q1_f_s_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] u_tag_q1_v_hi0_b, u_tag_q1_v_hi1_b, u_tag_q1_v_hi2_b, u_tag_q1_v_hi3_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] u_tag_q1_v_d_hi0_b, u_tag_q1_v_d_hi1_b, u_tag_q1_v_d_hi2_b, u_tag_q1_v_d_hi3_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] u_tag_q1_f_hi_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] u_fw_q1_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] fc_tag_v_b_q [0:7];
+	reg [3:0] v_tag_q1_0_b [0:7], v_tag_q1_1_b [0:7];
+	reg [7:0] v_tag_q1_s_r;
+	reg [2:0] v_tag_q1_hi_b, v_tag_q1_b_d;
+	reg [3:0] u_tag_q1_f0_b [0:7], u_tag_q1_f1_b [0:7];
+	reg [7:0] u_tag_q1_f_s_r;
+	reg [2:0] u_tag_q1_v_hi0_b, u_tag_q1_v_hi1_b, u_tag_q1_v_hi2_b, u_tag_q1_v_hi3_b;
+	reg [2:0] u_tag_q1_v_d_hi0_b, u_tag_q1_v_d_hi1_b, u_tag_q1_v_d_hi2_b, u_tag_q1_v_d_hi3_b;
+	reg [2:0] u_tag_q1_f_hi_b;
+	reg [4:0] u_fw_q1_b;
+	reg [4:0] fc_tag_v_b_q [0:7];
 	reg [7:0] fc_tag_v_r;
 
 	always @(posedge clk or negedge rst_n) begin
@@ -586,17 +586,17 @@ module atg_cp_prot #(
 	/* ------------------------------------------- the µop's slot (2-stage lookup + registered active/ok) */
 
 	reg [7:0] u_tag_q1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] u_tag_q1_a, u_tag_q1_b;
+	reg [7:0] u_tag_q1_a, u_tag_q1_b;
 	reg u_fw_q1, u_tag_nz_q1, u_fw_flt_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg u_fw_q1_a, u_fw_q1_b_eq;
+	reg u_fw_q1_a, u_fw_q1_b_eq;
 	reg [6:0] u_side_q1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] u_side_q1_a, u_side_q1_b;
+	reg [6:0] u_side_q1_a, u_side_q1_b;
 	reg [5:0] cur_slot_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] cur_slot_tgt_r, cur_slot_tgt2_r, cur_slot_tgt3_r;
+	reg [5:0] cur_slot_tgt_r, cur_slot_tgt2_r, cur_slot_tgt3_r;
 	reg u_fchk_r, u_active_r;
 	reg u_req_q;
 	reg u_in_stable_1, u_in_stable_2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] u_in_stable_2_b;
+	reg [5:0] u_in_stable_2_b;
 
 	wire [7:0] u_mf_8;
 	generate
@@ -632,21 +632,21 @@ module atg_cp_prot #(
 	localparam [1:0] R_SLOT = 2'd1;
 	localparam [1:0] R_MIXED = 2'd2;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] st, st_a, st_b, st_c;
+	reg [2:0] st, st_a, st_b, st_c;
 	reg known;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] known_b;
+	reg [5:0] known_b;
 	reg [5:0] tgt;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] tgt_m0_r, tgt_m1_r, tgt_sw_r, tgt_st_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] tgt_b_r [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] tgt_hi_r [0:1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] tgt_tv_r [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] tgt_tv_hi_r;
+	reg [5:0] tgt_m0_r, tgt_m1_r, tgt_sw_r, tgt_st_r;
+	reg [2:0] tgt_b_r [0:15];
+	reg [2:0] tgt_hi_r [0:1];
+	reg [2:0] tgt_tv_r [0:3];
+	reg [3:0] tgt_tv_hi_r;
 	reg [7:0] tgt_bank_d_r [0:7];
 	reg tgt_v_r;
 	reg [1:0] r_kind;
 	reg [5:0] r_slot;
 	reg [1:0] sw_cnt;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] sw_cnt_a, sw_cnt_b, sw_cnt_c;
+	reg [1:0] sw_cnt_a, sw_cnt_b, sw_cnt_c;
 	wire [1:0] sw_cnt_n;	/* sw_cnt + 1 */
 	wire sw_co;
 
@@ -1031,7 +1031,7 @@ module atg_cp_prot #(
 	wire [63:0] g1_ext = {{(63-GW){1'b0}}, g1_r};
 
 	reg inv_p, gw_p;
-	(* keep = "true", equivalent_register_removal = "no" *) reg sw_go_tb0_r, sw_go_tb1_r;
+	reg sw_go_tb0_r, sw_go_tb1_r;
 	reg [31:0] gbase;
 	reg [32:0] glimit;
 	reg [9:0] gctl;

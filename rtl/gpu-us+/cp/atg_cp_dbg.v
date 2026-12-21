@@ -74,51 +74,51 @@ module atg_cp_dbg #(
 	wire [WS-1:0] word = addr[LINE_SHIFT-1:2];
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire dbg_rst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_dbg_rst (.I0(rst_n), .O(dbg_rst_high));
+	wire dbg_rst_high;
+	LUT1 #(.INIT(2'h1)) u_dbg_rst (.I0(rst_n), .O(dbg_rst_high));
 
 	wire addr_we = !busy && wr_addr;
 	wire [1:0] addr_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_awe0 (.I0(addr_we), .O(addr_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_awe1 (.I0(addr_we), .O(addr_we_b[1]));
+	LUT1 #(.INIT(2'h2)) u_awe0 (.I0(addr_we), .O(addr_we_b[0]));
+	LUT1 #(.INIT(2'h2)) u_awe1 (.I0(addr_we), .O(addr_we_b[1]));
 
 	wire data_we_host = !busy && wr_data;
 	wire [1:0] q_word_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_qw0 (.I0(data_we_host), .O(q_word_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_qw1 (.I0(data_we_host), .O(q_word_we_b[1]));
+	LUT1 #(.INIT(2'h2)) u_qw0 (.I0(data_we_host), .O(q_word_we_b[0]));
+	LUT1 #(.INIT(2'h2)) u_qw1 (.I0(data_we_host), .O(q_word_we_b[1]));
 
 	wire data_we_rsp = rsp_valid && busy && !rsp_write && !rsp_error;
 	wire [3:0] data_we_rsp_b;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dwr0 (.I0(data_we_rsp), .O(data_we_rsp_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dwr1 (.I0(data_we_rsp), .O(data_we_rsp_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dwr2 (.I0(data_we_rsp), .O(data_we_rsp_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dwr3 (.I0(data_we_rsp), .O(data_we_rsp_b[3]));
+	LUT1 #(.INIT(2'h2)) u_dwr0 (.I0(data_we_rsp), .O(data_we_rsp_b[0]));
+	LUT1 #(.INIT(2'h2)) u_dwr1 (.I0(data_we_rsp), .O(data_we_rsp_b[1]));
+	LUT1 #(.INIT(2'h2)) u_dwr2 (.I0(data_we_rsp), .O(data_we_rsp_b[2]));
+	LUT1 #(.INIT(2'h2)) u_dwr3 (.I0(data_we_rsp), .O(data_we_rsp_b[3]));
 
 	wire [3:0] data_we_b;
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe0 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe1 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe2 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'hE)) u_dwe3 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[3]));
+	LUT2 #(.INIT(4'hE)) u_dwe0 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[0]));
+	LUT2 #(.INIT(4'hE)) u_dwe1 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[1]));
+	LUT2 #(.INIT(4'hE)) u_dwe2 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[2]));
+	LUT2 #(.INIT(4'hE)) u_dwe3 (.I0(data_we_host), .I1(data_we_rsp), .O(data_we_b[3]));
 
 	wire [1:0] rd_addr_b, rd_data_b;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000010000000000)) u_rda0 (
+	LUT6 #(.INIT(64'h0000010000000000)) u_rda0 (
 		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
 		.O(rd_addr_b[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000010000000000)) u_rda1 (
+	LUT6 #(.INIT(64'h0000010000000000)) u_rda1 (
 		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
 		.O(rd_addr_b[1])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000020000000000)) u_rdd0 (
+	LUT6 #(.INIT(64'h0000020000000000)) u_rdd0 (
 		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
 		.O(rd_data_b[0])
 	);
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000020000000000)) u_rdd1 (
+	LUT6 #(.INIT(64'h0000020000000000)) u_rdd1 (
 		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
 		.O(rd_data_b[1])
 	);
 	wire rd_stat_dbg;
-	(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'h0000040000000000)) u_rds (
+	LUT6 #(.INIT(64'h0000040000000000)) u_rds (
 		.I0(hcr_ridx[0]), .I1(hcr_ridx[1]), .I2(hcr_ridx[2]), .I3(hcr_ridx[3]), .I4(hcr_ridx[4]), .I5(hcr_ridx[5]),
 		.O(rd_stat_dbg)
 	);
@@ -128,16 +128,16 @@ module atg_cp_dbg #(
 	genvar g_wb;
 	generate
 		for (g_wb = 0; g_wb < WS; g_wb = g_wb + 1) begin : g_word_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wbe_lo (.I0(word[g_wb]), .O(word_be_lo[g_wb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wbe_hi (.I0(word[g_wb]), .O(word_be_hi[g_wb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb0 (.I0(word[g_wb]), .O(word_b0[g_wb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb1 (.I0(word[g_wb]), .O(word_b1[g_wb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb2 (.I0(word[g_wb]), .O(word_b2[g_wb]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_wb3 (.I0(word[g_wb]), .O(word_b3[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wbe_lo (.I0(word[g_wb]), .O(word_be_lo[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wbe_hi (.I0(word[g_wb]), .O(word_be_hi[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wb0 (.I0(word[g_wb]), .O(word_b0[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wb1 (.I0(word[g_wb]), .O(word_b1[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wb2 (.I0(word[g_wb]), .O(word_b2[g_wb]));
+			LUT1 #(.INIT(2'h2)) u_wb3 (.I0(word[g_wb]), .O(word_b3[g_wb]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire dbg_rst_high;
+	wire dbg_rst_high;
 	assign dbg_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 
 	wire addr_we = !busy && wr_addr;

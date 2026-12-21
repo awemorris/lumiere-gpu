@@ -68,13 +68,13 @@ module atg_cp_irq (
 	wire [6:0] set = {ev[6], 1'b0, 1'b0, ev[3:0]};
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire irq_rst_high;
-	(* keep = "true", dont_touch = "true" *) wire irq_crst_high;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_irq_rst  (.I0(rst_n),      .O(irq_rst_high));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_irq_crst (.I0(core_rst_n), .O(irq_crst_high));
+	wire irq_rst_high;
+	wire irq_crst_high;
+	LUT1 #(.INIT(2'h1)) u_irq_rst  (.I0(rst_n),      .O(irq_rst_high));
+	LUT1 #(.INIT(2'h1)) u_irq_crst (.I0(core_rst_n), .O(irq_crst_high));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire irq_rst_high;
-	(* keep = "true" *) wire irq_crst_high;
+	wire irq_rst_high;
+	wire irq_crst_high;
 	assign irq_rst_high = |(((2'h1) >> (rst_n)) & 1'b1);
 	assign irq_crst_high = |(((2'h1) >> (core_rst_n)) & 1'b1);
 `endif

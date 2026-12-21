@@ -125,41 +125,41 @@ module atg_cpu_dma #(
 	reg [3:0] s_full;	/* data arrived */
 	reg [31:0] s_dst [0:3];
 	reg [WS:0] s_nw [0:3];	/* words to store */
-	(* keep = "true", equivalent_register_removal = "no" *) reg st_act, st_act_wd, st_act_wd_lo, st_act_wd_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [127:0] st_act_w_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_act_w_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_act_wl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_act_xa_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_act_xp_b;
+	reg st_act, st_act_wd, st_act_wd_lo, st_act_wd_hi;
+	reg [127:0] st_act_w_b;
+	reg [3:0] st_act_w_hi;
+	reg [15:0] st_act_wl;
+	reg [4:0] st_act_xa_b;
+	reg [4:0] st_act_xp_b;
 	reg [1:0] st_slot;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] st_slot_b [0:16];
+	reg [1:0] st_slot_b [0:16];
 	reg [WS:0] st_w;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS:0] st_w_c [0:57];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS:0] st_w_grp [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS-1:0] st_w_l0 [0:15], st_w_l1 [0:15], st_w_l2 [0:15], st_w_l3 [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_full_lo0, s_full_lo1, s_full_hi0, s_full_hi1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_full_b0, s_full_b1, s_full_b2, s_full_b3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_full_st_r [0:39];
+	reg [WS:0] st_w_c [0:57];
+	reg [WS:0] st_w_grp [0:15];
+	reg [WS-1:0] st_w_l0 [0:15], st_w_l1 [0:15], st_w_l2 [0:15], st_w_l3 [0:15];
+	reg [3:0] s_full_lo0, s_full_lo1, s_full_hi0, s_full_hi1;
+	reg [3:0] s_full_b0, s_full_b1, s_full_b2, s_full_b3;
+	reg [3:0] s_full_st_r [0:39];
 
 	/* Write side: the gathered line. */
 	reg [LINE_BYTES*8-1:0] wline;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS:0] g_w, g_w_lo0_r, g_w_lo1_r, g_w_hi0_r, g_w_hi1_r, g_w_ms_src_r;	/* next word to read */
+	reg [WS:0] g_w, g_w_lo0_r, g_w_lo1_r, g_w_hi0_r, g_w_hi1_r, g_w_ms_src_r;	/* next word to read */
 	reg g_cap;	/* x_rdata holds word to capture into wline */
 `ifdef SYNTH_ASIC
-	(* keep = "true", equivalent_register_removal = "no" *) reg g_cap_d1, g_cap_d1_b;
+	reg g_cap_d1, g_cap_d1_b;
 	reg [WPL-1:0] g_cap_d1_lo, g_cap_d1_hi;
 `endif
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WPL-1:0] g_cap_lo, g_cap_hi;
+	reg [WPL-1:0] g_cap_lo, g_cap_hi;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] ld_start_r;
+	reg [8:0] ld_start_r;
 	reg ld_imem_r;
 	reg [31:0] ld_addr_r, ld_words_r;
 
 	reg [WS:0] st_nw_m1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WS:0] st_nw_m1_c [0:57];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [21:0] j_rem_eq_wpl_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [16:0] j_rem_ge_wpl_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] wr_out_lt_ff_r;
+	reg [WS:0] st_nw_m1_c [0:57];
+	reg [21:0] j_rem_eq_wpl_b;
+	reg [16:0] j_rem_ge_wpl_b;
+	reg [7:0] wr_out_lt_ff_r;
 	wire busy = !is_idle_r;
 	wire sb_is_go     = (sb_idx == W_GO);
 	wire sb_wdata_nz  = (sb_wdata[15:0] != 16'd0);
@@ -275,30 +275,30 @@ module atg_cpu_dma #(
 	reg st_wr_v_r;
 	reg [31:0] x_port_addr_r;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] is_read_j;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] rd_is_read_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] req_valid_j, j_rem_nz_j, is_write_j;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_busy_err_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg err_err_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] err_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg err_clr_q0, err_clr_q1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [20:0] err_clr_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_busy_j [0:30];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] is_idle_j, ld_pend_j;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [38:0] rd_req_v_b, rd_jrem_nz_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_s_busy_b [0:38];
-	(* keep = "true", equivalent_register_removal = "no" *) reg is_gather_w_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_gather_wr_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [12:0] g_cap_w_b, g_cap_d1_w_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] g_w_ms_w_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg is_gather_xa_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg is_gather_xp_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] g_w_ms_xa_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] g_w_ms_xp_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_write_xa_b, is_write_xp_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] is_idle_xa_b, is_idle_xp_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ld_pend_xa_b, ld_pend_xp_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_full_xa_b [0:3];
+	reg [1:0] is_read_j;
+	reg [2:0] rd_is_read_b;
+	reg [30:0] req_valid_j, j_rem_nz_j, is_write_j;
+	reg [3:0] s_busy_err_r;
+	reg err_err_r;
+	reg [7:0] err_b;
+	reg err_clr_q0, err_clr_q1;
+	reg [20:0] err_clr_b;
+	reg [3:0] s_busy_j [0:30];
+	reg [30:0] is_idle_j, ld_pend_j;
+	reg [38:0] rd_req_v_b, rd_jrem_nz_b;
+	reg [3:0] rd_s_busy_b [0:38];
+	reg is_gather_w_r;
+	reg [3:0] is_gather_wr_b;
+	reg [12:0] g_cap_w_b, g_cap_d1_w_b;
+	reg [15:0] g_w_ms_w_b;
+	reg is_gather_xa_b;
+	reg is_gather_xp_b;
+	reg [4:0] g_w_ms_xa_b;
+	reg [4:0] g_w_ms_xp_b;
+	reg [3:0] is_write_xa_b, is_write_xp_b;
+	reg [3:0] is_idle_xa_b, is_idle_xp_b;
+	reg [3:0] ld_pend_xa_b, ld_pend_xp_b;
+	reg [3:0] s_full_xa_b [0:3];
 
 	assign x_en = st_wr_v_r || g_en;
 	assign x_we = st_wr_v_r;
@@ -521,7 +521,7 @@ module atg_cpu_dma #(
 		end
 	endgenerate
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_slot_v_lo, rd_slot_v_hi, rd_slot_v_fs, rd_slot_v_st0, rd_slot_v_st1, rd_slot_v_st2, rd_slot_v_st3, rd_slot_v_st4, rd_slot_v_st5, rd_slot_v_st6, rd_slot_v_st7;
+	reg [3:0] rd_slot_v_lo, rd_slot_v_hi, rd_slot_v_fs, rd_slot_v_st0, rd_slot_v_st1, rd_slot_v_st2, rd_slot_v_st3, rd_slot_v_st4, rd_slot_v_st5, rd_slot_v_st6, rd_slot_v_st7;
 	reg [3:0] s_full_d1_r, s_full_d1_st0, s_full_d1_st1, s_full_d1_st2, s_full_d1_st3, s_full_d1_st4, s_full_d1_st5, s_full_d1_st6, s_full_d1_st7;
 	reg [LINE_BYTES*8-1:0] rd_data_r, rd_data_d1_r;
 	reg [NSL-1:0] lbuf0_we_r, lbuf1_we_r, lbuf2_we_r, lbuf3_we_r;
