@@ -73,9 +73,31 @@ for arg in "$@"; do
 	fi
 done
 
-# Strictly limit to 1 Vivado process across the host, at most 4 threads, and sync before releasing lock
-exec 9>/tmp/vivado.lock
-flock -x 9
+# Limit Vivado processes across the host (default 1 via /tmp/vivado.lock;
+# OOC may set VIVADO_SLOTS=3 for up to 3 concurrent runs), at most 4 threads, and sync.
+slots=${VIVADO_SLOTS:-1}
+if [ "$slots" -gt 1 ]; then
+	lockdir=/tmp/lumiere_ooc_locks
+	mkdir -p "$lockdir"
+	got=0
+	while [ "$got" -eq 0 ]; do
+		i=0
+		while [ "$i" -lt "$slots" ]; do
+			exec 9>"$lockdir/slot_${i}.lock"
+			if flock -n -x 9; then
+				got=1
+				break
+			fi
+			i=$((i + 1))
+		done
+		if [ "$got" -eq 0 ]; then
+			sleep 0.5
+		fi
+	done
+else
+	exec 9>/tmp/vivado.lock
+	flock -x 9
+fi
 
 rc=0
 if [ "$has_mode" -eq 1 ]; then
