@@ -94,7 +94,7 @@ module atg_su_pt #(
 
 	/* ---- The exp writes of vertex warps. */
 	wire rst_p = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_pt0, en_post_pt1;
+	reg [15:0] en_post_pt0, en_post_pt1;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_pt0 <= 16'd0;
@@ -249,18 +249,18 @@ module atg_su_pt #(
 	wire [31:0] raddr = {{(32-AW){1'b0}}, raddr_a};
 	wire unused_addr = &{1'b0, wword[31:AW], wrow[31:RW], rrow[31:RW], wrow_w32[31:AW], rrow_w32[31:AW], pt_word32[31:AW], WPV_V, wa_co_unused, ra_co_unused};
 	wire [31:0] rbank = {24'd0, pt_idx} % NPHYS;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] pt_rd_r1_rep;
+	reg [11:0] pt_rd_r1_rep;
 	wire pt_rd_r1_a = pt_rd_r1_rep[8];
 	wire pt_rd_r1_b = pt_rd_r1_rep[9];
 	wire pt_rd_r1_c = pt_rd_r1_rep[10];
 	wire pt_rd_r1_d = pt_rd_r1_rep[11];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [AW-1:0] raddr_r;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [$clog2(NPHYS)-1:0] rb_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [$clog2(NPHYS)-1:0] rb_r2_sl [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [$clog2(NPHYS)-1:0] rb_r3_sl [0:15];
+	(* shreg_extract = "no" *) reg [$clog2(NPHYS)-1:0] rb_r1;
+	reg [$clog2(NPHYS)-1:0] rb_r2_sl [0:15];
+	reg [$clog2(NPHYS)-1:0] rb_r3_sl [0:15];
 	wire [NPHYS*32-1:0] rd_q;
 
 	/* The banks' write port: the vertex warps' exp, or the scrub's zeros (registered for 0-LUT BRAM ADDR, Rule 4). */
@@ -269,19 +269,19 @@ module atg_su_pt #(
 	wire [AW-1:0] sc_a;
 	wire scrub_sc, scrub_ctl_b0, scrub_ctl_b1, scrub_ctl_b2, scrub_ctl_b3, scrub_ctl1, scrub_wd;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_sc (.I0(scrub_i),   .O(scrub_sc));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_c0 (.I0(scrub_i),   .O(scrub_ctl_b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_c0b(.I0(scrub_i),   .O(scrub_ctl_b1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_c0c(.I0(scrub_i),   .O(scrub_ctl_b2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_c0d(.I0(scrub_i),   .O(scrub_ctl_b3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_c1 (.I0(scrub_i),   .O(scrub_ctl1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsc_wd (.I0(scrub_i),   .O(scrub_wd));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_c0 (.I0(sc_on_raw), .O(sc_on_ctl_b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_c1 (.I0(sc_on_raw), .O(sc_on_ctl_b1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_c2 (.I0(sc_on_raw), .O(sc_on_ctl_b2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_c3 (.I0(sc_on_raw), .O(sc_on_ctl_b3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ptsn_cw (.I0(sc_on_raw), .O(sc_on_ctl_wa));
+	LUT1 #(.INIT(2'b10)) u_ptsc_sc (.I0(scrub_i),   .O(scrub_sc));
+	LUT1 #(.INIT(2'b10)) u_ptsc_c0 (.I0(scrub_i),   .O(scrub_ctl_b0));
+	LUT1 #(.INIT(2'b10)) u_ptsc_c0b(.I0(scrub_i),   .O(scrub_ctl_b1));
+	LUT1 #(.INIT(2'b10)) u_ptsc_c0c(.I0(scrub_i),   .O(scrub_ctl_b2));
+	LUT1 #(.INIT(2'b10)) u_ptsc_c0d(.I0(scrub_i),   .O(scrub_ctl_b3));
+	LUT1 #(.INIT(2'b10)) u_ptsc_c1 (.I0(scrub_i),   .O(scrub_ctl1));
+	LUT1 #(.INIT(2'b10)) u_ptsc_wd (.I0(scrub_i),   .O(scrub_wd));
+	LUT1 #(.INIT(2'b10)) u_ptsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
+	LUT1 #(.INIT(2'b10)) u_ptsn_c0 (.I0(sc_on_raw), .O(sc_on_ctl_b0));
+	LUT1 #(.INIT(2'b10)) u_ptsn_c1 (.I0(sc_on_raw), .O(sc_on_ctl_b1));
+	LUT1 #(.INIT(2'b10)) u_ptsn_c2 (.I0(sc_on_raw), .O(sc_on_ctl_b2));
+	LUT1 #(.INIT(2'b10)) u_ptsn_c3 (.I0(sc_on_raw), .O(sc_on_ctl_b3));
+	LUT1 #(.INIT(2'b10)) u_ptsn_cw (.I0(sc_on_raw), .O(sc_on_ctl_wa));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub_i;
 	assign scrub_ctl_b0 = scrub_i;
@@ -322,8 +322,8 @@ module atg_su_pt #(
 	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
 	assign scrub_busy = sc_on_busy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] m_we_b0, m_we_b1, m_we_b2, m_we_b3;
-	(* max_fanout = 8 *) reg [AW-1:0] m_wa_r;
+	reg [NPHYS-1:0] m_we_b0, m_we_b1, m_we_b2, m_we_b3;
+	reg [AW-1:0] m_wa_r;
 	wire [NPHYS*32-1:0] m_wd_r;
 	wire sc_last_w = ({{(32-AW){1'b0}}, sc_a} == DEPTH - 1);
 	always @(posedge clk or posedge rst_p) begin
@@ -383,11 +383,11 @@ module atg_su_pt #(
 		(* ram_style = "block" *) reg [31:0] m [0:DEPTH-1];
 		reg [31:0] rd_q_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg [31:0] rd_q_pipe_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire pt_rd_b = pt_rd_r1_rep[(b * 8) / NPHYS];
 		always @(posedge clk) begin

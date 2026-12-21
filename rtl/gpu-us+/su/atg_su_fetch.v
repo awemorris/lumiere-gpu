@@ -51,18 +51,18 @@ module atg_su_fetch #(
 	(* ram_style = "registers" *) reg [WARP_W-1:0] q_warp [0:3];
 	(* ram_style = "registers" *) reg [15:0] q_pc [0:3];
 	(* ram_style = "registers" *) reg [31:0] q_addr [0:3];
-	(* max_fanout = 12 *) reg [3:0] q_have;
-	(* keep = "true", max_fanout = 12 *) reg [2:0] rp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] h_lo_r, h_hi_r;
-	(* keep = "true", max_fanout = 12 *) reg [2:0] wp, fp;	/* request, read and fill pointers (mod 8, index bits [1:0]) */
-	(* keep = "true", max_fanout = 12 *) reg [2:0] ip;	/* icache issue pointer */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ip_0, ip_1, ip_2, ip_3, ip_4, ip_5;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] wp_ic0, wp_ic1, wp_ic2, wp_ic3, wp_ic4, wp_ic5;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] wp_oh_ctl_r, wp_oh_pc_r, wp_oh_alo_r, wp_oh_ahi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg room_f_r, room_ctl_r, room_q_r, room_pc_r, room_alo_r, room_ahi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg room_ic0_r, room_ic1_r, room_ic2_r, room_ic3_r, room_ic4_r, room_ic5_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg ic_rv_c_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [10:0] ic_rv_sl_r;
+	reg [3:0] q_have;
+	reg [2:0] rp;
+	reg [1:0] h_lo_r, h_hi_r;
+	reg [2:0] wp, fp;	/* request, read and fill pointers (mod 8, index bits [1:0]) */
+	reg [2:0] ip;	/* icache issue pointer */
+	reg [2:0] ip_0, ip_1, ip_2, ip_3, ip_4, ip_5;
+	reg [2:0] wp_ic0, wp_ic1, wp_ic2, wp_ic3, wp_ic4, wp_ic5;
+	reg [3:0] wp_oh_ctl_r, wp_oh_pc_r, wp_oh_alo_r, wp_oh_ahi_r;
+	reg room_f_r, room_ctl_r, room_q_r, room_pc_r, room_alo_r, room_ahi_r;
+	reg room_ic0_r, room_ic1_r, room_ic2_r, room_ic3_r, room_ic4_r, room_ic5_r;
+	reg ic_rv_c_r;
+	reg [10:0] ic_rv_sl_r;
 	(* shreg_extract = "no" *) reg [63:0] ic_rd_r;
 	(* shreg_extract = "no" *) reg [31:0] cur_ic_addr_r;
 	reg [3:0] q_addr_cy;
@@ -126,8 +126,8 @@ module atg_su_fetch #(
 	wire push_3 = push_ctl[3];
 
 	/* I$ issue interface: driven from registered q_addr/q_warp and ic_req_r */
-	(* keep = "true", equivalent_register_removal = "no" *) reg ic_req_r, ic_req_r_c, ic_req_r_ca, ic_req_r_cb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg ic_req_r_0, ic_req_r_1, ic_req_r_2, ic_req_r_3, ic_req_r_4, ic_req_r_5;
+	reg ic_req_r, ic_req_r_c, ic_req_r_ca, ic_req_r_cb;
+	reg ic_req_r_0, ic_req_r_1, ic_req_r_2, ic_req_r_3, ic_req_r_4, ic_req_r_5;
 	assign ic_req = ic_req_r;
 	wire [1:0] hip = ip[1:0];
 	assign ic_warp = cur_ic_warp_r;
@@ -181,7 +181,7 @@ module atg_su_fetch #(
 
 	wire rst_p = !rst_n;
 	assign h = rp[1:0];
-	(* keep = "true", equivalent_register_removal = "no" *) reg d_valid_r, d_valid_r_ctl, d_valid_r_a, d_valid_r_b, d_valid_r_ha, d_valid_r_hb;
+	reg d_valid_r, d_valid_r_ctl, d_valid_r_a, d_valid_r_b, d_valid_r_ha, d_valid_r_hb;
 	assign d_valid = d_valid_r;
 	assign d_warp = q_warp[h_lo_r];
 	assign d_pc = {q_pc[h_hi_r][15:8], q_pc[h_lo_r][7:0]};
@@ -211,11 +211,11 @@ module atg_su_fetch #(
 			localparam integer QB0 = gqs * 6;
 			localparam integer QBW = (QB0 + 6 <= 64) ? 6 : (64 - QB0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* dont_touch = "true" *)
+			
 `endif
 			reg [1:0] fp_sl;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* dont_touch = "true" *)
+			
 `endif
 			reg [1:0] rp_sl;
 			wire ic_rv_s = ic_rv_sl_r[gqs];

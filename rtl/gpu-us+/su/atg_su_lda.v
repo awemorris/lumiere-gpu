@@ -105,7 +105,7 @@ module atg_su_lda #(
 
 	/* The primitive maps. */
 	wire rst_p = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lda0, en_post_lda1, en_post_lda2;
+	reg [15:0] en_post_lda0, en_post_lda1, en_post_lda2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_lda0 <= 16'd0;
@@ -118,7 +118,7 @@ module atg_su_lda #(
 		end
 	end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire scrub_i = scrub;
 	wire [NWARPS*24-1:0] pmap;
@@ -187,10 +187,10 @@ module atg_su_lda #(
 
 	wire scrub_sc, scrub_we, wd_zero_lo, wd_zero_hi;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub_i),           .O(scrub_sc));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub_i),           .O(scrub_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzl  (.I0(scrub_we || sc_on), .O(wd_zero_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wdzh  (.I0(scrub_we || sc_on), .O(wd_zero_hi));
+	LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub_i),           .O(scrub_sc));
+	LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub_i),           .O(scrub_we));
+	LUT1 #(.INIT(2'b10)) u_wdzl  (.I0(scrub_we || sc_on), .O(wd_zero_lo));
+	LUT1 #(.INIT(2'b10)) u_wdzh  (.I0(scrub_we || sc_on), .O(wd_zero_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub_i;
 	assign scrub_we = scrub_i;
@@ -211,10 +211,10 @@ module atg_su_lda #(
 	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
 
 	assign scrub_busy = sc_on;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] t_we_c0, t_we_c1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [AW-1:0] t_wa_r0, t_wa_r1;
+	reg [3:0] t_we_c0, t_we_c1;
+	reg [AW-1:0] t_wa_r0, t_wa_r1;
 	reg sc_last_r;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [15:0] t_wd_lo_r, t_wd_hi_r;
+	(* shreg_extract = "no" *) reg [15:0] t_wd_lo_r, t_wd_hi_r;
 	wire [31:0] t_wd_r = {t_wd_hi_r, t_wd_lo_r};
 	wire wd_zero_b0 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[0];
 	wire wd_zero_b1 = (scrub_i || (sc_on && en_post_lda1[4])) && en_post_lda1[1];
@@ -262,20 +262,20 @@ module atg_su_lda #(
 	end
 
 	/* The read cycle of the group being read: 0 takes a group from x_*. */
-	(* max_fanout = 12 *) reg [PW-1:0] ph;
+	reg [PW-1:0] ph;
 	wire [PW-1:0] ph_next;
 	wire ph_co_unused;
 	am_add #(.W(PW)) u_ph (.a(ph), .b({PW{1'b0}}), .ci(1'b1), .s(ph_next), .co(ph_co_unused));
-	(* max_fanout = 12 *) wire x_ready_w = ph == {PW{1'b0}};
+	wire x_ready_w = ph == {PW{1'b0}};
 	assign x_ready = x_ready_w;
 	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LDA && x_uop[ATG_UOP_WRD];
-	(* max_fanout = 12 *) wire take = mine && x_ready_w;
+	wire take = mine && x_ready_w;
 
 	/* The group's warp, quads' primitives and immediate: from x_* in read cycle 0, then latched. */
-	(* max_fanout = 12 *) reg [WARP_W-1:0] l_warp;
-	(* max_fanout = 12 *) reg [GRP_W-1:0] l_grp;
-	(* max_fanout = 12 *) reg [23:0] l_map;
-	(* max_fanout = 12 *) reg [8:0] l_imm;
+	reg [WARP_W-1:0] l_warp;
+	reg [GRP_W-1:0] l_grp;
+	reg [23:0] l_map;
+	reg [8:0] l_imm;
 	reg [2:0] l_imm_hi;
 	reg l_dyn;
 	reg [NQ*5-1:0] l_xa;
@@ -284,8 +284,8 @@ module atg_su_lda #(
 	genvar glw;
 	generate
 		for (glw = 0; glw < WARP_W; glw = glw + 1) begin : g_buf_xwl
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xwm (.I0(x_warp[glw]), .O(x_warp_map[glw]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xwc (.I0(x_warp[glw]), .O(x_warp_ctl[glw]));
+			LUT1 #(.INIT(2'b10)) u_b_xwm (.I0(x_warp[glw]), .O(x_warp_map[glw]));
+			LUT1 #(.INIT(2'b10)) u_b_xwc (.I0(x_warp[glw]), .O(x_warp_ctl[glw]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -300,8 +300,8 @@ module atg_su_lda #(
 	assign x_warp_map = x_warp;
 	assign x_warp_ctl = x_warp;
 `endif
-	(* max_fanout = 12 *) wire [WARP_W-1:0] c_warp = x_ready_w ? x_warp_ctl : l_warp;
-	(* max_fanout = 12 *) wire [GRP_W-1:0] c_grp = x_ready_w ? x_grp : l_grp;
+	wire [WARP_W-1:0] c_warp = x_ready_w ? x_warp_ctl : l_warp;
+	wire [GRP_W-1:0] c_grp = x_ready_w ? x_grp : l_grp;
 	wire [23:0] c_map;
 	genvar gmn;
 	generate
@@ -319,7 +319,7 @@ module atg_su_lda #(
 			assign c_map[gmn*4 +: 4] = xr_mn ? x_map_n : l_map[gmn*4 +: 4];
 		end
 	endgenerate
-	(* max_fanout = 12 *) wire [8:0] c_imm = x_ready_w ? x_uop[ATG_UOP_IMM +: 9] : l_imm;
+	wire [8:0] c_imm = x_ready_w ? x_uop[ATG_UOP_IMM +: 9] : l_imm;
 	wire [2:0] c_imm_hi = x_ready_w ? x_uop[ATG_UOP_IMM + 9 +: 3] : l_imm_hi;
 	wire c_dyn = x_ready_w ? x_uop[ATG_UOP_SUB] : l_dyn;
 	wire [NQ*5-1:0] c_xa;
@@ -357,13 +357,13 @@ module atg_su_lda #(
 		end
 	end
 
-	(* max_fanout = 12 *) wire [31:0] rword = {25'd0, c_imm[8:2]};
+	wire [31:0] rword = {25'd0, c_imm[8:2]};
 	wire is_pos_w = (c_imm[8:4] == 5'd0);
 	wire rword_ok = is_pos_w || (rword < 4 + VARY_WORDS);
 	wire [6:0] rvary_sub;
 	wire rv_bo_unused;
 	am_sub #(.W(7)) u_rvary (.a(rword[6:0]), .b(7'd4), .bi(1'b0), .d(rvary_sub), .bo(rv_bo_unused));
-	(* max_fanout = 12 *) wire [6:0] rvary = (rword[6:0] >= 7'd4) ? rvary_sub : 7'd0;
+	wire [6:0] rvary = (rword[6:0] >= 7'd4) ? rvary_sub : 7'd0;
 	/* the quad copy 0 reads: group NQ + ph NC (disjoint bits) */
 	wire [31:0] qbase = ({{(32-GRP_W){1'b0}}, c_grp} * NQ) | ({{(32-PW){1'b0}}, ph} * NC);
 
@@ -371,11 +371,11 @@ module atg_su_lda #(
 	reg [NC*32-1:0] rq, rq_pos;
 	reg [NC-1:0] rq_is_pos;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [NC*32-1:0] rq_pipe;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NC-1:0] rq_ok_lo, rq_ok_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rq_ok_p0, rq_ok_p1;
+	reg [NC-1:0] rq_ok_lo, rq_ok_hi;
+	reg [15:0] rq_ok_p0, rq_ok_p1;
 	genvar q;
 	generate
 	for (q = 0; q < NC; q = q + 1) begin : g_copy
@@ -540,7 +540,7 @@ module atg_su_lda #(
 	end
 
 	/* The reads of a group gathered: read cycle p's data is in rq_pipe 3 cycles after ph. */
-	(* shreg_extract = "no", max_fanout = 12 *) reg [PW-1:0] rph_p1, rph_d1, rph_d2, rph;
+	(* shreg_extract = "no" *) reg [PW-1:0] rph_p1, rph_d1, rph_d2, rph;
 	always @(posedge clk or posedge rst_p)
 		if (rst_p) begin
 			rph_p1 <= {PW{1'b0}};
@@ -590,11 +590,11 @@ module atg_su_lda #(
 
 	/* SHORT_LAT stages of the group's control; stage 0 is registered from x_*. */
 	localparam integer N_PVS = (DW / 8 + 7) / 8;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [SHORT_LAT-1:0] pipe_v;
-	(* shreg_extract = "no", keep = "true" *) reg [7:0] pipe_v_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_PVS-1:0] pipe_v_s;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [DW/8-1:0] pv_sl_r;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [EW-2:0] pipe_d [0:SHORT_LAT-1];
+	(* shreg_extract = "no" *) reg [SHORT_LAT-1:0] pipe_v;
+	(* shreg_extract = "no" *) reg [7:0] pipe_v_rep;
+	reg [N_PVS-1:0] pipe_v_s;
+	reg [DW/8-1:0] pv_sl_r;
+	(* shreg_extract = "no" *) reg [EW-2:0] pipe_d [0:SHORT_LAT-1];
 	integer k, kpvs;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -663,7 +663,7 @@ module atg_su_lda #(
 		assign s_data = y_final;
 	end else begin : g_sd_mux
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire [NPHYS*2-1:0] s_val_sl;
 		for (gs = 0; gs < NPHYS*2; gs = gs + 1) begin : g_sd_sl

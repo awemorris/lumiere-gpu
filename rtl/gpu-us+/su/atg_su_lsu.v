@@ -126,9 +126,9 @@ module atg_su_lsu #(
 		LINE_DAT1 = 4'd11, PASS2 = 4'd12, BEAT2 = 4'd13, PREP2 = 4'd14;
 
 	wire rst_p = !rst_n;
-	(* max_fanout = 12 *) reg [3:0] st;
+	reg [3:0] st;
 	wire [3:0] unit;
-	(* max_fanout = 12 *) wire [7:0] op;
+	wire [7:0] op;
 	wire take_lsu_raw = x_valid && (unit == ATG_UNIT_LSU) && (st == IDLE) && (op != ATG_LSU_FENCE);
 	wire [3:0] take_lsu_q;
 	wire prep_lsu_raw = (st == PREP);
@@ -138,14 +138,14 @@ module atg_su_lsu #(
 	genvar gtl;
 	generate
 		for (gtl = 0; gtl < 4; gtl = gtl + 1) begin : g_tk_q
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_q (.I0(take_lsu_raw), .O(take_lsu_q[gtl]));
+			LUT1 #(.INIT(2'b10)) u_buf_tk_q (.I0(take_lsu_raw), .O(take_lsu_q[gtl]));
 		end
 	endgenerate
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pr_lh0 (.I0(prep_lsu_raw), .O(prep_lsu_h0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pr_lh1 (.I0(prep_lsu_raw), .O(prep_lsu_h1));
+	LUT1 #(.INIT(2'b10)) u_buf_pr_lh0 (.I0(prep_lsu_raw), .O(prep_lsu_h0));
+	LUT1 #(.INIT(2'b10)) u_buf_pr_lh1 (.I0(prep_lsu_raw), .O(prep_lsu_h1));
 	for (gtl = 0; gtl < 4; gtl = gtl + 1) begin : g_op_b
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_opb (.I0(x_uop[ATG_UOP_OP + 4 + gtl]), .O(op_ctl_b[gtl]));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_opc (.I0(x_uop[ATG_UOP_OP + 4 + gtl]), .O(op_ctl_c[gtl]));
+		LUT1 #(.INIT(2'b10)) u_opb (.I0(x_uop[ATG_UOP_OP + 4 + gtl]), .O(op_ctl_b[gtl]));
+		LUT1 #(.INIT(2'b10)) u_opc (.I0(x_uop[ATG_UOP_OP + 4 + gtl]), .O(op_ctl_c[gtl]));
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
 	genvar gtl;
@@ -168,26 +168,26 @@ module atg_su_lsu #(
 	assign op_ctl_c    = x_uop[ATG_UOP_OP + 4 +: 4];
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NPHYS-1:0] idle_r, prep_r;
 	reg at_valid_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [ADDR_W-3:0] at_addr_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [31:0] at_a_r, at_b_r;
 	wire [ADDR_W-3:0] at_ad_w;
 	wire [31:0] at_a_w, at_b_w;
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 12 *) reg [31:0] rimm;
+	reg [31:0] rimm;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 12 *) reg [31:0] rimm;
+	reg [31:0] rimm;
 `else
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] rimm_l [0:NPHYS-1];
+	reg [31:0] rimm_l [0:NPHYS-1];
 `endif
 	wire [DW-1:0] radr, rdat, rcmp, res, radr_hi, rdat_hi, x_adr_hi;
 	reg rld64, rsd64, ra64, ratom64;
@@ -196,24 +196,24 @@ module atg_su_lsu #(
 	reg [63:0] lsu_fault_addr_r;
 	reg [WARP_W-1:0] lsu_fault_warp_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [NPHYS-1:0] pend, pend_a, pend_b, pend_be;
-	(* keep = "true" *) reg [NPHYS-1:0] pend_clr, pend_at_ad, pend_at_a, pend_at_b;
+	reg [NPHYS-1:0] pend_clr, pend_at_ad, pend_at_a, pend_at_b;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) reg [NPHYS-1:0] pend_ll0, pend_ll1, pend_ll2, pend_ll3;
+	reg [NPHYS-1:0] pend_ll0, pend_ll1, pend_ll2, pend_ll3;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) reg [NPHYS-1:0] pend_ll0, pend_ll1, pend_ll2, pend_ll3;
+	reg [NPHYS-1:0] pend_ll0, pend_ll1, pend_ll2, pend_ll3;
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [NPHYS-1:0] lhit, lhit_a, lhit_b, lhit_be;
-	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes, cur;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] cur_p0, cur_p1, cur_ll0, cur_ll1, cur_ll2, cur_ll3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_idle_rep, st_wait_rep, st_areq_rep;
-	(* max_fanout = 12 *) reg rwr, rst_w, ratom;
-	(* max_fanout = 12 *) reg [3:0] rsub;
+	reg [NPHYS-1:0] lanes, cur;
+	reg [NPHYS-1:0] cur_p0, cur_p1, cur_ll0, cur_ll1, cur_ll2, cur_ll3;
+	reg [3:0] st_idle_rep, st_wait_rep, st_areq_rep;
+	reg rwr, rst_w, ratom;
+	reg [3:0] rsub;
 	reg [6:0] rrd;
 	reg [WARP_W-1:0] rwarp;
 	reg [GRP_W-1:0] rgrp;
@@ -221,14 +221,14 @@ module atg_su_lsu #(
 	reg [SBE_W:0] rsbe;
 	localparam LA_LO = LA_W / 2;
 	localparam LA_HI = LA_W - LA_LO;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [LA_LO-1:0] cline_lo;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [LA_HI-1:0] cline_hi;
+	(* shreg_extract = "no" *) reg [LA_LO-1:0] cline_lo;
+	(* shreg_extract = "no" *) reg [LA_HI-1:0] cline_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [LA_LO-1:0] dc_line_lo_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [LA_HI-1:0] dc_line_hi_r;
 	wire [LA_W-1:0] cline = {cline_hi, cline_lo};
@@ -240,7 +240,7 @@ module atg_su_lsu #(
 	reg dc_err_r;
 `ifdef SYNTH_KINTEX7
 	localparam integer NG_ERR = (NPHYS >= 4) ? (NPHYS / 4) : 1;
-	(* shreg_extract = "no", dont_touch = "true" *) reg [NG_ERR-1:0] dc_err_g_r;
+	(* shreg_extract = "no" *) reg [NG_ERR-1:0] dc_err_g_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam integer NG_ERR = (NPHYS >= 4) ? (NPHYS / 4) : 1;
 	(* shreg_extract = "no" *) reg [NG_ERR-1:0] dc_err_g_r;
@@ -253,13 +253,13 @@ module atg_su_lsu #(
 	genvar grdw, grdg;
 	generate
 		for (grdg = 0; grdg < 4; grdg = grdg + 1) begin : g_dcrd_g
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrw_g (.I0(dc_rdata_we_raw), .O(dc_rdata_we_g[grdg]));
+			LUT1 #(.INIT(2'b10)) u_dcrw_g (.I0(dc_rdata_we_raw), .O(dc_rdata_we_g[grdg]));
 		end
 		for (grdw = 0; grdw < 2 * WPL; grdw = grdw + 1) begin : g_dcrd_we
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrw (.I0(dc_rdata_we_g[(grdw * 4) / (2 * WPL)]), .O(dc_rdata_we[grdw]));
+			LUT1 #(.INIT(2'b10)) u_dcrw (.I0(dc_rdata_we_g[(grdw * 4) / (2 * WPL)]), .O(dc_rdata_we[grdw]));
 		end
 	endgenerate
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrhc (.I0(dc_rdata_we_raw), .O(dc_rsp_hit_ctl));
+	LUT1 #(.INIT(2'b10)) u_dcrhc (.I0(dc_rdata_we_raw), .O(dc_rsp_hit_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	genvar grdw, grdg;
 	generate
@@ -272,7 +272,7 @@ module atg_su_lsu #(
 	endgenerate
 	assign dc_rsp_hit_ctl = dc_rdata_we_raw;
 `else
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lsu0, en_post_lsu1, en_post_lsu2, en_post_lsu3, en_post_lsu4, en_post_lsu5, en_post_lsu6, en_post_lsu7, en_post_lsu8, en_post_lsu9, en_post_lsu10, en_post_lsu11, en_post_lsu12, en_post_lsu13, en_post_lsu14, en_post_lsu15, en_post_lsu16, en_post_lsu17, en_post_lsu18, en_post_lsu19, en_post_lsu20, en_post_lsu21, en_post_lsu22, en_post_lsu23, en_post_lsu24, en_post_lsu25, en_post_lsu26, en_post_lsu27, en_post_lsu28, en_post_lsu29, en_post_lsu30, en_post_lsu31, en_post_lsu32, en_post_lsu33, en_post_lsu34, en_post_lsu35, en_post_lsu36, en_post_lsu37, en_post_lsu38, en_post_lsu39, en_post_lsu40, en_post_lsu41, en_post_lsu42;
+	reg [15:0] en_post_lsu0, en_post_lsu1, en_post_lsu2, en_post_lsu3, en_post_lsu4, en_post_lsu5, en_post_lsu6, en_post_lsu7, en_post_lsu8, en_post_lsu9, en_post_lsu10, en_post_lsu11, en_post_lsu12, en_post_lsu13, en_post_lsu14, en_post_lsu15, en_post_lsu16, en_post_lsu17, en_post_lsu18, en_post_lsu19, en_post_lsu20, en_post_lsu21, en_post_lsu22, en_post_lsu23, en_post_lsu24, en_post_lsu25, en_post_lsu26, en_post_lsu27, en_post_lsu28, en_post_lsu29, en_post_lsu30, en_post_lsu31, en_post_lsu32, en_post_lsu33, en_post_lsu34, en_post_lsu35, en_post_lsu36, en_post_lsu37, en_post_lsu38, en_post_lsu39, en_post_lsu40, en_post_lsu41, en_post_lsu42;
 	genvar grdw, grdg;
 	generate
 		for (grdg = 0; grdg < 4; grdg = grdg + 1) begin : g_dcrd_g
@@ -290,7 +290,7 @@ module atg_su_lsu #(
 			if (dc_rdata_we[grd])
 				dc_rdata_r[grd*16 +: 16] <= dc_rsp_rdata[grd*16 +: 16];
 	end
-	(* max_fanout = 12 *) reg [LW-1:0] ali;
+	reg [LW-1:0] ali;
 	reg inv_q;
 
 	assign unit = x_uop[ATG_UOP_UNIT +: 4];
@@ -306,33 +306,33 @@ module atg_su_lsu #(
 	genvar gldg;
 	generate
 		for (gldg = 0; gldg < 4; gldg = gldg + 1) begin : g_st_ldat_g
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld0 (.I0(st == LINE_DAT),  .O(st_ldat_g[gldg]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld1 (.I0(st == LINE_DAT1), .O(st_ldat1_g[gldg]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sld2 (.I0(st == LINE_DAT2), .O(st_ldat2_g[gldg]));
+			LUT1 #(.INIT(2'b10)) u_sld0 (.I0(st == LINE_DAT),  .O(st_ldat_g[gldg]));
+			LUT1 #(.INIT(2'b10)) u_sld1 (.I0(st == LINE_DAT1), .O(st_ldat1_g[gldg]));
+			LUT1 #(.INIT(2'b10)) u_sld2 (.I0(st == LINE_DAT2), .O(st_ldat2_g[gldg]));
 		end
 	endgenerate
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_tk_top (.I0(take_lsu_raw), .O(take));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp    (.I0(dc_rdata_we_raw), .O(dc_rsp_valid_pend));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp0   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp1   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp2   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp3   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp4   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_4));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dcrvp5   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_5));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit0    (.I0(st == IDLE && take), .O(st_idle_take_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit1    (.I0(st == IDLE && take), .O(st_idle_take_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit2    (.I0(st == IDLE && take), .O(st_idle_take_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit3    (.I0(st == IDLE && take), .O(st_idle_take_3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit4    (.I0(st == IDLE && take), .O(st_idle_take_4));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_stit5    (.I0(st == IDLE && take), .O(st_idle_take_5));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc0     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc1     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc2     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc3     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc4     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_4));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_aqc5     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_5));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iatm0    (.I0(op == ATG_LSU_ATOM), .O(idle_is_atom_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iatm1    (.I0(op == ATG_LSU_ATOM), .O(idle_is_atom_1));
+	LUT1 #(.INIT(2'b10)) u_b_tk_top (.I0(take_lsu_raw), .O(take));
+	LUT1 #(.INIT(2'b10)) u_dcrvp    (.I0(dc_rdata_we_raw), .O(dc_rsp_valid_pend));
+	LUT1 #(.INIT(2'b10)) u_dcrvp0   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_0));
+	LUT1 #(.INIT(2'b10)) u_dcrvp1   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_1));
+	LUT1 #(.INIT(2'b10)) u_dcrvp2   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_2));
+	LUT1 #(.INIT(2'b10)) u_dcrvp3   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_3));
+	LUT1 #(.INIT(2'b10)) u_dcrvp4   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_4));
+	LUT1 #(.INIT(2'b10)) u_dcrvp5   (.I0(dc_rsp_valid_pend), .O(dc_rsp_valid_pend_5));
+	LUT1 #(.INIT(2'b10)) u_stit0    (.I0(st == IDLE && take), .O(st_idle_take_0));
+	LUT1 #(.INIT(2'b10)) u_stit1    (.I0(st == IDLE && take), .O(st_idle_take_1));
+	LUT1 #(.INIT(2'b10)) u_stit2    (.I0(st == IDLE && take), .O(st_idle_take_2));
+	LUT1 #(.INIT(2'b10)) u_stit3    (.I0(st == IDLE && take), .O(st_idle_take_3));
+	LUT1 #(.INIT(2'b10)) u_stit4    (.I0(st == IDLE && take), .O(st_idle_take_4));
+	LUT1 #(.INIT(2'b10)) u_stit5    (.I0(st == IDLE && take), .O(st_idle_take_5));
+	LUT1 #(.INIT(2'b10)) u_aqc0     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_0));
+	LUT1 #(.INIT(2'b10)) u_aqc1     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_1));
+	LUT1 #(.INIT(2'b10)) u_aqc2     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_2));
+	LUT1 #(.INIT(2'b10)) u_aqc3     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_3));
+	LUT1 #(.INIT(2'b10)) u_aqc4     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_4));
+	LUT1 #(.INIT(2'b10)) u_aqc5     (.I0(st == AREQ && at_valid_r && at_ready), .O(areq_clr_5));
+	LUT1 #(.INIT(2'b10)) u_iatm0    (.I0(op == ATG_LSU_ATOM), .O(idle_is_atom_0));
+	LUT1 #(.INIT(2'b10)) u_iatm1    (.I0(op == ATG_LSU_ATOM), .O(idle_is_atom_1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	genvar gldg;
 	generate
@@ -428,7 +428,7 @@ module atg_su_lsu #(
 	wire is_atom_op = (op == ATG_LSU_ATOM) || (op == ATG_LSU_ATOM64);
 	wire is_a64_op  = (ADDR_W > 32) && ((op == ATG_LSU_ATOM64) || ((is_lw_op || is_sw_op) && (x_uop[ATG_UOP_SUB +: 5] == 5'd2)));
 	wire needs_pass2 = ((op == ATG_LSU_SD64) && is_a64_op) || ((op == ATG_LSU_ATOM64) && (x_uop[ATG_UOP_SUB +: 4] == 4'd10));
-	(* max_fanout = 12 *) wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
+	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
 	/* The lanes' access mask: EXEC for lw/ld.64 and sw.x, side-effect lanes otherwise. */
 	wire use_exec_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_LW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) ||
 	                    (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
@@ -440,7 +440,7 @@ module atg_su_lsu #(
 	wire [NPHYS-1:0] amask = use_exec ? x_mask[NPHYS-1:0] : x_mask[2*NPHYS-1:NPHYS];
 `else
 	wire [3:0] use_exec_g = {4{use_exec_raw}} & en_post_lsu38[3:0];
-	(* keep = "true" *) wire [NPHYS-1:0] amask;
+	wire [NPHYS-1:0] amask;
 	localparam integer N_AM_S = (NPHYS + 1) / 2;
 	genvar gam;
 	generate
@@ -488,8 +488,8 @@ module atg_su_lsu #(
 	wire pend_nz, pend_clr_nz;
 	am_msb #(.W(NPHYS), .SW(LW)) u_lsu_lead     (.a(pend_rev),     .n(pend_rev_n),     .nz(pend_nz));
 	am_msb #(.W(NPHYS), .SW(LW)) u_lsu_lead_clr (.a(pend_clr_rev), .n(pend_clr_rev_n), .nz(pend_clr_nz));
-	(* max_fanout = 12 *) wire [LW:0] lead     = pend_nz     ? {1'b0, ~pend_rev_n}     : NPHYS[LW:0];
-	(* max_fanout = 12 *) wire [LW:0] lead_clr = pend_clr_nz ? {1'b0, ~pend_clr_rev_n} : NPHYS[LW:0];
+	wire [LW:0] lead     = pend_nz     ? {1'b0, ~pend_rev_n}     : NPHYS[LW:0];
+	wire [LW:0] lead_clr = pend_clr_nz ? {1'b0, ~pend_clr_rev_n} : NPHYS[LW:0];
 	wire [NPHYS-1:0] inl = pend & lhit;
 	wire [NPHYS-1:0] line_eq;
 	wire [NPHYS*64-1:0] radr64;
@@ -621,7 +621,7 @@ module atg_su_lsu #(
 	generate
 	for (gop_l = 0; gop_l < NPHYS; gop_l = gop_l + 1) begin : g_buf_opl
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_ae (.I0(at_error), .O(at_err_l[gop_l]));
+		LUT1 #(.INIT(2'b10)) u_b_ae (.I0(at_error), .O(at_err_l[gop_l]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign at_err_l[gop_l] = at_error;
 `else
@@ -674,23 +674,23 @@ module atg_su_lsu #(
 			wire co_hi_unused;
 			am_add #(.W(32)) u_adr_hi (.a(rcmp[la*32 +: 32]), .b({32{rimm_sign}}),
 				.ci(co_lo), .s(x_adr_hi[la*32 +: 32]), .co(co_hi_unused));
-			(* keep = "true" *) wire [N_LEQ-1:0] leq_g;
+			wire [N_LEQ-1:0] leq_g;
 			for (gleq = 0; gleq < N_LEQ; gleq = gleq + 1) begin : g_leq
 				localparam LB_B = gleq * 3;
 				localparam LW_C = (LB_B + 3 <= LA_W) ? 3 : (LA_W - LB_B);
 				assign leq_g[gleq] = (radr64[la*64 + LINE_SHIFT + LB_B +: LW_C] == cline[LB_B +: LW_C]);
 			end
-			(* keep = "true" *) wire leq_lo = &leq_g[N_LEQ/2-1:0];
-			(* keep = "true" *) wire leq_hi = &leq_g[N_LEQ-1:N_LEQ/2];
+			wire leq_lo = &leq_g[N_LEQ/2-1:0];
+			wire leq_hi = &leq_g[N_LEQ-1:N_LEQ/2];
 			assign line_eq[la] = leq_lo && leq_hi;
 
 			wire take_lsu_h = take_lsu_q[(la * 4) / NPHYS];
 			wire prep_lsu_h = (la < NPHYS/2) ? prep_lsu_h0 : prep_lsu_h1;
 			wire prep_wo, prep_adr_h, take_byte_l;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tk_b  (.I0(take_lsu_h), .O(take_byte_l));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pr_wo (.I0(prep_lsu_h), .O(prep_wo));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_pr_ad (.I0(prep_lsu_h), .O(prep_adr_h));
+			LUT1 #(.INIT(2'b10)) u_buf_tk_b  (.I0(take_lsu_h), .O(take_byte_l));
+			LUT1 #(.INIT(2'b10)) u_buf_pr_wo (.I0(prep_lsu_h), .O(prep_wo));
+			LUT1 #(.INIT(2'b10)) u_buf_pr_ad (.I0(prep_lsu_h), .O(prep_adr_h));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign take_byte_l = take_lsu_h;
 			assign prep_wo = prep_lsu_h;
@@ -701,7 +701,7 @@ module atg_su_lsu #(
 			assign prep_adr_h  = prep_r[la];
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* dont_touch = "true" *)
+			
 `endif
 			reg [WW-1:0] rwo_rd_0, rwo_rd_1, rwo_rd_2, rwo_rd_3, rwo_wr_a, rwo_wr_b, rwo_wr_be;
 `ifdef SYNTH_KINTEX7
@@ -733,8 +733,8 @@ module atg_su_lsu #(
 
 			wire at_err_la0, at_err_la1;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_ae0 (.I0(at_err_l[la]), .O(at_err_la0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_ae1 (.I0(at_err_l[la]), .O(at_err_la1));
+			LUT1 #(.INIT(2'b10)) u_b_ae0 (.I0(at_err_l[la]), .O(at_err_la0));
+			LUT1 #(.INIT(2'b10)) u_b_ae1 (.I0(at_err_l[la]), .O(at_err_la1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign at_err_la0 = at_err_l[la];
 			assign at_err_la1 = at_err_l[la];
@@ -777,10 +777,10 @@ module atg_su_lsu #(
 				wire take_radr_h, take_rdat_h, take_rcmp_h, take_res_h, prep_adr_s;
 `ifdef SYNTH_KINTEX7
 				wire take_rd_h, take_cr_h;
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_trd   (.I0(take_byte_l), .O(take_rd_h));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_tcr   (.I0(take_byte_l), .O(take_cr_h));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dcwe  (.I0(dc_we_h_raw), .O(dc_we_h));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dcerr (.I0(dc_err_src),  .O(dc_err_h));
+				LUT1 #(.INIT(2'b10)) u_b_trd   (.I0(take_byte_l), .O(take_rd_h));
+				LUT1 #(.INIT(2'b10)) u_b_tcr   (.I0(take_byte_l), .O(take_cr_h));
+				LUT1 #(.INIT(2'b10)) u_b_dcwe  (.I0(dc_we_h_raw), .O(dc_we_h));
+				LUT1 #(.INIT(2'b10)) u_b_dcerr (.I0(dc_err_src),  .O(dc_err_h));
 				assign take_radr_h = take_rd_h;
 				assign take_rdat_h = take_rd_h;
 				assign take_rcmp_h = take_cr_h;
@@ -797,7 +797,7 @@ module atg_su_lsu #(
 				assign take_res_h  = take_cr_h;
 				assign prep_adr_s  = prep_adr_h;
 `else
-				(* shreg_extract = "no", keep = "true" *) reg dc_err_lh_r;
+				(* shreg_extract = "no" *) reg dc_err_lh_r;
 				wire dc_err_ce_lh = dc_err_ce_g[(la / 2) & 3] && en_post_lsu5[8 + (la % 4)*2 + (gh / 2)];
 				wire dc_err_in_lh = dc_err_in_g[(la / 2) & 3] && en_post_lsu5[la & 15];
 				always @(posedge clk or posedge rst_p) begin
@@ -912,13 +912,13 @@ module atg_su_lsu #(
 				assign hit_raw[gl] = pd_g && lh_g && (rsd64 ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX[WW-1:0]));
 			end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [NPHYS-1:0] sl_hit_0_r, sl_hit_1_r;
 			wire sl_hit_we_0, sl_hit_we_1;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_slhw0 (.I0(st_ldat_g[la / 8]), .O(sl_hit_we_0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_slhw1 (.I0(st_ldat_g[la / 8]), .O(sl_hit_we_1));
+			LUT1 #(.INIT(2'b10)) u_slhw0 (.I0(st_ldat_g[la / 8]), .O(sl_hit_we_0));
+			LUT1 #(.INIT(2'b10)) u_slhw1 (.I0(st_ldat_g[la / 8]), .O(sl_hit_we_1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign sl_hit_we_0 = st_ldat_g[la / 8];
 			assign sl_hit_we_1 = st_ldat_g[la / 8];
@@ -991,18 +991,18 @@ module atg_su_lsu #(
 				end
 			end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [NG_CWD-1:0]   grp_win_0_r, grp_win_1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [NG_CWD*8-1:0] grp_dat_0_r, grp_dat_1_r;
 			wire cwd_dat_we_0a, cwd_dat_we_0b, cwd_dat_we_1a, cwd_dat_we_1b;
 `ifdef SYNTH_KINTEX7
 			wire cwd_dat_we_0, cwd_dat_we_1;
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwe0 (.I0(st_ldat1_g[la / 8]), .O(cwd_dat_we_0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cdwe1 (.I0(st_ldat1_g[la / 8]), .O(cwd_dat_we_1));
+			LUT1 #(.INIT(2'b10)) u_cdwe0 (.I0(st_ldat1_g[la / 8]), .O(cwd_dat_we_0));
+			LUT1 #(.INIT(2'b10)) u_cdwe1 (.I0(st_ldat1_g[la / 8]), .O(cwd_dat_we_1));
 			assign cwd_dat_we_0a = cwd_dat_we_0;
 			assign cwd_dat_we_0b = cwd_dat_we_0;
 			assign cwd_dat_we_1a = cwd_dat_we_1;
@@ -1046,12 +1046,12 @@ module atg_su_lsu #(
 			end
 			wire [15:0] lwd_sl = {lwd_sl_1, lwd_sl_0};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [15:0] cwd_sl;
 			wire cwd_we_sl;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_cwdwe (.I0(st_ldat2_g[la / 8]), .O(cwd_we_sl));
+			LUT1 #(.INIT(2'b10)) u_buf_cwdwe (.I0(st_ldat2_g[la / 8]), .O(cwd_we_sl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign cwd_we_sl = st_ldat2_g[la / 8];
 `else
@@ -1067,31 +1067,31 @@ module atg_su_lsu #(
 			for (gh = 0; gh < 4; gh = gh + 1) begin : g_cbe_w
 				localparam W_IDX = la * 4 + gh;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-				(* dont_touch = "true" *)
+				
 `endif
 				wire [NPHYS-1:0] be_hit;
 				for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_be_l
 					assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (rsd64 ? (rwo_wr_be_bus[gl*WW + 1 +: (WW > 1 ? WW-1 : 1)] == W_IDX[WW-1:1]) : (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]));
 				end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-				(* dont_touch = "true" *)
+				
 `endif
 				wire w_any_hit = |be_hit;
 				assign lbe_sl[gh*4 +: 4] = {4{w_any_hit}};
 			end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [15:0] lbe_sl_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [15:0] cbe_sl;
 			wire lbe_we_sl, cbe_we_sl, rwr_sl;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_lbewe (.I0(st_ldat_g[la & 3]),  .O(lbe_we_sl));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_cbewe (.I0(st_ldat2_g[la & 3]), .O(cbe_we_sl));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rwr   (.I0(rwr),                  .O(rwr_sl));
+			LUT1 #(.INIT(2'b10)) u_buf_lbewe (.I0(st_ldat_g[la & 3]),  .O(lbe_we_sl));
+			LUT1 #(.INIT(2'b10)) u_buf_cbewe (.I0(st_ldat2_g[la & 3]), .O(cbe_we_sl));
+			LUT1 #(.INIT(2'b10)) u_buf_rwr   (.I0(rwr),                  .O(rwr_sl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign lbe_we_sl = st_ldat_g[la & 3];
 			assign cbe_we_sl = st_ldat2_g[la & 3];
@@ -1115,14 +1115,14 @@ module atg_su_lsu #(
 	wire at_cap_ce_raw = ((st == PREP) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
 	wire at_ad_ce_lo, at_ad_ce_hi, at_a_ce_lo, at_a_ce_hi, at_b_ce_b0, at_b_ce_b1, at_b_ce_b2, at_b_ce_b3;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atad_lo (.I0(at_cap_ce_raw), .O(at_ad_ce_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atad_hi (.I0(at_cap_ce_raw), .O(at_ad_ce_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ata_lo  (.I0(at_cap_ce_raw), .O(at_a_ce_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ata_hi  (.I0(at_cap_ce_raw), .O(at_a_ce_hi));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atb_b0  (.I0(at_cap_ce_raw), .O(at_b_ce_b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atb_b1  (.I0(at_cap_ce_raw), .O(at_b_ce_b1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atb_b2  (.I0(at_cap_ce_raw), .O(at_b_ce_b2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_atb_b3  (.I0(at_cap_ce_raw), .O(at_b_ce_b3));
+	LUT1 #(.INIT(2'b10)) u_atad_lo (.I0(at_cap_ce_raw), .O(at_ad_ce_lo));
+	LUT1 #(.INIT(2'b10)) u_atad_hi (.I0(at_cap_ce_raw), .O(at_ad_ce_hi));
+	LUT1 #(.INIT(2'b10)) u_ata_lo  (.I0(at_cap_ce_raw), .O(at_a_ce_lo));
+	LUT1 #(.INIT(2'b10)) u_ata_hi  (.I0(at_cap_ce_raw), .O(at_a_ce_hi));
+	LUT1 #(.INIT(2'b10)) u_atb_b0  (.I0(at_cap_ce_raw), .O(at_b_ce_b0));
+	LUT1 #(.INIT(2'b10)) u_atb_b1  (.I0(at_cap_ce_raw), .O(at_b_ce_b1));
+	LUT1 #(.INIT(2'b10)) u_atb_b2  (.I0(at_cap_ce_raw), .O(at_b_ce_b2));
+	LUT1 #(.INIT(2'b10)) u_atb_b3  (.I0(at_cap_ce_raw), .O(at_b_ce_b3));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign at_ad_ce_lo = at_cap_ce_raw;
 	assign at_ad_ce_hi = at_cap_ce_raw;
@@ -1152,12 +1152,12 @@ module atg_su_lsu #(
 `endif
 	wire lsu_idle_ce_a, lsu_idle_ce_b, lsu_idle_ce_imm0a, lsu_idle_ce_imm0b, lsu_idle_ce_imm1a, lsu_idle_ce_imm1b;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licea   (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_liceb   (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licei0a (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm0a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licei0b (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm0b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licei1a (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm1a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_licei1b (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm1b));
+	LUT1 #(.INIT(2'b10)) u_licea   (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_a));
+	LUT1 #(.INIT(2'b10)) u_liceb   (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_b));
+	LUT1 #(.INIT(2'b10)) u_licei0a (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm0a));
+	LUT1 #(.INIT(2'b10)) u_licei0b (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm0b));
+	LUT1 #(.INIT(2'b10)) u_licei1a (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm1a));
+	LUT1 #(.INIT(2'b10)) u_licei1b (.I0(lsu_idle_ce_raw), .O(lsu_idle_ce_imm1b));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign lsu_idle_ce_a = lsu_idle_ce_raw;
 	assign lsu_idle_ce_b = lsu_idle_ce_raw;
@@ -1176,12 +1176,12 @@ module atg_su_lsu #(
 	wire line_ce_raw = !rst_p && (st == LINE) && (lead != NPHYS[LW:0]);
 	wire line_ce_0, line_ce_1, line_ce_2, line_ce_3, line_ce_0a, line_ce_3a;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce0  (.O(line_ce_0),  .I0(line_ce_raw));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce0a (.O(line_ce_0a), .I0(line_ce_raw));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce1  (.O(line_ce_1),  .I0(line_ce_raw));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce2  (.O(line_ce_2),  .I0(line_ce_raw));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce3  (.O(line_ce_3),  .I0(line_ce_raw));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lce3a (.O(line_ce_3a), .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce0  (.O(line_ce_0),  .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce0a (.O(line_ce_0a), .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce1  (.O(line_ce_1),  .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce2  (.O(line_ce_2),  .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce3  (.O(line_ce_3),  .I0(line_ce_raw));
+	LUT1 #(.INIT(2'h2)) u_buf_lce3a (.O(line_ce_3a), .I0(line_ce_raw));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign line_ce_0 = line_ce_raw;
 	assign line_ce_0a = line_ce_raw;
@@ -1200,8 +1200,8 @@ module atg_su_lsu #(
 	wire line_hit_ce = !rst_p && (st == LINE_HIT);
 	wire line_hit_ce_0, line_hit_ce_1;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lhit0 (.O(line_hit_ce_0), .I0(line_hit_ce));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_buf_lhit1 (.O(line_hit_ce_1), .I0(line_hit_ce));
+	LUT1 #(.INIT(2'h2)) u_buf_lhit0 (.O(line_hit_ce_0), .I0(line_hit_ce));
+	LUT1 #(.INIT(2'h2)) u_buf_lhit1 (.O(line_hit_ce_1), .I0(line_hit_ce));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign line_hit_ce_0 = line_hit_ce;
 	assign line_hit_ce_1 = line_hit_ce;
@@ -1928,18 +1928,18 @@ module atg_su_lsu #(
 			genvar gpb;
 			for (gpb = 0; gpb < 4; gpb = gpb + 1) begin : g_pbuf
 `ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pad0 (.I0(pend_at_ad[B + gpb]), .O(pad_0[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pad1 (.I0(pend_at_ad[B + gpb]), .O(pad_1[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pad2 (.I0(pend_at_ad[B + gpb]), .O(pad_2[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pad3 (.I0(pend_at_ad[B + gpb]), .O(pad_3[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pa0  (.I0(pend_at_a[B + gpb]),  .O(pa_0[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pa1  (.I0(pend_at_a[B + gpb]),  .O(pa_1[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pa2  (.I0(pend_at_a[B + gpb]),  .O(pa_2[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pa3  (.I0(pend_at_a[B + gpb]),  .O(pa_3[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pb0  (.I0(pend_at_b[B + gpb]),  .O(pb_0[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pb1  (.I0(pend_at_b[B + gpb]),  .O(pb_1[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pb2  (.I0(pend_at_b[B + gpb]),  .O(pb_2[gpb]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pb3  (.I0(pend_at_b[B + gpb]),  .O(pb_3[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pad0 (.I0(pend_at_ad[B + gpb]), .O(pad_0[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pad1 (.I0(pend_at_ad[B + gpb]), .O(pad_1[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pad2 (.I0(pend_at_ad[B + gpb]), .O(pad_2[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pad3 (.I0(pend_at_ad[B + gpb]), .O(pad_3[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pa0  (.I0(pend_at_a[B + gpb]),  .O(pa_0[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pa1  (.I0(pend_at_a[B + gpb]),  .O(pa_1[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pa2  (.I0(pend_at_a[B + gpb]),  .O(pa_2[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pa3  (.I0(pend_at_a[B + gpb]),  .O(pa_3[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pb0  (.I0(pend_at_b[B + gpb]),  .O(pb_0[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pb1  (.I0(pend_at_b[B + gpb]),  .O(pb_1[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pb2  (.I0(pend_at_b[B + gpb]),  .O(pb_2[gpb]));
+				LUT1 #(.INIT(2'b10)) u_pb3  (.I0(pend_at_b[B + gpb]),  .O(pb_3[gpb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign pad_0[gpb] = pend_at_ad[B + gpb];
 				assign pad_1[gpb] = pend_at_ad[B + gpb];
@@ -2042,10 +2042,10 @@ module atg_su_lsu #(
 	genvar gatw;
 	generate
 		for (gatw = 0; gatw < NG_AT; gatw = gatw + 1) begin : g_at_win_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_awal (.I0(at_win_a[gatw]), .O(at_win_a_lo[gatw]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_awah (.I0(at_win_a[gatw]), .O(at_win_a_hi[gatw]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_awbl (.I0(at_win_b[gatw]), .O(at_win_b_lo[gatw]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_awbh (.I0(at_win_b[gatw]), .O(at_win_b_hi[gatw]));
+			LUT1 #(.INIT(2'b10)) u_awal (.I0(at_win_a[gatw]), .O(at_win_a_lo[gatw]));
+			LUT1 #(.INIT(2'b10)) u_awah (.I0(at_win_a[gatw]), .O(at_win_a_hi[gatw]));
+			LUT1 #(.INIT(2'b10)) u_awbl (.I0(at_win_b[gatw]), .O(at_win_b_lo[gatw]));
+			LUT1 #(.INIT(2'b10)) u_awbh (.I0(at_win_b[gatw]), .O(at_win_b_hi[gatw]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE

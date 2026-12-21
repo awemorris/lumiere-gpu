@@ -103,30 +103,30 @@ module atg_su_tex #(
 
 	(* fsm_encoding = "none" *) reg [1:0] st;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [1:0] st_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [1:0] st_c;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [1:0] st_d;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4*NQ-1:0] st_idle_ql;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4*NQ-1:0] st_dref_ql;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tex0, en_post_tex1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] en_post_tex_lo, en_post_tex_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [QW-1:0] q_rep_grp [0:7];
+	reg [15:0] en_post_tex0, en_post_tex1;
+	reg [39:0] en_post_tex_lo, en_post_tex_hi;
+	reg [QW-1:0] q_rep_grp [0:7];
 	reg [QW-1:0] q, lastq;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [QW-1:0] q_ctrl;
+	reg [QW-1:0] q_ctrl;
 	reg [NPHYS-1:0] lanes;
 	reg [WARP_W-1:0] warp;
 	reg [GRP_W-1:0] grp;
@@ -183,8 +183,8 @@ module atg_su_tex #(
 	endgenerate
 	wire take_dref_b, take_dref_c;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tdrb (.I0(take_dref), .O(take_dref_b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tdrc (.I0(take_dref), .O(take_dref_c));
+	LUT1 #(.INIT(2'b10)) u_tdrb (.I0(take_dref), .O(take_dref_b));
+	LUT1 #(.INIT(2'b10)) u_tdrc (.I0(take_dref), .O(take_dref_c));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign take_dref_b = take_dref;
 	assign take_dref_c = take_dref;
@@ -211,13 +211,13 @@ module atg_su_tex #(
 `ifdef SYNTH_KINTEX7
 		genvar gqw_l;
 		for (gqw_l = 0; gqw_l < QW; gqw_l = gqw_l + 1) begin : g_q_l_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ql0 (.I0(q[gqw_l]), .O(q_lane_0[gqw_l]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ql1 (.I0(q[gqw_l]), .O(q_lane_1[gqw_l]));
+			LUT1 #(.INIT(2'b10)) u_buf_ql0 (.I0(q[gqw_l]), .O(q_lane_0[gqw_l]));
+			LUT1 #(.INIT(2'b10)) u_buf_ql1 (.I0(q[gqw_l]), .O(q_lane_1[gqw_l]));
 		end
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_til (.I0(take_idle), .O(ti_l));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tdl (.I0(take_dref), .O(td_l));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_thl (.I0(three), .O(th_l));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_cfl (.I0(cform), .O(cf_l));
+		LUT1 #(.INIT(2'b10)) u_buf_til (.I0(take_idle), .O(ti_l));
+		LUT1 #(.INIT(2'b10)) u_buf_tdl (.I0(take_dref), .O(td_l));
+		LUT1 #(.INIT(2'b10)) u_buf_thl (.I0(three), .O(th_l));
+		LUT1 #(.INIT(2'b10)) u_buf_cfl (.I0(cform), .O(cf_l));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		genvar gqw_l;
 		for (gqw_l = 0; gqw_l < QW; gqw_l = gqw_l + 1) begin : g_q_l_buf
@@ -246,15 +246,15 @@ module atg_su_tex #(
 			genvar gqw_s;
 			for (gqw_s = 0; gqw_s < QW; gqw_s = gqw_s + 1) begin : g_q_s_buf
 				wire q_in = (ghw < 5) ? q_lane_0[gqw_s] : q_lane_1[gqw_s];
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_qlo (.I0(q_in), .O(q_sl_lo[gqw_s]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_qhi (.I0(q_in), .O(q_sl_hi[gqw_s]));
+				LUT1 #(.INIT(2'b10)) u_buf_qlo (.I0(q_in), .O(q_sl_lo[gqw_s]));
+				LUT1 #(.INIT(2'b10)) u_buf_qhi (.I0(q_in), .O(q_sl_hi[gqw_s]));
 			end
 			genvar gq_b;
 			for (gq_b = 0; gq_b < NQ; gq_b = gq_b + 1) begin : g_q_ctl_buf
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tis (.I0(ti_l), .O(ti_s[gq_b]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_tds (.I0(td_l), .O(td_s[gq_b]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ths (.I0(th_l), .O(th_s[gq_b]));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_cfs (.I0(cf_l), .O(cf_s[gq_b]));
+				LUT1 #(.INIT(2'b10)) u_buf_tis (.I0(ti_l), .O(ti_s[gq_b]));
+				LUT1 #(.INIT(2'b10)) u_buf_tds (.I0(td_l), .O(td_s[gq_b]));
+				LUT1 #(.INIT(2'b10)) u_buf_ths (.I0(th_l), .O(th_s[gq_b]));
+				LUT1 #(.INIT(2'b10)) u_buf_cfs (.I0(cf_l), .O(cf_s[gq_b]));
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			genvar gqw_s;
@@ -336,15 +336,15 @@ module atg_su_tex #(
 	assign tx_last = last && q == lastq;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire take_idle_a = !rst_p && take_idle;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire take_idle_b = !rst_p && take_idle;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire take_idle_c = !rst_p && take_idle;
 

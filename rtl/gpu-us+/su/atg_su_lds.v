@@ -107,9 +107,9 @@ module atg_su_lds #(
 	wire rst_p = !rst_n;
 	wire scrub_sc, scrub_we, scrub_ctl;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub), .O(scrub_sc));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub), .O(scrub_we));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_scctl (.I0(scrub), .O(scrub_ctl));
+	LUT1 #(.INIT(2'b10)) u_scsc  (.I0(scrub), .O(scrub_sc));
+	LUT1 #(.INIT(2'b10)) u_scwe  (.I0(scrub), .O(scrub_we));
+	LUT1 #(.INIT(2'b10)) u_scctl (.I0(scrub), .O(scrub_ctl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign scrub_sc = scrub;
 	assign scrub_we = scrub;
@@ -119,10 +119,10 @@ module atg_su_lds #(
 	assign scrub_we  = scrub && en_post_lds6[12];
 	assign scrub_ctl = scrub && en_post_lds6[13];
 `endif
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds0, en_post_lds1, en_post_lds2, en_post_lds3, en_post_lds4, en_post_lds5, en_post_lds6;
+	reg [15:0] en_post_lds0, en_post_lds1, en_post_lds2, en_post_lds3, en_post_lds4, en_post_lds5, en_post_lds6;
 	wire scrub_li = scrub && en_post_lds6[14];
 	wire scrub_wd = scrub && en_post_lds6[15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_lds7, en_post_lds8, en_post_lds9;
+	reg [15:0] en_post_lds7, en_post_lds8, en_post_lds9;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_lds7 <= 16'd0;
@@ -134,9 +134,9 @@ module atg_su_lds #(
 			en_post_lds9 <= 16'hFFFF;
 		end
 	end
-	(* max_fanout = 12 *) reg [2:0] st;
-	(* max_fanout = 12 *) reg ram_we_r;
-	(* max_fanout = 12 *) wire mine;
+	reg [2:0] st;
+	reg ram_we_r;
+	wire mine;
 	wire sc_on, sc_on2, sc_on3;
 	wire lds_take_raw = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r;
 	wire lds_take_g0  = !scrub_ctl && !sc_on && (st == IDLE) && mine && !ram_we_r && en_post_lds0[10];
@@ -147,9 +147,9 @@ module atg_su_lds #(
 	wire lds_idle_chk_1 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[13];
 	wire lds_idle_chk_2 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[14];
 	wire lds_idle_chk_3 = (st == IDLE) && mine && !ram_we_r && en_post_lds0[15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] st_idle_m, st_beat_m, ram_we_m;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] lds_idle_a;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] lds_idle_d, lds_idle_c, lds_idle_r;
+	reg [NPHYS-1:0] st_idle_m, st_beat_m, ram_we_m;
+	reg [NPHYS-1:0] lds_idle_a;
+	reg [NPHYS*4-1:0] lds_idle_d, lds_idle_c, lds_idle_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_lds0 <= 16'd0;
@@ -171,52 +171,52 @@ module atg_su_lds #(
 	end
 	wire [NPHYS*AW-1:0] radr;
 	wire [DW-1:0] rdat, rcmp, res;
-	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes;
+	reg [NPHYS-1:0] lanes;
 	(* shreg_extract = "no" *) reg [15:0] atom_b_lo, atom_b_hi, atom_c_lo, atom_c_hi;
 	wire [31:0] atom_b = {atom_b_hi, atom_b_lo};
 	wire [31:0] atom_c = {atom_c_hi, atom_c_lo};
-	(* max_fanout = 12 *) reg rsts, ratom, rwrd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg ratom_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] ratom_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_acc_v;
-	(* max_fanout = 12 *) reg [2:0] aph;
-	(* max_fanout = 12 *) reg [3:0] rsub;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rsub_w0, rsub_w1, rsub_w2, rsub_w3, rsub_a0, rsub_a1, rsub_a2, rsub_a3, rsub_s0, rsub_s1, rsub_s2, rsub_s3, rsub_s4, rsub_s5, rsub_s6, rsub_s7;
+	reg rsts, ratom, rwrd;
+	reg ratom_b;
+	reg [4:0] ratom_v;
+	reg [3:0] st_acc_v;
+	reg [2:0] aph;
+	reg [3:0] rsub;
+	reg [3:0] rsub_w0, rsub_w1, rsub_w2, rsub_w3, rsub_a0, rsub_a1, rsub_a2, rsub_a3, rsub_s0, rsub_s1, rsub_s2, rsub_s3, rsub_s4, rsub_s5, rsub_s6, rsub_s7;
 	reg [6:0] rrd;
 	reg [WARP_W-1:0] rwarp;
 	reg [GRP_W-1:0] rgrp;
 	reg rlast;
 	reg [SBE_W:0] rsbe;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [LW-1:0] li, pli_1, pli_2, pli_3;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_radr, li_lane, li_lane1, li_lane2, li_lane3, li_lane4, li_atom;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rdat_s0, li_rdat_s1, li_rdat_s2, li_rdat_s3, li_rdat_s4, li_rdat_s5, li_rdat_s6, li_rdat_s7;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rdat_s8, li_rdat_s9, li_rdat_s10, li_rdat_s11, li_rdat_s12, li_rdat_s13, li_rdat_s14, li_rdat_s15;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rcmp_s0, li_rcmp_s1, li_rcmp_s2, li_rcmp_s3, li_rcmp_s4, li_rcmp_s5, li_rcmp_s6, li_rcmp_s7;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [LW-1:0] li_rcmp_s8, li_rcmp_s9, li_rcmp_s10, li_rcmp_s11, li_rcmp_s12, li_rcmp_s13, li_rcmp_s14, li_rcmp_s15;
+	(* shreg_extract = "no" *) reg [LW-1:0] li, pli_1, pli_2, pli_3;
+	(* shreg_extract = "no" *) reg [LW-1:0] li_radr, li_lane, li_lane1, li_lane2, li_lane3, li_lane4, li_atom;
+	(* shreg_extract = "no" *) reg [LW-1:0] li_rdat_s0, li_rdat_s1, li_rdat_s2, li_rdat_s3, li_rdat_s4, li_rdat_s5, li_rdat_s6, li_rdat_s7;
+	(* shreg_extract = "no" *) reg [LW-1:0] li_rdat_s8, li_rdat_s9, li_rdat_s10, li_rdat_s11, li_rdat_s12, li_rdat_s13, li_rdat_s14, li_rdat_s15;
+	(* shreg_extract = "no" *) reg [LW-1:0] li_rcmp_s0, li_rcmp_s1, li_rcmp_s2, li_rcmp_s3, li_rcmp_s4, li_rcmp_s5, li_rcmp_s6, li_rcmp_s7;
+	(* shreg_extract = "no" *) reg [LW-1:0] li_rcmp_s8, li_rcmp_s9, li_rcmp_s10, li_rcmp_s11, li_rcmp_s12, li_rcmp_s13, li_rcmp_s14, li_rcmp_s15;
 	reg [NPHYS-1:0] li_radr_oh;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [NPHYS-1:0] li_radr_oh_hi;
 	reg sc_done_r, sc_done_addr_r;
 	reg [31:0] asum_r, w_other_r;
-	(* shreg_extract = "no", max_fanout = 12 *) reg pval_1, pval_2, pval_3;
+	(* shreg_extract = "no" *) reg pval_1, pval_2, pval_3;
 	reg [AW-1:0] ram_addr_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ram_we_b;
+	reg [3:0] ram_we_b;
 	wire [31:0] ram_wd_r;
 	reg [31:0] q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [31:0] q_pipe;
 
 	assign mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_LDS;
-	(* max_fanout = 12 *) wire is_sts = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_STS;
-	(* max_fanout = 12 *) wire is_atom = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_ATOM;
+	wire is_sts = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_STS;
+	wire is_atom = x_uop[ATG_UOP_OP +: 8] == ATG_LDS_ATOM;
 	wire use_xmask_hi_a = (is_sts || is_atom) && en_post_lds5[8];
 	wire [NPHYS-1:0] xl = use_xmask_hi_a ? x_mask[2*NPHYS-1:NPHYS] : x_mask[NPHYS-1:0];
 	wire xl_zero = (is_sts || is_atom) ? (x_mask[2*NPHYS-1:NPHYS] == {NPHYS{1'b0}}) : (x_mask[NPHYS-1:0] == {NPHYS{1'b0}});
-	(* max_fanout = 12 *) wire [31:0] imm = is_atom ? 32'd0 : x_uop[ATG_UOP_IMM +: 32];
+	wire [31:0] imm = is_atom ? 32'd0 : x_uop[ATG_UOP_IMM +: 32];
 	/* Lane li's word address (parallel 4-lane group tree using pre-decoded 1-hot li_radr_oh). */
 	localparam integer NG_ADR = (NPHYS >= 32) ? 8 : (NPHYS >= 16) ? 4 : (NPHYS >= 8) ? 2 : 1;
 	wire [NG_ADR*AW-1:0] a_grp;
@@ -242,8 +242,8 @@ module atg_su_lds #(
 		for (ga = 0; ga < NG_ADR; ga = ga + 1)
 			a_mux = a_mux | a_grp[ga*AW +: AW];
 	end
-	(* max_fanout = 12 *) wire [AW-1:0] a = a_mux;
-	(* max_fanout = 12 *) wire lane_on   = lanes[li_lane];
+	wire [AW-1:0] a = a_mux;
+	wire lane_on   = lanes[li_lane];
 	wire lane_on_b = lanes[li_lane1];
 	wire lane_on_d = lanes[li_lane2];
 	wire lane_on_c = lanes[li_lane3];
@@ -272,11 +272,11 @@ module atg_su_lds #(
 	wire [15:0] asum_lo_s, asum_hi_s;
 	wire        asum_lo_co, asum_hi_co_unused;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg  [15:0] asum_lo_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg         asum_cy_r;
 	wire [7:0] atom_is_sub_n = {
@@ -358,11 +358,11 @@ module atg_su_lds #(
 	wire [AW+1:0] imm_raw = is_atom ? {(AW+2){1'b0}} : x_uop[ATG_UOP_IMM +: AW+2];
 	wire [AW+1:0] imm_hi  = imm_raw & {en_post_lds0[AW+1:0]};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire lds_atom_base_lo = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3) && en_post_lds9[8];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire lds_atom_base_hi = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3) && en_post_lds9[9];
 	wire [NPHYS*AW-1:0] xadr;
@@ -373,7 +373,7 @@ module atg_su_lds #(
 `ifdef SYNTH_KINTEX7
 			genvar gbimm;
 			for (gbimm = 0; gbimm < AW+2; gbimm = gbimm + 1) begin : g_buf_imm
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_imm (.I0(imm[gbimm]), .O(imm_l[gbimm]));
+				LUT1 #(.INIT(2'b10)) u_buf_imm (.I0(imm[gbimm]), .O(imm_l[gbimm]));
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			genvar gbimm;
@@ -440,7 +440,7 @@ module atg_su_lds #(
 			wire wr_atom_en_1 = st_acc_v[1] && atom_active_b && (aph == 3'd4) && en_post_lds2[8 + glh];
 			wire [7:0] w_atom_b = is_addsub_b ? asum_r[glh*8 +: 8] : w_other_r[glh*8 +: 8];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* shreg_extract = "no", dont_touch = "true" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg [7:0] ram_wd_b_r;
 			always @(posedge clk or posedge rst_p) begin
@@ -471,7 +471,7 @@ module atg_su_lds #(
 	genvar gli;
 	generate
 		for (gli = 0; gli < LW; gli = gli + 1) begin : g_libuf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_lib (.I0(li_next[gli]), .O(li_next_b[gli]));
+			LUT1 #(.INIT(2'b10)) u_lib (.I0(li_next[gli]), .O(li_next_b[gli]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -901,7 +901,7 @@ module atg_su_lds #(
 	/* Port B: Registered read + dedicated fabric output register mesh_rd_data_r (Rule 4). */
 	reg [31:0] mesh_rd_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [31:0] mesh_rd_data_r;
 	always @(posedge clk) begin

@@ -83,7 +83,7 @@ module atg_su_dcache #(
 	localparam N_TEQ = (TW + 2) / 3;
 
 	wire rst_p = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_dc0, en_post_dc1, en_post_dc2;
+	reg [15:0] en_post_dc0, en_post_dc1, en_post_dc2;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_dc0 <= 16'd0;
@@ -95,15 +95,15 @@ module atg_su_dcache #(
 			en_post_dc2 <= 16'hFFFF;
 		end
 	end
-	(* max_fanout = 12 *) reg [2:0] st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_idle_ctl, st_mreq_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_resp_ctl, st_hwait_ctl, st_mwait_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] st_mreq_cap;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BSL-1:0] st_idle_bs, st_mwait_bs;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BSL-1:0] q_write_bs;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] q_write_h;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [V_SL-1:0] st_mwait_v, q_write_v, q_drop_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_NSL-1:0] r_hit_n;
+	reg [2:0] st;
+	reg [4:0] st_idle_ctl, st_mreq_ctl;
+	reg [7:0] st_resp_ctl, st_hwait_ctl, st_mwait_ctl;
+	reg [11:0] st_mreq_cap;
+	reg [N_BSL-1:0] st_idle_bs, st_mwait_bs;
+	reg [N_BSL-1:0] q_write_bs;
+	reg [3:0] q_write_h;
+	reg [V_SL-1:0] st_mwait_v, q_write_v, q_drop_v;
+	reg [N_NSL-1:0] r_hit_n;
 	wire [NL-1:0] valid;
 	reg [TW0-1:0] tags_0 [0:NL-1];
 	reg [TW1-1:0] tags_1 [0:NL-1];
@@ -112,18 +112,18 @@ module atg_su_dcache #(
 	(* ram_style = "block" *) reg [LB_HALF-1:0] data_lo [0:NL-1];
 	(* ram_style = "block" *) reg [LB_HALF-1:0] data_hi [0:NL-1];
 	/* The request in progress. */
-	(* max_fanout = 12 *) reg q_write, q_drop;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [LA_LO-1:0] q_line_lo;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [LA_HI-1:0] q_line_hi;
+	reg q_write, q_drop;
+	(* shreg_extract = "no" *) reg [LA_LO-1:0] q_line_lo;
+	(* shreg_extract = "no" *) reg [LA_HI-1:0] q_line_hi;
 	wire [LA_W-1:0] q_line = {q_line_hi, q_line_lo};
-	(* keep = "true", max_fanout = 12 *) reg [IW-1:0] q_idx_d_lo, q_idx_d_hi;
-	(* keep = "true", max_fanout = 12 *) reg [IW-1:0] q_idx_r0_r, q_idx_r1_r, q_idx_r2_r, q_idx_r3_r;
-	(* keep = "true", max_fanout = 12 *) reg [IW-1:0] q_idx_w0_r, q_idx_w1_r, q_idx_w2_r, q_idx_w3_r;
+	reg [IW-1:0] q_idx_d_lo, q_idx_d_hi;
+	reg [IW-1:0] q_idx_r0_r, q_idx_r1_r, q_idx_r2_r, q_idx_r3_r;
+	reg [IW-1:0] q_idx_w0_r, q_idx_w1_r, q_idx_w2_r, q_idx_w3_r;
 	wire [LINE_BYTES-1:0] q_be;
 	wire [LB-1:0] q_wdata;
-	(* max_fanout = 12 *) reg [7:0] q_tag;
+	reg [7:0] q_tag;
 	/* The response. */
-	(* max_fanout = 12 *) reg r_write, r_error;
+	reg r_write, r_error;
 	wire [LB-1:0] r_rdata;
 
 	wire [LA_W-1:0] u_req_line_tag;
@@ -133,12 +133,12 @@ module atg_su_dcache #(
 	genvar grl;
 	generate
 		for (grl = 0; grl < LA_W; grl = grl + 1) begin : g_buf_rl
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_tag (.I0(u_req_line[grl]), .O(u_req_line_tag[grl]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_reg (.I0(u_req_line[grl]), .O(u_req_line_reg[grl]));
+			LUT1 #(.INIT(2'b10)) u_b_tag (.I0(u_req_line[grl]), .O(u_req_line_tag[grl]));
+			LUT1 #(.INIT(2'b10)) u_b_reg (.I0(u_req_line[grl]), .O(u_req_line_reg[grl]));
 		end
 		for (grl = 0; grl < IW; grl = grl + 1) begin : g_buf_v
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_v0 (.I0(u_req_line[grl]), .O(u_idx_v0[grl]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_v1 (.I0(u_req_line[grl]), .O(u_idx_v1[grl]));
+			LUT1 #(.INIT(2'b10)) u_b_v0 (.I0(u_req_line[grl]), .O(u_idx_v0[grl]));
+			LUT1 #(.INIT(2'b10)) u_b_v1 (.I0(u_req_line[grl]), .O(u_idx_v1[grl]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -160,10 +160,10 @@ module atg_su_dcache #(
 	assign u_idx_v1 = u_req_line[IW-1:0];
 `endif
 
-	(* keep = "true" *) wire [IW-1:0] u_idx_0 = u_req_line_tag[IW-1:0];
-	(* keep = "true" *) wire [IW-1:0] u_idx_1 = u_req_line_tag[IW-1:0];
-	(* keep = "true" *) wire [IW-1:0] u_idx_2 = u_req_line_tag[IW-1:0];
-	(* keep = "true" *) wire [IW-1:0] u_idx_3 = u_req_line_tag[IW-1:0];
+	wire [IW-1:0] u_idx_0 = u_req_line_tag[IW-1:0];
+	wire [IW-1:0] u_idx_1 = u_req_line_tag[IW-1:0];
+	wire [IW-1:0] u_idx_2 = u_req_line_tag[IW-1:0];
+	wire [IW-1:0] u_idx_3 = u_req_line_tag[IW-1:0];
 	wire [TW-1:0] u_tag_rd = {tags_3[u_idx_3], tags_2[u_idx_2], tags_1[u_idx_1], tags_0[u_idx_0]};
 	wire [TW-1:0] u_tag_in = u_req_line_tag[LA_W-1:IW];
 	wire [LA_W-1:0] q_line_tag, q_line_mreq;
@@ -172,14 +172,14 @@ module atg_su_dcache #(
 	genvar gqb;
 	generate
 		for (gqb = 0; gqb < LA_W; gqb = gqb + 1) begin : g_ql_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ql_m (.I0(q_line[gqb]), .O(q_line_mreq[gqb]));
+			LUT1 #(.INIT(2'b10)) u_ql_m (.I0(q_line[gqb]), .O(q_line_mreq[gqb]));
 		end
 		for (gqb = 0; gqb < TW; gqb = gqb + 1) begin : g_qt_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ql_t (.I0(q_line[IW+gqb]), .O(q_line_tag[IW+gqb]));
+			LUT1 #(.INIT(2'b10)) u_ql_t (.I0(q_line[IW+gqb]), .O(q_line_tag[IW+gqb]));
 		end
 		for (gqb = 0; gqb < IW; gqb = gqb + 1) begin : g_qi_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qi_r (.I0(q_line[gqb]), .O(q_idx_v_rd[gqb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qi_w (.I0(q_line[gqb]), .O(q_idx_v_wr[gqb]));
+			LUT1 #(.INIT(2'b10)) u_qi_r (.I0(q_line[gqb]), .O(q_idx_v_rd[gqb]));
+			LUT1 #(.INIT(2'b10)) u_qi_w (.I0(q_line[gqb]), .O(q_idx_v_wr[gqb]));
 		end
 	endgenerate
 	assign q_line_tag[IW-1:0] = q_idx_v_rd;
@@ -204,13 +204,13 @@ module atg_su_dcache #(
 	assign q_idx_v_rd  = q_line[IW-1:0];
 	assign q_idx_v_wr  = q_line[IW-1:0];
 `endif
-	(* keep = "true", max_fanout = 12 *) wire [IW-1:0] q_idx_v = q_idx_v_rd;
+	wire [IW-1:0] q_idx_v = q_idx_v_rd;
 	wire [TW-1:0] q_tag_rd = {tags_3[q_idx_r3_r], tags_2[q_idx_r2_r], tags_1[q_idx_r1_r], tags_0[q_idx_r0_r]};
 	wire [TW-1:0] q_tag_in = q_line_tag[LA_W-1:IW];
 
 	/* Pure-LUT 3-bit chunk tag comparators (0 CARRY4s, 2 LUT levels) */
-	(* keep = "true" *) wire [N_TEQ-1:0] u_teq_g;
-	(* keep = "true" *) wire [N_TEQ-1:0] q_teq_g;
+	wire [N_TEQ-1:0] u_teq_g;
+	wire [N_TEQ-1:0] q_teq_g;
 	genvar gteq;
 	generate
 		for (gteq = 0; gteq < N_TEQ; gteq = gteq + 1) begin : g_teq
@@ -223,11 +223,11 @@ module atg_su_dcache #(
 	wire [V_SL-1:0] val_u_g, val_q_g;
 	wire val_u = (V_SL > 1) ? val_u_g[u_req_line[IW-1:3]] : val_u_g[0];
 	wire val_q = (V_SL > 1) ? val_q_g[q_idx_r0_r[IW-1:3]] : val_q_g[0];
-	(* keep = "true" *) wire u_hit_lo = val_u && (&u_teq_g[N_TEQ/2-1:0]);
-	(* keep = "true" *) wire u_hit_hi = &u_teq_g[N_TEQ-1:N_TEQ/2];
+	wire u_hit_lo = val_u && (&u_teq_g[N_TEQ/2-1:0]);
+	wire u_hit_hi = &u_teq_g[N_TEQ-1:N_TEQ/2];
 	wire u_hit = u_hit_lo && u_hit_hi;
-	(* keep = "true" *) wire q_hit_lo = val_q && (&q_teq_g[N_TEQ/2-1:0]);
-	(* keep = "true" *) wire q_hit_hi = &q_teq_g[N_TEQ-1:N_TEQ/2];
+	wire q_hit_lo = val_q && (&q_teq_g[N_TEQ/2-1:0]);
+	wire q_hit_hi = &q_teq_g[N_TEQ-1:N_TEQ/2];
 	wire q_hit = q_hit_lo && q_hit_hi;
 	wire unused_uv_pair = &{1'b0, u_idx_v0, u_idx_v1, q_idx_v};
 	wire u_req_valid_ctl;
@@ -247,19 +247,19 @@ module atg_su_dcache #(
 	assign u_req_valid_sl1 = u_req_valid;
 `endif
 
-	(* keep = "true", max_fanout = 12 *) wire take = st == IDLE && u_req_valid_ctl;
-	(* keep = "true", max_fanout = 12 *) wire take_d_lo = (st == IDLE) && u_req_valid_ctl;
-	(* keep = "true", max_fanout = 12 *) wire take_d_hi = (st == IDLE) && u_req_valid_ctl;
+	wire take = st == IDLE && u_req_valid_ctl;
+	wire take_d_lo = (st == IDLE) && u_req_valid_ctl;
+	wire take_d_hi = (st == IDLE) && u_req_valid_ctl;
 
 	/* The data are read synchronously (block RAM): d_q is the request's
 	 * line, read when it is taken; d_q_pipe is the dedicated fabric output
 	 * register (Rule 4: 0 LUTs after BRAM DOUT). */
 	reg [LB_HALF-1:0] d_q_lo, d_q_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [LB-1:0] d_q_pipe;
-	(* max_fanout = 12 *) reg r_hit;	/* the response is d_q_pipe (a read hit) */
+	reg r_hit;	/* the response is d_q_pipe (a read hit) */
 	always @(posedge clk)
 		if (take_d_lo)
 			d_q_lo <= data_lo[u_req_line[IW-1:0]];
@@ -276,14 +276,14 @@ module atg_su_dcache #(
 	wire mrspv_ctl, mrspv_sl0, mrspv_sl1, mrspv_v0, mrspv_v1;
 	wire inv_ctl, inv_v0, inv_v1;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_c  (.I0(m_rsp_valid), .O(mrspv_ctl));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_s0 (.I0(m_rsp_valid), .O(mrspv_sl0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_s1 (.I0(m_rsp_valid), .O(mrspv_sl1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_v0 (.I0(m_rsp_valid), .O(mrspv_v0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_mrv_v1 (.I0(m_rsp_valid), .O(mrspv_v1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_c  (.I0(inv),         .O(inv_ctl));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v0 (.I0(inv),         .O(inv_v0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_inv_v1 (.I0(inv),         .O(inv_v1));
+	LUT1 #(.INIT(2'b10)) u_mrv_c  (.I0(m_rsp_valid), .O(mrspv_ctl));
+	LUT1 #(.INIT(2'b10)) u_mrv_s0 (.I0(m_rsp_valid), .O(mrspv_sl0));
+	LUT1 #(.INIT(2'b10)) u_mrv_s1 (.I0(m_rsp_valid), .O(mrspv_sl1));
+	LUT1 #(.INIT(2'b10)) u_mrv_v0 (.I0(m_rsp_valid), .O(mrspv_v0));
+	LUT1 #(.INIT(2'b10)) u_mrv_v1 (.I0(m_rsp_valid), .O(mrspv_v1));
+	LUT1 #(.INIT(2'b10)) u_inv_c  (.I0(inv),         .O(inv_ctl));
+	LUT1 #(.INIT(2'b10)) u_inv_v0 (.I0(inv),         .O(inv_v0));
+	LUT1 #(.INIT(2'b10)) u_inv_v1 (.I0(inv),         .O(inv_v1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign mrspv_ctl = m_rsp_valid;
 	assign mrspv_sl0 = m_rsp_valid;
@@ -356,11 +356,11 @@ module atg_su_dcache #(
 			end
 			assign val_q_g[gvs] = valid[gvs*V_SW + q_idx_v_sl_r[2:0]];
 			wire [35:0] q_idx_pad = {{(36-IW){1'b0}}, q_idx_v_sl_r};
-			(* keep = "true", max_fanout = 12 *) wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
+			wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
 				(q_idx_pad[35:3] == gvs);
 			wire inv_v_sl;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ivsl (.I0((gvs < (V_SL / 2)) ? inv_v0 : inv_v1), .O(inv_v_sl));
+			LUT1 #(.INIT(2'b10)) u_ivsl (.I0((gvs < (V_SL / 2)) ? inv_v0 : inv_v1), .O(inv_v_sl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign inv_v_sl = (gvs < (V_SL / 2)) ? inv_v0 : inv_v1;
 `else
@@ -382,7 +382,7 @@ module atg_su_dcache #(
 	endgenerate
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg wr_tag_pend_0, wr_tag_pend_1, wr_tag_pend_2, wr_tag_pend_3;
 	/* One write enable a RAM: a plain register, so that each RAM is written as a whole line
@@ -428,12 +428,12 @@ module atg_su_dcache #(
 
 	wire dc_idle_ce_0, dc_idle_ce_1, dc_idle_ce_2, dc_idle_ce_3, dc_idle_ce_4, dc_idle_ce_5;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce0 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce1 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce2 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce3 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce4 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_4));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_dce5 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_5));
+	LUT1 #(.INIT(2'b10)) u_dce0 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_0));
+	LUT1 #(.INIT(2'b10)) u_dce1 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_1));
+	LUT1 #(.INIT(2'b10)) u_dce2 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_2));
+	LUT1 #(.INIT(2'b10)) u_dce3 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_3));
+	LUT1 #(.INIT(2'b10)) u_dce4 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_4));
+	LUT1 #(.INIT(2'b10)) u_dce5 (.I0((st == IDLE) && u_req_valid_ctl), .O(dc_idle_ce_5));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign dc_idle_ce_0 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[9];
 	assign dc_idle_ce_1 = (st == IDLE) && u_req_valid_ctl && en_post_dc1[10];
@@ -459,7 +459,7 @@ module atg_su_dcache #(
 		take_a && en_post_dc2[1],
 		take_a && en_post_dc2[0]
 	};
-	(* keep = "true" *) wire [3:0] take_bs = {
+	wire [3:0] take_bs = {
 		take_b && en_post_dc2[7],
 		take_b && en_post_dc2[6],
 		take_b && en_post_dc2[5],
@@ -467,13 +467,13 @@ module atg_su_dcache #(
 	};
 	wire mreq_go = (st == MREQ) && m_req_ready;
 	wire mrsp_go = (st == MWAIT) && mrspv_ctl;
-	(* keep = "true" *) wire [3:0] mreq_go_bs = {
+	wire [3:0] mreq_go_bs = {
 		mreq_go && en_post_dc2[11],
 		mreq_go && en_post_dc2[10],
 		mreq_go && en_post_dc2[9],
 		mreq_go && en_post_dc2[8]
 	};
-	(* keep = "true" *) wire [3:0] mrsp_go_bs = {
+	wire [3:0] mrsp_go_bs = {
 		mrsp_go && en_post_dc2[15],
 		mrsp_go && en_post_dc2[14],
 		mrsp_go && en_post_dc2[13],

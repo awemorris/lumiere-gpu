@@ -108,21 +108,21 @@ module atg_su_sched #(
 	wire [15:0] st_wdata_m1;
 	wire wdata_m1_bo_unused;
 	am_sub #(.W(16)) u_wdata_m1 (.a(st_wdata[15:0]), .b(16'd0), .bi(1'b1), .d(st_wdata_m1), .bo(wdata_m1_bo_unused));
-	(* keep = "true" *) wire we_vs_lo = st_we && (st_idx == GHCI_S_VS_BASE);
-	(* keep = "true" *) wire we_vs_hi = st_we && (st_idx == GHCI_S_VS_BASE);
-	(* keep = "true" *) wire we_fs_lo = st_we && (st_idx == GHCI_S_FS_BASE);
-	(* keep = "true" *) wire we_fs_hi = st_we && (st_idx == GHCI_S_FS_BASE);
-	(* keep = "true" *) wire we_cs_lo = st_we && (st_idx == GHCI_S_CS_BASE);
-	(* keep = "true" *) wire we_cs_hi = st_we && (st_idx == GHCI_S_CS_BASE);
-	(* keep = "true" *) wire we_wg_x  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_wg_y  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_wg_z  = st_we && (st_idx == GHCI_S_WG_SIZE);
-	(* keep = "true" *) wire we_gx    = st_we && (st_idx == GHCI_S_GRID_X);
-	(* keep = "true" *) wire we_gx_m1 = st_we && (st_idx == GHCI_S_GRID_X);
-	(* keep = "true" *) wire we_gy    = st_we && (st_idx == GHCI_S_GRID_Y);
-	(* keep = "true" *) wire we_gy_m1 = st_we && (st_idx == GHCI_S_GRID_Y);
-	(* keep = "true" *) wire we_gz    = st_we && (st_idx == GHCI_S_GRID_Z);
-	(* keep = "true" *) wire we_gz_m1 = st_we && (st_idx == GHCI_S_GRID_Z);
+	wire we_vs_lo = st_we && (st_idx == GHCI_S_VS_BASE);
+	wire we_vs_hi = st_we && (st_idx == GHCI_S_VS_BASE);
+	wire we_fs_lo = st_we && (st_idx == GHCI_S_FS_BASE);
+	wire we_fs_hi = st_we && (st_idx == GHCI_S_FS_BASE);
+	wire we_cs_lo = st_we && (st_idx == GHCI_S_CS_BASE);
+	wire we_cs_hi = st_we && (st_idx == GHCI_S_CS_BASE);
+	wire we_wg_x  = st_we && (st_idx == GHCI_S_WG_SIZE);
+	wire we_wg_y  = st_we && (st_idx == GHCI_S_WG_SIZE);
+	wire we_wg_z  = st_we && (st_idx == GHCI_S_WG_SIZE);
+	wire we_gx    = st_we && (st_idx == GHCI_S_GRID_X);
+	wire we_gx_m1 = st_we && (st_idx == GHCI_S_GRID_X);
+	wire we_gy    = st_we && (st_idx == GHCI_S_GRID_Y);
+	wire we_gy_m1 = st_we && (st_idx == GHCI_S_GRID_Y);
+	wire we_gz    = st_we && (st_idx == GHCI_S_GRID_Z);
+	wire we_gz_m1 = st_we && (st_idx == GHCI_S_GRID_Z);
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			{vs_base, fs_base, cs_base} <= 96'd0;
@@ -166,14 +166,14 @@ module atg_su_sched #(
 	/* Per slot. */
 	reg [NWARPS*3-1:0] st;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [NWARPS-1:0] st_free_r, st_free_r_out, st_free_r_pc, st_free_r_bar;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] st_rdy_r, st_rdy_r_pc, st_rdy_r_f0, st_rdy_r_f1;
+	reg [NWARPS-1:0] st_rdy_r, st_rdy_r_pc, st_rdy_r_f0, st_rdy_r_f1;
 	reg [NWARPS-1:0] st_rof_r;
 	reg [NWARPS*16-1:0] pc;
 	reg [NWARPS*GAP_W-1:0] gap;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] gap_z_r, gap_z_r_pc, gap_z_r_f0, gap_z_r_f1;
+	reg [NWARPS-1:0] gap_z_r, gap_z_r_pc, gap_z_r_f0, gap_z_r_f1;
 	wire [NWARPS*160-1:0] info;
 	reg [NWARPS*4-1:0] tag;	/* workgroup of a compute warp (barriers) */
 
@@ -185,20 +185,20 @@ module atg_su_sched #(
 	reg [3:0] wk;	/* next warp of the workgroup being launched */
 	reg launching;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg launching_vg, launching_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] launching_fa_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] launching_info_r;
+	reg [9:0] launching_fa_r;
+	reg [9:0] launching_info_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [WARP_W-1:0] free_slot_r_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [10*WARP_W-1:0] free_slot_fa_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [10*WARP_W-1:0] free_slot_info_r;
+	reg [10*WARP_W-1:0] free_slot_fa_r;
+	reg [10*WARP_W-1:0] free_slot_info_r;
 	/* Compute workgroup size pipelined over 7 cycles (u_lxy LAT=3 + 2x8x8 LAT=2 + reg + 16b add + output reg) */
 	reg [7:0] wg_z_r1, wg_z_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] wg_z_r3_lo, wg_z_r3_hi;
+	reg [7:0] wg_z_r3_lo, wg_z_r3_hi;
 	wire [8:0] wg_x_eff = (wg_x == 8'd0) ? 9'd256 : {1'b0, wg_x};
 	wire [8:0] wg_y_eff = (wg_y == 8'd0) ? 9'd256 : {1'b0, wg_y};
 	wire [17:0] lanes_xy;
@@ -208,11 +208,11 @@ module atg_su_sched #(
 	wire        lanes_co_unused;
 	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_r[7:0]};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [23:0] lanes_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [4:0]  lanes_r_b;
 	am_mul #(.AW(9), .BW(9), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x_eff), .b(wg_y_eff), .p(lanes_xy));
@@ -259,7 +259,7 @@ module atg_su_sched #(
 		end
 	end
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg mine_wg_r;
 	wire mine_wg = mine_wg_r;
@@ -281,12 +281,12 @@ module atg_su_sched #(
 	wire id_y_last_raw = (id_y == grid_y_m1);
 	wire id_y_last, id_y_last_y, id_y_last_z;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idxl  (.I0(id_x_last_raw), .O(id_x_last));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idxly (.I0(id_x_last_raw), .O(id_x_last_y));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idxlz (.I0(id_x_last_raw), .O(id_x_last_z));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idyl  (.I0(id_y_last_raw), .O(id_y_last));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idyly (.I0(id_y_last_raw), .O(id_y_last_y));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idylz (.I0(id_y_last_raw), .O(id_y_last_z));
+	LUT1 #(.INIT(2'b10)) u_idxl  (.I0(id_x_last_raw), .O(id_x_last));
+	LUT1 #(.INIT(2'b10)) u_idxly (.I0(id_x_last_raw), .O(id_x_last_y));
+	LUT1 #(.INIT(2'b10)) u_idxlz (.I0(id_x_last_raw), .O(id_x_last_z));
+	LUT1 #(.INIT(2'b10)) u_idyl  (.I0(id_y_last_raw), .O(id_y_last));
+	LUT1 #(.INIT(2'b10)) u_idyly (.I0(id_y_last_raw), .O(id_y_last_y));
+	LUT1 #(.INIT(2'b10)) u_idylz (.I0(id_y_last_raw), .O(id_y_last_z));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign id_x_last = id_x_last_raw;
 	assign id_x_last_y = id_x_last_raw;
@@ -302,7 +302,7 @@ module atg_su_sched #(
 	assign id_y_last_y = id_y_last_raw;
 	assign id_y_last_z = id_y_last_raw;
 `endif
-	(* keep = "true" *) wire id_z_last = (id_z == grid_z_m1);
+	wire id_z_last = (id_z == grid_z_m1);
 	wire last_id = id_x_last && id_y_last && id_z_last;
 
 	/* Free slots directly from registered 1-bit flags st_free_r (0 LUTs!). */
@@ -322,7 +322,7 @@ module atg_su_sched #(
 			                   ((slot_free[0] ^ slot_free[1]) & (slot_free[2] ^ slot_free[3]));
 			assign n_free[2] = &slot_free;
 			assign n_free[4:3] = 2'b00;
-			(* keep = "true" *) wire [2:0] nf3 = n_free[2:0];
+			wire [2:0] nf3 = n_free[2:0];
 			assign n_free_ge_nw   = (nf3 >= nw[2:0]);
 			assign n_free_gt_frag = ({27'd0, n_free} > FRAG_RESERVE);
 		end else begin : g_nfree_gen
@@ -361,13 +361,13 @@ module atg_su_sched #(
 	endgenerate
 
 	/* Register slot_free-derived allocation triggers (breaks 27-cmos3 slot_free -> popcount -> alloc loop). */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] free_slot_r, free_slot_r_vl, free_slot_r_fl;
+	reg [WARP_W-1:0] free_slot_r, free_slot_r_vl, free_slot_r_fl;
 	reg any_free_r, n_free_ge_nw_r, n_free_gt_frag_r;
 	reg alloc_cool_r;
 
 	/* Post-reset kept 1-hot enable FFs to bound primary input & comb fanout (<= 16) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_r0, en_post_r1, en_post_r2, en_post_r3, en_post_r4, en_post_r5, en_post_r6, en_post_r7, en_post_r8, en_post_r9, en_post_cs2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*4-1:0] en_post_cs, en_post_fl, en_post_vl;
+	reg [15:0] en_post_r0, en_post_r1, en_post_r2, en_post_r3, en_post_r4, en_post_r5, en_post_r6, en_post_r7, en_post_r8, en_post_r9, en_post_cs2;
+	reg [NWARPS*4-1:0] en_post_cs, en_post_fl, en_post_vl;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_r0  <= 16'd0;
@@ -458,16 +458,16 @@ module atg_su_sched #(
 
 	/* Grants (one outstanding per source); compute launches hold them off (<= 3 LUTs from FFs). */
 	reg vl_wait, fl_wait;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] vl_wait_fa, fl_wait_fa;
+	reg [9:0] vl_wait_fa, fl_wait_fa;
 	reg vl_gnt_r, fl_gnt_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] vl_s, fl_s;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [10*WARP_W-1:0] vl_s_info, fl_s_info;
-	(* keep = "true" *) wire cs_try  = cs_act && !launching && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
-	(* keep = "true" *) wire cs_skip_raw = cs_act && !launching && !mine_wg;
+	reg [WARP_W-1:0] vl_s, fl_s;
+	reg [10*WARP_W-1:0] vl_s_info, fl_s_info;
+	wire cs_try  = cs_act && !launching && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
+	wire cs_skip_raw = cs_act && !launching && !mine_wg;
 	wire cs_skip, cs_skip_ctl;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cssk0 (.I0(cs_skip_raw), .O(cs_skip));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cssk1 (.I0(cs_skip_raw), .O(cs_skip_ctl));
+	LUT1 #(.INIT(2'b10)) u_cssk0 (.I0(cs_skip_raw), .O(cs_skip));
+	LUT1 #(.INIT(2'b10)) u_cssk1 (.I0(cs_skip_raw), .O(cs_skip_ctl));
 `else
 	assign cs_skip     = cs_skip_raw;
 	assign cs_skip_ctl = cs_skip_raw;
@@ -479,8 +479,8 @@ module atg_su_sched #(
 	wire vl_g = vl_req_can && !fl_req_can && !launching_vg && !cs_busy_blk;
 
 	/* Replicated control flags for 10 g_faddr / g_info_w slices (<= 16 sinks per FF/gate) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] any_free_fa, alloc_cool_fa, cs_act_fa, mine_wg_fa, launching_vg_fa, pt_ok_fa_unused;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] n_free_ge_nw_fa, n_free_gt_frag_fa;
+	reg [9:0] any_free_fa, alloc_cool_fa, cs_act_fa, mine_wg_fa, launching_vg_fa, pt_ok_fa_unused;
+	reg [9:0] n_free_ge_nw_fa, n_free_gt_frag_fa;
 	wire [9:0] fl_g_fa, vl_g_fa, any_fl_vl_fa, cs_launch_fa, cs_try_fa, cs_skip_fa, alloc_cool_fa_nxt;
 	genvar gfa_r;
 	generate
@@ -626,7 +626,7 @@ module atg_su_sched #(
 
 	/* Candidates: slots that are READY, out of gap, clean f_addr, and warp_ready from scoreboard */
 	wire [NWARPS-1:0] w_faddr_dirty;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] w_faddr_clean_r, w_faddr_clean_pc, w_faddr_clean_f0, w_faddr_clean_f1;
+	reg [NWARPS-1:0] w_faddr_clean_r, w_faddr_clean_pc, w_faddr_clean_f0, w_faddr_clean_f1;
 	wire [NWARPS-1:0] slot_rdy_nogap = st_rdy_r & gap_z_r;
 	wire [NWARPS-1:0] cand    = st_rdy_r    & gap_z_r    & warp_ready & w_faddr_clean_r;
 	wire [NWARPS-1:0] cand_pc = st_rdy_r_pc & gap_z_r_pc & warp_ready & w_faddr_clean_pc;
@@ -659,14 +659,14 @@ module atg_su_sched #(
 
 	/* Selection: GTO (Greedy-Then-Oldest, <= 12 cmos3) or Round-Robin, replicated per output slice */
 	reg [WARP_W-1:0] rr;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] rr_ge_r, rr_ge_pc, rr_ge_f0, rr_ge_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] last_warp, last_warp_pc, last_warp_f0, last_warp_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] last_warp_oh, last_warp_oh_pc, last_warp_oh_f0, last_warp_oh_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg active_valid, active_valid_pc, active_valid_f0, active_valid_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg hold_v, hold_v_pc, hold_v_f0, hold_v_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg hold_v_pc_b, hold_v_f0_b, hold_v_f1_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] hold_w, hold_w_pc, hold_w_f0, hold_w_f1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] hold_oh, hold_oh_pc, hold_oh_f0, hold_oh_f1;
+	reg [NWARPS-1:0] rr_ge_r, rr_ge_pc, rr_ge_f0, rr_ge_f1;
+	reg [WARP_W-1:0] last_warp, last_warp_pc, last_warp_f0, last_warp_f1;
+	reg [NWARPS-1:0] last_warp_oh, last_warp_oh_pc, last_warp_oh_f0, last_warp_oh_f1;
+	reg active_valid, active_valid_pc, active_valid_f0, active_valid_f1;
+	reg hold_v, hold_v_pc, hold_v_f0, hold_v_f1;
+	reg hold_v_pc_b, hold_v_f0_b, hold_v_f1_b;
+	reg [WARP_W-1:0] hold_w, hold_w_pc, hold_w_f0, hold_w_f1;
+	reg [NWARPS-1:0] hold_oh, hold_oh_pc, hold_oh_f0, hold_oh_f1;
 
 	wire [NWARPS-1:0] slot_rdy_or_fetch = st_rof_r;
 	wire [WARP_W-1:0] fsel;
@@ -813,8 +813,8 @@ module atg_su_sched #(
 	assign q_info = q_info_out;
 
 	/* Precompute and register fetch address per warp independently from selection tournament */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] st_fetch_fa_r, st_wc_fa_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] st_fetch_pc_r, st_wc_pc_r;
+	reg [NWARPS-1:0] st_fetch_fa_r, st_wc_fa_r;
+	reg [NWARPS-1:0] st_fetch_pc_r, st_wc_pc_r;
 	wire [5:0] wc_v_fa_sl;
 	wire [6*WARP_W-1:0] wc_w_fa_sl;
 	wire [4:0] fb_v_fa_sl;
@@ -1106,7 +1106,7 @@ module atg_su_sched #(
 	wire [3:0] tag1 = {wg_tag[3] ^ (&wg_tag[2:0]), wg_tag[2] ^ (&wg_tag[1:0]), wg_tag[1] ^ wg_tag[0], ~wg_tag[0]};
 
 	/* Barrier: every warp of the workgroup is parked (level-pinned <= 3 LUTs). */
-	(* keep = "true" *) wire [NWARPS-1:0] w_bar_blk;
+	wire [NWARPS-1:0] w_bar_blk;
 	generate
 		for (gc = 0; gc < NWARPS; gc = gc + 1) begin : g_bar_blk
 			assign w_bar_blk[gc] = (info[gc*160 + ATG_WI_KIND +: 2] == K_COMP) &&
@@ -1232,7 +1232,7 @@ module atg_su_sched #(
 		end
 	endgenerate
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [12:0] wk_is_last_r;
+	reg [12:0] wk_is_last_r;
 	wire cs_adv_id_raw = cs_skip || (cs_launch_ctl && wk_is_last_r[12]);
 	wire cs_adv_id_x0 = cs_adv_id_raw && en_post_r6[0];
 	wire cs_adv_id_x1 = cs_adv_id_raw && en_post_r6[1];

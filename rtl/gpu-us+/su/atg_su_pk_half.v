@@ -321,7 +321,7 @@ module atg_su_pk_half #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-		(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_pkh, en_post_pkh1, en_post_pkh2, en_post_pkh3, en_post_pkh4, en_post_pkh5, en_post_pkh6, en_post_pkh7, en_post_pkh8, en_post_pkh9, en_post_pkh10;
+		reg [15:0] en_post_pkh, en_post_pkh1, en_post_pkh2, en_post_pkh3, en_post_pkh4, en_post_pkh5, en_post_pkh6, en_post_pkh7, en_post_pkh8, en_post_pkh9, en_post_pkh10;
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
 				en_post_pkh  <= 16'd0;
@@ -353,13 +353,13 @@ module atg_su_pk_half #(
 		genvar go;
 		for (go = 0; go < 4; go = go + 1) begin : g_o_buf
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bo_y  (.I0(o[go]), .O(o_mux_y[go]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bo_z  (.I0(o[go]), .O(o_mux_z_c[go]));
+			LUT1 #(.INIT(2'b10)) u_bo_y  (.I0(o[go]), .O(o_mux_y[go]));
+			LUT1 #(.INIT(2'b10)) u_bo_z  (.I0(o[go]), .O(o_mux_z_c[go]));
 			assign o_mux_z_lo[go] = o_mux_z_c[go];
 			assign o_mux_z_hi[go] = o_mux_z_c[go];
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bo_ia (.I0(o[go]), .O(o_is_int_a[go]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bo_ib (.I0(o[go]), .O(o_is_int_b[go]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bo_p  (.I0(o[go]), .O(o_pipe[go]));
+			LUT1 #(.INIT(2'b10)) u_bo_ia (.I0(o[go]), .O(o_is_int_a[go]));
+			LUT1 #(.INIT(2'b10)) u_bo_ib (.I0(o[go]), .O(o_is_int_b[go]));
+			LUT1 #(.INIT(2'b10)) u_bo_p  (.I0(o[go]), .O(o_pipe[go]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign o_mux_y[go] = o[go];
 			assign o_mux_z_c[go] = o[go];
@@ -382,12 +382,12 @@ module atg_su_pk_half #(
 `ifdef SYNTH_KINTEX7
 		wire s0_is_int_a = o_is_int_a == ATG_PK_IADD2[3:0] || o_is_int_a == ATG_PK_ISUB2[3:0] || o_is_int_a == ATG_PK_IMUL2[3:0];
 		wire s0_is_int_b = o_is_int_b == ATG_PK_IADD2[3:0] || o_is_int_b == ATG_PK_ISUB2[3:0] || o_is_int_b == ATG_PK_IMUL2[3:0];
-		(* max_fanout = 12 *) wire s0_use_hb = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]);
+		wire s0_use_hb = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]);
 		wire s0_use_hb_fb = s0_use_hb;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		wire s0_is_int_a = o_is_int_a == ATG_PK_IADD2[3:0] || o_is_int_a == ATG_PK_ISUB2[3:0] || o_is_int_a == ATG_PK_IMUL2[3:0];
 		wire s0_is_int_b = o_is_int_b == ATG_PK_IADD2[3:0] || o_is_int_b == ATG_PK_ISUB2[3:0] || o_is_int_b == ATG_PK_IMUL2[3:0];
-		(* max_fanout = 12 *) wire s0_use_hb = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]);
+		wire s0_use_hb = (o_mux_y == ATG_PK_FMUL2[3:0] || o_mux_y == ATG_PK_FFMA2[3:0]);
 		wire s0_use_hb_fb = s0_use_hb;
 `else
 		wire s0_is_int_a_lo = (o_is_int_a == ATG_PK_IADD2[3:0] || o_is_int_a == ATG_PK_ISUB2[3:0] || o_is_int_a == ATG_PK_IMUL2[3:0]) && en_post_pkh[5];
@@ -500,21 +500,21 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s1_ovr_en;
 		(* shreg_extract = "no" *) reg [15:0] s1_ovr_val;
 		(* shreg_extract = "no" *) reg [3:0]  s1_o;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s1_is_isub_lo, s1_is_isub_hi, s1_is_isub_c;
+		(* shreg_extract = "no" *) reg s1_is_isub_lo, s1_is_isub_hi, s1_is_isub_c;
 		(* shreg_extract = "no" *) reg [15:0] s1_ha, s1_hb, s1_hc;
 		(* shreg_extract = "no" *) reg [15:0] s1_fa, s1_fb, s1_fc;
 		(* shreg_extract = "no" *) reg        s1_fnoc;
 		(* shreg_extract = "no" *) reg        s1_nan_a, s1_nan_b, s1_nan_c;
 		(* shreg_extract = "no" *) reg        s1_inf_a, s1_inf_b, s1_inf_c;
 		(* shreg_extract = "no" *) reg        s1_za, s1_zb, s1_zc;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s1_zc_mc0, s1_zc_mc1;
+		(* shreg_extract = "no" *) reg s1_zc_mc0, s1_zc_mc1;
 		(* shreg_extract = "no" *) reg [2:0]  s1_r;
 		(* shreg_extract = "no" *) reg        s1_sat;
 		(* shreg_extract = "no" *) reg [31:0] s1_xw;
-		(* shreg_extract = "no", keep = "true" *) reg [15:0] s1_mul_a;
-		(* shreg_extract = "no", keep = "true" *) reg [15:0] s1_mul_b;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [15:0] s1_mul_a0, s1_mul_a1, s1_mul_a2, s1_mul_a3;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [15:0] s1_mul_b0, s1_mul_b1, s1_mul_b2, s1_mul_b3, s1_mul_b4, s1_mul_b5;
+		(* shreg_extract = "no" *) reg [15:0] s1_mul_a;
+		(* shreg_extract = "no" *) reg [15:0] s1_mul_b;
+		(* shreg_extract = "no" *) reg [15:0] s1_mul_a0, s1_mul_a1, s1_mul_a2, s1_mul_a3;
+		(* shreg_extract = "no" *) reg [15:0] s1_mul_b0, s1_mul_b1, s1_mul_b2, s1_mul_b3, s1_mul_b4, s1_mul_b5;
 
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p)
@@ -660,7 +660,7 @@ module atg_su_pk_half #(
 
 		/* Stage 4 fabric register directly after DSP PREG (0 Post-DSP LUTs) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		reg [31:0] s4_prod;
 		always @(posedge clk)
@@ -692,14 +692,14 @@ module atg_su_pk_half #(
 		wire s1_spec_inf_c_lo, s1_spec_inf_c_hi;
 		wire s1_zc_lo, s1_zc_hi;
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_snan_l (.I0(s1_spec_nan),    .O(s1_spec_nan_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_snan_h (.I0(s1_spec_nan),    .O(s1_spec_nan_hi));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sinf_l (.I0(s1_spec_inf_ab), .O(s1_spec_inf_ab_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sinf_h (.I0(s1_spec_inf_ab), .O(s1_spec_inf_ab_hi));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sc_l   (.I0(s1_spec_inf_c),  .O(s1_spec_inf_c_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sc_h   (.I0(s1_spec_inf_c),  .O(s1_spec_inf_c_hi));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_zc_l   (.I0(s1_zc),          .O(s1_zc_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_zc_h   (.I0(s1_zc),          .O(s1_zc_hi));
+		LUT1 #(.INIT(2'b10)) u_buf_snan_l (.I0(s1_spec_nan),    .O(s1_spec_nan_lo));
+		LUT1 #(.INIT(2'b10)) u_buf_snan_h (.I0(s1_spec_nan),    .O(s1_spec_nan_hi));
+		LUT1 #(.INIT(2'b10)) u_buf_sinf_l (.I0(s1_spec_inf_ab), .O(s1_spec_inf_ab_lo));
+		LUT1 #(.INIT(2'b10)) u_buf_sinf_h (.I0(s1_spec_inf_ab), .O(s1_spec_inf_ab_hi));
+		LUT1 #(.INIT(2'b10)) u_buf_sc_l   (.I0(s1_spec_inf_c),  .O(s1_spec_inf_c_lo));
+		LUT1 #(.INIT(2'b10)) u_buf_sc_h   (.I0(s1_spec_inf_c),  .O(s1_spec_inf_c_hi));
+		LUT1 #(.INIT(2'b10)) u_buf_zc_l   (.I0(s1_zc),          .O(s1_zc_lo));
+		LUT1 #(.INIT(2'b10)) u_buf_zc_h   (.I0(s1_zc),          .O(s1_zc_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign s1_spec_nan_lo = s1_spec_nan;
 		assign s1_spec_nan_hi = s1_spec_nan;
@@ -771,7 +771,7 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s2_ovr_en;
 		(* shreg_extract = "no" *) reg [15:0] s2_ovr_val;
 		(* shreg_extract = "no" *) reg [3:0]  s2_o;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [3:0] s2_o_mm, s2_o_cmp, s2_o_p;
+		(* shreg_extract = "no" *) reg [3:0] s2_o_mm, s2_o_cmp, s2_o_p;
 		(* shreg_extract = "no" *) reg [2:0]  s2_r;
 		(* shreg_extract = "no" *) reg        s2_sat;
 		(* shreg_extract = "no" *) reg [31:0] s2_xw;
@@ -785,8 +785,8 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg [15:0] s2_isum;
 		(* shreg_extract = "no" *) reg [15:0] s2_haf, s2_hbf;
 		(* shreg_extract = "no" *) reg        s2_za, s2_hb_z;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s2_nan_a_n0, s2_nan_a_n1, s2_nan_a_n2, s2_nan_a_n3, s2_nan_a_u;
-		(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s2_hb_nan_n0, s2_hb_nan_n1, s2_hb_nan_n2, s2_hb_nan_n3, s2_hb_nan_u;
+		(* shreg_extract = "no" *) reg s2_nan_a_n0, s2_nan_a_n1, s2_nan_a_n2, s2_nan_a_n3, s2_nan_a_u;
+		(* shreg_extract = "no" *) reg s2_hb_nan_n0, s2_hb_nan_n1, s2_hb_nan_n2, s2_hb_nan_n3, s2_hb_nan_u;
 		(* shreg_extract = "no" *) reg        s2_ab_lt_raw, s2_ba_lt_raw;
 
 		always @(posedge clk or posedge rst_p) begin
@@ -1011,15 +1011,15 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s3_ovr_en;
 		(* shreg_extract = "no" *) reg [15:0] s3_ovr_val;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		reg [3:0]  s3_o_pipe, s3_o_mux_lo, s3_o_mux_hi;
 		(* shreg_extract = "no" *) reg [2:0]  s3_r;
 		(* shreg_extract = "no" *) reg        s3_sat;
-		(* keep = "true", equivalent_register_removal = "no" *) reg s3_sat_lo, s3_sat_hi;
+		reg s3_sat_lo, s3_sat_hi;
 		(* shreg_extract = "no" *) reg [13:0] s3_al_s1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		reg [10:0] s3_mc_cw;
 		(* shreg_extract = "no" *) reg        s3_sp, s3_sc, s3_rdn, s3_zc;
@@ -1075,12 +1075,12 @@ module atg_su_pk_half #(
 `ifdef SYNTH_KINTEX7
 		genvar gshb;
 		for (gshb = 0; gshb < 2; gshb = gshb + 1) begin : g_sh_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp23l (.I0(s3_dp37[2 + gshb]), .O(s3_dp37_23_lo[gshb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp23h (.I0(s3_dp37[2 + gshb]), .O(s3_dp37_23_hi[gshb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp450 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s0[gshb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp451 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s1[gshb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp452 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s2[gshb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_dp453 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s3[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp23l (.I0(s3_dp37[2 + gshb]), .O(s3_dp37_23_lo[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp23h (.I0(s3_dp37[2 + gshb]), .O(s3_dp37_23_hi[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp450 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s0[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp451 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s1[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp452 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s2[gshb]));
+			LUT1 #(.INIT(2'b10)) u_b_dp453 (.I0(s3_dp37[4 + gshb]), .O(s3_dp37_45_s3[gshb]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		genvar gshb;
@@ -1242,26 +1242,26 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s4_ovr_en;
 		(* shreg_extract = "no" *) reg [15:0] s4_ovr_val;
 		(* shreg_extract = "no" *) reg [3:0]  s4_o;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s4_o_a, s4_o_b;
+		reg [3:0] s4_o_a, s4_o_b;
 		(* shreg_extract = "no" *) reg [2:0]  s4_r;
 		(* shreg_extract = "no" *) reg        s4_sat;
 		(* shreg_extract = "no" *) reg [36:0] s4_cw;
 		(* shreg_extract = "no" *) reg [6:0]  s4_eb;
 		(* shreg_extract = "no" *) reg        s4_big, s4_sp, s4_sc, s4_rdn, s4_zc;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", shreg_extract = "no" *)
+		(* shreg_extract = "no" *)
 `endif
 		reg s4_eff_sub_p_r, s4_eff_sub_c0_r, s4_eff_sub_c1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", shreg_extract = "no" *)
+		(* shreg_extract = "no" *)
 `endif
 		reg s4_eff_sub_hi0_r, s4_eff_sub_hi1_r, s4_eff_sub_ci_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", shreg_extract = "no" *)
+		(* shreg_extract = "no" *)
 `endif
 		reg s4_pw_sel_pc0_r, s4_pw_sel_pc0_b_r, s4_pw_sel_pc1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", shreg_extract = "no" *)
+		(* shreg_extract = "no" *)
 `endif
 		reg s4_pw_sel_cp0_r, s4_pw_sel_cp0_b_r, s4_pw_sel_cp1_r;
 		(* shreg_extract = "no" *) reg        s4_spec_hit;
@@ -1319,9 +1319,9 @@ module atg_su_pk_half #(
 			wire clr_s;
 			wire s3_big_s, s3_near_s;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_clr (.I0(clr_s_raw),   .O(clr_s));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_bg  (.I0(s3_big),      .O(s3_big_s));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nr  (.I0(s3_near),     .O(s3_near_s));
+			LUT1 #(.INIT(2'b10)) u_buf_clr (.I0(clr_s_raw),   .O(clr_s));
+			LUT1 #(.INIT(2'b10)) u_buf_bg  (.I0(s3_big),      .O(s3_big_s));
+			LUT1 #(.INIT(2'b10)) u_buf_nr  (.I0(s3_near),     .O(s3_near_s));
 			wire [CW4_W-1:0] cw_in = s3_big_s ? s3_big_cw[gcw4*16 +: CW4_W] :
 				s3_near_s ? s3_zal_cw[gcw4*16 +: CW4_W] :
 				(gcw4 == 0 ? {{(CW4_W-1){1'b0}}, 1'b1} : {CW4_W{1'b0}});
@@ -1390,10 +1390,10 @@ module atg_su_pk_half #(
 		wire s4_eff_sub = s4_eff_sub_p_r;
 		wire s4_pc0_lo, s4_pc0_hi, s4_pc1_lo, s4_pc1_hi;
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pc0_lo (.I0(s4_pw_sel_pc0_r), .O(s4_pc0_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pc0_hi (.I0(s4_pw_sel_pc0_r), .O(s4_pc0_hi));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pc1_lo (.I0(s4_pw_sel_pc1_r), .O(s4_pc1_lo));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pc1_hi (.I0(s4_pw_sel_pc1_r), .O(s4_pc1_hi));
+		LUT1 #(.INIT(2'b10)) u_pc0_lo (.I0(s4_pw_sel_pc0_r), .O(s4_pc0_lo));
+		LUT1 #(.INIT(2'b10)) u_pc0_hi (.I0(s4_pw_sel_pc0_r), .O(s4_pc0_hi));
+		LUT1 #(.INIT(2'b10)) u_pc1_lo (.I0(s4_pw_sel_pc1_r), .O(s4_pc1_lo));
+		LUT1 #(.INIT(2'b10)) u_pc1_hi (.I0(s4_pw_sel_pc1_r), .O(s4_pc1_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign s4_pc0_lo = s4_pw_sel_pc0_r;
 		assign s4_pc0_hi = s4_pw_sel_pc0_r;
@@ -1492,12 +1492,12 @@ module atg_su_pk_half #(
 
 			(* shreg_extract = "no" *) reg        s45_valid, s45_ovr_en, s45_is_fma, s45_sat;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* dont_touch = "true", shreg_extract = "no" *)
+			(* shreg_extract = "no" *)
 `endif
 			reg s45_eff_sub_lo0_r, s45_eff_sub_lo1_r, s45_eff_sub_hi0_r, s45_eff_sub_hi1_r, s45_eff_sub_sr_r;
 			(* shreg_extract = "no" *) reg        s45_sp, s45_sc, s45_rdn, s45_spec_hit;
 			(* shreg_extract = "no" *) reg        s45_pc_c10, s45_pc_ch0, s45_pc_ch1, s45_cp_c10, s45_cp_ch0, s45_cp_ch1;
-			(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg s45_pc_c10_lo, s45_pc_c10_hi, s45_cp_c10_lo, s45_cp_c10_hi;
+			(* shreg_extract = "no" *) reg s45_pc_c10_lo, s45_pc_c10_hi, s45_cp_c10_lo, s45_cp_c10_hi;
 			(* shreg_extract = "no" *) reg [2:0]  s45_r, s45_eb_hi0, s45_eb_hi1, s45_eb_hi2, s45_eb_hi3;
 			(* shreg_extract = "no" *) reg [3:0]  s45_eb_lo, s45_eb_neg;
 			(* shreg_extract = "no" *) reg [15:0] s45_ovr_val, s45_spec_res, s45_other;
@@ -1572,10 +1572,10 @@ module atg_su_pk_half #(
 			am_sub #(.W(13)) u_s45_cp_u13 (.a(s45_cw_hi[17:5]),      .b(13'd1),              .bi(1'b0),         .d(s45_cp_u13_m1),.bo(s45_cp_u13_bo_unused));
 			wire s45_pc_c24_a, s45_pc_c24_b, s45_cp_c24_a, s45_cp_c24_b;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pcc24a (.I0(s45_pc_c24), .O(s45_pc_c24_a));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pcc24b (.I0(s45_pc_c24), .O(s45_pc_c24_b));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cpc24a (.I0(s45_cp_c24), .O(s45_cp_c24_a));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cpc24b (.I0(s45_cp_c24), .O(s45_cp_c24_b));
+			LUT1 #(.INIT(2'b10)) u_pcc24a (.I0(s45_pc_c24), .O(s45_pc_c24_a));
+			LUT1 #(.INIT(2'b10)) u_pcc24b (.I0(s45_pc_c24), .O(s45_pc_c24_b));
+			LUT1 #(.INIT(2'b10)) u_cpc24a (.I0(s45_cp_c24), .O(s45_cp_c24_a));
+			LUT1 #(.INIT(2'b10)) u_cpc24b (.I0(s45_cp_c24), .O(s45_cp_c24_b));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign s45_pc_c24_a = s45_pc_c24;
 			assign s45_pc_c24_b = s45_pc_c24;
@@ -1601,11 +1601,11 @@ module atg_su_pk_half #(
 			wire        s45_hi_unused = &{1'b0, s45_cp_u13_bo_unused};
 			wire co_pc_lo0, co_pc_lo1, co_pc_hi0, co_pc_hi1, co_pc_sr;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_copc_l0 (.I0(s45_co_pc), .O(co_pc_lo0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_copc_l1 (.I0(s45_co_pc), .O(co_pc_lo1));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_copc_h0 (.I0(s45_co_pc), .O(co_pc_hi0));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_copc_h1 (.I0(s45_co_pc), .O(co_pc_hi1));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_copc_sr (.I0(s45_co_pc), .O(co_pc_sr));
+			LUT1 #(.INIT(2'b10)) u_b_copc_l0 (.I0(s45_co_pc), .O(co_pc_lo0));
+			LUT1 #(.INIT(2'b10)) u_b_copc_l1 (.I0(s45_co_pc), .O(co_pc_lo1));
+			LUT1 #(.INIT(2'b10)) u_b_copc_h0 (.I0(s45_co_pc), .O(co_pc_hi0));
+			LUT1 #(.INIT(2'b10)) u_b_copc_h1 (.I0(s45_co_pc), .O(co_pc_hi1));
+			LUT1 #(.INIT(2'b10)) u_b_copc_sr (.I0(s45_co_pc), .O(co_pc_sr));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign co_pc_lo0 = s45_co_pc;
 			assign co_pc_lo1 = s45_co_pc;
@@ -1701,8 +1701,8 @@ module atg_su_pk_half #(
 			wire s4_swap = s4_eff_sub && !s4_co_pc;
 			wire s4_swap_lo, s4_swap_hi;
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_sw0 (.I0(s4_swap), .O(s4_swap_lo));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_sw1 (.I0(s4_swap), .O(s4_swap_hi));
+			LUT1 #(.INIT(2'b10)) u_b_sw0 (.I0(s4_swap), .O(s4_swap_lo));
+			LUT1 #(.INIT(2'b10)) u_b_sw1 (.I0(s4_swap), .O(s4_swap_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign s4_swap_lo = s4_swap;
 			assign s4_swap_hi = s4_swap;
@@ -1748,9 +1748,9 @@ module atg_su_pk_half #(
 		 *                     sticky, and Carry-Select exponent add (0 CARRY4s)
 		 * ===================================================================== */
 		/* --- Level 1 (1 LUT6 per wire from Stage 5 FFs) --- */
-		(* keep = "true" *) wire       nz_b2   = |s5_sum[36:32];
-		(* keep = "true" *) wire       nz_b2_s = |s5_sum[36:32];
-		(* keep = "true" *) wire [3:0] msb_b2  = {
+		wire       nz_b2   = |s5_sum[36:32];
+		wire       nz_b2_s = |s5_sum[36:32];
+		wire [3:0] msb_b2  = {
 			1'b0,
 			s5_sum[36],
 			!s5_sum[36] && (|s5_sum[35:34]),
@@ -1761,12 +1761,12 @@ module atg_su_pk_half #(
 `ifdef SYNTH_KINTEX7
 		genvar geb;
 		for (geb = 0; geb < 2; geb = geb + 1) begin : g_eb_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb2   (.I0(s5_eb_lo[geb]),   .O(s5_eb_b2[geb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb2h  (.I0(s5_eb_lo[2+geb]), .O(s5_eb_b2_hi[geb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb1_0 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b1_0[geb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb1_1 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b1_1[geb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb0_0 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b0_0[geb]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ebb0_1 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b0_1[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb2   (.I0(s5_eb_lo[geb]),   .O(s5_eb_b2[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb2h  (.I0(s5_eb_lo[2+geb]), .O(s5_eb_b2_hi[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb1_0 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b1_0[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb1_1 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b1_1[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb0_0 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b0_0[geb]));
+			LUT1 #(.INIT(2'b10)) u_ebb0_1 (.I0(s5_eb_lo[geb]),   .O(s5_eb_b0_1[geb]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		genvar geb;
@@ -1786,25 +1786,25 @@ module atg_su_pk_half #(
 		assign s5_eb_b0_0  = s5_eb_lo[1:0];
 		assign s5_eb_b0_1  = s5_eb_lo[1:0];
 `endif
-		(* keep = "true" *) wire b2_g32  = s5_eb_b2_hi[1] && s5_eb_b2_hi[0] && s5_sum[36];
-		(* keep = "true" *) wire b2_p32  = s5_eb_b2_hi[1] ? (s5_eb_b2_hi[0] || s5_sum[36]) : (s5_eb_b2_hi[0] && s5_sum[36]);
-		(* keep = "true" *) wire b2_c2_0, b2_c2_1;
+		wire b2_g32  = s5_eb_b2_hi[1] && s5_eb_b2_hi[0] && s5_sum[36];
+		wire b2_p32  = s5_eb_b2_hi[1] ? (s5_eb_b2_hi[0] || s5_sum[36]) : (s5_eb_b2_hi[0] && s5_sum[36]);
+		wire b2_c2_0, b2_c2_1;
 		atg_su_pk_nib_c2 u_b2_c2_0 ({!s5_sum[36] && s5_sum[35], !s5_sum[36] && s5_sum[34], !s5_sum[36] && s5_sum[33]}, s5_eb_b2, 1'b0, b2_c2_0);
 		atg_su_pk_nib_c2 u_b2_c2_1 ({!s5_sum[36] && s5_sum[35], !s5_sum[36] && s5_sum[34], !s5_sum[36] && s5_sum[33]}, s5_eb_b2, 1'b1, b2_c2_1);
 
 `ifdef SYNTH_KINTEX7
-		(* keep = "true" *) wire b1_h3   = |s5_sum[31:28], b1_h2   = |s5_sum[27:24], b1_h1 = |s5_sum[23:20], b1_h0 = |s5_sum[19:16];
-		(* keep = "true" *) wire b1_h3_s = |s5_sum[31:28], b1_h2_s = |s5_sum[27:24];
-		(* keep = "true" *) wire b1_h3_w1a = |s5_sum[31:28], b1_h3_w1b = |s5_sum[31:28];
-		(* keep = "true" *) wire b1_h2_w1a = |s5_sum[27:24], b1_h2_w1b = |s5_sum[27:24];
-		(* keep = "true" *) wire b1_h1_w1a = |s5_sum[23:20], b1_h1_w1b = |s5_sum[23:20];
+		wire b1_h3   = |s5_sum[31:28], b1_h2   = |s5_sum[27:24], b1_h1 = |s5_sum[23:20], b1_h0 = |s5_sum[19:16];
+		wire b1_h3_s = |s5_sum[31:28], b1_h2_s = |s5_sum[27:24];
+		wire b1_h3_w1a = |s5_sum[31:28], b1_h3_w1b = |s5_sum[31:28];
+		wire b1_h2_w1a = |s5_sum[27:24], b1_h2_w1b = |s5_sum[27:24];
+		wire b1_h1_w1a = |s5_sum[23:20], b1_h1_w1b = |s5_sum[23:20];
 		wire b1_h3_c = b1_h3, b1_h2_c = b1_h2, b1_h1_c = b1_h1;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire b1_h3   = |s5_sum[31:28], b1_h2   = |s5_sum[27:24], b1_h1 = |s5_sum[23:20], b1_h0 = |s5_sum[19:16];
-		(* keep = "true" *) wire b1_h3_s = |s5_sum[31:28], b1_h2_s = |s5_sum[27:24];
-		(* keep = "true" *) wire b1_h3_w1a = |s5_sum[31:28], b1_h3_w1b = |s5_sum[31:28];
-		(* keep = "true" *) wire b1_h2_w1a = |s5_sum[27:24], b1_h2_w1b = |s5_sum[27:24];
-		(* keep = "true" *) wire b1_h1_w1a = |s5_sum[23:20], b1_h1_w1b = |s5_sum[23:20];
+		wire b1_h3   = |s5_sum[31:28], b1_h2   = |s5_sum[27:24], b1_h1 = |s5_sum[23:20], b1_h0 = |s5_sum[19:16];
+		wire b1_h3_s = |s5_sum[31:28], b1_h2_s = |s5_sum[27:24];
+		wire b1_h3_w1a = |s5_sum[31:28], b1_h3_w1b = |s5_sum[31:28];
+		wire b1_h2_w1a = |s5_sum[27:24], b1_h2_w1b = |s5_sum[27:24];
+		wire b1_h1_w1a = |s5_sum[23:20], b1_h1_w1b = |s5_sum[23:20];
 		wire b1_h3_c = b1_h3, b1_h2_c = b1_h2, b1_h1_c = b1_h1;
 `else
 		wire b1_h3_r = |s5_sum[31:28], b1_h2_r = |s5_sum[27:24], b1_h1_r = |s5_sum[23:20], b1_h0_r = |s5_sum[19:16];
@@ -1824,12 +1824,12 @@ module atg_su_pk_half #(
 		wire b1_h1_c   = b1_h1_r && en_post_pkh3[13];
 		wire b1_h0     = b1_h0_r && en_post_pkh3[14];
 `endif
-		(* keep = "true" *) wire b1_m1_3 = |s5_sum[31:30], b1_m0_3 = s5_sum[31] || (!s5_sum[30] && s5_sum[29]);
-		(* keep = "true" *) wire b1_m1_2 = |s5_sum[27:26], b1_m0_2 = s5_sum[27] || (!s5_sum[26] && s5_sum[25]);
-		(* keep = "true" *) wire b1_m1_1 = |s5_sum[23:22], b1_m0_1 = s5_sum[23] || (!s5_sum[22] && s5_sum[21]);
-		(* keep = "true" *) wire b1_m1_0 = |s5_sum[19:18], b1_m0_0 = s5_sum[19] || (!s5_sum[18] && s5_sum[17]);
-		(* keep = "true" *) wire b1_c2_0_3, b1_c2_0_2, b1_c2_0_1, b1_c2_0_0;
-		(* keep = "true" *) wire b1_c2_1_3, b1_c2_1_2, b1_c2_1_1, b1_c2_1_0;
+		wire b1_m1_3 = |s5_sum[31:30], b1_m0_3 = s5_sum[31] || (!s5_sum[30] && s5_sum[29]);
+		wire b1_m1_2 = |s5_sum[27:26], b1_m0_2 = s5_sum[27] || (!s5_sum[26] && s5_sum[25]);
+		wire b1_m1_1 = |s5_sum[23:22], b1_m0_1 = s5_sum[23] || (!s5_sum[22] && s5_sum[21]);
+		wire b1_m1_0 = |s5_sum[19:18], b1_m0_0 = s5_sum[19] || (!s5_sum[18] && s5_sum[17]);
+		wire b1_c2_0_3, b1_c2_0_2, b1_c2_0_1, b1_c2_0_0;
+		wire b1_c2_1_3, b1_c2_1_2, b1_c2_1_1, b1_c2_1_0;
 		atg_su_pk_nib_c2 u_b1_c2_0_3 (s5_sum[31:29], s5_eb_b1_0, 1'b0, b1_c2_0_3);
 		atg_su_pk_nib_c2 u_b1_c2_0_2 (s5_sum[27:25], s5_eb_b1_0, 1'b0, b1_c2_0_2);
 		atg_su_pk_nib_c2 u_b1_c2_0_1 (s5_sum[23:21], s5_eb_b1_0, 1'b0, b1_c2_0_1);
@@ -1840,16 +1840,16 @@ module atg_su_pk_half #(
 		atg_su_pk_nib_c2 u_b1_c2_1_0 (s5_sum[19:17], s5_eb_b1_1, 1'b1, b1_c2_1_0);
 
 `ifdef SYNTH_KINTEX7
-		(* keep = "true" *) wire b0_h3 = |s5_sum[15:12], b0_h2 = |s5_sum[11:8], b0_h1 = |s5_sum[7:4], b0_h0 = |s5_sum[3:0];
-		(* keep = "true" *) wire b0_h3_w0a = |s5_sum[15:12], b0_h3_w0b = |s5_sum[15:12];
-		(* keep = "true" *) wire b0_h2_w0a = |s5_sum[11:8],  b0_h2_w0b = |s5_sum[11:8];
-		(* keep = "true" *) wire b0_h1_w0a = |s5_sum[7:4],   b0_h1_w0b = |s5_sum[7:4];
+		wire b0_h3 = |s5_sum[15:12], b0_h2 = |s5_sum[11:8], b0_h1 = |s5_sum[7:4], b0_h0 = |s5_sum[3:0];
+		wire b0_h3_w0a = |s5_sum[15:12], b0_h3_w0b = |s5_sum[15:12];
+		wire b0_h2_w0a = |s5_sum[11:8],  b0_h2_w0b = |s5_sum[11:8];
+		wire b0_h1_w0a = |s5_sum[7:4],   b0_h1_w0b = |s5_sum[7:4];
 		wire b0_h3_c = b0_h3, b0_h2_c = b0_h2, b0_h1_c = b0_h1;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire b0_h3 = |s5_sum[15:12], b0_h2 = |s5_sum[11:8], b0_h1 = |s5_sum[7:4], b0_h0 = |s5_sum[3:0];
-		(* keep = "true" *) wire b0_h3_w0a = |s5_sum[15:12], b0_h3_w0b = |s5_sum[15:12];
-		(* keep = "true" *) wire b0_h2_w0a = |s5_sum[11:8],  b0_h2_w0b = |s5_sum[11:8];
-		(* keep = "true" *) wire b0_h1_w0a = |s5_sum[7:4],   b0_h1_w0b = |s5_sum[7:4];
+		wire b0_h3 = |s5_sum[15:12], b0_h2 = |s5_sum[11:8], b0_h1 = |s5_sum[7:4], b0_h0 = |s5_sum[3:0];
+		wire b0_h3_w0a = |s5_sum[15:12], b0_h3_w0b = |s5_sum[15:12];
+		wire b0_h2_w0a = |s5_sum[11:8],  b0_h2_w0b = |s5_sum[11:8];
+		wire b0_h1_w0a = |s5_sum[7:4],   b0_h1_w0b = |s5_sum[7:4];
 		wire b0_h3_c = b0_h3, b0_h2_c = b0_h2, b0_h1_c = b0_h1;
 `else
 		wire b0_h3_r = |s5_sum[15:12], b0_h2_r = |s5_sum[11:8], b0_h1_r = |s5_sum[7:4], b0_h0_r = |s5_sum[3:0];
@@ -1867,12 +1867,12 @@ module atg_su_pk_half #(
 		wire b0_h1_c   = b0_h1_r && en_post_pkh4[11];
 		wire b0_h0     = b0_h0_r && en_post_pkh4[12];
 `endif
-		(* keep = "true" *) wire b0_m1_3 = |s5_sum[15:14], b0_m0_3 = s5_sum[15] || (!s5_sum[14] && s5_sum[13]);
-		(* keep = "true" *) wire b0_m1_2 = |s5_sum[11:10], b0_m0_2 = s5_sum[11] || (!s5_sum[10] && s5_sum[9]);
-		(* keep = "true" *) wire b0_m1_1 = |s5_sum[7:6],   b0_m0_1 = s5_sum[7]  || (!s5_sum[6]  && s5_sum[5]);
-		(* keep = "true" *) wire b0_m1_0 = |s5_sum[3:2],   b0_m0_0 = s5_sum[3]  || (!s5_sum[2]  && s5_sum[1]);
-		(* keep = "true" *) wire b0_c2_0_3, b0_c2_0_2, b0_c2_0_1, b0_c2_0_0;
-		(* keep = "true" *) wire b0_c2_1_3, b0_c2_1_2, b0_c2_1_1, b0_c2_1_0;
+		wire b0_m1_3 = |s5_sum[15:14], b0_m0_3 = s5_sum[15] || (!s5_sum[14] && s5_sum[13]);
+		wire b0_m1_2 = |s5_sum[11:10], b0_m0_2 = s5_sum[11] || (!s5_sum[10] && s5_sum[9]);
+		wire b0_m1_1 = |s5_sum[7:6],   b0_m0_1 = s5_sum[7]  || (!s5_sum[6]  && s5_sum[5]);
+		wire b0_m1_0 = |s5_sum[3:2],   b0_m0_0 = s5_sum[3]  || (!s5_sum[2]  && s5_sum[1]);
+		wire b0_c2_0_3, b0_c2_0_2, b0_c2_0_1, b0_c2_0_0;
+		wire b0_c2_1_3, b0_c2_1_2, b0_c2_1_1, b0_c2_1_0;
 		atg_su_pk_nib_c2 u_b0_c2_0_3 (s5_sum[15:13], s5_eb_b0_0, 1'b0, b0_c2_0_3);
 		atg_su_pk_nib_c2 u_b0_c2_0_2 (s5_sum[11:9],  s5_eb_b0_0, 1'b0, b0_c2_0_2);
 		atg_su_pk_nib_c2 u_b0_c2_0_1 (s5_sum[7:5],   s5_eb_b0_0, 1'b0, b0_c2_0_1);
@@ -1882,56 +1882,56 @@ module atg_su_pk_half #(
 		atg_su_pk_nib_c2 u_b0_c2_1_1 (s5_sum[7:5],   s5_eb_b0_1, 1'b1, b0_c2_1_1);
 		atg_su_pk_nib_c2 u_b0_c2_1_0 (s5_sum[3:1],   s5_eb_b0_1, 1'b1, b0_c2_1_0);
 
-		(* keep = "true" *) wire st2_p0, st1_p3, st1_p2, st1_p1, st1_p0, st0_p0;
+		wire st2_p0, st1_p3, st1_p2, st1_p1, st1_p0, st0_p0;
 		atg_su_pk_st_part6 u_st2_p0 (s5_sum[35:33], s5_sum[23:21], st2_p0);
-		(* keep = "true" *) wire st2_p1 = s5_sum[36] && (|s5_sum[24:21]);
+		wire st2_p1 = s5_sum[36] && (|s5_sum[24:21]);
 		atg_su_pk_st_part6 u_st1_p3 (s5_sum[31:29], s5_sum[19:17], st1_p3);
 		atg_su_pk_st_part6 u_st1_p2 (s5_sum[27:25], s5_sum[15:13], st1_p2);
 		atg_su_pk_st_part6 u_st1_p1 (s5_sum[23:21], s5_sum[11:9],  st1_p1);
 		atg_su_pk_st_part6 u_st1_p0 (s5_sum[19:17], s5_sum[7:5],   st1_p0);
 		atg_su_pk_st_part6 u_st0_p0 (s5_sum[14:12], s5_sum[2:0],   st0_p0);
-		(* keep = "true" *) wire st0_p1 = s5_sum[15] && (|s5_sum[3:0]);
-		(* keep = "true" *) wire or_4_0   = |s5_sum[4:0];
-		(* keep = "true" *) wire or_8_5   = |s5_sum[8:5];
-		(* keep = "true" *) wire or_12_9  = |s5_sum[12:9];
-		(* keep = "true" *) wire or_16_13 = |s5_sum[16:13];
-		(* keep = "true" *) wire or_20_17 = |s5_sum[20:17];
-		(* keep = "true" *) wire s5_norm_base_ok = s5_valid && !s5_ovr_en && s5_is_fma && !s5_spec_hit && !(s5_sat && s5_sr);
+		wire st0_p1 = s5_sum[15] && (|s5_sum[3:0]);
+		wire or_4_0   = |s5_sum[4:0];
+		wire or_8_5   = |s5_sum[8:5];
+		wire or_12_9  = |s5_sum[12:9];
+		wire or_16_13 = |s5_sum[16:13];
+		wire or_20_17 = |s5_sum[20:17];
+		wire s5_norm_base_ok = s5_valid && !s5_ovr_en && s5_is_fma && !s5_spec_hit && !(s5_sat && s5_sr);
 
-		(* keep = "true" *) wire       nz_b1_raw = b1_h3 || b1_h2 || b1_h1 || b1_h0;
-		(* keep = "true" *) wire       nz_b0     = b0_h3 || b0_h2 || b0_h1 || b0_h0;
-		(* keep = "true" *) wire [3:0] msb_b1 = {
+		wire       nz_b1_raw = b1_h3 || b1_h2 || b1_h1 || b1_h0;
+		wire       nz_b0     = b0_h3 || b0_h2 || b0_h1 || b0_h0;
+		wire [3:0] msb_b1 = {
 			b1_h3 || b1_h2,
 			b1_h3 || (!b1_h2 && b1_h1),
 			b1_h3 ? b1_m1_3 : b1_h2 ? b1_m1_2 : b1_h1 ? b1_m1_1 : b1_m1_0,
 			b1_h3 ? b1_m0_3 : b1_h2 ? b1_m0_2 : b1_h1 ? b1_m0_1 : b1_m0_0
 		};
-		(* keep = "true" *) wire [3:0] msb_b0 = {
+		wire [3:0] msb_b0 = {
 			b0_h3 || b0_h2,
 			b0_h3 || (!b0_h2 && b0_h1),
 			b0_h3 ? b0_m1_3 : b0_h2 ? b0_m1_2 : b0_h1 ? b0_m1_1 : b0_m1_0,
 			b0_h3 ? b0_m0_3 : b0_h2 ? b0_m0_2 : b0_h1 ? b0_m0_1 : b0_m0_0
 		};
-		(* keep = "true" *) wire b1_c2_0 = b1_h3_c ? b1_c2_0_3 : b1_h2_c ? b1_c2_0_2 : b1_h1_c ? b1_c2_0_1 : b1_c2_0_0;
-		(* keep = "true" *) wire b1_c2_1 = b1_h3_c ? b1_c2_1_3 : b1_h2_c ? b1_c2_1_2 : b1_h1_c ? b1_c2_1_1 : b1_c2_1_0;
-		(* keep = "true" *) wire b0_c2_0 = b0_h3_c ? b0_c2_0_3 : b0_h2_c ? b0_c2_0_2 : b0_h1_c ? b0_c2_0_1 : b0_c2_0_0;
-		(* keep = "true" *) wire b0_c2_1 = b0_h3_c ? b0_c2_1_3 : b0_h2_c ? b0_c2_1_2 : b0_h1_c ? b0_c2_1_1 : b0_c2_1_0;
+		wire b1_c2_0 = b1_h3_c ? b1_c2_0_3 : b1_h2_c ? b1_c2_0_2 : b1_h1_c ? b1_c2_0_1 : b1_c2_0_0;
+		wire b1_c2_1 = b1_h3_c ? b1_c2_1_3 : b1_h2_c ? b1_c2_1_2 : b1_h1_c ? b1_c2_1_1 : b1_c2_1_0;
+		wire b0_c2_0 = b0_h3_c ? b0_c2_0_3 : b0_h2_c ? b0_c2_0_2 : b0_h1_c ? b0_c2_0_1 : b0_c2_0_0;
+		wire b0_c2_1 = b0_h3_c ? b0_c2_1_3 : b0_h2_c ? b0_c2_1_2 : b0_h1_c ? b0_c2_1_1 : b0_c2_1_0;
 
 		wire b1_m3 = b1_h3_c || b1_h2_c, b1_m2 = b1_h3_c || (!b1_h2_c && b1_h1_c);
 		wire b0_m3 = b0_h3_c || b0_h2_c, b0_m2 = b0_h3_c || (!b0_h2_c && b0_h1_c);
-		(* keep = "true" *) wire b1_g32 = (s5_eb_lo[3] && b1_m3) || ((s5_eb_lo[3] || b1_m3) && s5_eb_lo[2] && b1_m2);
-		(* keep = "true" *) wire b1_p32 = (s5_eb_lo[3] || b1_m3) && (s5_eb_lo[2] || b1_m2);
-		(* keep = "true" *) wire b0_g32 = (s5_eb_lo[3] && b0_m3) || ((s5_eb_lo[3] || b0_m3) && s5_eb_lo[2] && b0_m2);
-		(* keep = "true" *) wire b0_p32 = (s5_eb_lo[3] || b0_m3) && (s5_eb_lo[2] || b0_m2);
+		wire b1_g32 = (s5_eb_lo[3] && b1_m3) || ((s5_eb_lo[3] || b1_m3) && s5_eb_lo[2] && b1_m2);
+		wire b1_p32 = (s5_eb_lo[3] || b1_m3) && (s5_eb_lo[2] || b1_m2);
+		wire b0_g32 = (s5_eb_lo[3] && b0_m3) || ((s5_eb_lo[3] || b0_m3) && s5_eb_lo[2] && b0_m2);
+		wire b0_p32 = (s5_eb_lo[3] || b0_m3) && (s5_eb_lo[2] || b0_m2);
 
-		(* keep = "true" *) wire st_b2    = st2_p1 || st2_p0 || or_20_17 || or_16_13 || or_12_9 || or_8_5;
-		(* keep = "true" *) wire st_b1_32 = b1_h3_c ? (st1_p3 || or_16_13 || or_12_9 || or_8_5) : (st1_p2 || or_12_9 || or_8_5);
-		(* keep = "true" *) wire st_b1_10 = b1_h1_c ? (st1_p1 || or_8_5) : st1_p0;
-		(* keep = "true" *) wire st_b0    = st0_p1 || st0_p0;
+		wire st_b2    = st2_p1 || st2_p0 || or_20_17 || or_16_13 || or_12_9 || or_8_5;
+		wire st_b1_32 = b1_h3_c ? (st1_p3 || or_16_13 || or_12_9 || or_8_5) : (st1_p2 || or_12_9 || or_8_5);
+		wire st_b1_10 = b1_h1_c ? (st1_p1 || or_8_5) : st1_p0;
+		wire st_b0    = st0_p1 || st0_p0;
 
 		wire [25:0] win0_pad = {s5_sum[14:0], 11'd0};
-		(* keep = "true" *) wire [10:0] w2_s2;
-		(* keep = "true" *) wire [13:0] w1_s2, w0_s2;
+		wire [10:0] w2_s2;
+		wire [13:0] w1_s2, w0_s2;
 		genvar gs;
 		for (gs = 0; gs < 11; gs = gs + 1) begin : g_w2_s2
 `ifdef SYNTH_KINTEX7
@@ -1978,16 +1978,16 @@ module atg_su_pk_half #(
 
 		if (LAT >= 8) begin : g_s55_split
 			reg        s55_valid, s55_ovr_en, s55_is_fma, s55_sat, s55_sr, s55_rdn, s55_spec_hit;
-			(* keep = "true", equivalent_register_removal = "no" *) reg s55_valid_lo, s55_valid_hi, s55_ovr_en_lo, s55_ovr_en_hi, s55_spec_hit_lo, s55_spec_hit_hi, s55_is_fma_b_lo, s55_is_fma_b_hi;
+			reg s55_valid_lo, s55_valid_hi, s55_ovr_en_lo, s55_ovr_en_hi, s55_spec_hit_lo, s55_spec_hit_hi, s55_is_fma_b_lo, s55_is_fma_b_hi;
 			reg [15:0] s55_ovr_val, s55_spec_res, s55_other;
 			reg [2:0]  s55_r, s55_eb_hi0, s55_eb_hi1, s55_eb_hi2, s55_eb_hi3;
 			reg [3:0]  s55_eb_lo, s55_eb_neg;
 			reg        s55_norm_base_ok, s55_nz_b2, s55_nz_b2_s, s55_nz_b1_raw, s55_nz_b0;
-			(* keep = "true", equivalent_register_removal = "no" *) reg s55_nz_b1_a, s55_nz_b1_b, s55_nz_b1_c, s55_nz_b1_d;
-			(* keep = "true", equivalent_register_removal = "no" *) reg s55_nz_b2_sa, s55_nz_b2_sb, s55_nz_b2_sc;
+			reg s55_nz_b1_a, s55_nz_b1_b, s55_nz_b1_c, s55_nz_b1_d;
+			reg s55_nz_b2_sa, s55_nz_b2_sb, s55_nz_b2_sc;
 			reg [3:0]  s55_msb_b2, s55_msb_b1, s55_msb_b0;
-			(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] s55_msb_b1_wa, s55_msb_b1_wb, s55_msb_b0_wa, s55_msb_b0_wb;
-			(* keep = "true", equivalent_register_removal = "no" *) reg s55_sum_hi36_wa, s55_sum_hi36_wb;
+			reg [1:0] s55_msb_b1_wa, s55_msb_b1_wb, s55_msb_b0_wa, s55_msb_b0_wb;
+			reg s55_sum_hi36_wa, s55_sum_hi36_wb;
 			reg        s55_b2_c2_0, s55_b2_c2_1, s55_b2_g32, s55_b2_p32;
 			reg        s55_b1_c2_0, s55_b1_c2_1, s55_b1_g32, s55_b1_p32;
 			reg        s55_b1_h3_s, s55_b1_h2_s, s55_b1_h1, s55_b1_h0;
@@ -2225,13 +2225,13 @@ module atg_su_pk_half #(
 		wire nz_b1_a, nz_b1_b, nz_b1_c, nz_b1_d;
 		wire nz_b2_sa, nz_b2_sb, nz_b2_sc;
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb1_a (.I0(p6_nz_b1_raw), .O(nz_b1_a));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb1_b (.I0(p6_nz_b1_raw), .O(nz_b1_b));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb1_c (.I0(p6_nz_b1_raw), .O(nz_b1_c));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb1_a (.I0(p6_nz_b1_raw), .O(nz_b1_a));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb1_b (.I0(p6_nz_b1_raw), .O(nz_b1_b));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb1_c (.I0(p6_nz_b1_raw), .O(nz_b1_c));
 		assign nz_b1_d = nz_b1_b;
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb2_a (.I0(p6_nz_b2_s),   .O(nz_b2_sa));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb2_b (.I0(p6_nz_b2_s),   .O(nz_b2_sb));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_nzb2_c (.I0(p6_nz_b2_s),   .O(nz_b2_sc));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb2_a (.I0(p6_nz_b2_s),   .O(nz_b2_sa));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb2_b (.I0(p6_nz_b2_s),   .O(nz_b2_sb));
+		LUT1 #(.INIT(2'b10)) u_buf_nzb2_c (.I0(p6_nz_b2_s),   .O(nz_b2_sc));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign nz_b1_a = p6_nz_b1_raw;
 		assign nz_b1_b = p6_nz_b1_raw;
@@ -2251,7 +2251,7 @@ module atg_su_pk_half #(
 `endif
 
 		/* --- Level 3 (1 LUT6 per wire from Stage 5.5 FFs) --- */
-		(* keep = "true" *) wire [10:0] w2_sh, w1_sh, w0_sh;
+		wire [10:0] w2_sh, w1_sh, w0_sh;
 		for (gs = 0; gs < 11; gs = gs + 1) begin : g_w_sh
 			wire       sum_hi36_w = (gs < 6) ? p6_sum_hi36_wa : p6_sum_hi36_wb;
 			wire [1:0] msb_b1_w   = (gs < 6) ? p6_msb_b1_wa   : p6_msb_b1_wb;
@@ -2263,23 +2263,23 @@ module atg_su_pk_half #(
 			                                 (msb_b0_w[0] ? p6_w0_s2[gs + 1] : p6_w0_s2[gs]);
 		end
 
-		(* keep = "true" *) wire [3:0] s5_sub_msb   = p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0;
-		(* keep = "true" *) wire [3:0] s5_msb_x_eb  = (p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0) ^ p6_eb_lo;
-		(* keep = "true" *) wire [3:0] s5_msb_x_neg = (p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0) ^ p6_eb_neg;
-		(* keep = "true" *) wire       s5_c2_0      = p6_nz_b2 ? p6_b2_c2_0 : nz_b1_b ? p6_b1_c2_0 : p6_b0_c2_0;
-		(* keep = "true" *) wire       s5_c2_1      = p6_nz_b2 ? p6_b2_c2_1 : nz_b1_b ? p6_b1_c2_1 : p6_b0_c2_1;
-		(* keep = "true" *) wire       s5_g32       = p6_nz_b2 ? p6_b2_g32  : nz_b1_b ? p6_b1_g32  : p6_b0_g32;
-		(* keep = "true" *) wire       s5_p32       = p6_nz_b2 ? p6_b2_p32  : nz_b1_b ? p6_b1_p32  : p6_b0_p32;
-		(* keep = "true" *) wire [2:0] s5_eb_hi     = nz_b2_sa ? p6_eb_hi2 : nz_b1_d ? p6_eb_hi1 : p6_eb_hi0;
-		(* keep = "true" *) wire [2:0] s5_eb_hi_p1  = nz_b2_sa ? p6_eb_hi3 : nz_b1_d ? p6_eb_hi2 : p6_eb_hi1;
-		(* keep = "true" *) wire       s5_norm_ok   = p6_norm_base_ok && (nz_b2_sa || nz_b1_d || p6_nz_b0);
-		(* keep = "true" *) wire       s5_use_norm  = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
-		(* keep = "true" *) wire       s5_use_norm_lo = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
-		(* keep = "true" *) wire       s5_use_norm_hi = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
+		wire [3:0] s5_sub_msb   = p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0;
+		wire [3:0] s5_msb_x_eb  = (p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0) ^ p6_eb_lo;
+		wire [3:0] s5_msb_x_neg = (p6_nz_b2 ? p6_msb_b2 : nz_b1_a ? p6_msb_b1 : p6_msb_b0) ^ p6_eb_neg;
+		wire       s5_c2_0      = p6_nz_b2 ? p6_b2_c2_0 : nz_b1_b ? p6_b1_c2_0 : p6_b0_c2_0;
+		wire       s5_c2_1      = p6_nz_b2 ? p6_b2_c2_1 : nz_b1_b ? p6_b1_c2_1 : p6_b0_c2_1;
+		wire       s5_g32       = p6_nz_b2 ? p6_b2_g32  : nz_b1_b ? p6_b1_g32  : p6_b0_g32;
+		wire       s5_p32       = p6_nz_b2 ? p6_b2_p32  : nz_b1_b ? p6_b1_p32  : p6_b0_p32;
+		wire [2:0] s5_eb_hi     = nz_b2_sa ? p6_eb_hi2 : nz_b1_d ? p6_eb_hi1 : p6_eb_hi0;
+		wire [2:0] s5_eb_hi_p1  = nz_b2_sa ? p6_eb_hi3 : nz_b1_d ? p6_eb_hi2 : p6_eb_hi1;
+		wire       s5_norm_ok   = p6_norm_base_ok && (nz_b2_sa || nz_b1_d || p6_nz_b0);
+		wire       s5_use_norm  = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
+		wire       s5_use_norm_lo = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
+		wire       s5_use_norm_hi = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0);
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-		(* keep = "true" *) wire       s5_use_norm_hi1 = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0) && en_post_pkh8[14];
+		wire       s5_use_norm_hi1 = p6_valid && !p6_ovr_en_u && p6_is_fma && !p6_spec_hit_u && (nz_b2_sa || nz_b1_d || p6_nz_b0) && en_post_pkh8[14];
 `endif
 
 		/* --- Level 4 (1 LUT6 per wire from Level 3, directly into Stage 6 FFs) --- */
@@ -2331,7 +2331,7 @@ module atg_su_pk_half #(
 
 		/* --- Stage 6 registers --- */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", shreg_extract = "no" *)
+		(* shreg_extract = "no" *)
 `endif
 		reg [1:0]  s6_rm_mode, s6_rm_mode_b;
 		(* shreg_extract = "no" *) reg        s6_sat;
@@ -2384,35 +2384,35 @@ module atg_su_pk_half #(
 		 * Stage 6: Level-pinned 2-LUT rounding and output mux (0 CARRY4s)
 		 * ===================================================================== */
 		/* --- Level 1 (each wire <= 6 Stage-6 FF inputs -> 1 LUT6) --- */
-		(* keep = "true" *) wire s6_up_l1 =
+		wire s6_up_l1 =
 			(s6_rm_mode == 2'd0) ? 1'b0 :
 			(s6_rm_mode == 2'd1) ? (s6_g || s6_st) :
 			(s6_rm_mode == 2'd2) ? s6_g :
 			                       (s6_g && (s6_st || s6_m[0]));
-		(* keep = "true" *) wire s6_c1_l1 = s6_m[0] && (
+		wire s6_c1_l1 = s6_m[0] && (
 			(s6_rm_mode_b == 2'd0) ? 1'b0 :
 			(s6_rm_mode_b == 2'd1) ? (s6_g || s6_st) :
 			(s6_rm_mode_b == 2'd2) ? s6_g :
 			                         s6_g
 		);
-		(* keep = "true" *) wire s6_m31_all1_l1 = &s6_m[3:1];
-		(* keep = "true" *) wire s6_m41_all1_l1 = &s6_m[4:1];
-		(* keep = "true" *) wire s6_m51_all1_l1 = &s6_m[5:1];
-		(* keep = "true" *) wire s6_m61_all1_l1 = &s6_m[6:1];
-		(* keep = "true" *) wire s6_m87_all1_l1 = &s6_m[8:7];
-		(* keep = "true" *) wire s6_m97_all1_l1 = &s6_m[9:7];
+		wire s6_m31_all1_l1 = &s6_m[3:1];
+		wire s6_m41_all1_l1 = &s6_m[4:1];
+		wire s6_m51_all1_l1 = &s6_m[5:1];
+		wire s6_m61_all1_l1 = &s6_m[6:1];
+		wire s6_m87_all1_l1 = &s6_m[8:7];
+		wire s6_m97_all1_l1 = &s6_m[9:7];
 
-		(* keep = "true" *) wire s6_m_pass_l1 = s6_er0_en && !s6_er[5] &&
+		wire s6_m_pass_l1 = s6_er0_en && !s6_er[5] &&
 			(s6_sat ? (!s6_er[4] && !s6_er_lo_zero && !s6_er_lo_all1) :
 			          (s6_er[4] ? !s6_er_lo_all1 : !s6_er_lo_zero));
-		(* keep = "true" *) wire s6_ovf_trunc_l1 = s6_trunc_ovf_en && (s6_er[5] || (s6_er[4] && s6_er_lo_all1));
+		wire s6_ovf_trunc_l1 = s6_trunc_ovf_en && (s6_er[5] || (s6_er[4] && s6_er_lo_all1));
 
-		(* keep = "true" *) wire [9:0] s6_m_fb_l1;
+		wire [9:0] s6_m_fb_l1;
 		for (gs = 0; gs < 10; gs = gs + 1) begin : g_m_fb_l1
 			assign s6_m_fb_l1[gs] = s6_non_norm[gs] || (s6_trunc_ovf_en && (s6_er[5] || (s6_er[4] && s6_er_lo_all1)));
 		end
 
-		(* keep = "true" *) wire [14:10] s6_h0_l1, s6_h1_l1;
+		wire [14:10] s6_h0_l1, s6_h1_l1;
 		assign s6_h0_l1[14] = s6_non_norm[14] || (s6_er0_en && !s6_sat && (s6_er[5] || s6_er[4]));
 		assign s6_h1_l1[14] = s6_non_norm[14] || (s6_er1_en && !s6_sat && (s6_er_p1[5] || s6_er_p1[4]));
 		for (gs = 0; gs < 4; gs = gs + 1) begin : g_h_l1

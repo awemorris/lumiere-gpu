@@ -51,7 +51,7 @@ module atg_su_dec #(
 
 	/* Formats: which immediate the instruction has. */
 	localparam [2:0] FM_I = 3'd1, FM_S = 3'd2, FM_B = 3'd3, FM_U = 3'd4;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] en_post_dec;
+	reg [5:0] en_post_dec;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			en_post_dec <= 6'd0;
@@ -70,24 +70,24 @@ module atg_su_dec #(
 	genvar gdb_f;
 	generate
 		for (gdb_f = 0; gdb_f < 3; gdb_f = gdb_f + 1) begin : g_bf3
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3t0 (.I0(d_w0[12+gdb_f]), .O(d_f3_t0[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3t1 (.I0(d_w0[12+gdb_f]), .O(d_f3_t1[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3c0 (.I0(d_w0[12+gdb_f]), .O(d_f3_c0[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3c1 (.I0(d_w0[12+gdb_f]), .O(d_f3_c1[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3c2 (.I0(d_w0[12+gdb_f]), .O(d_f3_c2[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf3c3 (.I0(d_w0[12+gdb_f]), .O(d_f3_c3[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3t0 (.I0(d_w0[12+gdb_f]), .O(d_f3_t0[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3t1 (.I0(d_w0[12+gdb_f]), .O(d_f3_t1[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3c0 (.I0(d_w0[12+gdb_f]), .O(d_f3_c0[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3c1 (.I0(d_w0[12+gdb_f]), .O(d_f3_c1[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3c2 (.I0(d_w0[12+gdb_f]), .O(d_f3_c2[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf3c3 (.I0(d_w0[12+gdb_f]), .O(d_f3_c3[gdb_f]));
 		end
 		for (gdb_f = 0; gdb_f < 7; gdb_f = gdb_f + 1) begin : g_bf7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7t0 (.I0(d_w0[25+gdb_f]), .O(d_f7_t0[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7t1 (.I0(d_w0[25+gdb_f]), .O(d_f7_t1[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7t2 (.I0(d_w0[25+gdb_f]), .O(d_f7_t2[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7t3 (.I0(d_w0[25+gdb_f]), .O(d_f7_t3[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7c0 (.I0(d_w0[25+gdb_f]), .O(d_f7_c0[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bf7c1 (.I0(d_w0[25+gdb_f]), .O(d_f7_c1[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7t0 (.I0(d_w0[25+gdb_f]), .O(d_f7_t0[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7t1 (.I0(d_w0[25+gdb_f]), .O(d_f7_t1[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7t2 (.I0(d_w0[25+gdb_f]), .O(d_f7_t2[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7t3 (.I0(d_w0[25+gdb_f]), .O(d_f7_t3[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7c0 (.I0(d_w0[25+gdb_f]), .O(d_f7_c0[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bf7c1 (.I0(d_w0[25+gdb_f]), .O(d_f7_c1[gdb_f]));
 		end
 		for (gdb_f = 0; gdb_f < 5; gdb_f = gdb_f + 1) begin : g_br2
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_br2 (.I0(d_w0[20+gdb_f]), .O(d_rs2f[gdb_f]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bsb (.I0(d_w1[17+gdb_f]), .O(d_sub[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_br2 (.I0(d_w0[20+gdb_f]), .O(d_rs2f[gdb_f]));
+			LUT1 #(.INIT(2'b10)) u_bsb (.I0(d_w1[17+gdb_f]), .O(d_sub[gdb_f]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -141,9 +141,9 @@ module atg_su_dec #(
 	genvar g_opc;
 	generate
 		for (g_opc = 0; g_opc < 7; g_opc = g_opc + 1) begin : g_buf_opc
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bopc_tr(.I0(d_opc[g_opc]), .O(d_opc_tab_r[g_opc]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bopc_tc(.I0(d_opc[g_opc]), .O(d_opc_tab_c[g_opc]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_bopc_c (.I0(d_opc[g_opc]), .O(d_opc_ctl[g_opc]));
+			LUT1 #(.INIT(2'b10)) u_bopc_tr(.I0(d_opc[g_opc]), .O(d_opc_tab_r[g_opc]));
+			LUT1 #(.INIT(2'b10)) u_bopc_tc(.I0(d_opc[g_opc]), .O(d_opc_tab_c[g_opc]));
+			LUT1 #(.INIT(2'b10)) u_bopc_c (.I0(d_opc[g_opc]), .O(d_opc_ctl[g_opc]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -235,7 +235,7 @@ module atg_su_dec #(
 	assign u_pc    = (PIPE_TAB != 0) ? u_pc_pipe    : u_pc_comb;
 	assign u_uop   = (PIPE_TAB != 0) ? u_uop_pipe   : u_uop_comb;
 
-	(* keep = "true" *) reg s0_valid;
+	reg s0_valid;
 	reg [WARP_W-1:0] s0_warp;
 	reg [15:0] s0_pc;
 	reg [31:7] s0_w0;
@@ -244,20 +244,20 @@ module atg_su_dec #(
 	reg [6:0] s0_rs1_2;
 	reg [31:0] s0_imm_isb;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [2:0] s0_not_fmu_r;
 	reg s0_tthree_r;
 	reg s0_dst_bad_63_r;
 	reg s0_rqs1_r, s0_rqs2_r, s0_rqs3_r, s0_rqs1_2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] s0_fmt_lo_r, s0_fmt_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s0_tex_lo_r, s0_tex_ctl_r;
+	reg [2:0] s0_fmt_lo_r, s0_fmt_hi_r;
+	reg s0_tex_lo_r, s0_tex_ctl_r;
 	localparam U_SL = (UOP_W + 15) / 16;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [U_SL-1:0] s0_ill_rep;
+	reg [U_SL-1:0] s0_ill_rep;
 
 	wire u_adv = !u_valid_comb || u_ready;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_p = !rst_n;
 	wire u_sk_in_rdy;
@@ -495,11 +495,11 @@ module atg_su_dec #(
 		wire p0_oh_4 = !p0_oh_any9 && p0_opc_w[6];
 		wire [8:0] p0_oh_w = {p0_oh_8, p0_oh_7, p0_oh_6, p0_oh_5, p0_oh_4, p0_oh_3, p0_oh_2, p0_oh_1, p0_oh_0};
 
-		(* keep = "true", equivalent_register_removal = "no" *) reg p1_valid, p1_valid_b;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] p1_valid_rep;
-		(* keep = "true", equivalent_register_removal = "no" *) reg p2_valid, p2_valid_b, p2_valid_c;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] p2_valid_rep;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [13:0] s0_valid_rep;
+		reg p1_valid, p1_valid_b;
+		reg [28:0] p1_valid_rep;
+		reg p2_valid, p2_valid_b, p2_valid_c;
+		reg [15:0] p2_valid_rep;
+		reg [13:0] s0_valid_rep;
 		reg [28:0] p1_tr_op, p1_tr_oi, p1_tr_fp, p1_tr_ot0, p1_tr_ot1;
 		reg [28:0] p1_tc_0, p1_tc_1, p1_tc_2, p1_tc_3;
 		reg [WARP_W-1:0] p1_warp, p2_warp;
@@ -508,7 +508,7 @@ module atg_su_dec #(
 		reg [31:0] p1_w1, p2_w1;
 		reg [6:0]  p1_rs1_2, p2_rs1_2;
 		reg [10:0] p1_imm_hi11;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] p1_oh_a, p1_oh_b, p1_oh_c;
+		reg [8:0] p1_oh_a, p1_oh_b, p1_oh_c;
 		reg        p1_is_u, p1_rs1_bad_t4, p1_rs1_bad_t3, p1_pair_bad;
 		reg        p1_src1_bad, p1_src2_bad, p1_src3_bad;
 		reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge, p1_dst_bad_pair, p1_src2_bad_pair;
@@ -519,7 +519,7 @@ module atg_su_dec #(
 		reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge, p2_dst_bad_pair, p2_src2_bad_pair;
 		reg        p2_rqs1, p2_rqs2, p2_rqs3, p2_rqs1_2, p2_w0_11_bad;
 		reg        p2_tex_w1_bad, p2_samp_idx_bad, p2_samp_nz, p2_texsz_w1_bad;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [28:0] p2_tab, p2_tab_ill;
+		reg [28:0] p2_tab, p2_tab_ill;
 		reg        p2_d_db_63_r, p2_d_tc_r, p2_d_t4_r, p2_d_ms_a_r, p2_d_ms_b_r;
 		reg [31:0] p2_imm_isb;
 		reg [2:0]  p2_fmt;
@@ -1191,7 +1191,7 @@ module atg_su_dec #(
 	endgenerate
 
 	if (PIPE_TAB == 0) begin : g_hdr_comb
-		(* keep = "true" *) wire u_ce_hdr = u_adv && d_valid;
+		wire u_ce_hdr = u_adv && d_valid;
 		reg u_valid_reg;
 		reg [WARP_W-1:0] u_warp_reg;
 		reg [15:0] u_pc_reg;

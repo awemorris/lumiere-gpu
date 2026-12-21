@@ -96,16 +96,16 @@ module atg_su_alu #(
 	genvar g_ib, g_ig;
 	generate
 		for (g_ig = 0; g_ig < 4; g_ig = g_ig + 1) begin : g_immb_g
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ibg (.I0(immb), .O(immb_g[g_ig]));
+			LUT1 #(.INIT(2'b10)) u_ibg (.I0(immb), .O(immb_g[g_ig]));
 			for (g_ib = 0; g_ib < 5; g_ib = g_ib + 1) begin : g_iag
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iag (.I0(imm[g_ib]), .O(imm_amt_g[g_ig][g_ib]));
+				LUT1 #(.INIT(2'b10)) u_iag (.I0(imm[g_ib]), .O(imm_amt_g[g_ig][g_ib]));
 			end
 		end
 		for (g_ib = 0; g_ib < NPHYS*4; g_ib = g_ib + 1) begin : g_immb_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_ib (.I0(immb_g[g_ib / NPHYS]), .O(immb_buf[g_ib]));
+			LUT1 #(.INIT(2'b10)) u_buf_ib (.I0(immb_g[g_ib / NPHYS]), .O(immb_buf[g_ib]));
 		end
 		for (g_ib = 0; g_ib < NPHYS; g_ib = g_ib + 1) begin : g_immba_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_iba (.I0(immb_g[(g_ib * 4) / NPHYS]), .O(immb_amt_buf[g_ib]));
+			LUT1 #(.INIT(2'b10)) u_buf_iba (.I0(immb_g[(g_ib * 4) / NPHYS]), .O(immb_amt_buf[g_ib]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -125,7 +125,7 @@ module atg_su_alu #(
 		end
 	endgenerate
 `else
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_alu0, en_post_alu1, en_post_alu2, en_post_alu3, en_post_alu4;
+	reg [15:0] en_post_alu0, en_post_alu1, en_post_alu2, en_post_alu3, en_post_alu4;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			en_post_alu0 <= 16'd0;
@@ -177,21 +177,21 @@ module atg_su_alu #(
 	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp;
 	(* shreg_extract = "no" *) reg [6:0]        s1_rd;
 	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [4:0]        s1_op;
+	(* shreg_extract = "no" *) reg [4:0]        s1_op;
 
-	(* shreg_extract = "no", max_fanout = 12 *) reg [DW-1:0] s1_la, s1_lb, s1_lb_x;
+	(* shreg_extract = "no" *) reg [DW-1:0] s1_la, s1_lb, s1_lb_x;
 	(* shreg_extract = "no" *) reg [DW-1:0] s1_lc;
 	(* shreg_extract = "no" *) reg [31:0] s1_movi_w;
 `ifdef SYNTH_KINTEX7
-	(* shreg_extract = "no", dont_touch = "true" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* shreg_extract = "no" *) reg [NPHYS-1:0] s1_is_sll_lo, s1_is_sll_hi;
 `else
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] s1_is_sll_n;
+	(* shreg_extract = "no" *) reg [NPHYS*8-1:0] s1_is_sll_n;
 `endif
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS-1:0] s1_sra;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*5-1:0] s1_amt;
-	(* shreg_extract = "no", keep = "true" *) reg [NPHYS-1:0] s1_sub;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0] s1_sra;
+	(* shreg_extract = "no" *) reg [NPHYS*5-1:0] s1_amt;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0] s1_sub;
 	wire [DW-1:0] s0_lb_sel, s0_lb_x;
 `ifdef SYNTH_KINTEX7
 	wire s0_is_sub = (op != ATG_ALU_ADD);
@@ -217,8 +217,8 @@ module atg_su_alu #(
 	generate
 		for (gl1 = 0; gl1 < NPHYS; gl1 = gl1 + 1) begin : g_s0_lb
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ssub0 (.I0(s0_is_sub), .O(s0_is_sub_b[gl1*2]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ssub1 (.I0(s0_is_sub), .O(s0_is_sub_b[gl1*2+1]));
+			LUT1 #(.INIT(2'b10)) u_ssub0 (.I0(s0_is_sub), .O(s0_is_sub_b[gl1*2]));
+			LUT1 #(.INIT(2'b10)) u_ssub1 (.I0(s0_is_sub), .O(s0_is_sub_b[gl1*2+1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign s0_is_sub_b[gl1*2] = s0_is_sub;
 			assign s0_is_sub_b[gl1*2+1] = s0_is_sub;
@@ -393,20 +393,20 @@ module atg_su_alu #(
 	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s2_grp;
 	(* shreg_extract = "no" *) reg [6:0]        s2_rd;
 	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s2_mask;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [4:0]        s2_op;
+	(* shreg_extract = "no" *) reg [4:0]        s2_op;
 	(* shreg_extract = "no" *) reg [NPHYS*33-1:0] s2_d;
 	(* shreg_extract = "no" *) reg [DW-1:0] s2_la, s2_lb;
 	(* shreg_extract = "no" *) reg [DW-1:0] s2_and, s2_or, s2_xor, s2_andn, s2_orn, s2_xnor, s2_sel, s2_movi;
 	(* shreg_extract = "no" *) reg [DW-1:0] s2_sv;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS-1:0] s2_sra;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*5-1:0] s2_amt;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0] s2_sra;
+	(* shreg_extract = "no" *) reg [NPHYS*5-1:0] s2_amt;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*5-1:0] s2_op_lane;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*2-1:0] s2_la31_r, s2_lb31_r;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8-1:0] s2_sra_n;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*40-1:0] s2_amt_n;
+	(* shreg_extract = "no" *) reg [NPHYS*5-1:0] s2_op_lane;
+	(* shreg_extract = "no" *) reg [NPHYS*2-1:0] s2_la31_r, s2_lb31_r;
+	(* shreg_extract = "no" *) reg [NPHYS*8-1:0] s2_sra_n;
+	(* shreg_extract = "no" *) reg [NPHYS*40-1:0] s2_amt_n;
 `endif
 
 	always @(posedge clk or posedge rst_p) begin
@@ -537,17 +537,17 @@ module atg_su_alu #(
 	(* shreg_extract = "no" *) reg [6:0]        s3_rd;
 	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s3_mask;
 `ifdef SYNTH_KINTEX7
-	(* shreg_extract = "no", keep = "true", max_fanout = 12 *) reg [NPHYS*5-1:0] s3_op_lane;
+	(* shreg_extract = "no" *) reg [NPHYS*5-1:0] s3_op_lane;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* shreg_extract = "no", keep = "true", max_fanout = 12 *) reg [NPHYS*5-1:0] s3_op_lane;
+	(* shreg_extract = "no" *) reg [NPHYS*5-1:0] s3_op_lane;
 `else
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*8*5-1:0] s3_op_n;
+	(* shreg_extract = "no" *) reg [NPHYS*8*5-1:0] s3_op_n;
 `endif
 
 	(* shreg_extract = "no" *) reg [DW-1:0] s3_sh;
 	(* shreg_extract = "no" *) reg [DW-1:0] s3_d;
 	(* shreg_extract = "no" *) reg [DW-1:0] s3_la, s3_lb;
-	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*16-1:0] s3_slt, s3_ltu;
+	(* shreg_extract = "no" *) reg [NPHYS*16-1:0] s3_slt, s3_ltu;
 	(* shreg_extract = "no" *) reg [DW-1:0] s3_and, s3_or, s3_xor, s3_andn, s3_orn, s3_xnor, s3_sel, s3_movi;
 
 	always @(posedge clk or posedge rst_p) begin
@@ -712,7 +712,7 @@ module atg_su_alu #(
 	 * Stage 6 (WB): Registered drive to s_* exactly SHORT_LAT (6) cycles after x_valid
 	 */
 	(* shreg_extract = "no" *) reg s6_valid;
-	(* shreg_extract = "no", keep = "true" *) reg [7:0] s6_valid_rep;
+	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep;
 	(* shreg_extract = "no" *) reg [WARP_W-1:0] s6_warp;
 	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s6_grp;
 	(* shreg_extract = "no" *) reg [6:0]        s6_rd;
@@ -746,7 +746,7 @@ module atg_su_alu #(
 	if (SHORT_LAT > 6) begin : g_lat7
 		localparam integer EXTRA = SHORT_LAT - 6;
 		(* shreg_extract = "no" *) reg [EXTRA-1:0]      ex_valid;
-		(* shreg_extract = "no", keep = "true" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [GRP_W-1:0]      ex_grp   [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [6:0]            ex_rd    [0:EXTRA-1];

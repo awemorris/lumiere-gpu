@@ -179,7 +179,7 @@ module atg_su_exp_mesh #(
 
 	assign busy = (st != S_IDLE);
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_mesh0, en_post_mesh1, en_post_mesh2, en_post_mesh3, en_post_mesh4, en_post_mesh5, en_post_mesh6;
+	reg [15:0] en_post_mesh0, en_post_mesh1, en_post_mesh2, en_post_mesh3, en_post_mesh4, en_post_mesh5, en_post_mesh6;
 	reg [DATA_W-1:0] lds_rd_d_a_r, lds_rd_d_b_r;
 	reg lds_rd_en_d3;
 	wire lds_cap_dv = lds_rd_en_d3;

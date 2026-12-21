@@ -40,8 +40,8 @@ module atg_su_tex_fifo #(
 	output wire [W-1:0] out_data,
 	output wire [DEPTH_LOG2:0] count
 );
-	(* max_fanout = 12 *) reg [DEPTH_LOG2:0] wp;
-	(* max_fanout = 12 *) reg [DEPTH_LOG2:0] rp;
+	reg [DEPTH_LOG2:0] wp;
+	reg [DEPTH_LOG2:0] rp;
 
 	wire [DEPTH_LOG2:0] used;
 	wire unused_used_bo;
@@ -49,20 +49,20 @@ module atg_su_tex_fifo #(
 		.a(wp), .b(rp), .bi(1'b0), .d(used), .bo(unused_used_bo)
 	);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg r_in_ready;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg r_in_ready_ext;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg r_valid;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tf;
-	(* max_fanout = 12 *) wire push = in_valid && r_in_ready;
-	(* max_fanout = 12 *) wire pop = r_valid && out_ready;
+	reg [31:0] en_post_tf;
+	wire push = in_valid && r_in_ready;
+	wire pop = r_valid && out_ready;
 
 	wire [DEPTH_LOG2:0] wp_next;
 	wire unused_wp_co;
@@ -92,10 +92,10 @@ module atg_su_tex_fifo #(
 		wire [DEPTH_LOG2-1:0] wp_s;
 		wire [DEPTH_LOG2-1:0] rp_s;
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_tpush (.I0(push), .O(push_s));
+		LUT1 #(.INIT(2'b10)) u_tpush (.I0(push), .O(push_s));
 		for (gtf_b = 0; gtf_b < DEPTH_LOG2; gtf_b = gtf_b + 1) begin : g_tp_b
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_twp (.I0(wp[gtf_b]), .O(wp_s[gtf_b]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_trp (.I0(rp[gtf_b]), .O(rp_s[gtf_b]));
+			LUT1 #(.INIT(2'b10)) u_twp (.I0(wp[gtf_b]), .O(wp_s[gtf_b]));
+			LUT1 #(.INIT(2'b10)) u_trp (.I0(rp[gtf_b]), .O(rp_s[gtf_b]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign push_s = push;
@@ -109,7 +109,7 @@ module atg_su_tex_fifo #(
 		assign rp_s   = rp[DEPTH_LOG2-1:0] & {DEPTH_LOG2{en_post_tf[24 + (gtf % 8)]}};
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire [TF_W-1:0] wd_s = in_data[gtf*4 +: TF_W];
 		always @(posedge clk)
@@ -194,19 +194,19 @@ module atg_su_tex_ret #(
 	localparam RW = WARP_W + GRP_W + 7 + SBE_W + 1 + 2 + NQ + NPHYS;
 	localparam [1:0] HEAD = 2'd0, GATHER = 2'd1, BEAT = 2'd2;
 
-	(* max_fanout = 12 *) wire f_valid;
+	wire f_valid;
 	wire [2:0] f_count;
-	(* max_fanout = 12 *) wire [RW-1:0] f_data;
-	(* fsm_encoding = "none", max_fanout = 12 *) reg [1:0] st;
-	(* max_fanout = 12 *) reg [QW-1:0] q;
-	(* max_fanout = 12 *) reg [1:0] c;
-	(* max_fanout = 12 *) reg [WARP_W-1:0] warp;
-	(* max_fanout = 12 *) reg [GRP_W-1:0] grp;
-	(* max_fanout = 12 *) reg [6:0] rd;
-	(* max_fanout = 12 *) reg [SBE_W:0] sbe;
-	(* max_fanout = 12 *) reg last, sz;
-	(* max_fanout = 12 *) reg [NQ-1:0] qm;
-	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes;
+	wire [RW-1:0] f_data;
+	(* fsm_encoding = "none" *) reg [1:0] st;
+	reg [QW-1:0] q;
+	reg [1:0] c;
+	reg [WARP_W-1:0] warp;
+	reg [GRP_W-1:0] grp;
+	reg [6:0] rd;
+	reg [SBE_W:0] sbe;
+	reg last, sz;
+	reg [NQ-1:0] qm;
+	reg [NPHYS-1:0] lanes;
 
 	atg_su_tex_fifo #(.W(RW), .DEPTH_LOG2(2)) fifo (
 		.clk(clk), .rst_n(rst_n),
@@ -217,11 +217,11 @@ module atg_su_tex_ret #(
 
 	wire q_end = {{(32 - QW){1'b0}}, q} == NQ - 1;
 	assign tr_ready = st == GATHER && qm[q];
-	(* keep = "true", max_fanout = 12 *) wire gather_we = (st == GATHER) && qm[q] && tr_valid;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tret0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tret1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_rep [0:NPHYS-1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tret_c0, en_post_tret_c1;
+	wire gather_we = (st == GATHER) && qm[q] && tr_valid;
+	reg [15:0] en_post_tret0;
+	reg [31:0] en_post_tret1;
+	reg [1:0] c_rep [0:NPHYS-1];
+	reg [31:0] en_post_tret_c0, en_post_tret_c1;
 
 	/* Beat c: channel c of each lane (lane 4*gq + glq: quad gq, lane glq),
 	 * stored in per-lane/half registers so each CE/mux net drives <= 16 bits. */
@@ -234,7 +234,7 @@ module atg_su_tex_ret #(
 		genvar glb;
 		for (glb = 0; glb < 4; glb = glb + 1) begin : g_bwe_l
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_lane (.I0(bufq_we_raw), .O(bufq_we_lane[glb]));
+			LUT1 #(.INIT(2'b10)) u_buf_lane (.I0(bufq_we_raw), .O(bufq_we_lane[glb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign bufq_we_lane[glb] = bufq_we_raw;
 `else
@@ -247,10 +247,10 @@ module atg_su_tex_ret #(
 				localparam TR_BASE = glq * 128 + gh * 16;
 				wire bufq_we_0, bufq_we_1, bufq_we_2, bufq_we_3;
 `ifdef SYNTH_KINTEX7
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_bwe0 (.I0(bufq_we_lane[glq]), .O(bufq_we_0));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_bwe1 (.I0(bufq_we_lane[glq]), .O(bufq_we_1));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_bwe2 (.I0(bufq_we_lane[glq]), .O(bufq_we_2));
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_bwe3 (.I0(bufq_we_lane[glq]), .O(bufq_we_3));
+				LUT1 #(.INIT(2'b10)) u_buf_bwe0 (.I0(bufq_we_lane[glq]), .O(bufq_we_0));
+				LUT1 #(.INIT(2'b10)) u_buf_bwe1 (.I0(bufq_we_lane[glq]), .O(bufq_we_1));
+				LUT1 #(.INIT(2'b10)) u_buf_bwe2 (.I0(bufq_we_lane[glq]), .O(bufq_we_2));
+				LUT1 #(.INIT(2'b10)) u_buf_bwe3 (.I0(bufq_we_lane[glq]), .O(bufq_we_3));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign bufq_we_0 = bufq_we_lane[glq];
 				assign bufq_we_1 = bufq_we_lane[glq];
@@ -263,7 +263,7 @@ module atg_su_tex_ret #(
 				assign bufq_we_3 = bufq_we_lane[glq] && en_post_tret1[(gq * 8 + gh * 4 + 3) % 32];
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-				(* dont_touch = "true" *)
+				
 `endif
 				wire [1:0] c_sl = c;
 				(* shreg_extract = "no" *) reg [15:0] b_c0, b_c1, b_c2, b_c3;
@@ -322,11 +322,11 @@ module atg_su_tex_ret #(
 
 	wire rst_p = !rst_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire head_take_a = !rst_p && (st == HEAD) && f_valid;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire head_take_b = !rst_p && (st == HEAD) && f_valid;
 	integer kcr;

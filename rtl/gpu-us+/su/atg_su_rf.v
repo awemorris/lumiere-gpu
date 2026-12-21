@@ -85,9 +85,9 @@ module atg_su_rf #(
 	wire sc_on_din_lo, sc_on_din_hi;
 	wire [A_W-1:0] sc_a;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] en_post_rf;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] en_post_wd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] en_post_sc_we;
+	reg [9:0] en_post_rf;
+	reg [NPHYS*4-1:0] en_post_wd;
+	reg [7:0] en_post_sc_we;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			en_post_rf    <= 10'd0;
@@ -105,29 +105,29 @@ module atg_su_rf #(
 	wire scrub_we_2b0, scrub_we_2b1, scrub_we_2b2, scrub_we_2b3, scrub_ctl, scrub_ctl_a, scrub_ctl_b;
 	wire scrub_wd = scrub_wd0;
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_sc   (.I0(scrub),     .O(scrub_sc));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_wd   (.I0(scrub),     .O(scrub_wd0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we10 (.I0(scrub),     .O(scrub_we_1b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we11 (.I0(scrub),     .O(scrub_we_1b1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we12 (.I0(scrub),     .O(scrub_we_1b2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we13 (.I0(scrub),     .O(scrub_we_1b3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we20 (.I0(scrub),     .O(scrub_we_2b0));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we21 (.I0(scrub),     .O(scrub_we_2b1));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we22 (.I0(scrub),     .O(scrub_we_2b2));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_we23 (.I0(scrub),     .O(scrub_we_2b3));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctl  (.I0(scrub),     .O(scrub_ctl));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctla (.I0(scrub),     .O(scrub_ctl_a));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_sc_ctlb (.I0(scrub),     .O(scrub_ctl_b));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_wd (.I0(sc_on_raw), .O(sc_on_wd));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_ct (.I0(sc_on_raw), .O(sc_on));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_wa (.I0(sc_on_raw), .O(sc_on_wa));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_w1l(.I0(sc_on_raw), .O(sc_on_we_1l));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_w1h(.I0(sc_on_raw), .O(sc_on_we_1h));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_w2l(.I0(sc_on_raw), .O(sc_on_we_2l));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_w2h(.I0(sc_on_raw), .O(sc_on_we_2h));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_dl (.I0(sc_on_raw), .O(sc_on_din_lo));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rfsn_dh (.I0(sc_on_raw), .O(sc_on_din_hi));
+	LUT1 #(.INIT(2'b10)) u_sc_sc   (.I0(scrub),     .O(scrub_sc));
+	LUT1 #(.INIT(2'b10)) u_sc_wd   (.I0(scrub),     .O(scrub_wd0));
+	LUT1 #(.INIT(2'b10)) u_sc_we10 (.I0(scrub),     .O(scrub_we_1b0));
+	LUT1 #(.INIT(2'b10)) u_sc_we11 (.I0(scrub),     .O(scrub_we_1b1));
+	LUT1 #(.INIT(2'b10)) u_sc_we12 (.I0(scrub),     .O(scrub_we_1b2));
+	LUT1 #(.INIT(2'b10)) u_sc_we13 (.I0(scrub),     .O(scrub_we_1b3));
+	LUT1 #(.INIT(2'b10)) u_sc_we20 (.I0(scrub),     .O(scrub_we_2b0));
+	LUT1 #(.INIT(2'b10)) u_sc_we21 (.I0(scrub),     .O(scrub_we_2b1));
+	LUT1 #(.INIT(2'b10)) u_sc_we22 (.I0(scrub),     .O(scrub_we_2b2));
+	LUT1 #(.INIT(2'b10)) u_sc_we23 (.I0(scrub),     .O(scrub_we_2b3));
+	LUT1 #(.INIT(2'b10)) u_sc_ctl  (.I0(scrub),     .O(scrub_ctl));
+	LUT1 #(.INIT(2'b10)) u_sc_ctla (.I0(scrub),     .O(scrub_ctl_a));
+	LUT1 #(.INIT(2'b10)) u_sc_ctlb (.I0(scrub),     .O(scrub_ctl_b));
+	LUT1 #(.INIT(2'b10)) u_rfsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
+	LUT1 #(.INIT(2'b10)) u_rfsn_wd (.I0(sc_on_raw), .O(sc_on_wd));
+	LUT1 #(.INIT(2'b10)) u_rfsn_ct (.I0(sc_on_raw), .O(sc_on));
+	LUT1 #(.INIT(2'b10)) u_rfsn_wa (.I0(sc_on_raw), .O(sc_on_wa));
+	LUT1 #(.INIT(2'b10)) u_rfsn_w1l(.I0(sc_on_raw), .O(sc_on_we_1l));
+	LUT1 #(.INIT(2'b10)) u_rfsn_w1h(.I0(sc_on_raw), .O(sc_on_we_1h));
+	LUT1 #(.INIT(2'b10)) u_rfsn_w2l(.I0(sc_on_raw), .O(sc_on_we_2l));
+	LUT1 #(.INIT(2'b10)) u_rfsn_w2h(.I0(sc_on_raw), .O(sc_on_we_2h));
+	LUT1 #(.INIT(2'b10)) u_rfsn_dl (.I0(sc_on_raw), .O(sc_on_din_lo));
+	LUT1 #(.INIT(2'b10)) u_rfsn_dh (.I0(sc_on_raw), .O(sc_on_din_hi));
 	assign scrub_wd1 = scrub_wd0;
 	assign scrub_wd2 = scrub_wd0;
 	assign scrub_wd3 = scrub_wd0;
@@ -199,11 +199,11 @@ module atg_su_rf #(
 	assign scrub_busy = sc_on_busy;
 	/* The write port: the scrub's zeros or the write-back's data. */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_p = !rst_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire wd_zero_all = scrub_wd || sc_on_wd;
 	wire [NPHYS-1:0] wd_zero_lane;
@@ -222,21 +222,21 @@ module atg_su_rf #(
 	wire [A_W-1:0] wam = sc_on ? sc_a : wa;
 
 	localparam A_LO = (A_W > 4) ? (A_W / 2) : A_W;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] we_r1_b0, we_r1_b1, we_r1_b2, we_r1_b3;
+	reg [NPHYS-1:0] we_r1_b0, we_r1_b1, we_r1_b2, we_r1_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", equivalent_register_removal = "no" *)
+	
 `endif
 	reg [NPHYS-1:0] we_r2_b0, we_r2_b1, we_r2_b2, we_r2_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [A_W-1:0] wa_r1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [A_W-1:0] wa_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sc_on_r, sc_last_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sc_on_wd_r, sc_last_wd_r;
+	reg [7:0] sc_on_r, sc_last_r;
+	reg [3:0] sc_on_wd_r, sc_last_wd_r;
 	wire [NPHYS*32-1:0] wd_r;
 
 	wire sc_last_eq = ({{(32-A_W){1'b0}}, sc_a} == DEPTH - 2);
@@ -378,7 +378,7 @@ module atg_su_rf #(
 			(* ram_style = "block" *) reg [31:0] m2 [0:DEPTH-1];
 			reg [31:0] q1, q2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* dont_touch = "true" *)
+			
 `endif
 			reg [31:0] q1_pipe, q2_pipe;
 

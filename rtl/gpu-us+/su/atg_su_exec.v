@@ -133,26 +133,26 @@ module atg_su_exec #(
 	wire s1_br_bnone = s1_is_br && (s1_op[2:0] == ATG_EXEC_BNONE[2:0]);
 
 	/* Stage 2 registers */
-	(* max_fanout = 16 *) reg              s2_valid;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s2_valid_kl, s2_valid_ex, s1_valid_wc;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_exec0, en_post_exec1, en_post_exec2, en_post_exec3, en_post_exec4, en_post_exec5;
-	(* shreg_extract = "no", keep = "true" *) reg [NWARPS*32-1:0] s2_br_mask;
-	(* max_fanout = 12 *) reg [WARP_W-1:0] s2_warp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] s2_warp_ex_lo_r, s2_warp_ex_hi_r, s2_warp_nz_r, s2_warp_x_r;
-	(* max_fanout = 12 *) reg [GRP_W-1:0]  s2_grp;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [GRP_W-1:0] s2_grp_br_r, s2_grp_lo_r, s2_grp_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWG-1:0] s2_wg_1h_br_a, s2_wg_1h_br_b, s2_wg_1h_br2_a, s2_wg_1h_br2_b, s2_wg_1h_ex, s2_wg_1h_kl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS-1:0] s2_warp_1h_nz, s2_wg_exec_en;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*2-1:0] s2_op_w_r;
-	(* max_fanout = 12 *) reg              s2_last, s2_last_b;
-	(* max_fanout = 12 *) reg [2:0]        s2_op3;
-	(* max_fanout = 12 *) reg [7:0]        s2_op;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] s2_bt, s2_bt_br, s2_bt_all, s2_bt_kl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*NPHYS-1:0] s2_bt_ex_w;
-	(* max_fanout = 12 *) reg              s2_is_br, s2_is_kill, s2_is_exec_op, s2_is_save, s2_is_wc;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s2_br_j, s2_br_bexnz, s2_br_bexz, s2_br_ball, s2_br_bany, s2_br_bnone;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s2_wc_v_ce0, s2_wc_v_ce1, s2_wc_v_ce2;
-	(* max_fanout = 12 *) reg [1:0]        s2_wc_op;
+	reg              s2_valid;
+	reg s2_valid_kl, s2_valid_ex, s1_valid_wc;
+	reg [15:0] en_post_exec0, en_post_exec1, en_post_exec2, en_post_exec3, en_post_exec4, en_post_exec5;
+	(* shreg_extract = "no" *) reg [NWARPS*32-1:0] s2_br_mask;
+	reg [WARP_W-1:0] s2_warp;
+	reg [WARP_W-1:0] s2_warp_ex_lo_r, s2_warp_ex_hi_r, s2_warp_nz_r, s2_warp_x_r;
+	reg [GRP_W-1:0]  s2_grp;
+	reg [GRP_W-1:0] s2_grp_br_r, s2_grp_lo_r, s2_grp_hi_r;
+	reg [NWG-1:0] s2_wg_1h_br_a, s2_wg_1h_br_b, s2_wg_1h_br2_a, s2_wg_1h_br2_b, s2_wg_1h_ex, s2_wg_1h_kl;
+	reg [NWARPS-1:0] s2_warp_1h_nz, s2_wg_exec_en;
+	reg [NWARPS*2-1:0] s2_op_w_r;
+	reg              s2_last, s2_last_b;
+	reg [2:0]        s2_op3;
+	reg [7:0]        s2_op;
+	reg [NPHYS-1:0] s2_bt, s2_bt_br, s2_bt_all, s2_bt_kl;
+	reg [NWARPS*NPHYS-1:0] s2_bt_ex_w;
+	reg              s2_is_br, s2_is_kill, s2_is_exec_op, s2_is_save, s2_is_wc;
+	reg s2_br_j, s2_br_bexnz, s2_br_bexz, s2_br_ball, s2_br_bany, s2_br_bnone;
+	reg s2_wc_v_ce0, s2_wc_v_ce1, s2_wc_v_ce2;
+	reg [1:0]        s2_wc_op;
 	reg [6:0]                              s2_rd;
 	reg [7:0]                              s2_pc_p1_lo, s2_pc_p1_hi, s2_pc_tgt_lo, s2_pc_tgt_hi;
 
@@ -348,14 +348,14 @@ module atg_su_exec #(
 	genvar gxw;
 	generate
 		for (gxw = 0; gxw < WARP_W; gxw = gxw + 1) begin : g_buf_xww
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xww_lo (.I0(s2_warp[gxw]), .O(s2_warp_ex_lo[gxw]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xww_hi (.I0(s2_warp[gxw]), .O(s2_warp_ex_hi[gxw]));
+			LUT1 #(.INIT(2'b10)) u_b_xww_lo (.I0(s2_warp[gxw]), .O(s2_warp_ex_lo[gxw]));
+			LUT1 #(.INIT(2'b10)) u_b_xww_hi (.I0(s2_warp[gxw]), .O(s2_warp_ex_hi[gxw]));
 		end
 		for (gxw = 0; gxw < GRP_W; gxw = gxw + 1) begin : g_buf_xgw
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xgw (.I0(s2_grp[gxw]), .O(s2_grp_ex[gxw]));
+			LUT1 #(.INIT(2'b10)) u_b_xgw (.I0(s2_grp[gxw]), .O(s2_grp_ex[gxw]));
 		end
 	endgenerate
-	(* max_fanout = 12 *) wire [31:0] wexec = {
+	wire [31:0] wexec = {
 		exec_r[{s2_warp_ex_hi, 5'd16} +: 16],
 		exec_r[{s2_warp_ex_lo, 5'd0}  +: 16]
 	};
@@ -364,7 +364,7 @@ module atg_su_exec #(
 	assign s2_warp_ex_hi = s2_warp_ex_hi_r;
 	assign s2_grp_ex     = s2_grp_br_r;
 `endif
-	(* keep = "true" *) wire [NWARPS-1:0] exec_nz_w;
+	wire [NWARPS-1:0] exec_nz_w;
 	genvar gnz;
 	generate
 		for (gnz = 0; gnz < NWARPS; gnz = gnz + 1) begin : g_exec_nz
@@ -375,7 +375,7 @@ module atg_su_exec #(
 	endgenerate
 `ifdef SYNTH_KINTEX7
 	wire wexec_nz = exec_nz_w[s2_warp_nz_r];
-	(* max_fanout = 12 *) reg [NPHYS-1:0] wexec_g, wexec_g_lo, wexec_g_hi;
+	reg [NPHYS-1:0] wexec_g, wexec_g_lo, wexec_g_hi;
 	integer gi;
 	always @(*) begin
 		wexec_g    = {NPHYS{1'b0}};
@@ -392,7 +392,7 @@ module atg_su_exec #(
 	end
 	wire [NPHYS-1:0] em = wexec_g;
 	wire [NPHYS-1:0] bt = s2_bt;
-	(* max_fanout = 12 *) reg acc_any, acc_all;
+	reg acc_any, acc_all;
 	wire any_now = acc_any || |(bt & em);
 	wire all_now = acc_all && &(bt | ~em);
 	wire br_static_take = (s2_op == ATG_EXEC_J) ||
@@ -413,7 +413,7 @@ module atg_su_exec #(
 	wire wc_take_hi = wc_take_now;
 `else
 	wire wexec_nz = |(s2_warp_1h_nz & exec_nz_w);
-	(* keep = "true" *) wire [NPHYS-1:0] wexec_g_lo, wexec_g_hi;
+	wire [NPHYS-1:0] wexec_g_lo, wexec_g_hi;
 	genvar gwg, gbl;
 	generate
 		for (gbl = 0; gbl < NPHYS; gbl = gbl + 1) begin : g_br_lane
@@ -427,8 +427,8 @@ module atg_su_exec #(
 			assign wexec_g_hi[gbl] = |sv_hi_bits;
 		end
 	endgenerate
-	(* max_fanout = 12 *) reg acc_any, acc_all;
-	(* keep = "true" *) wire [NWARPS*32-1:0] br_hits = s2_br_mask & exec_r;
+	reg acc_any, acc_all;
+	wire [NWARPS*32-1:0] br_hits = s2_br_mask & exec_r;
 	wire [3:0] br_hits_q;
 	genvar gbq;
 	generate
@@ -458,16 +458,16 @@ module atg_su_exec #(
 `endif
 	wire s_in = s2_valid && s2_is_save;
 
-	(* max_fanout = 12 *) reg [LAT_REM-1:0] pipe_v;
-	(* shreg_extract = "no", keep = "true" *) reg [7:0] pipe_v_rep;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [EW-2:0] pipe_d [0:LAT_REM-1];
-	(* max_fanout = 12 *) reg wc_v;
-	(* max_fanout = 12 *) reg [WARP_W-1:0] wc_w;
-	(* max_fanout = 12 *) reg [1:0] wc_o;
+	reg [LAT_REM-1:0] pipe_v;
+	(* shreg_extract = "no" *) reg [7:0] pipe_v_rep;
+	(* shreg_extract = "no" *) reg [EW-2:0] pipe_d [0:LAT_REM-1];
+	reg wc_v;
+	reg [WARP_W-1:0] wc_w;
+	reg [1:0] wc_o;
 	reg [15:0] wc_pc_r;
 
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) wire wc_ce_ctrl = s2_valid && s2_is_wc;
+	wire wc_ce_ctrl = s2_valid && s2_is_wc;
 	wire wc_ce_pclo = wc_ce_ctrl;
 	wire wc_ce_pchi = wc_ce_ctrl;
 `else
@@ -530,30 +530,30 @@ module atg_su_exec #(
 	for (gwb = 0; gwb < NWARPS; gwb = gwb + 1) begin : g_buf_w
 		for (gbb = 0; gbb < 2; gbb = gbb + 1) begin : g_buf_op
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_op (.I0(s2_op[gbb]), .O(op_w[gwb][gbb]));
+			LUT1 #(.INIT(2'b10)) u_b_op (.I0(s2_op[gbb]), .O(op_w[gwb][gbb]));
 `else
 			assign op_w[gwb][gbb] = s2_op[gbb] && en_post_exec0[gwb];
 `endif
 		end
 		for (gbb = 0; gbb < WARP_W; gbb = gbb + 1) begin : g_buf_xw
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_xw (.I0(s2_warp[gbb]), .O(x_warp_w[gwb][gbb]));
+			LUT1 #(.INIT(2'b10)) u_b_xw (.I0(s2_warp[gbb]), .O(x_warp_w[gwb][gbb]));
 `else
 			assign x_warp_w[gwb][gbb] = s2_warp_x_r[gbb] && en_post_exec0[gwb];
 `endif
 		end
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_eom (.I0(s2_is_exec_op), .O(exec_op_match_w[gwb]));
+		LUT1 #(.INIT(2'b10)) u_b_eom (.I0(s2_is_exec_op), .O(exec_op_match_w[gwb]));
 `else
 		assign exec_op_match_w[gwb] = s2_is_exec_op && en_post_exec0[gwb];
 `endif
 	end
 	for (gbb = 0; gbb < WARP_W; gbb = gbb + 1) begin : g_buf_qw
 `ifdef SYNTH_KINTEX7
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_qwe_l (.I0(q_warp[gbb]), .O(q_warp_ex_lo[gbb]));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_qwe_h (.I0(q_warp[gbb]), .O(q_warp_ex_hi[gbb]));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_qwk_l (.I0(q_warp[gbb]), .O(q_warp_kl_lo[gbb]));
-		(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_b_qwk_h (.I0(q_warp[gbb]), .O(q_warp_kl_hi[gbb]));
+		LUT1 #(.INIT(2'b10)) u_b_qwe_l (.I0(q_warp[gbb]), .O(q_warp_ex_lo[gbb]));
+		LUT1 #(.INIT(2'b10)) u_b_qwe_h (.I0(q_warp[gbb]), .O(q_warp_ex_hi[gbb]));
+		LUT1 #(.INIT(2'b10)) u_b_qwk_l (.I0(q_warp[gbb]), .O(q_warp_kl_lo[gbb]));
+		LUT1 #(.INIT(2'b10)) u_b_qwk_h (.I0(q_warp[gbb]), .O(q_warp_kl_hi[gbb]));
 `else
 		assign q_warp_ex_lo[gbb] = q_warp[gbb] && en_post_exec1[12];
 		assign q_warp_ex_hi[gbb] = q_warp[gbb] && en_post_exec1[13];
@@ -597,7 +597,7 @@ module atg_su_exec #(
 				wire op_gw_b0 = op_gw[0] && en_post_exec0[4 + gg];
 				wire [1:0] op_g = {op_gw_b1, op_gw_b0};
 `endif
-				(* max_fanout = 12 *) reg [NPHYS-1:0] exec_sl_r, kill_sl_r;
+				reg [NPHYS-1:0] exec_sl_r, kill_sl_r;
 				wire [NPHYS-1:0] cur_exec = exec_sl_r;
 				wire [NPHYS-1:0] cur_kill = kill_sl_r;
 				wire [NPHYS-1:0] kill_d = w_init_kl ? {NPHYS{1'b0}} : (cur_kill | (bt_kl_w & cur_exec));

@@ -49,11 +49,11 @@ module atg_su_exp_drain #(
 	output reg [2:0] d_q,
 	output reg [2:0] d_rt,
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	output reg [68*WARP_W-1:0] d_warp_rep,
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	output reg [172*3-1:0] d_q_rep,
 	output wire d_first,
@@ -72,27 +72,27 @@ module atg_su_exp_drain #(
 	localparam [1:0] S_IDLE = 2'd0, S_FIRST = 2'd1, S_DRAIN = 2'd2, S_RET = 2'd3;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_p = !rst_n;
 
-	(* max_fanout = 12 *) reg [NWARPS-1:0] frag, ended;
+	reg [NWARPS-1:0] frag, ended;
 	reg [NWARPS*16-1:0] seq;
-	(* max_fanout = 12 *) reg [1:0] st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] st_fa, st_fb;
-	(* max_fanout = 12 *) reg vx_v;	/* a vertex/compute warp's release, this cycle */
-	(* max_fanout = 12 *) reg [WARP_W-1:0] vx_w;
+	reg [1:0] st;
+	reg [1:0] st_fa, st_fb;
+	reg vx_v;	/* a vertex/compute warp's release, this cycle */
+	reg [WARP_W-1:0] vx_w;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_ed0, en_post_ed1, en_post_ed2, en_post_ed3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_ed4, en_post_ed5, en_post_ed6, en_post_ed7, en_post_ed8, en_post_ed9, en_post_ed10, en_post_ed11, en_post_ed12, en_post_ed13, en_post_ed14;
+	reg [15:0] en_post_ed0, en_post_ed1, en_post_ed2, en_post_ed3;
+	reg [15:0] en_post_ed4, en_post_ed5, en_post_ed6, en_post_ed7, en_post_ed8, en_post_ed9, en_post_ed10, en_post_ed11, en_post_ed12, en_post_ed13, en_post_ed14;
 	/* Pre-latched in S_FIRST for the draining warp (valid throughout S_DRAIN) */
-	(* max_fanout = 12 *) reg [7:0] rtw_r;
-	(* max_fanout = 12 *) reg [2:0] low_rtw_r;
-	(* max_fanout = 12 *) reg       nocol_r;
-	(* max_fanout = 12 *) reg [7:1] q_nz_r;
-	(* max_fanout = 12 *) reg       d_lastb_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] d_q_ql;
-	(* keep = "true" *) reg qlast_r;
+	reg [7:0] rtw_r;
+	reg [2:0] low_rtw_r;
+	reg       nocol_r;
+	reg [7:1] q_nz_r;
+	reg       d_lastb_r;
+	reg [2:0] d_q_ql;
+	reg qlast_r;
 
 	/* the attachments above and below the beat's (using registered rtw_r) */
 	reg [7:0] above_m, below_m;
@@ -102,27 +102,27 @@ module atg_su_exp_drain #(
 			above_m[ab] = ab > d_rt;
 			below_m[ab] = ab < d_rt;
 		end
-	(* keep = "true" *) wire [7:0] above = rtw_r & above_m;
-	(* keep = "true" *) wire [7:0] below = rtw_r & below_m;
+	wire [7:0] above = rtw_r & above_m;
+	wire [7:0] below = rtw_r & below_m;
 	wire [2:0] dq1 = {d_q[2] ^ (&d_q[1:0]), d_q[1] ^ d_q[0], ~d_q[0]};
 
 	wire [7:1] q_nz = {
 		|d_cov[31:28], |d_cov[27:24], |d_cov[23:20], |d_cov[19:16],
 		|d_cov[15:12], |d_cov[11:8],  |d_cov[7:4]
 	};
-	(* keep = "true" *) wire qlast_lo = (dq1[1:0] == 2'd0) ? !q_nz_r[1] :
+	wire qlast_lo = (dq1[1:0] == 2'd0) ? !q_nz_r[1] :
 	                                    (dq1[1:0] == 2'd1) ? !q_nz_r[2] :
 	                                    (dq1[1:0] == 2'd2) ? !q_nz_r[3] : !q_nz_r[4];
-	(* keep = "true" *) wire qlast_hi = (dq1[1:0] == 2'd0) ? !q_nz_r[5] :
+	wire qlast_hi = (dq1[1:0] == 2'd0) ? !q_nz_r[5] :
 	                                    (dq1[1:0] == 2'd1) ? !q_nz_r[6] :
 	                                    (dq1[1:0] == 2'd2) ? !q_nz_r[7] : 1'b1;
-	(* keep = "true" *) wire qlast_next = dq1[2] ? qlast_hi : qlast_lo;
-	(* keep = "true" *) wire qlast = qlast_r;
+	wire qlast_next = dq1[2] ? qlast_hi : qlast_lo;
+	wire qlast = qlast_r;
 
-	(* keep = "true" *) wire above_lo_nz = |above[3:1];
-	(* keep = "true" *) wire d_lastb_w   = d_lastb_r;
+	wire above_lo_nz = |above[3:1];
+	wire d_lastb_w   = d_lastb_r;
 
-	(* keep = "true" *) wire [2:0] low_above = {
+	wire [2:0] low_above = {
 		!above_lo_nz,
 		above[1] ? 1'b0 : (above[2] || above[3]) ? 1'b1 : (above[4] || above[5]) ? 1'b0 : 1'b1,
 		above[1] || (!above[2] && (above[3] || (!above[4] && (above[5] || !above[6]))))
@@ -174,10 +174,10 @@ module atg_su_exp_drain #(
 
 	assign ex_valid = st == S_DRAIN;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [WARP_W-1:0] d_warp_seq;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] d_warp_seq0, d_warp_seq1, d_warp_seq2, d_warp_seq3;
+	reg [WARP_W-1:0] d_warp_seq0, d_warp_seq1, d_warp_seq2, d_warp_seq3;
 	assign ex_seq = {
 		seq[d_warp_seq3*16 + 12 +: 4],
 		seq[d_warp_seq2*16 + 8  +: 4],
@@ -192,7 +192,7 @@ module atg_su_exp_drain #(
 	wire flr_hi_nz = |d_rtw[7:4];
 	wire [1:0] flr_lo_idx = d_rtw[0] ? 2'd0 : d_rtw[1] ? 2'd1 : d_rtw[2] ? 2'd2 : 2'd3;
 	wire [1:0] flr_hi_idx = d_rtw[4] ? 2'd0 : d_rtw[5] ? 2'd1 : d_rtw[6] ? 2'd2 : 2'd3;
-	(* keep = "true" *) wire [2:0] first_low_rtw = flr_lo_nz ? {1'b0, flr_lo_idx} : (flr_hi_nz ? {1'b1, flr_hi_idx} : 3'd0);
+	wire [2:0] first_low_rtw = flr_lo_nz ? {1'b0, flr_lo_idx} : (flr_hi_nz ? {1'b1, flr_hi_idx} : 3'd0);
 
 	/* Balanced fanout trees for d_warp_rep (68*WARP_W FFs) and d_q_rep (172*3 FFs) <= 16 loads each */
 	wire warp_ce_raw = (st == S_IDLE) && cand_v;
@@ -217,9 +217,9 @@ module atg_su_exp_drain #(
 	generate
 		for (gdb_i = 0; gdb_i < 12; gdb_i = gdb_i + 1) begin : g_wrep_buf
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wce  (.I0(warp_ce_raw), .O(warp_ce_b[gdb_i]));
+			LUT1 #(.INIT(2'b10)) u_wce  (.I0(warp_ce_raw), .O(warp_ce_b[gdb_i]));
 			for (gdb_j = 0; gdb_j < WARP_W; gdb_j = gdb_j + 1) begin : g_wcb
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_wc (.I0(cand[gdb_j]), .O(cand_b[gdb_i*WARP_W + gdb_j]));
+				LUT1 #(.INIT(2'b10)) u_wc (.I0(cand[gdb_j]), .O(cand_b[gdb_i*WARP_W + gdb_j]));
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign warp_ce_b[gdb_i] = warp_ce_raw;
@@ -233,10 +233,10 @@ module atg_su_exp_drain #(
 		end
 		for (gdb_i = 0; gdb_i < 43; gdb_i = gdb_i + 1) begin : g_qrep_buf
 `ifdef SYNTH_KINTEX7
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qcce (.I0(warp_ce_raw), .O(q_clr_ce_b[gdb_i]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qce  (.I0(q_ce_raw),    .O(q_ce_b[gdb_i]));
+			LUT1 #(.INIT(2'b10)) u_qcce (.I0(warp_ce_raw), .O(q_clr_ce_b[gdb_i]));
+			LUT1 #(.INIT(2'b10)) u_qce  (.I0(q_ce_raw),    .O(q_ce_b[gdb_i]));
 			for (gdb_j = 0; gdb_j < 3; gdb_j = gdb_j + 1) begin : g_qdb
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qd (.I0(dq1[gdb_j]), .O(dq1_b[gdb_i*3 + gdb_j]));
+				LUT1 #(.INIT(2'b10)) u_qd (.I0(dq1[gdb_j]), .O(dq1_b[gdb_i*3 + gdb_j]));
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign q_clr_ce_b[gdb_i] = warp_ce_raw;

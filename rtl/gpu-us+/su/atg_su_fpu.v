@@ -104,7 +104,7 @@ module atg_su_fpu #(
 
 	wire rst_p = !rst_n;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_fp0, en_post_fp1, en_post_fp2, en_post_fp3, en_post_fp4, en_post_fp5, en_post_fp6;
+	reg [15:0] en_post_fp0, en_post_fp1, en_post_fp2, en_post_fp3, en_post_fp4, en_post_fp5, en_post_fp6;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			en_post_fp0 <= 16'd0;
@@ -126,15 +126,15 @@ module atg_su_fpu #(
 	end
 
 	/* busy: the cycle of the high halves of a packed group (PK_SHARED). */
-	(* keep = "true", equivalent_register_removal = "no" *) reg busy, busy_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0]   busy_op_l, busy_ka, busy_kb, busy_kc;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS*4-1:0] busy_a_l, busy_b_l, busy_c_l;
-	(* max_fanout = 12 *) wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_FPU && x_uop[ATG_UOP_WRD] && !busy;
-	(* max_fanout = 12 *) wire [4:0] op = x_uop[ATG_UOP_OP +: 5];
-	(* max_fanout = 12 *) wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
-	(* max_fanout = 12 *) wire sat = x_uop[ATG_UOP_MOD + 6];
+	reg busy, busy_ctl;
+	reg [NPHYS-1:0]   busy_op_l, busy_ka, busy_kb, busy_kc;
+	reg [NPHYS*4-1:0] busy_a_l, busy_b_l, busy_c_l;
+	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_FPU && x_uop[ATG_UOP_WRD] && !busy;
+	wire [4:0] op = x_uop[ATG_UOP_OP +: 5];
+	wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
+	wire sat = x_uop[ATG_UOP_MOD + 6];
 	/* A packed fp16 operation taken (PK_SHARED). */
-	(* max_fanout = 12 *) wire [3:0] pop = x_uop[ATG_UOP_OP +: 4];
+	wire [3:0] pop = x_uop[ATG_UOP_OP +: 4];
 	wire [3:0] pop_k = pop & {4{en_post_fp6[0]}};
 	wire [2:0] rm_k  = rm  & {3{en_post_fp6[1]}};
 	wire [1:0] hs_k  = x_uop[ATG_UOP_HSEL +: 2] & {2{en_post_fp6[2]}};
@@ -147,7 +147,7 @@ module atg_su_fpu #(
 			assign pk_fp_grp[gpk] = pk_fp && en_post_fp0[gpk];
 		end
 	endgenerate
-	(* max_fanout = 12 *) wire mine_pk = SH && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_PK && x_uop[ATG_UOP_WRD] &&
+	wire mine_pk = SH && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_PK && x_uop[ATG_UOP_WRD] &&
 		pk_fp && !busy_ctl;
 	wire mine_pk_sp = mine_pk && en_post_fp5[8];
 	wire mine_pk_bz = mine_pk && en_post_fp5[9];
@@ -160,12 +160,12 @@ module atg_su_fpu #(
 	wire mine_pk_bh = mine_pk && en_post_fp4[14];
 	wire mine_pk_cl = mine_pk && en_post_fp5[15];
 	wire mine_pk_ch = mine_pk && en_post_fp4[15];
-	(* max_fanout = 12 *) wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
+	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	/* The high halves' operation and operands, kept for the busy cycle. */
-	(* max_fanout = 12 *) reg [3:0] k_op;
-	(* max_fanout = 12 *) reg [2:0] k_rm;
-	(* max_fanout = 12 *) reg [1:0] k_hs;
-	(* max_fanout = 12 *) reg k_sat;
+	reg [3:0] k_op;
+	reg [2:0] k_rm;
+	reg [1:0] k_hs;
+	reg k_sat;
 	reg [NPHYS*16-1:0] k_a, k_b, k_c;
 
 
@@ -304,12 +304,12 @@ module atg_su_fpu #(
 `ifdef SYNTH_KINTEX7
 			genvar gbop;
 			for (gbop = 0; gbop < 5; gbop = gbop + 1) begin : g_buf_op
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_op (.I0(op[gbop]), .O(op_l[gbop]));
+				LUT1 #(.INIT(2'b10)) u_buf_op (.I0(op[gbop]), .O(op_l[gbop]));
 			end
 			for (gbop = 0; gbop < 3; gbop = gbop + 1) begin : g_buf_rm
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rm (.I0(rm[gbop]), .O(rm_l[gbop]));
+				LUT1 #(.INIT(2'b10)) u_buf_rm (.I0(rm[gbop]), .O(rm_l[gbop]));
 			end
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sat (.I0(sat), .O(sat_l));
+			LUT1 #(.INIT(2'b10)) u_buf_sat (.I0(sat), .O(sat_l));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			genvar gbop;
 			for (gbop = 0; gbop < 5; gbop = gbop + 1) begin : g_buf_op
@@ -349,12 +349,12 @@ module atg_su_fpu #(
 	endgenerate
 
 	/* Pipeline control registers for Stages 1 to 6 (or 9 for SH with LAT>=9) */
-	(* shreg_extract = "no", max_fanout = 12 *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid, s7_valid, s8_valid, s9_valid;
-	(* shreg_extract = "no", keep = "true" *) reg [7:0] s6_valid_rep, s8_valid_rep, s9_valid_rep;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp, s7_warp, s8_warp, s9_warp;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp,  s7_grp,  s8_grp,  s9_grp;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd,   s7_rd,   s8_rd,   s9_rd;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes, s7_mask, s8_lanes, s9_lanes;
+	(* shreg_extract = "no" *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid, s7_valid, s8_valid, s9_valid;
+	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep, s8_valid_rep, s9_valid_rep;
+	(* shreg_extract = "no" *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp, s7_warp, s8_warp, s9_warp;
+	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp,  s7_grp,  s8_grp,  s9_grp;
+	(* shreg_extract = "no" *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd,   s7_rd,   s8_rd,   s9_rd;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes, s7_mask, s8_lanes, s9_lanes;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -394,26 +394,26 @@ module atg_su_fpu #(
 	if (SH) begin : g_sh_pipe
 		localparam integer SP = SH_CORE_LAT;
 		localparam integer R_STAGE = SH_REG_RES ? 1 : 0;
-		(* shreg_extract = "no", max_fanout = 12 *) reg                 sp_pk    [1:SP+2+R_STAGE];
-		(* dont_touch = "true", equivalent_register_removal = "no" *) reg     sp_pk_mid_a, sp_pk_mid_b, sp_pk_mid_c, sp_pk_end_a, sp_pk_end_b;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [1:0]           sp_hsel  [1:SP+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg                 sp_sat   [1:SP+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [3:0]           sp_pop   [1:SP+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [2:0]           sp_rm    [1:SP+R_STAGE];
+		(* shreg_extract = "no" *) reg                 sp_pk    [1:SP+2+R_STAGE];
+		reg     sp_pk_mid_a, sp_pk_mid_b, sp_pk_mid_c, sp_pk_end_a, sp_pk_end_b;
+		(* shreg_extract = "no" *) reg [1:0]           sp_hsel  [1:SP+R_STAGE];
+		(* shreg_extract = "no" *) reg                 sp_sat   [1:SP+R_STAGE];
+		(* shreg_extract = "no" *) reg [3:0]           sp_pop   [1:SP+R_STAGE];
+		(* shreg_extract = "no" *) reg [2:0]           sp_rm    [1:SP+R_STAGE];
 		(* shreg_extract = "no" *)                  reg [NPHYS*16-1:0]  sp_xa    [1:SP+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg                 sp_busy  [1:SP+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [3:0]           sp_k_op  [1:SP+1+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [2:0]           sp_k_rm  [1:SP+1+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [1:0]           sp_k_hs  [1:SP+1+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg                 sp_k_sat [1:SP+1+R_STAGE];
+		(* shreg_extract = "no" *) reg                 sp_busy  [1:SP+R_STAGE];
+		(* shreg_extract = "no" *) reg [3:0]           sp_k_op  [1:SP+1+R_STAGE];
+		(* shreg_extract = "no" *) reg [2:0]           sp_k_rm  [1:SP+1+R_STAGE];
+		(* shreg_extract = "no" *) reg [1:0]           sp_k_hs  [1:SP+1+R_STAGE];
+		(* shreg_extract = "no" *) reg                 sp_k_sat [1:SP+1+R_STAGE];
 		(* shreg_extract = "no" *)                  reg [NPHYS*16-1:0]  sp_k_a   [1:SP+1+R_STAGE];
-		(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*4-1:0] sp_pk_mid, sp_pk_end;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*2-1:0] sp_hsel2_r, sp_khs1_r;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*3-1:0] sp_pko_hr;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS*4-1:0] sp_pko_cmp, sp_pko_nsat;
+		(* shreg_extract = "no" *) reg [NPHYS*4-1:0] sp_pk_mid, sp_pk_end;
+		(* shreg_extract = "no" *) reg [NPHYS*2-1:0] sp_hsel2_r, sp_khs1_r;
+		(* shreg_extract = "no" *) reg [NPHYS*3-1:0] sp_pko_hr;
+		(* shreg_extract = "no" *) reg [NPHYS*4-1:0] sp_pko_cmp, sp_pko_nsat;
 		(* shreg_extract = "no" *) reg [DW-1:0] fpu_res_r;
 		(* shreg_extract = "no" *) reg [DW-1:0] sp_mid_data;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [DW-1:0] sp_end_data;
+		(* shreg_extract = "no" *) reg [DW-1:0] sp_end_data;
 
 		wire [DW-1:0] res_pko_src = SH_REG_RES ? fpu_res_r : fpu_res;
 		wire [NPHYS*16-1:0] pko_comb;
@@ -682,7 +682,7 @@ module atg_su_fpu #(
 	if (SHORT_LAT > SH_PIPE_LAT) begin : g_lat7_out
 		localparam integer EXTRA = SHORT_LAT - SH_PIPE_LAT;
 		(* shreg_extract = "no" *) reg [EXTRA-1:0]      ex_valid;
-		(* shreg_extract = "no", keep = "true" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [GRP_W-1:0]      ex_grp   [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [6:0]            ex_rd    [0:EXTRA-1];
@@ -871,22 +871,22 @@ module atg_su_fpu #(
 	wire rst_p = !rst_n;
 
 	/* busy: the cycle of the high halves of a packed group (PK_SHARED). */
-	(* max_fanout = 12 *) reg busy;
-	(* max_fanout = 12 *) wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_FPU && x_uop[ATG_UOP_WRD] && !busy;
-	(* max_fanout = 12 *) wire [4:0] op = x_uop[ATG_UOP_OP +: 5];
-	(* max_fanout = 12 *) wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
-	(* max_fanout = 12 *) wire sat = x_uop[ATG_UOP_MOD + 6];
+	reg busy;
+	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_FPU && x_uop[ATG_UOP_WRD] && !busy;
+	wire [4:0] op = x_uop[ATG_UOP_OP +: 5];
+	wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
+	wire sat = x_uop[ATG_UOP_MOD + 6];
 	/* A packed fp16 operation taken (PK_SHARED). */
-	(* max_fanout = 12 *) wire [3:0] pop = x_uop[ATG_UOP_OP +: 4];
+	wire [3:0] pop = x_uop[ATG_UOP_OP +: 4];
 	wire pk_fp = pop <= ATG_PK_FMAX2[3:0] || (pop >= ATG_PK_FCMPLT2[3:0] && pop <= ATG_PK_FCMPNE2[3:0]);
-	(* max_fanout = 12 *) wire mine_pk = SH && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_PK && x_uop[ATG_UOP_WRD] &&
+	wire mine_pk = SH && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_PK && x_uop[ATG_UOP_WRD] &&
 		pk_fp && !busy;
-	(* max_fanout = 12 *) wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
+	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	/* The high halves' operation and operands, kept for the busy cycle. */
-	(* max_fanout = 12 *) reg [3:0] k_op;
-	(* max_fanout = 12 *) reg [2:0] k_rm;
-	(* max_fanout = 12 *) reg [1:0] k_hs;
-	(* max_fanout = 12 *) reg k_sat;
+	reg [3:0] k_op;
+	reg [2:0] k_rm;
+	reg [1:0] k_hs;
+	reg k_sat;
 	reg [NPHYS*16-1:0] k_a, k_b, k_c;
 
 
@@ -961,12 +961,12 @@ module atg_su_fpu #(
 `ifdef SYNTH_KINTEX7
 			genvar gbop;
 			for (gbop = 0; gbop < 5; gbop = gbop + 1) begin : g_buf_op
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_op (.I0(op[gbop]), .O(op_l[gbop]));
+				LUT1 #(.INIT(2'b10)) u_buf_op (.I0(op[gbop]), .O(op_l[gbop]));
 			end
 			for (gbop = 0; gbop < 3; gbop = gbop + 1) begin : g_buf_rm
-				(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_rm (.I0(rm[gbop]), .O(rm_l[gbop]));
+				LUT1 #(.INIT(2'b10)) u_buf_rm (.I0(rm[gbop]), .O(rm_l[gbop]));
 			end
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_buf_sat (.I0(sat), .O(sat_l));
+			LUT1 #(.INIT(2'b10)) u_buf_sat (.I0(sat), .O(sat_l));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			genvar gbop;
 			for (gbop = 0; gbop < 5; gbop = gbop + 1) begin : g_buf_op
@@ -1006,12 +1006,12 @@ module atg_su_fpu #(
 	endgenerate
 
 	/* Pipeline control registers for Stages 1 to 6 */
-	(* shreg_extract = "no", max_fanout = 12 *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid;
-	(* shreg_extract = "no", keep = "true" *) reg [7:0] s6_valid_rep;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd;
-	(* shreg_extract = "no", max_fanout = 12 *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes;
+	(* shreg_extract = "no" *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid;
+	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep;
+	(* shreg_extract = "no" *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp;
+	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp;
+	(* shreg_extract = "no" *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1039,20 +1039,20 @@ module atg_su_fpu #(
 
 	generate
 	if (SH) begin : g_sh_pipe
-		(* shreg_extract = "no", max_fanout = 12 *) reg s1_pk, s2_pk, s3_pk, s4_pk, s5_pk, s6_pk;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [1:0] s1_hsel, s2_hsel, s3_hsel, s4_hsel;
-		(* shreg_extract = "no", max_fanout = 12 *) reg s1_sat, s2_sat, s3_sat, s4_sat;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [3:0] s1_pop, s2_pop, s3_pop, s4_pop;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [2:0] s1_rm, s2_rm, s3_rm, s4_rm;
+		(* shreg_extract = "no" *) reg s1_pk, s2_pk, s3_pk, s4_pk, s5_pk, s6_pk;
+		(* shreg_extract = "no" *) reg [1:0] s1_hsel, s2_hsel, s3_hsel, s4_hsel;
+		(* shreg_extract = "no" *) reg s1_sat, s2_sat, s3_sat, s4_sat;
+		(* shreg_extract = "no" *) reg [3:0] s1_pop, s2_pop, s3_pop, s4_pop;
+		(* shreg_extract = "no" *) reg [2:0] s1_rm, s2_rm, s3_rm, s4_rm;
 		(* shreg_extract = "no" *) reg [NPHYS*16-1:0] s1_xa, s2_xa, s3_xa, s4_xa;
-		(* shreg_extract = "no", max_fanout = 12 *) reg s1_busy, s2_busy, s3_busy, s4_busy;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [3:0] s1_k_op, s2_k_op, s3_k_op, s4_k_op, s5_k_op;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [2:0] s1_k_rm, s2_k_rm, s3_k_rm, s4_k_rm, s5_k_rm;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [1:0] s1_k_hs, s2_k_hs, s3_k_hs, s4_k_hs, s5_k_hs;
-		(* shreg_extract = "no", max_fanout = 12 *) reg s1_k_sat, s2_k_sat, s3_k_sat, s4_k_sat, s5_k_sat;
+		(* shreg_extract = "no" *) reg s1_busy, s2_busy, s3_busy, s4_busy;
+		(* shreg_extract = "no" *) reg [3:0] s1_k_op, s2_k_op, s3_k_op, s4_k_op, s5_k_op;
+		(* shreg_extract = "no" *) reg [2:0] s1_k_rm, s2_k_rm, s3_k_rm, s4_k_rm, s5_k_rm;
+		(* shreg_extract = "no" *) reg [1:0] s1_k_hs, s2_k_hs, s3_k_hs, s4_k_hs, s5_k_hs;
+		(* shreg_extract = "no" *) reg s1_k_sat, s2_k_sat, s3_k_sat, s4_k_sat, s5_k_sat;
 		(* shreg_extract = "no" *) reg [NPHYS*16-1:0] s1_k_a, s2_k_a, s3_k_a, s4_k_a, s5_k_a;
 		(* shreg_extract = "no" *) reg [DW-1:0] s5_data;
-		(* shreg_extract = "no", max_fanout = 12 *) reg [DW-1:0] s6_data;
+		(* shreg_extract = "no" *) reg [DW-1:0] s6_data;
 
 		wire [NPHYS*16-1:0] pko_comb;
 		genvar g4;
@@ -1187,7 +1187,7 @@ module atg_su_fpu #(
 	if (SHORT_LAT > 6) begin : g_lat7_out
 		localparam integer EXTRA = SHORT_LAT - 6;
 		(* shreg_extract = "no" *) reg [EXTRA-1:0]      ex_valid;
-		(* shreg_extract = "no", keep = "true" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [7:0] ex_valid_rep [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [GRP_W-1:0]      ex_grp   [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [6:0]            ex_rd    [0:EXTRA-1];

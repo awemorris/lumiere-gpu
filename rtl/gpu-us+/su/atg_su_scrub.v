@@ -25,7 +25,7 @@ module atg_su_scrub #(
 	input wire start,
 	output reg on,
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	output reg [AW-1:0] a
 );
@@ -34,13 +34,13 @@ module atg_su_scrub #(
 	am_add #(.W(AW)) u_a (.a(a), .b({AW{1'b0}}), .ci(1'b1), .s(a_next), .co(a_co_unused));
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg on_int;
 	reg a_last_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] en_post_sc;
+	reg [3:0] en_post_sc;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_p = !rst_n;
 	always @(posedge clk or negedge rst_n) begin
