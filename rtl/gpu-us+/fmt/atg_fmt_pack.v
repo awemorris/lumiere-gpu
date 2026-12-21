@@ -158,7 +158,7 @@ module atg_fmt_pack #(
 			wire [256:0] s1_val = v_leaf[0];
 			if (LAT == 2) begin : g_lat2
 				reg [256:0] reg_s1;
-				(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] reg_hit_s1;
+				reg [15:0] reg_hit_s1;
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
 						reg_s1 <= 257'd0;
@@ -180,7 +180,7 @@ module atg_fmt_pack #(
 			wire [256:0] s1_val = g_tree1.g_l1[L_SPLIT].g_j1[gk].v;
 			if (LAT == 2) begin : g_lat2
 				reg [256:0] reg_s1;
-				(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] reg_hit_s1;
+				reg [15:0] reg_hit_s1;
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
 						reg_s1 <= 257'd0;

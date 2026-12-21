@@ -48,7 +48,7 @@ module atg_fmt_cvt (
 		K_E5 = 3'd5;
 
 	/* Named active-high reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/* ---- U1 ---- */
 	wire [1:0] k_cval = i_k;
@@ -104,16 +104,16 @@ module atg_fmt_cvt (
 		endcase
 	endfunction
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg cst0_0, cst0_1, cst0_2, cst0_3, cst0_k;
+	reg cst0_0, cst0_1, cst0_2, cst0_3, cst0_k;
 	reg cval0_hi_one, cval0_lsb;
 	reg [7:1] cval0_st;
 	(* ram_style = "registers" *) reg [127:0] raw0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi [0:4];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pos0_lo [0:10];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] w0_packed, w0_uw_pa, w0_uw_pb;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty0_0, ty0_1, ty0_2, ty0_3, ty0_k;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty0_sn0, ty0_sn1, ty0_sn2, ty0_uw, ty0_snmin, ty0_he, ty0_x;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] k0_0, k0_w0, k0_w1, k0_w2, k0_w3, k0_uw_a0, k0_uw_a1, k0_uw_b;
+	reg [3:0] pos0_hi [0:4];
+	reg [2:0] pos0_lo [0:10];
+	reg [23:0] w0_packed, w0_uw_pa, w0_uw_pb;
+	reg [2:0] ty0_0, ty0_1, ty0_2, ty0_3, ty0_k;
+	reg [2:0] ty0_sn0, ty0_sn1, ty0_sn2, ty0_uw, ty0_snmin, ty0_he, ty0_x;
+	reg [1:0] k0_0, k0_w0, k0_w1, k0_w2, k0_w3, k0_uw_a0, k0_uw_a1, k0_uw_b;
 	reg [4:0] e5e0;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -225,7 +225,7 @@ module atg_fmt_cvt (
 	wire [15:0] fsel_hi = fsel_w[31:16];
 
 	reg [7:0] msk_u1_0, msk_u1_1, msk_u1_2, msk_u1_3;
-	always @(*) begin
+	always @(* ) begin
 		for (i = 0; i < 8; i = i + 1)
 			msk_u1_0[i] = i[5:0] < w0_0;
 		for (i = 8; i < 16; i = i + 1)
@@ -243,7 +243,7 @@ module atg_fmt_cvt (
 	am_sub #(.W(6)) u_wm1_stage1 (.a(w0_uwa), .b(6'd1), .bi(1'b0), .d(wm1_u1), .bo(u_wm1_nc));
 	wire [5:0] uw_u1 = (ty0_uw == ATG_FMT_SNORM) ? wm1_u1 : (ty0_uw == ATG_FMT_SRGB) ? 6'd8 : w0_uwb;
 	reg [3:0] uw_code_u1;
-	always @(*)
+	always @( *)
 		case (uw_u1)
 		6'd1: uw_code_u1 = 4'd1;
 		6'd2: uw_code_u1 = 4'd2;
@@ -260,18 +260,18 @@ module atg_fmt_cvt (
 		endcase
 	reg [3:0] uw_code1;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg cst1_0_lo, cst1_0_hi, cst1_1_lo, cst1_1_hi, cst1_2_lo, cst1_2_hi, cst1_3_lo, cst1_3_hi, cst1_k;
+	reg cst1_0_lo, cst1_0_hi, cst1_1_lo, cst1_1_hi, cst1_2_lo, cst1_2_hi, cst1_3_lo, cst1_3_hi, cst1_k;
 	reg [31:0] cval1;
-	(* ram_style = "registers", keep = "true", equivalent_register_removal = "no" *) reg [15:0] fld1_lo_a, fld1_lo_b;
+	(* ram_style = "registers" *) reg [15:0] fld1_lo_a, fld1_lo_b;
 	(* ram_style = "registers" *) reg [15:0] fld1_hi;
-	(* ram_style = "registers", keep = "true", equivalent_register_removal = "no" *) reg [7:0] fld1_srgb_0, fld1_srgb_1, fld1_srgb_2, fld1_srgb_3, fld1_srgb_4, fld1_srgb_5, fld1_srgb_6, fld1_srgb_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w1_msk_lo_a, w1_msk_lo_b, w1_msk_hi_a, w1_msk_hi_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w1_ctrl_a, w1_ctrl_he, w1_ctrl_x;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w1_ctrl_b_lo0, w1_ctrl_b_lo1, w1_ctrl_b_hi0, w1_ctrl_b_hi1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] w1_ctrl_b_lo0_hi, w1_ctrl_b_lo1_hi, w1_ctrl_b_hi0_hi, w1_ctrl_b_hi1_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty1_0, ty1_1, ty1_2, ty1_3, ty1_k;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty1_sn0, ty1_sn1, ty1_sn2, ty1_uw, ty1_snmin, ty1_he, ty1_x;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] k1_0, k1_1, k1_2, k1_3;
+	(* ram_style = "registers" *) reg [7:0] fld1_srgb_0, fld1_srgb_1, fld1_srgb_2, fld1_srgb_3, fld1_srgb_4, fld1_srgb_5, fld1_srgb_6, fld1_srgb_7;
+	reg [5:0] w1_msk_lo_a, w1_msk_lo_b, w1_msk_hi_a, w1_msk_hi_b;
+	reg [5:0] w1_ctrl_a, w1_ctrl_he, w1_ctrl_x;
+	reg [5:0] w1_ctrl_b_lo0, w1_ctrl_b_lo1, w1_ctrl_b_hi0, w1_ctrl_b_hi1;
+	reg [3:0] w1_ctrl_b_lo0_hi, w1_ctrl_b_lo1_hi, w1_ctrl_b_hi0_hi, w1_ctrl_b_hi1_hi;
+	reg [2:0] ty1_0, ty1_1, ty1_2, ty1_3, ty1_k;
+	reg [2:0] ty1_sn0, ty1_sn1, ty1_sn2, ty1_uw, ty1_snmin, ty1_he, ty1_x;
+	reg [1:0] k1_0, k1_1, k1_2, k1_3;
 	reg [4:0] e5e1;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -485,11 +485,11 @@ module atg_fmt_cvt (
 
 	wire [3:0] uw_code_u2 = uw_code1;
 
-	(* max_fanout = 16 *) reg [2:0] kind2;
-	(* keep = "true" *) reg [7:0] dir2_0, dir2_1, dir2_2, dir2_3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] uc2_lo_0, uc2_lo_1, uc2_lo_2, uc2_lo_3, uc2_lo_4, uc2_lo_5, uc2_lo_6, uc2_lo_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] uc2_hi_0, uc2_hi_1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3, uw_code2_4, uw_code2_5, uw_code2_6, uw_code2_7, uw_code2_8, uw_code2_9, uw_code2_10, uw_code2_11, uw_code2_12, uw_code2_13, uw_code2_14, uw_code2_15;
+	reg [2:0] kind2;
+	reg [7:0] dir2_0, dir2_1, dir2_2, dir2_3;
+	reg [15:0] uc2_lo_0, uc2_lo_1, uc2_lo_2, uc2_lo_3, uc2_lo_4, uc2_lo_5, uc2_lo_6, uc2_lo_7;
+	reg [7:0] uc2_hi_0, uc2_hi_1;
+	reg [3:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3, uw_code2_4, uw_code2_5, uw_code2_6, uw_code2_7, uw_code2_8, uw_code2_9, uw_code2_10, uw_code2_11, uw_code2_12, uw_code2_13, uw_code2_14, uw_code2_15;
 	reg neg2, snmin2, hs2;
 	reg [4:0] he2;
 	reg [9:0] x2;
@@ -631,8 +631,8 @@ module atg_fmt_cvt (
 				hlz_u3 = hlz_u3 | i[3:0];
 	end
 
-	(* max_fanout = 16 *) reg [2:0] kind3;
-	(* keep = "true" *) reg [7:0] dir3_0, dir3_1, dir3_2, dir3_3;
+	reg [2:0] kind3;
+	reg [7:0] dir3_0, dir3_1, dir3_2, dir3_3;
 	reg [79:0] rr3;
 	reg [5:0] nib_nz3;
 	reg [11:0] nib_lz3;
@@ -711,18 +711,18 @@ module atg_fmt_cvt (
 	assign u_hexp_nc = 1'b0;
 	am_sub #(.W(8)) u_e5x (.a(e5b3), .b({4'd0, hlz3}), .bi(1'b0), .d(e5x_u3b), .bo(u_e5x_nc));
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] kind3b_0, kind3b_1, kind3b_2, kind3b_3, kind3b_e5_e, kind3b_e5_f0, kind3b_e5_f1, kind3b_out;
-	(* keep = "true" *) reg [7:0] dir3b_0, dir3b_1, dir3b_2, dir3b_3;
+	reg [2:0] kind3b_0, kind3b_1, kind3b_2, kind3b_3, kind3b_e5_e, kind3b_e5_f0, kind3b_e5_f1, kind3b_out;
+	reg [7:0] dir3b_0, dir3b_1, dir3b_2, dir3b_3;
 	reg [47:0] r3_hi;
 	reg r_low_or;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] lz3_e127, lz3_e126, lz3_st0, lz3_st1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] lz3_un_c0, lz3_un_c1, lz3_un_c2, lz3_un_c3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] lz3_un_f0a, lz3_un_f0b, lz3_un_f1a, lz3_un_f1b, lz3_un_f2a, lz3_un_f2b, lz3_un_f3a, lz3_un_f3b, lz3_un_f4a, lz3_un_f4b, lz3_un_f5a, lz3_un_f5b;
+	reg [4:0] lz3_e127, lz3_e126, lz3_st0, lz3_st1;
+	reg [1:0] lz3_un_c0, lz3_un_c1, lz3_un_c2, lz3_un_c3;
+	reg [2:0] lz3_un_f0a, lz3_un_f0b, lz3_un_f1a, lz3_un_f1b, lz3_un_f2a, lz3_un_f2b, lz3_un_f3a, lz3_un_f3b, lz3_un_f4a, lz3_un_f4b, lz3_un_f5a, lz3_un_f5b;
 	reg found3, neg3b, snmin3b, hs3b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] he3b_lo, he3b_hi;
+	reg [4:0] he3b_lo, he3b_hi;
 	reg [9:0] x3b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg x3b_nz_lo, x3b_nz_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg x3b_lo9_nz_e, x3b_lo9_nz_f;
+	reg x3b_nz_lo, x3b_nz_hi;
+	reg x3b_lo9_nz_e, x3b_lo9_nz_f;
 	reg [8:0] fsh3b;
 	reg [7:0] hexp3b, hden3b, e5x3b;
 	always @(posedge clk or posedge rst_sync) begin
@@ -856,14 +856,14 @@ module atg_fmt_cvt (
 	am_sub #(.W(8)) u_e127 (.a(8'd127), .b({3'd0, lz3_e127}), .bi(1'b0), .d(e127_u4), .bo(u_e127_nc));
 	am_sub #(.W(8)) u_e126 (.a(8'd126), .b({3'd0, lz3_e126}), .bi(1'b0), .d(e126_u4), .bo(u_e126_nc));
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] kind4_0, kind4_1, kind4_2, kind4_3;
-	(* keep = "true" *) reg [7:0] dir4_0, dir4_1, dir4_2, dir4_3;
+	reg [2:0] kind4_0, kind4_1, kind4_2, kind4_3;
+	reg [7:0] dir4_0, dir4_1, dir4_2, dir4_3;
 	reg [23:0] um4;	/* bits 70:47 of um */
 	reg st4;
 	reg [7:0] e127_4, e126_4;
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg found4_lo, found4_hi;
-	(* max_fanout = 16 *) reg neg4;
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg snmin4_lo, snmin4_hi;
+	reg found4_lo, found4_hi;
+	reg neg4;
+	reg snmin4_lo, snmin4_hi;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			kind4_0 <= 3'd0; kind4_1 <= 3'd0; kind4_2 <= 3'd0; kind4_3 <= 3'd0;

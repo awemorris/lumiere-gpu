@@ -56,31 +56,31 @@ module atg_fmt_srgbenc (
 		end
 	endfunction
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] state;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st_idle;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [12:0] st_c1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_c3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] st_c2, st_c4, st_c5;
-	(* keep = "true", equivalent_register_removal = "no" *) reg st_out;
+	reg [3:0] state;
+	reg [4:0] st_idle;
+	reg [12:0] st_c1;
+	reg [3:0] st_c3;
+	reg [1:0] st_c2, st_c4, st_c5;
+	reg st_out;
 	/* Replicated control & datapath FFs to keep FF and gate fanout <= 16 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_c2_mid, st_c4_mid, st_c6_mid;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_c2_lo, st_c4_lo, st_c2_hi, st_c4_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_c1_lo, st_c3_lo, st_c5_lo;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] x_pipe_0, x_pipe_1, x_pipe_2, x_pipe_3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] x_clamp_c1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] x_clamp_s0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] x_clamp_p;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] x_mid_0, x_mid_1, x_mid_2, x_mid_3, x_mid_4, x_mid_5, x_mid_6, x_mid_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] x_lo_0, x_lo_1, x_lo_2, x_lo_3, x_lo_4, x_lo_5, x_lo_6, x_lo_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] x_hi_0, x_hi_1, x_hi_2, x_hi_3, x_hi_4, x_hi_5, x_hi_6, x_hi_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [30:0] x_c1_0, x_c1_1, x_c1_2, x_c1_3, x_c1_4, x_c1_5, x_c1_6, x_c1_7, x_c1_8, x_c1_9;
+	reg [15:0] st_c2_mid, st_c4_mid, st_c6_mid;
+	reg [15:0] st_c2_lo, st_c4_lo, st_c2_hi, st_c4_hi;
+	reg [15:0] st_c1_lo, st_c3_lo, st_c5_lo;
+	reg [30:0] x_pipe_0, x_pipe_1, x_pipe_2, x_pipe_3;
+	reg [4:0] x_clamp_c1;
+	reg [2:0] x_clamp_s0;
+	reg [11:0] x_clamp_p;
+	reg [30:0] x_mid_0, x_mid_1, x_mid_2, x_mid_3, x_mid_4, x_mid_5, x_mid_6, x_mid_7;
+	reg [30:0] x_lo_0, x_lo_1, x_lo_2, x_lo_3, x_lo_4, x_lo_5, x_lo_6, x_lo_7;
+	reg [30:0] x_hi_0, x_hi_1, x_hi_2, x_hi_3, x_hi_4, x_hi_5, x_hi_6, x_hi_7;
+	reg [30:0] x_c1_0, x_c1_1, x_c1_2, x_c1_3, x_c1_4, x_c1_5, x_c1_6, x_c1_7, x_c1_8, x_c1_9;
 	reg [7:0] lo;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:1] lo_mid [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:3] lo_lo  [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:3] lo_hi  [0:15];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] t_mid_0, t_mid_1, t_mid_2, t_mid_3, t_mid_4, t_mid_5, t_mid_6, t_mid_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] t_lo_0, t_lo_1, t_lo_2, t_lo_3, t_lo_4, t_lo_5, t_lo_6, t_lo_7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] t_hi_0, t_hi_1, t_hi_2, t_hi_3, t_hi_4, t_hi_5, t_hi_6, t_hi_7;
+	reg [7:1] lo_mid [0:15];
+	reg [7:3] lo_lo  [0:15];
+	reg [7:3] lo_hi  [0:15];
+	reg [31:0] t_mid_0, t_mid_1, t_mid_2, t_mid_3, t_mid_4, t_mid_5, t_mid_6, t_mid_7;
+	reg [31:0] t_lo_0, t_lo_1, t_lo_2, t_lo_3, t_lo_4, t_lo_5, t_lo_6, t_lo_7;
+	reg [31:0] t_hi_0, t_hi_1, t_hi_2, t_hi_3, t_hi_4, t_hi_5, t_hi_6, t_hi_7;
 
 	function [2:0] calc_b75;
 		input [30:0] xv;
