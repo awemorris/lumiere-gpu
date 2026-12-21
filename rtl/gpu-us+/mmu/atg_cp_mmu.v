@@ -189,20 +189,20 @@ module atg_cp_mmu #(
 	localparam integer N_VA_S0_SL  = (VA_BITS + 5) / 6;
 	localparam integer N_PPN_SL    = (PPN_BITS + 11) / 12;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fk;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fs;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s0_mmu_fv_fc;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_S0_SL-1:0] r_s0_mmu_fv_va;
+	reg        r_s0_mmu_fv_ctl;
+	reg        r_s0_mmu_fv_fk;
+	reg        r_s0_mmu_fv_fs;
+	reg        r_s0_mmu_fv_fc;
+	reg [N_VA_S0_SL-1:0] r_s0_mmu_fv_va;
 	reg [3:0]         r_s0_mmu_fk;
 	reg [3:0]         r_s0_mmu_fs;
 	reg [FC_W-1:0]    r_s0_mmu_fc;
 	reg [VA_BITS-1:0] r_s0_mmu_fa;
 	reg               r_s0_mmu_fw;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_meta;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_CLIENTS-1:0] r_s0_brg_fv_va [0:N_VA_S0_SL-1];
+	reg [NUM_CLIENTS-1:0] r_s0_brg_fv_ctl;
+	reg [NUM_CLIENTS-1:0] r_s0_brg_fv_meta;
+	reg [NUM_CLIENTS-1:0] r_s0_brg_fv_va [0:N_VA_S0_SL-1];
 	reg [NUM_CLIENTS*4-1:0]       r_s0_brg_fs;
 	reg [NUM_CLIENTS*VA_BITS-1:0] r_s0_brg_fa;
 	reg [NUM_CLIENTS-1:0]         r_s0_brg_fw;
@@ -305,12 +305,12 @@ module atg_cp_mmu #(
 	wire [7:0] f_cl8 = {{(8-FC_W){1'b0}}, f_cl};
 	wire [3:0] f_cl4 = f_cl8[3:0];
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_v;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_m;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_ctl_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        r_s1_any_r_st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_SL-1:0] r_s1_any_ctl_va;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_VA_SL-1:0] r_s1_any_r_va;
+	reg        r_s1_any_ctl_v;
+	reg        r_s1_any_ctl_m;
+	reg        r_s1_any_ctl_c;
+	reg        r_s1_any_r_st;
+	reg [N_VA_SL-1:0] r_s1_any_ctl_va;
+	reg [N_VA_SL-1:0] r_s1_any_r_va;
 	reg [3:0]         r_s1_f_kind;
 	reg [3:0]         r_s1_f_sess;
 	reg [3:0]         r_s1_f_cl4;
@@ -349,24 +349,24 @@ module atg_cp_mmu #(
 	end
 
 	/* Sub-bus write decode: 1-cycle registered low-fanout write-enable/payload FFs */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_pt;
+	reg [31:0]         r_sb_wdata_pt;
 	wire [63:0] root_comb64 = {r_root_hi, r_sb_wdata_pt};
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_sess;
-	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_flush;
-	(* keep = "true", equivalent_register_removal = "no" *) reg                r_sb_we_root_ctl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]          r_sb_we_root_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_PPN_SL-1:0] r_sb_we_root_pt;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]          r_sact_we_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_a;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]          r_sact_wdata_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0]         r_sb_wdata_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]          r_sb_wdata_ctl;
+	reg                r_sb_we_sess;
+	reg                r_sb_we_flush;
+	reg                r_sb_we_root_ctl;
+	reg [2:0]          r_sb_we_root_hi;
+	reg [N_PPN_SL-1:0] r_sb_we_root_pt;
+	reg [3:0]          r_sact_we_g;
+	reg [9:0]          r_sact_wdata_a;
+	reg [9:0]          r_sact_wdata_b;
+	reg [31:0]         r_sb_wdata_hi;
+	reg [7:0]          r_sb_wdata_ctl;
 
 	wire we_status = sb_we && (sb_idx == W_MMU_STATUS);
 
-	(* keep = "true" *) wire flt_c_n_a = ~fault_session_clear;
-	(* keep = "true" *) wire flt_c_n_b = ~fault_session_clear;
+	wire flt_c_n_a = ~fault_session_clear;
+	wire flt_c_n_b = ~fault_session_clear;
 	wire flt_clr_lo = !flt_c_n_a && (fault_session_tag[7:4] == 4'd0);
 	wire flt_clr_hi = !flt_c_n_b && (fault_session_tag[7:4] == 4'd0);
 
@@ -584,8 +584,8 @@ module atg_cp_mmu #(
 	generate
 		for (gsb = 0; gsb < 4; gsb = gsb + 1) begin : g_sb_rd_byte
 			localparam integer SB_LO = gsb * 8;
-			(* keep = "true" *) wire sb_re_n_sl = ~sb_re;
-			(* keep = "true" *) wire [5:0] sb_idx_n_sl = ~sb_idx;
+			wire sb_re_n_sl = ~sb_re;
+			wire [5:0] sb_idx_n_sl = ~sb_idx;
 			reg [7:0] rdata_b;
 			always @(*) begin
 				case (~sb_idx_n_sl)

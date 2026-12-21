@@ -36,22 +36,22 @@ module atg_mmu_walker #(
 
 	/* Status & Results */
 	output wire busy,
-	(* max_fanout = 16 *) output reg done,
-	(* max_fanout = 16 *) output reg fault,
-	(* max_fanout = 16 *) output reg [3:0] fault_kind,		/* 9=Page Fault, 10=Perm Violation */
-	(* max_fanout = 16 *) output reg [PPN_BITS-1:0] out_pfn,
-	(* max_fanout = 16 *) output reg [5:0] out_flags,
+	 output reg done,
+	 output reg fault,
+	 output reg [3:0] fault_kind,		/* 9=Page Fault, 10=Perm Violation */
+	 output reg [PPN_BITS-1:0] out_pfn,
+	 output reg [5:0] out_flags,
 
 	/* Memory Read Master interface */
-	(* max_fanout = 16 *) output reg req_valid,
-	(* max_fanout = 16 *) output reg [PA_BITS-1:0] req_addr,
+	 output reg req_valid,
+	 output reg [PA_BITS-1:0] req_addr,
 	input wire req_ready,
 	input wire rsp_valid,
 	input wire [63:0] rsp_data,
 	input wire rsp_error
 );
-	(* keep = "true" *) wire clk_wlk = clk;
-	(* keep = "true" *) wire rst_wlk_int = rst_active;
+	wire clk_wlk = clk;
+	wire rst_wlk_int = rst_active;
 	localparam [3:0] FAULT_NONE           = 4'd0;
 	localparam [3:0] FAULT_AXI_ERROR      = 4'd5;
 	localparam [3:0] FAULT_PAGE_FAULT     = 4'd9;
@@ -72,48 +72,36 @@ module atg_mmu_walker #(
 	localparam integer N_BASE_SL = (PPN_BITS + 5) / 6;
 	localparam integer N_REQ_SL  = (PA_BITS + 11) / 12;
 	localparam integer N_OUT_SL  = (PPN_BITS + 11) / 12;
-	(* max_fanout = 16 *) reg [2:0] st;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_busy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_at;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_lo;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_idle_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] r_idle_idx;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_REQ_SL-1:0] r_idle_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_REQ_SL-1:0] r_wait_ce;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_OUT_SL:0]   r_wait_out;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [N_BASE_SL-1:0] r_idle_base;
-	(* max_fanout = 16 *) reg [1:0] r_lvl;
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0] r_access_type;
-	(* keep = "true", equivalent_register_removal = "no", max_fanout = 16 *) reg [1:0] r_access_type_f;
+	reg [2:0] st;
+	reg r_busy;
+	reg r_idle_at;
+	reg r_idle_lo;
+	reg r_idle_hi;
+	reg [1:0] r_idle_idx;
+	reg [N_REQ_SL-1:0] r_idle_ce;
+	reg [N_REQ_SL-1:0] r_wait_ce;
+	reg [N_OUT_SL:0]   r_wait_out;
+	reg [N_BASE_SL-1:0] r_idle_base;
+	reg [1:0] r_lvl;
+	reg [1:0] r_access_type;
+	reg [1:0] r_access_type_f;
 	localparam integer VPN_MID = VPN_BITS / 2;
-	(* keep = "true", max_fanout = 12 *) reg [VPN_MID-1:0] r_vpn_lo;
-	(* keep = "true", max_fanout = 12 *) reg [VPN_BITS-1:VPN_MID] r_vpn_hi;
+	reg [VPN_MID-1:0] r_vpn_lo;
+	reg [VPN_BITS-1:VPN_MID] r_vpn_hi;
 	wire [VPN_BITS-1:0] r_vpn = {r_vpn_hi, r_vpn_lo};
-`ifdef SYNTH_KINTEX7
-	(* DONT_TOUCH = "TRUE" *) wire start_meta_lo, start_meta_hi, start_meta_at;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sm_lo (.I0(start_meta), .O(start_meta_lo));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sm_hi (.I0(start_meta), .O(start_meta_hi));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sm_at (.I0(start_meta), .O(start_meta_at));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "TRUE" *) wire start_meta_lo, start_meta_hi, start_meta_at;
-	assign start_meta_lo = start_meta;
-	assign start_meta_hi = start_meta;
-	assign start_meta_at = start_meta;
-`else
-	(* keep = "true" *) wire start_meta_lo = start_meta;
-	(* keep = "true" *) wire start_meta_hi = start_meta;
-	(* keep = "true" *) wire start_meta_at = start_meta;
-`endif
-	(* max_fanout = 16 *) reg [PPN_BITS-11:0] r_base_hi;
-	(* max_fanout = 16 *) reg [9:0]           r_base_lo;
+	wire start_meta_lo = start_meta;
+	wire start_meta_hi = start_meta;
+	wire start_meta_at = start_meta;
+	reg [PPN_BITS-11:0] r_base_hi;
+	reg [9:0]           r_base_lo;
 	wire [PPN_BITS-1:0] r_base = {r_base_hi, r_base_lo};
 
 	assign busy = r_busy;
 
 	/* Input register stage for memory response to decouple bus fanout */
-	(* max_fanout = 16 *) reg        r_rsp_valid;
-	(* max_fanout = 16 *) reg        r_rsp_error;
-	(* max_fanout = 16 *) reg [63:0] r_rsp_data;
+	reg        r_rsp_valid;
+	reg        r_rsp_error;
+	reg [63:0] r_rsp_data;
 
 	always @(posedge clk_wlk or posedge rst_wlk_int) begin
 		if (rst_wlk_int) begin
@@ -208,34 +196,6 @@ module atg_mmu_walker #(
 	wire is_last_lvl = (r_lvl == LAST_LVL);
 
 	/* Dedicated address register stage with decoupled <=12-bit enables (<= 16 fanout) */
-`ifdef SYNTH_KINTEX7
-	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
-	wire ce_req_hi, ce_req_lo;
-	LUT1 #(.INIT(2'h2)) u_b_ce_hi (.I0(ce_req_raw), .O(ce_req_hi));
-	LUT1 #(.INIT(2'h2)) u_b_ce_lo (.I0(ce_req_raw), .O(ce_req_lo));
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int) begin
-			req_addr[PA_BITS-1:16] <= {(PA_BITS-16){1'b0}};
-			req_addr[15:0]         <= 16'd0;
-		end else begin
-			if (ce_req_hi) req_addr[PA_BITS-1:16] <= next_req_addr[PA_BITS-1:16];
-			if (ce_req_lo) req_addr[15:0]         <= next_req_addr[15:0];
-		end
-	end
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire ce_req_raw = (r_idle_ce[0] && start_fsm) || (r_wait_ce[0] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
-	wire ce_req_hi = ce_req_raw;
-	wire ce_req_lo = ce_req_raw;
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int) begin
-			req_addr[PA_BITS-1:16] <= {(PA_BITS-16){1'b0}};
-			req_addr[15:0]         <= 16'd0;
-		end else begin
-			if (ce_req_hi) req_addr[PA_BITS-1:16] <= next_req_addr[PA_BITS-1:16];
-			if (ce_req_lo) req_addr[15:0]         <= next_req_addr[15:0];
-		end
-	end
-`else
 	genvar grq;
 	generate
 		for (grq = 0; grq < N_REQ_SL; grq = grq + 1) begin : g_req_sl
@@ -250,7 +210,6 @@ module atg_mmu_walker #(
 			end
 		end
 	endgenerate
-`endif
 
 	/* Dedicated output register stage (<= 12 fanout per slice) */
 	wire perm_ok_wlk = !((r_access_type == 2'd0 && !pte_local) || (r_access_type == 2'd1 && !pte_w) || (r_access_type == 2'd2 && !pte_x));

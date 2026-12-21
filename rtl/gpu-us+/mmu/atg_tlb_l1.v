@@ -38,8 +38,8 @@ module atg_tlb_l1 #(
 	input  wire [SET_W-1:0]    req_set_flg,
 	input  wire [SET_W-1:0]    req_set_hit,
 
-	(* max_fanout = 16 *) output wire                 hit,
-	(* max_fanout = 16 *) output wire                 miss,
+	 output wire                 hit,
+	 output wire                 miss,
 	output wire [PPN_BITS-1:0] hit_pfn,
 	output wire [5:0]          hit_flags,	/* [0]=V, [1]=LOCAL, [2]=W, [3]=X, [4]=D, [5]=A */
 	output wire                hit_w1,
@@ -61,97 +61,44 @@ module atg_tlb_l1 #(
 	input wire [3:0]  flush_session
 );
 	/* Clock and reset net naming to prevent anonymous net violations */
-	(* keep = "true" *) wire clk_l1 = clk;
-	(* keep = "true" *) wire rst_l1_int = rst_active;
+	wire clk_l1 = clk;
+	wire rst_l1_int = rst_active;
 
 	wire [TAG_W-1:0] req_tag = {req_session, req_vpn[VPN_BITS-1:SET_W]};
 
 	wire [SET_W-1:0] refill_set = refill_vpn[SET_W-1:0];
 	wire [TAG_W-1:0] refill_tag = {refill_session, refill_vpn[VPN_BITS-1:SET_W]};
-`ifdef SYNTH_KINTEX7
-	wire [TAG_W-1:0] refill_tag_w0, refill_tag_w1;
-	genvar grt;
-	generate
-		for (grt = 0; grt < TAG_W; grt = grt + 1) begin : g_rt_buf
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rtw0 (.I0(refill_tag[grt]), .O(refill_tag_w0[grt]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_rtw1 (.I0(refill_tag[grt]), .O(refill_tag_w1[grt]));
-		end
-	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire [TAG_W-1:0] refill_tag_w0, refill_tag_w1;
-	genvar grt;
-	generate
-		for (grt = 0; grt < TAG_W; grt = grt + 1) begin : g_rt_buf
-			assign refill_tag_w0[grt] = refill_tag[grt];
-			assign refill_tag_w1[grt] = refill_tag[grt];
-		end
-	endgenerate
-`else
-	(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0] r_ref_tag_w0, r_ref_tag_w1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [SET_W-1:0] r_ref_set_a, r_ref_set_b;
+	reg [TAG_W-1:0] r_ref_tag;
+	reg [SET_W-1:0] r_ref_set;
 	always @(posedge clk_l1 or posedge rst_l1_int) begin
 		if (rst_l1_int) begin
-			r_ref_tag_w0 <= {TAG_W{1'b0}};
-			r_ref_tag_w1 <= {TAG_W{1'b0}};
-			r_ref_set_a  <= {SET_W{1'b0}};
-			r_ref_set_b  <= {SET_W{1'b0}};
+			r_ref_tag <= {TAG_W{1'b0}};
+			r_ref_set <= {SET_W{1'b0}};
 		end else begin
-			r_ref_tag_w0 <= refill_tag;
-			r_ref_tag_w1 <= refill_tag;
-			r_ref_set_a  <= refill_set;
-			r_ref_set_b  <= refill_set;
+			r_ref_tag <= refill_tag;
+			r_ref_set <= refill_set;
 		end
 	end
-	wire [TAG_W-1:0] refill_tag_w0 = r_ref_tag_w0;
-	wire [TAG_W-1:0] refill_tag_w1 = r_ref_tag_w1;
-`endif
+	wire [TAG_W-1:0] refill_tag_w0 = r_ref_tag;
+	wire [TAG_W-1:0] refill_tag_w1 = r_ref_tag;
 
-	/* 3:8 Set Active Decoders (split across replicated FFs for <= 10 gate fanout) */
-	(* dont_touch = "true" *) wire [SETS-1:0] set_active;
+	/* 3:8 Set Active Decoders */
+	wire [SETS-1:0] set_active;
 	wire [SETS-1:0] set_active_v;
-`ifdef SYNTH_KINTEX7
-	assign set_active[0] = (refill_set == 3'd0);
-	assign set_active[1] = (refill_set == 3'd1);
-	assign set_active[2] = (refill_set == 3'd2);
-	assign set_active[3] = (refill_set == 3'd3);
-	assign set_active[4] = (refill_set == 3'd4);
-	assign set_active[5] = (refill_set == 3'd5);
-	assign set_active[6] = (refill_set == 3'd6);
-	assign set_active[7] = (refill_set == 3'd7);
+	assign set_active[0] = (r_ref_set == 3'd0);
+	assign set_active[1] = (r_ref_set == 3'd1);
+	assign set_active[2] = (r_ref_set == 3'd2);
+	assign set_active[3] = (r_ref_set == 3'd3);
+	assign set_active[4] = (r_ref_set == 3'd4);
+	assign set_active[5] = (r_ref_set == 3'd5);
+	assign set_active[6] = (r_ref_set == 3'd6);
+	assign set_active[7] = (r_ref_set == 3'd7);
 	assign set_active_v  = set_active;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign set_active[0] = (refill_set == 3'd0);
-	assign set_active[1] = (refill_set == 3'd1);
-	assign set_active[2] = (refill_set == 3'd2);
-	assign set_active[3] = (refill_set == 3'd3);
-	assign set_active[4] = (refill_set == 3'd4);
-	assign set_active[5] = (refill_set == 3'd5);
-	assign set_active[6] = (refill_set == 3'd6);
-	assign set_active[7] = (refill_set == 3'd7);
-	assign set_active_v  = set_active;
-`else
-	assign set_active[0]   = (r_ref_set_a == 3'd0);
-	assign set_active[1]   = (r_ref_set_a == 3'd1);
-	assign set_active[2]   = (r_ref_set_a == 3'd2);
-	assign set_active[3]   = (r_ref_set_a == 3'd3);
-	assign set_active[4]   = (r_ref_set_a == 3'd4);
-	assign set_active[5]   = (r_ref_set_a == 3'd5);
-	assign set_active[6]   = (r_ref_set_a == 3'd6);
-	assign set_active[7]   = (r_ref_set_a == 3'd7);
-	assign set_active_v[0] = (r_ref_set_b == 3'd0);
-	assign set_active_v[1] = (r_ref_set_b == 3'd1);
-	assign set_active_v[2] = (r_ref_set_b == 3'd2);
-	assign set_active_v[3] = (r_ref_set_b == 3'd3);
-	assign set_active_v[4] = (r_ref_set_b == 3'd4);
-	assign set_active_v[5] = (r_ref_set_b == 3'd5);
-	assign set_active_v[6] = (r_ref_set_b == 3'd6);
-	assign set_active_v[7] = (r_ref_set_b == 3'd7);
-`endif
 
 	/* Registered flush signals replicated per 2 sets (<= 10 fanout per FF, 0 port fanout) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_fl_trig;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_fl_all;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_fl_sess [0:3];
+	reg [3:0] r_fl_trig;
+	reg [3:0] r_fl_all;
+	reg [3:0] r_fl_sess [0:3];
 	integer gfi;
 	always @(posedge clk_l1 or posedge rst_l1_int) begin
 		if (rst_l1_int) begin
@@ -198,29 +145,29 @@ module atg_tlb_l1 #(
 		wire fl_all_gs  = r_fl_all[gs >> 1];
 		wire [3:0] fl_sess_gs = r_fl_sess[gs >> 1];
 
-		(* keep = "true", equivalent_register_removal = "no" *) reg w0_valid;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w0_valid_pa;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w0_valid_pb;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w0_valid_pc;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w1_valid;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w1_valid_pa;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w1_valid_pb;
-		(* keep = "true", equivalent_register_removal = "no" *) reg w1_valid_pc;
-		(* keep = "true", equivalent_register_removal = "no" *) reg set_alloc_ptr;
+		reg w0_valid;
+		reg w0_valid_pa;
+		reg w0_valid_pb;
+		reg w0_valid_pc;
+		reg w1_valid;
+		reg w1_valid_pa;
+		reg w1_valid_pb;
+		reg w1_valid_pc;
+		reg set_alloc_ptr;
 
-		(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0]     w0_tag;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0]     w1_tag;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0]     w0_tag_n;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [TAG_W-1:0]     w1_tag_n;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]           w0_pfn_lo;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-11:0] w0_pfn_hi;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]           w1_pfn_lo;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-11:0] w1_pfn_hi;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]           w0_flags;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]           w1_flags;
+		reg [TAG_W-1:0]     w0_tag;
+		reg [TAG_W-1:0]     w1_tag;
+		reg [TAG_W-1:0]     w0_tag_n;
+		reg [TAG_W-1:0]     w1_tag_n;
+		reg [9:0]           w0_pfn_lo;
+		reg [PPN_BITS-11:0] w0_pfn_hi;
+		reg [9:0]           w1_pfn_lo;
+		reg [PPN_BITS-11:0] w1_pfn_hi;
+		reg [5:0]           w0_flags;
+		reg [5:0]           w1_flags;
 
-		(* keep = "true", equivalent_register_removal = "no" *) reg [DATA_BITS-1:0] r_w0_data;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [DATA_BITS-1:0] r_w1_data;
+		reg [DATA_BITS-1:0] r_w0_data;
+		reg [DATA_BITS-1:0] r_w1_data;
 		wire [DATA_BITS-1:0] ref_data_vec = {refill_flags, refill_pfn};
 
 		/* Replicated write enables per <=7-bit tag / <=13-bit data slice (<= 14 fanout) */
@@ -228,14 +175,14 @@ module atg_tlb_l1 #(
 		wire [N_DATA_SL-1:0] we0_data_sl, we1_data_sl;
 		genvar gts, gds;
 		for (gts = 0; gts < N_TAG_SL; gts = gts + 1) begin : g_wt
-			(* keep = "true" *) wire we0_t = refill_we & cur_set_active & (set_alloc_ptr == 1'b0);
-			(* keep = "true" *) wire we1_t = refill_we & cur_set_active & (set_alloc_ptr == 1'b1);
+			wire we0_t = refill_we & cur_set_active & (set_alloc_ptr == 1'b0);
+			wire we1_t = refill_we & cur_set_active & (set_alloc_ptr == 1'b1);
 			assign we0_tag_sl[gts] = we0_t;
 			assign we1_tag_sl[gts] = we1_t;
 		end
 		for (gds = 0; gds < N_DATA_SL; gds = gds + 1) begin : g_wd
-			(* keep = "true" *) wire we0_d = refill_we & cur_set_active & (set_alloc_ptr == 1'b0);
-			(* keep = "true" *) wire we1_d = refill_we & cur_set_active & (set_alloc_ptr == 1'b1);
+			wire we0_d = refill_we & cur_set_active & (set_alloc_ptr == 1'b0);
+			wire we1_d = refill_we & cur_set_active & (set_alloc_ptr == 1'b1);
 			assign we0_data_sl[gds] = we0_d;
 			assign we1_data_sl[gds] = we1_d;
 		end
@@ -338,61 +285,6 @@ module atg_tlb_l1 #(
 			w1_flags  = r_w1_data[PPN_BITS +: 6];
 		end
 
-`ifdef SYNTH_KINTEX7
-		/* Level 1: ceil(TAG_W/3) groups of <=3-bit equality checks per way (1 LUT each) */
-		localparam N_TEQ    = (TAG_W + 2) / 3;
-		localparam N_TEQ_LO = (N_TEQ + 1) / 2;
-		wire [N_TEQ-1:0] eq0_c, eq1_c;
-		genvar gtc;
-		for (gtc = 0; gtc < N_TEQ; gtc = gtc + 1) begin : g_teq
-			localparam TB = gtc * 3;
-			localparam TW = (TB + 3 <= TAG_W) ? 3 : (TAG_W - TB);
-			assign eq0_c[gtc] = (w0_tag[TB +: TW] == req_tag[TB +: TW]);
-			assign eq1_c[gtc] = (w1_tag[TB +: TW] == req_tag[TB +: TW]);
-		end
-
-		/* Level 2: combine into hi/lo intermediate terms */
-		wire m0_lo = &eq0_c[N_TEQ_LO-1:0];
-		wire m0_hi = (&eq0_c[N_TEQ-1:N_TEQ_LO]) & w0_valid;
-
-		wire m1_lo = &eq1_c[N_TEQ_LO-1:0];
-		wire m1_hi = (&eq1_c[N_TEQ-1:N_TEQ_LO]) & w1_valid;
-
-		/* Level 3: per-set hit/miss indicators (<= 5 inputs -> 1 LUT each, folds req_valid) */
-		assign set_hit[gs]        = req_valid & ((m0_lo & m0_hi) | (m1_lo & m1_hi));
-		assign set_miss[gs]       = req_valid & ~((m0_lo & m0_hi) | (m1_lo & m1_hi));
-		assign set_hit_w1[gs]     = (m1_lo & m1_hi);
-		assign set_hit_w1_pa[gs]  = (m1_lo & m1_hi);
-		assign set_hit_w1_pb[gs]  = (m1_lo & m1_hi);
-		assign set_hit_w1_flg[gs] = (m1_lo & m1_hi);
-`elsif SYNTH_KINTEX_ULTRASCALE
-		/* Level 1: ceil(TAG_W/3) groups of <=3-bit equality checks per way (1 LUT each) */
-		localparam N_TEQ    = (TAG_W + 2) / 3;
-		localparam N_TEQ_LO = (N_TEQ + 1) / 2;
-		wire [N_TEQ-1:0] eq0_c, eq1_c;
-		genvar gtc;
-		for (gtc = 0; gtc < N_TEQ; gtc = gtc + 1) begin : g_teq
-			localparam TB = gtc * 3;
-			localparam TW = (TB + 3 <= TAG_W) ? 3 : (TAG_W - TB);
-			assign eq0_c[gtc] = (w0_tag[TB +: TW] == req_tag[TB +: TW]);
-			assign eq1_c[gtc] = (w1_tag[TB +: TW] == req_tag[TB +: TW]);
-		end
-
-		/* Level 2: combine into hi/lo intermediate terms */
-		wire m0_lo = &eq0_c[N_TEQ_LO-1:0];
-		wire m0_hi = (&eq0_c[N_TEQ-1:N_TEQ_LO]) & w0_valid;
-
-		wire m1_lo = &eq1_c[N_TEQ_LO-1:0];
-		wire m1_hi = (&eq1_c[N_TEQ-1:N_TEQ_LO]) & w1_valid;
-
-		/* Level 3: per-set hit/miss indicators (<= 5 inputs -> 1 LUT each, folds req_valid) */
-		assign set_hit[gs]        = req_valid & ((m0_lo & m0_hi) | (m1_lo & m1_hi));
-		assign set_miss[gs]       = req_valid & ~((m0_lo & m0_hi) | (m1_lo & m1_hi));
-		assign set_hit_w1[gs]     = (m1_lo & m1_hi);
-		assign set_hit_w1_pa[gs]  = (m1_lo & m1_hi);
-		assign set_hit_w1_pb[gs]  = (m1_lo & m1_hi);
-		assign set_hit_w1_flg[gs] = (m1_lo & m1_hi);
-`else
 		wire set_en_gs = (req_set_hit == gs[SET_W-1:0]) & req_valid;
 		/* Pure 2-input NAND2/NOR2 active-HIGH mismatch compare + NOR3/NAND3 reduction -> depth <= 10 cmos3 */
 		localparam integer N_CMP_BITS = (TAG_W + 2 <= 24) ? 24 : 32;
@@ -498,7 +390,7 @@ module atg_tlb_l1 #(
 		assign set_hit_w1_pa[gs]  = w1_miss_pa_gs;
 		assign set_hit_w1_pb[gs]  = w1_miss_pb_gs;
 		assign set_hit_w1_pc[gs]  = w1_miss_pc_gs;
-`endif
+		assign set_hit_w1_flg[gs] = w1_miss_pa_gs;
 		assign set_w0_pfn_lo[gs] = w0_pfn_lo;
 		assign set_w0_pfn_hi[gs] = w0_pfn_hi;
 		assign set_w0_flags[gs]  = w0_flags;
@@ -512,46 +404,12 @@ module atg_tlb_l1 #(
 	wire [SET_W-1:0] sel_pfn_lo_a, sel_pfn_lo_b;
 	wire [SET_W-1:0] sel_pfn_hi_a, sel_pfn_hi_b;
 	wire [SET_W-1:0] sel_flg_a,    sel_flg_b;
-`ifdef SYNTH_KINTEX7
-	LUT1 #(.INIT(2'h2)) u_b_plo_a0 (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_a[0]));
-	LUT1 #(.INIT(2'h2)) u_b_plo_a1 (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_a[1]));
-	LUT1 #(.INIT(2'h2)) u_b_plo_a2 (.I0(req_set_pfn_lo[2]), .O(sel_pfn_lo_a[2]));
-	LUT1 #(.INIT(2'h2)) u_b_plo_b0 (.I0(req_set_pfn_lo[0]), .O(sel_pfn_lo_b[0]));
-	LUT1 #(.INIT(2'h2)) u_b_plo_b1 (.I0(req_set_pfn_lo[1]), .O(sel_pfn_lo_b[1]));
-	LUT1 #(.INIT(2'h2)) u_b_plo_b2 (.I0(req_set_pfn_lo[2]), .O(sel_pfn_lo_b[2]));
-
-	LUT1 #(.INIT(2'h2)) u_b_phi_a0 (.I0(req_set_pfn_hi[0]), .O(sel_pfn_hi_a[0]));
-	LUT1 #(.INIT(2'h2)) u_b_phi_a1 (.I0(req_set_pfn_hi[1]), .O(sel_pfn_hi_a[1]));
-	LUT1 #(.INIT(2'h2)) u_b_phi_a2 (.I0(req_set_pfn_hi[2]), .O(sel_pfn_hi_a[2]));
-	LUT1 #(.INIT(2'h2)) u_b_phi_b0 (.I0(req_set_pfn_hi[0]), .O(sel_pfn_hi_b[0]));
-	LUT1 #(.INIT(2'h2)) u_b_phi_b1 (.I0(req_set_pfn_hi[1]), .O(sel_pfn_hi_b[1]));
-	LUT1 #(.INIT(2'h2)) u_b_phi_b2 (.I0(req_set_pfn_hi[2]), .O(sel_pfn_hi_b[2]));
-	assign sel_flg_a = req_set_flg;
-	assign sel_flg_b = req_set_flg;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign sel_pfn_lo_a[0] = req_set_pfn_lo[0];
-	assign sel_pfn_lo_a[1] = req_set_pfn_lo[1];
-	assign sel_pfn_lo_a[2] = req_set_pfn_lo[2];
-	assign sel_pfn_lo_b[0] = req_set_pfn_lo[0];
-	assign sel_pfn_lo_b[1] = req_set_pfn_lo[1];
-	assign sel_pfn_lo_b[2] = req_set_pfn_lo[2];
-
-	assign sel_pfn_hi_a[0] = req_set_pfn_hi[0];
-	assign sel_pfn_hi_a[1] = req_set_pfn_hi[1];
-	assign sel_pfn_hi_a[2] = req_set_pfn_hi[2];
-	assign sel_pfn_hi_b[0] = req_set_pfn_hi[0];
-	assign sel_pfn_hi_b[1] = req_set_pfn_hi[1];
-	assign sel_pfn_hi_b[2] = req_set_pfn_hi[2];
-	assign sel_flg_a = req_set_flg;
-	assign sel_flg_b = req_set_flg;
-`else
 	assign sel_pfn_lo_a = req_set_pfn_lo;
 	assign sel_pfn_lo_b = req_vpn[SET_W-1:0];
 	assign sel_pfn_hi_a = req_set_pfn_hi;
 	assign sel_pfn_hi_b = req_set_flg;
 	assign sel_flg_a    = req_set_flg;
 	assign sel_flg_b    = req_vpn[SET_W-1:0];
-`endif
 
 	wire [9:0]           w0_pfn_lo_sel = set_w0_pfn_lo[sel_pfn_lo_a];
 	wire [PPN_BITS-11:0] w0_pfn_hi_sel = set_w0_pfn_hi[sel_pfn_hi_a];
@@ -574,11 +432,6 @@ module atg_tlb_l1 #(
 	assign flags_w0 = w0_flags_sel;
 	assign flags_w1 = w1_flags_sel;
 
-`ifdef SYNTH_KINTEX7
-	assign hit_w1    = set_hit_w1[req_set_hit];
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign hit_w1    = set_hit_w1[req_set_hit];
-`else
 	/* Pure 2-input tree over 8 sets -> depth <= 11 cmos3 */
 	wire [3:0] m_n0, m_o1, m_pa_o, m_pb_o, m_pc_o, m0_pa_o, m0_pb_o, m0_pc_o;
 	wire [1:0] m_o0, m_n1, m_pa_n, m_pb_n, m_pc_n, m0_pa_n, m0_pb_n, m0_pc_n;
@@ -640,68 +493,6 @@ module atg_tlb_l1 #(
 		end
 	endgenerate
 	assign hit_w1 = ~hit_w1_n_c;
-`endif
-`ifdef SYNTH_KINTEX7
-	generate
-		if (SETS == 8) begin : g_hit_mux8
-			wire hit_lo, hit_hi, miss_lo, miss_hi;
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_hit_lo (
-				.I0(set_hit[0]), .I1(set_hit[1]), .I2(set_hit[2]), .I3(set_hit[3]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(hit_lo)
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_hit_hi (
-				.I0(set_hit[4]), .I1(set_hit[5]), .I2(set_hit[6]), .I3(set_hit[7]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(hit_hi)
-			);
-			(* DONT_TOUCH = "TRUE" *) MUXF7 u_hit_f7 (.I0(hit_lo), .I1(hit_hi), .S(req_set_hit[2]), .O(hit));
-
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_miss_lo (
-				.I0(set_miss[0]), .I1(set_miss[1]), .I2(set_miss[2]), .I3(set_miss[3]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(miss_lo)
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_miss_hi (
-				.I0(set_miss[4]), .I1(set_miss[5]), .I2(set_miss[6]), .I3(set_miss[7]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(miss_hi)
-			);
-			(* DONT_TOUCH = "TRUE" *) MUXF7 u_miss_f7 (.I0(miss_lo), .I1(miss_hi), .S(req_set_hit[2]), .O(miss));
-		end else begin : g_hit_mux_gen
-			assign hit  = set_hit[req_set_hit];
-			assign miss = set_miss[req_set_hit];
-		end
-	endgenerate
-	assign hit_pfn   = hit_w1 ? pfn_w1 : pfn_w0;
-	assign hit_flags = hit_w1 ? flags_w1 : flags_w0;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	generate
-		if (SETS == 8) begin : g_hit_mux8
-			wire hit_lo, hit_hi, miss_lo, miss_hi;
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_hit_lo (
-				.I0(set_hit[0]), .I1(set_hit[1]), .I2(set_hit[2]), .I3(set_hit[3]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(hit_lo)
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_hit_hi (
-				.I0(set_hit[4]), .I1(set_hit[5]), .I2(set_hit[6]), .I3(set_hit[7]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(hit_hi)
-			);
-			(* DONT_TOUCH = "TRUE" *) MUXF7 u_hit_f7 (.I0(hit_lo), .I1(hit_hi), .S(req_set_hit[2]), .O(hit));
-
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_miss_lo (
-				.I0(set_miss[0]), .I1(set_miss[1]), .I2(set_miss[2]), .I3(set_miss[3]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(miss_lo)
-			);
-			(* DONT_TOUCH = "TRUE" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_miss_hi (
-				.I0(set_miss[4]), .I1(set_miss[5]), .I2(set_miss[6]), .I3(set_miss[7]),
-				.I4(req_set_hit[0]), .I5(req_set_hit[1]), .O(miss_hi)
-			);
-			(* DONT_TOUCH = "TRUE" *) MUXF7 u_miss_f7 (.I0(miss_lo), .I1(miss_hi), .S(req_set_hit[2]), .O(miss));
-		end else begin : g_hit_mux_gen
-			assign hit  = set_hit[req_set_hit];
-			assign miss = set_miss[req_set_hit];
-		end
-	endgenerate
-	assign hit_pfn   = hit_w1 ? pfn_w1 : pfn_w0;
-	assign hit_flags = hit_w1 ? flags_w1 : flags_w0;
-`else
 	assign hit   = hit_all_c;
 	assign miss  = ~(hit_all_c | (~req_valid));
 	localparam integer PFN_T0 = (PPN_BITS >= 7)  ? 7  : PPN_BITS;
@@ -727,7 +518,6 @@ module atg_tlb_l1 #(
 	wire [5:0] hf_w1_c = ~({6{hit_pc_n_c}}    | (~flags_w1));
 	assign hit_flags = hf_w0_c | hf_w1_c;
 	wire unused_sh_w1 = &{1'b0, set_hit_w1, set_hit_w1_flg};
-`endif
 endmodule
 
 `default_nettype wire
