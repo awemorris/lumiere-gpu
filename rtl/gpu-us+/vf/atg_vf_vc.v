@@ -40,48 +40,48 @@ module atg_vf_vc #(
 	input  wire [31:0] commit_index,
 	input  wire [VDATA_W-1:0] commit_vdata
 );
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/* Replicate entry_idx for 2x16-slice data muxes + control so eq gates have fanout <= 16 */
 	reg [31:0]         entry_idx_a [0:NENTRIES-1];
 	reg [31:0]         entry_idx_b [0:NENTRIES-1];
 	reg [31:0]         entry_idx_c [0:NENTRIES-1];
 	reg [VDATA_W-1:0]  entry_vdata [0:NENTRIES-1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] entry_valid_sl [0:31];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] entry_valid_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] entry_valid_m0;
+	reg [NENTRIES-1:0] entry_valid_sl [0:31];
+	reg [NENTRIES-1:0] entry_valid_c;
+	reg [NENTRIES-1:0] entry_valid_m0;
 	/* 32-bit one-hot allocation pointers (0-cycle decode, updated in lo/hi halves for <= 16 loads) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] alloc_ptr_w [0:1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] alloc_ptr_l [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] alloc_ptr_ctrl, alloc_ptr_fwd;
+	reg [NENTRIES-1:0] alloc_ptr_w [0:1];
+	reg [NENTRIES-1:0] alloc_ptr_l [0:3];
+	reg [NENTRIES-1:0] alloc_ptr_ctrl, alloc_ptr_fwd;
 
 	/* Stage C1 registers: commit_valid/flush captured as direct D; hit computed from registered c1_match */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] c1_valid_ap, c1_flushed_ap;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] c1_valid_i_sl, c1_flushed_i_sl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_valid_wr_lo, c1_valid_wr_hi, c1_flushed_wr_lo, c1_flushed_wr_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_valid_lu_lo, c1_valid_lu_hi, c1_flushed_lu_lo, c1_flushed_lu_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_valid_ev_lo, c1_valid_ev_hi, c1_flushed_ev_lo, c1_flushed_ev_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_valid_by_sl, c1_flushed_by_sl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_ctrl_lo, c1_valid_ctrl_hi, c1_flushed_ctrl_lo, c1_flushed_ctrl_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_by_ctrl, c1_flushed_by_ctrl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] c1_valid_c0, c1_flushed_c0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_valid_fwd, c1_flushed_fwd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_ev_c_lo, c1_valid_ev_c_hi, c1_flushed_ev_c_lo, c1_flushed_ev_c_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        c1_valid_ev_m_lo, c1_valid_ev_m_hi, c1_flushed_ev_m_lo, c1_flushed_ev_m_hi;
+	reg [15:0] c1_valid_ap, c1_flushed_ap;
+	reg [11:0] c1_valid_i_sl, c1_flushed_i_sl;
+	reg [31:0] c1_valid_wr_lo, c1_valid_wr_hi, c1_flushed_wr_lo, c1_flushed_wr_hi;
+	reg [31:0] c1_valid_lu_lo, c1_valid_lu_hi, c1_flushed_lu_lo, c1_flushed_lu_hi;
+	reg [31:0] c1_valid_ev_lo, c1_valid_ev_hi, c1_flushed_ev_lo, c1_flushed_ev_hi;
+	reg [31:0] c1_valid_by_sl, c1_flushed_by_sl;
+	reg        c1_valid_ctrl_lo, c1_valid_ctrl_hi, c1_flushed_ctrl_lo, c1_flushed_ctrl_hi;
+	reg        c1_valid_by_ctrl, c1_flushed_by_ctrl;
+	reg [11:0] c1_valid_c0, c1_flushed_c0;
+	reg [3:0]  c1_valid_fwd, c1_flushed_fwd;
+	reg        c1_valid_ev_c_lo, c1_valid_ev_c_hi, c1_flushed_ev_c_lo, c1_flushed_ev_c_hi;
+	reg        c1_valid_ev_m_lo, c1_valid_ev_m_hi, c1_flushed_ev_m_lo, c1_flushed_ev_m_hi;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_w [0:1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_l [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NENTRIES-1:0] c1_match_ctrl, c1_match_i, c1_match_fwd;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_w [0:1];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_l [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  c1_hit_ctrl, c1_hit_i, c1_hit_fwd, c1_hit_ev;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] c1_hit_ap;
+	reg [NENTRIES-1:0] c1_match_w [0:1];
+	reg [NENTRIES-1:0] c1_match_l [0:3];
+	reg [NENTRIES-1:0] c1_match_ctrl, c1_match_i, c1_match_fwd;
+	reg [3:0]  c1_hit_w [0:1];
+	reg [3:0]  c1_hit_l [0:3];
+	reg [3:0]  c1_hit_ctrl, c1_hit_i, c1_hit_fwd, c1_hit_ev;
+	reg [15:0] c1_hit_ap;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_a0, c1_idx_a1, c1_idx_b0, c1_idx_b1, c1_idx_c0, c1_idx_c1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_cmp0, c1_idx_cmp1, c1_idx_cmp2, c1_idx_cmp3, c1_idx_cmp4, c1_idx_cmp5;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_cmp6, c1_idx_cmp7, c1_idx_cmp8, c1_idx_cmp9, c1_idx_cmp10, c1_idx_cmp11;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] c1_idx_lu_a, c1_idx_lu_b, c1_idx_lu_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [VDATA_W-1:0] c1_vdata_0, c1_vdata_1, c1_vdata_lu;
+	reg [31:0] c1_idx_a0, c1_idx_a1, c1_idx_b0, c1_idx_b1, c1_idx_c0, c1_idx_c1;
+	reg [31:0] c1_idx_cmp0, c1_idx_cmp1, c1_idx_cmp2, c1_idx_cmp3, c1_idx_cmp4, c1_idx_cmp5;
+	reg [31:0] c1_idx_cmp6, c1_idx_cmp7, c1_idx_cmp8, c1_idx_cmp9, c1_idx_cmp10, c1_idx_cmp11;
+	reg [31:0] c1_idx_lu_a, c1_idx_lu_b, c1_idx_lu_c;
+	reg [VDATA_W-1:0] c1_vdata_0, c1_vdata_1, c1_vdata_lu;
 
 	wire [NENTRIES-1:0] c1_alloc_w [0:1];
 	wire [NENTRIES-1:0] c1_alloc_l [0:3];

@@ -70,7 +70,7 @@ module atg_vf_fetch #(
 	localparam integer RD_CSZ = (LINE_BYTES == 32) ? 12 : 24;
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/*
 	 * STATE (design §2.3): FIRST_INSTANCE 0x027, ATTR[k]_BASE 0x030 + 2k,
@@ -87,12 +87,12 @@ module atg_vf_fetch #(
 	reg [31:0] a_lim  [0:15];
 
 	/* 1-cycle pipelined STATE broadcast registers so st_we/st_idx/st_wdata port_fo <= 15 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [12:0] st_we_s1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0]  st_idx_s1 [0:11];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_wd_s1 [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  wd_nz_s1;
+	reg [12:0] st_we_s1;
+	reg [8:0]  st_idx_s1 [0:11];
+	reg [31:0] st_wd_s1 [0:7];
+	reg [1:0]  wd_nz_s1;
 
-	(* keep = "true" *) wire [5:0] wd_nz_c;
+	wire [5:0] wd_nz_c;
 	assign wd_nz_c[0] = |st_wdata[5:0];
 	assign wd_nz_c[1] = |st_wdata[11:6];
 	assign wd_nz_c[2] = |st_wdata[17:12];
@@ -248,33 +248,33 @@ module atg_vf_fetch #(
 	endfunction
 
 	/* One-hot FSM state registers (replicated FFs, fanout <= 16 without collapsible buffers) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [17:0] st_is_idle_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg        st_is_idle_rdy;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_attr1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [26:0] st_is_attr2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] st_is_elem_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_div_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_div_add_r;
+	reg [17:0] st_is_idle_r;
+	reg        st_is_idle_rdy;
+	reg [15:0] st_is_attr1_r;
+	reg [26:0] st_is_attr2_r;
+	reg [14:0] st_is_elem_r;
+	reg [19:0] st_is_div_r;
+	reg [31:0] st_is_div_add_r;
 	reg st_is_mul1;
 	reg st_is_mul2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0]  st_is_mul3_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_is_mul4_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_is_mul5_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_addr_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] st_is_oob_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0] st_is_tag_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_is_plan1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_plan2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_req_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_is_data_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [RD_W-1:0] st_is_rd_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_is_rd2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [27:0] st_is_sh1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_sh2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_sh3_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]  st_is_emit_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_post_emit_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] st_is_none_r;
+	reg [5:0]  st_is_mul3_r;
+	reg [7:0]  st_is_mul4_r;
+	reg [3:0]  st_is_mul5_r;
+	reg [15:0] st_is_addr_r;
+	reg [39:0] st_is_oob_r;
+	reg [39:0] st_is_tag_r;
+	reg [7:0]  st_is_plan1_r;
+	reg [15:0] st_is_plan2_r;
+	reg [19:0] st_is_req_r;
+	reg [7:0]  st_is_data_r;
+	reg [RD_W-1:0] st_is_rd_r;
+	reg [3:0]  st_is_rd2_r;
+	reg [27:0] st_is_sh1_r;
+	reg [19:0] st_is_sh2_r;
+	reg [23:0] st_is_sh3_r;
+	reg [9:0]  st_is_emit_r;
+	reg [31:0] st_is_post_emit_r;
+	reg [11:0] st_is_none_r;
 	wire st_is_idle    = st_is_idle_r[15];
 	wire st_is_attr1   = st_is_attr1_r[0];
 	wire st_is_attr2   = st_is_attr2_r[0];
@@ -305,15 +305,15 @@ module atg_vf_fetch #(
 	reg        v_last;
 	reg [15:0] rem;
 	reg [15:0] rem_next_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rem_next_z_vec;
+	reg [5:0] rem_next_z_vec;
 	wire rem_next_z_r = rem_next_z_vec[0];
 	reg [3:0]  k_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [221:0] k_lo_vec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [39:0]  k_hi_vec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]   k_lo_src [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]   k_hi_src0, k_hi_src1, k_hi_src2;
+	reg [221:0] k_lo_vec;
+	reg [39:0]  k_hi_vec;
+	reg [1:0]   k_lo_src [0:3];
+	reg [1:0]   k_hi_src0, k_hi_src1, k_hi_src2;
 	reg [3:0]  next_k_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] next_k_lo_vec;
+	reg [19:0] next_k_lo_vec;
 	wire [1:0] next_k_lo_b [0:9];
 	generate
 		for (gb = 0; gb < 10; gb = gb + 1) begin : g_nklo_map
@@ -342,7 +342,7 @@ module atg_vf_fetch #(
 	/* Stage 2 selected attribute registers */
 	reg [31:0] cur_base;
 	reg [31:0] cur_base_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] cur_stride_r [0:3];
+	reg [15:0] cur_stride_r [0:3];
 	reg [3:0]  cur_fmt;
 	reg        cur_per_inst;
 	reg [7:0]  cur_div;
@@ -375,7 +375,7 @@ module atg_vf_fetch #(
 	reg [7:0]  div_rem;
 	reg [31:0] div_quo;
 	reg [4:0]  div_cnt;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [5:0] div_z_r;
+	reg [5:0] div_z_r;
 	wire [8:0] div_diff;
 	wire       div_borrow;
 	wire [4:0] div_cnt_next;
@@ -385,7 +385,7 @@ module atg_vf_fetch #(
 	am_add #(.W(32)) u_eld    (.a(s_finst), .b(div_quo), .ci(1'b0), .s(el_div_w), .co(eld_co_unused));
 
 	/* 6-chunk carry-free equality for m_num == num_r */
-	(* keep = "true" *) wire [5:0] m_eq_c;
+	wire [5:0] m_eq_c;
 	assign m_eq_c[0] = (m_num[5:0]   == num_r[5:0]);
 	assign m_eq_c[1] = (m_num[11:6]  == num_r[11:6]);
 	assign m_eq_c[2] = (m_num[17:12] == num_r[17:12]);
@@ -505,22 +505,22 @@ module atg_vf_fetch #(
 	wire boff_hi_nz_w = boff[31] || !(c32_r ? hi_f_r : hi_z_r);
 
 	/* Line addresses and xline check (replicated across s_tag banks / comparators) */
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l1_r0;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l1_r1;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l1_r2;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l1_r3;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l2_r0;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l2_r1;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l2_r2;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [LA_W-1:0] l2_r3;
+	reg [LA_W-1:0] l1_r0;
+	reg [LA_W-1:0] l1_r1;
+	reg [LA_W-1:0] l1_r2;
+	reg [LA_W-1:0] l1_r3;
+	reg [LA_W-1:0] l2_r0;
+	reg [LA_W-1:0] l2_r1;
+	reg [LA_W-1:0] l2_r2;
+	reg [LA_W-1:0] l2_r3;
 	reg [LINE_SHIFT-1:0] off_r;
 	reg xline_r;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [23:0] oob_rr;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [23:0] off_hi_s1;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [11:0] off_lo_s1;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [71:0] off_hi_vec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [33:0] off_21_vec;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] off_0_b;
+	reg [23:0] oob_rr;
+	reg [23:0] off_hi_s1;
+	reg [11:0] off_lo_s1;
+	reg [71:0] off_hi_vec;
+	reg [33:0] off_21_vec;
+	reg [15:0] off_0_b;
 
 	wire [2:0] off_hi_b [0:23];
 	wire [1:0] off_21_b [0:16];
@@ -589,17 +589,17 @@ module atg_vf_fetch #(
 			wire [STAG_CMP_W-1:0] cur_stag_ext = cur_stag_pad[STAG_CMP_W-1:0];
 			wire [STAG_CMP_W-1:0] ref_l1_ext = ref_l1_pad[STAG_CMP_W-1:0];
 			wire [STAG_CMP_W-1:0] ref_l2_ext = ref_l2_pad[STAG_CMP_W-1:0];
-			(* keep = "true" *) wire [STAG_CHUNKS-1:0] c1_p;
-			(* keep = "true" *) wire [STAG_CHUNKS-1:0] c2_p;
+			wire [STAG_CHUNKS-1:0] c1_p;
+			wire [STAG_CHUNKS-1:0] c2_p;
 			genvar gp;
 			for (gp = 0; gp < STAG_CHUNKS; gp = gp + 1) begin : g_p
 				assign c1_p[gp] = (cur_stag_ext[3*gp +: 3] == ref_l1_ext[3*gp +: 3]);
 				assign c2_p[gp] = (cur_stag_ext[3*gp +: 3] == ref_l2_ext[3*gp +: 3]);
 			end
-			(* keep = "true" *) wire m1_lo = &c1_p[STAG_CHUNKS/2-1:0];
-			(* keep = "true" *) wire m1_hi = &c1_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
-			(* keep = "true" *) wire m2_lo = &c2_p[STAG_CHUNKS/2-1:0];
-			(* keep = "true" *) wire m2_hi = &c2_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
+			wire m1_lo = &c1_p[STAG_CHUNKS/2-1:0];
+			wire m1_hi = &c1_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
+			wire m2_lo = &c2_p[STAG_CHUNKS/2-1:0];
+			wire m2_hi = &c2_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
 			assign tag_m1_8_w[gb] = m1_lo && m1_hi;
 			assign tag_m2_8_w[gb] = m2_lo && m2_hi;
 		end
@@ -662,8 +662,8 @@ module atg_vf_fetch #(
 	 * and highest free slot (f2_idx_w = prio8_hi(free_mask_r), 2 LUTs).
 	 * Free mask has >= 2 free slots iff f1_idx_r != f2_idx_r!
 	 */
-	(* keep = "true" *) wire [7:0] hp1_w = hit1_mask_r | pnd1_mask_r;
-	(* keep = "true" *) wire [7:0] hp2_w = hit2_mask_r | pnd2_mask_r;
+	wire [7:0] hp1_w = hit1_mask_r | pnd1_mask_r;
+	wire [7:0] hp2_w = hit2_mask_r | pnd2_mask_r;
 	wire       match1_w = |hp1_w;
 	wire [2:0] m1_idx_w = prio8(hp1_w);
 	wire       match2_w = |hp2_w;
@@ -679,7 +679,7 @@ module atg_vf_fetch #(
 	reg        f1_v_r;
 	reg [2:0]  f1_idx_r, f2_idx_r;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] rr0_vec;
+	reg [11:0] rr0_vec;
 	wire [2:0] rr0_b [0:3];
 	generate
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_rr0_map
@@ -689,33 +689,33 @@ module atg_vf_fetch #(
 
 	wire       f2_v_r = (f1_idx_r != f2_idx_r);
 	wire [2:0] rr1_w = {rr0_b[0][2] ^ (&rr0_b[0][1:0]), rr0_b[0][1] ^ rr0_b[0][0], ~rr0_b[0][0]};
-	(* keep = "true" *) wire vic1_avoid = match2_r && (rr0_b[1] == m2_idx_r);
+	wire vic1_avoid = match2_r && (rr0_b[1] == m2_idx_r);
 	wire [2:0] vic1_w = vic1_avoid ? rr1_w : rr0_b[1];
 
-	(* keep = "true" *) wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
-	(* keep = "true" *) wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b[2] == avoid2_idx);
+	wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
+	wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b[2] == avoid2_idx);
 	wire [2:0] vic2_w = vic2_use_rr1 ? rr1_w : rr0_b[2];
 
-	(* keep = "true" *) wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
-	(* keep = "true" *) wire [2:0] sel2_calc = match2_r ? m2_idx_r :
+	wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
+	wire [2:0] sel2_calc = match2_r ? m2_idx_r :
 		((match1_r && f1_v_r)  ? f1_idx_r :
 		((!match1_r && f2_v_r) ? f2_idx_r : vic2_w));
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel1_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel2_r [0:7];
+	reg [2:0] sel1_r [0:7];
+	reg [2:0] sel2_r [0:7];
 	wire [2:0] sel1 = sel1_r[0];
 	wire [2:0] sel2 = sel2_r[0];
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [31:0] miss1_r;
+	reg [31:0] miss1_r;
 	wire miss1 = miss1_r[0];
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0]  miss2_r;
+	reg [7:0]  miss2_r;
 	wire miss2 = miss2_r[0];
 
 	/* AMB Request / Response */
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0] rq_pend_r;
+	reg [7:0] rq_pend_r;
 	wire           rq_pend = rq_pend_r[0];
 	reg [7:0]      rq_tag;
 	reg [LA_W-1:0] rq_line;
-	(* keep = "true" *) reg rq_pend_ext;
+	reg rq_pend_ext;
 	assign req_valid = rq_pend_ext;
 	assign req_write = 1'b0;
 	assign req_line  = rq_line;
@@ -724,15 +724,15 @@ module atg_vf_fetch #(
 	assign req_tag   = rq_tag;
 
 	/* 1-cycle pipelined AMB response registers so rsp_error/rsp_tag/rsp_valid/rsp_write port_fo <= 16 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NB4:0]    rd_rsp_s1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0]      rsp_idx_s1 [0:NB4];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NPG-1:0]  rsp_err_s1;
+	reg [NB4:0]    rd_rsp_s1;
+	reg [4:0]      rsp_idx_s1 [0:NB4];
+	reg [NPG-1:0]  rsp_err_s1;
 	reg [LB-1:0] rsp_rdata_s1;
 
 	reg        rsp_done_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  rsp_done_r_b;
+	reg [7:0]  rsp_done_r_b;
 	reg [4:0]  rsp_done_idx_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0]  rsp_didx_r [0:7];
+	reg [4:0]  rsp_didx_r [0:7];
 
 	always @(posedge clk) begin
 		rsp_rdata_s1 <= rsp_rdata;
@@ -775,15 +775,15 @@ module atg_vf_fetch #(
 			assign p2_ce_b[gb] = st_is_rd_r[4 + gb];
 			(* ram_style = "distributed" *) reg [7:0] mem1 [0:31];
 			(* ram_style = "distributed" *) reg [7:0] mem2 [0:31];
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg       we1_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg       we2_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [4:0] waddr1_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [4:0] waddr2_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0] wdata_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [4:0] raddr1_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [4:0] raddr2_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0] dout1_r;
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) reg [7:0] dout2_r;
+			reg       we1_r;
+			reg       we2_r;
+			reg [4:0] waddr1_r;
+			reg [4:0] waddr2_r;
+			reg [7:0] wdata_r;
+			reg [4:0] raddr1_r;
+			reg [4:0] raddr2_r;
+			reg [7:0] dout1_r;
+			reg [7:0] dout2_r;
 
 			always @(posedge clk) begin
 				wdata_r <= rsp_err_b[PG] ? 8'd0 : rsp_rdata_s1[8*gb +: 8];
@@ -874,7 +874,7 @@ module atg_vf_fetch #(
 	wire [15:0] ce_afraw_b, sel_af_zero_b;
 	wire [9:0]  emit_take_b;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] div_bypass_vec, memo_hit_vec;
+	reg [7:0] div_bypass_vec, memo_hit_vec;
 	wire elem_in_elem = st_is_elem && (div_bypass_vec[0] || memo_hit_vec[0]);
 
 	wire vb_v0 = vb_valid && !st_we_s1[12];
@@ -961,11 +961,11 @@ module atg_vf_fetch #(
 	wire e_sel1_hit = s1_m[k_lo_b[76]];
 	wire e_sel2_hit = s2_m[k_lo_b[77]];
 
-	(* keep = "true" *) wire [4:0] miss_idx = {k_lo_b[78], miss1_r[4] ? sel1_r[0] : sel2_r[0]};
-	(* keep = "true" *) wire req_issue_a = st_is_req_r[0] && !rq_pend_r[0] && (miss1_r[1] || miss2_r[0]);
-	(* keep = "true" *) wire req_issue_b = st_is_req_r[1] && !rq_pend_r[1] && (miss1_r[2] || miss2_r[1]);
-	(* keep = "true" *) wire req_issue_c = st_is_req_r[2] && !rq_pend_r[1] && (miss1_r[3] || miss2_r[2]);
-	(* keep = "true" *) wire req_issue_d = st_is_req_r[3] && !rq_pend_r[1] && (miss1_r[4] || miss2_r[3]);
+	wire [4:0] miss_idx = {k_lo_b[78], miss1_r[4] ? sel1_r[0] : sel2_r[0]};
+	wire req_issue_a = st_is_req_r[0] && !rq_pend_r[0] && (miss1_r[1] || miss2_r[0]);
+	wire req_issue_b = st_is_req_r[1] && !rq_pend_r[1] && (miss1_r[2] || miss2_r[1]);
+	wire req_issue_c = st_is_req_r[2] && !rq_pend_r[1] && (miss1_r[3] || miss2_r[2]);
+	wire req_issue_d = st_is_req_r[3] && !rq_pend_r[1] && (miss1_r[4] || miss2_r[3]);
 	wire [LA_W-1:0] miss_line_w0 = {
 		miss1_r[16] ? l1_r0[LA_W-1:20] : l2_r0[LA_W-1:20],
 		miss1_r[17] ? l1_r0[19:14]     : l2_r0[19:14],
@@ -990,15 +990,15 @@ module atg_vf_fetch #(
 		miss1_r[30] ? l1_r3[13:7]      : l2_r3[13:7],
 		miss1_r[31] ? l1_r3[6:0]       : l2_r3[6:0]
 	};
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] clr_cache_warp_r;
+	reg [7:0] clr_cache_warp_r;
 	wire [7:0]      clr_cache_b = clr_cache_warp_r;
-	(* keep = "true" *) wire [31:0] req_hit_dec;
-	(* keep = "true" *) wire [31:0] rsp_hit_dec;
+	wire [31:0] req_hit_dec;
+	wire [31:0] rsp_hit_dec;
 	wire [31:0]     we_stag_lo, we_stag_hi;
 
-	(* keep = "true" *) wire [1:0] ce_rqline_b = {req_issue_b, req_issue_a};
-	(* keep = "true" *) wire       ce_rqtag_b  = req_issue_c;
-	(* keep = "true" *) wire       ce_rqpend_b = req_issue_d;
+	wire [1:0] ce_rqline_b = {req_issue_b, req_issue_a};
+	wire       ce_rqtag_b  = req_issue_c;
+	wire       ce_rqpend_b = req_issue_d;
 
 	wire [4:0] miss_idx_req [0:3];
 	wire [4:0] miss_idx_wlo [0:3];
@@ -1016,8 +1016,8 @@ module atg_vf_fetch #(
 	assign miss_idx_whi[2] = {k_lo_b[110], miss1_r[15] ? sel1_r[0] : sel2_r[0]};
 	assign miss_idx_whi[3] = {k_lo_b[91], miss1_r[9]  ? sel1_r[1] : sel2_r[1]};
 
-	(* keep = "true" *) wire [3:0] req_hit_g;
-	(* keep = "true" *) wire [3:0] we_lo_g, we_hi_g;
+	wire [3:0] req_hit_g;
+	wire [3:0] we_lo_g, we_hi_g;
 	generate
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_req_hit_grp
 			assign req_hit_g[gb] = st_is_req_r[4 + gb] && !rq_pend_r[2 + gb] && (miss1_r[12 + gb] || miss2_r[4 + gb]);
@@ -1037,19 +1037,19 @@ module atg_vf_fetch #(
 	endgenerate
 
 	/* 2 split OR reductions for en != 0 (fanout <= 16) */
-	(* keep = "true" *) wire [2:0] en_nz_c0, en_nz_c1;
+	wire [2:0] en_nz_c0, en_nz_c1;
 	assign en_nz_c0[0] = |en[5:0];
 	assign en_nz_c0[1] = |en[11:6];
 	assign en_nz_c0[2] = |en[15:12];
 	assign en_nz_c1[0] = |en[7:0];
 	assign en_nz_c1[1] = |en[15:8];
 	assign en_nz_c1[2] = 1'b0;
-	(* keep = "true" *) wire en_nz_0 = |en_nz_c0;
-	(* keep = "true" *) wire en_nz_1 = |en_nz_c1;
-	(* keep = "true" *) wire idle_go_0    = st_is_idle_r[13] && vb_v1 && (en_nz_0 || vb_last);
-	(* keep = "true" *) wire idle_go_1    = st_is_idle_r[14] && vb_v1 && (en_nz_1 || vb_last);
-	(* keep = "true" *) wire idle_attr_go = st_is_idle_r[15] && vb_v1 && en_nz_0;
-	(* keep = "true" *) wire idle_none_go = st_is_idle_r[16] && vb_v1 && !en_nz_1 && vb_last;
+	wire en_nz_0 = |en_nz_c0;
+	wire en_nz_1 = |en_nz_c1;
+	wire idle_go_0    = st_is_idle_r[13] && vb_v1 && (en_nz_0 || vb_last);
+	wire idle_go_1    = st_is_idle_r[14] && vb_v1 && (en_nz_1 || vb_last);
+	wire idle_attr_go = st_is_idle_r[15] && vb_v1 && en_nz_0;
+	wire idle_none_go = st_is_idle_r[16] && vb_v1 && !en_nz_1 && vb_last;
 
 	wire [3:0] k_init_w = prio16(en);
 	wire [3:0] k_next_w = prio16(rem_next_r);
@@ -1057,8 +1057,8 @@ module atg_vf_fetch #(
 	/* 2-chunk 4-bit equality for m_div == grp_div[k_hi_b[11]] in ST_ATTR2 */
 	wire [7:0] next_cur_div  = grp_div[k_hi_b[11]];
 	wire       next_per_inst = grp_desc[k_hi_b[11]][20];
-	(* keep = "true" *) wire m_div_eq_lo = (m_div[3:0] == next_cur_div[3:0]);
-	(* keep = "true" *) wire m_div_eq_hi = (m_div[7:4] == next_cur_div[7:4]);
+	wire m_div_eq_lo = (m_div[3:0] == next_cur_div[3:0]);
+	wire m_div_eq_hi = (m_div[7:4] == next_cur_div[7:4]);
 	wire memo_hit_next = m_v && memo_num_eq_w && m_div_eq_lo && m_div_eq_hi;
 	wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div == 8'd1);
 
@@ -1994,7 +1994,7 @@ module atg_vf_fetch #(
 	localparam integer NP2L1 = LINE_BYTES / 16;
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/*
 	 * STATE (design §2.3): FIRST_INSTANCE 0x027, ATTR[k]_BASE 0x030 + 2k,
@@ -2021,11 +2021,11 @@ module atg_vf_fetch #(
 	generate
 		for (gb = 0; gb < 32; gb = gb + 1) begin : g_wd_buf32
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wb  (.O(st_wd_base[gb]), .I0(st_wdata[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wd  (.O(st_wd_desc[gb]), .I0(st_wdata[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wl  (.O(st_wd_lim[gb]),  .I0(st_wdata[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign st_wd_base[gb] = st_wdata[gb];
@@ -2039,7 +2039,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 8; gb = gb + 1) begin : g_wd_buf8
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wvk (.O(st_wd_vk[gb]),   .I0(st_wdata[24 + gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign st_wd_vk[gb] = st_wdata[24 + gb];
@@ -2049,7 +2049,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_st_ctrl_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_swe (.O(st_we_b[gb]), .I0(st_we));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign st_we_b[gb] = st_we;
@@ -2058,7 +2058,7 @@ module atg_vf_fetch #(
 `endif
 			for (gc = 0; gc < 9; gc = gc + 1) begin : g_idx
 `ifdef SYNTH_KINTEX7
-				(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+				
 				LUT1 #(.INIT(2'b10)) u_si (.O(st_idx_b[gb][gc]), .I0(st_idx[gc]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign st_idx_b[gb][gc] = st_idx[gc];
@@ -2069,7 +2069,7 @@ module atg_vf_fetch #(
 		end
 	endgenerate
 
-	(* keep = "true" *) wire [5:0] wd_nz_c;
+	wire [5:0] wd_nz_c;
 	assign wd_nz_c[0] = |st_wdata[5:0];
 	assign wd_nz_c[1] = |st_wdata[11:6];
 	assign wd_nz_c[2] = |st_wdata[17:12];
@@ -2087,9 +2087,9 @@ module atg_vf_fetch #(
 	wire [15:0] we_lim_lo, we_lim_hi;
 
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_wf0 (.O(we_finst_b[0]), .I0(we_finst));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_wf1 (.O(we_finst_b[1]), .I0(we_finst));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign we_finst_b[0] = we_finst;
@@ -2110,17 +2110,17 @@ module atg_vf_fetch #(
 			wire wl = st_we_b[B] && (st_idx_b[B][8:4] == GHCI_S_ATTR_LIMIT[8:4]) && (st_idx_b[B][3:0] == gb[3:0]);
 			assign we_dst[gb] = ws;
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wbl (.O(we_base_lo[gb]), .I0(wb));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wbh (.O(we_base_hi[gb]), .I0(wb));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wdl (.O(we_desc_lo[gb]), .I0(wd));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wdh (.O(we_desc_hi[gb]), .I0(wd));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wll (.O(we_lim_lo[gb]),  .I0(wl));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_wlh (.O(we_lim_hi[gb]),  .I0(wl));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign we_base_lo[gb] = wb;
@@ -2233,11 +2233,11 @@ module atg_vf_fetch #(
 
 	/* One-hot FSM state registers */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg st_is_idle;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg st_is_idle_rdy;
 	reg st_is_attr1;
@@ -2258,7 +2258,7 @@ module atg_vf_fetch #(
 	reg st_is_data;
 	reg st_is_rd;
 	reg st_is_sh1;
-	(* KEEP = "TRUE", equivalent_register_removal = "no" *) reg st_is_sh1_b;
+	reg st_is_sh1_b;
 	reg st_is_sh2;
 	reg st_is_sh3;
 	reg st_is_emit;
@@ -2272,8 +2272,8 @@ module atg_vf_fetch #(
 	reg [15:0] rem_next_r;
 	reg        rem_next_z_r;
 	reg [3:0]  k_r;
-	(* KEEP = "TRUE", equivalent_register_removal = "no" *) reg [1:0]  k_r_b;
-	(* KEEP = "TRUE", equivalent_register_removal = "no" *) reg [31:0] k_r_stag_vec;
+	reg [1:0]  k_r_b;
+	reg [31:0] k_r_stag_vec;
 	reg [3:0]  next_k_r;
 
 	/*
@@ -2292,9 +2292,9 @@ module atg_vf_fetch #(
 			wire kl0_s0 = (gb < 4) ? k_r[0] : k_r_b[0];
 			wire kl0_s1 = (gb < 4) ? k_r[1] : k_r_b[1];
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kl1_0 (.O(k_lo_l1[gb][0]), .I0(kl0_s0));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kl1_1 (.O(k_lo_l1[gb][1]), .I0(kl0_s1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign k_lo_l1[gb][0] = kl0_s0;
@@ -2304,9 +2304,9 @@ module atg_vf_fetch #(
 `endif
 		end
 `ifdef SYNTH_KINTEX7
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_kh1_0 (.O(k_hi_l1[0]), .I0(k_r[2]));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_kh1_1 (.O(k_hi_l1[1]), .I0(k_r[3]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign k_hi_l1[0] = k_r[2];
@@ -2317,9 +2317,9 @@ module atg_vf_fetch #(
 		for (gb = 0; gb < 36; gb = gb + 1) begin : g_klo_l2
 			localparam integer L1G = gb / 8;
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kl2_0 (.O(k_lo_b[gb][0]), .I0(k_lo_l1[L1G][0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kl2_1 (.O(k_lo_b[gb][1]), .I0(k_lo_l1[L1G][1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign k_lo_b[gb][0] = k_lo_l1[L1G][0];
@@ -2330,9 +2330,9 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 7; gb = gb + 1) begin : g_khi_l2
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kh2_0 (.O(k_hi_b[gb][0]), .I0(k_hi_l1[0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_kh2_1 (.O(k_hi_b[gb][1]), .I0(k_hi_l1[1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign k_hi_b[gb][0] = k_hi_l1[0];
@@ -2395,7 +2395,7 @@ module atg_vf_fetch #(
 	am_add #(.W(32)) u_eld    (.a(s_finst), .b(div_quo), .ci(1'b0), .s(el_div_w), .co(eld_co_unused));
 
 	/* 6-chunk carry-free equality for m_num == num_r */
-	(* keep = "true" *) wire [5:0] m_eq_c;
+	wire [5:0] m_eq_c;
 	assign m_eq_c[0] = (m_num[5:0]   == num_r[5:0]);
 	assign m_eq_c[1] = (m_num[11:6]  == num_r[11:6]);
 	assign m_eq_c[2] = (m_num[17:12] == num_r[17:12]);
@@ -2405,7 +2405,7 @@ module atg_vf_fetch #(
 	wire memo_num_eq_w = &m_eq_c;
 
 	/* Multiplier (LAT=3) and Address / Bound */
-	(* max_fanout = 16 *) reg [31:0] elem;
+	reg [31:0] elem;
 	wire [47:0] el_x;
 	reg [47:0] boff;
 	reg [31:0] addr;
@@ -2461,7 +2461,7 @@ module atg_vf_fetch #(
 	assign lim_lt_bend = lim_qlt_hi || (lim_qeq_hi && lim_qlt_lo);
 	wire unused_lim_qeq_lo = lim_qeq_lo;
 
-	(* keep = "true" *) wire [2:0] boff_hi_c;
+	wire [2:0] boff_hi_c;
 	assign boff_hi_c[0] = |boff[36:31];
 	assign boff_hi_c[1] = |boff[42:37];
 	assign boff_hi_c[2] = |boff[47:43];
@@ -2469,19 +2469,19 @@ module atg_vf_fetch #(
 
 	/* Line addresses and xline check */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [LA_W-1:0] l1_r0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [LA_W-1:0] l1_r1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [LA_W-1:0] l2_r0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [LA_W-1:0] l2_r1;
 	reg [LINE_SHIFT-1:0] off_r;
@@ -2504,11 +2504,11 @@ module atg_vf_fetch #(
 	generate
 		for (gb = 0; gb < 24; gb = gb + 1) begin : g_offhi_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_oh0 (.O(off_hi_b[gb][0]), .I0(off_hi[0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_oh1 (.O(off_hi_b[gb][1]), .I0(off_hi[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_oh2 (.O(off_hi_b[gb][2]), .I0(off_hi[2]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign off_hi_b[gb][0] = off_hi[0];
@@ -2520,9 +2520,9 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_off21_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_o21_0 (.O(off_21_b[gb][0]), .I0(off_r[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_o21_1 (.O(off_21_b[gb][1]), .I0(off_r[2]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign off_21_b[gb][0] = off_r[1];
@@ -2533,7 +2533,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 8; gb = gb + 1) begin : g_off0_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_o0 (.O(off_0_b[gb]), .I0(off_r[0]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign off_0_b[gb] = off_r[0];
@@ -2596,17 +2596,17 @@ module atg_vf_fetch #(
 			wire [STAG_CMP_W-1:0] cur_stag_ext = cur_stag_pad[STAG_CMP_W-1:0];
 			wire [STAG_CMP_W-1:0] ref_l1_ext = ref_l1_pad[STAG_CMP_W-1:0];
 			wire [STAG_CMP_W-1:0] ref_l2_ext = ref_l2_pad[STAG_CMP_W-1:0];
-			(* keep = "true" *) wire [STAG_CHUNKS-1:0] c1_p;
-			(* keep = "true" *) wire [STAG_CHUNKS-1:0] c2_p;
+			wire [STAG_CHUNKS-1:0] c1_p;
+			wire [STAG_CHUNKS-1:0] c2_p;
 			genvar gp;
 			for (gp = 0; gp < STAG_CHUNKS; gp = gp + 1) begin : g_p
 				assign c1_p[gp] = (cur_stag_ext[3*gp +: 3] == ref_l1_ext[3*gp +: 3]);
 				assign c2_p[gp] = (cur_stag_ext[3*gp +: 3] == ref_l2_ext[3*gp +: 3]);
 			end
-			(* keep = "true" *) wire m1_lo = &c1_p[STAG_CHUNKS/2-1:0];
-			(* keep = "true" *) wire m1_hi = &c1_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
-			(* keep = "true" *) wire m2_lo = &c2_p[STAG_CHUNKS/2-1:0];
-			(* keep = "true" *) wire m2_hi = &c2_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
+			wire m1_lo = &c1_p[STAG_CHUNKS/2-1:0];
+			wire m1_hi = &c1_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
+			wire m2_lo = &c2_p[STAG_CHUNKS/2-1:0];
+			wire m2_hi = &c2_p[STAG_CHUNKS-1:STAG_CHUNKS/2];
 			assign tag_m1_8_w[gb] = m1_lo && m1_hi;
 			assign tag_m2_8_w[gb] = m2_lo && m2_hi;
 		end
@@ -2669,8 +2669,8 @@ module atg_vf_fetch #(
 	 * and highest free slot (f2_idx_w = prio8_hi(free_mask_r), 2 LUTs).
 	 * Free mask has >= 2 free slots iff f1_idx_r != f2_idx_r!
 	 */
-	(* keep = "true" *) wire [7:0] hp1_w = hit1_mask_r | pnd1_mask_r;
-	(* keep = "true" *) wire [7:0] hp2_w = hit2_mask_r | pnd2_mask_r;
+	wire [7:0] hp1_w = hit1_mask_r | pnd1_mask_r;
+	wire [7:0] hp2_w = hit2_mask_r | pnd2_mask_r;
 	wire       match1_w = |hp1_w;
 	wire [2:0] m1_idx_w = prio8(hp1_w);
 	wire       match2_w = |hp2_w;
@@ -2688,11 +2688,11 @@ module atg_vf_fetch #(
 
 	wire [2:0] rr0_b;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_rr0_0 (.O(rr0_b[0]), .I0(rr0_r[0]));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_rr0_1 (.O(rr0_b[1]), .I0(rr0_r[1]));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_rr0_2 (.O(rr0_b[2]), .I0(rr0_r[2]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign rr0_b[0] = rr0_r[0];
@@ -2712,15 +2712,15 @@ module atg_vf_fetch #(
 		.s(rr1_w),
 		.co(rr1_co_unused)
 	);
-	(* keep = "true" *) wire vic1_avoid = match2_r && (rr0_b == m2_idx_r);
+	wire vic1_avoid = match2_r && (rr0_b == m2_idx_r);
 	wire [2:0] vic1_w = vic1_avoid ? rr1_w : rr0_b;
 
-	(* keep = "true" *) wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
-	(* keep = "true" *) wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b == avoid2_idx);
+	wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
+	wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b == avoid2_idx);
 	wire [2:0] vic2_w = vic2_use_rr1 ? rr1_w : rr0_b;
 
-	(* keep = "true" *) wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
-	(* keep = "true" *) wire [2:0] sel2_calc = match2_r ? m2_idx_r :
+	wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
+	wire [2:0] sel2_calc = match2_r ? m2_idx_r :
 		((match1_r && f1_v_r)  ? f1_idx_r :
 		((!match1_r && f2_v_r) ? f2_idx_r : vic2_w));
 
@@ -2731,7 +2731,7 @@ module atg_vf_fetch #(
 	reg            rq_pend;
 	reg [7:0]      rq_tag;
 	reg [LA_W-1:0] rq_line;
-	(* keep = "true" *) reg rq_pend_ext;
+	reg rq_pend_ext;
 	assign req_valid = rq_pend_ext;
 	assign req_write = 1'b0;
 	assign req_line  = rq_line;
@@ -2744,11 +2744,11 @@ module atg_vf_fetch #(
 	reg        rsp_done_r;
 	reg [4:0]  rsp_done_idx_r;
 	wire [NPG-1:0] rsp_err_b;
-	(* keep = "true" *) wire [NP2L1-1:0] rsp_err_l1;
+	wire [NP2L1-1:0] rsp_err_l1;
 `ifdef SYNTH_KINTEX7
 	generate
 		for (gb = 0; gb < NP2L1; gb = gb + 1) begin : g_rsperr_l1
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_rel1 (.O(rsp_err_l1[gb]), .I0(rsp_error));
 		end
 	endgenerate
@@ -2765,7 +2765,7 @@ module atg_vf_fetch #(
 	generate
 		for (gb = 0; gb < NPG; gb = gb + 1) begin : g_rsperr_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_reb (.O(rsp_err_b[gb]), .I0(rsp_err_l1[gb / 8]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign rsp_err_b[gb] = rsp_err_l1[gb / 8];
@@ -2783,10 +2783,10 @@ module atg_vf_fetch #(
 	 */
 	wire [LB-1:0] pair_lo;
 	wire [LB-1:0] pair_hi;
-	(* keep = "true" *) wire [NBANKS-1:0] rd_rsp_bank_b;
+	wire [NBANKS-1:0] rd_rsp_bank_b;
 	wire [4:0]   rsp_idx_bank_b [0:NBANKS-1];
-	(* keep = "true" *) wire [NP2L1-1:0]  p2_l1;
-	(* keep = "true" *) wire [NPG-1:0]    p2_ce_b;
+	wire [NP2L1-1:0]  p2_l1;
+	wire [NPG-1:0]    p2_ce_b;
 	wire [2:0]   sel1_bank_b [0:NBANKS-1];
 	wire [2:0]   sel2_bank_b [0:NBANKS-1];
 	wire [1:0]   sstr_bank_b [0:NBANKS-1];
@@ -2794,7 +2794,7 @@ module atg_vf_fetch #(
 	generate
 `ifdef SYNTH_KINTEX7
 		for (gb = 0; gb < NP2L1; gb = gb + 1) begin : g_p2l1_buf
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_p2l1 (.O(p2_l1[gb]), .I0(st_is_plan2));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2806,23 +2806,23 @@ module atg_vf_fetch #(
 `endif
 		for (gb = 0; gb < NBANKS; gb = gb + 1) begin : g_ram_bank_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_rdr (.O(rd_rsp_bank_b[gb]), .I0(rd_rsp));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s1_0 (.O(sel1_bank_b[gb][0]), .I0(sel1_calc[0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s1_1 (.O(sel1_bank_b[gb][1]), .I0(sel1_calc[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s1_2 (.O(sel1_bank_b[gb][2]), .I0(sel1_calc[2]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s2_0 (.O(sel2_bank_b[gb][0]), .I0(sel2_calc[0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s2_1 (.O(sel2_bank_b[gb][1]), .I0(sel2_calc[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s2_2 (.O(sel2_bank_b[gb][2]), .I0(sel2_calc[2]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ss_0 (.O(sstr_bank_b[gb][0]), .I0(k_lo_l1[gb][0]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ss_1 (.O(sstr_bank_b[gb][1]), .I0(k_lo_l1[gb][1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign rd_rsp_bank_b[gb] = rd_rsp;
@@ -2842,7 +2842,7 @@ module atg_vf_fetch #(
 `endif
 			for (gc = 0; gc < 5; gc = gc + 1) begin : g_ri
 `ifdef SYNTH_KINTEX7
-				(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+				
 				LUT1 #(.INIT(2'b10)) u_ri (.O(rsp_idx_bank_b[gb][gc]), .I0(rsp_idx[gc]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign rsp_idx_bank_b[gb][gc] = rsp_idx[gc];
@@ -2853,7 +2853,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < NPG; gb = gb + 1) begin : g_p2_ce_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_p2c (.O(p2_ce_b[gb]), .I0(p2_l1[gb / 8]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign p2_ce_b[gb] = p2_l1[gb / 8];
@@ -2867,39 +2867,39 @@ module atg_vf_fetch #(
 			(* ram_style = "distributed" *) reg [7:0] mem1 [0:31];
 			(* ram_style = "distributed" *) reg [7:0] mem2 [0:31];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg       we1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg       we2_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [4:0] waddr1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [4:0] waddr2_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [7:0] wdata_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [4:0] raddr1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [4:0] raddr2_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [7:0] dout1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 `endif
 			reg [7:0] dout2_r;
 
@@ -2994,31 +2994,31 @@ module atg_vf_fetch #(
 	wire sel_el_0 = st_is_div_add || (cur_per_inst && (cur_div != 8'd1));
 	wire sel_el_1 = st_is_div_add || (cur_per_inst && (cur_div != 8'd0));
 	wire ce_divq_all = (st_is_elem && !elem_in_elem) || st_is_div;
-	(* keep = "true" *) wire ce_afraw_all = st_is_none || (st_is_tag && oob_r) || st_is_sh3;
+	wire ce_afraw_all = st_is_none || (st_is_tag && oob_r) || st_is_sh3;
 	wire sel_af_zero = !st_is_sh3;
-	(* keep = "true" *) wire emit_take = st_is_emit && af_ready;
-	(* keep = "true" *) wire ce_tag_masks = st_is_tag && !oob_r;
+	wire emit_take = st_is_emit && af_ready;
+	wire ce_tag_masks = st_is_tag && !oob_r;
 
 	generate
 		for (gb = 0; gb < 2; gb = gb + 1) begin : g_ce2_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cnum (.O(ce_num_b[gb]),   .I0(st_is_attr1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_celm (.O(ce_elm_b[gb]),   .I0(st_is_attr1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_crem (.O(ce_remn_b[gb]),  .I0(st_is_attr1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ccbs (.O(ce_cbase_b[gb]), .I0(st_is_attr2));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cclm (.O(ce_clim_b[gb]),  .I0(st_is_attr2));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cdvq (.O(ce_divq_b[gb]),  .I0(ce_divq_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sdvq (.O(sel_divq_b[gb]), .I0(st_is_div));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cadr (.O(ce_addr_b[gb]),  .I0(st_is_addr));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cbnd (.O(ce_bnd_b[gb]),   .I0(st_is_addr));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cl10 (.O(ce_l1_0_b[gb]),  .I0(st_is_oob));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cl11 (.O(ce_l1_1_b[gb]),  .I0(st_is_oob));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cl20 (.O(ce_l2_0_b[gb]),  .I0(st_is_oob));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cl21 (.O(ce_l2_1_b[gb]),  .I0(st_is_oob));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_coob (.O(ce_oob_b[gb]),   .I0(st_is_oob));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cmnm (.O(ce_mnum_b[gb]),  .I0(st_is_div_add));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cmq  (.O(ce_mq_b[gb]),    .I0(st_is_div_add));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cpl1 (.O(ce_plan1_b[gb]), .I0(st_is_plan1));
+			LUT1 #(.INIT(2'b10)) u_cnum (.O(ce_num_b[gb]),   .I0(st_is_attr1));
+			LUT1 #(.INIT(2'b10)) u_celm (.O(ce_elm_b[gb]),   .I0(st_is_attr1));
+			LUT1 #(.INIT(2'b10)) u_crem (.O(ce_remn_b[gb]),  .I0(st_is_attr1));
+			LUT1 #(.INIT(2'b10)) u_ccbs (.O(ce_cbase_b[gb]), .I0(st_is_attr2));
+			LUT1 #(.INIT(2'b10)) u_cclm (.O(ce_clim_b[gb]),  .I0(st_is_attr2));
+			LUT1 #(.INIT(2'b10)) u_cdvq (.O(ce_divq_b[gb]),  .I0(ce_divq_all));
+			LUT1 #(.INIT(2'b10)) u_sdvq (.O(sel_divq_b[gb]), .I0(st_is_div));
+			LUT1 #(.INIT(2'b10)) u_cadr (.O(ce_addr_b[gb]),  .I0(st_is_addr));
+			LUT1 #(.INIT(2'b10)) u_cbnd (.O(ce_bnd_b[gb]),   .I0(st_is_addr));
+			LUT1 #(.INIT(2'b10)) u_cl10 (.O(ce_l1_0_b[gb]),  .I0(st_is_oob));
+			LUT1 #(.INIT(2'b10)) u_cl11 (.O(ce_l1_1_b[gb]),  .I0(st_is_oob));
+			LUT1 #(.INIT(2'b10)) u_cl20 (.O(ce_l2_0_b[gb]),  .I0(st_is_oob));
+			LUT1 #(.INIT(2'b10)) u_cl21 (.O(ce_l2_1_b[gb]),  .I0(st_is_oob));
+			LUT1 #(.INIT(2'b10)) u_coob (.O(ce_oob_b[gb]),   .I0(st_is_oob));
+			LUT1 #(.INIT(2'b10)) u_cmnm (.O(ce_mnum_b[gb]),  .I0(st_is_div_add));
+			LUT1 #(.INIT(2'b10)) u_cmq  (.O(ce_mq_b[gb]),    .I0(st_is_div_add));
+			LUT1 #(.INIT(2'b10)) u_cpl1 (.O(ce_plan1_b[gb]), .I0(st_is_plan1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_num_b[gb] = st_is_attr1;
 			assign ce_elm_b[gb] = st_is_attr1;
@@ -3059,10 +3059,10 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_elem_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cel  (.O(ce_elem_b[gb]),    .I0(ce_elem_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_se0  (.O(sel_el0_b[gb]),    .I0(sel_el_0));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_se1  (.O(sel_el1_b[gb]),    .I0(sel_el_1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_sda  (.O(sel_divadd_b[gb]), .I0(st_is_div_add));
+			LUT1 #(.INIT(2'b10)) u_cel  (.O(ce_elem_b[gb]),    .I0(ce_elem_all));
+			LUT1 #(.INIT(2'b10)) u_se0  (.O(sel_el0_b[gb]),    .I0(sel_el_0));
+			LUT1 #(.INIT(2'b10)) u_se1  (.O(sel_el1_b[gb]),    .I0(sel_el_1));
+			LUT1 #(.INIT(2'b10)) u_sda  (.O(sel_divadd_b[gb]), .I0(st_is_div_add));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_elem_b[gb] = ce_elem_all;
 			assign sel_el0_b[gb] = sel_el_0;
@@ -3077,7 +3077,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 7; gb = gb + 1) begin : g_vin_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cvin (.O(ce_vin_b[gb]), .I0(ce_v_in));
+			LUT1 #(.INIT(2'b10)) u_cvin (.O(ce_vin_b[gb]), .I0(ce_v_in));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_vin_b[gb] = ce_v_in;
 `else
@@ -3086,7 +3086,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_emt_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_emt (.O(emit_take_b[gb]), .I0(emit_take));
+			LUT1 #(.INIT(2'b10)) u_emt (.O(emit_take_b[gb]), .I0(emit_take));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign emit_take_b[gb] = emit_take;
 `else
@@ -3095,9 +3095,9 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_ce3_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ctm (.O(ce_tmask_b[gb]),  .I0(ce_tag_masks));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ca2 (.O(ce_attr2_b[gb]),  .I0(st_is_attr2));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cbo (.O(ce_boff_b[gb]),   .I0(st_is_mul4));
+			LUT1 #(.INIT(2'b10)) u_ctm (.O(ce_tmask_b[gb]),  .I0(ce_tag_masks));
+			LUT1 #(.INIT(2'b10)) u_ca2 (.O(ce_attr2_b[gb]),  .I0(st_is_attr2));
+			LUT1 #(.INIT(2'b10)) u_cbo (.O(ce_boff_b[gb]),   .I0(st_is_mul4));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_tmask_b[gb] = ce_tag_masks;
 			assign ce_attr2_b[gb] = st_is_attr2;
@@ -3111,7 +3111,7 @@ module atg_vf_fetch #(
 		for (gb = 0; gb < 24; gb = gb + 1) begin : g_sh1_buf
 			wire sh1_src = (gb < 12) ? st_is_sh1 : st_is_sh1_b;
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_csh1 (.O(ce_sh1_b[gb]), .I0(sh1_src));
+			LUT1 #(.INIT(2'b10)) u_csh1 (.O(ce_sh1_b[gb]), .I0(sh1_src));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_sh1_b[gb] = sh1_src;
 `else
@@ -3120,7 +3120,7 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_sh2_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_csh2 (.O(ce_sh2_b[gb]), .I0(st_is_sh2));
+			LUT1 #(.INIT(2'b10)) u_csh2 (.O(ce_sh2_b[gb]), .I0(st_is_sh2));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_sh2_b[gb] = st_is_sh2;
 `else
@@ -3129,8 +3129,8 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 8; gb = gb + 1) begin : g_af_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_cafr (.O(ce_afraw_b[gb]),    .I0(ce_afraw_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_safz (.O(sel_af_zero_b[gb]), .I0(sel_af_zero));
+			LUT1 #(.INIT(2'b10)) u_cafr (.O(ce_afraw_b[gb]),    .I0(ce_afraw_all));
+			LUT1 #(.INIT(2'b10)) u_safz (.O(sel_af_zero_b[gb]), .I0(sel_af_zero));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_afraw_b[gb] = ce_afraw_all;
 			assign sel_af_zero_b[gb] = sel_af_zero;
@@ -3148,48 +3148,48 @@ module atg_vf_fetch #(
 	 */
 	wire [4:0] e_sel1 = {k_lo_b[32], sel1};
 	wire [4:0] e_sel2 = {k_lo_b[33], sel2};
-	(* keep = "true" *) wire [4:0] miss_idx = {k_lo_b[34], miss1 ? sel1 : sel2};
-	(* keep = "true" *) wire req_issue = st_is_req && !rq_pend && (miss1 || miss2);
+	wire [4:0] miss_idx = {k_lo_b[34], miss1 ? sel1 : sel2};
+	wire req_issue = st_is_req && !rq_pend && (miss1 || miss2);
 	wire [1:0] miss1_line_b;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ml1_0 (.O(miss1_line_b[0]), .I0(miss1));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_ml1_1 (.O(miss1_line_b[1]), .I0(miss1));
+	LUT1 #(.INIT(2'b10)) u_ml1_0 (.O(miss1_line_b[0]), .I0(miss1));
+	LUT1 #(.INIT(2'b10)) u_ml1_1 (.O(miss1_line_b[1]), .I0(miss1));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign miss1_line_b[0] = miss1;
 	assign miss1_line_b[1] = miss1;
 `else
 	assign miss1_line_b = {2{miss1}};
 `endif
-	(* keep = "true" *) wire [LA_W-1:0] miss_line_w = {
+	wire [LA_W-1:0] miss_line_w = {
 		miss1_line_b[1] ? l1_r0[LA_W-1:14] : l2_r0[LA_W-1:14],
 		miss1_line_b[0] ? l1_r0[13:0]      : l2_r0[13:0]
 	};
 	wire [LA_W-1:0] miss_line_b0, miss_line_b1;
-	(* keep = "true" *) wire [3:0]      req_issue_b;
+	wire [3:0]      req_issue_b;
 	wire [4:0]      miss_idx_b [0:3];
 	wire [3:0]      rsp_done_b;
 	wire [4:0]      rsp_didx_b [0:3];
-	(* keep = "true" *) reg clr_cache_warp_r;
+	reg clr_cache_warp_r;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync)
 			clr_cache_warp_r <= 1'b0;
 		else
 			clr_cache_warp_r <= emit_take && rem_next_z_r && v_last;
 	end
-	(* keep = "true" *) wire clr_cache_raw = clr_cache_warp_r;
+	wire clr_cache_raw = clr_cache_warp_r;
 	wire [3:0]      clr_cache_b;
-	(* keep = "true" *) wire [31:0] req_hit_dec;
-	(* keep = "true" *) wire [31:0] rsp_hit_dec;
+	wire [31:0] req_hit_dec;
+	wire [31:0] rsp_hit_dec;
 	wire [31:0]     we_stag_lo, we_stag_hi;
 
-	(* keep = "true" *) wire [1:0] ce_rqline_b;
-	(* keep = "true" *) wire       ce_rqtag_b;
-	(* keep = "true" *) wire       ce_rqpend_b;
+	wire [1:0] ce_rqline_b;
+	wire       ce_rqtag_b;
+	wire       ce_rqpend_b;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_crql0 (.O(ce_rqline_b[0]), .I0(req_issue));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_crql1 (.O(ce_rqline_b[1]), .I0(req_issue));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_crqt  (.O(ce_rqtag_b),     .I0(req_issue));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_crqp  (.O(ce_rqpend_b),    .I0(req_issue));
+	LUT1 #(.INIT(2'b10)) u_crql0 (.O(ce_rqline_b[0]), .I0(req_issue));
+	LUT1 #(.INIT(2'b10)) u_crql1 (.O(ce_rqline_b[1]), .I0(req_issue));
+	LUT1 #(.INIT(2'b10)) u_crqt  (.O(ce_rqtag_b),     .I0(req_issue));
+	LUT1 #(.INIT(2'b10)) u_crqp  (.O(ce_rqpend_b),    .I0(req_issue));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign ce_rqline_b[0] = req_issue;
 	assign ce_rqline_b[1] = req_issue;
@@ -3204,8 +3204,8 @@ module atg_vf_fetch #(
 	generate
 		for (gb = 0; gb < LA_W; gb = gb + 1) begin : g_mline_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_mlb0 (.O(miss_line_b0[gb]), .I0(miss_line_w[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_mlb1 (.O(miss_line_b1[gb]), .I0(miss_line_w[gb]));
+			LUT1 #(.INIT(2'b10)) u_mlb0 (.O(miss_line_b0[gb]), .I0(miss_line_w[gb]));
+			LUT1 #(.INIT(2'b10)) u_mlb1 (.O(miss_line_b1[gb]), .I0(miss_line_w[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign miss_line_b0[gb] = miss_line_w[gb];
 			assign miss_line_b1[gb] = miss_line_w[gb];
@@ -3216,9 +3216,9 @@ module atg_vf_fetch #(
 		end
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_midx_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_rqi (.O(req_issue_b[gb]), .I0(req_issue));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_rsd (.O(rsp_done_b[gb]),  .I0(rsp_done_r));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_clc (.O(clr_cache_b[gb]), .I0(clr_cache_raw));
+			LUT1 #(.INIT(2'b10)) u_rqi (.O(req_issue_b[gb]), .I0(req_issue));
+			LUT1 #(.INIT(2'b10)) u_rsd (.O(rsp_done_b[gb]),  .I0(rsp_done_r));
+			LUT1 #(.INIT(2'b10)) u_clc (.O(clr_cache_b[gb]), .I0(clr_cache_raw));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign req_issue_b[gb] = req_issue;
 			assign rsp_done_b[gb] = rsp_done_r;
@@ -3230,8 +3230,8 @@ module atg_vf_fetch #(
 `endif
 			for (gc = 0; gc < 5; gc = gc + 1) begin : g_mi
 `ifdef SYNTH_KINTEX7
-				(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_mib (.O(miss_idx_b[gb][gc]), .I0(miss_idx[gc]));
-				(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_rdb (.O(rsp_didx_b[gb][gc]), .I0(rsp_done_idx_r[gc]));
+				LUT1 #(.INIT(2'b10)) u_mib (.O(miss_idx_b[gb][gc]), .I0(miss_idx[gc]));
+				LUT1 #(.INIT(2'b10)) u_rdb (.O(rsp_didx_b[gb][gc]), .I0(rsp_done_idx_r[gc]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign miss_idx_b[gb][gc] = miss_idx[gc];
 				assign rsp_didx_b[gb][gc] = rsp_done_idx_r[gc];
@@ -3246,8 +3246,8 @@ module atg_vf_fetch #(
 			assign req_hit_dec[gb] = req_issue_b[QTR] && (miss_idx_b[QTR] == gb[4:0]);
 			assign rsp_hit_dec[gb] = rsp_done_b[QTR]  && (rsp_didx_b[QTR] == gb[4:0]);
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_wsl (.O(we_stag_lo[gb]), .I0(req_hit_dec[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_wsh (.O(we_stag_hi[gb]), .I0(req_hit_dec[gb]));
+			LUT1 #(.INIT(2'b10)) u_wsl (.O(we_stag_lo[gb]), .I0(req_hit_dec[gb]));
+			LUT1 #(.INIT(2'b10)) u_wsh (.O(we_stag_hi[gb]), .I0(req_hit_dec[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign we_stag_lo[gb] = req_hit_dec[gb];
 			assign we_stag_hi[gb] = req_hit_dec[gb];
@@ -3259,7 +3259,7 @@ module atg_vf_fetch #(
 	endgenerate
 
 	/* 2-level OR reduction for en != 0 */
-	(* keep = "true" *) wire [2:0] en_nz_c;
+	wire [2:0] en_nz_c;
 	assign en_nz_c[0] = |en[5:0];
 	assign en_nz_c[1] = |en[11:6];
 	assign en_nz_c[2] = |en[15:12];
@@ -3271,8 +3271,8 @@ module atg_vf_fetch #(
 	/* 2-chunk 4-bit equality for m_div == grp_div[k_hi_b[5]] in ST_ATTR2 */
 	wire [7:0] next_cur_div = grp_div[k_hi_b[5]];
 	wire       next_per_inst = grp_desc[k_hi_b[5]][20];
-	(* keep = "true" *) wire m_div_eq_lo = (m_div[3:0] == next_cur_div[3:0]);
-	(* keep = "true" *) wire m_div_eq_hi = (m_div[7:4] == next_cur_div[7:4]);
+	wire m_div_eq_lo = (m_div[3:0] == next_cur_div[3:0]);
+	wire m_div_eq_hi = (m_div[7:4] == next_cur_div[7:4]);
 	wire memo_hit_next = m_v && memo_num_eq_w && m_div_eq_lo && m_div_eq_hi;
 	wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div == 8'd1);
 

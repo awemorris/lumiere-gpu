@@ -68,7 +68,7 @@ module atg_vf_index #(
 	localparam LB = LINE_BYTES * 8;
 	localparam NHALVES = LB / 16;
 
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/* Carry-free 32-bit constant comparisons (<= 2 LUT6 levels, 0 CARRY4s) */
 	function [5:0] cmp32_const_chunks;
@@ -90,34 +90,34 @@ module atg_vf_index #(
 	reg [1:0] s_ifmt;
 	reg s_restart;
 	reg s_count_nz, s_count_is1, s_icount_nz, s_icount_is1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_count_nz_r, s_icount_nz_r;
+	reg [3:0] s_count_nz_r, s_icount_nz_r;
 
 	/* Pipelined MMIO writes for static draw parameters (<= 16 loads per port & FF) */
 	wire we_ifmt   = st_we && (st_idx == GHCI_S_INDEX_FORMAT);
 	wire we_count  = st_we && (st_idx == GHCI_S_COUNT);
 	wire we_icount = st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
 
-	(* keep = "true" *) wire [5:0] wdata_z_c = cmp32_const_chunks(st_wdata, 32'd0);
-	(* keep = "true" *) wire [5:0] wdata_1_c = cmp32_const_chunks(st_wdata, 32'd1);
+	wire [5:0] wdata_z_c = cmp32_const_chunks(st_wdata, 32'd0);
+	wire [5:0] wdata_1_c = cmp32_const_chunks(st_wdata, 32'd1);
 	wire wdata_is0 = &wdata_z_c;
 	wire wdata_is1 = &wdata_1_c;
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r0_lo, st_wd_r0_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r1_lo, st_wd_r1_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r2_lo, st_wd_r2_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r3_lo, st_wd_r3_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r4_lo, st_wd_r4_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_ibase_r0, we_ibase_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_first_r0, we_first_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_count_r0, we_count_r1, we_count_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_icount_r0, we_icount_r1, we_icount_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_finst_r0, we_finst_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_rst_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg st_wd0_r, st_wdata_is1_r, st_wdata_loz_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_ifmt_r0, we_ifmt_r1, we_ifmt_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s_ind_r0, s_ind_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s_ifmt_u32_sel0, s_ifmt_u32_sel1, s_ifmt_u32_sel2, s_ifmt_u32_sel3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] s_ifmt_u32_r;
+	reg [15:0] st_wd_r0_lo, st_wd_r0_hi;
+	reg [15:0] st_wd_r1_lo, st_wd_r1_hi;
+	reg [15:0] st_wd_r2_lo, st_wd_r2_hi;
+	reg [15:0] st_wd_r3_lo, st_wd_r3_hi;
+	reg [15:0] st_wd_r4_lo, st_wd_r4_hi;
+	reg we_ibase_r0, we_ibase_r1;
+	reg we_first_r0, we_first_r1;
+	reg we_count_r0, we_count_r1, we_count_r2;
+	reg we_icount_r0, we_icount_r1, we_icount_r2;
+	reg we_finst_r0, we_finst_r1;
+	reg we_rst_r;
+	reg st_wd0_r, st_wdata_is1_r, st_wdata_loz_r;
+	reg we_ifmt_r0, we_ifmt_r1, we_ifmt_r2;
+	reg s_ind_r0, s_ind_r1;
+	reg s_ifmt_u32_sel0, s_ifmt_u32_sel1, s_ifmt_u32_sel2, s_ifmt_u32_sel3;
+	reg [23:0] s_ifmt_u32_r;
 	reg [31:0] first_sh_r;
 
 	always @(posedge clk) begin
@@ -270,12 +270,12 @@ module atg_vf_index #(
 	assign cm1_bo_unused = 1'b0;
 
 	/* Explicit one-hot state flags (replicated FFs so enable/mux fanouts stay <= 16) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_is_idle_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_init1_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_init2_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_init3_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_init4_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_walk_r;
+	reg [3:0] st_is_idle_r;
+	reg [15:0] st_is_init1_r;
+	reg [23:0] st_is_init2_r;
+	reg [15:0] st_is_init3_r;
+	reg [31:0] st_is_init4_r;
+	reg [23:0] st_is_walk_r;
 	reg st_is_drain;
 	wire st_is_idle  = st_is_idle_r[0];
 	wire st_is_init1 = st_is_init1_r[0];
@@ -285,10 +285,10 @@ module atg_vf_index #(
 	wire st_is_walk  = st_is_walk_r[0];
 
 	reg ind, u32;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] ind_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] ind_iv_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] u32_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] u32_cm1_b;
+	reg [7:0] ind_b;
+	reg [7:0] ind_iv_b;
+	reg [7:0] u32_b;
+	reg [1:0] u32_cm1_b;
 
 	reg [31:0] k_a0_r;
 	reg k_a0_co_r;
@@ -312,7 +312,7 @@ module atg_vf_index #(
 	reg [31:0] rq_ileft;
 	reg rq_ileft_is1;
 	reg rq_wrap_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] rq_wrap_b;
+	reg [5:0] rq_wrap_b;
 	reg [1:0] nalloc;
 	reg [1:0] inflight;
 
@@ -327,8 +327,8 @@ module atg_vf_index #(
 	wire [L_CMP_W-1:0] lend_ext    = lend_pad[L_CMP_W-1:0];
 	wire [L_CMP_W-1:0] rql_ext     = rql_pad[L_CMP_W-1:0];
 	wire [L_CMP_W-1:0] lend_m1_ext = lend_m1_pad[L_CMP_W-1:0];
-	(* keep = "true" *) wire [L_CHUNKS-1:0] l0_eq_c;
-	(* keep = "true" *) wire [L_CHUNKS-1:0] rql_eq_c;
+	wire [L_CHUNKS-1:0] l0_eq_c;
+	wire [L_CHUNKS-1:0] rql_eq_c;
 	genvar ge;
 	generate
 		for (ge = 0; ge < L_CHUNKS; ge = ge + 1) begin : g_eq_chunks
@@ -336,10 +336,10 @@ module atg_vf_index #(
 			assign rql_eq_c[ge] = (rql_ext[3*ge +: 3] == lend_m1_ext[3*ge +: 3]);
 		end
 	endgenerate
-	(* keep = "true" *) wire l0_eq_lo  = &l0_eq_c[L_CHUNKS/2-1:0];
-	(* keep = "true" *) wire l0_eq_hi  = &l0_eq_c[L_CHUNKS-1:L_CHUNKS/2];
-	(* keep = "true" *) wire rql_eq_lo = &rql_eq_c[L_CHUNKS/2-1:0];
-	(* keep = "true" *) wire rql_eq_hi = &rql_eq_c[L_CHUNKS-1:L_CHUNKS/2];
+	wire l0_eq_lo  = &l0_eq_c[L_CHUNKS/2-1:0];
+	wire l0_eq_hi  = &l0_eq_c[L_CHUNKS-1:L_CHUNKS/2];
+	wire rql_eq_lo = &rql_eq_c[L_CHUNKS/2-1:0];
+	wire rql_eq_hi = &rql_eq_c[L_CHUNKS-1:L_CHUNKS/2];
 	wire l0_eq_lend_w  = l0_eq_lo && l0_eq_hi;
 	wire rql_eq_lm1_w  = rql_eq_lo && rql_eq_hi;
 
@@ -431,7 +431,7 @@ module atg_vf_index #(
 	endgenerate
 	assign rqi_bo_unused = 1'b0;
 
-	(* keep = "true" *) wire [5:0] rqi_is2_c = cmp32_const_chunks(rq_ileft, 32'd2);
+	wire [5:0] rqi_is2_c = cmp32_const_chunks(rq_ileft, 32'd2);
 	wire rqi_is2 = &rqi_is2_c;
 
 	/* Line buffers, filled by tag (with 16 buffered write-enables each). */
@@ -440,14 +440,14 @@ module atg_vf_index #(
 	reg [1:0] bv;
 
 	/* Registered response input stage (1-cycle pipeline so rsp_* port_fo/gate_fo <= 16) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rsp_v_r, rsp_tag0_r;
+	reg [15:0] rsp_v_r, rsp_tag0_r;
 	reg rsp_err_r;
 	reg [LB-1:0] rsp_d_r;
 	reg [NHALVES-1:0] rsp_all1_r;
 	wire rd_rsp_in = rsp_valid && !rsp_write;
 	wire rd_rsp = rsp_v_r[0];
 	wire rd_rsp_ok = rsp_v_r[0] && !rsp_err_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] bv_free0_r, bv_free1_r;
+	reg [15:0] bv_free0_r, bv_free1_r;
 	wire we_buf0_a = rsp_v_r[0] && !rsp_tag0_r[0];
 	wire we_buf1_a = rsp_v_r[1] &&  rsp_tag0_r[1];
 	wire [NHALVES-1:0] we_buf0_b, we_buf1_b;
@@ -461,7 +461,7 @@ module atg_vf_index #(
 	wire [NHALVES-1:0] rdata_h_all1;
 	generate
 		for (gb = 0; gb < NHALVES; gb = gb + 1) begin : g_rh_all1
-			(* keep = "true" *) wire [3:0] h_c;
+			wire [3:0] h_c;
 			assign h_c[0] = &rsp_rdata[16*gb + 0  +: 4];
 			assign h_c[1] = &rsp_rdata[16*gb + 4  +: 4];
 			assign h_c[2] = &rsp_rdata[16*gb + 8  +: 4];
@@ -472,23 +472,23 @@ module atg_vf_index #(
 
 	/* Emit side. */
 	reg e_slot;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_slot_b;
+	reg [7:0] e_slot_b;
 	reg [31:0] e_a;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [LINE_SHIFT-3:0] e_a_widx0, e_a_widx1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] e_a_w_rep [0:31];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] e_a4_rep, e_a5_rep;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] e_a1_rep;
+	reg [LINE_SHIFT-3:0] e_a_widx0, e_a_widx1;
+	reg [1:0] e_a_w_rep [0:31];
+	reg [7:0] e_a4_rep, e_a5_rep;
+	reg [3:0] e_a1_rep;
 	reg [31:0] e_v;
 	reg [31:0] e_n;
 	reg e_n_is1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] e_n_is1_b;
+	reg [3:0] e_n_is1_b;
 	reg e_line_cross;
 	reg [31:0] e_inst, e_ileft;
 	reg e_ileft_is1;
 
 	/* Registered output stage for iv_* */
 	reg iv_valid_r, iv_restart_r, iv_last_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] iv_valid_b;
+	reg [7:0] iv_valid_b;
 	reg [31:0] iv_index_r, iv_inst_r;
 
 	/* Word selection from buf0 / buf1 (each 2b e_a_w_rep drives 1 bit = 8 loads per FF) */
@@ -498,23 +498,23 @@ module atg_vf_index #(
 			localparam integer SGRP = gb / 4;
 			wire [1:0] wsel = e_a_w_rep[gb];
 			if (LINE_BYTES == 64) begin : g_w32_64
-				(* keep = "true" *) wire m0_00 = buf0[{2'b00, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m0_01 = buf0[{2'b01, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m0_10 = buf0[{2'b10, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m0_11 = buf0[{2'b11, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_00 = buf1[{2'b00, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_01 = buf1[{2'b01, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_10 = buf1[{2'b10, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_11 = buf1[{2'b11, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m0_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m0_11 : m0_10) : (e_a4_rep[SGRP] ? m0_01 : m0_00);
-				(* keep = "true" *) wire m1_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m1_11 : m1_10) : (e_a4_rep[SGRP] ? m1_01 : m1_00);
+				wire m0_00 = buf0[{2'b00, wsel, gb[4:0]}];
+				wire m0_01 = buf0[{2'b01, wsel, gb[4:0]}];
+				wire m0_10 = buf0[{2'b10, wsel, gb[4:0]}];
+				wire m0_11 = buf0[{2'b11, wsel, gb[4:0]}];
+				wire m1_00 = buf1[{2'b00, wsel, gb[4:0]}];
+				wire m1_01 = buf1[{2'b01, wsel, gb[4:0]}];
+				wire m1_10 = buf1[{2'b10, wsel, gb[4:0]}];
+				wire m1_11 = buf1[{2'b11, wsel, gb[4:0]}];
+				wire m0_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m0_11 : m0_10) : (e_a4_rep[SGRP] ? m0_01 : m0_00);
+				wire m1_w = e_a5_rep[SGRP] ? (e_a4_rep[SGRP] ? m1_11 : m1_10) : (e_a4_rep[SGRP] ? m1_01 : m1_00);
 				assign w32[gb] = e_slot_b[SGRP] ? m1_w : m0_w;
 			end else begin : g_w32_32
-				(* keep = "true" *) wire m0_lo = buf0[{1'b0, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m0_hi = buf0[{1'b1, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_lo = buf1[{1'b0, wsel, gb[4:0]}];
-				(* keep = "true" *) wire m1_hi = buf1[{1'b1, wsel, gb[4:0]}];
-				(* keep = "true" *) wire w_bit = e_slot_b[SGRP] ?
+				wire m0_lo = buf0[{1'b0, wsel, gb[4:0]}];
+				wire m0_hi = buf0[{1'b1, wsel, gb[4:0]}];
+				wire m1_lo = buf1[{1'b0, wsel, gb[4:0]}];
+				wire m1_hi = buf1[{1'b1, wsel, gb[4:0]}];
+				wire w_bit = e_slot_b[SGRP] ?
 					(e_a4_rep[SGRP] ? m1_hi : m1_lo) :
 					(e_a4_rep[SGRP] ? m0_hi : m0_lo);
 				assign w32[gb] = w_bit;
@@ -538,7 +538,7 @@ module atg_vf_index #(
 	assign busy       = !st_is_idle || iv_valid_r;
 
 	wire inst_end = e_n_is1;
-	(* keep = "true" *) wire e_have_inst = st_is_walk_r[14] && inst_end && (!ind || (e_slot ? bv[1] : bv[0]));
+	wire e_have_inst = st_is_walk_r[14] && inst_end && (!ind || (e_slot ? bv[1] : bv[0]));
 	wire [31:0] e_anext;
 	wire [31:0] ev_next;
 	wire [31:0] einst_next;
@@ -608,8 +608,8 @@ module atg_vf_index #(
 	assign en_bo_unused  = 1'b0;
 	assign eil_bo_unused = 1'b0;
 
-	(* keep = "true" *) wire [5:0] en_is2_c = cmp32_const_chunks(e_n, 32'd2);
-	(* keep = "true" *) wire [5:0] eil_is2_c = cmp32_const_chunks(e_ileft, 32'd2);
+	wire [5:0] en_is2_c = cmp32_const_chunks(e_n, 32'd2);
+	wire [5:0] eil_is2_c = cmp32_const_chunks(e_ileft, 32'd2);
 	wire en_is2 = &en_is2_c;
 	wire eil_is2 = &eil_is2_c;
 

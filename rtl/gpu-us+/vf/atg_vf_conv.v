@@ -68,10 +68,10 @@ module atg_vf_conv (
 	`include "atg_rop_unorm8.vh"
 
 	/* Active-high reset nets */
-	(* keep = "true" *) wire rst = !rst_n;
-	(* keep = "true" *) wire rst_p = rst;
-	(* keep = "true" *) wire rst_c = rst;
-	(* keep = "true" *) wire rst_sys = rst;
+	wire rst = !rst_n;
+	wire rst_p = rst;
+	wire rst_c = rst;
+	wire rst_sys = rst;
 
 	/* Distributed ROM for unorm8 conversion to avoid BRAM inference */
 	(* rom_style = "distributed" *) reg [31:0] rom_unorm8 [0:255];
@@ -82,26 +82,26 @@ module atg_vf_conv (
 	end
 
 	/* Registered MMIO signals to guarantee <= 16 fanout on all ports and internal nets */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_fmt;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_dst;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_vk;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_en0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_en1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [8:0] st_idx_vs;
+	reg [8:0] st_idx_fmt;
+	reg [8:0] st_idx_dst;
+	reg [8:0] st_idx_vk;
+	reg [8:0] st_idx_en0;
+	reg [8:0] st_idx_en1;
+	reg [8:0] st_idx_vs;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_fmt;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_dst;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_vk;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_en0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_en1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] st_wdata_vs;
+	reg [31:0] st_wdata_fmt;
+	reg [31:0] st_wdata_dst;
+	reg [31:0] st_wdata_vk;
+	reg [31:0] st_wdata_en0;
+	reg [31:0] st_wdata_en1;
+	reg [31:0] st_wdata_vs;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_fmt;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_dst;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_vk;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_en0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_en1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_vs;
+	reg st_we_fmt;
+	reg st_we_dst;
+	reg st_we_vk;
+	reg st_we_en0;
+	reg st_we_en1;
+	reg st_we_vs;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
@@ -195,7 +195,7 @@ module atg_vf_conv (
 
 	/* STATE: used_regs_vs (from GHCI_S_VS_WORDS or 0x029) */
 	reg [7:0] s_used_regs_vs;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_vs_ge62_r;
+	reg [3:0] s_vs_ge62_r;
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
 			s_used_regs_vs <= 8'd0;
@@ -208,15 +208,15 @@ module atg_vf_conv (
 	end
 
 	/* Replicated vertex/instance input registers: equivalent_register_removal = "no" */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg b0_wr_i0, b0_wr_i1, b0_wr_s0, b0_wr_s1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg b1_wr_i0, b1_wr_i1, b1_wr_s0, b1_wr_s1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] lane_b0_i0, lane_b0_i1, lane_b0_s0, lane_b0_s1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] lane_b1_i0, lane_b1_i1, lane_b1_s0, lane_b1_s1;
+	reg b0_wr_i0, b0_wr_i1, b0_wr_s0, b0_wr_s1;
+	reg b1_wr_i0, b1_wr_i1, b1_wr_s0, b1_wr_s1;
+	reg [3:0] lane_b0_i0, lane_b0_i1, lane_b0_s0, lane_b0_s1;
+	reg [3:0] lane_b1_i0, lane_b1_i1, lane_b1_s0, lane_b1_s1;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_idx_lo_b0, vb_idx_hi_b0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_idx_lo_b1, vb_idx_hi_b1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_inst_lo_b0, vb_inst_hi_b0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_inst_lo_b1, vb_inst_hi_b1;
+	reg [15:0] vb_idx_lo_b0, vb_idx_hi_b0;
+	reg [15:0] vb_idx_lo_b1, vb_idx_hi_b1;
+	reg [15:0] vb_inst_lo_b0, vb_inst_hi_b0;
+	reg [15:0] vb_inst_lo_b1, vb_inst_hi_b1;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
@@ -332,15 +332,15 @@ module atg_vf_conv (
 	end
 
 	/* System input delivery FSM */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_idx;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_inst;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [5:0] sys_cnt_ctrl;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_c2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_active_b;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_active_ctrl;
+	reg [5:0] sys_cnt_idx;
+	reg [5:0] sys_cnt_inst;
+	reg [5:0] sys_cnt_ctrl;
+	reg sys_active;
+	reg sys_active_c0;
+	reg sys_active_c1;
+	reg sys_active_c2;
+	reg [3:0] sys_active_b;
+	reg sys_active_ctrl;
 
 	wire sys_is_inst = sys_cnt_ctrl[0];
 	wire [5:0] sys_cnt_idx_next;
@@ -352,19 +352,19 @@ module atg_vf_conv (
 	am_add #(.W(6)) u_sys_cnt_ctrl (.a(sys_cnt_ctrl), .b(6'd0), .ci(1'b1), .s(sys_cnt_ctrl_next), .co(sc_ctrl_unused));
 
 	/* Replicated read address signals: 8-bit halves so 4:16 decode fanout <= 9 */
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_i0_b0_l, sys_lane_i0_b0_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_i1_b0_l, sys_lane_i1_b0_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_s0_b0_l, sys_lane_s0_b0_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_s1_b0_l, sys_lane_s1_b0_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_i0_b1_l, sys_lane_i0_b1_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_i1_b1_l, sys_lane_i1_b1_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_s0_b1_l, sys_lane_s0_b1_h;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] sys_lane_s1_b1_l, sys_lane_s1_b1_h;
+	reg [3:0] sys_lane_i0_b0_l, sys_lane_i0_b0_h;
+	reg [3:0] sys_lane_i1_b0_l, sys_lane_i1_b0_h;
+	reg [3:0] sys_lane_s0_b0_l, sys_lane_s0_b0_h;
+	reg [3:0] sys_lane_s1_b0_l, sys_lane_s1_b0_h;
+	reg [3:0] sys_lane_i0_b1_l, sys_lane_i0_b1_h;
+	reg [3:0] sys_lane_i1_b1_l, sys_lane_i1_b1_h;
+	reg [3:0] sys_lane_s0_b1_l, sys_lane_s0_b1_h;
+	reg [3:0] sys_lane_s1_b1_l, sys_lane_s1_b1_h;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_bank_i0_lo, sys_bank_i0_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_bank_i1_lo, sys_bank_i1_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_bank_s0_lo, sys_bank_s0_hi;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_bank_s1_lo, sys_bank_s1_hi;
+	reg sys_bank_i0_lo, sys_bank_i0_hi;
+	reg sys_bank_i1_lo, sys_bank_i1_hi;
+	reg sys_bank_s0_lo, sys_bank_s0_hi;
+	reg sys_bank_s1_lo, sys_bank_s1_hi;
 	reg [4:0] sys_lane_out;
 
 	always @(posedge clk) begin
@@ -415,10 +415,10 @@ module atg_vf_conv (
 
 	reg [15:0] v_idx_lo_rd, v_idx_hi_rd;
 	reg [15:0] v_inst_lo_rd, v_inst_hi_rd;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_is_inst_b0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_is_inst_b1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_is_inst_b2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg sys_is_inst_b3;
+	reg sys_is_inst_b0;
+	reg sys_is_inst_b1;
+	reg sys_is_inst_b2;
+	reg sys_is_inst_b3;
 	reg sys_is_inst_reg;
 	reg [4:0] sys_lane_r;
 	reg sys_active_d, sys_active_pipe, sys_active_prev;
@@ -462,22 +462,22 @@ module atg_vf_conv (
 
 	/* Forward declarations of stage c control signals needed by Stage 0 & Stage 1 */
 	/* Replicated Stage 0/1/c control FFs (32 groups, each driving <= 8 non-reset payload FFs) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] s0_v_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [33:0] s1_v_g, c_v_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_i_g0, c_i_g1, c_i_g2, c_i_g3, c_i_g4, c_i_g5, c_i_g6, c_i_g7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_i_g8, c_i_g9, c_i_g10, c_i_g11, c_i_g12, c_i_g13, c_i_g14, c_i_g15, c_i_g16;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_i_g17, c_i_g18, c_i_g19, c_i_g20, c_i_g21, c_i_g22, c_i_g23, c_i_g24;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_i_g25, c_i_g26, c_i_g27, c_i_g28, c_i_g29, c_i_g30, c_i_g31, c_i_g32, c_i_g33;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_dst_g0, c_dst_g1, c_dst_g2, c_dst_g3, c_dst_g4, c_dst_g5, c_dst_g6, c_dst_g7;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_dst_g8, c_dst_g9, c_dst_g10, c_dst_g11, c_dst_g12, c_dst_g13, c_dst_g14, c_dst_g15, c_dst_g16;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_dst_g17, c_dst_g18, c_dst_g19, c_dst_g20, c_dst_g21, c_dst_g22, c_dst_g23, c_dst_g24;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0]  c_dst_g25, c_dst_g26, c_dst_g27, c_dst_g28, c_dst_g29, c_dst_g30, c_dst_g31, c_dst_g32, c_dst_g33;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [33:0] s1_en_g;
-	(* keep = "true", equivalent_register_removal = "no" *) reg c_v, c_v_pipe;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] c_dst;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i, c_i_cvt;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i_raw0, c_i_raw1, c_i_raw2, c_i_raw3, c_i_raw4;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_i_raw5, c_i_raw6, c_i_raw7, c_i_raw8, c_i_raw9;
+	reg [11:0] s0_v_g;
+	reg [33:0] s1_v_g, c_v_g;
+	reg [1:0]  c_i_g0, c_i_g1, c_i_g2, c_i_g3, c_i_g4, c_i_g5, c_i_g6, c_i_g7;
+	reg [1:0]  c_i_g8, c_i_g9, c_i_g10, c_i_g11, c_i_g12, c_i_g13, c_i_g14, c_i_g15, c_i_g16;
+	reg [1:0]  c_i_g17, c_i_g18, c_i_g19, c_i_g20, c_i_g21, c_i_g22, c_i_g23, c_i_g24;
+	reg [1:0]  c_i_g25, c_i_g26, c_i_g27, c_i_g28, c_i_g29, c_i_g30, c_i_g31, c_i_g32, c_i_g33;
+	reg [1:0]  c_dst_g0, c_dst_g1, c_dst_g2, c_dst_g3, c_dst_g4, c_dst_g5, c_dst_g6, c_dst_g7;
+	reg [1:0]  c_dst_g8, c_dst_g9, c_dst_g10, c_dst_g11, c_dst_g12, c_dst_g13, c_dst_g14, c_dst_g15, c_dst_g16;
+	reg [1:0]  c_dst_g17, c_dst_g18, c_dst_g19, c_dst_g20, c_dst_g21, c_dst_g22, c_dst_g23, c_dst_g24;
+	reg [1:0]  c_dst_g25, c_dst_g26, c_dst_g27, c_dst_g28, c_dst_g29, c_dst_g30, c_dst_g31, c_dst_g32, c_dst_g33;
+	reg [33:0] s1_en_g;
+	reg c_v, c_v_pipe;
+	reg [7:0] c_dst;
+	reg [1:0] c_i, c_i_cvt;
+	reg [1:0] c_i_raw0, c_i_raw1, c_i_raw2, c_i_raw3, c_i_raw4;
+	reg [1:0] c_i_raw5, c_i_raw6, c_i_raw7, c_i_raw8, c_i_raw9;
 
 	wire c_end = c_v && (c_i == c_dst[7:6]);
 	wire c_ready = !c_v || c_end;
@@ -574,18 +574,18 @@ module atg_vf_conv (
 	reg s0_oob;
 	reg s0_last;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_fmt;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_dst0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_dst1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_dst2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_dst3;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_dst4;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_vk0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_vk1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en3;
+	reg [3:0] s0_attr_fmt;
+	reg [3:0] s0_attr_dst0;
+	reg [3:0] s0_attr_dst1;
+	reg [3:0] s0_attr_dst2;
+	reg [3:0] s0_attr_dst3;
+	reg [3:0] s0_attr_dst4;
+	reg [3:0] s0_attr_vk0;
+	reg [3:0] s0_attr_vk1;
+	reg [3:0] s0_attr_en0;
+	reg [3:0] s0_attr_en1;
+	reg [3:0] s0_attr_en2;
+	reg [3:0] s0_attr_en3;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
@@ -665,13 +665,13 @@ module atg_vf_conv (
 	reg s1_oob;
 	reg s1_last;
 	reg [7:0] s1_dst;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] s1_dst_g0, s1_dst_g1, s1_dst_g2;
+	reg [1:0] s1_dst_g0, s1_dst_g1, s1_dst_g2;
 	reg [3:0] s1_fmt;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_0;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_1;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_2;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_3;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_4;
+	reg [7:0] s1_vk_0;
+	reg [7:0] s1_vk_1;
+	reg [7:0] s1_vk_2;
+	reg [7:0] s1_vk_3;
+	reg [7:0] s1_vk_4;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
@@ -754,8 +754,8 @@ module atg_vf_conv (
 	reg [15:0] c_raw_0, c_raw_1, c_raw_2, c_raw_3;
 	reg [15:0] c_raw_4, c_raw_5, c_raw_6, c_raw_7;
 	reg [4:0] c_lane;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] c_fmt_pipe;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] c_fmt_ncomp;
+	reg [3:0] c_fmt_pipe;
+	reg [3:0] c_fmt_ncomp;
 	(* ram_style = "registers" *) reg [7:0] c_vk;
 	reg c_oob;
 
@@ -1010,11 +1010,11 @@ module atg_vf_conv (
 	end
 
 	/* 7-stage pipeline shift registers */
-	(* ram_style = "registers", shreg_extract = "no", max_fanout = 16 *) reg [6:0] p_v;
-	(* ram_style = "registers", shreg_extract = "no", max_fanout = 16 *) reg [41:0] p_reg;
+	(* ram_style = "registers", shreg_extract = "no" *) reg [6:0] p_v;
+	(* ram_style = "registers", shreg_extract = "no" *) reg [41:0] p_reg;
 	(* ram_style = "registers", shreg_extract = "no" *) reg [34:0] p_lane;
-	(* ram_style = "registers", shreg_extract = "no", max_fanout = 16 *) reg [6:0] p_fin;
-	(* ram_style = "registers", shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [6:0] p_fin_act, p_fin_c0, p_fin_c1, p_fin_c2;
+	(* ram_style = "registers", shreg_extract = "no" *) reg [6:0] p_fin;
+	(* ram_style = "registers", shreg_extract = "no" *) reg [6:0] p_fin_act, p_fin_c0, p_fin_c1, p_fin_c2;
 
 	wire in_v = c_v_pipe;
 	wire [5:0] in_reg = reg_c;
@@ -1051,10 +1051,10 @@ module atg_vf_conv (
 	wire [31:0] in_fill_val = (in_i != 2'd3) ? 32'd0 : (in_isint ? 32'd1 : 32'h3F800000);
 
 	/* Stage 0 payload registers (nibble-sliced p0_is_fill & p0_fmt for <= 16 loads) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] p0_is_fill_b;
+	reg [7:0] p0_is_fill_b;
 	reg [31:0] p0_fill_val;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p0_fmt_b0, p0_fmt_b1, p0_fmt_b2, p0_fmt_b3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p0_fmt_b4, p0_fmt_b5, p0_fmt_b6, p0_fmt_b7;
+	reg [3:0] p0_fmt_b0, p0_fmt_b1, p0_fmt_b2, p0_fmt_b3;
+	reg [3:0] p0_fmt_b4, p0_fmt_b5, p0_fmt_b6, p0_fmt_b7;
 	reg [7:0] p0_w8;
 	reg [31:0] p0_w32;
 
@@ -1112,7 +1112,7 @@ module atg_vf_conv (
 	(* ram_style = "registers", shreg_extract = "no" *) reg [31:0] p_legacy_5;
 	(* ram_style = "registers", shreg_extract = "no" *) reg [31:0] p_legacy_6;
 
-	(* ram_style = "registers", shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [6:0] p_is_cvt_b0, p_is_cvt_b1, p_is_cvt_b2, p_is_cvt_b3;
+	(* ram_style = "registers", shreg_extract = "no" *) reg [6:0] p_is_cvt_b0, p_is_cvt_b1, p_is_cvt_b2, p_is_cvt_b3;
 
 	/* Shift register control signals with synchronous reset */
 	always @(posedge clk or posedge rst_p) begin

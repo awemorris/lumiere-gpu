@@ -64,7 +64,7 @@ module atg_vf #(
 	localparam LB   = LINE_BYTES * 8;
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/*
 	 * Per-submodule LUT1 fanout buffers for STATE broadcast (st_we, st_idx, st_wdata)
@@ -77,13 +77,13 @@ module atg_vf #(
 	genvar gb;
 	generate
 `ifdef SYNTH_KINTEX7
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_we_ix (.O(st_we_ix), .I0(st_we));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_we_as (.O(st_we_as), .I0(st_we));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_we_fx (.O(st_we_fx), .I0(st_we));
-		(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+		
 		LUT1 #(.INIT(2'b10)) u_we_cv (.O(st_we_cv), .I0(st_we));
 		assign draw_kick_ix = draw_kick;
 		assign draw_kick_vc = draw_kick;
@@ -95,10 +95,10 @@ module atg_vf #(
 		assign draw_kick_ix = draw_kick;
 		assign draw_kick_vc = draw_kick;
 `else
-		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_we_r;
-		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0]  st_idx_r [0:3];
-		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_wdata_r [0:3];
-		(* keep = "true", equivalent_register_removal = "no" *) reg        draw_kick_ix_r, draw_kick_vc_r;
+		reg [3:0]  st_we_r;
+		reg [8:0]  st_idx_r [0:3];
+		reg [31:0] st_wdata_r [0:3];
+		reg        draw_kick_ix_r, draw_kick_vc_r;
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
 				st_we_r        <= 4'd0;
@@ -129,13 +129,13 @@ module atg_vf #(
 `endif
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_st_idx_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ix (.O(st_idx_ix[gb]), .I0(st_idx[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_as (.O(st_idx_as[gb]), .I0(st_idx[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_fx (.O(st_idx_fx[gb]), .I0(st_idx[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_cv (.O(st_idx_cv[gb]), .I0(st_idx[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign st_idx_ix[gb] = st_idx[gb];
@@ -151,13 +151,13 @@ module atg_vf #(
 		end
 		for (gb = 0; gb < 32; gb = gb + 1) begin : g_st_wd_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ix (.O(st_wdata_ix[gb]), .I0(st_wdata[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_as (.O(st_wdata_as[gb]), .I0(st_wdata[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_fx (.O(st_wdata_fx[gb]), .I0(st_wdata[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_cv (.O(st_wdata_cv[gb]), .I0(st_wdata[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign st_wdata_ix[gb] = st_wdata[gb];
@@ -202,7 +202,7 @@ module atg_vf #(
 	 * LUT1-buffered mux select (vmux_k_b[0..1], fanout <= 15) and buffered
 	 * response error/tag nets so Rule 2 (fanout <= 16) is strictly met.
 	 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] vmux_lock_r, vmux_lock_k_r;
+	reg [6:0] vmux_lock_r, vmux_lock_k_r;
 	wire vmux_pick = !ix_req_valid && fx_req_valid;
 	wire vmux_any  = ix_req_valid || fx_req_valid;
 	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
@@ -210,22 +210,22 @@ module atg_vf #(
 
 	reg          r_rsp_write, r_ix_rsp_error, r_fx_rsp_error;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk0 (.O(vmux_k_b[0]), .I0(vmux_k));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk1 (.O(vmux_k_b[1]), .I0(vmux_k));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk2 (.O(vmux_k_b[2]), .I0(vmux_k));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk3 (.O(vmux_k_b[3]), .I0(vmux_k));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk4 (.O(vmux_k_b[4]), .I0(vmux_k));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_vk5 (.O(vmux_k_b[5]), .I0(vmux_k));
 	assign vmux_k_b[6] = vmux_k;
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_re_ix (.O(ix_rsp_error), .I0(r_ix_rsp_error));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_re_fx (.O(fx_rsp_error), .I0(r_fx_rsp_error));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign vmux_k_b[0] = vmux_k;
@@ -284,7 +284,7 @@ module atg_vf #(
 	 * breaks mc.tree -> g_vf.vf.index (40 cmos3) and decouples mc rsp_error from vf.fetch.
 	 */
 	reg          r_rsp_valid, r_ix_rsp_valid, r_fx_rsp_valid;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] r_ix_rsp_tag, r_fx_rsp_tag;
+	reg [7:0] r_ix_rsp_tag, r_fx_rsp_tag;
 	reg [LB-1:0] r_rsp_rdata;
 
 	always @(posedge clk or posedge rst_sync) begin

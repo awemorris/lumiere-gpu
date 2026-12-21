@@ -56,20 +56,20 @@ module atg_vf_asm (
 	`include "atg1_regs.vh"
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/* STATE: TOPOLOGY 0x020, INDEX_FORMAT 0x022, VERTEX_OFFSET 0x028, PROVOKING 0x05D. */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] s_topo_0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] s_topo_1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] s_topo_2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] s_topo_3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_ind_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s_last_0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s_last_1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg s_last_2;
+	reg [2:0] s_topo_0;
+	reg [2:0] s_topo_1;
+	reg [2:0] s_topo_2;
+	reg [2:0] s_topo_3;
+	reg [3:0] s_ind_r;
+	reg s_last_0;
+	reg s_last_1;
+	reg s_last_2;
 	reg [31:0] s_voff;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] we_voff_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_lo_r, st_wd_hi_r;
+	reg [3:0] we_voff_r;
+	reg [15:0] st_wd_lo_r, st_wd_hi_r;
 
 	wire we_topo = st_we && (st_idx == GHCI_S_TOPOLOGY);
 	wire we_ifmt = st_we && (st_idx == GHCI_S_INDEX_FORMAT);
@@ -121,10 +121,10 @@ module atg_vf_asm (
 	 * pre-added vertex stage (in_*).
 	 * iv_ready = !sk1_v (0 combinational paths from any input or ready port).
 	 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] sk0_v_r, in_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] sk1_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] in_rst_r, in_inst_ne_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] in_last_r;
+	reg [15:0] sk0_v_r, in_v_r;
+	reg [31:0] sk1_v_r;
+	reg [15:0] in_rst_r, in_inst_ne_r;
+	reg [3:0] in_last_r;
 	wire sk0_v = sk0_v_r[0];
 	wire sk1_v = sk1_v_r[0];
 	wire in_v  = in_v_r[0];
@@ -183,14 +183,14 @@ module atg_vf_asm (
 
 	/* One-hot FSM state registers (replicated FFs keep control/CE fanouts <= 16) */
 	reg st_is_idle;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_is_next_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_alloc_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_send_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_close_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] st_is_wait_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_go_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_prims_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_prims_1_r;
+	reg [7:0] st_is_next_r;
+	reg [23:0] st_is_alloc_r;
+	reg [31:0] st_is_send_r;
+	reg [15:0] st_is_close_r;
+	reg [7:0] st_is_wait_r;
+	reg [15:0] st_is_go_r;
+	reg [15:0] st_is_prims_r;
+	reg [15:0] st_is_prims_1_r;
 	wire st_is_next    = st_is_next_r[0];
 	wire st_is_alloc   = st_is_alloc_r[0];
 	wire st_is_send    = st_is_send_r[0];
@@ -199,66 +199,66 @@ module atg_vf_asm (
 	wire st_is_go      = st_is_go_r[0];
 	wire st_is_prims   = st_is_prims_r[0];
 	wire st_is_prims_1 = st_is_prims_1_r[0];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] fin_r;	/* this warp is the draw's last */
+	reg [7:0] fin_r;	/* this warp is the draw's last */
 	wire fin = fin_r[0];
 
 	/* Assembly: up to two earlier vertices of the open primitive, strip or fan
 	 * (A older, or the fan's centre; B newer), their lanes in this warp. */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] cnt_0, cnt_1, cnt_2, cnt_3, cnt_4, cnt_5, cnt_6, cnt_7;
+	reg [1:0] cnt_0, cnt_1, cnt_2, cnt_3, cnt_4, cnt_5, cnt_6, cnt_7;
 	reg [31:0] a_idx, a_inst, b_idx, b_inst, cur_inst;
 	reg [4:0] a_lane, b_lane;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] par_r;	/* strip: odd triangle */
+	reg [3:0] par_r;	/* strip: odd triangle */
 	wire par = par_r[0];
 
 	/* Precomputed 32-bit inequality sk0_inst != cur_inst (3 LUT levels into FF in_inst_ne) */
-	(* keep = "true" *) wire [10:0] sk_ne_p;
+	wire [10:0] sk_ne_p;
 	generate
 		for (gb = 0; gb < 10; gb = gb + 1) begin : g_skne_p
 			assign sk_ne_p[gb] = (sk0_inst[3*gb +: 3] != cur_inst[3*gb +: 3]);
 		end
 	endgenerate
 	assign sk_ne_p[10] = (sk0_inst[31:30] != cur_inst[31:30]);
-	(* keep = "true" *) wire sk_ne_lo = |sk_ne_p[5:0];
-	(* keep = "true" *) wire sk_ne_hi = |sk_ne_p[10:6];
+	wire sk_ne_lo = |sk_ne_p[5:0];
+	wire sk_ne_hi = |sk_ne_p[10:6];
 	wire sk_inst_ne = sk_ne_lo || sk_ne_hi;
 
 	/* The warp. */
 	reg [5:0] lane;	/* next lane, 0..32 */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] lane0_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] lane_early_b;
+	reg [23:0] lane0_r;
+	reg [15:0] lane_early_b;
 	reg lane_is31_r;
 	reg [31:0] used;	/* lanes used by a primitive */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] u_add_v_r;
+	reg [3:0] u_add_v_r;
 	reg [7:0] ptbase;
 	reg [1:0] carry;	/* carried vertices still to send */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] carry_z_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] vb_valid_r;
+	reg [31:0] carry_z_r;
+	reg [7:0] vb_valid_r;
 	reg sg_v;	/* the vertex held back from vb */
 	reg [31:0] sg_idx, sg_inst;
 	reg [4:0] sg_lane;
 
 	/* The open primitive (its free flags not final) and the warp's list. */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] p_l_dec [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] p_l_wr_0, p_l_wr_1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] p_fa_0, p_fa_1, p_fl_0, p_fl_1;
+	reg [3:0] p_v_r;
+	reg [14:0] p_l_dec [0:7];
+	reg [14:0] p_l_wr_0, p_l_wr_1;
+	reg [2:0] p_fa_0, p_fa_1, p_fl_0, p_fl_1;
 	reg [8:0]  f_mem_lo [0:31];
 	reg [12:0] f_mem_hi [0:31];
 	reg [21:0] f_head_q;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g_emit_b;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] f_wp_lo [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] f_wp_hi [0:3];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] f_wp_bank [0:3];
+	reg [3:0] g_emit_b;
+	reg [2:0] f_wp_lo [0:3];
+	reg [2:0] f_wp_hi [0:3];
+	reg [1:0] f_wp_bank [0:3];
 	reg [4:0] f_wp_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] f_n_ge32_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] f_n_is0_r, f_n_is1_r, f_n_gt0_r;
+	reg [7:0] f_n_ge32_r;
+	reg [7:0] f_n_is0_r, f_n_is1_r, f_n_gt0_r;
 	reg [5:0] f_n;
 	reg [4:0] f_rp_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] f_rp_lo_half [0:21];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] f_rp_hi_half [0:21];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [21:0] f_rp_top;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] f_rp_inc_c;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] h_v_r;
+	reg [3:0] f_rp_lo_half [0:21];
+	reg [3:0] f_rp_hi_half [0:21];
+	reg [21:0] f_rp_top;
+	reg [3:0] f_rp_inc_c;
+	reg [15:0] h_v_r;
 	wire h_v = h_v_r[0];
 	reg [23:0] h_vtx;
 	reg [2:0] h_free;
@@ -279,30 +279,30 @@ module atg_vf_asm (
 	 * cnt == 2 for tris/strip/fan), the mux selects depend ONLY on 5 FF bits:
 	 * s_topo_0[2:0], s_last_0, and par (1 LUT5 each, fanout 5 each).
 	 */
-	(* keep = "true" *) wire g0_sel_a = !s_last_0 &&
+	wire g0_sel_a = !s_last_0 &&
 		(s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP || s_topo_0 == T_TRIS || s_topo_0 == T_STRIP);
-	(* keep = "true" *) wire g0_sel_b = !s_last_0 && (s_topo_0 == T_FAN);
+	wire g0_sel_b = !s_last_0 && (s_topo_0 == T_FAN);
 
-	(* keep = "true" *) wire g1_sel_a = s_last_0 &&
+	wire g1_sel_a = s_last_0 &&
 		(s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP || s_topo_0 == T_TRIS ||
 		 (s_topo_0 == T_STRIP && !par) || s_topo_0 == T_FAN);
-	(* keep = "true" *) wire g1_sel_b =
+	wire g1_sel_b =
 		(s_topo_0 == T_TRIS && !s_last_0) ||
 		(s_topo_0 == T_STRIP && (s_last_0 ? par : !par));
 
-	(* keep = "true" *) wire g2_sel_a =
+	wire g2_sel_a =
 		((s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP) && s_last_0) ||
 		(s_topo_0 == T_STRIP && s_last_0 && par) ||
 		(s_topo_0 == T_FAN && !s_last_0);
-	(* keep = "true" *) wire g2_sel_b =
+	wire g2_sel_b =
 		(s_topo_0 == T_TRIS && s_last_0) ||
 		(s_topo_0 == T_STRIP && (s_last_0 ^ par)) ||
 		(s_topo_0 == T_FAN && s_last_0);
 
-	(* keep = "true" *) wire [4:0] g0 = g0_sel_a ? a_lane : (g0_sel_b ? b_lane : L_g0);
-	(* keep = "true" *) wire [4:0] g1 = g1_sel_a ? a_lane : (g1_sel_b ? b_lane : L_g1);
-	(* keep = "true" *) wire [4:0] g2 = g2_sel_a ? a_lane : (g2_sel_b ? b_lane : L_g2);
-	(* keep = "true" *) wire [14:0] g_l_w = {g2, g1, g0};
+	wire [4:0] g0 = g0_sel_a ? a_lane : (g0_sel_b ? b_lane : L_g0);
+	wire [4:0] g1 = g1_sel_a ? a_lane : (g1_sel_b ? b_lane : L_g1);
+	wire [4:0] g2 = g2_sel_a ? a_lane : (g2_sel_b ? b_lane : L_g2);
+	wire [14:0] g_l_w = {g2, g1, g0};
 
 	wire [1:0] g_cnt =
 		(s_topo_1 == T_LINES)  ? {1'b0, cnt_0 == 2'd0} :
@@ -312,15 +312,15 @@ module atg_vf_asm (
 		2'd0;
 
 	/* Direct 1-LUT decode from FFs s_topo_2 and cnt_2 */
-	(* keep = "true" *) wire g_wa_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
+	wire g_wa_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_LSTRIP) ||
 		((s_topo_2 == T_TRIS || s_topo_2 == T_STRIP || s_topo_2 == T_FAN) && cnt_2 == 2'd0);
-	(* keep = "true" *) wire g_wa_sh_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
+	wire g_wa_sh_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_LSTRIP) ||
 		(s_topo_2 == T_TRIS && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_STRIP && (cnt_2 == 2'd0 || cnt_2 == 2'd2)) ||
 		(s_topo_2 == T_FAN && cnt_2 == 2'd0);
-	(* keep = "true" *) wire g_wb_w = (s_topo_2 == T_TRIS && cnt_2 == 2'd1) ||
+	wire g_wb_w = (s_topo_2 == T_TRIS && cnt_2 == 2'd1) ||
 		((s_topo_2 == T_STRIP || s_topo_2 == T_FAN) && cnt_2 != 2'd0);
 	function emit_of;
 		input [2:0] tp;
@@ -334,14 +334,14 @@ module atg_vf_asm (
 	endfunction
 	wire g_emit_w = g_emit_b[0];
 
-	(* keep = "true" *) wire [2:0] g_fa_w =
+	wire [2:0] g_fa_w =
 		(s_topo_3 == T_LINES)  ? 3'b011 :
 		(s_topo_3 == T_LSTRIP) ? (s_last_2 ? 3'b010 : 3'b001) :
 		(s_topo_3 == T_TRIS)   ? 3'b111 :
 		(s_topo_3 == T_STRIP)  ? (!s_last_2 ? 3'b001 : (par ? 3'b100 : 3'b010)) :
 		(s_topo_3 == T_FAN)    ? (s_last_2 ? 3'b100 : 3'b001) :
 		3'b001;
-	(* keep = "true" *) wire [2:0] g_fl_w =
+	wire [2:0] g_fl_w =
 		(s_topo_3 == T_LSTRIP) ? (s_last_2 ? 3'b001 : 3'b010) :
 		(s_topo_3 == T_STRIP)  ? (!s_last_2 ? 3'b110 : (par ? 3'b011 : 3'b101)) :
 		(s_topo_3 == T_FAN)    ? (s_last_2 ? 3'b011 : 3'b110) :
@@ -417,9 +417,9 @@ module atg_vf_asm (
 	wire f_pop_0 = st_is_prims_1_r[3] && f_n_gt0_r[3] && (!h_v_r[8]  || h_take);
 	wire f_pop_1 = st_is_prims_1_r[4] && f_n_gt0_r[4] && (!h_v_r[9]  || h_take);
 	wire f_pop_2 = st_is_prims_1_r[5] && f_n_gt0_r[5] && (!h_v_r[10] || h_take);
-	(* keep = "true" *) wire ce_fn_0 = p_push_b[0] || f_pop_0;
-	(* keep = "true" *) wire ce_fn_1 = p_push_b[1] || f_pop_1;
-	(* keep = "true" *) wire ce_fn_2 = p_push_b[2] || f_pop_2;
+	wire ce_fn_0 = p_push_b[0] || f_pop_0;
+	wire ce_fn_1 = p_push_b[1] || f_pop_1;
+	wire ce_fn_2 = p_push_b[2] || f_pop_2;
 	wire [21:0] f_mem_rdata;
 	generate
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_fmem_rd_lo
@@ -472,9 +472,9 @@ module atg_vf_asm (
 	generate
 		for (gb = 0; gb < 32; gb = gb + 1) begin : g_pl_used
 			localparam integer DGRP = gb / 4;
-			(* keep = "true" *) wire m0 = (p_l_dec[DGRP][4:0]   == gb[4:0]);
-			(* keep = "true" *) wire m1 = (p_l_dec[DGRP][9:5]   == gb[4:0]);
-			(* keep = "true" *) wire m2 = (p_l_dec[DGRP][14:10] == gb[4:0]);
+			wire m0 = (p_l_dec[DGRP][4:0]   == gb[4:0]);
+			wire m1 = (p_l_dec[DGRP][9:5]   == gb[4:0]);
+			wire m2 = (p_l_dec[DGRP][14:10] == gb[4:0]);
 			assign pl_used[gb] = m0 || m1 || m2;
 		end
 	endgenerate
@@ -505,10 +505,10 @@ module atg_vf_asm (
 	wire ce_step = ce_step_b[0];
 	wire ce_vb_all_0 = ce_step_b[0] || (st_is_close_r[8] && (!vb_valid_r[0] || vb_ready));
 	wire ce_vb_all_1 = ce_step_b[1] || (st_is_close_r[9] && (!vb_valid_r[1] || vb_ready));
-	(* keep = "true" *) wire ce_p_emit_0 = (st_is_send_r[10] && (!vb_valid_r[6] || vb_ready) && carry_z_r[10] && in_v_r[10] && !in_rst_r[10] && !(in_inst_ne_r[10] && (cnt_1 != 2'd0)) && !(lane_early_b[10] && (cnt_1 == 2'd0))) && g_emit_b[1];
-	(* keep = "true" *) wire ce_p_emit_1 = (st_is_send_r[14] && (!vb_valid_r[4] || vb_ready) && carry_z_r[14] && in_v_r[14] && !in_rst_r[14] && !(in_inst_ne_r[14] && (cnt_3 != 2'd0)) && !(lane_early_b[14] && (cnt_3 == 2'd0))) && g_emit_b[2];
-	(* keep = "true" *) wire ce_a_lane = (st_is_close_r[10] && (!vb_valid_r[6] || vb_ready)) || ((st_is_send_r[14] && (!vb_valid_r[4] || vb_ready) && carry_z_r[14] && in_v_r[14] && !in_rst_r[14] && !(in_inst_ne_r[14] && (cnt_3 != 2'd0)) && !(lane_early_b[14] && (cnt_3 == 2'd0))) && g_wa_sh_w);
-	(* keep = "true" *) wire ce_b_lane = (st_is_close_r[11] && (!vb_valid_r[7] || vb_ready)) || ((st_is_send_r[15] && (!vb_valid_r[5] || vb_ready) && carry_z_r[15] && in_v_r[15] && !in_rst_r[15] && !(in_inst_ne_r[15] && (cnt_3 != 2'd0)) && !(lane_early_b[15] && (cnt_3 == 2'd0))) && g_wb_w);
+	wire ce_p_emit_0 = (st_is_send_r[10] && (!vb_valid_r[6] || vb_ready) && carry_z_r[10] && in_v_r[10] && !in_rst_r[10] && !(in_inst_ne_r[10] && (cnt_1 != 2'd0)) && !(lane_early_b[10] && (cnt_1 == 2'd0))) && g_emit_b[1];
+	wire ce_p_emit_1 = (st_is_send_r[14] && (!vb_valid_r[4] || vb_ready) && carry_z_r[14] && in_v_r[14] && !in_rst_r[14] && !(in_inst_ne_r[14] && (cnt_3 != 2'd0)) && !(lane_early_b[14] && (cnt_3 == 2'd0))) && g_emit_b[2];
+	wire ce_a_lane = (st_is_close_r[10] && (!vb_valid_r[6] || vb_ready)) || ((st_is_send_r[14] && (!vb_valid_r[4] || vb_ready) && carry_z_r[14] && in_v_r[14] && !in_rst_r[14] && !(in_inst_ne_r[14] && (cnt_3 != 2'd0)) && !(lane_early_b[14] && (cnt_3 == 2'd0))) && g_wa_sh_w);
+	wire ce_b_lane = (st_is_close_r[11] && (!vb_valid_r[7] || vb_ready)) || ((st_is_send_r[15] && (!vb_valid_r[5] || vb_ready) && carry_z_r[15] && in_v_r[15] && !in_rst_r[15] && !(in_inst_ne_r[15] && (cnt_3 != 2'd0)) && !(lane_early_b[15] && (cnt_3 == 2'd0))) && g_wb_w);
 
 	wire [3:0] ce_vb_idx_b, ce_vb_inst_b;
 	wire [3:0] ce_sg_idx_b, ce_sg_inst_b;
@@ -1164,40 +1164,40 @@ module atg_vf_asm (
 	`include "atg1_regs.vh"
 
 	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	/* STATE: TOPOLOGY 0x020, INDEX_FORMAT 0x022, VERTEX_OFFSET 0x028, PROVOKING 0x05D. */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] s_topo_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] s_topo_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] s_topo_2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] s_topo_3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [2:0] s_topo_4;
 	reg s_ind;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg s_last_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg s_last_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg s_last_2;
 	reg [31:0] s_voff;
@@ -1214,9 +1214,9 @@ module atg_vf_asm (
 	generate
 		for (gb = 0; gb < 2; gb = gb + 1) begin : g_st_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_vo (.O(we_voff_b[gb]), .I0(we_voff));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_si (.O(s_ind_b[gb]),   .I0(s_ind));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign we_voff_b[gb] = we_voff;
@@ -1288,21 +1288,21 @@ module atg_vf_asm (
 	generate
 		for (gb = 0; gb < 2; gb = gb + 1) begin : g_sk_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_c0i (.O(ce_sk0_idx_b[gb]),   .I0(ce_sk0));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_c0n (.O(ce_sk0_inst_b[gb]),  .I0(ce_sk0));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s0i (.O(sel_sk0_idx_b[gb]),  .I0(sk1_v));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_s0n (.O(sel_sk0_inst_b[gb]), .I0(sk1_v));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_c1i (.O(ce_sk1_idx_b[gb]),   .I0(ce_sk1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_c1n (.O(ce_sk1_inst_b[gb]),  .I0(ce_sk1));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_cii (.O(ce_in_idx_b[gb]),    .I0(ce_in));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_cin (.O(ce_in_inst_b[gb]),   .I0(ce_in));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_sk0_idx_b[gb] = ce_sk0;
@@ -1344,11 +1344,11 @@ module atg_vf_asm (
 	reg st_is_wait;
 	reg st_is_go;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg st_is_prims;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg st_is_prims_1;
 	reg fin;	/* this warp is the draw's last */
@@ -1356,15 +1356,15 @@ module atg_vf_asm (
 	/* Assembly: up to two earlier vertices of the open primitive, strip or fan
 	 * (A older, or the fan's centre; B newer), their lanes in this warp. */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [1:0] cnt_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [1:0] cnt_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [1:0] cnt_2;
 	reg [31:0] a_idx, a_inst, b_idx, b_inst, cur_inst;
@@ -1372,15 +1372,15 @@ module atg_vf_asm (
 	reg par;	/* strip: odd triangle */
 
 	/* Precomputed 32-bit inequality sk0_inst != cur_inst (3 LUT levels into FF in_inst_ne) */
-	(* keep = "true" *) wire [10:0] sk_ne_p;
+	wire [10:0] sk_ne_p;
 	generate
 		for (gb = 0; gb < 10; gb = gb + 1) begin : g_skne_p
 			assign sk_ne_p[gb] = (sk0_inst[3*gb +: 3] != cur_inst[3*gb +: 3]);
 		end
 	endgenerate
 	assign sk_ne_p[10] = (sk0_inst[31:30] != cur_inst[31:30]);
-	(* keep = "true" *) wire sk_ne_lo = |sk_ne_p[5:0];
-	(* keep = "true" *) wire sk_ne_hi = |sk_ne_p[10:6];
+	wire sk_ne_lo = |sk_ne_p[5:0];
+	wire sk_ne_hi = |sk_ne_p[10:6];
 	wire sk_inst_ne = sk_ne_lo || sk_ne_hi;
 
 	/* The warp. */
@@ -1398,9 +1398,9 @@ module atg_vf_asm (
 	reg [4:0] sg_lane;
 
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_l0_0 (.O(lane0_b[0]), .I0(lane[0]));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_l0_1 (.O(lane0_b[1]), .I0(lane[0]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign lane0_b[0] = lane[0];
@@ -1413,15 +1413,15 @@ module atg_vf_asm (
 	/* The open primitive (its free flags not final) and the warp's list. */
 	reg p_v;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [14:0] p_l_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [14:0] p_l_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [14:0] p_l_2;
 	reg [2:0] p_fa, p_fl;
@@ -1429,31 +1429,31 @@ module atg_vf_asm (
 	reg [12:0] f_mem_hi [0:31];
 	reg [21:0] f_head_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg g_emit_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_wp_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_wp_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_wp_c;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_rp_0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_rp_1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	reg [4:0] f_rp_c;
 	reg [5:0] f_n;
@@ -1468,9 +1468,9 @@ module atg_vf_asm (
 	generate
 		for (gb = 0; gb < 5; gb = gb + 1) begin : g_l_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_lg0 (.O(L_g0[gb]), .I0(L[gb]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_lg1 (.O(L_g1[gb]), .I0(L[gb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign L_g0[gb] = L[gb];
@@ -1489,30 +1489,30 @@ module atg_vf_asm (
 	 * cnt == 2 for tris/strip/fan), the mux selects depend ONLY on 5 FF bits:
 	 * s_topo_0[2:0], s_last_0, and par (1 LUT5 each, fanout 5 each).
 	 */
-	(* keep = "true" *) wire g0_sel_a = !s_last_0 &&
+	wire g0_sel_a = !s_last_0 &&
 		(s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP || s_topo_0 == T_TRIS || s_topo_0 == T_STRIP);
-	(* keep = "true" *) wire g0_sel_b = !s_last_0 && (s_topo_0 == T_FAN);
+	wire g0_sel_b = !s_last_0 && (s_topo_0 == T_FAN);
 
-	(* keep = "true" *) wire g1_sel_a = s_last_0 &&
+	wire g1_sel_a = s_last_0 &&
 		(s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP || s_topo_0 == T_TRIS ||
 		 (s_topo_0 == T_STRIP && !par) || s_topo_0 == T_FAN);
-	(* keep = "true" *) wire g1_sel_b =
+	wire g1_sel_b =
 		(s_topo_0 == T_TRIS && !s_last_0) ||
 		(s_topo_0 == T_STRIP && (s_last_0 ? par : !par));
 
-	(* keep = "true" *) wire g2_sel_a =
+	wire g2_sel_a =
 		((s_topo_0 == T_LINES || s_topo_0 == T_LSTRIP) && s_last_0) ||
 		(s_topo_0 == T_STRIP && s_last_0 && par) ||
 		(s_topo_0 == T_FAN && !s_last_0);
-	(* keep = "true" *) wire g2_sel_b =
+	wire g2_sel_b =
 		(s_topo_0 == T_TRIS && s_last_0) ||
 		(s_topo_0 == T_STRIP && (s_last_0 ^ par)) ||
 		(s_topo_0 == T_FAN && s_last_0);
 
-	(* keep = "true" *) wire [4:0] g0 = g0_sel_a ? a_lane : (g0_sel_b ? b_lane : L_g0);
-	(* keep = "true" *) wire [4:0] g1 = g1_sel_a ? a_lane : (g1_sel_b ? b_lane : L_g0);
-	(* keep = "true" *) wire [4:0] g2 = g2_sel_a ? a_lane : (g2_sel_b ? b_lane : L_g1);
-	(* keep = "true" *) wire [14:0] g_l_w = {g2, g1, g0};
+	wire [4:0] g0 = g0_sel_a ? a_lane : (g0_sel_b ? b_lane : L_g0);
+	wire [4:0] g1 = g1_sel_a ? a_lane : (g1_sel_b ? b_lane : L_g0);
+	wire [4:0] g2 = g2_sel_a ? a_lane : (g2_sel_b ? b_lane : L_g1);
+	wire [14:0] g_l_w = {g2, g1, g0};
 
 	wire [1:0] g_cnt =
 		(s_topo_1 == T_LINES)  ? {1'b0, cnt_0 == 2'd0} :
@@ -1522,15 +1522,15 @@ module atg_vf_asm (
 		2'd0;
 
 	/* Direct 1-LUT decode from FFs s_topo_2 and cnt_2 */
-	(* keep = "true" *) wire g_wa_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
+	wire g_wa_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_LSTRIP) ||
 		((s_topo_2 == T_TRIS || s_topo_2 == T_STRIP || s_topo_2 == T_FAN) && cnt_2 == 2'd0);
-	(* keep = "true" *) wire g_wa_sh_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
+	wire g_wa_sh_w = (s_topo_2 == T_LINES && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_LSTRIP) ||
 		(s_topo_2 == T_TRIS && cnt_2 == 2'd0) ||
 		(s_topo_2 == T_STRIP && (cnt_2 == 2'd0 || cnt_2 == 2'd2)) ||
 		(s_topo_2 == T_FAN && cnt_2 == 2'd0);
-	(* keep = "true" *) wire g_wb_w = (s_topo_2 == T_TRIS && cnt_2 == 2'd1) ||
+	wire g_wb_w = (s_topo_2 == T_TRIS && cnt_2 == 2'd1) ||
 		((s_topo_2 == T_STRIP || s_topo_2 == T_FAN) && cnt_2 != 2'd0);
 	function emit_of;
 		input [2:0] tp;
@@ -1544,14 +1544,14 @@ module atg_vf_asm (
 	endfunction
 	wire g_emit_w = g_emit_r;
 
-	(* keep = "true" *) wire [2:0] g_fa_w =
+	wire [2:0] g_fa_w =
 		(s_topo_3 == T_LINES)  ? 3'b011 :
 		(s_topo_3 == T_LSTRIP) ? (s_last_2 ? 3'b010 : 3'b001) :
 		(s_topo_3 == T_TRIS)   ? 3'b111 :
 		(s_topo_3 == T_STRIP)  ? (!s_last_2 ? 3'b001 : (par ? 3'b100 : 3'b010)) :
 		(s_topo_3 == T_FAN)    ? (s_last_2 ? 3'b100 : 3'b001) :
 		3'b001;
-	(* keep = "true" *) wire [2:0] g_fl_w =
+	wire [2:0] g_fl_w =
 		(s_topo_3 == T_LSTRIP) ? (s_last_2 ? 3'b001 : 3'b010) :
 		(s_topo_3 == T_STRIP)  ? (!s_last_2 ? 3'b110 : (par ? 3'b011 : 3'b101)) :
 		(s_topo_3 == T_FAN)    ? (s_last_2 ? 3'b011 : 3'b110) :
@@ -1567,7 +1567,7 @@ module atg_vf_asm (
 	wire s_put = s_go && !in_rst && !inst_chg && !early;
 	wire s_put_ctrl;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 	LUT1 #(.INIT(2'b10)) u_s_put_ctrl (.O(s_put_ctrl), .I0(s_put));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign s_put_ctrl = s_put;
@@ -1600,14 +1600,14 @@ module atg_vf_asm (
 	wire [17:0] f_top = f_top_ram;
 
 	/* Push the open primitive: superseded (fa) or final (fa | fl). */
-	(* keep = "true" *) wire send_push_cond = in_rst || inst_chg || (!early && g_emit_w);
-	(* keep = "true" *) wire p_push_raw = p_v && ((s_go && send_push_cond) || (st_is_close && vfree));
+	wire send_push_cond = in_rst || inst_chg || (!early && g_emit_w);
+	wire p_push_raw = p_v && ((s_go && send_push_cond) || (st_is_close && vfree));
 	wire p_final = seg_end || st_is_close;
 	wire [2:0] p_push_b;
 	generate
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_ppush_buf
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_pp (.O(p_push_b[gb]), .I0(p_push_raw));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign p_push_b[gb] = p_push_raw;
@@ -1618,13 +1618,13 @@ module atg_vf_asm (
 	endgenerate
 
 	wire f_pop = st_is_prims_1 && f_n != 6'd0 && (!h_v || h_take);
-	(* keep = "true" *) wire ce_fn = p_push_raw || f_pop;
+	wire ce_fn = p_push_raw || f_pop;
 	wire fhd_ld = (st_is_go && (f_n != 6'd0)) || (st_is_prims && (f_n != 6'd0) && (!h_v || h_take) && (f_n != 6'd1));
 	wire fhd_ld_lo, fhd_ld_hi, fhd_ld_rp;
 `ifdef SYNTH_KINTEX7
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_fhd_lo (.O(fhd_ld_lo), .I0(fhd_ld));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_fhd_hi (.O(fhd_ld_hi), .I0(fhd_ld));
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_fhd_rp (.O(fhd_ld_rp), .I0(fhd_ld));
+	LUT1 #(.INIT(2'b10)) u_fhd_lo (.O(fhd_ld_lo), .I0(fhd_ld));
+	LUT1 #(.INIT(2'b10)) u_fhd_hi (.O(fhd_ld_hi), .I0(fhd_ld));
+	LUT1 #(.INIT(2'b10)) u_fhd_rp (.O(fhd_ld_rp), .I0(fhd_ld));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign fhd_ld_lo = fhd_ld;
 	assign fhd_ld_hi = fhd_ld;
@@ -1653,15 +1653,15 @@ module atg_vf_asm (
 	wire [31:0] pl_used;
 	generate
 		for (gb = 0; gb < 16; gb = gb + 1) begin : g_pl_used_lo
-			(* keep = "true" *) wire m0 = (p_l_0[4:0]   == gb[4:0]);
-			(* keep = "true" *) wire m1 = (p_l_0[9:5]   == gb[4:0]);
-			(* keep = "true" *) wire m2 = (p_l_0[14:10] == gb[4:0]);
+			wire m0 = (p_l_0[4:0]   == gb[4:0]);
+			wire m1 = (p_l_0[9:5]   == gb[4:0]);
+			wire m2 = (p_l_0[14:10] == gb[4:0]);
 			assign pl_used[gb] = m0 || m1 || m2;
 		end
 		for (gb = 16; gb < 32; gb = gb + 1) begin : g_pl_used_hi
-			(* keep = "true" *) wire m0 = (p_l_1[4:0]   == gb[4:0]);
-			(* keep = "true" *) wire m1 = (p_l_1[9:5]   == gb[4:0]);
-			(* keep = "true" *) wire m2 = (p_l_1[14:10] == gb[4:0]);
+			wire m0 = (p_l_1[4:0]   == gb[4:0]);
+			wire m1 = (p_l_1[9:5]   == gb[4:0]);
+			wire m2 = (p_l_1[14:10] == gb[4:0]);
 			assign pl_used[gb] = m0 || m1 || m2;
 		end
 	endgenerate
@@ -1684,27 +1684,27 @@ module atg_vf_asm (
 	wire ce_used_all = alloc_gnt || u_add_v;
 	wire ce_vlmask_all = st_is_wait && conv_done;
 	wire ce_hvtx_all = f_pop;
-	(* keep = "true" *) wire ce_p_emit = s_put && g_emit_w;
-	(* keep = "true" *) wire ce_a_lane = (st_is_close && vfree) || (s_put && g_wa_sh_w);
-	(* keep = "true" *) wire ce_b_lane = (st_is_close && vfree) || (s_put && g_wb_w);
+	wire ce_p_emit = s_put && g_emit_w;
+	wire ce_a_lane = (st_is_close && vfree) || (s_put && g_wa_sh_w);
+	wire ce_b_lane = (st_is_close && vfree) || (s_put && g_wb_w);
 
 	wire [1:0] ce_vb_idx_b, ce_vb_inst_b;
 	wire [1:0] ce_sg_idx_b, ce_sg_inst_b, sel_cput_idx_b, sel_cput_inst_b, sel_l0_idx_b, sel_l0_inst_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	wire [1:0] ce_a_idx_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	wire [1:0] ce_a_inst_b;
 	wire [1:0] sel_gwa_idx_b, sel_gwa_inst_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	wire [1:0] ce_b_idx_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	wire [1:0] ce_b_inst_b;
 	wire [1:0] ce_cur_inst_b;
@@ -1712,7 +1712,7 @@ module atg_vf_asm (
 	wire [1:0] ce_vlmask_b;
 	wire [1:0] ce_hvtx_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+	
 `endif
 	wire [2:0] ce_pl_b;
 
@@ -1726,35 +1726,35 @@ module atg_vf_asm (
 			assign ce_b_idx_b[gb]  = s_put && g_wb_w;
 			assign ce_b_inst_b[gb] = s_put && g_wb_w;
 `ifdef SYNTH_KINTEX7
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_vbi (.O(ce_vb_idx_b[gb]),     .I0(ce_vb_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_vbn (.O(ce_vb_inst_b[gb]),    .I0(ce_vb_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_sgi (.O(ce_sg_idx_b[gb]),     .I0(ce_step));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_sgn (.O(ce_sg_inst_b[gb]),    .I0(ce_step));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_sci (.O(sel_cput_idx_b[gb]),  .I0(c_put));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_scn (.O(sel_cput_inst_b[gb]), .I0(c_put));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_sli (.O(sel_l0_idx_b[gb]),    .I0(lane0_b[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_sln (.O(sel_l0_inst_b[gb]),   .I0(lane0_b[1]));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_gwi (.O(sel_gwa_idx_b[gb]),   .I0(g_wa_w));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_gwn (.O(sel_gwa_inst_b[gb]),  .I0(g_wa_w));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ci  (.O(ce_cur_inst_b[gb]),   .I0(s_put));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_us  (.O(ce_used_b[gb]),       .I0(ce_used_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_usc (.O(sel_used_clr_b[gb]),  .I0(alloc_gnt));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_vlm (.O(ce_vlmask_b[gb]),     .I0(ce_vlmask_all));
-			(* KEEP = "TRUE", DONT_TOUCH = "TRUE" *)
+			
 			LUT1 #(.INIT(2'b10)) u_hvx (.O(ce_hvtx_b[gb]),       .I0(ce_hvtx_all));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ce_vb_idx_b[gb] = ce_vb_all;
@@ -1794,8 +1794,8 @@ module atg_vf_asm (
 
 	wire p_final_fast = st_is_close || in_rst || inst_chg;
 	wire [21:0] f_wdata_ord = {p_final_fast, p_fl, p_fa, p_l_2};
-	(* keep = "true" *) wire f_mem_we_lo = p_v && !f_n[5] && (st_is_send || st_is_close);
-	(* keep = "true" *) wire f_mem_we_hi = p_v && !f_n[5] && (st_is_send || st_is_close);
+	wire f_mem_we_lo = p_v && !f_n[5] && (st_is_send || st_is_close);
+	wire f_mem_we_hi = p_v && !f_n[5] && (st_is_send || st_is_close);
 	wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 
 	always @(posedge clk) begin
