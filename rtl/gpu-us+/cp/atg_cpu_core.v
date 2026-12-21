@@ -1,4 +1,5 @@
-`ifdef SYNTH_ASIC
+`define CPU_2CYC_MEM
+`ifdef CPU_2CYC_MEM
 /*
  * Amaterrace GPU
  * Copyright (C) 2026 Awe Morris
@@ -149,7 +150,7 @@ module atg_cpu_core #(
 	reg [31:0] pc_d;	/* address of the instruction in D (d_inst) */
 	reg [31:0] pc_d4;
 	reg d_vld;
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	reg f2_vld, f2_hold_v, d_skid_v;
 	reg [32:0] f2_vld_b;
 	reg [38:0] f2_hold_v_b;
@@ -249,7 +250,7 @@ module atg_cpu_core #(
 	reg [31:0] rf [0:31];
 
 	/* D: register read, with the value W writes in this cycle. */
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	wire [31:0] d_inst = {
 		d_skid_v_b[3] ? d_skid_inst[31:24] : i_rdata[31:24],
 		d_skid_v_b[2] ? d_skid_inst[23:16] : i_rdata[23:16],
@@ -531,7 +532,7 @@ module atg_cpu_core #(
 	reg [7:0] irq_r_b, in_irq_b;
 	reg alu_s1_r, alu_s2_r;
 	reg [31:0] alu_a_r, alu_b_r, alu_y_r;
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	wire [4:0] sh_b_l = alu_b_sel_imm_b_r[4] ? alu_b_imm_e[4:0] : (fwd2_e4 ? w_val[4:0] : rs2_e[4:0]);
 	wire [4:0] sh_b_r = alu_b_sel_imm_b_r[5] ? alu_b_imm_e[4:0] : (fwd2_e5 ? w_val[4:0] : rs2_e[4:0]);
 	reg [4:0] sh_l_r [0:7];
@@ -652,7 +653,7 @@ module atg_cpu_core #(
 	wire md_busy, md_done;
 	wire [31:0] md_y;
 
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	wire [1:0] d_f3_mp = d_skid_v_b[1] ? d_skid_inst[13:12] : i_rdata[13:12];
 `else
 	wire [1:0] d_f3_mp = d_f3[1:0];
@@ -797,7 +798,7 @@ module atg_cpu_core #(
 				(!faulted_d[DK_IDX] && fast_done_g[DK_IDX / 4]);
 		end
 	endgenerate
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	wire [26:0] d_free_nf_b;
 	wire [31:0] i_en_nf_b;
 	genvar g_df_f;
@@ -822,7 +823,7 @@ module atg_cpu_core #(
 `endif
 
 	assign i_en = !faulted_ctl && i_en_nf;
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 	assign i_addr = {pc_f_io, 2'b00};
 `else
 	assign i_addr = {pc_f[31:2], 2'b00};
@@ -913,7 +914,7 @@ module atg_cpu_core #(
 		if (!rst_n) begin
 			pc_f <= 32'd0;
 			d_vld <= 1'b0;
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 			f2_vld <= 1'b0;
 			f2_hold_v <= 1'b0;
 			d_skid_v <= 1'b0;
@@ -959,7 +960,7 @@ module atg_cpu_core #(
 			d_be <= 4'd0;
 			ea_r <= 2'd0;
 			ea_r_b0 <= 2'd0; ea_r_b1 <= 2'd0; ea_r_b2 <= 2'd0; ea_r_b3 <= 2'd0;
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 			sh_l_r[0] <= 5'd0; sh_l_r[1] <= 5'd0; sh_l_r[2] <= 5'd0; sh_l_r[3] <= 5'd0;
 			sh_l_r[4] <= 5'd0; sh_l_r[5] <= 5'd0; sh_l_r[6] <= 5'd0; sh_l_r[7] <= 5'd0;
 			sh_r_r[0] <= 5'd0; sh_r_r[1] <= 5'd0; sh_r_r[2] <= 5'd0; sh_r_r[3] <= 5'd0;
@@ -1176,7 +1177,7 @@ module atg_cpu_core #(
 			end
 			if (alu_issue_s[2]) alu_b_r[15:0]  <= alu_b[15:0];
 			if (alu_issue_s[3]) alu_b_r[31:16] <= alu_b[31:16];
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 			if (alu_issue_s[4]) begin
 				sh_l_r[0] <= sh_b_l;
 				sh_l_r[1] <= sh_b_l;
@@ -1284,7 +1285,7 @@ module atg_cpu_core #(
 					in_irq_b <= 8'd0;
 				end
 			end else if (take_irq_nf_b[4]) begin
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 				mepc[7:0]  <= is_wfi_mepc_r[0] ? link[7:0]  : pc_e[7:0];
 `else
 				mepc       <= is_wfi ? link : pc_e;
@@ -1296,7 +1297,7 @@ module atg_cpu_core #(
 				in_irq   <= 1'b0;
 				in_irq_b <= 8'd0;
 			end
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 			if (!faulted_e[13] && take_irq_nf_b[5])
 				mepc[15:8]  <= is_wfi_mepc_r[1] ? link[15:8]  : pc_e[15:8];
 			if (!faulted_e[10] && take_irq_nf_b[7])
@@ -1373,7 +1374,7 @@ module atg_cpu_core #(
 				e_vld_d[27:25] <= 3'd0;
 			end
 			/* F and D: flattened next-PC + 1- or 2-cycle IMEM pipeline. */
-`ifdef SYNTH_ASIC
+`ifdef CPU_2CYC_MEM
 			if (faulted_f[0]) begin
 				if (jump_taken_pend_b[0]) begin
 					f2_vld    <= 1'b0;
@@ -1825,7 +1826,7 @@ module atg_cpu_core #(
 	integer rpi_d;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-`ifndef SYNTH_ASIC
+`ifndef CPU_2CYC_MEM
 			pc_d            <= 32'd0;
 			pc_d4           <= 32'd0;
 `endif
@@ -1944,7 +1945,7 @@ module atg_cpu_core #(
 			w_val_ra        <= 32'd0;
 			w_val_rb        <= 32'd0;
 		end else begin
-`ifndef SYNTH_ASIC
+`ifndef CPU_2CYC_MEM
 			if (i_en) begin
 				pc_d  <= pc_f;
 				pc_d4 <= pc_f_4;
@@ -2162,7 +2163,7 @@ module atg_cpu_core #(
 	assign curr_in_irq = in_irq;
 	assign curr_faulted = faulted;
 
-`ifndef SYNTH_ASIC
+`ifndef CPU_2CYC_MEM
 	wire unused_rf_b = &{1'b0, w_wen_ra, w_wen_rb, w_rd_ra[0], w_rd_ra[1], w_rd_ra[2], w_rd_ra[3],
 		w_rd_ra[4], w_rd_ra[5], w_rd_ra[6], w_rd_ra[7], w_rd_rb[0], w_rd_rb[1], w_rd_rb[2], w_rd_rb[3],
 		w_rd_rb[4], w_rd_rb[5], w_rd_rb[6], w_rd_rb[7], w_val_ra, w_val_rb,

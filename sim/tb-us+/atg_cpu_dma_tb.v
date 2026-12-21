@@ -113,8 +113,8 @@ module atg_cpu_dma_harness #(
 	function [31:0] dmem_word;
 		input integer a;
 		begin
-			dmem_word = {mem.g_dmem_col[3].dmem_b[a], mem.g_dmem_col[2].dmem_b[a],
-				mem.g_dmem_col[1].dmem_b[a], mem.g_dmem_col[0].dmem_b[a]};
+			dmem_word = {mem.g_dmem_1b.g_dmem_col[3].dmem_b[a], mem.g_dmem_1b.g_dmem_col[2].dmem_b[a],
+				mem.g_dmem_1b.g_dmem_col[1].dmem_b[a], mem.g_dmem_1b.g_dmem_col[0].dmem_b[a]};
 		end
 	endfunction
 
@@ -122,10 +122,10 @@ module atg_cpu_dma_harness #(
 		input integer a;
 		input [31:0] v;
 		begin
-			mem.g_dmem_col[0].dmem_b[a] = v[7:0];
-			mem.g_dmem_col[1].dmem_b[a] = v[15:8];
-			mem.g_dmem_col[2].dmem_b[a] = v[23:16];
-			mem.g_dmem_col[3].dmem_b[a] = v[31:24];
+			mem.g_dmem_1b.g_dmem_col[0].dmem_b[a] = v[7:0];
+			mem.g_dmem_1b.g_dmem_col[1].dmem_b[a] = v[15:8];
+			mem.g_dmem_1b.g_dmem_col[2].dmem_b[a] = v[23:16];
+			mem.g_dmem_1b.g_dmem_col[3].dmem_b[a] = v[31:24];
 		end
 	endtask
 	reg [31:0] w;
@@ -267,7 +267,7 @@ module atg_cpu_dma_harness #(
 				amem[i][32 * j +: 32] = {i[15:0], j[7:0], 8'hA5} ^ (LB << 24);
 		for (i = 0; i < 1024; i = i + 1) begin
 			dmem_set(i, 32'hD0D0_0000 + i);
-			mem.imem[i] = 32'h1111_0000 + i;
+			mem.g_imem_1b.imem[i] = 32'h1111_0000 + i;
 		end
 		repeat (3) @(negedge clk);
 		rst_n = 1'b1;
@@ -345,8 +345,8 @@ module atg_cpu_dma_harness #(
 		end
 		for (i = 0; i < 1024; i = i + 1) begin
 			w = (i < 5 * WPL + 3) ? aword(300 + i / WPL, i % WPL) : 32'h1111_0000 + i;
-			if (mem.imem[i] !== w) begin
-				$display("FAIL LB=%0d load: imem[%0d] %h want %h", LB, i, mem.imem[i], w);
+			if (mem.g_imem_1b.imem[i] !== w) begin
+				$display("FAIL LB=%0d load: imem[%0d] %h want %h", LB, i, mem.g_imem_1b.imem[i], w);
 				errors = errors + 1;
 			end
 		end

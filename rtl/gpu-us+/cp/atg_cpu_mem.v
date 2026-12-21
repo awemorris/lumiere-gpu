@@ -240,92 +240,269 @@ module atg_cpu_mem #(
 	assign x_rdata[15:0]  = x_was_imem_lo ? 16'd0 : x_word[15:0];
 	assign x_rdata[31:16] = x_was_imem_hi ? 16'd0 : x_word[31:16];
 `else
-	reg [31:0] imem [0:IMEM_WORDS-1];
-
-	initial begin
-		if (IMEM_INIT != "")
-			$readmemh(IMEM_INIT, imem);
-	end
-
 	wire [IW-1:0] ia = i_addr[IW+1:2];
 	wire [IW-1:0] xia = x_addr[IW+1:2];
 	wire [DW-1:0] da = d_addr[DW+1:2];
 	wire [DW-1:0] xda = x_addr[DW+1:2];
 
-	/* IMEM port A: fetch. */
-	always @(posedge clk) begin
-		if (i_en)
-			i_rdata <= imem[ia];
+	/* IMEM port A: fetch (2-cycle BRAM + output register, hold while disabled). */
+	reg i_en_d1;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			i_en_d1 <= 1'b0;
+		else
+			i_en_d1 <= i_en;
 	end
 
-	/* IMEM port B: DMA writes. */
-	always @(posedge clk) begin
-		if (x_en && x_imem && x_we)
-			imem[xia] <= x_wdata;
-	end
+	generate
+		if (IMEM_WORDS <= 4096) begin : g_imem_1b
+			(* ram_style = "block" *) reg [31:0] imem [0:IMEM_WORDS-1];
+			reg [31:0] imem_q;
+
+			if (IMEM_INIT != "") begin : g_init_i
+				initial $readmemh(IMEM_INIT, imem);
+			end
+
+			always @(posedge clk) begin
+				if (i_en)
+					imem_q <= imem[ia];
+				if (i_en_d1)
+					i_rdata <= imem_q;
+			end
+
+			always @(posedge clk) begin
+				if (x_en && x_imem && x_we)
+					imem[xia] <= x_wdata;
+			end
+		end else begin : g_imem_mb
+			localparam integer IBANK_WORDS = 4096;
+			localparam integer N_IBANKS    = (IMEM_WORDS + IBANK_WORDS - 1) / IBANK_WORDS;
+			localparam integer IB_W        = $clog2(N_IBANKS);
+			localparam integer ISUB_W      = 12;
+
+			wire [ISUB_W-1:0] ia_sub  = ia[ISUB_W-1:0];
+			wire [ISUB_W-1:0] xia_sub = xia[ISUB_W-1:0];
+			wire [IB_W-1:0]   ia_bnk  = ia[IW-1:ISUB_W];
+			wire [IB_W-1:0]   xia_bnk = xia[IW-1:ISUB_W];
+
+			reg [IB_W-1:0] ia_bnk_d1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					ia_bnk_d1 <= {IB_W{1'b0}};
+				else if (i_en)
+					ia_bnk_d1 <= ia_bnk;
+			end
+
+			wire [31:0] imem_q [0:N_IBANKS-1];
+			genvar gib;
+			for (gib = 0; gib < N_IBANKS; gib = gib + 1) begin : g_imem_bank
+				(* ram_style = "block" *) reg [31:0] imem_b [0:IBANK_WORDS-1];
+				reg [31:0] imem_qr;
+
+				if (IMEM_INIT != "") begin : g_init_ib
+					reg [31:0] img [0:IMEM_WORDS-1];
+					integer init_k;
+					initial begin
+						$readmemh(IMEM_INIT, img);
+						for (init_k = 0; init_k < IBANK_WORDS; init_k = init_k + 1) begin
+							if (gib * IBANK_WORDS + init_k < IMEM_WORDS)
+								imem_b[init_k] = img[gib * IBANK_WORDS + init_k];
+						end
+					end
+				end
+
+				always @(posedge clk) begin
+					if (i_en && (ia_bnk == gib[IB_W-1:0]))
+						imem_qr <= imem_b[ia_sub];
+				end
+
+				always @(posedge clk) begin
+					if (x_en && x_imem && x_we && (xia_bnk == gib[IB_W-1:0]))
+						imem_b[xia_sub] <= x_wdata;
+				end
+
+				assign imem_q[gib] = imem_qr;
+			end
+
+			always @(posedge clk) begin
+				if (i_en_d1)
+					i_rdata <= imem_q[ia_bnk_d1];
+			end
+		end
+	endgenerate
 
 	/*
-	 * DMEM: four 8-bit columns, each a true dual-port block RAM with one
-	 * always block per port (port A: data, byte write enable d_we[k];
-	 * port B: DMA, whole words).  The columns are initialised straight from
-	 * their own $readmemh files (DMEM_INIT_Bk, one byte per line); a 32-bit
-	 * image (DMEM_INIT) is split into the columns only when DMEM_INIT_B0
-	 * is empty.
+	 * DMEM: four 8-bit columns, each a true dual-port block RAM (port A 2-cycle, port B 1-cycle).
 	 */
-	reg [31:0] x_word;
+	reg [31:0] d_q, x_word;
+	reg d_en_d1;
 	reg x_was_imem;
 
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+		if (!rst_n) begin
+			d_en_d1    <= 1'b0;
 			x_was_imem <= 1'b0;
-		else if (x_en)
-			x_was_imem <= x_imem;
+		end else begin
+			d_en_d1    <= d_en;
+			if (x_en)
+				x_was_imem <= x_imem;
+		end
 	end
 
 	genvar gk;
 	generate
-		for (gk = 0; gk < 4; gk = gk + 1) begin : g_dmem_col
-			(* ram_style = "block" *) reg [7:0] dmem_b [0:DMEM_WORDS-1];
+		if (DMEM_WORDS <= 4096) begin : g_dmem_1b
+			for (gk = 0; gk < 4; gk = gk + 1) begin : g_dmem_col
+				(* ram_style = "block" *) reg [7:0] dmem_b [0:DMEM_WORDS-1];
 
-			if (DMEM_INIT_B0 != "") begin : g_init_col
-				if (gk == 0) begin : g_b0
-					initial $readmemh(DMEM_INIT_B0, dmem_b);
+				if (DMEM_INIT_B0 != "") begin : g_init_col
+					if (gk == 0) begin : g_b0
+						initial $readmemh(DMEM_INIT_B0, dmem_b);
+					end
+					if (gk == 1 && DMEM_INIT_B1 != "") begin : g_b1
+						initial $readmemh(DMEM_INIT_B1, dmem_b);
+					end
+					if (gk == 2 && DMEM_INIT_B2 != "") begin : g_b2
+						initial $readmemh(DMEM_INIT_B2, dmem_b);
+					end
+					if (gk == 3 && DMEM_INIT_B3 != "") begin : g_b3
+						initial $readmemh(DMEM_INIT_B3, dmem_b);
+					end
+				end else if (DMEM_INIT != "") begin : g_init_word
+					reg [31:0] img [0:DMEM_WORDS-1];
+					integer init_k;
+					initial begin
+						$readmemh(DMEM_INIT, img);
+						for (init_k = 0; init_k < DMEM_WORDS; init_k = init_k + 1)
+							dmem_b[init_k] = img[init_k][gk*8 +: 8];
+					end
 				end
-				if (gk == 1 && DMEM_INIT_B1 != "") begin : g_b1
-					initial $readmemh(DMEM_INIT_B1, dmem_b);
+
+				always @(posedge clk) begin
+					if (d_en) begin
+						d_q[gk*8 +: 8] <= dmem_b[da];
+						if (d_we[gk])
+							dmem_b[da] <= d_wdata[gk*8 +: 8];
+					end
+					if (d_en_d1)
+						d_rdata[gk*8 +: 8] <= d_q[gk*8 +: 8];
 				end
-				if (gk == 2 && DMEM_INIT_B2 != "") begin : g_b2
-					initial $readmemh(DMEM_INIT_B2, dmem_b);
+
+				always @(posedge clk) begin
+					if (x_en && !x_imem) begin
+						x_word[gk*8 +: 8] <= dmem_b[xda];
+						if (x_we)
+							dmem_b[xda] <= x_wdata[gk*8 +: 8];
+					end
 				end
-				if (gk == 3 && DMEM_INIT_B3 != "") begin : g_b3
-					initial $readmemh(DMEM_INIT_B3, dmem_b);
-				end
-			end else if (DMEM_INIT != "") begin : g_init_word
-				reg [31:0] img [0:DMEM_WORDS-1];
-				integer init_k;
-				initial begin
-					$readmemh(DMEM_INIT, img);
-					for (init_k = 0; init_k < DMEM_WORDS; init_k = init_k + 1)
-						dmem_b[init_k] = img[init_k][gk*8 +: 8];
+			end
+		end else begin : g_dmem_mb
+			localparam integer DBANK_WORDS = 4096;
+			localparam integer N_DBANKS    = (DMEM_WORDS + DBANK_WORDS - 1) / DBANK_WORDS;
+			localparam integer DB_W        = $clog2(N_DBANKS);
+			localparam integer DSUB_W      = 12;
+
+			wire [DSUB_W-1:0] da_sub  = da[DSUB_W-1:0];
+			wire [DSUB_W-1:0] xda_sub = xda[DSUB_W-1:0];
+			wire [DB_W-1:0]   da_bnk  = da[DW-1:DSUB_W];
+			wire [DB_W-1:0]   xda_bnk = xda[DW-1:DSUB_W];
+
+			reg [DB_W-1:0] da_bnk_d1, xda_bnk_d1;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					da_bnk_d1  <= {DB_W{1'b0}};
+					xda_bnk_d1 <= {DB_W{1'b0}};
+				end else begin
+					if (d_en)
+						da_bnk_d1 <= da_bnk;
+					if (x_en)
+						xda_bnk_d1 <= xda_bnk;
 				end
 			end
 
-			/* DMEM port A: data, byte writes. */
-			always @(posedge clk) begin
-				if (d_en) begin
-					d_rdata[gk*8 +: 8] <= dmem_b[da];
-					if (d_we[gk])
-						dmem_b[da] <= d_wdata[gk*8 +: 8];
+			wire [31:0] dmem_q [0:N_DBANKS-1];
+			wire [31:0] xmem_q [0:N_DBANKS-1];
+			genvar gdb;
+			for (gdb = 0; gdb < N_DBANKS; gdb = gdb + 1) begin : g_dmem_bank
+				for (gk = 0; gk < 4; gk = gk + 1) begin : g_dmem_col
+					(* ram_style = "block" *) reg [7:0] dmem_b [0:DBANK_WORDS-1];
+					reg [7:0] d_qr, x_qr;
+
+					if (DMEM_INIT_B0 != "") begin : g_init_col
+						reg [7:0] img_c [0:DMEM_WORDS-1];
+						integer init_k;
+						if (gk == 0) begin : g_b0
+							initial begin
+								$readmemh(DMEM_INIT_B0, img_c);
+								for (init_k = 0; init_k < DBANK_WORDS; init_k = init_k + 1)
+									if (gdb * DBANK_WORDS + init_k < DMEM_WORDS)
+										dmem_b[init_k] = img_c[gdb * DBANK_WORDS + init_k];
+							end
+						end
+						if (gk == 1 && DMEM_INIT_B1 != "") begin : g_b1
+							initial begin
+								$readmemh(DMEM_INIT_B1, img_c);
+								for (init_k = 0; init_k < DBANK_WORDS; init_k = init_k + 1)
+									if (gdb * DBANK_WORDS + init_k < DMEM_WORDS)
+										dmem_b[init_k] = img_c[gdb * DBANK_WORDS + init_k];
+							end
+						end
+						if (gk == 2 && DMEM_INIT_B2 != "") begin : g_b2
+							initial begin
+								$readmemh(DMEM_INIT_B2, img_c);
+								for (init_k = 0; init_k < DBANK_WORDS; init_k = init_k + 1)
+									if (gdb * DBANK_WORDS + init_k < DMEM_WORDS)
+										dmem_b[init_k] = img_c[gdb * DBANK_WORDS + init_k];
+							end
+						end
+						if (gk == 3 && DMEM_INIT_B3 != "") begin : g_b3
+							initial begin
+								$readmemh(DMEM_INIT_B3, img_c);
+								for (init_k = 0; init_k < DBANK_WORDS; init_k = init_k + 1)
+									if (gdb * DBANK_WORDS + init_k < DMEM_WORDS)
+										dmem_b[init_k] = img_c[gdb * DBANK_WORDS + init_k];
+							end
+						end
+					end else if (DMEM_INIT != "") begin : g_init_word
+						reg [31:0] img [0:DMEM_WORDS-1];
+						integer init_k;
+						initial begin
+							$readmemh(DMEM_INIT, img);
+							for (init_k = 0; init_k < DBANK_WORDS; init_k = init_k + 1)
+								if (gdb * DBANK_WORDS + init_k < DMEM_WORDS)
+									dmem_b[init_k] = img[gdb * DBANK_WORDS + init_k][gk*8 +: 8];
+						end
+					end
+
+					always @(posedge clk) begin
+						if (d_en && (da_bnk == gdb[DB_W-1:0])) begin
+							d_qr <= dmem_b[da_sub];
+							if (d_we[gk])
+								dmem_b[da_sub] <= d_wdata[gk*8 +: 8];
+						end
+					end
+
+					always @(posedge clk) begin
+						if (x_en && !x_imem && (xda_bnk == gdb[DB_W-1:0])) begin
+							x_qr <= dmem_b[xda_sub];
+							if (x_we)
+								dmem_b[xda_sub] <= x_wdata[gk*8 +: 8];
+						end
+					end
+
+					assign dmem_q[gdb][gk*8 +: 8] = d_qr;
+					assign xmem_q[gdb][gk*8 +: 8] = x_qr;
 				end
 			end
 
-			/* DMEM port B: DMA, whole words. */
 			always @(posedge clk) begin
-				if (x_en && !x_imem) begin
-					x_word[gk*8 +: 8] <= dmem_b[xda];
-					if (x_we)
-						dmem_b[xda] <= x_wdata[gk*8 +: 8];
-				end
+				if (d_en_d1)
+					d_rdata <= dmem_q[da_bnk_d1];
+			end
+
+			always @(*) begin
+				x_word = xmem_q[xda_bnk_d1];
+				d_q    = dmem_q[da_bnk_d1];
 			end
 		end
 	endgenerate
