@@ -1,8 +1,12 @@
 GHCI — GPU Host Controller Interface
-====================================
+=====================================
 
-**Version 1.0 Specification, 2026-11-21**
-License: Zlib (the same as the rest of this repository)
+```
+Revision: Version 1.0 Specification Preview 1
+Date:     2026-12-22
+Author:   Awe Morris <awe@noctvm.io>
+License:  Zlib License
+```
 
 GHCI is the single, authoritative host interface specification for conforming
 GPUs and their host drivers.
