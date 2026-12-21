@@ -49,24 +49,24 @@ module atg_tu_cube_sc (
 	reg [31:0] v_p1;
 	reg neg_p1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] sh_p1_lo_r [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] q_mode_p1_r [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] sh_p1_8_r, v_zero_p1_r, sh_gt2_p1_r, k_lt24_p1_r;
 	reg [8:0] k_p1_st0, k_p1_st1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] k_p1_hi_r [0:11];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] k_p1_lo_r [0:26];
 	reg [26:0] m3_p1;
@@ -178,7 +178,7 @@ module atg_tu_cube_sc (
 	wire unused_k_st_hi = &{1'b0, k_p1_st0[8:5], k_p1_st1[8:5]};
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [26:0] q_p2_a0, q_p2_a1, q_p2_b0, q_p2_b1, m3_p2_a0, m3_p2_a1, m3_p2_b0, m3_p2_b1;
 	reg sticky_p2, ng_p2, v_zero_p2;
@@ -220,7 +220,7 @@ module atg_tu_cube_sc (
 	reg [26:0] q_p3, m3_p3, m3_m1_p3;
 	reg sticky_p3, v_zero_p3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] ng_p3_r;
 
@@ -264,7 +264,7 @@ module atg_tu_cube_sc (
 
 	reg [26:0] r_p4, m3_p4;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] zero_r_p4, v_zero_p4_r;
 

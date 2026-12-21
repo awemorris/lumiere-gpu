@@ -36,11 +36,11 @@ module atg_tu_unnorm #(
 
 	reg [31:0] r_tx;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] r_lt_min;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] r_gt_max;
 	always @(posedge clk or negedge rst_n) begin

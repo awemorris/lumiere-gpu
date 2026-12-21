@@ -64,9 +64,9 @@ module atg_tu_tcrd #(
 
 	/* LAT >= 1 pipeline registers */
 	reg signed [29:0] r_nu, r_nv, r_nw;
-	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0, r_un1;
-	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d, r_un1_d;
-	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d2, r_un1_d2;
+	(* srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0, r_un1;
+	(* srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d, r_un1_d;
+	(* srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d2, r_un1_d2;
 	reg signed [26:0] r_fcs, r_fct;
 	reg r_cube, r_unn;
 	reg r_cube_d, r_unn_d;
@@ -176,15 +176,15 @@ module atg_tu_tcrd #(
 	endgenerate
 
 	/* Post-DSP output registers for control and split-mul alignment (when LAT >= 2) */
-	(* keep = "true", equivalent_register_removal = "no", srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d3, r_un1_d3, r_un0_d4, r_un1_d4;
+	(* srl_style = "register", extract_reset = "no" *) reg signed [29:0] r_un0_d3, r_un1_d3, r_un0_d4, r_un1_d4;
 	(* extract_reset = "no" *) reg signed [30:0] r_s2_pu, r_s2_pv, r_s2_pw;
 	(* extract_reset = "no" *) reg signed [27:0] r_s2_qu, r_s2_qv;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0] r_cube_u_b, r_cube_v_b, r_cube_u_b2, r_cube_v_b2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0] r_unn_u_b, r_unn_v_b, r_unn_u_b2, r_unn_v_b2;
 	always @(posedge clk) begin

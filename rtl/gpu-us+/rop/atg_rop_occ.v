@@ -19,7 +19,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_rop_occ (
 	input wire clk,
 	input wire rst_n,
@@ -47,8 +47,8 @@ module atg_rop_occ (
 	genvar gcb;
 	generate
 		for (gcb = 0; gcb < 3; gcb = gcb + 1) begin : g_occ_bufs
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_cbuf (.I0(clear), .O(clear_buf[gcb]));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_rbuf (.I0(rst_n), .O(rst_n_buf[gcb]));
+			LUT1 #(.INIT(2'b10)) u_cbuf (.I0(clear), .O(clear_buf[gcb]));
+			LUT1 #(.INIT(2'b10)) u_rbuf (.I0(rst_n), .O(rst_n_buf[gcb]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE

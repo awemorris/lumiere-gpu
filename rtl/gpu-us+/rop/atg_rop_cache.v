@@ -86,20 +86,20 @@ module atg_rop_cache #(
 `endif
 
 	/* Replicated address & control FFs (<= 8 SRAM banks per copy, <= 7 bits per tag bank) */
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2+1:0] sram_raddr_rep [0:NB_GRP-1];
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2+1:0] sram_waddr_rep [0:NB_GRP-1];
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES-1:0]   sram_we_r;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES*8-1:0] sram_wdata_r;
+	reg [SETS_LOG2+1:0] sram_raddr_rep [0:NB_GRP-1];
+	reg [SETS_LOG2+1:0] sram_waddr_rep [0:NB_GRP-1];
+	reg [LINE_BYTES-1:0]   sram_we_r;
+	reg [LINE_BYTES*8-1:0] sram_wdata_r;
 	wire [LINE_BYTES*8-1:0] sram_rd_q1;
 	reg  [LINE_BYTES*8-1:0] sram_rd_q2;
 
 	localparam integer TW_0 = 7;
 	localparam integer TW_1 = 7;
 	localparam integer TW_2 = (TAG_W > 14) ? (TAG_W - 14) : 1;
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0] tag_raddr_rep [0:WAYS*3-1];
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0] tag_waddr_rep [0:WAYS*3-1];
-	(* keep = "true", dont_touch = "true" *) reg [WAYS*3-1:0]    tag_we_r;
-	(* keep = "true", dont_touch = "true" *) reg [TAG_W-1:0]     tag_wdata_r;
+	reg [SETS_LOG2-1:0] tag_raddr_rep [0:WAYS*3-1];
+	reg [SETS_LOG2-1:0] tag_waddr_rep [0:WAYS*3-1];
+	reg [WAYS*3-1:0]    tag_we_r;
+	reg [TAG_W-1:0]     tag_wdata_r;
 	wire [TAG_W-1:0] tag_rd_q1 [0:WAYS-1];
 	reg  [TAG_W-1:0] tag_rd_q2 [0:WAYS-1];
 
@@ -196,16 +196,16 @@ module atg_rop_cache #(
 		S_REFILL_LATCH = 5'd17;
 
 	/* Free-running 1-cycle input capture registers (port_fo <= 2 on data/addr inputs) */
-	(* keep = "true", dont_touch = "true" *) reg [31:0]             req_addr_d1;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]              req_write_d1_m;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]              req_write_d1_dp;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES-1:0]   req_be_d1;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES*8-1:0] req_wdata_d1;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES*8-1:0] mem_rsp_rdata_d1;
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0]    req_set_d1_t;
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0]    req_set_d1_s [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0]    req_set_d1_m [0:1];
-	(* keep = "true", dont_touch = "true" *) reg [7:0]              mem_rsp_valid_d1;
+	reg [31:0]             req_addr_d1;
+	reg [1:0]              req_write_d1_m;
+	reg [7:0]              req_write_d1_dp;
+	reg [LINE_BYTES-1:0]   req_be_d1;
+	reg [LINE_BYTES*8-1:0] req_wdata_d1;
+	reg [LINE_BYTES*8-1:0] mem_rsp_rdata_d1;
+	reg [SETS_LOG2-1:0]    req_set_d1_t;
+	reg [SETS_LOG2-1:0]    req_set_d1_s [0:3];
+	reg [SETS_LOG2-1:0]    req_set_d1_m [0:1];
+	reg [7:0]              mem_rsp_valid_d1;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			mem_rsp_valid_d1 <= 8'd0;
@@ -228,14 +228,14 @@ module atg_rop_cache #(
 		req_set_d1_m[1]  <= req_addr[LINE_SHIFT+SETS_LOG2-1 : LINE_SHIFT];
 	end
 
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SETS-1:0] cur_set_oh_r, cur_set_oh_mux_r;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SETS-1:0] flush_set_oh_r, flush_set_oh_mux_r;
+	reg [NUM_SETS-1:0] cur_set_oh_r, cur_set_oh_mux_r;
+	reg [NUM_SETS-1:0] flush_set_oh_r, flush_set_oh_mux_r;
 
-	(* keep = "true", dont_touch = "true" *) reg [31:0] cur_req_addr;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES-1:0]   cur_req_be;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES*8-1:0] cur_req_wdata;
-	(* keep = "true", dont_touch = "true" *) reg [TAG_W-1:0] cmp_victim_tag;
-	(* keep = "true", dont_touch = "true" *) reg is_idle_r;
+	reg [31:0] cur_req_addr;
+	reg [LINE_BYTES-1:0]   cur_req_be;
+	reg [LINE_BYTES*8-1:0] cur_req_wdata;
+	reg [TAG_W-1:0] cmp_victim_tag;
+	reg is_idle_r;
 
 	wire [TAG_W-1:0]      cur_tag  = cur_req_addr[31 : LINE_SHIFT+SETS_LOG2];
 	wire [LINE_SHIFT-1:0] byte_off = req_addr[LINE_SHIFT-1:0];
@@ -306,37 +306,37 @@ module atg_rop_cache #(
 	wire [3:0] nxt_dout_m, nxt_dout_b_m, nxt_evout_m, nxt_evout_b_m, nxt_refreq_m, nxt_refill_m, nxt_refill_dp_m;
 	wire [3:0] nxt_flush_init_m, nxt_flush_rd_m, nxt_flush_adv_m, nxt_flush_clr_m;
 	wire [3:0] nxt_act_hit_m, nxt_tag_w2_m;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] st_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [4:0] st_m_b [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [4:0] st_dp_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [4:0] st_dp_b_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [4:0] st_s_m;
-	(* keep = "true", dont_touch = "true" *) reg       is_tag_w0_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       is_tag_w2_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       is_idle_dp_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       is_cmp_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       is_data_w2_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       cur_req_write_hi_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       flush_mode_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       flush_mode_b_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [1:0] flush_sub_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [1:0] flush_sub_b_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       fv_fd_dirty_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       flush_is_last_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       mem_req_valid_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       mem_req_valid_dp_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       cmp_hit_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       cmp_dirty_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       cur_req_write_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg       cur_req_write_dp_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0] cur_v_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0] cur_d_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [2:0]      cur_p_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]      cmp_hit_way_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]      cmp_victim_way_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0] cur_set_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0] flush_set_m [0:3];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]           flush_way_m [0:3];
+	reg [4:0] st_m [0:3];
+	reg [4:0] st_m_b [0:3];
+	reg [4:0] st_dp_m [0:3];
+	reg [4:0] st_dp_b_m [0:3];
+	reg [4:0] st_s_m;
+	reg       is_tag_w0_m [0:3];
+	reg       is_tag_w2_m [0:3];
+	reg       is_idle_dp_m [0:3];
+	reg       is_cmp_m [0:3];
+	reg       is_data_w2_m [0:3];
+	reg       cur_req_write_hi_m [0:3];
+	reg       flush_mode_m [0:3];
+	reg       flush_mode_b_m [0:3];
+	reg [1:0] flush_sub_m [0:3];
+	reg [1:0] flush_sub_b_m [0:3];
+	reg       fv_fd_dirty_m [0:3];
+	reg       flush_is_last_m [0:3];
+	reg       mem_req_valid_m [0:3];
+	reg       mem_req_valid_dp_m [0:3];
+	reg       cmp_hit_m [0:3];
+	reg       cmp_dirty_m [0:3];
+	reg       cur_req_write_m [0:3];
+	reg       cur_req_write_dp_m [0:3];
+	reg [WAYS-1:0] cur_v_m [0:3];
+	reg [WAYS-1:0] cur_d_m [0:3];
+	reg [2:0]      cur_p_m [0:3];
+	reg [1:0]      cmp_hit_way_m [0:3];
+	reg [1:0]      cmp_victim_way_m [0:3];
+	reg [SETS_LOG2-1:0] cur_set_m [0:3];
+	reg [SETS_LOG2-1:0] flush_set_m [0:3];
+	reg [1:0]           flush_way_m [0:3];
 
 	genvar gm_c;
 	generate
@@ -714,10 +714,10 @@ module atg_rop_cache #(
 	for (gs_d = 0; gs_d < 16; gs_d = gs_d + 1) begin : g_dp_slice
 		localparam integer MC = gs_d / 4;
 		integer dg;
-		(* keep = "true", dont_touch = "true" *) reg [3:0] dp_cap_g, dp_dout_g, dp_evout_g;
-		(* keep = "true", dont_touch = "true" *) reg [3:0] dp_act_wr_lo_g, dp_act_wr_hi_g, dp_refill_g, dp_wr_g;
-		(* keep = "true", dont_touch = "true" *) reg       dp_be_g, dp_we_act_g, dp_we_ref_g;
-		(* keep = "true", dont_touch = "true" *) reg [31:0] mem_rsp_rdata_d2;
+		reg [3:0] dp_cap_g, dp_dout_g, dp_evout_g;
+		reg [3:0] dp_act_wr_lo_g, dp_act_wr_hi_g, dp_refill_g, dp_wr_g;
+		reg       dp_be_g, dp_we_act_g, dp_we_ref_g;
+		reg [31:0] mem_rsp_rdata_d2;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -788,9 +788,9 @@ module atg_rop_cache #(
 	for (gh_s = 0; gh_s < NUM_SETS / 2; gh_s = gh_s + 1) begin : g_set_slice
 		localparam integer MS = gh_s / 4;
 		integer si;
-		(* keep = "true", dont_touch = "true" *) reg sg_cap_r, sg_act_wr_r, sg_flush_init_r, sg_flush_adv_r, sg_flush_clr_r;
-		(* keep = "true", dont_touch = "true" *) reg sg_act_hit_p_r, sg_act_hit_d_r, sg_act_hit_f_r;
-		(* keep = "true", dont_touch = "true" *) reg sg_refill_v_r, sg_refill_d_r, sg_refill_p_r, sg_refill_f_r;
+		reg sg_cap_r, sg_act_wr_r, sg_flush_init_r, sg_flush_adv_r, sg_flush_clr_r;
+		reg sg_act_hit_p_r, sg_act_hit_d_r, sg_act_hit_f_r;
+		reg sg_refill_v_r, sg_refill_d_r, sg_refill_p_r, sg_refill_f_r;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -882,7 +882,7 @@ module atg_rop_cache #(
 	generate
 	for (gk = 0; gk < NB_GRP; gk = gk + 1) begin : g_sa_slice
 		localparam integer MK = gk % 4;
-		(* keep = "true", dont_touch = "true" *) reg sa_act_wr_r, sa_act_rd_r, sa_act_ev_r, sa_refill_r, sa_flush_rd_r;
+		reg sa_act_wr_r, sa_act_rd_r, sa_act_ev_r, sa_refill_r, sa_flush_rd_r;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -922,7 +922,7 @@ module atg_rop_cache #(
 	for (gt = 0; gt < WAYS * 3; gt = gt + 1) begin : g_tag_slice
 		localparam integer TW_WAY = gt / 3;
 		localparam integer MT     = gt % 4;
-		(* keep = "true", dont_touch = "true" *) reg tw_cap_r, tw_refill_r, tw_flush_rd_r;
+		reg tw_cap_r, tw_refill_r, tw_flush_rd_r;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -957,7 +957,7 @@ module atg_rop_cache #(
 	generate
 	for (gm = 0; gm < 4; gm = gm + 1) begin : g_meta_slice
 		localparam integer MM = gm;
-		(* keep = "true", dont_touch = "true" *) reg m_cap_r, m_ev_r, m_refreq_r, m_evout_r, m_refill_r;
+		reg m_cap_r, m_ev_r, m_refreq_r, m_evout_r, m_refill_r;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin

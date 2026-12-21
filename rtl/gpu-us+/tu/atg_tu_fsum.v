@@ -104,7 +104,7 @@ module atg_tu_fsum #(
 
 		reg [16:0] wp6, wp7, wp8, wp9;
 	`ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+		(* extract_reset = "no" *)
 	`endif
 		reg [16:0] wp10_lo [0:1], wp10_mid [0:1], wp10_hi [0:1];
 		always @(posedge clk) begin
@@ -121,7 +121,7 @@ module atg_tu_fsum #(
 		wire [3:0] s_nc;
 		reg [25:0] s01_8, s23_8;
 	`ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+		(* extract_reset = "no" *)
 	`endif
 		reg [23:0] r9_0, r9_1, r9_2, r9_3;
 

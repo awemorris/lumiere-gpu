@@ -14,7 +14,7 @@
 `default_nettype none
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rop_skid #(
 	parameter W = 32
@@ -90,9 +90,9 @@ module atg_rop_skid #(
 	generate
 		for (gi = 0; gi < NUM_GROUPS; gi = gi + 1) begin : g_grp
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire ldo_g;
-			(* keep = "true", dont_touch = "true" *) wire lds_g;
-			(* keep = "true", dont_touch = "true" *) wire skv_g;
+			wire ldo_g;
+			wire lds_g;
+			wire skv_g;
 			LUT1 #(.INIT(2'b10)) u_g_ldo (.I0(load_out_raw), .O(ldo_g));
 			LUT1 #(.INIT(2'b10)) u_g_lds (.I0(load_skid_raw), .O(lds_g));
 			LUT1 #(.INIT(2'b10)) u_g_skv (.I0(skid_valid), .O(skv_g));
@@ -100,9 +100,9 @@ module atg_rop_skid #(
 			assign ld_skid_grp[gi] = lds_g;
 			assign sk_val_grp[gi] = skv_g;
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true" *) wire ldo_g;
-			(* keep = "true" *) wire lds_g;
-			(* keep = "true" *) wire skv_g;
+			wire ldo_g;
+			wire lds_g;
+			wire skv_g;
 			assign ldo_g = load_out_raw;
 			assign lds_g = load_skid_raw;
 			assign skv_g = skid_valid;
@@ -122,16 +122,16 @@ module atg_rop_skid #(
 			localparam GRP_IDX = si / 16;
 
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire ld_out_b;
-			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
-			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			LUT1 #(.INIT(2'b10)) u_ldo (.I0(ld_out_grp[GRP_IDX]), .O(ld_out_b));
 			LUT1 #(.INIT(2'b10)) u_lds (.I0(ld_skid_grp[GRP_IDX]), .O(ld_skid_b));
 			LUT1 #(.INIT(2'b10)) u_skv (.I0(sk_val_grp[GRP_IDX]), .O(sk_valid_b));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true" *) wire ld_out_b;
-			(* keep = "true" *) wire ld_skid_b;
-			(* keep = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			assign ld_out_b = ld_out_grp[GRP_IDX];
 			assign ld_skid_b = ld_skid_grp[GRP_IDX];
 			assign sk_valid_b = sk_val_grp[GRP_IDX];
@@ -154,7 +154,7 @@ module atg_rop_skid #(
 endmodule
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rop_skid_rep #(
 	parameter W = 563,
@@ -188,7 +188,7 @@ module atg_rop_skid_rep #(
 	wire rst_sync_c;
 	wire [SLICE_W-1:0] rst_sync_g;
 	wire [RST_S_N-1:0] rst_sync_s;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstc (.I0(rst_n), .O(rst_sync_c));
+	LUT1 #(.INIT(2'b01)) u_rstc (.I0(rst_n), .O(rst_sync_c));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [NUM_SLICES-1:0] skid_valid_s;
 	wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
@@ -202,14 +202,14 @@ module atg_rop_skid_rep #(
 	localparam integer GRP_SZ_A = 6;
 	localparam integer NUM_SL_A = (W + SL_W_A - 1) / SL_W_A;
 	localparam integer N_GRP_A = (NUM_SL_A + GRP_SZ_A - 1) / GRP_SZ_A;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SL_A-1:0] skid_valid_sl;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP_A-1:0] skid_valid_g, out_valid_g, in_ready_g;
+	reg [NUM_SL_A-1:0] skid_valid_sl;
+	reg [N_GRP_A-1:0] skid_valid_g, out_valid_g, in_ready_g;
 `endif
 	genvar gr, si;
 	generate
 		for (gr = 0; gr < R_W; gr = gr + 1) begin : g_iv
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_iv (.I0(in_valid), .O(in_valid_g[gr]));
+			LUT1 #(.INIT(2'b10)) u_iv (.I0(in_valid), .O(in_valid_g[gr]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign in_valid_g[gr] = in_valid;
 `else
@@ -218,10 +218,10 @@ module atg_rop_skid_rep #(
 		end
 `ifdef SYNTH_KINTEX7
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_rst_g
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_n), .O(rst_sync_g[gr]));
+			LUT1 #(.INIT(2'b01)) u_rstg (.I0(rst_n), .O(rst_sync_g[gr]));
 		end
 		for (gr = 0; gr < RST_S_N; gr = gr + 1) begin : g_rst_s
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b01)) u_rsts (.I0(rst_n), .O(rst_sync_s[gr]));
+			LUT1 #(.INIT(2'b01)) u_rsts (.I0(rst_n), .O(rst_sync_s[gr]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_rst_g
@@ -267,7 +267,7 @@ module atg_rop_skid_rep #(
 	generate
 `ifdef SYNTH_KINTEX7
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
-			(* keep = "true", dont_touch = "true" *) reg in_ready_gr, out_valid_gr, skid_valid_gr;
+			reg in_ready_gr, out_valid_gr, skid_valid_gr;
 			assign in_ready_g[gr]   = in_ready_gr;
 			assign out_valid_g[gr]  = out_valid_gr;
 			assign skid_valid_g[gr] = skid_valid_gr;
@@ -296,7 +296,7 @@ module atg_rop_skid_rep #(
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
-			(* keep = "true" *) reg in_ready_gr, out_valid_gr, skid_valid_gr;
+			reg in_ready_gr, out_valid_gr, skid_valid_gr;
 			assign in_ready_g[gr]   = in_ready_gr;
 			assign out_valid_g[gr]  = out_valid_gr;
 			assign skid_valid_g[gr] = skid_valid_gr;
@@ -377,7 +377,7 @@ module atg_rop_skid_rep #(
 			localparam LO = si * 16;
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
 			localparam integer R_IDX = si % SLICE_W;
-			(* keep = "true", dont_touch = "true" *) reg skid_valid_si;
+			reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;
 			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
 				if (rst_sync_s[si / 8]) begin
@@ -390,12 +390,12 @@ module atg_rop_skid_rep #(
 				end
 			end
 			wire ld_out_b, ld_skid_b;
-			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hA8B8)) u_ldo (
+			LUT4 #(.INIT(16'hA8B8)) u_ldo (
 				.I0(out_ready_vec[R_IDX]), .I1(skid_valid_g[R_IDX]),
 				.I2(in_valid_g[R_IDX]), .I3(out_valid_g[R_IDX]),
 				.O(ld_out_b)
 			);
-			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'h4000)) u_lds (
+			LUT4 #(.INIT(16'h4000)) u_lds (
 				.I0(out_ready_vec[R_IDX]), .I1(in_valid_g[R_IDX]),
 				.I2(in_ready_g[R_IDX]), .I3(out_valid_g[R_IDX]),
 				.O(ld_skid_b)
@@ -412,7 +412,7 @@ module atg_rop_skid_rep #(
 			localparam LO = si * 16;
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
 			localparam integer R_IDX = si % SLICE_W;
-			(* keep = "true" *) reg skid_valid_si;
+			reg skid_valid_si;
 			assign skid_valid_s[si] = skid_valid_si;
 			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
 				if (rst_sync_s[si / 8]) begin

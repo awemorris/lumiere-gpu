@@ -66,7 +66,7 @@ module atg_rx_setup #(
 
 `ifdef SYNTH_KINTEX7
 `define RX_BUF1(inst_name, in_sig, out_sig) \
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) inst_name (.I0(in_sig), .O(out_sig))
+	LUT1 #(.INIT(2'b10)) inst_name (.I0(in_sig), .O(out_sig))
 `elsif SYNTH_KINTEX_ULTRASCALE
 `define RX_BUF1(inst_name, in_sig, out_sig) \
 	assign out_sig = in_sig
@@ -94,10 +94,10 @@ module atg_rx_setup #(
 	reg [2:0] cull;
 	reg [5:0] rm;	/* RAST_MODE[5:0] */
 `ifdef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg rm_edge3;
-	(* keep = "true", dont_touch = "true" *) reg r_we_rm, rm3_hub, rm3_ctl, rm3_ldup_lo, rm3_ldup_hi;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] rm3_sl;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] kind_rep0, kind_rep1, kind_rep2, kind_rep3;
+	reg rm_edge3;
+	reg r_we_rm, rm3_hub, rm3_ctl, rm3_ldup_lo, rm3_ldup_hi;
+	reg [7:0] rm3_sl;
+	reg [1:0] kind_rep0, kind_rep1, kind_rep2, kind_rep3;
 `endif
 
 	wire [31:0] cur_smin;
@@ -106,39 +106,39 @@ module atg_rx_setup #(
 	wire [15:0] cur_vp_hi [0:5];
 	wire [3:0] cur_vp_idx_w;
 
-	(* keep = "true" *) wire rst_setup_high = !rst_n;
-	(* keep = "true" *) wire rst_setup_pp   = !rst_n;
+	wire rst_setup_high = !rst_n;
+	wire rst_setup_pp   = !rst_n;
 	wire rst_n_edge = rst_n;
 	wire rst_n_fpu = rst_n;
 	wire [31:0] st_wdata_vp_b = st_wdata;
 	wire [31:0] st_wdata_sc_b = st_wdata;
-	(* keep = "true" *) reg r_st_lw_we;
-	(* keep = "true" *) reg [31:0] r_st_lw_data;
-	(* keep = "true" *) reg r_st_ps_we;
-	(* keep = "true" *) reg [31:0] r_st_ps_data;
-	(* keep = "true" *) reg [5:0] r_st_lw_pipe;
-	(* keep = "true" *) reg r_st_lw_is_fp;
-	(* keep = "true" *) reg [15:0] r_st_lw_raw_lo;
-	(* keep = "true" *) reg [6:0] r_st_ps_pipe;
-	(* keep = "true" *) reg r_st_ps_is_fp;
-	(* keep = "true" *) reg [15:0] r_st_ps_raw_lo;
-	(* keep = "true" *) reg [31:0] r_st_ps_raw;
-	(* keep = "true" *) reg r_ps_is_zero;
-	(* keep = "true" *) reg r_ps_is_one;
-	(* keep = "true" *) reg [15:0] r_ps_pipe_q;
-	(* keep = "true" *) reg [31:0] r_ps_div_b;
+	reg r_st_lw_we;
+	reg [31:0] r_st_lw_data;
+	reg r_st_ps_we;
+	reg [31:0] r_st_ps_data;
+	reg [5:0] r_st_lw_pipe;
+	reg r_st_lw_is_fp;
+	reg [15:0] r_st_lw_raw_lo;
+	reg [6:0] r_st_ps_pipe;
+	reg r_st_ps_is_fp;
+	reg [15:0] r_st_ps_raw_lo;
+	reg [31:0] r_st_ps_raw;
+	reg r_ps_is_zero;
+	reg r_ps_is_one;
+	reg [15:0] r_ps_pipe_q;
+	reg [31:0] r_ps_div_b;
 `ifdef SYNTH_ASIC
 	(* extract_enable = "no", extract_reset = "no" *) reg [31:0] r_st_wdata_d;
 	(* extract_enable = "no", extract_reset = "no" *) reg r_st_lw_data_b23, r_st_ps_data_b23;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] r_we_lw, r_we_ps;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_st_lw_we_v, r_st_ps_we_v;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] r_st_lw_is_fp_v;
-	(* keep = "true", dont_touch = "true" *) reg r_st_lw_pipe5_lo, r_st_lw_pipe5_hi;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] r_st_ps_pipe5_v;
-	(* keep = "true", dont_touch = "true" *) reg [4:0] r_st_ps_pipe6_v;
-	(* keep = "true", dont_touch = "true" *) reg [10:0] r_st_ps_is_fp_v;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] r_ps_zo_v;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_lw_ps_busy_v;
+	reg [5:0] r_we_lw, r_we_ps;
+	reg [3:0] r_st_lw_we_v, r_st_ps_we_v;
+	reg [2:0] r_st_lw_is_fp_v;
+	reg r_st_lw_pipe5_lo, r_st_lw_pipe5_hi;
+	reg [5:0] r_st_ps_pipe5_v;
+	reg [4:0] r_st_ps_pipe6_v;
+	reg [10:0] r_st_ps_is_fp_v;
+	reg [2:0] r_ps_zo_v;
+	reg [15:0] r_lw_ps_busy_v;
 `endif
 	wire [31:0] st_wdata_fpu_lw = r_st_lw_data;
 	wire [31:0] st_wdata_fpu_ps = r_st_ps_data;
@@ -212,7 +212,7 @@ module atg_rx_setup #(
 				end
 			end
 `endif
-			(* max_fanout = 16 *) reg [3:0] vp_idx;
+			reg [3:0] vp_idx;
 			wire [3:0] vp_idx_w_lo [0:5];
 			wire [3:0] vp_idx_w_hi [0:5];
 			wire [3:0] vp_idx_ws_smin_l = vp_idx;
@@ -701,55 +701,55 @@ module atg_rx_setup #(
 		S_BIAS      = 4'd7,
 		S_OUT       = 4'd8;
 
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] st, st_rep_a, st_rep_b, st_rep_c, st_rep_d, st_rep_e, st_rep_f;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] st_oh;
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] st, st_rep_a, st_rep_b, st_rep_c, st_rep_d, st_rep_e, st_rep_f;
+	reg [8:0] st_oh;
 `ifdef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg [119:0] r_st_idle_br;
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] st_rep_idle [0:7];
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_more_v;
-	(* keep = "true", dont_touch = "true" *) reg [45:0] r_sp_valid_v;
+	reg [119:0] r_st_idle_br;
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] st_rep_idle [0:7];
+	reg [7:0] r_more_v;
+	reg [45:0] r_sp_valid_v;
 	assign sp_valid_v = r_sp_valid_v;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] st_oh_sl [0:7];
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r_pt_pl_lo_v, r_pt_pl_hi_v;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_fma_px_hold_s, r_fma_px_fmr_s, r_fmb_r28_s, r_fmb_r21_s, r_fmb_r22_s, r_fmb_r25_s, r_fmb_r29_s, r_fmb_r30_s, r_fma_pl_we_s;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_ps_2_7_s, r_ps_3_6_s, r_ps_5_9_s, r_ps_4_8_12_s, r_ps_0_1_s;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_ps_want_fa_q, r_ps_want_fm_q, r_ps_want_wrap_q;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_fma_we_b0, r_fma_we_b1, r_fmb_we_b0, r_fmb_we_b1;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] r_faa_imm_we, r_fab_imm_we, r_faa_on_fm, r_faa_on_fa;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] fa_sub_v;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] seq_oh_sb0, seq_oh_sb1, seq_oh_sb2, seq_oh_sb3, seq_oh_sb4, seq_oh_sb5, seq_oh_sb6, seq_oh_sb7;
+	reg [8:0] st_oh_sl [0:7];
+	reg [11:0] r_pt_pl_lo_v, r_pt_pl_hi_v;
+	reg [7:0] r_fma_px_hold_s, r_fma_px_fmr_s, r_fmb_r28_s, r_fmb_r21_s, r_fmb_r22_s, r_fmb_r25_s, r_fmb_r29_s, r_fmb_r30_s, r_fma_pl_we_s;
+	reg [7:0] r_ps_2_7_s, r_ps_3_6_s, r_ps_5_9_s, r_ps_4_8_12_s, r_ps_0_1_s;
+	reg [3:0] r_ps_want_fa_q, r_ps_want_fm_q, r_ps_want_wrap_q;
+	reg [7:0] r_fma_we_b0, r_fma_we_b1, r_fmb_we_b0, r_fmb_we_b1;
+	reg [31:0] r_faa_imm_we, r_fab_imm_we, r_faa_on_fm, r_faa_on_fa;
+	reg [7:0] fa_sub_v;
+	reg [31:0] seq_oh_sb0, seq_oh_sb1, seq_oh_sb2, seq_oh_sb3, seq_oh_sb4, seq_oh_sb5, seq_oh_sb6, seq_oh_sb7;
 `else
-	(* keep = "true", dont_touch = "true" *) reg [4:0] r_st_idle_br;
+	reg [4:0] r_st_idle_br;
 `endif
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [4:0] seq_step, seq_step_hi, seq_step_v, seq_step_rep_a, seq_step_rep_b, seq_step_rep_c, seq_step_rep_d;
-	(* keep = "true" *) reg [31:0] seq_oh;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] seq_oh_s0, seq_oh_s1, seq_oh_s2, seq_oh_s3, seq_oh_s4, seq_oh_s5, seq_oh_s6, seq_oh_s7;
-	(* keep = "true" *) reg [15:0] p_step_oh;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] p_step_oh_s0, p_step_oh_s1, p_step_oh_s2, p_step_oh_s3;
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [4:0] seq_step, seq_step_hi, seq_step_v, seq_step_rep_a, seq_step_rep_b, seq_step_rep_c, seq_step_rep_d;
+	reg [31:0] seq_oh;
+	reg [31:0] seq_oh_s0, seq_oh_s1, seq_oh_s2, seq_oh_s3, seq_oh_s4, seq_oh_s5, seq_oh_s6, seq_oh_s7;
+	reg [15:0] p_step_oh;
+	reg [15:0] p_step_oh_s0, p_step_oh_s1, p_step_oh_s2, p_step_oh_s3;
 	reg r_fma_px_hold, r_fma_px_fmr, r_fmb_r28, r_fmb_r21, r_fmb_r22, r_fmb_r25, r_fmb_r29, r_fmb_r30, r_fma_pl_we;
 	reg r_ps_2_7, r_ps_3_6, r_ps_5_9, r_ps_4_8_12, r_ps_0_1;
 	reg r_ps_want_fa, r_ps_want_fm, r_ps_want_wrap;
 	reg r_ps_ne_0100, r_bias_rm3;
 	reg r_bcl_nan, r_bcl_is_zero;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_p_plane_oh_a0, r_p_plane_oh_a1, r_p_plane_oh_a2, r_p_plane_oh_a3, r_p_plane_oh_a4, r_p_plane_oh_a5;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_p_plane_oh_b0, r_p_plane_oh_b1, r_p_plane_oh_b2, r_p_plane_oh_b3, r_p_plane_oh_b4, r_p_plane_oh_b5;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_p_plane_oh_a0h, r_p_plane_oh_a1h, r_p_plane_oh_a2h, r_p_plane_oh_a3h, r_p_plane_oh_a4h, r_p_plane_oh_a5h;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] r_p_plane_oh_b0h, r_p_plane_oh_b1h, r_p_plane_oh_b2h, r_p_plane_oh_b3h, r_p_plane_oh_b4h, r_p_plane_oh_b5h;
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_reset = "no" *) reg [1:0] p_plane;	/* 0: Z, 1: RW, 2: B0, 3: B1 */
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] p_step, p_step_rep_a;
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_enable = "no", extract_reset = "no" *) reg [1:0] kind, kind_prim, kind_out, kind_edge, kind_fpu;
+	reg [3:0] r_p_plane_oh_a0, r_p_plane_oh_a1, r_p_plane_oh_a2, r_p_plane_oh_a3, r_p_plane_oh_a4, r_p_plane_oh_a5;
+	reg [3:0] r_p_plane_oh_b0, r_p_plane_oh_b1, r_p_plane_oh_b2, r_p_plane_oh_b3, r_p_plane_oh_b4, r_p_plane_oh_b5;
+	reg [3:0] r_p_plane_oh_a0h, r_p_plane_oh_a1h, r_p_plane_oh_a2h, r_p_plane_oh_a3h, r_p_plane_oh_a4h, r_p_plane_oh_a5h;
+	reg [3:0] r_p_plane_oh_b0h, r_p_plane_oh_b1h, r_p_plane_oh_b2h, r_p_plane_oh_b3h, r_p_plane_oh_b4h, r_p_plane_oh_b5h;
+	(* fsm_encoding = "none", extract_reset = "no" *) reg [1:0] p_plane;	/* 0: Z, 1: RW, 2: B0, 3: B1 */
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *) reg [3:0] p_step, p_step_rep_a;
+	(* extract_enable = "no", extract_reset = "no" *) reg [1:0] kind, kind_prim, kind_out, kind_edge, kind_fpu;
 	reg [26:0] keep;
 	reg lastq;
 	reg raw;
 	reg sub;
 	reg more;
 
-	 wire [1:0] p_plane_pf0_l, p_plane_pf0_h;
-	 wire [1:0] p_plane_pf1_l, p_plane_pf1_h;
-	 wire [1:0] p_plane_pf2_l, p_plane_pf2_h;
-	 wire [1:0] p_plane_2_l, p_plane_2_h;
-	 wire [1:0] p_plane_3_l, p_plane_3_h;
-	 wire [1:0] p_plane_pl_l, p_plane_pl_h;
+	wire [1:0] p_plane_pf0_l, p_plane_pf0_h;
+	wire [1:0] p_plane_pf1_l, p_plane_pf1_h;
+	wire [1:0] p_plane_pf2_l, p_plane_pf2_h;
+	wire [1:0] p_plane_2_l, p_plane_2_h;
+	wire [1:0] p_plane_3_l, p_plane_3_h;
+	wire [1:0] p_plane_pl_l, p_plane_pl_h;
 	`RX_BUF1(u_pp_f0l0, p_plane[0], p_plane_pf0_l[0]);
 	`RX_BUF1(u_pp_f0l1, p_plane[1], p_plane_pf0_l[1]);
 	`RX_BUF1(u_pp_f0h0, p_plane[0], p_plane_pf0_h[0]);
@@ -775,24 +775,24 @@ module atg_rx_setup #(
 	`RX_BUF1(u_pp_plh0, p_plane[0], p_plane_pl_h[0]);
 	`RX_BUF1(u_pp_plh1, p_plane[1], p_plane_pl_h[1]);
 
-	 wire [3:0] st_fma_s [0:7];
-	 wire [3:0] st_fmb_s [0:7];
-	 wire [3:0] st_faa_s [0:7];
-	 wire [3:0] st_fab_s [0:7];
-	 wire [3:0] st_R_lo0, st_R_lo1, st_R_hi0, st_R_hi1;
-	 wire [3:0] st_pl_lo, st_pl_hi, st_T_lo, st_T_hi;
-	 wire [3:0] st_fdb_lo0, st_fdb_lo1, st_fdb_hi0, st_fdb_hi1;
+	wire [3:0] st_fma_s [0:7];
+	wire [3:0] st_fmb_s [0:7];
+	wire [3:0] st_faa_s [0:7];
+	wire [3:0] st_fab_s [0:7];
+	wire [3:0] st_R_lo0, st_R_lo1, st_R_hi0, st_R_hi1;
+	wire [3:0] st_pl_lo, st_pl_hi, st_T_lo, st_T_hi;
+	wire [3:0] st_fdb_lo0, st_fdb_lo1, st_fdb_hi0, st_fdb_hi1;
 
-	 wire [4:0] seq_fma_s [0:7];
-	 wire [4:0] seq_fmb_s [0:7];
-	 wire [4:0] seq_faa_s [0:7];
-	 wire [4:0] seq_fab_s [0:7];
-	 wire [4:0] seq_R_lo0, seq_R_lo1, seq_R_hi0, seq_R_hi1;
-	 wire [4:0] seq_pl_lo, seq_pl_hi, seq_fdb_lo, seq_fdb_hi, seq_T_lo, seq_T_hi;
+	wire [4:0] seq_fma_s [0:7];
+	wire [4:0] seq_fmb_s [0:7];
+	wire [4:0] seq_faa_s [0:7];
+	wire [4:0] seq_fab_s [0:7];
+	wire [4:0] seq_R_lo0, seq_R_lo1, seq_R_hi0, seq_R_hi1;
+	wire [4:0] seq_pl_lo, seq_pl_hi, seq_fdb_lo, seq_fdb_hi, seq_T_lo, seq_T_hi;
 
-	 wire [3:0] p_step_a_s [0:7];
-	 wire [3:0] p_step_b_s [0:7];
-	 wire [3:0] p_step_ctrl, p_step_pl_lo, p_step_pl_hi, p_step_T_lo, p_step_T_hi;
+	wire [3:0] p_step_a_s [0:7];
+	wire [3:0] p_step_b_s [0:7];
+	wire [3:0] p_step_ctrl, p_step_pl_lo, p_step_pl_hi, p_step_T_lo, p_step_T_hi;
 
 	genvar gps, gsq, gsb;
 	generate
@@ -924,10 +924,10 @@ module atg_rx_setup #(
 		end
 	endgenerate
 `else
-	 wire [7:0] fa_o_s, fm_o_s;
-	 wire fa_o_R_lo, fa_o_R_hi, fa_o_pl_lo, fa_o_pl_hi, fa_o_c_st, fa_o_c_seq, fa_o_c_ps, fa_o_c_v;
-	 wire fm_o_R_lo, fm_o_R_hi, fm_o_pl_lo, fm_o_pl_hi, fm_o_c_st, fm_o_c_seq, fm_o_c_ps, fm_o_c_v;
-	 wire fd_o_w, fd_o_fdb_lo, fd_o_fdb_hi, fd_o_plane_lo, fd_o_plane_hi, fd_o_plane_ctrl;
+	wire [7:0] fa_o_s, fm_o_s;
+	wire fa_o_R_lo, fa_o_R_hi, fa_o_pl_lo, fa_o_pl_hi, fa_o_c_st, fa_o_c_seq, fa_o_c_ps, fa_o_c_v;
+	wire fm_o_R_lo, fm_o_R_hi, fm_o_pl_lo, fm_o_pl_hi, fm_o_c_st, fm_o_c_seq, fm_o_c_ps, fm_o_c_v;
+	wire fd_o_w, fd_o_fdb_lo, fd_o_fdb_hi, fd_o_plane_lo, fd_o_plane_hi, fd_o_plane_ctrl;
 
 	genvar gfo;
 	generate
@@ -1041,8 +1041,8 @@ module atg_rx_setup #(
 	end
 
 	/* Floating-point arithmetic units */
-	(* max_fanout = 16 *) reg fa_v, fm_v, fd_v;
-	(* max_fanout = 16, extract_enable = "no", extract_reset = "no" *) reg fa_sub;
+	reg fa_v, fm_v, fd_v;
+	(* extract_enable = "no", extract_reset = "no" *) reg fa_sub;
 	(* extract_enable = "no", extract_reset = "no" *) reg [15:0] fd_b_lo, fd_b_hi;
 	wire [31:0] fa_a, fa_b, fm_a, fm_b;
 	wire [31:0] fd_a = ONE;
@@ -1156,8 +1156,8 @@ module atg_rx_setup #(
 		r_bcl_sign_hi ? (r_fa_sign_hi ? (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi) : 1'b1) :
 		                (r_fa_sign_hi ? (r_fa_is_zero_hi && r_bcl_is_zero_hi) : !r_bcl_mag_lt_hi)
 	);
-	(* keep = "true" *) wire bcl_use_fa_lo = r_bcl_use_fa_lo || (r_bcl_chk_mag_lo && (r_bcl_mag_lt_lo || r_bcl_mag_eq_lo));
-	(* keep = "true" *) wire bcl_use_fa_hi = r_bcl_use_fa_hi || (r_bcl_chk_mag_hi && (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi));
+	wire bcl_use_fa_lo = r_bcl_use_fa_lo || (r_bcl_chk_mag_lo && (r_bcl_mag_lt_lo || r_bcl_mag_eq_lo));
+	wire bcl_use_fa_hi = r_bcl_use_fa_hi || (r_bcl_chk_mag_hi && (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi));
 	wire unused_bcl_flags = &{1'b0,
 		r_bcl_is_zero_lo, r_bcl_sign_lo, r_fa_nan_lo, r_fa_sign_lo, r_fa_is_zero_lo,
 		r_bcl_is_zero_hi, r_bcl_sign_hi, r_fa_nan_hi, r_fa_sign_hi, r_fa_is_zero_hi};
@@ -1198,7 +1198,7 @@ module atg_rx_setup #(
 	endgenerate
 	wire bm_sel = !(bm_gtn16[1] & (bm_gen16[1] | bm_gtn16[0]));
 	wire unused_bm_ge = bm_gen16[0];
-	(* keep = "true", dont_touch = "true", extract_enable = "no", extract_reset = "no" *) reg r_bm_sel_ll, r_bm_sel_lh, r_bm_sel_hl, r_bm_sel_hh;
+	(* extract_enable = "no", extract_reset = "no" *) reg r_bm_sel_ll, r_bm_sel_lh, r_bm_sel_hl, r_bm_sel_hh;
 	always @(posedge clk) begin
 		r_bm_sel_ll <= bm_sel;
 		r_bm_sel_lh <= bm_sel;
@@ -1319,7 +1319,7 @@ module atg_rx_setup #(
 	assign mesh_ready = (st == S_IDLE) && !r_lw_ps_busy_v[1];
 	assign busy       = (st != S_IDLE);
 `else
-	 wire cl_valid_b0, cl_valid_b1;
+	wire cl_valid_b0, cl_valid_b1;
 	`RX_BUF1(u_clv_b0, cl_valid, cl_valid_b0);
 	`RX_BUF1(u_clv_b1, cl_valid, cl_valid_b1);
 	wire in_mesh = mesh_valid && !cl_valid_b0;
@@ -1329,7 +1329,7 @@ module atg_rx_setup #(
 
 	wire in_raw = cl_valid_b1 ? cl_tri[699] : mesh_tri[699];
 	wire [1:0] in_kind_hdr = cl_valid_b1 ? cl_tri[701:700] : mesh_tri[701:700];
-	 wire cl_valid_kp0, cl_valid_kp1;
+	wire cl_valid_kp0, cl_valid_kp1;
 	`RX_BUF1(u_clv_kp0, cl_valid_b0, cl_valid_kp0);
 	`RX_BUF1(u_clv_kp1, cl_valid_b1, cl_valid_kp1);
 	wire [26:0] in_keep_hdr = {
@@ -1337,10 +1337,10 @@ module atg_rx_setup #(
 		cl_valid_kp0 ? cl_tri[687:672] : mesh_tri[687:672]
 	};
 
-	 wire [3:0] in_mesh_t1;
-	 wire [43:0] in_mesh_leaf;
-	 wire [21:0] in_mesh_leaf_r31;
-	(* keep = "true" *) wire [351:0] in_tri_r31;
+	wire [3:0] in_mesh_t1;
+	wire [43:0] in_mesh_leaf;
+	wire [21:0] in_mesh_leaf_r31;
+	wire [351:0] in_tri_r31;
 	genvar gmt, gml;
 	generate
 		for (gmt = 0; gmt < 4; gmt = gmt + 1) begin : g_im_t1
@@ -1360,12 +1360,12 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	 wire in_valid_ctrl, in_valid_pl, in_valid_fd, in_valid_fdb_lo, in_valid_fdb_hi;
-	(* keep = "true" *) wire we_idle_in = st_oh[S_IDLE] && in_valid_ctrl && !lw_ps_pipe_busy;
-	 wire we_idle_ctrl, we_idle_fsm, we_idle_keep_lo, we_idle_keep_hi;
-	 wire [4:0] iv_branch;
-	 wire [20:0] we_in_lo, we_in_hi;
-	 wire [6:0] we_vpr_lo, we_vpr_hi;
+	wire in_valid_ctrl, in_valid_pl, in_valid_fd, in_valid_fdb_lo, in_valid_fdb_hi;
+	wire we_idle_in = st_oh[S_IDLE] && in_valid_ctrl && !lw_ps_pipe_busy;
+	wire we_idle_ctrl, we_idle_fsm, we_idle_keep_lo, we_idle_keep_hi;
+	wire [4:0] iv_branch;
+	wire [20:0] we_in_lo, we_in_hi;
+	wire [6:0] we_vpr_lo, we_vpr_hi;
 
 	`RX_BUF1(u_iv_ctrl,  in_valid, in_valid_ctrl);
 	`RX_BUF1(u_iv_pl,    in_valid, in_valid_pl);
@@ -1412,7 +1412,7 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	 wire cl_ready_out, mesh_ready_out, busy_out;
+	wire cl_ready_out, mesh_ready_out, busy_out;
 	`RX_BUF1(u_cr_out, (st == S_IDLE) && !lw_ps_pipe_busy, cl_ready_out);
 	`RX_BUF1(u_mr_out, (st == S_IDLE) && !lw_ps_pipe_busy, mesh_ready_out);
 	`RX_BUF1(u_bs_out, (st != S_IDLE), busy_out);
@@ -1642,8 +1642,8 @@ module atg_rx_setup #(
 	 * ==================================================================== */
 
 	/* 1. FPU Input Registers (fm_a, fm_b, fa_a, fa_b) split into 8 x 4-bit slices */
-	 wire [1:0] kind_s [0:7];
-	 wire [7:0] rm3_s, ea_gt23_s;
+	wire [1:0] kind_s [0:7];
+	wire [7:0] rm3_s, ea_gt23_s;
 	wire ea_gt_23 = ea_gt_23_r;
 	wire [31:0] bm_val_32 = {bm_val_hi, bm_val_lo};
 	wire [31:0] b_clamp_32 = {b_clamp_hi, b_clamp_lo};
@@ -1665,10 +1665,10 @@ module atg_rx_setup #(
 		`RX_BUF1(u_eag_s, ea_gt_23,    ea_gt23_s[gs]);
 
 `ifdef SYNTH_ASIC
-		(* extract_enable = "no", extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] fm_a_sl0, fm_a_sl1, fm_a_sl2, fm_a_sl3, fm_a_sl4, fm_a_sl5;
-		(* extract_enable = "no", extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] fm_b_sl0, fm_b_sl1, fm_b_sl2, fm_b_sl3, fm_b_sl4, fm_b_sl5;
-		(* extract_enable = "no", extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] fa_a_sl0, fa_a_sl1, fa_a_sl2, fa_a_sl3, fa_a_sl4, fa_a_sl5, fa_a_sl6, fa_a_sl7, fa_a_sl8, fa_a_sl9, fa_a_sl10, fa_a_sl11;
-		(* extract_enable = "no", extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] fa_b_sl0, fa_b_sl1, fa_b_sl2, fa_b_sl3, fa_b_sl4, fa_b_sl5, fa_b_sl6, fa_b_sl7, fa_b_sl8, fa_b_sl9, fa_b_sl10, fa_b_sl11;
+		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fm_a_sl0, fm_a_sl1, fm_a_sl2, fm_a_sl3, fm_a_sl4, fm_a_sl5;
+		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fm_b_sl0, fm_b_sl1, fm_b_sl2, fm_b_sl3, fm_b_sl4, fm_b_sl5;
+		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fa_a_sl0, fa_a_sl1, fa_a_sl2, fa_a_sl3, fa_a_sl4, fa_a_sl5, fa_a_sl6, fa_a_sl7, fa_a_sl8, fa_a_sl9, fa_a_sl10, fa_a_sl11;
+		(* extract_enable = "no", extract_reset = "no" *) reg [3:0] fa_b_sl0, fa_b_sl1, fa_b_sl2, fa_b_sl3, fa_b_sl4, fa_b_sl5, fa_b_sl6, fa_b_sl7, fa_b_sl8, fa_b_sl9, fa_b_sl10, fa_b_sl11;
 		assign fm_a0[B1:B0] = fm_a_sl0; assign fm_a1[B1:B0] = fm_a_sl1; assign fm_a2[B1:B0] = fm_a_sl2;
 		assign fm_a3[B1:B0] = fm_a_sl3; assign fm_a4[B1:B0] = fm_a_sl4; assign fm_a5[B1:B0] = fm_a_sl5;
 		assign fm_b0[B1:B0] = fm_b_sl0; assign fm_b1[B1:B0] = fm_b_sl1; assign fm_b2[B1:B0] = fm_b_sl2;
@@ -1997,11 +1997,11 @@ module atg_rx_setup #(
 		end
 	endgenerate
 `else
-	 wire in_raw_b0;
+	wire in_raw_b0;
 	`RX_BUF1(u_in_raw_b0, in_raw, in_raw_b0);
-	(* keep = "true" *) wire raw_load_b0 = (st_rep_c == S_IDLE) && in_valid_ctrl && in_raw_b0;
-	(* keep = "true" *) wire raw_load_b1 = (st_rep_d == S_IDLE) && in_valid_fd   && in_raw_b0;
-	 wire [8:0] we_raw_r_lo0, we_raw_r_lo1, we_raw_r_hi0, we_raw_r_hi1;
+	wire raw_load_b0 = (st_rep_c == S_IDLE) && in_valid_ctrl && in_raw_b0;
+	wire raw_load_b1 = (st_rep_d == S_IDLE) && in_valid_fd   && in_raw_b0;
+	wire [8:0] we_raw_r_lo0, we_raw_r_lo1, we_raw_r_hi0, we_raw_r_hi1;
 	genvar grw;
 	generate
 		for (grw = 0; grw < 9; grw = grw + 1) begin : g_we_raw_r
@@ -2023,7 +2023,7 @@ module atg_rx_setup #(
 			wire [1:0] k_ld = (gld < 4) ? kind_rep0 : (gld < 8) ? kind_rep1 : (gld < 12) ? kind_rep2 : kind_rep3;
 			wire fm_ld = fm_o_v[56 + gld];
 			wire fa_ld = fa_o_v[56 + gld];
-			(* keep = "true" *) wire ldup_c = (st_ld == S_RECT) && (k_ld == 2'd1) &&
+			wire ldup_c = (st_ld == S_RECT) && (k_ld == 2'd1) &&
 				((sq_ld[1] && fm_ld && !((gld < 8) ? rm3_ldup_lo : rm3_ldup_hi)) || ((|sq_ld[7:5]) && fa_ld));
 			assign we_ldup_v[gld] = ldup_c;
 		end
@@ -2035,10 +2035,10 @@ module atg_rx_setup #(
 `else
 	wire line_dup_cond = (st_R_lo1 == S_RECT) && (kind == 2'd1) &&
 		(((seq_oh_s1[1]) && fm_o_R_lo && !rm[3]) || ((|seq_oh_s1[7:5]) && fa_o_R_lo));
-	 wire we_ldup_r30_lo0, we_ldup_r30_lo1, we_ldup_r30_hi0, we_ldup_r30_hi1;
-	 wire we_ldup_r39_lo0, we_ldup_r39_lo1, we_ldup_r39_hi0, we_ldup_r39_hi1;
-	 wire we_ldup_r54_lo0, we_ldup_r54_lo1, we_ldup_r54_hi0, we_ldup_r54_hi1;
-	 wire we_ldup_r57_lo0, we_ldup_r57_lo1, we_ldup_r57_hi0, we_ldup_r57_hi1;
+	wire we_ldup_r30_lo0, we_ldup_r30_lo1, we_ldup_r30_hi0, we_ldup_r30_hi1;
+	wire we_ldup_r39_lo0, we_ldup_r39_lo1, we_ldup_r39_hi0, we_ldup_r39_hi1;
+	wire we_ldup_r54_lo0, we_ldup_r54_lo1, we_ldup_r54_hi0, we_ldup_r54_hi1;
+	wire we_ldup_r57_lo0, we_ldup_r57_lo1, we_ldup_r57_hi0, we_ldup_r57_hi1;
 	`RX_BUF1(u_ld30l0, line_dup_cond, we_ldup_r30_lo0);
 	`RX_BUF1(u_ld30l1, line_dup_cond, we_ldup_r30_lo1);
 	`RX_BUF1(u_ld30h0, line_dup_cond, we_ldup_r30_hi0);
@@ -2068,8 +2068,8 @@ module atg_rx_setup #(
 	wire we_r30_pw_hi1 = st_oh_pre[7][S_PERSP_W] && fd_o_v[7] && (|seq_oh_s7[4:2]);
 `else
 	wire pw_base_cond = (st_R_lo0 == S_PERSP_W) && fd_o_w;
-	 wire we_r28_lo, we_r28_hi, we_r29_lo, we_r29_hi;
-	 wire we_r30_pw_lo0, we_r30_pw_lo1, we_r30_pw_hi0, we_r30_pw_hi1;
+	wire we_r28_lo, we_r28_hi, we_r29_lo, we_r29_hi;
+	wire we_r30_pw_lo0, we_r30_pw_lo1, we_r30_pw_hi0, we_r30_pw_hi1;
 	`RX_BUF1(u_wr28l,  pw_base_cond && seq_oh_s0[0], we_r28_lo);
 	`RX_BUF1(u_wr28h,  pw_base_cond && seq_oh_s2[0], we_r28_hi);
 	`RX_BUF1(u_wr29l,  pw_base_cond && seq_oh_s0[1], we_r29_lo);
@@ -2156,7 +2156,7 @@ module atg_rx_setup #(
 	wire pxyz_fa_hi0 = (st_R_hi0 == S_PERSP_XYZ) && fa_o_R_hi;
 	wire pxyz_fa_lo1 = (st_R_lo1 == S_PERSP_XYZ) && fa_o_R_lo;
 	wire pxyz_fa_hi1 = (st_R_hi1 == S_PERSP_XYZ) && fa_o_R_hi;
-	 wire [8:0] we_pxyz_lo0, we_pxyz_lo1, we_pxyz_hi0, we_pxyz_hi1;
+	wire [8:0] we_pxyz_lo0, we_pxyz_lo1, we_pxyz_hi0, we_pxyz_hi1;
 	`RX_BUF1(u_wpx0l0, pxyz_fa_lo0 && seq_oh_s0[3],  we_pxyz_lo0[0]);
 	`RX_BUF1(u_wpx0l1, pxyz_fa_lo0 && seq_oh_s0[3],  we_pxyz_lo1[0]);
 	`RX_BUF1(u_wpx0h0, pxyz_fa_hi0 && seq_oh_s2[3],  we_pxyz_hi0[0]);
@@ -2201,11 +2201,11 @@ module atg_rx_setup #(
 	wire rect_fa_lo1 = (st_R_lo1 == S_RECT) && fa_o_R_lo;
 	wire rect_fa_hi1 = (st_R_hi1 == S_RECT) && fa_o_R_hi;
 
-	 wire we_r52_lo, we_r52_hi, we_r53_lo, we_r53_hi, we_r55_lo, we_r55_hi, we_r56_lo, we_r56_hi;
-	 wire we_r54_fm_lo0, we_r54_fm_lo1, we_r54_fm_hi0, we_r54_fm_hi1;
-	 wire we_r57_fm_lo0, we_r57_fm_lo1, we_r57_fm_hi0, we_r57_fm_hi1;
-	 wire we_r76_lo, we_r76_hi, we_r77_lo, we_r77_hi, we_r78_lo, we_r78_hi, we_r79_lo, we_r79_hi;
-	 wire we_r47_lo, we_r47_hi;
+	wire we_r52_lo, we_r52_hi, we_r53_lo, we_r53_hi, we_r55_lo, we_r55_hi, we_r56_lo, we_r56_hi;
+	wire we_r54_fm_lo0, we_r54_fm_lo1, we_r54_fm_hi0, we_r54_fm_hi1;
+	wire we_r57_fm_lo0, we_r57_fm_lo1, we_r57_fm_hi0, we_r57_fm_hi1;
+	wire we_r76_lo, we_r76_hi, we_r77_lo, we_r77_hi, we_r78_lo, we_r78_hi, we_r79_lo, we_r79_hi;
+	wire we_r47_lo, we_r47_hi;
 
 	`RX_BUF1(u_wr52l, pxyz_fm_lo1 && seq_oh_s1[10], we_r52_lo);
 	`RX_BUF1(u_wr52h, pxyz_fm_hi1 && seq_oh_s3[10], we_r52_hi);
@@ -2420,8 +2420,8 @@ module atg_rx_setup #(
 	wire pl_point_cond_lo, pl_point_cond_hi;
 	`RX_BUF1(u_pplc_l, pl_point_cond, pl_point_cond_lo);
 	`RX_BUF1(u_pplc_h, pl_point_cond, pl_point_cond_hi);
-	 wire [11:0] clr_pl_lo, clr_pl_hi, pt_pl_lo, pt_pl_hi;
-	 wire we_pl8_div_lo, we_pl8_div_hi, we_pl11_div_lo, we_pl11_div_hi;
+	wire [11:0] clr_pl_lo, clr_pl_hi, pt_pl_lo, pt_pl_hi;
+	wire we_pl8_div_lo, we_pl8_div_hi, we_pl11_div_lo, we_pl11_div_hi;
 	`RX_BUF1(u_wpl8dl,  (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_lo == 5'd1) || (seq_pl_lo == 5'd2)) && fa_o_pl_lo, we_pl8_div_lo);
 	`RX_BUF1(u_wpl8dh,  (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_hi == 5'd1) || (seq_pl_hi == 5'd2)) && fa_o_pl_hi, we_pl8_div_hi);
 	`RX_BUF1(u_wpl11dl, (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_lo == 5'd4) && fa_o_pl_lo, we_pl11_div_lo);
@@ -2818,7 +2818,7 @@ module atg_rx_setup #(
 	end
 `else
 	wire bias_s5_raw = (st_T_lo == S_BIAS) && (seq_T_lo == 5'd5) && fa_o_c_v;
-	 wire we_bias_s5_lo, we_bias_s5_hi, we_bias_s5_flg;
+	wire we_bias_s5_lo, we_bias_s5_hi, we_bias_s5_flg;
 	`RX_BUF1(u_wbs5_l, bias_s5_raw, we_bias_s5_lo);
 	`RX_BUF1(u_wbs5_h, bias_s5_raw, we_bias_s5_hi);
 	`RX_BUF1(u_wbs5_f, bias_s5_raw, we_bias_s5_flg);
@@ -2875,10 +2875,10 @@ module atg_rx_setup #(
 		seq_step_hi[4] ^ (&seq_step_hi[3:0]),
 		seq_step_hi[3] ^ (&seq_step_hi[2:0])
 	};
-	(* keep = "true" *) reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
-	(* keep = "true" *) reg xyz_use_fa_r, xyz_use_fa_hi_r;
+	reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
+	reg xyz_use_fa_r, xyz_use_fa_hi_r;
 
-	(* keep = "true" *) reg [3:0] s_plane_done_st_r;
+	reg [3:0] s_plane_done_st_r;
 	wire [3:0] s_plane_done_st_w = raw ? S_OUT :
 		(p_plane != 2'd3) ? S_PLANE :
 		(kind == 2'd1) ? S_OUT :
@@ -2951,7 +2951,7 @@ module atg_rx_setup #(
 		(st_oh[S_PERSP_W]   & ~st_leave[S_PERSP_W])   | st_enter_pw,
 		(st_oh[S_IDLE]      & ~st_leave[S_IDLE])      | st_enter_idle
 	};
-	(* keep = "true" *) wire [3:0] st_next = {
+	wire [3:0] st_next = {
 		st_oh_next[S_OUT],
 		st_oh_next[S_EDGE]      | st_oh_next[S_PLANE_DIV] | st_oh_next[S_PLANE] | st_oh_next[S_BIAS],
 		st_oh_next[S_PERSP_XYZ] | st_oh_next[S_RECT]      | st_oh_next[S_PLANE] | st_oh_next[S_BIAS],
@@ -3007,7 +3007,7 @@ module atg_rx_setup #(
 		(sn_bi & seq_inc[1]) | (sn_b2 & r_bias_rm3)  | sn_b5 | (!sn_badv & seq_step[1]),
 		(sn_bi & seq_inc[0]) | (sn_b2 & r_bias_rm3)  | sn_b4 | (!sn_badv & seq_step[0])
 	};
-	(* keep = "true" *) wire [2:0] seq_next_lo =
+	wire [2:0] seq_next_lo =
 		({3{st_oh[S_PERSP_W]}}   & seq_nl_pw) |
 		({3{st_oh[S_PERSP_XYZ]}} & seq_nl_px) |
 		({3{st_oh[S_RECT]}}      & seq_nl_rc) |
@@ -3016,7 +3016,7 @@ module atg_rx_setup #(
 		({3{st_oh[S_BIAS]}}      & seq_nl_bi) |
 		({3{st_oh[S_PLANE] || st_oh[S_OUT]}} & seq_step[2:0]);
 `else
-	(* keep = "true" *) reg [2:0] seq_next_lo;
+	reg [2:0] seq_next_lo;
 	always @(*) begin
 		seq_next_lo = seq_step[2:0];
 		case (st_rep_d)
@@ -3078,11 +3078,11 @@ module atg_rx_setup #(
 	wire seq_hi_clr0 = st_oh[S_IDLE] || (st_oh[S_PERSP_W] && fd_o_w) || (st_oh[S_RECT] && seq_hi_rect_clr) ||
 		(st_oh[S_EDGE] && e_done && !e_empty_buf) || (st_oh[S_PLANE_DIV] && seq_hi_pdiv_clr) ||
 		(st_oh[S_BIAS] && seq_hi_bias_clr);
-	(* keep = "true" *) wire [4:3] seq_next_hi =
+	wire [4:3] seq_next_hi =
 		seq_hi_set1 ? 2'd1 :
 		(seq_hi_clr0 ? 2'd0 :
 		((st_oh[S_PERSP_XYZ] && xyz_adv) ? seq_inc_hi[4:3] : seq_step_hi[4:3]));
-	(* keep = "true" *) wire [4:0] seq_next = {seq_next_hi, seq_next_lo};
+	wire [4:0] seq_next = {seq_next_hi, seq_next_lo};
 `ifdef SYNTH_ASIC
 	wire xyz_adv    = seq_oh_s0[0] || (r_xyz_use_fa_pre[0] ? fa_o_v[33] : fm_o_v[33]);
 	wire xyz_adv_m  = seq_oh_s1[0] || (r_xyz_use_fa_pre[1] ? fa_o_v[34] : fm_o_v[34]);
@@ -3426,10 +3426,10 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) reg [8:0] st_oh_pre [0:7];
-	(* keep = "true", dont_touch = "true" *) reg [7:0] r_ps_4_8_12_pre, r_fma_px_hold_pre, r_fma_pl_we_pre, r_ps_want_wrap_pre, r_ps_want_fa_pre, r_ps_want_fm_pre, r_xyz_use_fa_pre;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] faa_imm_nxt_g, fab_imm_nxt_g, faa_on_fm_nxt_g, faa_on_fa_nxt_g;
-	(* keep = "true", dont_touch = "true" *) wire [7:0] fma_we_nxt_g, fmb_we_nxt_g;
+	reg [8:0] st_oh_pre [0:7];
+	reg [7:0] r_ps_4_8_12_pre, r_fma_px_hold_pre, r_fma_pl_we_pre, r_ps_want_wrap_pre, r_ps_want_fa_pre, r_ps_want_fm_pre, r_xyz_use_fa_pre;
+	wire [7:0] faa_imm_nxt_g, fab_imm_nxt_g, faa_on_fm_nxt_g, faa_on_fa_nxt_g;
+	wire [7:0] fma_we_nxt_g, fmb_we_nxt_g;
 	wire [8:0] st_oh_nxt_g [0:7];
 	genvar gsc;
 	generate
@@ -3445,10 +3445,10 @@ module atg_rx_setup #(
 			wire fdog = fd_o_v[(gsc < 4) ? 10 : 11];
 			wire spvg = r_sp_valid_v[20 + gsc], mrg = r_more_v[gsc];
 			wire in_raw_g = in_raw_raw_v[gsc];
-			(* keep = "true" *) wire pk0 = (k_g == 2'd0);
-			(* keep = "true" *) wire xyz_adv_g = sqg[0] || (r_xyz_use_fa_pre[gsc] ? faog : fmog);
+			wire pk0 = (k_g == 2'd0);
+			wire xyz_adv_g = sqg[0] || (r_xyz_use_fa_pre[gsc] ? faog : fmog);
 
-			(* keep = "true" *) wire [8:0] lvg;
+			wire [8:0] lvg;
 			assign lvg[S_IDLE]      = sg[S_IDLE] && (cl_valid_v[16 + gsc] || mesh_valid_v[16 + gsc]) && !r_lw_ps_busy_v[4 + gsc];
 			assign lvg[S_PERSP_W]   = fdog && (|sqg[31:2]);
 			assign lvg[S_PERSP_XYZ] = sqg[31] && faog;
@@ -3464,7 +3464,7 @@ module atg_rx_setup #(
 			assign sog[S_PERSP_W]   = (sg[S_PERSP_W] & ~lvg[S_PERSP_W]) | (sg[S_IDLE] & lvg[S_IDLE] & !in_raw_g);
 			assign sog[S_PERSP_XYZ] = (sg[S_PERSP_XYZ] & ~lvg[S_PERSP_XYZ]) | (sg[S_PERSP_W] & lvg[S_PERSP_W]);
 			assign sog[S_RECT]      = (sg[S_RECT] & ~lvg[S_RECT]) | (sg[S_PERSP_XYZ] & lvg[S_PERSP_XYZ]);
-			(* keep = "true" *) wire sog_edge_g = (sg[S_EDGE] & ~lvg[S_EDGE]) | (sg[S_IDLE] & lvg[S_IDLE] & in_raw_g) |
+			wire sog_edge_g = (sg[S_EDGE] & ~lvg[S_EDGE]) | (sg[S_IDLE] & lvg[S_IDLE] & in_raw_g) |
 			                                    (sg[S_RECT] & lvg[S_RECT]) | (sg[S_OUT] & lvg[S_OUT] & mrg);
 			assign sog[S_EDGE]      = sog_edge_g;
 			assign sog[S_PLANE_DIV] = (sg[S_PLANE_DIV] & ~lvg[S_PLANE_DIV]) | (sg[S_EDGE] & lvg[S_EDGE] & !e_empty_buf);
@@ -3476,40 +3476,40 @@ module atg_rx_setup #(
 			                          ((sg[S_PLANE] & lvg[S_PLANE]) & (s_plane_done_st_r == S_OUT));
 			assign st_oh_nxt_g[gsc] = sog;
 
-			(* keep = "true" *) wire ps_clrg = (sg[S_PLANE_DIV] && !pk0 && fdog) || (sg[S_PLANE] && r_ps_want_wrap_pre[gsc] && faog);
-			(* keep = "true" *) wire ps_advg = sg[S_PLANE] && (psg[0] || (r_ps_want_fa_pre[gsc] && faog) || (r_ps_want_fm_pre[gsc] && fmog));
+			wire ps_clrg = (sg[S_PLANE_DIV] && !pk0 && fdog) || (sg[S_PLANE] && r_ps_want_wrap_pre[gsc] && faog);
+			wire ps_advg = sg[S_PLANE] && (psg[0] || (r_ps_want_fa_pre[gsc] && faog) || (r_ps_want_fm_pre[gsc] && fmog));
 			wire ps_4812_n = ps_clrg ? 1'b0 : (ps_advg ? (psg[3] | psg[7] | psg[11]) : r_ps_4_8_12_pre[gsc]);
-			(* keep = "true" *) wire fma_pl_wen = ps_clrg ? 1'b0 : (ps_advg ? (psg[1]|psg[2]|psg[4]|psg[5]|psg[6]|psg[8]|psg[9]|psg[10]) : r_fma_pl_we_pre[gsc]);
-			(* keep = "true" *) wire ha_t0 = sqg[1]  | sqg[4]  | sqg[7];
-			(* keep = "true" *) wire ha_t1 = sqg[12] | sqg[15] | sqg[18];
-			(* keep = "true" *) wire ha_t2 = sqg[23] | sqg[26] | sqg[29];
-			(* keep = "true" *) wire hold_advg = ha_t0 | ha_t1 | ha_t2;
-			(* keep = "true" *) wire px_hold_ng = (sg[S_PERSP_W] && fdog && sqg[2]) ? 1'b0 : ((sg[S_PERSP_XYZ] && xyz_adv_g) ? hold_advg : r_fma_px_hold_pre[gsc]);
+			wire fma_pl_wen = ps_clrg ? 1'b0 : (ps_advg ? (psg[1]|psg[2]|psg[4]|psg[5]|psg[6]|psg[8]|psg[9]|psg[10]) : r_fma_pl_we_pre[gsc]);
+			wire ha_t0 = sqg[1]  | sqg[4]  | sqg[7];
+			wire ha_t1 = sqg[12] | sqg[15] | sqg[18];
+			wire ha_t2 = sqg[23] | sqg[26] | sqg[29];
+			wire hold_advg = ha_t0 | ha_t1 | ha_t2;
+			wire px_hold_ng = (sg[S_PERSP_W] && fdog && sqg[2]) ? 1'b0 : ((sg[S_PERSP_XYZ] && xyz_adv_g) ? hold_advg : r_fma_px_hold_pre[gsc]);
 			wire stay_px_g = sg[S_PERSP_XYZ] && !(sqg[31] && faog);
 			wire pl_clr_stay_g = sg[S_PLANE] && r_ps_want_wrap_pre[gsc] && faog && (s_plane_done_st_r == S_PLANE);
-			(* keep = "true" *) wire pl_enter_g = (sg[S_PLANE_DIV] && !pk0 && fdog) || pl_clr_stay_g;
+			wire pl_enter_g = (sg[S_PLANE_DIV] && !pk0 && fdog) || pl_clr_stay_g;
 			wire pl_1_13_g = sg[S_PLANE] && (ps_advg ? (psg[0] | psg[12]) : (!ps_clrg & (psg[1] | psg[13])));
 
 			assign faa_imm_nxt_g[gsc]   = sog_edge_g | pl_enter_g | (sg[S_BIAS] & (sqg[6] | (sqg[7] & !faog)));
 			assign fab_imm_nxt_g[gsc]   = sog_edge_g | pl_enter_g | (sg[S_BIAS] & sqg[5] & faog);
-			(* keep = "true" *) wire fafm_t0 = (stay_px_g & px_hold_ng) | (sg[S_RECT] & rm3_sl[gsc] & ((sqg[0] & fmog) | (sqg[1] & !fmog)));
-			(* keep = "true" *) wire fafm_t1 = (sg[S_EDGE] & e_done & !e_empty_buf & pk0 & r_ps_ne_0100) | (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & !fmog) | (sqg[1] & faog) | (sqg[3] & !fmog)));
-			(* keep = "true" *) wire fafm_t2 = (sg[S_PLANE] & ps_4812_n) | (sg[S_BIAS] & ((sqg[2] & fmog & !r_bias_rm3) | sqg[3] | (sqg[4] & !fmog)));
+			wire fafm_t0 = (stay_px_g & px_hold_ng) | (sg[S_RECT] & rm3_sl[gsc] & ((sqg[0] & fmog) | (sqg[1] & !fmog)));
+			wire fafm_t1 = (sg[S_EDGE] & e_done & !e_empty_buf & pk0 & r_ps_ne_0100) | (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & !fmog) | (sqg[1] & faog) | (sqg[3] & !fmog)));
+			wire fafm_t2 = (sg[S_PLANE] & ps_4812_n) | (sg[S_BIAS] & ((sqg[2] & fmog & !r_bias_rm3) | sqg[3] | (sqg[4] & !fmog)));
 			assign faa_on_fm_nxt_g[gsc] = (fafm_t0 | fafm_t1) | fafm_t2;
 			assign faa_on_fa_nxt_g[gsc] =
 				(sg[S_RECT] & ((sqg[1] & fmog & rm3_sl[gsc]) | sqg[2] | sqg[3] | (sqg[4] & !faog))) |
 				(sg[S_EDGE] & e_done & !e_empty_buf & pk0 & !r_ps_ne_0100) |
 				(sg[S_PLANE_DIV] & pk0 & sqg[2] & !faog) |
 				pl_1_13_g;
-			(* keep = "true" *) wire fma_t0 = (sg[S_PERSP_W] & lvg[S_PERSP_W]) | (stay_px_g & !px_hold_ng);
-			(* keep = "true" *) wire fma_t1 = (sg[S_PERSP_XYZ] & sqg[31] & faog) | (sg[S_RECT] & sqg[0] & !fmog) | sog_edge_g;
-			(* keep = "true" *) wire fma_t2 = (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & fmog) | (sqg[1] & !faog))) | (sg[S_PLANE] & fma_pl_wen);
-			(* keep = "true" *) wire fma_t3 = (sg[S_PLANE] & r_ps_want_wrap_pre[gsc] & faog & (s_plane_done_st_r == S_BIAS)) | (sg[S_BIAS] & (sqg[1] | (sqg[2] & (!fmog | r_bias_rm3))));
+			wire fma_t0 = (sg[S_PERSP_W] & lvg[S_PERSP_W]) | (stay_px_g & !px_hold_ng);
+			wire fma_t1 = (sg[S_PERSP_XYZ] & sqg[31] & faog) | (sg[S_RECT] & sqg[0] & !fmog) | sog_edge_g;
+			wire fma_t2 = (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & fmog) | (sqg[1] & !faog))) | (sg[S_PLANE] & fma_pl_wen);
+			wire fma_t3 = (sg[S_PLANE] & r_ps_want_wrap_pre[gsc] & faog & (s_plane_done_st_r == S_BIAS)) | (sg[S_BIAS] & (sqg[1] | (sqg[2] & (!fmog | r_bias_rm3))));
 			assign fma_we_nxt_g[gsc] = (fma_t0 | fma_t1) | (fma_t2 | fma_t3);
-			(* keep = "true" *) wire fmb_t0 = (sg[S_PERSP_W] & lvg[S_PERSP_W]) | (stay_px_g & !px_hold_ng);
-			(* keep = "true" *) wire fmb_t1 = (sg[S_PERSP_XYZ] & sqg[31] & faog) | (sg[S_RECT] & sqg[0] & !fmog) | sog_edge_g;
-			(* keep = "true" *) wire fmb_t2 = (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & fmog) | (sqg[1] & !faog))) | (sg[S_PLANE] & fma_pl_wen);
-			(* keep = "true" *) wire fmb_t3 = (sg[S_BIAS] & (sqg[0] | sqg[1] | (sqg[2] & (!fmog | r_bias_rm3))));
+			wire fmb_t0 = (sg[S_PERSP_W] & lvg[S_PERSP_W]) | (stay_px_g & !px_hold_ng);
+			wire fmb_t1 = (sg[S_PERSP_XYZ] & sqg[31] & faog) | (sg[S_RECT] & sqg[0] & !fmog) | sog_edge_g;
+			wire fmb_t2 = (sg[S_PLANE_DIV] & pk0 & ((sqg[0] & fmog) | (sqg[1] & !faog))) | (sg[S_PLANE] & fma_pl_wen);
+			wire fmb_t3 = (sg[S_BIAS] & (sqg[0] | sqg[1] | (sqg[2] & (!fmog | r_bias_rm3))));
 			assign fmb_we_nxt_g[gsc] = (fmb_t0 | fmb_t1) | (fmb_t2 | fmb_t3);
 		end
 	endgenerate
@@ -4247,7 +4247,7 @@ module atg_rx_setup #(
 
 `ifdef SYNTH_KINTEX7
 `define RX_BUF1(inst_name, in_sig, out_sig) \
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) inst_name (.I0(in_sig), .O(out_sig))
+	LUT1 #(.INIT(2'b10)) inst_name (.I0(in_sig), .O(out_sig))
 `elsif SYNTH_KINTEX_ULTRASCALE
 `define RX_BUF1(inst_name, in_sig, out_sig) \
 	assign out_sig = in_sig
@@ -4281,27 +4281,27 @@ module atg_rx_setup #(
 	wire [15:0] cur_vp_hi [0:5];
 	wire [3:0] cur_vp_idx_w;
 
-	(* keep = "true" *) wire rst_setup_high = !rst_n;
-	(* keep = "true" *) wire rst_setup_pp   = !rst_n;
+	wire rst_setup_high = !rst_n;
+	wire rst_setup_pp   = !rst_n;
 	wire rst_n_edge = rst_n;
 	wire rst_n_fpu = rst_n;
 	wire [31:0] st_wdata_vp_b = st_wdata;
 	wire [31:0] st_wdata_sc_b = st_wdata;
-	(* keep = "true" *) reg r_st_lw_we;
-	(* keep = "true" *) reg [31:0] r_st_lw_data;
-	(* keep = "true" *) reg r_st_ps_we;
-	(* keep = "true" *) reg [31:0] r_st_ps_data;
-	(* keep = "true" *) reg [5:0] r_st_lw_pipe;
-	(* keep = "true" *) reg r_st_lw_is_fp;
-	(* keep = "true" *) reg [15:0] r_st_lw_raw_lo;
-	(* keep = "true" *) reg [6:0] r_st_ps_pipe;
-	(* keep = "true" *) reg r_st_ps_is_fp;
-	(* keep = "true" *) reg [15:0] r_st_ps_raw_lo;
-	(* keep = "true" *) reg [31:0] r_st_ps_raw;
-	(* keep = "true" *) reg r_ps_is_zero;
-	(* keep = "true" *) reg r_ps_is_one;
-	(* keep = "true" *) reg [15:0] r_ps_pipe_q;
-	(* keep = "true" *) reg [31:0] r_ps_div_b;
+	reg r_st_lw_we;
+	reg [31:0] r_st_lw_data;
+	reg r_st_ps_we;
+	reg [31:0] r_st_ps_data;
+	reg [5:0] r_st_lw_pipe;
+	reg r_st_lw_is_fp;
+	reg [15:0] r_st_lw_raw_lo;
+	reg [6:0] r_st_ps_pipe;
+	reg r_st_ps_is_fp;
+	reg [15:0] r_st_ps_raw_lo;
+	reg [31:0] r_st_ps_raw;
+	reg r_ps_is_zero;
+	reg r_ps_is_one;
+	reg [15:0] r_ps_pipe_q;
+	reg [31:0] r_ps_div_b;
 	wire [31:0] st_wdata_fpu_lw = r_st_lw_data;
 	wire [31:0] st_wdata_fpu_ps = r_st_ps_data;
 	wire [31:0] st_wdata_cfg_reg = st_wdata;
@@ -4374,7 +4374,7 @@ module atg_rx_setup #(
 				end
 			end
 `endif
-			(* max_fanout = 16 *) reg [3:0] vp_idx;
+			reg [3:0] vp_idx;
 			wire [3:0] vp_idx_w_lo [0:5];
 			wire [3:0] vp_idx_w_hi [0:5];
 			wire [3:0] vp_idx_ws_smin_l = vp_idx;
@@ -4700,29 +4700,29 @@ module atg_rx_setup #(
 		S_OUT       = 4'd8;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
 `endif
 	reg [3:0] st, st_rep_a, st_rep_b, st_rep_c, st_rep_d, st_rep_e, st_rep_f;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [8:0] st_oh;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] r_st_idle_br;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
 `endif
 	reg [4:0] seq_step, seq_step_hi, seq_step_v, seq_step_rep_a, seq_step_rep_b, seq_step_rep_c, seq_step_rep_d;
-	(* keep = "true" *) reg [31:0] seq_oh;
+	reg [31:0] seq_oh;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [31:0] seq_oh_s0, seq_oh_s1, seq_oh_s2, seq_oh_s3, seq_oh_s4, seq_oh_s5, seq_oh_s6, seq_oh_s7;
-	(* keep = "true" *) reg [15:0] p_step_oh;
+	reg [15:0] p_step_oh;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] p_step_oh_s0, p_step_oh_s1, p_step_oh_s2, p_step_oh_s3;
 	reg r_fma_px_hold, r_fma_px_fmr, r_fmb_r28, r_fmb_r21, r_fmb_r22, r_fmb_r25, r_fmb_r29, r_fmb_r30, r_fma_pl_we;
@@ -4731,23 +4731,23 @@ module atg_rx_setup #(
 	reg r_ps_ne_0100, r_bias_rm3;
 	reg r_bcl_nan, r_bcl_is_zero;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] r_p_plane_oh_a0, r_p_plane_oh_a1, r_p_plane_oh_a2, r_p_plane_oh_a3, r_p_plane_oh_a4, r_p_plane_oh_a5;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] r_p_plane_oh_b0, r_p_plane_oh_b1, r_p_plane_oh_b2, r_p_plane_oh_b3, r_p_plane_oh_b4, r_p_plane_oh_b5;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_reset = "no" *)
+	(* fsm_encoding = "none", extract_reset = "no" *)
 `endif
 	reg [1:0] p_plane;	/* 0: Z, 1: RW, 2: B0, 3: B1 */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
+	(* fsm_encoding = "none", extract_enable = "no", extract_reset = "no" *)
 `endif
 	reg [3:0] p_step, p_step_rep_a;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_enable = "no", extract_reset = "no" *)
+	(* extract_enable = "no", extract_reset = "no" *)
 `endif
 	reg [26:0] keep;
 	reg lastq;
@@ -4755,12 +4755,12 @@ module atg_rx_setup #(
 	reg sub;
 	reg more;
 
-	 wire [1:0] p_plane_pf0_l, p_plane_pf0_h;
-	 wire [1:0] p_plane_pf1_l, p_plane_pf1_h;
-	 wire [1:0] p_plane_pf2_l, p_plane_pf2_h;
-	 wire [1:0] p_plane_2_l, p_plane_2_h;
-	 wire [1:0] p_plane_3_l, p_plane_3_h;
-	 wire [1:0] p_plane_pl_l, p_plane_pl_h;
+	wire [1:0] p_plane_pf0_l, p_plane_pf0_h;
+	wire [1:0] p_plane_pf1_l, p_plane_pf1_h;
+	wire [1:0] p_plane_pf2_l, p_plane_pf2_h;
+	wire [1:0] p_plane_2_l, p_plane_2_h;
+	wire [1:0] p_plane_3_l, p_plane_3_h;
+	wire [1:0] p_plane_pl_l, p_plane_pl_h;
 	`RX_BUF1(u_pp_f0l0, p_plane[0], p_plane_pf0_l[0]);
 	`RX_BUF1(u_pp_f0l1, p_plane[1], p_plane_pf0_l[1]);
 	`RX_BUF1(u_pp_f0h0, p_plane[0], p_plane_pf0_h[0]);
@@ -4786,24 +4786,24 @@ module atg_rx_setup #(
 	`RX_BUF1(u_pp_plh0, p_plane[0], p_plane_pl_h[0]);
 	`RX_BUF1(u_pp_plh1, p_plane[1], p_plane_pl_h[1]);
 
-	 wire [3:0] st_fma_s [0:7];
-	 wire [3:0] st_fmb_s [0:7];
-	 wire [3:0] st_faa_s [0:7];
-	 wire [3:0] st_fab_s [0:7];
-	 wire [3:0] st_R_lo0, st_R_lo1, st_R_hi0, st_R_hi1;
-	 wire [3:0] st_pl_lo, st_pl_hi, st_T_lo, st_T_hi;
-	 wire [3:0] st_fdb_lo0, st_fdb_lo1, st_fdb_hi0, st_fdb_hi1;
+	wire [3:0] st_fma_s [0:7];
+	wire [3:0] st_fmb_s [0:7];
+	wire [3:0] st_faa_s [0:7];
+	wire [3:0] st_fab_s [0:7];
+	wire [3:0] st_R_lo0, st_R_lo1, st_R_hi0, st_R_hi1;
+	wire [3:0] st_pl_lo, st_pl_hi, st_T_lo, st_T_hi;
+	wire [3:0] st_fdb_lo0, st_fdb_lo1, st_fdb_hi0, st_fdb_hi1;
 
-	 wire [4:0] seq_fma_s [0:7];
-	 wire [4:0] seq_fmb_s [0:7];
-	 wire [4:0] seq_faa_s [0:7];
-	 wire [4:0] seq_fab_s [0:7];
-	 wire [4:0] seq_R_lo0, seq_R_lo1, seq_R_hi0, seq_R_hi1;
-	 wire [4:0] seq_pl_lo, seq_pl_hi, seq_fdb_lo, seq_fdb_hi, seq_T_lo, seq_T_hi;
+	wire [4:0] seq_fma_s [0:7];
+	wire [4:0] seq_fmb_s [0:7];
+	wire [4:0] seq_faa_s [0:7];
+	wire [4:0] seq_fab_s [0:7];
+	wire [4:0] seq_R_lo0, seq_R_lo1, seq_R_hi0, seq_R_hi1;
+	wire [4:0] seq_pl_lo, seq_pl_hi, seq_fdb_lo, seq_fdb_hi, seq_T_lo, seq_T_hi;
 
-	 wire [3:0] p_step_a_s [0:7];
-	 wire [3:0] p_step_b_s [0:7];
-	 wire [3:0] p_step_ctrl, p_step_pl_lo, p_step_pl_hi, p_step_T_lo, p_step_T_hi;
+	wire [3:0] p_step_a_s [0:7];
+	wire [3:0] p_step_b_s [0:7];
+	wire [3:0] p_step_ctrl, p_step_pl_lo, p_step_pl_hi, p_step_T_lo, p_step_T_hi;
 
 	genvar gps, gsq, gsb;
 	generate
@@ -4906,10 +4906,10 @@ module atg_rx_setup #(
 	(* extract_reset = "no", extract_enable = "no" *) reg r_bcl_use_fa_lo, r_bcl_use_fa_hi;
 	wire [31:0] bm_val = max_mag({1'b0, pl[0][30:0]}, {1'b0, pl[1][30:0]});
 
-	 wire [7:0] fa_o_s, fm_o_s;
-	 wire fa_o_R_lo, fa_o_R_hi, fa_o_pl_lo, fa_o_pl_hi, fa_o_c_st, fa_o_c_seq, fa_o_c_ps, fa_o_c_v;
-	 wire fm_o_R_lo, fm_o_R_hi, fm_o_pl_lo, fm_o_pl_hi, fm_o_c_st, fm_o_c_seq, fm_o_c_ps, fm_o_c_v;
-	 wire fd_o_w, fd_o_fdb_lo, fd_o_fdb_hi, fd_o_plane_lo, fd_o_plane_hi, fd_o_plane_ctrl;
+	wire [7:0] fa_o_s, fm_o_s;
+	wire fa_o_R_lo, fa_o_R_hi, fa_o_pl_lo, fa_o_pl_hi, fa_o_c_st, fa_o_c_seq, fa_o_c_ps, fa_o_c_v;
+	wire fm_o_R_lo, fm_o_R_hi, fm_o_pl_lo, fm_o_pl_hi, fm_o_c_st, fm_o_c_seq, fm_o_c_ps, fm_o_c_v;
+	wire fd_o_w, fd_o_fdb_lo, fd_o_fdb_hi, fd_o_plane_lo, fd_o_plane_hi, fd_o_plane_ctrl;
 
 	genvar gfo;
 	generate
@@ -5019,8 +5019,8 @@ module atg_rx_setup #(
 	end
 
 	/* Floating-point arithmetic units */
-	(* max_fanout = 16 *) reg fa_v, fm_v, fd_v;
-	(* max_fanout = 16, extract_enable = "no", extract_reset = "no" *) reg fa_sub;
+	reg fa_v, fm_v, fd_v;
+	(* extract_enable = "no", extract_reset = "no" *) reg fa_sub;
 	(* extract_enable = "no", extract_reset = "no" *) reg [15:0] fd_b_lo, fd_b_hi;
 	wire [31:0] fa_a, fa_b, fm_a, fm_b;
 	wire [31:0] fd_a = ONE;
@@ -5109,8 +5109,8 @@ module atg_rx_setup #(
 		r_bcl_sign_hi ? (r_fa_sign_hi ? (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi) : 1'b1) :
 		                (r_fa_sign_hi ? (r_fa_is_zero_hi && r_bcl_is_zero_hi) : !r_bcl_mag_lt_hi)
 	);
-	(* keep = "true" *) wire bcl_use_fa_lo = r_bcl_use_fa_lo || (r_bcl_chk_mag_lo && (r_bcl_mag_lt_lo || r_bcl_mag_eq_lo));
-	(* keep = "true" *) wire bcl_use_fa_hi = r_bcl_use_fa_hi || (r_bcl_chk_mag_hi && (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi));
+	wire bcl_use_fa_lo = r_bcl_use_fa_lo || (r_bcl_chk_mag_lo && (r_bcl_mag_lt_lo || r_bcl_mag_eq_lo));
+	wire bcl_use_fa_hi = r_bcl_use_fa_hi || (r_bcl_chk_mag_hi && (r_bcl_mag_lt_hi || r_bcl_mag_eq_hi));
 	wire unused_bcl_flags = &{1'b0,
 		r_bcl_is_zero_lo, r_bcl_sign_lo, r_fa_nan_lo, r_fa_sign_lo, r_fa_is_zero_lo,
 		r_bcl_is_zero_hi, r_bcl_sign_hi, r_fa_nan_hi, r_fa_sign_hi, r_fa_is_zero_hi};
@@ -5152,7 +5152,7 @@ module atg_rx_setup #(
 	wire bm_sel = !(bm_gtn16[1] & (bm_gen16[1] | bm_gtn16[0]));
 	wire unused_bm_ge = bm_gen16[0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_enable = "no", extract_reset = "no" *)
+	(* extract_enable = "no", extract_reset = "no" *)
 `endif
 	reg r_bm_sel_lo, r_bm_sel_hi;
 	always @(posedge clk) begin
@@ -5207,7 +5207,7 @@ module atg_rx_setup #(
 	wire [7:0] max_z_exp = (z0_lt_z2 && z1_lt_z2) ? z2_exp : (z0_lt_z1 ? z1_exp : z0_exp);
 
 	/* Stream Selection: cl_* vs mesh_* (Option 4 Static MUX with cl_* priority) */
-	 wire cl_valid_b0, cl_valid_b1;
+	wire cl_valid_b0, cl_valid_b1;
 	`RX_BUF1(u_clv_b0, cl_valid, cl_valid_b0);
 	`RX_BUF1(u_clv_b1, cl_valid, cl_valid_b1);
 	wire in_mesh = mesh_valid && !cl_valid_b0;
@@ -5217,7 +5217,7 @@ module atg_rx_setup #(
 
 	wire in_raw = cl_valid_b1 ? cl_tri[699] : mesh_tri[699];
 	wire [1:0] in_kind_hdr = cl_valid_b1 ? cl_tri[701:700] : mesh_tri[701:700];
-	 wire cl_valid_kp0, cl_valid_kp1;
+	wire cl_valid_kp0, cl_valid_kp1;
 	`RX_BUF1(u_clv_kp0, cl_valid_b0, cl_valid_kp0);
 	`RX_BUF1(u_clv_kp1, cl_valid_b1, cl_valid_kp1);
 	wire [26:0] in_keep_hdr = {
@@ -5225,10 +5225,10 @@ module atg_rx_setup #(
 		cl_valid_kp0 ? cl_tri[687:672] : mesh_tri[687:672]
 	};
 
-	 wire [3:0] in_mesh_t1;
-	 wire [43:0] in_mesh_leaf;
-	 wire [21:0] in_mesh_leaf_r31;
-	(* keep = "true" *) wire [351:0] in_tri_r31;
+	wire [3:0] in_mesh_t1;
+	wire [43:0] in_mesh_leaf;
+	wire [21:0] in_mesh_leaf_r31;
+	wire [351:0] in_tri_r31;
 	genvar gmt, gml;
 	generate
 		for (gmt = 0; gmt < 4; gmt = gmt + 1) begin : g_im_t1
@@ -5248,12 +5248,12 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	 wire in_valid_ctrl, in_valid_pl, in_valid_fd, in_valid_fdb_lo, in_valid_fdb_hi;
-	(* keep = "true" *) wire we_idle_in = st_oh[S_IDLE] && in_valid_ctrl && !lw_ps_pipe_busy;
-	 wire we_idle_ctrl, we_idle_fsm, we_idle_keep_lo, we_idle_keep_hi;
-	 wire [4:0] iv_branch;
-	 wire [20:0] we_in_lo, we_in_hi;
-	 wire [6:0] we_vpr_lo, we_vpr_hi;
+	wire in_valid_ctrl, in_valid_pl, in_valid_fd, in_valid_fdb_lo, in_valid_fdb_hi;
+	wire we_idle_in = st_oh[S_IDLE] && in_valid_ctrl && !lw_ps_pipe_busy;
+	wire we_idle_ctrl, we_idle_fsm, we_idle_keep_lo, we_idle_keep_hi;
+	wire [4:0] iv_branch;
+	wire [20:0] we_in_lo, we_in_hi;
+	wire [6:0] we_vpr_lo, we_vpr_hi;
 
 	`RX_BUF1(u_iv_ctrl,  in_valid, in_valid_ctrl);
 	`RX_BUF1(u_iv_pl,    in_valid, in_valid_pl);
@@ -5300,7 +5300,7 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	 wire cl_ready_out, mesh_ready_out, busy_out;
+	wire cl_ready_out, mesh_ready_out, busy_out;
 	`RX_BUF1(u_cr_out, (st == S_IDLE) && !lw_ps_pipe_busy, cl_ready_out);
 	`RX_BUF1(u_mr_out, (st == S_IDLE) && !lw_ps_pipe_busy, mesh_ready_out);
 	`RX_BUF1(u_bs_out, (st != S_IDLE), busy_out);
@@ -5481,8 +5481,8 @@ module atg_rx_setup #(
 	 * ==================================================================== */
 
 	/* 1. FPU Input Registers (fm_a, fm_b, fa_a, fa_b) split into 8 x 4-bit slices */
-	 wire [1:0] kind_s [0:7];
-	 wire [7:0] rm3_s, ea_gt23_s;
+	wire [1:0] kind_s [0:7];
+	wire [7:0] rm3_s, ea_gt23_s;
 	wire ea_gt_23 = ea_gt_23_r;
 	wire [31:0] bm_val_32 = {bm_val_hi, bm_val_lo};
 	wire [31:0] b_clamp_32 = {b_clamp_hi, b_clamp_lo};
@@ -5491,7 +5491,7 @@ module atg_rx_setup #(
 
 	genvar gs;
 	generate
-	(* keep = "true" *) reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
+	reg [7:0] r_fma_st_px, r_fma_st_rect, r_fma_st_edge, r_fma_st_pdiv, r_fma_st_pl, r_fma_st_bias;
 	for (gs = 0; gs < 8; gs = gs + 1) begin : g_fpu_slice
 		localparam integer B0 = gs * 4;
 		localparam integer B1 = gs * 4 + 3;
@@ -5700,11 +5700,11 @@ module atg_rx_setup #(
 
 	/* 3. R_lo[28:39, 47, 52:57, 76:79] and R_hi[28:39, 47, 52:57, 76:79]
 	 * Split write enables into 8-bit halves (lo0/lo1/hi0/hi1) so max fanout <= 16 */
-	 wire in_raw_b0;
+	wire in_raw_b0;
 	`RX_BUF1(u_in_raw_b0, in_raw, in_raw_b0);
-	(* keep = "true" *) wire raw_load_b0 = (st_rep_c == S_IDLE) && in_valid_ctrl && in_raw_b0;
-	(* keep = "true" *) wire raw_load_b1 = (st_rep_d == S_IDLE) && in_valid_fd   && in_raw_b0;
-	 wire [8:0] we_raw_r_lo0, we_raw_r_lo1, we_raw_r_hi0, we_raw_r_hi1;
+	wire raw_load_b0 = (st_rep_c == S_IDLE) && in_valid_ctrl && in_raw_b0;
+	wire raw_load_b1 = (st_rep_d == S_IDLE) && in_valid_fd   && in_raw_b0;
+	wire [8:0] we_raw_r_lo0, we_raw_r_lo1, we_raw_r_hi0, we_raw_r_hi1;
 	genvar grw;
 	generate
 		for (grw = 0; grw < 9; grw = grw + 1) begin : g_we_raw_r
@@ -5717,10 +5717,10 @@ module atg_rx_setup #(
 
 	wire line_dup_cond = (st_R_lo1 == S_RECT) && (kind == 2'd1) &&
 		(((seq_oh_s1[1]) && fm_o_R_lo && !rm[3]) || ((|seq_oh_s1[7:5]) && fa_o_R_lo));
-	 wire we_ldup_r30_lo0, we_ldup_r30_lo1, we_ldup_r30_hi0, we_ldup_r30_hi1;
-	 wire we_ldup_r39_lo0, we_ldup_r39_lo1, we_ldup_r39_hi0, we_ldup_r39_hi1;
-	 wire we_ldup_r54_lo0, we_ldup_r54_lo1, we_ldup_r54_hi0, we_ldup_r54_hi1;
-	 wire we_ldup_r57_lo0, we_ldup_r57_lo1, we_ldup_r57_hi0, we_ldup_r57_hi1;
+	wire we_ldup_r30_lo0, we_ldup_r30_lo1, we_ldup_r30_hi0, we_ldup_r30_hi1;
+	wire we_ldup_r39_lo0, we_ldup_r39_lo1, we_ldup_r39_hi0, we_ldup_r39_hi1;
+	wire we_ldup_r54_lo0, we_ldup_r54_lo1, we_ldup_r54_hi0, we_ldup_r54_hi1;
+	wire we_ldup_r57_lo0, we_ldup_r57_lo1, we_ldup_r57_hi0, we_ldup_r57_hi1;
 	`RX_BUF1(u_ld30l0, line_dup_cond, we_ldup_r30_lo0);
 	`RX_BUF1(u_ld30l1, line_dup_cond, we_ldup_r30_lo1);
 	`RX_BUF1(u_ld30h0, line_dup_cond, we_ldup_r30_hi0);
@@ -5739,8 +5739,8 @@ module atg_rx_setup #(
 	`RX_BUF1(u_ld57h1, line_dup_cond, we_ldup_r57_hi1);
 
 	wire pw_base_cond = (st_R_lo0 == S_PERSP_W) && fd_o_w;
-	 wire we_r28_lo, we_r28_hi, we_r29_lo, we_r29_hi;
-	 wire we_r30_pw_lo0, we_r30_pw_lo1, we_r30_pw_hi0, we_r30_pw_hi1;
+	wire we_r28_lo, we_r28_hi, we_r29_lo, we_r29_hi;
+	wire we_r30_pw_lo0, we_r30_pw_lo1, we_r30_pw_hi0, we_r30_pw_hi1;
 	`RX_BUF1(u_wr28l,  pw_base_cond && seq_oh_s0[0], we_r28_lo);
 	`RX_BUF1(u_wr28h,  pw_base_cond && seq_oh_s2[0], we_r28_hi);
 	`RX_BUF1(u_wr29l,  pw_base_cond && seq_oh_s0[1], we_r29_lo);
@@ -5754,7 +5754,7 @@ module atg_rx_setup #(
 	wire pxyz_fa_hi0 = (st_R_hi0 == S_PERSP_XYZ) && fa_o_R_hi;
 	wire pxyz_fa_lo1 = (st_R_lo1 == S_PERSP_XYZ) && fa_o_R_lo;
 	wire pxyz_fa_hi1 = (st_R_hi1 == S_PERSP_XYZ) && fa_o_R_hi;
-	 wire [8:0] we_pxyz_lo0, we_pxyz_lo1, we_pxyz_hi0, we_pxyz_hi1;
+	wire [8:0] we_pxyz_lo0, we_pxyz_lo1, we_pxyz_hi0, we_pxyz_hi1;
 	`RX_BUF1(u_wpx0l0, pxyz_fa_lo0 && seq_oh_s0[3],  we_pxyz_lo0[0]);
 	`RX_BUF1(u_wpx0l1, pxyz_fa_lo0 && seq_oh_s0[3],  we_pxyz_lo1[0]);
 	`RX_BUF1(u_wpx0h0, pxyz_fa_hi0 && seq_oh_s2[3],  we_pxyz_hi0[0]);
@@ -5799,11 +5799,11 @@ module atg_rx_setup #(
 	wire rect_fa_lo1 = (st_R_lo1 == S_RECT) && fa_o_R_lo;
 	wire rect_fa_hi1 = (st_R_hi1 == S_RECT) && fa_o_R_hi;
 
-	 wire we_r52_lo, we_r52_hi, we_r53_lo, we_r53_hi, we_r55_lo, we_r55_hi, we_r56_lo, we_r56_hi;
-	 wire we_r54_fm_lo0, we_r54_fm_lo1, we_r54_fm_hi0, we_r54_fm_hi1;
-	 wire we_r57_fm_lo0, we_r57_fm_lo1, we_r57_fm_hi0, we_r57_fm_hi1;
-	 wire we_r76_lo, we_r76_hi, we_r77_lo, we_r77_hi, we_r78_lo, we_r78_hi, we_r79_lo, we_r79_hi;
-	 wire we_r47_lo, we_r47_hi;
+	wire we_r52_lo, we_r52_hi, we_r53_lo, we_r53_hi, we_r55_lo, we_r55_hi, we_r56_lo, we_r56_hi;
+	wire we_r54_fm_lo0, we_r54_fm_lo1, we_r54_fm_hi0, we_r54_fm_hi1;
+	wire we_r57_fm_lo0, we_r57_fm_lo1, we_r57_fm_hi0, we_r57_fm_hi1;
+	wire we_r76_lo, we_r76_hi, we_r77_lo, we_r77_hi, we_r78_lo, we_r78_hi, we_r79_lo, we_r79_hi;
+	wire we_r47_lo, we_r47_hi;
 
 	`RX_BUF1(u_wr52l, pxyz_fm_lo1 && seq_oh_s1[10], we_r52_lo);
 	`RX_BUF1(u_wr52h, pxyz_fm_hi1 && seq_oh_s3[10], we_r52_hi);
@@ -6000,8 +6000,8 @@ module atg_rx_setup #(
 	wire pl_point_cond_lo, pl_point_cond_hi;
 	`RX_BUF1(u_pplc_l, pl_point_cond, pl_point_cond_lo);
 	`RX_BUF1(u_pplc_h, pl_point_cond, pl_point_cond_hi);
-	 wire [11:0] clr_pl_lo, clr_pl_hi, pt_pl_lo, pt_pl_hi;
-	 wire we_pl8_div_lo, we_pl8_div_hi, we_pl11_div_lo, we_pl11_div_hi;
+	wire [11:0] clr_pl_lo, clr_pl_hi, pt_pl_lo, pt_pl_hi;
+	wire we_pl8_div_lo, we_pl8_div_hi, we_pl11_div_lo, we_pl11_div_hi;
 	`RX_BUF1(u_wpl8dl,  (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_lo == 5'd1) || (seq_pl_lo == 5'd2)) && fa_o_pl_lo, we_pl8_div_lo);
 	`RX_BUF1(u_wpl8dh,  (st_pl_hi == S_PLANE_DIV) && (kind == 2'd0) && ((seq_pl_hi == 5'd1) || (seq_pl_hi == 5'd2)) && fa_o_pl_hi, we_pl8_div_hi);
 	`RX_BUF1(u_wpl11dl, (st_pl_lo == S_PLANE_DIV) && (kind == 2'd0) && (seq_pl_lo == 5'd4) && fa_o_pl_lo, we_pl11_div_lo);
@@ -6198,7 +6198,7 @@ module atg_rx_setup #(
 
 	/* 8. Depth Bias Clamp Pipeline Registers (fanout <= 16 per enable buffer) */
 	wire bias_s5_raw = (st_T_lo == S_BIAS) && (seq_T_lo == 5'd5) && fa_o_c_v;
-	 wire we_bias_s5_lo, we_bias_s5_hi, we_bias_s5_flg;
+	wire we_bias_s5_lo, we_bias_s5_hi, we_bias_s5_flg;
 	`RX_BUF1(u_wbs5_l, bias_s5_raw, we_bias_s5_lo);
 	`RX_BUF1(u_wbs5_h, bias_s5_raw, we_bias_s5_hi);
 	`RX_BUF1(u_wbs5_f, bias_s5_raw, we_bias_s5_flg);
@@ -6247,9 +6247,9 @@ module atg_rx_setup #(
 		seq_step_hi[4] ^ (&seq_step_hi[3:0]),
 		seq_step_hi[3] ^ (&seq_step_hi[2:0])
 	};
-	(* keep = "true" *) reg xyz_use_fa_r, xyz_use_fa_hi_r;
+	reg xyz_use_fa_r, xyz_use_fa_hi_r;
 
-	(* keep = "true" *) reg [3:0] s_plane_done_st_r;
+	reg [3:0] s_plane_done_st_r;
 	wire [3:0] s_plane_done_st_w = raw ? S_OUT :
 		(p_plane != 2'd3) ? S_PLANE :
 		(kind == 2'd1) ? S_OUT :
@@ -6300,7 +6300,7 @@ module atg_rx_setup #(
 		(st_oh[S_PERSP_W]   & ~st_leave[S_PERSP_W])   | st_enter_pw,
 		(st_oh[S_IDLE]      & ~st_leave[S_IDLE])      | st_enter_idle
 	};
-	(* keep = "true" *) wire [3:0] st_next = {
+	wire [3:0] st_next = {
 		st_oh_next[S_OUT],
 		st_oh_next[S_EDGE]      | st_oh_next[S_PLANE_DIV] | st_oh_next[S_PLANE] | st_oh_next[S_BIAS],
 		st_oh_next[S_PERSP_XYZ] | st_oh_next[S_RECT]      | st_oh_next[S_PLANE] | st_oh_next[S_BIAS],
@@ -6310,7 +6310,7 @@ module atg_rx_setup #(
 	wire fm_o_c_seq_nx, fa_o_c_seq_nx;
 	`RX_BUF1(u_fmonx, fm_o_c_seq, fm_o_c_seq_nx);
 	`RX_BUF1(u_faonx, fa_o_c_seq, fa_o_c_seq_nx);
-	(* keep = "true" *) reg [2:0] seq_next_lo;
+	reg [2:0] seq_next_lo;
 	wire xyz_adv;
 	always @(*) begin
 		seq_next_lo = seq_step[2:0];
@@ -6364,11 +6364,11 @@ module atg_rx_setup #(
 	wire seq_hi_clr0 = st_oh[S_IDLE] || (st_oh[S_PERSP_W] && fd_o_w) || (st_oh[S_RECT] && seq_hi_rect_clr) ||
 		(st_oh[S_EDGE] && e_done && !e_empty_buf) || (st_oh[S_PLANE_DIV] && seq_hi_pdiv_clr) ||
 		(st_oh[S_BIAS] && seq_hi_bias_clr);
-	(* keep = "true" *) wire [4:3] seq_next_hi =
+	wire [4:3] seq_next_hi =
 		seq_hi_set1 ? 2'd1 :
 		(seq_hi_clr0 ? 2'd0 :
 		((st_oh[S_PERSP_XYZ] && xyz_adv) ? seq_inc_hi[4:3] : seq_step_hi[4:3]));
-	(* keep = "true" *) wire [4:0] seq_next = {seq_next_hi, seq_next_lo};
+	wire [4:0] seq_next = {seq_next_hi, seq_next_lo};
 	assign xyz_adv = seq_oh[0] || (xyz_use_fa_r ? fa_o_c_seq : fm_o_c_seq);
 	wire xyz_step_m1 = (seq_oh[2]  | seq_oh[5]  | seq_oh[8]) |
 	                   (seq_oh[13] | seq_oh[16] | seq_oh[19]) |

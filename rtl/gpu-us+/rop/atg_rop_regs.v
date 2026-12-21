@@ -48,9 +48,9 @@ module atg_rop_regs (
 
 `ifdef SYNTH_ASIC
 	/* Pipeline state write bus with replicated control/data FFs (<= 16 fanout, <= 13 cmos3) */
-	(* keep = "true", dont_touch = "true" *) reg r_st_we_cfg, r_st_we_bls0, r_st_we_bls1, r_st_we_bls2, r_st_we_bls3, r_st_we_kc, r_st_we_kcf;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] r_st_idx_cfg, r_st_idx_bls0, r_st_idx_bls1, r_st_idx_bls2, r_st_idx_bls3, r_st_idx_kc, r_st_idx_kcf;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] r_st_wdata_lo, r_st_wdata_hi, r_st_wdata_bls, r_st_wdata_kcf;
+	reg r_st_we_cfg, r_st_we_bls0, r_st_we_bls1, r_st_we_bls2, r_st_we_bls3, r_st_we_kc, r_st_we_kcf;
+	reg [8:0] r_st_idx_cfg, r_st_idx_bls0, r_st_idx_bls1, r_st_idx_bls2, r_st_idx_bls3, r_st_idx_kc, r_st_idx_kcf;
+	reg [31:0] r_st_wdata_lo, r_st_wdata_hi, r_st_wdata_bls, r_st_wdata_kcf;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r_st_we_cfg   <= 1'b0;
@@ -135,9 +135,9 @@ module atg_rop_regs (
 	wire [7:0] kcf_r_w;
 	wire kcf_r_co;
 	am_add #(.W(8)) u_kcf_r (.a(kcf_hi_s2), .b(8'd0), .ci(kcf_ci_s2), .s(kcf_r_w), .co(kcf_r_co));
-	(* keep = "true", dont_touch = "true" *) reg [7:0] kcf_n_s3_lo, kcf_n_s3_hi;
-	(* keep = "true", dont_touch = "true" *) reg       kcf_v0a, kcf_v0b, kcf_v0c_0, kcf_v0c_1, kcf_v0c_2, kcf_v0c_3;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] kcf_k0a, kcf_k0b, kcf_k0c_0, kcf_k0c_1, kcf_k0c_2, kcf_k0c_3;
+	reg [7:0] kcf_n_s3_lo, kcf_n_s3_hi;
+	reg       kcf_v0a, kcf_v0b, kcf_v0c_0, kcf_v0c_1, kcf_v0c_2, kcf_v0c_3;
+	reg [1:0] kcf_k0a, kcf_k0b, kcf_k0c_0, kcf_k0c_1, kcf_k0c_2, kcf_k0c_3;
 	wire [1:0] s_k_kcf;
 	wire s_k_kcf_co;
 	am_add #(.W(2)) u_s_k_kcf (.a(r_st_idx_kcf[1:0]), .b(2'd0), .ci(1'b1), .s(s_k_kcf), .co(s_k_kcf_co));
@@ -180,12 +180,12 @@ module atg_rop_regs (
 		end
 	end
 
-	(* keep = "true", dont_touch = "true" *) reg we_fmt0, we_fmt_lo, we_fmt_hi, we_wm, we_kc_lo, we_kc_hi;
-	(* keep = "true", dont_touch = "true" *) reg we_bls0_lo, we_bls0_hi, we_bls1_lo, we_bls1_hi;
-	(* keep = "true", dont_touch = "true" *) reg we_bls2_lo, we_bls2_hi, we_bls3_lo, we_bls3_hi;
-	(* keep = "true", dont_touch = "true" *) reg we_ctrl_g, we_ctrl_01, we_ctrl_23;
-	(* keep = "true", dont_touch = "true" *) reg we_lop_g, we_lop_01, we_lop_23;
-	(* keep = "true", dont_touch = "true" *) reg lop_bcast_01, lop_bcast_23;
+	reg we_fmt0, we_fmt_lo, we_fmt_hi, we_wm, we_kc_lo, we_kc_hi;
+	reg we_bls0_lo, we_bls0_hi, we_bls1_lo, we_bls1_hi;
+	reg we_bls2_lo, we_bls2_hi, we_bls3_lo, we_bls3_hi;
+	reg we_ctrl_g, we_ctrl_01, we_ctrl_23;
+	reg we_lop_g, we_lop_01, we_lop_23;
+	reg lop_bcast_01, lop_bcast_23;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			we_fmt0 <= 1'b0; we_fmt_lo <= 1'b0; we_fmt_hi <= 1'b0;
@@ -223,7 +223,7 @@ module atg_rop_regs (
 		end
 	end
 
-	(* keep = "true", dont_touch = "true" *) reg [31:0] r_wdata_d1_lo, r_wdata_d1_hi, r_wdata_d1_bls, r_wdata_d1_kc;
+	reg [31:0] r_wdata_d1_lo, r_wdata_d1_hi, r_wdata_d1_bls, r_wdata_d1_kc;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r_wdata_d1_lo  <= 32'd0;

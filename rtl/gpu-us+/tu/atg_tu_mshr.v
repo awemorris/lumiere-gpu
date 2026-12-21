@@ -77,43 +77,43 @@ module atg_tu_mshr #(
 	localparam QMASK_W = 1 << QUAD_ID_W;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_c [0:6];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_fp [0:4];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_r [0:8];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_m [0:21];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_l [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NENTRIES-1:0] entry_vld_g [0:7];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [LA_W-1:0] entry_line [0:NENTRIES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] entry_line_hi [0:NENTRIES-1];
 	reg [QUAD_ID_W-1:0] entry_qid [0:NENTRIES-1];

@@ -66,11 +66,11 @@ module atg_tu_aniso #(
 
 	reg [1:0] st;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg ev_start_p, ev_start_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [8:0] idle_q;
 	assign req_ready = (st == ST_IDLE);
@@ -84,82 +84,82 @@ module atg_tu_aniso #(
 	/* Request registers */
 	reg signed [31:0] dudx_q, dudy_q, dvdx_q, dvdy_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] max_aniso_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] max_aniso_c_r [0:6];
 
 	/* Major axis coordinates and sample count (XOR-encoded to prevent opt_merge) */
 	reg signed [31:0] maj_u_q, maj_v_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] num_samp_st_q [0:19];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] num_samp_sw_a_q, num_samp_sw_b_q, num_samp_sw_c_q, num_samp_sw_d_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] num_samp_w_r [0:11];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] num_samp_end_a_q, num_samp_end_b_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] num_samp_acc_r [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] samp_idx_c_r [0:5];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] samp_idx_sw_a_q, samp_idx_sw_b_q, samp_idx_sw_c_q, samp_idx_sw_d_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] samp_idx_st_q [0:19];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] samp_idx_next_a_q, samp_idx_next_b_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg       samp_is_last_a_q, samp_is_last_b_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] filt_cnt_r [0:1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] filt_idx_r [0:11];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] filt_clr14_r, filt_samp_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]  filt_cnt_clr_r, filt_cnt_samp_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [39:0] ev_c13_r, ev_c14_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]  sgen_add_en2_p;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] acc_cnt_r [0:3];
 	reg samp_out_valid;
@@ -169,7 +169,7 @@ module atg_tu_aniso #(
 	wire [3:0] acc_cnt_co_unused;
 	wire [3:0] acc_end_hit_w;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] filt_v_d4_ctl_r;
 	genvar gac;
@@ -194,11 +194,11 @@ module atg_tu_aniso #(
 	generate
 	for (gev = 0; gev < 16; gev = gev + 1) begin : g_ev
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg [3:0] cnt_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg [1:0] st_q;
 		wire [3:0] cur_c  = cnt_q ^ gev[3:0];
@@ -243,7 +243,7 @@ module atg_tu_aniso #(
 	assign nc_c_unused = &ev_nc_c_w;
 	wire [3:0] eval_cnt_b = ev_cnt[0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [16:0] ev_c7_r;
 
@@ -252,15 +252,15 @@ module atg_tu_aniso #(
 	 *    Inline 8-row 4:2 CSA + am_add with packed keep/dont_touch operands (FF/gate FO <= 15)
 	 * ------------------------------------------------------------- */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [59:0] sq_a_lo0, sq_a_lo1, sq_a_hi0, sq_a_hi1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] sq_sgn_lo, sq_sgn_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [95:0] sq_b_lo, sq_b_hi;
 	wire [23:0] sq_p_lo [0:3], sq_p_hi [0:3];
@@ -310,7 +310,7 @@ module atg_tu_aniso #(
 		am_add #(.W(24)) u_sq_lo_add (.a(lo_r2_s), .b(lo_r2_c), .ci(1'b0), .s(lo_sum_w), .co(lo_nc));
 		reg [23:0] lo_p_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg lo_sgn_n_r;
 		always @(posedge clk) begin
@@ -403,7 +403,7 @@ module atg_tu_aniso #(
 	 * ------------------------------------------------------------- */
 	reg [31:0] len_sq_x_q, len_sq_y_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [16:0] x_is_maj_rep_q;
 	reg zero_x_q, zero_y_q;
@@ -454,11 +454,11 @@ module atg_tu_aniso #(
 	wire [2:0] pb_min0 = enc8(len_sq_min_q[7:0]);
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] nz_maj_a_q, nz_maj_b_q, nz_maj_c_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] nz_min_a_q, nz_min_b_q, nz_min_c_q;
 	reg [2:0] pb_maj3_q, pb_maj2_q, pb_maj1_q, pb_maj0_q;
@@ -474,19 +474,19 @@ module atg_tu_aniso #(
 	wire [2:0] lo_min_w = (hi_min_c_w == 2'd3) ? pb_min3_q : (hi_min_c_w == 2'd2) ? pb_min2_q : (hi_min_c_w == 2'd1) ? pb_min1_q : pb_min0_q;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] hi_maj_c_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] hi_min_c_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] lo_maj_a_q, lo_maj_b_q, lo_maj_c_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] lo_min_a_q, lo_min_b_q, lo_min_c_q;
 
@@ -562,7 +562,7 @@ module atg_tu_aniso #(
 	);
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [12:0] lr_q0, lr_q1, lr_q2, lr_q3;
 	reg delta_l2_bo_q;
@@ -582,7 +582,7 @@ module atg_tu_aniso #(
 	wire [4:0] dec_lt_res = dec_lt_ghit[0] ? dec_lt_v0 : dec_lt_ghit[1] ? dec_lt_v1 : dec_lt_ghit[2] ? dec_lt_v2 : dec_lt_v3;
 	wire [4:0] raw_n_next = is_zero_min_q ? 5'd16 : dec_lt_res;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] raw_n_r [0:13];
 	wire [4:0] clamp_diff_unused [0:13];
@@ -911,15 +911,15 @@ module atg_tu_aniso #(
 	localparam SGEN_HOLD = 3'd4;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [123:0] maj_a_lo0, maj_a_lo1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [31:0]  maj_sgn;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [31:0]  cur_samp_t_b_p0, cur_samp_t_b_n0, cur_samp_t_b_p1, cur_samp_t_b_n1, cur_samp_t_b_4;
 	reg [16:0] cur_samp_w_q;
@@ -931,22 +931,22 @@ module atg_tu_aniso #(
 	/* 4 XOR-encoded SGEN FSM domains (keeps samp_ready port_fo <= 13, opt_merge proof) */
 	wire [3:0] sg_is_wait, sg_is_add, sg_w3_hit, sg_wc_co_w;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] sgen_add_en_p, sgen_add_en_n;
 	genvar gsg;
 	generate
 	for (gsg = 0; gsg < 4; gsg = gsg + 1) begin : g_sg
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg [2:0] s_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg [1:0] wc_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true", dont_touch = "true" *)
+		
 `endif
 		reg w3_q;
 		wire [2:0] cur_s  = s_q  ^ gsg[2:0];
@@ -1110,11 +1110,11 @@ module atg_tu_aniso #(
 	endgenerate
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [32:0] prod_su_lo_q, prod_su_lo_n, prod_sv_lo_q, prod_sv_lo_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [39:0] prod_su_hi_q, prod_su_hi_n, prod_sv_hi_q, prod_sv_hi_n;
 	wire [7:0]  su_l_s_u, su_l_s_dup, sv_l_s_u, sv_l_s_dup;
@@ -1195,15 +1195,15 @@ module atg_tu_aniso #(
 
 	reg        filt_v_d1, filt_v_d2, filt_v_d3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg filt_v_d4_r0, filt_v_d4_r1, filt_v_d4_g0, filt_v_d4_g1, filt_v_d4_b0, filt_v_d4_b1, filt_v_d4_a0, filt_v_d4_a1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [127:0] filt_tex_d1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [67:0]  filt_w_lo, filt_w_hi_n;
 

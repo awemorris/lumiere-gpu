@@ -16,7 +16,7 @@
 `default_nettype none
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_fmul_asic_core #(
 	parameter LAT = 4
@@ -137,11 +137,11 @@ module atg_rx_fmul_asic_core #(
 	wire r_mz3_0_lo_w, r_mz3_0_mid_w, r_mz3_0_hi_w;
 	wire r_mz3_1_lo_w, r_mz3_1_mid_w, r_mz3_1_hi_w;
 	wire [46:22] r_p3_hi_w;
-	(* keep = "true" *) wire mz_a = (LAT == 0) ? (p47_a ? mz3_1 : mz3_0) : (r_p3_47_w ? mz3_1 : mz3_0);
-	(* keep = "true" *) wire mz_b = (LAT == 0) ? (p47_b ? mz3_1 : mz3_0) : (r_p3_47_w ? mz3_1 : mz3_0);
+	wire mz_a = (LAT == 0) ? (p47_a ? mz3_1 : mz3_0) : (r_p3_47_w ? mz3_1 : mz3_0);
+	wire mz_b = (LAT == 0) ? (p47_b ? mz3_1 : mz3_0) : (r_p3_47_w ? mz3_1 : mz3_0);
 	generate
 	if (LAT == 0) begin : g_rnd_lat0
-		(* keep = "true" *) wire [22:6] mu_hi;
+		wire [22:6] mu_hi;
 		genvar g0i;
 		for (g0i = 6; g0i < 15; g0i = g0i + 1) begin : g_mu_6_14
 			assign mu_hi[g0i] = p47_a ? p3_hi[g0i + 24] : p3_hi[g0i + 23];
@@ -149,7 +149,7 @@ module atg_rx_fmul_asic_core #(
 		for (g0i = 15; g0i < 23; g0i = g0i + 1) begin : g_mu_15_22
 			assign mu_hi[g0i] = p47_b ? p3_hi[g0i + 24] : p3_hi[g0i + 23];
 		end
-		(* keep = "true" *) wire round_inc0 = g3 && (m3_lo[0] || (|st_c3));
+		wire round_inc0 = g3 && (m3_lo[0] || (|st_c3));
 		am_add #(.W(23)) u_add_round (.a({mu_hi, m3_lo}), .b(23'd0), .ci(round_inc0), .s(m_rounded), .co(m0_cout));
 	end else begin : g_rnd_asic
 		/* Parallel carry-free prefix rounding split lo [11:0] / hi [22:12] (<= 10 cmos3, fo <= 12) */
@@ -210,11 +210,11 @@ module atg_rx_fmul_asic_core #(
 	assign g3_asic = 1'b0;
 	assign st3_asic = 1'b0;
 `else
-	(* keep = "true" *) wire round_inc = g3 && (m3_lo[0] || (|st_c3));
-	(* keep = "true" *) wire mz_a    = p47_a ? mz3_1 : mz3_0;
-	(* keep = "true" *) wire mz_b    = p47_b ? mz3_1 : mz3_0;
+	wire round_inc = g3 && (m3_lo[0] || (|st_c3));
+	wire mz_a    = p47_a ? mz3_1 : mz3_0;
+	wire mz_b    = p47_b ? mz3_1 : mz3_0;
 
-	(* keep = "true" *) wire [22:6] mu_hi;
+	wire [22:6] mu_hi;
 	genvar gi;
 	generate
 	for (gi = 6; gi < 15; gi = gi + 1) begin : g_mu_6_14
@@ -434,14 +434,14 @@ module atg_rx_fmul_asic_core #(
 				wire [47:0] q1 = booth_pp[4*gj + 1];
 				wire [47:0] q2 = booth_pp[4*gj + 2];
 				wire [47:0] q3 = booth_pp[4*gj + 3];
-				(* keep = "true" *) wire [47:0] pq0    = ~(~(q0 & ~q1) & ~(~q0 & q1));
-				(* keep = "true" *) wire [47:0] pq0_n  = ~(~(q0 & q1)  & ~(~q0 & ~q1));
-				(* keep = "true" *) wire [47:0] pq1    = ~(~(q2 & ~q3) & ~(~q2 & q3));
-				(* keep = "true" *) wire [47:0] pq1_n  = ~(~(q2 & q3)  & ~(~q2 & ~q3));
-				(* keep = "true" *) wire [47:0] pqs1   = ~(~(pq0 & pq1_n) & ~(pq0_n & pq1));
-				(* keep = "true" *) wire [47:0] pqs1_n = ~(~(pq0 & pq1)   & ~(pq0_n & pq1_n));
-				(* keep = "true" *) wire [47:0] co_s1  = {~(~(q0[46:0] & q1[46:0]) & ~(q0[46:0] & q2[46:0]) & ~(q1[46:0] & q2[46:0])), 1'b0};
-				(* keep = "true" *) wire [47:0] co_s1_n = ~co_s1;
+				wire [47:0] pq0    = ~(~(q0 & ~q1) & ~(~q0 & q1));
+				wire [47:0] pq0_n  = ~(~(q0 & q1)  & ~(~q0 & ~q1));
+				wire [47:0] pq1    = ~(~(q2 & ~q3) & ~(~q2 & q3));
+				wire [47:0] pq1_n  = ~(~(q2 & q3)  & ~(~q2 & ~q3));
+				wire [47:0] pqs1   = ~(~(pq0 & pq1_n) & ~(pq0_n & pq1));
+				wire [47:0] pqs1_n = ~(~(pq0 & pq1)   & ~(pq0_n & pq1_n));
+				wire [47:0] co_s1  = {~(~(q0[46:0] & q1[46:0]) & ~(q0[46:0] & q2[46:0]) & ~(q1[46:0] & q2[46:0])), 1'b0};
+				wire [47:0] co_s1_n = ~co_s1;
 				assign s1_v[2*gj]     = ~(~(pqs1 & co_s1_n) & ~(pqs1_n & co_s1));
 				assign s1_v[2*gj + 1] = {~(~(pqs1[46:0] & co_s1[46:0]) & ~(pqs1_n[46:0] & q3[46:0])), 1'b0};
 			end
@@ -478,7 +478,7 @@ module atg_rx_fmul_asic_core #(
 			wire [47:0] s2_l3_c = {((pq42[46:0] & s2_co1[46:0]) | ((~pq42[46:0]) & l1_b1[46:0])), 1'b0};
 
 			reg [47:0] r_st2_s, r_st2_c;
-			(* keep = "true", dont_touch = "true" *) reg [23:0] r_st2_s_lo_b, r_st2_c_lo_b;
+			reg [23:0] r_st2_s_lo_b, r_st2_c_lo_b;
 			always @(posedge clk) begin
 				r_st2_s <= s2_l3_s;
 				r_st2_c <= s2_l3_c;
@@ -508,11 +508,11 @@ module atg_rx_fmul_asic_core #(
 			wire nz_22_w = |nz_bit[21:0];
 			wire nz_23_w = nz_22_w || nz_bit[22];
 
-			(* keep = "true", dont_touch = "true" *) reg r_p3_47, r_p3_47_e0, r_p3_47_e1, r_p3_47_e2, r_p3_47_lo, r_p3_47_mid, r_p3_47_hi, r_p3_47_rnd0, r_p3_47_rnd1;
-			(* keep = "true", dont_touch = "true" *) reg r_nz22, r_nz22_r0, r_nz22_r1, r_nz23, r_nz23_r0, r_nz23_r1;
-			(* keep = "true", dont_touch = "true" *) reg r_mz3_0_lo, r_mz3_0_mid, r_mz3_0_hi, r_mz3_0_r0, r_mz3_0_r1;
-			(* keep = "true", dont_touch = "true" *) reg r_mz3_1_lo, r_mz3_1_mid, r_mz3_1_hi, r_mz3_1_r0, r_mz3_1_r1;
-			(* keep = "true", dont_touch = "true" *) reg [24:22] r_p3_hi_inc0, r_p3_hi_inc1;
+			reg r_p3_47, r_p3_47_e0, r_p3_47_e1, r_p3_47_e2, r_p3_47_lo, r_p3_47_mid, r_p3_47_hi, r_p3_47_rnd0, r_p3_47_rnd1;
+			reg r_nz22, r_nz22_r0, r_nz22_r1, r_nz23, r_nz23_r0, r_nz23_r1;
+			reg r_mz3_0_lo, r_mz3_0_mid, r_mz3_0_hi, r_mz3_0_r0, r_mz3_0_r1;
+			reg r_mz3_1_lo, r_mz3_1_mid, r_mz3_1_hi, r_mz3_1_r0, r_mz3_1_r1;
+			reg [24:22] r_p3_hi_inc0, r_p3_hi_inc1;
 			reg [46:22] r_p3_hi_r;
 			always @(posedge clk) begin
 				r_p3_47      <= p_sum_w[47];
@@ -646,7 +646,7 @@ module atg_rx_fmul_asic_core #(
 			assign p2 = p1;
 
 			reg r_v3, r_sp_nan3, r_s3, r_g3;
-			(* keep = "true" *) reg r_p47_a, r_p47_b, r_p47_c;
+			reg r_p47_a, r_p47_b, r_p47_c;
 			reg [5:0] r_m3_lo;
 			reg [46:29] r_p3_hi;
 			reg [3:0] r_st_c3;
@@ -741,16 +741,16 @@ module atg_rx_fmul_asic_core #(
 
 			reg r_ovalid;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *)
+			
 `endif
 			reg [7:0] r_v3_v;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *)
+			
 `endif
 			reg [79:0] r_ovalid_v;
 			(* extract_reset = "no" *) reg [31:0] r_or;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+			(* extract_reset = "no" *)
 `endif
 			reg [31:0] r_or_b;
 			integer i_ov;
@@ -784,7 +784,7 @@ module atg_rx_fmul_asic_core #(
 endmodule
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_fmul_asic #(
 	parameter LAT = 4
@@ -834,7 +834,7 @@ module atg_rx_fmul_asic_v #(
 endmodule
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_fmul #(
 	parameter LAT = 4

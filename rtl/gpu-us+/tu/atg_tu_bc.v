@@ -53,7 +53,7 @@ module atg_tu_bc #(
 
 	reg         out_valid_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] out_valid_rep_r;
 	reg [31:0]  out_rgba_r;

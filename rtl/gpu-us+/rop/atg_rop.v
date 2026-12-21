@@ -157,10 +157,10 @@ module atg_rop #(
 	wire [7:0] wb_req_tag, wb_rsp_tag;
 `ifdef SYNTH_KINTEX7
 	/* keep = "true" on rst_sync so its net name matches *rst* in asic-lint */
-	(* keep = "true", dont_touch = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	/* keep = "true" on rst_sync so its net name matches *rst* in asic-lint */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 `endif
 	wire rst_n_net = rst_n;
 
@@ -175,12 +175,12 @@ module atg_rop #(
 	genvar g_rk;
 	generate
 	for (g_rk = 0; g_rk < 2; g_rk = g_rk + 1) begin : g_rmux_k_mid
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_km (
+		LUT1 #(.INIT(2'h2)) u_km (
 			.I0(rmux_k), .O(rmux_k_mid[g_rk])
 		);
 	end
 	for (g_rk = 0; g_rk < 24; g_rk = g_rk + 1) begin : g_rmux_k_leaf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_kl (
+		LUT1 #(.INIT(2'h2)) u_kl (
 			.I0(rmux_k_mid[g_rk / 12]), .O(rmux_k_leaf[g_rk])
 		);
 	end
@@ -317,29 +317,29 @@ module atg_rop #(
 
 `ifdef SYNTH_KINTEX7
 	wire ms_st_we, ds_st_we, occ_st_we, blend_st_we, wb_st_we;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_we_ms (.I0(st_we), .O(ms_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_we_ds (.I0(st_we), .O(ds_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_we_oc (.I0(st_we), .O(occ_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_we_bl (.I0(st_we), .O(blend_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_we_wb (.I0(st_we), .O(wb_st_we));
+	LUT1 #(.INIT(2'h2)) u_we_ms (.I0(st_we), .O(ms_st_we));
+	LUT1 #(.INIT(2'h2)) u_we_ds (.I0(st_we), .O(ds_st_we));
+	LUT1 #(.INIT(2'h2)) u_we_oc (.I0(st_we), .O(occ_st_we));
+	LUT1 #(.INIT(2'h2)) u_we_bl (.I0(st_we), .O(blend_st_we));
+	LUT1 #(.INIT(2'h2)) u_we_wb (.I0(st_we), .O(wb_st_we));
 
 	wire [8:0] ms_st_idx, ds_st_idx, occ_st_idx, blend_st_idx, wb_st_idx;
 	wire [31:0] ms_st_wdata, ds_st_wdata, occ_st_wdata, blend_st_wdata, wb_st_wdata;
 	genvar g_st;
 	generate
 	for (g_st = 0; g_st < 9; g_st = g_st + 1) begin : g_buf_st_idx
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_idx_ms (.I0(st_idx[g_st]), .O(ms_st_idx[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_idx_ds (.I0(st_idx[g_st]), .O(ds_st_idx[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_idx_oc (.I0(st_idx[g_st]), .O(occ_st_idx[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_idx_bl (.I0(st_idx[g_st]), .O(blend_st_idx[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_idx_wb (.I0(st_idx[g_st]), .O(wb_st_idx[g_st]));
+		LUT1 #(.INIT(2'h2)) u_idx_ms (.I0(st_idx[g_st]), .O(ms_st_idx[g_st]));
+		LUT1 #(.INIT(2'h2)) u_idx_ds (.I0(st_idx[g_st]), .O(ds_st_idx[g_st]));
+		LUT1 #(.INIT(2'h2)) u_idx_oc (.I0(st_idx[g_st]), .O(occ_st_idx[g_st]));
+		LUT1 #(.INIT(2'h2)) u_idx_bl (.I0(st_idx[g_st]), .O(blend_st_idx[g_st]));
+		LUT1 #(.INIT(2'h2)) u_idx_wb (.I0(st_idx[g_st]), .O(wb_st_idx[g_st]));
 	end
 	for (g_st = 0; g_st < 32; g_st = g_st + 1) begin : g_buf_st_wdata
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wd_ms (.I0(st_wdata[g_st]), .O(ms_st_wdata[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wd_ds (.I0(st_wdata[g_st]), .O(ds_st_wdata[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wd_oc (.I0(st_wdata[g_st]), .O(occ_st_wdata[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wd_bl (.I0(st_wdata[g_st]), .O(blend_st_wdata[g_st]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_wd_wb (.I0(st_wdata[g_st]), .O(wb_st_wdata[g_st]));
+		LUT1 #(.INIT(2'h2)) u_wd_ms (.I0(st_wdata[g_st]), .O(ms_st_wdata[g_st]));
+		LUT1 #(.INIT(2'h2)) u_wd_ds (.I0(st_wdata[g_st]), .O(ds_st_wdata[g_st]));
+		LUT1 #(.INIT(2'h2)) u_wd_oc (.I0(st_wdata[g_st]), .O(occ_st_wdata[g_st]));
+		LUT1 #(.INIT(2'h2)) u_wd_bl (.I0(st_wdata[g_st]), .O(blend_st_wdata[g_st]));
+		LUT1 #(.INIT(2'h2)) u_wd_wb (.I0(st_wdata[g_st]), .O(wb_st_wdata[g_st]));
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -481,7 +481,7 @@ module atg_rop #(
 	wire [41:0] wb_d_skid_rdy_vec;
 `ifdef SYNTH_KINTEX7
 	wire d_valid_d1;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_dv_d1 (.I0(d_valid), .O(d_valid_d1));
+	LUT1 #(.INIT(2'h2)) u_dv_d1 (.I0(d_valid), .O(d_valid_d1));
 	atg_rop_skid_rep #(.W(512), .R_W(10)) u_d1_skid (
 		.clk(clk), .rst_n(rst_n_net),
 		.in_valid(d_valid_d1), .in_ready(unused_d1_skid_rdy), .in_data(d_color1),

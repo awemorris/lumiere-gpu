@@ -122,19 +122,19 @@ module atg_tu_fx32 #(
 	wire ovf_k_s0 = !k_s0[9] && k_s0[8:3] != 6'd0;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [9:0]  r0_k_a, r0_k_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [9:0]  r0_k_chk0, r0_k_chk1, r0_k_chk2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [9:0]  r0_nk_a, r0_nk_b, r0_nk_c, r0_nk_d, r0_nk_chk0, r0_nk_chk1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [31:0] r0_f_l, r0_f_r, r0_f_s;
 	always @(posedge clk) begin
@@ -231,23 +231,23 @@ module atg_tu_fx32 #(
 	wire use_r_s0  = !zero_s0 && !ovf_s0 &&  sign_s0;
 	wire use_q_s0  = !zero_s0 && !ovf_s0 && !sign_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire alt_lo_s0_0 = (!zero_s0 && ovf_s0 && !sign_s0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire alt_lo_s0_1 = (!zero_s0 && ovf_s0 && !sign_s0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire alt_hi_s0_0 = (!zero_s0 && ovf_s0 && !sign_s0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire alt_hi_s0_1 = (!zero_s0 && ovf_s0 && !sign_s0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire alt_hi_s0_m = (!zero_s0 && ovf_s0 &&  sign_s0);
 	wire [15:0] alt_lo_s0 = {{8{alt_lo_s0_1}}, {8{alt_lo_s0_0}}};
@@ -256,8 +256,8 @@ module atg_tu_fx32 #(
 	/* Stage 0 -> Stage 1 Pipeline Registers (when LAT >= 1) */
 	(* extract_reset = "no" *) reg [31:0] r_qv;
 	reg r_neg_ci;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_use_r_b, r_use_q_b;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_alt_lo, r_alt_hi;
+	reg [3:0] r_use_r_b, r_use_q_b;
+	(* extract_reset = "no" *) reg [15:0] r_alt_lo, r_alt_hi;
 
 	always @(posedge clk) begin
 		if (en) begin

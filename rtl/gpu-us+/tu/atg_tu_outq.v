@@ -30,15 +30,15 @@ module atg_tu_outq #(
 	localparam integer DEPTH_LOG2 = 2;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_inv = !rst_n;
 
-	(* max_fanout = 16 *) reg [2:0] wp;
-	(* max_fanout = 16 *) reg [2:0] rp;
+	reg [2:0] wp;
+	reg [2:0] rp;
 	reg r_valid;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg r_valid_ext;
 	reg r_ready;
@@ -115,34 +115,34 @@ module atg_tu_outq #(
 		localparam integer MID_SZ = 4;
 		localparam integer N_MID  = (N_TOP + MID_SZ - 1) / MID_SZ;
 
-		(* keep = "true", dont_touch = "true" *) reg [N_MID-1:0] r_not_full_m1, r_not_full_m2;
-		(* keep = "true", dont_touch = "true" *) reg [N_MID-1:0] r_valid_m1, r_valid_m2;
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] wp_m [0:N_MID-1];
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] rp_m [0:N_MID-1];
+		reg [N_MID-1:0] r_not_full_m1, r_not_full_m2;
+		reg [N_MID-1:0] r_valid_m1, r_valid_m2;
+		reg [DEPTH_LOG2:0] wp_m [0:N_MID-1];
+		reg [DEPTH_LOG2:0] rp_m [0:N_MID-1];
 		wire [DEPTH_LOG2:0] wp_next_m [0:N_MID-1];
 		wire [DEPTH_LOG2:0] rp_next_m [0:N_MID-1];
 		wire [N_MID-1:0] m_push1, m_push2, m_pop1, m_pop2, m_will_empty, m_next_full;
 
-		(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0] r_not_full_t1, r_not_full_t2;
-		(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0] r_valid_t1, r_valid_t2;
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] wp_t [0:N_TOP-1];
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] rp_t [0:N_TOP-1];
+		reg [N_TOP-1:0] r_not_full_t1, r_not_full_t2;
+		reg [N_TOP-1:0] r_valid_t1, r_valid_t2;
+		reg [DEPTH_LOG2:0] wp_t [0:N_TOP-1];
+		reg [DEPTH_LOG2:0] rp_t [0:N_TOP-1];
 		wire [DEPTH_LOG2:0] wp_next_t [0:N_TOP-1];
 		wire [DEPTH_LOG2:0] rp_next_t [0:N_TOP-1];
 		wire [N_TOP-1:0] t_push1, t_push2, t_pop1, t_pop2, t_will_empty, t_next_full;
 
-		(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] r_not_full_g, r_not_full_g2;
-		(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] r_valid_g, r_valid_g2;
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] wp_g [0:N_GRP-1];
-		(* keep = "true", dont_touch = "true" *) reg [DEPTH_LOG2:0] rp_g [0:N_GRP-1];
+		reg [N_GRP-1:0] r_not_full_g, r_not_full_g2;
+		reg [N_GRP-1:0] r_valid_g, r_valid_g2;
+		reg [DEPTH_LOG2:0] wp_g [0:N_GRP-1];
+		reg [DEPTH_LOG2:0] rp_g [0:N_GRP-1];
 		wire [DEPTH_LOG2:0] wp_next_g [0:N_GRP-1];
 		wire [DEPTH_LOG2:0] rp_next_g [0:N_GRP-1];
 		wire [N_GRP-1:0] push_g, push_g2, pop_g, pop_g2, will_empty_g, next_full_g;
 
-		(* keep = "true", dont_touch = "true" *) reg [NUM_SLICES-1:0] r_not_full_sl, r_not_full_slm;
-		(* keep = "true", dont_touch = "true" *) reg [NUM_SLICES-1:0] r_valid_sl;
-		(* keep = "true", dont_touch = "true" *) reg [1:0] wp_sl [0:NUM_SLICES-1];
-		(* keep = "true", dont_touch = "true" *) reg [1:0] rp_sl [0:NUM_SLICES-1];
+		reg [NUM_SLICES-1:0] r_not_full_sl, r_not_full_slm;
+		reg [NUM_SLICES-1:0] r_valid_sl;
+		reg [1:0] wp_sl [0:NUM_SLICES-1];
+		reg [1:0] rp_sl [0:NUM_SLICES-1];
 
 		genvar gm, gt, gg;
 		for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
@@ -344,10 +344,10 @@ module atg_tu_outq #(
 
 	genvar gi;
 	wire [NUM_VBUFS-1:0] in_vld_b;
-	(* keep = "true" *) wire [1:0] rp_g [0:NUM_GRPS-1];
+	wire [1:0] rp_g [0:NUM_GRPS-1];
 	for (gi = 0; gi < NUM_VBUFS; gi = gi + 1) begin : g_vbuf
 `ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_vbuf (.I0(in_valid), .O(in_vld_b[gi]));
 `else
 		assign in_vld_b[gi] = in_valid;
@@ -364,11 +364,11 @@ module atg_tu_outq #(
 		localparam G  = si / 4;
 		localparam VB = G / 3;
 
-		(* keep = "true" *) wire we0 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd0);
-		(* keep = "true" *) wire we1 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd1);
-		(* keep = "true" *) wire we2 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd2);
-		(* keep = "true" *) wire we3 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd3);
-		(* keep = "true" *) wire [1:0] rp_b = rp_g[G];
+		wire we0 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd0);
+		wire we1 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd1);
+		wire we2 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd2);
+		wire we3 = in_vld_b[VB] && r_ready_g[G] && (wp_g_r[G] == 2'd3);
+		wire [1:0] rp_b = rp_g[G];
 
 		(* extract_reset = "no", ram_style = "registers" *) reg [SW-1:0] m0, m1, m2, m3;
 

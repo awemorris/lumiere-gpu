@@ -54,24 +54,24 @@ module atg_rx_cov_asic (
 	output wire [143:0] o_op_b,
 	output wire [143:0] o_oq_b
 );
-	(* MAX_FANOUT = 16 *) reg signed [47:0] op [0:2];
-	(* MAX_FANOUT = 16 *) reg signed [47:0] oq [0:2];
+	reg signed [47:0] op [0:2];
+	reg signed [47:0] oq [0:2];
 `ifdef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg signed [47:0] op_b [0:2];
-	(* keep = "true", dont_touch = "true" *) reg signed [47:0] oq_b [0:2];
+	reg signed [47:0] op_b [0:2];
+	reg signed [47:0] oq_b [0:2];
 `endif
-	(* MAX_FANOUT = 16 *) reg signed [47:0] es [0:2];
+	reg signed [47:0] es [0:2];
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire [2:0] i_load_edge;
-	(* keep = "true", dont_touch = "true" *) wire i_load_rl;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ild_0 (.I0(i_load_v[0]), .O(i_load_edge[0]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ild_1 (.I0(i_load_v[1]), .O(i_load_edge[1]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ild_2 (.I0(i_load_v[2]), .O(i_load_edge[2]));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ild_r (.I0(i_load_v[0]), .O(i_load_rl));
+	wire [2:0] i_load_edge;
+	wire i_load_rl;
+	LUT1 #(.INIT(2'b10)) u_ild_0 (.I0(i_load_v[0]), .O(i_load_edge[0]));
+	LUT1 #(.INIT(2'b10)) u_ild_1 (.I0(i_load_v[1]), .O(i_load_edge[1]));
+	LUT1 #(.INIT(2'b10)) u_ild_2 (.I0(i_load_v[2]), .O(i_load_edge[2]));
+	LUT1 #(.INIT(2'b10)) u_ild_r (.I0(i_load_v[0]), .O(i_load_rl));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [2:0] i_load_edge;
-	(* keep = "true" *) wire i_load_rl;
+	wire [2:0] i_load_edge;
+	wire i_load_rl;
 	assign i_load_edge[0] = i_load_v[0];
 	assign i_load_edge[1] = i_load_v[1];
 	assign i_load_edge[2] = i_load_v[2];
@@ -102,15 +102,15 @@ module atg_rx_cov_asic (
 		for (gg = 0; gg < 3; gg = gg + 1) begin : g_ld_buf
 			for (gsl = 0; gsl < 6; gsl = gsl + 1) begin : g_ld_s
 `ifdef SYNTH_KINTEX7
-				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_w_op (.I0(r_load), .O(w_load_op[gg][gsl]));
-				(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_w_oq (.I0(r_load), .O(w_load_oq[gg][gsl]));
+				LUT1 #(.INIT(2'b10)) u_w_op (.I0(r_load), .O(w_load_op[gg][gsl]));
+				LUT1 #(.INIT(2'b10)) u_w_oq (.I0(r_load), .O(w_load_oq[gg][gsl]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 				assign w_load_op[gg][gsl] = r_load;
 				assign w_load_oq[gg][gsl] = r_load;
 `else
-				(* keep = "true", dont_touch = "true" *) reg r_ld_op_s, r_ld_oq_s;
+				reg r_ld_op_s, r_ld_oq_s;
 `ifdef SYNTH_ASIC
-				(* keep = "true", dont_touch = "true" *) reg r_ld_op_sb, r_ld_oq_sb;
+				reg r_ld_op_sb, r_ld_oq_sb;
 `endif
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
@@ -180,8 +180,8 @@ module atg_rx_cov_asic (
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_e
 `ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *) wire sgn_a_0, sgn_a_1, sgn_a_2, sgn_a_3;
-		(* keep = "true", dont_touch = "true" *) wire sgn_b_0, sgn_b_1, sgn_b_2, sgn_b_3;
+		wire sgn_a_0, sgn_a_1, sgn_a_2, sgn_a_3;
+		wire sgn_b_0, sgn_b_1, sgn_b_2, sgn_b_3;
 		LUT1 #(.INIT(2'b10)) u_sgn_a0 (.I0(i_ab[48 * ge + 23]), .O(sgn_a_0));
 		LUT1 #(.INIT(2'b10)) u_sgn_a1 (.I0(i_ab[48 * ge + 23]), .O(sgn_a_1));
 		LUT1 #(.INIT(2'b10)) u_sgn_a2 (.I0(i_ab[48 * ge + 23]), .O(sgn_a_2));
@@ -193,8 +193,8 @@ module atg_rx_cov_asic (
 		wire [47:0] a = {{6{sgn_a_3}}, {6{sgn_a_2}}, {6{sgn_a_1}}, {6{sgn_a_0}}, i_ab[48 * ge +: 24]};
 		wire [47:0] b = {{6{sgn_b_3}}, {6{sgn_b_2}}, {6{sgn_b_1}}, {6{sgn_b_0}}, i_ab[48 * ge + 24 +: 24]};
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire sgn_a_0, sgn_a_1, sgn_a_2, sgn_a_3;
-		(* keep = "true" *) wire sgn_b_0, sgn_b_1, sgn_b_2, sgn_b_3;
+		wire sgn_a_0, sgn_a_1, sgn_a_2, sgn_a_3;
+		wire sgn_b_0, sgn_b_1, sgn_b_2, sgn_b_3;
 		assign sgn_a_0 = i_ab[48 * ge + 23];
 		assign sgn_a_1 = i_ab[48 * ge + 23];
 		assign sgn_a_2 = i_ab[48 * ge + 23];
@@ -243,7 +243,7 @@ module atg_rx_cov_asic (
 		wire [47:0] oq_n   = i_ms2 ? op_n   : {{15{oq_n_s[27]}},   oq_n_s,   5'd0};
 		wire [47:0] op_n_b = {{15{op_n_b_s[27]}}, op_n_b_s, 5'd0};
 		wire [47:0] oq_n_b = i_ms2 ? op_n_b : {{15{oq_n_b_s[27]}}, oq_n_b_s, 5'd0};
-		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_op_sgn, r_oq_sgn;
+		(* extract_reset = "no" *) reg [11:0] r_op_sgn, r_oq_sgn;
 		wire unused_s2_cov = &{1'b0, cu_op_s2, cu_oq_s2, cu_op_b_s2, cu_oq_b_s2, op_n_sgn_s[26:0], oq_n_sgn_s[26:0]};
 `else
 		am_add #(.W(48)) u_op1 (.a(a <<< 5), .b(b <<< 6), .ci(1'b0), .s(op1), .co(carry_unused[0]));
@@ -257,13 +257,13 @@ module atg_rx_cov_asic (
 		genvar gr;
 		for (gr = 0; gr < 3; gr = gr + 1) begin : g_r_pipe
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire we_op1, we_oq1, we_bop, we_boq;
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_we_op1 (.I0(i_load_edge[ge]), .O(we_op1));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_we_oq1 (.I0(i_load_edge[ge]), .O(we_oq1));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_we_bop (.I0(i_load_edge[ge]), .O(we_bop));
-			(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_we_boq (.I0(i_load_edge[ge]), .O(we_boq));
+			wire we_op1, we_oq1, we_bop, we_boq;
+			LUT1 #(.INIT(2'b10)) u_we_op1 (.I0(i_load_edge[ge]), .O(we_op1));
+			LUT1 #(.INIT(2'b10)) u_we_oq1 (.I0(i_load_edge[ge]), .O(we_oq1));
+			LUT1 #(.INIT(2'b10)) u_we_bop (.I0(i_load_edge[ge]), .O(we_bop));
+			LUT1 #(.INIT(2'b10)) u_we_boq (.I0(i_load_edge[ge]), .O(we_boq));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true" *) wire we_op1, we_oq1, we_bop, we_boq;
+			wire we_op1, we_oq1, we_bop, we_boq;
 			assign we_op1 = i_load_edge[ge];
 			assign we_oq1 = i_load_edge[ge];
 			assign we_bop = i_load_edge[ge];
@@ -460,7 +460,7 @@ module atg_rx_cov_asic (
 			.s(es_n), .co(carry_unused[6]));
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true", extract_reset = "no" *)
+		(* extract_reset = "no" *)
 `endif
 		reg [47:0] r_pqa;
 		always @(posedge clk) begin

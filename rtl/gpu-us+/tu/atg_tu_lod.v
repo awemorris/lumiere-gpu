@@ -48,19 +48,19 @@ module atg_tu_lod #(
 	(* extract_reset = "no" *) reg [80:0] r_cs, r_ct, r2_cs, r2_ct;
 	(* extract_reset = "no" *) reg [15:0] r_w0_in, r_h0_in, r_d0_in, r2_w0_in, r2_h0_in, r2_d0_in;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [11:0] r_cube_fa, r2_cube_fa;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [11:0] r_ax0_fa, r2_ax0_fa;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] r_ax_n, r2_ax_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r_cube_n, r2_cube_n;
 	always @(posedge clk) begin
@@ -115,7 +115,7 @@ module atg_tu_lod #(
 		};
 		wire rst_n_fa;
 `ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_rst_fa (.I0(rst_n), .O(rst_n_fa));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign rst_n_fa = rst_n;
@@ -123,9 +123,9 @@ module atg_tu_lod #(
 		assign rst_n_fa = rst_n;
 `endif
 `ifdef SYNTH_KINTEX7
-		(* keep_hierarchy = "yes" *)
+		
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_fx32 #(.LAT(LAT >= 5 ? 2 : LAT >= 4 ? 1 : 0), .SH_CONST(16)) u_fx (.clk(clk), .rst_n(rst_n_fa), .en(en),
 			.f(f_in), .sh(5'd16),
@@ -161,7 +161,7 @@ module atg_tu_lod #(
 	(* extract_reset = "no" *) reg [95:0] r_fa;
 	(* extract_reset = "no" *) reg [15:0] r_n0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] r_p_n [0:9];
 	reg        r_is3d0;
@@ -230,7 +230,7 @@ module atg_tu_lod #(
 	/* Stage 0B1 -> Stage 0B2 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_d1, r_d2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [5:0] r_d1_sgn_r, r_d2_sgn_r;
 	(* extract_reset = "no" *) reg [13:0] r_nl2;
@@ -343,7 +343,7 @@ module atg_tu_lod #(
 	/* Stage 0B3 -> Stage 0B4 Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [32:0] r_m1_b3, r_m2_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0] r_m1_ge_m2_r;
 	(* srl_style = "register", extract_reset = "no" *) reg [16:0] r_nbias_b3;
@@ -424,9 +424,9 @@ module atg_tu_lod #(
 	wire mx_zero_comb = (s1_mx == 33'd0);
 
 	/* Stage 1A -> Stage 1B Pipeline Registers (when LAT >= 5) */
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [6:0] r1a_p_mx_0, r1a_p_mx_1, r1a_p_mx_2, r1a_p_mx_3;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [6:0] r1a_p_mx_4, r1a_p_mx_5, r1a_p_mx_6, r1a_p_mx_7;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [5:1] r1a_p_mx_c;
+	(* extract_reset = "no" *) reg [6:0] r1a_p_mx_0, r1a_p_mx_1, r1a_p_mx_2, r1a_p_mx_3;
+	(* extract_reset = "no" *) reg [6:0] r1a_p_mx_4, r1a_p_mx_5, r1a_p_mx_6, r1a_p_mx_7;
+	(* extract_reset = "no" *) reg [5:1] r1a_p_mx_c;
 	(* extract_reset = "no" *) reg [32:0] r1a_mx;
 	reg        r1a_mx_zero;
 	(* srl_style = "register", extract_reset = "no" *) reg [16:0] r1a_nbias;
@@ -539,11 +539,11 @@ module atg_tu_lod #(
 	/* Stage 1C -> Stage 1D Pipeline Registers (when LAT >= 5) */
 	(* extract_reset = "no" *) reg [16:0] r1c_lsum;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] r1c_mx_zero;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] r1c_is3d;
 	always @(posedge clk) begin

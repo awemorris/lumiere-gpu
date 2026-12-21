@@ -14,7 +14,7 @@
 `default_nettype none
 
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_skid #(
 	parameter W = 32
@@ -93,9 +93,9 @@ module atg_rx_skid #(
 	generate
 		for (gi = 0; gi < NUM_GROUPS; gi = gi + 1) begin : g_grp
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire ldo_g;
-			(* keep = "true", dont_touch = "true" *) wire lds_g;
-			(* keep = "true", dont_touch = "true" *) wire skv_g;
+			wire ldo_g;
+			wire lds_g;
+			wire skv_g;
 			LUT1 #(.INIT(2'b10)) u_g_ldo (.I0(load_out_raw), .O(ldo_g));
 			LUT1 #(.INIT(2'b10)) u_g_lds (.I0(load_skid_raw), .O(lds_g));
 			LUT1 #(.INIT(2'b10)) u_g_skv (.I0(skid_valid), .O(skv_g));
@@ -103,9 +103,9 @@ module atg_rx_skid #(
 			assign ld_skid_grp[gi] = lds_g;
 			assign sk_val_grp[gi] = skv_g;
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true" *) wire ldo_g;
-			(* keep = "true" *) wire lds_g;
-			(* keep = "true" *) wire skv_g;
+			wire ldo_g;
+			wire lds_g;
+			wire skv_g;
 			assign ldo_g = load_out_raw;
 			assign lds_g = load_skid_raw;
 			assign skv_g = skid_valid;
@@ -125,16 +125,16 @@ module atg_rx_skid #(
 			localparam GRP_IDX = si / 16;
 
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire ld_out_b;
-			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
-			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			LUT1 #(.INIT(2'b10)) u_ldo (.I0(ld_out_grp[GRP_IDX]), .O(ld_out_b));
 			LUT1 #(.INIT(2'b10)) u_lds (.I0(ld_skid_grp[GRP_IDX]), .O(ld_skid_b));
 			LUT1 #(.INIT(2'b10)) u_skv (.I0(sk_val_grp[GRP_IDX]), .O(sk_valid_b));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true" *) wire ld_out_b;
-			(* keep = "true" *) wire ld_skid_b;
-			(* keep = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			assign ld_out_b = ld_out_grp[GRP_IDX];
 			assign ld_skid_b = ld_skid_grp[GRP_IDX];
 			assign sk_valid_b = sk_val_grp[GRP_IDX];

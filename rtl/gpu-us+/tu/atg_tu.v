@@ -220,7 +220,7 @@ module atg_tu #(
 	wire [127:0] tc_value;
 
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	/* GHCI 1.0 Descriptor Table state & memory-fetch FSM */
 	localparam [3:0] DT_IDLE = 4'd0, DT_NULL = 4'd1, DT_TEX_REQ = 4'd2, DT_TEX_RSP = 4'd3,
@@ -917,7 +917,7 @@ module atg_tu #(
 	);
 
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	atg_tu_cache #(
 		.ADDR_W(ADDR_W),
@@ -968,13 +968,13 @@ module atg_tu #(
 	wire [4:0] order_count;
 
 	/* Inline 16-entry order storage (8-way banked mem for fanout <= 9) + registered head copies */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] ord_wp [0:7];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] ord_rp [0:7];
 	reg [4:0] ord_cnt_r;
@@ -1013,7 +1013,7 @@ module atg_tu #(
 	end
 	wire [67:0] ord_path_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] ord_mem [0:7];
 	genvar gb, gof;
@@ -1030,7 +1030,7 @@ module atg_tu #(
 				localparam integer BIT_IDX = gb * 9 + gof;
 				if (BIT_IDX < 68) begin : g_bit
 `ifndef SYNTH_KINTEX_ULTRASCALE
-					(* keep = "true", dont_touch = "true" *)
+					
 `endif
 					reg head_bit;
 					always @(posedge clk or posedge rst_sync) begin
@@ -1051,7 +1051,7 @@ module atg_tu #(
 	assign tc_ready = (f32 ? f_ready : u_ready) && order_can_take;
 
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	atg_tu_filter #(
 		.ENABLE_BILINEAR(ENABLE_BILINEAR),
@@ -1068,7 +1068,7 @@ module atg_tu #(
 	generate
 	if (ENABLE_FFILT != 0) begin : g_ffilt
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_ffilt ffilt (
 			.clk(clk), .rst_n(rst_n),
@@ -1080,7 +1080,7 @@ module atg_tu #(
 			.tr_last(f_tr_last_raw)
 		);
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_outq #(.W(529)) u_ffilt_outq (
 			.clk(clk), .rst_n(rst_n),

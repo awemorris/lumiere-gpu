@@ -225,35 +225,35 @@ module atg_tu_eac #(
 	};
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] mg_1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [4:0] mg3_1_hi_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] m_lo_1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r11_1_plo;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [5:0] m_hi_1_a, m_hi_1_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] msgn1_lo, msgn1_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] msgn1_vb;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r11_1_vp, r11_1_vn;
 	(* extract_reset = "no" *) reg [13:0] vb1_r11_p, vb1_r11_n, vb1_alp_p, vb1_alp_n;
@@ -367,13 +367,13 @@ module atg_tu_eac #(
 
 	am_add #(.W(14)) u_ev (.a(ev_s2), .b(ev_c2), .ci(1'b0), .s(ev), .co(e_nc));
 
-	(* extract_reset = "no", max_fanout = 16 *) reg [13:0] ev3;
+	(* extract_reset = "no" *) reg [13:0] ev3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r11_3_a, r11_3_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg sg3_a, sg3_b;
 	always @(posedge clk or negedge rst_n) begin

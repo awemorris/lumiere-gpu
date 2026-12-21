@@ -68,7 +68,7 @@ module atg_tu_cube #(
 	(* extract_reset = "no" *) reg [2:0] rfface;
 	(* extract_reset = "no" *) reg [2:0] r_face;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] rx_z_r, rx_i_r, ry_z_r, ry_i_r, rz_z_r, rz_i_r;
 	assign face = r_face;
@@ -88,11 +88,11 @@ module atg_tu_cube #(
 
 	(* extract_reset = "no" *) reg [31:0] cx_q, cy_q, cz_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [5:0] ce_p0a_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] ce_p0b_r;
 	wire [30:0] cmp_zx_d, cmp_zy_d, cmp_yx_d;
@@ -101,7 +101,7 @@ module atg_tu_cube #(
 	am_sub #(.W(31)) u_cmp_zy (.a(cz_q[30:0]), .b(cy_q[30:0]), .bi(1'b0), .d(cmp_zy_d), .bo(bo_zy));
 	am_sub #(.W(31)) u_cmp_yx (.a(cy_q[30:0]), .b(cx_q[30:0]), .bi(1'b0), .d(cmp_yx_d), .bo(bo_yx));
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] f_vm_0, f_vm_1, f_vm_2, f_vm_3, f_vs_q0, f_vs_q1, f_vs_q2, f_vs_q3, f_vt_q0, f_vt_q1, f_vt_q2, f_vt_q3, f_face;
 
@@ -144,28 +144,28 @@ module atg_tu_cube #(
 	atg_tu_cube_sc u_tn (.clk(clk), .rst_n(rst_n), .v(vt), .neg(nt), .em(vm[30:23]), .m3(m3_w), .o(tn_in));
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] st, st_p5, st_div;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0] st_idle_r;
-	(* max_fanout = 16 *) reg [4:0] n;
+	reg [4:0] n;
 	(* extract_reset = "no" *) reg [3:0] zero_s_r, zero_t_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [23:0] mm_s_lo, mm_s_hi, mm_t_lo, mm_t_hi;
-	(* extract_reset = "no", max_fanout = 16 *) reg [26:0] ns_num, nt_num;	/* sc' + 3 m, tc' + 3 m */
+	(* extract_reset = "no" *) reg [26:0] ns_num, nt_num;	/* sc' + 3 m, tc' + 3 m */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [24:0] rs_lo, rs_hi, rt_lo, rt_hi;
 	(* extract_reset = "no" *) reg [25:0] qs, qt;
 	/* The numerator's next bit: num[2:0] then 23 zeros (num << 23). */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg bs_q_lo, bs_q_hi, bt_q_lo, bt_q_hi;
 	wire [25:0] ts_lo = {rs_lo, bs_q_lo}, ts_hi = {rs_hi, bs_q_hi};
@@ -224,7 +224,7 @@ module atg_tu_cube #(
 	(* extract_reset = "no" *) reg [11:0] rs_m_lo_h0_r, rs_m_lo_h1_r, rs_m_hi_h0_r, rs_m_hi_h1_r;
 	(* extract_reset = "no" *) reg [11:0] rt_m_lo_h0_r, rt_m_lo_h1_r, rt_m_hi_h0_r, rt_m_hi_h1_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] bo_rs_lo_r, bo_rs_hi_r, bo_rt_lo_r, bo_rt_hi_r;
 	wire [24:0] rs_m_lo = {bo_rs_lo_r[1] ? rs_m_lo_h1_r : rs_m_lo_h0_r, rs_m_lo_l_r};
@@ -243,19 +243,19 @@ module atg_tu_cube #(
 	am_sub #(.W(27)) u_t_q (.a({1'b0, qt}), .b(27'd16777216), .bi(1'b0), .d(t_q), .bo(carry_unused[5]));
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] ce_p0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [20:0] ce_p5;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [20:0] ce_div;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [5:0] gs_r, gt_r;
 	(* extract_reset = "no" *) reg [24:0] ts_lo_r, ts_hi_r, tt_lo_r, tt_hi_r;

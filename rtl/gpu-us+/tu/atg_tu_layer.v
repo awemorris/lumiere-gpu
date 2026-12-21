@@ -37,11 +37,11 @@ module atg_tu_layer #(
 
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 3) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [8:0]  r0_k, r0_k_rb_a, r0_k_rb_b, r0_k_sb_a, r0_k_sb_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        r0_kin_q_lo, r0_kin_q_hi, r0_kin_rb_a, r0_kin_rb_b, r0_kin_sb_a, r0_kin_sb_b;
 	reg [31:0] r0_f;
@@ -285,14 +285,14 @@ module atg_tu_layer #(
 	wire tv_ge_cnt = (s2_tv[24:16] != 9'd0) || !cmp_bo;
 
 	/* Stage 2 -> Stage 3 Pipeline Registers (when LAT >= 3, replicated select bits for fanout <= 8) */
-	(* max_fanout = 16 *) reg [15:0] r3_tv;
-	(* max_fanout = 16 *) reg [15:0] r3_c1;
+	reg [15:0] r3_tv;
+	reg [15:0] r3_c1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] r3_zero_neg;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] r3_ovf;
 	always @(posedge clk or posedge rst_inv) begin

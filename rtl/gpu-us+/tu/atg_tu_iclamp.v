@@ -32,7 +32,7 @@ module atg_tu_iclamp #(
 	wire v_hi_nz_s0 = (v[31:16] != 16'd0);
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire rst_inv = !rst_n;
 

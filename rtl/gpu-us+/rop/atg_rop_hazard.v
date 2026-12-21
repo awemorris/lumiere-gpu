@@ -39,7 +39,7 @@ module atg_rop_hazard #(
 );
 	reg [NUM_ENTRIES-1:0] valid;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
@@ -52,14 +52,14 @@ module atg_rop_hazard #(
 	generate
 	for (gh = 0; gh < 2; gh = gh + 1) begin : g_rel_buf
 `ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_rv (.O(rel_v_buf[gh]), .I0(release_valid));
 		for (gb = 0; gb < 4; gb = gb + 1) begin : g_rid
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_rid (.O(rel_id_buf[gh][gb]), .I0(release_id[gb]));
 		end
 		for (gb = 0; gb < TAG_W; gb = gb + 1) begin : g_atag
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_atag (.O(alloc_tag_buf[gh][gb]), .I0(alloc_tag[gb]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -78,9 +78,9 @@ module atg_rop_hazard #(
 	end
 	endgenerate
 
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] hit_ent;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] empty;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] i_val_vec;
+	wire [NUM_ENTRIES-1:0] hit_ent;
+	wire [NUM_ENTRIES-1:0] empty;
+	wire [NUM_ENTRIES-1:0] i_val_vec;
 	genvar i, gs, gp;
 
 `ifdef SYNTH_KINTEX7
@@ -88,11 +88,11 @@ module atg_rop_hazard #(
 	 * Level 1: 8 x 6-input LUT6 hit_pair[7:0] (2 entries per LUT6) + 3 x full_g[2:0]
 	 * Level 2: 2 x 6-input LUT6 grp_hit_int/ext[1:0]
 	 */
-	(* keep = "true" *) wire [7:0] hit_pair;
+	wire [7:0] hit_pair;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
 		localparam H_IDX = i / 8;
-		(* keep = "true" *) wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
+		wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
 		assign i_val_vec[i] = i_val;
 		assign empty[i] = !valid[i];
 		assign hit_ent[i] = 1'b0;
@@ -110,11 +110,11 @@ module atg_rop_hazard #(
 	 * Level 1: 8 x 6-input LUT6 hit_pair[7:0] (2 entries per LUT6) + 3 x full_g[2:0]
 	 * Level 2: 2 x 6-input LUT6 grp_hit_int/ext[1:0]
 	 */
-	(* keep = "true" *) wire [7:0] hit_pair;
+	wire [7:0] hit_pair;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
 		localparam H_IDX = i / 8;
-		(* keep = "true" *) wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
+		wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
 		assign i_val_vec[i] = i_val;
 		assign empty[i] = !valid[i];
 		assign hit_ent[i] = 1'b0;
@@ -189,13 +189,13 @@ module atg_rop_hazard #(
 
 	/* 2-level priority & empty tree across 4 groups of 4 entries */
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [3:0] grp_has;
-	(* keep = "true" *) wire [7:0] grp_id_flat;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] loc_sel;
+	wire [3:0] grp_has;
+	wire [7:0] grp_id_flat;
+	wire [NUM_ENTRIES-1:0] loc_sel;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [3:0] grp_has;
-	(* keep = "true" *) wire [7:0] grp_id_flat;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] loc_sel;
+	wire [3:0] grp_has;
+	wire [7:0] grp_id_flat;
+	wire [NUM_ENTRIES-1:0] loc_sel;
 `else
 	wire [3:0] grp_has;
 	wire [7:0] grp_id_flat;
@@ -219,13 +219,13 @@ module atg_rop_hazard #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [3:0] grp_sel;
+	wire [3:0] grp_sel;
 	assign grp_sel[0] = 1'b1;
 	assign grp_sel[1] = !grp_has[0];
 	assign grp_sel[2] = !grp_has[0] && !grp_has[1];
 	assign grp_sel[3] = !grp_has[0] && !grp_has[1] && !grp_has[2];
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [3:0] grp_sel;
+	wire [3:0] grp_sel;
 	assign grp_sel[0] = 1'b1;
 	assign grp_sel[1] = !grp_has[0];
 	assign grp_sel[2] = !grp_has[0] && !grp_has[1];
@@ -238,12 +238,12 @@ module atg_rop_hazard #(
 	assign grp_sel[3] = (&valid[11:8]) & (&valid[7:4]) & (&valid[3:0]);
 `endif
 
-	(* keep = "true" *) wire [2:0] grp_hit_int;
-	(* keep = "true" *) wire [2:0] grp_hit_ext;
+	wire [2:0] grp_hit_int;
+	wire [2:0] grp_hit_ext;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire full_g0 = &valid[5:0];
-	(* keep = "true" *) wire full_g1 = &valid[11:6];
-	(* keep = "true" *) wire full_g2 = &valid[15:12];
+	wire full_g0 = &valid[5:0];
+	wire full_g1 = &valid[11:6];
+	wire full_g2 = &valid[15:12];
 
 	assign grp_hit_int[0] = |hit_pair[5:0];
 	assign grp_hit_int[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
@@ -254,9 +254,9 @@ module atg_rop_hazard #(
 	assign grp_hit_ext[2] = 1'b0;
 	wire unused_haz_k7 = &{1'b0, hit_ent};
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire full_g0 = &valid[5:0];
-	(* keep = "true" *) wire full_g1 = &valid[11:6];
-	(* keep = "true" *) wire full_g2 = &valid[15:12];
+	wire full_g0 = &valid[5:0];
+	wire full_g1 = &valid[11:6];
+	wire full_g2 = &valid[15:12];
 
 	assign grp_hit_int[0] = |hit_pair[5:0];
 	assign grp_hit_int[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
@@ -267,7 +267,7 @@ module atg_rop_hazard #(
 	assign grp_hit_ext[2] = 1'b0;
 	wire unused_haz_k7 = &{1'b0, hit_ent};
 `else
-	(* keep = "true" *) wire cam_full = ~(|grp_has);
+	wire cam_full = ~(|grp_has);
 
 	/* Level 3: combine 6 entries per LUT6 (3 LUT6s total) + replicated copy for external output */
 	assign grp_hit_int[0] = |hit_ent[5:0];
@@ -315,14 +315,14 @@ module atg_rop_hazard #(
 		localparam L_IDX = i % 4;
 		localparam H_IDX = i / 8;
 `ifdef SYNTH_KINTEX7
-		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
+		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
 		/* Level 4: single 6-input LUT6 computes next valid[i] */
-		(* keep = "true" *) wire val_next_i =
+		wire val_next_i =
 			(alloc_valid && !grp_hit_int[0] && !grp_hit_int[1] && !grp_hit_int[2] && slot_sel_i) ||
 			i_val_vec[i];
 		wire [2:0] we_tag_buf;
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_we_buf
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_we (.O(we_tag_buf[gb]), .I0(slot_sel_i));
 		end
 		always @(posedge clk or negedge rst_n) begin
@@ -340,9 +340,9 @@ module atg_rop_hazard #(
 				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
+		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
 		/* Level 4: single 6-input LUT6 computes next valid[i] */
-		(* keep = "true" *) wire val_next_i =
+		wire val_next_i =
 			(alloc_valid && !grp_hit_int[0] && !grp_hit_int[1] && !grp_hit_int[2] && slot_sel_i) ||
 			i_val_vec[i];
 		wire [2:0] we_tag_buf;
@@ -464,7 +464,7 @@ module atg_rop_hazard_pipe #(
 	localparam integer N_HREP = 12;
 	reg [NUM_ENTRIES-1:0] valid;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
@@ -472,7 +472,7 @@ module atg_rop_hazard_pipe #(
 	reg [3:0] r_vhit_aid;
 	reg [NUM_ENTRIES-1:0] r_vhit_oh;
 	reg [NUM_ENTRIES-1:0] r_vhit_a_oh;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [NUM_ENTRIES-1:0] r_rel_oh;
+	reg [NUM_ENTRIES-1:0] r_rel_oh;
 	wire [3:0] r_vhit_g = {
 		|r_vhit_oh[15:12],
 		|r_vhit_oh[11:8],
@@ -481,19 +481,19 @@ module atg_rop_hazard_pipe #(
 	};
 	reg r_cam_full;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_HREP-1:0] r_vhit_a_rep, r_vhit_a_n_rep, r_cam_full_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NUM_ENTRIES-1:0] r_vhit_oh_rep [0:N_HREP-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NUM_ENTRIES-1:0] r_vhit_a_oh_rep [0:N_HREP-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NUM_ENTRIES-1:0] r_rel_oh_rep [0:N_HREP-1];
 	wire [3:0] oh_grp_id [0:3];
@@ -525,7 +525,7 @@ module atg_rop_hazard_pipe #(
 	for (gh = 0; gh < 2; gh = gh + 1) begin : g_atag_buf
 `ifdef SYNTH_KINTEX7
 		for (gb = 0; gb < TAG_W; gb = gb + 1) begin : g_at
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_atag (.O(alloc_tag_buf[gh][gb]), .I0(alloc_tag[gb]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -539,7 +539,7 @@ module atg_rop_hazard_pipe #(
 	for (gh = 0; gh < 3; gh = gh + 1) begin : g_ptag_buf
 `ifdef SYNTH_KINTEX7
 		for (gb = 0; gb < TAG_W; gb = gb + 1) begin : g_pt
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_ptag (.O(pre_tag_buf[gh][gb]), .I0(pre_tag[gb]));
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -553,21 +553,21 @@ module atg_rop_hazard_pipe #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] cur_hit_vec;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] eq_cur;
+	wire [NUM_ENTRIES-1:0] cur_hit_vec;
+	wire [NUM_ENTRIES-1:0] eq_cur;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] cur_hit_vec;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] eq_cur;
+	wire [NUM_ENTRIES-1:0] cur_hit_vec;
+	wire [NUM_ENTRIES-1:0] eq_cur;
 `else
 	wire [NUM_ENTRIES-1:0] cur_hit_vec;
 	wire [NUM_ENTRIES-1:0] eq_cur;
 `endif
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] empty;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] i_val_vec;
+	wire [NUM_ENTRIES-1:0] empty;
+	wire [NUM_ENTRIES-1:0] i_val_vec;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] empty;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] i_val_vec;
+	wire [NUM_ENTRIES-1:0] empty;
+	wire [NUM_ENTRIES-1:0] i_val_vec;
 `else
 	wire [NUM_ENTRIES-1:0] empty;
 	wire [NUM_ENTRIES-1:0] i_val_vec;
@@ -579,9 +579,9 @@ module atg_rop_hazard_pipe #(
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
 		localparam H_IDX = i / 8;
 `ifdef SYNTH_KINTEX7
-		(* keep = "true" *) wire i_val = valid[i] && !r_rel_oh[i];
+		wire i_val = valid[i] && !r_rel_oh[i];
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire i_val = valid[i] && !r_rel_oh[i];
+		wire i_val = valid[i] && !r_rel_oh[i];
 `else
 		wire i_val = valid[i] && !r_rel_oh[i];
 `endif
@@ -696,13 +696,13 @@ module atg_rop_hazard_pipe #(
 
 	/* 2-level priority & empty tree across 4 groups of 4 entries */
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [3:0] grp_has;
-	(* keep = "true" *) wire [7:0] grp_id_flat;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] loc_sel;
+	wire [3:0] grp_has;
+	wire [7:0] grp_id_flat;
+	wire [NUM_ENTRIES-1:0] loc_sel;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [3:0] grp_has;
-	(* keep = "true" *) wire [7:0] grp_id_flat;
-	(* keep = "true" *) wire [NUM_ENTRIES-1:0] loc_sel;
+	wire [3:0] grp_has;
+	wire [7:0] grp_id_flat;
+	wire [NUM_ENTRIES-1:0] loc_sel;
 `else
 	wire [3:0] grp_has;
 	wire [7:0] grp_id_flat;
@@ -757,13 +757,13 @@ module atg_rop_hazard_pipe #(
 	wire rel_any_w = |r_rel_oh;
 
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [3:0] grp_sel;
+	wire [3:0] grp_sel;
 	assign grp_sel[0] = 1'b1;
 	assign grp_sel[1] = !grp_has[0];
 	assign grp_sel[2] = !grp_has[0] && !grp_has[1];
 	assign grp_sel[3] = !grp_has[0] && !grp_has[1] && !grp_has[2];
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [3:0] grp_sel;
+	wire [3:0] grp_sel;
 	assign grp_sel[0] = 1'b1;
 	assign grp_sel[1] = !grp_has[0];
 	assign grp_sel[2] = !grp_has[0] && !grp_has[1];
@@ -792,13 +792,13 @@ module atg_rop_hazard_pipe #(
 		(grp_full[0] & grp_full[1] & grp_full[2] & nrel_grp_hit[3]);
 `endif
 
-	(* keep = "true" *) wire cam_full = r_cam_full;
-	(* keep = "true" *) wire [2:0] grp_hit_int;
-	(* keep = "true" *) wire [2:0] grp_hit_ext;
+	wire cam_full = r_cam_full;
+	wire [2:0] grp_hit_int;
+	wire [2:0] grp_hit_ext;
 	/* Registered release_oh & one-hot r_vhit_a_oh evaluation (0 Check3 seq pairs, flat <= 5 cmos3) */
 	wire [15:0] voh_rel = r_vhit_oh & r_rel_oh;
 	wire [15:0] aoh_rel = r_vhit_a_oh & r_rel_oh;
-	(* keep = "true" *) wire eq_rel_a = r_vhit_a && (|aoh_rel);
+	wire eq_rel_a = r_vhit_a && (|aoh_rel);
 	wire eq_rel_any = eq_rel_a || (|voh_rel);
 	wire haz_v_clear = !r_vhit_a && ~(|r_vhit_oh);
 	wire haz_tag_hit = (r_vhit_a || (|r_vhit_oh)) && !eq_rel_any;
@@ -810,7 +810,7 @@ module atg_rop_hazard_pipe #(
 		wire [3:0] v4_k;
 		for (grb = 0; grb < 4; grb = grb + 1) begin : g_hv4_k
 			wire v4_w;
-			(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hFFFE)) u_v4 (
+			LUT4 #(.INIT(16'hFFFE)) u_v4 (
 				.I0(r_vhit_oh_rep[grc][4*grb + 0]), .I1(r_vhit_oh_rep[grc][4*grb + 1]),
 				.I2(r_vhit_oh_rep[grc][4*grb + 2]), .I3(r_vhit_oh_rep[grc][4*grb + 3]),
 				.O(v4_w)
@@ -818,7 +818,7 @@ module atg_rop_hazard_pipe #(
 			assign v4_k[grb] = v4_w;
 		end
 		wire v16;
-		(* keep = "true", dont_touch = "true" *) LUT4 #(.INIT(16'hFFFE)) u_v16 (
+		LUT4 #(.INIT(16'hFFFE)) u_v16 (
 			.I0(v4_k[0]), .I1(v4_k[1]), .I2(v4_k[2]), .I3(v4_k[3]),
 			.O(v16)
 		);
@@ -828,13 +828,13 @@ module atg_rop_hazard_pipe #(
 		wire [5:0] a_p6;
 		for (grb = 0; grb < 5; grb = grb + 1) begin : g_ma_p3
 			wire mp3, ap3;
-			(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_mp3 (
+			LUT6 #(.INIT(64'hFFFFF888F888F888)) u_mp3 (
 				.I0(r_vhit_oh_rep[grc][3*grb + 0]), .I1(r_rel_oh_rep[grc][3*grb + 0]),
 				.I2(r_vhit_oh_rep[grc][3*grb + 1]), .I3(r_rel_oh_rep[grc][3*grb + 1]),
 				.I4(r_vhit_oh_rep[grc][3*grb + 2]), .I5(r_rel_oh_rep[grc][3*grb + 2]),
 				.O(mp3)
 			);
-			(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFFFF888F888F888)) u_ap3 (
+			LUT6 #(.INIT(64'hFFFFF888F888F888)) u_ap3 (
 				.I0(r_vhit_a_oh_rep[grc][3*grb + 0]), .I1(r_rel_oh_rep[grc][3*grb + 0]),
 				.I2(r_vhit_a_oh_rep[grc][3*grb + 1]), .I3(r_rel_oh_rep[grc][3*grb + 1]),
 				.I4(r_vhit_a_oh_rep[grc][3*grb + 2]), .I5(r_rel_oh_rep[grc][3*grb + 2]),
@@ -844,16 +844,16 @@ module atg_rop_hazard_pipe #(
 			assign a_p6[grb] = ap3;
 		end
 		wire mp_last, ap_last;
-		(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_mpl (.I0(r_vhit_oh_rep[grc][15]),   .I1(r_rel_oh_rep[grc][15]), .O(mp_last));
-		(* keep = "true", dont_touch = "true" *) LUT2 #(.INIT(4'h8)) u_apl (.I0(r_vhit_a_oh_rep[grc][15]), .I1(r_rel_oh_rep[grc][15]), .O(ap_last));
+		LUT2 #(.INIT(4'h8)) u_mpl (.I0(r_vhit_oh_rep[grc][15]),   .I1(r_rel_oh_rep[grc][15]), .O(mp_last));
+		LUT2 #(.INIT(4'h8)) u_apl (.I0(r_vhit_a_oh_rep[grc][15]), .I1(r_rel_oh_rep[grc][15]), .O(ap_last));
 		assign m_p6[5] = mp_last;
 		assign a_p6[5] = ap_last;
 		wire m16_k, a16_k;
-		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_m16 (
+		LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_m16 (
 			.I0(m_p6[0]), .I1(m_p6[1]), .I2(m_p6[2]), .I3(m_p6[3]), .I4(m_p6[4]), .I5(m_p6[5]),
 			.O(m16_k)
 		);
-		(* keep = "true", dont_touch = "true" *) LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_a16 (
+		LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_a16 (
 			.I0(a_p6[0]), .I1(a_p6[1]), .I2(a_p6[2]), .I3(a_p6[3]), .I4(a_p6[4]), .I5(a_p6[5]),
 			.O(a16_k)
 		);
@@ -980,8 +980,8 @@ module atg_rop_hazard_pipe #(
 	wire [1:0] alloc_go_buf = alloc_go_buf_asic[1:0];
 `ifdef SYNTH_KINTEX7
 	wire [1:0] alloc_go_k7;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag0 (.O(alloc_go_k7[0]), .I0(alloc_go));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_ag1 (.O(alloc_go_k7[1]), .I0(alloc_go));
+	LUT1 #(.INIT(2'b10)) u_ag0 (.O(alloc_go_k7[0]), .I0(alloc_go));
+	LUT1 #(.INIT(2'b10)) u_ag1 (.O(alloc_go_k7[1]), .I0(alloc_go));
 `endif
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1001,7 +1001,7 @@ module atg_rop_hazard_pipe #(
 	end
 	endgenerate
 
-	(* keep = "true" *) wire alloc_hit_w = alloc_go && eq_alloc;
+	wire alloc_hit_w = alloc_go && eq_alloc;
 	wire unused_rel_ports = &{1'b0, nrel_grp_hit, slot_nrel, eq_cur, release_valid, release_id, release_oh, next_release_valid, next_release_id, pre_load, alloc_go_buf, pre_load_buf[42:41]};
 	integer k_vh, k_rp;
 	always @(posedge clk or negedge rst_n) begin
@@ -1193,13 +1193,13 @@ module atg_rop_hazard_pipe #(
 		localparam G_IDX = i / 4;
 		localparam H_IDX = i / 8;
 `ifdef SYNTH_KINTEX7
-		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
-		(* keep = "true" *) wire alloc_slot_i = alloc_go_buf[H_IDX] && slot_sel_i;
-		(* keep = "true" *) wire val_next_i = alloc_slot_i || i_val_vec[i];
+		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
+		wire alloc_slot_i = alloc_go_buf[H_IDX] && slot_sel_i;
+		wire val_next_i = alloc_slot_i || i_val_vec[i];
 `elsif SYNTH_KINTEX_ULTRASCALE
-		(* keep = "true" *) wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
-		(* keep = "true" *) wire alloc_slot_i = alloc_go_buf[H_IDX] && slot_sel_i;
-		(* keep = "true" *) wire val_next_i = alloc_slot_i || i_val_vec[i];
+		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
+		wire alloc_slot_i = alloc_go_buf[H_IDX] && slot_sel_i;
+		wire val_next_i = alloc_slot_i || i_val_vec[i];
 `else
 		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
 		wire alloc_slot_i = alloc_go_buf_asic[H_IDX] && slot_sel_i;
@@ -1221,7 +1221,7 @@ module atg_rop_hazard_pipe #(
 `ifdef SYNTH_KINTEX7
 		wire [2:0] we_tag_buf;
 		for (gb = 0; gb < 3; gb = gb + 1) begin : g_we_buf
-			(* keep = "true", dont_touch = "true" *)
+			
 			LUT1 #(.INIT(2'b10)) u_we (.O(we_tag_buf[gb]), .I0(slot_sel_i));
 		end
 		always @(posedge clk) begin

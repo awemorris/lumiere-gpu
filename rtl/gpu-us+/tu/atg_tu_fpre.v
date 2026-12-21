@@ -59,7 +59,7 @@ module atg_tu_fpre (
 	/* ---- P1 → P2: Dref's conversions (as atg_fmt_depth_u24, atg_fmt_f2unorm
 	 * with 16 bits and atg_fmt_depth_key), the texels' keys, the weights ---- */
 	wire [7:0] de = i_vw[30:23];
-	(* keep = "true" *) wire dnan = de == 8'hFF && i_vw[22:0] != 23'd0;
+	wire dnan = de == 8'hFF && i_vw[22:0] != 23'd0;
 	wire [47:0] p24, p16;
 	wire [4:0] t24_m, t24_lo, t24_lo2;
 	wire [5:0] sam1_m, sam1_hi0, sam1_hi1;
@@ -103,24 +103,24 @@ module atg_tu_fpre (
 	am_sub #(.W(9)) u_rl (.a(9'd256), .b({1'b0, i_wl[23:16]}), .bi(1'b0), .d(rl), .bo(w_nc[2]));
 	am_sub #(.W(9)) u_rw (.a(9'd256), .b({1'b0, i_wl[31:24]}), .bi(1'b0), .d(rw), .bo(w_nc[3]));
 
-	(* extract_reset = "no", max_fanout = 16 *) reg [47:0] p24_2, p16_2;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0] t24_2_m [0:5];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] t24_2_hi [0:7];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] t24_2_lo [0:24];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] sam1_2_m [0:5];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] sam1_2_hi [0:23];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] sam1_2_lo [0:8];
+	(* extract_reset = "no" *) reg [47:0] p24_2, p16_2;
+	(* extract_reset = "no" *) reg [4:0] t24_2_m [0:5];
+	(* extract_reset = "no" *) reg [1:0] t24_2_hi [0:7];
+	(* extract_reset = "no" *) reg [2:0] t24_2_lo [0:24];
+	(* extract_reset = "no" *) reg [5:0] sam1_2_m [0:5];
+	(* extract_reset = "no" *) reg [2:0] sam1_2_hi [0:23];
+	(* extract_reset = "no" *) reg [2:0] sam1_2_lo [0:8];
 	reg u24z2, u24o2, u16z2, u16o2;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [127:0] lt2;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [3:0] lt2_sgn_r [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [3:0] lt2_z_r [0:3];
+	(* extract_reset = "no", shreg_extract = "no" *) reg [3:0] lt2_sgn_r [0:3];
+	(* extract_reset = "no", shreg_extract = "no" *) reg [3:0] lt2_z_r [0:3];
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0]  vw2;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [31:0] vw2_fa_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [3:0] vw2_fa_sgn_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [2:0] vw2_z_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [5:0] vw2_sgn_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] d32_2_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  d16_2_r;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] vw2_fa_r;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [3:0] vw2_fa_sgn_r;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [2:0] vw2_z_r;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [5:0] vw2_sgn_r;
+	(* extract_reset = "no" *) reg [15:0] d32_2_r;
+	(* extract_reset = "no" *) reg [3:0]  d16_2_r;
 	reg dnan2;
 	reg [3:0] tnan2;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
@@ -246,7 +246,7 @@ module atg_tu_fpre (
 	end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [16:0] w5_c0 [0:3], w5_c1 [0:3], w5_c2 [0:3], w5_c3 [0:3];
+	(* extract_reset = "no" *) reg [16:0] w5_c0 [0:3], w5_c1 [0:3], w5_c2 [0:3], w5_c3 [0:3];
 	reg [16:0] wp5;
 	wire [3:0] w5_add_nc;
 	wire wp5_add_nc;
@@ -281,8 +281,8 @@ module atg_tu_fpre (
 		(* extract_reset = "no", shreg_extract = "no" *) reg [11:0] s_hi3, c_hi3;
 		(* extract_reset = "no", shreg_extract = "no" *) reg [15:0] ws4, wc4;
 		(* extract_reset = "no", shreg_extract = "no" *) reg [7:0] wu_p3, wu_p4, wv_p3, wv_p4;
-		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0] wu8_p3, wv8_p3;
-		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [5:0] wu8_p4, wv8_p4;
+		(* extract_reset = "no" *) reg [4:0] wu8_p3, wv8_p3;
+		(* extract_reset = "no" *) reg [5:0] wu8_p4, wv8_p4;
 
 		/* P3->P4: merge 4 compressed vectors via 4:2 compressor (depth <= 5) */
 		wire [15:0] x0 = {5'd0, s_lo3};
@@ -368,8 +368,8 @@ module atg_tu_fpre (
 	wire [15:0] p4_wp_sum;
 	am_add #(.W(16)) u_wp_sum (.a(wp_ws4), .b(wp_wc4), .ci(1'b0), .s(p4_wp_sum), .co(wp5_add_nc));
 	(* extract_reset = "no", shreg_extract = "no" *) reg [7:0] wa_p3, wa_p4, wb_p3, wb_p4;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0] wa8_p3, wb8_p3;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] wa8_p4, wb8_p4;
+	(* extract_reset = "no" *) reg [4:0] wa8_p3, wb8_p3;
+	(* extract_reset = "no" *) reg [2:0] wa8_p4, wb8_p4;
 	always @(posedge clk) begin
 		wp_slo3 <= wp_lo_sp ^ wp_lo_ci;
 		wp_clo3 <= {wp_lo_cv[9:0], 1'b0};
@@ -496,12 +496,12 @@ module atg_tu_fpre (
 		vw2_fa_sgn_r[0] ? fan0[7:0]  : vw2_fa_r[7:0]
 	};
 
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [24:0] z3_r [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] st24_3_r, st16_3_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [16:0] s16_3_r [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *) reg [32:0] ka32_3_r [0:3];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [7:0] sel3_d32_r, sel3_q24_r;
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] sel3_q16_r, sel3_z_lo_r, sel3_o_lo_r, sel3_z_mid_r, sel3_o_mid_r;
+	(* extract_reset = "no" *) reg [24:0] z3_r [0:3];
+	(* extract_reset = "no" *) reg [1:0] st24_3_r, st16_3_r;
+	(* extract_reset = "no" *) reg [16:0] s16_3_r [0:3];
+	(* extract_reset = "no", shreg_extract = "no" *) reg [32:0] ka32_3_r [0:3];
+	(* extract_reset = "no" *) reg [7:0] sel3_d32_r, sel3_q24_r;
+	(* extract_reset = "no" *) reg [3:0] sel3_q16_r, sel3_z_lo_r, sel3_o_lo_r, sel3_z_mid_r, sel3_o_mid_r;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [131:0] kb3;
 	reg [3:0] kn3;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] fa3;
@@ -578,8 +578,8 @@ module atg_tu_fpre (
 	endgenerate
 
 	/* the compare's fields to P4 */
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] d32_3_r;
-	(* max_fanout = 16 *) reg [2:0] op2, op3;
+	(* extract_reset = "no" *) reg [3:0] d32_3_r;
+	reg [2:0] op2, op3;
 	(* extract_reset = "no" *) reg [15:0] p4_eq2 [0:3];
 	(* extract_reset = "no" *) reg [15:0] p4_lt2 [0:3];
 	(* extract_reset = "no" *) reg [3:0] p4_flt, p4_feq, p4_inv_eff;
@@ -765,7 +765,7 @@ module atg_tu_fpre #(
 	/* ---- P1 → P2: Dref's conversions (as atg_fmt_depth_u24, atg_fmt_f2unorm
 	 * with 16 bits and atg_fmt_depth_key), the texels' keys, the weights ---- */
 	wire [7:0] de = i_vw[30:23];
-	(* keep = "true" *) wire dnan = de == 8'hFF && i_vw[22:0] != 23'd0;
+	wire dnan = de == 8'hFF && i_vw[22:0] != 23'd0;
 	wire [47:0] p24, p16;
 	wire [4:0] t24;
 	wire [5:0] sam1;
@@ -792,10 +792,10 @@ module atg_tu_fpre #(
 	generate
 	for (gk = 0; gk < 5; gk = gk + 1) begin : g_key
 		wire [31:0] kf = key_in[gk];
-		(* keep = "true" *) wire k_sub_lo = kf[31];
-		(* keep = "true" *) wire k_sub_hi = kf[31];
-		(* keep = "true" *) wire k_z_lo = (kf[30:23] == 8'd0);
-		(* keep = "true" *) wire k_z_hi = (kf[30:23] == 8'd0);
+		wire k_sub_lo = kf[31];
+		wire k_sub_hi = kf[31];
+		wire k_z_lo = (kf[30:23] == 8'd0);
+		wire k_z_hi = (kf[30:23] == 8'd0);
 		wire [32:0] k_neg_in = {2'b11, ~kf[30:0]};
 		wire [7:0]  k_z4;
 		genvar gn;
@@ -850,9 +850,9 @@ module atg_tu_fpre #(
 	am_sub #(.W(16)) u_fa0 (.a(16'd0), .b(i_vw[15:0]), .bi(1'b0), .d(fan0), .bo(w_nc[4]));
 	am_sub #(.W(16)) u_fa1 (.a(16'd0), .b(i_vw[31:16]), .bi(1'b0), .d(fan1), .bo(w_nc[5]));
 
-	(* extract_reset = "no", max_fanout = 16 *) reg [47:0] p24_2, p16_2;
-	(* extract_reset = "no", max_fanout = 16 *) reg [4:0] t24_2;
-	(* extract_reset = "no", max_fanout = 16 *) reg [5:0] sam1_2;
+	(* extract_reset = "no" *) reg [47:0] p24_2, p16_2;
+	(* extract_reset = "no" *) reg [4:0] t24_2;
+	(* extract_reset = "no" *) reg [5:0] sam1_2;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [32:0] ka32_2;
 	reg u24z2, u24o2, u16z2, u16o2;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [131:0] kb2;
@@ -866,19 +866,19 @@ module atg_tu_fpre #(
 	for (gt = 0; gt < 4; gt = gt + 1) begin : g_kb
 		wire [30:0] tw = i_lt[gt*32 +: 31];	/* (the sign: in tkey) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire d32_lo  = i_d32;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire d32_hi0 = i_d32;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire d32_hi1 = i_d32;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire d16_hi0 = i_d16;
 		assign tnan_w[gt] = tw[30:23] == 8'hFF && tw[22:0] != 23'd0;
@@ -942,8 +942,8 @@ module atg_tu_fpre #(
 		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wu2 [0:3];
 		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wv2 [0:3];
 		(* extract_reset = "no", shreg_extract = "no" *) reg [8:0] wa2, wb2;
-		(* keep = "true" *) wire [3:0] bil_u = {4{i_bil}};
-		(* keep = "true" *) wire [3:0] bil_v = {4{i_bil}};
+		wire [3:0] bil_u = {4{i_bil}};
+		wire [3:0] bil_v = {4{i_bil}};
 		integer tw;
 		always @(posedge clk) begin
 			for (tw = 0; tw < 4; tw = tw + 1) begin
@@ -969,11 +969,11 @@ module atg_tu_fpre #(
 	reg st24_3, st16_3;
 	reg [16:0] s16_3;	/* bits 16:0 */
 	(* extract_reset = "no", shreg_extract = "no" *) reg [32:0] ka32_3;
-	(* max_fanout = 16 *) reg sel3_d32, sel3_q16, sel3_q24, sel3_z_lo, sel3_o_lo, sel3_z_mid, sel3_o_mid;
+	reg sel3_d32, sel3_q16, sel3_q24, sel3_z_lo, sel3_o_lo, sel3_z_mid, sel3_o_mid;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [131:0] kb3;
 	reg [3:0] kn3;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] fa3;
-	(* max_fanout = 16 *) reg d32_2, d32_3, d16_2;
+	reg d32_2, d32_3, d16_2;
 	always @(posedge clk) begin
 		z3 <= z24[71:47];
 		st24_3 <= (p24_2 & m24) != 48'd0;
@@ -1035,7 +1035,7 @@ module atg_tu_fpre #(
 	assign cin16[7] = ci16 && s16_p8_0 && s16_p4[2] && (&s16_3[14:13]);
 
 	/* the compare's fields to P4 */
-	(* max_fanout = 16 *) reg [2:0] op2, op3;
+	reg [2:0] op2, op3;
 	(* extract_reset = "no" *) reg [15:0] p4_eq2 [0:3];
 	(* extract_reset = "no" *) reg [15:0] p4_lt2 [0:3];
 	(* extract_reset = "no" *) reg [3:0] p4_flt, p4_feq, p4_inv_eff;

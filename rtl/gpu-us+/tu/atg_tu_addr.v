@@ -130,24 +130,24 @@ module atg_tu_addr #(
 	wire rst_inv = !rst_n;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [50:0] st;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0] st_is_idle_crd;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] st_is_idle_wd1;
-	(* max_fanout = 12 *) reg [3:0] pas;	/* {column, row, level, slice} */
-	(* max_fanout = 12 *) reg [7:0] opr;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_op_texb, r_op_texl, r_gather_ctl, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] r_qlod;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] r_op_texsz, r_op_b1, r_miplin;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] r_op_texf;
-	(* keep = "true", equivalent_register_removal = "no" *) reg r_cmp, r_filt, r_f32;
+	reg [3:0] pas;	/* {column, row, level, slice} */
+	reg [7:0] opr;
+	reg r_op_texb, r_op_texl, r_gather_ctl, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
+	reg [6:0] r_qlod;
+	reg [4:0] r_op_texsz, r_op_b1, r_miplin;
+	reg [9:0] r_op_texf;
+	reg r_cmp, r_filt, r_f32;
 	reg [3:0] r_nlev_pre;
 	reg [1:0] r_gwi_src;
 	reg       r_gwi_const;
@@ -157,14 +157,14 @@ module atg_tu_addr #(
 	reg [2:0] r_jnext;
 	reg [1:0] r_jlane;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] r_jlane_mux [0:11];
-	(* max_fanout = 12 *) reg [4:0] slot;
-	(* max_fanout = 12 *) reg [4:0] samp_slot;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] slot_bram0, slot_bram1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] samp_slot_bram;
-	(* keep = "true", equivalent_register_removal = "no" *) reg ta_valid_r;
+	reg [4:0] slot;
+	reg [4:0] samp_slot;
+	reg [4:0] slot_bram0, slot_bram1;
+	reg [4:0] samp_slot_bram;
+	reg ta_valid_r;
 	reg [4:0] r_nxt;
 	(* extract_reset = "no" *) reg [639:0] crd;
 	(* extract_reset = "no" *) reg [31:0] r_tcrd_w0 [0:3];
@@ -179,90 +179,90 @@ module atg_tu_addr #(
 	(* extract_reset = "no" *) reg [31:0] r_foot_y [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_foot_z [0:3];
 	(* extract_reset = "no" *) reg [1:0]  r_foot_smp [0:3];
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [11:0] r_foot_off [0:3];
-	(* max_fanout = 12 *) reg [11:0] offs;
-	(* max_fanout = 12 *) reg linq, depf, mipf;
+	(* extract_reset = "no" *) reg [11:0] r_foot_off [0:3];
+	reg [11:0] offs;
+	reg linq, depf, mipf;
 	reg cb_lod, cb_lane;	/* a cube quad: the LOD projections, the lanes' own */
-	(* max_fanout = 12 *) reg [2:0] job;	/* the cube projection being computed */
-	(* max_fanout = 12, extract_reset = "no" *) reg [2:0] cf [0:3];	/* cube: each lane's face, s, t */
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [26:0] cs [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [26:0] ct [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [26:0] ls1, lt1, ls2, lt2;	/* lanes 1, 2 on lane 0's face (LOD) */
+	reg [2:0] job;	/* the cube projection being computed */
+	(* extract_reset = "no" *) reg [2:0] cf [0:3];	/* cube: each lane's face, s, t */
+	(* extract_reset = "no" *) reg signed [26:0] cs [0:3];
+	(* extract_reset = "no" *) reg signed [26:0] ct [0:3];
+	(* extract_reset = "no" *) reg signed [26:0] ls1, lt1, ls2, lt2;	/* lanes 1, 2 on lane 0's face (LOD) */
 
 	/* Intermediate registers for pipelined Stage A */
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam_u, r_lam_v, r_lam_w;
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam_uv, r_lam_w_d;
+	(* extract_reset = "no" *) reg signed [16:0] r_lam_u, r_lam_v, r_lam_w;
+	(* extract_reset = "no" *) reg signed [16:0] r_lam_uv, r_lam_w_d;
 	(* extract_reset = "no" *) reg r_uv_ge_v, r_uv_ge_w_lo, r_uv_ge_w_hi;
 	/* Extract reset attributes and anti-merge replication on wide control/lane registers */
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg signed [16:0] r_lam_quad [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [16:0] r_lfx [0:3];
+	(* extract_reset = "no" *) reg signed [16:0] r_lam_quad [0:3];
+	(* extract_reset = "no" *) reg [16:0] r_lfx [0:3];
 	(* extract_reset = "no" *) reg [16:0] r_lfx_hi [0:3];
 	(* extract_reset = "no" *) reg [3:0] r_lfx_ov_pos, r_lfx_ov_neg;
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam1 [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [32:0] r_lsum [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lraw [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [32:0] r_bsum [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lamp [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg r_gt_maxlod [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg r_lt_minlod [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_lam [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [16:0] r_lrnd [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_lnx [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_lfetch [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_mag [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_lend [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_lsize [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_wl_s [0:3], r_hl_s [0:3], r_dl_s [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_sfl_ge_cnt [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_sfl_gt5 [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_cnt1 [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_lay [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_lstr [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_lb1 [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [3:0] r_lvl [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg r_lin_a [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [7:0] r_fl_a [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_dq [0:3];
+	(* extract_reset = "no" *) reg signed [16:0] r_lam1 [0:3];
+	(* extract_reset = "no" *) reg [32:0] r_lsum [0:3];
+	(* extract_reset = "no" *) reg signed [16:0] r_lraw [0:3];
+	(* extract_reset = "no" *) reg [32:0] r_bsum [0:3];
+	(* extract_reset = "no" *) reg signed [16:0] r_lamp [0:3];
+	(* extract_reset = "no" *) reg r_gt_maxlod [0:3];
+	(* extract_reset = "no" *) reg r_lt_minlod [0:3];
+	(* extract_reset = "no" *) reg signed [16:0] r_lam [0:3];
+	(* extract_reset = "no" *) reg [16:0] r_lrnd [0:3];
+	(* extract_reset = "no" *) reg [3:0]  r_lnx [0:3];
+	(* extract_reset = "no" *) reg [3:0]  r_lfetch [0:3];
+	(* extract_reset = "no" *) reg        r_mag [0:3];
+	(* extract_reset = "no" *) reg        r_lend [0:3];
+	(* extract_reset = "no" *) reg [3:0]  r_lsize [0:3];
+	(* extract_reset = "no" *) reg [15:0] r_wl_s [0:3], r_hl_s [0:3], r_dl_s [0:3];
+	(* extract_reset = "no" *) reg        r_sfl_ge_cnt [0:3];
+	(* extract_reset = "no" *) reg        r_sfl_gt5 [0:3];
+	(* extract_reset = "no" *) reg [15:0] r_cnt1 [0:3];
+	(* extract_reset = "no" *) reg [15:0] r_lay [0:3];
+	(* extract_reset = "no" *) reg [31:0] r_lstr [0:3];
+	(* extract_reset = "no" *) reg [31:0] r_lb1 [0:3];
+	(* extract_reset = "no" *) reg [3:0] r_lvl [0:3];
+	(* extract_reset = "no" *) reg r_lin_a [0:3];
+	(* extract_reset = "no" *) reg [7:0] r_fl_a [0:3];
+	(* extract_reset = "no" *) reg [15:0] r_dq [0:3];
 
 	/* Lane stages A -> B registers (4 lanes parallel) */
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_lin, r_lin_wts;
-	(* max_fanout = 12, extract_reset = "no" *) reg [7:0] r_fl [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_wl [0:3], r_hl [0:3], r_dl [0:3], r_hl1 [0:3];
-	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_lbase [0:3], r_plane [0:3], r_val [0:3];
+	(* extract_reset = "no" *) reg [3:0] r_lin, r_lin_wts;
+	(* extract_reset = "no" *) reg [7:0] r_fl [0:3];
+	(* extract_reset = "no" *) reg [15:0] r_wl [0:3], r_hl [0:3], r_dl [0:3], r_hl1 [0:3];
+	(* extract_reset = "no" *) reg [31:0] r_lbase [0:3], r_plane [0:3], r_val [0:3];
 
 	/* Quad slot descriptor snapshot registers (latched on quad start) */
-	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_base, r_stride;
+	(* extract_reset = "no" *) reg [31:0] r_base, r_stride;
 	reg [31:0] r_base_hi;
 	wire [31:0] base_hi;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_w0_a, r_w0_b, r_w0_u, r_w0_v, r_w0_w, r_h0_a, r_h0_b, r_h0_u, r_h0_v, r_h0_w;
-	(* max_fanout = 12, extract_reset = "no" *) reg [15:0] r_cnt;
-	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_nlev, r_maxl;
-	(* max_fanout = 12, extract_reset = "no" *) reg [12:0] r_fc;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_legacy, r_depth, r_blk, r_f565, r_tiled, r_is3dr, r_cube;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg        r_ms_ctl, r_nofetch_ctl;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]  r_ms_log2;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms2_b;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_ms_b, r_unn_tcrd, r_unn_lamp, r_unn_lam;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0]  r_arr_b;
+	(* extract_reset = "no" *) reg [15:0] r_w0_a, r_w0_b, r_w0_u, r_w0_v, r_w0_w, r_h0_a, r_h0_b, r_h0_u, r_h0_v, r_h0_w;
+	(* extract_reset = "no" *) reg [15:0] r_cnt;
+	(* extract_reset = "no" *) reg [3:0]  r_nlev, r_maxl;
+	(* extract_reset = "no" *) reg [12:0] r_fc;
+	(* extract_reset = "no" *) reg        r_legacy, r_depth, r_blk, r_f565, r_tiled, r_is3dr, r_cube;
+	(* extract_reset = "no" *) reg        r_ms_ctl, r_nofetch_ctl;
+	(* extract_reset = "no" *) reg [1:0]  r_ms_log2;
+	(* extract_reset = "no" *) reg [3:0]  r_ms2_b;
+	(* extract_reset = "no" *) reg [3:0]  r_ms_b, r_unn_tcrd, r_unn_lamp, r_unn_lam;
+	(* extract_reset = "no" *) reg [3:0]  r_arr_b;
 	(* extract_reset = "no" *) reg [2:0] r_is3d_lod, r_cube_lod;
 	(* extract_reset = "no" *) reg [3:0] r_is3d_foot, r_is3d_dsz;
 	(* extract_reset = "no" *) reg [3:0] r_cube_hl, r_cube_tcrd, r_cube_lay, r_cube_foot;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_qlod_lraw, r_not_texb_lraw;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_val_dsz_b0, r_val_dsz_b1, r_val_texsz_lo_b0, r_val_texsz_lo_b1, r_val_texsz_hi, r_val_qlod_lo, r_val_qlod_hi, r_val_cmp_lo, r_val_cmp_hi;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [31:0] r_nofetch_a;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [15:0] r_nofetch_bord;
-	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_psl;
-	(* max_fanout = 12, extract_reset = "no" *) reg signed [16:0] r_minlod, r_maxlod, r_sbias;
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_max_lt_min;
-	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_mu, r_mv, r_mw;
-	(* max_fanout = 12, extract_reset = "no" *) reg        r_samp_cmp, r_samp_mag_lin, r_samp_min_lin, r_samp_miplin;
-	(* max_fanout = 12, extract_reset = "no" *) reg [2:0]  r_cmp_op;
-	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_bcls;
-	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_rowa;
-	(* keep = "true", max_fanout = 12 *) reg [20:0] r_tfmt;
-	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_gwi;
-	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
-	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_row_raw;
+	(* extract_reset = "no" *) reg [3:0] r_qlod_lraw, r_not_texb_lraw;
+	(* extract_reset = "no" *) reg [3:0] r_val_dsz_b0, r_val_dsz_b1, r_val_texsz_lo_b0, r_val_texsz_lo_b1, r_val_texsz_hi, r_val_qlod_lo, r_val_qlod_hi, r_val_cmp_lo, r_val_cmp_hi;
+	(* extract_reset = "no" *) reg [31:0] r_nofetch_a;
+	(* extract_reset = "no" *) reg [15:0] r_nofetch_bord;
+	(* extract_reset = "no" *) reg [2:0]  r_psl;
+	(* extract_reset = "no" *) reg signed [16:0] r_minlod, r_maxlod, r_sbias;
+	(* extract_reset = "no" *) reg        r_max_lt_min;
+	(* extract_reset = "no" *) reg [2:0]  r_mu, r_mv, r_mw;
+	(* extract_reset = "no" *) reg        r_samp_cmp, r_samp_mag_lin, r_samp_min_lin, r_samp_miplin;
+	(* extract_reset = "no" *) reg [2:0]  r_cmp_op;
+	(* extract_reset = "no" *) reg [1:0]  r_bcls;
+	(* extract_reset = "no" *) reg [1:0]  r_rowa;
+	reg [20:0] r_tfmt;
+	(* extract_reset = "no" *) reg [1:0]  r_gwi;
+	(* extract_reset = "no" *) reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
+	(* extract_reset = "no" *) reg [1:0]  r_row_raw;
 
 	/* The descriptor of the quad's slot (4 parallel level read ports). */
 	wire [3:0] lvl_l [0:3];
@@ -273,7 +273,7 @@ module atg_tu_addr #(
 	wire [1:0] rowa;	/* the slot's raw TEX_ROW */
 
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	atg_tu_desc desc (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
@@ -293,43 +293,43 @@ module atg_tu_addr #(
 
 	/* Pipelined decode of registered descriptor outputs (used in DECODE_DESC & DECODE_DESC2) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire w0_zero_a = (r_dsize_raw[15:0]  == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire w0_zero_b = (r_dsize_raw[15:0]  == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire w0_zero_u = (r_dsize_raw[15:0]  == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire w0_zero_v = (r_dsize_raw[15:0]  == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire w0_zero_w = (r_dsize_raw[15:0]  == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire h0_zero_a = (r_dsize_raw[31:16] == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire h0_zero_b = (r_dsize_raw[31:16] == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire h0_zero_u = (r_dsize_raw[31:16] == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire h0_zero_v = (r_dsize_raw[31:16] == 16'd0);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire h0_zero_w = (r_dsize_raw[31:16] == 16'd0);
 	wire [15:0] w0_a = w0_zero_a ? 16'd1 : r_dsize_raw[15:0];
@@ -418,9 +418,9 @@ module atg_tu_addr #(
 	wire nofetch_ctl  = r_nofetch;
 	wire nofetch_bord, nofetch_a_lo, nofetch_a_hi;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_nfb (.I0(r_nofetch), .O(nofetch_bord));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_nflo (.I0(r_nofetch), .O(nofetch_a_lo));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_nfhi (.I0(r_nofetch), .O(nofetch_a_hi));
+	LUT1 #(.INIT(2'b10)) u_nfb (.I0(r_nofetch), .O(nofetch_bord));
+	LUT1 #(.INIT(2'b10)) u_nflo (.I0(r_nofetch), .O(nofetch_a_lo));
+	LUT1 #(.INIT(2'b10)) u_nfhi (.I0(r_nofetch), .O(nofetch_a_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign nofetch_bord = r_nofetch;
 	assign nofetch_a_lo = r_nofetch;
@@ -476,7 +476,7 @@ module atg_tu_addr #(
 	generate
 	if (ENABLE_3D_CUBE) begin : g_cubeu
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_cube #(
 			.ENABLE_3D_CUBE(ENABLE_3D_CUBE)
@@ -498,7 +498,7 @@ module atg_tu_addr #(
 	generate
 	if (ENABLE_MIPMAP) begin : g_lodu_uv
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	atg_tu_lod #(.LAT(5)) lodu_u (
 		.clk(clk), .rst_n(rst_n), .en(1'b1),
@@ -509,7 +509,7 @@ module atg_tu_addr #(
 		.w0(r_w0_u), .h0(r_h0_u), .d0(r_cnt), .ax(2'd0), .lam(lam_u)
 	);
 `ifndef SYNTH_ASIC
-	(* keep_hierarchy = "yes" *)
+	
 `endif
 	atg_tu_lod #(.LAT(5)) lodu_v (
 		.clk(clk), .rst_n(rst_n), .en(1'b1),
@@ -538,7 +538,7 @@ module atg_tu_addr #(
 	generate
 	if (ENABLE_MIPMAP && ENABLE_3D_CUBE) begin : g_lodu_w
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_lod #(.LAT(5)) lodu_w (
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
@@ -614,7 +614,7 @@ module atg_tu_addr #(
 		/* Stage A0: FP32 to Fix32 for cw2 (LAT=2) */
 		wire [31:0] lfx_w;
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
 		assign lfx_w_l[gl] = lfx_w;
@@ -623,11 +623,11 @@ module atg_tu_addr #(
 
 		/* Stage A0B: LOD Raw Selection (using r_lam_quad[gl] and r_lam1[gl]) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lq_s_lo   = r_lam_quad[gl][16];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lq_s_hi   = r_lam_quad[gl][16];
 		wire lam1_s_lo = r_lam1[gl][16];
@@ -658,11 +658,11 @@ module atg_tu_addr #(
 		);
 		assign bsum_l[gl] = bsum;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lamp_unn_lo = r_unn_lamp[gl];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lamp_unn_hi = r_unn_lamp[gl];
 		wire signed [16:0] bsum_sat = tu_sat16(r_bsum[gl]);
@@ -680,11 +680,11 @@ module atg_tu_addr #(
 		wire gt_max_lo = r_gt_maxlod[gl];
 		wire gt_max_hi = r_gt_maxlod[gl];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lam_unn_lo = r_unn_lam[gl];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-		(* dont_touch = "true" *)
+		
 `endif
 		wire lam_unn_hi = r_unn_lam[gl];
 		wire use_min_lo = r_lt_minlod[gl] || r_max_lt_min;
@@ -751,7 +751,7 @@ module atg_tu_addr #(
 		assign hl1_l[gl] = hl1_nxt;
 
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_tcrd #(
 			.LAT(2),
@@ -772,7 +772,7 @@ module atg_tu_addr #(
 		wire [31:0] lb1_w;
 		if (ENABLE_ARRAY || ENABLE_3D_CUBE) begin : g_lyr_str
 `ifndef SYNTH_ASIC
-			(* keep_hierarchy = "yes" *)
+			
 `endif
 			atg_tu_layer #(.LAT(3)) u_lyr (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(r_lyr_w4[gl]), .cnt(r_cnt), .l(lyr));
 			am_sub #(.W(16)) u_cnt1 (.a(r_cnt), .b(16'd0), .bi(1'b1), .d(cnt1), .bo(cnt1_bo_unused[gl]));
@@ -839,7 +839,7 @@ module atg_tu_addr #(
 
 		/* Stage B: Footprint and address expansion (LAT=5) */
 `ifndef SYNTH_ASIC
-		(* keep_hierarchy = "yes" *)
+		
 `endif
 		atg_tu_foot #(
 			.LAT(5),
@@ -879,11 +879,11 @@ module atg_tu_addr #(
 	wire [1:0] nsl = r_psl == 3'd3 ? 2'd1 : r_psl == 3'd4 ? 2'd2 : 2'd0;
 	wire [7:0] vkf = r_legacy || r_fc[4] ? 8'd0 : r_tfmt[7:0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire qlod_ctl = r_qlod_ctl;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [49:0] ta_ctl_w = {quad, pas[3], r_tfmt[20:9], r_fc[8], vkf, nsl, tsz, pas[2], split, f32, r_f565,
 		pas[1:0], qlod_ctl, gather_ctl ? opr[5:4] : 2'd0, gather_ctl, r_cmp_op, cmp, r_depth, r_bcls, pas != 4'd0,
@@ -894,19 +894,19 @@ module atg_tu_addr #(
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [7:0]  idle_ce_g;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [79:0] idle_ce_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [8:0]  idle_meta_ce = {9{st[IDLE] && tx_valid && !desc_busy_b[5]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  wdesc1_en;
 	assign wdesc1_en[0] = st_is_idle_wd1[0] && tx_valid && !desc_busy_b[6];
@@ -914,59 +914,59 @@ module atg_tu_addr #(
 	assign wdesc1_en[2] = st_is_idle_wd1[2] && tx_valid && !desc_busy_b[6];
 	assign wdesc1_en[3] = st_is_idle_wd1[3] && tx_valid && !desc_busy_b[7];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [6:0]  wdesc2_en = {7{st[WAIT_DESC1]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  ld_desc_en = {2{st[WAIT_DESC2]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  dec_desc_en = {2{st[LOAD_DESC]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  la1_en = {2{st[LA1A]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  la1b_en = {2{st[LA1BA]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  la2d_en = {2{st[LA2C2]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  lb3_en = {4{st[LB2F]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [32:0] wdesc1_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [52:0] wdesc2_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [31:0] lb3_ce_a;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  lb3_ce_wts;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  lb3_ce_val;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        lb3_ce_bord;
 	genvar gs;
@@ -976,7 +976,7 @@ module atg_tu_addr #(
 	end
 	for (gs = 0; gs < 80; gs = gs + 1) begin : g_idle_ce
 `ifdef SYNTH_KINTEX7
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_idle_ce_b (.I0(idle_ce_g[gs / 10]), .O(idle_ce_s[gs]));
+		LUT1 #(.INIT(2'b10)) u_idle_ce_b (.I0(idle_ce_g[gs / 10]), .O(idle_ce_s[gs]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign idle_ce_s[gs] = idle_ce_g[gs / 10];
 `else
@@ -987,141 +987,141 @@ module atg_tu_addr #(
 
 	/* Fanout-decoupled registered state enables (<= 16 FFs per enable flip-flop, dont_touch) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] ld_desc_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [28:0] dec_desc_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] dec_desc2_ce;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_j2_ce = {4{cwait_rdy[0] && (job == 3'd2)}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_l0_ce = {4{cwait_rdy[0] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0)}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_l1_ce = {4{cwait_rdy[1] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1)}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0]  la0_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0bf_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0bg_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0]  la0bh_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  la0bi_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  la0bj_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        la0bk_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0c_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] la0c2_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0d_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] la0e_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0e2_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        la0f_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0g_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  la0b_hi_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] la0bb_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] la0bc_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [11:0] la1a_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] la1_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [1:0]  la1ba_g   = {2{st[LA1BA]}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [17:0] la1b_ce;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [23:0] la2d_ce;
 

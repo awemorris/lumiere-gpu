@@ -81,7 +81,7 @@ module atg_tu_decp (
 	reg non_bc_valid;
 	reg [31:0] non_bc_rgba;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] is_bc_q;
 	wire non_bc_en = out_ready || !non_bc_valid;

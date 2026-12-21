@@ -18,7 +18,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_rop_order (
 	input wire clk,
 	input wire rst_n,
@@ -62,25 +62,25 @@ module atg_rop_order (
 	reg [15:0] issued;	/* numbers issued so far */
 
 	/* Pure-LUT 16-bit equality (3 bits per LUT6 -> 6 slices -> 1 LUT6 combine, 0 CARRY4s) */
-	(* keep = "true" *) wire [5:0] ex_eq3;
+	wire [5:0] ex_eq3;
 	assign ex_eq3[0] = (ex_seq[2:0]   == next[2:0]);
 	assign ex_eq3[1] = (ex_seq[5:3]   == next[5:3]);
 	assign ex_eq3[2] = (ex_seq[8:6]   == next[8:6]);
 	assign ex_eq3[3] = (ex_seq[11:9]  == next[11:9]);
 	assign ex_eq3[4] = (ex_seq[14:12] == next[14:12]);
 	assign ex_eq3[5] = (ex_seq[15]    == next[15]) && ex_valid;
-	(* keep = "true" *) wire ex_ok = &ex_eq3;
+	wire ex_ok = &ex_eq3;
 
-	(* keep = "true" *) wire [5:0] dx_eq3;
+	wire [5:0] dx_eq3;
 	assign dx_eq3[0] = (dx_seq[2:0]   == next[2:0]);
 	assign dx_eq3[1] = (dx_seq[5:3]   == next[5:3]);
 	assign dx_eq3[2] = (dx_seq[8:6]   == next[8:6]);
 	assign dx_eq3[3] = (dx_seq[11:9]  == next[11:9]);
 	assign dx_eq3[4] = (dx_seq[14:12] == next[14:12]);
 	assign dx_eq3[5] = (dx_seq[15]    == next[15]) && dx_valid;
-	(* keep = "true" *) wire dx_ok = &dx_eq3;
+	wire dx_ok = &dx_eq3;
 
-	(* keep = "true" *) wire [3:0] busy_eq4;
+	wire [3:0] busy_eq4;
 	assign busy_eq4[0] = (issued[3:0]   == next[3:0]);
 	assign busy_eq4[1] = (issued[7:4]   == next[7:4]);
 	assign busy_eq4[2] = (issued[11:8]  == next[11:8]);
@@ -91,17 +91,17 @@ module atg_rop_order (
 
 	reg r_ex_ready, r_dx_ready;
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) reg r_ex_ready_port;
+	reg r_ex_ready_port;
 	assign ex_ready = r_ex_ready_port;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) reg r_ex_ready_port;
+	reg r_ex_ready_port;
 	assign ex_ready = r_ex_ready_port;
 `else
-	(* keep = "true", dont_touch = "true" *) reg r_ex_ready_port;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] next0_rep;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] r_ex_ready_grp, r_dx_ready_grp;
-	(* keep = "true", dont_touch = "true" *) reg [40:0] r_ex_ready_ok;
-	(* keep = "true", dont_touch = "true" *) reg [63:0] r_ex_ready_col;
+	reg r_ex_ready_port;
+	reg [8:0] next0_rep;
+	reg [8:0] r_ex_ready_grp, r_dx_ready_grp;
+	reg [40:0] r_ex_ready_ok;
+	reg [63:0] r_ex_ready_col;
 	assign ex_ready = r_ex_ready_port;
 	wire [8:0] ex_ok_rep;
 	genvar go_g;
@@ -131,22 +131,22 @@ module atg_rop_order (
 	genvar g_ev_m, g_ev_b, g_qc;
 	generate
 	for (g_ev_m = 0; g_ev_m < 4; g_ev_m = g_ev_m + 1) begin : g_ok_mid
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_okm (
+		LUT1 #(.INIT(2'h2)) u_okm (
 			.I0(r_ex_ready), .O(ex_ok_mid[g_ev_m])
 		);
 	end
 	for (g_ev_b = 0; g_ev_b < 41; g_ev_b = g_ev_b + 1) begin : g_ok_leaf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_okl (
+		LUT1 #(.INIT(2'h2)) u_okl (
 			.I0(ex_ok_mid[g_ev_b / 11]), .O(ex_ok_buf[g_ev_b])
 		);
 	end
 	for (g_ev_m = 0; g_ev_m < 8; g_ev_m = g_ev_m + 1) begin : g_ev_mid
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_mid (
+		LUT1 #(.INIT(2'h2)) u_mid (
 			.I0(ex_take), .O(ex_v_mid[g_ev_m])
 		);
 	end
 	for (g_ev_b = 0; g_ev_b < 128; g_ev_b = g_ev_b + 1) begin : g_ev_leaf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_leaf (
+		LUT1 #(.INIT(2'h2)) u_leaf (
 			.I0(ex_v_mid[g_ev_b / 16]), .O(ex_v_buf[g_ev_b])
 		);
 	end

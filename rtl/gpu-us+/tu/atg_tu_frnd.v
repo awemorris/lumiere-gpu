@@ -46,7 +46,7 @@ module atg_tu_frnd (
 	wire [80:0] p = {8'd0, p_hi41, y14[31:0]};
 	reg [48:0] x13;
 	reg [39:0] rr13, rr14;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel_s0, sel_s1, sel_s2, sel_s3, sel_s4, sel_s5, sel_s6, sel_s7, sel_s8, sel_s9, sel_nc;
+	reg [2:0] sel_s0, sel_s1, sel_s2, sel_s3, sel_s4, sel_s5, sel_s6, sel_s7, sel_s8, sel_s9, sel_nc;
 
 	am_add #(.W(49)) u_x (.a({9'd0, i_rr}), .b({1'b0, i_rr, 8'd0}), .ci(1'b0), .s(x),
 		.co(p_nc[0]));
@@ -118,40 +118,40 @@ module atg_tu_frnd (
 		endcase
 	end
 
-	(* extract_reset = "no", shreg_extract = "no", max_fanout = 16 *) reg [80:0] np15, np16;
-	(* max_fanout = 16 *) reg [1:0] nc15, nc16;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [80:0] np15, np16;
+	reg [1:0] nc15, nc16;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [6:0] lz16;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [6:0] lz16_st_lo, lz16_st_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] lz16_hi_b0, lz16_hi_b1, lz16_hi_b2, lz16_hi_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] lz16_lo_s0, lz16_lo_s1, lz16_lo_s2, lz16_lo_s3;
 	/* Nibble 13 has no lower nibble to stick to (nib_nz_term is 0..12). */
 	(* extract_reset = "no" *) reg [12:0] nib_nz16;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg z16;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] z17_b;
 
 	wire [83:0] lzv = {np15, 3'b000};
-	(* keep = "true" *) wire [13:0] c_nz;
-	(* keep = "true" *) wire [6:0] c_pos [0:13];
-	(* keep = "true" *) wire [4:0] g_nz;
-	(* keep = "true" *) wire [6:0] g_pos [0:4];
+	wire [13:0] c_nz;
+	wire [6:0] c_pos [0:13];
+	wire [4:0] g_nz;
+	wire [6:0] g_pos [0:4];
 	genvar gl;
 	generate
 	for (gl = 0; gl < 13; gl = gl + 1) begin : g_lzc6
@@ -175,10 +175,10 @@ module atg_tu_frnd (
 	assign g_nz[4]  = c_nz[12] || c_nz[13];
 	assign g_pos[4] = c_nz[12] ? c_pos[12] : c_pos[13];
 	endgenerate
-	(* keep = "true" *) wire g_nz01 = g_nz[0] || g_nz[1];
-	(* keep = "true" *) wire g_nz23 = g_nz[2] || g_nz[3];
-	(* keep = "true" *) wire [6:0] lz_lo01 = g_nz[0] ? g_pos[0] : g_pos[1];
-	(* keep = "true" *) wire [6:0] lz_lo23 = g_nz[2] ? g_pos[2] : g_pos[3];
+	wire g_nz01 = g_nz[0] || g_nz[1];
+	wire g_nz23 = g_nz[2] || g_nz[3];
+	wire [6:0] lz_lo01 = g_nz[0] ? g_pos[0] : g_pos[1];
+	wire [6:0] lz_lo23 = g_nz[2] ? g_pos[2] : g_pos[3];
 	wire [6:0] lz  = g_nz01 ? lz_lo01 : g_nz23 ? lz_lo23 : g_pos[4];
 	wire       z15 = !(g_nz01 || g_nz23 || g_nz[4]);
 
@@ -268,8 +268,8 @@ module atg_tu_frnd (
 	am_sub #(.W(8)) u_ne0 (.a(eb80), .b({1'b0, lz16}), .bi(1'b0), .d(ne0), .bo(p_nc[3]));
 	am_sub #(.W(8)) u_ne1 (.a(eb81), .b({1'b0, lz16}), .bi(1'b0), .d(ne1), .bo(p_nc[4]));
 
-	(* keep = "true" *) wire [13:0] b_term, lz_eq;
-	(* keep = "true" *) wire [12:0] nib_nz_term;
+	wire [13:0] b_term, lz_eq;
+	wire [12:0] nib_nz_term;
 	generate
 	for (gl = 0; gl < 14; gl = gl + 1) begin : g_nst
 		localparam [3:0] GINV = 4'd13 - gl[3:0];
@@ -283,25 +283,25 @@ module atg_tu_frnd (
 		end
 	end
 	endgenerate
-	(* keep = "true" *) wire [4:0] b_grp;
+	wire [4:0] b_grp;
 	assign b_grp[0] = (lz_eq[0]  & b_term[0])  | (lz_eq[1]  & b_term[1])  | (lz_eq[2]  & b_term[2]);
 	assign b_grp[1] = (lz_eq[3]  & b_term[3])  | (lz_eq[4]  & b_term[4])  | (lz_eq[5]  & b_term[5]);
 	assign b_grp[2] = (lz_eq[6]  & b_term[6])  | (lz_eq[7]  & b_term[7])  | (lz_eq[8]  & b_term[8]);
 	assign b_grp[3] = (lz_eq[9]  & b_term[9])  | (lz_eq[10] & b_term[10]) | (lz_eq[11] & b_term[11]);
 	assign b_grp[4] = (lz_eq[12] & b_term[12]) | (lz_eq[13] & b_term[13]);
-	(* keep = "true" *) wire [2:0] nz_grp = {|nib_nz_term[12:10], |nib_nz_term[9:5], |nib_nz_term[4:0]};
-	(* keep = "true" *) wire b_any  = |b_grp;
-	(* keep = "true" *) wire nz_any = |nz_grp;
+	wire [2:0] nz_grp = {|nib_nz_term[12:10], |nib_nz_term[9:5], |nib_nz_term[4:0]};
+	wire b_any  = |b_grp;
+	wire nz_any = |nz_grp;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [24:0] ny17_b0, ny17_b1, ny17_b2, ny17_b3;	/* bits 80:56 */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] nst17_b;
-	(* max_fanout = 16 *) reg [7:0] ne0_17, ne1_17;
+	reg [7:0] ne0_17, ne1_17;
 	always @(posedge clk) begin
 		ny17_b0 <= ny_top;
 		ny17_b1 <= ny_top;

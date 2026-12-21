@@ -33,7 +33,7 @@ module atg_rx_order (
 	assign ord_valid = sq_req;
 	assign ord_seq = cnt;
 
-	(* keep = "true" *) wire rst_n_inv = !rst_n;
+	wire rst_n_inv = !rst_n;
 
 	always @(posedge clk or posedge rst_n_inv)
 		if (rst_n_inv)

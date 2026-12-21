@@ -15,7 +15,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_rop_fmul #(
 	parameter integer LAT = 4
 ) (
@@ -50,7 +50,7 @@ module atg_rop_fmul #(
 	 * ========================================================================= */
 	wire [7:0] ea = i_a[30:23];
 	wire [7:0] eb = i_b[30:23];
-	(* keep = "true" *) wire [3:0] a_mnz, b_mnz;
+	wire [3:0] a_mnz, b_mnz;
 	assign a_mnz[0] = (i_a[5:0]   != 6'd0);
 	assign a_mnz[1] = (i_a[11:6]  != 6'd0);
 	assign a_mnz[2] = (i_a[17:12] != 6'd0);
@@ -101,12 +101,12 @@ module atg_rop_fmul #(
 	end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) reg [23:0] r1_ma_0, r1_ma_1, r1_ma_2, r1_ma_3;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r1_pos1_a, r1_pos1_b, r1_pos1_c;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r1_neg1_a, r1_neg1_b, r1_neg1_c;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r1_pos2_a, r1_pos2_b, r1_pos2_c;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r1_neg2_a, r1_neg2_b, r1_neg2_c;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r1_b_neg, r1_s_j;
+	reg [23:0] r1_ma_0, r1_ma_1, r1_ma_2, r1_ma_3;
+	reg [11:0] r1_pos1_a, r1_pos1_b, r1_pos1_c;
+	reg [11:0] r1_neg1_a, r1_neg1_b, r1_neg1_c;
+	reg [11:0] r1_pos2_a, r1_pos2_b, r1_pos2_c;
+	reg [11:0] r1_neg2_a, r1_neg2_b, r1_neg2_c;
+	reg [11:0] r1_b_neg, r1_s_j;
 	always @(posedge clk) begin
 		if (en_s1_mul) begin
 			r1_ma_0   <= ma;
@@ -295,16 +295,16 @@ module atg_rop_fmul #(
 	reg [9:0] r2_e, r2_e_p1, r2_e_p2;
 `ifdef SYNTH_ASIC
 	/* Cycle 4 -> Cycle 5: register p2[47:22], replicated p2[47], st_chunk[3:0], and ovf/udf */
-	(* keep = "true", dont_touch = "true" *) wire [3:0] st_chunk_w = {
+	wire [3:0] st_chunk_w = {
 		(p2[21:18] != 4'd0), (p2[17:12] != 6'd0),
 		(p2[11:6]  != 6'd0), (p2[5:0]   != 6'd0)
 	};
-	(* keep = "true" *) wire e0_ff = (&r2_e[7:4])    && (&r2_e[3:0]);
-	(* keep = "true" *) wire e1_ff = (&r2_e_p1[7:4]) && (&r2_e_p1[3:0]);
-	(* keep = "true" *) wire e2_ff = (&r2_e_p2[7:4]) && (&r2_e_p2[3:0]);
-	(* keep = "true" *) wire e0_z  = (r2_e[7:4]    == 4'd0) && (r2_e[3:0]    == 4'd0);
-	(* keep = "true" *) wire e1_z  = (r2_e_p1[7:4] == 4'd0) && (r2_e_p1[3:0] == 4'd0);
-	(* keep = "true" *) wire e2_z  = (r2_e_p2[7:4] == 4'd0) && (r2_e_p2[3:0] == 4'd0);
+	wire e0_ff = (&r2_e[7:4])    && (&r2_e[3:0]);
+	wire e1_ff = (&r2_e_p1[7:4]) && (&r2_e_p1[3:0]);
+	wire e2_ff = (&r2_e_p2[7:4]) && (&r2_e_p2[3:0]);
+	wire e0_z  = (r2_e[7:4]    == 4'd0) && (r2_e[3:0]    == 4'd0);
+	wire e1_z  = (r2_e_p1[7:4] == 4'd0) && (r2_e_p1[3:0] == 4'd0);
+	wire e2_z  = (r2_e_p2[7:4] == 4'd0) && (r2_e_p2[3:0] == 4'd0);
 	wire ovf0_w = !r2_e[9]    && (r2_e[8]    || e0_ff);
 	wire ovf1_w = !r2_e_p1[9] && (r2_e_p1[8] || e1_ff);
 	wire ovf2_w = !r2_e_p2[9] && (r2_e_p2[8] || e2_ff);
@@ -313,9 +313,9 @@ module atg_rop_fmul #(
 	wire udf2_w = r2_e_p2[9] || (!r2_e_p2[8] && e2_z);
 
 	reg r3_nan, r3_inf, r3_s;
-	(* keep = "true", dont_touch = "true" *) reg r3_sp_a, r3_sp_b, r3_sp_c;
+	reg r3_sp_a, r3_sp_b, r3_sp_c;
 	reg [46:22] r3_p_hi;
-	(* keep = "true", dont_touch = "true" *) reg r3_p47_a0, r3_p47_a1, r3_p47_a2, r3_p47_a3, r3_p47_b0, r3_p47_b1, r3_p47_b2, r3_p47_c0, r3_p47_c1, r3_p47_d0, r3_p47_d1, r3_p47_d2, r3_p47_d3, r3_p47_d4, r3_p47_e0, r3_p47_e1;
+	reg r3_p47_a0, r3_p47_a1, r3_p47_a2, r3_p47_a3, r3_p47_b0, r3_p47_b1, r3_p47_b2, r3_p47_c0, r3_p47_c1, r3_p47_d0, r3_p47_d1, r3_p47_d2, r3_p47_d3, r3_p47_d4, r3_p47_e0, r3_p47_e1;
 	reg [3:0] r3_st22_c;
 	reg r3_ovf0, r3_ovf1, r3_ovf2, r3_udf0, r3_udf1, r3_udf2;
 	reg [7:0] r3_e0, r3_e1, r3_e2;
@@ -330,16 +330,16 @@ module atg_rop_fmul #(
 	wire g3_b  = r3_p47_b1 ? r3_p_hi[23] : r3_p_hi[22];
 	wire st3_a = (|r3_st22_c) || (r3_p47_b0 && r3_p_hi[22]);
 	wire st3_b = (|r3_st22_c) || (r3_p47_b1 && r3_p_hi[22]);
-	(* keep = "true", dont_touch = "true" *) wire round_ci_a = g3_a && (st3_a || m3[0]);
-	(* keep = "true", dont_touch = "true" *) wire round_ci_b = g3_b && (st3_b || m3[0]);
+	wire round_ci_a = g3_a && (st3_a || m3[0]);
+	wire round_ci_b = g3_b && (st3_b || m3[0]);
 
 	wire g6_0 = &m3[5:0];
 	wire g6_1 = &m3[11:6];
 	wire g6_2 = &m3[17:12];
-	(* keep = "true", dont_touch = "true" *) wire [22:18] m3_top_a = r3_p47_a3 ? r3_p_hi[46:42] : r3_p_hi[45:41];
-	(* keep = "true", dont_touch = "true" *) wire [22:18] m3_top_b = r3_p47_e0 ? r3_p_hi[46:42] : r3_p_hi[45:41];
-	(* keep = "true", dont_touch = "true" *) wire [22:18] m3_top_c = r3_p47_e1 ? r3_p_hi[46:42] : r3_p_hi[45:41];
-	(* keep = "true", dont_touch = "true" *) wire [22:18] m3_top_d = r3_p47_d4 ? r3_p_hi[46:42] : r3_p_hi[45:41];
+	wire [22:18] m3_top_a = r3_p47_a3 ? r3_p_hi[46:42] : r3_p_hi[45:41];
+	wire [22:18] m3_top_b = r3_p47_e0 ? r3_p_hi[46:42] : r3_p_hi[45:41];
+	wire [22:18] m3_top_c = r3_p47_e1 ? r3_p_hi[46:42] : r3_p_hi[45:41];
+	wire [22:18] m3_top_d = r3_p47_d4 ? r3_p_hi[46:42] : r3_p_hi[45:41];
 	wire round_ci_c = (r3_p47_b2 ? r3_p_hi[23] : r3_p_hi[22]) && ((|r3_st22_c) || (r3_p47_b2 && r3_p_hi[22]) || m3[0]);
 	wire g6_3_a = &m3_top_a;
 	wire g6_3_b = &m3_top_b;
@@ -385,12 +385,12 @@ module atg_rop_fmul #(
 	wire [7:0] e_base_w = {r3_p47_d2 ? r3_e1[7:4] : r3_e0[7:4], r3_p47_d0 ? r3_e1[3:0] : r3_e0[3:0]};
 	wire [7:0] e_inc_w  = {r3_p47_d3 ? r3_e2[7:4] : r3_e1[7:4], r3_p47_d1 ? r3_e2[3:0] : r3_e1[3:0]};
 
-	(* keep = "true" *) wire force_mz_a = r3_sp_a || (m_ovf_a ? (inc_ovf_w || inc_udf_w) : (base_ovf_w || base_udf_w));
-	(* keep = "true" *) wire force_mz_b = r3_sp_b || (m_ovf_b ? (inc_ovf_w || inc_udf_w) : (base_ovf_w || base_udf_w));
-	(* keep = "true" *) wire force_eff_lo = r3_nan || r3_inf || (!r3_sp_c && (m_ovf_c0 ? inc_ovf_w : base_ovf_w));
-	(* keep = "true" *) wire force_eff_hi = r3_nan || r3_inf || (!r3_sp_c && (m_ovf_c1 ? inc_ovf_w : base_ovf_w));
-	(* keep = "true" *) wire force_ez_lo  = !force_eff_lo && (r3_sp_c || (m_ovf_c0 ? inc_udf_w : base_udf_w));
-	(* keep = "true" *) wire force_ez_hi  = !force_eff_hi && (r3_sp_c || (m_ovf_c1 ? inc_udf_w : base_udf_w));
+	wire force_mz_a = r3_sp_a || (m_ovf_a ? (inc_ovf_w || inc_udf_w) : (base_ovf_w || base_udf_w));
+	wire force_mz_b = r3_sp_b || (m_ovf_b ? (inc_ovf_w || inc_udf_w) : (base_ovf_w || base_udf_w));
+	wire force_eff_lo = r3_nan || r3_inf || (!r3_sp_c && (m_ovf_c0 ? inc_ovf_w : base_ovf_w));
+	wire force_eff_hi = r3_nan || r3_inf || (!r3_sp_c && (m_ovf_c1 ? inc_ovf_w : base_ovf_w));
+	wire force_ez_lo  = !force_eff_lo && (r3_sp_c || (m_ovf_c0 ? inc_udf_w : base_udf_w));
+	wire force_ez_hi  = !force_eff_hi && (r3_sp_c || (m_ovf_c1 ? inc_udf_w : base_udf_w));
 
 	wire [22:0] m_out;
 	assign m_out[11:0]  = force_mz_a ? 12'd0 : m_inc[11:0];
@@ -516,7 +516,7 @@ module atg_rop_fmul #(
 `else
 	reg [47:0] r2_p;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg r2_p47_a, r2_p47_b, r2_p47_c, r2_p47_d, r2_p47_e;
 
@@ -529,7 +529,7 @@ module atg_rop_fmul #(
 	wire [22:0] m3    = {m3_hi, m3_lo};
 	wire g3           = r2_p47_c ? r2_p[23] : r2_p[22];
 
-	(* keep = "true" *) wire [3:0] st_chunk;
+	wire [3:0] st_chunk;
 	assign st_chunk[0] = (r2_p[5:0]   != 6'd0);
 	assign st_chunk[1] = (r2_p[11:6]  != 6'd0);
 	assign st_chunk[2] = (r2_p[17:12] != 6'd0);
@@ -537,21 +537,21 @@ module atg_rop_fmul #(
 	wire st3           = |st_chunk;
 	wire round_ci_w    = g3 && (st3 || m3[0]);
 
-	(* keep = "true" *) wire m3_and0_w = &m3[5:0];
-	(* keep = "true" *) wire m3_and1_w = &m3[11:6];
-	(* keep = "true" *) wire m3_and2_w = &m3[17:12];
-	(* keep = "true" *) wire m3_and3_w = &m3[22:18];
+	wire m3_and0_w = &m3[5:0];
+	wire m3_and1_w = &m3[11:6];
+	wire m3_and2_w = &m3[17:12];
+	wire m3_and3_w = &m3[22:18];
 	wire m3_all_ones_w = m3_and0_w & m3_and1_w & m3_and2_w & m3_and3_w;
 
 	wire [7:0] e_base_w = r2_p47_d ? r2_e_p1[7:0] : r2_e[7:0];
 	wire [7:0] e_inc_w  = r2_p47_e ? r2_e_p2[7:0] : r2_e_p1[7:0];
 
-	(* keep = "true" *) wire e0_ff = (&r2_e[7:4])    && (&r2_e[3:0]);
-	(* keep = "true" *) wire e1_ff = (&r2_e_p1[7:4]) && (&r2_e_p1[3:0]);
-	(* keep = "true" *) wire e2_ff = (&r2_e_p2[7:4]) && (&r2_e_p2[3:0]);
-	(* keep = "true" *) wire e0_z  = (r2_e[7:4]    == 4'd0) && (r2_e[3:0]    == 4'd0);
-	(* keep = "true" *) wire e1_z  = (r2_e_p1[7:4] == 4'd0) && (r2_e_p1[3:0] == 4'd0);
-	(* keep = "true" *) wire e2_z  = (r2_e_p2[7:4] == 4'd0) && (r2_e_p2[3:0] == 4'd0);
+	wire e0_ff = (&r2_e[7:4])    && (&r2_e[3:0]);
+	wire e1_ff = (&r2_e_p1[7:4]) && (&r2_e_p1[3:0]);
+	wire e2_ff = (&r2_e_p2[7:4]) && (&r2_e_p2[3:0]);
+	wire e0_z  = (r2_e[7:4]    == 4'd0) && (r2_e[3:0]    == 4'd0);
+	wire e1_z  = (r2_e_p1[7:4] == 4'd0) && (r2_e_p1[3:0] == 4'd0);
+	wire e2_z  = (r2_e_p2[7:4] == 4'd0) && (r2_e_p2[3:0] == 4'd0);
 
 	wire ovf0 = !r2_e[9]    && (r2_e[8]    || e0_ff);
 	wire ovf1 = !r2_e_p1[9] && (r2_e_p1[8] || e1_ff);
@@ -567,7 +567,7 @@ module atg_rop_fmul #(
 
 	reg r3_nan, r3_inf, r3_sp, r3_s;
 	reg r3_m3_and0, r3_m3_and1, r3_m3_and2, r3_m3_all_ones;
-	(* equivalent_register_removal = "no", max_fanout = 12 *) reg r3_rci_a, r3_rci_b;
+	reg r3_rci_a, r3_rci_b;
 	reg r3_base_ovf, r3_inc_ovf, r3_base_udf, r3_inc_udf;
 	reg [7:0] r3_e_base, r3_e_inc;
 	reg [22:0] r3_m3;
@@ -580,11 +580,11 @@ module atg_rop_fmul #(
 	wire minc_co_unused;
 	am_add #(.W(23)) u_m_inc (.a(r3_m3), .b(23'd0), .ci(r3_rci_a), .s(m_inc), .co(minc_co_unused));
 
-	(* keep = "true" *) wire m_ovf = r3_m3_all_ones && r3_rci_b;
-	(* keep = "true" *) wire force_mz_a = r3_sp || (m_ovf ? (r3_inc_ovf || r3_inc_udf) : (r3_base_ovf || r3_base_udf));
-	(* keep = "true" *) wire force_mz_b = r3_sp || (m_ovf ? (r3_inc_ovf || r3_inc_udf) : (r3_base_ovf || r3_base_udf));
-	(* keep = "true" *) wire force_eff  = r3_nan || r3_inf || (!r3_sp && (m_ovf ? r3_inc_ovf : r3_base_ovf));
-	(* keep = "true" *) wire force_ez   = !force_eff && (r3_sp || (m_ovf ? r3_inc_udf : r3_base_udf));
+	wire m_ovf = r3_m3_all_ones && r3_rci_b;
+	wire force_mz_a = r3_sp || (m_ovf ? (r3_inc_ovf || r3_inc_udf) : (r3_base_ovf || r3_base_udf));
+	wire force_mz_b = r3_sp || (m_ovf ? (r3_inc_ovf || r3_inc_udf) : (r3_base_ovf || r3_base_udf));
+	wire force_eff  = r3_nan || r3_inf || (!r3_sp && (m_ovf ? r3_inc_ovf : r3_base_ovf));
+	wire force_ez   = !force_eff && (r3_sp || (m_ovf ? r3_inc_udf : r3_base_udf));
 
 	wire [22:0] m_out;
 	assign m_out[11:0]  = force_mz_a ? 12'd0 : m_inc[11:0];
@@ -597,7 +597,7 @@ module atg_rop_fmul #(
 	wire s_out = !r3_nan && r3_s;
 	wire [31:0] r4_w = {s_out, e_out, m_out};
 
-	(* max_fanout = 16 *) reg [31:0] r4_out;
+	reg [31:0] r4_out;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

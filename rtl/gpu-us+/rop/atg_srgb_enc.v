@@ -17,7 +17,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_srgb_enc (
 	input wire clk,
 	input wire rst_n,
@@ -27,7 +27,7 @@ module atg_srgb_enc (
 	input wire [31:0] b_c,
 	output wire [7:0] srgb
 );
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	wire rst_sync = !rst_n;
 
 	wire [6:0]  en_s1_buf = {7{en}};
 	wire [13:0] en_s2_buf = {14{en}};
@@ -56,7 +56,7 @@ module atg_srgb_enc (
 		31'h3BA314BD  /* 0  */
 	};
 
-	(* keep = "true" *) wire [16:0] ge_012_s1, gt34_s1, eq34_s1;
+	wire [16:0] ge_012_s1, gt34_s1, eq34_s1;
 	genvar gc1;
 	generate
 	for (gc1 = 0; gc1 < 17; gc1 = gc1 + 1) begin : g_cmp_s1
@@ -66,15 +66,15 @@ module atg_srgb_enc (
 		/* Level 1: 5 slices of 6 bits (1 LUT6 each, 0 CARRY4s) */
 		/* verilator lint_off UNSIGNED */
 		/* verilator lint_off CMPCONST */
-		(* keep = "true" *) wire ge0 = (x[5:0]   >= C[5:0]);
-		(* keep = "true" *) wire gt1 = (x[11:6]  >  C[11:6]);
-		(* keep = "true" *) wire eq1 = (x[11:6]  == C[11:6]);
-		(* keep = "true" *) wire gt2 = (x[17:12] >  C[17:12]);
-		(* keep = "true" *) wire eq2 = (x[17:12] == C[17:12]);
-		(* keep = "true" *) wire gt3 = (x[23:18] >  C[23:18]);
-		(* keep = "true" *) wire eq3 = (x[23:18] == C[23:18]);
-		(* keep = "true" *) wire gt4 = (x[29:24] >  C[29:24]);
-		(* keep = "true" *) wire eq4 = (x[29:24] == C[29:24]);
+		wire ge0 = (x[5:0]   >= C[5:0]);
+		wire gt1 = (x[11:6]  >  C[11:6]);
+		wire eq1 = (x[11:6]  == C[11:6]);
+		wire gt2 = (x[17:12] >  C[17:12]);
+		wire eq2 = (x[17:12] == C[17:12]);
+		wire gt3 = (x[23:18] >  C[23:18]);
+		wire eq3 = (x[23:18] == C[23:18]);
+		wire gt4 = (x[29:24] >  C[29:24]);
+		wire eq4 = (x[29:24] == C[29:24]);
 		/* verilator lint_on CMPCONST */
 		/* verilator lint_on UNSIGNED */
 
@@ -85,19 +85,19 @@ module atg_srgb_enc (
 	end
 	endgenerate
 
-	(* keep = "true" *) wire [14:0] c_hi_s1;
+	wire [14:0] c_hi_s1;
 	generate
 	for (gc1 = 0; gc1 < 15; gc1 = gc1 + 1) begin : g_chi_s1
 		assign c_hi_s1[gc1] = gt34_s1[gc1] | (eq34_s1[gc1] & ge_012_s1[gc1]);
 	end
 	endgenerate
 
-	(* keep = "true" *) wire [3:0] b_mnz;
+	wire [3:0] b_mnz;
 	assign b_mnz[0] = (b_c[5:0]   != 6'd0);
 	assign b_mnz[1] = (b_c[11:6]  != 6'd0);
 	assign b_mnz[2] = (b_c[17:12] != 6'd0);
 	assign b_mnz[3] = (b_c[22:18] != 5'd0);
-	(* keep = "true" *) wire is_nan_s1 = (b_c[30:23] == 8'hFF) && (|b_mnz);
+	wire is_nan_s1 = (b_c[30:23] == 8'hFF) && (|b_mnz);
 	wire is_neg_s1 = b_c[31];
 	wire cmp15_s1  = gt34_s1[15] | (eq34_s1[15] & ge_012_s1[15]);
 	wire cmp16_s1  = gt34_s1[16] | (eq34_s1[16] & ge_012_s1[16]);
@@ -106,15 +106,15 @@ module atg_srgb_enc (
 
 	/* Stage 1 -> Stage 2 Pipeline Registers (3 LUT levels from input FF) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [14:0] r0_c_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0]  r0_c_hi7_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [30:0] r0_b_rep [0:2];
 	reg r0_is_zero, r0_is_max;
@@ -122,15 +122,15 @@ module atg_srgb_enc (
 	/* =========================================================================
 	 * STAGE 2: Thermometer Decode r0_c_hi -> r1_hi_lo / r1_hi_hi (2 LUT levels)
 	 * ========================================================================= */
-	(* keep = "true" *) wire hi0_3 = r0_c_hi[14] | (~r0_c_hi[13] & r0_c_hi[12]);
-	(* keep = "true" *) wire hi0_2 = r0_c_hi[10] | (~r0_c_hi[9]  & r0_c_hi[8]);
-	(* keep = "true" *) wire hi0_1 = r0_c_hi[6]  | (~r0_c_hi[5]  & r0_c_hi[4]);
-	(* keep = "true" *) wire hi0_0 = r0_c_hi[2]  | (~r0_c_hi[1]  & r0_c_hi[0]);
-	(* keep = "true" *) wire hi1_h = r0_c_hi[13] | (~r0_c_hi[11] & r0_c_hi[9]);
-	(* keep = "true" *) wire hi1_l = r0_c_hi[5]  | (~r0_c_hi[3]  & r0_c_hi[1]);
+	wire hi0_3 = r0_c_hi[14] | (~r0_c_hi[13] & r0_c_hi[12]);
+	wire hi0_2 = r0_c_hi[10] | (~r0_c_hi[9]  & r0_c_hi[8]);
+	wire hi0_1 = r0_c_hi[6]  | (~r0_c_hi[5]  & r0_c_hi[4]);
+	wire hi0_0 = r0_c_hi[2]  | (~r0_c_hi[1]  & r0_c_hi[0]);
+	wire hi1_h = r0_c_hi[13] | (~r0_c_hi[11] & r0_c_hi[9]);
+	wire hi1_l = r0_c_hi[5]  | (~r0_c_hi[3]  & r0_c_hi[1]);
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_a = {
 		r0_c_hi7_rep[0],
@@ -139,7 +139,7 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[0] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_b = {
 		r0_c_hi7_rep[1],
@@ -148,7 +148,7 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[1] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_c0 = {
 		r0_c_hi7_rep[2],
@@ -157,7 +157,7 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[2] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_c1 = {
 		r0_c_hi7_rep[4],
@@ -166,7 +166,7 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[4] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_d0 = {
 		r0_c_hi7_rep[3],
@@ -175,7 +175,7 @@ module atg_srgb_enc (
 		r0_c_hi7_rep[3] ? (r0_c_hi[11] ? hi0_3 : hi0_2) : (r0_c_hi[3] ? hi0_1 : hi0_0)
 	};
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	wire [3:0] hi_w_d1 = {
 		r0_c_hi7_rep[5],
@@ -186,15 +186,15 @@ module atg_srgb_enc (
 
 	/* Stage 2 -> Stage 3 Pipeline Registers (replicated scalars so Yosys keeps copies separate, fanout <= 15) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]  r1_hi_out;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [59:0] r1_hi_lo_vec, r1_hi_hi_a_vec, r1_hi_hi_b_vec;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [92:0] r1_b_rep_vec;
 	reg r1_is_zero, r1_is_max;

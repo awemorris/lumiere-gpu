@@ -43,18 +43,18 @@ module atg_tu_wrap #(
 	genvar gb;
 	generate
 	for (gb = 0; gb < 16; gb = gb + 1) begin : g_n_buf
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_nbuf (.I0(n[gb]), .O(n_b[gb]));
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_ncbuf (.I0(n[gb]), .O(n_c[gb]));
 	end
 	for (gb = 0; gb < 4; gb = gb + 1) begin : g_nd_buf
-		(* keep = "true", dont_touch = "true" *)
+		
 		LUT1 #(.INIT(2'b10)) u_ndbuf (.I0(n[gb]), .O(n_d[gb]));
 	end
-	(* keep = "true", dont_touch = "true" *)
+	
 	LUT1 #(.INIT(2'b10)) u_mbuf0 (.I0(mode[0]), .O(mode_a0_0));
-	(* keep = "true", dont_touch = "true" *)
+	
 	LUT1 #(.INIT(2'b10)) u_mbuf1 (.I0(mode[0]), .O(mode_a0_1));
 	endgenerate
 `else
@@ -126,21 +126,21 @@ module atg_tu_wrap #(
 
 	/* Stage 0 -> Stage 1 Pipeline Registers (when LAT >= 1, replicated per role for fanout <= 12) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [12:0] r_lt;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [4:0]  r_ge_n;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] r_lt_n, r_ge_2n, r_n_ge16, r_n_ge8;
-	(* max_fanout = 16, extract_reset = "no" *) reg [15:0] r_mb0_add, r_mb0_sub, r_mb1_add, r_mb1_sub, r_mir, r_n1, r_i;
+	(* extract_reset = "no" *) reg [15:0] r_mb0_add, r_mb0_sub, r_mb1_add, r_mb1_sub, r_mir, r_n1, r_i;
 	(* extract_reset = "no", rom_style = "distributed" *) reg [3:0]  r_m_small;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0]  r_mode [0:4];
 	always @(posedge clk or negedge rst_n) begin

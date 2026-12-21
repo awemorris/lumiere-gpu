@@ -64,44 +64,44 @@ module atg_tu_fword (
 	wire [1:0] gsrc_m18 = (gsw_m18 >= 3'd3 && gsw_m18 <= 3'd6) ? zsrc(gsw_m18[1:0]) : i_ctl18[15:14];
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0]  gsw_b_r19 [0:3][0:1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0]  gsrc_b_r19 [0:3][0:1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0]  gsw_u_r19 [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0]  gsrc_u_r19 [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg        c13_b_r19 [0:3][0:7];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg        c9_b_r19 [0:3][0:2];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0]  c13_u_r19, c9_u_r19;
 	(* extract_reset = "no" *) reg        c8_r19, c1_r19;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg        fin_zero_b_r19 [0:3][0:2];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0]  s_mode_0_r19;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0]  q_mode_u_r19, s_mode_u_r19, mk_u_r19;
 	(* extract_reset = "no" *) reg [3:0]  ok_r19;
@@ -138,15 +138,15 @@ module atg_tu_fword (
 	end
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] sc_u_r19 [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] sc_b_r19 [0:3][0:7];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [3:0] base_use_rn_r19 [0:3];
 	(* extract_reset = "no" *) reg [31:0] swz_lt18_r19;
@@ -156,11 +156,11 @@ module atg_tu_fword (
 	end
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+	
 `endif
 	reg        use_rn_b_q [0:3][0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+	
 `endif
 	reg [1:0]  sel_rn_b_q [0:3][0:3];
 	(* extract_reset = "no" *) reg [7:0]  alt_val_b_q [0:3][0:3];

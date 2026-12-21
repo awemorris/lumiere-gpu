@@ -54,7 +54,7 @@ endmodule
  * and fanout <= 16 on all internal nets.
  */
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_f2fix_pipe (
 	input wire clk,
@@ -79,25 +79,25 @@ module atg_rx_f2fix_pipe (
 	am_sub #(.W(8)) u_ov (.a(i_f[30:23]),  .b(E_BASE),     .bi(1'b0), .d(ov_unused), .bo(bo_lt_ebase_w));
 `endif
 
-	(* keep = "true" *) wire m_nz0 = |i_f[5:0];
-	(* keep = "true" *) wire m_nz1 = |i_f[11:6];
-	(* keep = "true" *) wire m_nz2 = |i_f[17:12];
-	(* keep = "true" *) wire m_nz3 = |i_f[22:18];
-	(* keep = "true" *) wire e_ff0 = &i_f[30:27];
-	(* keep = "true" *) wire e_ff1 = &i_f[26:23];
-	(* keep = "true" *) wire e_z0  = ~|i_f[30:27];
-	(* keep = "true" *) wire e_z1  = ~|i_f[26:23];
+	wire m_nz0 = |i_f[5:0];
+	wire m_nz1 = |i_f[11:6];
+	wire m_nz2 = |i_f[17:12];
+	wire m_nz3 = |i_f[22:18];
+	wire e_ff0 = &i_f[30:27];
+	wire e_ff1 = &i_f[26:23];
+	wire e_z0  = ~|i_f[30:27];
+	wire e_z1  = ~|i_f[26:23];
 
 `ifdef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] r_sh1_hi [0:7];
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0] r_sh1_lo [0:7];
+	(* extract_reset = "no" *) reg [1:0] r_sh1_hi [0:7];
+	(* extract_reset = "no" *) reg [2:0] r_sh1_lo [0:7];
 `else
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r_sh1_hi [0:15];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] r_sh1_lo [0:15];
 `endif
@@ -144,7 +144,7 @@ module atg_rx_f2fix_pipe (
 
 	(* extract_reset = "no" *) reg [47:0] r_c2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] r_sh2_lo [0:15];
 	(* extract_reset = "no" *) reg r_sign2, r_zero2, r_ovf2;
@@ -168,10 +168,10 @@ module atg_rx_f2fix_pipe (
 	generate
 	for (gi = 0; gi < 16; gi = gi + 1) begin : g_f3
 		wire [2:0] sel = r_sh2_lo[gi];
-		(* keep = "true" *) wire [2:0] m_lo = sel[1] ?
+		wire [2:0] m_lo = sel[1] ?
 			(sel[0] ? c2_pad[3 * gi + 3 +: 3] : c2_pad[3 * gi + 2 +: 3]) :
 			(sel[0] ? c2_pad[3 * gi + 1 +: 3] : c2_pad[3 * gi + 0 +: 3]);
-		(* keep = "true" *) wire [2:0] m_hi = sel[1] ?
+		wire [2:0] m_hi = sel[1] ?
 			(sel[0] ? c2_pad[3 * gi + 7 +: 3] : c2_pad[3 * gi + 6 +: 3]) :
 			(sel[0] ? c2_pad[3 * gi + 5 +: 3] : c2_pad[3 * gi + 4 +: 3]);
 		assign sh3_w[3 * gi +: 3] = sel[2] ? m_hi : m_lo;
@@ -188,10 +188,10 @@ module atg_rx_f2fix_pipe (
 	end
 
 	/* Stage 4: Guard / Sticky / Round-up evaluation (2 LUT6 levels, 0 CARRY4s) */
-	(* keep = "true" *) wire st_0 = |r_sh3[5:0];
-	(* keep = "true" *) wire st_1 = |r_sh3[11:6];
-	(* keep = "true" *) wire st_2 = |r_sh3[17:12];
-	(* keep = "true" *) wire st_3 = |r_sh3[22:18];
+	wire st_0 = |r_sh3[5:0];
+	wire st_1 = |r_sh3[11:6];
+	wire st_2 = |r_sh3[17:12];
+	wire st_3 = |r_sh3[22:18];
 	wire round_up_w = r_sh3[23] && (r_sh3[24] || st_0 || st_1 || st_2 || st_3);
 
 	(* extract_reset = "no" *) reg [23:0] r_unrnd4;
@@ -211,19 +211,19 @@ module atg_rx_f2fix_pipe (
 
 	(* extract_reset = "no" *) reg [23:0] r_rnd5;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r_sign5_add_0, r_sign5_add_1, r_sign5_add_2, r_sign5_lo, r_sign5_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r_sign5_sat_0, r_sign5_sat_1, r_sign5_sat_2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r_zero5_0, r_zero5_1, r_zero5_2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r_ovf5_0, r_ovf5_1, r_ovf5_2;
 	wire ovf5_w = r_ovf4 || rnd_w[23] || rnd_w[22];
@@ -296,7 +296,7 @@ endmodule
  * and fanout <= 16 on all internal nets.
  */
 `ifndef SYNTH_ASIC
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_rx_fix2f_pipe #(
 	parameter W = 17,
@@ -511,14 +511,14 @@ module atg_rx_fix2f_s2to5 #(
 		end
 	endfunction
 
-	(* keep = "true" *) wire v3 = |r_m1[23:18];
-	(* keep = "true" *) wire v2 = |r_m1[17:12];
-	(* keep = "true" *) wire v1 = |r_m1[11:6];
-	(* keep = "true" *) wire v0 = |r_m1[5:0];
-	(* keep = "true" *) wire [2:0] p3 = lzc6(r_m1[23:18]);
-	(* keep = "true" *) wire [2:0] p2 = lzc6(r_m1[17:12]);
-	(* keep = "true" *) wire [2:0] p1 = lzc6(r_m1[11:6]);
-	(* keep = "true" *) wire [2:0] p0 = lzc6(r_m1[5:0]);
+	wire v3 = |r_m1[23:18];
+	wire v2 = |r_m1[17:12];
+	wire v1 = |r_m1[11:6];
+	wire v0 = |r_m1[5:0];
+	wire [2:0] p3 = lzc6(r_m1[23:18]);
+	wire [2:0] p2 = lzc6(r_m1[17:12]);
+	wire [2:0] p1 = lzc6(r_m1[11:6]);
+	wire [2:0] p0 = lzc6(r_m1[5:0]);
 
 	wire [4:0] lz_c3 = {2'b00, p3};
 	wire [4:0] lz_c2 = (p2 == 3'd0) ? 5'd6  : (p2 == 3'd1) ? 5'd7  : (p2 == 3'd2) ? 5'd8  : (p2 == 3'd3) ? 5'd9  : (p2 == 3'd4) ? 5'd10 : 5'd11;
@@ -528,15 +528,15 @@ module atg_rx_fix2f_s2to5 #(
 
 	(* extract_reset = "no" *) reg [23:0] r_m2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [4:0] r_lz2_e;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r_lz2_hi_a, r_lz2_hi_b, r_lz2_hi_c;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] r_lz2_lo;
 	(* extract_reset = "no" *) reg r_sign2, r_zero2;
@@ -571,7 +571,7 @@ module atg_rx_fix2f_s2to5 #(
 	(* extract_reset = "no" *) reg [22:0] r_c3;
 	(* extract_reset = "no" *) reg [7:0] r_e3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg [2:0] r_lz3_lo [0:7];
 	(* extract_reset = "no" *) reg r_sign3, r_zero3;
@@ -596,10 +596,10 @@ module atg_rx_fix2f_s2to5 #(
 	for (gb = 0; gb < 23; gb = gb + 1) begin : g_mn
 		localparam integer SGRP = gb / 3;
 		wire [2:0] lsel = r_lz3_lo[SGRP];
-		(* keep = "true" *) wire m0 = lsel[1] ?
+		wire m0 = lsel[1] ?
 			(lsel[0] ? c3_pad[gb + 7 - 3] : c3_pad[gb + 7 - 2]) :
 			(lsel[0] ? c3_pad[gb + 7 - 1] : c3_pad[gb + 7 - 0]);
-		(* keep = "true" *) wire m1 = lsel[1] ?
+		wire m1 = lsel[1] ?
 			(lsel[0] ? c3_pad[gb + 7 - 7] : c3_pad[gb + 7 - 6]) :
 			(lsel[0] ? c3_pad[gb + 7 - 5] : c3_pad[gb + 7 - 4]);
 		assign mn4_w[gb] = lsel[2] ? m1 : m0;
@@ -610,7 +610,7 @@ module atg_rx_fix2f_s2to5 #(
 	(* extract_reset = "no" *) reg [7:0] r_e4;
 	(* extract_reset = "no" *) reg r_sign4;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
+	(* extract_reset = "no" *)
 `endif
 	reg r_zero4_0, r_zero4_1, r_zero4_2, r_zero4_3;
 

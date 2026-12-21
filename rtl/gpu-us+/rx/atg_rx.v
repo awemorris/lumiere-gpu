@@ -206,24 +206,24 @@ module atg_rx #(
 	wire clip_st_we, setup_st_we, scan_st_we, frag_st_we, raw_kick_clip;
 	wire [8:0] clip_st_idx, setup_st_idx, scan_st_idx, frag_st_idx;
 	wire [31:0] clip_st_wdata, setup_st_wdata, scan_st_wdata, frag_st_wdata;
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swe_c  (.I0(st_we),    .O(clip_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swe_su (.I0(st_we),    .O(setup_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swe_sc (.I0(st_we),    .O(scan_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swe_fg (.I0(st_we),    .O(frag_st_we));
-	(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_rk_c   (.I0(raw_kick), .O(raw_kick_clip));
+	LUT1 #(.INIT(2'h2)) u_swe_c  (.I0(st_we),    .O(clip_st_we));
+	LUT1 #(.INIT(2'h2)) u_swe_su (.I0(st_we),    .O(setup_st_we));
+	LUT1 #(.INIT(2'h2)) u_swe_sc (.I0(st_we),    .O(scan_st_we));
+	LUT1 #(.INIT(2'h2)) u_swe_fg (.I0(st_we),    .O(frag_st_we));
+	LUT1 #(.INIT(2'h2)) u_rk_c   (.I0(raw_kick), .O(raw_kick_clip));
 	genvar g_stb;
 	generate
 	for (g_stb = 0; g_stb < 9; g_stb = g_stb + 1) begin : g_stidx_buf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sic  (.I0(st_idx[g_stb]), .O(clip_st_idx[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sisu (.I0(st_idx[g_stb]), .O(setup_st_idx[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sisc (.I0(st_idx[g_stb]), .O(scan_st_idx[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_sifg (.I0(st_idx[g_stb]), .O(frag_st_idx[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_sic  (.I0(st_idx[g_stb]), .O(clip_st_idx[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_sisu (.I0(st_idx[g_stb]), .O(setup_st_idx[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_sisc (.I0(st_idx[g_stb]), .O(scan_st_idx[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_sifg (.I0(st_idx[g_stb]), .O(frag_st_idx[g_stb]));
 	end
 	for (g_stb = 0; g_stb < 32; g_stb = g_stb + 1) begin : g_stwdata_buf
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swc  (.I0(st_wdata[g_stb]), .O(clip_st_wdata[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swsu (.I0(st_wdata[g_stb]), .O(setup_st_wdata[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swsc (.I0(st_wdata[g_stb]), .O(scan_st_wdata[g_stb]));
-		(* keep = "true", dont_touch = "true" *) LUT1 #(.INIT(2'h2)) u_swfg (.I0(st_wdata[g_stb]), .O(frag_st_wdata[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_swc  (.I0(st_wdata[g_stb]), .O(clip_st_wdata[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_swsu (.I0(st_wdata[g_stb]), .O(setup_st_wdata[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_swsc (.I0(st_wdata[g_stb]), .O(scan_st_wdata[g_stb]));
+		LUT1 #(.INIT(2'h2)) u_swfg (.I0(st_wdata[g_stb]), .O(frag_st_wdata[g_stb]));
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE

@@ -16,7 +16,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_rop_f2unorm #(
 	parameter integer W_CONST = 10
 ) (
@@ -55,44 +55,44 @@ module atg_rop_f2unorm #(
 	am_sub #(.W(6)) u_sub_sa1 (.a(6'd21), .b(f[28:23]), .bi(1'b0), .d(sa1_s1), .bo(sa1_bo_unused));
 
 	/* Pure-LUT exponent & NaN classification (0 CARRY4s, <= 3 LUT levels) */
-	(* keep = "true" *) wire [3:0] f_mnz;
+	wire [3:0] f_mnz;
 	assign f_mnz[0] = (f[5:0]   != 6'd0);
 	assign f_mnz[1] = (f[11:6]  != 6'd0);
 	assign f_mnz[2] = (f[17:12] != 6'd0);
 	assign f_mnz[3] = (f[22:18] != 5'd0);
-	(* keep = "true" *) wire is_nan_s1 = (f[30:23] == 8'hFF) && (|f_mnz);
-	(* keep = "true" *) wire exp_lt_103 = (!f[30]) && ((f[29:28] != 2'b11) || (!f[27] && (!f[26] && !(&f[25:23]))));
-	(* keep = "true" *) wire exp_ge_127 = f[30] || (&f[29:23]);
+	wire is_nan_s1 = (f[30:23] == 8'hFF) && (|f_mnz);
+	wire exp_lt_103 = (!f[30]) && ((f[29:28] != 2'b11) || (!f[27] && (!f[26] && !(&f[25:23]))));
+	wire exp_ge_127 = f[30] || (&f[29:23]);
 	wire is_zero_s1 = f[31] || is_nan_s1 || exp_lt_103;
 	wire is_max_s1  = (!is_zero_s1) && exp_ge_127;
 
 	/* Stage 1 -> Stage 2 Pipeline Registers */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [35:0] r1_p;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [31:0] r1_sa_lo_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [23:0] r1_sa_mid_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  r1_sa_hi_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0]  r1_sa1_a0, r1_sa1_a1, r1_sa1_a2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0]  r1_sa1_b0, r1_sa1_b1, r1_sa1_b2, r1_sa1_b3;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg r1_is_zero, r1_is_max;
 
@@ -103,9 +103,9 @@ module atg_rop_f2unorm #(
 	wire [50:0] p51 = {15'd0, r1_p};
 
 	/* 3-level 4:1 barrel right shifter for ps[15:0] (fanout <= 16) */
-	(* keep = "true" *) wire [47:0] ps_s0;
-	(* keep = "true" *) wire [35:0] ps_s1;
-	(* keep = "true" *) wire [15:0] ps_s2;
+	wire [47:0] ps_s0;
+	wire [35:0] ps_s1;
+	wire [15:0] ps_s2;
 	genvar gsi;
 	generate
 	for (gsi = 0; gsi < 48; gsi = gsi + 1) begin : g_ps_s0
@@ -131,7 +131,7 @@ module atg_rop_f2unorm #(
 	endgenerate
 
 	/* 3-level mux for g = p48[r1_sa1_a] */
-	(* keep = "true" *) wire [8:0] g_nib;
+	wire [8:0] g_nib;
 	genvar gn;
 	generate
 	for (gn = 0; gn < 9; gn = gn + 1) begin : g_guard_nib
@@ -142,10 +142,10 @@ module atg_rop_f2unorm #(
 		                   (sa1_lo == 2'd2) ? pn[2] : pn[3];
 	end
 	endgenerate
-	(* keep = "true" *) wire g_grp0 = (r1_sa1_a0[3:2] == 2'd0) ? g_nib[0] :
+	wire g_grp0 = (r1_sa1_a0[3:2] == 2'd0) ? g_nib[0] :
 	                                  (r1_sa1_a0[3:2] == 2'd1) ? g_nib[1] :
 	                                  (r1_sa1_a0[3:2] == 2'd2) ? g_nib[2] : g_nib[3];
-	(* keep = "true" *) wire g_grp1 = (r1_sa1_a1[3:2] == 2'd0) ? g_nib[4] :
+	wire g_grp1 = (r1_sa1_a1[3:2] == 2'd0) ? g_nib[4] :
 	                                  (r1_sa1_a1[3:2] == 2'd1) ? g_nib[5] :
 	                                  (r1_sa1_a1[3:2] == 2'd2) ? g_nib[6] : g_nib[7];
 	wire g_s2 = (r1_sa1_a2[5:4] == 2'd0) ? g_grp0 :
@@ -153,14 +153,14 @@ module atg_rop_f2unorm #(
 	            (r1_sa1_a2[5:2] == 4'd8) ? g_nib[8] : 1'b0;
 
 	/* Nibble-based sticky bit st = (p48 & ~({48{1'b1}} << r1_sa1_b)) != 0 (3 LUT levels) */
-	(* keep = "true" *) wire [8:0] st_nib;
+	wire [8:0] st_nib;
 	generate
 	for (gn = 0; gn < 9; gn = gn + 1) begin : g_st_nib
 		localparam [3:0] N_IDX = gn[3:0];
 		wire [3:0] pn = r1_p[4 * gn +: 4];
 		wire [5:0] sb = (gn < 2) ? r1_sa1_b0 : (gn < 4) ? r1_sa1_b1 : (gn < 7) ? r1_sa1_b2 : r1_sa1_b3;
-		(* keep = "true" *) wire nib_or = |pn;
-		(* keep = "true" *) wire nib_part = (sb[1:0] == 2'd0) ? 1'b0 :
+		wire nib_or = |pn;
+		wire nib_part = (sb[1:0] == 2'd0) ? 1'b0 :
 		                                    (sb[1:0] == 2'd1) ? pn[0] :
 		                                    (sb[1:0] == 2'd2) ? (|pn[1:0]) : (|pn[2:0]);
 		assign st_nib[gn] = (sb[5:2] > N_IDX) ? nib_or :
@@ -179,9 +179,9 @@ module atg_rop_f2unorm #(
 	 * STAGE 3: 2-Level Pure-LUT Increment & Clamp Output Register
 	 *          (0 CARRY4s, <= 3 LUT levels)
 	 * ========================================================================= */
-	(* keep = "true" *) wire round_ci = r2_g && (r2_st_lo || r2_st_hi || r2_ps[0]);
-	(* keep = "true" *) wire c_lo5 = round_ci & (&r2_ps[4:0]);
-	(* keep = "true" *) wire c_mid10 = round_ci & (&r2_ps[4:0]) & (&r2_ps[9:5]);
+	wire round_ci = r2_g && (r2_st_lo || r2_st_hi || r2_ps[0]);
+	wire c_lo5 = round_ci & (&r2_ps[4:0]);
+	wire c_mid10 = round_ci & (&r2_ps[4:0]) & (&r2_ps[9:5]);
 
 	wire [15:0] r_s3;
 	assign r_s3[0] = r2_ps[0] ^ round_ci;

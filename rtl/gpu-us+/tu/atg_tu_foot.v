@@ -121,8 +121,8 @@ module atg_tu_foot #(
 	wire signed [23:0] dw_m1_w = {{12{dw_m1_s_hi}}, {7{dw_m1_s_lo}}, dw_m1_5};
 
 	/* Pre-register steady texel offsets when LAT >= 2 so Stage 0A adders see <= 1 Pre-LUT */
-	(* keep = "true", equivalent_register_removal = "no" *) reg signed [23:0] r_du, r_dv, r_dw;
-	(* keep = "true", equivalent_register_removal = "no" *) reg signed [23:0] r_du_m1, r_dv_m1, r_dw_m1;
+	reg signed [23:0] r_du, r_dv, r_dw;
+	reg signed [23:0] r_du_m1, r_dv_m1, r_dw_m1;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			r_du    <= 24'sd0;
@@ -160,11 +160,11 @@ module atg_tu_foot #(
 	wire signed [23:0] cv_int = {cv[30], cv[30:8]};
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire lin_u = lin;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	wire lin_v = lin;
 	wire du_sel_lo = (lin_u && !cu[7]);
@@ -183,7 +183,7 @@ module atg_tu_foot #(
 	reg signed [23:0] r_pre_dw, r_pre_dw_m1, r_pre_du, r_pre_du_m1, r_pre_dv, r_pre_dv_m1;
 	reg               r_pre_ki_ci;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] r_pre_du_m1_sel, r_pre_dv_m1_sel, r_pre_dw_m1_sel;
 	reg               r_pre_i1_ci, r_pre_j1_ci;
@@ -316,19 +316,19 @@ module atg_tu_foot #(
 	/* ========================================================================= */
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 2)                   */
 	/* ========================================================================= */
-	(* max_fanout = 16 *) reg signed [23:0] rA_i0_wi, rA_i0_c00, rA_i0_c01, rA_i0_ci;
-	(* max_fanout = 16 *) reg signed [23:0] rA_i1_wi, rA_i1_c10, rA_i1_c11;
-	(* max_fanout = 16 *) reg signed [23:0] rA_j0_wj, rA_j0_c00, rA_j0_c10, rA_j0_cj;
-	(* max_fanout = 16 *) reg signed [23:0] rA_j1_wj, rA_j1_c01, rA_j1_c11;
+	reg signed [23:0] rA_i0_wi, rA_i0_c00, rA_i0_c01, rA_i0_ci;
+	reg signed [23:0] rA_i1_wi, rA_i1_c10, rA_i1_c11;
+	reg signed [23:0] rA_j0_wj, rA_j0_c00, rA_j0_c10, rA_j0_cj;
+	reg signed [23:0] rA_j1_wj, rA_j1_c01, rA_j1_c11;
 	reg signed [23:0] rA_ki;
 	reg signed [32:0] rA_zd, rA_xd, rA_yd;
 	(* shreg_extract = "no", extract_reset = "no" *) reg [15:0] rA_fuv;
 	reg [7:0]  rA_fw;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_wl_wi0, rA_wl_wi1, rA_wl_fi, rA_wl_c00, rA_wl_c10, rA_wl_c01, rA_wl_c11, rA_wl_ci, rA_wl_cj;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_wl_misc;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_hl_wj0, rA_hl_wj1, rA_hl_fj;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rA_dl_kw, rA_dl_kf;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0]  rA_mu_0, rA_mu_1, rA_mv_0, rA_mv_1, rA_mw;
+	reg [15:0] rA_wl_wi0, rA_wl_wi1, rA_wl_fi, rA_wl_c00, rA_wl_c10, rA_wl_c01, rA_wl_c11, rA_wl_ci, rA_wl_cj;
+	reg [15:0] rA_wl_misc;
+	reg [15:0] rA_hl_wj0, rA_hl_wj1, rA_hl_fj;
+	reg [15:0] rA_dl_kw, rA_dl_kf;
+	reg [2:0]  rA_mu_0, rA_mu_1, rA_mv_0, rA_mv_1, rA_mw;
 	reg [2:0]  rA_face_0, rA_face_1, rA_face_2, rA_face_3, rA_face;
 	reg [31:0] rA_stride, rA_lbase, rA_plane;
 	reg [1:0]  rA_op;
@@ -535,17 +535,17 @@ module atg_tu_foot #(
 	reg [15:0] rB1_fuv;
 	reg [7:0]  rB1_fw;
 	reg [2:0]  rB1_face;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] rB1_stride, rB1_lbase, rB1_plane;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] rB1_stride, rB1_lbase, rB1_plane;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] rB1_op_texf, rB1_op_msf;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] rB1_cube_rep, rB1_lin_rep, rB1_blk_rep, rB1_gath_rep;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] rB1_psl_rep [0:1];
 	reg [1:0]  rB1_op;
@@ -682,31 +682,31 @@ module atg_tu_foot #(
 	reg [15:0] rB2_fuv;
 	reg [7:0]  rB2_fw;
 	reg [2:0]  rB2_face;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] rB2_stride, rB2_lbase, rB2_plane;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] rB2_stride, rB2_lbase, rB2_plane;
 	reg [1:0]  rB2_op;
-	(* max_fanout = 16 *) reg        rB2_gather, rB2_cube, rB2_lin, rB2_ms, rB2_ms2;
+	reg        rB2_gather, rB2_cube, rB2_lin, rB2_ms, rB2_ms2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] rB2_is3d;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] rB2_msf_wr_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] rB2_msf_tw;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] rB2_tb_bm_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg       rB2_tiled_bm, rB2_blk_bm, rB2_blk_r1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0] rB2_tiled_tj, rB2_blk_tj;
 	reg [1:0]  rB2_smp;
@@ -714,35 +714,35 @@ module atg_tu_foot #(
 	reg        rB2_row, rB2_col;
 	reg [1:0]  rB2_gwi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0]  rB2_texf_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  rB2_texf_i [0:3], rB2_texf_j [0:3], rB2_texf_f [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  rB2_msf_i [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  rB2_cube_i [0:3], rB2_cube_j [0:3], rB2_cube_f [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  rB2_lin_c00_i [0:3], rB2_lin_c00_j [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        rB2_lin_f [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  rB2_ft0_ct_i_lo [0:3], rB2_ft0_ct_i_hi [0:3], rB2_ft0_ct_j_lo [0:3], rB2_ft0_ct_j_hi [0:3], rB2_ft0_f [0:3], rB2_pt0 [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]  rB2_ft0_ti [0:3];
 	integer kb2;
@@ -1016,9 +1016,9 @@ module atg_tu_foot #(
 	/* Stage 0B -> Stage 1 Pipeline Registers (LAT >= 1)                         */
 	/* ========================================================================= */
 	reg [15:0] r0_k;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r0_lbase;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r0_plane;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r0_stride;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r0_lbase;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r0_plane;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r0_stride;
 	reg [16:0] r0_wr;
 	reg [15:0] r0_tw;
 	reg [16:0] r0_bm;
@@ -1026,7 +1026,7 @@ module atg_tu_foot #(
 	reg [7:0]  r0_fw;
 	reg        r0_tiled;
 	reg [2:0]  r0_psl;
-	(* max_fanout = 16 *) reg        r0_blk;
+	reg        r0_blk;
 	reg        r0_cube;
 	reg        r0_texf;
 
@@ -1168,41 +1168,41 @@ module atg_tu_foot #(
 	endgenerate
 
 	/* Stage 1A -> Stage 1B Pipeline Registers (when LAT >= 3) */
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r1_lbase, r1b_lbase, r1c_lbase;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [15:0] r1_ti [0:3], r1b_ti [0:3], r1c_ti [0:3], r1c_ti_off [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [15:0] r1_tj [0:3], r1b_tj [0:3], r1c_tj [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [1:0]  r1_part [0:3], r1b_part [0:3], r1c_part [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg        r1_tb [0:3], r1b_tb [0:3], r1c_tb [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r1_lbase, r1b_lbase, r1c_lbase;
+	(* shreg_extract = "no", srl_style = "register" *) reg [15:0] r1_ti [0:3], r1b_ti [0:3], r1c_ti [0:3], r1c_ti_off [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [15:0] r1_tj [0:3], r1b_tj [0:3], r1c_tj [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [1:0]  r1_part [0:3], r1b_part [0:3], r1c_part [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg        r1_tb [0:3], r1b_tb [0:3], r1c_tb [0:3];
 	reg        r1_tiled;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  r1b_tiled;
 	reg        r1_blk;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  r1b_blk;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] r1c_tiled_s, r1c_blk_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0]  r1c_tiled_d, r1c_blk_d;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]  r1_tb_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [7:0]  r1b_tb_s0;
 	reg        r1_cube, r1b_cube, r1c_cube;
 	reg        r1_texf, r1b_texf, r1c_texf;
 	reg [2:0]  r1_psl, r1b_psl, r1c_psl;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r1_fuv, r1b_fuv, r1c_fuv;
+	reg [15:0] r1_fuv, r1b_fuv, r1c_fuv;
 	reg [7:0]  r1_fw, r1b_fw, r1c_fw;
 
 	integer ki1;
@@ -1281,9 +1281,9 @@ module atg_tu_foot #(
 	for (gt_s1 = 0; gt_s1 < NT; gt_s1 = gt_s1 + 1) begin : g_slot_1b_s1
 		wire [31:0] m_in  = m_comb[gt_s1][31:0];
 		wire [15:0] ti_in = (LAT >= 5) ? r1c_ti[gt_s1] : (LAT >= 3) ? r1b_ti[gt_s1] : (LAT >= 1) ? r0_ti[gt_s1] : ti_s0[gt_s1];
-		(* keep = "true" *) wire tb_in_lo = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2]     : (LAT >= 3) ? r1b_tiled[0] : s1_tiled) ||
+		wire tb_in_lo = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2]     : (LAT >= 3) ? r1b_tiled[0] : s1_tiled) ||
 		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2]       : (LAT >= 3) ? r1b_blk[0]   : s1_blk);
-		(* keep = "true" *) wire tb_in_hi = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2 + 1] : (LAT >= 3) ? r1b_tiled[1] : s1_tiled) ||
+		wire tb_in_hi = ((LAT >= 5) ? r1c_tiled_s[gt_s1*2 + 1] : (LAT >= 3) ? r1b_tiled[1] : s1_tiled) ||
 		                                 ((LAT >= 5) ? r1c_blk_s[gt_s1*2 + 1]   : (LAT >= 3) ? r1b_blk[1]   : s1_blk);
 		wire [31:0] ti_off_w = (LAT >= 5) ? {16'd0, r1c_ti_off[gt_s1]} :
 			{16'd0, tb_in_hi ? {2'b00, ti_in[15:10]} : ti_in[15:8], tb_in_lo ? ti_in[9:2] : ti_in[7:0]};
@@ -1297,22 +1297,22 @@ module atg_tu_foot #(
 	endgenerate
 
 	/* Stage 1C -> Stage 1D Pipeline Registers (when LAT >= 5, separating u_lbk/u_s1 from u_a1/u_sh) */
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r1d_lbk;
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r1d_s1 [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [31:0] r1d_fs [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [15:0] r1d_ti [0:3], r1d_tj [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg [1:0]  r1d_part [0:3];
-	(* shreg_extract = "no", srl_style = "register", max_fanout = 12 *) reg        r1d_tb [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r1d_lbk;
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r1d_s1 [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [31:0] r1d_fs [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [15:0] r1d_ti [0:3], r1d_tj [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg [1:0]  r1d_part [0:3];
+	(* shreg_extract = "no", srl_style = "register" *) reg        r1d_tb [0:3];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [15:0] r1d_tiled_s, r1d_blk_s, r1d_psl_is1_s, r1d_cf_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg        r1d_blk_r2;
 	reg        r1d_cube, r1d_texf;
-	(* max_fanout = 16 *) reg [2:0]  r1d_psl [0:3];
+	reg [2:0]  r1d_psl [0:3];
 	reg [15:0] r1d_fuv;
 	reg [7:0]  r1d_fw;
 	integer ki1d;
