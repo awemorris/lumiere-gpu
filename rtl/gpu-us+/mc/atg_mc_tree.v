@@ -135,10 +135,10 @@ module atg_mc_tree #(
 `ifndef SYNTH_KINTEX7
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	/* ASIC flush distribution tree (PORT_IN flush FO <= 8 even at NCLIENT=16) */
-	(* keep = "true", dont_touch = "true" *) reg [4:0] flush_q0;
-	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_cross_q;
-	(* keep = "true", dont_touch = "true" *) reg [4*NX-1:0]    flush_leaf_q;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_mid_q, flush_mid_leaf_q, flush_req_sk_q;
+	reg [4:0] flush_q0;
+	reg [NCLIENT-1:0] flush_cross_q;
+	reg [4*NX-1:0]    flush_leaf_q;
+	reg [3:0]         flush_mid_q, flush_mid_leaf_q, flush_req_sk_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			flush_q0         <= 5'd0;
@@ -200,8 +200,8 @@ module atg_mc_tree #(
 			localparam [RW-1:0] CRT_C = client_route(c);
 			localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
-			(* dont_touch = "true" *) reg data_phase;
-			(* dont_touch = "true" *) reg [1:0] data_phase_d;
+			reg data_phase;
+			reg [1:0] data_phase_d;
 /* verilator lint_off SELRANGE */
 			wire outside_c = (VRAM_AW < ADDR_W) ?
 				(c_req_line[c*LA_W + LAW_C +: (LA_W - LAW_C > 0 ? LA_W - LAW_C : 1)] !=
@@ -241,7 +241,7 @@ module atg_mc_tree #(
 				localparam B0_DP = gs_c * 8;
 				localparam BW_DP = (B0_DP + 8 <= FW) ? 8 : (FW - B0_DP);
 				localparam DP_G = (gs_c * 2) / NS_DP;
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dp (
+				LUT1 #(.INIT(2'h2)) u_dp (
 					.I0(data_phase_d[DP_G]), .O(dp_b[gs_c])
 				);
 				assign leaf_req_data[J*FW + B0_DP +: BW_DP] = dp_b[gs_c] ?
@@ -435,7 +435,7 @@ module atg_mc_tree #(
 	generate
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
-				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
+				LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
 					.I0(leaf_req_valid[0]),
 					.I1(leaf_req_valid[1]),
 					.I2(rr_ptr[0]),
@@ -445,14 +445,14 @@ module atg_mc_tree #(
 				);
 			end else begin : g_idx_gen
 				for (gb_m = 0; gb_m < CW; gb_m = gb_m + 1) begin : g_gi_buf
-					(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_gib (.I0(grant_idx[gb_m]), .O(gidx_pre[gg_m][gb_m]));
+					LUT1 #(.INIT(2'h2)) u_gib (.I0(grant_idx[gb_m]), .O(gidx_pre[gg_m][gb_m]));
 				end
 			end
 		end
 		for (gl_m = 0; gl_m < NB_MX; gl_m = gl_m + 1) begin : g_mux_leaf
 			localparam PRE_G = (gl_m * NG_MX) / NB_MX;
 			for (gb_m = 0; gb_m < CW; gb_m = gb_m + 1) begin : g_gl_b
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_glb (.I0(gidx_pre[PRE_G][gb_m]), .O(gidx_grp[gl_m][gb_m]));
+				LUT1 #(.INIT(2'h2)) u_glb (.I0(gidx_pre[PRE_G][gb_m]), .O(gidx_grp[gl_m][gb_m]));
 			end
 		end
 		for (gs_m = 0; gs_m < NS_MX; gs_m = gs_m + 1) begin : g_mux_slice
@@ -644,10 +644,10 @@ module atg_mc_tree #(
 		wire [N_MID-1:0] gv_gm, gl_gm;
 		genvar gm, glf, gs;
 		for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
-			(* keep = "true", dont_touch = "true" *) reg locked_m, locked_ma, locked_mb;
-			(* keep = "true", dont_touch = "true" *) reg [NX-1:0] locked_oh_m, locked_oh_mb, rr_ge_m;
-			(* keep = "true", dont_touch = "true" *) reg [3:0] flush_leaf_g;
-			(* keep = "true", dont_touch = "true" *) reg flush_mid_self;
+			reg locked_m, locked_ma, locked_mb;
+			reg [NX-1:0] locked_oh_m, locked_oh_mb, rr_ge_m;
+			reg [3:0] flush_leaf_g;
+			reg flush_mid_self;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					flush_leaf_g   <= 4'd0;
@@ -747,8 +747,8 @@ module atg_mc_tree #(
 				localparam integer B0 = S_IDX * SL_W;
 				localparam integer BW = (B0 + SL_W <= FW) ? SL_W : ((B0 < FW) ? (FW - B0) : 0);
 				if (BW > 0) begin : g_sact
-					(* keep = "true", dont_touch = "true" *) reg locked_l;
-					(* keep = "true", dont_touch = "true" *) reg [NX-1:0] locked_oh_l;
+					reg locked_l;
+					reg [NX-1:0] locked_oh_l;
 					wire [NX-1:0] src_oh_l = (glf < 4) ? grant_oh_m : grant_oh_mb;
 					wire [NX-1:0] pick_oh_l = locked_l ? locked_oh_l : src_oh_l;
 					wire gl_l     = (glf < 4) ? grant_last_m : grant_last_b;
@@ -828,10 +828,10 @@ module atg_mc_tree #(
 	genvar gg_k;
 	generate
 		for (gg_k = 0; gg_k < 4; gg_k = gg_k + 1) begin : g_sk_grp
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_ov (.I0(sk_out_valid), .O(sk_ov_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_iv (.I0(grant_v),      .O(sk_iv_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_sv (.I0(sk_valid),     .O(sk_sv_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_ir (.I0(sk_in_ready),  .O(sk_ir_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_ov (.I0(sk_out_valid), .O(sk_ov_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_iv (.I0(grant_v),      .O(sk_iv_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_sv (.I0(sk_valid),     .O(sk_sv_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_ir (.I0(sk_in_ready),  .O(sk_ir_g[gg_k]));
 		end
 	endgenerate
 
@@ -843,18 +843,18 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
+			LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ls (
+			LUT2 #(.INIT(4'h8)) u_ls (
 				.I0(sk_iv_g[GRP]), .I1(sk_ir_g[GRP]), .O(sk_ls_b[gs_k])
 			);
 			wire sk_ss_b0, sk_ss_b1;
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ss0 (
+			LUT1 #(.INIT(2'h2)) u_ss0 (
 				.I0(sk_sv_g[GRP]), .O(sk_ss_b0)
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ss1 (
+			LUT1 #(.INIT(2'h2)) u_ss1 (
 				.I0(sk_sv_g[GRP]), .O(sk_ss_b1)
 			);
 			wire [BW-1:0] slice_next;
@@ -1217,8 +1217,8 @@ module atg_mc_tree #(
 			localparam [RW-1:0] CRT_C = client_route(c);
 			localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
-			(* dont_touch = "true" *) reg data_phase;
-			(* dont_touch = "true" *) reg [1:0] data_phase_d;
+			reg data_phase;
+			reg [1:0] data_phase_d;
 /* verilator lint_off SELRANGE */
 			wire outside_c = (VRAM_AW < ADDR_W) ?
 				(c_req_line[c*LA_W + LAW_C +: (LA_W - LAW_C > 0 ? LA_W - LAW_C : 1)] !=
@@ -1256,7 +1256,7 @@ module atg_mc_tree #(
 				localparam B0_DP = gs_c * 8;
 				localparam BW_DP = (B0_DP + 8 <= FW) ? 8 : (FW - B0_DP);
 				localparam DP_G = (gs_c * 2) / NS_DP;
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_dp (
+				LUT1 #(.INIT(2'h2)) u_dp (
 					.I0(data_phase_d[DP_G]), .O(dp_b[gs_c])
 				);
 				assign leaf_req_data[J*FW + B0_DP +: BW_DP] = dp_b[gs_c] ?
@@ -1430,7 +1430,7 @@ module atg_mc_tree #(
 	generate
 		for (gg_m = 0; gg_m < NG_MX; gg_m = gg_m + 1) begin : g_mux_grp
 			if (NX == 2 && HIGH_MASK == 2'b00) begin : g_idx_nx2
-				(* DONT_TOUCH = "TRUE" *) LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
+				LUT5 #(.INIT(32'hFF00C4C4)) u_gi (
 					.I0(leaf_req_valid[0]),
 					.I1(leaf_req_valid[1]),
 					.I2(rr_ptr[0]),
@@ -1440,14 +1440,14 @@ module atg_mc_tree #(
 				);
 			end else begin : g_idx_gen
 				for (gb_m = 0; gb_m < CW; gb_m = gb_m + 1) begin : g_gi_buf
-					(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_gib (.I0(grant_idx[gb_m]), .O(gidx_pre[gg_m][gb_m]));
+					LUT1 #(.INIT(2'h2)) u_gib (.I0(grant_idx[gb_m]), .O(gidx_pre[gg_m][gb_m]));
 				end
 			end
 		end
 		for (gl_m = 0; gl_m < NB_MX; gl_m = gl_m + 1) begin : g_mux_leaf
 			localparam PRE_G = (gl_m * NG_MX) / NB_MX;
 			for (gb_m = 0; gb_m < CW; gb_m = gb_m + 1) begin : g_gl_b
-				(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_glb (.I0(gidx_pre[PRE_G][gb_m]), .O(gidx_grp[gl_m][gb_m]));
+				LUT1 #(.INIT(2'h2)) u_glb (.I0(gidx_pre[PRE_G][gb_m]), .O(gidx_grp[gl_m][gb_m]));
 			end
 		end
 		for (gs_m = 0; gs_m < NS_MX; gs_m = gs_m + 1) begin : g_mux_slice
@@ -1739,10 +1739,10 @@ module atg_mc_tree #(
 	genvar gg_k;
 	generate
 		for (gg_k = 0; gg_k < 4; gg_k = gg_k + 1) begin : g_sk_grp
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_ov (.I0(sk_out_valid), .O(sk_ov_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_iv (.I0(grant_v),      .O(sk_iv_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_sv (.I0(sk_valid),     .O(sk_sv_g[gg_k]));
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_sk_ir (.I0(sk_in_ready),  .O(sk_ir_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_ov (.I0(sk_out_valid), .O(sk_ov_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_iv (.I0(grant_v),      .O(sk_iv_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_sv (.I0(sk_valid),     .O(sk_sv_g[gg_k]));
+			LUT1 #(.INIT(2'h2)) u_sk_ir (.I0(sk_in_ready),  .O(sk_ir_g[gg_k]));
 		end
 	endgenerate
 
@@ -1754,18 +1754,18 @@ module atg_mc_tree #(
 			localparam GRP = (gs_k * 4) / NS_SK;
 			localparam B0 = gs_k * 16;
 			localparam BW = (B0 + 16 <= FW + 1) ? 16 : (FW + 1 - B0);
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'hCCD0)) u_lo (
+			LUT4 #(.INIT(16'hCCD0)) u_lo (
 				.I0(sk_ov_g[GRP]), .I1(r_req_ready), .I2(sk_iv_g[GRP]), .I3(sk_sv_g[GRP]),
 				.O(sk_lo_b[gs_k])
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_ls (
+			LUT2 #(.INIT(4'h8)) u_ls (
 				.I0(sk_iv_g[GRP]), .I1(sk_ir_g[GRP]), .O(sk_ls_b[gs_k])
 			);
 			wire sk_ss_b0, sk_ss_b1;
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ss0 (
+			LUT1 #(.INIT(2'h2)) u_ss0 (
 				.I0(sk_sv_g[GRP]), .O(sk_ss_b0)
 			);
-			(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_ss1 (
+			LUT1 #(.INIT(2'h2)) u_ss1 (
 				.I0(sk_sv_g[GRP]), .O(sk_ss_b1)
 			);
 			wire [BW-1:0] slice_next;

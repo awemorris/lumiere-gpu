@@ -98,15 +98,15 @@ module atg_mc_coalesce #(
 	/* Replicated cluster compare copies (4 clusters x 4 banks x 16-bit/dual-8-bit slices) */
 	localparam integer N_CLUST = 2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [LA_W-1:0] c_exp_line_r [0:N_CLUST-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_CLUST-1:0] c_same_page_r, c_len_lt_7_r, c_aw_r, c_al7_r, c_al7_prev_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0]         c_alp1_r [0:N_CLUST-1];
 
@@ -114,7 +114,7 @@ module atg_mc_coalesce #(
 	localparam integer EXP_HALF = LA_W / 2;
 	reg staged_v;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] sv_line_lo_sel, sv_line_hi_sel;
 	reg staged_write;
@@ -240,46 +240,46 @@ module atg_mc_coalesce #(
 	localparam integer SL_PER_SC  = (N_SL + N_SUB - 1) / N_SUB;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0] state_b, state_c, state_d, state_e, state_f, state_g, state_fsm2, state_brc;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg       is_iss_a_r, is_iss_g_r, active_write_b, active_write_c;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [4:0] sv_ctl_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [9:0] iw_ctl_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] sp_fsm_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [13:0] ln_w0_idle_r, ln_coal_r, ln_sv_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [8:0] ln_iss_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg       ln_rd_wait_r, ln_wr_wait_r, ln_dw_r, ln_iw_r, ln_il0_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0] ln_end_idle_r, ln_end_sv_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg       staged_write_c;
 	reg al0_r;
@@ -288,45 +288,45 @@ module atg_mc_coalesce #(
 	assign idle = (state_b == S_IDLE) && !sv_ctl_r[1] && !in_rsp_valid;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_CLUST-1:0]   cl_idle_r, cl_coal_r, cl_sv_r, cl_wait_r, cl_iss_r, cl_wb_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_CLUST*2-1:0] cl_hi_idle_r, cl_hi_sv_r, cl_lo_idle_r, cl_lo_sv_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_CLUST*2-1:0] cl_ctl_idle_r, cl_ctl_sv_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_CLUST*2-1:0] cl_sp_r, cl_l7_r, cl_al7_r, cl_coal_b_r, c_aw_g;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_SUB-1:0]     sc_idle_r, sc_coal_a_r, sc_coal_b_r, sc_iss_r, sc_wb_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_SUB-1:0]     sc_wait_r, sc_dw_r, sc_sv_r, sc_iw_r, sc_iw_a_r, sc_iw_b_r, sc_il0_r, sc_aw_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0]           sc_alp1_r [0:N_SUB-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0]           sc_wbcnt_r [0:N_SUB-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_SL-1:0]      sl_sv_a_r, sl_sv_b_r;
 
 	reg rbeat_last_r, wbeat_last_r, wrsp_last_r, inflight_len_zero_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [1:0] wrsp_last_c_r, wbeat_last_c_r, rbeat_last_c_r;
 

@@ -97,11 +97,11 @@ module atg_blt #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg own;
 `else
-	(* keep = "true", dont_touch = "true" *) reg own;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] own_wd_r;
-	(* keep = "true", dont_touch = "true" *) reg own_be_r, own_ctl_r;
+	reg own;
+	reg [3:0] own_wd_r;
+	reg own_be_r, own_ctl_r;
 `endif
-	(* keep = "true", dont_touch = "true" *) wire rst_blt_high = !rst_n;
+	wire rst_blt_high = !rst_n;
 
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high) begin
@@ -153,13 +153,13 @@ module atg_blt #(
 	wire [7:0] d_req_tag;
 
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) wire rsp_valid_b2d;
-	(* max_fanout = 16 *) wire rsp_write_b2d;
+	wire rsp_valid_b2d;
+	wire rsp_write_b2d;
 	LUT1 #(.INIT(2'b10)) u_buf_rv (.I0(rsp_valid && !own), .O(rsp_valid_b2d));
 	LUT1 #(.INIT(2'b10)) u_buf_rw (.I0(rsp_write), .O(rsp_write_b2d));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) wire rsp_valid_b2d;
-	(* max_fanout = 16 *) wire rsp_write_b2d;
+	wire rsp_valid_b2d;
+	wire rsp_write_b2d;
 	assign rsp_valid_b2d = rsp_valid && !own;
 	assign rsp_write_b2d = rsp_write;
 `else
@@ -277,11 +277,11 @@ module atg_blt #(
 `ifdef SYNTH_KINTEX7
 	localparam NUM_WDATA_SLICES = LBITS / 16;
 	localparam NUM_BE_SLICES = LINE_BYTES / 16;
-	(* dont_touch = "true" *) wire [NUM_WDATA_SLICES-1:0] own_wd;
-	(* dont_touch = "true" *) wire [NUM_BE_SLICES-1:0] own_be;
-	(* dont_touch = "true" *) wire [1:0] own_line;
-	(* dont_touch = "true" *) wire own_wr;
-	(* dont_touch = "true" *) wire own_tg;
+	wire [NUM_WDATA_SLICES-1:0] own_wd;
+	wire [NUM_BE_SLICES-1:0] own_be;
+	wire [1:0] own_line;
+	wire own_wr;
+	wire own_tg;
 
 	LUT1 #(.INIT(2'b10)) u_ow_wr (.I0(own), .O(own_wr));
 	LUT1 #(.INIT(2'b10)) u_ow_tg (.I0(own), .O(own_tg));
@@ -339,11 +339,11 @@ module atg_blt #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam NUM_WDATA_SLICES = LBITS / 16;
 	localparam NUM_BE_SLICES = LINE_BYTES / 16;
-	(* dont_touch = "true" *) wire [NUM_WDATA_SLICES-1:0] own_wd;
-	(* dont_touch = "true" *) wire [NUM_BE_SLICES-1:0] own_be;
-	(* dont_touch = "true" *) wire [1:0] own_line;
-	(* dont_touch = "true" *) wire own_wr;
-	(* dont_touch = "true" *) wire own_tg;
+	wire [NUM_WDATA_SLICES-1:0] own_wd;
+	wire [NUM_BE_SLICES-1:0] own_be;
+	wire [1:0] own_line;
+	wire own_wr;
+	wire own_tg;
 
 	assign own_wr = own;
 	assign own_tg = own;
@@ -445,7 +445,7 @@ module atg_blt #(
 	assign req_tag   = req_tag_r;
 `endif
 `ifdef SYNTH_KINTEX7
-	(* keep = "true" *) wire [3:0] fsm_buf;
+	wire [3:0] fsm_buf;
 	genvar g_fsm;
 	generate
 		for (g_fsm = 0; g_fsm < 4; g_fsm = g_fsm + 1) begin : g_fsm_b
@@ -454,7 +454,7 @@ module atg_blt #(
 	endgenerate
 	assign fsm = fsm_buf;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire [3:0] fsm_buf;
+	wire [3:0] fsm_buf;
 	genvar g_fsm;
 	generate
 		for (g_fsm = 0; g_fsm < 4; g_fsm = g_fsm + 1) begin : g_fsm_b

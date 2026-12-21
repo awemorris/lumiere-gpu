@@ -57,12 +57,12 @@ module atg_mc_cnt #(
 	 * so each counter updates through a single final adder.
 	 */
 `ifdef SYNTH_KINTEX7
-	(* keep = "true", dont_touch = "true" *) wire cnt_rst_sync;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h1)) u_cnt_rst (
+	wire cnt_rst_sync;
+	LUT1 #(.INIT(2'h1)) u_cnt_rst (
 		.I0(rst_n), .O(cnt_rst_sync)
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true" *) wire cnt_rst_sync;
+	wire cnt_rst_sync;
 	assign cnt_rst_sync = |(((2'h1) >> (rst_n)) & 1'b1);
 `endif
 
@@ -299,7 +299,7 @@ module atg_mc_cnt #(
 	reg [4:0] n_unit_rsp;
 	reg [7:0] tm_nib_r, tcm_nib_r, tu_nib_r;
 	reg ru_any_r;
-	(* max_fanout = 16 *) reg done_s;
+	reg done_s;
 	reg done_chk_s, done_keep_s, ax_inc_s, ax_dec_s;
 
 `ifdef SYNTH_KINTEX7

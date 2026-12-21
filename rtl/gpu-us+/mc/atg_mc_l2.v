@@ -124,7 +124,7 @@ module atg_mc_l2 #(
 	localparam S_WRITE_COMMIT = 4'd14;
 	localparam S_BYPASS_RET   = 4'd15;
 
-	(* keep = "true", dont_touch = "true" *) reg [3:0] state, state_b, state_c, state_d, state_e, state_f, state_g;
+	reg [3:0] state, state_b, state_c, state_d, state_e, state_f, state_g;
 	reg [3:0] saved_state;
 	reg [3:0] wait_phase;
 	assign fsm = state;
@@ -150,116 +150,116 @@ module atg_mc_l2 #(
 	localparam N_UCH = (UW + UW_CH - 1) / UW_CH;
 
 	/* Replicated control / address staging FFs (fanout <= 12 everywhere) */
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_idle_c, st_flush_c, st_by_ret_g;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       st_fl_mux_g;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]       st_idle_fl_c;
-	(* keep = "true", dont_touch = "true" *) reg [5:0]       st_idle_inv_c;
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  st_fl_mux_tr, st_fl_mux_tm, st_fl_mux_bm, st_fl_mux_mm, st_fl_mux_mb;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] cap_wdata_g;
-	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0]   cap_wdata_s;
+	reg [N_GRP-1:0] st_idle_c, st_flush_c, st_by_ret_g;
+	reg [7:0]       st_fl_mux_g;
+	reg [2:0]       st_idle_fl_c;
+	reg [5:0]       st_idle_inv_c;
+	reg [WAYS-1:0]  st_fl_mux_tr, st_fl_mux_tm, st_fl_mux_bm, st_fl_mux_mm, st_fl_mux_mb;
+	reg [N_GRP-1:0] cap_wdata_g;
+	reg [NSL-1:0]   cap_wdata_s;
 	reg [LINE_BITS-1:0]  s_req_wdata_q0, s_req_wdata_q1, s_req_wdata_q2;
 	reg [LINE_BYTES-1:0] s_req_be_q0, s_req_be_q1, s_req_be_q2;
 	reg [LA_W-1:0]       s_req_line_q0, s_req_line_q1;
 	reg [UW-1:0]         s_req_user_q0, s_req_user_q1;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_lookup_gr, st_lookup_gm, st_lookup_gb1, st_lookup_gb2, st_lookup_gp;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_wcommit_g, st_fread_g, st_req_hold_g, st_rf_wait_g;
-	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0]   st_lookup_sr, st_lookup_sm, st_lookup_sb1, st_lookup_sb2, st_lookup_sp;
-	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0]   st_wcommit_s, st_fread_s, st_req_hold_s, st_rf_wait_s;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       st_rf_wait_q, st_fr_q;
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  st_lk_w, rf_m_go_r;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       rf_err_r;
-	(* keep = "true", dont_touch = "true" *) reg             st_lk_plru, rf_m_go_plru_lo, rf_m_go_plru_hi;
-	(* keep = "true", dont_touch = "true" *) reg [8:0]       st_ev_q;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       st_fw_q;
-	(* keep = "true", dont_touch = "true" *) reg             st_by_q;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] lk_ret_idle_g, victim_dirty_be;
-	(* keep = "true", dont_touch = "true" *) reg [12:0]      victim_dirty_ctl;
-	(* keep = "true", dont_touch = "true" *) reg [2*N_GRP-1:0] m_be_lk_g, m_be_fr_g;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       fl_is_max_g;
-	(* keep = "true", dont_touch = "true" *) reg             fl_is_max_m;
-	(* keep = "true", dont_touch = "true" *) reg [WAY_W-1:0] vway_c [0:5];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       avw_q [0:7];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       vway_tq [0:7];
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       vway_tq_m;
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  way_vd_r;
-	(* keep = "true", dont_touch = "true" *) reg             vd_r_a, vd_r_b, vd_r_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       meta_wr_all_g;
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] req_set_l1 [0:1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] flush_set_c [0:1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] req_set_w [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] fl_set_w  [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] tag_raddr_r [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] tag_raddr_m [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] bram_raddr_m [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_ma [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_mb [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_mux_lo [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_mux_hi [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] meta_raddr_g [0:WAYS-1][0:N_MRG-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] bram_raddr [0:WAYS-1][0:N_BGRP-1];
-	(* keep = "true", dont_touch = "true" *) reg [SET_W-1:0] bram_waddr [0:WAYS-1][0:N_BGRP-1];
-	(* keep = "true", dont_touch = "true" *) reg [TAG_W-1:0] req_tag_ca, req_tag_cb, req_tag_wa, req_tag_wb;
-	(* keep = "true", dont_touch = "true" *) reg [NB_RAM-1:0] bram_we_b [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  lk_we_w;
-	(* keep = "true", dont_touch = "true" *) reg [N_BGRP-1:0] lk_we_way [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [N_BGRP-1:0] rf_we_way [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  tag_we_lo0_r, tag_we_lo1_r, tag_we_hi0_r, tag_we_hi1_r;
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]  dirty_wr_en, dirty_wr_val;
-	(* keep = "true", dont_touch = "true" *) reg [N_VBG-1:0] way_v_set_g [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [N_VBG-1:0] way_v_clr_g [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg             plru_wr_en_lo_r, plru_wr_en_hi_r;
-	(* keep = "true", dont_touch = "true" *) reg [14:0]      plru_wr_data_r;
-	(* keep = "true", dont_touch = "true" *) reg [9:0]       st_lk_m, st_evw_m, st_fr_m;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       st_lk_tq_c, st_frw_p3_c;
-	(* keep = "true", dont_touch = "true" *) reg [23:0]      req_nc_m, req_write_m, hit_r_m;
-	(* keep = "true", dont_touch = "true" *) reg             req_write_ma1, req_write_ma2, req_write_mb, req_write_mc;
-	(* keep = "true", dont_touch = "true" *) reg             hit_a, hit_b;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       saved_fl_c;
-	(* keep = "true", dont_touch = "true" *) reg [N_UCH-1:0] st_lk_rsp_u, st_wc_p1_u, st_by_u;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       st_fl_sd_q, st_frw_p0_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       st_lk_meta_c;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]       st_lk_vtag_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       st_frw_p4_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       set_has_dirty_ctl;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]       state_frw_q;
-	(* keep = "true", dont_touch = "true" *) reg             inv_active_c;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]       rw_p0_c;
-	(* keep = "true", dont_touch = "true" *) reg [10:0]      rw_p1_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       rw_p2_c;
-	(* keep = "true", dont_touch = "true" *) reg             rw_p3_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       rw_p4_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       rw_p5_c;
-	(* keep = "true", dont_touch = "true" *) reg [8:0]       rw_p6_c;
-	(* keep = "true", dont_touch = "true" *) reg [13:0]      rw_p7_c;
-	(* keep = "true", dont_touch = "true" *) reg [6:0]       rw_p8_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       rw_p9_c;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]       fs_p4_c;
-	(* keep = "true", dont_touch = "true" *) reg             fs_p6_c, frw_p5_c, frw_p6_c;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       fs_p7_c, frw_p0_c, frw_p4_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       fs_p8_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]       state_lk_q;
-	(* keep = "true", dont_touch = "true" *) reg [2:0]       state_wc1_q, state_flrd_q;
-	(* keep = "true", dont_touch = "true" *) reg             state_is_fl_a, state_is_fl_a2, state_is_fl_a3, state_is_fl_b, st_idle_main_g;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]       st_fl_main_g;
-	(* keep = "true", dont_touch = "true" *) reg             st_idle_fl_s_unused; /* kept minimal */
+	reg [N_GRP-1:0] st_lookup_gr, st_lookup_gm, st_lookup_gb1, st_lookup_gb2, st_lookup_gp;
+	reg [N_GRP-1:0] st_wcommit_g, st_fread_g, st_req_hold_g, st_rf_wait_g;
+	reg [NSL-1:0]   st_lookup_sr, st_lookup_sm, st_lookup_sb1, st_lookup_sb2, st_lookup_sp;
+	reg [NSL-1:0]   st_wcommit_s, st_fread_s, st_req_hold_s, st_rf_wait_s;
+	reg [3:0]       st_rf_wait_q, st_fr_q;
+	reg [WAYS-1:0]  st_lk_w, rf_m_go_r;
+	reg [1:0]       rf_err_r;
+	reg             st_lk_plru, rf_m_go_plru_lo, rf_m_go_plru_hi;
+	reg [8:0]       st_ev_q;
+	reg [1:0]       st_fw_q;
+	reg             st_by_q;
+	reg [N_GRP-1:0] lk_ret_idle_g, victim_dirty_be;
+	reg [12:0]      victim_dirty_ctl;
+	reg [2*N_GRP-1:0] m_be_lk_g, m_be_fr_g;
+	reg [1:0]       fl_is_max_g;
+	reg             fl_is_max_m;
+	reg [WAY_W-1:0] vway_c [0:5];
+	reg [1:0]       avw_q [0:7];
+	reg [1:0]       vway_tq [0:7];
+	reg [1:0]       vway_tq_m;
+	reg [WAYS-1:0]  way_vd_r;
+	reg             vd_r_a, vd_r_b, vd_r_c;
+	reg [7:0]       meta_wr_all_g;
+	reg [SET_W-1:0] req_set_l1 [0:1];
+	reg [SET_W-1:0] flush_set_c [0:1];
+	reg [SET_W-1:0] req_set_w [0:WAYS-1];
+	reg [SET_W-1:0] fl_set_w  [0:WAYS-1];
+	reg [SET_W-1:0] tag_raddr_r [0:WAYS-1];
+	reg [SET_W-1:0] tag_raddr_m [0:WAYS-1];
+	reg [SET_W-1:0] bram_raddr_m [0:WAYS-1];
+	reg [SET_W-1:0] meta_raddr_ma [0:WAYS-1];
+	reg [SET_W-1:0] meta_raddr_mb [0:WAYS-1];
+	reg [SET_W-1:0] meta_raddr_mux_lo [0:WAYS-1];
+	reg [SET_W-1:0] meta_raddr_mux_hi [0:WAYS-1];
+	reg [SET_W-1:0] meta_raddr_g [0:WAYS-1][0:N_MRG-1];
+	reg [SET_W-1:0] bram_raddr [0:WAYS-1][0:N_BGRP-1];
+	reg [SET_W-1:0] bram_waddr [0:WAYS-1][0:N_BGRP-1];
+	reg [TAG_W-1:0] req_tag_ca, req_tag_cb, req_tag_wa, req_tag_wb;
+	reg [NB_RAM-1:0] bram_we_b [0:WAYS-1];
+	reg [WAYS-1:0]  lk_we_w;
+	reg [N_BGRP-1:0] lk_we_way [0:WAYS-1];
+	reg [N_BGRP-1:0] rf_we_way [0:WAYS-1];
+	reg [WAYS-1:0]  tag_we_lo0_r, tag_we_lo1_r, tag_we_hi0_r, tag_we_hi1_r;
+	reg [WAYS-1:0]  dirty_wr_en, dirty_wr_val;
+	reg [N_VBG-1:0] way_v_set_g [0:WAYS-1];
+	reg [N_VBG-1:0] way_v_clr_g [0:WAYS-1];
+	reg             plru_wr_en_lo_r, plru_wr_en_hi_r;
+	reg [14:0]      plru_wr_data_r;
+	reg [9:0]       st_lk_m, st_evw_m, st_fr_m;
+	reg [7:0]       st_lk_tq_c, st_frw_p3_c;
+	reg [23:0]      req_nc_m, req_write_m, hit_r_m;
+	reg             req_write_ma1, req_write_ma2, req_write_mb, req_write_mc;
+	reg             hit_a, hit_b;
+	reg [7:0]       saved_fl_c;
+	reg [N_UCH-1:0] st_lk_rsp_u, st_wc_p1_u, st_by_u;
+	reg [1:0]       st_fl_sd_q, st_frw_p0_c;
+	reg [3:0]       st_lk_meta_c;
+	reg [2:0]       st_lk_vtag_c;
+	reg [3:0]       st_frw_p4_c;
+	reg [7:0]       set_has_dirty_ctl;
+	reg [2:0]       state_frw_q;
+	reg             inv_active_c;
+	reg [2:0]       rw_p0_c;
+	reg [10:0]      rw_p1_c;
+	reg [7:0]       rw_p2_c;
+	reg             rw_p3_c;
+	reg [3:0]       rw_p4_c;
+	reg [3:0]       rw_p5_c;
+	reg [8:0]       rw_p6_c;
+	reg [13:0]      rw_p7_c;
+	reg [6:0]       rw_p8_c;
+	reg [3:0]       rw_p9_c;
+	reg [1:0]       fs_p4_c;
+	reg             fs_p6_c, frw_p5_c, frw_p6_c;
+	reg [3:0]       fs_p7_c, frw_p0_c, frw_p4_c;
+	reg [7:0]       fs_p8_c;
+	reg [7:0]       state_lk_q;
+	reg [2:0]       state_wc1_q, state_flrd_q;
+	reg             state_is_fl_a, state_is_fl_a2, state_is_fl_a3, state_is_fl_b, st_idle_main_g;
+	reg [3:0]       st_fl_main_g;
+	reg             st_idle_fl_s_unused; /* kept minimal */
 	reg [TAG_W-1:0] flush_tag_q4 [0:3];
 
 	/* Registered incoming request */
 	reg req_write;
-	(* keep = "true", dont_touch = "true" *) reg req_write_a, req_write_b;
+	reg req_write_a, req_write_b;
 	reg [LA_W-1:0] req_line;
 	reg [LINE_BYTES-1:0] req_be;
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BYTES-1:0] req_be_m;
+	reg [LINE_BYTES-1:0] req_be_m;
 	reg [LINE_BITS-1:0] req_wdata;
 	reg [UW-1:0] req_user;
 	reg req_id;
 	reg req_nc;
-	(* keep = "true", dont_touch = "true" *) reg req_nc_a, req_nc_b1, req_nc_b2;
+	reg req_nc_a, req_nc_b1, req_nc_b2;
 	reg req_high;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] req_nc_g, req_write_g, req_write_g2, hit_g, victim_dirty_g;
-	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0] req_nc_s, req_write_s, req_write_s2, hit_s, victim_dirty_s;
-	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0] meta_lk_dirty, meta_vic_match, meta_req_write;
-	(* keep = "true", dont_touch = "true" *) reg [14:0] plru_lk_hit_s;
+	reg [N_GRP-1:0] req_nc_g, req_write_g, req_write_g2, hit_g, victim_dirty_g;
+	reg [NSL-1:0] req_nc_s, req_write_s, req_write_s2, hit_s, victim_dirty_s;
+	reg [WAYS-1:0] meta_lk_dirty, meta_vic_match, meta_req_write;
+	reg [14:0] plru_lk_hit_s;
 
 	wire [SET_W-1:0] req_set = req_line[SET_W-1:0];
 	wire [TAG_W-1:0] req_tag = req_line[LA_W-1:SET_W];
@@ -352,14 +352,14 @@ module atg_mc_l2 #(
 
 	/* Synchronous read data from 8-bit BRAM banks + Rule 4 output pipeline regs */
 	reg [LINE_BITS-1:0] way_rdata [0:WAYS-1];
-	(* dont_touch = "true" *) reg [LINE_BITS-1:0] way_rdata_r [0:WAYS-1];
-	(* keep = "true", dont_touch = "true" *) reg [LINE_BITS-1:0] bram_wdata_a_r, bram_wdata_b_r, bram_wdata_a2_r, bram_wdata_b2_r;
+	reg [LINE_BITS-1:0] way_rdata_r [0:WAYS-1];
+	reg [LINE_BITS-1:0] bram_wdata_a_r, bram_wdata_b_r, bram_wdata_a2_r, bram_wdata_b2_r;
 	reg pending_rsp_write;
 	reg [LINE_BITS-1:0] pending_rsp_rdata;
 	reg pending_rsp_error;
 
 	/* Invalidation / flush control registers */
-	(* keep = "true", dont_touch = "true" *) reg inv_clean_r, inv_clean_rb;
+	reg inv_clean_r, inv_clean_rb;
 	reg inv_range_r;
 	reg [LA_W-1:0] inv_base_r;
 	reg [LA_W-1:0] inv_limit_r;
@@ -384,7 +384,7 @@ module atg_mc_l2 #(
 	wire set_has_dirty;
 	reg set_has_dirty_r;
 	reg [WAY_W-1:0] first_dirty_way_r;
-	(* keep = "true", dont_touch = "true" *) reg [WAY_W-1:0] active_victim_way, active_victim_way_b, active_victim_way_c, active_victim_way_d;
+	reg [WAY_W-1:0] active_victim_way, active_victim_way_b, active_victim_way_c, active_victim_way_d;
 	reg [14:0] plru_out_tree;
 
 	reg [N_VB-1:0] valid_rd_b1 [0:WAYS-1];
@@ -414,7 +414,7 @@ module atg_mc_l2 #(
 				localparam integer MRG = gvb / 2;
 				localparam integer B0  = gvb * VB_SZ;
 				localparam integer BW  = (B0 + VB_SZ <= NSETS) ? VB_SZ : (NSETS - B0);
-				(* keep = "true", dont_touch = "true" *) reg [BW-1:0] valid_bank;
+				reg [BW-1:0] valid_bank;
 				wire [SET_W-1:0] m_addr = meta_raddr_g[gw][MRG];
 				wire vb_match = (SET_W <= 3) ? 1'b1 : (m_addr[SET_W-1:3] == gvb[(SET_W > 3 ? SET_W - 4 : 0):0]);
 				wire vb_set_en = way_v_set_g[gw][BG] && vb_match;
@@ -513,10 +513,10 @@ module atg_mc_l2 #(
 
 	/* Registered lookup results */
 	reg hit_r;
-	(* keep = "true", dont_touch = "true" *) reg [WAY_W-1:0] hit_way_r, hit_way_rb, hit_way_rc, hit_way_rd, hit_way_re;
+	reg [WAY_W-1:0] hit_way_r, hit_way_rb, hit_way_rc, hit_way_rd, hit_way_re;
 	reg [WAY_W-1:0] victim_way_r;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP*WAY_W-1:0] hit_way_g, evict_way_g;
-	(* keep = "true", dont_touch = "true" *) reg [NSL*WAY_W-1:0] hit_way_s, evict_way_s;
+	reg [N_GRP*WAY_W-1:0] hit_way_g, evict_way_g;
+	reg [NSL*WAY_W-1:0] hit_way_s, evict_way_s;
 
 	/* Tree-PLRU victim selection for 16 or 4 ways */
 	wire [14:0] cur_plru = cur_plru_r;
@@ -853,8 +853,8 @@ module atg_mc_l2 #(
 	reg                  m_rsp_valid_q, m_rsp_valid_qb, m_rsp_write_q, m_rsp_write_qb, m_rsp_error_q;
 	reg [UW-1:0]         m_rsp_user_q;
 	reg [LINE_BITS-1:0]  m_rsp_rdata_q;
-	(* keep = "true", dont_touch = "true" *) reg [6:0] m_rsp_wg_q;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] m_rsp_rg_q;
+	reg [6:0] m_rsp_wg_q;
+	reg [2:0] m_rsp_rg_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			m_rsp_valid_q  <= 1'b0;
@@ -2722,39 +2722,39 @@ module atg_mc_l2 #(
 
 	reg req_nc;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL-1:0] req_nc_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL-1:0] req_write_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL-1:0] st_lookup_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL-1:0] hit_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL-1:0] victim_dirty_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [WAYS-1:0] meta_lk_dirty;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [WAYS-1:0] meta_vic_match;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [WAYS-1:0] meta_req_write;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [14:0] plru_lk_hit_s;
 	reg req_high;
@@ -2765,17 +2765,17 @@ module atg_mc_l2 #(
 	/* Synchronous read data from BRAM for each way, plus clean Rule 4 pipeline regs */
 	reg [LINE_BITS-1:0] way_rdata [0:WAYS-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *)
+	
 `endif
 	reg [LINE_BITS-1:0] way_rdata_r [0:WAYS-1];
-	(* max_fanout = 16 *) reg [SET_W-1:0] bram_raddr [0:WAYS-1];
-	(* max_fanout = 16 *) reg [SET_W-1:0] bram_waddr [0:WAYS-1];
+	reg [SET_W-1:0] bram_raddr [0:WAYS-1];
+	reg [SET_W-1:0] bram_waddr [0:WAYS-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [WAYS-1:0] bram_we_lo_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [WAYS-1:0] bram_we_hi_r;
 	reg [LINE_BITS-1:0] bram_wdata_r;
@@ -2919,11 +2919,11 @@ module atg_mc_l2 #(
 	reg victim_dirty_r;
 	reg [TAG_W-1:0] victim_tag_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL*WAY_W-1:0] hit_way_s;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NSL*WAY_W-1:0] evict_way_s;
 

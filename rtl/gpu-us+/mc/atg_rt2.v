@@ -61,15 +61,15 @@ module atg_rt2 #(
 
 	/* Flush distribution tree (PORT_IN flush FO = 10, per-skid/group FF FO <= 16) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [9:0]          flush_q0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_LANES-1:0]  fl_c0_q, fl_c1_q, fl_out_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_RLANES-1:0] fl_pr_q, fl_cr0_q, fl_cr1_q;
 	always @(posedge clk or negedge rst_n) begin
@@ -131,11 +131,11 @@ module atg_rt2 #(
 
 			for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
 `ifndef SYNTH_KINTEX_ULTRASCALE
-				(* keep = "true", dont_touch = "true" *)
+				
 `endif
 				reg flush_mid, flush_leaf;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-				(* keep = "true", dont_touch = "true" *)
+				
 `endif
 				reg lock_m, owner_m, last_won_m;
 				always @(posedge clk or negedge rst_n) begin
@@ -188,7 +188,7 @@ module atg_rt2 #(
 					localparam integer SBW = (SB0 + SL_W_L <= BW) ? SL_W_L : ((SB0 < BW) ? (BW - SB0) : 0);
 					if (SBW > 0) begin : g_sact
 `ifndef SYNTH_KINTEX_ULTRASCALE
-						(* keep = "true", dont_touch = "true" *)
+						
 `endif
 						reg lock_s, owner_s;
 						wire pick_s = lock_s ? owner_s : pick_m;

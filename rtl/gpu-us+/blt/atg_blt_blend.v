@@ -21,7 +21,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_blt_blend #(
 	parameter LINE_BYTES = 32,
 	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
@@ -41,38 +41,38 @@ module atg_blt_blend #(
 	localparam [WS:0] WPL_V = WPL;
 	/* verilator lint_on WIDTHTRUNC */
 
-	(* max_fanout = 16 *) reg run;
-	(* max_fanout = 16 *) reg [WS:0] bi;		/* the next word to take */
-	(* max_fanout = 16 *) reg a_v;
-	(* max_fanout = 16 *) reg [WS-1:0] a_i;
-	(* max_fanout = 16 *) reg [31:0] a_s;
-	(* max_fanout = 16 *) reg [31:0] a_d;
-	(* max_fanout = 16 *) reg m1_v;
-	(* max_fanout = 16 *) reg [WS-1:0] m1_i;
-	(* max_fanout = 16 *) reg [31:0] m1_s;
-	(* max_fanout = 16 *) reg m2_v;
-	(* max_fanout = 16 *) reg [WS-1:0] m2_i;
-	(* max_fanout = 16 *) reg [31:0] m2_s;
+	reg run;
+	reg [WS:0] bi;		/* the next word to take */
+	reg a_v;
+	reg [WS-1:0] a_i;
+	reg [31:0] a_s;
+	reg [31:0] a_d;
+	reg m1_v;
+	reg [WS-1:0] m1_i;
+	reg [31:0] m1_s;
+	reg m2_v;
+	reg [WS-1:0] m2_i;
+	reg [31:0] m2_s;
 `ifdef SYNTH_ASIC
 	reg m3_v;
 	reg [WS-1:0] m3_i;
 	reg [31:0] m3_s;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] a_inv_a0, a_inv_a1, a_inv_a2, a_inv_a3;
-	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] bi_s_r [0:15];
-	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] bi_d_r [0:15];
-	(* keep = "true", dont_touch = "true" *) reg [15:0] run_g, bi_nend_g;
-	(* keep = "true", dont_touch = "true" *) reg run_out_lo, run_out_hi;
-	(* keep = "true", dont_touch = "true" *) reg c_v_lo, c_v_hi;
-	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] c_i_lo, c_i_hi;
+	reg [7:0] a_inv_a0, a_inv_a1, a_inv_a2, a_inv_a3;
+	reg [WS-1:0] bi_s_r [0:15];
+	reg [WS-1:0] bi_d_r [0:15];
+	reg [15:0] run_g, bi_nend_g;
+	reg run_out_lo, run_out_hi;
+	reg c_v_lo, c_v_hi;
+	reg [WS-1:0] c_i_lo, c_i_hi;
 `endif
-	(* max_fanout = 16 *) reg r1_v;
-	(* max_fanout = 16 *) reg [WS-1:0] r1_i;
-	(* max_fanout = 16 *) reg [31:0] r1_s;
-	(* max_fanout = 16 *) reg [67:0] r1_t1;
-	(* max_fanout = 16 *) reg c_v;
-	(* max_fanout = 16 *) reg [WS-1:0] c_i;
-	(* max_fanout = 16 *) reg [31:0] c_s;
-	(* max_fanout = 16 *) reg [35:0] c_r;
+	reg r1_v;
+	reg [WS-1:0] r1_i;
+	reg [31:0] r1_s;
+	reg [67:0] r1_t1;
+	reg c_v;
+	reg [WS-1:0] c_i;
+	reg [31:0] c_s;
+	reg [35:0] c_r;
 	wire [7:0] inv_a = ~a_s[31:24];	/* 255 - a */
 
 	/*
@@ -81,7 +81,7 @@ module atg_blt_blend #(
 	 * then c_s + c_r, saturated (stage 3).
 	 */
 	wire [63:0] prod;
-	(* keep = "true", max_fanout = 16 *) wire [31:0] b_out;
+	wire [31:0] b_out;
 	wire [WS:0] bi_inc;
 	wire bi_co_unused;
 
@@ -176,37 +176,37 @@ module atg_blt_blend #(
 	end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) wire rst_blend_high = !rst_n;
+	wire rst_blend_high = !rst_n;
 `ifdef SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) wire go_n0 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n1 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n2 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n3 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_ctl_b  = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire go_out_lo = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire go_out_hi = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire [15:0] go_gb = {
+	wire go_n0 = ~go;
+	wire go_n1 = ~go;
+	wire go_n2 = ~go;
+	wire go_n3 = ~go;
+	wire go_ctl_b  = ~go_n0;
+	wire go_out_lo = ~go_n0;
+	wire go_out_hi = ~go_n0;
+	wire [15:0] go_gb = {
 		~go_n3, ~go_n3, ~go_n3, ~go_n3,
 		~go_n2, ~go_n2, ~go_n2, ~go_n2,
 		~go_n1, ~go_n1, ~go_n1, ~go_n1,
 		~go_n1, ~go_n0, ~go_n0, ~go_n0
 	};
 `endif
-	(* keep = "true" *) wire take_word = run && (bi != WPL_V);
+	wire take_word = run && (bi != WPL_V);
 
 	/* Sliced output registers for fanout control (<= 16 per enable) */
 	genvar oi;
 	generate
 		for (oi = 0; oi < WPL; oi = oi + 1) begin : g_out
 `ifdef SYNTH_ASIC
-			(* keep = "true" *) wire ce_lo = !go_out_lo && run_out_lo && c_v_lo && (c_i_lo == oi[WS-1:0]);
-			(* keep = "true" *) wire ce_hi = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
+			wire ce_lo = !go_out_lo && run_out_lo && c_v_lo && (c_i_lo == oi[WS-1:0]);
+			wire ce_hi = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
 `else
-			(* keep = "true" *) wire ce_lo = !go && run && c_v && (c_i == oi[WS-1:0]);
-			(* keep = "true" *) wire ce_hi = !go && run && c_v && (c_i == oi[WS-1:0]);
+			wire ce_lo = !go && run && c_v && (c_i == oi[WS-1:0]);
+			wire ce_hi = !go && run && c_v && (c_i == oi[WS-1:0]);
 `endif
-			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_lo;
-			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_hi;
+			reg [15:0] w_lo;
+			reg [15:0] w_hi;
 			always @(posedge clk) begin
 				if (ce_lo)
 					w_lo <= b_out[15:0];

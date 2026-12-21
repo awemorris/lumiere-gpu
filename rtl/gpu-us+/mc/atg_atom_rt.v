@@ -105,27 +105,27 @@ module atg_atom_rt #(
 	localparam SL_W = (REQ_W + N_AGRP - 1) / N_AGRP;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_g [0:N_AGRP-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_skr0 [0:K-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_skr1 [0:K-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_skr2 [0:K-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_skr3 [0:K-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [KW-1:0] last_won_fa, last_won_fb, last_won_fc, last_won_fd;
 	reg [KW-1:0] last_won;

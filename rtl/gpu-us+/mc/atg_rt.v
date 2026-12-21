@@ -103,19 +103,19 @@ module atg_rt #(
 	localparam integer N_RCOL = 6;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [5:0]        flush_q0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_GL-1:0]   flush_q1_req_g, flush_q1_req_sa, flush_q1_req_sb;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_RROW-1:0] flush_q1_rsp_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_RCOL-1:0] flush_q1_rsp_c;
 	always @(posedge clk or negedge rst_n) begin
@@ -146,7 +146,7 @@ module atg_rt #(
 			localparam integer GB0 = gg * GRP_W_Q;
 			localparam integer G_END = ((gg + 1) * GRP_W_Q < FW) ? ((gg + 1) * GRP_W_Q) : FW;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *)
+			
 `endif
 			reg qv_g, lock_g, owner_g, last_won_g;
 			wire both_g       = c0_req_valid && c1_req_valid;
@@ -186,7 +186,7 @@ module atg_rt #(
 				localparam integer H_END = (HB0 + SUB_W_Q < G_END) ? (HB0 + SUB_W_Q) : G_END;
 				if (HB0 < H_END) begin : g_hact
 `ifndef SYNTH_KINTEX_ULTRASCALE
-					(* keep = "true", dont_touch = "true" *)
+					
 `endif
 					reg qv_sub;
 					wire fl_sub   = (gh < 2) ? flush_q1_req_sa[gg] : flush_q1_req_sb[gg];
@@ -205,7 +205,7 @@ module atg_rt #(
 						localparam integer BW = (B0 + SL_W_Q <= H_END) ? SL_W_Q : ((B0 < H_END) ? (H_END - B0) : 0);
 						if (BW > 0) begin : g_qact
 `ifndef SYNTH_KINTEX_ULTRASCALE
-							(* keep = "true", dont_touch = "true" *)
+							
 `endif
 							reg lock_s, owner_s;
 							wire pick_s = lock_s ? owner_s : pick_free_g;
@@ -257,11 +257,11 @@ module atg_rt #(
 	/* Response stage: 4x6 matrix -> <= 12 FFs/ports/gates */
 	localparam integer SL_W_R = (RFW + (N_RROW * N_RCOL) - 1) / (N_RROW * N_RCOL);
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_RROW-1:0] rv_r, rdst_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_RCOL-1:0] rv_c, rdst_c;
 	wire [N_RROW-1:0] r_ld_row;

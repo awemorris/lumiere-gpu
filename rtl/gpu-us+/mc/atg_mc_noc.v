@@ -198,23 +198,23 @@ module atg_mc_noc #(
 
 	/* Flush distribution FFs (PORT_IN flush FO <= 4 at any NCLIENT) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]         flush_q0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NCLIENT-1:0] flush_leaf_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [2:0]         flush_sub_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg               flush_root_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [3:0]         flush_sreq_q, flush_srsp_q;
 	always @(posedge clk or negedge rst_n) begin

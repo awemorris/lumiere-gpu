@@ -54,20 +54,20 @@ module atg_mc_grant #(
 
 	/* 2-stage registered write port: s0 decodes entry (8 FFs), s1 replicates enables, s2 writes CAM */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NGRANT-1:0]   we_ent_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [NGRANT-1:0]   we_ctl_r, we_b0_r, we_b1_r, we_l0_r, we_l1_r;
 	reg [73:0] w_data_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_WGRP*74-1:0] w_data_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_LGRP-1:0]  flush_r;
 
@@ -133,15 +133,15 @@ module atg_mc_grant #(
 
 	/* Registered lookup inputs (s0 -> s1) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_LGRP*6-1:0]  lk_slot_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_LGRP*32-1:0] lk_g_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_LGRP-1:0]    lk_write_r;
 

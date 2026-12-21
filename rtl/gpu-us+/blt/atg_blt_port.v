@@ -22,9 +22,9 @@
 `default_nettype none
 
 `ifdef SYNTH_KINTEX7
-(* keep_hierarchy = "yes" *)
+
 `elsif SYNTH_KINTEX_ULTRASCALE
-(* keep_hierarchy = "yes" *)
+
 `endif
 module atg_blt_port #(
 	parameter ADDR_W = 32,
@@ -42,15 +42,15 @@ module atg_blt_port #(
 	input wire [LINE_BYTES-1:0] i_be,
 	input wire [LINE_BYTES*8-1:0] i_wdata,
 	output reg free,
-	(* dont_touch = "true", equivalent_register_removal = "no" *) output reg free_leg,
-	(* dont_touch = "true", equivalent_register_removal = "no" *) output reg free_st,
-	(* dont_touch = "true", equivalent_register_removal = "no" *) output reg free_fsm,
+	 output reg free_leg,
+	 output reg free_st,
+	 output reg free_fsm,
 	output wire rd_idle,
 	output wire wr_idle,
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) output reg fail,
+	 output reg fail,
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) output reg fail,
+	 output reg fail,
 `else
 	output reg fail,
 `endif
@@ -73,23 +73,23 @@ module atg_blt_port #(
 	input wire rsp_error
 );
 	localparam LA_W = ADDR_W - LINE_SHIFT;
-	(* max_fanout = 16 *) reg [1:0] slot;
-	(* max_fanout = 16 *) reg [3:0] wr_out;
-	(* max_fanout = 16 *) reg [1:0] rd_out;
-	(* max_fanout = 16 *) reg rd_idle_q, wr_idle_q;
-	(* max_fanout = 16 *) wire q_fire = req_valid && req_ready;
-	(* keep = "true" *) wire rsp_rd = rsp_valid && !rsp_inhibit && !rsp_write;
-	(* keep = "true" *) wire rsp_wr = rsp_valid && !rsp_inhibit && rsp_write;
+	reg [1:0] slot;
+	reg [3:0] wr_out;
+	reg [1:0] rd_out;
+	reg rd_idle_q, wr_idle_q;
+	wire q_fire = req_valid && req_ready;
+	wire rsp_rd = rsp_valid && !rsp_inhibit && !rsp_write;
+	wire rsp_wr = rsp_valid && !rsp_inhibit && rsp_write;
 `ifdef SYNTH_KINTEX7
-	(* max_fanout = 16 *) wire can_issue_ctrl = issue;
-	(* max_fanout = 16 *) wire can_issue_lo   = issue;
-	(* max_fanout = 16 *) wire can_issue_hi   = issue;
+	wire can_issue_ctrl = issue;
+	wire can_issue_lo   = issue;
+	wire can_issue_hi   = issue;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) wire can_issue_ctrl = issue;
-	(* max_fanout = 16 *) wire can_issue_lo   = issue;
-	(* max_fanout = 16 *) wire can_issue_hi   = issue;
+	wire can_issue_ctrl = issue;
+	wire can_issue_lo   = issue;
+	wire can_issue_hi   = issue;
 `elsif SYNTH_ASIC
-	(* keep = "true", dont_touch = "true" *) reg free_i_ctl0, free_i_ctl1, free_i_ctl2, free_i_ctl3, free_i_lo, free_i_hi;
+	reg free_i_ctl0, free_i_ctl1, free_i_ctl2, free_i_ctl3, free_i_lo, free_i_hi;
 	wire can_issue_ctrl  = issue && free_i_ctl0;
 	wire can_issue_ctrl1 = issue && free_i_ctl1;
 	wire can_issue_ctrl2 = issue && free_i_ctl2;
@@ -133,22 +133,22 @@ module atg_blt_port #(
 `ifdef SYNTH_KINTEX7
 	localparam NUM_SLICES = (LINE_BYTES * 8) / 16;
 
-	(* keep = "true", dont_touch = "true" *) wire ce_b0_root, ce_b1_root, ce_bd_root;
+	wire ce_b0_root, ce_b1_root, ce_bd_root;
 	LUT5 #(.INIT(32'h00000002)) u_root_b0 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root));
 	LUT5 #(.INIT(32'h00000020)) u_root_b1 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root));
 	LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
 
-	(* keep = "true", dont_touch = "true" *) wire iss_lo_root, iss_hi_root;
+	wire iss_lo_root, iss_hi_root;
 	LUT1 #(.INIT(2'b10)) u_iss_lo (.I0(i_write), .O(iss_lo_root));
 	LUT1 #(.INIT(2'b10)) u_iss_hi (.I0(i_write), .O(iss_hi_root));
 
 	genvar si;
 	generate
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_buf_slice
-			(* keep = "true", dont_touch = "true" *) wire ce_b0;
-			(* keep = "true", dont_touch = "true" *) wire ce_b1;
-			(* keep = "true", dont_touch = "true" *) wire ce_bd;
-			(* keep = "true", dont_touch = "true" *) wire ce_iss;
+			wire ce_b0;
+			wire ce_b1;
+			wire ce_bd;
+			wire ce_iss;
 
 			LUT1 #(.INIT(2'b10)) u_buf_b0 (.I0(ce_b0_root), .O(ce_b0));
 			LUT1 #(.INIT(2'b10)) u_buf_b1 (.I0(ce_b1_root), .O(ce_b1));
@@ -168,8 +168,8 @@ module atg_blt_port #(
 		end
 	endgenerate
 
-	(* max_fanout = 16 *) wire can_issue_be0 = issue;
-	(* max_fanout = 16 *) wire can_issue_be1 = issue;
+	wire can_issue_be0 = issue;
+	wire can_issue_be1 = issue;
 
 	always @(posedge clk) begin
 		if (can_issue_be0)
@@ -180,22 +180,22 @@ module atg_blt_port #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam NUM_SLICES = (LINE_BYTES * 8) / 16;
 
-	(* keep = "true", dont_touch = "true" *) wire ce_b0_root, ce_b1_root, ce_bd_root;
+	wire ce_b0_root, ce_b1_root, ce_bd_root;
 	LUT5 #(.INIT(32'h00000002)) u_root_b0 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root));
 	LUT5 #(.INIT(32'h00000020)) u_root_b1 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root));
 	LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
 
-	(* keep = "true", dont_touch = "true" *) wire iss_lo_root, iss_hi_root;
+	wire iss_lo_root, iss_hi_root;
 	assign iss_lo_root = i_write;
 	assign iss_hi_root = i_write;
 
 	genvar si;
 	generate
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_buf_slice
-			(* keep = "true", dont_touch = "true" *) wire ce_b0;
-			(* keep = "true", dont_touch = "true" *) wire ce_b1;
-			(* keep = "true", dont_touch = "true" *) wire ce_bd;
-			(* keep = "true", dont_touch = "true" *) wire ce_iss;
+			wire ce_b0;
+			wire ce_b1;
+			wire ce_bd;
+			wire ce_iss;
 
 			assign ce_b0 = ce_b0_root;
 			assign ce_b1 = ce_b1_root;
@@ -215,8 +215,8 @@ module atg_blt_port #(
 		end
 	endgenerate
 
-	(* max_fanout = 16 *) wire can_issue_be0 = issue;
-	(* max_fanout = 16 *) wire can_issue_be1 = issue;
+	wire can_issue_be0 = issue;
+	wire can_issue_be1 = issue;
 
 	always @(posedge clk) begin
 		if (can_issue_be0)
@@ -237,18 +237,18 @@ module atg_blt_port #(
 	localparam integer NUM_BUF_SL  = (LINE_BYTES * 8) / BUF_SL_BITS;
 	localparam integer NUM_BUF_GRP = (NUM_BUF_SL + 3) / 4;
 
-	(* keep = "true", dont_touch = "true" *) reg [NUM_WD_GRP-1:0]  free_wd_g;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_WD_SL-1:0]   free_wd_sl;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_WD_GRP-1:0]  req_valid_wd_g;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_BE_SL-1:0]   free_be_sl;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]             rd_out_a, rd_out_b;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_BUF_GRP-1:0] rd_act_g;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_BUF_SL-1:0]  rd_act_sl;
-	(* keep = "true", dont_touch = "true" *) reg [1:0]             req_valid_be;
-	(* keep = "true", dont_touch = "true" *) reg                   req_valid_ctl0, req_valid_ctl1, req_valid_ctl2;
+	reg [NUM_WD_GRP-1:0]  free_wd_g;
+	reg [NUM_WD_SL-1:0]   free_wd_sl;
+	reg [NUM_WD_GRP-1:0]  req_valid_wd_g;
+	reg [NUM_BE_SL-1:0]   free_be_sl;
+	reg [1:0]             rd_out_a, rd_out_b;
+	reg [NUM_BUF_GRP-1:0] rd_act_g;
+	reg [NUM_BUF_SL-1:0]  rd_act_sl;
+	reg [1:0]             req_valid_be;
+	reg                   req_valid_ctl0, req_valid_ctl1, req_valid_ctl2;
 `else
-	(* keep = "true" *) reg [7:0] free_wd_rep;
-	(* keep = "true" *) reg [1:0] free_be_rep;
+	reg [7:0] free_wd_rep;
+	reg [1:0] free_be_rep;
 	localparam WD_SLICE_BITS = (LINE_BYTES * 8) / 8;
 `endif
 
@@ -378,11 +378,11 @@ module atg_blt_port #(
 `endif
 
 `ifdef SYNTH_KINTEX7
-	(* dont_touch = "true" *) wire q_fire_free, iss_free, q_fire_rep, iss_rep;
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qff (.I0(q_fire),         .O(q_fire_free));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_isf (.I0(can_issue_ctrl), .O(iss_free));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_qfr (.I0(q_fire),         .O(q_fire_rep));
-	(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_isr (.I0(can_issue_ctrl), .O(iss_rep));
+	wire q_fire_free, iss_free, q_fire_rep, iss_rep;
+	LUT1 #(.INIT(2'b10)) u_qff (.I0(q_fire),         .O(q_fire_free));
+	LUT1 #(.INIT(2'b10)) u_isf (.I0(can_issue_ctrl), .O(iss_free));
+	LUT1 #(.INIT(2'b10)) u_qfr (.I0(q_fire),         .O(q_fire_rep));
+	LUT1 #(.INIT(2'b10)) u_isr (.I0(can_issue_ctrl), .O(iss_rep));
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -408,7 +408,7 @@ module atg_blt_port #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	(* dont_touch = "true" *) wire q_fire_free, iss_free, q_fire_rep, iss_rep;
+	wire q_fire_free, iss_free, q_fire_rep, iss_rep;
 	assign q_fire_free = q_fire;
 	assign iss_free = can_issue_ctrl;
 	assign q_fire_rep = q_fire;

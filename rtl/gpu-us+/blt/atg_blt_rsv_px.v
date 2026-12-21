@@ -89,9 +89,9 @@ module atg_blt_rsv_px #(
 	wire frst_n = rst_n && !stop;
 
 	/* The row descriptors (2-entry shift FIFO keeps rq_pop -> state depth <= 7 cmos3, FO <= 12). */
-	(* keep = "true", dont_touch = "true" *) reg [3:0] rq0_v_rep, rq1_v_rep;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] rq1_vd_rep;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] rq_v_pop;
+	reg [3:0] rq0_v_rep, rq1_v_rep;
+	reg [15:0] rq1_vd_rep;
+	reg [7:0] rq_v_pop;
 	reg [RD_W-1:0] rq0_data, rq1_data;
 	wire rq_valid = rq0_v_rep[0];
 	wire rq_pop;
@@ -227,42 +227,42 @@ module atg_blt_rsv_px #(
 	wire [LS-1:0] d_off = rq_data[ADDR_W + 51 +: LS];
 
 	/* The row in progress (3-cycle setup pipeline isolates rq.rp -> daddr_ls -> m1_init -> r_n). */
-	(* keep = "true", dont_touch = "true" *) reg active, setup_v, setup_v2, setup_v3;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] active_t, setup_v_t, setup_v2_t, setup_v3_t;
-	(* keep = "true", dont_touch = "true" *) reg [51:0] setup_v_sl;
-	(* keep = "true", dont_touch = "true" *) reg [35:0] setup_v2_hi;
-	(* keep = "true", dont_touch = "true" *) reg [99:0] setup_v2_sl, setup_v3_sl;
-	(* keep = "true", dont_touch = "true" *) reg [63:0] setup_v3_hi;
-	(* keep = "true", dont_touch = "true" *) reg [135:0] setup_v3_m;
-	(* keep = "true", dont_touch = "true" *) reg [99:0] active_p;
-	(* keep = "true", dont_touch = "true" *) reg [135:0] active_m;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] lines_left_nz_t;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r_last_group_t, r_last_group_m;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  v0_t, v1_t;
-	(* keep = "true", dont_touch = "true" *) reg [99:0] v0_sl, v1_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [3:0] r_n_oh;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [95:0] r_n_oh_tree;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4*LS-1:0] ptr_m;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [11:0] sh4_r_rep;
+	reg active, setup_v, setup_v2, setup_v3;
+	reg [31:0] active_t, setup_v_t, setup_v2_t, setup_v3_t;
+	reg [51:0] setup_v_sl;
+	reg [35:0] setup_v2_hi;
+	reg [99:0] setup_v2_sl, setup_v3_sl;
+	reg [63:0] setup_v3_hi;
+	reg [135:0] setup_v3_m;
+	reg [99:0] active_p;
+	reg [135:0] active_m;
+	reg [11:0] lines_left_nz_t;
+	reg [11:0] r_last_group_t, r_last_group_m;
+	reg [7:0]  v0_t, v1_t;
+	reg [99:0] v0_sl, v1_sl;
+	reg [3:0] r_n_oh;
+	reg [95:0] r_n_oh_tree;
+	reg [4*LS-1:0] ptr_m;
+	reg [11:0] sh4_r_rep;
 	reg [16:0] x;
 	reg [1:0] x_lo_b;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg x_c2_lo_r, x_c2_hi_r;
+	reg x_c2_lo_r, x_c2_hi_r;
 	reg [16:0] rem;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] rem_lo_b, rem_lo_bc, rem_lo_bd, rem_lo_be, rem_lo_bf, rem_lo_bg, rem_lo_bh, rem_lo_bx;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg rem_hi4_r, rem_hi4_rb, rem_hi4_rc, rem_hi4_rd, rem_hi4_rg, rem_hi4_rh, rem_hi4_rx;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg rem3_rb, rem3_rc, rem3_rd, rem3_rg, rem3_rh, rem3_rx;
+	reg [2:0] rem_lo_b, rem_lo_bc, rem_lo_bd, rem_lo_be, rem_lo_bf, rem_lo_bg, rem_lo_bh, rem_lo_bx;
+	reg rem_hi4_r, rem_hi4_rb, rem_hi4_rc, rem_hi4_rd, rem_hi4_rg, rem_hi4_rh, rem_hi4_rx;
+	reg rem3_rb, rem3_rc, rem3_rd, rem3_rg, rem3_rh, rem3_rx;
 	reg rem_has_high;
 	reg lpm1_ge7_r, lpm1_eq3_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] ng_init_k_r, ng_k_r;
+	reg [15:0] ng_init_k_r, ng_k_r;
 	reg [2:0] r_n;
 	reg r_last_group;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] n_geom_init_r, n_geom_init_rb, n_geom_init_rc;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [3:0] n_geom_init_oh_c;
+	reg [2:0] n_geom_init_r, n_geom_init_rb, n_geom_init_rc;
+	reg [3:0] n_geom_init_oh_c;
 	reg [2:0] room_l_init_r;
 	reg [5:0] line_px_m1_r;
 	reg [5:0] px_in_line_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [5:0] m1_in_line_a, m1_in_line_b;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg m1_ge8_r, m1_ge8_rb, line_px_m1_1b, line_px_m1_1c, line_px_m1_1d;
+	reg [5:0] m1_in_line_a, m1_in_line_b;
+	reg m1_ge8_r, m1_ge8_rb, line_px_m1_1b, line_px_m1_1c, line_px_m1_1d;
 	reg [ADDR_W-1:0] drow;
 	reg [ADDR_W-25:0] drow_hi_p1_r;
 	reg [22:0] xb_r, xb_init_r;
@@ -271,7 +271,7 @@ module atg_blt_rsv_px #(
 	reg [LBITS-1:0] buf0;
 	reg [LBITS-1:0] buf1;
 	reg head;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [127:0] head_rep;
+	reg [127:0] head_rep;
 	localparam integer HSZ     = LBITS / 128;
 	localparam integer BUF_HSZ = LBITS / 64;
 	localparam integer PTR_REPS = (LINE_BYTES >= 64) ? 128 : 64;
@@ -283,12 +283,12 @@ module atg_blt_rsv_px #(
 			assign w1[ghs*HSZ +: HSZ] = head_rep[ghs] ? buf0[ghs*HSZ +: HSZ] : buf1[ghs*HSZ +: HSZ];
 		end
 	endgenerate
-	(* keep = "true", dont_touch = "true" *) reg v0, v1;
+	reg v0, v1;
 	reg [LS-1:0] ptr;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [27:0] ptr_tree_pad;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [28*LS-1:0] ptr_tree;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*LS-1:0] ptr_tree_b;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [PTR_REPS*LS-1:0] ptr_rep_lo, ptr_rep_hi;
+	reg [27:0] ptr_tree_pad;
+	reg [28*LS-1:0] ptr_tree;
+	reg [16*LS-1:0] ptr_tree_b;
+	reg [PTR_REPS*LS-1:0] ptr_rep_lo, ptr_rep_hi;
 
 	/* The group: n pixels at x. */
 	wire [2:0] sh4;	/* log2 of S ps, modulo 8 as the 3-bit sum was */
@@ -303,15 +303,15 @@ module atg_blt_rsv_px #(
 	am_shift #(.W(LS + 1), .SW(3)) h_fit (.a(LB_V), .amt(sh4_4), .left(1'b0), .arith(1'b0), .y(nfit));
 	wire [2:0] nmax = nfit == {(LS + 1){1'b0}} ? 3'd1 : nfit >= 4 ? 3'd4 : nfit[2:0];
 	reg [2:0] sh4_r, nmax_r, psl_r, n_geom_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [8:0] psl_r_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg nmax_is1_r, nmax_is1_rb, nmax_is1_rc, nmax_is1_rd;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [3:0] nmax_is2_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [19:0] psl_oh_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] xb_ev_lo_r, xb_ev_hi_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [3:0] xb_odd_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [19:0] psl_oh_gb, psl_oh_gb2, psl_oh_gb3, psl_oh_gbm, psl_oh_gbm2;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] tiled_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [5:0] tiled_da_r;
+	reg [8:0] psl_r_rep;
+	reg nmax_is1_r, nmax_is1_rb, nmax_is1_rc, nmax_is1_rd;
+	reg [3:0] nmax_is2_r;
+	reg [19:0] psl_oh_r;
+	reg [2:0] xb_ev_lo_r, xb_ev_hi_r;
+	reg [3:0] xb_odd_r;
+	reg [19:0] psl_oh_gb, psl_oh_gb2, psl_oh_gb3, psl_oh_gbm, psl_oh_gbm2;
+	reg [15:0] tiled_rep;
+	reg [5:0] tiled_da_r;
 	/* Registered pixel byte offset (xb_r) + 24-bit Kogge-Stone daddr adder (<= 11 cmos3). */
 	wire [18:0] x_t_in_init = {
 		tiled_da_r[3] ? x[16:14] : 3'b000,
@@ -613,10 +613,10 @@ module atg_blt_rsv_px #(
 
 	wire [6:0] gb_init_k [1:4], gb_init_c [1:4], gb_init_c2 [1:4], gb_m1_init_k [1:4], gb_m1_init_c [1:4];
 	wire [4:0] grp_nb_init_k [1:4];
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [27:0] gb_r_v, gb_r_vb, gb_r_v1, gb_r_v1c, gb_r_v1b, gb_m1_r_v;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [23:0] need2_cand_r, shift_ge_cand_r, two_used_cand_r, two_used_cand_rb;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] sg_geB_r, n2_geB_r, setup_v2_cand;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*(LS-2)-1:0] sg_slo_r, n2_slo_r;
+	reg [27:0] gb_r_v, gb_r_vb, gb_r_v1, gb_r_v1c, gb_r_v1b, gb_m1_r_v;
+	reg [23:0] need2_cand_r, shift_ge_cand_r, two_used_cand_r, two_used_cand_rb;
+	reg [15:0] sg_geB_r, n2_geB_r, setup_v2_cand;
+	reg [16*(LS-2)-1:0] sg_slo_r, n2_slo_r;
 	reg  [3:0] n2_init_cand_r, sg_init_cand_r, tw_init_cand_r, tw_init_cand_rb;
 	reg  [19:0] grp_nb_r_v;
 	wire [6:0] gb_k [1:4], gb_kb [1:4], gb_k1 [1:4], gb_k1c [1:4], gb_k1b [1:4], gb_m1_k [1:4];
@@ -685,7 +685,7 @@ module atg_blt_rsv_px #(
 	endgenerate
 
 	/* Single-path fast pointer CLA ([LS-1:2], <= 8 cmos3) + direct wrap-carry candidates (<= 11 cmos3). */
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [47:0] r_n_tree;
+	reg [47:0] r_n_tree;
 	wire [16*LS-1:0] nptr_tree;
 	genvar gpt, gkk;
 	generate
@@ -908,24 +908,24 @@ module atg_blt_rsv_px #(
 	wire [1023:0] win = {512'd0, win_512};
 
 	wire [127:0] avg, favg;
-	(* keep = "true", dont_touch = "true" *) reg fmt_slow_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [9:0]   fmt_mode_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [119:0] fmt_mode_sl;
+	reg fmt_slow_r;
+	reg [9:0]   fmt_mode_r;
+	reg [119:0] fmt_mode_sl;
 	wire slow = fmt_slow_r;	/* sRGB, the floats */
-	(* keep = "true", dont_touch = "true" *) reg a_pend;	/* a slow group is being averaged */
-	(* keep = "true", dont_touch = "true" *) reg [31:0] a_pend_t;
-	(* keep = "true", dont_touch = "true" *) reg [99:0] a_pend_sl;
-	(* keep = "true", dont_touch = "true" *) reg [95:0] a_pend_x;
+	reg a_pend;	/* a slow group is being averaged */
+	reg [31:0] a_pend_t;
+	reg [99:0] a_pend_sl;
+	reg [95:0] a_pend_x;
 	wire f_valid, f_ready;
 
 	/* Stage P: Pipeline register + 1-hot unpack mode FFs (<= 11 cmos3, zero high-FO decode). */
-	(* keep = "true", dont_touch = "true" *) reg p_v;
+	reg p_v;
 	reg [511:0] p_win;
 	reg [LA_W-1:0] p_line;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [8*LS-1:0] p_off_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] p_nb_lo, p_nb_hi;
-	(* keep = "true", dont_touch = "true" *) reg [63:0] p_mu8_0, p_mu8_1, p_mu8_2, p_m565, p_m210, p_m1555;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] p_psl_s0_2, p_psl_s0_1, p_psl_s0_0;
+	reg [8*LS-1:0] p_off_rep;
+	reg [4:0] p_nb_lo, p_nb_hi;
+	reg [63:0] p_mu8_0, p_mu8_1, p_mu8_2, p_m565, p_m210, p_m1555;
+	reg [15:0] p_psl_s0_2, p_psl_s0_1, p_psl_s0_0;
 	reg [2:0] p_fmt_r, p_psl_r;
 	reg p_is_s0;
 
@@ -973,15 +973,15 @@ module atg_blt_rsv_px #(
 	endgenerate
 
 	/* Stage P0: Pipeline register between format unpack and 4:2 CSA compression (<= 11 cmos3). */
-	(* keep = "true", dont_touch = "true" *) reg p0_v;
+	reg p0_v;
 	reg [639:0] p0_u;
 	reg [127:0] p0_s0;
 	reg [LA_W-1:0] p0_line;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [8*LS-1:0] p0_off_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] p0_nb_lo, p0_nb_hi;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] p0_fmt0, p0_fmt1;
+	reg [8*LS-1:0] p0_off_rep;
+	reg [4:0] p0_nb_lo, p0_nb_hi;
+	reg [2:0] p0_fmt0, p0_fmt1;
 	reg [2:0] p0_psl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [7:0] p0_is_s0_rep;
+	reg [7:0] p0_is_s0_rep;
 
 	wire [191:0] avg_csa_s, avg_csa_c;
 	generate
@@ -1000,13 +1000,13 @@ module atg_blt_rsv_px #(
 	endgenerate
 
 	/* Stage P1: Pipeline register between CSA compression and s2a/s2b boundary */
-	(* keep = "true", dont_touch = "true" *) reg p1_v;
+	reg p1_v;
 	reg [LA_W-1:0] p1_line;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*LS-1:0] p1_off_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] p1_nb_lo, p1_nb_hi;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] p1_fmt0, p1_fmt1;
+	reg [16*LS-1:0] p1_off_rep;
+	reg [4:0] p1_nb_lo, p1_nb_hi;
+	reg [2:0] p1_fmt0, p1_fmt1;
 	reg [2:0] p1_psl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [7:0] p1_is_s0_rep;
+	reg [7:0] p1_is_s0_rep;
 	reg [191:0] p1_csa_s;
 	reg [191:0] p1_csa_c;
 	reg [127:0] p1_s0;
@@ -1025,16 +1025,16 @@ module atg_blt_rsv_px #(
 	);
 
 	/* Stage P2: Pipeline register between s2a and rounding/pack with replicated mode flags */
-	(* keep = "true", dont_touch = "true" *) reg p2_v;
+	reg p2_v;
 	reg [LA_W-1:0] p2_line;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*LS-1:0] p2_off_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] p2_nb_lo, p2_nb_hi;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [63:0] p2_is_s0_rep;
+	reg [16*LS-1:0] p2_off_rep;
+	reg [4:0] p2_nb_lo, p2_nb_hi;
+	reg [63:0] p2_is_s0_rep;
 	reg [63:0] p2_sum_lo;
 	reg [15:0] p2_c4_s;
 	reg [127:0] p2_hi0, p2_hi1;
 	reg [127:0] p2_s0;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] p2_mf0p0, p2_mf0p1, p2_mf0p2, p2_mf1, p2_mf6, p2_mf7;
+	reg [15:0] p2_mf0p0, p2_mf0p1, p2_mf0p2, p2_mf1, p2_mf6, p2_mf7;
 
 	wire [159:0] avg_q;
 	wire [15:0]  avg_s2b_co_unused;
@@ -1099,35 +1099,35 @@ module atg_blt_rsv_px #(
 	localparam integer APX_SL_W   = (128 * APX_COPIES) / 64;
 	localparam integer AON_COPIES = LB / 8;
 
-	(* keep = "true", dont_touch = "true" *) reg a_v;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [12*LA_W-1:0] a_line_rep;
+	reg a_v;
+	reg [12*LA_W-1:0] a_line_rep;
 	wire [LA_W-1:0] a_line = a_line_rep[LA_W-1:0];
 	reg [LS-1:0] a_off;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [LB*LS-1:0] a_off_be_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2*LB*LS-1:0] a_off_sh_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*7-1:0] a_end_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4*7-1:0] p2_end_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2*7-1:0] fv_end_rep;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [128*APX_COPIES-1:0] a_px_rep;
+	reg [LB*LS-1:0] a_off_be_rep;
+	reg [2*LB*LS-1:0] a_off_sh_rep;
+	reg [16*7-1:0] a_end_rep;
+	reg [4*7-1:0] p2_end_rep;
+	reg [2*7-1:0] fv_end_rep;
+	reg [128*APX_COPIES-1:0] a_px_rep;
 	wire [127:0] a_px = a_px_rep[127:0];
 
-	(* keep = "true", dont_touch = "true" *) reg a1_v;
+	reg a1_v;
 	reg [LBITS-1:0] a1_shf;
 	reg [LB-1:0] a1_be;
 
-	(* keep = "true", dont_touch = "true" *) reg b_v;
+	reg b_v;
 	reg [LBITS-1:0] b_d;
 	reg [LB-1:0] b_be;
 
 	/* Hierarchical 4 -> 12 -> (88 + 96) shadow valid FFs + pre-registered a1_same_q (0 cmos3 compare at A1/B). */
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  wr_valid_r, wr_valid_r2, b_v_r, a1_v_r, a1_same_r_q;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] p_v_t;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] wr_valid_t, wr_valid_xt, b_v_t, b_v_xt, a1_v_t, a1_v_xt, a_v_t, p2_v_t, p1_v_t, p0_v_t, slow_t, a1_same_t_q;
-	(* keep = "true", dont_touch = "true" *) reg [99:0] wr_valid_g, b_v_sl, a1_v_sl, a_v_sl, p2_v_sl, p1_v_sl, p0_v_sl, p_v_sl, slow_sl, a1_same_h_q;
-	(* keep = "true", dont_touch = "true" *) reg [95:0] wr_valid_x, b_v_x, a1_v_x, a_v_x, p2_v_x;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] idle_now_q;
-	(* keep = "true", dont_touch = "true" *) reg a1_same_m_q;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [12*LA_W-1:0] a1_line_rep, b_line_rep;
+	reg [3:0]  wr_valid_r, wr_valid_r2, b_v_r, a1_v_r, a1_same_r_q;
+	reg [31:0] p_v_t;
+	reg [11:0] wr_valid_t, wr_valid_xt, b_v_t, b_v_xt, a1_v_t, a1_v_xt, a_v_t, p2_v_t, p1_v_t, p0_v_t, slow_t, a1_same_t_q;
+	reg [99:0] wr_valid_g, b_v_sl, a1_v_sl, a_v_sl, p2_v_sl, p1_v_sl, p0_v_sl, p_v_sl, slow_sl, a1_same_h_q;
+	reg [95:0] wr_valid_x, b_v_x, a1_v_x, a_v_x, p2_v_x;
+	reg [15:0] idle_now_q;
+	reg a1_same_m_q;
+	reg [12*LA_W-1:0] a1_line_rep, b_line_rep;
 	wire [LA_W-1:0] a1_line = a1_line_rep[LA_W-1:0];
 	wire [LA_W-1:0] b_line  = b_line_rep[LA_W-1:0];
 

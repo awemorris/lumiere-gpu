@@ -128,10 +128,10 @@ module atg_blt_rsv #(
 		!(s_resolve[8] && o_psl != 3'd1 && o_psl != 3'd2);
 
 	/* The mode, taken at the kick (replicated for fanout <= 16). */
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] psl, psl_px, m_fmt;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0] psl_rep0, psl_rep1;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg m_tiled, m_ms2;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0] m_tiled_rep;
+	reg [2:0] psl, psl_px, m_fmt;
+	reg [2:0] psl_rep0, psl_rep1;
+	reg m_tiled, m_ms2;
+	reg [4:0] m_tiled_rep;
 
 	/*
 	 * The constants of a pixel size, by table (no shift): 4 ps - 1 (the
@@ -184,19 +184,19 @@ module atg_blt_rsv #(
 	localparam [3:0] S_RISSUE = 4'd4;	/* the descriptor and the reads */
 	localparam [3:0] S_DRAIN = 4'd5;	/* wait for every response */
 
-	(* keep = "true", dont_touch = "true" *) reg [3:0] state;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] fail_rep;
+	reg [3:0] state;
+	reg [15:0] fail_rep;
 	wire fail = fail_rep[0];
-	(* keep = "true", dont_touch = "true" *) reg fail_px_r, fail_q_r;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [5:0]  fail_q_r_tree;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [63:0] fail_q_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [4:0]  r_st_clip_sl, r_st_rcalc1_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [15:0] r_st_clip1_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [9:0]  r_st_start_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [2:0]  r_st_rcalc_sl, r_st_rstep_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [11:0] r_st_rcalc2_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [3:0]  r_st_rissue_sl;
-	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg        r_st_mul_sl;
+	reg fail_px_r, fail_q_r;
+	reg [5:0]  fail_q_r_tree;
+	reg [63:0] fail_q_sl;
+	reg [4:0]  r_st_clip_sl, r_st_rcalc1_sl;
+	reg [15:0] r_st_clip1_sl;
+	reg [9:0]  r_st_start_sl;
+	reg [2:0]  r_st_rcalc_sl, r_st_rstep_sl;
+	reg [11:0] r_st_rcalc2_sl;
+	reg [3:0]  r_st_rissue_sl;
+	reg        r_st_mul_sl;
 
 	reg [16:0] x0, y0, x1, y1;
 	reg        r_empty;
@@ -328,9 +328,9 @@ module atg_blt_rsv #(
 	wire rsp_wr = rsp_valid && rsp_write;
 
 	/* Replicate stop/psl/m_tiled inputs to px via local FFs; slice q_wdata/q_be/q_line enables. */
-	(* keep = "true", dont_touch = "true" *) reg [3:0] q_valid_r;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] q_valid_t;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] q_valid_sl;
+	reg [3:0] q_valid_r;
+	reg [7:0] q_valid_t;
+	reg [31:0] q_valid_sl;
 
 	atg_blt_rsv_px #(
 		.ADDR_W(ADDR_W),

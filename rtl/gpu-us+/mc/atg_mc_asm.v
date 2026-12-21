@@ -76,14 +76,14 @@ module atg_mc_asm #(
 `ifdef SYNTH_KINTEX7
 	wire [2:0] tv_g, hdr_g;
 	wire [1:0] full_g;
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tv0  (.I0(t_valid), .O(tv_g[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tv1  (.I0(t_valid), .O(tv_g[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_tv2  (.I0(t_valid), .O(tv_g[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_hdr0 (.I0(hdr),     .O(hdr_g[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_hdr1 (.I0(hdr),     .O(hdr_g[1]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_hdr2 (.I0(hdr),     .O(hdr_g[2]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl0  (.I0(full),    .O(full_g[0]));
-	(* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'h2)) u_fl1  (.I0(full),    .O(full_g[1]));
+	LUT1 #(.INIT(2'h2)) u_tv0  (.I0(t_valid), .O(tv_g[0]));
+	LUT1 #(.INIT(2'h2)) u_tv1  (.I0(t_valid), .O(tv_g[1]));
+	LUT1 #(.INIT(2'h2)) u_tv2  (.I0(t_valid), .O(tv_g[2]));
+	LUT1 #(.INIT(2'h2)) u_hdr0 (.I0(hdr),     .O(hdr_g[0]));
+	LUT1 #(.INIT(2'h2)) u_hdr1 (.I0(hdr),     .O(hdr_g[1]));
+	LUT1 #(.INIT(2'h2)) u_hdr2 (.I0(hdr),     .O(hdr_g[2]));
+	LUT1 #(.INIT(2'h2)) u_fl0  (.I0(full),    .O(full_g[0]));
+	LUT1 #(.INIT(2'h2)) u_fl1  (.I0(full),    .O(full_g[1]));
 
 	localparam NSLICE = (LINE_BYTES * 8) / 16;
 	wire [NSLICE-1:0] head_en_b, data_en_b;
@@ -93,12 +93,12 @@ module atg_mc_asm #(
 			localparam HGRP = (gs >= 11) ? 2 : ((gs >= 5) ? 1 : 0);
 			localparam FGRP = (gs >= 8) ? 1 : 0;
 			/* head_en = t_valid && !hdr && !full in 1 LUT4 */
-			(* DONT_TOUCH = "TRUE" *) LUT4 #(.INIT(16'h0002)) u_he (
+			LUT4 #(.INIT(16'h0002)) u_he (
 				.I0(tv_g[HGRP]), .I1(full_g[FGRP]), .I2(1'b0), .I3(hdr_g[HGRP]),
 				.O(head_en_b[gs])
 			);
 			/* data_en = t_valid && hdr in 1 LUT2 (full is always 0 when hdr is 1) */
-			(* DONT_TOUCH = "TRUE" *) LUT2 #(.INIT(4'h8)) u_de (
+			LUT2 #(.INIT(4'h8)) u_de (
 				.I0(tv_g[HGRP]), .I1(hdr_g[HGRP]), .O(data_en_b[gs])
 			);
 			always @(posedge clk) begin
@@ -179,9 +179,9 @@ module atg_mc_asm #(
 	localparam integer TOP_SZ = 4;
 	localparam integer N_TOP  = (N_GRP + TOP_SZ - 1) / TOP_SZ;
 
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0] hdr_t, full_t;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] hdr_g, full_g;
-	(* keep = "true", dont_touch = "true" *) reg [NSL-1:0]   hdr_sl, full_sl;
+	reg [N_TOP-1:0] hdr_t, full_t;
+	reg [N_GRP-1:0] hdr_g, full_g;
+	reg [NSL-1:0]   hdr_sl, full_sl;
 
 	wire [N_TOP-1:0] t_he, t_de, t_he_l, t_he_nl, t_take, t_clr;
 	wire [N_GRP-1:0] g_he, g_de, g_he_l, g_he_nl, g_take, g_clr;

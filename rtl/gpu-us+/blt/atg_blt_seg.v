@@ -767,14 +767,14 @@ module atg_blt_seg #(
 	assign seg_co_unused[6] = pe_c1 ? pe_c21 : pe_c20;
 	assign cs_co_unused = {cs_b3_dummy, pe_c21, pe_c20, 1'b0};
 
-	(* keep = "true" *) wire [US-1:0] p0_0, p0_1, p0_2, p0_3;
+	wire [US-1:0] p0_0, p0_1, p0_2, p0_3;
 	genvar g_p0;
 	generate
 		for (g_p0 = 0; g_p0 < US; g_p0 = g_p0 + 1) begin : g_p0_bufs
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_p0_0 (.I0(p0[g_p0]), .O(p0_0[g_p0]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_p0_1 (.I0(p0[g_p0]), .O(p0_1[g_p0]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_p0_2 (.I0(p0[g_p0]), .O(p0_2[g_p0]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_p0_3 (.I0(p0[g_p0]), .O(p0_3[g_p0]));
+			LUT1 #(.INIT(2'b10)) u_p0_0 (.I0(p0[g_p0]), .O(p0_0[g_p0]));
+			LUT1 #(.INIT(2'b10)) u_p0_1 (.I0(p0[g_p0]), .O(p0_1[g_p0]));
+			LUT1 #(.INIT(2'b10)) u_p0_2 (.I0(p0[g_p0]), .O(p0_2[g_p0]));
+			LUT1 #(.INIT(2'b10)) u_p0_3 (.I0(p0[g_p0]), .O(p0_3[g_p0]));
 		end
 	endgenerate
 	wire [NUM_BE_GRP-1:0] pend_hi_gt, pend_hi_eq;
@@ -783,10 +783,10 @@ module atg_blt_seg #(
 	genvar gp3;
 	generate
 		for (gp3 = 0; gp3 < 3; gp3 = gp3 + 1) begin : g_pend_lo_buf
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pl0 (.I0(p_end[gp3]), .O(pend_lo_0[gp3]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pl1 (.I0(p_end[gp3]), .O(pend_lo_1[gp3]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pl2 (.I0(p_end[gp3]), .O(pend_lo_2[gp3]));
-			(* dont_touch = "true" *) LUT1 #(.INIT(2'b10)) u_pl3 (.I0(p_end[gp3]), .O(pend_lo_3[gp3]));
+			LUT1 #(.INIT(2'b10)) u_pl0 (.I0(p_end[gp3]), .O(pend_lo_0[gp3]));
+			LUT1 #(.INIT(2'b10)) u_pl1 (.I0(p_end[gp3]), .O(pend_lo_1[gp3]));
+			LUT1 #(.INIT(2'b10)) u_pl2 (.I0(p_end[gp3]), .O(pend_lo_2[gp3]));
+			LUT1 #(.INIT(2'b10)) u_pl3 (.I0(p_end[gp3]), .O(pend_lo_3[gp3]));
 		end
 	endgenerate
 	genvar gb;
@@ -840,7 +840,7 @@ module atg_blt_seg #(
 	assign seg_co_unused[6] = pe_c1 ? pe_c21 : pe_c20;
 	assign cs_co_unused = {cs_b3_dummy, pe_c21, pe_c20, 1'b0};
 
-	(* keep = "true" *) wire [US-1:0] p0_0, p0_1, p0_2, p0_3;
+	wire [US-1:0] p0_0, p0_1, p0_2, p0_3;
 	genvar g_p0;
 	generate
 		for (g_p0 = 0; g_p0 < US; g_p0 = g_p0 + 1) begin : g_p0_bufs

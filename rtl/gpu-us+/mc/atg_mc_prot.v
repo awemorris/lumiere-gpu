@@ -172,10 +172,10 @@ module atg_mc_prot #(
 	wire [GW:0] g1_w = lim_up[ADDR_W:12];
 
 	reg [GW-1:0] g0_r;
-	(* keep = "true", dont_touch = "true" *) reg [GW-1:0] g0_plb_r;
+	reg [GW-1:0] g0_plb_r;
 	reg [GW:0] g1_r;
 	reg [ADDR_W-1:0] tbase_s1, tbase_r;
-	(* keep = "true", dont_touch = "true" *) reg [ADDR_W-1:0] tbase_w_r;
+	reg [ADDR_W-1:0] tbase_w_r;
 	reg [LA_W:0] tbase_line_ceil_r;
 	reg tb_on_s1, tb_on_r;
 	reg [GW:0] g_diff_s2;
@@ -398,8 +398,8 @@ module atg_mc_prot #(
 			lim_up, tgran, tend, lim_up_co, g_diff_bo, tgran_co, tend_co, aperture_base[11:0]};
 	end else begin : g_prot_en
 
-	(* keep = "true", dont_touch = "true" *) reg [12:0] flush_r0;
-	(* keep = "true", dont_touch = "true" *) reg [41:0] flush_r;
+	reg [12:0] flush_r0;
+	reg [41:0] flush_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			flush_r0 <= 13'd0;
@@ -448,10 +448,10 @@ module atg_mc_prot #(
 
 	reg s1c_v, s1c_src_p, s1c_p_err, s1c_cap;
 	reg [5:0] s1c_slot;
-	(* keep = "true", dont_touch = "true" *) reg s1c_cap_m, s1c_cap_gw, s1c_cap_gw_u, s1c_sp_d, s1c_perr_u;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] s1c_rng_c;
+	reg s1c_cap_m, s1c_cap_gw, s1c_cap_gw_u, s1c_sp_d, s1c_perr_u;
+	reg [3:0] s1c_rng_c;
 	reg s1c_ok_r, s1c_ref_r, s1c_miss_r;
-	(* keep = "true", dont_touch = "true" *) reg s1c_miss_gw_r, s1c_miss_gw_u_r;
+	reg s1c_miss_gw_r, s1c_miss_gw_u_r;
 	reg [7:0] s1c_b;
 	reg s1c_hit, s1c_cam;
 
@@ -470,25 +470,25 @@ module atg_mc_prot #(
 	reg j2_ref_r;
 	reg j2_miss_r;
 	reg j2_go_axi_r, j2_go_bad_r, j2_go_walk_r, j2_go_j2p_r;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] j2_miss_q, j2_go_axi_q, j2_go_bad_q, j2_go_walk_q, j2_go_j2p_q;
+	reg [2:0] j2_miss_q, j2_go_axi_q, j2_go_bad_q, j2_go_walk_q, j2_go_j2p_q;
 
 	/* Replicated control FFs keeping arbiter/mux cone fanout <= 14 */
-	(* keep = "true", dont_touch = "true" *) reg [27:0] p_v_c;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  j_v_c;
-	(* keep = "true", dont_touch = "true" *) reg [34:0] j2_v_c;
-	(* keep = "true", dont_touch = "true" *) reg [8:0]  p_walk_c;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] s1a_v_c, s1b_v_c;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] s1c_v_c;
-	(* keep = "true", dont_touch = "true" *) reg [8:0]  s1a_sp_c, s1b_sp_c, s1c_sp_c, j2_sp_c;
-	(* keep = "true", dont_touch = "true" *) reg        s1b_sp_b, s1c_sp_b;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] s1c_sp_grp;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] chg_prev_c, p_stale_c, w_hld_go_c;
-	(* keep = "true", dont_touch = "true" *) reg       chg_rev_qb, chg_rev_qc, chg_rev_qd;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] inv_v_r1_c, gw_v_r_c;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] d_go_c, d_bad_c, d_yield_q;
+	reg [27:0] p_v_c;
+	reg [7:0]  j_v_c;
+	reg [34:0] j2_v_c;
+	reg [8:0]  p_walk_c;
+	reg [11:0] s1a_v_c, s1b_v_c;
+	reg [15:0] s1c_v_c;
+	reg [8:0]  s1a_sp_c, s1b_sp_c, s1c_sp_c, j2_sp_c;
+	reg        s1b_sp_b, s1c_sp_b;
+	reg [N_GRP-1:0] s1c_sp_grp;
+	reg [7:0] chg_prev_c, p_stale_c, w_hld_go_c;
+	reg       chg_rev_qb, chg_rev_qc, chg_rev_qd;
+	reg [3:0] inv_v_r1_c, gw_v_r_c;
+	reg [2:0] d_go_c, d_bad_c, d_yield_q;
 	reg [LB-1:0] a_data_q0, a_data_q1;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] j_cap_m;
-	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0] j_cap_s;
+	reg [3:0] j_cap_m;
+	reg [N_SL-1:0] j_cap_s;
 
 	wire [7:0] a_client = a_head[19:12];
 	wire [7:0] j_client = j_head[19:12];
@@ -559,14 +559,14 @@ module atg_mc_prot #(
 	wire w_err_eff  = w_hld_v ? w_hld_err : w_error;
 
 	/* Replicated slice-tree enable & select signals for wide datapaths (FF/gate FO <= 16) */
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] d_r_v_g, ad_r_v_g, j_v_g, p_v_g, w_hld_v_g, w_hld_m_g;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] sel_j2_g, sel_j2p_g, sel_j2_hg, sel_j2p_hg;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] flush_ga, flush_gb, flush_gc, flush_gd;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] flush_ge, flush_gf, flush_gg, flush_gh;
-	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0]  d_r_v_sl, ad_r_v_sl, p_v_sl, w_hld_v_sl, w_hld_m_sl;
-	(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0]  sel_d_sl, sel_j2_sl, sel_j2p_sl;
-	(* keep = "true", dont_touch = "true" *) reg [N_HD_SL-1:0] d_r_v_hd, ad_r_v_hd, j_v_hd, p_v_hd;
-	(* keep = "true", dont_touch = "true" *) reg [N_HD_SL-1:0] sel_d_hd, sel_j2_hd, sel_j2p_hd;
+	reg [N_GRP-1:0] d_r_v_g, ad_r_v_g, j_v_g, p_v_g, w_hld_v_g, w_hld_m_g;
+	reg [N_GRP-1:0] sel_j2_g, sel_j2p_g, sel_j2_hg, sel_j2p_hg;
+	reg [N_GRP-1:0] flush_ga, flush_gb, flush_gc, flush_gd;
+	reg [N_GRP-1:0] flush_ge, flush_gf, flush_gg, flush_gh;
+	reg [N_SL-1:0]  d_r_v_sl, ad_r_v_sl, p_v_sl, w_hld_v_sl, w_hld_m_sl;
+	reg [N_SL-1:0]  sel_d_sl, sel_j2_sl, sel_j2p_sl;
+	reg [N_HD_SL-1:0] d_r_v_hd, ad_r_v_hd, j_v_hd, p_v_hd;
+	reg [N_HD_SL-1:0] sel_d_hd, sel_j2_hd, sel_j2p_hd;
 
 	wire [LB-1:0] w_rdata_eff;
 	genvar gw_sl;
@@ -761,8 +761,8 @@ module atg_mc_prot #(
 	localparam integer U_W = 16 + RW;
 	localparam integer U_SL_W = 12;
 	localparam integer N_U_SL = (U_W + U_SL_W - 1) / U_SL_W;
-	(* keep = "true", dont_touch = "true" *) reg [N_WL_SL-1:0] dr_vw_l, j2_gw_l;
-	(* keep = "true", dont_touch = "true" *) reg [N_U_SL-1:0]  dr_vw_u, j2_gw_u;
+	reg [N_WL_SL-1:0] dr_vw_l, j2_gw_l;
+	reg [N_U_SL-1:0]  dr_vw_u, j2_gw_u;
 	wire [LA_W-1:0] g_line_mux_w;
 	wire [U_W-1:0]  g_user_mux_w;
 	wire [U_W-1:0]  g_user_nom = {g_head_w[20 +: RW], g_head_w[19:4]};

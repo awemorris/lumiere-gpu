@@ -8,7 +8,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
+
 module atg_blt_skid #(
 	parameter W = 32
 ) (
@@ -34,16 +34,16 @@ module atg_blt_skid #(
 	localparam integer TOP_SZ  = 4;
 	localparam integer N_TOP   = (N_GRP + TOP_SZ - 1) / TOP_SZ;
 
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0]   skid_valid_t;
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0]   out_valid_t;
-	(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0]   in_ready_t;
+	reg [N_TOP-1:0]   skid_valid_t;
+	reg [N_TOP-1:0]   out_valid_t;
+	reg [N_TOP-1:0]   in_ready_t;
 
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0]   skid_valid_g;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0]   out_valid_g;
-	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0]   in_ready_g;
+	reg [N_GRP-1:0]   skid_valid_g;
+	reg [N_GRP-1:0]   out_valid_g;
+	reg [N_GRP-1:0]   in_ready_g;
 
-	(* keep = "true", dont_touch = "true" *) reg [SKID_SL-1:0] skid_valid_sl;
-	(* keep = "true", dont_touch = "true" *) reg [SKID_SL-1:0] in_ready_sl;
+	reg [SKID_SL-1:0] skid_valid_sl;
+	reg [SKID_SL-1:0] in_ready_sl;
 
 	reg skid_valid;
 	reg [W-1:0] r_out_data;
@@ -253,9 +253,9 @@ module atg_blt_skid #(
 			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
 
 `ifdef SYNTH_KINTEX7
-			(* keep = "true", dont_touch = "true" *) wire ld_out_b;
-			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
-			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			LUT4 #(.INIT(16'hF0C4)) u_ldo (
 				.I0(out_valid),
 				.I1(in_valid),
@@ -272,9 +272,9 @@ module atg_blt_skid #(
 			);
 			LUT1 #(.INIT(2'b10)) u_skv (.I0(skid_valid), .O(sk_valid_b));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *) wire ld_out_b;
-			(* keep = "true", dont_touch = "true" *) wire ld_skid_b;
-			(* keep = "true", dont_touch = "true" *) wire sk_valid_b;
+			wire ld_out_b;
+			wire ld_skid_b;
+			wire sk_valid_b;
 			LUT4 #(.INIT(16'hF0C4)) u_ldo (
 				.I0(out_valid),
 				.I1(in_valid),

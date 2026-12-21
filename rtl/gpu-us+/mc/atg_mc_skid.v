@@ -48,22 +48,22 @@ module atg_mc_skid #(
 	assign out_data = out_data_r;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_TOP-1:0]  flush_t_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_QUAD-1:0] flush_q_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_GRP-1:0]  flush_g_q;
 
 	generate
 		if (USE_Q != 0) begin : g_fl_pre
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			(* keep = "true", dont_touch = "true" *)
+			
 `endif
 			reg [4:0] flush_p_q;
 			localparam integer T_GRP = N_GRP / 3;
@@ -98,23 +98,23 @@ module atg_mc_skid #(
 	endgenerate
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg               in_ready_ext_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
 

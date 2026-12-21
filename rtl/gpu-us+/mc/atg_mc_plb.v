@@ -75,27 +75,27 @@ module atg_mc_plb #(
 	localparam integer N_DSL_GRP = (N_DATA_SL + DSL_GRP_SZ - 1) / DSL_GRP_SZ;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB*TAGW-1:0]      lk_tag_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_DSL_GRP*TAGW-1:0] lk_tag_dsl_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB*2-1:0]         lk_blo_lo_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB*2-1:0]         lk_blo_hi_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB*WPL-1:0]       lk_dec_lo_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB*WPL-1:0]       lk_dec_hi_r;
 
@@ -131,7 +131,7 @@ module atg_mc_plb #(
 
 	/* Sliced match registers for full-line data output (<= 8 bits per slice) */
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_DATA_SL*PLB-1:0] pl_match_dsl_r;
 
@@ -221,7 +221,7 @@ module atg_mc_plb #(
 
 	localparam integer N_INV_REP = (PLB + 1) * 2 + 1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_INV_REP-1:0] inv_v_s0;
 	reg [GW-1:0] inv_g_s0;
@@ -399,15 +399,15 @@ module atg_mc_plb #(
 	localparam integer TAGW_HI    = TAGW - TAGW_LO;
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_FTOP:0]      fill_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_FTOP_DE-1:0] fill_de_s0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg                 fill_de_tag_s0;
 	reg [TAGW-1:0] fill_tag_s0;
@@ -430,15 +430,15 @@ module atg_mc_plb #(
 	end
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB-1:0] rr_hot_tag_lo;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [PLB-1:0] rr_hot_tag_hi;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_FILL_SL*PLB-1:0] rr_hot_sl;
 	integer k;

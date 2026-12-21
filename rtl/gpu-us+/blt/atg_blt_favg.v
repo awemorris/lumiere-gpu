@@ -52,41 +52,41 @@ module atg_blt_favg (
 		FH0 = 4'd4, FH1 = 4'd5, FH2 = 4'd6, FH3 = 4'd7, COMMIT = 4'd8, OUT = 4'd9;
 	localparam [31:0] ONE = 32'h3F800000, QUARTER = 32'h3E800000;
 
-	(* keep = "true", dont_touch = "true" *) reg [3:0] st, st_out_r;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] st_idle_sin;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_clr_out;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_out_e_sel, r_out_h_sel;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  r_out_w_sel, r_out_a_sel;
-	(* keep = "true", dont_touch = "true" *) reg        r_out_commit_e, r_out_commit_h, r_out_commit_w;
+	reg [3:0] st, st_out_r;
+	reg [31:0] st_idle_sin;
+	reg [15:0] r_clr_out;
+	reg [15:0] r_out_e_sel, r_out_h_sel;
+	reg [3:0]  r_out_w_sel, r_out_a_sel;
+	reg        r_out_commit_e, r_out_commit_h, r_out_commit_w;
 	reg [511:0] s_in;
-	(* keep = "true", dont_touch = "true" *) reg [2:0] m_fmt, m_fmt_c, m_psl, m_psl_c;
+	reg [2:0] m_fmt, m_fmt_c, m_psl, m_psl_c;
 	reg [2:0] m_n;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] p, p_c;		/* the pixel */
-	(* keep = "true", dont_touch = "true" *) reg [2:0] j, j_c, j_a, j_c_i;		/* its channel */
-	(* keep = "true", dont_touch = "true" *) reg [1:0] step, step_c, step_i, step_f0, step_f1, step_s;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] step_fa_rep;
+	reg [1:0] p, p_c;		/* the pixel */
+	reg [2:0] j, j_c, j_a, j_c_i;		/* its channel */
+	reg [1:0] step, step_c, step_i, step_f0, step_f1, step_s;
+	reg [7:0] step_fa_rep;
 	reg [4:0] fma_wait;
 	reg [31:0] r01, r23, sm, r_final;
 	reg [31:0] r_fa, r_fb, r_fc;
 	reg        r_fa_nrm;
 	reg [31:0] r_dec_a, r_dec_c;
 	reg [127:0] r_xa_128, r_xc_128;
-	(* max_fanout = 16 *) reg [31:0] r_xa, r_xc;
-	(* dont_touch = "true" *) reg [31:0] r_srgb_a_rom, r_srgb_c_rom;
-	(* dont_touch = "true" *) reg [31:0] r_srgb_a, r_srgb_c;
+	reg [31:0] r_xa, r_xc;
+	reg [31:0] r_srgb_a_rom, r_srgb_c_rom;
+	reg [31:0] r_srgb_a, r_srgb_c;
 	reg [39:0] aq_s_r, aq_c_r;
 	reg [31:0] aq_r;
 	reg        r_ha_exp_sp0, r_ha_zero0, r_ha_sign0, r_hc_exp_sp0, r_hc_zero0, r_hc_sign0;
 	reg [9:0]  r_ha_man0, r_hc_man0;
 	reg [3:0]  r_ha_lz0, r_hc_lz0;
 	reg [4:0]  r_ha_exp0, r_hc_exp0;
-	(* equivalent_register_removal = "no" *) reg [15:0] ca_sl_rep, cc_sl_rep;
-	(* keep = "true", dont_touch = "true" *) reg [31:0] ia_s_rep, ic_s_rep;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] ia_h_ra_rep, ia_h_rb_rep, ic_h_ra_rep, ic_h_rb_rep;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] ia_f_ra, ia_f_rb, ia_f_rc, ia_f_rd;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] ic_f_ra, ic_f_rb, ic_f_rc, ic_f_rd;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] ia_f_ra2, ia_f_rb2, ia_f_rc2, ia_f_rd2;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] ic_f_ra2, ic_f_rb2, ic_f_rc2, ic_f_rd2;
+	reg [15:0] ca_sl_rep, cc_sl_rep;
+	reg [31:0] ia_s_rep, ic_s_rep;
+	reg [11:0] ia_h_ra_rep, ia_h_rb_rep, ic_h_ra_rep, ic_h_rb_rep;
+	reg [3:0] ia_f_ra, ia_f_rb, ia_f_rc, ia_f_rd;
+	reg [3:0] ic_f_ra, ic_f_rb, ic_f_rc, ic_f_rd;
+	reg [3:0] ia_f_ra2, ia_f_rb2, ia_f_rc2, ia_f_rd2;
+	reg [3:0] ic_f_ra2, ic_f_rb2, ic_f_rc2, ic_f_rd2;
 	reg [2:0] cpp_last_r, n_last_r;
 
 	/* The pixel's bytes, 2^psl in 5 bits (0 from 32 bytes), by table. */
@@ -263,9 +263,9 @@ module atg_blt_favg (
 
 	reg        fh0_sign_r, fh0_ef_r, fh0_mnz_r, fh0_ge113_r, fh0_gt142_r, fh0_le101_r;
 	reg [11:0] fh0_q_r;
-	(* keep = "true", dont_touch = "true" *) reg [74:0] fh0_sh_rep;
-	(* keep = "true", dont_touch = "true" *) reg [29:0] fh0_sh1_rep;
-	(* keep = "true", dont_touch = "true" *) reg [4:0]  fh0_sh1_rc;
+	reg [74:0] fh0_sh_rep;
+	reg [29:0] fh0_sh1_rep;
+	reg [4:0]  fh0_sh1_rc;
 	wire [7:0] fh_ex_w;
 	wire [14:0] fh_ds_lo_w;
 	wire [23:0] fh_hi_w;

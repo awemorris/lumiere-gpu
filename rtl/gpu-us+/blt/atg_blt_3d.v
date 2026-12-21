@@ -68,23 +68,23 @@ module atg_blt_3d #(
 	localparam [3:0] S_STEP      = 4'd6;
 	localparam [3:0] S_DONE      = 4'd7;
 
-	(* keep = "true", dont_touch = "true" *) reg [3:0] state, state_b, state_c, state_d;
-	(* keep = "true", dont_touch = "true" *) reg st_idle_r;
-	(* keep = "true", dont_touch = "true" *) reg [5:0] st_idle_g;
-	(* keep = "true", dont_touch = "true" *) reg [23:0] st_idle_sl;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] st_init_sl;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_GRP-1:0] st_rd_rsp_g;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SL-1:0]  st_rd_rsp_sl;
-	(* keep = "true", dont_touch = "true" *) reg [6:0]         st_rd_rsp_step;
-	(* keep = "true", dont_touch = "true" *) reg [NUM_SL-1:0]  wr_load_sl;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] st_rd_req_line_sl, st_wr_req_line_sl;
-	(* keep = "true", dont_touch = "true" *) reg [BE_SL-1:0] st_rd_req_be_sl, st_wr_req_be_sl;
-	(* keep = "true", dont_touch = "true" *) reg [47:0] st_step_sl;
-	(* keep = "true", dont_touch = "true" *) reg [7:0] st_rd_req_cnt;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] st_wr_req_op;
-	(* keep = "true", dont_touch = "true" *) reg st_wr_rsp_r;
-	(* keep = "true", dont_touch = "true" *) reg st_step_xc_lo, st_step_xc_hi, st_step_yc_lo, st_step_yc_hi, st_step_zc_lo, st_step_zc_hi;
-	(* keep = "true", dont_touch = "true" *) reg st_idle_xc_lo, st_idle_xc_hi, st_idle_yc_lo, st_idle_yc_hi, st_idle_zc_lo, st_idle_zc_hi;
+	reg [3:0] state, state_b, state_c, state_d;
+	reg st_idle_r;
+	reg [5:0] st_idle_g;
+	reg [23:0] st_idle_sl;
+	reg [15:0] st_init_sl;
+	reg [NUM_GRP-1:0] st_rd_rsp_g;
+	reg [NUM_SL-1:0]  st_rd_rsp_sl;
+	reg [6:0]         st_rd_rsp_step;
+	reg [NUM_SL-1:0]  wr_load_sl;
+	reg [3:0] st_rd_req_line_sl, st_wr_req_line_sl;
+	reg [BE_SL-1:0] st_rd_req_be_sl, st_wr_req_be_sl;
+	reg [47:0] st_step_sl;
+	reg [7:0] st_rd_req_cnt;
+	reg [15:0] st_wr_req_op;
+	reg st_wr_rsp_r;
+	reg st_step_xc_lo, st_step_xc_hi, st_step_yc_lo, st_step_yc_hi, st_step_zc_lo, st_step_zc_hi;
+	reg st_idle_xc_lo, st_idle_xc_hi, st_idle_yc_lo, st_idle_yc_hi, st_idle_zc_lo, st_idle_zc_hi;
 
 	// Request parameters (no async reset on wide datapath; loaded cleanly in S_IDLE)
 	reg [31:0] r_src_row_stride, r_dst_row_stride;
@@ -94,13 +94,13 @@ module atg_blt_3d #(
 	// 3D loop counters & incremental address pointers
 	reg [15:0] z_cnt, y_cnt, x_cnt;
 	reg [15:0] r_x_next, r_y_next, r_z_next;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_x_next_b, r_y_next_b, r_z_next_b, r_x_next_c, r_y_next_c;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_step_x_wr, r_step_y_wr;
-	(* keep = "true", dont_touch = "true" *) reg [11:0] r_step_x_st, r_step_y_st, r_step_z_st;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]  r_step_x_y, r_step_y_y;
-	(* keep = "true", dont_touch = "true" *) reg        r_step_x, r_step_y, r_step_z_lo, r_step_z_hi;
-	(* keep = "true", dont_touch = "true" *) reg        r_step_x_xc_lo, r_step_x_xc_hi, r_step_x_yc_lo, r_step_x_yc_hi, r_step_y_yc_lo, r_step_y_yc_hi;
-	(* keep = "true", dont_touch = "true" *) reg        r_step_x_zc_lo, r_step_y_zc_lo, r_step_x_zc_hi, r_step_y_zc_hi;
+	reg [15:0] r_x_next_b, r_y_next_b, r_z_next_b, r_x_next_c, r_y_next_c;
+	reg [15:0] r_step_x_wr, r_step_y_wr;
+	reg [11:0] r_step_x_st, r_step_y_st, r_step_z_st;
+	reg [3:0]  r_step_x_y, r_step_y_y;
+	reg        r_step_x, r_step_y, r_step_z_lo, r_step_z_hi;
+	reg        r_step_x_xc_lo, r_step_x_xc_hi, r_step_x_yc_lo, r_step_x_yc_hi, r_step_y_yc_lo, r_step_y_yc_hi;
+	reg        r_step_x_zc_lo, r_step_y_zc_lo, r_step_x_zc_hi, r_step_y_zc_hi;
 	reg [31:0] cur_src_addr, y_base_src, z_base_src;
 	reg [31:0] cur_dst_addr, y_base_dst, z_base_dst;
 	reg [31:0] r_src_op_a, r_src_op_b, r_dst_op_a, r_dst_op_b;

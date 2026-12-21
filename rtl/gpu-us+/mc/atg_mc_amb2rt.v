@@ -88,7 +88,7 @@ module atg_mc_amb2rt #(
 	wire [FW-1:0] hdr_padded = {{(FW - EXTHW){1'b0}}, header};
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	(* keep = "true", dont_touch = "true" *)
+	
 `endif
 	reg [N_DPX-1:0] dp_x;
 	wire [N_DPX-1:0] go_x, fire_x;
