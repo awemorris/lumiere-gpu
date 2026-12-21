@@ -471,6 +471,12 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    NIR_PASS(_, nir, nir_lower_explicit_io,
             nir_var_mem_ubo | nir_var_mem_ssbo,
             nir_address_format_32bit_index_offset);
+   /* Each uniform loaded where it is first used, not all at the start:
+    * a shader that loads all of a block first (Zink's fixed-function
+    * lighting loads about 50) otherwise keeps them all in registers. */
+   NIR_PASS(_, nir, nir_opt_move,
+            nir_move_load_ubo | nir_move_load_input | nir_move_const_undef |
+            nir_move_comparisons | nir_move_copies | nir_move_alu);
    NIR_PASS(_, nir, nir_lower_robust_access, robust_access_filter, NULL);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_ubo_ssbo_to_global,
             nir_metadata_control_flow, (void *)o);
@@ -497,6 +503,9 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    NIR_PASS(_, nir, nir_opt_algebraic_late);
    optimize(nir);
 
+   NIR_PASS(_, nir, nir_opt_move,
+            nir_move_const_undef | nir_move_comparisons | nir_move_copies |
+            nir_move_alu);
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_opt_dce);
    nir_index_ssa_defs(nir_shader_get_entrypoint(nir));
