@@ -325,12 +325,14 @@ gsi1_buffer_address(
 	const struct gsi1_binding *binding,
 	uint32_t offset,
 	int clamp,
-	uint32_t *address)
+	uint32_t *address,
+	uint32_t *valid)
 {
 	uint32_t base;
 	uint32_t bytes;
 	uint32_t dynamic;
 	uint32_t reg;
+	uint32_t valid_mask = GSI1_NO_OPERAND;
 	int error;
 
 	/* Takes the scratch register of the address. */
@@ -356,7 +358,10 @@ gsi1_buffer_address(
 		gsi1_emit_alu(lowering, GSI1_F3_MINU, GSI1_F7_MINMAX, reg, offset, reg);
 		gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, reg, reg, -4);
 		offset = reg;
+		valid_mask = mask;
 	}
+	if (valid != NULL)
+		*valid = valid_mask;
 
 	/* The buffer's address. */
 	error = gsi1_resource_field(lowering, binding, GSI1_FIELD_BASE, &base);
@@ -791,6 +796,9 @@ lower_uniform_word(
 			return error;
 
 		if (lowering->options.robust_buffer_access != 0U || lowering->padded_active != GSI1_NO_OPERAND) {
+			uint32_t valid = GSI1_NO_OPERAND;
+			uint32_t save = GSI1_NO_OPERAND;
+
 			error = gsi1_scratch(lowering, &offset);
 			if (error != 0)
 				return error;
@@ -800,14 +808,19 @@ lower_uniform_word(
 				gsi1_emit_constant(lowering, offset, word_offset);
 				gsi1_emit_alu(lowering, GSI1_F3_ADD, GSI1_F7_BASE, offset, dyn_off, offset);
 			}
-			error = gsi1_buffer_address(lowering, binding, offset, 1, &address);
+			error = gsi1_buffer_address(lowering, binding, offset, 1, &address, &valid);
+			if (error != 0)
+				return error;
+			error = gsi1_narrow_exec(lowering, &save, valid);
 			if (error != 0)
 				return error;
 			gsi1_emit(lowering, gsi1_encode_i(GSI1_OP_LOAD, GSI1_F3_LW, dst, address, 0, 0U));
+			gsi1_restore_exec(lowering, save);
+			gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, dst, dst, valid);
 			return 0;
 		}
 
-		error = gsi1_buffer_address(lowering, binding, dyn_off, 0, &address);
+		error = gsi1_buffer_address(lowering, binding, dyn_off, 0, &address, NULL);
 		if (error != 0)
 			return error;
 		return emit_load_word_offset(lowering, dst, address, word_offset);
@@ -815,14 +828,22 @@ lower_uniform_word(
 
 	/* With robustBufferAccess the word's offset is clamped to the block like a storage buffer's. */
 	if (lowering->options.robust_buffer_access != 0U) {
+		uint32_t valid = GSI1_NO_OPERAND;
+		uint32_t save = GSI1_NO_OPERAND;
+
 		error = gsi1_scratch(lowering, &offset);
 		if (error != 0)
 			return error;
 		gsi1_emit_constant(lowering, offset, word_offset);
-		error = gsi1_buffer_address(lowering, binding, offset, 1, &address);
+		error = gsi1_buffer_address(lowering, binding, offset, 1, &address, &valid);
+		if (error != 0)
+			return error;
+		error = gsi1_narrow_exec(lowering, &save, valid);
 		if (error != 0)
 			return error;
 		gsi1_emit(lowering, gsi1_encode_i(GSI1_OP_LOAD, GSI1_F3_LW, dst, address, 0, 0U));
+		gsi1_restore_exec(lowering, save);
+		gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, dst, dst, valid);
 		return 0;
 	}
 
@@ -859,6 +880,7 @@ lower_storage(
 	uint32_t bytes;
 	uint32_t predicate;
 	uint32_t save;
+	uint32_t valid;
 	int predicated;
 	int clamp;
 	int error;
@@ -910,7 +932,8 @@ lower_storage(
 		clamp = 1;
 
 	/* The address. */
-	error = gsi1_buffer_address(lowering, binding, offset, clamp, &address);
+	valid = GSI1_NO_OPERAND;
+	error = gsi1_buffer_address(lowering, binding, offset, clamp, &address, &valid);
 	if (error != 0)
 		return error;
 
@@ -922,7 +945,7 @@ lower_storage(
 			return error;
 	}
 
-	/* The predicate (and padded active mask for stores) narrows EXEC for the access. */
+	/* The predicate (and padded active mask / size>=4 guard) narrows EXEC for the access. */
 	save = GSI1_NO_OPERAND;
 	if (predicated != 0) {
 		predicate = instruction->src[1];
@@ -937,6 +960,11 @@ lower_storage(
 		if (error != 0)
 			return error;
 	}
+	if (valid != GSI1_NO_OPERAND) {
+		error = gsi1_narrow_exec(lowering, &save, valid);
+		if (error != 0)
+			return error;
+	}
 
 	/* The access. */
 	if (instruction->op == DRV_GPU_IR_LOAD_STORAGE) {
@@ -945,8 +973,10 @@ lower_storage(
 		gsi1_emit(lowering, gsi1_encode_s(GSI1_OP_STORE, GSI1_F3_SW, address, data, 0));
 	}
 
-	/* EXEC comes back. */
+	/* EXEC comes back; clamped loads from a size-0/unbound buffer (< 4 bytes) read 0. */
 	gsi1_restore_exec(lowering, save);
+	if (instruction->op == DRV_GPU_IR_LOAD_STORAGE && valid != GSI1_NO_OPERAND)
+		gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, dst, dst, valid);
 
 	/* Succeeded: the access is lowered. */
 	return 0;
@@ -975,6 +1005,7 @@ lower_atomic(
 	uint32_t sub;
 	uint32_t sources;
 	uint32_t inside;
+	uint32_t valid;
 	int clamp;
 	int error;
 
@@ -991,6 +1022,7 @@ lower_atomic(
 	 * word.
 	 */
 	inside = GSI1_NO_OPERAND;
+	valid = GSI1_NO_OPERAND;
 	binding = NULL;
 	if (instruction->location == DRV_GPU_IR_LOCATION_SHARED) {
 		/* Shared memory is a compute program's; atoms wraps at its size, as lds and sts do. */
@@ -1018,7 +1050,7 @@ lower_atomic(
 		clamp = 0;
 		if (lowering->options.robust_buffer_access != 0U)
 			clamp = 1;
-		error = gsi1_buffer_address(lowering, binding, offset, clamp, &address);
+		error = gsi1_buffer_address(lowering, binding, offset, clamp, &address, &valid);
 		if (error != 0)
 			return error;
 	}
@@ -1058,14 +1090,21 @@ lower_atomic(
 		if (error != 0)
 			return error;
 	}
+	if (valid != GSI1_NO_OPERAND) {
+		error = gsi1_narrow_exec(lowering, &save, valid);
+		if (error != 0)
+			return error;
+	}
 
 	/* atom.op dst, (address), data[, compare]. */
 	kern_memset(&extra, 0, sizeof(extra));
 	extra.sub = sub;
 	gsi1_emit(lowering, gsi1_encode_r4(GSI1_OP_CUSTOM0, GSI1_F3_ATOM, dst, address, data, compare, &extra));
 
-	/* EXEC comes back. */
+	/* EXEC comes back; clamped atomics on a size-0/unbound buffer (< 4 bytes) yield 0. */
 	gsi1_restore_exec(lowering, save);
+	if (valid != GSI1_NO_OPERAND && dst != GSI1_NO_OPERAND)
+		gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, dst, dst, valid);
 
 	/* Succeeded: the atomic is lowered. */
 	return 0;
@@ -1341,7 +1380,8 @@ predicate_begin(
 		return error;
 
 	/* Saves EXEC and keeps the predicate's lanes. */
-	return gsi1_narrow_exec(lowering, save, condition);
+	error = gsi1_narrow_exec(lowering, save, condition);
+	return error;
 }
 
 /* Emits fence with the IR's fence bits, which are GSI1's. */

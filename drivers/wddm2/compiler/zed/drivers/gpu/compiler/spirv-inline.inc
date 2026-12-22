@@ -1001,10 +1001,20 @@ drv_gpu_spirv_inline_loop_exit(
 	if (returns->loop_left[returns->loop_count] == 0)
 		return 0;
 
-	/* A merge block whose first instruction is OpPhi cannot have a branch inserted after its OpLabel. */
+	/* A merge block whose first non-debug instruction is OpPhi cannot have a branch inserted after its OpLabel. */
 	{
 		uint32_t next = offset + (inliner->code[offset] >> 16);
 
+		while (next < function->end) {
+			uint32_t op = inliner->code[next] & 0xFFFFU;
+			uint32_t len = inliner->code[next] >> 16;
+
+			if (len == 0U)
+				break;
+			if (op != OP_LINE && op != OP_NO_LINE && op != OP_EXT_INST)
+				break;
+			next += len;
+		}
 		if (next < function->end && (inliner->code[next] & 0xFFFFU) == OP_PHI) {
 			error = drv_gpu_spirv_inline_refuse(inliner, next, "a return inside a loop whose merge block has OpPhi");
 			return error;

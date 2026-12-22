@@ -120,6 +120,7 @@ static int compile_sunk(const struct drv_gpu_shader_ir *ir, const struct ghci_gs
 static int compile_once(const struct drv_gpu_shader_ir *ir, const struct ghci_gsi1_options *options, int spill, struct ghci_gsi1_program **program, struct ghci_gsi1_diagnostic *diagnostic, int *short_of_registers);
 static int prepare(struct gsi1_lowering *lowering);
 static int group_is_padded(const struct gsi1_lowering *lowering);
+static int factor_hardware_size(uint32_t need, uint32_t unit, uint32_t hw[3]);
 static int compute_prologue(struct gsi1_lowering *lowering);
 static int allocate_tables(struct gsi1_lowering *lowering);
 static int check_instructions(struct gsi1_lowering *lowering);
@@ -1645,28 +1646,36 @@ group_is_padded(
 }
 
 /*
- * Reports whether a compute program contains any workgroup barrier.
+ * Reports whether a compute program contains any workgroup barrier inside a
+ * loop.  Barriers outside loops execute once per warp regardless of EXEC, so
+ * only barriers inside loops require keeping extra padded lanes active.
  */
 static int
-padded_uses_barrier(
+barrier_in_loop(
 	const struct drv_gpu_shader_ir *ir)
 {
+	uint32_t depth = 0U;
 	uint32_t index;
 
-	if (ir->uses_barrier != 0U)
-		return 1;
 	for (index = 0U; index < ir->instruction_count; index++) {
-		if (ir->instructions[index].op == DRV_GPU_IR_BARRIER)
+		uint32_t op = ir->instructions[index].op;
+
+		if (op == DRV_GPU_IR_LOOP_BEGIN)
+			depth++;
+		else if (op == DRV_GPU_IR_LOOP_END && depth > 0U)
+			depth--;
+		else if (op == DRV_GPU_IR_BARRIER && depth > 0U)
 			return 1;
 	}
 	return 0;
 }
 
 /*
- * Starts a padded compute program: computes lidn < workgroup_size, and either
- * switches the extra invocations off (when no workgroup barrier is used) or
- * retains the predicate in lowering->padded_active so uniform control flow
- * around barriers does not skip extra warps and deadlock.
+ * Starts a padded compute program: validates hardware workgroup factoring,
+ * computes lidn < workgroup_size, and either switches the extra invocations
+ * off (when no workgroup barrier is inside a loop) or retains the predicate in
+ * lowering->padded_active so uniform control flow around barriers does not skip
+ * extra warps and deadlock.
  */
 static int
 compute_prologue(
@@ -1679,13 +1688,29 @@ compute_prologue(
 	int padded;
 	int error;
 
+	ir = lowering->ir;
+	if (ir->stage != DRV_GPU_STAGE_COMPUTE)
+		return 0;
+
+	lowering->hw_size[0] = ir->local_size[0];
+	lowering->hw_size[1] = ir->local_size[1];
+	lowering->hw_size[2] = ir->local_size[2];
+
 	/* Only a padded group. */
 	padded = group_is_padded(lowering);
 	if (padded == 0)
 		return 0;
 
+	/* Validate padded hardware_size factoring early before lowering. */
+	{
+		uint32_t unit = lowering->options.unit_lanes;
+		uint32_t need = unit - GSI1_UNIT_WARP_LANES + 1U;
+
+		if (factor_hardware_size(need, unit, lowering->hw_size) != 0)
+			return gsi1_refuse(lowering, ENOTSUP, "padded workgroup size does not fit hardware 1023x1023x64 limit");
+	}
+
 	/* The invocations of the workgroup stay on. */
-	ir = lowering->ir;
 	invocations = (uint64_t)ir->local_size[0] * ir->local_size[1] * ir->local_size[2];
 	error = gsi1_take_register(lowering, &reg);
 	if (error != 0)
@@ -1703,7 +1728,7 @@ compute_prologue(
 		give_scratch(lowering);
 	}
 
-	if (padded_uses_barrier(ir) != 0) {
+	if (barrier_in_loop(ir) != 0) {
 		lowering->padded_active = (uint8_t)reg;
 	} else {
 		gsi1_emit_exec(lowering, GSI1_EXEC_AND, reg);
@@ -1735,6 +1760,18 @@ prepare(
 	    ir->stage != DRV_GPU_STAGE_FRAGMENT) {
 		error = gsi1_refuse(lowering, ENOTSUP, "only compute, vertex and fragment shaders are compiled");
 		return error;
+	}
+
+	/* Compute workgroup dimensions must fit {256, 256, 64} and <= 256 invocations (ghci.md 1555, 1895). */
+	if (ir->stage == DRV_GPU_STAGE_COMPUTE) {
+		uint64_t invocations = (uint64_t)ir->local_size[0] *
+			ir->local_size[1] * ir->local_size[2];
+
+		if (ir->local_size[0] > 256U || ir->local_size[1] > 256U ||
+		    ir->local_size[2] > 64U || invocations > 256U) {
+			error = gsi1_refuse(lowering, ENOTSUP, "compute workgroup size exceeds {256, 256, 64} / 256 invocations limit");
+			return error;
+		}
 	}
 
 	/* The registers of a lane: none given, or more than GSI1 has, reads as r0-r62. */
@@ -2747,9 +2784,9 @@ lower_local_id(
 		quotient = dst;
 	}
 
-	/* y: the remainder by the height, when a depth follows (the quotient is below the height otherwise). */
+	/* y: the remainder by the height, when a depth follows or padded_active is set. */
 	if (axis == 1U) {
-		if (size[2] > 1U) {
+		if (size[2] > 1U || lowering->padded_active != GSI1_NO_OPERAND) {
 			error = emit_divide_constant(lowering, dst, quotient, size[1], 1);
 			return error;
 		}
@@ -2758,9 +2795,15 @@ lower_local_id(
 		return 0;
 	}
 
-	/* z: the quotient by the height. */
+	/* z: the quotient by the height, and modulo depth when padded_active is set. */
 	if (size[1] > 1U) {
 		error = emit_divide_constant(lowering, dst, quotient, size[1], 0);
+		if (error != 0)
+			return error;
+		quotient = dst;
+	}
+	if (lowering->padded_active != GSI1_NO_OPERAND) {
+		error = emit_divide_constant(lowering, dst, quotient, size[2], 1);
 		return error;
 	}
 	if (quotient != dst)
@@ -3134,13 +3177,18 @@ lower_immediate(
 	if (known == 0)
 		return 0;
 
-	/* A product takes the immediate form only as a shift by a power of two (5-bit shamt). */
+	/* A product takes the immediate form only as a shift by a power of two (5-bit shamt); shifts mask to 5 bits. */
 	shift = 0U;
 	if (instruction->op == DRV_GPU_IR_IMUL) {
 		if (constant == 0U || (constant & (constant - 1U)) != 0U)
 			return 0;
 		while ((1U << shift) != constant)
 			shift++;
+		immediate = 0;
+	} else if (instruction->op == DRV_GPU_IR_SHL ||
+		   instruction->op == DRV_GPU_IR_SHR ||
+		   instruction->op == DRV_GPU_IR_ASR) {
+		shift = constant & 31U;
 		immediate = 0;
 	} else {
 		/* The immediate: the constant, negated for a subtraction. */
@@ -3175,16 +3223,14 @@ lower_immediate(
 		gsi1_emit_alu_immediate(lowering, GSI1_F3_XOR, dst, a, (int32_t)immediate);
 		break;
 	case DRV_GPU_IR_SHL:
-		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, a, constant));
-		break;
 	case DRV_GPU_IR_IMUL:
 		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, a, shift));
 		break;
 	case DRV_GPU_IR_SHR:
-		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, a, constant));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, a, shift));
 		break;
 	default:
-		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_ALT, dst, a, constant));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_ALT, dst, a, shift));
 		break;
 	}
 
@@ -3715,7 +3761,8 @@ resolve_branches(
  */
 /*
  * Factors a padded compute workgroup size in [need, unit] into hw[3] with
- * each axis <= 1023; returns 0 on success or -1 if no valid factoring exists.
+ * hw[0], hw[1] <= 1023 and hw[2] <= 64 (ghci.md 1555); returns 0 on success
+ * or -1 if no valid factoring exists.
  */
 static int
 factor_hardware_size(
@@ -3751,7 +3798,7 @@ factor_hardware_size(
 				break;
 			}
 		}
-		if (rem <= 1023U) {
+		if (rem <= 64U) {
 			hw[0] = x;
 			hw[1] = y;
 			hw[2] = rem;
@@ -3767,7 +3814,6 @@ build_program(
 	struct ghci_gsi1_program *program)
 {
 	const struct drv_gpu_shader_ir *ir;
-	uint32_t hw_size[3];
 	uint32_t *words;
 	uint32_t total;
 	uint32_t index;
@@ -3775,20 +3821,6 @@ build_program(
 
 	/* Names the module being written. */
 	ir = lowering->ir;
-
-	/* Validate padded compute hardware_size factoring before allocating program words. */
-	if (ir->stage == DRV_GPU_STAGE_COMPUTE) {
-		hw_size[0] = ir->local_size[0];
-		hw_size[1] = ir->local_size[1];
-		hw_size[2] = ir->local_size[2];
-		if (group_is_padded(lowering) != 0) {
-			uint32_t unit = lowering->options.unit_lanes;
-			uint32_t need = unit - GSI1_UNIT_WARP_LANES + 1U;
-
-			if (factor_hardware_size(need, unit, hw_size) != 0)
-				return gsi1_refuse(lowering, ENOTSUP, "padded workgroup size does not fit hardware 1023x1023x1023 limit");
-		}
-	}
 
 	/* Allocates the code: two words per instruction. */
 	total = lowering->count * GSI1_WORDS_PER_INSTRUCTION;
@@ -3843,10 +3875,10 @@ build_program(
 		program->local_size[1] = ir->local_size[1];
 		program->local_size[2] = ir->local_size[2];
 
-		/* The hardware's group: the workgroup, or >= (unit_lanes - 31) factored within 1023 per axis. */
-		program->hardware_size[0] = hw_size[0];
-		program->hardware_size[1] = hw_size[1];
-		program->hardware_size[2] = hw_size[2];
+		/* The hardware's group: the workgroup, or >= (unit_lanes - 31) factored within 1023x1023x64. */
+		program->hardware_size[0] = lowering->hw_size[0];
+		program->hardware_size[1] = lowering->hw_size[1];
+		program->hardware_size[2] = lowering->hw_size[2];
 	}
 
 	/* The constant bank's words, the scratch memory and the pipeline's tables for the executor. */

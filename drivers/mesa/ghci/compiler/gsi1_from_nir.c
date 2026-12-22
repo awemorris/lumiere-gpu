@@ -1224,9 +1224,10 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
       uint32_t sy = sz[1] ? sz[1] : 1u;
       uint32_t szz = sz[2] ? sz[2] : 1u;
       uint32_t ops[3] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
+      bool padded = (c->padded_active != GSI1_NONE);
 
       if (sx > 1u) {
-         if (sy <= 1u && szz <= 1u) {
+         if (sy <= 1u && szz <= 1u && !padded) {
             ops[0] = GSI1_LIDN;
          } else {
             ops[0] = new_value(c);
@@ -1239,7 +1240,7 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
          }
       }
       if (sy > 1u) {
-         if (sx <= 1u && szz <= 1u) {
+         if (sx <= 1u && szz <= 1u && !padded) {
             ops[1] = GSI1_LIDN;
          } else {
             uint32_t q = GSI1_LIDN;
@@ -1260,7 +1261,7 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
                           imm32(c, sx));
                }
             }
-            if (szz > 1u) {
+            if (szz > 1u || padded) {
                ops[1] = new_value(c);
                if ((sy & (sy - 1u)) == 0u)
                   emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, ops[1], q,
@@ -1274,25 +1275,37 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
          }
       }
       if (szz > 1u) {
+         uint32_t q;
          if (sx <= 1u && sy <= 1u) {
-            ops[2] = GSI1_LIDN;
+            q = GSI1_LIDN;
          } else {
             uint32_t xy = sx * sy;
-            ops[2] = new_value(c);
+            q = new_value(c);
             if ((xy & (xy - 1u)) == 0u) {
                unsigned shift = 0;
                while ((1u << shift) != xy)
                   shift++;
                emit(c, (struct gsi1_instr) {
                   .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM,
-                  .funct3 = GSI1_F3_SRL, .dst = ops[2],
+                  .funct3 = GSI1_F3_SRL, .dst = q,
                   .srcs = { GSI1_LIDN, GSI1_NONE, GSI1_NONE },
                   .imm = (int32_t)shift,
                });
             } else {
-               emit_op(c, GSI1_F3_DIVU, GSI1_F7_MULDIV, ops[2], GSI1_LIDN,
+               emit_op(c, GSI1_F3_DIVU, GSI1_F7_MULDIV, q, GSI1_LIDN,
                        imm32(c, xy));
             }
+         }
+         if (padded) {
+            ops[2] = new_value(c);
+            if ((szz & (szz - 1u)) == 0u)
+               emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, ops[2], q,
+                      (int32_t)(szz - 1u), 0);
+            else
+               emit_op(c, GSI1_F3_REMU, GSI1_F7_MULDIV, ops[2], q,
+                       imm32(c, szz));
+         } else {
+            ops[2] = q;
          }
       }
       set_operand(c, intr, ops);
@@ -1891,10 +1904,19 @@ emit_cf_list(struct ctx *c, struct exec_list *list)
 }
 
 static bool
-compute_uses_barrier(const nir_shader *nir)
+compute_barrier_in_loop(const nir_shader *nir)
 {
    nir_foreach_function_impl(impl, nir) {
       nir_foreach_block(block, impl) {
+         bool in_loop = false;
+         for (nir_cf_node *p = block->cf_node.parent; p; p = p->parent) {
+            if (p->type == nir_cf_node_loop) {
+               in_loop = true;
+               break;
+            }
+         }
+         if (!in_loop)
+            continue;
          nir_foreach_instr(instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
@@ -1934,7 +1956,7 @@ factor_hardware_size(uint32_t need, uint32_t unit, uint16_t hw[3])
             break;
          }
       }
-      if (rem <= 1023u) {
+      if (rem <= 64u) {
          hw[0] = (uint16_t)x;
          hw[1] = (uint16_t)y;
          hw[2] = (uint16_t)rem;
@@ -2002,6 +2024,13 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       uint64_t inv = (uint64_t)nir->info.workgroup_size[0] *
                      nir->info.workgroup_size[1] *
                      nir->info.workgroup_size[2];
+      if (nir->info.workgroup_size[0] > 256u ||
+          nir->info.workgroup_size[1] > 256u ||
+          nir->info.workgroup_size[2] > 64u ||
+          inv > 256u) {
+         fail(&c, "gsi1: compute workgroup size exceeds {256, 256, 64} / 256 invocations limit");
+         goto out;
+      }
       uint32_t unit = options->unit_lanes;
       if (lds != 0u && unit > GSI1_UNIT_WARP_LANES && inv > 0u &&
           inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES)) {
@@ -2012,13 +2041,13 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
          else
             emit_op(&c, GSI1_F3_SLTU, 0, keep, GSI1_LIDN,
                     imm32(&c, (uint32_t)inv));
-         if (compute_uses_barrier(nir))
+         if (compute_barrier_in_loop(nir))
             c.padded_active = keep;
          else
             emit_exec(&c, EXEC_AND, keep);
          if (!factor_hardware_size(unit - GSI1_UNIT_WARP_LANES + 1u, unit,
                                    binary->info.hardware_size)) {
-            fail(&c, "gsi1: padded workgroup size does not fit hardware 1023x1023x1023 limit");
+            fail(&c, "gsi1: padded workgroup size does not fit hardware 1023x1023x64 limit");
             goto out;
          }
       }

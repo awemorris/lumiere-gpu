@@ -66,6 +66,11 @@ static void test_padded_compute_barrier_and_hw_size(void);
 static void test_optimize_kill_and_pow2_imul(void);
 static void test_local_id_move_register(void);
 static void test_padded_compute_predicated_load_storage(void);
+static void test_padded_compute_barrier_outside_loop(void);
+static void test_padded_compute_local_id_modulo(void);
+static void test_compute_workgroup_256_limit(void);
+static void test_constant_shift_mask(void);
+static void test_storage_robust_size0_guard(void);
 
 /*
  * Exercises SPIR-V, DXBC SM5.0, DXIL SM6.0, and register-spill compilation.
@@ -136,6 +141,11 @@ main(void)
 	test_optimize_kill_and_pow2_imul();
 	test_local_id_move_register();
 	test_padded_compute_predicated_load_storage();
+	test_padded_compute_barrier_outside_loop();
+	test_padded_compute_local_id_modulo();
+	test_compute_workgroup_256_limit();
+	test_constant_shift_mask();
+	test_storage_robust_size0_guard();
 
 	printf("test_compiler: ALL PASSED\n");
 
@@ -700,7 +710,7 @@ test_padded_compute_barrier_and_hw_size(void)
 	assert(prog != NULL);
 	assert(prog->hardware_size[0] <= 1023u);
 	assert(prog->hardware_size[1] <= 1023u);
-	assert(prog->hardware_size[2] <= 1023u);
+	assert(prog->hardware_size[2] <= 64u);
 	assert((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 1057u);
 	ghci_gsi1_program_free(prog);
 }
@@ -856,13 +866,13 @@ test_local_id_move_register(void)
 	ghci_gsi1_program_free(prog);
 }
 
-/* Verifies RC-03: predicated LOAD_STORAGE in a padded compute shader with barrier clamps when robust_buffer_access == 0. */
+/* Verifies RC-03: predicated LOAD_STORAGE in a padded compute shader with barrier in loop clamps when robust_buffer_access == 0. */
 static void
 test_padded_compute_predicated_load_storage(void)
 {
 	struct drv_gpu_shader_ir ir;
 	struct drv_gpu_shader_ir_uniform ssbo;
-	struct drv_gpu_shader_ir_inst insts[5];
+	struct drv_gpu_shader_ir_inst insts[8];
 	struct ghci_gsi1_options opts;
 	struct ghci_gsi1_program *prog;
 	struct ghci_gsi1_diagnostic diag;
@@ -894,21 +904,27 @@ test_padded_compute_predicated_load_storage(void)
 	insts[1].op = DRV_GPU_IR_BOOL;
 	insts[1].dst = 1u;
 	insts[1].immediate = 0xffffffffu;
-	insts[2].op = DRV_GPU_IR_LOAD_STORAGE;
-	insts[2].dst = 2u;
-	insts[2].location = 0u;
-	insts[2].component = 1u; /* predicated */
-	insts[2].src[0] = 0u;
-	insts[2].src[1] = 1u;
-	insts[3].op = DRV_GPU_IR_BARRIER;
-	insts[3].immediate = DRV_GPU_IR_FENCE_SHARED;
-	insts[4].op = DRV_GPU_IR_STORE_SHARED;
-	insts[4].src[0] = 0u;
-	insts[4].src[1] = 2u;
+	insts[2].op = DRV_GPU_IR_BOOL;
+	insts[2].dst = 3u;
+	insts[2].immediate = 0u;
+	insts[3].op = DRV_GPU_IR_LOAD_STORAGE;
+	insts[3].dst = 2u;
+	insts[3].location = 0u;
+	insts[3].component = 1u; /* predicated */
+	insts[3].src[0] = 0u;
+	insts[3].src[1] = 1u;
+	insts[4].op = DRV_GPU_IR_LOOP_BEGIN;
+	insts[5].op = DRV_GPU_IR_BARRIER;
+	insts[5].immediate = DRV_GPU_IR_FENCE_SHARED;
+	insts[6].op = DRV_GPU_IR_LOOP_END;
+	insts[6].src[0] = 3u;
+	insts[7].op = DRV_GPU_IR_STORE_SHARED;
+	insts[7].src[0] = 0u;
+	insts[7].src[1] = 2u;
 
 	ir.instructions = insts;
-	ir.instruction_count = 5u;
-	ir.value_count = 3u;
+	ir.instruction_count = 8u;
+	ir.value_count = 4u;
 
 	opts.registers = 32u;
 	opts.unit_lanes = 64u;
@@ -930,5 +946,383 @@ test_padded_compute_predicated_load_storage(void)
 		}
 	}
 	assert(found_minu == 1);
+	ghci_gsi1_program_free(prog);
+}
+
+/* Verifies L2: padded compute with barrier outside loop uses exec.and and does not clamp LOAD_STORAGE. */
+static void
+test_padded_compute_barrier_outside_loop(void)
+{
+	struct drv_gpu_shader_ir ir;
+	struct drv_gpu_shader_ir_uniform ssbo;
+	struct drv_gpu_shader_ir_inst insts[5];
+	struct ghci_gsi1_options opts;
+	struct ghci_gsi1_program *prog;
+	struct ghci_gsi1_diagnostic diag;
+	uint32_t i;
+	int found_exec_and_before_bar = 0;
+	int found_minu = 0;
+
+	memset(&ir, 0, sizeof(ir));
+	memset(&ssbo, 0, sizeof(ssbo));
+	memset(insts, 0, sizeof(insts));
+	memset(&opts, 0, sizeof(opts));
+	memset(&diag, 0, sizeof(diag));
+
+	ssbo.set = 0u;
+	ssbo.binding = 0u;
+	ssbo.kind = DRV_GPU_IR_UNIFORM_STORAGE;
+
+	ir.stage = DRV_GPU_STAGE_COMPUTE;
+	ir.local_size[0] = 16u;
+	ir.local_size[1] = 1u;
+	ir.local_size[2] = 1u;
+	ir.shared_bytes = 256u;
+	ir.uses_barrier = 1u;
+	ir.uniforms = &ssbo;
+	ir.uniform_count = 1u;
+
+	insts[0].op = DRV_GPU_IR_ICONST;
+	insts[0].dst = 0u;
+	insts[0].immediate = 0u;
+	insts[1].op = DRV_GPU_IR_BOOL;
+	insts[1].dst = 1u;
+	insts[1].immediate = 0xffffffffu;
+	insts[2].op = DRV_GPU_IR_LOAD_STORAGE;
+	insts[2].dst = 2u;
+	insts[2].location = 0u;
+	insts[2].component = 1u;
+	insts[2].src[0] = 0u;
+	insts[2].src[1] = 1u;
+	insts[3].op = DRV_GPU_IR_BARRIER;
+	insts[3].immediate = DRV_GPU_IR_FENCE_SHARED;
+	insts[4].op = DRV_GPU_IR_STORE_SHARED;
+	insts[4].src[0] = 0u;
+	insts[4].src[1] = 2u;
+
+	ir.instructions = insts;
+	ir.instruction_count = 5u;
+	ir.value_count = 3u;
+
+	opts.registers = 32u;
+	opts.unit_lanes = 64u;
+	opts.robust_buffer_access = 0u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	assert(prog != NULL);
+
+	for (i = 0u; i < prog->instruction_count; i++) {
+		uint32_t w0 = prog->words[2u * i];
+		uint32_t w1 = prog->words[2u * i + 1u];
+		uint32_t op = w0 & 0x7fu;
+		uint32_t f3 = (w0 >> 12) & 0x7u;
+		uint32_t f7 = (w0 >> 25) & 0x7fu;
+		uint32_t sub = (w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu;
+
+		if (op == GSI1_OP_CUSTOM3 && f3 == GSI1_F3_EXEC && sub == GSI1_EXEC_AND)
+			found_exec_and_before_bar = 1;
+		if (op == GSI1_OP_OP && f3 == GSI1_F3_MINU && f7 == GSI1_F7_MINMAX)
+			found_minu = 1;
+	}
+	assert(found_exec_and_before_bar == 1);
+	assert(found_minu == 0);
+	ghci_gsi1_program_free(prog);
+}
+
+/* Verifies R2 / L3: padded_active applies modulo on the last axis (y in 2D, z in 3D). */
+static void
+test_padded_compute_local_id_modulo(void)
+{
+	struct drv_gpu_shader_ir ir;
+	struct drv_gpu_shader_ir_inst insts[7];
+	struct ghci_gsi1_options opts;
+	struct ghci_gsi1_program *prog;
+	struct ghci_gsi1_diagnostic diag;
+	uint32_t i;
+	int found_and_mask = 0;
+
+	memset(&ir, 0, sizeof(ir));
+	memset(insts, 0, sizeof(insts));
+	memset(&opts, 0, sizeof(opts));
+	memset(&diag, 0, sizeof(diag));
+
+	/* 2D group {8, 4, 1} with barrier in loop: y must be masked/modulo'd by 4. */
+	ir.stage = DRV_GPU_STAGE_COMPUTE;
+	ir.local_size[0] = 8u;
+	ir.local_size[1] = 4u;
+	ir.local_size[2] = 1u;
+	ir.shared_bytes = 256u;
+	ir.uses_barrier = 1u;
+
+	insts[0].op = DRV_GPU_IR_LOAD_SYSTEM;
+	insts[0].dst = 0u;
+	insts[0].component = DRV_GPU_IR_SYSTEM_LOCAL_ID_Y;
+	insts[1].op = DRV_GPU_IR_ICONST;
+	insts[1].dst = 1u;
+	insts[1].immediate = 0u;
+	insts[2].op = DRV_GPU_IR_BOOL;
+	insts[2].dst = 2u;
+	insts[2].immediate = 0u;
+	insts[3].op = DRV_GPU_IR_LOOP_BEGIN;
+	insts[4].op = DRV_GPU_IR_BARRIER;
+	insts[4].immediate = DRV_GPU_IR_FENCE_SHARED;
+	insts[5].op = DRV_GPU_IR_LOOP_END;
+	insts[5].src[0] = 2u;
+	insts[6].op = DRV_GPU_IR_STORE_SHARED;
+	insts[6].src[0] = 1u;
+	insts[6].src[1] = 0u;
+
+	ir.instructions = insts;
+	ir.instruction_count = 7u;
+	ir.value_count = 3u;
+
+	opts.registers = 32u;
+	opts.unit_lanes = 64u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	assert(prog != NULL);
+
+	/* emit_divide_constant(remainder=1) for pow2 4 emits ANDI(..., 3). */
+	for (i = 0u; i < prog->instruction_count; i++) {
+		uint32_t w0 = prog->words[2u * i];
+		uint32_t op = w0 & 0x7fu;
+		uint32_t f3 = (w0 >> 12) & 0x7u;
+		int32_t imm = (int32_t)w0 >> 20;
+
+		if (op == GSI1_OP_OPIMM && f3 == GSI1_F3_AND && imm == 3) {
+			found_and_mask = 1;
+			break;
+		}
+	}
+	assert(found_and_mask == 1);
+	ghci_gsi1_program_free(prog);
+
+	/* 3D group {4, 4, 2} with barrier in loop: z must be masked/modulo'd by 2. */
+	ir.local_size[0] = 4u;
+	ir.local_size[1] = 4u;
+	ir.local_size[2] = 2u;
+	insts[0].component = DRV_GPU_IR_SYSTEM_LOCAL_ID_Z;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	assert(prog != NULL);
+	found_and_mask = 0;
+	for (i = 0u; i < prog->instruction_count; i++) {
+		uint32_t w0 = prog->words[2u * i];
+		uint32_t op = w0 & 0x7fu;
+		uint32_t f3 = (w0 >> 12) & 0x7u;
+		int32_t imm = (int32_t)w0 >> 20;
+
+		if (op == GSI1_OP_OPIMM && f3 == GSI1_F3_AND && imm == 1) {
+			found_and_mask = 1;
+			break;
+		}
+	}
+	assert(found_and_mask == 1);
+	ghci_gsi1_program_free(prog);
+}
+
+/* Verifies compute workgroup limits: {256, 256, 64} and <= 256 total invocations. */
+static void
+test_compute_workgroup_256_limit(void)
+{
+	struct drv_gpu_shader_ir ir;
+	struct drv_gpu_shader_ir_inst insts[1];
+	struct ghci_gsi1_options opts;
+	struct ghci_gsi1_program *prog;
+	struct ghci_gsi1_diagnostic diag;
+
+	memset(&ir, 0, sizeof(ir));
+	memset(insts, 0, sizeof(insts));
+	memset(&opts, 0, sizeof(opts));
+	memset(&diag, 0, sizeof(diag));
+
+	ir.stage = DRV_GPU_STAGE_COMPUTE;
+	insts[0].op = DRV_GPU_IR_ICONST;
+	insts[0].dst = 0u;
+	insts[0].immediate = 0u;
+	ir.instructions = insts;
+	ir.instruction_count = 1u;
+	ir.value_count = 1u;
+	opts.registers = 32u;
+
+	/* {16, 16, 1} = 256 invocations -> allowed. */
+	ir.local_size[0] = 16u;
+	ir.local_size[1] = 16u;
+	ir.local_size[2] = 1u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	ghci_gsi1_program_free(prog);
+
+	/* {16, 16, 2} = 512 invocations -> refused. */
+	ir.local_size[0] = 16u;
+	ir.local_size[1] = 16u;
+	ir.local_size[2] = 2u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	assert(prog == NULL);
+
+	/* {1, 1, 65} -> z > 64 -> refused. */
+	ir.local_size[0] = 1u;
+	ir.local_size[1] = 1u;
+	ir.local_size[2] = 65u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	assert(prog == NULL);
+
+	/* {257, 1, 1} -> x > 256 -> refused. */
+	ir.local_size[0] = 257u;
+	ir.local_size[1] = 1u;
+	ir.local_size[2] = 1u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	assert(prog == NULL);
+}
+
+/* Verifies constant shift amounts >= 32 (and >= 2048) are masked to 5 bits in immediate form. */
+static void
+test_constant_shift_mask(void)
+{
+	struct drv_gpu_shader_ir ir;
+	struct drv_gpu_shader_ir_inst insts[6];
+	struct ghci_gsi1_options opts;
+	struct ghci_gsi1_program *prog;
+	struct ghci_gsi1_diagnostic diag;
+	uint32_t i;
+	int found_slli_5 = 0;
+	int found_srli_5 = 0;
+	int found_srai_5 = 0;
+
+	memset(&ir, 0, sizeof(ir));
+	memset(insts, 0, sizeof(insts));
+	memset(&opts, 0, sizeof(opts));
+	memset(&diag, 0, sizeof(diag));
+
+	ir.stage = DRV_GPU_STAGE_COMPUTE;
+	ir.local_size[0] = 1u;
+	ir.local_size[1] = 1u;
+	ir.local_size[2] = 1u;
+	ir.shared_bytes = 16u;
+
+	insts[0].op = DRV_GPU_IR_LOAD_SYSTEM;
+	insts[0].dst = 0u;
+	insts[0].component = DRV_GPU_IR_SYSTEM_LOCAL_ID_X;
+	insts[1].op = DRV_GPU_IR_ICONST;
+	insts[1].dst = 1u;
+	insts[1].immediate = 0x1005u; /* >= 2048, masked to 5 */
+	insts[2].op = DRV_GPU_IR_SHL;
+	insts[2].dst = 2u;
+	insts[2].src[0] = 0u;
+	insts[2].src[1] = 1u;
+	insts[3].op = DRV_GPU_IR_SHR;
+	insts[3].dst = 3u;
+	insts[3].src[0] = 2u;
+	insts[3].src[1] = 1u;
+	insts[4].op = DRV_GPU_IR_ASR;
+	insts[4].dst = 4u;
+	insts[4].src[0] = 3u;
+	insts[4].src[1] = 1u;
+	insts[5].op = DRV_GPU_IR_STORE_SHARED;
+	insts[5].src[0] = 0u;
+	insts[5].src[1] = 4u;
+
+	ir.instructions = insts;
+	ir.instruction_count = 6u;
+	ir.value_count = 5u;
+
+	opts.registers = 32u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	assert(prog != NULL);
+
+	for (i = 0u; i < prog->instruction_count; i++) {
+		uint32_t w0 = prog->words[2u * i];
+		uint32_t op = w0 & 0x7fu;
+		uint32_t f3 = (w0 >> 12) & 0x7u;
+		uint32_t shamt = (w0 >> 20) & 0x1fu;
+		uint32_t f7 = (w0 >> 25) & 0x7fu;
+
+		if (op == GSI1_OP_OPIMM && shamt == 5u) {
+			if (f3 == GSI1_F3_SLL && f7 == GSI1_F7_BASE)
+				found_slli_5 = 1;
+			else if (f3 == GSI1_F3_SRL && f7 == GSI1_F7_BASE)
+				found_srli_5 = 1;
+			else if (f3 == GSI1_F3_SRL && f7 == GSI1_F7_ALT)
+				found_srai_5 = 1;
+		}
+	}
+	assert(found_slli_5 == 1);
+	assert(found_srli_5 == 1);
+	assert(found_srai_5 == 1);
+	ghci_gsi1_program_free(prog);
+}
+
+/* Verifies robust_buffer_access guards LOAD_STORAGE with SLTU + EXEC_AND so bytes < 4 never faults. */
+static void
+test_storage_robust_size0_guard(void)
+{
+	struct drv_gpu_shader_ir ir;
+	struct drv_gpu_shader_ir_uniform ssbo;
+	struct drv_gpu_shader_ir_inst insts[3];
+	struct ghci_gsi1_options opts;
+	struct ghci_gsi1_program *prog;
+	struct ghci_gsi1_diagnostic diag;
+	uint32_t i;
+	int found_sltu_4 = 0;
+	int found_exec_and = 0;
+
+	memset(&ir, 0, sizeof(ir));
+	memset(&ssbo, 0, sizeof(ssbo));
+	memset(insts, 0, sizeof(insts));
+	memset(&opts, 0, sizeof(opts));
+	memset(&diag, 0, sizeof(diag));
+
+	ssbo.set = 0u;
+	ssbo.binding = 0u;
+	ssbo.kind = DRV_GPU_IR_UNIFORM_STORAGE;
+
+	ir.stage = DRV_GPU_STAGE_COMPUTE;
+	ir.local_size[0] = 1u;
+	ir.local_size[1] = 1u;
+	ir.local_size[2] = 1u;
+	ir.shared_bytes = 16u;
+	ir.uniforms = &ssbo;
+	ir.uniform_count = 1u;
+
+	insts[0].op = DRV_GPU_IR_ICONST;
+	insts[0].dst = 0u;
+	insts[0].immediate = 0u;
+	insts[1].op = DRV_GPU_IR_LOAD_STORAGE;
+	insts[1].dst = 1u;
+	insts[1].location = 0u;
+	insts[1].src[0] = 0u;
+	insts[2].op = DRV_GPU_IR_STORE_SHARED;
+	insts[2].src[0] = 0u;
+	insts[2].src[1] = 1u;
+
+	ir.instructions = insts;
+	ir.instruction_count = 3u;
+	ir.value_count = 2u;
+
+	opts.registers = 32u;
+	opts.robust_buffer_access = 1u;
+	prog = NULL;
+	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	assert(prog != NULL);
+
+	for (i = 0u; i < prog->instruction_count; i++) {
+		uint32_t w0 = prog->words[2u * i];
+		uint32_t w1 = prog->words[2u * i + 1u];
+		uint32_t op = w0 & 0x7fu;
+		uint32_t f3 = (w0 >> 12) & 0x7u;
+		int32_t imm = (int32_t)w0 >> 20;
+		uint32_t sub = (w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu;
+
+		if (op == GSI1_OP_OPIMM && f3 == GSI1_F3_SLTU && imm == 4)
+			found_sltu_4 = 1;
+		if (op == GSI1_OP_CUSTOM3 && f3 == GSI1_F3_EXEC && sub == GSI1_EXEC_AND)
+			found_exec_and = 1;
+	}
+	assert(found_sltu_4 == 1);
+	assert(found_exec_and == 1);
 	ghci_gsi1_program_free(prog);
 }

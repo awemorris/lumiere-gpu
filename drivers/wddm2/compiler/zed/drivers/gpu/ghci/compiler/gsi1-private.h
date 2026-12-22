@@ -302,9 +302,12 @@ struct gsi1_lowering {
 
 	/*
 	 * Register holding (lidn < invocations) for a padded compute shader that
-	 * uses a barrier (GSI1_NO_OPERAND when not needed).
+	 * uses a barrier inside a loop (GSI1_NO_OPERAND when not needed).
 	 */
 	uint8_t padded_active;
+
+	/* Hardware workgroup size for compute shaders (possibly padded). */
+	uint32_t hw_size[3];
 
 	/* Each uniform of the IR's list: how the program reaches it. */
 	struct gsi1_binding *binding;
@@ -450,8 +453,8 @@ int gsi1_narrow_exec(struct gsi1_lowering *lowering, uint32_t *save, uint32_t co
 /* Restores EXEC saved by gsi1_narrow_exec(). */
 void gsi1_restore_exec(struct gsi1_lowering *lowering, uint32_t save);
 
-/* Computes a buffer access's address: the descriptor's address, the dynamic offset and the offset, clamped to the buffer when asked. */
-int gsi1_buffer_address(struct gsi1_lowering *lowering, const struct gsi1_binding *binding, uint32_t offset, int clamp, uint32_t *address);
+/* Computes a buffer access's address: the descriptor's address, the dynamic offset and the offset, clamped to the buffer when asked. When valid != NULL and clamp != 0, *valid receives a mask (~0 if bytes >= 4, 0 otherwise). */
+int gsi1_buffer_address(struct gsi1_lowering *lowering, const struct gsi1_binding *binding, uint32_t offset, int clamp, uint32_t *address, uint32_t *valid);
 
 /* Reads a constant-bank word as an operand: c0-c31 directly, a later word through a scratch register. */
 int gsi1_bank_operand(struct gsi1_lowering *lowering, uint32_t bank, uint32_t *operand);
