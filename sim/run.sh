@@ -63,6 +63,7 @@ out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
 		rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
@@ -87,7 +88,7 @@ elif [ $# -eq 0 ]; then
 		esac
 	done)
 fi
-rtl=$(find rtl/bsp rtl/library "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort)
+rtl=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | { if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then cat; else grep -v 'sim/models/dw_sim\.v'; fi; } | sort)
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}

@@ -58,6 +58,8 @@ else
 fi
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
 export GPU_RTL_DIR
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
+export LIB_RTL_DIR
 inc="$inc -I$GPU_RTL_DIR/rop -Iinclude"
 
 # Targets: files and modules.
@@ -69,7 +71,7 @@ for a in "$@"; do
 		files="$files $f"
 		mods="$mods $(sed -n 's/^module[[:space:]]\{1,\}\([A-Za-z0-9_$]\{1,\}\).*/\1/p' "$f")"
 	else
-		f=$(grep -rlE --include="*.v" "^module[[:space:]]+$a([[:space:]#(;]|\$)" rtl/bsp rtl/library "$GPU_RTL_DIR" | head -1)
+		f=$(grep -rlE --include="*.v" "^module[[:space:]]+$a([[:space:]#(;]|\$)" rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | head -1)
 		[ -n "$f" ] || { echo "rtl-check: no file or module $a" >&2; exit 2; }
 		files="$files $f"
 		mods="$mods $a"
@@ -77,7 +79,7 @@ for a in "$@"; do
 done
 files=$(printf '%s\n' $files | sort -u)
 mods=$(printf '%s\n' $mods | sort -u)
-srcs=$(find rtl/bsp rtl/library "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v am_jtag_bscan | sort)
+srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v am_jtag_bscan | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort)
 fail=0
 report() { # STAGE TARGET STATUS LOG
 	if [ "$3" = ok ]; then

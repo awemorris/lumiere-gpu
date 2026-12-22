@@ -13,7 +13,11 @@ LC_ALL=C
 export LC_ALL
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
-srcs=$(find rtl/bsp rtl/library "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
+srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort)
+if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then
+	srcs="$srcs sim/models/dw_sim.v"
+fi
 fail=0
 run() {
 	name=$1
