@@ -53,6 +53,7 @@ CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARR
 
 # build NAME DEFINE PARAMS...: the harness as build/verilator/atg_top_NAME, then its run.
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
 build() {
 	name=$1
 	def=$2
@@ -60,7 +61,7 @@ build() {
 	timeout 900 verilator --cc --exe --build -j 4 -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -I"$GPU_RTL_DIR/rop" -Iinclude $CFG_VFLAGS \
 		--top-module atg_top $KC "$@" -Mdir "$out/obj-$name" -o "$out/atg_top_$name" \
 		-CFLAGS "-I$root/include -O1 $def $CFG_CFLAGS" \
-		$(find rtl/bsp rtl/library "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort) "$root/sim/verilator/harness.cpp" \
+		$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort) $(if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then echo "sim/models/dw_sim.v"; fi) "$root/sim/verilator/harness.cpp" \
 		>"$out/build-$name.log" 2>&1 || {
 		sync
 		tail -30 "$out/build-$name.log" >&2
