@@ -1,0 +1,267 @@
+// Lumiere GPU - 2D/3D Blitter & MSAA Resolve Engine Model
+// Models rtl/gpu/blt/atg_blt.v, atg_blt_2d.v, atg_blt_3d.v, atg_blt_rsv.v, atg_blt_avg.v.
+// Reference: spec/gpu/blt/atg_blt.md, atg_blt_2d.md, atg_blt_3d.md, atg_blt_avg.md
+
+import common.gpu_types;
+import common.fp_lib;
+
+// ============================================================================
+// Blitter Operation & Pixel Size Constants
+// ============================================================================
+pub const BLT_OP_FILL: u3 = u3:0;
+pub const BLT_OP_COPY_2D: u3 = u3:1;
+pub const BLT_OP_COPY_3D: u3 = u3:2;
+pub const BLT_OP_RESOLVE: u3 = u3:4;
+
+pub const BLT_PX_32B: u5 = u5:4;
+pub const BLT_PX_64B: u5 = u5:8;
+pub const BLT_PX_128B: u5 = u5:16;
+
+// ============================================================================
+// Solid Fill (32 / 64 / 128-bit)
+// ============================================================================
+pub fn blt_solid_fill_pixel(color128: u32[4], px_bytes: u5) -> u32[4] {
+    match px_bytes {
+        BLT_PX_32B => [color128[0], color128[0], color128[0], color128[0]],
+        BLT_PX_64B => [color128[0], color128[1], color128[0], color128[1]],
+        BLT_PX_128B => color128,
+        _ => [color128[0], color128[0], color128[0], color128[0]],
+    }
+}
+
+// ============================================================================
+// 2D Copy Address Generation with Clip Rect
+// ============================================================================
+pub struct BltRect {
+    x: u16,
+    y: u16,
+    w: u16,
+    h: u16,
+    valid: bool,
+}
+
+pub fn blt_clip_rect(
+    dst_x: u16, dst_y: u16, w: u16, h: u16,
+    clip_min_x: u16, clip_min_y: u16, clip_max_x: u16, clip_max_y: u16
+) -> BltRect {
+    let x0 = if dst_x > clip_min_x { dst_x } else { clip_min_x };
+    let y0 = if dst_y > clip_min_y { dst_y } else { clip_min_y };
+    let end_x = (dst_x as u32) + (w as u32);
+    let end_y = (dst_y as u32) + (h as u32);
+    let max_x = if clip_max_x == u16:0 { u32:0xFFFF } else { clip_max_x as u32 };
+    let max_y = if clip_max_y == u16:0 { u32:0xFFFF } else { clip_max_y as u32 };
+    let x1 = if end_x < max_x { end_x } else { max_x };
+    let y1 = if end_y < max_y { end_y } else { max_y };
+
+    if x1 <= (x0 as u32) || y1 <= (y0 as u32) {
+        BltRect { x: u16:0, y: u16:0, w: u16:0, h: u16:0, valid: false }
+    } else {
+        BltRect {
+            x: x0,
+            y: y0,
+            w: (x1 - (x0 as u32)) as u16,
+            h: (y1 - (y0 as u32)) as u16,
+            valid: true,
+        }
+    }
+}
+
+pub fn blt_2d_addr(base: u32, stride: u32, x: u16, y: u16, px_bytes: u5) -> u32 {
+    base + (y as u32) * stride + (x as u32) * (px_bytes as u32)
+}
+
+// ============================================================================
+// 3D Slice Stride Address Generation (spec/gpu/blt/atg_blt_3d.md)
+// ============================================================================
+pub fn blt_3d_addr(
+    base: u32, row_stride: u32, slice_stride: u32,
+    x_byte: u16, y: u16, z: u16
+) -> u32 {
+    base + (z as u32) * slice_stride + (y as u32) * row_stride + (x_byte as u32)
+}
+
+// ============================================================================
+// MSAA 4x Resolve Average (spec/gpu/blt/atg_blt_avg.md)
+// ============================================================================
+// Exact RNE (round to nearest, ties to even) of (s0 + s1 + s2 + s3) / 4
+pub fn blt_resolve_avg_rne_u8(smp0: u8, smp1: u8, smp2: u8, smp3: u8) -> u8 {
+    let sum = (smp0 as u10) + (smp1 as u10) + (smp2 as u10) + (smp3 as u10);
+    let q = (sum >> 2) as u8;
+    let rem = sum[0:2];
+    let round_up = (rem == u2:3) || ((rem == u2:2) && q[0:1]);
+    if round_up { q + u8:1 } else { q }
+}
+
+pub fn blt_resolve_unorm8_4x(samples: gpu_types::RgbaU8[4]) -> gpu_types::RgbaU8 {
+    gpu_types::RgbaU8 {
+        r: blt_resolve_avg_rne_u8(samples[0].r, samples[1].r, samples[2].r, samples[3].r),
+        g: blt_resolve_avg_rne_u8(samples[0].g, samples[1].g, samples[2].g, samples[3].g),
+        b: blt_resolve_avg_rne_u8(samples[0].b, samples[1].b, samples[2].b, samples[3].b),
+        a: blt_resolve_avg_rne_u8(samples[0].a, samples[1].a, samples[2].a, samples[3].a),
+    }
+}
+
+pub fn blt_resolve_fp32_4x(samples: u32[4]) -> u32 {
+    let sum01 = fp_lib::fp32_add(samples[0], samples[1]);
+    let sum23 = fp_lib::fp32_add(samples[2], samples[3]);
+    let total = fp_lib::fp32_add(sum01, sum23);
+    fp_lib::fp32_mul(total, u32:0x3E800000) // * 0.25f
+}
+
+// ============================================================================
+// BltEngineProc
+// ============================================================================
+pub struct BltCmd {
+    op: u3,
+    px_bytes: u5,
+    src_base: u32,
+    dst_base: u32,
+    src_row_stride: u32,
+    dst_row_stride: u32,
+    src_slice_stride: u32,
+    dst_slice_stride: u32,
+    src_x: u16,
+    src_y: u16,
+    dst_x: u16,
+    dst_y: u16,
+    z: u16,
+    w: u16,
+    h: u16,
+    clip_min_x: u16,
+    clip_min_y: u16,
+    clip_max_x: u16,
+    clip_max_y: u16,
+    fill_color: u32[4],
+    msaa_samples: gpu_types::RgbaU8[4],
+}
+
+pub struct BltRsp {
+    done: bool,
+    clipped_rect: BltRect,
+    src_addr: u32,
+    dst_addr: u32,
+    fill_data: u32[4],
+    resolved_px: gpu_types::RgbaU8,
+    ops_completed: u32,
+}
+
+pub proc BltEngineProc {
+    cmd_r: chan<BltCmd> in;
+    rsp_s: chan<BltRsp> out;
+
+    init { u32:0 }
+
+    config(cmd_r: chan<BltCmd> in, rsp_s: chan<BltRsp> out) {
+        (cmd_r, rsp_s)
+    }
+
+    next(ops_completed: u32) {
+        let (tok, cmd) = recv(join(), cmd_r);
+        let rect = blt_clip_rect(
+            cmd.dst_x, cmd.dst_y, cmd.w, cmd.h,
+            cmd.clip_min_x, cmd.clip_min_y, cmd.clip_max_x, cmd.clip_max_y
+        );
+        let (src_addr, dst_addr) = match cmd.op {
+            BLT_OP_COPY_3D => (
+                blt_3d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_slice_stride, cmd.src_x, cmd.src_y, cmd.z),
+                blt_3d_addr(cmd.dst_base, cmd.dst_row_stride, cmd.dst_slice_stride, rect.x, rect.y, cmd.z)
+            ),
+            _ => (
+                blt_2d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_x, cmd.src_y, cmd.px_bytes),
+                blt_2d_addr(cmd.dst_base, cmd.dst_row_stride, rect.x, rect.y, cmd.px_bytes)
+            ),
+        };
+        let fill_data = blt_solid_fill_pixel(cmd.fill_color, cmd.px_bytes);
+        let resolved_px = blt_resolve_unorm8_4x(cmd.msaa_samples);
+        let next_ops = ops_completed + u32:1;
+
+        let rsp = BltRsp {
+            done: true,
+            clipped_rect: rect,
+            src_addr: src_addr,
+            dst_addr: dst_addr,
+            fill_data: fill_data,
+            resolved_px: resolved_px,
+            ops_completed: next_ops,
+        };
+        send(tok, rsp_s, rsp);
+        next_ops
+    }
+}
+
+// ============================================================================
+// Unit Tests
+// ============================================================================
+#[test]
+fn test_blt_solid_fill() {
+    let c = [u32:0x11223344, u32:0x55667788, u32:0x99AABBCC, u32:0xDDEEFF00];
+    assert_eq(blt_solid_fill_pixel(c, BLT_PX_32B), [u32:0x11223344, u32:0x11223344, u32:0x11223344, u32:0x11223344]);
+    assert_eq(blt_solid_fill_pixel(c, BLT_PX_64B), [u32:0x11223344, u32:0x55667788, u32:0x11223344, u32:0x55667788]);
+    assert_eq(blt_solid_fill_pixel(c, BLT_PX_128B), c);
+}
+
+#[test]
+fn test_blt_clip_and_addr() {
+    // Rect (8, 8, 16, 16) clipped to [10, 10, 20, 20) -> (10, 10, 10, 10)
+    let r = blt_clip_rect(u16:8, u16:8, u16:16, u16:16, u16:10, u16:10, u16:20, u16:20);
+    assert_eq(r, BltRect { x: u16:10, y: u16:10, w: u16:10, h: u16:10, valid: true });
+
+    // 2D addr: base=0x1000, stride=256, x=10, y=10, 4B -> 0x1000 + 2560 + 40 = 0x1A28
+    assert_eq(blt_2d_addr(u32:0x1000, u32:256, u16:10, u16:10, BLT_PX_32B), u32:0x1A28);
+
+    // 3D addr: base=0x10000, row_stride=128, slice_stride=4096, x=16, y=2, z=3 -> 0x10000 + 12288 + 256 + 16 = 0x13110
+    assert_eq(blt_3d_addr(u32:0x10000, u32:128, u32:4096, u16:16, u16:2, u16:3), u32:0x13110);
+}
+
+#[test]
+fn test_blt_msaa_resolve() {
+    // RNE ties to even: sum=2 -> q=0 (even) -> 0; sum=6 -> q=1 (odd) -> 2
+    assert_eq(blt_resolve_avg_rne_u8(u8:1, u8:1, u8:0, u8:0), u8:0);
+    assert_eq(blt_resolve_avg_rne_u8(u8:2, u8:2, u8:2, u8:0), u8:2);
+    // rem=3 -> round up: sum=3 -> q=0 -> 1
+    assert_eq(blt_resolve_avg_rne_u8(u8:1, u8:1, u8:1, u8:0), u8:1);
+    // FP32 resolve: avg(1.0, 2.0, 3.0, 4.0) = 2.5 (0x40200000)
+    assert_eq(blt_resolve_fp32_4x([u32:0x3F800000, u32:0x40000000, u32:0x40400000, u32:0x40800000]), u32:0x40200000);
+}
+
+#[test_proc]
+proc BltEngineProcTest {
+    terminator: chan<bool> out;
+    cmd_s: chan<BltCmd> out;
+    rsp_r: chan<BltRsp> in;
+
+    config(terminator: chan<bool> out) {
+        let (cmd_s, cmd_r) = chan<BltCmd>("cmd");
+        let (rsp_s, rsp_r) = chan<BltRsp>("rsp");
+        spawn BltEngineProc(cmd_r, rsp_s);
+        (terminator, cmd_s, rsp_r)
+    }
+
+    init { () }
+
+    next(state: ()) {
+        let px0 = gpu_types::RgbaU8 { r: u8:100, g: u8:0, b: u8:0, a: u8:255 };
+        let px1 = gpu_types::RgbaU8 { r: u8:200, g: u8:0, b: u8:0, a: u8:255 };
+        let cmd1 = BltCmd {
+            op: BLT_OP_COPY_3D, px_bytes: BLT_PX_32B,
+            src_base: u32:0x10000, dst_base: u32:0x20000,
+            src_row_stride: u32:64, dst_row_stride: u32:64,
+            src_slice_stride: u32:1024, dst_slice_stride: u32:1024,
+            src_x: u16:4, src_y: u16:1, dst_x: u16:8, dst_y: u16:2, z: u16:2,
+            w: u16:16, h: u16:16,
+            clip_min_x: u16:0, clip_min_y: u16:0, clip_max_x: u16:32, clip_max_y: u16:32,
+            fill_color: [u32:0xAABBCCDD, u32:0, u32:0, u32:0],
+            msaa_samples: [px0, px1, px0, px1],
+        };
+        let tok = send(join(), cmd_s, cmd1);
+        let (tok, rsp1) = recv(tok, rsp_r);
+        assert_eq(rsp1.done, true);
+        assert_eq(rsp1.ops_completed, u32:1);
+        // src: 0x10000 + 2*1024 + 1*64 + 4 = 0x10844
+        assert_eq(rsp1.src_addr, u32:0x10844);
+        // dst: 0x20000 + 2*1024 + 2*64 + 8 = 0x20888
+        assert_eq(rsp1.dst_addr, u32:0x20888);
+        assert_eq(rsp1.resolved_px.r, u8:150);
+        send(tok, terminator, true);
+    }
+}
