@@ -37,7 +37,7 @@ module atg_su_skid #(
 	output wire [WIDTH-1:0] out_data
 );
 `ifdef SYNTH_ASIC
-	am_skid #(
+	am_skid_usp #(
 		.WIDTH(WIDTH),
 		.RST_DATA(0)
 	) u_am_skid (

@@ -22,7 +22,7 @@
  * the order texel, lane, component (LOAD makes the pass's work, a mask of
  * {texel, lane}) into atg_tu_ffront, which gives the value and the weight
  * 13 cycles later (PV): a bypassed or gathered value is written to its
- * accumulator there, a term goes into am_fp_fma, which reads the
+ * accumulator there, a term goes into am_fp_fma_usp, which reads the
  * accumulator 3 cycles later and writes it 10 cycles later.  The terms of
  * one accumulator keep the reference's order (texels, then passes); a
  * term is issued only 8 or more cycles after the last term of its
@@ -1426,7 +1426,7 @@ module atg_tu_ffilt (
 			if (fin_we_p2[m])  tr_data[2*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
 			if (!fin_we_n3[m]) tr_data[3*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
 		end
-		/* the accumulators: clear in LOAD1, bypass or gather (PV), term (am_fp_fma), 4b-nibble for FMA (FO<=8) */
+		/* the accumulators: clear in LOAD1, bypass or gather (PV), term (am_fp_fma_usp), 4b-nibble for FMA (FO<=8) */
 		for (i = 0; i < 8; i = i + 1) begin
 			if (acc_clr_p0[i])   acc[i*32 + 0  +: 8] <= 8'h00;
 			if (!acc_clr_n0[i])  acc[i*32 + 8  +: 8] <= 8'h00;

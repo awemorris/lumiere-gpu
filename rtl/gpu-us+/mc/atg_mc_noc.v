@@ -16,7 +16,7 @@
  *       c1: Fixed-Function subtree (BLT, CPU, VF, TU, ROP, ATOM, SA) via atg_noc_sub16
  *       c2: SU West trunk subtree via atg_noc_sub16
  *       c3: SU East trunk subtree via atg_noc_sub16
- *   - Strict Flop-to-Flop boundaries (am_skid inside every atg_rt2/3/4).
+ *   - Strict Flop-to-Flop boundaries (am_skid_usp inside every atg_rt2/3/4).
  */
 
 `timescale 1ns / 1ps

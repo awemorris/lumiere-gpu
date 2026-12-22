@@ -10,8 +10,8 @@
  * NoC links across multi-SU dies (docs/noc_and_mmu_architecture.md §4.2).
  *
  * Contains STAGES pipeline stages (default 1) across 4 channels:
- *   1. Upward NoC request flit channel (am_skid, dn_req -> up_req)
- *   2. Downward NoC response flit channel (am_skid, up_rsp -> dn_rsp)
+ *   1. Upward NoC request flit channel (am_skid_usp, dn_req -> up_req)
+ *   2. Downward NoC response flit channel (am_skid_usp, up_rsp -> dn_rsp)
  *   3. Downward control broadcast FF slice (st_*, kicks, inv, scrub, session_id)
  *   4. Upward status/fault FF slice (busy, scrub_busy, fault, fault_addr, fault_stage)
  */

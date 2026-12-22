@@ -31,7 +31,7 @@ module atg_rop_skid #(
 	output wire [W-1:0] out_data
 );
 `ifdef SYNTH_ASIC
-	am_skid #(.W(W), .RST_DATA(0)) u_asic_skid (
+	am_skid_usp #(.W(W), .RST_DATA(0)) u_asic_skid (
 		.clk(clk),
 		.rst_n(rst_n),
 		.in_valid(in_valid),

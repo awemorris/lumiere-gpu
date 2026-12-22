@@ -1213,7 +1213,7 @@ module atg_mc #(
 				.I4(ax_q_id), .I5(axi_req_write),
 				.O(nl2_out_rdy_s)
 			);
-			am_skid #(.WIDTH(BW), .RST_DATA(0)) u_nol2_skid (
+			am_skid_usp #(.WIDTH(BW), .RST_DATA(0)) u_nol2_skid (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(g_valid), .in_ready(nl2_in_rdy[g_nl2]),
 				.in_data(nl2_in_vec[B0 +: BW]),
@@ -1228,7 +1228,7 @@ module atg_mc #(
 			.I4(ax_q_id), .I5(axi_req_write),
 			.O(nl2_key_out_rdy_s)
 		);
-		am_skid #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_skid (
+		am_skid_usp #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_skid (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(g_valid), .in_ready(nl2_key_in_rdy_un),
 			.in_data(g_user[15:8]),

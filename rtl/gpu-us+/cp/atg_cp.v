@@ -2255,7 +2255,7 @@ module atg_cp #(
 		.o_rsp_rdata(rsp_rdata), .o_rsp_error(rsp_error)
 	);
 
-	am_skid #(.WIDTH(1 + SLA_W + LINE_BYTES + SLB + 8)) u_amb_skid (
+	am_skid_usp #(.WIDTH(1 + SLA_W + LINE_BYTES + SLB + 8)) u_amb_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(amb_req_valid), .in_ready(amb_req_ready),
 		.in_data({amb_req_write, amb_req_line, amb_req_be, amb_req_wdata, amb_req_tag}),
@@ -2284,8 +2284,16 @@ module atg_cp #(
 	wire [31:0] s_dma_src_slice_stride, s_dma_dst_slice_stride;
 	wire [15:0] s_dma_copy_w, s_dma_copy_h, s_dma_copy_d;
 
+	wire s_n_valid_pre, s_n_ready_pre;
+	wire [31:0] s_n_data_pre;
 	wire s_n_valid_raw, s_n_ready_raw;
 	wire [31:0] s_n_data_raw;
+
+	am_skid_usp #(.WIDTH(32), .RST_DATA(0)) u_ring_out_skid (
+		.clk(clk), .rst_n(s_core_rst_n),
+		.in_valid(s_n_valid_pre), .in_ready(s_n_ready_pre), .in_data(s_n_data_pre),
+		.out_valid(s_n_valid_raw), .out_ready(s_n_ready_raw), .out_data(s_n_data_raw)
+	);
 
 	wire [7:0] s_ring_v_tag;
 	assign v_tag = (v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
@@ -2310,7 +2318,7 @@ module atg_cp #(
 `endif
 		.hcr_rdata(s_ring_rdata),
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
-		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
+		.n_valid(s_n_valid_pre), .n_ready(s_n_ready_pre), .n_data(s_n_data_pre), .n_last(s_n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
 		.v_hdr(v_hdr), .v_done(v_done),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),

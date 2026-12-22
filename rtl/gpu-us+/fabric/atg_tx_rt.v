@@ -12,7 +12,7 @@
  * Injects child index [KW-1:0] into p_tx_tag[TBIT +: KW] (at most 7 bits total
  * across all stages for 128 SUs -> leaves low tag bits [8:0] untouched).
  * Return flits (tr_*) are routed back via p_tr_tag[TBIT +: KW] through
- * flop-to-flop am_skid boundaries on both request and response paths.
+ * flop-to-flop am_skid_usp boundaries on both request and response paths.
  */
 
 `timescale 1ns / 1ps

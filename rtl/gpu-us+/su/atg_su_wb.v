@@ -33,7 +33,7 @@ module atg_su_wb_skid #(
 	output wire [WIDTH-1:0] out_data
 );
 `ifdef SYNTH_ASIC
-	am_skid #(
+	am_skid_usp #(
 		.WIDTH(WIDTH),
 		.RST_DATA(0)
 	) u_am_skid (
@@ -359,7 +359,7 @@ module atg_su_wb #(
 	parameter NS = 6,	/* Short sources (alu, fpu, pk, lane, lda, exec) */
 	parameter NL = 6,	/* Long sources (lsu, lds, cbank, tex, xu, div) */
 	parameter SHORT_LAT = 6,	/* Cycles from x_valid to the short result (sizes the input FIFOs) */
-	parameter REG_LONG = 0,	/* 1: register long inputs via am_skid and pipeline lq/fq before RF mux */
+	parameter REG_LONG = 0,	/* 1: register long inputs via am_skid_usp and pipeline lq/fq before RF mux */
 	parameter USE_SV_REP = 0	/* 1: use replicated 8-slice s_valid_rep to bound fanout <= 256 */
 ) (
 	input wire clk,

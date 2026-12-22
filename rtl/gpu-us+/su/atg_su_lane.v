@@ -478,13 +478,13 @@ module atg_su_lane #(
 					.o_valid(unused_qb_v), .o_r(qb)
 				);
 			end else begin : g_qd_lat5
-				am_fp_add #(.LAT(5)) u_qa (
+				am_fp_add_usp #(.LAT(5)) u_qa (
 					.clk(clk), .rst_n(rst_n), .i_valid(1'b1),
 					.i_a(r0_qa_a[gq*32 +: 32]),
 					.i_b(r0_qa_b[gq*32 +: 32]), .i_sub(1'b1),
 					.o_valid(unused_qa_v), .o_r(qa)
 				);
-				am_fp_add #(.LAT(5)) u_qb (
+				am_fp_add_usp #(.LAT(5)) u_qb (
 					.clk(clk), .rst_n(rst_n), .i_valid(1'b1),
 					.i_a(r0_qb_a[gq*32 +: 32]),
 					.i_b(r0_qb_b[gq*32 +: 32]), .i_sub(1'b1),
@@ -2668,13 +2668,13 @@ module atg_su_lane #(
 		for (gq = 0; gq < NPHYS / 4; gq = gq + 1) begin : g_qd
 			wire [31:0] qa, qb;
 			wire unused_qa_v, unused_qb_v;
-			am_fp_add #(.LAT(5)) u_qa (
+			am_fp_add_usp #(.LAT(5)) u_qa (
 				.clk(clk), .rst_n(rst_n), .i_valid(1'b1),
 				.i_a(r0_qa_a[gq*32 +: 32]),
 				.i_b(r0_qa_b[gq*32 +: 32]), .i_sub(1'b1),
 				.o_valid(unused_qa_v), .o_r(qa)
 			);
-			am_fp_add #(.LAT(5)) u_qb (
+			am_fp_add_usp #(.LAT(5)) u_qb (
 				.clk(clk), .rst_n(rst_n), .i_valid(1'b1),
 				.i_a(r0_qb_a[gq*32 +: 32]),
 				.i_b(r0_qb_b[gq*32 +: 32]), .i_sub(1'b1),

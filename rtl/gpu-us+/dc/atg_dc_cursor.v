@@ -672,7 +672,7 @@ module atg_dc_cursor #(
 	wire st_out_valid_3 = st_out_valid_hi;
 `endif
 
-	am_skid #(.WIDTH(8)) u_out_skid_0 (
+	am_skid_usp #(.WIDTH(8)) u_out_skid_0 (
 		.clk(clk),
 		.rst_n(skid_rst_n_0),
 		.in_valid(st_out_valid_0),
@@ -683,7 +683,7 @@ module atg_dc_cursor #(
 		.out_data(o_data[7:0])
 	);
 
-	am_skid #(.WIDTH(8)) u_out_skid_1 (
+	am_skid_usp #(.WIDTH(8)) u_out_skid_1 (
 		.clk(clk),
 		.rst_n(skid_rst_n_1),
 		.in_valid(st_out_valid_1),
@@ -694,7 +694,7 @@ module atg_dc_cursor #(
 		.out_data(o_data[15:8])
 	);
 
-	am_skid #(.WIDTH(8)) u_out_skid_2 (
+	am_skid_usp #(.WIDTH(8)) u_out_skid_2 (
 		.clk(clk),
 		.rst_n(skid_rst_n_2),
 		.in_valid(st_out_valid_2),
@@ -705,7 +705,7 @@ module atg_dc_cursor #(
 		.out_data(o_data[23:16])
 	);
 
-	am_skid #(.WIDTH(8)) u_out_skid_3 (
+	am_skid_usp #(.WIDTH(8)) u_out_skid_3 (
 		.clk(clk),
 		.rst_n(skid_rst_n_3),
 		.in_valid(st_out_valid_3),

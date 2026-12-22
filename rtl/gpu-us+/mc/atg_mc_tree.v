@@ -28,7 +28,7 @@
  *     crossbar to r_req_*, r_rsp_*, and s_req_* is held idle.
  *
  * Latency:
- *   - Request path: 1 cycle (via am_skid register slice).
+ *   - Request path: 1 cycle (via am_skid_usp register slice).
  *   - Response path: 1 cycle (via registered demux slice).
  *   - Total roundtrip latency: 2 cycles.
  */
@@ -278,7 +278,7 @@ module atg_mc_tree #(
 				.t_rsp_valid(leaf_rsp_valid[J]), .t_rsp_ready(leaf_rsp_ready[J]),
 				.t_rsp_data(leaf_rsp_data[J*RFW +: RFW])
 			);
-			am_skid #(.WIDTH(FW + 1)) u_leaf_skid (
+			am_skid_usp #(.WIDTH(FW + 1)) u_leaf_skid (
 				.clk(clk), .rst_n(rst_n && !flush),
 				.in_valid(pre_req_valid), .in_ready(pre_req_ready),
 				.in_data({pre_req_last, pre_req_data}),
@@ -1074,7 +1074,7 @@ endmodule
  *     crossbar to r_req_*, r_rsp_*, and s_req_* is held idle.
  *
  * Latency:
- *   - Request path: 1 cycle (via am_skid register slice).
+ *   - Request path: 1 cycle (via am_skid_usp register slice).
  *   - Response path: 1 cycle (via registered demux slice).
  *   - Total roundtrip latency: 2 cycles.
  */
@@ -1293,7 +1293,7 @@ module atg_mc_tree #(
 				.t_rsp_valid(leaf_rsp_valid[J]), .t_rsp_ready(leaf_rsp_ready[J]),
 				.t_rsp_data(leaf_rsp_data[J*RFW +: RFW])
 			);
-			am_skid #(.WIDTH(FW + 1)) u_leaf_skid (
+			am_skid_usp #(.WIDTH(FW + 1)) u_leaf_skid (
 				.clk(clk), .rst_n(rst_n && !flush),
 				.in_valid(pre_req_valid), .in_ready(pre_req_ready),
 				.in_data({pre_req_last, pre_req_data}),
@@ -1324,7 +1324,7 @@ module atg_mc_tree #(
 				.t_rsp_valid(leaf_rsp_valid[J]), .t_rsp_ready(leaf_rsp_ready[J]),
 				.t_rsp_data(leaf_rsp_data[J*RFW +: RFW])
 			);
-			am_skid #(.WIDTH(FW + 1)) u_leaf_skid (
+			am_skid_usp #(.WIDTH(FW + 1)) u_leaf_skid (
 				.clk(clk), .rst_n(rst_n && !flush),
 				.in_valid(pre_req_valid), .in_ready(pre_req_ready),
 				.in_data({pre_req_last, pre_req_data}),
@@ -1863,7 +1863,7 @@ module atg_mc_tree #(
 		end
 	endgenerate
 `else
-	am_skid #(.WIDTH(FW + 1)) u_req_skid (
+	am_skid_usp #(.WIDTH(FW + 1)) u_req_skid (
 		.clk(clk), .rst_n(rst_n && !flush),
 		.in_valid(grant_v), .in_ready(skid_in_ready),
 		.in_data({grant_last, grant_data}),

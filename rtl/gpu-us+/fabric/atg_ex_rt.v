@@ -9,7 +9,7 @@
  * atg_ex_rt: K-way pipelined fragment export router (SU -> ROP).
  *
  * Bridges K child fragment export buses (ex_*) up to one parent port toward
- * spine atg_rop with strict flop-to-flop am_skid boundaries.
+ * spine atg_rop with strict flop-to-flop am_skid_usp boundaries.
  * Arbitrates with ex_seq == ex_next priority (prevents head-of-line stalling
  * across multiple SUs) and fair round-robin fallback, locking each multi-beat
  * quad export packet until ex_last passes.
@@ -229,7 +229,7 @@ module atg_ex_rt_skid #(
 `ifdef SYNTH_ASIC
 	generate
 	if (WIDTH <= 840) begin : g_am_skid
-		am_skid #(.WIDTH(WIDTH), .RST_DATA(0)) u_am_skid (
+		am_skid_usp #(.WIDTH(WIDTH), .RST_DATA(0)) u_am_skid (
 			.clk(clk),
 			.rst_n(rst_n),
 			.in_valid(in_valid),

@@ -3806,7 +3806,7 @@ module atg_cp_ring #(
 	assign ring_req_wdata_c[95:80]   = st_rcsr_f[9] ? ctx_save_wdata[95:80]   : 16'd0;
 	assign ring_req_wdata_c[LINE_BYTES*8-1:96] = {(LINE_BYTES*8-96){1'b0}};
 	wire [7:0] ring_req_tag_c = st_rcsr_f[7] ? 8'd2 : (st_rcrr_f[0] ? 8'd3 : (demand_req ? 8'd0 : 8'd1));
-	am_skid #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
+	am_skid_usp #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
 		.clk(clk), .rst_n(core_rst_n),
 		.in_valid(ring_req_valid_c), .in_ready(ring_req_ready),
 		.in_data({ctx_save_req, ring_req_line_c, ring_req_be_c, ring_req_wdata_c, ring_req_tag_c}),
@@ -3820,7 +3820,7 @@ module atg_cp_ring #(
 	wire [LINE_BYTES-1:0] ring_req_be_c = ctx_save_req ? {LINE_BYTES{1'b1}} : {LINE_BYTES{1'b0}};
 	wire [LINE_BYTES*8-1:0] ring_req_wdata_c = ctx_save_req ? ctx_save_wdata : {(LINE_BYTES * 8){1'b0}};
 	wire [7:0] ring_req_tag_c = ctx_save_req ? 8'd2 : (ctx_rest_req ? 8'd3 : (demand_req ? 8'd0 : 8'd1));
-	am_skid #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
+	am_skid_usp #(.WIDTH(1 + LA_W + LINE_BYTES + LINE_BYTES*8 + 8)) u_req_skid (
 		.clk(clk), .rst_n(core_rst_n),
 		.in_valid(ring_req_valid_c), .in_ready(ring_req_ready),
 		.in_data({ctx_save_req, ring_req_line_c, ring_req_be_c, ring_req_wdata_c, ring_req_tag_c}),

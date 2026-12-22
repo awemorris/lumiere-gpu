@@ -495,7 +495,7 @@ module atg_dc #(
 		wire [7:0] arb_in_tag = m_req_v_tag ? {1'b0, m_req_tag[6:0]} : {1'b1, c_req_tag[6:0]};
 		wire arb_in_ready;
 		wire [DC_AW+8-1:0] arb_out_data;
-		am_skid #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
+		am_skid_usp #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
 			.clk(clk_g), .rst_n(rst_n_net),
 			.in_valid(arb_in_valid), .in_ready(arb_in_ready),
 			.in_data({arb_in_tag, arb_in_line}),

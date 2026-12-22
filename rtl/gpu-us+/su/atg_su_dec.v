@@ -265,84 +265,17 @@ module atg_su_dec #(
 
 	generate
 	if (PIPE_TAB != 0) begin : g_pipe_tab2
-		/* Stage 0a: Register raw instruction into main 82b am_skid + lockstep table skids */
+		/* Stage 0a: Register raw instruction into main 82b am_skid_usp + lockstep table skids */
 		localparam integer P0_W = 64 + 16 + 7 + WARP_W;
 		wire [P0_W-1:0] p0_in_vec = {d_w1, d_w0, d_pc, d_nr_clamped, d_warp};
 		wire            p0_valid;
 		wire            p0_out_ready;
 		wire [P0_W-1:0] p0_out_vec;
 
-		am_skid #(.WIDTH(P0_W), .RST_DATA(0)) u_p0_sk (
+		am_skid_usp #(.WIDTH(P0_W), .RST_DATA(0)) u_p0_sk (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(d_valid), .in_ready(d_ready), .in_data(p0_in_vec),
 			.out_valid(p0_valid), .out_ready(p0_out_ready), .out_data(p0_out_vec)
-		);
-
-		wire [19:0] p0_t_in20 = {d_w1[21:17], d_w0[24:20], d_w0[14:12], d_w0[31:25]};
-		wire [26:0] p0_t_in27 = {d_w0[6:0], p0_t_in20};
-		wire [19:0] p0_op_vec, p0_oi_vec, p0_fp_vec;
-		wire [26:0] p0_oth0_vec, p0_oth0b_vec, p0_oth1_vec;
-		wire [19:0] p0_c0_vec, p0_c1_vec, p0_c2_vec, p0_c3_vec;
-		wire        p0_rdy_op_un, p0_v_op;
-		wire        p0_rdy_oi_un, p0_v_oi;
-		wire        p0_rdy_fp_un, p0_v_fp;
-		wire        p0_rdy_ot0_un, p0_v_ot0;
-		wire        p0_rdy_ot0b_un, p0_v_ot0b;
-		wire        p0_rdy_ot1_un, p0_v_ot1;
-		wire        p0_rdy_c0_un, p0_v_c0;
-		wire        p0_rdy_c1_un, p0_v_c1;
-		wire        p0_rdy_c2_un, p0_v_c2;
-		wire        p0_rdy_c3_un, p0_v_c3;
-
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_op (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_op_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_op), .out_ready(p0_out_ready), .out_data(p0_op_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_oi (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_oi_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_oi), .out_ready(p0_out_ready), .out_data(p0_oi_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_fp (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_fp_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_fp), .out_ready(p0_out_ready), .out_data(p0_fp_vec)
-		);
-		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth0 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot0_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot0), .out_ready(p0_out_ready), .out_data(p0_oth0_vec)
-		);
-		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth0b (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot0b_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot0b), .out_ready(p0_out_ready), .out_data(p0_oth0b_vec)
-		);
-		am_skid #(.WIDTH(27), .RST_DATA(0)) u_p0_t_oth1 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_ot1_un), .in_data(p0_t_in27),
-			.out_valid(p0_v_ot1), .out_ready(p0_out_ready), .out_data(p0_oth1_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c0 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c0_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c0), .out_ready(p0_out_ready), .out_data(p0_c0_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c1 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c1_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c1), .out_ready(p0_out_ready), .out_data(p0_c1_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c2 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c2_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c2), .out_ready(p0_out_ready), .out_data(p0_c2_vec)
-		);
-		am_skid #(.WIDTH(20), .RST_DATA(0)) u_p0_t_c3 (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(d_valid), .in_ready(p0_rdy_c3_un), .in_data(p0_t_in20),
-			.out_valid(p0_v_c3), .out_ready(p0_out_ready), .out_data(p0_c3_vec)
 		);
 
 		wire [31:0] p0_w1, p0_w0;
@@ -350,6 +283,16 @@ module atg_su_dec #(
 		wire [6:0]  p0_nregs;
 		wire [WARP_W-1:0] p0_warp;
 		assign {p0_w1, p0_w0, p0_pc, p0_nregs, p0_warp} = p0_out_vec;
+
+		wire [19:0] p0_op_vec = {p0_w1[21:17], p0_w0[24:20], p0_w0[14:12], p0_w0[31:25]};
+		wire [26:0] p0_oth0_vec = {p0_w0[6:0], p0_op_vec};
+		wire [19:0] p0_oi_vec = p0_op_vec, p0_fp_vec = p0_op_vec;
+		wire [26:0] p0_oth0b_vec = p0_oth0_vec, p0_oth1_vec = p0_oth0_vec;
+		wire [19:0] p0_c0_vec = p0_op_vec, p0_c1_vec = p0_op_vec, p0_c2_vec = p0_op_vec, p0_c3_vec = p0_op_vec;
+		wire p0_v_op = p0_valid, p0_v_oi = p0_valid, p0_v_fp = p0_valid;
+		wire p0_v_ot0 = p0_valid, p0_v_ot0b = p0_valid, p0_v_ot1 = p0_valid;
+		wire p0_v_c0 = p0_valid, p0_v_c1 = p0_valid, p0_v_c2 = p0_valid, p0_v_c3 = p0_valid;
+		wire unused_p0_t = 1'b0;
 
 		/* Stage 0b: Constant/narrow-opc decode tables + operand checks + hi11 -> p1_* FFs */
 		wire [4:0] p0_op_sub, p0_op_rs2f, p0_oi_sub, p0_oi_rs2f, p0_fp_sub, p0_fp_rs2f;
@@ -950,7 +893,7 @@ module atg_su_dec #(
 			end
 		end
 
-		am_skid #(.WIDTH(WARP_W + 16 + UOP_W), .RST_DATA(0)) u_uop_sk (
+		am_skid_usp #(.WIDTH(WARP_W + 16 + UOP_W), .RST_DATA(0)) u_uop_sk (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(s0_valid), .in_ready(u_sk_in_rdy), .in_data({s0_warp, s0_pc, uop}),
 			.out_valid(u_valid_pipe), .out_ready(u_ready), .out_data({u_warp_pipe, u_pc_pipe, u_uop_pipe})
@@ -965,8 +908,7 @@ module atg_su_dec #(
 			d_pair_bad, d_rs1_bad_t3, d_rs1_bad_t4, d_w0_11_bad, d_is_b, d_is_s, d_is_u, r2_co_unused, p0_r2_co_unused,
 			im_co_unused, u_valid_comb, u_warp_comb, u_pc_comb, u_uop_comb, s0_tab[3:0],
 			p1_w0[6:0], p2_w0[6:0], p1_tab_w, p2_tab[3:0],
-			p0_ot0_opc[6], p0_ot0b_opc[6], p0_ot1_opc[6], p0_rdy_op_un, p0_rdy_oi_un,
-			p0_rdy_fp_un, p0_rdy_ot0_un, p0_rdy_ot0b_un, p0_rdy_ot1_un, p0_rdy_c0_un, p0_rdy_c1_un, p0_rdy_c2_un, p0_rdy_c3_un,
+			p0_ot0_opc[6], p0_ot0b_opc[6], p0_ot1_opc[6],
 			tr_ot0_lo_un, tr_ot0_hi_un, p0_v_ot0b};
 	end else begin : g_comb_tab
 		assign u_sk_in_rdy  = 1'b1;

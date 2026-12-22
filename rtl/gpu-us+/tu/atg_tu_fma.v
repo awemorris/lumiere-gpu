@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_fma: TU fp32 fused multiply-add (LAT = 10), bit-for-bit identical
- * to am_fp_fma #(.LAT(10)) with high-frequency pipeline stage balancing
+ * to am_fp_fma_usp #(.LAT(10)) with high-frequency pipeline stage balancing
  * (<= 4 LUTs random logic, <= 1 Pre/Post LUT around carry chains).
  */
 
