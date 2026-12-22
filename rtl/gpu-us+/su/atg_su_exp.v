@@ -1740,8 +1740,8 @@ module atg_su_exp #(
 				LUT1 #(.INIT(2'b10)) u_fxf_x (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx[gfxb]));
 				LUT1 #(.INIT(2'b10)) u_fxf_y (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy[gfxb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-				assign w_fx_floor_qx[gfxb] = w_fx_floor[gfxb];
-				assign w_fx_floor_qy[gfxb] = w_fx_floor[gfxb];
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_x (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx[gfxb]));
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_y (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy[gfxb]));
 `else
 				assign w_fx_floor_qx[gfxb] = w_fx_floor[gfxb] && en_post_ew0[4];
 				assign w_fx_floor_qy[gfxb] = w_fx_floor[gfxb] && en_post_ew0[5];

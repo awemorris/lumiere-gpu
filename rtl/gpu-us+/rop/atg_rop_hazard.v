@@ -492,8 +492,8 @@ module atg_rop_hazard_pipe #(
 	
 `endif
 	reg [NUM_ENTRIES-1:0] r_vhit_a_oh_rep [0:N_HREP-1];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* DONT_TOUCH = "true" *)
 `endif
 	reg [NUM_ENTRIES-1:0] r_rel_oh_rep [0:N_HREP-1];
 	wire [3:0] oh_grp_id [0:3];
