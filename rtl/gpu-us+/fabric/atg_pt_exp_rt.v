@@ -11,7 +11,7 @@
  * Multiplexes single-beat PT export writes and serialized vertex warp-end
  * (wc_end) markers from K SUs/subtrees toward the single shared Spine
  * atg_su_pt instance (Option I, docs/noc_and_mmu_architecture.md §6.1).
- * Uses strict flop-to-flop am_skid boundaries on every child and parent port.
+ * Uses strict flop-to-flop am_skid_usp boundaries on every child and parent port.
  */
 
 `timescale 1ns / 1ps

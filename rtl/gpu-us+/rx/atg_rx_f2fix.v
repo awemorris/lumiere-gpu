@@ -53,9 +53,7 @@ endmodule
  * Strictly <= 2 LUT6 levels per stage, 0 Pre-CARRY4 LUTs, <= 1 Post-CARRY4 LUT,
  * and fanout <= 16 on all internal nets.
  */
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_f2fix_pipe (
 	input wire clk,
 	input wire rst_n,
@@ -69,15 +67,9 @@ module atg_rx_f2fix_pipe (
 	wire [7:0] sh_w;
 	wire bo_s_unused, bo_udf_w, bo_lt_ebase_w;
 	am_sub #(.W(8)) u_s  (.a(E_BASE),      .b(i_f[30:23]), .bi(1'b0), .d(sh_w),      .bo(bo_s_unused));
-`ifdef SYNTH_ASIC
-	wire [6:0] uf_unused, ov_unused;
-	am_sub #(.W(7)) u_uf (.a(i_f[30:24]),  .b(E_MIN[7:1]),  .bi(1'b0), .d(uf_unused), .bo(bo_udf_w));
-	am_sub #(.W(7)) u_ov (.a(i_f[30:24]),  .b(E_BASE[7:1]), .bi(1'b0), .d(ov_unused), .bo(bo_lt_ebase_w));
-`else
 	wire [7:0] uf_unused, ov_unused;
 	am_sub #(.W(8)) u_uf (.a(i_f[30:23]),  .b(E_MIN),      .bi(1'b0), .d(uf_unused), .bo(bo_udf_w));
 	am_sub #(.W(8)) u_ov (.a(i_f[30:23]),  .b(E_BASE),     .bi(1'b0), .d(ov_unused), .bo(bo_lt_ebase_w));
-`endif
 
 	wire m_nz0 = |i_f[5:0];
 	wire m_nz1 = |i_f[11:6];
@@ -88,10 +80,6 @@ module atg_rx_f2fix_pipe (
 	wire e_z0  = ~|i_f[30:27];
 	wire e_z1  = ~|i_f[26:23];
 
-`ifdef SYNTH_ASIC
-	(* extract_reset = "no" *) reg [1:0] r_sh1_hi [0:7];
-	(* extract_reset = "no" *) reg [2:0] r_sh1_lo [0:7];
-`else
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
@@ -100,17 +88,12 @@ module atg_rx_f2fix_pipe (
 	(* extract_reset = "no" *)
 `endif
 	reg [2:0] r_sh1_lo [0:15];
-`endif
 	(* extract_reset = "no" *) reg [22:0] r_mant1;
 	(* extract_reset = "no" *) reg r_sign1, r_bo_udf1, r_bo_lt_eb1, r_eff1, r_ez1, r_mnz1;
 
 	integer is1;
 	always @(posedge clk) begin
-`ifdef SYNTH_ASIC
-		for (is1 = 0; is1 < 8; is1 = is1 + 1) begin
-`else
 		for (is1 = 0; is1 < 16; is1 = is1 + 1) begin
-`endif
 			r_sh1_hi[is1] <= sh_w[4:3];
 			r_sh1_lo[is1] <= sh_w[2:0];
 		end
@@ -129,11 +112,7 @@ module atg_rx_f2fix_pipe (
 	genvar gi;
 	generate
 	for (gi = 0; gi < 16; gi = gi + 1) begin : g_c2
-`ifdef SYNTH_ASIC
-		wire [1:0] sel = r_sh1_hi[gi / 2];
-`else
 		wire [1:0] sel = r_sh1_hi[gi];
-`endif
 		wire [2:0] s0 = in_s2_pad[3 * gi +: 3];
 		wire [2:0] s1 = in_s2_pad[3 * gi + 8  +: 3];
 		wire [2:0] s2 = in_s2_pad[3 * gi + 16 +: 3];
@@ -152,11 +131,7 @@ module atg_rx_f2fix_pipe (
 	always @(posedge clk) begin
 		r_c2 <= c2_w;
 		for (is2 = 0; is2 < 16; is2 = is2 + 1)
-`ifdef SYNTH_ASIC
-			r_sh2_lo[is2] <= r_sh1_lo[is2 / 2];
-`else
 			r_sh2_lo[is2] <= r_sh1_lo[is2];
-`endif
 		r_sign2 <= r_sign1;
 		r_zero2 <= (r_eff1 && r_mnz1) || r_ez1 || r_bo_udf1;
 		r_ovf2  <= !r_bo_lt_eb1;
@@ -295,9 +270,7 @@ endmodule
  * Strictly <= 3 LUT6 levels per stage, 0 Pre-CARRY4 LUTs, 0 Post-CARRY4 LUTs,
  * and fanout <= 16 on all internal nets.
  */
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fix2f_pipe #(
 	parameter W = 17,
 	parameter F = 0,
@@ -317,53 +290,7 @@ module atg_rx_fix2f_pipe #(
 	wire m_co_unused;
 	generate
 	if (SIGNED != 0) begin : g_signed
-`ifdef SYNTH_ASIC
-		/* Pure-gate 3->9->24 prefix-OR abs: m_w[k] = i_v[k] ^ (sign_w & (|i_v[k-1:0])) (<= 7 cmos3) */
-		wire [23:0] iv_pad = {{(24-W){1'b0}}, i_v};
-		wire [7:0] iv_o3 = {
-			|iv_pad[23:21], |iv_pad[20:18], |iv_pad[17:15], |iv_pad[14:12],
-			|iv_pad[11:9],  |iv_pad[8:6],   |iv_pad[5:3],   |iv_pad[2:0]
-		};
-		wire iv_o9_0 = |iv_o3[2:0];
-		wire iv_o9_1 = |iv_o3[5:3];
-		wire iv_o9_0_b = |iv_o3[2:0];
-		wire iv_o9_1_b = |iv_o3[5:3];
-		wire sign_w_lo = (SIGNED != 0) ? i_v[W-1] : 1'b0;
-		wire sign_w_hi = (SIGNED != 0) ? i_v[W-1] : 1'b0;
-		wire [23:0] or_lo;
-		assign or_lo[0]  = 1'b0;
-		assign or_lo[1]  = iv_pad[0];
-		assign or_lo[2]  = iv_pad[0]  | iv_pad[1];
-		assign or_lo[3]  = iv_o3[0];
-		assign or_lo[4]  = iv_o3[0]   | iv_pad[3];
-		assign or_lo[5]  = iv_o3[0]   | iv_pad[3]  | iv_pad[4];
-		assign or_lo[6]  = iv_o3[0]   | iv_o3[1];
-		assign or_lo[7]  = iv_o3[0]   | iv_o3[1]   | iv_pad[6];
-		assign or_lo[8]  = iv_o3[0]   | iv_o3[1]   | iv_pad[6]  | iv_pad[7];
-		assign or_lo[9]  = iv_o9_0;
-		assign or_lo[10] = iv_o9_0    | iv_pad[9];
-		assign or_lo[11] = iv_o9_0    | iv_pad[9]  | iv_pad[10];
-		assign or_lo[12] = iv_o9_0    | iv_o3[3];
-		assign or_lo[13] = iv_o9_0    | iv_o3[3]   | iv_pad[12];
-		assign or_lo[14] = iv_o9_0    | iv_o3[3]   | iv_pad[12] | iv_pad[13];
-		assign or_lo[15] = iv_o9_0_b  | iv_o3[3]   | iv_o3[4];
-		assign or_lo[16] = iv_o9_0_b  | iv_o3[3]   | iv_o3[4]   | iv_pad[15];
-		assign or_lo[17] = iv_o9_0_b  | iv_o3[3]   | iv_o3[4]   | iv_pad[15] | iv_pad[16];
-		assign or_lo[18] = iv_o9_0_b  | iv_o9_1_b;
-		assign or_lo[19] = iv_o9_0_b  | iv_o9_1_b  | iv_pad[18];
-		assign or_lo[20] = iv_o9_0_b  | iv_o9_1_b  | iv_pad[18] | iv_pad[19];
-		assign or_lo[21] = iv_o9_0_b  | iv_o9_1_b  | iv_o3[6];
-		assign or_lo[22] = iv_o9_0_b  | iv_o9_1_b  | iv_o3[6]   | iv_pad[21];
-		assign or_lo[23] = iv_o9_0_b  | iv_o9_1_b  | iv_o3[6]   | iv_pad[21] | iv_pad[22];
-		genvar g_ab;
-		for (g_ab = 0; g_ab < W; g_ab = g_ab + 1) begin : g_abs_bit
-			wire sb = (g_ab < 8) ? sign_w_lo : sign_w_hi;
-			assign m_w[g_ab] = i_v[g_ab] ^ (sb & or_lo[g_ab]);
-		end
-		assign m_co_unused = iv_o3[7] & (&or_lo[23:0]);
-`else
 		am_addsub #(.W(W)) u_m (.a({W{1'b0}}), .b(i_v), .sub(sign_w), .s(m_w), .co(m_co_unused));
-`endif
 	end else begin : g_unsigned
 		assign m_w = i_v;
 		assign m_co_unused = 1'b0;

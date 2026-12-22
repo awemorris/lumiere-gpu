@@ -24,9 +24,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_coarse (
 
 	input wire clk,
@@ -57,11 +55,6 @@ module atg_rx_coarse (
 	
 `endif
 	output reg tile_valid,
-`ifdef SYNTH_ASIC
-	 output reg [23:0] tile_valid_b,
-	 output reg [4:0]  tile_last_b,
-	output wire [9:0] busy_b,
-`endif
 	input wire tile_ready,
 	output reg [15:0] tile_x,
 	output reg [15:0] tile_y,
@@ -898,14 +891,8 @@ module atg_rx_coarse (
 	assign tri_ready = (st_c1 == S_IDLE);
 	assign busy = (st_c1 != S_IDLE);
 `else
-`ifdef SYNTH_ASIC
-	assign tri_ready = st_idle[8];
-	assign busy = !st_idle[15];
-	assign busy_b = st_busy_b | st_init0[11:2];
-`else
 	assign tri_ready = st_idle[9];
 	assign busy = !st_idle[9];
-`endif
 `endif
 
 `ifdef SYNTH_KINTEX7
@@ -1551,10 +1538,6 @@ module atg_rx_coarse (
 	always @(posedge clk or posedge coarse_rst_sync) begin
 		if (coarse_rst_sync) begin
 			tile_valid <= 1'b0;
-`ifdef SYNTH_ASIC
-			tile_valid_b <= 24'd0;
-			tile_last_b  <= 5'd0;
-`endif
 			tile_last <= 1'b0;
 			tile_trivial <= 1'b0;
 			r_row_end <= 1'b0;
@@ -1678,47 +1661,6 @@ module atg_rx_coarse (
 						tile_last <= 1'b0;
 				end
 			end
-`ifdef SYNTH_ASIC
-			if (st_idle[13]) begin
-				tile_valid_b[7:0] <= 8'd0;
-			end else if (st_step_tv[1] && !r_tile_outside_tv) begin
-				tile_valid_b[7:0] <= 8'hFF;
-			end else if (st_wait[1] && tile_ready) begin
-				tile_valid_b[7:0] <= 8'd0;
-			end
-			if (st_idle[14]) begin
-				tile_valid_b[15:8] <= 8'd0;
-			end else if (st_step_tv[2] && !r_tile_outside_tv_b) begin
-				tile_valid_b[15:8] <= 8'hFF;
-			end else if (st_wait[2] && tile_ready) begin
-				tile_valid_b[15:8] <= 8'd0;
-			end
-			if (st_idle[15]) begin
-				tile_valid_b[18:16] <= 3'd0;
-				tile_last_b[2:0]    <= 3'd0;
-			end else if (st_step_tv[3] && !r_tile_outside_tv_b) begin
-				tile_valid_b[18:16] <= 3'b111;
-				tile_last_b[2:0]    <= {3{r_last_tile_tl}};
-			end else if (st_wait[3] && tile_ready) begin
-				tile_valid_b[18:16] <= 3'd0;
-				if (r_last_tile_tl)
-					tile_last_b[2:0] <= 3'd0;
-			end
-			if (st_idle[12]) begin
-				tile_valid_b[23:19] <= 5'd0;
-			end else if (st_step_tv[5] && !r_tile_outside_tv_c) begin
-				tile_valid_b[23:19] <= 5'h1F;
-			end else if (st_wait[2] && tile_ready) begin
-				tile_valid_b[23:19] <= 5'd0;
-			end
-			if (st_idle[15]) begin
-				tile_last_b[4:3] <= 2'd0;
-			end else if (st_step_tv[5] && !r_tile_outside_tv_c) begin
-				tile_last_b[4:3] <= {2{r_last_tile_tl}};
-			end else if (st_wait[0] && tile_ready && r_last_tile_tl) begin
-				tile_last_b[4:3] <= 2'd0;
-			end
-`endif
 
 			if (we_id[79]) tile_x[7:0]     <= {bbox_min_x[7:1], 1'b0};
 			if (we_id[80]) tile_x[15:8]    <= bbox_min_x[15:8];

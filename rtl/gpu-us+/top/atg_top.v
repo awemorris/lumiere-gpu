@@ -917,6 +917,13 @@ module atg_top #(
 	wire [63:0] mmu_walk_rsp_data;
 	wire any_brg_inflight;
 	wire effective_mc_unit_idle = mc_unit_idle && !any_brg_inflight;
+	reg effective_mc_unit_idle_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			effective_mc_unit_idle_r <= 1'b1;
+		else
+			effective_mc_unit_idle_r <= effective_mc_unit_idle;
+	end
 
 	/* The CP's links to the blocks of design §7.6. */
 	wire draw_kick, cs_kick, cs_mesh, lc_kick, raw_kick;
@@ -1118,7 +1125,7 @@ module atg_top #(
 		.lc_kick(lc_kick),
 		.raw_kick(raw_kick),
 		.inv(cp_inv),
-		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
+		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
 		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
@@ -1753,35 +1760,35 @@ module atg_top #(
 `else
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
 `endif
-			am_skid #(.WIDTH(30), .RST_DATA(0)) u_prim_rep (
+			am_skid_usp #(.WIDTH(30), .RST_DATA(0)) u_prim_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),
 				.in_data({vf_prim_vtx, vf_prim_free, vf_prim_last}),
 				.out_valid(prim_valid), .out_ready(prim_ready),
 				.out_data({prim_vtx, prim_free, prim_last})
 			);
-			am_skid #(.WIDTH(181), .RST_DATA(0)) u_dx_rep (
+			am_skid_usp #(.WIDTH(181), .RST_DATA(0)) u_dx_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(rx_dx_valid), .in_ready(rx_dx_ready),
 				.in_data({rx_dx_seq, rx_dx_xy, rx_dx_mask, rx_dx_depth, rx_dx_last}),
 				.out_valid(dx_valid), .out_ready(dx_ready),
 				.out_data({dx_seq, dx_xy, dx_mask, dx_depth, dx_last})
 			);
-			am_skid #(.WIDTH(715), .RST_DATA(0)) u_tx_rep (
+			am_skid_usp #(.WIDTH(715), .RST_DATA(0)) u_tx_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(su_tx_valid), .in_ready(su_tx_ready),
 				.in_data({su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_vs, su_tx_cs, su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last}),
 				.out_valid(tx_valid), .out_ready(tx_ready),
 				.out_data({tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last})
 			);
-			am_skid #(.WIDTH(529), .RST_DATA(0)) u_tr_rep (
+			am_skid_usp #(.WIDTH(529), .RST_DATA(0)) u_tr_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(tu_tr_valid), .in_ready(tu_tr_ready),
 				.in_data({tu_tr_tag, tu_tr_data, tu_tr_last}),
 				.out_valid(tr_valid), .out_ready(tr_ready),
 				.out_data({tr_tag, tr_data, tr_last})
 			);
-			am_skid #(.WIDTH(1361), .RST_DATA(0)) u_ex_rep (
+			am_skid_usp #(.WIDTH(1361), .RST_DATA(0)) u_ex_rep (
 				.clk(clk), .rst_n(core_rst_n),
 				.in_valid(su_ex_valid), .in_ready(su_ex_ready),
 				.in_data({su_ex_seq, su_ex_xy, su_ex_mask, su_ex_color, su_ex_color1, su_ex_has_src1, su_ex_depth, su_ex_aux, su_ex_last}),
@@ -1799,7 +1806,7 @@ module atg_top #(
 
 			genvar gat;
 			for (gat = 0; gat < ATOM_PORTS; gat = gat + 1) begin : g_at_rep
-				am_skid #(.WIDTH(70 + ATOM_AW), .RST_DATA(0)) u_at_req_rep (
+				am_skid_usp #(.WIDTH(70 + ATOM_AW), .RST_DATA(0)) u_at_req_rep (
 					.clk(clk), .rst_n(core_rst_n),
 					.in_valid(su_at_valid[gat]), .in_ready(su_at_ready[gat]),
 					.in_data({su_at_op[gat*4 +: 4], su_at_addr[gat*ATOM_AW +: ATOM_AW], su_at_a[gat*32 +: 32], su_at_b[gat*32 +: 32], su_at_stage[gat*2 +: 2]}),

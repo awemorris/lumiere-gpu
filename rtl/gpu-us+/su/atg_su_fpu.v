@@ -277,7 +277,7 @@ module atg_su_fpu #(
 				pk_lc[0] ? fc[7:0]   : x_c[gl*32      +: 8]
 			};
 			wire [2:0] lr = pk_op_l ? ((b_op_l ? k_rm : rm_sh_l) == 3'd2 ? 3'd6 : 3'd5) : rm_sh_l;
-			am_fpu_core #(.LAT(SH_CORE_LAT)) u_core (
+			am_fpu_core_usp #(.LAT(SH_CORE_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),
@@ -331,7 +331,7 @@ module atg_su_fpu #(
 			wire [31:0] sim_b   = x_b[gl*32 +: 32];
 			wire [31:0] sim_c   = x_c[gl*32 +: 32];
 `endif
-			am_fpu_core #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
+			am_fpu_core_usp #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),
@@ -934,7 +934,7 @@ module atg_su_fpu #(
 			wire [31:0] lb = pk ? fb : x_b[gl*32 +: 32];
 			wire [31:0] lc = pk ? fc : x_c[gl*32 +: 32];
 			wire [2:0] lr = pk ? ((busy ? k_rm : rm) == 3'd2 ? 3'd6 : 3'd5) : rm;
-			am_fpu_core #(.LAT(4)) u_core (
+			am_fpu_core_usp #(.LAT(4)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),
@@ -988,7 +988,7 @@ module atg_su_fpu #(
 			wire [31:0] sim_b   = x_b[gl*32 +: 32];
 			wire [31:0] sim_c   = x_c[gl*32 +: 32];
 `endif
-			am_fpu_core #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
+			am_fpu_core_usp #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),

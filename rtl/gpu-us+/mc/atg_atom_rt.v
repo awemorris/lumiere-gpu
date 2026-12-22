@@ -10,7 +10,7 @@
  *
  * Aggregates K child atomic interfaces (from SUs or lower atg_atom_rt stages)
  * up to one parent port (ultimately spine atg_mc_atom) with strict
- * flop-to-flop boundaries (am_skid on all inputs and request output).
+ * flop-to-flop boundaries (am_skid_usp on all inputs and request output).
  * A small FIFO tracks child ownership of in-flight atomic requests in order,
  * broadcasting the parent's single-cycle at_rsp_valid pulse back only to the
  * originating child.
@@ -70,28 +70,28 @@ module atg_atom_rt #(
 				c_at_b[gk*32 +: 32],
 				c_at_stage[gk*2 +: 2]
 			};
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
+			am_skid_usp #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]),
 				.in_data(c_in[0 +: W_Q]),
 				.out_valid(sk_v0[gk]), .out_ready(sk_r0[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 0 +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
+			am_skid_usp #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]),
 				.in_data(c_in[W_Q +: W_Q]),
 				.out_valid(sk_v1[gk]), .out_ready(sk_r1[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
+			am_skid_usp #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]),
 				.in_data(c_in[2*W_Q +: W_Q]),
 				.out_valid(sk_v2[gk]), .out_ready(sk_r2[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 2*W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
+			am_skid_usp #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]),
 				.in_data(c_in[3*W_Q +: W_Q3]),
@@ -276,7 +276,7 @@ module atg_atom_rt #(
 		end
 	end
 
-	am_skid #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
+	am_skid_usp #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(pick_valid0 && fifo_in_ready), .in_ready(out_in_ready),
 		.in_data(mux_req),

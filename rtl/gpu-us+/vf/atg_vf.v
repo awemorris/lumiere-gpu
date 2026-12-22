@@ -268,7 +268,7 @@ module atg_vf #(
 	wire [7:0] vmux_out_tag = {vmux_k_b[5], vmux_k_b[4] ? fx_req_tag[6:0] : ix_req_tag[6:0]};
 
 	/* Full registered skid buffer on MC request output (Rules 3 & 5) */
-	am_skid #(.W(1 + LA_W + 8), .RST_DATA(0)) u_req_skid (
+	am_skid_usp #(.W(1 + LA_W + 8), .RST_DATA(0)) u_req_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(vmux_out_valid),
 		.in_ready(vmux_out_ready),

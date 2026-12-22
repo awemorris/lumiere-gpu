@@ -228,12 +228,7 @@ module atg_dc #(
 `else
 	wire rst_high = !rst_n;
 	wire prst_high = !prst_n;
-`ifdef SYNTH_ASIC
-	wire enable_cur, enable_dma, dc_reset_cur, dc_reset_mode;
-	wire dc_rst_high = !rst_n || dc_reset_mode;
-`else
 	wire dc_rst_high = !rst_n || dc_reset;
-`endif
 `endif
 	wire dc_rst_n = !dc_rst_high;
 	wire g_rst_n = dc_rst_n;
@@ -319,19 +314,9 @@ module atg_dc #(
 		wire unused_wsi = &{1'b0, hdr_en, vrr_en, flip_ready, plane2_en};
 	end
 	endgenerate
-`ifdef SYNTH_ASIC
-	wire p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1, p_plane2_en_hb0, p_plane2_en_hb1;
-	am_sync sync_p2_hr0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr0));
-	am_sync sync_p2_hr1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr1));
-	am_sync sync_p2_hg0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hg0));
-	am_sync sync_p2_hg1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hg1));
-	am_sync sync_p2_hb0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb0));
-	am_sync sync_p2_hb1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb1));
-`else
 	wire p_plane2_en_hr0 = p_plane2_en, p_plane2_en_hr1 = p_plane2_en;
 	wire p_plane2_en_hg0 = p_plane2_en, p_plane2_en_hg1 = p_plane2_en;
 	wire p_plane2_en_hb0 = p_plane2_en, p_plane2_en_hb1 = p_plane2_en;
-`endif
 
 	/* pclk → gclk events as toggles (am_sync), edges here. */
 	am_sync #(.W(3)) sync_ev (
@@ -402,9 +387,6 @@ module atg_dc #(
 		.fb_base_hi(fb_base_hi), .cursor_base_hi(cursor_base_hi), .cur_imm(cur_imm),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
 		.dc_reset(dc_reset),
-`ifdef SYNTH_ASIC
-		.enable_cur(enable_cur), .enable_dma(enable_dma), .dc_reset_cur(dc_reset_cur), .dc_reset_mode(dc_reset_mode),
-`endif
 		.flip_valid(flip_valid_b0 && !flip_plane_b0), .flip_base(flip_base),
 		.taken(taken[0]), .taken_cancel(taken_cancel[0]), .pending(pending[0]),
 		.ev_vsync(g_ev_regs[1]), .ev_underflow(g_ev_regs[2]), .idle_in(idle), .line(g_line),
@@ -424,11 +406,7 @@ module atg_dc #(
 	generate
 	if (FIXED_VGA == 0) begin : g_mode
 		atg_dc_mode #(.TEST_MODE(TEST_MODE)) mode (
-`ifdef SYNTH_ASIC
-			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_mode),
-`else
 			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset),
-`endif
 			.d_we(d_we_b1), .d_idx(d_idx_b1), .d_wdata(d_wdata_b1), .d_wmask(d_wmask_b1), .d_ridx(d_ridx_b1),
 			.d_rdata(mode_rdata), .connected(connected), .ev_hotplug(ev_hotplug),
 			.cur_pos(cur_pos), .cur_show(cur_show), .cursor_base(cursor_base)
@@ -445,25 +423,14 @@ module atg_dc #(
 	end
 	endgenerate
 
-`ifdef SYNTH_ASIC
-	wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_l3, m_req_v_tag, m_req_v_ctl;
-`endif
 	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .FIXED_VGA(FIXED_VGA)) dma (
 		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
-`ifdef SYNTH_ASIC
-		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
-`else
 		.enable(enable_b), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
-`endif
 		.fb_size(fb_size), .format(format_dma),
 		.px_valid(dma_px_valid), .px_ready(dma_px_ready), .px_data(dma_px_data),
 		.idle(dma_idle), .done(dma_done), .err(dma_err),
 		.scan_sum(scan_sum), .scan_words(scan_words),
 		.req_valid(m_req_valid), .req_ready(m_req_ready), .req_write(m_req_write),
-`ifdef SYNTH_ASIC
-		.req_valid_ctl(m_req_v_ctl), .req_valid_tag(m_req_v_tag),
-		.req_valid_l0(m_req_v_l0), .req_valid_l1(m_req_v_l1), .req_valid_l2(m_req_v_l2), .req_valid_l3(m_req_v_l3),
-`endif
 		.req_line(m_req_line), .req_be(m_req_be), .req_wdata(m_req_wdata), .req_tag(m_req_tag),
 		.rsp_valid(m_rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error_b0)
@@ -481,11 +448,7 @@ module atg_dc #(
 		wire [LINE_BYTES*8-1:0] mux_rsp_rdata;
 
 		atg_dc_cursor #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) cursor (
-`ifdef SYNTH_ASIC
-			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_cur), .enable(enable_cur), .format(format_cursor),
-`else
 			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset), .enable(enable_b), .format(format_cursor),
-`endif
 			.frame_start(g_ev_cursor[0]), .dma_done(dma_done), .fb_width(fb_size_cur_w),
 			.i_valid(dma_px_valid), .i_ready(dma_px_ready), .i_data(dma_px_data),
 			.o_valid(px_w_valid), .o_ready(px_w_ready), .o_data(px_w_data),
@@ -523,26 +486,16 @@ module atg_dc #(
 		wire m_req_v_l0 = m_req_valid, m_req_v_l1 = m_req_valid, m_req_v_l2 = m_req_valid;
 		wire m_req_v_tag = m_req_valid, m_req_v_ctl = m_req_valid;
 `endif
-`ifdef SYNTH_ASIC
-		wire arb_in_valid = m_req_v_ctl || c_req_valid;
-		wire [DC_AW-1:0] arb_in_line = {
-			m_req_v_l3 ? m_req_line[DC_AW-1:21] : c_req_line[DC_AW-1:21],
-			m_req_v_l2 ? m_req_line[20:14]      : c_req_line[20:14],
-			m_req_v_l1 ? m_req_line[13:7]       : c_req_line[13:7],
-			m_req_v_l0 ? m_req_line[6:0]        : c_req_line[6:0]
-		};
-`else
 		wire arb_in_valid = m_req_v_ctl || c_req_valid;
 		wire [DC_AW-1:0] arb_in_line = {
 			m_req_v_l2 ? m_req_line[DC_AW-1:18] : c_req_line[DC_AW-1:18],
 			m_req_v_l1 ? m_req_line[17:9]       : c_req_line[17:9],
 			m_req_v_l0 ? m_req_line[8:0]        : c_req_line[8:0]
 		};
-`endif
 		wire [7:0] arb_in_tag = m_req_v_tag ? {1'b0, m_req_tag[6:0]} : {1'b1, c_req_tag[6:0]};
 		wire arb_in_ready;
 		wire [DC_AW+8-1:0] arb_out_data;
-		am_skid #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
+		am_skid_usp #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
 			.clk(clk_g), .rst_n(rst_n_net),
 			.in_valid(arb_in_valid), .in_ready(arb_in_ready),
 			.in_data({arb_in_tag, arb_in_line}),
@@ -630,16 +583,10 @@ module atg_dc #(
 	endgenerate
 
 	wire [FIFO_LOG2:0] px_fifo_count;
-`ifdef SYNTH_ASIC
-	wire [6:0] px_r_valid_vec;
-`endif
 	atg_dc_fifo #(.W(32), .DEPTH_LOG2(FIFO_LOG2)) pixels (
 		.w_clk(clk_g), .w_rst_n(g_rst_n), .w_valid(px_w_valid), .w_ready(px_w_ready),
 		.w_data(px_w_data),
 		.r_clk(p_clk), .r_rst_n(p_rst_n), .r_valid(px_r_valid),
-`ifdef SYNTH_ASIC
-		.r_valid_vec(px_r_valid_vec),
-`endif
 		.r_ready(px_r_ready),
 		.r_data(px_r_data),
 		.r_count(px_fifo_count)
@@ -678,19 +625,11 @@ module atg_dc #(
 	wire [9:0] hdr_out_r, hdr_out_g, hdr_out_b;
 	/* verilator lint_on UNUSEDSIGNAL */
 
-`ifdef SYNTH_ASIC
-	wire [11:0] p_line_p2;
-`else
 	wire [11:0] p_line_p2 = p_line;
-`endif
 	atg_dc_tgen #(.FIXED_VGA(FIXED_VGA)) tgen (
 		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
-`ifdef SYNTH_ASIC
-		.px_valid_vec(px_r_valid_vec),
-		.line_p2(p_line_p2),
-`endif
 		.px_ready(px_r_ready), .px_data(px_r_data),
 		.rgb(tgen_rgb), .de(de), .hs(hs), .vs(vs),
 		.frame_toggle(frame_toggle), .vsync_toggle(vsync_toggle),

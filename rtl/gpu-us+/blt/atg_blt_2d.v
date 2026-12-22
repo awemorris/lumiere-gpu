@@ -442,7 +442,7 @@ module atg_blt_2d #(
 	reg [US-1:0] g2_dlo_lo, g2_src_off;
 	reg g2_two_lines, g2_n0_slot, g2_seg_last, g2_rows_b_zero;
 
-	/* Stage 2 -> Stage 3 (Issue pipeline registers via am_skid) */
+	/* Stage 2 -> Stage 3 (Issue pipeline registers via am_skid_usp) */
 	wire p_valid;
 	wire [LA_W-1:0] p_dline;
 	wire [US:0] p_seg_n;
@@ -4183,7 +4183,7 @@ module atg_blt_2d #(
 	wire ws_sxb0 = walk_step, ws_sxb1 = walk_step;
 `endif
 
-	/* Mux external AMB outputs between burst and legacy port (with outbound am_skid for ASIC) */
+	/* Mux external AMB outputs between burst and legacy port (with outbound am_skid_usp for ASIC) */
 `ifdef SYNTH_KINTEX7
 	assign req_valid = m_burst ? bst_req_valid : leg_req_valid;
 	assign req_write = m_burst ? bst_req_write : leg_req_write;
@@ -4238,7 +4238,7 @@ module atg_blt_2d #(
 		end
 	endgenerate
 	localparam integer REQ_SK_W = 1 + LA_W + LINE_BYTES + LINE_BITS + 8;
-	am_skid #(.W(REQ_SK_W)) u_req_skid (
+	am_skid_usp #(.W(REQ_SK_W)) u_req_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(mux_req_valid), .in_ready(req_rdy_i),
 		.in_data({mux_req_write, mux_req_line, mux_req_be, mux_req_wdata, mux_req_tag}),

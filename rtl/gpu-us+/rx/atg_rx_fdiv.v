@@ -14,9 +14,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fdiv (
 	input wire clk,
 	input wire rst_n,
@@ -36,9 +34,7 @@ module atg_rx_fdiv (
 	wire unused_ok = &{1'b0, unused_done_v};
 endmodule
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fdiv_asic (
 	input wire clk,
 	input wire rst_n,
@@ -59,9 +55,7 @@ module atg_rx_fdiv_asic (
 	wire unused_hi = &{1'b0, unused_done_hi};
 endmodule
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fdiv_asic_v (
 	input wire clk,
 	input wire rst_n,

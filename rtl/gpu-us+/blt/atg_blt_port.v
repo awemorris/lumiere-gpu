@@ -484,13 +484,6 @@ module atg_blt_port #(
 			rd_out <= rd_next;
 			wr_idle_q <= wr_idle_next;
 			rd_idle_q <= rd_idle_next;
-`ifdef SYNTH_ASIC
-			rd_out_a <= rd_next_a;
-			rd_out_b <= rd_next_b;
-			rd_act_g <= {NUM_BUF_GRP{rd_act_next_a}};
-			rd_act_sl[NUM_BUF_SL/2-1:0] <= {(NUM_BUF_SL/2){rd_act_next_a}};
-			rd_act_sl[NUM_BUF_SL-1:NUM_BUF_SL/2] <= {(NUM_BUF_SL - NUM_BUF_SL/2){rd_act_next_b}};
-`endif
 			if (clr)
 				fail <= 1'b0;
 			else if (rsp_valid && !rsp_inhibit && rsp_error)
@@ -509,30 +502,6 @@ module atg_blt_port #(
 				free_be_rep <= 2'b11;
 `endif
 			end
-`ifdef SYNTH_ASIC
-			if (q_fire_ctl0) begin
-				free <= 1'b1;
-				free_leg <= 1'b1;
-				free_st <= 1'b1;
-				free_fsm <= 1'b1;
-				req_valid_ctl0 <= 1'b0;
-				req_valid_ctl1 <= 1'b0;
-				req_valid_ctl2 <= 1'b0;
-			end
-			if (q_fire_ctl1) begin
-				free_i_ctl0 <= 1'b1;
-				free_i_ctl1 <= 1'b1;
-				free_i_ctl2 <= 1'b1;
-				free_i_ctl3 <= 1'b1;
-				free_i_lo <= 1'b1;
-				free_i_hi <= 1'b1;
-			end
-			if (q_fire_ctl2) begin
-				free_wd_g <= {NUM_WD_GRP{1'b1}};
-				req_valid_wd_g <= {NUM_WD_GRP{1'b0}};
-				req_valid_be <= 2'b00;
-			end
-`endif
 			if (can_issue_ctrl) begin
 				req_valid <= 1'b1;
 				req_write <= i_write;
@@ -555,31 +524,10 @@ module atg_blt_port #(
 				free_be_rep <= 2'b00;
 `endif
 			end
-`ifdef SYNTH_ASIC
-			if (can_issue_ctrl1) begin
-				free_i_ctl0 <= 1'b0;
-				free_i_ctl1 <= 1'b0;
-				free_i_ctl2 <= 1'b0;
-				free_i_ctl3 <= 1'b0;
-				free_i_lo <= 1'b0;
-				free_i_hi <= 1'b0;
-			end
-			if (can_issue_ctrl3) begin
-				free_wd_g <= {NUM_WD_GRP{1'b0}};
-				req_valid_wd_g <= {NUM_WD_GRP{1'b1}};
-			end
-			if (can_issue_ctrl2) begin
-				req_valid_be <= 2'b11;
-			end
-`endif
 		end
 	end
 
-`ifdef SYNTH_ASIC
-	wire unused_ok = &{1'b0, rsp_tag[7:2], out_co_unused, rd_rep_co_unused};
-`else
 	wire unused_ok = &{1'b0, rsp_tag[7:2], out_co_unused};
-`endif
 endmodule
 
 `default_nettype wire
