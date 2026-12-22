@@ -89,24 +89,30 @@ module atg_blt_favg (
 	(* keep = "true", dont_touch = "true" *) reg [3:0] ic_f_ra2, ic_f_rb2, ic_f_rc2, ic_f_rd2;
 	reg [2:0] cpp_last_r, n_last_r;
 
-	/* The pixel's bytes, 2^psl in 5 bits (0 from 32 bytes), by table. */
-	function [4:0] psl_to_ps;
-		input [2:0] pl;
-		case (pl)
-		3'd0: psl_to_ps = 5'd1;
-		3'd1: psl_to_ps = 5'd2;
-		3'd2: psl_to_ps = 5'd4;
-		3'd3: psl_to_ps = 5'd8;
-		3'd4: psl_to_ps = 5'd16;
-		default: psl_to_ps = 5'd0;
-		endcase
-	endfunction
-	wire [4:0] ps_in = psl_to_ps(psl);
-	wire [2:0] cpp_in = (fmt == 3'd3) ? 3'd3 : (fmt == 3'd4) ? ps_in[3:1] : ps_in[4:2];
-	wire [2:0] cpp_last_in, n_last_in;
-	wire [1:0] last_co_unused;
-	am_sub #(.W(3)) s_cpp (.a(cpp_in), .b(3'd1), .bi(1'b0), .d(cpp_last_in), .bo(last_co_unused[0]));
-	am_sub #(.W(3)) s_n (.a(npx), .b(3'd1), .bi(1'b0), .d(n_last_in), .bo(last_co_unused[1]));
+	/* Direct 3-bit table for (cpp - 1) to meet <= 12 cmos3 from psl/fmt. */
+	reg [2:0] cpp_last_in;
+	always @(*) begin
+		if (fmt == 3'd3)
+			cpp_last_in = 3'd2;
+		else if (fmt == 3'd4) begin
+			case (psl)
+			3'd1: cpp_last_in = 3'd0;
+			3'd2: cpp_last_in = 3'd1;
+			3'd3: cpp_last_in = 3'd3;
+			default: cpp_last_in = 3'd7;
+			endcase
+		end else begin
+			case (psl)
+			3'd2: cpp_last_in = 3'd0;
+			3'd3: cpp_last_in = 3'd1;
+			3'd4: cpp_last_in = 3'd3;
+			default: cpp_last_in = 3'd7;
+			endcase
+		end
+	end
+	wire [2:0] n_last_in;
+	wire n_co_unused;
+	am_sub #(.W(3)) s_n (.a(npx), .b(3'd1), .bi(1'b0), .d(n_last_in), .bo(n_co_unused));
 
 	/* Steps 0 and 1 add two samples each: (s0 + s1), then (s2 + s3); only
 	 * those two samples are decoded. */
@@ -729,9 +735,9 @@ module atg_blt_favg (
 		end
 	end
 
-	wire unused_ok = &{1'b0, e_ready, idx_co_unused, last_co_unused, out_co_unused, fh_co_unused, h2f_co_unused,
+	wire unused_ok = &{1'b0, e_ready, idx_co_unused, n_co_unused, out_co_unused, fh_co_unused, h2f_co_unused,
 		fh_ds_top_unused, fh_hi_unused, unused_if_hi, step, ia_h[4:3], ic_h[4:3],
-		r_out_commit_e, r_out_h_sel[15:8], ta_ps[0], tc_ps[0], m_n, ps_in[0]};
+		r_out_commit_e, r_out_h_sel[15:8], ta_ps[0], tc_ps[0], m_n};
 endmodule
 
 `default_nettype wire

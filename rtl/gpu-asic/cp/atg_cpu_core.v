@@ -271,47 +271,63 @@ module atg_cpu_core #(
 				d_skid_v_ra[g_rf] ? d_skid_ra_n[g_rf][3:0] : i_rdata[18:15]};
 			wire [4:0] rb_g = {d_skid_v_rb[8 + g_rf] ? d_skid_rb_n[g_rf][4] : i_rdata[24],
 				d_skid_v_rb[g_rf] ? d_skid_rb_n[g_rf][3:0] : i_rdata[23:20]};
+			wire [3:0] rfn_1  = rf[1][g_rf*4 +: 4];  wire [3:0] rfn_2  = rf[2][g_rf*4 +: 4];
+			wire [3:0] rfn_3  = rf[3][g_rf*4 +: 4];  wire [3:0] rfn_4  = rf[4][g_rf*4 +: 4];
+			wire [3:0] rfn_5  = rf[5][g_rf*4 +: 4];  wire [3:0] rfn_6  = rf[6][g_rf*4 +: 4];
+			wire [3:0] rfn_7  = rf[7][g_rf*4 +: 4];  wire [3:0] rfn_8  = rf[8][g_rf*4 +: 4];
+			wire [3:0] rfn_9  = rf[9][g_rf*4 +: 4];  wire [3:0] rfn_10 = rf[10][g_rf*4 +: 4];
+			wire [3:0] rfn_11 = rf[11][g_rf*4 +: 4]; wire [3:0] rfn_12 = rf[12][g_rf*4 +: 4];
+			wire [3:0] rfn_13 = rf[13][g_rf*4 +: 4]; wire [3:0] rfn_14 = rf[14][g_rf*4 +: 4];
+			wire [3:0] rfn_15 = rf[15][g_rf*4 +: 4]; wire [3:0] rfn_16 = rf[16][g_rf*4 +: 4];
+			wire [3:0] rfn_17 = rf[17][g_rf*4 +: 4]; wire [3:0] rfn_18 = rf[18][g_rf*4 +: 4];
+			wire [3:0] rfn_19 = rf[19][g_rf*4 +: 4]; wire [3:0] rfn_20 = rf[20][g_rf*4 +: 4];
+			wire [3:0] rfn_21 = rf[21][g_rf*4 +: 4]; wire [3:0] rfn_22 = rf[22][g_rf*4 +: 4];
+			wire [3:0] rfn_23 = rf[23][g_rf*4 +: 4]; wire [3:0] rfn_24 = rf[24][g_rf*4 +: 4];
+			wire [3:0] rfn_25 = rf[25][g_rf*4 +: 4]; wire [3:0] rfn_26 = rf[26][g_rf*4 +: 4];
+			wire [3:0] rfn_27 = rf[27][g_rf*4 +: 4]; wire [3:0] rfn_28 = rf[28][g_rf*4 +: 4];
+			wire [3:0] rfn_29 = rf[29][g_rf*4 +: 4]; wire [3:0] rfn_30 = rf[30][g_rf*4 +: 4];
+			wire [3:0] rfn_31 = rf[31][g_rf*4 +: 4];
 			reg [3:0] rf_a_lo, rf_a_hi, rf_b_lo, rf_b_hi;
 			always @(*) begin
 				case (ra_g[3:0])
-				4'd1:  rf_a_lo = rf[1][g_rf*4 +: 4];  4'd2:  rf_a_lo = rf[2][g_rf*4 +: 4];
-				4'd3:  rf_a_lo = rf[3][g_rf*4 +: 4];  4'd4:  rf_a_lo = rf[4][g_rf*4 +: 4];
-				4'd5:  rf_a_lo = rf[5][g_rf*4 +: 4];  4'd6:  rf_a_lo = rf[6][g_rf*4 +: 4];
-				4'd7:  rf_a_lo = rf[7][g_rf*4 +: 4];  4'd8:  rf_a_lo = rf[8][g_rf*4 +: 4];
-				4'd9:  rf_a_lo = rf[9][g_rf*4 +: 4];  4'd10: rf_a_lo = rf[10][g_rf*4 +: 4];
-				4'd11: rf_a_lo = rf[11][g_rf*4 +: 4]; 4'd12: rf_a_lo = rf[12][g_rf*4 +: 4];
-				4'd13: rf_a_lo = rf[13][g_rf*4 +: 4]; 4'd14: rf_a_lo = rf[14][g_rf*4 +: 4];
-				4'd15: rf_a_lo = rf[15][g_rf*4 +: 4]; default: rf_a_lo = 4'd0;
+				4'd1:  rf_a_lo = rfn_1;  4'd2:  rf_a_lo = rfn_2;
+				4'd3:  rf_a_lo = rfn_3;  4'd4:  rf_a_lo = rfn_4;
+				4'd5:  rf_a_lo = rfn_5;  4'd6:  rf_a_lo = rfn_6;
+				4'd7:  rf_a_lo = rfn_7;  4'd8:  rf_a_lo = rfn_8;
+				4'd9:  rf_a_lo = rfn_9;  4'd10: rf_a_lo = rfn_10;
+				4'd11: rf_a_lo = rfn_11; 4'd12: rf_a_lo = rfn_12;
+				4'd13: rf_a_lo = rfn_13; 4'd14: rf_a_lo = rfn_14;
+				4'd15: rf_a_lo = rfn_15; default: rf_a_lo = 4'd0;
 				endcase
 				case (ra_g[3:0])
-				4'd0:  rf_a_hi = rf[16][g_rf*4 +: 4]; 4'd1:  rf_a_hi = rf[17][g_rf*4 +: 4];
-				4'd2:  rf_a_hi = rf[18][g_rf*4 +: 4]; 4'd3:  rf_a_hi = rf[19][g_rf*4 +: 4];
-				4'd4:  rf_a_hi = rf[20][g_rf*4 +: 4]; 4'd5:  rf_a_hi = rf[21][g_rf*4 +: 4];
-				4'd6:  rf_a_hi = rf[22][g_rf*4 +: 4]; 4'd7:  rf_a_hi = rf[23][g_rf*4 +: 4];
-				4'd8:  rf_a_hi = rf[24][g_rf*4 +: 4]; 4'd9:  rf_a_hi = rf[25][g_rf*4 +: 4];
-				4'd10: rf_a_hi = rf[26][g_rf*4 +: 4]; 4'd11: rf_a_hi = rf[27][g_rf*4 +: 4];
-				4'd12: rf_a_hi = rf[28][g_rf*4 +: 4]; 4'd13: rf_a_hi = rf[29][g_rf*4 +: 4];
-				4'd14: rf_a_hi = rf[30][g_rf*4 +: 4]; default: rf_a_hi = rf[31][g_rf*4 +: 4];
+				4'd0:  rf_a_hi = rfn_16; 4'd1:  rf_a_hi = rfn_17;
+				4'd2:  rf_a_hi = rfn_18; 4'd3:  rf_a_hi = rfn_19;
+				4'd4:  rf_a_hi = rfn_20; 4'd5:  rf_a_hi = rfn_21;
+				4'd6:  rf_a_hi = rfn_22; 4'd7:  rf_a_hi = rfn_23;
+				4'd8:  rf_a_hi = rfn_24; 4'd9:  rf_a_hi = rfn_25;
+				4'd10: rf_a_hi = rfn_26; 4'd11: rf_a_hi = rfn_27;
+				4'd12: rf_a_hi = rfn_28; 4'd13: rf_a_hi = rfn_29;
+				4'd14: rf_a_hi = rfn_30; default: rf_a_hi = rfn_31;
 				endcase
 				case (rb_g[3:0])
-				4'd1:  rf_b_lo = rf[1][g_rf*4 +: 4];  4'd2:  rf_b_lo = rf[2][g_rf*4 +: 4];
-				4'd3:  rf_b_lo = rf[3][g_rf*4 +: 4];  4'd4:  rf_b_lo = rf[4][g_rf*4 +: 4];
-				4'd5:  rf_b_lo = rf[5][g_rf*4 +: 4];  4'd6:  rf_b_lo = rf[6][g_rf*4 +: 4];
-				4'd7:  rf_b_lo = rf[7][g_rf*4 +: 4];  4'd8:  rf_b_lo = rf[8][g_rf*4 +: 4];
-				4'd9:  rf_b_lo = rf[9][g_rf*4 +: 4];  4'd10: rf_b_lo = rf[10][g_rf*4 +: 4];
-				4'd11: rf_b_lo = rf[11][g_rf*4 +: 4]; 4'd12: rf_b_lo = rf[12][g_rf*4 +: 4];
-				4'd13: rf_b_lo = rf[13][g_rf*4 +: 4]; 4'd14: rf_b_lo = rf[14][g_rf*4 +: 4];
-				4'd15: rf_b_lo = rf[15][g_rf*4 +: 4]; default: rf_b_lo = 4'd0;
+				4'd1:  rf_b_lo = rfn_1;  4'd2:  rf_b_lo = rfn_2;
+				4'd3:  rf_b_lo = rfn_3;  4'd4:  rf_b_lo = rfn_4;
+				4'd5:  rf_b_lo = rfn_5;  4'd6:  rf_b_lo = rfn_6;
+				4'd7:  rf_b_lo = rfn_7;  4'd8:  rf_b_lo = rfn_8;
+				4'd9:  rf_b_lo = rfn_9;  4'd10: rf_b_lo = rfn_10;
+				4'd11: rf_b_lo = rfn_11; 4'd12: rf_b_lo = rfn_12;
+				4'd13: rf_b_lo = rfn_13; 4'd14: rf_b_lo = rfn_14;
+				4'd15: rf_b_lo = rfn_15; default: rf_b_lo = 4'd0;
 				endcase
 				case (rb_g[3:0])
-				4'd0:  rf_b_hi = rf[16][g_rf*4 +: 4]; 4'd1:  rf_b_hi = rf[17][g_rf*4 +: 4];
-				4'd2:  rf_b_hi = rf[18][g_rf*4 +: 4]; 4'd3:  rf_b_hi = rf[19][g_rf*4 +: 4];
-				4'd4:  rf_b_hi = rf[20][g_rf*4 +: 4]; 4'd5:  rf_b_hi = rf[21][g_rf*4 +: 4];
-				4'd6:  rf_b_hi = rf[22][g_rf*4 +: 4]; 4'd7:  rf_b_hi = rf[23][g_rf*4 +: 4];
-				4'd8:  rf_b_hi = rf[24][g_rf*4 +: 4]; 4'd9:  rf_b_hi = rf[25][g_rf*4 +: 4];
-				4'd10: rf_b_hi = rf[26][g_rf*4 +: 4]; 4'd11: rf_b_hi = rf[27][g_rf*4 +: 4];
-				4'd12: rf_b_hi = rf[28][g_rf*4 +: 4]; 4'd13: rf_b_hi = rf[29][g_rf*4 +: 4];
-				4'd14: rf_b_hi = rf[30][g_rf*4 +: 4]; default: rf_b_hi = rf[31][g_rf*4 +: 4];
+				4'd0:  rf_b_hi = rfn_16; 4'd1:  rf_b_hi = rfn_17;
+				4'd2:  rf_b_hi = rfn_18; 4'd3:  rf_b_hi = rfn_19;
+				4'd4:  rf_b_hi = rfn_20; 4'd5:  rf_b_hi = rfn_21;
+				4'd6:  rf_b_hi = rfn_22; 4'd7:  rf_b_hi = rfn_23;
+				4'd8:  rf_b_hi = rfn_24; 4'd9:  rf_b_hi = rfn_25;
+				4'd10: rf_b_hi = rfn_26; 4'd11: rf_b_hi = rfn_27;
+				4'd12: rf_b_hi = rfn_28; 4'd13: rf_b_hi = rfn_29;
+				4'd14: rf_b_hi = rfn_30; default: rf_b_hi = rfn_31;
 				endcase
 			end
 			wire [3:0] rf_a_w = ra_g[4] ? rf_a_hi : rf_a_lo;
@@ -376,7 +392,11 @@ module atg_cpu_core #(
 	wire [11:0] d_alu_b_imm_hi = d_inst[31:20];
 	wire d_alu_b_sel_imm = d_is_lui || d_is_imm || d_is_auipc;
 	wire d_is_alu = d_is_lui || d_is_imm || d_is_op || d_is_auipc;
-	wire d_is_fast = !(d_is_mem || d_is_br || d_is_jalr || d_is_jal) && !(d_is_alu || d_is_m || d_is_wfi);
+	wire d_fast_g0 = !(d_is_ld | d_is_st | d_is_br);
+	wire d_fast_g1 = !(d_is_jalr | d_is_jal | d_is_lui);
+	wire d_fast_g2 = !(d_is_imm | d_is_op | d_is_auipc);
+	wire d_fast_g3 = !(d_is_m | d_is_wfi);
+	wire d_is_fast = (d_fast_g0 & d_fast_g1) & (d_fast_g2 & d_fast_g3);
 	wire [6:0] d_opc_b = d_inst_imm[6:0];
 	wire [2:0] d_f3_b  = d_inst_imm[14:12];
 	wire [6:0] d_f7_b  = d_inst_imm[31:25];
@@ -444,10 +464,22 @@ module atg_cpu_core #(
 	reg [31:0] alu_a_r, alu_b_r, alu_y_r;
 	wire [4:0] sh_b_l = alu_b_sel_imm_b_r[4] ? alu_b_imm_e[4:0] : (fwd2_e4 ? w_val[4:0] : rs2_e[4:0]);
 	wire [4:0] sh_b_r = alu_b_sel_imm_b_r[5] ? alu_b_imm_e[4:0] : (fwd2_e5 ? w_val[4:0] : rs2_e[4:0]);
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_l_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_r_r [0:7];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] sh_r0_hi_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sh_rfill_r, alu_sll_r, alu_shr_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sh_l_hi_oh [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sh_l_lo_oh [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sh_r_hi_oh [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sh_r_lo_oh [0:7];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sh_r0_hi_oh;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] sh_rfill_r, alu_sll_r, alu_shr_r, alu_nosh_r;
+	wire [3:0] sh_b_l_hi_oh = {sh_b_l[4:3] == 2'd3, sh_b_l[4:3] == 2'd2, sh_b_l[4:3] == 2'd1, sh_b_l[4:3] == 2'd0};
+	wire [7:0] sh_b_l_lo_oh = {
+		sh_b_l[2:0] == 3'd7, sh_b_l[2:0] == 3'd6, sh_b_l[2:0] == 3'd5, sh_b_l[2:0] == 3'd4,
+		sh_b_l[2:0] == 3'd3, sh_b_l[2:0] == 3'd2, sh_b_l[2:0] == 3'd1, sh_b_l[2:0] == 3'd0
+	};
+	wire [3:0] sh_b_r_hi_oh = {sh_b_r[4:3] == 2'd3, sh_b_r[4:3] == 2'd2, sh_b_r[4:3] == 2'd1, sh_b_r[4:3] == 2'd0};
+	wire [7:0] sh_b_r_lo_oh = {
+		sh_b_r[2:0] == 3'd7, sh_b_r[2:0] == 3'd6, sh_b_r[2:0] == 3'd5, sh_b_r[2:0] == 3'd4,
+		sh_b_r[2:0] == 3'd3, sh_b_r[2:0] == 3'd2, sh_b_r[2:0] == 3'd1, sh_b_r[2:0] == 3'd0
+	};
 	wire [31:0] alu_y_lo, alu_y_hi;
 	wire alu_eq_hi, alu_lt_hi, alu_ltu_hi;
 	atg_cpu_alu #(.NO_SHIFT(1)) alu (
@@ -475,32 +507,35 @@ module atg_cpu_core #(
 				localparam integer PR1 = SH_BASE + g_shj + 8;
 				localparam integer PR2 = SH_BASE + g_shj + 16;
 				localparam integer PR3 = SH_BASE + g_shj + 24;
-				wire l0 = (PL0 >= 0 && PL0 < 32) ? alu_a_r[PL0] : 1'b0;
-				wire l1 = (PL1 >= 0 && PL1 < 32) ? alu_a_r[PL1] : 1'b0;
-				wire l2 = (PL2 >= 0 && PL2 < 32) ? alu_a_r[PL2] : 1'b0;
-				wire l3 = (PL3 >= 0 && PL3 < 32) ? alu_a_r[PL3] : 1'b0;
-				assign tl_w[g_shj] = (sh_l_r[g_shb][4:3] == 2'd0) ? l0 :
-					(sh_l_r[g_shb][4:3] == 2'd1) ? l1 :
-					(sh_l_r[g_shb][4:3] == 2'd2) ? l2 : l3;
-				wire r0 = (PR0 < 32) ? alu_a_r[PR0] : sh_rfill_r[g_shb];
-				wire r1 = (PR1 < 32) ? alu_a_r[PR1] : sh_rfill_r[g_shb];
-				wire r2 = (PR2 < 32) ? alu_a_r[PR2] : sh_rfill_r[g_shb];
-				wire r3 = (PR3 < 32) ? alu_a_r[PR3] : sh_rfill_r[g_shb];
-				wire [1:0] sr_hi = (g_shb == 0 && g_shj >= 6) ? sh_r0_hi_r[4:3] : sh_r_r[g_shb][4:3];
-				assign tr_w[g_shj] = (sr_hi == 2'd0) ? r0 :
-					(sr_hi == 2'd1) ? r1 :
-					(sr_hi == 2'd2) ? r2 : r3;
+				wire l0 = (PL0 >= 0 && PL0 < 32) ? alu_a_r[(PL0 >= 0 && PL0 < 32) ? PL0 : 0] : 1'b0;
+				wire l1 = (PL1 >= 0 && PL1 < 32) ? alu_a_r[(PL1 >= 0 && PL1 < 32) ? PL1 : 0] : 1'b0;
+				wire l2 = (PL2 >= 0 && PL2 < 32) ? alu_a_r[(PL2 >= 0 && PL2 < 32) ? PL2 : 0] : 1'b0;
+				wire l3 = (PL3 >= 0 && PL3 < 32) ? alu_a_r[(PL3 >= 0 && PL3 < 32) ? PL3 : 0] : 1'b0;
+				wire [3:0] lh = sh_l_hi_oh[g_shb];
+				assign tl_w[g_shj] = !(!(lh[0] & l0) & !(lh[1] & l1)) | !(!(lh[2] & l2) & !(lh[3] & l3));
+				wire r0 = (PR0 < 32) ? alu_a_r[(PR0 < 32) ? PR0 : 0] : sh_rfill_r[g_shb];
+				wire r1 = (PR1 < 32) ? alu_a_r[(PR1 < 32) ? PR1 : 0] : sh_rfill_r[g_shb];
+				wire r2 = (PR2 < 32) ? alu_a_r[(PR2 < 32) ? PR2 : 0] : sh_rfill_r[g_shb];
+				wire r3 = (PR3 < 32) ? alu_a_r[(PR3 < 32) ? PR3 : 0] : sh_rfill_r[g_shb];
+				wire [3:0] rh = (g_shb == 0 && g_shj >= 6) ? sh_r0_hi_oh : sh_r_hi_oh[g_shb];
+				assign tr_w[g_shj] = !(!(rh[0] & r0) & !(rh[1] & r1)) | !(!(rh[2] & r2) & !(rh[3] & r3));
 			end
 			for (g_shi = 0; g_shi < 4; g_shi = g_shi + 1) begin : g_shy
-				wire [7:0] tl_slice = {
-					tl_w[g_shi], tl_w[g_shi+1], tl_w[g_shi+2], tl_w[g_shi+3],
-					tl_w[g_shi+4], tl_w[g_shi+5], tl_w[g_shi+6], tl_w[g_shi+7]
-				};
-				wire [7:0] tr_slice = tr_w[g_shi +: 8];
-				assign yl_w[g_shi] = tl_slice[sh_l_r[g_shb][2:0]];
-				assign yr_w[g_shi] = tr_slice[sh_r_r[g_shb][2:0]];
-				assign sh_y[SH_BASE + g_shi] = alu_sll_r[g_shb] ? yl_w[g_shi] :
-					alu_shr_r[g_shb] ? yr_w[g_shi] : alu_y[SH_BASE + g_shi];
+				wire [7:0] ll = sh_l_lo_oh[g_shb];
+				wire [7:0] rl = sh_r_lo_oh[g_shb];
+				wire yl_g0 = !(!(ll[0] & tl_w[g_shi+7]) & !(ll[1] & tl_w[g_shi+6]) & !(ll[2] & tl_w[g_shi+5]));
+				wire yl_g1 = !(!(ll[3] & tl_w[g_shi+4]) & !(ll[4] & tl_w[g_shi+3]) & !(ll[5] & tl_w[g_shi+2]));
+				wire yl_g2 = !(!(ll[6] & tl_w[g_shi+1]) & !(ll[7] & tl_w[g_shi]));
+				assign yl_w[g_shi] = yl_g0 | yl_g1 | yl_g2;
+				wire yr_g0 = !(!(rl[0] & tr_w[g_shi])   & !(rl[1] & tr_w[g_shi+1]) & !(rl[2] & tr_w[g_shi+2]));
+				wire yr_g1 = !(!(rl[3] & tr_w[g_shi+3]) & !(rl[4] & tr_w[g_shi+4]) & !(rl[5] & tr_w[g_shi+5]));
+				wire yr_g2 = !(!(rl[6] & tr_w[g_shi+6]) & !(rl[7] & tr_w[g_shi+7]));
+				assign yr_w[g_shi] = yr_g0 | yr_g1 | yr_g2;
+				assign sh_y[SH_BASE + g_shi] = !(
+					!(alu_sll_r[g_shb] & yl_w[g_shi]) &
+					!(alu_shr_r[g_shb] & yr_w[g_shi]) &
+					!(alu_nosh_r[g_shb] & alu_y[SH_BASE + g_shi])
+				);
 			end
 		end
 	endgenerate
@@ -803,6 +838,8 @@ module atg_cpu_core #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			pc_f <= 32'd0;
+			pc_d <= 32'd0;
+			pc_d4 <= 32'd0;
 			d_vld <= 1'b0;
 			f2_vld <= 1'b0;
 			f2_hold_v <= 1'b0;
@@ -848,12 +885,16 @@ module atg_cpu_core #(
 			d_be <= 4'd0;
 			ea_r <= 2'd0;
 			ea_r_b0 <= 2'd0; ea_r_b1 <= 2'd0; ea_r_b2 <= 2'd0; ea_r_b3 <= 2'd0;
-			sh_l_r[0] <= 5'd0; sh_l_r[1] <= 5'd0; sh_l_r[2] <= 5'd0; sh_l_r[3] <= 5'd0;
-			sh_l_r[4] <= 5'd0; sh_l_r[5] <= 5'd0; sh_l_r[6] <= 5'd0; sh_l_r[7] <= 5'd0;
-			sh_r_r[0] <= 5'd0; sh_r_r[1] <= 5'd0; sh_r_r[2] <= 5'd0; sh_r_r[3] <= 5'd0;
-			sh_r_r[4] <= 5'd0; sh_r_r[5] <= 5'd0; sh_r_r[6] <= 5'd0; sh_r_r[7] <= 5'd0;
-			sh_r0_hi_r <= 5'd0;
-			sh_rfill_r <= 8'd0; alu_sll_r <= 8'd0; alu_shr_r <= 8'd0;
+			sh_l_hi_oh[0] <= 4'd0; sh_l_hi_oh[1] <= 4'd0; sh_l_hi_oh[2] <= 4'd0; sh_l_hi_oh[3] <= 4'd0;
+			sh_l_hi_oh[4] <= 4'd0; sh_l_hi_oh[5] <= 4'd0; sh_l_hi_oh[6] <= 4'd0; sh_l_hi_oh[7] <= 4'd0;
+			sh_l_lo_oh[0] <= 8'd0; sh_l_lo_oh[1] <= 8'd0; sh_l_lo_oh[2] <= 8'd0; sh_l_lo_oh[3] <= 8'd0;
+			sh_l_lo_oh[4] <= 8'd0; sh_l_lo_oh[5] <= 8'd0; sh_l_lo_oh[6] <= 8'd0; sh_l_lo_oh[7] <= 8'd0;
+			sh_r_hi_oh[0] <= 4'd0; sh_r_hi_oh[1] <= 4'd0; sh_r_hi_oh[2] <= 4'd0; sh_r_hi_oh[3] <= 4'd0;
+			sh_r_hi_oh[4] <= 4'd0; sh_r_hi_oh[5] <= 4'd0; sh_r_hi_oh[6] <= 4'd0; sh_r_hi_oh[7] <= 4'd0;
+			sh_r_lo_oh[0] <= 8'd0; sh_r_lo_oh[1] <= 8'd0; sh_r_lo_oh[2] <= 8'd0; sh_r_lo_oh[3] <= 8'd0;
+			sh_r_lo_oh[4] <= 8'd0; sh_r_lo_oh[5] <= 8'd0; sh_r_lo_oh[6] <= 8'd0; sh_r_lo_oh[7] <= 8'd0;
+			sh_r0_hi_oh <= 4'd0;
+			sh_rfill_r <= 8'd0; alu_sll_r <= 8'd0; alu_shr_r <= 8'd0; alu_nosh_r <= 8'd0;
 			jump_s1_r <= 1'b0;
 			jump_s1_b <= 3'd0;
 			jump_pend_r <= 1'b0;
@@ -1064,44 +1105,62 @@ module atg_cpu_core #(
 			if (alu_issue_s[2]) alu_b_r[15:0]  <= alu_b[15:0];
 			if (alu_issue_s[3]) alu_b_r[31:16] <= alu_b[31:16];
 			if (alu_issue_s[4]) begin
-				sh_l_r[0] <= sh_b_l;
-				sh_l_r[1] <= sh_b_l;
+				sh_l_hi_oh[0] <= sh_b_l_hi_oh;
+				sh_l_hi_oh[1] <= sh_b_l_hi_oh;
+				sh_l_lo_oh[0] <= sh_b_l_lo_oh;
+				sh_l_lo_oh[1] <= sh_b_l_lo_oh;
 				alu_sll_r[3:0] <= {4{(alu_op == A_SLL)}};
+				alu_nosh_r[3:0] <= {4{(alu_op != A_SLL) && (alu_op != A_SRL) && (alu_op != A_SRA)}};
 			end
 			if (alu_issue_s[5]) begin
-				sh_l_r[2] <= sh_b_l;
-				sh_l_r[3] <= sh_b_l;
+				sh_l_hi_oh[2] <= sh_b_l_hi_oh;
+				sh_l_hi_oh[3] <= sh_b_l_hi_oh;
+				sh_l_lo_oh[2] <= sh_b_l_lo_oh;
+				sh_l_lo_oh[3] <= sh_b_l_lo_oh;
 				alu_shr_r[3:0] <= {4{(alu_op == A_SRL) || (alu_op == A_SRA)}};
 			end
 			if (alu_issue_s[6]) begin
-				sh_r_r[0] <= sh_b_r;
-				sh_r_r[1] <= sh_b_r;
+				sh_r_hi_oh[0] <= sh_b_r_hi_oh;
+				sh_r_hi_oh[1] <= sh_b_r_hi_oh;
+				sh_r_lo_oh[0] <= sh_b_r_lo_oh;
+				sh_r_lo_oh[1] <= sh_b_r_lo_oh;
 				sh_rfill_r[3:0] <= {4{(alu_op == A_SRA) && (is_auipc_sh_r ? pc_e[31] : rs1[31])}};
 			end
 			if (alu_issue_s[14])
-				sh_r0_hi_r <= sh_b_r;
+				sh_r0_hi_oh <= sh_b_r_hi_oh;
 			if (alu_issue_s[7]) begin
-				sh_r_r[2] <= sh_b_r;
-				sh_r_r[3] <= sh_b_r;
+				sh_r_hi_oh[2] <= sh_b_r_hi_oh;
+				sh_r_hi_oh[3] <= sh_b_r_hi_oh;
+				sh_r_lo_oh[2] <= sh_b_r_lo_oh;
+				sh_r_lo_oh[3] <= sh_b_r_lo_oh;
 				sh_rfill_r[7:4] <= {4{(alu_op == A_SRA) && (is_auipc_sh_r ? pc_e[31] : rs1[31])}};
 			end
 			if (alu_issue_s[10]) begin
-				sh_l_r[4] <= sh_b_l;
-				sh_l_r[5] <= sh_b_l;
+				sh_l_hi_oh[4] <= sh_b_l_hi_oh;
+				sh_l_hi_oh[5] <= sh_b_l_hi_oh;
+				sh_l_lo_oh[4] <= sh_b_l_lo_oh;
+				sh_l_lo_oh[5] <= sh_b_l_lo_oh;
 				alu_sll_r[7:4] <= {4{(alu_op == A_SLL)}};
+				alu_nosh_r[7:4] <= {4{(alu_op != A_SLL) && (alu_op != A_SRL) && (alu_op != A_SRA)}};
 			end
 			if (alu_issue_s[11]) begin
-				sh_l_r[6] <= sh_b_l;
-				sh_l_r[7] <= sh_b_l;
+				sh_l_hi_oh[6] <= sh_b_l_hi_oh;
+				sh_l_hi_oh[7] <= sh_b_l_hi_oh;
+				sh_l_lo_oh[6] <= sh_b_l_lo_oh;
+				sh_l_lo_oh[7] <= sh_b_l_lo_oh;
 				alu_shr_r[7:4] <= {4{(alu_op == A_SRL) || (alu_op == A_SRA)}};
 			end
 			if (alu_issue_s[12]) begin
-				sh_r_r[4] <= sh_b_r;
-				sh_r_r[5] <= sh_b_r;
+				sh_r_hi_oh[4] <= sh_b_r_hi_oh;
+				sh_r_hi_oh[5] <= sh_b_r_hi_oh;
+				sh_r_lo_oh[4] <= sh_b_r_lo_oh;
+				sh_r_lo_oh[5] <= sh_b_r_lo_oh;
 			end
 			if (alu_issue_s[13]) begin
-				sh_r_r[6] <= sh_b_r;
-				sh_r_r[7] <= sh_b_r;
+				sh_r_hi_oh[6] <= sh_b_r_hi_oh;
+				sh_r_hi_oh[7] <= sh_b_r_hi_oh;
+				sh_r_lo_oh[6] <= sh_b_r_lo_oh;
+				sh_r_lo_oh[7] <= sh_b_r_lo_oh;
 			end
 			if (alu_issue_s[8]) begin
 				alu_s1_r        <= 1'b1;
@@ -1992,8 +2051,7 @@ module atg_cpu_core #(
 	assign curr_faulted = faulted;
 
 	wire unused_rf_b = &{1'b0, d_free_nf_b[24], alu_op_e, alu_y_hi[15:0], alu_y_lo[31:16],
-		alu_eq_hi, alu_lt_hi, alu_ltu_hi, f2_vld_b[29],
-		sh_r0_hi_r[2:0]};
+		alu_eq_hi, alu_lt_hi, alu_ltu_hi, f2_vld_b[29]};
 	wire unused_ok = &{1'b0, md_busy, alu_eq, alu_lt, alu_ltu, br_y, pc_imm_co, ea_co,
 		pc_f_co, target, pc_imm_lo, is_wfi_ctl, alu_b_sel_imm_e, f3_dbe_r[2],
 		f3_dw_lo_r[2], f3_dw_hi0_r[2], f3_dw_hi1_r[2], do_fault_b[6],

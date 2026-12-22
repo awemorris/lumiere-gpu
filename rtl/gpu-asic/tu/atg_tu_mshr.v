@@ -102,42 +102,72 @@ module atg_tu_mshr #(
 	assign mshr_vld_vec = entry_vld;
 	assign mshr_line_vec = {entry_line[3], entry_line[2], entry_line[1], entry_line[0]};
 
-	/* Query check logic */
-	wire c_match0 = entry_vld[0] && (entry_line[0] == check_line_addr);
-	wire c_match1 = entry_vld[1] && (entry_line[1] == check_line_addr);
-	wire c_match2 = entry_vld[2] && (entry_line[2] == check_line_addr);
-	wire c_match3 = entry_vld[3] && (entry_line[3] == check_line_addr);
+	/* Query check logic (balanced 2-input tree -> <= 10 cmos3) */
+	wire [NENTRIES-1:0] c_match;
+	genvar gcm, gcb;
+	generate
+	for (gcm = 0; gcm < NENTRIES; gcm = gcm + 1) begin : g_cmatch
+		wire [LA_W-1:0] c_neq = entry_line[gcm] ^ check_line_addr;
+		wire [12:0] c_eq2;
+		for (gcb = 0; gcb < 13; gcb = gcb + 1) begin : g_ce2
+			assign c_eq2[gcb] = ~(c_neq[gcb*2] | c_neq[gcb*2+1]);
+		end
+		wire [6:0] c_n4;
+		for (gcb = 0; gcb < 6; gcb = gcb + 1) begin : g_cn4
+			assign c_n4[gcb] = ~(c_eq2[gcb*2] & c_eq2[gcb*2+1]);
+		end
+		assign c_n4[6] = ~(c_eq2[12] & entry_vld[gcm]);
+		wire [3:0] c_o8;
+		assign c_o8[0] = ~(c_n4[0] | c_n4[1]);
+		assign c_o8[1] = ~(c_n4[2] | c_n4[3]);
+		assign c_o8[2] = ~(c_n4[4] | c_n4[5]);
+		assign c_o8[3] = ~c_n4[6];
+		wire [1:0] c_n16;
+		assign c_n16[0] = ~(c_o8[0] & c_o8[1]);
+		assign c_n16[1] = ~(c_o8[2] & c_o8[3]);
+		assign c_match[gcm] = ~(c_n16[0] | c_n16[1]);
+	end
+	endgenerate
+	wire c_match0 = c_match[0];
+	wire c_match1 = c_match[1];
+	wire c_match2 = c_match[2];
+	wire c_match3 = c_match[3];
 
-	assign check_hit = check_valid && (c_match0 || c_match1 || c_match2 || c_match3);
+	wire c_hit_n01 = ~(c_match0 | c_match1);
+	wire c_hit_n23 = ~(c_match2 | c_match3);
+	wire c_hit_any = ~(c_hit_n01 & c_hit_n23);
+	assign check_hit = ~((~check_valid) | (~c_hit_any));
 	assign check_mshr_idx = c_match0 ? 2'd0 :
 	                        c_match1 ? 2'd1 :
 	                        c_match2 ? 2'd2 : 2'd3;
 
-	/* 1 full array entry_line + 2b entry_line_hi ([25:24]): alloc_line_addr[23:0] <= 12 loads, [25:24] <= 16 loads;
-	 * 8 comparator groups via entry_vld_g[0:7] (<= 4 slices per group -> gate_fo <= 10). */
+	/* Balanced 2-input tree for alloc match (<= 11 cmos3 to alloc_ready/next_qmask) */
 	wire [LA_W-1:0] neq_b [0:NENTRIES-1];
 	wire [1:0] neq_hi_b [0:NENTRIES-1];
-	wire [5:0] eq3_sh [0:NENTRIES-1];
-	wire [NENTRIES-1:0] eq_a [0:7], eq_b [0:7], eq_c [0:7];
-	wire [NENTRIES-1:0] neq9_0_g [0:7], neq9_1_g [0:7];
+	wire [10:0] eq2_sh [0:NENTRIES-1];
+	wire [4:0]  n4_sh  [0:NENTRIES-1];
+	wire [1:0]  o8_sh  [0:NENTRIES-1];
+	wire [NENTRIES-1:0] eq_a [0:7], n4_a [0:7];
+	wire [NENTRIES-1:0] o8_top_g [0:7], n16_lo_g [0:7];
 	wire [3:0] am_ctrl_cp [0:6];
 	genvar gc, gm, gp;
 	generate
 	for (gm = 0; gm < NENTRIES; gm = gm + 1) begin : g_amatch
 		assign neq_b[gm]    = entry_line[gm] ^ alloc_line_addr;
 		assign neq_hi_b[gm] = entry_line_hi[gm] ^ alloc_line_addr[25:24];
-		assign eq3_sh[gm][0] = !(neq_b[gm][2]  || neq_b[gm][3]  || neq_b[gm][4]);
-		assign eq3_sh[gm][1] = !(neq_b[gm][5]  || neq_b[gm][6]  || neq_b[gm][7]);
-		assign eq3_sh[gm][2] = !(neq_b[gm][10] || neq_b[gm][11] || neq_b[gm][12]);
-		assign eq3_sh[gm][3] = !(neq_b[gm][13] || neq_b[gm][14] || neq_b[gm][15]);
-		assign eq3_sh[gm][4] = !(neq_b[gm][18] || neq_b[gm][19] || neq_b[gm][20]);
-		assign eq3_sh[gm][5] = !(neq_b[gm][21] || neq_b[gm][22] || neq_b[gm][23]);
+		for (gp = 0; gp < 11; gp = gp + 1) begin : g_eq2
+			assign eq2_sh[gm][gp] = ~(neq_b[gm][gp*2+2] | neq_b[gm][gp*2+3]);
+		end
+		for (gp = 0; gp < 5; gp = gp + 1) begin : g_n4
+			assign n4_sh[gm][gp] = ~(eq2_sh[gm][gp*2] & eq2_sh[gm][gp*2+1]);
+		end
+		assign o8_sh[gm][0] = ~(n4_sh[gm][0] | n4_sh[gm][1]);
+		assign o8_sh[gm][1] = ~(n4_sh[gm][2] | n4_sh[gm][3]);
 		for (gc = 0; gc < 8; gc = gc + 1) begin : g_eq_g
-			assign eq_a[gc][gm] = !(neq_b[gm][0]  || neq_b[gm][1]  || !entry_vld_g[gc][gm]);
-			assign eq_b[gc][gm] = !(neq_b[gm][8]  || neq_b[gm][9]  || !entry_vld_g[gc][gm]);
-			assign eq_c[gc][gm] = !(neq_b[gm][16] || neq_b[gm][17] || !entry_vld_g[gc][gm]);
-			assign neq9_0_g[gc][gm] = !(eq_a[gc][gm] && eq3_sh[gm][0] && eq3_sh[gm][1]);
-			assign neq9_1_g[gc][gm] = !(eq_b[gc][gm] && eq3_sh[gm][2] && eq3_sh[gm][3]);
+			assign eq_a[gc][gm]     = ~(neq_b[gm][0] | neq_b[gm][1]);
+			assign n4_a[gc][gm]     = ~(eq_a[gc][gm] & eq2_sh[gm][10]);
+			assign o8_top_g[gc][gm] = ~(n4_sh[gm][4] | (~entry_vld_g[gc][gm]));
+			assign n16_lo_g[gc][gm] = ~(o8_sh[gm][0] & o8_sh[gm][1]);
 		end
 	end
 	for (gc = 0; gc < 7; gc = gc + 1) begin : g_am_ctrl
@@ -145,9 +175,11 @@ module atg_tu_mshr #(
 		for (gm = 0; gm < NENTRIES; gm = gm + 1) begin : g_ce
 			wire b24 = (gc < 4) ? neq_b[gm][24] : neq_hi_b[gm][0];
 			wire b25 = (gc < 4) ? neq_b[gm][25] : neq_hi_b[gm][1];
-			wire eq3_8_c = !(b24 || b25 || !entry_vld_c[gc][gm]);
-			wire neq9_c2 = !(eq_c[GRP][gm] && eq3_sh[gm][4] && eq3_sh[gm][5] && eq3_8_c);
-			assign am_ctrl_cp[gc][gm] = !(neq9_0_g[GRP][gm] || neq9_1_g[GRP][gm] || neq9_c2);
+			wire eq2_hi  = ~(b24 | b25);
+			wire n4_hi   = ~(eq2_hi & entry_vld_c[gc][gm]);
+			wire o8_hi   = ~(n4_a[GRP][gm] | n4_hi);
+			wire n16_hi  = ~(o8_top_g[GRP][gm] & o8_hi);
+			assign am_ctrl_cp[gc][gm] = ~(n16_lo_g[GRP][gm] | n16_hi);
 		end
 	end
 	endgenerate
@@ -161,7 +193,9 @@ module atg_tu_mshr #(
 	                       a_match1 ? 2'd1 :
 	                       a_match2 ? 2'd2 : 2'd3;
 
-	assign alloc_merged = a_match0 || a_match1 || a_match2 || a_match3;
+	wire am_m_n01 = ~(a_match0 | a_match1);
+	wire am_m_n23 = ~(a_match2 | a_match3);
+	assign alloc_merged = ~(am_m_n01 & am_m_n23);
 
 	/* Free entry finding (taking into account refill clearing in current cycle) */
 	wire [3:0] refill_mshr_1h = {
@@ -184,20 +218,15 @@ module atg_tu_mshr #(
 	assign alloc_ready = alloc_merged || has_free;
 	assign alloc_mshr_idx = alloc_merged ? match_idx : free_idx;
 
-	/* Active count and status */
+	/* Active count and status (pure Boolean popcount -> 0 proc_rom) */
 	wire [3:0] vld_bits = entry_vld;
-
-	reg [2:0] cnt;
-	always @(*) begin
-		case (vld_bits)
-		4'b0000: cnt = 3'd0;
-		4'b0001, 4'b0010, 4'b0100, 4'b1000: cnt = 3'd1;
-		4'b0011, 4'b0101, 4'b0110, 4'b1001, 4'b1010, 4'b1100: cnt = 3'd2;
-		4'b0111, 4'b1011, 4'b1101, 4'b1110: cnt = 3'd3;
-		4'b1111: cnt = 3'd4;
-		default: cnt = 3'd0;
-		endcase
-	end
+	wire [1:0] sum_lo = {vld_bits[0] & vld_bits[1], vld_bits[0] ^ vld_bits[1]};
+	wire [1:0] sum_hi = {vld_bits[2] & vld_bits[3], vld_bits[2] ^ vld_bits[3]};
+	wire [2:0] cnt = {
+		sum_lo[1] & sum_hi[1],
+		(sum_lo[1] ^ sum_hi[1]) | (sum_lo[0] & sum_hi[0]),
+		sum_lo[0] ^ sum_hi[0]
+	};
 
 	assign active_count = cnt;
 	assign empty = (vld_bits == 4'b0000);
@@ -282,13 +311,13 @@ module atg_tu_mshr #(
 		wire [3:0] fp_cn = fp_clr_n[FPG];
 		wire [3:0] am_sl;
 		for (ge = 0; ge < NENTRIES; ge = ge + 1) begin : g_am_s
-			wire n0  = neq9_0_g[GRP][ge];
-			wire n1  = neq9_1_g[GRP][ge];
 			wire b24 = (gs < 11) ? neq_b[ge][24] : neq_hi_b[ge][0];
 			wire b25 = (gs < 11) ? neq_b[ge][25] : neq_hi_b[ge][1];
-			wire e8  = !(b24 || b25 || !entry_vld_m[gs][ge]);
-			wire n2  = !(eq_c[GRP][ge] && eq3_sh[ge][4] && eq3_sh[ge][5] && e8);
-			assign am_sl[ge] = !(n0 || n1 || n2);
+			wire eq2_hi  = ~(b24 | b25);
+			wire n4_hi   = ~(eq2_hi & entry_vld_m[gs][ge]);
+			wire o8_hi   = ~(n4_a[GRP][ge] | n4_hi);
+			wire n16_hi  = ~(o8_top_g[GRP][ge] & o8_hi);
+			assign am_sl[ge] = ~(n16_lo_g[GRP][ge] | n16_hi);
 		end
 		wire am_n01 = !(am_sl[0] || am_sl[1]);
 		wire am_n23 = !(am_sl[2] || am_sl[3]);
@@ -330,45 +359,139 @@ module atg_tu_mshr #(
 	end
 	endgenerate
 
-	/* Sequential update */
-	integer i, jo, jl, je, jq;
+	/* Registered active-LOW reset tree (FO <= 16 per FF) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_n_s0;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+		if (!rst_n) r_rst_n_s0 <= 16'h0000;
+		else        r_rst_n_s0 <= 16'hFFFF;
+	end
+
+	/* Sequential update: control/valid with async reset, data/payload reset-free */
+	integer i, jo, jl, je, jq;
+	always @(posedge clk or negedge r_rst_n_s0[0]) begin
+		if (!r_rst_n_s0[0]) begin
 			entry_vld   <= {NENTRIES{1'b0}};
 			entry_vld_q <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 7; jo = jo + 1) entry_vld_c[jo] <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 5; jo = jo + 1) entry_vld_fp[jo] <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_l[jo]  <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 9; jo = jo + 1) entry_vld_r[jo] <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 22; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
-			for (jo = 0; jo < 8;  jo = jo + 1) entry_vld_g[jo] <= {NENTRIES{1'b0}};
-			for (i = 0; i < NENTRIES; i = i + 1) begin
-				entry_line[i]    <= {LA_W{1'b0}};
-				entry_line_hi[i] <= 2'b00;
-				entry_qid[i]     <= {QUAD_ID_W{1'b0}};
-				entry_qmask[i]   <= {QMASK_W{1'b0}};
-			end
-			mshr_ready_valid   <= 1'b0;
-			mshr_ready_quad_id <= {QUAD_ID_W{1'b0}};
-			mshr_ready_mask    <= {QMASK_W{1'b0}};
-			mshr_ready_data    <= {LB{1'b0}};
-			mshr_ready_line    <= {LA_W{1'b0}};
-			mshr_ready_error   <= 1'b0;
-			mshr_ready_idx     <= 2'd0;
+			mshr_ready_valid <= 1'b0;
+			mshr_ready_error <= 1'b0;
+			mshr_ready_idx   <= 2'd0;
 		end else begin
 			entry_vld   <= next_vld_w;
 			entry_vld_q <= next_vld_cp[1];
-			for (jo = 0; jo < 7; jo = jo + 1) entry_vld_c[jo] <= next_vld_cp[jo % 5];
-			for (jo = 0; jo < 5; jo = jo + 1) entry_vld_fp[jo] <= next_vld_cp[jo];
-			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_l[jo]  <= next_vld_cp[jo + 1];
-			for (jo = 0; jo < 9; jo = jo + 1) entry_vld_r[jo] <= next_vld_cp[jo % 5];
-			for (jo = 0; jo < 22; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
-			for (jo = 0; jo < 8;  jo = jo + 1) entry_vld_g[jo] <= next_vld_cp[jo % 5];
-
 			mshr_ready_valid <= refill_hit_any;
-			mshr_ready_data  <= refill_data;
 			mshr_ready_error <= refill_error;
 			mshr_ready_idx   <= refill_mshr_idx;
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[1]) begin
+		if (!r_rst_n_s0[1]) begin
+			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_c[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_c[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[2]) begin
+		if (!r_rst_n_s0[2]) begin
+			for (jo = 4; jo < 7; jo = jo + 1) entry_vld_c[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 4; jo < 7; jo = jo + 1) entry_vld_c[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[3]) begin
+		if (!r_rst_n_s0[3]) begin
+			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_fp[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 0; jo < 4; jo = jo + 1) entry_vld_fp[jo] <= next_vld_cp[jo];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[4]) begin
+		if (!r_rst_n_s0[4]) begin
+			entry_vld_fp[4] <= {NENTRIES{1'b0}};
+			for (jo = 0; jo < 3; jo = jo + 1) entry_vld_l[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			entry_vld_fp[4] <= next_vld_cp[4];
+			for (jo = 0; jo < 3; jo = jo + 1) entry_vld_l[jo] <= next_vld_cp[jo + 1];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[5]) begin
+		if (!r_rst_n_s0[5]) begin
+			entry_vld_l[3] <= {NENTRIES{1'b0}};
+			for (jo = 0; jo < 3; jo = jo + 1) entry_vld_r[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			entry_vld_l[3] <= next_vld_cp[4];
+			for (jo = 0; jo < 3; jo = jo + 1) entry_vld_r[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[6]) begin
+		if (!r_rst_n_s0[6]) begin
+			for (jo = 3; jo < 7; jo = jo + 1) entry_vld_r[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 3; jo < 7; jo = jo + 1) entry_vld_r[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[7]) begin
+		if (!r_rst_n_s0[7]) begin
+			for (jo = 7; jo < 9; jo = jo + 1) entry_vld_r[jo] <= {NENTRIES{1'b0}};
+			for (jo = 0; jo < 2; jo = jo + 1) entry_vld_g[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 7; jo < 9; jo = jo + 1) entry_vld_r[jo] <= next_vld_cp[jo % 5];
+			for (jo = 0; jo < 2; jo = jo + 1) entry_vld_g[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[8]) begin
+		if (!r_rst_n_s0[8]) begin
+			for (jo = 2; jo < 6; jo = jo + 1) entry_vld_g[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 2; jo < 6; jo = jo + 1) entry_vld_g[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[9]) begin
+		if (!r_rst_n_s0[9]) begin
+			for (jo = 6; jo < 8; jo = jo + 1) entry_vld_g[jo] <= {NENTRIES{1'b0}};
+			for (jo = 0; jo < 2; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 6; jo < 8; jo = jo + 1) entry_vld_g[jo] <= next_vld_cp[jo % 5];
+			for (jo = 0; jo < 2; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[10]) begin
+		if (!r_rst_n_s0[10]) begin
+			for (jo = 2; jo < 6; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 2; jo < 6; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[11]) begin
+		if (!r_rst_n_s0[11]) begin
+			for (jo = 6; jo < 10; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 6; jo < 10; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[12]) begin
+		if (!r_rst_n_s0[12]) begin
+			for (jo = 10; jo < 14; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 10; jo < 14; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[13]) begin
+		if (!r_rst_n_s0[13]) begin
+			for (jo = 14; jo < 18; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 14; jo < 18; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+	always @(posedge clk or negedge r_rst_n_s0[14]) begin
+		if (!r_rst_n_s0[14]) begin
+			for (jo = 18; jo < 22; jo = jo + 1) entry_vld_m[jo] <= {NENTRIES{1'b0}};
+		end else begin
+			for (jo = 18; jo < 22; jo = jo + 1) entry_vld_m[jo] <= next_vld_cp[jo % 5];
+		end
+	end
+
+	always @(posedge clk) begin
+		mshr_ready_data  <= refill_data;
 
 			if (|rq_hit) begin
 				mshr_ready_quad_id <= rq_hit[0] ? entry_qid[0] :
@@ -421,7 +544,6 @@ module atg_tu_mshr #(
 				entry_line_hi[i]         <= mrg_any_cp[6] ? entry_line_hi[i]         : (fp_alloc_g[2][i] ? alloc_line_addr[25:24]     : entry_line_hi[i]);
 				entry_qid[i]             <= mrg_any_cp[5] ? entry_qid[i]             : (fp_alloc_g[4][i] ? alloc_quad_id              : entry_qid[i]);
 			end
-		end
 	end
 
 `else

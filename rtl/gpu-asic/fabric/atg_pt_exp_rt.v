@@ -34,6 +34,14 @@ module atg_pt_exp_rt #(
 );
 	localparam KW = (K > 2) ? 2 : 1;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [K+2:0] rst_n_b;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_b <= {(K+3){1'b0}};
+		else
+			rst_n_b <= {(K+3){1'b1}};
+	end
+
 	wire [K-1:0] sk_v, sk_r;
 	wire [K*W-1:0] sk_d_flat;
 
@@ -41,7 +49,7 @@ module atg_pt_exp_rt #(
 	generate
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_sk
 			atg_ex_rt_skid #(.WIDTH(W), .SL_S(7)) u_sk (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n_b[gk]),
 				.in_valid(c_valid[gk]), .in_ready(c_ready[gk]),
 				.in_data(c_data[gk*W +: W]),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
@@ -117,32 +125,38 @@ module atg_pt_exp_rt #(
 	always @(posedge clk) begin
 		for (gsr = 0; gsr < N_SL; gsr = gsr + 1)
 			grant_oh_rep[gsr*K +: K] <= g1_oh_top[(gsr / 12)*K +: K];
+		for (gmr = 0; gmr < N_TOP; gmr = gmr + 1)
+			if (!g1_v_rep[gmr % 4])
+				g1_oh_top[gmr*K +: K] <= next_grant_oh;
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			g1_v_r     <= 1'b0;
-			g1_v_rep   <= 4'd0;
-			g1_oh_r    <= {K{1'b0}};
-			g1_oh_top  <= {(N_TOP*K){1'b0}};
+	always @(posedge clk or negedge rst_n_b[K]) begin
+		if (!rst_n_b[K]) begin
+			g1_v_r   <= 1'b0;
+			g1_v_rep <= 4'd0;
+			g1_oh_r  <= {K{1'b0}};
+		end else begin
+			if (!g1_v_r) begin
+				g1_v_r   <= any_cand;
+				g1_v_rep <= {4{any_cand}};
+				g1_oh_r  <= next_grant_oh;
+			end else if (grant_v_r && fire) begin
+				g1_v_r   <= 1'b0;
+				g1_v_rep <= 4'd0;
+			end
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_b[K+1]) begin
+		if (!rst_n_b[K+1]) begin
 			grant_v_r  <= 1'b0;
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
 		end else begin
 			grant_oh_r <= g1_oh_r;
-			if (!g1_v_r) begin
-				g1_v_r   <= any_cand;
-				g1_v_rep <= {4{any_cand}};
-				g1_oh_r  <= next_grant_oh;
-				for (gmr = 0; gmr < N_TOP; gmr = gmr + 1)
-					if (!g1_v_rep[gmr % 4])
-						g1_oh_top[gmr*K +: K] <= next_grant_oh;
-				grant_v_r <= 1'b0;
-			end else if (!grant_v_r) begin
+			if (g1_v_r && !grant_v_r) begin
 				grant_v_r <= 1'b1;
-			end else if (fire) begin
-				g1_v_r    <= 1'b0;
-				g1_v_rep  <= 4'd0;
+			end else if (grant_v_r && fire) begin
 				grant_v_r <= 1'b0;
 				rr_ge_r   <= cur_rr_ge;
 			end
@@ -151,7 +165,7 @@ module atg_pt_exp_rt #(
 	wire unused_kw = (KW != 0);
 
 	atg_ex_rt_skid #(.WIDTH(W), .SL_S(7)) u_out_sk (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n_b[K+2]),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_data),
 		.out_valid(p_valid), .out_ready(p_ready),

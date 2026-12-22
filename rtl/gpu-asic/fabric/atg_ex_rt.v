@@ -55,6 +55,15 @@ module atg_ex_rt #(
 	localparam KW   = (K > 2) ? 2 : 1;
 	localparam EX_W = 16 + 32 + 4 + 512 + 512 + 1 + 128 + 155 + 1; /* 1361 bits */
 
+	/* Reset fanout tree (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [K+3:0] rst_n_b;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_b <= {(K+4){1'b0}};
+		else
+			rst_n_b <= {(K+4){1'b1}};
+	end
+
 	wire [K-1:0] sk_v, sk_r;
 	wire [K*EX_W-1:0] sk_d_flat;
 	wire [K-1:0] sk_match_next;
@@ -75,20 +84,25 @@ module atg_ex_rt #(
 				c_ex_last[gk]
 			};
 			atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(10)) u_ex_sk (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n_b[gk]),
 				.in_valid(c_ex_valid[gk]), .in_ready(c_ex_ready[gk]),
 				.in_data(in_vec),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
 				.out_data(sk_d_flat[gk*EX_W +: EX_W])
 			);
-			/* 16-bit equality as 4x 4-bit AND-reduced groups (<= 6 cmos3) */
+			/* 16-bit equality as 3-input NOR/NAND tree (6 cmos3) */
 			wire [15:0] sk_seq = sk_d_flat[gk*EX_W + EX_W - 1 -: 16];
-			wire [3:0] eq_nib;
-			assign eq_nib[0] = (sk_seq[3:0]   == c_ex_next[3:0]);
-			assign eq_nib[1] = (sk_seq[7:4]   == c_ex_next[7:4]);
-			assign eq_nib[2] = (sk_seq[11:8]  == c_ex_next[11:8]);
-			assign eq_nib[3] = (sk_seq[15:12] == c_ex_next[15:12]);
-			assign sk_match_next[gk] = sk_v[gk] && (&eq_nib);
+			wire [15:0] seq_diff = sk_seq ^ c_ex_next;
+			wire [5:0]  eq_g3;
+			assign eq_g3[0] = ~(|seq_diff[2:0]);
+			assign eq_g3[1] = ~(|seq_diff[5:3]);
+			assign eq_g3[2] = ~(|seq_diff[8:6]);
+			assign eq_g3[3] = ~(|seq_diff[11:9]);
+			assign eq_g3[4] = ~(|seq_diff[14:12]);
+			assign eq_g3[5] = !(seq_diff[15] || !sk_v[gk]);
+			wire eq_nand_a = !(&eq_g3[2:0]);
+			wire eq_nand_b = !(&eq_g3[5:3]);
+			assign sk_match_next[gk] = !(eq_nand_a || eq_nand_b);
 			assign sk_last[gk]       = sk_d_flat[gk*EX_W];
 		end
 	endgenerate
@@ -99,24 +113,37 @@ module atg_ex_rt #(
 	 * (<= 12 sinks per g1 copy, <= 12 mux bits per grant_oh_rep slice). */
 	wire [K-1:0] cand = sk_match_next;
 	reg          g1_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g1_v_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] g1_v_rep;
 	reg          grant_v_r;
 	reg [K-1:0]  grant_oh_r;
 	reg [K-1:0]  rr_ge_r;
 
 	wire [K-1:0] cand_hi = cand & rr_ge_r;
-	wire [K-1:0] win_lo_1h, win_hi_1h;
-	assign win_lo_1h[0] = cand[0];
-	assign win_hi_1h[0] = cand_hi[0];
+	wire [K-1:0] cand_hi_n = ~cand_hi;
+	wire [K-1:0] next_grant_oh;
+	wire         any_cand = |cand;
 	generate
-		for (gk = 1; gk < K; gk = gk + 1) begin : g_ex_pe
-			assign win_lo_1h[gk] = cand[gk] && !(|cand[gk-1:0]);
-			assign win_hi_1h[gk] = cand_hi[gk] && !(|cand_hi[gk-1:0]);
+		if (K == 4) begin : g_ex_rr4
+			wire no_hi_123 = &cand_hi_n[3:1];
+			wire no_hi_023 = cand_hi_n[0] && cand_hi_n[2] && cand_hi_n[3];
+			wire no_hi_013 = cand_hi_n[0] && cand_hi_n[1] && cand_hi_n[3];
+			wire no_hi_012 = &cand_hi_n[2:0];
+			assign next_grant_oh[0] = cand[0] && (rr_ge_r[0] || no_hi_123);
+			assign next_grant_oh[1] = cand[1] && ((rr_ge_r[1] && cand_hi_n[0]) || (!cand[0] && no_hi_023));
+			assign next_grant_oh[2] = cand[2] && ((rr_ge_r[2] && cand_hi_n[0] && cand_hi_n[1]) || (!cand[0] && !cand[1] && no_hi_013));
+			assign next_grant_oh[3] = cand[3] && (rr_ge_r[3] ? no_hi_012 : (!cand[0] && !cand[1] && !cand[2]));
+		end else begin : g_ex_rrk
+			wire [K-1:0] win_lo_1h, win_hi_1h;
+			assign win_lo_1h[0] = cand[0];
+			assign win_hi_1h[0] = cand_hi[0];
+			for (gk = 1; gk < K; gk = gk + 1) begin : g_ex_pe
+				assign win_lo_1h[gk] = cand[gk] && !(|cand[gk-1:0]);
+				assign win_hi_1h[gk] = cand_hi[gk] && !(|cand_hi[gk-1:0]);
+			end
+			wire any_hi = |cand_hi;
+			assign next_grant_oh = any_hi ? win_hi_1h : win_lo_1h;
 		end
 	endgenerate
-	wire         any_cand      = |cand;
-	wire         any_hi        = |cand_hi;
-	wire [K-1:0] next_grant_oh = any_hi ? win_hi_1h : win_lo_1h;
 
 	wire [K-1:0] cur_rr_ge;
 	assign cur_rr_ge[0] = grant_oh_r[K - 1];
@@ -167,42 +194,74 @@ module atg_ex_rt #(
 	always @(posedge clk) begin
 		for (gs_r = 0; gs_r < N_SL; gs_r = gs_r + 1)
 			grant_oh_rep[gs_r*K +: K] <= g1_oh_top[(gs_r / 12)*K +: K];
+		for (gm_r = 0; gm_r < N_TOP; gm_r = gm_r + 1)
+			if (!g1_v_rep[gm_r % 8])
+				g1_oh_top[gm_r*K +: K] <= next_grant_oh;
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			g1_v_r     <= 1'b0;
-			g1_v_rep   <= 4'd0;
-			g1_oh_r    <= {K{1'b0}};
-			g1_oh_top  <= {(N_TOP*K){1'b0}};
-			grant_v_r  <= 1'b0;
-			grant_oh_r <= {K{1'b0}};
-			rr_ge_r    <= {K{1'b1}};
-			c_ex_next  <= 16'd0;
+	always @(posedge clk or negedge rst_n_b[K]) begin
+		if (!rst_n_b[K]) begin
+			c_ex_next <= 16'd0;
 		end else begin
-			c_ex_next  <= p_ex_next;
-			grant_oh_r <= g1_oh_r;
+			c_ex_next <= p_ex_next;
+		end
+	end
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg g1_v_r_b, g1_v_rep_ctl_lo, g1_v_rep_ctl_hi;
+	always @(posedge clk or negedge rst_n_b[K+1]) begin
+		if (!rst_n_b[K+1]) begin
+			g1_v_r          <= 1'b0;
+			g1_v_r_b        <= 1'b0;
+			g1_v_rep_ctl_lo <= 1'b0;
+			g1_v_rep_ctl_hi <= 1'b0;
+			g1_v_rep        <= 8'd0;
+			g1_oh_r         <= {K{1'b0}};
+		end else begin
 			if (!g1_v_r) begin
 				g1_v_r   <= any_cand;
-				g1_v_rep <= {4{any_cand}};
+				g1_v_r_b <= any_cand;
 				g1_oh_r  <= next_grant_oh;
-				for (gm_r = 0; gm_r < N_TOP; gm_r = gm_r + 1)
-					if (!g1_v_rep[gm_r % 4])
-						g1_oh_top[gm_r*K +: K] <= next_grant_oh;
-				grant_v_r <= 1'b0;
-			end else if (!grant_v_r) begin
-				grant_v_r <= 1'b1;
-			end else if (fire && pick_last) begin
-				g1_v_r    <= 1'b0;
-				g1_v_rep  <= 4'd0;
-				grant_v_r <= 1'b0;
-				rr_ge_r   <= cur_rr_ge;
+			end else if (grant_v_r && fire && pick_last) begin
+				g1_v_r   <= 1'b0;
+				g1_v_r_b <= 1'b0;
+			end
+			if (!g1_v_rep_ctl_lo) begin
+				g1_v_rep_ctl_lo <= any_cand;
+				g1_v_rep[3:0]   <= {4{any_cand}};
+			end else if (grant_v_r && fire && pick_last) begin
+				g1_v_rep_ctl_lo <= 1'b0;
+				g1_v_rep[3:0]   <= 4'd0;
+			end
+			if (!g1_v_rep_ctl_hi) begin
+				g1_v_rep_ctl_hi <= any_cand;
+				g1_v_rep[7:4]   <= {4{any_cand}};
+			end else if (grant_v_r && fire && pick_last) begin
+				g1_v_rep_ctl_hi <= 1'b0;
+				g1_v_rep[7:4]   <= 4'd0;
 			end
 		end
 	end
 
+	wire clr_rr = pick_valid && out_in_ready && pick_last;
+	always @(posedge clk or negedge rst_n_b[K+2]) begin
+		if (!rst_n_b[K+2]) begin
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
+		end else begin
+			grant_oh_r <= g1_oh_r;
+			if (g1_v_r_b && !grant_v_r) begin
+				grant_v_r <= 1'b1;
+			end else if (grant_v_r && fire && pick_last) begin
+				grant_v_r <= 1'b0;
+			end
+			if (clr_rr)
+				rr_ge_r <= cur_rr_ge;
+		end
+	end
+
 	atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(7)) u_ex_out_sk (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n_b[K+3]),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_ex),
 		.out_valid(p_ex_valid), .out_ready(p_ex_ready),
@@ -227,7 +286,7 @@ module atg_ex_rt_skid #(
 	output wire [WIDTH-1:0] out_data
 );
 	generate
-	if (WIDTH <= 840) begin : g_am_skid
+	if (WIDTH <= 32) begin : g_am_skid
 		am_skid #(.WIDTH(WIDTH), .RST_DATA(0)) u_am_skid (
 			.clk(clk),
 			.rst_n(rst_n),
@@ -250,10 +309,15 @@ module atg_ex_rt_skid #(
 		localparam integer TOP_SZ  = 5;
 		localparam integer N_TOP   = (N_QUAD + TOP_SZ - 1) / TOP_SZ;
 
+		/* verilator lint_off MULTIDRIVEN */
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   rst_t;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  rst_q;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [N_GRP-1:0]   rst_g;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [N_GRP-1:0]   skid_valid_g, out_valid_g, in_ready_g;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
+		/* verilator lint_on MULTIDRIVEN */
 		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
 		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
@@ -263,11 +327,17 @@ module atg_ex_rt_skid #(
 
 		genvar gt, gq, gg, gs;
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					rst_t[gt] <= 1'b0;
+				else
+					rst_t[gt] <= 1'b1;
+			end
 			assign t_skid_rdy[gt] = skid_valid_t[gt] && out_ready;
 			assign t_pass_ok[gt]  = out_ready || !out_valid_t[gt];
 			assign t_in_rdy[gt]   = in_valid && in_ready_t[gt];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_t[gt]) begin
+				if (!rst_t[gt]) begin
 					skid_valid_t[gt] <= 1'b0;
 					out_valid_t[gt]  <= 1'b0;
 					in_ready_t[gt]   <= 1'b1;
@@ -287,11 +357,17 @@ module atg_ex_rt_skid #(
 		end
 		for (gq = 0; gq < N_QUAD; gq = gq + 1) begin : g_quad
 			localparam integer TIDX = gq / TOP_SZ;
+			always @(posedge clk or negedge rst_t[TIDX]) begin
+				if (!rst_t[TIDX])
+					rst_q[gq] <= 1'b0;
+				else
+					rst_q[gq] <= 1'b1;
+			end
 			assign q_skid_rdy[gq] = t_skid_rdy[TIDX] && skid_valid_q[gq];
 			assign q_pass_ok[gq]  = t_pass_ok[TIDX] || !out_valid_q[gq];
 			assign q_in_rdy[gq]   = t_in_rdy[TIDX] && in_ready_q[gq];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_q[gq]) begin
+				if (!rst_q[gq]) begin
 					skid_valid_q[gq] <= 1'b0;
 					out_valid_q[gq]  <= 1'b0;
 					in_ready_q[gq]   <= 1'b1;
@@ -311,13 +387,19 @@ module atg_ex_rt_skid #(
 		end
 		for (gg = 0; gg < N_GRP; gg = gg + 1) begin : g_grp
 			localparam integer QIDX = gg / Q_SZ;
+			always @(posedge clk or negedge rst_q[QIDX]) begin
+				if (!rst_q[QIDX])
+					rst_g[gg] <= 1'b0;
+				else
+					rst_g[gg] <= 1'b1;
+			end
 			assign g_skid_rdy[gg] = q_skid_rdy[QIDX] && skid_valid_g[gg];
 			assign g_pass_ok[gg]  = q_pass_ok[QIDX] || !out_valid_g[gg];
 			assign g_in_rdy[gg]   = q_in_rdy[QIDX] && in_ready_g[gg];
 			assign g_set_skid[gg] = !skid_valid_g[gg] && !g_pass_ok[gg] && g_in_rdy[gg];
 			assign g_clr_skid[gg] = g_skid_rdy[gg];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_g[gg]) begin
+				if (!rst_g[gg]) begin
 					skid_valid_g[gg] <= 1'b0;
 					out_valid_g[gg]  <= 1'b0;
 					in_ready_g[gg]   <= 1'b1;
@@ -348,8 +430,8 @@ module atg_ex_rt_skid #(
 				if (load_skid_v[gs])
 					skid_d_r[B0 +: BW] <= in_data[B0 +: BW];
 			end
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_g[GIDX]) begin
+				if (!rst_g[GIDX]) begin
 					skid_valid_sl[gs] <= 1'b0;
 					in_ready_sl[gs]   <= 1'b1;
 				end else begin

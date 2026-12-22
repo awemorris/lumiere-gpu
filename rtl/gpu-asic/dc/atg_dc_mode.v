@@ -78,20 +78,10 @@ module atg_dc_mode #(
 	wire mode_rst_lo = rst_high;
 	wire mode_rst_hi = rst_high;
 	(* max_fanout = 16 *) wire [5:0] idx = d_idx;
-	reg [5:0] ridx_b0_q, ridx_b1_q, ridx_b2_q, ridx_b3_q;
-	always @(posedge clk or posedge rst_high) begin
-		if (rst_high) begin
-			ridx_b0_q <= 6'd0;
-			ridx_b1_q <= 6'd0;
-			ridx_b2_q <= 6'd0;
-			ridx_b3_q <= 6'd0;
-		end else begin
-			ridx_b0_q <= d_ridx;
-			ridx_b1_q <= d_ridx;
-			ridx_b2_q <= d_ridx;
-			ridx_b3_q <= d_ridx;
-		end
-	end
+	wire [5:0] ridx_b0_q = d_ridx;
+	wire [5:0] ridx_b1_q = d_ridx;
+	wire [5:0] ridx_b2_q = d_ridx;
+	wire [5:0] ridx_b3_q = d_ridx;
 	wire [5:0] ridx_l = ridx_b0_q;
 	wire [5:0] ridx_h = ridx_b2_q;
 	wire [5:0] ridx = ridx_l;
@@ -210,22 +200,30 @@ module atg_dc_mode #(
 	wire [5:0] ridx_b2 = ridx_b2_q;
 	wire [5:0] ridx_b3 = ridx_b3_q;
 
+	reg [7:0] d_rdata_b0_a, d_rdata_b0_b;
 	always @(*) begin
 		case (ridx_b0)
-		I_CONNECTED: d_rdata_lo[7:0] = {7'd0, r_connected};
-		I_MODE_INDEX: d_rdata_lo[7:0] = {5'd0, r_mode};
-		GHCI_DC_MODE_H0[7:2]: d_rdata_lo[7:0] = m_h0[7:0];
-		GHCI_DC_MODE_H1[7:2]: d_rdata_lo[7:0] = m_h1[7:0];
-		GHCI_DC_MODE_V0[7:2]: d_rdata_lo[7:0] = m_v0[7:0];
-		GHCI_DC_MODE_V1[7:2]: d_rdata_lo[7:0] = m_v1[7:0];
-		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_lo[7:0] = m_clock[7:0];
-		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_lo[7:0] = m_flags[7:0];
-		I_CURSOR_BASE: d_rdata_lo[7:0] = cursor_base[7:0];
-		I_CURSOR_POS: d_rdata_lo[7:0] = r_pos_lo[7:0];
-		I_CURSOR_CTRL: d_rdata_lo[7:0] = {7'd0, r_show};
-		default: d_rdata_lo[7:0] = 8'd0;
+		I_CONNECTED: d_rdata_b0_a = {7'd0, r_connected};
+		I_MODE_INDEX: d_rdata_b0_a = {5'd0, r_mode};
+		GHCI_DC_MODE_H0[7:2]: d_rdata_b0_a = m_h0[7:0];
+		GHCI_DC_MODE_H1[7:2]: d_rdata_b0_a = m_h1[7:0];
+		GHCI_DC_MODE_V0[7:2]: d_rdata_b0_a = m_v0[7:0];
+		GHCI_DC_MODE_V1[7:2]: d_rdata_b0_a = m_v1[7:0];
+		default: d_rdata_b0_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b0)
+		GHCI_DC_MODE_CLOCK[7:2]: d_rdata_b0_b = m_clock[7:0];
+		GHCI_DC_MODE_FLAGS[7:2]: d_rdata_b0_b = m_flags[7:0];
+		I_CURSOR_BASE: d_rdata_b0_b = cursor_base[7:0];
+		I_CURSOR_POS: d_rdata_b0_b = r_pos_lo[7:0];
+		I_CURSOR_CTRL: d_rdata_b0_b = {7'd0, r_show};
+		default: d_rdata_b0_b = 8'd0;
+		endcase
+	end
+	always @(*)
+		d_rdata_lo[7:0] = d_rdata_b0_a | d_rdata_b0_b;
 
 	always @(*) begin
 		case (ridx_b1)

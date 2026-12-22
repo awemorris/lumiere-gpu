@@ -75,6 +75,29 @@ module atg_mmu #(
 	wire rst_mmu_int = rst_global;
 	wire rst_active = rst_mmu_int;
 
+	/* Registered reset tree root: rst_n drives 16 FFs (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_l0;
+	always @(posedge clk_mmu or negedge rst_n) begin
+		if (!rst_n) r_rst_l0 <= 16'hFFFF;
+		else        r_rst_l0 <= 16'h0000;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_m0, r_rst_m1, r_rst_m2, r_rst_m3, r_rst_m4;
+	always @(posedge clk_mmu or posedge r_rst_l0[10]) begin
+		if (r_rst_l0[10]) r_rst_m0 <= 16'hFFFF; else r_rst_m0 <= 16'h0000;
+	end
+	always @(posedge clk_mmu or posedge r_rst_l0[11]) begin
+		if (r_rst_l0[11]) r_rst_m1 <= 16'hFFFF; else r_rst_m1 <= 16'h0000;
+	end
+	always @(posedge clk_mmu or posedge r_rst_l0[12]) begin
+		if (r_rst_l0[12]) r_rst_m2 <= 16'hFFFF; else r_rst_m2 <= 16'h0000;
+	end
+	always @(posedge clk_mmu or posedge r_rst_l0[13]) begin
+		if (r_rst_l0[13]) r_rst_m3 <= 16'hFFFF; else r_rst_m3 <= 16'h0000;
+	end
+	always @(posedge clk_mmu or posedge r_rst_l0[14]) begin
+		if (r_rst_l0[14]) r_rst_m4 <= 16'hFFFF; else r_rst_m4 <= 16'h0000;
+	end
+
 	/* Buffered input client valid signals to control input port fanout */
 	(* keep = "true", max_fanout = 16 *) wire [NUM_CLIENTS-1:0] req_valid_buf = client_req_valid;
 
@@ -85,25 +108,45 @@ module atg_mmu #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_pt_root_sess_b [0:3];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-1:0] r_pt_root_base;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]           r_pt_root_base_lo;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [PPN_BITS-11:0] r_pt_root_base_hi;
+	always @(*) r_pt_root_base = {r_pt_root_base_hi, r_pt_root_base_lo};
+
 	integer sr_i;
-	always @(posedge clk_mmu or posedge rst_mmu_int) begin
-		if (rst_mmu_int) begin
+	always @(posedge clk_mmu or posedge r_rst_m2[0]) begin
+		if (r_rst_m2[0]) begin
 			r_pt_root_we_a <= 4'd0;
 			r_pt_root_we_b <= 4'd0;
-			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1) begin
-				r_pt_root_sess_a[sr_i] <= 4'd0;
-				r_pt_root_sess_b[sr_i] <= 4'd0;
-			end
-			r_pt_root_base <= {PPN_BITS{1'b0}};
 		end else begin
 			r_pt_root_we_a <= {4{cp_pt_root_we}};
 			r_pt_root_we_b <= {4{cp_pt_root_we}};
-			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1) begin
-				r_pt_root_sess_a[sr_i] <= cp_pt_root_session;
-				r_pt_root_sess_b[sr_i] <= cp_pt_root_session;
-			end
-			r_pt_root_base <= cp_pt_root_base;
 		end
+	end
+	always @(posedge clk_mmu or posedge r_rst_m2[1]) begin
+		if (r_rst_m2[1]) begin
+			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1)
+				r_pt_root_sess_a[sr_i] <= 4'd0;
+		end else begin
+			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1)
+				r_pt_root_sess_a[sr_i] <= cp_pt_root_session;
+		end
+	end
+	always @(posedge clk_mmu or posedge r_rst_m2[2]) begin
+		if (r_rst_m2[2]) begin
+			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1)
+				r_pt_root_sess_b[sr_i] <= 4'd0;
+		end else begin
+			for (sr_i = 0; sr_i < 4; sr_i = sr_i + 1)
+				r_pt_root_sess_b[sr_i] <= cp_pt_root_session;
+		end
+	end
+	always @(posedge clk_mmu or posedge r_rst_m2[3]) begin
+		if (r_rst_m2[3]) r_pt_root_base_lo <= 10'd0;
+		else             r_pt_root_base_lo <= cp_pt_root_base[9:0];
+	end
+	always @(posedge clk_mmu or posedge r_rst_m2[4]) begin
+		if (r_rst_m2[4]) r_pt_root_base_hi <= {(PPN_BITS-10){1'b0}};
+		else             r_pt_root_base_hi <= cp_pt_root_base[PPN_BITS-1:10];
 	end
 
 	localparam integer SR_LO_W = PPN_BITS / 2;
@@ -113,14 +156,17 @@ module atg_mmu #(
 		for (gsr = 0; gsr < MAX_SESSIONS; gsr = gsr + 1) begin : g_srpt
 			wire sr_we_lo = r_pt_root_we_a[gsr >> 2] && (r_pt_root_sess_a[gsr >> 2] == gsr[3:0]);
 			wire sr_we_hi = r_pt_root_we_b[gsr >> 2] && (r_pt_root_sess_b[gsr >> 2] == gsr[3:0]);
-			always @(posedge clk_mmu or posedge rst_mmu_int) begin
-				if (rst_mmu_int) begin
-					session_root_pt[gsr] <= {PPN_BITS{1'b0}};
-				end else begin
-					if (sr_we_lo) session_root_pt[gsr][0       +: SR_LO_W] <= r_pt_root_base[0       +: SR_LO_W];
-					if (sr_we_hi) session_root_pt[gsr][SR_LO_W +: SR_HI_W] <= r_pt_root_base[SR_LO_W +: SR_HI_W];
-				end
+			reg [SR_LO_W-1:0] srpt_lo;
+			reg [SR_HI_W-1:0] srpt_hi;
+			always @(posedge clk_mmu or posedge r_rst_m0[gsr]) begin
+				if (r_rst_m0[gsr]) srpt_lo <= {SR_LO_W{1'b0}};
+				else if (sr_we_lo) srpt_lo <= r_pt_root_base[0 +: SR_LO_W];
 			end
+			always @(posedge clk_mmu or posedge r_rst_m1[gsr]) begin
+				if (r_rst_m1[gsr]) srpt_hi <= {SR_HI_W{1'b0}};
+				else if (sr_we_hi) srpt_hi <= r_pt_root_base[SR_LO_W +: SR_HI_W];
+			end
+			always @(*) session_root_pt[gsr] = {srpt_hi, srpt_lo};
 		end
 	endgenerate
 
@@ -130,8 +176,8 @@ module atg_mmu #(
 	wire [15:0] next_if_inc, next_if_dec;
 	wire if_inc_co_unused, if_dec_bo_unused;
 
-	always @(posedge clk_mmu or posedge rst_mmu_int) begin
-		if (rst_mmu_int) begin
+	always @(posedge clk_mmu or posedge r_rst_m2[5]) begin
+		if (r_rst_m2[5]) begin
 			r_if_up_lo <= 1'b0;
 			r_if_up_hi <= 1'b0;
 			r_if_dn_lo <= 1'b0;
@@ -159,8 +205,8 @@ module atg_mmu #(
 		.bo(if_dec_bo_unused)
 	);
 
-	always @(posedge clk_mmu or posedge rst_mmu_int) begin
-		if (rst_mmu_int) begin
+	always @(posedge clk_mmu or posedge r_rst_m2[6]) begin
+		if (r_rst_m2[6]) begin
 			r_inflight <= 16'd0;
 		end else begin
 			if (r_if_up_lo)      r_inflight[7:0]  <= next_if_inc[7:0];
@@ -210,7 +256,9 @@ module atg_mmu #(
 	wire [NUM_CLIENTS-1:0]          l1_miss;
 	wire [NUM_CLIENTS-1:0]          l1_hit_w1;
 	wire [NUM_CLIENTS*PPN_BITS-1:0] l1_hit_pfn;
+	wire [NUM_CLIENTS*PPN_BITS-1:0] l1_hit_pfn_n;
 	wire [NUM_CLIENTS*6-1:0]        l1_hit_flags;
+	wire [NUM_CLIENTS*6-1:0]        l1_hit_flags_n;
 	wire [NUM_CLIENTS*PPN_BITS-1:0] l1_pfn_w0;
 	wire [NUM_CLIENTS*PPN_BITS-1:0] l1_pfn_w1;
 	wire [NUM_CLIENTS*6-1:0]        l1_flags_w0;
@@ -246,7 +294,7 @@ module atg_mmu #(
 			.PA_BITS(PA_BITS)
 		) u_l1 (
 			.clk(clk_mmu),
-			.rst_active(rst_global),
+			.rst_active(r_rst_l0[gc]),
 			.flush_trigger(cp_flush_trigger),
 			.flush_all(cp_flush_all),
 			.flush_session(cp_flush_session),
@@ -260,7 +308,9 @@ module atg_mmu #(
 			.hit(l1_hit[gc]),
 			.miss(l1_miss[gc]),
 			.hit_pfn(l1_hit_pfn[gc*PPN_BITS +: PPN_BITS]),
+			.hit_pfn_n(l1_hit_pfn_n[gc*PPN_BITS +: PPN_BITS]),
 			.hit_flags(l1_hit_flags[gc*6 +: 6]),
+			.hit_flags_n(l1_hit_flags_n[gc*6 +: 6]),
 			.hit_w1(l1_hit_w1[gc]),
 			.pfn_w0(l1_pfn_w0[gc*PPN_BITS +: PPN_BITS]),
 			.pfn_w1(l1_pfn_w1[gc*PPN_BITS +: PPN_BITS]),
@@ -321,7 +371,7 @@ module atg_mmu #(
 		.PA_BITS(PA_BITS)
 	) u_l2 (
 		.clk(clk_mmu),
-		.rst_active(rst_global),
+		.rst_active(r_rst_l0[8]),
 		.flush_trigger(cp_flush_trigger),
 		.flush_all(cp_flush_all),
 		.flush_session(cp_flush_session),
@@ -442,7 +492,7 @@ module atg_mmu #(
 		.PA_BITS(PA_BITS)
 	) u_walker (
 		.clk(clk_mmu),
-		.rst_active(rst_global),
+		.rst_active(r_rst_l0[9]),
 		.start_fsm(walker_start_fsm),
 		.start_meta(walker_start_meta),
 		.session_id(wlk_session),
@@ -632,10 +682,10 @@ module atg_mmu #(
 	end else begin : g_comb_out
 		wire [PA_BITS-1:0] ref_pa_full = {r_refill_pfn, active_offset};
 		for (go_grp = 0; go_grp < NUM_CLIENTS; go_grp = go_grp + 1) begin : g_c_out
-			wire [PPN_BITS-1:0] l1_pfn_c = l1_hit_pfn[go_grp*PPN_BITS +: PPN_BITS];
+			wire [PPN_BITS-1:0] l1_pfn_n_c = l1_hit_pfn_n[go_grp*PPN_BITS +: PPN_BITS];
 			wire [11:0]         l1_off_c = client_req_va[go_grp*VA_BITS +: 12];
-			wire [5:0]          l1_fg_c  = l1_hit_flags[go_grp*6 +: 6];
-			wire [5:0]          comb_fg_c = ~((~({6{r_ref_out_flg[go_grp]}} & r_refill_flags)) & (~l1_fg_c));
+			wire [5:0]          l1_fg_n_c = l1_hit_flags_n[go_grp*6 +: 6];
+			wire [5:0]          comb_fg_c = ~((~({6{r_ref_out_flg[go_grp]}} & r_refill_flags)) & l1_fg_n_c);
 			always @(*) begin
 				client_ack[go_grp]          = l1_hit[go_grp] | r_ref_out_ack[go_grp];
 				client_fault[go_grp]        = r_ref_out_flt[go_grp];
@@ -644,13 +694,13 @@ module atg_mmu #(
 			for (go_pa = 0; go_pa < N_OUT_PA_SL; go_pa = go_pa + 1) begin : g_pa_sl
 				localparam integer OPB = go_pa * 12;
 				localparam integer OPW = (OPB + 12 <= PA_BITS) ? 12 : (PA_BITS - OPB);
-				wire [OPW-1:0] l1_pa_sl;
+				wire [OPW-1:0] comb_pa_sl;
 				if (go_pa == 0) begin : g_pa0
-					assign l1_pa_sl = {OPW{l1_hit[go_grp]}} & l1_off_c[0 +: OPW];
+					assign comb_pa_sl = r_ref_out_pa_sel[go_grp][go_pa] ? ref_pa_full[OPB +: OPW] : l1_off_c[0 +: OPW];
 				end else begin : g_pan
-					assign l1_pa_sl = l1_pfn_c[(OPB-12) +: OPW];
+					wire [OPW-1:0] l1_pa_n_sl = l1_pfn_n_c[(OPB-12) +: OPW];
+					assign comb_pa_sl = ~((~({OPW{r_ref_out_pa_sel[go_grp][go_pa]}} & ref_pa_full[OPB +: OPW])) & l1_pa_n_sl);
 				end
-				wire [OPW-1:0] comb_pa_sl = ~((~({OPW{r_ref_out_pa_sel[go_grp][go_pa]}} & ref_pa_full[OPB +: OPW])) & (~l1_pa_sl));
 				always @(*) begin
 					client_pa[go_grp*PA_BITS + OPB +: OPW] = comb_pa_sl;
 				end

@@ -120,12 +120,12 @@ module atg_rx_fdiv_core (
 	reg run_ctrl_a, run_ctrl_b, run_ctrl_c, run_ctrl_c0, run_ctrl_c1, run_ctrl_c2, run_ctrl_d, run_ctrl_rnd, run_ctrl_rnd_b;
 	(* keep = "true", dont_touch = "true" *)
 	reg run_q0_a, run_q0_a1, run_q0_b, run_q0_b1, run_q0_t0, run_q0_t1, run_q0_t2, run_q0_t3, run_q1_a, run_q1_a1, run_q1_b, run_q1_b1;
-	(* keep = "true", dont_touch = "true" *)
-	reg run_r0, run_r0_s0, run_r0_s1, run_r0_c0, run_r0_c1, run_r1, run_r1_s0, run_r1_s1, run_r1_c0, run_r1_c1;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+	reg run_r0, run_r0_s0, run_r0_s0_qd, run_r0_s1, run_r0_s1_qd, run_r0_c0, run_r0_c1, run_r1, run_r1_s0, run_r1_s0_qd, run_r1_s1, run_r1_s1_qd, run_r1_c0, run_r1_c1;
 	(* keep = "true", dont_touch = "true" *)
 	reg r_last, r_last_0, r_last_1, r_last_2, r_last_rnd, r_last_rnd_b;
-	(* keep = "true", dont_touch = "true" *)
-	reg round_s1_ctrl, round_s1_neg, round_s1_neg_b, round_s1_a, round_s1_b, round_s1_c, round_s1_c1, round_s1_d0, round_s1_d1, round_s1_d2, round_s1_d3, round_s1_d4, round_s1_e, round_s1_f, round_s1_g;
+	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
+	reg round_s1_ctrl, round_s1_neg, round_s1_neg_b, round_s1_a, round_s1_b, round_s1_c, round_s1_c1, round_s1_d0, round_s1_d1, round_s1_d2, round_s1_d3, round_s1_d4, round_s1_e, round_s1_f, round_s1_f_b, round_s1_g;
 	(* keep = "true", dont_touch = "true" *)
 	reg round_s2_ctrl, round_s2_a, round_s2_b, round_s2_c, round_s2_c0, round_s2_c1, round_s2_d, round_s2_e, round_s2_f, round_s2_g, round_s2_h;
 	(* keep = "true", dont_touch = "true" *)
@@ -153,10 +153,19 @@ module atg_rx_fdiv_core (
 
 	assign busy = prep_ctrl_a || run_ctrl_a || round_s1_ctrl || round_s2_ctrl;
 
-	/* ma < mb via am_sub borrow-out */
-	wire [22:0] ma_mb_unused;
-	wire ma_lt_mb_raw;
-	am_sub #(.W(23)) u_ma_lt_mb (.a(i_a[22:0]), .b(i_b[22:0]), .bi(1'b0), .d(ma_mb_unused), .bo(ma_lt_mb_raw));
+	/* ma < mb via 4-chunk am_sub borrow-out (cmos3 <= 10) */
+	wire [4:0] ma_mb_d3_unused;
+	wire [5:0] ma_mb_d2_unused, ma_mb_d1_unused, ma_mb_d0_unused;
+	wire ma_lt_mb_3, ma_lt_mb_2, ma_lt_mb_1, ma_lt_mb_0;
+	am_sub #(.W(5)) u_ma_lt_mb_3 (.a(i_a[22:18]), .b(i_b[22:18]), .bi(1'b0), .d(ma_mb_d3_unused), .bo(ma_lt_mb_3));
+	am_sub #(.W(6)) u_ma_lt_mb_2 (.a(i_a[17:12]), .b(i_b[17:12]), .bi(1'b0), .d(ma_mb_d2_unused), .bo(ma_lt_mb_2));
+	am_sub #(.W(6)) u_ma_lt_mb_1 (.a(i_a[11:6]),  .b(i_b[11:6]),  .bi(1'b0), .d(ma_mb_d1_unused), .bo(ma_lt_mb_1));
+	am_sub #(.W(6)) u_ma_lt_mb_0 (.a(i_a[5:0]),   .b(i_b[5:0]),   .bi(1'b0), .d(ma_mb_d0_unused), .bo(ma_lt_mb_0));
+	wire ma_eq_mb_3 = &(i_a[22:18] ~^ i_b[22:18]);
+	wire ma_eq_mb_2 = &(i_a[17:12] ~^ i_b[17:12]);
+	wire ma_eq_mb_1 = &(i_a[11:6]  ~^ i_b[11:6]);
+	wire ma_lt_mb_raw = ma_lt_mb_3 || (ma_eq_mb_3 && ma_lt_mb_2) || (ma_eq_mb_3 && ma_eq_mb_2 && (ma_lt_mb_1 || (ma_eq_mb_1 && ma_lt_mb_0)));
+	wire [22:0] ma_mb_unused = {ma_mb_d3_unused, ma_mb_d2_unused, ma_mb_d1_unused, ma_mb_d0_unused};
 
 	/* Exponent difference */
 	wire [9:0] eab, e_n;
@@ -301,10 +310,10 @@ module atg_rx_fdiv_core (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [59:0] rem_s_top;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [59:0] rem_c_top;
 	wire [2:0] qd_0  = qd3_fn(rem_s_top[4:0],   rem_c_top[4:0],   1'b1);
-	wire [2:0] qd_1  = qd3_fn(rem_s_top[9:5],   rem_c_top[9:5],   run_r0_s0);
-	wire [2:0] qd_2  = qd3_fn(rem_s_top[14:10], rem_c_top[14:10], run_r0_s1);
-	wire [2:0] qd_3  = qd3_fn(rem_s_top[19:15], rem_c_top[19:15], run_r1_s0);
-	wire [2:0] qd_4  = qd3_fn(rem_s_top[24:20], rem_c_top[24:20], run_r1_s1);
+	wire [2:0] qd_1  = qd3_fn(rem_s_top[9:5],   rem_c_top[9:5],   run_r0_s0_qd);
+	wire [2:0] qd_2  = qd3_fn(rem_s_top[14:10], rem_c_top[14:10], run_r0_s1_qd);
+	wire [2:0] qd_3  = qd3_fn(rem_s_top[19:15], rem_c_top[19:15], run_r1_s0_qd);
+	wire [2:0] qd_4  = qd3_fn(rem_s_top[24:20], rem_c_top[24:20], run_r1_s1_qd);
 	wire [2:0] qd_5  = qd3_fn(rem_s_top[29:25], rem_c_top[29:25], 1'b1);
 	wire [2:0] qd_6  = qd3_fn(rem_s_top[34:30], rem_c_top[34:30], 1'b1);
 	wire [2:0] qd_7  = qd3_fn(rem_s_top[39:35], rem_c_top[39:35], 1'b1);
@@ -355,16 +364,16 @@ module atg_rx_fdiv_core (
 
 	wire [6:0]  s_sub_lo0 = run_r0_s0 ? {csa_p[5:0] ^ dn_ext[5:0], 1'b0}   : rem_s_idle_lo[6:0];
 	wire [6:0]  s_add_lo0 = run_r0_s0 ? {csa_p[5:0] ^ d_ext[5:0],  1'b0}   : rem_s_idle_lo[6:0];
-	wire [6:0]  s_zer_lo0 = run_r0_s0 ? {csa_p[5:0],               1'b0}   : rem_s_idle_lo[6:0];
+	wire [6:0]  s_zer_lo0 = run_r0_s0_qd ? {csa_p[5:0],            1'b0}   : rem_s_idle_lo[6:0];
 	wire [12:7] s_sub_lo1 = run_r0_s1 ? (csa_p[11:6] ^ dn_ext[11:6])       : rem_s_idle_lo[12:7];
 	wire [12:7] s_add_lo1 = run_r0_s1 ? (csa_p[11:6] ^ d_ext[11:6])        : rem_s_idle_lo[12:7];
-	wire [12:7] s_zer_lo1 = run_r0_s1 ?  csa_p[11:6]                       : rem_s_idle_lo[12:7];
+	wire [12:7] s_zer_lo1 = run_r0_s1_qd ? csa_p[11:6]                     : rem_s_idle_lo[12:7];
 	wire [19:13] s_sub_hi0 = run_r1_s0 ? (csa_p[18:12] ^ dn_ext[18:12])    : rem_s_idle_hi[19:13];
 	wire [19:13] s_add_hi0 = run_r1_s0 ? (csa_p[18:12] ^ d_ext[18:12])     : rem_s_idle_hi[19:13];
-	wire [19:13] s_zer_hi0 = run_r1_s0 ?  csa_p[18:12]                     : rem_s_idle_hi[19:13];
+	wire [19:13] s_zer_hi0 = run_r1_s0_qd ? csa_p[18:12]                   : rem_s_idle_hi[19:13];
 	wire [26:20] s_sub_hi1 = run_r1_s1 ? (csa_p[25:19] ^ dn_ext[25:19])    : rem_s_idle_hi[26:20];
 	wire [26:20] s_add_hi1 = run_r1_s1 ? (csa_p[25:19] ^ d_ext[25:19])     : rem_s_idle_hi[26:20];
-	wire [26:20] s_zer_hi1 = run_r1_s1 ?  csa_p[25:19]                     : rem_s_idle_hi[26:20];
+	wire [26:20] s_zer_hi1 = run_r1_s1_qd ? csa_p[25:19]                   : rem_s_idle_hi[26:20];
 
 	wire [12:0] next_rem_s_lo = {
 		({6{qd_2[2]}} & s_sub_lo1) | ({6{qd_2[1]}} & s_add_lo1) | ({6{qd_2[0]}} & s_zer_lo1),
@@ -600,12 +609,16 @@ module atg_rx_fdiv_core (
 			run_q1_b1 <= 1'b0;
 			run_r0 <= 1'b0;
 			run_r0_s0 <= 1'b0;
+			run_r0_s0_qd <= 1'b0;
 			run_r0_s1 <= 1'b0;
+			run_r0_s1_qd <= 1'b0;
 			run_r0_c0 <= 1'b0;
 			run_r0_c1 <= 1'b0;
 			run_r1 <= 1'b0;
 			run_r1_s0 <= 1'b0;
+			run_r1_s0_qd <= 1'b0;
 			run_r1_s1 <= 1'b0;
+			run_r1_s1_qd <= 1'b0;
 			run_r1_c0 <= 1'b0;
 			run_r1_c1 <= 1'b0;
 			r_last <= 1'b0;
@@ -628,6 +641,7 @@ module atg_rx_fdiv_core (
 			round_s1_d4 <= 1'b0;
 			round_s1_e <= 1'b0;
 			round_s1_f <= 1'b0;
+			round_s1_f_b <= 1'b0;
 			round_s1_g <= 1'b0;
 			round_s2_ctrl <= 1'b0;
 			round_s2_a <= 1'b0;
@@ -791,13 +805,17 @@ module atg_rx_fdiv_core (
 			if (prep_ctrl_r0 && !r_sp_any_c0) begin
 				run_r0 <= 1'b1;
 				run_r0_s0 <= 1'b1;
+				run_r0_s0_qd <= 1'b1;
 				run_r0_s1 <= 1'b1;
+				run_r0_s1_qd <= 1'b1;
 				run_r0_c0 <= 1'b1;
 				run_r0_c1 <= 1'b1;
 			end else if (run_ctrl_c1 && r_last_1) begin
 				run_r0 <= 1'b0;
 				run_r0_s0 <= 1'b0;
+				run_r0_s0_qd <= 1'b0;
 				run_r0_s1 <= 1'b0;
+				run_r0_s1_qd <= 1'b0;
 				run_r0_c0 <= 1'b0;
 				run_r0_c1 <= 1'b0;
 			end
@@ -805,13 +823,17 @@ module atg_rx_fdiv_core (
 			if (prep_ctrl_r1 && !r_sp_any_c1) begin
 				run_r1 <= 1'b1;
 				run_r1_s0 <= 1'b1;
+				run_r1_s0_qd <= 1'b1;
 				run_r1_s1 <= 1'b1;
+				run_r1_s1_qd <= 1'b1;
 				run_r1_c0 <= 1'b1;
 				run_r1_c1 <= 1'b1;
 			end else if (run_ctrl_c2 && r_last_2) begin
 				run_r1 <= 1'b0;
 				run_r1_s0 <= 1'b0;
+				run_r1_s0_qd <= 1'b0;
 				run_r1_s1 <= 1'b0;
+				run_r1_s1_qd <= 1'b0;
 				run_r1_c0 <= 1'b0;
 				run_r1_c1 <= 1'b0;
 			end
@@ -857,6 +879,7 @@ module atg_rx_fdiv_core (
 				round_s1_d4 <= 1'b1;
 				round_s1_e <= 1'b1;
 				round_s1_f <= 1'b1;
+				round_s1_f_b <= 1'b1;
 				round_s1_g <= 1'b1;
 			end else if (round_s1_g) begin
 				round_s1_d0 <= 1'b0;
@@ -866,6 +889,7 @@ module atg_rx_fdiv_core (
 				round_s1_d4 <= 1'b0;
 				round_s1_e <= 1'b0;
 				round_s1_f <= 1'b0;
+				round_s1_f_b <= 1'b0;
 				round_s1_g <= 1'b0;
 			end
 
@@ -884,7 +908,7 @@ module atg_rx_fdiv_core (
 				round_s2_c0 <= 1'b0;
 				round_s2_c1 <= 1'b0;
 			end
-			if (round_s1_f) begin
+			if (round_s1_f_b) begin
 				round_s2_d <= 1'b1;
 				round_s2_e <= 1'b1;
 				round_s2_f <= 1'b1;
@@ -1058,7 +1082,7 @@ module atg_rx_fdiv_core (
 
 		if (round_s1_a)
 			r_m0_inc[7:0] <= m0_inc_w[7:0];
-		if (round_s1_f)
+		if (round_s1_f_b)
 			r_m0_inc[15:8] <= m0_inc_w[15:8];
 		if (round_s1_b)
 			r_m0_inc[24:16] <= m0_inc_w[24:16];

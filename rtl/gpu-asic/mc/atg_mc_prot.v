@@ -1310,8 +1310,8 @@ module atg_mc_prot #(
 `endif
 		wire j2_fin_aw_q  = P && !d_r_v_g[gjb] && !err_busy && g_ready && ((!chg_r_b && j2_go_axi_q[JB_IDX]) || (!chg_nw_b && j2_go_walk_q[JB_IDX]));
 		wire j2_fin_bad_q = P && !d_r_v_g[gjb] && !err_busy && !chg_r_b && j2_go_bad_q[JB_IDX];
-		wire j2_fin_p_b   = P && !p_v_c[14 + gjb] && !chg_nw_b && j2_go_j2p_q[JB_IDX];
-		assign j2_clr_base_q[gjb] = chg_r_b || ((fill_raw_fast || fill_raw_r) && j2_miss_q[JB_IDX]) || j2_fin_aw_q || j2_fin_bad_q || j2_fin_p_b;
+		wire j2_fin_p_qb  = P && !p_v_c[14 + gjb] && !chg_nw_b && j2_go_j2p_q[JB_IDX];
+		assign j2_clr_base_q[gjb] = chg_r_b || ((fill_raw_fast || fill_raw_r) && j2_miss_q[JB_IDX]) || j2_fin_aw_q || j2_fin_bad_q || j2_fin_p_qb;
 	end
 	for (gjb = 0; gjb < 2; gjb = gjb + 1) begin : g_j2_hbase
 `ifdef MUT_PROT_RECHECK

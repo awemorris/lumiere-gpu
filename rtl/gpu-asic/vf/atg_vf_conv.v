@@ -103,9 +103,19 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_en1;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg st_we_vs;
 
+	wire [8:0] s_off;
+	wire so_bo_unused;
+	am_sub #(.W(9)) u_s_off (.a(st_idx), .b(GHCI_S_ATTR), .bi(1'b0),
+		.d(s_off), .bo(so_bo_unused));
+	wire s_desc = st_idx >= GHCI_S_ATTR && st_idx < GHCI_S_ATTR + 9'd32 && s_off[0];
+
+	reg       s_fmt_we_r;
+	reg [3:0] s_fmt_waddr_r;
+
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
 			st_we_fmt <= 1'b0;
+			s_fmt_we_r <= 1'b0;
 			st_we_dst <= 1'b0;
 			st_we_vk  <= 1'b0;
 			st_we_en0 <= 1'b0;
@@ -113,6 +123,7 @@ module atg_vf_conv (
 			st_we_vs  <= 1'b0;
 		end else begin
 			st_we_fmt <= st_we;
+			s_fmt_we_r <= st_we && s_desc;
 			st_we_dst <= st_we;
 			st_we_vk  <= st_we;
 			st_we_en0 <= st_we;
@@ -123,6 +134,7 @@ module atg_vf_conv (
 
 	always @(posedge clk) begin
 		st_idx_fmt   <= st_idx;
+		s_fmt_waddr_r <= s_off[4:1];
 		st_idx_dst   <= st_idx;
 		st_idx_vk    <= st_idx;
 		st_idx_en0   <= st_idx;
@@ -141,12 +153,6 @@ module atg_vf_conv (
 	wire st_match_vk  = (st_idx_vk[8:4]  == GHCI_S_ATTR_DST[8:4]);
 	wire st_match_en0 = (st_idx_en0[8:4] == GHCI_S_ATTR_DST[8:4]);
 	wire st_match_en1 = (st_idx_en1[8:4] == GHCI_S_ATTR_DST[8:4]);
-
-	wire [8:0] s_off;
-	wire so_bo_unused;
-	am_sub #(.W(9)) u_s_off (.a(st_idx_fmt), .b(GHCI_S_ATTR), .bi(1'b0),
-		.d(s_off), .bo(so_bo_unused));
-	wire s_desc = st_idx_fmt >= GHCI_S_ATTR && st_idx_fmt < GHCI_S_ATTR + 9'd32 && s_off[0];
 
 	wire s_en_val0 = ({st_wdata_en0[31:24], st_wdata_en0[7:0]} != 16'd0);
 	wire s_en_val1 = ({st_wdata_en1[31:24], st_wdata_en1[7:0]} != 16'd0);
@@ -172,8 +178,8 @@ module atg_vf_conv (
 	end
 
 	always @(posedge clk) begin
-		if (st_we_fmt && s_desc)
-			s_fmt[s_off[4:1]] <= st_wdata_fmt[19:16];
+		if (s_fmt_we_r)
+			s_fmt[s_fmt_waddr_r] <= st_wdata_fmt[19:16];
 	end
 
 	always @(posedge clk) begin

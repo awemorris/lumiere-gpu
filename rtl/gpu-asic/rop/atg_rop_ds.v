@@ -369,13 +369,24 @@ module atg_rop_ds #(
 	assign u24_p = {u24_p_hi, u24_p_lo};
 	assign u24_p_bo = u24_plo_bo & u24_phi_bo;
 
-	wire [19:0] u16_p_lo, u16_p_hi0, u16_p_hi1;
-	wire u16_plo_bo, u16_phi0_bo, u16_phi1_bo;
-	am_sub #(.W(20)) u_u16_plo  (.a({test_zl_p[3:0], 16'd0}), .b(test_zl_p[19:0]), .bi(1'b0), .d(u16_p_lo), .bo(u16_plo_bo));
-	am_sub #(.W(20)) u_u16_phi0 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b0), .d(u16_p_hi0), .bo(u16_phi0_bo));
-	am_sub #(.W(20)) u_u16_phi1 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b1), .d(u16_p_hi1), .bo(u16_phi1_bo));
-	assign u16_p = {u16_plo_bo ? u16_p_hi1 : u16_p_hi0, u16_p_lo};
-	assign u16_p_bo = u16_plo_bo ? u16_phi1_bo : u16_phi0_bo;
+	wire [9:0] u16_p_l0, u16_p_l1_0, u16_p_l1_1;
+	wire [19:0] u16_p_hi0, u16_p_hi1;
+	wire u16_bo10_u, u16_p1_bo0, u16_p1_bo1_u, u16_phi0_bo, u16_phi1_bo;
+	am_sub #(.W(10)) u_u16_p0   (.a(10'd0),                  .b(test_zl_p[9:0]),   .bi(1'b0), .d(u16_p_l0),   .bo(u16_bo10_u));
+	am_sub #(.W(10)) u_u16_p1_0 (.a({test_zl_p[3:0], 6'd0}), .b(test_zl_p[19:10]), .bi(1'b0), .d(u16_p_l1_0), .bo(u16_p1_bo0));
+	am_sub #(.W(10)) u_u16_p1_1 (.a({test_zl_p[3:0], 6'd0}), .b(test_zl_p[19:10]), .bi(1'b1), .d(u16_p_l1_1), .bo(u16_p1_bo1_u));
+	wire u16_bo10 = (test_zl_p[9:0] != 10'd0);
+	wire [9:0] u16_p_l1 = u16_bo10 ? u16_p_l1_1 : u16_p_l1_0;
+	wire u16_p1_eq = ({test_zl_p[3:0], 6'd0} == test_zl_p[19:10]);
+	(* keep = "true" *) wire u16_plo_bo_a = u16_p1_bo0 | (u16_bo10 & u16_p1_eq);
+	(* keep = "true" *) wire u16_plo_bo_b = u16_p1_bo0 | (u16_bo10 & u16_p1_eq);
+	am_sub #(.W(20)) u_u16_phi0 (.a({1'b1, test_zl_p[22:4]}), .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b0), .d(u16_p_hi0), .bo(u16_phi0_bo));
+	am_sub #(.W(20)) u_u16_phi1 (.a({1'b1, test_zl_p[22:4]}), .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b1), .d(u16_p_hi1), .bo(u16_phi1_bo));
+	assign u16_p[9:0]   = u16_p_l0;
+	assign u16_p[19:10] = u16_p_l1;
+	assign u16_p[29:20] = u16_plo_bo_a ? u16_p_hi1[9:0]   : u16_p_hi0[9:0];
+	assign u16_p[39:30] = u16_plo_bo_b ? u16_p_hi1[19:10] : u16_p_hi0[19:10];
+	assign u16_p_bo = (u16_plo_bo_a ? u16_phi1_bo : u16_phi0_bo) & (u16_bo10_u | u16_p1_bo1_u | 1'b1);
 
 	wire [4:0] sub30_w;
 	wire sub30_bo_unused;
@@ -814,7 +825,7 @@ module atg_rop_ds #(
 	endfunction
 
 	wire [31:0] rd_s0, rd_s1;
-	wire [7:0] rd_c4_s0, rd_c4_s1, rd_u_s0, rd_u_s1;
+	wire [3:0] rd_c4_s0, rd_c4_s1, rd_u_s0, rd_u_s1;
 	for (grd = 0; grd < 4; grd = grd + 1) begin : g_rd_add
 		wire [4:0] rl0_5 = ds_cla4(cur_row_base[8*grd +: 4],   r_xo[8*grd +: 4],   1'b0);
 		wire [4:0] rl1_5 = ds_cla4(cur_row_base[8*grd +: 4],   r_xo[8*grd +: 4],   1'b1);

@@ -75,7 +75,23 @@ module atg_blt_2d #(
 	localparam [3:0] SLOT_LIMIT2 = (LINE_SHIFT == 5) ? 4'd14 : 4'd6;
 
 	/* The state and the operation (atg_blt_cfg). */
-	wire rst_b2d_high = !rst_n;
+	/* 3-level inverter tree for rst_n / rst_b2d_high (0-cycle delay, FO <= 8). */
+	wire [3:0]   rst_inv_s0;
+	wire [31:0]  rst_inv_s1;
+	wire [255:0] rst_b2d_h_leaf;
+	genvar g_r0, g_r1, g_r2;
+	generate
+		for (g_r0 = 0; g_r0 < 4; g_r0 = g_r0 + 1) begin : g_rst_s0
+			atg_blt_inv u_r0 (.a(rst_n), .y(rst_inv_s0[g_r0]));
+		end
+		for (g_r1 = 0; g_r1 < 32; g_r1 = g_r1 + 1) begin : g_rst_s1
+			atg_blt_inv u_r1 (.a(rst_inv_s0[g_r1 / 8]), .y(rst_inv_s1[g_r1]));
+		end
+		for (g_r2 = 0; g_r2 < 256; g_r2 = g_r2 + 1) begin : g_rst_s2
+			atg_blt_inv u_r2 (.a(rst_inv_s1[g_r2 / 8]), .y(rst_b2d_h_leaf[g_r2]));
+		end
+	endgenerate
+	wire rst_b2d_high = rst_inv_s0[0];
 	wire [1:0] o_op;
 	wire o_blend, o_rev, op_ok;
 	wire [2:0] o_psl;
@@ -93,7 +109,7 @@ module atg_blt_2d #(
 		.ENABLE_BLEND(ENABLE_BLEND),
 		.ENABLE_TILE(ENABLE_TILE)
 	) cfg (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_inv_s1[0]), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.op(o_op), .op2(c_op2), .resolve(c_resolve), .blend(o_blend), .rev(o_rev), .psl(o_psl), .keep(o_keep), .op_ok(op_ok),
 		.x0(clip_x0), .y0(clip_y0), .x1(clip_x1), .y1(clip_y1), .dx(dx), .dy(dy),
 		.src_xy(s_src_xy), .dbase(dbase_u), .dbase_hi(dbase_hi_u), .sbase(sbase_u), .sbase_hi(sbase_hi_u), .dstride(dstride_u),
@@ -262,6 +278,8 @@ module atg_blt_2d #(
 	reg [7:0] bw_seg_onehot;
 	reg [3:0] bank_num_segs_0, bank_num_segs_1;
 	reg [2:0] bank_last_seg_0, bank_last_seg_1;
+	reg [2:0] bank_last_seg_0_m1, bank_last_seg_1_m1;
+	reg bank_last_seg_0_is0, bank_last_seg_1_is0;
 	reg [1:0] bank_is_last;
 	reg [1:0] bank_active;
 	reg [1:0] bank_closed;
@@ -353,6 +371,7 @@ module atg_blt_2d #(
 	/* Burst Write & Commit registers */
 	reg br_bank;
 	reg [2:0] br_seg_idx;
+	reg r_br_seg_is_last;
 	reg br_active;
 	reg b_draining;
 	reg bst_rd_err;
@@ -462,7 +481,10 @@ module atg_blt_2d #(
 		.p0(seg_p0), .seg_n(leg_seg_n), .seg_last(leg_seg_last), .room(leg_room), .back(back), .src_base(src_base_u),
 		.last_line(last_line), .be(seg_be)
 	);
-	wire leg_rem_done = (!(|rem[16:US+1])) && (rem[US:0] <= r_leg_room);
+	wire leg_hi_lt = (rem[US:4] < r_leg_room[US:4]);
+	wire leg_hi_eq = (rem[US:4] == r_leg_room[US:4]);
+	wire leg_lo_le = (rem[3:0] <= r_leg_room[3:0]);
+	wire leg_rem_done = (!(|rem[16:US+1])) && (leg_hi_lt || (leg_hi_eq && leg_lo_le));
 	wire [US:0] leg_sn = leg_rem_done ? rem[US:0] : r_leg_room;
 	/* Precompute rem_back_val in S_SA / S_SB so rem carry chain is completely isolated */
 	wire [US:0] rem_bn;
@@ -482,8 +504,8 @@ module atg_blt_2d #(
 	                                                      {{(ADDR_W - US - 1){1'b0}}, rem_bn};
 	reg [ADDR_W-1:0] r_rem_back_val;
 	reg r_rem_hi_zero;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[2]) begin
+		if (rst_b2d_h_leaf[2]) begin
 			r_rem_back_val <= {ADDR_W{1'b0}};
 			r_rem_hi_zero  <= 1'b0;
 		end else if (r_st_sa || r_st_sb) begin
@@ -530,8 +552,8 @@ module atg_blt_2d #(
 	                              (psl_ctl == 3'd2) ? {d_px_row[US-3:0], 2'b00}   :
 	                              (psl_ctl == 3'd1) ? {d_px_row[US-2:0], 1'b0}    : d_px_row[US-1:0];
 	reg [US-1:0] r_d_xb_row;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+	always @(posedge clk or posedge rst_b2d_h_leaf[3]) begin
+		if (rst_b2d_h_leaf[3])
 			r_d_xb_row <= {US{1'b0}};
 		else if (r_st_start1)
 			r_d_xb_row <= d_xb_row_comb;
@@ -545,8 +567,24 @@ module atg_blt_2d #(
 	assign cur_da_init[0] = dst_row[0] ^ d_xb_row[0];
 	assign cur_da_init[1] = dst_row[1] ^ d_xb_row[1] ^ dai_c1_w;
 	assign dai_c0 = (dst_row[1] & d_xb_row[1]) | ((dst_row[1] | d_xb_row[1]) & dai_c1_w);
-	am_add #(.W(US-2)) a_da_init_h0 (.a(dst_row[US-1:2]), .b(d_xb_row[US-1:2]), .ci(1'b0), .s(dai_s0),           .co(dai_h0));
-	am_add #(.W(US-2)) a_da_init_h1 (.a(dst_row[US-1:2]), .b(d_xb_row[US-1:2]), .ci(1'b1), .s(dai_s1),           .co(dai_h1));
+	generate
+		if (US >= 6) begin : g_dai_split
+			wire dai_m0, dai_m1, dai_t0_0, dai_t0_1, dai_t1_0, dai_t1_1;
+			wire [1:0] dai_ml_0, dai_ml_1, dai_mh_00, dai_mh_01, dai_mh_10, dai_mh_11;
+			am_add #(.W(2)) a_dai_ml0 (.a(dst_row[3:2]), .b(d_xb_row[3:2]), .ci(1'b0), .s(dai_ml_0), .co(dai_m0));
+			am_add #(.W(2)) a_dai_ml1 (.a(dst_row[3:2]), .b(d_xb_row[3:2]), .ci(1'b1), .s(dai_ml_1), .co(dai_m1));
+			am_add #(.W(US-4)) a_dai_mh00 (.a(dst_row[US-1:4]), .b(d_xb_row[US-1:4]), .ci(1'b0), .s(dai_mh_00), .co(dai_t0_0));
+			am_add #(.W(US-4)) a_dai_mh01 (.a(dst_row[US-1:4]), .b(d_xb_row[US-1:4]), .ci(1'b1), .s(dai_mh_01), .co(dai_t0_1));
+			assign dai_s0 = {dai_m0 ? dai_mh_01 : dai_mh_00, dai_ml_0};
+			assign dai_s1 = {dai_m1 ? dai_mh_01 : dai_mh_00, dai_ml_1};
+			assign dai_h0 = dai_m0 ? dai_t0_1 : dai_t0_0;
+			assign dai_h1 = dai_m1 ? dai_t0_1 : dai_t0_0;
+			wire unused_dai_t = &{1'b0, dai_t1_0, dai_t1_1, dai_mh_10, dai_mh_11};
+		end else begin : g_dai_small
+			am_add #(.W(US-2)) a_da_init_h0 (.a(dst_row[US-1:2]), .b(d_xb_row[US-1:2]), .ci(1'b0), .s(dai_s0), .co(dai_h0));
+			am_add #(.W(US-2)) a_da_init_h1 (.a(dst_row[US-1:2]), .b(d_xb_row[US-1:2]), .ci(1'b1), .s(dai_s1), .co(dai_h1));
+		end
+	endgenerate
 	assign cur_da_init[US-1:2] = dai_c0 ? dai_s1 : dai_s0;
 	assign co_da_init = dai_c0 ? dai_h1 : dai_h0;
 
@@ -555,26 +593,24 @@ module atg_blt_2d #(
 	wire co_da_row;
 	am_add #(.W(US)) a_da_row (.a(cur_da_row), .b(cur_b_dst_delta_lo), .ci(1'b0), .s(cur_da_row_next), .co(co_da_row));
 
+	reg [US-1:0] r_cur_da_init;
+	always @(posedge clk or posedge rst_b2d_h_leaf[0]) begin
+		if (rst_b2d_h_leaf[0])
+			r_cur_da_init <= {US{1'b0}};
+		else
+			r_cur_da_init <= cur_da_init;
+	end
 	reg [US:0] r_da_px_init;
 	wire [US:0] da_px_init = r_da_px_init;
 	wire [4:0] psl_ctl_oh = {psl_ctl == 3'd4, psl_ctl == 3'd3, psl_ctl == 3'd2, psl_ctl == 3'd1, psl_ctl == 3'd0};
-	wire [US-1:0] dai_full_0 = {dai_s0, cur_da_init[1:0]};
-	wire [US-1:0] dai_full_1 = {dai_s1, cur_da_init[1:0]};
-	wire [US:0] da_px_init_0 =
-		({(US+1){psl_ctl_oh[4]}} & {5'b00000, dai_full_0[US-1:4]}) |
-		({(US+1){psl_ctl_oh[3]}} & {4'b0000,  dai_full_0[US-1:3]}) |
-		({(US+1){psl_ctl_oh[2]}} & {3'b000,   dai_full_0[US-1:2]}) |
-		({(US+1){psl_ctl_oh[1]}} & {2'b00,    dai_full_0[US-1:1]}) |
-		({(US+1){psl_ctl_oh[0]}} & {1'b0,     dai_full_0});
-	wire [US:0] da_px_init_1 =
-		({(US+1){psl_ctl_oh[4]}} & {5'b00000, dai_full_1[US-1:4]}) |
-		({(US+1){psl_ctl_oh[3]}} & {4'b0000,  dai_full_1[US-1:3]}) |
-		({(US+1){psl_ctl_oh[2]}} & {3'b000,   dai_full_1[US-1:2]}) |
-		({(US+1){psl_ctl_oh[1]}} & {2'b00,    dai_full_1[US-1:1]}) |
-		({(US+1){psl_ctl_oh[0]}} & {1'b0,     dai_full_1});
-	wire [US:0] da_px_init_comb = dai_c0 ? da_px_init_1 : da_px_init_0;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+	wire [US:0] da_px_init_comb =
+		({(US+1){psl_ctl_oh[4]}} & {5'b00000, r_cur_da_init[US-1:4]}) |
+		({(US+1){psl_ctl_oh[3]}} & {4'b0000,  r_cur_da_init[US-1:3]}) |
+		({(US+1){psl_ctl_oh[2]}} & {3'b000,   r_cur_da_init[US-1:2]}) |
+		({(US+1){psl_ctl_oh[1]}} & {2'b00,    r_cur_da_init[US-1:1]}) |
+		({(US+1){psl_ctl_oh[0]}} & {1'b0,     r_cur_da_init});
+	always @(posedge clk or posedge rst_b2d_h_leaf[1]) begin
+		if (rst_b2d_h_leaf[1])
 			r_da_px_init <= {(US+1){1'b0}};
 		else if ((r_st_mul_a && ds_idle_b && m_burst) || r_st_init_a)
 			r_da_px_init <= da_px_init_comb;
@@ -651,8 +687,8 @@ module atg_blt_2d #(
 	generate
 		for (g_mri = 0; g_mri < 64; g_mri = g_mri + 1) begin : g_mr_reg
 			(* dont_touch = "true", equivalent_register_removal = "no" *) reg r_mr_bit;
-			always @(posedge clk or posedge rst_b2d_high) begin
-				if (rst_b2d_high)
+			always @(posedge clk or posedge rst_b2d_h_leaf[4]) begin
+				if (rst_b2d_h_leaf[4])
 					r_mr_bit <= 1'b0;
 				else if (ik_mr_buf[g_mri / 16])
 					r_mr_bit <= o_rev_buf[g_mri / 16];
@@ -1165,7 +1201,7 @@ module atg_blt_2d #(
 
 	atg_blt_skid #(.W(SKID_W)) u_skid_p (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_inv_s1[1]),
 		.clr(skid_clr),
 		.in_valid(g2_v_skid),
 		.in_ready(skid_in_ready),
@@ -1244,8 +1280,8 @@ module atg_blt_2d #(
 		~leg_sel1_next[2] & ~leg_sel1_next[1] &  leg_sel1_next[0],
 		~leg_sel1_next[2] & ~leg_sel1_next[1] & ~leg_sel1_next[0]
 	};
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[5]) begin
+		if (rst_b2d_h_leaf[5]) begin
 			leg_s0_oh_rep <= 64'd0;
 			leg_s1_oh_rep <= 64'd0;
 		end else begin
@@ -1322,7 +1358,7 @@ module atg_blt_2d #(
 	generate
 	if (ENABLE_BLEND != 0) begin : gen_bl
 		atg_blt_blend #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) bl (
-			.clk(clk), .rst_n(rst_n), .go(bl_go), .src(bl_src),
+			.clk(clk), .rst_n(rst_inv_s1[2]), .go(bl_go), .src(bl_src),
 			.dst(bufd), .done(bl_done), .out(bl_out)
 		);
 	end else begin : gen_no_bl
@@ -1359,7 +1395,7 @@ module atg_blt_2d #(
 	wire rsp_valid_fsm  = rsp_valid;
 
 	atg_blt_port #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) port (
-		.clk(clk), .rst_n(rst_n), .clr(r_st_idle && kick),
+		.clk(clk), .rst_n(rst_inv_s1[3]), .clr(r_st_idle && kick),
 		.issue(leg_issue), .i_write(wr_go_ctl),
 		.i_line(port_i_line),
 		.i_slot(rd_go ? (rd_first ? {1'b0, n0_slot} : 2'd1) : drd_go ? 2'd2 : 2'd0),
@@ -1388,9 +1424,9 @@ module atg_blt_2d #(
 	localparam PP_S1_LEAF_CNT  = (PP_S1_OUT_BYTES + 1) / 2;
 	localparam PP_S2_LEAF_CNT  = (LINE_BYTES + 1) / 2;
 
-	reg s1_valid, s2_valid, s3_valid;
-	reg [LA_W-1:0] s1_line, s2_line, s3_line;
-	reg [LINE_BYTES-1:0] s1_be, s2_be, s3_be;
+	reg s1_valid, s15_valid, s2_valid, s3_valid;
+	reg [LA_W-1:0] s1_line, s15_line, s2_line, s3_line;
+	reg [LINE_BYTES-1:0] s1_be, s15_be, s2_be, s3_be;
 	reg [5:2] s1_off_hi;
 	reg [LINE_BITS-1:0] s3_wdata;
 
@@ -1438,6 +1474,8 @@ module atg_blt_2d #(
 	(* keep = "true" *) reg [4:0] s1_raddr0_sim;
 	(* keep = "true" *) reg [4:0] s1_raddr1_sim;
 	reg [US-1:0] s1_off_sim;
+	reg [US-1:0] s15_off_sim;
+	reg [7:0] s15_s0_oh, s15_s1_oh;
 	(* keep = "true" *) reg [8*US-1:0] s2_off_rep;
 	(* keep = "true" *) reg [63:0] s2_s0_oh_rep, s2_s1_oh_rep;
 	wire [7:0] s1_s0_oh_next = {
@@ -1471,9 +1509,10 @@ module atg_blt_2d #(
 	wire [LINE_BITS-1:0] pp_rdata0 = pp_ram[s1_raddr0_sim];
 	wire [LINE_BITS-1:0] pp_rdata1 = pp_ram[s1_raddr1_sim];
 	reg [LINE_BITS-1:0] pp_rdata0_q, pp_rdata1_q;
+	reg [LINE_BITS-1:0] pp_rdata0_q2, pp_rdata1_q2;
+	reg [LINE_BITS-1:0] pp_rdata0_hold, pp_rdata1_hold;
 	reg br_hold_v;
 	wire [BH_SLICES-1:0] br_hold_v_rep;
-	reg [LINE_BITS-1:0] s2_hold_line;
 	wire [LINE_BITS-1:0] pp_raw_copy_line;
 	always @(posedge clk) begin
 		if (br_pipe_rdy) begin
@@ -1482,16 +1521,29 @@ module atg_blt_2d #(
 			s1_off_sim    <= r_off;
 		end
 	end
-	/* Unconditional capture on pp_rdata*_q binds Yosys memory_dff cleanly (Check 4 = 0), while s2_hold_line captures aligned line on stall. */
+	/* Unconditional capture on pp_rdata*_q binds Yosys memory_dff cleanly (Check 4 = 0), plus cycle-2 reg pp_rdata*_q2 (2-cycle SRAM read). */
 	always @(posedge clk) begin
 		pp_rdata0_q <= pp_rdata0;
 		pp_rdata1_q <= pp_rdata1;
 		if (!br_pipe_rdy && !br_hold_v) begin
-			s2_hold_line <= pp_raw_copy_line;
+			pp_rdata0_hold <= pp_rdata0_q;
+			pp_rdata1_hold <= pp_rdata1_q;
 		end
 	end
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	genvar g_q2;
+	generate
+		for (g_q2 = 0; g_q2 < BH_SLICES; g_q2 = g_q2 + 1) begin : g_pp_q2
+			wire rdy_s = br_rdy_sl[g_q2 / (BH_SLICES / 8)];
+			always @(posedge clk) begin
+				if (rdy_s) begin
+					pp_rdata0_q2[g_q2*16 +: 16] <= br_hold_v_rep[g_q2] ? pp_rdata0_hold[g_q2*16 +: 16] : pp_rdata0_q[g_q2*16 +: 16];
+					pp_rdata1_q2[g_q2*16 +: 16] <= br_hold_v_rep[g_q2] ? pp_rdata1_hold[g_q2*16 +: 16] : pp_rdata1_q[g_q2*16 +: 16];
+				end
+			end
+		end
+	endgenerate
+	always @(posedge clk or posedge rst_b2d_h_leaf[6]) begin
+		if (rst_b2d_h_leaf[6]) begin
 			br_hold_v <= 1'b0;
 		end else if (!is_burst_ctl0 || fail_burst || bst_rd_err || br_pipe_rdy) begin
 			br_hold_v <= 1'b0;
@@ -1499,25 +1551,32 @@ module atg_blt_2d #(
 			br_hold_v <= 1'b1;
 		end
 	end
+	always @(posedge clk) begin
+		if (br_pipe_rdy) begin
+			s15_off_sim <= s1_off_sim;
+			s15_s0_oh   <= s1_s0_oh_next;
+			s15_s1_oh   <= s1_s1_oh_next;
+		end
+	end
 	genvar g_pps;
 	generate
 		for (g_pps = 0; g_pps < 8; g_pps = g_pps + 1) begin : g_pp_sim
 			always @(posedge clk) begin
 				if (br_rdy_sl[g_pps]) begin
-					s2_off_rep[g_pps*US +: US]  <= s1_off_sim;
-					s2_s0_oh_rep[g_pps*8 +: 8] <= s1_s0_oh_next;
-					s2_s1_oh_rep[g_pps*8 +: 8] <= s1_s1_oh_next;
+					s2_off_rep[g_pps*US +: US]  <= s15_off_sim;
+					s2_s0_oh_rep[g_pps*8 +: 8] <= s15_s0_oh;
+					s2_s1_oh_rep[g_pps*8 +: 8] <= s15_s1_oh;
 				end
 			end
 		end
 	endgenerate
-	wire [2*LINE_BITS-1:0] pp_raw_both = {pp_rdata1_q, pp_rdata0_q};
+	wire [2*LINE_BITS-1:0] pp_raw_both = {pp_rdata1_q2, pp_rdata0_q2};
 	genvar g_bh;
 	generate
 		for (g_bh = 0; g_bh < BH_SLICES; g_bh = g_bh + 1) begin : g_pp_hold_mux
 			(* keep = "true" *) reg br_hold_v_bit;
-			always @(posedge clk or posedge rst_b2d_high) begin
-				if (rst_b2d_high)
+			always @(posedge clk or posedge rst_b2d_h_leaf[7]) begin
+				if (rst_b2d_h_leaf[7])
 					br_hold_v_bit <= 1'b0;
 				else if (!is_burst_ctl0 || fail_burst || bst_rd_err || br_pipe_rdy)
 					br_hold_v_bit <= 1'b0;
@@ -1591,7 +1650,8 @@ module atg_blt_2d #(
 		end
 	end
 
-	wire bst_can_fill_p = p_valid_fill && (!bank_active[bw_bank_dup] || !bank_closed[bw_bank_dup]);
+	wire bank_avail_bw = bw_bank_dup ? bank_avail[1] : bank_avail[0];
+	wire bst_can_fill_p = p_valid_fill && bank_avail_bw;
 	wire bst_rd_need = mc_issue;
 
 	wire bw_sub_lo  = bw_sub;
@@ -1688,37 +1748,40 @@ module atg_blt_2d #(
 	generate
 		for (bwi = 0; bwi < NUM_WD_BUFS; bwi = bwi + 1) begin : g_bst_wd
 			wire mc_w = m_copy_wd_rep[bwi / WD_SL_STEP];
-			wire use_pp_raw = mc_w && !br_hold_v_rep[bwi];
-			wire [15:0] alt_wd = mc_w ? s2_hold_line[bwi*16 +: 16] : fill_line[bwi*16 +: 16];
-			assign bst_wr_wdata_raw[bwi*16 +: 16] = use_pp_raw ? pp_raw_copy_line[bwi*16 +: 16] : alt_wd;
+			assign bst_wr_wdata_raw[bwi*16 +: 16] = mc_w ? pp_raw_copy_line[bwi*16 +: 16] : fill_line[bwi*16 +: 16];
 		end
 	endgenerate
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-			s3_v_rep <= 8'd0;
+	always @(posedge clk or posedge rst_b2d_h_leaf[8]) begin
+		if (rst_b2d_h_leaf[8]) begin
+			s1_valid  <= 1'b0;
+			s15_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+			s3_v_rep  <= 8'd0;
 		end else if (!is_burst_ctl0 || fail_burst || bst_rd_err) begin
-			s1_valid <= 1'b0;
-			s2_valid <= 1'b0;
-			s3_valid <= 1'b0;
-			s3_v_rep <= 8'd0;
+			s1_valid  <= 1'b0;
+			s15_valid <= 1'b0;
+			s2_valid  <= 1'b0;
+			s3_valid  <= 1'b0;
+			s3_v_rep  <= 8'd0;
 		end else if (br_pipe_rdy) begin
-			s1_valid <= br_active;
-			s2_valid <= s1_valid;
-			s3_valid <= s2_valid;
-			s3_v_rep <= {8{s2_valid}};
+			s1_valid  <= br_active;
+			s15_valid <= s1_valid;
+			s2_valid  <= s15_valid;
+			s3_valid  <= s2_valid;
+			s3_v_rep  <= {8{s2_valid}};
 		end
 	end
 	always @(posedge clk) begin
 		if (is_burst_ctl0 && !fail_burst && !bst_rd_err && br_pipe_rdy) begin
-			s1_line <= bst_wr_line_raw;
-			s2_line <= s1_line;
-			s3_line <= s2_line;
-			s1_be   <= bst_wr_be_raw;
-			s2_be   <= s1_be;
-			s3_be   <= s2_be;
+			s1_line  <= bst_wr_line_raw;
+			s15_line <= s1_line;
+			s2_line  <= s15_line;
+			s3_line  <= s2_line;
+			s1_be    <= bst_wr_be_raw;
+			s15_be   <= s1_be;
+			s2_be    <= s15_be;
+			s3_be    <= s2_be;
 		end
 	end
 	genvar g_s3w;
@@ -1770,6 +1833,8 @@ module atg_blt_2d #(
 	wire bst_rd_rdy_1 = bst_rd_can && bst_bank_ready_1 && req_rdy_i;
 	wire bst_rd_rdy   = bst_rd_can && bst_bank_ready && req_rdy_i;
 	wire p_two_line_cond = !p_two_lines || bw_sub;
+	wire issue_req_ok = !mc_issue || req_rdy_i;
+	wire issue_two_no_req = !mc_issue || (!s3_valid && p_two_line_cond);
 	wire issue_two_ok = !mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond);
 	wire issue_rdy_0 = bank_avail[0] && issue_two_ok;
 	wire issue_rdy_1 = bank_avail[1] && issue_two_ok;
@@ -1780,12 +1845,21 @@ module atg_blt_2d #(
 	assign issue_rdy = bst_bank_ready && copy_rd_ready;
 	wire issue_fire_nopend = p_valid_iss1 && copy_rd_ready;
 	wire issue_fire = issue_fire_nopend && bst_bank_ready;
+	wire issue_no_req = p_valid_iss1 && bst_bank_ready && issue_two_no_req;
 	wire issue_iss_ok = p_valid_iss1 && (!mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond));
 	wire close_p_hi = (p_seg_last && p_rows_b_zero) || r_bw_seg_last;
 	wire close_cond_opt = close_p_hi || (p_two_lines ? bw_slot_ge_lim2 : bw_slot_ge_lim1);
+	wire issue_close_no_req = issue_no_req && close_cond_opt;
 	wire issue_close_0 = (!bw_bank && bank_avail[0] && issue_iss_ok) && close_cond_opt;
 	wire issue_close_1 = ( bw_bank && bank_avail[1] && issue_iss_ok) && close_cond_opt;
 	wire issue_close_fire = issue_close_0 || issue_close_1;
+	wire bw_seg_next_is_last = (bw_seg_cnt_next[2:0] == MAX_SEGS_M1);
+	wire bw_slot_ge_lim1_p1_w = (LINE_SHIFT == 5) ? (bw_slot_cnt >= 4'd14) : (bw_slot_cnt >= 4'd6);
+	wire bw_slot_ge_lim1_p2_w = (LINE_SHIFT == 5) ? (bw_slot_cnt >= 4'd13) : (bw_slot_cnt >= 4'd5);
+	wire bw_slot_ge_lim2_p1_w = (LINE_SHIFT == 5) ? (bw_slot_cnt >= 4'd13) : (bw_slot_cnt >= 4'd5);
+	wire bw_slot_ge_lim2_p2_w = (LINE_SHIFT == 5) ? (bw_slot_cnt >= 4'd12) : (bw_slot_cnt >= 4'd4);
+	wire bw_slot_ge_lim1_d = p_two_lines ? bw_slot_ge_lim1_p2_w : bw_slot_ge_lim1_p1_w;
+	wire bw_slot_ge_lim2_d = p_two_lines ? bw_slot_ge_lim2_p2_w : bw_slot_ge_lim2_p1_w;
 	wire issue_fire_m0_e01 = issue_fire, issue_fire_m0_e23 = issue_fire;
 	wire issue_fire_m0_e45 = issue_fire, issue_fire_m0_e67 = issue_fire;
 	wire issue_fire_m1_e01 = issue_fire, issue_fire_m1_e23 = issue_fire;
@@ -1838,7 +1912,8 @@ module atg_blt_2d #(
 	wire ws_sxb0 = walk_step, ws_sxb1 = walk_step;
 
 	/* Mux external AMB outputs between burst and legacy port (with outbound am_skid for ASIC) */
-	wire mux_req_valid = m_burst ? bst_req_valid : leg_req_valid;
+	wire bst_rd_v_pre = is_burst_mem && p_valid_fill && bst_rd_need && !bst_rd_err;
+	wire mux_req_valid = (m_burst ? bwv_ctl : leg_req_valid) || (m_burst && bst_rd_v_pre && bank_avail_bw);
 	wire mux_req_write = m_burst ? bst_req_write : leg_req_write;
 	wire [LA_W-1:0] mux_req_line = m_burst ? bst_req_line : leg_req_line;
 	wire [LINE_BYTES-1:0] mux_req_be = m_burst ? bst_req_be : leg_req_be;
@@ -1852,7 +1927,7 @@ module atg_blt_2d #(
 	endgenerate
 	localparam integer REQ_SK_W = 1 + LA_W + LINE_BYTES + LINE_BITS + 8;
 	am_skid #(.W(REQ_SK_W)) u_req_skid (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_inv_s1[4]),
 		.in_valid(mux_req_valid), .in_ready(req_rdy_i),
 		.in_data({mux_req_write, mux_req_line, mux_req_be, mux_req_wdata, mux_req_tag}),
 		.out_valid(req_valid), .out_ready(req_ready),
@@ -1901,21 +1976,29 @@ module atg_blt_2d #(
 	endgenerate
 	assign step_co_unused[4] = 1'b0;
 
-	wire ysr_c0, ysr_h0, ysr_h1;
+	wire ysr_c0, ysr_m0, ysr_m1, ysr_t3_0, ysr_t3_1, ysr_t2_0, ysr_t2_1;
+	wire [3:0] ysr_mid0, ysr_mid1;
+	wire [2:0] ysr_t3_s0, ysr_t3_s1;
+	wire [1:0] ysr_t2_s0, ysr_t2_s1;
 	wire [8:0] ysr_hi0, ysr_hi1;
-	am_add #(.W(8)) a_ys_l  (.a(sy0[7:0]),  .b(rows[7:0]),  .ci(1'b0), .s(ys_rev[7:0]), .co(ysr_c0));
-	am_add #(.W(9)) a_ys_h0 (.a(sy0[16:8]), .b(rows[16:8]), .ci(1'b0), .s(ysr_hi0),     .co(ysr_h0));
-	am_add #(.W(9)) a_ys_h1 (.a(sy0[16:8]), .b(rows[16:8]), .ci(1'b1), .s(ysr_hi1),     .co(ysr_h1));
-	assign ys_rev[16:8] = ysr_c0 ? ysr_hi1 : ysr_hi0;
-	assign step_co_unused[5] = (ysr_c0 ? ysr_h1 : ysr_h0) & ysr_h0;
+	am_add #(.W(8)) a_ys_l    (.a(sy0[7:0]),   .b(rows[7:0]),   .ci(1'b0), .s(ys_rev[7:0]), .co(ysr_c0));
+	am_add #(.W(4)) a_ys_m0   (.a(sy0[11:8]),  .b(rows[11:8]),  .ci(1'b0), .s(ysr_mid0),     .co(ysr_m0));
+	am_add #(.W(4)) a_ys_m1   (.a(sy0[11:8]),  .b(rows[11:8]),  .ci(1'b1), .s(ysr_mid1),     .co(ysr_m1));
+	am_add #(.W(3)) a_ys_t3_0 (.a(sy0[14:12]), .b(rows[14:12]), .ci(1'b0), .s(ysr_t3_s0),    .co(ysr_t3_0));
+	am_add #(.W(3)) a_ys_t3_1 (.a(sy0[14:12]), .b(rows[14:12]), .ci(1'b1), .s(ysr_t3_s1),    .co(ysr_t3_1));
+	am_add #(.W(2)) a_ys_t2_0 (.a(sy0[16:15]), .b(rows[16:15]), .ci(1'b0), .s(ysr_t2_s0),    .co(ysr_t2_0));
+	am_add #(.W(2)) a_ys_t2_1 (.a(sy0[16:15]), .b(rows[16:15]), .ci(1'b1), .s(ysr_t2_s1),    .co(ysr_t2_1));
+	wire ysr_m_p  = &(sy0[11:8] ^ rows[11:8]);
+	wire ysr_t3_p = &(sy0[14:12] ^ rows[14:12]);
+	wire ysr_c12  = ysr_m0 | (ysr_m_p & ysr_c0);
+	wire ysr_c15  = ysr_t3_0 | (ysr_t3_p & ysr_c12);
+	assign ys_rev[11:8]  = ysr_c0  ? ysr_mid1  : ysr_mid0;
+	assign ys_rev[14:12] = ysr_c12 ? ysr_t3_s1 : ysr_t3_s0;
+	assign ys_rev[16:15] = ysr_c15 ? ysr_t2_s1 : ysr_t2_s0;
+	assign step_co_unused[5] = ysr_t2_0 & ysr_t2_1;
 	wire [7:0] ys_s_lo = mr_ys0 ? ys_rev[7:0] : sy0[7:0];
-	wire [16:8] ys_s_hi0 = mr_ys1 ? ysr_hi0 : sy0[16:8];
-	wire [16:8] ys_s_hi1 = mr_ys1 ? ysr_hi1 : sy0[16:8];
-	wire [16:0] ys_cand0 = mst_acc ? {2'b00, ys_s_hi0, ys_s_lo[7:2]} : {ys_s_hi0, ys_s_lo};
-	wire [16:0] ys_cand1 = mst_acc ? {2'b00, ys_s_hi1, ys_s_lo[7:2]} : {ys_s_hi1, ys_s_lo};
-	wire [16:0] r_ys_start_d;
-	assign r_ys_start_d[5:0]  = ys_cand0[5:0];
-	assign r_ys_start_d[16:6] = ysr_c0 ? ys_cand1[16:6] : ys_cand0[16:6];
+	wire [16:8] ys_s_hi = mr_ys1 ? ys_rev[16:8] : sy0[16:8];
+	wire [16:0] r_ys_start_d = mst_acc ? {2'b00, ys_s_hi, ys_s_lo[7:2]} : {ys_s_hi, ys_s_lo};
 	wire [16:0] yd_start = {mr_yd1 ? y1_last[16:8] : y0[16:8], mr_yd0 ? y1_last[7:0] : y0[7:0]};
 	wire [16:0] ys_start = {mr_ys1 ? ys_rev[16:8] : sy0[16:8], mr_ys0 ? ys_rev[7:0] : sy0[7:0]};
 	wire row_go = r_st_start1;
@@ -1959,8 +2042,8 @@ module atg_blt_2d #(
 		2'b00
 	};
 	reg [7:0] r_d_in_tile_8, r_s_in_tile_8;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[9]) begin
+		if (rst_b2d_h_leaf[9]) begin
 			r_d_in_tile_8 <= 8'd0;
 			r_s_in_tile_8 <= 8'd0;
 		end else if (cl_tile8) begin
@@ -1977,8 +2060,8 @@ module atg_blt_2d #(
 	am_add #(.W(ADDR_W)) a_sf (.a(r_sbase_ext[ADDR_W-1:0]), .b({{(ADDR_W-8){1'b0}}, s_in_tile_8}), .ci(1'b0), .s(s_first), .co(first_co_unused[1]));
 
 	reg [ADDR_W-1:0] r_dacc_step, r_sacc_step;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[10]) begin
+		if (rst_b2d_h_leaf[10]) begin
 			r_dacc_step <= {ADDR_W{1'b0}};
 			r_sacc_step <= {ADDR_W{1'b0}};
 		end else begin
@@ -1988,13 +2071,13 @@ module atg_blt_2d #(
 	end
 
 	atg_blt_acc #(.W(ADDR_W)) dacc (
-		.clk(clk), .rst_n(rst_n), .go(d_row_go),
+		.clk(clk), .rst_n(rst_inv_s1[5]), .go(d_row_go),
 		.y(r_yd_start), .s(ext_dstride),
 		.b(r_d_first),
 		.add(row_add), .d(r_dacc_step), .r(dst_row), .idle(d_idle)
 	);
 	atg_blt_acc #(.W(ADDR_W)) sacc (
-		.clk(clk), .rst_n(rst_n), .go(s_row_go),
+		.clk(clk), .rst_n(rst_inv_s1[6]), .go(s_row_go),
 		.y(r_ys_start), .s(ext_sstride),
 		.b(r_s_first),
 		.add(row_add), .d(r_sacc_step), .r(src_row), .idle(s_idle)
@@ -2188,19 +2271,64 @@ module atg_blt_2d #(
 
 	am_sub #(.W(17)) s_rdec (.a(rows), .b(17'd1), .bi(1'b0), .d(rows_dec), .bo(fsm_co_unused[15]));
 
-	wire [4:0] sn_px_0  = r_mr_px    ? ~sn17[4:0]   : sn17[4:0];
-	wire [5:0] sn_px_1  = r_mr_px_m  ? ~sn17[10:5]  : sn17[10:5];
-	wire [5:0] sn_px_2  = r_mr_px_hi ? ~sn17[16:11] : sn17[16:11];
-	wire [16:0] sn_px_17 = {sn_px_2, sn_px_1, sn_px_0};
-	am_add #(.W(17)) as_px (.a(px), .b(sn_px_17), .ci(r_mr_px), .s(px_next), .co(fsm_co_unused[16]));
+	wire [6:0] sn_px_lo  = {r_mr_px_m ? ~sn17[6:5] : sn17[6:5], r_mr_px ? ~sn17[4:0] : sn17[4:0]};
+	wire [6:0] sn_spx_lo = {r_mr_spx_m ? ~sn17[6:5] : sn17[6:5], r_mr_spx ? ~sn17[4:0] : sn17[4:0]};
+	wire px_c7_w, spx_c7_w;
+	am_add #(.W(7)) as_px_lo  (.a(px[6:0]),  .b(sn_px_lo),  .ci(r_mr_px),  .s(px_next[6:0]),  .co(px_c7_w));
+	am_add #(.W(7)) as_spx_lo (.a(spx[6:0]), .b(sn_spx_lo), .ci(r_mr_spx), .s(spx_next[6:0]), .co(spx_c7_w));
+	reg r_px_c7, r_spx_c7;
+	always @(posedge clk or posedge rst_b2d_h_leaf[11]) begin
+		if (rst_b2d_h_leaf[11]) begin
+			r_px_c7  <= 1'b0;
+			r_spx_c7 <= 1'b0;
+		end else if (r_st_sc) begin
+			r_px_c7  <= px_c7_w;
+			r_spx_c7 <= spx_c7_w;
+		end
+	end
+	wire px_hi_step  = r_mr_px_hi  ? !r_px_c7  : r_px_c7;
+	wire spx_hi_step = r_mr_spx_hi ? !r_spx_c7 : r_spx_c7;
+	assign px_next[7]  = px[7]  ^ px_hi_step;
+	assign spx_next[7] = spx[7] ^ spx_hi_step;
+	genvar g_px_fsm_hi;
+	generate
+		for (g_px_fsm_hi = 8; g_px_fsm_hi < 17; g_px_fsm_hi = g_px_fsm_hi + 1) begin : g_px_fsm_hi_sub
+			wire px_prop  = r_mr_px_hi  ? (~(|px[g_px_fsm_hi-1:7]))  : (&px[g_px_fsm_hi-1:7]);
+			wire spx_prop = r_mr_spx_hi ? (~(|spx[g_px_fsm_hi-1:7])) : (&spx[g_px_fsm_hi-1:7]);
+			assign px_next[g_px_fsm_hi]  = px[g_px_fsm_hi]  ^ (px_prop  & px_hi_step);
+			assign spx_next[g_px_fsm_hi] = spx[g_px_fsm_hi] ^ (spx_prop & spx_hi_step);
+		end
+	endgenerate
+	assign fsm_co_unused[17:16] = 2'b00;
 
-	wire [4:0] sn_spx_0 = r_mr_spx    ? ~sn17[4:0]   : sn17[4:0];
-	wire [5:0] sn_spx_1 = r_mr_spx_m  ? ~sn17[10:5]  : sn17[10:5];
-	wire [5:0] sn_spx_2 = r_mr_spx_hi ? ~sn17[16:11] : sn17[16:11];
-	wire [16:0] sn_spx_17 = {sn_spx_2, sn_spx_1, sn_spx_0};
-	am_add #(.W(17)) as_spx (.a(spx), .b(sn_spx_17), .ci(r_mr_spx), .s(spx_next), .co(fsm_co_unused[17]));
-
-	am_sub #(.W(17)) s_rem (.a(rem), .b(sn17), .bi(1'b0), .d(rem_next), .bo(fsm_co_unused[18]));
+	wire rem_bo_3, rem_bo_4_0, rem_bo_4_1;
+	wire [3:0] rem_fsm_hi_0, rem_fsm_hi_1;
+	am_sub #(.W(3)) s_rem_lo3   (.a(rem[2:0]), .b(sn17[2:0]), .bi(1'b0), .d(rem_next[2:0]), .bo(rem_bo_3));
+	am_sub #(.W(4)) s_rem_hi4_0 (.a(rem[6:3]), .b(sn17[6:3]), .bi(1'b0), .d(rem_fsm_hi_0),  .bo(rem_bo_4_0));
+	am_sub #(.W(4)) s_rem_hi4_1 (.a(rem[6:3]), .b(sn17[6:3]), .bi(1'b1), .d(rem_fsm_hi_1),  .bo(rem_bo_4_1));
+	wire rem_lt_lo3 = (rem[2:0] < sn17[2:0]);
+	wire rem_lt_hi4 = (rem[6:3] < sn17[6:3]);
+	wire rem_eq_hi4 = (rem[6:3] == sn17[6:3]);
+	wire rem_bo_lo  = rem_lt_hi4 || (rem_eq_hi4 && rem_lt_lo3);
+	reg r_rem_bo_3, r_rem_bo_lo;
+	always @(posedge clk or posedge rst_b2d_h_leaf[12]) begin
+		if (rst_b2d_h_leaf[12]) begin
+			r_rem_bo_3  <= 1'b0;
+			r_rem_bo_lo <= 1'b0;
+		end else if (r_st_sc) begin
+			r_rem_bo_3  <= rem_bo_3;
+			r_rem_bo_lo <= rem_bo_lo;
+		end
+	end
+	assign rem_next[6:3] = r_rem_bo_3 ? rem_fsm_hi_1 : rem_fsm_hi_0;
+	assign rem_next[7]   = rem[7] ^ r_rem_bo_lo;
+	genvar g_rem_fsm_hi;
+	generate
+		for (g_rem_fsm_hi = 8; g_rem_fsm_hi < 17; g_rem_fsm_hi = g_rem_fsm_hi + 1) begin : g_rem_fsm_hi_sub
+			assign rem_next[g_rem_fsm_hi] = rem[g_rem_fsm_hi] ^ ((~(|rem[g_rem_fsm_hi-1:7])) & r_rem_bo_lo);
+		end
+	endgenerate
+	assign fsm_co_unused[18] = 1'b0;
 	assign cs32_co_unused = 16'd0;
 
 	/*
@@ -2300,8 +2428,8 @@ module atg_blt_2d #(
 	reg pp_wr_en_r;
 	reg [4:0] pp_wr_addr_r;
 	reg [LINE_BITS-1:0] pp_wr_data_r;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+	always @(posedge clk or posedge rst_b2d_h_leaf[13]) begin
+		if (rst_b2d_h_leaf[13])
 			pp_wr_en_r <= 1'b0;
 		else
 			pp_wr_en_r <= rsp_rd_bst;
@@ -2312,9 +2440,14 @@ module atg_blt_2d #(
 		if (pp_wr_en_r)
 			pp_ram[pp_wr_addr_r] <= pp_wr_data_r;
 	end
-	wire br_seg_is_last_0 = (br_seg_idx == bank_last_seg_0);
-	wire br_seg_is_last_1 = (br_seg_idx == bank_last_seg_1);
-	wire br_seg_is_last = br_bank ? br_seg_is_last_1 : br_seg_is_last_0;
+	wire br_eq_last_0_cur  = (br_seg_idx == bank_last_seg_0_m1);
+	wire br_eq_last_1_cur  = (br_seg_idx == bank_last_seg_1_m1);
+	wire br_eq_last_next   = br_bank ? br_eq_last_1_cur : br_eq_last_0_cur;
+	wire br_last_is0_cur   = br_bank    ? bank_last_seg_1_is0 : bank_last_seg_0_is0;
+	wire br_last_is0_flip  = (!br_bank) ? bank_last_seg_1_is0 : bank_last_seg_0_is0;
+	wire [2:0] bw_seg_m1_w;
+	wire bw_seg_m1_bo_unused;
+	am_sub #(.W(3)) s_bwseg_m1 (.a(bw_seg_idx), .b(3'd1), .bi(1'b0), .d(bw_seg_m1_w), .bo(bw_seg_m1_bo_unused));
 	wire brdp0_inc = bst_rd_fire && (bw_bank_br0 == 1'b0);
 	wire brdp1_inc = bst_rd_fire && (bw_bank_br1 == 1'b1);
 	wire brdp0_dec = rsp_rd_bst && (rsp_tag[4] == 1'b0);
@@ -2329,10 +2462,8 @@ module atg_blt_2d #(
 	wire [4:0] brdp0_d = is_burst_ctl0 ? brdp0_next : 5'd0;
 	wire [4:0] brdp1_d = is_burst_ctl0 ? brdp1_next : 5'd0;
 
-	wire brdp0_is_zero = (bank_rd_pending_0[4:1] == 4'd0) &&
-	                     (!bank_rd_pending_0[0] || (rsp_rd_bst && (rsp_tag[4] == 1'b0)));
-	wire brdp1_is_zero = (bank_rd_pending_1[4:1] == 4'd0) &&
-	                     (!bank_rd_pending_1[0] || (rsp_rd_bst && (rsp_tag[4] == 1'b1)));
+	wire brdp0_is_zero = (bank_rd_pending_0 == 5'd0);
+	wire brdp1_is_zero = (bank_rd_pending_1 == 5'd0);
 
 	wire rsp_wr_bst = rsp_valid_bst && rsp_write && m_burst;
 	wire [4:0] bwr_p1, bwr_m1;
@@ -2343,11 +2474,11 @@ module atg_blt_2d #(
 	                  (!bst_wr_fire && rsp_wr_bst) ? bwr_m1 : burst_wr_out;
 
 	reg r_burst_drain_done;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+	always @(posedge clk or posedge rst_b2d_h_leaf[14]) begin
+		if (rst_b2d_h_leaf[14])
 			r_burst_drain_done <= 1'b0;
 		else
-			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s2_valid && !s3_valid && (burst_wr_out == 5'd0) && !rsp_valid_bst;
+			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s15_valid && !s2_valid && !s3_valid && (burst_wr_out == 5'd0) && !rsp_valid_bst;
 	end
 	wire burst_drain_done = r_burst_drain_done;
 
@@ -2480,8 +2611,8 @@ module atg_blt_2d #(
 	wire in_da0 = r_st_init_a, in_da1 = r_st_init_a, in_sa0 = r_st_init_a, in_sa1 = r_st_init_a;
 	wire mb_pos = 1'b1, mb_row = 1'b1, mb_addr = 1'b1, mb_ctl = 1'b1;
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[15]) begin
+		if (rst_b2d_h_leaf[15]) begin
 			x0 <= 17'd0;
 			y0 <= 17'd0;
 			x1 <= 17'd0;
@@ -2506,8 +2637,8 @@ module atg_blt_2d #(
 	wire [1:0] ysl_b_next_val = ce_ydl_init ? ys_start[1:0] : ysl_b_inc;
 
 	reg [US:0] r_delta_px_norm, r_delta_px_back;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[16]) begin
+		if (rst_b2d_h_leaf[16]) begin
 			ydl_b <= 2'd0;
 			ysl_b <= 2'd0;
 			ydl_b_is_3_lo   <= 1'b0;
@@ -2545,8 +2676,8 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[17]) begin
+		if (rst_b2d_h_leaf[17]) begin
 			dlo <= {ADDR_W{1'b0}};
 			slo <= {ADDR_W{1'b0}};
 		end else begin
@@ -2558,8 +2689,8 @@ module atg_blt_2d #(
 	end
 
 	reg r_smear_x;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[18]) begin
+		if (rst_b2d_h_leaf[18]) begin
 			m_copy <= 1'b0;
 			m_copy_a <= 1'b0;
 			m_copy_b <= 1'b0;
@@ -2596,8 +2727,8 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[19]) begin
+		if (rst_b2d_h_leaf[19]) begin
 			r_sb_eq   <= 16'd0;
 			r_smear_x <= 1'b0;
 		end else if (r_st_start) begin
@@ -2621,24 +2752,24 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[20]) begin
+		if (rst_b2d_h_leaf[20]) begin
 			m_dtile <= 1'b0;
 		end else if (ik_cfg_dtile) begin
 			m_dtile <= (ENABLE_TILE != 0) && (o_op == GHCI_BLT_TILE);
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[21]) begin
+		if (rst_b2d_h_leaf[21]) begin
 			m_stile <= 1'b0;
 		end else if (ik_cfg_stile) begin
 			m_stile <= (ENABLE_TILE != 0) && (o_op == GHCI_BLT_UNTILE);
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[22]) begin
+		if (rst_b2d_h_leaf[22]) begin
 			psl <= 3'd2;
 		end else begin
 			if (ik_cfg_psl0_0) psl[0] <= o_psl[0];
@@ -2648,8 +2779,8 @@ module atg_blt_2d #(
 	end
 
 	reg [4:0] r_pslw_oh;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[23]) begin
+		if (rst_b2d_h_leaf[23]) begin
 			psl_w <= 3'd2;
 			psl_leg_r <= 3'd2;
 			r_pslw_oh <= 5'b00100;
@@ -2660,16 +2791,16 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[24]) begin
+		if (rst_b2d_h_leaf[24]) begin
 			m_keep <= 4'd0;
 		end else if (ik_cfg_ctl) begin
 			m_keep <= o_keep;
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[25]) begin
+		if (rst_b2d_h_leaf[25]) begin
 			m_burst <= 1'b0;
 		end else if (ik_cfg_ctl) begin
 			m_burst <= !o_blend;
@@ -2704,20 +2835,34 @@ module atg_blt_2d #(
 		({(US+1){pslw1_oh[2]}} & {3'b000,   r_dst_back[US-1:2]}) |
 		({(US+1){pslw1_oh[1]}} & {2'b00,    r_dst_back[US-1:1]}) |
 		({(US+1){pslw1_oh[0]}} & {1'b0,     r_dst_back[US-1:0]});
+	reg [US:0] r_dpx_neg_p, r_dpx_tile_p, r_dpx_str_p, r_dpx_back_t_p;
+	always @(posedge clk or posedge rst_b2d_h_leaf[26]) begin
+		if (rst_b2d_h_leaf[26]) begin
+			r_dpx_neg_p    <= {(US+1){1'b0}};
+			r_dpx_tile_p   <= {(US+1){1'b0}};
+			r_dpx_str_p    <= {(US+1){1'b0}};
+			r_dpx_back_t_p <= {(US+1){1'b0}};
+		end else if (r_st_start) begin
+			r_dpx_neg_p    <= dpx_neg_p;
+			r_dpx_tile_p   <= dpx_tile_p;
+			r_dpx_str_p    <= dpx_str_p;
+			r_dpx_back_t_p <= dpx_back_t_p;
+		end
+	end
 	wire [US:0] dpx_norm_neg, dpx_back_neg;
 	wire [1:0] dpx_neg_co_unused;
 	wire [US:0] dpx_neg_n, dpx_tile_n, dpx_str_n, dpx_back_t_n;
-	assign dpx_neg_n[0]    = dpx_neg_p[0];
-	assign dpx_tile_n[0]   = dpx_tile_p[0];
-	assign dpx_str_n[0]    = dpx_str_p[0];
-	assign dpx_back_t_n[0] = dpx_back_t_p[0];
+	assign dpx_neg_n[0]    = r_dpx_neg_p[0];
+	assign dpx_tile_n[0]   = r_dpx_tile_p[0];
+	assign dpx_str_n[0]    = r_dpx_str_p[0];
+	assign dpx_back_t_n[0] = r_dpx_back_t_p[0];
 	genvar g_dpx;
 	generate
 		for (g_dpx = 1; g_dpx <= US; g_dpx = g_dpx + 1) begin : g_dpx_neg_fast
-			assign dpx_neg_n[g_dpx]    = dpx_neg_p[g_dpx]    ^ ((|dpx_neg_p[g_dpx-1:0])    & !m_rev);
-			assign dpx_tile_n[g_dpx]   = dpx_tile_p[g_dpx]   ^ ((|dpx_tile_p[g_dpx-1:0])   & !m_rev);
-			assign dpx_str_n[g_dpx]    = dpx_str_p[g_dpx]    ^ ((|dpx_str_p[g_dpx-1:0])    & !m_rev);
-			assign dpx_back_t_n[g_dpx] = dpx_back_t_p[g_dpx] ^ ((|dpx_back_t_p[g_dpx-1:0]) & !m_rev);
+			assign dpx_neg_n[g_dpx]    = r_dpx_neg_p[g_dpx]    ^ ((|r_dpx_neg_p[g_dpx-1:0])    & !m_rev);
+			assign dpx_tile_n[g_dpx]   = r_dpx_tile_p[g_dpx]   ^ ((|r_dpx_tile_p[g_dpx-1:0])   & !m_rev);
+			assign dpx_str_n[g_dpx]    = r_dpx_str_p[g_dpx]    ^ ((|r_dpx_str_p[g_dpx-1:0])    & !m_rev);
+			assign dpx_back_t_n[g_dpx] = r_dpx_back_t_p[g_dpx] ^ ((|r_dpx_back_t_p[g_dpx-1:0]) & !m_rev);
 		end
 	endgenerate
 	assign dpx_norm_neg =
@@ -2730,8 +2875,8 @@ module atg_blt_2d #(
 		({(US+1){r_bd_bk_str}}  & dpx_str_n);
 	wire dpx_src_unused_keep = 1'b0;
 	assign dpx_neg_co_unused = 2'b00;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[27]) begin
+		if (rst_b2d_h_leaf[27]) begin
 			r_dst_delta_norm <= {ADDR_W{1'b0}};
 			r_dst_delta_back <= {ADDR_W{1'b0}};
 			r_src_delta_norm <= {ADDR_W{1'b0}};
@@ -2795,8 +2940,8 @@ module atg_blt_2d #(
 	wire ce_rows_r_lo = ce_rows_raw;
 	wire ce_rows_r_hi = ce_rows_raw;
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[28]) begin
+		if (rst_b2d_h_leaf[28]) begin
 			rows <= 17'd0;
 			r_rows_eq_1 <= 1'b0;
 		end else begin
@@ -2809,8 +2954,8 @@ module atg_blt_2d #(
 	/*
 	 * Dedicated Process for 'is_burst'
 	 */
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[29]) begin
+		if (rst_b2d_h_leaf[29]) begin
 			is_burst <= 1'b0;
 		end else begin
 			if (r_st_init1) begin
@@ -2903,8 +3048,8 @@ module atg_blt_2d #(
 	};
 	wire rnt_t3_unused = &{1'b0, room_next};
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[30]) begin
+		if (rst_b2d_h_leaf[30]) begin
 			cur_bst_room <= {(US+1){1'b0}};
 			cur_bst_room_b <= {(US+1){1'b0}};
 		end else if (ce_bst_room) begin
@@ -2913,8 +3058,8 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[31]) begin
+		if (rst_b2d_h_leaf[31]) begin
 			r_init_bst_room <= {(US+1){1'b0}};
 		end else if (r_st_init0) begin
 			r_init_bst_room <= r_init_bst_room_w;
@@ -2924,8 +3069,8 @@ module atg_blt_2d #(
 	/*
 	 * Dedicated Process for 'r_leg_room'
 	 */
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[32]) begin
+		if (rst_b2d_h_leaf[32]) begin
 			r_leg_room <= {(US+1){1'b0}};
 		end else if (r_st_sb) begin
 			r_leg_room <= leg_room;
@@ -2936,8 +3081,8 @@ module atg_blt_2d #(
 	 * Dedicated Processes for High-Frequency Pipeline (shared FPGA & ASIC)
 	 */
 	wire ce_rem_line_row = r_is_init1 || (walk_step_a && rem_b_small_ctl && !cmp_last_bo);
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[33]) begin
+		if (rst_b2d_h_leaf[33]) begin
 			rem_line_row <= {(US+1){1'b0}};
 			r_room_last <= {(US+1){1'b0}};
 		end else if (r_st_init0) begin
@@ -2951,8 +3096,8 @@ module atg_blt_2d #(
 	wire ce_cdr_init = ((r_st_mul_a && mb_row) || r_st_init_a);
 	wire [US-1:0] cur_da_row_d = ce_cdr_init ? cur_da_init : cur_da_row_next;
 	wire ce_cur_da_row = ce_cdr_init || r_is_init1 || (walk_step_a && rem_b_small_ctl && !cmp_last_bo);
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[34]) begin
+		if (rst_b2d_h_leaf[34]) begin
 			cur_da_row <= {US{1'b0}};
 			r_is_init1 <= 1'b0;
 		end else begin
@@ -2967,24 +3112,24 @@ module atg_blt_2d #(
 	wire ce_rows_b_lo = ce_rows_init || (walk_step_a && rem_b_small_ctl && !cmp_last_bo);
 	wire ce_rows_b_hi = ce_rows_b_lo;
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[35]) begin
+		if (rst_b2d_h_leaf[35]) begin
 			rows_b[8:0] <= 9'd0;
 		end else if (ce_rows_b_lo) begin
 			rows_b[8:0] <= ce_rows_init ? rows[8:0] : rows_b_dec[8:0];
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[36]) begin
+		if (rst_b2d_h_leaf[36]) begin
 			rows_b[16:9] <= 8'd0;
 		end else if (ce_rows_b_hi) begin
 			rows_b[16:9] <= ce_rows_init ? rows[16:9] : rows_b_dec[16:9];
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[37]) begin
+		if (rst_b2d_h_leaf[37]) begin
 			rows_b_zero  <= 1'b0;
 		end else if (r_st_init_a) begin
 			rows_b_zero  <= rows_is_zero;
@@ -3000,8 +3145,8 @@ module atg_blt_2d #(
 	wire rem_b_small_walk_fast = rem_b_small_bsl ? (cmp_last_bo ? 1'b1 : width_small) :
 	                             (rem_b_cand_hi && rem_b_cand_lo && rem_borrow_hi);
 	wire rem_b_small_next = ce_rbs_init ? width_small : rem_b_small_walk_fast;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[38]) begin
+		if (rst_b2d_h_leaf[38]) begin
 			rem_b_small     <= 1'b0;
 			rem_b_small_bsl <= 1'b0;
 			rem_b_small_ctl <= 1'b0;
@@ -3016,8 +3161,8 @@ module atg_blt_2d #(
 
 
 	reg fail_fsm_r;
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+	always @(posedge clk or posedge rst_b2d_h_leaf[39]) begin
+		if (rst_b2d_h_leaf[39])
 			fail_fsm_r <= 1'b0;
 		else if (r_st_idle)
 			fail_fsm_r <= 1'b0;
@@ -3039,7 +3184,7 @@ module atg_blt_2d #(
 		2'd3: st_g0_r = ds_idle_a ? (m_burst ? S_INIT : S_SA) : S_MUL;
 		endcase
 		case (state_ns[1:0])
-		2'd0: st_g1_r = S_SA1;
+		2'd0: st_g1_r = ds_idle_a ? S_SA1 : S_SA;
 		2'd1: st_g1_r = S_SB1;
 		2'd2: st_g1_r = S_SC;
 		2'd3: st_g1_r = S_SD;
@@ -3075,38 +3220,17 @@ module atg_blt_2d #(
 	wire [4:0] state_next_norm = state_ns[4] ? st_g4 : st_q01;
 	wire [4:0] state_next_no_clip = force_drain_fsm ? S_DRAIN : state_next_norm;
 
-	reg busy_next_no_clip;
-	reg done_next_no_clip;
-	always @(*) begin
-		busy_next_no_clip = r_busy_q;
-		done_next_no_clip = 1'b0;
-		if (r_st_idle) begin
-			if (kick && op_ok)
-				busy_next_no_clip = 1'b1;
-		end else if (r_st_clip) begin
-			busy_next_no_clip = 1'b0;
-			done_next_no_clip = 1'b0;
-		end else if (r_st_burst) begin
-			if (burst_drain_done) begin
-				busy_next_no_clip = 1'b0;
-				done_next_no_clip = 1'b1;
-			end
-		end else if (r_st_drain) begin
-			if (q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm) begin
-				busy_next_no_clip = 1'b0;
-				if (!fail_fsm3)
-					done_next_no_clip = 1'b1;
-			end
-		end
-	end
-
-	wire is_s_clip = r_st_clip;
-	wire state_d1_nc = state_next_no_clip[1];
-	wire busy_d_nc   = busy_next_no_clip;
-	wire done_d_nc   = done_next_no_clip;
-	wire state_d1 = is_s_clip ? (!cx_empty && !cy_empty) : state_d1_nc;
-	wire busy_d   = is_s_clip ? (!cx_empty && !cy_empty) : busy_d_nc;
-	wire done_d   = is_s_clip ? (cx_empty || cy_empty)   : done_d_nc;
+	wire drain_idle_no_q = r_st_drain && wr_idle && rd_idle && !rsp_valid_fsm;
+	wire drain_done_ok   = (drain_idle_no_q && !fail_fsm3) && q_free_fsm;
+	wire clip_empty_w    = r_st_clip && (cx_empty || cy_empty);
+	wire burst_done_w    = r_st_burst && burst_drain_done;
+	wire done_d          = drain_done_ok || clip_empty_w || burst_done_w;
+	wire busy_set_w      = r_st_idle && kick && op_ok;
+	wire busy_clr_w      = clip_empty_w || burst_done_w || (drain_idle_no_q && q_free_fsm);
+	wire busy_d          = busy_set_w || (r_busy_q && !busy_clr_w);
+	wire is_s_clip       = r_st_clip;
+	wire state_d1_nc     = state_next_no_clip[1];
+	wire state_d1        = is_s_clip ? (!cx_empty && !cy_empty) : state_d1_nc;
 	wire [4:0] st_d = {state_next_no_clip[4:2], state_d1, state_next_no_clip[0]};
 
 	/* Direct 1-bit next-state equations for r_st_* FFs (cuts q_free -> r_st_* from 7 LUTs to <= 3 LUTs) */
@@ -3119,8 +3243,9 @@ module atg_blt_2d #(
 	wire r_st_init1_next  = r_st_init0;
 	wire r_st_burst_next  = r_st_init1 || (r_st_burst && !burst_drain_done && !fail_fsm_r);
 	wire r_st_sa_next     = (r_st_mul_a && ds_idle_a && !m_burst) ||
-	                        (r_st_wr && !fail_fsm_r && q_free_st && !(r_seg_last && rows_is_zero));
-	wire r_st_sa1_next    = r_st_sa && !fail_fsm_r;
+	                        (r_st_wr && !fail_fsm_r && q_free_st && !(r_seg_last && rows_is_zero)) ||
+	                        (r_st_sa && !fail_fsm_r && !ds_idle_a);
+	wire r_st_sa1_next    = r_st_sa && !fail_fsm_r && ds_idle_a;
 	wire r_st_sb_next     = r_st_sa1;
 	wire r_st_sb1_next    = r_st_sb;
 	wire r_st_sc_next     = r_st_sb1;
@@ -3146,8 +3271,8 @@ module atg_blt_2d #(
 	                        (r_st_drain && q_free_st && wr_idle && rd_idle && !rsp_valid_fsm);
 	wire r_st_idle_next   = r_st_clip ? (cx_empty || cy_empty) : r_st_idle_other;
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[40]) begin
+		if (rst_b2d_h_leaf[40]) begin
 			state       <= S_IDLE;
 			state_ctl   <= S_IDLE;
 			state_mem   <= S_IDLE;
@@ -3219,8 +3344,8 @@ module atg_blt_2d #(
 	end
 
 	wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_last);
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[41]) begin
+		if (rst_b2d_h_leaf[41]) begin
 			ydl <= 2'd0;
 			ysl <= 2'd0;
 		end else if (ce_ydl_leg) begin
@@ -3229,8 +3354,8 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[42]) begin
+		if (rst_b2d_h_leaf[42]) begin
 			error <= 1'b0;
 			error_kind <= 4'd0;
 			rd_first <= 1'b0;
@@ -3252,6 +3377,7 @@ module atg_blt_2d #(
 			g2_valid <= 1'b0;
 			br_bank <= 1'b0;
 			br_seg_idx <= 3'd0;
+			r_br_seg_is_last <= 1'b0;
 			br_active <= 1'b0;
 			b_draining <= 1'b0;
 			bst_rd_err <= 1'b0;
@@ -3443,6 +3569,7 @@ module atg_blt_2d #(
 			if (r_st_init_b) begin
 				br_bank <= 1'b0;
 				br_seg_idx <= 3'd0;
+				r_br_seg_is_last <= 1'b0;
 				br_active <= 1'b0;
 				b_draining <= 1'b0;
 				bst_rd_err <= 1'b0;
@@ -3460,12 +3587,24 @@ module atg_blt_2d #(
 			 * S_BURST: Streaming Burst DMA Engine (isolated from state_case)
 			 * =================================================================
 			 */
-			if (is_burst_bk0 && bank_closed[0] && !bank_ready[0] &&
-			    (!m_copy_b || (brdp0_is_zero && !(rsp_rd_bst && !rsp_tag[4]) && !(pp_wr_en_r && !pp_wr_addr_r[4]))))
-				bank_ready[0] <= 1'b1;
-			if (is_burst_bk1 && bank_closed[1] && !bank_ready[1] &&
-			    (!m_copy_b || (brdp1_is_zero && !(rsp_rd_bst && rsp_tag[4]) && !(pp_wr_en_r && pp_wr_addr_r[4]))))
-				bank_ready[1] <= 1'b1;
+			bank_ready[0]  <= !r_st_init0 && ((is_burst_bk0 && bank_closed[0] && !bank_ready[0] &&
+			                  (!m_copy_b || (brdp0_is_zero && !(pp_wr_en_r && !pp_wr_addr_r[4])))) ||
+			                  (bank_ready[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_ready[1]  <= !r_st_init0 && ((is_burst_bk1 && bank_closed[1] && !bank_ready[1] &&
+			                  (!m_copy_b || (brdp1_is_zero && !(pp_wr_en_r && pp_wr_addr_r[4])))) ||
+			                  (bank_ready[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_active[0] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && !bw_bank) ||
+			                  (bank_active[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_active[1] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && bw_bank) ||
+			                  (bank_active[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_closed[0] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_0) ||
+			                  (bank_closed[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_closed[1] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_1) ||
+			                  (bank_closed[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_avail[0]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank) ||
+			                  (bank_avail[0] && !(is_burst_ctl2 && issue_close_0)));
+			bank_avail[1]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank) ||
+			                  (bank_avail[1] && !(is_burst_ctl2 && issue_close_1)));
 
 			/* Walk & Geom & Issue Pipelines (ws_* and rst_* already include is_burst) */
 			if (ws_px0)  px_b[15:0] <= px_b_next[15:0];
@@ -3503,42 +3642,29 @@ module atg_blt_2d #(
 
 			/* Issue & Prefetch Stage */
 			if (is_burst_ctl2) begin
-				if (bst_can_fill_p)
-					bank_active[bw_bank] <= 1'b1;
-
-				if (issue_close_0) begin
-					bank_closed[0] <= 1'b1;
-					bank_avail[0]  <= 1'b0;
-				end
-				if (issue_close_1) begin
-					bank_closed[1] <= 1'b1;
-					bank_avail[1]  <= 1'b0;
-				end
-				if (issue_close_fire) begin
-					bw_bank <= ~bw_bank;
-					bw_seg_idx <= 3'd0;
-					bw_slot_cnt <= 4'd0;
-					r_bw_seg_last <= 1'b0;
-					r_bw_slot_ge_lim1 <= 1'b0;
-					r_bw_slot_ge_lim2 <= 1'b0;
-					bw_seg_onehot <= 8'b00000001;
-					bw_sub <= 1'b0;
-					if (p_seg_last && p_rows_b_zero)
-						bw_done_all <= 1'b1;
-				end else if (issue_fire) begin
-					bw_sub <= 1'b0;
-					bw_seg_idx <= bw_seg_cnt_next[2:0];
-					bw_slot_cnt <= p_two_lines ? bw_slot_p2 : bw_slot_p1;
-					r_bw_seg_last <= (bw_seg_cnt_next[2:0] == MAX_SEGS_M1);
-					r_bw_slot_ge_lim1 <= (LINE_SHIFT == 5) ?
-						(p_two_lines ? (bw_slot_cnt >= 4'd13) : (bw_slot_cnt >= 4'd14)) :
-						(p_two_lines ? (bw_slot_cnt >= 4'd5)  : (bw_slot_cnt >= 4'd6));
-					r_bw_slot_ge_lim2 <= (LINE_SHIFT == 5) ?
-						(p_two_lines ? (bw_slot_cnt >= 4'd12) : (bw_slot_cnt >= 4'd13)) :
-						(p_two_lines ? (bw_slot_cnt >= 4'd4)  : (bw_slot_cnt >= 4'd5));
-					bw_seg_onehot <= {bw_seg_onehot[6:0], bw_seg_onehot[7]};
-				end else if (p_two_lines && !bw_sub && bst_rd_fire) begin
-					bw_sub <= 1'b1;
+				if (issue_req_ok) begin
+					if (issue_close_no_req) begin
+						bw_bank <= ~bw_bank;
+						bw_seg_idx <= 3'd0;
+						bw_slot_cnt <= 4'd0;
+						r_bw_seg_last <= 1'b0;
+						r_bw_slot_ge_lim1 <= 1'b0;
+						r_bw_slot_ge_lim2 <= 1'b0;
+						bw_seg_onehot <= 8'b00000001;
+						bw_sub <= 1'b0;
+						if (p_seg_last && p_rows_b_zero)
+							bw_done_all <= 1'b1;
+					end else if (issue_no_req) begin
+						bw_sub <= 1'b0;
+						bw_seg_idx <= bw_seg_cnt_next[2:0];
+						bw_slot_cnt <= p_two_lines ? bw_slot_p2 : bw_slot_p1;
+						r_bw_seg_last <= bw_seg_next_is_last;
+						r_bw_slot_ge_lim1 <= bw_slot_ge_lim1_d;
+						r_bw_slot_ge_lim2 <= bw_slot_ge_lim2_d;
+						bw_seg_onehot <= {bw_seg_onehot[6:0], bw_seg_onehot[7]};
+					end else if (p_two_lines && !bw_sub && bst_rd_can && bst_can_fill_p && req_rdy_i) begin
+						bw_sub <= 1'b1;
+					end
 				end
 			end
 
@@ -3547,27 +3673,28 @@ module atg_blt_2d #(
 				if (bst_rd_err) begin
 					br_active <= 1'b0;
 					b_draining <= 1'b1;
-				end else if (!br_active) begin
-					if (bank_ready[br_bank]) begin
-						br_active <= 1'b1;
-						br_seg_idx <= 3'd0;
-					end
-				end else if (br_step_en) begin
-					if (br_seg_is_last) begin
-						bank_active[br_bank] <= 1'b0;
-						bank_closed[br_bank] <= 1'b0;
-						bank_ready[br_bank] <= 1'b0;
-						bank_avail[br_bank] <= 1'b1;
-						br_bank <= ~br_bank;
-						br_seg_idx <= 3'd0;
-						if (bank_is_last[br_bank]) begin
-							br_active <= 1'b0;
-							b_draining <= 1'b1;
-						end else begin
-							br_active <= bank_ready[~br_bank];
+				end else begin
+					if (!br_active) begin
+						if (bank_ready[br_bank]) begin
+							br_active <= 1'b1;
+							br_seg_idx <= 3'd0;
+							r_br_seg_is_last <= br_last_is0_cur;
 						end
-					end else begin
-						br_seg_idx <= br_seg_cnt_next[2:0];
+					end else if (br_step_en) begin
+						if (r_br_seg_is_last) begin
+							br_bank <= ~br_bank;
+							br_seg_idx <= 3'd0;
+							r_br_seg_is_last <= br_last_is0_flip;
+							if (bank_is_last[br_bank]) begin
+								br_active <= 1'b0;
+								b_draining <= 1'b1;
+							end else begin
+								br_active <= bank_ready[~br_bank];
+							end
+						end else begin
+							br_seg_idx <= br_seg_cnt_next[2:0];
+							r_br_seg_is_last <= br_eq_last_next;
+						end
 					end
 				end
 			end
@@ -3652,26 +3779,34 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[43]) begin
+		if (rst_b2d_h_leaf[43]) begin
 			bank_num_segs_0 <= 4'd0;
 			bank_last_seg_0 <= 3'd0;
+			bank_last_seg_0_m1 <= 3'd0;
+			bank_last_seg_0_is0 <= 1'b0;
 			bank_is_last[0] <= 1'b0;
 		end else if (bank_close_fire_0) begin
 			bank_num_segs_0 <= bw_seg_cnt_next;
 			bank_last_seg_0 <= bw_seg_idx;
+			bank_last_seg_0_m1 <= (bw_seg_idx == 3'd0) ? 3'd0 : bw_seg_m1_w;
+			bank_last_seg_0_is0 <= (bw_seg_idx == 3'd0);
 			bank_is_last[0] <= (p_seg_last && p_rows_b_zero);
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[44]) begin
+		if (rst_b2d_h_leaf[44]) begin
 			bank_num_segs_1 <= 4'd0;
 			bank_last_seg_1 <= 3'd0;
+			bank_last_seg_1_m1 <= 3'd0;
+			bank_last_seg_1_is0 <= 1'b0;
 			bank_is_last[1] <= 1'b0;
 		end else if (bank_close_fire_1) begin
 			bank_num_segs_1 <= bw_seg_cnt_next;
 			bank_last_seg_1 <= bw_seg_idx;
+			bank_last_seg_1_m1 <= (bw_seg_idx == 3'd0) ? 3'd0 : bw_seg_m1_w;
+			bank_last_seg_1_is0 <= (bw_seg_idx == 3'd0);
 			bank_is_last[1] <= (p_seg_last && p_rows_b_zero);
 		end
 	end

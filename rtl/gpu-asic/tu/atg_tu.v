@@ -223,7 +223,7 @@ module atg_tu #(
 	localparam [3:0] DT_IDLE = 4'd0, DT_NULL = 4'd1, DT_TEX_REQ = 4'd2, DT_TEX_RSP = 4'd3,
 		DT_TEX_WR = 4'd4, DT_SAMP_REQ = 4'd5, DT_SAMP_RSP = 4'd6, DT_SAMP_WR = 4'd7,
 		DT_WAIT_DESC = 4'd8, DT_ISSUE = 4'd9, DT_MIP_SUM = 4'd10, DT_TEX_CHK = 4'd11,
-		DT_MIP_WAIT = 4'd12, DT_TEX_CHK2 = 4'd13, DT_MIP_SUM2 = 4'd14;
+		DT_MIP_WAIT = 4'd12, DT_TEX_CHK2 = 4'd13, DT_MIP_SUM2 = 4'd14, DT_ADDR = 4'd15;
 
 	reg        desc_table_mode;
 	reg        legacy_desc_wr;
@@ -263,10 +263,29 @@ module atg_tu #(
 	wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
 
 	wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ);
-	wire [63:0] dt_tex_byte_addr, dt_samp_byte_addr;
-	wire dt_tba_co_un, dt_sba_co_un;
-	am_add #(.W(64)) u_dt_tba (.a(tex_tbl_va[dt_cs][dt_slot[15:13]]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
-	am_add #(.W(64)) u_dt_sba (.a(samp_tbl_va[dt_cs][dt_samp[15:13]]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
+	reg  [63:0] dt_tex_byte_addr, dt_samp_byte_addr;
+	reg  [1:0]  dt_addr_step;
+	reg         dt_tex_c, dt_samp_c;
+	reg         dt_tex_hit_r;
+	wire [15:0] dt_tex_a16  = (dt_addr_step == 2'd0) ? dt_tex_byte_addr[15:0] :
+	                          (dt_addr_step == 2'd1) ? dt_tex_byte_addr[31:16] :
+	                          (dt_addr_step == 2'd2) ? dt_tex_byte_addr[47:32] : dt_tex_byte_addr[63:48];
+	wire [15:0] dt_tex_b16  = (dt_addr_step == 2'd0) ? {dt_slot[10:0], 5'd0} :
+	                          (dt_addr_step == 2'd1) ? {14'd0, dt_slot[12:11]} : 16'd0;
+	wire        dt_tex_ci16 = (dt_addr_step == 2'd0) ? 1'b0 : dt_tex_c;
+	wire [15:0] dt_tex_s16;
+	wire        dt_tex_co16;
+	am_add #(.W(16)) u_dt_tba (.a(dt_tex_a16), .b(dt_tex_b16), .ci(dt_tex_ci16), .s(dt_tex_s16), .co(dt_tex_co16));
+
+	wire [15:0] dt_samp_a16  = (dt_addr_step == 2'd0) ? dt_samp_byte_addr[15:0] :
+	                           (dt_addr_step == 2'd1) ? dt_samp_byte_addr[31:16] :
+	                           (dt_addr_step == 2'd2) ? dt_samp_byte_addr[47:32] : dt_samp_byte_addr[63:48];
+	wire [15:0] dt_samp_b16  = (dt_addr_step == 2'd0) ? {dt_samp[11:0], 4'd0} :
+	                           (dt_addr_step == 2'd1) ? {15'd0, dt_samp[12]} : 16'd0;
+	wire        dt_samp_ci16 = (dt_addr_step == 2'd0) ? 1'b0 : dt_samp_c;
+	wire [15:0] dt_samp_s16;
+	wire        dt_samp_co16;
+	am_add #(.W(16)) u_dt_sba (.a(dt_samp_a16), .b(dt_samp_b16), .ci(dt_samp_ci16), .s(dt_samp_s16), .co(dt_samp_co16));
 	reg        dt_bad_a_r, dt_bad_b_r, dt_bad_c_r;
 	wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ || dt_st == DT_TEX_RSP || dt_st == DT_TEX_CHK || dt_st == DT_TEX_CHK2 || dt_st == DT_MIP_SUM || dt_st == DT_MIP_SUM2 || dt_st == DT_MIP_WAIT) ? dt_tex_byte_addr : dt_samp_byte_addr;
 	wire [2:0] dt_wr_cnt_next;
@@ -294,7 +313,7 @@ module atg_tu #(
 
 	wire addr_tx_valid = (dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid);
 	wire addr_tx_ready;
-	assign tx_ready = (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
+	assign tx_ready = (dt_st == DT_IDLE) && (use_mem_desc ? 1'b1 : addr_tx_ready);
 
 	wire [9:0] dt_slot0_base = dt_vs ? GHCI_S_TU_VS : {1'b0, GHCI_S_TU};
 	wire [1:0] dt_dim = dt_tex_raw[201:200];
@@ -519,6 +538,12 @@ module atg_tu #(
 			dt_mip_acc        <= 32'd0;
 			dt_fmt_ok_r       <= 1'b0;
 			dt_tex_div3_r     <= 1'b0;
+			dt_tex_byte_addr  <= 64'd0;
+			dt_samp_byte_addr <= 64'd0;
+			dt_addr_step      <= 2'd0;
+			dt_tex_c          <= 1'b0;
+			dt_samp_c         <= 1'b0;
+			dt_tex_hit_r      <= 1'b0;
 		end else begin
 			dt_fault      <= 1'b0;
 			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
@@ -557,7 +582,7 @@ module atg_tu #(
 
 			case (dt_st)
 			DT_IDLE: begin
-				if (tx_valid && (use_mem_desc || leg_oob)) begin
+				if (tx_valid && tx_ready && (use_mem_desc || leg_oob)) begin
 				dt_op    <= tx_op;
 				dt_slot  <= tx_slot;
 				dt_samp  <= tx_samp_slot;
@@ -569,15 +594,52 @@ module atg_tu #(
 				dt_tag   <= tx_tag;
 				dt_last  <= tx_last;
 				dt_wr_cnt <= 3'd0;
+				dt_tex_byte_addr  <= tex_tbl_va[tx_cs][tx_slot[15:13]];
+				dt_samp_byte_addr <= samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
+				dt_addr_step      <= 2'd0;
+				dt_tex_c          <= 1'b0;
+				dt_samp_c         <= 1'b0;
+				dt_tex_hit_r      <= dt_tex_hit_in;
 				if (leg_oob || dt_tex_null_in || dt_samp_null_in)
 					dt_st <= DT_NULL;
-				else if (!dt_tex_hit_in) begin
-					dt_st <= DT_TEX_REQ;
-				end else if (!dt_samp_hit_in) begin
-					dt_st <= DT_SAMP_REQ;
-				end else
+				else if (!dt_tex_hit_in || !dt_samp_hit_in)
+					dt_st <= DT_ADDR;
+				else
 					dt_st <= DT_ISSUE;
 				end
+			end
+			DT_ADDR: begin
+				case (dt_addr_step)
+				2'd0: begin
+					dt_tex_byte_addr[15:0]  <= dt_tex_s16;
+					dt_tex_c                <= dt_tex_co16;
+					dt_samp_byte_addr[15:0] <= dt_samp_s16;
+					dt_samp_c               <= dt_samp_co16;
+					dt_addr_step            <= 2'd1;
+				end
+				2'd1: begin
+					dt_tex_byte_addr[31:16]  <= dt_tex_s16;
+					dt_tex_c                 <= dt_tex_co16;
+					dt_samp_byte_addr[31:16] <= dt_samp_s16;
+					dt_samp_c                <= dt_samp_co16;
+					dt_addr_step             <= 2'd2;
+				end
+				2'd2: begin
+					dt_tex_byte_addr[47:32]  <= dt_tex_s16;
+					dt_tex_c                 <= dt_tex_co16;
+					dt_samp_byte_addr[47:32] <= dt_samp_s16;
+					dt_samp_c                <= dt_samp_co16;
+					dt_addr_step             <= 2'd3;
+				end
+				default: begin
+					dt_tex_byte_addr[63:48]  <= dt_tex_s16;
+					dt_samp_byte_addr[63:48] <= dt_samp_s16;
+					if (!dt_tex_hit_r)
+						dt_st <= DT_TEX_REQ;
+					else
+						dt_st <= DT_SAMP_REQ;
+				end
+				endcase
 			end
 			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
@@ -1018,7 +1080,7 @@ module atg_tu #(
 	wire unused_tu_ok = &{1'b0, f_fifo_count, order_count,
 		aniso_req_ready, aniso_samp_valid,
 		aniso_samp_u, aniso_samp_v, aniso_samp_weight, aniso_res_valid, aniso_res_texel,
-		tc_bord, tc_lo, f_tr_ready_raw, dt_tsz_co_un, dt_ssz_co_un, dt_tba_co_un, dt_sba_co_un, dt_wrc_co_un};
+		tc_bord, tc_lo, f_tr_ready_raw, dt_tsz_co_un, dt_ssz_co_un, dt_wrc_co_un};
 endmodule
 
 `default_nettype wire

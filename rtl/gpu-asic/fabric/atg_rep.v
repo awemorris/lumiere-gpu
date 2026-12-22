@@ -150,10 +150,25 @@ module atg_rep #(
 		assign dn_rsp_data  = rsp_d[STAGES];
 		assign rsp_idle     = &st_rsp_idle;
 
+		(* keep = "true", equivalent_register_removal = "no" *) reg [STAGES*2-1:0] noc_rst_b;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [STAGES-1:0]   core_rst_s1;
+		always @(posedge clk or negedge rst_noc_n) begin
+			if (!rst_noc_n)
+				noc_rst_b <= {(STAGES*2){1'b0}};
+			else
+				noc_rst_b <= {(STAGES*2){1'b1}};
+		end
+		always @(posedge clk or negedge core_rst_n) begin
+			if (!core_rst_n)
+				core_rst_s1 <= {STAGES{1'b0}};
+			else
+				core_rst_s1 <= {STAGES{1'b1}};
+		end
+
 		genvar gs;
 		for (gs = 0; gs < STAGES; gs = gs + 1) begin : g_stg
 			atg_ex_rt_skid #(.WIDTH(FW + 1), .SL_S(7)) u_req_skid (
-				.clk(clk), .rst_n(rst_noc_n),
+				.clk(clk), .rst_n(noc_rst_b[gs*2]),
 				.in_valid(req_v[gs]), .in_ready(req_r[gs]),
 				.in_data({req_l[gs], req_d[gs]}),
 				.out_valid(req_v[gs+1]), .out_ready(req_r[gs+1]),
@@ -161,7 +176,7 @@ module atg_rep #(
 			);
 
 			atg_ex_rt_skid #(.WIDTH(RFW), .SL_S(7)) u_rsp_skid (
-				.clk(clk), .rst_n(rst_noc_n),
+				.clk(clk), .rst_n(noc_rst_b[gs*2+1]),
 				.in_valid(rsp_v[gs]), .in_ready(rsp_r[gs]),
 				.in_data(rsp_d[gs]),
 				.out_valid(rsp_v[gs+1]), .out_ready(rsp_r[gs+1]),
@@ -172,14 +187,54 @@ module atg_rep #(
 			assign ctrl_w[gs+1] = ctrl_r[gs];
 			assign stat_w[gs+1] = stat_r[gs];
 
-			always @(posedge clk or negedge core_rst_n) begin
-				if (!core_rst_n) begin
-					ctrl_r[gs] <= {CTRL_W{1'b0}};
-					stat_r[gs] <= {STAT_W{1'b0}};
-				end else begin
-					ctrl_r[gs] <= ctrl_w[gs];
-					stat_r[gs] <= stat_w[gs];
-				end
+			(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] core_rst_b;
+			always @(posedge clk or negedge core_rst_s1[gs]) begin
+				if (!core_rst_s1[gs])
+					core_rst_b <= 10'd0;
+				else
+					core_rst_b <= 10'b1111111111;
+			end
+
+			/* Split ctrl_r (54b) and stat_r (80b) across <= 14-FF reset groups */
+			always @(posedge clk or negedge core_rst_b[0]) begin
+				if (!core_rst_b[0]) ctrl_r[gs][13:0] <= 14'd0;
+				else                ctrl_r[gs][13:0] <= ctrl_w[gs][13:0];
+			end
+			always @(posedge clk or negedge core_rst_b[1]) begin
+				if (!core_rst_b[1]) ctrl_r[gs][27:14] <= 14'd0;
+				else                ctrl_r[gs][27:14] <= ctrl_w[gs][27:14];
+			end
+			always @(posedge clk or negedge core_rst_b[2]) begin
+				if (!core_rst_b[2]) ctrl_r[gs][41:28] <= 14'd0;
+				else                ctrl_r[gs][41:28] <= ctrl_w[gs][41:28];
+			end
+			always @(posedge clk or negedge core_rst_b[3]) begin
+				if (!core_rst_b[3]) ctrl_r[gs][CTRL_W-1:42] <= {(CTRL_W-42){1'b0}};
+				else                ctrl_r[gs][CTRL_W-1:42] <= ctrl_w[gs][CTRL_W-1:42];
+			end
+			always @(posedge clk or negedge core_rst_b[4]) begin
+				if (!core_rst_b[4]) stat_r[gs][13:0] <= 14'd0;
+				else                stat_r[gs][13:0] <= stat_w[gs][13:0];
+			end
+			always @(posedge clk or negedge core_rst_b[5]) begin
+				if (!core_rst_b[5]) stat_r[gs][27:14] <= 14'd0;
+				else                stat_r[gs][27:14] <= stat_w[gs][27:14];
+			end
+			always @(posedge clk or negedge core_rst_b[6]) begin
+				if (!core_rst_b[6]) stat_r[gs][41:28] <= 14'd0;
+				else                stat_r[gs][41:28] <= stat_w[gs][41:28];
+			end
+			always @(posedge clk or negedge core_rst_b[7]) begin
+				if (!core_rst_b[7]) stat_r[gs][55:42] <= 14'd0;
+				else                stat_r[gs][55:42] <= stat_w[gs][55:42];
+			end
+			always @(posedge clk or negedge core_rst_b[8]) begin
+				if (!core_rst_b[8]) stat_r[gs][69:56] <= 14'd0;
+				else                stat_r[gs][69:56] <= stat_w[gs][69:56];
+			end
+			always @(posedge clk or negedge core_rst_b[9]) begin
+				if (!core_rst_b[9]) stat_r[gs][STAT_W-1:70] <= {(STAT_W-70){1'b0}};
+				else                stat_r[gs][STAT_W-1:70] <= stat_w[gs][STAT_W-1:70];
 			end
 		end
 

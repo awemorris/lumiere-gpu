@@ -222,34 +222,39 @@ module atg_su_pk_half #(
 		(* shreg_extract = "no" *) reg        s1_packh, s2_packh;
 		(* shreg_extract = "no" *) reg [31:0] s1_xw, s2_xw;
 		(* shreg_extract = "no" *) reg [9:0]  s2_er_p;
+		(* shreg_extract = "no" *) reg [4:0]  s2_p_ep1_r;
+		(* shreg_extract = "no" *) reg        s2_p_up_r, s2_p_carry_r, s2_xw_ff_r, s2_xw_z_r, s2_xw_nz_r;
+		(* shreg_extract = "no" *) reg        s2_p_ovf_r, s2_p_udf_r;
+		(* shreg_extract = "no" *) reg [9:0]  s2_p_mp1_r;
 		(* shreg_extract = "no" *) reg [15:0] s3_res, s4_res, s5_res, s6_res;
 
-		wire [9:0] s1_er_p;
-		wire       s1_erp_bo_unused;
-		am_sub #(.W(10)) u_s1_erp (.a({2'd0, s1_xw[30:23]}), .b(10'd112), .bi(1'b0), .d(s1_er_p), .bo(s1_erp_bo_unused));
+		wire [9:0] s1_er_p, s1_er_p1;
+		wire       s1_erp_bo_unused, s1_erp1_bo_unused;
+		am_sub #(.W(10)) u_s1_erp  (.a({2'd0, s1_xw[30:23]}), .b(10'd112), .bi(1'b0), .d(s1_er_p),  .bo(s1_erp_bo_unused));
+		am_sub #(.W(10)) u_s1_erp1 (.a({2'd0, s1_xw[30:23]}), .b(10'd111), .bi(1'b0), .d(s1_er_p1), .bo(s1_erp1_bo_unused));
 
-		wire        s2_p_st    = |s2_xw[11:0];
-		wire        s2_p_up    = s2_xw[12] && (s2_p_st || s2_xw[13]);
-		wire        s2_p_lo1   = &s2_xw[17:13];
-		wire        s2_p_hi1   = &s2_xw[22:18];
-		wire        s2_p_carry = s2_p_lo1 && s2_p_hi1 && s2_p_up;
-		wire [9:0]  s2_p_mp1;
-		wire [4:0]  s2_p_ep1;
-		wire [1:0]  s2_p_inc_co_unused;
-		am_add #(.W(10)) u_s2_p_mp1 (.a(s2_xw[22:13]), .b(10'd1), .ci(1'b0), .s(s2_p_mp1), .co(s2_p_inc_co_unused[0]));
-		am_add #(.W(5))  u_s2_p_ep1 (.a(s2_er_p[4:0]), .b(5'd1),  .ci(1'b0), .s(s2_p_ep1), .co(s2_p_inc_co_unused[1]));
-		wire [9:0]  s2_p_mr    = s2_p_carry ? 10'd0 : (s2_p_up ? s2_p_mp1 : s2_xw[22:13]);
-		wire [4:0]  s2_p_exp   = s2_p_carry ? s2_p_ep1 : s2_er_p[4:0];
-		wire        s2_p_ovf0  = !s2_er_p[9] && ((|s2_er_p[8:5]) || (&s2_er_p[4:0]));
-		wire        s2_p_ovf1  = !s2_er_p[9] && ((|s2_er_p[8:5]) || (&s2_er_p[4:1]));
-		wire        s2_p_udf0  = s2_er_p[9] || (s2_er_p[8:0] == 9'd0);
-		wire        s2_p_udf1  = s2_er_p[9];
-		wire        s2_p_ovf   = s2_p_carry ? s2_p_ovf1 : s2_p_ovf0;
-		wire        s2_p_udf   = s2_p_carry ? s2_p_udf1 : s2_p_udf0;
-		wire [15:0] s2_hr_p    = s2_p_ovf ? {s2_xw[31], 5'h1F, 10'd0} :
-		                         s2_p_udf ? {s2_xw[31], 15'd0} : {s2_xw[31], s2_p_exp, s2_p_mr};
-		wire [15:0] s2_xh      = (s2_xw[30:23] == 8'hFF) ? ((s2_xw[22:0] != 23'd0) ? 16'h7E00 : {s2_xw[31], 5'h1F, 10'd0}) :
-		                         (s2_xw[30:23] == 8'd0)  ? {s2_xw[31], 15'd0} : s2_hr_p;
+		wire        s1_p_st    = |s1_xw[11:0];
+		wire        s1_p_up    = s1_xw[12] && (s1_p_st || s1_xw[13]);
+		wire        s1_p_carry = (&s1_xw[17:13]) && (&s1_xw[22:18]) && s1_p_up;
+		wire [9:0]  s1_p_mp1;
+		wire        s1_mp1_co_unused;
+		am_add #(.W(10)) u_s1_p_mp1 (.a(s1_xw[22:13]), .b(10'd1), .ci(1'b0), .s(s1_p_mp1), .co(s1_mp1_co_unused));
+		wire        s1_xw_ff   = (s1_xw[30:23] == 8'hFF);
+		wire        s1_xw_z    = (s1_xw[30:23] == 8'd0);
+		wire        s1_xw_nz   = (s1_xw[22:0] != 23'd0);
+		wire        s1_p_ovf0  = (s1_xw[30:23] >= 8'd143);
+		wire        s1_p_ovf1  = (s1_xw[30:23] >= 8'd142);
+		wire        s1_p_udf0  = (s1_xw[30:23] <= 8'd112);
+		wire        s1_p_udf1  = (s1_xw[30:23] <= 8'd111);
+		wire        s1_p_ovf   = s1_p_carry ? s1_p_ovf1 : s1_p_ovf0;
+		wire        s1_p_udf   = s1_p_carry ? s1_p_udf1 : s1_p_udf0;
+
+		wire [4:0]  s2_p_exp   = s2_p_carry_r ? s2_p_ep1_r : s2_er_p[4:0];
+		wire [9:0]  s2_p_mr    = s2_p_carry_r ? 10'd0 : (s2_p_up_r ? s2_p_mp1_r : s2_xw[22:13]);
+		wire [15:0] s2_hr_p    = s2_p_ovf_r ? {s2_xw[31], 5'h1F, 10'd0} :
+		                         s2_p_udf_r ? {s2_xw[31], 15'd0} : {s2_xw[31], s2_p_exp, s2_p_mr};
+		wire [15:0] s2_xh      = s2_xw_ff_r ? (s2_xw_nz_r ? 16'h7E00 : {s2_xw[31], 5'h1F, 10'd0}) :
+		                         s2_xw_z_r  ? {s2_xw[31], 15'd0} : s2_hr_p;
 		wire [15:0] s2_res     = s2_ovr_en ? s2_ovr_val : s2_packh ? s2_xh : 16'd0;
 
 		always @(posedge clk or posedge rst_p) begin
@@ -282,8 +287,17 @@ module atg_su_pk_half #(
 				s2_ovr_en  <= s1_ovr_en;
 				s2_ovr_val <= s1_ovr_val;
 				s2_packh   <= s1_packh;
-				s2_xw      <= s1_xw;
-				s2_er_p    <= s1_er_p;
+				s2_xw        <= s1_xw;
+				s2_er_p      <= s1_er_p;
+				s2_p_ep1_r   <= s1_er_p1[4:0];
+				s2_p_up_r    <= s1_p_up;
+				s2_p_carry_r <= s1_p_carry;
+				s2_p_mp1_r   <= s1_p_mp1;
+				s2_p_ovf_r   <= s1_p_ovf;
+				s2_p_udf_r   <= s1_p_udf;
+				s2_xw_ff_r   <= s1_xw_ff;
+				s2_xw_z_r    <= s1_xw_z;
+				s2_xw_nz_r   <= s1_xw_nz;
 			end
 			if (s2_valid)
 				s3_res <= s2_res;
@@ -1099,7 +1113,6 @@ module atg_su_pk_half #(
 
 		wire [36:0] s4_sum_nxt;
 		wire        s4_sr_nxt;
-		wire        s4_bo_cp_unused;
 
 		/* Precompute block exponent bases (+0, +16, +32) and their +1 upper bits */
 		wire [2:0] s4_eb_hi0 = s4_eb[6:4];
@@ -1318,13 +1331,13 @@ module atg_su_pk_half #(
 			assign s4_sr_nxt  = 1'b0;
 		end else begin : g_s45_direct
 			wire [36:0] s4_sum_pc, s4_sum_cp;
-			wire s4_co_pc;
+			wire s4_co_pc, s4_bo_cp_unused_d;
 
 			am_addsub #(.W(37)) u_s4_sum_pc (
 				.a(s4_pw_pc), .b(s4_cw), .sub(s4_eff_sub), .s(s4_sum_pc), .co(s4_co_pc)
 			);
 			am_sub #(.W(37)) u_s4_sum_cp (
-				.a(s4_cw), .b(s4_pw_cp), .bi(1'b0), .d(s4_sum_cp), .bo(s4_bo_cp_unused)
+				.a(s4_cw), .b(s4_pw_cp), .bi(1'b0), .d(s4_sum_cp), .bo(s4_bo_cp_unused_d)
 			);
 
 			wire s4_swap = s4_eff_sub && !s4_co_pc;
@@ -1980,7 +1993,7 @@ module atg_su_pk_half #(
 		end
 
 		wire unused_lat6 = &{1'b0, s4_prod[31:22], s1_co_unused, s1_ab_diff_unused, s1_ba_diff_unused,
-			s2_bo_unused, s2_eb_c[9:7], s2_eb_t[9:7], s3_dp37[9:6], s4_bo_cp_unused};
+			s2_bo_unused, s2_eb_c[9:7], s2_eb_t[9:7], s3_dp37[9:6]};
 	end
 	endgenerate
 endmodule

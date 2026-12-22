@@ -64,8 +64,22 @@ module atg_mc_plb #(
 	reg [PLB*LB-1:0] pl_data;
 	wire [PLB-1:0] pl_inv;
 
-	/* clr_en (flush || !en) drives <= 15 FFs total across control paths */
+	/* clr_en (flush || !en) drives <= 16 FFs total across control paths */
 	wire clr_en = flush || !en;
+	(* keep = "true" *) wire clr_en_f0 = flush || !en;
+	(* keep = "true" *) wire clr_en_f1 = flush || !en;
+	(* keep = "true" *) wire clr_en_f2 = flush || !en;
+	(* keep = "true" *) wire clr_en_f3 = flush || !en;
+
+	/* 1-level registered reset tree for rr_hot_sl; critical control FFs use rst_n directly (<= 14 FFs) */
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [7:0] rst_s0_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
 
 	/* ------------------------------------------------ 2-cycle lookup */
 
@@ -94,23 +108,13 @@ module atg_mc_plb #(
 			bidx_dec[id] = (byte_idx[LINE_SHIFT-1:2] == id[WW-1:0]);
 	end
 
-	integer iw;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			lk_tag_r     <= {(PLB*TAGW){1'b0}};
-			lk_tag_dsl_r <= {(N_DSL_GRP*TAGW){1'b0}};
-			lk_blo_lo_r  <= {(PLB*2){1'b0}};
-			lk_blo_hi_r  <= {(PLB*2){1'b0}};
-			lk_dec_lo_r  <= {(PLB*WPL){1'b0}};
-			lk_dec_hi_r  <= {(PLB*WPL){1'b0}};
-		end else begin
-			lk_tag_r     <= {PLB{tag}};
-			lk_tag_dsl_r <= {N_DSL_GRP{tag}};
-			lk_blo_lo_r  <= {PLB{byte_idx[1:0]}};
-			lk_blo_hi_r  <= {PLB{byte_idx[1:0]}};
-			lk_dec_lo_r  <= {PLB{bidx_dec}};
-			lk_dec_hi_r  <= {PLB{bidx_dec}};
-		end
+	always @(posedge clk) begin
+		lk_tag_r     <= {PLB{tag}};
+		lk_tag_dsl_r <= {N_DSL_GRP{tag}};
+		lk_blo_lo_r  <= {PLB{byte_idx[1:0]}};
+		lk_blo_hi_r  <= {PLB{byte_idx[1:0]}};
+		lk_dec_lo_r  <= {PLB{bidx_dec}};
+		lk_dec_hi_r  <= {PLB{bidx_dec}};
 	end
 
 	wire [PLB-1:0] pl_match_c;
@@ -150,14 +154,9 @@ module atg_mc_plb #(
 			wire [7:0]  w_hi_pick = way_word[{blo_hi, 3'b000} +: 8];
 			wire [7:0]  way_byte_c = {w_hi_pick[7:4], w_lo_pick[3:0]};
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
-					pl_match_r[gm] <= 1'b0;
-					way_byte_r[gm*8 +: 8] <= 8'd0;
-				end else begin
-					pl_match_r[gm] <= pl_match_c[gm];
-					way_byte_r[gm*8 +: 8] <= way_byte_c;
-				end
+			always @(posedge clk) begin
+				pl_match_r[gm] <= pl_match_c[gm];
+				way_byte_r[gm*8 +: 8] <= way_byte_c;
 			end
 		end
 
@@ -169,11 +168,8 @@ module atg_mc_plb #(
 			for (gds = 0; gds < DSL_GRP_SZ; gds = gds + 1) begin : g_data_sl
 				localparam integer SL = gdg * DSL_GRP_SZ + gds;
 				if (SL < N_DATA_SL) begin : g_act
-					always @(posedge clk or negedge rst_n) begin
-						if (!rst_n)
-							pl_match_dsl_r[SL*PLB +: PLB] <= {PLB{1'b0}};
-						else
-							pl_match_dsl_r[SL*PLB +: PLB] <= dsl_m_grp[gdg*PLB +: PLB];
+					always @(posedge clk) begin
+						pl_match_dsl_r[SL*PLB +: PLB] <= dsl_m_grp[gdg*PLB +: PLB];
 					end
 					reg [DATA_SL_W-1:0] d_or;
 					integer kd;
@@ -213,18 +209,15 @@ module atg_mc_plb #(
 	reg [TAGW-1:0] w_tag_s0;
 
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+		if (!rst_n)
 			inv_v_s0 <= {N_INV_REP{1'b0}};
-			inv_g_s0 <= {GW{1'b0}};
-			inv_n_s0 <= 32'd0;
-			w_tag_s0 <= {TAGW{1'b0}};
-		end else begin
+		else
 			inv_v_s0[0] <= clr_en ? 1'b0 : inv_valid;
-			inv_v_s0[N_INV_REP-1:1] <= {(N_INV_REP-1){inv_valid}};
-			inv_g_s0 <= inv_g;
-			inv_n_s0 <= inv_n;
-			w_tag_s0 <= w_tag;
-		end
+	end
+	always @(posedge clk) begin
+		inv_g_s0 <= inv_g;
+		inv_n_s0 <= inv_n;
+		w_tag_s0 <= w_tag;
 	end
 
 	wire is_small = inv_g_s0[GW-1:LINE_SHIFT] == {TAGW{1'b0}};
@@ -266,22 +259,13 @@ module atg_mc_plb #(
 	reg inv_v_r, inv_nz_r, inv_sm_r, ie_ov_r;
 	reg [GW:0] ie_21_r;
 	reg [GW-1:0] is_l_20_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			inv_v_r   <= 1'b0;
-			inv_nz_r  <= 1'b0;
-			inv_sm_r  <= 1'b0;
-			ie_ov_r   <= 1'b0;
-			ie_21_r   <= {(GW+1){1'b0}};
-			is_l_20_r <= {GW{1'b0}};
-		end else begin
-			inv_v_r   <= clr_en ? 1'b0 : inv_v_s0[0];
-			inv_nz_r  <= inv_n_zero;
-			inv_sm_r  <= is_small;
-			ie_ov_r   <= ie_ov;
-			ie_21_r   <= ie_21;
-			is_l_20_r <= is_l_20;
-		end
+	always @(posedge clk) begin
+		inv_v_r   <= clr_en ? 1'b0 : inv_v_s0[0];
+		inv_nz_r  <= inv_n_zero;
+		inv_sm_r  <= is_small;
+		ie_ov_r   <= ie_ov;
+		ie_21_r   <= ie_21;
+		is_l_20_r <= is_l_20;
 	end
 
 	localparam integer C0_W = 5;
@@ -303,63 +287,35 @@ module atg_mc_plb #(
 			);
 			wire [GW:0] gs_21_w = {gs_hi, g0[LINE_SHIFT-1:0]};
 			reg [GW:0] gs_21_r;
-			wire en_gs_lo = inv_v_s0[1 + 2*gk];
-			wire en_gs_hi = inv_v_s0[2 + 2*gk];
-			always @(posedge clk) begin
-				if (en_gs_lo)
-					gs_21_r[9:0] <= gs_21_w[9:0];
-				if (en_gs_hi)
-					gs_21_r[GW:10] <= gs_21_w[GW:10];
-			end
+			always @(posedge clk)
+				gs_21_r <= gs_21_w;
 
-			/* Fast 4/3-bit balanced chunked compare (<= 11 cmos3 total to pl_v.D) */
-			wire lt_gi_0 = gs_21_r[2:0]   <  ie_21_r[2:0];
-			wire eq_gi_1 = gs_21_r[5:3]   == ie_21_r[5:3];
-			wire lt_gi_1 = gs_21_r[5:3]   <  ie_21_r[5:3];
-			wire eq_gi_2 = gs_21_r[8:6]   == ie_21_r[8:6];
-			wire lt_gi_2 = gs_21_r[8:6]   <  ie_21_r[8:6];
-			wire eq_gi_3 = gs_21_r[11:9]  == ie_21_r[11:9];
-			wire lt_gi_3 = gs_21_r[11:9]  <  ie_21_r[11:9];
-			wire eq_gi_4 = gs_21_r[14:12] == ie_21_r[14:12];
-			wire lt_gi_4 = gs_21_r[14:12] <  ie_21_r[14:12];
-			wire eq_gi_5 = gs_21_r[17:15] == ie_21_r[17:15];
-			wire lt_gi_5 = gs_21_r[17:15] <  ie_21_r[17:15];
-			wire eq_gi_6 = gs_21_r[GW:18] == ie_21_r[GW:18];
-			wire lt_gi_6 = gs_21_r[GW:18] <  ie_21_r[GW:18];
+			/* Fast 4-chunk compare (5+5+5+6 bits -> 2 merge levels, <= 11 cmos3) */
+			wire lt_gi_0 = gs_21_r[4:0]   <  ie_21_r[4:0];
+			wire eq_gi_1 = gs_21_r[9:5]   == ie_21_r[9:5];
+			wire lt_gi_1 = gs_21_r[9:5]   <  ie_21_r[9:5];
+			wire eq_gi_2 = gs_21_r[14:10] == ie_21_r[14:10];
+			wire lt_gi_2 = gs_21_r[14:10] <  ie_21_r[14:10];
+			wire eq_gi_3 = gs_21_r[GW:15] == ie_21_r[GW:15];
+			wire lt_gi_3 = gs_21_r[GW:15] <  ie_21_r[GW:15];
 
 			wire lt_gi_01  = lt_gi_1 || (eq_gi_1 && lt_gi_0);
 			wire eq_gi_23  = eq_gi_3 && eq_gi_2;
 			wire lt_gi_23  = lt_gi_3 || (eq_gi_3 && lt_gi_2);
-			wire eq_gi_45  = eq_gi_5 && eq_gi_4;
-			wire lt_gi_45  = lt_gi_5 || (eq_gi_5 && lt_gi_4);
-			wire lt_gi_03  = lt_gi_23 || (eq_gi_23 && lt_gi_01);
-			wire eq_gi_46  = eq_gi_6  && eq_gi_45;
-			wire lt_gi_46  = lt_gi_6  || (eq_gi_6  && lt_gi_45);
-			wire gs_lt_ie  = ie_ov_r  || lt_gi_46 || (eq_gi_46 && lt_gi_03);
+			wire gs_lt_ie  = ie_ov_r || lt_gi_23 || (eq_gi_23 && lt_gi_01);
 
-			wire lt_ig_0 = is_l_20_r[2:0]    <  gs_21_r[2:0];
-			wire eq_ig_1 = is_l_20_r[5:3]    == gs_21_r[5:3];
-			wire lt_ig_1 = is_l_20_r[5:3]    <  gs_21_r[5:3];
-			wire eq_ig_2 = is_l_20_r[8:6]    == gs_21_r[8:6];
-			wire lt_ig_2 = is_l_20_r[8:6]    <  gs_21_r[8:6];
-			wire eq_ig_3 = is_l_20_r[11:9]   == gs_21_r[11:9];
-			wire lt_ig_3 = is_l_20_r[11:9]   <  gs_21_r[11:9];
-			wire eq_ig_4 = is_l_20_r[14:12]  == gs_21_r[14:12];
-			wire lt_ig_4 = is_l_20_r[14:12]  <  gs_21_r[14:12];
-			wire eq_ig_5 = is_l_20_r[17:15]  == gs_21_r[17:15];
-			wire lt_ig_5 = is_l_20_r[17:15]  <  gs_21_r[17:15];
-			wire eq_ig_6 = is_l_20_r[GW-1:18] == gs_21_r[GW-1:18];
-			wire lt_ig_6 = is_l_20_r[GW-1:18] <  gs_21_r[GW-1:18];
+			wire lt_ig_0 = is_l_20_r[4:0]     <  gs_21_r[4:0];
+			wire eq_ig_1 = is_l_20_r[9:5]     == gs_21_r[9:5];
+			wire lt_ig_1 = is_l_20_r[9:5]     <  gs_21_r[9:5];
+			wire eq_ig_2 = is_l_20_r[14:10]   == gs_21_r[14:10];
+			wire lt_ig_2 = is_l_20_r[14:10]   <  gs_21_r[14:10];
+			wire eq_ig_3 = {1'b0, is_l_20_r[GW-1:15]} == gs_21_r[GW:15];
+			wire lt_ig_3 = {1'b0, is_l_20_r[GW-1:15]} <  gs_21_r[GW:15];
 
 			wire lt_ig_01  = lt_ig_1 || (eq_ig_1 && lt_ig_0);
 			wire eq_ig_23  = eq_ig_3 && eq_ig_2;
 			wire lt_ig_23  = lt_ig_3 || (eq_ig_3 && lt_ig_2);
-			wire eq_ig_45  = eq_ig_5 && eq_ig_4;
-			wire lt_ig_45  = lt_ig_5 || (eq_ig_5 && lt_ig_4);
-			wire lt_ig_03  = lt_ig_23 || (eq_ig_23 && lt_ig_01);
-			wire eq_ig_46  = eq_ig_6  && eq_ig_45;
-			wire lt_ig_46  = lt_ig_6  || (eq_ig_6  && lt_ig_45);
-			wire isl_lt_gs = gs_21_r[GW] || lt_ig_46 || (eq_ig_46 && lt_ig_03);
+			wire isl_lt_gs = lt_ig_23 || (eq_ig_23 && lt_ig_01);
 
 			assign ov[gk] = inv_nz_r || (gs_lt_ie && (inv_sm_r || isl_lt_gs));
 			wire unused_ovl = gs_co_unused;
@@ -375,59 +331,66 @@ module atg_mc_plb #(
 
 	/* ----------------------------------------- 1-cycle registered fill */
 
-	localparam integer FILL_SL_W  = 16;
+	localparam integer FILL_SL_W  = 8;
 	localparam integer N_FILL_SL  = (LB + FILL_SL_W - 1) / FILL_SL_W;
-	localparam integer N_FTOP     = (N_FILL_SL + 3) / 4;
+	localparam integer N_FTOP     = (N_FILL_SL + 1) / 2;
 	localparam integer N_FTOP_DE  = 8;
 	localparam integer TAGW_LO    = TAGW / 2;
 	localparam integer TAGW_HI    = TAGW - TAGW_LO;
 
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_FTOP:0]      fill_s0;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_FTOP_DE-1:0] fill_de_s0;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg                 fill_de_tag_s0;
 	reg [TAGW-1:0] fill_tag_s0;
 	reg [LB-1:0]   fill_data_s0;
 
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			fill_s0        <= {(N_FTOP+1){1'b0}};
-			fill_de_s0     <= {N_FTOP_DE{1'b0}};
-			fill_de_tag_s0 <= 1'b0;
-			fill_tag_s0    <= {TAGW{1'b0}};
-			fill_data_s0   <= {LB{1'b0}};
-		end else begin
-			fill_s0        <= clr_en ? {(N_FTOP+1){1'b0}} : {(N_FTOP+1){fill}};
-			fill_de_s0     <= {N_FTOP_DE{fill_data_en}};
-			fill_de_tag_s0 <= fill_data_en;
-			fill_tag_s0    <= fill_tag;
-			fill_data_s0   <= fill_data;
-		end
+		if (!rst_n)
+			fill_s0[0] <= 1'b0;
+		else
+			fill_s0[0] <= clr_en ? 1'b0 : fill;
 	end
 
-	(* keep = "true", dont_touch = "true" *)
+	always @(posedge clk) begin
+		fill_de_s0          <= {N_FTOP_DE{fill_data_en}};
+		fill_de_tag_s0      <= fill_data_en;
+		fill_s0[4:1]        <= clr_en_f0 ? 4'd0 : {4{fill}};
+		fill_s0[8:5]        <= clr_en_f1 ? 4'd0 : {4{fill}};
+		fill_s0[12:9]       <= clr_en_f2 ? 4'd0 : {4{fill}};
+		fill_s0[N_FTOP:13]  <= clr_en_f3 ? {(N_FTOP-12){1'b0}} : {(N_FTOP-12){fill}};
+		fill_tag_s0         <= fill_tag;
+		fill_data_s0        <= fill_data;
+	end
+
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [PLB-1:0] rr_hot_tag_lo;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [PLB-1:0] rr_hot_tag_hi;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_FILL_SL*PLB-1:0] rr_hot_sl;
 	integer k;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			pl_v          <= {PLB{1'b0}};
-			rr_hot_tag_lo <= {{(PLB-1){1'b0}}, 1'b1};
-			rr_hot_tag_hi <= {{(PLB-1){1'b0}}, 1'b1};
+			pl_v <= {PLB{1'b0}};
 		end else if (clr_en) begin
 			pl_v <= {PLB{1'b0}};
 		end else begin
 			pl_v <= (pl_v & ~pl_inv) | ({PLB{fill_s0[0]}} & rr_hot_tag_lo);
-			if (fill_s0[0]) begin
-				rr_hot_tag_lo <= {rr_hot_tag_lo[PLB-2:0], rr_hot_tag_lo[PLB-1]};
-				rr_hot_tag_hi <= {rr_hot_tag_hi[PLB-2:0], rr_hot_tag_hi[PLB-1]};
-			end
+		end
+	end
+
+	wire rst_rr_tag = rst_s0_q[0];
+	always @(posedge clk or negedge rst_rr_tag) begin
+		if (!rst_rr_tag) begin
+			rr_hot_tag_lo <= {{(PLB-1){1'b0}}, 1'b1};
+			rr_hot_tag_hi <= {{(PLB-1){1'b0}}, 1'b1};
+		end else if (!clr_en && fill_s0[0]) begin
+			rr_hot_tag_lo <= {rr_hot_tag_lo[PLB-2:0], rr_hot_tag_lo[PLB-1]};
+			rr_hot_tag_hi <= {rr_hot_tag_hi[PLB-2:0], rr_hot_tag_hi[PLB-1]};
 		end
 	end
 
@@ -447,8 +410,9 @@ module atg_mc_plb #(
 			localparam integer DE_IDX  = (gfs * N_FTOP_DE) / N_FILL_SL;
 			localparam integer B0      = gfs * FILL_SL_W;
 			localparam integer BW      = (B0 + FILL_SL_W <= LB) ? FILL_SL_W : (LB - B0);
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
+			wire rst_rr = rst_s0_q[gfs / 4];
+			always @(posedge clk or negedge rst_rr) begin
+				if (!rst_rr)
 					rr_hot_sl[gfs*PLB +: PLB] <= {{(PLB-1){1'b0}}, 1'b1};
 				else if (fill_s0[1 + TIDX])
 					rr_hot_sl[gfs*PLB +: PLB] <= {rr_hot_sl[gfs*PLB +: PLB-1], rr_hot_sl[gfs*PLB + PLB - 1]};

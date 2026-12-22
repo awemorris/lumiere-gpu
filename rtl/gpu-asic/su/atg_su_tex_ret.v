@@ -268,9 +268,9 @@ module atg_su_tex_ret #(
 
 	wire rst_p = !rst_n;
 	(* dont_touch = "true" *)
-	wire head_take_a = !rst_p && (st == HEAD) && f_valid;
+	wire head_take_a = (st == HEAD) && f_valid && en_post_tret0[14];
 	(* dont_touch = "true" *)
-	wire head_take_b = !rst_p && (st == HEAD) && f_valid;
+	wire head_take_b = (st == HEAD) && f_valid && en_post_tret0[15];
 	integer kcr;
 	wire beat_adv_raw = (st == BEAT) && l_ready;
 	wire beat_adv_g0  = beat_adv_raw && en_post_tret0[13];

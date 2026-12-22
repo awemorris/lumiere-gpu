@@ -55,6 +55,32 @@ module atg_atom_rt #(
 	localparam W_Q = REQ_W / 4;
 	localparam W_Q3 = REQ_W - 3 * W_Q;
 
+	/* 2-level registered reset tree (FO <= 16 on rst_n and every tree node) */
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [3:0]  rst_s0_q;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [23:0] rst_s1_q;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 4'd0;
+		else
+			rst_s0_q <= 4'hF;
+	end
+
+	genvar gr_ar;
+	generate
+		for (gr_ar = 0; gr_ar < 24; gr_ar = gr_ar + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_ar / 6];
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_q[gr_ar] <= 1'b0;
+				else
+					rst_s1_q[gr_ar] <= 1'b1;
+			end
+		end
+	endgenerate
+
 	wire [K-1:0] sk_v0, sk_v1, sk_v2, sk_v3;
 	wire [K-1:0] sk_r0, sk_r1, sk_r2, sk_r3;
 	wire [K-1:0] unused_rdy1, unused_rdy2, unused_rdy3;
@@ -70,32 +96,32 @@ module atg_atom_rt #(
 				c_at_b[gk*32 +: 32],
 				c_at_stage[gk*2 +: 2]
 			};
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]),
+			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 0]), .flush(1'b0),
+				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]), .in_ready_b(), .in_ready_c(),
 				.in_data(c_in[0 +: W_Q]),
-				.out_valid(sk_v0[gk]), .out_ready(sk_r0[gk]),
+				.out_valid(sk_v0[gk]), .out_valid_b(), .out_ready(sk_r0[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 0 +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]),
+			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 1]), .flush(1'b0),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]), .in_ready_b(), .in_ready_c(),
 				.in_data(c_in[W_Q +: W_Q]),
-				.out_valid(sk_v1[gk]), .out_ready(sk_r1[gk]),
+				.out_valid(sk_v1[gk]), .out_valid_b(), .out_ready(sk_r1[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]),
+			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 2]), .flush(1'b0),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]), .in_ready_b(), .in_ready_c(),
 				.in_data(c_in[2*W_Q +: W_Q]),
-				.out_valid(sk_v2[gk]), .out_ready(sk_r2[gk]),
+				.out_valid(sk_v2[gk]), .out_valid_b(), .out_ready(sk_r2[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 2*W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
-				.clk(clk), .rst_n(rst_n),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]),
+			atg_mc_skid #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
+				.clk(clk), .rst_n(rst_s1_q[12 + (gk / 2)]), .flush(1'b0),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]), .in_ready_b(), .in_ready_c(),
 				.in_data(c_in[3*W_Q +: W_Q3]),
-				.out_valid(sk_v3[gk]), .out_ready(sk_r3[gk]),
+				.out_valid(sk_v3[gk]), .out_valid_b(), .out_ready(sk_r3[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 3*W_Q +: W_Q3])
 			);
 		end
@@ -175,15 +201,16 @@ module atg_atom_rt #(
 					assign m2[gd_a] = (gd_a < DIST) ? sk_v2[(gs_a + 1 + gd_a) % K] : 1'b0;
 					assign m3[gd_a] = (gd_a < DIST) ? sk_v3[(gs_a + 1 + gd_a) % K] : 1'b0;
 				end
-				assign w0[gs_a] = (last_won_skr0[gk] == gs_a[KW-1:0]) && sk_v0[gk] && !(|m0);
-				assign w1[gs_a] = (last_won_skr1[gk] == gs_a[KW-1:0]) && sk_v1[gk] && !(|m1);
-				assign w2[gs_a] = (last_won_skr2[gk] == gs_a[KW-1:0]) && sk_v2[gk] && !(|m2);
-				assign w3[gs_a] = (last_won_skr3[gk] == gs_a[KW-1:0]) && sk_v3[gk] && !(|m3);
+				assign w0[gs_a] = (last_won_skr0[gk] == gs_a[KW-1:0]) && !(|m0);
+				assign w1[gs_a] = (last_won_skr1[gk] == gs_a[KW-1:0]) && !(|m1);
+				assign w2[gs_a] = (last_won_skr2[gk] == gs_a[KW-1:0]) && !(|m2);
+				assign w3[gs_a] = (last_won_skr3[gk] == gs_a[KW-1:0]) && !(|m3);
 			end
-			assign sk_r0[gk] = out_in_ready && fifo_in_ready && (|w0);
-			assign sk_r1[gk] = out_in_ready && fifo_in_ready && (|w1);
-			assign sk_r2[gk] = out_in_ready && fifo_in_ready && (|w2);
-			assign sk_r3[gk] = out_in_ready && fifo_in_ready && (|w3);
+			wire rdy_both = out_in_ready && fifo_in_ready;
+			assign sk_r0[gk] = rdy_both && sk_v0[gk] && (|w0);
+			assign sk_r1[gk] = rdy_both && sk_v1[gk] && (|w1);
+			assign sk_r2[gk] = rdy_both && sk_v2[gk] && (|w2);
+			assign sk_r3[gk] = rdy_both && sk_v3[gk] && (|w3);
 		end
 	endgenerate
 
@@ -215,45 +242,69 @@ module atg_atom_rt #(
 	wire fire_f2  = (|sk_v2) && out_in_ready && fifo_in_ready && (last_won == last_won);
 	wire fire_f3  = (|sk_v3) && out_in_ready && fifo_in_ready && (last_won_skr3[0] == last_won_skr3[0]);
 
+	wire rst_lw0 = rst_s1_q[14];
+	wire rst_lw1 = rst_s1_q[18];
+	wire rst_lw2 = rst_s1_q[19];
+	wire rst_lw3 = rst_s1_q[20];
 	integer li_a;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_lw0) begin
+		if (!rst_lw0) begin
 			last_won    <= {KW{1'b0}};
 			last_won_fa <= {KW{1'b0}};
 			last_won_fb <= {KW{1'b0}};
 			last_won_fc <= {KW{1'b0}};
 			last_won_fd <= {KW{1'b0}};
+		end else begin
+			if (fire_f0a) last_won_fa <= pick0;
+			if (fire_f0b) last_won_fb <= pick0;
+			if (fire_f1a) last_won_fc <= pick1;
+			if (fire_f1b) last_won_fd <= pick1;
+			if (fire_f2)  last_won    <= pick2;
+		end
+	end
+
+	always @(posedge clk or negedge rst_lw1) begin
+		if (!rst_lw1) begin
 			for (li_a = 0; li_a < N_AGRP; li_a = li_a + 1)
 				last_won_g[li_a] <= {KW{1'b0}};
+		end else begin
+			if (fire_f0a) begin
+				for (li_a = 0; li_a < 4; li_a = li_a + 1)
+					last_won_g[li_a] <= pick0;
+			end
+			if (fire_f1a) begin
+				for (li_a = 4; li_a < N_AGRP; li_a = li_a + 1)
+					last_won_g[li_a] <= pick1;
+			end
+		end
+	end
+
+	always @(posedge clk or negedge rst_lw2) begin
+		if (!rst_lw2) begin
 			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
 				last_won_skr0[li_a] <= {KW{1'b0}};
 				last_won_skr1[li_a] <= {KW{1'b0}};
+			end
+		end else begin
+			if (fire_f0b) begin
+				for (li_a = 0; li_a < K; li_a = li_a + 1)
+					last_won_skr0[li_a] <= pick0;
+			end
+			if (fire_f1b) begin
+				for (li_a = 0; li_a < K; li_a = li_a + 1)
+					last_won_skr1[li_a] <= pick1;
+			end
+		end
+	end
+
+	always @(posedge clk or negedge rst_lw3) begin
+		if (!rst_lw3) begin
+			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
 				last_won_skr2[li_a] <= {KW{1'b0}};
 				last_won_skr3[li_a] <= {KW{1'b0}};
 			end
 		end else begin
-			if (fire_f0a) begin
-				last_won_fa <= pick0;
-				for (li_a = 0; li_a < 4; li_a = li_a + 1)
-					last_won_g[li_a] <= pick0;
-			end
-			if (fire_f0b) begin
-				last_won_fb <= pick0;
-				for (li_a = 0; li_a < K; li_a = li_a + 1)
-					last_won_skr0[li_a] <= pick0;
-			end
-			if (fire_f1a) begin
-				last_won_fc <= pick1;
-				for (li_a = 4; li_a < N_AGRP; li_a = li_a + 1)
-					last_won_g[li_a] <= pick1;
-			end
-			if (fire_f1b) begin
-				last_won_fd <= pick1;
-				for (li_a = 0; li_a < K; li_a = li_a + 1)
-					last_won_skr1[li_a] <= pick1;
-			end
 			if (fire_f2) begin
-				last_won <= pick2;
 				for (li_a = 0; li_a < K; li_a = li_a + 1)
 					last_won_skr2[li_a] <= pick2;
 			end
@@ -264,36 +315,70 @@ module atg_atom_rt #(
 		end
 	end
 
-	am_skid #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(pick_valid0 && fifo_in_ready), .in_ready(out_in_ready),
+	wire rst_out  = rst_s1_q[15];
+	wire rst_fifo = rst_s1_q[16];
+	wire rst_rsp  = rst_s1_q[17];
+	atg_mc_skid #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
+		.clk(clk), .rst_n(rst_out), .flush(1'b0),
+		.in_valid(pick_valid0 && fifo_in_ready), .in_ready(out_in_ready), .in_ready_b(), .in_ready_c(),
 		.in_data(mux_req),
-		.out_valid(p_at_valid), .out_ready(p_at_ready),
+		.out_valid(p_at_valid), .out_valid_b(), .out_ready(p_at_ready),
 		.out_data({p_at_op, p_at_addr, p_at_a, p_at_b, p_at_stage})
 	);
 
-	wire [3:0] fifo_cnt;
-	am_fifo #(.W(KW), .DEPTH_LOG2(3)) u_own_fifo (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(pick_valid1 && out_in_ready), .in_ready(fifo_in_ready), .in_data(pick3),
-		.out_valid(fifo_out_valid), .out_ready(p_at_rsp_valid), .out_data(fifo_out_owner),
-		.count(fifo_cnt)
-	);
-	wire unused_ok = &{1'b0, fifo_cnt, unused_rdy1, unused_rdy2, unused_rdy3};
+	/* 8-entry FF-based ownership FIFO (zero $mem_v2, zero MemRd/MemIn, <= 6 cmos3) */
+	reg [8*KW-1:0] own_mem_v;
+	reg [2:0]      own_wp, own_rp, own_rp_b;
+	reg [8:0]      own_occ;
+	wire [2:0]     own_wp_n = {own_wp[2] ^ (own_wp[1] & own_wp[0]), own_wp[1] ^ own_wp[0], ~own_wp[0]};
+	wire [2:0]     own_rp_n = {own_rp[2] ^ (own_rp[1] & own_rp[0]), own_rp[1] ^ own_rp[0], ~own_rp[0]};
+	assign fifo_in_ready  = !own_occ[8];
+	assign fifo_out_valid = !own_occ[0];
+	assign fifo_out_owner = own_mem_v[own_rp_b*KW +: KW];
+
+	wire own_push   = pick_valid1 && out_in_ready && fifo_in_ready;
+	(* keep = "true" *) wire own_push_m = pick_valid1 && out_in_ready && fifo_in_ready;
+	wire own_pop    = p_at_rsp_valid && fifo_out_valid;
+
+	always @(posedge clk or negedge rst_fifo) begin
+		if (!rst_fifo) begin
+			own_wp   <= 3'd0;
+			own_rp   <= 3'd0;
+			own_rp_b <= 3'd0;
+			own_occ  <= 9'b000000001;
+		end else begin
+			if (own_push) own_wp   <= own_wp_n;
+			if (own_pop)  own_rp   <= own_rp_n;
+			if (own_pop)  own_rp_b <= own_rp_n;
+			if (own_push && !own_pop)
+				own_occ <= {own_occ[7:0], 1'b0};
+			else if (!own_push && own_pop)
+				own_occ <= {1'b0, own_occ[8:1]};
+		end
+	end
+	integer omi;
+	always @(posedge clk) begin
+		for (omi = 0; omi < 8; omi = omi + 1) begin
+			if (own_push_m && (own_wp == omi[2:0]))
+				own_mem_v[omi*KW +: KW] <= pick3;
+		end
+	end
+	wire unused_ok = &{1'b0, unused_rdy1, unused_rdy2, unused_rdy3};
 
 	/* Registered 1-cycle response fanout back to originating child (unconditional data) */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_rsp) begin
+		if (!rst_rsp) begin
 			c_at_rsp_valid <= {K{1'b0}};
-			c_at_old       <= 32'd0;
 			c_at_error     <= 1'b0;
 		end else begin
 			c_at_rsp_valid <= {K{1'b0}};
-			c_at_old       <= p_at_old;
 			c_at_error     <= p_at_error;
 			if (p_at_rsp_valid && fifo_out_valid)
 				c_at_rsp_valid[fifo_out_owner] <= 1'b1;
 		end
+	end
+	always @(posedge clk) begin
+		c_at_old <= p_at_old;
 	end
 endmodule
 

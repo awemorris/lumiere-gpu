@@ -81,24 +81,73 @@ module atg_mc_atom #(
 		CALC2 = 3'd6, WREQ = 3'd3, WWAIT = 3'd4;
 	localparam integer N_BE_SL = (LINE_BYTES + 7) / 8;
 
+	/* 2-level registered reset tree (FO <= 16 on rst_n and every tree node) */
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [3:0]  rst_s0_q;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [15:0] rst_s1_q;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 4'd0;
+		else
+			rst_s0_q <= 4'hF;
+	end
+
+	genvar gr_a;
+	generate
+		for (gr_a = 0; gr_a < 16; gr_a = gr_a + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_a / 4];
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_q[gr_a] <= 1'b0;
+				else
+					rst_s1_q[gr_a] <= 1'b1;
+			end
+		end
+	endgenerate
+
+	wire rst_fsm   = rst_s1_q[0];
+	wire rst_idle0 = rst_s1_q[1];
+	wire rst_idle1 = rst_s1_q[2];
+	wire rst_rw    = rst_s1_q[3];
+	wire rst_c1    = rst_s1_q[4];
+	wire rst_c2    = rst_s1_q[5];
+	wire rst_be    = rst_s1_q[6];
+	wire rst_wr    = rst_s1_q[7];
+	wire rst_ww    = rst_s1_q[8];
+	wire rst_rsp0  = rst_s1_q[9];
+	wire rst_old0  = rst_s1_q[10];
+	wire rst_old1  = rst_s1_q[11];
+
+	reg rst_rel_q;
+	always @(posedge clk or negedge rst_fsm) begin
+		if (!rst_fsm)
+			rst_rel_q <= 1'b0;
+		else
+			rst_rel_q <= 1'b1;
+	end
+
 	reg [2:0] st;
-	(* keep = "true", dont_touch = "true" *)
-	reg [11:0] st_idle_g;
-	(* keep = "true", dont_touch = "true" *)
-	reg [11:0] st_rwait_g;
-	(* keep = "true", dont_touch = "true" *)
-	reg [16:0] st_calc_g;
-	(* keep = "true", dont_touch = "true" *)
-	reg [7:0] st_calc2_g;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [21:0] st_idle_g;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [14:0] st_rwait_g;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [1:0] st_calc_g;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [11:0] st_calc2_g;
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_BE_SL-1:0] st_wreq_g;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg st_wreq_fsm_r;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [5:0] st_wwait_g;
-	(* keep = "true", dont_touch = "true" *)
-	reg [2:0] rreq_clr_r, st_calc_en_r, st_calc2_en_r;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [3:0] rreq_clr_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [2:0] st_calc_en_r, st_calc2_en_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg out_busy_r, out_req_valid_r, out_req_write_r;
 
 	reg [AW-1:0] rr, rk;
@@ -187,9 +236,9 @@ module atg_mc_atom #(
 	wire [AW-1:0] pg10 = pick_g[10*AW +: AW];
 	wire [AW-1:0] pg11 = pick_g[11*AW +: AW];
 	wire [AW-1:0] pg12 = pick_g[12*AW +: AW];
-	wire take_clr_idle = st_idle_g[10] && any;
-	wire take_commit   = st_idle_g[0] && any;
-	wire take_rk       = st_idle_g[9] && any;
+	wire take_clr_idle = st_idle_g[19] && any && rst_rel_q;
+	wire take_commit   = st_idle_g[0] && any && rst_rel_q;
+	wire take_rk       = st_idle_g[18] && any && rst_rel_q;
 	localparam integer ATOM_AW = ADDR_W - 2;
 	reg [ATOM_AW-1:0] pick_addr_rline_hi, pick_addr_rline_lo;
 	reg [WW-1:0] pick_rwi;
@@ -247,7 +296,7 @@ module atg_mc_atom #(
 	genvar g;
 	generate
 		for (g = 0; g < NATOM; g = g + 1) begin : g_ready
-			assign at_ready[g] = take_g[10] && (pg10 == g[AW-1:0]);
+			assign at_ready[g] = rst_rel_q && take_g[10] && (pg10 == g[AW-1:0]);
 		end
 	endgenerate
 
@@ -297,10 +346,8 @@ module atg_mc_atom #(
 		for (gbe = 0; gbe < N_BE_SL; gbe = gbe + 1) begin : g_rbe_sl
 			localparam integer B0 = gbe * 8;
 			localparam integer BW = (B0 + 8 <= LINE_BYTES) ? 8 : (LINE_BYTES - B0);
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
-					rbe[B0 +: BW] <= {BW{1'b0}};
-				else if (st_calc_be_g[gbe])
+			always @(posedge clk) begin
+				if (st_calc_be_g[gbe])
 					rbe[B0 +: BW] <= be_w[B0 +: BW];
 			end
 		end
@@ -361,204 +408,31 @@ module atg_mc_atom #(
 		end
 	endgenerate
 
-	wire [4:0] rwait_ok_g = st_rwait_g[4:0];
+	wire [7:0] rwait_ok_g = st_rwait_g[7:0];
 
 	reg [1:0] rstage;
 	integer ir;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_fsm) begin
+		if (!rst_fsm) begin
 			st <= IDLE;
-			st_idle_g <= 12'hFFF;
-			st_rwait_g <= 12'd0;
-			st_calc_g <= 17'd0;
-			st_calc_be_g <= {N_BE_SL{1'b0}};
-			st_calc2_g <= 8'd0;
-			st_wreq_g <= {N_BE_SL{1'b0}};
 			st_wreq_fsm_r <= 1'b0;
-			st_wwait_g <= 6'd0;
-			rreq_clr_r <= 3'd0;
-			st_calc_en_r <= 3'd0;
-			st_calc2_en_r <= 3'd0;
 			out_busy_r <= 1'b0;
 			out_req_valid_r <= 1'b0;
 			out_req_write_r <= 1'b0;
-			rr <= {AW{1'b0}};
-			rr_m <= {(2*AW){1'b0}};
-			rr_g <= {(16*AW){1'b0}};
-			rk <= {AW{1'b0}};
-			rstage <= 2'd0;
-			rop <= 4'd0;
-			rop_q <= 16'd0;
-			rwi_g <= {(4*WW){1'b0}};
-			rwi_be_copy <= {WW{1'b0}};
-			rwi_sl <= {(32*WW){1'b0}};
-			rline <= {LA_W{1'b0}};
-			ra_ar <= 32'd0;
-			ra_cmp <= 32'd0;
-			rb <= 32'd0;
-			rold_ar <= 32'd0;
-			rold_cmp <= 32'd0;
-			res_add_r <= 32'd0;
-			res_sub_r <= 32'd0;
-			res_and_r <= 32'd0;
-			res_or_r  <= 32'd0;
-			res_xor_r <= 32'd0;
-			cmp_gts_q <= 4'd0;
-			cmp_lts_q <= 4'd0;
-			cmp_gtu_q <= 4'd0;
-			cmp_ltu_q <= 4'd0;
-			cmp_cas_q <= 4'd0;
-			rword_new_0 <= 32'd0;
-			rword_new_1 <= 32'd0;
-			at_rsp_valid <= {NATOM{1'b0}};
-			at_old <= 32'd0;
 			at_error <= 1'b0;
 		end else begin
-			at_rsp_valid <= {NATOM{1'b0}};
-
-			/* Unconditional 2-level rwi and rr replication (fanout <= 8 per FF) */
-			rwi_g[WW +: WW]   <= rwi_g[0 +: WW];
-			rwi_g[2*WW +: WW] <= rwi_be_copy;
-			rwi_g[3*WW +: WW] <= rwi_be_copy;
-			for (ir = 0; ir < 32; ir = ir + 1)
-				rwi_sl[ir*WW +: WW] <= rwi_g[(ir / 8)*WW +: WW];
-			rr_m <= {2{rr}};
-			for (ir = 0; ir < 16; ir = ir + 1)
-				rr_g[ir*AW +: AW] <= rr_m[(ir / 8)*AW +: AW];
-
-			/* Sliced IDLE capture (bounded fanout <= 14 per st_idle_g bit) */
 			if (take_commit) begin
-				rr <= pg0;
 				st <= RREQ;
 				out_busy_r <= 1'b1;
 				out_req_valid_r <= 1'b1;
 				out_req_write_r <= 1'b0;
 			end
-			if (st_idle_g[0]) begin
-				rop_q[15:8] <= {2{pick_op_q}};
-				rwi_g[WW-1:0] <= badr_rwi[WW-1:0];
-				rwi_be_copy   <= badr_rwi[WW-1:0];
-			end
-			if (st_idle_g[1])
-				rline[LA_W-1:LA_W/2] <= badr_ext_hi[ADDR_W-1:LINE_SHIFT+LA_W/2];
-			if (st_idle_g[2])
-				rline[LA_W/2-1:0] <= badr_ext_lo[LINE_SHIFT+LA_W/2-1:LINE_SHIFT];
-			if (st_idle_g[11] && any)
-				rreq_clr_r <= 3'b111;
-			else
-				rreq_clr_r <= 3'd0;
-			if (st_idle_g[3])
-				ra_ar[13:0] <= pick_a_ar_lo[13:0];
-			if (st_idle_g[4]) begin
-				ra_ar[15:14] <= pick_a_ar_lo[15:14];
-				ra_ar[27:16] <= pick_a_ar_hi[27:16];
-			end
-			if (st_idle_g[5]) begin
-				ra_ar[31:28] <= pick_a_ar_hi[31:28];
-				ra_cmp[9:0] <= pick_a_cmp_lo[9:0];
-			end
-			if (st_idle_g[6]) begin
-				ra_cmp[15:10] <= pick_a_cmp_lo[15:10];
-				ra_cmp[23:16] <= pick_a_cmp_hi[23:16];
-			end
-			if (st_idle_g[7]) begin
-				ra_cmp[31:24] <= pick_a_cmp_hi[31:24];
-				rb[5:0] <= pick_b_lo[5:0];
-			end
-			if (st_idle_g[8]) begin
-				rb[15:6] <= pick_b_lo[15:6];
-				rb[19:16] <= pick_b_hi[19:16];
-			end
-			if (st_idle_g[9]) begin
-				rb[31:20] <= pick_b_hi[31:20];
-				rstage <= pick_stage;
-			end
-			if (st_idle_g[10]) begin
-				rop_q[7:0] <= {2{pick_op_q}};
-				rop <= pick_op;
-			end
-			if (take_rk)
-				rk <= pg12;
-			if (take_clr_idle)
-				st_idle_g <= 12'd0;
-
-			/* Sliced RWAIT rold capture (<= 13 FFs per rwait_ok_g bit) */
-			if (rwait_ok_g[0]) rold_ar[12:0]   <= rword[12:0];
-			if (rwait_ok_g[1]) rold_ar[25:13]  <= rword[25:13];
-			if (rwait_ok_g[2]) begin
-				rold_ar[31:26]  <= rword[31:26];
-				rold_cmp[6:0]   <= rword[6:0];
-			end
-			if (rwait_ok_g[3]) rold_cmp[19:7]  <= rword[19:7];
-			if (rwait_ok_g[4]) rold_cmp[31:20] <= rword[31:20];
-
-			/* Sliced CALC1 ALU & BE capture (<= 11 FFs per st_calc_g bit) */
-			if (st_calc_g[0])
-				res_add_r[10:0] <= as_add[10:0];
-			if (st_calc_g[1])
-				res_add_r[21:11] <= as_add[21:11];
-			if (st_calc_g[12])
-				res_add_r[31:22] <= as_add[31:22];
-			if (st_calc_g[2])
-				res_sub_r[10:0] <= as_sub[10:0];
-			if (st_calc_g[3])
-				res_sub_r[21:11] <= as_sub[21:11];
-			if (st_calc_g[13])
-				res_sub_r[31:22] <= as_sub[31:22];
-			if (st_calc_g[4])
-				res_and_r[10:0] <= rold_ar[10:0] & ra_ar[10:0];
-			if (st_calc_g[5])
-				res_and_r[21:11] <= rold_ar[21:11] & ra_ar[21:11];
-			if (st_calc_g[14])
-				res_and_r[31:22] <= rold_ar[31:22] & ra_ar[31:22];
-			if (st_calc_g[6])
-				res_or_r[10:0] <= rold_ar[10:0] | ra_ar[10:0];
-			if (st_calc_g[7])
-				res_or_r[21:11] <= rold_ar[21:11] | ra_ar[21:11];
-			if (st_calc_g[15])
-				res_or_r[31:22] <= rold_ar[31:22] | ra_ar[31:22];
-			if (st_calc_g[8])
-				res_xor_r[10:0] <= rold_ar[10:0] ^ ra_ar[10:0];
-			if (st_calc_g[9])
-				res_xor_r[21:11] <= rold_ar[21:11] ^ ra_ar[21:11];
-			if (st_calc_g[16])
-				res_xor_r[31:22] <= rold_ar[31:22] ^ ra_ar[31:22];
-			if (st_calc_g[10]) begin
-				cmp_gtu_q <= {4{cmp_gt_u}};
-				cmp_ltu_q <= {4{cmp_lt_u}};
-				cmp_cas_q <= {4{cmp_cas}};
-			end
-			if (st_calc_g[11]) begin
-				cmp_gts_q <= {4{cmp_gt_s}};
-				cmp_lts_q <= {4{cmp_lt_s}};
-			end
-
-			/* Sliced CALC2 write-word and at_old capture */
-			if (st_calc2_g[0])
-				rword_new_0[15:0] <= new_word[15:0];
-			if (st_calc2_g[1])
-				rword_new_0[31:16] <= new_word[31:16];
-			if (st_calc2_g[2])
-				rword_new_1[15:0] <= new_word[15:0];
-			if (st_calc2_g[3])
-				rword_new_1[31:16] <= new_word[31:16];
-			if (st_calc2_g[4])
-				at_old[7:0] <= rold_cmp[7:0];
-			if (st_calc2_g[5])
-				at_old[15:8] <= rold_cmp[15:8];
-			if (st_calc2_g[6])
-				at_old[23:16] <= rold_cmp[23:16];
-			if (st_calc2_g[7])
-				at_old[31:24] <= rold_cmp[31:24];
-
 			case (st)
 			IDLE: ;
 			RREQ: begin
-				st_rwait_g[11:5] <= 7'h7F;
 				if (req_ready) begin
 					st <= RWAIT;
 					out_req_valid_r <= 1'b0;
-					st_rwait_g[4:0] <= 5'h1F;
 				end
 			end
 			RWAIT: if (rsp_valid && !rsp_write) begin
@@ -589,85 +463,264 @@ module atg_mc_atom #(
 				out_req_write_r <= 1'b0;
 			end
 			endcase
-
-			/* Single-cycle decoupled control pulses keeping gate/port fanout <= 14 */
-			if (st_rwait_g[0] && rsp_valid && !rsp_write)
-				st_rwait_g[4:0] <= 5'd0;
-			if (st_calc_en_r[2] || st_idle_g[1])
-				st_rwait_g[11:5] <= 7'd0;
-
-			if (rreq_clr_r[0]) at_old[11:0]  <= 12'd0;
-			if (rreq_clr_r[1]) at_old[23:12] <= 12'd0;
-			if (rreq_clr_r[2]) at_old[31:24] <= 8'd0;
-
-			if (st_rwait_g[9] && rsp_valid && !rsp_write && !rsp_error)
-				st_calc_en_r <= 3'b111;
-			else
-				st_calc_en_r <= 3'd0;
-
-			if (st_calc_en_r[0]) begin
-				st_calc_g[8:0]  <= 9'd0;
-				st_calc2_g[3:0] <= 4'hF;
-				st_calc2_en_r[0] <= 1'b1;
-			end else begin
-				st_calc2_en_r[0] <= 1'b0;
-			end
-			if (st_calc_en_r[1]) begin
-				st_calc_g[16:9] <= 8'd0;
-				st_calc2_g[7:4] <= 4'hF;
-				st_calc2_en_r[1] <= 1'b1;
-			end else begin
-				st_calc2_en_r[1] <= 1'b0;
-			end
-			if (st_calc_en_r[2]) begin
-				st_calc_be_g     <= {N_BE_SL{1'b0}};
-				st_calc2_en_r[2] <= 1'b1;
-			end else begin
-				st_calc2_en_r[2] <= 1'b0;
-			end
-
-			if (st_calc2_en_r[0]) st_calc2_g[3:0] <= 4'd0;
-			if (st_calc2_en_r[1]) st_calc2_g[7:4] <= 4'd0;
-			if (st_calc2_en_r[2]) begin
-				st_wreq_g     <= {N_BE_SL{1'b1}};
-				st_wreq_fsm_r <= 1'b1;
-			end else begin
-				if (st_wwait_g[3]) st_wreq_g <= {N_BE_SL{1'b0}};
-				if (st_wreq_fsm_r && req_ready) st_wreq_fsm_r <= 1'b0;
-			end
-			if (st_wreq_fsm_r && req_ready)
-				st_wwait_g <= 6'h3F;
-
-			if (st_rwait_g[5])
-				st_calc_g[8:0] <= 9'h1FF;
-			if (st_rwait_g[6]) begin
-				st_calc_g[16:9] <= 8'hFF;
-				st_calc_be_g <= {N_BE_SL{1'b1}};
-			end
-			if (st_rwait_g[10] && rsp_valid && !rsp_write && rsp_error)
-				st_idle_g[5:0] <= 6'h3F;
-			if (st_rwait_g[11] && rsp_valid && !rsp_write && rsp_error)
-				st_idle_g[11:6] <= 6'h3F;
-			if (st_idle_g[0] && st_wwait_g[0])
-				st_wwait_g <= 6'd0;
 			if (st_wwait_g[0] && rsp_valid && rsp_write) begin
 				at_error <= rsp_error;
 				st <= IDLE;
 				out_busy_r <= 1'b0;
-				st_wwait_g <= 6'd0;
 			end
-			if (st_wwait_g[4] && rsp_valid && rsp_write)
-				st_idle_g[5:0] <= 6'h3F;
-			if (st_wwait_g[5] && rsp_valid && rsp_write)
-				st_idle_g[11:6] <= 6'h3F;
+			if (st_wreq_fsm_r && req_ready)
+				st_wreq_fsm_r <= 1'b0;
+			else if (st_calc2_en_r[2])
+				st_wreq_fsm_r <= 1'b1;
+		end
+	end
 
+	always @(posedge clk or negedge rst_idle0) begin
+		if (!rst_idle0)
+			st_idle_g[9:0] <= 10'h3FF;
+		else if (take_clr_idle)
+			st_idle_g[9:0] <= 10'd0;
+		else if ((st_rwait_g[13] && rsp_valid && !rsp_write && rsp_error) ||
+		         (st_wwait_g[4] && rsp_valid && rsp_write))
+			st_idle_g[9:0] <= 10'h3FF;
+	end
+
+	always @(posedge clk or negedge rst_idle1) begin
+		if (!rst_idle1)
+			st_idle_g[21:10] <= 12'hFFF;
+		else if (take_clr_idle)
+			st_idle_g[21:10] <= 12'd0;
+		else if ((st_rwait_g[13] && rsp_valid && !rsp_write && rsp_error) ||
+		         (st_wwait_g[5] && rsp_valid && rsp_write))
+			st_idle_g[21:10] <= 12'hFFF;
+	end
+
+	always @(posedge clk or negedge rst_rw) begin
+		if (!rst_rw) begin
+			st_rwait_g <= 15'd0;
+		end else begin
+			if (st == RREQ && req_ready)
+				st_rwait_g[7:0] <= 8'hFF;
+			else if (st_rwait_g[0] && rsp_valid && !rsp_write)
+				st_rwait_g[7:0] <= 8'd0;
+
+			if (st == RREQ)
+				st_rwait_g[14:8] <= 7'h7F;
+			else if (st_calc_en_r[2] || st_idle_g[1])
+				st_rwait_g[14:8] <= 7'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_c1) begin
+		if (!rst_c1) begin
+			st_calc_g    <= 2'd0;
+			st_calc_en_r <= 3'd0;
+		end else begin
+			if (st_rwait_g[12] && rsp_valid && !rsp_write && !rsp_error)
+				st_calc_en_r <= 3'b111;
+			else
+				st_calc_en_r <= 3'd0;
+
+			if (st_rwait_g[8])
+				st_calc_g <= 2'b11;
+			else if (st_calc_en_r[0])
+				st_calc_g <= 2'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_c2) begin
+		if (!rst_c2) begin
+			st_calc2_g    <= 12'd0;
+			st_calc2_en_r <= 3'd0;
+		end else begin
+			if (st_calc_en_r[0]) begin
+				st_calc2_g[5:0] <= 6'h3F;
+				st_calc2_en_r[0] <= 1'b1;
+			end else begin
+				if (st_calc2_en_r[0]) st_calc2_g[5:0] <= 6'd0;
+				st_calc2_en_r[0] <= 1'b0;
+			end
+			if (st_calc_en_r[1]) begin
+				st_calc2_g[11:6] <= 6'h3F;
+				st_calc2_en_r[1] <= 1'b1;
+			end else begin
+				if (st_calc2_en_r[1]) st_calc2_g[11:6] <= 6'd0;
+				st_calc2_en_r[1] <= 1'b0;
+			end
+			st_calc2_en_r[2] <= st_calc_en_r[2];
+		end
+	end
+
+	always @(posedge clk or negedge rst_be) begin
+		if (!rst_be)
+			st_calc_be_g <= {N_BE_SL{1'b0}};
+		else if (st_rwait_g[9])
+			st_calc_be_g <= {N_BE_SL{1'b1}};
+		else if (st_calc_en_r[2])
+			st_calc_be_g <= {N_BE_SL{1'b0}};
+	end
+
+	always @(posedge clk or negedge rst_wr) begin
+		if (!rst_wr) begin
+			st_wreq_g  <= {N_BE_SL{1'b0}};
+			rreq_clr_r <= 4'd0;
+		end else begin
+			if (st_calc2_en_r[2])
+				st_wreq_g <= {N_BE_SL{1'b1}};
+			else if (st_wwait_g[3])
+				st_wreq_g <= {N_BE_SL{1'b0}};
+
+			if (st_idle_g[19] && any)
+				rreq_clr_r <= 4'hF;
+			else
+				rreq_clr_r <= 4'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_ww) begin
+		if (!rst_ww)
+			st_wwait_g <= 6'd0;
+		else if (st_wreq_fsm_r && req_ready)
+			st_wwait_g <= 6'h3F;
+		else if ((st_idle_g[0] && st_wwait_g[0]) || (st_wwait_g[0] && rsp_valid && rsp_write))
+			st_wwait_g <= 6'd0;
+	end
+
+	always @(posedge clk or negedge rst_old0) begin
+		if (!rst_old0)
+			at_old[15:0] <= 16'd0;
+		else begin
+			if (rreq_clr_r[0]) at_old[7:0]  <= 8'd0;
+			if (rreq_clr_r[1]) at_old[15:8] <= 8'd0;
+			if (st_calc2_g[8])  at_old[7:0]  <= rold_cmp[7:0];
+			if (st_calc2_g[9])  at_old[15:8] <= rold_cmp[15:8];
+		end
+	end
+
+	always @(posedge clk or negedge rst_old1) begin
+		if (!rst_old1)
+			at_old[31:16] <= 16'd0;
+		else begin
+			if (rreq_clr_r[2]) at_old[23:16] <= 8'd0;
+			if (rreq_clr_r[3]) at_old[31:24] <= 8'd0;
+			if (st_calc2_g[10]) at_old[23:16] <= rold_cmp[23:16];
+			if (st_calc2_g[11]) at_old[31:24] <= rold_cmp[31:24];
+		end
+	end
+
+	always @(posedge clk) begin
+		/* Unconditional 2-level rwi and rr replication (fanout <= 8 per FF) */
+		rwi_g[WW +: WW]   <= rwi_g[0 +: WW];
+		rwi_g[2*WW +: WW] <= rwi_be_copy;
+		rwi_g[3*WW +: WW] <= rwi_be_copy;
+		for (ir = 0; ir < 32; ir = ir + 1)
+			rwi_sl[ir*WW +: WW] <= rwi_g[(ir / 8)*WW +: WW];
+		rr_m <= {2{rr}};
+		for (ir = 0; ir < 16; ir = ir + 1)
+			rr_g[ir*AW +: AW] <= rr_m[(ir / 8)*AW +: AW];
+
+		if (take_commit)
+			rr <= pg0;
+
+		/* Sliced IDLE capture (<= 8 FFs per st_idle_g bit -> FO <= 16) */
+		if (st_idle_g[0]) begin
+			rop_q[15:8] <= {2{pick_op_q}};
+		end
+		if (st_idle_g[1]) begin
+			rwi_g[WW-1:0] <= badr_rwi[WW-1:0];
+			rwi_be_copy   <= badr_rwi[WW-1:0];
+		end
+		if (st_idle_g[2])
+			rline[LA_W-1:LA_W-7] <= badr_ext_hi[ADDR_W-1:LINE_SHIFT+LA_W-7];
+		if (st_idle_g[20])
+			rline[LA_W-8:LA_W/2] <= badr_ext_hi[LINE_SHIFT+LA_W-8:LINE_SHIFT+LA_W/2];
+		if (st_idle_g[3])
+			rline[LA_W/2-1:7] <= badr_ext_lo[LINE_SHIFT+LA_W/2-1:LINE_SHIFT+7];
+		if (st_idle_g[21])
+			rline[6:0] <= badr_ext_lo[LINE_SHIFT+6:LINE_SHIFT];
+		if (st_idle_g[4])
+			ra_ar[7:0] <= pick_a_ar_lo[7:0];
+		if (st_idle_g[5])
+			ra_ar[15:8] <= pick_a_ar_lo[15:8];
+		if (st_idle_g[6])
+			ra_ar[23:16] <= pick_a_ar_hi[23:16];
+		if (st_idle_g[7])
+			ra_ar[31:24] <= pick_a_ar_hi[31:24];
+		if (st_idle_g[8])
+			ra_cmp[7:0] <= pick_a_cmp_lo[7:0];
+		if (st_idle_g[9])
+			ra_cmp[15:8] <= pick_a_cmp_lo[15:8];
+		if (st_idle_g[10])
+			ra_cmp[23:16] <= pick_a_cmp_hi[23:16];
+		if (st_idle_g[11])
+			ra_cmp[31:24] <= pick_a_cmp_hi[31:24];
+		if (st_idle_g[12])
+			rb[7:0] <= pick_b_lo[7:0];
+		if (st_idle_g[13])
+			rb[15:8] <= pick_b_lo[15:8];
+		if (st_idle_g[14])
+			rb[23:16] <= pick_b_hi[23:16];
+		if (st_idle_g[15])
+			rb[31:24] <= pick_b_hi[31:24];
+		if (st_idle_g[16]) begin
+			rstage <= pick_stage;
+			rop <= pick_op;
+		end
+		if (st_idle_g[17])
+			rop_q[7:0] <= {2{pick_op_q}};
+		if (take_rk)
+			rk <= pg12;
+
+		/* Sliced RWAIT rold capture (<= 8 FFs per rwait_ok_g bit -> FO <= 16) */
+		if (rwait_ok_g[0]) rold_ar[7:0]    <= rword[7:0];
+		if (rwait_ok_g[1]) rold_ar[15:8]   <= rword[15:8];
+		if (rwait_ok_g[2]) rold_ar[23:16]  <= rword[23:16];
+		if (rwait_ok_g[3]) rold_ar[31:24]  <= rword[31:24];
+		if (rwait_ok_g[4]) rold_cmp[7:0]   <= rword[7:0];
+		if (rwait_ok_g[5]) rold_cmp[15:8]  <= rword[15:8];
+		if (rwait_ok_g[6]) rold_cmp[23:16] <= rword[23:16];
+		if (rwait_ok_g[7]) rold_cmp[31:24] <= rword[31:24];
+
+		/* Unconditional CALC1 ALU capture (no enable mux -> <= 11 cmos3, zero FO) */
+		res_add_r <= as_add;
+		res_sub_r <= as_sub;
+		res_and_r <= rold_ar & ra_ar;
+		res_or_r  <= rold_ar | ra_ar;
+		res_xor_r <= rold_ar ^ ra_ar;
+
+		if (st_calc_g[0]) begin
+			cmp_gtu_q <= {4{cmp_gt_u}};
+			cmp_ltu_q <= {4{cmp_lt_u}};
+			cmp_cas_q <= {4{cmp_cas}};
+		end
+		if (st_calc_g[1]) begin
+			cmp_gts_q <= {4{cmp_gt_s}};
+			cmp_lts_q <= {4{cmp_lt_s}};
+		end
+
+		/* Sliced CALC2 write-word capture (<= 8 FFs per st_calc2_g bit -> FO <= 16) */
+		if (st_calc2_g[0]) rword_new_0[7:0]   <= new_word[7:0];
+		if (st_calc2_g[1]) rword_new_0[15:8]  <= new_word[15:8];
+		if (st_calc2_g[2]) rword_new_0[23:16] <= new_word[23:16];
+		if (st_calc2_g[3]) rword_new_0[31:24] <= new_word[31:24];
+		if (st_calc2_g[4]) rword_new_1[7:0]   <= new_word[7:0];
+		if (st_calc2_g[5]) rword_new_1[15:8]  <= new_word[15:8];
+		if (st_calc2_g[6]) rword_new_1[23:16] <= new_word[23:16];
+		if (st_calc2_g[7]) rword_new_1[31:24] <= new_word[31:24];
+	end
+
+	always @(posedge clk or negedge rst_rsp0) begin
+		if (!rst_rsp0) begin
+			at_rsp_valid <= {NATOM{1'b0}};
+		end else begin
+			at_rsp_valid <= {NATOM{1'b0}};
 			for (ir = 0; ir < NATOM; ir = ir + 1) begin
 				if (ir < 8) begin
-					if (((st_rwait_g[7] && rsp_valid && !rsp_write && rsp_error) ||
+					if (((st_rwait_g[10] && rsp_valid && !rsp_write && rsp_error) ||
 					     (st_wwait_g[1] && rsp_valid && rsp_write)) && (rk == ir[AW-1:0]))
 						at_rsp_valid[ir] <= 1'b1;
 				end else begin
-					if (((st_rwait_g[8] && rsp_valid && !rsp_write && rsp_error) ||
+					if (((st_rwait_g[11] && rsp_valid && !rsp_write && rsp_error) ||
 					     (st_wwait_g[2] && rsp_valid && rsp_write)) && (rk == ir[AW-1:0]))
 						at_rsp_valid[ir] <= 1'b1;
 				end

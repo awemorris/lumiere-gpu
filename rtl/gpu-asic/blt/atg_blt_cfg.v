@@ -28,7 +28,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_blt_cfg #(
 	parameter LINE_BYTES = 32,
 	parameter ENABLE_BLEND = 1,
@@ -72,36 +71,42 @@ module atg_blt_cfg #(
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 
+	/* verilator lint_off MULTIDRIVEN */
 	(* max_fanout = 16 *) reg [31:0] s_op;
 	(* max_fanout = 16 *) reg [31:0] s_dst_base, s_dst_base_hi, s_dst_stride, s_src_base, s_src_base_hi, s_src_stride, s_dst_xy, s_src_xy;
 	(* max_fanout = 16 *) reg [31:0] s_size, s_clip_min, s_clip_max, s_resolve;
 	(* max_fanout = 16 *) reg [31:0] s_src_slice, s_dst_slice, s_depth;
 	(* max_fanout = 16 *) reg [127:0] s_color;	/* COLOR, COLOR1-COLOR3 */
 	(* max_fanout = 16 *) reg [127:0] s_color_1;
-	(* max_fanout = 16 *) reg [127:0] s_color_2;
-	(* max_fanout = 16 *) reg [127:0] s_color_3;
+	/* verilator lint_on MULTIDRIVEN */
 
-	(* keep = "true", dont_touch = "true" *) wire rst_cfg_high = !rst_n;
+	wire [7:0] rst_s0_n;
+	wire [63:0] rst_s1_q;
+	genvar gr_c0, gr_c;
+	generate
+		for (gr_c0 = 0; gr_c0 < 8; gr_c0 = gr_c0 + 1) begin : g_rst_s0
+			atg_blt_inv u_rst_s0 (.a(rst_n), .y(rst_s0_n[gr_c0]));
+		end
+		for (gr_c = 0; gr_c < 64; gr_c = gr_c + 1) begin : g_rst_s1
+			atg_blt_inv u_rst_s1 (.a(rst_s0_n[gr_c / 8]), .y(rst_s1_q[gr_c]));
+		end
+	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) reg r_st_we_d0, r_st_we_d1, r_st_we_d2, r_st_we_d3, r_st_we_d4, r_st_we_d5;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] r_st_idx_d0, r_st_idx_d1, r_st_idx_d2, r_st_idx_d3, r_st_idx_d4, r_st_idx_d5;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_lo_buf0, r_c_lo_buf1;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_hi_buf0, r_c_hi_buf1;
+	(* keep = "true", dont_touch = "true" *) reg r_st_we_d0, r_st_we_d1, r_st_we_d2, r_st_we_d3, r_st_we_d4, r_st_we_d5, r_st_we_d6, r_st_we_d7;
+	(* keep = "true", dont_touch = "true" *) reg [8:0] r_st_idx_d0, r_st_idx_d1, r_st_idx_d2, r_st_idx_d3, r_st_idx_d4, r_st_idx_d5, r_st_idx_d6, r_st_idx_d7;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_lo_buf0, r_c_lo_buf1, r_c_lo_buf2, r_c_lo_buf3;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_hi_buf0, r_c_hi_buf1, r_c_hi_buf2, r_c_hi_buf3;
 	(* keep = "true", dont_touch = "true" *) reg r_op_we_d;
-	always @(posedge clk or posedge rst_cfg_high) begin
-		if (rst_cfg_high) begin
+	always @(posedge clk or negedge rst_s1_q[0]) begin
+		if (!rst_s1_q[0]) begin
 			r_st_we_d0  <= 1'b0;
 			r_st_we_d1  <= 1'b0;
 			r_st_we_d2  <= 1'b0;
 			r_st_we_d3  <= 1'b0;
 			r_st_we_d4  <= 1'b0;
 			r_st_we_d5  <= 1'b0;
-			r_st_idx_d0 <= 9'd0;
-			r_st_idx_d1 <= 9'd0;
-			r_st_idx_d2 <= 9'd0;
-			r_st_idx_d3 <= 9'd0;
-			r_st_idx_d4 <= 9'd0;
-			r_st_idx_d5 <= 9'd0;
+			r_st_we_d6  <= 1'b0;
+			r_st_we_d7  <= 1'b0;
 			r_op_we_d   <= 1'b0;
 		end else begin
 			r_st_we_d0  <= st_we;
@@ -110,20 +115,44 @@ module atg_blt_cfg #(
 			r_st_we_d3  <= st_we;
 			r_st_we_d4  <= st_we;
 			r_st_we_d5  <= st_we;
-			r_st_idx_d0 <= st_idx;
-			r_st_idx_d1 <= st_idx;
-			r_st_idx_d2 <= st_idx;
-			r_st_idx_d3 <= st_idx;
-			r_st_idx_d4 <= st_idx;
-			r_st_idx_d5 <= st_idx;
+			r_st_we_d6  <= st_we;
+			r_st_we_d7  <= st_we;
 			r_op_we_d   <= st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
 		end
+	end
+	always @(posedge clk or negedge rst_s1_q[1]) begin
+		if (!rst_s1_q[1]) r_st_idx_d0 <= 9'd0; else r_st_idx_d0 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[2]) begin
+		if (!rst_s1_q[2]) r_st_idx_d1 <= 9'd0; else r_st_idx_d1 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[3]) begin
+		if (!rst_s1_q[3]) r_st_idx_d2 <= 9'd0; else r_st_idx_d2 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[4]) begin
+		if (!rst_s1_q[4]) r_st_idx_d3 <= 9'd0; else r_st_idx_d3 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[5]) begin
+		if (!rst_s1_q[5]) r_st_idx_d4 <= 9'd0; else r_st_idx_d4 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[6]) begin
+		if (!rst_s1_q[6]) r_st_idx_d5 <= 9'd0; else r_st_idx_d5 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[59]) begin
+		if (!rst_s1_q[59]) r_st_idx_d6 <= 9'd0; else r_st_idx_d6 <= st_idx;
+	end
+	always @(posedge clk or negedge rst_s1_q[60]) begin
+		if (!rst_s1_q[60]) r_st_idx_d7 <= 9'd0; else r_st_idx_d7 <= st_idx;
 	end
 	always @(posedge clk) begin
 		r_c_lo_buf0 <= st_wdata[15:0];
 		r_c_lo_buf1 <= st_wdata[15:0];
+		r_c_lo_buf2 <= st_wdata[15:0];
+		r_c_lo_buf3 <= st_wdata[15:0];
 		r_c_hi_buf0 <= st_wdata[31:16];
 		r_c_hi_buf1 <= st_wdata[31:16];
+		r_c_hi_buf2 <= st_wdata[31:16];
+		r_c_hi_buf3 <= st_wdata[31:16];
 	end
 	/* Note: 0-cycle path only drives s_op[15:0] (<= 11 FFs -> idx_ok fanout <= 11). */
 	wire idx_ok_0 = st_we && (st_idx[8:5] == 4'd0);
@@ -141,103 +170,313 @@ module atg_blt_cfg #(
 	wire [31:0] st_wdata_a = st_wdata;
 	wire [31:0] st_wdata_b = st_wdata;
 	wire [31:0] st_wdata_c = st_wdata;
-	wire we_op_hi_d         = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_OP[4:0]);
-	wire we_dst_base_hi_d   = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
-	wire we_dst_stride_hi_d = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
-	wire we_src_base_hi_d   = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
-	wire we_src_stride_hi_d = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
-	wire we_src_slice_hi_d  = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
-	wire we_dst_slice_hi_d  = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
-	wire we_depth_hi_d      = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DEPTH[4:0]);
-	wire we_dst_xy_hi_d     = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_DST_XY[4:0]);
-	wire we_src_xy_hi_d     = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
-	wire we_size_hi_d       = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_SIZE[4:0]);
-	wire we_clip_min_hi_d   = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
-	wire we_clip_max_hi_d   = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
-	wire we_resolve_hi_d    = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
-	wire we_c0_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR[4:0]);
-	wire we_c1_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
-	wire we_c2_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR2[4:0]);
-	wire we_c3_lo_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
-	wire we_c0_hi_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR[4:0]);
-	wire we_c1_hi_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
-	wire we_c2_hi_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR2[4:0]);
-	wire we_c3_hi_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
-	wire we_dst_base_lo_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
-	wire we_dst_stride_lo_d = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
-	wire we_src_base_lo_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
-	wire we_src_stride_lo_d = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
-	wire we_src_slice_lo_d  = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
-	wire we_dst_slice_lo_d  = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
-	wire we_depth_lo_d      = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DEPTH[4:0]);
-	wire we_src_xy_lo_d     = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
-	wire we_resolve_lo_d    = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
-	wire we_dst_xy_lo_d     = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DST_XY[4:0]);
-	wire we_size_lo_d       = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_SIZE[4:0]);
-	wire we_clip_min_lo_d   = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
-	wire we_clip_max_lo_d   = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
+	wire we_op_hi0_d         = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_OP[4:0]);
+	wire we_op_hi1_d         = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_OP[4:0]);
+	wire we_dst_base_hi0_d   = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
+	wire we_dst_base_hi1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
+	wire we_dst_stride_hi0_d = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
+	wire we_dst_stride_hi1_d = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
+	wire we_src_base_hi0_d   = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
+	wire we_src_base_hi1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
+	wire we_src_stride_hi0_d = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
+	wire we_src_stride_hi1_d = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
+	wire we_src_slice_hi0_d  = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
+	wire we_src_slice_hi1_d  = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
+	wire we_dst_slice_hi0_d  = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
+	wire we_dst_slice_hi1_d  = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
+	wire we_depth_hi0_d      = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_DEPTH[4:0]);
+	wire we_depth_hi1_d      = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_DEPTH[4:0]);
+	wire we_dst_xy_hi0_d     = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_DST_XY[4:0]);
+	wire we_dst_xy_hi1_d     = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_DST_XY[4:0]);
+	wire we_src_xy_hi0_d     = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
+	wire we_src_xy_hi1_d     = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
+	wire we_size_hi0_d       = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_SIZE[4:0]);
+	wire we_size_hi1_d       = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_SIZE[4:0]);
+	wire we_clip_min_hi0_d   = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
+	wire we_clip_min_hi1_d   = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
+	wire we_clip_max_hi0_d   = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
+	wire we_clip_max_hi1_d   = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
+	wire we_resolve_hi0_d    = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
+	wire we_resolve_hi1_d    = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
+	wire we_c0_lo0_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR[4:0]);
+	wire we_c0_lo1_d         = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_COLOR[4:0]);
+	wire we_c1_lo0_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	wire we_c1_lo1_d         = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	wire we_c2_lo0_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR2[4:0]);
+	wire we_c2_lo1_d         = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_COLOR2[4:0]);
+	wire we_c3_lo0_d         = r_st_we_d2 && (r_st_idx_d2[8:5] == 4'd0) && (r_st_idx_d2[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	wire we_c3_lo1_d         = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	wire we_c0_hi0_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR[4:0]);
+	wire we_c0_hi1_d         = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_COLOR[4:0]);
+	wire we_c1_hi0_d         = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	wire we_c1_hi1_d         = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_COLOR1[4:0]);
+	wire we_c2_hi0_d         = r_st_we_d1 && (r_st_idx_d1[8:5] == 4'd0) && (r_st_idx_d1[4:0] == GHCI_S_BLT_COLOR2[4:0]);
+	wire we_c2_hi1_d         = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_COLOR2[4:0]);
+	wire we_c3_hi0_d         = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	wire we_c3_hi1_d         = r_st_we_d7 && (r_st_idx_d7[8:5] == 4'd0) && (r_st_idx_d7[4:0] == GHCI_S_BLT_COLOR3[4:0]);
+	wire we_dst_base_lo0_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
+	wire we_dst_base_lo1_d   = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DST_BASE[4:0]);
+	wire we_dst_stride_lo0_d = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
+	wire we_dst_stride_lo1_d = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DST_STRIDE[4:0]);
+	wire we_src_base_lo0_d   = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
+	wire we_src_base_lo1_d   = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_SRC_BASE[4:0]);
+	wire we_src_stride_lo0_d = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
+	wire we_src_stride_lo1_d = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_SRC_STRIDE[4:0]);
+	wire we_src_slice_lo0_d  = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
+	wire we_src_slice_lo1_d  = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_SRC_SLICE[4:0]);
+	wire we_dst_slice_lo0_d  = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
+	wire we_dst_slice_lo1_d  = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DST_SLICE[4:0]);
+	wire we_depth_lo0_d      = r_st_we_d3 && (r_st_idx_d3[8:5] == 4'd0) && (r_st_idx_d3[4:0] == GHCI_S_BLT_DEPTH[4:0]);
+	wire we_depth_lo1_d      = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DEPTH[4:0]);
+	wire we_src_xy_lo0_d     = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
+	wire we_src_xy_lo1_d     = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_SRC_XY[4:0]);
+	wire we_resolve_lo0_d    = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
+	wire we_resolve_lo1_d    = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_RESOLVE[4:0]);
+	wire we_dst_xy_lo0_d     = r_st_we_d4 && (r_st_idx_d4[8:5] == 4'd0) && (r_st_idx_d4[4:0] == GHCI_S_BLT_DST_XY[4:0]);
+	wire we_dst_xy_lo1_d     = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_DST_XY[4:0]);
+	wire we_size_lo0_d       = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_SIZE[4:0]);
+	wire we_size_lo1_d       = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_SIZE[4:0]);
+	wire we_clip_min_lo0_d   = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
+	wire we_clip_min_lo1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
+	wire we_clip_max_lo0_d   = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
+	wire we_clip_max_lo1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
 
-	wire we_op_lo = st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
+	wire we_dst_base_hi0_lo_d  = r_st_we_d4 && (r_st_idx_d4 == GHCI_S_BLT_DST_BASE_HI);
+	wire we_dst_base_hi1_lo_d  = r_st_we_d5 && (r_st_idx_d5 == GHCI_S_BLT_DST_BASE_HI);
+	wire we_dst_base_hi0_hi_d  = r_st_we_d6 && (r_st_idx_d6 == GHCI_S_BLT_DST_BASE_HI);
+	wire we_dst_base_hi1_hi_d  = r_st_we_d7 && (r_st_idx_d7 == GHCI_S_BLT_DST_BASE_HI);
+	wire we_src_base_hi0_lo_d  = r_st_we_d4 && (r_st_idx_d4 == GHCI_S_BLT_SRC_BASE_HI);
+	wire we_src_base_hi1_lo_d  = r_st_we_d5 && (r_st_idx_d5 == GHCI_S_BLT_SRC_BASE_HI);
+	wire we_src_base_hi0_hi_d  = r_st_we_d6 && (r_st_idx_d6 == GHCI_S_BLT_SRC_BASE_HI);
+	wire we_src_base_hi1_hi_d  = r_st_we_d7 && (r_st_idx_d7 == GHCI_S_BLT_SRC_BASE_HI);
 
-	always @(posedge clk or posedge rst_cfg_high) begin
-		if (rst_cfg_high) begin
-			s_op <= 32'd0;
-			s_dst_base <= 32'd0;
-			s_dst_stride <= 32'd0;
-			s_src_base <= 32'd0;
-			s_src_stride <= 32'd0;
-			s_src_slice <= 32'd0;
-			s_dst_slice <= 32'd0;
-			s_depth <= 32'd1;
-			s_dst_xy <= 32'd0;
-			s_src_xy <= 32'd0;
-			s_size <= 32'd0;
-			s_color <= 128'd0;
-			s_color_1 <= 128'd0;
-			s_clip_min <= 32'd0;
-			s_clip_max <= 32'd0;
-			s_resolve <= 32'd0;
-		end else begin
-			if (we_op_lo) s_op[15:0] <= st_wdata[15:0];
-			if (we_op_hi_d) s_op[31:16] <= r_c_hi_buf0;
-			if (we_dst_base_lo_d) s_dst_base[15:0] <= r_c_lo_buf0;
-			if (we_dst_base_hi_d) s_dst_base[31:16] <= r_c_hi_buf0;
-			if (we_dst_stride_lo_d) s_dst_stride[15:0] <= r_c_lo_buf0;
-			if (we_dst_stride_hi_d) s_dst_stride[31:16] <= r_c_hi_buf0;
-			if (we_src_base_lo_d) s_src_base[15:0] <= r_c_lo_buf0;
-			if (we_src_base_hi_d) s_src_base[31:16] <= r_c_hi_buf0;
-			if (we_src_stride_lo_d) s_src_stride[15:0] <= r_c_lo_buf0;
-			if (we_src_stride_hi_d) s_src_stride[31:16] <= r_c_hi_buf0;
-			if (we_src_slice_lo_d) s_src_slice[15:0] <= r_c_lo_buf0;
-			if (we_src_slice_hi_d) s_src_slice[31:16] <= r_c_hi_buf0;
-			if (we_dst_slice_lo_d) s_dst_slice[15:0] <= r_c_lo_buf0;
-			if (we_dst_slice_hi_d) s_dst_slice[31:16] <= r_c_hi_buf0;
-			if (we_depth_lo_d) s_depth[15:0] <= r_c_lo_buf0;
-			if (we_depth_hi_d) s_depth[31:16] <= r_c_hi_buf0;
-			if (we_dst_xy_lo_d) s_dst_xy[15:0] <= r_c_lo_buf1;
-			if (we_dst_xy_hi_d) s_dst_xy[31:16] <= r_c_hi_buf1;
-			if (we_src_xy_lo_d) s_src_xy[15:0] <= r_c_lo_buf0;
-			if (we_src_xy_hi_d) s_src_xy[31:16] <= r_c_hi_buf1;
-			if (we_size_lo_d) s_size[15:0] <= r_c_lo_buf1;
-			if (we_size_hi_d) s_size[31:16] <= r_c_hi_buf1;
-			if (we_clip_min_lo_d) s_clip_min[15:0] <= r_c_lo_buf1;
-			if (we_clip_min_hi_d) s_clip_min[31:16] <= r_c_hi_buf1;
-			if (we_clip_max_lo_d) s_clip_max[15:0] <= r_c_lo_buf1;
-			if (we_clip_max_hi_d) s_clip_max[31:16] <= r_c_hi_buf1;
-			if (we_resolve_lo_d) s_resolve[15:0] <= r_c_lo_buf0;
-			if (we_resolve_hi_d) s_resolve[31:16] <= r_c_hi_buf1;
+	wire st_we_n;
+	atg_blt_inv u_cfg_swe_inv (.a(st_we), .y(st_we_n));
+	wire we_op_lo0 =  st_we   && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
+	wire we_op_lo1 = !st_we_n && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_OP[4:0]);
 
-			if (we_c0_lo_d) s_color[15:0]    <= r_c_lo_buf1;
-			if (we_c0_hi_d) s_color[31:16]   <= r_c_hi_buf0;
-			if (we_c1_lo_d) s_color[47:32]   <= r_c_lo_buf1;
-			if (we_c1_hi_d) s_color[63:48]   <= r_c_hi_buf0;
-			if (we_c2_lo_d) s_color[79:64]   <= r_c_lo_buf1;
-			if (we_c2_hi_d) s_color[95:80]   <= r_c_hi_buf0;
-			if (we_c3_lo_d) s_color[111:96]  <= r_c_lo_buf1;
-			if (we_c3_hi_d) s_color[127:112] <= r_c_hi_buf0;
-			s_color_1 <= s_color;
+	always @(posedge clk or negedge rst_s1_q[7]) begin
+		if (!rst_s1_q[7]) s_op[15:0] <= 16'd0;
+		else begin
+			if (we_op_lo0) s_op[7:0]  <= st_wdata[7:0];
+			if (we_op_lo1) s_op[15:8] <= st_wdata[15:8];
 		end
 	end
+	always @(posedge clk or negedge rst_s1_q[8]) begin
+		if (!rst_s1_q[8]) s_op[31:16] <= 16'd0;
+		else begin
+			if (we_op_hi0_d) s_op[23:16] <= r_c_hi_buf0[7:0];
+			if (we_op_hi1_d) s_op[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[9]) begin
+		if (!rst_s1_q[9]) s_dst_base[15:0] <= 16'd0;
+		else begin
+			if (we_dst_base_lo0_d) s_dst_base[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_dst_base_lo1_d) s_dst_base[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[10]) begin
+		if (!rst_s1_q[10]) s_dst_base[31:16] <= 16'd0;
+		else begin
+			if (we_dst_base_hi0_d) s_dst_base[23:16] <= r_c_hi_buf0[7:0];
+			if (we_dst_base_hi1_d) s_dst_base[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[11]) begin
+		if (!rst_s1_q[11]) s_dst_stride[15:0] <= 16'd0;
+		else begin
+			if (we_dst_stride_lo0_d) s_dst_stride[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_dst_stride_lo1_d) s_dst_stride[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[12]) begin
+		if (!rst_s1_q[12]) s_dst_stride[31:16] <= 16'd0;
+		else begin
+			if (we_dst_stride_hi0_d) s_dst_stride[23:16] <= r_c_hi_buf0[7:0];
+			if (we_dst_stride_hi1_d) s_dst_stride[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[13]) begin
+		if (!rst_s1_q[13]) s_src_base[15:0] <= 16'd0;
+		else begin
+			if (we_src_base_lo0_d) s_src_base[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_src_base_lo1_d) s_src_base[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[14]) begin
+		if (!rst_s1_q[14]) s_src_base[31:16] <= 16'd0;
+		else begin
+			if (we_src_base_hi0_d) s_src_base[23:16] <= r_c_hi_buf0[7:0];
+			if (we_src_base_hi1_d) s_src_base[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[15]) begin
+		if (!rst_s1_q[15]) s_src_stride[15:0] <= 16'd0;
+		else begin
+			if (we_src_stride_lo0_d) s_src_stride[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_src_stride_lo1_d) s_src_stride[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[16]) begin
+		if (!rst_s1_q[16]) s_src_stride[31:16] <= 16'd0;
+		else begin
+			if (we_src_stride_hi0_d) s_src_stride[23:16] <= r_c_hi_buf0[7:0];
+			if (we_src_stride_hi1_d) s_src_stride[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[17]) begin
+		if (!rst_s1_q[17]) s_src_slice[15:0] <= 16'd0;
+		else begin
+			if (we_src_slice_lo0_d) s_src_slice[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_src_slice_lo1_d) s_src_slice[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[18]) begin
+		if (!rst_s1_q[18]) s_src_slice[31:16] <= 16'd0;
+		else begin
+			if (we_src_slice_hi0_d) s_src_slice[23:16] <= r_c_hi_buf0[7:0];
+			if (we_src_slice_hi1_d) s_src_slice[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[19]) begin
+		if (!rst_s1_q[19]) s_dst_slice[15:0] <= 16'd0;
+		else begin
+			if (we_dst_slice_lo0_d) s_dst_slice[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_dst_slice_lo1_d) s_dst_slice[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[20]) begin
+		if (!rst_s1_q[20]) s_dst_slice[31:16] <= 16'd0;
+		else begin
+			if (we_dst_slice_hi0_d) s_dst_slice[23:16] <= r_c_hi_buf0[7:0];
+			if (we_dst_slice_hi1_d) s_dst_slice[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[21]) begin
+		if (!rst_s1_q[21]) s_depth[15:0] <= 16'd1;
+		else begin
+			if (we_depth_lo0_d) s_depth[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_depth_lo1_d) s_depth[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[22]) begin
+		if (!rst_s1_q[22]) s_depth[31:16] <= 16'd0;
+		else begin
+			if (we_depth_hi0_d) s_depth[23:16] <= r_c_hi_buf0[7:0];
+			if (we_depth_hi1_d) s_depth[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[23]) begin
+		if (!rst_s1_q[23]) s_dst_xy[15:0] <= 16'd0;
+		else begin
+			if (we_dst_xy_lo0_d) s_dst_xy[7:0]  <= r_c_lo_buf1[7:0];
+			if (we_dst_xy_lo1_d) s_dst_xy[15:8] <= r_c_lo_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[24]) begin
+		if (!rst_s1_q[24]) s_dst_xy[31:16] <= 16'd0;
+		else begin
+			if (we_dst_xy_hi0_d) s_dst_xy[23:16] <= r_c_hi_buf1[7:0];
+			if (we_dst_xy_hi1_d) s_dst_xy[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[25]) begin
+		if (!rst_s1_q[25]) s_src_xy[15:0] <= 16'd0;
+		else begin
+			if (we_src_xy_lo0_d) s_src_xy[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_src_xy_lo1_d) s_src_xy[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[26]) begin
+		if (!rst_s1_q[26]) s_src_xy[31:16] <= 16'd0;
+		else begin
+			if (we_src_xy_hi0_d) s_src_xy[23:16] <= r_c_hi_buf1[7:0];
+			if (we_src_xy_hi1_d) s_src_xy[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[27]) begin
+		if (!rst_s1_q[27]) s_size[15:0] <= 16'd0;
+		else begin
+			if (we_size_lo0_d) s_size[7:0]  <= r_c_lo_buf1[7:0];
+			if (we_size_lo1_d) s_size[15:8] <= r_c_lo_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[28]) begin
+		if (!rst_s1_q[28]) s_size[31:16] <= 16'd0;
+		else begin
+			if (we_size_hi0_d) s_size[23:16] <= r_c_hi_buf1[7:0];
+			if (we_size_hi1_d) s_size[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[29]) begin
+		if (!rst_s1_q[29]) s_clip_min[15:0] <= 16'd0;
+		else begin
+			if (we_clip_min_lo0_d) s_clip_min[7:0]  <= r_c_lo_buf1[7:0];
+			if (we_clip_min_lo1_d) s_clip_min[15:8] <= r_c_lo_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[30]) begin
+		if (!rst_s1_q[30]) s_clip_min[31:16] <= 16'd0;
+		else begin
+			if (we_clip_min_hi0_d) s_clip_min[23:16] <= r_c_hi_buf1[7:0];
+			if (we_clip_min_hi1_d) s_clip_min[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[31]) begin
+		if (!rst_s1_q[31]) s_clip_max[15:0] <= 16'd0;
+		else begin
+			if (we_clip_max_lo0_d) s_clip_max[7:0]  <= r_c_lo_buf1[7:0];
+			if (we_clip_max_lo1_d) s_clip_max[15:8] <= r_c_lo_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[32]) begin
+		if (!rst_s1_q[32]) s_clip_max[31:16] <= 16'd0;
+		else begin
+			if (we_clip_max_hi0_d) s_clip_max[23:16] <= r_c_hi_buf1[7:0];
+			if (we_clip_max_hi1_d) s_clip_max[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[33]) begin
+		if (!rst_s1_q[33]) s_resolve[15:0] <= 16'd0;
+		else begin
+			if (we_resolve_lo0_d) s_resolve[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_resolve_lo1_d) s_resolve[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[34]) begin
+		if (!rst_s1_q[34]) s_resolve[31:16] <= 16'd0;
+		else begin
+			if (we_resolve_hi0_d) s_resolve[23:16] <= r_c_hi_buf1[7:0];
+			if (we_resolve_hi1_d) s_resolve[31:24] <= r_c_hi_buf3[15:8];
+		end
+	end
+	genvar gc_r;
+	generate
+		for (gc_r = 0; gc_r < 8; gc_r = gc_r + 1) begin : g_col_rst
+			wire we_c_lo0_w = (gc_r == 0) ? we_c0_lo0_d : (gc_r == 2) ? we_c1_lo0_d : (gc_r == 4) ? we_c2_lo0_d : we_c3_lo0_d;
+			wire we_c_lo1_w = (gc_r == 0) ? we_c0_lo1_d : (gc_r == 2) ? we_c1_lo1_d : (gc_r == 4) ? we_c2_lo1_d : we_c3_lo1_d;
+			wire we_c_hi0_w = (gc_r == 1) ? we_c0_hi0_d : (gc_r == 3) ? we_c1_hi0_d : (gc_r == 5) ? we_c2_hi0_d : we_c3_hi0_d;
+			wire we_c_hi1_w = (gc_r == 1) ? we_c0_hi1_d : (gc_r == 3) ? we_c1_hi1_d : (gc_r == 5) ? we_c2_hi1_d : we_c3_hi1_d;
+			always @(posedge clk or negedge rst_s1_q[35 + gc_r]) begin
+				if (!rst_s1_q[35 + gc_r]) begin
+					s_color[gc_r*16 +: 16] <= 16'd0;
+				end else if (gc_r % 2 == 0) begin
+					if (we_c_lo0_w) s_color[gc_r*16 +: 8]     <= r_c_lo_buf1[7:0];
+					if (we_c_lo1_w) s_color[gc_r*16 + 8 +: 8] <= r_c_lo_buf3[15:8];
+				end else begin
+					if (we_c_hi0_w) s_color[gc_r*16 +: 8]     <= r_c_hi_buf0[7:0];
+					if (we_c_hi1_w) s_color[gc_r*16 + 8 +: 8] <= r_c_hi_buf2[15:8];
+				end
+			end
+			always @(posedge clk or negedge rst_s1_q[43 + gc_r]) begin
+				if (!rst_s1_q[43 + gc_r])
+					s_color_1[gc_r*16 +: 16] <= 16'd0;
+				else
+					s_color_1[gc_r*16 +: 16] <= s_color[gc_r*16 +: 16];
+			end
+		end
+	endgenerate
 
 	/* The operation, its pixel size and whether the engine does it. */
 	assign op = s_op[1:0];
@@ -247,6 +486,8 @@ module atg_blt_cfg #(
 	assign rev = s_op[GHCI_BLT_OP_REVERSE];
 	assign keep = s_op[GHCI_BLT_OP_KEEP +: 4];
 	wire p128 = s_op[GHCI_BLT_OP_PS128];
+	wire p128_n;
+	atg_blt_inv u_cfg_p128_inv (.a(p128), .y(p128_n));
 	wire [1:0] bpp = s_op[9:8];
 	wire [2:0] psl_raw = p128 ? 3'd4 : bpp == 2'd0 ? 3'd2 : bpp == 2'd1 ? 3'd1 : bpp == 2'd2 ? 3'd3 : 3'd0;
 	wire [2:0] psl_int;
@@ -257,7 +498,7 @@ module atg_blt_cfg #(
 	wire blend_in = s_op[GHCI_BLT_OP_BLEND];
 	wire rev_in = s_op[GHCI_BLT_OP_REVERSE];
 	wire [3:0] keep_in = s_op[GHCI_BLT_OP_KEEP +: 4];
-	wire p128_in = s_op[GHCI_BLT_OP_PS128];
+	wire p128_in = !p128_n;
 	wire [1:0] bpp_in = s_op[9:8];
 	wire [2:0] psl_in = p128_in ? 3'd4 : bpp_in == 2'd0 ? 3'd2 : bpp_in == 2'd1 ? 3'd1 : bpp_in == 2'd2 ? 3'd3 : 3'd0;
 	wire tiled_in = op_in == GHCI_BLT_TILE || op_in == GHCI_BLT_UNTILE;
@@ -269,8 +510,8 @@ module atg_blt_cfg #(
 		!(keep_in != 4'd0 && (tiled_in || blend_in || psl_in != 3'd2));
 
 	(* max_fanout = 16 *) reg r_op_ok;
-	always @(posedge clk or posedge rst_cfg_high) begin
-		if (rst_cfg_high) begin
+	always @(posedge clk or negedge rst_s1_q[51]) begin
+		if (!rst_s1_q[51]) begin
 			r_op_ok <= 1'b1;
 		end else if (r_op_we_d) begin
 			r_op_ok <= op_ok_in;
@@ -281,8 +522,12 @@ module atg_blt_cfg #(
 
 	/* The clipped rectangle. */
 	(* keep = "true", dont_touch = "true" *) reg [8:0] r_clip_en;
-	always @(posedge clk) begin
-		r_clip_en <= {9{s_clip_max != 32'd0}};
+	always @(posedge clk or negedge rst_s1_q[50]) begin
+		if (!rst_s1_q[50]) begin
+			r_clip_en <= 9'd0;
+		end else if (we_clip_max_lo0_d) begin
+			r_clip_en <= {9{(r_c_lo_buf1 != 16'd0) || (r_c_hi_buf1 != 16'd0)}};
+		end
 	end
 	assign dx = {1'b0, s_dst_xy[15:0]};
 	assign dy = {1'b0, s_dst_xy[31:16]};
@@ -293,14 +538,21 @@ module atg_blt_cfg #(
 	am_add #(.W(17)) a_dye (.a(dy), .b({1'b0, s_size[31:16]}), .ci(1'b0), .s(dy_end), .co(end_co_unused[1]));
 
 	(* max_fanout = 16 *) reg [16:0] r_dx_end, r_dy_end;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r_dx_end <= 17'd0;
-			r_dy_end <= 17'd0;
-		end else begin
-			r_dx_end <= dx_end;
-			r_dy_end <= dy_end;
-		end
+	always @(posedge clk or negedge rst_s1_q[52]) begin
+		if (!rst_s1_q[52]) r_dx_end[8:0]  <= 9'd0;
+		else               r_dx_end[8:0]  <= dx_end[8:0];
+	end
+	always @(posedge clk or negedge rst_s1_q[61]) begin
+		if (!rst_s1_q[61]) r_dx_end[16:9] <= 8'd0;
+		else               r_dx_end[16:9] <= dx_end[16:9];
+	end
+	always @(posedge clk or negedge rst_s1_q[53]) begin
+		if (!rst_s1_q[53]) r_dy_end[8:0]  <= 9'd0;
+		else               r_dy_end[8:0]  <= dy_end[8:0];
+	end
+	always @(posedge clk or negedge rst_s1_q[62]) begin
+		if (!rst_s1_q[62]) r_dy_end[16:9] <= 8'd0;
+		else               r_dy_end[16:9] <= dy_end[16:9];
 	end
 
 	wire [16:0] cx0 = {1'b0, s_clip_min[15:0]};
@@ -364,8 +616,8 @@ module atg_blt_cfg #(
 		!p128_in && (bpp_in == 2'd1),
 		!p128_in && (bpp_in == 2'd3)
 	};
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_s1_q[54]) begin
+		if (!rst_s1_q[54]) begin
 			r_ps_oh_root <= 5'b00100;
 		end else if (r_op_we_d) begin
 			r_ps_oh_root <= ps_oh_in;
@@ -381,13 +633,32 @@ module atg_blt_cfg #(
 	end
 	wire [3:0] low_base = 4'b0000;
 	wire [31:0] mask = ~low;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			s_dst_base_hi <= 32'd0;
-			s_src_base_hi <= 32'd0;
-		end else if (st_we) begin
-			if (st_idx == GHCI_S_BLT_DST_BASE_HI) s_dst_base_hi <= st_wdata;
-			if (st_idx == GHCI_S_BLT_SRC_BASE_HI) s_src_base_hi <= st_wdata;
+	always @(posedge clk or negedge rst_s1_q[55]) begin
+		if (!rst_s1_q[55]) s_dst_base_hi[15:0] <= 16'd0;
+		else begin
+			if (we_dst_base_hi0_lo_d) s_dst_base_hi[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_dst_base_hi1_lo_d) s_dst_base_hi[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[57]) begin
+		if (!rst_s1_q[57]) s_dst_base_hi[31:16] <= 16'd0;
+		else begin
+			if (we_dst_base_hi0_hi_d) s_dst_base_hi[23:16] <= r_c_hi_buf0[7:0];
+			if (we_dst_base_hi1_hi_d) s_dst_base_hi[31:24] <= r_c_hi_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[56]) begin
+		if (!rst_s1_q[56]) s_src_base_hi[15:0] <= 16'd0;
+		else begin
+			if (we_src_base_hi0_lo_d) s_src_base_hi[7:0]  <= r_c_lo_buf0[7:0];
+			if (we_src_base_hi1_lo_d) s_src_base_hi[15:8] <= r_c_lo_buf2[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[58]) begin
+		if (!rst_s1_q[58]) s_src_base_hi[31:16] <= 16'd0;
+		else begin
+			if (we_src_base_hi0_hi_d) s_src_base_hi[23:16] <= r_c_hi_buf0[7:0];
+			if (we_src_base_hi1_hi_d) s_src_base_hi[31:24] <= r_c_hi_buf2[15:8];
 		end
 	end
 
@@ -444,7 +715,7 @@ module atg_blt_cfg #(
 	endgenerate
 
 	wire unused_ok = &{1'b0, s_op[31:20], s_op[15:14], s_op[11:10], s_op[7:5], s_op[3],
-		s_resolve[31:9], end_co_unused, s_depth[31:16], s_color_2, s_color_3};
+		s_resolve[31:9], end_co_unused, s_depth[31:16], rst_s1_q[63]};
 endmodule
 
 `default_nettype wire

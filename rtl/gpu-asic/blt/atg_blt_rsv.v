@@ -725,9 +725,11 @@ module atg_blt_rsv #(
 			S_RSTEP:
 				if (fail)
 					state <= S_DRAIN;
-				else begin
+				else if (!r_row_add && d_idle && s_idle) begin
 					state <= S_RCALC;
 					r_st_rcalc_sl <= 3'h7;
+				end else begin
+					r_st_rstep_sl <= 3'h7;
 				end
 			S_DRAIN:
 				if ((px_idle || fail) && !q_valid && rd_out == {(DEPTH_LOG2 + 1){1'b0}} &&

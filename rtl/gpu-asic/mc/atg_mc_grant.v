@@ -53,41 +53,38 @@ module atg_mc_grant #(
 	reg [NGRANT*33-1:0] e_limit;
 
 	/* 2-stage registered write port: s0 decodes entry (8 FFs), s1 replicates enables, s2 writes CAM */
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [NGRANT-1:0]   we_ent_r;
-	(* keep = "true", dont_touch = "true" *)
-	reg [NGRANT-1:0]   we_ctl_r, we_b0_r, we_b1_r, we_l0_r, we_l1_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [NGRANT-1:0]   we_ctl_a_r, we_ctl_b_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [NGRANT-1:0]   we_b0_a_r, we_b0_b_r, we_b0_c_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [NGRANT-1:0]   we_b1_a_r, we_b1_b_r, we_b1_c_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [NGRANT-1:0]   we_l0_a_r, we_l0_b_r, we_l0_c_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [NGRANT-1:0]   we_l1_a_r, we_l1_b_r, we_l1_c_r;
 	reg [73:0] w_data_s0;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_WGRP*74-1:0] w_data_r;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_LGRP-1:0]  flush_r;
 
 	integer gi;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			we_ent_r <= {NGRANT{1'b0}};
-			we_ctl_r <= {NGRANT{1'b0}};
-			we_b0_r  <= {NGRANT{1'b0}};
-			we_b1_r  <= {NGRANT{1'b0}};
-			we_l0_r  <= {NGRANT{1'b0}};
-			we_l1_r  <= {NGRANT{1'b0}};
-			w_data_s0 <= 74'd0;
-			w_data_r <= {(N_WGRP*74){1'b0}};
-			flush_r  <= {N_LGRP{1'b0}};
 		end else begin
-			flush_r   <= {N_LGRP{flush}};
-			w_data_s0 <= w_data;
-			w_data_r  <= {N_WGRP{w_data_s0}};
-			for (gi = 0; gi < NGRANT; gi = gi + 1) begin
+			for (gi = 0; gi < NGRANT; gi = gi + 1)
 				we_ent_r[gi] <= w_valid && (w_idx == gi[IDX_W-1:0]);
-				we_ctl_r[gi] <= we_ent_r[gi];
-				we_b0_r[gi]  <= we_ent_r[gi];
-				we_b1_r[gi]  <= we_ent_r[gi];
-				we_l0_r[gi]  <= we_ent_r[gi];
-				we_l1_r[gi]  <= we_ent_r[gi];
-			end
 		end
+	end
+
+	always @(posedge clk) begin
+		flush_r   <= {N_LGRP{flush}};
+		w_data_s0 <= w_data;
+		w_data_r  <= {N_WGRP{w_data_s0}};
 	end
 
 	genvar ge;
@@ -95,62 +92,88 @@ module atg_mc_grant #(
 		for (ge = 0; ge < NGRANT; ge = ge + 1) begin : g_wr_ent
 			wire [73:0] wd_w = w_data_r[ge*74 +: 74];
 
+			always @(posedge clk) begin
+				we_ctl_a_r[ge] <= we_ent_r[ge];
+				we_ctl_b_r[ge] <= we_ent_r[ge];
+				we_b0_a_r[ge]  <= we_ent_r[ge];
+				we_b0_b_r[ge]  <= we_ent_r[ge];
+				we_b0_c_r[ge]  <= we_ent_r[ge];
+				we_b1_a_r[ge]  <= we_ent_r[ge];
+				we_b1_b_r[ge]  <= we_ent_r[ge];
+				we_b1_c_r[ge]  <= we_ent_r[ge];
+				we_l0_a_r[ge]  <= we_ent_r[ge];
+				we_l0_b_r[ge]  <= we_ent_r[ge];
+				we_l0_c_r[ge]  <= we_ent_r[ge];
+				we_l1_a_r[ge]  <= we_ent_r[ge];
+				we_l1_b_r[ge]  <= we_ent_r[ge];
+				we_l1_c_r[ge]  <= we_ent_r[ge];
+			end
+
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					e_valid[ge] <= 1'b0;
 				end else if (flush_r[ge]) begin
 					e_valid[ge] <= 1'b0;
-				end else if (we_ctl_r[ge]) begin
+				end else if (we_ctl_a_r[ge]) begin
 					e_valid[ge] <= wd_w[0];
 				end
 			end
 
 			always @(posedge clk) begin
-				if (we_ctl_r[ge]) begin
+				if (we_ctl_a_r[ge]) begin
 					e_read[ge]  <= wd_w[7];
 					e_write[ge] <= wd_w[8];
-					e_slot[ge*6 +: 6] <= wd_w[6:1];
 				end
-				if (we_b0_r[ge])
-					e_base[ge*32 +: 16] <= wd_w[24:9];
-				if (we_b1_r[ge])
-					e_base[ge*32+16 +: 16] <= wd_w[40:25];
-				if (we_l0_r[ge])
-					e_limit[ge*33 +: 16] <= wd_w[56:41];
-				if (we_l1_r[ge])
-					e_limit[ge*33+16 +: 17] <= wd_w[73:57];
+				if (we_ctl_b_r[ge])
+					e_slot[ge*6 +: 6] <= wd_w[6:1];
+				if (we_b0_a_r[ge])
+					e_base[ge*32 +: 6] <= wd_w[14:9];
+				if (we_b0_b_r[ge])
+					e_base[ge*32+6 +: 5] <= wd_w[19:15];
+				if (we_b0_c_r[ge])
+					e_base[ge*32+11 +: 5] <= wd_w[24:20];
+				if (we_b1_a_r[ge])
+					e_base[ge*32+16 +: 6] <= wd_w[30:25];
+				if (we_b1_b_r[ge])
+					e_base[ge*32+22 +: 5] <= wd_w[35:31];
+				if (we_b1_c_r[ge])
+					e_base[ge*32+27 +: 5] <= wd_w[40:36];
+				if (we_l0_a_r[ge])
+					e_limit[ge*33 +: 6] <= wd_w[46:41];
+				if (we_l0_b_r[ge])
+					e_limit[ge*33+6 +: 5] <= wd_w[51:47];
+				if (we_l0_c_r[ge])
+					e_limit[ge*33+11 +: 5] <= wd_w[56:52];
+				if (we_l1_a_r[ge])
+					e_limit[ge*33+16 +: 6] <= wd_w[62:57];
+				if (we_l1_b_r[ge])
+					e_limit[ge*33+22 +: 6] <= wd_w[68:63];
+				if (we_l1_c_r[ge])
+					e_limit[ge*33+28 +: 5] <= wd_w[73:69];
 			end
 		end
 	endgenerate
 
 	/* Registered lookup inputs (s0 -> s1) */
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_LGRP*6-1:0]  lk_slot_r;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_LGRP*32-1:0] lk_g_r;
-	(* keep = "true", dont_touch = "true" *)
+	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_LGRP-1:0]    lk_write_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			lk_slot_r  <= {(N_LGRP*6){1'b0}};
-			lk_g_r     <= {(N_LGRP*32){1'b0}};
-			lk_write_r <= {N_LGRP{1'b0}};
-		end else begin
-			lk_slot_r  <= {N_LGRP{slot}};
-			lk_g_r     <= {N_LGRP{g}};
-			lk_write_r <= {N_LGRP{write}};
-		end
+	always @(posedge clk) begin
+		lk_write_r <= {N_LGRP{write}};
+		lk_slot_r  <= {N_LGRP{slot}};
+		lk_g_r     <= {N_LGRP{g}};
 	end
 
 	/* Parallel per-entry chunked compare -> registered entry_hit_r (<= 11 cmos3) */
 	reg [NGRANT-1:0] entry_hit_r;
 	reg slot_nz_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			slot_nz_r <= 1'b0;
-		else if (flush_r[0])
+	always @(posedge clk) begin
+		if (flush_r[0])
 			slot_nz_r <= 1'b0;
 		else
 			slot_nz_r <= (lk_slot_r[5:0] != 6'd0);
@@ -213,10 +236,8 @@ module atg_mc_grant #(
 			wire hi_ok = lt_h45 || (eq_h45 && hi_03);
 
 			wire eh_c = e_valid[gk] && dir_ok && slot_ok && lo_ok && hi_ok;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
-					entry_hit_r[gk] <= 1'b0;
-				else if (flush_r[gk])
+			always @(posedge clk) begin
+				if (flush_r[gk])
 					entry_hit_r[gk] <= 1'b0;
 				else
 					entry_hit_r[gk] <= eh_c;

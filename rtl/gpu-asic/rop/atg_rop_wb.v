@@ -1757,38 +1757,6 @@ module atg_rop_wb #(
 					req_valid_fw[l] <= 1'b1;
 				end
 			end
-			if (req_go_w)
-				req_write <= req_wr_go_w;
-			if (req_go_a[0])
-				req_line[5:0] <= req_wr_a[0] ?
-					(r_req_ln_rep[0] ? etag[1][5:0] : etag[0][5:0]) :
-					addr_ext[LINE_SHIFT +: 6];
-			if (req_go_a[1])
-				req_line[11:6] <= req_wr_a[1] ?
-					{r_req_ln_rep[1] ? etag[1][11:8] : etag[0][11:8],
-					 r_req_ln_rep[0] ? etag[1][7:6]  : etag[0][7:6]} :
-					addr_ext[LINE_SHIFT+6 +: 6];
-			if (req_go_a[2])
-				req_line[17:12] <= req_wr_a[2] ?
-					{r_req_ln_rep[2] ? etag[1][17:16] : etag[0][17:16],
-					 r_req_ln_rep[1] ? etag[1][15:12] : etag[0][15:12]} :
-					addr_ext[LINE_SHIFT+12 +: 6];
-			if (req_go_a[3])
-				req_line[23:18] <= req_wr_a[3] ?
-					(r_req_ln_rep[2] ? etag[1][23:18] : etag[0][23:18]) :
-					addr_ext[LINE_SHIFT+18 +: 6];
-			if (LA_W > 24 && req_go_a[4])
-				req_line[(LA_W > 24 ? 24 : 0) +: (LA_W > 24 ? LA_W-24 : 1)] <= req_line_hi_val;
-			for (l = 0; l < N_BE16; l = l + 1) begin
-				if (req_go_a[5 + (l % 2)]) begin
-					req_be[16 * l +: 8]     <= req_wr_a[5 + (l % 2)] ? (r_dty_be_r[2 * l + 0] ? edirty[1][16 * l +: 8]     : edirty[0][16 * l +: 8])     : 8'd0;
-					req_be[16 * l + 8 +: 8] <= req_wr_a[5 + (l % 2)] ? (r_dty_be_r[2 * l + 1] ? edirty[1][16 * l + 8 +: 8] : edirty[0][16 * l + 8 +: 8]) : 8'd0;
-				end
-			end
-			for (l = 0; l < N_NIB; l = l + 1) begin
-				if (r_wdata_ce_r[l])
-					req_wdata[4 * l +: 4] <= r_wdata_leaf[l] ? edat[1][4 * l +: 4] : edat[0][4 * l +: 4];
-			end
 			if (rsp_valid) begin
 				wait_rsp <= 1'b0;
 				wait_rsp_fw <= 4'd0;
@@ -1821,22 +1789,6 @@ module atg_rop_wb #(
 			pv9_lpe  <= {N_LPE_P{pv8_g[7]}};
 			pv10_cw  <= {N_CW_P{pipe_v[9]}};
 
-			pipe_id[0] <= alloc_id;
-			pipe_soff[0] <= {str_line_off_p1, str_line_off, str_line_off_p1, str_line_off};
-			pipe_mask[0] <= s0_mask;
-			pipe_ent[0] <= 4'b1100;
-			pipe_ps[0] <= cached_ps;
-			pipe_lm[0] <= cached_lm;
-			for (ps_i = 1; ps_i <= 9; ps_i = ps_i + 1) begin
-				pipe_id[ps_i] <= pipe_id[ps_i - 1];
-				pipe_soff[ps_i] <= pipe_soff[ps_i - 1];
-				pipe_mask[ps_i] <= pipe_mask[ps_i - 1];
-				pipe_ent[ps_i] <= pipe_ent[ps_i - 1];
-				pipe_ps[ps_i] <= pipe_ps[ps_i - 1];
-				pipe_lm[ps_i] <= pipe_lm[ps_i - 1];
-			end
-			pipe_id[10] <= pipe_id[9];
-
 			commit_v <= latch_commit_en_a;
 			commit_v_rep_a <= {(2*N_BE16){latch_commit_en_a}};
 			if (latch_commit_en_a) begin
@@ -1862,7 +1814,6 @@ module atg_rop_wb #(
 			r_dty_be_r[7:4] <= {4{r_nxt_g[3]}}; r_edclr_r <= {(2*N_BE16){r_nxt_g[3]}};
 			r_fill_et <= {4{r_nxt_g[4]}};
 			r_fill_edclr <= {(2*N_BE16){r_nxt_g[13]}};
-			r_crb_r_a <= {8{r_nxt_g[14]}};
 			for (l = 0; l < N_NIB; l = l + 1) begin
 				r_fill_fw0[l] <= r_fsm_rn[5 + (l % 5)];
 				r_fill_fw1[l] <= r_fsm_rn[10 + (l % 5)];
@@ -1913,12 +1864,6 @@ module atg_rop_wb #(
 				r_edirty_nz_rw <= {7{(ev[r_tag] && edirty_nz)}};
 			end
 
-			if (r_st_bp1) begin
-				r_scfg_tag_ok <= rb0_aligned_r && rb1_aligned_r;
-				r_scfg_ev_ok <= ev[0] && ev[1] &&
-					(mask[7:0] != 8'd0) && (mask[15:8] != 8'd0) &&
-					(erd[0] || !r_row_read) && (erd[1] || !r_row_read);
-			end
 			if (r_st_bp2_pz) begin
 				r_pmask <= p_mask;
 				r_pmask_z <= (p_mask == 4'd0);
@@ -1928,6 +1873,65 @@ module atg_rop_wb #(
 			end else if (r_st_bwait) begin
 				bwait_d1 <= 1'b1; bwait_d1_fsm <= 1'b1; bwait_d1_lce <= 1'b1; bwait_d1_lpe <= 10'h3FF;
 			end
+		end
+	end
+
+	/* Datapath registers: free-running without reset */
+	integer l_dp, ps_dp;
+	always @(posedge clk) begin
+		if (req_go_w)
+			req_write <= req_wr_go_w;
+		if (req_go_a[0])
+			req_line[5:0] <= req_wr_a[0] ?
+				(r_req_ln_rep[0] ? etag[1][5:0] : etag[0][5:0]) :
+				addr_ext[LINE_SHIFT +: 6];
+		if (req_go_a[1])
+			req_line[11:6] <= req_wr_a[1] ?
+				{r_req_ln_rep[1] ? etag[1][11:8] : etag[0][11:8],
+				 r_req_ln_rep[0] ? etag[1][7:6]  : etag[0][7:6]} :
+				addr_ext[LINE_SHIFT+6 +: 6];
+		if (req_go_a[2])
+			req_line[17:12] <= req_wr_a[2] ?
+				{r_req_ln_rep[2] ? etag[1][17:16] : etag[0][17:16],
+				 r_req_ln_rep[1] ? etag[1][15:12] : etag[0][15:12]} :
+				addr_ext[LINE_SHIFT+12 +: 6];
+		if (req_go_a[3])
+			req_line[23:18] <= req_wr_a[3] ?
+				(r_req_ln_rep[2] ? etag[1][23:18] : etag[0][23:18]) :
+				addr_ext[LINE_SHIFT+18 +: 6];
+		if (LA_W > 24 && req_go_a[4])
+			req_line[(LA_W > 24 ? 24 : 0) +: (LA_W > 24 ? LA_W-24 : 1)] <= req_line_hi_val;
+		for (l_dp = 0; l_dp < N_BE16; l_dp = l_dp + 1) begin
+			if (req_go_a[5 + (l_dp % 2)]) begin
+				req_be[16 * l_dp +: 8]     <= req_wr_a[5 + (l_dp % 2)] ? (r_dty_be_r[2 * l_dp + 0] ? edirty[1][16 * l_dp +: 8]     : edirty[0][16 * l_dp +: 8])     : 8'd0;
+				req_be[16 * l_dp + 8 +: 8] <= req_wr_a[5 + (l_dp % 2)] ? (r_dty_be_r[2 * l_dp + 1] ? edirty[1][16 * l_dp + 8 +: 8] : edirty[0][16 * l_dp + 8 +: 8]) : 8'd0;
+			end
+		end
+		for (l_dp = 0; l_dp < N_NIB; l_dp = l_dp + 1) begin
+			if (r_wdata_ce_r[l_dp])
+				req_wdata[4 * l_dp +: 4] <= r_wdata_leaf[l_dp] ? edat[1][4 * l_dp +: 4] : edat[0][4 * l_dp +: 4];
+		end
+		pipe_id[0] <= alloc_id;
+		pipe_soff[0] <= {str_line_off_p1, str_line_off, str_line_off_p1, str_line_off};
+		pipe_mask[0] <= s0_mask;
+		pipe_ent[0] <= 4'b1100;
+		pipe_ps[0] <= cached_ps;
+		pipe_lm[0] <= cached_lm;
+		for (ps_dp = 1; ps_dp <= 9; ps_dp = ps_dp + 1) begin
+			pipe_id[ps_dp] <= pipe_id[ps_dp - 1];
+			pipe_soff[ps_dp] <= pipe_soff[ps_dp - 1];
+			pipe_mask[ps_dp] <= pipe_mask[ps_dp - 1];
+			pipe_ent[ps_dp] <= pipe_ent[ps_dp - 1];
+			pipe_ps[ps_dp] <= pipe_ps[ps_dp - 1];
+			pipe_lm[ps_dp] <= pipe_lm[ps_dp - 1];
+		end
+		pipe_id[10] <= pipe_id[9];
+		r_crb_r_a <= {8{r_nxt_g[14]}};
+		if (r_st_bp1) begin
+			r_scfg_tag_ok <= rb0_aligned_r && rb1_aligned_r;
+			r_scfg_ev_ok <= ev[0] && ev[1] &&
+				(mask[7:0] != 8'd0) && (mask[15:8] != 8'd0) &&
+				(erd[0] || !r_row_read) && (erd[1] || !r_row_read);
 		end
 	end
 

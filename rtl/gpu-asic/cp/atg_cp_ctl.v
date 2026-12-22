@@ -638,7 +638,7 @@ module atg_cp_ctl #(
 	wire [3:0] f_mc_unit_mc_c  = mc_client_to_unit(mc_fault_client);
 	wire [3:0] f_mc_unit_mmu_c = mc_client_to_unit(mmu_fault_client);
 	wire [3:0] f_mc_unit_c     = mmu_flt_b[0] ? f_mc_unit_mmu_c : f_mc_unit_mc_c;
-	wire f_mc_is_su_c          = !mmu_flt_b[0] && (f_mc_unit_mc_c == GHCI_FAULT_UNIT_SU);
+	wire f_mc_is_su_c          = !mmu_flt_b[0] && f_mc_unit_mc_c[1] && !f_mc_unit_mc_c[2] && !f_mc_unit_mc_c[0];
 	wire [31:0] f_mc_info_c = {11'd0, bus_fault_write,
 		(f_mc_is_su_c ? {2'd0, mc_fault_req_tag[1:0]} : 4'd0),
 		bus_fault_tag, f_mc_unit_c,
@@ -827,8 +827,9 @@ module atg_cp_ctl #(
 		f_mc_v_r[1] ? f_mc_sess_id_r :
 		(win_tag_nz_c ? ((|f_other_sess_id_r) ? f_other_sess_id_r : {8'd0, win_tag}) : 16'd0);
 	wire is_session_fault = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (win_tag_nz_c || (|n_fault_sess));
-	assign is_locked_fault = f_locked_only_r && f_host_v_r[0] &&
-		!f_mc_v_r[0] && !f_s0_v_r[0] && !f_s1_v_r[0] && !f_s2_v_r[0];
+	wire is_locked_n0 = !(!f_locked_only_r || !f_host_v_r[0] || f_mc_v_r[0]);
+	wire is_locked_n1 = !(f_s0_v_r[0] || f_s1_v_r[0] || f_s2_v_r[0]);
+	assign is_locked_fault = is_locked_n0 && is_locked_n1;
 	wire is_nonfatal_fault = is_session_fault || is_locked_fault;
 	wire suppress_mmio_fault = fault_log_en && is_session_fault;
 	wire take_fault_info = any && (can_fault_r[2] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
@@ -939,7 +940,25 @@ module atg_cp_ctl #(
 	};
 	wire [3:0] wdt_cnt_en_b = wdt_step_rep;
 	wire unused_wdt_stuck = &{1'b0, stuck_en, wdt_cnt_clr, wdt_cnt_en};
-	wire wr_fi_clr_all = wr_fault_info && !(|(fault_info & ~(hcr_wdata & hcr_wmask)));
+	wire [31:0] fi_clr_n = ~(fault_info & ~(hcr_wdata & hcr_wmask));
+	wire [10:0] fi_nz_g;
+	assign fi_nz_g[0]  = !(fi_clr_n[0]  & fi_clr_n[1]  & fi_clr_n[2]);
+	assign fi_nz_g[1]  = !(fi_clr_n[3]  & fi_clr_n[4]  & fi_clr_n[5]);
+	assign fi_nz_g[2]  = !(fi_clr_n[6]  & fi_clr_n[7]  & fi_clr_n[8]);
+	assign fi_nz_g[3]  = !(fi_clr_n[9]  & fi_clr_n[10] & fi_clr_n[11]);
+	assign fi_nz_g[4]  = !(fi_clr_n[12] & fi_clr_n[13] & fi_clr_n[14]);
+	assign fi_nz_g[5]  = !(fi_clr_n[15] & fi_clr_n[16] & fi_clr_n[17]);
+	assign fi_nz_g[6]  = !(fi_clr_n[18] & fi_clr_n[19] & fi_clr_n[20]);
+	assign fi_nz_g[7]  = !(fi_clr_n[21] & fi_clr_n[22] & fi_clr_n[23]);
+	assign fi_nz_g[8]  = !(fi_clr_n[24] & fi_clr_n[25] & fi_clr_n[26]);
+	assign fi_nz_g[9]  = !(fi_clr_n[27] & fi_clr_n[28] & fi_clr_n[29]);
+	assign fi_nz_g[10] = !(fi_clr_n[30] & fi_clr_n[31]);
+	wire fi_nz_a = !(fi_nz_g[0] | fi_nz_g[1] | fi_nz_g[2]);
+	wire fi_nz_b = !(fi_nz_g[3] | fi_nz_g[4] | fi_nz_g[5]);
+	wire fi_nz_c = !(fi_nz_g[6] | fi_nz_g[7] | fi_nz_g[8]);
+	wire fi_nz_d = !(fi_nz_g[9] | fi_nz_g[10]);
+	wire fi_nz_any_c = !(fi_nz_a & fi_nz_b & fi_nz_c & fi_nz_d);
+	wire wr_fi_clr_all = wr_fault_info && (fi_nz_a & fi_nz_b) && (fi_nz_c & fi_nz_d);
 
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
@@ -959,7 +978,7 @@ module atg_cp_ctl #(
 			else if (tf_buf[0])
 				fault_info_nz_rep <= {3{n_info_nz_c}};
 			else if (wr_fault_info)
-				fault_info_nz_rep <= {3{|(fault_info & ~(hcr_wdata & hcr_wmask))}};
+				fault_info_nz_rep <= {3{fi_nz_any_c}};
 
 			if (fault_rst_b[1]) fault_info[3:0] <= 4'd0;
 			else if (tf_buf[1]) fault_info[3:0] <= n_info[3:0];

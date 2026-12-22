@@ -69,14 +69,23 @@ module atg_tx_rt #(
 	localparam TX_W  = 8 + 16 + 16 + 1 + 1 + 4 + 640 + 12 + 16 + 1; /* 715 bits */
 	localparam TR_W  = 16 + 512 + 1;                          /* 529 bits */
 
-	localparam integer SL_W = 12;
-	localparam integer N_SL = (TX_W + SL_W - 1) / SL_W; /* 58 slices of <= 12b */
+	localparam integer SL_W = 4;
+	localparam integer N_SL = (TX_W + SL_W - 1) / SL_W; /* 179 slices of <= 4b */
+	localparam integer N_TOP = (N_SL + 11) / 12;         /* 15 top copies */
 
-	wire [N_SL*K-1:0]  sk_v_sl;
-	wire [K-1:0]       sk_r;
+	/* Reset fanout tree (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2*K+4:0] rst_n_b;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_b <= {(2*K+5){1'b0}};
+		else
+			rst_n_b <= {(2*K+5){1'b1}};
+	end
+
+	wire [K-1:0]       sk_v, sk_r, sk_last;
 	wire [K*TX_W-1:0]  sk_d_flat;
 
-	genvar gk, gsl;
+	genvar gk;
 	generate
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_tx_sk
 			wire [15:0] raw_tag = c_tx_tag[gk*16 +: 16];
@@ -100,91 +109,72 @@ module atg_tx_rt #(
 				stamped_tag,
 				c_tx_last[gk]
 			};
-			wire [N_SL-1:0] out_v_sl_k;
-			wire [N_SL-1:0] in_r_sl_unused;
-			wire            out_v_unused;
-			atg_tx_rt_skid #(.WIDTH(TX_W), .SL_W(SL_W)) u_tx_sk (
-				.clk(clk), .rst_n(rst_n),
+			atg_ex_rt_skid #(.WIDTH(TX_W), .SL_S(7)) u_tx_sk (
+				.clk(clk), .rst_n(rst_n_b[gk]),
 				.in_valid(c_tx_valid[gk]), .in_ready(c_tx_ready[gk]),
 				.in_data(in_vec),
-				.out_valid(out_v_unused), .out_ready(sk_r[gk]),
-				.out_data(sk_d_flat[gk*TX_W +: TX_W]),
-				.out_valid_sl(out_v_sl_k),
-				.in_ready_sl(in_r_sl_unused)
+				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
+				.out_data(sk_d_flat[gk*TX_W +: TX_W])
 			);
-			for (gsl = 0; gsl < N_SL; gsl = gsl + 1) begin : g_skv_map
-				assign sk_v_sl[gsl*K + gk] = out_v_sl_k[gsl];
-			end
+			assign sk_last[gk] = sk_d_flat[gk*TX_W];
 		end
 	endgenerate
 
-	wire [N_SL-1:0] out_in_ready_sl;
-	wire [K-1:0]    sk_v0 = sk_v_sl[0 +: K];
-	wire            pick_valid = |sk_v0;
-	reg  [K-1:0]    rr_ge_r;
-	wire [K-1:0]    sk_v_hi = sk_v0 & rr_ge_r;
-	wire [K-1:0]    win_lo_1h, win_hi_1h;
-	assign win_lo_1h[0] = sk_v0[0];
-	assign win_hi_1h[0] = sk_v_hi[0];
+	reg          g1_v_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] g1_v_rep;
+	reg          grant_v_r;
+	reg [K-1:0]  g1_oh_r, grant_oh_r;
+	reg [K-1:0]  rr_ge_r;
+
+	wire [K-1:0] cand_hi = sk_v & rr_ge_r;
+	wire [K-1:0] next_grant_oh;
+	wire         any_cand = |sk_v;
 	generate
-		for (gk = 1; gk < K; gk = gk + 1) begin : g_tx_pe
-			assign win_lo_1h[gk] = sk_v0[gk] && !(|sk_v0[gk-1:0]);
-			assign win_hi_1h[gk] = sk_v_hi[gk] && !(|sk_v_hi[gk-1:0]);
+		if (K == 4) begin : g_tx_rr4
+			assign next_grant_oh[0] = sk_v[0] && (rr_ge_r[0] || (!cand_hi[1] && !cand_hi[2] && !cand_hi[3]));
+			assign next_grant_oh[1] = sk_v[1] && ((rr_ge_r[1] && !cand_hi[0]) || (!sk_v[0] && !cand_hi[2] && !cand_hi[3]));
+			assign next_grant_oh[2] = sk_v[2] && ((rr_ge_r[2] && !cand_hi[0] && !cand_hi[1]) || (!sk_v[0] && !sk_v[1] && !cand_hi[3]));
+			assign next_grant_oh[3] = sk_v[3] && (rr_ge_r[3] ? (!cand_hi[0] && !cand_hi[1] && !cand_hi[2]) : (!sk_v[0] && !sk_v[1] && !sk_v[2]));
+		end else begin : g_tx_rrk
+			wire [K-1:0] win_lo_1h, win_hi_1h;
+			assign win_lo_1h[0] = sk_v[0];
+			assign win_hi_1h[0] = cand_hi[0];
+			for (gk = 1; gk < K; gk = gk + 1) begin : g_tx_pe
+				assign win_lo_1h[gk] = sk_v[gk]    && !(|sk_v[gk-1:0]);
+				assign win_hi_1h[gk] = cand_hi[gk] && !(|cand_hi[gk-1:0]);
+			end
+			assign next_grant_oh = (|cand_hi) ? win_hi_1h : win_lo_1h;
 		end
 	endgenerate
-	wire [K-1:0] pick_oh = (|sk_v_hi) ? win_hi_1h : win_lo_1h;
-	wire [K-1:0] next_rr_ge;
-	assign next_rr_ge[0] = pick_oh[K - 1];
+
+	wire [K-1:0] cur_rr_ge;
+	assign cur_rr_ge[0] = grant_oh_r[K - 1];
 	generate
 		for (gk = 1; gk < K; gk = gk + 1) begin : g_tx_nrr
-			assign next_rr_ge[gk] = pick_oh[K - 1] || (|pick_oh[gk-1:0]);
+			assign cur_rr_ge[gk] = grant_oh_r[K - 1] || (|grant_oh_r[gk-1:0]);
 		end
 	endgenerate
 
+	wire pick_valid = grant_v_r && (|(grant_oh_r & sk_v));
+	wire pick_last  = |(grant_oh_r & sk_last);
 	wire out_in_ready;
 	wire fire = pick_valid && out_in_ready;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			rr_ge_r <= {K{1'b1}};
-		else if (fire)
-			rr_ge_r <= next_rr_ge;
-	end
 
 	generate
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_tx_rdy
-			assign sk_r[gk] = out_in_ready && pick_oh[gk];
+			assign sk_r[gk] = out_in_ready && grant_v_r && grant_oh_r[gk];
 		end
 	endgenerate
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP*K-1:0] g1_oh_top;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL*K-1:0]  grant_oh_rep;
 	wire [TX_W-1:0] mux_tx;
-	genvar gmk;
+	genvar gsl;
 	generate
 		for (gsl = 0; gsl < N_SL; gsl = gsl + 1) begin : g_tx_mux
 			localparam integer B0 = gsl * SL_W;
 			localparam integer BW = (B0 + SL_W <= TX_W) ? SL_W : (TX_W - B0);
-			wire [K-1:0] sv_s    = sk_v_sl[gsl*K +: K];
-			wire         fire_s  = (|sv_s) && out_in_ready_sl[gsl];
-			(* keep = "true", equivalent_register_removal = "no" *) reg [K-1:0] rr_ge_s;
-			wire [K-1:0] sv_hi_s = sv_s & rr_ge_s;
-			wire [K-1:0] wl_s, wh_s;
-			assign wl_s[0] = sv_s[0];
-			assign wh_s[0] = sv_hi_s[0];
-			for (gmk = 1; gmk < K; gmk = gmk + 1) begin : g_m1_pe
-				assign wl_s[gmk] = sv_s[gmk]    && !(|sv_s[gmk-1:0]);
-				assign wh_s[gmk] = sv_hi_s[gmk] && !(|sv_hi_s[gmk-1:0]);
-			end
-			wire [K-1:0] sel_oh_sl = (|sv_hi_s) ? wh_s : wl_s;
-			wire [K-1:0] nrr_s;
-			assign nrr_s[0] = sel_oh_sl[K - 1];
-			for (gmk = 1; gmk < K; gmk = gmk + 1) begin : g_m1_nrr
-				assign nrr_s[gmk] = sel_oh_sl[K - 1] || (|sel_oh_sl[gmk-1:0]);
-			end
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
-					rr_ge_s <= {K{1'b1}};
-				else if (fire_s)
-					rr_ge_s <= nrr_s;
-			end
+			wire [K-1:0] sel_oh_sl = grant_oh_rep[gsl*K +: K];
 			reg [BW-1:0] sl_v;
 			integer mi;
 			always @(*) begin
@@ -197,16 +187,84 @@ module atg_tx_rt #(
 		end
 	endgenerate
 
-	wire [N_SL-1:0] out_v_out_unused;
-	atg_tx_rt_skid #(.WIDTH(TX_W), .SL_W(SL_W)) u_tx_out_sk (
-		.clk(clk), .rst_n(rst_n),
+	integer gm_r, gs_r;
+	always @(posedge clk) begin
+		for (gs_r = 0; gs_r < N_SL; gs_r = gs_r + 1)
+			grant_oh_rep[gs_r*K +: K] <= g1_oh_top[(gs_r / 12)*K +: K];
+		for (gm_r = 0; gm_r < N_TOP; gm_r = gm_r + 1)
+			if (!g1_v_rep[gm_r % 16])
+				g1_oh_top[gm_r*K +: K] <= next_grant_oh;
+	end
+
+	always @(posedge clk or negedge rst_n_b[2*K+2]) begin
+		if (!rst_n_b[2*K+2]) begin
+			g1_v_r  <= 1'b0;
+			g1_oh_r <= {K{1'b0}};
+		end else begin
+			if (!g1_v_r) begin
+				g1_v_r  <= any_cand;
+				g1_oh_r <= next_grant_oh;
+			end else if (grant_v_r && fire && pick_last) begin
+				g1_v_r  <= 1'b0;
+			end
+		end
+	end
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg g1_v_rep_ctl_lo, g1_v_rep_ctl_hi;
+	always @(posedge clk or negedge rst_n_b[2*K+2]) begin
+		if (!rst_n_b[2*K+2]) begin
+			g1_v_rep_ctl_lo <= 1'b0;
+			g1_v_rep_ctl_hi <= 1'b0;
+		end else begin
+			if (!g1_v_rep_ctl_lo)
+				g1_v_rep_ctl_lo <= any_cand;
+			else if (grant_v_r && fire && pick_last)
+				g1_v_rep_ctl_lo <= 1'b0;
+			if (!g1_v_rep_ctl_hi)
+				g1_v_rep_ctl_hi <= any_cand;
+			else if (grant_v_r && fire && pick_last)
+				g1_v_rep_ctl_hi <= 1'b0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_b[2*K+4]) begin
+		if (!rst_n_b[2*K+4]) begin
+			g1_v_rep <= 16'd0;
+		end else begin
+			if (!g1_v_rep_ctl_lo)
+				g1_v_rep[7:0] <= {8{any_cand}};
+			else if (grant_v_r && fire && pick_last)
+				g1_v_rep[7:0] <= 8'd0;
+			if (!g1_v_rep_ctl_hi)
+				g1_v_rep[15:8] <= {8{any_cand}};
+			else if (grant_v_r && fire && pick_last)
+				g1_v_rep[15:8] <= 8'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_b[2*K+3]) begin
+		if (!rst_n_b[2*K+3]) begin
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
+		end else begin
+			grant_oh_r <= g1_oh_r;
+			if (g1_v_r && !grant_v_r) begin
+				grant_v_r <= 1'b1;
+			end else if (grant_v_r && fire && pick_last) begin
+				grant_v_r <= 1'b0;
+				rr_ge_r   <= cur_rr_ge;
+			end
+		end
+	end
+
+	atg_ex_rt_skid #(.WIDTH(TX_W), .SL_S(7)) u_tx_out_sk (
+		.clk(clk), .rst_n(rst_n_b[2*K]),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_tx),
 		.out_valid(p_tx_valid), .out_ready(p_tx_ready),
 		.out_data({p_tx_op, p_tx_slot, p_tx_samp_slot, p_tx_vs, p_tx_cs, p_tx_mask,
-		           p_tx_coord, p_tx_off, p_tx_tag, p_tx_last}),
-		.out_valid_sl(out_v_out_unused),
-		.in_ready_sl(out_in_ready_sl)
+		           p_tx_coord, p_tx_off, p_tx_tag, p_tx_last})
 	);
 
 	/* Return channel (TU -> SU) */
@@ -214,7 +272,7 @@ module atg_tx_rt #(
 	wire [TR_W-1:0] pr_d;
 
 	atg_ex_rt_skid #(.WIDTH(TR_W), .SL_S(10)) u_tr_in_sk (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n_b[2*K+1]),
 		.in_valid(p_tr_valid), .in_ready(p_tr_ready),
 		.in_data({p_tr_tag, p_tr_data, p_tr_last}),
 		.out_valid(pr_v), .out_ready(pr_r),
@@ -230,7 +288,7 @@ module atg_tx_rt #(
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_tr_sk
 			wire [TR_W-1:0] c_out;
 			atg_ex_rt_skid #(.WIDTH(TR_W), .SL_S(10)) u_tr_out_sk (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n_b[K+gk]),
 				.in_valid(pr_v && (dst == gk[KW-1:0])), .in_ready(cr_in_r[gk]),
 				.in_data(pr_d),
 				.out_valid(c_tr_valid[gk]), .out_ready(c_tr_ready[gk]),
@@ -242,7 +300,7 @@ module atg_tx_rt #(
 		end
 	endgenerate
 
-	wire unused_ok = &{1'b0, tr_tag_dec, out_v_out_unused};
+	wire unused_ok = &{1'b0, tr_tag_dec};
 endmodule
 
 /* Fanout-bounded skid exposing per-slice out_valid_sl / in_ready_sl (fo <= 15). */
@@ -267,6 +325,9 @@ module atg_tx_rt_skid #(
 	localparam integer TOP_SZ  = 4;
 	localparam integer N_TOP   = (N_QUAD + TOP_SZ - 1) / TOP_SZ;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   rst_t;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  rst_q;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] rst_sl;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP-1:0]   skid_valid_t, out_valid_t, in_ready_t;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_QUAD-1:0]  skid_valid_q, out_valid_q, in_ready_q;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [SKID_SL-1:0] skid_valid_sl_r, skid_valid_sl_b, out_valid_sl_r, in_ready_sl_r;
@@ -280,11 +341,17 @@ module atg_tx_rt_skid #(
 	genvar gt, gq, gs;
 	generate
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					rst_t[gt] <= 1'b0;
+				else
+					rst_t[gt] <= 1'b1;
+			end
 			assign t_skid_rdy[gt] = skid_valid_t[gt] && out_ready;
 			assign t_pass_ok[gt]  = out_ready || !out_valid_t[gt];
 			assign t_in_rdy[gt]   = in_valid && in_ready_t[gt];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_t[gt]) begin
+				if (!rst_t[gt]) begin
 					skid_valid_t[gt] <= 1'b0;
 					out_valid_t[gt]  <= 1'b0;
 					in_ready_t[gt]   <= 1'b1;
@@ -304,11 +371,17 @@ module atg_tx_rt_skid #(
 		end
 		for (gq = 0; gq < N_QUAD; gq = gq + 1) begin : g_quad
 			localparam integer TIDX = gq / TOP_SZ;
+			always @(posedge clk or negedge rst_t[TIDX]) begin
+				if (!rst_t[TIDX])
+					rst_q[gq] <= 1'b0;
+				else
+					rst_q[gq] <= 1'b1;
+			end
 			assign q_skid_rdy[gq] = t_skid_rdy[TIDX] && skid_valid_q[gq];
 			assign q_pass_ok[gq]  = t_pass_ok[TIDX] || !out_valid_q[gq];
 			assign q_in_rdy[gq]   = t_in_rdy[TIDX] && in_ready_q[gq];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_q[gq]) begin
+				if (!rst_q[gq]) begin
 					skid_valid_q[gq] <= 1'b0;
 					out_valid_q[gq]  <= 1'b0;
 					in_ready_q[gq]   <= 1'b1;
@@ -352,8 +425,14 @@ module atg_tx_rt_skid #(
 						skid_d_r[B0 +: BW] <= in_data[B0 +: BW];
 				end
 			end
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_q[QIDX]) begin
+				if (!rst_q[QIDX])
+					rst_sl[gs] <= 1'b0;
+				else
+					rst_sl[gs] <= 1'b1;
+			end
+			always @(posedge clk or negedge rst_sl[gs]) begin
+				if (!rst_sl[gs]) begin
 					skid_valid_sl_r[gs] <= 1'b0;
 					skid_valid_sl_b[gs] <= 1'b0;
 					out_valid_sl_r[gs]  <= 1'b0;

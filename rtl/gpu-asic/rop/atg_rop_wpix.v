@@ -544,45 +544,84 @@ module atg_rop_wpix #(
 			end
 		end
 
-		(* rom_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
-		(* rom_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
-		wire [4:0] ps_k = inf_k[5:1];
+		wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
+		wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
+		reg [8:1] r_inf_k, r_inf_k2;
+		reg r_feat_k2, r_feat_k2_d;
+		reg [7:0] r_vk_s1, r_vk_s2;
+		reg [3:0] r_wm_s1, r_wm_s2;
+		reg [26:0] r_bl_s1, r_bl_s2;
+		reg r_ms4_s1, r_ms2_s1, r_ms4_s2, r_ms2_s2;
+		always @(posedge wpix_st_clk or negedge rst_n) begin
+			if (!rst_n) begin
+				r_inf_k <= 8'd0;
+				r_inf_k2 <= 8'd0;
+				r_feat_k2 <= 1'b0;
+				r_feat_k2_d <= 1'b0;
+				r_vk_s1 <= 8'h28;
+				r_vk_s2 <= 8'h28;
+				r_wm_s1 <= 4'hF;
+				r_wm_s2 <= 4'hF;
+				r_bl_s1 <= 27'd0;
+				r_bl_s2 <= 27'd0;
+				r_ms4_s1 <= 1'b0;
+				r_ms2_s1 <= 1'b0;
+				r_ms4_s2 <= 1'b0;
+				r_ms2_s2 <= 1'b0;
+			end else begin
+				r_inf_k <= inf_k[8:1];
+				r_inf_k2 <= r_inf_k;
+				r_feat_k2 <= feat_k[2];
+				r_feat_k2_d <= r_feat_k2;
+				r_vk_s1 <= r_vk_s0_b;
+				r_vk_s2 <= r_vk_s1;
+				r_wm_s1 <= r_wm_s0;
+				r_wm_s2 <= r_wm_s1;
+				r_bl_s1 <= r_bl_s0;
+				r_bl_s2 <= r_bl_s1;
+				r_ms4_s1 <= r_ms4_s0;
+				r_ms2_s1 <= r_ms2_s0;
+				r_ms4_s2 <= r_ms4_s1;
+				r_ms2_s2 <= r_ms2_s1;
+			end
+		end
+		wire [4:0] ps_k = r_inf_k2[5:1];
 		/* ps_k is 1-hot power-of-2 (1,2,4,8,16); flat OR decode cuts psl_k depth to 1 cmos3 */
 		wire [2:0] psl_k = {ps_k[4], ps_k[3] | ps_k[2], ps_k[3] | ps_k[1]};
-		wire [3:0] cmask_k = inf_k[8:6] >= 3'd4 ? 4'hF : inf_k[8:6] == 3'd3 ? 4'h7 :
-			inf_k[8:6] == 3'd2 ? 4'h3 : 4'h1;
-		wire p_u8_k = r_vk_s0_b == 8'h28 || r_vk_s0_b == 8'h20 || r_vk_s0_b == 8'h02 ||
-			r_vk_s0_b == 8'h10 || r_vk_s0_b == 8'h18 || r_vk_s0_b == 8'h03;
+		wire [3:0] cmask_k = r_inf_k2[8:6] >= 3'd4 ? 4'hF : r_inf_k2[8:6] == 3'd3 ? 4'h7 :
+			r_inf_k2[8:6] == 3'd2 ? 4'h3 : 4'h1;
+		wire p_u8_k = r_vk_s2 == 8'h28 || r_vk_s2 == 8'h20 || r_vk_s2 == 8'h02 ||
+			r_vk_s2 == 8'h10 || r_vk_s2 == 8'h18 || r_vk_s2 == 8'h03;
 		wire p_f32_k = (ENABLE_FBLEND != 0) &&
-			(r_vk_s0_b == 8'h24 || r_vk_s0_b == 8'h2C || r_vk_s0_b == 8'h04 ||
-			 r_vk_s0_b == 8'h34 || r_vk_s0_b == 8'h3C || r_vk_s0_b == 8'h44);
+			(r_vk_s2 == 8'h24 || r_vk_s2 == 8'h2C || r_vk_s2 == 8'h04 ||
+			 r_vk_s2 == 8'h34 || r_vk_s2 == 8'h3C || r_vk_s2 == 8'h44);
 		wire [1:0] path_k = p_u8_k ? 2'd0 : p_f32_k ? 2'd1 : 2'd2;
-		wire [3:0] segl_k = r_ms4_s0 ?
+		wire [3:0] segl_k = r_ms4_s2 ?
 			(ps_k[4] ? 4'd7 : ps_k[3] ? 4'd6 : ps_k[2] ? 4'd5 : ps_k[1] ? 4'd4 : 4'd3) :
-			r_ms2_s0 ?
+			r_ms2_s2 ?
 			(ps_k[4] ? 4'd6 : ps_k[3] ? 4'd5 : ps_k[2] ? 4'd4 : ps_k[1] ? 4'd3 : 4'd2) :
 			(ps_k[4] ? 4'd5 : ps_k[3] ? 4'd4 : ps_k[2] ? 4'd3 : ps_k[1] ? 4'd2 : 4'd1);
-		wire multi_k = r_ms4_s0 ?
+		wire multi_k = r_ms4_s2 ?
 			((LINE_SHIFT == 5) ? (ps_k[4] | ps_k[3]) : ps_k[4]) :
-			r_ms2_s0 ?
+			r_ms2_s2 ?
 			((LINE_SHIFT == 5) ? ps_k[4] : 1'b0) : 1'b0;
 		wire [3:0] nll_k = (LINE_SHIFT == 5) ?
-			(ps_k[4] ? (r_ms2_s0 ? 4'd1 : 4'd2) : ps_k[3] ? 4'd1 : 4'd0) :
+			(ps_k[4] ? (r_ms2_s2 ? 4'd1 : 4'd2) : ps_k[3] ? 4'd1 : 4'd0) :
 			(ps_k[4] ? 4'd1 : 4'd0);
 		wire [1:0] nl_val_k = (LINE_SHIFT == 5) ?
-			((ps_k[4] & r_ms2_s0) ? 2'd1 : (ps_k[4] & r_ms4_s0) ? 2'd3 : (ps_k[3] & r_ms4_s0) ? 2'd1 : 2'd0) :
-			((ps_k[4] & r_ms4_s0) ? 2'd1 : 2'd0);
-		wire [1:0] np_val_k = (!multi_k && r_ms2_s0) ? 2'd1 : (!multi_k && r_ms4_s0) ? 2'd3 : 2'd0;
-		wire [2:0] xsh_k = r_ms4_s0 ?
+			((ps_k[4] & r_ms2_s2) ? 2'd1 : (ps_k[4] & r_ms4_s2) ? 2'd3 : (ps_k[3] & r_ms4_s2) ? 2'd1 : 2'd0) :
+			((ps_k[4] & r_ms4_s2) ? 2'd1 : 2'd0);
+		wire [1:0] np_val_k = (!multi_k && r_ms2_s2) ? 2'd1 : (!multi_k && r_ms4_s2) ? 2'd3 : 2'd0;
+		wire [2:0] xsh_k = r_ms4_s2 ?
 			(ps_k[4] ? 3'd6 : ps_k[3] ? 3'd5 : ps_k[2] ? 3'd4 : ps_k[1] ? 3'd3 : 3'd2) :
-			r_ms2_s0 ?
+			r_ms2_s2 ?
 			(ps_k[4] ? 3'd5 : ps_k[3] ? 3'd4 : ps_k[2] ? 3'd3 : ps_k[1] ? 3'd2 : 3'd1) :
 			psl_k;
 		wire [2:0] el_k = (LINE_SHIFT == 5) ?
 			(ps_k[4] ? 3'd1 : ps_k[3] ? 3'd2 : ps_k[2] ? 3'd3 : ps_k[1] ? 3'd4 : 3'd5) :
 			(ps_k[4] ? 3'd2 : ps_k[3] ? 3'd3 : ps_k[2] ? 3'd4 : ps_k[1] ? 3'd5 : 3'd6);
 		wire [2:0] el_oh_k = (LINE_SHIFT == 5) ?
-			{ps_k[3] | (ps_k[4] & r_ms2_s0), ps_k[4] & !r_ms2_s0, 1'b0} :
+			{ps_k[3] | (ps_k[4] & r_ms2_s2), ps_k[4] & !r_ms2_s2, 1'b0} :
 			{ps_k[4], 2'b00};
 		wire [3:0] dst_mask_k = {
 			!ps_k[4],
@@ -595,10 +634,10 @@ module atg_rop_wpix #(
 		wire dst_en16_k = ps_k[4] | ps_k[3];
 		wire dst_en64_k = ps_k[4];
 		wire [4:0] psl_oh_k = ps_k;
-		wire unused_segl_k = &{1'b0, segl_k};
+		wire unused_segl_k = &{1'b0, segl_k, inf_k[67:9], inf_k[0], feat_k[22:3], feat_k[1:0]};
 
-		wire drop_k = !feat_k[2] || ((r_wm_s0 & cmask_k) == 4'd0);
-		wire read_k = (r_bl_s0[0] && (p_u8_k || p_f32_k)) || ((r_wm_s0 & cmask_k) != cmask_k);
+		wire drop_k = !r_feat_k2_d || ((r_wm_s2 & cmask_k) == 4'd0);
+		wire read_k = (r_bl_s2[0] && (p_u8_k || p_f32_k)) || ((r_wm_s2 & cmask_k) != cmask_k);
 
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *)
 		reg [7:0] r_vk;
@@ -649,7 +688,7 @@ module atg_rop_wpix #(
 				r_psl_oh <= 5'b00100;
 				r_bl <= 27'd0;
 			end else begin
-				r_vk <= r_vk_s0_b;
+				r_vk <= r_vk_s2;
 				r_ps <= ps_k;
 				r_psl <= psl_k;
 				r_path <= path_k;
@@ -662,14 +701,14 @@ module atg_rop_wpix #(
 				r_xsh <= xsh_k;
 				r_el <= el_k;
 				r_el_oh <= el_oh_k;
-				r_wm <= r_wm_s0;
+				r_wm <= r_wm_s2;
 				r_dst_mask <= dst_mask_k;
 				r_dst_en4 <= dst_en4_k;
 				r_dst_en8 <= dst_en8_k;
 				r_dst_en16 <= dst_en16_k;
 				r_dst_en64 <= dst_en64_k;
 				r_psl_oh <= psl_oh_k;
-				r_bl <= r_bl_s0;
+				r_bl <= r_bl_s2;
 			end
 		end
 	end
@@ -1430,18 +1469,17 @@ module atg_rop_wpix #(
 			assign om_c[2] = om_g[1] | (om_prop[1] & om_g[0]);
 			wire om_g3 = om_g[2] | (om_prop[2] & om_g[1]) | (om_prop[2] & om_prop[1] & om_g[0]);
 			assign om_c[3] = om_g3;
-			assign om_c[4] = om_g[3] | (om_prop[3] & om_g3);
+			wire om_c4_hi = om_g[3] | (om_prop[3] & om_g[2]);
+			wire om_c4_lo = om_prop[3] & om_prop[2] & (om_g[1] | (om_prop[1] & om_g[0]));
+			assign om_c[4] = om_c4_hi | om_c4_lo;
 			if (LINE_SHIFT > 5) begin : g_omc5
 				assign om_c[5] = om_g[4] | (om_prop[4] & om_g[3]) | (om_prop[4] & om_prop[3] & om_g3);
 			end
 			wire [LINE_SHIFT-1:0] o1_ms = om_p ^ om_c;
 			wire sel_psl_om = ms_b;
 			wire sel_ms4_om = !ms_b && (ms4_b || ms2_b);
-			wire sel_off_om = !ms_b && !ms4_b && !ms2_b;
-			assign o_b[g_chk] =
-				(sel_psl_om ? psl_om_b     : {LINE_SHIFT{1'b0}}) |
-				(sel_ms4_om ? o1_ms        : {LINE_SHIFT{1'b0}}) |
-				(sel_off_om ? off_sel_base : {LINE_SHIFT{1'b0}});
+			wire [LINE_SHIFT-1:0] o_non_ms = sel_psl_om ? psl_om_b : off_sel_base;
+			assign o_b[g_chk] = sel_ms4_om ? o1_ms : o_non_ms;
 		end
 		wire [LINE_SHIFT-1:0] o = o_b[0];
 		wire en_k_lo = ms_o[k][0] ? i_r : (k >= 2);

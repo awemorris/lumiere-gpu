@@ -107,17 +107,17 @@ module atg_vf_index #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r2_lo, st_wd_r2_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r3_lo, st_wd_r3_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r4_lo, st_wd_r4_hi;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_ibase_r0, we_ibase_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_first_r0, we_first_r1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_count_r0, we_count_r1, we_count_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_icount_r0, we_icount_r1, we_icount_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_finst_r0, we_finst_r1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_ibase_r0, we_ibase_r1, we_ibase_r2, we_ibase_r3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_first_r0, we_first_r1, we_first_r2, we_first_r3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_count_r0, we_count_r1, we_count_r2, we_count_r3, we_count_r4;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_icount_r0, we_icount_r1, we_icount_r2, we_icount_r3, we_icount_r4;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_finst_r0, we_finst_r1, we_finst_r2, we_finst_r3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_rst_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg st_wd0_r, st_wdata_is1_r, st_wdata_loz_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_ifmt_r0, we_ifmt_r1, we_ifmt_r2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_ind_r0, s_ind_r1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_ifmt_u32_sel0, s_ifmt_u32_sel1, s_ifmt_u32_sel2, s_ifmt_u32_sel3;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] s_ifmt_u32_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] s_ifmt_u32_r, s_ifmt_u16_r;
 	reg [31:0] first_sh_r;
 
 	always @(posedge clk) begin
@@ -134,11 +134,11 @@ module atg_vf_index #(
 	reg s_count_lo_z;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			we_ibase_r0 <= 1'b0; we_ibase_r1 <= 1'b0;
-			we_first_r0 <= 1'b0; we_first_r1 <= 1'b0;
-			we_count_r0 <= 1'b0; we_count_r1 <= 1'b0; we_count_r2 <= 1'b0;
-			we_icount_r0 <= 1'b0; we_icount_r1 <= 1'b0; we_icount_r2 <= 1'b0;
-			we_finst_r0 <= 1'b0; we_finst_r1 <= 1'b0;
+			we_ibase_r0 <= 1'b0; we_ibase_r1 <= 1'b0; we_ibase_r2 <= 1'b0; we_ibase_r3 <= 1'b0;
+			we_first_r0 <= 1'b0; we_first_r1 <= 1'b0; we_first_r2 <= 1'b0; we_first_r3 <= 1'b0;
+			we_count_r0 <= 1'b0; we_count_r1 <= 1'b0; we_count_r2 <= 1'b0; we_count_r3 <= 1'b0; we_count_r4 <= 1'b0;
+			we_icount_r0 <= 1'b0; we_icount_r1 <= 1'b0; we_icount_r2 <= 1'b0; we_icount_r3 <= 1'b0; we_icount_r4 <= 1'b0;
+			we_finst_r0 <= 1'b0; we_finst_r1 <= 1'b0; we_finst_r2 <= 1'b0; we_finst_r3 <= 1'b0;
 			we_rst_r <= 1'b0;
 			we_ifmt_r0 <= 1'b0; we_ifmt_r1 <= 1'b0; we_ifmt_r2 <= 1'b0;
 			s_ibase <= 32'd0;
@@ -147,7 +147,9 @@ module atg_vf_index #(
 			s_ifmt_u32_sel0 <= 1'b0; s_ifmt_u32_sel1 <= 1'b0; s_ifmt_u32_sel2 <= 1'b0; s_ifmt_u32_sel3 <= 1'b0;
 			s_ind_r0 <= 1'b0; s_ind_r1 <= 1'b0;
 			s_ifmt_u32_r <= 24'd0;
+			s_ifmt_u16_r <= 24'hFFFFFF;
 			s_first <= 32'd0;
+			first_sh_r <= 32'd0;
 			s_count <= 32'd0;
 			s_count_lo_z <= 1'b0;
 			s_restart <= 1'b0;
@@ -162,16 +164,26 @@ module atg_vf_index #(
 		end else begin
 			we_ibase_r0  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
 			we_ibase_r1  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
+			we_ibase_r2  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
+			we_ibase_r3  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
 			we_first_r0  <= st_we && (st_idx == GHCI_S_FIRST);
 			we_first_r1  <= st_we && (st_idx == GHCI_S_FIRST);
+			we_first_r2  <= st_we && (st_idx == GHCI_S_FIRST);
+			we_first_r3  <= st_we && (st_idx == GHCI_S_FIRST);
 			we_count_r0  <= st_we && (st_idx == GHCI_S_COUNT);
 			we_count_r1  <= st_we && (st_idx == GHCI_S_COUNT);
 			we_count_r2  <= st_we && (st_idx == GHCI_S_COUNT);
+			we_count_r3  <= st_we && (st_idx == GHCI_S_COUNT);
+			we_count_r4  <= st_we && (st_idx == GHCI_S_COUNT);
 			we_icount_r0 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
 			we_icount_r1 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
 			we_icount_r2 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
+			we_icount_r3 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
+			we_icount_r4 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
 			we_finst_r0  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
 			we_finst_r1  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
+			we_finst_r2  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
+			we_finst_r3  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
 			we_rst_r     <= st_we && (st_idx == GHCI_S_PRIM_RESTART);
 			we_ifmt_r0   <= we_ifmt;
 			we_ifmt_r1   <= we_ifmt;
@@ -186,12 +198,18 @@ module atg_vf_index #(
 				s_ind_r0        <= (st_wdata[1:0] != 2'd0);
 				s_ind_r1        <= (st_wdata[1:0] != 2'd0);
 			end
-			if (we_ifmt_r0)
+			if (we_ifmt_r0) begin
 				s_ifmt_u32_r[7:0]   <= {8{s_ifmt_u32_sel0}};
-			if (we_ifmt_r1)
+				s_ifmt_u16_r[7:0]   <= {8{!s_ifmt_u32_sel0}};
+			end
+			if (we_ifmt_r1) begin
 				s_ifmt_u32_r[15:8]  <= {8{s_ifmt_u32_sel1}};
-			if (we_ifmt_r2)
+				s_ifmt_u16_r[15:8]  <= {8{!s_ifmt_u32_sel1}};
+			end
+			if (we_ifmt_r2) begin
 				s_ifmt_u32_r[23:16] <= {8{s_ifmt_u32_sel2}};
+				s_ifmt_u16_r[23:16] <= {8{!s_ifmt_u32_sel2}};
+			end
 			if (we_count) begin
 				s_count_nz   <= !wdata_is0;
 				s_count_nz_r <= {4{!wdata_is0}};
@@ -201,47 +219,72 @@ module atg_vf_index #(
 				s_icount_nz_r <= {4{!wdata_is0}};
 			end
 
-			if (we_ibase_r0)  s_ibase[15:0]   <= st_wd_r0_lo;
-			if (we_ibase_r1)  s_ibase[31:16]  <= st_wd_r0_hi;
+			if (we_ibase_r0)  s_ibase[7:0]    <= st_wd_r0_lo[7:0];
+			if (we_ibase_r1)  s_ibase[15:8]   <= st_wd_r0_lo[15:8];
+			if (we_ibase_r2)  s_ibase[23:16]  <= st_wd_r0_hi[7:0];
+			if (we_ibase_r3)  s_ibase[31:24]  <= st_wd_r0_hi[15:8];
 			if (st_we && (st_idx == GHCI_S_INDEX_BASE_HI)) s_ibase_hi <= st_wdata;
-			if (we_first_r0)  s_first[15:0]   <= st_wd_r1_lo;
-			if (we_first_r1)  s_first[31:16]  <= st_wd_r1_hi;
-			if (we_count_r0)  s_count[15:0]   <= st_wd_r2_lo;
-			if (we_count_r1)  s_count[31:16]  <= st_wd_r2_hi;
-			if (we_count_r2) begin
+			if (st_we && (st_idx == GHCI_S_FIRST)) s_first <= st_wdata;
+			if (we_first_r0 || we_ifmt_r0) first_sh_r[7:0]   <= first_sh[7:0];
+			if (we_first_r1 || we_ifmt_r1) first_sh_r[15:8]  <= first_sh[15:8];
+			if (we_first_r2 || we_ifmt_r2) first_sh_r[23:16] <= first_sh[23:16];
+			if (we_first_r3 || we_ifmt_r2) first_sh_r[31:24] <= first_sh[31:24];
+			if (we_count_r0)  s_count[7:0]    <= st_wd_r2_lo[7:0];
+			if (we_count_r1)  s_count[15:8]   <= st_wd_r2_lo[15:8];
+			if (we_count_r2)  s_count[23:16]  <= st_wd_r2_hi[7:0];
+			if (we_count_r3)  s_count[31:24]  <= st_wd_r2_hi[15:8];
+			if (we_count_r4) begin
 				s_count_is1  <= st_wdata_is1_r;
 				s_count_lo_z <= st_wdata_loz_r;
 			end
 			if (we_rst_r)     s_restart       <= st_wd0_r;
-			if (we_icount_r0) s_icount[15:0]  <= st_wd_r3_lo;
-			if (we_icount_r1) s_icount[31:16] <= st_wd_r3_hi;
-			if (we_icount_r2) s_icount_is1    <= st_wdata_is1_r;
-			if (we_finst_r0)  s_finst[15:0]   <= st_wd_r4_lo;
-			if (we_finst_r1)  s_finst[31:16]  <= st_wd_r4_hi;
+			if (we_icount_r0) s_icount[7:0]   <= st_wd_r3_lo[7:0];
+			if (we_icount_r1) s_icount[15:8]  <= st_wd_r3_lo[15:8];
+			if (we_icount_r2) s_icount[23:16] <= st_wd_r3_hi[7:0];
+			if (we_icount_r3) s_icount[31:24] <= st_wd_r3_hi[15:8];
+			if (we_icount_r4) s_icount_is1    <= st_wdata_is1_r;
+			if (we_finst_r0)  s_finst[7:0]    <= st_wd_r4_lo[7:0];
+			if (we_finst_r1)  s_finst[15:8]   <= st_wd_r4_lo[15:8];
+			if (we_finst_r2)  s_finst[23:16]  <= st_wd_r4_hi[7:0];
+			if (we_finst_r3)  s_finst[31:24]  <= st_wd_r4_hi[15:8];
 		end
 	end
 
 	/* INDEX_FORMAT: 0 none, 1 u16, 2 (and the reserved 3) u32. */
 	wire k_ind = s_ifmt != 2'd0;
 	wire [23:0] k_u32_b = s_ifmt_u32_r;
+	wire [23:0] k_u16_b = s_ifmt_u16_r;
 	genvar gb;
 
 	wire [31:0] first_sh;
-	assign first_sh[1:0] = k_u32_b[0] ? 2'b00 : {s_first[0], 1'b0};
+	assign first_sh[1:0] = k_u16_b[0] ? {s_first[0], 1'b0} : 2'b00;
 	generate
 		for (gb = 1; gb < 16; gb = gb + 1) begin : g_fsh
-			assign first_sh[2*gb +: 2] = k_u32_b[gb] ? s_first[2*gb - 2 +: 2] : s_first[2*gb - 1 +: 2];
+			assign first_sh[2*gb +: 2] = ({2{k_u32_b[gb]}} & s_first[2*gb - 2 +: 2]) |
+			                             ({2{k_u16_b[gb]}} & s_first[2*gb - 1 +: 2]);
 		end
 	endgenerate
 	wire [31:0] k_a0;
 	wire [31:0] k_cm1;
-	wire        a0_lo_co, a0_co0, a0_co1, cm1_bo_unused;
-	wire [15:0] k_a0_hi0, k_a0_hi1;
-	am_add #(.W(16)) u_a0_lo  (.a(s_ibase[15:0]),  .b(first_sh[15:0]),  .ci(1'b0), .s(k_a0[15:0]), .co(a0_lo_co));
-	am_add #(.W(16)) u_a0_hi0 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b0), .s(k_a0_hi0),   .co(a0_co0));
-	am_add #(.W(16)) u_a0_hi1 (.a(s_ibase[31:16]), .b(first_sh[31:16]), .ci(1'b1), .s(k_a0_hi1),   .co(a0_co1));
-	assign k_a0[31:16] = a0_lo_co ? k_a0_hi1 : k_a0_hi0;
-	wire k_a0_co = a0_lo_co ? a0_co1 : a0_co0;
+	wire        a0_b0_co, a0_b1_co0, a0_b1_co1, a0_lo_co, cm1_bo_unused;
+	wire        a0_b2_co0, a0_b2_co1, a0_b3_co0, a0_b3_co1;
+	wire [7:0]  k_a0_b1_0, k_a0_b1_1, k_a0_b2_0, k_a0_b2_1, k_a0_b3_0, k_a0_b3_1;
+	assign k_a0[0] = s_ibase[0];
+	am_add #(.W(7)) u_a0_b0  (.a(s_ibase[7:1]),   .b(first_sh_r[7:1]),   .ci(1'b0), .s(k_a0[7:1]), .co(a0_b0_co));
+	am_add #(.W(8)) u_a0_b10 (.a(s_ibase[15:8]),  .b(first_sh_r[15:8]),  .ci(1'b0), .s(k_a0_b1_0), .co(a0_b1_co0));
+	am_add #(.W(8)) u_a0_b11 (.a(s_ibase[15:8]),  .b(first_sh_r[15:8]),  .ci(1'b1), .s(k_a0_b1_1), .co(a0_b1_co1));
+	am_add #(.W(8)) u_a0_b20 (.a(s_ibase[23:16]), .b(first_sh_r[23:16]), .ci(1'b0), .s(k_a0_b2_0), .co(a0_b2_co0));
+	am_add #(.W(8)) u_a0_b21 (.a(s_ibase[23:16]), .b(first_sh_r[23:16]), .ci(1'b1), .s(k_a0_b2_1), .co(a0_b2_co1));
+	am_add #(.W(8)) u_a0_b30 (.a(s_ibase[31:24]), .b(first_sh_r[31:24]), .ci(1'b0), .s(k_a0_b3_0), .co(a0_b3_co0));
+	am_add #(.W(8)) u_a0_b31 (.a(s_ibase[31:24]), .b(first_sh_r[31:24]), .ci(1'b1), .s(k_a0_b3_1), .co(a0_b3_co1));
+	assign k_a0[15:8]  = a0_b0_co ? k_a0_b1_1 : k_a0_b1_0;
+	assign a0_lo_co    = a0_b0_co ? a0_b1_co1 : a0_b1_co0;
+	assign k_a0[23:16] = a0_lo_co ? k_a0_b2_1 : k_a0_b2_0;
+	wire [7:0] k_a0_b3_lo0 = a0_b2_co0 ? k_a0_b3_1 : k_a0_b3_0;
+	wire [7:0] k_a0_b3_lo1 = a0_b2_co1 ? k_a0_b3_1 : k_a0_b3_0;
+	assign k_a0[31:24] = a0_lo_co ? k_a0_b3_lo1 : k_a0_b3_lo0;
+	wire a0_b2_co = a0_lo_co ? a0_b2_co1 : a0_b2_co0;
+	wire k_a0_co  = a0_b2_co ? a0_b3_co1 : a0_b3_co0;
 	/* Fast 32b nibble-prefix decrementer for k_cm1 = s_count - 1 using pre-registered s_count_lo_z (<= 9 cmos3) */
 	wire [7:0] cm1_nib_z;
 	wire [7:0] cm1_bin;
@@ -556,8 +599,39 @@ module atg_vf_index #(
 	assign e_anext[3] = e_a[3] ^ ea_c3;
 	assign e_anext[4] = e_a[4] ^ ea_c4;
 	am_add #(.W(27)) ad (.a(e_a[31:5]), .b(27'd0), .ci(ea_ci_hi), .s(e_anext[31:5]), .co(ad_co_unused));
-	am_add #(.W(32)) u_ev_inc (.a(e_v), .b(32'd0), .ci(1'b1), .s(ev_next), .co(ev_co_unused));
-	am_add #(.W(32)) u_einst_inc (.a(e_inst), .b(32'd0), .ci(1'b1), .s(einst_next), .co(ei_co_unused));
+	wire [7:0] ev_n0, ev_n1, ev_n2, ev_n3;
+	wire ev_c0, ev_c1, ev_c2, ev_c3;
+	am_add #(.W(8)) u_ev_inc0 (.a(e_v[7:0]),   .b(8'd0), .ci(1'b1), .s(ev_n0), .co(ev_c0));
+	am_add #(.W(8)) u_ev_inc1 (.a(e_v[15:8]),  .b(8'd0), .ci(1'b1), .s(ev_n1), .co(ev_c1));
+	am_add #(.W(8)) u_ev_inc2 (.a(e_v[23:16]), .b(8'd0), .ci(1'b1), .s(ev_n2), .co(ev_c2));
+	am_add #(.W(8)) u_ev_inc3 (.a(e_v[31:24]), .b(8'd0), .ci(1'b1), .s(ev_n3), .co(ev_c3));
+	wire ev_all_0 = &e_v[7:0];
+	wire ev_all_1 = &e_v[15:0];
+	wire ev_all_2 = &e_v[23:0];
+	assign ev_next = {
+		ev_all_2 ? ev_n3 : e_v[31:24],
+		ev_all_1 ? ev_n2 : e_v[23:16],
+		ev_all_0 ? ev_n1 : e_v[15:8],
+		ev_n0
+	};
+	assign ev_co_unused = ev_c0 & ev_c1 & ev_c2 & ev_c3;
+
+	wire [7:0] ei_n0, ei_n1, ei_n2, ei_n3;
+	wire ei_c0, ei_c1, ei_c2, ei_c3;
+	am_add #(.W(8)) u_einst_inc0 (.a(e_inst[7:0]),   .b(8'd0), .ci(1'b1), .s(ei_n0), .co(ei_c0));
+	am_add #(.W(8)) u_einst_inc1 (.a(e_inst[15:8]),  .b(8'd0), .ci(1'b1), .s(ei_n1), .co(ei_c1));
+	am_add #(.W(8)) u_einst_inc2 (.a(e_inst[23:16]), .b(8'd0), .ci(1'b1), .s(ei_n2), .co(ei_c2));
+	am_add #(.W(8)) u_einst_inc3 (.a(e_inst[31:24]), .b(8'd0), .ci(1'b1), .s(ei_n3), .co(ei_c3));
+	wire ei_all_0 = &e_inst[7:0];
+	wire ei_all_1 = &e_inst[15:0];
+	wire ei_all_2 = &e_inst[23:0];
+	assign einst_next = {
+		ei_all_2 ? ei_n3 : e_inst[31:24],
+		ei_all_1 ? ei_n2 : e_inst[23:16],
+		ei_all_0 ? ei_n1 : e_inst[15:8],
+		ei_n0
+	};
+	assign ei_co_unused = ei_c0 & ei_c1 & ei_c2 & ei_c3;
 	/* Fast 32b nibble-prefix decrementers for en_next = e_n - 1 and eileft_next = e_ileft - 1 (<= 9 cmos3) */
 	wire [7:0] en_nib_z, en_lo3_z, eil_nib_z, eil_lo3_z;
 	wire [3:0] en_b8_z, eil_b8_z;

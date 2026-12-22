@@ -165,9 +165,10 @@ module atg_su_dcache #(
 	wire [V_SL-1:0] val_u_g, val_q_g;
 	wire val_u = (V_SL > 1) ? val_u_g[u_req_line[IW-1:3]] : val_u_g[0];
 	wire val_q = (V_SL > 1) ? val_q_g[q_idx_r0_r[IW-1:3]] : val_q_g[0];
-	(* keep = "true" *) wire u_hit_lo = val_u && (&u_teq_g[N_TEQ/2-1:0]);
-	(* keep = "true" *) wire u_hit_hi = &u_teq_g[N_TEQ-1:N_TEQ/2];
-	wire u_hit = u_hit_lo && u_hit_hi;
+	(* keep = "true" *) wire u_tag_lo = &u_teq_g[N_TEQ/2-1:0];
+	(* keep = "true" *) wire u_tag_hi = &u_teq_g[N_TEQ-1:N_TEQ/2];
+	wire u_tag_eq = u_tag_lo && u_tag_hi;
+	wire u_hit = val_u && u_tag_eq;
 	(* keep = "true" *) wire q_hit_lo = val_q && (&q_teq_g[N_TEQ/2-1:0]);
 	(* keep = "true" *) wire q_hit_hi = &q_teq_g[N_TEQ-1:N_TEQ/2];
 	wire q_hit = q_hit_lo && q_hit_hi;

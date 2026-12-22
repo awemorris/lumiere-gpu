@@ -180,9 +180,9 @@ module atg_mc_cnt #(
 		end
 	endfunction
 
-	wire [7:0] tk_cp_c = fn_comp16(tm_in);
-	wire [7:0] ck_cp_c = fn_comp16(tcm_in);
-	wire [7:0] ut_cp_c = fn_comp16(tu_in);
+	wire [4:0] tk_pop_c = fn_pop16_fast(tm_in);
+	wire [4:0] ck_pop_c = fn_pop16_fast(tcm_in);
+	wire [4:0] ut_pop_c = fn_pop16_fast(tu_in);
 	wire [4:0] ur_pop_c = fn_pop16_fast(ru_in);
 
 	function [1:0] nib_ag;
@@ -285,40 +285,123 @@ module atg_mc_cnt #(
 	wire [7:0] tu_nib_c  = fn_nib4(tu_in);
 	wire ru_any_c = |ru_in;
 
-	/* Stage 1: strictly 1-cycle registered compressed counts + activity indicators */
-	reg [7:0] tk_cp_r, ck_cp_r, ut_cp_r;
+	/* Registered reset tree (FO <= 16 on rst_n and every tree node) */
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [7:0] rst_s0_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
+	wire rst_s1a   = rst_s0_q[0];
+	wire rst_s1a_b = rst_s0_q[6];
+	wire rst_s1b   = rst_s0_q[1];
+	wire rst_s1b_b = rst_s0_q[7];
+	wire rst_s1c   = rst_s0_q[2];
+	wire rst_s2a   = rst_s0_q[3];
+	wire rst_s2b   = rst_s0_q[4];
+	wire rst_ax    = rst_s0_q[5];
+
+	/* Stage 0->1 net unit delta: ut_pop_c[3:0] - ur_pop_c (6-bit signed) */
+	wire [5:0] u_net_c = fn_ks6_ci({2'b00, ut_pop_c[3:0]}, ~{1'b0, ur_pop_c}, 1'b1);
+	wire [3:0] tk_pop_m1_c = fn_dec4(tk_pop_c[3:0]);
+
+	/* Stage 1: strictly 1-cycle registered counts + activity indicators */
+	reg [3:0] tk_val_r, tk_val_m1_r, ck_val_r, ut_val_r;
+	reg [5:0] u_net_r;
 	reg [4:0] n_unit_rsp;
 	reg [7:0] tm_nib_r, tcm_nib_r, tu_nib_r;
 	reg ru_any_r;
 	(* max_fanout = 16 *) reg done_s;
-	reg done_chk_s, done_keep_s, ax_inc_s, ax_dec_s;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg done_chk_s_a, done_chk_s_b;
+	reg done_keep_s;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg ax_inc_s_a, ax_inc_s_b, ax_inc_s_c;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg ax_dec_s, ax_dec_s_b;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			tk_cp_r   <= 8'd0;  ck_cp_r   <= 8'd0;  ut_cp_r   <= 8'd0; n_unit_rsp <= 5'd0;
-			tm_nib_r  <= 8'd0;  tcm_nib_r <= 8'd0;  tu_nib_r  <= 8'd0;
-			ru_any_r  <= 1'b0;
-			done_s    <= 1'b0;  done_chk_s <= 1'b0; done_keep_s <= 1'b0;
+	always @(posedge clk or negedge rst_s1a) begin
+		if (!rst_s1a) begin
+			tk_val_r    <= 4'd0;  tk_val_m1_r <= 4'd0;
+			done_s      <= 1'b0;  done_chk_s_a <= 1'b0; done_chk_s_b <= 1'b0; done_keep_s <= 1'b0;
 		end else if (flush) begin
-			tk_cp_r   <= 8'd0;  ck_cp_r   <= 8'd0;  ut_cp_r   <= 8'd0; n_unit_rsp <= 5'd0;
-			tm_nib_r  <= 8'd0;  tcm_nib_r <= 8'd0;  tu_nib_r  <= 8'd0;
-			ru_any_r  <= 1'b0;
-			done_s    <= 1'b0;  done_chk_s <= 1'b0; done_keep_s <= 1'b0;
+			tk_val_r    <= 4'd0;  tk_val_m1_r <= 4'd0;
+			done_s      <= 1'b0;  done_chk_s_a <= 1'b0; done_chk_s_b <= 1'b0; done_keep_s <= 1'b0;
 		end else begin
-			tk_cp_r   <= tk_cp_c;  ck_cp_r   <= ck_cp_c;  ut_cp_r   <= ut_cp_c; n_unit_rsp <= ur_pop_c;
-			tm_nib_r  <= tm_nib_c; tcm_nib_r <= tcm_nib_c; tu_nib_r <= tu_nib_c;
-			ru_any_r  <= ru_any_c;
-			done_s    <= done;     done_chk_s <= done_chk; done_keep_s <= done_keep;
+			tk_val_r     <= tk_pop_c[3:0];
+			tk_val_m1_r  <= tk_pop_m1_c;
+			done_s       <= done;
+			done_chk_s_a <= done_chk;
+			done_chk_s_b <= done_chk;
+			done_keep_s  <= done_keep;
 		end
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			ax_inc_s <= 1'b0;
-			ax_dec_s <= 1'b0;
+	always @(posedge clk or negedge rst_s1a_b) begin
+		if (!rst_s1a_b) begin
+			ck_val_r <= 4'd0;  ut_val_r <= 4'd0;
+		end else if (flush) begin
+			ck_val_r <= 4'd0;  ut_val_r <= 4'd0;
 		end else begin
-			ax_inc_s <= ax_inc;
-			ax_dec_s <= ax_dec;
+			ck_val_r <= ck_pop_c[3:0];
+			ut_val_r <= ut_pop_c[3:0];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1b) begin
+		if (!rst_s1b) begin
+			n_unit_rsp <= 5'd0;
+			u_net_r    <= 6'd0;
+		end else if (flush) begin
+			n_unit_rsp <= 5'd0;
+			u_net_r    <= 6'd0;
+		end else begin
+			n_unit_rsp <= ur_pop_c;
+			u_net_r    <= u_net_c;
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1b_b) begin
+		if (!rst_s1b_b) begin
+			tm_nib_r <= 8'd0;
+			ru_any_r <= 1'b0;
+		end else if (flush) begin
+			tm_nib_r <= 8'd0;
+			ru_any_r <= 1'b0;
+		end else begin
+			tm_nib_r <= tm_nib_c;
+			ru_any_r <= ru_any_c;
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1c) begin
+		if (!rst_s1c) begin
+			tcm_nib_r <= 8'd0;
+			tu_nib_r  <= 8'd0;
+		end else if (flush) begin
+			tcm_nib_r <= 8'd0;
+			tu_nib_r  <= 8'd0;
+		end else begin
+			tcm_nib_r <= tcm_nib_c;
+			tu_nib_r  <= tu_nib_c;
+		end
+	end
+
+	always @(posedge clk or negedge rst_ax) begin
+		if (!rst_ax) begin
+			ax_inc_s_a <= 1'b0;
+			ax_inc_s_b <= 1'b0;
+			ax_inc_s_c <= 1'b0;
+			ax_dec_s   <= 1'b0;
+			ax_dec_s_b <= 1'b0;
+		end else begin
+			ax_inc_s_a <= ax_inc;
+			ax_inc_s_b <= ax_inc;
+			ax_inc_s_c <= ax_inc;
+			ax_dec_s   <= ax_dec;
+			ax_dec_s_b <= ax_dec;
 		end
 	end
 
@@ -404,12 +487,17 @@ module atg_mc_cnt #(
 		end
 	endfunction
 
-	wire [3:0] tk_val = fn_uncomp10(tk_cp_r);
-	wire [3:0] ck_val = fn_uncomp10(ck_cp_r);
+	wire [3:0] tk_val = tk_val_r;
+	wire [3:0] ck_val = ck_val_r;
 
 	wire       pend_bor0   = dec_t && (pend[3:0] == 4'd0);
-	wire [3:0] pend_sub_lo = dec_t ? fn_dec4(pend[3:0]) : pend[3:0];
-	wire [4:0] pend_lo_s5  = fn_ks5({1'b0, pend_sub_lo}, {1'b0, tk_val});
+	wire [4:0] pend_lo_p   = fn_ks5({1'b0, pend[3:0]}, {1'b0, tk_val});
+	wire [4:0] pend_lo_m   = fn_ks5({1'b0, pend[3:0]}, {1'b0, tk_val_m1_r});
+	wire       pend_p_z    = !(|pend[3:0]);
+	wire       pend_t_z    = !(|tk_val);
+	wire       pend_m_c4   = pend_p_z ? (pend_t_z ? 1'b0 : 1'b1) : (pend_t_z ? 1'b0 : pend_lo_m[4]);
+	wire [4:0] pend_lo_s5  = dec_t ? {pend_m_c4, pend_lo_m[3:0]} : pend_lo_p;
+	/* Note: (pend[3:0] - 1) + tk_val = pend[3:0] + (tk_val - 1) except carry when pend[3:0]==0 and tk_val==0! */
 	wire [3:0] pend_hi_p0  = pend[7:4];
 	wire [3:0] pend_hi_p1  = fn_inc4(pend[7:4]);
 	wire [3:0] pend_hi_m1  = fn_dec4(pend[7:4]);
@@ -418,8 +506,8 @@ module atg_mc_cnt #(
 	wire [3:0] pend_hi_v   = pend_lo_s5[4] ? pend_hi_c1 : pend_hi_c0;
 	wire [7:0] pend_n      = {pend_hi_v, pend_lo_s5[3:0]};
 
-	wire       chk_bor0    = done_chk_s && (chk_n[3:0] == 4'd0);
-	wire [3:0] chk_sub_lo  = done_chk_s ? fn_dec4(chk_n[3:0]) : chk_n[3:0];
+	wire       chk_bor0    = done_chk_s_a && (chk_n[3:0] == 4'd0);
+	wire [3:0] chk_sub_lo  = done_chk_s_a ? fn_dec4(chk_n[3:0]) : chk_n[3:0];
 	wire [4:0] chk_lo_s5   = fn_ks5({1'b0, chk_sub_lo}, {1'b0, ck_val});
 	wire [3:0] chk_hi_p0   = chk_n[7:4];
 	wire [3:0] chk_hi_p1   = fn_inc4(chk_n[7:4]);
@@ -429,15 +517,8 @@ module atg_mc_cnt #(
 	wire [3:0] chk_hi_v    = chk_lo_s5[4] ? chk_hi_c1 : chk_hi_c0;
 	wire [7:0] chk_nx      = {chk_hi_v, chk_lo_s5[3:0]};
 
-	/* unit_nx: low 6b CSA+KS computes [3:0] + carry/borrow {-1,0,+1} into precomputed [9:4] */
-	wire [5:0] ut_s_w = (NCLIENT <= 10) ? {4'd0, ut_cp_r[1:0]} : 6'd0;
-	wire [5:0] ut_c_w = (NCLIENT <= 10) ? {3'd0, ut_cp_r[5:4], ut_cp_r[6]} : {2'd0, fn_uncomp10(ut_cp_r)};
-	wire [5:0] ur_n_w = ~{1'b0, n_unit_rsp};
-	wire [5:0] u_a_s  = {2'b00, unit_n[3:0]} ^ ut_s_w ^ ut_c_w;
-	wire [5:0] u_a_c  = ({2'b00, unit_n[3:0]} & ut_s_w) | ({2'b00, unit_n[3:0]} & ut_c_w) | (ut_s_w & ut_c_w);
-	wire [5:0] u_b_s  = u_a_s ^ {u_a_c[4:0], 1'b0} ^ ur_n_w;
-	wire [5:0] u_b_c  = (u_a_s & {u_a_c[4:0], 1'b0}) | (u_a_s & ur_n_w) | ({u_a_c[4:0], 1'b0} & ur_n_w);
-	wire [5:0] u_lo_s = fn_ks6_ci(u_b_s, {u_b_c[4:0], 1'b1}, 1'b0);
+	/* unit_nx: low 6b KS computes [3:0] + u_net_r (signed) -> carry/borrow {-1,0,+1} into precomputed [9:4] */
+	wire [5:0] u_lo_s = fn_ks6_ci({2'b00, unit_n[3:0]}, u_net_r, 1'b0);
 	wire [5:0] u_hi_p0 = unit_n[9:4];
 	wire [5:0] u_hi_p1 = fn_inc6(unit_n[9:4]);
 	wire [5:0] u_hi_m1 = fn_dec6(unit_n[9:4]);
@@ -450,10 +531,10 @@ module atg_mc_cnt #(
 	wire [7:0] pend_m2_eff = dec_t ? pend_m3 : pend_m2;
 	wire [7:0] chk_m2  = fn_ks8(chk_n, 8'hFE);
 	wire [7:0] chk_m3  = fn_ks8(chk_n, 8'hFD);
-	wire [7:0] chk_m2_eff = done_chk_s ? chk_m3 : chk_m2;
+	wire [7:0] chk_m2_eff = done_chk_s_b ? chk_m3 : chk_m2;
 
 	wire [9:0] unit_m2 = fn_ks10(unit_n, 10'h3FE, 1'b0);
-	wire [9:0] ut_w = {6'd0, fn_uncomp10(ut_cp_r)};
+	wire [9:0] ut_w = {6'd0, ut_val_r};
 	wire [9:0] ur_w = {5'h1F, ~n_unit_rsp};
 	wire [9:0] u1s = unit_m2 ^ ut_w ^ ur_w;
 	wire [9:0] u1c = (unit_m2 & ut_w) | (unit_m2 & ur_w) | (ut_w & ur_w);
@@ -472,15 +553,15 @@ module atg_mc_cnt #(
 
 	wire pend_zero_c = dec_t ? ((pend_is1_r && tm_z1_r[1]) || (pend_is0_r && tm_z1_r[0]))
 	                         : (pend_is0_r && tm_z1_r[1]);
-	wire chk_idle_c  = done_chk_s ? ((chk_is1_r && tcm_z1_r[1]) || (chk_is0_r && tcm_z1_r[0]))
-	                              : (chk_is0_r && tcm_z1_r[1]);
+	wire chk_idle_c  = done_chk_s_b ? ((chk_is1_r && tcm_z1_r[1]) || (chk_is0_r && tcm_z1_r[0]))
+	                                : (chk_is0_r && tcm_z1_r[1]);
 	/*
 	 * The ring can answer several units in one cycle, so unit_idle is the
 	 * exact unit_n + ut - n_unit_rsp == 0, not a check that assumes one
 	 * response a cycle: (A + B + 1 == 0) <=> &(A ^ B) with B = u0c << 1.
 	 */
 	wire unit_idle_c = &(u0s ^ {u0c[8:0], 1'b0});
-	wire ax_zero_c   = (ax_inc_s == ax_dec_s) ? ax_is0_r : (ax_inc_s ? 1'b0 : ax_is1_r);
+	wire ax_zero_c   = (ax_inc_s_a == ax_dec_s) ? ax_is0_r : (ax_inc_s_a ? 1'b0 : ax_is1_r);
 
 	/* (A + B + 1 == 0 mod 2^W) <=> &(A ^ B). */
 	wire pend_is0_c = pend_zero_c;
@@ -493,10 +574,21 @@ module atg_mc_cnt #(
 		u1c[9], u0c[9], unit_is0_r, tu_z1_r, unit_is1_r, 6'd0
 	};
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_s2a) begin
+		if (!rst_s2a) begin
 			pend <= 8'd0;
 			chk_n <= 8'd0;
+		end else if (flush) begin
+			pend <= 8'd0;
+			chk_n <= 8'd0;
+		end else begin
+			pend <= pend_n;
+			chk_n <= chk_nx;
+		end
+	end
+
+	always @(posedge clk or negedge rst_s2b) begin
+		if (!rst_s2b) begin
 			unit_n <= 10'd0;
 			pend_is0_r <= 1'b1;
 			pend_is1_r <= 1'b0;
@@ -505,8 +597,6 @@ module atg_mc_cnt #(
 			unit_is0_r <= 1'b1;
 			unit_is1_r <= 1'b0;
 		end else if (flush) begin
-			pend <= 8'd0;
-			chk_n <= 8'd0;
 			unit_n <= 10'd0;
 			pend_is0_r <= 1'b1;
 			pend_is1_r <= 1'b0;
@@ -515,8 +605,6 @@ module atg_mc_cnt #(
 			unit_is0_r <= 1'b1;
 			unit_is1_r <= 1'b0;
 		end else begin
-			pend <= pend_n;
-			chk_n <= chk_nx;
 			unit_n <= unit_nx;
 			pend_is0_r <= pend_is0_c;
 			pend_is1_r <= pend_is1_c;
@@ -539,17 +627,19 @@ module atg_mc_cnt #(
 
 	am_add #(.W(8)) ax_add_p1 (.a(ax_n), .b(8'd0), .ci(1'b1), .s(ax_p1), .co(ax_co_unused[0]));
 	am_add #(.W(8)) ax_add_m1 (.a(ax_n), .b(8'hFF), .ci(1'b0), .s(ax_m1), .co(ax_co_unused[1]));
-	wire [7:0] ax_next = (ax_inc_s == ax_dec_s) ? ax_n : (ax_inc_s ? ax_p1 : ax_m1);
+	wire [7:0] ax_next = (ax_inc_s_c == ax_dec_s) ? ax_n : (ax_inc_s_b ? ax_p1 : ax_m1);
+	wire ax_is0_c = ax_zero_c;
+	wire ax_is1_c = (ax_inc_s_c == ax_dec_s_b) ? ax_is1_r : (ax_inc_s_c ? ax_is0_r : (ax_n == 8'd2));
 
-	always @(posedge clk or negedge rst_n)
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_ax)
+		if (!rst_ax) begin
 			ax_n     <= 8'd0;
 			ax_is0_r <= 1'b1;
 			ax_is1_r <= 1'b0;
 		end else begin
 			ax_n     <= ax_next;
-			ax_is0_r <= ax_next == 8'd0;
-			ax_is1_r <= ax_next == 8'd1;
+			ax_is0_r <= ax_is0_c;
+			ax_is1_r <= ax_is1_c;
 		end
 
 	wire unused_ok = &{1'b0, ax_co_unused, unused_cs2_co, tm_in_p[16], tcm_in_p[16], tu_in_p[16], ru_in_p[16]};

@@ -1166,21 +1166,26 @@ module atg_su_exp #(
 			for (gwe = 0; gwe < 4; gwe = gwe + 1) begin : g_wexp_buf
 				assign w_ff_f_exp[gwe] = fl_data[8+15+gwe] && en_post_ew0[2];
 			end
-			wire [3:0] w_ff_sh_raw;
-			wire [3:0] w_ff_sh;
-			genvar gsh;
-			for (gsh = 0; gsh < 4; gsh = gsh + 1) begin : g_sh_buf
-				assign w_ff_sh[gsh] = w_ff_sh_raw[gsh] && en_post_ew0[3];
-			end
+			wire [15:0] w_ff_src = {1'b1, w_ff_f_sh[14:0]};
+			wire [15:0] w_ff_sh_oh;
 			wire [15:0] w_ff_m;
-			wire w_fs_bo_unused;
-			wire w_unused_ok = &{1'b0, w_fs_bo_unused};
-			am_sub #(.W(4)) u_w_ff_sh (.a(4'd14), .b(w_ff_f_exp), .bi(1'b0), .d(w_ff_sh_raw), .bo(w_fs_bo_unused));
-			am_shift #(.W(16), .SW(4), .DIR(1)) u_w_ff_m (.a({1'b1, w_ff_f_sh[14:0]}), .amt(w_ff_sh), .left(1'b0), .arith(1'b0),
-				.y(w_ff_m));
+			genvar gsh, gmb, gmk;
+			for (gsh = 0; gsh < 16; gsh = gsh + 1) begin : g_sh_oh
+				localparam [3:0] EXP_K = (14 - gsh) & 4'hF;
+				assign w_ff_sh_oh[gsh] = (w_ff_f_exp == EXP_K);
+			end
+			for (gmb = 0; gmb < 16; gmb = gmb + 1) begin : g_ff_m_bit
+				wire [15-gmb:0] m_terms;
+				for (gmk = 0; gmk <= 15 - gmb; gmk = gmk + 1) begin : g_ff_m_t
+					assign m_terms[gmk] = w_ff_sh_oh[gmk] & w_ff_src[gmb + gmk];
+				end
+				assign w_ff_m[gmb] = |m_terms;
+			end
+			wire w_fx_zero  = w_ff_f_cmp[23] || (w_ff_f_cmp[22:15] < 8'd127);
+			wire w_fx_clamp = !w_fx_zero && (w_ff_f_cmp[22:15] > 8'd142);
 			wire [15:0] w_fx_floor =
-				(w_ff_f_cmp[23] || w_ff_f_cmp[22:15] < 8'd127) ? 16'd0 :
-				(w_ff_f_cmp[22:15] > 8'd142) ? 16'hFFFF : w_ff_m;
+				w_fx_zero  ? 16'd0 :
+				w_fx_clamp ? 16'hFFFF : w_ff_m;
 			wire [15:0] w_fx_floor_qx, w_fx_floor_qy;
 			genvar gfxb;
 			for (gfxb = 0; gfxb < 16; gfxb = gfxb + 1) begin : g_fxf_buf

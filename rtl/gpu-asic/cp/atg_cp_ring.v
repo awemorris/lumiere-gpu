@@ -495,42 +495,21 @@ module atg_cp_ring #(
 	wire [4:0] size2_nl = size_n_lo[2];
 	wire [4:0] size2_nh = size_n_hi[2];
 
-	reg [21:0] mask0, mask1, mask2;
-	reg [22:0] nwords0, nwords1, nwords2;
-
-	integer mi;
-	always @(*) begin
-		for (mi = 0; mi < 11; mi = mi + 1) begin
-			mask0[mi] = {27'd0, size0_ml} > mi + 2;
-			mask1[mi] = {27'd0, size1_ml} > mi + 2;
-			mask2[mi] = {27'd0, size2_ml} > mi + 2;
-		end
-		for (mi = 11; mi < 22; mi = mi + 1) begin
-			mask0[mi] = {27'd0, size0_mh} > mi + 2;
-			mask1[mi] = {27'd0, size1_mh} > mi + 2;
-			mask2[mi] = {27'd0, size2_mh} > mi + 2;
-		end
-		for (mi = 0; mi < 12; mi = mi + 1) begin
-			nwords0[mi] = {27'd0, size0_nl} == mi + 2;
-			nwords1[mi] = {27'd0, size1_nl} == mi + 2;
-			nwords2[mi] = {27'd0, size2_nl} == mi + 2;
-		end
-		for (mi = 12; mi < 23; mi = mi + 1) begin
-			nwords0[mi] = {27'd0, size0_nh} == mi + 2;
-			nwords1[mi] = {27'd0, size1_nh} == mi + 2;
-			nwords2[mi] = {27'd0, size2_nh} == mi + 2;
-		end
-	end
+	reg [21:0] mask0_r, mask1_r, mask2_r;
+	reg [22:0] nwords0_r, nwords1_r, nwords2_r;
 
 	wire [21:0] mask [0:2];
-	assign mask[0] = mask0;
-	assign mask[1] = mask1;
-	assign mask[2] = mask2;
+	assign mask[0] = mask0_r;
+	assign mask[1] = mask1_r;
+	assign mask[2] = mask2_r;
 
 	wire [22:0] nwords [0:2];
-	assign nwords[0] = nwords0;
-	assign nwords[1] = nwords1;
-	assign nwords[2] = nwords2;
+	assign nwords[0] = nwords0_r;
+	assign nwords[1] = nwords1_r;
+	assign nwords[2] = nwords2_r;
+	wire unused_size_mn = &{1'b0, size0_ml, size0_mh, size0_nl, size0_nh,
+		size1_ml, size1_mh, size1_nl, size1_nh,
+		size2_ml, size2_mh, size2_nl, size2_nh};
 
 	(* max_fanout = 16 *) reg [1:0] active_qid;
 	reg [1:0] interrupted_qid;
@@ -641,9 +620,10 @@ module atg_cp_ring #(
 	/*
 	 * Arbiter Selection
 	 */
+	wire [1:0] aqid_f22 = aqid_f[22];
 	reg [1:0] rr_next1, rr_next2;
 	always @(*) begin
-		case (aqid_f[22])
+		case (aqid_f22)
 		2'd0: begin rr_next1 = 2'd1; rr_next2 = 2'd2; end
 		2'd1: begin rr_next1 = 2'd2; rr_next2 = 2'd0; end
 		default: begin rr_next1 = 2'd0; rr_next2 = 2'd1; end
@@ -933,24 +913,13 @@ module atg_cp_ring #(
 	wire hdc_40_46 = (hdc_op7[7:3] == 5'b01000) && !(&hdc_op7[2:0]);
 	wire hdc_50_57 = (hdc_op7[7:3] == 5'b01010);
 	wire is_ghci_cmp = (GHCI_ONLY != 0) ? 1'b1 : (!is_pad_hdr && (((hdc_10_18 || hdc_20_37 || hdc_40_46 || hdc_50_57) && (|hdr_data_cmp_r[15:8])) || (hd_nop_or_unk && ((|hdr_data_cmp_r[15:8]) || (hdc_op7 != 8'h00)))));
-	wire is_ghci_fw = (CLASS_V != 0) && is_ghci && (
-		(hdr_data[7:0] == 8'h10) || (hdr_data[7:0] == 8'h11) ||
-		(hdr_data[7:0] == 8'h12) || (hdr_data[7:0] == 8'h13) ||
-		(hdr_data[7:0] == 8'h14) ||
-		(hdr_data[7:0] == 8'h16) || (hdr_data[7:0] == 8'h17) ||
-		(hdr_data[7:0] == 8'h18) ||
-		(hdr_data[7:0] == 8'h20) || (hdr_data[7:0] == 8'h21) ||
-		(hdr_data[7:0] == 8'h22) || (hdr_data[7:0] == 8'h24) ||
-		(hdr_data[7:0] == 8'h25) || (hdr_data[7:0] == 8'h26) ||
-		(hdr_data[7:0] == 8'h27) || (hdr_data[7:0] == 8'h28) ||
-		(hdr_data[7:0] == 8'h29) || (hdr_data[7:0] == 8'h2A) ||
-		(hdr_data[7:0] == 8'h2B) || (hdr_data[7:0] == 8'h2C) ||
-		(hdr_data[7:0] == 8'h2E) || (hdr_data[7:0] == 8'h30) ||
-		((HAS_SECONDARY_RING != 0) && (hdr_data[7:0] == 8'h32)) ||
-		(hdr_data[7:0] == 8'h35) || (hdr_data[7:0] == 8'h36) ||
-		(hdr_data[7:0] == 8'h37) || (hdr_data[7:0] == 8'h3C) ||
-		((hdr_data[7:0] >= 8'h40) && (hdr_data[7:0] <= 8'h46))
-	);
+	wire fw_op_1x = (hd_op7[7:4] == 4'h1) && ((!hd_op7[3] && (hd_op7[2:0] != 3'd5)) || (hd_op7[3:0] == 4'h8));
+	wire fw_op_2x = (hd_op7[7:4] == 4'h2) && (!hd_op7[3] ? (hd_op7[2:0] != 3'd3) : ((hd_op7[2:0] != 3'd5) && !(&hd_op7[2:1])));
+	wire fw_op_3x = (hd_op7[7:4] == 4'h3) && (
+		(hd_op7[3:0] == 4'h0) || ((HAS_SECONDARY_RING != 0) && (hd_op7[3:0] == 4'h2)) ||
+		(hd_op7[3:0] == 4'h5) || (hd_op7[3:0] == 4'h6) || (hd_op7[3:0] == 4'h7) || (hd_op7[3:0] == 4'hC));
+	wire fw_op_4x = (hd_op7[7:3] == 5'b01000) && !(&hd_op7[2:0]);
+	wire is_ghci_fw = (CLASS_V != 0) && is_ghci && (fw_op_1x || fw_op_2x || fw_op_3x || fw_op_4x);
 	wire [1:0] h_class = is_ghci_cmp ? (is_ghci_fw ? 2'd2 : 2'd0) : hdr_data[31:30];
 	wire [15:0] h_n = {
 		is_ghci_cmp ? 8'd0   : (hdr_data[31] ? hdr_data[15:8] : 8'd0),
@@ -1263,7 +1232,25 @@ module atg_cp_ring #(
 	wire [15:0] n_m1_s = fn_dec16(n);
 	assign k_eq_n = k_eq_n_r;
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
-	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
+	wire [31:0] wptr0_oob_bits = {wptr0_written[31:22], wptr0_written[21:0] & ~mask[0]};
+	wire [10:0] wptr0_oob_g;
+	assign wptr0_oob_g[0]  = !(wptr0_oob_bits[0]  | wptr0_oob_bits[1]  | wptr0_oob_bits[2]);
+	assign wptr0_oob_g[1]  = !(wptr0_oob_bits[3]  | wptr0_oob_bits[4]  | wptr0_oob_bits[5]);
+	assign wptr0_oob_g[2]  = !(wptr0_oob_bits[6]  | wptr0_oob_bits[7]  | wptr0_oob_bits[8]);
+	assign wptr0_oob_g[3]  = !(wptr0_oob_bits[9]  | wptr0_oob_bits[10] | wptr0_oob_bits[11]);
+	assign wptr0_oob_g[4]  = !(wptr0_oob_bits[12] | wptr0_oob_bits[13] | wptr0_oob_bits[14]);
+	assign wptr0_oob_g[5]  = !(wptr0_oob_bits[15] | wptr0_oob_bits[16] | wptr0_oob_bits[17]);
+	assign wptr0_oob_g[6]  = !(wptr0_oob_bits[18] | wptr0_oob_bits[19] | wptr0_oob_bits[20]);
+	assign wptr0_oob_g[7]  = !(wptr0_oob_bits[21] | wptr0_oob_bits[22] | wptr0_oob_bits[23]);
+	assign wptr0_oob_g[8]  = !(wptr0_oob_bits[24] | wptr0_oob_bits[25] | wptr0_oob_bits[26]);
+	assign wptr0_oob_g[9]  = !(wptr0_oob_bits[27] | wptr0_oob_bits[28] | wptr0_oob_bits[29]);
+	assign wptr0_oob_g[10] = !(wptr0_oob_bits[30] | wptr0_oob_bits[31]);
+	wire wptr0_oob_h0 = !(wptr0_oob_g[0] & wptr0_oob_g[1] & wptr0_oob_g[2]);
+	wire wptr0_oob_h1 = !(wptr0_oob_g[3] & wptr0_oob_g[4] & wptr0_oob_g[5]);
+	wire wptr0_oob_h2 = !(wptr0_oob_g[6] & wptr0_oob_g[7] & wptr0_oob_g[8]);
+	wire wptr0_oob_h3 = !(wptr0_oob_g[9] & wptr0_oob_g[10]);
+	wire wptr0_oob_any = !(!(wptr0_oob_h0 | wptr0_oob_h1) & !(wptr0_oob_h2 | wptr0_oob_h3));
+	wire wptr0_oob = doorbell_w[0] && wptr0_oob_any;
 	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
 	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]) || base0_hi_bad);
 	wire cfg_fault_now = (wptr0_oob || run_cfg_bad) && (st != R_FAULT);
@@ -1395,6 +1382,16 @@ module atg_cp_ring #(
 
 	/* Registers surviving CTRL.RESET */
 
+	reg [21:0] dec_mask_w;
+	reg [22:0] dec_nwords_w;
+	integer mi_d;
+	always @(*) begin
+		for (mi_d = 0; mi_d < 22; mi_d = mi_d + 1)
+			dec_mask_w[mi_d] = {27'd0, dec_sz_r} > mi_d + 2;
+		for (mi_d = 0; mi_d < 23; mi_d = mi_d + 1)
+			dec_nwords_w[mi_d] = {27'd0, dec_sz_r} == mi_d + 2;
+	end
+
 	integer bi, bj;	/* one loop variable per always block */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1406,6 +1403,12 @@ module atg_cp_ring #(
 				size_n_lo[bi] <= 5'd12;
 				size_n_hi[bi] <= 5'd12;
 			end
+			mask0_r <= 22'h0003FF;
+			mask1_r <= 22'h0003FF;
+			mask2_r <= 22'h0003FF;
+			nwords0_r <= 23'h000400;
+			nwords1_r <= 23'h000400;
+			nwords2_r <= 23'h000400;
 			dma_base <= 32'd0;
 			dma_size <= 5'd12;
 			size0_enc_r <= 32'h0000_1000;
@@ -1453,6 +1456,8 @@ module atg_cp_ring #(
 					size_m_hi[0] <= dec_sz_r;
 					size_n_lo[0] <= dec_sz_r;
 					size_n_hi[0] <= dec_sz_r;
+					mask0_r      <= dec_mask_w;
+					nwords0_r    <= dec_nwords_w;
 				end
 			end
 		end

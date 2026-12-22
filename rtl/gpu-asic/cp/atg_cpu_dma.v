@@ -817,7 +817,7 @@ module atg_cpu_dma #(
 				err_b <= 8'd0;
 			if (wr_inc || wr_dec) begin
 				wr_out <= wr_out_n;
-				wr_out_lt_ff_r <= {8{(wr_out_n != 8'hFF)}};
+				wr_out_lt_ff_r <= {8{!(wr_inc && (wr_out == 8'hFE))}};
 			end
 			if (req_valid && req_ready)
 				req_valid <= 1'b0;

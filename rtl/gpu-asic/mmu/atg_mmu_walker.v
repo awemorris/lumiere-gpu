@@ -52,6 +52,13 @@ module atg_mmu_walker #(
 );
 	(* keep = "true" *) wire clk_wlk = clk;
 	(* keep = "true" *) wire rst_wlk_int = rst_active;
+
+	/* Registered reset tree: rst_wlk_int (FO=15 <= 16) -> leaf groups (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] r_rst_w;
+	always @(posedge clk_wlk or posedge rst_wlk_int) begin
+		if (rst_wlk_int) r_rst_w <= 15'h7FFF;
+		else             r_rst_w <= 15'h0000;
+	end
 	localparam [3:0] FAULT_NONE           = 4'd0;
 	localparam [3:0] FAULT_AXI_ERROR      = 4'd5;
 	localparam [3:0] FAULT_PAGE_FAULT     = 4'd9;
@@ -101,18 +108,29 @@ module atg_mmu_walker #(
 	/* Input register stage for memory response to decouple bus fanout */
 	(* max_fanout = 16 *) reg        r_rsp_valid;
 	(* max_fanout = 16 *) reg        r_rsp_error;
-	(* max_fanout = 16 *) reg [63:0] r_rsp_data;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rsp_d0, r_rsp_d1, r_rsp_d2, r_rsp_d3;
+	wire [63:0] r_rsp_data = {r_rsp_d3, r_rsp_d2, r_rsp_d1, r_rsp_d0};
 
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int) begin
+	always @(posedge clk_wlk or posedge r_rst_w[4]) begin
+		if (r_rst_w[4]) begin
 			r_rsp_valid <= 1'b0;
 			r_rsp_error <= 1'b0;
-			r_rsp_data  <= 64'd0;
 		end else begin
 			r_rsp_valid <= rsp_valid;
 			r_rsp_error <= rsp_error;
-			r_rsp_data  <= rsp_data;
 		end
+	end
+	always @(posedge clk_wlk or posedge r_rst_w[0]) begin
+		if (r_rst_w[0]) r_rsp_d0 <= 16'd0; else r_rsp_d0 <= rsp_data[15:0];
+	end
+	always @(posedge clk_wlk or posedge r_rst_w[1]) begin
+		if (r_rst_w[1]) r_rsp_d1 <= 16'd0; else r_rsp_d1 <= rsp_data[31:16];
+	end
+	always @(posedge clk_wlk or posedge r_rst_w[2]) begin
+		if (r_rst_w[2]) r_rsp_d2 <= 16'd0; else r_rsp_d2 <= rsp_data[47:32];
+	end
+	always @(posedge clk_wlk or posedge r_rst_w[3]) begin
+		if (r_rst_w[3]) r_rsp_d3 <= 16'd0; else r_rsp_d3 <= rsp_data[63:48];
 	end
 
 	/* 64-bit PTE / 32-bit legacy parsing */
@@ -202,12 +220,14 @@ module atg_mmu_walker #(
 			localparam integer RB = grq * 12;
 			localparam integer RW = (RB + 12 <= PA_BITS) ? 12 : (PA_BITS - RB);
 			wire ce_req_sl = (r_idle_ce[grq] && start_fsm) || (r_wait_ce[grq] && r_rsp_valid && !r_rsp_error && pde_v && !is_last_lvl);
-			always @(posedge clk_wlk or posedge rst_wlk_int) begin
-				if (rst_wlk_int)
-					req_addr[RB +: RW] <= {RW{1'b0}};
+			(* keep = "true", equivalent_register_removal = "no" *) reg [RW-1:0] r_req_sl;
+			always @(posedge clk_wlk or posedge r_rst_w[5 + grq]) begin
+				if (r_rst_w[5 + grq])
+					r_req_sl <= {RW{1'b0}};
 				else if (ce_req_sl)
-					req_addr[RB +: RW] <= next_req_addr[RB +: RW];
+					r_req_sl <= next_req_addr[RB +: RW];
 			end
+			always @(*) req_addr[RB +: RW] = r_req_sl;
 		end
 	endgenerate
 
@@ -219,18 +239,20 @@ module atg_mmu_walker #(
 			localparam integer OB = gpo * 12;
 			localparam integer OW = (OB + 12 <= PPN_BITS) ? 12 : (PPN_BITS - OB);
 			wire ce_out_pfn = (r_wait_out[gpo] && is_last_lvl && r_rsp_valid && !r_rsp_error && pte_v && perm_ok_wlk);
-			always @(posedge clk_wlk or posedge rst_wlk_int) begin
-				if (rst_wlk_int)
-					out_pfn[OB +: OW] <= {OW{1'b0}};
+			(* keep = "true", equivalent_register_removal = "no" *) reg [OW-1:0] r_out_sl;
+			always @(posedge clk_wlk or posedge r_rst_w[8 + gpo]) begin
+				if (r_rst_w[8 + gpo])
+					r_out_sl <= {OW{1'b0}};
 				else if (ce_out_pfn)
-					out_pfn[OB +: OW] <= pte_ppn[OB +: OW];
+					r_out_sl <= pte_ppn[OB +: OW];
 			end
+			always @(*) out_pfn[OB +: OW] = r_out_sl;
 		end
 	endgenerate
 
 	wire ce_out_flg = (r_wait_out[N_OUT_SL] && is_last_lvl && r_rsp_valid && !r_rsp_error && pte_v && perm_ok_wlk);
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int)
+	always @(posedge clk_wlk or posedge r_rst_w[10]) begin
+		if (r_rst_w[10])
 			out_flags <= 6'd0;
 		else if (ce_out_flg)
 			out_flags <= pte_data[5:0];
@@ -238,8 +260,8 @@ module atg_mmu_walker #(
 
 	wire [1:0] next_lvl = (r_lvl == 2'd0) ? 2'd1 : ((r_lvl == 2'd1) ? 2'd2 : 2'd3);
 
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int) begin
+	always @(posedge clk_wlk or posedge r_rst_w[10]) begin
+		if (r_rst_w[10]) begin
 			r_access_type   <= 2'd0;
 			r_access_type_f <= 2'd0;
 		end else if (r_idle_at && start_meta_at) begin
@@ -248,22 +270,22 @@ module atg_mmu_walker #(
 		end
 	end
 
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int)
+	always @(posedge clk_wlk or posedge r_rst_w[11]) begin
+		if (r_rst_w[11])
 			r_vpn_lo <= {VPN_MID{1'b0}};
 		else if (r_idle_lo && start_meta_lo)
 			r_vpn_lo <= vpn[VPN_MID-1:0];
 	end
 
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int)
+	always @(posedge clk_wlk or posedge r_rst_w[12]) begin
+		if (r_rst_w[12])
 			r_vpn_hi <= {(VPN_BITS-VPN_MID){1'b0}};
 		else if (r_idle_hi && start_meta_hi)
 			r_vpn_hi <= vpn[VPN_BITS-1:VPN_MID];
 	end
 
-	always @(posedge clk_wlk or posedge rst_wlk_int) begin
-		if (rst_wlk_int) begin
+	always @(posedge clk_wlk or posedge r_rst_w[13]) begin
+		if (r_rst_w[13]) begin
 			done          <= 1'b0;
 			fault         <= 1'b0;
 			st            <= ST_IDLE;

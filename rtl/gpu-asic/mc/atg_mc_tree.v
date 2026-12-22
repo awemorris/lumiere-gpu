@@ -321,7 +321,12 @@ module atg_mc_tree #(
 			wire has_norm_hi_m = |norm_hi_m;
 			wire has_norm_lo_m = |norm_req;
 
-			wire [NX-1:0] new_oh_m    = prio_1h_m | ({NX{!has_prio_m}} & (norm_hi_1h_m | ({NX{!has_norm_hi_m}} & norm_lo_1h_m)));
+			wire sel_prio_m = has_prio_m;
+			wire sel_hi_m   = !has_prio_m && has_norm_hi_m;
+			wire sel_lo_m   = !has_prio_m && !has_norm_hi_m;
+			wire [NX-1:0] new_oh_m    = ({NX{sel_prio_m}} & prio_1h_m) |
+			                            ({NX{sel_hi_m}}   & norm_hi_1h_m) |
+			                            ({NX{sel_lo_m}}   & norm_lo_1h_m);
 			wire [NX-1:0] grant_oh_m  = locked_m ? locked_oh_m  : new_oh_m;
 			wire [NX-1:0] grant_oh_mb = locked_m ? locked_oh_mb : new_oh_m;
 			wire [NX-1:0] mid_lv = (gm < 2) ? leaf_req_valid_b : leaf_req_valid_c;
@@ -351,7 +356,9 @@ module atg_mc_tree #(
 			assign gl_gm[gm] = grant_last_m;
 			if (gm == 0) begin : g_rdy_drv
 				for (gs = 0; gs < NX; gs = gs + 1) begin : g_rdy
-					assign leaf_req_ready[gs] = grant_oh_mb[gs] && (!locked_m || leaf_req_valid_c[gs]) && skid_in_ready_g[gs & 3];
+					assign leaf_req_ready[gs] = locked_m ?
+						(locked_oh_mb[gs] && leaf_req_valid_c[gs] && skid_in_ready_g[gs & 3]) :
+						(new_oh_m[gs] && skid_in_ready_g[gs & 3]);
 				end
 			end
 

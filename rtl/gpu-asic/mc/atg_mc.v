@@ -614,7 +614,7 @@ module atg_mc #(
 	 * of the same cycle.  AXE_SELF_MASK's clients report their own.
 	 */
 	wire [7:0] axe_key = l2_rsp_user[15:8];
-	wire axe_self = (axe_key < NCLIENT) && AXE_SELF_MASK[axe_key];
+	wire axe_self = (axe_key < NCLIENT) && (|(AXE_SELF_MASK & ({{(NCLIENT-1){1'b0}}, 1'b1} << axe_key)));
 	wire axe_hit = l2_rsp_valid && l2_rsp_error && !l2_walk && !l2_mmu_walk && !axe_self;
 	reg axe_v, axe_write;
 	reg [7:0] axe_client, axe_tag;

@@ -282,6 +282,11 @@ module atg_dc_cursor #(
 		end
 	endgenerate
 
+	always @(posedge clk) begin
+		rsp_rdata_q  <= rsp_rdata;
+		rsp_rdata_q2 <= rsp_rdata_q;
+	end
+
 	integer irp;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -309,8 +314,6 @@ module atg_dc_cursor #(
 			used_lt4_r <= 1'b1;
 			used_lt4_rq <= 1'b1;
 		end else begin
-			rsp_rdata_q  <= rsp_rdata;
-			rsp_rdata_q2 <= rsp_rdata_q;
 			ff_err_q     <= rsp_error;
 			ff_err_q2    <= ff_err_q;
 			ff_clr_d1    <= ff_clr_v;
@@ -1766,37 +1769,71 @@ module atg_dc_cursor #(
 	wire [5:0] st3c_g6 = st3c_nu_wire[1][13:8];
 	wire [5:0] st3c_b5 = st3c_nu_wire[2][13:8];
 	wire [23:0] mixed = {st3b_v0, st3b_v1, st3b_v2};
+
+	/* Stage 3c: Register UNORM results before blending mux (keeps <=10 cmos3) */
+	reg [4:0] st3c_r5_q, st3c_b5_q;
+	reg [5:0] st3c_g6_q;
+	reg [23:0] st3c_mixed_q;
+	reg [15:0] st3c_px_lo_q, st3c_px_hi_q;
+	reg [5:0] st3c_in_v_q;
+	reg [1:0] st3c_fmt_lo0_q, st3c_fmt_lo1_q, st3c_fmt_hi_q;
+	reg st3c_valid_q;
+	always @(posedge clk) begin
+		st3c_r5_q      <= st3c_r5[4:0];
+		st3c_g6_q      <= st3c_g6;
+		st3c_b5_q      <= st3c_b5[4:0];
+		st3c_mixed_q   <= mixed;
+		st3c_px_lo_q   <= st3b_px_lo;
+		st3c_px_hi_q   <= st3b_px_hi;
+		st3c_in_v_q    <= st3b_in_v;
+		st3c_fmt_lo0_q <= st3b_fmt_lo0;
+		st3c_fmt_lo1_q <= st3b_fmt_lo1;
+		st3c_fmt_hi_q  <= st3b_fmt_hi;
+	end
+
 	wire [15:0] nxt_out_data_lo, nxt_out_data_hi;
 	wire [15:0] blended_lo = {
-		(st3b_fmt_lo1 == 2'd2) ? {st3c_r5[4:0], st3c_g6[5:3]} : mixed[15:8],
-		(st3b_fmt_lo0 == 2'd2) ? {st3c_g6[2:0], st3c_b5[4:0]} : mixed[7:0]
+		(st3c_fmt_lo1_q == 2'd2) ? {st3c_r5_q, st3c_g6_q[5:3]} : st3c_mixed_q[15:8],
+		(st3c_fmt_lo0_q == 2'd2) ? {st3c_g6_q[2:0], st3c_b5_q} : st3c_mixed_q[7:0]
 	};
 	wire [15:0] blended_hi = {
-		st3b_px_hi[15:8],
-		(st3b_fmt_hi == 2'd2) ? st3b_px_hi[7:0] : mixed[23:16]
+		st3c_px_hi_q[15:8],
+		(st3c_fmt_hi_q == 2'd2) ? st3c_px_hi_q[7:0] : st3c_mixed_q[23:16]
 	};
 	assign nxt_out_data_lo = {
-		st3b_in_v[2] ? blended_lo[15:11] : st3b_px_lo[15:11],
-		st3b_in_v[1] ? blended_lo[10:5]  : st3b_px_lo[10:5],
-		st3b_in_v[0] ? blended_lo[4:0]   : st3b_px_lo[4:0]
+		st3c_in_v_q[2] ? blended_lo[15:11] : st3c_px_lo_q[15:11],
+		st3c_in_v_q[1] ? blended_lo[10:5]  : st3c_px_lo_q[10:5],
+		st3c_in_v_q[0] ? blended_lo[4:0]   : st3c_px_lo_q[4:0]
 	};
 	assign nxt_out_data_hi = {
-		st3b_in_v[5] ? blended_hi[15:11] : st3b_px_hi[15:11],
-		st3b_in_v[4] ? blended_hi[10:5]  : st3b_px_hi[10:5],
-		st3b_in_v[3] ? blended_hi[4:0]   : st3b_px_hi[4:0]
+		st3c_in_v_q[5] ? blended_hi[15:11] : st3c_px_hi_q[15:11],
+		st3c_in_v_q[4] ? blended_hi[10:5]  : st3c_px_hi_q[10:5],
+		st3c_in_v_q[3] ? blended_hi[4:0]   : st3c_px_hi_q[4:0]
 	};
 	wire unused_st3b_ctl = &{1'b0, st3b_fmt, st3b_in};
 
+	/* Stage 3d: Register final pixel and write-enables before obank SRAM write (0 logic levels on WR_DATA/WR_EN) */
+	reg [15:0] st3d_out_data_lo, st3d_out_data_hi;
+	reg [15:0] st3e_out_data_lo, st3e_out_data_hi;
+	reg ofifo_we0_q, ofifo_we1_q, ofifo_we2_q, ofifo_we3_q, ofifo_wr_c_q;
+	always @(posedge clk) begin
+		st3d_out_data_lo <= nxt_out_data_lo;
+		st3d_out_data_hi <= nxt_out_data_hi;
+		st3e_out_data_lo <= st3d_out_data_lo;
+		st3e_out_data_hi <= st3d_out_data_hi;
+	end
+
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st3b_valid_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] st3d_valid_b;
 	reg [7:0] obank0 [0:31];
 	reg [7:0] obank1 [0:31];
 	reg [7:0] obank2 [0:31];
 	reg [7:0] obank3 [0:31];
-	wire ofifo_we0 = st3b_valid_b[0] && !flush_busy_b[0];
-	wire ofifo_we1 = st3b_valid_b[1] && !flush_busy_b[1];
-	wire ofifo_we2 = st3b_valid_b[2] && !flush_busy_b[2];
-	wire ofifo_we3 = st3b_valid_b[3] && !flush_busy_b[3];
-	wire ofifo_wr_c = st3b_valid_b[4] && !flush_busy_b[4];
+	wire ofifo_we0 = ofifo_we0_q;
+	wire ofifo_we1 = ofifo_we1_q;
+	wire ofifo_we2 = ofifo_we2_q;
+	wire ofifo_we3 = ofifo_we3_q;
+	wire ofifo_wr_c = ofifo_wr_c_q;
 	wire ofifo_pop0 = o_valid_q[0] && o_ready && !pipe_clr;
 	wire ofifo_pop1 = o_valid_q[1] && o_ready && !pipe_clr;
 	wire ofifo_pop2 = o_valid_q[2] && o_ready && !pipe_clr;
@@ -1820,10 +1857,10 @@ module atg_dc_cursor #(
 	am_add #(.W(5)) a_or3  (.a(ofifo_rp3),    .b(5'd0), .ci(1'b1), .s(orp_inc3), .co(ofifo_co_un[12]));
 
 	always @(posedge clk) begin
-		if (ofifo_we0) obank0[ofifo_wp0] <= nxt_out_data_lo[7:0];
-		if (ofifo_we1) obank1[ofifo_wp1] <= nxt_out_data_lo[15:8];
-		if (ofifo_we2) obank2[ofifo_wp2] <= nxt_out_data_hi[7:0];
-		if (ofifo_we3) obank3[ofifo_wp3] <= nxt_out_data_hi[15:8];
+		if (ofifo_we0) obank0[ofifo_wp0] <= st3e_out_data_lo[7:0];
+		if (ofifo_we1) obank1[ofifo_wp1] <= st3e_out_data_lo[15:8];
+		if (ofifo_we2) obank2[ofifo_wp2] <= st3e_out_data_hi[7:0];
+		if (ofifo_we3) obank3[ofifo_wp3] <= st3e_out_data_hi[15:8];
 	end
 	assign o_data = {obank3[ofifo_rp3], obank2[ofifo_rp2], obank1[ofifo_rp1], obank0[ofifo_rp0]};
 
@@ -1836,6 +1873,13 @@ module atg_dc_cursor #(
 			flush_cnt    <= 4'd0;
 			flush_busy_b <= 5'd0;
 			st3b_valid_b <= 5'd0;
+			st3c_valid_q <= 1'b0;
+			st3d_valid_b <= 5'd0;
+			ofifo_we0_q  <= 1'b0;
+			ofifo_we1_q  <= 1'b0;
+			ofifo_we2_q  <= 1'b0;
+			ofifo_we3_q  <= 1'b0;
+			ofifo_wr_c_q <= 1'b0;
 			used_credits <= 6'd0;
 			ofifo_cnt    <= 6'd0;
 			ofifo_wp0 <= 5'd0; ofifo_wp1 <= 5'd0; ofifo_wp2 <= 5'd0; ofifo_wp3 <= 5'd0;
@@ -1846,9 +1890,16 @@ module atg_dc_cursor #(
 			pipe_clr_d1[6:0]  <= {7{pipe_clr_pre[0]}};
 			pipe_clr_d1[12:7] <= {6{pipe_clr_pre[1]}};
 			st3b_valid_b <= {5{st3a_valid}};
+			st3c_valid_q <= st3b_valid_b[4];
+			st3d_valid_b <= {5{st3c_valid_q}};
+			ofifo_we0_q  <= st3d_valid_b[0] && !flush_busy_b[0];
+			ofifo_we1_q  <= st3d_valid_b[1] && !flush_busy_b[1];
+			ofifo_we2_q  <= st3d_valid_b[2] && !flush_busy_b[2];
+			ofifo_we3_q  <= st3d_valid_b[3] && !flush_busy_b[3];
+			ofifo_wr_c_q <= st3d_valid_b[4] && !flush_busy_b[4];
 
 			if (pipe_clr_pre[0]) begin
-				flush_cnt    <= 4'd13;
+				flush_cnt    <= 4'd15;
 				flush_busy_b <= 5'h1F;
 			end else if (flush_busy_b[0]) begin
 				flush_cnt    <= fc_dec;

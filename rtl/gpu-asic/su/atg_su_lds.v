@@ -253,22 +253,25 @@ module atg_su_lds #(
 	reg  [15:0] asum_lo_r;
 	(* dont_touch = "true" *)
 	reg         asum_cy_r;
-	wire [7:0] atom_is_sub_n = {
-		(rsub_s7 == 4'd5), (rsub_s6 == 4'd5), (rsub_s5 == 4'd5), (rsub_s4 == 4'd5),
-		(rsub_s3 == 4'd5), (rsub_s2 == 4'd5), (rsub_s1 == 4'd5), (rsub_s0 == 4'd5)
-	};
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg  [7:0]  atom_is_sub_r;
 	wire [31:0] atom_b_as = {
-		atom_is_sub_n[7] ? ~atom_b[31:28] : atom_b[31:28],
-		atom_is_sub_n[6] ? ~atom_b[27:24] : atom_b[27:24],
-		atom_is_sub_n[5] ? ~atom_b[23:20] : atom_b[23:20],
-		atom_is_sub_n[4] ? ~atom_b[19:16] : atom_b[19:16],
-		atom_is_sub_n[3] ? ~atom_b[15:12] : atom_b[15:12],
-		atom_is_sub_n[2] ? ~atom_b[11:8]  : atom_b[11:8],
-		atom_is_sub_n[1] ? ~atom_b[7:4]   : atom_b[7:4],
-		atom_is_sub_n[0] ? ~atom_b[3:0]   : atom_b[3:0]
+		atom_is_sub_r[7] ? ~atom_b[31:28] : atom_b[31:28],
+		atom_is_sub_r[6] ? ~atom_b[27:24] : atom_b[27:24],
+		atom_is_sub_r[5] ? ~atom_b[23:20] : atom_b[23:20],
+		atom_is_sub_r[4] ? ~atom_b[19:16] : atom_b[19:16],
+		atom_is_sub_r[3] ? ~atom_b[15:12] : atom_b[15:12],
+		atom_is_sub_r[2] ? ~atom_b[11:8]  : atom_b[11:8],
+		atom_is_sub_r[1] ? ~atom_b[7:4]   : atom_b[7:4],
+		atom_is_sub_r[0] ? ~atom_b[3:0]   : atom_b[3:0]
 	};
-	am_add #(.W(16)) u_asum_lo (.a(q_pipe[15:0]),  .b(atom_b_as[15:0]),  .ci(atom_is_sub_n[0]), .s(asum_lo_s), .co(asum_lo_co));
-	am_add #(.W(16)) u_asum_hi (.a(q_pipe[31:16]), .b(atom_b_as[31:16]), .ci(asum_cy_r),   .s(asum_hi_s), .co(asum_hi_co_unused));
+	wire asum_hi0_co, ah1_0_co_u, ah1_1_co_u;
+	wire [7:0] asum_hi1_0, asum_hi1_1;
+	am_add #(.W(16)) u_asum_lo (.a(q_pipe[15:0]),  .b(atom_b_as[15:0]),  .ci(atom_is_sub_r[0]), .s(asum_lo_s), .co(asum_lo_co));
+	am_add #(.W(8))  u_asum_hi0   (.a(q_pipe[23:16]), .b(atom_b_as[23:16]), .ci(asum_cy_r), .s(asum_hi_s[7:0]), .co(asum_hi0_co));
+	am_add #(.W(8))  u_asum_hi1_0 (.a(q_pipe[31:24]), .b(atom_b_as[31:24]), .ci(1'b0),      .s(asum_hi1_0),     .co(ah1_0_co_u));
+	am_add #(.W(8))  u_asum_hi1_1 (.a(q_pipe[31:24]), .b(atom_b_as[31:24]), .ci(1'b1),      .s(asum_hi1_1),     .co(ah1_1_co_u));
+	assign asum_hi_s[15:8] = asum_hi0_co ? asum_hi1_1 : asum_hi1_0;
 	wire [31:0] asum = {asum_hi_s, asum_lo_r};
 
 	/* Atomic comparisons (fanout = 2 each into the two 16-bit write-data slices). */
@@ -329,7 +332,7 @@ module atg_su_lds #(
 		.clk(clk), .rst_n(rst_n), .start(scrub && en_post_lds7[1]), .on(sc_on3), .a(sc_a3_unused)
 	);
 
-	wire [AW+1:0] imm_raw = is_atom ? {(AW+2){1'b0}} : x_uop[ATG_UOP_IMM +: AW+2];
+	wire [AW+1:0] imm_raw = x_uop[ATG_UOP_IMM +: AW+2];
 	wire [AW+1:0] imm_hi  = imm_raw & {en_post_lds0[AW+1:0]};
 	(* dont_touch = "true" *)
 	wire lds_atom_base_lo = !scrub_ctl && !sc_on && (st == ACCESS) && ratom && (aph == 3'd3) && en_post_lds9[8];
@@ -345,7 +348,7 @@ module atg_su_lds #(
 			wire co_unused;
 			am_add #(.W(AW + 2)) u_ba (.a(x_a[l*32 +: AW + 2]), .b(imm_l), .ci(1'b0), .s(ba),
 				.co(co_unused));
-			assign xadr[l*AW +: AW] = ba[AW+1:2];
+			assign xadr[l*AW +: AW] = is_atom ? x_a[l*32 + 2 +: AW] : ba[AW+1:2];
 			wire unused_b = &{1'b0, ba[1:0]};
 
 			wire lds_take_l = lds_idle_a[l];
@@ -626,6 +629,7 @@ module atg_su_lds #(
 			rsub_a0 <= 4'd0; rsub_a1 <= 4'd0; rsub_a2 <= 4'd0; rsub_a3 <= 4'd0;
 			rsub_s0 <= 4'd0; rsub_s1 <= 4'd0; rsub_s2 <= 4'd0; rsub_s3 <= 4'd0;
 			rsub_s4 <= 4'd0; rsub_s5 <= 4'd0; rsub_s6 <= 4'd0; rsub_s7 <= 4'd0;
+			atom_is_sub_r <= 8'd0;
 			rrd <= 7'd0;
 			rwarp <= {WARP_W{1'b0}};
 			rgrp <= {GRP_W{1'b0}};
@@ -688,18 +692,22 @@ module atg_su_lds #(
 			if (rsub_s_en0) begin
 				rsub_s0 <= rsub;
 				rsub_s1 <= rsub;
+				atom_is_sub_r[1:0] <= {2{rsub == 4'd5}};
 			end
 			if (rsub_s_en1) begin
 				rsub_s2 <= rsub;
 				rsub_s3 <= rsub;
+				atom_is_sub_r[3:2] <= {2{rsub == 4'd5}};
 			end
 			if (rsub_s_en2) begin
 				rsub_s4 <= rsub;
 				rsub_s5 <= rsub;
+				atom_is_sub_r[5:4] <= {2{rsub == 4'd5}};
 			end
 			if (rsub_s_en3) begin
 				rsub_s6 <= rsub;
 				rsub_s7 <= rsub;
+				atom_is_sub_r[7:6] <= {2{rsub == 4'd5}};
 			end
 			if (lds_idle_ce_b0)
 				rrd <= x_uop[ATG_UOP_RD +: 7];

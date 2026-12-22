@@ -42,6 +42,14 @@ module atg_rop_hazard #(
 	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rst_n_rep;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_rep <= 4'b0000;
+		else
+			rst_n_rep <= 4'b1111;
+	end
+
 	/* Buffer release_valid, release_id, and alloc_tag */
 	wire [1:0] rel_v_buf;
 	wire [3:0] rel_id_buf [0:1];
@@ -97,24 +105,18 @@ module atg_rop_hazard #(
 		assign i_val_vec[i] = busy_s[0][i];
 		assign empty[i]     = free_s[0][i];
 
-		wire [32:0] eq_bit = ~(tag_pad ^ atag_pad);
-		wire [14:0] eq2_n;
-		for (gs = 0; gs < 15; gs = gs + 1) begin : g_eq2
-			assign eq2_n[gs] = !(eq_bit[2*gs] & eq_bit[2*gs+1]);
+		wire [32:0] neq_bit = tag_pad ^ atag_pad;
+		wire [10:0] eq3;
+		for (gs = 0; gs < 11; gs = gs + 1) begin : g_eq3
+			assign eq3[gs] = !(neq_bit[3*gs] | neq_bit[3*gs+1] | neq_bit[3*gs+2]);
 		end
-		wire eq_top_n = !(eq_bit[30] & eq_bit[31]);
-		wire [5:0] eq6 = {
-			!(eq_top_n | !eq_bit[32] | !busy_s[0][i]),
-			!(eq2_n[12] | eq2_n[13] | eq2_n[14]),
-			!(eq2_n[9]  | eq2_n[10] | eq2_n[11]),
-			!(eq2_n[6]  | eq2_n[7]  | eq2_n[8]),
-			!(eq2_n[3]  | eq2_n[4]  | eq2_n[5]),
-			!(eq2_n[0]  | eq2_n[1]  | eq2_n[2])
-		};
-		wire eq18_0_n = !(eq6[0] & eq6[1] & eq6[2]);
-		wire eq18_1_n = !(eq6[3] & eq6[4] & eq6[5]);
-		assign hit_ent_n[i] = eq18_0_n | eq18_1_n;
-		assign hit_ent[i]   = !(eq18_0_n | eq18_1_n);
+		wire [3:0] eq9_n;
+		assign eq9_n[0] = !(eq3[0] & eq3[1] & eq3[2]);
+		assign eq9_n[1] = !(eq3[3] & eq3[4] & eq3[5]);
+		assign eq9_n[2] = !(eq3[6] & eq3[7] & eq3[8]);
+		assign eq9_n[3] = !(eq3[9] & eq3[10] & busy_s[0][i]);
+		assign hit_ent_n[i] = (eq9_n[0] | eq9_n[1]) | (eq9_n[2] | eq9_n[3]);
+		assign hit_ent[i]   = !(eq9_n[0] | eq9_n[1]) & !(eq9_n[2] | eq9_n[3]);
 	end
 	endgenerate
 
@@ -173,14 +175,13 @@ module atg_rop_hazard #(
 		else                 alloc_id[1:0] = grp_id_flat[7:6];
 	end
 
-	/* Split 8+8 balanced reduction using negative hit_ent_n directly */
-	wire [4:0] hm3;
+	/* Split 4x4 balanced reduction on hit_ent_n */
+	wire [3:0] hm4_n;
 	genvar gm;
-	for (gm = 0; gm < 5; gm = gm + 1) begin : g_hm3
-		assign hm3[gm] = !(hit_ent_n[3*gm] & hit_ent_n[3*gm+1] & hit_ent_n[3*gm+2]);
+	for (gm = 0; gm < 4; gm = gm + 1) begin : g_hm4
+		assign hm4_n[gm] = hit_ent_n[4*gm] & hit_ent_n[4*gm+1] & hit_ent_n[4*gm+2] & hit_ent_n[4*gm+3];
 	end
-	wire q0_n = !(hm3[0] | hm3[1] | hm3[2]);
-	wire q1_n = !(hm3[3] | hm3[4] | !hit_ent_n[15]);
+	wire no_hit = &hm4_n;
 
 	localparam S0_W = 11;
 	localparam S1_W = 11;
@@ -207,20 +208,23 @@ module atg_rop_hazard #(
 		wire we_t0     = free_s[3][i] & ppre_ok_3 & lpre_ok_3;
 
 		wire sgo0_av     = sgo0_pre & alloc_valid;
-		wire go_av_n     = !(sgo0_av & q0_n & q1_n);
+		wire go_av_n     = !(sgo0_av & no_hit);
 		wire val_next_s0 = !(!busy_s[0][i] & go_av_n);
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				valid[i]    <= 1'b0;
-				valid_s1[i] <= 1'b0;
-				valid_s2[i] <= 1'b0;
-				valid_s3[i] <= 1'b0;
-			end else begin
-				valid[i]    <= val_next_s0;
-				valid_s1[i] <= val_next_s0;
-				valid_s2[i] <= val_next_s0;
-				valid_s3[i] <= val_next_s0;
-			end
+		always @(posedge clk or negedge rst_n_rep[0]) begin
+			if (!rst_n_rep[0]) valid[i] <= 1'b0;
+			else               valid[i] <= val_next_s0;
+		end
+		always @(posedge clk or negedge rst_n_rep[1]) begin
+			if (!rst_n_rep[1]) valid_s1[i] <= 1'b0;
+			else               valid_s1[i] <= val_next_s0;
+		end
+		always @(posedge clk or negedge rst_n_rep[2]) begin
+			if (!rst_n_rep[2]) valid_s2[i] <= 1'b0;
+			else               valid_s2[i] <= val_next_s0;
+		end
+		always @(posedge clk or negedge rst_n_rep[3]) begin
+			if (!rst_n_rep[3]) valid_s3[i] <= 1'b0;
+			else               valid_s3[i] <= val_next_s0;
 		end
 		always @(posedge clk) begin
 			if (we_t0)
@@ -286,6 +290,14 @@ module atg_rop_hazard_pipe #(
 	(* keep = "true", dont_touch = "true" *)
 	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rst_n_rep;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_rep <= 4'b0000;
+		else
+			rst_n_rep <= 4'b1111;
+	end
 	reg r_vhit_a;
 	reg [3:0] r_vhit_aid;
 	reg [NUM_ENTRIES-1:0] r_vhit_oh;

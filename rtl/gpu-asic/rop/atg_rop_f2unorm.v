@@ -39,15 +39,42 @@ module atg_rop_f2unorm #(
 	wire [35:0] m_padded = {12'd0, 1'b1, f[22:0]};
 	wire [35:0] pw = m_padded << W_CONST;
 	wire [35:0] p_s1;
-	wire p_bo_unused;
+	wire p_bo12_u, p_bo24_0_u, p_bo24_1_u, p_bo30_0, p_bo30_1_u, p_bo36_0_u, p_bo36_1_u;
+	wire [11:0] p_mid0, p_mid1;
+	wire [5:0] p_h0_0, p_h0_1, p_h1_0, p_h1_1;
 
-	am_sub #(.W(36)) u_p (
-		.a(pw),
-		.b(m_padded),
-		.bi(1'b0),
-		.d(p_s1),
-		.bo(p_bo_unused)
-	);
+	am_sub #(.W(12)) u_p_lo  (.a(pw[11:0]),  .b(m_padded[11:0]),  .bi(1'b0), .d(p_s1[11:0]), .bo(p_bo12_u));
+	am_sub #(.W(12)) u_p_m0  (.a(pw[23:12]), .b(m_padded[23:12]), .bi(1'b0), .d(p_mid0),     .bo(p_bo24_0_u));
+	am_sub #(.W(12)) u_p_m1  (.a(pw[23:12]), .b(m_padded[23:12]), .bi(1'b1), .d(p_mid1),     .bo(p_bo24_1_u));
+	am_sub #(.W(6))  u_p_h00 (.a(pw[29:24]), .b(m_padded[29:24]), .bi(1'b0), .d(p_h0_0),     .bo(p_bo30_0));
+	am_sub #(.W(6))  u_p_h01 (.a(pw[29:24]), .b(m_padded[29:24]), .bi(1'b1), .d(p_h0_1),     .bo(p_bo30_1_u));
+	am_sub #(.W(6))  u_p_h10 (.a(pw[35:30]), .b(m_padded[35:30]), .bi(1'b0), .d(p_h1_0),     .bo(p_bo36_0_u));
+	am_sub #(.W(6))  u_p_h11 (.a(pw[35:30]), .b(m_padded[35:30]), .bi(1'b1), .d(p_h1_1),     .bo(p_bo36_1_u));
+
+	wire [11:0] p_lt2, p_eq2;
+	genvar glt;
+	generate
+	for (glt = 0; glt < 12; glt = glt + 1) begin : g_plt2
+		wire [1:0] pa = pw[2*glt +: 2];
+		wire [1:0] pb = m_padded[2*glt +: 2];
+		assign p_lt2[glt] = (!pa[1] & pb[1]) | (!(pa[1] ^ pb[1]) & !pa[0] & pb[0]);
+		assign p_eq2[glt] = !(pa[1] ^ pb[1]) & !(pa[0] ^ pb[0]);
+	end
+	endgenerate
+	wire [3:0] p_lt6, p_eq6;
+	generate
+	for (glt = 0; glt < 4; glt = glt + 1) begin : g_plt6
+		assign p_lt6[glt] = p_lt2[3*glt+2] | (p_eq2[3*glt+2] & p_lt2[3*glt+1]) | (p_eq2[3*glt+2] & p_eq2[3*glt+1] & p_lt2[3*glt]);
+		assign p_eq6[glt] = p_eq2[3*glt+2] & p_eq2[3*glt+1] & p_eq2[3*glt];
+	end
+	endgenerate
+	wire p_bo12 = p_lt6[1] | (p_eq6[1] & p_lt6[0]);
+	wire p_bo24 = p_lt6[3] | (p_eq6[3] & p_lt6[2]) | (p_eq6[3] & p_eq6[2] & p_bo12);
+	wire p_bo30 = p_bo30_0 | (p_bo24 & (pw[29:24] == m_padded[29:24]));
+	assign p_s1[23:12] = p_bo12 ? p_mid1 : p_mid0;
+	assign p_s1[29:24] = p_bo24 ? p_h0_1 : p_h0_0;
+	assign p_s1[35:30] = p_bo30 ? p_h1_1 : p_h1_0;
+	wire p_bo_unused = p_bo36_0_u & p_bo36_1_u & p_bo30_1_u & p_bo24_0_u & p_bo24_1_u & p_bo12_u;
 
 	wire [5:0] sa_s1, sa1_s1;
 	wire sa_bo_unused, sa1_bo_unused;
@@ -159,7 +186,7 @@ module atg_rop_f2unorm #(
 	/* Stage 2 -> Stage 3 Pipeline Registers */
 	reg [15:0] r2_ps;
 	reg        r2_g, r2_st_lo, r2_st_hi;
-	reg        r2_is_zero, r2_is_max;
+	reg        r2_is_zero_lo, r2_is_zero_hi, r2_is_max_lo, r2_is_max_hi;
 
 	/* =========================================================================
 	 * STAGE 3: 2-Level Pure-LUT Increment & Clamp Output Register
@@ -189,7 +216,9 @@ module atg_rop_f2unorm #(
 	assign r_s3[14] = r2_ps[14] ^ (c_mid10 & (&r2_ps[13:10]));
 	assign r_s3[15] = r2_ps[15] ^ (c_mid10 & (&r2_ps[14:10]));
 
-	wire [15:0] u_s3 = r2_is_zero ? 16'd0 : r2_is_max ? ONES_CONST : r_s3;
+	wire [15:0] u_s3;
+	assign u_s3[7:0]  = r2_is_zero_lo ? 8'd0 : r2_is_max_lo ? ONES_CONST[7:0]  : r_s3[7:0];
+	assign u_s3[15:8] = r2_is_zero_hi ? 8'd0 : r2_is_max_hi ? ONES_CONST[15:8] : r_s3[15:8];
 
 	reg [15:0] r3_u;
 	always @(posedge clk) begin
@@ -223,8 +252,10 @@ module atg_rop_f2unorm #(
 			r2_st_hi <= st_hi_s2;
 		end
 		if (en_s2_buf[3]) begin
-			r2_is_zero <= r1_is_zero;
-			r2_is_max  <= r1_is_max;
+			r2_is_zero_lo <= r1_is_zero;
+			r2_is_zero_hi <= r1_is_zero;
+			r2_is_max_lo  <= r1_is_max;
+			r2_is_max_hi  <= r1_is_max;
 		end
 	end
 

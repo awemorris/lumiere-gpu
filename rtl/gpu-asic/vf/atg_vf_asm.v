@@ -68,7 +68,9 @@ module atg_vf_asm (
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_last_2;
 	reg [31:0] s_voff;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] we_voff_r;
+	reg we_ifmt_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_lo_r, st_wd_hi_r;
+	reg [31:0] s_voff_g_r;
 
 	wire we_topo = st_we && (st_idx == GHCI_S_TOPOLOGY);
 	wire we_ifmt = st_we && (st_idx == GHCI_S_INDEX_FORMAT);
@@ -90,12 +92,15 @@ module atg_vf_asm (
 			s_topo_3 <= 3'd0;
 			s_ind_r  <= 4'd0;
 			s_voff   <= 32'd0;
+			s_voff_g_r <= 32'd0;
 			we_voff_r <= 4'd0;
+			we_ifmt_r <= 1'b0;
 			s_last_0 <= 1'b0;
 			s_last_1 <= 1'b0;
 			s_last_2 <= 1'b0;
 		end else begin
 			we_voff_r <= {4{we_voff}};
+			we_ifmt_r <= we_ifmt;
 			if (we_topo) begin
 				s_topo_0 <= st_wdata[2:0];
 				s_topo_1 <= st_wdata[2:0];
@@ -103,10 +108,11 @@ module atg_vf_asm (
 				s_topo_3 <= st_wdata[2:0];
 			end
 			if (we_ifmt)       s_ind_r       <= {4{st_wdata[1:0] != 2'd0}};
-			if (we_voff_r[0])  s_voff[7:0]   <= st_wd_lo_r[7:0];
-			if (we_voff_r[1])  s_voff[15:8]  <= st_wd_lo_r[15:8];
-			if (we_voff_r[2])  s_voff[23:16] <= st_wd_hi_r[7:0];
-			if (we_voff_r[3])  s_voff[31:24] <= st_wd_hi_r[15:8];
+			if (we_voff)       s_voff        <= st_wdata;
+			if (we_voff_r[0] || we_ifmt_r) s_voff_g_r[7:0]   <= s_ind_r[0] ? s_voff[7:0]   : 8'd0;
+			if (we_voff_r[1] || we_ifmt_r) s_voff_g_r[15:8]  <= s_ind_r[1] ? s_voff[15:8]  : 8'd0;
+			if (we_voff_r[2] || we_ifmt_r) s_voff_g_r[23:16] <= s_ind_r[2] ? s_voff[23:16] : 8'd0;
+			if (we_voff_r[3] || we_ifmt_r) s_voff_g_r[31:24] <= s_ind_r[3] ? s_voff[31:24] : 8'd0;
 			if (we_prov) begin
 				s_last_0 <= st_wdata[0];
 				s_last_1 <= st_wdata[0];
@@ -173,7 +179,24 @@ module atg_vf_asm (
 
 	wire [31:0] v_off;
 	wire vo_co_unused;
-	am_add #(.W(32)) u_voff (.a(sk0_idx), .b(s_voff), .ci(1'b0), .s(v_off), .co(vo_co_unused));
+	wire vo_c0, vo_c1_0, vo_c1_1, vo_lo_co;
+	wire vo_c2_0, vo_c2_1, vo_c3_0, vo_c3_1;
+	wire [7:0] vo_1_0, vo_1_1, vo_2_0, vo_2_1, vo_3_0, vo_3_1;
+	am_add #(.W(8)) u_voff_b0  (.a(sk0_idx[7:0]),   .b(s_voff_g_r[7:0]),   .ci(1'b0), .s(v_off[7:0]), .co(vo_c0));
+	am_add #(.W(8)) u_voff_b10 (.a(sk0_idx[15:8]),  .b(s_voff_g_r[15:8]),  .ci(1'b0), .s(vo_1_0),     .co(vo_c1_0));
+	am_add #(.W(8)) u_voff_b11 (.a(sk0_idx[15:8]),  .b(s_voff_g_r[15:8]),  .ci(1'b1), .s(vo_1_1),     .co(vo_c1_1));
+	am_add #(.W(8)) u_voff_b20 (.a(sk0_idx[23:16]), .b(s_voff_g_r[23:16]), .ci(1'b0), .s(vo_2_0),     .co(vo_c2_0));
+	am_add #(.W(8)) u_voff_b21 (.a(sk0_idx[23:16]), .b(s_voff_g_r[23:16]), .ci(1'b1), .s(vo_2_1),     .co(vo_c2_1));
+	am_add #(.W(8)) u_voff_b30 (.a(sk0_idx[31:24]), .b(s_voff_g_r[31:24]), .ci(1'b0), .s(vo_3_0),     .co(vo_c3_0));
+	am_add #(.W(8)) u_voff_b31 (.a(sk0_idx[31:24]), .b(s_voff_g_r[31:24]), .ci(1'b1), .s(vo_3_1),     .co(vo_c3_1));
+	assign v_off[15:8]  = vo_c0 ? vo_1_1 : vo_1_0;
+	assign vo_lo_co     = vo_c0 ? vo_c1_1 : vo_c1_0;
+	assign v_off[23:16] = vo_lo_co ? vo_2_1 : vo_2_0;
+	wire [7:0] vo_3_lo0 = vo_c2_0 ? vo_3_1 : vo_3_0;
+	wire [7:0] vo_3_lo1 = vo_c2_1 ? vo_3_1 : vo_3_0;
+	assign v_off[31:24] = vo_lo_co ? vo_3_lo1 : vo_3_lo0;
+	wire vo_c2_co       = vo_lo_co ? vo_c2_1 : vo_c2_0;
+	assign vo_co_unused = vo_c2_co ? vo_c3_1 : vo_c3_0;
 
 	/* TOPOLOGY: 0 points, 1 lines, 2 line strip, 3 triangles, 4 strip, 5 fan
 	 * (6, 7 reserved: points). */
@@ -745,7 +768,7 @@ module atg_vf_asm (
 
 			/* Pre-added vertex stage in_* */
 			for (fi = 0; fi < 4; fi = fi + 1) begin
-				if (ce_in_idx_b[fi])  in_vidx[8*fi +: 8] <= s_ind_r[fi] ? v_off[8*fi +: 8] : sk0_idx[8*fi +: 8];
+				if (ce_in_idx_b[fi])  in_vidx[8*fi +: 8] <= v_off[8*fi +: 8];
 				if (ce_in_inst_b[fi]) in_inst[8*fi +: 8] <= sk0_inst[8*fi +: 8];
 			end
 			if (ce_in_meta0) begin
@@ -884,20 +907,18 @@ module atg_vf_asm (
 				fn_nxt = st_is_prims_1_r[3] ? f_n_dec : f_n_inc;
 				f_n <= fn_nxt;
 				f_n_ge32_r[3:0] <= {4{fn_nxt[5]}};
-				f_n_is0_r[3:0]  <= {4{(fn_nxt == 6'd0)}};
+				f_n_is0_r[3:0]  <= {4{st_is_prims_1_r[3] ? (f_n == 6'd1) : (f_n == 6'd63)}};
 			end
 			if (ce_fn_1) begin : blk_fn1
 				reg [5:0] fn_nxt;
 				fn_nxt = st_is_prims_1_r[4] ? f_n_dec : f_n_inc;
 				f_n_ge32_r[7:4] <= {4{fn_nxt[5]}};
-				f_n_is0_r[7:4]  <= {4{(fn_nxt == 6'd0)}};
-				f_n_is1_r[3:0]  <= {4{(fn_nxt == 6'd1)}};
+				f_n_is0_r[7:4]  <= {4{st_is_prims_1_r[4] ? (f_n == 6'd1) : (f_n == 6'd63)}};
+				f_n_is1_r[3:0]  <= {4{st_is_prims_1_r[4] ? (f_n == 6'd2) : (f_n == 6'd0)}};
 			end
 			if (ce_fn_2) begin : blk_fn2
-				reg [5:0] fn_nxt;
-				fn_nxt = st_is_prims_1_r[5] ? f_n_dec : f_n_inc;
-				f_n_is1_r[7:4]  <= {4{(fn_nxt == 6'd1)}};
-				f_n_gt0_r       <= {8{(fn_nxt != 6'd0)}};
+				f_n_is1_r[7:4]  <= {4{st_is_prims_1_r[5] ? (f_n == 6'd2) : (f_n == 6'd0)}};
+				f_n_gt0_r       <= {8{st_is_prims_1_r[5] ? (f_n != 6'd1) : (f_n != 6'd63)}};
 			end
 
 			if (seg_end || (st_is_close && vfree))

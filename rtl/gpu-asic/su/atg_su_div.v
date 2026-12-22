@@ -247,9 +247,12 @@ module atg_su_div #(
 		s_load_nb_v[1] ? lb[7:4]   : r[7:4],
 		s_load_nb_v[0] ? lb[3:0]   : r[3:0]
 	};
+	wire [15:0] d0_hi0_s, d0_hi1_s;
 	am_sub #(.W(16)) u_d0_lo  (.a(d0_a[15:0]),  .b(d0_b[15:0]),  .bi(1'b0), .d(d0_lo_w),  .bo(d0_bo16_w));
-	am_sub #(.W(17)) u_d0_hi0 (.a(d0_a[32:16]), .b(d0_b[32:16]), .bi(1'b0), .d(d0_hi0_w), .bo(d0_hi0_bo_unused));
-	am_sub #(.W(17)) u_d0_hi1 (.a(d0_a[32:16]), .b(d0_b[32:16]), .bi(1'b1), .d(d0_hi1_w), .bo(d0_hi1_bo_unused));
+	am_sub #(.W(16)) u_d0_hi0 (.a(d0_a[31:16]), .b(d0_b[31:16]), .bi(1'b0), .d(d0_hi0_s), .bo(d0_hi0_bo_unused));
+	am_sub #(.W(16)) u_d0_hi1 (.a(d0_a[31:16]), .b(d0_b[31:16]), .bi(1'b1), .d(d0_hi1_s), .bo(d0_hi1_bo_unused));
+	assign d0_hi0_w = {d0_a[32] ^ d0_hi0_bo_unused, d0_hi0_s};
+	assign d0_hi1_w = {d0_a[32] ^ d0_hi1_bo_unused, d0_hi1_s};
 	am_sub #(.W(16)) u_nb_lo  (.a(16'd0),       .b(nb_b[15:0]),  .bi(1'b0), .d(nb_lo_w),  .bo(nb_bo16_w));
 	am_sub #(.W(16)) u_nb_hi0 (.a(16'd0),       .b(nb_b[31:16]), .bi(1'b0), .d(nb_hi0_w), .bo(nb_hi0_bo_unused));
 	am_sub #(.W(16)) u_nb_hi1 (.a(16'd0),       .b(nb_b[31:16]), .bi(1'b1), .d(nb_hi1_w), .bo(nb_hi1_bo_unused));

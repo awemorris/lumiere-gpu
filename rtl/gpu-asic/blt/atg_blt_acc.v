@@ -8,15 +8,15 @@
 /*
  * atg_blt_acc: a row address of the blitter's engines (atg_blt_2d,
  * atg_blt_rsv): go loads r = b and starts r += y x s by shift and add, one
- * bit of y a cycle (idle when the bits are used up: at most 17 cycles);
- * add (when idle) adds d to r (the next row).  32-bit wrap.
+ * bit of y a cycle (idle when the bits are used up); add (when idle) adds
+ * d to r (the next row), holding idle low until the 8-nibble pipelined add
+ * completes.  32-bit wrap.
  * See spec/gpu/blt/atg_blt_acc.md.
  */
 
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_blt_acc #(
 	parameter W = 32
 ) (
@@ -31,153 +31,361 @@ module atg_blt_acc #(
 	output wire [W-1:0] r,
 	output wire idle
 );
-	(* keep = "true", dont_touch = "true" *) wire rst_acc_high = !rst_n;
-	wire go_my, go_idle, go_ms0, go_ms1, go_ms_ce, go_hi, go_r0, go_r1, go_ce0, go_ce1;
-	(* keep = "true", dont_touch = "true" *) wire [1:0] go_n_lvl0 = {~go, ~go};
-	(* keep = "true", dont_touch = "true" *) wire [9:0] go_b_n = {10{1'b0}} | {
-		~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1], ~go_n_lvl0[1],
-		~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0], ~go_n_lvl0[0]
-	};
-	assign go_my    = go_b_n[0];
-	assign go_idle  = go_b_n[1];
-	assign go_ms0   = go_b_n[2];
-	assign go_ms1   = go_b_n[3];
-	assign go_ms_ce = go_b_n[4];
-	assign go_hi    = go_b_n[5];
-	assign go_r0    = go_b_n[6];
-	assign go_r1    = go_b_n[7];
-	assign go_ce0   = go_b_n[8];
-	assign go_ce1   = go_b_n[9];
+	/* 2-level registered reset tree (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] rst_s0_q;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] rst_s1_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 5'd0;
+		else
+			rst_s0_q <= 5'h1F;
+	end
+	genvar gr_a;
+	generate
+		for (gr_a = 0; gr_a < 20; gr_a = gr_a + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_a / 4];
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_q[gr_a] <= 1'b0;
+				else
+					rst_s1_q[gr_a] <= 1'b1;
+			end
+		end
+	endgenerate
 
-	reg [15:0] my_lo;
-	reg my_hi;
-	(* max_fanout = 16 *) reg idle_q;
+	wire go_p0, go_p1;
+	atg_blt_inv u_gp0 (.a(go), .y(go_p0));
+	atg_blt_inv u_gp1 (.a(go), .y(go_p1));
+	wire [16:0] go_n;
+	wire [6:0] add_n;
+	genvar gi_a;
+	generate
+		for (gi_a = 0; gi_a < 17; gi_a = gi_a + 1) begin : g_ginv
+			atg_blt_inv u_ginv (.a(gi_a < 9 ? go_p0 : go_p1), .y(go_n[gi_a]));
+		end
+		for (gi_a = 0; gi_a < 7; gi_a = gi_a + 1) begin : g_ainv
+			atg_blt_inv u_ainv (.a(add), .y(add_n[gi_a]));
+		end
+	endgenerate
+
+	reg [16:0] my_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [W-1:0] ms_pipe [0:7];
+	reg [16:0] mul_sr;
+	reg mul_sr_ms0;
+	(* keep = "true", equivalent_register_removal = "no" *) reg mul_run_ctl, mul_run_sr1, mul_run_ms_en, mul_run_my0, mul_run_my1, mul_run_my2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] mul_run_ms;
+	reg [7:0] mul_pipe;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] add_hi_q;
+	reg c16_q;
+	reg [15:0] d_hi_q;
+	reg [6:0] mul_en_d;
+	reg idle_q;
 	assign idle = idle_q;
 
-	localparam WHI = W - 16;
-	(* equivalent_register_removal = "no" *) reg [15:0] ms_lo;
-	(* equivalent_register_removal = "no" *) reg [WHI-1:0] ms_hi;
-	wire [W-1:0] ms = {ms_hi, ms_lo};
+	reg [W-1:0] r_q;
+	assign r = r_q;
 
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] r_lo;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [WHI-1:0] r_hi;
-	assign r = {r_hi, r_lo};
+	reg [6:0] c_q;
 
-	(* keep = "true", dont_touch = "true" *) reg idle_my_r, idle_my0_r, idle_ms_r, idle_r0_r, idle_r1_r;
-	(* keep = "true", dont_touch = "true" *) reg [9:0] idle_mux_r;
-	(* keep = "true", dont_touch = "true" *) reg my0_r0, my0_r1, my0_r2, my0_r3;
-	(* keep = "true", dont_touch = "true" *) wire go_r00_w = ~go_n_lvl0[0];
-	(* keep = "true", dont_touch = "true" *) wire go_r01_w = ~go_n_lvl0[0];
-	(* keep = "true", dont_touch = "true" *) wire go_r10_w = ~go_n_lvl0[1];
-	(* keep = "true", dont_touch = "true" *) wire go_r11_w = ~go_n_lvl0[1];
-	wire step = !idle_q;
-	(* keep = "true" *) wire ce_my  = go_my || !idle_my_r;
-	(* keep = "true" *) wire ce_my0 = go_my || !idle_my0_r;
-	(* keep = "true" *) wire ce_ms0 = go_ms0 || !idle_my_r;
-	(* keep = "true" *) wire ce_ms1 = go_ms_ce || !idle_ms_r;
-	(* keep = "true" *) wire ce_hi  = go_hi || !idle_ms_r;
-	(* keep = "true" *) wire ce_r00 = go_ce0 || (!idle_r0_r && my0_r0) || add;
-	(* keep = "true" *) wire ce_r01 = go_ce0 || (!idle_r0_r && my0_r1) || add;
-	(* keep = "true" *) wire ce_r10 = go_ce1 || (!idle_r1_r && my0_r2) || add;
-	(* keep = "true" *) wire ce_r11 = go_ce1 || (!idle_r1_r && my0_r3) || add;
-	wire idle_lo, idle_hi;
-	assign idle_lo = idle_q;
-	assign idle_hi = idle_q;
+	wire [3:0] sum_n [0:7];
+	wire [7:0] c_w;
+	genvar gn;
+	generate
+		for (gn = 0; gn < 8; gn = gn + 1) begin : g_nib
+			wire en_m;
+			wire ci_w;
+			if (gn == 0) begin : g_nib0
+				assign en_m = mul_pipe[0] && my_r[0];
+				assign ci_w = 1'b0;
+			end else begin : g_nibn
+				assign en_m = mul_en_d[gn-1];
+				assign ci_w = c_q[gn-1];
+			end
+			wire [3:0] op_b = {4{en_m}} & ms_pipe[gn][gn*4 +: 4];
+			am_add #(.W(4)) u_add_n (.a(r_q[gn*4 +: 4]), .b(op_b), .ci(ci_w), .s(sum_n[gn]), .co(c_w[gn]));
+		end
+	endgenerate
 
-	/* One adder for both sums (a step of the multiply, or the final add: never in one cycle). */
-	wire [W-1:0] sum;
-	wire sum_co_unused;
-	wire [W-1:0] b_mux = {
-		idle_mux_r[9]  ? d[W-1:28]  : ms[W-1:28],
-		idle_mux_r[8]  ? d[27:24]   : ms[27:24],
-		idle_mux_r[7]  ? d[23:20]   : ms[23:20],
-		idle_mux_r[6]  ? d[19:16]   : ms[19:16],
-		idle_mux_r[5]  ? d[15:12]   : ms[15:12],
-		idle_mux_r[4]  ? d[11:10]   : ms[11:10],
-		idle_mux_r[3]  ? d[9:8]     : ms[9:8],
-		idle_mux_r[2]  ? d[7:6]     : ms[7:6],
-		idle_mux_r[1]  ? d[5:4]     : ms[5:4],
-		idle_mux_r[0]  ? d[3:0]     : ms[3:0]
+	/* Dedicated 16-bit carry-select adders: 4+3+3+3+3 for lo16 (<= 11 cmos3) and 4+4+4+4 for hi16. */
+	wire [3:0]  cs_lo0_s;
+	wire        cs_lo0_co;
+	wire [2:0]  cs_lo_s0 [1:4], cs_lo_s1 [1:4];
+	wire [4:1]  cs_lo_co0, cs_lo_co1, cs_lo_p, cs_lo_c;
+	wire [3:0]  cs_hi_s0 [0:3], cs_hi_s1 [0:3], cs_hi_co0, cs_hi_co1, cs_hi_p, cs_hi_c;
+	am_add #(.W(4)) u_lo0 (.a(r_q[3:0]), .b(d[3:0]), .ci(1'b0), .s(cs_lo0_s), .co(cs_lo0_co));
+	genvar ga;
+	generate
+		for (ga = 1; ga <= 4; ga = ga + 1) begin : g_lo3
+			wire [2:0] al3 = r_q[4 + (ga-1)*3 +: 3];
+			wire [2:0] bl3 = d[4 + (ga-1)*3 +: 3];
+			assign cs_lo_p[ga] = &(al3 ^ bl3);
+			am_add #(.W(3)) u_lo3_0 (.a(al3), .b(bl3), .ci(1'b0), .s(cs_lo_s0[ga]), .co(cs_lo_co0[ga]));
+			am_add #(.W(3)) u_lo3_1 (.a(al3), .b(bl3), .ci(1'b1), .s(cs_lo_s1[ga]), .co(cs_lo_co1[ga]));
+		end
+		for (ga = 0; ga < 4; ga = ga + 1) begin : g_cs4
+			wire [3:0] ah4 = r_q[16 + ga*4 +: 4];
+			wire [3:0] bh4 = d_hi_q[ga*4 +: 4];
+			assign cs_hi_p[ga] = &(ah4 ^ bh4);
+			if (ga == 0) begin : g_hi0
+				am_add #(.W(4)) u_hi0 (.a(ah4), .b(bh4), .ci(c16_q), .s(cs_hi_s0[0]), .co(cs_hi_co0[0]));
+				assign cs_hi_s1[0] = cs_hi_s0[0];
+				assign cs_hi_co1[0] = cs_hi_co0[0];
+			end else begin : g_hin
+				am_add #(.W(4)) u_hi0 (.a(ah4), .b(bh4), .ci(1'b0), .s(cs_hi_s0[ga]), .co(cs_hi_co0[ga]));
+				am_add #(.W(4)) u_hi1 (.a(ah4), .b(bh4), .ci(1'b1), .s(cs_hi_s1[ga]), .co(cs_hi_co1[ga]));
+			end
+		end
+	endgenerate
+	assign cs_lo_c[1] = cs_lo0_co;
+	assign cs_lo_c[2] = cs_lo_co0[1] | (cs_lo_p[1] & cs_lo0_co);
+	assign cs_lo_c[3] = cs_lo_co0[2] | (cs_lo_p[2] & cs_lo_co0[1]) | (cs_lo_p[2] & cs_lo_p[1] & cs_lo0_co);
+	assign cs_lo_c[4] = cs_lo_co0[3] | (cs_lo_p[3] & cs_lo_co0[2]) | (cs_lo_p[3] & cs_lo_p[2] & cs_lo_co0[1]) |
+	                    (cs_lo_p[3] & cs_lo_p[2] & cs_lo_p[1] & cs_lo0_co);
+	wire cs_co_lo = cs_lo_co0[4] | (cs_lo_p[4] & cs_lo_c[4]);
+	wire [15:0] add_sum_lo = {
+		cs_lo_c[4] ? cs_lo_s1[4] : cs_lo_s0[4],
+		cs_lo_c[3] ? cs_lo_s1[3] : cs_lo_s0[3],
+		cs_lo_c[2] ? cs_lo_s1[2] : cs_lo_s0[2],
+		cs_lo_c[1] ? cs_lo_s1[1] : cs_lo_s0[1],
+		cs_lo0_s
 	};
-	wire unused_idle_lh = &{1'b0, idle_lo, idle_hi, go_r0, go_r1};
 
-	am_add #(.W(W)) a_sum (.a(r), .b(b_mux), .ci(1'b0), .s(sum), .co(sum_co_unused));
+	assign cs_hi_c[0] = c16_q;
+	assign cs_hi_c[1] = cs_hi_co0[0];
+	assign cs_hi_c[2] = cs_hi_co0[1] | (cs_hi_p[1] & cs_hi_co0[0]);
+	assign cs_hi_c[3] = cs_hi_co0[2] | (cs_hi_p[2] & cs_hi_co0[1]) | (cs_hi_p[2] & cs_hi_p[1] & cs_hi_co0[0]);
+	wire [15:0] add_sum_hi = {
+		cs_hi_c[3] ? cs_hi_s1[3] : cs_hi_s0[3],
+		cs_hi_c[2] ? cs_hi_s1[2] : cs_hi_s0[2],
+		cs_hi_c[1] ? cs_hi_s1[1] : cs_hi_s0[1],
+		cs_hi_s0[0]
+	};
 
-	always @(posedge clk or posedge rst_acc_high) begin
-		if (rst_acc_high) begin
-			my_lo <= 16'd0;
-			my_hi <= 1'b0;
-			idle_q <= 1'b1;
-			idle_my_r  <= 1'b1;
-			idle_my0_r <= 1'b1;
-			idle_ms_r  <= 1'b1;
-			idle_r0_r  <= 1'b1;
-			idle_r1_r  <= 1'b1;
-			idle_mux_r <= 10'h3FF;
-			my0_r0 <= 1'b0;
-			my0_r1 <= 1'b0;
-			my0_r2 <= 1'b0;
-			my0_r3 <= 1'b0;
+	wire mul_last = mul_sr[0];
+	wire idle_next = mul_pipe[7] || add_hi_q[0];
+
+	always @(posedge clk or negedge rst_s1_q[19]) begin
+		if (!rst_s1_q[19]) begin
+			mul_run_ms <= 8'd0;
+		end else if (go_n[15]) begin
+			mul_run_ms <= 8'hFF;
+		end else if (mul_run_ms_en && mul_sr_ms0) begin
+			mul_run_ms <= 8'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[0]) begin
+		if (!rst_s1_q[0]) begin
+			mul_run_ctl <= 1'b0;
+			mul_run_sr1 <= 1'b0;
+			mul_run_ms_en <= 1'b0;
+			mul_run_my0 <= 1'b0;
+			mul_run_my1 <= 1'b0;
+			mul_run_my2 <= 1'b0;
+			idle_q      <= 1'b1;
 		end else begin
-			if (ce_my) begin
-				my_lo[14:0] <= go_my ? y[14:0] : my_lo[15:1];
-				my_hi <= go_my ? y[16] : 1'b0;
-			end
-			if (ce_my0) begin
-				my0_r0 <= go_my ? y[0] : my_lo[1];
-				my0_r1 <= go_my ? y[0] : my_lo[1];
-				my0_r2 <= go_my ? y[0] : my_lo[1];
-				my0_r3 <= go_my ? y[0] : my_lo[1];
-			end
-			if (ce_ms0) begin
-				my_lo[15] <= go_ms0 ? y[15] : my_hi;
-			end
-			if (go_idle) begin
-				idle_q <= 1'b0;
-				idle_my_r  <= 1'b0;
-				idle_my0_r <= 1'b0;
-				idle_ms_r  <= 1'b0;
-				idle_r0_r  <= 1'b0;
-				idle_r1_r  <= 1'b0;
-				idle_mux_r <= 10'd0;
-			end else if (step) begin
-				idle_q <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_my_r  <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_my0_r <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_ms_r  <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_r0_r  <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_r1_r  <= !my_hi && (my_lo[15:1] == 15'd0);
-				idle_mux_r <= {10{!my_hi && (my_lo[15:1] == 15'd0)}};
+			if (go_n[0]) begin
+				mul_run_ctl <= 1'b1;
+				mul_run_sr1 <= 1'b1;
+				mul_run_ms_en <= 1'b1;
+				mul_run_my0 <= 1'b1;
+				mul_run_my1 <= 1'b1;
+				mul_run_my2 <= 1'b1;
+				idle_q      <= 1'b0;
+			end else if (!add_n[0]) begin
+				idle_q      <= 1'b0;
+			end else begin
+				if (mul_run_ctl && mul_last) begin
+					mul_run_ctl <= 1'b0;
+					mul_run_sr1 <= 1'b0;
+					mul_run_ms_en <= 1'b0;
+					mul_run_my0 <= 1'b0;
+					mul_run_my1 <= 1'b0;
+					mul_run_my2 <= 1'b0;
+				end
+				if (idle_next)
+					idle_q <= 1'b1;
 			end
 		end
 	end
 
-	always @(posedge clk or posedge rst_acc_high) begin
-		if (rst_acc_high) begin
-			ms_lo <= 16'd0;
-			ms_hi <= {WHI{1'b0}};
-			r_lo  <= 16'd0;
-			r_hi  <= {WHI{1'b0}};
-		end else begin
-			if (ce_ms1)
-				ms_lo[15:1] <= go_ms1 ? s[15:1] : ms_lo[14:0];
-			ms_lo[0] <= go_ms1 ? s[0] : (!idle_ms_r ? 1'b0 : ms_lo[0]);
-
-			if (ce_hi)
-				ms_hi <= go_hi ? s[W-1:16] : {ms_hi[WHI-2:0], ms_lo[15]};
-
-			if (ce_r00)
-				r_lo[7:0]    <= go_r00_w ? b[7:0]    : sum[7:0];
-			if (ce_r01)
-				r_lo[15:8]   <= go_r01_w ? b[15:8]   : sum[15:8];
-			if (ce_r10)
-				r_hi[7:0]    <= go_r10_w ? b[23:16]  : sum[23:16];
-			if (ce_r11)
-				r_hi[WHI-1:8] <= go_r11_w ? b[W-1:24] : sum[W-1:24];
+	always @(posedge clk or negedge rst_s1_q[14]) begin
+		if (!rst_s1_q[14]) begin
+			mul_sr[7:0] <= 8'd0;
+			mul_sr_ms0  <= 1'b0;
+		end else if (go_n[1]) begin
+			mul_sr[7:0] <= 8'd0;
+			mul_sr_ms0  <= 1'b0;
+		end else if (mul_run_ctl) begin
+			mul_sr[7:0] <= mul_sr[8:1];
+			mul_sr_ms0  <= mul_sr[1];
 		end
 	end
 
-	wire unused_ok = &{1'b0, sum_co_unused, unused_idle_lh};
+	always @(posedge clk or negedge rst_s1_q[16]) begin
+		if (!rst_s1_q[16]) begin
+			mul_sr[16:8] <= 9'd0;
+		end else if (go_n[12]) begin
+			mul_sr[16:8] <= 9'h100;
+		end else if (mul_run_sr1) begin
+			mul_sr[16:8] <= {1'b0, mul_sr[16:9]};
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[1]) begin
+		if (!rst_s1_q[1]) begin
+			mul_pipe <= 8'd0;
+		end else if (go_n[2]) begin
+			mul_pipe <= 8'b00000001;
+		end else if (!add_n[1]) begin
+			mul_pipe <= 8'd0;
+		end else begin
+			mul_pipe[0]   <= mul_run_ctl && !mul_last;
+			mul_pipe[7:1] <= mul_pipe[6:0];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[17]) begin
+		if (!rst_s1_q[17]) begin
+			add_hi_q <= 4'd0;
+			c16_q    <= 1'b0;
+		end else if (go_n[15]) begin
+			add_hi_q <= 4'd0;
+		end else if (!add_n[6]) begin
+			add_hi_q <= 4'hF;
+			c16_q    <= cs_co_lo;
+		end else begin
+			add_hi_q <= 4'd0;
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[8]) begin
+		if (!rst_s1_q[8]) begin
+			d_hi_q[7:0] <= 8'd0;
+		end else if (!add_n[4]) begin
+			d_hi_q[7:0] <= d[23:16];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[9]) begin
+		if (!rst_s1_q[9]) begin
+			d_hi_q[15:8] <= 8'd0;
+		end else if (!add_n[5]) begin
+			d_hi_q[15:8] <= d[W-1:24];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[2]) begin
+		if (!rst_s1_q[2]) begin
+			my_r[5:0] <= 6'd0;
+		end else if (go_n[3]) begin
+			my_r[5:0] <= y[5:0];
+		end else if (mul_run_my0) begin
+			my_r[5:0] <= my_r[6:1];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[10]) begin
+		if (!rst_s1_q[10]) begin
+			my_r[11:6] <= 6'd0;
+		end else if (go_n[4]) begin
+			my_r[11:6] <= y[11:6];
+		end else if (mul_run_my1) begin
+			my_r[11:6] <= my_r[12:7];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[18]) begin
+		if (!rst_s1_q[18]) begin
+			my_r[16:12] <= 5'd0;
+		end else if (go_n[16]) begin
+			my_r[16:12] <= y[16:12];
+		end else if (mul_run_my2) begin
+			my_r[16:12] <= {1'b0, my_r[16:13]};
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[3]) begin
+		if (!rst_s1_q[3]) ms_pipe[0][7:0] <= 8'd0;
+		else if (go_n[5]) ms_pipe[0][7:0] <= s[7:0];
+		else begin
+			if (mul_run_ms[0]) ms_pipe[0][3:0] <= {ms_pipe[0][2:0], 1'b0};
+			if (mul_run_ms[1]) ms_pipe[0][7:4] <= ms_pipe[0][6:3];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[11]) begin
+		if (!rst_s1_q[11]) ms_pipe[0][15:8] <= 8'd0;
+		else if (go_n[6]) ms_pipe[0][15:8] <= s[15:8];
+		else begin
+			if (mul_run_ms[2]) ms_pipe[0][11:8]  <= ms_pipe[0][10:7];
+			if (mul_run_ms[3]) ms_pipe[0][15:12] <= ms_pipe[0][14:11];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[4]) begin
+		if (!rst_s1_q[4]) ms_pipe[0][23:16] <= 8'd0;
+		else if (go_n[7]) ms_pipe[0][23:16] <= s[23:16];
+		else begin
+			if (mul_run_ms[4]) ms_pipe[0][19:16] <= ms_pipe[0][18:15];
+			if (mul_run_ms[5]) ms_pipe[0][23:20] <= ms_pipe[0][22:19];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[12]) begin
+		if (!rst_s1_q[12]) ms_pipe[0][W-1:24] <= {(W-24){1'b0}};
+		else if (go_n[13]) ms_pipe[0][W-1:24] <= s[W-1:24];
+		else begin
+			if (mul_run_ms[6]) ms_pipe[0][27:24]  <= ms_pipe[0][26:23];
+			if (mul_run_ms[7]) ms_pipe[0][W-1:28] <= ms_pipe[0][W-2:27];
+		end
+	end
+
+	always @(posedge clk or negedge rst_s1_q[5]) begin
+		if (!rst_s1_q[5]) begin
+			c_q      <= 7'd0;
+			mul_en_d <= 7'd0;
+		end else if (go_n[14]) begin
+			c_q      <= 7'd0;
+			mul_en_d <= 7'd0;
+		end else begin
+			c_q      <= c_w[6:0];
+			mul_en_d <= {mul_en_d[5:0], mul_pipe[0] && my_r[0]};
+		end
+	end
+
+	wire [7:0] r_q_d0 = go_n[8]  ? b[7:0]    : (!add_n[2] ? add_sum_lo[7:0]  : {sum_n[1], sum_n[0]});
+	wire [7:0] r_q_d1 = go_n[9]  ? b[15:8]   : (!add_n[3] ? add_sum_lo[15:8] : {sum_n[3], sum_n[2]});
+	wire [7:0] r_q_d2 = go_n[10] ? b[23:16]  : (add_hi_q[1] ? add_sum_hi[7:0]  : {sum_n[5], sum_n[4]});
+	wire [7:0] r_q_d3 = go_n[11] ? b[W-1:24] : (add_hi_q[2] ? add_sum_hi[15:8] : {sum_n[7], sum_n[6]});
+
+	always @(posedge clk or negedge rst_s1_q[6]) begin
+		if (!rst_s1_q[6]) r_q[7:0] <= 8'd0;
+		else r_q[7:0] <= r_q_d0;
+	end
+
+	always @(posedge clk or negedge rst_s1_q[13]) begin
+		if (!rst_s1_q[13]) r_q[15:8] <= 8'd0;
+		else r_q[15:8] <= r_q_d1;
+	end
+
+	always @(posedge clk or negedge rst_s1_q[7]) begin
+		if (!rst_s1_q[7]) r_q[23:16] <= 8'd0;
+		else r_q[23:16] <= r_q_d2;
+	end
+
+	always @(posedge clk or negedge rst_s1_q[15]) begin
+		if (!rst_s1_q[15]) r_q[W-1:24] <= {(W-24){1'b0}};
+		else r_q[W-1:24] <= r_q_d3;
+	end
+
+	integer kp;
+	always @(posedge clk) begin
+		for (kp = 1; kp < 8; kp = kp + 1) begin
+			ms_pipe[kp] <= ms_pipe[kp-1];
+		end
+	end
+	wire unused_ok = &{1'b0, cs_lo_co1, cs_hi_co1, cs_hi_co0[3], add_hi_q[3], c_w[7], go_n[15], rst_s1_q[19], rst_s1_q[15]};
 endmodule
 
 `default_nettype wire

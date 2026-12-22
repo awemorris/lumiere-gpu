@@ -8,7 +8,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_blt_skid #(
 	parameter W = 32
 ) (
@@ -66,6 +65,16 @@ module atg_blt_skid #(
 	wire [SKID_SL-1:0] load_skid_v;
 	wire [W-1:0]       next_out_v;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rst_s0_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_q <= 4'd0;
+		else        rst_s0_q <= 4'hF;
+	end
+	wire rst_sk_0 = rst_s0_q[0];
+	wire rst_sk_1 = rst_s0_q[1];
+	wire rst_sk_2 = rst_s0_q[2];
+	wire rst_sk_3 = rst_s0_q[3];
+
 	genvar gt, gg, gs;
 	generate
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
@@ -74,8 +83,8 @@ module atg_blt_skid #(
 			assign t_in_rdy[gt]   = !clr && in_valid && in_ready_t[gt];
 			assign t_clr_skid[gt] = t_skid_rdy[gt];
 			assign t_set_skid[gt] = !skid_valid_t[gt] && !t_pass_ok[gt] && t_in_rdy[gt];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_sk_0) begin
+				if (!rst_sk_0) begin
 					skid_valid_t[gt] <= 1'b0;
 					out_valid_t[gt]  <= 1'b0;
 					in_ready_t[gt]   <= 1'b1;
@@ -106,8 +115,8 @@ module atg_blt_skid #(
 			assign g_clr_skid[gg] = g_skid_rdy[gg];
 			assign g_set_skid[gg] = !skid_valid_g[gg] && !g_pass_ok[gg] && g_in_rdy[gg];
 			assign g_sl_clr[gg]   = clr || g_clr_skid[gg];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_sk_1) begin
+				if (!rst_sk_1) begin
 					skid_valid_g[gg] <= 1'b0;
 					out_valid_g[gg]  <= 1'b0;
 					in_ready_g[gg]   <= 1'b1;
@@ -164,8 +173,8 @@ module atg_blt_skid #(
 
 		for (gs = 0; gs < SKID_SL; gs = gs + 1) begin : g_sl_ctl
 			localparam integer GIDX = gs / GRP_SZ;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge rst_sk_2) begin
+				if (!rst_sk_2) begin
 					skid_valid_sl[gs] <= 1'b0;
 					in_ready_sl[gs]   <= 1'b1;
 				end else begin
@@ -181,8 +190,8 @@ module atg_blt_skid #(
 		end
 	endgenerate
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_sk_3) begin
+		if (!rst_sk_3) begin
 			in_ready   <= 1'b1;
 			out_valid  <= 1'b0;
 			skid_valid <= 1'b0;

@@ -1580,6 +1580,9 @@ module atg_rx_scan_asic #(
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
 			zmask <= 4'd0;
+			fl <= 3'd0;
+			raw <= 1'b0;
+			wm <= 1'b0;
 			r_inb <= 4'd0;
 			r_tile_row_end <= 1'b0;
 			r_tile_col_end <= 1'b0;
@@ -1915,7 +1918,7 @@ module atg_rx_scan_asic #(
 			r_sp_ready_v <= 28'hFFFFFFF;
 			r_fq_valid_v <= 16'd0;
 			for (ifs = 0; ifs < 22; ifs = ifs + 1) st_fsm_src[ifs] <= S_IDLE;
-			for (ifs = 0; ifs < 28; ifs = ifs + 1) st_ctl[ifs] <= S_IDLE;
+			for (ifs = 0; ifs < 34; ifs = ifs + 1) st_ctl[ifs] <= S_IDLE;
 			for (ifs = 0; ifs < 48; ifs = ifs + 1) st_z_s[ifs] <= S_IDLE;
 			for (ifs = 0; ifs < 42; ifs = ifs + 1) begin
 				st_z_lo[ifs] <= S_IDLE;
@@ -1988,7 +1991,12 @@ module atg_rx_scan_asic #(
 				(SK == 1) ? sp_tri[96*EK + 8 +: 16] : {sp_tri[96*EK +: 8], 8'd0};
 			wire [15:0] in_b8_s = (SK == 2) ? {16{sp_sgn_ab8_v[2 * EK + 1]}} :
 				(SK == 1) ? sp_tri[96*EK + 24 + 8 +: 16] : {sp_tri[96*EK + 24 +: 8], 8'd0};
-			wire we_b8_s = (gsa < 5) ? r_st_idle_sp_a[9 + gsa] : r_st_idle_sp_b[gsa - 5];
+			wire we_b8_s;
+			if (gsa < 5) begin : g_we_b8_lo
+				assign we_b8_s = r_st_idle_sp_a[9 + gsa];
+			end else begin : g_we_b8_hi
+				assign we_b8_s = r_st_idle_sp_b[gsa - 5];
+			end
 			wire seq_ab8_s = (st_ab8_sl[gsa] == S_SEQ);
 			always @(posedge clk) begin
 				if (r_st_idle_sp_a[gsa]) a8[EK][SK*16 +: 16] <= in_a8_s;

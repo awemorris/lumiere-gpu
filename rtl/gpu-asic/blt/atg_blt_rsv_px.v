@@ -86,7 +86,19 @@ module atg_blt_rsv_px #(
 	localparam [LS:0] LB_V = LB;
 	/* verilator lint_on WIDTHTRUNC */
 
-	wire frst_n = rst_n && !stop;
+	wire frst_n_raw = rst_n && !stop;
+	wire [7:0]  frst_inv_s0;
+	wire [63:0] frst_n_leaf;
+	genvar g_fr0, g_fr1;
+	generate
+		for (g_fr0 = 0; g_fr0 < 8; g_fr0 = g_fr0 + 1) begin : g_frst_s0
+			atg_blt_inv u_fr0 (.a(frst_n_raw), .y(frst_inv_s0[g_fr0]));
+		end
+		for (g_fr1 = 0; g_fr1 < 64; g_fr1 = g_fr1 + 1) begin : g_frst_s1
+			atg_blt_inv u_fr1 (.a(frst_inv_s0[g_fr1 / 8]), .y(frst_n_leaf[g_fr1]));
+		end
+	endgenerate
+	wire frst_n = frst_n_leaf[0];
 
 	/* The row descriptors (2-entry shift FIFO keeps rq_pop -> state depth <= 7 cmos3, FO <= 12). */
 	(* keep = "true", dont_touch = "true" *) reg [3:0] rq0_v_rep, rq1_v_rep;
@@ -290,18 +302,30 @@ module atg_blt_rsv_px #(
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [16*LS-1:0] ptr_tree_b;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [PTR_REPS*LS-1:0] ptr_rep_lo, ptr_rep_hi;
 
-	/* The group: n pixels at x. */
+	/* Direct 3-bit nmax table from psl (cuts psl -> nmax from 12+ cmos3 to 3 cmos3). */
 	wire [2:0] sh4;	/* log2 of S ps, modulo 8 as the 3-bit sum was */
-	wire [2:0] sh4_4;	/* log2 of 4 ps for nmax capacity */
-	wire [LS:0] nfit;
+	reg  [2:0] nmax;
 	wire [ADDR_W-1:0] daddr;
 	wire [2:0] room_t;
 	wire [4:0] grp_co_unused;
 
-	am_add #(.W(3)) a_sh4   (.a(psl), .b(ms2 ? 3'd1 : 3'd2), .ci(1'b0), .s(sh4),   .co(grp_co_unused[0]));
-	am_add #(.W(3)) a_sh4_4 (.a(psl), .b(3'd2), .ci(1'b0), .s(sh4_4), .co(grp_co_unused[4]));
-	am_shift #(.W(LS + 1), .SW(3)) h_fit (.a(LB_V), .amt(sh4_4), .left(1'b0), .arith(1'b0), .y(nfit));
-	wire [2:0] nmax = nfit == {(LS + 1){1'b0}} ? 3'd1 : nfit >= 4 ? 3'd4 : nfit[2:0];
+	am_add #(.W(3)) a_sh4 (.a(psl), .b(ms2 ? 3'd1 : 3'd2), .ci(1'b0), .s(sh4), .co(grp_co_unused[0]));
+	assign grp_co_unused[4] = 1'b0;
+	always @(*) begin
+		if (LINE_BYTES >= 64) begin
+			case (psl)
+			3'd3: nmax = 3'd2;
+			3'd4: nmax = 3'd1;
+			default: nmax = 3'd4;
+			endcase
+		end else begin
+			case (psl)
+			3'd2: nmax = 3'd2;
+			3'd3, 3'd4: nmax = 3'd1;
+			default: nmax = 3'd4;
+			endcase
+		end
+	end
 	reg [2:0] sh4_r, nmax_r, psl_r, n_geom_r;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [8:0] psl_r_rep;
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg nmax_is1_r, nmax_is1_rb, nmax_is1_rc, nmax_is1_rd;
@@ -1399,7 +1423,7 @@ module atg_blt_rsv_px #(
 	end
 
 	atg_blt_favg fv (
-		.clk(clk), .rst_n(frst_n), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
+		.clk(clk), .rst_n(frst_n_leaf[1]), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
 		.npx(fv_n), .in_s(fv_in_s), .o_valid(f_valid), .o_ready(1'b1), .out_p(favg)
 	);
 	wire is_last_group = r_last_group;

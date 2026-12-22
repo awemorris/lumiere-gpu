@@ -21,7 +21,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_blt_blend #(
 	parameter LINE_BYTES = 32,
 	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
@@ -57,12 +56,35 @@ module atg_blt_blend #(
 	reg [WS-1:0] m3_i;
 	reg [31:0] m3_s;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] a_inv_a0, a_inv_a1, a_inv_a2, a_inv_a3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] rst_s0_q;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] rst_s1_q;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 5'd0;
+		else
+			rst_s0_q <= 5'h1F;
+	end
+
+	genvar gr_i;
+	generate
+		for (gr_i = 0; gr_i < 20; gr_i = gr_i + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_i / 4];
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_q[gr_i] <= 1'b0;
+				else
+					rst_s1_q[gr_i] <= 1'b1;
+			end
+		end
+	endgenerate
+
 	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] bi_s_r [0:15];
 	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] bi_d_r [0:15];
-	(* keep = "true", dont_touch = "true" *) reg [15:0] run_g, bi_nend_g;
-	(* keep = "true", dont_touch = "true" *) reg run_out_lo, run_out_hi;
-	(* keep = "true", dont_touch = "true" *) reg c_v_lo, c_v_hi;
-	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] c_i_lo, c_i_hi;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] run_g, bi_nend_g, bi_nend_d_n_g;
+	(* keep = "true", dont_touch = "true" *) reg r1_v_lo0, r1_v_lo1, r1_v_hi0, r1_v_hi1;
+	(* keep = "true", dont_touch = "true" *) reg [WS-1:0] r1_i_lo0, r1_i_lo1, r1_i_hi0, r1_i_hi1;
+	(* keep = "true", dont_touch = "true" *) reg [WPL-1:0] ce_lo0_r, ce_lo1_r, ce_hi0_r, ce_hi1_r;
 	(* max_fanout = 16 *) reg r1_v;
 	(* max_fanout = 16 *) reg [WS-1:0] r1_i;
 	(* max_fanout = 16 *) reg [31:0] r1_s;
@@ -94,8 +116,7 @@ module atg_blt_blend #(
 	generate
 	for (c = 0; c < 4; c = c + 1) begin : g_ch
 		wire [16:0] t1, t2;
-		wire [8:0] sum;
-		wire t1_co_unused, t2_co_unused, sum_co_unused;
+		wire t1_co_unused, t2_co_unused;
 
 		/* 3-stage 8x8 unsigned 4:2 CSA + am_add (LAT=3, max_fo <= 8 per bit, <= 10 cmos3/stage). */
 		wire [7:0] ch_inv_a = (c == 0) ? a_inv_a0 : (c == 1) ? a_inv_a1 : (c == 2) ? a_inv_a2 : a_inv_a3;
@@ -156,49 +177,65 @@ module atg_blt_blend #(
 		am_add #(.W(17)) a_t2 (.a(r1_t1[c*17 +: 17]), .b({8'd0, r1_t1[c*17 + 8 +: 9]}), .ci(1'b0), .s(t2), .co(t2_co_unused));
 		assign stage2_round[c*9 +: 9] = t2[16:8];
 
-		am_add #(.W(9)) a_s (.a({1'b0, c_s[c*8 +: 8]}), .b(c_r[c*9 +: 9]), .ci(1'b0), .s(sum), .co(sum_co_unused));
-		assign b_out[c*8 +: 8] = sum[8] ? 8'hFF : sum[7:0];
+		wire [7:0] sum8;
+		wire sum8_co;
+		am_add #(.W(8)) a_s (.a(c_s[c*8 +: 8]), .b(c_r[c*9 +: 8]), .ci(1'b0), .s(sum8), .co(sum8_co));
+		/* Fast carry-out using OR propagate (2 cmos3 levels vs 3 for XOR) to meet <= 12 cmos3 */
+		wire [7:0] cs_c = c_s[c*8 +: 8];
+		wire [7:0] cr_c = c_r[c*9 +: 8];
+		wire [7:0] cg0 = cs_c & cr_c;
+		wire [7:0] cp0 = cs_c | cr_c;
+		wire cg1_0 = cg0[1] | (cp0[1] & cg0[0]);
+		wire cg1_1 = cg0[3] | (cp0[3] & cg0[2]);
+		wire cp1_1 = cp0[3] & cp0[2];
+		wire cg1_2 = cg0[5] | (cp0[5] & cg0[4]);
+		wire cg1_3 = cg0[7] | (cp0[7] & cg0[6]);
+		wire cp1_3 = cp0[7] & cp0[6];
+		wire cg2_0 = cg1_1 | (cp1_1 & cg1_0);
+		wire cg2_1 = cg1_3 | (cp1_3 & cg1_2);
+		wire cp2_1 = cp1_3 & (cp0[5] & cp0[4]);
+		wire sat = cg2_1 | (cp2_1 & cg2_0) | c_r[c*9 + 8];
+		assign b_out[c*8 +: 8] = sum8 | {8{sat}};
 
-		wire unused_ok = &{1'b0, t1_co_unused, t2_co_unused, sum_co_unused, t2[7:0], m3_unused};
+		wire unused_ok = &{1'b0, t1_co_unused, t2_co_unused, sum8_co, t2[7:0], m3_unused};
 	end
 	endgenerate
 
-	(* keep = "true", dont_touch = "true" *) wire rst_blend_high = !rst_n;
-	(* keep = "true", dont_touch = "true" *) wire go_n0 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n1 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n2 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_n3 = ~go;
-	(* keep = "true", dont_touch = "true" *) wire go_ctl_b  = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire go_out_lo = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire go_out_hi = ~go_n0;
-	(* keep = "true", dont_touch = "true" *) wire [15:0] go_gb = {
-		~go_n3, ~go_n3, ~go_n3, ~go_n3,
-		~go_n2, ~go_n2, ~go_n2, ~go_n2,
-		~go_n1, ~go_n1, ~go_n1, ~go_n1,
-		~go_n1, ~go_n0, ~go_n0, ~go_n0
-	};
 	(* keep = "true" *) wire take_word = run && (bi != WPL_V);
 
-	/* Sliced output registers for fanout control (<= 16 per enable) */
+	/* Sliced output registers for fanout control (<= 16 per enable in cmos3) */
 	genvar oi;
 	generate
 		for (oi = 0; oi < WPL; oi = oi + 1) begin : g_out
-			(* keep = "true" *) wire ce_lo = !go_out_lo && run_out_lo && c_v_lo && (c_i_lo == oi[WS-1:0]);
-			(* keep = "true" *) wire ce_hi = !go_out_hi && run_out_hi && c_v_hi && (c_i_hi == oi[WS-1:0]);
-			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_lo;
-			(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] w_hi;
-			always @(posedge clk) begin
-				if (ce_lo)
-					w_lo <= b_out[15:0];
-				if (ce_hi)
-					w_hi <= b_out[31:16];
+			wire rst_out_n = rst_s1_q[10 + (oi / 2)];
+			always @(posedge clk or negedge rst_out_n) begin
+				if (!rst_out_n) begin
+					ce_lo0_r[oi] <= 1'b0;
+					ce_lo1_r[oi] <= 1'b0;
+					ce_hi0_r[oi] <= 1'b0;
+					ce_hi1_r[oi] <= 1'b0;
+				end else begin
+					ce_lo0_r[oi] <= r1_v_lo0 && (r1_i_lo0 == oi[WS-1:0]);
+					ce_lo1_r[oi] <= r1_v_lo1 && (r1_i_lo1 == oi[WS-1:0]);
+					ce_hi0_r[oi] <= r1_v_hi0 && (r1_i_hi0 == oi[WS-1:0]);
+					ce_hi1_r[oi] <= r1_v_hi1 && (r1_i_hi1 == oi[WS-1:0]);
+				end
 			end
-			assign out[oi*32 +: 16] = w_lo;
-			assign out[oi*32 + 16 +: 16] = w_hi;
+			(* equivalent_register_removal = "no" *) reg [7:0] w_lo0, w_lo1, w_hi0, w_hi1;
+			always @(posedge clk) begin
+				if (ce_lo0_r[oi]) w_lo0 <= b_out[7:0];
+				if (ce_lo1_r[oi]) w_lo1 <= b_out[15:8];
+				if (ce_hi0_r[oi]) w_hi0 <= b_out[23:16];
+				if (ce_hi1_r[oi]) w_hi1 <= b_out[31:24];
+			end
+			assign out[oi*32 +: 8]      = w_lo0;
+			assign out[oi*32 + 8 +: 8]  = w_lo1;
+			assign out[oi*32 + 16 +: 8] = w_hi0;
+			assign out[oi*32 + 24 +: 8] = w_hi1;
 		end
 	endgenerate
 
-	/* Slice input word mux into 2-bit chunks (16 slices) on ASIC so bi_s_r/bi_d_r fanout <= 8 */
+	/* Slice input word mux into 2-bit chunks (16 slices) on ASIC so bi_s_r/bi_d_r fanout <= 12 */
 	wire [31:0] sel_src;
 	wire [31:0] sel_dst;
 	genvar mxi;
@@ -211,43 +248,64 @@ module atg_blt_blend #(
 		end
 	endgenerate
 
-	wire [15:0] take_word_g;
-	wire [15:0] bi_s_inc_g;
+	wire [7:0] take_word_g;
+	wire [7:0] bi_s_inc_g;
 	genvar bgi;
 	generate
-		for (bgi = 0; bgi < 16; bgi = bgi + 1) begin : g_bi_grp
-			wire [WS-1:0] bi_g_inc;
-			wire bi_g_co;
-			am_add #(.W(WS)) a_bi_g (.a(bi_s_r[bgi]), .b({WS{1'b0}}), .ci(1'b1), .s(bi_g_inc), .co(bi_g_co));
-			assign bi_s_inc_g[bgi] = bi_g_co;
+		for (bgi = 0; bgi < 8; bgi = bgi + 1) begin : g_bi_grp
+			wire rst_grp_n = rst_s1_q[2 + bgi];
+			wire [WS-1:0] bi_g_inc0, bi_g_inc1, bi_d_inc0, bi_d_inc1;
+			wire [3:0] bi_g_co;
+			am_add #(.W(WS)) a_bi_g0 (.a(bi_s_r[2*bgi]),   .b({WS{1'b0}}), .ci(1'b1), .s(bi_g_inc0), .co(bi_g_co[0]));
+			am_add #(.W(WS)) a_bi_g1 (.a(bi_s_r[2*bgi+1]), .b({WS{1'b0}}), .ci(1'b1), .s(bi_g_inc1), .co(bi_g_co[1]));
+			am_add #(.W(WS)) a_bi_d0 (.a(bi_d_r[2*bgi]),   .b({WS{1'b0}}), .ci(1'b1), .s(bi_d_inc0), .co(bi_g_co[2]));
+			am_add #(.W(WS)) a_bi_d1 (.a(bi_d_r[2*bgi+1]), .b({WS{1'b0}}), .ci(1'b1), .s(bi_d_inc1), .co(bi_g_co[3]));
+			assign bi_s_inc_g[bgi] = &bi_g_co;
 			assign take_word_g[bgi] = run_g[bgi] && bi_nend_g[bgi];
-			always @(posedge clk or posedge rst_blend_high) begin
-				if (rst_blend_high) begin
+			(* keep = "true" *) wire tw_s = run_g[bgi] && bi_nend_g[bgi];
+			(* keep = "true" *) wire tw_d = run_g[bgi] && !bi_nend_d_n_g[bgi];
+			always @(posedge clk or negedge rst_grp_n) begin
+				if (!rst_grp_n) begin
 					run_g[bgi] <= 1'b0;
-					bi_nend_g[bgi] <= 1'b0;
-					bi_s_r[bgi] <= {WS{1'b0}};
-					bi_d_r[bgi] <= {WS{1'b0}};
-				end else if (go_gb[bgi]) begin
-					run_g[bgi] <= 1'b1;
 					bi_nend_g[bgi] <= 1'b1;
-					bi_s_r[bgi] <= {WS{1'b0}};
-					bi_d_r[bgi] <= {WS{1'b0}};
-				end else if (run_g[bgi]) begin
-					if (take_word_g[bgi]) begin
-						bi_s_r[bgi] <= bi_g_inc;
-						bi_d_r[bgi] <= bi_g_inc;
-						bi_nend_g[bgi] <= (bi_s_r[bgi] != (WPL_V[WS-1:0] - {{(WS-1){1'b0}}, 1'b1}));
-					end
-					if (bi == WPL_V && !a_v && !m1_v && !m2_v && !m3_v && !r1_v && !(bgi < 8 ? c_v_lo : c_v_hi)) begin
+					bi_nend_d_n_g[bgi] <= 1'b0;
+					bi_s_r[2*bgi]   <= {WS{1'b0}};
+					bi_s_r[2*bgi+1] <= {WS{1'b0}};
+					bi_d_r[2*bgi]   <= {WS{1'b0}};
+					bi_d_r[2*bgi+1] <= {WS{1'b0}};
+				end else begin
+					if (go)
+						run_g[bgi] <= 1'b1;
+					else if (run_g[bgi] && !bi_nend_g[bgi])
 						run_g[bgi] <= 1'b0;
+
+					if (tw_s) begin
+						bi_s_r[2*bgi]   <= bi_g_inc0;
+						bi_s_r[2*bgi+1] <= bi_g_inc1;
+					end
+					if (tw_d) begin
+						bi_d_r[2*bgi]   <= bi_d_inc0;
+						bi_d_r[2*bgi+1] <= bi_d_inc1;
+					end
+					if (run_g[bgi]) begin
+						if (take_word_g[bgi]) begin
+							bi_nend_g[bgi]     <= (bi_s_r[2*bgi] != (WPL_V[WS-1:0] - {{(WS-1){1'b0}}, 1'b1}));
+							bi_nend_d_n_g[bgi] <= (bi_s_r[2*bgi] == (WPL_V[WS-1:0] - {{(WS-1){1'b0}}, 1'b1}));
+						end else begin
+							bi_nend_g[bgi]     <= 1'b1;
+							bi_nend_d_n_g[bgi] <= 1'b0;
+						end
 					end
 				end
 			end
 		end
 	endgenerate
 
-	always @(posedge clk or posedge rst_blend_high) begin
-		if (rst_blend_high) begin
+	wire rst_ctl_a_n = rst_s1_q[0];
+	wire rst_ctl_b_n = rst_s1_q[1];
+
+	always @(posedge clk or negedge rst_ctl_a_n) begin
+		if (!rst_ctl_a_n) begin
 			run <= 1'b0;
 			done <= 1'b0;
 			bi <= {(WS + 1){1'b0}};
@@ -255,53 +313,50 @@ module atg_blt_blend #(
 			m1_v <= 1'b0;
 			m2_v <= 1'b0;
 			m3_v <= 1'b0;
-			run_out_lo <= 1'b0;
-			run_out_hi <= 1'b0;
-			c_v_lo <= 1'b0;
-			c_v_hi <= 1'b0;
-			r1_v <= 1'b0;
-			c_v <= 1'b0;
 		end else begin
 			done <= 1'b0;
-			if (go_ctl_b) begin
+			if (go)
 				run <= 1'b1;
-				bi <= {(WS + 1){1'b0}};
-				a_v <= 1'b0;
-				m1_v <= 1'b0;
-				m2_v <= 1'b0;
-				m3_v <= 1'b0;
-				run_out_lo <= 1'b1;
-				run_out_hi <= 1'b1;
-				c_v_lo <= 1'b0;
-				c_v_hi <= 1'b0;
-				r1_v <= 1'b0;
-				c_v <= 1'b0;
-			end else if (run) begin
-				/* Stage 1: take word bi. */
+			else if (run && bi == WPL_V && !a_v && !m1_v && !m2_v && !m3_v && !r1_v && !c_v)
+				run <= 1'b0;
+
+			if (run) begin
 				a_v <= bi != WPL_V;
 				if (take_word) begin
 					bi <= bi_inc;
 				end
-				/* Stage 1.1: am_mul pipeline match */
 				m1_v <= a_v;
-				/* Stage 1.2: am_mul pipeline match */
 				m2_v <= m1_v;
 				m3_v <= m2_v;
-				r1_v <= m3_v;
 				if (bi == WPL_V && !a_v && !m1_v && !m2_v && !m3_v && !r1_v && !c_v) begin
-					run <= 1'b0;
-					run_out_lo <= 1'b0;
-					run_out_hi <= 1'b0;
+					bi <= {(WS + 1){1'b0}};
 					done <= 1'b1;
 				end
 			end
-			c_v <= !go_ctl_b && run && r1_v;
-			c_v_lo <= !go_ctl_b && run && r1_v;
-			c_v_hi <= !go_ctl_b && run && r1_v;
 		end
 	end
 
-	/* Free-running datapath registers in separate always block (no rst_blend_high CE!) */
+	always @(posedge clk or negedge rst_ctl_b_n) begin
+		if (!rst_ctl_b_n) begin
+			r1_v_lo0 <= 1'b0;
+			r1_v_lo1 <= 1'b0;
+			r1_v_hi0 <= 1'b0;
+			r1_v_hi1 <= 1'b0;
+			r1_v <= 1'b0;
+			c_v <= 1'b0;
+		end else begin
+			if (run) begin
+				r1_v <= m3_v;
+				r1_v_lo0 <= m3_v;
+				r1_v_lo1 <= m3_v;
+				r1_v_hi0 <= m3_v;
+				r1_v_hi1 <= m3_v;
+			end
+			c_v <= !go && run && r1_v;
+		end
+	end
+
+	/* Free-running datapath registers in separate always block (no rst_n CE!) */
 	always @(posedge clk) begin
 		a_s <= sel_src;
 		a_d <= sel_dst;
@@ -314,8 +369,10 @@ module atg_blt_blend #(
 		m3_i <= m2_i;
 		r1_s <= m3_s;
 		r1_i <= m3_i;
-		c_i_lo <= r1_i;
-		c_i_hi <= r1_i;
+		r1_i_lo0 <= m3_i;
+		r1_i_lo1 <= m3_i;
+		r1_i_hi0 <= m3_i;
+		r1_i_hi1 <= m3_i;
 		m1_s <= a_s;
 		m1_i <= a_i;
 		m2_s <= m1_s;

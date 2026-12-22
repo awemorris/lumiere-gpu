@@ -121,12 +121,12 @@ module atg_su_lsu #(
 	localparam WPL = LINE_BYTES / 4;
 	localparam WW = WPL > 1 ? $clog2(WPL) : 1;
 	localparam LW = NPHYS > 1 ? $clog2(NPHYS) : 1;
-	localparam [3:0] IDLE = 4'd0, LINE = 4'd1, WAIT = 4'd2, AREQ = 4'd3, AWAIT = 4'd4,
-		BEAT = 4'd5, LINE_HIT = 4'd6, LINE_DAT = 4'd7, PREP = 4'd8, WAIT_MUX = 4'd9, LINE_DAT2 = 4'd10,
-		LINE_DAT1 = 4'd11, PASS2 = 4'd12, BEAT2 = 4'd13, PREP2 = 4'd14;
+	localparam [4:0] IDLE = 5'd0, LINE = 5'd1, WAIT = 5'd2, AREQ = 5'd3, AWAIT = 5'd4,
+		BEAT = 5'd5, LINE_HIT = 5'd6, LINE_DAT = 5'd7, PREP = 5'd8, WAIT_MUX = 5'd9, LINE_DAT2 = 5'd10,
+		LINE_DAT1 = 5'd11, PASS2 = 5'd12, BEAT2 = 5'd13, PREP2 = 5'd14, PREP3 = 5'd15, PREP4 = 5'd16;
 
 	wire rst_p = !rst_n;
-	(* max_fanout = 12 *) reg [3:0] st;
+	(* max_fanout = 12 *) reg [4:0] st;
 	wire [3:0] unit;
 	(* max_fanout = 12 *) wire [7:0] op;
 	wire take_lsu_raw = x_valid && (unit == ATG_UNIT_LSU) && (st == IDLE) && (op != ATG_LSU_FENCE);
@@ -140,7 +140,9 @@ module atg_su_lsu #(
 	assign op_ctl_b    = x_uop[ATG_UOP_OP + 4 +: 4];
 	assign op_ctl_c    = x_uop[ATG_UOP_OP + 4 +: 4];
 	(* keep = "true", dont_touch = "true" *)
-	reg [NPHYS-1:0] idle_r, prep_r;
+	reg [NPHYS-1:0] idle_r, prep_r, prep2_r, prep3_r;
+	reg [NPHYS-1:0] co_16_r, co_32_r;
+	reg [1:0] cur_stage_r;
 	reg at_valid_r;
 	(* dont_touch = "true" *)
 	reg [ADDR_W-3:0] at_addr_r;
@@ -427,12 +429,27 @@ module atg_su_lsu #(
 					if (rimm_ce_b3) rimm_l[la][31:24] <= rimm_atom_hi ? 8'd0 : imm[31:24];
 				end
 			end
-			am_add #(.W(32)) u_adr (.a(radr[la*32 +: 32]), .b(rimm_l[la]),
-				.ci(1'b0), .s(x_adr[la*32 +: 32]), .co(co_lo));
+			wire [15:0] x_adr_lo_w, x_adr_hi32_w, x_adr_64_lo_w;
+			wire co_16_w, co_32_w, co_48_w;
+			am_add #(.W(16)) u_adr_lo (.a(radr[la*32 +: 16]), .b(rimm_l[la][15:0]),
+				.ci(1'b0), .s(x_adr_lo_w), .co(co_16_w));
+			am_add #(.W(16)) u_adr_hi (.a(radr[la*32 + 16 +: 16]), .b(rimm_l[la][31:16]),
+				.ci(co_16_r[la]), .s(x_adr_hi32_w), .co(co_32_w));
 			wire rimm_sign = rimm_l[la][31];
-			wire co_hi_unused;
-			am_add #(.W(32)) u_adr_hi (.a(rcmp[la*32 +: 32]), .b({32{rimm_sign}}),
-				.ci(co_lo), .s(x_adr_hi[la*32 +: 32]), .co(co_hi_unused));
+			am_add #(.W(16)) u_adr_hi64 (.a(rcmp[la*32 +: 16]), .b({16{rimm_sign}}),
+				.ci(co_32_r[la]), .s(x_adr_64_lo_w), .co(co_48_w));
+			wire x_adr_64_top_nz = (rcmp[la*32 + 16 +: 16] != {16{rimm_sign}}) || (co_48_w != rimm_sign);
+			assign x_adr[la*32 +: 32] = {x_adr_hi32_w, x_adr_lo_w};
+			assign x_adr_hi[la*32 +: 32] = {{16{x_adr_64_top_nz}}, x_adr_64_lo_w};
+			always @(posedge clk or posedge rst_p) begin
+				if (rst_p) begin
+					co_16_r[la] <= 1'b0;
+					co_32_r[la] <= 1'b0;
+				end else begin
+					if (prep_r[la])  co_16_r[la] <= co_16_w;
+					if (prep2_r[la]) co_32_r[la] <= co_32_w;
+				end
+			end
 			(* keep = "true" *) wire [N_LEQ-1:0] leq_g;
 			for (gleq = 0; gleq < N_LEQ; gleq = gleq + 1) begin : g_leq
 				localparam LB_B = gleq * 3;
@@ -445,10 +462,12 @@ module atg_su_lsu #(
 
 			wire take_lsu_h = take_lsu_q[(la * 4) / NPHYS];
 			wire prep_lsu_h = (la < NPHYS/2) ? prep_lsu_h0 : prep_lsu_h1;
-			wire prep_wo, prep_adr_h, take_byte_l;
+			wire prep_wo, prep_adr_h, prep2_adr_h, prep3_adr_h, take_byte_l;
 			assign take_byte_l = idle_r[la];
 			assign prep_wo     = prep_r[la];
 			assign prep_adr_h  = prep_r[la];
+			assign prep2_adr_h = prep2_r[la];
+			assign prep3_adr_h = prep3_r[la];
 			(* dont_touch = "true" *)
 			reg [WW-1:0] rwo_rd_0, rwo_rd_1, rwo_rd_2, rwo_rd_3, rwo_wr_a, rwo_wr_b, rwo_wr_be;
 			wire prep_wo_0 = prep_wo && en_post_lsu1[12];
@@ -506,7 +525,8 @@ module atg_su_lsu #(
 						dc_err_lh_r <= dc_err_in_lh;
 				end
 				wire take_byte_g   = take_byte_l && en_post_lsu1[14 + (gh / 2)];
-				wire prep_adr_g    = prep_adr_h  && en_post_lsu3[14 + (gh / 2)];
+				wire prep_adr_g    = ((gh < 2) ? prep_adr_h : prep2_adr_h) && en_post_lsu3[14 + (gh / 2)];
+				wire prep_adr64_g  = prep3_adr_h && en_post_lsu4[14 + (gh / 2)];
 				wire take_radr_h_lo = take_byte_g && en_post_lsu2[gh * 2 + 0];
 				wire take_radr_h_hi = take_byte_g && en_post_lsu42[gh * 2 + 0];
 				assign take_rdat_h    = take_byte_g && en_post_lsu2[gh * 2 + 1];
@@ -519,7 +539,7 @@ module atg_su_lsu #(
 				wire dc_we_h_hi     = dc_we_h_raw && en_post_lsu42[12 + gh];
 				assign take_radr_h = take_radr_h_lo;
 				assign take_res_h  = take_res_h_lo;
-				assign prep_adr_s  = prep_adr_s_lo;
+				assign prep_adr_s  = prep_adr64_g && en_post_lsu4[8 + gh];
 				assign dc_we_h     = dc_we_h_lo;
 				assign dc_err_h    = dc_err_lh_r;
 				always @(posedge clk) begin
@@ -736,23 +756,23 @@ module atg_su_lsu #(
 	assign at_b_ce_b2  = at_cap_ce_raw && en_post_lsu0[14];
 	assign at_b_ce_b3  = at_cap_ce_raw && en_post_lsu0[15];
 
-	wire lsu_idle_ce_raw = !rst_p && st_idle_take_g[7];
+	wire lsu_idle_ce_raw = st_idle_take_g[7];
 	wire lsu_idle_ce_a, lsu_idle_ce_b, lsu_idle_ce_imm0a, lsu_idle_ce_imm0b, lsu_idle_ce_imm1a, lsu_idle_ce_imm1b;
 	assign lsu_idle_ce_a     = lsu_idle_ce_raw && en_post_lsu19[6];
 	assign lsu_idle_ce_b     = lsu_idle_ce_raw && en_post_lsu19[7];
-	assign lsu_idle_ce_imm0a = lsu_idle_ce_raw;
-	assign lsu_idle_ce_imm0b = lsu_idle_ce_raw;
-	assign lsu_idle_ce_imm1a = lsu_idle_ce_raw;
-	assign lsu_idle_ce_imm1b = lsu_idle_ce_raw;
-	wire line_ce_raw = !rst_p && (st == LINE) && (lead != NPHYS[LW:0]);
+	assign lsu_idle_ce_imm0a = lsu_idle_ce_raw && en_post_lsu19[0];
+	assign lsu_idle_ce_imm0b = lsu_idle_ce_raw && en_post_lsu19[1];
+	assign lsu_idle_ce_imm1a = lsu_idle_ce_raw && en_post_lsu19[2];
+	assign lsu_idle_ce_imm1b = lsu_idle_ce_raw && en_post_lsu19[3];
+	wire line_ce_raw = (st == LINE) && (lead != NPHYS[LW:0]);
 	wire line_ce_0, line_ce_1, line_ce_2, line_ce_3, line_ce_0a, line_ce_3a;
 	assign line_ce_0  = line_ce_raw && en_post_lsu19[8];
-	assign line_ce_0a = line_ce_raw;
+	assign line_ce_0a = line_ce_raw && en_post_lsu19[4];
 	assign line_ce_1  = line_ce_raw && en_post_lsu19[9];
 	assign line_ce_2  = line_ce_raw && en_post_lsu19[10];
 	assign line_ce_3  = line_ce_raw && en_post_lsu19[11];
-	assign line_ce_3a = line_ce_raw;
-	wire line_hit_ce = !rst_p && (st == LINE_HIT);
+	assign line_ce_3a = line_ce_raw && en_post_lsu19[5];
+	wire line_hit_ce = (st == LINE_HIT);
 	wire line_hit_ce_0, line_hit_ce_1;
 	assign line_hit_ce_0 = line_hit_ce && en_post_lsu19[12];
 	assign line_hit_ce_1 = line_hit_ce && en_post_lsu19[13];
@@ -817,33 +837,25 @@ module atg_su_lsu #(
 	end
 
 
-	/* Alignment & VA range fault check in PREP */
-	reg [NPHYS-1:0] prep_align_bad, prep_range_bad;
-	reg prep_any_fault;
-	reg [7:0] prep_fault_kind;
-	reg [63:0] prep_fault_addr;
-	integer fl_i;
-	wire [63:0] va_hi_mask = (ADDR_W >= 64) ? 64'd0 : ({64{1'b1}} << ADDR_W);
-	wire [DW-1:0] chk_adr_lo = x_adr;
-	wire [DW-1:0] chk_adr_hi = x_adr_hi;
-	always @(*) begin
-		prep_align_bad = {NPHYS{1'b0}};
-		prep_range_bad = {NPHYS{1'b0}};
-		prep_any_fault = 1'b0;
-		prep_fault_kind = 8'd0;
-		prep_fault_addr = 64'd0;
-		for (fl_i = NPHYS - 1; fl_i >= 0; fl_i = fl_i - 1) begin
-			if (lanes[fl_i]) begin
-				prep_align_bad[fl_i] = (rld64 || rsd64) ? (chk_adr_lo[fl_i*32 +: 3] != 3'd0) : (chk_adr_lo[fl_i*32 +: 2] != 2'd0);
-				prep_range_bad[fl_i] = ra64 && (({chk_adr_hi[fl_i*32 +: 32], chk_adr_lo[fl_i*32 +: 32]} & va_hi_mask) != 64'd0);
-				if (prep_align_bad[fl_i] || prep_range_bad[fl_i]) begin
-					prep_any_fault = 1'b1;
-					prep_fault_kind = prep_align_bad[fl_i] ? 8'd10 : 8'd9;
-					prep_fault_addr = {ra64 ? chk_adr_hi[fl_i*32 +: 32] : 32'd0, chk_adr_lo[fl_i*32 +: 32]};
-				end
-			end
+	/* Alignment & VA range fault check in PREP4 (on registered radr, radr_hi) */
+	wire [NPHYS-1:0] prep_align_bad, prep_range_bad, prep_bad;
+	genvar gfl;
+	generate
+		for (gfl = 0; gfl < NPHYS; gfl = gfl + 1) begin : g_prep_flt
+			assign prep_align_bad[gfl] = lanes[gfl] && ((rld64 || rsd64) ? (radr[gfl*32 +: 3] != 3'd0) : (radr[gfl*32 +: 2] != 2'd0));
+			assign prep_range_bad[gfl] = lanes[gfl] && ra64 && (({radr_hi[gfl*32 +: 32], radr[gfl*32 +: 32]} & va_hi_mask) != 64'd0);
+			assign prep_bad[gfl]       = prep_align_bad[gfl] || prep_range_bad[gfl];
 		end
-	end
+	endgenerate
+	wire prep_lo_any = |prep_bad[3:0];
+	wire prep_hi_any = (NPHYS > 4) ? (|prep_bad[NPHYS-1:4]) : 1'b0;
+	wire [1:0] prep_lo_idx = prep_bad[0] ? 2'd0 : prep_bad[1] ? 2'd1 : prep_bad[2] ? 2'd2 : 2'd3;
+	wire [1:0] prep_hi_idx = (NPHYS > 4) ? (prep_bad[4] ? 2'd0 : prep_bad[5] ? 2'd1 : prep_bad[6] ? 2'd2 : 2'd3) : 2'd0;
+	wire [2:0] prep_win_idx = prep_lo_any ? {1'b0, prep_lo_idx} : {1'b1, prep_hi_idx};
+	wire prep_any_fault = prep_lo_any || prep_hi_any;
+	wire [7:0] prep_fault_kind = prep_align_bad[prep_win_idx[LW-1:0]] ? 8'd10 : 8'd9;
+	wire [63:0] prep_fault_addr = {ra64 ? radr_hi[prep_win_idx[LW-1:0]*32 +: 32] : 32'd0, radr[prep_win_idx[LW-1:0]*32 +: 32]};
+	wire [63:0] va_hi_mask = (ADDR_W >= 64) ? 64'd0 : ({64{1'b1}} << ADDR_W);
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -906,6 +918,8 @@ module atg_su_lsu #(
 			st_areq_rep <= 4'd0;
 			idle_r <= {NPHYS{1'b1}};
 			prep_r <= {NPHYS{1'b0}};
+			prep2_r <= {NPHYS{1'b0}};
+			prep3_r <= {NPHYS{1'b0}};
 			at_valid_r <= 1'b0;
 			at_addr_r <= {(ADDR_W-2){1'b0}};
 			at_a_r <= 32'd0;
@@ -1050,7 +1064,20 @@ module atg_su_lsu #(
 				st <= PREP;
 			end
 			PREP: begin
-				prep_r <= {NPHYS{1'b0}};
+				prep_r  <= {NPHYS{1'b0}};
+				prep2_r <= {NPHYS{1'b1}};
+				st <= PREP2;
+			end
+			PREP2: begin
+				prep2_r <= {NPHYS{1'b0}};
+				prep3_r <= {NPHYS{1'b1}};
+				st <= PREP3;
+			end
+			PREP3: begin
+				prep3_r <= {NPHYS{1'b0}};
+				st <= PREP4;
+			end
+			PREP4: begin
 				if (lanes == {NPHYS{1'b0}})
 					st <= BEAT;
 				else if (prep_any_fault) begin
@@ -1145,13 +1172,15 @@ module atg_su_lsu #(
 			req_taken <= 1'b0;
 		else if (dc_req_valid && dc_req_ready)
 			req_taken <= 1'b1;
-	wire [1:0] cur_stage = warp_stage[rwarp * 2 +: 2];
+	always @(posedge clk or posedge rst_p)
+		if (rst_p) cur_stage_r <= 2'd0;
+		else       cur_stage_r <= warp_stage[rwarp * 2 +: 2];
 	assign dc_req_valid = st == WAIT && !req_taken;
 	assign dc_req_write = rwr;
 	assign dc_req_line = dc_line_r;
 	assign dc_req_wdata = cwd;
-	assign dc_req_tag = {6'd0, cur_stage};
-	assign at_stage = cur_stage;
+	assign dc_req_tag = {6'd0, cur_stage_r};
+	assign at_stage = cur_stage_r;
 	assign dc_inv = inv_q;
 
 	/* 4-lane group tree for atomic request address and operands (FO <= 32, depth ~11 cmos3) */

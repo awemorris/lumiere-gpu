@@ -84,9 +84,27 @@ module atg_warp_dist #(
 );
 	localparam KW = (K > 2) ? 2 : 1;
 
+	/* 1-stage async-assert, sync-release reset tree (FO <= 16 per leaf) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] rst_n_b;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_b <= 9'd0;
+		else
+			rst_n_b <= 9'b111111111;
+	end
+	wire rst_n_v0a = rst_n_b[0];
+	wire rst_n_v0b = rst_n_b[6];
+	wire rst_n_v1  = rst_n_b[1];
+	wire rst_n_v2  = rst_n_b[2];
+	wire rst_n_f0a = rst_n_b[3];
+	wire rst_n_f0b = rst_n_b[7];
+	wire rst_n_f1  = rst_n_b[4];
+	wire rst_n_f2  = rst_n_b[5];
+	wire rst_n_pt  = rst_n_b[8];
+
 	/* ---- Vertex warp distributor (VF -> SU) ---- */
 	localparam [1:0] V_IDLE = 2'd0, V_WAIT_GNT = 2'd1, V_LOCKED = 2'd2;
-	reg [1:0]    vl_st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] vl_st, vl_st_out, vl_st_we;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] vl_owner, vl_owner_b0, vl_owner_pb0, vl_owner_pb1;
 	reg [K-1:0]  vl_rr_ge_r;
 
@@ -120,79 +138,141 @@ module atg_warp_dist #(
 				vl_pick = vpi[KW-1:0];
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			vl_st          <= V_IDLE;
-			vl_owner       <= {KW{1'b0}};
-			vl_owner_b0    <= {KW{1'b0}};
-			vl_owner_pb0   <= {KW{1'b0}};
-			vl_owner_pb1   <= {KW{1'b0}};
-			vl_rr_ge_r     <= {K{1'b1}};
-			p_vl_avail     <= 1'b0;
-			p_vl_gnt       <= 1'b0;
-			p_vl_ptbase    <= 8'd0;
-			c_vl_req       <= {K{1'b0}};
-			c_vl_we        <= {K{1'b0}};
-			c_vl_reg       <= 6'd0;
-			c_vl_lane      <= 5'd0;
-			c_vl_data      <= 32'd0;
-			c_vl_go        <= {K{1'b0}};
-			c_vl_mask      <= 32'd0;
-			c_vl_go_ptbase <= 8'd0;
+	reg [3:0] vl_ptbase_lo, vl_ptbase_hi;
+	integer vbi;
+	always @(*) begin
+		vl_ptbase_lo = 4'd0;
+		vl_ptbase_hi = 4'd0;
+		for (vbi = 0; vbi < K; vbi = vbi + 1) begin
+			if (vl_owner_pb0 == vbi[KW-1:0])
+				vl_ptbase_lo = c_vl_ptbase[vbi*8 +: 4];
+			if (vl_owner_pb1 == vbi[KW-1:0])
+				vl_ptbase_hi = c_vl_ptbase[vbi*8 + 4 +: 4];
+		end
+	end
+
+	/* Data pipeline registers (no async reset needed) */
+	always @(posedge clk) begin
+		c_vl_reg       <= p_vl_reg;
+		c_vl_lane      <= p_vl_lane;
+		c_vl_data      <= p_vl_data;
+		c_vl_mask      <= p_vl_mask;
+		c_vl_go_ptbase <= p_vl_go_ptbase;
+	end
+
+	always @(posedge clk or negedge rst_n_v0a) begin
+		if (!rst_n_v0a) begin
+			vl_st     <= V_IDLE;
+			vl_st_out <= V_IDLE;
+			vl_st_we  <= V_IDLE;
+		end else begin
+			case (vl_st)
+			V_IDLE: begin
+				if (p_vl_req && vl_any) begin
+					vl_st     <= V_WAIT_GNT;
+					vl_st_out <= V_WAIT_GNT;
+					vl_st_we  <= V_WAIT_GNT;
+				end
+			end
+			V_WAIT_GNT: begin
+				if (c_vl_gnt[vl_owner]) begin
+					vl_st     <= V_LOCKED;
+					vl_st_out <= V_LOCKED;
+					vl_st_we  <= V_LOCKED;
+				end else if (!p_vl_req) begin
+					vl_st     <= V_IDLE;
+					vl_st_out <= V_IDLE;
+					vl_st_we  <= V_IDLE;
+				end
+			end
+			V_LOCKED: begin
+				if (p_vl_go) begin
+					vl_st     <= V_IDLE;
+					vl_st_out <= V_IDLE;
+					vl_st_we  <= V_IDLE;
+				end
+			end
+			default: begin
+				vl_st     <= V_IDLE;
+				vl_st_out <= V_IDLE;
+				vl_st_we  <= V_IDLE;
+			end
+			endcase
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_v0b) begin
+		if (!rst_n_v0b) begin
+			vl_owner     <= {KW{1'b0}};
+			vl_owner_b0  <= {KW{1'b0}};
+			vl_owner_pb0 <= {KW{1'b0}};
+			vl_owner_pb1 <= {KW{1'b0}};
+		end else if (vl_st == V_IDLE && vl_any) begin
+			vl_owner     <= vl_pick;
+			vl_owner_b0  <= vl_pick;
+			vl_owner_pb0 <= vl_pick;
+			vl_owner_pb1 <= vl_pick;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_v0b) begin
+		if (!rst_n_v0b)
+			vl_rr_ge_r <= {K{1'b1}};
+		else if (vl_st == V_IDLE && p_vl_req && vl_any)
+			vl_rr_ge_r <= vl_nrr_ge;
+	end
+
+	always @(posedge clk or negedge rst_n_v1) begin
+		if (!rst_n_v1) begin
+			p_vl_avail  <= 1'b0;
+			p_vl_gnt    <= 1'b0;
+			c_vl_req    <= {K{1'b0}};
 		end else begin
 			p_vl_avail <= |c_vl_avail;
 			p_vl_gnt   <= 1'b0;
-			c_vl_we    <= {K{1'b0}};
-			c_vl_go    <= {K{1'b0}};
-
-			/* Pipeline register slice for setup payload */
-			c_vl_reg       <= p_vl_reg;
-			c_vl_lane      <= p_vl_lane;
-			c_vl_data      <= p_vl_data;
-			c_vl_mask      <= p_vl_mask;
-			c_vl_go_ptbase <= p_vl_go_ptbase;
-
-			case (vl_st)
+			case (vl_st_out)
 			V_IDLE: begin
 				c_vl_req <= {K{1'b0}};
-				if (p_vl_req && vl_any) begin
-					vl_owner     <= vl_pick;
-					vl_owner_b0  <= vl_pick;
-					vl_owner_pb0 <= vl_pick;
-					vl_owner_pb1 <= vl_pick;
-					vl_rr_ge_r   <= vl_nrr_ge;
-					c_vl_req     <= vl_pick_oh;
-					vl_st        <= V_WAIT_GNT;
-				end
+				if (p_vl_req && vl_any)
+					c_vl_req <= vl_pick_oh;
 			end
-
 			V_WAIT_GNT: begin
 				if (c_vl_gnt[vl_owner]) begin
 					c_vl_req[vl_owner_b0] <= 1'b0;
 					p_vl_gnt              <= 1'b1;
-					p_vl_ptbase           <= {c_vl_ptbase[vl_owner_pb1*8 + 4 +: 4], c_vl_ptbase[vl_owner_pb0*8 +: 4]};
-					vl_st                 <= V_LOCKED;
 				end else if (!p_vl_req) begin
 					c_vl_req <= {K{1'b0}};
-					vl_st    <= V_IDLE;
 				end
 			end
+			default: ;
+			endcase
+		end
+	end
 
-			V_LOCKED: begin
+	always @(posedge clk or negedge rst_n_pt) begin
+		if (!rst_n_pt)
+			p_vl_ptbase <= 8'd0;
+		else if (vl_st_out == V_WAIT_GNT && c_vl_gnt[vl_owner])
+			p_vl_ptbase <= {vl_ptbase_hi, vl_ptbase_lo};
+	end
+
+	always @(posedge clk or negedge rst_n_v2) begin
+		if (!rst_n_v2) begin
+			c_vl_we <= {K{1'b0}};
+			c_vl_go <= {K{1'b0}};
+		end else begin
+			c_vl_we <= {K{1'b0}};
+			c_vl_go <= {K{1'b0}};
+			if (vl_st_we == V_LOCKED) begin
 				c_vl_we[vl_owner]    <= p_vl_we;
 				c_vl_go[vl_owner_b0] <= p_vl_go;
-				if (p_vl_go)
-					vl_st <= V_IDLE;
 			end
-
-			default: vl_st <= V_IDLE;
-			endcase
 		end
 	end
 
 	/* ---- Fragment warp distributor (RX -> SU) ---- */
 	localparam [1:0] F_IDLE = 2'd0, F_WAIT_GNT = 2'd1, F_LOCKED = 2'd2;
-	reg [1:0]    fl_st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] fl_st, fl_st_out, fl_st_we;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [KW-1:0] fl_owner, fl_owner_b0;
 	reg [K-1:0]  fl_rr_ge_r;
 
@@ -224,73 +304,115 @@ module atg_warp_dist #(
 				fl_pick = fpi[KW-1:0];
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			fl_st        <= F_IDLE;
-			fl_owner     <= {KW{1'b0}};
-			fl_owner_b0  <= {KW{1'b0}};
-			fl_rr_ge_r   <= {K{1'b1}};
-			p_fl_avail   <= 1'b0;
-			p_fl_gnt     <= 1'b0;
-			c_fl_req     <= {K{1'b0}};
-			c_fl_we      <= {K{1'b0}};
-			c_fl_reg     <= 6'd0;
-			c_fl_lane    <= 5'd0;
-			c_fl_data    <= 32'd0;
-			c_fl_pw_we   <= {K{1'b0}};
-			c_fl_pw_addr <= 12'd0;
-			c_fl_pw_data <= 32'd0;
-			c_fl_go      <= {K{1'b0}};
-			c_fl_mask    <= 32'd0;
-			c_fl_info    <= 64'd0;
+	always @(posedge clk) begin
+		c_fl_reg     <= p_fl_reg;
+		c_fl_lane    <= p_fl_lane;
+		c_fl_data    <= p_fl_data;
+		c_fl_pw_addr <= p_fl_pw_addr;
+		c_fl_pw_data <= p_fl_pw_data;
+		c_fl_mask    <= p_fl_mask;
+		c_fl_info    <= p_fl_info;
+	end
+
+	always @(posedge clk or negedge rst_n_f0a) begin
+		if (!rst_n_f0a) begin
+			fl_st     <= F_IDLE;
+			fl_st_out <= F_IDLE;
+			fl_st_we  <= F_IDLE;
+		end else begin
+			case (fl_st)
+			F_IDLE: begin
+				if (p_fl_req && fl_any) begin
+					fl_st     <= F_WAIT_GNT;
+					fl_st_out <= F_WAIT_GNT;
+					fl_st_we  <= F_WAIT_GNT;
+				end
+			end
+			F_WAIT_GNT: begin
+				if (c_fl_gnt[fl_owner]) begin
+					fl_st     <= F_LOCKED;
+					fl_st_out <= F_LOCKED;
+					fl_st_we  <= F_LOCKED;
+				end else if (!p_fl_req) begin
+					fl_st     <= F_IDLE;
+					fl_st_out <= F_IDLE;
+					fl_st_we  <= F_IDLE;
+				end
+			end
+			F_LOCKED: begin
+				if (p_fl_go) begin
+					fl_st     <= F_IDLE;
+					fl_st_out <= F_IDLE;
+					fl_st_we  <= F_IDLE;
+				end
+			end
+			default: begin
+				fl_st     <= F_IDLE;
+				fl_st_out <= F_IDLE;
+				fl_st_we  <= F_IDLE;
+			end
+			endcase
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_f0b) begin
+		if (!rst_n_f0b) begin
+			fl_owner    <= {KW{1'b0}};
+			fl_owner_b0 <= {KW{1'b0}};
+		end else if (fl_st == F_IDLE && fl_any) begin
+			fl_owner    <= fl_pick;
+			fl_owner_b0 <= fl_pick;
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_f0b) begin
+		if (!rst_n_f0b)
+			fl_rr_ge_r <= {K{1'b1}};
+		else if (fl_st == F_IDLE && p_fl_req && fl_any)
+			fl_rr_ge_r <= fl_nrr_ge;
+	end
+
+	always @(posedge clk or negedge rst_n_f1) begin
+		if (!rst_n_f1) begin
+			p_fl_avail <= 1'b0;
+			p_fl_gnt   <= 1'b0;
+			c_fl_req   <= {K{1'b0}};
 		end else begin
 			p_fl_avail <= |c_fl_avail;
 			p_fl_gnt   <= 1'b0;
-			c_fl_we    <= {K{1'b0}};
-			c_fl_pw_we <= {K{1'b0}};
-			c_fl_go    <= {K{1'b0}};
-
-			c_fl_reg     <= p_fl_reg;
-			c_fl_lane    <= p_fl_lane;
-			c_fl_data    <= p_fl_data;
-			c_fl_pw_addr <= p_fl_pw_addr;
-			c_fl_pw_data <= p_fl_pw_data;
-			c_fl_mask    <= p_fl_mask;
-			c_fl_info    <= p_fl_info;
-
-			case (fl_st)
+			case (fl_st_out)
 			F_IDLE: begin
 				c_fl_req <= {K{1'b0}};
-				if (p_fl_req && fl_any) begin
-					fl_owner    <= fl_pick;
-					fl_owner_b0 <= fl_pick;
-					fl_rr_ge_r  <= fl_nrr_ge;
-					c_fl_req    <= fl_pick_oh;
-					fl_st       <= F_WAIT_GNT;
-				end
+				if (p_fl_req && fl_any)
+					c_fl_req <= fl_pick_oh;
 			end
-
 			F_WAIT_GNT: begin
 				if (c_fl_gnt[fl_owner]) begin
 					c_fl_req[fl_owner_b0] <= 1'b0;
 					p_fl_gnt              <= 1'b1;
-					fl_st                 <= F_LOCKED;
 				end else if (!p_fl_req) begin
 					c_fl_req <= {K{1'b0}};
-					fl_st    <= F_IDLE;
 				end
 			end
+			default: ;
+			endcase
+		end
+	end
 
-			F_LOCKED: begin
+	always @(posedge clk or negedge rst_n_f2) begin
+		if (!rst_n_f2) begin
+			c_fl_we    <= {K{1'b0}};
+			c_fl_pw_we <= {K{1'b0}};
+			c_fl_go    <= {K{1'b0}};
+		end else begin
+			c_fl_we    <= {K{1'b0}};
+			c_fl_pw_we <= {K{1'b0}};
+			c_fl_go    <= {K{1'b0}};
+			if (fl_st_we == F_LOCKED) begin
 				c_fl_we[fl_owner]       <= p_fl_we;
 				c_fl_pw_we[fl_owner_b0] <= p_fl_pw_we;
 				c_fl_go[fl_owner_b0]    <= p_fl_go;
-				if (p_fl_go)
-					fl_st <= F_IDLE;
 			end
-
-			default: fl_st <= F_IDLE;
-			endcase
 		end
 	end
 endmodule

@@ -185,8 +185,16 @@ module atg_dc_regs #(
 	localparam [287:0] FX_TIMING = {32'd0, 32'd33, 32'd2, 32'd10, 32'd480, 32'd48, 32'd96, 32'd16, 32'd640};
 	localparam [31:0] FX_SIZE = {16'd480, 16'd640};
 
-	(* keep = "true" *) reg do_reset_q_lo0, do_reset_q_lo1, do_reset_q_hi0, do_reset_q_hi1;
-	(* keep = "true" *) reg do_reset_q_dc, do_reset_q_en, do_reset_q_st;
+	(* keep = "true", equivalent_register_removal = "no" *) reg do_reset_q_lo0, do_reset_q_lo1, do_reset_q_hi0, do_reset_q_hi1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg do_reset_q_dc, do_reset_q_en;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] do_reset_q_st;
+	reg idle_in_q;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high)
+			idle_in_q <= 1'b1;
+		else
+			idle_in_q <= idle_in;
+	end
 
 	reg r_enable, r_test, r_output, r_blank;
 	(* keep = "true" *) wire rst_high = !rst_n;
@@ -328,7 +336,7 @@ module atg_dc_regs #(
 			do_reset_q_hi1  <= 1'b0;
 			do_reset_q_dc   <= 1'b0;
 			do_reset_q_en   <= 1'b0;
-			do_reset_q_st   <= 1'b0;
+			do_reset_q_st   <= 10'd0;
 		end else begin
 			do_reset_q_lo0  <= do_reset;
 			do_reset_q_lo1  <= do_reset;
@@ -336,7 +344,7 @@ module atg_dc_regs #(
 			do_reset_q_hi1  <= do_reset;
 			do_reset_q_dc   <= do_reset;
 			do_reset_q_en   <= do_reset;
-			do_reset_q_st   <= do_reset;
+			do_reset_q_st   <= {10{do_reset}};
 		end
 	end
 
@@ -651,13 +659,6 @@ module atg_dc_regs #(
 		end else begin
 			taken <= 1'b0;
 			taken_cancel <= 1'b0;
-			/* Staging registers for 64-bit flip attributes. */
-			if (d_we && idx == I_STG_BASE_HI)
-				r_stg_base_hi <= (r_stg_base_hi & ~d_wmask_b0) | wbits_ctl;
-			if (d_we && idx == I_STG_STRIDE)
-				r_stg_stride <= (r_stg_stride & ~d_wmask_b0) | wbits_ctl;
-			if (d_we && idx == I_STG_META)
-				r_stg_meta <= (r_stg_meta & ~d_wmask_b0[4:0]) | wbits_ctl[4:0];
 			/* Plane 0. */
 			if (en_fall && pend) begin
 				pend <= 1'b0;
@@ -673,22 +674,11 @@ module atg_dc_regs #(
 					pend <= 1'b0;
 					r_next_has_meta <= 1'b0;
 					pend_c0 <= 1'b0; pend_c1 <= 1'b0;
-					if (stg_pri_meta) begin
-						r_fb_base_hi32 <= r_stg_base_hi;
-						r_format <= r_stg_meta[1:0];
-					end
 				end else begin
 					pend <= 1'b1;
 					pend_c0 <= 1'b1; pend_c1 <= 1'b1;
 					pend_cp <= 1'b1;
-					if (stg_pri_meta) begin
-						r_fb_next_hi32 <= r_stg_base_hi;
-						r_next_stride <= r_stg_stride;
-						r_next_fmt <= r_stg_meta[1:0];
-						r_next_has_meta <= 1'b1;
-					end else begin
-						r_next_has_meta <= 1'b0;
-					end
+					r_next_has_meta <= stg_pri_meta;
 				end
 			end else if (w_next_ctl) begin
 				r_next_has_meta <= 1'b0;
@@ -710,8 +700,6 @@ module atg_dc_regs #(
 				if (pend_cp) begin
 					taken <= 1'b1;
 					if (r_next_has_meta) begin
-						r_fb_base_hi32 <= r_fb_next_hi32;
-						r_format <= r_next_fmt;
 						r_next_has_meta <= 1'b0;
 					end
 				end
@@ -725,13 +713,93 @@ module atg_dc_regs #(
 				r_enable <= ctrl_new[GHCI_DC_CTRL_ENABLE];
 				r_test <= ctrl_new[GHCI_DC_CTRL_TEST_PATTERN];
 				r_blank <= ctrl_new[10];
-				if (!fmt_bad)
-					r_format <= ctrl_new[GHCI_DC_CTRL_FORMAT +: 2];
 				r_output <= ctrl_new[GHCI_DC_CTRL_OUTPUT];
 				r_hdr_en <= ctrl_new[ATG_DC_CTRL_HDR];
 				r_vrr_en <= ctrl_new[ATG_DC_CTRL_VRR];
 				r_plane2_en <= ctrl_new[ATG_DC_CTRL_PLANE2];
 			end
+		end
+	end
+
+	/* Staging and 64-bit flip metadata registers (isolated from do_reset fanout, <=12 cmos3) */
+	wire [5:0] diff_bh = idx ^ I_STG_BASE_HI;
+	wire [5:0] diff_st = idx ^ I_STG_STRIDE;
+	wire [5:0] diff_mt = idx ^ I_STG_META;
+	wire [5:0] diff_ct = idx ^ I_CTRL;
+	wire stg_wr_base_hi = d_we && !(|diff_bh[2:0]) && !(|diff_bh[5:3]);
+	wire stg_wr_stride  = d_we && !(|diff_st[2:0]) && !(|diff_st[5:3]);
+	wire stg_wr_meta    = d_we && !(|diff_mt[2:0]) && !(|diff_mt[5:3]);
+	wire st_imm_meta    = !en_fall && flip_valid_ctl && (!en_eff_ctl || stg_imm) && stg_pri_meta;
+	wire st_pend_meta   = !en_fall && flip_valid_ctl && !(!en_eff_ctl || stg_imm) && stg_pri_meta;
+	wire st_vsync_meta  = !en_fall && !flip_valid_ctl && !w_next_ctl && ev_vsync && pend && pend_cp && r_next_has_meta;
+
+	integer isb;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_stg_base_hi <= 32'd0;
+			r_stg_stride  <= 32'd0;
+			r_stg_meta    <= 5'd0;
+		end else begin
+			for (isb = 0; isb < 32; isb = isb + 1) begin
+				if (stg_wr_base_hi && !do_reset_q_st[0] && d_wmask_b0[isb])
+					r_stg_base_hi[isb] <= d_wdata_b0[isb];
+				if (stg_wr_stride && !do_reset_q_st[1] && d_wmask_b0[isb])
+					r_stg_stride[isb] <= d_wdata_b0[isb];
+			end
+			for (isb = 0; isb < 5; isb = isb + 1) begin
+				if (stg_wr_meta && !do_reset_q_st[2] && d_wmask_b0[isb])
+					r_stg_meta[isb] <= d_wdata_b0[isb];
+			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_fb_base_hi32[15:0] <= 16'd0;
+		end else if (!do_reset_q_st[3]) begin
+			if (st_imm_meta)         r_fb_base_hi32[15:0] <= r_stg_base_hi[15:0];
+			else if (st_vsync_meta)  r_fb_base_hi32[15:0] <= r_fb_next_hi32[15:0];
+		end
+	end
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_fb_base_hi32[31:16] <= 16'd0;
+		end else if (!do_reset_q_st[4]) begin
+			if (st_imm_meta)         r_fb_base_hi32[31:16] <= r_stg_base_hi[31:16];
+			else if (st_vsync_meta)  r_fb_base_hi32[31:16] <= r_fb_next_hi32[31:16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_fb_next_hi32[15:0] <= 16'd0;
+			r_fb_next_hi32[31:16] <= 16'd0;
+		end else begin
+			if (st_pend_meta && !do_reset_q_st[5]) r_fb_next_hi32[15:0] <= r_stg_base_hi[15:0];
+			if (st_pend_meta && !do_reset_q_st[6]) r_fb_next_hi32[31:16] <= r_stg_base_hi[31:16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_next_stride[15:0]  <= 16'd0;
+			r_next_stride[31:16] <= 16'd0;
+		end else begin
+			if (st_pend_meta && !do_reset_q_st[7]) r_next_stride[15:0]  <= r_stg_stride[15:0];
+			if (st_pend_meta && !do_reset_q_st[8]) r_next_stride[31:16] <= r_stg_stride[31:16];
+		end
+	end
+
+	wire w_ctrl_fmt_ok = d_we && !(|diff_ct[2:0]) && !(|diff_ct[5:3]) && !fmt_bad;
+	always @(posedge clk or posedge rst_high) begin
+		if (rst_high) begin
+			r_format   <= 2'd0;
+			r_next_fmt <= 2'd0;
+		end else if (!do_reset_q_st[9]) begin
+			if (w_ctrl_fmt_ok)       r_format <= ctrl_new[GHCI_DC_CTRL_FORMAT +: 2];
+			else if (st_imm_meta)    r_format <= r_stg_meta[1:0];
+			else if (st_vsync_meta)  r_format <= r_next_fmt;
+			if (st_pend_meta)        r_next_fmt <= r_stg_meta[1:0];
 		end
 	end
 
@@ -755,7 +823,7 @@ module atg_dc_regs #(
 				reset_left <= RESET_CYCLES - 6'd1;
 			else if (reset_left != 6'd0)
 				reset_left <= reset_dec;
-			if (do_reset_q_st) begin
+			if (do_reset_q_st[9]) begin
 				st_underflow    <= 1'b0;
 				st_rd_err       <= 1'b0;
 				st_rec_err      <= 1'b0;
@@ -923,28 +991,23 @@ module atg_dc_regs #(
 	assign i2c_ridx = ridx_b0_m1[1:0];
 	assign i2c_wdata = d_wdata;
 
-	/* Reads: Split into 8-bit lanes and smaller sub-cases with kept LUT1 buffers (Rule 2 fanout <= 16). */
-	(* keep = "true" *) reg [5:0] ridx_b0_lo, ridx_b0_m0, ridx_b0_hi;
-	(* keep = "true" *) reg [5:0] ridx_b1_lo, ridx_b1_m0, ridx_b1_hi;
-	(* keep = "true" *) reg [5:0] ridx_b2_lo, ridx_b2_m0, ridx_b2_hi;
-	(* keep = "true" *) reg [5:0] ridx_b3_lo, ridx_b3_m0, ridx_b3_hi;
+	/* Reads: Combinational from d_ridx (matches TB contract), split into <=6-case sub-muxes for <=12 cmos3. */
+	wire [5:0] ridx_b0_lo = d_ridx;
+	wire [5:0] ridx_b0_m0 = d_ridx;
+	wire [5:0] ridx_b0_hi = d_ridx;
+	wire [5:0] ridx_b1_lo = d_ridx;
+	wire [5:0] ridx_b1_m0 = d_ridx;
+	wire [5:0] ridx_b1_hi = d_ridx;
+	wire [5:0] ridx_b2_lo = d_ridx;
+	wire [5:0] ridx_b2_m0 = d_ridx;
+	wire [5:0] ridx_b2_hi = d_ridx;
+	wire [5:0] ridx_b3_lo = d_ridx;
+	wire [5:0] ridx_b3_m0 = d_ridx;
+	wire [5:0] ridx_b3_hi = d_ridx;
 	wire [5:0] ridx_b0_m1 = ridx_b0_m0;
 	wire [5:0] ridx_b1_m1 = ridx_b1_m0;
 	wire [5:0] ridx_b2_m1 = ridx_b2_m0;
 	wire [5:0] ridx_b3_m1 = ridx_b3_m0;
-	always @(posedge clk or posedge rst_high) begin
-		if (rst_high) begin
-			ridx_b0_lo <= 6'd0; ridx_b0_m0 <= 6'd0; ridx_b0_hi <= 6'd0;
-			ridx_b1_lo <= 6'd0; ridx_b1_m0 <= 6'd0; ridx_b1_hi <= 6'd0;
-			ridx_b2_lo <= 6'd0; ridx_b2_m0 <= 6'd0; ridx_b2_hi <= 6'd0;
-			ridx_b3_lo <= 6'd0; ridx_b3_m0 <= 6'd0; ridx_b3_hi <= 6'd0;
-		end else begin
-			ridx_b0_lo <= d_ridx; ridx_b0_m0 <= d_ridx; ridx_b0_hi <= d_ridx;
-			ridx_b1_lo <= d_ridx; ridx_b1_m0 <= d_ridx; ridx_b1_hi <= d_ridx;
-			ridx_b2_lo <= d_ridx; ridx_b2_m0 <= d_ridx; ridx_b2_hi <= d_ridx;
-			ridx_b3_lo <= d_ridx; ridx_b3_m0 <= d_ridx; ridx_b3_hi <= d_ridx;
-		end
-	end
 
 	localparam [5:0] I_TIMING_0 = I_TIMING + 6'd0;
 	localparam [5:0] I_TIMING_1 = I_TIMING + 6'd1;
@@ -960,37 +1023,51 @@ module atg_dc_regs #(
 	localparam [5:0] I_I2C_2    = I_I2C + 6'd2;
 	wire unused_rd_meta = &{1'b0, idx_bo_unused, frame_co_lo};
 
-	reg [7:0] rdata_b0_lo, rdata_b0_m0, rdata_b0_m1, rdata_b0_hi;
+	reg [7:0] rdata_b0_m1, rdata_b0_hi;
+	reg [7:0] rdata_b0_lo_a, rdata_b0_lo_b;
 	always @(*) begin
 		case (ridx_b0_lo)
-		GHCI_DC_ID[7:2]:      rdata_b0_lo = GHCI_DC_ID_VALUE[7:0];
-		GHCI_DC_VERSION[7:2]: rdata_b0_lo = DC_VERSION_VALUE[7:0];
-		GHCI_DC_CAPS[7:2]:    rdata_b0_lo = DC_CAPS_VALUE[7:0];
-		I_CTRL:               rdata_b0_lo = ctrl_old[7:0];
-		I_STATUS:             rdata_b0_lo = {2'd0, st_bad, st_rec_err, st_rd_err, !r_enable && idle_in, st_underflow, r_enable};
-		I_DC_IRQ_STATUS:      rdata_b0_lo = {2'd0, disp_irq_status};
-		I_DC_IRQ_ENABLE:      rdata_b0_lo = {2'd0, disp_irq_enable};
-		I_FB_BASE:            rdata_b0_lo = r_fb_base_lo[7:0];
-		I_FB_NEXT:            rdata_b0_lo = r_fb_next_lo[7:0];
-		I_FB_STRIDE:          rdata_b0_lo = r_stride_lo[7:0];
-		I_FB_SIZE:            rdata_b0_lo = r_size_lo[7:0];
-		default:              rdata_b0_lo = 8'd0;
+		GHCI_DC_ID[7:2]:      rdata_b0_lo_a = GHCI_DC_ID_VALUE[7:0];
+		GHCI_DC_VERSION[7:2]: rdata_b0_lo_a = DC_VERSION_VALUE[7:0];
+		GHCI_DC_CAPS[7:2]:    rdata_b0_lo_a = DC_CAPS_VALUE[7:0];
+		I_CTRL:               rdata_b0_lo_a = ctrl_old[7:0];
+		I_STATUS:             rdata_b0_lo_a = {2'd0, st_bad, st_rec_err, st_rd_err, !r_enable && idle_in_q, st_underflow, r_enable};
+		default:              rdata_b0_lo_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b0_lo)
+		I_DC_IRQ_STATUS:      rdata_b0_lo_b = {2'd0, disp_irq_status};
+		I_DC_IRQ_ENABLE:      rdata_b0_lo_b = {2'd0, disp_irq_enable};
+		I_FB_BASE:            rdata_b0_lo_b = r_fb_base_lo[7:0];
+		I_FB_NEXT:            rdata_b0_lo_b = r_fb_next_lo[7:0];
+		I_FB_STRIDE:          rdata_b0_lo_b = r_stride_lo[7:0];
+		I_FB_SIZE:            rdata_b0_lo_b = r_size_lo[7:0];
+		default:              rdata_b0_lo_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b0_lo = rdata_b0_lo_a | rdata_b0_lo_b;
 
+	reg [7:0] rdata_b0_m0_a, rdata_b0_m0_b;
 	always @(*) begin
 		case (ridx_b0_m0)
-		I_TIMING_0:        rdata_b0_m0 = timing_lo[16*0 +: 8];
-		I_TIMING_1:        rdata_b0_m0 = timing_lo[16*1 +: 8];
-		I_TIMING_2:        rdata_b0_m0 = timing_lo[16*2 +: 8];
-		I_TIMING_3:        rdata_b0_m0 = timing_lo[16*3 +: 8];
-		I_TIMING_4:        rdata_b0_m0 = timing_lo[16*4 +: 8];
-		I_TIMING_5:        rdata_b0_m0 = timing_lo[16*5 +: 8];
-		I_TIMING_6:        rdata_b0_m0 = timing_lo[16*6 +: 8];
-		I_TIMING_7:        rdata_b0_m0 = timing_lo[16*7 +: 8];
-		default:           rdata_b0_m0 = 8'd0;
+		I_TIMING_0:        rdata_b0_m0_a = timing_lo[16*0 +: 8];
+		I_TIMING_1:        rdata_b0_m0_a = timing_lo[16*1 +: 8];
+		I_TIMING_2:        rdata_b0_m0_a = timing_lo[16*2 +: 8];
+		I_TIMING_3:        rdata_b0_m0_a = timing_lo[16*3 +: 8];
+		default:           rdata_b0_m0_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b0_m0)
+		I_TIMING_4:        rdata_b0_m0_b = timing_lo[16*4 +: 8];
+		I_TIMING_5:        rdata_b0_m0_b = timing_lo[16*5 +: 8];
+		I_TIMING_6:        rdata_b0_m0_b = timing_lo[16*6 +: 8];
+		I_TIMING_7:        rdata_b0_m0_b = timing_lo[16*7 +: 8];
+		default:           rdata_b0_m0_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b0_m0 = rdata_b0_m0_a | rdata_b0_m0_b;
 
 	always @(*) begin
 		case (ridx_b0_m1)
@@ -1020,37 +1097,48 @@ module atg_dc_regs #(
 	end
 	wire [7:0] d_rdata_b0 = rdata_b0_lo | rdata_b0_m0 | rdata_b0_m1 | rdata_b0_hi;
 
-	reg [7:0] rdata_b1_lo, rdata_b1_m0, rdata_b1_m1, rdata_b1_hi;
+	reg [7:0] rdata_b1_m1, rdata_b1_hi;
+	reg [7:0] rdata_b1_lo_a, rdata_b1_lo_b;
 	always @(*) begin
 		case (ridx_b1_lo)
-		GHCI_DC_ID[7:2]:      rdata_b1_lo = GHCI_DC_ID_VALUE[15:8];
-		GHCI_DC_VERSION[7:2]: rdata_b1_lo = DC_VERSION_VALUE[15:8];
-		GHCI_DC_CAPS[7:2]:    rdata_b1_lo = DC_CAPS_VALUE[15:8];
-		I_CTRL:               rdata_b1_lo = ctrl_old[15:8];
-		I_STATUS:             rdata_b1_lo = 8'd0;
-		I_DC_IRQ_STATUS:      rdata_b1_lo = 8'd0;
-		I_DC_IRQ_ENABLE:      rdata_b1_lo = 8'd0;
-		I_FB_BASE:            rdata_b1_lo = r_fb_base_lo[15:8];
-		I_FB_NEXT:            rdata_b1_lo = r_fb_next_lo[15:8];
-		I_FB_STRIDE:          rdata_b1_lo = r_stride_lo[15:8];
-		I_FB_SIZE:            rdata_b1_lo = r_size_lo[15:8];
-		default:              rdata_b1_lo = 8'd0;
+		GHCI_DC_ID[7:2]:      rdata_b1_lo_a = GHCI_DC_ID_VALUE[15:8];
+		GHCI_DC_VERSION[7:2]: rdata_b1_lo_a = DC_VERSION_VALUE[15:8];
+		GHCI_DC_CAPS[7:2]:    rdata_b1_lo_a = DC_CAPS_VALUE[15:8];
+		I_CTRL:               rdata_b1_lo_a = ctrl_old[15:8];
+		default:              rdata_b1_lo_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b1_lo)
+		I_FB_BASE:            rdata_b1_lo_b = r_fb_base_lo[15:8];
+		I_FB_NEXT:            rdata_b1_lo_b = r_fb_next_lo[15:8];
+		I_FB_STRIDE:          rdata_b1_lo_b = r_stride_lo[15:8];
+		I_FB_SIZE:            rdata_b1_lo_b = r_size_lo[15:8];
+		default:              rdata_b1_lo_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b1_lo = rdata_b1_lo_a | rdata_b1_lo_b;
 
+	reg [7:0] rdata_b1_m0_a, rdata_b1_m0_b;
 	always @(*) begin
 		case (ridx_b1_m0)
-		I_TIMING_0:        rdata_b1_m0 = timing_lo[16*0 + 8 +: 8];
-		I_TIMING_1:        rdata_b1_m0 = timing_lo[16*1 + 8 +: 8];
-		I_TIMING_2:        rdata_b1_m0 = timing_lo[16*2 + 8 +: 8];
-		I_TIMING_3:        rdata_b1_m0 = timing_lo[16*3 + 8 +: 8];
-		I_TIMING_4:        rdata_b1_m0 = timing_lo[16*4 + 8 +: 8];
-		I_TIMING_5:        rdata_b1_m0 = timing_lo[16*5 + 8 +: 8];
-		I_TIMING_6:        rdata_b1_m0 = timing_lo[16*6 + 8 +: 8];
-		I_TIMING_7:        rdata_b1_m0 = timing_lo[16*7 + 8 +: 8];
-		default:           rdata_b1_m0 = 8'd0;
+		I_TIMING_0:        rdata_b1_m0_a = timing_lo[16*0 + 8 +: 8];
+		I_TIMING_1:        rdata_b1_m0_a = timing_lo[16*1 + 8 +: 8];
+		I_TIMING_2:        rdata_b1_m0_a = timing_lo[16*2 + 8 +: 8];
+		I_TIMING_3:        rdata_b1_m0_a = timing_lo[16*3 + 8 +: 8];
+		default:           rdata_b1_m0_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b1_m0)
+		I_TIMING_4:        rdata_b1_m0_b = timing_lo[16*4 + 8 +: 8];
+		I_TIMING_5:        rdata_b1_m0_b = timing_lo[16*5 + 8 +: 8];
+		I_TIMING_6:        rdata_b1_m0_b = timing_lo[16*6 + 8 +: 8];
+		I_TIMING_7:        rdata_b1_m0_b = timing_lo[16*7 + 8 +: 8];
+		default:           rdata_b1_m0_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b1_m0 = rdata_b1_m0_a | rdata_b1_m0_b;
 
 	always @(*) begin
 		case (ridx_b1_m1)
@@ -1080,37 +1168,49 @@ module atg_dc_regs #(
 	end
 	wire [7:0] d_rdata_b1 = rdata_b1_lo | rdata_b1_m0 | rdata_b1_m1 | rdata_b1_hi;
 
-	reg [7:0] rdata_b2_lo, rdata_b2_m0, rdata_b2_m1, rdata_b2_hi;
+	reg [7:0] rdata_b2_lo_a, rdata_b2_lo_b;
+	reg [7:0] rdata_b2_m1, rdata_b2_hi;
 	always @(*) begin
 		case (ridx_b2_lo)
-		GHCI_DC_ID[7:2]:      rdata_b2_lo = GHCI_DC_ID_VALUE[23:16];
-		GHCI_DC_VERSION[7:2]: rdata_b2_lo = DC_VERSION_VALUE[23:16];
-		GHCI_DC_CAPS[7:2]:    rdata_b2_lo = DC_CAPS_VALUE[23:16];
-		I_CTRL:               rdata_b2_lo = ctrl_old[23:16];
-		I_STATUS:             rdata_b2_lo = line[7:0];
-		I_DC_IRQ_STATUS:      rdata_b2_lo = 8'd0;
-		I_DC_IRQ_ENABLE:      rdata_b2_lo = 8'd0;
-		I_FB_BASE:            rdata_b2_lo = r_fb_base_hi[7:0];
-		I_FB_NEXT:            rdata_b2_lo = r_fb_next_hi[7:0];
-		I_FB_STRIDE:          rdata_b2_lo = r_stride_hi[7:0];
-		I_FB_SIZE:            rdata_b2_lo = r_size_hi[7:0];
-		default:              rdata_b2_lo = 8'd0;
+		GHCI_DC_ID[7:2]:      rdata_b2_lo_a = GHCI_DC_ID_VALUE[23:16];
+		GHCI_DC_VERSION[7:2]: rdata_b2_lo_a = DC_VERSION_VALUE[23:16];
+		GHCI_DC_CAPS[7:2]:    rdata_b2_lo_a = DC_CAPS_VALUE[23:16];
+		I_CTRL:               rdata_b2_lo_a = ctrl_old[23:16];
+		I_STATUS:             rdata_b2_lo_a = line[7:0];
+		default:              rdata_b2_lo_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b2_lo)
+		I_FB_BASE:            rdata_b2_lo_b = r_fb_base_hi[7:0];
+		I_FB_NEXT:            rdata_b2_lo_b = r_fb_next_hi[7:0];
+		I_FB_STRIDE:          rdata_b2_lo_b = r_stride_hi[7:0];
+		I_FB_SIZE:            rdata_b2_lo_b = r_size_hi[7:0];
+		default:              rdata_b2_lo_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b2_lo = rdata_b2_lo_a | rdata_b2_lo_b;
 
+	reg [7:0] rdata_b2_m0_a, rdata_b2_m0_b;
 	always @(*) begin
 		case (ridx_b2_m0)
-		I_TIMING_0:        rdata_b2_m0 = timing_hi[16*0 +: 8];
-		I_TIMING_1:        rdata_b2_m0 = timing_hi[16*1 +: 8];
-		I_TIMING_2:        rdata_b2_m0 = timing_hi[16*2 +: 8];
-		I_TIMING_3:        rdata_b2_m0 = timing_hi[16*3 +: 8];
-		I_TIMING_4:        rdata_b2_m0 = timing_hi[16*4 +: 8];
-		I_TIMING_5:        rdata_b2_m0 = timing_hi[16*5 +: 8];
-		I_TIMING_6:        rdata_b2_m0 = timing_hi[16*6 +: 8];
-		I_TIMING_7:        rdata_b2_m0 = timing_hi[16*7 +: 8];
-		default:           rdata_b2_m0 = 8'd0;
+		I_TIMING_0:        rdata_b2_m0_a = timing_hi[16*0 +: 8];
+		I_TIMING_1:        rdata_b2_m0_a = timing_hi[16*1 +: 8];
+		I_TIMING_2:        rdata_b2_m0_a = timing_hi[16*2 +: 8];
+		I_TIMING_3:        rdata_b2_m0_a = timing_hi[16*3 +: 8];
+		default:           rdata_b2_m0_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b2_m0)
+		I_TIMING_4:        rdata_b2_m0_b = timing_hi[16*4 +: 8];
+		I_TIMING_5:        rdata_b2_m0_b = timing_hi[16*5 +: 8];
+		I_TIMING_6:        rdata_b2_m0_b = timing_hi[16*6 +: 8];
+		I_TIMING_7:        rdata_b2_m0_b = timing_hi[16*7 +: 8];
+		default:           rdata_b2_m0_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b2_m0 = rdata_b2_m0_a | rdata_b2_m0_b;
 
 	always @(*) begin
 		case (ridx_b2_m1)
@@ -1140,37 +1240,49 @@ module atg_dc_regs #(
 	end
 	wire [7:0] d_rdata_b2 = rdata_b2_lo | rdata_b2_m0 | rdata_b2_m1 | rdata_b2_hi;
 
-	reg [7:0] rdata_b3_lo, rdata_b3_m0, rdata_b3_m1, rdata_b3_hi;
+	reg [7:0] rdata_b3_lo_a, rdata_b3_lo_b;
+	reg [7:0] rdata_b3_m1, rdata_b3_hi;
 	always @(*) begin
 		case (ridx_b3_lo)
-		GHCI_DC_ID[7:2]:      rdata_b3_lo = GHCI_DC_ID_VALUE[31:24];
-		GHCI_DC_VERSION[7:2]: rdata_b3_lo = DC_VERSION_VALUE[31:24];
-		GHCI_DC_CAPS[7:2]:    rdata_b3_lo = DC_CAPS_VALUE[31:24];
-		I_CTRL:               rdata_b3_lo = ctrl_old[31:24];
-		I_STATUS:             rdata_b3_lo = {1'b0, pending1, pend, connected, line[11:8]};
-		I_DC_IRQ_STATUS:      rdata_b3_lo = 8'd0;
-		I_DC_IRQ_ENABLE:      rdata_b3_lo = 8'd0;
-		I_FB_BASE:            rdata_b3_lo = r_fb_base_hi[15:8];
-		I_FB_NEXT:            rdata_b3_lo = r_fb_next_hi[15:8];
-		I_FB_STRIDE:          rdata_b3_lo = r_stride_hi[15:8];
-		I_FB_SIZE:            rdata_b3_lo = r_size_hi[15:8];
-		default:              rdata_b3_lo = 8'd0;
+		GHCI_DC_ID[7:2]:      rdata_b3_lo_a = GHCI_DC_ID_VALUE[31:24];
+		GHCI_DC_VERSION[7:2]: rdata_b3_lo_a = DC_VERSION_VALUE[31:24];
+		GHCI_DC_CAPS[7:2]:    rdata_b3_lo_a = DC_CAPS_VALUE[31:24];
+		I_CTRL:               rdata_b3_lo_a = ctrl_old[31:24];
+		I_STATUS:             rdata_b3_lo_a = {1'b0, pending1, pend, connected, line[11:8]};
+		default:              rdata_b3_lo_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b3_lo)
+		I_FB_BASE:            rdata_b3_lo_b = r_fb_base_hi[15:8];
+		I_FB_NEXT:            rdata_b3_lo_b = r_fb_next_hi[15:8];
+		I_FB_STRIDE:          rdata_b3_lo_b = r_stride_hi[15:8];
+		I_FB_SIZE:            rdata_b3_lo_b = r_size_hi[15:8];
+		default:              rdata_b3_lo_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b3_lo = rdata_b3_lo_a | rdata_b3_lo_b;
 
+	reg [7:0] rdata_b3_m0_a, rdata_b3_m0_b;
 	always @(*) begin
 		case (ridx_b3_m0)
-		I_TIMING_0:        rdata_b3_m0 = timing_hi[16*0 + 8 +: 8];
-		I_TIMING_1:        rdata_b3_m0 = timing_hi[16*1 + 8 +: 8];
-		I_TIMING_2:        rdata_b3_m0 = timing_hi[16*2 + 8 +: 8];
-		I_TIMING_3:        rdata_b3_m0 = timing_hi[16*3 + 8 +: 8];
-		I_TIMING_4:        rdata_b3_m0 = timing_hi[16*4 + 8 +: 8];
-		I_TIMING_5:        rdata_b3_m0 = timing_hi[16*5 + 8 +: 8];
-		I_TIMING_6:        rdata_b3_m0 = timing_hi[16*6 + 8 +: 8];
-		I_TIMING_7:        rdata_b3_m0 = timing_hi[16*7 + 8 +: 8];
-		default:           rdata_b3_m0 = 8'd0;
+		I_TIMING_0:        rdata_b3_m0_a = timing_hi[16*0 + 8 +: 8];
+		I_TIMING_1:        rdata_b3_m0_a = timing_hi[16*1 + 8 +: 8];
+		I_TIMING_2:        rdata_b3_m0_a = timing_hi[16*2 + 8 +: 8];
+		I_TIMING_3:        rdata_b3_m0_a = timing_hi[16*3 + 8 +: 8];
+		default:           rdata_b3_m0_a = 8'd0;
 		endcase
 	end
+	always @(*) begin
+		case (ridx_b3_m0)
+		I_TIMING_4:        rdata_b3_m0_b = timing_hi[16*4 + 8 +: 8];
+		I_TIMING_5:        rdata_b3_m0_b = timing_hi[16*5 + 8 +: 8];
+		I_TIMING_6:        rdata_b3_m0_b = timing_hi[16*6 + 8 +: 8];
+		I_TIMING_7:        rdata_b3_m0_b = timing_hi[16*7 + 8 +: 8];
+		default:           rdata_b3_m0_b = 8'd0;
+		endcase
+	end
+	wire [7:0] rdata_b3_m0 = rdata_b3_m0_a | rdata_b3_m0_b;
 
 	always @(*) begin
 		case (ridx_b3_m1)

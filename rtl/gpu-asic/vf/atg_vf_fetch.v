@@ -253,6 +253,7 @@ module atg_vf_fetch #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [26:0] st_is_attr2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [14:0] st_is_elem_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [19:0] st_is_div_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  st_is_div_add0_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_is_div_add_r;
 	reg st_is_mul1;
 	reg st_is_mul2;
@@ -350,7 +351,9 @@ module atg_vf_fetch #(
 
 	/* Format size registers */
 	wire [67:0] vk_inf = atg_fmt_info(cur_vk);
-	reg [4:0]  cur_vk_sz_r;
+	reg        vk_inf_0_r;
+	reg        vk_inf_14_r;
+	reg [4:0]  vk_inf_sz_r;
 	reg        cur_vk_nz_r;
 	reg [4:0]  cur_fmt_sz_r;
 	reg [4:0]  cur_size;
@@ -362,14 +365,54 @@ module atg_vf_fetch #(
 	wire num_bo_unused, elm_co_unused, eld_co_unused;
 	reg [31:0] num_r;
 	reg [31:0] el_memo_r;
+	reg [31:0] el_div_r;
 	reg        m_v;
 	reg [31:0] m_num, m_q;
 	reg [7:0]  m_div;
 	reg        memo_hit_r;
 	reg        div_bypass_r;
 
-	am_sub #(.W(32)) u_nsub (.a(v_inst),  .b(s_finst), .bi(1'b0), .d(num_w),     .bo(num_bo_unused));
-	am_add #(.W(32)) u_elm  (.a(s_finst), .b(m_q),     .ci(1'b0), .s(el_memo_w), .co(elm_co_unused));
+	wire        nsub_b0, nsub_b1_0, nsub_b1_1, nsub_lo_bo;
+	wire        nsub_b2_0, nsub_b2_1, nsub_b3_0, nsub_b3_1;
+	wire        nsub_b0_nc, nsub_b1_0_nc, nsub_b1_1_nc;
+	wire [7:0]  nsub_1_0, nsub_1_1, nsub_2_0, nsub_2_1, nsub_3_0, nsub_3_1;
+	am_sub #(.W(8)) u_nsub_b0  (.a(v_inst[7:0]),   .b(s_finst[7:0]),   .bi(1'b0), .d(num_w[7:0]), .bo(nsub_b0_nc));
+	am_sub #(.W(8)) u_nsub_b10 (.a(v_inst[15:8]),  .b(s_finst[15:8]),  .bi(1'b0), .d(nsub_1_0),   .bo(nsub_b1_0_nc));
+	am_sub #(.W(8)) u_nsub_b11 (.a(v_inst[15:8]),  .b(s_finst[15:8]),  .bi(1'b1), .d(nsub_1_1),   .bo(nsub_b1_1_nc));
+	am_sub #(.W(8)) u_nsub_b20 (.a(v_inst[23:16]), .b(s_finst[23:16]), .bi(1'b0), .d(nsub_2_0),   .bo(nsub_b2_0));
+	am_sub #(.W(8)) u_nsub_b21 (.a(v_inst[23:16]), .b(s_finst[23:16]), .bi(1'b1), .d(nsub_2_1),   .bo(nsub_b2_1));
+	am_sub #(.W(8)) u_nsub_b30 (.a(v_inst[31:24]), .b(s_finst[31:24]), .bi(1'b0), .d(nsub_3_0),   .bo(nsub_b3_0));
+	am_sub #(.W(8)) u_nsub_b31 (.a(v_inst[31:24]), .b(s_finst[31:24]), .bi(1'b1), .d(nsub_3_1),   .bo(nsub_b3_1));
+	assign nsub_b0    = (v_inst[7:0]  < s_finst[7:0]);
+	assign nsub_b1_0  = (v_inst[15:8] < s_finst[15:8]);
+	assign nsub_b1_1  = (v_inst[15:8] <= s_finst[15:8]);
+	assign num_w[15:8]  = nsub_b0 ? nsub_1_1 : nsub_1_0;
+	assign nsub_lo_bo   = nsub_b0 ? nsub_b1_1 : nsub_b1_0;
+	assign num_w[23:16] = nsub_lo_bo ? nsub_2_1 : nsub_2_0;
+	wire [7:0] nsub_3_lo0 = nsub_b2_0 ? nsub_3_1 : nsub_3_0;
+	wire [7:0] nsub_3_lo1 = nsub_b2_1 ? nsub_3_1 : nsub_3_0;
+	assign num_w[31:24] = nsub_lo_bo ? nsub_3_lo1 : nsub_3_lo0;
+	wire nsub_b2_bo     = nsub_lo_bo ? nsub_b2_1 : nsub_b2_0;
+	assign num_bo_unused = (nsub_b2_bo ? nsub_b3_1 : nsub_b3_0) & nsub_b0_nc & nsub_b1_0_nc & nsub_b1_1_nc;
+
+	wire        elm_c0, elm_c1_0, elm_c1_1, elm_lo_co;
+	wire        elm_c2_0, elm_c2_1, elm_c3_0, elm_c3_1;
+	wire [7:0]  elm_1_0, elm_1_1, elm_2_0, elm_2_1, elm_3_0, elm_3_1;
+	am_add #(.W(8)) u_elm_b0  (.a(s_finst[7:0]),   .b(m_q[7:0]),   .ci(1'b0), .s(el_memo_w[7:0]), .co(elm_c0));
+	am_add #(.W(8)) u_elm_b10 (.a(s_finst[15:8]),  .b(m_q[15:8]),  .ci(1'b0), .s(elm_1_0),        .co(elm_c1_0));
+	am_add #(.W(8)) u_elm_b11 (.a(s_finst[15:8]),  .b(m_q[15:8]),  .ci(1'b1), .s(elm_1_1),        .co(elm_c1_1));
+	am_add #(.W(8)) u_elm_b20 (.a(s_finst[23:16]), .b(m_q[23:16]), .ci(1'b0), .s(elm_2_0),        .co(elm_c2_0));
+	am_add #(.W(8)) u_elm_b21 (.a(s_finst[23:16]), .b(m_q[23:16]), .ci(1'b1), .s(elm_2_1),        .co(elm_c2_1));
+	am_add #(.W(8)) u_elm_b30 (.a(s_finst[31:24]), .b(m_q[31:24]), .ci(1'b0), .s(elm_3_0),        .co(elm_c3_0));
+	am_add #(.W(8)) u_elm_b31 (.a(s_finst[31:24]), .b(m_q[31:24]), .ci(1'b1), .s(elm_3_1),        .co(elm_c3_1));
+	assign el_memo_w[15:8]  = elm_c0 ? elm_1_1 : elm_1_0;
+	assign elm_lo_co        = elm_c0 ? elm_c1_1 : elm_c1_0;
+	assign el_memo_w[23:16] = elm_lo_co ? elm_2_1 : elm_2_0;
+	wire [7:0] elm_3_lo0    = elm_c2_0 ? elm_3_1 : elm_3_0;
+	wire [7:0] elm_3_lo1    = elm_c2_1 ? elm_3_1 : elm_3_0;
+	assign el_memo_w[31:24] = elm_lo_co ? elm_3_lo1 : elm_3_lo0;
+	wire elm_c2_co          = elm_lo_co ? elm_c2_1 : elm_c2_0;
+	assign elm_co_unused    = elm_c2_co ? elm_c3_1 : elm_c3_0;
 
 	reg [7:0]  div_rem;
 	reg [31:0] div_quo;
@@ -379,19 +422,62 @@ module atg_vf_fetch #(
 	wire       div_borrow;
 	wire [4:0] div_cnt_next;
 	wire       div_cnt_bo_unused;
-	am_sub #(.W(9)) u_div_sub (.a({div_rem, div_quo[31]}), .b({1'b0, cur_div}), .bi(1'b0), .d(div_diff), .bo(div_borrow));
+	wire       div_sub_b0, div_sub_b1_0, div_sub_b1_1;
+	wire [3:0] div_diff_n1_0, div_diff_n1_1;
+	wire       div_unused_b8_0, div_unused_b8_1;
+	am_sub #(.W(4)) u_div_sub_n0  (.a({div_rem[2:0], div_quo[31]}), .b(cur_div[3:0]), .bi(1'b0), .d(div_diff[3:0]), .bo(div_sub_b0));
+	am_sub #(.W(4)) u_div_sub_n10 (.a(div_rem[6:3]),                 .b(cur_div[7:4]), .bi(1'b0), .d(div_diff_n1_0), .bo(div_sub_b1_0));
+	am_sub #(.W(4)) u_div_sub_n11 (.a(div_rem[6:3]),                 .b(cur_div[7:4]), .bi(1'b1), .d(div_diff_n1_1), .bo(div_sub_b1_1));
+	assign div_diff[7:4] = div_sub_b0 ? div_diff_n1_1 : div_diff_n1_0;
+	assign div_diff[8]   = 1'b0;
+	wire   div_lt_lo = ({div_rem[2:0], div_quo[31]} < cur_div[3:0]);
+	wire   div_lt_hi = (div_rem[6:3] < cur_div[7:4]);
+	wire   div_eq_hi = (div_rem[6:3] == cur_div[7:4]);
+	assign div_borrow = !div_rem[7] && (div_lt_hi || (div_eq_hi && div_lt_lo));
+	assign div_unused_b8_0 = div_sub_b1_0 & div_sub_b1_1;
+	assign div_unused_b8_1 = div_unused_b8_0;
 	am_sub #(.W(5)) u_div_cnt (.a(div_cnt), .b(5'd0), .bi(1'b1), .d(div_cnt_next), .bo(div_cnt_bo_unused));
-	am_add #(.W(32)) u_eld    (.a(s_finst), .b(div_quo), .ci(1'b0), .s(el_div_w), .co(eld_co_unused));
+	wire        eld_c0, eld_c1_0, eld_c1_1, eld_lo_co;
+	wire        eld_c2_0, eld_c2_1, eld_c3_0, eld_c3_1;
+	wire [7:0]  eld_1_0, eld_1_1, eld_2_0, eld_2_1, eld_3_0, eld_3_1;
+	am_add #(.W(8)) u_eld_b0  (.a(s_finst[7:0]),   .b(div_quo[7:0]),   .ci(1'b0), .s(el_div_w[7:0]), .co(eld_c0));
+	am_add #(.W(8)) u_eld_b10 (.a(s_finst[15:8]),  .b(div_quo[15:8]),  .ci(1'b0), .s(eld_1_0),       .co(eld_c1_0));
+	am_add #(.W(8)) u_eld_b11 (.a(s_finst[15:8]),  .b(div_quo[15:8]),  .ci(1'b1), .s(eld_1_1),       .co(eld_c1_1));
+	am_add #(.W(8)) u_eld_b20 (.a(s_finst[23:16]), .b(div_quo[23:16]), .ci(1'b0), .s(eld_2_0),       .co(eld_c2_0));
+	am_add #(.W(8)) u_eld_b21 (.a(s_finst[23:16]), .b(div_quo[23:16]), .ci(1'b1), .s(eld_2_1),       .co(eld_c2_1));
+	am_add #(.W(8)) u_eld_b30 (.a(s_finst[31:24]), .b(div_quo[31:24]), .ci(1'b0), .s(eld_3_0),       .co(eld_c3_0));
+	am_add #(.W(8)) u_eld_b31 (.a(s_finst[31:24]), .b(div_quo[31:24]), .ci(1'b1), .s(eld_3_1),       .co(eld_c3_1));
+	assign el_div_w[15:8]  = eld_c0 ? eld_1_1 : eld_1_0;
+	assign eld_lo_co       = eld_c0 ? eld_c1_1 : eld_c1_0;
+	assign el_div_w[23:16] = eld_lo_co ? eld_2_1 : eld_2_0;
+	wire [7:0] eld_3_lo0   = eld_c2_0 ? eld_3_1 : eld_3_0;
+	wire [7:0] eld_3_lo1   = eld_c2_1 ? eld_3_1 : eld_3_0;
+	assign el_div_w[31:24] = eld_lo_co ? eld_3_lo1 : eld_3_lo0;
+	wire eld_c2_co         = eld_lo_co ? eld_c2_1 : eld_c2_0;
+	assign eld_co_unused   = eld_c2_co ? eld_c3_1 : eld_c3_0;
 
-	/* 6-chunk carry-free equality for m_num == num_r */
-	(* keep = "true" *) wire [5:0] m_eq_c;
-	assign m_eq_c[0] = (m_num[5:0]   == num_r[5:0]);
-	assign m_eq_c[1] = (m_num[11:6]  == num_r[11:6]);
-	assign m_eq_c[2] = (m_num[17:12] == num_r[17:12]);
-	assign m_eq_c[3] = (m_num[23:18] == num_r[23:18]);
-	assign m_eq_c[4] = (m_num[29:24] == num_r[29:24]);
-	assign m_eq_c[5] = (m_num[31:30] == num_r[31:30]);
-	wire memo_num_eq_w = &m_eq_c;
+	wire [15:0] m_eq_2b;
+	genvar gme;
+	generate
+	for (gme = 0; gme < 16; gme = gme + 1) begin : g_meq
+		assign m_eq_2b[gme] = (m_num[2*gme +: 2] == num_r[2*gme +: 2]);
+	end
+	endgenerate
+	wire [7:0] m_eq_l1;
+	wire [3:0] m_eq_l2;
+	wire [1:0] m_eq_l3;
+	generate
+	for (gme = 0; gme < 8; gme = gme + 1) begin : g_meq1
+		assign m_eq_l1[gme] = m_eq_2b[2*gme] & m_eq_2b[2*gme+1];
+	end
+	for (gme = 0; gme < 4; gme = gme + 1) begin : g_meq2
+		assign m_eq_l2[gme] = m_eq_l1[2*gme] & m_eq_l1[2*gme+1];
+	end
+	for (gme = 0; gme < 2; gme = gme + 1) begin : g_meq3
+		assign m_eq_l3[gme] = m_eq_l2[2*gme] & m_eq_l2[2*gme+1];
+	end
+	endgenerate
+	wire memo_num_eq_w = m_eq_l3[0] & m_eq_l3[1];
 
 	/* 8 parallel 8x7 multipliers (LAT=3 -> g_m4 depth <= 7, fo <= 12) + pre-reg bit7/15 + ST_MUL4 6:2 CSA + ST_MUL5 25-bit add */
 	reg [31:0] elem;
@@ -691,14 +777,21 @@ module atg_vf_fetch #(
 	(* keep = "true" *) wire vic1_avoid = match2_r && (rr0_b[1] == m2_idx_r);
 	wire [2:0] vic1_w = vic1_avoid ? rr1_w : rr0_b[1];
 
-	(* keep = "true" *) wire [2:0] avoid2_idx = match1_r ? m1_idx_r : f1_idx_r;
-	(* keep = "true" *) wire vic2_use_rr1 = (!match1_r && !f1_v_r) || (rr0_b[2] == avoid2_idx);
-	wire [2:0] vic2_w = vic2_use_rr1 ? rr1_w : rr0_b[2];
-
-	(* keep = "true" *) wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
-	(* keep = "true" *) wire [2:0] sel2_calc = match2_r ? m2_idx_r :
-		((match1_r && f1_v_r)  ? f1_idx_r :
-		((!match1_r && f2_v_r) ? f2_idx_r : vic2_w));
+	wire       eq_avoid2_m1 = (rr0_b[2] == m1_idx_r);
+	wire       eq_avoid2_f1 = (rr0_b[2] == f1_idx_r);
+	wire       vic2_use_rr1 = (!match1_r && !f1_v_r) || (match1_r ? eq_avoid2_m1 : eq_avoid2_f1);
+	wire       s2_use_m2  = match2_r;
+	wire       s2_use_f1  = !match2_r && match1_r && f1_v_r;
+	wire       s2_use_f2  = !match2_r && !match1_r && f2_v_r;
+	wire       s2_use_v   = !match2_r && !(match1_r && f1_v_r) && !(!match1_r && f2_v_r);
+	wire       s2_use_rr1 = s2_use_v && vic2_use_rr1;
+	wire       s2_use_rr0 = s2_use_v && !vic2_use_rr1;
+	wire [2:0] sel1_calc = match1_r ? m1_idx_r : (f1_v_r ? f1_idx_r : vic1_w);
+	wire [2:0] sel2_calc = ({3{s2_use_m2}}  & m2_idx_r) |
+	                       ({3{s2_use_f1}}  & f1_idx_r) |
+	                       ({3{s2_use_f2}}  & f2_idx_r) |
+	                       ({3{s2_use_rr1}} & rr1_w)    |
+	                       ({3{s2_use_rr0}} & rr0_b[2]);
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel1_r [0:7];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] sel2_r [0:7];
@@ -1133,6 +1226,7 @@ module atg_vf_fetch #(
 			st_is_attr2_r   <= 27'd0;
 			st_is_elem_r    <= 15'd0;
 			st_is_div_r     <= 20'd0;
+			st_is_div_add0_r <= 4'd0;
 			st_is_div_add_r <= 32'd0;
 			st_is_mul1      <= 1'b0;
 			st_is_mul2      <= 1'b0;
@@ -1182,12 +1276,15 @@ module atg_vf_fetch #(
 			cur_div <= 8'd0;
 			cur_vk <= 8'd0;
 			cur_lim <= 32'd0;
-			cur_vk_sz_r <= 5'd4;
+			vk_inf_0_r  <= 1'b0;
+			vk_inf_14_r <= 1'b0;
+			vk_inf_sz_r <= 5'd4;
 			cur_vk_nz_r <= 1'b0;
 			cur_fmt_sz_r <= 5'd4;
 			cur_size <= 5'd4;
 			num_r <= 32'd0;
-			el_memo_r <= 32'd0;
+			el_memo_r    <= 32'd0;
+			el_div_r     <= 32'd0;
 			m_v <= 1'b0;
 			m_num <= 32'd0;
 			m_q <= 32'd0;
@@ -1321,10 +1418,9 @@ module atg_vf_fetch #(
 			if (st_is_attr1_r[12]) k_lo_vec[171:156]<= {8{k_lo_src[3]}};
 			if (st_is_attr1_r[13]) k_lo_vec[181:172]<= {5{k_lo_src[3]}};
 
-			if (ce_num_b[0])   num_r[15:0]     <= num_w[15:0];
-			if (ce_num_b[1])   num_r[31:16]    <= num_w[31:16];
-			if (ce_elm_b[0])   el_memo_r[15:0] <= el_memo_w[15:0];
-			if (ce_elm_b[1])   el_memo_r[31:16] <= el_memo_w[31:16];
+			num_r        <= num_w;
+			el_memo_r    <= el_memo_w;
+			el_div_r     <= el_div_w;
 			if (ce_remn_b[0]) begin
 				rem_next_r[7:0] <= rem[7:0] & ~k_dec_w[7:0];
 				k_hi_vec[7:0]   <= {4{k_hi_src0}};
@@ -1374,7 +1470,7 @@ module atg_vf_fetch #(
 			/* Element mux (8 nibble groups, fanout <= 16) */
 			for (ri = 0; ri < 4; ri = ri + 1) begin
 				if (sel_divadd_b[2*ri]) begin
-					elem[8*ri +: 4] <= el_div_w[8*ri +: 4];
+					elem[8*ri +: 4] <= el_div_r[8*ri +: 4];
 				end else if (ce_elem_b[ri]) begin
 					case ({sel_el1_b[ri], sel_el0_b[ri]})
 					2'b00: elem[8*ri +: 4] <= v_idx[8*ri +: 4];
@@ -1384,7 +1480,7 @@ module atg_vf_fetch #(
 					endcase
 				end
 				if (sel_divadd_b[2*ri + 1]) begin
-					elem[8*ri+4 +: 4] <= el_div_w[8*ri+4 +: 4];
+					elem[8*ri+4 +: 4] <= el_div_r[8*ri+4 +: 4];
 				end else if (ce_elem_b[ri]) begin
 					case ({sel_el1_b[ri], sel_el0_b[ri]})
 					2'b00: elem[8*ri+4 +: 4] <= v_idx[8*ri+4 +: 4];
@@ -1567,7 +1663,9 @@ module atg_vf_fetch #(
 				st_is_elem_r <= 15'h7FFF;
 
 			if (st_is_elem_r[5]) begin
-				cur_vk_sz_r  <= (vk_inf[0] && !vk_inf[14]) ? vk_inf[5:1] : 5'd4;
+				vk_inf_0_r   <= vk_inf[0];
+				vk_inf_14_r  <= vk_inf[14];
+				vk_inf_sz_r  <= vk_inf[5:1];
 				cur_vk_nz_r  <= (cur_vk != 8'd0);
 				case (cur_fmt)
 				4'd1, 4'd7, 4'd9: cur_fmt_sz_r <= 5'd8;
@@ -1589,10 +1687,12 @@ module atg_vf_fetch #(
 
 			if (st_is_div_r[9]  && div_z_r[0]) st_is_div_r[9:0]       <= 10'd0;
 			if (st_is_div_r[10] && div_z_r[1]) st_is_div_r[19:10]     <= 10'd0;
-			if (st_is_div_r[11] && div_z_r[2]) st_is_div_add_r[7:0]   <= 8'hFF;
-			if (st_is_div_r[12] && div_z_r[3]) st_is_div_add_r[15:8]  <= 8'hFF;
-			if (st_is_div_r[18] && div_z_r[4]) st_is_div_add_r[23:16] <= 8'hFF;
-			if (st_is_div_r[19] && div_z_r[5]) st_is_div_add_r[31:24] <= 8'hFF;
+			if (st_is_div_r[11] && div_z_r[2]) st_is_div_add0_r       <= 4'hF;
+			if (st_is_div_add0_r[0]) st_is_div_add0_r                 <= 4'd0;
+			if (st_is_div_add0_r[0]) st_is_div_add_r[7:0]             <= 8'hFF;
+			if (st_is_div_add0_r[1]) st_is_div_add_r[15:8]            <= 8'hFF;
+			if (st_is_div_add0_r[2]) st_is_div_add_r[23:16]           <= 8'hFF;
+			if (st_is_div_add0_r[3]) st_is_div_add_r[31:24]           <= 8'hFF;
 
 			if (st_is_div_add_r[1])  st_is_div_add_r[7:0]   <= 8'd0;
 			if (st_is_div_add_r[2])  st_is_div_add_r[15:8]  <= 8'd0;
@@ -1601,7 +1701,7 @@ module atg_vf_fetch #(
 			if (st_is_div_add_r[29]) st_is_mul1             <= 1'b1;
 
 			if (st_is_mul1) begin
-				cur_size   <= cur_vk_nz_r ? cur_vk_sz_r : cur_fmt_sz_r;
+				cur_size   <= cur_vk_nz_r ? ((vk_inf_0_r && !vk_inf_14_r) ? vk_inf_sz_r : 5'd4) : cur_fmt_sz_r;
 				st_is_mul1 <= 1'b0;
 				st_is_mul2 <= 1'b1;
 			end
@@ -1761,16 +1861,16 @@ module atg_vf_fetch #(
 				miss1_r[15:0] <= {16{!h1_hit_r && !p1_pnd_r}};
 			if (st_is_plan2_r[11])
 				miss1_r[31:16] <= {16{!h1_hit_r && !p1_pnd_r}};
-			if (st_is_plan2_r[3]) begin
-				if (h1_hit_r && (!xline_r || h2_hit_r)) begin
-					for (ri = 0; ri < RD_W; ri = ri + 1)
-						if ((ri / RD_CSZ) == 0) st_is_rd_r[ri] <= 1'b1;
-				end else if (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r)) begin
-					st_is_data_r <= 8'hFF;
-				end else begin
-					st_is_req_r[9:0] <= 10'h3FF;
-				end
+			if (st_is_plan2_r[3] && (h1_hit_r && (!xline_r || h2_hit_r))) begin
+				for (ri = 0; ri < RD_W; ri = ri + 1)
+					if ((ri / RD_CSZ) == 0) st_is_rd_r[ri] <= 1'b1;
 			end
+			if (st_is_plan2_r[15] && !(h1_hit_r && (!xline_r || h2_hit_r)) &&
+			    !(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r))
+				st_is_data_r <= 8'hFF;
+			if (st_is_plan2_r[8] && !(h1_hit_r && (!xline_r || h2_hit_r)) &&
+			    !(!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r)))
+				st_is_req_r[9:0] <= 10'h3FF;
 			if (st_is_plan2_r[14] && !((h1_hit_r && (!xline_r || h2_hit_r)) || (!(!h1_hit_r && !p1_pnd_r) && !(xline_r && !h2_hit_r && !p2_pnd_r))))
 				st_is_req_r[19:10] <= 10'h3FF;
 			if (st_is_plan2_r[12] && (h1_hit_r && (!xline_r || h2_hit_r))) begin

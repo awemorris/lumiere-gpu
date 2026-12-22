@@ -198,7 +198,10 @@ module atg_su_opd #(
 	reg a_is_last_r;	/* 1 = current Stage A group is the last group (a_grp == a_last_grp_r) */
 	(* keep = "true", dont_touch = "true" *)
 	reg [7:0] a_act_pre_r, a_wait_pre_r;
-	reg [2:0] a_lid_cnt_r;
+	reg [3:0] a_lid_cnt_r;
+	wire [3:0] a_lid_cnt_next;
+	wire a_lid_cnt_co_u;
+	am_add #(.W(4)) u_lid_cnt (.a(a_lid_cnt_r), .b(4'd0), .ci(1'b1), .s(a_lid_cnt_next), .co(a_lid_cnt_co_u));
 	reg       a_wait_s1_r, a_wait_s2_r, a_wait_s3_r, a_wait_s4_r;
 	(* keep = "true", dont_touch = "true" *)
 	reg [3:0] a_act_ren_r, a_wait_ren_r;
@@ -456,34 +459,7 @@ module atg_su_opd #(
 	endfunction
 
 
-	function [15:0] divmod8_fn;
-		input [7:0] n;
-		input [7:0] d;
-		reg [7:0] q, r;
-		reg [9:0] sub_res;
-		integer di;
-		begin
-			if (d == 8'd0) begin
-				divmod8_fn = {8'd0, n};
-			end else if (d == 8'd1) begin
-				divmod8_fn = {n, 8'd0};
-			end else begin
-				q = 8'd0;
-				r = 8'd0;
-				for (di = 7; di >= 0; di = di - 1) begin
-					sub_res = sub9_fn({r, n[di]}, {1'b0, d});
-					if (!sub_res[9]) begin
-						r = sub_res[7:0];
-						q[di] = 1'b1;
-					end else begin
-						r = {r[6:0], n[di]};
-						q[di] = 1'b0;
-					end
-				end
-				divmod8_fn = {q, r};
-			end
-		end
-	endfunction
+	/* sub9_fn is used 1 bit/cycle in iterative divider (<= 10 cmos3/cycle) */
 	reg [NPHYS-1:0] a_cov_g_r;
 	reg [31:0] a_info_r;
 
@@ -673,15 +649,74 @@ module atg_su_opd #(
 			(* shreg_extract = "no" *) reg [8:0] a_cl_l;
 			(* shreg_extract = "no" *) reg [5:0] a_cl_s_l;
 			(* shreg_extract = "no" *) reg [9:0] a_dm_x_s12_l, a_dm_y_s12_l;
-			(* shreg_extract = "no" *) reg [7:0] a_lidx_l, a_dm_x_hi_l, a_lidy_l, a_lidz_l, a_wg_x_l, a_wg_y_l;
-			(* shreg_extract = "no" *) reg [6:0] a_wg_x3_l, a_wg_y3_l;
+			(* shreg_extract = "no" *) reg [7:0] a_lidx_l, a_lidy_l, a_lidz_l, a_wg_x_l, a_wg_y_l;
+			(* shreg_extract = "no" *) reg [7:0] a_div_n_l, a_div_r_l, a_div_q_l;
 			(* shreg_extract = "no" *) reg       a_wg_z_zero_l, a_wg_y_zero_l;
 			(* shreg_extract = "no" *) reg [31:0] a_vtx_l, a_inst_l;
 			wire a_cl_we_l = (REG_IO != 0) && a_act_pre_r[la % 7] && !a_wait_pre_r[la % 7] && en_post_opd11[la % 8];
-			wire [15:0] a_dm_x = divmod8_fn(a_cl_s[7:0], q_ext[7:0]);
-			wire [15:0] a_dm_y = a_wg_z_zero_l ? 16'd0 :
-				a_wg_y_zero_l ? {8'd0, a_dm_x_hi_l} :
-				divmod8_fn(a_dm_x_hi_l, q_ext[15:8]);
+			wire a_wg_x_pow2_in = (q_ext[7:0] == 8'd1) || (q_ext[7:0] == 8'd2) || (q_ext[7:0] == 8'd4) || (q_ext[7:0] == 8'd8) ||
+			                      (q_ext[7:0] == 8'd16) || (q_ext[7:0] == 8'd32) || (q_ext[7:0] == 8'd64) || (q_ext[7:0] == 8'd128);
+			wire a_wg_y_pow2_in = (q_ext[15:8] == 8'd2) || (q_ext[15:8] == 8'd4) || (q_ext[15:8] == 8'd8) ||
+			                      (q_ext[15:8] == 8'd16) || (q_ext[15:8] == 8'd32) || (q_ext[15:8] == 8'd64) || (q_ext[15:8] == 8'd128);
+			wire [7:0] a_x_p2_rem_l =
+				(q_ext[7:0] == 8'd1)   ? 8'd0 :
+				(q_ext[7:0] == 8'd2)   ? {7'd0, a_cl_s[0]} :
+				(q_ext[7:0] == 8'd4)   ? {6'd0, a_cl_s[1:0]} :
+				(q_ext[7:0] == 8'd8)   ? {5'd0, a_cl_s[2:0]} :
+				(q_ext[7:0] == 8'd16)  ? {4'd0, a_cl_s[3:0]} :
+				(q_ext[7:0] == 8'd32)  ? {3'd0, a_cl_s[4:0]} :
+				(q_ext[7:0] == 8'd64)  ? {2'd0, a_cl_s[5:0]} :
+				                         {1'd0, a_cl_s[6:0]};
+			wire [7:0] a_x_p2_q_l =
+				(q_ext[7:0] == 8'd1)   ? a_cl_s[7:0] :
+				(q_ext[7:0] == 8'd2)   ? {1'd0, a_cl_s[7:1]} :
+				(q_ext[7:0] == 8'd4)   ? {2'd0, a_cl_s[7:2]} :
+				(q_ext[7:0] == 8'd8)   ? {3'd0, a_cl_s[7:3]} :
+				(q_ext[7:0] == 8'd16)  ? {4'd0, a_cl_s[7:4]} :
+				(q_ext[7:0] == 8'd32)  ? {5'd0, a_cl_s[7:5]} :
+				(q_ext[7:0] == 8'd64)  ? {6'd0, a_cl_s[7:6]} :
+				                         {7'd0, a_cl_s[7]};
+			wire [7:0] a_y_in_p2_rem_l =
+				(q_ext[15:8] == 8'd2)  ? {7'd0, a_x_p2_q_l[0]} :
+				(q_ext[15:8] == 8'd4)  ? {6'd0, a_x_p2_q_l[1:0]} :
+				(q_ext[15:8] == 8'd8)  ? {5'd0, a_x_p2_q_l[2:0]} :
+				(q_ext[15:8] == 8'd16) ? {4'd0, a_x_p2_q_l[3:0]} :
+				(q_ext[15:8] == 8'd32) ? {3'd0, a_x_p2_q_l[4:0]} :
+				(q_ext[15:8] == 8'd64) ? {2'd0, a_x_p2_q_l[5:0]} :
+				                         {1'd0, a_x_p2_q_l[6:0]};
+			wire [7:0] a_y_in_p2_q_l =
+				(q_ext[15:8] == 8'd2)  ? {1'd0, a_x_p2_q_l[7:1]} :
+				(q_ext[15:8] == 8'd4)  ? {2'd0, a_x_p2_q_l[7:2]} :
+				(q_ext[15:8] == 8'd8)  ? {3'd0, a_x_p2_q_l[7:3]} :
+				(q_ext[15:8] == 8'd16) ? {4'd0, a_x_p2_q_l[7:4]} :
+				(q_ext[15:8] == 8'd32) ? {5'd0, a_x_p2_q_l[7:5]} :
+				(q_ext[15:8] == 8'd64) ? {6'd0, a_x_p2_q_l[7:6]} :
+				                         {7'd0, a_x_p2_q_l[7]};
+			wire a_wg_x_pow2_l = (a_wg_x_l == 8'd1) || (a_wg_x_l == 8'd2) || (a_wg_x_l == 8'd4) || (a_wg_x_l == 8'd8) ||
+			                     (a_wg_x_l == 8'd16) || (a_wg_x_l == 8'd32) || (a_wg_x_l == 8'd64) || (a_wg_x_l == 8'd128);
+			wire a_wg_y_pow2_l = (a_wg_y_l == 8'd2) || (a_wg_y_l == 8'd4) || (a_wg_y_l == 8'd8) ||
+			                     (a_wg_y_l == 8'd16) || (a_wg_y_l == 8'd32) || (a_wg_y_l == 8'd64) || (a_wg_y_l == 8'd128);
+			wire [7:0] a_div_d_l = (a_wg_x_pow2_l || ((|a_wg_x_l[7:4]) ? a_lid_cnt_r[2] : a_lid_cnt_r[3])) ? a_wg_y_l : a_wg_x_l;
+			wire [9:0] a_div_sub_l = sub9_fn({a_div_r_l, a_div_n_l[7]}, {1'b0, a_div_d_l});
+			wire       a_div_take_l = !a_div_sub_l[9];
+			wire [7:0] a_div_r_next_l = a_div_take_l ? a_div_sub_l[7:0] : {a_div_r_l[6:0], a_div_n_l[7]};
+			wire [7:0] a_div_q_next_l = {a_div_q_l[6:0], a_div_take_l};
+			wire [7:0] a_lidy_p2_l =
+				(a_wg_y_l == 8'd2)   ? {7'd0, a_div_q_next_l[0]} :
+				(a_wg_y_l == 8'd4)   ? {6'd0, a_div_q_next_l[1:0]} :
+				(a_wg_y_l == 8'd8)   ? {5'd0, a_div_q_next_l[2:0]} :
+				(a_wg_y_l == 8'd16)  ? {4'd0, a_div_q_next_l[3:0]} :
+				(a_wg_y_l == 8'd32)  ? {3'd0, a_div_q_next_l[4:0]} :
+				(a_wg_y_l == 8'd64)  ? {2'd0, a_div_q_next_l[5:0]} :
+				                       {1'd0, a_div_q_next_l[6:0]};
+			wire [7:0] a_lidz_p2_l =
+				(a_wg_y_l == 8'd2)   ? {1'd0, a_div_q_next_l[7:1]} :
+				(a_wg_y_l == 8'd4)   ? {2'd0, a_div_q_next_l[7:2]} :
+				(a_wg_y_l == 8'd8)   ? {3'd0, a_div_q_next_l[7:3]} :
+				(a_wg_y_l == 8'd16)  ? {4'd0, a_div_q_next_l[7:4]} :
+				(a_wg_y_l == 8'd32)  ? {5'd0, a_div_q_next_l[7:5]} :
+				(a_wg_y_l == 8'd64)  ? {6'd0, a_div_q_next_l[7:6]} :
+				                       {7'd0, a_div_q_next_l[7]};
 
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
@@ -690,13 +725,13 @@ module atg_su_opd #(
 					a_dm_x_s12_l  <= 10'd0;
 					a_dm_y_s12_l  <= 10'd0;
 					a_lidx_l      <= 8'd0;
-					a_dm_x_hi_l   <= 8'd0;
+					a_div_n_l     <= 8'd0;
+					a_div_r_l     <= 8'd0;
+					a_div_q_l     <= 8'd0;
 					a_lidy_l      <= 8'd0;
 					a_lidz_l      <= 8'd0;
 					a_wg_x_l      <= 8'd0;
 					a_wg_y_l      <= 8'd0;
-					a_wg_x3_l     <= 7'd0;
-					a_wg_y3_l     <= 7'd0;
 					a_wg_z_zero_l <= 1'b0;
 					a_wg_y_zero_l <= 1'b0;
 					a_vtx_l       <= 32'd0;
@@ -704,16 +739,59 @@ module atg_su_opd #(
 				end else begin
 					if (a_cl_we_l) begin
 						a_cl_l        <= a_cl_s;
+						a_wg_x_l      <= q_ext[7:0];
+						a_wg_y_l      <= q_ext[15:8];
 						a_wg_z_zero_l <= (q_ext[7:0] == 8'd0);
 						a_wg_y_zero_l <= (q_ext[15:8] == 8'd0);
-						a_lidx_l      <= (q_ext[7:0] == 8'd0) ? a_cl_s[7:0] : a_dm_x[7:0];
-						a_dm_x_hi_l   <= a_dm_x[15:8];
+						a_lidx_l      <= a_wg_x_pow2_in ? a_x_p2_rem_l : a_cl_s[7:0];
+						a_lidy_l      <= (a_wg_x_pow2_in && (q_ext[15:8] == 8'd0)) ? a_x_p2_q_l :
+						                 (a_wg_x_pow2_in && a_wg_y_pow2_in) ? a_y_in_p2_rem_l : 8'd0;
+						a_lidz_l      <= (a_wg_x_pow2_in && (q_ext[15:8] == 8'd1)) ? a_x_p2_q_l :
+						                 (a_wg_x_pow2_in && a_wg_y_pow2_in) ? a_y_in_p2_q_l : 8'd0;
+						a_div_n_l     <= a_wg_x_pow2_in ? ((q_ext[7:0] == 8'd1) ? a_x_p2_q_l : {a_x_p2_q_l[6:0], 1'b0}) :
+						                 ((|q_ext[7:4]) ? {a_cl_s[3:0], 4'd0} : a_cl_s[7:0]);
+						a_div_r_l     <= (!a_wg_x_pow2_in && (|q_ext[7:4])) ? {4'd0, a_cl_s[7:4]} : 8'd0;
+						a_div_q_l     <= 8'd0;
 						a_vtx_l       <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_vtx_mem[{a_q_warp, a_ln}] : 32'd0;
 						a_inst_l      <= (q_info[ATG_WI_KIND +: 2] == 2'd0) ? sys_inst_mem[{a_q_warp, a_ln}] : 32'd0;
-					end
-					if ((REG_IO != 0) && a_wait_s1_r) begin
-						a_lidy_l <= a_dm_y[7:0];
-						a_lidz_l <= a_dm_y[15:8];
+					end else if ((REG_IO != 0) && a_wait_s1_r) begin : blk_div_step
+						reg div_phase_y;
+						reg div_last_x;
+						reg div_last_y;
+						div_phase_y = a_wg_x_pow2_l || ((|a_wg_x_l[7:4]) ? a_lid_cnt_r[2] : a_lid_cnt_r[3]);
+						div_last_x  = (|a_wg_x_l[7:4]) ? (a_lid_cnt_r[1:0] == 2'd3) : (a_lid_cnt_r[2:0] == 3'd7);
+						div_last_y  = a_wg_x_pow2_l ? ((a_wg_x_l == 8'd1) ? (a_lid_cnt_r[2:0] == 3'd7) : (a_lid_cnt_r[2:0] == 3'd6)) :
+						              ((|a_wg_x_l[7:4]) ? ((|a_wg_y_l[7:1]) ? (a_lid_cnt_r[2:0] == 3'd6) : (a_lid_cnt_r[1:0] == 2'd3)) : (a_lid_cnt_r[2:0] == 3'd7));
+						if (!div_phase_y) begin
+							if (!a_wg_z_zero_l) begin
+								a_div_r_l <= div_last_x ? ((|a_wg_x_l[7:4]) && (|a_wg_y_l[7:1]) ? {7'd0, a_div_q_next_l[3]} : 8'd0) : a_div_r_next_l;
+								a_div_q_l <= div_last_x ? 8'd0 : a_div_q_next_l;
+								a_div_n_l <= div_last_x ? ((|a_wg_x_l[7:4]) ? ((|a_wg_y_l[7:1]) ? {a_div_q_next_l[2:0], 5'd0} : {a_div_q_next_l[3:0], 4'd0}) : a_div_q_next_l) : {a_div_n_l[6:0], 1'b0};
+								if (div_last_x) begin
+									a_lidx_l <= a_div_r_next_l;
+									if (a_wg_y_zero_l) begin
+										a_lidy_l <= a_div_q_next_l;
+										a_lidz_l <= 8'd0;
+									end else if (a_wg_y_l == 8'd1) begin
+										a_lidy_l <= 8'd0;
+										a_lidz_l <= a_div_q_next_l;
+									end else if (a_wg_y_pow2_l) begin
+										a_lidy_l <= a_lidy_p2_l;
+										a_lidz_l <= a_lidz_p2_l;
+									end
+								end
+							end
+						end else begin
+							if (!a_wg_z_zero_l && !a_wg_y_zero_l && (a_wg_y_l != 8'd1)) begin
+								a_div_r_l <= a_div_r_next_l;
+								a_div_q_l <= a_div_q_next_l;
+								a_div_n_l <= {a_div_n_l[6:0], 1'b0};
+								if (div_last_y) begin
+									a_lidy_l <= a_div_r_next_l;
+									a_lidz_l <= a_div_q_next_l;
+								end
+							end
+						end
 					end
 				end
 			end
@@ -1249,7 +1327,7 @@ module atg_su_opd #(
 			a_is_last_r <= (GRP_MAX == {GRP_W{1'b0}});
 			a_act_pre_r <= 8'd0;
 			a_wait_pre_r <= 8'd0;
-			a_lid_cnt_r <= 3'd0;
+			a_lid_cnt_r <= 4'd0;
 			a_wait_s1_r <= 1'b0;
 			a_wait_s2_r <= 1'b0;
 			a_wait_s3_r <= 1'b0;
@@ -1501,8 +1579,13 @@ module atg_su_opd #(
 			end
 			if (REG_IO != 0) begin
 				if (a_act_pre_r[7] && !a_wait_pre_r[7] && b_adv_2) begin
-					if (a_uses_lid_w) begin
+					if (a_uses_lid_w && !(
+						((q_ext[7:0] == 8'd0) || (q_ext[7:0] == 8'd1) || (q_ext[7:0] == 8'd2) || (q_ext[7:0] == 8'd4) ||
+						 (q_ext[7:0] == 8'd8) || (q_ext[7:0] == 8'd16) || (q_ext[7:0] == 8'd32) || (q_ext[7:0] == 8'd64) || (q_ext[7:0] == 8'd128)) &&
+						((q_ext[15:8] <= 8'd1) || (q_ext[15:8] == 8'd2) || (q_ext[15:8] == 8'd4) || (q_ext[15:8] == 8'd8) ||
+						 (q_ext[15:8] == 8'd16) || (q_ext[15:8] == 8'd32) || (q_ext[15:8] == 8'd64) || (q_ext[15:8] == 8'd128)))) begin
 						a_wait_s1_r <= 1'b1;
+						a_lid_cnt_r <= 4'd0;
 						a_wait <= 1'b0;
 						a_wait_last <= 1'b0;
 					end else begin
@@ -1510,9 +1593,19 @@ module atg_su_opd #(
 						a_wait_last <= a_last_b;
 					end
 				end else if (a_wait_s1_r) begin
-					a_wait_s1_r <= 1'b0;
-					a_wait <= 1'b1;
-					a_wait_last <= a_last_b;
+					if ((((q_ext[7:0] == 8'd1) || (q_ext[7:0] == 8'd2) || (q_ext[7:0] == 8'd4) || (q_ext[7:0] == 8'd8) ||
+					      (q_ext[7:0] == 8'd16) || (q_ext[7:0] == 8'd32) || (q_ext[7:0] == 8'd64) || (q_ext[7:0] == 8'd128)) &&
+					     (a_lid_cnt_r == ((q_ext[7:0] == 8'd1) ? 4'd7 : 4'd6))) ||
+					    (a_lid_cnt_r == ((|q_ext[7:4]) ? 4'd3 : 4'd7) && (q_ext[7:0] == 8'd0 || q_ext[15:8] <= 8'd1 ||
+					     (q_ext[15:8] == 8'd2) || (q_ext[15:8] == 8'd4) || (q_ext[15:8] == 8'd8) ||
+					     (q_ext[15:8] == 8'd16) || (q_ext[15:8] == 8'd32) || (q_ext[15:8] == 8'd64) || (q_ext[15:8] == 8'd128))) ||
+					    (a_lid_cnt_r == ((|q_ext[7:4]) ? ((|q_ext[15:9]) ? 4'd6 : 4'd7) : 4'd15))) begin
+						a_wait_s1_r <= 1'b0;
+						a_wait <= 1'b1;
+						a_wait_last <= a_last_b;
+					end else begin
+						a_lid_cnt_r <= a_lid_cnt_next;
+					end
 				end else if (a_adv_3a) begin
 					a_wait <= 1'b0;
 					a_wait_last <= 1'b0;
@@ -2105,8 +2198,8 @@ module atg_su_opd #(
 			am_add #(.W(9)) u_cl (.a({1'b0, b_q_info[ATG_WI_LID +: 8]}), .b({4'd0, ln}), .ci(1'b0),
 				.s(cl_s), .co(cl_co_unused[l]));
 			wire [31:0] cl = {23'd0, cl_s};
-			wire [15:0] dm_x = divmod8_fn(cl_s[7:0], b_q_ext[7:0]);
-			wire [15:0] dm_y = (b_q_ext[7:0] == 8'd0) ? 16'd0 : (b_q_ext[15:8] == 8'd0) ? {8'd0, dm_x[15:8]} : divmod8_fn(dm_x[15:8], b_q_ext[15:8]);
+			wire [15:0] dm_x = {8'd0, cl_s[7:0]};
+			wire [15:0] dm_y = 16'd0;
 			wire is_vs_b = (b_q_info[ATG_WI_KIND +: 2] == 2'd0);
 			wire [31:0] cl_1 = ((b_n1 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n1 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n1 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n1 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n1 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;
 			wire [31:0] cl_2 = ((b_n2 == 7'd109) && (b_q_ext[7:0] != 8'd0)) ? {24'd0, dm_x[7:0]} : (b_n2 == 7'd110) ? {24'd0, dm_y[7:0]} : (b_n2 == 7'd111) ? {24'd0, dm_y[15:8]} : (b_n2 == 7'd120 && is_vs_b) ? sys_vtx_mem[{b_warp, ln}] : (b_n2 == 7'd121 && is_vs_b) ? sys_inst_mem[{b_warp, ln}] : cl;

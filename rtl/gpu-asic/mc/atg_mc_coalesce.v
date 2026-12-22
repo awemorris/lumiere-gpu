@@ -114,12 +114,45 @@ module atg_mc_coalesce #(
 	reg [7:0] staged_tag;
 
 	/* In-flight Burst Tracking */
-	reg [2:0] inflight_len;
+	reg [2:0] inflight_len, inflight_len_m1;
 	reg inflight_write;
 	(* ram_style = "registers" *) reg [7:0] inflight_tags [0:MAX_BURST-1];
 	reg [2:0] wbeat_cnt;
 	reg [2:0] rbeat_cnt;
 	reg [2:0] wrsp_cnt;
+
+	wire [2:0] active_len_m1;
+	wire al_m1_bo_unused;
+	am_sub #(.W(3)) u_al_m1_sub (
+		.a(active_len), .b(3'd1), .bi(1'b0),
+		.d(active_len_m1), .bo(al_m1_bo_unused)
+	);
+
+	/* 2-level registered reset tree (FO <= 16 on rst_n and every tree node) */
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [3:0]  rst_s0_q;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [23:0] rst_s1_q;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 4'd0;
+		else
+			rst_s0_q <= 4'hF;
+	end
+
+	genvar gr_c;
+	generate
+		for (gr_c = 0; gr_c < 24; gr_c = gr_c + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_c / 6];
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_q[gr_c] <= 1'b0;
+				else
+					rst_s1_q[gr_c] <= 1'b1;
+			end
+		end
+	endgenerate
 
 	/* Arithmetic: active_len_p1 + 1 using am_add */
 	wire [2:0] next_len_p2;
@@ -659,8 +692,9 @@ module atg_mc_coalesce #(
 						reg [7:0] sl_wdata_lo [0:MAX_BURST-1];
 						reg [7:0] sl_wdata_hi [0:MAX_BURST-1];
 
-						always @(posedge clk or negedge rst_n) begin
-							if (!rst_n) begin
+						wire rst_sl = rst_s1_q[SL / 4];
+						always @(posedge clk or negedge rst_sl) begin
+							if (!rst_sl) begin
 								sl_sv_a_r[SL] <= 1'b0;
 								sl_sv_b_r[SL] <= 1'b0;
 							end else begin
@@ -703,19 +737,14 @@ module atg_mc_coalesce #(
 								sl_staged_hi <= in_req_wdata[LO+8 +: 8];
 						end
 
-						always @(posedge clk or negedge rst_n) begin
-							if (!rst_n) begin
-								out_req_wdata[LO +: SL_W] <= {SL_W{1'b0}};
-								in_rsp_rdata[LO +: SL_W]  <= {SL_W{1'b0}};
-							end else begin
-								if (sl_out_we_a)
-									out_req_wdata[LO +: 8]   <= sl_wdata_lo[sl_mem_ra];
-								if (sl_out_we_b)
-									out_req_wdata[LO+8 +: 8] <= sl_wdata_hi[sl_mem_ra];
-								if (sc_rsp_we_c) begin
-									in_rsp_rdata[LO +: 8]    <= sc_iw_a_r[SC] ? 8'd0 : out_rsp_rdata[LO +: 8];
-									in_rsp_rdata[LO+8 +: 8]  <= sc_iw_b_r[SC] ? 8'd0 : out_rsp_rdata[LO+8 +: 8];
-								end
+						always @(posedge clk) begin
+							if (sl_out_we_a)
+								out_req_wdata[LO +: 8]   <= sl_wdata_lo[sl_mem_ra];
+							if (sl_out_we_b)
+								out_req_wdata[LO+8 +: 8] <= sl_wdata_hi[sl_mem_ra];
+							if (sc_rsp_we_c) begin
+								in_rsp_rdata[LO +: 8]    <= sc_iw_a_r[SC] ? 8'd0 : out_rsp_rdata[LO +: 8];
+								in_rsp_rdata[LO+8 +: 8]  <= sc_iw_b_r[SC] ? 8'd0 : out_rsp_rdata[LO+8 +: 8];
 							end
 						end
 					end
@@ -898,6 +927,7 @@ module atg_mc_coalesce #(
 			inflight_len <= 3'd0;
 			inflight_len_zero_r <= 1'b1;
 			inflight_write <= 1'b0;
+			inflight_len_m1 <= 3'd0;
 			iw_ctl_r <= 10'd0;
 			wbeat_cnt <= 3'd0;
 			rbeat_cnt <= 3'd0;
@@ -1152,8 +1182,8 @@ module atg_mc_coalesce #(
 							state_brc <= S_WAIT_RSP;
 						end else begin
 							wbeat_cnt      <= next_wbeat;
-							wbeat_last_r   <= (next_wbeat == inflight_len);
-							wbeat_last_c_r <= {2{(next_wbeat == inflight_len)}};
+							wbeat_last_r   <= (wbeat_cnt == inflight_len_m1);
+							wbeat_last_c_r <= {2{(wbeat_cnt == inflight_len_m1)}};
 						end
 					end
 				end
@@ -1164,8 +1194,8 @@ module atg_mc_coalesce #(
 							state_brc <= sv_ctl_r[3] ? S_COALESCE : S_IDLE;
 						end else begin
 							rbeat_cnt      <= next_rbeat;
-							rbeat_last_r   <= (next_rbeat == inflight_len);
-							rbeat_last_c_r <= {2{(next_rbeat == inflight_len)}};
+							rbeat_last_r   <= (rbeat_cnt == inflight_len_m1);
+							rbeat_last_c_r <= {2{(rbeat_cnt == inflight_len_m1)}};
 						end
 					end else if (ln_wr_wait_r && g_wr_done_c) begin
 						if (inflight_len_zero_r) begin
@@ -1184,8 +1214,8 @@ module atg_mc_coalesce #(
 						state_brc <= sv_ctl_r[4] ? S_COALESCE : S_IDLE;
 					end else begin
 						wrsp_cnt      <= next_wrsp_idx;
-						wrsp_last_r   <= (next_wrsp_idx == inflight_len);
-						wrsp_last_c_r <= {2{(next_wrsp_idx == inflight_len)}};
+						wrsp_last_r   <= (wrsp_cnt == inflight_len_m1);
+						wrsp_last_c_r <= {2{(wrsp_cnt == inflight_len_m1)}};
 					end
 				end
 
@@ -1217,6 +1247,7 @@ module atg_mc_coalesce #(
 			case (state_d)
 				S_ISSUE_REQ: begin
 					inflight_len        <= active_len;
+					inflight_len_m1     <= active_len_m1;
 					inflight_len_zero_r <= al0_r;
 					inflight_write      <= active_write_b;
 					out_req_tag         <= active_tags[0];

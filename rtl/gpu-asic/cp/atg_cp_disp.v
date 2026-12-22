@@ -594,22 +594,75 @@ module atg_cp_disp #(
 	reg [31:0] ev_er_fc, ev_er_ts_lo, ev_er_ts_hi;
 	reg [31:0] ev_er_payload;
 
-	/* WAIT_GPU_IDLE signed epoch check */
-	wire [31:0] pq_epoch_diff;
-	wire        pq_epoch_bo_unused;
-	am_sub #(.W(32)) u_pq_epoch_sub (
-		.a(done_epoch), .b(pq_epoch[pq_head]), .bi(1'b0),
-		.d(pq_epoch_diff), .bo(pq_epoch_bo_unused)
-	);
-	wire pq_head_epoch_ok = !pq_fflags[pq_head][4] || !pq_epoch_diff[31];
+	/* WAIT_GPU_IDLE signed epoch check (2-stage pipelined 4-bit nibble prefix, <= 11 cmos3/stage) */
+	reg [31:0] pq_ep_head_r, rq_ep_head_r, done_ep_d1_r;
+	reg [7:0]  pq_ep_lt_r, pq_ep_eq_r, rq_ep_lt_r, rq_ep_eq_r;
+	reg        pq_ep_xor_r, rq_ep_xor_r;
+	reg        ep_head_vld_r, ep_cmp_vld_r;
 
-	wire [31:0] rq_epoch_diff;
-	wire        rq_epoch_bo_unused;
-	am_sub #(.W(32)) u_rq_epoch_sub (
-		.a(done_epoch), .b(rq_epoch[rq_head]), .bi(1'b0),
-		.d(rq_epoch_diff), .bo(rq_epoch_bo_unused)
-	);
-	wire rq_head_epoch_ok = rq_is_set[rq_head] || !rq_fflags[rq_head][4] || !rq_epoch_diff[31];
+	wire [7:0] pq_ep_lt_w, pq_ep_eq_w, rq_ep_lt_w, rq_ep_eq_w;
+	genvar gep;
+	generate
+		for (gep = 0; gep < 8; gep = gep + 1) begin : g_ep_nib
+			wire [3:0] da = done_epoch[gep*4 +: 4];
+			wire [3:0] pb = pq_ep_head_r[gep*4 +: 4];
+			wire [3:0] rb = rq_ep_head_r[gep*4 +: 4];
+			wire [3:0] da_m = (gep == 7) ? {1'b0, da[2:0]} : da;
+			wire [3:0] pb_m = (gep == 7) ? {1'b0, pb[2:0]} : pb;
+			wire [3:0] rb_m = (gep == 7) ? {1'b0, rb[2:0]} : rb;
+			assign pq_ep_lt_w[gep] = (da_m < pb_m);
+			assign pq_ep_eq_w[gep] = (da_m == pb_m);
+			assign rq_ep_lt_w[gep] = (da_m < rb_m);
+			assign rq_ep_eq_w[gep] = (da_m == rb_m);
+		end
+	endgenerate
+
+	wire pq_bo_lo = pq_ep_lt_r[3] | (pq_ep_eq_r[3] & (pq_ep_lt_r[2] | (pq_ep_eq_r[2] & (pq_ep_lt_r[1] | (pq_ep_eq_r[1] & pq_ep_lt_r[0])))));
+	wire pq_eq_lo = &pq_ep_eq_r[3:0];
+	wire pq_bo_hi = pq_ep_lt_r[7] | (pq_ep_eq_r[7] & (pq_ep_lt_r[6] | (pq_ep_eq_r[6] & (pq_ep_lt_r[5] | (pq_ep_eq_r[5] & pq_ep_lt_r[4])))));
+	wire pq_bo_31 = pq_bo_hi | (&pq_ep_eq_r[7:4] & pq_bo_lo);
+	wire rq_bo_lo = rq_ep_lt_r[3] | (rq_ep_eq_r[3] & (rq_ep_lt_r[2] | (rq_ep_eq_r[2] & (rq_ep_lt_r[1] | (rq_ep_eq_r[1] & rq_ep_lt_r[0])))));
+	wire rq_bo_hi = rq_ep_lt_r[7] | (rq_ep_eq_r[7] & (rq_ep_lt_r[6] | (rq_ep_eq_r[6] & (rq_ep_lt_r[5] | (rq_ep_eq_r[5] & rq_ep_lt_r[4])))));
+	wire rq_bo_31 = rq_bo_hi | (&rq_ep_eq_r[7:4] & rq_bo_lo);
+	wire pq_ep_neg_w = pq_ep_xor_r ^ pq_bo_31;
+	wire rq_ep_neg_w = rq_ep_xor_r ^ rq_bo_31;
+
+	wire ep_done_chg = (done_ep_d1_r != done_epoch);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pq_ep_head_r  <= 32'd0;
+			rq_ep_head_r  <= 32'd0;
+			done_ep_d1_r  <= 32'd0;
+			pq_ep_lt_r    <= 8'd0;
+			pq_ep_eq_r    <= 8'd0;
+			rq_ep_lt_r    <= 8'd0;
+			rq_ep_eq_r    <= 8'd0;
+			pq_ep_xor_r   <= 1'b0;
+			rq_ep_xor_r   <= 1'b0;
+			ep_head_vld_r <= 1'b0;
+			ep_cmp_vld_r  <= 1'b0;
+		end else begin
+			pq_ep_head_r <= pq_epoch[pq_head];
+			rq_ep_head_r <= rq_epoch[rq_head];
+			done_ep_d1_r <= done_epoch;
+			pq_ep_lt_r   <= pq_ep_lt_w;
+			pq_ep_eq_r   <= pq_ep_eq_w;
+			rq_ep_lt_r   <= rq_ep_lt_w;
+			rq_ep_eq_r   <= rq_ep_eq_w;
+			pq_ep_xor_r  <= done_epoch[31] ^ pq_ep_head_r[31];
+			rq_ep_xor_r  <= done_epoch[31] ^ rq_ep_head_r[31];
+			if (pop_pq || pop_rq || do_enq || (st != ST_IDLE)) begin
+				ep_head_vld_r <= 1'b0;
+				ep_cmp_vld_r  <= 1'b0;
+			end else begin
+				ep_head_vld_r <= 1'b1;
+				ep_cmp_vld_r  <= ep_head_vld_r;
+			end
+		end
+	end
+	wire ep_pipe_ok = ep_cmp_vld_r && !ep_done_chg;
+	wire pq_head_epoch_ok = !pq_fflags[pq_head][4] || (ep_pipe_ok && !pq_ep_neg_w);
+	wire rq_head_epoch_ok = rq_is_set[rq_head] || !rq_fflags[rq_head][4] || (ep_pipe_ok && !rq_ep_neg_w);
 
 	/* DSQ Ordering readiness checks */
 	wire [6:0] cq_hg = cq_gseq[cq_head];
@@ -637,9 +690,25 @@ module atg_cp_disp #(
 		((cq_count != 4'd0) && !fn_gseq_lt(rq_hg, cq_hg));
 	wire cur_head_ready = (rq_count != 4'd0) && !cur_dc_busy && !cur_rec_due &&
 		!cur_wait_ctl && rq_head_epoch_ok;
-	wire ctrl_head_go = ctrl_head_ready;
-	wire pri_head_go  = pri_head_ready;
-	wire cur_head_go  = cur_head_ready;
+	reg ctrl_head_ready_r, pri_head_ready_r, cur_head_ready_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ctrl_head_ready_r <= 1'b0;
+			pri_head_ready_r  <= 1'b0;
+			cur_head_ready_r  <= 1'b0;
+		end else if (pop_cq || pop_pq || pop_rq || do_enq || (st != ST_IDLE)) begin
+			ctrl_head_ready_r <= 1'b0;
+			pri_head_ready_r  <= 1'b0;
+			cur_head_ready_r  <= 1'b0;
+		end else begin
+			ctrl_head_ready_r <= ctrl_head_ready;
+			pri_head_ready_r  <= pri_head_ready;
+			cur_head_ready_r  <= cur_head_ready;
+		end
+	end
+	wire ctrl_head_go = ctrl_head_ready_r;
+	wire pri_head_go  = pri_head_ready_r;
+	wire cur_head_go  = cur_head_ready_r;
 
 	/* ------------------------------------------------ Shared Arithmetic Units */
 	reg  [ADDR_W-1:0] amb_add_a, amb_add_b;
@@ -883,7 +952,6 @@ module atg_cp_disp #(
 
 	wire [6:0]  enq_seq_inc = fn_inc7(enq_seq);
 	wire [7:0]  dc_wait_dec = fn_dec8(dc_wait_cnt);
-	wire [15:0] cq_cap_mask_w = fn_pow2_mask16(cq_arg0[cq_head][15:0]);
 	wire [15:0] ctrl_cap_mask_w = fn_pow2_mask16(ctrl_act_arg0[15:0]);
 	wire [223:0] qm_sel_w = (qmodes_idx == 2'd1 || FIXED_VGA != 0) ? m_e0 : m_e1;
 
@@ -2674,10 +2742,10 @@ module atg_cp_disp #(
 	endgenerate
 
 	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
-		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_epoch_bo_unused, ev_seq_co_hi_unused,
+		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_eq_lo, ev_seq_co_hi_unused,
 		ev_wptr_co_unused, i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused,
 		ev_slot_co_unused, qm_blk_co_unused, disp_hdr[15:8], d_rdata[31:29], d_rdata[15:8],
-		pq_epoch_diff[30:0], lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
+		lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
 		comp_lat_pa[63:32], rec_pa_lat[63:32], rst_aux_pa[63:32], ctrl_act_hflags,
 		ctrl_act_arg1[31:16], set_next_flags[7:3]};
 

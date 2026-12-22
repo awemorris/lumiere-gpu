@@ -958,6 +958,7 @@ module atg_rx_coarse (
 			r_is_trivial <= 1'b0;
 			r_last_tile <= 1'b0;
 			tile_x <= 16'd0;
+			tile_x_re <= 16'd0;
 			tile_y <= 16'd0;
 			r_tx_lt_bx0 <= 1'b0; r_ty_lt_by0 <= 1'b0;
 			r_row_end_tx_l <= 1'b0; r_row_end_tx_h <= 1'b0; r_row_end_tx_rl <= 1'b0; r_row_end_tx_rh <= 1'b0; r_row_end_ty <= 1'b0;

@@ -276,8 +276,7 @@ module atg_vf_vc #(
 			assign vd_n4[gi] = ~(vd_p3[2*gi] | vd_p3[2*gi+1]);
 		end
 	endgenerate
-	wire [VDATA_W-1:0] vd_or32 = ~(vd_n4[0] & vd_n4[1]);
-	assign hit_vdata = vd_or32 | ~vd_c1_n;
+	assign hit_vdata = ~(vd_n4[0] & vd_n4[1] & vd_c1_n);
 
 	/* Stage C1 payload registers without reset/flush/commit_valid gating */
 	integer si;

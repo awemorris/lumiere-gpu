@@ -266,11 +266,11 @@ module atg_su_tex #(
 	assign tx_last = last && q == lastq;
 
 	(* dont_touch = "true" *)
-	wire take_idle_a = !rst_p && take_idle;
+	wire take_idle_a = take_idle && en_post_tex1[10];
 	(* dont_touch = "true" *)
-	wire take_idle_b = !rst_p && take_idle;
+	wire take_idle_b = take_idle && en_post_tex1[11];
 	(* dont_touch = "true" *)
-	wire take_idle_c = !rst_p && take_idle;
+	wire take_idle_c = take_idle && en_post_tex1[12];
 
 	wire take_idle_b0 = (st_b == IDLE) && take_idle && en_post_tex1[4];
 	wire take_idle_b1 = (st_b == IDLE) && take_idle && en_post_tex1[5];

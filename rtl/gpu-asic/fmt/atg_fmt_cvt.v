@@ -80,41 +80,45 @@ module atg_fmt_cvt (
 		endcase
 	end
 
-	function [7:0] sel_byte16;
+	function [3:0] sel_nib16;
 		input [127:0] raw;
 		input [2:0]   off;
+		input         hi_nib;
 		input [3:0]   bpos;
-		case (bpos)
-		4'd0:  sel_byte16 = raw[8*0  + off*8 +: 8];
-		4'd1:  sel_byte16 = raw[8*1  + off*8 +: 8];
-		4'd2:  sel_byte16 = raw[8*2  + off*8 +: 8];
-		4'd3:  sel_byte16 = raw[8*3  + off*8 +: 8];
-		4'd4:  sel_byte16 = raw[8*4  + off*8 +: 8];
-		4'd5:  sel_byte16 = raw[8*5  + off*8 +: 8];
-		4'd6:  sel_byte16 = raw[8*6  + off*8 +: 8];
-		4'd7:  sel_byte16 = raw[8*7  + off*8 +: 8];
-		4'd8:  sel_byte16 = raw[8*8  + off*8 +: 8];
-		4'd9:  sel_byte16 = raw[8*9  + off*8 +: 8];
-		4'd10: sel_byte16 = raw[8*10 + off*8 +: 8];
-		4'd11: sel_byte16 = (off >= 3'd5) ? 8'd0 : raw[8*11 + off*8 +: 8];
-		4'd12: sel_byte16 = (off >= 3'd4) ? 8'd0 : raw[8*12 + off*8 +: 8];
-		4'd13: sel_byte16 = (off >= 3'd3) ? 8'd0 : raw[8*13 + off*8 +: 8];
-		4'd14: sel_byte16 = (off >= 3'd2) ? 8'd0 : raw[8*14 + off*8 +: 8];
-		default: sel_byte16 = (off >= 3'd1) ? 8'd0 : raw[127:120];
-		endcase
+		reg [3:0] b [0:15];
+		reg [3:0] m0, m1, m2, m3;
+		integer si;
+		begin
+			for (si = 0; si < 16; si = si + 1) begin
+				if (si + {29'd0, off} < 16)
+					b[si] = hi_nib ? raw[8*(si + {29'd0, off}) + 4 +: 4] : raw[8*(si + {29'd0, off}) +: 4];
+				else
+					b[si] = 4'd0;
+			end
+			m0 = bpos[1] ? (bpos[0] ? b[3]  : b[2])  : (bpos[0] ? b[1]  : b[0]);
+			m1 = bpos[1] ? (bpos[0] ? b[7]  : b[6])  : (bpos[0] ? b[5]  : b[4]);
+			m2 = bpos[1] ? (bpos[0] ? b[11] : b[10]) : (bpos[0] ? b[9]  : b[8]);
+			m3 = bpos[1] ? (bpos[0] ? b[15] : b[14]) : (bpos[0] ? b[13] : b[12]);
+			sel_nib16 = bpos[3] ? (bpos[2] ? m3 : m2) : (bpos[2] ? m1 : m0);
+		end
 	endfunction
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg cst0_0, cst0_1, cst0_2, cst0_3, cst0_k;
 	reg cval0_hi_one, cval0_lsb;
 	reg [7:1] cval0_st;
 	(* ram_style = "registers" *) reg [127:0] raw0;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi [0:4];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi_lo [0:4];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] pos0_hi_hi [0:4];
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] pos0_lo [0:10];
-	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] w0_packed, w0_uw_pa, w0_uw_pb;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] w0_packed;
+	reg [5:0] w0_uw;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty0_0, ty0_1, ty0_2, ty0_3, ty0_k;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty0_sn0, ty0_sn1, ty0_sn2, ty0_uw, ty0_snmin, ty0_he, ty0_x;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] k0_0, k0_w0, k0_w1, k0_w2, k0_w3, k0_uw_a0, k0_uw_a1, k0_uw_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] k0_0, k0_w0, k0_w1, k0_w2, k0_w3;
 	reg [4:0] e5e0;
+	wire [5:0] w_in = (i_k == 2'd0) ? i_inf[28:23] : (i_k == 2'd1) ? i_inf[41:36] :
+		(i_k == 2'd2) ? i_inf[54:49] : i_inf[67:62];
+	assign u_wm1_nc = 1'b0;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			cst0_0 <= 1'b0;
@@ -126,13 +130,14 @@ module atg_fmt_cvt (
 			cval0_lsb <= 1'b0;
 			cval0_st <= 7'd0;
 			raw0 <= 128'd0;
-			for (i = 0; i < 5; i = i + 1)
-				pos0_hi[i] <= 4'd0;
+			for (i = 0; i < 5; i = i + 1) begin
+				pos0_hi_lo[i] <= 4'd0;
+				pos0_hi_hi[i] <= 4'd0;
+			end
 			for (i = 0; i < 11; i = i + 1)
 				pos0_lo[i] <= 3'd0;
 			w0_packed <= 24'd0;
-			w0_uw_pa  <= 24'd0;
-			w0_uw_pb  <= 24'd0;
+			w0_uw <= 6'd0;
 			ty0_0 <= 3'd0;
 			ty0_1 <= 3'd0;
 			ty0_2 <= 3'd0;
@@ -150,9 +155,6 @@ module atg_fmt_cvt (
 			k0_w1 <= 2'd0;
 			k0_w2 <= 2'd0;
 			k0_w3 <= 2'd0;
-			k0_uw_a0 <= 2'd0;
-			k0_uw_a1 <= 2'd0;
-			k0_uw_b  <= 2'd0;
 			e5e0 <= 5'd0;
 		end else begin
 			cst0_0 <= cst_u1;
@@ -164,13 +166,14 @@ module atg_fmt_cvt (
 			cval0_lsb <= cval_u1[0];
 			cval0_st <= cval_u1[7:1];
 			raw0 <= i_raw;
-			for (i = 0; i < 5; i = i + 1)
-				pos0_hi[i] <= pos[6:3];
+			for (i = 0; i < 5; i = i + 1) begin
+				pos0_hi_lo[i] <= pos[6:3];
+				pos0_hi_hi[i] <= pos[6:3];
+			end
 			for (i = 0; i < 11; i = i + 1)
 				pos0_lo[i] <= pos[2:0];
 			w0_packed <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
-			w0_uw_pa  <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
-			w0_uw_pb  <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
+			w0_uw <= w_in;
 			ty0_0 <= ty;
 			ty0_1 <= ty;
 			ty0_2 <= ty;
@@ -188,9 +191,6 @@ module atg_fmt_cvt (
 			k0_w1 <= i_k;
 			k0_w2 <= i_k;
 			k0_w3 <= i_k;
-			k0_uw_a0 <= i_k;
-			k0_uw_a1 <= i_k;
-			k0_uw_b  <= i_k;
 			e5e0 <= i_raw[31:27];
 		end
 	end
@@ -200,17 +200,12 @@ module atg_fmt_cvt (
 	wire [5:0] w0_1 = (k0_w1 == 2'd0) ? w0_packed[5:0] : (k0_w1 == 2'd1) ? w0_packed[11:6] : (k0_w1 == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
 	wire [5:0] w0_2 = (k0_w2 == 2'd0) ? w0_packed[5:0] : (k0_w2 == 2'd1) ? w0_packed[11:6] : (k0_w2 == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
 	wire [5:0] w0_3  = (k0_w3   == 2'd0) ? w0_packed[5:0] : (k0_w3   == 2'd1) ? w0_packed[11:6] : (k0_w3   == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
-	wire [5:0] w0_uwa = {
-		(k0_uw_a1 == 2'd0) ? w0_uw_pa[5:3] : (k0_uw_a1 == 2'd1) ? w0_uw_pa[11:9] : (k0_uw_a1 == 2'd2) ? w0_uw_pa[17:15] : w0_uw_pa[23:21],
-		(k0_uw_a0 == 2'd0) ? w0_uw_pa[2:0] : (k0_uw_a0 == 2'd1) ? w0_uw_pa[8:6]  : (k0_uw_a0 == 2'd2) ? w0_uw_pa[14:12] : w0_uw_pa[20:18]
-	};
-	wire [5:0] w0_uwb = (k0_uw_b == 2'd0) ? w0_uw_pb[5:0] : (k0_uw_b == 2'd1) ? w0_uw_pb[11:6] : (k0_uw_b == 2'd2) ? w0_uw_pb[17:12] : w0_uw_pb[23:18];
 	wire [39:0] raw0_win = {
-		sel_byte16(raw0, 3'd4, pos0_hi[4]),
-		sel_byte16(raw0, 3'd3, pos0_hi[3]),
-		sel_byte16(raw0, 3'd2, pos0_hi[2]),
-		sel_byte16(raw0, 3'd1, pos0_hi[1]),
-		sel_byte16(raw0, 3'd0, pos0_hi[0])
+		sel_nib16(raw0, 3'd4, 1'b1, pos0_hi_hi[4]), sel_nib16(raw0, 3'd4, 1'b0, pos0_hi_lo[4]),
+		sel_nib16(raw0, 3'd3, 1'b1, pos0_hi_hi[3]), sel_nib16(raw0, 3'd3, 1'b0, pos0_hi_lo[3]),
+		sel_nib16(raw0, 3'd2, 1'b1, pos0_hi_hi[2]), sel_nib16(raw0, 3'd2, 1'b0, pos0_hi_lo[2]),
+		sel_nib16(raw0, 3'd1, 1'b1, pos0_hi_hi[1]), sel_nib16(raw0, 3'd1, 1'b0, pos0_hi_lo[1]),
+		sel_nib16(raw0, 3'd0, 1'b1, pos0_hi_hi[0]), sel_nib16(raw0, 3'd0, 1'b0, pos0_hi_lo[0])
 	};
 	wire [31:0] fsel_w;
 	genvar gf;
@@ -239,25 +234,33 @@ module atg_fmt_cvt (
 	wire [15:0] msk_u1_lo = {msk_u1_1, msk_u1_0};
 	wire [15:0] msk_u1_hi = {msk_u1_3, msk_u1_2};
 
-	wire [5:0] wm1_u1;
-	am_sub #(.W(6)) u_wm1_stage1 (.a(w0_uwa), .b(6'd1), .bi(1'b0), .d(wm1_u1), .bo(u_wm1_nc));
-	wire [5:0] uw_u1 = (ty0_uw == ATG_FMT_SNORM) ? wm1_u1 : (ty0_uw == ATG_FMT_SRGB) ? 6'd8 : w0_uwb;
-	reg [3:0] uw_code_u1;
-	always @(*)
-		case (uw_u1)
-		6'd1: uw_code_u1 = 4'd1;
-		6'd2: uw_code_u1 = 4'd2;
-		6'd4: uw_code_u1 = 4'd3;
-		6'd5: uw_code_u1 = 4'd4;
-		6'd6: uw_code_u1 = 4'd5;
-		6'd7: uw_code_u1 = 4'd6;
-		6'd8: uw_code_u1 = 4'd7;
-		6'd10: uw_code_u1 = 4'd8;
-		6'd11: uw_code_u1 = 4'd9;
-		6'd15: uw_code_u1 = 4'd10;
-		6'd16: uw_code_u1 = 4'd11;
-		default: uw_code_u1 = 4'd0;
-		endcase
+	wire is_sn_uw = (ty0_uw == ATG_FMT_SNORM);
+	wire is_sr_uw = (ty0_uw == ATG_FMT_SRGB);
+	wire [3:0] uw_code_sn =
+		({4{w0_uw == 6'd2}}  & 4'd1)  |
+		({4{w0_uw == 6'd3}}  & 4'd2)  |
+		({4{w0_uw == 6'd5}}  & 4'd3)  |
+		({4{w0_uw == 6'd6}}  & 4'd4)  |
+		({4{w0_uw == 6'd7}}  & 4'd5)  |
+		({4{w0_uw == 6'd8}}  & 4'd6)  |
+		({4{w0_uw == 6'd9}}  & 4'd7)  |
+		({4{w0_uw == 6'd11}} & 4'd8)  |
+		({4{w0_uw == 6'd12}} & 4'd9)  |
+		({4{w0_uw == 6'd16}} & 4'd10) |
+		({4{w0_uw == 6'd17}} & 4'd11);
+	wire [3:0] uw_code_un =
+		({4{w0_uw == 6'd1}}  & 4'd1)  |
+		({4{w0_uw == 6'd2}}  & 4'd2)  |
+		({4{w0_uw == 6'd4}}  & 4'd3)  |
+		({4{w0_uw == 6'd5}}  & 4'd4)  |
+		({4{w0_uw == 6'd6}}  & 4'd5)  |
+		({4{w0_uw == 6'd7}}  & 4'd6)  |
+		({4{w0_uw == 6'd8}}  & 4'd7)  |
+		({4{w0_uw == 6'd10}} & 4'd8)  |
+		({4{w0_uw == 6'd11}} & 4'd9)  |
+		({4{w0_uw == 6'd15}} & 4'd10) |
+		({4{w0_uw == 6'd16}} & 4'd11);
+	wire [3:0] uw_code_u1 = is_sr_uw ? 4'd7 : is_sn_uw ? uw_code_sn : uw_code_un;
 	reg [3:0] uw_code1;
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg cst1_0_lo, cst1_0_hi, cst1_1_lo, cst1_1_hi, cst1_2_lo, cst1_2_hi, cst1_3_lo, cst1_3_hi, cst1_k;
@@ -270,7 +273,7 @@ module atg_fmt_cvt (
 	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] w1_ctrl_b_lo0, w1_ctrl_b_lo1, w1_ctrl_b_hi0, w1_ctrl_b_hi1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] w1_ctrl_b_lo0_hi, w1_ctrl_b_lo1_hi, w1_ctrl_b_hi0_hi, w1_ctrl_b_hi1_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty1_0, ty1_1, ty1_2, ty1_3, ty1_k;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty1_sn0, ty1_sn1, ty1_sn2, ty1_uw, ty1_snmin, ty1_he, ty1_x;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] ty1_sn0, ty1_sn1, ty1_sn2, ty1_snmin, ty1_he, ty1_x;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] k1_0, k1_1, k1_2, k1_3;
 	reg [4:0] e5e1;
 	always @(posedge clk or posedge rst_sync) begin
@@ -307,7 +310,6 @@ module atg_fmt_cvt (
 			ty1_sn0 <= 3'd0;
 			ty1_sn1 <= 3'd0;
 			ty1_sn2 <= 3'd0;
-			ty1_uw <= 3'd0;
 			ty1_snmin <= 3'd0;
 			ty1_he <= 3'd0;
 			ty1_x <= 3'd0;
@@ -350,7 +352,6 @@ module atg_fmt_cvt (
 			ty1_sn0 <= ty0_sn0;
 			ty1_sn1 <= ty0_sn1;
 			ty1_sn2 <= ty0_sn2;
-			ty1_uw <= ty0_uw;
 			ty1_snmin <= ty0_snmin;
 			ty1_he <= ty0_he;
 			ty1_x <= ty0_x;
@@ -370,9 +371,24 @@ module atg_fmt_cvt (
 	wire neg_0 = w8_a ? fld1_lo_a[7] : fld1_lo_a[15];
 	wire neg_1 = w8_b ? fld1_lo_b[7] : fld1_lo_b[15];
 	wire neg_reg = w8_r ? fld1_lo_b[7] : fld1_lo_b[15];
-	wire [15:0] n16;
-
-	am_sub #(.W(16)) u_neg (.a(16'd0), .b(fld1_lo_a), .bi(1'b0), .d(n16), .bo(u_neg_nc));
+	wire [3:0] n16_0, n16_1_0, n16_2_0, n16_3_0;
+	wire u_neg_b0, u_neg_nc10, u_neg_nc20, u_neg_nc30;
+	am_sub #(.W(4)) u_neg_0  (.a(4'd0), .b(fld1_lo_a[3:0]),   .bi(1'b0), .d(n16_0),   .bo(u_neg_b0));
+	am_sub #(.W(4)) u_neg_10 (.a(4'd0), .b(fld1_lo_a[7:4]),   .bi(1'b0), .d(n16_1_0), .bo(u_neg_nc10));
+	am_sub #(.W(4)) u_neg_20 (.a(4'd0), .b(fld1_lo_a[11:8]),  .bi(1'b0), .d(n16_2_0), .bo(u_neg_nc20));
+	am_sub #(.W(4)) u_neg_30 (.a(4'd0), .b(fld1_lo_a[15:12]), .bi(1'b0), .d(n16_3_0), .bo(u_neg_nc30));
+	wire [3:0] n16_1_1 = ~fld1_lo_a[7:4];
+	wire [3:0] n16_2_1 = ~fld1_lo_a[11:8];
+	wire [3:0] n16_3_1 = ~fld1_lo_a[15:12];
+	wire nz_7_0  = |fld1_lo_a[7:0];
+	wire nz_11_0 = |fld1_lo_a[11:0];
+	wire [15:0] n16 = {
+		nz_11_0  ? n16_3_1 : n16_3_0,
+		nz_7_0   ? n16_2_1 : n16_2_0,
+		u_neg_b0 ? n16_1_1 : n16_1_0,
+		n16_0
+	};
+	assign u_neg_nc = u_neg_nc10 & u_neg_nc20 & u_neg_nc30;
 
 	wire sn_neg_lo = (ty1_sn0 == ATG_FMT_SNORM) && neg_0;
 	wire sn_neg_hi = (ty1_sn1 == ATG_FMT_SNORM) && neg_0;
@@ -383,9 +399,11 @@ module atg_fmt_cvt (
 
 	wire snmin = sn_min && (w8_a ? (fld1_lo_a[7:0] == 8'h80) : (fld1_lo_a == 16'h8000));
 	/* Compute UNORM/SNORM magnitude uc_u2 in U2 so R2 replicates uc2 FFs cleanly */
+	wire take_neg_hi  = sn_1 && neg_1 && !w8_b;
+	wire take_zero_hi = sn_1 && neg_1 && w8_b;
 	wire [3:0] uc_u2_0l = sn_neg_lo ? n16[3:0] : fld1_lo_a[3:0];
 	wire [3:0] uc_u2_0h = sn_neg_hi ? n16[7:4] : fld1_lo_a[7:4];
-	wire [7:0] uc_u2_1  = sn_1 ? (neg_1 ? (w8_b ? 8'd0 : n16[15:8]) : fld1_lo_a[15:8]) : fld1_lo_a[15:8];
+	wire [7:0] uc_u2_1  = take_zero_hi ? 8'd0 : take_neg_hi ? n16[15:8] : fld1_lo_a[15:8];
 	wire [7:0] uc_u2_2  = sn_2 ? 8'd0 : fld1_hi[7:0];
 	wire [23:0] uc_u2   = {uc_u2_2, uc_u2_1, uc_u2_0h, uc_u2_0l};
 
@@ -639,7 +657,7 @@ module atg_fmt_cvt (
 	reg neg3, snmin3, hs3;
 	reg [4:0] he3;
 	reg [9:0] x3;
-	reg [3:0] hlz3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] hlz3_a0, hlz3_a1, hlz3_b, hlz3_c;
 	reg [7:0] e5b3;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -656,7 +674,10 @@ module atg_fmt_cvt (
 			hs3 <= 1'b0;
 			he3 <= 5'd0;
 			x3 <= 10'd0;
-			hlz3 <= 4'd0;
+			hlz3_a0 <= 4'd0;
+			hlz3_a1 <= 4'd0;
+			hlz3_b <= 4'd0;
+			hlz3_c <= 4'd0;
 			e5b3 <= 8'd0;
 		end else begin
 			kind3 <= kind2;
@@ -672,7 +693,10 @@ module atg_fmt_cvt (
 			hs3 <= hs2;
 			he3 <= he2;
 			x3 <= x2;
-			hlz3 <= hlz_u3;
+			hlz3_a0 <= hlz_u3;
+			hlz3_a1 <= hlz_u3;
+			hlz3_b <= hlz_u3;
+			hlz3_c <= hlz_u3;
 			e5b3 <= e5b2;
 		end
 	end
@@ -704,12 +728,15 @@ module atg_fmt_cvt (
 	wire [9:0] fsh_u3b;
 	wire [7:0] hexp_u3b, hden_u3b, e5x_u3b;
 	wire [3:0] hden_lo4_u3b;
-	am_shift #(.W(10), .SW(4)) u_hf (.a(x3), .amt(hlz3), .left(1'b1), .arith(1'b0), .y(fsh_u3b));
-	am_sub #(.W(4)) u_hden_lo (.a(4'd0), .b(hlz3), .bi(1'b0), .d(hden_lo4_u3b), .bo(u_hden_nc));
+	wire [9:0] fsh_u3b_lo, fsh_u3b_hi;
+	am_shift #(.W(10), .SW(4)) u_hf_lo (.a(x3), .amt(hlz3_a0), .left(1'b1), .arith(1'b0), .y(fsh_u3b_lo));
+	am_shift #(.W(10), .SW(4)) u_hf_hi (.a(x3), .amt(hlz3_a1), .left(1'b1), .arith(1'b0), .y(fsh_u3b_hi));
+	assign fsh_u3b = {fsh_u3b_hi[9:5], fsh_u3b_lo[4:0]};
+	am_sub #(.W(4)) u_hden_lo (.a(4'd0), .b(hlz3_b), .bi(1'b0), .d(hden_lo4_u3b), .bo(u_hden_nc));
 	assign hexp_u3b = {he3[4], {3{~he3[4]}}, he3[3:0]};
-	assign hden_u3b = (hlz3 == 4'd0) ? 8'd112 : {4'b0110, hden_lo4_u3b};
+	assign hden_u3b = (hlz3_b == 4'd0) ? 8'd112 : {4'b0110, hden_lo4_u3b};
 	assign u_hexp_nc = 1'b0;
-	am_sub #(.W(8)) u_e5x (.a(e5b3), .b({4'd0, hlz3}), .bi(1'b0), .d(e5x_u3b), .bo(u_e5x_nc));
+	am_sub #(.W(8)) u_e5x (.a(e5b3), .b({4'd0, hlz3_c}), .bi(1'b0), .d(e5x_u3b), .bo(u_e5x_nc));
 
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] kind3b_0, kind3b_1, kind3b_2, kind3b_3, kind3b_e5_e, kind3b_e5_f0, kind3b_e5_f1, kind3b_out;
 	(* keep = "true" *) reg [7:0] dir3b_0, dir3b_1, dir3b_2, dir3b_3;

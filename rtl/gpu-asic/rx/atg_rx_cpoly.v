@@ -934,7 +934,7 @@ module atg_rx_cpoly (
 			r_fa_d_last_rep <= 4'd0;
 			r_st_dw_rep <= 4'd0; r_st_iw_rep <= 4'd0;
 			r_st_iop_op <= 6'd0;
-			r_ld_we_s1 <= 14'd0; r_ld_half_s1 <= 14'd0;
+			r_ld_we_s1 <= 14'd0; r_ld_half_s1 <= 14'd0; r_half_rd_ld <= 14'd0;
 			r_st_cut_en_src0 <= 1'b0; r_st_cut_en_src1 <= 1'b0;
 		end else begin
 			r_st_dop_a     <= {8{st_dop_nxt_a}};
@@ -1164,11 +1164,36 @@ module atg_rx_cpoly (
 		end
 	end
 
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			n <= 4'd0;
+			line <= 1'b0;
+		end else begin
+			case (st)
+			S_IDLE: begin
+				if (cmd_valid_b[0] && cmd_first) begin
+					n <= ld_n;
+					line <= ld_line;
+				end
+			end
+			S_DEC: begin
+				if (r_dec_step_v[3] && (r_all_in_v[0] || r_none_in_v[0]) && r_none_in_v[0])
+					n <= 4'd0;
+			end
+			S_CUT: begin
+				if (!r_cdone_d[8] && !r_cdone_d[9] && r_cut_end)
+					n <= m;
+			end
+			default: ;
+			endcase
+		end
+	end
+
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			st <= S_IDLE;
 			half <= 1'b0; r_half_b <= 4'd0;
-			n <= 4'd0; n_out <= 4'd0; line <= 1'b0;
+			n_out <= 4'd0;
 			plane <= 3'd0; r_plane_c[5:0] <= 6'd0;
 			r_d_last <= 1'b0; r_d_last_a <= 1'b0;
 			done <= 1'b0;
@@ -1180,10 +1205,6 @@ module atg_rx_cpoly (
 				if (cmd_valid_b[0]) begin
 					st <= S_DFETCH;
 					r_plane_c[5:0] <= {2{cmd_plane}};
-					if (cmd_first) begin
-						n <= ld_n;
-						line <= ld_line;
-					end
 				end
 			end
 			S_DFETCH: begin
@@ -1207,7 +1228,6 @@ module atg_rx_cpoly (
 					if (r_all_in_v[0] || r_none_in_v[0]) begin
 						done <= 1'b1;
 						n_out <= r_none_in_v[0] ? 4'd0 : n;
-						if (r_none_in_v[0]) n <= 4'd0;
 						st <= S_IDLE;
 					end else begin
 						st <= S_CUT;
@@ -1217,7 +1237,7 @@ module atg_rx_cpoly (
 				if (!r_cdone_d[8] && !r_cdone_d[9]) begin
 					if (r_cut_end) begin
 						half <= !half; r_half_b <= ~r_half_b;
-						n <= m; n_out <= m; done <= 1'b1;
+						n_out <= m; done <= 1'b1;
 						st <= S_IDLE;
 					end else if (r_cdone_e != 2'd0 && r_xing_ok[0]) begin
 						st <= S_IOP;

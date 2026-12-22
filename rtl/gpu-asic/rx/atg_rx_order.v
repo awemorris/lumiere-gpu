@@ -33,13 +33,21 @@ module atg_rx_order (
 	assign ord_valid = sq_req;
 	assign ord_seq = cnt;
 
-	(* keep = "true" *) wire rst_n_inv = !rst_n;
+	wire en_n0 = sq_req;
+	wire en_n1 = en_n0 && (&cnt[3:0]);
+	wire en_n2 = en_n1 && (&cnt[7:4]);
+	wire en_n3 = en_n2 && (&cnt[11:8]);
 
-	always @(posedge clk or posedge rst_n_inv)
-		if (rst_n_inv)
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			cnt <= 16'd0;
-		else if (sq_req)
-			cnt <= cnt1;
+		end else begin
+			if (en_n0) cnt[3:0]   <= cnt1[3:0];
+			if (en_n1) cnt[7:4]   <= cnt1[7:4];
+			if (en_n2) cnt[11:8]  <= cnt1[11:8];
+			if (en_n3) cnt[15:12] <= cnt1[15:12];
+		end
+	end
 endmodule
 
 `default_nettype wire

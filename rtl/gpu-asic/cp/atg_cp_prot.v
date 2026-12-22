@@ -227,14 +227,22 @@ module atg_cp_prot #(
 				map_v_b[gsi][u_tag[4:0]];
 		end
 	endgenerate
-	wire [5:0] w_old_raw0 = sw_map_d_8[sw_tag_hi_rep[2:0]];
-	wire [5:0] w_old_raw1 = sw_map_d_8[sw_tag_hi_b0];
+	wire [5:0] w_old_raw0 =
+		({6{sw_tag_hi_oh0_r[0]}} & sw_map_d_8[0]) | ({6{sw_tag_hi_oh0_r[1]}} & sw_map_d_8[1]) |
+		({6{sw_tag_hi_oh0_r[2]}} & sw_map_d_8[2]) | ({6{sw_tag_hi_oh0_r[3]}} & sw_map_d_8[3]) |
+		({6{sw_tag_hi_oh0_r[4]}} & sw_map_d_8[4]) | ({6{sw_tag_hi_oh0_r[5]}} & sw_map_d_8[5]) |
+		({6{sw_tag_hi_oh0_r[6]}} & sw_map_d_8[6]) | ({6{sw_tag_hi_oh0_r[7]}} & sw_map_d_8[7]);
+	wire [5:0] w_old_raw1 =
+		({6{sw_tag_hi_oh1_r[0]}} & sw_map_d_8[0]) | ({6{sw_tag_hi_oh1_r[1]}} & sw_map_d_8[1]) |
+		({6{sw_tag_hi_oh1_r[2]}} & sw_map_d_8[2]) | ({6{sw_tag_hi_oh1_r[3]}} & sw_map_d_8[3]) |
+		({6{sw_tag_hi_oh1_r[4]}} & sw_map_d_8[4]) | ({6{sw_tag_hi_oh1_r[5]}} & sw_map_d_8[5]) |
+		({6{sw_tag_hi_oh1_r[6]}} & sw_map_d_8[6]) | ({6{sw_tag_hi_oh1_r[7]}} & sw_map_d_8[7]);
 	wire [5:0] w_old_raw2 = sw_map_d_8[sw_tag_hi_b1];
 	wire [5:0] w_old_raw3 = sw_map_d_8[sw_tag_hi_b2];
 	wire [5:0] w_old_raw4 = sw_map_d_8[sw_tag_hi_b3];
 	wire [5:0] w_old_raw5 = sw_map_d_8[sw_tag_hi_b4];
-	wire sw_mv_w0 = sw_mv_q0_r[sw_tag_hi_rep[2:0]];
-	wire sw_mv_w1 = sw_mv_q0_r[sw_tag_hi_b0];
+	wire sw_mv_w0 = |(sw_mv_q0_r & sw_tag_hi_oh0_r);
+	wire sw_mv_w1 = |(sw_mv_q0_r & sw_tag_hi_oh1_r);
 	wire sw_mv_w2 = sw_mv_q1_r[sw_tag_hi_b1];
 	wire sw_mv_w3 = sw_mv_q1_r[sw_tag_hi_b2];
 	wire sw_mv_w4 = sw_mv_q1_r[sw_tag_hi_b4];
@@ -243,7 +251,14 @@ module atg_cp_prot #(
 	wire sw_slot_nz_w2 = (sw_slot_fc_r != 6'd0);
 	wire sw_slot_nz_w3 = (sw_slot_sw_r != 6'd0);
 	wire [5:0] w_old = sw_mv_w0 ? w_old_raw0 : 6'd0;
-	wire slot_gone = sw_go_r0 && sw_mv_w1 && (w_old_raw1 != 6'd0) && (w_old_raw1 != sw_slot_sw0_r);
+	wire [7:0] sw_gone_cand_w;
+	genvar gsg;
+	generate
+		for (gsg = 0; gsg < 8; gsg = gsg + 1) begin : g_sw_gone
+			assign sw_gone_cand_w[gsg] = (sw_map_d_8[gsg] != 6'd0) && (sw_map_d_8[gsg] != sw_slot_sw0_r);
+		end
+	endgenerate
+	wire slot_gone = sw_go_r0 && sw_mv_w1 && sw_gone_cand_w[sw_tag_hi_b0];
 
 	/* n_slots + 1 or - 1 in parallel with w_old (registered sw_mv_q*_r cuts depth <= 11). */
 	wire ns_hit = sw_mv_w0 && (w_old_raw1 != 6'd0);
@@ -391,6 +406,10 @@ module atg_cp_prot #(
 			sw_tag_hi_rep <= {2'b00, w_tag[7:5], w_tag[7:5]};
 			sw_tag_hi_b0 <= w_tag[7:5]; sw_tag_hi_b1 <= w_tag[7:5]; sw_tag_hi_b2 <= w_tag[7:5];
 			sw_tag_hi_b3 <= w_tag[7:5]; sw_tag_hi_b4 <= w_tag[7:5]; sw_tag_hi_b5 <= w_tag[7:5];
+			for (fi = 0; fi < 8; fi = fi + 1) begin
+				sw_tag_hi_oh0_r[fi] <= (w_tag[7:5] == fi[2:0]);
+				sw_tag_hi_oh1_r[fi] <= (w_tag[7:5] == fi[2:0]);
+			end
 			fc_tag_v_hi_r  <= {8{fault_clear_tag[4]}};
 			fc_tag_v_hi_b  <= fault_clear_tag[7:5];
 			sw_mv_q0_r     <= sw_mv_cur_8;
@@ -1112,9 +1131,13 @@ module atg_cp_prot #(
 
 	wire [63:0] active_slot_vec = {tag_v[63:1] & ~slot_faulted[63:1], 1'b0};
 	wire [3:0] ac_s1 [0:7];
+	reg  [3:0] ac_s1_r [0:7];
 	wire [4:0] ac_s2 [0:3];
+	reg  [4:0] ac_s2_r [0:3];
 	wire [5:0] ac_s3 [0:1];
-	wire [6:0] active_sess_cnt;
+	reg  [5:0] ac_s3_r [0:1];
+	wire [6:0] active_sess_cnt_w;
+	reg  [6:0] active_sess_cnt_r;
 	wire [7:0] ac_co1;
 	wire [3:0] ac_co2;
 	wire [1:0] ac_co3;
@@ -1126,18 +1149,36 @@ module atg_cp_prot #(
 				.b({1'b0, pop4(active_slot_vec[gac*8 + 4 +: 4])}), .ci(1'b0), .s(ac_s1[gac]), .co(ac_co1[gac]));
 		end
 		for (gac = 0; gac < 4; gac = gac + 1) begin : g_ac2
-			am_add #(.W(5)) u_ac2 (.a({1'b0, ac_s1[2*gac]}), .b({1'b0, ac_s1[2*gac+1]}), .ci(1'b0), .s(ac_s2[gac]), .co(ac_co2[gac]));
+			am_add #(.W(5)) u_ac2 (.a({1'b0, ac_s1_r[2*gac]}), .b({1'b0, ac_s1_r[2*gac+1]}), .ci(1'b0), .s(ac_s2[gac]), .co(ac_co2[gac]));
 		end
 		for (gac = 0; gac < 2; gac = gac + 1) begin : g_ac3
-			am_add #(.W(6)) u_ac3 (.a({1'b0, ac_s2[2*gac]}), .b({1'b0, ac_s2[2*gac+1]}), .ci(1'b0), .s(ac_s3[gac]), .co(ac_co3[gac]));
+			am_add #(.W(6)) u_ac3 (.a({1'b0, ac_s2_r[2*gac]}), .b({1'b0, ac_s2_r[2*gac+1]}), .ci(1'b0), .s(ac_s3[gac]), .co(ac_co3[gac]));
 		end
 	endgenerate
-	am_add #(.W(7)) u_ac4 (.a({1'b0, ac_s3[0]}), .b({1'b0, ac_s3[1]}), .ci(1'b0), .s(active_sess_cnt), .co(ac_co4));
+	am_add #(.W(7)) u_ac4 (.a({1'b0, ac_s3_r[0]}), .b({1'b0, ac_s3_r[1]}), .ci(1'b0), .s(active_sess_cnt_w), .co(ac_co4));
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ac_s1_r[0] <= 4'd0; ac_s1_r[1] <= 4'd0; ac_s1_r[2] <= 4'd0; ac_s1_r[3] <= 4'd0;
+			ac_s1_r[4] <= 4'd0; ac_s1_r[5] <= 4'd0; ac_s1_r[6] <= 4'd0; ac_s1_r[7] <= 4'd0;
+			ac_s2_r[0] <= 5'd0; ac_s2_r[1] <= 5'd0;
+			ac_s2_r[2] <= 5'd0; ac_s2_r[3] <= 5'd0;
+			ac_s3_r[0] <= 6'd0; ac_s3_r[1] <= 6'd0;
+			active_sess_cnt_r <= 7'd0;
+		end else begin
+			ac_s1_r[0] <= ac_s1[0]; ac_s1_r[1] <= ac_s1[1]; ac_s1_r[2] <= ac_s1[2]; ac_s1_r[3] <= ac_s1[3];
+			ac_s1_r[4] <= ac_s1[4]; ac_s1_r[5] <= ac_s1[5]; ac_s1_r[6] <= ac_s1[6]; ac_s1_r[7] <= ac_s1[7];
+			ac_s2_r[0] <= ac_s2[0]; ac_s2_r[1] <= ac_s2[1];
+			ac_s2_r[2] <= ac_s2[2]; ac_s2_r[3] <= ac_s2[3];
+			ac_s3_r[0] <= ac_s3[0]; ac_s3_r[1] <= ac_s3[1];
+			active_sess_cnt_r <= active_sess_cnt_w;
+		end
+	end
 
 	always @(*) begin
 		hcr_rdata = 32'd0;
 		case (hcr_ridx)
-		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {25'd0, active_sess_cnt};
+		HCR_IDX_SESSION_ACTIVE: hcr_rdata = {25'd0, active_sess_cnt_r};
 		I_CAPS:     hcr_rdata = {GRANTS, 8'd12, SLOTS};
 		I_TBYTES:   hcr_rdata = (|tbytes_ext[63:32]) ? 32'hFFFFFFFF : tbytes_ext[31:0];
 		I_TABLE_LO: hcr_rdata = {tbase_lo_r, 11'd0, prot_en_r};

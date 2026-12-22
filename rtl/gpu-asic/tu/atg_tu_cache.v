@@ -211,10 +211,21 @@ module atg_tu_cache #(
 
 	/* Registered per-slot controls in LANE_FETCH (1 cycle before LANE_EXTRACT) */
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg braw_c_lo0, braw_c_lo1, braw_c_hi0, braw_c_hi1, braw_c_hi2, braw_c_hi3;
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [WW-1:0] f_pw_b0_q [0:3];
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [WW-1:0] f_pw_b1_q [0:3];
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [WW-1:0] f_pw_b2_q [0:3];
-	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [WW-1:0] f_pw_b3_q [0:3];
+	localparam integer NW_LINE = 1 << WW;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [NW_LINE-1:0] f_pw_b0_1h [0:3];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [NW_LINE-1:0] f_pw_b1_1h [0:3];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [NW_LINE-1:0] f_pw_b2_1h [0:3];
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [NW_LINE-1:0] f_pw_b3_1h [0:3];
+
+	function [NW_LINE-1:0] dec_pw_1h;
+		input [WW-1:0] idx;
+		integer dk;
+		begin
+			dec_pw_1h = {NW_LINE{1'b0}};
+			for (dk = 0; dk < NW_LINE; dk = dk + 1)
+				if (idx == dk[WW-1:0]) dec_pw_1h[dk] = 1'b1;
+		end
+	endfunction
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]    f_b0_sel_lo_q [0:3], f_b0_sel_hi_q [0:3];
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg          f_b1_sel_q [0:3], f_b1_zero_q [0:3], f_b23_zero_q [0:3];
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [1:0]    f_pb_q    [0:3];
@@ -345,10 +356,21 @@ module atg_tu_cache #(
 	genvar gt;
 	generate
 	for (gt = 0; gt < 4; gt = gt + 1) begin : g_tex_slot
-		wire [7:0] wd_b0 = slot_line_arr[gt][{f_pw_b0_q[gt], 5'd0}  +: 8];
-		wire [7:0] wd_b1 = slot_line_arr[gt][{f_pw_b1_q[gt], 5'd8}  +: 8];
-		wire [7:0] wd_b2 = slot_line_arr[gt][{f_pw_b2_q[gt], 5'd16} +: 8];
-		wire [7:0] wd_b3 = slot_line_arr[gt][{f_pw_b3_q[gt], 5'd24} +: 8];
+		wire [7:0] wd_b0, wd_b1, wd_b2, wd_b3;
+		genvar gbk, gwk;
+		for (gbk = 0; gbk < 8; gbk = gbk + 1) begin : g_wdb
+			wire [NW_LINE-1:0] m_b0, m_b1, m_b2, m_b3;
+			for (gwk = 0; gwk < NW_LINE; gwk = gwk + 1) begin : g_wdk
+				assign m_b0[gwk] = ~(f_pw_b0_1h[gt][gwk] & slot_line_arr[gt][gwk*32 + 0  + gbk]);
+				assign m_b1[gwk] = ~(f_pw_b1_1h[gt][gwk] & slot_line_arr[gt][gwk*32 + 8  + gbk]);
+				assign m_b2[gwk] = ~(f_pw_b2_1h[gt][gwk] & slot_line_arr[gt][gwk*32 + 16 + gbk]);
+				assign m_b3[gwk] = ~(f_pw_b3_1h[gt][gwk] & slot_line_arr[gt][gwk*32 + 24 + gbk]);
+			end
+			assign wd_b0[gbk] = ~(&m_b0);
+			assign wd_b1[gbk] = ~(&m_b1);
+			assign wd_b2[gbk] = ~(&m_b2);
+			assign wd_b3[gbk] = ~(&m_b3);
+		end
 		wire [3:0] tx_b0_lo = (f_b0_sel_lo_q[gt] == 2'd0) ? wd_b0[3:0] :
 		                      (f_b0_sel_lo_q[gt] == 2'd1) ? wd_b1[3:0] :
 		                      (f_b0_sel_lo_q[gt] == 2'd2) ? wd_b2[3:0] : wd_b3[3:0];
@@ -357,14 +379,32 @@ module atg_tu_cache #(
 		                      (f_b0_sel_hi_q[gt] == 2'd2) ? wd_b2[7:4] : wd_b3[7:4];
 		wire [7:0] tx_b0 = {tx_b0_hi, tx_b0_lo};
 		wire [7:0] tx_b1 = f_b1_sel_q[gt] ? wd_b3 : wd_b1;
-		assign tex_masked[gt][3:0]   = !f_use_q[gt][0] ? 4'd0 : f_pb_q[gt][0] ? f_braw_q[gt][3:0]   : tx_b0[3:0];
-		assign tex_masked[gt][7:4]   = !f_use_q[gt][1] ? 4'd0 : f_pb_q[gt][0] ? f_braw_q[gt][7:4]   : tx_b0[7:4];
-		assign tex_masked[gt][11:8]  = f_pb_q[gt][0] ? (f_use_q[gt][2] ? f_braw_q[gt][11:8]  : 4'd0) : f_b1_zero_q[gt]  ? 4'd0 : tx_b1[3:0];
-		assign tex_masked[gt][15:12] = f_pb_q[gt][0] ? (f_use_q[gt][3] ? f_braw_q[gt][15:12] : 4'd0) : f_b1_zero_q[gt]  ? 4'd0 : tx_b1[7:4];
-		assign tex_masked[gt][19:16] = f_pb_q[gt][1] ? (f_use_q[gt][4] ? f_braw_q[gt][19:16] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b2[3:0];
-		assign tex_masked[gt][23:20] = f_pb_q[gt][1] ? (f_use_q[gt][5] ? f_braw_q[gt][23:20] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b2[7:4];
-		assign tex_masked[gt][27:24] = f_pb_q[gt][1] ? (f_use_q[gt][6] ? f_braw_q[gt][27:24] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b3[3:0];
-		assign tex_masked[gt][31:28] = f_pb_q[gt][1] ? (f_use_q[gt][7] ? f_braw_q[gt][31:28] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b3[7:4];
+		wire [3:0] b0_lo_raw  = (f_use_q[gt][0] && f_pb_q[gt][0]) ? f_braw_q[gt][3:0]   : 4'd0;
+		wire [3:0] b0_hi_raw  = (f_use_q[gt][1] && f_pb_q[gt][0]) ? f_braw_q[gt][7:4]   : 4'd0;
+		wire [3:0] b1_lo_raw  = (f_use_q[gt][2] && f_pb_q[gt][0]) ? f_braw_q[gt][11:8]  : 4'd0;
+		wire [3:0] b1_hi_raw  = (f_use_q[gt][3] && f_pb_q[gt][0]) ? f_braw_q[gt][15:12] : 4'd0;
+		wire [3:0] b2_lo_raw  = (f_use_q[gt][4] && f_pb_q[gt][1]) ? f_braw_q[gt][19:16] : 4'd0;
+		wire [3:0] b2_hi_raw  = (f_use_q[gt][5] && f_pb_q[gt][1]) ? f_braw_q[gt][23:20] : 4'd0;
+		wire [3:0] b3_lo_raw  = (f_use_q[gt][6] && f_pb_q[gt][1]) ? f_braw_q[gt][27:24] : 4'd0;
+		wire [3:0] b3_hi_raw  = (f_use_q[gt][7] && f_pb_q[gt][1]) ? f_braw_q[gt][31:28] : 4'd0;
+
+		wire [3:0] b0_lo_en   = {4{f_use_q[gt][0] && !f_pb_q[gt][0]}};
+		wire [3:0] b0_hi_en   = {4{f_use_q[gt][1] && !f_pb_q[gt][0]}};
+		wire [3:0] b1_lo_en   = {4{!f_pb_q[gt][0] && !f_b1_zero_q[gt]}};
+		wire [3:0] b1_hi_en   = {4{!f_pb_q[gt][0] && !f_b1_zero_q[gt]}};
+		wire [3:0] b2_lo_en   = {4{!f_pb_q[gt][1] && !f_b23_zero_q[gt]}};
+		wire [3:0] b2_hi_en   = {4{!f_pb_q[gt][1] && !f_b23_zero_q[gt]}};
+		wire [3:0] b3_lo_en   = {4{!f_pb_q[gt][1] && !f_b23_zero_q[gt]}};
+		wire [3:0] b3_hi_en   = {4{!f_pb_q[gt][1] && !f_b23_zero_q[gt]}};
+
+		assign tex_masked[gt][3:0]   = b0_lo_raw | (b0_lo_en & tx_b0[3:0]);
+		assign tex_masked[gt][7:4]   = b0_hi_raw | (b0_hi_en & tx_b0[7:4]);
+		assign tex_masked[gt][11:8]  = b1_lo_raw | (b1_lo_en & tx_b1[3:0]);
+		assign tex_masked[gt][15:12] = b1_hi_raw | (b1_hi_en & tx_b1[7:4]);
+		assign tex_masked[gt][19:16] = b2_lo_raw | (b2_lo_en & wd_b2[3:0]);
+		assign tex_masked[gt][23:20] = b2_hi_raw | (b2_hi_en & wd_b2[7:4]);
+		assign tex_masked[gt][27:24] = b3_lo_raw | (b3_lo_en & wd_b3[3:0]);
+		assign tex_masked[gt][31:28] = b3_hi_raw | (b3_hi_en & wd_b3[7:4]);
 	end
 	endgenerate
 
@@ -912,8 +952,8 @@ module atg_tu_cache #(
 			end
 		end
 		if (lfetch_ce_f[0]) begin
-			f_pw_b0_q[0] <= rd_pw0_lo; f_pw_b1_q[0] <= rd_pw0_lo;
-			f_pw_b2_q[0] <= rd_pw0_hi; f_pw_b3_q[0] <= rd_pw0_hi;
+			f_pw_b0_1h[0] <= dec_pw_1h(rd_pw0_lo); f_pw_b1_1h[0] <= dec_pw_1h(rd_pw0_lo);
+			f_pw_b2_1h[0] <= dec_pw_1h(rd_pw0_hi); f_pw_b3_1h[0] <= dec_pw_1h(rd_pw0_hi);
 		end
 		if (lfetch_ce_f[1]) begin
 			f_pb_q[0]  <= {2{rd_border0}};
@@ -929,8 +969,8 @@ module atg_tu_cache #(
 			f_b23_zero_q[0]  <= !rd_use0 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
 		end
 		if (lfetch_ce_f[3]) begin
-			f_pw_b0_q[1] <= rd_pw1_lo; f_pw_b1_q[1] <= rd_pw1_lo;
-			f_pw_b2_q[1] <= rd_pw1_hi; f_pw_b3_q[1] <= rd_pw1_hi;
+			f_pw_b0_1h[1] <= dec_pw_1h(rd_pw1_lo); f_pw_b1_1h[1] <= dec_pw_1h(rd_pw1_lo);
+			f_pw_b2_1h[1] <= dec_pw_1h(rd_pw1_hi); f_pw_b3_1h[1] <= dec_pw_1h(rd_pw1_hi);
 		end
 		if (lfetch_ce_f[4]) begin
 			f_pb_q[1]  <= {2{rd_border1}};
@@ -946,8 +986,8 @@ module atg_tu_cache #(
 			f_b23_zero_q[1]  <= !rd_use1 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
 		end
 		if (lfetch_ce_f[6]) begin
-			f_pw_b0_q[2] <= rd_pw2_lo; f_pw_b1_q[2] <= rd_pw2_lo;
-			f_pw_b2_q[2] <= rd_pw2_hi; f_pw_b3_q[2] <= rd_pw2_hi;
+			f_pw_b0_1h[2] <= dec_pw_1h(rd_pw2_lo); f_pw_b1_1h[2] <= dec_pw_1h(rd_pw2_lo);
+			f_pw_b2_1h[2] <= dec_pw_1h(rd_pw2_hi); f_pw_b3_1h[2] <= dec_pw_1h(rd_pw2_hi);
 		end
 		if (lfetch_ce_f[7]) begin
 			f_pb_q[2]  <= {2{rd_border2}};
@@ -963,8 +1003,8 @@ module atg_tu_cache #(
 			f_b23_zero_q[2]  <= !rd_use2 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
 		end
 		if (lfetch_ce_f[9]) begin
-			f_pw_b0_q[3] <= rd_pw3_lo; f_pw_b1_q[3] <= rd_pw3_lo;
-			f_pw_b2_q[3] <= rd_pw3_hi; f_pw_b3_q[3] <= rd_pw3_hi;
+			f_pw_b0_1h[3] <= dec_pw_1h(rd_pw3_lo); f_pw_b1_1h[3] <= dec_pw_1h(rd_pw3_lo);
+			f_pw_b2_1h[3] <= dec_pw_1h(rd_pw3_hi); f_pw_b3_1h[3] <= dec_pw_1h(rd_pw3_hi);
 		end
 		if (lfetch_ce_f[10]) begin
 			f_pb_q[3]  <= {2{rd_border3}};

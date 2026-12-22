@@ -87,12 +87,34 @@ module atg_tu_desc (
 		input [31:0] img;
 		input [20:0] tf;
 		input [1:0] ra;
+		input [67:0] tf_i;
+		input [22:0] tf_ft;
 		/* verilator lint_off UNUSEDSIGNAL */
 		reg [12:0] c;	/* the size, legacy and block bits */
+		reg [3:0] tf_l;
+		reg [7:0] tf_v;
+		reg [1:0] tf_lc;
+		reg [2:0] tf_p;
+		reg tf_s;
 		/* verilator lint_on UNUSEDSIGNAL */
 		reg tl;
 		begin
-			c = tu_fcls(tf, img[GHCI_IMG_FMT +: 4]);
+			tf_l = img[GHCI_IMG_FMT +: 4];
+			tf_v = tf[7:0];
+			tf_lc = tf_l[3:2] != 2'd0 ? 2'd0 : tf_l[1:0];
+			tf_p = tf_i[5:1] == 5'd1 ? 3'd0 : tf_i[5:1] == 5'd2 ? 3'd1 : tf_i[5:1] == 5'd8 ? 3'd3 :
+				tf_i[5:1] == 5'd16 ? 3'd4 : 3'd2;
+			tf_s = tf[GHCI_TFMT_STENCIL] && tf_i[13];
+			if (tf_v == 8'd0)
+				c = {3'b000, tf_lc[0], 1'b0, tf_lc[1], 4'b0001, tf_l == 4'd4 ? 3'd1 : 3'd2};
+			else if (!tf_ft[0])
+				c = {8'd0, 2'b10, 3'd2};
+			else
+				c = {tf_i[14], tf_s || tf_i[11:9] == ATG_FMT_UINT || tf_i[11:9] == ATG_FMT_SINT,
+					tf_v == 8'h70, tf_v == 8'h28 || tf_v == 8'h72, tf_s, tf_i[12] && !tf_s,
+					tf_ft[1] && !tf_s,
+					tf_v == 8'h10 || tf_v == 8'h18 || tf_v == 8'h20 || tf_v == 8'h28,
+					2'b00, tf_p};
 			tl = img[GHCI_IMG_TILED] && (c[3] || c[2:0] == 3'd1 || c[2:0] == 3'd2);
 			layout = {tl || c[12] || ((img[GHCI_IMG_SAMPLES +: 4] == 4'd1 || img[GHCI_IMG_SAMPLES +: 4] == 4'd2) &&
 				!img[GHCI_IMG_TILED]) ? 2'd0 : ra, c[12], tl, c[2:0]};
@@ -424,7 +446,11 @@ module atg_tu_desc (
 	assign dsh[7:0] = dsh_lo_full[7:0];
 	wire [15:0] w = ws == 16'd0 ? 16'd1 : ws;
 	wire [15:0] h = hs == 16'd0 ? 16'd1 : hs;
-	wire [6:0] clay = layout(r_img, r_fmt, r_row);
+	/* verilator lint_off UNUSEDSIGNAL */
+	(* extract_reset = "no" *) reg [67:0] r_fmt_info_p0, r_fmt_info_raw;
+	(* extract_reset = "no" *) reg [22:0] r_fmt_feat_p0, r_fmt_feat_raw;
+	/* verilator lint_on UNUSEDSIGNAL */
+	wire [6:0] clay = layout(r_img, r_fmt, r_row, r_fmt_info_raw, r_fmt_feat_raw);
 	wire [16:0] m = r_clay_a[6:5] == 2'd0 ? 17'd0 : r_clay_a[6:5] == 2'd1 ? 17'd1 : r_clay_a[6:5] == 2'd2 ? 17'd3 : 17'd7;
 	wire [16:0] wm;
 	am_add #(.W(17)) u_wm (.a({1'b0, r_w}), .b(m), .ci(1'b0), .s(wm), .co(carry_unused[1]));
@@ -846,6 +872,8 @@ module atg_tu_desc (
 		end
 	end
 
+	wire [67:0] fmt_info_w = atg_fmt_info(r_fmt_raw[7:0]);
+	wire [22:0] fmt_feat_w = atg_fmt_feat(r_fmt_raw[7:0], 1'b1, 1'b1);
 	always @(posedge clk) begin
 		wslot_b_base    <= wslot_d_a0;
 		wslot_b_size    <= wslot_d_a0;
@@ -1014,6 +1042,10 @@ module atg_tu_desc (
 		r_sz_raw  <= cs_size_rdata;
 		r_img_raw <= cs_img_rdata;
 		r_fmt_raw <= cs_fmt_rdata;
+		r_fmt_info_p0  <= fmt_info_w;
+		r_fmt_feat_p0  <= fmt_feat_w;
+		r_fmt_info_raw <= r_fmt_info_p0;
+		r_fmt_feat_raw <= r_fmt_feat_p0;
 		r_row_raw <= cs_row_rdata;
 
 		if (ce_lf[0]) r_sz[15:0]   <= cs_size_vld_lo ? r_sz_raw[15:0]   : 16'd0;

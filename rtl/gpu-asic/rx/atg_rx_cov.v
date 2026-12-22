@@ -130,9 +130,19 @@ module atg_rx_cov_asic (
 		wire [6:0] carry_unused;
 		wire [23:0] a24 = i_ab[48 * ge +: 24];
 		wire [23:0] b24 = i_ab[48 * ge + 24 +: 24];
-		wire [25:0] op1_hi_s, oq1_hi_s;
-		am_add #(.W(26)) u_op1 (.a({{3{a24[23]}}, a24[23:1]}), .b({{2{b24[23]}}, b24}), .ci(1'b0), .s(op1_hi_s), .co(carry_unused[0]));
-		am_add #(.W(26)) u_oq1 (.a({{2{a24[23]}}, a24}), .b({{3{a24[23]}}, a24[23:1]}), .ci(1'b0), .s(oq1_hi_s), .co(carry_unused[2]));
+		wire [12:0] op1_lo_s, op1_hi0_s, op1_hi1_s;
+		wire [12:0] oq1_lo_s, oq1_hi0_s, oq1_hi1_s;
+		wire op1_c13, oq1_c13, cu_op1_hi1, cu_oq1_hi1, cu_op_hi0b;
+		am_add #(.W(13)) u_op1_lo  (.a({a24[13:1]}), .b({b24[12:0]}), .ci(1'b0), .s(op1_lo_s), .co(op1_c13));
+		am_add #(.W(13)) u_op1_hi0 (.a({{3{a24[23]}}, a24[23:14]}), .b({{2{b24[23]}}, b24[23:13]}), .ci(1'b0), .s(op1_hi0_s), .co(carry_unused[0]));
+		am_add #(.W(13)) u_op1_hi1 (.a({{3{a24[23]}}, a24[23:14]}), .b({{2{b24[23]}}, b24[23:13]}), .ci(1'b1), .s(op1_hi1_s), .co(cu_op1_hi1));
+		wire [25:0] op1_hi_s = {op1_c13 ? op1_hi1_s : op1_hi0_s, op1_lo_s};
+
+		am_add #(.W(13)) u_oq1_lo  (.a({a24[12:0]}), .b({a24[13:1]}), .ci(1'b0), .s(oq1_lo_s), .co(oq1_c13));
+		am_add #(.W(13)) u_oq1_hi0 (.a({{2{a24[23]}}, a24[23:13]}), .b({{3{a24[23]}}, a24[23:14]}), .ci(1'b0), .s(oq1_hi0_s), .co(carry_unused[2]));
+		am_add #(.W(13)) u_oq1_hi1 (.a({{2{a24[23]}}, a24[23:13]}), .b({{3{a24[23]}}, a24[23:14]}), .ci(1'b1), .s(oq1_hi1_s), .co(cu_oq1_hi1));
+		wire [25:0] oq1_hi_s = {oq1_c13 ? oq1_hi1_s : oq1_hi0_s, oq1_lo_s};
+
 		assign op1 = {{16{op1_hi_s[25]}}, op1_hi_s, a24[0], 5'd0};
 		assign oq1 = {{16{oq1_hi_s[25]}}, oq1_hi_s, a24[0], 5'd0};
 
@@ -140,26 +150,54 @@ module atg_rx_cov_asic (
 		(* extract_reset = "no" *) reg signed [26:0] oq1_r_asic;
 		(* extract_reset = "no" *) reg signed [24:0] b_s5_op_r_asic;
 		(* extract_reset = "no" *) reg signed [24:0] b_s5_oq_r_asic;
+		(* extract_reset = "no" *) reg r_oq_ci_asic;
 		always @(posedge clk) begin
 			op1_r_asic     <= {op1_hi_s, a24[0]};
-			oq1_r_asic     <= {oq1_hi_s, a24[0]};
+			oq1_r_asic     <= i_ms2 ? {op1_hi_s, a24[0]} : {oq1_hi_s, a24[0]};
 			b_s5_op_r_asic <= i_ms2 ? {a24[23], a24} : {b24[23], b24};
-			b_s5_oq_r_asic <= {b24[23], b24};
+			b_s5_oq_r_asic <= i_ms2 ? {a24[23], a24} : ~{b24[23], b24};
+			r_oq_ci_asic   <= !i_ms2;
 		end
-		wire [27:0] op_n_s, oq_n_s, op_n_sgn_s, oq_n_sgn_s, op_n_b_s, oq_n_b_s;
-		wire cu_op_s2, cu_oq_s2, cu_op_b_s2, cu_oq_b_s2;
-		am_add #(.W(28)) u_op    (.a({op1_r_asic[26], op1_r_asic}), .b({{3{b_s5_op_r_asic[24]}}, b_s5_op_r_asic}), .ci(1'b0), .s(op_n_s),     .co(carry_unused[1]));
-		am_add #(.W(28)) u_op_sg (.a({op1_r_asic[26], op1_r_asic}), .b({{3{b_s5_op_r_asic[24]}}, b_s5_op_r_asic}), .ci(1'b0), .s(op_n_sgn_s), .co(cu_op_s2));
-		am_add #(.W(28)) u_op_b  (.a({op1_r_asic[26], op1_r_asic}), .b({{3{b_s5_op_r_asic[24]}}, b_s5_op_r_asic}), .ci(1'b0), .s(op_n_b_s),   .co(cu_op_b_s2));
-		am_sub #(.W(28)) u_oq    (.a({oq1_r_asic[26], oq1_r_asic}), .b({{3{b_s5_oq_r_asic[24]}}, b_s5_oq_r_asic}), .bi(1'b0), .d(oq_n_s),     .bo(carry_unused[3]));
-		am_sub #(.W(28)) u_oq_sg (.a({oq1_r_asic[26], oq1_r_asic}), .b({{3{b_s5_oq_r_asic[24]}}, b_s5_oq_r_asic}), .bi(1'b0), .d(oq_n_sgn_s), .bo(cu_oq_s2));
-		am_sub #(.W(28)) u_oq_b  (.a({oq1_r_asic[26], oq1_r_asic}), .b({{3{b_s5_oq_r_asic[24]}}, b_s5_oq_r_asic}), .bi(1'b0), .d(oq_n_b_s),   .bo(cu_oq_b_s2));
+		wire [27:0] op_a28 = {op1_r_asic[26], op1_r_asic};
+		wire [27:0] op_b28 = {{3{b_s5_op_r_asic[24]}}, b_s5_op_r_asic};
+		wire [27:0] oq_a28 = {oq1_r_asic[26], oq1_r_asic};
+		wire [27:0] oq_b28 = {{3{b_s5_oq_r_asic[24]}}, b_s5_oq_r_asic};
+
+		wire [13:0] op_lo_s, op_hi0_s, op_hi1_s;
+		wire [13:0] op_lo_b, op_hi0_b, op_hi1_b;
+		wire [13:0] oq_lo_s, oq_hi0_s, oq_hi1_s;
+		wire [13:0] oq_lo_b, oq_hi0_b, oq_hi1_b;
+		wire op_c14_s, op_c14_b, oq_c14_s, oq_c14_b;
+		wire cu_op_s2, cu_oq_s2, cu_op_b_s2, cu_oq_b_s2, cu_oq_b_s3;
+
+		am_add #(.W(14)) u_op_lo   (.a(op_a28[13:0]),  .b(op_b28[13:0]),  .ci(1'b0), .s(op_lo_s),  .co(op_c14_s));
+		am_add #(.W(14)) u_op_hi0  (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b0), .s(op_hi0_s), .co(carry_unused[1]));
+		am_add #(.W(14)) u_op_hi1  (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b1), .s(op_hi1_s), .co(cu_op_s2));
+		wire [27:0] op_n_s = {op_c14_s ? op_hi1_s : op_hi0_s, op_lo_s};
+
+		am_add #(.W(14)) u_op_lob  (.a(op_a28[13:0]),  .b(op_b28[13:0]),  .ci(1'b0), .s(op_lo_b),  .co(op_c14_b));
+		am_add #(.W(14)) u_op_hi0b (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b0), .s(op_hi0_b), .co(cu_op_hi0b));
+		am_add #(.W(14)) u_op_hi1b (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b1), .s(op_hi1_b), .co(cu_op_b_s2));
+		wire [27:0] op_n_b_s = {op_c14_b ? op_hi1_b : op_hi0_b, op_lo_b};
+		wire [27:0] op_n_sgn_s = op_n_s;
+
+		am_add #(.W(14)) u_oq_lo   (.a(oq_a28[13:0]),  .b(oq_b28[13:0]),  .ci(r_oq_ci_asic), .s(oq_lo_s),  .co(oq_c14_s));
+		am_add #(.W(14)) u_oq_hi0  (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b0),         .s(oq_hi0_s), .co(carry_unused[3]));
+		am_add #(.W(14)) u_oq_hi1  (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b1),         .s(oq_hi1_s), .co(cu_oq_s2));
+		wire [27:0] oq_n_s = {oq_c14_s ? oq_hi1_s : oq_hi0_s, oq_lo_s};
+
+		am_add #(.W(14)) u_oq_lob  (.a(oq_a28[13:0]),  .b(oq_b28[13:0]),  .ci(r_oq_ci_asic), .s(oq_lo_b),  .co(oq_c14_b));
+		am_add #(.W(14)) u_oq_hi0b (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b0),         .s(oq_hi0_b), .co(cu_oq_b_s3));
+		am_add #(.W(14)) u_oq_hi1b (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b1),         .s(oq_hi1_b), .co(cu_oq_b_s2));
+		wire [27:0] oq_n_b_s = {oq_c14_b ? oq_hi1_b : oq_hi0_b, oq_lo_b};
+		wire [27:0] oq_n_sgn_s = oq_n_s;
+
 		wire [47:0] op_n   = {{15{op_n_s[27]}},   op_n_s,   5'd0};
-		wire [47:0] oq_n   = i_ms2 ? op_n   : {{15{oq_n_s[27]}},   oq_n_s,   5'd0};
+		wire [47:0] oq_n   = {{15{oq_n_s[27]}},   oq_n_s,   5'd0};
 		wire [47:0] op_n_b = {{15{op_n_b_s[27]}}, op_n_b_s, 5'd0};
-		wire [47:0] oq_n_b = i_ms2 ? op_n_b : {{15{oq_n_b_s[27]}}, oq_n_b_s, 5'd0};
+		wire [47:0] oq_n_b = {{15{oq_n_b_s[27]}}, oq_n_b_s, 5'd0};
 		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [11:0] r_op_sgn, r_oq_sgn;
-		wire unused_s2_cov = &{1'b0, cu_op_s2, cu_oq_s2, cu_op_b_s2, cu_oq_b_s2, op_n_sgn_s[26:0], oq_n_sgn_s[26:0]};
+		wire unused_s2_cov = &{1'b0, cu_op_s2, cu_oq_s2, cu_op_b_s2, cu_oq_b_s2, cu_oq_b_s3, cu_op1_hi1, cu_oq1_hi1, cu_op_hi0b, op_n_sgn_s[26:0], oq_n_sgn_s[26:0], carry_unused[5:4], carry_unused[6]};
 		wire [47:0] pa_in = op[ge];
 		wire [47:0] qa_in = oq[ge];
 		/* 6x 8-bit pure-LUT abs (~v + 1 = ~v + byte-carry, <= 8 cmos3) */
@@ -328,8 +366,8 @@ module atg_rx_cov_asic (
 					r_op_sgn[2*gs_e + 1] <= op_n_sgn_s[27];
 				end
 				if (w_load_oq_b[ge][gs_e]) begin
-					r_oq_sgn[2*gs_e]     <= i_ms2 ? op_n_sgn_s[27] : oq_n_sgn_s[27];
-					r_oq_sgn[2*gs_e + 1] <= i_ms2 ? op_n_sgn_s[27] : oq_n_sgn_s[27];
+					r_oq_sgn[2*gs_e]     <= oq_n_sgn_s[27];
+					r_oq_sgn[2*gs_e + 1] <= oq_n_sgn_s[27];
 				end
 			end
 		end
