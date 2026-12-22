@@ -70,16 +70,19 @@ module atg_mc_plb #(
 	(* keep = "true" *) wire clr_en_f1 = flush || !en;
 	(* keep = "true" *) wire clr_en_f2 = flush || !en;
 	(* keep = "true" *) wire clr_en_f3 = flush || !en;
+	(* keep = "true" *) wire clr_en_f4 = flush || !en;
+	(* keep = "true" *) wire clr_en_f5 = flush || !en;
 
-	/* 1-level registered reset tree for rr_hot_sl; critical control FFs use rst_n directly (<= 14 FFs) */
+	/* 1-level registered reset tree for rr_hot_sl & control FFs (FO <= 16). */
 	(* keep = "true", equivalent_register_removal = "no" *)
-	reg [7:0] rst_s0_q;
+	reg [15:0] rst_s0_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			rst_s0_q <= 8'd0;
+			rst_s0_q <= 16'd0;
 		else
-			rst_s0_q <= 8'hFF;
+			rst_s0_q <= 16'hFFFF;
 	end
+	wire rst_ctl_q = rst_s0_q[15];
 
 	/* ------------------------------------------------ 2-cycle lookup */
 
@@ -208,8 +211,8 @@ module atg_mc_plb #(
 	reg [31:0] inv_n_s0;
 	reg [TAGW-1:0] w_tag_s0;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge rst_ctl_q) begin
+		if (!rst_ctl_q)
 			inv_v_s0 <= {N_INV_REP{1'b0}};
 		else
 			inv_v_s0[0] <= clr_en ? 1'b0 : inv_valid;
@@ -347,8 +350,8 @@ module atg_mc_plb #(
 	reg [TAGW-1:0] fill_tag_s0;
 	reg [LB-1:0]   fill_data_s0;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge rst_ctl_q) begin
+		if (!rst_ctl_q)
 			fill_s0[0] <= 1'b0;
 		else
 			fill_s0[0] <= clr_en ? 1'b0 : fill;
@@ -360,7 +363,9 @@ module atg_mc_plb #(
 		fill_s0[4:1]        <= clr_en_f0 ? 4'd0 : {4{fill}};
 		fill_s0[8:5]        <= clr_en_f1 ? 4'd0 : {4{fill}};
 		fill_s0[12:9]       <= clr_en_f2 ? 4'd0 : {4{fill}};
-		fill_s0[N_FTOP:13]  <= clr_en_f3 ? {(N_FTOP-12){1'b0}} : {(N_FTOP-12){fill}};
+		fill_s0[16:13]      <= clr_en_f3 ? 4'd0 : {4{fill}};
+		fill_s0[20:17]      <= clr_en_f4 ? 4'd0 : {4{fill}};
+		fill_s0[N_FTOP:21]  <= clr_en_f5 ? {(N_FTOP-20){1'b0}} : {(N_FTOP-20){fill}};
 		fill_tag_s0         <= fill_tag;
 		fill_data_s0        <= fill_data;
 	end
@@ -373,8 +378,8 @@ module atg_mc_plb #(
 	reg [N_FILL_SL*PLB-1:0] rr_hot_sl;
 	integer k;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_ctl_q) begin
+		if (!rst_ctl_q) begin
 			pl_v <= {PLB{1'b0}};
 		end else if (clr_en) begin
 			pl_v <= {PLB{1'b0}};
@@ -383,7 +388,7 @@ module atg_mc_plb #(
 		end
 	end
 
-	wire rst_rr_tag = rst_s0_q[0];
+	wire rst_rr_tag = rst_s0_q[14];
 	always @(posedge clk or negedge rst_rr_tag) begin
 		if (!rst_rr_tag) begin
 			rr_hot_tag_lo <= {{(PLB-1){1'b0}}, 1'b1};
@@ -410,7 +415,7 @@ module atg_mc_plb #(
 			localparam integer DE_IDX  = (gfs * N_FTOP_DE) / N_FILL_SL;
 			localparam integer B0      = gfs * FILL_SL_W;
 			localparam integer BW      = (B0 + FILL_SL_W <= LB) ? FILL_SL_W : (LB - B0);
-			wire rst_rr = rst_s0_q[gfs / 4];
+			wire rst_rr = rst_s0_q[gfs / 3];
 			always @(posedge clk or negedge rst_rr) begin
 				if (!rst_rr)
 					rr_hot_sl[gfs*PLB +: PLB] <= {{(PLB-1){1'b0}}, 1'b1};

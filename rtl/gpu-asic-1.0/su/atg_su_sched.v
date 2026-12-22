@@ -98,7 +98,23 @@ module atg_su_sched #(
 		S_WC = 3'd4, S_REPLAY = 3'd5, S_BAR = 3'd6, S_ENDED = 3'd7;
 	localparam [1:0] K_VERT = 2'd0, K_FRAG = 2'd1, K_COMP = 2'd2;
 
-	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rst_s0_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [255:0] rst_s1_p;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_n <= 16'd0;
+		else        rst_s0_n <= 16'hFFFF;
+	end
+	genvar gr_s0, gr_s1;
+	generate
+		for (gr_s0 = 0; gr_s0 < 16; gr_s0 = gr_s0 + 1) begin : g_rst_s1
+			for (gr_s1 = 0; gr_s1 < 16; gr_s1 = gr_s1 + 1) begin : g_rst_b
+				always @(posedge clk or negedge rst_s0_n[gr_s0]) begin
+					if (!rst_s0_n[gr_s0]) rst_s1_p[gr_s0*16 + gr_s1] <= 1'b1;
+					else                  rst_s1_p[gr_s0*16 + gr_s1] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
 
 	/* STATE: program bases, WG_SIZE, the DISPATCH grid. */
 	reg [31:0] vs_base, fs_base, cs_base;
@@ -123,34 +139,35 @@ module atg_su_sched #(
 	(* keep = "true" *) wire we_gy_m1 = st_we && (st_idx == GHCI_S_GRID_Y);
 	(* keep = "true" *) wire we_gz    = st_we && (st_idx == GHCI_S_GRID_Z);
 	(* keep = "true" *) wire we_gz_m1 = st_we && (st_idx == GHCI_S_GRID_Z);
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			{vs_base, fs_base, cs_base} <= 96'd0;
-			{vs_base_hi, fs_base_hi, cs_base_hi} <= 96'd0;
-			{wg_x, wg_y, wg_z} <= {8'd1, 8'd1, 8'd1};
-			{grid_x, grid_y, grid_z} <= {16'd1, 16'd1, 16'd1};
-			{grid_x_m1, grid_y_m1, grid_z_m1} <= {16'd0, 16'd0, 16'd0};
-		end else begin
-			if (we_vs_lo) vs_base[15:0]  <= st_wdata[15:0];
-			if (we_vs_hi) vs_base[31:16] <= st_wdata[31:16];
-			if (we_fs_lo) fs_base[15:0]  <= st_wdata[15:0];
-			if (we_fs_hi) fs_base[31:16] <= st_wdata[31:16];
-			if (we_cs_lo) cs_base[15:0]  <= st_wdata[15:0];
-			if (we_cs_hi) cs_base[31:16] <= st_wdata[31:16];
-			if (st_we && (st_idx == GHCI_S_VS_BASE_HI)) vs_base_hi <= st_wdata;
-			if (st_we && (st_idx == GHCI_S_FS_BASE_HI)) fs_base_hi <= st_wdata;
-			if (st_we && (st_idx == GHCI_S_CS_BASE_HI)) cs_base_hi <= st_wdata;
-			if (we_wg_x)  wg_x           <= st_wdata[7:0];
-			if (we_wg_y)  wg_y           <= st_wdata[15:8];
-			if (we_wg_z)  wg_z           <= st_wdata[23:16];
-			if (we_gx)    grid_x    <= st_wdata[15:0];
-			if (we_gx_m1) grid_x_m1 <= st_wdata_m1;
-			if (we_gy)    grid_y    <= st_wdata[15:0];
-			if (we_gy_m1) grid_y_m1 <= st_wdata_m1;
-			if (we_gz)    grid_z    <= st_wdata[15:0];
-			if (we_gz_m1) grid_z_m1 <= st_wdata_m1;
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) vs_base[15:0]  <= 16'd0; else if (we_vs_lo) vs_base[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) vs_base[31:16] <= 16'd0; else if (we_vs_hi) vs_base[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) fs_base[15:0]  <= 16'd0; else if (we_fs_lo) fs_base[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) fs_base[31:16] <= 16'd0; else if (we_fs_hi) fs_base[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) cs_base[15:0]  <= 16'd0; else if (we_cs_lo) cs_base[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) cs_base[31:16] <= 16'd0; else if (we_cs_hi) cs_base[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) vs_base_hi[15:0]  <= 16'd0; else if (st_we && (st_idx == GHCI_S_VS_BASE_HI)) vs_base_hi[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) vs_base_hi[31:16] <= 16'd0; else if (st_we && (st_idx == GHCI_S_VS_BASE_HI)) vs_base_hi[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) fs_base_hi[15:0]  <= 16'd0; else if (st_we && (st_idx == GHCI_S_FS_BASE_HI)) fs_base_hi[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) fs_base_hi[31:16] <= 16'd0; else if (st_we && (st_idx == GHCI_S_FS_BASE_HI)) fs_base_hi[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) cs_base_hi[15:0]  <= 16'd0; else if (st_we && (st_idx == GHCI_S_CS_BASE_HI)) cs_base_hi[15:0]  <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) cs_base_hi[31:16] <= 16'd0; else if (st_we && (st_idx == GHCI_S_CS_BASE_HI)) cs_base_hi[31:16] <= st_wdata[31:16]; end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) {wg_x, wg_y} <= {8'd1, 8'd1};
+		else begin
+			if (we_wg_x) wg_x <= st_wdata[7:0];
+			if (we_wg_y) wg_y <= st_wdata[15:8];
 		end
 	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) wg_z <= 8'd1;
+		else if (we_wg_z) wg_z <= st_wdata[23:16];
+	end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_x    <= 16'd1; else if (we_gx)    grid_x    <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_x_m1 <= 16'd0; else if (we_gx_m1) grid_x_m1 <= st_wdata_m1;    end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_y    <= 16'd1; else if (we_gy)    grid_y    <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_y_m1 <= 16'd0; else if (we_gy_m1) grid_y_m1 <= st_wdata_m1;    end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_z    <= 16'd1; else if (we_gz)    grid_z    <= st_wdata[15:0]; end
+	always @(posedge clk or negedge rst_n) begin if (!rst_n) grid_z_m1 <= 16'd0; else if (we_gz_m1) grid_z_m1 <= st_wdata_m1;    end
 
 	/* The warp-info word (ATG_WI_* of include/atg_su_uop.vh). */
 	function [159:0] wi;
@@ -197,18 +214,17 @@ module atg_su_sched #(
 	wire [8:0] wg_y_eff = (wg_y == 8'd0) ? 9'd256 : {1'b0, wg_y};
 	wire [17:0] lanes_xy;
 	wire [15:0] lanes_lo_w, lanes_hi_w;
-	reg  [15:0] lanes_lo_r, lanes_hi_r;
 	wire [15:0] lanes_hi_sum;
 	wire        lanes_co_unused;
-	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_r[7:0]};
+	wire [23:0] lanes = {lanes_hi_sum, lanes_lo_w[7:0]};
 	(* dont_touch = "true" *)
 	reg [23:0] lanes_r;
 	(* dont_touch = "true" *)
 	reg [4:0]  lanes_r_b;
 	am_mul #(.AW(9), .BW(9), .LAT(3)) u_lxy      (.clk(clk), .en(1'b1), .a(wg_x_eff), .b(wg_y_eff), .p(lanes_xy));
-	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_lo (.clk(clk), .en(1'b1), .a(lanes_xy[7:0]),  .b(wg_z_r3_lo), .p(lanes_lo_w));
-	am_mul #(.AW(8), .BW(8), .LAT(2)) u_lanes_hi (.clk(clk), .en(1'b1), .a(lanes_xy[15:8]), .b(wg_z_r3_hi), .p(lanes_hi_w));
-	am_add #(.W(16)) u_lanes_add (.a(lanes_hi_r), .b({8'd0, lanes_lo_r[15:8]}), .ci(1'b0), .s(lanes_hi_sum), .co(lanes_co_unused));
+	am_mul #(.AW(8), .BW(8), .LAT(3)) u_lanes_lo (.clk(clk), .en(1'b1), .a(lanes_xy[7:0]),  .b(wg_z_r3_lo), .p(lanes_lo_w));
+	am_mul #(.AW(8), .BW(8), .LAT(3)) u_lanes_hi (.clk(clk), .en(1'b1), .a(lanes_xy[15:8]), .b(wg_z_r3_hi), .p(lanes_hi_w));
+	am_add #(.W(16)) u_lanes_add (.a(lanes_hi_w), .b({8'd0, lanes_lo_w[15:8]}), .ci(1'b0), .s(lanes_hi_sum), .co(lanes_co_unused));
 
 	/* Pure-LUT ceil(lanes_r / 32) clamped to NWARPS (0 CARRY4s, <= 3 LUTs) */
 	wire [3:0] q_lanes = lanes_r[8:5];
@@ -221,28 +237,43 @@ module atg_su_sched #(
 	wire [3:0] nw_m1_w = {nw_nxt[3] ^ (~|nw_nxt[2:0]), nw_nxt[2] ^ (~|nw_nxt[1:0]), nw_nxt[1] ^ (~nw_nxt[0]), ~nw_nxt[0]};
 	reg [3:0] nw, nw_m1_r;
 	reg       nw_nz_r;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[61]) begin
+		if (rst_s1_p[61]) begin
 			wg_z_r1    <= 8'd1;
 			wg_z_r2    <= 8'd1;
+		end else begin
+			wg_z_r1    <= wg_z;
+			wg_z_r2    <= wg_z_r1;
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[62]) begin
+		if (rst_s1_p[62]) begin
 			wg_z_r3_lo <= 8'd1;
 			wg_z_r3_hi <= 8'd1;
-			lanes_lo_r <= 16'd0;
-			lanes_hi_r <= 16'd0;
-			lanes_r    <= 24'd1;
-			lanes_r_b  <= 5'd1;
+		end else begin
+			wg_z_r3_lo <= wg_z_r2;
+			wg_z_r3_hi <= wg_z_r2;
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[63]) begin
+		if (rst_s1_p[63]) lanes_r[15:0] <= 16'd1;
+		else              lanes_r[15:0] <= lanes[15:0];
+	end
+	always @(posedge clk or posedge rst_s1_p[64]) begin
+		if (rst_s1_p[64]) begin
+			lanes_r[23:16] <= 8'd0;
+			lanes_r_b      <= 5'd1;
+		end else begin
+			lanes_r[23:16] <= lanes[23:16];
+			lanes_r_b      <= lanes[4:0];
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[65]) begin
+		if (rst_s1_p[65]) begin
 			nw         <= 4'd1;
 			nw_m1_r    <= 4'd0;
 			nw_nz_r    <= 1'b1;
 		end else begin
-			wg_z_r1    <= wg_z;
-			wg_z_r2    <= wg_z_r1;
-			wg_z_r3_lo <= wg_z_r2;
-			wg_z_r3_hi <= wg_z_r2;
-			lanes_lo_r <= lanes_lo_w;
-			lanes_hi_r <= lanes_hi_w;
-			lanes_r    <= lanes;
-			lanes_r_b  <= lanes[4:0];
 			nw         <= nw_nxt;
 			nw_m1_r    <= nw_m1_w;
 			nw_nz_r    <= |nw_nxt;
@@ -340,39 +371,35 @@ module atg_su_sched #(
 	/* Post-reset kept 1-hot enable FFs to bound primary input & comb fanout (<= 16) */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_r0, en_post_r1, en_post_r2, en_post_r3, en_post_r4, en_post_r5, en_post_r6, en_post_r7, en_post_r8, en_post_r9, en_post_cs2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [NWARPS*4-1:0] en_post_cs, en_post_fl, en_post_vl;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			en_post_r0  <= 16'd0;
-			en_post_r1  <= 16'd0;
-			en_post_r2  <= 16'd0;
-			en_post_r3  <= 16'd0;
-			en_post_r4  <= 16'd0;
-			en_post_r5  <= 16'd0;
-			en_post_r6  <= 16'd0;
-			en_post_r7  <= 16'd0;
-			en_post_r8  <= 16'd0;
-			en_post_r9  <= 16'd0;
-			en_post_cs  <= {(NWARPS*4){1'b0}};
-			en_post_fl  <= {(NWARPS*4){1'b0}};
-			en_post_vl  <= {(NWARPS*4){1'b0}};
-			en_post_cs2 <= 16'd0;
-		end else begin
-			en_post_r0  <= 16'hFFFF;
-			en_post_r1  <= 16'hFFFF;
-			en_post_r2  <= 16'hFFFF;
-			en_post_r3  <= 16'hFFFF;
-			en_post_r4  <= 16'hFFFF;
-			en_post_r5  <= 16'hFFFF;
-			en_post_r6  <= 16'hFFFF;
-			en_post_r7  <= 16'hFFFF;
-			en_post_r8  <= 16'hFFFF;
-			en_post_r9  <= 16'hFFFF;
-			en_post_cs  <= {(NWARPS*4){1'b1}};
-			en_post_fl  <= {(NWARPS*4){1'b1}};
-			en_post_vl  <= {(NWARPS*4){1'b1}};
-			en_post_cs2 <= 16'hFFFF;
+	always @(posedge clk or posedge rst_s1_p[0])  begin if (rst_s1_p[0])  en_post_r0  <= 16'hFFFF; else en_post_r0  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[1])  begin if (rst_s1_p[1])  en_post_r1  <= 16'hFFFF; else en_post_r1  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[2])  begin if (rst_s1_p[2])  en_post_r2  <= 16'hFFFF; else en_post_r2  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[3])  begin if (rst_s1_p[3])  en_post_r3  <= 16'hFFFF; else en_post_r3  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[4])  begin if (rst_s1_p[4])  en_post_r4  <= 16'hFFFF; else en_post_r4  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[5])  begin if (rst_s1_p[5])  en_post_r5  <= 16'hFFFF; else en_post_r5  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[6])  begin if (rst_s1_p[6])  en_post_r6  <= 16'hFFFF; else en_post_r6  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[7])  begin if (rst_s1_p[7])  en_post_r7  <= 16'hFFFF; else en_post_r7  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[8])  begin if (rst_s1_p[8])  en_post_r8  <= 16'hFFFF; else en_post_r8  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[9])  begin if (rst_s1_p[9])  en_post_r9  <= 16'hFFFF; else en_post_r9  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[10]) begin if (rst_s1_p[10]) en_post_cs2 <= 16'hFFFF; else en_post_cs2 <= 16'hFFFF; end
+	genvar g_ep_s;
+	generate
+		for (g_ep_s = 0; g_ep_s < NWARPS * 4; g_ep_s = g_ep_s + 16) begin : g_ep_sched
+			localparam integer EP_W = ((g_ep_s + 16) <= NWARPS * 4) ? 16 : (NWARPS * 4 - g_ep_s);
+			always @(posedge clk or posedge rst_s1_p[11 + (g_ep_s / 16)]) begin
+				if (rst_s1_p[11 + (g_ep_s / 16)]) en_post_cs[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+				else                               en_post_cs[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+			end
+			always @(posedge clk or posedge rst_s1_p[11 + (g_ep_s / 16)]) begin
+				if (rst_s1_p[11 + (g_ep_s / 16)]) en_post_fl[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+				else                               en_post_fl[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+			end
+			always @(posedge clk or posedge rst_s1_p[11 + (g_ep_s / 16)]) begin
+				if (rst_s1_p[11 + (g_ep_s / 16)]) en_post_vl[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+				else                               en_post_vl[g_ep_s +: EP_W] <= {EP_W{1'b1}};
+			end
 		end
-	end
+	endgenerate
 
 	wire [1:0] vl_go_k;
 	wire [1:0] fl_go_k;
@@ -470,8 +497,8 @@ module atg_su_sched #(
 	assign vl_slot = vl_s;
 
 	reg vl_avail_r, fl_avail_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or posedge rst_s1_p[14]) begin
+		if (rst_s1_p[14]) begin
 			vl_avail_r <= 1'b0;
 			fl_avail_r <= 1'b0;
 		end else begin
@@ -543,8 +570,8 @@ module atg_su_sched #(
 	 * Reset as nonzero (the CP writes the state before each dispatch).
 	 */
 	reg lds_nz_r;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p)
+	always @(posedge clk or posedge rst_s1_p[15]) begin
+		if (rst_s1_p[15])
 			lds_nz_r <= 1'b1;
 		else if (st_we && (st_idx == GHCI_S_LDS_BYTES))
 			lds_nz_r <= (st_wdata != 32'd0);
@@ -553,23 +580,16 @@ module atg_su_sched #(
 	wire n_free_gt_frag_nxt = n_free_gt_frag;
 	wire alloc_cool_nxt = cs_launch_ctl || fl_g || vl_g;
 	integer kfa;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			free_slot_r       <= {WARP_W{1'b0}};
-			free_slot_r_vl    <= {WARP_W{1'b0}};
-			free_slot_r_fl    <= {WARP_W{1'b0}};
-			free_slot_r_st    <= {WARP_W{1'b0}};
-			free_slot_fa_r    <= {(10*WARP_W){1'b0}};
-			free_slot_info_r  <= {(10*WARP_W){1'b0}};
-			any_free_r        <= 1'b1;
-			n_free_ge_nw_r    <= 1'b1;
-			n_free_gt_frag_r  <= (NWARPS > FRAG_RESERVE);
-			alloc_cool_r      <= 1'b0;
-			any_free_fa       <= 10'h3FF;
-			alloc_cool_fa     <= 10'd0;
-			pt_ok_fa_unused   <= 10'h3FF;
-			n_free_ge_nw_fa   <= 10'h3FF;
-			n_free_gt_frag_fa <= {(10){(NWARPS > FRAG_RESERVE)}};
+	always @(posedge clk or posedge rst_s1_p[66]) begin
+		if (rst_s1_p[66]) begin
+			free_slot_r      <= {WARP_W{1'b0}};
+			free_slot_r_vl   <= {WARP_W{1'b0}};
+			free_slot_r_fl   <= {WARP_W{1'b0}};
+			free_slot_r_st   <= {WARP_W{1'b0}};
+			any_free_r       <= 1'b1;
+			n_free_ge_nw_r   <= 1'b1;
+			n_free_gt_frag_r <= (NWARPS > FRAG_RESERVE);
+			alloc_cool_r     <= 1'b0;
 		end else begin
 			free_slot_r      <= free_slot;
 			free_slot_r_vl   <= free_slot;
@@ -579,16 +599,51 @@ module atg_su_sched #(
 			n_free_ge_nw_r   <= n_free_ge_nw_nxt;
 			n_free_gt_frag_r <= n_free_gt_frag_nxt;
 			alloc_cool_r     <= alloc_cool_nxt;
-			for (kfa = 0; kfa < 10; kfa = kfa + 1) begin
-				free_slot_fa_r[kfa*WARP_W +: WARP_W]   <= (kfa < 5) ? free_slot : free_slot_b;
-				free_slot_info_r[kfa*WARP_W +: WARP_W] <= (kfa < 5) ? free_slot : free_slot_b;
-				any_free_fa[kfa]       <= any_free_nxt;
-				n_free_ge_nw_fa[kfa]   <= n_free_ge_nw_nxt;
-				n_free_gt_frag_fa[kfa] <= n_free_gt_frag_nxt;
-				alloc_cool_fa[kfa]     <= alloc_cool_fa_nxt[kfa];
-				pt_ok_fa_unused[kfa]   <= pt_ok;
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[67]) begin
+		if (rst_s1_p[67]) begin
+			free_slot_fa_r[0 +: 5*WARP_W]   <= {(5*WARP_W){1'b0}};
+			free_slot_info_r[0 +: 5*WARP_W] <= {(5*WARP_W){1'b0}};
+		end else begin
+			for (kfa = 0; kfa < 5; kfa = kfa + 1) begin
+				free_slot_fa_r[kfa*WARP_W +: WARP_W]   <= free_slot;
+				free_slot_info_r[kfa*WARP_W +: WARP_W] <= free_slot;
 			end
 		end
+	end
+	always @(posedge clk or posedge rst_s1_p[68]) begin
+		if (rst_s1_p[68]) begin
+			free_slot_fa_r[5*WARP_W +: 5*WARP_W]   <= {(5*WARP_W){1'b0}};
+			free_slot_info_r[5*WARP_W +: 5*WARP_W] <= {(5*WARP_W){1'b0}};
+		end else begin
+			for (kfa = 5; kfa < 10; kfa = kfa + 1) begin
+				free_slot_fa_r[kfa*WARP_W +: WARP_W]   <= free_slot_b;
+				free_slot_info_r[kfa*WARP_W +: WARP_W] <= free_slot_b;
+			end
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[69]) begin
+		if (rst_s1_p[69]) begin
+			any_free_fa     <= 10'h3FF;
+			alloc_cool_fa   <= 10'd0;
+		end else begin
+			any_free_fa     <= {10{any_free_nxt}};
+			alloc_cool_fa   <= alloc_cool_fa_nxt;
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[70]) begin
+		if (rst_s1_p[70]) begin
+			pt_ok_fa_unused <= 10'h3FF;
+			n_free_ge_nw_fa <= 10'h3FF;
+		end else begin
+			pt_ok_fa_unused <= {10{pt_ok}};
+			n_free_ge_nw_fa <= {10{n_free_ge_nw_nxt}};
+		end
+	end
+	always @(posedge clk or posedge rst_s1_p[71]) begin
+		if (rst_s1_p[71]) n_free_gt_frag_fa <= {10{(NWARPS > FRAG_RESERVE)}};
+		else              n_free_gt_frag_fa <= {10{n_free_gt_frag_nxt}};
 	end
 
 	/* Candidates: slots that are READY, out of gap, clean f_addr, and warp_ready from scoreboard */
@@ -605,8 +660,8 @@ module atg_su_sched #(
 	wire [NWARPS+3:0] cand_ext = {4'd0, cand};
 	wire [3:0] cand_pad = cand_ext[3:0];
 	reg cmp01_r, cmp02_r, cmp03_r, cmp12_r, cmp13_r, cmp23_r;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[16]) begin
+		if (rst_s1_p[16]) begin
 			{cmp01_r, cmp02_r, cmp03_r, cmp12_r, cmp13_r, cmp23_r} <= 6'd0;
 		end else begin
 			if (!cand_pad[1])      cmp01_r <= 1'b0;
@@ -903,8 +958,8 @@ module atg_su_sched #(
 
 			wire nxt_fa_clean = fa_any_s[9] || (!fa_wc_s[5] && (fa_d_cur != 2'd2));
 
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[72 + g_fa]) begin
+				if (rst_s1_p[72 + g_fa]) begin
 					w_f_addr_r[g_fa*32 +: 32]     <= 32'd0;
 					w_f_addr_p8_r[g_fa*32 +: 32]  <= 32'd0;
 					w_base_r[g_fa*32 +: 32]       <= 32'd0;
@@ -1114,8 +1169,8 @@ module atg_su_sched #(
 			wire fl_we_s = fl_we_g[gws / 4] && en_post_fl[gwi*4 + (gws % 4)];
 			wire cs_we_s = cs_we_g[gws / 4] && en_post_cs[gwi*4 + (gws % 4)];
 			(* shreg_extract = "no" *) reg [3:0] info_sl_r;
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p)
+			always @(posedge clk or posedge rst_s1_p[128 + gwi*10 + (gws / 4)]) begin
+				if (rst_s1_p[128 + gwi*10 + (gws / 4)])
 					info_sl_r <= 4'd0;
 				else if (cs_we_s)
 					info_sl_r <= wi_cs[gws*4 +: 4];
@@ -1226,8 +1281,8 @@ module atg_su_sched #(
 	integer w, kw;
 	reg [2:0] nxt_st_w;
 	reg nxt_free_w, nxt_rdy_w, nxt_gz_w, nxt_fetch_w, nxt_wc_w;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[108]) begin
+		if (rst_s1_p[108]) begin
 			st <= {NWARPS{S_FREE}};
 			st_free_r     <= {NWARPS{1'b1}};
 			st_free_r_out <= {NWARPS{1'b1}};
@@ -1493,8 +1548,8 @@ module atg_su_sched #(
 			wire fetch_hi = st_fetch_pc_r[gwp] && fb_v_pc1 && (fb_w_pc1 == gwp[WARP_W-1:0]) && (fb_k_pc1 == 2'd0);
 			wire wc_lo    = st_wc_pc_r[gwp] && wc_v_pc0 && (wc_w_pc0 == gwp[WARP_W-1:0]);
 			wire wc_hi    = st_wc_pc_r[gwp] && wc_v_pc1 && (wc_w_pc1 == gwp[WARP_W-1:0]);
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[17 + gwp]) begin
+				if (rst_s1_p[17 + gwp]) begin
 					pc[gwp*16 +: 8]     <= 8'd0;
 					pc[gwp*16 + 8 +: 8] <= 8'd0;
 				end else begin
@@ -1516,15 +1571,17 @@ module atg_su_sched #(
 		end
 	endgenerate
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin : g_prim_rst
-			integer gp_i;
-			for (gp_i = 0; gp_i < NWARPS; gp_i = gp_i + 1)
-				prim_id_slot[gp_i] <= 15'd0;
-		end else if (fl_go) begin
-			prim_id_slot[fl_s] <= fl_info[63:49];
+	genvar g_pr;
+	generate
+		for (g_pr = 0; g_pr < NWARPS; g_pr = g_pr + 1) begin : g_prim_id_rst
+			always @(posedge clk or posedge rst_s1_p[33 + g_pr]) begin
+				if (rst_s1_p[33 + g_pr])
+					prim_id_slot[g_pr] <= 15'd0;
+				else if (fl_go && (fl_s == g_pr[WARP_W-1:0]))
+					prim_id_slot[g_pr] <= fl_info[63:49];
+			end
 		end
-	end
+	endgenerate
 
 	wire unused_ok = &{1'b0, wk[3], lanes_r[23:9], rot1[8], slot_rdy_nogap,
 		w_fa_co_unused, wdata_m1_bo_unused, ix_lo_co_unused, iy_lo_co_unused, iz_lo_co_unused,

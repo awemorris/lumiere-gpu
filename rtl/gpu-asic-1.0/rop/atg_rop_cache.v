@@ -58,6 +58,22 @@ module atg_rop_cache #(
 	input  wire        flush,
 	output wire        busy
 );
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ca_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] ca_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) ca_rst_n_l1 <= 4'd0;
+		else        ca_rst_n_l1 <= {4{1'b1}};
+	end
+	genvar gr_ca;
+	generate
+		for (gr_ca = 0; gr_ca < 4; gr_ca = gr_ca + 1) begin : g_ca_rst_l2
+			always @(posedge clk or negedge ca_rst_n_l1[gr_ca]) begin
+				if (!ca_rst_n_l1[gr_ca]) ca_rst_n_l2[8*gr_ca +: 8] <= 8'd0;
+				else                                  ca_rst_n_l2[8*gr_ca +: 8] <= {8{1'b1}};
+			end
+		end
+	endgenerate
 	localparam LINE_SHIFT = (LINE_BYTES == 64) ? 6 : 5;
 	localparam NUM_SETS   = 1 << SETS_LOG2;
 	localparam TAG_W      = 32 - SETS_LOG2 - LINE_SHIFT;
@@ -205,8 +221,8 @@ module atg_rop_cache #(
 	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0]    req_set_d1_s [0:3];
 	(* keep = "true", dont_touch = "true" *) reg [SETS_LOG2-1:0]    req_set_d1_m [0:1];
 	(* keep = "true", dont_touch = "true" *) reg [7:0]              mem_rsp_valid_d1;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge ca_rst_n_l2[0]) begin
+		if (!ca_rst_n_l2[0])
 			mem_rsp_valid_d1 <= 8'd0;
 		else
 			mem_rsp_valid_d1 <= {8{mem_rsp_valid}};
@@ -386,8 +402,8 @@ module atg_rop_cache #(
 		                                ((st_dp_b_m[gm_c] == S_FLUSH_BASE) && (flush_sub_b_m[gm_c] == 2'd1) && !fv_fd_dirty_m[gm_c]);
 		assign nxt_flush_clr_m[gm_c]  = (st_m_b[gm_c] == S_EVICT) && mem_req_valid_m[gm_c] && mem_req_ready && flush_mode_b_m[gm_c];
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[1]) begin
+			if (!ca_rst_n_l2[1]) begin
 				st_m[gm_c]               <= S_IDLE;
 				is_tag_w0_m[gm_c]        <= 1'b0;
 				is_tag_w2_m[gm_c]        <= 1'b0;
@@ -466,8 +482,8 @@ module atg_rop_cache #(
 			end
 		end
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[2]) begin
+			if (!ca_rst_n_l2[2]) begin
 				st_m_b[gm_c]             <= S_IDLE;
 				flush_mode_m[gm_c]       <= 1'b0;
 				flush_mode_b_m[gm_c]     <= 1'b0;
@@ -606,8 +622,8 @@ module atg_rop_cache #(
 			end
 		end
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[3]) begin
+			if (!ca_rst_n_l2[3]) begin
 				st_dp_m[gm_c]            <= S_IDLE;
 				st_dp_b_m[gm_c]          <= S_IDLE;
 				is_idle_dp_m[gm_c]       <= 1'b1;
@@ -718,8 +734,8 @@ module atg_rop_cache #(
 		(* keep = "true", dont_touch = "true" *) reg       dp_be_g, dp_we_act_g, dp_we_ref_g;
 		(* keep = "true", dont_touch = "true" *) reg [31:0] mem_rsp_rdata_d2;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[4]) begin
+			if (!ca_rst_n_l2[4]) begin
 				dp_cap_g       <= 4'd0;
 				dp_dout_g      <= 4'd0;
 				dp_evout_g     <= 4'd0;
@@ -791,8 +807,8 @@ module atg_rop_cache #(
 		(* keep = "true", dont_touch = "true" *) reg sg_act_hit_p_r, sg_act_hit_d_r, sg_act_hit_f_r;
 		(* keep = "true", dont_touch = "true" *) reg sg_refill_v_r, sg_refill_d_r, sg_refill_p_r, sg_refill_f_r;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[5]) begin
+			if (!ca_rst_n_l2[5]) begin
 				sg_cap_r        <= 1'b0;
 				sg_act_hit_p_r  <= 1'b0;
 				sg_act_hit_d_r  <= 1'b0;
@@ -883,8 +899,8 @@ module atg_rop_cache #(
 		localparam integer MK = gk % 4;
 		(* keep = "true", dont_touch = "true" *) reg sa_act_wr_r, sa_act_rd_r, sa_act_ev_r, sa_refill_r, sa_flush_rd_r;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[6]) begin
+			if (!ca_rst_n_l2[6]) begin
 				sa_act_wr_r   <= 1'b0;
 				sa_act_rd_r   <= 1'b0;
 				sa_act_ev_r   <= 1'b0;
@@ -923,8 +939,8 @@ module atg_rop_cache #(
 		localparam integer MT     = gt % 4;
 		(* keep = "true", dont_touch = "true" *) reg tw_cap_r, tw_refill_r, tw_flush_rd_r;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[7]) begin
+			if (!ca_rst_n_l2[7]) begin
 				tw_cap_r          <= 1'b0;
 				tw_refill_r       <= 1'b0;
 				tw_flush_rd_r     <= 1'b0;
@@ -958,8 +974,8 @@ module atg_rop_cache #(
 		localparam integer MM = gm;
 		(* keep = "true", dont_touch = "true" *) reg m_cap_r, m_ev_r, m_refreq_r, m_evout_r, m_refill_r;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ca_rst_n_l2[8]) begin
+			if (!ca_rst_n_l2[8]) begin
 				m_cap_r    <= 1'b0;
 				m_ev_r     <= 1'b0;
 				m_refreq_r <= 1'b0;
@@ -1021,8 +1037,8 @@ module atg_rop_cache #(
 	endgenerate
 
 	/* Scalar handshake & response control driven by dedicated scalar state copy st_s_m */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge ca_rst_n_l2[9]) begin
+		if (!ca_rst_n_l2[9]) begin
 			is_idle_r     <= 1'b1;
 			rsp_valid     <= 1'b0;
 			mem_req_valid <= 1'b0;

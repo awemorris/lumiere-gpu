@@ -42,7 +42,25 @@ module atg_rx_bary (
 		S_PL = 3'd3, S_DIV = 3'd4, S_BC = 3'd5, S_DZ = 3'd6, S_PREP0 = 3'd7;
 	localparam [31:0] ONE = 32'h3F800000;
 
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0]  bary_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [111:0] bary_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			bary_rst_n_l1 <= 12'd0;
+		else
+			bary_rst_n_l1 <= 12'hFFF;
+	end
+	genvar gr_b;
+	generate
+		for (gr_b = 0; gr_b < 7; gr_b = gr_b + 1) begin : g_bary_rst_l2
+			always @(posedge clk or negedge bary_rst_n_l1[5 + gr_b]) begin
+				if (!bary_rst_n_l1[5 + gr_b])
+					bary_rst_n_l2[16*gr_b +: 16] <= 16'd0;
+				else
+					bary_rst_n_l2[16*gr_b +: 16] <= 16'hFFFF;
+			end
+		end
+	endgenerate
 	(* max_fanout = 16 *) reg [2:0] st;
 	(* max_fanout = 16 *) reg [5:0] c;
 	wire [5:0] c1;
@@ -88,6 +106,10 @@ module atg_rx_bary (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_i8_sgn_c, r_j8_sgn_c;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  r_ox8_s_rep [0:3];
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  r_oy8_s_rep [0:3];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0]  r_ox8_s_hi0 [0:3];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0]  r_ox8_s_hi1 [0:3];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0]  r_oy8_s_hi0 [0:3];
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0]  r_oy8_s_hi1 [0:3];
 	wire [16:0] di_comb [0:3];
 	wire [16:0] dj_comb [0:3];
 	wire [20:0] i8_comb [0:3];
@@ -100,13 +122,13 @@ module atg_rx_bary (
 	wire [31:0] fi_comb [0:3];
 	wire [31:0] fj_comb [0:3];
 
-	wire pl_we_root = !rst_sync && (st == S_IDLE) && (i_start || i_dz);
+	wire pl_we_root = (st == S_IDLE) && (i_start || i_dz);
 	wire [1:0] pl_we_mid;
 	assign pl_we_mid = {2{pl_we_root}};
-	wire idle_start_root = !rst_sync && (st == S_IDLE) && i_start;
-	wire prep0_root      = !rst_sync && (st == S_PREP0);
-	wire prep1_root      = !rst_sync && (st == S_PREP1);
-	wire prep2_root      = !rst_sync && (st == S_PREP2) && (c == 6'd5);
+	wire idle_start_root = (st == S_IDLE) && i_start;
+	wire prep0_root      = (st == S_PREP0);
+	wire prep1_root      = (st == S_PREP1);
+	wire prep2_root      = (st == S_PREP2) && (c == 6'd5);
 	wire [1:0] prep2_mid;
 	assign prep2_mid = {2{prep2_root}};
 
@@ -163,26 +185,44 @@ module atg_rx_bary (
 			endcase
 		end
 
-		assign ij_carry_unused[6 * gl + 0] = 1'b0;
-		assign ij_carry_unused[6 * gl + 1] = 1'b0;
-		am_sub #(.W(17)) u_di (.a({1'b0, r_qx_l[gl]}), .b({1'b0, r_bx0_l[gl]}), .bi(1'b0), .d(di_comb[gl]), .bo(ij_carry_unused[6 * gl + 2]));
-		am_sub #(.W(17)) u_dj (.a({1'b0, r_qy_l[gl]}), .b({1'b0, r_by0_l[gl]}), .bi(1'b0), .d(dj_comb[gl]), .bo(ij_carry_unused[6 * gl + 3]));
+		wire [7:0] di_lo_w, dj_lo_w;
+		wire [7:0] di_hi0_w, di_hi1_w, dj_hi0_w, dj_hi1_w;
+		wire di_b8, dj_b8, di_bu0, di_bu1, dj_bu0, dj_bu1;
+		am_sub #(.W(8)) u_di_lo  (.a(r_qx_l[gl][7:0]),  .b(r_bx0_l[gl][7:0]),  .bi(1'b0), .d(di_lo_w),  .bo(di_b8));
+		am_sub #(.W(8)) u_di_hi0 (.a(r_qx_l[gl][15:8]), .b(r_bx0_l[gl][15:8]), .bi(1'b0), .d(di_hi0_w), .bo(di_bu0));
+		am_sub #(.W(8)) u_di_hi1 (.a(r_qx_l[gl][15:8]), .b(r_bx0_l[gl][15:8]), .bi(1'b1), .d(di_hi1_w), .bo(di_bu1));
+		am_sub #(.W(8)) u_dj_lo  (.a(r_qy_l[gl][7:0]),  .b(r_by0_l[gl][7:0]),  .bi(1'b0), .d(dj_lo_w),  .bo(dj_b8));
+		am_sub #(.W(8)) u_dj_hi0 (.a(r_qy_l[gl][15:8]), .b(r_by0_l[gl][15:8]), .bi(1'b0), .d(dj_hi0_w), .bo(dj_bu0));
+		am_sub #(.W(8)) u_dj_hi1 (.a(r_qy_l[gl][15:8]), .b(r_by0_l[gl][15:8]), .bi(1'b1), .d(dj_hi1_w), .bo(dj_bu1));
+		assign di_comb[gl] = {di_b8 ? di_bu1 : di_bu0, di_b8 ? di_hi1_w : di_hi0_w, di_lo_w};
+		assign dj_comb[gl] = {dj_b8 ? dj_bu1 : dj_bu0, dj_b8 ? dj_hi1_w : dj_hi0_w, dj_lo_w};
+		assign ij_carry_unused[6 * gl + 0] = di_bu0 & di_bu1;
+		assign ij_carry_unused[6 * gl + 1] = dj_bu0 & dj_bu1;
+		assign ij_carry_unused[6 * gl + 2] = 1'b0;
+		assign ij_carry_unused[6 * gl + 3] = 1'b0;
 		wire [7:0]  i8_lo, j8_lo;
-		wire [9:0]  i8_hi0, i8_hi1, j8_hi0, j8_hi1;
-		wire        i8_c11, j8_c11, i8_cu0, i8_cu1, j8_cu0, j8_cu1;
-		am_add #(.W(8))  u_i8_lo  (.a(r_di[gl][7:0]),                   .b({{6{r_ox8_s_rep[gl][0]}}, r_ox8[gl][4:3]}),                    .ci(1'b0), .s(i8_lo),  .co(i8_c11));
-		am_add #(.W(10)) u_i8_hi0 (.a({r_di[gl][16], r_di[gl][16:8]}),   .b({{4{r_ox8_s_rep[gl][2]}}, {6{r_ox8_s_rep[gl][1]}}}),           .ci(1'b0), .s(i8_hi0), .co(i8_cu0));
-		am_add #(.W(10)) u_i8_hi1 (.a({r_di[gl][16], r_di[gl][16:8]}),   .b({{4{r_ox8_s_rep[gl][2]}}, {6{r_ox8_s_rep[gl][1]}}}),           .ci(1'b1), .s(i8_hi1), .co(i8_cu1));
-		am_add #(.W(8))  u_j8_lo  (.a(r_dj[gl][7:0]),                   .b({{6{r_oy8_s_rep[gl][0]}}, r_oy8[gl][4:3]}),                    .ci(1'b0), .s(j8_lo),  .co(j8_c11));
-		am_add #(.W(10)) u_j8_hi0 (.a({r_dj[gl][16], r_dj[gl][16:8]}),   .b({{4{r_oy8_s_rep[gl][2]}}, {6{r_oy8_s_rep[gl][1]}}}),           .ci(1'b0), .s(j8_hi0), .co(j8_cu0));
-		am_add #(.W(10)) u_j8_hi1 (.a({r_dj[gl][16], r_dj[gl][16:8]}),   .b({{4{r_oy8_s_rep[gl][2]}}, {6{r_oy8_s_rep[gl][1]}}}),           .ci(1'b1), .s(j8_hi1), .co(j8_cu1));
-		assign i8_comb[gl] = {i8_c11 ? i8_hi1 : i8_hi0, i8_lo, r_ox8[gl][2:0]};
-		assign j8_comb[gl] = {j8_c11 ? j8_hi1 : j8_hi0, j8_lo, r_oy8[gl][2:0]};
+		wire [4:0]  i8_m0, i8_m1, i8_t0, i8_t1, j8_m0, j8_m1, j8_t0, j8_t1;
+		wire        i8_c11, i8_c16_0, i8_c16_1, i8_cu0, i8_cu1;
+		wire        j8_c11, j8_c16_0, j8_c16_1, j8_cu0, j8_cu1;
+		am_add #(.W(8)) u_i8_lo (.a(r_di[gl][7:0]),                   .b({{6{r_ox8_s_rep[gl][0]}}, r_ox8[gl][4:3]}),                                      .ci(1'b0), .s(i8_lo), .co(i8_c11));
+		am_add #(.W(5)) u_i8_m0 (.a(r_di[gl][12:8]),                  .b({{3{r_ox8_s_hi0[gl][1]}}, {2{r_ox8_s_hi0[gl][0]}}}),                               .ci(1'b0), .s(i8_m0), .co(i8_c16_0));
+		am_add #(.W(5)) u_i8_m1 (.a(r_di[gl][12:8]),                  .b({{3{r_ox8_s_hi1[gl][1]}}, {2{r_ox8_s_hi1[gl][0]}}}),                               .ci(1'b1), .s(i8_m1), .co(i8_c16_1));
+		am_add #(.W(5)) u_i8_t0 (.a({r_di[gl][16], r_di[gl][16:13]}), .b({{2{r_ox8_s_hi0[gl][4]}}, {2{r_ox8_s_hi0[gl][3]}}, r_ox8_s_hi0[gl][2]}),          .ci(1'b0), .s(i8_t0), .co(i8_cu0));
+		am_add #(.W(5)) u_i8_t1 (.a({r_di[gl][16], r_di[gl][16:13]}), .b({{2{r_ox8_s_hi1[gl][4]}}, {2{r_ox8_s_hi1[gl][3]}}, r_ox8_s_hi1[gl][2]}),          .ci(1'b1), .s(i8_t1), .co(i8_cu1));
+		am_add #(.W(8)) u_j8_lo (.a(r_dj[gl][7:0]),                   .b({{6{r_oy8_s_rep[gl][0]}}, r_oy8[gl][4:3]}),                                      .ci(1'b0), .s(j8_lo), .co(j8_c11));
+		am_add #(.W(5)) u_j8_m0 (.a(r_dj[gl][12:8]),                  .b({{3{r_oy8_s_hi0[gl][1]}}, {2{r_oy8_s_hi0[gl][0]}}}),                               .ci(1'b0), .s(j8_m0), .co(j8_c16_0));
+		am_add #(.W(5)) u_j8_m1 (.a(r_dj[gl][12:8]),                  .b({{3{r_oy8_s_hi1[gl][1]}}, {2{r_oy8_s_hi1[gl][0]}}}),                               .ci(1'b1), .s(j8_m1), .co(j8_c16_1));
+		am_add #(.W(5)) u_j8_t0 (.a({r_dj[gl][16], r_dj[gl][16:13]}), .b({{2{r_oy8_s_hi0[gl][4]}}, {2{r_oy8_s_hi0[gl][3]}}, r_oy8_s_hi0[gl][2]}),          .ci(1'b0), .s(j8_t0), .co(j8_cu0));
+		am_add #(.W(5)) u_j8_t1 (.a({r_dj[gl][16], r_dj[gl][16:13]}), .b({{2{r_oy8_s_hi1[gl][4]}}, {2{r_oy8_s_hi1[gl][3]}}, r_oy8_s_hi1[gl][2]}),          .ci(1'b1), .s(j8_t1), .co(j8_cu1));
+		wire i8_c16 = i8_c16_0 | (i8_c16_1 & i8_c11);
+		wire j8_c16 = j8_c16_0 | (j8_c16_1 & j8_c11);
+		assign i8_comb[gl] = {i8_c16 ? i8_t1 : i8_t0, i8_c11 ? i8_m1 : i8_m0, i8_lo, r_ox8[gl][2:0]};
+		assign j8_comb[gl] = {j8_c16 ? j8_t1 : j8_t0, j8_c11 ? j8_m1 : j8_m0, j8_lo, r_oy8[gl][2:0]};
 		assign ij_carry_unused[6 * gl + 4] = i8_cu0 & i8_cu1;
 		assign ij_carry_unused[6 * gl + 5] = j8_cu0 & j8_cu1;
 
-		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(rst_n), .i_v(r_i8[gl]), .i_v_b(r_i8_b[gl]), .i_sign_c(r_i8_sgn_c[gl]), .o_f(fi_comb[gl]));
-		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(rst_n), .i_v(r_j8[gl]), .i_v_b(r_j8_b[gl]), .i_sign_c(r_j8_sgn_c[gl]), .o_f(fj_comb[gl]));
+		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(bary_rst_n_l2[0 + gl]), .i_v(r_i8[gl]), .i_v_b(r_i8_b[gl]), .i_sign_c(r_i8_sgn_c[gl]), .o_f(fi_comb[gl]));
+		atg_rx_fix2f_pipe_split #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(bary_rst_n_l2[4 + gl]), .i_v(r_j8[gl]), .i_v_b(r_j8_b[gl]), .i_sign_c(r_j8_sgn_c[gl]), .o_f(fj_comb[gl]));
 
 		wire we_di_lo, we_dj_lo, we_didj_hi;
 		wire we_i8_lo, we_j8_lo, we_i8j8_hi;
@@ -213,6 +253,10 @@ module atg_rx_bary (
 			if (we_oxy_rep) begin
 				r_ox8_s_rep[gl] <= {3{ox8[4]}};
 				r_oy8_s_rep[gl] <= {3{oy8[4]}};
+				r_ox8_s_hi0[gl] <= {5{ox8[4]}};
+				r_ox8_s_hi1[gl] <= {5{ox8[4]}};
+				r_oy8_s_hi0[gl] <= {5{oy8[4]}};
+				r_oy8_s_hi1[gl] <= {5{oy8[4]}};
 			end
 			if (we_i8_lo) r_i8[gl][15:0] <= i8_comb[gl][15:0];
 			if (we_j8_lo) r_j8[gl][15:0] <= j8_comb[gl][15:0];
@@ -435,28 +479,37 @@ module atg_rx_bary (
 			end
 		end
 
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
+		always @(posedge clk or negedge bary_rst_n_l2[8]) begin
+			if (!bary_rst_n_l2[8]) begin
 				r_fm_v[gl]    <= 1'b0;
 				r_fa1_v[gl]   <= 1'b0;
 				r_fa1_sub[gl] <= 1'b0;
 				r_fa2_v[gl]   <= 1'b0;
-				r_fa2_sub[gl] <= 1'b0;
-				r_fa1_sub_v[gl] <= 8'd0;
-				r_fa2_sub_v[gl] <= 8'd0;
 			end else begin
 				r_fm_v[gl]    <= fm_v_nxt;
 				r_fa1_v[gl]   <= fa1_v_nxt;
 				r_fa1_sub[gl] <= is_bc_raw;
 				r_fa2_v[gl]   <= fa2_v_nxt;
+			end
+		end
+		always @(posedge clk or negedge bary_rst_n_l2[9 + gl]) begin
+			if (!bary_rst_n_l2[9 + gl]) begin
+				r_fa2_sub[gl] <= 1'b0;
+				r_fa1_sub_v[gl] <= 8'd0;
+			end else begin
 				r_fa2_sub[gl] <= is_bc_raw;
 				r_fa1_sub_v[gl] <= {8{r_is_bc_sub_1[gl]}};
-				r_fa2_sub_v[gl] <= {8{r_is_bc_sub_2[gl]}};
 			end
+		end
+		always @(posedge clk or negedge bary_rst_n_l2[13 + gl]) begin
+			if (!bary_rst_n_l2[13 + gl])
+				r_fa2_sub_v[gl] <= 8'd0;
+			else
+				r_fa2_sub_v[gl] <= {8{r_is_bc_sub_2[gl]}};
 		end
 
 		atg_rx_fmul_asic #(.LAT(4)) u_fmul (
-			.clk(clk), .rst_n(rst_n), .i_valid(r_fm_v[gl]),
+			.clk(clk), .rst_n(bary_rst_n_l2[17 + gl]), .i_valid(r_fm_v[gl]),
 			.i_a0(r_fm_a_0[gl]), .i_a1(r_fm_a_1[gl]), .i_a2(r_fm_a_2[gl]),
 			.i_a3(r_fm_a_3[gl]), .i_a4(r_fm_a_4[gl]), .i_a5(r_fm_a_5[gl]),
 			.i_b0(r_fm_b_0[gl]), .i_b1(r_fm_b_1[gl]), .i_b2(r_fm_b_2[gl]),
@@ -465,7 +518,7 @@ module atg_rx_bary (
 		);
 
 		atg_rx_fadd_asic #(.LAT(4)) u_fadd1 (
-			.clk(clk), .rst_n(rst_n), .i_valid(r_fa1_v[gl]),
+			.clk(clk), .rst_n(bary_rst_n_l2[21 + gl]), .i_valid(r_fa1_v[gl]),
 			.i_a0(r_fa1_a_0[gl]), .i_a1(r_fa1_a_1[gl]), .i_a2(r_fa1_a_2[gl]), .i_a3(r_fa1_a_3[gl]),
 			.i_a4(r_fa1_a_4[gl]), .i_a5(r_fa1_a_5[gl]), .i_a6(r_fa1_a_6[gl]), .i_a7(r_fa1_a_7[gl]),
 			.i_a8(r_fa1_a_8[gl]), .i_a9(r_fa1_a_9[gl]), .i_a10(r_fa1_a_10[gl]), .i_a11(r_fa1_a_11[gl]),
@@ -476,7 +529,7 @@ module atg_rx_bary (
 		);
 
 		atg_rx_fadd_asic #(.LAT(4)) u_fadd2 (
-			.clk(clk), .rst_n(rst_n), .i_valid(r_fa2_v[gl]),
+			.clk(clk), .rst_n(bary_rst_n_l2[25 + gl]), .i_valid(r_fa2_v[gl]),
 			.i_a0(r_fa2_a_0[gl]), .i_a1(r_fa2_a_1[gl]), .i_a2(r_fa2_a_2[gl]), .i_a3(r_fa2_a_3[gl]),
 			.i_a4(r_fa2_a_4[gl]), .i_a5(r_fa2_a_5[gl]), .i_a6(r_fa2_a_6[gl]), .i_a7(r_fa2_a_7[gl]),
 			.i_a8(r_fa2_a_8[gl]), .i_a9(r_fa2_a_9[gl]), .i_a10(r_fa2_a_10[gl]), .i_a11(r_fa2_a_11[gl]),
@@ -491,7 +544,7 @@ module atg_rx_bary (
 	generate
 	for (gl = 0; gl < 4; gl = gl + 1) begin : g_fdiv
 		atg_rx_fdiv_asic u_fdiv (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(bary_rst_n_l2[29 + gl]),
 			.i_start(r_div_start[gl]), .i_a(ONE), .i_b(v[1][gl]),
 			.busy(fd_busy[gl]), .o_done(fd_done[gl]), .o_done_v(fd_done_v[gl]), .o_r(fd_r[gl])
 		);
@@ -511,23 +564,21 @@ module atg_rx_bary (
 
 	assign busy = (st != S_IDLE);
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	wire c_clr = (st == S_IDLE) || (st == S_PREP1) || (st == S_DIV) ||
+		((st == S_PREP2) && (c == 6'd5)) ||
+		((st == S_PL)    && (c == 6'd22)) ||
+		((st == S_BC)    && (c == 6'd15)) ||
+		((st == S_DZ)    && (c == 6'd11));
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			o_done <= 1'b0;
-			div_start <= 1'b0;
-			r_div_start <= 4'd0;
 			st <= S_IDLE;
-			c <= 6'd0;
-			r_osel <= 12'd0;
 		end else begin
 			o_done <= 1'b0;
-			div_start <= 1'b0;
-			r_div_start <= 4'd0;
 			case (st)
 			S_IDLE: begin
-				c <= 6'd0;
 				if (i_start) begin
-					r_osel <= i_osel;
 					st <= S_PREP0;
 				end else if (i_dz) begin
 					st <= S_DZ;
@@ -539,25 +590,17 @@ module atg_rx_bary (
 			end
 
 			S_PREP1: begin
-				c <= 6'd0;
 				st <= S_PREP2;
 			end
 
 			S_PREP2: begin
 				if (c == 6'd5) begin
-					c <= 6'd0;
 					st <= S_PL;
-				end else begin
-					c <= c1;
 				end
 			end
 
 			S_PL: begin
-				c <= c1;
 				if (c == 6'd22) begin
-					div_start <= 1'b1;
-					r_div_start <= 4'hF;
-					c <= 6'd0;
 					st <= S_DIV;
 				end
 			end
@@ -565,13 +608,11 @@ module atg_rx_bary (
 			S_DIV: begin
 				/* 4 Parallel Dividers running */
 				if (fd_done[0]) begin
-					c <= 6'd0;
 					st <= S_BC;
 				end
 			end
 
 			S_BC: begin
-				c <= c1;
 				if (c == 6'd15) begin
 					o_done <= 1'b1;
 					st <= S_IDLE;
@@ -579,7 +620,6 @@ module atg_rx_bary (
 			end
 
 			S_DZ: begin
-				c <= c1;
 				if (c == 6'd11) begin
 					o_done <= 1'b1;
 					st <= S_IDLE;
@@ -590,6 +630,29 @@ module atg_rx_bary (
 				st <= S_IDLE;
 			endcase
 		end
+	end
+
+	always @(posedge clk or negedge bary_rst_n_l2[33]) begin
+		if (!bary_rst_n_l2[33]) begin
+			c <= 6'd0;
+			div_start <= 1'b0;
+			r_div_start <= 4'd0;
+		end else begin
+			div_start <= 1'b0;
+			r_div_start <= 4'd0;
+			c <= c_clr ? 6'd0 : c1;
+			if (st == S_PL && c == 6'd22) begin
+				div_start <= 1'b1;
+				r_div_start <= 4'hF;
+			end
+		end
+	end
+
+	always @(posedge clk or negedge bary_rst_n_l2[34]) begin
+		if (!bary_rst_n_l2[34])
+			r_osel <= 12'd0;
+		else if ((st == S_IDLE) && i_start)
+			r_osel <= i_osel;
 	end
 
 	function [8:0] bary_nxt_fn;
@@ -652,77 +715,220 @@ module atg_rx_bary (
 	end
 	endgenerate
 
-	integer bi_k, bi_p;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			st_g <= {16{S_IDLE}};
-			c_g  <= 96'd0;
-			r_st_idle_pl <= 24'hFFFFFF;
-			r_st_idle_coord <= 16'hFFFF;
-			r_st_prep0 <= 12'd0; r_st_prep0_rep <= 4'd0; r_st_prep1 <= 12'd0; r_st_prep1_b <= 8'd0; r_st_prep2_c5 <= 16'd0;
-			r_is_bc_sub_1 <= 4'd0; r_is_bc_sub_2 <= 4'd0;
-			r_is_pl_fmb <= 32'd0; r_pl_c0_fmb <= 32'd0; r_dz_c0_fmb <= 32'd0;
-			r_is_bc_fma <= 32'd0; r_is_bc_fmb <= 32'd0; r_is_bc_fa1 <= 32'd0; r_is_bc_fa2b <= 32'd0;
-			r_c0_fma_a <= 32'd0; r_c0_fma_b <= 32'd0; r_c1_a_lo <= 32'd0; r_c1_a_hi <= 32'd0; r_c2_a <= 32'd0;
-			r_c1_b_lo <= 32'd0; r_c1_b_hi <= 32'd0; r_c2_b <= 32'd0;
-			r_fa2b_c0 <= 32'd0; r_fa2b_c1 <= 32'd0; r_fa2b_c2 <= 32'd0;
-			r_we_t1 <= 32'd0; r_we_rw <= 32'd0; r_we_b0 <= 32'd0; r_we_b1 <= 32'd0; r_we_b2 <= 32'd0; r_we_ds <= 32'd0;
-			r_we_v <= 128'd0;
-			r_we_fa2b_b <= 128'd0;
+	always @(posedge clk or negedge bary_rst_n_l1[0]) begin
+		if (!bary_rst_n_l1[0]) begin
+			st_g[8:0] <= {3{S_IDLE}};
+			r_st_prep0_rep <= 4'd0;
 		end else begin
-			for (bi_k = 0; bi_k < 16; bi_k = bi_k + 1) begin
-				st_g[3 * bi_k +: 3] <= st_gn[bi_k];
-				c_g[6 * bi_k +: 6]  <= c_gn[bi_k];
-			end
-
-			r_st_idle_pl[11:0]  <= {12{st_gn[0] == S_IDLE}};
-			r_st_idle_pl[23:12] <= {12{st_gn[1] == S_IDLE}};
-			r_st_idle_coord     <= {16{st_gn[2] == S_IDLE}};
-			r_st_prep0[5:0]     <= {6{st_gn[0] == S_PREP0}};
-			r_st_prep0[11:6]    <= {6{st_gn[1] == S_PREP0}};
-			r_st_prep0_rep      <= {4{st_gn[2] == S_PREP0}};
-			r_st_prep1          <= {12{st_gn[5] == S_PREP1}};
-			r_st_prep1_b        <= {8{st_gn[4] == S_PREP1}};
-			r_st_prep2_c5[7:0]  <= {8{(st_g[3*6+:3] == S_PREP2) && (c_g[6*6+:6] == 6'd4)}};
-			r_st_prep2_c5[15:8] <= {8{(st_g[3*7+:3] == S_PREP2) && (c_g[6*7+:6] == 6'd4)}};
-			r_is_bc_sub_1 <= {4{(st_g[3*8+:3] == S_DIV && fd_done_v[2][0]) || (st_g[3*8+:3] == S_BC && c_g[6*8+:6] != 6'd15)}};
-			r_is_bc_sub_2 <= {4{(st_g[3*9+:3] == S_DIV && fd_done_v[2][1]) || (st_g[3*9+:3] == S_BC && c_g[6*9+:6] != 6'd15)}};
-
-			for (bi_k = 0; bi_k < 4; bi_k = bi_k + 1) begin
-				r_is_pl_fmb[8 * bi_k +: 8]  <= {8{(st_g[3 * (4 * bi_k + 2) +: 3] == S_PREP2 && c_g[6 * (4 * bi_k + 2) +: 6] == 6'd5) || (st_g[3 * (4 * bi_k + 2) +: 3] == S_PL && c_g[6 * (4 * bi_k + 2) +: 6] != 6'd22)}};
-				r_pl_c0_fmb[8 * bi_k +: 8]  <= {8{st_g[3 * (4 * bi_k + 2) +: 3] == S_PL && c_g[6 * (4 * bi_k + 2) +: 6] != 6'd22 && !c_g[6 * (4 * bi_k + 2)]}};
-				r_dz_c0_fmb[8 * bi_k +: 8]  <= {8{(st_g[3 * (4 * bi_k + 3) +: 3] == S_DZ && c_g[6 * (4 * bi_k + 3) +: 6] != 6'd11 && !c_g[6 * (4 * bi_k + 3)]) || (st_g[3 * (4 * bi_k + 3) +: 3] == S_IDLE && st_g[3 * ((4 * bi_k + 3) % 3) +: 3] == S_DZ)}};
-				r_is_bc_fma[8 * bi_k +: 8]  <= {8{(st_g[3 * (4 * bi_k + 0) +: 3] == S_DIV && fd_done_v[(4 * bi_k + 0) / 4][(4 * bi_k + 0) % 4]) || (st_g[3 * (4 * bi_k + 0) +: 3] == S_BC && c_g[6 * (4 * bi_k + 0) +: 6] != 6'd15)}};
-				r_is_bc_fmb[8 * bi_k +: 8]  <= {8{(st_g[3 * (4 * bi_k + 1) +: 3] == S_DIV && fd_done_v[(4 * bi_k + 1) / 4][(4 * bi_k + 1) % 4]) || (st_g[3 * (4 * bi_k + 1) +: 3] == S_BC && c_g[6 * (4 * bi_k + 1) +: 6] != 6'd15)}};
-				r_is_bc_fa1[8 * bi_k +: 8]  <= {8{(st_g[3 * (4 * bi_k + 2) +: 3] == S_DIV && fd_done_v[(4 * bi_k + 2) / 4][(4 * bi_k + 2) % 4]) || (st_g[3 * (4 * bi_k + 2) +: 3] == S_BC && c_g[6 * (4 * bi_k + 2) +: 6] != 6'd15)}};
-				r_is_bc_fa2b[8 * bi_k +: 8] <= {8{(st_g[3 * (4 * bi_k + 3) +: 3] == S_DIV && fd_done_v[(4 * bi_k + 3) / 4][(4 * bi_k + 3) % 4]) || (st_g[3 * (4 * bi_k + 3) +: 3] == S_BC && c_g[6 * (4 * bi_k + 3) +: 6] != 6'd15)}};
-				r_c0_fma_a[8 * bi_k +: 8]   <= {8{c_gn[4 * bi_k + 0][0]}};
-				r_c0_fma_b[8 * bi_k +: 8]   <= {8{c_gn[4 * bi_k + 1][0]}};
-				r_c1_a_lo[8 * bi_k +: 8]    <= {8{c_gn[4 * bi_k + 0][1]}};
-				r_c1_a_hi[8 * bi_k +: 8]    <= {8{c_gn[4 * bi_k + 1][1]}};
-				r_c2_a[8 * bi_k +: 8]       <= {8{c_gn[4 * bi_k + 0][2]}};
-				r_c1_b_lo[8 * bi_k +: 8]    <= {8{c_gn[4 * bi_k + 2][1]}};
-				r_c1_b_hi[8 * bi_k +: 8]    <= {8{c_gn[4 * bi_k + 3][1]}};
-				r_c2_b[8 * bi_k +: 8]       <= {8{c_gn[4 * bi_k + 1][2]}};
-				r_fa2b_c0[8 * bi_k +: 8]    <= {8{c_g[6 * (4 * bi_k + 1) +: 6] == 6'd10}};
-				r_fa2b_c1[8 * bi_k +: 8]    <= {8{c_g[6 * (4 * bi_k + 2) +: 6] == 6'd12}};
-				r_fa2b_c2[8 * bi_k +: 8]    <= {8{c_g[6 * (4 * bi_k + 3) +: 6] == 6'd14}};
-				r_we_t1[8 * bi_k +: 8]      <= {8{((st_g[3 * (4 * bi_k + 0) +: 3] == S_PL) && (c_g[6 * (4 * bi_k + 0) +: 6] == 6'd4 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd6 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd8 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd10)) || (st_g[3 * (4 * bi_k + 0) +: 3] == S_DZ && c_g[6 * (4 * bi_k + 0) +: 6] == 6'd4)}};
-				r_we_rw[8 * bi_k +: 8]      <= 8'd0;
-				r_we_b0[8 * bi_k +: 8]      <= {8{(st_g[3 * (4 * bi_k + 2) +: 3] == S_BC) && (c_g[6 * (4 * bi_k + 2) +: 6] == 6'd4)}};
-				r_we_b1[8 * bi_k +: 8]      <= {8{(st_g[3 * (4 * bi_k + 2) +: 3] == S_BC) && (c_g[6 * (4 * bi_k + 2) +: 6] == 6'd5)}};
-				r_we_b2[8 * bi_k +: 8]      <= {8{(st_g[3 * (4 * bi_k + 3) +: 3] == S_BC) && (c_g[6 * (4 * bi_k + 3) +: 6] == 6'd14)}};
-				r_we_ds[8 * bi_k +: 8]      <= {8{(st_g[3 * (4 * bi_k + 3) +: 3] == S_DZ) && (c_g[6 * (4 * bi_k + 3) +: 6] == 6'd10)}};
-				for (bi_p = 0; bi_p < 4; bi_p = bi_p + 1) begin
-					r_we_v[32 * bi_p + 8 * bi_k +: 8] <= {8{(st_g[3 * (4 * bi_k + bi_p) +: 3] == S_PL) && ({26'd0, c_g[6 * (4 * bi_k + bi_p) +: 6]} == (32'd15 + 2 * bi_p))}};
-				end
-				r_we_fa2b_b[32 * bi_k + 0  +: 8] <= {8{((st_g[3 * (4 * bi_k + 0) +: 3] == S_PL) && (c_g[6 * (4 * bi_k + 0) +: 6] == 6'd10 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd12 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd14 || c_g[6 * (4 * bi_k + 0) +: 6] == 6'd16)) || (st_g[3 * (4 * bi_k + 0) +: 3] == S_BC && c_g[6 * (4 * bi_k + 0) +: 6] == 6'd8)}};
-				r_we_fa2b_b[32 * bi_k + 8  +: 8] <= {8{((st_g[3 * (4 * bi_k + 1) +: 3] == S_PL) && (c_g[6 * (4 * bi_k + 1) +: 6] == 6'd10 || c_g[6 * (4 * bi_k + 1) +: 6] == 6'd12 || c_g[6 * (4 * bi_k + 1) +: 6] == 6'd14 || c_g[6 * (4 * bi_k + 1) +: 6] == 6'd16)) || (st_g[3 * (4 * bi_k + 1) +: 3] == S_BC && c_g[6 * (4 * bi_k + 1) +: 6] == 6'd8)}};
-				r_we_fa2b_b[32 * bi_k + 16 +: 8] <= {8{((st_g[3 * (4 * bi_k + 2) +: 3] == S_PL) && (c_g[6 * (4 * bi_k + 2) +: 6] == 6'd10 || c_g[6 * (4 * bi_k + 2) +: 6] == 6'd12 || c_g[6 * (4 * bi_k + 2) +: 6] == 6'd14 || c_g[6 * (4 * bi_k + 2) +: 6] == 6'd16)) || (st_g[3 * (4 * bi_k + 2) +: 3] == S_BC && c_g[6 * (4 * bi_k + 2) +: 6] == 6'd8)}};
-				r_we_fa2b_b[32 * bi_k + 24 +: 8] <= {8{((st_g[3 * (4 * bi_k + 3) +: 3] == S_PL) && (c_g[6 * (4 * bi_k + 3) +: 6] == 6'd10 || c_g[6 * (4 * bi_k + 3) +: 6] == 6'd12 || c_g[6 * (4 * bi_k + 3) +: 6] == 6'd14 || c_g[6 * (4 * bi_k + 3) +: 6] == 6'd16)) || (st_g[3 * (4 * bi_k + 3) +: 3] == S_BC && c_g[6 * (4 * bi_k + 3) +: 6] == 6'd8)}};
-			end
+			st_g[2:0] <= st_gn[0];
+			st_g[5:3] <= st_gn[1];
+			st_g[8:6] <= st_gn[2];
+			r_st_prep0_rep <= {4{st_gn[2] == S_PREP0}};
 		end
 	end
+	wire [47:0] st_gn_flat = {
+		st_gn[15], st_gn[14], st_gn[13], st_gn[12],
+		st_gn[11], st_gn[10], st_gn[9],  st_gn[8],
+		st_gn[7],  st_gn[6],  st_gn[5],  st_gn[4],
+		st_gn[3],  st_gn[2],  st_gn[1],  st_gn[0]
+	};
+	genvar gr_f;
+	generate
+		for (gr_f = 0; gr_f < 3; gr_f = gr_f + 1) begin : g_rst_stg
+			always @(posedge clk or negedge bary_rst_n_l2[35 + gr_f]) begin
+				if (!bary_rst_n_l2[35 + gr_f])
+					st_g[9 + 13*gr_f +: 13] <= 13'd0;
+				else
+					st_g[9 + 13*gr_f +: 13] <= st_gn_flat[9 + 13*gr_f +: 13];
+			end
+		end
+		for (gr_f = 0; gr_f < 8; gr_f = gr_f + 1) begin : g_rst_cg
+			always @(posedge clk or negedge bary_rst_n_l2[39 + gr_f]) begin
+				if (!bary_rst_n_l2[39 + gr_f])
+					c_g[12*gr_f +: 12] <= 12'd0;
+				else begin
+					c_g[12*gr_f + 0 +: 6] <= c_gn[2*gr_f + 0];
+					c_g[12*gr_f + 6 +: 6] <= c_gn[2*gr_f + 1];
+				end
+			end
+		end
+	endgenerate
+
+	always @(posedge clk or negedge bary_rst_n_l1[1]) begin
+		if (!bary_rst_n_l1[1]) r_st_idle_pl[15:0] <= 16'hFFFF;
+		else begin
+			r_st_idle_pl[11:0]  <= {12{st_gn[0] == S_IDLE}};
+			r_st_idle_pl[15:12] <= {4{st_gn[1] == S_IDLE}};
+		end
+	end
+	always @(posedge clk or negedge bary_rst_n_l1[2]) begin
+		if (!bary_rst_n_l1[2]) begin
+			r_st_idle_pl[23:16] <= 8'hFF;
+			r_st_prep0[7:0]     <= 8'd0;
+		end else begin
+			r_st_idle_pl[23:16] <= {8{st_gn[1] == S_IDLE}};
+			r_st_prep0[5:0]     <= {6{st_gn[0] == S_PREP0}};
+			r_st_prep0[7:6]     <= {2{st_gn[1] == S_PREP0}};
+		end
+	end
+	always @(posedge clk or negedge bary_rst_n_l1[3]) begin
+		if (!bary_rst_n_l1[3]) r_st_idle_coord <= 16'hFFFF;
+		else r_st_idle_coord <= {16{st_gn[2] == S_IDLE}};
+	end
+	always @(posedge clk or negedge bary_rst_n_l1[4]) begin
+		if (!bary_rst_n_l1[4]) r_st_prep0[11:8] <= 4'd0;
+		else r_st_prep0[11:8] <= {4{st_gn[1] == S_PREP0}};
+	end
+	always @(posedge clk or negedge bary_rst_n_l2[47]) begin
+		if (!bary_rst_n_l2[47]) r_st_prep1 <= 12'd0;
+		else r_st_prep1 <= {12{st_gn[5] == S_PREP1}};
+	end
+	always @(posedge clk or negedge bary_rst_n_l2[48]) begin
+		if (!bary_rst_n_l2[48]) begin
+			r_st_prep1_b <= 8'd0;
+			r_is_bc_sub_1 <= 4'd0;
+			r_is_bc_sub_2 <= 4'd0;
+		end else begin
+			r_st_prep1_b <= {8{st_gn[4] == S_PREP1}};
+			r_is_bc_sub_1 <= {4{(st_g[3*8+:3] == S_DIV && fd_done_v[2][0]) || (st_g[3*8+:3] == S_BC && c_g[6*8+:6] != 6'd15)}};
+			r_is_bc_sub_2 <= {4{(st_g[3*9+:3] == S_DIV && fd_done_v[2][1]) || (st_g[3*9+:3] == S_BC && c_g[6*9+:6] != 6'd15)}};
+		end
+	end
+	always @(posedge clk or negedge bary_rst_n_l2[49]) begin
+		if (!bary_rst_n_l2[49]) r_st_prep2_c5 <= 16'd0;
+		else begin
+			r_st_prep2_c5[7:0]  <= {8{(st_g[3*6+:3] == S_PREP2) && (c_g[6*6+:6] == 6'd4)}};
+			r_st_prep2_c5[15:8] <= {8{(st_g[3*7+:3] == S_PREP2) && (c_g[6*7+:6] == 6'd4)}};
+		end
+	end
+
+	generate
+		for (gr_f = 0; gr_f < 4; gr_f = gr_f + 1) begin : g_rst_ctl
+			always @(posedge clk or negedge bary_rst_n_l2[50 + gr_f]) begin
+				if (!bary_rst_n_l2[50 + gr_f]) begin
+					r_is_pl_fmb[8*gr_f +: 8] <= 8'd0;
+					r_pl_c0_fmb[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_is_pl_fmb[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+2)+:3] == S_PREP2 && c_g[6*(4*gr_f+2)+:6] == 6'd5) || (st_g[3*(4*gr_f+2)+:3] == S_PL && c_g[6*(4*gr_f+2)+:6] != 6'd22)}};
+					r_pl_c0_fmb[8*gr_f +: 8] <= {8{st_g[3*(4*gr_f+2)+:3] == S_PL && c_g[6*(4*gr_f+2)+:6] != 6'd22 && !c_g[6*(4*gr_f+2)]}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[54 + gr_f]) begin
+				if (!bary_rst_n_l2[54 + gr_f]) begin
+					r_dz_c0_fmb[8*gr_f +: 8] <= 8'd0;
+					r_is_bc_fma[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_dz_c0_fmb[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+3)+:3] == S_DZ && c_g[6*(4*gr_f+3)+:6] != 6'd11 && !c_g[6*(4*gr_f+3)]) || (st_g[3*(4*gr_f+3)+:3] == S_IDLE && st_g[3*((4*gr_f+3)%3)+:3] == S_DZ)}};
+					r_is_bc_fma[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+0)+:3] == S_DIV && fd_done_v[(4*gr_f+0)/4][(4*gr_f+0)%4]) || (st_g[3*(4*gr_f+0)+:3] == S_BC && c_g[6*(4*gr_f+0)+:6] != 6'd15)}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[58 + gr_f]) begin
+				if (!bary_rst_n_l2[58 + gr_f]) begin
+					r_is_bc_fmb[8*gr_f +: 8] <= 8'd0;
+					r_is_bc_fa1[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_is_bc_fmb[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+1)+:3] == S_DIV && fd_done_v[(4*gr_f+1)/4][(4*gr_f+1)%4]) || (st_g[3*(4*gr_f+1)+:3] == S_BC && c_g[6*(4*gr_f+1)+:6] != 6'd15)}};
+					r_is_bc_fa1[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+2)+:3] == S_DIV && fd_done_v[(4*gr_f+2)/4][(4*gr_f+2)%4]) || (st_g[3*(4*gr_f+2)+:3] == S_BC && c_g[6*(4*gr_f+2)+:6] != 6'd15)}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[62 + gr_f]) begin
+				if (!bary_rst_n_l2[62 + gr_f]) begin
+					r_is_bc_fa2b[8*gr_f +: 8] <= 8'd0;
+					r_c0_fma_a[8*gr_f +: 8]   <= 8'd0;
+				end else begin
+					r_is_bc_fa2b[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+3)+:3] == S_DIV && fd_done_v[(4*gr_f+3)/4][(4*gr_f+3)%4]) || (st_g[3*(4*gr_f+3)+:3] == S_BC && c_g[6*(4*gr_f+3)+:6] != 6'd15)}};
+					r_c0_fma_a[8*gr_f +: 8]   <= {8{c_gn[4*gr_f+0][0]}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[66 + gr_f]) begin
+				if (!bary_rst_n_l2[66 + gr_f]) begin
+					r_c0_fma_b[8*gr_f +: 8] <= 8'd0;
+					r_c1_a_lo[8*gr_f +: 8]  <= 8'd0;
+				end else begin
+					r_c0_fma_b[8*gr_f +: 8] <= {8{c_gn[4*gr_f+1][0]}};
+					r_c1_a_lo[8*gr_f +: 8]  <= {8{c_gn[4*gr_f+0][1]}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[70 + gr_f]) begin
+				if (!bary_rst_n_l2[70 + gr_f]) begin
+					r_c1_a_hi[8*gr_f +: 8] <= 8'd0;
+					r_c2_a[8*gr_f +: 8]    <= 8'd0;
+				end else begin
+					r_c1_a_hi[8*gr_f +: 8] <= {8{c_gn[4*gr_f+1][1]}};
+					r_c2_a[8*gr_f +: 8]    <= {8{c_gn[4*gr_f+0][2]}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[74 + gr_f]) begin
+				if (!bary_rst_n_l2[74 + gr_f]) begin
+					r_c1_b_lo[8*gr_f +: 8] <= 8'd0;
+					r_c1_b_hi[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_c1_b_lo[8*gr_f +: 8] <= {8{c_gn[4*gr_f+2][1]}};
+					r_c1_b_hi[8*gr_f +: 8] <= {8{c_gn[4*gr_f+3][1]}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[78 + gr_f]) begin
+				if (!bary_rst_n_l2[78 + gr_f]) begin
+					r_c2_b[8*gr_f +: 8]    <= 8'd0;
+					r_fa2b_c0[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_c2_b[8*gr_f +: 8]    <= {8{c_gn[4*gr_f+1][2]}};
+					r_fa2b_c0[8*gr_f +: 8] <= {8{c_g[6*(4*gr_f+1)+:6] == 6'd10}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[82 + gr_f]) begin
+				if (!bary_rst_n_l2[82 + gr_f]) begin
+					r_fa2b_c1[8*gr_f +: 8] <= 8'd0;
+					r_fa2b_c2[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_fa2b_c1[8*gr_f +: 8] <= {8{c_g[6*(4*gr_f+2)+:6] == 6'd12}};
+					r_fa2b_c2[8*gr_f +: 8] <= {8{c_g[6*(4*gr_f+3)+:6] == 6'd14}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[86 + gr_f]) begin
+				if (!bary_rst_n_l2[86 + gr_f]) begin
+					r_we_t1[8*gr_f +: 8] <= 8'd0;
+					r_we_rw[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_we_t1[8*gr_f +: 8] <= {8{((st_g[3*(4*gr_f+0)+:3] == S_PL) && (c_g[6*(4*gr_f+0)+:6] == 6'd4 || c_g[6*(4*gr_f+0)+:6] == 6'd6 || c_g[6*(4*gr_f+0)+:6] == 6'd8 || c_g[6*(4*gr_f+0)+:6] == 6'd10)) || (st_g[3*(4*gr_f+0)+:3] == S_DZ && c_g[6*(4*gr_f+0)+:6] == 6'd4)}};
+					r_we_rw[8*gr_f +: 8] <= 8'd0;
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[90 + gr_f]) begin
+				if (!bary_rst_n_l2[90 + gr_f]) begin
+					r_we_b0[8*gr_f +: 8] <= 8'd0;
+					r_we_b1[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_we_b0[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+2)+:3] == S_BC) && (c_g[6*(4*gr_f+2)+:6] == 6'd4)}};
+					r_we_b1[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+2)+:3] == S_BC) && (c_g[6*(4*gr_f+2)+:6] == 6'd5)}};
+				end
+			end
+			always @(posedge clk or negedge bary_rst_n_l2[94 + gr_f]) begin
+				if (!bary_rst_n_l2[94 + gr_f]) begin
+					r_we_b2[8*gr_f +: 8] <= 8'd0;
+					r_we_ds[8*gr_f +: 8] <= 8'd0;
+				end else begin
+					r_we_b2[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+3)+:3] == S_BC) && (c_g[6*(4*gr_f+3)+:6] == 6'd14)}};
+					r_we_ds[8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+3)+:3] == S_DZ) && (c_g[6*(4*gr_f+3)+:6] == 6'd10)}};
+				end
+			end
+			for (gp = 0; gp < 4; gp = gp + 1) begin : g_rst_v
+				always @(posedge clk or negedge bary_rst_n_l2[96 + 2*gr_f + (gp/2)]) begin
+					if (!bary_rst_n_l2[96 + 2*gr_f + (gp/2)])
+						r_we_v[32*gp + 8*gr_f +: 8] <= 8'd0;
+					else
+						r_we_v[32*gp + 8*gr_f +: 8] <= {8{(st_g[3*(4*gr_f+gp)+:3] == S_PL) && ({26'd0, c_g[6*(4*gr_f+gp)+:6]} == (32'd15 + 2*gp))}};
+				end
+				always @(posedge clk or negedge bary_rst_n_l2[104 + 2*gr_f + (gp/2)]) begin
+					if (!bary_rst_n_l2[104 + 2*gr_f + (gp/2)])
+						r_we_fa2b_b[32*gr_f + 8*gp +: 8] <= 8'd0;
+					else
+						r_we_fa2b_b[32*gr_f + 8*gp +: 8] <= {8{((st_g[3*(4*gr_f+gp)+:3] == S_PL) && (c_g[6*(4*gr_f+gp)+:6] == 6'd10 || c_g[6*(4*gr_f+gp)+:6] == 6'd12 || c_g[6*(4*gr_f+gp)+:6] == 6'd14 || c_g[6*(4*gr_f+gp)+:6] == 6'd16)) || (st_g[3*(4*gr_f+gp)+:3] == S_BC && c_g[6*(4*gr_f+gp)+:6] == 6'd8)}};
+				end
+			end
+		end
+	endgenerate
+	wire unused_bary_rst = bary_rst_n_l2[38];
 
 	wire unused_ok = &{1'b0,
 		c1_co_unused, ij_carry_unused,

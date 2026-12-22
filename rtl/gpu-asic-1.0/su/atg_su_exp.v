@@ -220,6 +220,7 @@ module atg_su_exp #(
 	reg [3:0] r_x_unit;
 	reg [31:0] r_x_tgt;
 	reg [NPHYS-1:0] r_x_side;
+	reg r_x_side_any;
 	reg [17:0] r_x_info;
 	reg r_ex_col, r_ex_col1, r_ex_dep, r_ex_sm, r_ex_mesh;
 	(* keep = "true" *) reg [NPHYS*32-1:0] r_x_b;
@@ -235,6 +236,7 @@ module atg_su_exp #(
 			r_x_unit  <= 4'd0;
 			r_x_tgt   <= 32'd0;
 			r_x_side  <= {NPHYS{1'b0}};
+			r_x_side_any <= 1'b0;
 			r_x_info  <= 18'd0;
 			r_ex_col  <= 1'b0;
 			r_ex_col1 <= 1'b0;
@@ -263,6 +265,7 @@ module atg_su_exp #(
 			r_x_unit  <= x_uop[ATG_UOP_UNIT +: 4];
 			r_x_tgt   <= imm_in;
 			r_x_side  <= x_mask[2*NPHYS-1:NPHYS];
+			r_x_side_any <= |x_mask[2*NPHYS-1:NPHYS];
 			r_x_info  <= x_info[17:0];
 			r_ex_col  <= ex_frag_in && (imm_in[31:7] == 25'd2) && (imm_in[3:2] == 2'd0) &&
 				((MRT_COUNT >= 8) || (tk_in <= RT_MAX));
@@ -328,7 +331,7 @@ module atg_su_exp #(
 	genvar gsb;
 	generate
 		for (gsb = 0; gsb < NPHYS; gsb = gsb + 1) begin : g_side_buf
-			assign side_shf[gsb] = side[gsb] && en_post_exp0[10];
+			assign side_shf[gsb] = side[gsb];
 			assign side_cmp[gsb] = side[gsb] && en_post_exp0[11];
 			assign side_bnk[gsb] = side[gsb] && en_post_exp0[12];
 		end
@@ -346,7 +349,7 @@ module atg_su_exp #(
 			end
 		end
 		for (gg = 0; gg < 32; gg = gg + 1) begin : g_sw_out
-			assign side_w[gg] = side_w_raw[gg] && en_post_exp0[13 + (gg / 16)];
+			assign side_w[gg] = side_w_raw[gg];
 		end
 	endgenerate
 	wire [4:0] fl_lane_z;
@@ -719,15 +722,14 @@ module atg_su_exp #(
 			wire unused_col_asic = &{1'b0, b_scon_a, en_post_eb6[15:8]};
 			wire [CAW-1:0] dcrow_0_lo, dcrow_0_hi, dcrow_1_lo, dcrow_1_hi;
 			wire [CAW-1:0] dcrow_2_lo, dcrow_2_hi, dcrow_3_lo, dcrow_3_hi;
-			wire [CAW-1:0] b_dcr_s = b_dcr & {CAW{en_post_eb3[12 + bs]}};
-			assign dcrow_0_lo = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[0] : (bs == 1) ? en_post_eb4[0] : (bs == 2) ? en_post_eb4[8]  : en_post_eb5[0]}};
-			assign dcrow_0_hi = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[1] : (bs == 1) ? en_post_eb4[1] : (bs == 2) ? en_post_eb4[9]  : en_post_eb5[1]}};
-			assign dcrow_1_lo = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[2] : (bs == 1) ? en_post_eb4[2] : (bs == 2) ? en_post_eb4[10] : en_post_eb5[2]}};
-			assign dcrow_1_hi = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[3] : (bs == 1) ? en_post_eb4[3] : (bs == 2) ? en_post_eb4[11] : en_post_eb5[3]}};
-			assign dcrow_2_lo = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[4] : (bs == 1) ? en_post_eb4[4] : (bs == 2) ? en_post_eb4[12] : en_post_eb5[4]}};
-			assign dcrow_2_hi = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[5] : (bs == 1) ? en_post_eb4[5] : (bs == 2) ? en_post_eb4[13] : en_post_eb5[5]}};
-			assign dcrow_3_lo = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[6] : (bs == 1) ? en_post_eb4[6] : (bs == 2) ? en_post_eb4[14] : en_post_eb5[6]}};
-			assign dcrow_3_hi = b_dcr_s & {CAW{(bs == 0) ? en_post_eb2[7] : (bs == 1) ? en_post_eb4[7] : (bs == 2) ? en_post_eb4[15] : en_post_eb5[7]}};
+			assign dcrow_0_lo = b_dcr & {CAW{(bs == 0) ? en_post_eb2[0] : (bs == 1) ? en_post_eb4[0] : (bs == 2) ? en_post_eb4[8]  : en_post_eb5[0]}};
+			assign dcrow_0_hi = b_dcr & {CAW{(bs == 0) ? en_post_eb2[1] : (bs == 1) ? en_post_eb4[1] : (bs == 2) ? en_post_eb4[9]  : en_post_eb5[1]}};
+			assign dcrow_1_lo = b_dcr & {CAW{(bs == 0) ? en_post_eb2[2] : (bs == 1) ? en_post_eb4[2] : (bs == 2) ? en_post_eb4[10] : en_post_eb5[2]}};
+			assign dcrow_1_hi = b_dcr & {CAW{(bs == 0) ? en_post_eb2[3] : (bs == 1) ? en_post_eb4[3] : (bs == 2) ? en_post_eb4[11] : en_post_eb5[3]}};
+			assign dcrow_2_lo = b_dcr & {CAW{(bs == 0) ? en_post_eb2[4] : (bs == 1) ? en_post_eb4[4] : (bs == 2) ? en_post_eb4[12] : en_post_eb5[4]}};
+			assign dcrow_2_hi = b_dcr & {CAW{(bs == 0) ? en_post_eb2[5] : (bs == 1) ? en_post_eb4[5] : (bs == 2) ? en_post_eb4[13] : en_post_eb5[5]}};
+			assign dcrow_3_lo = b_dcr & {CAW{(bs == 0) ? en_post_eb2[6] : (bs == 1) ? en_post_eb4[6] : (bs == 2) ? en_post_eb4[14] : en_post_eb5[6]}};
+			assign dcrow_3_hi = b_dcr & {CAW{(bs == 0) ? en_post_eb2[7] : (bs == 1) ? en_post_eb4[7] : (bs == 2) ? en_post_eb4[15] : en_post_eb5[7]}};
 			wire [7:0] d_sl = b_scon_d ? 8'd0 : r_x_b[32 * b + bs * 8 +: 8];
 
 			/* 4-bit nibbles keep LUTRAM addr fanout <= 16 under Vivado Rule 2. */
@@ -800,10 +802,9 @@ module atg_su_exp #(
 			wire [RW-1:0] r_wa_raw = b_scon_r ? b_scar : b_xr;
 			wire [RW-1:0] z_wa_raw = b_scon_z ? b_scar : ((bh < 2) ? b_zrow_0 : b_zrow_1);
 			wire [RW-1:0] drow_s01, drow_s23, drow_m4z;
-			wire [RW-1:0] b_dr_s = b_dr & {RW{en_post_eb3[8 + bh]}};
-			assign drow_s01 = b_dr_s & {RW{en_post_eb2[8]}};
-			assign drow_s23 = b_dr_s & {RW{en_post_eb2[9]}};
-			assign drow_m4z = b_dr_s & {RW{en_post_eb2[10]}};
+			assign drow_s01 = b_dr & {RW{en_post_eb2[8]}};
+			assign drow_s23 = b_dr & {RW{en_post_eb2[9]}};
+			assign drow_m4z = b_dr & {RW{en_post_eb2[10]}};
 			wire we_s0 = b_we_s0;
 			wire we_s1 = b_we_s1;
 			wire we_s2 = b_we_s2;
@@ -1155,43 +1156,22 @@ module atg_su_exp #(
 			end
 			wire [4:0] fl_lane_g = fl_lane_q[gw / 4];
 			wire rst_w = !rst_n;
-			wire [23:0] w_ff_f_sh, w_ff_f_cmp;
-			genvar gwf;
-			for (gwf = 0; gwf < 24; gwf = gwf + 1) begin : g_wff_buf
-				assign w_ff_f_sh[gwf]  = fl_data[8+gwf] && en_post_ew0[0];
-				assign w_ff_f_cmp[gwf] = fl_data[8+gwf] && en_post_ew0[1];
-			end
-			wire [3:0] w_ff_f_exp;
-			genvar gwe;
-			for (gwe = 0; gwe < 4; gwe = gwe + 1) begin : g_wexp_buf
-				assign w_ff_f_exp[gwe] = fl_data[8+15+gwe] && en_post_ew0[2];
-			end
-			wire [15:0] w_ff_src = {1'b1, w_ff_f_sh[14:0]};
-			wire [15:0] w_ff_sh_oh;
-			wire [15:0] w_ff_m;
-			genvar gsh, gmb, gmk;
-			for (gsh = 0; gsh < 16; gsh = gsh + 1) begin : g_sh_oh
-				localparam [3:0] EXP_K = (14 - gsh) & 4'hF;
-				assign w_ff_sh_oh[gsh] = (w_ff_f_exp == EXP_K);
-			end
-			for (gmb = 0; gmb < 16; gmb = gmb + 1) begin : g_ff_m_bit
-				wire [15-gmb:0] m_terms;
-				for (gmk = 0; gmk <= 15 - gmb; gmk = gmk + 1) begin : g_ff_m_t
-					assign m_terms[gmk] = w_ff_sh_oh[gmk] & w_ff_src[gmb + gmk];
-				end
-				assign w_ff_m[gmb] = |m_terms;
-			end
-			wire w_fx_zero  = w_ff_f_cmp[23] || (w_ff_f_cmp[22:15] < 8'd127);
-			wire w_fx_clamp = !w_fx_zero && (w_ff_f_cmp[22:15] > 8'd142);
+			wire [3:0] w_ff_f_exp = fl_data[8+15 +: 4];
+			wire [15:0] w_ff_src = {1'b1, fl_data[8 +: 15]};
+			wire [3:0] w_sh_amt;
+			wire w_sh_bo_unused;
+			am_sub #(.W(4)) u_w_sh_amt (.a(4'd14), .b(w_ff_f_exp), .bi(1'b0), .d(w_sh_amt), .bo(w_sh_bo_unused));
+			wire [15:0] w_sh_s0 = w_sh_amt[0] ? {1'b0, w_ff_src[15:1]} : w_ff_src;
+			wire [15:0] w_sh_s1 = w_sh_amt[1] ? {2'd0, w_sh_s0[15:2]}  : w_sh_s0;
+			wire [15:0] w_sh_s2 = w_sh_amt[2] ? {4'd0, w_sh_s1[15:4]}  : w_sh_s1;
+			wire [15:0] w_ff_m  = w_sh_amt[3] ? {8'd0, w_sh_s2[15:8]}  : w_sh_s2;
+			wire w_fx_zero  = fl_data[31] || (fl_data[30:23] < 8'd127);
+			wire w_fx_clamp = !w_fx_zero && (fl_data[30:23] > 8'd142);
 			wire [15:0] w_fx_floor =
 				w_fx_zero  ? 16'd0 :
 				w_fx_clamp ? 16'hFFFF : w_ff_m;
-			wire [15:0] w_fx_floor_qx, w_fx_floor_qy;
-			genvar gfxb;
-			for (gfxb = 0; gfxb < 16; gfxb = gfxb + 1) begin : g_fxf_buf
-				assign w_fx_floor_qx[gfxb] = w_fx_floor[gfxb] && en_post_ew0[4];
-				assign w_fx_floor_qy[gfxb] = w_fx_floor[gfxb] && en_post_ew0[5];
-			end
+			wire [15:0] w_fx_floor_qx = w_fx_floor;
+			wire [15:0] w_fx_floor_qy = w_fx_floor;
 
 			wire [4:0] w_fl_lane_h0;
 			wire [4:0] w_fl_lane_h1;
@@ -1353,7 +1333,7 @@ module atg_su_exp #(
 		end
 	endgenerate
 
-	wire side_any = (side_cmp != {NPHYS{1'b0}});
+	wire side_any = r_x_side_any;
 	wire side_any_rtw0, side_any_rtw1, side_any_has1;
 	wire ex_col_w0, ex_col_w1;
 	wire [WARP_W-1:0] x_warp_rtw_g [0:7];

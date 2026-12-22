@@ -300,12 +300,13 @@ module atg_cp_prot #(
 			reg [5:0] md_u  [0:31];
 			reg [5:0] md_fc [0:31];
 			reg [5:0] md_sw [0:31];
-			reg [5:0] vq_r, uq_r, fcq_r, swq_r;
+			reg [5:0] vq_r, uq_r, fcq_r, swq_r, swq_r2;
 			always @(posedge clk) begin
 				vq_r  <= md_v[v_tag[4:0]];
 				uq_r  <= md_u[u_tag[4:0]];
 				fcq_r <= md_fc[fault_clear_tag[4:0]];
 				swq_r <= md_sw[w_tag[4:0]];
+				swq_r2 <= swq_r;
 				if (sw_bank_mdv_r[g_mb])
 					md_v[sw_tag_v0_b_r[g_mb]]  <= sw_slot_v_r;
 				if (sw_bank_mdu_r[g_mb])
@@ -319,7 +320,7 @@ module atg_cp_prot #(
 				v_map_d_8[g_mb]  = vq_r;
 				u_map_d_8[g_mb]  = uq_r;
 				fc_map_d_8[g_mb] = fcq_r;
-				sw_map_d_8[g_mb] = swq_r;
+				sw_map_d_8[g_mb] = swq_r2;
 			end
 		end
 	endgenerate
@@ -1120,13 +1121,16 @@ module atg_cp_prot #(
 
 	function [2:0] pop4;
 		input [3:0] b;
-		case (b)
-		4'h0: pop4 = 3'd0;
-		4'h1, 4'h2, 4'h4, 4'h8: pop4 = 3'd1;
-		4'h3, 4'h5, 4'h6, 4'h9, 4'hA, 4'hC: pop4 = 3'd2;
-		4'h7, 4'hB, 4'hD, 4'hE: pop4 = 3'd3;
-		4'hF: pop4 = 3'd4;
-		endcase
+		reg p01, p23, g01, g23;
+		begin
+			p01 = b[0] ^ b[1];
+			p23 = b[2] ^ b[3];
+			g01 = b[0] & b[1];
+			g23 = b[2] & b[3];
+			pop4[0] = p01 ^ p23;
+			pop4[1] = (g01 ^ g23) | (p01 & p23);
+			pop4[2] = g01 & g23;
+		end
 	endfunction
 
 	wire [63:0] active_slot_vec = {tag_v[63:1] & ~slot_faulted[63:1], 1'b0};

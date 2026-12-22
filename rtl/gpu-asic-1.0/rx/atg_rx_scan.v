@@ -100,7 +100,21 @@ module atg_rx_scan_asic #(
 		S_Z = 4'd4, S_EMIT = 4'd5, S_LAST = 4'd6, S_FREE = 4'd7, S_FQ = 4'd8, S_STEP = 4'd9,
 		S_SAMP = 4'd10, S_EVAL = 4'd11, S_EVAL0 = 4'd12, S_EVAL1 = 4'd13, S_EVAL2 = 4'd14;
 	wire coarse_tile_valid;
-	wire rst_n_inv = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] sc_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] sc_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) sc_rst_n_l1 <= 4'd0;
+		else        sc_rst_n_l1 <= {4{1'b1}};
+	end
+	genvar gr_sc;
+	generate
+		for (gr_sc = 0; gr_sc < 4; gr_sc = gr_sc + 1) begin : g_sc_rst_l2
+			always @(posedge clk or negedge sc_rst_n_l1[gr_sc]) begin
+				if (!sc_rst_n_l1[gr_sc]) sc_rst_n_l2[8*gr_sc +: 8] <= 8'd0;
+				else                                  sc_rst_n_l2[8*gr_sc +: 8] <= {8{1'b1}};
+			end
+		end
+	endgenerate
 	wire ctv_fsm     = coarse_tile_valid_b[6];
 	wire ctv_fsm_b   = coarse_tile_valid_b[7];
 	wire ctv_fsm_c   = coarse_tile_valid_b[15];
@@ -214,8 +228,8 @@ module atg_rx_scan_asic #(
 	reg ms4, ms2;
 	reg [3:0] kill;
 
-	always @(posedge clk or posedge rst_n_inv)
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[0])
+		if (!sc_rst_n_l2[0]) begin
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
 			ms4_a <= 1'b0;
@@ -229,8 +243,8 @@ module atg_rx_scan_asic #(
 		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
 			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
 
-	always @(posedge clk or posedge rst_n_inv)
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[1])
+		if (!sc_rst_n_l2[1]) begin
 			ms4_misc_r <= 1'b0; ms4_misc_b <= 1'b0; ms4_misc_c <= 1'b0; ms4_misc_d <= 1'b0;
 			ms4_misc_e <= 1'b0; ms4_misc_f <= 1'b0;
 			ms4_fq_s_lo <= 1'b0; ms4_fq_s_hi <= 1'b0; ms4_fq_c <= 1'b0; ms4_triv_r <= 1'b0;
@@ -334,7 +348,7 @@ module atg_rx_scan_asic #(
 		wire [2:0] cv_ea_s23 = {sp_tri[215], sp_tri[119], sp_tri[23]};
 		atg_rx_cov_asic cv (
 			.clk(clk),
-			.rst_n(rst_n),
+			.rst_n(sc_rst_n_l2[2]),
 			.i_load_v(we_sp_cv_v),
 			.i_ab({sp_tri[239:216], cv_ea_s23[2], sp_tri[214:192],
 			       sp_tri[143:120], cv_ea_s23[1], sp_tri[118:96],
@@ -390,13 +404,12 @@ module atg_rx_scan_asic #(
 	wire ms4_misc = ms4_misc_r;
 	wire ms4_act = ms4;
 
-	wire rst_n_coarse = rst_n;
 
 	generate
 	if (COARSE_SCAN != 0) begin : g_coarse
 		atg_rx_coarse u_coarse (
 			.clk(clk),
-			.rst_n(rst_n_coarse),
+			.rst_n(sc_rst_n_l2[3]),
 			.tri_valid(coarse_tri_valid),
 			.tri_ready(coarse_tri_ready),
 			.bbox_min_x(sp_tri[303:288]),
@@ -461,7 +474,7 @@ module atg_rx_scan_asic #(
 			.TILE_ADDR_W(11)
 		) u_hiz (
 			.clk(clk),
-			.rst_n(rst_n),
+			.rst_n(sc_rst_n_l2[4]),
 			.clear(st_we && st_idx == GHCI_S_DEPTH),
 			.rd_addr(hiz_rd_addr),
 			.rd_zmax(hiz_rd_zmax),
@@ -1081,13 +1094,13 @@ module atg_rx_scan_asic #(
 	wire fm_o, fa_o;
 
 	atg_rx_fmul_asic #(.LAT(4)) fmul (
-		.clk(clk), .rst_n(rst_n), .i_valid(fm_v),
+		.clk(clk), .rst_n(sc_rst_n_l2[5]), .i_valid(fm_v),
 		.i_a0(r_fm_a_q0), .i_a1(r_fm_a_q1), .i_a2(r_fm_a_q2), .i_a3(r_fm_a_q3), .i_a4(r_fm_a_q4), .i_a5(r_fm_a_q5),
 		.i_b0(r_fm_b_q0), .i_b1(r_fm_b_q1), .i_b2(r_fm_b_q2), .i_b3(r_fm_b_q3), .i_b4(r_fm_b_q4), .i_b5(r_fm_b_q5),
 		.o_valid(fm_o), .o_r(fm_r)
 	);
 	atg_rx_fadd_asic_dual #(.LAT(4)) fadd (
-		.clk(clk), .rst_n(rst_n), .i_valid(r_fa_v),
+		.clk(clk), .rst_n(sc_rst_n_l2[6]), .i_valid(r_fa_v),
 		.i_a0(r_fa_a0), .i_a1(r_fa_a1), .i_a2(r_fa_a2), .i_a3(r_fa_a3),
 		.i_a4(r_fa_a4), .i_a5(r_fa_a5), .i_a6(r_fa_a6), .i_a7(r_fa_a7),
 		.i_a8(r_fa_a8), .i_a9(r_fa_a9), .i_a10(r_fa_a10), .i_a11(r_fa_a11),
@@ -1130,8 +1143,8 @@ module atg_rx_scan_asic #(
 	assign busy = (st != S_IDLE);
 
 	/* Dedicated scov_reg and cov_reg processes to isolate fanout and logic depth */
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[7]) begin
+		if (!sc_rst_n_l2[7]) begin
 			scov_reg[7:0]  <= 8'd0;
 			scov_reg[15:8] <= 8'd0;
 			ccov_reg       <= 4'd0;
@@ -1278,8 +1291,8 @@ module atg_rx_scan_asic #(
 		((st_emit_s[8] == S_LAST) && dx_stall_emit_c);
 	wire we_dx_seq_hi  = ((st_emit_s[9] == S_EMIT) && pend_r[17] && dx_stall_emit_c) ||
 		((st_emit_s[9] == S_LAST) && dx_stall_emit_c);
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[8]) begin
+		if (!sc_rst_n_l2[8]) begin
 			dx_seq <= 16'd0;
 		end else begin
 			if (we_dx_seq_lo) dx_seq[7:0] <= seq[7:0];
@@ -1312,8 +1325,8 @@ module atg_rx_scan_asic #(
 		end
 	endgenerate
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[9]) begin
+		if (!sc_rst_n_l2[9]) begin
 			dx_valid <= 1'b0;
 			pend     <= 1'b0;
 		end else case (st_fsm_m4)
@@ -1334,8 +1347,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[10]) begin
+		if (!sc_rst_n_l2[10]) begin
 			dx_valid_r <= 10'd0;
 		end else case (st_ctl[24])
 		S_EMIT: begin
@@ -1350,8 +1363,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[11]) begin
+		if (!sc_rst_n_l2[11]) begin
 			pend_r[19:10] <= 10'd0;
 		end else case (st_ctl[25])
 		S_IDLE: if (sp_valid_v[5]) pend_r[19:10] <= 10'd0;
@@ -1360,8 +1373,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[12]) begin
+		if (!sc_rst_n_l2[12]) begin
 			dx_mask <= 4'd0;
 			dx_last <= 1'b0;
 			p_mask  <= 4'd0;
@@ -1384,8 +1397,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[13]) begin
+		if (!sc_rst_n_l2[13]) begin
 			pend_r[9:0] <= 10'd0;
 		end else case (st_ctl[1])
 		S_IDLE: if (sp_valid_v[6]) pend_r[9:0] <= 10'd0;
@@ -1394,8 +1407,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[14]) begin
+		if (!sc_rst_n_l2[14]) begin
 			zc <= 5'd0;
 			zc_oh <= 25'd1;
 			r_zl <= 2'd0;
@@ -1431,21 +1444,21 @@ module atg_rx_scan_asic #(
 	genvar gzc;
 	generate
 		for (gzc = 0; gzc < 42; gzc = gzc + 1) begin : g_zcoh_asic
-			always @(posedge clk or posedge rst_n_inv) begin
-				if (rst_n_inv)                        zc_oh_arr[gzc][11:0] <= 12'd1;
+			always @(posedge clk or negedge sc_rst_n_l2[15]) begin
+				if (!sc_rst_n_l2[15])                        zc_oh_arr[gzc][11:0] <= 12'd1;
 				else if (st_z_lo[gzc] == S_EVAL)      zc_oh_arr[gzc][11:0] <= 12'd1;
 				else if (st_z_lo[gzc] == S_Z)         zc_oh_arr[gzc][11:0] <= {zc_oh_arr[gzc][10:0], 1'b0};
 			end
-			always @(posedge clk or posedge rst_n_inv) begin
-				if (rst_n_inv)                        zc_oh_arr[gzc][24:12] <= 13'd0;
+			always @(posedge clk or negedge sc_rst_n_l2[16]) begin
+				if (!sc_rst_n_l2[16])                        zc_oh_arr[gzc][24:12] <= 13'd0;
 				else if (st_z_hi[gzc] == S_EVAL)      zc_oh_arr[gzc][24:12] <= 13'd0;
 				else if (st_z_hi[gzc] == S_Z)         zc_oh_arr[gzc][24:12] <= zc_oh_arr[gzc][23:11];
 			end
 		end
 	endgenerate
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[17]) begin
+		if (!sc_rst_n_l2[17]) begin
 			r_fa_v <= 1'b0;
 		end else if (st_z_s[28] == S_Z) begin
 			if (|zc_oh_arr[28][14:11] || |zc_oh_arr[28][19:16]) r_fa_v <= 1'b1;
@@ -1577,8 +1590,8 @@ module atg_rx_scan_asic #(
 		if ((st_z_s[47] == S_Z) && ((|zc_oh_arr[15][14:11]) || (|zc_oh_arr[15][19:16]))) r_fa_b11_hi <= fa_b_hi_w_asic;
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[18]) begin
+		if (!sc_rst_n_l2[18]) begin
 			zmask <= 4'd0;
 			fl <= 3'd0;
 			raw <= 1'b0;
@@ -1613,16 +1626,16 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv)
+	always @(posedge clk or negedge sc_rst_n_l2[19]) begin
+		if (!sc_rst_n_l2[19])
 			r_lve_sign <= 12'd0;
 		else if (st_eval_sl[9] == S_EVAL0)
 			for (k = 0; k < 12; k = k + 1)
 				r_lve_sign[k] <= r_lve[48 * k + 47];
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[20]) begin
+		if (!sc_rst_n_l2[20]) begin
 			r_tre_s1 <= 7'd0; r_tce_s1 <= 7'd0;
 			r_tre_r <= 112'd0;
 			r_tce_r <= 112'd0;
@@ -1668,8 +1681,8 @@ module atg_rx_scan_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) r_esamp_c24 <= 48'd0;
+	always @(posedge clk or negedge sc_rst_n_l2[21]) begin
+		if (!sc_rst_n_l2[21]) r_esamp_c24 <= 48'd0;
 		else begin
 			if (st_eval_sl[3] == S_EVAL0) r_esamp_c24[15:0]  <= esamp_c24_w[15:0];
 			if (st_eval_sl[4] == S_EVAL0) r_esamp_c24[31:16] <= esamp_c24_w[31:16];
@@ -1683,8 +1696,8 @@ module atg_rx_scan_asic #(
 	assign we_walk_b[2] = (st_ctl[23] == S_WALK);
 	assign we_walk_b[3] = (st_ctl[6] == S_WALK);
 	assign we_walk_b[4] = (st_ctl[5] == S_WALK);
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[22]) begin
+		if (!sc_rst_n_l2[22]) begin
 			r_q_lt_b     <= 8'd0;
 			r_qx2        <= 17'd0;
 			r_qy2        <= 17'd0;
@@ -1702,8 +1715,8 @@ module atg_rx_scan_asic #(
 
 	wire st_ev0_k = (st_fsm_m6 == S_EVAL0);
 	wire st_ev0_s = (st_fsm_m6 == S_EVAL0);
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[23]) begin
+		if (!sc_rst_n_l2[23]) begin
 			r_lve_inb_kill <= 4'd0;
 		end else if (st_ev0_k) begin
 			for (k_b = 0; k_b < 4; k_b = k_b + 1) begin
@@ -1711,8 +1724,8 @@ module atg_rx_scan_asic #(
 			end
 		end
 	end
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[24]) begin
+		if (!sc_rst_n_l2[24]) begin
 			r_s_act_pre <= 16'd0;
 		end else if (st_ev0_s) begin
 			for (k_c = 0; k_c < 4; k_c = k_c + 1) begin
@@ -1724,8 +1737,8 @@ module atg_rx_scan_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[25]) begin
+		if (!sc_rst_n_l2[25]) begin
 			coarse_tri_valid <= 1'b0;
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;
@@ -1773,8 +1786,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[26]) begin
+		if (!sc_rst_n_l2[26]) begin
 			fend_r[7:0] <= 8'd0;
 		end else case (st_ctl[20])
 		S_IDLE: if (sp_valid_v[15]) fend_r[7:0] <= 8'd0;
@@ -1784,8 +1797,8 @@ module atg_rx_scan_asic #(
 		endcase
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[27]) begin
+		if (!sc_rst_n_l2[27]) begin
 			fi_fsm_e <= 2'd0; fi_fsm_f <= 2'd0; fi_fsm_g <= 2'd0;
 		end else if (st_ctl[19] == S_IDLE && sp_valid_v[4]) begin
 			fi_fsm_e <= 2'd0; fi_fsm_f <= 2'd0; fi_fsm_g <= 2'd0;
@@ -1794,8 +1807,8 @@ module atg_rx_scan_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[28]) begin
+		if (!sc_rst_n_l2[28]) begin
 			pt_free <= 1'b0;
 			pt_free_idx <= 8'd0;
 			fi_pt_lo <= 2'd0;
@@ -1810,15 +1823,15 @@ module atg_rx_scan_asic #(
 				fi_pt_hi <= fi1;
 				if (fi_pt_lo < 2'd3 && fl[fi_pt_lo] && !raw) begin
 					pt_free <= 1'b1;
-					pt_free_idx[3:0] <= ent[8 * fi_pt_lo +: 4];
-					pt_free_idx[7:4] <= ent[8 * fi_pt_hi + 4 +: 4];
+					pt_free_idx[3:0] <= ent[{fi_pt_lo, 3'd0} +: 4];
+					pt_free_idx[7:4] <= ent[{fi_pt_hi, 3'b100} +: 4];
 				end
 			end
 		end
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[29]) begin
+		if (!sc_rst_n_l2[29]) begin
 			fend_r[20:8] <= 13'd0;
 		end else case (st_ctl[0])
 		S_IDLE: if (sp_valid_v[13]) fend_r[20:8] <= 13'd0;
@@ -1912,8 +1925,8 @@ module atg_rx_scan_asic #(
 		              (st_ctl[30] == S_STEP && r_tre_r[65] && r_tce_r[65] && cur_last_r[65])));
 
 	integer ifs;
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[30]) begin
+		if (!sc_rst_n_l2[30]) begin
 			st <= S_IDLE;
 			r_sp_ready_v <= 28'hFFFFFFF;
 			r_fq_valid_v <= 16'd0;
@@ -2046,8 +2059,8 @@ module atg_rx_scan_asic #(
 		if (r_st_idle_sp_b[13]) cz[31:16] <= sp_tri[447:432];
 	end
 
-	always @(posedge clk or posedge rst_n_inv) begin
-		if (rst_n_inv) begin
+	always @(posedge clk or negedge sc_rst_n_l2[31]) begin
+		if (!sc_rst_n_l2[31]) begin
 			cur_tx <= 16'd0;
 			cur_ty <= 16'd0;
 			`SET_TRIV(1'b0)

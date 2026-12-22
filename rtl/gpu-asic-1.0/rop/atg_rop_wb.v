@@ -28,7 +28,6 @@
 `define CFG_ROP_MRT_COUNT 8
 `endif
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_wb #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */

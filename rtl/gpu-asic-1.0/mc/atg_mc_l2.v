@@ -517,43 +517,26 @@ module atg_mc_l2 #(
 	(* keep = "true", dont_touch = "true" *) reg [N_GRP*WAY_W-1:0] hit_way_g, evict_way_g;
 	(* keep = "true", dont_touch = "true" *) reg [NSL*WAY_W-1:0] hit_way_s, evict_way_s;
 
-	/* Tree-PLRU victim selection for 16 or 4 ways */
+	/* Tree-PLRU victim selection for 16 or 4 ways (flat bit-level for <= 8 cmos3) */
 	wire [14:0] cur_plru = cur_plru_r;
 	reg [WAY_W-1:0] victim_way_idx;
 	/* verilator lint_off WIDTHTRUNC */
 	/* verilator lint_off WIDTHEXPAND */
 	always @(*) begin
 		if (WAYS == 4) begin
-			if (!cur_plru[0])
-				victim_way_idx = cur_plru[1] ? 2'd0 : 2'd1;
-			else
-				victim_way_idx = cur_plru[2] ? 2'd2 : 2'd3;
+			victim_way_idx[1] = cur_plru[0];
+			victim_way_idx[0] = cur_plru[0] ? !cur_plru[2] : !cur_plru[1];
 		end else begin
-			if (!cur_plru[0]) begin
-				if (!cur_plru[1]) begin
-					if (!cur_plru[3])
-						victim_way_idx = cur_plru[7] ? 4'd0 : 4'd1;
-					else
-						victim_way_idx = cur_plru[8] ? 4'd2 : 4'd3;
-				end else begin
-					if (!cur_plru[4])
-						victim_way_idx = cur_plru[9] ? 4'd4 : 4'd5;
-					else
-						victim_way_idx = cur_plru[10] ? 4'd6 : 4'd7;
-				end
-			end else begin
-				if (!cur_plru[2]) begin
-					if (!cur_plru[5])
-						victim_way_idx = cur_plru[11] ? 4'd8 : 4'd9;
-					else
-						victim_way_idx = cur_plru[12] ? 4'd10 : 4'd11;
-				end else begin
-					if (!cur_plru[6])
-						victim_way_idx = cur_plru[13] ? 4'd12 : 4'd13;
-					else
-						victim_way_idx = cur_plru[14] ? 4'd14 : 4'd15;
-				end
-			end
+			victim_way_idx[3] = cur_plru[0];
+			victim_way_idx[2] = cur_plru[0] ? cur_plru[2] : cur_plru[1];
+			victim_way_idx[1] = cur_plru[0] ?
+				(cur_plru[2] ? cur_plru[6] : cur_plru[5]) :
+				(cur_plru[1] ? cur_plru[4] : cur_plru[3]);
+			victim_way_idx[0] = cur_plru[0] ?
+				(cur_plru[2] ? (cur_plru[6] ? !cur_plru[14] : !cur_plru[13]) :
+				               (cur_plru[5] ? !cur_plru[12] : !cur_plru[11])) :
+				(cur_plru[1] ? (cur_plru[4] ? !cur_plru[10] : !cur_plru[9]) :
+				               (cur_plru[3] ? !cur_plru[8]  : !cur_plru[7]));
 		end
 	end
 	/* verilator lint_on WIDTHTRUNC */
@@ -1984,12 +1967,12 @@ module atg_mc_l2 #(
 		end
 	end
 
-	/* Wait-phase incrementer via am_add (registered lookahead for <= 10 cmos3) */
-	reg [3:0] wait_phase_p1_r;
+	/* Wait-phase incrementer via am_add (2-stage registered lookahead for <= 10 cmos3) */
+	reg [3:0] wait_phase_p1_r, wait_phase_p2_r;
 	wire [3:0] next_wait_phase;
 	wire next_wait_phase_co;
 	am_add #(.W(4)) u_wp_add (
-		.a(wait_phase_p1_r), .b(4'd0), .ci(1'b1), .s(next_wait_phase), .co(next_wait_phase_co)
+		.a(wait_phase_p2_r), .b(4'd0), .ci(1'b1), .s(next_wait_phase), .co(next_wait_phase_co)
 	);
 
 	/* Main state machine (strictly small scalar control FFs, <= 14 loads/gate) */
@@ -2010,7 +1993,7 @@ module atg_mc_l2 #(
 			st_idle_main_g <= 1'b1;
 			state_frw_q    <= 3'd0;
 			wait_phase <= 4'd0;
-			wait_phase_p1_r <= 4'd1;
+			wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 			ctrl_inv_done <= 1'b0;
 			inv_active_r <= 1'b0;
 			rw_p0_c   <= 3'd0;
@@ -2052,7 +2035,7 @@ module atg_mc_l2 #(
 				S_IDLE: begin
 					if (accept_idle_w) begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						rw_p0_c        <= 3'b111;
 						state          <= S_READ_WAIT;
 						state_b        <= S_READ_WAIT;
@@ -2065,7 +2048,7 @@ module atg_mc_l2 #(
 					end else if (start_fl_g[3]) begin
 						inv_active_r    <= 1'b1;
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state           <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;
@@ -2086,7 +2069,7 @@ module atg_mc_l2 #(
 					case (wait_phase)
 						4'd9: begin
 							wait_phase      <= 4'd0;
-							wait_phase_p1_r <= 4'd1;
+							wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 							state           <= S_LOOKUP;
 							state_b         <= S_LOOKUP;
 							state_c         <= S_LOOKUP;
@@ -2097,7 +2080,7 @@ module atg_mc_l2 #(
 						end
 						default: begin
 							wait_phase      <= wait_phase_p1_r;
-							wait_phase_p1_r <= next_wait_phase;
+							wait_phase_p1_r <= wait_phase_p2_r; wait_phase_p2_r <= next_wait_phase;
 						end
 					endcase
 				end
@@ -2122,7 +2105,7 @@ module atg_mc_l2 #(
 							state_g        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						end else begin
 							wait_phase      <= 4'd0;
-							wait_phase_p1_r <= 4'd1;
+							wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 							state           <= S_WRITE_COMMIT;
 							state_b    <= S_WRITE_COMMIT;
 							state_c    <= S_WRITE_COMMIT;
@@ -2153,10 +2136,10 @@ module atg_mc_l2 #(
 				S_WRITE_COMMIT: begin
 					if (wait_phase == 4'd0) begin
 						wait_phase      <= 4'd1;
-						wait_phase_p1_r <= 4'd2;
+						wait_phase_p1_r <= 4'd2; wait_phase_p2_r <= 4'd3;
 					end else begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state           <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						state_b        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
 						state_c        <= saved_fl_c[3] ? S_FLUSH_STEP : S_IDLE;
@@ -2212,7 +2195,7 @@ module atg_mc_l2 #(
 				S_REFILL_WAIT: begin
 					if (m_rsp_rg_q[1]) begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state           <= S_WRITE_COMMIT;
 						state_b    <= S_WRITE_COMMIT;
 						state_c    <= S_WRITE_COMMIT;
@@ -2266,7 +2249,7 @@ module atg_mc_l2 #(
 				S_FLUSH_STEP: begin
 					if (accept_fls_w) begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state_is_fl_a   <= 1'b0;
 						state_is_fl_a2 <= 1'b0;
 						state_is_fl_a3 <= 1'b0;
@@ -2281,11 +2264,11 @@ module atg_mc_l2 #(
 						state_g        <= S_READ_WAIT;
 					end else begin
 						case (wait_phase)
-							4'd3: begin wait_phase <= 4'd4; wait_phase_p1_r <= 4'd5; fs_p4_c <= 2'b11; end
+							4'd3: begin wait_phase <= 4'd4; wait_phase_p1_r <= 4'd5; wait_phase_p2_r <= 4'd6; fs_p4_c <= 2'b11; end
 							4'd7: begin
 								if (set_has_dirty_ctl[3]) begin
 									wait_phase      <= 4'd0;
-									wait_phase_p1_r <= 4'd1;
+									wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 									state_is_fl_a   <= 1'b0;
 									state_is_fl_a2 <= 1'b0;
 									state_is_fl_a3 <= 1'b0;
@@ -2301,12 +2284,12 @@ module atg_mc_l2 #(
 									state_g        <= S_FLUSH_RWAIT;
 								end else begin
 									wait_phase      <= 4'd8;
-									wait_phase_p1_r <= 4'd9;
+									wait_phase_p1_r <= 4'd9; wait_phase_p2_r <= 4'd10;
 								end
 							end
 							4'd8: begin
 								wait_phase <= 4'd0;
-								wait_phase_p1_r <= 4'd1;
+								wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 								if (fl_is_max_m[1]) begin
 									state_is_fl_a  <= 1'b0;
 									state_is_fl_a2 <= 1'b0;
@@ -2325,7 +2308,7 @@ module atg_mc_l2 #(
 							end
 							default: begin
 								wait_phase      <= wait_phase_p1_r;
-								wait_phase_p1_r <= next_wait_phase;
+								wait_phase_p1_r <= wait_phase_p2_r; wait_phase_p2_r <= next_wait_phase;
 							end
 						endcase
 					end
@@ -2334,7 +2317,7 @@ module atg_mc_l2 #(
 				S_FLUSH_RWAIT: begin
 					if (wait_phase > 4'd5) begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state_frw_q     <= 3'd0;
 						state           <= S_FLUSH_READ;
 						state_b         <= S_FLUSH_READ;
@@ -2345,7 +2328,7 @@ module atg_mc_l2 #(
 						state_g         <= S_FLUSH_READ;
 					end else begin
 						wait_phase      <= wait_phase_p1_r;
-						wait_phase_p1_r <= next_wait_phase;
+						wait_phase_p1_r <= wait_phase_p2_r; wait_phase_p2_r <= next_wait_phase;
 					end
 				end
 
@@ -2364,7 +2347,7 @@ module atg_mc_l2 #(
 				S_FLUSH_WAIT: begin
 					if (m_rsp_wg_q[8]) begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state           <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;
@@ -2391,7 +2374,7 @@ module atg_mc_l2 #(
 						state_g <= S_FLUSH_EVICT;
 					end else begin
 						wait_phase      <= 4'd0;
-						wait_phase_p1_r <= 4'd1;
+						wait_phase_p1_r <= 4'd1; wait_phase_p2_r <= 4'd2;
 						state           <= S_FLUSH_STEP;
 						state_b        <= S_FLUSH_STEP;
 						state_c        <= S_FLUSH_STEP;

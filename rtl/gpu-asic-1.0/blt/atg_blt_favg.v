@@ -52,6 +52,27 @@ module atg_blt_favg (
 		FH0 = 4'd4, FH1 = 4'd5, FH2 = 4'd6, FH3 = 4'd7, COMMIT = 4'd8, OUT = 4'd9;
 	localparam [31:0] ONE = 32'h3F800000, QUARTER = 32'h3E800000;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rst_l1_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg       rst_fma_n, rst_enc_n, rst_ctl_n;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_l1_n <= 4'd0;
+		else
+			rst_l1_n <= 4'hF;
+	end
+	always @(posedge clk or negedge rst_l1_n[0]) begin
+		if (!rst_l1_n[0]) rst_fma_n <= 1'b0;
+		else              rst_fma_n <= 1'b1;
+	end
+	always @(posedge clk or negedge rst_l1_n[1]) begin
+		if (!rst_l1_n[1]) rst_enc_n <= 1'b0;
+		else              rst_enc_n <= 1'b1;
+	end
+	always @(posedge clk or negedge rst_l1_n[2]) begin
+		if (!rst_l1_n[2]) rst_ctl_n <= 1'b0;
+		else              rst_ctl_n <= 1'b1;
+	end
+
 	(* keep = "true", dont_touch = "true" *) reg [3:0] st, st_out_r;
 	(* keep = "true", dont_touch = "true" *) reg [31:0] st_idle_sin;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_clr_out;
@@ -251,7 +272,7 @@ module atg_blt_favg (
 	/* The fma: fb is 1.0 or 0.25 (a significand of 2^23), so the product of
 	 * the significands is fa's shifted (no multiplier). */
 	wire [31:0] fr;
-	am_fp_fma_p #(.LAT(16)) u_fma (.clk(clk), .rst_n(rst_n), .en(1'b1), .a0(r_fa), .b0(r_fb), .c0(r_fc), .rm(3'd0), .noc(1'b0),
+	am_fp_fma_p #(.LAT(16)) u_fma (.clk(clk), .rst_n(rst_fma_n), .en(1'b1), .a0(r_fa), .b0(r_fb), .c0(r_fc), .rm(3'd0), .noc(1'b0),
 		.p({1'b0, r_fa_nrm ? {1'b1, r_fa[22:0]} : 24'd0, 23'd0}), .r(fr));
 
 	/*
@@ -321,7 +342,7 @@ module atg_blt_favg (
 	wire e_ready, e_valid;
 	wire [7:0] e_code;
 	atg_fmt_srgbenc enc (
-		.clk(clk), .rst_n(rst_n), .i_valid(st == ENC_START),
+		.clk(clk), .rst_n(rst_enc_n), .i_valid(st == ENC_START),
 		.i_ready(e_ready), .i_x(r_final), .o_valid(e_valid), .o_ready(st == ENC), .o_code(e_code)
 	);
 
@@ -412,8 +433,8 @@ module atg_blt_favg (
 		r_dec_c  <= xc;
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_ctl_n) begin
+		if (!rst_ctl_n) begin
 			st <= IDLE;
 			st_out_r <= IDLE;
 			st_idle_sin <= 32'hFFFFFFFF;

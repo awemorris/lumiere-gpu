@@ -68,8 +68,33 @@ module atg_vf_fetch #(
 	localparam integer RD_W = 4 + LINE_BYTES;
 	localparam integer RD_CSZ = (LINE_BYTES == 32) ? 12 : 24;
 
-	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	/* 2-level registered reset tree (FO <= 16 on rst_n and rst_s0_q) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rst_s0_q;
+	wire [79:0] rst_s1_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
+	genvar gr_fx;
+	generate
+		for (gr_fx = 0; gr_fx < 80; gr_fx = gr_fx + 1) begin : g_fx_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_fx / 10];
+			(* keep = "true", equivalent_register_removal = "no" *) reg rst_s1_bit;
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_bit <= 1'b0;
+				else
+					rst_s1_bit <= 1'b1;
+			end
+			assign rst_s1_q[gr_fx] = rst_s1_bit;
+		end
+	endgenerate
+	(* keep = "true" *) wire rst_sync_0 = !rst_s1_q[64];
+	(* keep = "true" *) wire rst_sync_1 = !rst_s1_q[65];
+	(* keep = "true" *) wire rst_sync_2 = !rst_s1_q[66];
+	(* keep = "true" *) wire rst_sync_3 = !rst_s1_q[67];
 
 	/*
 	 * STATE (design §2.3): FIRST_INSTANCE 0x027, ATTR[k]_BASE 0x030 + 2k,
@@ -108,7 +133,7 @@ module atg_vf_fetch #(
 	wire [15:0] we_dst;
 	wire [15:0] we_lim_lo, we_lim_hi;
 
-	genvar gb, gc;
+	genvar gb;
 	generate
 		for (gb = 0; gb < 16; gb = gb + 1) begin : g_attr_we
 			localparam integer B_BLO = gb / 6;               /* banks 0,1,2 */
@@ -154,8 +179,8 @@ module atg_vf_fetch #(
 			st_idx_s1[i] <= st_idx;
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or posedge rst_sync_0) begin
+		if (rst_sync_0) begin
 			st_we_s1 <= 13'd0;
 			wd_nz_s1 <= 2'd0;
 			s_finst <= 32'd0;
@@ -389,9 +414,10 @@ module atg_vf_fetch #(
 	assign num_w[15:8]  = nsub_b0 ? nsub_1_1 : nsub_1_0;
 	assign nsub_lo_bo   = nsub_b0 ? nsub_b1_1 : nsub_b1_0;
 	assign num_w[23:16] = nsub_lo_bo ? nsub_2_1 : nsub_2_0;
-	wire [7:0] nsub_3_lo0 = nsub_b2_0 ? nsub_3_1 : nsub_3_0;
-	wire [7:0] nsub_3_lo1 = nsub_b2_1 ? nsub_3_1 : nsub_3_0;
-	assign num_w[31:24] = nsub_lo_bo ? nsub_3_lo1 : nsub_3_lo0;
+	wire nsub_b2_cmp0 = (v_inst[23:16] <  s_finst[23:16]);
+	wire nsub_b2_cmp1 = (v_inst[23:16] <= s_finst[23:16]);
+	wire nsub_b2_eff  = nsub_lo_bo ? nsub_b2_cmp1 : nsub_b2_cmp0;
+	assign num_w[31:24] = nsub_b2_eff ? nsub_3_1 : nsub_3_0;
 	wire nsub_b2_bo     = nsub_lo_bo ? nsub_b2_1 : nsub_b2_0;
 	assign num_bo_unused = (nsub_b2_bo ? nsub_b3_1 : nsub_b3_0) & nsub_b0_nc & nsub_b1_0_nc & nsub_b1_1_nc;
 
@@ -833,8 +859,8 @@ module atg_vf_fetch #(
 			rsp_idx_s1[i] <= rsp_tag[4:0];
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or posedge rst_sync_1) begin
+		if (rst_sync_1)
 			rd_rsp_s1 <= {(NB4+1){1'b0}};
 		else
 			rd_rsp_s1 <= {(NB4+1){rsp_valid && !rsp_write}};
@@ -881,8 +907,8 @@ module atg_vf_fetch #(
 				wdata_r <= rsp_err_b[PG] ? 8'd0 : rsp_rdata_s1[8*gb +: 8];
 			end
 
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync) begin
+			always @(posedge clk or negedge rst_s1_q[gb]) begin
+				if (!rst_s1_q[gb]) begin
 					we1_r    <= 1'b0;
 					we2_r    <= 1'b0;
 					waddr1_r <= 5'd0;
@@ -1195,8 +1221,8 @@ module atg_vf_fetch #(
 	end
 
 	/* s_val[31:0], s_pnd[31:0] updates with fanout <= 16 (4-entry groups per clr_cache_b bit) */
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or posedge rst_sync_2) begin
+		if (rst_sync_2) begin
 			s_val <= 32'd0;
 			s_pnd <= 32'd0;
 		end else begin
@@ -1218,8 +1244,8 @@ module atg_vf_fetch #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or posedge rst_sync_3) begin
+		if (rst_sync_3) begin
 			st_is_idle_r    <= 18'h3FFFF;
 			st_is_idle_rdy  <= 1'b1;
 			st_is_attr1_r   <= 16'd0;

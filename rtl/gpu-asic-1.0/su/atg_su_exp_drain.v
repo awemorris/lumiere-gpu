@@ -68,7 +68,23 @@ module atg_su_exp_drain #(
 	localparam [1:0] S_IDLE = 2'd0, S_FIRST = 2'd1, S_DRAIN = 2'd2, S_RET = 2'd3;
 
 	(* dont_touch = "true" *)
-	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rst_s0_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [127:0] rst_s1_p;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_n <= 16'd0;
+		else        rst_s0_n <= 16'hFFFF;
+	end
+	genvar gr_d0, gr_d1;
+	generate
+		for (gr_d0 = 0; gr_d0 < 16; gr_d0 = gr_d0 + 1) begin : g_rst_s1
+			for (gr_d1 = 0; gr_d1 < 8; gr_d1 = gr_d1 + 1) begin : g_rst_b
+				always @(posedge clk or negedge rst_s0_n[gr_d0]) begin
+					if (!rst_s0_n[gr_d0]) rst_s1_p[gr_d0*8 + gr_d1] <= 1'b1;
+					else                  rst_s1_p[gr_d0*8 + gr_d1] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
 
 	(* max_fanout = 12 *) reg [NWARPS-1:0] frag, ended;
 	reg [NWARPS*16-1:0] seq;
@@ -252,65 +268,73 @@ module atg_su_exp_drain #(
 		end
 	endgenerate
 	wire [WARP_W-1:0] fl_slot_c = fl_slot & {WARP_W{en_post_ed2[4]}};
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			en_post_ed0 <= 16'd0;
-			en_post_ed1 <= 16'd0;
-			en_post_ed2 <= 16'd0;
-			en_post_ed3 <= 16'd0;
-			en_post_ed4 <= 16'd0;
-			en_post_ed5 <= 16'd0;
-			en_post_ed6 <= 16'd0;
-			en_post_ed7 <= 16'd0;
-			en_post_ed8 <= 16'd0;
-			en_post_ed9 <= 16'd0;
-			en_post_ed10 <= 16'd0;
-			en_post_ed11 <= 16'd0;
-			en_post_ed12 <= 16'd0;
-			en_post_ed13 <= 16'd0;
-			en_post_ed14 <= 16'd0;
-			frag <= {NWARPS{1'b0}};
-			ended <= {NWARPS{1'b0}};
-			seq <= {(NWARPS*16){1'b0}};
+	always @(posedge clk or posedge rst_s1_p[0])  begin if (rst_s1_p[0])  en_post_ed0  <= 16'hFFFF; else en_post_ed0  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[1])  begin if (rst_s1_p[1])  en_post_ed1  <= 16'hFFFF; else en_post_ed1  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[2])  begin if (rst_s1_p[2])  en_post_ed2  <= 16'hFFFF; else en_post_ed2  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[3])  begin if (rst_s1_p[3])  en_post_ed3  <= 16'hFFFF; else en_post_ed3  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[4])  begin if (rst_s1_p[4])  en_post_ed4  <= 16'hFFFF; else en_post_ed4  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[5])  begin if (rst_s1_p[5])  en_post_ed5  <= 16'hFFFF; else en_post_ed5  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[6])  begin if (rst_s1_p[6])  en_post_ed6  <= 16'hFFFF; else en_post_ed6  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[7])  begin if (rst_s1_p[7])  en_post_ed7  <= 16'hFFFF; else en_post_ed7  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[8])  begin if (rst_s1_p[8])  en_post_ed8  <= 16'hFFFF; else en_post_ed8  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[9])  begin if (rst_s1_p[9])  en_post_ed9  <= 16'hFFFF; else en_post_ed9  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[10]) begin if (rst_s1_p[10]) en_post_ed10 <= 16'hFFFF; else en_post_ed10 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[11]) begin if (rst_s1_p[11]) en_post_ed11 <= 16'hFFFF; else en_post_ed11 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[12]) begin if (rst_s1_p[12]) en_post_ed12 <= 16'hFFFF; else en_post_ed12 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[13]) begin if (rst_s1_p[13]) en_post_ed13 <= 16'hFFFF; else en_post_ed13 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[14]) begin if (rst_s1_p[14]) en_post_ed14 <= 16'hFFFF; else en_post_ed14 <= 16'hFFFF; end
+
+	genvar g_sq, g_wr, g_qr;
+	generate
+		for (g_sq = 0; g_sq < NWARPS; g_sq = g_sq + 1) begin : g_seq_rst
+			always @(posedge clk or posedge rst_s1_p[15 + g_sq]) begin
+				if (rst_s1_p[15 + g_sq]) seq[g_sq*16 +: 16] <= 16'd0;
+				else begin
+					if (fl_go_w[0][g_sq]) seq[g_sq*16 + 0  +: 4] <= fl_seq[3:0];
+					if (fl_go_w[1][g_sq]) seq[g_sq*16 + 4  +: 4] <= fl_seq[7:4];
+					if (fl_go_w[2][g_sq]) seq[g_sq*16 + 8  +: 4] <= fl_seq[11:8];
+					if (fl_go_w[3][g_sq]) seq[g_sq*16 + 12 +: 4] <= fl_seq[15:12];
+				end
+			end
+		end
+		for (g_wr = 0; g_wr < 68; g_wr = g_wr + 8) begin : g_dwrep_rst
+			localparam integer WR_N = ((g_wr + 8) <= 68) ? 8 : (68 - g_wr);
+			integer wi;
+			always @(posedge clk or posedge rst_s1_p[19 + (g_wr / 8)]) begin
+				if (rst_s1_p[19 + (g_wr / 8)])
+					d_warp_rep[g_wr*WARP_W +: WR_N*WARP_W] <= {(WR_N*WARP_W){1'b0}};
+				else begin
+					for (wi = 0; wi < WR_N; wi = wi + 1)
+						if (warp_ce_b[(g_wr + wi) / 6])
+							d_warp_rep[(g_wr + wi)*WARP_W +: WARP_W] <= cand_b[((g_wr + wi) / 6)*WARP_W +: WARP_W];
+				end
+			end
+		end
+		for (g_qr = 0; g_qr < 172; g_qr = g_qr + 5) begin : g_dqrep_rst
+			localparam integer QR_N = ((g_qr + 5) <= 172) ? 5 : (172 - g_qr);
+			integer qi;
+			always @(posedge clk or posedge rst_s1_p[28 + (g_qr / 5)]) begin
+				if (rst_s1_p[28 + (g_qr / 5)])
+					d_q_rep[g_qr*3 +: QR_N*3] <= {(QR_N*3){1'b0}};
+				else begin
+					for (qi = 0; qi < QR_N; qi = qi + 1)
+						if (q_clr_ce_b[(g_qr + qi) / 4])
+							d_q_rep[(g_qr + qi)*3 +: 3] <= 3'd0;
+						else if (q_ce_b[(g_qr + qi) / 4])
+							d_q_rep[(g_qr + qi)*3 +: 3] <= dq1_b[((g_qr + qi) / 4)*3 +: 3];
+				end
+			end
+		end
+	endgenerate
+
+	always @(posedge clk or posedge rst_s1_p[63]) begin
+		if (rst_s1_p[63]) begin
+			frag     <= {NWARPS{1'b0}};
+			ended    <= {NWARPS{1'b0}};
 			seq_eq_r <= {NWARPS{1'b0}};
-			st <= S_IDLE;
-			st_fa <= S_IDLE;
-			st_fb <= S_IDLE;
-			vx_v <= 1'b0;
-			vx_w <= {WARP_W{1'b0}};
-			d_warp <= {WARP_W{1'b0}};
-			d_warp_seq <= {WARP_W{1'b0}};
-			d_warp_seq0 <= {WARP_W{1'b0}};
-			d_warp_seq1 <= {WARP_W{1'b0}};
-			d_warp_seq2 <= {WARP_W{1'b0}};
-			d_warp_seq3 <= {WARP_W{1'b0}};
-			d_q <= 3'd0;
-			d_q_ql <= 3'd0;
-			qlast_r <= 1'b1;
-			d_warp_rep <= {(68*WARP_W){1'b0}};
-			d_q_rep <= {(172*3){1'b0}};
-			d_rt <= 3'd0;
-			rtw_r <= 8'd0;
-			low_rtw_r <= 3'd0;
-			nocol_r <= 1'b1;
-			q_nz_r <= 7'd0;
-			d_lastb_r <= 1'b1;
+			vx_v     <= 1'b0;
+			vx_w     <= {WARP_W{1'b0}};
 		end else begin
-			en_post_ed0 <= 16'hFFFF;
-			en_post_ed1 <= 16'hFFFF;
-			en_post_ed2 <= 16'hFFFF;
-			en_post_ed3 <= 16'hFFFF;
-			en_post_ed4 <= 16'hFFFF;
-			en_post_ed5 <= 16'hFFFF;
-			en_post_ed6 <= 16'hFFFF;
-			en_post_ed7 <= 16'hFFFF;
-			en_post_ed8 <= 16'hFFFF;
-			en_post_ed9 <= 16'hFFFF;
-			en_post_ed10 <= 16'hFFFF;
-			en_post_ed11 <= 16'hFFFF;
-			en_post_ed12 <= 16'hFFFF;
-			en_post_ed13 <= 16'hFFFF;
-			en_post_ed14 <= 16'hFFFF;
 			for (sqi = 0; sqi < NWARPS; sqi = sqi + 1)
 				seq_eq_r[sqi] <= (st == S_IDLE || st == S_RET) && (seq[sqi*16 +: 16] == ex_next);
 			vx_v <= wc_end && !frag[wc_warp];
@@ -321,84 +345,115 @@ module atg_su_exp_drain #(
 				frag[fl_slot_c] <= 1'b1;
 				ended[fl_slot_c] <= 1'b0;
 			end
-			for (sqi = 0; sqi < NWARPS; sqi = sqi + 1) begin
-				if (fl_go_w[0][sqi]) seq[sqi*16 + 0  +: 4] <= fl_seq[3:0];
-				if (fl_go_w[1][sqi]) seq[sqi*16 + 4  +: 4] <= fl_seq[7:4];
-				if (fl_go_w[2][sqi]) seq[sqi*16 + 8  +: 4] <= fl_seq[11:8];
-				if (fl_go_w[3][sqi]) seq[sqi*16 + 12 +: 4] <= fl_seq[15:12];
+			if (st == S_RET && !vx_v) begin
+				frag[d_warp] <= 1'b0;
+				ended[d_warp] <= 1'b0;
 			end
-			if (st_first_a) begin
-				rtw_r <= d_rtw;
-				low_rtw_r <= d_rtw_fl;
-				nocol_r <= (d_rtw == 8'd0);
-			end
-			if (st_first_b) begin
-				q_nz_r <= q_nz;
-				d_rt <= d_rtw_fl;
-				d_lastb_r <= d_rtw_amo;
+		end
+	end
+
+	always @(posedge clk or posedge rst_s1_p[64]) begin
+		if (rst_s1_p[64]) begin
+			st    <= S_IDLE;
+			st_fa <= S_IDLE;
+			st_fb <= S_IDLE;
+			d_q   <= 3'd0;
+			d_q_ql<= 3'd0;
+			qlast_r <= 1'b1;
+		end else begin
+			if (st_first_b)
 				qlast_r <= !q_nz[1];
-			end
 			case (st)
-			S_IDLE: begin
-				if (warp_ce_idle0) begin
-					d_warp <= cand_b[0 +: WARP_W];
-					d_warp_seq <= cand_b[0 +: WARP_W];
-					d_warp_seq0 <= cand_b[0 +: WARP_W];
-					d_warp_seq1 <= cand_b[0 +: WARP_W];
-					d_warp_seq2 <= cand_b[0 +: WARP_W];
-					d_warp_seq3 <= cand_b[0 +: WARP_W];
-				end
-				if (warp_ce_idle1) begin
-					d_q <= 3'd0;
-					d_q_ql <= 3'd0;
-					st <= S_FIRST;
-					st_fa <= S_FIRST;
-					st_fb <= S_FIRST;
-				end
+			S_IDLE: if (warp_ce_idle1) begin
+				d_q    <= 3'd0;
+				d_q_ql <= 3'd0;
+				st     <= S_FIRST;
+				st_fa  <= S_FIRST;
+				st_fb  <= S_FIRST;
 			end
 			S_FIRST: begin
-				st <= S_DRAIN;
+				st    <= S_DRAIN;
 				st_fa <= S_DRAIN;
 				st_fb <= S_DRAIN;
 			end
-			S_DRAIN:
-				if (ex_ready) begin
-					if (!d_lastb_w) begin
-						d_rt <= low_above;
-						d_lastb_r <= at_most_one_8(above);
-					end else if (qlast) begin
-						st <= S_RET;
-						st_fa <= S_RET;
-						st_fb <= S_RET;
-					end else begin
-						if (en_post_ed2[15]) begin
-							d_q <= dq1_b[0 +: 3];
-							d_q_ql <= dq1_b[0 +: 3];
-						end
-						if (en_post_ed2[14]) begin
-							qlast_r <= qlast_next;
-							d_rt <= low_rtw_r;
-							d_lastb_r <= at_most_one_8(rtw_r);
-						end
+			S_DRAIN: if (ex_ready) begin
+				if (d_lastb_w && qlast) begin
+					st    <= S_RET;
+					st_fa <= S_RET;
+					st_fb <= S_RET;
+				end else if (d_lastb_w && !qlast) begin
+					if (en_post_ed2[15]) begin
+						d_q    <= dq1_b[0 +: 3];
+						d_q_ql <= dq1_b[0 +: 3];
 					end
+					if (en_post_ed2[14])
+						qlast_r <= qlast_next;
 				end
-			default:	/* S_RET: the release (after a vertex warp's of this cycle) */
-				if (!vx_v) begin
-					frag[d_warp] <= 1'b0;
-					ended[d_warp] <= 1'b0;
-					st <= S_IDLE;
-					st_fa <= S_IDLE;
-					st_fb <= S_IDLE;
-				end
+			end
+			default: if (!vx_v) begin
+				st    <= S_IDLE;
+				st_fa <= S_IDLE;
+				st_fb <= S_IDLE;
+			end
 			endcase
-			for (wri = 0; wri < 68; wri = wri + 1)
-				if (warp_ce_b[wri / 6])
-					d_warp_rep[wri*WARP_W +: WARP_W] <= cand_b[(wri / 6)*WARP_W +: WARP_W];
-			for (qri = 0; qri < 172; qri = qri + 1)
-				if (q_clr_ce_b[qri / 4])
-					d_q_rep[qri*3 +: 3] <= 3'd0;
-				else if (q_ce_b[qri / 4])
-					d_q_rep[qri*3 +: 3] <= dq1_b[(qri / 4)*3 +: 3];
+		end
+	end
+
+	always @(posedge clk or posedge rst_s1_p[65]) begin
+		if (rst_s1_p[65]) begin
+			d_warp      <= {WARP_W{1'b0}};
+			d_warp_seq  <= {WARP_W{1'b0}};
+			d_warp_seq0 <= {WARP_W{1'b0}};
+			d_warp_seq1 <= {WARP_W{1'b0}};
+			d_warp_seq2 <= {WARP_W{1'b0}};
+			d_warp_seq3 <= {WARP_W{1'b0}};
+		end else if (st == S_IDLE && warp_ce_idle0) begin
+			d_warp      <= cand_b[0 +: WARP_W];
+			d_warp_seq  <= cand_b[0 +: WARP_W];
+			d_warp_seq0 <= cand_b[0 +: WARP_W];
+			d_warp_seq1 <= cand_b[0 +: WARP_W];
+			d_warp_seq2 <= cand_b[0 +: WARP_W];
+			d_warp_seq3 <= cand_b[0 +: WARP_W];
+		end
+	end
+
+	always @(posedge clk or posedge rst_s1_p[66]) begin
+		if (rst_s1_p[66]) begin
+			d_rt      <= 3'd0;
+			rtw_r     <= 8'd0;
+			low_rtw_r <= 3'd0;
+			nocol_r   <= 1'b1;
+		end else begin
+			if (st_first_a) begin
+				rtw_r     <= d_rtw;
+				low_rtw_r <= d_rtw_fl;
+				nocol_r   <= (d_rtw == 8'd0);
+			end
+			if (st_first_b)
+				d_rt <= d_rtw_fl;
+			else if (st == S_DRAIN && ex_ready) begin
+				if (!d_lastb_w)
+					d_rt <= low_above;
+				else if (!qlast && en_post_ed2[14])
+					d_rt <= low_rtw_r;
+			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_s1_p[67]) begin
+		if (rst_s1_p[67]) begin
+			q_nz_r    <= 7'd0;
+			d_lastb_r <= 1'b1;
+		end else begin
+			if (st_first_b) begin
+				q_nz_r    <= q_nz;
+				d_lastb_r <= d_rtw_amo;
+			end else if (st == S_DRAIN && ex_ready) begin
+				if (!d_lastb_w)
+					d_lastb_r <= at_most_one_8(above);
+				else if (!qlast && en_post_ed2[14])
+					d_lastb_r <= at_most_one_8(rtw_r);
+			end
 		end
 	end
 endmodule

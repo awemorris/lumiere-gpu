@@ -34,7 +34,6 @@
 `define ATG_DEFAULT_ENABLE_MSAA 1
 `endif
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_wpix #(
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */

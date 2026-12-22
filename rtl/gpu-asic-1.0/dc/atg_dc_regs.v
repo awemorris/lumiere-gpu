@@ -432,10 +432,11 @@ module atg_dc_regs #(
 	wire w_quasi = w_timing || (d_we_cfg && (idx_cfg == I_FB_STRIDE || idx_cfg == I_FB_SIZE ||
 		idx_cfg == I_PCLK_SEL));
 	/* A FORMAT change that keeps ENABLE 1 is refused (the rest of CTRL is taken). */
-	wire fmt_bad = w_ctrl && r_enable && ctrl_new[GHCI_DC_CTRL_ENABLE] &&
-		ctrl_new[GHCI_DC_CTRL_FORMAT +: 2] != r_format;
+	wire fmt_bad = w_ctrl && r_enable && !(d_wmask[GHCI_DC_CTRL_ENABLE] && !d_wdata[GHCI_DC_CTRL_ENABLE]) &&
+		((d_wmask[GHCI_DC_CTRL_FORMAT] && (d_wdata[GHCI_DC_CTRL_FORMAT] != r_format[0])) ||
+		 (d_wmask[GHCI_DC_CTRL_FORMAT + 1] && (d_wdata[GHCI_DC_CTRL_FORMAT + 1] != r_format[1])));
 	wire quasi_bad = w_quasi && r_enable;
-	wire en_fall = w_ctrl && r_enable && !ctrl_new[GHCI_DC_CTRL_ENABLE];
+	wire en_fall = w_ctrl && r_enable && d_wmask[GHCI_DC_CTRL_ENABLE] && !d_wdata[GHCI_DC_CTRL_ENABLE];
 	wire en_eff = r_enable && !en_fall;	/* ENABLE after this cycle */
 
 	wire en_eff_c0 = r_enable_c0 && !en_fall;
@@ -561,39 +562,39 @@ module atg_dc_regs #(
 			w_next_wmask_q <= d_wmask;
 
 			if (vsync_pend_c0) r_fb_base_lo[6:0] <= fb_next_eff[6:0];
-			else if (flip_valid && (!en_eff_c0 || stg_imm)) r_fb_base_lo[6:0] <= flip_base[6:0];
+			else if (flip_valid && (!r_enable_c0 || en_fall || stg_imm)) r_fb_base_lo[6:0] <= flip_base[6:0];
 			else if (w_next_bq0) r_fb_base_lo[6:0] <= (r_fb_base_lo[6:0] & ~w_next_wmask_q[6:0]) | (w_next_wdata_q[6:0] & w_next_wmask_q[6:0]);
 
 			if (vsync_pend_c0) r_fb_base_lo[7] <= fb_next_eff[7];
-			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[7] <= flip_base[7];
+			else if (flip_valid && (!r_enable_c1 || en_fall || stg_imm)) r_fb_base_lo[7] <= flip_base[7];
 			else if (w_next_bq0) r_fb_base_lo[7] <= (r_fb_base_lo[7] & ~w_next_wmask_q[7]) | (w_next_wdata_q[7] & w_next_wmask_q[7]);
 
 			if (vsync_pend_c0) r_fb_base_lo[11:8] <= fb_next_eff[11:8];
-			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[11:8] <= flip_base[11:8];
+			else if (flip_valid && (!r_enable_c1 || en_fall || stg_imm)) r_fb_base_lo[11:8] <= flip_base[11:8];
 			else if (w_next_bq0) r_fb_base_lo[11:8] <= (r_fb_base_lo[11:8] & ~w_next_wmask_q[11:8]) | (w_next_wdata_q[11:8] & w_next_wmask_q[11:8]);
 
 			if (vsync_pend_c1) r_fb_base_lo[13:12] <= fb_next_eff[13:12];
-			else if (flip_valid && (!en_eff_c1 || stg_imm)) r_fb_base_lo[13:12] <= flip_base[13:12];
+			else if (flip_valid && (!r_enable_c1 || en_fall || stg_imm)) r_fb_base_lo[13:12] <= flip_base[13:12];
 			else if (w_next_bq1) r_fb_base_lo[13:12] <= (r_fb_base_lo[13:12] & ~w_next_wmask_q[13:12]) | (w_next_wdata_q[13:12] & w_next_wmask_q[13:12]);
 
 			if (vsync_pend_c1) r_fb_base_lo[15:14] <= fb_next_eff[15:14];
-			else if (flip_valid && (!en_eff_c2 || stg_imm)) r_fb_base_lo[15:14] <= flip_base[15:14];
+			else if (flip_valid && (!r_enable_c2 || en_fall || stg_imm)) r_fb_base_lo[15:14] <= flip_base[15:14];
 			else if (w_next_bq1) r_fb_base_lo[15:14] <= (r_fb_base_lo[15:14] & ~w_next_wmask_q[15:14]) | (w_next_wdata_q[15:14] & w_next_wmask_q[15:14]);
 
 			if (vsync_pend_c1) r_fb_base_hi[4:0] <= fb_next_eff[20:16];
-			else if (flip_valid && (!en_eff_c2 || stg_imm)) r_fb_base_hi[4:0] <= flip_base[20:16];
+			else if (flip_valid && (!r_enable_c2 || en_fall || stg_imm)) r_fb_base_hi[4:0] <= flip_base[20:16];
 			else if (w_next_bq1) r_fb_base_hi[4:0] <= (r_fb_base_hi[4:0] & ~w_next_wmask_q[20:16]) | (w_next_wdata_q[20:16] & w_next_wmask_q[20:16]);
 
 			if (vsync_pend_c1) r_fb_base_hi[7:5] <= fb_next_eff[23:21];
-			else if (flip_valid && (!en_eff_c3 || stg_imm)) r_fb_base_hi[7:5] <= flip_base[23:21];
+			else if (flip_valid && (!r_enable_c3 || en_fall || stg_imm)) r_fb_base_hi[7:5] <= flip_base[23:21];
 			else if (w_next_bq2) r_fb_base_hi[7:5] <= (r_fb_base_hi[7:5] & ~w_next_wmask_q[23:21]) | (w_next_wdata_q[23:21] & w_next_wmask_q[23:21]);
 
 			if (vsync_pend_c2) r_fb_base_hi[10:8] <= fb_next_eff[26:24];
-			else if (flip_valid && (!en_eff_c3 || stg_imm)) r_fb_base_hi[10:8] <= flip_base[26:24];
+			else if (flip_valid && (!r_enable_c3 || en_fall || stg_imm)) r_fb_base_hi[10:8] <= flip_base[26:24];
 			else if (w_next_bq2) r_fb_base_hi[10:8] <= (r_fb_base_hi[10:8] & ~w_next_wmask_q[26:24]) | (w_next_wdata_q[26:24] & w_next_wmask_q[26:24]);
 
 			if (vsync_pend_c2) r_fb_base_hi[15:11] <= fb_next_eff[31:27];
-			else if (flip_valid && (!en_eff_c4 || stg_imm)) r_fb_base_hi[15:11] <= flip_base[31:27];
+			else if (flip_valid && (!r_enable_c4 || en_fall || stg_imm)) r_fb_base_hi[15:11] <= flip_base[31:27];
 			else if (w_next_bq2) r_fb_base_hi[15:11] <= (r_fb_base_hi[15:11] & ~w_next_wmask_q[31:27]) | (w_next_wdata_q[31:27] & w_next_wmask_q[31:27]);
 
 			if (flip_valid && en_eff_c5 && !stg_imm) r_fb_next_lo[6:0] <= flip_base[6:0];
@@ -729,8 +730,8 @@ module atg_dc_regs #(
 	wire stg_wr_base_hi = d_we && !(|diff_bh[2:0]) && !(|diff_bh[5:3]);
 	wire stg_wr_stride  = d_we && !(|diff_st[2:0]) && !(|diff_st[5:3]);
 	wire stg_wr_meta    = d_we && !(|diff_mt[2:0]) && !(|diff_mt[5:3]);
-	wire st_imm_meta    = !en_fall && flip_valid_ctl && (!en_eff_ctl || stg_imm) && stg_pri_meta;
-	wire st_pend_meta   = !en_fall && flip_valid_ctl && !(!en_eff_ctl || stg_imm) && stg_pri_meta;
+	wire st_imm_meta    = !en_fall && flip_valid_ctl && (!r_enable_ctl || stg_imm) && stg_pri_meta;
+	wire st_pend_meta   = !en_fall && flip_valid_ctl && (r_enable_ctl && !stg_imm) && stg_pri_meta;
 	wire st_vsync_meta  = !en_fall && !flip_valid_ctl && !w_next_ctl && ev_vsync && pend && pend_cp && r_next_has_meta;
 
 	integer isb;
@@ -962,7 +963,7 @@ module atg_dc_regs #(
 				if (wm_p2_b2) r_hdr_ctrl_hi[7:0]  <= (r_hdr_ctrl_hi[7:0]  & ~d_wmask_p2_q[23:16]) | wbits_p2_q[23:16];
 				if (wm_p2_b3) r_hdr_ctrl_hi[15:8] <= (r_hdr_ctrl_hi[15:8] & ~d_wmask_p2_q[31:24]) | wbits_p2_q[31:24];
 			end
-			if (flip_valid && (!en_eff_c4 || stg_imm) && stg_pri_meta) begin
+			if (flip_valid && (!r_enable_c4 || en_fall || stg_imm) && stg_pri_meta) begin
 				r_stride_lo <= r_stg_stride[15:0];
 				r_stride_hi <= r_stg_stride[31:16];
 			end else if (!en_fall && vsync_pend_c0 && pend_cp && r_next_has_meta) begin

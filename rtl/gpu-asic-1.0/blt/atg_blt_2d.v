@@ -75,23 +75,37 @@ module atg_blt_2d #(
 	localparam [3:0] SLOT_LIMIT2 = (LINE_SHIFT == 5) ? 4'd14 : 4'd6;
 
 	/* The state and the operation (atg_blt_cfg). */
-	/* 3-level inverter tree for rst_n / rst_b2d_high (0-cycle delay, FO <= 8). */
-	wire [3:0]   rst_inv_s0;
-	wire [31:0]  rst_inv_s1;
-	wire [255:0] rst_b2d_h_leaf;
-	genvar g_r0, g_r1, g_r2;
+	/* 2-level registered reset tree for rst_n (FO <= 16). */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0]  rst_l1_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [239:0] rst_l2_p;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0]  rst_sub_n;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_l1_n <= 16'd0;
+		else
+			rst_l1_n <= 16'hFFFF;
+	end
+	genvar g_r2, g_rs;
 	generate
-		for (g_r0 = 0; g_r0 < 4; g_r0 = g_r0 + 1) begin : g_rst_s0
-			atg_blt_inv u_r0 (.a(rst_n), .y(rst_inv_s0[g_r0]));
+		for (g_r2 = 0; g_r2 < 240; g_r2 = g_r2 + 1) begin : g_rst_s2
+			always @(posedge clk or negedge rst_l1_n[g_r2 / 16]) begin
+				if (!rst_l1_n[g_r2 / 16])
+					rst_l2_p[g_r2] <= 1'b1;
+				else
+					rst_l2_p[g_r2] <= 1'b0;
+			end
 		end
-		for (g_r1 = 0; g_r1 < 32; g_r1 = g_r1 + 1) begin : g_rst_s1
-			atg_blt_inv u_r1 (.a(rst_inv_s0[g_r1 / 8]), .y(rst_inv_s1[g_r1]));
-		end
-		for (g_r2 = 0; g_r2 < 256; g_r2 = g_r2 + 1) begin : g_rst_s2
-			atg_blt_inv u_r2 (.a(rst_inv_s1[g_r2 / 8]), .y(rst_b2d_h_leaf[g_r2]));
+		for (g_rs = 0; g_rs < 16; g_rs = g_rs + 1) begin : g_rst_sub
+			always @(posedge clk or negedge rst_l1_n[15]) begin
+				if (!rst_l1_n[15])
+					rst_sub_n[g_rs] <= 1'b0;
+				else
+					rst_sub_n[g_rs] <= 1'b1;
+			end
 		end
 	endgenerate
-	wire rst_b2d_high = rst_inv_s0[0];
+	wire [31:0]  rst_inv_s1 = {16'hFFFF, rst_sub_n};
+	wire [255:0] rst_b2d_h_leaf = {{16{1'b0}}, rst_l2_p};
 	wire [1:0] o_op;
 	wire o_blend, o_rev, op_ok;
 	wire [2:0] o_psl;
@@ -3354,18 +3368,94 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_h_leaf[42]) begin
-		if (rst_b2d_h_leaf[42]) begin
+	always @(posedge clk or posedge rst_b2d_h_leaf[45]) begin
+		if (rst_b2d_h_leaf[45]) begin
 			error <= 1'b0;
 			error_kind <= 4'd0;
+			bl_go <= 1'b0;
+		end else begin
+			error <= 1'b0;
+			bl_go <= 1'b0;
+			if (r_st_idle && kick && !op_ok) begin
+				error <= 1'b1;
+				error_kind <= GHCI_FAULT_KIND_INVALID_OP;
+			end
+			if (r_st_dwait && !fail_fsm3 && q_free_leg && rd_idle) begin
+				bl_go <= 1'b1;
+			end
+			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3) begin
+				error <= 1'b1;
+				error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
+			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[46]) begin
+		if (rst_b2d_h_leaf[46]) begin
 			rd_first <= 1'b0;
 			rd_second <= 1'b0;
-			bl_go <= 1'b0;
+			n0_slot <= 1'b0;
+			rows_is_zero <= 1'b0;
 			r_seg_last <= 1'b0;
+			bst_rd_err <= 1'b0;
+		end else begin
+			if (m_burst && rsp_rd_bst && rsp_error)
+				bst_rd_err <= 1'b1;
+			if (r_st_idle && kick)
+				bst_rd_err <= 1'b0;
+			if (st_px)
+				rows_is_zero <= (rows == 17'd0);
+			if (r_st_init_b)
+				bst_rd_err <= 1'b0;
+			if (r_st_sb1)
+				r_seg_last <= leg_rem_done;
+			if (sd_ctl0) begin
+				n0_slot <= slo[US-1:0] < dlo[US-1:0];
+				rd_first <= 1'b1;
+			end
+			if (r_st_crd && !fail_fsm2 && q_free_leg && wr_idle) begin
+				if (rd_first) begin
+					rd_first <= 1'b0;
+					rd_second <= src_n1 != src_n0;
+				end else if (rd_second) begin
+					rd_second <= 1'b0;
+				end
+			end
+			if (wg_ctl && sl_ctl)
+				rows_is_zero <= r_rows_eq_1;
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[47]) begin
+		if (rst_b2d_h_leaf[47]) begin
 			bw_bank <= 1'b0;
 			bw_seg_idx <= 3'd0;
 			bw_seg_onehot <= 8'b00000001;
 			bw_slot_cnt <= 4'd0;
+		end else begin
+			if (r_st_init_a) begin
+				bw_bank <= 1'b0;
+				bw_seg_idx <= 3'd0;
+				bw_seg_onehot <= 8'b00000001;
+				bw_slot_cnt <= 4'd0;
+			end
+			if (is_burst_ctl2 && issue_req_ok) begin
+				if (issue_close_no_req) begin
+					bw_bank <= ~bw_bank;
+					bw_seg_idx <= 3'd0;
+					bw_slot_cnt <= 4'd0;
+					bw_seg_onehot <= 8'b00000001;
+				end else if (issue_no_req) begin
+					bw_seg_idx <= bw_seg_cnt_next[2:0];
+					bw_slot_cnt <= p_two_lines ? bw_slot_p2 : bw_slot_p1;
+					bw_seg_onehot <= {bw_seg_onehot[6:0], bw_seg_onehot[7]};
+				end
+			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[48]) begin
+		if (rst_b2d_h_leaf[48]) begin
 			r_bw_seg_last <= 1'b0;
 			r_bw_slot_ge_lim1 <= 1'b0;
 			r_bw_slot_ge_lim2 <= 1'b0;
@@ -3375,187 +3465,8 @@ module atg_blt_2d #(
 			w_valid <= 1'b0;
 			g_valid <= 1'b0;
 			g2_valid <= 1'b0;
-			br_bank <= 1'b0;
-			br_seg_idx <= 3'd0;
-			r_br_seg_is_last <= 1'b0;
-			br_active <= 1'b0;
-			b_draining <= 1'b0;
-			bst_rd_err <= 1'b0;
-			bank_active <= 2'b00;
-			bank_closed <= 2'b00;
-			bank_ready <= 2'b00;
-			bank_avail <= 2'b11;
-			bank_rd_pending_0 <= 5'd0;
-			bank_rd_pending_1 <= 5'd0;
-			burst_wr_out <= 5'd0;
-			px_b <= 17'd0;
-			spx_b <= 17'd0;
-			rem_b <= 17'd0;
-			tile_room_b <= 3'd4;
-			r_leg_back <= {ADDR_W{1'b0}};
-			r_da_px_leg <= {(US+1){1'b0}};
-			r_room_tile3 <= 3'd0;
-			r_snu_m1 <= {(US+1){1'b0}};
-			r_d_xb_leg <= {ADDR_W{1'b0}};
-			r_s_xb_leg <= {ADDR_W{1'b0}};
-			r_dst_row_px <= {US{1'b0}};
-			r_d_px_lo <= {US{1'b0}};
-			r_px_next <= 17'd0;
-			r_spx_next <= 17'd0;
-			r_rem_next <= 17'd0;
-			rem_line_b <= {(US+1){1'b0}};
-			rem_line_b_ge8 <= 1'b0;
-			r_rem_line_init <= {(US+1){1'b0}};
-			r_rem_line_init_ge8 <= 1'b0;
-			line_pixels_b <= {1'b1, {US{1'b0}}};
-			r_line_pixels <= {1'b1, {US{1'b0}}};
-			r_line_cap3 <= 3'd4;
-			rows_is_zero <= 1'b0;
-			dst_row_b <= {ADDR_W{1'b0}};
-			src_row_b <= {ADDR_W{1'b0}};
-			r_dst_back <= {ADDR_W{1'b0}};
-			r_src_back <= {ADDR_W{1'b0}};
-			r_dst_neg <= {ADDR_W{1'b0}};
-			r_src_neg <= {ADDR_W{1'b0}};
-			r_tile_step <= {ADDR_W{1'b0}};
-			r_tile_back <= {ADDR_W{1'b0}};
-			r_dstride <= 32'd0;
-			r_sstride <= 32'd0;
-			r_dbase <= 32'd0;
-			r_dbase_hi <= 32'd0;
-			r_sbase <= 32'd0;
-			r_sbase_hi <= 32'd0;
-			r_d_first <= {ADDR_W{1'b0}};
-			r_s_first <= {ADDR_W{1'b0}};
-			r_yd_start <= 17'd0;
-			r_ys_start <= 17'd0;
-			r_rl_mask_k <= {(US+1){1'b0}};
-			width <= 17'd0;
-			width_m1 <= 17'd0;
-			r_src_m_dx <= 17'd0;
-			r_src_m_dy <= 17'd0;
-			sx0 <= 17'd0;
-			sy0 <= 17'd0;
-			px_row <= 17'd0;
-			spx_row <= 17'd0;
-			px <= 17'd0;
-			spx <= 17'd0;
-			rem <= 17'd0;
-			sn <= {(US+1){1'b0}};
-			snu <= {(US+1){1'b0}};
-			seg_line <= {LA_W{1'b0}};
-			src_n0 <= {LA_W{1'b0}};
-			src_n1 <= {LA_W{1'b0}};
-			seg_p0 <= {US{1'b0}};
-			src_off <= {US{1'b0}};
-			src_off_rep <= {(8*US){1'b0}};
-			n0_slot <= 1'b0;
-			da <= {ADDR_W{1'b0}};
-			sa <= {ADDR_W{1'b0}};
 		end else begin
-			error <= 1'b0;
-			bl_go <= 1'b0;
-
-			/* Track pending read responses in ping-pong RAM */
-			bank_rd_pending_0 <= brdp0_d;
-			bank_rd_pending_1 <= brdp1_d;
-			if (is_burst_ctl0) begin
-				burst_wr_out <= bwr_next;
-			end else begin
-				burst_wr_out <= 5'd0;
-			end
-
-			if (m_burst && rsp_rd_bst && rsp_error) begin
-				bst_rd_err <= 1'b1;
-			end
-
-			if (r_st_idle && kick) begin
-				bst_rd_err <= 1'b0;
-				r_src_m_dx <= src_m_dx_w;
-				r_src_m_dy <= src_m_dy_w;
-				if (!op_ok) begin
-					error <= 1'b1;
-					error_kind <= GHCI_FAULT_KIND_INVALID_OP;
-				end
-			end
-
-			/* S_CLIP updates (ce_clip_l already gated by r_st_clip) */
-			if (cl_w)   width <= c_width;
-			if (cl_wm1) width_m1 <= unused_x_d;
-			if (cl_r) begin
-				r_line_pixels <= calc_line_pixels;
-				r_line_cap3 <= (|calc_line_pixels[US:2]) ? 3'd4 : {1'b0, calc_line_pixels[1:0]};
-			end
-			if (cl_sx)  sx0 <= c_sx0;
-			if (cl_sy)  sy0 <= c_sy0;
-			if (cl_stp) r_tile_step <= tile_step;
-			if (cl_tile8) r_tile_back <= tile_back;
-			if (cl_ds0) r_dstride[15:0] <= dstride_u[15:0];
-			if (cl_ds1) r_dstride[31:16] <= dstride_u[31:16];
-			if (cl_ss0) r_sstride[15:0] <= sstride_u[15:0];
-			if (cl_ss1) r_sstride[31:16] <= sstride_u[31:16];
-			if (cl_db0) r_dbase[15:0] <= dbase_u[15:0];
-			if (cl_db1) begin
-				r_dbase[31:16] <= dbase_u[31:16];
-				r_dbase_hi <= dbase_hi_u;
-			end
-			if (cl_sb0) r_sbase[15:0] <= sbase_u[15:0];
-			if (cl_sb1) begin
-				r_sbase[31:16] <= sbase_u[31:16];
-				r_sbase_hi <= sbase_hi_u;
-			end
-
-			/* S_START updates (ce_start_l already gated by r_st_start) */
-			if (st_px) begin
-				px_row <= mr_px_row ? x1_last : x0;
-				rows_is_zero <= (rows == 17'd0);
-			end
-			if (st_spx) spx_row <= mr_spx_row ? s_last : sx0;
-			if (st_yd)  r_yd_start <= mdt_acc ? {2'b00, yd_start[16:2]} : yd_start;
-			if (st_ys)  r_ys_start <= r_ys_start_d;
-			if (st_df0) r_d_first[15:0] <= d_first[15:0];
-			if (st_df1) r_d_first[ADDR_W-1:16] <= d_first[ADDR_W-1:16];
-			if (st_sf0) r_s_first[15:0] <= s_first[15:0];
-			if (st_sf1) r_s_first[ADDR_W-1:16] <= s_first[ADDR_W-1:16];
-			if (st_db0) r_dst_back[15:0] <= dst_back[15:0];
-			if (st_db1) r_dst_back[ADDR_W-1:16] <= dst_back[ADDR_W-1:16];
-			if (st_sb0) r_src_back[15:0] <= src_back[15:0];
-			if (st_sb1) r_src_back[ADDR_W-1:16] <= src_back[ADDR_W-1:16];
-			if (st_dn0) r_dst_neg[15:0] <= dst_neg[15:0];
-			if (st_dn1) r_dst_neg[ADDR_W-1:16] <= dst_neg[ADDR_W-1:16];
-			if (st_sn0) r_src_neg[15:0] <= src_neg[15:0];
-			if (st_sn1) r_src_neg[ADDR_W-1:16] <= src_neg[ADDR_W-1:16];
-
-			/* S_MUL updates */
-			if (r_st_mul_a && ds_idle_b && m_burst) begin
-				if (mb_pos) begin
-					px_b <= px_row;
-					spx_b <= spx_row;
-					rem_b <= width;
-					tile_room_b <= tile_room_init;
-				end
-				if (mb_addr) begin
-					dst_row_b <= dst_row;
-					src_row_b <= src_row;
-					line_pixels_b <= calc_line_pixels;
-					r_rl_mask_k <= calc_rl_mask_k;
-				end
-			end
-			if (r_st_mul_b && ds_idle_a && !m_burst) begin
-				px <= px_row;
-				spx <= spx_row;
-				rem <= width;
-			end
-
-			/* S_INIT / S_INIT0 updates */
 			if (r_st_init_a) begin
-				rem_line_b <= rem_line_init;
-				r_rem_line_init <= rem_line_init;
-				r_rem_line_init_ge8 <= |rem_line_init[US:3];
-				bw_bank <= 1'b0;
-				bw_seg_idx <= 3'd0;
-				bw_seg_onehot <= 8'b00000001;
-				bw_slot_cnt <= 4'd0;
 				r_bw_seg_last <= 1'b0;
 				r_bw_slot_ge_lim1 <= 1'b0;
 				r_bw_slot_ge_lim2 <= 1'b0;
@@ -3566,65 +3477,8 @@ module atg_blt_2d #(
 				g_valid <= 1'b0;
 				g2_valid <= 1'b0;
 			end
-			if (r_st_init_b) begin
-				br_bank <= 1'b0;
-				br_seg_idx <= 3'd0;
-				r_br_seg_is_last <= 1'b0;
-				br_active <= 1'b0;
-				b_draining <= 1'b0;
-				bst_rd_err <= 1'b0;
-				bank_active <= 2'b00;
-				bank_closed <= 2'b00;
-				bank_ready <= 2'b00;
-				bank_avail <= 2'b11;
-			end
-			if (r_st_init0) begin
-				rem_line_b_ge8 <= r_rem_line_init_ge8;
-			end
-
-			/*
-			 * =================================================================
-			 * S_BURST: Streaming Burst DMA Engine (isolated from state_case)
-			 * =================================================================
-			 */
-			bank_ready[0]  <= !r_st_init0 && ((is_burst_bk0 && bank_closed[0] && !bank_ready[0] &&
-			                  (!m_copy_b || (brdp0_is_zero && !(pp_wr_en_r && !pp_wr_addr_r[4])))) ||
-			                  (bank_ready[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
-			bank_ready[1]  <= !r_st_init0 && ((is_burst_bk1 && bank_closed[1] && !bank_ready[1] &&
-			                  (!m_copy_b || (brdp1_is_zero && !(pp_wr_en_r && pp_wr_addr_r[4])))) ||
-			                  (bank_ready[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
-			bank_active[0] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && !bw_bank) ||
-			                  (bank_active[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
-			bank_active[1] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && bw_bank) ||
-			                  (bank_active[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
-			bank_closed[0] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_0) ||
-			                  (bank_closed[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
-			bank_closed[1] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_1) ||
-			                  (bank_closed[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
-			bank_avail[0]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank) ||
-			                  (bank_avail[0] && !(is_burst_ctl2 && issue_close_0)));
-			bank_avail[1]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank) ||
-			                  (bank_avail[1] && !(is_burst_ctl2 && issue_close_1)));
-
-			/* Walk & Geom & Issue Pipelines (ws_* and rst_* already include is_burst) */
-			if (ws_px0)  px_b[15:0] <= px_b_next[15:0];
-			if (ws_px1)  px_b[16]   <= px_b_next[16];
-			if (ws_spx0) spx_b[15:0] <= spx_b_next[15:0];
-			if (ws_spx1) spx_b[16]   <= spx_b_next[16];
-			if (ws_rem0) rem_b[15:0] <= rem_b_next[15:0];
-			if (ws_rem1) rem_b[16]   <= rem_b_next[16];
-			if (ws_walk) begin
-				rem_line_b <= rem_line_b_d;
-				rem_line_b_ge8 <= rem_line_b_ge8_d;
-				tile_room_b <= tile_room_step;
-			end
-			if (rst_dst0) dst_row_b[15:0] <= dst_row_b_next[15:0];
-			if (rst_dst1) dst_row_b[ADDR_W-1:16] <= dst_row_b_next[ADDR_W-1:16];
-			if (rst_src0) src_row_b[15:0] <= src_row_b_next[15:0];
-			if (rst_src1) src_row_b[ADDR_W-1:16] <= src_row_b_next[ADDR_W-1:16];
 			if (rst_ctl1 && rows_b_zero)
 				bw_walk_done <= 1'b1;
-
 			if (is_burst_ctl1) begin
 				if (walk_step_b)
 					w_valid <= 1'b1;
@@ -3639,36 +3493,41 @@ module atg_blt_2d #(
 				else if (step_p)
 					g2_valid <= 1'b0;
 			end
-
-			/* Issue & Prefetch Stage */
-			if (is_burst_ctl2) begin
-				if (issue_req_ok) begin
-					if (issue_close_no_req) begin
-						bw_bank <= ~bw_bank;
-						bw_seg_idx <= 3'd0;
-						bw_slot_cnt <= 4'd0;
-						r_bw_seg_last <= 1'b0;
-						r_bw_slot_ge_lim1 <= 1'b0;
-						r_bw_slot_ge_lim2 <= 1'b0;
-						bw_seg_onehot <= 8'b00000001;
-						bw_sub <= 1'b0;
-						if (p_seg_last && p_rows_b_zero)
-							bw_done_all <= 1'b1;
-					end else if (issue_no_req) begin
-						bw_sub <= 1'b0;
-						bw_seg_idx <= bw_seg_cnt_next[2:0];
-						bw_slot_cnt <= p_two_lines ? bw_slot_p2 : bw_slot_p1;
-						r_bw_seg_last <= bw_seg_next_is_last;
-						r_bw_slot_ge_lim1 <= bw_slot_ge_lim1_d;
-						r_bw_slot_ge_lim2 <= bw_slot_ge_lim2_d;
-						bw_seg_onehot <= {bw_seg_onehot[6:0], bw_seg_onehot[7]};
-					end else if (p_two_lines && !bw_sub && bst_rd_can && bst_can_fill_p && req_rdy_i) begin
-						bw_sub <= 1'b1;
-					end
+			if (is_burst_ctl2 && issue_req_ok) begin
+				if (issue_close_no_req) begin
+					r_bw_seg_last <= 1'b0;
+					r_bw_slot_ge_lim1 <= 1'b0;
+					r_bw_slot_ge_lim2 <= 1'b0;
+					bw_sub <= 1'b0;
+					if (p_seg_last && p_rows_b_zero)
+						bw_done_all <= 1'b1;
+				end else if (issue_no_req) begin
+					bw_sub <= 1'b0;
+					r_bw_seg_last <= bw_seg_next_is_last;
+					r_bw_slot_ge_lim1 <= bw_slot_ge_lim1_d;
+					r_bw_slot_ge_lim2 <= bw_slot_ge_lim2_d;
+				end else if (p_two_lines && !bw_sub && bst_rd_can && bst_can_fill_p && req_rdy_i) begin
+					bw_sub <= 1'b1;
 				end
 			end
+		end
+	end
 
-			/* Commit & Write Channel */
+	always @(posedge clk or posedge rst_b2d_h_leaf[49]) begin
+		if (rst_b2d_h_leaf[49]) begin
+			br_bank <= 1'b0;
+			br_seg_idx <= 3'd0;
+			r_br_seg_is_last <= 1'b0;
+			br_active <= 1'b0;
+			b_draining <= 1'b0;
+		end else begin
+			if (r_st_init_b) begin
+				br_bank <= 1'b0;
+				br_seg_idx <= 3'd0;
+				r_br_seg_is_last <= 1'b0;
+				br_active <= 1'b0;
+				b_draining <= 1'b0;
+			end
 			if (is_burst_ctl3) begin
 				if (bst_rd_err) begin
 					br_active <= 1'b0;
@@ -3698,85 +3557,520 @@ module atg_blt_2d #(
 					end
 				end
 			end
+		end
+	end
 
-			/*
-			 * =================================================================
-			 * Legacy Sequential Path (isolated from state_case)
-			 * =================================================================
-			 */
-			if (sa_da0) r_d_xb_leg[15:0]        <= d_xb[15:0];
-			if (sa_da1) r_d_xb_leg[ADDR_W-1:16] <= d_xb[ADDR_W-1:16];
-			if (sa_sa0) r_s_xb_leg[15:0]        <= s_xb[15:0];
-			if (sa_sa1) r_s_xb_leg[ADDR_W-1:16] <= s_xb[ADDR_W-1:16];
-			if (sa_ctl) begin
-				r_dst_row_px <= dst_row_px_sa;
-				r_d_px_lo    <= d_px[US-1:0];
+	always @(posedge clk or posedge rst_b2d_h_leaf[50]) begin
+		if (rst_b2d_h_leaf[50]) begin
+			bank_active <= 2'b00;
+			bank_closed <= 2'b00;
+			bank_ready <= 2'b00;
+			bank_avail <= 2'b11;
+		end else begin
+			if (r_st_init_b) begin
+				bank_active <= 2'b00;
+				bank_closed <= 2'b00;
+				bank_ready <= 2'b00;
+				bank_avail <= 2'b11;
 			end
+			bank_ready[0]  <= !r_st_init0 && ((is_burst_bk0 && bank_closed[0] && !bank_ready[0] &&
+			                  (!m_copy_b || (brdp0_is_zero && !(pp_wr_en_r && !pp_wr_addr_r[4])))) ||
+			                  (bank_ready[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_ready[1]  <= !r_st_init0 && ((is_burst_bk1 && bank_closed[1] && !bank_ready[1] &&
+			                  (!m_copy_b || (brdp1_is_zero && !(pp_wr_en_r && pp_wr_addr_r[4])))) ||
+			                  (bank_ready[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_active[0] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && !bw_bank) ||
+			                  (bank_active[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_active[1] <= !r_st_init0 && ((is_burst_ctl2 && bst_can_fill_p && bw_bank) ||
+			                  (bank_active[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_closed[0] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_0) ||
+			                  (bank_closed[0] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank)));
+			bank_closed[1] <= !r_st_init0 && ((is_burst_ctl2 && issue_close_1) ||
+			                  (bank_closed[1] && !(is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank)));
+			bank_avail[0]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && !br_bank) ||
+			                  (bank_avail[0] && !(is_burst_ctl2 && issue_close_0)));
+			bank_avail[1]  <= r_st_init0 || ((is_burst_ctl3 && !bst_rd_err && br_active && br_step_en && r_br_seg_is_last && br_bank) ||
+			                  (bank_avail[1] && !(is_burst_ctl2 && issue_close_1)));
+		end
+	end
 
-			if (sa1_da0) da[15:0]        <= d_addr[15:0];
-			if (sa1_da1) da[ADDR_W-1:16] <= d_addr[ADDR_W-1:16];
-			if (sa1_sa0) sa[15:0]        <= s_addr[15:0];
-			if (sa1_sa1) sa[ADDR_W-1:16] <= s_addr[ADDR_W-1:16];
-			if (sa1_ctl) begin
-				r_da_px_leg  <= da_px_s1;
-				r_room_tile3 <= sa1_room_tile3;
-			end
+	always @(posedge clk or posedge rst_b2d_h_leaf[51]) begin
+		if (rst_b2d_h_leaf[51]) begin
+			bank_rd_pending_0 <= 5'd0;
+			bank_rd_pending_1 <= 5'd0;
+			burst_wr_out <= 5'd0;
+		end else begin
+			bank_rd_pending_0 <= brdp0_d;
+			bank_rd_pending_1 <= brdp1_d;
+			if (is_burst_ctl0)
+				burst_wr_out <= bwr_next;
+			else
+				burst_wr_out <= 5'd0;
+		end
+	end
 
-			if (r_st_sb1) begin
-				sn <= leg_sn;
-				r_leg_back <= leg_back_val;
-				r_seg_last <= leg_rem_done;
-			end
-
-			if (sc_snu) begin
-				snu      <= sc_snu_next;
-				r_snu_m1 <= sc_snu_m1;
-			end
-
-			if (sd_sl0)  seg_line[13:0]        <= dlo_line[13:0];
-			if (sd_sl1)  seg_line[LA_W-1:14]   <= dlo_line[LA_W-1:14];
-			if (sd_s00)  src_n0[13:0]          <= slo_line[13:0];
-			if (sd_s01)  src_n0[LA_W-1:14]     <= slo_line[LA_W-1:14];
-			if (sd_s10)  src_n1[13:0]          <= last_line[13:0];
-			if (sd_s11)  src_n1[LA_W-1:14]     <= last_line[LA_W-1:14];
-			if (sd_ctl0) begin
-				seg_p0 <= dlo[US-1:0];
-				src_off <= src_base_u[US-1:0];
-				n0_slot <= slo[US-1:0] < dlo[US-1:0];
-				rd_first <= 1'b1;
-			end
-			if (sd_off0) src_off_rep[2*US-1:0]    <= {2{src_base_u[US-1:0]}};
-			if (sd_off1) src_off_rep[4*US-1:2*US] <= {2{src_base_u[US-1:0]}};
-			if (sd_off2) src_off_rep[6*US-1:4*US] <= {2{src_base_u[US-1:0]}};
-			if (sd_off3) src_off_rep[8*US-1:6*US] <= {2{src_base_u[US-1:0]}};
-			if (sd_rpx)  r_px_next  <= px_next;
-			if (sd_rspx) r_spx_next <= spx_next;
-			if (sd_rrem) r_rem_next <= rem_next;
-
-			if (r_st_crd && !fail_fsm2 && q_free_leg && wr_idle) begin
-				if (rd_first) begin
-					rd_first <= 1'b0;
-					rd_second <= src_n1 != src_n0;
-				end else if (rd_second) begin
-					rd_second <= 1'b0;
-				end
-			end
-
-			if (r_st_dwait && !fail_fsm3 && q_free_leg && rd_idle) begin
-				bl_go <= 1'b1;
-			end
-
-			/* S_WR updates (wg_* already include wr_go = r_st_wr && q_free && !fail_raw) */
-			if (wg_ctl && sl_ctl) rows_is_zero <= r_rows_eq_1;
-			if (wg_px)  px  <= sl_px  ? px_row  : r_px_next;
-			if (wg_spx) spx <= sl_spx ? spx_row : r_spx_next;
-			if (wg_rem) rem <= sl_rem ? width   : r_rem_next;
-
-			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3) begin
-				error <= 1'b1;
-				error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
+	always @(posedge clk or posedge rst_b2d_h_leaf[52]) begin
+		if (rst_b2d_h_leaf[52]) px_b[15:0] <= 16'd0;
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_pos) px_b[15:0] <= px_row[15:0];
+		else if (ws_px0) px_b[15:0] <= px_b_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[53]) begin
+		if (rst_b2d_h_leaf[53]) spx_b[15:0] <= 16'd0;
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_pos) spx_b[15:0] <= spx_row[15:0];
+		else if (ws_spx0) spx_b[15:0] <= spx_b_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[54]) begin
+		if (rst_b2d_h_leaf[54]) rem_b[15:0] <= 16'd0;
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_pos) rem_b[15:0] <= width[15:0];
+		else if (ws_rem0) rem_b[15:0] <= rem_b_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[55]) begin
+		if (rst_b2d_h_leaf[55]) begin
+			px_b[16] <= 1'b0; spx_b[16] <= 1'b0; rem_b[16] <= 1'b0;
+		end else begin
+			if (r_st_mul_a && ds_idle_b && m_burst && mb_pos) begin
+				px_b[16] <= px_row[16]; spx_b[16] <= spx_row[16]; rem_b[16] <= width[16];
+			end else begin
+				if (ws_px1)  px_b[16]  <= px_b_next[16];
+				if (ws_spx1) spx_b[16] <= spx_b_next[16];
+				if (ws_rem1) rem_b[16] <= rem_b_next[16];
 			end
 		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[56]) begin
+		if (rst_b2d_h_leaf[56]) begin
+			tile_room_b <= 3'd4;
+			r_room_tile3 <= 3'd0;
+			r_line_cap3 <= 3'd4;
+			rem_line_b_ge8 <= 1'b0;
+			r_rem_line_init_ge8 <= 1'b0;
+		end else begin
+			if (cl_r) r_line_cap3 <= (|calc_line_pixels[US:2]) ? 3'd4 : {1'b0, calc_line_pixels[1:0]};
+			if (r_st_mul_a && ds_idle_b && m_burst && mb_pos) tile_room_b <= tile_room_init;
+			if (r_st_init_a) r_rem_line_init_ge8 <= |rem_line_init[US:3];
+			if (r_st_init0) rem_line_b_ge8 <= r_rem_line_init_ge8;
+			if (ws_walk) begin
+				rem_line_b_ge8 <= rem_line_b_ge8_d;
+				tile_room_b <= tile_room_step;
+			end
+			if (sa1_ctl) r_room_tile3 <= sa1_room_tile3;
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[57]) begin
+		if (rst_b2d_h_leaf[57]) begin
+			r_da_px_leg <= {(US+1){1'b0}};
+			r_snu_m1 <= {(US+1){1'b0}};
+		end else begin
+			if (sa1_ctl) r_da_px_leg <= da_px_s1;
+			if (sc_snu) r_snu_m1 <= sc_snu_m1;
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[58]) begin
+		if (rst_b2d_h_leaf[58]) begin
+			rem_line_b <= {(US+1){1'b0}};
+			r_rem_line_init <= {(US+1){1'b0}};
+		end else begin
+			if (r_st_init_a) begin
+				rem_line_b <= rem_line_init;
+				r_rem_line_init <= rem_line_init;
+			end
+			if (ws_walk) rem_line_b <= rem_line_b_d;
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[59]) begin
+		if (rst_b2d_h_leaf[59]) begin
+			line_pixels_b <= {1'b1, {US{1'b0}}};
+			r_line_pixels <= {1'b1, {US{1'b0}}};
+		end else begin
+			if (cl_r) r_line_pixels <= calc_line_pixels;
+			if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) line_pixels_b <= calc_line_pixels;
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[60]) begin
+		if (rst_b2d_h_leaf[60]) begin
+			r_dst_row_px <= {US{1'b0}};
+			r_d_px_lo <= {US{1'b0}};
+		end else if (sa_ctl) begin
+			r_dst_row_px <= dst_row_px_sa;
+			r_d_px_lo <= d_px[US-1:0];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[61]) begin
+		if (rst_b2d_h_leaf[61]) begin
+			r_rl_mask_k <= {(US+1){1'b0}};
+			seg_p0 <= {US{1'b0}};
+		end else begin
+			if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) r_rl_mask_k <= calc_rl_mask_k;
+			if (sd_ctl0) seg_p0 <= dlo[US-1:0];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[62]) begin
+		if (rst_b2d_h_leaf[62]) begin
+			src_off <= {US{1'b0}};
+			sn <= {(US+1){1'b0}};
+		end else begin
+			if (r_st_sb1) sn <= leg_sn;
+			if (sd_ctl0) src_off <= src_base_u[US-1:0];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[63]) begin
+		if (rst_b2d_h_leaf[63]) snu <= {(US+1){1'b0}};
+		else if (sc_snu) snu <= sc_snu_next;
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[64]) begin
+		if (rst_b2d_h_leaf[64]) src_off_rep[2*US-1:0] <= {(2*US){1'b0}};
+		else if (sd_off0) src_off_rep[2*US-1:0] <= {2{src_base_u[US-1:0]}};
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[65]) begin
+		if (rst_b2d_h_leaf[65]) src_off_rep[4*US-1:2*US] <= {(2*US){1'b0}};
+		else if (sd_off1) src_off_rep[4*US-1:2*US] <= {2{src_base_u[US-1:0]}};
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[66]) begin
+		if (rst_b2d_h_leaf[66]) src_off_rep[6*US-1:4*US] <= {(2*US){1'b0}};
+		else if (sd_off2) src_off_rep[6*US-1:4*US] <= {2{src_base_u[US-1:0]}};
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[67]) begin
+		if (rst_b2d_h_leaf[67]) src_off_rep[8*US-1:6*US] <= {(2*US){1'b0}};
+		else if (sd_off3) src_off_rep[8*US-1:6*US] <= {2{src_base_u[US-1:0]}};
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[68]) begin
+		if (rst_b2d_h_leaf[68]) r_leg_back[15:0] <= 16'd0;
+		else if (r_st_sb1) r_leg_back[15:0] <= leg_back_val[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[69]) begin
+		if (rst_b2d_h_leaf[69]) r_leg_back[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (r_st_sb1) r_leg_back[ADDR_W-1:16] <= leg_back_val[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[70]) begin
+		if (rst_b2d_h_leaf[70]) r_d_xb_leg[15:0] <= 16'd0;
+		else if (sa_da0) r_d_xb_leg[15:0] <= d_xb[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[71]) begin
+		if (rst_b2d_h_leaf[71]) r_d_xb_leg[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (sa_da1) r_d_xb_leg[ADDR_W-1:16] <= d_xb[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[72]) begin
+		if (rst_b2d_h_leaf[72]) r_s_xb_leg[15:0] <= 16'd0;
+		else if (sa_sa0) r_s_xb_leg[15:0] <= s_xb[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[73]) begin
+		if (rst_b2d_h_leaf[73]) r_s_xb_leg[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (sa_sa1) r_s_xb_leg[ADDR_W-1:16] <= s_xb[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[74]) begin
+		if (rst_b2d_h_leaf[74]) r_px_next[15:0] <= 16'd0;
+		else if (sd_rpx) r_px_next[15:0] <= px_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[75]) begin
+		if (rst_b2d_h_leaf[75]) r_spx_next[15:0] <= 16'd0;
+		else if (sd_rspx) r_spx_next[15:0] <= spx_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[76]) begin
+		if (rst_b2d_h_leaf[76]) r_rem_next[15:0] <= 16'd0;
+		else if (sd_rrem) r_rem_next[15:0] <= rem_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[77]) begin
+		if (rst_b2d_h_leaf[77]) begin
+			r_px_next[16] <= 1'b0; r_spx_next[16] <= 1'b0; r_rem_next[16] <= 1'b0;
+		end else begin
+			if (sd_rpx)  r_px_next[16]  <= px_next[16];
+			if (sd_rspx) r_spx_next[16] <= spx_next[16];
+			if (sd_rrem) r_rem_next[16] <= rem_next[16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[78]) begin
+		if (rst_b2d_h_leaf[78]) dst_row_b[15:0] <= 16'd0;
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) dst_row_b[15:0] <= dst_row[15:0];
+		else if (rst_dst0) dst_row_b[15:0] <= dst_row_b_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[79]) begin
+		if (rst_b2d_h_leaf[79]) dst_row_b[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) dst_row_b[ADDR_W-1:16] <= dst_row[ADDR_W-1:16];
+		else if (rst_dst1) dst_row_b[ADDR_W-1:16] <= dst_row_b_next[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[80]) begin
+		if (rst_b2d_h_leaf[80]) src_row_b[15:0] <= 16'd0;
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) src_row_b[15:0] <= src_row[15:0];
+		else if (rst_src0) src_row_b[15:0] <= src_row_b_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[81]) begin
+		if (rst_b2d_h_leaf[81]) src_row_b[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (r_st_mul_a && ds_idle_b && m_burst && mb_addr) src_row_b[ADDR_W-1:16] <= src_row[ADDR_W-1:16];
+		else if (rst_src1) src_row_b[ADDR_W-1:16] <= src_row_b_next[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[82]) begin
+		if (rst_b2d_h_leaf[82]) r_dst_back[15:0] <= 16'd0;
+		else if (st_db0) r_dst_back[15:0] <= dst_back[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[83]) begin
+		if (rst_b2d_h_leaf[83]) r_dst_back[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_db1) r_dst_back[ADDR_W-1:16] <= dst_back[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[84]) begin
+		if (rst_b2d_h_leaf[84]) r_src_back[15:0] <= 16'd0;
+		else if (st_sb0) r_src_back[15:0] <= src_back[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[85]) begin
+		if (rst_b2d_h_leaf[85]) r_src_back[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_sb1) r_src_back[ADDR_W-1:16] <= src_back[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[86]) begin
+		if (rst_b2d_h_leaf[86]) r_dst_neg[15:0] <= 16'd0;
+		else if (st_dn0) r_dst_neg[15:0] <= dst_neg[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[87]) begin
+		if (rst_b2d_h_leaf[87]) r_dst_neg[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_dn1) r_dst_neg[ADDR_W-1:16] <= dst_neg[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[88]) begin
+		if (rst_b2d_h_leaf[88]) r_src_neg[15:0] <= 16'd0;
+		else if (st_sn0) r_src_neg[15:0] <= src_neg[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[89]) begin
+		if (rst_b2d_h_leaf[89]) r_src_neg[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_sn1) r_src_neg[ADDR_W-1:16] <= src_neg[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[90]) begin
+		if (rst_b2d_h_leaf[90]) r_tile_step[15:0] <= 16'd0;
+		else if (cl_stp) r_tile_step[15:0] <= tile_step[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[91]) begin
+		if (rst_b2d_h_leaf[91]) r_tile_step[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (cl_stp) r_tile_step[ADDR_W-1:16] <= tile_step[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[92]) begin
+		if (rst_b2d_h_leaf[92]) r_tile_back[15:0] <= 16'd0;
+		else if (cl_tile8) r_tile_back[15:0] <= tile_back[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[93]) begin
+		if (rst_b2d_h_leaf[93]) r_tile_back[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (cl_tile8) r_tile_back[ADDR_W-1:16] <= tile_back[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[94]) begin
+		if (rst_b2d_h_leaf[94]) r_dstride[15:0] <= 16'd0;
+		else if (cl_ds0) r_dstride[15:0] <= dstride_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[95]) begin
+		if (rst_b2d_h_leaf[95]) r_dstride[31:16] <= 16'd0;
+		else if (cl_ds1) r_dstride[31:16] <= dstride_u[31:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[96]) begin
+		if (rst_b2d_h_leaf[96]) r_sstride[15:0] <= 16'd0;
+		else if (cl_ss0) r_sstride[15:0] <= sstride_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[97]) begin
+		if (rst_b2d_h_leaf[97]) r_sstride[31:16] <= 16'd0;
+		else if (cl_ss1) r_sstride[31:16] <= sstride_u[31:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[98]) begin
+		if (rst_b2d_h_leaf[98]) r_dbase[15:0] <= 16'd0;
+		else if (cl_db0) r_dbase[15:0] <= dbase_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[99]) begin
+		if (rst_b2d_h_leaf[99]) r_dbase[31:16] <= 16'd0;
+		else if (cl_db1) r_dbase[31:16] <= dbase_u[31:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[100]) begin
+		if (rst_b2d_h_leaf[100]) r_dbase_hi[15:0] <= 16'd0;
+		else if (cl_db1) r_dbase_hi[15:0] <= dbase_hi_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[101]) begin
+		if (rst_b2d_h_leaf[101]) r_dbase_hi[31:16] <= 16'd0;
+		else if (cl_db1) r_dbase_hi[31:16] <= dbase_hi_u[31:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[102]) begin
+		if (rst_b2d_h_leaf[102]) r_sbase[15:0] <= 16'd0;
+		else if (cl_sb0) r_sbase[15:0] <= sbase_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[103]) begin
+		if (rst_b2d_h_leaf[103]) r_sbase[31:16] <= 16'd0;
+		else if (cl_sb1) r_sbase[31:16] <= sbase_u[31:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[104]) begin
+		if (rst_b2d_h_leaf[104]) r_sbase_hi[15:0] <= 16'd0;
+		else if (cl_sb1) r_sbase_hi[15:0] <= sbase_hi_u[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[105]) begin
+		if (rst_b2d_h_leaf[105]) r_sbase_hi[31:16] <= 16'd0;
+		else if (cl_sb1) r_sbase_hi[31:16] <= sbase_hi_u[31:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[106]) begin
+		if (rst_b2d_h_leaf[106]) r_d_first[15:0] <= 16'd0;
+		else if (st_df0) r_d_first[15:0] <= d_first[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[107]) begin
+		if (rst_b2d_h_leaf[107]) r_d_first[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_df1) r_d_first[ADDR_W-1:16] <= d_first[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[108]) begin
+		if (rst_b2d_h_leaf[108]) r_s_first[15:0] <= 16'd0;
+		else if (st_sf0) r_s_first[15:0] <= s_first[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[109]) begin
+		if (rst_b2d_h_leaf[109]) r_s_first[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (st_sf1) r_s_first[ADDR_W-1:16] <= s_first[ADDR_W-1:16];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[110]) begin
+		if (rst_b2d_h_leaf[110]) r_yd_start[15:0] <= 16'd0;
+		else if (st_yd) r_yd_start[15:0] <= mdt_acc ? {1'b0, yd_start[16:2]} : yd_start[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[111]) begin
+		if (rst_b2d_h_leaf[111]) r_ys_start[15:0] <= 16'd0;
+		else if (st_ys) r_ys_start[15:0] <= r_ys_start_d[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[112]) begin
+		if (rst_b2d_h_leaf[112]) begin
+			r_yd_start[16] <= 1'b0; r_ys_start[16] <= 1'b0;
+		end else begin
+			if (st_yd) r_yd_start[16] <= mdt_acc ? 1'b0 : yd_start[16];
+			if (st_ys) r_ys_start[16] <= r_ys_start_d[16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[113]) begin
+		if (rst_b2d_h_leaf[113]) width[15:0] <= 16'd0;
+		else if (cl_w) width[15:0] <= c_width[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[114]) begin
+		if (rst_b2d_h_leaf[114]) width_m1[15:0] <= 16'd0;
+		else if (cl_wm1) width_m1[15:0] <= unused_x_d[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[115]) begin
+		if (rst_b2d_h_leaf[115]) r_src_m_dx[15:0] <= 16'd0;
+		else if (r_st_idle && kick) r_src_m_dx[15:0] <= src_m_dx_w[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[116]) begin
+		if (rst_b2d_h_leaf[116]) r_src_m_dy[15:0] <= 16'd0;
+		else if (r_st_idle && kick) r_src_m_dy[15:0] <= src_m_dy_w[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[117]) begin
+		if (rst_b2d_h_leaf[117]) begin
+			width[16] <= 1'b0; width_m1[16] <= 1'b0; r_src_m_dx[16] <= 1'b0; r_src_m_dy[16] <= 1'b0;
+		end else begin
+			if (cl_w) width[16] <= c_width[16];
+			if (cl_wm1) width_m1[16] <= unused_x_d[16];
+			if (r_st_idle && kick) begin
+				r_src_m_dx[16] <= src_m_dx_w[16];
+				r_src_m_dy[16] <= src_m_dy_w[16];
+			end
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[118]) begin
+		if (rst_b2d_h_leaf[118]) sx0[15:0] <= 16'd0;
+		else if (cl_sx) sx0[15:0] <= c_sx0[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[119]) begin
+		if (rst_b2d_h_leaf[119]) sy0[15:0] <= 16'd0;
+		else if (cl_sy) sy0[15:0] <= c_sy0[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[120]) begin
+		if (rst_b2d_h_leaf[120]) px_row[15:0] <= 16'd0;
+		else if (st_px) px_row[15:0] <= mr_px_row ? x1_last[15:0] : x0[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[121]) begin
+		if (rst_b2d_h_leaf[121]) spx_row[15:0] <= 16'd0;
+		else if (st_spx) spx_row[15:0] <= mr_spx_row ? s_last[15:0] : sx0[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[122]) begin
+		if (rst_b2d_h_leaf[122]) begin
+			sx0[16] <= 1'b0; sy0[16] <= 1'b0; px_row[16] <= 1'b0; spx_row[16] <= 1'b0;
+		end else begin
+			if (cl_sx) sx0[16] <= c_sx0[16];
+			if (cl_sy) sy0[16] <= c_sy0[16];
+			if (st_px) px_row[16] <= mr_px_row ? x1_last[16] : x0[16];
+			if (st_spx) spx_row[16] <= mr_spx_row ? s_last[16] : sx0[16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[123]) begin
+		if (rst_b2d_h_leaf[123]) px[15:0] <= 16'd0;
+		else if (r_st_mul_b && ds_idle_a && !m_burst) px[15:0] <= px_row[15:0];
+		else if (wg_px) px[15:0] <= sl_px ? px_row[15:0] : r_px_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[124]) begin
+		if (rst_b2d_h_leaf[124]) spx[15:0] <= 16'd0;
+		else if (r_st_mul_b && ds_idle_a && !m_burst) spx[15:0] <= spx_row[15:0];
+		else if (wg_spx) spx[15:0] <= sl_spx ? spx_row[15:0] : r_spx_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[125]) begin
+		if (rst_b2d_h_leaf[125]) rem[15:0] <= 16'd0;
+		else if (r_st_mul_b && ds_idle_a && !m_burst) rem[15:0] <= width[15:0];
+		else if (wg_rem) rem[15:0] <= sl_rem ? width[15:0] : r_rem_next[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[126]) begin
+		if (rst_b2d_h_leaf[126]) begin
+			px[16] <= 1'b0; spx[16] <= 1'b0; rem[16] <= 1'b0;
+		end else if (r_st_mul_b && ds_idle_a && !m_burst) begin
+			px[16] <= px_row[16]; spx[16] <= spx_row[16]; rem[16] <= width[16];
+		end else begin
+			if (wg_px)  px[16]  <= sl_px  ? px_row[16]  : r_px_next[16];
+			if (wg_spx) spx[16] <= sl_spx ? spx_row[16] : r_spx_next[16];
+			if (wg_rem) rem[16] <= sl_rem ? width[16]   : r_rem_next[16];
+		end
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[127]) begin
+		if (rst_b2d_h_leaf[127]) seg_line[13:0] <= 14'd0;
+		else if (sd_sl0) seg_line[13:0] <= dlo_line[13:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[128]) begin
+		if (rst_b2d_h_leaf[128]) seg_line[LA_W-1:14] <= {(LA_W-14){1'b0}};
+		else if (sd_sl1) seg_line[LA_W-1:14] <= dlo_line[LA_W-1:14];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[129]) begin
+		if (rst_b2d_h_leaf[129]) src_n0[13:0] <= 14'd0;
+		else if (sd_s00) src_n0[13:0] <= slo_line[13:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[130]) begin
+		if (rst_b2d_h_leaf[130]) src_n0[LA_W-1:14] <= {(LA_W-14){1'b0}};
+		else if (sd_s01) src_n0[LA_W-1:14] <= slo_line[LA_W-1:14];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[131]) begin
+		if (rst_b2d_h_leaf[131]) src_n1[13:0] <= 14'd0;
+		else if (sd_s10) src_n1[13:0] <= last_line[13:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[132]) begin
+		if (rst_b2d_h_leaf[132]) src_n1[LA_W-1:14] <= {(LA_W-14){1'b0}};
+		else if (sd_s11) src_n1[LA_W-1:14] <= last_line[LA_W-1:14];
+	end
+
+	always @(posedge clk or posedge rst_b2d_h_leaf[133]) begin
+		if (rst_b2d_h_leaf[133]) da[15:0] <= 16'd0;
+		else if (sa1_da0) da[15:0] <= d_addr[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[134]) begin
+		if (rst_b2d_h_leaf[134]) da[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (sa1_da1) da[ADDR_W-1:16] <= d_addr[ADDR_W-1:16];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[135]) begin
+		if (rst_b2d_h_leaf[135]) sa[15:0] <= 16'd0;
+		else if (sa1_sa0) sa[15:0] <= s_addr[15:0];
+	end
+	always @(posedge clk or posedge rst_b2d_h_leaf[136]) begin
+		if (rst_b2d_h_leaf[136]) sa[ADDR_W-1:16] <= {(ADDR_W-16){1'b0}};
+		else if (sa1_sa1) sa[ADDR_W-1:16] <= s_addr[ADDR_W-1:16];
 	end
 
 	always @(posedge clk or posedge rst_b2d_h_leaf[43]) begin

@@ -23,7 +23,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_sub1 #(
 	parameter LAT = 5
 ) (

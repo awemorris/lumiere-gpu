@@ -1466,7 +1466,40 @@ module atg_tu_foot #(
 		wire [31:0] a2_in  = (LAT >= 5) ? r2b_a2[gt2]       : a2_comb[gt2];
 		wire [3:0]  po_in  = (LAT >= 5) ? r2b_part_off[gt2] : part_off_comb[gt2];
 		wire        tb_in2 = (LAT >= 5) ? r2b_tb[gt2]       : (LAT >= 4) ? r2_tb[gt2] : (LAT >= 3) ? r1_tb[gt2] : (LAT >= 1) ? r0_tb[gt2] : tb_s0[gt2];
-		am_add #(.W(32)) u_a (.a(a2_in), .b({28'd0, po_in}), .ci(1'b0), .s(a[gt2*32 +: 32]), .co(cu_t2_1[gt2]));
+		/* 4-bit add + 28-bit parallel-prefix incrementer (cmos3 <= 11 instead of 20) */
+		wire co_lo;
+		am_add #(.W(4)) u_a_lo (.a(a2_in[3:0]), .b(po_in), .ci(1'b0), .s(a[gt2*32 +: 4]), .co(co_lo));
+		wire [6:0] g_all;
+		genvar gn;
+		for (gn = 0; gn < 7; gn = gn + 1) begin : g_nib_all
+			assign g_all[gn] = &a2_in[4 + gn*4 +: 4];
+		end
+		wire g01 = g_all[0] & g_all[1];
+		wire g23 = g_all[2] & g_all[3];
+		wire g45 = g_all[4] & g_all[5];
+		wire c_g01 = co_lo & g01;
+		wire [6:0] c_nib;
+		assign c_nib[0] = co_lo;
+		assign c_nib[1] = co_lo & g_all[0];
+		assign c_nib[2] = c_g01;
+		assign c_nib[3] = c_g01 & g_all[2];
+		assign c_nib[4] = c_g01 & g23;
+		assign c_nib[5] = c_g01 & (g23 & g_all[4]);
+		assign c_nib[6] = (c_g01 & g23) & g45;
+		assign cu_t2_1[gt2] = c_nib[6] & g_all[6];
+		for (gn = 0; gn < 7; gn = gn + 1) begin : g_nib_inc
+			localparam integer NB = 4 + gn * 4;
+			wire a0 = a2_in[NB + 0];
+			wire a1 = a2_in[NB + 1];
+			wire a2 = a2_in[NB + 2];
+			wire a3 = a2_in[NB + 3];
+			wire p01 = a0 & a1;
+			wire p012 = p01 & a2;
+			assign a[gt2*32 + NB + 0] = a0 ^ c_nib[gn];
+			assign a[gt2*32 + NB + 1] = a1 ^ (c_nib[gn] & a0);
+			assign a[gt2*32 + NB + 2] = a2 ^ (c_nib[gn] & p01);
+			assign a[gt2*32 + NB + 3] = a3 ^ (c_nib[gn] & p012);
+		end
 		assign bd[gt2] = tb_in2;
 	end
 	for (gt2 = NT; gt2 < 4; gt2 = gt2 + 1) begin : g_slot_2_off

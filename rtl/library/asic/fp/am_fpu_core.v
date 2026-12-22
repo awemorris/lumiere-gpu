@@ -83,36 +83,37 @@ module am_fpu_core #(
 		reg [2:0]  blk;
 		reg [4:0]  hi_mask, eq_blk;
 		reg [15:0] mask16;
+		reg        n3, n2, n1, n0;
 		begin
 			always1 = thr[11] || (thr == 12'd0);
 			always0 = !thr[11] && (thr > 12'd76);
 			blk     = thr[6:4];
-			case (blk)
-			3'd0: {hi_mask, eq_blk} = {5'b11110, 5'b00001};
-			3'd1: {hi_mask, eq_blk} = {5'b11100, 5'b00010};
-			3'd2: {hi_mask, eq_blk} = {5'b11000, 5'b00100};
-			3'd3: {hi_mask, eq_blk} = {5'b10000, 5'b01000};
-			3'd4: {hi_mask, eq_blk} = {5'b00000, 5'b10000};
-			default: {hi_mask, eq_blk} = {5'b00000, 5'b00000};
-			endcase
-			case (thr[3:0])
-			4'd0:  mask16 = 16'hFFFF;
-			4'd1:  mask16 = 16'hFFFE;
-			4'd2:  mask16 = 16'hFFFC;
-			4'd3:  mask16 = 16'hFFF8;
-			4'd4:  mask16 = 16'hFFF0;
-			4'd5:  mask16 = 16'hFFE0;
-			4'd6:  mask16 = 16'hFFC0;
-			4'd7:  mask16 = 16'hFF80;
-			4'd8:  mask16 = 16'hFF00;
-			4'd9:  mask16 = 16'hFE00;
-			4'd10: mask16 = 16'hFC00;
-			4'd11: mask16 = 16'hF800;
-			4'd12: mask16 = 16'hF000;
-			4'd13: mask16 = 16'hE000;
-			4'd14: mask16 = 16'hC000;
-			default: mask16 = 16'h8000;
-			endcase
+			eq_blk[0] = ~blk[2] & ~blk[1] & ~blk[0];
+			eq_blk[1] = ~blk[2] & ~blk[1] &  blk[0];
+			eq_blk[2] = ~blk[2] &  blk[1] & ~blk[0];
+			eq_blk[3] = ~blk[2] &  blk[1] &  blk[0];
+			eq_blk[4] =  blk[2] & ~blk[1] & ~blk[0];
+			hi_mask   = {~blk[2], ~blk[2] & ~(blk[1] & blk[0]), ~blk[2] & ~blk[1], ~blk[2] & ~blk[1] & ~blk[0], 1'b0};
+			n3 = ~thr[3];
+			n2 = ~thr[2];
+			n1 = ~thr[1];
+			n0 = ~thr[0];
+			mask16[0]  = n3 & n2 & n1 & n0;
+			mask16[1]  = n3 & n2 & n1;
+			mask16[2]  = n3 & n2 & (n1 | n0);
+			mask16[3]  = n3 & n2;
+			mask16[4]  = n3 & (n2 | (n1 & n0));
+			mask16[5]  = n3 & (n2 | n1);
+			mask16[6]  = n3 & (n2 | n1 | n0);
+			mask16[7]  = n3;
+			mask16[8]  = n3 | (n2 & n1 & n0);
+			mask16[9]  = n3 | (n2 & n1);
+			mask16[10] = n3 | (n2 & (n1 | n0));
+			mask16[11] = n3 | n2;
+			mask16[12] = n3 | n2 | (n1 & n0);
+			mask16[13] = n3 | n2 | n1;
+			mask16[14] = n3 | n2 | n1 | n0;
+			mask16[15] = 1'b1;
 			f_enc_thr = {always1, always0, hi_mask, eq_blk, mask16};
 		end
 	endfunction

@@ -515,6 +515,7 @@ module atg_cp_disp #(
 	reg [31:0] pq_epoch   [0:DSQ_HI];
 
 	reg [2:0]  rq_head, rq_tail;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] rq_head_rep [0:15];
 	reg [3:0]  rq_count;
 	reg        rq_is_set  [0:7];
 	reg [6:0]  rq_gseq    [0:7];
@@ -643,7 +644,7 @@ module atg_cp_disp #(
 			ep_cmp_vld_r  <= 1'b0;
 		end else begin
 			pq_ep_head_r <= pq_epoch[pq_head];
-			rq_ep_head_r <= rq_epoch[rq_head];
+			rq_ep_head_r <= rq_epoch[rq_head_rep[0]];
 			done_ep_d1_r <= done_epoch;
 			pq_ep_lt_r   <= pq_ep_lt_w;
 			pq_ep_eq_r   <= pq_ep_eq_w;
@@ -662,12 +663,12 @@ module atg_cp_disp #(
 	end
 	wire ep_pipe_ok = ep_cmp_vld_r && !ep_done_chg;
 	wire pq_head_epoch_ok = !pq_fflags[pq_head][4] || (ep_pipe_ok && !pq_ep_neg_w);
-	wire rq_head_epoch_ok = rq_is_set[rq_head] || !rq_fflags[rq_head][4] || (ep_pipe_ok && !rq_ep_neg_w);
+	wire rq_head_epoch_ok = rq_is_set[rq_head_rep[1]] || !rq_fflags[rq_head_rep[1]][4] || (ep_pipe_ok && !rq_ep_neg_w);
 
 	/* DSQ Ordering readiness checks */
 	wire [6:0] cq_hg = cq_gseq[cq_head];
 	wire [6:0] pq_hg = pq_gseq[pq_head];
-	wire [6:0] rq_hg = rq_gseq[rq_head];
+	wire [6:0] rq_hg = rq_gseq[rq_head_rep[2]];
 
 	wire cq_wait_pri = (pq_count != 4'd0) && !fn_gseq_lt(cq_hg, pq_hg);
 	wire cq_wait_cur = (rq_count != 4'd0) && !fn_gseq_lt(cq_hg, rq_hg);
@@ -1049,18 +1050,8 @@ module atg_cp_disp #(
 			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
 			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0;
 			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0;
-			for (ii = 0; ii <= DSQ_HI; ii = ii + 1) begin
-				cq_op[ii] <= 8'd0; cq_gseq[ii] <= 7'd0; cq_hflags[ii] <= 16'd0;
-				cq_pa0[ii] <= 64'd0; cq_comp_pa[ii] <= 64'd0; cq_comp_v[ii] <= 64'd0;
-				cq_arg0[ii] <= 32'd0; cq_arg1[ii] <= 32'd0;
-				pq_gseq[ii] <= 7'd0; pq_base[ii] <= 64'd0; pq_stride[ii] <= 32'd0;
-				pq_fmt8[ii] <= 8'd0; pq_dcfmt[ii] <= 2'd0; pq_fflags[ii] <= 6'd0;
-				pq_val[ii] <= 31'd0; pq_rec_pa[ii] <= 64'd0; pq_epoch[ii] <= 32'd0;
-			end
-			for (ii = 0; ii < 8; ii = ii + 1) begin
-				rq_is_set[ii] <= 1'b0; rq_gseq[ii] <= 7'd0; rq_base[ii] <= 64'd0;
-				rq_fflags[ii] <= 6'd0; rq_val[ii] <= 31'd0; rq_rec_pa[ii] <= 64'd0; rq_epoch[ii] <= 32'd0;
-			end
+			for (ii = 0; ii < 16; ii = ii + 1)
+				rq_head_rep[ii] <= 3'd0;
 			enq_seq <= 7'd0;
 
 			boot_disp_active_q <= (HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
@@ -1373,22 +1364,30 @@ module atg_cp_disp #(
 						sub_step <= 4'd0;
 						st <= ST_PRI_STAGE;
 					end else if (cur_head_go) begin
-						if (rq_is_set[rq_head]) begin
-							set_cur_pos_lat <= rq_base[rq_head][31:0];
-							set_cur_vis_lat <= rq_fflags[rq_head][0];
+						if (rq_is_set[rq_head_rep[3]]) begin
+							set_cur_pos_lat[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							set_cur_pos_lat[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							set_cur_vis_lat <= rq_fflags[rq_head_rep[3]][0];
 							sub_step <= 4'd0;
 							st <= ST_CUR_STAGE;
 						end else if (!r_enable) begin
 							has_cursor_image <= 1'b1;
-							active_cursor_base <= rq_base[rq_head];
-							last_flip_cookie_cur <= {1'b0, rq_val[rq_head]};
-							cur_dc_gseq <= rq_gseq[rq_head];
-							cur_dc_val <= rq_val[rq_head];
-							cur_dc_rec_pa <= rq_rec_pa[rq_head];
-							if (rq_fflags[rq_head][3]) begin
+							active_cursor_base[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							active_cursor_base[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							active_cursor_base[47:32] <= rq_base[rq_head_rep[6]][47:32];
+							active_cursor_base[63:48] <= rq_base[rq_head_rep[7]][63:48];
+							last_flip_cookie_cur <= {1'b0, rq_val[rq_head_rep[8]]};
+							cur_dc_gseq <= rq_gseq[rq_head_rep[3]];
+							cur_dc_val[15:0]  <= rq_val[rq_head_rep[9]][15:0];
+							cur_dc_val[30:16] <= rq_val[rq_head_rep[10]][30:16];
+							cur_dc_rec_pa[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							cur_dc_rec_pa[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							cur_dc_rec_pa[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							cur_dc_rec_pa[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							if (rq_fflags[rq_head_rep[3]][3]) begin
 								cur_rec_due <= 1'b1;
 								cur_rec_en_q <= 1'b1;
-								cur_rec_irq_q <= rq_fflags[rq_head][5];
+								cur_rec_irq_q <= rq_fflags[rq_head_rep[3]][5];
 								cur_rec_cancel_q <= 1'b0;
 								cur_rec_fc_q <= frame_count;
 								cur_rec_ts_lo_q <= timestamp_lo;
@@ -1396,14 +1395,21 @@ module atg_cp_disp #(
 							end
 						end else begin
 							cur_dc_busy <= 1'b1;
-							cur_dc_imm <= rq_fflags[rq_head][1];
+							cur_dc_imm <= rq_fflags[rq_head_rep[3]][1];
 							cur_dc_internal <= 1'b0;
-							cur_dc_gseq <= rq_gseq[rq_head];
-							cur_dc_base <= rq_base[rq_head];
-							cur_dc_val <= rq_val[rq_head];
-							cur_dc_rec_pa <= rq_rec_pa[rq_head];
-							cur_rec_en_q <= rq_fflags[rq_head][3];
-							cur_rec_irq_q <= rq_fflags[rq_head][5];
+							cur_dc_gseq <= rq_gseq[rq_head_rep[3]];
+							cur_dc_base[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							cur_dc_base[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							cur_dc_base[47:32] <= rq_base[rq_head_rep[6]][47:32];
+							cur_dc_base[63:48] <= rq_base[rq_head_rep[7]][63:48];
+							cur_dc_val[15:0]  <= rq_val[rq_head_rep[9]][15:0];
+							cur_dc_val[30:16] <= rq_val[rq_head_rep[10]][30:16];
+							cur_dc_rec_pa[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							cur_dc_rec_pa[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							cur_dc_rec_pa[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							cur_dc_rec_pa[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							cur_rec_en_q <= rq_fflags[rq_head_rep[3]][3];
+							cur_rec_irq_q <= rq_fflags[rq_head_rep[3]][5];
 							sub_step <= 4'd2;
 							st <= ST_CUR_STAGE;
 						end
@@ -2518,15 +2524,18 @@ module atg_cp_disp #(
 						st <= ST_RST_FLIP_WR;
 					end
 				end else if (rq_count != 4'd0) begin
-					if (!rq_is_set[rq_head]) begin
-						last_flip_cookie_cur <= {1'b1, rq_val[rq_head]};
-						if (rq_fflags[rq_head][3]) begin
-							rec_irq_en_lat <= rq_fflags[rq_head][5];
-							rec_val_lat <= {1'b1, rq_val[rq_head]};
+					if (!rq_is_set[rq_head_rep[15]]) begin
+						last_flip_cookie_cur <= {1'b1, rq_val[rq_head_rep[8]]};
+						if (rq_fflags[rq_head_rep[15]][3]) begin
+							rec_irq_en_lat <= rq_fflags[rq_head_rep[15]][5];
+							rec_val_lat <= {1'b1, rq_val[rq_head_rep[8]]};
 							rec_fc_lat <= frame_count;
 							rec_ts_lo_lat <= timestamp_lo;
 							rec_ts_hi_lat <= timestamp_hi;
-							rec_pa_lat <= rq_rec_pa[rq_head];
+							rec_pa_lat[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							rec_pa_lat[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							rec_pa_lat[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							rec_pa_lat[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
 							amb_err_acc <= 1'b0;
 							sub_step <= 4'd0;
 							st <= ST_RST_FLIP_WR;
@@ -2628,41 +2637,8 @@ module atg_cp_disp #(
 				enq_seq <= enq_seq_inc;
 
 			/* Control queue */
-			if (do_enq && enq_is_ctl) begin
-				cq_op[cq_tail] <= dec_op;
-				cq_gseq[cq_tail] <= enq_seq;
-				cq_hflags[cq_tail] <= dec_hflags;
-				cq_arg0[cq_tail] <= (dec_op == OP_DISP_I2C_XFER) ? pkt_dw[2] : pkt_dw[4];
-				cq_arg1[cq_tail] <= pkt_dw[3];
-				case (dec_op)
-				OP_DISP_SET: begin
-					cq_pa0[cq_tail] <= 64'd0;
-					cq_comp_pa[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
-					cq_comp_v[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
-				end
-				OP_DISP_SET_MODE: begin
-					cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
-					cq_comp_pa[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
-					cq_comp_v[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
-				end
-				OP_DISP_QUERY_STATE, OP_DISP_QUERY_MODES: begin
-					cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
-					cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
-					cq_comp_v[cq_tail] <= {pkt_dw[8], pkt_dw[7]};
-				end
-				OP_DISP_EVENT_SETUP: begin
-					cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
-					cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
-					cq_comp_v[cq_tail] <= 64'd0;
-				end
-				default: begin	/* OP_DISP_I2C_XFER */
-					cq_pa0[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
-					cq_comp_pa[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
-					cq_comp_v[cq_tail] <= {pkt_dw[9], pkt_dw[8]};
-				end
-				endcase
+			if (do_enq && enq_is_ctl)
 				cq_tail <= fn_inc_dsq(cq_tail);
-			end
 			if (pop_cq)
 				cq_head <= fn_inc_dsq(cq_head);
 			if ((do_enq && enq_is_ctl) && !pop_cq)
@@ -2671,18 +2647,8 @@ module atg_cp_disp #(
 				cq_count <= fn_dec4(cq_count);
 
 			/* Primary queue */
-			if (do_enq && enq_is_pri) begin
-				pq_gseq[pq_tail] <= enq_seq;
-				pq_base[pq_tail] <= {pkt_dw[3], pkt_dw[2]};
-				pq_stride[pq_tail] <= pkt_dw[4];
-				pq_fmt8[pq_tail] <= pkt_dw[5][7:0];
-				pq_dcfmt[pq_tail] <= dec_f_fmt_map[1:0];
-				pq_fflags[pq_tail] <= pkt_dw[6][5:0];
-				pq_val[pq_tail] <= pkt_dw[7][30:0];
-				pq_rec_pa[pq_tail] <= {pkt_dw[9], pkt_dw[8]};
-				pq_epoch[pq_tail] <= submit_epoch;
+			if (do_enq && enq_is_pri)
 				pq_tail <= fn_inc_dsq(pq_tail);
-			end
 			if (pop_pq)
 				pq_head <= fn_inc_dsq(pq_head);
 			if ((do_enq && enq_is_pri) && !pop_pq)
@@ -2693,23 +2659,76 @@ module atg_cp_disp #(
 			/* Cursor queue: without the cursor plane its pointers stay 0, so it and
 			 * the states that serve it are constant and trimmed. */
 			if (HAS_CURSOR != 0) begin
-				if (do_enq && enq_is_cur) begin
-					rq_is_set[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR);
-					rq_gseq[rq_tail] <= enq_seq;
-					rq_base[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]};
-					rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
-					rq_val[rq_tail] <= pkt_dw[7][30:0];
-					rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
-					rq_epoch[rq_tail] <= submit_epoch;
+				if (do_enq && enq_is_cur)
 					rq_tail <= fn_inc3(rq_tail);
-				end
-				if (pop_rq)
+				if (pop_rq) begin
 					rq_head <= fn_inc3(rq_head);
+					for (ii = 0; ii < 16; ii = ii + 1)
+						rq_head_rep[ii] <= fn_inc3(rq_head_rep[ii]);
+				end
 				if ((do_enq && enq_is_cur) && !pop_rq)
 					rq_count <= fn_inc4(rq_count);
 				else if (!(do_enq && enq_is_cur) && pop_rq)
 					rq_count <= fn_dec4(rq_count);
 			end
+		end
+	end
+
+	/* DSQ payload storage (no async reset needed: written on enqueue before read). */
+	always @(posedge clk) begin
+		if (do_enq && enq_is_ctl) begin
+			cq_op[cq_tail] <= dec_op;
+			cq_gseq[cq_tail] <= enq_seq;
+			cq_hflags[cq_tail] <= dec_hflags;
+			cq_arg0[cq_tail] <= (dec_op == OP_DISP_I2C_XFER) ? pkt_dw[2] : pkt_dw[4];
+			cq_arg1[cq_tail] <= pkt_dw[3];
+			case (dec_op)
+			OP_DISP_SET: begin
+				cq_pa0[cq_tail] <= 64'd0;
+				cq_comp_pa[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_v[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+			end
+			OP_DISP_SET_MODE: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+				cq_comp_v[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
+			end
+			OP_DISP_QUERY_STATE, OP_DISP_QUERY_MODES: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
+				cq_comp_v[cq_tail] <= {pkt_dw[8], pkt_dw[7]};
+			end
+			OP_DISP_EVENT_SETUP: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
+				cq_comp_v[cq_tail] <= 64'd0;
+			end
+			default: begin	/* OP_DISP_I2C_XFER */
+				cq_pa0[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
+				cq_comp_v[cq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			end
+			endcase
+		end
+		if (do_enq && enq_is_pri) begin
+			pq_gseq[pq_tail] <= enq_seq;
+			pq_base[pq_tail] <= {pkt_dw[3], pkt_dw[2]};
+			pq_stride[pq_tail] <= pkt_dw[4];
+			pq_fmt8[pq_tail] <= pkt_dw[5][7:0];
+			pq_dcfmt[pq_tail] <= dec_f_fmt_map[1:0];
+			pq_fflags[pq_tail] <= pkt_dw[6][5:0];
+			pq_val[pq_tail] <= pkt_dw[7][30:0];
+			pq_rec_pa[pq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			pq_epoch[pq_tail] <= submit_epoch;
+		end
+		if ((HAS_CURSOR != 0) && do_enq && enq_is_cur) begin
+			rq_is_set[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR);
+			rq_gseq[rq_tail] <= enq_seq;
+			rq_base[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]};
+			rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
+			rq_val[rq_tail] <= pkt_dw[7][30:0];
+			rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			rq_epoch[rq_tail] <= submit_epoch;
 		end
 	end
 

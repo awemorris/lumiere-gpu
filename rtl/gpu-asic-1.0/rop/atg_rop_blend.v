@@ -21,7 +21,6 @@
 `endif
 
 /* verilator lint_off BLKSEQ */
-(* keep_hierarchy = "yes" *)
 module atg_rop_blend #(
 	parameter LAT = 11,	/* Pipeline cycles from b_valid to b_rvalid (11 for high-freq ASIC, 3 for legacy) */
 	parameter MRT_COUNT = 8,
@@ -43,6 +42,22 @@ module atg_rop_blend #(
 	output reg b_rvalid,
 	output reg [127:0] b_pix
 );
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] bl_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] bl_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) bl_rst_n_l1 <= 8'd0;
+		else        bl_rst_n_l1 <= {8{1'b1}};
+	end
+	genvar gr_bl;
+	generate
+		for (gr_bl = 0; gr_bl < 4; gr_bl = gr_bl + 1) begin : g_bl_rst_l2
+			always @(posedge clk or negedge bl_rst_n_l1[gr_bl]) begin
+				if (!bl_rst_n_l1[gr_bl]) bl_rst_n_l2[8*gr_bl +: 8] <= 8'd0;
+				else                                  bl_rst_n_l2[8*gr_bl +: 8] <= {8{1'b1}};
+			end
+		end
+	endgenerate
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	wire rst_sync = 1'b0;
@@ -113,8 +128,8 @@ module atg_rop_blend #(
 	atg_rop_blend_f2u8_pipe u_kcf_pipe (
 		.clk(clk), .rst_sync(rst_sync), .f(st_wdata_bl2), .u(kcf_pipe_u)
 	);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l1[4]) begin
+		if (!bl_rst_n_l1[4]) begin
 			kcf_v0a <= 1'b0;
 			kcf_v0b <= 1'b0;
 			kcf_v0c_lo <= 4'd0;
@@ -178,8 +193,8 @@ module atg_rop_blend #(
 	wire dec0_fmts  = st_we && (st_idx == GHCI_S_RT_FORMATS);
 	wire dec0_fmts1 = st_we && (st_idx == GHCI_S_RT_FORMATS1);
 	wire dec0_fmt0  = st_we && (st_idx == GHCI_S_RT_FORMAT);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l1[5]) begin
+		if (!bl_rst_n_l1[5]) begin
 			w_fmts_r    <= 8'd0;
 			w_fcode0_r  <= 1'b0;
 			w_fcode1a_r <= 1'b0;
@@ -205,8 +220,8 @@ module atg_rop_blend #(
 	wire dec1_ropc = st_we && (dec1_idx == GHCI_S_ROP_CTRL);
 	wire dec1_wm   = st_we && (dec1_idx == GHCI_S_WRITE_MASK);
 	wire dec1_wm1  = st_we && (dec1_idx == GHCI_S_WRITE_MASK1);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l1[6]) begin
+		if (!bl_rst_n_l1[6]) begin
 			w_kc8_r   <= 4'd0;
 			w_kcf3_r  <= 4'd0;
 			w_ropc0_r <= 1'b0;
@@ -233,8 +248,8 @@ module atg_rop_blend #(
 	wire dec_lop_ctrl = st_we && (st_idx == GHCI_S_ROP_CTRL);
 	wire dec_lop_reg  = st_we && (st_idx == GHCI_S_LOGIC_OP);
 	integer i_sr;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l1[7]) begin
+		if (!bl_rst_n_l1[7]) begin
 			w_bls03_r    <= 16'd0;
 			w_bls47_r    <= 16'd0;
 			w_lop_ctrl_r <= 4'd0;
@@ -262,8 +277,8 @@ module atg_rop_blend #(
 	end
 
 	/* fmts: 8 slices of 8 bits, kc8: 4 slices of 8 bits */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l2[4]) begin
+		if (!bl_rst_n_l2[4]) begin
 			fmts <= 64'd0;
 			kc8 <= 32'd0;
 		end else begin
@@ -303,8 +318,8 @@ module atg_rop_blend #(
 				wire we_rt_3 = (RT_I < 4) ?
 					(w_bls03_r[4 * RT_LO + 3] && (w_bls03_rt_r[RT_LO] == RT_I[1:0])) :
 					(w_bls47_r[4 * RT_HI + 3] && (w_bls47_rt_r[RT_HI] == RT_I[1:0]));
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				always @(posedge clk or negedge bl_rst_n_l2[5]) begin
+					if (!bl_rst_n_l2[5]) begin
 						bls[RT_I] <= 27'd0;
 					end else begin
 						if (we_rt)   bls[RT_I][6:0]   <= st_wdata_r[WD_I][6:0];
@@ -322,8 +337,8 @@ module atg_rop_blend #(
 					(lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][0] : st_wdata_r[WD_I][8 * (RT_I % 4)];
 				wire [3:0] lop_op_nxt = lop_c ? st_wdata_r[WD_I][6:3] :
 					(lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][4:1] : st_wdata_r[WD_I][8 * (RT_I % 4) + 1 +: 4];
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				always @(posedge clk or negedge bl_rst_n_l2[6]) begin
+					if (!bl_rst_n_l2[6]) begin
 						lop_en[RT_I] <= 1'b0;
 						lop_op[RT_I] <= 4'd0;
 					end else if (we_lop_rt) begin
@@ -338,8 +353,8 @@ module atg_rop_blend #(
 	endgenerate
 
 	integer i;
-	always @(posedge clk or negedge rst_n)
-		if (!rst_n) begin
+	always @(posedge clk or negedge bl_rst_n_l2[7])
+		if (!bl_rst_n_l2[7]) begin
 			fmt0 <= 2'd0;
 			kcf <= 32'd0;
 			kc_sel_rep <= 8'd0;
@@ -531,8 +546,8 @@ module atg_rop_blend #(
 		reg [3:0] m2_arr [0:3];
 		integer il, ic;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge bl_rst_n_l2[8]) begin
+			if (!bl_rst_n_l2[8]) begin
 				v1 <= 1'b0;
 				v1_m <= 1'b0;
 				v2 <= 1'b0;
@@ -717,8 +732,8 @@ module atg_rop_blend #(
 		reg v0a, v0b, v0c, v1, v1_m, v2, v_s4, v_s5, v_s6, v_s7;
 		/* Stage 0A runs on free clk; ICG sees registered v0a so b_valid never feeds negedge clk */
 		reg b_icg_en;
-		always @(negedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(negedge clk or negedge bl_rst_n_l2[9]) begin
+			if (!bl_rst_n_l2[9])
 				b_icg_en <= 1'b1;
 			else
 				b_icg_en <= v0a || v0b || v0c || v1 || v1_m || v2 || v_s4 || v_s5 || v_s6 || v_s7 || b_rvalid;
@@ -744,8 +759,8 @@ module atg_rop_blend #(
 		reg [2:0] fmts_fcode [0:7];
 		reg [2:0] fmt0_fcode;
 		integer ik_f;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge bl_rst_n_l2[10]) begin
+			if (!bl_rst_n_l2[10]) begin
 				fmt0_fcode <= F_BGRA8;
 				for (ik_f = 0; ik_f < 8; ik_f = ik_f + 1)
 					fmts_fcode[ik_f] <= F_NONE;
@@ -771,14 +786,14 @@ module atg_rop_blend #(
 			end
 		end
 		integer i0a;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or negedge bl_rst_n_l2[11]) begin
+			if (!bl_rst_n_l2[11])
 				v0a <= 1'b0;
 			else
 				v0a <= b_valid;
 		end
-		always @(posedge b_clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge b_clk or negedge bl_rst_n_l2[12]) begin
+			if (!bl_rst_n_l2[12]) begin
 				v0b <= 1'b0;
 				v0c <= 1'b0;
 				v1 <= 1'b0;
@@ -1651,7 +1666,6 @@ endmodule
 /*
  * 3-stage pipelined fp32-to-unorm8 converter (Pre-CARRY4 LUTs = 0, Post-CARRY4 LUTs <= 1)
  */
-(* keep_hierarchy = "yes" *)
 module atg_rop_blend_f2u8_pipe (
 	input wire clk,
 	input wire rst_sync,

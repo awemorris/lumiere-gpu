@@ -1232,7 +1232,8 @@ module atg_cp_ring #(
 	wire [15:0] n_m1_s = fn_dec16(n);
 	assign k_eq_n = k_eq_n_r;
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
-	wire [31:0] wptr0_oob_bits = {wptr0_written[31:22], wptr0_written[21:0] & ~mask[0]};
+	wire [31:0] wptr0_pre_wr  = (hcr_wdata & hcr_wmask) | ({10'd0, wptr[0]} & ~hcr_wmask);
+	wire [31:0] wptr0_oob_bits = {wptr0_pre_wr[31:22], wptr0_pre_wr[21:0] & ~mask[0]};
 	wire [10:0] wptr0_oob_g;
 	assign wptr0_oob_g[0]  = !(wptr0_oob_bits[0]  | wptr0_oob_bits[1]  | wptr0_oob_bits[2]);
 	assign wptr0_oob_g[1]  = !(wptr0_oob_bits[3]  | wptr0_oob_bits[4]  | wptr0_oob_bits[5]);
@@ -1249,8 +1250,13 @@ module atg_cp_ring #(
 	wire wptr0_oob_h1 = !(wptr0_oob_g[3] & wptr0_oob_g[4] & wptr0_oob_g[5]);
 	wire wptr0_oob_h2 = !(wptr0_oob_g[6] & wptr0_oob_g[7] & wptr0_oob_g[8]);
 	wire wptr0_oob_h3 = !(wptr0_oob_g[9] & wptr0_oob_g[10]);
-	wire wptr0_oob_any = !(!(wptr0_oob_h0 | wptr0_oob_h1) & !(wptr0_oob_h2 | wptr0_oob_h3));
-	wire wptr0_oob = doorbell_w[0] && wptr0_oob_any;
+	wire wptr0_oob_any_pre = !(!(wptr0_oob_h0 | wptr0_oob_h1) & !(wptr0_oob_h2 | wptr0_oob_h3));
+	reg wptr0_oob_any_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) wptr0_oob_any_r <= 1'b0;
+		else        wptr0_oob_any_r <= wptr0_oob_any_pre;
+	end
+	wire wptr0_oob = doorbell_w[0] && wptr0_oob_any_r;
 	wire base0_hi_bad = (ADDR_W < 64) ? (|(base[0] >> ADDR_W)) : 1'b0;
 	wire run_cfg_bad = (run && !run_prev_r) && (size0_bad_r || (|base[0][5:0]) || base0_hi_bad);
 	wire cfg_fault_now = (wptr0_oob || run_cfg_bad) && (st != R_FAULT);

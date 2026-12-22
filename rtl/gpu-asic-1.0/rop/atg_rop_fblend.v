@@ -20,7 +20,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_fblend (
 	input wire clk,
 	input wire rst_n,
@@ -51,7 +50,22 @@ module atg_rop_fblend (
 	wire pipe_stall = o_valid && !o_ready;
 	wire pipe_en = !pipe_stall;
 
-	wire [15:0] rst_n_sub = {16{rst_n}};
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  fb_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [47:0] fb_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) fb_rst_n_l1 <= 4'd0;
+		else        fb_rst_n_l1 <= 4'hF;
+	end
+	genvar gr_fb;
+	generate
+		for (gr_fb = 0; gr_fb < 4; gr_fb = gr_fb + 1) begin : g_fb_rst_l2
+			always @(posedge clk or negedge fb_rst_n_l1[gr_fb]) begin
+				if (!fb_rst_n_l1[gr_fb]) fb_rst_n_l2[12*gr_fb +: 12] <= 12'd0;
+				else                     fb_rst_n_l2[12*gr_fb +: 12] <= 12'hFFF;
+			end
+		end
+	endgenerate
+	wire [15:0] rst_n_sub = fb_rst_n_l2[15:0];
 	wire [7:0]  i_fmt_ctrl_b = i_fmt;
 	wire [7:0]  i_fmt_b0 [0:3];
 	wire [7:0]  i_fmt_b1 [0:3];
@@ -351,8 +365,8 @@ module atg_rop_fblend (
 	endgenerate
 
 	integer i_in, i_l, i_c, i_st;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l1[3]) begin
+		if (!fb_rst_n_l1[3])
 			r_in_valid <= 1'b0;
 		else if (pe_leaf[0])
 			r_in_valid <= i_valid;
@@ -581,8 +595,8 @@ module atg_rop_fblend (
 	reg [3:0] wm0_r, lanes0_r;
 	reg v0_r, known0_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l2[33]) begin
+		if (!fb_rst_n_l2[33])
 			v0_r <= 1'b0;
 		else if (pe_leaf[169])
 			v0_r <= r_in_valid;
@@ -693,8 +707,8 @@ module atg_rop_fblend (
 	reg [3:0] wm1a_r, lanes1a_r;
 	reg v1a_r, known1a_r;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l2[34]) begin
+		if (!fb_rst_n_l2[34])
 			v1a_r <= 1'b0;
 		else if (pe_leaf[322])
 			v1a_r <= v0_r;
@@ -781,8 +795,8 @@ module atg_rop_fblend (
 	wire [31:0] sub_d_res [0:3][0:3];
 	reg v1b_pipe [0:4];
 	reg sub1_icg_en;
-	always @(negedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(negedge clk or negedge fb_rst_n_l2[35]) begin
+		if (!fb_rst_n_l2[35])
 			sub1_icg_en <= 1'b1;
 		else
 			sub1_icg_en <= v1a_r || v1b_pipe[0] || v1b_pipe[1] || v1b_pipe[2] || v1b_pipe[3];
@@ -841,8 +855,8 @@ module atg_rop_fblend (
 		localparam integer E_BASE = 555 + gst * 137;
 		localparam integer PREV = (gst > 0) ? (gst - 1) : 0;
 		integer l1b_i, c1b_i;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or negedge fb_rst_n_l2[36]) begin
+			if (!fb_rst_n_l2[36])
 				v1b_pipe[gst] <= 1'b0;
 			else if (pe_leaf[E_BASE])
 				v1b_pipe[gst] <= (gst == 0) ? v1a_r : v1b_pipe[PREV];
@@ -987,8 +1001,8 @@ module atg_rop_fblend (
 	reg [3:0] wm2a, lanes2a;
 	reg v2a, known2a;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l2[37]) begin
+		if (!fb_rst_n_l2[37])
 			v2a <= 1'b0;
 		else if (pe_leaf[1296])
 			v2a <= v1b_pipe[4];
@@ -1149,8 +1163,8 @@ module atg_rop_fblend (
 	end
 	endgenerate
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l2[38]) begin
+		if (!fb_rst_n_l2[38])
 			v2b <= 1'b0;
 		else if (pe_leaf[1521])
 			v2b <= v2a;
@@ -1306,8 +1320,8 @@ module atg_rop_fblend (
 	wire [31:0] q_mul_out [0:3][0:3];
 	reg v2c_pipe [0:4];
 	reg mul_icg_en;
-	always @(negedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(negedge clk or negedge fb_rst_n_l2[39]) begin
+		if (!fb_rst_n_l2[39])
 			mul_icg_en <= 1'b1;
 		else
 			mul_icg_en <= v2b || v2c_pipe[0] || v2c_pipe[1] || v2c_pipe[2] || v2c_pipe[3];
@@ -1350,8 +1364,8 @@ module atg_rop_fblend (
 		localparam integer E2C = 1714 + gst * 33;
 		localparam integer PREV = (gst > 0) ? (gst - 1) : 0;
 		integer l2c_i, s2c_i;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or negedge fb_rst_n_l2[40]) begin
+			if (!fb_rst_n_l2[40])
 				v2c_pipe[gst] <= 1'b0;
 			else if (pe_leaf[E2C])
 				v2c_pipe[gst] <= (gst == 0) ? v2b : v2c_pipe[PREV];
@@ -1386,8 +1400,8 @@ module atg_rop_fblend (
 	wire [31:0] pq_add_out [0:3][0:3];
 	reg v3a_pipe [0:3];
 	reg add_icg_en;
-	always @(negedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(negedge clk or negedge fb_rst_n_l2[41]) begin
+		if (!fb_rst_n_l2[41])
 			add_icg_en <= 1'b1;
 		else
 			add_icg_en <= v2c_pipe[4] || v3a_pipe[0] || v3a_pipe[1] || v3a_pipe[2];
@@ -1437,8 +1451,8 @@ module atg_rop_fblend (
 		localparam integer E3A = 1895 + gst * 33;
 		localparam integer PREV = (gst > 0) ? (gst - 1) : 0;
 		integer l3a_i, s3a_i;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
+		always @(posedge clk or negedge fb_rst_n_l2[42]) begin
+			if (!fb_rst_n_l2[42])
 				v3a_pipe[gst] <= 1'b0;
 			else if (pe_leaf[E3A])
 				v3a_pipe[gst] <= (gst == 0) ? v2c_pipe[4] : v3a_pipe[PREV];
@@ -1509,8 +1523,8 @@ module atg_rop_fblend (
 	reg [3:0]   wm3b, lanes3b;
 	reg v3b, known3b;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(posedge clk or negedge fb_rst_n_l2[43]) begin
+		if (!fb_rst_n_l2[43])
 			v3b <= 1'b0;
 		else if (pe_leaf[2027])
 			v3b <= v3a_pipe[3];
@@ -1554,8 +1568,8 @@ module atg_rop_fblend (
 	wire [15:0] hf0_out [0:3], hf1_out [0:3], hf2_out [0:3], hf3_out [0:3];
 	reg v4_pipe [0:3];
 	reg enc_icg_en;
-	always @(negedge clk or negedge rst_n) begin
-		if (!rst_n)
+	always @(negedge clk or negedge fb_rst_n_l2[44]) begin
+		if (!fb_rst_n_l2[44])
 			enc_icg_en <= 1'b1;
 		else
 			enc_icg_en <= v3b || v4_pipe[0] || v4_pipe[1] || v4_pipe[2];
@@ -1634,8 +1648,8 @@ module atg_rop_fblend (
 	generate
 	for (gst = 0; gst < 4; gst = gst + 1) begin : g_s4_st
 		localparam integer PREV = (gst > 0) ? (gst - 1) : 0;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge fb_rst_n_l2[45]) begin
+			if (!fb_rst_n_l2[45]) begin
 				v4_pipe[gst] <= 1'b0;
 				if (gst == 3)
 					v4_pipe_3_rep <= 8'd0;
@@ -1800,8 +1814,8 @@ module atg_rop_fblend (
 	reg r_valid;
 	integer out_i;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge fb_rst_n_l2[46]) begin
+		if (!fb_rst_n_l2[46]) begin
 			r_valid     <= 1'b0;
 			r_valid_rep <= 66'd0;
 		end else begin
@@ -1937,7 +1951,6 @@ endmodule
  * atg_rop_f2h: 3-stage pipelined fp32 to fp16 RNE converter (LAT = 3).
  * Zero CARRY4s, <= 3 LUT levels per stage, bit-exact with am_fp_f2h.
  */
-(* keep_hierarchy = "yes" *)
 module atg_rop_f2h #(
 	parameter integer LAT = 3
 ) (

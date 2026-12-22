@@ -30,7 +30,7 @@ module atg_cpu_muldiv (
 	input wire [31:0] b,
 	output wire busy,
 	output reg done,
-	output reg [31:0] y
+	output wire [31:0] y
 );
 	localparam [2:0] S_IDLE = 3'd0;
 	localparam [2:0] S_MUL  = 3'd1;	/* 17x17 multipliers stage 1 */
@@ -238,7 +238,31 @@ module atg_cpu_muldiv (
 	(* keep = "true" *) reg [16:0] b_neg_r;
 	(* keep = "true" *) reg [2:0] st_r0, st_r1, st_r2, st_r3, st_r4, st_r5, st_r6, st_r7, st_r8, st_r9;
 	(* keep = "true" *) reg [9:0] cnt5_r;
-	(* keep = "true" *) reg [105:0] st_idle_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_idle_rep_0, st_idle_rep_1, st_idle_rep_2, st_idle_rep_3, st_idle_rep_4, st_idle_rep_5;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0]  st_idle_rep_6;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_idle_rep2_0;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0]  st_idle_rep2_1;
+	wire [105:0] st_idle_rep  = {st_idle_rep_6, st_idle_rep_5, st_idle_rep_4, st_idle_rep_3, st_idle_rep_2, st_idle_rep_1, st_idle_rep_0};
+	wire [23:0]  st_idle_rep2 = {st_idle_rep2_1, st_idle_rep2_0};
+	reg [15:0] y_lo_r, y_hi_r;
+	assign y = {y_hi_r, y_lo_r};
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]   rst_n_l1;
+	wire [31:0] rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_n_l1 <= 4'd0;
+		else        rst_n_l1 <= 4'hF;
+	end
+	genvar gr_l2;
+	generate
+		for (gr_l2 = 0; gr_l2 < 4; gr_l2 = gr_l2 + 1) begin : g_rst_l2
+			(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rst_l2_r;
+			always @(posedge clk or negedge rst_n_l1[gr_l2]) begin
+				if (!rst_n_l1[gr_l2]) rst_l2_r <= 8'd0;
+				else                  rst_l2_r <= 8'hFF;
+			end
+			assign rst_n_l2[8*gr_l2 +: 8] = rst_l2_r;
+		end
+	endgenerate
 	(* keep = "true" *) reg [7:0]  st_div_rep;
 	(* keep = "true" *) reg [7:0]  y_div_en_rep;
 	(* keep = "true" *) reg [7:0]  y_mul_en_rep;
@@ -381,295 +405,199 @@ module atg_cpu_muldiv (
 		m_c32_w2 ? m_hi1_w[7:0]   : m_hi0_w[7:0]
 	};
 
+	/* Pipeline data registers (no async reset needed: overwritten every cycle or loaded on start). */
+	always @(posedge clk) begin
+		r1_0  <= r1_n0; r1_1  <= r1_n1; r1_2  <= r1_n2; r1_3  <= r1_n3;
+		r1_4  <= r1_n4; r1_5  <= r1_n5; r1_6  <= r1_n6; r1_7  <= r1_n7; r1_8 <= r1_n8;
+		r2_0  <= r2_n0; r2_1  <= r2_n1; r2_2  <= r2_n2; r2_3  <= r2_n3;
+		m_s_r <= ms_n;  m_c_r <= mc_n;
+		m_s_lo_r0 <= ms_n[31:0]; m_c_lo_r0 <= mc_n[31:0];
+		m_s_lo_r1 <= ms_n[31:0]; m_c_lo_r1 <= mc_n[31:0];
+		m_s_lo_r2 <= ms_n[31:0]; m_c_lo_r2 <= mc_n[31:0];
+		m_s_lo_r3 <= ms_n[31:0]; m_c_lo_r3 <= mc_n[31:0];
+		m_s_lo_r4 <= ms_n[31:0]; m_c_lo_r4 <= mc_n[31:0];
+		dd_sub_inv <= 1'b0;
+	end
+
+	/* Core FSM state on rst_n directly (12 FFs + 4 rst_n_l1 = 16 FFs total on rst_n). */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			state <= S_IDLE;
 			done  <= 1'b0;
-			y     <= 32'd0;
 			op_r  <= 2'd0;
 			cnt   <= 6'd0;
-			ma_p0   <= 33'd0; ma_p1 <= 33'd0; ma_p2 <= 33'd0; ma_p3 <= 33'd0;
-			ma_n0   <= 33'd0; ma_n1 <= 33'd0; ma_n2 <= 33'd0; ma_n3 <= 33'd0;
-			b_p1_a  <= 17'd0; b_p1_b <= 17'd0; b_p1_c <= 17'd0;
-			b_n1_a  <= 17'd0; b_n1_b <= 17'd0; b_n1_c <= 17'd0;
-			b_p2_a  <= 17'd0; b_p2_b <= 17'd0; b_p2_c <= 17'd0;
-			b_n2_a  <= 17'd0; b_n2_b <= 17'd0; b_n2_c <= 17'd0;
-			b_neg_r <= 17'd0;
-			st_r0   <= S_IDLE; st_r1 <= S_IDLE; st_r2 <= S_IDLE;
-			st_r3   <= S_IDLE; st_r4 <= S_IDLE; st_r5 <= S_IDLE;
-			st_r6   <= S_IDLE; st_r7 <= S_IDLE; st_r8 <= S_IDLE; st_r9 <= S_IDLE;
-			cnt5_r  <= 10'd0;
-			st_idle_rep  <= {106{1'b1}};
-			st_div_rep   <= 8'd0;
-			y_div_en_rep <= 8'd0;
-			y_mul_en_rep <= 8'd0;
-			dzero_r      <= 4'd0;
-			dd_cmp0 <= 16'd0; dd_cmp1 <= 16'd0; dd_cmp2 <= 16'd0;
-			dd_cmp3 <= 16'd0; dd_cmp4 <= 16'd0;
-			dd_sub_inv <= 1'b0;
-			r1_0 <= 64'd0; r1_1 <= 64'd0; r1_2 <= 64'd0; r1_3 <= 64'd0;
-			r1_4 <= 64'd0; r1_5 <= 64'd0; r1_6 <= 64'd0; r1_7 <= 64'd0; r1_8 <= 64'd0;
-			r2_0 <= 64'd0; r2_1 <= 64'd0; r2_2 <= 64'd0; r2_3 <= 64'd0;
-			m_s_r <= 64'd0;
-			m_c_r <= 64'd0;
-			m_s_lo_r0 <= 32'd0;
-			m_c_lo_r0 <= 32'd0;
-			m_s_lo_r1 <= 32'd0;
-			m_c_lo_r1 <= 32'd0;
-			m_s_lo_r2 <= 32'd0;
-			m_c_lo_r2 <= 32'd0;
-			m_s_lo_r3 <= 32'd0;
-			m_c_lo_r3 <= 32'd0;
-			m_s_lo_r4 <= 32'd0;
-			m_c_lo_r4 <= 32'd0;
-			op_lo_r <= 4'd0;
-			neg_q_r <= 4'd0;
-			neg_r_r <= 4'd0;
-			op_r1_q <= 4'd0;
-			dq    <= 32'd0;
-			dd    <= 32'd0;
-			dd_n  <= 32'hFFFF_FFFF;
-			dr    <= 33'd0;
-			neg_q <= 1'b0;
-			neg_r <= 1'b0;
-			dzero <= 1'b0;
-			a_r   <= 32'd0;
 		end else begin
 			done <= 1'b0;
-			r1_0  <= r1_n0; r1_1  <= r1_n1; r1_2  <= r1_n2; r1_3  <= r1_n3;
-			r1_4  <= r1_n4; r1_5  <= r1_n5; r1_6  <= r1_n6; r1_7  <= r1_n7; r1_8 <= r1_n8;
-			r2_0  <= r2_n0; r2_1  <= r2_n1; r2_2  <= r2_n2; r2_3  <= r2_n3;
-			m_s_r <= ms_n;
-			m_c_r <= mc_n;
-			m_s_lo_r0 <= ms_n[31:0];
-			m_c_lo_r0 <= mc_n[31:0];
-			m_s_lo_r1 <= ms_n[31:0];
-			m_c_lo_r1 <= mc_n[31:0];
-			m_s_lo_r2 <= ms_n[31:0];
-			m_c_lo_r2 <= mc_n[31:0];
-			m_s_lo_r3 <= ms_n[31:0];
-			m_c_lo_r3 <= mc_n[31:0];
-			m_s_lo_r4 <= ms_n[31:0];
-			m_c_lo_r4 <= mc_n[31:0];
-
-			/* Replicated control state FFs keep every enable fanout <= 16. */
-			begin : b_nxt_rep
-				reg [2:0] st_nxt;
-				reg cnt5_nxt;
-				reg div_go_nxt;
-				st_nxt = state;
-				cnt5_nxt = 1'b0;
-				div_go_nxt = 1'b0;
-				case (state)
-				S_IDLE: if (start) begin
-					st_nxt = is_div ? S_DIV : S_MUL;
-					div_go_nxt = is_div;
-				end
-				S_MUL:  st_nxt = S_MUL2;
-				S_MUL2: st_nxt = S_MUL3;
-				S_MUL3: st_nxt = S_MSEL;
-				S_MSEL: st_nxt = S_IDLE;
-				S_DIV: begin
-					if (cnt[5]) begin
-						st_nxt = S_IDLE;
-					end else begin
-						st_nxt = S_DIV;
-						cnt5_nxt = cnt_n[5];
-						div_go_nxt = 1'b1;
-					end
-				end
-				default: st_nxt = S_IDLE;
-				endcase
-				st_r0 <= st_nxt; st_r1 <= st_nxt; st_r2 <= st_nxt; st_r3 <= st_nxt; st_r4 <= st_nxt;
-				st_r5 <= st_nxt; st_r6 <= st_nxt; st_r7 <= st_nxt; st_r8 <= st_nxt; st_r9 <= st_nxt;
-				cnt5_r <= {10{cnt5_nxt}};
-				st_idle_rep[9:0]   <= {10{(st_r0 == S_IDLE && !start) || (st_r0 == S_MSEL) || (st_r0 == S_DIV && cnt5_r[0])}};
-				st_idle_rep[19:10] <= {10{(st_r1 == S_IDLE && !start) || (st_r1 == S_MSEL) || (st_r1 == S_DIV && cnt5_r[1])}};
-				st_idle_rep[29:20] <= {10{(st_r2 == S_IDLE && !start) || (st_r2 == S_MSEL) || (st_r2 == S_DIV && cnt5_r[2])}};
-				st_idle_rep[39:30] <= {10{(st_r3 == S_IDLE && !start) || (st_r3 == S_MSEL) || (st_r3 == S_DIV && cnt5_r[3])}};
-				st_idle_rep[49:40] <= {10{(st_r4 == S_IDLE && !start) || (st_r4 == S_MSEL) || (st_r4 == S_DIV && cnt5_r[4])}};
-				st_idle_rep[59:50] <= {10{(st_r5 == S_IDLE && !start) || (st_r5 == S_MSEL) || (st_r5 == S_DIV && cnt5_r[5])}};
-				st_idle_rep[69:60] <= {10{(st_r6 == S_IDLE && !start) || (st_r6 == S_MSEL) || (st_r6 == S_DIV && cnt5_r[6])}};
-				st_idle_rep[79:70] <= {10{(st_r7 == S_IDLE && !start) || (st_r7 == S_MSEL) || (st_r7 == S_DIV && cnt5_r[7])}};
-				st_idle_rep[87:80] <= {8{(st_r8 == S_IDLE && !start) || (st_r8 == S_MSEL) || (st_r8 == S_DIV && cnt5_r[8])}};
-				st_idle_rep[95:88] <= {8{(st_r9 == S_IDLE && !start) || (st_r9 == S_MSEL) || (st_r9 == S_DIV && cnt5_r[9])}};
-				st_idle_rep[100:96]  <= {5{(st_r8 == S_IDLE && !start) || (st_r8 == S_MSEL) || (st_r8 == S_DIV && cnt5_r[8])}};
-				st_idle_rep[105:101] <= {5{(st_r9 == S_IDLE && !start) || (st_r9 == S_MSEL) || (st_r9 == S_DIV && cnt5_r[9])}};
-				st_div_rep <= {8{div_go_nxt}};
-				y_mul_en_rep <= {8{(state == S_MUL3)}};
-				y_div_en_rep <= {8{(state == S_DIV) && !cnt[5] && cnt_n[5]}};
-			end
-
-			if (st_idle_rep[0])  ma_p0[11:0]  <= a[11:0];
-			if (st_idle_rep[1])  ma_p0[23:12] <= a[23:12];
-			if (st_idle_rep[64]) ma_p0[32:24] <= {st_idle_rep[80] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[2])  ma_p1[11:0]  <= a[11:0];
-			if (st_idle_rep[3])  ma_p1[23:12] <= a[23:12];
-			if (st_idle_rep[65]) ma_p1[32:24] <= {st_idle_rep[81] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[4])  ma_p2[11:0]  <= a[11:0];
-			if (st_idle_rep[5])  ma_p2[23:12] <= a[23:12];
-			if (st_idle_rep[54]) ma_p2[32:24] <= {st_idle_rep[82] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[6])  ma_p3[11:0]  <= a[11:0];
-			if (st_idle_rep[7])  ma_p3[23:12] <= a[23:12];
-			if (st_idle_rep[55]) ma_p3[32:24] <= {st_idle_rep[83] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[8])  ma_n0[11:0]  <= ~a[11:0];
-			if (st_idle_rep[9])  ma_n0[23:12] <= ~a[23:12];
-			if (st_idle_rep[56]) ma_n0[32:24] <= ~{st_idle_rep[80] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[10]) ma_n1[11:0]  <= ~a[11:0];
-			if (st_idle_rep[11]) ma_n1[23:12] <= ~a[23:12];
-			if (st_idle_rep[57]) ma_n1[32:24] <= ~{st_idle_rep[81] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[12]) ma_n2[11:0]  <= ~a[11:0];
-			if (st_idle_rep[13]) ma_n2[23:12] <= ~a[23:12];
-			if (st_idle_rep[58]) ma_n2[32:24] <= ~{st_idle_rep[82] && a_signed && a[31], a[31:24]};
-			if (st_idle_rep[14]) ma_n3[11:0]  <= ~a[11:0];
-			if (st_idle_rep[15]) ma_n3[23:12] <= ~a[23:12];
-			if (st_idle_rep[59]) ma_n3[32:24] <= ~{st_idle_rep[83] && a_signed && a[31], a[31:24]};
-
-			if (st_idle_rep[16]) b_p1_a[8:0]  <= b_p1_w[8:0];
-			if (st_idle_rep[17]) b_p1_a[16:9] <= b_p1_w[16:9];
-			if (st_idle_rep[18]) b_p1_b[8:0]  <= b_p1_w[8:0];
-			if (st_idle_rep[19]) b_p1_b[16:9] <= b_p1_w[16:9];
-			if (st_idle_rep[20]) b_p1_c[8:0]  <= b_p1_w[8:0];
-			if (st_idle_rep[21]) b_p1_c[16:9] <= b_p1_w[16:9];
-			if (st_idle_rep[22]) b_n1_a[8:0]  <= b_n1_w[8:0];
-			if (st_idle_rep[23]) b_n1_a[16:9] <= b_n1_w[16:9];
-			if (st_idle_rep[24]) b_n1_b[8:0]  <= b_n1_w[8:0];
-			if (st_idle_rep[25]) b_n1_b[16:9] <= b_n1_w[16:9];
-			if (st_idle_rep[26]) b_n1_c[8:0]  <= b_n1_w[8:0];
-			if (st_idle_rep[27]) b_n1_c[16:9] <= b_n1_w[16:9];
-			if (st_idle_rep[28]) b_p2_a[8:0]  <= b_p2_w[8:0];
-			if (st_idle_rep[29]) b_p2_a[16:9] <= b_p2_w[16:9];
-			if (st_idle_rep[30]) b_p2_b[8:0]  <= b_p2_w[8:0];
-			if (st_idle_rep[31]) b_p2_b[16:9] <= b_p2_w[16:9];
-			if (st_idle_rep[32]) b_p2_c[8:0]  <= b_p2_w[8:0];
-			if (st_idle_rep[33]) b_p2_c[16:9] <= b_p2_w[16:9];
-			if (st_idle_rep[34]) b_n2_a[8:0]  <= b_n2_w[8:0];
-			if (st_idle_rep[35]) b_n2_a[16:9] <= b_n2_w[16:9];
-			if (st_idle_rep[36]) b_n2_b[8:0]  <= b_n2_w[8:0];
-			if (st_idle_rep[37]) b_n2_b[16:9] <= b_n2_w[16:9];
-			if (st_idle_rep[38]) b_n2_c[8:0]  <= b_n2_w[8:0];
-			if (st_idle_rep[39]) b_n2_c[16:9] <= b_n2_w[16:9];
-
-			if (st_idle_rep[40]) begin
-				b_neg_r[7:0] <= b_neg_w_bus[7:0];
-				op_r         <= op[1:0];
-				op_lo_r      <= {4{(op[1:0] == 2'd0)}};
-			end
-			if (st_idle_rep[41]) begin
-				neg_q        <= d_signed && (a[31] != b[31]);
-				neg_q_r      <= {4{d_signed && (a[31] != b[31])}};
-				neg_r        <= st_idle_rep[84] && d_signed && a[31];
-				neg_r_r      <= {4{st_idle_rep[84] && d_signed && a[31]}};
-				op_r1_q      <= {4{op[1]}};
-				dzero        <= (b == 32'd0);
-				dzero_r      <= {4{(b == 32'd0)}};
-			end
-			if (st_idle_rep[42]) b_neg_r[16:8] <= b_neg_w_bus[16:8];
-
-			if (st_idle_rep[43]) dd[7:0]     <= b[7:0]   ^ ({8{st_idle_rep[85] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[66]) dd[15:8]    <= b[15:8]  ^ ({8{st_idle_rep[86] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[44]) dd[23:16]   <= b[23:16] ^ ({8{st_idle_rep[87] && d_signed && b[31]}} & neg_b_mask[23:16]);
-			if (st_idle_rep[67]) dd[31:24]   <= b[31:24] ^ ({8{st_idle_rep[88] && d_signed && b[31]}} & neg_b_mask[31:24]);
-			if (st_idle_rep[45]) dd_n[7:0]   <= ~(b[7:0]   ^ ({8{st_idle_rep[89] && d_signed && b[31]}} & neg_b_mask[7:0]));
-			if (st_idle_rep[68]) dd_n[15:8]  <= ~(b[15:8]  ^ ({8{st_idle_rep[90] && d_signed && b[31]}} & neg_b_mask[15:8]));
-			if (st_idle_rep[46]) dd_n[23:16] <= ~(b[23:16] ^ ({8{st_idle_rep[91] && d_signed && b[31]}} & neg_b_mask[23:16]));
-			if (st_idle_rep[69]) dd_n[31:24] <= ~(b[31:24] ^ ({8{st_idle_rep[92] && d_signed && b[31]}} & neg_b_mask[31:24]));
-			if (st_idle_rep[47]) dd_cmp0[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[93] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[70]) dd_cmp0[15:8] <= b[15:8] ^ ({8{st_idle_rep[96] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[48]) dd_cmp1[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[94] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[71]) dd_cmp1[15:8] <= b[15:8] ^ ({8{st_idle_rep[97] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[49]) dd_cmp2[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[95] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[72]) dd_cmp2[15:8] <= b[15:8] ^ ({8{st_idle_rep[98] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[50]) dd_cmp3[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[75] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[73]) dd_cmp3[15:8] <= b[15:8] ^ ({8{st_idle_rep[99] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[51]) dd_cmp4[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[76] && d_signed && b[31]}} & neg_b_mask[7:0]);
-			if (st_idle_rep[74]) dd_cmp4[15:8] <= b[15:8] ^ ({8{st_idle_rep[100] && d_signed && b[31]}} & neg_b_mask[15:8]);
-			if (st_idle_rep[52]) a_r[15:0]   <= a[15:0];
-			if (st_idle_rep[53]) a_r[31:16]  <= a[31:16];
-
+			if (st_idle_rep[40]) op_r <= op[1:0];
 			if (st_idle_rep[60])      cnt <= 6'd0;
 			else if (st_div_rep[5])   cnt <= cnt_n;
-
-			if (st_idle_rep[61])      dq[7:0]   <= a[7:0]   ^ ({8{st_idle_rep[77] && d_signed && a[31]}} & neg_a_mask[7:0]);
-			else if (st_div_rep[0])   dq[7:0]   <= {dq[6:0], take};
-			if (st_idle_rep[62])      dq[15:8]  <= a[15:8]  ^ ({8{st_idle_rep[78] && d_signed && a[31]}} & neg_a_mask[15:8]);
-			else if (st_div_rep[6])   dq[15:8]  <= dq[14:7];
-			if (st_idle_rep[63])      dq[23:16] <= a[23:16] ^ ({8{st_idle_rep[79] && d_signed && a[31]}} & neg_a_mask[23:16]);
-			else if (st_div_rep[1])   dq[23:16] <= dq[22:15];
-			if (st_idle_rep[77])      dq[31:24] <= a[31:24] ^ ({8{st_idle_rep[89] && d_signed && a[31]}} & neg_a_mask[31:24]);
-			else if (st_div_rep[7])   dq[31:24] <= dq[30:23];
-
-			if (st_idle_rep[78])      dr[7:0]   <= 8'd0;
-			else if (st_div_rep[2])   dr[7:0]   <= dr_step[7:0];
-			if (st_idle_rep[79])      dr[15:8]  <= 8'd0;
-			else if (st_div_rep[2])   dr[15:8]  <= dr_step[15:8];
-			if (st_idle_rep[80])      dr[23:16] <= 8'd0;
-			else if (st_div_rep[3])   dr[23:16] <= dr_step[23:16];
-			if (st_idle_rep[81])      dr[31:24] <= 8'd0;
-			else if (st_div_rep[3])   dr[31:24] <= dr_step[31:24];
-			if (st_idle_rep[82])      dr[32]    <= 1'b0;
-			else if (st_div_rep[4])   dr[32]    <= dr_step[32];
-
-			if (y_mul_en_rep[0])
-				y[3:0]   <= op_lo_r[0] ? m_lo_w[3:0]   : m_hi_w[3:0];
-			else if (y_div_en_rep[0])
-				y[3:0]   <= dzero_r[0] ? (op_r1_q[0] ? a_r[3:0]   : 4'hF) : div_res[3:0];
-			if (y_mul_en_rep[1])
-				y[7:4]   <= op_lo_r[0] ? m_lo_w[7:4]   : m_hi_w[7:4];
-			else if (y_div_en_rep[1])
-				y[7:4]   <= dzero_r[0] ? (op_r1_q[0] ? a_r[7:4]   : 4'hF) : div_res[7:4];
-
-			if (y_mul_en_rep[2])
-				y[11:8]  <= op_lo_r[1] ? m_lo_w[11:8]  : m_hi_w[11:8];
-			else if (y_div_en_rep[2])
-				y[11:8]  <= dzero_r[1] ? (op_r1_q[1] ? a_r[11:8]  : 4'hF) : div_res[11:8];
-			if (y_mul_en_rep[3])
-				y[15:12] <= op_lo_r[1] ? m_lo_w[15:12] : m_hi_w[15:12];
-			else if (y_div_en_rep[3])
-				y[15:12] <= dzero_r[1] ? (op_r1_q[1] ? a_r[15:12] : 4'hF) : div_res[15:12];
-
-			if (y_mul_en_rep[4])
-				y[19:16] <= op_lo_r[2] ? m_lo_w_hi[19:16] : m_hi_w[19:16];
-			else if (y_div_en_rep[4])
-				y[19:16] <= dzero_r[2] ? (op_r1_q[2] ? a_r[19:16] : 4'hF) : div_res[19:16];
-			if (y_mul_en_rep[5])
-				y[23:20] <= op_lo_r[2] ? m_lo_w_hi[23:20] : m_hi_w[23:20];
-			else if (y_div_en_rep[5])
-				y[23:20] <= dzero_r[2] ? (op_r1_q[2] ? a_r[23:20] : 4'hF) : div_res[23:20];
-
-			if (y_mul_en_rep[6])
-				y[27:24] <= op_lo_r[3] ? m_lo_w_hi[27:24] : m_hi_w[27:24];
-			else if (y_div_en_rep[6])
-				y[27:24] <= dzero_r[3] ? (op_r1_q[3] ? a_r[27:24] : 4'hF) : div_res[27:24];
-			if (y_mul_en_rep[7])
-				y[31:28] <= op_lo_r[3] ? m_lo_w_hi[31:28] : m_hi_w[31:28];
-			else if (y_div_en_rep[7])
-				y[31:28] <= dzero_r[3] ? (op_r1_q[3] ? a_r[31:28] : 4'hF) : div_res[31:28];
-
 			case (state)
-			S_IDLE: begin
-				if (start)
-					state <= is_div ? S_DIV : S_MUL;
-			end
+			S_IDLE: if (start) state <= is_div ? S_DIV : S_MUL;
 			S_MUL:  state <= S_MUL2;
 			S_MUL2: state <= S_MUL3;
 			S_MUL3: state <= S_MSEL;
-			S_MSEL: begin
-				done <= 1'b1;
-				state <= S_IDLE;
-			end
-			S_DIV: begin
-				if (cnt[5]) begin
-					done <= 1'b1;
-					state <= S_IDLE;
-				end
-			end
-			default: begin
-				done <= 1'b0;
-				state <= S_IDLE;
-			end
+			S_MSEL: begin done <= 1'b1; state <= S_IDLE; end
+			S_DIV:  if (cnt[5]) begin done <= 1'b1; state <= S_IDLE; end
+			default: begin done <= 1'b0; state <= S_IDLE; end
 			endcase
 		end
+	end
+
+	/* Control replication FFs on rst_n_l2[0..14] (<= 16 FFs per leaf reset). */
+	reg [2:0] st_nxt_c;
+	reg cnt5_nxt_c, div_go_nxt_c;
+	always @(*) begin
+		st_nxt_c = state;
+		cnt5_nxt_c = 1'b0;
+		div_go_nxt_c = 1'b0;
+		case (state)
+		S_IDLE: if (start) begin
+			st_nxt_c = is_div ? S_DIV : S_MUL;
+			div_go_nxt_c = is_div;
+		end
+		S_MUL:  st_nxt_c = S_MUL2;
+		S_MUL2: st_nxt_c = S_MUL3;
+		S_MUL3: st_nxt_c = S_MSEL;
+		S_MSEL: st_nxt_c = S_IDLE;
+		S_DIV: begin
+			if (cnt[5]) st_nxt_c = S_IDLE;
+			else begin
+				st_nxt_c = S_DIV;
+				cnt5_nxt_c = cnt_n[5];
+				div_go_nxt_c = 1'b1;
+			end
+		end
+		default: st_nxt_c = S_IDLE;
+		endcase
+	end
+
+	always @(posedge clk or negedge rst_n_l2[0]) if (!rst_n_l2[0]) begin st_r0 <= S_IDLE; st_r1 <= S_IDLE; st_r2 <= S_IDLE; st_r3 <= S_IDLE; st_r4 <= S_IDLE; end else begin st_r0 <= st_nxt_c; st_r1 <= st_nxt_c; st_r2 <= st_nxt_c; st_r3 <= st_nxt_c; st_r4 <= st_nxt_c; end
+	always @(posedge clk or negedge rst_n_l2[1]) if (!rst_n_l2[1]) begin st_r5 <= S_IDLE; st_r6 <= S_IDLE; st_r7 <= S_IDLE; st_r8 <= S_IDLE; st_r9 <= S_IDLE; end else begin st_r5 <= st_nxt_c; st_r6 <= st_nxt_c; st_r7 <= st_nxt_c; st_r8 <= st_nxt_c; st_r9 <= st_nxt_c; end
+	always @(posedge clk or negedge rst_n_l2[2]) if (!rst_n_l2[2]) cnt5_r <= 10'd0; else cnt5_r <= {10{cnt5_nxt_c}};
+	always @(posedge clk or negedge rst_n_l2[3]) if (!rst_n_l2[3]) begin st_div_rep <= 8'd0; y_mul_en_rep <= 8'd0; end else begin st_div_rep <= {8{div_go_nxt_c}}; y_mul_en_rep <= {8{(state == S_MUL3)}}; end
+	always @(posedge clk or negedge rst_n_l2[4]) if (!rst_n_l2[4]) y_div_en_rep <= 8'd0; else y_div_en_rep <= {8{(state == S_DIV) && !cnt[5] && cnt_n[5]}};
+
+	always @(posedge clk or negedge rst_n_l2[5])  if (!rst_n_l2[5])  st_idle_rep_0 <= 16'hFFFF; else begin st_idle_rep_0[9:0]  <= {10{(st_r0 == S_IDLE && !start) || (st_r0 == S_MSEL) || (st_r0 == S_DIV && cnt5_r[0])}}; st_idle_rep_0[15:10] <= {6{(st_r1 == S_IDLE && !start) || (st_r1 == S_MSEL) || (st_r1 == S_DIV && cnt5_r[1])}}; end
+	always @(posedge clk or negedge rst_n_l2[6])  if (!rst_n_l2[6])  st_idle_rep_1 <= 16'hFFFF; else begin st_idle_rep_1[3:0]  <= {4{(st_r1 == S_IDLE && !start) || (st_r1 == S_MSEL) || (st_r1 == S_DIV && cnt5_r[1])}}; st_idle_rep_1[13:4]  <= {10{(st_r2 == S_IDLE && !start) || (st_r2 == S_MSEL) || (st_r2 == S_DIV && cnt5_r[2])}}; st_idle_rep_1[15:14] <= {2{(st_r3 == S_IDLE && !start) || (st_r3 == S_MSEL) || (st_r3 == S_DIV && cnt5_r[3])}}; end
+	always @(posedge clk or negedge rst_n_l2[7])  if (!rst_n_l2[7])  st_idle_rep_2 <= 16'hFFFF; else begin st_idle_rep_2[7:0]  <= {8{(st_r3 == S_IDLE && !start) || (st_r3 == S_MSEL) || (st_r3 == S_DIV && cnt5_r[3])}}; st_idle_rep_2[15:8]  <= {8{(st_r4 == S_IDLE && !start) || (st_r4 == S_MSEL) || (st_r4 == S_DIV && cnt5_r[4])}}; end
+	always @(posedge clk or negedge rst_n_l2[8])  if (!rst_n_l2[8])  st_idle_rep_3 <= 16'hFFFF; else begin st_idle_rep_3[1:0]  <= {2{(st_r4 == S_IDLE && !start) || (st_r4 == S_MSEL) || (st_r4 == S_DIV && cnt5_r[4])}}; st_idle_rep_3[11:2]  <= {10{(st_r5 == S_IDLE && !start) || (st_r5 == S_MSEL) || (st_r5 == S_DIV && cnt5_r[5])}}; st_idle_rep_3[15:12] <= {4{(st_r6 == S_IDLE && !start) || (st_r6 == S_MSEL) || (st_r6 == S_DIV && cnt5_r[6])}}; end
+	always @(posedge clk or negedge rst_n_l2[9])  if (!rst_n_l2[9])  st_idle_rep_4 <= 16'hFFFF; else begin st_idle_rep_4[5:0]  <= {6{(st_r6 == S_IDLE && !start) || (st_r6 == S_MSEL) || (st_r6 == S_DIV && cnt5_r[6])}}; st_idle_rep_4[15:6]  <= {10{(st_r7 == S_IDLE && !start) || (st_r7 == S_MSEL) || (st_r7 == S_DIV && cnt5_r[7])}}; end
+	always @(posedge clk or negedge rst_n_l2[10]) if (!rst_n_l2[10]) st_idle_rep_5 <= 16'hFFFF; else begin st_idle_rep_5[7:0]  <= {8{(st_r8 == S_IDLE && !start) || (st_r8 == S_MSEL) || (st_r8 == S_DIV && cnt5_r[8])}}; st_idle_rep_5[15:8]  <= {8{(st_r9 == S_IDLE && !start) || (st_r9 == S_MSEL) || (st_r9 == S_DIV && cnt5_r[9])}}; end
+	always @(posedge clk or negedge rst_n_l2[11]) if (!rst_n_l2[11]) st_idle_rep_6 <= 10'h3FF; else begin st_idle_rep_6[4:0]  <= {5{(st_r8 == S_IDLE && !start) || (st_r8 == S_MSEL) || (st_r8 == S_DIV && cnt5_r[8])}}; st_idle_rep_6[9:5]   <= {5{(st_r9 == S_IDLE && !start) || (st_r9 == S_MSEL) || (st_r9 == S_DIV && cnt5_r[9])}}; end
+	always @(posedge clk or negedge rst_n_l2[12]) if (!rst_n_l2[12]) st_idle_rep2_0 <= 16'hFFFF; else begin st_idle_rep2_0[7:0] <= {8{(st_r0 == S_IDLE && !start) || (st_r0 == S_MSEL) || (st_r0 == S_DIV && cnt5_r[0])}}; st_idle_rep2_0[15:8] <= {8{(st_r1 == S_IDLE && !start) || (st_r1 == S_MSEL) || (st_r1 == S_DIV && cnt5_r[1])}}; end
+	always @(posedge clk or negedge rst_n_l2[13]) if (!rst_n_l2[13]) st_idle_rep2_1 <= 8'hFF;    else begin st_idle_rep2_1 <= {8{(st_r2 == S_IDLE && !start) || (st_r2 == S_MSEL) || (st_r2 == S_DIV && cnt5_r[2])}}; end
+
+	/* Multiplier & divider operand registers (no async reset needed: loaded when st_idle_rep=1). */
+	always @(posedge clk) begin
+		if (st_idle_rep[40]) op_lo_r <= {4{(op[1:0] == 2'd0)}};
+		if (st_idle_rep[41]) begin
+			neg_q   <= d_signed && (a[31] != b[31]);
+			neg_q_r <= {4{d_signed && (a[31] != b[31])}};
+			neg_r   <= st_idle_rep[84] && d_signed && a[31];
+			neg_r_r <= {4{st_idle_rep[84] && d_signed && a[31]}};
+			op_r1_q <= {4{op[1]}};
+			dzero   <= (b == 32'd0);
+			dzero_r <= {4{(b == 32'd0)}};
+		end
+
+		if (st_idle_rep[0])  ma_p0[7:0]   <= a[7:0];   if (st_idle_rep2[0])  ma_p0[15:8]  <= a[15:8];
+		if (st_idle_rep[1])  ma_p0[23:16] <= a[23:16]; if (st_idle_rep[64])  ma_p0[31:24] <= a[31:24];
+		if (st_idle_rep2[1]) ma_p0[32]    <= st_idle_rep[80] && a_signed && a[31];
+		if (st_idle_rep[2])  ma_p1[7:0]   <= a[7:0];   if (st_idle_rep2[2])  ma_p1[15:8]  <= a[15:8];
+		if (st_idle_rep[3])  ma_p1[23:16] <= a[23:16]; if (st_idle_rep[65])  ma_p1[31:24] <= a[31:24];
+		if (st_idle_rep2[3]) ma_p1[32]    <= st_idle_rep[81] && a_signed && a[31];
+		if (st_idle_rep[4])  ma_p2[7:0]   <= a[7:0];   if (st_idle_rep2[4])  ma_p2[15:8]  <= a[15:8];
+		if (st_idle_rep[5])  ma_p2[23:16] <= a[23:16]; if (st_idle_rep[54])  ma_p2[31:24] <= a[31:24];
+		if (st_idle_rep2[5]) ma_p2[32]    <= st_idle_rep[82] && a_signed && a[31];
+		if (st_idle_rep[6])  ma_p3[7:0]   <= a[7:0];   if (st_idle_rep2[6])  ma_p3[15:8]  <= a[15:8];
+		if (st_idle_rep[7])  ma_p3[23:16] <= a[23:16]; if (st_idle_rep[55])  ma_p3[31:24] <= a[31:24];
+		if (st_idle_rep2[7]) ma_p3[32]    <= st_idle_rep[83] && a_signed && a[31];
+
+		if (st_idle_rep[8])  ma_n0[7:0]   <= ~a[7:0];   if (st_idle_rep2[8])  ma_n0[15:8]  <= ~a[15:8];
+		if (st_idle_rep[9])  ma_n0[23:16] <= ~a[23:16]; if (st_idle_rep[56])  ma_n0[31:24] <= ~a[31:24];
+		if (st_idle_rep2[9]) ma_n0[32]    <= ~(st_idle_rep[80] && a_signed && a[31]);
+		if (st_idle_rep[10]) ma_n1[7:0]   <= ~a[7:0];   if (st_idle_rep2[10]) ma_n1[15:8]  <= ~a[15:8];
+		if (st_idle_rep[11]) ma_n1[23:16] <= ~a[23:16]; if (st_idle_rep[57])  ma_n1[31:24] <= ~a[31:24];
+		if (st_idle_rep2[11]) ma_n1[32]   <= ~(st_idle_rep[81] && a_signed && a[31]);
+		if (st_idle_rep[12]) ma_n2[7:0]   <= ~a[7:0];   if (st_idle_rep2[12]) ma_n2[15:8]  <= ~a[15:8];
+		if (st_idle_rep[13]) ma_n2[23:16] <= ~a[23:16]; if (st_idle_rep[58])  ma_n2[31:24] <= ~a[31:24];
+		if (st_idle_rep2[13]) ma_n2[32]   <= ~(st_idle_rep[82] && a_signed && a[31]);
+		if (st_idle_rep[14]) ma_n3[7:0]   <= ~a[7:0];   if (st_idle_rep2[14]) ma_n3[15:8]  <= ~a[15:8];
+		if (st_idle_rep[15]) ma_n3[23:16] <= ~a[23:16]; if (st_idle_rep[59])  ma_n3[31:24] <= ~a[31:24];
+		if (st_idle_rep2[15]) ma_n3[32]   <= ~(st_idle_rep[83] && a_signed && a[31]);
+
+		if (st_idle_rep[16]) b_p1_a[7:0] <= b_p1_w[7:0]; if (st_idle_rep[17]) b_p1_a[15:8] <= b_p1_w[15:8];
+		if (st_idle_rep[18]) b_p1_b[7:0] <= b_p1_w[7:0]; if (st_idle_rep[19]) b_p1_b[15:8] <= b_p1_w[15:8];
+		if (st_idle_rep[20]) b_p1_c[7:0] <= b_p1_w[7:0]; if (st_idle_rep[21]) b_p1_c[15:8] <= b_p1_w[15:8];
+		if (st_idle_rep[22]) b_n1_a[7:0] <= b_n1_w[7:0]; if (st_idle_rep[23]) b_n1_a[15:8] <= b_n1_w[15:8];
+		if (st_idle_rep[24]) b_n1_b[7:0] <= b_n1_w[7:0]; if (st_idle_rep[25]) b_n1_b[15:8] <= b_n1_w[15:8];
+		if (st_idle_rep[26]) b_n1_c[7:0] <= b_n1_w[7:0]; if (st_idle_rep[27]) b_n1_c[15:8] <= b_n1_w[15:8];
+		if (st_idle_rep[28]) b_p2_a[7:0] <= b_p2_w[7:0]; if (st_idle_rep[29]) b_p2_a[15:8] <= b_p2_w[15:8];
+		if (st_idle_rep[30]) b_p2_b[7:0] <= b_p2_w[7:0]; if (st_idle_rep[31]) b_p2_b[15:8] <= b_p2_w[15:8];
+		if (st_idle_rep[32]) b_p2_c[7:0] <= b_p2_w[7:0]; if (st_idle_rep[33]) b_p2_c[15:8] <= b_p2_w[15:8];
+		if (st_idle_rep[34]) b_n2_a[7:0] <= b_n2_w[7:0]; if (st_idle_rep[35]) b_n2_a[15:8] <= b_n2_w[15:8];
+		if (st_idle_rep[36]) b_n2_b[7:0] <= b_n2_w[7:0]; if (st_idle_rep[37]) b_n2_b[15:8] <= b_n2_w[15:8];
+		if (st_idle_rep[38]) b_n2_c[7:0] <= b_n2_w[7:0]; if (st_idle_rep[39]) b_n2_c[15:8] <= b_n2_w[15:8];
+		if (st_idle_rep2[18]) b_p1_a[16] <= b_p1_w[16];  if (st_idle_rep2[18]) b_p1_b[16] <= b_p1_w[16];
+		if (st_idle_rep2[19]) b_p1_c[16] <= b_p1_w[16];  if (st_idle_rep2[19]) b_n1_a[16] <= b_n1_w[16];
+		if (st_idle_rep2[20]) b_n1_b[16] <= b_n1_w[16];  if (st_idle_rep2[20]) b_n1_c[16] <= b_n1_w[16];
+		if (st_idle_rep2[21]) b_p2_a[16] <= b_p2_w[16];  if (st_idle_rep2[21]) b_p2_b[16] <= b_p2_w[16];
+		if (st_idle_rep2[22]) b_p2_c[16] <= b_p2_w[16];  if (st_idle_rep2[22]) b_n2_a[16] <= b_n2_w[16];
+		if (st_idle_rep2[23]) b_n2_b[16] <= b_n2_w[16];  if (st_idle_rep2[23]) b_n2_c[16] <= b_n2_w[16];
+		if (st_idle_rep[40])  b_neg_r[7:0]  <= b_neg_w_bus[7:0];
+		if (st_idle_rep[42])  b_neg_r[16:8] <= b_neg_w_bus[16:8];
+
+		if (st_idle_rep[43]) dd[7:0]     <= b[7:0]   ^ ({8{st_idle_rep[85] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[66]) dd[15:8]    <= b[15:8]  ^ ({8{st_idle_rep[86] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[44]) dd[23:16]   <= b[23:16] ^ ({8{st_idle_rep[87] && d_signed && b[31]}} & neg_b_mask[23:16]);
+		if (st_idle_rep[67]) dd[31:24]   <= b[31:24] ^ ({8{st_idle_rep[88] && d_signed && b[31]}} & neg_b_mask[31:24]);
+		if (st_idle_rep[45]) dd_n[7:0]   <= ~(b[7:0]   ^ ({8{st_idle_rep[89] && d_signed && b[31]}} & neg_b_mask[7:0]));
+		if (st_idle_rep[68]) dd_n[15:8]  <= ~(b[15:8]  ^ ({8{st_idle_rep[90] && d_signed && b[31]}} & neg_b_mask[15:8]));
+		if (st_idle_rep[46]) dd_n[23:16] <= ~(b[23:16] ^ ({8{st_idle_rep[91] && d_signed && b[31]}} & neg_b_mask[23:16]));
+		if (st_idle_rep[69]) dd_n[31:24] <= ~(b[31:24] ^ ({8{st_idle_rep[92] && d_signed && b[31]}} & neg_b_mask[31:24]));
+		if (st_idle_rep[47]) dd_cmp0[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[93] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[70]) dd_cmp0[15:8] <= b[15:8] ^ ({8{st_idle_rep[96] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[48]) dd_cmp1[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[94] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[71]) dd_cmp1[15:8] <= b[15:8] ^ ({8{st_idle_rep[97] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[49]) dd_cmp2[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[95] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[72]) dd_cmp2[15:8] <= b[15:8] ^ ({8{st_idle_rep[98] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[50]) dd_cmp3[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[75] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[73]) dd_cmp3[15:8] <= b[15:8] ^ ({8{st_idle_rep[99] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[51]) dd_cmp4[7:0]  <= b[7:0]  ^ ({8{st_idle_rep[76] && d_signed && b[31]}} & neg_b_mask[7:0]);
+		if (st_idle_rep[74]) dd_cmp4[15:8] <= b[15:8] ^ ({8{st_idle_rep[100] && d_signed && b[31]}} & neg_b_mask[15:8]);
+		if (st_idle_rep[52]) a_r[7:0]   <= a[7:0];  if (st_idle_rep2[16]) a_r[15:8]  <= a[15:8];
+		if (st_idle_rep[53]) a_r[23:16] <= a[23:16]; if (st_idle_rep2[17]) a_r[31:24] <= a[31:24];
+
+		if (st_idle_rep[61]) dq[7:0]   <= a[7:0]   ^ ({8{st_idle_rep[77] && d_signed && a[31]}} & neg_a_mask[7:0]);  else if (st_div_rep[0]) dq[7:0]   <= {dq[6:0], take};
+		if (st_idle_rep[62]) dq[15:8]  <= a[15:8]  ^ ({8{st_idle_rep[78] && d_signed && a[31]}} & neg_a_mask[15:8]);  else if (st_div_rep[6]) dq[15:8]  <= dq[14:7];
+		if (st_idle_rep[63]) dq[23:16] <= a[23:16] ^ ({8{st_idle_rep[79] && d_signed && a[31]}} & neg_a_mask[23:16]); else if (st_div_rep[1]) dq[23:16] <= dq[22:15];
+		if (st_idle_rep[77]) dq[31:24] <= a[31:24] ^ ({8{st_idle_rep[89] && d_signed && a[31]}} & neg_a_mask[31:24]); else if (st_div_rep[7]) dq[31:24] <= dq[30:23];
+		if (st_idle_rep[78]) dr[7:0]   <= 8'd0; else if (st_div_rep[2]) dr[7:0]   <= dr_step[7:0];
+		if (st_idle_rep[79]) dr[15:8]  <= 8'd0; else if (st_div_rep[2]) dr[15:8]  <= dr_step[15:8];
+		if (st_idle_rep[80]) dr[23:16] <= 8'd0; else if (st_div_rep[3]) dr[23:16] <= dr_step[23:16];
+		if (st_idle_rep[81]) dr[31:24] <= 8'd0; else if (st_div_rep[3]) dr[31:24] <= dr_step[31:24];
+		if (st_idle_rep[82]) dr[32]    <= 1'b0; else if (st_div_rep[4]) dr[32]    <= dr_step[32];
+	end
+
+	always @(posedge clk or negedge rst_n_l2[14]) if (!rst_n_l2[14]) y_lo_r <= 16'd0; else begin
+		if (y_mul_en_rep[0])      y_lo_r[3:0]   <= op_lo_r[0] ? m_lo_w[3:0]   : m_hi_w[3:0];
+		else if (y_div_en_rep[0]) y_lo_r[3:0]   <= dzero_r[0] ? (op_r1_q[0] ? a_r[3:0]   : 4'hF) : div_res[3:0];
+		if (y_mul_en_rep[1])      y_lo_r[7:4]   <= op_lo_r[0] ? m_lo_w[7:4]   : m_hi_w[7:4];
+		else if (y_div_en_rep[1]) y_lo_r[7:4]   <= dzero_r[0] ? (op_r1_q[0] ? a_r[7:4]   : 4'hF) : div_res[7:4];
+		if (y_mul_en_rep[2])      y_lo_r[11:8]  <= op_lo_r[1] ? m_lo_w[11:8]  : m_hi_w[11:8];
+		else if (y_div_en_rep[2]) y_lo_r[11:8]  <= dzero_r[1] ? (op_r1_q[1] ? a_r[11:8]  : 4'hF) : div_res[11:8];
+		if (y_mul_en_rep[3])      y_lo_r[15:12] <= op_lo_r[1] ? m_lo_w[15:12] : m_hi_w[15:12];
+		else if (y_div_en_rep[3]) y_lo_r[15:12] <= dzero_r[1] ? (op_r1_q[1] ? a_r[15:12] : 4'hF) : div_res[15:12];
+	end
+	always @(posedge clk or negedge rst_n_l2[15]) if (!rst_n_l2[15]) y_hi_r <= 16'd0; else begin
+		if (y_mul_en_rep[4])      y_hi_r[3:0]   <= op_lo_r[2] ? m_lo_w_hi[19:16] : m_hi_w[19:16];
+		else if (y_div_en_rep[4]) y_hi_r[3:0]   <= dzero_r[2] ? (op_r1_q[2] ? a_r[19:16] : 4'hF) : div_res[19:16];
+		if (y_mul_en_rep[5])      y_hi_r[7:4]   <= op_lo_r[2] ? m_lo_w_hi[23:20] : m_hi_w[23:20];
+		else if (y_div_en_rep[5]) y_hi_r[7:4]   <= dzero_r[2] ? (op_r1_q[2] ? a_r[23:20] : 4'hF) : div_res[23:20];
+		if (y_mul_en_rep[6])      y_hi_r[11:8]  <= op_lo_r[3] ? m_lo_w_hi[27:24] : m_hi_w[27:24];
+		else if (y_div_en_rep[6]) y_hi_r[11:8]  <= dzero_r[3] ? (op_r1_q[3] ? a_r[27:24] : 4'hF) : div_res[27:24];
+		if (y_mul_en_rep[7])      y_hi_r[15:12] <= op_lo_r[3] ? m_lo_w_hi[31:28] : m_hi_w[31:28];
+		else if (y_div_en_rep[7]) y_hi_r[15:12] <= dzero_r[3] ? (op_r1_q[3] ? a_r[31:28] : 4'hF) : div_res[31:28];
 	end
 
 	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, m_hi0_w[32], m_hi1_w[32], m_lo_w[32:16], m_lo_w_hi[32], m_lo_w_hi[15:0], m_s_r[31:16], m_c_r[31:16], b_neg_r[16], dd[31:16], sub_lo[16], dd_sub_inv};

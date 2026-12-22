@@ -102,7 +102,17 @@ module atg_blt_acc #(
 				assign ci_w = c_q[gn-1];
 			end
 			wire [3:0] op_b = {4{en_m}} & ms_pipe[gn][gn*4 +: 4];
-			am_add #(.W(4)) u_add_n (.a(r_q[gn*4 +: 4]), .b(op_b), .ci(ci_w), .s(sum_n[gn]), .co(c_w[gn]));
+			if (gn == 7) begin : g_nib7_fast
+				wire [1:0] s7_lo, s7_hi0, s7_hi1;
+				wire c7_lo, c7_hi0, c7_hi1;
+				am_add #(.W(2)) u_add_n7_lo  (.a(r_q[29:28]), .b(op_b[1:0]), .ci(ci_w), .s(s7_lo),  .co(c7_lo));
+				am_add #(.W(2)) u_add_n7_hi0 (.a(r_q[31:30]), .b(op_b[3:2]), .ci(1'b0), .s(s7_hi0), .co(c7_hi0));
+				am_add #(.W(2)) u_add_n7_hi1 (.a(r_q[31:30]), .b(op_b[3:2]), .ci(1'b1), .s(s7_hi1), .co(c7_hi1));
+				assign sum_n[7] = {c7_lo ? s7_hi1 : s7_hi0, s7_lo};
+				assign c_w[7]   = c7_lo ? c7_hi1 : c7_hi0;
+			end else begin : g_nib_4
+				am_add #(.W(4)) u_add_n (.a(r_q[gn*4 +: 4]), .b(op_b), .ci(ci_w), .s(sum_n[gn]), .co(c_w[gn]));
+			end
 		end
 	endgenerate
 

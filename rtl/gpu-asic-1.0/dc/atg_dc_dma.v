@@ -348,34 +348,48 @@ module atg_dc_dma #(
 	assign rq_co_unused[9]  = 1'b0;
 	assign rq_co_unused[10] = 1'b0;
 
-	/* 2-cycle pipelined 8-bit carry-select adder for rq_next_row_r = rq_row_line + f_stride. */
-	wire [7:0] nrow_b0, nrow_b1_0, nrow_b1_1, nrow_b2;
+	/* 2-cycle pipelined carry-select adder for rq_next_row_r = rq_row_line + f_stride. */
+	wire [3:0] nrow_n0, nrow_n1_0, nrow_n1_1;
+	wire [7:0] nrow_b1_0, nrow_b1_1, nrow_b2;
 	wire [AW-25:0] nrow_b3_0, nrow_b3_1;
-	wire nrow_c8, nrow_c16_0, nrow_c16_1, nrow_c24;
+	wire nrow_c4, nrow_c8_0, nrow_c8_1, nrow_c16_0, nrow_c16_1, nrow_c24;
 	wire [1:0] nrow_hi_co_un;
-	am_add #(.W(8)) a_nrow_0   (.a(rq_row_line[7:0]),     .b(f_stride[7:0]),     .ci(1'b0),       .s(nrow_b0),   .co(nrow_c8));
-	am_add #(.W(8)) a_nrow_1_0 (.a(rq_row_line[15:8]),    .b(f_stride[15:8]),    .ci(1'b0),       .s(nrow_b1_0), .co(nrow_c16_0));
-	am_add #(.W(8)) a_nrow_1_1 (.a(rq_row_line[15:8]),    .b(f_stride[15:8]),    .ci(1'b1),       .s(nrow_b1_1), .co(nrow_c16_1));
-	am_add #(.W(8)) a_nrow_2   (.a(rq_row_line[23:16]),   .b(f_stride[23:16]),   .ci(nrow_c16_q), .s(nrow_b2),   .co(nrow_c24));
+	am_add #(.W(4)) a_nrow_0a   (.a(rq_row_line[3:0]),   .b(f_stride[3:0]),   .ci(1'b0),       .s(nrow_n0),   .co(nrow_c4));
+	am_add #(.W(4)) a_nrow_0b_0 (.a(rq_row_line[7:4]),   .b(f_stride[7:4]),   .ci(1'b0),       .s(nrow_n1_0), .co(nrow_c8_0));
+	am_add #(.W(4)) a_nrow_0b_1 (.a(rq_row_line[7:4]),   .b(f_stride[7:4]),   .ci(1'b1),       .s(nrow_n1_1), .co(nrow_c8_1));
+	am_add #(.W(8)) a_nrow_1_0  (.a(rq_row_line[15:8]),  .b(f_stride[15:8]),  .ci(1'b0),       .s(nrow_b1_0), .co(nrow_c16_0));
+	am_add #(.W(8)) a_nrow_1_1  (.a(rq_row_line[15:8]),  .b(f_stride[15:8]),  .ci(1'b1),       .s(nrow_b1_1), .co(nrow_c16_1));
+	am_add #(.W(8)) a_nrow_2    (.a(rq_row_line[23:16]), .b(f_stride[23:16]), .ci(nrow_c16_q), .s(nrow_b2),   .co(nrow_c24));
 	am_add #(.W(AW-24)) a_nrow_3_0 (.a(rq_row_line[AW-1:24]), .b(f_stride[AW-1:24]), .ci(1'b0), .s(nrow_b3_0), .co(nrow_hi_co_un[0]));
 	am_add #(.W(AW-24)) a_nrow_3_1 (.a(rq_row_line[AW-1:24]), .b(f_stride[AW-1:24]), .ci(1'b1), .s(nrow_b3_1), .co(nrow_hi_co_un[1]));
-	wire [15:0] nrow_lo_w = {nrow_c8 ? nrow_b1_1 : nrow_b1_0, nrow_b0};
-	wire nrow_c16_w = nrow_c8 ? nrow_c16_1 : nrow_c16_0;
+	wire nrow_c8 = nrow_c4 ? nrow_c8_1 : nrow_c8_0;
+	wire [15:0] nrow_lo_w = {
+		nrow_c8 ? nrow_b1_1 : nrow_b1_0,
+		nrow_c4 ? nrow_n1_1 : nrow_n1_0,
+		nrow_n0
+	};
+	wire nrow_c16_0_cmp = (rq_row_line[15:8] >  ~f_stride[15:8]);
+	wire nrow_c16_1_cmp = (rq_row_line[15:8] >= ~f_stride[15:8]);
+	wire nrow_c16_w = nrow_c8 ? nrow_c16_1_cmp : nrow_c16_0_cmp;
 	wire [AW-1:16] nrow_hi_w = {nrow_c24 ? nrow_b3_1 : nrow_b3_0, nrow_b2};
 
-	/* 8-bit chunks for AW-bit rq_cur increment (<= 10 cmos3). */
-	wire [7:0] cur_b0, cur_b1, cur_b2;
+	/* 8-bit/4-bit chunks for AW-bit rq_cur increment (<= 10 cmos3). */
+	wire [7:0] cur_b0, cur_b2;
+	wire [3:0] cur_b1_lo, cur_b1_hi;
 	wire [AW-25:0] cur_b3;
-	wire [2:0] cur_co_unused;
-	am_add #(.W(8))     a_cur_0 (.a(rq_cur[7:0]),     .b(8'd0),            .ci(1'b1), .s(cur_b0), .co(cur_co_unused[0]));
-	am_add #(.W(8))     a_cur_1 (.a(rq_cur[15:8]),    .b(8'd0),            .ci(1'b1), .s(cur_b1), .co(cur_co_unused[1]));
-	am_add #(.W(8))     a_cur_2 (.a(rq_cur[23:16]),   .b(8'd0),            .ci(1'b1), .s(cur_b2), .co(cur_co_unused[2]));
-	am_add #(.W(AW-24)) a_cur_3 (.a(rq_cur[AW-1:24]), .b({(AW-24){1'b0}}), .ci(1'b1), .s(cur_b3), .co(rq_co_unused[11]));
-	wire cur_g0 = &rq_cur[7:0];
-	wire cur_g1 = &rq_cur[15:8];
-	wire cur_g2 = &rq_cur[23:16];
-	wire cur_a1 = cur_g0 && cur_g1;
-	wire cur_a2 = cur_a1 && cur_g2;
+	wire [3:0] cur_co_unused;
+	am_add #(.W(8))     a_cur_0   (.a(rq_cur[7:0]),     .b(8'd0),            .ci(1'b1), .s(cur_b0),    .co(cur_co_unused[0]));
+	am_add #(.W(4))     a_cur_1a  (.a(rq_cur[11:8]),    .b(4'd0),            .ci(1'b1), .s(cur_b1_lo), .co(cur_co_unused[1]));
+	am_add #(.W(4))     a_cur_1b  (.a(rq_cur[15:12]),   .b(4'd0),            .ci(1'b1), .s(cur_b1_hi), .co(cur_co_unused[3]));
+	am_add #(.W(8))     a_cur_2   (.a(rq_cur[23:16]),   .b(8'd0),            .ci(1'b1), .s(cur_b2),    .co(cur_co_unused[2]));
+	am_add #(.W(AW-24)) a_cur_3   (.a(rq_cur[AW-1:24]), .b({(AW-24){1'b0}}), .ci(1'b1), .s(cur_b3),    .co(rq_co_unused[11]));
+	wire cur_g0  = &rq_cur[7:0];
+	wire cur_g1a = &rq_cur[11:8];
+	wire cur_g1  = cur_g1a && (&rq_cur[15:12]);
+	wire cur_g2  = &rq_cur[23:16];
+	wire cur_a1  = cur_g0 && cur_g1;
+	wire cur_a2  = cur_a1 && cur_g2;
+	wire [7:0] cur_b1 = {cur_g1a ? cur_b1_hi : rq_cur[15:12], cur_b1_lo};
 	assign rq_cur_inc = {
 		cur_a2 ? cur_b3 : rq_cur[AW-1:24],
 		cur_a1 ? cur_b2 : rq_cur[23:16],
@@ -383,7 +397,7 @@ module atg_dc_dma #(
 		cur_b0
 	};
 	assign rq_co_unused[12] = &cur_co_unused;
-	assign rq_co_unused[13] = &nrow_hi_co_un;
+	assign rq_co_unused[13] = (&nrow_hi_co_un) ^ nrow_c16_0 ^ nrow_c16_1;
 
 	wire k_is_nl = k_is_nl_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg k_is_nl_a0, k_is_nl_a1, k_is_nl_a2, k_is_nl_a3, k_is_nl_b0, k_is_nl_b1, k_is_nl_b2, k_is_nl_c0, k_is_nl_c1, k_is_nl_d0, k_is_nl_d1;
@@ -823,7 +837,7 @@ module atg_dc_dma #(
 	wire keep_in_ksrc = rsp_read && rsp_tag[3:0] == epoch_b && !abort_rsp_in;
 	(* keep = "true", equivalent_register_removal = "no" *) reg rsp_keep_ctl;
 	localparam NUM_K_GRPS = NUM_L_SLICES * 4;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NUM_K_GRPS-1:0] rsp_keep_grp;
+	wire [NUM_K_GRPS-1:0] rsp_keep_grp;
 	wire [NUM_L_SLICES-1:0] rsp_err_grp = {NUM_L_SLICES{1'b0}};
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] keep_in_k;
 	(* keep = "true", equivalent_register_removal = "no" *) reg keep_in_b;
@@ -874,12 +888,14 @@ module atg_dc_dma #(
 	generate
 		for (gk = 0; gk < 8; gk = gk + 1) begin : g_rkgrp
 			localparam integer K_LO = gk * (NUM_K_GRPS / 8);
+			(* keep = "true", equivalent_register_removal = "no" *) reg [(NUM_K_GRPS / 8)-1:0] rsp_keep_grp_b;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)
-					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){1'b0}};
+					rsp_keep_grp_b <= {(NUM_K_GRPS / 8){1'b0}};
 				else
-					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){keep_in_k[gk]}};
+					rsp_keep_grp_b <= {(NUM_K_GRPS / 8){keep_in_k[gk]}};
 			end
+			assign rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] = rsp_keep_grp_b;
 		end
 	endgenerate
 	always @(posedge clk) begin
@@ -1340,11 +1356,19 @@ module atg_dc_dma #(
 	am_add #(.W(8)) a_wp1_h (.a(words_acc[31:24]), .b(8'd0), .ci(1'b1), .s(words_p1_hi), .co(words_co_unused[5]));
 	assign scan_words_hi_p1 = {(&words_acc[23:16]) ? words_p1_hi : words_acc[31:24], words_p1_lo};
 
-	wire [7:0] up_x_lo_inc, up_x_hi_inc;
+	wire [3:0] up_x_n0, up_x_n1, up_x_n2, up_x_n3;
+	wire [3:0] ux_co_un;
 	am_add #(.W(16)) a_urow (.a(up_row),     .b(16'd0), .ci(1'b1), .s(up_row_inc),  .co(acc_co_unused[0]));
-	am_add #(.W(8))  a_ux_l (.a(up_x[7:0]),  .b(8'd0),  .ci(1'b1), .s(up_x_lo_inc), .co(acc_co_unused[1]));
-	am_add #(.W(8))  a_ux_h (.a(up_x[15:8]), .b(8'd0),  .ci(1'b1), .s(up_x_hi_inc), .co(acc_co_unused[3]));
-	assign up_x_inc = {(&up_x[7:0]) ? up_x_hi_inc : up_x[15:8], up_x_lo_inc};
+	am_add #(.W(4))  a_ux_n0 (.a(up_x[3:0]),   .b(4'd0), .ci(1'b1), .s(up_x_n0), .co(ux_co_un[0]));
+	am_add #(.W(4))  a_ux_n1 (.a(up_x[7:4]),   .b(4'd0), .ci(1'b1), .s(up_x_n1), .co(ux_co_un[1]));
+	am_add #(.W(4))  a_ux_n2 (.a(up_x[11:8]),  .b(4'd0), .ci(1'b1), .s(up_x_n2), .co(ux_co_un[2]));
+	am_add #(.W(4))  a_ux_n3 (.a(up_x[15:12]), .b(4'd0), .ci(1'b1), .s(up_x_n3), .co(ux_co_un[3]));
+	wire ux_c4  = &up_x[3:0];
+	wire ux_c8  = ux_c4 && (&up_x[7:4]);
+	wire ux_c12 = ux_c8 && (&up_x[11:8]);
+	assign up_x_inc = {ux_c12 ? up_x_n3 : up_x[15:12], ux_c8 ? up_x_n2 : up_x[11:8], ux_c4 ? up_x_n1 : up_x[7:4], up_x_n0};
+	assign acc_co_unused[1] = ux_co_un[0] ^ ux_co_un[1];
+	assign acc_co_unused[3] = ux_co_un[2] ^ ux_co_un[3];
 	am_add #(.W(6))  a_uidx (.a(up_idx),     .b(6'd0),  .ci(1'b1), .s(up_idx_inc),  .co(acc_co_unused[2]));
 	wire [5:0] up_idx_inc_b;
 	wire uidxb_co_un;

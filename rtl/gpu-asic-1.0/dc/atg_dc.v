@@ -125,12 +125,77 @@ module atg_dc #(
 	wire [11:0] p_line;
 	wire [2:0] g_toggles;
 	reg [2:0] g_toggles_q;
-	(* keep = "true" *) wire rst_high = !rst_n;
-	(* keep = "true" *) wire prst_high = !prst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rst_s0_q;
+	wire [31:0] rst_s1_q;
+	always @(posedge clk_g or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
+	genvar gr_dc;
+	generate
+		for (gr_dc = 0; gr_dc < 32; gr_dc = gr_dc + 1) begin : g_dc_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_dc / 4];
+			(* keep = "true", equivalent_register_removal = "no" *) reg rst_s1_bit;
+			always @(posedge clk_g or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_bit <= 1'b0;
+				else
+					rst_s1_bit <= 1'b1;
+			end
+			assign rst_s1_q[gr_dc] = rst_s1_bit;
+		end
+	endgenerate
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] prst_s0_q;
+	wire [31:0] prst_s1_q;
+	always @(posedge p_clk or negedge prst_n) begin
+		if (!prst_n)
+			prst_s0_q <= 8'd0;
+		else
+			prst_s0_q <= 8'hFF;
+	end
+	generate
+		for (gr_dc = 0; gr_dc < 32; gr_dc = gr_dc + 1) begin : g_dc_prst_s1
+			wire prst_s0_w = prst_s0_q[gr_dc / 4];
+			(* keep = "true", equivalent_register_removal = "no" *) reg prst_s1_bit;
+			always @(posedge p_clk or negedge prst_s0_w) begin
+				if (!prst_s0_w)
+					prst_s1_bit <= 1'b0;
+				else
+					prst_s1_bit <= 1'b1;
+			end
+			assign prst_s1_q[gr_dc] = prst_s1_bit;
+		end
+	endgenerate
+
+	(* keep = "true" *) wire rst_high = !rst_s1_q[10];
 	wire enable_cur, enable_dma, dc_reset_cur, dc_reset_mode;
-	(* keep = "true" *) wire dc_rst_high = !rst_n || dc_reset_mode;
-	wire dc_rst_n = !dc_rst_high;
-	wire g_rst_n = dc_rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] g_rst_s0_q;
+	wire [15:0] g_rst_s1_q;
+	always @(posedge clk_g or negedge rst_s0_q[7]) begin
+		if (!rst_s0_q[7])
+			g_rst_s0_q <= 4'd0;
+		else if (dc_reset_mode)
+			g_rst_s0_q <= 4'd0;
+		else
+			g_rst_s0_q <= 4'hF;
+	end
+	generate
+		for (gr_dc = 0; gr_dc < 16; gr_dc = gr_dc + 1) begin : g_dc_grst_s1
+			wire grst_s0_w = g_rst_s0_q[gr_dc / 4];
+			(* keep = "true", equivalent_register_removal = "no" *) reg grst_s1_bit;
+			always @(posedge clk_g or negedge grst_s0_w) begin
+				if (!grst_s0_w)
+					grst_s1_bit <= 1'b0;
+				else
+					grst_s1_bit <= 1'b1;
+			end
+			assign g_rst_s1_q[gr_dc] = grst_s1_bit;
+		end
+	endgenerate
+	wire g_rst_n = g_rst_s1_q[0];
 	wire [31:0] regs_rdata, mode_rdata;
 	wire connected;
 	wire [31:0] cur_pos, cursor_base;
@@ -160,10 +225,10 @@ module atg_dc #(
 	(* max_fanout = 16 *) wire p_hdr_en, p_vrr_en, p_flip_ready, p_plane2_en;
 	generate
 	if (FIXED_VGA == 0) begin : g_wsi_sync
-		am_sync sync_hdr (.clk(p_clk), .rst_n(prst_n), .d(hdr_en), .q(p_hdr_en));
-		am_sync sync_vrr (.clk(p_clk), .rst_n(prst_n), .d(vrr_en), .q(p_vrr_en));
-		am_sync sync_fr  (.clk(p_clk), .rst_n(prst_n), .d(flip_ready), .q(p_flip_ready));
-		am_sync sync_p2  (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en));
+		am_sync sync_hdr (.clk(p_clk), .rst_n(prst_s1_q[0]), .d(hdr_en), .q(p_hdr_en));
+		am_sync sync_vrr (.clk(p_clk), .rst_n(prst_s1_q[1]), .d(vrr_en), .q(p_vrr_en));
+		am_sync sync_fr  (.clk(p_clk), .rst_n(prst_s1_q[2]), .d(flip_ready), .q(p_flip_ready));
+		am_sync sync_p2  (.clk(p_clk), .rst_n(prst_s1_q[3]), .d(plane2_en), .q(p_plane2_en));
 	end else begin : g_wsi_fixed
 		/* FIXED_VGA: no HDR, VRR or plane 2 (atg_dc_regs holds them 0). */
 		assign p_hdr_en = 1'b0;
@@ -174,12 +239,12 @@ module atg_dc #(
 	end
 	endgenerate
 	wire p_plane2_en_hr0, p_plane2_en_hr1, p_plane2_en_hg0, p_plane2_en_hg1, p_plane2_en_hb0, p_plane2_en_hb1;
-	am_sync sync_p2_hr0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr0));
-	am_sync sync_p2_hr1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hr1));
-	am_sync sync_p2_hg0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hg0));
-	am_sync sync_p2_hg1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hg1));
-	am_sync sync_p2_hb0 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb0));
-	am_sync sync_p2_hb1 (.clk(p_clk), .rst_n(prst_n), .d(plane2_en), .q(p_plane2_en_hb1));
+	am_sync sync_p2_hr0 (.clk(p_clk), .rst_n(prst_s1_q[4]), .d(plane2_en), .q(p_plane2_en_hr0));
+	am_sync sync_p2_hr1 (.clk(p_clk), .rst_n(prst_s1_q[5]), .d(plane2_en), .q(p_plane2_en_hr1));
+	am_sync sync_p2_hg0 (.clk(p_clk), .rst_n(prst_s1_q[6]), .d(plane2_en), .q(p_plane2_en_hg0));
+	am_sync sync_p2_hg1 (.clk(p_clk), .rst_n(prst_s1_q[7]), .d(plane2_en), .q(p_plane2_en_hg1));
+	am_sync sync_p2_hb0 (.clk(p_clk), .rst_n(prst_s1_q[8]), .d(plane2_en), .q(p_plane2_en_hb0));
+	am_sync sync_p2_hb1 (.clk(p_clk), .rst_n(prst_s1_q[9]), .d(plane2_en), .q(p_plane2_en_hb1));
 
 	/* pclk → gclk events as toggles (am_sync), edges here. */
 	am_sync #(.W(3)) sync_ev (
@@ -196,8 +261,8 @@ module atg_dc #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:1] g_ev_regs;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_dma;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] g_ev_cursor;
-	always @(posedge clk_g or posedge dc_rst_high) begin
-		if (dc_rst_high) begin
+	always @(posedge clk_g or negedge g_rst_s1_q[7]) begin
+		if (!g_rst_s1_q[7]) begin
 			g_ev <= 3'd0;
 			g_ev_regs <= 2'd0;
 			g_ev_dma <= 3'd0;
@@ -214,13 +279,35 @@ module atg_dc #(
 	 * sides of the pixel FIFO are reset together (am_afifo's rule). */
 	wire p_dc_reset;
 	(* max_fanout = 16 *) wire p_enable;
-	am_sync sync_en (.clk(p_clk), .rst_n(prst_n), .d(enable_b), .q(p_enable));
-	am_sync sync_rst (.clk(p_clk), .rst_n(prst_n), .d(dc_reset), .q(p_dc_reset));
+	am_sync sync_en (.clk(p_clk), .rst_n(prst_s1_q[10]), .d(enable_b), .q(p_enable));
+	am_sync sync_rst (.clk(p_clk), .rst_n(prst_s1_q[11]), .d(dc_reset), .q(p_dc_reset));
 	(* max_fanout = 16 *) reg p_enable_q;
 	always @(posedge p_clk)
 		p_enable_q <= p_enable;
-	(* keep = "true" *) wire p_rst_high = !prst_n || p_dc_reset;
-	wire p_rst_n = !p_rst_high;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] p_rst_s0_q;
+	wire [15:0] p_rst_s1_q;
+	always @(posedge p_clk or negedge prst_s0_q[7]) begin
+		if (!prst_s0_q[7])
+			p_rst_s0_q <= 4'd0;
+		else if (p_dc_reset)
+			p_rst_s0_q <= 4'd0;
+		else
+			p_rst_s0_q <= 4'hF;
+	end
+	generate
+		for (gr_dc = 0; gr_dc < 16; gr_dc = gr_dc + 1) begin : g_dc_prst_dc_s1
+			wire prst_dc_s0_w = p_rst_s0_q[gr_dc / 4];
+			(* keep = "true", equivalent_register_removal = "no" *) reg prst_dc_s1_bit;
+			always @(posedge p_clk or negedge prst_dc_s0_w) begin
+				if (!prst_dc_s0_w)
+					prst_dc_s1_bit <= 1'b0;
+				else
+					prst_dc_s1_bit <= 1'b1;
+			end
+			assign p_rst_s1_q[gr_dc] = prst_dc_s1_bit;
+		end
+	endgenerate
+	wire p_rst_n = p_rst_s1_q[0];
 
 	/* The current line, approximate (status only). */
 	wire [11:0] g_line;
@@ -289,7 +376,7 @@ module atg_dc #(
 
 	wire m_req_v_l0, m_req_v_l1, m_req_v_l2, m_req_v_l3, m_req_v_tag, m_req_v_ctl;
 	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .FIXED_VGA(FIXED_VGA)) dma (
-		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
+		.clk(clk_g), .rst_n(rst_s1_q[2]), .clear(dc_reset),
 		.enable(enable_dma), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
 		.fb_size(fb_size), .format(format_dma),
 		.px_valid(dma_px_valid), .px_ready(dma_px_ready), .px_data(dma_px_data),
@@ -315,7 +402,7 @@ module atg_dc #(
 		wire [LINE_BYTES*8-1:0] mux_rsp_rdata;
 
 		atg_dc_cursor #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) cursor (
-			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_cur), .enable(enable_cur), .format(format_cursor),
+			.clk(clk_g), .rst_n(rst_s1_q[3]), .dc_reset(dc_reset_cur), .enable(enable_cur), .format(format_cursor),
 			.frame_start(g_ev_cursor[0]), .dma_done(dma_done), .fb_width(fb_size_cur_w),
 			.i_valid(dma_px_valid), .i_ready(dma_px_ready), .i_data(dma_px_data),
 			.o_valid(px_w_valid), .o_ready(px_w_ready), .o_data(px_w_data),
@@ -345,7 +432,7 @@ module atg_dc #(
 		wire arb_in_ready;
 		wire [DC_AW+8-1:0] arb_out_data;
 		am_skid #(.WIDTH(DC_AW + 8), .RST_DATA(1)) u_req_skid (
-			.clk(clk_g), .rst_n(rst_n_net),
+			.clk(clk_g), .rst_n(rst_s1_q[4]),
 			.in_valid(arb_in_valid), .in_ready(arb_in_ready),
 			.in_data({arb_in_tag, arb_in_line}),
 			.out_valid(req_valid), .out_ready(req_ready),
@@ -377,13 +464,11 @@ module atg_dc #(
 		wire px_skid_load_out = px_skid_buf_val ? px_w_ready : (dma_px_valid && (px_w_ready || !px_skid_out_val));
 		wire [31:0] px_skid_next_out = px_skid_buf_val ? px_skid_buf_dat : dma_px_data;
 
-		always @(posedge clk_g or negedge g_rst_n) begin
-			if (!g_rst_n) begin
+		always @(posedge clk_g or negedge g_rst_s1_q[2]) begin
+			if (!g_rst_s1_q[2]) begin
 				px_skid_in_rdy  <= 1'b1;
 				px_skid_out_val <= 1'b0;
-				px_skid_out_dat <= 32'd0;
 				px_skid_buf_val <= 1'b0;
-				px_skid_buf_dat <= 32'd0;
 			end else if (px_skid_clr) begin
 				px_skid_in_rdy  <= 1'b1;
 				px_skid_out_val <= 1'b0;
@@ -403,11 +488,31 @@ module atg_dc #(
 						px_skid_in_rdy  <= 1'b0;
 					end
 				end
-				if (px_skid_load_out)
-					px_skid_out_dat <= px_skid_next_out;
-				if (dma_px_valid && px_skid_in_rdy)
-					px_skid_buf_dat <= dma_px_data;
 			end
+		end
+		always @(posedge clk_g or negedge g_rst_s1_q[3]) begin
+			if (!g_rst_s1_q[3])
+				px_skid_out_dat[15:0] <= 16'd0;
+			else if (!px_skid_clr && px_skid_load_out)
+				px_skid_out_dat[15:0] <= px_skid_next_out[15:0];
+		end
+		always @(posedge clk_g or negedge g_rst_s1_q[4]) begin
+			if (!g_rst_s1_q[4])
+				px_skid_out_dat[31:16] <= 16'd0;
+			else if (!px_skid_clr && px_skid_load_out)
+				px_skid_out_dat[31:16] <= px_skid_next_out[31:16];
+		end
+		always @(posedge clk_g or negedge g_rst_s1_q[5]) begin
+			if (!g_rst_s1_q[5])
+				px_skid_buf_dat[15:0] <= 16'd0;
+			else if (!px_skid_clr && dma_px_valid && px_skid_in_rdy)
+				px_skid_buf_dat[15:0] <= dma_px_data[15:0];
+		end
+		always @(posedge clk_g or negedge g_rst_s1_q[6]) begin
+			if (!g_rst_s1_q[6])
+				px_skid_buf_dat[31:16] <= 16'd0;
+			else if (!px_skid_clr && dma_px_valid && px_skid_in_rdy)
+				px_skid_buf_dat[31:16] <= dma_px_data[31:16];
 		end
 		assign dma_px_ready = px_skid_in_rdy;
 		assign px_w_valid   = px_skid_out_val;
@@ -448,8 +553,8 @@ module atg_dc #(
 	localparam [FIFO_LOG2:0] WM_PANIC  = (20 * (1 << FIFO_LOG2)) / 100;
 
 	reg p_urgent, p_panic;
-	always @(posedge p_clk or posedge prst_high) begin
-		if (prst_high) begin
+	always @(posedge p_clk or negedge prst_s1_q[17]) begin
+		if (!prst_s1_q[17]) begin
 			p_urgent <= 1'b0;
 			p_panic  <= 1'b0;
 		end else begin
@@ -478,7 +583,7 @@ module atg_dc #(
 
 	wire [11:0] p_line_p2;
 	atg_dc_tgen #(.FIXED_VGA(FIXED_VGA)) tgen (
-		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
+		.clk(p_clk), .rst_n(p_rst_s1_q[1]), .enable(p_enable_q), .test_pattern(test_pattern || blank),
 		.format(format_tgen), .timing(timing),
 		.px_valid(px_r_valid),
 		.px_valid_vec(px_r_valid_vec),
@@ -497,7 +602,7 @@ module atg_dc #(
 		atg_dc_plane2 #(
 			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)
 		) u_plane2 (
-			.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q),
+			.clk(p_clk), .rst_n(p_rst_s1_q[2]), .enable(p_enable_q),
 			.plane_en(p_plane2_en),
 			.pos_x(plane2_pos_x), .pos_y(plane2_pos_y),
 			.width(plane2_width), .height(plane2_height),
@@ -528,7 +633,7 @@ module atg_dc #(
 		atg_dc_hdr #(
 			.CSC_ENABLE(1)
 		) u_hdr (
-			.pclk(p_clk), .prst_n(p_rst_n),
+			.pclk(p_clk), .prst_n(p_rst_s1_q[3]),
 			.hdr_en(p_hdr_en),
 			.in_r(hdr_in_r), .in_g(hdr_in_g), .in_b(hdr_in_b),
 			.out_r(hdr_out_r), .out_g(hdr_out_g), .out_b(hdr_out_b)
@@ -566,42 +671,71 @@ module atg_dc #(
 	end
 	endgenerate
 
-	(* equivalent_register_removal = "no" *) reg [23:0] final_rgb_tmds_r, final_rgb_px_r;
+	(* equivalent_register_removal = "no" *) reg [11:0] final_rgb_tmds_lo_r, final_rgb_tmds_hi_r;
+	(* equivalent_register_removal = "no" *) reg [11:0] final_rgb_px_lo_r, final_rgb_px_hi_r;
+	wire [23:0] final_rgb_tmds_r = {final_rgb_tmds_hi_r, final_rgb_tmds_lo_r};
+	wire [23:0] final_rgb_px_r   = {final_rgb_px_hi_r, final_rgb_px_lo_r};
 	(* equivalent_register_removal = "no" *) reg de_tmds_r, hs_tmds_r, vs_tmds_r;
 	(* equivalent_register_removal = "no" *) reg de_px_r, hs_px_r, vs_px_r;
-	always @(posedge p_clk or negedge prst_n) begin
-		if (!prst_n) begin
-			final_rgb_tmds_r <= 24'd0;
-			final_rgb_px_r   <= 24'd0;
-			de_tmds_r        <= 1'b0;
-			hs_tmds_r        <= 1'b0;
-			vs_tmds_r        <= 1'b0;
-			de_px_r          <= 1'b0;
-			hs_px_r          <= 1'b0;
-			vs_px_r          <= 1'b0;
+	always @(posedge p_clk or negedge prst_s1_q[12]) begin
+		if (!prst_s1_q[12])
+			final_rgb_tmds_lo_r <= 12'd0;
+		else if (p_dc_reset)
+			final_rgb_tmds_lo_r <= 12'd0;
+		else
+			final_rgb_tmds_lo_r <= final_rgb[11:0];
+	end
+	always @(posedge p_clk or negedge prst_s1_q[13]) begin
+		if (!prst_s1_q[13])
+			final_rgb_tmds_hi_r <= 12'd0;
+		else if (p_dc_reset)
+			final_rgb_tmds_hi_r <= 12'd0;
+		else
+			final_rgb_tmds_hi_r <= final_rgb[23:12];
+	end
+	always @(posedge p_clk or negedge prst_s1_q[14]) begin
+		if (!prst_s1_q[14])
+			final_rgb_px_lo_r <= 12'd0;
+		else if (p_dc_reset)
+			final_rgb_px_lo_r <= 12'd0;
+		else
+			final_rgb_px_lo_r <= final_rgb[11:0];
+	end
+	always @(posedge p_clk or negedge prst_s1_q[15]) begin
+		if (!prst_s1_q[15])
+			final_rgb_px_hi_r <= 12'd0;
+		else if (p_dc_reset)
+			final_rgb_px_hi_r <= 12'd0;
+		else
+			final_rgb_px_hi_r <= final_rgb[23:12];
+	end
+	always @(posedge p_clk or negedge prst_s1_q[16]) begin
+		if (!prst_s1_q[16]) begin
+			de_tmds_r <= 1'b0;
+			hs_tmds_r <= 1'b0;
+			vs_tmds_r <= 1'b0;
+			de_px_r   <= 1'b0;
+			hs_px_r   <= 1'b0;
+			vs_px_r   <= 1'b0;
 		end else if (p_dc_reset) begin
-			final_rgb_tmds_r <= 24'd0;
-			final_rgb_px_r   <= 24'd0;
-			de_tmds_r        <= 1'b0;
-			hs_tmds_r        <= 1'b0;
-			vs_tmds_r        <= 1'b0;
-			de_px_r          <= 1'b0;
-			hs_px_r          <= 1'b0;
-			vs_px_r          <= 1'b0;
+			de_tmds_r <= 1'b0;
+			hs_tmds_r <= 1'b0;
+			vs_tmds_r <= 1'b0;
+			de_px_r   <= 1'b0;
+			hs_px_r   <= 1'b0;
+			vs_px_r   <= 1'b0;
 		end else begin
-			final_rgb_tmds_r <= final_rgb;
-			final_rgb_px_r   <= final_rgb;
-			de_tmds_r        <= de;
-			hs_tmds_r        <= hs;
-			vs_tmds_r        <= vs;
-			de_px_r          <= de;
-			hs_px_r          <= hs;
-			vs_px_r          <= vs;
+			de_tmds_r <= de;
+			hs_tmds_r <= hs;
+			vs_tmds_r <= vs;
+			de_px_r   <= de;
+			hs_px_r   <= hs;
+			vs_px_r   <= vs;
 		end
 	end
 
 	atg_dc_tmds tmds_enc (
-		.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r), .tmds(tmds)
+		.clk(p_clk), .rst_n(p_rst_s1_q[4]), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r), .tmds(tmds)
 	);
 
 	/* The parallel output (KC705 ADV7511). */
@@ -610,7 +744,7 @@ module atg_dc #(
 		wire [15:0] ycc;
 
 		atg_dc_ycc ycc_enc (
-			.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_px_r), .de(de_px_r), .hs(hs_px_r), .vs(vs_px_r),
+			.clk(p_clk), .rst_n(p_rst_s1_q[5]), .rgb(final_rgb_px_r), .de(de_px_r), .hs(hs_px_r), .vs(vs_px_r),
 			.ycc(ycc), .ycc_de(px_de), .ycc_hs(px_hs), .ycc_vs(px_vs)
 		);
 		assign px_rgb = {8'd0, ycc};
@@ -625,7 +759,7 @@ module atg_dc #(
 	generate
 	if (HAS_I2C != 0) begin : g_i2c
 		atg_dc_i2c #(.CLK_DIV(I2C_CLK_DIV), .SCL_TIMEOUT_CYCLES(SCL_TIMEOUT_CYCLES)) i2c (
-			.clk(clk_g), .rst_n(g_rst_n), .i_we(i2c_we), .i_idx(i2c_idx), .i_ridx(i2c_ridx), .i_wdata(i2c_wdata),
+			.clk(clk_g), .rst_n(g_rst_s1_q[1]), .i_we(i2c_we), .i_idx(i2c_idx), .i_ridx(i2c_ridx), .i_wdata(i2c_wdata),
 			.i_rdata(i2c_rdata), .scl_t(scl_t), .scl_i(scl_i), .sda_t(sda_t), .sda_i(sda_i)
 		);
 	end else begin : g_no_i2c

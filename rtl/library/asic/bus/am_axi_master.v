@@ -253,9 +253,31 @@ module am_axi_master #(
 	assign m_arvalid = ar_skid_out_valid;
 	assign m_rready = 1'b1;
 
+	reg b_buf_valid;
+	reg [ID_W-1:0] b_buf_id;
+	reg b_buf_err;
+
 	wire r_done = m_rvalid && m_rlast;
-	assign m_bready = !r_done;
-	wire b_fire = m_bvalid && m_bready;
+	assign m_bready = !b_buf_valid;
+	wire b_hs = m_bvalid && m_bready;
+	wire b_svc = !r_done && (b_buf_valid || b_hs);
+	wire [ID_W-1:0] b_svc_id = b_buf_valid ? b_buf_id : b_id;
+	wire b_svc_err = b_buf_valid ? b_buf_err : m_bresp[1];
+	wire b_fire = b_svc;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			b_buf_valid <= 1'b0;
+			b_buf_id    <= {ID_W{1'b0}};
+			b_buf_err   <= 1'b0;
+		end else if (r_done && b_hs) begin
+			b_buf_valid <= 1'b1;
+			b_buf_id    <= b_id;
+			b_buf_err   <= m_bresp[1];
+		end else if (!r_done && b_buf_valid) begin
+			b_buf_valid <= 1'b0;
+		end
+	end
 
 	/* Per ID: the user FIFOs and the line being read (beat 0 lowest: the
 	 * beats so far are kept in the top of r_buf and shifted down as the
@@ -276,7 +298,7 @@ module am_axi_master #(
 				.clk(clk), .rst_n(rst_n),
 				.in_valid(wr_take_wq && q_id == GID), .in_ready(wq_rdy[g]),
 				.in_data(req_user), .in_key(req_key),
-				.out_valid(wq_out_valid), .out_ready(b_fire && b_id == GID),
+				.out_valid(wq_out_valid), .out_ready(b_fire && b_svc_id == GID),
 				.out_data(wq_user[g*UW +: UW]), .count(wq_count), .key(req_key),
 				.has(wq_has[g])
 			);
@@ -594,19 +616,19 @@ module am_axi_master #(
 			localparam integer HI = ((gru + 1) * RU_SLW > UW) ? (UW - 1) : ((gru + 1) * RU_SLW - 1);
 			localparam integer SW = HI - LO + 1;
 			wire r_d_u  = rd_pend_u[gru] && m_rvalid && m_rlast;
-			wire b_f_u  = m_bvalid && !r_d_u;
+			wire b_f_u  = (b_buf_valid || b_hs) && !r_d_u;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)
 					rsp_user[LO +: SW] <= {SW{1'b0}};
 				else if (r_d_u)
 					rsp_user[LO +: SW] <= rq_user[r_id*UW + LO +: SW];
 				else if (b_f_u)
-					rsp_user[LO +: SW] <= wq_user[b_id*UW + LO +: SW];
+					rsp_user[LO +: SW] <= wq_user[b_svc_id*UW + LO +: SW];
 			end
 		end
 	endgenerate
 	wire r_done_ctl = rd_pend_ctl && m_rvalid && m_rlast;
-	wire b_fire_ctl = m_bvalid && !r_done_ctl;
+	wire b_fire_ctl = (b_buf_valid || b_hs) && !r_done_ctl;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rsp_valid <= 1'b0;
@@ -619,7 +641,7 @@ module am_axi_master #(
 		end else if (b_fire_ctl) begin
 			rsp_valid <= 1'b1;
 			rsp_write <= 1'b1;
-			rsp_error <= m_bresp[1];
+			rsp_error <= b_svc_err;
 		end else begin
 			rsp_valid <= 1'b0;
 		end

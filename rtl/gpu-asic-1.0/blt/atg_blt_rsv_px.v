@@ -86,19 +86,49 @@ module atg_blt_rsv_px #(
 	localparam [LS:0] LB_V = LB;
 	/* verilator lint_on WIDTHTRUNC */
 
-	wire frst_n_raw = rst_n && !stop;
-	wire [7:0]  frst_inv_s0;
-	wire [63:0] frst_n_leaf;
-	genvar g_fr0, g_fr1;
-	generate
-		for (g_fr0 = 0; g_fr0 < 8; g_fr0 = g_fr0 + 1) begin : g_frst_s0
-			atg_blt_inv u_fr0 (.a(frst_n_raw), .y(frst_inv_s0[g_fr0]));
+	/* 2-level registered reset trees for frst_n (rst_n && !stop) and rst_n (FO <= 16). */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0]  frst_l1_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [255:0] frst_l2_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg         frst_favg_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0]  rst_l1_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [255:0] rst_l2_n;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			frst_l1_n <= 16'd0;
+			rst_l1_n  <= 16'd0;
+		end else begin
+			frst_l1_n <= {16{!stop}};
+			rst_l1_n  <= 16'hFFFF;
 		end
-		for (g_fr1 = 0; g_fr1 < 64; g_fr1 = g_fr1 + 1) begin : g_frst_s1
-			atg_blt_inv u_fr1 (.a(frst_inv_s0[g_fr1 / 8]), .y(frst_n_leaf[g_fr1]));
+	end
+	genvar g_fr2;
+	generate
+		for (g_fr2 = 0; g_fr2 < 256; g_fr2 = g_fr2 + 1) begin : g_frst_s2
+			if (g_fr2 == 255) begin : g_fr2_favg
+				always @(posedge clk or negedge frst_l1_n[15]) begin
+					if (!frst_l1_n[15])
+						frst_favg_n <= 1'b0;
+					else
+						frst_favg_n <= 1'b1;
+				end
+			end else begin : g_fr2_leaf
+				always @(posedge clk or negedge frst_l1_n[g_fr2 / 16]) begin
+					if (!frst_l1_n[g_fr2 / 16])
+						frst_l2_n[g_fr2] <= 1'b0;
+					else
+						frst_l2_n[g_fr2] <= 1'b1;
+				end
+			end
+			always @(posedge clk or negedge rst_l1_n[g_fr2 / 16]) begin
+				if (!rst_l1_n[g_fr2 / 16])
+					rst_l2_n[g_fr2] <= 1'b0;
+				else
+					rst_l2_n[g_fr2] <= 1'b1;
+			end
 		end
 	endgenerate
-	wire frst_n = frst_n_leaf[0];
+	wire frst_n = frst_l2_n[0];
 
 	/* The row descriptors (2-entry shift FIFO keeps rq_pop -> state depth <= 7 cmos3, FO <= 12). */
 	(* keep = "true", dont_touch = "true" *) reg [3:0] rq0_v_rep, rq1_v_rep;
@@ -132,8 +162,8 @@ module atg_blt_rsv_px #(
 			wire rq0_end3  = rq_pop_s2 ? (rq1_vd_rep[4*grqd+3] || rq_enq_v[grqd]) : (!rq0_v_rep[grqd] && rq_enq_v[grqd]);
 			wire rq1_end0  = !rq_pop_s  && rq0_v_rep[grqd] && rq_enq_v[grqd];
 			wire rq1_end1  = !rq_pop_s2 && rq0_v_rep[grqd] && rq_enq_v[grqd];
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[1 + grqd]) begin
+				if (!frst_l2_n[1 + grqd]) begin
 					rq0_v_rep[grqd]       <= 1'b0;
 					rq1_v_rep[grqd]       <= 1'b0;
 					rq1_vd_rep[4*grqd +: 4] <= 4'd0;
@@ -168,8 +198,8 @@ module atg_blt_rsv_px #(
 			end else begin : g_rqp_hi
 				assign rq_pop_p = rq_pop_sl[grqd];
 			end
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n)
+			always @(posedge clk or negedge frst_l2_n[5]) begin
+				if (!frst_l2_n[5])
 					rq_v_pop[grqd] <= 1'b0;
 				else if (rq_pop_p)
 					rq_v_pop[grqd] <= rq1_v_rep[grqd % 4] || rq_enq_v[grqd % 4];
@@ -182,8 +212,8 @@ module atg_blt_rsv_px #(
 	/* The source lines (1-cycle registered input stage isolates MC tree from lq.mem Check 4). */
 	reg ln_push_r;
 	reg [LBITS-1:0] ln_data_r;
-	always @(posedge clk or negedge frst_n) begin
-		if (!frst_n)
+	always @(posedge clk or negedge frst_l2_n[6]) begin
+		if (!frst_l2_n[6])
 			ln_push_r <= 1'b0;
 		else
 			ln_push_r <= ln_push;
@@ -201,7 +231,7 @@ module atg_blt_rsv_px #(
 
 	am_fifo #(.W(LBITS), .DEPTH_LOG2(DEPTH_LOG2)) lq (
 		.clk(clk),
-		.rst_n(frst_n),
+		.rst_n(frst_l2_n[0]),
 		.in_valid(ln_push_r),
 		.in_ready(lq_ready),
 		.in_data(ln_data_r),
@@ -218,8 +248,8 @@ module atg_blt_rsv_px #(
 	wire lq_in_fire  = ln_push_r && lq_ready;
 	wire lq_out_fire = lq_pop && lq_valid;
 	wire [DEPTH_LOG2:0] lq_cnt_next = (lq_in_fire == lq_out_fire) ? lq_cnt_r : (lq_in_fire ? lq_cnt_inc : lq_cnt_dec);
-	always @(posedge clk or negedge frst_n) begin
-		if (!frst_n)
+	always @(posedge clk or negedge frst_l2_n[6]) begin
+		if (!frst_l2_n[6])
 			lq_cnt_r <= {(DEPTH_LOG2 + 1){1'b0}};
 		else
 			lq_cnt_r <= lq_cnt_next;
@@ -911,10 +941,10 @@ module atg_blt_rsv_px #(
 			assign win_512 = win_align_out[511:0];
 		end
 	endgenerate
-	wire [511:0] win_512_m0 = {
+	wire [127:0] win_512_m0 = {
 		{2{win_512[63:48]}}, {2{win_512[47:32]}}, {2{win_512[31:16]}}, {2{win_512[15:0]}}
 	};
-	wire [511:0] win_512_m1 = {
+	wire [255:0] win_512_m1 = {
 		{2{win_512[127:96]}}, {2{win_512[95:64]}}, {2{win_512[63:32]}}, {2{win_512[31:0]}}
 	};
 	wire [511:0] win_512_m2 = {
@@ -1404,8 +1434,8 @@ module atg_blt_rsv_px #(
 	reg [2:0] fv_n;
 	reg [511:0] fv_in_s;
 
-	always @(posedge clk or negedge frst_n) begin
-		if (!frst_n) begin
+	always @(posedge clk or negedge frst_l2_n[7]) begin
+		if (!frst_l2_n[7]) begin
 			fv_start <= 1'b0;
 		end else begin
 			fv_start <= fire_t[11] && slow_t[11];
@@ -1418,13 +1448,32 @@ module atg_blt_rsv_px #(
 
 	always @(posedge clk) begin
 		fv_n <= r_n_tree[2:0];
-		fv_in_s <= win_512_eff;
+		fv_in_s <= win_512;
 		if (fv_start) fv_end_rep <= {2{fv_end_sum_w}};
 	end
 
+	wire [127:0] fv_in_s_m0 = {
+		{2{fv_in_s[63:48]}}, {2{fv_in_s[47:32]}}, {2{fv_in_s[31:16]}}, {2{fv_in_s[15:0]}}
+	};
+	wire [255:0] fv_in_s_m1 = {
+		{2{fv_in_s[127:96]}}, {2{fv_in_s[95:64]}}, {2{fv_in_s[63:32]}}, {2{fv_in_s[31:0]}}
+	};
+	wire [511:0] fv_in_s_m2 = {
+		{2{fv_in_s[255:192]}}, {2{fv_in_s[191:128]}}, {2{fv_in_s[127:64]}}, {2{fv_in_s[63:0]}}
+	};
+	wire [511:0] fv_in_s_m3 = {
+		{2{fv_in_s[255:128]}}, {2{fv_in_s[127:0]}}
+	};
+	wire [511:0] fv_in_s_m4 = {2{fv_in_s[255:0]}};
+	wire [511:0] fv_in_s_eff = !ms2 ? fv_in_s :
+		(psl_r == 3'd0) ? {384'd0, fv_in_s_m0[127:0]} :
+		(psl_r == 3'd1) ? {256'd0, fv_in_s_m1[255:0]} :
+		(psl_r == 3'd2) ? fv_in_s_m2 :
+		(psl_r == 3'd3) ? fv_in_s_m3 : fv_in_s_m4;
+
 	atg_blt_favg fv (
-		.clk(clk), .rst_n(frst_n_leaf[1]), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
-		.npx(fv_n), .in_s(fv_in_s), .o_valid(f_valid), .o_ready(1'b1), .out_p(favg)
+		.clk(clk), .rst_n(frst_favg_n), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
+		.npx(fv_n), .in_s(fv_in_s_eff), .o_valid(f_valid), .o_ready(1'b1), .out_p(favg)
 	);
 	wire is_last_group = r_last_group;
 	wire row_end = fire_ctrl && is_last_group;
@@ -2258,8 +2307,8 @@ module atg_blt_rsv_px #(
 	genvar gv;
 	generate
 		for (gv = 0; gv < 4; gv = gv + 1) begin : g_shad_r
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[10 + gv]) begin
+				if (!frst_l2_n[10 + gv]) begin
 					wr_valid_r[gv]  <= 1'b0;
 					wr_valid_r2[gv] <= 1'b0;
 					b_v_r[gv]       <= 1'b0;
@@ -2279,8 +2328,8 @@ module atg_blt_rsv_px #(
 			end
 		end
 		for (gv = 0; gv < 12; gv = gv + 1) begin : g_shad_t
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[14 + gv]) begin
+				if (!frst_l2_n[14 + gv]) begin
 					wr_valid_t[gv] <= 1'b0; wr_valid_xt[gv] <= 1'b0;
 					b_v_t[gv] <= 1'b0; b_v_xt[gv] <= 1'b0; a1_v_t[gv] <= 1'b0; a1_v_xt[gv] <= 1'b0;
 					a_v_t[gv] <= 1'b0; a_pend_t[gv] <= 1'b0; p2_v_t[gv] <= 1'b0; p1_v_t[gv] <= 1'b0; p0_v_t[gv] <= 1'b0; p_v_t[gv] <= 1'b0;
@@ -2315,8 +2364,8 @@ module atg_blt_rsv_px #(
 					a1_same_t_q[gv] <= a1_take_t[gv] ? eq_a_a1_c[gv] : (b_v_t[gv] && eq_a_b_c[gv]);
 			end
 			if (gv < 8) begin : g_vt8
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n) begin
+				always @(posedge clk or negedge frst_l2_n[26 + gv]) begin
+					if (!frst_l2_n[26 + gv]) begin
 						v0_t[gv] <= 1'b0; v1_t[gv] <= 1'b0;
 					end else begin
 						if (setup_v_sl[gv] || drop_both_sl[gv]) v0_t[gv] <= 1'b0;
@@ -2330,8 +2379,8 @@ module atg_blt_rsv_px #(
 			end
 		end
 		for (gv = 12; gv < 32; gv = gv + 1) begin : g_sv_t32
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[22 + gv]) begin
+				if (!frst_l2_n[22 + gv]) begin
 					p_v_t[gv] <= 1'b0; a_pend_t[gv] <= 1'b0;
 					active_t[gv] <= 1'b0; setup_v_t[gv] <= 1'b0; setup_v2_t[gv] <= 1'b0; setup_v3_t[gv] <= 1'b0;
 				end else begin
@@ -2347,16 +2396,16 @@ module atg_blt_rsv_px #(
 		end
 		for (gv = 0; gv < 52; gv = gv + 1) begin : g_sv_sl
 			localparam integer RQ_SV = (gv < 24) ? (gv / 2) : ((gv < 36) ? (16 + ((gv - 24) / 3)) : (12 + ((gv - 36) / 4)));
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[54 + (gv / 4)]) begin
+				if (!frst_l2_n[54 + (gv / 4)]) begin
 					setup_v_sl[gv] <= 1'b0;
 				end else begin
 					setup_v_sl[gv] <= rq_pop_sl[RQ_SV];
 				end
 			end
 			if (gv < 36) begin : g_sv2h
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[67 + (gv / 4)]) begin
+					if (!frst_l2_n[67 + (gv / 4)])
 						setup_v2_hi[gv] <= 1'b0;
 					else
 						setup_v2_hi[gv] <= setup_v_sl[24 + (gv / 3)];
@@ -2366,8 +2415,8 @@ module atg_blt_rsv_px #(
 		for (gv = 0; gv < 136; gv = gv + 1) begin : g_act_m
 			localparam integer FM_SV = (gv < 108) ? (gv % 64) : ((gv - 108) % 64);
 			localparam integer FM_TI = (gv < 60) ? (gv % 12) : ((gv < 108) ? ((gv - 60) % 12) : ((gv < 132) ? ((gv - 108) / 2) : (gv - 132)));
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[200 + (gv / 4)]) begin
+				if (!frst_l2_n[200 + (gv / 4)]) begin
 					setup_v3_m[gv] <= 1'b0;
 					active_m[gv]   <= 1'b0;
 				end else begin
@@ -2381,37 +2430,37 @@ module atg_blt_rsv_px #(
 			localparam integer T_IDX = (gv < 24) ? (gv / 6) : ((gv < 64) ? (4 + ((gv - 24) / 5)) : ((gv < 88) ? ((gv - 64) / 2) : (gv - 88)));
 			localparam integer LQM_I = (gv < 64) ? (gv / 2) : ((gv < 88) ? (32 + ((gv - 64) / 2)) : (32 + (gv - 88)));
 			if (gv < 16) begin : g_sv2c_init
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+					if (!frst_l2_n[100 + gv])
 						setup_v2_cand[gv] <= 1'b0;
 					else
 						setup_v2_cand[gv] <= setup_v_sl[16 + (gv / 2)];
 				end
 			end
 			if (gv < 64) begin : g_sv2s_lo
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+					if (!frst_l2_n[100 + gv])
 						setup_v2_sl[gv] <= 1'b0;
 					else
 						setup_v2_sl[gv] <= setup_v_sl[8 + (gv / 8)];
 				end
 			end else if (gv < 88) begin : g_sv2s_hi
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+					if (!frst_l2_n[100 + gv])
 						setup_v2_sl[gv] <= 1'b0;
 					else
 						setup_v2_sl[gv] <= setup_v_sl[16 + (gv - 64)];
 				end
 			end else begin : g_sv2s_fc
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+					if (!frst_l2_n[100 + gv])
 						setup_v2_sl[gv] <= 1'b0;
 					else
 						setup_v2_sl[gv] <= setup_v_sl[40 + (gv - 88)];
 				end
 			end
-			always @(posedge clk or negedge frst_n) begin
-				if (!frst_n) begin
+			always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+				if (!frst_l2_n[100 + gv]) begin
 					wr_valid_g[gv] <= 1'b0; b_v_sl[gv] <= 1'b0; a1_v_sl[gv] <= 1'b0;
 					a_v_sl[gv] <= 1'b0; p2_v_sl[gv] <= 1'b0; p1_v_sl[gv] <= 1'b0; p0_v_sl[gv] <= 1'b0; p_v_sl[gv] <= 1'b0;
 					a_pend_sl[gv] <= 1'b0;
@@ -2450,8 +2499,8 @@ module atg_blt_rsv_px #(
 				end
 			end
 			if (gv < 64) begin : g_sv3_64
-				always @(posedge clk or negedge frst_n) begin
-					if (!frst_n)
+				always @(posedge clk or negedge frst_l2_n[100 + gv]) begin
+					if (!frst_l2_n[100 + gv])
 						setup_v3_hi[gv] <= 1'b0;
 					else
 						setup_v3_hi[gv] <= setup_v2_sl[gv];
@@ -2545,8 +2594,8 @@ module atg_blt_rsv_px #(
 		end
 	endgenerate
 
-	always @(posedge clk or negedge frst_n) begin
-		if (!frst_n) begin
+	always @(posedge clk or negedge frst_l2_n[8]) begin
+		if (!frst_l2_n[8]) begin
 			idle_now_q <= 16'hFFFF;
 		end else begin : b_idle_next
 			reg nx_idle;

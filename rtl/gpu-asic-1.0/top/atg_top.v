@@ -606,8 +606,10 @@ module atg_top #(
 	assign reg_rdata = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr;
 	assign xr_waddr = reg_waddr;
-	assign xr_wdata = reg_wdata;
-	assign xr_wstrb = reg_wstrb;
+	reg [31:0] xr_wdata_r;
+	reg [3:0]  xr_wstrb_r;
+	assign xr_wdata = xr_wdata_r;
+	assign xr_wstrb = xr_wstrb_r;
 	assign xr_rd = reg_rd;
 	assign xr_raddr = reg_raddr;
 
@@ -649,6 +651,46 @@ module atg_top #(
 
 	/* The CP's controls. */
 	wire core_rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] core_rst_s0_q;
+	wire [63:0] core_rst_s1_q;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			core_rst_s0_q <= 8'd0;
+		else
+			core_rst_s0_q <= 8'hFF;
+	end
+	genvar g_crst;
+	generate
+		for (g_crst = 0; g_crst < 64; g_crst = g_crst + 1) begin : g_core_rst_s1
+			wire crst_s0_w = core_rst_s0_q[g_crst / 8];
+			(* keep = "true", equivalent_register_removal = "no" *) reg crst_s1_bit;
+			always @(posedge clk or negedge crst_s0_w) begin
+				if (!crst_s0_w)
+					crst_s1_bit <= 1'b0;
+				else
+					crst_s1_bit <= 1'b1;
+			end
+			assign core_rst_s1_q[g_crst] = crst_s1_bit;
+		end
+	endgenerate
+	always @(posedge clk or negedge core_rst_s1_q[42]) begin
+		if (!core_rst_s1_q[42])
+			xr_wdata_r[15:0] <= 16'd0;
+		else
+			xr_wdata_r[15:0] <= reg_wdata[15:0];
+	end
+	always @(posedge clk or negedge core_rst_s1_q[43]) begin
+		if (!core_rst_s1_q[43])
+			xr_wdata_r[31:16] <= 16'd0;
+		else
+			xr_wdata_r[31:16] <= reg_wdata[31:16];
+	end
+	always @(posedge clk or negedge core_rst_s1_q[44]) begin
+		if (!core_rst_s1_q[44])
+			xr_wstrb_r <= 4'd0;
+		else
+			xr_wstrb_r <= reg_wstrb;
+	end
 	wire mc_quiesce;
 	wire mc_flush;
 	wire [3:0] mc_flush_rep;
@@ -1062,7 +1104,7 @@ module atg_top #(
 		wire        blt_kick_u;
 		wire        blt_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_blt_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[0]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(blt_kick),
 			.out_we(blt_st_we_u), .out_idx(blt_st_idx_u), .out_wdata(blt_st_wdata_u), .out_ctrl(blt_kick_u),
 			.out_rst_n(blt_rst_n_u)
@@ -1103,8 +1145,8 @@ module atg_top #(
 		);
 	end else begin : gen_no_blt
 		reg r_blt_err;
-		always @(posedge clk or negedge core_rst_n) begin
-			if (!core_rst_n)
+		always @(posedge clk or negedge core_rst_s1_q[1]) begin
+			if (!core_rst_s1_q[1])
 				r_blt_err <= 1'b0;
 			else
 				r_blt_err <= blt_kick;
@@ -1261,7 +1303,7 @@ module atg_top #(
 			.DMEM_INIT_B0(CPU_DMEM_INIT_B0), .DMEM_INIT_B1(CPU_DMEM_INIT_B1),
 			.DMEM_INIT_B2(CPU_DMEM_INIT_B2), .DMEM_INIT_B3(CPU_DMEM_INIT_B3)
 		) cpu (
-			.clk(clk), .rst_n(core_rst_n), .por_n(rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[2]), .por_n(rst_n),
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
 			.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
 			.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag),
@@ -1368,7 +1410,7 @@ module atg_top #(
 			.ADDR_W(MC_ADDR_W), .SLOTS(PROT_SLOTS[7:0]), .GRANTS(PROT_GRANTS[15:0]),
 			.GIDX_W(PROT_GIDX_W)
 		) prot (
-			.clk(clk), .rst_n(core_rst_n), .por_rst_n(rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[3]), .por_rst_n(rst_n),
 			.cp_idle(cp_idle), .any_sess_open(prot_any_open),
 			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
 			.hcr_ridx(hcr_ridx), .hcr_rdata(prot_hcr_rdata),
@@ -1449,8 +1491,8 @@ module atg_top #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] blt_kick_hold, vf_kick_hold, rx_kick_hold, tu_st_hold, su_kick_hold;
 	wire tu_st_hit_cp = st_we && ((st_idx[9:8] == 2'b10) ||
 		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
-	always @(posedge clk or negedge core_rst_n) begin
-		if (!core_rst_n) begin
+	always @(posedge clk or negedge core_rst_s1_q[4]) begin
+		if (!core_rst_s1_q[4]) begin
 			blt_busy_r    <= 1'b0;
 			vf_busy_r     <= 1'b0;
 			rx_busy_r     <= 1'b0;
@@ -1601,43 +1643,43 @@ module atg_top #(
 	generate
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
 			am_skid #(.WIDTH(30), .RST_DATA(0)) u_prim_rep (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[5]),
 				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),
 				.in_data({vf_prim_vtx, vf_prim_free, vf_prim_last}),
 				.out_valid(prim_valid), .out_ready(prim_ready),
 				.out_data({prim_vtx, prim_free, prim_last})
 			);
 			am_skid #(.WIDTH(181), .RST_DATA(0)) u_dx_rep (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[6]),
 				.in_valid(rx_dx_valid), .in_ready(rx_dx_ready),
 				.in_data({rx_dx_seq, rx_dx_xy, rx_dx_mask, rx_dx_depth, rx_dx_last}),
 				.out_valid(dx_valid), .out_ready(dx_ready),
 				.out_data({dx_seq, dx_xy, dx_mask, dx_depth, dx_last})
 			);
 			am_skid #(.WIDTH(715), .RST_DATA(0)) u_tx_rep (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[7]),
 				.in_valid(su_tx_valid), .in_ready(su_tx_ready),
 				.in_data({su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_vs, su_tx_cs, su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last}),
 				.out_valid(tx_valid), .out_ready(tx_ready),
 				.out_data({tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last})
 			);
 			am_skid #(.WIDTH(529), .RST_DATA(0)) u_tr_rep (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[8]),
 				.in_valid(tu_tr_valid), .in_ready(tu_tr_ready),
 				.in_data({tu_tr_tag, tu_tr_data, tu_tr_last}),
 				.out_valid(tr_valid), .out_ready(tr_ready),
 				.out_data({tr_tag, tr_data, tr_last})
 			);
 			am_skid #(.WIDTH(1361), .RST_DATA(0)) u_ex_rep (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[9]),
 				.in_valid(su_ex_valid), .in_ready(su_ex_ready),
 				.in_data({su_ex_seq, su_ex_xy, su_ex_mask, su_ex_color, su_ex_color1, su_ex_has_src1, su_ex_depth, su_ex_aux, su_ex_last}),
 				.out_valid(ex_valid), .out_ready(ex_ready),
 				.out_data({ex_seq, ex_xy, ex_mask, ex_color, ex_color1, ex_has_src1, ex_depth, ex_aux, ex_last})
 			);
 			reg [15:0] ex_next_r;
-			always @(posedge clk or negedge core_rst_n) begin
-				if (!core_rst_n)
+			always @(posedge clk or negedge core_rst_s1_q[10]) begin
+				if (!core_rst_s1_q[10])
 					ex_next_r <= 16'd0;
 				else
 					ex_next_r <= rop_ex_next;
@@ -1647,7 +1689,7 @@ module atg_top #(
 			genvar gat;
 			for (gat = 0; gat < ATOM_PORTS; gat = gat + 1) begin : g_at_rep
 				am_skid #(.WIDTH(70 + ATOM_AW), .RST_DATA(0)) u_at_req_rep (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[11]),
 					.in_valid(su_at_valid[gat]), .in_ready(su_at_ready[gat]),
 					.in_data({su_at_op[gat*4 +: 4], su_at_addr[gat*ATOM_AW +: ATOM_AW], su_at_a[gat*32 +: 32], su_at_b[gat*32 +: 32], su_at_stage[gat*2 +: 2]}),
 					.out_valid(at_valid[gat]), .out_ready(at_ready[gat]),
@@ -1657,8 +1699,8 @@ module atg_top #(
 			reg [ATOM_PORTS-1:0] at_rsp_valid_r;
 			reg [31:0] at_old_r;
 			reg at_error_r;
-			always @(posedge clk or negedge core_rst_n) begin
-				if (!core_rst_n) begin
+			always @(posedge clk or negedge core_rst_s1_q[12]) begin
+				if (!core_rst_s1_q[12]) begin
 					at_rsp_valid_r <= {ATOM_PORTS{1'b0}};
 					at_old_r       <= 32'd0;
 					at_error_r     <= 1'b0;
@@ -1739,7 +1781,7 @@ module atg_top #(
 		wire        vf_draw_kick_u;
 		wire        vf_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_vf_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[13]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(draw_kick),
 			.out_we(vf_st_we_u), .out_idx(vf_st_idx_u), .out_wdata(vf_st_wdata_u), .out_ctrl(vf_draw_kick_u),
 			.out_rst_n(vf_rst_n_u)
@@ -1785,7 +1827,7 @@ module atg_top #(
 		wire        rx_raw_kick_u;
 		wire        rx_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_rx_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[14]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(raw_kick),
 			.out_we(rx_st_we_u), .out_idx(rx_st_idx_u), .out_wdata(rx_st_wdata_u), .out_ctrl(rx_raw_kick_u),
 			.out_rst_n(rx_rst_n_u)
@@ -1858,7 +1900,7 @@ module atg_top #(
 		wire        tu_inv1_u;
 		wire        tu_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(10), .CTRL_W(1)) u_tu_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[15]),
 			.in_we(st_we), .in_idx(st_idx), .in_wdata(st_wdata), .in_ctrl(inv[1]),
 			.out_we(tu_st_we_u), .out_idx(tu_st_idx_u), .out_wdata(tu_st_wdata_u), .out_ctrl(tu_inv1_u),
 			.out_rst_n(tu_rst_n_u)
@@ -1920,7 +1962,7 @@ module atg_top #(
 		wire        rop_occ_clear_u;
 		wire        rop_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_rop_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[16]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(occ_clear),
 			.out_we(rop_st_we_u), .out_idx(rop_st_idx_u), .out_wdata(rop_st_wdata_u), .out_ctrl(rop_occ_clear_u),
 			.out_rst_n(rop_rst_n_u)
@@ -1973,7 +2015,7 @@ module atg_top #(
 		wire        sa_rst_n_u;
 		wire        unused_sa_pipe = &{1'b0, sa_ctrl_u};
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_sa_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[17]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(1'b0),
 			.out_we(sa_st_we_u), .out_idx(sa_st_idx_u), .out_wdata(sa_st_wdata_u), .out_ctrl(sa_ctrl_u),
 			.out_rst_n(sa_rst_n_u)
@@ -2186,7 +2228,7 @@ module atg_top #(
 		wire [3:0]  su_inv_u;
 		wire        su_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(8)) u_su_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[18]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata),
 			.in_ctrl({cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
 			.out_we(su_st_we_u), .out_idx(su_st_idx_u), .out_wdata(su_st_wdata_u),
@@ -2417,8 +2459,8 @@ module atg_top #(
 			wire dist_vl_gnt, dist_vl_avail, dist_fl_avail;
 			reg spine_vl_wait;
 			reg [7:0] vl_ptbase_hold;
-			always @(posedge clk or negedge core_rst_n) begin
-				if (!core_rst_n) begin
+			always @(posedge clk or negedge core_rst_s1_q[19]) begin
+				if (!core_rst_s1_q[19]) begin
 					spine_vl_wait <= 1'b0;
 					vl_ptbase_hold <= 8'd0;
 				end else begin
@@ -2439,7 +2481,7 @@ module atg_top #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[20]),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
 				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(sp_pt_exp_valid), .pt_exp_ready(sp_pt_exp_ready),
@@ -2463,7 +2505,7 @@ module atg_top #(
 				wire [63:0] l1_fl_info;
 
 				atg_warp_dist #(.K(NSU)) u_wdist (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[21]),
 					.p_vl_req(dist_vl_req), .p_vl_gnt(dist_vl_gnt), .p_vl_ptbase(), .p_vl_avail(dist_vl_avail),
 					.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 					.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_ptbase_hold),
@@ -2496,7 +2538,7 @@ module atg_top #(
 					assign su_fl_info_v[gs*64 +: 64] = l1_fl_info;
 				end
 				atg_pt_exp_rt #(.K(NSU), .W(SU_PT_W)) u_ptrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[22]),
 					.c_valid(su_pt_exp_valid_v), .c_ready(su_pt_exp_ready_v), .c_data(su_pt_exp_data_v),
 					.p_valid(sp_pt_exp_valid), .p_ready(sp_pt_exp_ready), .p_data(sp_pt_exp_data)
 				);
@@ -2512,7 +2554,7 @@ module atg_top #(
 				wire [NG*SU_PT_W-1:0] w_pt_d;
 
 				atg_warp_dist #(.K(NG)) u_wdist_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[23]),
 					.p_vl_req(dist_vl_req), .p_vl_gnt(dist_vl_gnt), .p_vl_ptbase(), .p_vl_avail(dist_vl_avail),
 					.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 					.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_ptbase_hold),
@@ -2530,7 +2572,7 @@ module atg_top #(
 					.c_fl_go(w_fl_go), .c_fl_mask(w_fl_mask), .c_fl_info(w_fl_info)
 				);
 				atg_pt_exp_rt #(.K(NG), .W(SU_PT_W)) u_ptrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[24]),
 					.c_valid(w_pt_v), .c_ready(w_pt_r), .c_data(w_pt_d),
 					.p_valid(sp_pt_exp_valid), .p_ready(sp_pt_exp_ready), .p_data(sp_pt_exp_data)
 				);
@@ -2571,7 +2613,7 @@ module atg_top #(
 						wire [5:0] g_fl_reg; wire [4:0] g_fl_lane;
 						wire [31:0] g_fl_data, g_fl_pw_data, g_fl_mask; wire [11:0] g_fl_pw_addr; wire [63:0] g_fl_info;
 						atg_warp_dist #(.K(GS)) u_wdist_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_s1_q[25]),
 							.p_vl_req(w_vl_req[gg]), .p_vl_gnt(w_vl_gnt[gg]), .p_vl_ptbase(w_vl_ptbase[gg*8 +: 8]), .p_vl_avail(w_vl_avail[gg]),
 							.p_vl_we(w_vl_we[gg]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 							.p_vl_go(w_vl_go[gg]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -2604,7 +2646,7 @@ module atg_top #(
 							assign su_fl_info_v[(GB+gl)*64 +: 64] = g_fl_info;
 						end
 						atg_pt_exp_rt #(.K(GS), .W(SU_PT_W)) u_ptrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_s1_q[26]),
 							.c_valid(su_pt_exp_valid_v[GB +: GS]),
 							.c_ready(su_pt_exp_ready_v[GB +: GS]),
 							.c_data(su_pt_exp_data_v[GB*SU_PT_W +: GS*SU_PT_W]),
@@ -2651,7 +2693,7 @@ module atg_top #(
 		if (HAS_TU != 0) begin : g_sp_tu
 			if (NG == 1) begin : g_tu_l1
 				atg_tx_rt #(.K(NSU), .TBIT(14)) u_txrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[27]),
 					.c_tx_valid(su_tx_valid_v), .c_tx_ready(su_tx_ready_v),
 					.c_tx_op(su_tx_op_v), .c_tx_slot(su_tx_slot_v), .c_tx_samp_slot(su_tx_samp_slot_v),
 					.c_tx_vs(su_tx_vs_v), .c_tx_cs(su_tx_cs_v), .c_tx_mask(su_tx_mask_v), .c_tx_coord(su_tx_coord_v),
@@ -2672,7 +2714,7 @@ module atg_top #(
 				wire [NG-1:0] w_tr_v, w_tr_r, w_tr_l;
 				wire [NG*16-1:0] w_tr_tag; wire [NG*512-1:0] w_tr_data;
 				atg_tx_rt #(.K(NG), .TBIT(14)) u_txrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[28]),
 					.c_tx_valid(w_tx_v), .c_tx_ready(w_tx_r), .c_tx_op(w_tx_op), .c_tx_slot(w_tx_slot),
 					.c_tx_samp_slot(w_tx_samp), .c_tx_vs(w_tx_vs), .c_tx_cs(w_tx_cs), .c_tx_mask(w_tx_mask),
 					.c_tx_coord(w_tx_coord), .c_tx_off(w_tx_off), .c_tx_tag(w_tx_tag), .c_tx_last(w_tx_l),
@@ -2707,7 +2749,7 @@ module atg_top #(
 						assign su_tr_last_v[GB] = w_tr_l[gg];
 					end else begin : g_tgsn
 						atg_tx_rt #(.K(GS), .TBIT(12)) u_txrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_s1_q[29]),
 							.c_tx_valid(su_tx_valid_v[GB +: GS]), .c_tx_ready(su_tx_ready_v[GB +: GS]),
 							.c_tx_op(su_tx_op_v[GB*8 +: GS*8]), .c_tx_slot(su_tx_slot_v[GB*16 +: GS*16]),
 							.c_tx_samp_slot(su_tx_samp_slot_v[GB*16 +: GS*16]), .c_tx_vs(su_tx_vs_v[GB +: GS]), .c_tx_cs(su_tx_cs_v[GB +: GS]),
@@ -2755,7 +2797,7 @@ module atg_top #(
 			if (NG == 1) begin : g_rop_l1
 				wire [15:0] c_ex_next_w;
 				atg_ex_rt #(.K(NSU)) u_exrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[30]),
 					.c_ex_valid(su_ex_valid_v), .c_ex_ready(su_ex_ready_v),
 					.c_ex_seq(su_ex_seq_v), .c_ex_xy(su_ex_xy_v), .c_ex_mask(su_ex_mask_v),
 					.c_ex_color(su_ex_color_v), .c_ex_color1(su_ex_color1_v),
@@ -2774,7 +2816,7 @@ module atg_top #(
 				wire [NG*512-1:0] w_ex_col, w_ex_col1; wire [NG*128-1:0] w_ex_dep; wire [NG*155-1:0] w_ex_aux;
 				wire [15:0] w_ex_next;
 				atg_ex_rt #(.K(NG)) u_exrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_s1_q[31]),
 					.c_ex_valid(w_ex_v), .c_ex_ready(w_ex_r), .c_ex_seq(w_ex_seq),
 					.c_ex_xy(w_ex_xy), .c_ex_mask(w_ex_mask), .c_ex_color(w_ex_col),
 					.c_ex_color1(w_ex_col1), .c_ex_has_src1(w_ex_hs1), .c_ex_depth(w_ex_dep),
@@ -2803,7 +2845,7 @@ module atg_top #(
 					end else begin : g_egsn
 						wire [15:0] g_ex_next;
 						atg_ex_rt #(.K(GS)) u_exrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_s1_q[32]),
 							.c_ex_valid(su_ex_valid_v[GB +: GS]), .c_ex_ready(su_ex_ready_v[GB +: GS]),
 							.c_ex_seq(su_ex_seq_v[GB*16 +: GS*16]), .c_ex_xy(su_ex_xy_v[GB*32 +: GS*32]),
 							.c_ex_mask(su_ex_mask_v[GB*4 +: GS*4]), .c_ex_color(su_ex_color_v[GB*512 +: GS*512]),
@@ -2895,8 +2937,8 @@ module atg_top #(
 
 			reg spine_vl_wait;
 			reg [7:0] vl_ptbase_hold;
-			always @(posedge clk or negedge core_rst_n) begin
-				if (!core_rst_n) begin
+			always @(posedge clk or negedge core_rst_s1_q[33]) begin
+				if (!core_rst_s1_q[33]) begin
 					spine_vl_wait <= 1'b0;
 					vl_ptbase_hold <= 8'd0;
 				end else begin
@@ -2925,7 +2967,7 @@ module atg_top #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_s1_q[34]),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
 				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(fab_pt_exp_valid), .pt_exp_ready(fab_pt_exp_ready),
@@ -2971,7 +3013,7 @@ module atg_top #(
 		wire        noc_rst_n_u;
 		wire        unused_noc_rst_pipe = noc_rst_n_u;
 		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(8)) u_noc_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[35]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata),
 			.in_ctrl({cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
 			.out_we(noc_st_we_u), .out_idx(noc_st_idx_u), .out_wdata(noc_st_wdata_u),
@@ -2980,7 +3022,7 @@ module atg_top #(
 		);
 
 		`define ATG_FAB_CONNS \
-			.clk(clk), .rst_n(core_rst_n), .flush(1'b0), \
+			.clk(clk), .rst_n(core_rst_s1_q[36]), .flush(1'b0), \
 			.st_we(noc_st_we_u), .st_idx(noc_st_idx_u), .st_wdata(noc_st_wdata_u), \
 			.cs_kick(noc_cs_kick_u), .cs_mesh(noc_cs_mesh_u), .lc_kick(noc_lc_kick_u), .inv(noc_inv_u), \
 			.scrub(noc_scrub_u), .session_id(active_mmu_session), \
@@ -3057,7 +3099,7 @@ module atg_top #(
 				.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.RW(FAB_SU_RW), .FW(FAB_FW), .RFW(FAB_RFW)
 			) u_rt_to_amb (
-				.clk(clk), .rst_n(core_rst_n), .flush(1'b0),
+				.clk(clk), .rst_n(core_rst_s1_q[37]), .flush(1'b0),
 				.t_req_valid(fab_trunk_req_valid[gt]), .t_req_ready(fab_trunk_req_ready[gt]),
 				.t_req_data(fab_trunk_req_data[gt*FAB_FW +: FAB_FW]), .t_req_last(fab_trunk_req_last[gt]),
 				.t_rsp_valid(fab_trunk_rsp_valid[gt]), .t_rsp_ready(fab_trunk_rsp_ready[gt]),
@@ -3113,7 +3155,7 @@ module atg_top #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(ATOM_PORTS),
 			.AW(ATOM_PORTS > 1 ? $clog2(ATOM_PORTS) : 1)
 		) atom (
-			.clk(clk), .rst_n(core_rst_n),
+			.clk(clk), .rst_n(core_rst_s1_q[38]),
 			.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 			.at_a(at_a), .at_b(at_b), .at_stage(su_mc_at_stage), .at_rsp_valid(mc_at_rsp_valid), .at_old(mc_at_old),
 			.at_error(mc_at_error), .busy(atom_busy),
@@ -3253,7 +3295,7 @@ module atg_top #(
 					.CHECK_PERM(1)
 				) u_brg (
 					.clk(clk),
-					.rst_n(core_rst_n),
+					.rst_n(core_rst_s1_q[39]),
 					.u_req_valid(u_req_valid[gi]),
 					.u_req_ready(u_req_ready[gi]),
 					.u_req_write(u_req_write[gi]),
@@ -3388,7 +3430,7 @@ module atg_top #(
 			.USE_MAP_PORT(1)
 		) u_cp_mmu (
 			.clk(clk),
-			.rst_n(core_rst_n),
+			.rst_n(core_rst_s1_q[40]),
 			.sb_we(sb_we),
 			.sb_re(sb_re),
 			.sb_idx(sb_idx),
@@ -3443,7 +3485,7 @@ module atg_top #(
 			.FC_W(MMU_FC_W)
 		) u_mmu (
 			.clk(clk),
-			.rst_n(core_rst_n),
+			.rst_n(core_rst_s1_q[41]),
 			.client_req_valid(mmu_req_valid),
 			.client_req_session(mmu_req_session),
 			.client_req_va(mmu_req_va),
