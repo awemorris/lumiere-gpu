@@ -17,7 +17,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_srgb_enc (
 	input wire clk,
 	input wire rst_n,

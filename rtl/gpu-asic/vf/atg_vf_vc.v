@@ -40,7 +40,29 @@ module atg_vf_vc #(
 	input  wire [31:0] commit_index,
 	input  wire [VDATA_W-1:0] commit_vdata
 );
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	/* 2-level registered reset tree (FO <= 16) */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rst_s0_q;
+	wire [95:0] rst_s1_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
+	genvar gr_vc;
+	generate
+		for (gr_vc = 0; gr_vc < 96; gr_vc = gr_vc + 1) begin : g_vc_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_vc / 12];
+			(* keep = "true", equivalent_register_removal = "no" *) reg rst_s1_bit;
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_bit <= 1'b0;
+				else
+					rst_s1_bit <= 1'b1;
+			end
+			assign rst_s1_q[gr_vc] = rst_s1_bit;
+		end
+	endgenerate
 
 	/* Replicate entry_idx for 2x16-slice data muxes + control so eq gates have fanout <= 16 */
 	reg [31:0]         entry_idx_a [0:NENTRIES-1];
@@ -317,34 +339,68 @@ module atg_vf_vc #(
 		c1_match_fwd   <= c0_match_fwd;
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge rst_s1_q[64]) begin
+		if (!rst_s1_q[64]) begin
 			c1_hit_w[0]     <= 4'd0; c1_hit_w[1]     <= 4'd0;
 			c1_hit_l[0]     <= 4'd0; c1_hit_l[1]     <= 4'd0;
-			c1_hit_l[2]     <= 4'd0; c1_hit_l[3]     <= 4'd0;
-			c1_hit_ctrl     <= 4'd0; c1_hit_i        <= 4'd0;
-			c1_hit_fwd      <= 4'd0; c1_hit_ev       <= 4'd0;
-			c1_hit_ap       <= 16'd0;
 		end else if (commit_valid) begin
 			c1_hit_w[0]     <= {4{c0_hit_vec[0]}};
 			c1_hit_w[1]     <= {4{c0_hit_vec[1]}};
 			c1_hit_l[0]     <= {4{c0_hit_vec[2]}};
 			c1_hit_l[1]     <= {4{c0_hit_vec[2]}};
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[65]) begin
+		if (!rst_s1_q[65]) begin
+			c1_hit_l[2]     <= 4'd0; c1_hit_l[3]     <= 4'd0;
+			c1_hit_ctrl     <= 4'd0; c1_hit_i        <= 4'd0;
+		end else if (commit_valid) begin
 			c1_hit_l[2]     <= {4{c0_hit_vec[3]}};
 			c1_hit_l[3]     <= {4{c0_hit_vec[3]}};
 			c1_hit_ctrl     <= {4{c0_hit_vec[4]}};
 			c1_hit_i        <= {4{c0_hit_vec[4]}};
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[66]) begin
+		if (!rst_s1_q[66]) begin
+			c1_hit_fwd      <= 4'd0; c1_hit_ev       <= 4'd0;
+		end else if (commit_valid) begin
 			c1_hit_fwd      <= {4{c0_hit_vec[5]}};
 			c1_hit_ev       <= {4{c0_hit_vec[5]}};
+		end
+	end
+	always @(posedge clk or negedge rst_s1_q[67]) begin
+		if (!rst_s1_q[67]) begin
+			c1_hit_ap       <= 16'd0;
+		end else if (commit_valid) begin
 			c1_hit_ap[7:0]  <= {8{c0_hit_vec[6]}};
 			c1_hit_ap[15:8] <= {8{c0_hit_vec[7]}};
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			for (si = 0; si < 32; si = si + 1)
-				entry_valid_sl[si] <= {NENTRIES{1'b0}};
+	generate
+		for (gr_vc = 0; gr_vc < 32; gr_vc = gr_vc + 1) begin : g_vc_ev_sl
+			always @(posedge clk or negedge rst_s1_q[2*gr_vc]) begin
+				if (!rst_s1_q[2*gr_vc])
+					entry_valid_sl[gr_vc][15:0] <= 16'd0;
+				else if (flush)
+					entry_valid_sl[gr_vc][15:0] <= 16'd0;
+				else
+					entry_valid_sl[gr_vc][15:0] <= entry_valid_sl[gr_vc][15:0] | c1_mask_ev[gr_vc][15:0];
+			end
+			always @(posedge clk or negedge rst_s1_q[2*gr_vc+1]) begin
+				if (!rst_s1_q[2*gr_vc+1])
+					entry_valid_sl[gr_vc][31:16] <= 16'd0;
+				else if (flush)
+					entry_valid_sl[gr_vc][31:16] <= 16'd0;
+				else
+					entry_valid_sl[gr_vc][31:16] <= entry_valid_sl[gr_vc][31:16] | c1_mask_ev[gr_vc][31:16];
+			end
+		end
+	endgenerate
+
+	always @(posedge clk or negedge rst_s1_q[68]) begin
+		if (!rst_s1_q[68]) begin
 			entry_valid_c  <= {NENTRIES{1'b0}};
 			entry_valid_m0 <= {NENTRIES{1'b0}};
 			for (si = 0; si < 2; si = si + 1)
@@ -373,8 +429,6 @@ module atg_vf_vc #(
 			c1_flushed_ev_m_lo <= 1'b0; c1_flushed_ev_m_hi <= 1'b0;
 		end else begin
 			if (flush) begin
-				for (si = 0; si < 32; si = si + 1)
-					entry_valid_sl[si] <= {NENTRIES{1'b0}};
 				entry_valid_c  <= {NENTRIES{1'b0}};
 				entry_valid_m0 <= {NENTRIES{1'b0}};
 				for (si = 0; si < 2; si = si + 1)
@@ -384,8 +438,6 @@ module atg_vf_vc #(
 				alloc_ptr_ctrl <= {{NENTRIES-1{1'b0}}, 1'b1};
 				alloc_ptr_fwd  <= {{NENTRIES-1{1'b0}}, 1'b1};
 			end else begin
-				for (si = 0; si < 32; si = si + 1)
-					entry_valid_sl[si] <= entry_valid_sl[si] | c1_mask_ev[si];
 				entry_valid_c[15:0]   <= entry_valid_c[15:0]   | ((c1_valid_ev_c_lo && !c1_flushed_ev_c_lo) ? c1_alloc_ctrl[15:0]  : 16'd0);
 				entry_valid_c[31:16]  <= entry_valid_c[31:16]  | ((c1_valid_ev_c_hi && !c1_flushed_ev_c_hi) ? c1_alloc_ctrl[31:16] : 16'd0);
 				entry_valid_m0[15:0]  <= entry_valid_m0[15:0]  | ((c1_valid_ev_m_lo && !c1_flushed_ev_m_lo) ? c1_alloc_fwd[15:0]   : 16'd0);

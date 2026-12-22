@@ -63,8 +63,18 @@ module atg_vf #(
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LB   = LINE_BYTES * 8;
 
-	/* Named synchronous reset net so asic-lint excludes it from data fanout checks */
-	(* keep = "true" *) wire rst_sync = !rst_n;
+	/* 1-level registered reset fanout buffer isolating out_rst_n from VF submodules & FFs */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] rst_vf_b;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_vf_b <= 10'd0;
+		else
+			rst_vf_b <= 10'h3FF;
+	end
+	(* keep = "true" *) wire rst_sync_st  = !rst_vf_b[5];
+	(* keep = "true" *) wire rst_sync_lk  = !rst_vf_b[6];
+	(* keep = "true" *) wire rst_sync_rp0 = !rst_vf_b[7];
+	(* keep = "true" *) wire rst_sync_rp1 = !rst_vf_b[8];
 
 	/*
 	 * Per-submodule LUT1 fanout buffers for STATE broadcast (st_we, st_idx, st_wdata)
@@ -80,8 +90,8 @@ module atg_vf #(
 		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0]  st_idx_r [0:3];
 		(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] st_wdata_r [0:3];
 		(* keep = "true", equivalent_register_removal = "no" *) reg        draw_kick_ix_r, draw_kick_vc_r;
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
+		always @(posedge clk or posedge rst_sync_st) begin
+			if (rst_sync_st) begin
 				st_we_r        <= 4'd0;
 				draw_kick_ix_r <= 1'b0;
 				draw_kick_vc_r <= 1'b0;
@@ -166,8 +176,8 @@ module atg_vf #(
 	wire vmux_out_valid = vmux_lock_r[0] ? 1'b1 : vmux_any;
 	wire vmux_out_ready;
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or posedge rst_sync_lk) begin
+		if (rst_sync_lk) begin
 			vmux_lock_r   <= 7'd0;
 			vmux_lock_k_r <= 7'd0;
 		end else begin
@@ -187,7 +197,7 @@ module atg_vf #(
 
 	/* Full registered skid buffer on MC request output (Rules 3 & 5) */
 	am_skid #(.W(1 + LA_W + 8), .RST_DATA(0)) u_req_skid (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_vf_b[9]),
 		.in_valid(vmux_out_valid),
 		.in_ready(vmux_out_ready),
 		.in_data({vmux_out_write, vmux_out_line, vmux_out_tag}),
@@ -205,14 +215,13 @@ module atg_vf #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] r_ix_rsp_tag, r_fx_rsp_tag;
 	reg [LB-1:0] r_rsp_rdata;
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or posedge rst_sync_rp0) begin
+		if (rst_sync_rp0) begin
 			r_rsp_valid    <= 1'b0;
 			r_ix_rsp_valid <= 1'b0;
 			r_fx_rsp_valid <= 1'b0;
 			r_rsp_write    <= 1'b0;
 			r_ix_rsp_tag   <= 8'd0;
-			r_fx_rsp_tag   <= 8'd0;
 			r_ix_rsp_error <= 1'b0;
 			r_fx_rsp_error <= 1'b0;
 		end else begin
@@ -221,10 +230,15 @@ module atg_vf #(
 			r_fx_rsp_valid <= rsp_valid &&  rsp_tag[7];
 			r_rsp_write    <= rsp_write;
 			r_ix_rsp_tag   <= {1'b0, rsp_tag[6:0]};
-			r_fx_rsp_tag   <= {1'b0, rsp_tag[6:0]};
 			r_ix_rsp_error <= rsp_error;
 			r_fx_rsp_error <= rsp_error;
 		end
+	end
+	always @(posedge clk or posedge rst_sync_rp1) begin
+		if (rst_sync_rp1)
+			r_fx_rsp_tag   <= 8'd0;
+		else
+			r_fx_rsp_tag   <= {1'b0, rsp_tag[6:0]};
 	end
 
 	always @(posedge clk) begin
@@ -246,7 +260,7 @@ module atg_vf #(
 		ix_req_tag[7], fx_req_tag[7], r_rsp_valid, r_ix_rsp_error, r_fx_rsp_error};
 
 	atg_vf_index #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) index (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
+		.clk(clk), .rst_n(rst_vf_b[0]), .st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
 		.kick(draw_kick_ix), .busy(index_busy),
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
@@ -254,7 +268,7 @@ module atg_vf #(
 	);
 
 	atg_vf_asm vasm (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we_as), .st_idx(st_idx_as), .st_wdata(st_wdata_as),
+		.clk(clk), .rst_n(rst_vf_b[1]), .st_we(st_we_as), .st_idx(st_idx_as), .st_wdata(st_wdata_as),
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
@@ -265,7 +279,7 @@ module atg_vf #(
 	);
 
 	atg_vf_fetch #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) fetch (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we_fx), .st_idx(st_idx_fx), .st_wdata(st_wdata_fx),
+		.clk(clk), .rst_n(rst_vf_b[2]), .st_we(st_we_fx), .st_idx(st_idx_fx), .st_wdata(st_wdata_fx),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane), .vb_last(vb_last),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
@@ -274,7 +288,7 @@ module atg_vf #(
 	);
 
 	atg_vf_conv conv (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
+		.clk(clk), .rst_n(rst_vf_b[3]), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
@@ -288,7 +302,7 @@ module atg_vf #(
 	wire [511:0] vc_hit_vdata;
 	wire [4:0] vc_hit_slot;
 	atg_vf_vc #(.NENTRIES(32), .VDATA_W(512), .SLOT_W(5)) vc (
-		.clk(clk), .rst_n(rst_n), .flush(draw_kick_vc),
+		.clk(clk), .rst_n(rst_vf_b[4]), .flush(draw_kick_vc),
 		.lookup_valid(iv_valid), .lookup_index(iv_index),
 		.hit(vc_hit), .hit_vdata(vc_hit_vdata), .hit_slot(vc_hit_slot),
 		.commit_valid(1'b0), .commit_index(32'd0), .commit_vdata(512'd0)

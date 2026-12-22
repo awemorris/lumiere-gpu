@@ -43,7 +43,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_ms #(
 	parameter ENABLE_MSAA = 1
 ) (
@@ -76,6 +75,22 @@ module atg_rop_ms #(
 	output reg [4:0] o_beat,	/* {rt[2:0], nocol, first} */
 	output wire busy
 );
+
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ms_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] ms_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) ms_rst_n_l1 <= 4'd0;
+		else        ms_rst_n_l1 <= {4{1'b1}};
+	end
+	genvar gr_ms;
+	generate
+		for (gr_ms = 0; gr_ms < 4; gr_ms = gr_ms + 1) begin : g_ms_rst_l2
+			always @(posedge clk or negedge ms_rst_n_l1[gr_ms]) begin
+				if (!ms_rst_n_l1[gr_ms]) ms_rst_n_l2[8*gr_ms +: 8] <= 8'd0;
+				else                                  ms_rst_n_l2[8*gr_ms +: 8] <= {8{1'b1}};
+			end
+		end
+	endgenerate
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	localparam [31:0] ONE = 32'h3F800000;
@@ -110,8 +125,8 @@ module atg_rop_ms #(
 	(* keep = "true", dont_touch = "true" *) reg [3:0] vzs_we_r, vzo_we_r;
 	reg vz_we_r_a, vz_we_r_b;
 	reg [31:0] vz_st_wdata_r;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge ms_rst_n_l2[0]) begin
+		if (!ms_rst_n_l2[0]) begin
 			vzs_we_r  <= 4'd0;
 			vzo_we_r  <= 4'd0;
 			vz_we_r_a <= 1'b0;
@@ -137,8 +152,8 @@ module atg_rop_ms #(
 			if (zt3_rep[g_zt])
 				vzf[8 * g_zt +: 8] <= fa_r[8 * g_zt +: 8];
 		end
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ms_rst_n_l2[1]) begin
+			if (!ms_rst_n_l2[1]) begin
 				zmin[8 * g_zt +: 8]   <= 8'd0;
 				zmax[8 * g_zt +: 8]   <= ONE[8 * g_zt +: 8];
 				zmin_d[8 * g_zt +: 8] <= 8'd0;
@@ -158,8 +173,8 @@ module atg_rop_ms #(
 	endgenerate
 
 	reg zf_go;
-	always @(posedge clk or negedge rst_n)
-		if (!rst_n) begin
+	always @(posedge clk or negedge ms_rst_n_l2[2])
+		if (!ms_rst_n_l2[2]) begin
 			ms4_rep <= 6'd0;
 			ms2_rep <= 6'd0;
 			a2c <= 1'b0;
@@ -199,8 +214,8 @@ module atg_rop_ms #(
 		end
 	/* f is added the cycle after a write of either word */
 	reg zf_prep;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge ms_rst_n_l2[3]) begin
+		if (!ms_rst_n_l2[3]) begin
 			zf_prep <= 1'b0;
 			zf_go <= 1'b0;
 		end else begin
@@ -288,7 +303,7 @@ module atg_rop_ms #(
 	wire sz_done;
 
 	wire fa_o;
-	atg_rop_fadd #(.LAT(4)) fadd (.clk(clk), .rst_n(rst_n), .en(1'b1), .i_valid(fa_sz_ival),
+	atg_rop_fadd #(.LAT(4)) fadd (.clk(clk), .rst_n(ms_rst_n_l2[4]), .en(1'b1), .i_valid(fa_sz_ival),
 		.i_a(fa_in_a_w), .i_b(fa_in_b_w),
 		.i_sub(1'b0), .o_valid(fa_o), .o_r(fa_r));
 
@@ -345,24 +360,24 @@ module atg_rop_ms #(
 		(* keep = "true", dont_touch = "true" *) reg sr_idle;
 		wire ni_w = (sr_idle && !(i_valid && (first || !drop))) || (sr_prep[gi_r / 2] && zero_sm_w) || (sr_out[gi_r % 2] && o_ready);
 		assign next_idle_w[gi_r] = ni_w;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) sr_idle <= 1'b1;
+		always @(posedge clk or negedge ms_rst_n_l2[5]) begin
+			if (!ms_rst_n_l2[5]) sr_idle <= 1'b1;
 			else        sr_idle <= ni_w;
 		end
 	end
 	for (gi_r = 0; gi_r < 8; gi_r = gi_r + 1) begin : g_st_prep_asic
 		wire np_w = g_st_rep_asic[gi_r].sr_idle && i_valid && first;
 		assign next_prep_w[gi_r] = np_w;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) sr_prep[gi_r] <= 1'b0;
+		always @(posedge clk or negedge ms_rst_n_l2[6]) begin
+			if (!ms_rst_n_l2[6]) sr_prep[gi_r] <= 1'b0;
 			else        sr_prep[gi_r] <= np_w;
 		end
 	end
 	for (gi_r = 0; gi_r < 4; gi_r = gi_r + 1) begin : g_st_z_asic
 		wire nz_w = (sr_prep[gi_r] && !zero_sm_w && (ENABLE_MSAA != 0) && ms4_rep[3 + (gi_r % 3)]) || (sr_z[gi_r] && !sz_done);
 		assign next_z_w[gi_r] = nz_w;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) sr_z[gi_r] <= 1'b0;
+		always @(posedge clk or negedge ms_rst_n_l2[7]) begin
+			if (!ms_rst_n_l2[7]) sr_z[gi_r] <= 1'b0;
 			else        sr_z[gi_r] <= nz_w;
 		end
 	end
@@ -370,8 +385,8 @@ module atg_rop_ms #(
 		wire nd1p_w = sr_prep[gi_r] && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[3 + gi_r]);
 		wire nd1_w  = sr_d1p[gi_r];
 		wire nout_w = (g_st_rep_asic[gi_r].sr_idle && i_valid && !first && !drop) || sr_d1[gi_r] || (sr_z[gi_r] && sz_done) || (sr_out[gi_r] && !o_ready);
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ms_rst_n_l2[8]) begin
+			if (!ms_rst_n_l2[8]) begin
 				sr_d1p[gi_r] <= 1'b0;
 				sr_d1[gi_r]  <= 1'b0;
 				sr_out[gi_r] <= 1'b0;
@@ -383,26 +398,26 @@ module atg_rop_ms #(
 		end
 	end
 	for (gi_r = 0; gi_r < 193; gi_r = gi_r + 1) begin : g_idle_ff_asic
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) is_idle_g[gi_r] <= 1'b1;
+		always @(posedge clk or negedge ms_rst_n_l2[9]) begin
+			if (!ms_rst_n_l2[9]) is_idle_g[gi_r] <= 1'b1;
 			else        is_idle_g[gi_r] <= next_idle_w[gi_r / 15];
 		end
 	end
 	for (gi_r = 0; gi_r < 20; gi_r = gi_r + 1) begin : g_prep_ff_asic
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) is_prep_g[gi_r] <= 1'b0;
+		always @(posedge clk or negedge ms_rst_n_l2[10]) begin
+			if (!ms_rst_n_l2[10]) is_prep_g[gi_r] <= 1'b0;
 			else        is_prep_g[gi_r] <= next_prep_w[(gi_r * 8) / 20];
 		end
 	end
 	for (gi_r = 0; gi_r < 64; gi_r = gi_r + 1) begin : g_prep_ms_ff_asic
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) is_prep_ms_g[gi_r] <= 1'b0;
+		always @(posedge clk or negedge ms_rst_n_l2[11]) begin
+			if (!ms_rst_n_l2[11]) is_prep_ms_g[gi_r] <= 1'b0;
 			else        is_prep_ms_g[gi_r] <= next_prep_w[gi_r / 8];
 		end
 	end
 	for (gi_r = 0; gi_r < 16; gi_r = gi_r + 1) begin : g_d1z_ff_asic
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ms_rst_n_l2[12]) begin
+			if (!ms_rst_n_l2[12]) begin
 				is_d1_g[gi_r]   <= 1'b0;
 				is_z_g[gi_r]    <= 1'b0;
 				dp_prep_g[gi_r] <= 1'b0;
@@ -416,8 +431,8 @@ module atg_rop_ms #(
 		end
 	end
 	for (gi_r = 0; gi_r < 8; gi_r = gi_r + 1) begin : g_zfa_ff_asic
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+		always @(posedge clk or negedge ms_rst_n_l2[13]) begin
+			if (!ms_rst_n_l2[13]) begin
 				is_z_fa_a_g[gi_r] <= 1'b0;
 				is_z_fa_b_g[gi_r] <= 1'b0;
 			end else begin
@@ -426,8 +441,8 @@ module atg_rop_ms #(
 			end
 		end
 	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) is_d1_pre_g <= 6'd0;
+	always @(posedge clk or negedge ms_rst_n_l2[14]) begin
+		if (!ms_rst_n_l2[14]) is_d1_pre_g <= 6'd0;
 		else        is_d1_pre_g <= {6{(st == S_PREP) && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[2])}};
 	end
 
@@ -505,8 +520,8 @@ module atg_rop_ms #(
 	end
 	endgenerate
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge ms_rst_n_l2[15]) begin
+		if (!ms_rst_n_l2[15]) begin
 			st <= S_IDLE;
 			o_valid <= 1'b0;
 			o_beat <= 5'd0;
@@ -661,8 +676,8 @@ module atg_rop_ms #(
 
 			genvar g_ms, g_mb;
 			(* keep = "true", dont_touch = "true" *) reg [7:0] zf_prep_a_rep, zf_prep_b_rep;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge ms_rst_n_l2[16]) begin
+				if (!ms_rst_n_l2[16]) begin
 					zf_prep_a_rep <= 8'd0;
 					zf_prep_b_rep <= 8'd0;
 				end else begin
@@ -760,8 +775,8 @@ module atg_rop_ms #(
 				am_add #(.W(4)) u_add_rco_g (.a(r_co_grp[g_ms]), .b(4'd1), .ci(1'b0), .s(rco_g_p1), .co(rco_g_co_u));
 				am_add #(.W(5)) u_add_cn_g  (.a(c_next_grp[g_ms]), .b(5'd1), .ci(1'b0), .s(cn_g_p1), .co(cn_g_co_u));
 				wire unused_cg = &{1'b0, rco_g_co_u, cn_g_co_u};
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				always @(posedge clk or negedge ms_rst_n_l2[17]) begin
+					if (!ms_rst_n_l2[17]) begin
 						r_co_grp[g_ms]   <= 4'd12;
 						c_next_grp[g_ms] <= 5'd1;
 					end else if (dp_prep_g[g_ms]) begin
@@ -774,8 +789,8 @@ module atg_rop_ms #(
 				end
 			end
 			for (g_ms = 0; g_ms < 16; g_ms = g_ms + 1) begin : g_dp_c_rep
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				always @(posedge clk or negedge ms_rst_n_l2[18]) begin
+					if (!ms_rst_n_l2[18]) begin
 						r_co_z[g_ms]   <= 2'd3;
 						c_next_a[g_ms] <= 2'd0;
 						c_next_b[g_ms] <= 2'd1;
@@ -792,8 +807,8 @@ module atg_rop_ms #(
 			end
 
 			integer ml;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge ms_rst_n_l2[19]) begin
+				if (!ms_rst_n_l2[19]) begin
 					c <= 5'd0;
 					c_next <= 5'd1;
 					r_co <= 4'd12;

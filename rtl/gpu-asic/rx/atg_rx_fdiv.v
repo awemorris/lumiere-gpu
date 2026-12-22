@@ -83,7 +83,11 @@ module atg_rx_fdiv_core (
 	output reg [11:0] o_done_v,
 	output reg [31:0] o_r
 );
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [10:0] fdiv_rst_n_l1;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) fdiv_rst_n_l1 <= 11'd0;
+		else fdiv_rst_n_l1 <= 11'h7FF;
+	end
 
 	wire [7:0] ea = i_a[30:23];
 	wire [7:0] eb = i_b[30:23];
@@ -557,104 +561,10 @@ module atg_rx_fdiv_core (
 		r_round_up_a, r_round_up_b, e_p1_w[9:8], ma_mb_unused, eab_bo_unused, en_co_unused,
 		cm_bo_unused, m0_co_unused, ep1_co_unused, r_rem_zero, r_rem_neg_d};
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge fdiv_rst_n_l1[0]) begin
+		if (!fdiv_rst_n_l1[0]) begin
 			o_done <= 1'b0;
 			o_done_v <= 12'd0;
-			prep_ctrl_a <= 1'b0;
-			prep_ctrl_b <= 1'b0;
-			prep_ctrl_c <= 1'b0;
-			prep_ctrl_d0 <= 1'b0;
-			prep_ctrl_d1 <= 1'b0;
-			prep_ctrl_e <= 1'b0;
-			prep_ctrl_e1 <= 1'b0;
-			prep_ctrl_f0 <= 1'b0;
-			prep_ctrl_f1 <= 1'b0;
-			prep_ctrl_g <= 1'b0;
-			prep_ctrl_r0 <= 1'b0;
-			prep_ctrl_r1 <= 1'b0;
-			prep_ctrl_fsm <= 1'b0;
-			prep_ctrl_fsm_b <= 1'b0;
-			prep_ctrl_fsm2 <= 1'b0;
-			prep_ctrl_fsm2_b <= 1'b0;
-			prep_ctrl_h <= 1'b0;
-			prep_ctrl_q <= 1'b0;
-			prep_ctrl_p <= 1'b0;
-			prep_ctrl_p1 <= 1'b0;
-			prep_ctrl_p2 <= 1'b0;
-			prep_ctrl_qa1 <= 1'b0;
-			prep_ctrl_qa2 <= 1'b0;
-			prep_ctrl_qb1 <= 1'b0;
-			prep_ctrl_qb2 <= 1'b0;
-			run_ctrl_a <= 1'b0;
-			run_ctrl_b <= 1'b0;
-			run_ctrl_c <= 1'b0;
-			run_ctrl_c0 <= 1'b0;
-			run_ctrl_c1 <= 1'b0;
-			run_ctrl_c2 <= 1'b0;
-			run_ctrl_d <= 1'b0;
-			run_ctrl_rnd <= 1'b0;
-			run_ctrl_rnd_b <= 1'b0;
-			run_q0_a <= 1'b0;
-			run_q0_a1 <= 1'b0;
-			run_q0_b <= 1'b0;
-			run_q0_b1 <= 1'b0;
-			run_q0_t0 <= 1'b0;
-			run_q0_t1 <= 1'b0;
-			run_q0_t2 <= 1'b0;
-			run_q0_t3 <= 1'b0;
-			run_q1_a <= 1'b0;
-			run_q1_a1 <= 1'b0;
-			run_q1_b <= 1'b0;
-			run_q1_b1 <= 1'b0;
-			run_r0 <= 1'b0;
-			run_r0_s0 <= 1'b0;
-			run_r0_s0_qd <= 1'b0;
-			run_r0_s1 <= 1'b0;
-			run_r0_s1_qd <= 1'b0;
-			run_r0_c0 <= 1'b0;
-			run_r0_c1 <= 1'b0;
-			run_r1 <= 1'b0;
-			run_r1_s0 <= 1'b0;
-			run_r1_s0_qd <= 1'b0;
-			run_r1_s1 <= 1'b0;
-			run_r1_s1_qd <= 1'b0;
-			run_r1_c0 <= 1'b0;
-			run_r1_c1 <= 1'b0;
-			r_last <= 1'b0;
-			r_last_0 <= 1'b0;
-			r_last_1 <= 1'b0;
-			r_last_2 <= 1'b0;
-			r_last_rnd <= 1'b0;
-			r_last_rnd_b <= 1'b0;
-			round_s1_ctrl <= 1'b0;
-			round_s1_neg <= 1'b0;
-			round_s1_neg_b <= 1'b0;
-			round_s1_a <= 1'b0;
-			round_s1_b <= 1'b0;
-			round_s1_c <= 1'b0;
-			round_s1_c1 <= 1'b0;
-			round_s1_d0 <= 1'b0;
-			round_s1_d1 <= 1'b0;
-			round_s1_d2 <= 1'b0;
-			round_s1_d3 <= 1'b0;
-			round_s1_d4 <= 1'b0;
-			round_s1_e <= 1'b0;
-			round_s1_f <= 1'b0;
-			round_s1_f_b <= 1'b0;
-			round_s1_g <= 1'b0;
-			round_s2_ctrl <= 1'b0;
-			round_s2_a <= 1'b0;
-			round_s2_b <= 1'b0;
-			round_s2_c <= 1'b0;
-			round_s2_c0 <= 1'b0;
-			round_s2_c1 <= 1'b0;
-			round_s2_d <= 1'b0;
-			round_s2_e <= 1'b0;
-			round_s2_f <= 1'b0;
-			round_s2_g <= 1'b0;
-			round_s2_h <= 1'b0;
-			r_idle_rep <= 18'h3FFFF;
 		end else begin
 			o_done <= (prep_ctrl_b && r_sp_any_a) || round_s2_ctrl;
 			o_done_v[1:0] <= {2{(prep_ctrl_c && r_sp_any_b) || round_s2_a}};
@@ -664,6 +574,12 @@ module atg_rx_fdiv_core (
 			o_done_v[9:8] <= {2{(prep_ctrl_e && r_sp_any_b) || round_s2_a}};
 			o_done_v[11:10] <= {2{(prep_ctrl_d1 && r_sp_any_d) || round_s2_b}};
 
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[1]) begin
+		if (!fdiv_rst_n_l1[1]) begin
+			r_idle_rep[11:0] <= 12'hFFF;
+		end else begin
 			if (start_ok_a) begin
 				r_idle_rep[5:0] <= 6'd0;
 			end else if ((prep_ctrl_a && r_sp_any_a) || round_s2_ctrl) begin
@@ -674,6 +590,13 @@ module atg_rx_fdiv_core (
 			end else if ((prep_ctrl_h && r_sp_any_d) || round_s2_a) begin
 				r_idle_rep[11:6] <= 6'h3F;
 			end
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[2]) begin
+		if (!fdiv_rst_n_l1[2]) begin
+			r_idle_rep[17:12] <= 6'h3F;
+			prep_ctrl_a <= 1'b0; prep_ctrl_b <= 1'b0; prep_ctrl_c <= 1'b0;
+		end else begin
 			if (start_ok_c_ir) begin
 				r_idle_rep[17:12] <= 6'd0;
 			end else if ((prep_ctrl_d1 && r_sp_any_d) || round_s2_b) begin
@@ -689,6 +612,13 @@ module atg_rx_fdiv_core (
 				prep_ctrl_b <= 1'b0;
 				prep_ctrl_c <= 1'b0;
 			end
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[3]) begin
+		if (!fdiv_rst_n_l1[3]) begin
+			prep_ctrl_d0 <= 1'b0; prep_ctrl_d1 <= 1'b0; prep_ctrl_e <= 1'b0; prep_ctrl_e1 <= 1'b0; prep_ctrl_f0 <= 1'b0; prep_ctrl_fsm <= 1'b0;
+			prep_ctrl_f1 <= 1'b0; prep_ctrl_g <= 1'b0; prep_ctrl_r0 <= 1'b0; prep_ctrl_r1 <= 1'b0; prep_ctrl_fsm_b <= 1'b0;
+		end else begin
 			if (start_ok_c0) begin
 				prep_ctrl_d0 <= 1'b1;
 				prep_ctrl_d1 <= 1'b1;
@@ -717,6 +647,13 @@ module atg_rx_fdiv_core (
 				prep_ctrl_r1 <= 1'b0;
 				prep_ctrl_fsm_b <= 1'b0;
 			end
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[4]) begin
+		if (!fdiv_rst_n_l1[4]) begin
+			prep_ctrl_fsm2 <= 1'b0; prep_ctrl_h <= 1'b0; prep_ctrl_q <= 1'b0; prep_ctrl_p <= 1'b0; prep_ctrl_p1 <= 1'b0; prep_ctrl_p2 <= 1'b0;
+			prep_ctrl_fsm2_b <= 1'b0; prep_ctrl_qa1 <= 1'b0; prep_ctrl_qa2 <= 1'b0; prep_ctrl_qb1 <= 1'b0; prep_ctrl_qb2 <= 1'b0;
+		end else begin
 			if (start_ok_c2a) begin
 				prep_ctrl_fsm2 <= 1'b1;
 				prep_ctrl_h <= 1'b1;
@@ -746,6 +683,14 @@ module atg_rx_fdiv_core (
 				prep_ctrl_qb2 <= 1'b0;
 			end
 
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[5]) begin
+		if (!fdiv_rst_n_l1[5]) begin
+			run_ctrl_a <= 1'b0; run_ctrl_b <= 1'b0; run_ctrl_c <= 1'b0; run_ctrl_c0 <= 1'b0;
+			run_ctrl_c1 <= 1'b0; run_ctrl_c2 <= 1'b0; run_ctrl_d <= 1'b0; run_ctrl_rnd <= 1'b0; run_ctrl_rnd_b <= 1'b0;
+			r_last <= 1'b0; r_last_0 <= 1'b0; r_last_1 <= 1'b0; r_last_2 <= 1'b0; r_last_rnd <= 1'b0; r_last_rnd_b <= 1'b0;
+		end else begin
 			if (prep_ctrl_p && !r_sp_any_e) begin
 				run_ctrl_a <= 1'b1;
 				run_ctrl_b <= 1'b1;
@@ -771,6 +716,29 @@ module atg_rx_fdiv_core (
 				run_ctrl_rnd_b <= 1'b0;
 			end
 
+			if (prep_ctrl_p1) begin
+				r_last <= 1'b0;
+				r_last_0 <= 1'b0;
+				r_last_1 <= 1'b0;
+				r_last_2 <= 1'b0;
+				r_last_rnd <= 1'b0;
+				r_last_rnd_b <= 1'b0;
+			end else if (run_ctrl_d) begin
+				r_last <= (cnt == 5'd1);
+				r_last_0 <= (cnt == 5'd1);
+				r_last_1 <= (cnt == 5'd1);
+				r_last_2 <= (cnt == 5'd1);
+				r_last_rnd <= (cnt == 5'd1);
+				r_last_rnd_b <= (cnt == 5'd1);
+			end
+
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[6]) begin
+		if (!fdiv_rst_n_l1[6]) begin
+			run_q0_a <= 1'b0; run_q0_a1 <= 1'b0; run_q0_b <= 1'b0; run_q0_b1 <= 1'b0; run_q0_t0 <= 1'b0; run_q0_t1 <= 1'b0;
+			run_q0_t2 <= 1'b0; run_q0_t3 <= 1'b0; run_q1_a <= 1'b0; run_q1_a1 <= 1'b0; run_q1_b <= 1'b0; run_q1_b1 <= 1'b0;
+		end else begin
 			if (prep_ctrl_q && !r_sp_any_e1) begin
 				run_q0_a <= 1'b1;
 				run_q0_a1 <= 1'b1;
@@ -802,6 +770,13 @@ module atg_rx_fdiv_core (
 				run_q1_b1 <= 1'b0;
 			end
 
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[7]) begin
+		if (!fdiv_rst_n_l1[7]) begin
+			run_r0 <= 1'b0; run_r0_s0 <= 1'b0; run_r0_s0_qd <= 1'b0; run_r0_s1 <= 1'b0; run_r0_s1_qd <= 1'b0; run_r0_c0 <= 1'b0; run_r0_c1 <= 1'b0;
+			run_r1 <= 1'b0; run_r1_s0 <= 1'b0; run_r1_s0_qd <= 1'b0; run_r1_s1 <= 1'b0; run_r1_s1_qd <= 1'b0; run_r1_c0 <= 1'b0; run_r1_c1 <= 1'b0;
+		end else begin
 			if (prep_ctrl_r0 && !r_sp_any_c0) begin
 				run_r0 <= 1'b1;
 				run_r0_s0 <= 1'b1;
@@ -838,22 +813,13 @@ module atg_rx_fdiv_core (
 				run_r1_c1 <= 1'b0;
 			end
 
-			if (prep_ctrl_p1) begin
-				r_last <= 1'b0;
-				r_last_0 <= 1'b0;
-				r_last_1 <= 1'b0;
-				r_last_2 <= 1'b0;
-				r_last_rnd <= 1'b0;
-				r_last_rnd_b <= 1'b0;
-			end else if (run_ctrl_d) begin
-				r_last <= (cnt == 5'd1);
-				r_last_0 <= (cnt == 5'd1);
-				r_last_1 <= (cnt == 5'd1);
-				r_last_2 <= (cnt == 5'd1);
-				r_last_rnd <= (cnt == 5'd1);
-				r_last_rnd_b <= (cnt == 5'd1);
-			end
-
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[8]) begin
+		if (!fdiv_rst_n_l1[8]) begin
+			round_s1_ctrl <= 1'b0; round_s1_neg <= 1'b0; round_s1_neg_b <= 1'b0; round_s1_a <= 1'b0; round_s1_b <= 1'b0; round_s1_c <= 1'b0; round_s1_c1 <= 1'b0;
+			round_s1_d0 <= 1'b0; round_s1_d1 <= 1'b0; round_s1_d2 <= 1'b0; round_s1_d3 <= 1'b0; round_s1_d4 <= 1'b0; round_s1_e <= 1'b0; round_s1_f <= 1'b0; round_s1_f_b <= 1'b0; round_s1_g <= 1'b0;
+		end else begin
 			if (run_ctrl_rnd && r_last_rnd) begin
 				round_s1_ctrl <= 1'b1;
 				round_s1_neg <= 1'b1;
@@ -893,6 +859,13 @@ module atg_rx_fdiv_core (
 				round_s1_g <= 1'b0;
 			end
 
+		end
+	end
+	always @(posedge clk or negedge fdiv_rst_n_l1[9]) begin
+		if (!fdiv_rst_n_l1[9]) begin
+			round_s2_ctrl <= 1'b0; round_s2_a <= 1'b0; round_s2_b <= 1'b0; round_s2_c <= 1'b0; round_s2_c0 <= 1'b0; round_s2_c1 <= 1'b0;
+			round_s2_d <= 1'b0; round_s2_e <= 1'b0; round_s2_f <= 1'b0; round_s2_g <= 1'b0; round_s2_h <= 1'b0;
+		end else begin
 			if (round_s1_e) begin
 				round_s2_ctrl <= 1'b1;
 				round_s2_a <= 1'b1;
@@ -923,6 +896,7 @@ module atg_rx_fdiv_core (
 			end
 		end
 	end
+	wire unused_fdiv_rst = fdiv_rst_n_l1[10];
 
 	integer itop;
 	always @(posedge clk) begin

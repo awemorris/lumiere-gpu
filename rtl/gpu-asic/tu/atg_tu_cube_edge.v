@@ -68,41 +68,52 @@ module atg_tu_cube_edge #(
 	wire oj_s0 = oj_lo_s0 || oj_hi_s0;
 	wire [1:0] e_s0 = oi_s0 ? {1'b0, oi_hi_s0} : {1'b1, oj_hi_s0};
 
-	reg [2:0] g_s0;
-	reg [1:0] xi_s0, xj_s0;
+	/* Explicit parallel LUT by face_in + 4:1 mux by e_s0 (avoids $mem ROM inference) */
+	reg [6:0] lut_e0, lut_e1, lut_e2, lut_e3;
 	always @(*) begin
-		case ({face_in, e_s0})
-		5'b000_00: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd1, 2'd2};
-		5'b000_01: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd0, 2'd2};
-		5'b000_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd1, 2'd3};
-		5'b000_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd1, 2'd2};
-
-		5'b001_00: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd1, 2'd2};
-		5'b001_01: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd0, 2'd2};
-		5'b001_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd0, 2'd2};
-		5'b001_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd0, 2'd3};
-
-		5'b010_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd2, 2'd0};
-		5'b010_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd3, 2'd0};
-		5'b010_10: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd3, 2'd0};
-		5'b010_11: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd2, 2'd0};
-
-		5'b011_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd3, 2'd1};
-		5'b011_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd2, 2'd1};
-		5'b011_10: {g_s0, xi_s0, xj_s0} = {3'd4, 2'd2, 2'd1};
-		5'b011_11: {g_s0, xi_s0, xj_s0} = {3'd5, 2'd3, 2'd1};
-
-		5'b100_00: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd1, 2'd2};
-		5'b100_01: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd0, 2'd2};
-		5'b100_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd2, 2'd1};
-		5'b100_11: {g_s0, xi_s0, xj_s0} = {3'd3, 2'd2, 2'd0};
-
-		5'b101_00: {g_s0, xi_s0, xj_s0} = {3'd0, 2'd1, 2'd2};
-		5'b101_01: {g_s0, xi_s0, xj_s0} = {3'd1, 2'd0, 2'd2};
-		5'b101_10: {g_s0, xi_s0, xj_s0} = {3'd2, 2'd3, 2'd0};
-		default:   {g_s0, xi_s0, xj_s0} = {3'd3, 2'd3, 2'd1};
+		case (face_in)
+		3'd0: begin
+			lut_e0 = {3'd4, 2'd1, 2'd2};
+			lut_e1 = {3'd5, 2'd0, 2'd2};
+			lut_e2 = {3'd2, 2'd1, 2'd3};
+			lut_e3 = {3'd3, 2'd1, 2'd2};
+		end
+		3'd1: begin
+			lut_e0 = {3'd5, 2'd1, 2'd2};
+			lut_e1 = {3'd4, 2'd0, 2'd2};
+			lut_e2 = {3'd2, 2'd0, 2'd2};
+			lut_e3 = {3'd3, 2'd0, 2'd3};
+		end
+		3'd2: begin
+			lut_e0 = {3'd1, 2'd2, 2'd0};
+			lut_e1 = {3'd0, 2'd3, 2'd0};
+			lut_e2 = {3'd5, 2'd3, 2'd0};
+			lut_e3 = {3'd4, 2'd2, 2'd0};
+		end
+		3'd3: begin
+			lut_e0 = {3'd1, 2'd3, 2'd1};
+			lut_e1 = {3'd0, 2'd2, 2'd1};
+			lut_e2 = {3'd4, 2'd2, 2'd1};
+			lut_e3 = {3'd5, 2'd3, 2'd1};
+		end
+		3'd4: begin
+			lut_e0 = {3'd1, 2'd1, 2'd2};
+			lut_e1 = {3'd0, 2'd0, 2'd2};
+			lut_e2 = {3'd2, 2'd2, 2'd1};
+			lut_e3 = {3'd3, 2'd2, 2'd0};
+		end
+		default: begin
+			lut_e0 = {3'd0, 2'd1, 2'd2};
+			lut_e1 = {3'd1, 2'd0, 2'd2};
+			lut_e2 = {3'd2, 2'd3, 2'd0};
+			lut_e3 = {3'd3, 2'd3, 2'd1};
+		end
 		endcase
 	end
+	wire [6:0] lut_sel = (e_s0 == 2'd0) ? lut_e0 : (e_s0 == 2'd1) ? lut_e1 : (e_s0 == 2'd2) ? lut_e2 : lut_e3;
+	wire [2:0] g_s0  = lut_sel[6:4];
+	wire [1:0] xi_s0 = lut_sel[3:2];
+	wire [1:0] xj_s0 = lut_sel[1:0];
 
 	wire [15:0] a_s0   = oi_s0 ? v_in[15:0] : u_in[15:0];
 	wire [15:0] n1a_s0 = oi_s0 ? n1v        : n1u;

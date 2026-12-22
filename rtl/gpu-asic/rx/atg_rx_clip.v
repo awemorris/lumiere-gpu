@@ -76,7 +76,21 @@ module atg_rx_clip_asic #(
 	localparam [31:0] EPS = 32'h37800000;	/* 2^-16 */
 	localparam [223:0] EMPTY = {96'd0, ONE, 96'd0};	/* (0, 0, 0, 1), weights 0 */
 
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] cl_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] cl_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) cl_rst_n_l1 <= 4'd0;
+		else        cl_rst_n_l1 <= {4{1'b1}};
+	end
+	genvar gr_cl;
+	generate
+		for (gr_cl = 0; gr_cl < 4; gr_cl = gr_cl + 1) begin : g_cl_rst_l2
+			always @(posedge clk or negedge cl_rst_n_l1[gr_cl]) begin
+				if (!cl_rst_n_l1[gr_cl]) cl_rst_n_l2[8*gr_cl +: 8] <= 8'd0;
+				else                                  cl_rst_n_l2[8*gr_cl +: 8] <= {8{1'b1}};
+			end
+		end
+	endgenerate
 
 	/* STATE: VIEWPORT 0x050-0x053 (16-entry array when ENABLE_MULTIVIEWPORT != 0),
 	 * DEPTH_CLAMP 0x059, RAST_MODE[6], VIEWPORT_IDX 0x065, and DRAW_RAW's words
@@ -91,8 +105,8 @@ module atg_rx_clip_asic #(
 	generate
 		for (gcl = 0; gcl < 8; gcl = gcl + 1) begin : g_clv_chunk
 			(* keep = "true" *) wire clv_nxt_k = r_cl_is_out[gcl] ? !(r_cl_valid_rep[gcl] && cl_ready) : r_cl_valid_rep[gcl];
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync) begin
+			always @(posedge clk or negedge cl_rst_n_l2[0]) begin
+				if (!cl_rst_n_l2[0]) begin
 					r_cl_valid_v[12 * gcl +: 12] <= 12'd0;
 					r_cl_valid_rep[gcl]          <= 1'b0;
 					r_cl_is_out[gcl]             <= 1'b0;
@@ -109,8 +123,8 @@ module atg_rx_clip_asic #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [31:0] r_rw_wdata_wr, r_rw_wdata_fwd;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] r_st_we_rw;
 	wire [31:0] rw_eff [0:8];
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cl_rst_n_l2[1]) begin
+		if (!cl_rst_n_l2[1]) begin
 			r_rw_hit_b0 <= 9'd0; r_rw_hit_b1 <= 9'd0; r_rw_hit_b2 <= 9'd0; r_rw_hit_b3 <= 9'd0;
 			r_rw_fwd_b0 <= 9'd0; r_rw_fwd_b1 <= 9'd0; r_rw_fwd_b2 <= 9'd0; r_rw_fwd_b3 <= 9'd0;
 			r_st_we_rw  <= 4'd0;
@@ -200,8 +214,8 @@ module atg_rx_clip_asic #(
 
 			for (g_ve = 0; g_ve < 16; g_ve = g_ve + 1) begin : g_ve_entry
 				wire ve_we = vp_s_we && (r_vp_idx_w[g_vs] == g_ve[3:0]);
-				always @(posedge clk or posedge rst_sync) begin
-					if (rst_sync)
+				always @(posedge clk or negedge cl_rst_n_l2[2]) begin
+					if (!cl_rst_n_l2[2])
 						vp_arr[g_vs][g_ve] <= 16'd0;
 					else if (ve_we)
 						vp_arr[g_vs][g_ve] <= st_wdata_vp[g_vs];
@@ -225,8 +239,8 @@ module atg_rx_clip_asic #(
 		wire [1:0] vp_idx_r_lo1  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
 		wire [1:0] vp_idx_r_hi0  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
 		wire [1:0] vp_idx_r_hi1  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
+		always @(posedge clk or negedge cl_rst_n_l2[3]) begin
+			if (!cl_rst_n_l2[3]) begin
 				vp_idx <= 4'd0;
 				for (s_idx = 0; s_idx < 8; s_idx = s_idx + 1) begin
 					r_vp_idx_w[s_idx]    <= 4'd0;
@@ -266,8 +280,8 @@ module atg_rx_clip_asic #(
 			(* keep = "true", dont_touch = "true" *) wire vp_s_we_l = st_we_v[g_vs] && (st_idx == VP_WORD_ADDR);
 			(* keep = "true", dont_touch = "true" *) wire vp_s_we_h = st_we_v[(g_vs + 4) % 8] && (st_idx == VP_WORD_ADDR);
 			assign st_wdata_vp[g_vs] = st_wdata[HI +: 16];
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync) begin
+			always @(posedge clk or negedge cl_rst_n_l2[4]) begin
+				if (!cl_rst_n_l2[4]) begin
 					r_vp_single[16 * g_vs +: 8]     <= 8'd0;
 					r_vp_single[16 * g_vs + 8 +: 8] <= 8'd0;
 				end else begin
@@ -279,8 +293,8 @@ module atg_rx_clip_asic #(
 	end
 	endgenerate
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cl_rst_n_l2[5]) begin
+		if (!cl_rst_n_l2[5]) begin
 			dc       <= 2'd0;
 			r_p_near <= 1'b1;
 			r_p_far  <= 1'b0;
@@ -361,8 +375,8 @@ module atg_rx_clip_asic #(
 			wire vvw_hit_b1 = (st_vv[1] == S_READ) && r_rd_v_vv[1] && (r_rd_k3_vv[1] == WK);
 			wire vvw_hit_b2 = (st_vv[2] == S_READ) && r_rd_v_vv[2] && (r_rd_k3_vv[2] == WK);
 			wire vvw_hit_b3 = (st_vv[3] == S_READ) && r_rd_v_vv[3] && (r_rd_k3_vv[3] == WK);
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync) begin
+			always @(posedge clk or negedge cl_rst_n_l2[6]) begin
+				if (!cl_rst_n_l2[6]) begin
 					vv_pos[g_v][32 * g_w +: 32] <= 32'd0;
 				end else begin
 					if (vvw_hit_b0) vv_pos[g_v][32 * g_w +: 8]       <= pt_rdata_b[7:0];
@@ -533,8 +547,8 @@ module atg_rx_clip_asic #(
 	endgenerate
 
 	reg r_ld_line;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge cl_rst_n_l2[7]) begin
+		if (!cl_rst_n_l2[7])
 			r_ld_line <= 1'b0;
 		else
 			r_ld_line <= (kind == 2'd1);
@@ -542,7 +556,7 @@ module atg_rx_clip_asic #(
 
 	generate
 	if (ENABLE_CPOLY != 0) begin : gen_cpoly
-		atg_rx_cpoly cpoly (.clk(clk), .rst_n(rst_n), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
+		atg_rx_cpoly cpoly (.clk(clk), .rst_n(cl_rst_n_l2[8]), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
 			.ld_data(ld_data), .ld_n({2'd0, nv}), .ld_line(r_ld_line),
 			.cmd_valid(cmd_valid_cp), .cmd_ready(cmd_ready), .cmd_plane(cmd_plane),
 			.cmd_first(first), .done(cp_done), .n_out(n_out), .rd_idx(rd_idx),
@@ -709,8 +723,8 @@ module atg_rx_clip_asic #(
 	wire owe2_nxt_b = out_all_trig_b || (st_sl_b2 == S_EMIT && es == 3'd3);
 	wire owe2_nxt_c = out_all_trig_c || (st_sl_c2 == S_EMIT && es == 3'd3);
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cl_rst_n_l2[9]) begin
+		if (!cl_rst_n_l2[9]) begin
 			r_ld_we_s   <= 32'd0;
 			r_ld_we_fsm <= 1'b0;
 			r_owe0_s    <= 32'd0;
@@ -770,8 +784,8 @@ module atg_rx_clip_asic #(
 	(* keep = "true", dont_touch = "true" *) wire hdr_we_lo = (st == S_OUT)  && !(cl_valid && cl_ready);
 	(* keep = "true", dont_touch = "true" *) wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cl_rst_n_l2[10]) begin
+		if (!cl_rst_n_l2[10]) begin
 			ent           <= 24'd0;
 			r_out_hdr     <= 30'd0;
 			prim_cnt_r    <= 15'd0;
@@ -815,8 +829,8 @@ module atg_rx_clip_asic #(
 	(* keep = "true" *) wire [2:0] nx_st_hi    = st[1] ? nx_st_67 : nx_st_45;
 	wire [2:0] nx_st_w     = st[2] ? nx_st_hi : nx_st_lo;
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cl_rst_n_l2[11]) begin
+		if (!cl_rst_n_l2[11]) begin
 			r_rd_v     <= 3'b000;
 			r_rd_v_vv  <= 4'b0000;
 			r_rd_k1    <= 4'd0;

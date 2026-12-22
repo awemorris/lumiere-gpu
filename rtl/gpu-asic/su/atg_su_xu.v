@@ -82,36 +82,67 @@ module atg_su_xu #(
 	localparam LW = NPHYS > 1 ? $clog2(NPHYS) : 1;
 	localparam [2:0] IDLE = 3'd0, LOAD = 3'd1, STEP = 3'd2, FIN = 3'd3, STORE = 3'd4, RET = 3'd5;
 
-	(* dont_touch = "true" *)
-	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rst_s0_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [127:0] rst_s1_p;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_n <= 16'd0;
+		else        rst_s0_n <= 16'hFFFF;
+	end
+	genvar gr_x0, gr_x1;
+	generate
+		for (gr_x0 = 0; gr_x0 < 16; gr_x0 = gr_x0 + 1) begin : g_rst_s1
+			for (gr_x1 = 0; gr_x1 < 8; gr_x1 = gr_x1 + 1) begin : g_rst_b
+				always @(posedge clk or negedge rst_s0_n[gr_x0]) begin
+					if (!rst_s0_n[gr_x0]) rst_s1_p[gr_x0*8 + gr_x1] <= 1'b1;
+					else                  rst_s1_p[gr_x0*8 + gr_x1] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_xu0, en_post_xu1, en_post_xu2, en_post_xu3, en_post_xu4, en_post_xu5, en_post_xu6, en_post_xu7;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_xu8, en_post_xu9, en_post_xu10, en_post_xu11, en_post_xu12, en_post_xu13, en_post_xu14, en_post_xu15;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_xu16, en_post_xu17, en_post_xu18, en_post_xu19;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_xu20, en_post_xu21, en_post_xu22, en_post_xu23, en_post_xu24, en_post_xu25, en_post_xu26, en_post_xu27, en_post_xu28;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_xu29, en_post_xu30, en_post_xu31, en_post_xu32, en_post_xu33, en_post_xu34, en_post_xu35, en_post_xu36, en_post_xu37, en_post_xu38;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			en_post_xu0  <= 16'd0; en_post_xu1  <= 16'd0; en_post_xu2  <= 16'd0; en_post_xu3  <= 16'd0;
-			en_post_xu4  <= 16'd0; en_post_xu5  <= 16'd0; en_post_xu6  <= 16'd0; en_post_xu7  <= 16'd0;
-			en_post_xu8  <= 16'd0; en_post_xu9  <= 16'd0; en_post_xu10 <= 16'd0; en_post_xu11 <= 16'd0;
-			en_post_xu12 <= 16'd0; en_post_xu13 <= 16'd0; en_post_xu14 <= 16'd0; en_post_xu15 <= 16'd0;
-			en_post_xu16 <= 16'd0; en_post_xu17 <= 16'd0; en_post_xu18 <= 16'd0; en_post_xu19 <= 16'd0;
-			en_post_xu20 <= 16'd0; en_post_xu21 <= 16'd0; en_post_xu22 <= 16'd0; en_post_xu23 <= 16'd0;
-			en_post_xu24 <= 16'd0; en_post_xu25 <= 16'd0; en_post_xu26 <= 16'd0; en_post_xu27 <= 16'd0; en_post_xu28 <= 16'd0;
-			en_post_xu29 <= 16'd0; en_post_xu30 <= 16'd0; en_post_xu31 <= 16'd0; en_post_xu32 <= 16'd0; en_post_xu33 <= 16'd0;
-			en_post_xu34 <= 16'd0; en_post_xu35 <= 16'd0; en_post_xu36 <= 16'd0; en_post_xu37 <= 16'd0; en_post_xu38 <= 16'd0;
-		end else begin
-			en_post_xu0  <= 16'hFFFF; en_post_xu1  <= 16'hFFFF; en_post_xu2  <= 16'hFFFF; en_post_xu3  <= 16'hFFFF;
-			en_post_xu4  <= 16'hFFFF; en_post_xu5  <= 16'hFFFF; en_post_xu6  <= 16'hFFFF; en_post_xu7  <= 16'hFFFF;
-			en_post_xu8  <= 16'hFFFF; en_post_xu9  <= 16'hFFFF; en_post_xu10 <= 16'hFFFF; en_post_xu11 <= 16'hFFFF;
-			en_post_xu12 <= 16'hFFFF; en_post_xu13 <= 16'hFFFF; en_post_xu14 <= 16'hFFFF; en_post_xu15 <= 16'hFFFF;
-			en_post_xu16 <= 16'hFFFF; en_post_xu17 <= 16'hFFFF; en_post_xu18 <= 16'hFFFF; en_post_xu19 <= 16'hFFFF;
-			en_post_xu20 <= 16'hFFFF; en_post_xu21 <= 16'hFFFF; en_post_xu22 <= 16'hFFFF; en_post_xu23 <= 16'hFFFF;
-			en_post_xu24 <= 16'hFFFF; en_post_xu25 <= 16'hFFFF; en_post_xu26 <= 16'hFFFF; en_post_xu27 <= 16'hFFFF; en_post_xu28 <= 16'hFFFF;
-			en_post_xu29 <= 16'hFFFF; en_post_xu30 <= 16'hFFFF; en_post_xu31 <= 16'hFFFF; en_post_xu32 <= 16'hFFFF; en_post_xu33 <= 16'hFFFF;
-			en_post_xu34 <= 16'hFFFF; en_post_xu35 <= 16'hFFFF; en_post_xu36 <= 16'hFFFF; en_post_xu37 <= 16'hFFFF; en_post_xu38 <= 16'hFFFF;
-		end
-	end
+	always @(posedge clk or posedge rst_s1_p[0])  begin if (rst_s1_p[0])  en_post_xu0  <= 16'hFFFF; else en_post_xu0  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[1])  begin if (rst_s1_p[1])  en_post_xu1  <= 16'hFFFF; else en_post_xu1  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[2])  begin if (rst_s1_p[2])  en_post_xu2  <= 16'hFFFF; else en_post_xu2  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[3])  begin if (rst_s1_p[3])  en_post_xu3  <= 16'hFFFF; else en_post_xu3  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[4])  begin if (rst_s1_p[4])  en_post_xu4  <= 16'hFFFF; else en_post_xu4  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[5])  begin if (rst_s1_p[5])  en_post_xu5  <= 16'hFFFF; else en_post_xu5  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[6])  begin if (rst_s1_p[6])  en_post_xu6  <= 16'hFFFF; else en_post_xu6  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[7])  begin if (rst_s1_p[7])  en_post_xu7  <= 16'hFFFF; else en_post_xu7  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[8])  begin if (rst_s1_p[8])  en_post_xu8  <= 16'hFFFF; else en_post_xu8  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[9])  begin if (rst_s1_p[9])  en_post_xu9  <= 16'hFFFF; else en_post_xu9  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[10]) begin if (rst_s1_p[10]) en_post_xu10 <= 16'hFFFF; else en_post_xu10 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[11]) begin if (rst_s1_p[11]) en_post_xu11 <= 16'hFFFF; else en_post_xu11 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[12]) begin if (rst_s1_p[12]) en_post_xu12 <= 16'hFFFF; else en_post_xu12 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[13]) begin if (rst_s1_p[13]) en_post_xu13 <= 16'hFFFF; else en_post_xu13 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[14]) begin if (rst_s1_p[14]) en_post_xu14 <= 16'hFFFF; else en_post_xu14 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[15]) begin if (rst_s1_p[15]) en_post_xu15 <= 16'hFFFF; else en_post_xu15 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[16]) begin if (rst_s1_p[16]) en_post_xu16 <= 16'hFFFF; else en_post_xu16 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[17]) begin if (rst_s1_p[17]) en_post_xu17 <= 16'hFFFF; else en_post_xu17 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[18]) begin if (rst_s1_p[18]) en_post_xu18 <= 16'hFFFF; else en_post_xu18 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[19]) begin if (rst_s1_p[19]) en_post_xu19 <= 16'hFFFF; else en_post_xu19 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[20]) begin if (rst_s1_p[20]) en_post_xu20 <= 16'hFFFF; else en_post_xu20 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[21]) begin if (rst_s1_p[21]) en_post_xu21 <= 16'hFFFF; else en_post_xu21 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[22]) begin if (rst_s1_p[22]) en_post_xu22 <= 16'hFFFF; else en_post_xu22 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[23]) begin if (rst_s1_p[23]) en_post_xu23 <= 16'hFFFF; else en_post_xu23 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[24]) begin if (rst_s1_p[24]) en_post_xu24 <= 16'hFFFF; else en_post_xu24 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[25]) begin if (rst_s1_p[25]) en_post_xu25 <= 16'hFFFF; else en_post_xu25 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[26]) begin if (rst_s1_p[26]) en_post_xu26 <= 16'hFFFF; else en_post_xu26 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[27]) begin if (rst_s1_p[27]) en_post_xu27 <= 16'hFFFF; else en_post_xu27 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[28]) begin if (rst_s1_p[28]) en_post_xu28 <= 16'hFFFF; else en_post_xu28 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[29]) begin if (rst_s1_p[29]) en_post_xu29 <= 16'hFFFF; else en_post_xu29 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[30]) begin if (rst_s1_p[30]) en_post_xu30 <= 16'hFFFF; else en_post_xu30 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[31]) begin if (rst_s1_p[31]) en_post_xu31 <= 16'hFFFF; else en_post_xu31 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[32]) begin if (rst_s1_p[32]) en_post_xu32 <= 16'hFFFF; else en_post_xu32 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[33]) begin if (rst_s1_p[33]) en_post_xu33 <= 16'hFFFF; else en_post_xu33 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[34]) begin if (rst_s1_p[34]) en_post_xu34 <= 16'hFFFF; else en_post_xu34 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[35]) begin if (rst_s1_p[35]) en_post_xu35 <= 16'hFFFF; else en_post_xu35 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[36]) begin if (rst_s1_p[36]) en_post_xu36 <= 16'hFFFF; else en_post_xu36 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[37]) begin if (rst_s1_p[37]) en_post_xu37 <= 16'hFFFF; else en_post_xu37 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[38]) begin if (rst_s1_p[38]) en_post_xu38 <= 16'hFFFF; else en_post_xu38 <= 16'hFFFF; end
 
 	(* dont_touch = "true" *)
 	reg [2:0] st, st_cs, st_g, st_d, st_d_step;
@@ -165,7 +196,7 @@ module atg_su_xu #(
 	reg [31:0] res;
 
 	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_XU;
-	assign x_ready = st == IDLE;
+	assign x_ready = (st == IDLE) && !rst_s1_p[127];
 
 	wire [27:0] carry_unused;	/* the adders' carries and borrows */
 
@@ -1349,14 +1380,14 @@ module atg_su_xu #(
 	wire fin_end    = (st_g == FIN)  && (sub_st_fin >= 4'd8);
 	wire load_end   = load_end_lo;
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p)
+	always @(posedge clk or posedge rst_s1_p[39]) begin
+		if (rst_s1_p[39])
 			nexp_r <= 12'd0;
 		else if (ce_nexp_r)
 			nexp_r <= nexp;
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[40]) begin
+		if (rst_s1_p[40]) begin
 			step_tab_atan <= 6'd0;
 		end else if (step_load_clr) begin
 			step_tab_atan <= 6'd0;
@@ -1364,8 +1395,8 @@ module atg_su_xu #(
 			step_tab_atan <= step_last_b1 ? 6'd0 : step1;
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[41]) begin
+		if (rst_s1_p[41]) begin
 			step_tab_expk <= 6'd0;
 			step_fbit_lo  <= 6'd0;
 			step_fbit_hi  <= 6'd0;
@@ -1487,8 +1518,8 @@ module atg_su_xu #(
 
 
 	reg [7:0] lx_cur_b0, lx_cur_b1, lx_cur_b2, lx_cur_b3;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[42]) begin
+		if (rst_s1_p[42]) begin
 			lx_cur_b0 <= 8'd0;
 			lx_cur_b1 <= 8'd0;
 			lx_cur_b2 <= 8'd0;
@@ -1524,8 +1555,8 @@ module atg_su_xu #(
 
 
 	reg [15:0] load_res_lo, load_res_hi;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[43]) begin
+		if (rst_s1_p[43]) begin
 			load_res_lo <= 16'd0;
 			load_res_hi <= 16'd0;
 		end else begin
@@ -1603,8 +1634,8 @@ module atg_su_xu #(
 	reg [17:0] cx_lo, cx_hi, cy_lo, cy_hi;
 	reg [13:0] z_lo, z_mid;
 	reg [12:0] z_hi;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[44]) begin
+		if (rst_s1_p[44]) begin
 			cx_lo <= 18'd0;
 			cx_hi <= 18'd0;
 			cy_lo <= 18'd0;
@@ -1715,8 +1746,8 @@ module atg_su_xu #(
 	wire [13:0] mb_next_lo  = {is_exp2_lo1  ? expk_val[13:7]  : y[13:7],  is_exp2_lo0  ? expk_val[6:0]  : y[6:0]};
 	wire [13:0] mb_next_mid = {is_exp2_mid1 ? expk_val[27:21] : y[27:21], is_exp2_mid0 ? expk_val[20:14] : y[20:14]};
 	wire [13:0] mb_next_hi  = {is_exp2_hi1  ? expk_val[41:35] : y[41:35], is_exp2_hi0  ? expk_val[34:28] : y[34:28]};
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[45]) begin
+		if (rst_s1_p[45]) begin
 			mb_r_lo  <= 14'd0; mb_r_mid <= 14'd0; mb_r_hi <= 14'd0;
 			mb_y0 <= 42'd0; mb_y1 <= 42'd0; mb_y2 <= 42'd0;
 			mb_y3 <= 42'd0; mb_y4 <= 42'd0; mb_y5 <= 42'd0;
@@ -1796,8 +1827,8 @@ module atg_su_xu #(
 	};
 
 	reg [13:0] y_lo, y_mid, y_hi;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[46]) begin
+		if (rst_s1_p[46]) begin
 			y_lo  <= 14'd0;
 			y_mid <= 14'd0;
 			y_hi  <= 14'd0;
@@ -1841,8 +1872,8 @@ module atg_su_xu #(
 		fr_wl_hi1     ? fr_load_val[24:20] : fr_hi[8:4],
 		fr_we_load_hi ? fr_load_val[19:15] : {fr_hi[3:0], fr_lo[14]}
 	};
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[47]) begin
+		if (rst_s1_p[47]) begin
 			fr_lo <= 15'd0;
 			fr_hi <= 15'd0;
 		end else begin
@@ -1874,8 +1905,8 @@ module atg_su_xu #(
 	wire [14:0] root_next_hi = root_we_load_hi ? 15'd0 : root[28:14];
 	wire [29:0] root_next = {root_next_hi, root_next_lo};
 	reg [14:0] root_lo, root_hi;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[48]) begin
+		if (rst_s1_p[48]) begin
 			root_lo <= 15'd0;
 			root_hi <= 15'd0;
 		end else begin
@@ -1932,8 +1963,8 @@ module atg_su_xu #(
 
 	reg [11:0] rem_s0, rem_s1;
 	reg [9:0]  rem_s2;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[49]) begin
+		if (rst_s1_p[49]) begin
 			rem_s0 <= 12'd0;
 			rem_s1 <= 12'd0;
 			rem_s2 <= 10'd0;
@@ -2010,8 +2041,8 @@ module atg_su_xu #(
 	wire [59:0] n_next = {n_next_hi, n_next_lo};
 
 	reg [14:0] n_s0, n_s1, n_s2, n_s3;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[50]) begin
+		if (rst_s1_p[50]) begin
 			n_s0 <= 15'd0;
 			n_s1 <= 15'd0;
 			n_s2 <= 15'd0;
@@ -2056,8 +2087,8 @@ module atg_su_xu #(
 	endgenerate
 
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[51]) begin
+		if (rst_s1_p[51]) begin
 			rmask <= {NPHYS{1'b0}};
 			rop <= 3'd0;
 			rop_fin_lo0 <= 3'd0;
@@ -2374,8 +2405,8 @@ module atg_su_xu #(
 		if (ce_lva_hi1) lva_hi1_r       <= lva_hi1;
 	end
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[52]) begin
+		if (rst_s1_p[52]) begin
 			st <= IDLE;
 			st_cs <= IDLE;
 			st_g <= IDLE;
@@ -2703,8 +2734,8 @@ module atg_su_xu #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[53]) begin
+		if (rst_s1_p[53]) begin
 			step_cnt <= 6'd0;
 			step_cnt_b <= 6'd0;
 		end else begin
@@ -2770,21 +2801,28 @@ module atg_su_xu_sh #(
 	/* ASIC <= 12 cmos3 radix-8 tree barrel shifter, <= 8 loads per control signal. */
 	localparam integer NGRP = (W + 7) / 8;
 	localparam integer SW_P = (SW >= 9) ? SW : 9;
-	wire rst_p = !rst_n;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [NGRP-1:0] en_sh0, en_sh1, en_sh2;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			en_sh0 <= {NGRP{1'b0}};
-			en_sh1 <= {NGRP{1'b0}};
-			en_sh2 <= {NGRP{1'b0}};
-		end else begin
-			en_sh0 <= {NGRP{1'b1}};
-			en_sh1 <= {NGRP{1'b1}};
-			en_sh2 <= {NGRP{1'b1}};
-		end
-	end
 	wire [SW_P-1:0] amt_p = {{(SW_P - SW){1'b0}}, amt};
 	wire fill_raw = ((DIR == 1) ? arith : (!left && arith)) ? a[W-1] : 1'b0;
+	wire [7:0] s0_dec = {
+		 amt_p[2] &  amt_p[1] &  amt_p[0],
+		 amt_p[2] &  amt_p[1] & ~amt_p[0],
+		 amt_p[2] & ~amt_p[1] &  amt_p[0],
+		 amt_p[2] & ~amt_p[1] & ~amt_p[0],
+		~amt_p[2] &  amt_p[1] &  amt_p[0],
+		~amt_p[2] &  amt_p[1] & ~amt_p[0],
+		~amt_p[2] & ~amt_p[1] &  amt_p[0],
+		~amt_p[2] & ~amt_p[1] & ~amt_p[0]
+	};
+	wire [7:0] s1_dec = {
+		 amt_p[5] &  amt_p[4] &  amt_p[3],
+		 amt_p[5] &  amt_p[4] & ~amt_p[3],
+		 amt_p[5] & ~amt_p[4] &  amt_p[3],
+		 amt_p[5] & ~amt_p[4] & ~amt_p[3],
+		~amt_p[5] &  amt_p[4] &  amt_p[3],
+		~amt_p[5] &  amt_p[4] & ~amt_p[3],
+		~amt_p[5] & ~amt_p[4] &  amt_p[3],
+		~amt_p[5] & ~amt_p[4] & ~amt_p[3]
+	};
 	wire [W-1:0] r1, l1;
 	genvar gg, gb, gj;
 	generate
@@ -2793,51 +2831,25 @@ module atg_su_xu_sh #(
 			for (gg = 0; gg < NGRP; gg = gg + 1) begin : g_rg0
 				localparam integer LO = gg * 8;
 				localparam integer HI = ((LO + 8) < W) ? (LO + 8) : W;
-				wire a0 = amt_p[0] && en_sh0[gg];
-				wire a1 = amt_p[1] && en_sh0[gg];
-				wire a2 = amt_p[2] && en_sh0[gg];
-				wire fg0 = fill_raw && en_sh0[gg];
-				wire [7:0] s0;
-				assign s0[0] = ~a2 & ~a1 & ~a0;
-				assign s0[1] = ~a2 & ~a1 &  a0;
-				assign s0[2] = ~a2 &  a1 & ~a0;
-				assign s0[3] = ~a2 &  a1 &  a0;
-				assign s0[4] =  a2 & ~a1 & ~a0;
-				assign s0[5] =  a2 & ~a1 &  a0;
-				assign s0[6] =  a2 &  a1 & ~a0;
-				assign s0[7] =  a2 &  a1 &  a0;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_rb0
 					wire [7:0] cand0;
 					for (gj = 0; gj < 8; gj = gj + 1) begin : g_rc0
 						if ((gb + gj) < W) begin : g_in
-							assign cand0[gj] = s0[gj] & a[gb + gj];
+							assign cand0[gj] = s0_dec[gj] & a[gb + gj];
 						end else begin : g_fl
-							assign cand0[gj] = s0[gj] & fg0;
+							assign cand0[gj] = s0_dec[gj] & fill_raw;
 						end
 					end
 					assign r0[gb] = |cand0;
 				end
 
-				wire b0 = amt_p[3] && en_sh1[gg];
-				wire b1 = amt_p[4] && en_sh1[gg];
-				wire b2 = amt_p[5] && en_sh1[gg];
-				wire fg1 = fill_raw && en_sh1[gg];
-				wire [7:0] s1;
-				assign s1[0] = ~b2 & ~b1 & ~b0;
-				assign s1[1] = ~b2 & ~b1 &  b0;
-				assign s1[2] = ~b2 &  b1 & ~b0;
-				assign s1[3] = ~b2 &  b1 &  b0;
-				assign s1[4] =  b2 & ~b1 & ~b0;
-				assign s1[5] =  b2 & ~b1 &  b0;
-				assign s1[6] =  b2 &  b1 & ~b0;
-				assign s1[7] =  b2 &  b1 &  b0;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_rb1
 					wire [7:0] cand1;
 					for (gj = 0; gj < 8; gj = gj + 1) begin : g_rc1
 						if ((gb + gj * 8) < W) begin : g_in
-							assign cand1[gj] = s1[gj] & r0[gb + gj * 8];
+							assign cand1[gj] = s1_dec[gj] & r0[gb + gj * 8];
 						end else begin : g_fl
-							assign cand1[gj] = s1[gj] & fg1;
+							assign cand1[gj] = s1_dec[gj] & fill_raw;
 						end
 					end
 					assign r1[gb] = |cand1;
@@ -2852,23 +2864,11 @@ module atg_su_xu_sh #(
 			for (gg = 0; gg < NGRP; gg = gg + 1) begin : g_lg0
 				localparam integer LO = gg * 8;
 				localparam integer HI = ((LO + 8) < W) ? (LO + 8) : W;
-				wire a0 = amt_p[0] && en_sh0[gg];
-				wire a1 = amt_p[1] && en_sh0[gg];
-				wire a2 = amt_p[2] && en_sh0[gg];
-				wire [7:0] s0;
-				assign s0[0] = ~a2 & ~a1 & ~a0;
-				assign s0[1] = ~a2 & ~a1 &  a0;
-				assign s0[2] = ~a2 &  a1 & ~a0;
-				assign s0[3] = ~a2 &  a1 &  a0;
-				assign s0[4] =  a2 & ~a1 & ~a0;
-				assign s0[5] =  a2 & ~a1 &  a0;
-				assign s0[6] =  a2 &  a1 & ~a0;
-				assign s0[7] =  a2 &  a1 &  a0;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_lb0
 					wire [7:0] cand0;
 					for (gj = 0; gj < 8; gj = gj + 1) begin : g_lc0
 						if (gb >= gj) begin : g_in
-							assign cand0[gj] = s0[gj] & a[gb - gj];
+							assign cand0[gj] = s0_dec[gj] & a[gb - gj];
 						end else begin : g_z
 							assign cand0[gj] = 1'b0;
 						end
@@ -2876,23 +2876,11 @@ module atg_su_xu_sh #(
 					assign l0[gb] = |cand0;
 				end
 
-				wire b0 = amt_p[3] && en_sh1[gg];
-				wire b1 = amt_p[4] && en_sh1[gg];
-				wire b2 = amt_p[5] && en_sh1[gg];
-				wire [7:0] s1;
-				assign s1[0] = ~b2 & ~b1 & ~b0;
-				assign s1[1] = ~b2 & ~b1 &  b0;
-				assign s1[2] = ~b2 &  b1 & ~b0;
-				assign s1[3] = ~b2 &  b1 &  b0;
-				assign s1[4] =  b2 & ~b1 & ~b0;
-				assign s1[5] =  b2 & ~b1 &  b0;
-				assign s1[6] =  b2 &  b1 & ~b0;
-				assign s1[7] =  b2 &  b1 &  b0;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_lb1
 					wire [7:0] cand1;
 					for (gj = 0; gj < 8; gj = gj + 1) begin : g_lc1
 						if (gb >= gj * 8) begin : g_in
-							assign cand1[gj] = s1[gj] & l0[gb - gj * 8];
+							assign cand1[gj] = s1_dec[gj] & l0[gb - gj * 8];
 						end else begin : g_z
 							assign cand1[gj] = 1'b0;
 						end
@@ -2909,21 +2897,20 @@ module atg_su_xu_sh #(
 			localparam integer HI = ((LO + 8) < W) ? (LO + 8) : W;
 			wire hi_sat = (SW > 7) ? (|amt_p[SW_P-1:7]) : 1'b0;
 			wire c6 = (SW > 6) ? amt_p[6] : 1'b0;
-			wire fg2 = fill_raw && en_sh2[gg];
 			if (DIR == 1) begin : g_o1
-				wire s_r0  = !hi_sat && !c6 && en_sh2[gg];
-				wire s_r64 = !hi_sat &&  c6 && en_sh2[gg];
-				wire s_sat =  hi_sat && en_sh2[gg];
+				wire s_r0  = !hi_sat && !c6;
+				wire s_r64 = !hi_sat &&  c6;
+				wire s_sat =  hi_sat;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_ob1
 					if (gb + 64 < W) begin : g_in64
-						assign y[gb] = (s_r0 & r1[gb]) | (s_r64 & r1[gb + 64]) | (s_sat & fg2);
+						assign y[gb] = (s_r0 & r1[gb]) | (s_r64 & r1[gb + 64]) | (s_sat & fill_raw);
 					end else begin : g_fl64
-						assign y[gb] = (s_r0 & r1[gb]) | ((s_r64 | s_sat) & fg2);
+						assign y[gb] = (s_r0 & r1[gb]) | ((s_r64 | s_sat) & fill_raw);
 					end
 				end
 			end else if (DIR == 2) begin : g_o2
-				wire s_l0  = !hi_sat && !c6 && en_sh2[gg];
-				wire s_l64 = !hi_sat &&  c6 && en_sh2[gg];
+				wire s_l0  = !hi_sat && !c6;
+				wire s_l64 = !hi_sat &&  c6;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_ob2
 					if (gb >= 64) begin : g_in64
 						assign y[gb] = (s_l0 & l1[gb]) | (s_l64 & l1[gb - 64]);
@@ -2932,8 +2919,8 @@ module atg_su_xu_sh #(
 					end
 				end
 			end else begin : g_o0
-				wire lg = left && en_sh2[gg];
-				wire rg = !left && en_sh2[gg];
+				wire lg = left;
+				wire rg = !left;
 				wire s_l0  = lg && !hi_sat && !c6;
 				wire s_l64 = lg && !hi_sat &&  c6;
 				wire s_r0  = rg && !hi_sat && !c6;
@@ -2941,7 +2928,7 @@ module atg_su_xu_sh #(
 				wire s_rs  = rg &&  hi_sat;
 				for (gb = LO; gb < HI; gb = gb + 1) begin : g_ob0
 					wire lt = (gb >= 64)    ? ((s_l0 & l1[gb]) | (s_l64 & l1[(gb >= 64) ? gb - 64 : gb])) : (s_l0 & l1[gb]);
-					wire rt = (gb + 64 < W) ? ((s_r0 & r1[gb]) | (s_r64 & r1[(gb + 64 < W) ? gb + 64 : gb]) | (s_rs & fg2)) : ((s_r0 & r1[gb]) | ((s_r64 | s_rs) & fg2));
+					wire rt = (gb + 64 < W) ? ((s_r0 & r1[gb]) | (s_r64 & r1[(gb + 64 < W) ? gb + 64 : gb]) | (s_rs & fill_raw)) : ((s_r0 & r1[gb]) | ((s_r64 | s_rs) & fill_raw));
 					assign y[gb] = lt | rt;
 				end
 			end

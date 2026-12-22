@@ -127,7 +127,10 @@ module atg_tu_addr #(
 	                 WAIT_DESC1   = 6'd48,
 	                 WAIT_DESC2   = 6'd49;
 
-	wire rst_inv = !rst_n;
+	(* keep = "true" *) wire rst_inv = !rst_n;
+	(* keep = "true" *) wire [1:0]  r_rst_p_s0  = ~{2{rst_n}};
+	(* keep = "true" *) wire [15:0] r_rst_n_sub = ~{16{r_rst_p_s0[0]}};
+	(* keep = "true" *) wire [3:0]  r_rst_n_foot = ~{4{r_rst_p_s0[1]}};
 
 	(* keep = "true", dont_touch = "true" *)
 	reg [50:0] st;
@@ -265,7 +268,7 @@ module atg_tu_addr #(
 	wire [1:0] rowa;	/* the slot's raw TEX_ROW */
 
 	atg_tu_desc desc (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(r_rst_n_sub[0]), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(desc_busy), .rd_slot(slot),
 		.rd_slot_bram0(slot_bram0),
 		.rd_slot_bram1(slot_bram1),
@@ -437,7 +440,7 @@ module atg_tu_addr #(
 		atg_tu_cube #(
 			.ENABLE_3D_CUBE(ENABLE_3D_CUBE)
 		) cubeu (
-			.clk(clk), .rst_n(rst_n), .go(st[CUBE]),
+			.clk(clk), .rst_n(r_rst_n_sub[1]), .go(st[CUBE]),
 			.x(jcrd_x), .y(jcrd_y), .z(jcrd_z), .fix(jfix), .fface(cf[0]),
 			.bsy(c_bsy), .face(c_face), .s(c_s), .t(c_t)
 		);
@@ -454,7 +457,7 @@ module atg_tu_addr #(
 	generate
 	if (ENABLE_MIPMAP) begin : g_lodu_uv
 	atg_tu_lod #(.LAT(5)) lodu_u (
-		.clk(clk), .rst_n(rst_n), .en(1'b1),
+		.clk(clk), .rst_n(r_rst_n_sub[2]), .en(1'b1),
 		.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
 		.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
 		.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
@@ -462,7 +465,7 @@ module atg_tu_addr #(
 		.w0(r_w0_u), .h0(r_h0_u), .d0(r_cnt), .ax(2'd0), .lam(lam_u)
 	);
 	atg_tu_lod #(.LAT(5)) lodu_v (
-		.clk(clk), .rst_n(rst_n), .en(1'b1),
+		.clk(clk), .rst_n(r_rst_n_sub[3]), .en(1'b1),
 		.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
 		.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
 		.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
@@ -488,7 +491,7 @@ module atg_tu_addr #(
 	generate
 	if (ENABLE_MIPMAP && ENABLE_3D_CUBE) begin : g_lodu_w
 		atg_tu_lod #(.LAT(5)) lodu_w (
-			.clk(clk), .rst_n(rst_n), .en(1'b1),
+			.clk(clk), .rst_n(r_rst_n_sub[4]), .en(1'b1),
 			.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
 			.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
 			.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
@@ -560,7 +563,7 @@ module atg_tu_addr #(
 
 		/* Stage A0: FP32 to Fix32 for cw2 (LAT=2) */
 		wire [31:0] lfx_w;
-		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
+		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(r_rst_n_sub[5]), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
 		assign lfx_w_l[gl] = lfx_w;
 		wire signed [16:0] lam1_sat = r_lfx_ov_pos[gl] ? 17'sd32767 : r_lfx_ov_neg[gl] ? -17'sd32768 : $signed(r_lfx[gl]);
 		assign lam1_l[gl] = lam1_sat;
@@ -686,7 +689,7 @@ module atg_tu_addr #(
 			.LAT(2),
 			.ENABLE_3D_CUBE(ENABLE_3D_CUBE)
 		) u_tcrd (
-			.clk(clk), .rst_n(rst_n), .en(1'b1),
+			.clk(clk), .rst_n(r_rst_n_sub[6 + gl]), .en(1'b1),
 			.cw0(cw0), .cw1(cw1), .cw4(cw4),
 			.cw0_un(r_tcrd_un0[gl]), .cw1_un(r_tcrd_un1[gl]),
 			.mu(r_mu[2] ? 2'd2 : r_mu[1:0]), .mv(r_mv[2] ? 2'd2 : r_mv[1:0]), .mw(r_mw[2] ? 2'd2 : r_mw[1:0]),
@@ -700,7 +703,7 @@ module atg_tu_addr #(
 		wire        sfl_cmp_bo;
 		wire [31:0] lb1_w;
 		if (ENABLE_ARRAY || ENABLE_3D_CUBE) begin : g_lyr_str
-			atg_tu_layer #(.LAT(3)) u_lyr (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(r_lyr_w4[gl]), .cnt(r_cnt), .l(lyr));
+			atg_tu_layer #(.LAT(3)) u_lyr (.clk(clk), .rst_n(r_rst_n_sub[10 + gl]), .en(1'b1), .f(r_lyr_w4[gl]), .cnt(r_cnt), .l(lyr));
 			am_sub #(.W(16)) u_cnt1 (.a(r_cnt), .b(16'd0), .bi(1'b1), .d(cnt1), .bo(cnt1_bo_unused[gl]));
 			am_sub #(.W(16)) u_sfl_cmp (.a(sfl[15:0]), .b(r_cnt), .bi(1'b0), .d(sfl_cmp_d), .bo(sfl_cmp_bo));
 			assign cnt1_l[gl]       = cnt1;
@@ -773,7 +776,7 @@ module atg_tu_addr #(
 			.ENABLE_MSAA(ENABLE_MSAA),
 			.ONE_TAP(ONE_TAP)
 		) u_foot (
-			.clk(clk), .rst_n(rst_n), .en(1'b1),
+			.clk(clk), .rst_n(r_rst_n_foot[gl]), .en(1'b1),
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),
 			.ms(r_ms_b[gl]), .ms2(r_ms2_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
@@ -1559,7 +1562,7 @@ module atg_tu_addr #(
 			.ENABLE_3D_CUBE(ENABLE_3D_CUBE)
 		) u_cube_edge_ref (
 			.clk(clk),
-			.rst_n(rst_n),
+			.rst_n(r_rst_n_sub[14]),
 			.en(1'b1),
 			.face_in(cf[0]),
 			.u_in(17'sd0),

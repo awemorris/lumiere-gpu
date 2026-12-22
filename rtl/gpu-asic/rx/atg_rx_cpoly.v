@@ -55,7 +55,21 @@ module atg_rx_cpoly (
 	localparam [2:0] S_IDLE = 3'd0, S_DOP = 3'd1, S_DW = 3'd2, S_DEC = 3'd3, S_CUT = 3'd4,
 		S_IOP = 3'd5, S_IW = 3'd6, S_DFETCH = 3'd7;
 	(* max_fanout = 16 *) reg [2:0] st;
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  cp_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] cp_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) cp_rst_n_l1 <= 4'd0;
+		else        cp_rst_n_l1 <= 4'hF;
+	end
+	genvar gr_cp;
+	generate
+		for (gr_cp = 0; gr_cp < 4; gr_cp = gr_cp + 1) begin : g_cp_rst_l2
+			always @(posedge clk or negedge cp_rst_n_l1[gr_cp]) begin
+				if (!cp_rst_n_l1[gr_cp]) cp_rst_n_l2[8*gr_cp +: 8] <= 8'd0;
+				else                     cp_rst_n_l2[8*gr_cp +: 8] <= 8'hFF;
+			end
+		end
+	endgenerate
 
 	/* Two 10-vertex buffers sliced into 14 x 16-bit words (224 bits total) */
 	reg [15:0] pb0 [0:13][0:9];
@@ -82,8 +96,8 @@ module atg_rx_cpoly (
 	(* keep = "true", dont_touch = "true" *) reg [13:0] r_st_idle_ld0, r_st_idle_ld1, r_st_cut_en0, r_st_cut_en1;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  r_st_cut_mid;
 	(* keep = "true", dont_touch = "true" *) reg [2:0]  r_st_idle_mid;
-	(* keep = "true", dont_touch = "true" *) reg [13:0] r_va_we, r_vb_we;
-	(* keep = "true", dont_touch = "true" *) reg [13:0] r_pbp_cut_en, r_pbp_iw_en;
+	(* keep = "true", dont_touch = "true" *) reg [27:0] r_va_we, r_vb_we;
+	(* keep = "true", dont_touch = "true" *) reg [27:0] r_pbp_cut_en, r_pbp_iw_en;
 	(* keep = "true", dont_touch = "true" *) reg [47:0] r_op_we_fa;
 	(* keep = "true", dont_touch = "true" *) reg [23:0] r_op_we_fm;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  r_op_we_div;
@@ -626,7 +640,7 @@ module atg_rx_cpoly (
 	reg [31:0] r_op_a, r_op_b, r_op_a_mul, r_op_b_mul, r_op_a_div, r_op_b_div;
 	reg r_op_sub;
 	atg_rx_fadd_asic #(.LAT(4)) fadd (
-		.clk(clk), .rst_n(rst_n), .i_valid(r_fa_v),
+		.clk(clk), .rst_n(cp_rst_n_l2[0]), .i_valid(r_fa_v),
 		.i_a0(r_op_a_fa[0  +: 32]), .i_a1(r_op_a_fa[32 +: 32]), .i_a2(r_op_a_fa[64  +: 32]), .i_a3(r_op_a_fa[96  +: 32]),
 		.i_a4(r_op_a_fa[128+: 32]), .i_a5(r_op_a_fa[160+: 32]), .i_a6(r_op_a_fa[192 +: 32]), .i_a7(r_op_a_fa[224 +: 32]),
 		.i_a8(r_op_a_fa[256+: 32]), .i_a9(r_op_a_fa[288+: 32]), .i_a10(r_op_a_fa[320+: 32]), .i_a11(r_op_a_fa[352+: 32]),
@@ -636,7 +650,7 @@ module atg_rx_cpoly (
 		.i_sub_v(r_op_sub_fa), .o_valid(fa_o), .o_r(fa_r)
 	);
 	atg_rx_fmul_asic #(.LAT(4)) fmul (
-		.clk(clk), .rst_n(rst_n), .i_valid(r_fm_v),
+		.clk(clk), .rst_n(cp_rst_n_l2[1]), .i_valid(r_fm_v),
 		.i_a0(r_op_a_fm[0  +: 32]), .i_a1(r_op_a_fm[32 +: 32]), .i_a2(r_op_a_fm[64  +: 32]),
 		.i_a3(r_op_a_fm[96 +: 32]), .i_a4(r_op_a_fm[128+: 32]), .i_a5(r_op_a_fm[160 +: 32]),
 		.i_b0(r_op_b_fm[0  +: 32]), .i_b1(r_op_b_fm[32 +: 32]), .i_b2(r_op_b_fm[64  +: 32]),
@@ -644,7 +658,7 @@ module atg_rx_cpoly (
 		.o_valid(fm_o), .o_r(fm_r)
 	);
 	wire unused_op_orig = &{1'b0, op_a, op_b};
-	atg_rx_fdiv fdiv (.clk(clk), .rst_n(rst_n), .i_start(r_fd_v), .i_a(r_op_a_div),
+	atg_rx_fdiv fdiv (.clk(clk), .rst_n(cp_rst_n_l2[2]), .i_start(r_fd_v), .i_a(r_op_a_div),
 		.i_b(r_op_b_div), .busy(fd_busy), .o_done(fd_o), .o_r(fd_r));
 
 	wire [2:0] cmd_valid_b;
@@ -755,8 +769,8 @@ module atg_rx_cpoly (
 		wire dd_we_lo = r_dd_dop_en_lo[gi_v] || r_fa_s4_dd_lo[gi_v];
 		wire dd_we_hi = r_dd_dop_en_hi[gi_v] || r_fa_s4_dd_hi[gi_v];
 		wire ins_we   = r_dd_dop_en_ins[gi_v] || r_fa_s4_ins[gi_v];
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync)
+		always @(posedge clk or negedge cp_rst_n_l2[3]) begin
+			if (!cp_rst_n_l2[3])
 				r_ins[gi_v] <= 1'b0;
 			else if (ins_we)
 				r_ins[gi_v] <= ins_wdata;
@@ -782,7 +796,7 @@ module atg_rx_cpoly (
 				xi[32 * gi_v + 16 +: 16] <= res[31:16];
 		end
 	end
-	for (gi_s = 0; gi_s < 14; gi_s = gi_s + 1) begin : g_wide_regs
+	for (gi_s = 0; gi_s < 28; gi_s = gi_s + 1) begin : g_wide_regs
 		wire va_we, vb_we, pbp_we;
 		assign va_we  = r_va_we[gi_s];
 		assign vb_we  = r_vb_we[gi_s];
@@ -790,11 +804,11 @@ module atg_rx_cpoly (
 
 		always @(posedge clk) begin
 			if (va_we)
-				r_va[16 * gi_s +: 16] <= pb_va_data[16 * gi_s +: 16];
+				r_va[8 * gi_s +: 8] <= pb_va_data[8 * gi_s +: 8];
 			if (vb_we)
-				r_vb[16 * gi_s +: 16] <= pb_vb_data[16 * gi_s +: 16];
+				r_vb[8 * gi_s +: 8] <= pb_vb_data[8 * gi_s +: 8];
 			if (pbp_we)
-				r_pbp[16 * gi_s +: 16] <= pb_p_data[16 * gi_s +: 16];
+				r_pbp[8 * gi_s +: 8] <= pb_p_data[8 * gi_s +: 8];
 		end
 	end
 	endgenerate
@@ -895,8 +909,8 @@ module atg_rx_cpoly (
 	end
 	endgenerate
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[4]) begin
+		if (!cp_rst_n_l2[4]) begin
 			r_st_dop_a     <= 8'd0;
 			r_st_dop_b     <= 8'd0;
 			r_st_dop_dd_lo <= 20'd0;
@@ -919,8 +933,8 @@ module atg_rx_cpoly (
 			r_st_cut_mid <= 4'd0; r_st_idle_mid <= 3'b111;
 			r_rd_en_g <= 4'hF; r_rd_en_sub <= {56{1'b1}};
 			r_st_dfetch_vd <= 8'd0;
-			r_va_we <= 14'd0; r_vb_we <= 14'd0;
-			r_pbp_cut_en <= 14'd0; r_pbp_iw_en <= 14'd0;
+			r_va_we <= 28'd0; r_vb_we <= 28'd0;
+			r_pbp_cut_en <= 28'd0; r_pbp_iw_en <= 28'd0;
 			r_op_we_fa <= 48'd0; r_op_we_fm <= 24'd0;
 			r_op_we_div <= 4'd0; r_op_we_sub <= 1'b0;
 			r_t0_we <= 2'd0; r_t1_we <= 2'd0;
@@ -1007,11 +1021,11 @@ module atg_rx_cpoly (
 				iop_rdy_nx_s[3] = ((r_st_c[11:9]  == S_IOP) && !r_iop_rdy_b[3]) || ((r_st_c[11:9]  == S_IW) && res_v_b_asic[11] && (r_ph_cut[11:9] != 3'd4));
 				iop_rdy_nx_s[4] = ((r_st_c[14:12] == S_IOP) && !r_iop_rdy_b[0]) || ((r_st_c[14:12] == S_IW) && res_v_b_asic[12] && (r_ph_cut[8:6]  != 3'd4));
 				iop_rdy_nx_s[5] = ((r_st_c[17:15] == S_IOP) && !r_iop_rdy_b[1]) || ((r_st_c[17:15] == S_IW) && res_v_b_asic[13] && (r_ph_cut[11:9] != 3'd4));
-				r_pbp_cut_en[6:0]  <= {7{pbp_cut_nx_a}};
-				r_pbp_cut_en[13:7] <= {7{pbp_cut_nx_b}};
+				r_pbp_cut_en[13:0]  <= {14{pbp_cut_nx_a}};
+				r_pbp_cut_en[27:14] <= {14{pbp_cut_nx_b}};
 				r_st_dfetch_vd <= {8{dfetch_nx_v}};
-				r_va_we <= {14{((r_st_c[2:0]  == S_IOP) && !r_iop_rdy_b[0]) && (r_ph_cut[2:0] == 3'd0)}};
-				r_vb_we <= {14{((r_st_c[5:3]  == S_IOP) && !r_iop_rdy_b[1]) && (r_ph_cut[5:3] == 3'd0)}};
+				r_va_we <= {28{((r_st_c[2:0]  == S_IOP) && !r_iop_rdy_b[0]) && (r_ph_cut[2:0] == 3'd0)}};
+				r_vb_we <= {28{((r_st_c[5:3]  == S_IOP) && !r_iop_rdy_b[1]) && (r_ph_cut[5:3] == 3'd0)}};
 				r_op_we_fa[7:0]   <= {8{(st_dop_nxt_e && (r_plane_c[2:0] != 3'd1)) || iop_rdy_nx_s[0]}};
 				r_op_we_fa[15:8]  <= {8{(st_dop_nxt_b && (r_plane_c[2:0] != 3'd1)) || iop_rdy_nx_s[1]}};
 				r_op_we_fa[23:16] <= {8{(st_dop_nxt_a && (r_plane_c[2:0] != 3'd1)) || iop_rdy_nx_s[2]}};
@@ -1054,7 +1068,7 @@ module atg_rx_cpoly (
 				r_fa_s4_xi_lo[gs_idx] <= r_fa_s3[1] && r_st_iw_rep[0] && (r_ph_cut[2:0] == 3'd4) && (c == gs_idx[2:0]);
 				r_fa_s4_xi_hi[gs_idx] <= r_fa_s3[2] && r_st_iw_rep[1] && (r_ph_cut[5:3] == 3'd4) && (c == gs_idx[2:0]);
 			end
-			r_pbp_iw_en <= {14{r_fa_s3[2] && r_st_iw_rep[2] && (r_ph_cut[8:6] == 3'd4) && (c == 3'd6)}};
+			r_pbp_iw_en <= {28{r_fa_s3[2] && r_st_iw_rep[2] && (r_ph_cut[8:6] == 3'd4) && (c == 3'd6)}};
 		end
 	end
 
@@ -1189,8 +1203,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[5]) begin
+		if (!cp_rst_n_l2[5]) begin
 			st <= S_IDLE;
 			half <= 1'b0; r_half_b <= 4'd0;
 			n_out <= 4'd0;
@@ -1252,8 +1266,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[6]) begin
+		if (!cp_rst_n_l2[6]) begin
 			i <= 4'd0; r_iop_rdy_b <= 4'd0; r_plane_c[11:6] <= 6'd0;
 		end else begin
 			case (r_st_cnt)
@@ -1272,8 +1286,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[7]) begin
+		if (!cp_rst_n_l2[7]) begin
 			ph <= 3'd0; c <= 3'd0; iop_rdy <= 1'b0;
 			r_d_last_b <= 1'b0; r_d_last_c <= 1'b0; r_d_last_d <= 1'b0; r_d_last_e <= 1'b0;
 		end else begin
@@ -1292,8 +1306,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[8]) begin
+		if (!cp_rst_n_l2[8]) begin
 			r_fa_v <= 1'b0; r_fm_v <= 1'b0; r_fd_v <= 1'b0;
 			r_jsel <= 4'd0; r_jsel_q <= 4'd0; r_jsel_ins <= 4'd0;
 		end else begin
@@ -1307,8 +1321,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[9]) begin
+		if (!cp_rst_n_l2[9]) begin
 			dec_step <= 1'b0; r_dec_step_v <= 4'd0;
 			r_all_in <= 1'b0; r_none_in <= 1'b0; r_all_in_v <= 4'd0; r_none_in_v <= 4'd0;
 		end else begin
@@ -1327,8 +1341,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[10]) begin
+		if (!cp_rst_n_l2[10]) begin
 			k <= 4'd0; j <= 4'd0; r_k_is_end <= 1'b0; r_k_is_zero <= 1'b0;
 		end else begin
 			case (r_st_k)
@@ -1343,8 +1357,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[11]) begin
+		if (!cp_rst_n_l2[11]) begin
 			r_qi_b0 <= 4'd0; r_qi_b1 <= 4'd0; r_cdone_d[13:7] <= 7'd0;
 		end else begin
 			case (r_st_cutb)
@@ -1367,8 +1381,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[12]) begin
+		if (!cp_rst_n_l2[12]) begin
 			pi <= 4'd0; qi <= 4'd0; r_qi_wrap <= 1'b0;
 		end else begin
 			case (r_st_qi)
@@ -1383,8 +1397,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[13]) begin
+		if (!cp_rst_n_l2[13]) begin
 			cdone <= 2'd0; r_cdone_b <= 2'd0; r_cdone_c <= 2'd0; r_cdone_e <= 2'd0; r_cdone_d[6:0] <= 7'd0;
 		end else begin
 			case (r_st_cd)
@@ -1413,8 +1427,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[14]) begin
+		if (!cp_rst_n_l2[14]) begin
 			m <= 4'd0; r_m_a <= 4'd0; r_cut_end <= 1'b0;
 		end else begin
 			case (r_st_m)
@@ -1432,8 +1446,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[15]) begin
+		if (!cp_rst_n_l2[15]) begin
 			r_m_b <= 4'd0; r_cut_end_v <= 6'd0;
 		end else begin
 			case (r_st_fsm_c)
@@ -1451,8 +1465,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[16]) begin
+		if (!cp_rst_n_l2[16]) begin
 			r_xing_ok <= 6'd0;
 		end else begin
 			r_xing_ok[0] <= (r_ins_pi   != r_ins_qi) && (!line || r_k_is_zero);
@@ -1464,8 +1478,8 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[17]) begin
+		if (!cp_rst_n_l2[17]) begin
 			ia <= 4'd0; r_ia_c <= 4'd0; r_ia_b[3:0] <= 4'd0;
 		end else if ((r_st_ia == S_CUT) && !r_cdone_d[8] && !r_cdone_d[9] && !r_cut_end_v[3] && (r_cdone_e != 2'd0) && r_xing_ok[2]) begin
 			ia <= r_ins_pi_d ? pi : qi;
@@ -1474,16 +1488,16 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[18]) begin
+		if (!cp_rst_n_l2[18]) begin
 			r_ia_b[15:4] <= 12'd0;
 		end else if ((r_st_ib == S_CUT) && !r_cdone_d[8] && !r_cdone_d[9] && !r_cut_end_v[4] && (r_cdone_b != 2'd0) && r_xing_ok[3]) begin
 			r_ia_b[15:4] <= {3{r_ins_pi_f ? pi : r_qi_b1}};
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[19]) begin
+		if (!cp_rst_n_l2[19]) begin
 			ib <= 4'd0; r_ib_c <= 4'd0; r_ib_b[3:0] <= 4'd0;
 		end else if ((r_st_fsm_a == S_CUT) && !r_cdone_d[8] && !r_cdone_d[9] && !r_cut_end_v[5] && (r_cdone_c != 2'd0) && r_xing_ok[4]) begin
 			ib <= r_ins_pi_b ? qi : pi;
@@ -1492,16 +1506,16 @@ module atg_rx_cpoly (
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[20]) begin
+		if (!cp_rst_n_l2[20]) begin
 			r_ib_b[15:4] <= 12'd0;
 		end else if ((r_st_ibb == S_CUT) && !r_cdone_d[8] && !r_cdone_d[9] && !r_cut_end_v[2] && (cdone != 2'd0) && r_xing_ok[5]) begin
 			r_ib_b[15:4] <= {3{r_ins_pi_j ? r_qi_b1 : pi}};
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge cp_rst_n_l2[21]) begin
+		if (!cp_rst_n_l2[21]) begin
 			r_st_c <= {6{S_IDLE}};
 			r_st_i_oh <= {8{S_IDLE}};
 			r_st_fsm_a <= S_IDLE; r_st_fsm_b <= S_IDLE; r_st_fsm_c <= S_IDLE; r_st_fsm_d <= S_IDLE;

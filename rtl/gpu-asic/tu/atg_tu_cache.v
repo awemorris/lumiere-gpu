@@ -99,6 +99,36 @@ module atg_tu_cache #(
 
 	(* dont_touch = "true" *)
 	wire rst_inv = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] r_rst_s0;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) r_rst_s0 <= 8'hFF;
+		else         r_rst_s0 <= 8'h00;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_c0;
+	always @(posedge clk or posedge r_rst_s0[0]) begin
+		if (r_rst_s0[0]) r_rst_c0 <= 16'hFFFF;
+		else             r_rst_c0 <= 16'h0000;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_c1;
+	always @(posedge clk or posedge r_rst_s0[1]) begin
+		if (r_rst_s0[1]) r_rst_c1 <= 16'hFFFF;
+		else             r_rst_c1 <= 16'h0000;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_c2;
+	always @(posedge clk or posedge r_rst_s0[2]) begin
+		if (r_rst_s0[2]) r_rst_c2 <= 16'hFFFF;
+		else             r_rst_c2 <= 16'h0000;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_c3;
+	always @(posedge clk or posedge r_rst_s0[3]) begin
+		if (r_rst_s0[3]) r_rst_c3 <= 16'hFFFF;
+		else             r_rst_c3 <= 16'h0000;
+	end
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] r_rst_c4;
+	always @(posedge clk or posedge r_rst_s0[4]) begin
+		if (r_rst_s0[4]) r_rst_c4 <= 16'hFFFF;
+		else             r_rst_c4 <= 16'h0000;
+	end
 
 	/* 4 Banks of Block RAMs via library module am_bram_sdp (sliced into 64-bit RAMB36 units) */
 	wire [LB-1:0] bank_q0;
@@ -161,8 +191,10 @@ module atg_tu_cache #(
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [REPS*4-1:0] drop_q_rep;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [2:0]  mw_plru_new    [0:REPS-1];
 
+	/* verilator lint_off MULTIDRIVEN */
 	(* extract_reset = "no", ram_style = "registers" *) reg [WAYS-1:0] vld [0:NSETS-1];
 	(* extract_reset = "no", ram_style = "registers" *) reg [2:0] plru [0:NSETS-1];
+	/* verilator lint_on MULTIDRIVEN */
 
 	(* keep = "true", max_fanout = 12 *) reg [12:0] st;
 	reg st_idle_prep_r;
@@ -450,7 +482,9 @@ module atg_tu_cache #(
 
 	wire [1:0] nxt_lane = {lane[1] ^ lane[0], ~lane[0]};
 	(* keep = "true", dont_touch = "true" *)
+	/* verilator lint_off MULTIDRIVEN */
 	reg [23:0] no_more_lanes_q;
+	/* verilator lint_on MULTIDRIVEN */
 	wire no_more_next = (lane == 2'd0) ? (tc_mask[3:2] == 2'b00) :
 	                    (lane == 2'd1) ? !tc_mask[3] : 1'b1;
 
@@ -582,6 +616,7 @@ module atg_tu_cache #(
 	reg [7:0]        inv_ctl_r;
 	(* keep = "true", dont_touch = "true" *)
 	reg [13:0]       idle_prep_l1_r;
+	/* verilator lint_off MULTIDRIVEN */
 	(* keep = "true", dont_touch = "true" *)
 	reg [63:0]       st_cap_a_r;
 	(* keep = "true", dont_touch = "true" *)
@@ -602,6 +637,7 @@ module atg_tu_cache #(
 	reg [19:0]       cur_step_rd_r, cur_step_ex_r, cur_step_msk_r;
 	(* keep = "true", dont_touch = "true" *)
 	reg [1:0]        nxt_lane_r [0:23];
+	/* verilator lint_on MULTIDRIVEN */
 	(* keep = "true", dont_touch = "true" *)
 	reg [11:0]       mreq_ce_r;
 	(* keep = "true", dont_touch = "true" *)
@@ -616,8 +652,10 @@ module atg_tu_cache #(
 	reg [2:0]  lchk_en;
 	(* dont_touch = "true" *)
 	wire [3:0]  lfetch_en = {4{st[LANE_WAIT]}};
+	/* verilator lint_off MULTIDRIVEN */
 	(* keep = "true", dont_touch = "true" *)
 	reg [28:0] lchk_ce;
+	/* verilator lint_on MULTIDRIVEN */
 	(* keep = "true", dont_touch = "true" *)
 	reg [3:0]  lwait_ce;
 	(* keep = "true", dont_touch = "true" *)
@@ -1055,144 +1093,78 @@ module atg_tu_cache #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			st <= 13'd1 << IDLE;
-			st_idle_prep_r <= 1'b0;
-			ta_ready_r     <= 1'b0;
-			inv_l1_r       <= 4'd0;
-			inv_l2_r       <= {NGRPS{1'b0}};
-			inv_ctl_r      <= 8'd0;
-			idle_prep_l1_r <= 14'd0;
-			st_cap_a_r     <= 64'd0;
-			st_cap_clr_r   <= 64'd0;
-			tex_we_r       <= 64'd0;
-			st_cap_wts_r   <= 8'd0;
-			st_cap_val_r   <= 16'd0;
-			st_cap_meta_r  <= 22'd0;
-			st_cap_cur_r   <= 20'd0;
-			st_mwait_r     <= 14'd0;
-			cur_step_rd_r  <= 20'd0;
-			cur_step_ex_r  <= 20'd0;
-			cur_step_msk_r <= 20'd0;
-			mreq_ce_r      <= 12'd0;
-			rd_lane_lfetch_r <= 4'd0;
-			st_lfetch_r    <= 4'd0;
-			for (j = 0; j < 24; j = j + 1)
-				nxt_lane_r[j] <= 2'd0;
-			tc_valid_r <= 1'b0;
-			req_valid_r <= 1'b0;
-			lane <= 2'd0;
-			cur_mask <= 1'b0;
-			no_more_lanes_q <= 24'd0;
-			drop <= 1'b0;
-			slot_err <= 4'd0;
-			lchk_en <= 3'd0;
-			lchk_ce <= 29'd0;
-			lwait_ce <= 4'd0;
-			lfetch_ce_rd <= {(2*REPS){1'b0}};
-			lfetch_ce_grp <= {REPS{1'b0}};
-			lfetch_ce_f <= 12'd0;
-			b0_we_q <= {NS{1'b0}};
-			b1_we_q <= {NS{1'b0}};
-			b2_we_q <= {NS{1'b0}};
-			b3_we_q <= {NS{1'b0}};
-			tag_we_s01_q <= {WAYS{1'b0}};
-			tag_we_s23_q <= {WAYS{1'b0}};
-			s0_vld_q <= {WAYS{1'b0}};
-			s1_vld_q <= {WAYS{1'b0}};
-			s2_vld_q <= {WAYS{1'b0}};
-			s3_vld_q <= {WAYS{1'b0}};
-			s0_hit_w_q <= {WAYS{1'b0}};
-			s1_hit_w_q <= {WAYS{1'b0}};
-			s2_hit_w_q <= {WAYS{1'b0}};
-			s3_hit_w_q <= {WAYS{1'b0}};
-			s0_need_q <= 1'b0;
-			s1_need_q <= 1'b0;
-			s2_need_q <= 1'b0;
-			s3_need_q <= 1'b0;
-			lex_plru_grp_en0 <= {NGRPS{1'b0}};
-			lex_plru_grp_en1 <= {NGRPS{1'b0}};
-			lex_plru_grp_en2 <= {NGRPS{1'b0}};
-			lex_plru_grp_en3 <= {NGRPS{1'b0}};
-			mw_vld_grp_en    <= {NGRPS{1'b0}};
-			mw_plru_grp_en   <= {NGRPS{1'b0}};
-			for (g_idx = 0; g_idx < NSETS; g_idx = g_idx + 1) begin
-				vld[g_idx] <= {WAYS{1'b0}};
-				plru[g_idx] <= 3'd0;
-			end
-		end else begin
-			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
-				for (k_idx = 0; k_idx < 4; k_idx = k_idx + 1) begin
-					if (lex_plru_grp_en0[g_idx] && lex_set_oh0[g_idx >> 2][k_idx])
-						plru[g_idx*4 + k_idx] <= lex_plru_new0[g_idx >> 2];
-					else if (lex_plru_grp_en1[g_idx] && lex_set_oh1[g_idx >> 2][k_idx])
-						plru[g_idx*4 + k_idx] <= lex_plru_new1[g_idx >> 2];
-					else if (lex_plru_grp_en2[g_idx] && lex_set_oh2[g_idx >> 2][k_idx])
-						plru[g_idx*4 + k_idx] <= lex_plru_new2[g_idx >> 2];
-					else if (lex_plru_grp_en3[g_idx] && lex_set_oh3[g_idx >> 2][k_idx])
-						plru[g_idx*4 + k_idx] <= lex_plru_new3[g_idx >> 2];
-					else if (mw_plru_grp_en[g_idx] && mw_plru_set_oh[g_idx >> 2][k_idx])
-						plru[g_idx*4 + k_idx] <= mw_plru_new[g_idx >> 2];
+	/* 2-level reset tree split blocks (<= 16 FFs per leaf) */
+	genvar gv_r;
+	generate
+		for (gv_r = 0; gv_r < NGRPS; gv_r = gv_r + 1) begin : g_vp_rst
+			(* keep = "true", equivalent_register_removal = "no" *) reg r_rst_v, r_rst_p;
+			always @(posedge clk or posedge r_rst_s0[5 + (gv_r >> 4)]) begin
+				if (r_rst_s0[5 + (gv_r >> 4)]) begin
+					r_rst_v <= 1'b1;
+					r_rst_p <= 1'b1;
+				end else begin
+					r_rst_v <= 1'b0;
+					r_rst_p <= 1'b0;
 				end
 			end
-			lchk_en   <= {3{st[LANE_TAG_WAIT]}};
-			lchk_ce   <= {{9{lchk_en[2]}}, {10{lchk_en[1]}}, {10{lchk_en[0]}}};
-			lwait_ce      <= {4{st[LANE_CHECK] && !any_miss}};
-			lfetch_ce_rd  <= {(2*REPS){lfetch_en[0]}};
-			lfetch_ce_grp <= {REPS{lfetch_en[1]}};
-			lfetch_ce_f   <= {{3{lfetch_en[3]}}, {3{lfetch_en[2]}}, {3{lfetch_en[1]}}, {3{lfetch_en[0]}}};
-			inv_l1_r  <= {4{inv}};
-			inv_ctl_r <= {8{inv}};
-			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
-				inv_l2_r[g_idx] <= inv_l1_r[g_idx >> 2];
-				lex_plru_grp_en0[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
-				lex_plru_grp_en1[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en1_w && (rd_set1_grp == g_idx[GRP_W-1:0]);
-				lex_plru_grp_en2[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en2_w && (rd_set2_grp == g_idx[GRP_W-1:0]);
-				lex_plru_grp_en3[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en3_w && (rd_set3_grp == g_idx[GRP_W-1:0]);
-				mw_vld_grp_en[g_idx]    <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
-				mw_plru_grp_en[g_idx]   <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
-				for (k_idx = 0; k_idx < 4; k_idx = k_idx + 1) begin
-					if (inv_l2_r[g_idx])
-						vld[g_idx*4 + k_idx] <= {WAYS{1'b0}};
-					else if (mw_vld_grp_en[g_idx] && mw_vld_set_oh[g_idx >> 2][k_idx]) begin
-						for (w_idx = 0; w_idx < WAYS; w_idx = w_idx + 1) begin
-							if (mw_way_oh[g_idx >> 2][w_idx])
-								vld[g_idx*4 + k_idx][w_idx] <= !drop_q_rep[g_idx];
+			integer ki;
+			always @(posedge clk or posedge r_rst_v) begin
+				if (r_rst_v) begin
+					for (ki = 0; ki < 4; ki = ki + 1)
+						vld[gv_r*4 + ki] <= {WAYS{1'b0}};
+				end else begin
+					for (ki = 0; ki < 4; ki = ki + 1) begin : b_vld_u
+						integer wi;
+						if (inv_l2_r[gv_r])
+							vld[gv_r*4 + ki] <= {WAYS{1'b0}};
+						else if (mw_vld_grp_en[gv_r] && mw_vld_set_oh[gv_r >> 2][ki]) begin
+							for (wi = 0; wi < WAYS; wi = wi + 1) begin
+								if (mw_way_oh[gv_r >> 2][wi])
+									vld[gv_r*4 + ki][wi] <= !drop_q_rep[gv_r];
+							end
 						end
 					end
 				end
 			end
+			always @(posedge clk or posedge r_rst_p) begin
+				if (r_rst_p) begin
+					for (ki = 0; ki < 4; ki = ki + 1)
+						plru[gv_r*4 + ki] <= 3'd0;
+				end else begin
+					for (ki = 0; ki < 4; ki = ki + 1) begin
+						if (lex_plru_grp_en0[gv_r] && lex_set_oh0[gv_r >> 2][ki])
+							plru[gv_r*4 + ki] <= lex_plru_new0[gv_r >> 2];
+						else if (lex_plru_grp_en1[gv_r] && lex_set_oh1[gv_r >> 2][ki])
+							plru[gv_r*4 + ki] <= lex_plru_new1[gv_r >> 2];
+						else if (lex_plru_grp_en2[gv_r] && lex_set_oh2[gv_r >> 2][ki])
+							plru[gv_r*4 + ki] <= lex_plru_new2[gv_r >> 2];
+						else if (lex_plru_grp_en3[gv_r] && lex_set_oh3[gv_r >> 2][ki])
+							plru[gv_r*4 + ki] <= lex_plru_new3[gv_r >> 2];
+						else if (mw_plru_grp_en[gv_r] && mw_plru_set_oh[gv_r >> 2][ki])
+							plru[gv_r*4 + ki] <= mw_plru_new[gv_r >> 2];
+					end
+				end
+			end
+		end
+	endgenerate
 
-			/* Flat parallel one-hot FSM transitions with 2-cycle IDLE_PREP -> IDLE_CAP handshake */
+	always @(posedge clk or posedge r_rst_c0[0]) begin
+		if (r_rst_c0[0]) begin
+			st <= 13'd1 << IDLE;
+			st_idle_prep_r <= 1'b0;
+			ta_ready_r <= 1'b0;
+			tc_valid_r <= 1'b0;
+		end else begin
 			st[IDLE]          <= (st[IDLE] && !ta_valid) || (st[OUT] && tc_ready);
 			st_idle_prep_r    <= st[IDLE] && ta_valid;
-			idle_prep_l1_r    <= {14{st[IDLE] && ta_valid}};
 			st[IDLE_CAP]      <= st_idle_prep_r;
 			ta_ready_r        <= st_idle_prep_r;
-			st_cap_a_r        <= {{16{idle_prep_l1_r[3]}}, {16{idle_prep_l1_r[2]}}, {16{idle_prep_l1_r[1]}}, {16{idle_prep_l1_r[0]}}};
-			st_cap_clr_r      <= {{16{idle_prep_l1_r[7]}}, {16{idle_prep_l1_r[6]}}, {16{idle_prep_l1_r[5]}}, {16{idle_prep_l1_r[4]}}};
-			st_cap_wts_r      <= {8{idle_prep_l1_r[8]}};
-			st_cap_val_r      <= {16{idle_prep_l1_r[9]}};
-			st_cap_meta_r     <= {{8{idle_prep_l1_r[13]}}, {14{idle_prep_l1_r[10]}}};
-			st_cap_cur_r      <= {{4{idle_prep_l1_r[12]}}, {16{idle_prep_l1_r[11]}}};
-
 			st[MREQ]          <= (st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready);
-			mreq_ce_r         <= {12{(st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready)}};
 			st[MWAIT]         <= (st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st);
-			st_mwait_r        <= {14{(st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st)}};
 			st[MW_WRITE]      <= mwait_ok_st;
 			st[LANE_WAIT]     <= st[LANE_CHECK] && !any_miss;
 			st[LANE_FETCH]    <= st[LANE_WAIT];
-			st_lfetch_r       <= {4{st[LANE_WAIT]}};
-			rd_lane_lfetch_r  <= {2{rd_lane}};
 			st[LANE_EXTRACT]  <= st[LANE_FETCH];
-			tex_we_r          <= {
-				{16{st_lfetch_r[3] && (rd_lane_lfetch_r[3:2] == 2'd3)}},
-				{16{st_lfetch_r[2] && (rd_lane_lfetch_r[3:2] == 2'd2)}},
-				{16{st_lfetch_r[1] && (rd_lane_lfetch_r[1:0] == 2'd1)}},
-				{16{st_lfetch_r[0] && (rd_lane_lfetch_r[1:0] == 2'd0)}}
-			};
 			st[OUT]           <= (st[IDLE_CAP] && ta_ctl2_b[0]) ||
 			                     (st[LANE_TAG_RD] && !cur_mask && no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && no_more_lanes_q[2]) ||
@@ -1201,9 +1173,6 @@ module atg_tu_cache #(
 			                     (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && !no_more_lanes_q[2]) ||
 			                     mwait_err_b || st[MW_WRITE];
-			cur_step_rd_r     <= {20{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
-			cur_step_ex_r     <= {20{st[LANE_FETCH]}};
-			cur_step_msk_r    <= {20{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
 			st[LANE_CMP]      <= st[LANE_TAG_WAIT];
 			st[LANE_CHECK]    <= st[LANE_CMP];
 			st[LANE_TAG_WAIT] <= st[LANE_TAG_RD] && cur_mask;
@@ -1211,84 +1180,231 @@ module atg_tu_cache #(
 			                     (st[LANE_TAG_RD] && !cur_mask && no_more_lanes_q[2]) ||
 			                     (st[LANE_EXTRACT] && no_more_lanes_q[2]) ||
 			                     (st[OUT] && !tc_ready);
+		end
+	end
 
-			if (st_cap_meta_r[14]) begin
-				slot_err <= 4'd0;
-			end else if (st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[3]))
-				slot_err <= 4'd0;
-			else if (mwait_err_a)
-				slot_err <= slot_err | err_match_q;
+	always @(posedge clk or posedge r_rst_c0[1]) begin
+		if (r_rst_c0[1]) begin
+			inv_l1_r <= 4'd0; inv_ctl_r <= 8'd0; lchk_en <= 3'd0;
+		end else begin
+			inv_l1_r  <= {4{inv}};
+			inv_ctl_r <= {8{inv}};
+			lchk_en   <= {3{st[LANE_TAG_WAIT]}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[2]) begin
+		if (r_rst_c0[2]) inv_l2_r <= {NGRPS{1'b0}};
+		else begin : b_inv_l2
+			integer gi_inv;
+			for (gi_inv = 0; gi_inv < NGRPS; gi_inv = gi_inv + 1)
+				inv_l2_r[gi_inv] <= inv_l1_r[gi_inv >> 2];
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[3]) begin
+		if (r_rst_c0[3]) idle_prep_l1_r <= 14'd0;
+		else             idle_prep_l1_r <= {14{st[IDLE] && ta_valid}};
+	end
+	always @(posedge clk or posedge r_rst_c0[4]) begin
+		if (r_rst_c0[4]) st_cap_a_r[15:0] <= 16'd0;
+		else             st_cap_a_r[15:0] <= {16{idle_prep_l1_r[0]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[5]) begin
+		if (r_rst_c0[5]) st_cap_a_r[31:16] <= 16'd0;
+		else             st_cap_a_r[31:16] <= {16{idle_prep_l1_r[1]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[6]) begin
+		if (r_rst_c0[6]) st_cap_a_r[47:32] <= 16'd0;
+		else             st_cap_a_r[47:32] <= {16{idle_prep_l1_r[2]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[7]) begin
+		if (r_rst_c0[7]) st_cap_a_r[63:48] <= 16'd0;
+		else             st_cap_a_r[63:48] <= {16{idle_prep_l1_r[3]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[8]) begin
+		if (r_rst_c0[8]) st_cap_clr_r[15:0] <= 16'd0;
+		else             st_cap_clr_r[15:0] <= {16{idle_prep_l1_r[4]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[9]) begin
+		if (r_rst_c0[9]) st_cap_clr_r[31:16] <= 16'd0;
+		else             st_cap_clr_r[31:16] <= {16{idle_prep_l1_r[5]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[10]) begin
+		if (r_rst_c0[10]) st_cap_clr_r[47:32] <= 16'd0;
+		else              st_cap_clr_r[47:32] <= {16{idle_prep_l1_r[6]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[11]) begin
+		if (r_rst_c0[11]) st_cap_clr_r[63:48] <= 16'd0;
+		else              st_cap_clr_r[63:48] <= {16{idle_prep_l1_r[7]}};
+	end
+	always @(posedge clk or posedge r_rst_c0[12]) begin
+		if (r_rst_c0[12]) tex_we_r[15:0] <= 16'd0;
+		else              tex_we_r[15:0] <= {16{st_lfetch_r[0] && (rd_lane_lfetch_r[1:0] == 2'd0)}};
+	end
+	always @(posedge clk or posedge r_rst_c0[13]) begin
+		if (r_rst_c0[13]) tex_we_r[31:16] <= 16'd0;
+		else              tex_we_r[31:16] <= {16{st_lfetch_r[1] && (rd_lane_lfetch_r[1:0] == 2'd1)}};
+	end
+	always @(posedge clk or posedge r_rst_c0[14]) begin
+		if (r_rst_c0[14]) tex_we_r[47:32] <= 16'd0;
+		else              tex_we_r[47:32] <= {16{st_lfetch_r[2] && (rd_lane_lfetch_r[3:2] == 2'd2)}};
+	end
+	always @(posedge clk or posedge r_rst_c0[15]) begin
+		if (r_rst_c0[15]) tex_we_r[63:48] <= 16'd0;
+		else              tex_we_r[63:48] <= {16{st_lfetch_r[3] && (rd_lane_lfetch_r[3:2] == 2'd3)}};
+	end
+
+	always @(posedge clk or posedge r_rst_c1[0]) begin
+		if (r_rst_c1[0]) st_cap_wts_r <= 8'd0;
+		else             st_cap_wts_r <= {8{idle_prep_l1_r[8]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[1]) begin
+		if (r_rst_c1[1]) st_cap_val_r <= 16'd0;
+		else             st_cap_val_r <= {16{idle_prep_l1_r[9]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[2]) begin
+		if (r_rst_c1[2]) st_cap_meta_r[13:0] <= 14'd0;
+		else             st_cap_meta_r[13:0] <= {14{idle_prep_l1_r[10]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[3]) begin
+		if (r_rst_c1[3]) st_cap_meta_r[21:14] <= 8'd0;
+		else             st_cap_meta_r[21:14] <= {8{idle_prep_l1_r[13]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[4]) begin
+		if (r_rst_c1[4]) st_cap_cur_r[15:0] <= 16'd0;
+		else             st_cap_cur_r[15:0] <= {16{idle_prep_l1_r[11]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[5]) begin
+		if (r_rst_c1[5]) st_cap_cur_r[19:16] <= 4'd0;
+		else             st_cap_cur_r[19:16] <= {4{idle_prep_l1_r[12]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[6]) begin
+		if (r_rst_c1[6]) st_mwait_r <= 14'd0;
+		else             st_mwait_r <= {14{(st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st)}};
+	end
+	always @(posedge clk or posedge r_rst_c1[7]) begin
+		if (r_rst_c1[7]) cur_step_rd_r[9:0] <= 10'd0;
+		else             cur_step_rd_r[9:0] <= {10{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[8]) begin
+		if (r_rst_c1[8]) cur_step_rd_r[19:10] <= 10'd0;
+		else             cur_step_rd_r[19:10] <= {10{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[9]) begin
+		if (r_rst_c1[9]) cur_step_ex_r[9:0] <= 10'd0;
+		else             cur_step_ex_r[9:0] <= {10{st[LANE_FETCH]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[10]) begin
+		if (r_rst_c1[10]) cur_step_ex_r[19:10] <= 10'd0;
+		else              cur_step_ex_r[19:10] <= {10{st[LANE_FETCH]}};
+	end
+	always @(posedge clk or posedge r_rst_c1[11]) begin
+		if (r_rst_c1[11]) cur_step_msk_r[9:0] <= 10'd0;
+		else              cur_step_msk_r[9:0] <= {10{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
+	end
+	always @(posedge clk or posedge r_rst_c1[12]) begin
+		if (r_rst_c1[12]) cur_step_msk_r[19:10] <= 10'd0;
+		else              cur_step_msk_r[19:10] <= {10{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
+	end
+	always @(posedge clk or posedge r_rst_c1[13]) begin
+		if (r_rst_c1[13]) mreq_ce_r <= 12'd0;
+		else              mreq_ce_r <= {12{(st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready)}};
+	end
+	always @(posedge clk or posedge r_rst_c1[14]) begin
+		if (r_rst_c1[14]) begin
+			rd_lane_lfetch_r <= 4'd0; st_lfetch_r <= 4'd0; lwait_ce <= 4'd0;
+		end else begin
+			rd_lane_lfetch_r <= {2{rd_lane}};
+			st_lfetch_r      <= {4{st[LANE_WAIT]}};
+			lwait_ce         <= {4{st[LANE_CHECK] && !any_miss}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[15]) begin
+		if (r_rst_c1[15]) begin
+			lchk_ce[15:0] <= 16'd0;
+		end else begin
+			lchk_ce[9:0]   <= {10{lchk_en[0]}};
+			lchk_ce[15:10] <= {6{lchk_en[1]}};
+		end
+	end
+
+	always @(posedge clk or posedge r_rst_c2[0]) begin
+		if (r_rst_c2[0]) lchk_ce[28:16] <= 13'd0;
+		else begin
+			lchk_ce[19:16] <= {4{lchk_en[1]}};
+			lchk_ce[28:20] <= {9{lchk_en[2]}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[1]) begin
+		if (r_rst_c2[1]) begin
+			lfetch_ce_rd <= {(2*REPS){1'b0}};
+			lfetch_ce_grp <= {REPS{1'b0}};
+		end else begin
+			lfetch_ce_rd  <= {(2*REPS){lfetch_en[0]}};
+			lfetch_ce_grp <= {REPS{lfetch_en[1]}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[2]) begin
+		if (r_rst_c2[2]) lfetch_ce_f <= 12'd0;
+		else             lfetch_ce_f <= {{3{lfetch_en[3]}}, {3{lfetch_en[2]}}, {3{lfetch_en[1]}}, {3{lfetch_en[0]}}};
+	end
+	always @(posedge clk or posedge r_rst_c2[3]) begin
+		if (r_rst_c2[3]) no_more_lanes_q[11:0] <= 12'd0;
+		else if (st_cap_meta_r[19]) no_more_lanes_q[11:0] <= {12{ta_mask[3:1] == 3'b000}};
+		else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) no_more_lanes_q[11:0] <= {12{no_more_next}};
+	end
+	always @(posedge clk or posedge r_rst_c2[4]) begin
+		if (r_rst_c2[4]) no_more_lanes_q[23:12] <= 12'd0;
+		else if (st_cap_meta_r[20]) no_more_lanes_q[23:12] <= {12{ta_mask[3:1] == 3'b000}};
+		else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) no_more_lanes_q[23:12] <= {12{no_more_next}};
+	end
+	always @(posedge clk or posedge r_rst_c2[5]) begin
+		if (r_rst_c2[5]) begin
+			for (j = 0; j < 6; j = j + 1) nxt_lane_r[j] <= 2'd0;
+		end else if (st_cap_meta_r[15]) begin
+			for (j = 0; j < 6; j = j + 1) nxt_lane_r[j] <= 2'd1;
+		end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			for (j = 0; j < 6; j = j + 1) nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[6]) begin
+		if (r_rst_c2[6]) begin
+			for (j = 6; j < 12; j = j + 1) nxt_lane_r[j] <= 2'd0;
+		end else if (st_cap_meta_r[16]) begin
+			for (j = 6; j < 12; j = j + 1) nxt_lane_r[j] <= 2'd1;
+		end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			for (j = 6; j < 12; j = j + 1) nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[7]) begin
+		if (r_rst_c2[7]) begin
+			for (j = 12; j < 18; j = j + 1) nxt_lane_r[j] <= 2'd0;
+		end else if (st_cap_meta_r[17]) begin
+			for (j = 12; j < 18; j = j + 1) nxt_lane_r[j] <= 2'd1;
+		end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			for (j = 12; j < 18; j = j + 1) nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[8]) begin
+		if (r_rst_c2[8]) begin
+			for (j = 18; j < 24; j = j + 1) nxt_lane_r[j] <= 2'd0;
+		end else if (st_cap_meta_r[18]) begin
+			for (j = 18; j < 24; j = j + 1) nxt_lane_r[j] <= 2'd1;
+		end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
+			for (j = 18; j < 24; j = j + 1) nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[9]) begin
+		if (r_rst_c2[9]) begin
+			lane <= 2'd0; cur_mask <= 1'b0; slot_err <= 4'd0; req_valid_r <= 1'b0; drop <= 1'b0;
+		end else begin
+			if (st_cap_meta_r[14]) slot_err <= 4'd0;
+			else if (st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[3])) slot_err <= 4'd0;
+			else if (mwait_err_a) slot_err <= slot_err | err_match_q;
 
 			if (st_cap_meta_r[9]) begin
-				lane <= 2'd0;
-				cur_mask <= ta_mask[0];
+				lane <= 2'd0; cur_mask <= ta_mask[0];
 			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				lane <= nxt_lane;
-				cur_mask <= tc_mask[nxt_lane];
-			end
-
-			if (st_cap_meta_r[15]) begin
-				for (j = 0; j < 6; j = j + 1)
-					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				for (j = 0; j < 6; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
-			end
-
-			if (st_cap_meta_r[16]) begin
-				for (j = 6; j < 12; j = j + 1)
-					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				for (j = 6; j < 12; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
-			end
-
-			if (st_cap_meta_r[17]) begin
-				for (j = 12; j < 18; j = j + 1)
-					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				for (j = 12; j < 18; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
-			end
-
-			if (st_cap_meta_r[18]) begin
-				for (j = 18; j < 24; j = j + 1)
-					nxt_lane_r[j] <= 2'd1;
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				for (j = 18; j < 24; j = j + 1)
-					nxt_lane_r[j] <= {nxt_lane[1] ^ nxt_lane[0], ~nxt_lane[0]};
-			end
-
-			if (st_cap_meta_r[19]) begin
-				no_more_lanes_q[11:0] <= {12{ta_mask[3:1] == 3'b000}};
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				no_more_lanes_q[11:0] <= {12{no_more_next}};
-			end
-
-			if (st_cap_meta_r[20]) begin
-				no_more_lanes_q[23:12] <= {12{ta_mask[3:1] == 3'b000}};
-			end else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) begin
-				no_more_lanes_q[23:12] <= {12{no_more_next}};
-			end
-
-			if (st[LANE_TAG_WAIT]) begin
-				s0_vld_q <= (inv_ctl_r[0] || inv) ? {WAYS{1'b0}} : s0_vld4_cur;
-				s1_vld_q <= (inv_ctl_r[1] || inv) ? {WAYS{1'b0}} : s1_vld4_cur;
-				s2_vld_q <= (inv_ctl_r[2] || inv) ? {WAYS{1'b0}} : s2_vld4_cur;
-				s3_vld_q <= (inv_ctl_r[3] || inv) ? {WAYS{1'b0}} : s3_vld4_cur;
-			end
-
-			if (st[LANE_CMP]) begin
-				for (j = 0; j < WAYS; j = j + 1) begin
-					s0_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
-					s1_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
-					s2_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
-					s3_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
-				end
-				s0_need_q <= use_slot[0] && !border0 && !slot_err[0];
-				s1_need_q <= use_slot[1] && !border1 && !slot_err[1];
-				s2_need_q <= use_slot[2] && !border2 && !slot_err[2];
-				s3_need_q <= use_slot[3] && !border3 && !slot_err[3];
+				lane <= nxt_lane; cur_mask <= tc_mask[nxt_lane];
 			end
 
 			if (st[LANE_CHECK] && any_miss) begin
@@ -1297,45 +1413,113 @@ module atg_tu_cache #(
 			end else if (st[MREQ] && req_ready) begin
 				req_valid_r <= 1'b0;
 			end
-
-			if (st[MWAIT]) begin
-				if (mwait_ok_we0) begin
-					b0_we_q <= {NS{1'b1}};
-					b1_we_q <= {NS{1'b1}};
-				end
-				if (mwait_ok_we1) begin
-					b2_we_q <= {NS{1'b1}};
-					b3_we_q <= {NS{1'b1}};
-				end
-				if (mwait_ok_we2) begin
-					for (j = 0; j < WAYS; j = j + 1) begin
-						tag_we_s01_q[j] <= (fill_way_q == j[1:0]);
-						tag_we_s23_q[j] <= (fill_way_q == j[1:0]);
-					end
-				end
-			end else if (st[MW_WRITE]) begin
-				b0_we_q <= {NS{1'b0}};
-				b1_we_q <= {NS{1'b0}};
-				b2_we_q <= {NS{1'b0}};
-				b3_we_q <= {NS{1'b0}};
-				tag_we_s01_q <= {WAYS{1'b0}};
-				tag_we_s23_q <= {WAYS{1'b0}};
+			if (inv_ctl_r[6] || inv) drop <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[10]) begin
+		if (r_rst_c2[10]) begin
+			s0_vld_q <= {WAYS{1'b0}}; s1_vld_q <= {WAYS{1'b0}};
+			s2_vld_q <= {WAYS{1'b0}}; s3_vld_q <= {WAYS{1'b0}};
+		end else begin
+			if (st[LANE_TAG_WAIT]) begin
+				s0_vld_q <= (inv_ctl_r[0] || inv) ? {WAYS{1'b0}} : s0_vld4_cur;
+				s1_vld_q <= (inv_ctl_r[1] || inv) ? {WAYS{1'b0}} : s1_vld4_cur;
+				s2_vld_q <= (inv_ctl_r[2] || inv) ? {WAYS{1'b0}} : s2_vld4_cur;
+				s3_vld_q <= (inv_ctl_r[3] || inv) ? {WAYS{1'b0}} : s3_vld4_cur;
 			end
-
 			if (inv_ctl_r[0]) s0_vld_q <= {WAYS{1'b0}};
 			if (inv_ctl_r[1]) s1_vld_q <= {WAYS{1'b0}};
 			if (inv_ctl_r[2]) s2_vld_q <= {WAYS{1'b0}};
 			if (inv_ctl_r[3]) s3_vld_q <= {WAYS{1'b0}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[11]) begin
+		if (r_rst_c2[11]) begin
+			s0_hit_w_q <= {WAYS{1'b0}}; s1_hit_w_q <= {WAYS{1'b0}};
+			s0_need_q <= 1'b0; s1_need_q <= 1'b0;
+		end else begin
+			if (st[LANE_CMP]) begin
+				for (j = 0; j < WAYS; j = j + 1) begin
+					s0_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s0_vld_q[j], s0_tag_w_q[j]} == {1'b1, s0_tag});
+					s1_hit_w_q[j] <= !(inv_ctl_r[4] || inv) && ({s1_vld_q[j], s1_tag_w_q[j]} == {1'b1, s1_tag});
+				end
+				s0_need_q <= use_slot[0] && !border0 && !slot_err[0];
+				s1_need_q <= use_slot[1] && !border1 && !slot_err[1];
+			end
 			if (inv_ctl_r[4]) begin
-				s0_hit_w_q <= {WAYS{1'b0}};
-				s1_hit_w_q <= {WAYS{1'b0}};
+				s0_hit_w_q <= {WAYS{1'b0}}; s1_hit_w_q <= {WAYS{1'b0}};
+			end
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[12]) begin
+		if (r_rst_c2[12]) begin
+			s2_hit_w_q <= {WAYS{1'b0}}; s3_hit_w_q <= {WAYS{1'b0}};
+			s2_need_q <= 1'b0; s3_need_q <= 1'b0;
+		end else begin
+			if (st[LANE_CMP]) begin
+				for (j = 0; j < WAYS; j = j + 1) begin
+					s2_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s2_vld_q[j], s2_tag_w_q[j]} == {1'b1, s2_tag});
+					s3_hit_w_q[j] <= !(inv_ctl_r[5] || inv) && ({s3_vld_q[j], s3_tag_w_q[j]} == {1'b1, s3_tag});
+				end
+				s2_need_q <= use_slot[2] && !border2 && !slot_err[2];
+				s3_need_q <= use_slot[3] && !border3 && !slot_err[3];
 			end
 			if (inv_ctl_r[5]) begin
-				s2_hit_w_q <= {WAYS{1'b0}};
-				s3_hit_w_q <= {WAYS{1'b0}};
+				s2_hit_w_q <= {WAYS{1'b0}}; s3_hit_w_q <= {WAYS{1'b0}};
 			end
-			if (inv_ctl_r[6] || inv)
-				drop <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[13]) begin
+		if (r_rst_c2[13]) begin
+			b0_we_q <= {NS{1'b0}}; b1_we_q <= {NS{1'b0}};
+			b2_we_q <= {NS{1'b0}}; b3_we_q <= {NS{1'b0}};
+			tag_we_s01_q <= {WAYS{1'b0}}; tag_we_s23_q <= {WAYS{1'b0}};
+		end else if (st[MWAIT]) begin
+			if (mwait_ok_we0) begin b0_we_q <= {NS{1'b1}}; b1_we_q <= {NS{1'b1}}; end
+			if (mwait_ok_we1) begin b2_we_q <= {NS{1'b1}}; b3_we_q <= {NS{1'b1}}; end
+			if (mwait_ok_we2) begin
+				for (j = 0; j < WAYS; j = j + 1) begin
+					tag_we_s01_q[j] <= (fill_way_q == j[1:0]);
+					tag_we_s23_q[j] <= (fill_way_q == j[1:0]);
+				end
+			end
+		end else if (st[MW_WRITE]) begin
+			b0_we_q <= {NS{1'b0}}; b1_we_q <= {NS{1'b0}};
+			b2_we_q <= {NS{1'b0}}; b3_we_q <= {NS{1'b0}};
+			tag_we_s01_q <= {WAYS{1'b0}}; tag_we_s23_q <= {WAYS{1'b0}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c3[0]) begin
+		if (r_rst_c3[0]) begin
+			lex_plru_grp_en0 <= {NGRPS{1'b0}};
+			lex_plru_grp_en1 <= {NGRPS{1'b0}};
+		end else begin
+			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
+				lex_plru_grp_en0[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en1[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en1_w && (rd_set1_grp == g_idx[GRP_W-1:0]);
+			end
+		end
+	end
+	always @(posedge clk or posedge r_rst_c3[1]) begin
+		if (r_rst_c3[1]) begin
+			lex_plru_grp_en2 <= {NGRPS{1'b0}};
+			lex_plru_grp_en3 <= {NGRPS{1'b0}};
+		end else begin
+			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
+				lex_plru_grp_en2[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en2_w && (rd_set2_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en3[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en3_w && (rd_set3_grp == g_idx[GRP_W-1:0]);
+			end
+		end
+	end
+	always @(posedge clk or posedge r_rst_c3[2]) begin
+		if (r_rst_c3[2]) begin
+			mw_vld_grp_en <= {NGRPS{1'b0}};
+			mw_plru_grp_en <= {NGRPS{1'b0}};
+		end else begin
+			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
+				mw_vld_grp_en[g_idx]  <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
+				mw_plru_grp_en[g_idx] <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
+			end
 		end
 	end
 
@@ -1388,19 +1572,19 @@ module atg_tu_cache #(
 	always @(posedge clk) begin
 		if (ce_lw_vld4[0]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s0_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s0_idx[g_idx]];
+				s0_vld4_q[g_idx] <= vld[vld4_s0_idx[g_idx]];
 		end
 		if (ce_lw_vld4[1]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s1_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s1_idx[g_idx]];
+				s1_vld4_q[g_idx] <= vld[vld4_s1_idx[g_idx]];
 		end
 		if (ce_lw_vld4[2]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s2_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s2_idx[g_idx]];
+				s2_vld4_q[g_idx] <= vld[vld4_s2_idx[g_idx]];
 		end
 		if (ce_lw_vld4[3]) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1)
-				s3_vld4_q[g_idx] <= (inv_ctl_r[7] || inv) ? {WAYS{1'b0}} : vld[vld4_s3_idx[g_idx]];
+				s3_vld4_q[g_idx] <= vld[vld4_s3_idx[g_idx]];
 		end
 		if (st[LANE_CHECK] && any_miss) begin
 			for (g_idx = 0; g_idx < N_P4; g_idx = g_idx + 1) begin

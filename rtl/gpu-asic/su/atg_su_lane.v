@@ -69,7 +69,23 @@ module atg_su_lane #(
 	localparam G = 32 / NPHYS;
 	localparam EW = 1 + WARP_W + GRP_W + 7 + NPHYS + DW;
 
-	(* dont_touch = "true" *) wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rst_s0_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [127:0] rst_s1_p;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_n <= 16'd0;
+		else        rst_s0_n <= 16'hFFFF;
+	end
+	genvar gr_n0, gr_n1;
+	generate
+		for (gr_n0 = 0; gr_n0 < 16; gr_n0 = gr_n0 + 1) begin : g_rst_s1
+			for (gr_n1 = 0; gr_n1 < 8; gr_n1 = gr_n1 + 1) begin : g_rst_b
+				always @(posedge clk or negedge rst_s0_n[gr_n0]) begin
+					if (!rst_s0_n[gr_n0]) rst_s1_p[gr_n0*8 + gr_n1] <= 1'b1;
+					else                  rst_s1_p[gr_n0*8 + gr_n1] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
 	wire [3:0] unit = x_uop[ATG_UOP_UNIT +: 4];
 	wire [7:0] op = x_uop[ATG_UOP_OP +: 8];
 	wire [4:0] sub = x_uop[ATG_UOP_SUB +: 5];
@@ -102,67 +118,41 @@ module atg_su_lane #(
 	(* shreg_extract = "no" *) reg [(NPHYS/4)*32-1:0] r0_qa_a, r0_qa_b, r0_qb_a, r0_qb_b;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_ln0, en_post_ln1, en_post_ln2, en_post_ln3, en_post_ln4, en_post_ln5, en_post_ln6, en_post_ln7, en_post_ln8, en_post_ln9, en_post_ln10, en_post_ln11, en_post_ln12, en_post_ln13, en_post_ln14, en_post_ln15, en_post_ln16, en_post_ln17, en_post_ln18, en_post_ln19;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_ln_we0, en_post_ln_we1, en_post_ln_we2, en_post_ln_we3, en_post_ln_we4, en_post_ln_we5, en_post_ln_we6;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			en_post_ln0 <= 16'd0;
-			en_post_ln1 <= 16'd0;
-			en_post_ln2 <= 16'd0;
-			en_post_ln3 <= 16'd0;
-			en_post_ln4 <= 16'd0;
-			en_post_ln5 <= 16'd0;
-			en_post_ln6 <= 16'd0;
-			en_post_ln7 <= 16'd0;
-			en_post_ln8 <= 16'd0;
-			en_post_ln9 <= 16'd0;
-			en_post_ln10 <= 16'd0;
-			en_post_ln11 <= 16'd0;
-			en_post_ln12 <= 16'd0;
-			en_post_ln13 <= 16'd0;
-			en_post_ln14 <= 16'd0;
-			en_post_ln15 <= 16'd0;
-			en_post_ln16 <= 16'd0;
-			en_post_ln17 <= 16'd0;
-			en_post_ln18 <= 16'd0;
-			en_post_ln19 <= 16'd0;
-			en_post_ln20 <= 16'd0;
-			en_post_ln_we0 <= 32'd0;
-			en_post_ln_we1 <= 32'd0;
-			en_post_ln_we2 <= 32'd0;
-			en_post_ln_we3 <= 32'd0;
-			en_post_ln_we4 <= 32'd0;
-			en_post_ln_we5 <= 32'd0;
-			en_post_ln_we6 <= 32'd0;
-		end else begin
-			en_post_ln0 <= 16'hFFFF;
-			en_post_ln1 <= 16'hFFFF;
-			en_post_ln2 <= 16'hFFFF;
-			en_post_ln3 <= 16'hFFFF;
-			en_post_ln4 <= 16'hFFFF;
-			en_post_ln5 <= 16'hFFFF;
-			en_post_ln6 <= 16'hFFFF;
-			en_post_ln7 <= 16'hFFFF;
-			en_post_ln8 <= 16'hFFFF;
-			en_post_ln9 <= 16'hFFFF;
-			en_post_ln10 <= 16'hFFFF;
-			en_post_ln11 <= 16'hFFFF;
-			en_post_ln12 <= 16'hFFFF;
-			en_post_ln13 <= 16'hFFFF;
-			en_post_ln14 <= 16'hFFFF;
-			en_post_ln15 <= 16'hFFFF;
-			en_post_ln16 <= 16'hFFFF;
-			en_post_ln17 <= 16'hFFFF;
-			en_post_ln18 <= 16'hFFFF;
-			en_post_ln19 <= 16'hFFFF;
-			en_post_ln20 <= 16'hFFFF;
-			en_post_ln_we0 <= 32'hFFFFFFFF;
-			en_post_ln_we1 <= 32'hFFFFFFFF;
-			en_post_ln_we2 <= 32'hFFFFFFFF;
-			en_post_ln_we3 <= 32'hFFFFFFFF;
-			en_post_ln_we4 <= 32'hFFFFFFFF;
-			en_post_ln_we5 <= 32'hFFFFFFFF;
-			en_post_ln_we6 <= 32'hFFFFFFFF;
-		end
-	end
+	always @(posedge clk or posedge rst_s1_p[0])  begin if (rst_s1_p[0])  en_post_ln0  <= 16'hFFFF; else en_post_ln0  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[1])  begin if (rst_s1_p[1])  en_post_ln1  <= 16'hFFFF; else en_post_ln1  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[2])  begin if (rst_s1_p[2])  en_post_ln2  <= 16'hFFFF; else en_post_ln2  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[3])  begin if (rst_s1_p[3])  en_post_ln3  <= 16'hFFFF; else en_post_ln3  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[4])  begin if (rst_s1_p[4])  en_post_ln4  <= 16'hFFFF; else en_post_ln4  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[5])  begin if (rst_s1_p[5])  en_post_ln5  <= 16'hFFFF; else en_post_ln5  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[6])  begin if (rst_s1_p[6])  en_post_ln6  <= 16'hFFFF; else en_post_ln6  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[7])  begin if (rst_s1_p[7])  en_post_ln7  <= 16'hFFFF; else en_post_ln7  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[8])  begin if (rst_s1_p[8])  en_post_ln8  <= 16'hFFFF; else en_post_ln8  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[9])  begin if (rst_s1_p[9])  en_post_ln9  <= 16'hFFFF; else en_post_ln9  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[10]) begin if (rst_s1_p[10]) en_post_ln10 <= 16'hFFFF; else en_post_ln10 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[11]) begin if (rst_s1_p[11]) en_post_ln11 <= 16'hFFFF; else en_post_ln11 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[12]) begin if (rst_s1_p[12]) en_post_ln12 <= 16'hFFFF; else en_post_ln12 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[13]) begin if (rst_s1_p[13]) en_post_ln13 <= 16'hFFFF; else en_post_ln13 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[14]) begin if (rst_s1_p[14]) en_post_ln14 <= 16'hFFFF; else en_post_ln14 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[15]) begin if (rst_s1_p[15]) en_post_ln15 <= 16'hFFFF; else en_post_ln15 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[16]) begin if (rst_s1_p[16]) en_post_ln16 <= 16'hFFFF; else en_post_ln16 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[17]) begin if (rst_s1_p[17]) en_post_ln17 <= 16'hFFFF; else en_post_ln17 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[18]) begin if (rst_s1_p[18]) en_post_ln18 <= 16'hFFFF; else en_post_ln18 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[19]) begin if (rst_s1_p[19]) en_post_ln19 <= 16'hFFFF; else en_post_ln19 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[20]) begin if (rst_s1_p[20]) en_post_ln20 <= 16'hFFFF; else en_post_ln20 <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[21]) begin if (rst_s1_p[21]) en_post_ln_we0[15:0]  <= 16'hFFFF; else en_post_ln_we0[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[22]) begin if (rst_s1_p[22]) en_post_ln_we0[31:16] <= 16'hFFFF; else en_post_ln_we0[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[23]) begin if (rst_s1_p[23]) en_post_ln_we1[15:0]  <= 16'hFFFF; else en_post_ln_we1[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[24]) begin if (rst_s1_p[24]) en_post_ln_we1[31:16] <= 16'hFFFF; else en_post_ln_we1[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[25]) begin if (rst_s1_p[25]) en_post_ln_we2[15:0]  <= 16'hFFFF; else en_post_ln_we2[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[26]) begin if (rst_s1_p[26]) en_post_ln_we2[31:16] <= 16'hFFFF; else en_post_ln_we2[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[27]) begin if (rst_s1_p[27]) en_post_ln_we3[15:0]  <= 16'hFFFF; else en_post_ln_we3[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[28]) begin if (rst_s1_p[28]) en_post_ln_we3[31:16] <= 16'hFFFF; else en_post_ln_we3[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[29]) begin if (rst_s1_p[29]) en_post_ln_we4[15:0]  <= 16'hFFFF; else en_post_ln_we4[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[30]) begin if (rst_s1_p[30]) en_post_ln_we4[31:16] <= 16'hFFFF; else en_post_ln_we4[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[31]) begin if (rst_s1_p[31]) en_post_ln_we5[15:0]  <= 16'hFFFF; else en_post_ln_we5[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[32]) begin if (rst_s1_p[32]) en_post_ln_we5[31:16] <= 16'hFFFF; else en_post_ln_we5[31:16] <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[33]) begin if (rst_s1_p[33]) en_post_ln_we6[15:0]  <= 16'hFFFF; else en_post_ln_we6[15:0]  <= 16'hFFFF; end
+	always @(posedge clk or posedge rst_s1_p[34]) begin if (rst_s1_p[34]) en_post_ln_we6[31:16] <= 16'hFFFF; else en_post_ln_we6[31:16] <= 16'hFFFF; end
 
 	wire [16*3-1:0] sub_ctl_p;
 	wire [2:0] sub_pipe, sub_pipe_q0, sub_pipe_q1, sub_pipe_q2, sub_pipe_q3;
@@ -201,8 +191,8 @@ module atg_su_lane #(
 			wire sub0_qb_b1 = sub0_src_g && en_post_ln2[(gqi % 2) * 4 + 1];
 			wire sub0_qb_b2 = sub0_src_g && en_post_ln2[(gqi % 2) * 4 + 2];
 			wire sub0_qb_b3 = sub0_src_g && en_post_ln2[(gqi % 2) * 4 + 3];
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[35]) begin
+				if (rst_s1_p[35]) begin
 					r0_qa_a[gqi*32 +: 32] <= 32'd0;
 					r0_qa_b[gqi*32 +: 32] <= 32'd0;
 					r0_qb_a[gqi*32 +: 32] <= 32'd0;
@@ -223,8 +213,8 @@ module atg_su_lane #(
 		end
 	endgenerate
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[36]) begin
+		if (rst_s1_p[36]) begin
 			r0_valid <= 1'b0;
 			r0_warp  <= {WARP_W{1'b0}};
 			r0_grp   <= {GRP_W{1'b0}};
@@ -263,8 +253,8 @@ module atg_su_lane #(
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [GRP_W-1:0] e_cnt_b_lo, e_cnt_b_hi;
 
 	integer qm, qb;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[37]) begin
+		if (rst_s1_p[37]) begin
 			r1_valid <= 1'b0; r2_valid <= 1'b0; r3_valid <= 1'b0; r4_valid <= 1'b0; r5_valid <= 1'b0;
 			r5_valid_rep <= 8'd0;
 			r1_warp  <= {WARP_W{1'b0}}; r2_warp <= {WARP_W{1'b0}}; r3_warp <= {WARP_W{1'b0}}; r4_warp <= {WARP_W{1'b0}}; r5_warp <= {WARP_W{1'b0}};
@@ -767,8 +757,8 @@ module atg_su_lane #(
 	wire   emit_ec2_hi = emit_ec_pre && en_post_ln12[2];
 
 	integer k, kp, k_gn;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[38]) begin
+		if (rst_s1_p[38]) begin
 			st <= S_IDLE;
 			e_cnt <= {GRP_W{1'b0}};
 			e_cnt_b <= {GRP_W{1'b0}};
@@ -888,8 +878,8 @@ module atg_su_lane #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[39]) begin
+		if (rst_s1_p[39]) begin
 			st_idle_rep[7:0] <= 8'hFF;
 		end else if (stg_last_r0) begin
 			st_idle_rep[7:0] <= 8'd0;
@@ -897,8 +887,8 @@ module atg_su_lane #(
 			st_idle_rep[7:0] <= 8'hFF;
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[40]) begin
+		if (rst_s1_p[40]) begin
 			st_idle_rep[15:8] <= 8'hFF;
 		end else if (stg_last_r1) begin
 			st_idle_rep[15:8] <= 8'd0;
@@ -906,8 +896,8 @@ module atg_su_lane #(
 			st_idle_rep[15:8] <= 8'hFF;
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[41]) begin
+		if (rst_s1_p[41]) begin
 			st_idle_rep[23:16] <= 8'hFF;
 		end else if (stg_last_r2) begin
 			st_idle_rep[23:16] <= 8'd0;
@@ -915,8 +905,8 @@ module atg_su_lane #(
 			st_idle_rep[23:16] <= 8'hFF;
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[42]) begin
+		if (rst_s1_p[42]) begin
 			st_idle_rep[31:24] <= 8'hFF;
 		end else if (stg_last_r3) begin
 			st_idle_rep[31:24] <= 8'd0;
@@ -924,8 +914,8 @@ module atg_su_lane #(
 			st_idle_rep[31:24] <= 8'hFF;
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[43]) begin
+		if (rst_s1_p[43]) begin
 			e_cnt_rep[0 +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
 		end else begin
 			if (stg_last_ec0)
@@ -938,8 +928,8 @@ module atg_su_lane #(
 				e_cnt_rep[(NPHYS*GRP_W/2) +: (NPHYS*GRP_W/2)] <= {(NPHYS/2){e_cnt_next_ec0}};
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[44]) begin
+		if (rst_s1_p[44]) begin
 			e_cnt_rep[(NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
 		end else begin
 			if (stg_last_ec1)
@@ -952,8 +942,8 @@ module atg_su_lane #(
 				e_cnt_rep[(NPHYS*GRP_W + NPHYS*GRP_W/2) +: (NPHYS*GRP_W/2)] <= {(NPHYS/2){e_cnt_next_ec1}};
 		end
 	end
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk or posedge rst_s1_p[45]) begin
+		if (rst_s1_p[45]) begin
 			e_cnt_rep[(2*NPHYS*GRP_W) +: (NPHYS*GRP_W)] <= {(NPHYS*GRP_W){1'b0}};
 		end else begin
 			if (stg_last_ec2)
@@ -975,8 +965,8 @@ module atg_su_lane #(
 			wire emit_ec_n_hi = emit_ecn_pre_hi[ge_q / 4] && en_post_ln16[8 + ge_q] && !e_last_ecn_hi[ge_q / 4];
 			wire [GRP_W-1:0] ec_nxt_lo = e_cnt_next_nlo & {GRP_W{en_post_ln18[ge_q]}};
 			wire [GRP_W-1:0] ec_nxt_hi = e_cnt_next_nhi & {GRP_W{en_post_ln18[8 + ge_q]}};
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[46]) begin
+				if (rst_s1_p[46]) begin
 					e_cnt_n_rep[ge_q*NPHYS*GRP_W +: (NPHYS*GRP_W/2)] <= {(NPHYS*GRP_W/2){1'b0}};
 				end else if (stg_ec_n_lo) begin
 					e_cnt_n_rep[ge_q*NPHYS*GRP_W +: (NPHYS*GRP_W/2)] <= {(NPHYS*GRP_W/2){1'b0}};
@@ -984,8 +974,8 @@ module atg_su_lane #(
 					e_cnt_n_rep[ge_q*NPHYS*GRP_W +: (NPHYS*GRP_W/2)] <= {(NPHYS/2){ec_nxt_lo}};
 				end
 			end
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[47]) begin
+				if (rst_s1_p[47]) begin
 					e_cnt_n_rep[(ge_q*NPHYS*GRP_W + NPHYS*GRP_W/2) +: (NPHYS*GRP_W/2)] <= {(NPHYS*GRP_W/2){1'b0}};
 				end else if (stg_ec_n_hi) begin
 					e_cnt_n_rep[(ge_q*NPHYS*GRP_W + NPHYS*GRP_W/2) +: (NPHYS*GRP_W/2)] <= {(NPHYS*GRP_W/2){1'b0}};
@@ -1044,8 +1034,8 @@ module atg_su_lane #(
 		(* shreg_extract = "no" *) reg [NPHYS-1:0]  r6_lanes;
 		(* shreg_extract = "no" *) reg [DW-1:0]     r6_data;
 		integer g_l7;
-		always @(posedge clk or posedge rst_p) begin
-			if (rst_p) begin
+		always @(posedge clk or posedge rst_s1_p[48]) begin
+			if (rst_s1_p[48]) begin
 				r6_valid     <= 1'b0;
 				r6_valid_rep <= 8'd0;
 				r6_warp      <= {WARP_W{1'b0}};
@@ -1092,8 +1082,8 @@ module atg_su_lane #(
 			(* shreg_extract = "no" *) reg [NPHYS-1:0]     ex_lanes [0:EXTRA7-1];
 			(* shreg_extract = "no" *) reg [DW-1:0]        ex_data  [0:EXTRA7-1];
 			integer ke7, g_l8;
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[49]) begin
+				if (rst_s1_p[49]) begin
 					ex_valid <= {EXTRA7{1'b0}};
 					for (ke7 = 0; ke7 < EXTRA7; ke7 = ke7 + 1) begin
 						ex_valid_rep[ke7] <= 8'd0;

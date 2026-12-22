@@ -1487,8 +1487,16 @@ module atg_rx_fadd_asic_dual_core #(
 			reg [7:0] r_ex2_3, r_ex2_p1_3, r_ex2_sub1_3;
 			reg r_ex2_le31_3, r_ex2_0_3, r_ex2_1_3, r_ex2_254_3;
 
+			(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] fadd_rst_n_l1;
 			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+				if (!rst_n)
+					fadd_rst_n_l1 <= 7'd0;
+				else
+					fadd_rst_n_l1 <= 7'h7F;
+			end
+
+			always @(posedge clk or negedge fadd_rst_n_l1[0]) begin
+				if (!fadd_rst_n_l1[0]) begin
 					r_v3 <= 1'b0;
 					r_v3_v <= 8'd0;
 				end else begin
@@ -1620,14 +1628,24 @@ module atg_rx_fadd_asic_dual_core #(
 			reg [31:0] r_or_b;
 			integer i_ov;
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			always @(posedge clk or negedge fadd_rst_n_l1[1]) begin
+				if (!fadd_rst_n_l1[1])
 					r_ovalid <= 1'b0;
-					r_ovalid_v <= 80'd0;
-				end else begin
+				else
 					r_ovalid <= o_valid_comb;
-					for (i_ov = 0; i_ov < 80; i_ov = i_ov + 1)
-						r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+			end
+			genvar gr_ov;
+			for (gr_ov = 0; gr_ov < 6; gr_ov = gr_ov + 1) begin : g_rst_ovalid
+				localparam integer OV_LO = (gr_ov < 5) ? (14 * gr_ov) : 70;
+				localparam integer OV_W  = (gr_ov < 5) ? 14 : 10;
+				integer i_ov;
+				always @(posedge clk or negedge fadd_rst_n_l1[1 + gr_ov]) begin
+					if (!fadd_rst_n_l1[1 + gr_ov])
+						r_ovalid_v[OV_LO +: OV_W] <= {OV_W{1'b0}};
+					else begin
+						for (i_ov = OV_LO; i_ov < OV_LO + OV_W; i_ov = i_ov + 1)
+							r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+					end
 				end
 			end
 

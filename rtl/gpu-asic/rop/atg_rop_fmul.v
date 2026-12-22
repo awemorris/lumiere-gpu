@@ -15,7 +15,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_fmul #(
 	parameter integer LAT = 4
 ) (
@@ -260,10 +259,37 @@ module atg_rop_fmul #(
 		end
 	end
 
-	/* Cycle 4 input wire p2 = r_st2_s + r_st2_c (48-bit final add) */
-	wire p2_co_unused;
-	am_add #(.W(48)) u_fin_p (.a(r_st2_s), .b(r_st2_c), .ci(1'b0), .s(p2), .co(p2_co_unused));
-	wire unused_p2_co = p2_co_unused;
+	/* Cycle 4 input wire p2 = r_st2_s + r_st2_c (6x 8-bit speculative carry-select add, <= 10 cmos3) */
+	wire [7:0] p2_s0;
+	wire [7:0] p2_s_0 [1:5];
+	wire [7:0] p2_s_1 [1:5];
+	wire p2_c8;
+	wire [5:1] p2_ck_0, p2_ck_1;
+	am_add #(.W(8)) u_fin_p0 (.a(r_st2_s[7:0]), .b(r_st2_c[7:0]), .ci(1'b0), .s(p2_s0), .co(p2_c8));
+	genvar gp2;
+	generate
+		for (gp2 = 1; gp2 < 6; gp2 = gp2 + 1) begin : g_fin_p8
+			am_add #(.W(8)) u_p_0 (.a(r_st2_s[8*gp2 +: 8]), .b(r_st2_c[8*gp2 +: 8]), .ci(1'b0), .s(p2_s_0[gp2]), .co(p2_ck_0[gp2]));
+			am_add #(.W(8)) u_p_1 (.a(r_st2_s[8*gp2 +: 8]), .b(r_st2_c[8*gp2 +: 8]), .ci(1'b1), .s(p2_s_1[gp2]), .co(p2_ck_1[gp2]));
+		end
+	endgenerate
+	wire p2_c16 = p2_ck_0[1] | (p2_ck_1[1] & p2_c8);
+	wire p2_g21 = p2_ck_0[2] | (p2_ck_1[2] & p2_ck_0[1]);
+	wire p2_p21 = p2_ck_1[2] & p2_ck_1[1];
+	wire p2_c24 = p2_g21 | (p2_p21 & p2_c8);
+	wire p2_c32 = p2_ck_0[3] | (p2_ck_1[3] & p2_c24);
+	wire p2_g43 = p2_ck_0[4] | (p2_ck_1[4] & p2_ck_0[3]);
+	wire p2_p43 = p2_ck_1[4] & p2_ck_1[3];
+	wire p2_c40 = p2_g43 | (p2_p43 & p2_c24);
+	assign p2 = {
+		p2_c40 ? p2_s_1[5] : p2_s_0[5],
+		p2_c32 ? p2_s_1[4] : p2_s_0[4],
+		p2_c24 ? p2_s_1[3] : p2_s_0[3],
+		p2_c16 ? p2_s_1[2] : p2_s_0[2],
+		p2_c8  ? p2_s_1[1] : p2_s_0[1],
+		p2_s0
+	};
+	wire unused_p2_co = p2_c40 ? p2_ck_1[5] : p2_ck_0[5];
 
 	reg r1_ea_zero, r1_eb_zero, r1_ea_ff, r1_eb_ff, r1_a_mnz, r1_b_mnz, r1_s;
 	reg [9:0] r1_e;
@@ -338,13 +364,15 @@ module atg_rop_fmul #(
 	wire g6_3_b = &m3_top_b;
 	wire g6_3_c = &m3_top_c;
 	wire g6_3_d = &m3_top_d;
+	wire g6_01 = g6_0 & g6_1;
 	wire c6  = round_ci_b & g6_0;
-	wire c12 = round_ci_b & g6_0 & g6_1;
-	wire c18 = round_ci_b & g6_0 & g6_1 & g6_2;
-	wire m_ovf_a  = round_ci_a & g6_0 & g6_1 & g6_2 & g6_3_a;
-	wire m_ovf_b  = round_ci_c & g6_0 & g6_1 & g6_2 & g6_3_b;
-	wire m_ovf_c0 = round_ci_c & g6_0 & g6_1 & g6_2 & g6_3_c;
-	wire m_ovf_c1 = round_ci_a & g6_0 & g6_1 & g6_2 & g6_3_d;
+	wire c12 = round_ci_b & g6_01;
+	wire c18 = round_ci_b & (g6_01 & g6_2);
+	wire g6_012 = g6_01 & g6_2;
+	wire m_ovf_a  = round_ci_a & (g6_012 & g6_3_a);
+	wire m_ovf_b  = round_ci_c & (g6_012 & g6_3_b);
+	wire m_ovf_c0 = round_ci_c & (g6_012 & g6_3_c);
+	wire m_ovf_c1 = round_ci_a & (g6_012 & g6_3_d);
 
 	wire [22:0] m_inc;
 	assign m_inc[0] = m3[0] ^ round_ci_a;

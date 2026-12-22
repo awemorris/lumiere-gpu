@@ -57,14 +57,35 @@ module atg_rx_cov_asic (
 	wire [5:0] w_load_oq [0:2];
 	wire [5:0] w_load_op_b [0:2];
 	wire [5:0] w_load_oq_b [0:2];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_n_l1 <= 3'd0;
+		else
+			rst_n_l1 <= 3'h7;
+	end
+	genvar gr_c;
+	generate
+		for (gr_c = 0; gr_c < 3; gr_c = gr_c + 1) begin : g_cov_rst_l2
+			always @(posedge clk or negedge rst_n_l1[gr_c]) begin
+				if (!rst_n_l1[gr_c])
+					rst_n_l2[3*gr_c +: 3] <= 3'd0;
+				else
+					rst_n_l2[3*gr_c +: 3] <= 3'h7;
+			end
+		end
+	endgenerate
+
 	genvar gg, gsl;
 	generate
 		for (gg = 0; gg < 3; gg = gg + 1) begin : g_ld_buf
 			for (gsl = 0; gsl < 6; gsl = gsl + 1) begin : g_ld_s
 				(* keep = "true", dont_touch = "true" *) reg r_ld_op_s, r_ld_oq_s;
 				(* keep = "true", dont_touch = "true" *) reg r_ld_op_sb, r_ld_oq_sb;
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				wire ld_rst_n = rst_n_l2[3*gg + (gsl / 2)];
+				always @(posedge clk or negedge ld_rst_n) begin
+					if (!ld_rst_n) begin
 						r_ld_op_s  <= 1'b0;
 						r_ld_oq_s  <= 1'b0;
 						r_ld_op_sb <= 1'b0;
@@ -150,18 +171,24 @@ module atg_rx_cov_asic (
 		(* extract_reset = "no" *) reg signed [26:0] oq1_r_asic;
 		(* extract_reset = "no" *) reg signed [24:0] b_s5_op_r_asic;
 		(* extract_reset = "no" *) reg signed [24:0] b_s5_oq_r_asic;
+		(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_b_op_sgn_asic;
+		(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [3:0] r_b_oq_sgn_asic;
 		(* extract_reset = "no" *) reg r_oq_ci_asic;
 		always @(posedge clk) begin
 			op1_r_asic     <= {op1_hi_s, a24[0]};
 			oq1_r_asic     <= i_ms2 ? {op1_hi_s, a24[0]} : {oq1_hi_s, a24[0]};
 			b_s5_op_r_asic <= i_ms2 ? {a24[23], a24} : {b24[23], b24};
 			b_s5_oq_r_asic <= i_ms2 ? {a24[23], a24} : ~{b24[23], b24};
+			r_b_op_sgn_asic <= {4{i_ms2 ? a24[23] : b24[23]}};
+			r_b_oq_sgn_asic <= {4{i_ms2 ? a24[23] : ~b24[23]}};
 			r_oq_ci_asic   <= !i_ms2;
 		end
 		wire [27:0] op_a28 = {op1_r_asic[26], op1_r_asic};
-		wire [27:0] op_b28 = {{3{b_s5_op_r_asic[24]}}, b_s5_op_r_asic};
+		wire [27:0] op_b28 = {{3{r_b_op_sgn_asic[0]}}, b_s5_op_r_asic};
+		wire [27:0] op_b28_b = {{3{r_b_op_sgn_asic[1]}}, b_s5_op_r_asic};
 		wire [27:0] oq_a28 = {oq1_r_asic[26], oq1_r_asic};
-		wire [27:0] oq_b28 = {{3{b_s5_oq_r_asic[24]}}, b_s5_oq_r_asic};
+		wire [27:0] oq_b28 = {{3{r_b_oq_sgn_asic[0]}}, b_s5_oq_r_asic};
+		wire [27:0] oq_b28_b = {{3{r_b_oq_sgn_asic[1]}}, b_s5_oq_r_asic};
 
 		wire [13:0] op_lo_s, op_hi0_s, op_hi1_s;
 		wire [13:0] op_lo_b, op_hi0_b, op_hi1_b;
@@ -175,9 +202,9 @@ module atg_rx_cov_asic (
 		am_add #(.W(14)) u_op_hi1  (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b1), .s(op_hi1_s), .co(cu_op_s2));
 		wire [27:0] op_n_s = {op_c14_s ? op_hi1_s : op_hi0_s, op_lo_s};
 
-		am_add #(.W(14)) u_op_lob  (.a(op_a28[13:0]),  .b(op_b28[13:0]),  .ci(1'b0), .s(op_lo_b),  .co(op_c14_b));
-		am_add #(.W(14)) u_op_hi0b (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b0), .s(op_hi0_b), .co(cu_op_hi0b));
-		am_add #(.W(14)) u_op_hi1b (.a(op_a28[27:14]), .b(op_b28[27:14]), .ci(1'b1), .s(op_hi1_b), .co(cu_op_b_s2));
+		am_add #(.W(14)) u_op_lob  (.a(op_a28[13:0]),  .b(op_b28_b[13:0]),  .ci(1'b0), .s(op_lo_b),  .co(op_c14_b));
+		am_add #(.W(14)) u_op_hi0b (.a(op_a28[27:14]), .b(op_b28_b[27:14]), .ci(1'b0), .s(op_hi0_b), .co(cu_op_hi0b));
+		am_add #(.W(14)) u_op_hi1b (.a(op_a28[27:14]), .b(op_b28_b[27:14]), .ci(1'b1), .s(op_hi1_b), .co(cu_op_b_s2));
 		wire [27:0] op_n_b_s = {op_c14_b ? op_hi1_b : op_hi0_b, op_lo_b};
 		wire [27:0] op_n_sgn_s = op_n_s;
 
@@ -186,9 +213,9 @@ module atg_rx_cov_asic (
 		am_add #(.W(14)) u_oq_hi1  (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b1),         .s(oq_hi1_s), .co(cu_oq_s2));
 		wire [27:0] oq_n_s = {oq_c14_s ? oq_hi1_s : oq_hi0_s, oq_lo_s};
 
-		am_add #(.W(14)) u_oq_lob  (.a(oq_a28[13:0]),  .b(oq_b28[13:0]),  .ci(r_oq_ci_asic), .s(oq_lo_b),  .co(oq_c14_b));
-		am_add #(.W(14)) u_oq_hi0b (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b0),         .s(oq_hi0_b), .co(cu_oq_b_s3));
-		am_add #(.W(14)) u_oq_hi1b (.a(oq_a28[27:14]), .b(oq_b28[27:14]), .ci(1'b1),         .s(oq_hi1_b), .co(cu_oq_b_s2));
+		am_add #(.W(14)) u_oq_lob  (.a(oq_a28[13:0]),  .b(oq_b28_b[13:0]),  .ci(r_oq_ci_asic), .s(oq_lo_b),  .co(oq_c14_b));
+		am_add #(.W(14)) u_oq_hi0b (.a(oq_a28[27:14]), .b(oq_b28_b[27:14]), .ci(1'b0),         .s(oq_hi0_b), .co(cu_oq_b_s3));
+		am_add #(.W(14)) u_oq_hi1b (.a(oq_a28[27:14]), .b(oq_b28_b[27:14]), .ci(1'b1),         .s(oq_hi1_b), .co(cu_oq_b_s2));
 		wire [27:0] oq_n_b_s = {oq_c14_b ? oq_hi1_b : oq_hi0_b, oq_lo_b};
 		wire [27:0] oq_n_sgn_s = oq_n_s;
 
@@ -273,10 +300,10 @@ module atg_rx_cov_asic (
 					bn = fb[8 + 8*fn +: 8];
 					gn = an & bn;
 					pn = an | bn;
-					g_lo = gn[3] | (pn[3] & gn[2]) | (pn[3] & pn[2] & gn[1]) | (pn[3] & pn[2] & pn[1] & gn[0]);
-					p_lo = &pn[3:0];
-					g_hi = gn[7] | (pn[7] & gn[6]) | (pn[7] & pn[6] & gn[5]) | (pn[7] & pn[6] & pn[5] & gn[4]);
-					p_hi = &pn[7:4];
+					g_lo = (gn[3] | (pn[3] & gn[2])) | ((pn[3] & pn[2]) & (gn[1] | (pn[1] & gn[0])));
+					p_lo = (pn[3] & pn[2]) & (pn[1] & pn[0]);
+					g_hi = (gn[7] | (pn[7] & gn[6])) | ((pn[7] & pn[6]) & (gn[5] | (pn[5] & gn[4])));
+					p_hi = (pn[7] & pn[6]) & (pn[5] & pn[4]);
 					g8[fn] = g_hi | (p_hi & g_lo);
 					p8[fn] = p_hi & p_lo;
 
@@ -387,7 +414,7 @@ module atg_rx_cov_asic (
 	assign o_op_b = {op_b[2], op_b[1], op_b[0]};
 	assign o_oq_b = {oq_b[2], oq_b[1], oq_b[0]};
 
-	wire unused_ok = &{1'b0, rst_n, i_load_edge};
+	wire unused_ok = &{1'b0, i_load_edge};
 endmodule
 
 module atg_rx_cov (

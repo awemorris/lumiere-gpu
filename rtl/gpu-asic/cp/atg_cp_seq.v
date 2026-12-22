@@ -743,16 +743,75 @@ module atg_cp_seq #(
 	am_sub #(.W(7)) u_lc_rem (
 		.a(7'd64), .b({1'b0, in_data[5:0]}), .bi(1'b0), .d(lc_rem_lo_w), .bo(lc_rem_bo)
 	);
-	wire lc_end_gt512_c = lc_hi7_r && ({1'b0, in_data[5:0]} > lc_rem_lo_r);
-	wire lc_val_bad_c = (in_data[31:6] != 26'd0) || (in_data[5:0] == 6'd0) ||
-		(in_data[5] && (|in_data[4:0])) || lc_end_gt512_c;
+	/* Fast 3-input NOR3->NAND3->NOR3 pre-decode of payload invalid checks before fw/n_data mux (<= 4 cmos3). */
+	function [9:0] fn_inv_chk;
+		input [31:0] d;
+		reg hi_nz, lo_z, lo_ff, lt64, nz_31_9, nz_31_3, nz_31_11_9, nz_31_7, nz_15_3, lc_bad;
+		reg a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
+		reg b0, b1, b2, b3, b4, b5, b6, b7, b8, b9;
+		reg c0, c1, c2, c3, c4;
+		begin
+			a0 = !(d[0]  | d[1]  | d[2]);
+			a1 = !(d[3]  | d[4]  | d[5]);
+			a2 = !(d[6]  | d[7]  | d[8]);
+			a3 = !(d[9]  | d[10] | d[11]);
+			a4 = !(d[12] | d[13] | d[14]);
+			a5 = !(d[16] | d[17] | d[18]);
+			a6 = !(d[19] | d[20] | d[21]);
+			a7 = !(d[22] | d[23] | d[24]);
+			a8 = !(d[25] | d[26] | d[27]);
+			a9 = !(d[28] | d[29] | d[30]);
+			c0 = !d[31];
+			c1 = ~(a5 & a6 & a7);
+			c2 = ~(a8 & a9 & c0);
+			c3 = ~(a2 & a3 & a4);
+			hi_nz = c1 | c2;
+			/* lo16_z: d[15:0] == 0 */
+			b0 = !(d[0] | d[1] | d[2]);
+			b1 = !(d[3] | d[4] | d[5]);
+			b2 = !(d[6] | d[7] | d[8]);
+			b3 = !(d[9] | d[10] | d[11]);
+			b4 = !(d[12] | d[13] | d[14]);
+			b5 = !d[15];
+			lo_z = !(~(b0 & b1 & b2) | ~(b3 & b4 & b5));
+			/* lo16_ff: &d[15:0] */
+			b6 = ~(d[0] & d[1] & d[2]);
+			b7 = ~(d[3] & d[4] & d[5]);
+			b8 = ~(d[6] & d[7] & d[8]);
+			b9 = ~(d[9] & d[10] & d[11]);
+			c4 = ~(d[12] & d[13] & d[14]);
+			lo_ff = !((b6 | b7 | b8) | (b9 | c4 | !d[15]));
+			/* lt64: d[31:6] == 0 */
+			lt64 = !(hi_nz | c3 | d[15]);
+			/* nz_31_9: |d[31:9] */
+			nz_31_9 = hi_nz | ~(a3 & a4 & !d[15]);
+			/* nz_31_3: |d[31:3] */
+			nz_31_3 = hi_nz | c3 | !a1 | d[15];
+			/* nz_31_11_9: d[9] | (|d[31:11]) */
+			nz_31_11_9 = hi_nz | !(!(d[9] | d[11]) & a4 & !d[15]);
+			/* nz_31_7: |d[31:7] */
+			nz_31_7 = hi_nz | !a3 | !a4 | d[15] | (d[7] | d[8]);
+			/* nz_15_3: |d[15:3] */
+			nz_15_3 = !(a1 & a2 & a3 & a4 & !d[15]);
+			/* lc_bad: (d[31:6] != 0) || (d[5:0] == 0) || (d[5] && (|d[4:0])) */
+			lc_bad = !lt64 || (a0 & a1) || (d[5] && !(a0 & !d[3] & !d[4]));
+			fn_inv_chk = {lc_bad, nz_15_3, nz_31_7, nz_31_11_9, nz_31_3, nz_31_9, lt64, lo_ff, lo_z, hi_nz};
+		end
+	endfunction
+	wire [9:0] n_ic_w  = fn_inv_chk(n_data);
+	wire [9:0] fw_ic_w = fn_inv_chk(fw_data);
+	wire [9:0] ic_w    = use_fw_ctrl_r[6] ? fw_ic_w : n_ic_w;
+	wire in_hi16_nz_c  = ic_w[0];
+	wire in_lo16_z_c   = ic_w[1];
+	wire in_lo16_ff_c  = ic_w[2];
+	wire in_lt64_c     = ic_w[3];
+	wire n_lc_end_gt512_c  = lc_hi7_r && ({1'b0, n_data[5:0]} > lc_rem_lo_r);
+	wire fw_lc_end_gt512_c = lc_hi7_r && ({1'b0, fw_data[5:0]} > lc_rem_lo_r);
+	wire lc_end_gt512_c    = use_fw_ctrl_r[6] ? fw_lc_end_gt512_c : n_lc_end_gt512_c;
+	wire lc_val_bad_c      = ic_w[9] || lc_end_gt512_c;
 	wire lc_len_bad_c = (n_m2_r[7:6] != 2'd0) || (in_data[5:0] != n_m2_r[5:0]);
 	wire pay_bad_reg_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_c;
 	reg inv_draw_dec_r, inv_prog_dec_r, inv_inv_dec_r, is_cmd_fence_r;
-	wire in_hi16_nz_c  = |in_data[31:16];
-	wire in_lo16_z_c   = !(|in_data[15:0]);
-	wire in_lo16_ff_c  = &in_data[15:0];
-	wire in_lt64_c     = !(in_hi16_nz_c || (|in_data[15:6]));
 	wire pay_inv_t0 = is_sopen_r1 && p_is_0_r && (in_hi16_nz_c || in_lo16_z_c || in_lo16_ff_c);
 	wire pay_inv_t1 = is_sopen_r1 && p_is_1_r && pay_nz32_c;
 	wire pay_inv_t2 = is_sopen_r1 && (HAS_HW_WALKER == 0) && (p_is_2_r || p_is_3_r || p_is_4_r) && pay_nz32_c;
@@ -761,17 +820,17 @@ module atg_cp_seq #(
 	wire pay_inv_t5 = is_query_caps_r && p_is_2_r && in_lt64_c;
 	wire pay_inv_t6 = is_query_caps_r && p_is_3_r && pay_nz32_c;
 	wire pay_inv_t7 = is_vmmap_r1 && p_is_0_r && in_hi16_nz_c;
-	wire pay_inv_t8 = is_ghci_lc_r && p_is_0_r && (|in_data[31:9]);
+	wire pay_inv_t8 = is_ghci_lc_r && p_is_0_r && ic_w[4];
 	wire pay_inv_t9 = is_ghci_lc_r && p_is_1_r && lc_val_bad_c;
-	wire pay_inv_t10 = (is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && (|in_data[31:3]);
+	wire pay_inv_t10 = (is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && ic_w[5];
 	wire pay_inv_t11 = (is_cmd_fence_r || (is_wait_fence_r && is_ghci_hdr_r)) && !is_write_mem_r && !is_bind_desc_r && p_is_0_r && (|in_data[2:0]);
 	wire pay_inv_t12 = is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (|in_data[2:0]) : (|in_data[1:0])));
 	wire pay_inv_t13 = is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (|in_data[3:0]) : (|in_data[4:0])));
-	wire pay_inv_t14 = is_bind_desc_r && p_is_2_r && ((|in_data[15:3]) || (bd_va_zero_r && in_hi16_nz_c));
+	wire pay_inv_t14 = is_bind_desc_r && p_is_2_r && (ic_w[8] || (bd_va_zero_r && in_hi16_nz_c));
 	wire pay_inv_t15 = is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && (
-		(p_is_0_r && (bar_hdr_bad_r || in_data[9] || (|in_data[31:11]))) ||
-		(p_is_1_r && (in_data[9] || (|in_data[31:11]))) ||
-		(p_is_2_r && (|in_data[31:7])));
+		(p_is_0_r && (bar_hdr_bad_r || ic_w[6])) ||
+		(p_is_1_r && ic_w[6]) ||
+		(p_is_2_r && ic_w[7]));
 	wire pay_inv_t16 = p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r);
 	wire pay_inv_g0 = !(pay_inv_t0  | pay_inv_t1  | pay_inv_t2);
 	wire pay_inv_g1 = !(pay_inv_t3  | pay_inv_t4  | pay_inv_t5);
@@ -798,7 +857,8 @@ module atg_cp_seq #(
 	assign disp_pay_idx = p[3:0];
 	assign disp_pay_data = in_data;
 	assign disp_hdr = hdr_r;
-	assign disp_pay_we = pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && pay_last_fault_c) && !nop_rep[0] && is_disp_ghci_rep[0];
+	wire disp_last_bad_c = p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r);
+	assign disp_pay_we = pay_go_ok_g[0] && !bad_idx_comb && !bad_inv_op_comb && !(p_is_last_r && disp_last_bad_c) && !nop_rep[0] && is_disp_ghci_rep[0];
 
 	(* max_fanout = 16 *) reg uop_we_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [11:0] uop_we_state_r;

@@ -142,11 +142,29 @@ module atg_rx #(
 	wire prim_pipe_ready_lo, prim_pipe_ready_hi;
 	wire [14:0] prim_pipe_data_lo, prim_pipe_data_hi;
 
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  rx_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rx_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rx_rst_n_l1 <= 4'd0;
+		else
+			rx_rst_n_l1 <= 4'hF;
+	end
+	genvar gr_rx;
+	generate
+		for (gr_rx = 0; gr_rx < 4; gr_rx = gr_rx + 1) begin : g_rx_rst_l2
+			always @(posedge clk or negedge rx_rst_n_l1[gr_rx]) begin
+				if (!rx_rst_n_l1[gr_rx])
+					rx_rst_n_l2[4*gr_rx +: 4] <= 4'd0;
+				else
+					rx_rst_n_l2[4*gr_rx +: 4] <= 4'hF;
+			end
+		end
+	endgenerate
 
 	atg_rx_skid #(.W(15)) u_prim_skid_lo (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rx_rst_n_l2[0]),
 		.in_valid(prim_valid),
 		.in_ready(prim_pipe_ready_lo),
 		.in_data(prim_in_data[14:0]),
@@ -157,7 +175,7 @@ module atg_rx #(
 
 	atg_rx_skid #(.W(15)) u_prim_skid_hi (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rx_rst_n_l2[1]),
 		.in_valid(prim_valid),
 		.in_ready(prim_pipe_ready_hi),
 		.in_data(prim_in_data[29:15]),
@@ -186,16 +204,28 @@ module atg_rx #(
 	wire [11:0] w_fl_pw_addr;
 	wire [31:0] w_fl_pw_data;
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge rx_rst_n_l2[2]) begin
+		if (!rx_rst_n_l2[2]) begin
 			r_fl_pw_we <= 1'b0;
 			r_fl_pw_addr <= 12'd0;
-			r_fl_pw_data <= 32'd0;
 		end else begin
 			r_fl_pw_we <= w_fl_pw_we;
 			r_fl_pw_addr <= w_fl_pw_addr;
-			r_fl_pw_data <= w_fl_pw_data;
 		end
+	end
+
+	always @(posedge clk or negedge rx_rst_n_l2[3]) begin
+		if (!rx_rst_n_l2[3])
+			r_fl_pw_data[15:0] <= 16'd0;
+		else
+			r_fl_pw_data[15:0] <= w_fl_pw_data[15:0];
+	end
+
+	always @(posedge clk or negedge rx_rst_n_l2[4]) begin
+		if (!rx_rst_n_l2[4])
+			r_fl_pw_data[31:16] <= 16'd0;
+		else
+			r_fl_pw_data[31:16] <= w_fl_pw_data[31:16];
 	end
 
 	assign fl_pw_we = r_fl_pw_we;
@@ -207,7 +237,12 @@ module atg_rx #(
 	wire [31:0] clip_st_wdata = st_wdata, setup_st_wdata = st_wdata, scan_st_wdata = st_wdata, frag_st_wdata = st_wdata;
 	wire cl_valid_setup = cl_valid;
 	wire dx_ready_scan = dx_ready;
-	wire rst_n_clip = rst_n, rst_n_setup = rst_n, rst_n_scan = rst_n, rst_n_frag = rst_n, rst_n_order = rst_n;
+	wire rst_n_clip = rx_rst_n_l2[5];
+	wire rst_n_setup = rx_rst_n_l2[6];
+	wire rst_n_scan = rx_rst_n_l2[7];
+	wire rst_n_frag = rx_rst_n_l2[8];
+	wire rst_n_order = rx_rst_n_l2[9];
+	wire unused_rx_rst = &{1'b0, rx_rst_n_l2[15:10]};
 
 	atg_rx_clip #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),

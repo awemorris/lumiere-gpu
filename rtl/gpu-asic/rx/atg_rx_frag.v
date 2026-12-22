@@ -97,7 +97,25 @@ module atg_rx_frag_asic #(
 		S_BARY = 3'd5, S_WR = 3'd6, S_GO = 3'd7;
 	localparam [31:0] ONE = 32'h3F800000;
 
-	wire rst_sync = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0]  frag_rst_n_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [63:0] frag_rst_n_l2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			frag_rst_n_l1 <= 4'd0;
+		else
+			frag_rst_n_l1 <= 4'hF;
+	end
+	genvar gr_fr;
+	generate
+		for (gr_fr = 0; gr_fr < 4; gr_fr = gr_fr + 1) begin : g_frag_rst_l2
+			always @(posedge clk or negedge frag_rst_n_l1[gr_fr]) begin
+				if (!frag_rst_n_l1[gr_fr])
+					frag_rst_n_l2[16*gr_fr +: 16] <= 16'd0;
+				else
+					frag_rst_n_l2[16*gr_fr +: 16] <= 16'hFFFF;
+			end
+		end
+	endgenerate
 	(* max_fanout = 16 *) reg [2:0] st;
 	(* max_fanout = 16 *) reg r_st_col, r_st_col_a, r_st_col_b, r_st_col_c, r_st_col_d, r_st_col_e, r_st_col_f;
 	(* keep = "true", dont_touch = "true" *) reg [6:0] r_st_col_out_v, r_n3_out_v, r_n_nz_out_v;
@@ -141,22 +159,25 @@ module atg_rx_frag_asic #(
 	(* keep = "true" *) wire vc_lo_nz = |st_wdata[5:0];
 	wire vc_gt_64 = vc_hi0 || vc_hi1 || vc_hi2 || vc_hi3 || (st_wdata[6] && vc_lo_nz);
 
-	always @(posedge clk or posedge rst_sync)
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[0])
+		if (!frag_rst_n_l2[0])
 			dclip <= 1'b0;
 		else if (st_we && st_idx == GHCI_S_DEPTH_CLAMP)
 			dclip <= st_wdata[1] && !st_wdata[0];
-	always @(posedge clk or posedge rst_sync)
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[0])
+		if (!frag_rst_n_l2[0]) begin
 			vc <= 7'd0;
 			vc_m1 <= 7'd0;
+		end else if (st_we && st_idx == GHCI_S_VARYING_COUNT) begin
+			vc <= vc_gt_64 ? 7'd64 : st_wdata[6:0];
+			vc_m1 <= vc_gt_64 ? 7'd63 : st_vc_m1;
+		end
+	always @(posedge clk or negedge frag_rst_n_l2[1])
+		if (!frag_rst_n_l2[1]) begin
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
 			cent <= 1'b0;
 			sample_sh <= 1'b0;
-		end else if (st_we && st_idx == GHCI_S_VARYING_COUNT) begin
-			vc <= vc_gt_64 ? 7'd64 : st_wdata[6:0];
-			vc_m1 <= vc_gt_64 ? 7'd63 : st_vc_m1;
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
@@ -198,8 +219,8 @@ module atg_rx_frag_asic #(
 			front <= t_tri[763];
 		end
 	end
-	always @(posedge clk or posedge rst_sync)
-		if (rst_sync) r_prim_id <= 15'd0;
+	always @(posedge clk or negedge frag_rst_n_l2[2])
+		if (!frag_rst_n_l2[2]) r_prim_id <= 15'd0;
 		else if (t_load_b[24]) r_prim_id <= t_prim_id;
 
 	/* The warp's quads: position, samples, centres, and pre-decoded centroid offsets. */
@@ -232,8 +253,8 @@ module atg_rx_frag_asic #(
 	wire [15:0] fq_valid_v_eff = ss_en ? {16{fq_v_ss}} : fq_valid_v;
 	wire [19:0] fq_end_v_eff = ss_en ? {20{fq_end}} : fq_end_v;
 	wire fq_ready_int;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[1]) begin
+		if (!frag_rst_n_l2[1])
 			ss_s <= 2'd0;
 		else if (!ss_en)
 			ss_s <= 2'd0;
@@ -260,10 +281,10 @@ module atg_rx_frag_asic #(
 			fq_osel_in[3 * k_in +: 3] = ss_en ?
 				(ms2 ? (ss_s[0] ? 3'd6 : 3'd5) :
 				 (ss_s == 2'd0) ? 3'd1 : (ss_s == 2'd1) ? 3'd2 : (ss_s == 2'd2) ? 3'd3 : 3'd4) :
-				((fq_ccov_eff[k_in] || (fq_scov_eff[4 * k_in +: 4] == 4'd0)) ? 3'd0 :
-				ms2 ? (fq_scov_eff[4 * k_in + 0] ? 3'd5 : 3'd6) :
-				fq_scov_eff[4 * k_in + 0] ? 3'd1 : fq_scov_eff[4 * k_in + 1] ? 3'd2 :
-				fq_scov_eff[4 * k_in + 2] ? 3'd3 : 3'd4);
+				((fq_ccov[k_in] || (fq_scov[4 * k_in +: 4] == 4'd0)) ? 3'd0 :
+				ms2 ? (fq_scov[4 * k_in + 0] ? 3'd5 : 3'd6) :
+				fq_scov[4 * k_in + 0] ? 3'd1 : fq_scov[4 * k_in + 1] ? 3'd2 :
+				fq_scov[4 * k_in + 2] ? 3'd3 : 3'd4);
 		end
 	end
 	wire fq_needc_in =
@@ -289,24 +310,28 @@ module atg_rx_frag_asic #(
 		wire q_clr_sync_lo = r_qclr_lo[gi_t];
 		wire q_clr_sync_hi = r_qclr_hi[gi_t];
 
-	always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[3 + gi_t]) begin
+			if (!frag_rst_n_l2[3 + gi_t]) begin
 				qbs_arr[gi_t][7:0]  <= 8'd0;
 				qbs_arr[gi_t][15:8] <= 8'd0;
-				qneedc_arr[gi_t] <= 1'b0;
 			end else begin
 				if (q_clr_sync_lo)
 					qbs_arr[gi_t][7:0] <= 8'd0;
 				else if (q_we_s0)
 					qbs_arr[gi_t][7:0] <= fq_scov_eff[7:0];
-				if (q_clr_sync_hi) begin
+				if (q_clr_sync_hi)
 					qbs_arr[gi_t][15:8] <= 8'd0;
-					qneedc_arr[gi_t] <= 1'b0;
-				end else begin
-					if (q_we_s1_a) qbs_arr[gi_t][15:8] <= fq_scov_eff[15:8];
-					if (q_we_s1_b) qneedc_arr[gi_t] <= fq_needc_in;
-				end
+				else if (q_we_s1_a)
+					qbs_arr[gi_t][15:8] <= fq_scov_eff[15:8];
 			end
+		end
+		always @(posedge clk or negedge frag_rst_n_l2[11]) begin
+			if (!frag_rst_n_l2[11])
+				qneedc_arr[gi_t] <= 1'b0;
+			else if (q_clr_sync_hi)
+				qneedc_arr[gi_t] <= 1'b0;
+			else if (q_we_s1_b)
+				qneedc_arr[gi_t] <= fq_needc_in;
 		end
 		always @(posedge clk) begin
 			if (q_we_x)
@@ -355,7 +380,7 @@ module atg_rx_frag_asic #(
 	reg bgo;
 	wire b_busy, b_done;
 	wire [127:0] ob0, ob1, ob2, oz, ods;
-	atg_rx_bary bary (.clk(clk), .rst_n(rst_n), .i_start(bgo && !r_st_dz),
+	atg_rx_bary bary (.clk(clk), .rst_n(frag_rst_n_l2[12]), .i_start(bgo && !r_st_dz),
 		.i_dz(bgo && r_st_dz), .i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
 		.i_osel(bary_osel_in), .busy(b_busy), .o_done(b_done), .o_b0(ob0),
 		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods));
@@ -387,8 +412,8 @@ module atg_rx_frag_asic #(
 			r_xl[gi_t] <= xl_w;
 			r_yl[gi_t] <= yl_w;
 		end
-		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_xl[gi_t], ss_x_frac}), .o_f(x2_p[gi_t]));
-		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(rst_n), .i_v({1'b0, r_yl[gi_t], ss_y_frac}), .o_f(y2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_x2 (.clk(clk), .rst_n(frag_rst_n_l2[13 + gi_t]), .i_v({1'b0, r_xl[gi_t], ss_x_frac}), .o_f(x2_p[gi_t]));
+		atg_rx_fix2f_pipe #(.W(19), .F(0), .SIGNED(0)) u_y2 (.clk(clk), .rst_n(frag_rst_n_l2[17 + gi_t]), .i_v({1'b0, r_yl[gi_t], ss_y_frac}), .o_f(y2_p[gi_t]));
 
 		/* Subtract 3 from exponent (bits [30:23]) via 8-bit am_sub (0 Pre-LUTs, 0 Post-LUTs) */
 		wire [7:0] exp_x_m1, exp_y_m1;
@@ -566,20 +591,24 @@ module atg_rx_frag_asic #(
 	reg [4:0] r_fl_lane;
 	(* extract_reset = "no" *) reg [31:0] r_fl_data;
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[21]) begin
+		if (!frag_rst_n_l2[21]) begin
 			r_fl_we     <= 1'b0;
 			r_fl_we_int <= 1'b0;
 			r_fl_we_int_v <= 8'd0;
 			r_fl_reg    <= 6'd0;
-			r_fl_lane   <= 5'd0;
 		end else begin
 			r_fl_we     <= r_st_wr;
 			r_fl_we_int <= r_st_wr;
 			r_fl_we_int_v <= {8{r_st_wr}};
 			r_fl_reg    <= {2'd0, wr};
-			r_fl_lane   <= {qi, wl};
 		end
+	end
+	always @(posedge clk or negedge frag_rst_n_l2[22]) begin
+		if (!frag_rst_n_l2[22])
+			r_fl_lane <= 5'd0;
+		else
+			r_fl_lane <= {qi, wl};
 	end
 
 	always @(posedge clk) begin
@@ -709,8 +738,8 @@ module atg_rx_frag_asic #(
 	endgenerate
 
 	/* ---- ASIC split sequential blocks (fanout <= 16 per FF/enable/mux) ---- */
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[23]) begin
+		if (!frag_rst_n_l2[23]) begin
 			st <= S_COL;
 			r_pt_rd <= 1'b0; r_copy_armed <= 1'b0; r_copy_armed_b <= 1'b0;
 			r_fl_go <= 1'b0; go_seq_done <= 1'b0;
@@ -788,8 +817,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[24]) begin
+		if (!frag_rst_n_l2[24]) begin
 			r_rv_q <= 3'd0;
 			r_rv_v1 <= 2'd0; r_rv_v2 <= 2'd0; r_rv_v3 <= 2'd0;
 			r_rv_w1 <= 7'd0; r_rv_w2 <= 7'd0; r_rv_w3 <= 7'd0;
@@ -806,8 +835,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[25]) begin
+		if (!frag_rst_n_l2[25]) begin
 			cv <= 2'd0; r_cv_a <= 2'd0; r_cv_b <= 2'd0; r_pt_idx <= 8'd0;
 		end else if (r_st_alloc_b && fl_gnt_fsm) begin
 			cv <= 2'd0; r_cv_a <= 2'd0; r_cv_b <= 2'd0;
@@ -823,8 +852,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[26]) begin
+		if (!frag_rst_n_l2[26]) begin
 			cw <= 7'd0; r_pt_w <= 7'd0;
 		end else if (r_st_alloc_c && fl_gnt_fsm) begin
 			cw <= 7'd0;
@@ -834,16 +863,16 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[27]) begin
+		if (!frag_rst_n_l2[27]) begin
 			r_pt_word <= 7'd0; r_pt_v <= 2'd0;
 		end else if (rd_now_b) begin
 			r_pt_word <= pos_phase ? {5'd0, cw[1:0]} : cw_p4; r_pt_v <= cv;
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[28]) begin
+		if (!frag_rst_n_l2[28]) begin
 			dsn <= 3'd0;
 		end else if (r_st_alloc_b && fl_gnt_fsm) begin
 			dsn <= 3'd0;
@@ -852,8 +881,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[29]) begin
+		if (!frag_rst_n_l2[29]) begin
 			n <= 4'd0; n_m1 <= 3'd0; qi <= 3'd0;
 		end else begin
 			if (r_st_col_d && !r_n3_d && fq_valid_v_eff[8] && !fq_end_v_eff[8]) begin
@@ -869,8 +898,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[30]) begin
+		if (!frag_rst_n_l2[30]) begin
 			qcc_lo <= 16'd0;
 		end else if (r_st_go_v[5] && r_go_seq_done_v[5]) begin
 			qcc_lo <= 16'd0;
@@ -879,8 +908,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[31]) begin
+		if (!frag_rst_n_l2[31]) begin
 			qcc_hi <= 16'd0;
 		end else if (r_st_go_v[6] && r_go_seq_done_v[6]) begin
 			qcc_hi <= 16'd0;
@@ -889,8 +918,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[32]) begin
+		if (!frag_rst_n_l2[32]) begin
 			wl <= 2'd0; r_wl_rep_b <= 2'd0; r_wl_rep_c <= 2'd0;
 			r_wl_rep_d <= 2'd0; r_wl_rep_e <= 2'd0; r_wl_rep_f <= 2'd0;
 		end else if (r_st_bary_wl && b_done) begin
@@ -902,8 +931,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[33]) begin
+		if (!frag_rst_n_l2[33]) begin
 			wr <= 4'd0; r_wr_rep_b <= 4'd0; r_wr_rep_c <= 4'd0;
 		end else if (r_st_bary_wr && b_done) begin
 			wr <= 4'd0; r_wr_rep_b <= 4'd0; r_wr_rep_c <= 4'd0;
@@ -916,18 +945,30 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			r_sq_seq <= 16'd0; r_qbc <= 32'd0; r_front <= 1'b0;
-		end else begin
+	always @(posedge clk or negedge frag_rst_n_l2[45]) begin
+		if (!frag_rst_n_l2[45]) r_sq_seq <= 16'd0;
+		else begin
 			if (go_cap_en[0]) r_sq_seq[7:0]   <= sq_seq[7:0];
 			if (go_cap_en[1]) r_sq_seq[15:8]  <= sq_seq[15:8];
+		end
+	end
+	always @(posedge clk or negedge frag_rst_n_l2[46]) begin
+		if (!frag_rst_n_l2[46]) r_qbc[15:0] <= 16'd0;
+		else begin
 			if (go_cap_en[2]) r_qbc[7:0]      <= qbc[7:0];
 			if (go_cap_en[3]) r_qbc[15:8]     <= qbc[15:8];
+		end
+	end
+	always @(posedge clk or negedge frag_rst_n_l2[47]) begin
+		if (!frag_rst_n_l2[47]) r_qbc[31:16] <= 16'd0;
+		else begin
 			if (go_cap_en[4]) r_qbc[23:16]    <= qbc[23:16];
 			if (go_cap_en[5]) r_qbc[31:24]    <= qbc[31:24];
-			if (go_cap_en[6]) r_front         <= front;
 		end
+	end
+	always @(posedge clk or negedge frag_rst_n_l2[48]) begin
+		if (!frag_rst_n_l2[48]) r_front <= 1'b0;
+		else if (go_cap_en[6]) r_front <= front;
 	end
 
 	reg r_n_nz_a, r_n_nz_b, r_n_nz_c, r_n_nz_d, r_n_nz_e;
@@ -949,8 +990,8 @@ module atg_rx_frag_asic #(
 	wire go_rst_qslot_d = r_st_go_qslot[3] && r_go_done_qslot[3];
 	wire go_rst_qslot_e = r_st_go_qslot[4] && r_go_done_qslot[4];
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[34]) begin
+		if (!frag_rst_n_l2[34])
 			r_qslot_x <= 8'h01;
 		else if (go_rst_qslot_a)
 			r_qslot_x <= 8'h01;
@@ -960,8 +1001,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[35]) begin
+		if (!frag_rst_n_l2[35])
 			r_qslot_y <= 8'h01;
 		else if (go_rst_qslot_d)
 			r_qslot_y <= 8'h01;
@@ -971,8 +1012,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[36]) begin
+		if (!frag_rst_n_l2[36])
 			r_qslot_s0 <= 8'h01;
 		else if (go_rst_qslot_b)
 			r_qslot_s0 <= 8'h01;
@@ -982,8 +1023,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[37]) begin
+		if (!frag_rst_n_l2[37])
 			r_qslot_s1 <= 8'h01;
 		else if (go_rst_qslot_e)
 			r_qslot_s1 <= 8'h01;
@@ -993,8 +1034,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
+	always @(posedge clk or negedge frag_rst_n_l2[38]) begin
+		if (!frag_rst_n_l2[38])
 			r_qslot_os <= 8'h01;
 		else if (go_rst_qslot_c)
 			r_qslot_os <= 8'h01;
@@ -1004,8 +1045,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[39]) begin
+		if (!frag_rst_n_l2[39]) begin
 			r_st_col <= 1'b1; r_st_col_a <= 1'b1; r_st_col_b <= 1'b1; r_st_col_c <= 1'b1;
 			r_n3_a <= 1'b0; r_n3_b <= 1'b0; r_n3_c <= 1'b0;
 			r_n_nz_a <= 1'b0; r_n_nz_b <= 1'b0; r_n_nz_c <= 1'b0;
@@ -1027,8 +1068,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[40]) begin
+		if (!frag_rst_n_l2[40]) begin
 			r_st_col_b <= 1'b1; r_st_col_c <= 1'b1;
 			r_n3_b <= 1'b0; r_n3_c <= 1'b0;
 			r_n_nz_b <= 1'b0; r_n_nz_c <= 1'b0;
@@ -1052,8 +1093,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[41]) begin
+		if (!frag_rst_n_l2[41]) begin
 			r_st_col_d <= 1'b1; r_st_col_e <= 1'b1; r_st_col_f <= 1'b1;
 			r_n3_d <= 1'b0; r_n3_e <= 1'b0; r_n3_f <= 1'b0;
 			r_n_nz_d <= 1'b0; r_n_nz_e <= 1'b0;
@@ -1077,8 +1118,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[42]) begin
+		if (!frag_rst_n_l2[42]) begin
 			r_st_col_out_v <= 7'h7F; r_n3_out_v <= 7'd0; r_n_nz_out_v <= 7'd0;
 		end else if (fq_take_st1_b) begin
 			if (fq_end_v_eff[15] && r_n_nz_c) begin
@@ -1094,8 +1135,8 @@ module atg_rx_frag_asic #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
+	always @(posedge clk or negedge frag_rst_n_l2[43]) begin
+		if (!frag_rst_n_l2[43]) begin
 			r_st_alloc <= 1'b0; r_st_alloc_b <= 1'b0; r_st_alloc_c <= 1'b0;
 			r_st_copy <= 1'b0; r_st_dz <= 1'b0;
 			r_st_baryc <= 1'b0; r_st_bary <= 1'b0;

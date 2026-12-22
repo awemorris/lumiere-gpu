@@ -941,24 +941,27 @@ module atg_cp_ctl #(
 	wire [3:0] wdt_cnt_en_b = wdt_step_rep;
 	wire unused_wdt_stuck = &{1'b0, stuck_en, wdt_cnt_clr, wdt_cnt_en};
 	wire [31:0] fi_clr_n = ~(fault_info & ~(hcr_wdata & hcr_wmask));
-	wire [10:0] fi_nz_g;
-	assign fi_nz_g[0]  = !(fi_clr_n[0]  & fi_clr_n[1]  & fi_clr_n[2]);
-	assign fi_nz_g[1]  = !(fi_clr_n[3]  & fi_clr_n[4]  & fi_clr_n[5]);
-	assign fi_nz_g[2]  = !(fi_clr_n[6]  & fi_clr_n[7]  & fi_clr_n[8]);
-	assign fi_nz_g[3]  = !(fi_clr_n[9]  & fi_clr_n[10] & fi_clr_n[11]);
-	assign fi_nz_g[4]  = !(fi_clr_n[12] & fi_clr_n[13] & fi_clr_n[14]);
-	assign fi_nz_g[5]  = !(fi_clr_n[15] & fi_clr_n[16] & fi_clr_n[17]);
-	assign fi_nz_g[6]  = !(fi_clr_n[18] & fi_clr_n[19] & fi_clr_n[20]);
-	assign fi_nz_g[7]  = !(fi_clr_n[21] & fi_clr_n[22] & fi_clr_n[23]);
-	assign fi_nz_g[8]  = !(fi_clr_n[24] & fi_clr_n[25] & fi_clr_n[26]);
-	assign fi_nz_g[9]  = !(fi_clr_n[27] & fi_clr_n[28] & fi_clr_n[29]);
-	assign fi_nz_g[10] = !(fi_clr_n[30] & fi_clr_n[31]);
-	wire fi_nz_a = !(fi_nz_g[0] | fi_nz_g[1] | fi_nz_g[2]);
-	wire fi_nz_b = !(fi_nz_g[3] | fi_nz_g[4] | fi_nz_g[5]);
-	wire fi_nz_c = !(fi_nz_g[6] | fi_nz_g[7] | fi_nz_g[8]);
-	wire fi_nz_d = !(fi_nz_g[9] | fi_nz_g[10]);
-	wire fi_nz_any_c = !(fi_nz_a & fi_nz_b & fi_nz_c & fi_nz_d);
-	wire wr_fi_clr_all = wr_fault_info && (fi_nz_a & fi_nz_b) && (fi_nz_c & fi_nz_d);
+	wire [15:0] fi_z2;
+	wire [7:0]  fi_z4;
+	wire [3:0]  fi_z8;
+	wire [1:0]  fi_z16;
+	genvar g_fiz;
+	generate
+		for (g_fiz = 0; g_fiz < 16; g_fiz = g_fiz + 1) begin : g_fi_z2
+			assign fi_z2[g_fiz] = !(fi_clr_n[2*g_fiz] & fi_clr_n[2*g_fiz + 1]);
+		end
+		for (g_fiz = 0; g_fiz < 8; g_fiz = g_fiz + 1) begin : g_fi_z4
+			assign fi_z4[g_fiz] = !(fi_z2[2*g_fiz] | fi_z2[2*g_fiz + 1]);
+		end
+		for (g_fiz = 0; g_fiz < 4; g_fiz = g_fiz + 1) begin : g_fi_z8
+			assign fi_z8[g_fiz] = !(fi_z4[2*g_fiz] & fi_z4[2*g_fiz + 1]);
+		end
+		for (g_fiz = 0; g_fiz < 2; g_fiz = g_fiz + 1) begin : g_fi_z16
+			assign fi_z16[g_fiz] = !(fi_z8[2*g_fiz] | fi_z8[2*g_fiz + 1]);
+		end
+	endgenerate
+	wire fi_nz_any_c = !(fi_z16[0] & fi_z16[1]);
+	wire wr_fi_clr_all = wr_fault_info && fi_z16[0] && fi_z16[1];
 
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin

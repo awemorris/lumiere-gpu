@@ -178,6 +178,14 @@ module atg_dc_cursor #(
 	am_add #(.W(5)) a_line_lo11 (.a(pend_base_ext[LINE_SHIFT + 5 +: 5]), .b(rq_n_hi5), .ci(1'b1), .s(line_hi5_1), .co(line_c10_1));
 	wire line_c10 = line_c5 ? line_c10_1 : line_c10_0;
 	wire [9:0] line_lo10 = {line_c5 ? line_hi5_1 : line_hi5_0, line_lo5};
+	wire pb_all1_10_15 = &pend_base_ext[LINE_SHIFT + 10 +: 6];
+	wire pb_all1_10_20 = pb_all1_10_15 && (&pend_base_ext[LINE_SHIFT + 16 +: 5]);
+	wire line_c10_0_cmp = (pend_base_ext[LINE_SHIFT + 5 +: 5] >  ~rq_n_hi5);
+	wire line_c10_1_cmp = (pend_base_ext[LINE_SHIFT + 5 +: 5] >= ~rq_n_hi5);
+	wire line_c16_0 = line_c10_0_cmp && pb_all1_10_15;
+	wire line_c16_1 = line_c10_1_cmp && pb_all1_10_15;
+	wire line_c21_0 = line_c10_0_cmp && pb_all1_10_20;
+	wire line_c21_1 = line_c10_1_cmp && pb_all1_10_20;
 
 	am_add #(.W(8)) a_pb_p1_l (.a(pend_base_ext[LINE_SHIFT + 10 +: 8]), .b(8'd0), .ci(1'b1),
 		.s(pb_hi_lo_p1[7:0]), .co(pb_co_unused[0]));
@@ -194,8 +202,8 @@ module atg_dc_cursor #(
 		else
 			pend_base_hi_p1 <= pb_hi_p1_w;
 	end
-	wire line_c16 = line_c10 && (&pend_base_ext[LINE_SHIFT + 10 +: 6]);
-	wire line_c21 = line_c16 && (&pend_base_ext[LINE_SHIFT + 16 +: 5]);
+	wire line_c16 = line_c5 ? line_c16_1 : line_c16_0;
+	wire line_c21 = line_c5 ? line_c21_1 : line_c21_0;
 	assign rq_line = {
 		line_c21 ? pend_base_hi_p1[AW-11:11] : pend_base_ext[LINE_SHIFT + 21 +: AW - 21],
 		line_c16 ? pend_base_hi_p1[10:6]     : pend_base_ext[LINE_SHIFT + 16 +: 5],
@@ -837,8 +845,8 @@ module atg_dc_cursor #(
 	reg x_last_is0, x_is_eol_r;
 	wire [5:0] bl_co_unused;
 
-	wire [7:0] x_lo_inc, x_hi_inc;
-	wire [1:0] x_co_unused;
+	wire [3:0] x_n0, x_n1, x_n2, x_n3;
+	wire [3:0] x_co_unused;
 	wire [3:0] x_l_n0, x_l_n1, x_l_n2, x_l_n3, x_m_n0, x_m_n1, x_m_n2, x_m_n3;
 	wire [7:0] xw_co_unused;
 	am_sub #(.W(6))  s_dx_lo (.a(x[5:0]), .b(pos_x[5:0]), .bi(1'b0), .d(dx_lo), .bo(dx_bo));
@@ -846,9 +854,14 @@ module atg_dc_cursor #(
 	am_add #(.W(11)) a_pxp1  (.a({pos[15], pos[15:6]}),   .b(11'd0), .ci(1'b1), .s(pos_x_hi_p1_w), .co(bl_co_unused[0]));
 	am_add #(.W(11)) a_pyp1  (.a({pos[31], pos[31:22]}),  .b(11'd0), .ci(1'b1), .s(pos_y_hi_p1_w), .co(bl_co_unused[1]));
 	am_add #(.W(16)) a_y     (.a(y), .b(16'd0), .ci(1'b1), .s(y_inc), .co(bl_co_unused[3]));
-	am_add #(.W(8))  a_x_lo  (.a(x[7:0]),  .b(8'd0), .ci(1'b1), .s(x_lo_inc), .co(x_co_unused[0]));
-	am_add #(.W(8))  a_x_hi  (.a(x[15:8]), .b(8'd0), .ci(1'b1), .s(x_hi_inc), .co(x_co_unused[1]));
-	assign x_inc = {(&x[7:0]) ? x_hi_inc : x[15:8], x_lo_inc};
+	am_add #(.W(4))  a_x_n0  (.a(x[3:0]),   .b(4'd0), .ci(1'b1), .s(x_n0), .co(x_co_unused[0]));
+	am_add #(.W(4))  a_x_n1  (.a(x[7:4]),   .b(4'd0), .ci(1'b1), .s(x_n1), .co(x_co_unused[1]));
+	am_add #(.W(4))  a_x_n2  (.a(x[11:8]),  .b(4'd0), .ci(1'b1), .s(x_n2), .co(x_co_unused[2]));
+	am_add #(.W(4))  a_x_n3  (.a(x[15:12]), .b(4'd0), .ci(1'b1), .s(x_n3), .co(x_co_unused[3]));
+	wire x_c4  = &x[3:0];
+	wire x_c8  = x_c4 && (&x[7:4]);
+	wire x_c12 = x_c8 && (&x[11:8]);
+	assign x_inc = {x_c12 ? x_n3 : x[15:12], x_c8 ? x_n2 : x[11:8], x_c4 ? x_n1 : x[7:4], x_n0};
 	am_sub #(.W(4)) s_w_n0 (.a(fb_width[3:0]),   .b(4'd1), .bi(1'b0), .d(x_l_n0), .bo(xw_co_unused[0]));
 	am_sub #(.W(4)) s_w_n1 (.a(fb_width[7:4]),   .b(4'd1), .bi(1'b0), .d(x_l_n1), .bo(xw_co_unused[1]));
 	am_sub #(.W(4)) s_w_n2 (.a(fb_width[11:8]),  .b(4'd1), .bi(1'b0), .d(x_l_n2), .bo(xw_co_unused[2]));
@@ -866,8 +879,8 @@ module atg_dc_cursor #(
 	wire xm_b1 = xm_b0 && ~(|fb_width[7:4]);
 	wire xm_b2 = xm_b1 && ~(|fb_width[11:8]);
 	assign x_last_m1_w = {xm_b2 ? x_m_n3 : fb_width[15:12], xm_b1 ? x_m_n2 : fb_width[11:8], xm_b0 ? x_m_n1 : fb_width[7:4], x_m_n0};
-	assign bl_co_unused[2] = (&x_co_unused[1:0]) ^ (&xw_co_unused);
-	assign bl_co_unused[4] = (&x_co_unused[1:0]) ^ (&x_lo_inc) ^ (&x_hi_inc) ^
+	assign bl_co_unused[2] = (&x_co_unused[3:0]) ^ (&xw_co_unused);
+	assign bl_co_unused[4] = (&x_co_unused[3:0]) ^ (&x_n0) ^ (&x_n1) ^ (&x_n2) ^ (&x_n3) ^
 		(&x_l_n0) ^ (&x_l_n1) ^ (&x_l_n2) ^ (&x_l_n3) ^ (&x_m_n0) ^ (&x_m_n1) ^ (&x_m_n2) ^ (&x_m_n3) ^ (&xw_co_unused);
 	assign bl_co_unused[5] = 1'b0;
 	always @(posedge clk or negedge rst_n) begin

@@ -67,11 +67,31 @@ module atg_vf_conv (
 	`include "atg_fmt_info.vh"
 	`include "atg_rop_unorm8.vh"
 
-	/* Active-high reset nets */
-	(* keep = "true" *) wire rst = !rst_n;
-	(* keep = "true" *) wire rst_p = rst;
-	(* keep = "true" *) wire rst_c = rst;
-	(* keep = "true" *) wire rst_sys = rst;
+	/* 2-level registered reset tree */
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] rst_s0_q;
+	wire [15:0] rst_s1_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rst_s0_q <= 8'd0;
+		else
+			rst_s0_q <= 8'hFF;
+	end
+	genvar gr_cv;
+	generate
+		for (gr_cv = 0; gr_cv < 16; gr_cv = gr_cv + 1) begin : g_cv_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_cv / 2];
+			(* keep = "true", equivalent_register_removal = "no" *) reg rst_s1_bit;
+			always @(posedge clk or negedge rst_s0_w) begin
+				if (!rst_s0_w)
+					rst_s1_bit <= 1'b0;
+				else
+					rst_s1_bit <= 1'b1;
+			end
+			assign rst_s1_q[gr_cv] = rst_s1_bit;
+		end
+	endgenerate
+	(* keep = "true" *) wire rst_p   = !rst_s1_q[8];
+	(* keep = "true" *) wire rst_c   = !rst_s1_q[9];
 
 	/* Distributed ROM for unorm8 conversion to avoid BRAM inference */
 	(* rom_style = "distributed" *) reg [31:0] rom_unorm8 [0:255];
@@ -112,8 +132,8 @@ module atg_vf_conv (
 	reg       s_fmt_we_r;
 	reg [3:0] s_fmt_waddr_r;
 
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[0]) begin
+		if (!rst_s1_q[0]) begin
 			st_we_fmt <= 1'b0;
 			s_fmt_we_r <= 1'b0;
 			st_we_dst <= 1'b0;
@@ -202,8 +222,8 @@ module atg_vf_conv (
 	/* STATE: used_regs_vs (from GHCI_S_VS_WORDS or 0x029) */
 	reg [7:0] s_used_regs_vs;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] s_vs_ge62_r;
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[1]) begin
+		if (!rst_s1_q[1]) begin
 			s_used_regs_vs <= 8'd0;
 			s_vs_ge62_r <= 4'd0;
 		end else begin
@@ -224,8 +244,8 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_inst_lo_b0, vb_inst_hi_b0;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [15:0] vb_inst_lo_b1, vb_inst_hi_b1;
 
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[2]) begin
+		if (!rst_s1_q[2]) begin
 			b0_wr_i0 <= 1'b0;
 			b0_wr_i1 <= 1'b0;
 			b0_wr_s0 <= 1'b0;
@@ -429,8 +449,8 @@ module atg_vf_conv (
 	reg [4:0] sys_lane_r;
 	reg sys_active_d, sys_active_pipe, sys_active_prev;
 
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[3]) begin
+		if (!rst_s1_q[3]) begin
 			sys_active_d    <= 1'b0;
 			sys_active_pipe <= 1'b0;
 			sys_active_prev <= 1'b0;
@@ -593,8 +613,8 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en2;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [3:0] s0_attr_en3;
 
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[4]) begin
+		if (!rst_s1_q[4]) begin
 			s0_v_g <= 12'd0;
 		end else begin
 			if (s0_take_v0)
@@ -679,8 +699,8 @@ module atg_vf_conv (
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_3;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [7:0] s1_vk_4;
 
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[5]) begin
+		if (!rst_s1_q[5]) begin
 			s1_v_g <= 34'd0;
 		end else begin
 			if (s1_take_v0)
@@ -1176,8 +1196,8 @@ module atg_vf_conv (
 	};
 
 	reg vb_seen;
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys)
+	always @(posedge clk or negedge rst_s1_q[6]) begin
+		if (!rst_s1_q[6])
 			vb_seen <= 1'b0;
 		else if (vb_valid && vb_ready)
 			vb_seen <= 1'b1;
@@ -1193,8 +1213,8 @@ module atg_vf_conv (
 	wire sys_start_cnt2 = p_fin_c2[6] & vb_seen;
 
 	/* System input & output control logic with reset */
-	always @(posedge clk or posedge rst_sys) begin
-		if (rst_sys) begin
+	always @(posedge clk or negedge rst_s1_q[7]) begin
+		if (!rst_s1_q[7]) begin
 			vl_we <= 1'b0;
 			conv_done <= 1'b0;
 			sys_active <= 1'b0;

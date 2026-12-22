@@ -406,27 +406,37 @@ module atg_rx_fmul_asic_core #(
 				r_csa1_ex <= {booth_pp[12][27:24], 1'b0, booth_pp[12][22]};
 			end
 
-			/* Stage 2 CSA: 6 -> 2 (and 7 -> 2 at bits [27:22]) via 2-level 4:2/3:2 with AOI21 XOR */
+			/* Stage 2 CSA: 6 -> 2 (and 7 -> 2 at bits [27:22]) via dual-rail 4:2/3:2 (<= 11 cmos3 total) */
 			wire [47:0] s2_ex = {20'd0, r_csa1_ex, 22'd0};
-			/* 4:2 A on r0..r3 (<= 6 cmos3) and 3:2 B on r4, r5, s2_ex (<= 4 cmos3) */
-			wire [47:0] pa0   = ~((r_csa1_0 & r_csa1_1) | ~(r_csa1_0 | r_csa1_1));
-			wire [47:0] qa0   = ~((r_csa1_2 & r_csa1_3) | ~(r_csa1_2 | r_csa1_3));
-			wire [47:0] pqa0  = ~((pa0 & qa0) | ~(pa0 | qa0));
-			wire [47:0] co_a  = {((r_csa1_0[46:0] & r_csa1_1[46:0]) | (r_csa1_2[46:0] & (r_csa1_0[46:0] | r_csa1_1[46:0]))), 1'b0};
-			wire [47:0] l1_a0 = ~((pqa0 & co_a) | ~(pqa0 | co_a));
-			wire [47:0] l1_a1 = {((pqa0[46:0] & co_a[46:0]) | ((~pqa0[46:0]) & r_csa1_3[46:0])), 1'b0};
+			/* 4:2 A on r0..r3 (<= 6 cmos3) */
+			(* keep = "true" *) wire [47:0] pa0    = ~(~(r_csa1_0 & ~r_csa1_1) & ~(~r_csa1_0 & r_csa1_1));
+			(* keep = "true" *) wire [47:0] pa0_n  = ~(~(r_csa1_0 & r_csa1_1)  & ~(~r_csa1_0 & ~r_csa1_1));
+			(* keep = "true" *) wire [47:0] qa0    = ~(~(r_csa1_2 & ~r_csa1_3) & ~(~r_csa1_2 & r_csa1_3));
+			(* keep = "true" *) wire [47:0] qa0_n  = ~(~(r_csa1_2 & r_csa1_3)  & ~(~r_csa1_2 & ~r_csa1_3));
+			(* keep = "true" *) wire [47:0] pqa0   = ~(~(pa0 & qa0_n) & ~(pa0_n & qa0));
+			(* keep = "true" *) wire [47:0] pqa0_n = ~(~(pa0 & qa0)   & ~(pa0_n & qa0_n));
+			(* keep = "true" *) wire [47:0] co_a   = {~(~(r_csa1_0[46:0] & r_csa1_1[46:0]) & ~(r_csa1_0[46:0] & r_csa1_2[46:0]) & ~(r_csa1_1[46:0] & r_csa1_2[46:0])), 1'b0};
+			(* keep = "true" *) wire [47:0] co_a_n = ~co_a;
+			wire [47:0] l1_a0 = ~(~(pqa0 & co_a_n) & ~(pqa0_n & co_a));
+			wire [47:0] l1_a1 = {~(~(pqa0[46:0] & co_a[46:0]) & ~(pqa0_n[46:0] & r_csa1_3[46:0])), 1'b0};
 
-			wire [47:0] xb0   = ~((r_csa1_4 & r_csa1_5) | ~(r_csa1_4 | r_csa1_5));
-			wire [47:0] l1_b0 = ~((xb0 & s2_ex) | ~(xb0 | s2_ex));
-			wire [47:0] l1_b1 = {((r_csa1_4[46:0] & r_csa1_5[46:0]) | (s2_ex[46:0] & (r_csa1_4[46:0] | r_csa1_5[46:0]))), 1'b0};
+			/* 3:2 B on r4, r5, s2_ex (<= 4 cmos3) */
+			(* keep = "true" *) wire [47:0] xb0    = ~(~(r_csa1_4 & ~r_csa1_5) & ~(~r_csa1_4 & r_csa1_5));
+			(* keep = "true" *) wire [47:0] xb0_n  = ~(~(r_csa1_4 & r_csa1_5)  & ~(~r_csa1_4 & ~r_csa1_5));
+			wire [47:0] l1_b0 = ~(~(xb0 & ~s2_ex) & ~(xb0_n & s2_ex));
+			wire [47:0] l1_b1 = {~(~(r_csa1_4[46:0] & r_csa1_5[46:0]) & ~(r_csa1_4[46:0] & s2_ex[46:0]) & ~(r_csa1_5[46:0] & s2_ex[46:0])), 1'b0};
 
-			/* Final 4:2 on (l1_a0, l1_a1, l1_b0, l1_b1) (<= 6 cmos3 -> <= 12 cmos3 total!) */
-			wire [47:0] p42     = ~((l1_a0 & l1_a1) | ~(l1_a0 | l1_a1));
-			wire [47:0] q42     = ~((l1_b0 & l1_b1) | ~(l1_b0 | l1_b1));
-			wire [47:0] pq42    = ~((p42 & q42) | ~(p42 | q42));
-			wire [47:0] s2_co1  = {((l1_a0[46:0] & l1_a1[46:0]) | (l1_b0[46:0] & (l1_a0[46:0] | l1_a1[46:0]))), 1'b0};
-			wire [47:0] s2_l3_s = ~((pq42 & s2_co1) | ~(pq42 | s2_co1));
-			wire [47:0] s2_l3_c = {((pq42[46:0] & s2_co1[46:0]) | ((~pq42[46:0]) & l1_b1[46:0])), 1'b0};
+			/* Final 4:2 on (l1_b0, l1_b1, l1_a0, l1_a1) (<= 6 cmos3 -> <= 12 cmos3 total!) */
+			(* keep = "true" *) wire [47:0] p42     = ~(~(l1_b0 & ~l1_b1) & ~(~l1_b0 & l1_b1));
+			(* keep = "true" *) wire [47:0] p42_n   = ~(~(l1_b0 & l1_b1)  & ~(~l1_b0 & ~l1_b1));
+			(* keep = "true" *) wire [47:0] q42     = ~(~(l1_a0 & ~l1_a1) & ~(~l1_a0 & l1_a1));
+			(* keep = "true" *) wire [47:0] q42_n   = ~(~(l1_a0 & l1_a1)  & ~(~l1_a0 & ~l1_a1));
+			(* keep = "true" *) wire [47:0] pq42    = ~(~(p42 & q42_n) & ~(p42_n & q42));
+			(* keep = "true" *) wire [47:0] pq42_n  = ~(~(p42 & q42)   & ~(p42_n & q42_n));
+			(* keep = "true" *) wire [47:0] s2_co1  = {~(~(l1_b0[46:0] & l1_b1[46:0]) & ~(l1_b0[46:0] & l1_a0[46:0]) & ~(l1_b1[46:0] & l1_a0[46:0])), 1'b0};
+			(* keep = "true" *) wire [47:0] s2_co1_n = ~s2_co1;
+			wire [47:0] s2_l3_s = ~(~(pq42 & s2_co1_n) & ~(pq42_n & s2_co1));
+			wire [47:0] s2_l3_c = {~(~(pq42[46:0] & s2_co1[46:0]) & ~(pq42_n[46:0] & l1_a1[46:0])), 1'b0};
 
 			reg [47:0] r_st2_s, r_st2_c;
 			(* keep = "true", dont_touch = "true" *) reg [23:0] r_st2_s_lo_b, r_st2_c_lo_b;
@@ -629,16 +639,35 @@ module atg_rx_fmul_asic_core #(
 			reg [31:0] r_or_b;
 			integer i_ov;
 
+			(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] fmul_rst_n_l1;
 			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+				if (!rst_n)
+					fmul_rst_n_l1 <= 7'd0;
+				else
+					fmul_rst_n_l1 <= 7'h7F;
+			end
+
+			always @(posedge clk or negedge fmul_rst_n_l1[0]) begin
+				if (!fmul_rst_n_l1[0]) begin
 					r_ovalid <= 1'b0;
 					r_v3_v <= 8'd0;
-					r_ovalid_v <= 80'd0;
 				end else begin
 					r_ovalid <= o_valid_comb;
 					r_v3_v <= {8{v2}};
-					for (i_ov = 0; i_ov < 80; i_ov = i_ov + 1)
-						r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+				end
+			end
+			genvar gr_m;
+			for (gr_m = 0; gr_m < 6; gr_m = gr_m + 1) begin : g_rst_ovalid
+				localparam integer OV_LO = (gr_m < 5) ? (14 * gr_m) : 70;
+				localparam integer OV_W  = (gr_m < 5) ? 14 : 10;
+				integer i_ov;
+				always @(posedge clk or negedge fmul_rst_n_l1[1 + gr_m]) begin
+					if (!fmul_rst_n_l1[1 + gr_m])
+						r_ovalid_v[OV_LO +: OV_W] <= {OV_W{1'b0}};
+					else begin
+						for (i_ov = OV_LO; i_ov < OV_LO + OV_W; i_ov = i_ov + 1)
+							r_ovalid_v[i_ov] <= r_v3_v[i_ov / 10];
+					end
 				end
 			end
 

@@ -146,7 +146,23 @@ module atg_su_opd #(
 	localparam integer G_M1 = G - 1;
 	localparam [GRP_W-1:0] GRP_MAX = G_M1[GRP_W-1:0];
 
-	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] rst_s0_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [127:0] rst_s1_p;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) rst_s0_n <= 16'd0;
+		else        rst_s0_n <= 16'hFFFF;
+	end
+	genvar gr_o0, gr_o1;
+	generate
+		for (gr_o0 = 0; gr_o0 < 16; gr_o0 = gr_o0 + 1) begin : g_rst_s1
+			for (gr_o1 = 0; gr_o1 < 8; gr_o1 = gr_o1 + 1) begin : g_rst_b
+				always @(posedge clk or negedge rst_s0_n[gr_o0]) begin
+					if (!rst_s0_n[gr_o0]) rst_s1_p[gr_o0*8 + gr_o1] <= 1'b1;
+					else                  rst_s1_p[gr_o0*8 + gr_o1] <= 1'b0;
+				end
+			end
+		end
+	endgenerate
 
 	/* Stage A: the instruction whose next group addresses the RF. */
 	reg a_act;
@@ -718,8 +734,8 @@ module atg_su_opd #(
 				(a_wg_y_l == 8'd64)  ? {6'd0, a_div_q_next_l[7:6]} :
 				                       {7'd0, a_div_q_next_l[7]};
 
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
+			always @(posedge clk or posedge rst_s1_p[0]) begin
+				if (rst_s1_p[0]) begin
 					a_cl_l        <= 9'd0;
 					a_cl_s_l      <= 6'd0;
 					a_dm_x_s12_l  <= 10'd0;
@@ -1025,8 +1041,8 @@ module atg_su_opd #(
 				wire a_k_we_hi0 = a_k_we_raw && en_post_opd3[(lb % 2) * 8 + lbh * 4 + 2];
 				wire a_k_we_hi1 = a_k_we_raw && en_post_opd3[(lb % 2) * 8 + lbh * 4 + 3];
 
-				always @(posedge clk or posedge rst_p) begin
-					if (rst_p) begin
+				always @(posedge clk or posedge rst_s1_p[1]) begin
+					if (rst_s1_p[1]) begin
 						a_s1_1_lo_r <= 1'b0; a_s1_2_lo_r <= 1'b0; a_s1_3_lo_r <= 1'b0; a_s1_5_lo_r <= 1'b0; a_s1_0_lo_r <= 1'b0; a_s1_q_lo_r <= 1'b0; a_s1_cr_lo_r <= 1'b0;
 						a_s1_1_hi_r <= 1'b0; a_s1_2_hi_r <= 1'b0; a_s1_3_hi_r <= 1'b0; a_s1_5_hi_r <= 1'b0; a_s1_0_hi_r <= 1'b0; a_s1_q_hi_r <= 1'b0; a_s1_cr_hi_r <= 1'b0;
 						a_s2_1_lo_r <= 1'b0; a_s2_2_lo_r <= 1'b0; a_s2_3_lo_r <= 1'b0; a_s2_5_lo_r <= 1'b0; a_s2_0_lo_r <= 1'b0; a_s2_q_lo_r <= 1'b0; a_s2_cr_lo_r <= 1'b0;
@@ -1188,8 +1204,8 @@ module atg_su_opd #(
 				wire hold2_we_0 = a_hold_en_g[lb] && en_post_opd5[12 + lbh*2 + 0];
 				wire hold2_we_1 = a_hold_en_g[lb] && en_post_opd5[12 + lbh*2 + 1];
 
-				always @(posedge clk or posedge rst_p) begin
-					if (rst_p) begin
+				always @(posedge clk or posedge rst_s1_p[2]) begin
+					if (rst_s1_p[2]) begin
 						b_va_h <= 16'd0;
 						b_vb_h <= 16'd0;
 						b_vc_h <= 16'd0;
@@ -1250,25 +1266,25 @@ module atg_su_opd #(
 		(a_uop | ({{(UOP_W-1){1'b0}}, a_pass_out} << (ATG_UOP_OP + ATG_TEX_PASS2))) :
 		a_uop;
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			en_post_opd0 <= 16'd0;
-			en_post_opd1 <= 16'd0;
-			en_post_opd2 <= 16'd0;
-			en_post_opd3 <= 16'd0;
-			en_post_opd4 <= 16'd0;
-			en_post_opd5 <= 16'd0;
-			en_post_opd6 <= 16'd0;
-			en_post_opd7 <= 16'd0;
-			en_post_opd8 <= 16'd0;
-			en_post_opd9 <= 16'd0;
-			en_post_opd10 <= 16'd0;
-			en_post_opd11 <= 16'd0;
-			en_post_opd12 <= 16'd0;
-			en_post_opd13 <= 16'd0;
-			en_post_opd14 <= 16'd0;
-			en_post_opd15 <= 16'd0;
-			en_post_opd16 <= 16'd0;
+	always @(posedge clk or posedge rst_s1_p[3]) begin
+		if (rst_s1_p[3]) begin
+			en_post_opd0 <= 16'hFFFF;
+			en_post_opd1 <= 16'hFFFF;
+			en_post_opd2 <= 16'hFFFF;
+			en_post_opd3 <= 16'hFFFF;
+			en_post_opd4 <= 16'hFFFF;
+			en_post_opd5 <= 16'hFFFF;
+			en_post_opd6 <= 16'hFFFF;
+			en_post_opd7 <= 16'hFFFF;
+			en_post_opd8 <= 16'hFFFF;
+			en_post_opd9 <= 16'hFFFF;
+			en_post_opd10 <= 16'hFFFF;
+			en_post_opd11 <= 16'hFFFF;
+			en_post_opd12 <= 16'hFFFF;
+			en_post_opd13 <= 16'hFFFF;
+			en_post_opd14 <= 16'hFFFF;
+			en_post_opd15 <= 16'hFFFF;
+			en_post_opd16 <= 16'hFFFF;
 			a_pair_ctl_r     <= 1'b0;
 			a_sd64_op_r      <= 1'b0;
 			a_pair_n3_r      <= 1'b0;
@@ -2117,14 +2133,18 @@ module atg_su_opd #(
 	reg [DW-1:0]     fwd_rf_data;
 	reg [NPHYS-1:0]  fwd_rf_lanes;
 
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
-			fwd_rf_data  <= {DW{1'b0}};
-			fwd_rf_lanes <= {NPHYS{1'b0}};
-		end else begin
-			fwd_rf_data  <= fwd_wb_data;
-			fwd_rf_lanes <= fwd_wb_lanes;
+	genvar g_frf;
+	generate
+		for (g_frf = 0; g_frf < DW; g_frf = g_frf + 16) begin : g_fwd_rf_rst
+			always @(posedge clk or posedge rst_s1_p[20 + (g_frf / 16)]) begin
+				if (rst_s1_p[20 + (g_frf / 16)]) fwd_rf_data[g_frf +: 16] <= 16'd0;
+				else                             fwd_rf_data[g_frf +: 16] <= fwd_wb_data[g_frf +: 16];
+			end
 		end
+	endgenerate
+	always @(posedge clk or posedge rst_s1_p[19]) begin
+		if (rst_s1_p[19]) fwd_rf_lanes <= {NPHYS{1'b0}};
+		else              fwd_rf_lanes <= fwd_wb_lanes;
 	end
 
 	/* The common part and the kind of each operand, once per instruction. */

@@ -130,21 +130,21 @@ module atg_mc_coalesce #(
 
 	/* 2-level registered reset tree (FO <= 16 on rst_n and every tree node) */
 	(* keep = "true", equivalent_register_removal = "no" *)
-	reg [3:0]  rst_s0_q;
+	reg [7:0]  rst_s0_q;
 	(* keep = "true", equivalent_register_removal = "no" *)
-	reg [23:0] rst_s1_q;
+	reg [63:0] rst_s1_q;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			rst_s0_q <= 4'd0;
+			rst_s0_q <= 8'd0;
 		else
-			rst_s0_q <= 4'hF;
+			rst_s0_q <= 8'hFF;
 	end
 
 	genvar gr_c;
 	generate
-		for (gr_c = 0; gr_c < 24; gr_c = gr_c + 1) begin : g_rst_s1
-			wire rst_s0_w = rst_s0_q[gr_c / 6];
+		for (gr_c = 0; gr_c < 64; gr_c = gr_c + 1) begin : g_rst_s1
+			wire rst_s0_w = rst_s0_q[gr_c / 8];
 			always @(posedge clk or negedge rst_s0_w) begin
 				if (!rst_s0_w)
 					rst_s1_q[gr_c] <= 1'b0;
@@ -356,13 +356,13 @@ module atg_mc_coalesce #(
 				end
 			end
 			wire [2:0] c_eq_t;
-			assign c_eq_t[0] = (c_eq2[0] && c_eq2[1]) && (c_eq2[2]  && c_eq2[3]);
-			assign c_eq_t[1] = (c_eq2[4] && c_eq2[5]) && (c_eq2[6]  && c_eq2[7]);
-			assign c_eq_t[2] = (c_eq2[8] && c_eq2[9]) && (c_eq2[10] && c_eq2[11]);
+			assign c_eq_t[0] = &c_eq2[4:0];
+			assign c_eq_t[1] = &c_eq2[9:5];
+			assign c_eq_t[2] = &c_eq2[13:10];
 			wire c_is_same_dir = (in_req_write == c_aw_r[gc]);
-			wire c_eq_hi     = (c_eq_t[0] && c_eq_t[1]) && c_eq_t[2];
-			wire c_eq_t3_a   = (c_eq2[12] && c_eq2[13]) && (c_is_same_dir && cl_sp_r[2*gc]   && cl_l7_r[2*gc]);
-			wire c_eq_t3_b   = (c_eq2[12] && c_eq2[13]) && (c_is_same_dir && cl_sp_r[2*gc+1] && cl_l7_r[2*gc+1]);
+			wire c_eq_hi     = &c_eq_t;
+			wire c_eq_t3_a   = c_is_same_dir && cl_sp_r[2*gc]   && cl_l7_r[2*gc];
+			wire c_eq_t3_b   = c_is_same_dir && cl_sp_r[2*gc+1] && cl_l7_r[2*gc+1];
 			wire c_ok_merge_a = c_eq_hi && c_eq_t3_a;
 			wire c_ok_merge_b = c_eq_hi && c_eq_t3_b;
 			wire c_can_merge_a = in_req_valid && c_ok_merge_a;
@@ -413,8 +413,9 @@ module atg_mc_coalesce #(
 			wire c_ev_end_id  = !cl_sv_r[gc] && c_end_w;
 			wire c_ev_wb_wt   = c_wb_done_c;
 
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
+			wire rst_cl = rst_s1_q[24 + gc];
+			always @(posedge clk or negedge rst_cl) begin
+				if (!rst_cl) begin
 					cl_idle_r[gc]         <= 1'b1;
 					cl_coal_r[gc]         <= 1'b0;
 					cl_coal_b_r[2*gc]     <= 1'b0;
@@ -619,8 +620,9 @@ module atg_mc_coalesce #(
 				wire sc_alp_en    = sc_iss_r[SC] || sc_ev_wm;
 				wire [2:0] sc_alp_nxt = sc_iss_r[SC] ? 3'd1 : sc_next_len_p2;
 
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
+				wire rst_sc = rst_s1_q[28 + SC];
+				always @(posedge clk or negedge rst_sc) begin
+					if (!rst_sc) begin
 						sc_idle_r[SC]   <= 1'b1;
 						sc_coal_a_r[SC] <= 1'b0;
 						sc_coal_b_r[SC] <= 1'b0;
@@ -689,8 +691,8 @@ module atg_mc_coalesce #(
 					if (SL < N_SL) begin : g_sl_act
 						localparam integer LO = SL * SL_W;
 						reg [7:0] sl_staged_lo, sl_staged_hi;
-						reg [7:0] sl_wdata_lo [0:MAX_BURST-1];
-						reg [7:0] sl_wdata_hi [0:MAX_BURST-1];
+						reg [MAX_BURST*8-1:0] sl_wdata_lo_r;
+						reg [MAX_BURST*8-1:0] sl_wdata_hi_r;
 
 						wire rst_sl = rst_s1_q[SL / 4];
 						always @(posedge clk or negedge rst_sl) begin
@@ -725,9 +727,9 @@ module atg_mc_coalesce #(
 
 						always @(posedge clk) begin
 							if (sl_mem_we_a)
-								sl_wdata_lo[sl_mem_wa_a] <= sl_mem_wd_a;
+								sl_wdata_lo_r[sl_mem_wa_a*8 +: 8] <= sl_mem_wd_a;
 							if (sl_mem_we_b)
-								sl_wdata_hi[sl_mem_wa_b] <= sl_mem_wd_b;
+								sl_wdata_hi_r[sl_mem_wa_b*8 +: 8] <= sl_mem_wd_b;
 						end
 
 						always @(posedge clk) begin
@@ -739,9 +741,9 @@ module atg_mc_coalesce #(
 
 						always @(posedge clk) begin
 							if (sl_out_we_a)
-								out_req_wdata[LO +: 8]   <= sl_wdata_lo[sl_mem_ra];
+								out_req_wdata[LO +: 8]   <= sl_wdata_lo_r[sl_mem_ra*8 +: 8];
 							if (sl_out_we_b)
-								out_req_wdata[LO+8 +: 8] <= sl_wdata_hi[sl_mem_ra];
+								out_req_wdata[LO+8 +: 8] <= sl_wdata_hi_r[sl_mem_ra*8 +: 8];
 							if (sc_rsp_we_c) begin
 								in_rsp_rdata[LO +: 8]    <= sc_iw_a_r[SC] ? 8'd0 : out_rsp_rdata[LO +: 8];
 								in_rsp_rdata[LO+8 +: 8]  <= sc_iw_b_r[SC] ? 8'd0 : out_rsp_rdata[LO+8 +: 8];

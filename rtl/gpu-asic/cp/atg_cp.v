@@ -900,8 +900,6 @@ module atg_cp #(
 	reg [30:1] sess_cam_v;
 	reg [30:1] sess_faulted;
 	reg [15:0] sess_cam_id [1:30];
-	reg [4:0] sess_slot_hit, sess_slot_free;
-	reg sess_cam_found, sess_cam_full;
 	integer sc_i;
 	wire [30:1] sess_cam_match;
 	genvar sc_g;
@@ -910,20 +908,71 @@ module atg_cp #(
 			assign sess_cam_match[sc_g] = sess_cam_v[sc_g] && (sess_cam_id[sc_g] == eff_bound_sess_16);
 		end
 	endgenerate
-	always @(*) begin
-		sess_cam_found = 1'b0;
-		sess_cam_full = 1'b1;
-		sess_slot_hit = 5'd0;
-		sess_slot_free = 5'd0;
-		for (sc_i = 30; sc_i >= 1; sc_i = sc_i - 1) begin
-			if (!sess_cam_v[sc_i]) begin
-				sess_slot_free = sc_i[4:0];
-				sess_cam_full = 1'b0;
-			end
-			if (sess_cam_match[sc_i]) begin
-				sess_cam_found = 1'b1;
-				sess_slot_hit = sc_i[4:0];
-			end
+	/* 2-stage balanced priority tree for sess_cam lookup (cmos3 <= 11 per stage). */
+	wire [31:0] sc_m_pad = {1'b0, sess_cam_match[30:1], 1'b0};
+	wire [31:0] sc_f_pad = {1'b0, (sess_cam_match[30:1] & sess_faulted[30:1]), 1'b0};
+	wire [15:0] sc_t1_v, sc_t1_i, sc_t1_f;
+	wire [7:0]  sc_t2_v, sc_t2_f;
+	wire [1:0]  sc_t2_i [0:7];
+	generate
+		for (sc_g = 0; sc_g < 16; sc_g = sc_g + 1) begin : g_sc_t1
+			assign sc_t1_v[sc_g] = sc_m_pad[2*sc_g] | sc_m_pad[2*sc_g + 1];
+			assign sc_t1_i[sc_g] = !sc_m_pad[2*sc_g] & sc_m_pad[2*sc_g + 1];
+			assign sc_t1_f[sc_g] = sc_m_pad[2*sc_g] ? sc_f_pad[2*sc_g] : sc_f_pad[2*sc_g + 1];
+		end
+		for (sc_g = 0; sc_g < 8; sc_g = sc_g + 1) begin : g_sc_t2
+			assign sc_t2_v[sc_g] = sc_t1_v[2*sc_g] | sc_t1_v[2*sc_g + 1];
+			assign sc_t2_i[sc_g] = sc_t1_v[2*sc_g] ? {1'b0, sc_t1_i[2*sc_g]} : {1'b1, sc_t1_i[2*sc_g + 1]};
+			assign sc_t2_f[sc_g] = sc_t1_v[2*sc_g] ? sc_t1_f[2*sc_g] : sc_t1_f[2*sc_g + 1];
+		end
+	endgenerate
+	reg [7:0] sc_t2_v_r, sc_t2_f_r;
+	reg [1:0] sc_t2_i_r [0:7];
+	reg       sc_bsess_nz_r;
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			sc_t2_v_r      <= 8'd0;
+			sc_t2_f_r      <= 8'd0;
+			sc_bsess_nz_r  <= 1'b0;
+			for (sc_i = 0; sc_i < 8; sc_i = sc_i + 1)
+				sc_t2_i_r[sc_i] <= 2'd0;
+		end else begin
+			sc_t2_v_r      <= sc_t2_v;
+			sc_t2_f_r      <= sc_t2_f;
+			sc_bsess_nz_r  <= |eff_bound_sess_16;
+			for (sc_i = 0; sc_i < 8; sc_i = sc_i + 1)
+				sc_t2_i_r[sc_i] <= sc_t2_i[sc_i];
+		end
+	end
+	wire [3:0] sc_t3_v, sc_t3_f;
+	wire [2:0] sc_t3_i [0:3];
+	wire [1:0] sc_t4_v, sc_t4_f;
+	wire [3:0] sc_t4_i [0:1];
+	generate
+		for (sc_g = 0; sc_g < 4; sc_g = sc_g + 1) begin : g_sc_t3
+			assign sc_t3_v[sc_g] = sc_t2_v_r[2*sc_g] | sc_t2_v_r[2*sc_g + 1];
+			assign sc_t3_i[sc_g] = sc_t2_v_r[2*sc_g] ? {1'b0, sc_t2_i_r[2*sc_g]} : {1'b1, sc_t2_i_r[2*sc_g + 1]};
+			assign sc_t3_f[sc_g] = sc_t2_v_r[2*sc_g] ? sc_t2_f_r[2*sc_g] : sc_t2_f_r[2*sc_g + 1];
+		end
+		for (sc_g = 0; sc_g < 2; sc_g = sc_g + 1) begin : g_sc_t4
+			assign sc_t4_v[sc_g] = sc_t3_v[2*sc_g] | sc_t3_v[2*sc_g + 1];
+			assign sc_t4_i[sc_g] = sc_t3_v[2*sc_g] ? {1'b0, sc_t3_i[2*sc_g]} : {1'b1, sc_t3_i[2*sc_g + 1]};
+			assign sc_t4_f[sc_g] = sc_t3_v[2*sc_g] ? sc_t3_f[2*sc_g] : sc_t3_f[2*sc_g + 1];
+		end
+	endgenerate
+	wire       sc_t5_v = sc_t4_v[0] | sc_t4_v[1];
+	wire [4:0] sc_t5_i = sc_t4_v[0] ? {1'b0, sc_t4_i[0]} : {1'b1, sc_t4_i[1]};
+	wire       sc_t5_f = sc_t4_v[0] ? sc_t4_f[0] : sc_t4_f[1];
+	reg [4:0] active_slot_5_r;
+	reg       bound_sess_closed_r;
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n) begin
+			active_slot_5_r     <= 5'd0;
+			bound_sess_closed_r <= 1'b0;
+		end else begin
+			active_slot_5_r     <= (sc_bsess_nz_r && sc_t5_v) ? sc_t5_i : 5'd0;
+			bound_sess_closed_r <= ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && sc_bsess_nz_r &&
+				(!sc_t5_v || sc_t5_f || ((HAS_HW_WALKER != 0) && sc_t5_i[4]));
 		end
 	end
 	always @(posedge clk or negedge s_core_rst_n) begin
@@ -969,8 +1018,8 @@ module atg_cp #(
 			end
 		end
 	end
-	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
+	wire [4:0] active_slot_5 = active_slot_5_r;
+	wire bound_sess_closed_w = bound_sess_closed_r;
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 

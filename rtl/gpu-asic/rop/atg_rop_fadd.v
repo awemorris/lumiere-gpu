@@ -15,7 +15,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_fadd #(
 	parameter integer LAT = 4
 ) (
@@ -98,30 +97,34 @@ module atg_rop_fadd #(
 	assign dba_bo_unused = dba_b4 ? dba_u1 : dba_u0;
 	wire ea_lt_eb = dab_bo_unused;
 
-	/* Pure-LUT 31-bit magnitude comparison (Level 1..3 -> folded into Level 4 muxes) */
-	(* keep = "true" *) wire [10:0] lt0, eq0;
+	/* Pure-LUT 31-bit magnitude comparison using 2-bit base cells (<= 10 cmos3) */
+	wire [15:0] lt2, eq2;
 	generate
-	for (gc = 0; gc < 10; gc = gc + 1) begin : g_cmp_s0
-		wire [2:0] sa = i_a[3 * gc +: 3];
-		wire [2:0] sb = i_b[3 * gc +: 3];
-		assign eq0[gc] = (sa == sb);
-		assign lt0[gc] = (~sa[2] & sb[2]) |
-			((sa[2] ~^ sb[2]) & ((~sa[1] & sb[1]) | ((sa[1] ~^ sb[1]) & (~sa[0] & sb[0]))));
+	for (gc = 0; gc < 15; gc = gc + 1) begin : g_cmp2
+		wire [1:0] sa = i_a[2 * gc +: 2];
+		wire [1:0] sb = i_b[2 * gc +: 2];
+		assign eq2[gc] = !(sa[1] ^ sb[1]) & !(sa[0] ^ sb[0]);
+		assign lt2[gc] = (!sa[1] & sb[1]) | (!(sa[1] ^ sb[1]) & !sa[0] & sb[0]);
 	end
 	endgenerate
-	assign eq0[10] = (i_a[30] == i_b[30]);
-	assign lt0[10] = (~i_a[30] & i_b[30]);
+	assign eq2[15] = !(i_a[30] ^ i_b[30]);
+	assign lt2[15] = !i_a[30] & i_b[30];
 
-	(* keep = "true" *) wire [3:0] lt1, eq1;
+	wire [7:0] lt4, eq4;
 	generate
-	for (gc = 0; gc < 3; gc = gc + 1) begin : g_cmp_s1
-		assign eq1[gc] = eq0[3 * gc + 2] & eq0[3 * gc + 1] & eq0[3 * gc];
-		assign lt1[gc] = lt0[3 * gc + 2] | (eq0[3 * gc + 2] & lt0[3 * gc + 1]) |
-			(eq0[3 * gc + 2] & eq0[3 * gc + 1] & lt0[3 * gc]);
+	for (gc = 0; gc < 8; gc = gc + 1) begin : g_cmp4
+		assign eq4[gc] = eq2[2 * gc + 1] & eq2[2 * gc];
+		assign lt4[gc] = lt2[2 * gc + 1] | (eq2[2 * gc + 1] & lt2[2 * gc]);
 	end
 	endgenerate
-	assign eq1[3] = eq0[10] & eq0[9];
-	assign lt1[3] = lt0[10] | (eq0[10] & lt0[9]);
+
+	wire [3:0] lt1, eq1;
+	generate
+	for (gc = 0; gc < 4; gc = gc + 1) begin : g_cmp8
+		assign eq1[gc] = eq4[2 * gc + 1] & eq4[2 * gc];
+		assign lt1[gc] = lt4[2 * gc + 1] | (eq4[2 * gc + 1] & lt4[2 * gc]);
+	end
+	endgenerate
 
 	/* Replicated Level-3 comparator terms (each <= 4 inputs per bit slice, fanout <= 12) */
 	(* keep = "true", dont_touch = "true" *)
@@ -391,8 +394,16 @@ module atg_rop_fadd #(
 		                      (loh[2] & shi_pad[gb + 2]) |
 		                      (loh[3] & shi_pad[gb + 3]);
 	end
+	wire [3:0] y_clr_rep;
+	assign y_clr_rep[0] = y_zero1_a || (r_ealtb_y[0] ? dba_hi1 : dab_hi1);
+	assign y_clr_rep[1] = y_zero1_a || (r_ealtb_y[1] ? dba_hi1 : dab_hi1);
+	assign y_clr_rep[2] = y_zero1_b || (r_ealtb_y[2] ? dba_hi1 : dab_hi1);
+	assign y_clr_rep[3] = y_zero1_b || (r_ealtb_y[3] ? dba_hi1 : dab_hi1);
+
 	for (gb = 0; gb < 27; gb = gb + 1) begin : g_shr_s1
-		wire [6:0] coh = (gb < 14) ? d1_coarse_oh_a : d1_coarse_oh_b;
+		wire [6:0] coh_raw = (gb < 14) ? d1_coarse_oh_a : d1_coarse_oh_b;
+		wire y_clr_gb = (gb < 8) ? y_clr_rep[0] : (gb < 15) ? y_clr_rep[1] : (gb < 20) ? y_clr_rep[2] : y_clr_rep[3];
+		wire [6:0] coh = coh_raw & {7{!y_clr_gb}};
 		wire [6:0] ct;
 		genvar gc7;
 		for (gc7 = 0; gc7 < 7; gc7 = gc7 + 1) begin : g_c7
@@ -402,7 +413,7 @@ module atg_rop_fadd #(
 				assign ct[gc7] = 1'b0;
 			end
 		end
-		assign shr_w[gb] = |ct;
+		assign shr_w[gb] = (ct[0] | ct[1] | ct[2] | ct[3]) | (ct[4] | ct[5] | ct[6]);
 		assign shr_s1_w[gb] = 1'b0;
 	end
 	endgenerate
@@ -438,24 +449,18 @@ module atg_rop_fadd #(
 
 	(* keep = "true", dont_touch = "true" *)
 	wire clr_sel_0 = ealtb1 ? dba_hi1 : dab_hi1;
-	(* keep = "true", dont_touch = "true" *)
-	wire [3:0] y_clr_rep;
-	assign y_clr_rep[0] = y_zero1_a || (r_ealtb_y[0] ? dba_hi1 : dab_hi1);
-	assign y_clr_rep[1] = y_zero1_a || (r_ealtb_y[1] ? dba_hi1 : dab_hi1);
-	assign y_clr_rep[2] = y_zero1_b || (r_ealtb_y[2] ? dba_hi1 : dab_hi1);
-	assign y_clr_rep[3] = y_zero1_b || (r_ealtb_y[3] ? dba_hi1 : dab_hi1);
 
 	wire stk_p01 = clr_sel_0 || stk_pair[0];
 	wire stk_p2z = stk_pair[1] || stk_pair[2];
 	wire py2_bit0 = !y_zero1_a && (stk_p01 || stk_p2z);
 	wire [13:0] py2_raw_lo = {
-		y_clr_rep[1] ? 6'd0 : shr_1[13:8],
-		y_clr_rep[0] ? 7'd0 : shr_0[7:1],
+		shr_1[13:8],
+		shr_0[7:1],
 		py2_bit0
 	};
 	wire [26:14] py2_raw_hi = {
-		y_clr_rep[3] ? 7'd0 : shr_2[26:20],
-		y_clr_rep[2] ? 6'd0 : {shr_2[19:15], shr_1[14]}
+		shr_2[26:20],
+		shr_2[19:15], shr_1[14]
 	};
 	wire [26:0] py2_raw = {py2_raw_hi, py2_raw_lo};
 

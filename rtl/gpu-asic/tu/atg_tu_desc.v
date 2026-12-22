@@ -122,6 +122,13 @@ module atg_tu_desc (
 	endfunction
 
 	(* keep = "true" *) wire rst_inv = !rst_n;
+	(* keep = "true" *) wire [7:0] r_rst_n_l1 = ~{8{rst_inv}};
+	(* keep = "true" *) wire [7:0]  r_rst_va = ~{8{r_rst_n_l1[0]}};
+	(* keep = "true" *) wire [9:0]  r_rst_vb = ~{10{r_rst_n_l1[1]}};
+	(* keep = "true" *) wire [3:0]  r_rst_vc = ~{4{r_rst_n_l1[2]}};
+	(* keep = "true" *) wire [15:0] r_rst_c0 = ~{16{r_rst_n_l1[3]}};
+	(* keep = "true" *) wire [15:0] r_rst_c1 = ~{16{r_rst_n_l1[4]}};
+	(* keep = "true" *) wire [15:0] r_rst_c2 = ~{16{r_rst_n_l1[5]}};
 
 	/* Clean single-cycle BRAMs for slot words 0-7 (rd_slot/rd_samp_slot port and cs port), sliced W+ADDR_W <= 16 */
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_b_base, wslot_b_size, wslot_b_img, wslot_b_str;
@@ -141,7 +148,21 @@ module atg_tu_desc (
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_size_vlo, we_size_vhi, we_img_vlo, we_img_vhi, we_str_vlo, we_str_vhi;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg we_samp_vlo, we_samp_vhi, we_lod_vlo, we_lod_vhi, we_fmt_vlo, we_fmt_vhi, we_row_vlo, we_row_vhi;
 	(* extract_reset = "no" *) reg mark_q_lo, mark_q_hi;
-	reg [31:0] base_vld, size_vld, img_vld, str_vld, samp_vld, lod_vld, fmt_vld, row_vld, off_vld;
+	reg [15:0] base_vld_lo, base_vld_hi, base_hi_vld_lo, base_hi_vld_hi;
+	reg [15:0] size_vld_lo, size_vld_hi, img_vld_lo, img_vld_hi;
+	reg [15:0] str_vld_lo, str_vld_hi, samp_vld_lo, samp_vld_hi;
+	reg [15:0] lod_vld_lo, lod_vld_hi, fmt_vld_lo, fmt_vld_hi;
+	reg [15:0] row_vld_lo, row_vld_hi, off_vld_lo, off_vld_hi;
+	wire [31:0] base_vld    = {base_vld_hi,    base_vld_lo};
+	wire [31:0] base_hi_vld = {base_hi_vld_hi, base_hi_vld_lo};
+	wire [31:0] size_vld    = {size_vld_hi,    size_vld_lo};
+	wire [31:0] img_vld     = {img_vld_hi,     img_vld_lo};
+	wire [31:0] str_vld     = {str_vld_hi,     str_vld_lo};
+	wire [31:0] samp_vld    = {samp_vld_hi,    samp_vld_lo};
+	wire [31:0] lod_vld     = {lod_vld_hi,     lod_vld_lo};
+	wire [31:0] fmt_vld     = {fmt_vld_hi,     fmt_vld_lo};
+	wire [31:0] row_vld     = {row_vld_hi,     row_vld_lo};
+	wire [31:0] off_vld     = {off_vld_hi,     off_vld_lo};
 
 	wire [31:0] bram_base_rdata, bram_size_rdata, bram_img_rdata, bram_str_rdata, bram_samp_rdata, bram_lod_rdata;
 	wire [20:0] bram_fmt_rdata;
@@ -150,12 +171,11 @@ module atg_tu_desc (
 	wire [20:0] cs_fmt_rdata;
 	wire [1:0]  cs_row_rdata;
 
-	(* keep = "true", extract_reset = "no" *) reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
-	(* ram_style = "distributed" *) reg [31:0] base_hi_mem [0:31];
-	reg [31:0] base_hi_vld;
-	reg [31:0] rd_base_hi_q;
-	(* keep = "true", extract_reset = "no" *) reg [4:0] rd_slot_d1_bhi;
+	(* keep = "true", extract_reset = "no" *) reg [31:0] rd_base_q, rd_base_hi_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
 	reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
+	wire [31:0] bram_base_hi_rdata;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] we_base_hi_q;
+	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] wslot_b_base_hi;
 	(* keep = "true", extract_reset = "no" *) reg [20:0] rd_fmt_q;
 	(* keep = "true", extract_reset = "no" *) reg [1:0]  rd_row_q;
 	(* keep = "true", equivalent_register_removal = "no", extract_reset = "no" *) reg [4:0] rd_slot_d1_base_lo, rd_slot_d1_base_hi, rd_slot_d1_size_lo, rd_slot_d1_size_hi;
@@ -178,6 +198,9 @@ module atg_tu_desc (
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_0 (.clk(clk), .we(we_base_q[0]), .waddr(wslot_b_base), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[10:0]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_1 (.clk(clk), .we(we_base_q[1]), .waddr(wslot_b_base), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[21:11]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_base_2 (.clk(clk), .we(we_base_q[2]), .waddr(wslot_b_base), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_hi_0 (.clk(clk), .we(we_base_hi_q[0]), .waddr(wslot_b_base_hi), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_hi_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_hi_1 (.clk(clk), .we(we_base_hi_q[1]), .waddr(wslot_b_base_hi), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_hi_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_base_hi_2 (.clk(clk), .we(we_base_hi_q[2]), .waddr(wslot_b_base_hi), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_hi_rdata[31:22]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_0 (.clk(clk), .we(we_size_q[0]), .waddr(wslot_b_size), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[10:0]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_1 (.clk(clk), .we(we_size_q[1]), .waddr(wslot_b_size), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[21:11]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_size_2 (.clk(clk), .we(we_size_q[2]), .waddr(wslot_b_size), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[31:22]));
@@ -256,11 +279,11 @@ module atg_tu_desc (
 		assign bram_pl_pack[gb*26 +: 26]  = rd_p;
 	end
 	endgenerate
-	wire [4:0] s_fs_hi, s_fs_hi_1, s_fs_hi_2;
+	wire [3:0] s_fs_hi, s_fs_hi_1, s_fs_hi_2;
 	wire [8:0] carry_unused;
-	am_sub #(.W(5)) u_s_fs   (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi),   .bo(carry_unused[0]));
-	am_sub #(.W(5)) u_s_fs_1 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_1), .bo(carry_unused[7]));
-	am_sub #(.W(5)) u_s_fs_2 (.a(st_idx[8:4]), .b(GHCI_S_TU[8:4]), .bi(1'b0), .d(s_fs_hi_2), .bo(carry_unused[8]));
+	am_add #(.W(4)) u_s_fs   (.a(st_idx[7:4]), .b(4'd7), .ci(1'b0), .s(s_fs_hi),   .co(carry_unused[0]));
+	am_add #(.W(4)) u_s_fs_1 (.a(st_idx[7:4]), .b(4'd7), .ci(1'b0), .s(s_fs_hi_1), .co(carry_unused[7]));
+	am_add #(.W(4)) u_s_fs_2 (.a(st_idx[7:4]), .b(4'd7), .ci(1'b0), .s(s_fs_hi_2), .co(carry_unused[8]));
 	wire in_fs = !st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (st_idx[6] || st_idx[5] || st_idx[4])));
 	(* dont_touch = "true" *)
 	wire in_vs_a = st_idx[9:8] == GHCI_S_TU_VS[9:8];
@@ -276,21 +299,22 @@ module atg_tu_desc (
 	(* dont_touch = "true" *)
 	wire in_tu_b = in_tu;
 	/* The slot (vertex: 16-31) and the word. */
-	wire [8:0] s_off = in_vs_b ? {1'b1, st_idx[7:0]} : {1'b0, s_fs_hi[3:0], st_idx[3:0]};
+	wire [8:0] s_off = in_vs_b ? {1'b1, st_idx[7:0]} : {1'b0, s_fs_hi, st_idx[3:0]};
 	(* dont_touch = "true" *)
 	wire [4:0] wslot_d_a0  = s_off[8:4];
 	(* dont_touch = "true" *)
-	wire [4:0] wslot_d_a1  = in_vs_c ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_1[3:0]};
+	wire [4:0] wslot_d_a1  = in_vs_c ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_1};
 	(* dont_touch = "true" *)
-	wire [4:0] wslot_d_b0  = in_vs_d ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_2[3:0]};
+	wire [4:0] wslot_d_b0  = in_vs_d ? {1'b1, st_idx[7:4]} : {1'b0, s_fs_hi_2};
 	(* dont_touch = "true" *)
 	wire [4:0] wslot_d_b1  = wslot_d_a1;
 	(* dont_touch = "true" *)
 	wire [4:0] wslot_d_vlo = wslot_d_a0;
 	(* dont_touch = "true" *)
 	wire [4:0] wslot_d_vhi = wslot_d_b0;
-	wire mark = in_tu_b && (s_off[3:0] == GHCI_TEX_SIZE || s_off[3:0] == GHCI_TEX_IMAGE ||
-		s_off[3:0] == GHCI_TEX_FORMAT || s_off[3:0] == GHCI_TEX_ROW);
+	wire mark_word = (st_idx[3:0] == GHCI_TEX_SIZE) || (st_idx[3:0] == GHCI_TEX_IMAGE) ||
+		(st_idx[3:0] == GHCI_TEX_FORMAT) || (st_idx[3:0] == GHCI_TEX_ROW);
+	wire mark = in_tu_b && mark_word;
 
 	localparam [3:0] S_IDLE      = 4'd0,
 	                 S_LOAD      = 4'd1,
@@ -302,7 +326,8 @@ module atg_tu_desc (
 	                 S_LOAD_FMT  = 4'd7;
 
 	(* max_fanout = 16 *) reg [3:0] st;
-	reg [31:0] dirty;
+	reg [15:0] dirty_lo, dirty_hi;
+	wire [31:0] dirty = {dirty_hi, dirty_lo};
 	(* max_fanout = 16 *) reg r_busy;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_0_lo, cs_0_hi, cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi, cs_bram_0, cs_bram_1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] cs_vld_clr_lo0, cs_vld_clr_lo1, cs_vld_clr_hi0, cs_vld_clr_hi1;
@@ -619,14 +644,15 @@ module atg_tu_desc (
 	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] ce_lw;
 	(* keep = "true", dont_touch = "true", equivalent_register_removal = "no" *)
 	reg [5:0] ce_lf;
-	wire we_base_d = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE);
-	wire we_size_d = in_tu_a && (s_off[3:0] == GHCI_TEX_SIZE);
-	wire we_img_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_IMAGE);
-	wire we_str_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_LAYER_STRIDE);
-	wire we_samp_d = in_tu_a && (s_off[3:0] == GHCI_TEX_SAMPLER);
-	wire we_lod_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_LOD);
-	wire we_fmt_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_FORMAT);
-	wire we_row_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_ROW);
+	wire we_base_d    = in_tu_a && (st_idx[3:0] == GHCI_TEX_BASE);
+	wire we_base_hi_d = in_tu_a && (st_idx[3:0] == GHCI_TEX_BASE_HI);
+	wire we_size_d    = in_tu_a && (st_idx[3:0] == GHCI_TEX_SIZE);
+	wire we_img_d     = in_tu_a && (st_idx[3:0] == GHCI_TEX_IMAGE);
+	wire we_str_d     = in_tu_a && (st_idx[3:0] == GHCI_TEX_LAYER_STRIDE);
+	wire we_samp_d    = in_tu_a && (st_idx[3:0] == GHCI_TEX_SAMPLER);
+	wire we_lod_d     = in_tu_a && (st_idx[3:0] == GHCI_TEX_LOD);
+	wire we_fmt_d     = in_tu_a && (st_idx[3:0] == GHCI_TEX_FORMAT);
+	wire we_row_d     = in_tu_a && (st_idx[3:0] == GHCI_TEX_ROW);
 
 	reg [31:0] clr, set;
 	integer o;
@@ -649,126 +675,298 @@ module atg_tu_desc (
 		end
 	end
 
-	integer pi;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
+	/* Split reset blocks (<= 16 FFs per r_rst_* leaf) */
+	always @(posedge clk or posedge r_rst_va[0]) begin
+		if (r_rst_va[0]) base_vld_lo <= 16'd0;
+		else begin : b_bv_lo
+			integer k;
+			for (k = 0; k < 16; k = k + 1)
+				if (k < 8 ? (we_base_vlo0 && (wslot_base_lo == k[4:0])) : (we_base_vlo1 && (wslot_base_lo_b == k[4:0])))
+					base_vld_lo[k] <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_va[1]) begin
+		if (r_rst_va[1]) base_vld_hi <= 16'd0;
+		else begin : b_bv_hi
+			integer k;
+			for (k = 16; k < 32; k = k + 1)
+				if (k < 24 ? (we_base_vhi0 && (wslot_base_hi == k[4:0])) : (we_base_vhi1 && (wslot_base_hi_b == k[4:0])))
+					base_vld_hi[k - 16] <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_va[2]) begin
+		if (r_rst_va[2]) base_hi_vld_lo <= 16'd0;
+		else if (we_base_hi_d && !wslot_d_a0[4]) base_hi_vld_lo[wslot_d_a0[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_va[3]) begin
+		if (r_rst_va[3]) base_hi_vld_hi <= 16'd0;
+		else if (we_base_hi_d && wslot_d_a0[4]) base_hi_vld_hi[wslot_d_a0[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_va[4]) begin
+		if (r_rst_va[4]) size_vld_lo <= 16'd0;
+		else if (we_size_vlo) size_vld_lo[wslot_size_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_va[5]) begin
+		if (r_rst_va[5]) size_vld_hi <= 16'd0;
+		else if (we_size_vhi) size_vld_hi[wslot_size_hi[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_va[6]) begin
+		if (r_rst_va[6]) img_vld_lo <= 16'd0;
+		else if (we_img_vlo) img_vld_lo[wslot_img_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_va[7]) begin
+		if (r_rst_va[7]) img_vld_hi <= 16'd0;
+		else if (we_img_vhi) img_vld_hi[wslot_img_hi[3:0]] <= 1'b1;
+	end
+
+	always @(posedge clk or posedge r_rst_vb[0]) begin
+		if (r_rst_vb[0]) str_vld_lo <= 16'd0;
+		else if (we_str_vlo) str_vld_lo[wslot_str_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[1]) begin
+		if (r_rst_vb[1]) str_vld_hi <= 16'd0;
+		else if (we_str_vhi) str_vld_hi[wslot_str_hi[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[2]) begin
+		if (r_rst_vb[2]) samp_vld_lo <= 16'd0;
+		else if (we_samp_vlo) samp_vld_lo[wslot_samp_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[3]) begin
+		if (r_rst_vb[3]) samp_vld_hi <= 16'd0;
+		else if (we_samp_vhi) samp_vld_hi[wslot_samp_hi[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[4]) begin
+		if (r_rst_vb[4]) lod_vld_lo <= 16'd0;
+		else if (we_lod_vlo) lod_vld_lo[wslot_lod_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[5]) begin
+		if (r_rst_vb[5]) lod_vld_hi <= 16'd0;
+		else if (we_lod_vhi) lod_vld_hi[wslot_lod_hi[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[6]) begin
+		if (r_rst_vb[6]) fmt_vld_lo <= 16'd0;
+		else if (we_fmt_vlo) fmt_vld_lo[wslot_fmt_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[7]) begin
+		if (r_rst_vb[7]) fmt_vld_hi <= 16'd0;
+		else if (we_fmt_vhi) fmt_vld_hi[wslot_fmt_hi[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[8]) begin
+		if (r_rst_vb[8]) row_vld_lo <= 16'd0;
+		else if (we_row_vlo) row_vld_lo[wslot_row_lo[3:0]] <= 1'b1;
+	end
+	always @(posedge clk or posedge r_rst_vb[9]) begin
+		if (r_rst_vb[9]) row_vld_hi <= 16'd0;
+		else if (we_row_vhi) row_vld_hi[wslot_row_hi[3:0]] <= 1'b1;
+	end
+
+	always @(posedge clk or posedge r_rst_vc[0]) begin
+		if (r_rst_vc[0]) off_vld_lo <= 16'd0;
+		else begin
+			if (done_lo0 && !cs_vld_off_lo0[4] && !cs_vld_off_lo0[3]) off_vld_lo[cs_vld_off_lo0[3:0]] <= 1'b1;
+			if (done_lo1 && !cs_vld_off_lo1[4] &&  cs_vld_off_lo1[3]) off_vld_lo[cs_vld_off_lo1[3:0]] <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_vc[1]) begin
+		if (r_rst_vc[1]) off_vld_hi <= 16'd0;
+		else begin
+			if (done_hi0 && cs_vld_off_hi0[4] && !cs_vld_off_hi0[3]) off_vld_hi[cs_vld_off_hi0[3:0]] <= 1'b1;
+			if (done_hi1 && cs_vld_off_hi1[4] &&  cs_vld_off_hi1[3]) off_vld_hi[cs_vld_off_hi1[3:0]] <= 1'b1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_vc[2]) begin
+		if (r_rst_vc[2]) dirty_lo <= 16'd0;
+		else             dirty_lo <= (dirty_lo & ~clr[15:0]) | set[15:0];
+	end
+	always @(posedge clk or posedge r_rst_vc[3]) begin
+		if (r_rst_vc[3]) dirty_hi <= 16'd0;
+		else             dirty_hi <= (dirty_hi & ~clr[31:16]) | set[31:16];
+	end
+
+	always @(posedge clk or posedge r_rst_c0[0]) begin
+		if (r_rst_c0[0]) begin
 			st <= S_IDLE;
-			dirty <= 32'd0;
 			r_busy <= 1'b0;
-			cs_0_lo <= 5'd0; cs_0_hi <= 5'd0;
-			cs_1_lo <= 5'd0; cs_1_hi <= 5'd0;
-			cs_2_lo <= 5'd0; cs_2_hi <= 5'd0;
-			cs_3_lo <= 5'd0; cs_3_hi <= 5'd0;
-			cs_bram_0 <= 5'd0; cs_bram_1 <= 5'd0;
-			cs_vld_clr_lo0 <= 5'd0; cs_vld_clr_lo1 <= 5'd0; cs_vld_clr_hi0 <= 5'd0; cs_vld_clr_hi1 <= 5'd0;
-			cs_vld_off_lo0 <= 5'd0; cs_vld_off_lo1 <= 5'd0; cs_vld_off_hi0 <= 5'd0; cs_vld_off_hi1 <= 5'd0;
-			cs_waddr_off_01 <= 5'd0; cs_waddr_off_23 <= 5'd0;
-			cs_waddr_pl_01  <= 5'd0; cs_waddr_pl_23  <= 5'd0;
 			cl <= 4'd0;
+			done_lo0 <= 1'b0; done_lo1 <= 1'b0; done_hi0 <= 1'b0; done_hi1 <= 1'b0;
+			mark_q_lo <= 1'b0; mark_q_hi <= 1'b0;
+		end else begin
+			r_busy <= in_tu_b || mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
+			done_lo0 <= done_next_w; done_lo1 <= done_next_w;
+			done_hi0 <= done_next_w; done_hi1 <= done_next_w;
+			mark_q_lo <= mark;
+			mark_q_hi <= mark;
+			case (st)
+			S_IDLE: if (idle_load_w) st <= S_LOAD;
+			S_LOAD: begin
+				cl <= 4'd0;
+				st <= S_LOAD_WAIT;
+			end
+			S_LOAD_WAIT: st <= S_LOAD_FMT;
+			S_LOAD_FMT:  st <= S_LOAD_B;
+			S_LOAD_B:    st <= S_RUN;
+			S_RUN: begin
+				cl <= cl1;
+				if (cl == 4'd12) st <= S_DRAIN;
+			end
+			S_DRAIN: if (done_next_w) st <= S_DONE;
+			S_DONE: st <= S_IDLE;
+			default: st <= S_IDLE;
+			endcase
+		end
+	end
+
+	always @(posedge clk or posedge r_rst_c0[1]) begin
+		if (r_rst_c0[1]) begin
+			cs_0_lo <= 5'd0; cs_0_hi <= 5'd0;
+			cs_bram_0 <= 5'd0;
+		end else if ((st == S_IDLE) && idle_load_w) begin
+			cs_0_lo <= lo; cs_0_hi <= lo;
+			cs_bram_0 <= lo;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[2]) begin
+		if (r_rst_c0[2]) begin
+			cs_bram_1 <= 5'd0;
+			cs_1_lo <= 5'd0; cs_1_hi <= 5'd0;
+		end else begin
+			if ((st == S_IDLE) && idle_load_w) cs_bram_1 <= lo;
+			if (st == S_LOAD) begin cs_1_lo <= cs_0_lo; cs_1_hi <= cs_0_hi; end
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[3]) begin
+		if (r_rst_c0[3]) begin
+			cs_2_lo <= 5'd0; cs_2_hi <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_2_lo <= cs_0_lo; cs_2_hi <= cs_0_hi;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[4]) begin
+		if (r_rst_c0[4]) begin
+			cs_3_lo <= 5'd0; cs_3_hi <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_3_lo <= cs_0_lo; cs_3_hi <= cs_0_hi;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[5]) begin
+		if (r_rst_c0[5]) begin
+			cs_vld_off_lo0 <= 5'd0; cs_vld_off_lo1 <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_vld_off_lo0 <= cs_0_lo; cs_vld_off_lo1 <= cs_0_lo;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[6]) begin
+		if (r_rst_c0[6]) begin
+			cs_vld_off_hi0 <= 5'd0; cs_vld_off_hi1 <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_vld_off_hi0 <= cs_0_hi; cs_vld_off_hi1 <= cs_0_hi;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[7]) begin
+		if (r_rst_c0[7]) begin
+			cs_waddr_off_01 <= 5'd0; cs_waddr_off_23 <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_waddr_off_01 <= cs_0_lo; cs_waddr_off_23 <= cs_0_hi;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[8]) begin
+		if (r_rst_c0[8]) begin
+			cs_waddr_pl_01 <= 5'd0; cs_waddr_pl_23 <= 5'd0;
+		end else if (st == S_LOAD) begin
+			cs_waddr_pl_01 <= cs_0_lo; cs_waddr_pl_23 <= cs_0_hi;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[9]) begin
+		if (r_rst_c0[9]) begin
+			cs_vld_clr_lo0 <= 5'd0; cs_vld_clr_lo1 <= 5'd0;
+		end else begin
+			cs_vld_clr_lo0 <= lo; cs_vld_clr_lo1 <= lo;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[10]) begin
+		if (r_rst_c0[10]) begin
+			cs_vld_clr_hi0 <= 5'd0; cs_vld_clr_hi1 <= 5'd0;
+		end else begin
+			cs_vld_clr_hi0 <= lo; cs_vld_clr_hi1 <= lo;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[11]) begin
+		if (r_rst_c0[11]) begin
 			cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
 			cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
+		end else if (st == S_LOAD) begin
+			cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
+			cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
+		end else if (st == S_RUN) begin
+			cl_ws_r[0] <= cl1; cl_ws_r[1] <= cl1;
+			cl_hs_r[0] <= cl1; cl_hs_r[1] <= cl1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c0[12]) begin
+		if (r_rst_c0[12]) begin
 			cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
-			we_base_q <= 3'd0; we_size_q <= 3'd0; we_img_q <= 3'd0; we_str_q <= 3'd0;
-			we_samp_q <= 3'd0; we_lod_q  <= 3'd0; we_fmt_q <= 2'd0; we_row_q <= 1'b0;
-			we_size_cs_q <= 3'd0; we_img_cs_q <= 3'd0; we_fmt_cs_q <= 2'd0; we_row_cs_q <= 1'b0;
+		end else if (st == S_LOAD) begin
+			cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
+		end else if (st == S_RUN) begin
+			cl_dsh_r[0] <= cl1; cl_dsh_r[1] <= cl1;
+		end
+	end
+
+	always @(posedge clk or posedge r_rst_c1[0]) begin
+		if (r_rst_c1[0]) begin
+			we_base_q <= 3'd0; we_base_hi_q <= 3'd0;
 			we_base_vlo0 <= 1'b0; we_base_vlo1 <= 1'b0; we_base_vhi0 <= 1'b0; we_base_vhi1 <= 1'b0;
-			we_size_vlo <= 1'b0; we_size_vhi <= 1'b0;
-			we_img_vlo  <= 1'b0; we_img_vhi  <= 1'b0;
-			we_str_vlo  <= 1'b0; we_str_vhi  <= 1'b0;
-			we_samp_vlo <= 1'b0; we_samp_vhi <= 1'b0;
-			we_lod_vlo  <= 1'b0; we_lod_vhi  <= 1'b0;
-			we_fmt_vlo  <= 1'b0; we_fmt_vhi  <= 1'b0;
-			we_row_vlo  <= 1'b0; we_row_vhi  <= 1'b0;
-			mark_q_lo   <= 1'b0; mark_q_hi   <= 1'b0;
-			base_vld  <= 32'd0;
-			base_hi_vld <= 32'd0;
-			rd_base_hi_vld_d1 <= 1'b0;
-			rd_base_hi_vld_d2 <= 1'b0;
-			size_vld  <= 32'd0;
-			img_vld   <= 32'd0;
-			str_vld   <= 32'd0;
-			samp_vld  <= 32'd0;
-			lod_vld   <= 32'd0;
-			fmt_vld   <= 32'd0;
-			row_vld   <= 32'd0;
-			off_vld   <= 32'd0;
+			we_size_q <= 3'd0; we_size_cs_q <= 3'd0;
+		end else begin
+			we_base_q <= {3{we_base_d}}; we_base_hi_q <= {3{we_base_hi_d}};
+			we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
+			we_size_q <= {3{we_size_d}}; we_size_cs_q <= {3{we_size_d}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[1]) begin
+		if (r_rst_c1[1]) begin
+			we_img_q <= 3'd0; we_img_cs_q <= 3'd0;
+			we_str_q <= 3'd0; we_samp_q <= 3'd0; we_lod_q <= 3'd0;
+		end else begin
+			we_img_q  <= {3{we_img_d}};  we_img_cs_q <= {3{we_img_d}};
+			we_str_q  <= {3{we_str_d}};  we_samp_q   <= {3{we_samp_d}}; we_lod_q <= {3{we_lod_d}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[2]) begin
+		if (r_rst_c1[2]) begin
+			we_fmt_q <= 2'd0; we_fmt_cs_q <= 2'd0; we_row_q <= 1'b0; we_row_cs_q <= 1'b0;
+			we_size_vlo <= 1'b0; we_size_vhi <= 1'b0; we_img_vlo <= 1'b0; we_img_vhi <= 1'b0;
+			we_str_vlo <= 1'b0; we_str_vhi <= 1'b0; we_samp_vlo <= 1'b0; we_samp_vhi <= 1'b0;
+		end else begin
+			we_fmt_q <= {2{we_fmt_d}}; we_fmt_cs_q <= {2{we_fmt_d}}; we_row_q <= we_row_d; we_row_cs_q <= we_row_d;
+			we_size_vlo <= we_size_d; we_size_vhi <= we_size_d; we_img_vlo <= we_img_d; we_img_vhi <= we_img_d;
+			we_str_vlo <= we_str_d; we_str_vhi <= we_str_d; we_samp_vlo <= we_samp_d; we_samp_vhi <= we_samp_d;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[3]) begin
+		if (r_rst_c1[3]) begin
+			we_lod_vlo <= 1'b0; we_lod_vhi <= 1'b0; we_fmt_vlo <= 1'b0; we_fmt_vhi <= 1'b0;
+			we_row_vlo <= 1'b0; we_row_vhi <= 1'b0;
+			rd_base_hi_vld_d1 <= 1'b0; rd_base_hi_vld_d2 <= 1'b0;
+		end else begin
+			we_lod_vlo <= we_lod_d; we_lod_vhi <= we_lod_d; we_fmt_vlo <= we_fmt_d; we_fmt_vhi <= we_fmt_d;
+			we_row_vlo <= we_row_d; we_row_vhi <= we_row_d;
+			rd_base_hi_vld_d1 <= base_hi_vld[rd_slot_bram0];
+			rd_base_hi_vld_d2 <= rd_base_hi_vld_d1;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[4]) begin
+		if (r_rst_c1[4]) begin
 			rd_base_vld_d2_lo <= 1'b0; rd_base_vld_d2_hi <= 1'b0;
 			rd_size_vld_d2_lo <= 1'b0; rd_size_vld_d2_hi <= 1'b0;
 			rd_img_vld_d2_lo  <= 1'b0; rd_img_vld_d2_hi  <= 1'b0;
-			rd_str_vld_d2_lo  <= 1'b0; rd_str_vld_d2_hi0  <= 1'b0; rd_str_vld_d2_hi1  <= 1'b0;
+			rd_str_vld_d2_lo  <= 1'b0; rd_str_vld_d2_hi0 <= 1'b0; rd_str_vld_d2_hi1 <= 1'b0;
 			rd_samp_vld_d2_lo <= 1'b0; rd_samp_vld_d2_hi0 <= 1'b0; rd_samp_vld_d2_hi1 <= 1'b0;
 			rd_lod_vld_d2_lo  <= 1'b0; rd_lod_vld_d2_hi  <= 1'b0;
-			rd_fmt_vld_d2_0   <= 1'b0; rd_fmt_vld_d2_1   <= 1'b0; rd_fmt_vld_d2_2 <= 1'b0;
-			rd_row_vld_d2     <= 1'b0;
-			rd_off_vld_d2     <= 1'b0;
-			rd_loff_en_lo  <= 4'd0; rd_loff_en_hi     <= 4'd0;
-			rd_pl_en_lo    <= 4'd0; rd_pl_en_hi       <= 4'd0;
-			v_p        <= 15'd0;
-			v_p13_a <= 1'b0; v_p13_b <= 1'b0; v_p13_c <= 1'b0;
-			v_p9_we_off <= 4'd0; v_p9_we_pl <= 4'd0;
-			v_p9_wa_off <= 4'd0; v_p9_wa_pl <= 4'd0;
-			v_p9_wd_off <= 4'd0; v_p9_wd_pl <= 4'd0;
-			v_p9_acc    <= 4'd0; v_p9_drain <= 1'b0;
-			r_fmt      <= 21'd0;
-			acc_clr_q  <= 4'd0;
-			done_lo0 <= 1'b0; done_lo1 <= 1'b0; done_hi0 <= 1'b0; done_hi1 <= 1'b0;
-			load_clr_s <= 5'd0;
-			ce_lw      <= 7'd0;
-			ce_lf      <= 6'd0;
-			b_we_off0_q <= 5'd0; b_we_off1_q <= 5'd0; b_we_off2_q <= 5'd0; b_we_off3_q <= 5'd0;
-			b_we_pl0_q  <= 5'd0; b_we_pl1_q  <= 5'd0; b_we_pl2_q  <= 5'd0; b_we_pl3_q  <= 5'd0;
+			rd_fmt_vld_d2_0   <= 1'b0; rd_fmt_vld_d2_1   <= 1'b0;
 		end else begin
-			acc_clr_q  <= {4{(st == S_LOAD_WAIT)}};
-			done_lo0 <= done_next_w; done_lo1 <= done_next_w;
-			done_hi0 <= done_next_w; done_hi1 <= done_next_w;
-			load_clr_s   <= {5{(st == S_IDLE) && dirty_nz && !mark && !mark_q_lo}};
-			ce_lw        <= {7{load_clr_s[2]}};
-			ce_lf        <= {6{(st == S_LOAD_WAIT)}};
-			we_base_q <= {3{we_base_d}}; we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
-			we_size_q <= {3{we_size_d}}; we_size_cs_q <= {3{we_size_d}}; we_size_vlo <= we_size_d; we_size_vhi <= we_size_d;
-			we_img_q  <= {3{we_img_d}};  we_img_cs_q  <= {3{we_img_d}};  we_img_vlo  <= we_img_d;  we_img_vhi  <= we_img_d;
-			we_str_q  <= {3{we_str_d}};  we_str_vlo  <= we_str_d;  we_str_vhi  <= we_str_d;
-			we_samp_q <= {3{we_samp_d}}; we_samp_vlo <= we_samp_d; we_samp_vhi <= we_samp_d;
-			we_lod_q  <= {3{we_lod_d}};  we_lod_vlo  <= we_lod_d;  we_lod_vhi  <= we_lod_d;
-			we_fmt_q  <= {2{we_fmt_d}};  we_fmt_cs_q  <= {2{we_fmt_d}};  we_fmt_vlo  <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
-			we_row_q  <= we_row_d;       we_row_cs_q  <= we_row_d;       we_row_vlo  <= we_row_d;  we_row_vhi  <= we_row_d;
-			mark_q_lo <= mark;
-			mark_q_hi <= mark;
-
-			for (o = 0; o < 16; o = o + 1) begin
-				if (o < 8 ? (we_base_vlo0 && (wslot_base_lo   == o[4:0]))
-				          : (we_base_vlo1 && (wslot_base_lo_b == o[4:0]))) base_vld[o] <= 1'b1;
-				if (we_size_vlo && (wslot_size_lo == o[4:0])) size_vld[o] <= 1'b1;
-				if (we_img_vlo  && (wslot_img_lo  == o[4:0])) img_vld[o]  <= 1'b1;
-				if (we_str_vlo  && (wslot_str_lo  == o[4:0])) str_vld[o]  <= 1'b1;
-				if (we_samp_vlo && (wslot_samp_lo == o[4:0])) samp_vld[o] <= 1'b1;
-				if (we_lod_vlo  && (wslot_lod_lo  == o[4:0])) lod_vld[o]  <= 1'b1;
-				if (we_fmt_vlo  && (wslot_fmt_lo  == o[4:0])) fmt_vld[o]  <= 1'b1;
-				if (we_row_vlo  && (wslot_row_lo  == o[4:0])) row_vld[o]  <= 1'b1;
-				if (done_lo0    && (cs_vld_off_lo0 == o[4:0]) && (o < 8))  off_vld[o] <= 1'b1;
-				if (done_lo1    && (cs_vld_off_lo1 == o[4:0]) && (o >= 8)) off_vld[o] <= 1'b1;
-			end
-			for (o = 16; o < 32; o = o + 1) begin
-				if (o < 24 ? (we_base_vhi0 && (wslot_base_hi   == o[4:0]))
-				           : (we_base_vhi1 && (wslot_base_hi_b == o[4:0]))) base_vld[o] <= 1'b1;
-				if (we_size_vhi && (wslot_size_hi == o[4:0])) size_vld[o] <= 1'b1;
-				if (we_img_vhi  && (wslot_img_hi  == o[4:0])) img_vld[o]  <= 1'b1;
-				if (we_str_vhi  && (wslot_str_hi  == o[4:0])) str_vld[o]  <= 1'b1;
-				if (we_samp_vhi && (wslot_samp_hi == o[4:0])) samp_vld[o] <= 1'b1;
-				if (we_lod_vhi  && (wslot_lod_hi  == o[4:0])) lod_vld[o]  <= 1'b1;
-				if (we_fmt_vhi  && (wslot_fmt_hi  == o[4:0])) fmt_vld[o]  <= 1'b1;
-				if (we_row_vhi  && (wslot_row_hi  == o[4:0])) row_vld[o]  <= 1'b1;
-				if (done_hi0    && (cs_vld_off_hi0 == o[4:0]) && (o < 24)) off_vld[o] <= 1'b1;
-				if (done_hi1    && (cs_vld_off_hi1 == o[4:0]) && (o >= 24)) off_vld[o] <= 1'b1;
-			end
-
 			rd_base_vld_d2_lo <= rd_slot_d1_base_lo[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
 			rd_base_vld_d2_hi <= rd_slot_d1_base_hi[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
-			if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI)) begin
-				base_hi_vld[wslot_d_a0] <= 1'b1;
-			end
-			rd_base_hi_vld_d1 <= base_hi_vld[rd_slot_bram0];
-			rd_base_hi_vld_d2 <= rd_base_hi_vld_d1;
 			rd_size_vld_d2_lo <= rd_slot_d1_size_lo[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
 			rd_size_vld_d2_hi <= rd_slot_d1_size_hi[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
 			rd_img_vld_d2_lo  <= rd_slot_d1_img_lo[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
@@ -783,10 +981,18 @@ module atg_tu_desc (
 			rd_lod_vld_d2_hi  <= rd_slot_d1_lod_hi[4]  ? lod_vld[{1'b1,  rd_slot_d1_lod_hi[3:0]}]  : lod_vld[{1'b0,  rd_slot_d1_lod_lo[3:0]}];
 			rd_fmt_vld_d2_0   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
 			rd_fmt_vld_d2_1   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
-			rd_fmt_vld_d2_2   <= rd_slot_d1_fmt_hi[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
-			rd_row_vld_d2     <= rd_slot_d1_row_lo[4]  ? row_vld[{1'b1,  rd_slot_d1_row_hi[3:0]}]  : row_vld[{1'b0,  rd_slot_d1_row_lo[3:0]}];
-			rd_off_vld_d2     <= rd_slot_d2_off_lo[4]  ? off_vld[{1'b1,  rd_slot_d2_off_hi[3:0]}]  : off_vld[{1'b0,  rd_slot_d2_off_lo[3:0]}];
-
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[5]) begin
+		if (r_rst_c1[5]) begin
+			rd_fmt_vld_d2_2 <= 1'b0; rd_row_vld_d2 <= 1'b0; rd_off_vld_d2 <= 1'b0;
+			rd_loff_en_lo <= 4'd0; rd_loff_en_hi <= 4'd0;
+			rd_pl_en_lo <= 4'd0;
+		end else begin : b_rd_en_a
+			integer k;
+			rd_fmt_vld_d2_2 <= rd_slot_d1_fmt_hi[4] ? fmt_vld[{1'b1, rd_slot_d1_fmt_hi[3:0]}] : fmt_vld[{1'b0, rd_slot_d1_fmt_lo[3:0]}];
+			rd_row_vld_d2   <= rd_slot_d1_row_lo[4] ? row_vld[{1'b1, rd_slot_d1_row_hi[3:0]}] : row_vld[{1'b0, rd_slot_d1_row_lo[3:0]}];
+			rd_off_vld_d2   <= rd_slot_d2_off_lo[4] ? off_vld[{1'b1, rd_slot_d2_off_hi[3:0]}] : off_vld[{1'b0, rd_slot_d2_off_lo[3:0]}];
 			rd_loff_en_lo[0] <= (rlvl0_d1 != 4'd0) && rd_off_vld_d2;
 			rd_loff_en_hi[0] <= (rlvl0_d1 != 4'd0) && rd_off_vld_d2;
 			rd_loff_en_lo[1] <= (rlvl1_d1 != 4'd0) && rd_off_vld_d2;
@@ -795,87 +1001,94 @@ module atg_tu_desc (
 			rd_loff_en_hi[2] <= (rlvl2_d1 != 4'd0) && rd_off_vld_d2;
 			rd_loff_en_lo[3] <= (rlvl3_d1 != 4'd0) && rd_off_vld_d2;
 			rd_loff_en_hi[3] <= (rlvl3_d1 != 4'd0) && rd_off_vld_d2;
-			for (o = 0; o < 4; o = o + 1) begin
-				rd_pl_en_lo[o] <= rd_off_vld_d2;
-				rd_pl_en_hi[o] <= rd_off_vld_d2;
-			end
-
-			dirty <= (dirty & ~clr) | set;
-			r_busy <= in_tu_b || mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
+			for (k = 0; k < 4; k = k + 1) rd_pl_en_lo[k] <= rd_off_vld_d2;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c1[6]) begin
+		if (r_rst_c1[6]) begin
+			rd_pl_en_hi <= 4'd0;
+			acc_clr_q <= 4'd0;
+			load_clr_s <= 5'd0;
+			v_p13_a <= 1'b0; v_p13_b <= 1'b0; v_p13_c <= 1'b0;
+		end else begin : b_rd_en_b
+			integer k;
+			for (k = 0; k < 4; k = k + 1) rd_pl_en_hi[k] <= rd_off_vld_d2;
+			acc_clr_q  <= {4{(st == S_LOAD_WAIT)}};
+			load_clr_s <= {5{(st == S_IDLE) && dirty_nz && !mark && !mark_q_lo}};
+			v_p13_a <= v_p[14]; v_p13_b <= v_p[14]; v_p13_c <= v_p[14];
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[0]) begin
+		if (r_rst_c2[0]) v_p <= 15'd0;
+		else             v_p <= {v_p[13:0], st == S_RUN};
+	end
+	always @(posedge clk or posedge r_rst_c2[1]) begin
+		if (r_rst_c2[1]) begin
+			ce_lw <= 7'd0; ce_lf <= 6'd0;
+		end else begin
+			ce_lw <= {7{load_clr_s[2]}};
+			ce_lf <= {6{(st == S_LOAD_WAIT)}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[2]) begin
+		if (r_rst_c2[2]) begin
+			v_p9_we_off <= 4'd0; v_p9_we_pl <= 4'd0;
+			v_p9_wa_off <= 4'd0; v_p9_wa_pl <= 4'd0;
+		end else begin
+			v_p9_we_off <= {4{v_p13_a}}; v_p9_we_pl <= {4{v_p13_a}};
+			v_p9_wa_off <= {4{v_p13_b}}; v_p9_wa_pl <= {4{v_p13_b}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[3]) begin
+		if (r_rst_c2[3]) begin
+			v_p9_wd_off <= 4'd0; v_p9_wd_pl <= 4'd0;
+			v_p9_acc    <= 4'd0; v_p9_drain <= 1'b0;
+		end else begin
+			v_p9_wd_off <= {4{v_p13_c}}; v_p9_wd_pl <= {4{v_p13_c}};
+			v_p9_acc    <= {4{v_p13_a}}; v_p9_drain <= v_p13_b;
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[4]) begin
+		if (r_rst_c2[4]) r_fmt[15:0] <= 16'd0;
+		else if (ce_lf[4]) r_fmt[15:0] <= cs_fmt_vld_lo ? r_fmt_raw[15:0] : 16'd0;
+	end
+	always @(posedge clk or posedge r_rst_c2[5]) begin
+		if (r_rst_c2[5]) r_fmt[20:16] <= 5'd0;
+		else if (ce_lf[5]) r_fmt[20:16] <= cs_fmt_vld_hi ? r_fmt_raw[20:16] : 5'd0;
+	end
+	always @(posedge clk or posedge r_rst_c2[6]) begin
+		if (r_rst_c2[6]) begin
+			b_we_off0_q <= 5'd0; b_we_off1_q <= 5'd0; b_we_off2_q <= 5'd0;
+		end else begin
 			b_we_off0_q <= {5{v_p9_we_off[0]}};
 			b_we_off1_q <= {5{v_p9_we_off[1]}};
 			b_we_off2_q <= {5{v_p9_we_off[2]}};
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[7]) begin
+		if (r_rst_c2[7]) begin
+			b_we_off3_q <= 5'd0; b_we_pl0_q <= 5'd0; b_we_pl1_q <= 5'd0;
+		end else begin
 			b_we_off3_q <= {5{v_p9_we_off[3]}};
 			b_we_pl0_q  <= {5{v_p9_we_pl[0]}};
 			b_we_pl1_q  <= {5{v_p9_we_pl[1]}};
-			b_we_pl2_q  <= {5{v_p9_we_pl[2]}};
-			b_we_pl3_q  <= {5{v_p9_we_pl[3]}};
-
-			v_p     <= {v_p[13:0], st == S_RUN};
-			v_p13_a <= v_p[14]; v_p13_b <= v_p[14]; v_p13_c <= v_p[14];
-			v_p9_we_off <= {4{v_p13_a}};
-			v_p9_we_pl  <= {4{v_p13_a}};
-			v_p9_wa_off <= {4{v_p13_b}};
-			v_p9_wa_pl  <= {4{v_p13_b}};
-			v_p9_wd_off <= {4{v_p13_c}};
-			v_p9_wd_pl  <= {4{v_p13_c}};
-			v_p9_acc    <= {4{v_p13_a}};
-			v_p9_drain  <= v_p13_b;
-			if (ce_lf[4]) r_fmt[15:0]  <= cs_fmt_vld_lo  ? r_fmt_raw[15:0]  : 16'd0;
-			if (ce_lf[5]) r_fmt[20:16] <= cs_fmt_vld_hi  ? r_fmt_raw[20:16] : 5'd0;
-
-			cs_vld_clr_lo0 <= lo;
-			cs_vld_clr_lo1 <= lo;
-			cs_vld_clr_hi0 <= lo;
-			cs_vld_clr_hi1 <= lo;
-
-			case (st)
-			S_IDLE: if (idle_load_w) begin
-				cs_0_lo <= lo; cs_0_hi <= lo;
-				cs_bram_0 <= lo; cs_bram_1 <= lo;
-				st <= S_LOAD;
-			end
-			S_LOAD: begin
-				cs_1_lo <= cs_0_lo; cs_1_hi <= cs_0_hi;
-				cs_2_lo <= cs_0_lo; cs_2_hi <= cs_0_hi;
-				cs_3_lo <= cs_0_lo; cs_3_hi <= cs_0_hi;
-				cs_vld_off_lo0 <= cs_0_lo; cs_vld_off_lo1 <= cs_0_lo;
-				cs_vld_off_hi0 <= cs_0_hi; cs_vld_off_hi1 <= cs_0_hi;
-				cs_waddr_off_01 <= cs_0_lo; cs_waddr_off_23 <= cs_0_hi;
-				cs_waddr_pl_01  <= cs_0_lo; cs_waddr_pl_23  <= cs_0_hi;
-				cl <= 4'd0;
-				cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
-				cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
-				cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
-				st <= S_LOAD_WAIT;
-			end
-			S_LOAD_WAIT: begin
-				st <= S_LOAD_FMT;
-			end
-			S_LOAD_FMT:  st <= S_LOAD_B;
-			S_LOAD_B:    st <= S_RUN;
-			S_RUN: begin
-				cl <= cl1;
-				cl_ws_r[0] <= cl1; cl_ws_r[1] <= cl1;
-				cl_hs_r[0] <= cl1; cl_hs_r[1] <= cl1;
-				cl_dsh_r[0] <= cl1; cl_dsh_r[1] <= cl1;
-				if (cl == 4'd12)
-					st <= S_DRAIN;
-			end
-			S_DRAIN: begin
-				if (done_next_w)
-					st <= S_DONE;
-			end
-			S_DONE: st <= S_IDLE;
-			default: st <= S_IDLE;
-			endcase
+		end
+	end
+	always @(posedge clk or posedge r_rst_c2[8]) begin
+		if (r_rst_c2[8]) begin
+			b_we_pl2_q <= 5'd0; b_we_pl3_q <= 5'd0;
+		end else begin
+			b_we_pl2_q <= {5{v_p9_we_pl[2]}};
+			b_we_pl3_q <= {5{v_p9_we_pl[3]}};
 		end
 	end
 
 	wire [67:0] fmt_info_w = atg_fmt_info(r_fmt_raw[7:0]);
 	wire [22:0] fmt_feat_w = atg_fmt_feat(r_fmt_raw[7:0], 1'b1, 1'b1);
+	integer pi;
 	always @(posedge clk) begin
 		wslot_b_base    <= wslot_d_a0;
+		wslot_b_base_hi <= wslot_d_a0;
 		wslot_b_size    <= wslot_d_a0;
 		wslot_b_img     <= wslot_d_a0;
 		wslot_b_str     <= wslot_d_a0;
@@ -900,11 +1113,7 @@ module atg_tu_desc (
 		wdata_q_b <= st_wdata;
 
 		rd_base_q <= bram_base_rdata;
-		rd_slot_d1_bhi <= rd_slot_bram0;
-		rd_base_hi_q <= base_hi_mem[rd_slot_d1_bhi];
-		/* base_hi data: qualified by base_hi_vld (no reset) */
-		if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI))
-			base_hi_mem[wslot_d_a0] <= st_wdata;
+		rd_base_hi_q <= bram_base_hi_rdata;
 		rd_size_q <= bram_size_rdata;
 		rd_img_q  <= bram_img_rdata;
 		rd_str_q  <= bram_str_rdata;
@@ -1095,7 +1304,7 @@ module atg_tu_desc (
 	assign rd_fmt    = {rd_fmt_vld_d2_2 ? rd_fmt_q[20:14] : 7'd0, rd_fmt_vld_d2_1 ? rd_fmt_q[13:7] : 7'd0, rd_fmt_vld_d2_0 ? rd_fmt_q[6:0] : 7'd0};
 	assign rd_row    = rd_row_vld_d2 ? rd_row_q : 2'd0;
 
-	wire unused_ok = &{1'b0, s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
+	wire unused_ok = &{1'b0,
 		pd_lo1_m_w[14:11], pd_lo1_h_w[12:5], pd_lo2_l_w[13:8], pd_lo2_m_w[9:2],
 		t_add_nc, wrh_add_nc, u_pd_add_nc, r_cp_hi[31:24], r_cp_hi[5:0],
 		ws_lo_full[10:8], hs_lo_full[10:8], dsh_lo_full[10:8],

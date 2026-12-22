@@ -16,7 +16,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module atg_rop_f2unorm #(
 	parameter integer W_CONST = 10
 ) (
@@ -69,7 +68,9 @@ module atg_rop_f2unorm #(
 	end
 	endgenerate
 	wire p_bo12 = p_lt6[1] | (p_eq6[1] & p_lt6[0]);
-	wire p_bo24 = p_lt6[3] | (p_eq6[3] & p_lt6[2]) | (p_eq6[3] & p_eq6[2] & p_bo12);
+	wire p_g12_32 = p_lt6[3] | (p_eq6[3] & p_lt6[2]);
+	wire p_eq12_32 = p_eq6[3] & p_eq6[2];
+	wire p_bo24 = p_g12_32 | (p_eq12_32 & p_bo12);
 	wire p_bo30 = p_bo30_0 | (p_bo24 & (pw[29:24] == m_padded[29:24]));
 	assign p_s1[23:12] = p_bo12 ? p_mid1 : p_mid0;
 	assign p_s1[29:24] = p_bo24 ? p_h0_1 : p_h0_0;
