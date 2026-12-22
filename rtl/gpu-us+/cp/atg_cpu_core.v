@@ -566,17 +566,17 @@ module atg_cpu_core #(
 				localparam integer PR1 = SH_BASE + g_shj + 8;
 				localparam integer PR2 = SH_BASE + g_shj + 16;
 				localparam integer PR3 = SH_BASE + g_shj + 24;
-				wire l0 = (PL0 >= 0 && PL0 < 32) ? alu_a_r[PL0] : 1'b0;
-				wire l1 = (PL1 >= 0 && PL1 < 32) ? alu_a_r[PL1] : 1'b0;
-				wire l2 = (PL2 >= 0 && PL2 < 32) ? alu_a_r[PL2] : 1'b0;
-				wire l3 = (PL3 >= 0 && PL3 < 32) ? alu_a_r[PL3] : 1'b0;
+				wire l0 = (PL0 >= 0 && PL0 < 32) ? alu_a_r[(PL0 >= 0 && PL0 < 32) ? PL0 : 0] : 1'b0;
+				wire l1 = (PL1 >= 0 && PL1 < 32) ? alu_a_r[(PL1 >= 0 && PL1 < 32) ? PL1 : 0] : 1'b0;
+				wire l2 = (PL2 >= 0 && PL2 < 32) ? alu_a_r[(PL2 >= 0 && PL2 < 32) ? PL2 : 0] : 1'b0;
+				wire l3 = (PL3 >= 0 && PL3 < 32) ? alu_a_r[(PL3 >= 0 && PL3 < 32) ? PL3 : 0] : 1'b0;
 				assign tl_w[g_shj] = (sh_l_r[g_shb][4:3] == 2'd0) ? l0 :
 					(sh_l_r[g_shb][4:3] == 2'd1) ? l1 :
 					(sh_l_r[g_shb][4:3] == 2'd2) ? l2 : l3;
-				wire r0 = (PR0 < 32) ? alu_a_r[PR0] : sh_rfill_r[g_shb];
-				wire r1 = (PR1 < 32) ? alu_a_r[PR1] : sh_rfill_r[g_shb];
-				wire r2 = (PR2 < 32) ? alu_a_r[PR2] : sh_rfill_r[g_shb];
-				wire r3 = (PR3 < 32) ? alu_a_r[PR3] : sh_rfill_r[g_shb];
+				wire r0 = (PR0 < 32) ? alu_a_r[(PR0 < 32) ? PR0 : 0] : sh_rfill_r[g_shb];
+				wire r1 = (PR1 < 32) ? alu_a_r[(PR1 < 32) ? PR1 : 0] : sh_rfill_r[g_shb];
+				wire r2 = (PR2 < 32) ? alu_a_r[(PR2 < 32) ? PR2 : 0] : sh_rfill_r[g_shb];
+				wire r3 = (PR3 < 32) ? alu_a_r[(PR3 < 32) ? PR3 : 0] : sh_rfill_r[g_shb];
 				wire [1:0] sr_hi = (g_shb == 0 && g_shj >= 6) ? sh_r0_hi_r[4:3] : sh_r_r[g_shb][4:3];
 				assign tr_w[g_shj] = (sr_hi == 2'd0) ? r0 :
 					(sr_hi == 2'd1) ? r1 :

@@ -69,8 +69,13 @@ module atg_cpu_mem_tb;
 			i_en = 1'b0;
 			d_en = 1'b0;
 			x_en = 1'b0;
-			if (i_rdata !== mi[i] || d_rdata !== md[i % DWORDS] || x_rdata !== md[(i + 5) % DWORDS]) begin
-				$display("FAIL init %0d: %h %h %h", i, i_rdata, d_rdata, x_rdata);
+			if (x_rdata !== md[(i + 5) % DWORDS]) begin
+				$display("FAIL init_x %0d: %h", i, x_rdata);
+				errors = errors + 1;
+			end
+			@(negedge clk);
+			if (i_rdata !== mi[i] || d_rdata !== md[i % DWORDS]) begin
+				$display("FAIL init %0d: %h %h", i, i_rdata, d_rdata);
 				errors = errors + 1;
 			end
 		end
@@ -81,43 +86,49 @@ module atg_cpu_mem_tb;
 		want_i = 32'hx;
 		want_d = 32'hx;
 		want_x = 32'hx;
-		for (k = 0; k < 4000; k = k + 1) begin
-			@(negedge clk);
-			/* Outputs of the previous cycle's reads (held if no read). */
-			if (want_i !== 32'hx && i_rdata !== want_i) begin
-				$display("FAIL fetch %h want %h", i_rdata, want_i);
-				errors = errors + 1;
-			end
-			if (want_d !== 32'hx && d_rdata !== want_d) begin
-				$display("FAIL data %h want %h", d_rdata, want_d);
-				errors = errors + 1;
-			end
-			if (want_x !== 32'hx && x_rdata !== want_x) begin
-				$display("FAIL dma %h want %h", x_rdata, want_x);
-				errors = errors + 1;
-			end
-			i_en = $random(seed);
-			i_addr = {$random(seed)} & 32'hFFFF_FFFC;	/* wraps */
-			d_en = $random(seed);
-			d_we = $random(seed);
-			d_addr = {$random(seed)} & 32'hFFFF_FFFC;
-			d_wdata = $random(seed);
-			x_en = $random(seed);
-			x_we = $random(seed);
-			x_imem = $random(seed);
-			x_addr = {$random(seed)} & 32'hFFFF_FFFC;
-			/* The DMA never writes the word the data port uses in the same cycle. */
-			if (!x_imem && (x_addr[6:2] == d_addr[6:2]))
-				x_addr = x_addr ^ 32'h4;
-			/* Nor IMEM words being fetched in the same cycle. */
-			if (x_imem && (x_addr[7:2] == i_addr[7:2]))
-				x_addr = x_addr ^ 32'h4;
-			x_wdata = $random(seed);
-			/* Model: read-first, then write. */
-			if (i_en)
-				want_i = mi[i_addr[7:2]];
-			if (d_en) begin
-				want_d = md[d_addr[6:2]];
+		begin : blk_rand
+			reg [31:0] pend_i, pend_d;
+			pend_i = 32'hx;
+			pend_d = 32'hx;
+			for (k = 0; k < 4000; k = k + 1) begin
+				@(negedge clk);
+				/* Outputs of port A (2-cycle) and port B (1-cycle). */
+				if (want_i !== 32'hx && i_rdata !== want_i) begin
+					$display("FAIL fetch %h want %h", i_rdata, want_i);
+					errors = errors + 1;
+				end
+				if (want_d !== 32'hx && d_rdata !== want_d) begin
+					$display("FAIL data %h want %h", d_rdata, want_d);
+					errors = errors + 1;
+				end
+				if (want_x !== 32'hx && x_rdata !== want_x) begin
+					$display("FAIL dma %h want %h", x_rdata, want_x);
+					errors = errors + 1;
+				end
+				want_i = pend_i;
+				want_d = pend_d;
+				i_en = $random(seed);
+				i_addr = {$random(seed)} & 32'hFFFF_FFFC;	/* wraps */
+				d_en = $random(seed);
+				d_we = $random(seed);
+				d_addr = {$random(seed)} & 32'hFFFF_FFFC;
+				d_wdata = $random(seed);
+				x_en = $random(seed);
+				x_we = $random(seed);
+				x_imem = $random(seed);
+				x_addr = {$random(seed)} & 32'hFFFF_FFFC;
+				/* The DMA never writes the word the data port uses in the same cycle. */
+				if (!x_imem && (x_addr[6:2] == d_addr[6:2]))
+					x_addr = x_addr ^ 32'h4;
+				/* Nor IMEM words being fetched in the same cycle. */
+				if (x_imem && (x_addr[7:2] == i_addr[7:2]))
+					x_addr = x_addr ^ 32'h4;
+				x_wdata = $random(seed);
+				/* Model: read-first, then write. */
+				if (i_en)
+					pend_i = mi[i_addr[7:2]];
+				if (d_en) begin
+					pend_d = md[d_addr[6:2]];
 				if (d_we[0]) md[d_addr[6:2]][7:0] = d_wdata[7:0];
 				if (d_we[1]) md[d_addr[6:2]][15:8] = d_wdata[15:8];
 				if (d_we[2]) md[d_addr[6:2]][23:16] = d_wdata[23:16];
@@ -134,6 +145,7 @@ module atg_cpu_mem_tb;
 						md[x_addr[6:2]] = x_wdata;
 				end
 			end
+		end
 		end
 		if (errors == e0)
 			$display("PASS atg_cpu_mem.ports");
