@@ -106,6 +106,16 @@ pub struct FabricXbarStepOut {
     fault_1h: u4,                       // One-hot unmapped-address fault mask
 }
 
+//
+// AMBA NoC (AMB) 2-to-1 Mux State Structure
+//
+
+// Pending client-1 request state held when client 0 wins fixed-priority arbitration.
+pub struct AmbNocMuxState {
+    pending1_valid: bool,               // True if a client-1 AmbReq is buffered
+    pending1_req: gpu_types::AmbReq,    // Buffered client-1 AmbReq
+}
+
 // ============================================================================
 // Functions
 // ============================================================================
@@ -262,6 +272,16 @@ pub fn extract_master_tag(routed_tag: u8) -> (u2, u8) {
     let master_id = routed_tag[6:8];
     let orig_tag = routed_tag & u8:0x3F;
     (master_id, orig_tag)
+}
+
+// Inject 1-bit client ID into MSB [7] of 8-bit AMB tag (am_amb_mux N=2 convention).
+pub fn inject_amb_tag(orig_tag: u8, client_id: u1) -> u8 {
+    ((client_id as u8) << u8:7) | (orig_tag & u8:0x7F)
+}
+
+// Extract 1-bit client ID and restore lower 7-bit AMB tag.
+pub fn extract_amb_tag(routed_tag: u8) -> (u1, u8) {
+    (routed_tag[7:8], routed_tag & u8:0x7F)
 }
 
 // Route a single beat through tag injection.
@@ -475,6 +495,70 @@ pub proc FabricXbarProc {
     }
 }
 
+//
+// AmbNocMuxProc (2-to-1 AMBA NoC Mux, rtl/library/bus/am_amb_mux.v)
+//
+
+// Merge 2 AMBA NoC client ports into 1 upstream port with fixed-priority arbitration.
+pub proc AmbNocMuxProc {
+    c0_req_r: chan<gpu_types::AmbReq> in;
+    c1_req_r: chan<gpu_types::AmbReq> in;
+    up_req_s: chan<gpu_types::AmbReq> out;
+    up_rsp_r: chan<gpu_types::AmbRsp> in;
+    c0_rsp_s: chan<gpu_types::AmbRsp> out;
+    c1_rsp_s: chan<gpu_types::AmbRsp> out;
+
+    config(
+        c0_req_r: chan<gpu_types::AmbReq> in,
+        c1_req_r: chan<gpu_types::AmbReq> in,
+        up_req_s: chan<gpu_types::AmbReq> out,
+        up_rsp_r: chan<gpu_types::AmbRsp> in,
+        c0_rsp_s: chan<gpu_types::AmbRsp> out,
+        c1_rsp_s: chan<gpu_types::AmbRsp> out,
+    ) {
+        (c0_req_r, c1_req_r, up_req_s, up_rsp_r, c0_rsp_s, c1_rsp_s)
+    }
+
+    init {
+        AmbNocMuxState {
+            pending1_valid: false,
+            pending1_req: gpu_types::zero_amb_req(),
+        }
+    }
+
+    next(state: AmbNocMuxState) {
+        let (tok0, c0_req, c0_v) = recv_non_blocking(join(), c0_req_r, gpu_types::zero_amb_req());
+        let (tok1, c1_req, c1_v) = if !state.pending1_valid {
+            recv_non_blocking(join(), c1_req_r, gpu_types::zero_amb_req())
+        } else {
+            (join(), state.pending1_req, true)
+        };
+
+        let send_req_v = c0_v || c1_v;
+        let win_req = if c0_v { c0_req } else { c1_req };
+        let win_id = if c0_v { u1:0 } else { u1:1 };
+        let out_req = gpu_types::AmbReq {
+            tag: inject_amb_tag(win_req.tag, win_id),
+            ..win_req
+        };
+        send_if(join(tok0, tok1), up_req_s, send_req_v, out_req);
+
+        let next_p1_v = c0_v && c1_v;
+        let next_p1_req = if next_p1_v { c1_req } else { gpu_types::zero_amb_req() };
+
+        let (tok_rsp, up_rsp, rsp_v) = recv_non_blocking(join(), up_rsp_r, gpu_types::zero_amb_rsp());
+        let (rsp_cid, orig_tag) = extract_amb_tag(up_rsp.tag);
+        let out_rsp = gpu_types::AmbRsp { tag: orig_tag, ..up_rsp };
+        send_if(tok_rsp, c0_rsp_s, rsp_v && (rsp_cid == u1:0), out_rsp);
+        send_if(tok_rsp, c1_rsp_s, rsp_v && (rsp_cid == u1:1), out_rsp);
+
+        AmbNocMuxState {
+            pending1_valid: next_p1_v,
+            pending1_req: next_p1_req,
+        }
+    }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -634,6 +718,67 @@ proc test_fabric_xbar_proc {
         assert_eq(out3.s0_beat.valid, true);
         assert_eq(out3.s0_beat.tag, inject_master_tag(u8:0x09, u2:1));
         assert_eq(out3.fault_1h, u4:0b1000);
+
+        send(tok, terminator, true);
+    }
+}
+
+#[test_proc]
+proc test_amb_noc_mux_proc {
+    terminator: chan<bool> out;
+    c0_req_s: chan<gpu_types::AmbReq> out;
+    c1_req_s: chan<gpu_types::AmbReq> out;
+    up_req_r: chan<gpu_types::AmbReq> in;
+    up_rsp_s: chan<gpu_types::AmbRsp> out;
+    c0_rsp_r: chan<gpu_types::AmbRsp> in;
+    c1_rsp_r: chan<gpu_types::AmbRsp> in;
+
+    config(terminator: chan<bool> out) {
+        let (c0_req_s, c0_req_r) = chan<gpu_types::AmbReq>("c0_req");
+        let (c1_req_s, c1_req_r) = chan<gpu_types::AmbReq>("c1_req");
+        let (up_req_s, up_req_r) = chan<gpu_types::AmbReq>("up_req");
+        let (up_rsp_s, up_rsp_r) = chan<gpu_types::AmbRsp>("up_rsp");
+        let (c0_rsp_s, c0_rsp_r) = chan<gpu_types::AmbRsp>("c0_rsp");
+        let (c1_rsp_s, c1_rsp_r) = chan<gpu_types::AmbRsp>("c1_rsp");
+        spawn AmbNocMuxProc(c0_req_r, c1_req_r, up_req_s, up_rsp_r, c0_rsp_s, c1_rsp_s);
+        (terminator, c0_req_s, c1_req_s, up_req_r, up_rsp_s, c0_rsp_r, c1_rsp_r)
+    }
+
+    init { () }
+
+    next(_: ()) {
+        let req0 = gpu_types::AmbReq {
+            write: true, line: u27:0x100, be: u32:0xFFFF_FFFF,
+            wdata: u32[8]:[u32:0xAAAA_BBBB, ...], tag: u8:0x12, chk: false,
+        };
+        let req1 = gpu_types::AmbReq {
+            write: false, line: u27:0x200, be: u32:0,
+            wdata: u32[8]:[u32:0, ...], tag: u8:0x34, chk: true,
+        };
+        // Send both c0 and c1; c0 wins first, c1 arrives next
+        let tok0 = send(join(), c0_req_s, req0);
+        let tok1 = send(join(), c1_req_s, req1);
+        let (tok, up0) = recv(join(tok0, tok1), up_req_r);
+        assert_eq(up0.line, u27:0x100);
+        assert_eq(up0.tag, u8:0x12);
+        let (tok, up1) = recv(tok, up_req_r);
+        assert_eq(up1.line, u27:0x200);
+        assert_eq(up1.tag, u8:0xB4);
+
+        // Route responses back to c0 and c1
+        let tok = send(tok, up_rsp_s, gpu_types::AmbRsp {
+            write: true, tag: up0.tag, rdata: u32[8]:[u32:0, ...], error: false,
+        });
+        let (tok, r0) = recv(tok, c0_rsp_r);
+        assert_eq(r0.tag, u8:0x12);
+        assert_eq(r0.write, true);
+
+        let tok = send(tok, up_rsp_s, gpu_types::AmbRsp {
+            write: false, tag: up1.tag, rdata: u32[8]:[u32:0x5555_6666, ...], error: false,
+        });
+        let (tok, r1) = recv(tok, c1_rsp_r);
+        assert_eq(r1.tag, u8:0x34);
+        assert_eq(r1.rdata[0], u32:0x5555_6666);
 
         send(tok, terminator, true);
     }

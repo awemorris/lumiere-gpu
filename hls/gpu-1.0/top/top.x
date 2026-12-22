@@ -390,65 +390,43 @@ pub proc GpuTopCtrlProc {
 }
 
 //
-// Top-Level BLT <-> NoC/MC Integration (const if + chan + spawn)
+// Top-Level BLT <-> AMBA NoC/MC Integration (const if + chan + spawn)
 //
 
-// Bridge blt::BltMemReq/BltMemRsp onto mc::McArbiterProc (client 4 = BLT).
-proc BltMcNocBridgeProc {
-    blt_mem_req_r: chan<blt::BltMemReq> in;
-    blt_mem_rsp_s: chan<blt::BltMemRsp> out;
-    mc_in_s: chan<mc::McReq> out;
-    mc_out_r: chan<mc::McGrant> in;
+// Idle client tie-off proc for unused AmbNocMuxProc client port.
+proc AmbIdleClientProc {
+    req_s: chan<gpu_types::AmbReq> out;
+    rsp_r: chan<gpu_types::AmbRsp> in;
 
-    config(
-        blt_mem_req_r: chan<blt::BltMemReq> in,
-        blt_mem_rsp_s: chan<blt::BltMemRsp> out,
-        mc_in_s: chan<mc::McReq> out,
-        mc_out_r: chan<mc::McGrant> in
-    ) {
-        (blt_mem_req_r, blt_mem_rsp_s, mc_in_s, mc_out_r)
+    config(req_s: chan<gpu_types::AmbReq> out, rsp_r: chan<gpu_types::AmbRsp> in) {
+        (req_s, rsp_r)
     }
 
     init { () }
 
-    next(state: ()) {
-        let (tok, mreq) = recv(join(), blt_mem_req_r);
-        let tok = send(tok, mc_in_s, mc::McReq {
-            req_valid: u8:0b0001_0000,  // Client 4 = BLT
-            high_mask: u8:0,
-            dc_urgent: false,
-            dc_panic: false,
-            write: mreq.write,
-            addr: mreq.addr,
-            tag: u8:0,
-            aperture_base: u32:0x0000_0000,
-            aperture_limit: u32:0x1000_0000,
-            local_base: u32:0x0000_0000,
-            local_bytes: u32:0x1000_0000,
-        });
-        let (tok, mgrant) = recv(tok, mc_out_r);
-        let granted = mgrant.valid && !mgrant.fault && (mgrant.client == u3:4);
-        send(tok, blt_mem_rsp_s, blt::BltMemRsp {
-            ok: granted,
-            rdata: if mreq.write { mreq.wdata } else { [u32:0, u32:0, u32:0, u32:0] },
-        });
+    next(_: ()) {
+        send_if(join(), req_s, false, gpu_types::zero_amb_req());
+        let (_, _, _) = recv_non_blocking(join(), rsp_r, gpu_types::zero_amb_rsp());
     }
 }
 
-// Top-level BLT-to-MC NoC integration proc (conditionally spawns BLT/MC pipeline).
+// Top-level BLT-to-MC AMBA NoC integration proc (conditionally spawns BLT/Mux/MC pipeline).
 pub proc GpuTopBltNocProc {
     blt_cmd_r: chan<blt::BltCmd> in;
     blt_rsp_s: chan<blt::BltRsp> out;
 
     config(blt_cmd_r: chan<blt::BltCmd> in, blt_rsp_s: chan<blt::BltRsp> out) {
         const if (ENABLE_BLT) {
-            let (mem_req_s, mem_req_r) = chan<blt::BltMemReq>("blt_mem_req");
-            let (mem_rsp_s, mem_rsp_r) = chan<blt::BltMemRsp>("blt_mem_rsp");
-            let (mc_in_s, mc_in_r) = chan<mc::McReq>("blt_mc_in");
-            let (mc_out_s, mc_out_r) = chan<mc::McGrant>("blt_mc_out");
-            spawn blt::BltNocProc(blt_cmd_r, blt_rsp_s, mem_req_s, mem_rsp_r);
-            spawn BltMcNocBridgeProc(mem_req_r, mem_rsp_s, mc_in_s, mc_out_r);
-            spawn mc::McArbiterProc(mc_in_r, mc_out_s);
+            let (blt_req_s, blt_req_r) = chan<gpu_types::AmbReq, u32:1>("blt_amb_req");
+            let (blt_rsp_s_ch, blt_rsp_r_ch) = chan<gpu_types::AmbRsp, u32:1>("blt_amb_rsp");
+            let (idle_req_s, idle_req_r) = chan<gpu_types::AmbReq, u32:1>("idle_amb_req");
+            let (idle_rsp_s, idle_rsp_r) = chan<gpu_types::AmbRsp, u32:1>("idle_amb_rsp");
+            let (mc_req_s, mc_req_r) = chan<gpu_types::AmbReq, u32:1>("mc_amb_req");
+            let (mc_rsp_s, mc_rsp_r) = chan<gpu_types::AmbRsp, u32:1>("mc_amb_rsp");
+            spawn blt::BltNocProc(blt_cmd_r, blt_rsp_s, blt_req_s, blt_rsp_r_ch);
+            spawn AmbIdleClientProc(idle_req_s, idle_rsp_r);
+            spawn fabric::AmbNocMuxProc(blt_req_r, idle_req_r, mc_req_s, mc_rsp_r, blt_rsp_s_ch, idle_rsp_s);
+            spawn mc::McAmbNocProc(mc_req_r, mc_rsp_s);
         } else {
             ()
         };

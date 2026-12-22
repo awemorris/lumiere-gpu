@@ -266,6 +266,57 @@ pub proc McArbiterProc {
     }
 }
 
+//
+// McAmbNocProc (AMBA NoC-facing Memory Controller proc)
+//
+
+// Stateful MC proc accepting AmbReq, running arbitrate_mc + aperture check, and emitting AmbRsp.
+pub proc McAmbNocProc {
+    amb_req_r: chan<gpu_types::AmbReq> in;
+    amb_rsp_s: chan<gpu_types::AmbRsp> out;
+
+    config(amb_req_r: chan<gpu_types::AmbReq> in, amb_rsp_s: chan<gpu_types::AmbRsp> out) {
+        (amb_req_r, amb_rsp_s)
+    }
+
+    init {
+        McArbiterState {
+            rr_ptr: u3:7,
+            grant_count: u32:0,
+            fault_count: u32:0,
+        }
+    }
+
+    next(state: McArbiterState) {
+        let (tok, req) = recv(join(), amb_req_r);
+        let arb_in = McArbiterIn {
+            req_valid: u8:0b0001_0000,
+            high_mask: u8:0b1000_0001,
+            dc_urgent: false,
+            dc_panic: false,
+            quiesce: false,
+            quiesce_exempt: u8:0b1000_0001,
+        };
+        let arb = arbitrate_mc(arb_in, state.rr_ptr);
+        let addr = gpu_types::amb_line_to_addr(req.line);
+        let in_aper = aperture_check(addr, u32:0x0000_0000, u32:0x1000_0000);
+        let fault = arb.grant_valid && !in_aper;
+
+        send(tok, amb_rsp_s, gpu_types::AmbRsp {
+            write: req.write,
+            tag: req.tag,
+            rdata: if req.write { req.wdata } else { u32[8]:[u32:0, ...] },
+            error: !arb.grant_valid || fault,
+        });
+
+        McArbiterState {
+            rr_ptr: arb.next_rr_ptr,
+            grant_count: if arb.grant_valid && !fault { state.grant_count + u32:1 } else { state.grant_count },
+            fault_count: if fault { state.fault_count + u32:1 } else { state.fault_count },
+        }
+    }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -390,6 +441,53 @@ proc test_mc_arbiter_proc {
         assert_eq(g2.client, u3:2);
         assert_eq(g2.axi_id, u1:1);
         assert_eq(g2.fault, true);
+
+        send(tok, terminator, true);
+    }
+}
+
+#[test_proc]
+proc test_mc_amb_noc_proc {
+    terminator: chan<bool> out;
+    req_s: chan<gpu_types::AmbReq> out;
+    rsp_r: chan<gpu_types::AmbRsp> in;
+
+    config(terminator: chan<bool> out) {
+        let (req_s, req_r) = chan<gpu_types::AmbReq>("amb_req");
+        let (rsp_s, rsp_r) = chan<gpu_types::AmbRsp>("amb_rsp");
+        spawn McAmbNocProc(req_r, rsp_s);
+        (terminator, req_s, rsp_r)
+    }
+
+    init { () }
+
+    next(_: ()) {
+        let tok = send(join(), req_s, gpu_types::AmbReq {
+            write: true,
+            line: gpu_types::amb_addr_to_line(u32:0x0000_2080),
+            be: u32:0xFFFF_FFFF,
+            wdata: u32[8]:[u32:0xDEAD_BEEF, ...],
+            tag: u8:0x07,
+            chk: false,
+        });
+        let (tok, r1) = recv(tok, rsp_r);
+        assert_eq(r1.write, true);
+        assert_eq(r1.tag, u8:0x07);
+        assert_eq(r1.error, false);
+
+        // Out-of-aperture address (>= 0x1000_0000) -> error=true
+        let tok = send(tok, req_s, gpu_types::AmbReq {
+            write: false,
+            line: gpu_types::amb_addr_to_line(u32:0x2000_0000),
+            be: u32:0xFFFF_FFFF,
+            wdata: u32[8]:[u32:0, ...],
+            tag: u8:0x08,
+            chk: false,
+        });
+        let (tok, r2) = recv(tok, rsp_r);
+        assert_eq(r2.write, false);
+        assert_eq(r2.tag, u8:0x08);
+        assert_eq(r2.error, true);
 
         send(tok, terminator, true);
     }

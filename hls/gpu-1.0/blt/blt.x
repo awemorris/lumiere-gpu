@@ -80,20 +80,6 @@ pub struct BltRsp {
     ops_completed: u32,                 // Cumulative completed command counter
 }
 
-// Memory request emitted by BltNocProc onto the GPU NoC / MC interface.
-pub struct BltMemReq {
-    write: bool,                        // True for memory write, false for read
-    addr: u32,                          // Target byte address
-    px_bytes: u5,                       // Beat size in bytes (BLT_PX_*)
-    wdata: u32[4],                      // 128-bit write payload
-}
-
-// Memory response returned from the GPU NoC / MC interface.
-pub struct BltMemRsp {
-    ok: bool,                           // True on normal completion, false on fault
-    rdata: u32[4],                      // 128-bit read payload
-}
-
 // ============================================================================
 // Functions
 // ============================================================================
@@ -146,6 +132,17 @@ pub fn blt_clip_rect(
 // Compute byte address of pixel (x, y) in a 2D surface.
 pub fn blt_2d_addr(base: u32, stride: u32, x: u16, y: u16, px_bytes: u5) -> u32 {
     base + (y as u32) * stride + (x as u32) * (px_bytes as u32)
+}
+
+// Compute 32-bit AMB byte-enable mask for a pixel width and 32B line byte offset.
+pub fn blt_amb_be(px_bytes: u5, byte_offset: u5) -> u32 {
+    let base_mask = match px_bytes {
+        BLT_PX_32B => u32:0x000F,
+        BLT_PX_64B => u32:0x00FF,
+        BLT_PX_128B => u32:0xFFFF,
+        _ => u32:0x000F,
+    };
+    base_mask << (byte_offset as u32)
 }
 
 //
@@ -245,25 +242,25 @@ pub proc BltEngineProc {
 }
 
 //
-// BltNocProc (NoC/MC-connected Blitter engine)
+// BltNocProc (AMBA NoC-connected Blitter engine)
 //
 
-// NoC/MC-connected blitter engine proc (issues BltMemReq/BltMemRsp per valid op).
+// AMBA NoC-connected blitter engine proc (issues AmbReq/AmbRsp per valid op).
 pub proc BltNocProc {
     cmd_r: chan<BltCmd> in;
     rsp_s: chan<BltRsp> out;
-    mem_req_s: chan<BltMemReq> out;
-    mem_rsp_r: chan<BltMemRsp> in;
+    amb_req_s: chan<gpu_types::AmbReq> out;
+    amb_rsp_r: chan<gpu_types::AmbRsp> in;
 
     init { u32:0 }
 
     config(
         cmd_r: chan<BltCmd> in,
         rsp_s: chan<BltRsp> out,
-        mem_req_s: chan<BltMemReq> out,
-        mem_rsp_r: chan<BltMemRsp> in
+        amb_req_s: chan<gpu_types::AmbReq> out,
+        amb_rsp_r: chan<gpu_types::AmbRsp> in
     ) {
-        (cmd_r, rsp_s, mem_req_s, mem_rsp_r)
+        (cmd_r, rsp_s, amb_req_s, amb_rsp_r)
     }
 
     next(ops_completed: u32) {
@@ -285,18 +282,26 @@ pub proc BltNocProc {
         let fill_data = blt_solid_fill_pixel(cmd.fill_color, cmd.px_bytes);
         let resolved_px = blt_resolve_unorm8_4x(cmd.msaa_samples);
 
-        // Emit a NoC memory transaction when the clipped rectangle is valid.
+        // Emit an AMBA NoC transaction when the clipped rectangle is valid.
         let is_read = (cmd.op == BLT_OP_COPY_2D) || (cmd.op == BLT_OP_COPY_3D);
+        let target_addr = if is_read { src_addr } else { dst_addr };
+        let req_tag = (ops_completed[0:7] as u8);
+        let wdata_line = [
+            fill_data[0], fill_data[1], fill_data[2], fill_data[3],
+            fill_data[0], fill_data[1], fill_data[2], fill_data[3],
+        ];
         let (tok, mem_ok) = if rect.valid {
-            let mreq = BltMemReq {
+            let mreq = gpu_types::AmbReq {
                 write: !is_read,
-                addr: if is_read { src_addr } else { dst_addr },
-                px_bytes: cmd.px_bytes,
-                wdata: fill_data,
+                line: gpu_types::amb_addr_to_line(target_addr),
+                be: if is_read { u32:0xFFFF_FFFF } else { blt_amb_be(cmd.px_bytes, target_addr[0:5]) },
+                wdata: wdata_line,
+                tag: req_tag,
+                chk: false,
             };
-            let tok = send(tok, mem_req_s, mreq);
-            let (tok, mrsp) = recv(tok, mem_rsp_r);
-            (tok, mrsp.ok)
+            let tok = send(tok, amb_req_s, mreq);
+            let (tok, mrsp) = recv(tok, amb_rsp_r);
+            (tok, !mrsp.error)
         } else {
             (tok, true)
         };
@@ -389,6 +394,60 @@ proc BltEngineProcTest {
         // dst: 0x20000 + 2*1024 + 2*64 + 8 = 0x20888
         assert_eq(rsp1.dst_addr, u32:0x20888);
         assert_eq(rsp1.resolved_px.r, u8:150);
+        send(tok, terminator, true);
+    }
+}
+
+#[test_proc]
+proc BltNocProcTest {
+    terminator: chan<bool> out;
+    cmd_s: chan<BltCmd> out;
+    rsp_r: chan<BltRsp> in;
+    amb_req_r: chan<gpu_types::AmbReq> in;
+    amb_rsp_s: chan<gpu_types::AmbRsp> out;
+
+    config(terminator: chan<bool> out) {
+        let (cmd_s, cmd_r) = chan<BltCmd>("cmd");
+        let (rsp_s, rsp_r) = chan<BltRsp>("rsp");
+        let (amb_req_s, amb_req_r) = chan<gpu_types::AmbReq>("amb_req");
+        let (amb_rsp_s, amb_rsp_r) = chan<gpu_types::AmbRsp>("amb_rsp");
+        spawn BltNocProc(cmd_r, rsp_s, amb_req_s, amb_rsp_r);
+        (terminator, cmd_s, rsp_r, amb_req_r, amb_rsp_s)
+    }
+
+    init { () }
+
+    next(_: ()) {
+        let px = gpu_types::RgbaU8 { r: u8:10, g: u8:20, b: u8:30, a: u8:255 };
+        let tok = send(join(), cmd_s, BltCmd {
+            op: BLT_OP_FILL,
+            px_bytes: BLT_PX_32B,
+            src_base: u32:0,
+            dst_base: u32:0x2000,
+            src_row_stride: u32:64,
+            dst_row_stride: u32:64,
+            src_slice_stride: u32:0,
+            dst_slice_stride: u32:0,
+            src_x: u16:0, src_y: u16:0, dst_x: u16:4, dst_y: u16:2, z: u16:0,
+            w: u16:8, h: u16:8,
+            clip_min_x: u16:0, clip_min_y: u16:0, clip_max_x: u16:32, clip_max_y: u16:32,
+            fill_color: [u32:0xDEAD_BEEF, u32:0, u32:0, u32:0],
+            msaa_samples: [px, px, px, px],
+        });
+        let (tok, areq) = recv(tok, amb_req_r);
+        // dst_addr = 0x2000 + 2*64 + 4*4 = 0x2090 -> line = 0x104, offset = 0x10 -> be = 0x000F_0000
+        assert_eq(areq.write, true);
+        assert_eq(areq.line, gpu_types::amb_addr_to_line(u32:0x2090));
+        assert_eq(areq.be, u32:0x000F_0000);
+        assert_eq(areq.wdata[0], u32:0xDEAD_BEEF);
+        assert_eq(areq.tag, u8:0);
+
+        let tok = send(tok, amb_rsp_s, gpu_types::AmbRsp {
+            write: true, tag: areq.tag, rdata: u32[8]:[u32:0, ...], error: false,
+        });
+        let (tok, rsp) = recv(tok, rsp_r);
+        assert_eq(rsp.done, true);
+        assert_eq(rsp.dst_addr, u32:0x2090);
         send(tok, terminator, true);
     }
 }

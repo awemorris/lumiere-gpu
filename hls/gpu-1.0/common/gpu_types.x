@@ -144,6 +144,55 @@ pub struct RgbaU16 {
     a: u16,                             // Alpha channel [0, 65535]
 }
 
+//
+// AMBA NoC (AMB) Interface & Flit Structures (am_amb_mux.v, am_amb_to_rt.v)
+//
+
+// AMBA NoC (AMB) client request channel payload.
+pub struct AmbReq {
+    write: bool,                        // True for write, false for read
+    line: u27,                          // 32-byte aligned line address (addr[5:32])
+    be: u32,                            // 32-bit byte enable mask
+    wdata: u32[8],                      // 256-bit (32-byte) write line payload
+    tag: u8,                            // 8-bit transaction tag
+    chk: bool,                          // Session protection check enable
+}
+
+// AMBA NoC (AMB) client response channel payload.
+pub struct AmbRsp {
+    write: bool,                        // True for write response, false for read data
+    tag: u8,                            // 8-bit echoed transaction tag
+    rdata: u32[8],                      // 256-bit (32-byte) read line payload
+    error: bool,                        // True on aperture or protection error
+}
+
+// AMBA NoC tree request header flit.
+pub struct AmbFlitHeader {
+    prio: bool,                         // Priority request flag (PRIO)
+    write: bool,                        // True for write, false for read
+    outside: bool,                      // True if line is outside VRAM window
+    chk: bool,                          // Session protection check enable
+    tag: u8,                            // 8-bit transaction tag
+    client: u8,                         // Client ID (CLIENT)
+    route: u8,                          // Tree router path bits (ROUTE)
+    line: u27,                          // 32-byte aligned line address within window
+    be: u32,                            // 32-bit byte enable mask
+    tbl: bool,                          // Protection table write flag
+    slot: u6,                           // 6-bit protection slot index
+    client_hi: u4,                      // Extended client ID upper bits
+    session: u4,                        // Session ID for protection check
+    exec_type: u2,                      // Execution type
+}
+
+// AMBA NoC tree response flit.
+pub struct AmbFlitRsp {
+    write: bool,                        // True for write response, false for read data
+    error: bool,                        // True on aperture or protection error
+    tag: u8,                            // 8-bit transaction tag
+    route: u8,                          // Tree router return path bits
+    rdata: u32[8],                      // 256-bit (32-byte) read line payload
+}
+
 // ============================================================================
 // Functions
 // ============================================================================
@@ -195,6 +244,42 @@ pub fn atg_depth_pass(cmp_op: u3, a: s33, b: s33, is_nan: bool) -> bool {
     }
 }
 
+//
+// AMBA NoC (AMB) Helpers
+//
+
+// Construct a zeroed/idle AmbReq.
+pub fn zero_amb_req() -> AmbReq {
+    AmbReq {
+        write: false,
+        line: u27:0,
+        be: u32:0,
+        wdata: u32[8]:[u32:0, ...],
+        tag: u8:0,
+        chk: false,
+    }
+}
+
+// Construct a zeroed/idle AmbRsp.
+pub fn zero_amb_rsp() -> AmbRsp {
+    AmbRsp {
+        write: false,
+        tag: u8:0,
+        rdata: u32[8]:[u32:0, ...],
+        error: false,
+    }
+}
+
+// Convert a 32-bit byte address to a 32-byte aligned AMB line address.
+pub fn amb_addr_to_line(addr: u32) -> u27 {
+    addr[5:32]
+}
+
+// Convert a 32-byte aligned AMB line address to a 32-bit byte address.
+pub fn amb_line_to_addr(line: u27) -> u32 {
+    (line as u32) << u32:5
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -230,4 +315,23 @@ fn test_atg_depth_pass() {
     assert_eq(atg_depth_pass(CMP_NOT_EQUAL, s33:10, s33:10, true), true);
     assert_eq(atg_depth_pass(CMP_LESS, s33:10, s33:20, true), false);
     assert_eq(atg_depth_pass(CMP_ALWAYS, s33:10, s33:20, true), true);
+}
+
+#[test]
+fn test_amb_helpers() {
+    let zr = zero_amb_req();
+    assert_eq(zr.write, false);
+    assert_eq(zr.line, u27:0);
+    assert_eq(zr.be, u32:0);
+    assert_eq(zr.tag, u8:0);
+    assert_eq(zr.chk, false);
+
+    let zsp = zero_amb_rsp();
+    assert_eq(zsp.write, false);
+    assert_eq(zsp.tag, u8:0);
+    assert_eq(zsp.error, false);
+
+    let line = amb_addr_to_line(u32:0x8000_1234);
+    assert_eq(line, u27:0x0400_0091);
+    assert_eq(amb_line_to_addr(line), u32:0x8000_1220);
 }
