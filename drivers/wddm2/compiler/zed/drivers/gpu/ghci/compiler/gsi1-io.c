@@ -599,10 +599,16 @@ prepare_attributes(
 		base += components;
 	}
 
-	/* The fetcher writes 60 registers at most. */
-	if (base > GSI1_ABI_ATTRIBUTE_REGISTERS) {
-		error = gsi1_refuse(lowering, ENOTSUP, "the attributes take more than 60 registers");
-		return error;
+	/* The fetcher writes 60 registers at most, bounded by the shader unit's register limit. */
+	{
+		uint32_t limit = GSI1_ABI_ATTRIBUTE_REGISTERS;
+
+		if (lowering->register_limit != 0U && lowering->register_limit < limit)
+			limit = lowering->register_limit;
+		if (base > limit) {
+			error = gsi1_refuse(lowering, ENOTSUP, "the attributes take more than the shader unit registers");
+			return error;
+		}
 	}
 
 	/* Succeeded: the attributes have their registers. */
@@ -1015,7 +1021,9 @@ screen_linear(
 		if (error != 0)
 			return error;
 	}
-	gsi1_emit_transcendental(lowering, GSI1_XU_RCP, reciprocal, sum);
+	error = gsi1_emit_reciprocal(lowering, reciprocal, sum);
+	if (error != 0)
+		return error;
 
 	/* The screen-linear barycentrics, when an input reads them. */
 	if (keep_linear == 0)
@@ -1056,7 +1064,9 @@ point_reciprocal_w(
 
 	/* rcp of the primitive table's word 3 of vertex 0. */
 	emit_lda(lowering, w, GSI1_PT_POSITION(3U), 0U);
-	gsi1_emit_transcendental(lowering, GSI1_XU_RCP, reciprocal, w);
+	error = gsi1_emit_reciprocal(lowering, reciprocal, w);
+	if (error != 0)
+		return error;
 
 	/* Succeeded: 1 / w is in its register. */
 	return 0;

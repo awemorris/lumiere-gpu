@@ -257,8 +257,9 @@
 
 /*
  * The samples of a multisampled image (OpImageQuerySamples), in the reply's
- * first value; its one parameter is zero.  Only a parse with the GHCI
- * features makes it.
+ * first value; its one parameter is zero.  Only a parse with the
+ * DRV_GPU_SPIRV_FEATURE_QUERY_SAMPLES feature (the GHCI, Xe and i915 backends)
+ * makes it.
  */
 #define DRV_GPU_IR_TEXTURE_SAMPLES 11U
 #define DRV_GPU_IR_TEXTURE_GATHER4_COMPARE 16U
@@ -721,6 +722,16 @@ enum drv_gpu_shader_ir_op {
 	 * the GHCI features makes it.
 	 */
 	DRV_GPU_IR_IMAGE_WRITE,
+
+	/*
+	 * dst = the word at byte offset `immediate` plus src[0] (an integer
+	 * value, which may differ from channel to channel) of uniform block
+	 * `location` (an index of the uniform list), read from memory, bit for
+	 * bit; the block's range in the uniform list covers every word it may
+	 * read.  Only a parse with DRV_GPU_SPIRV_FEATURE_INDIRECT_BLOCKS
+	 * emits it.
+	 */
+	DRV_GPU_IR_LOAD_UBO_INDIRECT,
 
 	/* The number of operations above; it is not an operation of its own. */
 	DRV_GPU_IR_OP_COUNT

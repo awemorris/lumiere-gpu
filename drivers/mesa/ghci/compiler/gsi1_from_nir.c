@@ -309,6 +309,93 @@ emit_fp(struct ctx *c, unsigned f7, unsigned f3, uint32_t d, uint32_t a,
 #define RM_RDN 2
 #define RM_RUP 3
 
+#define GSI1_FLOAT_MIN_NORMAL 0x00800000u
+#define GSI1_FLOAT_RCP_LIMIT  0x7e800000u
+#define GSI1_FLOAT_MAX        0x7f7fffffu
+#define GSI1_RCP_GUESS        0x7ef311c7u
+#define GSI1_RSQ_GUESS        0x5f375a86u
+#define GSI1_RCP_STEPS        3u
+#define GSI1_ROOT_STEPS       2u
+#define GSI1_UNIT_WARP_LANES  32u
+
+static void
+emit_reciprocal(struct ctx *c, uint32_t d, uint32_t a)
+{
+   uint32_t mag = new_value(c);
+   uint32_t bound = imm32(c, GSI1_FLOAT_MIN_NORMAL);
+   uint32_t limit = imm32(c, GSI1_FLOAT_RCP_LIMIT);
+   uint32_t rcp_guess = imm32(c, GSI1_RCP_GUESS);
+
+   emit_fp(c, GSI1_F7_FSGNJ, 0, mag, a, a, GSI1_W1_A1 | GSI1_W1_A2);
+   emit_fp(c, GSI1_F7_FMINMAX, 1, mag, mag, bound, 0);
+   emit_fp(c, GSI1_F7_FMINMAX, 0, mag, mag, limit, 0);
+
+   uint32_t guess = new_value(c);
+   emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, guess, rcp_guess, mag);
+   emit_op(c, GSI1_F3_MAX, GSI1_F7_MINMAX, guess, guess, bound);
+
+   for (unsigned step = 0; step < GSI1_RCP_STEPS; step++) {
+      uint32_t err = new_value(c);
+      uint32_t next = new_value(c);
+      emit_r4(c, GSI1_OP_NMSUB, RM_RNE, err, mag, guess, GSI1_ONE, 0);
+      emit_r4(c, GSI1_OP_MADD, RM_RNE, next, guess, err, guess, 0);
+      guess = next;
+   }
+
+   emit_fp(c, GSI1_F7_FSGNJ, 0, d, guess, a, 0);
+}
+
+static void
+emit_root(struct ctx *c, bool inverse, uint32_t d, uint32_t a)
+{
+   uint32_t fmax = imm32(c, GSI1_FLOAT_MAX);
+   uint32_t clamped = new_value(c);
+   emit_fp(c, GSI1_F7_FMINMAX, 0, clamped, a, fmax, 0);
+
+   uint32_t shifted = new_value(c);
+   emit(c, (struct gsi1_instr) {
+      .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM, .funct3 = GSI1_F3_SRL,
+      .dst = shifted, .srcs = { clamped, GSI1_NONE, GSI1_NONE }, .imm = 1,
+   });
+   uint32_t y0 = new_value(c);
+   emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, y0, imm32(c, GSI1_RSQ_GUESS), shifted);
+
+   uint32_t product = new_value(c);
+   uint32_t half = new_value(c);
+   emit_fp(c, GSI1_F7_FMUL, RM_RNE, product, clamped, y0, 0);
+   emit_fp(c, GSI1_F7_FMUL, RM_RNE, half, y0, GSI1_HALF, 0);
+
+   for (unsigned step = 0; step < GSI1_ROOT_STEPS; step++) {
+      uint32_t err = new_value(c);
+      emit_r4(c, GSI1_OP_NMSUB, RM_RNE, err, product, half, GSI1_HALF, 0);
+      if (step + 1u < GSI1_ROOT_STEPS) {
+         uint32_t next_prod = new_value(c);
+         emit_r4(c, GSI1_OP_MADD, RM_RNE, next_prod, product, err, product, 0);
+         product = next_prod;
+      }
+      uint32_t next_half = new_value(c);
+      emit_r4(c, GSI1_OP_MADD, RM_RNE, next_half, half, err, half, 0);
+      half = next_half;
+   }
+
+   uint32_t y = new_value(c);
+   uint32_t xy = new_value(c);
+   emit_fp(c, GSI1_F7_FADD, RM_RNE, y, half, half, 0);
+   emit_fp(c, GSI1_F7_FMUL, RM_RNE, xy, clamped, y, 0);
+
+   if (inverse) {
+      uint32_t err = new_value(c);
+      emit_r4(c, GSI1_OP_NMSUB, RM_RNE, err, xy, y, GSI1_ONE, 0);
+      emit_r4(c, GSI1_OP_MADD, RM_RNE, d, half, err, y, 0);
+   } else {
+      uint32_t err = new_value(c);
+      uint32_t xhalf = new_value(c);
+      emit_r4(c, GSI1_OP_NMSUB, RM_RNE, err, xy, y, GSI1_ONE, 0);
+      emit_fp(c, GSI1_F7_FMUL, RM_RNE, xhalf, clamped, half, 0);
+      emit_r4(c, GSI1_OP_MADD, RM_RNE, d, xhalf, err, xy, 0);
+   }
+}
+
 static void
 emit_not(struct ctx *c, uint32_t d, uint32_t a)
 {
@@ -447,14 +534,42 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
       emit_r4(c, GSI1_OP_MADD, RM_RNE, d, a, b, s3, 0);
       break;
    case nir_op_fsqrt:
-      emit_fp(c, GSI1_F7_FSQRT, RM_RNE, d, a, 0, 0);
+      emit_root(c, false, d, a);
       break;
-   case nir_op_frcp: emit_c3(c, 3, 0, d, a); break;
-   case nir_op_frsq: emit_c3(c, 3, 1, d, a); break;
-   case nir_op_fexp2: emit_c3(c, 3, 2, d, a); break;
-   case nir_op_flog2: emit_c3(c, 3, 3, d, a); break;
-   case nir_op_fsin: emit_c3(c, 3, 4, d, a); break;
-   case nir_op_fcos: emit_c3(c, 3, 5, d, a); break;
+   case nir_op_frcp:
+      emit_reciprocal(c, d, a);
+      break;
+   case nir_op_frsq:
+      emit_root(c, true, d, a);
+      break;
+   case nir_op_fexp2:
+      if (c->o->no_transcendental) {
+         fail(c, "gsi1: exp2 needs the transcendental unit");
+         return;
+      }
+      emit_c3(c, 3, 2, d, a);
+      break;
+   case nir_op_flog2:
+      if (c->o->no_transcendental) {
+         fail(c, "gsi1: log2 needs the transcendental unit");
+         return;
+      }
+      emit_c3(c, 3, 3, d, a);
+      break;
+   case nir_op_fsin:
+      if (c->o->no_transcendental) {
+         fail(c, "gsi1: sin needs the transcendental unit");
+         return;
+      }
+      emit_c3(c, 3, 4, d, a);
+      break;
+   case nir_op_fcos:
+      if (c->o->no_transcendental) {
+         fail(c, "gsi1: cos needs the transcendental unit");
+         return;
+      }
+      emit_c3(c, 3, 5, d, a);
+      break;
    case nir_op_ffract: emit_c3(c, 3, 6, d, a); break;
    case nir_op_ffloor:
       emit_fp(c, GSI1_F7_FROUND, RM_RDN, d, a, GSI1_RS2_FROUND, 0);
@@ -880,7 +995,7 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
             acc = n;
          }
          w_ref = new_value(c);
-         emit_c3(c, GSI1_F3_XU, GSI1_XU_RCP, w_ref, acc);
+         emit_reciprocal(c, w_ref, acc);
       }
       uint32_t ops[4] = { fixed_value(c, GSI1_IN_X), fixed_value(c, GSI1_IN_Y),
                           fixed_value(c, GSI1_IN_Z), w_ref };
@@ -924,7 +1039,82 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
       return;
    }
    case nir_intrinsic_load_local_invocation_id: {
-      uint32_t ops[3] = { GSI1_LIDX, GSI1_LIDY, GSI1_LIDZ };
+      const uint16_t *sz = c->nir->info.workgroup_size;
+      uint32_t sx = sz[0] ? sz[0] : 1u;
+      uint32_t sy = sz[1] ? sz[1] : 1u;
+      uint32_t szz = sz[2] ? sz[2] : 1u;
+      uint32_t ops[3] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
+
+      if (sx > 1u) {
+         if (sy <= 1u && szz <= 1u) {
+            ops[0] = GSI1_LIDN;
+         } else {
+            ops[0] = new_value(c);
+            if ((sx & (sx - 1u)) == 0u)
+               emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, ops[0], GSI1_LIDN,
+                      (int32_t)(sx - 1u), 0);
+            else
+               emit_op(c, GSI1_F3_REMU, GSI1_F7_MULDIV, ops[0], GSI1_LIDN,
+                       imm32(c, sx));
+         }
+      }
+      if (sy > 1u) {
+         if (sx <= 1u && szz <= 1u) {
+            ops[1] = GSI1_LIDN;
+         } else {
+            uint32_t q = GSI1_LIDN;
+            if (sx > 1u) {
+               q = new_value(c);
+               if ((sx & (sx - 1u)) == 0u) {
+                  unsigned shift = 0;
+                  while ((1u << shift) != sx)
+                     shift++;
+                  emit(c, (struct gsi1_instr) {
+                     .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM,
+                     .funct3 = GSI1_F3_SRL, .dst = q,
+                     .srcs = { GSI1_LIDN, GSI1_NONE, GSI1_NONE },
+                     .imm = (int32_t)shift,
+                  });
+               } else {
+                  emit_op(c, GSI1_F3_DIVU, GSI1_F7_MULDIV, q, GSI1_LIDN,
+                          imm32(c, sx));
+               }
+            }
+            if (szz > 1u) {
+               ops[1] = new_value(c);
+               if ((sy & (sy - 1u)) == 0u)
+                  emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, ops[1], q,
+                         (int32_t)(sy - 1u), 0);
+               else
+                  emit_op(c, GSI1_F3_REMU, GSI1_F7_MULDIV, ops[1], q,
+                          imm32(c, sy));
+            } else {
+               ops[1] = q;
+            }
+         }
+      }
+      if (szz > 1u) {
+         if (sx <= 1u && sy <= 1u) {
+            ops[2] = GSI1_LIDN;
+         } else {
+            uint32_t xy = sx * sy;
+            ops[2] = new_value(c);
+            if ((xy & (xy - 1u)) == 0u) {
+               unsigned shift = 0;
+               while ((1u << shift) != xy)
+                  shift++;
+               emit(c, (struct gsi1_instr) {
+                  .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM,
+                  .funct3 = GSI1_F3_SRL, .dst = ops[2],
+                  .srcs = { GSI1_LIDN, GSI1_NONE, GSI1_NONE },
+                  .imm = (int32_t)shift,
+               });
+            } else {
+               emit_op(c, GSI1_F3_DIVU, GSI1_F7_MULDIV, ops[2], GSI1_LIDN,
+                       imm32(c, xy));
+            }
+         }
+      }
       set_operand(c, intr, ops);
       return;
    }
@@ -1551,9 +1741,33 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
    if (nir->info.stage == MESA_SHADER_VERTEX)
       setup_attributes(&c);
    if (nir->info.stage == MESA_SHADER_COMPUTE) {
-      for (unsigned i = 0; i < 3; i++)
+      uint32_t lds = nir->info.shared_size;
+      if (lds != 0u) {
+         uint32_t p2 = 1u;
+         while (p2 < lds && p2 < (1u << 31))
+            p2 <<= 1;
+         lds = p2;
+      }
+      binary->info.lds_bytes = lds;
+      for (unsigned i = 0; i < 3; i++) {
          binary->info.local_size[i] = nir->info.workgroup_size[i];
-      binary->info.lds_bytes = nir->info.shared_size;
+         binary->info.hardware_size[i] = nir->info.workgroup_size[i];
+      }
+      uint64_t inv = (uint64_t)nir->info.workgroup_size[0] *
+                     nir->info.workgroup_size[1] *
+                     nir->info.workgroup_size[2];
+      uint32_t unit = options->unit_lanes;
+      if (lds != 0u && unit > GSI1_UNIT_WARP_LANES && inv > 0u &&
+          inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES)) {
+         uint32_t keep = new_value(&c);
+         emit_i(&c, GSI1_OP_OPIMM, GSI1_F3_SLTU, keep, GSI1_LIDN,
+                (int32_t)inv, 0);
+         emit_exec(&c, EXEC_AND, keep);
+         binary->info.hardware_size[0] =
+            (uint16_t)(unit - GSI1_UNIT_WARP_LANES + 1u);
+         binary->info.hardware_size[1] = 1;
+         binary->info.hardware_size[2] = 1;
+      }
    }
 
    emit_cf_list(&c, &impl->body);

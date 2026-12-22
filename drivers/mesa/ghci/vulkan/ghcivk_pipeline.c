@@ -113,11 +113,14 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    uint32_t reg_word = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_RESIDENT_WARPS);
    uint32_t max_regs = ghci_bits(reg_word, 23, 16);
 
+   uint32_t group_warps = ghci_bits(reg_word, 15, 8);
+
    if (max_regs == 0 || max_regs > GSI1_MAX_REGS)
       max_regs = GSI1_MAX_REGS;
 
    memset(opts, 0, sizeof(*opts));
    opts->max_regs = max_regs;
+   opts->unit_lanes = group_warps * 32u;
    opts->binding_offset = ghcivk_cb_binding_offset;
    opts->binding_offset_data = ctx;
    opts->set_base_const_bytes = GHCIVK_MAX_PUSH_BYTES;
@@ -542,10 +545,12 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
 
    uint32_t cs_regs = cs_bin.info.used_regs ? CLAMP(cs_bin.info.used_regs, 1u, 63u) : 1u;
    pipeline->pso.shader_resource_limits = (cs_regs & 0xFFu) << 16;
+   uint16_t *hw_sz = cs_bin.info.hardware_size[0] ? cs_bin.info.hardware_size
+                                                 : cs_bin.info.local_size;
    pipeline->pso.compute_local_size =
-      ((uint32_t)MAX2(cs_bin.info.local_size[0], 1u) & 0x3FFu) |
-      (((uint32_t)MAX2(cs_bin.info.local_size[1], 1u) & 0x3FFu) << 10) |
-      (((uint32_t)MAX2(cs_bin.info.local_size[2], 1u) & 0x3FFu) << 20);
+      ((uint32_t)MAX2(hw_sz[0], 1u) & 0x3FFu) |
+      (((uint32_t)MAX2(hw_sz[1], 1u) & 0x3FFu) << 10) |
+      (((uint32_t)MAX2(hw_sz[2], 1u) & 0x3FFu) << 20);
    pipeline->pso.compute_lds_and_flags = lds_bytes & 0xFFFFu;
 
    uint8_t *dst = pipeline->bo.bo.map;

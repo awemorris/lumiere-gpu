@@ -83,6 +83,8 @@ struct gsi1_compile_options {
 
    bool has_subgroup;
    bool has_msaa;
+   bool no_transcendental;
+   uint32_t unit_lanes;
 };
 
 struct gsi1_shader_info {
@@ -93,6 +95,7 @@ struct gsi1_shader_info {
    unsigned varying_count;
    /* Compute: PSO dw14 and dw15[15:0]. */
    uint16_t local_size[3];
+   uint16_t hardware_size[3];
    uint32_t lds_bytes;
    /* Fragment: PSO dw15 flags. */
    bool fs_centroid;

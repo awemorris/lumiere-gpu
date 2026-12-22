@@ -589,6 +589,11 @@ gradient_level(
 	int cube;
 	int error;
 
+	/* The level is a log2. */
+	error = gsi1_need_transcendental(lowering, "explicit gradients need log2 of the transcendental unit, which this GPU lacks");
+	if (error != 0)
+		return error;
+
 	/* The image's size at level 0. */
 	error = image_size(lowering, sample, &width, &height, &depth);
 	if (error != 0)
@@ -619,7 +624,9 @@ gradient_level(
 		}
 
 		/* Half the face size over it, for every coordinate. */
-		gsi1_emit_transcendental(lowering, GSI1_XU_RCP, major, major);
+		error = gsi1_emit_reciprocal(lowering, major, major);
+		if (error != 0)
+			return error;
 		gsi1_emit_float(lowering, GSI1_F7_FMUL, GSI1_RM_RNE, major, major, width, 0U);
 		gsi1_emit_float(lowering, GSI1_F7_FMUL, GSI1_RM_RNE, major, major, GSI1_HALF, 0U);
 		scale[0] = major;
@@ -964,7 +971,7 @@ emit_texture(
 	kern_memset(&extra, 0, sizeof(extra));
 	extra.textured = 1;
 	extra.texture = sample->slot;
-	extra.sampler = sample->sampler;
+	extra.sampler = (funct3 == GSI1_F3_TEXF) ? 0U : sample->sampler;
 	extra.offset_u = sample->offset[0];
 	extra.offset_v = sample->offset[1];
 	extra.offset_w = sample->offset[2];
