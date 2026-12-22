@@ -2,7 +2,7 @@ GHCI — GPU Host Controller Interface
 =====================================
 
 ```
-Revision: Version 1.0 Specification Preview 1
+Revision: Version 1.1 Specification Preview 1
 Date:     2026-12-22
 Author:   Awe Morris <awe@noctvm.io>
 License:  Zlib License
@@ -14,7 +14,11 @@ It defines one register layout, one command-ring model, and one set of rules for
 fences, interrupts, faults and reset, so that one operating-system driver can run
 every conforming GPU.
 
-Lumiere GPU (`Vendor LUMI` / `Device ATG1`) serves as the reference implementation of GHCI 1.0.
+GHCI 1.1 (`GHCI_VERSION = 0x00010001`) is a strict binary-compatible superset of
+GHCI 1.0 (`ghci.md`, `0x00010000`) that adds the hardware, command-ring,
+descriptor, and capability specifications required for full Vulkan 1.3
+compliance. Lumiere GPU (`Vendor LUMI` / `Device ATG1`) serves as the reference
+implementation of GHCI 1.0/1.1.
 
 Contents
 --------
@@ -131,13 +135,14 @@ earlier work has completed.
 
 | Part | State |
 | --- | --- |
-| Host control registers, CP states, the ring, fences, interrupts, faults, quiesce and reset, bring-up and timestamping, the display capabilities | Approved (GHCI 1.0) |
+| Host control registers, CP states, the ring, fences, interrupts, faults, quiesce and reset, bring-up and timestamping, the display capabilities | Approved (GHCI 1.0 / 1.1) |
 | Memory model (unified and discrete, the MEM capability), platform and PCIe bindings | Approved |
 | Per-session virtual memory (optional, `CAP_MMU`) | Approved: per-session page tables and fault isolation (16-bit session IDs, up to `MAX_SESSIONS` client sessions) |
 | Physical-range protection table (optional, `CAP_PROT`, only when `CAP_MMU == 0`) | Approved: CP-owned table programmed through `CMD_VM_MAP` / `CMD_VM_UNMAP` (section 11.6) |
-| The command set | Approved: Structured native ring packet architecture (GHCI 1.0 opcodes 0x00, 0x10..0x18, 0x20..0x2E, 0x30..0x37, 0x3C, 0x40..0x46, 0x50..0x57; all other values are reserved) |
-| In-memory pipeline state and descriptors | Approved: 128-byte immutable PSO (`256-byte` extended PSO) and flat descriptors |
-| The standard shader ISA (GSI1) | Approved (section 12) |
+| The command set | Approved: Structured native ring packet architecture (GHCI 1.1 opcodes 0x00, 0x10..0x18, 0x20..0x2F, 0x30..0x38, 0x3C, 0x40..0x46, 0x50..0x57; all other values are reserved) |
+| In-memory pipeline state and descriptors | Approved: 128-byte immutable PSO (`256-byte` extended PSO), 192-byte / `256-byte` extended render pass descriptor, and flat descriptors |
+| The standard shader ISA (GSI1) | Approved (section 12; mandatory `SUBGROUP_BASIC` in GHCI 1.1) |
+| Vulkan 1.3 compliance profile & optional feature mapping | Approved (GHCI 1.1, section 16) |
 
 ### 1.5 Related files
 
@@ -245,7 +250,7 @@ Pipeline State Objects (`GhciPipelineState`) and structured ring commands.
 | Offset | Category | Name | Access | Contents & Control-Path Rationale |
 | --- | :--- | :--- | :---: | :--- |
 | 0x000 | Identification | GHCI_MAGIC | RO | `0x47484349` (`"GHCI"`). Identifies a GHCI device before ring startup. |
-| 0x004 | Identification | GHCI_VERSION | RO | `[31:16]` major (1), `[15:0]` minor (0) -> `0x00010000`. Verifies spec version before ring startup. |
+| 0x004 | Identification | GHCI_VERSION | RO | `[31:16]` major (1), `[15:0]` minor (1 in GHCI 1.1 -> `0x00010001`; 0 in GHCI 1.0 -> `0x00010000`). Verifies spec version before ring startup. |
 | 0x008 | Identification | BOOT_CAPS | RO | Reports CP, MMU, PROT, VA/PA widths, and control-path window presence before ring/MMU startup (§3.2.0). |
 | 0x00C | Reserved | RESERVED_00C | RO | Reserved (reads 0, writes ignored). |
 | 0x010 | Control & Status | STATUS | RO | Execution/quiesce/calibration status (`RUNNING`, `HALTED`, `FAULTED`, `MC_IDLE`, `RING_EMPTY`, `MEM_READY`, `AXI_STUCK`, `QUIESCE`) (§3.3). |
@@ -348,18 +353,46 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
 - `[14]`: Reserved (reads 0 in GHCI 1.0).
 - `[15] CAP_MRT_BLEND`: Independent per-target color blending supported.
 - `[19:16] MAX_MRT`: Maximum simultaneously bound color render targets (1..8).
-  `EXT_CAP_FEATURE[19:16]` is the primary authoritative source for the implemented color attachment count (e.g. 8 on the full configuration and 1 on a minimal configuration, matching `EXT_CAP_FMT0[15:12]` and `FMT_LIMITS[3:0]`).
-- `[27:20] CAP_LDS_SIZE_KB`: Local Data Share capacity in KiB per Shader Unit (8-bit value, 0..255; large workgroup configurations require >= 16 KiB).
+  `EXT_CAP_FEATURE[19:16]` is the primary authoritative source for the implemented color attachment count (e.g. 8 on the full configuration and 1 on a minimal configuration, matching `EXT_CAP_FMT0[15:12]` and `FMT_LIMITS[3:0]`). Under the GHCI 1.1 Vulkan 1.3 compliance profile (`EXT_CAP_FEATURE2[0] CAP_VK13_PROFILE == 1`), `MAX_MRT` MUST be `>= 4`.
+- `[27:20] CAP_LDS_SIZE_KB`: Local Data Share capacity in KiB per Shader Unit (8-bit value, 0..255; large workgroup configurations and the GHCI 1.1 Vulkan 1.3 compliance profile require `>= 16` KiB).
 - `[28] CAP_FP16`: Half-precision 16-bit floating-point arithmetic supported (mirror of `DEVICE_CAPS[6]`).
-- `[29] CAP_SUBGROUP`: Native subgroup shuffle/ballot instructions supported.
+- `[29] CAP_SUBGROUP`: Native extended subgroup shuffle/vote/ballot instructions (`shfl`, `vote.any`, `vote.all`, `ballot`) supported. In GHCI 1.1, `SUBGROUP_BASIC` (`VK_SUBGROUP_FEATURE_BASIC_BIT`, fixed 32-lane warp with operand `102` `lane` and `fence` barrier) is **mandatory** whenever `NUM_SU > 0`, independent of `CAP_SUBGROUP` (§12.1, §12.2, §12.5).
 - `[30] CAP_CLIP_POLY`: Dedicated hardware polygon clipper present. When 1, primitives crossing clip boundaries are subdivided into polygons in hardware. When 0, guard-band bypass clipping is active (primitives crossing behind the camera near plane are culled or handled by software fallback).
 - `[31] CAP_BLT_SCALE`: Hardware 2D blitter scaling and unaligned byte window alignment supported. When 1, `CMD_BLIT` supports arbitrary resolution scaling. When 0, hardware blitter supports 1:1 direct rectangular copies and fills only, and scaling blits are delegated to 3D pipeline draw passes.
+
+**EXT_CAP_FEATURE2 (Capability Block Word 18, GHCI 1.1)**:
+Exposes the GHCI 1.1 Vulkan 1.3 compliance profile bit and optional Vulkan 1.1–1.3 hardware feature flags via `CMD_QUERY_CAPS` Word 18 (`GHCI_CAP_WORD_EXT_CAP_FEATURE2`; reads `0` on GHCI 1.0 devices). Bits `[10..18]` and `[20..22]` are **reserved capability-bit allocations that MUST read `0` in GHCI 1.1** until their shader ISA, descriptor, or format encodings are standardized in a future revision:
+- `[0] CAP_VK13_PROFILE`: `1` = Device conforms to the GHCI 1.1 Vulkan 1.3 mandatory compliance profile (§16.2): guarantees `NUM_SU >= 1`, `CAP_GSI1 == 1`, `CAP_BLT == 1`, `CAP_INDIRECT_DRAW == 1`, `CAP_MSAA == 1`, `CAP_ROP_PACK == 1`, `CAP_TEX_FFILT == 1`, `CAP_SRGB == 1`, `CAP_FFILT_FP16 == 1`, `CAP_TU_BILINEAR == 1`, `CAP_BLT_TILE == 1`, `CAP_TEX_ARRAY == 1`, `CAP_TEX_3D == 1`, `CAP_TEX_CUBE == 1`, `CAP_TEX_TRILINEAR == 1`, `MAX_MRT >= 4`, `CAP_LDS_SIZE_KB >= 16`, `MAX_MIP_LEVELS >= 13`, `MAX_ARRAY_LAYERS_M1 >= 255`, `MAX_TEX_EXTENT >= 4096`, `MAX_TEX_DEPTH_3D >= 256`, `MAX_FB_LAYERS >= 256`, `SUBGROUP_BASIC`, Extended Dynamic State 1 & 2 (`CMD_SET_DYNAMIC_STATE` `0x26` + multi-viewport/scissor `0x24`/`0x25`), `CMD_DISPATCH_BASE` (`0x2F`), `GhciRenderPassDescExt` Depth/Stencil Resolve, `FMT2` table (`BLOCK_INFO[15:0] >= 2`), Vulkan 1.3 mandatory format support (including `OPTIMAL.STORAGE_IMAGE` backed per §3.2.5 / §8.5.1 and `UNIFORM_TEXEL_BUFFER`), and `tess_state_ext.domain_origin` (when `CAP_TESSELLATION == 1`).
+- `[1] CAP_SYNC2`: `1` = Native 64-bit stage/access mask barrier command `CMD_BARRIER2` (`0x38`, §7.3) supported. When `0`, `0x38` raises `GHCI_FAULT_KIND_KICK_ABSENT` and drivers lower Synchronization2 to `CMD_BARRIER` (`0x31`).
+- `[2] CAP_DEPTH_BOUNDS`: `1` = Hardware depth bounds test (`depth_bounds_test_enable = 1` via `CMD_SET_DYNAMIC_STATE` `0x05`) supported. When `0`, setting `depth_bounds_test_enable = 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` (setting `0` is always valid).
+- `[3] CAP_DYNAMIC_RENDERING`: `1` = `VK_KHR_dynamic_rendering` compatible execution via `CMD_BEGIN_RENDER_PASS` + `GhciRenderPassDescExt` (`GHCI_RP_FLAG_DYNAMIC_RENDERING`, `layers >= 256`). When `0`, setting `rp_flags[1] == 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
+- `[4] CAP_BUFFER_DEVICE_ADDRESS`: `1` = 64-bit Buffer Device Address (`VK_KHR_buffer_device_address`) supported; requires `VA_BITS > 32` and GSI1 `.a64` global memory instructions (§12.8).
+- `[5] CAP_DRAW_INDIRECT_COUNT`: `1` = Indirect draw with GPU count buffer (`CMD_DRAW_INDIRECT` `0x29` 8-dword form `header.flags[1] == 1`) supported; requires `CAP_INDIRECT_DRAW == 1`. Implementations preserving strict GHCI 1.0 compatibility MUST report `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW` (§16.1). When `0`, `0x29` with `header.flags[1] == 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
+- `[6] CAP_MIRROR_CLAMP_TO_EDGE`: `1` = `GhciSamplerDescriptor.address_mode_* == 4` (`MirrorClampToEdge`) supported in Texture Unit. Implementations preserving strict GHCI 1.0 compatibility with `NUM_SU > 0` MUST report `1` (§16.1). When `0`, `address_mode_* == 4` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+- `[7] CAP_SEPARATE_DS_LAYOUTS`: `1` = Separate depth and stencil image aspect layouts (`VK_KHR_separate_depth_stencil_layouts`) supported, guaranteeing hazard-free concurrent read-only sampling of one aspect while rendering to the other and independent depth/stencil aspect barriers. GHCI 1.0's `GhciTextureDescriptor.flags[2]` (`STENCIL_ASPECT`) and `0x45`/`0x46` aspect selectors remain valid regardless of this bit; implementations preserving strict GHCI 1.0 compatibility with `NUM_SU > 0` MUST report `1` (§16.1).
+- `[8] CAP_SHADER_TERMINATE_INVOCATION`: `1` = `VK_KHR_shader_terminate_invocation` supported (GSI1 `kill` + `EXEC` mask termination).
+- `[9] CAP_SHADER_DEMOTE_HELPER`: `1` = `VK_EXT_shader_demote_to_helper_invocation` supported (GSI1 `kill` retains helper-lane derivative participation per §12.2).
+- `[10] CAP_STORAGE_16BIT`: Reserved capability-bit allocation for `VK_KHR_16bit_storage` (**MUST read `0` in GHCI 1.1**; ISA/storage encodings undefined in GHCI 1.1).
+- `[11] CAP_STORAGE_8BIT`: Reserved capability-bit allocation for `VK_KHR_8bit_storage` (**MUST read `0` in GHCI 1.1**; ISA/storage encodings undefined in GHCI 1.1).
+- `[12] CAP_SHADER_INT8`: Reserved capability-bit allocation for `shaderInt8` (**MUST read `0` in GHCI 1.1**; ISA encodings undefined in GHCI 1.1).
+- `[13] CAP_SHADER_INT64_ATOMIC`: Reserved capability-bit allocation for `VK_KHR_shader_atomic_int64` (**MUST read `0` in GHCI 1.1**; ISA encodings undefined in GHCI 1.1).
+- `[14] CAP_SHADER_INT_DOT_PRODUCT`: Reserved capability-bit allocation for `VK_KHR_shader_integer_dot_product` (**MUST read `0` in GHCI 1.1**; ISA encodings undefined in GHCI 1.1).
+- `[15] CAP_ASTC_HDR`: Reserved capability-bit allocation for `VK_EXT_texture_compression_astc_hdr` (**MUST read `0` in GHCI 1.1**; ASTC `GhciFormat` IDs undefined in GHCI 1.1).
+- `[16] CAP_SAMPLER_MINMAX`: Reserved capability-bit allocation for `VK_EXT_sampler_filter_minmax` (**MUST read `0` in GHCI 1.1**; sampler reduction-mode descriptor field undefined in GHCI 1.1).
+- `[17] CAP_SAMPLER_YCBCR`: Reserved capability-bit allocation for `VK_KHR_sampler_ycbcr_conversion` (**MUST read `0` in GHCI 1.1**; multi-planar formats and conversion descriptors undefined in GHCI 1.1).
+- `[18] CAP_INLINE_UNIFORM_BLOCK`: Reserved capability-bit allocation for hardware `VK_EXT_inline_uniform_block` (**MUST read `0` in GHCI 1.1**; descriptor encodings undefined in GHCI 1.1).
+- `[19] CAP_ZERO_INIT_WORKGROUP_MEM`: *(Active GHCI 1.1 optional)* `1` = Hardware deterministically zero-initializes compute workgroup LDS prior to workgroup launch (`VK_KHR_zero_initialize_workgroup_memory`); `0` = initial LDS contents within a session are undefined per §12.8 (drivers may emulate in shader prologue or report `VK_FALSE`).
+- `[20] CAP_MULTIVIEW`: Reserved capability-bit allocation for `VK_KHR_multiview` (**MUST read `0` in GHCI 1.1**; `ViewIndex` GSI1 operand undefined in GHCI 1.1; non-zero `GhciRenderPassDescExt.view_mask` raises `GHCI_FAULT_KIND_KICK_ABSENT`).
+- `[21] CAP_PROTECTED_MEMORY`: Reserved capability-bit allocation for `protectedMemory` (**MUST read `0` in GHCI 1.1**; protected session/VM flags undefined in GHCI 1.1).
+- `[22] CAP_VULKAN_MEMORY_MODEL`: Reserved capability-bit allocation for `VK_KHR_vulkan_memory_model` (**MUST read `0` in GHCI 1.1**; device-scope availability/visibility ISA ops undefined in GHCI 1.1).
+- `[23] CAP_SUBGROUP_SIZE_CONTROL`: *(Active GHCI 1.1 optional)* `1` = `VK_EXT_subgroup_size_control` supported with fixed subgroup size `32` (`minSubgroupSize = maxSubgroupSize = 32`, `maxComputeWorkgroupSubgroups = 8`).
+- `[31:24]`: Reserved (reads `0` in GHCI 1.1).
 
 **EXT_CAP_FMT0 (Capability Block Word 4)**:
 Provides summary hardware texture and blitter capability flags via `CMD_QUERY_CAPS` (Word 4):
 - `[6:0]`: `CAP_BC[1..7]` — Hardware BC1 through BC7 texture compression decoders present.
 - `[7]`: `CAP_ETC2` — Hardware ETC2 / EAC texture compression decoders present.
-- `[8]`: `CAP_ASTC` — Reserved (reads 0 in GHCI 1.0).
+- `[8]`: `CAP_ASTC` — Reserved capability-bit allocation for ASTC texture compression (**MUST read `0` in GHCI 1.1**; ASTC `GhciFormat` IDs are not defined in GHCI 1.0/1.1).
 - `[9]`: `CAP_SRGB` — Hardware sRGB format support and IEC 61966-2-1 transfer function decode/encode present.
 - `[10]`: `CAP_FFILT_FP16` — Floating-point linear texture filtering for FP16 formats (`CAP_TEX_FFILT`).
 - `[11]`: `CAP_FFILT_FP32` — Floating-point linear texture filtering for FP32 formats.
@@ -413,12 +446,12 @@ In GHCI 1.0, pipeline stage capabilities and physical limits are queried authori
 
 #### 3.2.5 Capability Block Layout (`CMD_QUERY_CAPS`, `CAP_DWORDS` Dwords)
 
-`CMD_QUERY_CAPS` (§7.3) writes up to `CAP_DWORDS` little-endian 32-bit dwords (`4 * CAP_DWORDS` bytes, where `CAP_DWORDS = 32 + FMT_COUNT`) to host physical memory:
+`CMD_QUERY_CAPS` (§7.3) writes up to `CAP_DWORDS` little-endian 32-bit dwords (`4 * CAP_DWORDS` bytes) to host physical memory. In GHCI 1.0 (`BLOCK_INFO[15:0] == 1`), `CAP_DWORDS = 32 + FMT_COUNT`. In GHCI 1.1 (`BLOCK_INFO[15:0] == 2`), the capability block appends a 64-bit `FMT2` table (`2` dwords per format) starting at the even dword offset `FMT2_FIRST_REG = 32 + ((FMT_COUNT + 1) & ~1)` reported in Word 15`[31:16]`, giving `CAP_DWORDS = FMT2_FIRST_REG + 2 * FMT_COUNT`:
 
 | Dword (`Word`) | Symbol (`ghci_regs.h` / `ghci_cmd.h`) | Field / Format Definition |
 | :---: | :--- | :--- |
 | `0` | `GHCI_CAP_WORD_BLOCK_ID` | Magic FourCC `"GCAP"` (`0x50414347`) |
-| `1` | `GHCI_CAP_WORD_BLOCK_INFO` | `[15:0]` Block format version (`1`); `[31:16]` Total dwords in block (`CAP_DWORDS = 32 + FMT_COUNT`) |
+| `1` | `GHCI_CAP_WORD_BLOCK_INFO` | `[15:0]` Block format version (`2` in GHCI 1.1; `1` in GHCI 1.0); `[31:16]` Total dwords in block (`CAP_DWORDS = FMT2_FIRST_REG + 2 * FMT_COUNT` when version >= 2 and `FMT2_FIRST_REG != 0`, else `32 + FMT_COUNT`) |
 | `2` | `GHCI_CAP_WORD_DEVICE_CAPS` | Architectural capabilities bitmap (§3.2.1) |
 | `3` | `GHCI_CAP_WORD_EXT_CAP_FEATURE` | Extended features & address width encodings (§3.2.2) |
 | `4` | `GHCI_CAP_WORD_EXT_CAP_FMT0` | Format & filter summary bitmap (§3.2.2) |
@@ -432,10 +465,10 @@ In GHCI 1.0, pipeline stage capabilities and physical limits are queried authori
 | `12` | `GHCI_CAP_WORD_MEM_CACHE_CFG` | `[15:0]` L2 KiB; `[23:16]` L2 ways; `[27:24]` Tex L1 KiB; `[31:28]` VF cache lines (§11.5.1) |
 | `13` | `GHCI_CAP_WORD_PROT_CAPS` | `[7:0]` protection slots (`<= 64`); `[15:8]` granule log2 (e.g. 12 = 4 KiB); `[31:16]` max grants; `0` if `CAP_PROT == 0` |
 | `14` | `GHCI_CAP_WORD_SESSION_LIMITS` | `[15:0]` `MAX_SESSIONS`: maximum number of concurrently open client sessions (`0` when `CAP_MMU == 0 && CAP_PROT == 0`); `[31:16]` reserved (`0`) |
-| `15` | `GHCI_CAP_WORD_FMT_LIMITS` | `[3:0]` Maximum color attachments; `[31:4]` reserved (0) |
-| `16` | `GHCI_CAP_WORD_FMT_FIRST_REG` | Starting dword index of per-format feature table (`32`, matching `GHCI_CAP_WORD_FMT_BASE`) |
+| `15` | `GHCI_CAP_WORD_FMT_LIMITS` | `[3:0]` `MAX_COLOR_ATTACHMENTS` (`1..8`; `>= 4` when `CAP_VK13_PROFILE == 1`); `[7:4]` `MAX_VIEWPORTS_M1` (`MAX_VIEWPORTS = raw + 1`, range `1..16`; `0` in GHCI 1.0 -> `1`); `[15:8]` reserved (`0`); `[31:16]` `FMT2_FIRST_REG` (even dword index of 64-bit `FMT2` table; `0` in GHCI 1.0) |
+| `16` | `GHCI_CAP_WORD_FMT_FIRST_REG` | Starting dword index of GHCI 1.0 32-bit per-format feature table (`32`, matching `GHCI_CAP_WORD_FMT_BASE`) |
 | `17` | `GHCI_CAP_WORD_FMT_COUNT` | `FMT_COUNT`: `>= 1` + the highest reported `GhciFormat` ID (`0xFF` `GHCI_FMT_INVALID` is never reported); entries for unassigned IDs read `0`. An implementation reporting the standard range reports `160` (`0x00..0x9F`, with `0x9A..0x9F` reserved and zero). |
-| `18` | — | Reserved (reads `0` in GHCI 1.0; early window presence is reported in `BOOT_CAPS` and unit presence in `DEVICE_CAPS`) |
+| `18` | `GHCI_CAP_WORD_EXT_CAP_FEATURE2` | GHCI 1.1 Vulkan 1.3 profile & optional feature bitmap (§3.2.2); reads `0` in GHCI 1.0 |
 | `19` | `GHCI_CAP_WORD_SHADER_STAGES` | Extended shader stage bitmap (§3.2.4); `0` if unsupported |
 | `20` | `GHCI_CAP_WORD_STAGE_LIMITS` | Packed geometry & tessellation hardware limits (§3.2.4); `0` if unsupported |
 | `21` | `GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ` | Minimum supported pixel clock in kHz (`0` if `ARBITRARY_PCLK == 0`) |
@@ -443,38 +476,64 @@ In GHCI 1.0, pipeline stage capabilities and physical limits are queried authori
 | `23` | `GHCI_CAP_WORD_DISP_PCLK_INFO` | `[15:0]` max pixel clock tolerance (ppm); `[16]` `ARBITRARY_PCLK`; `[17]` `TMDS_SCRAMBLE` (`1` if hardware supports HDMI 2.0 scrambling for pixel clocks `> 340000` kHz); `[18]` `HAS_CURSOR`; `[19]` `HAS_SENSE`; `[20]` `HAS_I2C`; `[23:21]` `DISPLAY_COUNT` (`1..7` if `CAP_DISP==1`); `[31:24]` `FIXED_MODE_COUNT` (`>= 1` if `ARBITRARY_PCLK == 0`) |
 | `24` | `GHCI_CAP_WORD_DISP_LIMITS_H` | `[15:0]` `max_hactive`, `[31:16]` `max_htotal` (pixels) |
 | `25` | `GHCI_CAP_WORD_DISP_LIMITS_V` | `[15:0]` `max_vactive`, `[31:16]` `max_vtotal` (lines) |
-| `26` | `GHCI_CAP_WORD_DESC_LIMITS` | Descriptor limits: `[7:0]` `MAX_DESCRIPTOR_SETS` (`8`), `[15:8]` `DESC_CACHE_ENTRIES` (informational, e.g. `32`), `[19:16]` `INDEX_BITS` (`13`), `[20]` `CAP_NON_UNIFORM_TEX_IDX` (`0` in GHCI 1.0), `[31:21]` reserved (`0`) |
+| `26` | `GHCI_CAP_WORD_DESC_LIMITS` | Descriptor limits: `[7:0]` `MAX_DESCRIPTOR_SETS` (`8`), `[15:8]` `DESC_CACHE_ENTRIES` (informational, e.g. `32`), `[19:16]` `INDEX_BITS` (`13`), `[20]` `CAP_NON_UNIFORM_TEX_IDX` (optional in GHCI 1.1: `1` = dynamically non-uniform `.idx` descriptor indexing across `EXEC` lanes supported, §12.9; `0` in GHCI 1.0), `[31:21]` reserved (`0`) |
 | `27` | `GHCI_CAP_WORD_TEX_LIMITS` | Texture & mip limits: `[3:0]` `MAX_MIP_LEVELS` (`1..15`, authoritative single field), `[15:4]` `MAX_ARRAY_LAYERS_M1` (e.g. `2047` -> `2048` layers), `[31:16]` `MAX_TEX_EXTENT` (max 1D/2D/Cube width/height) |
 | `28` | `GHCI_CAP_WORD_DISP_MIN_H_BLANK` | `[7:0]` `min_hfp`, `[15:8]` `min_hsync`, `[23:16]` `min_hbp`, `[31:24]` `0` |
 | `29` | `GHCI_CAP_WORD_DISP_MIN_V_BLANK` | `[7:0]` `min_vfp`, `[15:8]` `min_vsync`, `[23:16]` `min_vbp`, `[31:24]` `0` |
 | `30` | `GHCI_CAP_WORD_TIMESTAMP_HZ` | Constant-rate 64-bit `TIMESTAMP` counter frequency in Hz (independent of `GCLK_HZ` DVFS/gating) |
-| `31` | `GHCI_CAP_WORD_TEX_LIMITS_3D` | `[15:0]` `MAX_TEX_DEPTH_3D` (`0` if `TEX_3D == 0` or `NUM_SU == 0`), `[31:16]` reserved (`0`) |
-| `32 .. 32 + FMT_COUNT - 1` | `GHCI_CAP_WORD_FMT_BASE + id` | 1 dword per `GhciFormat` ID `0 <= id < FMT_COUNT` (`FMT[id]` packed layout below) |
+| `31` | `GHCI_CAP_WORD_TEX_LIMITS_3D` | `[15:0]` `MAX_TEX_DEPTH_3D` (`0` if `TEX_3D == 0` or `NUM_SU == 0`), `[27:16]` `MAX_FB_LAYERS_M1` (`MAX_FB_LAYERS = raw + 1`, range `1..4096`; `0` in GHCI 1.0 -> `1`; MUST be `>= 255` [256 layers] and `<= MAX_ARRAY_LAYERS_M1` when `CAP_VK13_PROFILE == 1`), `[31:28]` reserved (`0`) |
+| `32 .. 32 + FMT_COUNT - 1` | `GHCI_CAP_WORD_FMT_BASE + id` | 1 dword per `GhciFormat` ID `0 <= id < FMT_COUNT` (`FMT[id]` 32-bit packed layout below; backward-compatible with GHCI 1.0) |
+| `FMT2_FIRST_REG .. FMT2_FIRST_REG + 2*FMT_COUNT - 1` | `FMT2[id]` (`lo`, `hi`) | *(GHCI 1.1, `BLOCK_INFO[15:0] >= 2`)* 2 dwords (little-endian 64-bit `VkFormatFeatureFlags2`-equivalent) per `GhciFormat` ID `0 <= id < FMT_COUNT`; padding dword at `32 + FMT_COUNT` (when `FMT_COUNT` is odd) reads `0` |
 
-*(Examples: an implementation reporting only the standard range `0x00..0x9F` reports `FMT_COUNT = 160` (`CAP_DWORDS = 192`, `768` bytes); an implementation also reporting vendor-defined formats `0xE0..0xFE` reports `FMT_COUNT = 255` (`CAP_DWORDS = 287`, `1148` bytes; host allocates at least `roundup(4 * CAP_DWORDS, 64) = 1152` bytes).)*
+*(Examples for GHCI 1.1 `BLOCK_INFO[15:0] == 2`: an implementation reporting the standard range `0x00..0x9F` reports `FMT_COUNT = 160`, `FMT2_FIRST_REG = 192`, `CAP_DWORDS = 192 + 320 = 512` (`2048` bytes, exact 64B multiple); an implementation also reporting vendor-defined formats `0xE0..0xFE` reports `FMT_COUNT = 255`, padding word `287 = 0`, `FMT2_FIRST_REG = 288`, `CAP_DWORDS = 288 + 510 = 798` (`3192` bytes; host allocates at least `roundup(4 * CAP_DWORDS, 64) = 3200` bytes). A GHCI 1.0 driver ignores words past `32 + FMT_COUNT - 1` and operates unchanged.)*
 
-Each per-format entry (`Word 32 + id`, 1 dword per `GhciFormat`) uses the following packed bitfield layout, where each bit is defined by the hardware unit capability it guarantees:
+Each GHCI 1.0/1.1 32-bit per-format entry (`Word 32 + id`, 1 dword per `GhciFormat`) uses the following packed bitfield layout, where each bit is defined by the hardware unit capability it guarantees:
 - `[8:0]` **OPTIMAL** tiling feature bits (`[0]` `SAMPLED`, `[1]` `FILTER_LINEAR`, `[2]` `COLOR_ATTACHMENT`, `[3]` `BLEND`, `[4]` `DEPTH_STENCIL`, `[5]` `STORAGE_IMAGE_ATOMIC`, `[6]` `BLIT_SRC`, `[7]` `BLIT_DST`, `[8]` `STORAGE_IMAGE`):
   - `SAMPLED` (`[0]`): Texture Unit (`TU`) can sample/read this format via `texl`/`texb`/`texf`/`texg`.
   - `FILTER_LINEAR` (`[1]`): `TU` supports hardware linear filtering for this format (governed by `CAP_TU_BILINEAR` for normalized formats and `CAP_TEX_FFILT` for floating-point formats).
   - `COLOR_ATTACHMENT` (`[2]`): `ROP` supports rendering to and clearing this format as a color attachment.
   - `BLEND` (`[3]`): `ROP` supports color blending on this format.
   - `DEPTH_STENCIL` (`[4]`): `ROP` supports this format as a depth/stencil attachment.
-  - `STORAGE_IMAGE_ATOMIC` (`[5]`): `SU` supports coherent 32-bit atomic operations (`atom`/`atom.a64`) on texels of this format (`0` for `OPTIMAL` in GHCI 1.0).
+  - `STORAGE_IMAGE_ATOMIC` (`[5]`): `SU` supports coherent 32-bit atomic operations (`atom`/`atom.a64`) on storage images of this format (`R32_UINT`, `R32_SINT`; active in GHCI 1.1, `0` in GHCI 1.0). Must be paired with `LINEAR.STORAGE_IMAGE_ATOMIC == 1` per the `LINEAR >= OPTIMAL` rule below (Vulkan `VK_IMAGE_TILING_OPTIMAL` storage images are backed in GHCI linear layout `TILED == 0` so `SU` accesses texels directly via flat GPU VA while preserving full `TU`/`ROP`/`BLT` parity).
   - `BLIT_SRC` (`[6]`): Format-converting `CMD_BLIT` (executed by the `BLT` unit) can read this format as a source surface. `0` when `CAP_BLT == 0`. (Shader-based blits are governed by `SAMPLED` and `COLOR_ATTACHMENT`, not by this bit.)
   - `BLIT_DST` (`[7]`): Format-converting `CMD_BLIT` (executed by the `BLT` unit) can write this format as a destination surface. `0` when `CAP_BLT == 0`.
-  - **Raw `COPY` Capability (`CMD_COPY_IMAGE`, `CMD_COPY_BUFFER_TO_IMAGE`, `CMD_COPY_IMAGE_TO_BUFFER`)**: Raw element/block copies (1, 2, 4, 8, 12, or 16 bytes per texel or 4x4 block, including depth/stencil and `_BLK` formats) are NOT gated by `BLIT_SRC`/`BLIT_DST`; they are supported whenever `CAP_BLT == 1` and the format supports at least one feature in the target layout (`OPTIMAL` `[8:0] != 0` or `LINEAR` `[17:9] != 0`).
-  - `STORAGE_IMAGE` (`[8]`): `SU` can read/write individual texels directly (`0` for `OPTIMAL` in GHCI 1.0).
+  - **Raw `COPY` Capability (`CMD_COPY_IMAGE`, `CMD_COPY_BUFFER_TO_IMAGE`, `CMD_COPY_IMAGE_TO_BUFFER`)**: Raw element/block copies (1, 2, 4, 8, 12, or 16 bytes per texel or 4x4 block, including depth/stencil and `_BLK` formats) are NOT gated by `BLIT_SRC`/`BLIT_DST`; they are supported whenever `CAP_BLT == 1` and the format supports at least one feature in the target layout (`OPTIMAL` `[8:0] != 0` or `LINEAR` `[17:9] != 0`, reflected explicitly by `FMT2` `TRANSFER_SRC`/`TRANSFER_DST` bits in GHCI 1.1).
+  - `STORAGE_IMAGE` (`[8]`): `SU` can read/write individual texels on Vulkan `OPTIMAL` storage images of this format (active in GHCI 1.1; `0` in GHCI 1.0; mandatory for Vulkan 1.3 storage image formats when `CAP_VK13_PROFILE == 1`, §8.5.1). Defined exclusively for formats whose element size is `4`, `8`, or `16` bytes (excluding 12-byte `R32G32B32_*`). Because GSI1 `SU` accesses storage images via flat GPU VA (`lw`/`sw`/`ld.64`/`sd.64`/`atom`/`atom.a64`) while `TILED == 1` physical layout is opaque (§8.5.2), any format setting `OPTIMAL.STORAGE_IMAGE == 1` MUST also set `LINEAR.STORAGE_IMAGE == 1` and obey `LINEAR >= OPTIMAL` across all bits `[8:0]`; drivers back `VK_IMAGE_TILING_OPTIMAL` storage images in GHCI linear layout (`TILED == 0`) with full `TU`/`ROP`/`BLT` feature parity.
 - `[17:9]` **LINEAR** tiling feature bits (same bit assignments `[0..8]` shifted left by `9`, including `[14]` `STORAGE_IMAGE_ATOMIC` and `[17]` `STORAGE_IMAGE`):
   - `LINEAR.STORAGE_IMAGE` (`[17]`) is defined exclusively for formats whose element size is `4`, `8`, or `16` bytes (excluding 12-byte `R32G32B32_*`), so `SU` loads/stores never race on adjacent texels within a 32-bit word. `LINEAR.STORAGE_IMAGE_ATOMIC` (`[14]`) is `1` when hardware 32-bit `atom`/`atom.a64` operates coherently on the 4-byte integer element (`R32_UINT`, `R32_SINT`).
-  - **`LINEAR >= OPTIMAL` Rule**: For any format `id` where `FMT[id][17]` (`LINEAR.STORAGE_IMAGE`) is `1`, every other feature bit in `LINEAR` (`[16:9]`) MUST be greater than or equal to the corresponding bit in `OPTIMAL` (`[7:0]`), i.e. `(FMT[id] & 0xFF) & ~((FMT[id] >> 9) & 0xFF) == 0`.
+  - **`LINEAR >= OPTIMAL` Rule (Normative)**: For any format `id` where `FMT[id][8]` (`OPTIMAL.STORAGE_IMAGE`) or `FMT[id][17]` (`LINEAR.STORAGE_IMAGE`) is `1`:
+    1. `OPTIMAL.STORAGE_IMAGE == 1` MUST imply `LINEAR.STORAGE_IMAGE == 1`, and `OPTIMAL.STORAGE_IMAGE_ATOMIC == 1` MUST imply `LINEAR.STORAGE_IMAGE_ATOMIC == 1`.
+    2. Every feature bit in `LINEAR` (`[17:9]`) MUST be greater than or equal to the corresponding bit in `OPTIMAL` (`[8:0]`), i.e. `(FMT[id] & 0x1FF) & ~((FMT[id] >> 9) & 0x1FF) == 0`.
+    This guarantees that drivers can back Vulkan `VK_IMAGE_TILING_OPTIMAL` storage images in GHCI linear layout (`TILED == 0`) with zero loss of sampling, filtering, attachment, blending, blit, or atomic capability.
 - `[21:18]` **BUFFER** feature bits:
-  - `UNIFORM_TEXEL_BUFFER` (`[18]`): `TU` supports typed buffer reads (`0` in GHCI 1.0).
+  - `UNIFORM_TEXEL_BUFFER` (`[18]`): `TU` supports typed uniform texel buffer reads via `GhciTextureDescriptor.flags[6]` (`TEXEL_BUFFER`, §8.3, §12.9; active in GHCI 1.1, `0` in GHCI 1.0; mandatory for Vulkan 1.3 uniform texel buffer formats when `CAP_VK13_PROFILE == 1`, §8.5.1).
   - `STORAGE_TEXEL_BUFFER` (`[19]`): `SU` supports typed buffer loads/stores (`lw`/`sw`/`ld.64`/`sd.64`, element size `4`, `8`, or `16` bytes only, excluding 12-byte `R32G32B32_*`).
   - `STORAGE_TEXEL_BUFFER_ATOMIC` (`[20]`): `SU` supports coherent 32-bit `atom`/`atom.a64` on typed buffer elements (`R32_UINT`, `R32_SINT`).
   - `VERTEX_BUFFER` (`[21]`): `VF` can fetch vertex attributes in this format.
 - `[22]` **`FMT_SCANOUT`**: Display controller supports scanning out this format via `CMD_FLIP.scanout_format` (`1` = supported, `0` = unsupported).
 - `[31:23]` Reserved (reads `0`).
+
+**64-Bit Extended Per-Format Entry (`FMT2[id]`, GHCI 1.1 `VK_KHR_format_feature_flags2`)**:
+When `BLOCK_INFO[15:0] >= 2` and `FMT2_FIRST_REG != 0`, each format `0 <= id < FMT_COUNT` has an 8-byte little-endian `uint64_t` entry at `Word (FMT2_FIRST_REG + 2 * id)` (`lo` = `[31:0]`) and `Word (FMT2_FIRST_REG + 2 * id + 1)` (`hi` = `[63:32]`):
+- **`[31:0]`**: Normative exact mirror of `FMT[id]` (`Word 32 + id`); hardware MUST guarantee `FMT2[id][31:0] == FMT[id]`.
+- **`[43:32]` OPTIMAL extended feature bits** (corresponding to `VkFormatFeatureFlagBits2` for `VK_IMAGE_TILING_OPTIMAL`):
+  - `[32]` `OPT_TRANSFER_SRC`: `VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT`
+  - `[33]` `OPT_TRANSFER_DST`: `VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT`
+  - `[34]` `OPT_SAMPLED_FILTER_MINMAX`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT` (`0` when `CAP_SAMPLER_MINMAX == 0`)
+  - `[35]` `OPT_SAMPLED_DEPTH_COMPARE`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT` (`1` on sampled depth formats)
+  - `[36]` `OPT_STORAGE_READ_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`
+  - `[37]` `OPT_STORAGE_WRITE_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
+  - `[38]` `OPT_MIDPOINT_CHROMA_SAMPLES`: `VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT` (`0` when `CAP_SAMPLER_YCBCR == 0`)
+  - `[39]` `OPT_COSITED_CHROMA_SAMPLES`: `VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT` (`0` when `CAP_SAMPLER_YCBCR == 0`)
+  - `[40]` `OPT_SAMPLED_YCBCR_LINEAR`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT` (`0` when `CAP_SAMPLER_YCBCR == 0`)
+  - `[41]` `OPT_DISJOINT`: `VK_FORMAT_FEATURE_2_DISJOINT_BIT` (`0` when `CAP_SAMPLER_YCBCR == 0`)
+  - `[43:42]`: Reserved (`0`)
+- **`[55:44]` LINEAR extended feature bits** (identical bit layout to `[43:32]` shifted left by `12`, for `VK_IMAGE_TILING_LINEAR`; `[55:54]` reserved `0`).
+- **`[59:56]` BUFFER extended feature bits**:
+  - `[56]` `BUF_STORAGE_READ_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for storage texel buffers
+  - `[57]` `BUF_STORAGE_WRITE_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` for storage texel buffers
+  - `[59:58]`: Reserved (`0`)
+- **`[63:60]`**: Reserved (reads `0`).
 
 ### 3.3 CTRL and STATUS (0x014, 0x010)
 
@@ -514,7 +573,7 @@ The driver observes lifecycle states via `STATUS` and `CTRL`:
   - The CP raises `IRQ_STATUS.IRQ_FAULT` (bit 1; when the fault log ring is enabled, after the 32-byte record DMA write is visible to the host).
   - **`STATUS.FAULTED` (bit 2) is NOT set.** The GPU and CP remain in `RUNNING` state without interruption.
   - **Faulted Session Execution Semantics**:
-    - For all subsequent packets in the command stream associated with the faulted session $i$: all draw commands (`CMD_DRAW*`), compute dispatches (`CMD_DISPATCH`), blitter operations (`CMD_COPY*`, `CMD_BLIT`), `CMD_WRITE_MEM` (`0x3C`), and secondary buffers (`CMD_EXECUTE_COMMANDS`) are **instantly discarded as NOPs without stall or hardware invocation**.
+    - For all subsequent packets in the command stream associated with the faulted session $i$: all draw commands (`CMD_DRAW*`), compute dispatches (`CMD_DISPATCH`, `CMD_DISPATCH_BASE`, `CMD_DISPATCH_INDIRECT`), blitter operations (`CMD_COPY*`, `CMD_BLIT`), `CMD_WRITE_MEM` (`0x3C`), and secondary buffers (`CMD_EXECUTE_COMMANDS`) are **instantly discarded as NOPs without stall or hardware invocation**.
     - Subsequent `CMD_FENCE` packets associated with session $i$ (or submitted after the fault) **are executed normally**: the CP writes the 64-bit fence sequence value to host memory and asserts `IRQ_FENCE`. This guarantees that user-space and kernel wait queues unblock promptly with completion or timeout detection, preventing host deadlocks.
     - Issuing `CMD_BIND_SESSION` to a closed or faulted session causes subsequent draws/dispatches to be dropped as NOPs.
   - **Single-Client Operation**: If only one client session is currently active and faults, `STATUS.FAULTED` is still NOT asserted. The engine remains operational, and the host driver simply reclaims the faulted session via `CMD_SESSION_CLOSE(i)` without requiring a full device reset. Session 0 (`0x0000`) is reserved for kernel driver operations and is not counted as an application client session.
@@ -528,7 +587,7 @@ The driver observes lifecycle states via `STATUS` and `CTRL`:
   - When `CAP_MMU == 1` or `CAP_PROT == 1`, `STATUS.FAULTED` (bit 2) is asserted ONLY upon fatal whole-device failures: bus interconnect deadlock (`AXI_STUCK`), primary command ring framing corruption, DMA bus error while writing `GhciFaultRecord` (`0x16`), illegal operations within Session 0 (kernel session), or unrecoverable hardware pipeline hang. Faults in client sessions (`0x0001..0xFFFE`) NEVER assert `STATUS.FAULTED`, even if only one client session is open or all client sessions have faulted.
   - **Primary-Ring Fault Attribution Rule (Normative, primary ring only)**:
     - For primary-ring packets only: framing errors (`GHCI_FAULT_KIND_BAD_REG`) and any fault in a privileged opcode (`0x10..0x18`, `0x33..0x34`, `0x35` with `flags[0] == 1`, `0x50..0x57`) are charged to **Session 0** (`0x0000`) and are **fatal** (asserting `STATUS.FAULTED`).
-    - For primary-ring packets only: faults in GPU-work opcodes (`0x20..0x2E`, `0x30..0x32`, `0x35` with `flags[0] == 0`, `0x36..0x37`, `0x3C`, `0x40..0x46`) are charged to the **currently bound session** (`CMD_BIND_SESSION`; Session 0 if `0x0000` is bound, or the client session if `0x0001..0xFFFE` is bound).
+    - For primary-ring packets only: faults in GPU-work opcodes (`0x20..0x2F`, `0x30..0x32`, `0x35` with `flags[0] == 0`, `0x36..0x38`, `0x3C`, `0x40..0x46`) are charged to the **currently bound session** (`CMD_BIND_SESSION`; Session 0 if `0x0000` is bound, or the client session if `0x0001..0xFFFE` is bound).
     - Every fault raised while executing a secondary command buffer (`CMD_EXECUTE_COMMANDS` — forbidden-opcode `PROT_FAULT`, nested `INVALID_OP`, framing/straddling `BAD_REG`, and secondary-buffer fetch faults) is charged to the **currently bound session**.
   - When `STATUS.FAULTED` is asserted, the CP halts all pipeline blocks and asserts `STATUS.QUIESCE`. Recovery requires a full device reset via `CTRL.RESET = 1`.
 
@@ -646,9 +705,11 @@ How the image is placed in the device (on-chip ROM, the configuration bitstream,
 
 **Format Capability Discovery (`CMD_QUERY_CAPS`).** Format properties are queried authoritatively via structured command `CMD_QUERY_CAPS` (§7.3) into a host-allocated memory buffer:
 - **Capability Block Word 4**: `EXT_CAP_FMT0` bitmap shortcut.
-- **Capability Block Word 15**: `FMT_LIMITS` (`[3:0]` color attachments).
+- **Capability Block Word 15**: `FMT_LIMITS` (`[3:0]` color attachments, `[7:4]` `MAX_VIEWPORTS_M1`, `[31:16]` `FMT2_FIRST_REG`).
 - **Capability Block Word 16 & 17**: `FMT_FIRST_REG` (start word `32`) and `FMT_COUNT`.
-- **Capability Block Words 32+ (`GHCI_CAP_WORD_FMT_BASE`)**: Packed per-format capability table.
+- **Capability Block Word 18**: `EXT_CAP_FEATURE2` (GHCI 1.1 Vulkan 1.3 profile & optional feature bitmap).
+- **Capability Block Words 32+ (`GHCI_CAP_WORD_FMT_BASE`)**: Packed 32-bit per-format capability table (`FMT[id]`).
+- **Capability Block Words `FMT2_FIRST_REG+` (GHCI 1.1 `BLOCK_INFO[15:0] >= 2`)**: 64-bit extended per-format capability table (`FMT2[id]`, 2 dwords per format).
 
 5. Command processor states
 ---------------------------
@@ -736,7 +797,7 @@ Every memory address inside a command packet belongs to one of three strictly de
 **Session 0 Execution Context, MMU Startup & Flat Physical Mode**:
 - Session 0 is reserved for privileged kernel driver operations.
 - The command ring itself is fetched by the CP from host physical DMA memory (`RING_BASE_LO/HI`).
-- **MMU Bringup (`CAP_MMU == 1` only)**: At power-on and after `CTRL.RESET`, when `CAP_MMU == 1`, the MMU starts **disabled (`MMU = OFF`)** with no session (`SESSION_ACTIVE == 0`). While `MMU == OFF`, only physical-address primary-ring commands (`CMD_NOP`, `CMD_QUERY_CAPS`, `CMD_FAULT_LOG_SETUP`, `CMD_VM_QUERY_PT_MEM`, `CMD_MMU_ENABLE`, `CMD_FENCE`, `CMD_WAIT_FENCE`, `CMD_WRITE_TIMESTAMP` with `flags[0] == 1`, and display commands `0x50..0x57`) are accepted; any GPU-VA command (`0x10..0x14`, `0x20..0x2E`, `0x30..0x32`, `0x35(flags[0]==0)`, `0x36..0x37`, `0x3C`, `0x40..0x46`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1, Session 0 whole-device fault).
+- **MMU Bringup (`CAP_MMU == 1` only)**: At power-on and after `CTRL.RESET`, when `CAP_MMU == 1`, the MMU starts **disabled (`MMU = OFF`)** with no session (`SESSION_ACTIVE == 0`). While `MMU == OFF`, only physical-address primary-ring commands (`CMD_NOP`, `CMD_QUERY_CAPS`, `CMD_FAULT_LOG_SETUP`, `CMD_VM_QUERY_PT_MEM`, `CMD_MMU_ENABLE`, `CMD_FENCE`, `CMD_WAIT_FENCE`, `CMD_WRITE_TIMESTAMP` with `flags[0] == 1`, and display commands `0x50..0x57`) are accepted; any GPU-VA command (`0x10..0x14`, `0x20..0x2F`, `0x30..0x32`, `0x35(flags[0]==0)`, `0x36..0x38`, `0x3C`, `0x40..0x46`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1, Session 0 whole-device fault).
 - The driver queries initial page table memory requirements with `CMD_VM_QUERY_PT_MEM` (`0x17`), allocates memory according to §11.2, and passes it to `CMD_MMU_ENABLE` (`0x18`), which initializes Session 0's page table, invalidates all TLBs, enables the MMU (`MMU = ON`), and creates Session 0 (`0x0000`).
 - If the kernel driver submits render or compute operations under Session 0, any referenced PSOs, descriptors, or buffers must be mapped into Session 0's GPU VA space via `CMD_VM_MAP(session_id = 0x0000, ...)` (or for all sessions via `session_id = 0xFFFF`). Before mapping, accesses to unmapped addresses in Session 0 trigger `kind 9 PAGE_FAULT`.
 - **Without an MMU (`CAP_MMU == 0`)**: Any configuration with `MEM_VRAM_SIZE != 0` MUST set `CAP_MMU == 1` (flat physical mode with local VRAM is not permitted in GHCI 1.0). When `CAP_MMU == 0` (`MEM_VRAM_SIZE == 0`), there is no `MMU == OFF` bringup phase; Session 0 exists from reset, and graphics, compute, transfer, query, `CMD_WRITE_MEM`, `CMD_WRITE_TIMESTAMP`, and `CMD_EXECUTE_COMMANDS` (when `CAP_SECONDARY_RING == 1`) are accepted immediately using flat physical addresses in $[0, \min(2^{\max(\text{VA\_BITS}, 32)}, \text{MEM\_HOST\_LIMIT}))$ when `MEM_HOST_LIMIT != 0`, or $[0, 2^{\max(\text{VA\_BITS}, 32)})$ when `MEM_HOST_LIMIT == 0` (§11.2). `CMD_VM_MAP` / `CMD_VM_UNMAP` (`0x10`, `0x11`) are accepted with `gpu_va == phys` (their meaning depends on `CAP_PROT`, §7.3, §11.6). `CMD_SESSION_OPEN`, `CMD_SESSION_CLOSE`, and `CMD_FAULT_LOG_SETUP` (`0x12`, `0x13`, `0x16`) are accepted when `CAP_PROT == 1` and raise `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2) when `CAP_PROT == 0` (no client session and no session fault exists). `CMD_VM_QUERY_PT_MEM` and `CMD_MMU_ENABLE` (`0x17`, `0x18`) always raise `KICK_ABSENT`. When `CAP_PROT == 0`, `CMD_BIND_SESSION` accepts `session_id == 0x0000` only (others raise `INVALID_OP`). Secondary command buffers submitted via `CMD_EXECUTE_COMMANDS` obey the exact same nesting, forbidden-command, alignment, and fault-discard rules as with the MMU (§11.6).
@@ -823,13 +884,13 @@ Packets are 4-byte aligned and must not wrap across the ring boundary (the drive
 pads to the end with `CMD_NOP` when the remaining space cannot hold the next
 packet). Packets are processed in strict in-order sequence by the Command Processor.
 
-**Packet-length and framing rule (uniform)**: If `header.dwords == 0`, or if `header.dwords` differs from the opcode's fixed dword size or from the size computed from its count fields (`CMD_NOP` `0x00` excepted; variable-length opcodes `0x21`, `0x29`, `0x2D` use their count/flag fields), the CP raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). Every other field, reserved-bit, or alignment violation raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1) unless a command's own description specifies another fault kind.
+**Packet-length and framing rule (uniform)**: If `header.dwords == 0`, or if `header.dwords` differs from the opcode's fixed dword size or from the size computed from its count fields (`CMD_NOP` `0x00` excepted; variable-length opcodes `0x21`, `0x24`, `0x25`, `0x29`, `0x2D` use their count/flag fields), the CP raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). Every other field, reserved-bit, or alignment violation raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1) unless a command's own description specifies another fault kind.
 
 **Reserved fields and invalid arguments (general rule)**: unless a command's own description says otherwise, a packet whose reserved field or reserved flag bit is non-zero, whose address violates the command's alignment rule, or whose field value lies outside the range defined for that field raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1) at decode; such packets are never silently ignored.
 
 ### 7.2 Structured Command Opcodes (include/ghci_cmd.h)
 
-The canonical GHCI 1.0 structured command set is defined authoritatively by this specification (`ghci.md`), and mirrored in exact binary equivalence by [`include/ghci_cmd.h`](include/ghci_cmd.h):
+The canonical GHCI 1.1 structured command set is defined authoritatively by this specification (`ghci-1.1.md`), extending GHCI 1.0 (`ghci.md`) with backward compatibility, and mirrored in exact binary equivalence by [`include/ghci_cmd.h`](include/ghci_cmd.h):
 
 | Opcode | Name | Size (dw) | Guard / Capability | Description |
 |:---:|:---|:---:|:---|:---|
@@ -839,26 +900,27 @@ The canonical GHCI 1.0 structured command set is defined authoritatively by this
 | `0x12` | `CMD_SESSION_OPEN` | 6 | `CAP_MMU` or `CAP_PROT` | Opens client session context (`0x0001..0xFFFE`) (primary ring only) |
 | `0x13` | `CMD_SESSION_CLOSE` | 2 | `CAP_MMU` or `CAP_PROT` | Closes client session context and flushes TLBs (primary ring only) |
 | `0x14` | `CMD_BIND_SESSION` | 2 | Mandatory | Sets active session ID (`0x0000..0xFFFE`) for subsequent commands |
-| `0x15` | `CMD_QUERY_CAPS` | 5 | Mandatory | Writes capability block to host physical memory (primary ring only) |
+| `0x15` | `CMD_QUERY_CAPS` | 5 | Mandatory | Writes capability block (including GHCI 1.1 `FMT2`) to host physical memory (primary ring only) |
 | `0x16` | `CMD_FAULT_LOG_SETUP` | 7 | `CAP_MMU` or `CAP_PROT` | Configures or disables the 32B client fault log ring (primary ring only) |
 | `0x17` | `CMD_VM_QUERY_PT_MEM` | 5 | `CAP_MMU` | Queries initial and intermediate page table memory sizes and alignments (primary ring only) |
 | `0x18` | `CMD_MMU_ENABLE` | 6 | `CAP_MMU` | Initializes Session 0 page table and enables the MMU (primary ring only) |
-| `0x20` | `CMD_BIND_PIPELINE` | 3 | `NUM_SU > 0` | Binds immutable 128-byte PSO via 64-bit GPU virtual address |
+| `0x20` | `CMD_BIND_PIPELINE` | 3 | `NUM_SU > 0` | Binds immutable 128-byte (or 256-byte extended) PSO via 64-bit GPU virtual address |
 | `0x21` | `CMD_BIND_VERTEX_BUFFERS` | 2+4N | `NUM_SU > 0` | Binds $N$ vertex buffer arrays (`buffer_va`, `size`, `stride`) |
 | `0x22` | `CMD_BIND_INDEX_BUFFER` | 4 | `NUM_SU > 0` | Binds index buffer (`buffer_va`, `index_type`) |
 | `0x23` | `CMD_BIND_DESCRIPTOR_TABLE` | 4 | `NUM_SU > 0` | Binds texture (`32B`) or sampler (`16B`) descriptor table to set `0..7` (`TABLE_KIND`, `INVAL_CACHE`, `table_size_16b`) |
-| `0x24` | `CMD_SET_VIEWPORT` | 7 | `NUM_SU > 0` | Dynamic viewport rectangle ($X, Y, W, H, \min Z, \max Z$) |
-| `0x25` | `CMD_SET_SCISSOR` | 5 | `NUM_SU > 0` | Dynamic scissor rectangle ($X, Y, W, H$) |
-| `0x26` | `CMD_SET_DYNAMIC_STATE` | 6 | `NUM_SU > 0` | Dynamic pipeline state override by `state_id` (depth bias, blend, stencil, line width, border table) |
+| `0x24` | `CMD_SET_VIEWPORT` | 1+6N (`7` for N=1) | `NUM_SU > 0` | Dynamic viewport rectangle(s) ($X, Y, W, H, \min Z, \max Z$); GHCI 1.1 multi-viewport & `SET_COUNT` via `header.flags` |
+| `0x25` | `CMD_SET_SCISSOR` | 1+4N (`5` for N=1) | `NUM_SU > 0` | Dynamic scissor rectangle(s) ($X, Y, W, H$); GHCI 1.1 multi-scissor & `SET_COUNT` via `header.flags` |
+| `0x26` | `CMD_SET_DYNAMIC_STATE` | 6 | `NUM_SU > 0` | Dynamic pipeline state override by `state_id` (GHCI 1.0 states + GHCI 1.1 Extended Dynamic State 1 & 2) |
 | `0x27` | `CMD_DRAW` | 5 | `NUM_SU > 0` | Direct non-indexed primitive draw |
 | `0x28` | `CMD_DRAW_INDEXED` | 6 | `NUM_SU > 0` | Indexed primitive draw |
-| `0x29` | `CMD_DRAW_INDIRECT` | 7 or 8 | `CAP_INDIRECT_DRAW` | MultiDrawIndirect (7 dw when `header.flags[1] == 0`; 8 dw with count buffer when `header.flags[1] == 1`) |
+| `0x29` | `CMD_DRAW_INDIRECT` | 7 or 8 | `CAP_INDIRECT_DRAW` (8 dw also `CAP_DRAW_INDIRECT_COUNT`) | MultiDrawIndirect (7 dw when `header.flags[1] == 0`; 8 dw with count buffer when `header.flags[1] == 1`) |
 | `0x2A` | `CMD_DRAW_MESH_TASKS` | 4 | `CAP_MESH_SHADER` | Dispatches mesh workgroups ($X, Y, Z$) |
-| `0x2B` | `CMD_BEGIN_RENDER_PASS` | 10 | `NUM_SU > 0` | Binds framebuffer via 192-byte `GhciRenderPassDesc` |
-| `0x2C` | `CMD_END_RENDER_PASS` | 1 | `NUM_SU > 0` | Ends active render pass and executes attachment StoreOps |
+| `0x2B` | `CMD_BEGIN_RENDER_PASS` | 10 | `NUM_SU > 0` | Binds framebuffer via 192-byte `GhciRenderPassDesc` or 256-byte `GhciRenderPassDescExt` (D/S resolve, layered rendering) |
+| `0x2C` | `CMD_END_RENDER_PASS` | 1 | `NUM_SU > 0` | Ends active render pass and executes attachment StoreOps and resolves |
 | `0x2D` | `CMD_LOAD_CONST` | 3+N | `NUM_SU > 0` | Loads $N$ dwords into constant bank $c[0..511]$ |
 | `0x2E` | `CMD_DISPATCH_INDIRECT` | 6 | `NUM_SU > 0 && CAP_INDIRECT_DRAW` | Indirect compute dispatch from GPU buffer |
-| `0x30` | `CMD_DISPATCH` | 4 | `NUM_SU > 0` | Direct compute workgroup dispatch ($X, Y, Z$) |
+| `0x2F` | `CMD_DISPATCH_BASE` | 7 | `NUM_SU > 0` | *(GHCI 1.1)* Direct compute workgroup dispatch with non-zero base offset (`base_group_x/y/z`, `group_count_x/y/z`) |
+| `0x30` | `CMD_DISPATCH` | 4 | `NUM_SU > 0` | Direct compute workgroup dispatch ($X, Y, Z$; equivalent to `CMD_DISPATCH_BASE` with base `(0,0,0)`) |
 | `0x31` | `CMD_BARRIER` | 4 | Mandatory | Pipeline stage barrier, cache flush/invalidation, drain |
 | `0x32` | `CMD_EXECUTE_COMMANDS` | 4 | `CAP_SECONDARY_RING`| Direct execution of secondary command buffers (strictly 1 level) |
 | `0x33` | `CMD_FENCE` | 6 | Mandatory | Monotonic 64-bit fence writeback & optional host IRQ |
@@ -866,6 +928,7 @@ The canonical GHCI 1.0 structured command set is defined authoritatively by this
 | `0x35` | `CMD_WRITE_TIMESTAMP` | 4 | Mandatory | Writes 64-bit constant-rate `TIMESTAMP` counter to GPU VA or host memory |
 | `0x36` | `CMD_BEGIN_QUERY` | 4 | `NUM_SU > 0` | Begins occlusion query sample counting (64-bit pool VA) |
 | `0x37` | `CMD_END_QUERY` | 4 | `NUM_SU > 0` | Ends occlusion query sample counting (64-bit pool VA) |
+| `0x38` | `CMD_BARRIER2` | 10 | `CAP_SYNC2` | *(GHCI 1.1 Optional)* Synchronization2 64-bit stage & access mask pipeline barrier |
 | `0x3C` | `CMD_WRITE_MEM` | 5 | Mandatory | Top-of-pipe or synchronous 32/64-bit write to session GPU VA |
 | `0x40` | `CMD_COPY_BUFFER` | 8 | `CAP_BLT` | 2D DMA buffer-to-buffer transfer (flags & burst align) |
 | `0x41` | `CMD_COPY_IMAGE` | 11 | `CAP_BLT` | 2D/3D image-to-image subresource slice transfer |
@@ -886,7 +949,7 @@ The canonical GHCI 1.0 structured command set is defined authoritatively by this
 ### 7.3 Detailed Command Binary Specifications
 
 #### `CMD_QUERY_CAPS` (0x15)
-Writes up to `CAP_DWORDS` little-endian 32-bit capability dwords (`4 * CAP_DWORDS` bytes, where `CAP_DWORDS = 32 + FMT_COUNT`, §3.2.5) to host physical memory (5 dwords, 20 bytes, primary ring only), matching `GhciCmdQueryCaps` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Writes up to `CAP_DWORDS` little-endian 32-bit capability dwords (`4 * CAP_DWORDS` bytes, where `CAP_DWORDS = FMT2_FIRST_REG + 2 * FMT_COUNT` in GHCI 1.1 Block Format Version 2, or `32 + FMT_COUNT` in GHCI 1.0 Version 1, §3.2.5) to host physical memory (5 dwords, 20 bytes, primary ring only), matching `GhciCmdQueryCaps` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x15`, `dwords = 5`, `flags = 0`)
 - `dword 1`: `dst_pa_lo` (64-bit host physical address or IOVA [31:0]; strictly 64-byte aligned, `[5:0] == 0`)
 - `dword 2`: `dst_pa_hi` (64-bit host physical address or IOVA [63:32])
@@ -908,7 +971,7 @@ via DMA/AXI and configures the hardware pipeline in 1–2 cycles.
   - When `CMD_BIND_PIPELINE` references a compute PSO (`cs_code_va != 0`), it configures `ACTIVE_COMPUTE_PSO`.
   - If both graphics stage VAs (including `fs_code_va`) and `cs_code_va` are non-zero, or if all code VAs are zero, the CP raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - Standalone Task shaders (`ts_code_va`) are not supported in GHCI 1.0 (`ms_code_va` addresses Mesh shaders; `SHADER_STAGES[0]` reads `0` in 1.0).
-  - Binding a compute pipeline does NOT disturb, overwrite, or invalidate active graphics pipeline state, and vice versa. Subsequent `CMD_DRAW*` packets use `ACTIVE_GRAPHICS_PSO`, and `CMD_DISPATCH` packets use `ACTIVE_COMPUTE_PSO`.
+  - Binding a compute pipeline does NOT disturb, overwrite, or invalidate active graphics pipeline state, and vice versa. Subsequent `CMD_DRAW*` packets use `ACTIVE_GRAPHICS_PSO`, and `CMD_DISPATCH*` packets (`CMD_DISPATCH`, `CMD_DISPATCH_BASE`, `CMD_DISPATCH_INDIRECT`) use `ACTIVE_COMPUTE_PSO`.
 - **Extended Stages Prefetch**:
   - The CP reads the first 128 bytes (two 64-byte bursts) containing core state. If `GhciPipelineState.flags[16]` (dw8, `has_ext_stages`) is 1, the CP issues an additional two 64-byte bursts to fetch dw32..63 (`GhciPipelineStateExt`), loading TCS, TES, and GS configuration registers.
 
@@ -944,60 +1007,128 @@ Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor ta
 - **Bounds, Null Descriptors & Cache Invalidation**:
   - Texture index `i` resolves to `tex_table_va[set] + i * 32`; if `tex_table_va[set] == 0` or `(i * 2 + 2) > tex_table_size_16b[set]`, it is treated as a null descriptor without faulting (`texl`/`texb`/`texf`/`texg` return `(0, 0, 0, 1)`, `texsz` returns `0`).
   - Sampler index `j` resolves to `samp_table_va[set] + j * 16`; if `samp_table_va[set] == 0` or `(j + 1) > samp_table_size_16b[set]`, it is treated as a null descriptor without faulting.
-  - Descriptor cache invalidation after modifying descriptor memory MUST use `CMD_BARRIER` with `GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR` (`flags[5] == 1`) or `CMD_BIND_DESCRIPTOR_TABLE` with `flags[1] INVAL_CACHE == 1` (`CMD_FENCE` has no cache-invalidation flag). `CMD_SESSION_CLOSE(s)` invalidates entries for session `s`, and `CTRL.RESET` invalidates all entries.
+  - Descriptor cache invalidation after modifying descriptor memory MUST use `CMD_BARRIER` (`0x31`) with `GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR` (`flags[5] == 1`), `CMD_BARRIER2` (`0x38`, when `CAP_SYNC2 == 1`) with `cache_flags[5] == 1` or `AUTO_CACHE_OPS` + `DESCRIPTOR_READ`, or `CMD_BIND_DESCRIPTOR_TABLE` with `flags[1] INVAL_CACHE == 1` (`CMD_FENCE` has no cache-invalidation flag). `CMD_SESSION_CLOSE(s)` invalidates entries for session `s`, and `CTRL.RESET` invalidates all entries.
 
 #### `CMD_SET_VIEWPORT` (0x24) & `CMD_SET_SCISSOR` (0x25)
-Dynamic state updates without pipeline recompilation, exactly matching `GhciCmdSetViewport` and `GhciCmdSetScissor` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Dynamic viewport and scissor state updates without pipeline recompilation. GHCI 1.1 extends `header.flags` (`hdr[31:16]`, always `0` in GHCI 1.0) to support multi-viewport / multi-scissor arrays and `vkCmdSetViewportWithCount` / `vkCmdSetScissorWithCount` (Extended Dynamic State 1), while remaining 100% bit-compatible with GHCI 1.0 single-viewport (`7` dwords) and single-scissor (`5` dwords) packets:
 
-- `CMD_SET_VIEWPORT` (7 dwords, 28 bytes):
-  - `dword 0`: Header (`opcode = 0x24`, `dwords = 7`)
-  - `dword 1`: `x` (float, viewport upper-left X)
-  - `dword 2`: `y` (float, viewport upper-left Y)
-  - `dword 3`: `width` (float, viewport width)
-  - `dword 4`: `height` (float, viewport height)
-  - `dword 5`: `min_depth` (float, minimum depth bound in [0.0, 1.0])
-  - `dword 6`: `max_depth` (float, maximum depth bound in [0.0, 1.0])
-  - *Note*: GHCI 1.0 supports single-viewport rasterization (viewport index `0`).
-- `CMD_SET_SCISSOR` (5 dwords, 20 bytes):
-  - `dword 0`: Header (`opcode = 0x25`, `dwords = 5`)
-  - `dword 1`: `x` (int32, scissor upper-left X)
-  - `dword 2`: `y` (int32, scissor upper-left Y)
-  - `dword 3`: `width` (uint32, scissor box width)
-  - `dword 4`: `height` (uint32, scissor box height)
-  - *Note*: GHCI 1.0 supports single-scissor rasterization (scissor index `0`).
+- **`CMD_SET_VIEWPORT` (`1 + 6 * count` dwords; `7` dwords = 28 bytes when `count == 1`)**:
+  - `dword 0`: Header (`opcode = 0x24`, `dwords = 1 + 6 * count`):
+    - `flags[3:0]`: `first_viewport` (`0..15`; `0` in GHCI 1.0)
+    - `flags[7:4]`: `viewport_count_m1` (`0..15`, so `count = viewport_count_m1 + 1` in `1..16`; `0` in GHCI 1.0 -> `count = 1`)
+    - `flags[8]`: `SET_COUNT` (`0` = preserve active viewport count [`vkCmdSetViewport`]; `1` = update `active_viewport_count = count` [`vkCmdSetViewportWithCount`], requires `first_viewport == 0`)
+    - `flags[15:9]`: Reserved (`0`)
+  - For each viewport $i \in [0, \text{count}-1]$ (`6` dwords per viewport, targeting slot `first_viewport + i`):
+    - `dword 1 + 6*i`: `x` (float, viewport upper-left X)
+    - `dword 2 + 6*i`: `y` (float, viewport upper-left Y)
+    - `dword 3 + 6*i`: `width` (float, viewport width)
+    - `dword 4 + 6*i`: `height` (float, viewport height; negative height flips Y per `VK_KHR_maintenance1`, §12.10.3)
+    - `dword 5 + 6*i`: `min_depth` (float, minimum depth bound in [0.0, 1.0])
+    - `dword 6 + 6*i`: `max_depth` (float, maximum depth bound in [0.0, 1.0])
+  - **Validation**: `header.dwords != 1 + 6 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_viewport + count > MAX_VIEWPORTS` (where `MAX_VIEWPORTS = Word 15[7:4] + 1`), or `SET_COUNT == 1 && first_viewport != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+
+- **`CMD_SET_SCISSOR` (`1 + 4 * count` dwords; `5` dwords = 20 bytes when `count == 1`)**:
+  - `dword 0`: Header (`opcode = 0x25`, `dwords = 1 + 4 * count`):
+    - `flags[3:0]`: `first_scissor` (`0..15`; `0` in GHCI 1.0)
+    - `flags[7:4]`: `scissor_count_m1` (`0..15`, so `count = scissor_count_m1 + 1` in `1..16`; `0` in GHCI 1.0 -> `count = 1`)
+    - `flags[8]`: `SET_COUNT` (`0` = preserve active scissor count [`vkCmdSetScissor`]; `1` = update `active_scissor_count = count` [`vkCmdSetScissorWithCount`], requires `first_scissor == 0`)
+    - `flags[15:9]`: Reserved (`0`)
+  - For each scissor $i \in [0, \text{count}-1]$ (`4` dwords per scissor, targeting slot `first_scissor + i`):
+    - `dword 1 + 4*i`: `x` (int32, scissor upper-left X)
+    - `dword 2 + 4*i`: `y` (int32, scissor upper-left Y)
+    - `dword 3 + 4*i`: `width` (uint32, scissor box width)
+    - `dword 4 + 4*i`: `height` (uint32, scissor box height)
+  - **Validation**: `header.dwords != 1 + 4 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_scissor + count > MAX_VIEWPORTS`, or `SET_COUNT == 1 && first_scissor != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - **Multi-Viewport / Multi-Scissor Indexing**: After reset or `CMD_BIND_SESSION`, `active_viewport_count = 1` and `active_scissor_count = 1`. When a primitive shader exports `VIEWPORT_INDEX` (`0x006`, §12.10.3) with value $v$, hardware selects viewport $v$ if $v < \text{active\_viewport\_count}$ (else `0`) and scissor $v$ if $v < \text{active\_scissor\_count}$ (else `0`).
 
 #### `CMD_SET_DYNAMIC_STATE` (0x26)
-Overrides fine-grained dynamic pipeline parameters using tagged state IDs (6 dwords, 24 bytes) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Overrides fine-grained dynamic pipeline parameters using tagged state IDs (fixed 6 dwords, 24 bytes) ([`include/ghci_cmd.h`](include/ghci_cmd.h)). GHCI 1.1 preserves all GHCI 1.0 `state_id` values (`0x01..0x04`, `0x07..0x0E`, `0x10`) verbatim and adds `0x05` and `0x11..0x16` to provide complete hardware support for Vulkan 1.3 **Extended Dynamic State 1 & 2** (`VK_EXT_extended_dynamic_state{,2}`):
 
-- `dword 0`: Header (`opcode = 0x26`, `dwords = 6`)
+- `dword 0`: Header (`opcode = 0x26`, `dwords = 6`, `flags = 0`)
 - `dword 1`: `state_id` (`GHCI_DYNAMIC_STATE_*`)
 - `dword 2..5`: Payload words according to `state_id`:
-  - `0x01` (`GHCI_DYNAMIC_STATE_DEPTH_BIAS`):
+  - `0x01` (`GHCI_DYNAMIC_STATE_DEPTH_BIAS`, GHCI 1.0):
     - `dword 2`: `depth_bias_constant` (float)
     - `dword 3`: `depth_bias_slope` (float)
     - `dword 4`: `depth_bias_clamp` (float)
     - `dword 5`: `reserved` (0)
-  - `0x02` (`GHCI_DYNAMIC_STATE_BLEND_CONSTANTS`):
+  - `0x02` (`GHCI_DYNAMIC_STATE_BLEND_CONSTANTS`, GHCI 1.0):
     - `dword 2..5`: `float blend_constants[4]` (R, G, B, A in IEEE fp32)
-  - `0x03` (`GHCI_DYNAMIC_STATE_STENCIL_PARAMS`):
+  - `0x03` (`GHCI_DYNAMIC_STATE_STENCIL_PARAMS`, GHCI 1.0):
     - `dword 2`: `[7:0] front_compare_mask`, `[15:8] front_write_mask`, `[23:16] front_reference`, `[31:24] reserved`
     - `dword 3`: `[7:0] back_compare_mask`, `[15:8] back_write_mask`, `[23:16] back_reference`, `[31:24] reserved`
     - `dword 4..5`: `reserved` (0)
-  - `0x04` (`GHCI_DYNAMIC_STATE_LINE_WIDTH`):
+  - `0x04` (`GHCI_DYNAMIC_STATE_LINE_WIDTH`, GHCI 1.0):
     - `dword 2`: `float line_width` (IEEE fp32)
     - `dword 3..5`: `reserved` (0)
-  - `0x07` .. `0x0E` (`GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_0` .. `_7`):
+  - `0x05` (`GHCI_DYNAMIC_STATE_DEPTH_BOUNDS`, **GHCI 1.1**, EDS1 `vkCmdSetDepthBounds` / `vkCmdSetDepthBoundsTestEnable`):
+    - `dword 2`: `float min_depth_bounds` (IEEE fp32; applied when `dword 4[0] == 1`)
+    - `dword 3`: `float max_depth_bounds` (IEEE fp32; applied when `dword 4[0] == 1`)
+    - `dword 4`: `update_mask_and_enable`:
+      - `[0]`: `UPDATE_BOUNDS` (`1` = update `min_depth_bounds` and `max_depth_bounds` from `dword 2..3`)
+      - `[1]`: `UPDATE_ENABLE` (`1` = update `depth_bounds_test_enable` from `dword 4[8]`)
+      - `[7:2]`: Reserved (`0`)
+      - `[8]`: `depth_bounds_test_enable` (`0` = disable, `1` = enable; setting `1` when `EXT_CAP_FEATURE2[2] CAP_DEPTH_BOUNDS == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT`, Kind 2; setting `0` is always valid)
+      - `[31:9]`: Reserved (`0`)
+    - `dword 5`: `reserved` (0)
+    - *ROP Depth Bounds Test Semantics*: When `depth_bounds_test_enable == 1`, ROP reads the currently stored depth value $z_{\text{stored}}$ from the bound depth attachment for each covered sample (prior to or alongside depth/stencil testing) and discards the sample unless $\text{min\_depth\_bounds} \le z_{\text{stored}} \le \text{max\_depth\_bounds}$ (inclusive). If $\text{min\_depth\_bounds} > \text{max\_depth\_bounds}$ or either bound is NaN, the test fails for all samples. If no depth attachment is bound in the active render pass, the depth bounds test passes unconditionally.
+  - `0x07` .. `0x0E` (`GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_0` .. `_7`, GHCI 1.0):
     - `dword 2`: `uint32_t blend_state` (exact format matching `GhciPipelineState.blend_state` (dw11), applied independently to color attachment `state_id - 7` when `CAP_MRT_BLEND == 1`)
     - `dword 3..5`: `reserved` (0)
-  - `0x10` (`GHCI_DYNAMIC_STATE_BORDER_COLOR_TABLE`):
+  - `0x10` (`GHCI_DYNAMIC_STATE_BORDER_COLOR_TABLE`, GHCI 1.0):
     - `dword 2`: `table_va_lo` (64-bit session GPU virtual address [31:0] of 16-entry × 16-byte = 256-byte border color table, 16-byte aligned)
     - `dword 3`: `table_va_hi` (64-bit session GPU virtual address [63:32])
     - `dword 4..5`: `reserved` (0)
+  - `0x11` (`GHCI_DYNAMIC_STATE_RASTER_EXT`, **GHCI 1.1**, EDS1/EDS2 `vkCmdSetCullMode`, `vkCmdSetFrontFace`, `vkCmdSetRasterizerDiscardEnable`, `vkCmdSetDepthBiasEnable`):
+    - `dword 2`: `update_mask` (`[0]` `UPDATE_CULL_MODE`, `[1]` `UPDATE_FRONT_FACE`, `[2]` `UPDATE_RASTERIZER_DISCARD_ENABLE`, `[3]` `UPDATE_DEPTH_BIAS_ENABLE`, `[31:4]` reserved `0`)
+    - `dword 3`: `values` (matching `GhciPipelineState.raster_state` bit positions):
+      - `[1:0]`: `cull_mode` (`0`: `NONE`, `1`: `FRONT`, `2`: `BACK`, `3`: `FRONT_AND_BACK`)
+      - `[2]`: `front_face` (`0`: `CCW`, `1`: `CW`)
+      - `[5]`: `depth_bias_enable` (`0`: disable, `1`: enable)
+      - `[14]`: `rasterizer_discard_enable` (`0`: disable, `1`: enable)
+      - All other bits (`[4:3]`, `[13:6]`, `[31:15]`): reserved (`0`)
+    - `dword 4..5`: `reserved` (0)
+  - `0x12` (`GHCI_DYNAMIC_STATE_PRIMITIVE_EXT`, **GHCI 1.1**, EDS1/EDS2 `vkCmdSetPrimitiveTopology`, `vkCmdSetPrimitiveRestartEnable`):
+    - `dword 2`: `update_mask` (`[0]` `UPDATE_TOPOLOGY`, `[1]` `UPDATE_PRIMITIVE_RESTART_ENABLE`, `[31:2]` reserved `0`)
+    - `dword 3`: `values` (matching `GhciPipelineState.flags` bit positions `[3:0]` plus optional GS adjacency selector in `[7:4]`):
+      - `[2:0]`: `topology` (non-adjacency topologies when `[7:4] == 0`: `0`: `POINT`, `1`: `LINE`, `2`: `LINE_STRIP`, `3`: `TRIANGLE`, `4`: `TRIANGLE_STRIP`, `7`: `PATCH_LIST`; `5..6` raise `GHCI_FAULT_KIND_INVALID_OP`; `7` when `CAP_TESSELLATION == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT`)
+      - `[3]`: `primitive_restart_enable` (`0`: disable, `1`: enable)
+      - `[7:4]`: `adj_topology` (`0`: use `[2:0]`; `6`: `LINES_ADJ`, `7`: `LINE_STRIP_ADJ`, `8`: `TRIANGLES_ADJ`, `9`: `TRIANGLE_STRIP_ADJ`, matching `GhciPipelineStateExt.gs_state[3:0]`. Setting `adj_topology != 0` when `CAP_GEOMETRY_SHADER == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT`; values outside `{0, 6, 7, 8, 9}`, or setting both `adj_topology != 0` and `topology[2:0] != 0`, raise `GHCI_FAULT_KIND_INVALID_OP`)
+      - `[31:8]`: Reserved (`0`)
+    - `dword 4..5`: `reserved` (0)
+  - `0x13` (`GHCI_DYNAMIC_STATE_DEPTH_EXT`, **GHCI 1.1**, EDS1 `vkCmdSetDepthTestEnable`, `vkCmdSetDepthWriteEnable`, `vkCmdSetDepthCompareOp`):
+    - `dword 2`: `update_mask` (`[0]` `UPDATE_DEPTH_TEST_ENABLE`, `[1]` `UPDATE_DEPTH_WRITE_ENABLE`, `[2]` `UPDATE_DEPTH_COMPARE_OP`, `[31:3]` reserved `0`)
+    - `dword 3`: `values` (matching `GhciPipelineState.depth_stencil_state` bit positions):
+      - `[0]`: `depth_test_enable` (`0`: disable, `1`: enable)
+      - `[1]`: `depth_write_enable` (`0`: disable, `1`: enable)
+      - `[4:2]`: `depth_compare_op` (`0`: `NEVER`, `1`: `LESS`, `2`: `EQUAL`, `3`: `LEQUAL`, `4`: `GREATER`, `5`: `NEQUAL`, `6`: `GEQUAL`, `7`: `ALWAYS`)
+      - `[31:5]`: Reserved (`0`)
+    - `dword 4..5`: `reserved` (0)
+  - `0x14` (`GHCI_DYNAMIC_STATE_STENCIL_EXT`, **GHCI 1.1**, EDS1 `vkCmdSetStencilTestEnable`, `vkCmdSetStencilOp`):
+    - `dword 2`: `update_mask` (`[0]` `UPDATE_STENCIL_TEST_ENABLE`, `[1]` `UPDATE_FRONT_OP`, `[2]` `UPDATE_BACK_OP`, `[31:3]` reserved `0`)
+    - `dword 3`: `values` (matching `GhciPipelineState.depth_stencil_state` bit positions):
+      - `[5]`: `stencil_test_enable` (`0`: disable, `1`: enable)
+      - `[8:6]`: `front_fail_op` (`0..7`), `[11:9]`: `front_pass_op` (`0..7`), `[14:12]`: `front_depth_fail_op` (`0..7`), `[17:15]`: `front_compare_op` (`0..7`)
+      - `[20:18]`: `back_fail_op` (`0..7`), `[23:21]`: `back_pass_op` (`0..7`), `[26:24]`: `back_depth_fail_op` (`0..7`), `[29:27]`: `back_compare_op` (`0..7`)
+      - `[4:0]`, `[31:30]`: Reserved (`0`)
+    - `dword 4..5`: `reserved` (0)
+    - *Independent Front/Back Op Rule*: Upon `CMD_BIND_PIPELINE`, if `PSO.depth_stencil_state[30]` (`separate_back_stencil`) is `0`, hardware initializes internal back stencil ops equal to PSO front stencil ops; subsequent `0x14` packets with `UPDATE_FRONT_OP` or `UPDATE_BACK_OP` update only the masked face(s) and automatically enable independent front/back evaluation.
+  - `0x15` (`GHCI_DYNAMIC_STATE_VERTEX_STRIDE`, **GHCI 1.1**, EDS1 `vkCmdBindVertexBuffers2` dynamic stride override):
+    - `dword 2`: `[3:0]` `binding` (`0..15`), `[31:4]` reserved (`0`)
+    - `dword 3`: `stride_bytes` (`0..4095`; `> 4095` raises `GHCI_FAULT_KIND_INVALID_OP`)
+    - `dword 4..5`: `reserved` (0)
+    - *Note*: `CMD_BIND_VERTEX_BUFFERS` (`0x21`) also carries per-binding `buffer_va`, `size_bytes`, and `stride_bytes` (`0..4095`) directly; `0x15` updates `stride_bytes` for an already-bound slot without re-specifying `buffer_va` or `size_bytes`.
+  - `0x16` (`GHCI_DYNAMIC_STATE_VIEWPORT_SCISSOR_COUNT`, **GHCI 1.1**, EDS1 dynamic count-only update):
+    - `dword 2`: `update_mask` (`[0]` `UPDATE_VIEWPORT_COUNT`, `[1]` `UPDATE_SCISSOR_COUNT`, `[31:2]` reserved `0`)
+    - `dword 3`: `[7:0]` `viewport_count` (`1..MAX_VIEWPORTS`), `[15:8]` `scissor_count` (`1..MAX_VIEWPORTS`), `[31:16]` reserved (`0`)
+    - `dword 4..5`: `reserved` (0)
+    - *Validation*: An updated count equal to `0` or `> MAX_VIEWPORTS` raises `GHCI_FAULT_KIND_INVALID_OP`.
+  - All unlisted `state_id` values (including `0x00`, `0x06`, `0x0F`, `>= 0x17`) raise `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). For masked state IDs (`0x05`, `0x11..0x14`, `0x16`), `update_mask == 0` is a benign no-op; value bits whose corresponding `update_mask` bit is `0` are ignored (software writes `0`).
 - *Dynamic State Persistence & Precedence*:
-  - **Initial / Reset Defaults**: Default state values (`stencil_compare_mask = 0xFF`, `stencil_write_mask = 0xFF`, `stencil_reference = 0x00`, `depth_bias = {0.0f, 0.0f, 0.0f}`, `blend_constants = {1.0f, 1.0f, 1.0f, 1.0f}`) are initialized upon hardware power-on reset, software reset (`CTRL.RESET`), and session creation (`CMD_SESSION_OPEN`, 0x12).
-  - **Session Isolation (`CMD_BIND_SESSION`)**: `CMD_BIND_SESSION` resets all bound state (active graphics/compute PSOs, vertex/index buffers, descriptor tables, viewport, scissor, dynamic state, constant bank `= 0`, and any active query) to its reset defaults; the driver re-emits state after every `CMD_BIND_SESSION`. Within a session, dynamic states persist across ring buffer submissions and command buffers until overridden or until `CMD_BIND_SESSION` is issued.
-  - **PSO Interaction (Last Writer Wins)**: `CMD_BIND_PIPELINE` sets baseline states from PSO (dw9 line width, dw11 blend). Dynamic states set via `CMD_SET_DYNAMIC_STATE` override PSO baseline parameters. Submitting a new `CMD_BIND_PIPELINE` re-establishes the baseline states baked into the new PSO.
-  - **Capability Protection**: Submitting `state_id = 0x07..0x0E` on hardware where `CAP_MRT_BLEND == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
+  - **Initial / Reset Defaults**: Default state values (`stencil_compare_mask = 0xFF`, `stencil_write_mask = 0xFF`, `stencil_reference = 0x00`, `depth_bias = {0.0f, 0.0f, 0.0f}`, `blend_constants = {1.0f, 1.0f, 1.0f, 1.0f}`, `depth_bounds_test_enable = 0`, `min_depth_bounds = 0.0f`, `max_depth_bounds = 1.0f`, `active_viewport_count = 1`, `active_scissor_count = 1`) are initialized upon hardware power-on reset, software reset (`CTRL.RESET`), and session creation (`CMD_SESSION_OPEN`, 0x12).
+  - **Session Isolation (`CMD_BIND_SESSION`)**: `CMD_BIND_SESSION` resets all bound state (active graphics/compute PSOs, vertex/index buffers, descriptor tables, viewports, scissors, dynamic state, constant bank `= 0`, and any active query) to its reset defaults; the driver re-emits state after every `CMD_BIND_SESSION`. Within a session, dynamic states persist across ring buffer submissions and command buffers until overridden or until `CMD_BIND_SESSION` is issued.
+  - **PSO Interaction (Last Writer Wins)**: `CMD_BIND_PIPELINE` sets baseline states from PSO (dw8 primitive topology/restart, dw9 cull/front face/depth bias enable/line width/rasterizer discard, dw10 depth/stencil enables and ops, dw11 blend, and sets `depth_bounds_test_enable = 0`). Dynamic states set via `CMD_SET_DYNAMIC_STATE` override PSO baseline parameters. Submitting a new `CMD_BIND_PIPELINE` re-establishes the baseline states baked into the new PSO (while preserving `depth_bias`, `blend_constants`, `stencil_params`, `min/max_depth_bounds`, `border_color_table`, `active_viewport_count`, `active_scissor_count`, and vertex strides).
+  - **Capability Protection**: Submitting `state_id = 0x07..0x0E` when `CAP_MRT_BLEND == 0`, `state_id = 0x05` with `UPDATE_ENABLE == 1 && depth_bounds_test_enable == 1` when `CAP_DEPTH_BOUNDS == 0`, or `state_id = 0x12` with `UPDATE_TOPOLOGY == 1 && topology == 7` when `CAP_TESSELLATION == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
 
 #### `CMD_DRAW` (0x27) & `CMD_DRAW_INDEXED` (0x28)
 Issues draw calls to the graphics pipeline.
@@ -1028,7 +1159,7 @@ Executes hardware indirect draws (`CAP_INDIRECT_DRAW == 1`) with arguments read 
   - `dword 5`: `stride_bytes` (stride in bytes between draw parameters)
   - `dword 6`: `reserved` (must be 0)
 - **Count Buffer Indirect Draw (8 dwords)**:
-  - When count buffer is enabled (`header.flags[1] == 1`):
+  - When count buffer is enabled (`header.flags[1] == 1`, requires `EXT_CAP_FEATURE2[5] CAP_DRAW_INDIRECT_COUNT == 1` on GHCI 1.1; when `CAP_DRAW_INDIRECT_COUNT == 0`, raises `GHCI_FAULT_KIND_KICK_ABSENT`):
   - `dword 0`: Header (`opcode = 0x29`, `dwords = 8`, `flags[0]`: 0 = non-indexed, 1 = indexed; `flags[1] = 1` selects 8-dword count-buffer form)
   - `dword 1-2`: `buffer_va[63:0]`
   - `dword 3`: `offset_bytes`
@@ -1050,8 +1181,8 @@ Dispatches compute workgroups using parameters read from GPU memory (6 dwords, 2
 Configures framebuffer attachments and hardware clear operations for a render pass (10 dwords, 40 bytes), matching `GhciCmdBeginRenderPass` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
 
 - `dword 0`: Header (`opcode = 0x2B`, `dwords = 10`)
-- `dword 1`: `render_pass_desc_va_lo` (64-bit GPU virtual address of `GhciRenderPassDesc` [31:0], 64-byte aligned)
-- `dword 2`: `render_pass_desc_va_hi` (64-bit GPU virtual address of `GhciRenderPassDesc` [63:32])
+- `dword 1`: `render_pass_desc_va_lo` (64-bit GPU virtual address of 192-byte `GhciRenderPassDesc` [31:0], or 256-byte `GhciRenderPassDescExt` when `rp_flags[0] == 1`, 64-byte aligned)
+- `dword 2`: `render_pass_desc_va_hi` (64-bit GPU virtual address [63:32])
 - `dword 3`: `render_area_offset` (`[15:0] x`, `[31:16] y`)
 - `dword 4`: `render_area_extent` (`[15:0] width`, `[31:16] height`)
 - `dword 5`: `color_clear_rgba` (Clear color for attachment 0 when `clear_color_table_va == 0`: packed `RGBA8` converted for 4-channel and packed formats such as `R8G8B8A8`, `B8G8R8A8`, `RGB565`, `A2B10G10R10`, etc.; raw 32-bit value for single-channel `R32_*`; multi-channel formats with `> 8` bits/channel such as `RGBA16F`, `RGBA32F`, `RGBA16I`, `RGBA32I`, `RG16*`, `RG32*`, etc. require `clear_color_table_va != 0` and raise `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`)
@@ -1064,8 +1195,24 @@ Configures framebuffer attachments and hardware clear operations for a render pa
   - `[16]` `FLAGS_INLINE_SECONDARY`: 1 = render pass commands may include secondary buffers executed inline
 - `dword 9`: `reserved` (must be 0)
 
+#### `CMD_DISPATCH_BASE` (0x2F) *(GHCI 1.1)*
+Dispatches compute workgroups with non-zero starting workgroup IDs (`vkCmdDispatchBase`, Vulkan 1.1 Core; 7 dwords, 28 bytes; requires `NUM_SU > 0`, valid in primary ring and secondary command buffers):
+
+- `dword 0`: Header (`opcode = 0x2F`, `dwords = 7`, `flags = 0`)
+- `dword 1`: `base_group_x` (`uint32_t`, starting workgroup ID X)
+- `dword 2`: `base_group_y` (`uint32_t`, starting workgroup ID Y)
+- `dword 3`: `base_group_z` (`uint32_t`, starting workgroup ID Z)
+- `dword 4`: `group_count_x` (`uint32_t`, number of workgroups in X)
+- `dword 5`: `group_count_y` (`uint32_t`, number of workgroups in Y)
+- `dword 6`: `group_count_z` (`uint32_t`, number of workgroups in Z)
+- **Execution & Built-in Operand Semantics**:
+  - Launches `group_count_x × group_count_y × group_count_z` workgroups. If any `group_count_* == 0`, no workgroups are launched (benign no-op).
+  - For each dispatched workgroup `(gx, gy, gz)` with $0 \le g_k < \text{group\_count}_k$, GSI1 built-in operands `106..108` (`wgx`, `wgy`, `wgz`, corresponding to SPIR-V `WorkgroupId`) deliver `(base_group_x + gx, base_group_y + gy, base_group_z + gz)`.
+  - GSI1 built-in operands `115..117` (`nwgx`, `nwgy`, `nwgz`, corresponding to SPIR-V `NumWorkgroups`) deliver `(group_count_x, group_count_y, group_count_z)` (the dispatch grid extent, NOT `base + count`, matching the Vulkan specification).
+  - **Bounds Validation**: Evaluated unconditionally at decode time on all three axes $k \in \{x, y, z\}$ (even when another axis has `group_count_* == 0`) using 64-bit unsigned arithmetic to prevent 32-bit wraparound: `(uint64_t)base_group_k + (uint64_t)group_count_k > 65535` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). `CMD_DISPATCH` (`0x30`) is strictly equivalent to `CMD_DISPATCH_BASE(0, 0, 0, group_count_x, group_count_y, group_count_z)`.
+
 #### `CMD_DISPATCH` (0x30)
-Dispatches compute workgroups.
+Dispatches compute workgroups (equivalent to `CMD_DISPATCH_BASE` with `base_group_x/y/z = 0`).
 
 - `dword 0`: Header (`opcode = 0x30`, `dwords = 4`)
 - `dword 1`: `group_count_x`
@@ -1153,7 +1300,7 @@ Latches the 64-bit constant-rate `TIMESTAMP` counter (whose frequency is reporte
 - `dword 4`: `dst_va[63:32]`
 - `dword 5`: `size_bytes` (Transfer size in bytes, 4-byte aligned)
 - `dword 6`: `flags`:
-  - `[0]`: `GHCI_COPY_BUFFER_FLAG_ASYNC` (0x1) — Asynchronous copy (allows subsequent non-BLT packets to start; `CMD_FENCE`, `CMD_BARRIER` with `src_stage_mask` including `BLT`, and `CMD_WRITE_TIMESTAMP`/`CMD_WRITE_MEM` `BOTTOM` always wait for `ASYNC` copies)
+  - `[0]`: `GHCI_COPY_BUFFER_FLAG_ASYNC` (0x1) — Asynchronous copy (allows subsequent non-BLT packets to start; `CMD_FENCE`, `CMD_BARRIER` (`0x31`) with `src_stage_mask` including `BLT`, `CMD_BARRIER2` (`0x38`) with `src_stage_mask` including `BLT`, `COPY`, or `ALL_COMMANDS`, and `CMD_WRITE_TIMESTAMP`/`CMD_WRITE_MEM` `BOTTOM` always wait for `ASYNC` copies)
   - `[1]`: `GHCI_COPY_BUFFER_FLAG_FILL_PATTERN` (0x2) — Fill destination with `fill_data` pattern instead of reading `src_va`
   - `[2]`: `GHCI_COPY_BUFFER_FLAG_FLUSH_SRC` (0x4) — Flush source caches before transfer
   - `[3]`: `GHCI_COPY_BUFFER_FLAG_FLUSH_DST` (0x8) — Invalidate/flush destination caches after transfer
@@ -1508,12 +1655,38 @@ Executes a DDC (EDID or sink I2C register) transfer in the DSQ control queue (10
 
 - **`bytes_done`**: Number of payload data bytes (`data[]`, excluding slave address, segment, and offset bytes) successfully transferred/ACKed (`0..xfer_bytes`; equals `xfer_bytes` on `OK`, `0` if NACKed on address/segment/offset or `CANCELLED` before start, or partial byte count on mid-payload NACK/TIMEOUT/BUS_ERROR).
 
-#### Reserved Future Opcodes (`0x38`..`0x3B`)
-Opcodes `0x38`..`0x3B` are reserved for future extensions. In GHCI 1.0, executing any opcode in `0x38`..`0x3B` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+#### `CMD_BARRIER2` (0x38) *(GHCI 1.1 Optional, `CAP_SYNC2`)*
+Executes a Synchronization2 (`VK_KHR_synchronization2`) pipeline barrier with 64-bit source/destination stage masks and 64-bit source/destination memory access masks (10 dwords, 40 bytes; requires `EXT_CAP_FEATURE2[1] CAP_SYNC2 == 1`, otherwise raises `GHCI_FAULT_KIND_KICK_ABSENT`, Kind 2; valid in primary ring and secondary command buffers):
+
+- `dword 0`: Header (`opcode = 0x38`, `dwords = 10`, `flags = 0`)
+- `dword 1-2`: `src_stage_mask[63:0]` (64-bit little-endian `GHCI_STAGE2_*` source pipeline stage mask)
+- `dword 3-4`: `dst_stage_mask[63:0]` (64-bit little-endian `GHCI_STAGE2_*` destination pipeline stage mask)
+- `dword 5-6`: `src_access_mask[63:0]` (64-bit little-endian `GHCI_ACCESS2_*` source memory access mask)
+- `dword 7-8`: `dst_access_mask[63:0]` (64-bit little-endian `GHCI_ACCESS2_*` destination memory access mask)
+- `dword 9`: `cache_flags`:
+  - `[6:0]`: Same explicit cache/stall flags as `CMD_BARRIER` (`0x31`): `[0]` `WAIT_IDLE`, `[1]` `INVAL_ICACHE`, `[2]` `INVAL_TEX`, `[3]` `FLUSH_L1_DATA`, `[4]` `INVAL_L1_DATA`, `[5]` `INVAL_DESCRIPTOR`, `[6]` `FLUSH_L2`
+  - `[7]`: `GHCI_BARRIER2_FLAG_AUTO_CACHE_OPS` (`0x80`) — When `1`, hardware derives required L1/L2/texture/descriptor cache flushes and invalidations directly from `src_access_mask` and `dst_access_mask` (unioned with any explicit bits in `[6:0]`)
+  - `[31:8]`: Reserved (`0`)
+- **64-Bit Stage Mask (`GHCI_STAGE2_*`, strict superset of `CMD_BARRIER` `0x31` stage bits; `0` = `NONE`)**:
+  - `[0]` `VF`, `[1]` `VS`, `[2]` `FS`, `[3]` `CS`, `[4]` `ROP` (Color Attachment Output), `[5]` `BLT` (All Transfer), `[6]` `TCS`, `[7]` `TES`, `[8]` `GS`, `[9]` reserved (`0`), `[10]` `MS`, `[11]` `DRAW_INDIRECT`, `[12]` `EARLY_Z`, `[13]` `LATE_Z`, `[14]` `COPY`, `[15]` `RESOLVE`, `[16]` `BLIT`, `[17]` `CLEAR`, `[18]` `INDEX_INPUT`, `[19]` `VERTEX_ATTR_INPUT`, `[20]` `PRE_RASTER_SHADERS`, `[21]` `ALL_GRAPHICS`, `[22]` `ALL_COMMANDS`, `[23]` `HOST` (`VK_PIPELINE_STAGE_2_HOST_BIT`), `[63:24]` reserved (`0`; non-zero raises `GHCI_FAULT_KIND_INVALID_OP`).
+- **64-Bit Access Mask (`GHCI_ACCESS2_*`; `0` = `NONE`)**:
+  - `[0]` `INDIRECT_COMMAND_READ`, `[1]` `INDEX_READ`, `[2]` `VERTEX_ATTRIBUTE_READ`, `[3]` `UNIFORM_READ`, `[4]` `SHADER_SAMPLED_READ`, `[5]` `SHADER_STORAGE_READ`, `[6]` `SHADER_STORAGE_WRITE`, `[7]` `COLOR_ATTACHMENT_READ`, `[8]` `COLOR_ATTACHMENT_WRITE`, `[9]` `DEPTH_STENCIL_READ`, `[10]` `DEPTH_STENCIL_WRITE`, `[11]` `TRANSFER_READ`, `[12]` `TRANSFER_WRITE`, `[13]` `HOST_READ`, `[14]` `HOST_WRITE`, `[15]` `MEMORY_READ`, `[16]` `MEMORY_WRITE`, `[17]` `DESCRIPTOR_READ`, `[63:18]` reserved (`0`; non-zero raises `GHCI_FAULT_KIND_INVALID_OP`).
+- **Normative `AUTO_CACHE_OPS` (`cache_flags[7] == 1`) Derivation Rules**:
+  Let `ANY_GPU_WRITE = SHADER_STORAGE_WRITE | COLOR_ATTACHMENT_WRITE | DEPTH_STENCIL_WRITE | TRANSFER_WRITE | MEMORY_WRITE`, and `ANY_WRITE = ANY_GPU_WRITE | HOST_WRITE`. When `cache_flags[7] == 1`, hardware derives the following cache operations and bitwise-ORs them with explicit `cache_flags[6:0]`:
+  - `FLUSH_L1_DATA` (`[3]`): derived when `(src_access_mask & (SHADER_STORAGE_WRITE | MEMORY_WRITE)) != 0`.
+  - `FLUSH_L2` (`[6]`): derived when `(src_access_mask & ANY_GPU_WRITE) != 0` AND (`(dst_access_mask & HOST_READ) != 0` OR `(dst_stage_mask & HOST) != 0`).
+  - `INVAL_L1_DATA` (`[4]`): derived when `(src_access_mask & ANY_WRITE) != 0` AND `(dst_access_mask & (INDIRECT_COMMAND_READ | INDEX_READ | VERTEX_ATTRIBUTE_READ | UNIFORM_READ | SHADER_STORAGE_READ | TRANSFER_READ | MEMORY_READ)) != 0`.
+  - `INVAL_TEX` (`[2]`): derived when `(src_access_mask & ANY_WRITE) != 0` AND `(dst_access_mask & (SHADER_SAMPLED_READ | MEMORY_READ)) != 0`.
+  - `INVAL_DESCRIPTOR` (`[5]`): derived when `(src_access_mask & ANY_WRITE) != 0` AND `(dst_access_mask & DESCRIPTOR_READ) != 0`.
+  - `INVAL_ICACHE` (`[1]`): **never** derived automatically by `AUTO_CACHE_OPS`; updating shader machine code always requires setting explicit `cache_flags[1] == 1` (identical to `CMD_BARRIER` `0x31`).
+- *Lowering When `CAP_SYNC2 == 0`*: On implementations with `CAP_SYNC2 == 0`, Vulkan 1.3 drivers still support `VK_KHR_synchronization2` by mapping 64-bit Vulkan stage/access masks onto GHCI 1.0 `CMD_BARRIER` (`0x31`) 32-bit stage masks and explicit cache maintenance flags.
+
+#### Reserved Future Opcodes (`0x39`..`0x3B`)
+Opcodes `0x39`..`0x3B` are reserved for future extensions (opcode `0x38` is assigned to `CMD_BARRIER2` in GHCI 1.1). Executing any opcode in `0x39`..`0x3B` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 
 ### 7.4 Unallocated & Reserved Command Ranges
 
-All conforming GHCI 1.0 drivers and hardware operate exclusively using the structured command packets (§7.2, §7.3) and virtual memory commands (§11.2). Unlisted opcodes outside §7.2 raise `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+All conforming GHCI 1.1 drivers and hardware operate exclusively using the structured command packets (§7.2, §7.3) and virtual memory commands (§11.2). Unlisted opcodes outside §7.2 raise `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 
 8. In-Memory Pipeline State and Descriptors
 ------------------------------------------
@@ -1573,7 +1746,8 @@ When `flags[16]` (`has_ext_stages`) is 1, the Command Processor fetches a 256-by
 | `0xA8` | dw42 | `geom_spill_va_hi` | uint32_t | Geometry Shader spill memory ring buffer GPU VA `[63:32]` |
 | `0xAC` | dw43 | `geom_spill_size_bytes` | uint32_t | Size in bytes of spill ring buffer |
 | `0xB0` | dw44 | `geom_spill_stride_bytes` | uint32_t | Maximum per-invocation spill slice size |
-| `0xB4..0xFF` | dw45-63 | `reserved[19]` | 19 × 4 B | Reserved for future pipeline extensions (ray tracing, amplification, etc.); must be 0 |
+| `0xB4` | dw45 | `tess_state_ext` | uint32_t | *(GHCI 1.1)* `[0]` `domain_origin` (`0`: Upper-Left [`VK_TESSELLATION_DOMAIN_ORIGIN_UPPER_LEFT`, GHCI 1.0 default], `1`: Lower-Left [`VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT`, `VK_KHR_maintenance2`]); `[31:1]` reserved (`0`). Placed at dw45 because `tess_state` (dw38) occupies all 32 bits in GHCI 1.0, preserving 100% binary compatibility |
+| `0xB8..0xFF` | dw46-63 | `reserved[18]` | 18 × 4 B | Reserved for future pipeline extensions (ray tracing, amplification, etc.); must be 0 |
 
 **Shader Stage Entry Points:**
 `vs_code_va`, `fs_code_va`, `cs_code_va`, and `ms_code_va` are 64-bit GPU virtual addresses pointing directly to the first executable instruction of each shader program (no container or reflection headers). When `flags[16]` is set, `tcs_code_va`, `tes_code_va`, and `gs_code_va` specify entry points for extended stages. For Mesh shaders (`ms_code_va`), the register allocation limit is governed by `used_regs_cs` (dw13 `[23:16]`).
@@ -1614,17 +1788,17 @@ A compact 32-byte structure describing a texture resource:
 
 | Byte Offset | Field Name | Type | Description |
 | --- | --- | --- | --- |
-| `0x00` | `base_address` | uint64_t | 64-bit GPU virtual address of level 0 texel data |
-| `0x08` | `width` | uint16_t | Width in texels (`1..MAX_TEX_EXTENT`) |
-| `0x0A` | `height` | uint16_t | Height in texels (`1..MAX_TEX_EXTENT`; `1` for 1D) |
+| `0x00` | `base_address` | uint64_t | 64-bit GPU virtual address of level 0 texel data (64-byte aligned for images, §8.5.2; when `flags[6]` `TEXEL_BUFFER == 1`, aligned to `max(element_bytes, 16)` bytes, else `GHCI_FAULT_KIND_INVALID_OP`) |
+| `0x08` | `width` | uint16_t | Width in texels (`1..MAX_TEX_EXTENT`). When `flags[6]` (`TEXEL_BUFFER`) is `1` (GHCI 1.1), `{height, width}` forms a 32-bit `uint32_t texel_count` (`1..maxTexelBufferElements`, `>= 65,536`) |
+| `0x0A` | `height` | uint16_t | Height in texels (`1..MAX_TEX_EXTENT`; `1` for 1D). High 16 bits of `texel_count` when `flags[6]` (`TEXEL_BUFFER`) is `1` |
 | `0x0C` | `depth` | uint16_t | 1D/2D `ARRAY==0`: `1`; 1D/2D `ARRAY==1`: layer count (`1..MAX_ARRAY_LAYERS`); 3D: depth (`1..MAX_TEX_DEPTH_3D`, `ARRAY==1` is `INVALID_OP`); Cube `ARRAY==0`: `6` (else `INVALID_OP`); Cube `ARRAY==1`: `6 * cube_count` (`depth == 0`, `depth % 6 != 0`, or `depth > MAX_ARRAY_LAYERS` is `INVALID_OP`) |
 | `0x0E` | `format` | uint8_t | `GhciFormat` code (encodes sRGB, UNORM/SNORM/INT/FLOAT directly; e.g. `R8G8B8A8_UNORM = 0x20`, `B8G8R8A8_UNORM = 0x28`, `R5G6B5_UNORM_P16 = 0x02`, `D24_UNORM_S8_UINT = 0x74`, `D32_SFLOAT = 0x72`, BC1..7 = `0x80..0x8F`, ETC2 = `0x90..0x99`) |
 | `0x0F` | `mip_levels` | uint8_t | Number of mipmap levels (`1..MAX_MIP_LEVELS` reported in `CMD_QUERY_CAPS` Word 27`[3:0]`; `0` or `> MAX_MIP_LEVELS` raises `INVALID_OP`) |
-| `0x10` | `row_pitch_bytes` | uint32_t | Level 0 texel row pitch in bytes: must be `0` (reserved) or equal to the normative level 0 row bytes computed per §8.5.2 (mismatch raises `INVALID_OP`). |
-| `0x14` | `slice_pitch_bytes`| uint32_t | Layer stride in bytes between 1D/2D/Cube array layers (sum of all mip levels in one layer), or level 0 slice bytes for 3D: must be `0` (reserved) or equal to the computed value per §8.5.2 (mismatch raises `INVALID_OP`). |
+| `0x10` | `row_pitch_bytes` | uint32_t | Level 0 texel row pitch in bytes: must be `0` (reserved; MUST be `0` when `TEXEL_BUFFER == 1`) or equal to the normative level 0 row bytes computed per §8.5.2 (mismatch raises `INVALID_OP`). |
+| `0x14` | `slice_pitch_bytes`| uint32_t | Layer stride in bytes between 1D/2D/Cube array layers (sum of all mip levels in one layer), or level 0 slice bytes for 3D: must be `0` (reserved; MUST be `0` when `TEXEL_BUFFER == 1`) or equal to the computed value per §8.5.2 (mismatch raises `INVALID_OP`). |
 | `0x18` | `sample_count` | uint8_t | MSAA sample count (1, 2, or 4; `> 1` requires `CAP_MSAA`, `mip_levels == 1`, `dimension == 1` (2D), `TILED == 0`, and non-block format, else `INVALID_OP`) |
 | `0x19` | `dimension` | uint8_t | 0=1D, 1=2D, 2=3D, 3=CubeMap |
-| `0x1A` | `flags` | uint16_t | `[0]` `TILED` (`0`=Linear, `1`=Optimal Tiled; `1` requires `FMT[format].OPTIMAL != 0`, else `INVALID_OP`); `[1]` reserved (`0`, sRGB comes solely from `format`); `[2]` `STENCIL_ASPECT` (`1`=sample stencil aspect of depth-stencil format); `[4:3]` `ROW_ALIGN_LOG2` (row width alignment in texels: `2^ROW_ALIGN_LOG2` texels); `[5]` `ARRAY` (`1`=arrayed 1D/2D/Cube); `[15:6]` reserved (`0`) |
+| `0x1A` | `flags` | uint16_t | `[0]` `TILED` (`0`=Linear, `1`=Optimal Tiled; `1` requires `FMT[format].OPTIMAL != 0`, else `INVALID_OP`); `[1]` reserved (`0`, sRGB comes solely from `format`); `[2]` `STENCIL_ASPECT` (`1`=sample stencil aspect of depth-stencil format); `[4:3]` `ROW_ALIGN_LOG2` (row width alignment in texels: `2^ROW_ALIGN_LOG2` texels); `[5]` `ARRAY` (`1`=arrayed 1D/2D/Cube); `[6]` `TEXEL_BUFFER` *(GHCI 1.1)* (`1` = 1D typed uniform texel buffer: `{height, width}` is 32-bit `texel_count >= 1`; MUST satisfy `base_address % max(element_bytes, 16) == 0`, `dimension == 0`, `TILED == 0`, `STENCIL_ASPECT == 0`, `ROW_ALIGN_LOG2 == 0`, `ARRAY == 0`, `mip_levels == 1`, `sample_count == 1`, `depth == 1`, `row_pitch_bytes == 0`, `slice_pitch_bytes == 0`, and `FMT[format].BUFFER.UNIFORM_TEXEL_BUFFER == 1`, else `GHCI_FAULT_KIND_INVALID_OP`; §12.9); `[15:7]` reserved (`0`) |
 | `0x1C` | `component_swizzle` | uint32_t | Component swizzle mappings: `[2:0]` R swizzle, `[5:3]` G swizzle, `[8:6]` B swizzle, `[11:9]` A swizzle (`0`: ZERO, `1`: ONE, `2`: R, `3`: G, `4`: B, `5`: A), `[31:12]` reserved (`0`) |
 
 #### Sampler Descriptor (`GhciSamplerDescriptor`, 16 Bytes)
@@ -1635,9 +1809,9 @@ A compact 16-byte structure describing texture sampling parameters:
 | `0x00` | `min_filter` | uint8_t | 0=Nearest, 1=Linear |
 | `0x01` | `mag_filter` | uint8_t | 0=Nearest, 1=Linear |
 | `0x02` | `mipmap_mode` | uint8_t | 0=Nearest, 1=Linear |
-| `0x03` | `address_mode_u` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge |
-| `0x04` | `address_mode_v` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge |
-| `0x05` | `address_mode_w` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge |
+| `0x03` | `address_mode_u` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge (requires `CAP_MIRROR_CLAMP_TO_EDGE`, Word 18`[6]`, else `INVALID_OP`) |
+| `0x04` | `address_mode_v` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge (requires `CAP_MIRROR_CLAMP_TO_EDGE`) |
+| `0x05` | `address_mode_w` | uint8_t | 0=Repeat, 1=MirroredRepeat, 2=ClampToEdge, 3=ClampToBorder, 4=MirrorClampToEdge (requires `CAP_MIRROR_CLAMP_TO_EDGE`) |
 | `0x06` | `compare_enable` | uint8_t | 1 = Enable depth comparison (Percentage-Closer Filtering) |
 | `0x07` | `compare_op` | uint8_t | Depth compare operator (`0`: NEVER, `1`: LESS, `2`: EQUAL, `3`: LEQUAL, `4`: GREATER, `5`: NOTEQUAL, `6`: GEQUAL, `7`: ALWAYS) |
 | `0x08` | `lod_bias_fx8` | int16_t | Signed 8.8 fixed-point LOD bias |
@@ -1669,13 +1843,13 @@ Resource binding follows a flat, table-based descriptor architecture with separa
   - **Immediate mode (`w1[21] == 0`)**: `tex_field[5:0]` (`{w1[15:14], w1[20:17]}`) indexes Set `0`'s texture table (`0..63`) at `tex_table_va[0] + tex_idx * 32`, and `samp_field[5:0]` (`{w1[30], w1[16], w1[9:6]}`) indexes Set `0`'s sampler table (`0..63`) at `samp_table_va[0] + samp_idx * 16`.
   - **Register mode (`w1[21] == 1`)**: `tex_field[5:0]` and `samp_field[5:0]` name general-purpose registers (`r0..r62` only; constant words `c` and system operands are invalid). The low 16 bits of each GPR hold `{set_id[2:0] (bits [15:13]), index[12:0] (bits [12:0], 0..8191)}`, indexing `tex_table_va[set_id] + index * 32` and `samp_table_va[set_id] + index * 16`.
   - **Bounds & Null Descriptors**: Out-of-bounds indices (`(i * 2 + 2) > tex_table_size_16b[set]` for textures, `(j + 1) > samp_table_size_16b[set]` for samplers) or unbound tables (`table_va == 0`) resolve to a null descriptor without faulting: `texl`/`texb`/`texf`/`texg` return `(0, 0, 0, 1)` and `texsz` returns `0`.
-  - **Cache Invalidation**: Modifying descriptor memory in place requires issuing `CMD_BARRIER` with `GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR` (`flags[5] == 1`) or `CMD_BIND_DESCRIPTOR_TABLE` with `flags[1] INVAL_CACHE == 1` before subsequent draws/dispatches (`CMD_FENCE` does not invalidate descriptor caches). `CMD_SESSION_CLOSE(s)` invalidates entries for session `s`, and `CTRL.RESET` invalidates all entries.
+  - **Cache Invalidation**: Modifying descriptor memory in place requires issuing `CMD_BARRIER` (`0x31`) with `GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR` (`flags[5] == 1`), `CMD_BARRIER2` (`0x38`, when `CAP_SYNC2 == 1`) with `cache_flags[5] == 1` or `AUTO_CACHE_OPS` + `DESCRIPTOR_READ`, or `CMD_BIND_DESCRIPTOR_TABLE` with `flags[1] INVAL_CACHE == 1` before subsequent draws/dispatches (`CMD_FENCE` does not invalidate descriptor caches). `CMD_SESSION_CLOSE(s)` invalidates entries for session `s`, and `CTRL.RESET` invalidates all entries.
 - **Buffer Descriptors**:
   Buffer descriptor table base addresses (or buffer addresses themselves) are loaded into the Shader Unit constant bank (`c[0..511]`) via `CMD_LOAD_CONST`, and shaders fetch buffer bases via `lw` / `ld.64` / `.a64` (`base + binding_offset_bytes + element_idx * 16` + dynamic offset). Because texture/sampler tables are latched internally per `(BIND_POINT, TABLE_KIND, set)`, `CMD_BIND_DESCRIPTOR_TABLE` does NOT write to `c[24..31]`, leaving the entire `c[0..31]` window (`128` bytes) freely available for push constants without any register conflict.
 
-#### In-Memory Render Pass Descriptor (`GhciRenderPassDesc`, 192 Bytes)
+#### In-Memory Render Pass Descriptor (`GhciRenderPassDesc`, 192 Bytes; `GhciRenderPassDescExt`, 256 Bytes)
 
-Pointed to by `CMD_BEGIN_RENDER_PASS` via `render_pass_desc_va`. Provides complete definitions for up to 8 color attachments, depth/stencil attachment, resolve target, and framebuffer dimensions/sampling (192 bytes, 64-byte aligned):
+Pointed to by `CMD_BEGIN_RENDER_PASS` via `render_pass_desc_va`. Provides complete definitions for up to 8 color attachments, depth/stencil attachment, color 0 resolve target, and framebuffer dimensions/sampling (192 bytes, 64-byte aligned). In GHCI 1.1, setting `rp_flags[0]` (`GHCI_RP_FLAG_HAS_EXT`) extends the structure by one 64-byte burst to 256 bytes (`GhciRenderPassDescExt`), adding independent **Depth/Stencil Resolve** (`VK_KHR_depth_stencil_resolve`), per-attachment **layer strides** for **Layered Rendering** (`layers >= 256`), and optional **Multiview** `view_mask`:
 
 ```c
 typedef struct GhciColorAttachmentDesc {
@@ -1705,30 +1879,56 @@ typedef struct GhciResolveAttachmentDesc {
     uint8_t  base_array_layer; /* Base array layer (0..255) */
 } GhciResolveAttachmentDesc;
 
+typedef struct GhciDepthStencilResolveDesc { /* GHCI 1.1: 16 bytes */
+    uint64_t resolve_va;       /* 1x depth/stencil resolve target GPU VA (0 = disabled) */
+    uint32_t row_pitch_bytes;  /* Row pitch in bytes */
+    uint8_t  format;           /* Resolve destination GhciFormat */
+    uint8_t  resolve_modes;    /* [2:0] depth_resolve_mode, [3] rsvd 0, [6:4] stencil_resolve_mode, [7] rsvd 0 */
+    uint8_t  mip_level;        /* Reserved (0) */
+    uint8_t  base_array_layer; /* Reserved (0) */
+} GhciDepthStencilResolveDesc;
+
 typedef struct GhciRenderPassDesc {
     /* 0x00 - 0x7F: 8 Color Attachments (16 bytes each = 128 bytes total) */
     GhciColorAttachmentDesc colors[8];
     /* 0x80 - 0x8F: Depth/Stencil Attachment (16 bytes) */
     GhciDepthStencilAttachmentDesc depth_stencil;
-    /* 0x90 - 0x9F: Multisample Resolve Attachment (16 bytes) */
+    /* 0x90 - 0x9F: Multisample Resolve Attachment for Color 0 (16 bytes) */
     GhciResolveAttachmentDesc resolve;
     /* 0xA0 - 0xBF: Framebuffer Dimensions & Sample/Clear Config (32 bytes) */
     uint16_t width;            /* Framebuffer width in pixels (1..16384) */
     uint16_t height;           /* Framebuffer height in pixels (1..16384) */
-    uint16_t layers;           /* Array layer count (1..2048) */
+    uint16_t layers;           /* Array layer count (1..MAX_FB_LAYERS; >= 256 under CAP_VK13_PROFILE) */
     uint8_t  samples;          /* Sample count: 1, 2, or 4 (MSAA) */
-    uint8_t  reserved0;
+    uint8_t  rp_flags;         /* [0] GHCI_RP_FLAG_HAS_EXT (256B GhciRenderPassDescExt), [1] GHCI_RP_FLAG_DYNAMIC_RENDERING, [7:2] reserved (0; 0 in GHCI 1.0) */
     uint64_t clear_color_table_va; /* 64-bit GPU VA pointing to table of 8 x 16-byte 128-bit clear color entries (128 bytes total); 0 = default */
-    uint64_t reserved1;
-    uint64_t reserved2;        /* Total struct size = 192 bytes, 64-byte aligned */
+    uint64_t reserved1;        /* Reserved (0) */
+    uint64_t reserved2;        /* Reserved (0); base struct size = 192 bytes, 64-byte aligned */
 } GhciRenderPassDesc;
+
+typedef struct GhciRenderPassDescExt { /* GHCI 1.1: 256 bytes, 64-byte aligned, active when rp_flags[0] == 1 */
+    GhciRenderPassDesc base;                       /* 0x00 - 0xBF (192 bytes) */
+    GhciDepthStencilResolveDesc depth_stencil_resolve; /* 0xC0 - 0xCF (16 bytes) */
+    uint32_t color_layer_stride_bytes[8];          /* 0xD0 - 0xEF (32 bytes): per-color layer stride (64B aligned, or 0 = dense plane stride) */
+    uint32_t ds_layer_stride_bytes;                /* 0xF0 - 0xF3 (4 bytes): D/S layer stride (64B aligned, or 0 = dense plane stride) */
+    uint32_t resolve_layer_stride_bytes;           /* 0xF4 - 0xF7 (4 bytes): Color 0 resolve layer stride (64B aligned, or 0 = dense plane stride) */
+    uint32_t ds_resolve_layer_stride_bytes;        /* 0xF8 - 0xFB (4 bytes): D/S resolve layer stride (64B aligned, or 0 = dense plane stride) */
+    uint32_t view_mask;                            /* 0xFC - 0xFF (4 bytes): Multiview mask (0 unless CAP_MULTIVIEW == 1) */
+} GhciRenderPassDescExt;
 ```
 
 **Attachment Memory Layout & Subresource Rules**:
-- **Strict Linear Layout & Row Pitch**: In GHCI 1.0, color, depth/stencil, and resolve attachments are strictly **linear row layouts**. The hardware ROP directly uses the driver-provided `row_pitch_bytes` as the row stride ($y \times \text{row\_pitch\_bytes}$). Drivers must set `row_pitch_bytes` to the normative row bytes of §8.5.2 (`ROW_ALIGN_LOG2 = 1` for single-sample attachments, i.e. $P_{\text{min}} = \lceil \text{width} / 2 \rceil \times 2 \times ps$; $\lceil \text{width} / 2 \rceil \times 2 \times S \times ps$ for multisample $S \in \{2, 4\}$), so that the same image can be sampled by the Texture Unit. Memory efficiency comes from the 64-byte alignment of the base and of each plane, not from row padding.
-- **Direct Subresource Base Addressing**: The attachment pointers (`image_va`, `depth_stencil_va`, `resolve_va`) must point directly to the 64-byte aligned base GPU virtual address of the specific subresource slice (mip level, array layer) being rendered to.
+- **Strict Linear Layout & Row Pitch**: Color, depth/stencil, and resolve attachments use **linear row layouts** unless optimal-tiled attachment extensions are active. The hardware ROP directly uses the driver-provided `row_pitch_bytes` as the row stride ($y \times \text{row\_pitch\_bytes}$). Drivers must set `row_pitch_bytes` to the normative row bytes of §8.5.2 (`ROW_ALIGN_LOG2 = 1` for single-sample attachments, i.e. $P_{\text{min}} = \lceil \text{width} / 2 \rceil \times 2 \times ps$; $\lceil \text{width} / 2 \rceil \times 2 \times S \times ps$ for multisample $S \in \{2, 4\}$), so that the same image can be sampled by the Texture Unit. Memory efficiency comes from the 64-byte alignment of the base and of each plane, not from row padding.
+- **Direct Subresource Base Addressing**: The attachment pointers (`image_va`, `depth_stencil_va`, `resolve_va`, `depth_stencil_resolve.resolve_va`) must point directly to the 64-byte aligned base GPU virtual address of the specific subresource slice (mip level, base array layer 0 of the render pass) being rendered to.
 - **Reserved Subresource Fields**: `mip_level` and `base_array_layer` must be programmed to 0 by drivers (reserved for future hardware-tiled attachment address calculation).
-- **Framebuffer Layers**: `layers` must be 1 in GHCI 1.0. Layered framebuffer rendering is an optional future capability.
+- **Layered Rendering (`layers >= 1`, GHCI 1.1)**:
+  - `layers` must satisfy `1 <= layers <= MAX_FB_LAYERS` (where `MAX_FB_LAYERS = Word 31[27:16] + 1`; `layers == 0` or `layers > MAX_FB_LAYERS` raises `GHCI_FAULT_KIND_INVALID_OP`). Under `CAP_VK13_PROFILE == 1`, `MAX_FB_LAYERS` MUST be `>= 256` (satisfying Vulkan 1.3 `maxFramebufferLayers >= 256`).
+  - When a geometry-producing shader (VS, TES, GS, or MS) exports `LAYER` (`target 0x005`, §12.10.3) with value $L$:
+    - If $0 \le L < \text{layers}$, hardware targets layer $L$ of every bound attachment at $\text{base\_va} + L \times \text{effective\_layer\_stride}$, where $\text{effective\_layer\_stride}$ is the corresponding `*_layer_stride_bytes` field in `GhciRenderPassDescExt` (when `rp_flags[0] == 1` and non-zero), or the dense plane stride $\text{roundup}(\text{height} \times \text{row\_pitch\_bytes}, 64)$ when `0` or when `rp_flags[0] == 0`. Any non-zero `*_layer_stride_bytes` MUST be 64-byte aligned, and when `layers > 1` for a bound attachment (`*_va != 0`), MUST additionally satisfy `*_layer_stride_bytes >= roundup(height * row_pitch_bytes, 64)` (otherwise `GHCI_FAULT_KIND_INVALID_OP`, preventing inter-layer overlap).
+    - If $L \ge \text{layers}$, the primitive is safely discarded without writing out-of-bounds memory or faulting. If a shader does not export `LAYER`, $L$ defaults to `0`.
+  - Hardware clear operations (`LoadOp == Clear` / `clear_flags`) and automatic end-of-pass resolves iterate across all `layers` (`0 .. layers - 1`).
+- **Dynamic Rendering (`VK_KHR_dynamic_rendering`, `rp_flags[1]`)**: Setting `GHCI_RP_FLAG_DYNAMIC_RENDERING` (`rp_flags[1] == 1`) marks a dynamic rendering pass (`vkCmdBeginRendering` / `vkCmdEndRendering`) without a pre-baked render pass object; execution semantics, attachment bounds, clear/resolve behavior, and `layers` handling are identical to standard `CMD_BEGIN_RENDER_PASS`. Setting `rp_flags[1] == 1` when `EXT_CAP_FEATURE2[3]` (`CAP_DYNAMIC_RENDERING == 0`) raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
+- **Multiview (`view_mask`, `0xFC`)**: `EXT_CAP_FEATURE2[20]` (`CAP_MULTIVIEW`) is reserved `0` in GHCI 1.1; `view_mask` MUST be `0` in GHCI 1.1, and any non-zero `view_mask` when `CAP_MULTIVIEW == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
 - **Multisample Attachments**: 2x and 4x MSAA attachments also adhere to linear layout (per §12.11, sample locations are interleaved linearly across scanlines).
 
 **Attachment Clear & Resolve Semantics**:
@@ -1740,8 +1940,15 @@ typedef struct GhciRenderPassDesc {
     - **Color Attachments 1..7**: Automatically cleared to all zeros (0.0f / integer 0 / transparent black) according to their respective format.
   - Depth buffer: Cleared with `CMD_BEGIN_RENDER_PASS.depth_clear_value`.
   - Stencil buffer: Cleared with `CMD_BEGIN_RENDER_PASS.stencil_clear_value`.
-- **Multisample Resolve**: `GhciRenderPassDesc.resolve` specifies the fast automatic hardware resolve destination for color attachment 0 executed at render pass end. For multi-target MRT resolve (attachments 1..7), the driver issues explicit `CMD_RESOLVE_IMAGE` (0x44) commands.
-- **Attachment Write-Bounds Guarantee**: Hardware ROP rendering, MSAA sample memory writes, `CMD_BEGIN_RENDER_PASS` hardware clears, and `GhciRenderPassDesc.resolve` automatic resolves NEVER write outside the render pass dimensions ($0 \le x < \text{width}$, $0 \le y < \text{height}$) and each bound attachment's `row_pitch_bytes` stride. Fast-clear metadata is strictly on-chip and is never written to off-chip memory.
+- **Multisample Color & Depth/Stencil Resolve**:
+  - `GhciRenderPassDesc.resolve` specifies the automatic hardware resolve destination for color attachment 0 executed at `CMD_END_RENDER_PASS`. For multi-target MRT resolve (attachments 1..7), the driver issues explicit `CMD_RESOLVE_IMAGE` (0x44) commands.
+  - **Depth/Stencil Resolve (`GhciRenderPassDescExt.depth_stencil_resolve`, GHCI 1.1)**: When `rp_flags[0] == 1` and `depth_stencil_resolve.resolve_va != 0`, hardware executes automatic depth and/or stencil resolve at `CMD_END_RENDER_PASS` across all `layers` (`0 .. layers - 1`):
+    - **Mandatory Resolve Modes (when `CAP_MSAA == 1`)**: Whenever `DEVICE_CAPS[31]` (`CAP_MSAA == 1`), hardware MUST support `NONE` (`0`), `SAMPLE_ZERO` (`1`), `MIN` (`3`), and `MAX` (`4`) for both `depth_resolve_mode` (`resolve_modes[2:0]`) and `stencil_resolve_mode` (`resolve_modes[6:4]`). Value `2` (`AVERAGE`) and values `5..7` are reserved and raise `GHCI_FAULT_KIND_INVALID_OP` on depth/stencil attachments.
+    - **Independent Modes & Aspect Preservation (`independentResolve = true`, `independentResolveNone = true`)**: `depth_resolve_mode` and `stencil_resolve_mode` may be chosen independently (including setting either one to `NONE` while the other is active). On combined depth/stencil formats (`D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), when one aspect's resolve mode is `NONE` and the other is active, hardware MUST write only the active aspect and preserve the unresolved aspect's existing bits in `*resolve_va`.
+    - **Validation**:
+      - When `depth_stencil_resolve.resolve_va == 0` (disabled): `row_pitch_bytes`, `format`, `resolve_modes`, `mip_level`, and `base_array_layer` MUST all be `0` (non-zero raises `GHCI_FAULT_KIND_INVALID_OP`).
+      - When `depth_stencil_resolve.resolve_va != 0`: requires `CAP_MSAA == 1` (else `GHCI_FAULT_KIND_KICK_ABSENT`), `samples > 1`, `depth_stencil.depth_stencil_va != 0`, `resolve_va` 64-byte aligned, `depth_stencil_resolve.format == depth_stencil.format`, `resolve_modes[3] == 0 && resolve_modes[7] == 0`, `mip_level == 0`, `base_array_layer == 0`, and `(depth_resolve_mode != 0 || stencil_resolve_mode != 0)` (else `GHCI_FAULT_KIND_INVALID_OP`). Furthermore, setting `depth_resolve_mode != 0` on a stencil-only format (`GHCI_FMT_S8_UINT`, `0x73`) or setting `stencil_resolve_mode != 0` on a depth-only format (`D16_UNORM`, `X8D24_UNORM_P32`, `D32_SFLOAT`) raises `GHCI_FAULT_KIND_INVALID_OP`.
+- **Attachment Write-Bounds Guarantee**: Hardware ROP rendering, MSAA sample memory writes, `CMD_BEGIN_RENDER_PASS` hardware clears, and automatic color & depth/stencil resolves NEVER write outside the render pass dimensions ($0 \le x < \text{width}$, $0 \le y < \text{height}$, $0 \le L < \text{layers}$) and each bound attachment's `row_pitch_bytes` and layer stride. Fast-clear metadata is strictly on-chip and is never written to off-chip memory.
 
 #### Descriptor Table Persistence & Dynamic Binding
 - Texture and sampler descriptor tables bound to sets `0..7` via `CMD_BIND_DESCRIPTOR_TABLE` remain active per bind point (`Graphics` vs. `Compute`) and persist across draws/dispatches until explicitly rebound or reset (`CMD_BIND_SESSION`, `CMD_SESSION_CLOSE`, or `CTRL.RESET`).
@@ -1767,7 +1974,7 @@ The on-chip Shader Unit constant bank provides 512 32-bit words ($c[0..511]$):
 
 ### 8.5 Supported Image Formats, Texture Compression & Dimensions
 
-GHCI 1.0 defines optional hardware texture, buffer, and render target format capabilities (with pipeline limits noted in §8.6). There are no mandatory formats in GHCI 1.0; whether a format is supported is reported per-format via `CMD_QUERY_CAPS` Words 32+.
+GHCI 1.1 defines hardware texture, buffer, and render target format capabilities queried per-format via `CMD_QUERY_CAPS` Words `32 .. 32 + FMT_COUNT - 1` (32-bit `FMT[id]`) and Words `FMT2_FIRST_REG .. FMT2_FIRST_REG + 2*FMT_COUNT - 1` (64-bit `FMT2[id]`, §3.2.5). Minimal non-Vulkan devices (such as display-only or blit-only `NUM_SU == 0` devices) have no mandatory 3D formats; implementations advertising the **Vulkan 1.3 Compliance Profile** (`EXT_CAP_FEATURE2[0] CAP_VK13_PROFILE == 1`) MUST support the Vulkan 1.3 mandatory format set defined below.
 
 #### 8.5.1 GHCI Format Table (`0x00..0x99`) and Feature Rules
 
@@ -1781,21 +1988,21 @@ GHCI 1.0 defines an 8-bit `GhciFormat` namespace partitioned cleanly by high nib
 | `GHCI_FMT_B4G4R4A4_UNORM_P16` | `0x01` | 2 B (`A[0:4] R[4:4] G[8:4] B[12:4]`) | Point + Linear | Yes (No Blend) | No | — |
 | `GHCI_FMT_R5G6B5_UNORM_P16` | `0x02` | 2 B (`B[0:5] G[5:6] R[11:5]`) | Point + Linear | Yes (Blend) | No | SCANOUT |
 | `GHCI_FMT_A1R5G5B5_UNORM_P16` | `0x03` | 2 B (`B[0:5] G[5:5] R[10:5] A[15:1]`) | Point + Linear | Yes (Blend) | No | — |
-| `GHCI_FMT_A2B10G10R10_UNORM_P32` | `0x04` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point + Linear | Yes (Blend) | No | VERTEX, STORAGE, SCANOUT |
-| `GHCI_FMT_A2B10G10R10_UINT_P32` | `0x05` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point | Yes (No Blend) | No | STORAGE |
-| `GHCI_FMT_B10G11R11_UFLOAT_P32` | `0x06` | 4 B (`R[0:11] G[11:11] B[22:10]`) | Point + Linear | Yes (No Blend) | No | VERTEX, STORAGE |
+| `GHCI_FMT_A2B10G10R10_UNORM_P32` | `0x04` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point + Linear | Yes (Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE, SCANOUT |
+| `GHCI_FMT_A2B10G10R10_UINT_P32` | `0x05` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point | Yes (No Blend) | No | UNIFORM_TEXEL, STORAGE |
+| `GHCI_FMT_B10G11R11_UFLOAT_P32` | `0x06` | 4 B (`R[0:11] G[11:11] B[22:10]`) | Point + Linear | Yes (No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
 | `GHCI_FMT_E5B9G9R9_UFLOAT_P32` | `0x07` | 4 B (`R[0:9] G[9:9] B[18:9] Exp[27:5]`) | Point + Linear | No | No | — |
-| `GHCI_FMT_R8_UNORM` .. `R8_SINT` | `0x10..0x13` | 1 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX |
-| `GHCI_FMT_R8G8_UNORM` .. `R8G8_SINT` | `0x18..0x1B` | 2 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX |
-| `GHCI_FMT_R8G8B8A8_UNORM` .. `SRGB` | `0x20..0x24` | 4 B (`R,G,B,A`) | Point + Linear (`UNORM/SNORM/SRGB`) / Point (`INT`) | `UNORM/SRGB` (Blend), `INT` (No Blend) | No | VERTEX (`UNORM..SINT`), STORAGE (`UNORM..SINT`), SCANOUT (`UNORM/SRGB`) |
-| `GHCI_FMT_B8G8R8A8_UNORM`, `SRGB` | `0x28, 0x2C` | 4 B (`B,G,R,A`) | Point + Linear | Yes (Blend) | No | VERTEX (`UNORM`), STORAGE (`UNORM`), SCANOUT (`UNORM/SRGB`) |
-| `GHCI_FMT_R16_UNORM` .. `R16_SFLOAT` | `0x30..0x34` | 2 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX |
-| `GHCI_FMT_R16G16_UNORM` .. `SFLOAT` | `0x38..0x3C` | 4 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, STORAGE (`SFLOAT`) |
-| `GHCI_FMT_R16G16B16A16_UNORM` .. `SFLOAT` | `0x40..0x44` | 8 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, STORAGE (`UINT/SINT/SFLOAT`) |
-| `GHCI_FMT_R32_UINT`, `SINT`, `SFLOAT` | `0x52..0x54` | 4 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, STORAGE, STORAGE_ATOMIC (`0x52, 0x53`) |
-| `GHCI_FMT_R32G32_UINT`, `SINT`, `SFLOAT` | `0x5A..0x5C` | 8 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (No Blend) | No | VERTEX, STORAGE |
-| `GHCI_FMT_R32G32B32_UINT`, `SINT`, `SFLOAT` | `0x62..0x64` | 12 B | No | No | No | `VERTEX_BUFFER` **only** (excluded from `LINEAR.STORAGE_IMAGE` & `STORAGE_TEXEL_BUFFER`) |
-| `GHCI_FMT_R32G32B32A32_UINT`, `SINT`, `SFLOAT` | `0x6A..0x6C` | 16 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, STORAGE |
+| `GHCI_FMT_R8_UNORM` .. `R8_SINT` | `0x10..0x13` | 1 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX, UNIFORM_TEXEL |
+| `GHCI_FMT_R8G8_UNORM` .. `R8G8_SINT` | `0x18..0x1B` | 2 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX, UNIFORM_TEXEL |
+| `GHCI_FMT_R8G8B8A8_UNORM` .. `SRGB` | `0x20..0x24` | 4 B (`R,G,B,A`) | Point + Linear (`UNORM/SNORM/SRGB`) / Point (`INT`) | `UNORM/SRGB` (Blend), `INT` (No Blend) | No | VERTEX (`UNORM..SINT`), UNIFORM_TEXEL (`UNORM..SINT`), STORAGE (`UNORM..SINT`), SCANOUT (`UNORM/SRGB`) |
+| `GHCI_FMT_B8G8R8A8_UNORM`, `SRGB` | `0x28, 0x2C` | 4 B (`B,G,R,A`) | Point + Linear | Yes (Blend) | No | VERTEX (`UNORM`), UNIFORM_TEXEL (`UNORM`), STORAGE (`UNORM`), SCANOUT (`UNORM/SRGB`) |
+| `GHCI_FMT_R16_UNORM` .. `R16_SFLOAT` | `0x30..0x34` | 2 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`) |
+| `GHCI_FMT_R16G16_UNORM` .. `SFLOAT` | `0x38..0x3C` | 4 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`SFLOAT`) |
+| `GHCI_FMT_R16G16B16A16_UNORM` .. `SFLOAT` | `0x40..0x44` | 8 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`UINT/SINT/SFLOAT`) |
+| `GHCI_FMT_R32_UINT`, `SINT`, `SFLOAT` | `0x52..0x54` | 4 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE, STORAGE_ATOMIC (`0x52, 0x53`) |
+| `GHCI_FMT_R32G32_UINT`, `SINT`, `SFLOAT` | `0x5A..0x5C` | 8 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
+| `GHCI_FMT_R32G32B32_UINT`, `SINT`, `SFLOAT` | `0x62..0x64` | 12 B | No | No | No | `VERTEX_BUFFER` **only** (excluded from `OPTIMAL.STORAGE_IMAGE`, `LINEAR.STORAGE_IMAGE` & `STORAGE_TEXEL_BUFFER`) |
+| `GHCI_FMT_R32G32B32A32_UINT`, `SINT`, `SFLOAT` | `0x6A..0x6C` | 16 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
 | `GHCI_FMT_D16_UNORM` | `0x70` | 2 B (`D[0:16]`) | Point + Linear | No | Yes | — |
 | `GHCI_FMT_X8D24_UNORM_P32` | `0x71` | 4 B (`D[0:24]`) | Point + Linear | No | Yes | — |
 | `GHCI_FMT_D32_SFLOAT` | `0x72` | 4 B (`D[0:32]`) | Point + Linear | No | Yes | — |
@@ -1830,12 +2037,42 @@ GHCI 1.0 defines an 8-bit `GhciFormat` namespace partitioned cleanly by high nib
 *(Block Bytes = byte size per 4x4 texel block / ブロック byte 数.)*
 
 > [!NOTE]
-> **Optional Format Features & Dynamic Reporting**:
-> There are no mandatory formats in GHCI 1.0. Drivers MUST determine exact per-format capabilities (`FMT_OPTIMAL`, `FMT_LINEAR`, `FMT_BUFFER`, and `FMT_SCANOUT`) strictly from `CMD_QUERY_CAPS` Words `32 .. 32 + FMT_COUNT - 1`. The per-format word (`Word 32 + id`) is authoritative for `FILTER_LINEAR`; `EXT_CAP_FMT0[10]` (`CAP_FFILT_FP16`) and `EXT_CAP_FMT0[11]` (`CAP_FFILT_FP32`) are summary bits.
-> The table above lists what GHCI permits for each format, not what a given implementation supports. For example, `R16`-family `UNORM`/`SNORM` sampling and `UNORM` colour attachment and the `B10G11R11` vertex format remain part of GHCI 1.0 even though the reference implementation (ATG1) does not implement them; an implementation that lacks a feature reports `0` in the corresponding format capability bit.
+> **Dynamic Format Reporting & Vulkan 1.3 Mandatory Format Set (`CAP_VK13_PROFILE == 1`)**:
+> Drivers MUST determine exact per-format capabilities (`FMT[id]` and 64-bit `FMT2[id]`) strictly from `CMD_QUERY_CAPS` (§3.2.5). The per-format word (`Word 32 + id` / `FMT2[id]`) is authoritative for `FILTER_LINEAR`; `EXT_CAP_FMT0[10]` (`CAP_FFILT_FP16`) and `EXT_CAP_FMT0[11]` (`CAP_FFILT_FP32`) are summary bits.
+> When `EXT_CAP_FEATURE2[0]` (`CAP_VK13_PROFILE == 1`) is reported, hardware MUST expose at least the following Vulkan 1.3 mandatory format capabilities (all listed `OPTIMAL` formats MUST also set `FMT2` `OPT_TRANSFER_SRC` and `OPT_TRANSFER_DST` bits `[32]`/`[33]`, and `FMT[id]` `OPTIMAL.STORAGE_IMAGE` `[8]` / `BUFFER.UNIFORM_TEXEL_BUFFER` `[18]` as specified):
+>
+> | `GhciFormat` Group | Mandatory `OPTIMAL` Features | Mandatory `BUFFER` Features |
+> | :--- | :--- | :--- |
+> | `B4G4R4A4_UNORM_P16` (`0x01`) | `SAMPLED`, `FILTER_LINEAR`, `BLIT_SRC` | — |
+> | `R5G6B5_UNORM_P16` (`0x02`), `A1R5G5B5_UNORM_P16` (`0x03`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | — |
+> | `A2B10G10R10_UNORM_P32` (`0x04`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `A2B10G10R10_UINT_P32` (`0x05`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC` | `UNIFORM_TEXEL_BUFFER` |
+> | `B10G11R11_UFLOAT_P32` (`0x06`) | `SAMPLED`, `FILTER_LINEAR`, `BLIT_SRC` | `UNIFORM_TEXEL_BUFFER` |
+> | `E5B9G9R9_UFLOAT_P32` (`0x07`) | `SAMPLED`, `FILTER_LINEAR`, `BLIT_SRC` | — |
+> | `R8_UNORM` (`0x10`), `R8G8_UNORM` (`0x18`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8_SNORM` (`0x11`), `R8G8_SNORM` (`0x19`) | `SAMPLED`, `FILTER_LINEAR`, `BLIT_SRC` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8_{UINT,SINT}` (`0x12..0x13`), `R8G8_{UINT,SINT}` (`0x1A..0x1B`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8G8B8A8_UNORM` (`0x20`) *(also backs `A8B8G8R8_UNORM_PACK32`)* | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8G8B8A8_SNORM` (`0x21`) | `SAMPLED`, `FILTER_LINEAR`, `BLIT_SRC`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8G8B8A8_{UINT,SINT}` (`0x22..0x23`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R8G8B8A8_SRGB` (`0x24`), `B8G8R8A8_SRGB` (`0x2C`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | — |
+> | `B8G8R8A8_UNORM` (`0x28`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R16_{UNORM,SNORM}` (`0x30..0x31`), `R16G16_{UNORM,SNORM}` (`0x38..0x39`), `R16G16B16A16_{UNORM,SNORM}` (`0x40..0x41`) | *(Optional)* | `VERTEX_BUFFER` |
+> | `R16_{UINT,SINT}` (`0x32..0x33`), `R16G16_{UINT,SINT}` (`0x3A..0x3B`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R16_SFLOAT` (`0x34`), `R16G16_SFLOAT` (`0x3C`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST` | `UNIFORM_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R16G16B16A16_{UINT,SINT}` (`0x42..0x43`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R16G16B16A16_SFLOAT` (`0x44`) | `SAMPLED`, `FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLEND`, `BLIT_SRC`, `BLIT_DST`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R32_{UINT,SINT}` (`0x52..0x53`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC`, `STORAGE_IMAGE` *(optional `STORAGE_IMAGE_ATOMIC`)* | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER_ATOMIC`, `VERTEX_BUFFER` |
+> | `R32_SFLOAT` (`0x54`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R32G32_{UINT,SINT,SFLOAT}` (`0x5A..0x5C`), `R32G32B32A32_{UINT,SINT,SFLOAT}` (`0x6A..0x6C`) | `SAMPLED`, `COLOR_ATTACHMENT`, `BLIT_SRC`, `STORAGE_IMAGE` | `UNIFORM_TEXEL_BUFFER`, `STORAGE_TEXEL_BUFFER`, `VERTEX_BUFFER` |
+> | `R32G32B32_{UINT,SINT,SFLOAT}` (`0x62..0x64`) | — | `VERTEX_BUFFER` |
+> | `D16_UNORM` (`0x70`) | `SAMPLED`, `DEPTH_STENCIL`, `BLIT_SRC`, `FMT2.OPT_SAMPLED_DEPTH_COMPARE` | — |
+> | At least one of `X8D24_UNORM_P32` (`0x71`) or `D32_SFLOAT` (`0x72`) | `SAMPLED`, `DEPTH_STENCIL`, `BLIT_SRC`, `FMT2.OPT_SAMPLED_DEPTH_COMPARE` | — |
+> | At least one of `D24_UNORM_S8_UINT` (`0x74`) or `D32_SFLOAT_S8_UINT` (`0x75`) | `SAMPLED`, `DEPTH_STENCIL`, `BLIT_SRC`, `FMT2.OPT_SAMPLED_DEPTH_COMPARE` | — |
 
-- **Storage Image & Texel Buffer Element-Size Rule & `LINEAR >= OPTIMAL` Rule**:
-  `LINEAR.STORAGE_IMAGE` (`Word 32+id[17]`) and `BUFFER.STORAGE_TEXEL_BUFFER` (`[19]`) are defined **exclusively for formats whose element size is 4, 8, or 16 bytes**. Consequently, 12-byte formats (`GHCI_FMT_R32G32B32_{UINT,SINT,SFLOAT}`, `0x62..0x64`) are excluded from `LINEAR.STORAGE_IMAGE` and `STORAGE_TEXEL_BUFFER` (`VERTEX_BUFFER` only). `STORAGE_IMAGE_ATOMIC` (`[5]`/`[14]`) and `STORAGE_TEXEL_BUFFER_ATOMIC` (`[20]`) indicate coherent 32-bit atomic instruction support (`atom`/`atom.a64`) on `R32_UINT` (`0x52`) and `R32_SINT` (`0x53`). Whenever `LINEAR.STORAGE_IMAGE` (`[17]`) is `1` for format `id`, every other `LINEAR` bit (`[16:9]`) MUST be `>=` the corresponding `OPTIMAL` bit (`[7:0]`).
+- **Storage Image & Texel Buffer Element-Size Rule, Linear Backing & `LINEAR >= OPTIMAL` Rule**:
+  `OPTIMAL.STORAGE_IMAGE` (`Word 32+id[8]`, GHCI 1.1), `LINEAR.STORAGE_IMAGE` (`[17]`), and `BUFFER.STORAGE_TEXEL_BUFFER` (`[19]`) are defined **exclusively for formats whose element size is 4, 8, or 16 bytes**, so GSI1 Shader Unit `lw`/`sw`/`ld.64`/`sd.64` instructions never race on adjacent texels within a 32-bit word. Consequently, 12-byte formats (`GHCI_FMT_R32G32B32_{UINT,SINT,SFLOAT}`, `0x62..0x64`) are excluded from `OPTIMAL.STORAGE_IMAGE`, `LINEAR.STORAGE_IMAGE`, and `STORAGE_TEXEL_BUFFER` (`VERTEX_BUFFER` only). `STORAGE_IMAGE_ATOMIC` (`[5]`/`[14]`) and `STORAGE_TEXEL_BUFFER_ATOMIC` (`[20]`) indicate coherent 32-bit atomic instruction support (`atom`/`atom.a64`) on `R32_UINT` (`0x52`) and `R32_SINT` (`0x53`).
+  Because GSI1 `SU` accesses storage image texels directly via flat GPU virtual addresses while `TILED == 1` physical layout is opaque (§8.5.2), any format setting `OPTIMAL.STORAGE_IMAGE == 1` MUST also set `LINEAR.STORAGE_IMAGE == 1` (and `OPTIMAL.STORAGE_IMAGE_ATOMIC == 1` MUST also set `LINEAR.STORAGE_IMAGE_ATOMIC == 1`), and whenever either `OPTIMAL.STORAGE_IMAGE` (`[8]`) or `LINEAR.STORAGE_IMAGE` (`[17]`) is `1`, every `LINEAR` bit (`[17:9]`) MUST be `>=` the corresponding `OPTIMAL` bit (`[8:0]`), i.e. `(FMT[id] & 0x1FF) & ~((FMT[id] >> 9) & 0x1FF) == 0`. Drivers back Vulkan `VK_IMAGE_TILING_OPTIMAL` storage images (`VK_IMAGE_USAGE_STORAGE_BIT`) in GHCI linear layout (`TILED == 0`) so `SU` accesses texels directly by VA while `TU`, `ROP`, and `BLT` preserve full feature parity.
 - **sRGB Transfer Function (IEC 61966-2-1)**:
   For `*_SRGB*` formats, R/G/B channels use the piecewise IEC 61966-2-1 transfer function while A (if present) remains linear:
   - **Decode (sRGB -> Linear)**: $c / 12.92$ for $c \le 0.04045$; $((c + 0.055) / 1.055)^{2.4}$ for $c > 0.04045$. Hardware 8-bit sRGB decode matches the IEC 61966-2-1 value rounded to the Texture Unit's internal floating-point representation within **`0.5 ULP`**.
@@ -1861,7 +2098,7 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
     - Block-compressed (`4x4` `_BLK`) level $l$: $\text{row\_bytes}_l = \lceil w_l / 4 \rceil \times B$ bytes per block row, with $\lceil h_l / 4 \rceil$ block rows.
     - Plane (one 2D slice of level $l$): $\text{plane\_bytes}_l = \text{roundup}(\text{rows}_l \times \text{row\_bytes}_l, 64)$.
     - Level bytes: $\text{level\_bytes}_l = \text{plane\_bytes}_l \times d_l$ (where $d_l = 1$ for non-3D, or $\max(1, \text{depth} \gg l)$ for 3D).
-  - `flags[0] = 1` is **Optimal Tiled**: internal physical tile layout is implementation-defined (opaque to drivers; `TILED == 1` requires `FMT[format].OPTIMAL != 0`, else `GHCI_FAULT_KIND_INVALID_OP`).
+  - `flags[0] = 1` is **Optimal Tiled**: internal physical tile layout is implementation-defined (opaque to drivers; `TILED == 1` requires `FMT[format].OPTIMAL != 0`, else `GHCI_FAULT_KIND_INVALID_OP`). Images used as shader storage images (`OPTIMAL.STORAGE_IMAGE == 1`) are backed in GHCI linear layout (`TILED == 0`) per §3.2.5 and §8.5.1 so `SU` can access texels directly via flat GPU virtual addresses.
 - **Subresource Placement:** Stored contiguously by array layer (1D/2D/Cube arrays): Layer 0 contains Mip 0, Mip 1, Mip 2... back-to-back, followed by Layer 1 at `slice_pitch_bytes` (the sum of all levels' bytes in one layer). For 3D images, each level's $d_l$ slices are stored contiguously back-to-back.
 - **Depth/Stencil Formats:** Interleaved packed pixels. D24S8 is 32-bit (depth in `[23:0]`, stencil in `[31:24]`). D32S8 is 64-bit (float32 depth in `[31:0]`, uint8 stencil in `[39:32]`).
 - **Memory Alignment:** Image base addresses and each 2D slice/plane are aligned to 64 bytes (`GHCI_LAYOUT_ALIGN = 64`).
@@ -1869,39 +2106,45 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
 
 ### 8.6 Hardware Limits and Standard Architectural Constants
 
-Drivers querying GHCI 1.0 architectural limits use the following hardware parameters and capability-word sources:
+Drivers querying GHCI 1.1 architectural limits use the following hardware parameters and capability-word sources (values marked `CAP_VK13_PROFILE` are mandatory minimum bounds whenever `EXT_CAP_FEATURE2[0] == 1`):
 
 | Limit Parameter | Value | Hardware Source / Explanation |
 | :--- | :---: | :--- |
-| Max 1D image dimension | Word 27`[31:16]` (e.g. `16,384`) | `MAX_TEX_EXTENT` in `CMD_QUERY_CAPS` Word 27`[31:16]` |
-| Max 2D image dimension | Word 27`[31:16]` (e.g. `16,384`) | `MAX_TEX_EXTENT` in `CMD_QUERY_CAPS` Word 27`[31:16]` |
-| Max 3D image dimension | Word 31`[15:0]` (e.g. `2,048`) | `MAX_TEX_DEPTH_3D` in `CMD_QUERY_CAPS` Word 31`[15:0]` (`0` if `TEX_3D == 0`) |
-| Max Cube image dimension | Word 27`[31:16]` (e.g. `16,384`) | Cube face extent limit from Word 27`[31:16]` |
-| Max image array layers | Word 27`[15:4] + 1` (e.g. `2,048`) | `MAX_ARRAY_LAYERS_M1 + 1` in `CMD_QUERY_CAPS` Word 27`[15:4]` |
-| Max storage buffer range | `4,294,967,295` | `uint32_t size_bytes` field in `GhciBufferDescriptor` |
+| Max 1D image dimension | Word 27`[31:16]` (e.g. `16,384`) | `MAX_TEX_EXTENT` in `CMD_QUERY_CAPS` Word 27`[31:16]` (`>= 4,096` for Vulkan 1.3) |
+| Max 2D image dimension | Word 27`[31:16]` (e.g. `16,384`) | `MAX_TEX_EXTENT` in `CMD_QUERY_CAPS` Word 27`[31:16]` (`>= 4,096` for Vulkan 1.3) |
+| Max 3D image dimension | Word 31`[15:0]` (e.g. `2,048`) | `MAX_TEX_DEPTH_3D` in `CMD_QUERY_CAPS` Word 31`[15:0]` (`0` if `TEX_3D == 0`; `>= 256` for Vulkan 1.3) |
+| Max Cube image dimension | Word 27`[31:16]` (e.g. `16,384`) | Cube face extent limit from Word 27`[31:16]` (`>= 4,096` for Vulkan 1.3) |
+| Max image array layers | Word 27`[15:4] + 1` (e.g. `2,048`) | `MAX_ARRAY_LAYERS_M1 + 1` in `CMD_QUERY_CAPS` Word 27`[15:4]` (`>= 256` for Vulkan 1.3) |
+| Max framebuffer layers | Word 31`[27:16] + 1` (`>= 256` in `CAP_VK13_PROFILE`) | `MAX_FB_LAYERS_M1 + 1` in `CMD_QUERY_CAPS` Word 31`[27:16]` (`1` in GHCI 1.0; `>= 256` in GHCI 1.1 Vulkan 1.3 profile) |
+| Max texel buffer elements | `>= 65,536` (up to `2^32 - 1`) | 32-bit `texel_count` in `GhciTextureDescriptor` (`flags[6] TEXEL_BUFFER == 1`) |
+| Min texel buffer offset alignment | `16` bytes (`max(element_bytes, 16)`) | `GhciTextureDescriptor.base_address` alignment for `TEXEL_BUFFER == 1` (§8.3; satisfies Vulkan `<= 256` bytes) |
+| Max storage / buffer size | `4,294,967,295` (`4 GiB - 1`) | `uint32_t size_bytes` in `GhciBufferDescriptor` (exceeds Vulkan 1.3 Maintenance4 `maxBufferSize >= 256 MiB`) |
+| Max memory allocation size | `1 GiB .. 1 TiB` | Governed by `VA_BITS` (`30..40` bits; exceeds Vulkan 1.1+ `>= 1 GiB`) |
 | Max push constants size | `128` bytes | Full `c[0..31]` loaded via `CMD_LOAD_CONST` into on-chip constant bank |
 | Max bound descriptor sets | `8` (`Word 26[7:0]`) | `MAX_DESCRIPTOR_SETS` (`set 0..7` in `CMD_BIND_DESCRIPTOR_TABLE`) |
+| Max per-set descriptors | `8,192` | `13`-bit per-set index range (`0..8191`; exceeds Vulkan 1.1+ `maxPerSetDescriptors >= 1,024`) |
 | Max per-stage samplers | `8,192` (`64` immediate) | `2^INDEX_BITS` (`Word 26[19:16] = 13`) via `.idx` register mode; `64` via static immediate mode |
 | Max per-stage sampled images | `8,192` (`64` immediate) | `2^INDEX_BITS` (`Word 26[19:16] = 13`) via `.idx` register mode; `64` via static immediate mode |
-| Max descriptor set samplers | `8,192` | `13`-bit per-set index range (`0..8191`) |
-| Max descriptor set sampled images | `8,192` | `13`-bit per-set index range (`0..8191`) |
+| Max per-stage storage images | `>= 4` (`OPTIMAL` + `LINEAR`) | `OPTIMAL.STORAGE_IMAGE` enabled in GHCI 1.1 (`CAP_VK13_PROFILE` requires `>= 4`) |
 | Max vertex input attributes | 16 | Hardware vertex fetcher attribute channels (0..15) |
 | Max vertex input bindings | 16 | Hardware vertex stream buffer slots (0..15) |
 | Max vertex attribute offset | 524,287 | 19-bit packed attribute offset field in `GhciPipelineState` (512 KiB range) |
-| Max vertex binding stride | 4,095 | Fallback 8-bit default in PSO, or up to 4095 dynamic stride via `CMD_BIND_VERTEX_BUFFERS` |
-| Max color attachments | 1..8 (implemented count) | Reported authoritatively via `EXT_CAP_FEATURE[19:16]`, mirroring `EXT_CAP_FMT0[15:12]` and `FMT_LIMITS[3:0]` |
-| Max compute workgroup count | {65535, 65535, 65535} | 16-bit workgroup dispatch counters |
+| Max vertex binding stride | 4,095 | Fallback 8-bit default in PSO, or up to 4095 dynamic stride via `CMD_BIND_VERTEX_BUFFERS` / `CMD_SET_DYNAMIC_STATE` `0x15` |
+| Max color attachments | `1..8` (`>= 4` in `CAP_VK13_PROFILE`) | Reported authoritatively via `EXT_CAP_FEATURE[19:16]`, mirroring `EXT_CAP_FMT0[15:12]` and `FMT_LIMITS[3:0]` |
+| Max viewports / scissors | `Word 15[7:4] + 1` (`1..16`) | `MAX_VIEWPORTS_M1 + 1` in `CMD_QUERY_CAPS` Word 15`[7:4]` (`1` in GHCI 1.0; up to `16` in GHCI 1.1) |
+| Max compute workgroup count | {65535, 65535, 65535} | 16-bit workgroup dispatch counters (`CMD_DISPATCH` / `CMD_DISPATCH_BASE`) |
 | Max compute workgroup invocations | 256 | Maximum invocations per compute workgroup ($\le 256$) |
 | Max compute workgroup size | {256, 256, 64} | Max workgroup dimensions (total invocations $\le 256$) |
-| Max compute shared memory (LDS) | `Word 3[27:20] * 1024` bytes (e.g. `16,384`) | On-chip Local Data Share (LDS) RAM per SU (`CAP_LDS_SIZE_KB` in `EXT_CAP_FEATURE[27:20]`) |
-| Subgroup width | 32 | Native SIMD warp width |
+| Max compute shared memory (LDS) | `Word 3[27:20] * 1024` bytes (`>= 16 KiB` in `CAP_VK13_PROFILE`) | On-chip Local Data Share (LDS) RAM per SU (`CAP_LDS_SIZE_KB` in `EXT_CAP_FEATURE[27:20]`) |
+| Subgroup width | 32 | Native SIMD warp width (`SUBGROUP_BASIC` mandatory in GHCI 1.1 when `NUM_SU > 0`) |
+| Max timeline semaphore value diff | `2^63 - 1` | Signed 64-bit `CMD_FENCE`/`CMD_WAIT_FENCE` arithmetic (exceeds Vulkan 1.2+ `>= 2^31 - 1`) |
 | Core cycle period (ns) | `1.0e9 / GCLK_HZ` ns | Dynamically computed from `CMD_QUERY_CAPS` Word 7 (`GHCI_CAP_WORD_GCLK_HZ`) |
 | Subpixel precision bits | 4 | 4 bits subpixel precision (1/16 pixel grid rasterization) |
 | Viewport subpixel bits | 0 | Integer viewport coordinate snapping |
 | Max viewport dimensions | {16384, 16384} | Maximum viewport width and height |
 | Viewport coordinate bounds | [-32768.0, 32767.0] | Viewport coordinate bounds range |
 
-*(Note: Host-API resource limits such as memory/sampler allocation counts, texel/uniform buffer ranges, and per-stage uniform/storage descriptor counts are software-defined by the driver rather than fixed in GHCI 1.0 hardware.)*
+*(Note: Host-API resource limits such as memory/sampler allocation counts and per-stage uniform/storage descriptor counts are software-defined by the driver rather than fixed in GHCI 1.1 hardware.)*
 
 9. Fences and interrupts
 ------------------------
@@ -1942,7 +2185,7 @@ Drivers querying GHCI 1.0 architectural limits use the following hardware parame
     - Error details are written to the `0x16` fault log ring (if `ENABLE == 1`) or latched into `FAULT_INFO`, `FAULT_SESSION`, and `FAULT_ADDR` (if `ENABLE == 0`).
     - `IRQ_STATUS.IRQ_FAULT` is raised.
     - **`STATUS.FAULTED` (bit 2) is NOT set**. The CP and GPU continue `RUNNING` without interruption even if only 1 client is open.
-    - Subsequent draw calls (`CMD_DRAW*`), compute dispatches (`CMD_DISPATCH`), blits (`CMD_COPY*`, `CMD_BLIT`), `CMD_WRITE_MEM` (`0x3C`), and secondary buffers (`CMD_EXECUTE_COMMANDS`) associated with session $i$ are **dropped as NOPs without stall**.
+    - Subsequent draw calls (`CMD_DRAW*`), compute dispatches (`CMD_DISPATCH`, `CMD_DISPATCH_BASE`, `CMD_DISPATCH_INDIRECT`), blits (`CMD_COPY*`, `CMD_BLIT`), `CMD_WRITE_MEM` (`0x3C`), and secondary buffers (`CMD_EXECUTE_COMMANDS`) associated with session $i$ are **dropped as NOPs without stall**.
     - **Fence Completion & Monotonic Ordering**:
       - Fences use 64-bit monotonically increasing sequence numbers compared with signed 64-bit arithmetic (`(int64_t)(current_seq - wait_seq) >= 0`).
       - When a client session faults, subsequent `CMD_FENCE` packets for that session on the ring are NOT dropped; they execute normally and write their exact 64-bit sequence numbers `target_seq` to memory, guaranteeing that waiting host threads unblock promptly without deadlocks.
@@ -2020,7 +2263,7 @@ GHCI 1.0 establishes an **autonomous virtual memory architecture** optimized for
 #### MMU Bringup, Memory Placement & Lifecycle
 - **Post-Reset Initial State (`MMU = OFF` when `CAP_MMU == 1`)**:
   - When `CAP_MMU == 1`, after power-on or `CTRL.RESET = 1 -> 0`, the MMU starts **disabled (`MMU = OFF`)** with no session open (`SESSION_ACTIVE == 0`).
-  - While `CAP_MMU == 1` and `MMU == OFF`, only physical-address primary-ring commands (`CMD_NOP`, `CMD_QUERY_CAPS`, `CMD_FAULT_LOG_SETUP`, `CMD_VM_QUERY_PT_MEM`, `CMD_MMU_ENABLE`, `CMD_FENCE`, `CMD_WAIT_FENCE`, `CMD_WRITE_TIMESTAMP` with `flags[0] == 1`, and display commands `0x50..0x57`) are permitted; GPU-VA commands (`0x10..0x14`, `0x20..0x2E`, `0x30..0x32`, `0x35(flags[0]==0)`, `0x36..0x37`, `0x3C`, `0x40..0x46`) raise `GHCI_FAULT_KIND_INVALID_OP`.
+  - While `CAP_MMU == 1` and `MMU == OFF`, only physical-address primary-ring commands (`CMD_NOP`, `CMD_QUERY_CAPS`, `CMD_FAULT_LOG_SETUP`, `CMD_VM_QUERY_PT_MEM`, `CMD_MMU_ENABLE`, `CMD_FENCE`, `CMD_WAIT_FENCE`, `CMD_WRITE_TIMESTAMP` with `flags[0] == 1`, and display commands `0x50..0x57`) are permitted; GPU-VA commands (`0x10..0x14`, `0x20..0x2F`, `0x30..0x32`, `0x35(flags[0]==0)`, `0x36..0x38`, `0x3C`, `0x40..0x46`) raise `GHCI_FAULT_KIND_INVALID_OP`.
 - **Page Table Memory Placement (Configuration-Determined)**:
   - All page table memory (Session 0 initial PT, per-session initial PT, and intermediate PT memory passed to `CMD_VM_MAP`) MUST reside in:
     - **Discrete VRAM configuration** (`MEM_VRAM_SIZE > 0`): `[MEM_VRAM_BASE, MEM_VRAM_BASE + MEM_VRAM_SIZE)`, **not overlapping** `[MEM_FW_VRAM_BASE, MEM_FW_VRAM_BASE + MEM_FW_VRAM_SIZE)`.
@@ -2168,13 +2411,13 @@ need to know it.
 
 - The GPU maintains hardware caches: instruction cache (section 12.1), texture cache
   (section 12.9), data cache (section 12.8), and internal CP prefetch buffers for PSOs and descriptors.
-- **Explicit Cache Maintenance via `CMD_BARRIER`**:
-  In GHCI 1.0, cache invalidation is explicit and software-controlled via `CMD_BARRIER` (opcode `0x31`):
-  - When the host driver updates shader machine code in memory, it must issue `CMD_BARRIER` with `INVAL_ICACHE` (`flags[1] = 1`).
-  - When image data or textures are modified by CPU or DMA, the driver issues `CMD_BARRIER` with `INVAL_TEX` (`flags[2] = 1`).
-  - When buffer data is written by compute shaders and subsequently read by vertex fetch or host, the driver issues `CMD_BARRIER` with `FLUSH_L1_DATA` (`flags[3] = 1`) and `INVAL_L1_DATA` (`flags[4] = 1`).
-  - When descriptor tables or PSOs are updated, the driver issues `CMD_BARRIER` with `INVAL_DESCRIPTOR` (`flags[5] = 1`).
-  - When full synchronization with host memory is required, the driver issues `CMD_BARRIER` with `FLUSH_L2` (`flags[6] = 1`).
+- **Explicit Cache Maintenance via `CMD_BARRIER` (`0x31`) / `CMD_BARRIER2` (`0x38`)**:
+  In GHCI 1.0/1.1, cache invalidation is explicit and software-controlled via `CMD_BARRIER` (opcode `0x31`) or, when `EXT_CAP_FEATURE2[1]` (`CAP_SYNC2 == 1`), `CMD_BARRIER2` (opcode `0x38`, explicit `cache_flags[6:0]` or `AUTO_CACHE_OPS` `cache_flags[7] == 1`, §7.3):
+  - When the host driver updates shader machine code in memory, it must issue `CMD_BARRIER` / `CMD_BARRIER2` with explicit `INVAL_ICACHE` (`flags[1] = 1`; never auto-derived by `AUTO_CACHE_OPS`).
+  - When image data or textures are modified by CPU or DMA, the driver issues `CMD_BARRIER` / `CMD_BARRIER2` with `INVAL_TEX` (`flags[2] = 1`, or `AUTO_CACHE_OPS` with `SHADER_SAMPLED_READ`).
+  - When buffer data is written by compute shaders and subsequently read by vertex fetch or host, the driver issues `CMD_BARRIER` / `CMD_BARRIER2` with `FLUSH_L1_DATA` (`flags[3] = 1`) and `INVAL_L1_DATA` (`flags[4] = 1`, or `AUTO_CACHE_OPS`).
+  - When descriptor tables or PSOs are updated, the driver issues `CMD_BARRIER` / `CMD_BARRIER2` with `INVAL_DESCRIPTOR` (`flags[5] = 1`, or `AUTO_CACHE_OPS` with `DESCRIPTOR_READ`).
+  - When full synchronization with host memory is required, the driver issues `CMD_BARRIER` / `CMD_BARRIER2` with `FLUSH_L2` (`flags[6] = 1`, or `AUTO_CACHE_OPS` with `HOST_READ` / `HOST` stage).
   - The CP automatically invalidates its PSO prefetch register staging whenever `CMD_BIND_PIPELINE` executes.
 - A fence is complete (section 9.1): when `HOST_FLUSH == 0`, before the fence write, every earlier write of the GPU has completed and is visible to GPU agents at the L2 point of coherence. When `HOST_FLUSH == 1`, every earlier write of the GPU, through its own caches, has reached host/system memory and been acknowledged; the fence write, and an interrupt message that follows it, are not reordered ahead of those writes (on PCIe: no Relaxed Ordering on the fence write and the interrupt message).
 
@@ -2186,7 +2429,7 @@ Cache hierarchy parameters are reported to the host via `CMD_QUERY_CAPS` Word 12
 - `[27:24]`: Texture L1 cache capacity in KiB
 - `[31:28]`: Vertex attribute line buffer count
 
-Cache maintenance (invalidation and flushing of instruction, texture, data, descriptor, and L2 caches) is governed explicitly by `CMD_BARRIER` (§11.5). Exact cache capacities depend on the hardware configuration.
+Cache maintenance (invalidation and flushing of instruction, texture, data, descriptor, and L2 caches) is governed explicitly by `CMD_BARRIER` (`0x31`) and optional `CMD_BARRIER2` (`0x38`, `CAP_SYNC2`) (§11.5). Exact cache capacities depend on the hardware configuration.
 
 ### 11.6 Session Protection & Virtual Memory Isolation
 
@@ -2290,7 +2533,8 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   - `CMD_QUERY_CAPS` Word 5 (`GHCI_CAP_WORD_RESIDENT_WARPS`): `[15:0]` Maximum resident warp capacity across all Shader Units (`[23:16]` register count per thread).
 - **Architectural Capability Mapping for GSI1 Core**:
   Instruction subsets are governed by host-visible registers:
-  - Subgroup operations (`shfl`, `vote`, `ballot`): governed by `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`).
+  - **Subgroup Basic (`VK_SUBGROUP_FEATURE_BASIC_BIT`, mandatory in GHCI 1.1)**: Whenever `NUM_SU > 0`, every GHCI 1.1 implementation MUST guarantee fixed 32-lane SIMT warp execution, operand `102` (`lane`, `0..31`), `exec.*` lane-mask control, `fence` subgroup memory barriers, and core quad operations (`qd*`).
+  - **Extended Subgroup operations (`shfl`, `vote`, `ballot`)**: governed by `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`). When `CAP_SUBGROUP == 0`, `SUBGROUP_BASIC` (and core `qd*`) remain guaranteed, while executing `shfl`, `vote.*`, or `ballot` raises `GHCI_FAULT_KIND_INVALID_OP`.
   - Packed FP16 arithmetic (custom-2): governed by `DEVICE_CAPS[6]` / `EXT_CAP_FEATURE[28]` (`CAP_FP16`).
   - Texture view / `.3` coordinate forms follow `EXT_CAP_FMT0` (`CMD_QUERY_CAPS` Word 4): 1D/2D array `.3` sampling requires `EXT_CAP_FMT0[19]` (`CAP_TEX_ARRAY == 1`), 3D `.3` sampling requires `EXT_CAP_FMT0[20]` (`CAP_TEX_3D == 1`), and cubemap `.3` sampling requires `EXT_CAP_FMT0[21]` (`CAP_TEX_CUBE == 1`). Depth compare `.c` and gather `texg` are standard TU operations (`NUM_SU > 0`, `GHCI_CAP_GSI1 == 1`). `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`) indicates whether floating-point linear filtering is supported in hardware; when `CAP_TEX_FFILT == 0`, UNORM8 bilinear filtering is performed (if `CAP_TU_BILINEAR == 1`), while FP16/FP32 textures fall back to nearest point-sampling.
   - Multisampling queries (`texsz.s`): governed by `DEVICE_CAPS[31]` (`CAP_MSAA`).
@@ -2347,12 +2591,12 @@ Operand numbers have 7 bits:
 | 103 | `warp` (the warp's number: different for every warp the GPU runs at once, 0 to the GPU's resident warps - 1; with several shader units, unit u's numbers follow unit u - 1's) |
 | 104 | `exec` (the EXEC mask) |
 | 105 | `killed` (the lane's KILLED bit, as a Boolean) |
-| 106-108 | `wgx` `wgy` `wgz` (workgroup ID) |
+| 106-108 | `wgx` `wgy` `wgz` (workgroup ID: `base_group_* + g_*` for `CMD_DISPATCH_BASE`, `g_*` for `CMD_DISPATCH`) |
 | 109-111 | `lidx` `lidy` `lidz` (local ID) |
 | 112 | `lidn` (local index) |
 | 113 | `prim` (primitive index in FS/GS/TCS/TES) |
 | 114 | `front` (front facing, a Boolean) |
-| 115-117 | `nwgx` `nwgy` `nwgz` (workgroup counts) |
+| 115-117 | `nwgx` `nwgy` `nwgz` (workgroup counts: `group_count_*` for both `CMD_DISPATCH` and `CMD_DISPATCH_BASE`) |
 | 118 | `oneh2` (packed 1.0h, 1.0h: `0x3C003C00`) |
 | 119 | `mask` (coverage; for compute and vertex warps, the initial EXEC) |
 | 120 | `vtx_idx` (vertex index, uint32, Vertex Shader only; reads 0 in other stages) |
@@ -2428,15 +2672,17 @@ word1 (bits 63:32):
 - **`fence imm`:** imm[0] waits until the warp's stores and atomics are
   complete, imm[1] the same for shared memory, imm[2] (acquire)
   invalidates the data cache.
-- **Subgroup operations** (`EXT_CAP_FEATURE[29]` `CAP_SUBGROUP`):
-  - `shfl rd, rs1, rs2`: lane l reads rs1 of a source lane s: `idx` s =
-    rs2, `xor` s = l XOR rs2, `up` s = l - rs2, `down` s = l + rs2 (rs2
-    unsigned, no wrap-around), `rot` s = (l + rs2) mod 32. When s is
-    outside 0-31 or outside EXEC, the lane gets its own rs1. Lanes in EXEC are written.
-  - `ballot rd, rs1`: the mask of the lanes in EXEC whose rs1 is not 0.
-  - `vote.any rd, rs1`: true when that mask is not 0; `vote.all`: true when
-    the mask equals EXEC (true for an empty EXEC).
-  - `vote` and `ballot` write the same value to every lane.
+- **Subgroup operations**:
+  - **Mandatory `SUBGROUP_BASIC` (GHCI 1.1, all `NUM_SU > 0`)**: 32-lane warp width, operand `102` (`lane`), `exec.*`, `fence` (subgroup memory barrier), and `qd*` (`qdx`, `qdy`, `qswap1..3`, `qbcast`).
+  - **Optional Extended Subgroup (`EXT_CAP_FEATURE[29]` `CAP_SUBGROUP`)**:
+    - `shfl rd, rs1, rs2`: lane l reads rs1 of a source lane s: `idx` s =
+      rs2, `xor` s = l XOR rs2, `up` s = l - rs2, `down` s = l + rs2 (rs2
+      unsigned, no wrap-around), `rot` s = (l + rs2) mod 32. When s is
+      outside 0-31 or outside EXEC, the lane gets its own rs1. Lanes in EXEC are written.
+    - `ballot rd, rs1`: the mask of the lanes in EXEC whose rs1 is not 0.
+    - `vote.any rd, rs1`: true when that mask is not 0; `vote.all`: true when
+      the mask equals EXEC (true for an empty EXEC).
+    - `vote` and `ballot` write the same value to every lane.
 - **Optional instructions:** the packed arithmetic (everything of custom-2
   except `packh` and `unpackh`) needs `DEVICE_CAPS[6]` / `EXT_CAP_FEATURE[28]` (`CAP_FP16`); `shfl`, `vote` and
   `ballot` need `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`); systolic instructions
@@ -2572,7 +2818,14 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   - `tex_field[5:0] = {w1[15:14], w1[20:17]}` (`0..63`)
   - `samp_field[5:0] = {w1[30], w1[16], w1[9:6]}` (`0..63`; must be `0` for `texf` and `texsz`)
   - **`w1[21] == 0` (Immediate Mode)**: `tex_field[5:0]` is a static immediate index (`0..63`) into Set `0`'s texture table (`tex_table_va[0] + tex_field * 32`), and `samp_field[5:0]` is a static immediate index (`0..63`) into Set `0`'s sampler table (`samp_table_va[0] + samp_field * 16`). Indices `0..15` keep `w1[15:14]=0`, `w1[30]=0`, `w1[16]=0`.
-  - **`w1[21] == 1` (Register Mode, `.idx`)**: `tex_field[5:0]` and `samp_field[5:0]` name general-purpose registers (`r0..r62` only; `>= min(NREGS, 63)` raises `INVALID_OP`; constant bank `c` and system operands cannot be used directly). When `CAP_NON_UNIFORM_TEX_IDX == 0` (Word 26`[20]`), the GPR index value must be uniform across `EXEC` lanes; otherwise the result is undefined, with no fault. Hardware reads the low 16 bits of each GPR as `{set_id[2:0] = [15:13], index[12:0] = [12:0]}` (`set_id 0..7`, `index 0..8191`) to address `tex_table_va[set_id] + index * 32` and `samp_table_va[set_id] + index * 16`.
+  - **`w1[21] == 1` (Register Mode, `.idx`)**: `tex_field[5:0]` and `samp_field[5:0]` name general-purpose registers (`r0..r62` only; `>= min(NREGS, 63)` raises `INVALID_OP`; constant bank `c` and system operands cannot be used directly). Hardware reads the low 16 bits of each GPR as `{set_id[2:0] = [15:13], index[12:0] = [12:0]}` (`set_id 0..7`, `index 0..8191`) to address `tex_table_va[set_id] + index * 32` and `samp_table_va[set_id] + index * 16`.
+    - When `CAP_NON_UNIFORM_TEX_IDX == 1` (Word 26`[20]`, GHCI 1.1 optional): dynamically **non-uniform** (divergent) `{set_id, index}` values across active `EXEC` lanes are natively supported (hardware iterates across distinct descriptor indices per active lane, enabling `VK_EXT_descriptor_indexing` non-uniform sampled image indexing).
+    - When `CAP_NON_UNIFORM_TEX_IDX == 0`: the GPR index value must be uniform across `EXEC` lanes; otherwise the result is undefined, with no fault.
+  - **Typed Uniform Texel Buffers (`GhciTextureDescriptor.flags[6] TEXEL_BUFFER == 1`, GHCI 1.1)**:
+    - **Permitted Instructions**: Only `texf` (plain 2D/1D non-`.3` form, `funct7 == 0`) and `texsz` (`texsz`, `texsz.l`, `texsz.d`, `texsz.s`) may target a descriptor with `flags[6] == 1`. Executing `texl`, `texb`, `texg`, `texqlod`, or any `.3`/`.c` form on a `TEXEL_BUFFER` descriptor raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+    - **`ConstOffset` Rule**: `du`, `dv`, and `dw` (`w1[25:22]`, `w1[29:26]`, `w1[13:10]`) on `texf` targeting a `TEXEL_BUFFER` descriptor MUST be `0` (non-zero raises `GHCI_FAULT_KIND_INVALID_OP`).
+    - **Addressing & Out-of-Bounds**: `texf rd, rs1, rs2` ignores `rs1+1` and `rs2`, computes the 64-bit unsigned byte address `base_address + (uint64_t)(uint32_t)rs1 * element_bytes`, decodes the element according to `format`, and applies `component_swizzle`. If `(uint32_t)rs1 >= texel_count` (where `texel_count = ((uint32_t)height << 16) | width`), hardware performs no memory read and returns typed zero-black with alpha 1 without faulting: `(0.0f, 0.0f, 0.0f, 1.0f)` for UNORM/SNORM/SFLOAT/SRGB formats and `(0u, 0u, 0u, 1u)` for UINT/SINT formats.
+    - **`texsz` Semantics**: `texsz rd, rs1` writes the 32-bit `texel_count` to `rd` when `rs1 == 0` and writes `0` when `rs1 != 0`; `texsz.l rd` writes `1`; `texsz.d rd, rs1` writes `1`; `texsz.s rd` writes `1` (or raises `GHCI_FAULT_KIND_INVALID_OP` if `CAP_MSAA == 0`).
   - **Out-of-Bounds / Unbound Null Descriptor**: An index beyond bounds (`(i * 2 + 2) > tex_table_size_16b[set]` for textures, `(j + 1) > samp_table_size_16b[set]` for samplers) or targeting an unbound table (`table_va == 0`) reads as a null descriptor without faulting: `texl`/`texb`/`texf`/`texg` return `(0, 0, 0, 1)` and `texsz` returns `0`.
 - **The .3 forms** (funct7 [5]): `texl.3`, `texb.3`,
   `texf.3`, `texg.3.*` and `texqlod.3` take a third coordinate in rs1+2:
@@ -2832,7 +3085,7 @@ When enabled via `DEVICE_CAPS` (`CAP_MESH_SHADER`) or Capability Block Word 19 (
      - **Forward-Progress Guarantee**: Provided the driver-allocated spill ring satisfies this sizing equation, hardware guarantees strict forward progress without deadlock (newly dispatched warps may stall waiting for ring capacity, but all in-flight warps are guaranteed sufficient space to complete primitive emission and drain).
      - Note: On most hardware configurations, $\text{warp\_footprint}$ exceeds $\text{LDS\_alloc}$, making the off-chip spill ring the primary execution path.
 3. **Tessellation ABI (TCS / TES)**:
-   - **PSO & Operands**: Configured via `GhciPipelineStateExt.tess_state` (domain, spacing, orientation, control point count). TCS receives invocation ID in operand `122` and input patch vertex count in `123`; TES receives canonical domain coordinates $u$ in operand `124` (`tess_u`) and $v$ in operand `125` (`tess_v`).
+   - **PSO & Operands**: Configured via `GhciPipelineStateExt.tess_state` (domain, spacing, orientation, control point count) and `GhciPipelineStateExt.tess_state_ext[0]` (`domain_origin`: `0 = UPPER_LEFT`, `1 = LOWER_LEFT`, GHCI 1.1 `VK_KHR_maintenance2`). TCS receives invocation ID in operand `122` and input patch vertex count in `123`; TES receives canonical domain coordinates $u$ in operand `124` (`tess_u`) and $v$ in operand `125` (`tess_v`).
    - **Patch LDS Layout & Instructions**: TCS reads input control points via `lda` and writes/synchronizes patch attributes using `sts` and `bar` (`custom-0 funct3 101`). Standardized relative LDS offsets: `0x000..0x00F` (outer tessellation levels `[4]`), `0x010..0x017` (inner tessellation levels `[2]`), `0x018..0x01F` (patch header), `0x020..0x21F` (per-patch outputs, up to 128 components), and `0x220+` (output control point array at `0x220 + i * cp_stride_words * 4`). `tess_state.patch_stride_128b` ($\text{patch\_bytes} = \text{patch\_stride\_128b} \times 128$) must satisfy `0x220 + output_points * cp_stride_words * 4 <= 16256` (maximum `3928` dwords per patch). TES fetches patch attributes using `lds`, and exports evaluated clip-space position (`0x000..0x003`) and varyings (`0x010 + w`) using `exp` identically to a Vertex Shader.
 
 ### 12.11 Multisampling
@@ -2898,7 +3151,7 @@ is an ISA fault (an optional instruction without its capability bit).
 G by 63, rounded to nearest even; (R, G, B, 1)) as `GHCI_FMT_R5G6B5_UNORM_P16` (`0x02`),
 so that a multisampled RGB565 colour attachment can be fetched.
 
-**Resolve**: Multisample resolve is executed via automatic render pass resolve (`GhciRenderPassDesc.resolve`, §8.4) for color attachment 0, or explicit `CMD_RESOLVE_IMAGE` (opcode `0x44`, §7.3) for multi-target MRT resolves. Synchronization is performed using `CMD_BARRIER` (0x31) with `GHCI_BARRIER_FLAG_WAIT_IDLE` (`flags[0] = 1`), guaranteeing that all prior rendering writes have fully reached memory before the resolve operation commences.
+**Resolve**: Multisample resolve is executed via automatic render pass resolve (`GhciRenderPassDesc.resolve` for color attachment 0, and `GhciRenderPassDescExt.depth_stencil_resolve` for depth/stencil in GHCI 1.1, §8.4), or explicit `CMD_RESOLVE_IMAGE` (opcode `0x44`, §7.3) for multi-target MRT resolves. Synchronization is performed using `CMD_BARRIER` (0x31) with `GHCI_BARRIER_FLAG_WAIT_IDLE` (`flags[0] = 1`) or `CMD_BARRIER2` (`0x38`), guaranteeing that all prior rendering writes have fully reached memory before the resolve operation commences.
 
 ### 12.12 Colour outputs and primitive inputs
 
@@ -3067,7 +3320,7 @@ Pre-OS firmware display handover via `BOOT_DISP` (`0x140..0x15F`) is defined **e
 -----------------------------
 
 - **Liveness & MMIO Verification:** The host reads `GHCI_MAGIC` (`0x47484349`)
-  and `GHCI_VERSION` (`0x00010000`) to confirm bus connectivity and BAR mapping,
+  and `GHCI_VERSION` (`0x00010001` for GHCI 1.1; `0x00010000` for GHCI 1.0) to confirm bus connectivity and BAR mapping,
   and may read/write control-path registers such as `RING_BASE_LO/HI` before enabling `CTRL.RUN`.
 - **Early Boot Capability Audit (`BOOT_CAPS` 0x008):** Reading `BOOT_CAPS` immediately exposes boot-critical platform features: CP presence (`CAP_BOOT_CP`), autonomous page table walker presence (`CAP_MMU`), physical-range protection table (`CAP_PROT`), window presence (`CAP_BOOT_MEM`, `CAP_BOOT_CPFW`, `CAP_BOOT_BOOT_DISP`), GPU virtual address width encoding (`VA_BITS_ENC`), and host physical address width encoding (`PA_BITS_ENC`).
 - **Comprehensive Capability Query (`CMD_QUERY_CAPS`):** Comprehensive architecture discovery (UMA vs discrete mode `CAP_UMA`, physical lane count `PHYS_LANES`, active Shader Units `NUM_SU`, format capabilities, constant-rate `TIMESTAMP_HZ` in Word 30, etc.) is queried via `CMD_QUERY_CAPS` into host memory once the command ring is started.
@@ -3124,7 +3377,7 @@ When present in the PCI Configuration Space capability list (offset `0x34` chain
 | `+0x02` | `u8` | `cap_len` | `0x10` (16 bytes) |
 | `+0x03` | `u8` | `cap_rev` | `0x01` (GHCI PCI Capability format version 1) |
 | `+0x04..+0x07` | `u32` | `signature` | `0x47484349` (`"GHCI"`, matching `GHCI_MAGIC`) |
-| `+0x08..+0x0B` | `u32` | `ghci_version` | `0x00010000` (matching `GHCI_VERSION`) |
+| `+0x08..+0x0B` | `u32` | `ghci_version` | `0x00010001` (matching `GHCI_VERSION`; `0x00010000` on GHCI 1.0) |
 | `+0x0C..+0x0F` | `u32` | `flags` | `0x00000000` (reserved) |
 
 A generic driver scanning the PCI capability list matches a device when `cap_id == 0x09 && cap_len >= 0x0C && signature == 0x47484349 && (ghci_version >> 16) == 1`, then verifies BAR0 `GHCI_MAGIC` and `GHCI_VERSION`.
@@ -3132,21 +3385,78 @@ A generic driver scanning the PCI capability list matches a device when `cap_id 
 16. Versions & Capabilities
 ---------------------------
 
-- GHCI is strictly **Version 1.0** (`GHCI_VERSION` major = 1, minor = 0).
-  There are no other versions (no 1.1 or 2.0).
-- All architectural extensions, optional units (MMU, Blitter, Shader Units,
-  Display Subsystem, Physical-Range Protection Table), and diagnostic features are exposed
-  exclusively through **Hardware Capability flags** (`BOOT_CAPS`, `DEVICE_CAPS`,
-  `EXT_CAP_FEATURE`, `EXT_CAP_FMT0`, and `CMD_QUERY_CAPS` Words 2–17 and 19–31).
-- Drivers identify hardware features dynamically through capabilities rather
-  than assuming monolithic version increments.
+### 16.1 Versioning & GHCI 1.0 Backward Compatibility
+
+- **GHCI 1.0 (`0x00010000`)** and **GHCI 1.1 (`0x00010001`)** share Major Version `1` (`GHCI_VERSION[31:16] == 1`).
+- **Strict Binary Superset**: GHCI 1.1 is strictly backward-compatible with GHCI 1.0:
+  - All GHCI 1.0 MMIO registers (`0x000..0x1FF`), control-path windows, opcodes (`0x00`, `0x10..0x18`, `0x20..0x2E`, `0x30..0x37`, `0x3C`, `0x40..0x46`, `0x50..0x57`), packet layouts, and in-memory structures (`GhciPipelineState`, `GhciPipelineStateExt`, `GhciTextureDescriptor`, `GhciSamplerDescriptor`, `GhciBufferDescriptor`, `GhciRenderPassDesc`) retain identical binary layouts and semantics when newly defined GHCI 1.1 flags/fields are left `0`.
+  - **GHCI 1.0 Feature-Bit Compatibility Invariant**: To preserve unconditional drop-in compatibility for GHCI 1.0 drivers (which do not read `EXT_CAP_FEATURE2` Word 18), any GHCI 1.1 implementation supporting GHCI 1.0 drivers MUST report `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW` (Word 18`[5]` == Word 2`[3]`) and, whenever `NUM_SU > 0`, `CAP_MIRROR_CLAMP_TO_EDGE == 1` (Word 18`[6]`) and `CAP_SEPARATE_DS_LAYOUTS == 1` (Word 18`[7]`). A GHCI 1.1-only implementation that intentionally clears `CAP_DRAW_INDIRECT_COUNT` or `CAP_MIRROR_CLAMP_TO_EDGE` restricts those features to GHCI 1.1-aware drivers (and faults with `KICK_ABSENT` / `INVALID_OP` if invoked while `0`).
+  - A GHCI 1.0 driver (`GHCI_VERSION[31:16] == 1`) operates unchanged on a GHCI 1.1 device: `CMD_QUERY_CAPS` Words `0..31` and `32..32+FMT_COUNT-1` keep their GHCI 1.0 locations, while Block Format Version `2` (`Word 1[15:0] == 2`) appends the 64-bit `FMT2` table after `FMT[id]` at `FMT2_FIRST_REG` (`Word 15[31:16]`) and populates `EXT_CAP_FEATURE2` in Word 18.
+  - All architectural extensions, optional units (MMU, Blitter, Shader Units, Display Subsystem, Physical-Range Protection Table), and Vulkan 1.1–1.3 features are discovered dynamically via `BOOT_CAPS` (`0x008`) and `CMD_QUERY_CAPS` Words `2..31`, `FMT[id]`, and `FMT2[id]`.
+
+### 16.2 Vulkan 1.3 Compliance Profile (`CAP_VK13_PROFILE`, Word 18`[0]`)
+
+An implementation advertising `CMD_QUERY_CAPS` Word 18`[0]` (`CAP_VK13_PROFILE == 1`) MUST satisfy all mandatory GHCI 1.1 hardware requirements and minimum bounds for Vulkan 1.3 conformance:
+
+| Requirement | Mandatory GHCI 1.1 Condition (`CAP_VK13_PROFILE == 1`) | Reference |
+| :--- | :--- | :--- |
+| Shader Units & ISA | `NUM_SU >= 1`, `DEVICE_CAPS[7]` (`CAP_GSI1`) `== 1` | §3.2.1, §12 |
+| Hardware Blitter / Copy Commands 2 | `DEVICE_CAPS[29]` (`CAP_BLT`) `== 1`, `EXT_CAP_FMT0[18]` (`CAP_BLT_TILE`) `== 1` | §3.2.1, §3.2.2, §7.3 (`0x40..0x46`) |
+| Indirect Draw / Dispatch | `DEVICE_CAPS[3]` (`CAP_INDIRECT_DRAW`) `== 1` | §3.2.1, §7.3 (`0x29`, `0x2E`) |
+| Multisampling (MSAA 1x / 4x) | `DEVICE_CAPS[31]` (`CAP_MSAA`) `== 1` (satisfies Vulkan `VK_SAMPLE_COUNT_1_BIT \| 4_BIT`) | §3.2.1, §12.11 |
+| Integer / Float Render Target Packing | `DEVICE_CAPS[26]` (`CAP_ROP_PACK`) `== 1` (required for integer & fp32 color attachments) | §3.2.1, §8.5.1, §12.12 |
+| Texture Dimensions, sRGB & Filtering | `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`) `== 1`, `EXT_CAP_FMT0[9]` (`CAP_SRGB`) `== 1`, `EXT_CAP_FMT0[10]` (`CAP_FFILT_FP16`) `== 1`, `EXT_CAP_FMT0[16]` (`CAP_TU_BILINEAR`) `== 1`, `EXT_CAP_FMT0[19..22]` (`CAP_TEX_ARRAY`, `CAP_TEX_3D`, `CAP_TEX_CUBE`, `CAP_TEX_TRILINEAR`) `== 1` | §3.2.1, §3.2.2, §8.5.1 |
+| Texture Extent & Mip Limits | `Word 27[3:0]` (`MAX_MIP_LEVELS`) `>= 13`, `Word 27[15:4]` (`MAX_ARRAY_LAYERS_M1`) `>= 255` (`>= 256` layers), `Word 27[31:16]` (`MAX_TEX_EXTENT`) `>= 4096`, `Word 31[15:0]` (`MAX_TEX_DEPTH_3D`) `>= 256` | §3.2.5, §8.6 |
+| Color Attachments (`maxColorAttachments`) | `EXT_CAP_FEATURE[19:16]` (`MAX_MRT`) `>= 4` | §3.2.2, §8.6 |
+| Compute Shared Memory (`maxComputeSharedMemorySize`) | `EXT_CAP_FEATURE[27:20]` (`CAP_LDS_SIZE_KB`) `>= 16` ($\ge 16\,\text{KiB}$) | §3.2.2, §8.6 |
+| Layered Rendering (`maxFramebufferLayers`) | `Word 31[27:16]` (`MAX_FB_LAYERS_M1`) `>= 255` (`MAX_FB_LAYERS >= 256`) | §3.2.5, §8.4, §8.6 |
+| Extended Dynamic State 1 & 2 | `CMD_SET_DYNAMIC_STATE` (`0x26` `state_id` `0x05`, `0x11..0x16`), `CMD_SET_VIEWPORT` (`0x24` `SET_COUNT`), `CMD_SET_SCISSOR` (`0x25` `SET_COUNT`), `CMD_BIND_VERTEX_BUFFERS` (`0x21`) | §7.3 |
+| Compute Dispatch Base (`vkCmdDispatchBase`) | `CMD_DISPATCH_BASE` (`0x2F`) supported | §7.3, §12.3 |
+| Subgroup Basic (`VK_SUBGROUP_FEATURE_BASIC_BIT`) | Mandatory whenever `NUM_SU > 0` (`subgroupSize = 32`, `lane`, `exec.*`, `fence`, `qd*`) | §3.2.2, §12.1, §12.5 |
+| Format Feature Flags 2 & Mandatory Formats | `BLOCK_INFO[15:0] >= 2`, `FMT2_FIRST_REG != 0`, Vulkan 1.3 mandatory format set including `OPTIMAL.STORAGE_IMAGE` (with `LINEAR >= OPTIMAL` linear backing, §3.2.5 / §8.5.1), `BUFFER.UNIFORM_TEXEL_BUFFER` (`TEXEL_BUFFER` `flags[6]`), and `FMT2` `TRANSFER_SRC`/`TRANSFER_DST` | §3.2.5, §8.3, §8.5.1 |
+| RenderPass2 & Depth/Stencil Resolve | `GhciRenderPassDescExt` (256B, `rp_flags[0] == 1`) with `depth_stencil_resolve` (`NONE`, `SAMPLE_ZERO`, `MIN`, `MAX` all mandatory when `CAP_MSAA == 1`, with independent aspect preservation) | §8.4 |
+| Timeline Semaphores | 64-bit `CMD_FENCE` (`0x33`) / `CMD_WAIT_FENCE` (`0x34`) signed 64-bit difference up to `2^63 - 1` | §7.3, §9.1 |
+| Maintenance 1–3 & Tessellation Domain Origin | Negative viewport height, 3D slice addressing, `FMT2` transfer bits, `GhciPipelineStateExt.tess_state_ext[0]` (`domain_origin` when `CAP_TESSELLATION == 1`), `maxPerSetDescriptors = 8192`, `maxBufferSize = 4 GiB - 1` | §7.3, §8.2, §8.6 |
+
+### 16.3 Vulkan 1.3 Optional Features, Extensions & Properties Mapping
+
+Drivers map GHCI 1.1 hardware capability bits directly to Vulkan 1.1–1.3 optional feature structures (`VkPhysicalDeviceVulkan11/12/13Features` and `Properties`). For every optional feature whose GHCI capability bit reads `0`, the Vulkan driver MUST report `VK_FALSE` (unless explicitly noted as software-emulable in the driver/compiler) and hardware raises `GHCI_FAULT_KIND_KICK_ABSENT` or `GHCI_FAULT_KIND_INVALID_OP` if the unsupported hardware encoding is submitted. Capability bits marked **Reserved `0` in GHCI 1.1** (`Word 18[10..18, 20..22]` and `Word 4[8]`) MUST read `0` on all GHCI 1.1 devices until their ISA/descriptor/format encodings are standardized in a future revision:
+
+| Vulkan 1.1–1.3 Feature / Extension | GHCI 1.1 Capability Bit / Mechanism | Behavior When Unsupported (`0`) |
+| :--- | :--- | :--- |
+| **Dynamic Rendering** (`VK_KHR_dynamic_rendering`) | `EXT_CAP_FEATURE2[3]` (`CAP_DYNAMIC_RENDERING`), `CMD_BEGIN_RENDER_PASS` + `GhciRenderPassDescExt` (`rp_flags[1]`, `layers >= 256`) | Report `dynamicRendering = VK_FALSE`; `rp_flags[1] == 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` |
+| **Synchronization2** (`VK_KHR_synchronization2`) | `EXT_CAP_FEATURE2[1]` (`CAP_SYNC2`) -> `CMD_BARRIER2` (`0x38`, 64-bit stage & access masks) | `0x38` raises `KICK_ABSENT`; Vulkan driver may still expose `synchronization2 = VK_TRUE` by lowering to `CMD_BARRIER` (`0x31`) |
+| **Descriptor Indexing** (`VK_EXT_descriptor_indexing`) | `.idx` dynamic indexing (`Word 26[19:16] = 13`, 8192/set); non-uniform indexing gated by `Word 26[20]` (`CAP_NON_UNIFORM_TEX_IDX`) | Report `*NonUniformIndexing = VK_FALSE`; `.idx` requires dynamically uniform GPR index across `EXEC` |
+| **Buffer Device Address** (`VK_KHR_buffer_device_address`) | `EXT_CAP_FEATURE2[4]` (`CAP_BUFFER_DEVICE_ADDRESS`), requires `VA_BITS > 32` + GSI1 `.a64` (`§12.8`) | Report `bufferDeviceAddress = VK_FALSE`; `.a64` raises `INVALID_OP` when `VA_BITS <= 32` |
+| **Shader Float16** (`VK_KHR_shader_float16_int8` FP16) | `DEVICE_CAPS[6]` / `EXT_CAP_FEATURE[28]` (`CAP_FP16`), GSI1 `custom-2` packed fp16 | Report `shaderFloat16 = VK_FALSE`; packed fp16 opcodes raise `INVALID_OP` |
+| **DrawIndirectCount** (`VK_KHR_draw_indirect_count`) | `EXT_CAP_FEATURE2[5]` (`CAP_DRAW_INDIRECT_COUNT`), `CMD_DRAW_INDIRECT` (`0x29`) 8-dword form (`header.flags[1] == 1`) | Report `drawIndirectCount = VK_FALSE`; `0x29` with `flags[1] == 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` |
+| **MirrorClampToEdge** (`VK_KHR_sampler_mirror_clamp_to_edge`) | `EXT_CAP_FEATURE2[6]` (`CAP_MIRROR_CLAMP_TO_EDGE`), `GhciSamplerDescriptor.address_mode_* == 4` | Report `samplerMirrorClampToEdge = VK_FALSE`; mode `4` raises `GHCI_FAULT_KIND_INVALID_OP` |
+| **SeparateDepthStencilLayouts** (`VK_KHR_separate_depth_stencil_layouts`) | `EXT_CAP_FEATURE2[7]` (`CAP_SEPARATE_DS_LAYOUTS`), independent depth/stencil barrier & concurrent aspect sampling | Report `separateDepthStencilLayouts = VK_FALSE` (GHCI 1.0 `STENCIL_ASPECT` & `0x45`/`0x46` aspect selectors remain valid) |
+| **TerminateInvocation** (`VK_KHR_shader_terminate_invocation`) | `EXT_CAP_FEATURE2[8]` (`CAP_SHADER_TERMINATE_INVOCATION`), GSI1 `kill` + `exec.and` early exit | Report `shaderTerminateInvocation = VK_FALSE` |
+| **DemoteToHelperInvocation** (`VK_EXT_shader_demote_to_helper_invocation`) | `EXT_CAP_FEATURE2[9]` (`CAP_SHADER_DEMOTE_HELPER`), GSI1 `kill` (preserves helper-lane derivatives) | Report `shaderDemoteToHelperInvocation = VK_FALSE` |
+| **Depth Bounds Test** (`depthBounds`) | `EXT_CAP_FEATURE2[2]` (`CAP_DEPTH_BOUNDS`), `CMD_SET_DYNAMIC_STATE` `0x05` `depth_bounds_test_enable = 1` | Report `depthBounds = VK_FALSE`; setting enable `= 1` raises `GHCI_FAULT_KIND_KICK_ABSENT` (setting `= 0` always valid) |
+| **Extended Subgroup Ops** (`VOTE`/`BALLOT`/`SHUFFLE`) | `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`), GSI1 `shfl`/`vote.*`/`ballot` (`SUBGROUP_BASIC` remains mandatory) | Report only `BASIC_BIT` (and `QUAD_BIT` via `qd*`); `shfl`/`vote`/`ballot` raise `INVALID_OP` |
+| **ZeroInit Workgroup Memory** (`VK_KHR_zero_initialize_workgroup_memory`) | *(Active optional)* `EXT_CAP_FEATURE2[19]` (`CAP_ZERO_INIT_WORKGROUP_MEM`), HW LDS zeroing prior to workgroup launch | Not hardware-zeroed (`0`): report `VK_FALSE` (or compiler-emitted LDS clear + `bar` prologue) |
+| **Subgroup Size Control** (`VK_EXT_subgroup_size_control`) | *(Active optional)* `EXT_CAP_FEATURE2[23]` (`CAP_SUBGROUP_SIZE_CONTROL`), fixed `minSubgroupSize = maxSubgroupSize = 32` | Report `subgroupSizeControl = VK_FALSE` |
+| **8-bit / 16-bit Storage** (`VK_KHR_{8,16}bit_storage`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[11]` (`CAP_STORAGE_8BIT`), `EXT_CAP_FEATURE2[10]` (`CAP_STORAGE_16BIT`) | Must read `0` (encodings undefined in GHCI 1.1): report `VK_FALSE` |
+| **Shader Int8** (`shaderInt8`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[12]` (`CAP_SHADER_INT8`) | Must read `0` (encodings undefined in GHCI 1.1): report `VK_FALSE` |
+| **Int64 Atomics** (`VK_KHR_shader_atomic_int64`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[13]` (`CAP_SHADER_INT64_ATOMIC`) | Must read `0` (encodings undefined in GHCI 1.1): report `VK_FALSE` |
+| **Integer Dot Product** (`VK_KHR_shader_integer_dot_product`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[14]` (`CAP_SHADER_INT_DOT_PRODUCT`) | Must read `0` (encodings undefined in GHCI 1.1): report `VK_FALSE` (software shader emulation optional) |
+| **ASTC LDR / HDR** (`VK_EXT_texture_compression_astc_hdr`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FMT0[8]` (`CAP_ASTC`), `EXT_CAP_FEATURE2[15]` (`CAP_ASTC_HDR`) | Must read `0` (`GhciFormat` IDs undefined in GHCI 1.1): report `VK_FALSE` |
+| **Sampler Minmax** (`VK_EXT_sampler_filter_minmax`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[16]` (`CAP_SAMPLER_MINMAX`) + `FMT2` `[34]`/`[46]` | Must read `0` (descriptor field undefined in GHCI 1.1): report `samplerFilterMinmax = VK_FALSE` |
+| **Sampler Y'CbCr** (`VK_KHR_sampler_ycbcr_conversion`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[17]` (`CAP_SAMPLER_YCBCR`) + `FMT2` `[38..41]`/`[50..53]` | Must read `0` (formats/descriptors undefined in GHCI 1.1): report `samplerYcbcrConversion = VK_FALSE` |
+| **Inline Uniform Block** (`VK_EXT_inline_uniform_block`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[18]` (`CAP_INLINE_UNIFORM_BLOCK`) | Must read `0` (HW descriptor undefined in GHCI 1.1): report `inlineUniformBlock = VK_FALSE` (or software driver UBO backing) |
+| **Multiview** (`VK_KHR_multiview`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[20]` (`CAP_MULTIVIEW`), `GhciRenderPassDescExt.view_mask != 0` | Must read `0` (`ViewIndex` undefined in GHCI 1.1): report `multiview = VK_FALSE`; non-zero `view_mask` raises `GHCI_FAULT_KIND_KICK_ABSENT` |
+| **Protected Memory** (`protectedMemory`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[21]` (`CAP_PROTECTED_MEMORY`) | Must read `0` (session/VM encodings undefined in GHCI 1.1): report `protectedMemory = VK_FALSE` |
+| **Vulkan Memory Model** (`VK_KHR_vulkan_memory_model`) | **Reserved `0` in GHCI 1.1**: `EXT_CAP_FEATURE2[22]` (`CAP_VULKAN_MEMORY_MODEL`) | Must read `0` (ISA ops undefined in GHCI 1.1): report `vulkanMemoryModel = VK_FALSE` |
+| **Pipeline Creation Cache Control / Maintenance4** | Driver-side (`pipelineCreationCacheControl`); `maintenance4` backed by `maxBufferSize = 4 GiB - 1` & PSO `compute_local_size` | Handled in Vulkan driver without extra HW bit |
 
 Appendix A. Driver initialization (informative)
 -----------------------------------------------
 
 A typical start, following the rules above:
 
-1. Read `GHCI_MAGIC` and `GHCI_VERSION`; stop unless major version is 1.
+1. Read `GHCI_MAGIC` and `GHCI_VERSION`; stop unless major version is 1 (`(GHCI_VERSION >> 16) == 1`). Note `minor = GHCI_VERSION & 0xFFFF` (`0` = GHCI 1.0, `>= 1` = GHCI 1.1).
 2. Read `BOOT_CAPS` (`0x008`) to verify `CAP_BOOT_CP == 1`, check `VA_BITS_ENC` / `PA_BITS_ENC`, and detect present control-path windows (`CAP_BOOT_MEM`, `CAP_PROT`, `CAP_BOOT_CPFW`, `CAP_BOOT_BOOT_DISP`).
 3. If `BOOT_CAPS.CAP_BOOT_MEM == 1`, read `MEM_VRAM_BASE/SIZE`, `MEM_FW_VRAM_BASE/SIZE`, `MEM_HOST_LIMIT`, and `MEM_WINDOW_SIZE` (`0x100..0x12F`), and set the OS DMA mask to `MEM_HOST_LIMIT` when it is non-zero (§11.3). If `BOOT_CAPS.CAP_BOOT_BOOT_DISP == 1` (PCIe binding), read `BOOT_DISP_*` if preserving a boot framebuffer before takeover (§13.3).
 4. If `STATUS.FAULTED` is asserted, write `CTRL.RESET` and wait for it to clear. Wait for `STATUS.MEM_READY == 1` (memory calibration completed).
@@ -3154,7 +3464,7 @@ A typical start, following the rules above:
 6. Allocate the primary command ring, 64-bit fence memory, and capability query response buffer (`CMD_QUERY_CAPS` destination) in host memory. Write `RING_BASE_LO`, `RING_BASE_HI` (host DMA physical address or IOVA), and `RING_SIZE`.
 7. If `BOOT_CAPS.CAP_BOOT_CPFW == 1`, start the CP firmware (§4.3).
 8. Clear `IRQ_STATUS` (write 1 to clear), set `IRQ_ENABLE`, set `CTRL.WDT_EN = 1`, set `CTRL.IRQ_GLOBAL = 1`, and set `CTRL.RUN = 1`.
-9. Issue `CMD_QUERY_CAPS` (`0x15`; read `MAX_SESSIONS` from Word 14), and (if `CAP_MMU == 1 || CAP_PROT == 1`) optionally `CMD_FAULT_LOG_SETUP` (`0x16`), and (if `CAP_MMU == 1`) `CMD_VM_QUERY_PT_MEM` (`0x17`), followed by `CMD_FENCE` to the command ring; ring the doorbell via `RING_WPTR` and wait for fence completion.
+9. Issue `CMD_QUERY_CAPS` (`0x15`; inspect `Word 1[15:0]` Block Format Version `1` or `2` and `Word 1[31:16]` `CAP_DWORDS`, re-issuing with `roundup(4 * CAP_DWORDS, 64)` bytes if needed to read the complete `FMT[id]` and GHCI 1.1 `FMT2[id]` tables, `Word 18` `EXT_CAP_FEATURE2`, and `Word 14` `MAX_SESSIONS`), and (if `CAP_MMU == 1 || CAP_PROT == 1`) optionally `CMD_FAULT_LOG_SETUP` (`0x16`), and (if `CAP_MMU == 1`) `CMD_VM_QUERY_PT_MEM` (`0x17`), followed by `CMD_FENCE` to the command ring; ring the doorbell via `RING_WPTR` and wait for fence completion.
 10. If `CAP_MMU == 1`, allocate Session 0's initial page table memory (`init_pt_bytes`, `init_pt_align`) from VRAM (outside `MEM_FW_VRAM` in discrete configs) or host memory (UMA), and submit `CMD_MMU_ENABLE` (`0x18`).
 11. Begin application workloads: open client sessions (`CMD_SESSION_OPEN` `0x12`, driver-chosen 16-bit numbers `0x0001..0xFFFE`, at most `MAX_SESSIONS` at once; requires `CAP_MMU == 1 || CAP_PROT == 1`), set up mappings (`CMD_VM_MAP` `0x10`), and submit graphics/compute/display command packets.
 
