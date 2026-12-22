@@ -13,9 +13,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_skid #(
 	parameter W = 32
 ) (
@@ -30,22 +28,6 @@ module atg_rx_skid #(
 	input wire out_ready,
 	output wire [W-1:0] out_data
 );
-`ifdef SYNTH_ASIC
-	am_skid #(
-		.W(W),
-		.WIDTH(W),
-		.RST_DATA(0)
-	) u_asic_skid (
-		.clk(clk),
-		.rst_n(rst_n),
-		.in_valid(in_valid),
-		.in_ready(in_ready),
-		.in_data(in_data),
-		.out_valid(out_valid),
-		.out_ready(out_ready),
-		.out_data(out_data)
-	);
-`else
 	reg r_in_ready;
 	reg r_out_valid;
 	reg skid_valid;
@@ -152,7 +134,6 @@ module atg_rx_skid #(
 			end
 		end
 	endgenerate
-`endif
 
 endmodule
 

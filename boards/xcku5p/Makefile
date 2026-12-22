@@ -9,6 +9,11 @@ CABLE        ?= digilent
 FTDI_SERIAL  ?=
 LOADER        = openFPGALoader -c $(CABLE) $(if $(FTDI_SERIAL),--ftdi-serial $(FTDI_SERIAL))
 
+GPU_RTL_DIR  ?= rtl/gpu-us+
+export GPU_RTL_DIR
+VIVADO_IP    ?= /home/awe/work/lumiere-gpu/build/vivado/xcku5p_ip
+export VIVADO_IP
+
 .PHONY: all ip prog
 
 all:

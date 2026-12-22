@@ -14,9 +14,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fadd_asic_dual_core #(
 	parameter LAT = 4
 ) (
@@ -521,19 +519,8 @@ module atg_rx_fadd_asic_dual_core #(
 	end
 	endgenerate
 `endif
-`ifdef SYNTH_ASIC
-	wire [4:0] d1_w = ealtb_sl[0] ? dba_sl[0] : dab_sl[0];
-	wire ealtb1_w = ealtb_sl[0];
-	wire [4:0] d1_w_a = ealtb_sl[6] ? dba_sl[6] : dab_sl[6];
-	wire [4:0] d1_w_b = ealtb_sl[7] ? dba_sl[7] : dab_sl[7];
-	wire [3:0] d1_lo_oh_w_1 = d1_lo_oh_sl[1];
-	wire [3:0] d1_lo_oh_w_2 = d1_lo_oh_sl[2];
-	wire [3:0] d1_lo_oh_w_4 = d1_lo_oh_sl[4];
-	wire [3:0] d1_mid_oh_w_3 = d1_mid_oh_sl[3];
-`else
 	wire [4:0] d1_w = ea_lt_eb ? dba[4:0] : dab[4:0];
 	wire ealtb1_w = ea_lt_eb;
-`endif
 	/* Direct fast [7:5] in-range and bit-4 difference without waiting for full dab[7:4] ripple (<= 8 cmos3) */
 	wire d_b5_cmp = ((~ea[4]) & eb[4]) | (((~ea[4]) | eb[4]) & dab_b4);
 	wire d_b5_ba  = ((~eb[4]) & ea[4]) | (((~eb[4]) | ea[4]) & dba_b4);
@@ -595,29 +582,6 @@ module atg_rx_fadd_asic_dual_core #(
 	wire [6:0] dab_stk_ge = stk_ge_fn(dab5_w);
 	wire [6:0] dba_stk_ge = stk_ge_fn(dba5_w);
 	wire [6:0] d1_stk_ge_w = use_dba_oh ? dba_stk_ge : dab_stk_ge;
-`ifdef SYNTH_ASIC
-	wire [6:0] d1_stk_ge_w_sl = ealtb_sl[4] ? stk_ge_fn(dba_sl[4]) : stk_ge_fn(dab_sl[4]);
-	wire [7:0] ea_c7 = ia_arr[7][30:23], eb_c7 = ib_arr[7][30:23];
-	wire yz_c7 = (ea_c7 == 8'd0) || (eb_c7 == 8'd0);
-	wire [3:0] dbg_c7 = (~ea_c7[3:0]) & eb_c7[3:0];
-	wire [3:0] dbp_c7 = (~ea_c7[3:0]) | eb_c7[3:0];
-	wire b4_c7 = (dbg_c7[3] | (dbp_c7[3] & dbg_c7[2])) |
-		((dbp_c7[3] & dbp_c7[2]) & (dbg_c7[1] | (dbp_c7[1] & dbg_c7[0])));
-	wire b5_ab_c7 = ((~ea_c7[4]) & eb_c7[4]) | (((~ea_c7[4]) | eb_c7[4]) & b4_c7);
-	wire [2:0] ebp1_c7 = eb_c7[7:5] ^ 3'b001 ^ {eb_c7[5] & eb_c7[6], eb_c7[5], 1'b0};
-	wire [2:0] eap1_c7 = ea_c7[7:5] ^ 3'b001 ^ {ea_c7[5] & ea_c7[6], ea_c7[5], 1'b0};
-	wire dab_in32_d = !yz_c7 && (((ea_c7[7:5] == eb_c7[7:5]) && !b5_ab_c7) || ((ea_c7[7:5] == ebp1_c7) && b5_ab_c7));
-	wire dba_in32_d = !yz_c7 && (((ea_c7[7:5] == eb_c7[7:5]) &&  b5_ab_c7) || ((eb_c7[7:5] == eap1_c7) && !b5_ab_c7));
-	wire [6:0] d1_coarse_oh_w_a, d1_coarse_oh_w_d;
-	genvar gco2;
-	generate
-	for (gco2 = 0; gco2 < 7; gco2 = gco2 + 1) begin : g_d1_coh_sl
-		assign d1_coarse_oh_w_a[gco2] = (dab_in32 && (d42_dab_w == gco2[2:0])) || (dba_in32 && (d42_dba_w == gco2[2:0]));
-		assign d1_coarse_oh_w_d[gco2] = (dab_in32_d && (dab_sl[7][4:2] == gco2[2:0])) || (dba_in32_d && (dba_sl[7][4:2] == gco2[2:0]));
-	end
-	endgenerate
-	wire d1_lo_unused = &{1'b0, d1_lo_oh_w, d1_mid_oh_w, d1_coarse_oh_w, d1_stk_ge_w};
-`endif
 	wire y_clr_w = y_zero1_w || (ea_lt_eb ? (dba_hi1_w || (&d42_dba_w)) : (dab_hi1_w || (&d42_dab_w)));
 	wire py2_hi1_w = !y_zero1_w && (ea_lt_eb ? dba_hi1_w : dab_hi1_w);
 	wire [6:0] d1_stk_ge;
@@ -640,53 +604,6 @@ module atg_rx_fadd_asic_dual_core #(
 	wire [26:0] shi = {my1_x, {3{sub1_b}}};
 	wire [29:0] shi_pad = {{3{sub1_b}}, shi};
 	wire [26:0] shr_0, shr_1, shr_2;
-`ifdef SYNTH_ASIC
-	wire [26:0] sh_s0_lo, sh_s0_mid, sh_s0_hi;
-	wire [26:0] sh_s1_lo, sh_s1_mid, sh_s1_hi;
-	genvar gd1;
-	generate
-	for (gd1 = 0; gd1 < 14; gd1 = gd1 + 1) begin : g_fsh0_lo
-		wire s_b1 = shi_pad[gd1 + 1];
-		wire s_b2 = shi_pad[gd1 + 2];
-		wire s_b3 = shi_pad[gd1 + 3];
-		assign sh_s0_lo[gd1]  = (d1_lo_oh_a[0] & shi[gd1]) | (d1_lo_oh_a[1] & s_b1) | (d1_lo_oh_a[2] & s_b2) | (d1_lo_oh_a[3] & s_b3);
-		assign sh_s0_mid[gd1] = (d1_lo_oh_d[0] & shi[gd1]) | (d1_lo_oh_d[1] & s_b1) | (d1_lo_oh_d[2] & s_b2) | (d1_lo_oh_d[3] & s_b3);
-		assign sh_s0_hi[gd1]  = (d1_lo_oh_b[0] & shi[gd1]) | (d1_lo_oh_b[1] & s_b1) | (d1_lo_oh_b[2] & s_b2) | (d1_lo_oh_b[3] & s_b3);
-	end
-	for (gd1 = 14; gd1 < 27; gd1 = gd1 + 1) begin : g_fsh0_hi
-		wire s_b1 = shi_pad[gd1 + 1];
-		wire s_b2 = shi_pad[gd1 + 2];
-		wire s_b3 = shi_pad[gd1 + 3];
-		assign sh_s0_lo[gd1]  = (d1_lo_oh_a_hi[0] & shi[gd1]) | (d1_lo_oh_a_hi[1] & s_b1) | (d1_lo_oh_a_hi[2] & s_b2) | (d1_lo_oh_a_hi[3] & s_b3);
-		assign sh_s0_mid[gd1] = (d1_lo_oh_d_hi[0] & shi[gd1]) | (d1_lo_oh_d_hi[1] & s_b1) | (d1_lo_oh_d_hi[2] & s_b2) | (d1_lo_oh_d_hi[3] & s_b3);
-		assign sh_s0_hi[gd1]  = (d1_lo_oh_b_hi[0] & shi[gd1]) | (d1_lo_oh_b_hi[1] & s_b1) | (d1_lo_oh_b_hi[2] & s_b2) | (d1_lo_oh_b_hi[3] & s_b3);
-	end
-	for (gd1 = 0; gd1 < 27; gd1 = gd1 + 1) begin : g_fsh1
-		wire [6:0] lo_t, mid_t, hi_t;
-		wire [6:0] coh_a_s = (gd1 < 14) ? d1_coarse_oh_a : d1_coarse_oh_a_hi;
-		wire [6:0] coh_d_s = (gd1 < 14) ? d1_coarse_oh_d : d1_coarse_oh_d_hi;
-		wire [6:0] coh_b_s = (gd1 < 14) ? d1_coarse_oh_b : d1_coarse_oh_b_hi;
-		genvar gc7;
-		for (gc7 = 0; gc7 < 7; gc7 = gc7 + 1) begin : g_c7
-			if (gd1 + 4*gc7 < 27) begin : g_in
-				assign lo_t[gc7]  = coh_a_s[gc7] & sh_s0_lo[gd1 + 4*gc7];
-				assign mid_t[gc7] = coh_d_s[gc7] & sh_s0_mid[gd1 + 4*gc7];
-				assign hi_t[gc7]  = coh_b_s[gc7] & sh_s0_hi[gd1 + 4*gc7];
-			end else begin : g_z
-				assign lo_t[gc7]  = coh_a_s[gc7] & sub1_a;
-				assign mid_t[gc7] = coh_d_s[gc7] & sub1_a;
-				assign hi_t[gc7]  = coh_b_s[gc7] & sub1_b;
-			end
-		end
-		assign shr_0[gd1] = y_clr_lo ? sub1_a : (|lo_t);
-		assign shr_1[gd1] = y_clr_lo ? sub1_a : (|mid_t);
-		assign shr_2[gd1] = y_clr_hi ? sub1_b : (|hi_t);
-		assign sh_s1_lo[gd1]  = 1'b0;
-		assign sh_s1_mid[gd1] = 1'b0;
-		assign sh_s1_hi[gd1]  = 1'b0;
-	end
-	endgenerate
-`else
 	wire [26:0] shi_sim = {my1, 3'b000};
 	reg [26:0] sh_s0_lo, sh_s0_mid, sh_s0_hi;
 	reg [26:0] sh_s1_lo, sh_s1_mid, sh_s1_hi;
@@ -742,11 +659,9 @@ module atg_rx_fadd_asic_dual_core #(
 			endcase
 		end
 	end
-`endif
 
 	wire y_clr_lo_sim = y_zero1_a || (ealtb1 ? dba_hi1 : dab_hi1);
 	wire y_clr_hi_sim = y_zero1_b || (ealtb1 ? dba_hi1 : dab_hi1);
-`ifndef SYNTH_ASIC
 	genvar gd4;
 	generate
 	for (gd4 = 0; gd4 < 27; gd4 = gd4 + 1) begin : g_shr_s1
@@ -765,7 +680,6 @@ module atg_rx_fadd_asic_dual_core #(
 		assign shr_2[gd4] = !y_clr_hi_sim && (d1_b[4] ? s16_hi  : sh_s1_hi[gd4]);
 	end
 	endgenerate
-`endif
 
 	wire [11:0] d1_stk_sel = {
 		d1_stk_ge[6:1] & {6{!y_zero1_a}},
@@ -794,16 +708,10 @@ module atg_rx_fadd_asic_dual_core #(
 	wire stk_lo_n = !(stk_g0 | stk_g1);
 	wire stk_hi_n = !(stk_g2 | py2_hi1);
 	wire py2_bit0_stk = !(stk_lo_n & stk_hi_n);
-`ifdef SYNTH_ASIC
-	wire py2_bit0_w = sub1_a ? (shr_0[0] & ~py2_bit0_stk) : (shr_0[0] | py2_bit0_stk);
-	wire [26:0] py2_w = {shr_2[26:15], shr_1[14:8], shr_0[7:1], py2_bit0_w};
-	wire [26:0] py2_raw = 27'd0;
-`else
 	wire py2_bit0 = py2_bit0_stk | shr_0[0];
 	wire [13:0] py2_raw_lo = {{shr_1[13:8], shr_0[7:1]}, py2_bit0};
 	wire [26:14] py2_raw_hi = {shr_2[26:15], shr_1[14]};
 	wire [26:0] py2_raw = {py2_raw_hi, py2_raw_lo};
-`endif
 
 	wire [24:0] ca_eff = {mx1, 1'b0};
 	wire [24:0] cb_eff = {
@@ -907,9 +815,7 @@ module atg_rx_fadd_asic_dual_core #(
 	wire close_cand2_w = close_cand1;
 	wire [7:0] ex2_w = ex1;
 	wire [26:0] px2_w = {mx1, 3'b000};
-`ifndef SYNTH_ASIC
 	wire [26:0] py2_w = {py2_raw[26:14] ^ {13{sub1_b}}, py2_raw[13:0] ^ {14{sub1_a}}};
-`endif
 
 	wire v2, sp2, sp_nan2, sp_inf2, sx2, sub2, close_cand2;
 	wire [7:0] ex2, ex2_p1, ex2_sub1;
@@ -1747,29 +1653,6 @@ module atg_rx_fadd_asic_dual_core #(
 				r_my1_b <= my1_w;
 				r_my1_c <= my1_w;
 				r_my1_x <= my1_x_w;
-`ifdef SYNTH_ASIC
-				r_d1_a <= d1_w_a;
-				r_d1_a_hi <= d1_w_a;
-				r_d1_b <= d1_w_b;
-				r_d1_c <= d1_w_b;
-				r_d1_d <= d1_w;
-				r_d1_lo_oh_a <= d1_lo_oh_w_1;
-				r_d1_lo_oh_a_hi <= d1_lo_oh_w_1;
-				r_d1_lo_oh_b <= d1_lo_oh_w_1;
-				r_d1_lo_oh_b_hi <= d1_lo_oh_w_2;
-				r_d1_lo_oh_d <= d1_lo_oh_w_2;
-				r_d1_lo_oh_d_hi <= d1_lo_oh_w_2;
-				r_d1_lo_oh_stk <= d1_lo_oh_w_4;
-				r_d1_mid_oh_a <= d1_mid_oh_w_3;
-				r_d1_mid_oh_b <= d1_mid_oh_w_3;
-				r_d1_mid_oh_d <= d1_mid_oh_w_3;
-				r_d1_coarse_oh_a <= d1_coarse_oh_w_a;
-				r_d1_coarse_oh_a_hi <= d1_coarse_oh_w_a;
-				r_d1_coarse_oh_b <= d1_coarse_oh_w_a;
-				r_d1_coarse_oh_b_hi <= d1_coarse_oh_w_a;
-				r_d1_coarse_oh_d <= d1_coarse_oh_w_d;
-				r_d1_coarse_oh_d_hi <= d1_coarse_oh_w_d;
-`else
 				r_d1_a <= d1_w;
 				r_d1_a_hi <= d1_w;
 				r_d1_b <= d1_w;
@@ -1791,12 +1674,7 @@ module atg_rx_fadd_asic_dual_core #(
 				r_d1_coarse_oh_b_hi <= d1_coarse_oh_w;
 				r_d1_coarse_oh_d <= d1_coarse_oh_w;
 				r_d1_coarse_oh_d_hi <= d1_coarse_oh_w;
-`endif
-`ifdef SYNTH_ASIC
-				r_d1_stk_ge      <= d1_stk_ge_w_sl;
-`else
 				r_d1_stk_ge      <= d1_stk_ge_w;
-`endif
 				r_y_clr_lo       <= y_clr_w;
 				r_y_clr_hi       <= y_clr_w;
 				r_py2_hi1        <= py2_hi1_w;
@@ -2144,9 +2022,7 @@ module atg_rx_fadd_asic_dual_core #(
 	endgenerate
 endmodule
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fadd_asic_dual #(
 	parameter LAT = 4
 ) (
@@ -2238,9 +2114,7 @@ module atg_rx_fadd_asic #(
 	wire unused_dual = &{1'b0, unused_or_b};
 endmodule
 
-`ifndef SYNTH_ASIC
 
-`endif
 module atg_rx_fadd #(
 	parameter LAT = 4
 ) (

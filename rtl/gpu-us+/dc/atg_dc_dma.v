@@ -71,14 +71,6 @@ module atg_dc_dma #(
 	output wire [31:0] scan_words,
 	/* AMB client port (design §4.1) */
 	output reg req_valid,
-`ifdef SYNTH_ASIC
-	output reg req_valid_ctl,
-	output reg req_valid_tag,
-	output reg req_valid_l0,
-	output reg req_valid_l1,
-	output reg req_valid_l2,
-	output reg req_valid_l3,
-`endif
 	input wire req_ready,
 	output wire req_write,
 	output wire [ADDR_W-LINE_SHIFT-1:0] req_line,
@@ -113,14 +105,7 @@ module atg_dc_dma #(
 	assign req_be = {LINE_BYTES{1'b0}};
 	assign req_wdata = {LW{1'b0}};
 
-`ifdef SYNTH_ASIC
-	reg [14:0] enable_q_ab;
-	wire enable_q = enable_q_ab[0];
-	wire enable_q_ab0 = enable_q_ab[0];
-	wire enable_q_ab1 = enable_q_ab[1];
-`else
 	reg enable_q, enable_q_ab0, enable_q_ab1;
-`endif
 
 `ifdef SYNTH_KINTEX7
 	wire fs_ab_s, fs_st, fs_iss;
@@ -403,9 +388,6 @@ module atg_dc_dma #(
 	wire [15:0] fb_h_c0 = fb_size[31:16], fb_h_c1 = fb_size[31:16];
 `endif
 	reg [3:0] epoch;
-`ifdef SYNTH_ASIC
-	reg [3:0] epoch_b;
-`endif
 	reg [3:0] tag_q;
 	assign req_tag = {4'd0, tag_q};
 
@@ -413,11 +395,7 @@ module atg_dc_dma #(
 	reg [13:0] f_stride_lo;
 	reg [AW-1:14] f_stride_hi;
 	wire [AW-1:0] f_stride = {f_stride_hi, f_stride_lo};
-`ifdef SYNTH_ASIC
-	wire [15:0] f_w = 16'd0, f_h = 16'd0;
-`else
 	reg [15:0] f_w, f_h;
-`endif
 	reg f_16, f_16_lo0, f_16_lo1, f_16_hi0, f_16_hi1;
 	localparam RB16_W = 17 - LINE_SHIFT;
 	localparam RB32_W = 18 - LINE_SHIFT;
@@ -427,59 +405,6 @@ module atg_dc_dma #(
 	wire rb_lo_nz_16 = |fb_w_nl1[LINE_SHIFT-2:0];
 	wire [15:0] calc_nl_last, calc_nl_m2;
 	wire nl_is_1;
-`ifdef SYNTH_ASIC
-	/* Balanced 4-bit nibble subtractors computed in parallel before format/lo_nz mux (<= 10 cmos3). */
-	wire [3:0] r32_1_n0, r32_1_n1, r32_1_n2, r32_1_n3;
-	wire [3:0] r16_1_n0, r16_1_n1, r16_1_n2, r16_1_n3;
-	wire [3:0] r32_2_n0, r32_2_n1, r32_2_n2, r32_2_n3;
-	wire [3:0] r16_2_n0, r16_2_n1, r16_2_n2, r16_2_n3;
-	wire [15:0] row_co_unused_v;
-	am_sub #(.W(4)) s_r32_10 (.a(rb_hi_32[3:0]),   .b(4'd1), .bi(1'b0), .d(r32_1_n0), .bo(row_co_unused_v[0]));
-	am_sub #(.W(4)) s_r32_11 (.a(rb_hi_32[7:4]),   .b(4'd1), .bi(1'b0), .d(r32_1_n1), .bo(row_co_unused_v[1]));
-	am_sub #(.W(4)) s_r32_12 (.a(rb_hi_32[11:8]),  .b(4'd1), .bi(1'b0), .d(r32_1_n2), .bo(row_co_unused_v[2]));
-	am_sub #(.W(4)) s_r32_13 (.a(rb_hi_32[15:12]), .b(4'd1), .bi(1'b0), .d(r32_1_n3), .bo(row_co_unused_v[3]));
-	wire r32b1_0 = ~(|rb_hi_32[3:0]);
-	wire r32b1_1 = r32b1_0 && ~(|rb_hi_32[7:4]);
-	wire r32b1_2 = r32b1_1 && ~(|rb_hi_32[11:8]);
-	wire [15:0] rb_hi_32_m1 = {r32b1_2 ? r32_1_n3 : rb_hi_32[15:12], r32b1_1 ? r32_1_n2 : rb_hi_32[11:8], r32b1_0 ? r32_1_n1 : rb_hi_32[7:4], r32_1_n0};
-
-	am_sub #(.W(4)) s_r16_10 (.a(rb_hi_16[3:0]),   .b(4'd1), .bi(1'b0), .d(r16_1_n0), .bo(row_co_unused_v[4]));
-	am_sub #(.W(4)) s_r16_11 (.a(rb_hi_16[7:4]),   .b(4'd1), .bi(1'b0), .d(r16_1_n1), .bo(row_co_unused_v[5]));
-	am_sub #(.W(4)) s_r16_12 (.a(rb_hi_16[11:8]),  .b(4'd1), .bi(1'b0), .d(r16_1_n2), .bo(row_co_unused_v[6]));
-	am_sub #(.W(4)) s_r16_13 (.a(rb_hi_16[15:12]), .b(4'd1), .bi(1'b0), .d(r16_1_n3), .bo(row_co_unused_v[7]));
-	wire r16b1_0 = ~(|rb_hi_16[3:0]);
-	wire r16b1_1 = r16b1_0 && ~(|rb_hi_16[7:4]);
-	wire r16b1_2 = r16b1_1 && ~(|rb_hi_16[11:8]);
-	wire [15:0] rb_hi_16_m1 = {r16b1_2 ? r16_1_n3 : rb_hi_16[15:12], r16b1_1 ? r16_1_n2 : rb_hi_16[11:8], r16b1_0 ? r16_1_n1 : rb_hi_16[7:4], r16_1_n0};
-
-	am_sub #(.W(4)) s_r32_20 (.a(rb_hi_32[3:0]),   .b(4'd2), .bi(1'b0), .d(r32_2_n0), .bo(row_co_unused_v[8]));
-	am_sub #(.W(4)) s_r32_21 (.a(rb_hi_32[7:4]),   .b(4'd1), .bi(1'b0), .d(r32_2_n1), .bo(row_co_unused_v[9]));
-	am_sub #(.W(4)) s_r32_22 (.a(rb_hi_32[11:8]),  .b(4'd1), .bi(1'b0), .d(r32_2_n2), .bo(row_co_unused_v[10]));
-	am_sub #(.W(4)) s_r32_23 (.a(rb_hi_32[15:12]), .b(4'd1), .bi(1'b0), .d(r32_2_n3), .bo(row_co_unused_v[11]));
-	wire r32b2_0 = ~(|rb_hi_32[3:1]);
-	wire r32b2_1 = r32b2_0 && ~(|rb_hi_32[7:4]);
-	wire r32b2_2 = r32b2_1 && ~(|rb_hi_32[11:8]);
-	wire [15:0] rb_hi_32_m2 = {r32b2_2 ? r32_2_n3 : rb_hi_32[15:12], r32b2_1 ? r32_2_n2 : rb_hi_32[11:8], r32b2_0 ? r32_2_n1 : rb_hi_32[7:4], r32_2_n0};
-
-	am_sub #(.W(4)) s_r16_20 (.a(rb_hi_16[3:0]),   .b(4'd2), .bi(1'b0), .d(r16_2_n0), .bo(row_co_unused_v[12]));
-	am_sub #(.W(4)) s_r16_21 (.a(rb_hi_16[7:4]),   .b(4'd1), .bi(1'b0), .d(r16_2_n1), .bo(row_co_unused_v[13]));
-	am_sub #(.W(4)) s_r16_22 (.a(rb_hi_16[11:8]),  .b(4'd1), .bi(1'b0), .d(r16_2_n2), .bo(row_co_unused_v[14]));
-	am_sub #(.W(4)) s_r16_23 (.a(rb_hi_16[15:12]), .b(4'd1), .bi(1'b0), .d(r16_2_n3), .bo(row_co_unused_v[15]));
-	wire r16b2_0 = ~(|rb_hi_16[3:1]);
-	wire r16b2_1 = r16b2_0 && ~(|rb_hi_16[7:4]);
-	wire r16b2_2 = r16b2_1 && ~(|rb_hi_16[11:8]);
-	wire [15:0] rb_hi_16_m2 = {r16b2_2 ? r16_2_n3 : rb_hi_16[15:12], r16b2_1 ? r16_2_n2 : rb_hi_16[11:8], r16b2_0 ? r16_2_n1 : rb_hi_16[7:4], r16_2_n0};
-
-	wire [15:0] nl_last_32 = {rb_lo_nz32_d1[1] ? rb_hi_32[15:8] : rb_hi_32_m1[15:8], rb_lo_nz32_d1[0] ? rb_hi_32[7:0] : rb_hi_32_m1[7:0]};
-	wire [15:0] nl_last_16 = {rb_lo_nz16_d1[1] ? rb_hi_16[15:8] : rb_hi_16_m1[15:8], rb_lo_nz16_d1[0] ? rb_hi_16[7:0] : rb_hi_16_m1[7:0]};
-	wire [15:0] nl_m2_32   = {rb_lo_nz32_d1[3] ? rb_hi_32_m1[15:8] : rb_hi_32_m2[15:8], rb_lo_nz32_d1[2] ? rb_hi_32_m1[7:0] : rb_hi_32_m2[7:0]};
-	wire [15:0] nl_m2_16   = {rb_lo_nz16_d1[3] ? rb_hi_16_m1[15:8] : rb_hi_16_m2[15:8], rb_lo_nz16_d1[2] ? rb_hi_16_m1[7:0] : rb_hi_16_m2[7:0]};
-	assign calc_nl_last = {(nfx16 && fmt_is16_lh) ? nl_last_16[15:8] : nl_last_32[15:8], (nfx16 && fmt_is16_ll) ? nl_last_16[7:0] : nl_last_32[7:0]};
-	assign calc_nl_m2   = {(nfx16 && fmt_is16_mh) ? nl_m2_16[15:8]   : nl_m2_32[15:8],   (nfx16 && fmt_is16_ml) ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
-	wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz32_d1[4]);
-	wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz16_d1[4]);
-	assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
-`else
 	wire [15:0] rb_hi_32_m1, rb_hi_32_m2, rb_hi_16_m1, rb_hi_16_m2;
 	wire [15:0] row_co_unused_v;
 	am_sub #(.W(16)) s_r32_1 (.a(rb_hi_32), .b(16'd1), .bi(1'b0), .d(rb_hi_32_m1), .bo(row_co_unused_v[0]));
@@ -524,18 +449,13 @@ module atg_dc_dma #(
 	wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz_32);
 	wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz_16);
 	assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
-`endif
 
 	/* Requests. */
 	reg rq_active;
 	(* extract_reset = "no" *) reg [15:0] rq_k;
 	(* extract_reset = "no" *) reg [15:0] rq_row;
 	reg k_is_nl_r, row_is_last_r;
-`ifdef SYNTH_ASIC
-	wire [15:0] f_nl = 16'd0;
-`else
 	reg [15:0] f_nl;
-`endif
 	reg [15:0] rq_row_line_lo;
 	reg [AW-1:16] rq_row_line_hi;
 	wire [AW-1:0] rq_row_line = {rq_row_line_hi, rq_row_line_lo};
@@ -592,25 +512,14 @@ module atg_dc_dma #(
 	assign take_clrh = take;
 	wire req_v_ctl = req_valid_ctl;
 `else
-`ifdef SYNTH_ASIC
-	wire req_valid_iss = req_valid, req_valid_idle = req_valid;
-	wire req_v_ctl = req_valid;
-	wire req_ready_iss = req_ready;
-	wire take = req_valid && req_ready;
-	wire take_infl = take, take_used = take, take_ctl = take;
-	wire unused_clr_rq = 1'b0;
-`else
 	wire req_valid_iss = req_valid, req_valid_idle = req_valid;
 	wire req_valid_clrl = req_valid, req_valid_clrh = req_valid, req_v_ctl = req_valid;
 	wire req_ready_iss = req_ready;
 	wire take = req_valid && req_ready;
 	wire take_infl = take, take_used = take, take_ctl = take, take_clrl = take, take_clrh = take;
 `endif
-`endif
-`ifndef SYNTH_ASIC
 	wire clr_rqline_lo = clr_rql && (!req_valid_clrl || take_clrl);
 	wire clr_rqline_hi = clr_rqh && (!req_valid_clrh || take_clrh);
-`endif
 	wire rsp_read = rsp_valid && !rsp_write;
 	localparam [LFIFO_LOG2-1:0] LFIFO_M1_LO = LFIFO - 1;
 	localparam [LFIFO_LOG2-1:0] LFIFO_M2_LO = LFIFO - 2;
@@ -635,21 +544,7 @@ module atg_dc_dma #(
 `endif
 	reg nrow_rdy_r, nrow_rdy_nr, nrow_rdy_nr2, nrow_rdy_nhi;
 	wire iss_room = req_valid_iss ? (!used_ge31_r && req_ready_iss) : !used_ge32_r;
-`ifdef SYNTH_ASIC
-	reg [12:0] rq_active_v;
-	reg [2:0] nrow_rdy_v;
-	reg [2:0] k_is_nl_g;
-	wire issue_en_w = !fs_iss && !clr_iss && en_iss && iss_room;
-	wire [12:0] issue_step_v;
-	genvar gis;
-	generate
-		for (gis = 0; gis < 13; gis = gis + 1) begin : g_iss_v
-			assign issue_step_v[gis] = issue_en_w && rq_active_v[gis] && (!k_is_nl_g[gis / 5] || nrow_rdy_v[gis / 5]);
-		end
-	endgenerate
-`else
 	wire issue_step = !fs_iss && !clr_iss && en_iss && rq_active_iss && (!k_is_nl_r || nrow_rdy_r) && iss_room;
-`endif
 
 	assign idle = !req_valid_idle && inflight == {(LFIFO_LOG2 + 1){1'b0}};
 
@@ -675,94 +570,6 @@ module atg_dc_dma #(
 	am_add #(.W(4)) a_epoch (.a(epoch), .b(4'd0), .ci(1'b1), .s(epoch_inc), .co(rq_co_unused[3]));
 	assign rq_co_unused[4] = 1'b0;
 
-`ifdef SYNTH_ASIC
-	/* 4-bit split increments for rq_k, and 8+8 for rq_row and fb_size.h (<= 10 cmos3). */
-	wire [7:0] rq_row_lo_inc, rq_row_hi_inc;
-	wire [3:0] rq_k_n0, rq_k_n1, rq_k_n2, rq_k_n3;
-	wire [7:0] rk_co_unused;
-	am_add #(.W(8)) a_row_lo (.a(rq_row[7:0]),  .b(8'd0), .ci(1'b1), .s(rq_row_lo_inc), .co(rq_co_unused[5]));
-	am_add #(.W(8)) a_row_hi (.a(rq_row[15:8]), .b(8'd0), .ci(1'b1), .s(rq_row_hi_inc), .co(rq_co_unused[6]));
-	assign rq_row_inc = {(&rq_row[7:0]) ? rq_row_hi_inc : rq_row[15:8], rq_row_lo_inc};
-
-	am_add #(.W(4)) a_k_n0 (.a(rq_k[3:0]),   .b(4'd0), .ci(1'b1), .s(rq_k_n0), .co(rk_co_unused[0]));
-	am_add #(.W(4)) a_k_n1 (.a(rq_k[7:4]),   .b(4'd0), .ci(1'b1), .s(rq_k_n1), .co(rk_co_unused[1]));
-	am_add #(.W(4)) a_k_n2 (.a(rq_k[11:8]),  .b(4'd0), .ci(1'b1), .s(rq_k_n2), .co(rk_co_unused[2]));
-	am_add #(.W(4)) a_k_n3 (.a(rq_k[15:12]), .b(4'd0), .ci(1'b1), .s(rq_k_n3), .co(rk_co_unused[3]));
-	wire k_g0 = &rq_k[3:0];
-	wire k_g1 = &rq_k[7:4];
-	wire k_g2 = &rq_k[11:8];
-	wire k_all1_0 = k_g0;
-	wire k_all1_1 = k_g0 && k_g1;
-	wire k_all1_2 = k_all1_1 && k_g2;
-	assign rq_k_inc = {
-		k_all1_2 ? rq_k_n3 : rq_k[15:12],
-		k_all1_1 ? rq_k_n2 : rq_k[11:8],
-		k_all1_0 ? rq_k_n1 : rq_k[7:4],
-		rq_k_n0
-	};
-
-	/* Balanced 4-bit nibble subtractors for fb_size.h -> calc_h_last / calc_h_m2 (<= 9 cmos3). */
-	wire [3:0] ch_1_n0, ch_1_n1, ch_1_n2, ch_1_n3, ch_2_n0, ch_2_n1, ch_2_n2, ch_2_n3;
-	am_sub #(.W(4)) s_h_n0  (.a(fb_h_c0[3:0]),   .b(4'd1), .bi(1'b0), .d(ch_1_n0), .bo(rk_co_unused[4]));
-	am_sub #(.W(4)) s_h_n1  (.a(fb_h_c0[7:4]),   .b(4'd1), .bi(1'b0), .d(ch_1_n1), .bo(rk_co_unused[5]));
-	am_sub #(.W(4)) s_h_n2  (.a(fb_h_c0[11:8]),  .b(4'd1), .bi(1'b0), .d(ch_1_n2), .bo(rk_co_unused[6]));
-	am_sub #(.W(4)) s_h_n3  (.a(fb_h_c0[15:12]), .b(4'd1), .bi(1'b0), .d(ch_1_n3), .bo(rk_co_unused[7]));
-	wire ch1_b0 = ~(|fb_h_c0[3:0]);
-	wire ch1_b1 = ch1_b0 && ~(|fb_h_c0[7:4]);
-	wire ch1_b2 = ch1_b1 && ~(|fb_h_c0[11:8]);
-	assign calc_h_last = {ch1_b2 ? ch_1_n3 : fb_h_c0[15:12], ch1_b1 ? ch_1_n2 : fb_h_c0[11:8], ch1_b0 ? ch_1_n1 : fb_h_c0[7:4], ch_1_n0};
-
-	wire [3:0] chm_co_un;
-	am_sub #(.W(4)) s_hm_n0 (.a(fb_h_c1[3:0]),   .b(4'd2), .bi(1'b0), .d(ch_2_n0), .bo(chm_co_un[0]));
-	am_sub #(.W(4)) s_hm_n1 (.a(fb_h_c1[7:4]),   .b(4'd1), .bi(1'b0), .d(ch_2_n1), .bo(chm_co_un[1]));
-	am_sub #(.W(4)) s_hm_n2 (.a(fb_h_c1[11:8]),  .b(4'd1), .bi(1'b0), .d(ch_2_n2), .bo(chm_co_un[2]));
-	am_sub #(.W(4)) s_hm_n3 (.a(fb_h_c1[15:12]), .b(4'd1), .bi(1'b0), .d(ch_2_n3), .bo(chm_co_un[3]));
-	wire ch2_b0 = ~(|fb_h_c1[3:1]);
-	wire ch2_b1 = ch2_b0 && ~(|fb_h_c1[7:4]);
-	wire ch2_b2 = ch2_b1 && ~(|fb_h_c1[11:8]);
-	assign calc_h_m2 = {ch2_b2 ? ch_2_n3 : fb_h_c1[15:12], ch2_b1 ? ch_2_n2 : fb_h_c1[11:8], ch2_b0 ? ch_2_n1 : fb_h_c1[7:4], ch_2_n0};
-	assign rq_co_unused[7]  = (&rk_co_unused) ^ (&chm_co_un);
-	assign rq_co_unused[8]  = 1'b0;
-	assign rq_co_unused[9]  = 1'b0;
-	assign rq_co_unused[10] = 1'b0;
-
-	/* 2-cycle pipelined 8-bit carry-select adder for rq_next_row_r = rq_row_line + f_stride. */
-	wire [7:0] nrow_b0, nrow_b1_0, nrow_b1_1, nrow_b2;
-	wire [AW-25:0] nrow_b3_0, nrow_b3_1;
-	wire nrow_c8, nrow_c16_0, nrow_c16_1, nrow_c24;
-	wire [1:0] nrow_hi_co_un;
-	am_add #(.W(8)) a_nrow_0   (.a(rq_row_line[7:0]),     .b(f_stride[7:0]),     .ci(1'b0),       .s(nrow_b0),   .co(nrow_c8));
-	am_add #(.W(8)) a_nrow_1_0 (.a(rq_row_line[15:8]),    .b(f_stride[15:8]),    .ci(1'b0),       .s(nrow_b1_0), .co(nrow_c16_0));
-	am_add #(.W(8)) a_nrow_1_1 (.a(rq_row_line[15:8]),    .b(f_stride[15:8]),    .ci(1'b1),       .s(nrow_b1_1), .co(nrow_c16_1));
-	am_add #(.W(8)) a_nrow_2   (.a(rq_row_line[23:16]),   .b(f_stride[23:16]),   .ci(nrow_c16_q), .s(nrow_b2),   .co(nrow_c24));
-	am_add #(.W(AW-24)) a_nrow_3_0 (.a(rq_row_line[AW-1:24]), .b(f_stride[AW-1:24]), .ci(1'b0), .s(nrow_b3_0), .co(nrow_hi_co_un[0]));
-	am_add #(.W(AW-24)) a_nrow_3_1 (.a(rq_row_line[AW-1:24]), .b(f_stride[AW-1:24]), .ci(1'b1), .s(nrow_b3_1), .co(nrow_hi_co_un[1]));
-	wire [15:0] nrow_lo_w = {nrow_c8 ? nrow_b1_1 : nrow_b1_0, nrow_b0};
-	wire nrow_c16_w = nrow_c8 ? nrow_c16_1 : nrow_c16_0;
-	wire [AW-1:16] nrow_hi_w = {nrow_c24 ? nrow_b3_1 : nrow_b3_0, nrow_b2};
-
-	/* 8-bit chunks for AW-bit rq_cur increment (<= 10 cmos3). */
-	wire [7:0] cur_b0, cur_b1, cur_b2;
-	wire [AW-25:0] cur_b3;
-	wire [2:0] cur_co_unused;
-	am_add #(.W(8))     a_cur_0 (.a(rq_cur[7:0]),     .b(8'd0),            .ci(1'b1), .s(cur_b0), .co(cur_co_unused[0]));
-	am_add #(.W(8))     a_cur_1 (.a(rq_cur[15:8]),    .b(8'd0),            .ci(1'b1), .s(cur_b1), .co(cur_co_unused[1]));
-	am_add #(.W(8))     a_cur_2 (.a(rq_cur[23:16]),   .b(8'd0),            .ci(1'b1), .s(cur_b2), .co(cur_co_unused[2]));
-	am_add #(.W(AW-24)) a_cur_3 (.a(rq_cur[AW-1:24]), .b({(AW-24){1'b0}}), .ci(1'b1), .s(cur_b3), .co(rq_co_unused[11]));
-	wire cur_g0 = &rq_cur[7:0];
-	wire cur_g1 = &rq_cur[15:8];
-	wire cur_g2 = &rq_cur[23:16];
-	wire cur_a1 = cur_g0 && cur_g1;
-	wire cur_a2 = cur_a1 && cur_g2;
-	assign rq_cur_inc = {
-		cur_a2 ? cur_b3 : rq_cur[AW-1:24],
-		cur_a1 ? cur_b2 : rq_cur[23:16],
-		cur_g0 ? cur_b1 : rq_cur[15:8],
-		cur_b0
-	};
-	assign rq_co_unused[12] = &cur_co_unused;
-	assign rq_co_unused[13] = &nrow_hi_co_un;
-`else
 	wire [AW-1:0] nrow_sum_w;
 	am_add #(.W(16)) a_row (.a(rq_row),   .b(16'd0),        .ci(1'b1), .s(rq_row_inc),  .co(rq_co_unused[5]));
 	am_add #(.W(16)) a_k   (.a(rq_k),     .b(16'd0),        .ci(1'b1), .s(rq_k_inc),    .co(rq_co_unused[6]));
@@ -771,7 +578,6 @@ module atg_dc_dma #(
 	am_add #(.W(AW)) a_cur (.a(rq_cur),   .b({AW{1'b0}}),    .ci(1'b1), .s(rq_cur_inc),  .co(rq_co_unused[9]));
 	am_add #(.W(AW)) a_nr  (.a(rq_row_line), .b(f_stride),  .ci(1'b0), .s(nrow_sum_w),  .co(rq_co_unused[10]));
 	assign rq_co_unused[13:11] = {3{nrow_c16_q}};
-`endif
 
 	wire k_is_nl = k_is_nl_r;
 `ifdef SYNTH_KINTEX7
@@ -823,46 +629,6 @@ module atg_dc_dma #(
 		if (!rst_n) begin
 			rq_k <= 16'd0;
 			k_is_nl_r <= 1'b0;
-`ifdef SYNTH_ASIC
-			k_is_nl_a0 <= 1'b0; k_is_nl_a1 <= 1'b0; k_is_nl_a2 <= 1'b0; k_is_nl_a3 <= 1'b0;
-			k_is_nl_b0 <= 1'b0; k_is_nl_b1 <= 1'b0; k_is_nl_b2 <= 1'b0;
-			k_is_nl_c0 <= 1'b0; k_is_nl_c1 <= 1'b0; k_is_nl_d0 <= 1'b0; k_is_nl_d1 <= 1'b0;
-			k_is_nl_g  <= 3'd0;
-		end else begin
-			if (abort_d1_k0) rq_k[7:0]  <= 8'd0;
-			else if (issue_step_ctlk)  rq_k[7:0]  <= k_is_nl_r  ? 8'd0 : rq_k_inc[7:0];
-			if (abort_d1_k1) rq_k[15:8] <= 8'd0;
-			else if (issue_step_ctlk2) rq_k[15:8] <= k_is_nl_a0 ? 8'd0 : rq_k_inc[15:8];
-
-			if (start_d1[6]) begin
-				k_is_nl_r <= nl_is_1; k_is_nl_a0 <= nl_is_1;
-				k_is_nl_a1 <= nl_is_1; k_is_nl_a2 <= nl_is_1;
-				k_is_nl_b0 <= nl_is_1; k_is_nl_b1 <= nl_is_1; k_is_nl_b2 <= nl_is_1;
-			end else if (issue_step_ctlk2) begin
-				k_is_nl_r  <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_a0 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_a1 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_a2 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_b0 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_b1 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_b2 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-			end
-
-			if (start_d1[7]) begin
-				k_is_nl_a3 <= nl_is_1;
-				k_is_nl_c0 <= nl_is_1; k_is_nl_c1 <= nl_is_1;
-				k_is_nl_d0 <= nl_is_1; k_is_nl_d1 <= nl_is_1;
-				k_is_nl_g  <= {3{nl_is_1}};
-			end else if (issue_step_ctlk3) begin
-				k_is_nl_a3 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_c0 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_c1 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_d0 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_d1 <= k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2);
-				k_is_nl_g  <= {3{k_is_nl_a0 ? ~(|f_nl_last) : (rq_k == f_nl_m2)}};
-			end
-		end
-`else
 		end else if (clr_k || start_k) begin
 			rq_k <= 16'd0;
 			k_is_nl_r <= !clr_k && nl_is_1;
@@ -875,23 +641,12 @@ module atg_dc_dma #(
 				k_is_nl_r <= (rq_k == f_nl_m2);
 			end
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rq_row <= 16'd0;
 			row_is_last_r <= 1'b0;
-`ifdef SYNTH_ASIC
-		end else begin
-			if (abort_d1_r0) rq_row[7:0]  <= 8'd0;
-			else if (issue_step_ctlr  && k_is_nl_d0) rq_row[7:0]  <= rq_row_inc[7:0];
-			if (abort_d1_r1) rq_row[15:8] <= 8'd0;
-			else if (issue_step_ctlr2 && k_is_nl_d1) rq_row[15:8] <= rq_row_inc[15:8];
-			if (start_d1[1]) row_is_last_r <= ~(|(fb_h_c0 ^ 16'd1));
-			else if (issue_step_ctlk && k_is_nl_d1) row_is_last_r <= (rq_row == f_h_m2);
-		end
-`else
 		end else if (clr_r) begin
 			rq_row <= 16'd0;
 			row_is_last_r <= 1'b0;
@@ -902,60 +657,10 @@ module atg_dc_dma #(
 			rq_row <= rq_row_inc;
 			row_is_last_r <= (rq_row == f_h_m2);
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-`ifdef SYNTH_ASIC
-			enable_q_ab <= 11'd0;
-			start_d1 <= 16'd0;
-			start_d2 <= 8'd0;
-			frame_nz_d1 <= 2'd0;
-			fmt_16_d1 <= 4'd0;
-			rb_lo_nz32_d1 <= 5'd0; rb_lo_nz16_d1 <= 5'd0;
-			abort_d1_l0 <= 1'b0; abort_d1_l1 <= 1'b0; abort_d1_l2 <= 1'b0; abort_d1_err <= 1'b0; abort_d1_used <= 1'b0;
-			abort_d1_nr <= 1'b0; abort_d1_up0 <= 1'b0; abort_d1_up1 <= 1'b0;
-			abort_d1_k0 <= 1'b0; abort_d1_k1 <= 1'b0; abort_d1_r0 <= 1'b0; abort_d1_r1 <= 1'b0;
-			abort_d1_acc <= 12'd0;
-			abort_d1_of  <= 5'd0;
-			abort_d2_sl <= 4'd0; abort_d2_sr <= 3'd0; abort_d2_up <= 12'd0;
-		end else begin
-			enable_q_ab <= {15{en_nclr}};
-			start_d1 <= {16{start}};
-			start_d2[0] <= start_d1[0];
-			start_d2[1] <= start_d1[1];
-			start_d2[2] <= start_d1[2];
-			start_d2[3] <= start_d1[8];
-			start_d2[4] <= start_d1[12];
-			start_d2[5] <= start_d1[13];
-			start_d2[6] <= start_d1[1];
-			start_d2[7] <= start_d1[1];
-			frame_nz_d1 <= {2{(fb_w_ff != 16'd0) && (fb_h_c0 != 16'd0)}};
-			fmt_16_d1   <= {4{(format == 2'd2)}};
-			rb_lo_nz32_d1 <= {5{rb_lo_nz_32}};
-			rb_lo_nz16_d1 <= {5{rb_lo_nz_16}};
-			abort_d1_l0   <= abort_v[1];
-			abort_d1_l1   <= abort_v[1];
-			abort_d1_l2   <= abort_v[1];
-			abort_d1_err  <= abort_v[10];
-			abort_d1_used <= abort_v[1];
-			abort_d1_nr   <= abort_v[1];
-			abort_d1_up0  <= abort_v[1];
-			abort_d1_up1  <= abort_v[1];
-			abort_d1_k0   <= abort_v[10];
-			abort_d1_k1   <= abort_v[10];
-			abort_d1_r0   <= abort_v[10];
-			abort_d1_r1   <= abort_v[10];
-			abort_d1_acc[7:0]  <= {8{abort_v[1]}};
-			abort_d1_acc[11:8] <= {4{abort_v[10]}};
-			abort_d1_of        <= {5{abort_v[14]}};
-			abort_d2_sl <= {4{abort_d1_l1}};
-			abort_d2_sr <= {3{abort_d1_l1}};
-			abort_d2_up[5:0]  <= {6{abort_d1_up0}};
-			abort_d2_up[11:6] <= {6{abort_d1_up1}};
-		end
-`else
 			enable_q     <= 1'b0;
 			enable_q_ab0 <= 1'b0;
 			enable_q_ab1 <= 1'b0;
@@ -968,7 +673,6 @@ module atg_dc_dma #(
 			enable_q_ab0 <= enable;
 			enable_q_ab1 <= enable;
 		end
-`endif
 	end
 
 	wire l_pop;
@@ -977,21 +681,13 @@ module atg_dc_dma #(
 			used        <= {(LFIFO_LOG2 + 1){1'b0}};
 			used_ge31_r <= 1'b0;
 			used_ge32_r <= 1'b0;
-`ifdef SYNTH_ASIC
-		end else if (abort_d1_used) begin
-`else
 		end else if (clr_used || abort_used) begin
-`endif
 			used        <= {(LFIFO_LOG2 + 1){1'b0}};
 			used_ge31_r <= 1'b0;
 			used_ge32_r <= 1'b0;
 		end else begin
 			case ({take_used && (tag_q == epoch),
-`ifdef SYNTH_ASIC
-				l_pop_v[4]
-`else
 				l_pop
-`endif
 			})
 			2'b10: begin
 				used <= used_inc;
@@ -1011,58 +707,29 @@ module atg_dc_dma #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_nl_last <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d2[5]) f_nl_last[13:0]  <= calc_nl_last[13:0];
-			if (start_d2[4]) f_nl_last[15:14] <= calc_nl_last[15:14];
-		end
-`else
 		else if (start_fnl)
 			f_nl_last <= calc_nl_last;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_nl_m2 <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[14]) f_nl_m2[13:0]  <= calc_nl_m2[13:0];
-			if (start_d1[15]) f_nl_m2[15:14] <= calc_nl_m2[15:14];
-		end
-`else
 		else if (start_fnm)
 			f_nl_m2 <= calc_nl_m2;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_h_last <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d2[2]) f_h_last[9:0]   <= calc_h_last[9:0];
-			if (start_d2[3]) f_h_last[15:10] <= calc_h_last[15:10];
-		end
-`else
 		else if (start_fhl)
 			f_h_last <= calc_h_last;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_h_m2 <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[15]) f_h_m2[12:0]  <= calc_h_m2[12:0];
-			if (start_d1[13]) f_h_m2[13]    <= calc_h_m2[13];
-			if (start_d2[4])  f_h_m2[15:14] <= calc_h_m2[15:14];
-		end
-`else
 		else if (start_fhm)
 			f_h_m2 <= calc_h_m2;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1071,102 +738,13 @@ module atg_dc_dma #(
 			tag_q <= 4'd0;
 			rq_active <= 1'b0;
 			req_valid <= 1'b0;
-`ifdef SYNTH_ASIC
-			epoch_b <= 4'd0;
-			req_valid_ctl <= 1'b0; req_valid_tag <= 1'b0;
-			req_valid_l0 <= 1'b0; req_valid_l1 <= 1'b0; req_valid_l2 <= 1'b0;
-			req_valid_l3 <= 1'b0;
-`endif
 			inflight <= {(LFIFO_LOG2 + 1){1'b0}};
-`ifndef SYNTH_ASIC
 			f_nl <= 16'd0;
-`endif
 			f_16 <= 1'b0;
 			f_16_lo0 <= 1'b0;
 			f_16_lo1 <= 1'b0;
 			f_16_hi0 <= 1'b0;
 			f_16_hi1 <= 1'b0;
-`ifdef SYNTH_ASIC
-			rq_active_v <= 13'd0;
-		end else begin
-			inflight <= infl_next;
-			if (abort_v[7]) begin
-				epoch   <= epoch_inc;
-				epoch_b <= epoch_inc;
-			end
-			if (abort_v[7]) begin
-				rq_active <= 1'b0;
-			end else if (start_d1[12]) begin
-				rq_active <= fb_w_ff != 16'd0 && fb_h_c0 != 16'd0;
-			end else if (issue_step_ctla) begin
-				if (k_is_nl_d1 && row_is_last_r)
-					rq_active <= 1'b0;
-			end
-
-			if (abort_v[3])
-				rq_active_v[2:0] <= 3'd0;
-			else if (start_d1[12])
-				rq_active_v[2:0] <= {3{fb_w_ff != 16'd0 && fb_h_c0 != 16'd0}};
-			else if (issue_step_ctlk && k_is_nl_d1 && row_is_last_r)
-				rq_active_v[2:0] <= 3'd0;
-
-			if (abort_v[13])
-				rq_active_v[5:3] <= 3'd0;
-			else if (start_d1[12])
-				rq_active_v[5:3] <= {3{fb_w_ff != 16'd0 && fb_h_c0 != 16'd0}};
-			else if (issue_step_ctlk && k_is_nl_d1 && row_is_last_r)
-				rq_active_v[5:3] <= 3'd0;
-
-			if (abort_v[5])
-				rq_active_v[8:6] <= 3'd0;
-			else if (start_d1[12])
-				rq_active_v[8:6] <= {3{fb_w_ff != 16'd0 && fb_h_c0 != 16'd0}};
-			else if (issue_step_ctlk && k_is_nl_d1 && row_is_last_r)
-				rq_active_v[8:6] <= 3'd0;
-
-			if (abort_v[13])
-				rq_active_v[11:9] <= 3'd0;
-			else if (start_d1[12])
-				rq_active_v[11:9] <= {3{fb_w_ff != 16'd0 && fb_h_c0 != 16'd0}};
-			else if (issue_step_ctlk && k_is_nl_d1 && row_is_last_r)
-				rq_active_v[11:9] <= 3'd0;
-
-			if (abort_v[7])
-				rq_active_v[12] <= 1'b0;
-			else if (start_d1[12])
-				rq_active_v[12] <= fb_w_ff != 16'd0 && fb_h_c0 != 16'd0;
-			else if (issue_step_ctlk && k_is_nl_d1 && row_is_last_r)
-				rq_active_v[12] <= 1'b0;
-
-			if (clr_iss) begin
-				if (!req_v_ctl || take_ctl)
-					req_valid <= 1'b0;
-			end else if (issue_step_ctla) begin
-				req_valid <= 1'b1;
-				tag_q <= epoch;
-			end else if (take_ctl) begin
-				req_valid <= 1'b0;
-			end
-
-			if (issue_step_ctla) begin
-				req_valid_ctl <= 1'b1; req_valid_tag <= 1'b1;
-				req_valid_l0 <= 1'b1; req_valid_l1 <= 1'b1; req_valid_l2 <= 1'b1;
-				req_valid_l3 <= 1'b1;
-			end else if (take_ctl) begin
-				req_valid_ctl <= 1'b0; req_valid_tag <= 1'b0;
-				req_valid_l0 <= 1'b0; req_valid_l1 <= 1'b0; req_valid_l2 <= 1'b0;
-				req_valid_l3 <= 1'b0;
-			end
-
-			if (start_d1[1]) f_16 <= fmt_is16_c;
-			if (start_d2[3]) begin
-				f_16_lo0 <= fmt_is16_c;
-				f_16_lo1 <= fmt_is16_c;
-				f_16_hi0 <= fmt_is16_c;
-				f_16_hi1 <= fmt_is16_c;
-			end
-		end
-`else
 		end else if (clr_ctl0) begin
 			epoch <= epoch_inc;
 			if (!req_v_ctl || take_ctl) begin
@@ -1207,10 +785,8 @@ module atg_dc_dma #(
 				req_valid <= 1'b0;
 			end
 		end
-`endif
 	end
 
-`ifndef SYNTH_ASIC
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			f_w <= 16'd0;
@@ -1223,181 +799,70 @@ module atg_dc_dma #(
 			f_h <= fb_h_c0;
 		end
 	end
-`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			req_line_lo <= 14'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (issue_step_rql)  req_line_lo[6:0]  <= rq_cur_lo[6:0];
-			if (issue_step_rql2) req_line_lo[13:7] <= rq_cur_lo[13:7];
-		end
-`else
 		else if (clr_rqline_lo)
 			req_line_lo <= 14'd0;
 		else if (issue_step_rql)
 			req_line_lo <= rq_cur_lo;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			req_line_hi <= {(AW-14){1'b0}};
-`ifndef SYNTH_ASIC
 		else if (clr_rqline_hi)
 			req_line_hi <= {(AW-14){1'b0}};
-`endif
 		else if (issue_step_rqh)
 			req_line_hi <= rq_cur_hi;
 	end
 
 	wire [63:0] fb_base_ext = {fb_base_hi, fb_base};
 	wire [63:0] fb_stride_ext = {32'd0, fb_stride};
-`ifndef SYNTH_ASIC
 	wire [AW-1:0] rq_cur_src_lo = start_curl ? fb_base_ext[LINE_SHIFT +: AW] : rq_next_row_r;
 	wire [AW-1:0] rq_cur_src_hi = start_curh ? fb_base_ext[LINE_SHIFT +: AW] : rq_next_row_r;
-`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			rq_cur_lo <= 14'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[2])
-				rq_cur_lo[4:0] <= fb_base_ext[LINE_SHIFT +: 5];
-			else if (issue_step_curl)
-				rq_cur_lo[4:0] <= k_is_nl_a1 ? rq_next_row_r[4:0] : rq_cur_inc[4:0];
-			if (start_d1[8])
-				rq_cur_lo[9:5] <= fb_base_ext[LINE_SHIFT + 5 +: 5];
-			else if (issue_step_curl2)
-				rq_cur_lo[9:5] <= k_is_nl_a2 ? rq_next_row_r[9:5] : rq_cur_inc[9:5];
-			if (start_d1[1])
-				rq_cur_lo[11:10] <= fb_base_ext[LINE_SHIFT + 10 +: 2];
-			else if (issue_step_rowh2)
-				rq_cur_lo[11:10] <= k_is_nl_a3 ? rq_next_row_r[11:10] : rq_cur_inc[11:10];
-			if (start_d1[13])
-				rq_cur_lo[13:12] <= fb_base_ext[LINE_SHIFT + 12 +: 2];
-			else if (issue_step_rowh2)
-				rq_cur_lo[13:12] <= k_is_nl_a3 ? rq_next_row_r[13:12] : rq_cur_inc[13:12];
-		end
-`else
 		else if (clr_curl)
 			rq_cur_lo <= 14'd0;
 		else if (start_curl || issue_step_curl)
 			rq_cur_lo <= (start_curl || k_is_nl_a1) ? rq_cur_src_lo[13:0] : rq_cur_inc[13:0];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			rq_cur_hi <= {(AW-14){1'b0}};
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[3])
-				rq_cur_hi[19:14] <= fb_base_ext[LINE_SHIFT + 14 +: 6];
-			else if (issue_step_curh)
-				rq_cur_hi[19:14] <= k_is_nl_b0 ? rq_next_row_r[19:14] : rq_cur_inc[19:14];
-			if (start_d1[9])
-				rq_cur_hi[AW-1:20] <= fb_base_ext[LINE_SHIFT + 20 +: AW - 20];
-			else if (issue_step_curh2)
-				rq_cur_hi[AW-1:20] <= k_is_nl_b2 ? rq_next_row_r[AW-1:20] : rq_cur_inc[AW-1:20];
-		end
-`else
 		else if (clr_curh)
 			rq_cur_hi <= {(AW-14){1'b0}};
 		else if (start_curh || issue_step_curh)
 			rq_cur_hi <= (start_curh || k_is_nl_b1) ? rq_cur_src_hi[AW-1:14] : rq_cur_inc[AW-1:14];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			rq_row_line_lo <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[4]) rq_row_line_lo[6:0] <= fb_base[LINE_SHIFT +: 7];
-			else if (issue_step_rowl && k_is_nl_b1) rq_row_line_lo[6:0] <= rq_next_row_lo_r[6:0];
-			if (start_d1[10]) rq_row_line_lo[13:7] <= fb_base[LINE_SHIFT + 7 +: 7];
-			else if (issue_step_rowl2 && k_is_nl_c0) rq_row_line_lo[13:7] <= rq_next_row_lo_r[13:7];
-			if (start_d1[5]) rq_row_line_lo[15:14] <= fb_base[LINE_SHIFT + 14 +: 2];
-			else if (issue_step_rowh && k_is_nl_c0) rq_row_line_lo[15:14] <= rq_next_row_lo_r[15:14];
-		end
-`else
 		else if (clr_rowl)
 			rq_row_line_lo <= 16'd0;
 		else if (start_rowl)
 			rq_row_line_lo <= fb_base[LINE_SHIFT +: 16];
 		else if (issue_step_rowl && k_is_nl_a1)
 			rq_row_line_lo <= rq_next_row_lo_r;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			rq_row_line_hi <= {(AW-16){1'b0}};
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[5])
-				rq_row_line_hi[19:16] <= fb_base_ext[LINE_SHIFT + 16 +: 4];
-			else if (issue_step_rowh && k_is_nl_c1)
-				rq_row_line_hi[19:16] <= rq_next_row_hi[19:16];
-			if (start_d1[11])
-				rq_row_line_hi[AW-2:20] <= fb_base_ext[LINE_SHIFT + 20 +: AW - 21];
-			else if (issue_step_rowh2 && k_is_nl_c1)
-				rq_row_line_hi[AW-2:20] <= rq_next_row_hi[AW-2:20];
-			if (start_d1[13])
-				rq_row_line_hi[AW-1] <= fb_base_ext[LINE_SHIFT + AW - 1];
-			else if (issue_step_rowh2 && k_is_nl_c1)
-				rq_row_line_hi[AW-1] <= rq_next_row_hi[AW-1];
-		end
-`else
 		else if (clr_rowh)
 			rq_row_line_hi <= {(AW-16){1'b0}};
 		else if (start_rowh)
 			rq_row_line_hi <= fb_base_ext[LINE_SHIFT + 16 +: AW - 16];
 		else if (issue_step_rowh && k_is_nl_b1)
 			rq_row_line_hi <= rq_next_row_hi;
-`endif
 	end
 
-`ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			nrow_st          <= 2'd0;
-			nrow_c16_q       <= 1'b0;
-			nrow_rdy_r       <= 1'b0;
-			nrow_rdy_nr      <= 1'b0;
-			nrow_rdy_nr2     <= 1'b0;
-			nrow_rdy_nhi     <= 1'b0;
-			nrow_rdy_v       <= 3'd0;
-			rq_next_row_lo   <= 16'd0;
-			rq_next_row_lo_r <= 16'd0;
-			rq_next_row_hi   <= {(AW-16){1'b0}};
-		end else if (abort_d1_nr || (issue_step_nr && k_is_nl_d1)) begin
-			nrow_st      <= 2'd0;
-			nrow_c16_q   <= 1'b0;
-			nrow_rdy_r   <= 1'b0;
-			nrow_rdy_nr  <= 1'b0;
-			nrow_rdy_nr2 <= 1'b0;
-			nrow_rdy_nhi <= 1'b0;
-			nrow_rdy_v   <= 3'd0;
-		end else if (nrow_st == 2'd0) begin
-			rq_next_row_lo   <= nrow_lo_w;
-			rq_next_row_lo_r <= nrow_lo_w;
-			nrow_c16_q       <= nrow_c16_w;
-			nrow_st          <= 2'd1;
-		end else if (nrow_st == 2'd1) begin
-			rq_next_row_hi <= nrow_hi_w;
-			nrow_st        <= 2'd2;
-			nrow_rdy_r     <= 1'b1;
-			nrow_rdy_nr    <= 1'b1;
-			nrow_rdy_nr2   <= 1'b1;
-			nrow_rdy_nhi   <= 1'b1;
-			nrow_rdy_v     <= 3'b111;
-		end
-	end
-`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			nrow_st      <= 2'd0;
@@ -1438,36 +903,23 @@ module atg_dc_dma #(
 		else if (!nrow_rdy_nhi)
 			rq_next_row_hi <= nrow_sum_w[AW-1:16];
 	end
-`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_stride_lo <= 14'd0;
-`ifdef SYNTH_ASIC
-		else if (start_d1[0])
-			f_stride_lo <= fb_stride[LINE_SHIFT +: 14];
-`else
 		else if (clr_strl)
 			f_stride_lo <= 14'd0;
 		else if (start_strl)
 			f_stride_lo <= fb_stride[LINE_SHIFT +: 14];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_stride_hi <= {(AW-14){1'b0}};
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d1[1]) f_stride_hi[15:14]    <= fb_stride_ext[LINE_SHIFT + 14 +: 2];
-			if (start_d2[7]) f_stride_hi[AW-1:16]  <= fb_stride_ext[LINE_SHIFT + 16 +: AW - 16];
-		end
-`else
 		else if (clr_strh)
 			f_stride_hi <= {(AW-14){1'b0}};
 		else if (start_strh)
 			f_stride_hi <= fb_stride_ext[LINE_SHIFT + 14 +: AW - 14];
-`endif
 	end
 
 	localparam NUM_L_SLICES = LW / 16;
@@ -1479,66 +931,15 @@ module atg_dc_dma #(
 	wire [LW-1:0] l_data;
 	wire l_in_ready = 1'b1;	/* always 1 when a response comes: the requests wait for room */
 	wire keep_in = rsp_read && rsp_tag[3:0] == epoch && !abort_rsp_in;
-`ifdef SYNTH_ASIC
-	wire keep_in_ksrc = rsp_read && rsp_tag[3:0] == epoch_b && !abort_rsp_in;
-`endif
 	reg rsp_keep_ctl;
-`ifdef SYNTH_ASIC
-	localparam NUM_K_GRPS = NUM_L_SLICES * 4;
-	reg [NUM_K_GRPS-1:0] rsp_keep_grp;
-	wire [NUM_L_SLICES-1:0] rsp_err_grp = {NUM_L_SLICES{1'b0}};
-	reg [7:0] keep_in_k;
-	reg keep_in_b;
-	reg rsp_keep_lwp, rsp_keep_err, rsp_keep_err0, rsp_keep_err1;
-`else
 	reg [NUM_L_SLICES-1:0] rsp_keep_grp;
 	reg [NUM_L_SLICES-1:0] rsp_err_grp;
-`endif
 	reg rsp_err_ctl;
 	reg [LW-1:0] rsp_rdata_q;
-`ifdef SYNTH_ASIC
-	reg rsp_err_d2;
-	reg [LW-1:0] rsp_rdata_q2;
-`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rsp_keep_ctl <= 1'b0;
 			rsp_err_ctl  <= 1'b0;
-`ifdef SYNTH_ASIC
-			rsp_err_d2    <= 1'b0;
-			rsp_keep_lwp  <= 1'b0;
-			rsp_keep_err  <= 1'b0;
-			rsp_keep_err0 <= 1'b0;
-			rsp_keep_err1 <= 1'b0;
-			keep_in_k     <= 8'd0;
-			keep_in_b     <= 1'b0;
-		end else begin
-			if (abort_rsp_in1) begin
-				rsp_keep_ctl  <= 1'b0;
-				rsp_err_ctl   <= 1'b0;
-				rsp_err_d2    <= 1'b0;
-				rsp_keep_lwp  <= 1'b0;
-				rsp_keep_err  <= 1'b0;
-				rsp_keep_err0 <= 1'b0;
-				rsp_keep_err1 <= 1'b0;
-			end else begin
-				rsp_keep_ctl  <= keep_in;
-				rsp_err_ctl   <= keep_in && rsp_error;
-				rsp_err_d2    <= rsp_err_ctl;
-				rsp_keep_lwp  <= keep_in_b;
-				rsp_keep_err  <= keep_in_b;
-				rsp_keep_err0 <= keep_in_b;
-				rsp_keep_err1 <= keep_in_b;
-			end
-			if (abort_rsp_in) begin
-				keep_in_k <= 8'd0;
-				keep_in_b <= 1'b0;
-			end else begin
-				keep_in_k <= {8{keep_in_ksrc}};
-				keep_in_b <= keep_in_ksrc;
-			end
-		end
-`else
 		end else if (abort_rsp_in) begin
 			rsp_keep_ctl <= 1'b0;
 			rsp_err_ctl  <= 1'b0;
@@ -1546,22 +947,7 @@ module atg_dc_dma #(
 			rsp_keep_ctl <= keep_in;
 			rsp_err_ctl  <= keep_in && rsp_error;
 		end
-`endif
 	end
-`ifdef SYNTH_ASIC
-	genvar gk;
-	generate
-		for (gk = 0; gk < 8; gk = gk + 1) begin : g_rkgrp
-			localparam integer K_LO = gk * (NUM_K_GRPS / 8);
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
-					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){1'b0}};
-				else
-					rsp_keep_grp[K_LO +: (NUM_K_GRPS / 8)] <= {(NUM_K_GRPS / 8){keep_in_k[gk]}};
-			end
-		end
-	endgenerate
-`else
 	/* One always per register (a slice driven from two async-reset always
 	 * blocks is a held set/reset flop to Vivado); slices 16 and up keep
 	 * their own abort copy. */
@@ -1587,12 +973,8 @@ module atg_dc_dma #(
 		else
 			rsp_err_grp <= rsp_err_grp_nx;
 	end
-`endif
 	always @(posedge clk) begin
 		rsp_rdata_q <= rsp_rdata;
-`ifdef SYNTH_ASIC
-		rsp_rdata_q2 <= rsp_rdata_q;
-`endif
 	end
 	wire keep = rsp_keep_ctl;
 
@@ -1606,81 +988,19 @@ module atg_dc_dma #(
 	end
 
 	reg [LFIFO_LOG2:0] l_wp, l_rp, l_rp_p1;
-`ifdef SYNTH_ASIC
-	reg [LFIFO_LOG2:0] l_wp_a;
-`endif
 	wire [LFIFO_LOG2:0] l_wp_next, l_rp_p1_next;
 	wire [1:0] l_fifo_co_unused;
-`ifdef SYNTH_ASIC
-	am_add #(.W(LFIFO_LOG2 + 1)) a_lwp (.a(l_wp_a),  .b({(LFIFO_LOG2 + 1){1'b0}}), .ci(1'b1), .s(l_wp_next),    .co(l_fifo_co_unused[0]));
-`else
 	am_add #(.W(LFIFO_LOG2 + 1)) a_lwp (.a(l_wp),    .b({(LFIFO_LOG2 + 1){1'b0}}), .ci(1'b1), .s(l_wp_next),    .co(l_fifo_co_unused[0]));
-`endif
 	am_add #(.W(LFIFO_LOG2 + 1)) a_lrp (.a(l_rp_p1), .b({(LFIFO_LOG2 + 1){1'b0}}), .ci(1'b1), .s(l_rp_p1_next), .co(l_fifo_co_unused[1]));
 
 	reg l_valid_r;
-`ifdef SYNTH_ASIC
-	reg [1:0] l_valid_v;
-`endif
 	wire l_will_empty = (l_rp_p1 == l_wp);
 	assign l_valid = l_valid_r;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
-`ifndef SYNTH_ASIC
 			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
-`endif
-`ifdef SYNTH_ASIC
-		end else if (abort_d1_l1) begin
-			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
-		end else begin
-			if (rsp_keep_lwp)
-				l_wp <= l_wp_next;
-		end
-	end
-
-`ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			l_wp_a <= {(LFIFO_LOG2 + 1){1'b0}};
-		else if (abort_d1_l2)
-			l_wp_a <= {(LFIFO_LOG2 + 1){1'b0}};
-		else if (rsp_keep_lwp)
-			l_wp_a <= l_wp_next;
-	end
-`endif
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
-			l_rp_p1 <= {{LFIFO_LOG2{1'b0}}, 1'b1};
-			l_valid_r <= 1'b0;
-			l_valid_v <= 2'd0;
-		end else if (abort_d1_l0) begin
-			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
-			l_rp_p1 <= {{LFIFO_LOG2{1'b0}}, 1'b1};
-			l_valid_r <= 1'b0;
-			l_valid_v <= 2'd0;
-		end else begin
-			if (l_pop_v[3]) begin
-				l_rp    <= l_rp_p1;
-				l_rp_p1 <= l_rp_p1_next;
-			end
-			case ({rsp_keep_lwp, l_pop_v[3]})
-			2'b10: begin
-				l_valid_r <= 1'b1;
-				l_valid_v <= 2'b11;
-			end
-			2'b01: begin
-				l_valid_r <= !l_will_empty;
-				l_valid_v <= {2{!l_will_empty}};
-			end
-			default: ;
-			endcase
-		end
-	end
-`else
 		end else if (abort_lfifo0) begin
 			l_wp <= {(LFIFO_LOG2 + 1){1'b0}};
 			l_rp <= {(LFIFO_LOG2 + 1){1'b0}};
@@ -1709,7 +1029,6 @@ module atg_dc_dma #(
 			endcase
 		end
 	end
-`endif
 
 `ifdef SYNTH_KINTEX7
 	localparam NUM_BUFS = NUM_L_SLICES * 4;
@@ -1858,41 +1177,7 @@ module atg_dc_dma #(
 	endgenerate
 `endif
 
-`ifdef SYNTH_ASIC
-	localparam integer SLICES_PER_BANK = (NUM_L_SLICES * 4) / 8;
-	genvar ibnk, islc;
-	generate
-	for (ibnk = 0; ibnk < 8; ibnk = ibnk + 1) begin : g_l_bank
-		reg [LFIFO_LOG2-1:0] s_wp_b;
-		reg [LFIFO_LOG2-1:0] s_rp_b;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s_wp_b <= {LFIFO_LOG2{1'b0}};
-				s_rp_b <= {LFIFO_LOG2{1'b0}};
-			end else begin
-				if (abort_d2_sl[ibnk / 2])
-					s_wp_b <= {LFIFO_LOG2{1'b0}};
-				else if (rsp_keep_b[ibnk])
-					s_wp_b <= l_wp_next[LFIFO_LOG2-1:0];
-
-				if (abort_d2_sr[ibnk / 3])
-					s_rp_b <= {LFIFO_LOG2{1'b0}};
-				else if (l_pop_v[ibnk / 3])
-					s_rp_b <= l_rp_p1[LFIFO_LOG2-1:0];
-			end
-		end
-		for (islc = 0; islc < SLICES_PER_BANK; islc = islc + 1) begin : g_l_grp
-			localparam integer IGRP_A = ibnk * SLICES_PER_BANK + islc;
-			reg [3:0] grp_mem [0:LFIFO-1];
-			always @(posedge clk) begin
-				if (rsp_keep_grp[IGRP_A])
-					grp_mem[s_wp_b] <= rsp_rdata_q2[IGRP_A*4 +: 4];
-			end
-			assign l_data[IGRP_A*4 +: 4] = grp_mem[s_rp_b];
-		end
-	end
-	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
 	genvar gkb;
 	generate
 	for (gkb = 0; gkb < KU_NBANK; gkb = gkb + 1) begin : g_l_bank
@@ -1975,11 +1260,7 @@ module atg_dc_dma #(
 		reg [3:0] grp_mem [0:LFIFO-1];
 		always @(posedge clk) begin
 			if (rsp_keep_grp[igrp / 4])
-`ifdef SYNTH_ASIC
-				grp_mem[s_wp] <= rsp_rdata_q[igrp*4 +: 4];
-`else
 				grp_mem[s_wp] <= rsp_err_grp[igrp / 4] ? 4'd0 : rsp_rdata_q[igrp*4 +: 4];
-`endif
 		end
 		assign l_data[igrp*4 +: 4] = grp_mem[s_rp];
 `endif
@@ -2007,38 +1288,11 @@ module atg_dc_dma #(
 	wire [5:0] ppl_last = f_16_u ? PPL16_LAST : PPL32_LAST;
 	wire [5:0] ppl_m2   = f_16_u ? PPL16_M2   : PPL32_M2;
 	wire [7:0] up_co_unused;
-`ifdef SYNTH_ASIC
-	wire [3:0] wl_n0, wl_n1, wl_n2, wl_n3, wm_n0, wm_n1, wm_n2, wm_n3;
-	am_sub #(.W(4)) s_wl_n0 (.a(fb_w_c0[3:0]),   .b(4'd1), .bi(1'b0), .d(wl_n0), .bo(up_co_unused[0]));
-	am_sub #(.W(4)) s_wl_n1 (.a(fb_w_c0[7:4]),   .b(4'd1), .bi(1'b0), .d(wl_n1), .bo(up_co_unused[1]));
-	am_sub #(.W(4)) s_wl_n2 (.a(fb_w_c0[11:8]),  .b(4'd1), .bi(1'b0), .d(wl_n2), .bo(up_co_unused[2]));
-	am_sub #(.W(4)) s_wl_n3 (.a(fb_w_c0[15:12]), .b(4'd1), .bi(1'b0), .d(wl_n3), .bo(up_co_unused[3]));
-	wire wl_b0 = ~(|fb_w_c0[3:0]);
-	wire wl_b1 = wl_b0 && ~(|fb_w_c0[7:4]);
-	wire wl_b2 = wl_b1 && ~(|fb_w_c0[11:8]);
-	assign calc_w_last = {wl_b2 ? wl_n3 : fb_w_c0[15:12], wl_b1 ? wl_n2 : fb_w_c0[11:8], wl_b0 ? wl_n1 : fb_w_c0[7:4], wl_n0};
-
-	am_sub #(.W(4)) s_wm_n0 (.a(fb_w_c1[3:0]),   .b(4'd2), .bi(1'b0), .d(wm_n0), .bo(up_co_unused[4]));
-	am_sub #(.W(4)) s_wm_n1 (.a(fb_w_c1[7:4]),   .b(4'd1), .bi(1'b0), .d(wm_n1), .bo(up_co_unused[5]));
-	am_sub #(.W(4)) s_wm_n2 (.a(fb_w_c1[11:8]),  .b(4'd1), .bi(1'b0), .d(wm_n2), .bo(up_co_unused[6]));
-	am_sub #(.W(4)) s_wm_n3 (.a(fb_w_c1[15:12]), .b(4'd1), .bi(1'b0), .d(wm_n3), .bo(up_co_unused[7]));
-	wire wm_b0 = ~(|fb_w_c1[3:1]);
-	wire wm_b1 = wm_b0 && ~(|fb_w_c1[7:4]);
-	wire wm_b2 = wm_b1 && ~(|fb_w_c1[11:8]);
-	assign calc_w_m2 = {wm_b2 ? wm_n3 : fb_w_c1[15:12], wm_b1 ? wm_n2 : fb_w_c1[11:8], wm_b0 ? wm_n1 : fb_w_c1[7:4], wm_n0};
-`else
 	am_sub #(.W(16)) s_w  (.a(fb_w_c0), .b(16'd1), .bi(1'b0), .d(calc_w_last), .bo(up_co_unused[0]));
 	am_sub #(.W(16)) s_wm (.a(fb_w_c1), .b(16'd2), .bi(1'b0), .d(calc_w_m2),   .bo(up_co_unused[1]));
 	assign up_co_unused[7:2] = 6'd0;
-`endif
 
 	reg row_end_r;
-`ifdef SYNTH_ASIC
-	reg [4:0] row_end_b;
-	reg [5:0] row_end_idx;
-	reg [0:0] ppl_match_b;
-	reg [5:0] ppl_match_idx;
-`endif
 	wire [3:0] eq_w_m2 = {
 		(up_x[15:12] == f_w_m2[15:12]),
 		(up_x[11:8]  == f_w_m2[11:8]),
@@ -2050,19 +1304,6 @@ module atg_dc_dma #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			row_end_r <= 1'b0;
-`ifdef SYNTH_ASIC
-			row_end_b   <= 5'd0;
-			row_end_idx <= 6'd0;
-		end else if (abort_v[8]) begin
-			row_end_r   <= ~(|(fb_w_ff ^ 16'd1));
-			row_end_b   <= {5{~(|(fb_w_ff ^ 16'd1))}};
-			row_end_idx <= {6{~(|(fb_w_ff ^ 16'd1))}};
-		end else if (push_v[5]) begin
-			row_end_r   <= row_end_r ? zero_w_last : next_is_row_end;
-			row_end_b   <= {5{row_end_r ? zero_w_last : next_is_row_end}};
-			row_end_idx <= {6{row_end_r ? zero_w_last : next_is_row_end}};
-		end
-`else
 		end else if (abort_row_end) begin
 			row_end_r <= ~(|(fb_w_ff ^ 16'd1));
 		end else if (push) begin
@@ -2071,7 +1312,6 @@ module atg_dc_dma #(
 			else
 				row_end_r <= next_is_row_end;
 		end
-`endif
 	end
 	wire row_end = row_end_r;
 	wire [15:0] diff_h_last = up_row ^ f_h_last;
@@ -2321,7 +1561,6 @@ module atg_dc_dma #(
 	assign px_valid = up_active && l_valid && !abort;
 `endif
 
-`ifndef SYNTH_ASIC
 	assign l_pop = push && (row_end_pop || ppl_match);
 	wire [31:0] px_data_mx;
 	assign px_data_mx[1:0]   = f_16_lo0_u ? l_data[{up_idx_d0a[LINE_SHIFT-2:0], 4'd0}  +: 2] : l_data[{up_idx_d0a[LINE_SHIFT-3:0], 5'd0}  +: 2];
@@ -2342,39 +1581,11 @@ module atg_dc_dma #(
 `else
 	assign px_data = px_data_mx;
 `endif
-`endif
 
 	/* Pipelined pixel accumulator (Rule 1 & Rule 4) */
 	reg [15:0] sum_px_lo, sum_px_hi;
 	wire [31:0] sum_px = {sum_px_hi, sum_px_lo};
 	reg sum_push, sum_push_lo, sum_push_hi;
-`ifdef SYNTH_ASIC
-	reg sum_push_m0, sum_push_m1, sum_push_m2, push_w_m0, push_w_m1, push_w_m2;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			sum_px_lo  <= 16'd0;
-			sum_px_hi <= 16'd0;
-		end else begin
-			sum_px_lo  <= px_data[15:0];
-			sum_px_hi <= px_data[31:16];
-		end
-	end
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			sum_push <= 1'b0; sum_push_lo <= 1'b0; sum_push_hi <= 1'b0;
-			sum_push_m0 <= 1'b0; sum_push_m1 <= 1'b0; sum_push_m2 <= 1'b0;
-			push_w_m0   <= 1'b0; push_w_m1   <= 1'b0; push_w_m2   <= 1'b0;
-		end else if (abort_d1_of[1]) begin
-			sum_push <= 1'b0; sum_push_lo <= 1'b0; sum_push_hi <= 1'b0;
-			sum_push_m0 <= 1'b0; sum_push_m1 <= 1'b0; sum_push_m2 <= 1'b0;
-			push_w_m0   <= 1'b0; push_w_m1   <= 1'b0; push_w_m2   <= 1'b0;
-		end else begin
-			sum_push <= pop_o3;
-			sum_push_m0 <= pop_o3; sum_push_m1 <= pop_o3; sum_push_m2 <= pop_o3;
-			push_w_m0   <= pop_o3; push_w_m1   <= pop_o3; push_w_m2   <= pop_o3;
-		end
-	end
-`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			sum_px_lo <= 16'd0;
@@ -2408,17 +1619,12 @@ module atg_dc_dma #(
 			sum_push_hi <= push;
 		end
 	end
-`endif
 
 	/* Halves written by their own always blocks. */
 	reg [15:0] sum_acc_lo, sum_acc_hi, words_acc_lo, words_acc_hi;
 	wire [31:0] sum_acc = {sum_acc_hi, sum_acc_lo};
 	wire [31:0] words_acc = {words_acc_hi, words_acc_lo};
 	reg sum_c16_q, words_c16_q;
-`ifdef SYNTH_ASIC
-	reg sum_c16_sc0, sum_c16_sc1;
-	reg words_c16_hi, words_c16_sc0, words_c16_sc1;
-`endif
 
 	wire [31:0] sum_next, words_inc;
 	wire [15:0] scan_sum_hi_p1, scan_words_hi_p1;
@@ -2426,60 +1632,6 @@ module atg_dc_dma #(
 	wire [15:0] up_row_inc, up_x_inc;
 	wire [5:0] up_idx_inc;
 	wire [4:0] acc_co_unused;
-`ifdef SYNTH_ASIC
-	/* The unpacker's sums: carry-save 8-bit halves (<= 10 cmos3). */
-	wire [7:0] sum_hi_0, sum_hi_1;
-	wire [7:0] sum_scan_p1_lo, sum_scan_p1_hi;
-	wire sum_c8, sum_c24_0, sum_c24_1, sum_c24_w, sum_co_un0, sum_co_un1;
-	wire [7:0] sum_top_2_0, sum_top_2_1;
-	wire sum_top_co2_0, sum_top_co2_1;
-	wire [1:0] sum_p1_co_un;
-	am_add #(.W(8)) a_sum_0   (.a(sum_acc[7:0]),   .b(sum_px[7:0]),   .ci(1'b0),      .s(sum_next[7:0]), .co(sum_c8));
-	am_add #(.W(8)) a_sum_1_0 (.a(sum_acc[15:8]),  .b(sum_px[15:8]),  .ci(1'b0),      .s(sum_hi_0),       .co(sum_co_un0));
-	am_add #(.W(8)) a_sum_1_1 (.a(sum_acc[15:8]),  .b(sum_px[15:8]),  .ci(1'b1),      .s(sum_hi_1),       .co(sum_co_un1));
-	assign sum_next[15:8] = sum_c8 ? sum_hi_1 : sum_hi_0;
-	assign sum_c16_w      = sum_c8 ? sum_co_un1 : sum_co_un0;
-
-	am_add #(.W(8)) a_sum_2   (.a(sum_acc[23:16]), .b(sum_px[23:16]), .ci(sum_c16_q), .s(sum_next[23:16]), .co(sum_c24_w));
-	am_add #(.W(8)) a_sum_3_0 (.a(sum_acc[31:24]), .b(sum_px[31:24]), .ci(1'b0),      .s(sum_top_2_0),     .co(sum_top_co2_0));
-	am_add #(.W(8)) a_sum_3_1 (.a(sum_acc[31:24]), .b(sum_px[31:24]), .ci(1'b1),      .s(sum_top_2_1),     .co(sum_top_co2_1));
-	assign sum_next[31:24] = sum_c24_w ? sum_top_2_1 : sum_top_2_0;
-	assign sum_c24_0 = sum_top_co2_0 ^ sum_top_co2_1;
-	assign sum_c24_1 = 1'b0;
-
-	am_add #(.W(8)) a_sum_p1_l (.a(sum_acc[23:16]), .b(8'd0), .ci(1'b1), .s(sum_scan_p1_lo), .co(sum_p1_co_un[0]));
-	am_add #(.W(8)) a_sum_p1_h (.a(sum_acc[31:24]), .b(8'd0), .ci(1'b1), .s(sum_scan_p1_hi), .co(sum_p1_co_un[1]));
-	assign scan_sum_hi_p1 = {(&sum_acc[23:16]) ? sum_scan_p1_hi : sum_acc[31:24], sum_scan_p1_lo};
-
-	wire [7:0] words_b0_inc, words_b1_inc, words_b2_inc, words_b3_inc;
-	wire [7:0] words_p1_lo, words_p1_hi;
-	wire [5:0] words_co_unused;
-	am_add #(.W(8)) a_w_0 (.a(words_acc[7:0]),   .b(8'd0), .ci(1'b1), .s(words_b0_inc), .co(words_co_unused[0]));
-	am_add #(.W(8)) a_w_1 (.a(words_acc[15:8]),  .b(8'd0), .ci(1'b1), .s(words_b1_inc), .co(words_co_unused[1]));
-	assign words_inc[15:0] = {(&words_acc[7:0]) ? words_b1_inc : words_acc[15:8], words_b0_inc};
-	assign words_c16_w = &words_acc[15:0];
-	am_add #(.W(8)) a_w_2 (.a(words_acc[23:16]), .b(8'd0), .ci(1'b1), .s(words_b2_inc), .co(words_co_unused[2]));
-	am_add #(.W(8)) a_w_3 (.a(words_acc[31:24]), .b(8'd0), .ci(1'b1), .s(words_b3_inc), .co(words_co_unused[3]));
-	assign words_inc[31:16] = {
-		(words_c16_hi && (&words_acc[23:16])) ? words_b3_inc : words_acc[31:24],
-		words_c16_q ? words_b2_inc : words_acc[23:16]
-	};
-	am_add #(.W(8)) a_wp1_l (.a(words_acc[23:16]), .b(8'd0), .ci(1'b1), .s(words_p1_lo), .co(words_co_unused[4]));
-	am_add #(.W(8)) a_wp1_h (.a(words_acc[31:24]), .b(8'd0), .ci(1'b1), .s(words_p1_hi), .co(words_co_unused[5]));
-	assign scan_words_hi_p1 = {(&words_acc[23:16]) ? words_p1_hi : words_acc[31:24], words_p1_lo};
-
-	wire [7:0] up_x_lo_inc, up_x_hi_inc;
-	am_add #(.W(16)) a_urow (.a(up_row),     .b(16'd0), .ci(1'b1), .s(up_row_inc),  .co(acc_co_unused[0]));
-	am_add #(.W(8))  a_ux_l (.a(up_x[7:0]),  .b(8'd0),  .ci(1'b1), .s(up_x_lo_inc), .co(acc_co_unused[1]));
-	am_add #(.W(8))  a_ux_h (.a(up_x[15:8]), .b(8'd0),  .ci(1'b1), .s(up_x_hi_inc), .co(acc_co_unused[3]));
-	assign up_x_inc = {(&up_x[7:0]) ? up_x_hi_inc : up_x[15:8], up_x_lo_inc};
-	am_add #(.W(6))  a_uidx (.a(up_idx),     .b(6'd0),  .ci(1'b1), .s(up_idx_inc),  .co(acc_co_unused[2]));
-	wire [5:0] up_idx_inc_b;
-	wire uidxb_co_un;
-	am_add #(.W(6))  a_uidx_b (.a(up_idx_m), .b(6'd0),  .ci(1'b1), .s(up_idx_inc_b), .co(uidxb_co_un));
-	assign acc_co_unused[4] = sum_c24_0 ^ sum_c24_1 ^ (&sum_p1_co_un) ^ (&words_co_unused) ^ uidxb_co_un;
-	wire unused_dma_sum_top = 1'b0;
-`else
 	am_add #(.W(32)) a_sum  (.a(sum_acc),   .b(sum_px), .ci(1'b0), .s(sum_next),   .co(acc_co_unused[3]));
 	am_add #(.W(32)) a_w    (.a(words_acc), .b(32'd0),  .ci(1'b1), .s(words_inc),  .co(acc_co_unused[4]));
 	am_add #(.W(16)) a_urow (.a(up_row),    .b(16'd0),  .ci(1'b1), .s(up_row_inc), .co(acc_co_unused[0]));
@@ -2490,13 +1642,8 @@ module atg_dc_dma #(
 	assign scan_sum_hi_p1 = sum_acc[31:16];
 	assign scan_words_hi_p1 = words_acc[31:16];
 	wire unused_dma_sum_top = sum_c16_q ^ words_c16_q;
-`endif
 
-`ifdef SYNTH_ASIC
-	assign done = !rq_active_done && !start_d1[12] && !up_active && !sum_push && !o_valid_q[0];
-`else
 	assign done = !rq_active_done && !up_active && !sum_push;
-`endif
 
 `ifdef SYNTH_KINTEX7
 	wire push_w_lo, push_w_hi, push_up0, push_up1, push_idx_lo, push_idx_hi;
@@ -2525,38 +1672,6 @@ module atg_dc_dma #(
 	wire push_idx_hi = push;
 `endif
 
-`ifdef SYNTH_ASIC
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			up_active <= 1'b0;
-			up_active_v <= 22'd0;
-		end else begin
-			if (abort_v[9]) begin
-				up_active <= 1'b0;
-				up_active_v[9:0] <= 10'd0;
-			end else if (start_d2[4]) begin
-				up_active <= frame_nz_d1[0];
-				up_active_v[9:0] <= {10{frame_nz_d1[0]}};
-			end else if (push_v[1] && row_end_b[1] && row_h_end) begin
-				up_active <= 1'b0;
-				up_active_v[9:0] <= 10'd0;
-			end
-
-			if (abort_v[11]) begin
-				up_active_v[13:10] <= 4'd0;
-				up_active_v[21:14] <= 8'd0;
-			end else if (start_d2[6]) begin
-				up_active_v[13:10] <= {4{frame_nz_d1[1]}};
-				up_active_v[21:14] <= {8{frame_nz_d1[1]}};
-			end else begin
-				if (push_v[1] && row_end_b[1] && row_h_end)
-					up_active_v[13:10] <= 4'd0;
-				if (push_v[12] && row_end_b[1] && row_h_end)
-					up_active_v[21:14] <= 8'd0;
-			end
-		end
-	end
-`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			up_active <= 1'b0;
@@ -2565,34 +1680,19 @@ module atg_dc_dma #(
 		else if (push_up1 && row_end_act && row_h_end)
 			up_active <= 1'b0;
 	end
-`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_w_last <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d2[0]) f_w_last[13:0]  <= calc_w_last[13:0];
-			if (start_d2[1]) f_w_last[15:14] <= calc_w_last[15:14];
-		end
-`else
 		else if (abort_fw_l)
 			f_w_last <= calc_w_last;
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			f_w_m2 <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (start_d2[1]) f_w_m2[11:0]  <= calc_w_m2[11:0];
-			if (start_d2[2]) f_w_m2[15:12] <= calc_w_m2[15:12];
-		end
-`else
 		else if (abort_fw_m)
 			f_w_m2 <= calc_w_m2;
-`endif
 	end
 
 	/* Halves written by their own always blocks. */
@@ -2603,82 +1703,35 @@ module atg_dc_dma #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			scan_sum_lo <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[6]) scan_sum_lo[10:0]  <= sum_acc[10:0];
-			if (abort_d1_acc[7]) scan_sum_lo[15:11] <= sum_acc[15:11];
-		end
-`else
 		else if (abort_scan_l)
 			scan_sum_lo <= sum_acc[15:0];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			scan_sum_hi <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[7]) scan_sum_hi[7:0] <= sum_c16_sc0 ? scan_sum_hi_p1[7:0]  : sum_acc[23:16];
-			if (abort_d1_acc[8]) scan_sum_hi[15:8] <= sum_c16_sc1 ? scan_sum_hi_p1[15:8] : sum_acc[31:24];
-		end
-`else
 		else if (abort_scan_h)
 			scan_sum_hi <= sum_c16_q ? scan_sum_hi_p1 : sum_acc[31:16];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			scan_words_lo <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[9])  scan_words_lo[10:0]  <= words_acc[10:0];
-			if (abort_d1_acc[10]) scan_words_lo[15:11] <= words_acc[15:11];
-		end
-`else
 		else if (abort_sw_l)
 			scan_words_lo <= words_acc[15:0];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			scan_words_hi <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[10]) scan_words_hi[7:0] <= words_c16_sc0 ? scan_words_hi_p1[7:0]  : words_acc[23:16];
-			if (abort_d1_acc[11]) scan_words_hi[15:8] <= words_c16_sc1 ? scan_words_hi_p1[15:8] : words_acc[31:24];
-		end
-`else
 		else if (abort_sw_h)
 			scan_words_hi <= words_c16_q ? scan_words_hi_p1 : words_acc[31:16];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			sum_acc_lo <= 16'd0;
 			sum_c16_q     <= 1'b0;
-`ifdef SYNTH_ASIC
-			sum_c16_sc0 <= 1'b0;
-			sum_c16_sc1 <= 1'b0;
-		end else begin
-			if (abort_d1_acc[0])      sum_acc_lo[11:0]  <= 12'd0;
-			else if (sum_push_m0 && !abort_v[3]) sum_acc_lo[11:0]  <= sum_next[11:0];
-			if (abort_d1_acc[1]) begin
-				sum_acc_lo[15:12] <= 4'd0;
-				sum_c16_q      <= 1'b0;
-				sum_c16_sc0    <= 1'b0;
-				sum_c16_sc1    <= 1'b0;
-			end else if (sum_push_m1 && !abort_v[4]) begin
-				sum_acc_lo[15:12] <= sum_next[15:12];
-				sum_c16_q      <= sum_c16_w;
-				sum_c16_sc0    <= sum_c16_w;
-				sum_c16_sc1    <= sum_c16_w;
-			end
-		end
-`else
 		end else if (abort_sum_l) begin
 			sum_acc_lo <= 16'd0;
 			sum_c16_q     <= 1'b0;
@@ -2686,55 +1739,21 @@ module atg_dc_dma #(
 			sum_acc_lo <= sum_next[15:0];
 			sum_c16_q     <= sum_c16_w;
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			sum_acc_hi <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[1])      sum_acc_hi[7:0] <= 8'd0;
-			else if (sum_push_m1 && !abort_v[4]) sum_acc_hi[7:0] <= sum_next[23:16];
-			if (abort_d1_acc[2])      sum_acc_hi[15:8] <= 8'd0;
-			else if (sum_push_m2 && !abort_v[5]) sum_acc_hi[15:8] <= sum_next[31:24];
-		end
-`else
 		else if (abort_sum_h)
 			sum_acc_hi <= 16'd0;
 		else if (sum_push_hi)
 			sum_acc_hi <= sum_next[31:16];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			words_acc_lo <= 16'd0;
 			words_c16_q     <= 1'b0;
-`ifdef SYNTH_ASIC
-			words_c16_hi  <= 1'b0;
-			words_c16_sc0 <= 1'b0;
-			words_c16_sc1 <= 1'b0;
-		end else begin
-			if (abort_d1_acc[3])      words_acc_lo[3:0]  <= 4'd0;
-			else if (push_w_m0 && !abort_v[5]) words_acc_lo[3:0]  <= words_inc[3:0];
-			if (abort_d1_acc[4]) begin
-				words_acc_lo[14:4] <= 11'd0;
-				words_c16_q     <= 1'b0;
-				words_c16_hi    <= 1'b0;
-				words_c16_sc0   <= 1'b0;
-				words_c16_sc1   <= 1'b0;
-			end else if (push_w_m1 && !abort_v[6]) begin
-				words_acc_lo[14:4] <= words_inc[14:4];
-				words_c16_q     <= words_c16_w;
-				words_c16_hi    <= words_c16_w;
-				words_c16_sc0   <= words_c16_w;
-				words_c16_sc1   <= words_c16_w;
-			end
-			if (abort_d1_acc[5])      words_acc_lo[15] <= 1'b0;
-			else if (push_w_m2 && !abort_v[7]) words_acc_lo[15] <= words_inc[15];
-		end
-`else
 		end else if (abort_w_l) begin
 			words_acc_lo <= 16'd0;
 			words_c16_q     <= 1'b0;
@@ -2742,118 +1761,31 @@ module atg_dc_dma #(
 			words_acc_lo <= words_inc[15:0];
 			words_c16_q     <= words_c16_w;
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			words_acc_hi <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d1_acc[5])      words_acc_hi[11:0] <= 12'd0;
-			else if (push_w_m2 && !abort_v[7]) words_acc_hi[11:0] <= words_inc[27:16];
-			if (abort_d1_acc[3])      words_acc_hi[15:12] <= 4'd0;
-			else if (push_w_m0 && !abort_v[2]) words_acc_hi[15:12] <= words_inc[31:28];
-		end
-`else
 		else if (abort_w_h)
 			words_acc_hi <= 16'd0;
 		else if (push_w_hi)
 			words_acc_hi <= words_inc[31:16];
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			up_x <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d2_up[0])    up_x[11:0]  <= 12'd0;
-			else if (push_v[2])    up_x[11:0]  <= row_end_b[2] ? 12'd0 : up_x_inc[11:0];
-			if (abort_d2_up[3])    up_x[15:12] <= 4'd0;
-			else if (push_v[5])    up_x[15:12] <= row_end_b[4] ? 4'd0 : up_x_inc[15:12];
-		end
-`else
 		else if (abort_x)
 			up_x <= 16'd0;
 		else if (push_up0)
 			up_x <= row_end_x ? 16'd0 : up_x_inc;
-`endif
 	end
 
-`ifdef SYNTH_ASIC
-	integer ip;
-`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			up_idx_lo   <= 3'd0;
 			up_idx_m_lo <= 3'd0;
 			ppl_match_r   <= 1'b0;
-`ifdef SYNTH_ASIC
-			ppl_match_b   <= 1'b0;
-			ppl_match_idx <= 6'd0;
-			for (ip = 0; ip < 16; ip = ip + 1) up_idx_p0_lo[ip] <= 1'b0;
-			for (ip = 0; ip < 8;  ip = ip + 1) up_idx_p0_m[ip]  <= {(LINE_SHIFT-2){1'b0}};
-			for (ip = 0; ip < 8;  ip = ip + 1) up_idx_p1_lo[ip] <= 2'd0;
-			for (ip = 0; ip < 4;  ip = ip + 1) up_idx_p1_hi[ip] <= {(LINE_SHIFT-4){1'b0}};
-		end else begin
-			if (abort_v[2]) begin
-				ppl_match_b   <= 1'b0;
-				ppl_match_idx <= 6'd0;
-			end else if (push_v[12]) begin
-				ppl_match_b   <= (row_end_b[4] || ppl_match_idx[0]) ? 1'b0 : (up_idx == ppl_m2);
-				ppl_match_idx <= {6{(row_end_b[4] || ppl_match_idx[0]) ? 1'b0 : (up_idx == ppl_m2)}};
-			end
-
-			if (abort_d2_up[2]) begin
-				up_idx_lo     <= 3'd0;
-				up_idx_m_lo   <= 3'd0;
-				up_idx_p1_lo[7] <= 2'd0;
-			end else if (push_v[4]) begin
-				up_idx_lo     <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
-				up_idx_m_lo   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[2:0];
-				up_idx_p1_lo[7] <= (row_end_idx[0] || ppl_match_idx[0]) ? 2'd0 : up_idx_inc_b[1:0];
-			end
-
-			if (abort_d2_up[4])      for (ip = 0;  ip < 15; ip = ip + 1) up_idx_p0_lo[ip] <= 1'b0;
-			else if (push_v[6]) begin
-				for (ip = 0;  ip < 12; ip = ip + 1) up_idx_p0_lo[ip] <= (row_end_idx[1] || ppl_match_idx[1]) ? 1'b0 : up_idx_inc[0];
-				for (ip = 12; ip < 15; ip = ip + 1) up_idx_p0_lo[ip] <= (row_end_idx[1] || ppl_match_idx[1]) ? 1'b0 : up_idx_inc_b[0];
-			end
-
-			if (abort_d2_up[5]) begin
-				up_idx_p0_lo[15] <= 1'b0;
-				for (ip = 0;  ip < 3;  ip = ip + 1) up_idx_p0_m[ip]  <= {(LINE_SHIFT-2){1'b0}};
-			end else if (push_v[7]) begin
-				up_idx_p0_lo[15] <= (row_end_idx[2] || ppl_match_idx[2]) ? 1'b0 : up_idx_inc_b[0];
-				for (ip = 0;  ip < 3;  ip = ip + 1) up_idx_p0_m[ip]  <= (row_end_idx[2] || ppl_match_idx[2]) ? {(LINE_SHIFT-2){1'b0}} : up_idx_inc[LINE_SHIFT-2:1];
-			end
-
-			if (abort_d2_up[6]) begin
-				for (ip = 3;  ip < 6;  ip = ip + 1) up_idx_p0_m[ip]  <= {(LINE_SHIFT-2){1'b0}};
-				up_idx_p1_hi[0] <= {(LINE_SHIFT-4){1'b0}};
-			end else if (push_v[8]) begin
-				for (ip = 3;  ip < 6;  ip = ip + 1) up_idx_p0_m[ip]  <= (row_end_idx[3] || ppl_match_idx[3]) ? {(LINE_SHIFT-2){1'b0}} : up_idx_inc[LINE_SHIFT-2:1];
-				up_idx_p1_hi[0] <= (row_end_idx[3] || ppl_match_idx[3]) ? {(LINE_SHIFT-4){1'b0}} : up_idx_inc_b[LINE_SHIFT-3:2];
-			end
-
-			if (abort_d2_up[7]) begin
-				up_idx_p0_m[6]  <= {(LINE_SHIFT-2){1'b0}};
-				up_idx_p0_m[7]  <= {(LINE_SHIFT-2){1'b0}};
-				for (ip = 1;  ip < 3;  ip = ip + 1) up_idx_p1_hi[ip] <= {(LINE_SHIFT-4){1'b0}};
-			end else if (push_v[9]) begin
-				up_idx_p0_m[6]  <= (row_end_idx[4] || ppl_match_idx[4]) ? {(LINE_SHIFT-2){1'b0}} : up_idx_inc[LINE_SHIFT-2:1];
-				up_idx_p0_m[7]  <= (row_end_idx[4] || ppl_match_idx[4]) ? {(LINE_SHIFT-2){1'b0}} : up_idx_inc[LINE_SHIFT-2:1];
-				for (ip = 1;  ip < 3;  ip = ip + 1) up_idx_p1_hi[ip] <= (row_end_idx[4] || ppl_match_idx[4]) ? {(LINE_SHIFT-4){1'b0}} : up_idx_inc_b[LINE_SHIFT-3:2];
-			end
-
-			if (abort_d2_up[3])      up_idx_p1_hi[3] <= {(LINE_SHIFT-4){1'b0}};
-			else if (push_v[15])     up_idx_p1_hi[3] <= (row_end_idx[4] || ppl_match_idx[4]) ? {(LINE_SHIFT-4){1'b0}} : up_idx_inc_b[LINE_SHIFT-3:2];
-
-			if (abort_d2_up[8])      for (ip = 0; ip < 7; ip = ip + 1) up_idx_p1_lo[ip] <= 2'd0;
-			else if (push_v[10])     for (ip = 0; ip < 7; ip = ip + 1) up_idx_p1_lo[ip] <= (row_end_idx[5] || ppl_match_idx[5]) ? 2'd0 : up_idx_inc_b[1:0];
-		end
-`else
 		end else if (abort_idx) begin
 			up_idx_lo   <= 3'd0;
 			up_idx_m_lo <= 3'd0;
@@ -2863,24 +1795,12 @@ module atg_dc_dma #(
 			up_idx_m_lo <= row_end_idx0 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[2:0]);
 			ppl_match_r   <= (row_end_idx0 || ppl_match) ? 1'b0 : (up_idx == ppl_m2);
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			up_idx_hi   <= 3'd0;
 			up_idx_m_hi <= 3'd0;
-`ifdef SYNTH_ASIC
-		end else begin
-			if (abort_d2_up[2]) begin
-				up_idx_hi   <= 3'd0;
-				up_idx_m_hi <= 3'd0;
-			end else if (push_v[4]) begin
-				up_idx_hi   <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
-				up_idx_m_hi <= (row_end_idx[0] || ppl_match_idx[0]) ? 3'd0 : up_idx_inc[5:3];
-			end
-		end
-`else
 		end else if (abort_idx) begin
 			up_idx_hi   <= 3'd0;
 			up_idx_m_hi <= 3'd0;
@@ -2888,36 +1808,21 @@ module atg_dc_dma #(
 			up_idx_hi   <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
 			up_idx_m_hi <= row_end_idx1 ? 3'd0 : (ppl_match ? 3'd0 : up_idx_inc[5:3]);
 		end
-`endif
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			up_row <= 16'd0;
-`ifdef SYNTH_ASIC
-		else begin
-			if (abort_d2_up[1])                     up_row[14:0] <= 15'd0;
-			else if (push_v[3] && row_end_b[3])     up_row[14:0] <= up_row_inc[14:0];
-			if (abort_d2_up[3])                     up_row[15]   <= 1'b0;
-			else if (push_v[5] && row_end_b[4])     up_row[15]   <= up_row_inc[15];
-		end
-`else
 		else if (abort_row)
 			up_row <= 16'd0;
 		else if (push_up1 && row_end_row)
 			up_row <= up_row_inc;
-`endif
 	end
 
 	wire unused_ok = &{1'b0, fb_base[LINE_SHIFT-1:0], fb_stride[LINE_SHIFT-1:0],
 		rsp_tag[7:4], l_in_ready, up_idx[5:LINE_SHIFT-1], up_idx_m[5:LINE_SHIFT-1], row_co_unused_v, rq_co_unused,
 		up_co_unused, acc_co_unused, u_co_unused, rsp_err_ctl, f_nl, f_w, f_h, ppl,
-`ifdef SYNTH_ASIC
-		rsp_err_grp, unused_clr_rq, unused_pwb, ofifo_co_un,
-		rq_active_iss, abort_ctl, k_is_nl, keep, ppl_match, sum_push_lo, sum_push_hi,
-`else
 		abort_rsp_k1, abort_rsp_e1,
-`endif
 		unused_dma_sum_top, l_fifo_co_unused, nrow_c16_q,
 		nrow_rdy_nr, nrow_rdy_nr2, nrow_rdy_nhi};
 endmodule

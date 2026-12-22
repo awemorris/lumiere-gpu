@@ -188,62 +188,6 @@ module atg_dc_hdr #(
 	assign co_r_unused[0] = 1'b0;
 	assign co_g_unused[0] = 1'b0;
 	assign co_b_unused[0] = 1'b0;
-`ifdef SYNTH_ASIC
-	/* Register 3:2 CSA before split 22-bit carry-select addition (<= 9 cmos3/stage). */
-	reg [21:0] csa_s_r [0:2];
-	reg [21:0] csa_c_r [0:2];
-	reg [9:0]  in_r_q1b, in_g_q1b, in_b_q1b;
-	reg        hdr_en_q1b;
-	always @(posedge pclk) begin
-		csa_s_r[0] <= csa_r_s; csa_c_r[0] <= {csa_r_c[20:0], 1'b0};
-		csa_s_r[1] <= csa_g_s; csa_c_r[1] <= {csa_g_c[20:0], 1'b0};
-		csa_s_r[2] <= csa_b_s; csa_c_r[2] <= {csa_b_c[20:0], 1'b0};
-		in_r_q1b   <= in_r_q;  in_g_q1b   <= in_g_q;  in_b_q1b   <= in_b_q;
-		hdr_en_q1b <= hdr_en_q;
-	end
-
-	wire [21:0] sum_ch [0:2];
-	wire [2:0]  sum_ch_co;
-	reg  [21:12] csa_s_q1c [0:2];
-	reg  [21:12] csa_c_q1c [0:2];
-	reg  [2:0]  sum_b11_q, sum_c12_q;
-	reg  [9:0]  in_r_q1c, in_g_q1c, in_b_q1c;
-	reg         hdr_en_q1c;
-	always @(posedge pclk) begin
-		in_r_q1c <= in_r_q1b; in_g_q1c <= in_g_q1b; in_b_q1c <= in_b_q1b;
-		hdr_en_q1c <= hdr_en_q1b;
-	end
-	genvar gc;
-	generate
-		for (gc = 0; gc < 3; gc = gc + 1) begin : g_hdr_csa_add
-			wire [5:0] s0, s1_0, s1_1;
-			wire [4:0] s2_0, s2_1, s3_0, s3_1;
-			wire c0, c1_0, c1_1, c2_0, c2_1, c3_0, c3_1;
-			am_add #(.W(6)) u_a0  (.a(csa_s_r[gc][5:0]),    .b(csa_c_r[gc][5:0]),    .ci(1'b0), .s(s0),   .co(c0));
-			am_add #(.W(6)) u_a10 (.a(csa_s_r[gc][11:6]),   .b(csa_c_r[gc][11:6]),   .ci(1'b0), .s(s1_0), .co(c1_0));
-			am_add #(.W(6)) u_a11 (.a(csa_s_r[gc][11:6]),   .b(csa_c_r[gc][11:6]),   .ci(1'b1), .s(s1_1), .co(c1_1));
-			wire c1 = c0 ? c1_1 : c1_0;
-			wire [5:0] s1 = c0 ? s1_1 : s1_0;
-			always @(posedge pclk) begin
-				csa_s_q1c[gc] <= csa_s_r[gc][21:12];
-				csa_c_q1c[gc] <= csa_c_r[gc][21:12];
-				sum_b11_q[gc] <= s1[5];
-				sum_c12_q[gc] <= c1;
-			end
-			am_add #(.W(5)) u_a20 (.a(csa_s_q1c[gc][16:12]), .b(csa_c_q1c[gc][16:12]), .ci(1'b0), .s(s2_0), .co(c2_0));
-			am_add #(.W(5)) u_a21 (.a(csa_s_q1c[gc][16:12]), .b(csa_c_q1c[gc][16:12]), .ci(1'b1), .s(s2_1), .co(c2_1));
-			am_add #(.W(5)) u_a30 (.a(csa_s_q1c[gc][21:17]), .b(csa_c_q1c[gc][21:17]), .ci(1'b0), .s(s3_0), .co(c3_0));
-			am_add #(.W(5)) u_a31 (.a(csa_s_q1c[gc][21:17]), .b(csa_c_q1c[gc][21:17]), .ci(1'b1), .s(s3_1), .co(c3_1));
-			wire c2 = sum_c12_q[gc] ? c2_1 : c2_0;
-			wire c3 = c2 ? c3_1 : c3_0;
-			/* verilator lint_off UNUSEDSIGNAL */
-			wire [10:0] low_unused = {s1[4:0], s0};
-			/* verilator lint_on UNUSEDSIGNAL */
-			assign sum_ch[gc] = {c2 ? s3_1 : s3_0, sum_c12_q[gc] ? s2_1 : s2_0, sum_b11_q[gc], low_unused};
-			assign sum_ch_co[gc] = c3;
-		end
-	endgenerate
-`else
 	/* Fast 6+6+5+5 carry-select 22-bit add per channel */
 	genvar gc;
 	wire [21:0] csa_s_w [0:2];
@@ -271,7 +215,6 @@ module atg_dc_hdr #(
 			assign sum_ch_co[gc] = c2 ? c3_1 : c3_0;
 		end
 	endgenerate
-`endif
 	assign sum_r = sum_ch[0]; assign co_r_unused[1] = sum_ch_co[0];
 	assign sum_g = sum_ch[1]; assign co_g_unused[1] = sum_ch_co[1];
 	assign sum_b = sum_ch[2]; assign co_b_unused[1] = sum_ch_co[2];

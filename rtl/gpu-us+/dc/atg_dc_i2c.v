@@ -62,11 +62,6 @@ module atg_dc_i2c #(
 	/* verilator lint_on WIDTHTRUNC */
 
 	reg [2:0] state;
-`ifdef SYNTH_ASIC
-	reg [2:0] state_div, state_dat, state_q;
-	reg [1:0] q_q;
-	reg busy_cmd;
-`endif
 	reg [1:0] q;
 	reg [DIV_W-1:0] div;
 	reg [2:0] bitn;
@@ -86,16 +81,10 @@ module atg_dc_i2c #(
 	wire c_read = cmd[3] && !cmd[2];	/* WRITE wins */
 	wire c_ack = cmd[4];
 	wire busy = state != S_IDLE;
-`ifdef SYNTH_ASIC
-	wire busy_div = state_div != S_IDLE;
-	wire busy_dat = state_dat != S_IDLE;
-	wire busy_q   = state_q   != S_IDLE;
-`else
 	wire busy_div = busy;
 	wire busy_dat = busy;
 	wire busy_q   = busy;
 	wire busy_cmd = busy;
-`endif
 
 	/* The lines of the current quarter (1 = drive low). */
 	reg want_scl_low, want_sda_low;
@@ -162,16 +151,7 @@ module atg_dc_i2c #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			state <= S_IDLE;
-`ifdef SYNTH_ASIC
-			state_div <= S_IDLE;
-			state_dat <= S_IDLE;
-			state_q   <= S_IDLE;
-			busy_cmd  <= 1'b0;
-`endif
 			q <= 2'd0;
-`ifdef SYNTH_ASIC
-			q_q <= 2'd0;
-`endif
 			div <= {DIV_W{1'b0}};
 			bitn <= 3'd7;
 			cmd <= 5'd0;
@@ -198,49 +178,12 @@ module atg_dc_i2c #(
 				q <= 2'd0;
 			else if (tick)
 				q <= q_inc;
-`ifdef SYNTH_ASIC
-			if (!busy_q) begin
-				q_q <= 2'd0;
-				if (i_we && i_idx == R_CTRL)
-					bitn <= 3'd7;
-			end else if (tick_q) begin
-				q_q <= q_inc;
-			end
-`else
 			if (!busy_q && i_we && i_idx == R_CTRL)
 				bitn <= 3'd7;
-`endif
 			if (!busy_dat) begin
 				if (i_we && i_idx == R_DATA)
 					data <= i_wdata[7:0];
 			end
-`ifdef SYNTH_ASIC
-			if (!busy_cmd && i_we && i_idx == R_CTRL) begin
-				cmd <= i_wdata[4:0];
-				if (i_wdata[0] || i_wdata[2] || i_wdata[3] || i_wdata[1])
-					busy_cmd <= 1'b1;
-			end
-			if (!busy_div && i_we && i_idx == R_CTRL) begin
-				if (i_wdata[0]) state_div <= S_START;
-				else if (i_wdata[2] || i_wdata[3]) state_div <= S_BIT;
-				else if (i_wdata[1]) state_div <= S_STOP;
-			end
-			if (!busy_dat && i_we && i_idx == R_CTRL) begin
-				if (i_wdata[0]) state_dat <= S_START;
-				else if (i_wdata[2] || i_wdata[3]) state_dat <= S_BIT;
-				else if (i_wdata[1]) state_dat <= S_STOP;
-			end
-			if (!busy_q && i_we && i_idx == R_CTRL) begin
-				if (i_wdata[0]) state_q <= S_START;
-				else if (i_wdata[2] || i_wdata[3]) state_q <= S_BIT;
-				else if (i_wdata[1]) state_q <= S_STOP;
-			end
-			if (!busy && i_we && i_idx == R_CTRL) begin
-				if (i_wdata[0]) state <= S_START;
-				else if (i_wdata[2] || i_wdata[3]) state <= S_BIT;
-				else if (i_wdata[1]) state <= S_STOP;
-			end
-`else
 			if (!busy) begin
 				if (i_we && i_idx == R_CTRL) begin
 					cmd <= i_wdata[4:0];
@@ -249,13 +192,8 @@ module atg_dc_i2c #(
 					else if (i_wdata[1]) state <= S_STOP;
 				end
 			end
-`endif
 			if (tick_dat) begin
-`ifdef SYNTH_ASIC
-				if (q_q == 2'd2 && state_dat == S_BIT && c_read)
-`else
 				if (q == 2'd2 && state == S_BIT && c_read)
-`endif
 					data[bitn] <= sda_s;
 			end
 			if (!busy && i_we && i_idx == R_CTRL) begin
@@ -265,46 +203,10 @@ module atg_dc_i2c #(
 			if (scl_timed_out) begin
 				timeout_r <= 1'b1;
 				state <= S_IDLE;
-`ifdef SYNTH_ASIC
-				state_div <= S_IDLE;
-				state_dat <= S_IDLE;
-				state_q   <= S_IDLE;
-				busy_cmd  <= 1'b0;
-`endif
 				scl_low <= 1'b0;
 				sda_low <= 1'b0;
 				held <= 1'b0;
 			end else if (tick_q) begin
-`ifdef SYNTH_ASIC
-				if (q_q == 2'd2 && state_q == S_ACK && c_write)
-					nack <= sda_s;
-				if (q_q == 2'd3) begin
-					case (state_q)
-					S_START: begin
-						held <= 1'b1;
-						state_dat <= c_write || c_read ? S_BIT : after_byte;
-						state_q   <= c_write || c_read ? S_BIT : after_byte;
-					end
-					S_BIT: begin
-						bitn <= bitn_dec;
-						if (bitn == 3'd0) begin
-							state_dat <= S_ACK;
-							state_q   <= S_ACK;
-						end
-					end
-					S_ACK: begin
-						held <= 1'b0;
-						state_dat <= after_byte;
-						state_q   <= after_byte;
-					end
-					default: begin
-						held <= 1'b0;
-						state_dat <= S_IDLE;
-						state_q   <= S_IDLE;
-					end
-					endcase
-				end
-`else
 				if (q == 2'd2 && state == S_ACK && c_write)
 					nack <= sda_s;
 				if (q == 2'd3) begin
@@ -315,43 +217,25 @@ module atg_dc_i2c #(
 					default: held <= 1'b0;
 					endcase
 				end
-`endif
 			end
 			if (tick) begin
 				if (q == 2'd3) begin
 					case (state)
 					S_START: begin
 						state <= c_write || c_read ? S_BIT : after_byte;
-`ifdef SYNTH_ASIC
-						state_div <= c_write || c_read ? S_BIT : after_byte;
-						if (!c_write && !c_read && !c_stop)
-							busy_cmd <= 1'b0;
-`endif
 					end
 					S_BIT: begin
 						if (bitn == 3'd0) begin
 							state <= S_ACK;
-`ifdef SYNTH_ASIC
-							state_div <= S_ACK;
-`endif
 						end
 					end
 					S_ACK: begin
 						state <= after_byte;
-`ifdef SYNTH_ASIC
-						state_div <= after_byte;
-						if (!c_stop)
-							busy_cmd <= 1'b0;
-`endif
 					end
 					default: begin
 						if (state == S_STOP && !sda_s)
 							bus_err_r <= 1'b1;
 						state <= S_IDLE;
-`ifdef SYNTH_ASIC
-						state_div <= S_IDLE;
-						busy_cmd  <= 1'b0;
-`endif
 					end
 					endcase
 				end
