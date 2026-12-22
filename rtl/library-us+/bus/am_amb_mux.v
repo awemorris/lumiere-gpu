@@ -63,8 +63,6 @@ module am_amb_mux #(
 	/* The chosen requester: locked while its request waits for ready. */
 	reg lock;
 	reg [ID_W-1:0] lock_k;
-	(* keep = "true" *) reg [4:0] lock_rep;
-	(* keep = "true" *) reg [4:0] lock_k_b0_rep, lock_k_b1_rep;
 	reg [ID_W-1:0] pick;
 	reg any;
 	integer i;
@@ -86,8 +84,7 @@ module am_amb_mux #(
 	genvar gks;
 	generate
 		for (gks = 0; gks < 5; gks = gks + 1) begin : g_k_sl
-			wire [ID_W-1:0] lk_s = (ID_W == 1) ? lock_k_b0_rep[gks] : {lock_k_b1_rep[gks], lock_k_b0_rep[gks]};
-			assign k_sl[gks*ID_W +: ID_W] = lock_rep[gks] ? lk_s : pick;
+			assign k_sl[gks*ID_W +: ID_W] = k;
 		end
 	endgenerate
 	wire [ID_W-1:0] k_ctl = k_sl[4*ID_W +: ID_W];
@@ -103,7 +100,7 @@ module am_amb_mux #(
 	end
 	assign o_req_line = o_req_line_mux;
 
-	assign o_req_valid = lock_rep[4] ? 1'b1 : any;
+	assign o_req_valid = lock ? 1'b1 : any;
 	assign o_req_write = i_req_write[k_sl[0 +: ID_W]];
 	assign o_req_tag = {k_sl[3*ID_W +: ID_W], tag_k[TAG_LO-1:0]};
 
@@ -147,15 +144,9 @@ module am_amb_mux #(
 		if (!rst_n) begin
 			lock <= 1'b0;
 			lock_k <= {ID_W{1'b0}};
-			lock_rep <= 5'd0;
-			lock_k_b0_rep <= 5'd0;
-			lock_k_b1_rep <= 5'd0;
 		end else begin
 			lock <= o_req_valid && !o_req_ready;
 			lock_k <= k;
-			lock_rep <= {5{o_req_valid && !o_req_ready}};
-			lock_k_b0_rep <= {5{k[0]}};
-			lock_k_b1_rep <= (ID_W > 1) ? {5{k[(ID_W > 1) ? 1 : 0]}} : 5'd0;
 		end
 	end
 

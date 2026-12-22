@@ -19,7 +19,8 @@
 
 module am_reg_wide #(
 	parameter W = 512,
-	parameter [W-1:0] RESET_VAL = {W{1'b0}}
+	parameter [W-1:0] RESET_VAL = {W{1'b0}},
+	parameter RST_DATA = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -27,14 +28,22 @@ module am_reg_wide #(
 	input wire [W-1:0] d,
 	output reg [W-1:0] q
 );
-	(* shreg_extract = "no" *)
-	/* synthesis syn_srl_style = "registers", syn_preserve = 1 */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			q <= RESET_VAL;
-		else if (en)
-			q <= d;
-	end
+	generate
+		if (RST_DATA != 0) begin : g_rst
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					q <= RESET_VAL;
+				else if (en)
+					q <= d;
+			end
+		end else begin : g_norst
+			always @(posedge clk) begin
+				if (en)
+					q <= d;
+			end
+			wire unused_rst = &{1'b0, rst_n};
+		end
+	endgenerate
 endmodule
 
 `undef _AM_XILINX_SYNTH

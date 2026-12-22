@@ -206,23 +206,11 @@ module am_axi_master #(
 `endif
 
 	reg rst_active_r;
-	(* keep = "true", dont_touch = "true" *) reg rst_act_sk, rst_act_rq, rst_act_rd, rst_act_wq, rst_act_wb2;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+		if (!rst_n)
 			rst_active_r <= 1'b1;
-			rst_act_sk   <= 1'b1;
-			rst_act_rq   <= 1'b1;
-			rst_act_rd   <= 1'b1;
-			rst_act_wq   <= 1'b1;
-			rst_act_wb2  <= 1'b1;
-		end else begin
+		else
 			rst_active_r <= 1'b0;
-			rst_act_sk   <= 1'b0;
-			rst_act_rq   <= 1'b0;
-			rst_act_rd   <= 1'b0;
-			rst_act_wq   <= 1'b0;
-			rst_act_wb2  <= 1'b0;
-		end
 	end
 
 	wire wr_can = !halt && aw_skid_in_ready && !w_busy && wq_rdy[q_id] && !w_other;
@@ -298,10 +286,8 @@ module am_axi_master #(
 
 				assign r_lines[g*LINE_BITS +: LINE_BITS] = {m_rdata, r_buf};
 
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n)
-						r_buf <= {(LINE_BITS - DATA_W){1'b0}};
-					else if (me_r)
+				always @(posedge clk) begin
+					if (me_r)
 						r_buf <= r_lines[g*LINE_BITS+DATA_W +: LINE_BITS-DATA_W];
 				end
 			end
@@ -332,37 +318,44 @@ module am_axi_master #(
 		if (!rst_n) begin
 			w_busy <= 1'b0;
 			w_beat <= 8'd0;
-			w_buf <= {LINE_BITS{1'b0}};
-			w_be <= {LINE_BYTES{1'b0}};
 		end else begin
 			if (wr_take) begin
 				w_busy <= 1'b1;
 				w_beat <= 8'd0;
-				w_buf <= req_wdata;
-				w_be <= req_be;
 			end else if (w_busy && m_wready) begin
 				w_beat <= w_beat_n;
-				w_buf <= w_buf >> DATA_W;
-				w_be <= w_be >> (DATA_W / 8);
 				if (m_wlast)
 					w_busy <= 1'b0;
 			end
 		end
 	end
 
+	always @(posedge clk) begin
+		if (wr_take) begin
+			w_buf <= req_wdata;
+			w_be <= req_be;
+		end else if (w_busy && m_wready) begin
+			w_buf <= w_buf >> DATA_W;
+			w_be <= w_be >> (DATA_W / 8);
+		end
+	end
+
 	/* One response per cycle: a finished read first, else a BRESP. */
+	always @(posedge clk) begin
+		if (r_done)
+			rsp_rdata <= r_lines[r_id*LINE_BITS +: LINE_BITS];
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rsp_valid <= 1'b0;
 			rsp_write <= 1'b0;
 			rsp_user <= {UW{1'b0}};
-			rsp_rdata <= {LINE_BITS{1'b0}};
 			rsp_error <= 1'b0;
 		end else if (r_done) begin
 			rsp_valid <= 1'b1;
 			rsp_write <= 1'b0;
 			rsp_user <= rq_user[r_id*UW +: UW];
-			rsp_rdata <= r_lines[r_id*LINE_BITS +: LINE_BITS];
 			rsp_error <= r_errs[r_id] | m_rresp[1];
 		end else if (b_fire) begin
 			rsp_valid <= 1'b1;

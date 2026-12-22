@@ -34,8 +34,6 @@ module am_ram_ff #(
 	output wire [W-1:0] rdata
 );
 	(* ram_style = "registers" *)
-	(* shreg_extract = "no" *)
-	/* synthesis syn_ramstyle = "registers", syn_srl_style = "registers" */
 	reg [W-1:0] mem [0:DEPTH-1];
 
 	integer i;

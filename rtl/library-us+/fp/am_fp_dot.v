@@ -20,7 +20,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module am_fp_dot #(
 	parameter LAT = 12
 ) (
@@ -66,11 +65,9 @@ module am_fp_dot #(
 		reg [31:0] c_pipe [0:7];
 		integer i;
 		always @(posedge clk) begin
-			if (rst_n) begin
-				c_pipe[0] <= i_c;
-				for (i = 1; i < 8; i = i + 1)
-					c_pipe[i] <= c_pipe[i-1];
-			end
+			c_pipe[0] <= i_c;
+			for (i = 1; i < 8; i = i + 1)
+				c_pipe[i] <= c_pipe[i-1];
 		end
 
 		am_fp_mul #(.LAT(4)) u_mul0 (

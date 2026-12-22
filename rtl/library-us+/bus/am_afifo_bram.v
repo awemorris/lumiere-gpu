@@ -148,7 +148,9 @@ module am_afifo_bram #(
 	// FWFT Skid Buffer Instance
 	// -------------------------------------------------------------
 	am_skid #(
-		.WIDTH(W)
+		.WIDTH(W),
+		.RST_DATA(0),
+		.SYNC_RST(1)
 	) u_skid (
 		.clk(r_clk),
 		.rst_n(r_rst_n),
