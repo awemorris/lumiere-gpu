@@ -1,4 +1,4 @@
-# Lumiere GPU Google XLS (DSLX) Functional Models (`hls/gpu/`)
+# Lumiere GPU Google XLS (DSLX) Functional Models (`hls/gpu-1.0/`)
 
 Google XLS (DSLX) functional and cycle-level reference models for Lumiere GPU.
 
@@ -14,10 +14,10 @@ Google XLS (DSLX) functional and cycle-level reference models for Lumiere GPU.
 ./hls/run.sh test
 
 # Run tests for a specific block
-./hls/run.sh test hls/gpu/fmt
+./hls/run.sh test hls/gpu-1.0/fmt
 
 # Convert DSLX to IR, optimize, and generate Verilog
-./hls/run.sh codegen hls/gpu/fmt/fmt.x fmt_unorm8_to_fp32 combinational
+./hls/run.sh codegen hls/gpu-1.0/fmt/fmt.x fmt_unorm8_to_fp32 combinational
 ```
 
 ## Directory Layout

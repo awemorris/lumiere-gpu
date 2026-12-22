@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs Vivado Out-Of-Context (OOC) synth + opt_design + place_design on xcku5p
 # for a single GPU module and extracts timing / utilization / fanout metrics.
-#   [GPU_RTL_DIR=rtl/gpu-us+] [PERIOD=2.500] [PCLK_PERIOD=40.000] \
+#   [GPU_RTL_DIR=rtl/gpu-us+-1.0] [PERIOD=2.500] [PCLK_PERIOD=40.000] \
 #   [PART=xcku5p-ffvb676-2-i] [OOC_NAME=<tag>] [OOC_SAVE_DCP=0] \
 #   ./mk/ooc-us+.sh <TOP_MODULE> [PARAM=VALUE ...]
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
@@ -13,7 +13,7 @@ top=$1
 shift
 
 root=$(cd "$(dirname -- "$0")/.." && pwd)
-gpu_rtl_dir=${GPU_RTL_DIR:-rtl/gpu-us+}
+gpu_rtl_dir=${GPU_RTL_DIR:-rtl/gpu-us+-1.0}
 part=${PART:-xcku5p-ffvb676-2-i}
 period=${PERIOD:-2.500}
 pclk_period=${PCLK_PERIOD:-40.000}

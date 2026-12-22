@@ -62,11 +62,11 @@ cd "$root" || exit 1
 out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
 LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
-		rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
+		rtl/gpu-us+-1.0|rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
 		*) SIM_TB_DIR=sim/tb ;;
 	esac
 fi

@@ -11,7 +11,7 @@ IR_CONVERTER="${XLS_DIR}/ir_converter_main"
 OPT_MAIN="${XLS_DIR}/opt_main"
 CODEGEN="${XLS_DIR}/codegen_main"
 DSLX_STDLIB="${XLS_DIR}/xls/dslx/stdlib"
-DSLX_PATH="${SCRIPT_DIR}/gpu:${SCRIPT_DIR}"
+DSLX_PATH="${SCRIPT_DIR}/gpu-1.0:${SCRIPT_DIR}"
 
 if [[ ! -x "${INTERPRETER}" ]]; then
   echo "ERROR: XLS interpreter_main not found at ${INTERPRETER}" >&2
@@ -24,7 +24,7 @@ usage() {
 Usage: $0 <command> [args...]
 
 Commands:
-  test [file_or_dir...]     Run DSLX #[test] suites (default: all .x under hls/gpu/)
+  test [file_or_dir...]     Run DSLX #[test] suites (default: all .x under hls/gpu-1.0/)
   typecheck [file...]       Parse and typecheck DSLX files
   codegen <file.x> <top> [combinational|pipeline] [stages]
                             Convert DSLX -> IR -> Opt IR -> Verilog (outputs to hls/build/)
@@ -42,7 +42,7 @@ collect_x_files() {
       fi
     done
   else
-    find "${SCRIPT_DIR}/gpu" -name '*.x' | sort
+    find "${SCRIPT_DIR}/gpu-1.0" -name '*.x' | sort
   fi
 }
 

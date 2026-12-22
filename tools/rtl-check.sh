@@ -56,7 +56,7 @@ if [ -n "${ATG_CONFIG_VH:-}" ]; then
 else
 	rm -f "$out/include/atg_config.vh"
 fi
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
 export GPU_RTL_DIR
 LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
 export LIB_RTL_DIR

@@ -85,7 +85,7 @@ proc rtl_files {dir} {
 	return [lsort $files]
 }
 
-set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu"]
+set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu-1.0"]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
 	read_verilog [concat \

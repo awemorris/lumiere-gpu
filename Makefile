@@ -58,11 +58,11 @@ FAMILY ?= kintex7
 BUILD := build
 OXC := $(BUILD)/openxc7/$(TOP)
 CHIPDB := $(BUILD)/openxc7/chipdb/$(DIE).bin
-GPU_RTL_DIR ?= rtl/gpu
+GPU_RTL_DIR ?= rtl/gpu-1.0
 export GPU_RTL_DIR
 LIB_RTL_DIR ?= rtl/library
 export LIB_RTL_DIR
-SIM_TB_DIR ?= $(if $(filter rtl/gpu-us+,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
+SIM_TB_DIR ?= $(if $(filter rtl/gpu-us+-1.0 rtl/gpu-us+,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
 export SIM_TB_DIR
 RTL := $(sort $(shell find rtl/bsp $(LIB_RTL_DIR) $(GPU_RTL_DIR) -name '*.v' | grep -v 'rtl/bsp/xilinx7' $(if $(filter rtl/library,$(LIB_RTL_DIR)),| grep -v -E '^rtl/library/(asic|dw)/')))
 BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v))
