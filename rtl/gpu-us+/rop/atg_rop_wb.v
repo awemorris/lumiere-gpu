@@ -97,8 +97,6 @@ module atg_rop_wb #(
 	localparam integer N_DRDY = 164;
 `ifdef SYNTH_KINTEX7
 	wire [N_DRDY-1:0] di_ready_rep;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	(* DONT_TOUCH = "true" *) wire [N_DRDY-1:0] di_ready_rep;
 `else
 	wire [N_DRDY-1:0] di_ready_rep;
 `endif
