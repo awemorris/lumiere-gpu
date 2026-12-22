@@ -24,13 +24,16 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_dc_tmds (
+module atg_dc_tmds #(
+	parameter HAS_SCRAMBLE = 0	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+) (
 	input wire clk,
 	input wire rst_n,
 	input wire [23:0] rgb,
 	input wire de,
 	input wire hs,
 	input wire vs,
+	input wire scramble_en,
 	output wire [29:0] tmds
 );
 	(* keep = "true" *) wire rst_high = !rst_n;
@@ -76,13 +79,60 @@ module atg_dc_tmds (
 	reg [1:0] s1_ctrl    [0:2];
 	(* max_fanout = 16 *) reg s1_de;
 
+	/* HDMI 2.0 TMDS 16-bit LFSR scrambler: G(X) = 1 + X^11 + X^12 + X^13 + X^16. */
+	function [23:0] lfsr_step8;
+		input [15:0] st;
+		reg [15:0] s;
+		reg [7:0] m;
+		reg ob;
+		integer k;
+		begin
+			s = st;
+			m = 8'd0;
+			for (k = 0; k < 8; k = k + 1) begin
+				ob = s[15];
+				s = {s[14:0], 1'b0} ^ (ob ? 16'h3801 : 16'h0000);
+				m[k] = ob;
+			end
+			lfsr_step8 = {m, s};
+		end
+	endfunction
+
+	wire [23:0] rgb_scr;
+	generate
+		if (HAS_SCRAMBLE != 0) begin : g_scr
+			genvar sc;
+			for (sc = 0; sc < 3; sc = sc + 1) begin : g_sc_ch
+				localparam [15:0] SCR_SEED = (sc == 0) ? 16'hFFFF : ((sc == 1) ? 16'hFFFE : 16'hFFFD);
+				reg [15:0] lfsr_q;
+				wire [23:0] step_w = lfsr_step8(lfsr_q);
+				wire [7:0] scr_mask = step_w[23:16];
+				wire [15:0] lfsr_next = step_w[15:0];
+
+				always @(posedge clk or posedge rst_high) begin
+					if (rst_high)
+						lfsr_q <= SCR_SEED;
+					else if (!de)
+						lfsr_q <= SCR_SEED;
+					else if (scramble_en)
+						lfsr_q <= lfsr_next;
+				end
+
+				assign rgb_scr[8*sc +: 8] = (scramble_en && de) ? (rgb[8*sc +: 8] ^ scr_mask) : rgb[8*sc +: 8];
+			end
+		end else begin : g_no_scr
+			wire unused_scr = scramble_en;
+			assign rgb_scr = rgb;
+		end
+	endgenerate
+
 `ifdef SYNTH_KINTEX7
 	wire [23:0] rgb_a, rgb_b;
 	genvar gi;
 	generate
 		for (gi = 0; gi < 24; gi = gi + 1) begin : g_rgb_buf
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_a (.I0(rgb[gi]), .O(rgb_a[gi]));
-			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_b (.I0(rgb[gi]), .O(rgb_b[gi]));
+			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_a (.I0(rgb_scr[gi]), .O(rgb_a[gi]));
+			(* keep = "true" *) LUT1 #(.INIT(2'b10)) u_buf_b (.I0(rgb_scr[gi]), .O(rgb_b[gi]));
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -90,13 +140,13 @@ module atg_dc_tmds (
 	genvar gi;
 	generate
 		for (gi = 0; gi < 24; gi = gi + 1) begin : g_rgb_buf
-			assign rgb_a[gi] = rgb[gi];
-			assign rgb_b[gi] = rgb[gi];
+			assign rgb_a[gi] = rgb_scr[gi];
+			assign rgb_b[gi] = rgb_scr[gi];
 		end
 	endgenerate
 `else
-	wire [23:0] rgb_a = rgb;
-	wire [23:0] rgb_b = rgb;
+	wire [23:0] rgb_a = rgb_scr;
+	wire [23:0] rgb_b = rgb_scr;
 `endif
 
 	always @(posedge clk or posedge rst_high) begin

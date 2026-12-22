@@ -48,6 +48,9 @@ module atg_dc #(
 	parameter PX_FMT = 0,	/* The parallel output: 0 RGB888 (px_rgb = {r, g, b}), 1 YCbCr 4:2:2 16-bit (px_rgb = {8'd0, C, Y}, the KC705's ADV7511, atg_dc_ycc) */
 	parameter TEST_MODE = 0,	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
 	parameter FIXED_VGA = 0,	/* 1: only 640x480@60, 32 bpp: no mode table, HDR, plane 2, VRR, RGB565 (DVI board) */
+	parameter ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI pixel clock */
+	parameter TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+	parameter HAS_SENSE = 0,	/* 1: external HPD sink sense */
 	parameter I2C_CLK_DIV = 250,
 	parameter [31:0] SCL_TIMEOUT_CYCLES = 32'd2500000	/* 25 ms at 100 MHz (atg_dc_i2c) */
 ) (
@@ -78,6 +81,7 @@ module atg_dc #(
 	output wire ev_hotplug,
 	output wire irq_display,
 	output wire pclk_sel,
+	output wire [31:0] pclk_khz,
 	/* Watermark preemption signals to MC (ws001-p039) */
 	output wire dc_urgent,
 	output wire dc_panic,
@@ -100,13 +104,15 @@ module atg_dc #(
 	output wire px_de,
 	output wire px_hs,
 	output wire px_vs,
-	/* I2C (gclk; open drain through the board's IOBUF) */
+	/* I2C (gclk; open drain through the board's IOBUF) & HPD sense */
 	output wire scl_t,
 	input wire scl_i,
 	output wire sda_t,
-	input wire sda_i
+	input wire sda_i,
+	input wire hpd_i
 );
 	wire enable, test_pattern, blank, dc_reset, dma_idle, dma_done, dma_err;
+	wire scramble_en_g, p_scramble_en;
 	wire [1:0] format;
 	wire [31:0] fb_stride, fb_size, fb_base, fb_base_hi, cursor_base_hi, scan_sum, scan_words;
 	wire cur_imm;
@@ -394,13 +400,15 @@ module atg_dc #(
 	wire [7:0] m_req_tag;
 
 	atg_dc_regs #(.HAS_I2C(HAS_I2C), .HAS_CURSOR(HAS_CURSOR), .MODES((TEST_MODE != 0 || FIXED_VGA != 0) ? 1 : 2),
-		.FIXED_VGA(FIXED_VGA)) regs (
+		.FIXED_VGA(FIXED_VGA), .ARBITRARY_PCLK(ARBITRARY_PCLK), .TMDS_SCRAMBLE(TMDS_SCRAMBLE),
+		.HAS_SENSE(HAS_SENSE)) regs (
 		.clk(clk_g), .rst_n(rst_n_net),
 		.d_we(d_we_b0), .d_idx(d_idx_b0), .d_wdata(d_wdata_b0), .d_wmask(d_wmask_b0), .d_ridx(d_ridx_b0),
 		.d_rdata(regs_rdata),
 		.enable(enable), .test_pattern(test_pattern), .blank(blank), .format(format), .fb_base(fb_base),
 		.fb_base_hi(fb_base_hi), .cursor_base_hi(cursor_base_hi), .cur_imm(cur_imm),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
+		.pclk_khz(pclk_khz), .scramble_en(scramble_en_g),
 		.dc_reset(dc_reset),
 `ifdef SYNTH_ASIC
 		.enable_cur(enable_cur), .enable_dma(enable_dma), .dc_reset_cur(dc_reset_cur), .dc_reset_mode(dc_reset_mode),
@@ -423,14 +431,14 @@ module atg_dc #(
 
 	generate
 	if (FIXED_VGA == 0) begin : g_mode
-		atg_dc_mode #(.TEST_MODE(TEST_MODE)) mode (
+		atg_dc_mode #(.TEST_MODE(TEST_MODE), .HAS_SENSE(HAS_SENSE)) mode (
 `ifdef SYNTH_ASIC
 			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset_mode),
 `else
 			.clk(clk_g), .rst_n(rst_n_net), .dc_reset(dc_reset),
 `endif
 			.d_we(d_we_b1), .d_idx(d_idx_b1), .d_wdata(d_wdata_b1), .d_wmask(d_wmask_b1), .d_ridx(d_ridx_b1),
-			.d_rdata(mode_rdata), .connected(connected), .ev_hotplug(ev_hotplug),
+			.d_rdata(mode_rdata), .hpd_i(hpd_i), .connected(connected), .ev_hotplug(ev_hotplug),
 			.cur_pos(cur_pos), .cur_show(cur_show), .cursor_base(cursor_base)
 		);
 	end else begin : g_mode_fixed
@@ -441,7 +449,7 @@ module atg_dc #(
 		assign ev_hotplug = 1'b0;
 		assign cur_pos = 32'd0;
 		assign cur_show = 1'b0;	/* cursor_base: g_no_cursor (no cursor with FIXED_VGA) */
-		wire unused_mode = &{1'b0, d_we_b1, d_idx_b1, d_wdata_b1, d_wmask_b1, d_ridx_b1};
+		wire unused_mode = &{1'b0, hpd_i, d_we_b1, d_idx_b1, d_wdata_b1, d_wmask_b1, d_ridx_b1};
 	end
 	endgenerate
 
@@ -808,8 +816,13 @@ module atg_dc #(
 		end
 	end
 
-	atg_dc_tmds tmds_enc (
-		.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r), .tmds(tmds)
+	am_sync #(.W(1), .RESET_VALUE(1'b0)) sync_scr_p (
+		.clk(p_clk), .rst_n(p_rst_n), .d(scramble_en_g), .q(p_scramble_en)
+	);
+
+	atg_dc_tmds #(.HAS_SCRAMBLE(TMDS_SCRAMBLE)) tmds_enc (
+		.clk(p_clk), .rst_n(p_rst_n), .rgb(final_rgb_tmds_r), .de(de_tmds_r), .hs(hs_tmds_r), .vs(vs_tmds_r),
+		.scramble_en(p_scramble_en), .tmds(tmds)
 	);
 
 	/* The parallel output (KC705 ADV7511). */

@@ -94,6 +94,7 @@ module atg_top #(
 	parameter HAS_DISP = 0,	/* the display controller atg_dc, a unit of the GPU (KC705): its
 				 * registers in the CP's DISP2 window (0x200), MC client C_DC (not with EXT_CLIENT) */
 `endif
+	parameter NUM_DC = 1,	/* Number of DC instances (1..7) */
 	parameter DC_HAS_I2C = 0,	/* atg_dc's I2C master (the KC705's ADV7511) */
 `ifdef CFG_DC_ENABLE_CURSOR
 	parameter DC_HAS_CURSOR = (`CFG_DC_ENABLE_CURSOR != 0),
@@ -104,6 +105,15 @@ module atg_top #(
 	parameter DC_PX_FMT = 0,	/* atg_dc's parallel output (1: the ADV7511's YCbCr 4:2:2) */
 	parameter DC_TEST_MODE = 0,	/* 1: atg_dc names a simulation's one small mode (the Verilator link) */
 	parameter DC_FIXED_VGA = 0,	/* 1: atg_dc and atg_cp_disp keep only one fixed 640x480@60 32-bpp DVI mode */
+	parameter DC_ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI timings & pixel clocks */
+	parameter DC_TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+	parameter DC_HAS_SENSE = 0,	/* 1: external HPD sink sense */
+	parameter [31:0] DC_PCLK_MIN_KHZ = 32'd25000,
+	parameter [31:0] DC_PCLK_MAX_KHZ = 32'd600000,
+	parameter [15:0] DC_MAX_HACTIVE = 16'd3840,
+	parameter [15:0] DC_MAX_HTOTAL = 16'd4400,
+	parameter [15:0] DC_MAX_VACTIVE = 16'd2160,
+	parameter [15:0] DC_MAX_VTOTAL = 16'd2250,
 	parameter [31:0] DC_VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel clock as reported (the board's real clock) */
 	parameter ROP_STENCIL = 0,
 `ifdef CFG_ROP_MRT_COUNT
@@ -463,18 +473,18 @@ module atg_top #(
 	output wire j_busy,
 	/* The display controller (HAS_DISP): its pixel clock and reset, the
 	 * clock choice, the video outputs (pclk) and the I2C pins (open drain). */
-	input wire pclk,
-	input wire prst_n,
-	output wire pclk_sel,
-	output wire [29:0] tmds,
-	output wire [23:0] px_rgb,
-	output wire px_de,
-	output wire px_hs,
-	output wire px_vs,
-	output wire scl_t,
-	input wire scl_i,
-	output wire sda_t,
-	input wire sda_i
+	input wire [NUM_DC-1:0] pclk,
+	input wire [NUM_DC-1:0] prst_n,
+	output wire [NUM_DC-1:0] pclk_sel,
+	output wire [NUM_DC*30-1:0] tmds,
+	output wire [NUM_DC*24-1:0] px_rgb,
+	output wire [NUM_DC-1:0] px_de,
+	output wire [NUM_DC-1:0] px_hs,
+	output wire [NUM_DC-1:0] px_vs,
+	output wire [NUM_DC-1:0] scl_t,
+	input wire [NUM_DC-1:0] scl_i,
+	output wire [NUM_DC-1:0] sda_t,
+	input wire [NUM_DC-1:0] sda_i
 );
 	wire [3:0] active_mmu_session;	/* forward-declared: the fabric and x_fault_tag connections below use it before the MMU block assigns it */
 	/*
@@ -500,7 +510,7 @@ module atg_top #(
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
-	localparam C_SU = C_EXT + (HAS_EXT ? 1 : 0);	/* SU/trunk base MC client index */
+	localparam C_SU = C_EXT + (HAS_DISP != 0 ? NUM_DC : (EXT_CLIENT != 0 ? 1 : 0));	/* SU/trunk base MC client index */
 	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
 	localparam SU_TRUNKS = (NSU == 0) ? 0 :
 	                       (!SU_NOC_ACTIVE ? (2 * NSU) :
@@ -508,8 +518,11 @@ module atg_top #(
 	localparam ATOM_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam SU_STAT_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam NCLIENT = C_SU + SU_TRUNKS;
+	localparam [NCLIENT-1:0] DC_CLIENT_MASK = (HAS_DISP != 0) ?
+		((((({{(NCLIENT-1){1'b0}}, 1'b1} << NUM_DC) - {{(NCLIENT-1){1'b0}}, 1'b1}) << C_DC))) :
+		{NCLIENT{1'b0}};
 	localparam [NCLIENT-1:0] HIGH = {{(NCLIENT-1){1'b0}}, 1'b1} |
-		({{(NCLIENT-1){1'b0}}, HAS_EXT} << C_EXT);
+		(HAS_DISP != 0 ? DC_CLIENT_MASK : (EXT_CLIENT != 0 ? ({{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT) : {NCLIENT{1'b0}}));
 	localparam UNIT_ADDR_W = (HAS_HW_WALKER != 0) ? VA_BITS : ((PA_BITS < 32) ? 32 : PA_BITS);
 	localparam MC_ADDR_W = PA_BITS;
 	localparam UNIT_LA_W = UNIT_ADDR_W - LINE_SHIFT;
@@ -669,20 +682,23 @@ module atg_top #(
 `endif
 
 	/* The DC (HAS_DISP) and the CP's atg_cp_disp: its register bus, flips and events. */
-	wire dc_vsync, dc_ev_error, dc_ev_hotplug, dc_idle, dc_irq_display;
-	wire cp_dc_d_we;
+	wire [NUM_DC-1:0] dc_vsync, dc_ev_error, dc_ev_hotplug, dc_idle, dc_irq_display;
+	wire [NUM_DC-1:0] cp_dc_d_we;
 	wire [5:0] cp_dc_d_idx;
 	wire [31:0] cp_dc_d_wdata, cp_dc_d_wmask;
-	(* keep = "true" *) reg dc_d_we;
+	(* keep = "true" *) reg [NUM_DC-1:0] dc_d_we;
 	(* keep = "true" *) reg [5:0] dc_d_idx;
 	(* keep = "true" *) reg [31:0] dc_d_wdata, dc_d_wmask;
-	wire cp_dc_flip_valid, cp_dc_flip_plane;
+	wire [NUM_DC-1:0] cp_dc_flip_valid;
+	wire cp_dc_flip_plane;
 	wire [31:0] cp_dc_flip_base;
-	(* keep = "true" *) reg dc_flip_valid, dc_flip_plane;
+	(* keep = "true" *) reg [NUM_DC-1:0] dc_flip_valid;
+	(* keep = "true" *) reg dc_flip_plane;
 	(* keep = "true" *) reg [31:0] dc_flip_base;
 	wire [5:0] dc_d_ridx;
-	wire [31:0] dc_d_rdata, dc_frame_count;
-	wire [1:0] dc_taken, dc_taken_cancel, dc_pending, dc_err;
+	wire [NUM_DC*32-1:0] dc_d_rdata, dc_frame_count;
+	wire [NUM_DC*2-1:0] dc_taken, dc_taken_cancel, dc_pending, dc_err;
+	wire [NUM_DC*3-1:0] cp_dc_ev;
 
 	/*
 	 * Pipeline register isolating CP sequencer from DC register decode (Rule 3).
@@ -703,11 +719,11 @@ module atg_top #(
 	 */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			dc_d_we       <= 1'b0;
+			dc_d_we       <= {NUM_DC{1'b0}};
 			dc_d_idx      <= 6'd0;
 			dc_d_wdata    <= 32'd0;
 			dc_d_wmask    <= 32'd0;
-			dc_flip_valid <= 1'b0;
+			dc_flip_valid <= {NUM_DC{1'b0}};
 			dc_flip_plane <= 1'b0;
 			dc_flip_base  <= 32'd0;
 		end else begin
@@ -721,8 +737,16 @@ module atg_top #(
 		end
 	end
 
-	wire [1:0] cp_seen_dc_pending = dc_pending | (dc_flip_valid ? (dc_flip_plane ? 2'b10 : 2'b01) : 2'b00);
-	wire cp_seen_dc_idle = dc_idle && !dc_d_we && !dc_flip_valid;
+	wire [NUM_DC*2-1:0] cp_seen_dc_pending;
+	wire [NUM_DC-1:0] cp_seen_dc_idle;
+	genvar gcp_dc;
+	generate
+		for (gcp_dc = 0; gcp_dc < NUM_DC; gcp_dc = gcp_dc + 1) begin : g_cp_dc_seen
+			assign cp_seen_dc_pending[gcp_dc*2 +: 2] = dc_pending[gcp_dc*2 +: 2] |
+				(dc_flip_valid[gcp_dc] ? (dc_flip_plane ? 2'b10 : 2'b01) : 2'b00);
+			assign cp_seen_dc_idle[gcp_dc] = dc_idle[gcp_dc] && !dc_d_we[gcp_dc] && !dc_flip_valid[gcp_dc];
+		end
+	endgenerate
 `ifdef SYNTH_KINTEX7
 	assign reg_rdata = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr_q[1];
@@ -817,12 +841,12 @@ module atg_top #(
 	 * (ring, fences, debug port) and the outside client (the DC).
 	 */
 	localparam [NCLIENT-1:0] MC_UNITS = ~({{(NCLIENT-1){1'b0}}, 1'b1} |
-		(HAS_EXT ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT : {NCLIENT{1'b0}}));
+		(HAS_DISP != 0 ? DC_CLIENT_MASK : (EXT_CLIENT != 0 ? ({{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT) : {NCLIENT{1'b0}})));
 	wire mc_unit_idle;
 	/* The MC clients that report their own AXI errors: the CP, the BLT and the DC. */
 	localparam [NCLIENT-1:0] AXE_SELF = {{(NCLIENT-1){1'b0}}, 1'b1} |
 		(HAS_BLT != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << 1 : {NCLIENT{1'b0}}) |
-		(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}});
+		DC_CLIENT_MASK;
 	/* Session protection: the MC's and the CP's sides (atg_cp_prot). */
 	localparam PROT = HAS_PROT != 0 && HAS_CPU != 0 && HAS_HW_WALKER == 0;
 	localparam [NCLIENT-1:0] RMW = HAS_ATOM != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_ATOM :
@@ -971,10 +995,20 @@ module atg_top #(
 			(HAS_BLT != 0), 1'b1}),
 		.HAS_CPU(HAS_CPU),
 		.HAS_DISP(HAS_DISP),
+		.NUM_DC(NUM_DC),
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
 		.DC_HAS_I2C(DC_HAS_I2C),
 		.DC_TEST_MODE(DC_TEST_MODE),
 		.DC_FIXED_VGA(DC_FIXED_VGA),
+		.DC_ARBITRARY_PCLK(DC_ARBITRARY_PCLK),
+		.DC_TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE),
+		.DC_HAS_SENSE(DC_HAS_SENSE),
+		.DC_PCLK_MIN_KHZ(DC_PCLK_MIN_KHZ),
+		.DC_PCLK_MAX_KHZ(DC_PCLK_MAX_KHZ),
+		.DC_MAX_HACTIVE(DC_MAX_HACTIVE),
+		.DC_MAX_HTOTAL(DC_MAX_HTOTAL),
+		.DC_MAX_VACTIVE(DC_MAX_VACTIVE),
+		.DC_MAX_VTOTAL(DC_MAX_VTOTAL),
 		.DC_VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
 		.DC_CLIENT(C_DC8),
 		.HAS_DBG(HAS_JTAG),
@@ -1119,7 +1153,7 @@ module atg_top #(
 		.raw_kick(raw_kick),
 		.inv(cp_inv),
 		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
-		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
+		.vsync(HAS_DISP != 0 ? dc_vsync[0] : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
 		.x_fault_addr(su_fault_addr),
@@ -1183,8 +1217,8 @@ module atg_top #(
 		.flip_plane(cp_dc_flip_plane), .flip_base(cp_dc_flip_base), .taken(dc_taken),
 		.taken_cancel(dc_taken_cancel), .dc_pending(cp_seen_dc_pending), .dc_idle(cp_seen_dc_idle),
 		.frame_count(dc_frame_count), .dc_err(dc_err),
-		.dc_ev({dc_ev_hotplug, dc_ev_error, dc_vsync}),
-		.dc_irq_display(dc_irq_display),
+		.dc_ev(cp_dc_ev),
+		.dc_irq_display(|dc_irq_display),
 		.diag_cp_pc(diag_cp_pc),
 		.diag_cp_status(diag_cp_status),
 		.diag_pipe_fsm(diag_pipe_fsm),
@@ -1281,8 +1315,7 @@ module atg_top #(
 		.HIGH_MASK(HIGH),
 		/* the CP (its debug port) and the DC (scan-out goes on through HALTED, FAULTED
 		 * and RESET; design §18.2) */
-		.QUIESCE_EXEMPT({{(NCLIENT-1){1'b0}}, 1'b1} |
-			(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}})),
+		.QUIESCE_EXEMPT({{(NCLIENT-1){1'b0}}, 1'b1} | DC_CLIENT_MASK),
 		.ROOT_CLIENT(HAS_EXT ? C_EXT : -1),
 		.ROOT_KEEP(HAS_DISP != 0 ? 1 : 0),	/* flush and axi_idle leave the DC alone */
 		.ADDR_W(MC_ADDR_W),
@@ -2172,65 +2205,77 @@ module atg_top #(
 			sa_ctl_data};
 	end
 
-	wire dc_urgent, dc_panic;
+	wire [NUM_DC-1:0] dc_urgent_v, dc_panic_v;
+	wire dc_urgent = |dc_urgent_v;
+	wire dc_panic  = |dc_panic_v;
 
+	genvar gdi;
 	if (HAS_DISP != 0) begin : g_dc
-		/*
-		 * The display controller: board reset only (CTRL.RESET does not
-		 * reset it).  The host reaches its registers only through the CP's
-		 * DISP2 window (atg_cp_disp, HCR 0x200), which also flips its planes
-		 * and takes its events.
-		 */
-		atg_dc #(
-			.ADDR_W(MC_ADDR_W),
-			.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE), .FIXED_VGA(DC_FIXED_VGA),
-			.I2C_CLK_DIV((GCLK_HZ >= 32'd150000000) ? 500 : 250),
-			.SCL_TIMEOUT_CYCLES(DC_SCL_TIMEOUT_CYCLES)
-		) dc (
-			.clk(clk), .rst_n(rst_n), .pclk(pclk), .prst_n(prst_n),
-			.d_we(dc_d_we), .d_idx(dc_d_idx), .d_wdata(dc_d_wdata), .d_wmask(dc_d_wmask),
-			.d_ridx(dc_d_ridx), .d_rdata(dc_d_rdata),
-			.flip_valid(dc_flip_valid), .flip_plane(dc_flip_plane), .flip_base(dc_flip_base),
-			.taken(dc_taken), .taken_cancel(dc_taken_cancel), .pending(dc_pending),
-			.dc_err(dc_err), .idle(dc_idle), .frame_count(dc_frame_count),
-			.ev_vblank(dc_vsync), .ev_error(dc_ev_error), .ev_hotplug(dc_ev_hotplug),
-			.irq_display(dc_irq_display),
-			.pclk_sel(pclk_sel),
-			.dc_urgent(dc_urgent), .dc_panic(dc_panic),
-			.req_valid(c_req_valid[C_DC]), .req_ready(c_req_ready[C_DC]),
-			.req_write(c_req_write[C_DC]), .req_line(c_req_line[C_DC*LA_W +: LA_W]),
-			.req_be(c_req_be[C_DC*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(c_req_wdata[C_DC*LINE_BITS +: LINE_BITS]),
-			.req_tag(c_req_tag[C_DC*8 +: 8]),
-			.rsp_valid(rsp_valid[C_DC]), .rsp_write(rsp_write_v[C_DC]),
-			.rsp_tag(rsp_tag_v[C_DC*8 +: 8]),
-			.rsp_rdata(rsp_rdata_v[C_DC*LINE_BITS +: LINE_BITS]),
-			.rsp_error(rsp_error_v[C_DC]),
-			.tmds(tmds), .px_rgb(px_rgb), .px_de(px_de), .px_hs(px_hs), .px_vs(px_vs),
-			.scl_t(scl_t), .scl_i(scl_i), .sda_t(sda_t), .sda_i(sda_i)
-		);
+		for (gdi = 0; gdi < NUM_DC; gdi = gdi + 1) begin : g_dc_inst
+			localparam integer DC_MC = C_DC + gdi;
+			assign cp_dc_ev[gdi*3 +: 3] = {dc_ev_hotplug[gdi], dc_ev_error[gdi], dc_vsync[gdi]};
+			/*
+			 * The display controller: board reset only (CTRL.RESET does not
+			 * reset it).  The host reaches its registers only through the CP's
+			 * DISP2 window (atg_cp_disp, HCR 0x200), which also flips its planes
+			 * and takes its events.
+			 */
+			atg_dc #(
+				.ADDR_W(MC_ADDR_W),
+				.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+				.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE), .FIXED_VGA(DC_FIXED_VGA),
+				.ARBITRARY_PCLK(DC_ARBITRARY_PCLK), .TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE), .HAS_SENSE(DC_HAS_SENSE),
+				.I2C_CLK_DIV((GCLK_HZ >= 32'd150000000) ? 500 : 250),
+				.SCL_TIMEOUT_CYCLES(DC_SCL_TIMEOUT_CYCLES)
+			) dc (
+				.clk(clk), .rst_n(rst_n), .pclk(pclk[gdi]), .prst_n(prst_n[gdi]),
+				.d_we(dc_d_we[gdi]), .d_idx(dc_d_idx), .d_wdata(dc_d_wdata), .d_wmask(dc_d_wmask),
+				.d_ridx(dc_d_ridx), .d_rdata(dc_d_rdata[gdi*32 +: 32]),
+				.flip_valid(dc_flip_valid[gdi]), .flip_plane(dc_flip_plane), .flip_base(dc_flip_base),
+				.taken(dc_taken[gdi*2 +: 2]), .taken_cancel(dc_taken_cancel[gdi*2 +: 2]),
+				.pending(dc_pending[gdi*2 +: 2]),
+				.dc_err(dc_err[gdi*2 +: 2]), .idle(dc_idle[gdi]), .frame_count(dc_frame_count[gdi*32 +: 32]),
+				.ev_vblank(dc_vsync[gdi]), .ev_error(dc_ev_error[gdi]), .ev_hotplug(dc_ev_hotplug[gdi]),
+				.irq_display(dc_irq_display[gdi]),
+				.pclk_sel(pclk_sel[gdi]), .pclk_khz(),
+				.dc_urgent(dc_urgent_v[gdi]), .dc_panic(dc_panic_v[gdi]),
+				.req_valid(c_req_valid[DC_MC]), .req_ready(c_req_ready[DC_MC]),
+				.req_write(c_req_write[DC_MC]), .req_line(c_req_line[DC_MC*LA_W +: LA_W]),
+				.req_be(c_req_be[DC_MC*LINE_BYTES +: LINE_BYTES]),
+				.req_wdata(c_req_wdata[DC_MC*LINE_BITS +: LINE_BITS]),
+				.req_tag(c_req_tag[DC_MC*8 +: 8]),
+				.rsp_valid(rsp_valid[DC_MC]), .rsp_write(rsp_write_v[DC_MC]),
+				.rsp_tag(rsp_tag_v[DC_MC*8 +: 8]),
+				.rsp_rdata(rsp_rdata_v[DC_MC*LINE_BITS +: LINE_BITS]),
+				.rsp_error(rsp_error_v[DC_MC]),
+				.tmds(tmds[gdi*30 +: 30]), .px_rgb(px_rgb[gdi*24 +: 24]),
+				.px_de(px_de[gdi]), .px_hs(px_hs[gdi]), .px_vs(px_vs[gdi]),
+				.scl_t(scl_t[gdi]), .scl_i(scl_i[gdi]), .sda_t(sda_t[gdi]), .sda_i(sda_i[gdi]),
+				.hpd_i(1'b1)
+			);
+		end
 	end else begin : g_no_dc
-		assign dc_urgent = 1'b0;
-		assign dc_panic = 1'b0;
-		assign dc_vsync = 1'b0;
-		assign dc_ev_error = 1'b0;
-		assign dc_ev_hotplug = 1'b0;
-		assign dc_irq_display = 1'b0;
-		assign dc_idle = 1'b1;
-		assign dc_d_rdata = 32'd0;
-		assign dc_frame_count = 32'd0;
-		assign dc_taken = 2'b00;
-		assign dc_taken_cancel = 2'b00;
-		assign dc_pending = 2'b00;
-		assign pclk_sel = 1'b0;
-		assign tmds = 30'd0;
-		assign px_rgb = 24'd0;
-		assign px_de = 1'b0;
-		assign px_hs = 1'b0;
-		assign px_vs = 1'b0;
-		assign scl_t = 1'b1;
-		assign sda_t = 1'b1;
+		assign cp_dc_ev = {(NUM_DC*3){1'b0}};
+		assign dc_urgent_v = {NUM_DC{1'b0}};
+		assign dc_panic_v = {NUM_DC{1'b0}};
+		assign dc_vsync = {NUM_DC{1'b0}};
+		assign dc_ev_error = {NUM_DC{1'b0}};
+		assign dc_ev_hotplug = {NUM_DC{1'b0}};
+		assign dc_irq_display = {NUM_DC{1'b0}};
+		assign dc_idle = {NUM_DC{1'b1}};
+		assign dc_d_rdata = {(NUM_DC*32){1'b0}};
+		assign dc_frame_count = {(NUM_DC*32){1'b0}};
+		assign dc_taken = {(NUM_DC*2){1'b0}};
+		assign dc_taken_cancel = {(NUM_DC*2){1'b0}};
+		assign dc_pending = {(NUM_DC*2){1'b0}};
+		assign pclk_sel = {NUM_DC{1'b0}};
+		assign tmds = {(NUM_DC*30){1'b0}};
+		assign px_rgb = {(NUM_DC*24){1'b0}};
+		assign px_de = {NUM_DC{1'b0}};
+		assign px_hs = {NUM_DC{1'b0}};
+		assign px_vs = {NUM_DC{1'b0}};
+		assign scl_t = {NUM_DC{1'b1}};
+		assign sda_t = {NUM_DC{1'b1}};
 		wire unused_no_dc = &{1'b0, pclk, prst_n, scl_i, sda_i, dc_d_we, dc_d_idx, dc_d_ridx,
 			dc_d_wdata, dc_d_wmask, dc_flip_valid, dc_flip_plane, dc_flip_base, dc_err};
 	end

@@ -28,7 +28,8 @@
 `default_nettype none
 
 module atg_dc_mode #(
-	parameter TEST_MODE = 0	/* 1: the one small mode of a simulation (above), not a board's */
+	parameter TEST_MODE = 0,	/* 1: the one small mode of a simulation (above), not a board's */
+	parameter HAS_SENSE = 0	/* 1: external HPD sink sense drives CONNECTED */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -40,7 +41,8 @@ module atg_dc_mode #(
 	input wire [31:0] d_wmask,
 	input wire [5:0] d_ridx,
 	output wire [31:0] d_rdata,
-	/* CONNECTED and its event */
+	/* External HPD sense, CONNECTED and its event */
+	input wire hpd_i,
 	output wire connected,
 	 output reg ev_hotplug,
 	/* The cursor's registers (to and from atg_dc_cursor) */
@@ -142,6 +144,19 @@ module atg_dc_mode #(
 	assign cur_pos = {r_pos_hi, r_pos_lo};
 	assign cur_show = r_show;
 
+	wire hpd_sync;
+	generate
+		if (HAS_SENSE != 0) begin : g_hpd_sync
+			am_sync #(.W(1), .RESET_VALUE(1'b1)) u_hpd_sync (
+				.clk(clk), .rst_n(rst_n), .d(hpd_i), .q(hpd_sync)
+			);
+		end else begin : g_no_hpd_sync
+			wire unused_hpd = hpd_i;
+			assign hpd_sync = 1'b1;
+		end
+	endgenerate
+	reg hpd_prev;
+
 	wire [31:0] wbits = d_wdata & d_wmask;
 	wire w_conn = d_we && idx == I_CONNECTED && d_wmask[0];
 	wire w_pos = d_we && (idx == I_CURSOR_POS);
@@ -168,11 +183,16 @@ module atg_dc_mode #(
 		if (mode_rst_lo) begin
 			ev_hotplug <= 1'b0;
 			r_connected <= 1'b1;
+			hpd_prev <= 1'b1;
 			r_mode <= 3'd0;
 			r_show <= 1'b0;
 		end else begin
 			ev_hotplug <= 1'b0;
-			if (dc_reset) begin
+			hpd_prev <= hpd_sync;
+			if (HAS_SENSE != 0) begin
+				r_connected <= hpd_sync;
+				ev_hotplug <= (hpd_sync != hpd_prev) && !dc_reset;
+			end else if (dc_reset) begin
 				r_connected <= 1'b1;
 			end else if (w_conn) begin
 				r_connected <= d_wdata[0];
