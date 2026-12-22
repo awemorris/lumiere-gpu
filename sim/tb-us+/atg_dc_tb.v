@@ -87,7 +87,7 @@ module atg_dc_tb;
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error),
 		.tmds(tmds), .px_rgb(px_rgb), .px_de(px_de), .px_hs(px_hs), .px_vs(px_vs),
-		.scl_t(scl_t), .scl_i(1'b1), .sda_t(sda_t), .sda_i(1'b1)
+		.scl_t(scl_t), .scl_i(1'b1), .sda_t(sda_t), .sda_i(1'b1), .hpd_i(1'b1)
 	);
 
 	amb_mem #(.MEM_WORDS(16384), .ERR_BASE(32'hF000)) mem (

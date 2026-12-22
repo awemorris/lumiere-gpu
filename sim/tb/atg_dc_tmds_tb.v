@@ -27,7 +27,7 @@ module atg_dc_tmds_tb;
 	wire [29:0] tmds;
 
 	atg_dc_tmds dut (.clk(clk), .rst_n(rst_n), .rgb(rgb), .de(de), .hs(hs), .vs(vs),
-		.tmds(tmds));
+		.scramble_en(1'b0), .tmds(tmds));
 
 	integer errors = 0;
 	integer e_enc = 0, e_ctrl = 0;

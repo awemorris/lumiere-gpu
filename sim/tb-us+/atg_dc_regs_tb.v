@@ -78,6 +78,7 @@ module atg_dc_regs_tb;
 		.enable(enable), .test_pattern(test_pattern), .format(format), .fb_base(fb_base),
 		.fb_base_hi(), .cursor_base_hi(), .cur_imm(),
 		.fb_stride(fb_stride), .fb_size(fb_size), .timing(timing), .pclk_sel(pclk_sel),
+		.pclk_khz(), .scramble_en(),
 		.dc_reset(dc_reset),
 		.flip_valid(flip_valid), .flip_base(flip_base),
 		.taken(taken), .taken_cancel(taken_cancel), .pending(pending),

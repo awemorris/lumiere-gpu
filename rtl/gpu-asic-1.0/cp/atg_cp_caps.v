@@ -84,10 +84,20 @@ module atg_cp_caps #(
 	parameter BLT_BLEND = 1,
 	parameter BLT_TILE = 1,
 	parameter HAS_DISP = 0,
+	parameter NUM_DC = 1,
 	parameter DC_HAS_CURSOR = 0,
 	parameter DC_HAS_I2C = 0,
 	parameter DC_TEST_MODE = 0,
 	parameter DC_FIXED_VGA = 0,	/* one fixed 640x480@60 mode (atg_cp_disp) */
+	parameter DC_ARBITRARY_PCLK = 0,
+	parameter DC_TMDS_SCRAMBLE = 0,
+	parameter DC_HAS_SENSE = 0,
+	parameter [31:0] DC_PCLK_MIN_KHZ = 32'd25000,
+	parameter [31:0] DC_PCLK_MAX_KHZ = 32'd600000,
+	parameter [15:0] DC_MAX_HACTIVE = 16'd3840,
+	parameter [15:0] DC_MAX_HTOTAL = 16'd4400,
+	parameter [15:0] DC_MAX_VACTIVE = 16'd2160,
+	parameter [15:0] DC_MAX_VTOTAL = 16'd2250,
 	parameter [31:0] TIMESTAMP_HZ = 32'd0,
 	parameter HAS_TU = 0,
 	parameter TU_BILINEAR = 0,
@@ -448,21 +458,28 @@ module atg_cp_caps #(
 		(HAS_MESH != 0) ? 1'b1 : 1'b0,             /* [1] MESH_SHADER */
 		1'b0                                       /* [0] TASK_SHADER (reserved 0) */
 	};
+	localparam [2:0] EFF_NUM_DC = (NUM_DC >= 1 && NUM_DC <= 7) ? NUM_DC[2:0] : 3'd1;
+	localparam EFF_ARB_PCLK = (DC_FIXED_VGA == 0) && (DC_ARBITRARY_PCLK != 0);
+	localparam EFF_SCRAMBLE = (DC_FIXED_VGA == 0) && (DC_TMDS_SCRAMBLE != 0);
+	localparam EFF_SENSE    = (DC_FIXED_VGA == 0) && (DC_HAS_SENSE != 0);
+
 	localparam [31:0] calc_disp_pclk_info = (HAS_DISP != 0) ? {
 		(DC_TEST_MODE != 0 || DC_FIXED_VGA != 0) ? 8'd1 : 8'd2,	/* [31:24] FIXED_MODE_COUNT */
-		3'd1,                                      /* [23:21] DISPLAY_COUNT */
+		EFF_NUM_DC,                                /* [23:21] DISPLAY_COUNT */
 		(DC_HAS_I2C != 0) ? 1'b1 : 1'b0,           /* [20] HAS_I2C */
-		1'b0,                                      /* [19] HAS_SENSE */
+		EFF_SENSE ? 1'b1 : 1'b0,                   /* [19] HAS_SENSE */
 		(DC_HAS_CURSOR != 0) ? 1'b1 : 1'b0,        /* [18] HAS_CURSOR */
-		1'b0,                                      /* [17] TMDS_SCRAMBLE */
-		1'b0,                                      /* [16] ARBITRARY_PCLK */
+		EFF_SCRAMBLE ? 1'b1 : 1'b0,                /* [17] TMDS_SCRAMBLE */
+		EFF_ARB_PCLK ? 1'b1 : 1'b0,                /* [16] ARBITRARY_PCLK */
 		16'd1000                                   /* [15:0] TOL_PPM */
 	} : 32'd0;
 	/* DC_FIXED_VGA: the one mode's own totals and actives (800x525, 640x480). */
 	localparam [31:0] calc_disp_limits_h = (HAS_DISP == 0) ? 32'd0 :
-		(DC_FIXED_VGA != 0) ? {16'd800, 16'd640} : {16'd2200, 16'd1920};
+		(DC_FIXED_VGA != 0) ? {16'd800, 16'd640} :
+		(EFF_ARB_PCLK ? {DC_MAX_HTOTAL, DC_MAX_HACTIVE} : {16'd2200, 16'd1920});
 	localparam [31:0] calc_disp_limits_v = (HAS_DISP == 0) ? 32'd0 :
-		(DC_FIXED_VGA != 0) ? {16'd525, 16'd480} : {16'd1125, 16'd1080};
+		(DC_FIXED_VGA != 0) ? {16'd525, 16'd480} :
+		(EFF_ARB_PCLK ? {DC_MAX_VTOTAL, DC_MAX_VACTIVE} : {16'd1125, 16'd1080});
 	localparam [31:0] calc_disp_min_h_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
 	localparam [31:0] calc_disp_min_v_blank = (HAS_DISP != 0) ? {8'd0, 8'd1, 8'd1, 8'd1} : 32'd0;
 	localparam [31:0] calc_desc_limits = {
@@ -510,8 +527,8 @@ module atg_cp_caps #(
 		caps_rom[18] = 32'd0;	/* Reserved (0 in GHCI 1.0) */
 		caps_rom[19] = calc_shader_stages;
 		caps_rom[20] = 32'd0;	/* STAGE_LIMITS (GS/Tess unsupported) */
-		caps_rom[21] = 32'd0;	/* DISP_PCLK_MIN_KHZ (ARBITRARY_PCLK == 0) */
-		caps_rom[22] = 32'd0;	/* DISP_PCLK_MAX_KHZ (ARBITRARY_PCLK == 0) */
+		caps_rom[21] = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MIN_KHZ : 32'd0;	/* DISP_PCLK_MIN_KHZ */
+		caps_rom[22] = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MAX_KHZ : 32'd0;	/* DISP_PCLK_MAX_KHZ */
 		caps_rom[23] = calc_disp_pclk_info;
 		caps_rom[24] = calc_disp_limits_h;
 		caps_rom[25] = calc_disp_limits_v;

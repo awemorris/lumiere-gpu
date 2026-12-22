@@ -58,10 +58,20 @@ module atg_cp #(
 	parameter HAS_CPU = 0,	/* atg_cpu takes class V packets */
 	parameter HAS_VSYNC = 0,	/* vsync is connected (CAPS[10], WAIT_VSYNC) */
 	parameter HAS_DISP = 0,	/* a DISP2 display controller (atg_dc in atg_top): CAPS[3], the DISP2 capability, atg_cp_disp */
+	parameter NUM_DC = 1,	/* Number of DC instances (1..7) */
 	parameter DISP_PLANES = 2,	/* its planes: 2 with the cursor plane */
 	parameter DC_HAS_I2C = 0,	/* ADV7511 I2C master present (atg_dc) */
 	parameter DC_TEST_MODE = 0,	/* 1: simulation test mode (1 fixed mode) */
 	parameter DC_FIXED_VGA = 0,	/* 1: one fixed 640x480@60 mode (atg_cp_disp, CAPS) */
+	parameter DC_ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI timings & pixel clocks */
+	parameter DC_TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+	parameter DC_HAS_SENSE = 0,	/* 1: external HPD sink sense */
+	parameter [31:0] DC_PCLK_MIN_KHZ = 32'd25000,
+	parameter [31:0] DC_PCLK_MAX_KHZ = 32'd600000,
+	parameter [15:0] DC_MAX_HACTIVE = 16'd3840,
+	parameter [15:0] DC_MAX_HTOTAL = 16'd4400,
+	parameter [15:0] DC_MAX_VACTIVE = 16'd2160,
+	parameter [15:0] DC_MAX_VTOTAL = 16'd2250,
 	parameter [31:0] DC_VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel clock (DC_FIXED_VGA) */
 	parameter [7:0] DC_CLIENT = 8'hFF,	/* its MC client (refusals are not device faults) */
 	parameter HAS_DBG = 0,	/* a debug bridge outside the host bus (JTAG; the DBG capability) */
@@ -290,22 +300,22 @@ module atg_cp #(
 	output wire desc_inval,
 
 	/* The DISP2 display controller (atg_dc; HAS_DISP), through atg_cp_disp. */
-	output wire d_we,
+	output wire [NUM_DC-1:0] d_we,
 	output wire [5:0] d_idx,
 	output wire [31:0] d_wdata,
 	output wire [31:0] d_wmask,
 	output wire [5:0] d_ridx,
-	input wire [31:0] d_rdata,
-	output wire flip_valid,
+	input wire [NUM_DC*32-1:0] d_rdata,
+	output wire [NUM_DC-1:0] flip_valid,
 	output wire flip_plane,
 	output wire [31:0] flip_base,
-	input wire [1:0] taken,
-	input wire [1:0] taken_cancel,
-	input wire [1:0] dc_pending,
-	input wire dc_idle,
-	input wire [31:0] frame_count,
-	output wire [1:0] dc_err,
-	input wire [2:0] dc_ev,	/* one-cycle pulses: [0] VBLANK, [1] DISP_ERROR, [2] HOTPLUG */
+	input wire [NUM_DC*2-1:0] taken,
+	input wire [NUM_DC*2-1:0] taken_cancel,
+	input wire [NUM_DC*2-1:0] dc_pending,
+	input wire [NUM_DC-1:0] dc_idle,
+	input wire [NUM_DC*32-1:0] frame_count,
+	output wire [NUM_DC*2-1:0] dc_err,
+	input wire [NUM_DC*3-1:0] dc_ev,	/* one-cycle pulses: [0] VBLANK, [1] DISP_ERROR, [2] HOTPLUG */
 	input wire dc_irq_display,
 	/* Firmware sub-bus (for CAPS read interface) */
 	input wire sb_we,
@@ -1205,10 +1215,20 @@ module atg_cp #(
 		.BLT_BLEND(BLT_BLEND),
 		.BLT_TILE(BLT_TILE),
 		.HAS_DISP(HAS_DISP),
+		.NUM_DC(NUM_DC),
 		.DC_HAS_CURSOR(DISP_PLANES > 1),
 		.DC_HAS_I2C(DC_HAS_I2C),
 		.DC_TEST_MODE(DC_TEST_MODE),
 		.DC_FIXED_VGA(DC_FIXED_VGA),
+		.DC_ARBITRARY_PCLK(DC_ARBITRARY_PCLK),
+		.DC_TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE),
+		.DC_HAS_SENSE(DC_HAS_SENSE),
+		.DC_PCLK_MIN_KHZ(DC_PCLK_MIN_KHZ),
+		.DC_PCLK_MAX_KHZ(DC_PCLK_MAX_KHZ),
+		.DC_MAX_HACTIVE(DC_MAX_HACTIVE),
+		.DC_MAX_HTOTAL(DC_MAX_HTOTAL),
+		.DC_MAX_VACTIVE(DC_MAX_VACTIVE),
+		.DC_MAX_VTOTAL(DC_MAX_VTOTAL),
 		.HAS_TU(HAS_TU),
 		.TU_BILINEAR(TU_BILINEAR),
 		.HAS_FFILT(HAS_FFILT),
@@ -3009,6 +3029,7 @@ module atg_cp #(
 	if (HAS_DISP != 0) begin : g_disp
 		atg_cp_disp #(
 			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.NUM_DC(NUM_DC),
 			.NPLANES(DISP_PLANES),
 			.HAS_CURSOR(DISP_PLANES > 1),
 			.HAS_I2C(DC_HAS_I2C),
@@ -3017,6 +3038,11 @@ module atg_cp #(
 			.HAS_FMT_RGB565(HAS_FMT_RGB565),
 			.DC_TEST_MODE(DC_TEST_MODE),
 			.FIXED_VGA(DC_FIXED_VGA), .VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
+			.ARBITRARY_PCLK(DC_ARBITRARY_PCLK), .TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE),
+			.HAS_SENSE(DC_HAS_SENSE),
+			.PCLK_MIN_KHZ(DC_PCLK_MIN_KHZ), .PCLK_MAX_KHZ(DC_PCLK_MAX_KHZ),
+			.MAX_HACTIVE(DC_MAX_HACTIVE), .MAX_HTOTAL(DC_MAX_HTOTAL),
+			.MAX_VACTIVE(DC_MAX_VACTIVE), .MAX_VTOTAL(DC_MAX_VTOTAL),
 			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
 			.HOST_LIMIT(HOST_LIMIT)
 		) u_disp (
@@ -3067,15 +3093,15 @@ module atg_cp #(
 		assign s_disp_pkt_absent = 1'b0;
 		assign s_ev_flip = 1'b0;
 		assign s_disp_irq = 1'b0;
-		assign d_we = 1'b0;
+		assign d_we = {NUM_DC{1'b0}};
 		assign d_idx = 6'd0;
 		assign d_wdata = 32'd0;
 		assign d_wmask = 32'd0;
 		assign d_ridx = 6'd0;
-		assign flip_valid = 1'b0;
+		assign flip_valid = {NUM_DC{1'b0}};
 		assign flip_plane = 1'b0;
 		assign flip_base = 32'd0;
-		assign dc_err = 2'b00;
+		assign dc_err = {(NUM_DC*2){1'b0}};
 		assign s_i_req_valid[3] = 1'b0;
 		assign s_i_req_write[3] = 1'b0;
 		assign s_i_req_line[3*SLA_W +: SLA_W] = {SLA_W{1'b0}};

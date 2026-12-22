@@ -48,14 +48,14 @@ module atg_dc_mode_tb;
 	atg_dc_mode dut (
 		.clk(clk), .rst_n(rst_n), .dc_reset(dc_reset),
 		.d_we(d_we), .d_idx(d_idx), .d_wdata(d_wdata), .d_wmask(d_wmask), .d_ridx(d_ridx),
-		.d_rdata(d_rdata), .connected(connected), .ev_hotplug(ev_hotplug),
+		.d_rdata(d_rdata), .hpd_i(1'b1), .connected(connected), .ev_hotplug(ev_hotplug),
 		.cur_pos(cur_pos), .cur_show(cur_show), .cursor_base(32'h3000_0040)
 	);
 
 	atg_dc_mode #(.TEST_MODE(1)) tdut (
 		.clk(clk), .rst_n(rst_n), .dc_reset(dc_reset),
 		.d_we(d_we), .d_idx(d_idx), .d_wdata(d_wdata), .d_wmask(d_wmask), .d_ridx(d_ridx),
-		.d_rdata(t_rdata), .connected(t_connected), .ev_hotplug(t_ev_hotplug),
+		.d_rdata(t_rdata), .hpd_i(1'b1), .connected(t_connected), .ev_hotplug(t_ev_hotplug),
 		.cur_pos(t_cur_pos), .cur_show(t_cur_show), .cursor_base(32'h3000_0040)
 	);
 

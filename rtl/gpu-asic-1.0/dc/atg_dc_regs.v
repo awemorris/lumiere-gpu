@@ -42,7 +42,10 @@ module atg_dc_regs #(
 	parameter HAS_I2C = 0,	/* ADV7511 I2C master present (KC705, DC_CAPS[2]) */
 	parameter HAS_CURSOR = 0,	/* the cursor plane (DC_CAPS[8]) */
 	parameter MODES = 2,	/* the modes of atg_dc_mode's table (DC_CAPS[11:9]) */
-	parameter FIXED_VGA = 0	/* 1: the timing, FB_SIZE and PCLK_SEL are the 640x480@60 constants; no HDR, VRR, plane 2 */
+	parameter FIXED_VGA = 0,	/* 1: the timing, FB_SIZE and PCLK_SEL are the 640x480@60 constants; no HDR, VRR, plane 2 */
+	parameter ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI pixel clock (I_PCLK_KHZ) */
+	parameter TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+	parameter HAS_SENSE = 0		/* 1: external HPD sink sense */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -66,6 +69,8 @@ module atg_dc_regs #(
 	output wire [31:0] fb_size,
 	output wire [287:0] timing,
 	output wire pclk_sel,
+	output wire [31:0] pclk_khz,
+	output wire scramble_en,
 	output wire dc_reset,
 	output reg enable_cur,
 	output reg enable_dma,
@@ -177,6 +182,7 @@ module atg_dc_regs #(
 	localparam [5:0] I_STG_BASE_HI = 6'h03;
 	localparam [5:0] I_STG_STRIDE  = 6'h17;
 	localparam [5:0] I_STG_META    = 6'h1E;
+	localparam [5:0] I_PCLK_KHZ    = 6'h1F;	/* 0x7C: requested pixel clock in kHz */
 
 	/* FIXED_VGA: the one mode's timing words (H_ACTIVE, H_FP, H_SYNC, H_BP,
 	 * V_ACTIVE, V_FP, V_SYNC, V_BP, SYNC_POL: both syncs active low) and
@@ -314,7 +320,11 @@ module atg_dc_regs #(
 	assign cur_imm = stg_imm;
 	assign fb_stride = r_stride;
 	assign fb_size = (FIXED_VGA != 0) ? FX_SIZE : r_size;
+	reg [31:0] r_pclk_khz;
 	assign pclk_sel = (FIXED_VGA != 0) ? 1'b0 : r_pclk_sel[0];
+	assign pclk_khz = (FIXED_VGA != 0) ? 32'd25200 : r_pclk_khz;
+	assign scramble_en = (FIXED_VGA == 0) && (TMDS_SCRAMBLE != 0) && (r_pclk_khz > 32'd340000);
+	wire unused_arb_pclk = (ARBITRARY_PCLK != 0) || (HAS_SENSE != 0);
 	wire [31:0] wbits_ctl = d_wdata_b0 & d_wmask_b0;
 	wire [31:0] wbits_cfg = d_wdata_b1 & d_wmask_b1;
 	wire [31:0] wbits_ext = d_wdata_b2 & d_wmask_b2;
@@ -430,7 +440,7 @@ module atg_dc_regs #(
 	endgenerate
 	wire [3:2] idx_bo_unused;
 	wire w_quasi = w_timing || (d_we_cfg && (idx_cfg == I_FB_STRIDE || idx_cfg == I_FB_SIZE ||
-		idx_cfg == I_PCLK_SEL));
+		idx_cfg == I_PCLK_SEL || idx_cfg == I_PCLK_KHZ));
 	/* A FORMAT change that keeps ENABLE 1 is refused (the rest of CTRL is taken). */
 	wire fmt_bad = w_ctrl && r_enable && !(d_wmask[GHCI_DC_CTRL_ENABLE] && !d_wdata[GHCI_DC_CTRL_ENABLE]) &&
 		((d_wmask[GHCI_DC_CTRL_FORMAT] && (d_wdata[GHCI_DC_CTRL_FORMAT] != r_format[0])) ||
@@ -902,6 +912,7 @@ module atg_dc_regs #(
 			r_size_lo            <= 16'd0;
 			r_size_hi            <= 16'd0;
 			r_pclk_sel           <= 4'd0;
+			r_pclk_khz           <= 32'd25200;
 			r_plane2_base_lo     <= 16'd0;
 			r_plane2_base_hi     <= 16'd0;
 			r_plane2_pos_lo      <= 16'd0;
@@ -983,6 +994,12 @@ module atg_dc_regs #(
 			end
 			if (!r_enable_rd && d_we && d_idx == I_PCLK_SEL && wm_b0)
 				r_pclk_sel <= (r_pclk_sel & ~d_wmask[3:0]) | wbits_cfg_a[3:0];
+			if (!r_enable_rd && d_we && d_idx == I_PCLK_KHZ) begin
+				if (wm_b0) r_pclk_khz[7:0]   <= (r_pclk_khz[7:0]   & ~d_wmask[7:0])   | wbits_cfg_a[7:0];
+				if (wm_b1) r_pclk_khz[15:8]  <= (r_pclk_khz[15:8]  & ~d_wmask[15:8])  | wbits_cfg_a[15:8];
+				if (wm_b2) r_pclk_khz[23:16] <= (r_pclk_khz[23:16] & ~d_wmask[23:16]) | wbits_cfg_a[23:16];
+				if (wm_b3) r_pclk_khz[31:24] <= (r_pclk_khz[31:24] & ~d_wmask[31:24]) | wbits_cfg_a[31:24];
+			end
 		end
 	end
 
@@ -1075,6 +1092,7 @@ module atg_dc_regs #(
 		I_TIMING_8:        rdata_b0_m1 = timing_lo[16*8 +: 8];
 		I_FRAME_COUNT:     rdata_b0_m1 = r_frame_count_lo[7:0];
 		I_PCLK_SEL:        rdata_b0_m1 = {4'd0, r_pclk_sel};
+		I_PCLK_KHZ:        rdata_b0_m1 = pclk_khz[7:0];
 		I_I2C_0, I_I2C_1, I_I2C_2:
 		                   rdata_b0_m1 = (HAS_I2C != 0) ? i2c_rdata[7:0] : 8'd0;
 		I_SCAN_SUM:        rdata_b0_m1 = scan_sum[7:0];
@@ -1146,6 +1164,7 @@ module atg_dc_regs #(
 		I_TIMING_8:        rdata_b1_m1 = timing_lo[16*8 + 8 +: 8];
 		I_FRAME_COUNT:     rdata_b1_m1 = r_frame_count_lo[15:8];
 		I_PCLK_SEL:        rdata_b1_m1 = 8'd0;
+		I_PCLK_KHZ:        rdata_b1_m1 = pclk_khz[15:8];
 		I_I2C_0, I_I2C_1, I_I2C_2:
 		                   rdata_b1_m1 = (HAS_I2C != 0) ? i2c_rdata[15:8] : 8'd0;
 		I_SCAN_SUM:        rdata_b1_m1 = scan_sum[15:8];
@@ -1218,6 +1237,7 @@ module atg_dc_regs #(
 		I_TIMING_8:        rdata_b2_m1 = timing_hi[16*8 +: 8];
 		I_FRAME_COUNT:     rdata_b2_m1 = r_frame_count_hi[7:0];
 		I_PCLK_SEL:        rdata_b2_m1 = 8'd0;
+		I_PCLK_KHZ:        rdata_b2_m1 = pclk_khz[23:16];
 		I_I2C_0, I_I2C_1, I_I2C_2:
 		                   rdata_b2_m1 = (HAS_I2C != 0) ? i2c_rdata[23:16] : 8'd0;
 		I_SCAN_SUM:        rdata_b2_m1 = scan_sum[23:16];
@@ -1290,6 +1310,7 @@ module atg_dc_regs #(
 		I_TIMING_8:        rdata_b3_m1 = timing_hi[16*8 + 8 +: 8];
 		I_FRAME_COUNT:     rdata_b3_m1 = r_frame_count_hi[15:8];
 		I_PCLK_SEL:        rdata_b3_m1 = 8'd0;
+		I_PCLK_KHZ:        rdata_b3_m1 = pclk_khz[31:24];
 		I_I2C_0, I_I2C_1, I_I2C_2:
 		                   rdata_b3_m1 = (HAS_I2C != 0) ? i2c_rdata[31:24] : 8'd0;
 		I_SCAN_SUM:        rdata_b3_m1 = scan_sum[31:24];
