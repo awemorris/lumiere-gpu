@@ -58,7 +58,11 @@ FAMILY ?= kintex7
 BUILD := build
 OXC := $(BUILD)/openxc7/$(TOP)
 CHIPDB := $(BUILD)/openxc7/chipdb/$(DIE).bin
-RTL := $(sort $(shell find rtl -name '*.v' | grep -v 'rtl/bsp/xilinx7'))
+GPU_RTL_DIR ?= rtl/gpu
+export GPU_RTL_DIR
+SIM_TB_DIR ?= $(if $(filter rtl/gpu-us+,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
+export SIM_TB_DIR
+RTL := $(sort $(shell find rtl/bsp rtl/library $(GPU_RTL_DIR) -name '*.v' | grep -v 'rtl/bsp/xilinx7'))
 BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v))
 XDC := boards/$(BOARD)/$(TOP).xdc
 FW_IMAGES := $(wildcard fw/cp/images/*.hex)
@@ -461,7 +465,7 @@ check: lint sim verilator
 $(OXC)/$(TOP).json: $(RTL) $(BOARD_SRC) $(FW_IMAGES) include/atg_config.vh
 	mkdir -p $(OXC)
 	cp $(FW_IMAGES) $(OXC)/
-	cd $(OXC) && yosys -q -l yosys.log -p "read_verilog -I$(CURDIR)/include \
+	cd $(OXC) && yosys -q -l yosys.log -p "read_verilog -I$(CURDIR)/$(GPU_RTL_DIR)/rop -I$(CURDIR)/include \
 		$(addprefix $(CURDIR)/,$(RTL) $(BOARD_SRC)); \
 		synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); write_json $(TOP).json"
 
@@ -478,7 +482,7 @@ CORE := $(BUILD)/openxc7/core
 oxc-core: $(RTL) $(FW_IMAGES) include/atg_config.vh
 	mkdir -p $(CORE)
 	cp $(FW_IMAGES) $(CORE)/
-	cd $(CORE) && yosys -q -l yosys.log -p "read_verilog -I$(CURDIR)/include \
+	cd $(CORE) && yosys -q -l yosys.log -p "read_verilog -I$(CURDIR)/$(GPU_RTL_DIR)/rop -I$(CURDIR)/include \
 		$(addprefix $(CURDIR)/,$(RTL)); chparam $(CORE_PARAMS) atg_top; \
 		synth_xilinx -flatten -abc9 -arch xc7 -top atg_top; tee -o stat.txt stat"
 	@grep -E 'LUT|FD|CARRY|RAMB|DSP' $(CORE)/stat.txt || true

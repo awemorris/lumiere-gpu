@@ -85,9 +85,14 @@ proc rtl_files {dir} {
 	return [lsort $files]
 }
 
+set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu"]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
-	read_verilog [concat [rtl_files [file join $root rtl]] [list [file join $topdir $top.v]] \
+	read_verilog [concat \
+		[rtl_files [file join $root rtl bsp]] \
+		[rtl_files [file join $root rtl library]] \
+		[rtl_files [file join $root $gpu_rtl_dir]] \
+		[list [file join $topdir $top.v]] \
 		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
 	read_xdc [file join $topdir $top.xdc]
 	# The config's `define CFG_NAME lines choose the board's optional parts:
@@ -219,7 +224,7 @@ if {$from_synth ne ""} {
 	} elseif {[string match "*ku*" $part] || [string match "*xcku5p*" $topdir]} {
 		set synth_define "SYNTH_KINTEX_ULTRASCALE"
 	}
-	set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define -include_dirs [list [file join $root include]]]
+	set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define -include_dirs [list [file join $root $gpu_rtl_dir rop] [file join $root include]]]
 	if {[info exists ::env(VIVADO_SYNTH_DIRECTIVE)] && $::env(VIVADO_SYNTH_DIRECTIVE) ne ""} {
 		lappend synth_cmd -directive $::env(VIVADO_SYNTH_DIRECTIVE)
 	}

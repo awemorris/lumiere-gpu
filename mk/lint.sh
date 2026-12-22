@@ -12,13 +12,14 @@ cd "$root" || exit 1
 LC_ALL=C
 export LC_ALL
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
-srcs=$(find rtl -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+srcs=$(find rtl/bsp rtl/library "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
 fail=0
 run() {
 	name=$1
 	shift
 	# SYNCASYNCNET disabled: am_* wrappers use sync reset while main design uses async reset per policy
-	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -Iinclude $srcs "$@" 2>&1); then
+	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs "$@" 2>&1); then
 		sync
 		echo "lint: $name clean"
 	else

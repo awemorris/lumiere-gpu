@@ -62,7 +62,14 @@ cd "$root" || exit 1
 out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
-all=$(ls sim/tb/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu}
+if [ -z "${SIM_TB_DIR:-}" ]; then
+	case "$GPU_RTL_DIR" in
+		rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
+		*) SIM_TB_DIR=sim/tb ;;
+	esac
+fi
+all=$(ls "$SIM_TB_DIR"/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
 LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
@@ -80,7 +87,7 @@ elif [ $# -eq 0 ]; then
 		esac
 	done)
 fi
-rtl=$(find rtl sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort)
+rtl=$(find rtl/bsp rtl/library "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort)
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}
@@ -112,12 +119,12 @@ for ent in "$@"; do
 		done
 		log=$out/$name.${tag:-quick}.log
 	fi
-	tb=sim/tb/${name}_tb.v
+	tb=$SIM_TB_DIR/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
 	t0=$(date +%s)
 	extra=$(sed -n 's/^ \* sim-sources: //p' "$tb")
 	vvp_bin="$out/$name${tag:+.$tag}.vvp"
-	if ! iverilog -g2005 -Wall -Wno-timescale -Iinclude -Isim/tb $defines -s "${name}_tb" \
+	if ! iverilog -g2005 -Wall -Wno-timescale -I"$GPU_RTL_DIR/rop" -Iinclude -I"$SIM_TB_DIR" $defines -s "${name}_tb" \
 		-o "$vvp_bin" "$tb" $rtl $extra 2>"$out/$name.build"; then
 		sync
 		cat "$out/$name.build" >&2
