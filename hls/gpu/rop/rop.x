@@ -1,22 +1,145 @@
-// Lumiere GPU - Raster Operations (ROP) Functional & Pipeline Model
-// Models rtl/gpu/rop/atg_rop_dtest.v, atg_rop_ds.v, atg_rop_blend.v, atg_rop.v.
-// Reference: spec/gpu/rop/atg_rop_dtest.md, atg_rop_ds.md, atg_rop_blend.md
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Raster Operations (ROP) Functional & Pipeline Model
 
 import common.gpu_types;
 import common.fp_lib;
 
 // ============================================================================
-// Stencil Ops (VkStencilOp, spec/gpu/rop/atg_rop_dtest.md)
+// Constants
 // ============================================================================
-pub const STENCIL_KEEP: u3 = u3:0;
-pub const STENCIL_ZERO: u3 = u3:1;
-pub const STENCIL_REPLACE: u3 = u3:2;
-pub const STENCIL_INCR: u3 = u3:3;
-pub const STENCIL_DECR: u3 = u3:4;
-pub const STENCIL_INVERT: u3 = u3:5;
-pub const STENCIL_INCR_WRAP: u3 = u3:6;
-pub const STENCIL_DECR_WRAP: u3 = u3:7;
 
+//
+// Stencil Ops (VkStencilOp, spec/gpu/rop/atg_rop_dtest.md)
+//
+
+pub const STENCIL_KEEP: u3 = u3:0;          // Keep existing stencil value
+pub const STENCIL_ZERO: u3 = u3:1;          // Set stencil value to 0
+pub const STENCIL_REPLACE: u3 = u3:2;       // Replace with stencil reference
+pub const STENCIL_INCR: u3 = u3:3;          // Saturating increment (clamp 255)
+pub const STENCIL_DECR: u3 = u3:4;          // Saturating decrement (clamp 0)
+pub const STENCIL_INVERT: u3 = u3:5;        // Bitwise invert stencil value
+pub const STENCIL_INCR_WRAP: u3 = u3:6;     // Wrapping 8-bit increment
+pub const STENCIL_DECR_WRAP: u3 = u3:7;     // Wrapping 8-bit decrement
+
+//
+// Alpha Blend Factors (VkBlendFactor, spec/gpu/rop/atg_rop_blend.md)
+//
+
+pub const BLEND_FACTOR_ZERO: u5 = u5:0;                     // 0
+pub const BLEND_FACTOR_ONE: u5 = u5:1;                      // 1
+pub const BLEND_FACTOR_SRC_COLOR: u5 = u5:2;                // src.rgb
+pub const BLEND_FACTOR_ONE_MINUS_SRC_COLOR: u5 = u5:3;      // 1 - src.rgb
+pub const BLEND_FACTOR_DST_COLOR: u5 = u5:4;                // dst.rgb
+pub const BLEND_FACTOR_ONE_MINUS_DST_COLOR: u5 = u5:5;      // 1 - dst.rgb
+pub const BLEND_FACTOR_SRC_ALPHA: u5 = u5:6;                // src.a
+pub const BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: u5 = u5:7;      // 1 - src.a
+pub const BLEND_FACTOR_DST_ALPHA: u5 = u5:8;                // dst.a
+pub const BLEND_FACTOR_ONE_MINUS_DST_ALPHA: u5 = u5:9;      // 1 - dst.a
+pub const BLEND_FACTOR_CONSTANT_COLOR: u5 = u5:10;          // const.rgb
+pub const BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR: u5 = u5:11;// 1 - const.rgb
+pub const BLEND_FACTOR_CONSTANT_ALPHA: u5 = u5:12;          // const.a
+pub const BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA: u5 = u5:13;// 1 - const.a
+pub const BLEND_FACTOR_SRC_ALPHA_SATURATE: u5 = u5:14;      // min(src.a, 1 - dst.a) for RGB, 1 for A
+pub const BLEND_FACTOR_SRC1_COLOR: u5 = u5:15;              // src1.rgb (dual-source)
+pub const BLEND_FACTOR_ONE_MINUS_SRC1_COLOR: u5 = u5:16;    // 1 - src1.rgb
+pub const BLEND_FACTOR_SRC1_ALPHA: u5 = u5:17;              // src1.a (dual-source)
+pub const BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA: u5 = u5:18;    // 1 - src1.a
+
+//
+// Alpha Blend Equations (VkBlendOp)
+//
+
+pub const BLEND_OP_ADD: u3 = u3:0;              // src * sf + dst * df
+pub const BLEND_OP_SUBTRACT: u3 = u3:1;         // src * sf - dst * df
+pub const BLEND_OP_REVERSE_SUBTRACT: u3 = u3:2; // dst * df - src * sf
+pub const BLEND_OP_MIN: u3 = u3:3;              // min(src, dst)
+pub const BLEND_OP_MAX: u3 = u3:4;              // max(src, dst)
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Depth / Stencil & Alpha Blend Configuration Structures
+//
+
+// Depth and stencil test/update configuration.
+pub struct RopDepthStencilCfg {
+    depth_test_en: bool,                // Enable depth comparison
+    depth_write_en: bool,               // Enable depth buffer write on pass
+    depth_cmp_op: u3,                   // Depth compare op (gpu_types::CMP_*)
+    stencil_test_en: bool,              // Enable stencil test and update
+    stencil_cmp_op: u3,                 // Stencil compare op (gpu_types::CMP_*)
+    stencil_ref: u8,                    // Stencil reference value
+    stencil_cmp_mask: u8,               // Stencil compare mask
+    stencil_write_mask: u8,             // Stencil write mask
+    stencil_fail_op: u3,                // Op when stencil test fails
+    stencil_pass_op: u3,                // Op when stencil and depth both pass
+    stencil_zfail_op: u3,               // Op when stencil passes but depth fails
+}
+
+// Result of per-pixel depth and stencil evaluation.
+pub struct RopDsResult {
+    pass: bool,                         // True if both stencil and depth tests pass
+    new_depth: u32,                     // Resulting depth value (FP32)
+    new_stencil: u8,                    // Resulting 8-bit stencil value
+    depth_written: bool,                // True if depth buffer was updated
+    stencil_written: bool,              // True if stencil value changed
+}
+
+// Per-channel alpha blend and color write-mask configuration.
+pub struct RopBlendCfg {
+    enable: bool,                       // Enable alpha blending (false = bypass src)
+    src_color_factor: u5,               // RGB source blend factor (BLEND_FACTOR_*)
+    dst_color_factor: u5,               // RGB destination blend factor (BLEND_FACTOR_*)
+    color_op: u3,                       // RGB blend equation (BLEND_OP_*)
+    src_alpha_factor: u5,               // Alpha source blend factor (BLEND_FACTOR_*)
+    dst_alpha_factor: u5,               // Alpha destination blend factor (BLEND_FACTOR_*)
+    alpha_op: u3,                       // Alpha blend equation (BLEND_OP_*)
+    blend_const: gpu_types::RgbaU8,     // Constant blend color (UNORM8)
+    write_mask: u4,                     // Channel write mask: [0]=R, [1]=G, [2]=B, [3]=A
+}
+
+//
+// ROP Pipeline Transaction & Tile State Structures
+//
+
+// Fragment input packet sent to RopPipeProc.
+pub struct RopFragReq {
+    pixel_idx: u4,                      // Target pixel index within 16-pixel tile
+    frag_color: gpu_types::RgbaF32,     // Fragment source color 0 (FP32)
+    frag_src1: gpu_types::RgbaF32,      // Fragment source color 1 for dual-source blend
+    frag_z_fp32: u32,                   // Fragment depth (FP32)
+    ds_cfg: RopDepthStencilCfg,         // Depth/stencil configuration
+    blend_cfg: RopBlendCfg,             // Alpha blend configuration
+}
+
+// Fragment output packet emitted by RopPipeProc.
+pub struct RopFragRsp {
+    ds_pass: bool,                      // True if depth/stencil test passed
+    color_out: gpu_types::RgbaU8,       // Resulting color buffer value (UNORM8)
+    depth_out: u32,                     // Resulting depth buffer value (FP32)
+    stencil_out: u8,                    // Resulting stencil buffer value
+}
+
+// On-chip 16-pixel tile buffers maintained by RopPipeProc.
+pub struct RopTileState {
+    color_buf: gpu_types::RgbaU8[16],   // 16-pixel UNORM8 color buffer
+    depth_buf: u32[16],                 // 16-pixel FP32 depth buffer
+    stencil_buf: u8[16],                // 16-pixel 8-bit stencil buffer
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// Depth & Stencil Test (atg_rop_dtest, atg_rop_ds)
+//
+
+// Apply a VkStencilOp to the stored stencil value using s_ref.
 pub fn rop_stencil_op(op: u3, s_val: u8, s_ref: u8) -> u8 {
     match op {
         STENCIL_KEEP => s_val,
@@ -31,29 +154,7 @@ pub fn rop_stencil_op(op: u3, s_val: u8, s_ref: u8) -> u8 {
     }
 }
 
-pub struct RopDepthStencilCfg {
-    depth_test_en: bool,
-    depth_write_en: bool,
-    depth_cmp_op: u3,
-    stencil_test_en: bool,
-    stencil_cmp_op: u3,
-    stencil_ref: u8,
-    stencil_cmp_mask: u8,
-    stencil_write_mask: u8,
-    stencil_fail_op: u3,
-    stencil_pass_op: u3,
-    stencil_zfail_op: u3,
-}
-
-pub struct RopDsResult {
-    pass: bool,
-    new_depth: u32,
-    new_stencil: u8,
-    depth_written: bool,
-    stencil_written: bool,
-}
-
-// Per-pixel depth & stencil test + update (D32F depth + S8 stencil)
+// Evaluate per-pixel D32F depth and S8 stencil tests and compute updated values.
 pub fn rop_eval_depth_stencil(
     cfg: RopDepthStencilCfg,
     frag_z_fp32: u32,
@@ -114,54 +215,18 @@ pub fn rop_eval_depth_stencil(
     }
 }
 
-// ============================================================================
-// Alpha Blend Factors & Equations (VkBlendFactor / VkBlendOp)
-// ============================================================================
-pub const BLEND_FACTOR_ZERO: u5 = u5:0;
-pub const BLEND_FACTOR_ONE: u5 = u5:1;
-pub const BLEND_FACTOR_SRC_COLOR: u5 = u5:2;
-pub const BLEND_FACTOR_ONE_MINUS_SRC_COLOR: u5 = u5:3;
-pub const BLEND_FACTOR_DST_COLOR: u5 = u5:4;
-pub const BLEND_FACTOR_ONE_MINUS_DST_COLOR: u5 = u5:5;
-pub const BLEND_FACTOR_SRC_ALPHA: u5 = u5:6;
-pub const BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: u5 = u5:7;
-pub const BLEND_FACTOR_DST_ALPHA: u5 = u5:8;
-pub const BLEND_FACTOR_ONE_MINUS_DST_ALPHA: u5 = u5:9;
-pub const BLEND_FACTOR_CONSTANT_COLOR: u5 = u5:10;
-pub const BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR: u5 = u5:11;
-pub const BLEND_FACTOR_CONSTANT_ALPHA: u5 = u5:12;
-pub const BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA: u5 = u5:13;
-pub const BLEND_FACTOR_SRC_ALPHA_SATURATE: u5 = u5:14;
-pub const BLEND_FACTOR_SRC1_COLOR: u5 = u5:15;
-pub const BLEND_FACTOR_ONE_MINUS_SRC1_COLOR: u5 = u5:16;
-pub const BLEND_FACTOR_SRC1_ALPHA: u5 = u5:17;
-pub const BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA: u5 = u5:18;
+//
+// Alpha Blending (atg_rop_blend)
+//
 
-pub const BLEND_OP_ADD: u3 = u3:0;
-pub const BLEND_OP_SUBTRACT: u3 = u3:1;
-pub const BLEND_OP_REVERSE_SUBTRACT: u3 = u3:2;
-pub const BLEND_OP_MIN: u3 = u3:3;
-pub const BLEND_OP_MAX: u3 = u3:4;
-
-pub struct RopBlendCfg {
-    enable: bool,
-    src_color_factor: u5,
-    dst_color_factor: u5,
-    color_op: u3,
-    src_alpha_factor: u5,
-    dst_alpha_factor: u5,
-    alpha_op: u3,
-    blend_const: gpu_types::RgbaU8,
-    write_mask: u4, // [0]=R, [1]=G, [2]=B, [3]=A
-}
-
-// Round(x / 255) for x in [0, 65025] (atg_rop_div255)
+// Compute round(x / 255) for x in [0, 65025] (atg_rop_div255).
 pub fn rop_div255(x: u16) -> u8 {
     let t = (x as u32) + u32:128;
     let q = (t + (t >> u32:8)) >> u32:8;
     if q > u32:255 { u8:255 } else { q as u8 }
 }
 
+// Evaluate a single UNORM8 blend factor channel.
 fn blend_factor_ch(
     factor: u5, is_alpha: bool,
     sc: u8, sa: u8, dc: u8, da: u8, cc: u8, ca: u8, s1c: u8, s1a: u8
@@ -197,6 +262,7 @@ fn blend_factor_ch(
     }
 }
 
+// Evaluate a single UNORM8 blend equation channel with clamping.
 fn blend_eq_ch(op: u3, s: u8, d: u8, sf: u8, df: u8) -> u8 {
     let s_term = rop_div255((s as u16) * (sf as u16)) as s16;
     let d_term = rop_div255((d as u16) * (df as u16)) as s16;
@@ -219,6 +285,7 @@ fn blend_eq_ch(op: u3, s: u8, d: u8, sf: u8, df: u8) -> u8 {
     }
 }
 
+// Blend RGBA8 source, dual-source, and destination pixels with channel write masking.
 pub fn rop_blend_rgba8(
     cfg: RopBlendCfg,
     src: gpu_types::RgbaU8,
@@ -253,31 +320,11 @@ pub fn rop_blend_rgba8(
     }
 }
 
-// ============================================================================
-// RopPipeProc (Stateful Tile/Pixel ROP Pipeline)
-// ============================================================================
-pub struct RopFragReq {
-    pixel_idx: u4,
-    frag_color: gpu_types::RgbaF32,
-    frag_src1: gpu_types::RgbaF32,
-    frag_z_fp32: u32,
-    ds_cfg: RopDepthStencilCfg,
-    blend_cfg: RopBlendCfg,
-}
+//
+// Tile Pipeline Step
+//
 
-pub struct RopFragRsp {
-    ds_pass: bool,
-    color_out: gpu_types::RgbaU8,
-    depth_out: u32,
-    stencil_out: u8,
-}
-
-pub struct RopTileState {
-    color_buf: gpu_types::RgbaU8[16],
-    depth_buf: u32[16],
-    stencil_buf: u8[16],
-}
-
+// Execute one fragment through depth/stencil test and alpha blend against tile state.
 pub fn rop_pipe_step(st: RopTileState, req: RopFragReq) -> (RopTileState, RopFragRsp) {
     let idx = req.pixel_idx;
     let cur_z = st.depth_buf[idx];
@@ -319,6 +366,15 @@ pub fn rop_pipe_step(st: RopTileState, req: RopFragReq) -> (RopTileState, RopFra
     (next_st, rsp)
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// RopPipeProc (Stateful Tile/Pixel ROP Pipeline)
+//
+
+// Stateful ROP pipeline proc maintaining a 16-pixel tile color/depth/stencil buffer.
 pub proc RopPipeProc {
     req_r: chan<RopFragReq> in;
     rsp_s: chan<RopFragRsp> out;
@@ -347,6 +403,7 @@ pub proc RopPipeProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_rop_stencil_ops() {
     assert_eq(rop_stencil_op(STENCIL_KEEP, u8:42, u8:99), u8:42);

@@ -1,27 +1,120 @@
-// Lumiere GPU - NoC / Crossbar Interconnect Functional Model
-// Models address-map slave decode (VRAM / MMIO / SRAM), 4x2 crossbar arbitration
-// with round-robin fairness, AXI-like beat/burst routing with tag injection/extraction,
-// and FabricXbarProc (inspired by rtl/gpu/fabric/atg_tx_rt.v & atg_ex_rt.v).
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// NoC / 4x2 Crossbar Interconnect Functional Model
 
 import common.gpu_types;
 
 // ============================================================================
-// Address-Map Slave Decode Constants & Types
+// Constants
 // ============================================================================
-pub const SLAVE_VRAM: u2 = u2:0;   // Local VRAM / Memory Controller
-pub const SLAVE_MMIO: u2 = u2:1;   // Host Control Registers & Display MMIO
-pub const SLAVE_SRAM: u2 = u2:2;   // On-chip SRAM / Scratchpad / CPU DMEM
-pub const SLAVE_FAULT: u2 = u2:3;  // Unmapped address fault
 
+//
+// Address-Map Slave IDs (returned by decode_slave)
+//
+
+pub const SLAVE_VRAM: u2 = u2:0;        // Local VRAM / Memory Controller
+pub const SLAVE_MMIO: u2 = u2:1;        // Host Control Registers & Display MMIO
+pub const SLAVE_SRAM: u2 = u2:2;        // On-chip SRAM / Scratchpad / CPU DMEM
+pub const SLAVE_FAULT: u2 = u2:3;       // Unmapped address fault
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Address Map & Arbitration Structures
+//
+
+// Programmable 3-region physical address map for slave decode.
 pub struct FabricAddrMap {
-    mmio_base: u32,
-    mmio_limit: u32,  // exclusive
-    sram_base: u32,
-    sram_limit: u32,  // exclusive
-    vram_base: u32,
-    vram_limit: u32,  // exclusive
+    mmio_base: u32,                     // MMIO window inclusive base address
+    mmio_limit: u32,                    // MMIO window exclusive limit address
+    sram_base: u32,                     // On-chip SRAM inclusive base address
+    sram_limit: u32,                    // On-chip SRAM exclusive limit address
+    vram_base: u32,                     // Local VRAM inclusive base address
+    vram_limit: u32,                    // Local VRAM exclusive limit address
 }
 
+// Output of the 4-way round-robin arbiter.
+pub struct Arb4Result {
+    any_grant: bool,                    // True if at least one requester was granted
+    grant_idx: u2,                      // Winning master index (0..3)
+    grant_1h: u4,                       // One-hot grant mask
+    next_rr_ptr: u2,                    // Updated round-robin priority pointer
+}
+
+// Combined arbitration result for the 4x2 crossbar.
+pub struct Xbar4x2ArbResult {
+    s0_grant_valid: bool,               // True if slave port 0 granted a master
+    s0_master_idx: u2,                  // Master index granted on slave port 0
+    s0_next_rr: u2,                     // Next RR pointer for slave port 0
+    s1_grant_valid: bool,               // True if slave port 1 granted a master
+    s1_master_idx: u2,                  // Master index granted on slave port 1
+    s1_next_rr: u2,                     // Next RR pointer for slave port 1
+    master_grant_1h: u4,                // Combined one-hot master grant mask
+}
+
+//
+// AXI-like Beat / Response & Crossbar State Structures
+//
+
+// Single AXI-like request beat routed through the fabric.
+pub struct FabricBeat {
+    valid: bool,                        // Beat valid flag
+    write: bool,                        // True for write beat, false for read request
+    addr: u32,                          // Target 32-bit byte address
+    data: u64,                          // 64-bit write payload
+    strb: u8,                           // 8-bit byte write strobe
+    tag: u8,                            // 8-bit transaction tag (upper 2 bits = master ID)
+    last: bool,                         // Final beat of burst flag
+}
+
+// Single AXI-like response beat returned from a slave port.
+pub struct FabricRsp {
+    valid: bool,                        // Response valid flag
+    write: bool,                        // True for write response, false for read data
+    data: u64,                          // 64-bit read payload
+    tag: u8,                            // 8-bit transaction tag
+    error: bool,                        // True on slave error response
+    last: bool,                         // Final beat of response burst flag
+}
+
+// Persistent round-robin and burst-lock state of FabricXbarProc.
+pub struct FabricXbarState {
+    rr_ptr_s0: u2,                      // Round-robin pointer for slave port 0
+    rr_ptr_s1: u2,                      // Round-robin pointer for slave port 1
+    locked_s0: bool,                    // True when slave port 0 is locked to a burst
+    lock_master_s0: u2,                 // Master ID holding slave port 0 lock
+    locked_s1: bool,                    // True when slave port 1 is locked to a burst
+    lock_master_s1: u2,                 // Master ID holding slave port 1 lock
+}
+
+// Single-cycle input bundle to FabricXbarProc.
+pub struct FabricXbarStepIn {
+    m_beats: FabricBeat[4],             // Incoming request beats from 4 masters
+    s0_rsp: FabricRsp,                  // Incoming response from slave port 0
+    s1_rsp: FabricRsp,                  // Incoming response from slave port 1
+}
+
+// Single-cycle output bundle from FabricXbarProc.
+pub struct FabricXbarStepOut {
+    s0_beat: FabricBeat,                // Routed request beat to slave port 0
+    s1_beat: FabricBeat,                // Routed request beat to slave port 1
+    m_rsps: FabricRsp[4],               // Demuxed responses back to 4 masters
+    m_grant_1h: u4,                     // One-hot master grant mask
+    fault_1h: u4,                       // One-hot unmapped-address fault mask
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// Address-Map Slave Decode
+//
+
+// Return the default KC705 fabric address map (MMIO, SRAM, and VRAM windows).
 pub fn default_fabric_addr_map() -> FabricAddrMap {
     FabricAddrMap {
         mmio_base: u32:0x0000_0000,
@@ -33,7 +126,7 @@ pub fn default_fabric_addr_map() -> FabricAddrMap {
     }
 }
 
-// Decode 32-bit address into target slave ID.
+// Decode a 32-bit physical address into a target slave ID (SLAVE_*).
 pub fn decode_slave(addr: u32, addr_map: FabricAddrMap) -> u2 {
     if addr >= addr_map.mmio_base && addr < addr_map.mmio_limit {
         SLAVE_MMIO
@@ -46,10 +139,7 @@ pub fn decode_slave(addr: u32, addr_map: FabricAddrMap) -> u2 {
     }
 }
 
-// Map 3-way slave ID into 2-port crossbar slave index:
-//   Port 0: VRAM (MC / external memory)
-//   Port 1: MMIO / SRAM (on-chip register & scratchpad bus)
-// Returns (port_idx: u1, is_fault: bool).
+// Map 3-way slave ID into 2-port crossbar slave index (0=VRAM, 1=MMIO/SRAM) and fault flag.
 pub fn slave_to_xbar_port(slave_id: u2) -> (u1, bool) {
     match slave_id {
         u2:0 => (u1:0, false),  // SLAVE_VRAM -> Xbar port 0
@@ -59,7 +149,7 @@ pub fn slave_to_xbar_port(slave_id: u2) -> (u1, bool) {
     }
 }
 
-// Determine AXI destination ID: 0 = local VRAM, 1 = host memory (atg_top §2).
+// Determine AXI destination ID (0 = local VRAM, 1 = host memory).
 pub fn decode_axi_dest_id(addr: u32, local_base: u32, local_bytes: u32) -> u1 {
     if local_bytes == u32:0 {
         u1:0
@@ -70,17 +160,11 @@ pub fn decode_axi_dest_id(addr: u32, local_base: u32, local_bytes: u32) -> u1 {
     }
 }
 
-// ============================================================================
-// 4-Way Round-Robin Arbiter & 4x2 Crossbar Arbitration
-// ============================================================================
-pub struct Arb4Result {
-    any_grant: bool,
-    grant_idx: u2,
-    grant_1h: u4,
-    next_rr_ptr: u2,
-}
+//
+// 4-Way Round-Robin & 4x2 Crossbar Arbitration
+//
 
-// 4-way round-robin arbiter starting at `rr_ptr`.
+// Arbitrate 4 requesters in round-robin order starting at rr_ptr.
 pub fn arb_rr_4(req: u4, rr_ptr: u2) -> Arb4Result {
     let any = req != u4:0;
     let r0 = req[0+:bool];
@@ -106,17 +190,7 @@ pub fn arb_rr_4(req: u4, rr_ptr: u2) -> Arb4Result {
     }
 }
 
-pub struct Xbar4x2ArbResult {
-    s0_grant_valid: bool,
-    s0_master_idx: u2,
-    s0_next_rr: u2,
-    s1_grant_valid: bool,
-    s1_master_idx: u2,
-    s1_next_rr: u2,
-    master_grant_1h: u4,
-}
-
-// 4x2 crossbar arbitration: 4 masters -> 2 slave ports with independent RR pointers.
+// Arbitrate 4 masters across 2 slave ports with independent round-robin pointers.
 pub fn xbar_arbitrate_4x2(
     m_valid: u4,
     m_target_port: u1[4],
@@ -149,19 +223,11 @@ pub fn xbar_arbitrate_4x2(
     }
 }
 
-// ============================================================================
-// AXI-like Beat / Burst Types & Tag Routing
-// ============================================================================
-pub struct FabricBeat {
-    valid: bool,
-    write: bool,
-    addr: u32,
-    data: u64,
-    strb: u8,
-    tag: u8,
-    last: bool,
-}
+//
+// Beat/Response Constructors & Tag Routing (rtl/gpu/fabric/atg_tx_rt.v)
+//
 
+// Construct a zeroed/invalid FabricBeat.
 pub fn zero_fabric_beat() -> FabricBeat {
     FabricBeat {
         valid: false,
@@ -174,15 +240,7 @@ pub fn zero_fabric_beat() -> FabricBeat {
     }
 }
 
-pub struct FabricRsp {
-    valid: bool,
-    write: bool,
-    data: u64,
-    tag: u8,
-    error: bool,
-    last: bool,
-}
-
+// Construct a zeroed/invalid FabricRsp.
 pub fn zero_fabric_rsp() -> FabricRsp {
     FabricRsp {
         valid: false,
@@ -233,18 +291,11 @@ pub fn route_slave_rsp(rsp: FabricRsp) -> (u2, FabricRsp) {
     (master_id, out_rsp)
 }
 
-// ============================================================================
-// FabricXbarProc: Stateful 4x2 Crossbar with Burst Locking & Response Routing
-// ============================================================================
-pub struct FabricXbarState {
-    rr_ptr_s0: u2,
-    rr_ptr_s1: u2,
-    locked_s0: bool,
-    lock_master_s0: u2,
-    locked_s1: bool,
-    lock_master_s1: u2,
-}
+//
+// 4x2 Crossbar State Initialization & Step Logic
+//
 
+// Return initial FabricXbarState with cleared RR pointers and burst locks.
 pub fn init_fabric_xbar_state() -> FabricXbarState {
     FabricXbarState {
         rr_ptr_s0: u2:0,
@@ -256,21 +307,7 @@ pub fn init_fabric_xbar_state() -> FabricXbarState {
     }
 }
 
-pub struct FabricXbarStepIn {
-    m_beats: FabricBeat[4],
-    s0_rsp: FabricRsp,
-    s1_rsp: FabricRsp,
-}
-
-pub struct FabricXbarStepOut {
-    s0_beat: FabricBeat,
-    s1_beat: FabricBeat,
-    m_rsps: FabricRsp[4],
-    m_grant_1h: u4,
-    fault_1h: u4,
-}
-
-// Combinational step helper for 4x2 crossbar with burst-lock and response demux.
+// Execute one combinational step of the 4x2 crossbar with burst-lock and response demux.
 pub fn fabric_xbar_step(
     state: FabricXbarState,
     inp: FabricXbarStepIn,
@@ -411,6 +448,15 @@ pub fn fabric_xbar_step(
     (next_state, step_out)
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// FabricXbarProc
+//
+
+// Stateful 4x2 crossbar interconnect proc with burst locking and response routing.
 pub proc FabricXbarProc {
     in_ch: chan<FabricXbarStepIn> in;
     out_ch: chan<FabricXbarStepOut> out;
@@ -432,6 +478,7 @@ pub proc FabricXbarProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_decode_slave_and_axi_id() {
     let amap = default_fabric_addr_map();

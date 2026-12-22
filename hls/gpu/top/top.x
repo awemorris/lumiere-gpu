@@ -1,48 +1,161 @@
-// Lumiere GPU - Top-Level GPU Pipeline & Tile Integration Functional Model
-// Models GPU_STATUS busy-bit aggregation, IRQ status/mask/ack logic (atg_cp_irq),
-// tile dispatch packet router (atg_warp_dist), and GpuTopCtrlProc
-// (inspired by rtl/gpu/top/atg_top.v and spec/gpu/top/atg_top.md).
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Top-Level GPU Pipeline, IRQ, Tile Dispatch, and BLT-NoC Integration Model
 
 import common.gpu_types;
 import fabric.fabric;
+import blt.blt;
+import mc.mc;
 
 // ============================================================================
-// GPU_STATUS Register Bit Definitions (ghci_regs.vh & atg_top.v)
+// Constants
 // ============================================================================
-pub const STATUS_BIT_RUNNING: u5 = u5:0;
-pub const STATUS_BIT_HALTED: u5 = u5:1;
-pub const STATUS_BIT_FAULTED: u5 = u5:2;
-pub const STATUS_BIT_BLT_BUSY: u5 = u5:3;
-pub const STATUS_BIT_VF_BUSY: u5 = u5:4;
-pub const STATUS_BIT_RX_BUSY: u5 = u5:5;
-pub const STATUS_BIT_TU_BUSY: u5 = u5:6;
-pub const STATUS_BIT_ROP_BUSY: u5 = u5:7;
-pub const STATUS_BIT_MC_IDLE: u5 = u5:8;
-pub const STATUS_BIT_SU_BUSY: u5 = u5:9;
-pub const STATUS_BIT_SA_BUSY: u5 = u5:10;
-pub const STATUS_BIT_RING_EMPTY: u5 = u5:11;
-pub const STATUS_BIT_MEM_READY: u5 = u5:12;
-pub const STATUS_BIT_AXI_STUCK: u5 = u5:13;
-pub const STATUS_BIT_QUIESCE: u5 = u5:14;
 
+//
+// Compile-Time Feature Switches (DSLX equivalent of Verilog `ifdef ENABLE_*)
+//
+
+pub const ENABLE_BLT: bool = true;              // Enable 2D/3D Blitter NoC integration
+
+//
+// GPU_STATUS Register Bit Positions (ghci_regs.vh & atg_top.v)
+//
+
+pub const STATUS_BIT_RUNNING: u5 = u5:0;        // GPU pipeline active
+pub const STATUS_BIT_HALTED: u5 = u5:1;         // Command processor halted
+pub const STATUS_BIT_FAULTED: u5 = u5:2;        // Unrecoverable fault latched
+pub const STATUS_BIT_BLT_BUSY: u5 = u5:3;       // Blitter engine busy
+pub const STATUS_BIT_VF_BUSY: u5 = u5:4;        // Vertex Fetch unit busy
+pub const STATUS_BIT_RX_BUSY: u5 = u5:5;        // Rasterizer unit busy
+pub const STATUS_BIT_TU_BUSY: u5 = u5:6;        // Texture Unit busy
+pub const STATUS_BIT_ROP_BUSY: u5 = u5:7;       // Render Output unit busy
+pub const STATUS_BIT_MC_IDLE: u5 = u5:8;        // Memory Controller idle
+pub const STATUS_BIT_SU_BUSY: u5 = u5:9;        // Shader Unit busy
+pub const STATUS_BIT_SA_BUSY: u5 = u5:10;       // Scalar / Address unit busy
+pub const STATUS_BIT_RING_EMPTY: u5 = u5:11;    // Command ring buffer empty
+pub const STATUS_BIT_MEM_READY: u5 = u5:12;     // External memory interface ready
+pub const STATUS_BIT_AXI_STUCK: u5 = u5:13;     // AXI bus timeout / stuck indicator
+pub const STATUS_BIT_QUIESCE: u5 = u5:14;       // Pipeline quiesced for session switch
+
+//
+// IRQ Status / Mask Bit Positions (atg_cp_irq.md)
+//
+
+pub const IRQ_BIT_FENCE: u4 = u4:0;             // Fence completion interrupt
+pub const IRQ_BIT_FAULT: u4 = u4:1;             // GPU fault interrupt
+pub const IRQ_BIT_WATCHDOG: u4 = u4:2;          // Watchdog timeout interrupt
+pub const IRQ_BIT_DISPLAY: u4 = u4:3;           // Primary display vsync/underflow IRQ
+pub const IRQ_BIT_SOFT: u4 = u4:5;              // Software-triggered IRQ (IRQ_SET)
+pub const IRQ_BIT_HALTED: u4 = u4:6;            // CP halted interrupt
+pub const IRQ_DISP2_BASE: u4 = u4:9;            // Secondary display IRQ base bit
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// GPU Status & IRQ Structures
+//
+
+// Per-unit busy and status flags aggregated into GPU_STATUS.
 pub struct GpuUnitBusy {
-    running: bool,
-    halted: bool,
-    faulted: bool,
-    blt_busy: bool,
-    vf_busy: bool,
-    rx_busy: bool,
-    tu_busy: bool,
-    rop_busy: bool,
-    mc_idle: bool,
-    su_busy: bool,
-    sa_busy: bool,
-    ring_empty: bool,
-    mem_ready: bool,
-    axi_stuck: bool,
-    quiesce: bool,
+    running: bool,                      // Pipeline running flag
+    halted: bool,                       // CP halted flag
+    faulted: bool,                      // Fault latched flag
+    blt_busy: bool,                     // BLT engine busy
+    vf_busy: bool,                      // Vertex Fetch busy
+    rx_busy: bool,                      // Rasterizer busy
+    tu_busy: bool,                      // Texture Unit busy
+    rop_busy: bool,                     // ROP busy
+    mc_idle: bool,                      // Memory Controller idle
+    su_busy: bool,                      // Shader Unit busy
+    sa_busy: bool,                      // Scalar/Address unit busy
+    ring_empty: bool,                   // Command ring empty
+    mem_ready: bool,                    // Memory ready
+    axi_stuck: bool,                    // AXI stuck indicator
+    quiesce: bool,                      // Quiesce state active
 }
 
+// 13-bit interrupt status and enable mask state.
+pub struct IrqState {
+    status: u13,                        // Latched IRQ_STATUS bits (W1C)
+    enable: u13,                        // IRQ_ENABLE mask bits
+}
+
+//
+// Tile Dispatch Structures
+//
+
+// Workgroup/draw dispatch packet routed to an available shader tile.
+pub struct TileDispatchPkt {
+    valid: bool,                        // Packet valid flag
+    op: u6,                             // GHCI dispatch opcode
+    tile_mask: u4,                      // Eligible target tile bitmask
+    wg_id: u16,                         // Workgroup identifier
+    wg_size: u16,                       // Workgroup thread count
+    pc: u32,                            // Starting shader program counter
+}
+
+// Result of 4-tile round-robin dispatch routing.
+pub struct TileRouteResult {
+    dispatched: bool,                   // True if packet was routed to a tile
+    target_tile: u2,                    // Selected tile index (0..3)
+    next_rr_ptr: u2,                    // Updated round-robin tile pointer
+    tile_pkts: TileDispatchPkt[4],      // Per-tile routed output packets
+}
+
+//
+// Top-Level Control Proc Structures
+//
+
+// Persistent state of GpuTopCtrlProc.
+pub struct GpuTopCtrlState {
+    irq: IrqState,                      // Interrupt status and enable state
+    global_irq_en: bool,                // CTRL.IRQ_GLOBAL master enable
+    tile_rr_ptr: u2,                    // Round-robin pointer for tile dispatch
+    dispatched_count: u32,              // Cumulative dispatched tile packets
+}
+
+// Single-cycle input bundle to GpuTopCtrlProc.
+pub struct GpuTopCtrlIn {
+    core_rst: bool,                     // Synchronous core reset
+    unit_busy: GpuUnitBusy,             // Per-unit busy/idle flags
+    leaf_req_pending: bool,             // Outstanding leaf memory requests
+    mc_chk_idle: bool,                  // Memory controller checker idle
+    event_pulses: u13,                  // Incoming hardware IRQ event pulses
+    w1c_ack: u13,                       // Host write-1-to-clear IRQ ack mask
+    soft_set: bool,                     // Host IRQ_SET soft interrupt trigger
+    new_enable: u13,                    // New IRQ_ENABLE mask value
+    enable_we: bool,                    // Write enable for IRQ_ENABLE
+    global_irq_en_we: bool,             // Write enable for CTRL.IRQ_GLOBAL
+    new_global_irq_en: bool,            // New CTRL.IRQ_GLOBAL value
+    dispatch_pkt: TileDispatchPkt,      // Incoming tile dispatch packet
+    tile_avail: u4,                     // Bitmask of available/ready tiles
+}
+
+// Single-cycle output bundle from GpuTopCtrlProc.
+pub struct GpuTopCtrlOut {
+    gpu_status: u32,                    // Aggregated 32-bit GPU_STATUS register
+    drain_ok: bool,                     // True when pipeline and MC are drained
+    irq_level: bool,                    // Masked global interrupt output level
+    irq_status: u13,                    // Current IRQ_STATUS bits
+    irq_enable: u13,                    // Current IRQ_ENABLE bits
+    dispatched: bool,                   // True if dispatch_pkt was accepted
+    target_tile: u2,                    // Selected tile index (0..3)
+    tile_pkts: TileDispatchPkt[4],      // Per-tile routed output packets
+    dispatched_count: u32,              // Cumulative dispatched packet count
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// GPU_STATUS Aggregation & Drain Check (atg_top.v)
+//
+
+// Return an idle GpuUnitBusy struct with mc_idle, ring_empty, and mem_ready set.
 pub fn zero_gpu_unit_busy() -> GpuUnitBusy {
     GpuUnitBusy {
         running: false,
@@ -82,32 +195,21 @@ pub fn aggregate_gpu_status(b: GpuUnitBusy) -> u32 {
     (if b.quiesce    { u32:1 << (STATUS_BIT_QUIESCE as u32) }    else { u32:0 })
 }
 
-// Mirrors atg_top.v `units_busy` (BLT, VF, RX, ROP, TU, SU, SA).
+// Return true if any execution unit (BLT, VF, RX, TU, ROP, SU, SA) is busy.
 pub fn any_unit_busy(b: GpuUnitBusy) -> bool {
     b.blt_busy || b.vf_busy || b.rx_busy || b.tu_busy || b.rop_busy || b.su_busy || b.sa_busy
 }
 
-// Mirrors atg_top.v `drain_ok` for session protection / quiesce.
+// Return true when all execution units and memory paths are drained for quiesce.
 pub fn gpu_drain_ok(b: GpuUnitBusy, leaf_req_pending: bool, mc_chk_idle: bool) -> bool {
     !any_unit_busy(b) && !leaf_req_pending && mc_chk_idle && b.mc_idle
 }
 
-// ============================================================================
+//
 // IRQ Status / Mask / Ack Logic (atg_cp_irq.md)
-// ============================================================================
-pub const IRQ_BIT_FENCE: u4 = u4:0;
-pub const IRQ_BIT_FAULT: u4 = u4:1;
-pub const IRQ_BIT_WATCHDOG: u4 = u4:2;
-pub const IRQ_BIT_DISPLAY: u4 = u4:3;
-pub const IRQ_BIT_SOFT: u4 = u4:5;
-pub const IRQ_BIT_HALTED: u4 = u4:6;
-pub const IRQ_DISP2_BASE: u4 = u4:9;
+//
 
-pub struct IrqState {
-    status: u13,
-    enable: u13,
-}
-
+// Return initial IrqState with status and enable cleared.
 pub fn init_irq_state() -> IrqState {
     IrqState {
         status: u13:0,
@@ -139,23 +241,16 @@ pub fn irq_update(
     }
 }
 
-// Level interrupt output gated by CTRL.IRQ_GLOBAL.
+// Compute level interrupt output gated by CTRL.IRQ_GLOBAL.
 pub fn irq_line(state: IrqState, global_irq_en: bool) -> bool {
     global_irq_en && ((state.status & state.enable) != u13:0)
 }
 
-// ============================================================================
+//
 // Tile Dispatch Packet Router (4-Tile Round-Robin Distributor)
-// ============================================================================
-pub struct TileDispatchPkt {
-    valid: bool,
-    op: u6,
-    tile_mask: u4,
-    wg_id: u16,
-    wg_size: u16,
-    pc: u32,
-}
+//
 
+// Construct a zeroed/invalid TileDispatchPkt.
 pub fn zero_tile_dispatch_pkt() -> TileDispatchPkt {
     TileDispatchPkt {
         valid: false,
@@ -167,14 +262,7 @@ pub fn zero_tile_dispatch_pkt() -> TileDispatchPkt {
     }
 }
 
-pub struct TileRouteResult {
-    dispatched: bool,
-    target_tile: u2,
-    next_rr_ptr: u2,
-    tile_pkts: TileDispatchPkt[4],
-}
-
-// Route an incoming dispatch/draw packet to one eligible available tile via RR.
+// Route an incoming dispatch/draw packet to one eligible available tile via round-robin.
 pub fn route_tile_dispatch(
     pkt: TileDispatchPkt,
     tile_avail: u4,
@@ -197,16 +285,11 @@ pub fn route_tile_dispatch(
     }
 }
 
-// ============================================================================
-// GpuTopCtrlProc: Top-Level Control, Status, IRQ, and Tile Dispatch Proc
-// ============================================================================
-pub struct GpuTopCtrlState {
-    irq: IrqState,
-    global_irq_en: bool,
-    tile_rr_ptr: u2,
-    dispatched_count: u32,
-}
+//
+// Top-Level Control Step
+//
 
+// Return initial GpuTopCtrlState with cleared IRQ, tile RR pointer, and dispatch counter.
 pub fn init_gpu_top_ctrl_state() -> GpuTopCtrlState {
     GpuTopCtrlState {
         irq: init_irq_state(),
@@ -216,34 +299,7 @@ pub fn init_gpu_top_ctrl_state() -> GpuTopCtrlState {
     }
 }
 
-pub struct GpuTopCtrlIn {
-    core_rst: bool,
-    unit_busy: GpuUnitBusy,
-    leaf_req_pending: bool,
-    mc_chk_idle: bool,
-    event_pulses: u13,
-    w1c_ack: u13,
-    soft_set: bool,
-    new_enable: u13,
-    enable_we: bool,
-    global_irq_en_we: bool,
-    new_global_irq_en: bool,
-    dispatch_pkt: TileDispatchPkt,
-    tile_avail: u4,
-}
-
-pub struct GpuTopCtrlOut {
-    gpu_status: u32,
-    drain_ok: bool,
-    irq_level: bool,
-    irq_status: u13,
-    irq_enable: u13,
-    dispatched: bool,
-    target_tile: u2,
-    tile_pkts: TileDispatchPkt[4],
-    dispatched_count: u32,
-}
-
+// Execute one combinational step of GPU status, IRQ, and tile dispatch control.
 pub fn gpu_top_ctrl_step(
     state: GpuTopCtrlState,
     inp: GpuTopCtrlIn,
@@ -306,6 +362,15 @@ pub fn gpu_top_ctrl_step(
     (next_state, step_out)
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// GpuTopCtrlProc
+//
+
+// Top-level GPU control, status, IRQ, and tile dispatch proc.
 pub proc GpuTopCtrlProc {
     in_ch: chan<GpuTopCtrlIn> in;
     out_ch: chan<GpuTopCtrlOut> out;
@@ -324,9 +389,81 @@ pub proc GpuTopCtrlProc {
     }
 }
 
+//
+// Top-Level BLT <-> NoC/MC Integration (const if + chan + spawn)
+//
+
+// Bridge blt::BltMemReq/BltMemRsp onto mc::McArbiterProc (client 4 = BLT).
+proc BltMcNocBridgeProc {
+    blt_mem_req_r: chan<blt::BltMemReq> in;
+    blt_mem_rsp_s: chan<blt::BltMemRsp> out;
+    mc_in_s: chan<mc::McReq> out;
+    mc_out_r: chan<mc::McGrant> in;
+
+    config(
+        blt_mem_req_r: chan<blt::BltMemReq> in,
+        blt_mem_rsp_s: chan<blt::BltMemRsp> out,
+        mc_in_s: chan<mc::McReq> out,
+        mc_out_r: chan<mc::McGrant> in
+    ) {
+        (blt_mem_req_r, blt_mem_rsp_s, mc_in_s, mc_out_r)
+    }
+
+    init { () }
+
+    next(state: ()) {
+        let (tok, mreq) = recv(join(), blt_mem_req_r);
+        let tok = send(tok, mc_in_s, mc::McReq {
+            req_valid: u8:0b0001_0000,  // Client 4 = BLT
+            high_mask: u8:0,
+            dc_urgent: false,
+            dc_panic: false,
+            write: mreq.write,
+            addr: mreq.addr,
+            tag: u8:0,
+            aperture_base: u32:0x0000_0000,
+            aperture_limit: u32:0x1000_0000,
+            local_base: u32:0x0000_0000,
+            local_bytes: u32:0x1000_0000,
+        });
+        let (tok, mgrant) = recv(tok, mc_out_r);
+        let granted = mgrant.valid && !mgrant.fault && (mgrant.client == u3:4);
+        send(tok, blt_mem_rsp_s, blt::BltMemRsp {
+            ok: granted,
+            rdata: if mreq.write { mreq.wdata } else { [u32:0, u32:0, u32:0, u32:0] },
+        });
+    }
+}
+
+// Top-level BLT-to-MC NoC integration proc (conditionally spawns BLT/MC pipeline).
+pub proc GpuTopBltNocProc {
+    blt_cmd_r: chan<blt::BltCmd> in;
+    blt_rsp_s: chan<blt::BltRsp> out;
+
+    config(blt_cmd_r: chan<blt::BltCmd> in, blt_rsp_s: chan<blt::BltRsp> out) {
+        const if (ENABLE_BLT) {
+            let (mem_req_s, mem_req_r) = chan<blt::BltMemReq>("blt_mem_req");
+            let (mem_rsp_s, mem_rsp_r) = chan<blt::BltMemRsp>("blt_mem_rsp");
+            let (mc_in_s, mc_in_r) = chan<mc::McReq>("blt_mc_in");
+            let (mc_out_s, mc_out_r) = chan<mc::McGrant>("blt_mc_out");
+            spawn blt::BltNocProc(blt_cmd_r, blt_rsp_s, mem_req_s, mem_rsp_r);
+            spawn BltMcNocBridgeProc(mem_req_r, mem_rsp_s, mc_in_s, mc_out_r);
+            spawn mc::McArbiterProc(mc_in_r, mc_out_s);
+        } else {
+            ()
+        };
+        (blt_cmd_r, blt_rsp_s)
+    }
+
+    init { () }
+
+    next(state: ()) { () }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_aggregate_gpu_status_and_drain() {
     let base = zero_gpu_unit_busy();
@@ -476,6 +613,46 @@ proc test_gpu_top_ctrl_proc {
         assert_eq(o2.target_tile, u2:1);
         assert_eq(o2.dispatched_count, u32:2);
 
+        send(tok, terminator, true);
+    }
+}
+
+#[test_proc]
+proc test_gpu_top_blt_noc_proc {
+    terminator: chan<bool> out;
+    cmd_s: chan<blt::BltCmd> out;
+    rsp_r: chan<blt::BltRsp> in;
+
+    config(terminator: chan<bool> out) {
+        let (cmd_s, cmd_r) = chan<blt::BltCmd>("top_blt_cmd");
+        let (rsp_s, rsp_r) = chan<blt::BltRsp>("top_blt_rsp");
+        spawn GpuTopBltNocProc(cmd_r, rsp_s);
+        (terminator, cmd_s, rsp_r)
+    }
+
+    init { () }
+
+    next(state: ()) {
+        let px = gpu_types::RgbaU8 { r: u8:10, g: u8:20, b: u8:30, a: u8:255 };
+        let tok = send(join(), cmd_s, blt::BltCmd {
+            op: blt::BLT_OP_FILL,
+            px_bytes: blt::BLT_PX_32B,
+            src_base: u32:0,
+            dst_base: u32:0x2000,
+            src_row_stride: u32:64,
+            dst_row_stride: u32:64,
+            src_slice_stride: u32:0,
+            dst_slice_stride: u32:0,
+            src_x: u16:0, src_y: u16:0, dst_x: u16:4, dst_y: u16:2, z: u16:0,
+            w: u16:8, h: u16:8,
+            clip_min_x: u16:0, clip_min_y: u16:0, clip_max_x: u16:32, clip_max_y: u16:32,
+            fill_color: [u32:0xDEAD_BEEF, u32:0, u32:0, u32:0],
+            msaa_samples: [px, px, px, px],
+        });
+        let (tok, rsp) = recv(tok, rsp_r);
+        assert_eq(rsp.done, true);
+        assert_eq(rsp.ops_completed, u32:1);
+        assert_eq(rsp.dst_addr, u32:0x2090);
         send(tok, terminator, true);
     }
 }

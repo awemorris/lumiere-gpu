@@ -1,42 +1,158 @@
-// Lumiere GPU - Common Types, Constants, and GHCI/GSI1 Definitions
-// Ported from include/ghci_packets.h, include/atg1_regs.vh,
-// include/atg_fmt_info.vh, include/atg_depth.vh, include/gsi1_isa.h
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Common Types, Constants, and GHCI/GSI-1 Definitions
 
 // ============================================================================
+// Constants
+// ============================================================================
+
+//
 // GHCI Packet Envelope Constants (ghci_packets.h)
+//
+
+pub const GHCI_PKT_CLASS_STD: u2 = u2:0;      // Standard GHCI command packet
+pub const GHCI_PKT_CLASS_VENDOR: u2 = u2:1;   // Vendor-defined packet class
+pub const GHCI_PKT_CLASS_V: u2 = u2:2;        // Virtualized / V-class packet
+pub const GHCI_PKT_CLASS_PAD: u2 = u2:3;      // Padding / alignment packet
+
+pub const GHCI_OP_NOP: u6 = u6:0;             // No-operation
+pub const GHCI_OP_SET_REG: u6 = u6:1;         // Write GPU register / state
+pub const GHCI_OP_BLIT: u6 = u6:2;            // 2D/3D blitter operation
+pub const GHCI_OP_DRAW: u6 = u6:3;            // Graphics draw call
+pub const GHCI_OP_DISPATCH: u6 = u6:4;        // Compute dispatch
+pub const GHCI_OP_FENCE: u6 = u6:5;           // Emit completion fence
+pub const GHCI_OP_WAIT_IDLE: u6 = u6:6;       // Wait for pipeline idle
+pub const GHCI_OP_LOAD_CONST: u6 = u6:7;      // Load shader constants
+pub const GHCI_OP_LOAD_PROGRAM: u6 = u6:8;    // Load shader program binary
+pub const GHCI_OP_WAIT_FENCE: u6 = u6:9;      // Wait on fence value
+pub const GHCI_OP_PERF_RESET: u6 = u6:10;     // Reset performance counters
+pub const GHCI_OP_WAIT_VSYNC: u6 = u6:11;     // Wait for display vsync
+pub const GHCI_OP_INVALIDATE: u6 = u6:12;     // Invalidate GPU caches
+pub const GHCI_OP_RESULT: u6 = u6:13;         // Command result notification
+pub const GHCI_OP_QUERY: u6 = u6:14;          // Hardware query / timestamp
+pub const GHCI_OP_DISP_SET: u6 = u6:15;       // Display controller configuration
+pub const GHCI_OP_FLIP: u6 = u6:16;           // Display buffer flip
+pub const GHCI_OP_BIND_DESC: u6 = u6:23;      // Bind descriptor set
+
+//
+// GHCI Register & STATE Base Addresses (atg1_regs.vh)
+//
+
+pub const GHCI_CPFW_CTRL: u17 = u17:0x00170;    // Command processor FW control reg
+pub const GHCI_CPFW_STATUS: u17 = u17:0x00174;  // Command processor FW status reg
+pub const GHCI_CPFW_VERSION: u17 = u17:0x00178; // Command processor FW version reg
+pub const GHCI_STATE_BASE: u17 = u17:0x01000;   // Base address of STATE register bank
+
+pub const GHCI_S_BLT: u9 = u9:0x000;          // Blitter state block offset
+pub const GHCI_S_VF: u9 = u9:0x020;           // Vertex fetch state block offset
+
+//
+// Format Type Constants & Format Info (atg_fmt_info.vh)
+//
+
+pub const ATG_FMT_UNORM: u3 = u3:0;           // Unsigned normalized [0, 1]
+pub const ATG_FMT_SNORM: u3 = u3:1;           // Signed normalized [-1, 1]
+pub const ATG_FMT_UINT: u3 = u3:2;            // Unsigned integer
+pub const ATG_FMT_SINT: u3 = u3:3;            // Signed integer
+pub const ATG_FMT_SFLOAT: u3 = u3:4;          // Signed IEEE-754 float
+pub const ATG_FMT_SRGB: u3 = u3:5;            // sRGB nonlinear UNORM
+pub const ATG_FMT_UFLOAT: u3 = u3:6;          // Unsigned float (B10G11R11)
+pub const ATG_FMT_E5: u3 = u3:7;              // Shared exponent (E5B9G9R9)
+
+pub const GHCI_FMT_B4G4R4A4_UNORM_P16: u8 = u8:0x01;    // 16-bit B4G4R4A4 UNORM
+pub const GHCI_FMT_R5G6B5_UNORM_P16: u8 = u8:0x02;      // 16-bit R5G6B5 UNORM
+pub const GHCI_FMT_A1R5G5B5_UNORM_P16: u8 = u8:0x03;    // 16-bit A1R5G5B5 UNORM
+pub const GHCI_FMT_A2B10G10R10_UNORM_P32: u8 = u8:0x04; // 32-bit A2B10G10R10 UNORM
+pub const GHCI_FMT_B10G11R11_UFLOAT_P32: u8 = u8:0x06;  // 32-bit B10G11R11 UFLOAT
+pub const GHCI_FMT_E5B9G9R9_UFLOAT_P32: u8 = u8:0x07;  // 32-bit E5B9G9R9 UFLOAT
+pub const GHCI_FMT_R8_UNORM: u8 = u8:0x10;              // 8-bit R8 UNORM
+pub const GHCI_FMT_R8G8_UNORM: u8 = u8:0x18;            // 16-bit R8G8 UNORM
+pub const GHCI_FMT_R8G8B8A8_UNORM: u8 = u8:0x20;        // 32-bit R8G8B8A8 UNORM
+pub const GHCI_FMT_R8G8B8A8_SRGB: u8 = u8:0x24;         // 32-bit R8G8B8A8 sRGB
+pub const GHCI_FMT_B8G8R8A8_UNORM: u8 = u8:0x25;        // 32-bit B8G8R8A8 UNORM
+pub const GHCI_FMT_B8G8R8A8_SRGB: u8 = u8:0x26;         // 32-bit B8G8R8A8 sRGB
+pub const GHCI_FMT_R16G16B16A16_SFLOAT: u8 = u8:0x34;   // 64-bit R16G16B16A16 SFLOAT
+pub const GHCI_FMT_R32G32B32A32_SFLOAT: u8 = u8:0x44;   // 128-bit R32G32B32A32 SFLOAT
+pub const GHCI_FMT_D16_UNORM: u8 = u8:0x50;             // 16-bit D16 UNORM depth
+pub const GHCI_FMT_D32_SFLOAT: u8 = u8:0x51;            // 32-bit D32 SFLOAT depth
+pub const GHCI_FMT_D24_UNORM_S8_UINT: u8 = u8:0x52;     // 32-bit D24 UNORM + S8 UINT
+
+//
+// Depth Compare Operators (atg_depth.vh, VkCompareOp)
+//
+
+pub const CMP_NEVER: u3 = u3:0;               // Always fail
+pub const CMP_LESS: u3 = u3:1;                // Pass if a < b
+pub const CMP_EQUAL: u3 = u3:2;               // Pass if a == b
+pub const CMP_LESS_OR_EQUAL: u3 = u3:3;       // Pass if a <= b
+pub const CMP_GREATER: u3 = u3:4;             // Pass if a > b
+pub const CMP_NOT_EQUAL: u3 = u3:5;           // Pass if a != b
+pub const CMP_GREATER_OR_EQUAL: u3 = u3:6;    // Pass if a >= b
+pub const CMP_ALWAYS: u3 = u3:7;              // Always pass
+
+//
+// GSI-1 Shader ISA Constants (gsi1_isa.h)
+//
+
+pub const GSI1_STAGE_VERTEX: u2 = u2:0;       // Vertex shader stage
+pub const GSI1_STAGE_FRAGMENT: u2 = u2:1;     // Fragment shader stage
+pub const GSI1_STAGE_COMPUTE: u2 = u2:2;      // Compute shader stage
+
 // ============================================================================
-pub const GHCI_PKT_CLASS_STD: u2 = u2:0;
-pub const GHCI_PKT_CLASS_VENDOR: u2 = u2:1;
-pub const GHCI_PKT_CLASS_V: u2 = u2:2;
-pub const GHCI_PKT_CLASS_PAD: u2 = u2:3;
+// Structs
+// ============================================================================
 
-pub const GHCI_OP_NOP: u6 = u6:0;
-pub const GHCI_OP_SET_REG: u6 = u6:1;
-pub const GHCI_OP_BLIT: u6 = u6:2;
-pub const GHCI_OP_DRAW: u6 = u6:3;
-pub const GHCI_OP_DISPATCH: u6 = u6:4;
-pub const GHCI_OP_FENCE: u6 = u6:5;
-pub const GHCI_OP_WAIT_IDLE: u6 = u6:6;
-pub const GHCI_OP_LOAD_CONST: u6 = u6:7;
-pub const GHCI_OP_LOAD_PROGRAM: u6 = u6:8;
-pub const GHCI_OP_WAIT_FENCE: u6 = u6:9;
-pub const GHCI_OP_PERF_RESET: u6 = u6:10;
-pub const GHCI_OP_WAIT_VSYNC: u6 = u6:11;
-pub const GHCI_OP_INVALIDATE: u6 = u6:12;
-pub const GHCI_OP_RESULT: u6 = u6:13;
-pub const GHCI_OP_QUERY: u6 = u6:14;
-pub const GHCI_OP_DISP_SET: u6 = u6:15;
-pub const GHCI_OP_FLIP: u6 = u6:16;
-pub const GHCI_OP_BIND_DESC: u6 = u6:23;
+//
+// GHCI Packet Header
+//
 
+// Decoded 32-bit GHCI packet header (DWORD 0).
 pub struct GhciPktHeader {
-    pkt_class: u2,
-    op: u6,
-    tag: u8,
-    flags: u8,
-    payload_dwords: u8,
+    pkt_class: u2,                      // Packet class (GHCI_PKT_CLASS_*)
+    op: u6,                             // Opcode (GHCI_OP_*)
+    tag: u8,                            // Command tag for fence/completion tracking
+    flags: u8,                          // Packet control flags
+    payload_dwords: u8,                 // Number of trailing payload DWORDs
 }
 
+//
+// Common Pixel & Color Types
+//
+
+// Four-channel IEEE-754 FP32 color/attribute vector (raw u32 bit patterns).
+pub struct RgbaF32 {
+    r: u32,                             // Red / X component (FP32 or raw u32)
+    g: u32,                             // Green / Y component (FP32 or raw u32)
+    b: u32,                             // Blue / Z component (FP32 or raw u32)
+    a: u32,                             // Alpha / W component (FP32 or raw u32)
+}
+
+// Four-channel 8-bit unsigned normalized color.
+pub struct RgbaU8 {
+    r: u8,                              // Red channel [0, 255]
+    g: u8,                              // Green channel [0, 255]
+    b: u8,                              // Blue channel [0, 255]
+    a: u8,                              // Alpha channel [0, 255]
+}
+
+// Four-channel 16-bit unsigned integer / normalized color.
+pub struct RgbaU16 {
+    r: u16,                             // Red channel [0, 65535]
+    g: u16,                             // Green channel [0, 65535]
+    b: u16,                             // Blue channel [0, 65535]
+    a: u16,                             // Alpha channel [0, 65535]
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// GHCI Packet & Fence Helpers
+//
+
+// Decode a 32-bit GHCI packet header DWORD into its constituent fields.
 pub fn decode_ghci_pkt_header(dword0: u32) -> GhciPktHeader {
     GhciPktHeader {
         pkt_class: dword0[30:32],
@@ -47,69 +163,23 @@ pub fn decode_ghci_pkt_header(dword0: u32) -> GhciPktHeader {
     }
 }
 
+// Encode GHCI packet header fields into a 32-bit DWORD.
 pub fn encode_ghci_pkt_n(pkt_class: u2, op: u6, tag: u8, flags: u8, n: u8) -> u32 {
     ((pkt_class as u32) << u32:30) | ((op as u32) << u32:24) | ((tag as u32) << u32:16) |
     ((flags as u32) << u32:8) | (n as u32)
 }
 
+// Return true if fence value in memory has reached or passed target (wrap-safe).
 pub fn ghci_fence_passed(mem: u32, value: u32) -> bool {
     let diff = (mem - value) as s32;
     diff >= s32:0
 }
 
-// ============================================================================
-// GHCI Register & STATE Base Addresses (atg1_regs.vh)
-// ============================================================================
-pub const GHCI_CPFW_CTRL: u17 = u17:0x00170;
-pub const GHCI_CPFW_STATUS: u17 = u17:0x00174;
-pub const GHCI_CPFW_VERSION: u17 = u17:0x00178;
-pub const GHCI_STATE_BASE: u17 = u17:0x01000;
+//
+// Depth Comparison
+//
 
-pub const GHCI_S_BLT: u9 = u9:0x000;
-pub const GHCI_S_VF: u9 = u9:0x020;
-
-// ============================================================================
-// Format Type Constants & Format Info (atg_fmt_info.vh)
-// ============================================================================
-pub const ATG_FMT_UNORM: u3 = u3:0;
-pub const ATG_FMT_SNORM: u3 = u3:1;
-pub const ATG_FMT_UINT: u3 = u3:2;
-pub const ATG_FMT_SINT: u3 = u3:3;
-pub const ATG_FMT_SFLOAT: u3 = u3:4;
-pub const ATG_FMT_SRGB: u3 = u3:5;
-pub const ATG_FMT_UFLOAT: u3 = u3:6;  // B10G11R11
-pub const ATG_FMT_E5: u3 = u3:7;      // E5B9G9R9
-
-pub const GHCI_FMT_B4G4R4A4_UNORM_P16: u8 = u8:0x01;
-pub const GHCI_FMT_R5G6B5_UNORM_P16: u8 = u8:0x02;
-pub const GHCI_FMT_A1R5G5B5_UNORM_P16: u8 = u8:0x03;
-pub const GHCI_FMT_A2B10G10R10_UNORM_P32: u8 = u8:0x04;
-pub const GHCI_FMT_B10G11R11_UFLOAT_P32: u8 = u8:0x06;
-pub const GHCI_FMT_E5B9G9R9_UFLOAT_P32: u8 = u8:0x07;
-pub const GHCI_FMT_R8_UNORM: u8 = u8:0x10;
-pub const GHCI_FMT_R8G8_UNORM: u8 = u8:0x18;
-pub const GHCI_FMT_R8G8B8A8_UNORM: u8 = u8:0x20;
-pub const GHCI_FMT_R8G8B8A8_SRGB: u8 = u8:0x24;
-pub const GHCI_FMT_B8G8R8A8_UNORM: u8 = u8:0x25;
-pub const GHCI_FMT_B8G8R8A8_SRGB: u8 = u8:0x26;
-pub const GHCI_FMT_R16G16B16A16_SFLOAT: u8 = u8:0x34;
-pub const GHCI_FMT_R32G32B32A32_SFLOAT: u8 = u8:0x44;
-pub const GHCI_FMT_D16_UNORM: u8 = u8:0x50;
-pub const GHCI_FMT_D32_SFLOAT: u8 = u8:0x51;
-pub const GHCI_FMT_D24_UNORM_S8_UINT: u8 = u8:0x52;
-
-// ============================================================================
-// Depth Compare (atg_depth.vh) - VkCompareOp
-// ============================================================================
-pub const CMP_NEVER: u3 = u3:0;
-pub const CMP_LESS: u3 = u3:1;
-pub const CMP_EQUAL: u3 = u3:2;
-pub const CMP_LESS_OR_EQUAL: u3 = u3:3;
-pub const CMP_GREATER: u3 = u3:4;
-pub const CMP_NOT_EQUAL: u3 = u3:5;
-pub const CMP_GREATER_OR_EQUAL: u3 = u3:6;
-pub const CMP_ALWAYS: u3 = u3:7;
-
+// Evaluate Vulkan-style depth comparison between 33-bit order keys a and b.
 pub fn atg_depth_pass(cmp_op: u3, a: s33, b: s33, is_nan: bool) -> bool {
     let lt = a < b;
     let eq = a == b;
@@ -126,39 +196,9 @@ pub fn atg_depth_pass(cmp_op: u3, a: s33, b: s33, is_nan: bool) -> bool {
 }
 
 // ============================================================================
-// Common Pixel & Color Types
-// ============================================================================
-pub struct RgbaF32 {
-    r: u32,
-    g: u32,
-    b: u32,
-    a: u32,
-}
-
-pub struct RgbaU8 {
-    r: u8,
-    g: u8,
-    b: u8,
-    a: u8,
-}
-
-pub struct RgbaU16 {
-    r: u16,
-    g: u16,
-    b: u16,
-    a: u16,
-}
-
-// ============================================================================
-// GSI-1 Shader ISA Constants (gsi1_isa.h)
-// ============================================================================
-pub const GSI1_STAGE_VERTEX: u2 = u2:0;
-pub const GSI1_STAGE_FRAGMENT: u2 = u2:1;
-pub const GSI1_STAGE_COMPUTE: u2 = u2:2;
-
-// ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_ghci_pkt_header() {
     let dw = encode_ghci_pkt_n(GHCI_PKT_CLASS_STD, GHCI_OP_DRAW, u8:0xAB, u8:0x01, u8:0x04);

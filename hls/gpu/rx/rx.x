@@ -1,78 +1,116 @@
-// Lumiere GPU - Triangle Setup & Rasterizer (RX) Model (DSLX)
-// Models rtl/gpu/rx/: atg_rx_edge, atg_rx_setup, atg_rx_scan, atg_rx_cov, atg_rx_bary.
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Triangle Setup & Rasterizer (RX) Model
 
 import common.gpu_types;
 import common.fp_lib;
 import std;
 
 // ============================================================================
-// Types & Constants
+// Structs
 // ============================================================================
+
+//
+// Rasterizer Geometry & Interface Structures
+//
+
+// 2D vertex in 15.8 signed fixed-point subpixel coordinates.
 pub struct RxVertex2D {
-    x: s24,  // 15.8 signed fixed point (subpixels)
-    y: s24,  // 15.8 signed fixed point (subpixels)
+    x: s24,                             // 15.8 signed fixed-point X (subpixels)
+    y: s24,                             // 15.8 signed fixed-point Y (subpixels)
 }
 
+// Oriented edge equation coefficients and top-left tie-breaker bias.
 pub struct RxEdge {
-    a: s24,   // 15.8 fixed point: y0 - y1
-    b: s24,   // 15.8 fixed point: x1 - x0
-    bias: s48, // 0 for top-left edge, -1 otherwise
-    v0x: s24,
-    v0y: s24,
+    a: s24,                             // 15.8 fixed-point A = y0 - y1
+    b: s24,                             // 15.8 fixed-point B = x1 - x0
+    bias: s48,                          // 0 for top-left edge, -1 otherwise
+    v0x: s24,                           // Edge origin X (15.8 subpixels)
+    v0y: s24,                           // Edge origin Y (15.8 subpixels)
 }
 
+// Clipped integer pixel bounding box.
 pub struct RxBBox {
-    xmin: s16,
-    ymin: s16,
-    xmax: s16, // exclusive
-    ymax: s16, // exclusive
+    xmin: s16,                          // Inclusive minimum X (pixels)
+    ymin: s16,                          // Inclusive minimum Y (pixels)
+    xmax: s16,                          // Exclusive maximum X (pixels)
+    ymax: s16,                          // Exclusive maximum Y (pixels)
 }
 
+// Triangle setup output consumed by quad scan and barycentric evaluation.
 pub struct RxTriSetup {
-    e0: RxEdge,
-    e1: RxEdge,
-    e2: RxEdge,
-    area2: s48,
-    bbox: RxBBox,
-    front: bool,
-    empty: bool,
+    e0: RxEdge,                         // Edge v0 -> v1 (CCW oriented)
+    e1: RxEdge,                         // Edge v1 -> v2 (CCW oriented)
+    e2: RxEdge,                         // Edge v2 -> v0 (CCW oriented)
+    area2: s48,                         // Twice the positive triangle area
+    bbox: RxBBox,                       // Clipped integer bounding box
+    front: bool,                        // True if triangle is front-facing
+    empty: bool,                        // True if culled or empty bounding box
 }
 
+// Input triangle setup request with render-target and scissor bounds.
 pub struct RxTriReq {
-    v0: RxVertex2D,
-    v1: RxVertex2D,
-    v2: RxVertex2D,
-    smin_x: s16,
-    smin_y: s16,
-    smax_x: s16,
-    smax_y: s16,
-    rt_w: s16,
-    rt_h: s16,
-    cull: u2,     // bit 0: cull front, bit 1: cull back
-    front_cw: bool,
+    v0: RxVertex2D,                     // Vertex 0 in 15.8 subpixels
+    v1: RxVertex2D,                     // Vertex 1 in 15.8 subpixels
+    v2: RxVertex2D,                     // Vertex 2 in 15.8 subpixels
+    smin_x: s16,                        // Scissor inclusive minimum X
+    smin_y: s16,                        // Scissor inclusive minimum Y
+    smax_x: s16,                        // Scissor exclusive maximum X (0 = unclamped)
+    smax_y: s16,                        // Scissor exclusive maximum Y (0 = unclamped)
+    rt_w: s16,                          // Render-target width in pixels
+    rt_h: s16,                          // Render-target height in pixels
+    cull: u2,                           // Cull mask (bit 0: front, bit 1: back)
+    front_cw: bool,                     // True if clockwise winding is front-facing
 }
 
+// FP32 barycentric weights (b0, b1, b2) for a pixel.
 pub struct RxBaryWeights {
-    b0: u32, // FP32
-    b1: u32, // FP32
-    b2: u32, // FP32
+    b0: u32,                            // Weight for vertex 0 (FP32)
+    b1: u32,                            // Weight for vertex 1 (FP32)
+    b2: u32,                            // Weight for vertex 2 (FP32)
 }
 
+// Emitted 2x2 pixel quad with coverage mask and lane-0 barycentric weights.
 pub struct RxQuadOut {
-    x: s16,
-    y: s16,
-    mask: u4,
-    b0_lane0: u32,
-    b1_lane0: u32,
-    b2_lane0: u32,
-    last: bool,
+    x: s16,                             // Quad origin X (even pixel coordinate)
+    y: s16,                             // Quad origin Y (even pixel coordinate)
+    mask: u4,                           // 2x2 coverage mask (lanes 0..3)
+    b0_lane0: u32,                      // Lane-0 barycentric weight b0 (FP32)
+    b1_lane0: u32,                      // Lane-0 barycentric weight b1 (FP32)
+    b2_lane0: u32,                      // Lane-0 barycentric weight b2 (FP32)
+    last: bool,                         // True on the final quad of the triangle
+}
+
+//
+// Internal State Machine Types (RxRasterProc)
+//
+
+// Rasterizer FSM state encoding.
+enum RxFsmState : u2 {
+    IDLE = 0,
+    SCAN = 1,
+}
+
+// Internal state carried across RxRasterProc iterations.
+struct RxProcState {
+    fsm: RxFsmState,                    // Current FSM state
+    tri: RxTriSetup,                    // Active triangle setup
+    qx: s16,                            // Current quad X cursor
+    qy: s16,                            // Current quad Y cursor
+    qxmax: s16,                         // Quad-aligned exclusive X bound
+    qymax: s16,                         // Quad-aligned exclusive Y bound
 }
 
 // ============================================================================
-// Edge Function, Signed Area & Top-Left Fill Rule (atg_rx_edge)
+// Functions
 // ============================================================================
 
-// 2D signed area * 2: (v1.x - v0.x)*(v2.y - v0.y) - (v2.x - v0.x)*(v1.y - v0.y).
+//
+// Edge Function, Signed Area & Top-Left Fill Rule (atg_rx_edge)
+//
+
+// Compute 2x signed 2D area: (v1.x - v0.x)*(v2.y - v0.y) - (v2.x - v0.x)*(v1.y - v0.y).
 pub fn rx_signed_area2(v0: RxVertex2D, v1: RxVertex2D, v2: RxVertex2D) -> s48 {
     let dx1 = (v1.x - v0.x) as s48;
     let dy1 = (v1.y - v0.y) as s48;
@@ -81,11 +119,12 @@ pub fn rx_signed_area2(v0: RxVertex2D, v1: RxVertex2D, v2: RxVertex2D) -> s48 {
     dx1 * dy2 - dx2 * dy1
 }
 
-// Top-left fill rule: an edge is top-left if (A > 0) || (A == 0 && B > 0).
+// Check top-left fill rule: an edge is top-left if (A > 0) || (A == 0 && B > 0).
 pub fn rx_is_top_left(a: s24, b: s24) -> bool {
     (a > s24:0) || (a == s24:0 && b > s24:0)
 }
 
+// Construct an oriented RxEdge with top-left bias from two vertices.
 pub fn rx_make_edge(va: RxVertex2D, vb: RxVertex2D) -> RxEdge {
     let a = va.y - vb.y;
     let b = vb.x - va.x;
@@ -107,20 +146,29 @@ pub fn rx_eval_edge_unbiased(e: RxEdge, px_sub: s24, py_sub: s24) -> s48 {
     (e.a as s48) * dx + (e.b as s48) * dy
 }
 
-// ============================================================================
+//
 // Bounding-Box Clipping & Triangle Setup (atg_rx_edge / atg_rx_setup)
-// ============================================================================
+//
+
+// Return the minimum of two s16 values.
 fn s16_min(a: s16, b: s16) -> s16 { if a < b { a } else { b } }
+
+// Return the maximum of two s16 values.
 fn s16_max(a: s16, b: s16) -> s16 { if a > b { a } else { b } }
+
+// Return the minimum of three s24 values.
 fn s24_min3(a: s24, b: s24, c: s24) -> s24 {
     let ab = if a < b { a } else { b };
     if ab < c { ab } else { c }
 }
+
+// Return the maximum of three s24 values.
 fn s24_max3(a: s24, b: s24, c: s24) -> s24 {
     let ab = if a > b { a } else { b };
     if ab > c { ab } else { c }
 }
 
+// Compute triangle integer bounding box clipped to render target and scissor bounds.
 pub fn rx_clip_bbox(
     v0: RxVertex2D,
     v1: RxVertex2D,
@@ -159,6 +207,7 @@ pub fn rx_clip_bbox(
     RxBBox { xmin: xmin, ymin: ymin, xmax: xmax, ymax: ymax }
 }
 
+// Perform triangle setup: winding/culling test, CCW edge orientation, and bbox clipping.
 pub fn rx_setup_triangle(req: RxTriReq) -> RxTriSetup {
     let raw_area2 = rx_signed_area2(req.v0, req.v1, req.v2);
     let ccw = raw_area2 > s48:0;
@@ -192,12 +241,11 @@ pub fn rx_setup_triangle(req: RxTriReq) -> RxTriSetup {
     }
 }
 
-// ============================================================================
+//
 // 2x2 Quad Coverage Mask (atg_rx_scan)
-// ============================================================================
+//
 
-// Evaluate 2x2 quad coverage at pixel origin (qx, qy).
-// Lane 0: (qx, qy), Lane 1: (qx+1, qy), Lane 2: (qx, qy+1), Lane 3: (qx+1, qy+1).
+// Evaluate 2x2 quad coverage at pixel origin (qx, qy) for lanes (0,0), (1,0), (0,1), (1,1).
 pub fn rx_quad_coverage(tri_s: RxTriSetup, qx: s16, qy: s16) -> u4 {
     if tri_s.empty {
         u4:0
@@ -229,9 +277,9 @@ pub fn rx_quad_coverage(tri_s: RxTriSetup, qx: s16, qy: s16) -> u4 {
     }
 }
 
-// ============================================================================
+//
 // Barycentric Weight Calculation (atg_rx_bary)
-// ============================================================================
+//
 
 // Compute perspective-correct barycentric weights from interpolated (b0/w, b1/w, 1/w).
 pub fn rx_bary_perspective(b0_over_w: u32, b1_over_w: u32, rcp_w: u32) -> RxBaryWeights {
@@ -267,27 +315,16 @@ pub fn rx_bary_linear(tri: RxTriSetup, px: s16, py: s16) -> RxBaryWeights {
     }
 }
 
-// ============================================================================
-// RxRasterProc State Machine (Setup -> 2x2 Quad Scan -> Emit)
-// ============================================================================
-enum RxFsmState : u2 {
-    IDLE = 0,
-    SCAN = 1,
-}
+//
+// Proc Initialization Helpers
+//
 
-struct RxProcState {
-    fsm: RxFsmState,
-    tri: RxTriSetup,
-    qx: s16,
-    qy: s16,
-    qxmax: s16,
-    qymax: s16,
-}
-
+// Return a zero-initialized RxEdge.
 fn zero_edge() -> RxEdge {
     RxEdge { a: s24:0, b: s24:0, bias: s48:0, v0x: s24:0, v0y: s24:0 }
 }
 
+// Return an empty zero-initialized RxTriSetup.
 fn zero_setup() -> RxTriSetup {
     RxTriSetup {
         e0: zero_edge(), e1: zero_edge(), e2: zero_edge(),
@@ -298,6 +335,15 @@ fn zero_setup() -> RxTriSetup {
     }
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// RxRasterProc (Setup -> 2x2 Quad Scan -> Emit)
+//
+
+// Stateful rasterizer proc receiving triangle requests and emitting 2x2 pixel quads.
 pub proc RxRasterProc {
     tri_req: chan<RxTriReq> in;
     quad_out: chan<RxQuadOut> out;
@@ -394,6 +440,7 @@ pub proc RxRasterProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_rx_edge_and_top_left() {
     // Triangle (0,0), (4,0), (0,4) in 15.8 fixed point
@@ -453,14 +500,14 @@ proc test_rx_raster_proc {
     tri_req_s: chan<RxTriReq> out;
     quad_out_r: chan<RxQuadOut> in;
 
-    init { () }
-
     config(terminator: chan<bool> out) {
         let (tri_req_s, tri_req_r) = chan<RxTriReq>("tri_req");
         let (quad_out_s, quad_out_r) = chan<RxQuadOut>("quad_out");
         spawn RxRasterProc(tri_req_r, quad_out_s);
         (terminator, tri_req_s, quad_out_r)
     }
+
+    init { () }
 
     next(state: ()) {
         // Triangle clipped to 2x2 scissor [0, 2) x [0, 2) -> emits exactly 1 quad (0, 0)

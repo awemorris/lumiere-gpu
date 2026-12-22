@@ -1,17 +1,44 @@
-// Lumiere GPU - Format Conversion & sRGB/Depth Helpers (DSLX)
-// Models rtl/gpu/fmt/: atg_fmt_unorm, atg_fmt_f2unorm, atg_fmt_comp,
-// atg_fmt_pack, atg_fmt_srgbenc, atg_fmt_depth_u24, atg_fmt_depth_key.
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Format Conversion & sRGB/Depth Helpers (models rtl/gpu/fmt/)
 
 import common.gpu_types;
 import common.fp_lib;
 import fmt.srgb_tables;
 
 // ============================================================================
-// UNORM <-> FP32 Conversions (atg_fmt_unorm, atg_fmt_f2unorm)
+// Structs
 // ============================================================================
 
-// Convert w-bit UNORM code c to nearest FP32: c / (2^w - 1).
-// Supported widths: 1, 2, 4..8, 10, 11, 15, 16, 24 (others treated as 24).
+//
+// Sequential sRGB Encoder State Machine Types
+//
+
+// FSM state for the 8-step binary-search sRGB encoder proc.
+enum SrgbEncState : u2 {
+    IDLE = 0,                           // Waiting for next FP32 input
+    RUN = 1,                            // Executing binary search step
+    OUT = 2,                            // Emitting encoded 8-bit sRGB result
+}
+
+// Persistent state for FmtSrgbEncProc.
+struct SrgbEncProcState {
+    fsm: SrgbEncState,                  // Current FSM state
+    x: u32,                             // Latched linear FP32 input
+    lo: u8,                             // Current lower bound of sRGB code
+    step: u8,                           // Current binary search step mask
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// UNORM <-> FP32 Conversions (atg_fmt_unorm, atg_fmt_f2unorm)
+//
+
+// Convert w-bit UNORM code c to nearest FP32: c / (2^w - 1) (widths 1, 2, 4..8, 10, 11, 15, 16, 24).
 pub fn fmt_unorm_to_fp32(c: u24, w: u6) -> u32 {
     let r: uN[80] = match w {
         u6:1 => if c[0:1] { uN[80]:0xFFFFFFFFFFFFFFFFFFFF } else { uN[80]:0 },
@@ -92,8 +119,7 @@ pub fn fmt_unorm_to_fp32(c: u24, w: u6) -> u32 {
     }
 }
 
-// Convert FP32 to w-bit UNORM (1 <= w <= 16), RNE(clamp01(f) * (2^w - 1)).
-// NaN, negative values (-0 included), and values < 2^-24 give 0; >= 1 gives 2^w - 1.
+// Convert FP32 to w-bit UNORM (1 <= w <= 16) using RNE(clamp01(f) * (2^w - 1)).
 pub fn fmt_fp32_to_unorm(f: u32, w: u6) -> u16 {
     let sign = f[31:32];
     let exp = f[23:31];
@@ -119,9 +145,9 @@ pub fn fmt_fp32_to_unorm(f: u32, w: u6) -> u16 {
     }
 }
 
-// ============================================================================
+//
 // Depth Conversions & Order Key (atg_fmt_depth_u24, atg_fmt_depth_key)
-// ============================================================================
+//
 
 // Convert FP32 in [0, 1] to UNORM24: RNE(f * (2^24 - 1)).
 pub fn fmt_depth_u24(f: u32) -> u24 {
@@ -144,7 +170,7 @@ pub fn fmt_depth_u24(f: u32) -> u24 {
     }
 }
 
-// 33-bit signed order key for FP32 depth comparison (atg_fmt_depth_key).
+// Compute 33-bit signed order key for FP32 depth comparison (atg_fmt_depth_key).
 pub fn fmt_depth_key(f: u32) -> s33 {
     if f[23:31] == u8:0 {
         s33:0
@@ -154,15 +180,16 @@ pub fn fmt_depth_key(f: u32) -> s33 {
     }
 }
 
-// ============================================================================
+//
 // sRGB <-> Linear FP32 Conversions (atg_srgb_dec, atg_fmt_srgbenc)
-// ============================================================================
+//
 
+// Convert an 8-bit sRGB code to linear FP32 via lookup table.
 pub fn fmt_srgb_to_linear(c: u8) -> u32 {
     srgb_tables::SRGB_DEC[c]
 }
 
-// 8-step binary search over SRGB_THR thresholds.
+// Convert linear FP32 in [0, 1] to 8-bit sRGB via 8-step binary search over SRGB_THR.
 pub fn fmt_linear_to_srgb(f: u32) -> u8 {
     let sign = f[31:32];
     let exp = f[23:31];
@@ -183,10 +210,11 @@ pub fn fmt_linear_to_srgb(f: u32) -> u8 {
     }
 }
 
-// ============================================================================
+//
 // Pixel Format Decode / Encode
-// ============================================================================
+//
 
+// Decode 32-bit R8G8B8A8_UNORM into linear FP32 RGBA.
 pub fn fmt_decode_rgba8_unorm(raw: u32) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[0:8] as u24, u6:8),
@@ -196,6 +224,7 @@ pub fn fmt_decode_rgba8_unorm(raw: u32) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 32-bit R8G8B8A8_UNORM.
 pub fn fmt_encode_rgba8_unorm(rgba: gpu_types::RgbaF32) -> u32 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:8) as u32;
     let g = fmt_fp32_to_unorm(rgba.g, u6:8) as u32;
@@ -204,6 +233,7 @@ pub fn fmt_encode_rgba8_unorm(rgba: gpu_types::RgbaF32) -> u32 {
     (a << u32:24) | (b << u32:16) | (g << u32:8) | r
 }
 
+// Decode 32-bit B8G8R8A8_UNORM into linear FP32 RGBA.
 pub fn fmt_decode_bgra8_unorm(raw: u32) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[16:24] as u24, u6:8),
@@ -213,6 +243,7 @@ pub fn fmt_decode_bgra8_unorm(raw: u32) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 32-bit B8G8R8A8_UNORM.
 pub fn fmt_encode_bgra8_unorm(rgba: gpu_types::RgbaF32) -> u32 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:8) as u32;
     let g = fmt_fp32_to_unorm(rgba.g, u6:8) as u32;
@@ -221,6 +252,7 @@ pub fn fmt_encode_bgra8_unorm(rgba: gpu_types::RgbaF32) -> u32 {
     (a << u32:24) | (r << u32:16) | (g << u32:8) | b
 }
 
+// Decode 32-bit R8G8B8A8_SRGB into linear FP32 RGBA.
 pub fn fmt_decode_rgba8_srgb(raw: u32) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_srgb_to_linear(raw[0:8]),
@@ -230,6 +262,7 @@ pub fn fmt_decode_rgba8_srgb(raw: u32) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode linear FP32 RGBA into 32-bit R8G8B8A8_SRGB.
 pub fn fmt_encode_rgba8_srgb(rgba: gpu_types::RgbaF32) -> u32 {
     let r = fmt_linear_to_srgb(rgba.r) as u32;
     let g = fmt_linear_to_srgb(rgba.g) as u32;
@@ -238,6 +271,7 @@ pub fn fmt_encode_rgba8_srgb(rgba: gpu_types::RgbaF32) -> u32 {
     (a << u32:24) | (b << u32:16) | (g << u32:8) | r
 }
 
+// Decode 32-bit B8G8R8A8_SRGB into linear FP32 RGBA.
 pub fn fmt_decode_bgra8_srgb(raw: u32) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_srgb_to_linear(raw[16:24]),
@@ -247,6 +281,7 @@ pub fn fmt_decode_bgra8_srgb(raw: u32) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode linear FP32 RGBA into 32-bit B8G8R8A8_SRGB.
 pub fn fmt_encode_bgra8_srgb(rgba: gpu_types::RgbaF32) -> u32 {
     let r = fmt_linear_to_srgb(rgba.r) as u32;
     let g = fmt_linear_to_srgb(rgba.g) as u32;
@@ -255,6 +290,7 @@ pub fn fmt_encode_bgra8_srgb(rgba: gpu_types::RgbaF32) -> u32 {
     (a << u32:24) | (r << u32:16) | (g << u32:8) | b
 }
 
+// Decode 16-bit R5G6B5_UNORM into FP32 RGBA (alpha = 1.0).
 pub fn fmt_decode_r5g6b5(raw: u16) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[11:16] as u24, u6:5),
@@ -264,6 +300,7 @@ pub fn fmt_decode_r5g6b5(raw: u16) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 16-bit R5G6B5_UNORM.
 pub fn fmt_encode_r5g6b5(rgba: gpu_types::RgbaF32) -> u16 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:5);
     let g = fmt_fp32_to_unorm(rgba.g, u6:6);
@@ -271,6 +308,7 @@ pub fn fmt_encode_r5g6b5(rgba: gpu_types::RgbaF32) -> u16 {
     (r << u16:11) | (g << u16:5) | b
 }
 
+// Decode 16-bit B4G4R4A4_UNORM into FP32 RGBA.
 pub fn fmt_decode_b4g4r4a4(raw: u16) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[4:8] as u24, u6:4),
@@ -280,6 +318,7 @@ pub fn fmt_decode_b4g4r4a4(raw: u16) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 16-bit B4G4R4A4_UNORM.
 pub fn fmt_encode_b4g4r4a4(rgba: gpu_types::RgbaF32) -> u16 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:4);
     let g = fmt_fp32_to_unorm(rgba.g, u6:4);
@@ -288,6 +327,7 @@ pub fn fmt_encode_b4g4r4a4(rgba: gpu_types::RgbaF32) -> u16 {
     (b << u16:12) | (g << u16:8) | (r << u16:4) | a
 }
 
+// Decode 16-bit A1R5G5B5_UNORM into FP32 RGBA.
 pub fn fmt_decode_a1r5g5b5(raw: u16) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[10:15] as u24, u6:5),
@@ -297,6 +337,7 @@ pub fn fmt_decode_a1r5g5b5(raw: u16) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 16-bit A1R5G5B5_UNORM.
 pub fn fmt_encode_a1r5g5b5(rgba: gpu_types::RgbaF32) -> u16 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:5);
     let g = fmt_fp32_to_unorm(rgba.g, u6:5);
@@ -305,6 +346,7 @@ pub fn fmt_encode_a1r5g5b5(rgba: gpu_types::RgbaF32) -> u16 {
     (a << u16:15) | (r << u16:10) | (g << u16:5) | b
 }
 
+// Decode 32-bit A2B10G10R10_UNORM into FP32 RGBA.
 pub fn fmt_decode_a2b10g10r10(raw: u32) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fmt_unorm_to_fp32(raw[0:10] as u24, u6:10),
@@ -314,6 +356,7 @@ pub fn fmt_decode_a2b10g10r10(raw: u32) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 32-bit A2B10G10R10_UNORM.
 pub fn fmt_encode_a2b10g10r10(rgba: gpu_types::RgbaF32) -> u32 {
     let r = fmt_fp32_to_unorm(rgba.r, u6:10) as u32;
     let g = fmt_fp32_to_unorm(rgba.g, u6:10) as u32;
@@ -322,6 +365,7 @@ pub fn fmt_encode_a2b10g10r10(rgba: gpu_types::RgbaF32) -> u32 {
     (a << u32:30) | (b << u32:20) | (g << u32:10) | r
 }
 
+// Decode 64-bit R16G16B16A16_SFLOAT into FP32 RGBA (preserving FP16 denormals).
 pub fn fmt_decode_rgba16_sfloat(raw: u64) -> gpu_types::RgbaF32 {
     gpu_types::RgbaF32 {
         r: fp_lib::fp_h2f(true, raw[0:16]),
@@ -331,6 +375,7 @@ pub fn fmt_decode_rgba16_sfloat(raw: u64) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 RGBA into 64-bit R16G16B16A16_SFLOAT.
 pub fn fmt_encode_rgba16_sfloat(rgba: gpu_types::RgbaF32) -> u64 {
     let r = fp_lib::fp_f2h(rgba.r) as u64;
     let g = fp_lib::fp_f2h(rgba.g) as u64;
@@ -339,7 +384,7 @@ pub fn fmt_encode_rgba16_sfloat(rgba: gpu_types::RgbaF32) -> u64 {
     (a << u64:48) | (b << u64:32) | (g << u64:16) | r
 }
 
-// D24_UNORM_S8_UINT: depth in [23:0], stencil in [31:24].
+// Decode 32-bit D24_UNORM_S8_UINT depth ([23:0]) or stencil ([31:24]) aspect.
 pub fn fmt_decode_d24_s8(raw: u32, stencil_aspect: bool) -> gpu_types::RgbaF32 {
     if stencil_aspect {
         gpu_types::RgbaF32 {
@@ -358,6 +403,7 @@ pub fn fmt_decode_d24_s8(raw: u32, stencil_aspect: bool) -> gpu_types::RgbaF32 {
     }
 }
 
+// Encode FP32 depth and 8-bit stencil into 32-bit D24_UNORM_S8_UINT.
 pub fn fmt_encode_d24_s8(depth_fp32: u32, stencil: u8) -> u32 {
     let d = fmt_depth_u24(depth_fp32) as u32;
     ((stencil as u32) << u32:24) | d
@@ -398,22 +444,14 @@ pub fn fmt_encode_pixel(fmt: u8, rgba: gpu_types::RgbaF32) -> uN[128] {
 }
 
 // ============================================================================
-// Sequential sRGB Encoder Proc (atg_fmt_srgbenc)
-// State machine: IDLE -> RUN (8 binary search steps) -> OUT
+// Procedures
 // ============================================================================
-enum SrgbEncState : u2 {
-    IDLE = 0,
-    RUN = 1,
-    OUT = 2,
-}
 
-struct SrgbEncProcState {
-    fsm: SrgbEncState,
-    x: u32,
-    lo: u8,
-    step: u8,
-}
+//
+// FmtSrgbEncProc (atg_fmt_srgbenc)
+//
 
+// Sequential 8-step binary-search sRGB encoder proc (IDLE -> RUN -> OUT).
 pub proc FmtSrgbEncProc {
     req: chan<u32> in;
     resp: chan<u8> out;
@@ -469,6 +507,7 @@ pub proc FmtSrgbEncProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_fmt_unorm_roundtrip() {
     assert_eq(fmt_unorm_to_fp32(u24:0, u6:8), u32:0x00000000);

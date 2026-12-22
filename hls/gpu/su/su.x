@@ -1,72 +1,150 @@
-// Lumiere GPU - Shader Unit (SU, GSI-1) Functional & Warp Execution Model
-// Models rtl/gpu/su/atg_su_alu.v, atg_su_fpu_op.v, atg_su_xu.v, and warp execution.
-// Reference: spec/gpu/su/atg_su_alu.md, atg_su_fpu_op.md, atg_su_xu.md, include/atg_su_uop.vh
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Shader Unit (SU, GSI-1) Functional & Warp Execution Model
 
 import common.fp_lib;
 
 // ============================================================================
-// SU Unit & Operation Constants (include/atg_su_uop.vh)
+// Constants
 // ============================================================================
-pub const ATG_UNIT_NONE: u4 = u4:0;
-pub const ATG_UNIT_ALU: u4 = u4:1;
-pub const ATG_UNIT_FPU: u4 = u4:2;
-pub const ATG_UNIT_XU: u4 = u4:4;
-pub const ATG_UNIT_EXEC: u4 = u4:13;
 
+//
+// Execution Unit IDs (include/atg_su_uop.vh)
+//
+
+pub const ATG_UNIT_NONE: u4 = u4:0;     // No-op / unallocated unit
+pub const ATG_UNIT_ALU: u4 = u4:1;      // Integer ALU unit
+pub const ATG_UNIT_FPU: u4 = u4:2;      // IEEE-754 FP32 / integer multiply unit
+pub const ATG_UNIT_XU: u4 = u4:4;       // SFU / transcendental unit
+pub const ATG_UNIT_EXEC: u4 = u4:13;    // Execution mask / control unit
+
+//
 // Integer ALU Opcodes (ATG_ALU_*)
-pub const ATG_ALU_ADD: u5 = u5:0;
-pub const ATG_ALU_SUB: u5 = u5:1;
-pub const ATG_ALU_SLL: u5 = u5:2;
-pub const ATG_ALU_SLT: u5 = u5:3;
-pub const ATG_ALU_SLTU: u5 = u5:4;
-pub const ATG_ALU_XOR: u5 = u5:5;
-pub const ATG_ALU_SRL: u5 = u5:6;
-pub const ATG_ALU_SRA: u5 = u5:7;
-pub const ATG_ALU_OR: u5 = u5:8;
-pub const ATG_ALU_AND: u5 = u5:9;
-pub const ATG_ALU_MIN: u5 = u5:10;
-pub const ATG_ALU_MAX: u5 = u5:11;
-pub const ATG_ALU_MINU: u5 = u5:12;
-pub const ATG_ALU_MAXU: u5 = u5:13;
-pub const ATG_ALU_ANDN: u5 = u5:14;
-pub const ATG_ALU_ORN: u5 = u5:15;
-pub const ATG_ALU_XNOR: u5 = u5:16;
-pub const ATG_ALU_SEL: u5 = u5:17;
-pub const ATG_ALU_MOVI: u5 = u5:18;
+//
 
+pub const ATG_ALU_ADD: u5 = u5:0;       // a + b
+pub const ATG_ALU_SUB: u5 = u5:1;       // a - b
+pub const ATG_ALU_SLL: u5 = u5:2;       // Logical shift left (b[0:5])
+pub const ATG_ALU_SLT: u5 = u5:3;       // Signed less-than (0xFFFFFFFF / 0)
+pub const ATG_ALU_SLTU: u5 = u5:4;      // Unsigned less-than (0xFFFFFFFF / 0)
+pub const ATG_ALU_XOR: u5 = u5:5;       // Bitwise XOR
+pub const ATG_ALU_SRL: u5 = u5:6;       // Logical shift right (b[0:5])
+pub const ATG_ALU_SRA: u5 = u5:7;       // Arithmetic shift right (b[0:5])
+pub const ATG_ALU_OR: u5 = u5:8;        // Bitwise OR
+pub const ATG_ALU_AND: u5 = u5:9;       // Bitwise AND
+pub const ATG_ALU_MIN: u5 = u5:10;      // Signed minimum
+pub const ATG_ALU_MAX: u5 = u5:11;      // Signed maximum
+pub const ATG_ALU_MINU: u5 = u5:12;     // Unsigned minimum
+pub const ATG_ALU_MAXU: u5 = u5:13;     // Unsigned maximum
+pub const ATG_ALU_ANDN: u5 = u5:14;     // a & ~b
+pub const ATG_ALU_ORN: u5 = u5:15;      // a | ~b
+pub const ATG_ALU_XNOR: u5 = u5:16;     // ~(a ^ b)
+pub const ATG_ALU_SEL: u5 = u5:17;      // Bitwise select: (a & b) | (~a & c)
+pub const ATG_ALU_MOVI: u5 = u5:18;     // Move immediate / operand b
+
+//
 // FPU Opcodes (ATG_FPU_*)
-pub const ATG_FPU_FADD: u8 = u8:0;
-pub const ATG_FPU_FSUB: u8 = u8:1;
-pub const ATG_FPU_FMUL: u8 = u8:2;
-pub const ATG_FPU_FMADD: u8 = u8:3;
-pub const ATG_FPU_FMSUB: u8 = u8:4;
-pub const ATG_FPU_FNMSUB: u8 = u8:5;
-pub const ATG_FPU_FNMADD: u8 = u8:6;
-pub const ATG_FPU_FSGNJ: u8 = u8:7;
-pub const ATG_FPU_FMIN: u8 = u8:8;
-pub const ATG_FPU_FMAX: u8 = u8:9;
-pub const ATG_FPU_FCVTWS: u8 = u8:10;
-pub const ATG_FPU_FCVTWUS: u8 = u8:11;
-pub const ATG_FPU_FCVTSW: u8 = u8:12;
-pub const ATG_FPU_FCVTSWU: u8 = u8:13;
-pub const ATG_FPU_FEQ: u8 = u8:14;
-pub const ATG_FPU_FLT: u8 = u8:15;
-pub const ATG_FPU_FLE: u8 = u8:16;
-pub const ATG_FPU_FNE: u8 = u8:17;
-pub const ATG_FPU_MUL: u8 = u8:20;
-pub const ATG_FPU_MULH: u8 = u8:21;
-pub const ATG_FPU_MULHU: u8 = u8:23;
+//
 
+pub const ATG_FPU_FADD: u8 = u8:0;      // FP32 add (a + b)
+pub const ATG_FPU_FSUB: u8 = u8:1;      // FP32 subtract (a - b)
+pub const ATG_FPU_FMUL: u8 = u8:2;      // FP32 multiply (a * b)
+pub const ATG_FPU_FMADD: u8 = u8:3;     // FP32 fused multiply-add (a * b + c)
+pub const ATG_FPU_FMSUB: u8 = u8:4;     // FP32 fused multiply-sub (a * b - c)
+pub const ATG_FPU_FNMSUB: u8 = u8:5;    // FP32 negated multiply-sub (-a * b + c)
+pub const ATG_FPU_FNMADD: u8 = u8:6;    // FP32 negated multiply-add (-a * b - c)
+pub const ATG_FPU_FSGNJ: u8 = u8:7;     // FP32 sign injection from b into a
+pub const ATG_FPU_FMIN: u8 = u8:8;      // FP32 minimum
+pub const ATG_FPU_FMAX: u8 = u8:9;      // FP32 maximum
+pub const ATG_FPU_FCVTWS: u8 = u8:10;   // Convert FP32 to signed 32-bit int
+pub const ATG_FPU_FCVTWUS: u8 = u8:11;  // Convert FP32 to unsigned 32-bit int
+pub const ATG_FPU_FCVTSW: u8 = u8:12;   // Convert signed 32-bit int to FP32
+pub const ATG_FPU_FCVTSWU: u8 = u8:13;  // Convert unsigned 32-bit int to FP32
+pub const ATG_FPU_FEQ: u8 = u8:14;      // FP32 equal (0xFFFFFFFF / 0)
+pub const ATG_FPU_FLT: u8 = u8:15;      // FP32 less-than (0xFFFFFFFF / 0)
+pub const ATG_FPU_FLE: u8 = u8:16;      // FP32 less-or-equal (0xFFFFFFFF / 0)
+pub const ATG_FPU_FNE: u8 = u8:17;      // FP32 not-equal (0xFFFFFFFF / 0)
+pub const ATG_FPU_MUL: u8 = u8:20;      // 32-bit integer low multiply
+pub const ATG_FPU_MULH: u8 = u8:21;     // Signed 32x32->64 high multiply
+pub const ATG_FPU_MULHU: u8 = u8:23;    // Unsigned 32x32->64 high multiply
+
+//
 // SFU / Transcendental Unit Opcodes (ATG_XU_*)
-pub const ATG_XU_RCP: u8 = u8:0;
-pub const ATG_XU_RSQ: u8 = u8:1;
-pub const ATG_XU_EXP2: u8 = u8:2;
-pub const ATG_XU_LOG2: u8 = u8:3;
+//
+
+pub const ATG_XU_RCP: u8 = u8:0;        // Reciprocal (1 / a)
+pub const ATG_XU_RSQ: u8 = u8:1;        // Reciprocal square root (1 / sqrt(a))
+pub const ATG_XU_EXP2: u8 = u8:2;       // Base-2 exponential (2^a)
+pub const ATG_XU_LOG2: u8 = u8:3;       // Base-2 logarithm (log2(a))
+
+//
+// Warp & Register File Dimensions
+//
+
+pub const SU_LANES: u32 = u32:8;        // Number of SIMD lanes per warp
+pub const SU_REGS: u32 = u32:16;        // Architectural registers per lane
+
+//
+// SFU EXP2 Lookup Table (include/atg_su_xu_tab.vh)
+//
+
+// Q2.38 fixed-point constants for 2^(2^-(i+1)), i = 0..23.
+const XU_EXPK_TAB: u40[24] = [
+    u40:388736063997, u40:326886762695, u40:299756483061, u40:287047791590,
+    u40:280896949334, u40:277871131102, u40:276370466797, u40:275623176555,
+    u40:275250289512, u40:275064035212, u40:274970955329, u40:274924427200,
+    u40:274901166088, u40:274889536270, u40:274883721545, u40:274880814229,
+    u40:274879360583, u40:274878633762, u40:274878270353, u40:274878088648,
+    u40:274877997796, u40:274877952370, u40:274877929657, u40:274877918301,
+];
 
 // ============================================================================
-// Integer ALU (atg_su_alu)
-// Booleans write all-ones (0xFFFFFFFF) for true, 0 for false.
+// Structs
 // ============================================================================
+
+//
+// Warp Instruction & Architectural State Structures
+//
+
+// Decoded SU micro-operation issued to a warp.
+pub struct SuInstr {
+    unit: u4,                           // Target execution unit (ATG_UNIT_*)
+    op: u8,                             // Unit-specific opcode
+    rd: u4,                             // Destination register index
+    rs1: u4,                            // Source register 1 index
+    rs2: u4,                            // Source register 2 index
+    rs3: u4,                            // Source register 3 index
+    imm: u32,                           // 32-bit immediate operand
+    use_imm: bool,                      // True to substitute imm for rs2
+    sat: bool,                          // Saturate FP32 result to [0.0, 1.0]
+    wrd: bool,                          // True to write destination register rd
+}
+
+// Architectural register file, execution mask, and PC of a warp.
+pub struct SuWarpState {
+    regs: u32[SU_LANES][SU_REGS],       // Per-register SIMD lane values
+    exec_mask: u8,                      // Active lane bitmask (1 bit per lane)
+    pc: u16,                            // Warp program counter
+}
+
+// Output packet produced after executing one warp instruction.
+pub struct SuStepOut {
+    state: SuWarpState,                 // Updated warp state
+    lane_res: u32[SU_LANES],            // Computed result per lane
+    write_mask: u8,                     // Effective register write mask
+    rd: u4,                             // Destination register index
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// Integer ALU (atg_su_alu)
+//
+
+// Execute an integer ALU operation; boolean ops return 0xFFFFFFFF or 0.
 pub fn su_alu_op(op: u5, a: u32, b: u32, c: u32) -> u32 {
     let shamt = b[0:5];
     let sa = a as s32;
@@ -95,9 +173,11 @@ pub fn su_alu_op(op: u5, a: u32, b: u32, c: u32) -> u32 {
     }
 }
 
-// ============================================================================
+//
 // FPU Operations (atg_su_fpu_op)
-// ============================================================================
+//
+
+// Execute an FPU or integer multiply operation with optional [0, 1] saturation.
 pub fn su_fpu_op(op: u8, a: u32, b: u32, c: u32, sat: bool) -> u32 {
     let prod_ss = ((a as s32) as s64) * ((b as s32) as s64);
     let prod_uu = (a as u64) * (b as u64);
@@ -129,20 +209,11 @@ pub fn su_fpu_op(op: u8, a: u32, b: u32, c: u32, sat: bool) -> u32 {
     if sat && is_float_res { fp_lib::fp32_clamp01(raw) } else { raw }
 }
 
-// ============================================================================
-// SFU / Transcendental Unit (atg_su_xu): rcp, rsqrt, exp2, log2
-// Constants from include/atg_su_xu_tab.vh (Q2.38 for 2^(2^-(i+1)))
-// ============================================================================
-const XU_EXPK_TAB: u40[24] = [
-    u40:388736063997, u40:326886762695, u40:299756483061, u40:287047791590,
-    u40:280896949334, u40:277871131102, u40:276370466797, u40:275623176555,
-    u40:275250289512, u40:275064035212, u40:274970955329, u40:274924427200,
-    u40:274901166088, u40:274889536270, u40:274883721545, u40:274880814229,
-    u40:274879360583, u40:274878633762, u40:274878270353, u40:274878088648,
-    u40:274877997796, u40:274877952370, u40:274877929657, u40:274877918301,
-];
+//
+// SFU / Transcendental Unit (atg_su_xu)
+//
 
-// 1 / a: exact rounded 24-bit mantissa division
+// Compute FP32 reciprocal (1 / a) via exact rounded 24-bit mantissa division.
 pub fn su_sfu_rcp(a: u32) -> u32 {
     let sign = a[31:32];
     let exp = a[23:31];
@@ -177,7 +248,7 @@ pub fn su_sfu_rcp(a: u32) -> u32 {
     }
 }
 
-// 1 / sqrt(a): fast_rsqrt + 1 Newton-Raphson step: y1 = y * (1.5 - 0.5 * a * y * y)
+// Compute FP32 reciprocal square root (1 / sqrt(a)) using fast rsqrt + Newton-Raphson.
 pub fn su_sfu_rsqrt(a: u32) -> u32 {
     let sign = a[31:32];
     let exp = a[23:31];
@@ -199,7 +270,7 @@ pub fn su_sfu_rsqrt(a: u32) -> u32 {
     }
 }
 
-// 2^a: range reduction + Q2.38 product of 2^(2^-(i+1))
+// Compute FP32 base-2 exponential (2^a) via range reduction and Q2.38 LUT product.
 pub fn su_sfu_exp2(a: u32) -> u32 {
     if fp_lib::fp32_is_nan(a) {
         u32:0x7FC00000
@@ -243,7 +314,7 @@ pub fn su_sfu_exp2(a: u32) -> u32 {
     }
 }
 
-// log2(a): exponent + 24-step iterative squaring on mantissa in [1.0, 2.0)
+// Compute FP32 base-2 logarithm (log2(a)) via exponent extraction and iterative squaring.
 pub fn su_sfu_log2(a: u32) -> u32 {
     let sign = a[31:32];
     let exp = a[23:31];
@@ -278,6 +349,7 @@ pub fn su_sfu_log2(a: u32) -> u32 {
     }
 }
 
+// Dispatch an SFU transcendental operation by opcode.
 pub fn su_sfu_op(op: u8, a: u32) -> u32 {
     match op {
         ATG_XU_RCP => su_sfu_rcp(a),
@@ -288,38 +360,11 @@ pub fn su_sfu_op(op: u8, a: u32) -> u32 {
     }
 }
 
-// ============================================================================
-// Warp Lane Execution Step & SuWarpProc
-// ============================================================================
-pub const SU_LANES: u32 = u32:8;
-pub const SU_REGS: u32 = u32:16;
+//
+// Warp Lane Execution Step
+//
 
-pub struct SuInstr {
-    unit: u4,
-    op: u8,
-    rd: u4,
-    rs1: u4,
-    rs2: u4,
-    rs3: u4,
-    imm: u32,
-    use_imm: bool,
-    sat: bool,
-    wrd: bool,
-}
-
-pub struct SuWarpState {
-    regs: u32[SU_LANES][SU_REGS],
-    exec_mask: u8,
-    pc: u16,
-}
-
-pub struct SuStepOut {
-    state: SuWarpState,
-    lane_res: u32[SU_LANES],
-    write_mask: u8,
-    rd: u4,
-}
-
+// Execute one instruction on a single SIMD lane.
 pub fn su_exec_lane(instr: SuInstr, a: u32, b: u32, c: u32) -> u32 {
     let b_eff = if instr.use_imm { instr.imm } else { b };
     match instr.unit {
@@ -330,6 +375,7 @@ pub fn su_exec_lane(instr: SuInstr, a: u32, b: u32, c: u32) -> u32 {
     }
 }
 
+// Advance warp state by executing one instruction across all SU_LANES lanes.
 pub fn su_warp_step(st: SuWarpState, instr: SuInstr) -> SuStepOut {
     let res_lanes = for (lane, acc): (u32, u32[SU_LANES]) in u32:0..SU_LANES {
         let a = st.regs[instr.rs1][lane];
@@ -361,6 +407,15 @@ pub fn su_warp_step(st: SuWarpState, instr: SuInstr) -> SuStepOut {
     }
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// SuWarpProc
+//
+
+// Stateful warp execution proc receiving SuInstr and emitting SuStepOut.
 pub proc SuWarpProc {
     cmd_r: chan<SuInstr> in;
     rsp_s: chan<SuStepOut> out;
@@ -388,6 +443,7 @@ pub proc SuWarpProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_su_alu_ops() {
     assert_eq(su_alu_op(ATG_ALU_ADD, u32:10, u32:20, u32:0), u32:30);

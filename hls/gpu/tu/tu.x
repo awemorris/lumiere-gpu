@@ -1,46 +1,95 @@
-// Lumiere GPU - Texture Unit (TU) Functional & Sampler Model
-// Models rtl/gpu/tu/atg_tu_wrap.v, atg_tu_foot.v, atg_tu_filter.v.
-// Reference: spec/gpu/tu/atg_tu_wrap.md, atg_tu_addr.md, atg_tu_filter.md
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Texture Unit (TU) Functional & Sampler Model
 
 import common.gpu_types;
 import common.fp_lib;
 
 // ============================================================================
-// TU Wrap Modes & Constants (spec/gpu/tu/atg_tu_wrap.md)
+// Constants
 // ============================================================================
-pub const TU_WRAP_REPEAT: u3 = u3:0;
-pub const TU_WRAP_MIRRORED_REPEAT: u3 = u3:1;
-pub const TU_WRAP_CLAMP_TO_EDGE: u3 = u3:2;
-pub const TU_WRAP_CLAMP_TO_BORDER: u3 = u3:3;
-pub const TU_WRAP_MIRROR_CLAMP_TO_EDGE: u3 = u3:4;
 
+//
+// Texture Coordinate Wrap Modes (spec/gpu/tu/atg_tu_wrap.md)
+//
+
+pub const TU_WRAP_REPEAT: u3 = u3:0;                // Tile texture periodically
+pub const TU_WRAP_MIRRORED_REPEAT: u3 = u3:1;       // Mirror every odd tile
+pub const TU_WRAP_CLAMP_TO_EDGE: u3 = u3:2;         // Clamp to [0, N-1]
+pub const TU_WRAP_CLAMP_TO_BORDER: u3 = u3:3;       // Out-of-bounds uses border color
+pub const TU_WRAP_MIRROR_CLAMP_TO_EDGE: u3 = u3:4;  // Mirror once around 0 then clamp
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Texture Footprint & Sampler Structures
+//
+
+// Wrapped 1D texel index and border-hit flag.
 pub struct TuWrapOut {
-    idx: u16,
-    border: bool,
+    idx: u16,                           // Wrapped texel index in [0, N-1]
+    border: bool,                       // True if coordinate falls outside [0, N-1] in border mode
 }
 
+// Single 2D texel tap coordinate in a bilinear footprint.
 pub struct TuTapCoord {
-    x: u16,
-    y: u16,
-    border: bool,
+    x: u16,                             // Wrapped texel X coordinate
+    y: u16,                             // Wrapped texel Y coordinate
+    border: bool,                       // True if tap samples border color
 }
 
+// 2x2 bilinear footprint coordinates and 8-bit interpolation fractions.
 pub struct TuFootprint {
-    t00: TuTapCoord,
-    t10: TuTapCoord,
-    t01: TuTapCoord,
-    t11: TuTapCoord,
-    fu: u8,
-    fv: u8,
+    t00: TuTapCoord,                    // Top-left tap (i0, j0)
+    t10: TuTapCoord,                    // Top-right tap (i1, j0)
+    t01: TuTapCoord,                    // Bottom-left tap (i0, j1)
+    t11: TuTapCoord,                    // Bottom-right tap (i1, j1)
+    fu: u8,                             // Horizontal bilinear fraction (0..255)
+    fv: u8,                             // Vertical bilinear fraction (0..255)
 }
 
-// Positive modulo helper for signed i and positive period p
+// Texture sampler request packet with pre-fetched 2x2 texel/depth taps.
+pub struct TuSampleReq {
+    u: u32,                             // Normalized U coordinate (FP32)
+    v: u32,                             // Normalized V coordinate (FP32)
+    dref: u32,                          // Depth comparison reference (FP32)
+    width: u16,                         // Texture width in texels
+    height: u16,                        // Texture height in texels
+    wrap_u: u3,                         // Horizontal wrap mode (TU_WRAP_*)
+    wrap_v: u3,                         // Vertical wrap mode (TU_WRAP_*)
+    bilinear: bool,                     // True for bilinear filtering, false for nearest
+    compare_en: bool,                   // True to enable depth comparison sampler
+    compare_op: u3,                     // Depth comparison operator (gpu_types::CMP_*)
+    is_d32f: bool,                      // True for D32F depth format, false for D24
+    border_color: gpu_types::RgbaU8,    // UNORM8 border color for border hits
+    tex_rgba: gpu_types::RgbaU8[4],     // Pre-fetched 2x2 RGBA8 texels (00, 10, 01, 11)
+    tex_depth: u32[4],                  // Pre-fetched 2x2 depth texels (00, 10, 01, 11)
+}
+
+// Texture sampler response containing computed footprint and filtered RGBA F32 color.
+pub struct TuSampleRsp {
+    footprint: TuFootprint,             // Computed 2x2 tap footprint and fractions
+    color: gpu_types::RgbaF32,          // Filtered RGBA FP32 output color
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
+// Coordinate Wrapping (atg_tu_wrap)
+//
+
+// Compute positive modulo of signed integer i with positive period p.
 fn pos_mod(i: s32, p: s32) -> s32 {
     let r = i % p;
     if r < s32:0 { r + p } else { r }
 }
 
-// Integer texel coordinate wrap (atg_tu_wrap)
+// Wrap integer texel coordinate i into [0, n-1] or flag border hit.
 pub fn tu_wrap_coord(i: s24, n: u16, mode: u3) -> TuWrapOut {
     let n_eff = if n == u16:0 { s32:1 } else { n as s32 };
     let is_i = i as s32;
@@ -77,10 +126,11 @@ pub fn tu_wrap_coord(i: s24, n: u16, mode: u3) -> TuWrapOut {
     }
 }
 
-// ============================================================================
+//
 // Coordinate Conversion & 2x2 Bilinear Footprint (atg_tu_coord, atg_tu_foot)
-// ============================================================================
-// Convert normalized FP32 coordinate to Q16.8 fixed-point texel coordinate: floor(u * size * 256)
+//
+
+// Convert normalized FP32 coordinate to Q16.8 fixed-point texel coordinate: floor(u * size * 256).
 pub fn tu_norm_to_texel_q8(u_fp32: u32, size: u16) -> s32 {
     let size_fp = fp_lib::u32_to_fp32(size as u32);
     let scaled = fp_lib::fp32_mul(fp_lib::fp32_mul(u_fp32, size_fp), u32:0x43800000); // * 256.0
@@ -88,6 +138,7 @@ pub fn tu_norm_to_texel_q8(u_fp32: u32, size: u16) -> s32 {
     fp_lib::fp32_to_s32(fl)
 }
 
+// Compute 2x2 bilinear tap coordinates and 8-bit fractional weights from normalized (u, v).
 pub fn tu_bilinear_footprint(
     u_fp32: u32, v_fp32: u32,
     width: u16, height: u16,
@@ -121,9 +172,11 @@ pub fn tu_bilinear_footprint(
     }
 }
 
-// ============================================================================
+//
 // 2x2 Bilinear Tap Weights & Lerp (atg_tu_filter)
-// ============================================================================
+//
+
+// Compute 2x2 bilinear tap weights summing to 65536 from 8-bit fractions (fu, fv).
 pub fn tu_bilinear_weights(fu: u8, fv: u8) -> u32[4] {
     let wu0 = u32:256 - (fu as u32);
     let wu1 = fu as u32;
@@ -132,7 +185,7 @@ pub fn tu_bilinear_weights(fu: u8, fv: u8) -> u32[4] {
     [wu0 * wv0, wu1 * wv0, wu0 * wv1, wu1 * wv1]
 }
 
-// Lerp 4 UNORM8 channel values with 8-bit fractions (fu, fv) -> FP32 in [0.0, 1.0]
+// Bilinearly interpolate 4 UNORM8 channel values to FP32 in [0.0, 1.0].
 pub fn tu_bilinear_lerp_ch(t00: u8, t10: u8, t01: u8, t11: u8, fu: u8, fv: u8) -> u32 {
     let w = tu_bilinear_weights(fu, fv);
     let sum = (t00 as u32) * w[0] + (t10 as u32) * w[1] + (t01 as u32) * w[2] + (t11 as u32) * w[3];
@@ -148,6 +201,7 @@ pub fn tu_bilinear_lerp_ch(t00: u8, t10: u8, t01: u8, t11: u8, fu: u8, fv: u8) -
     }
 }
 
+// Bilinearly interpolate 4 RGBA8 texels to RGBA FP32.
 pub fn tu_bilinear_lerp_rgba8(
     t00: gpu_types::RgbaU8, t10: gpu_types::RgbaU8,
     t01: gpu_types::RgbaU8, t11: gpu_types::RgbaU8,
@@ -161,9 +215,11 @@ pub fn tu_bilinear_lerp_rgba8(
     }
 }
 
-// ============================================================================
+//
 // Compare Sampler with atg_depth_pass (D32F / D24)
-// ============================================================================
+//
+
+// Convert an FP32 value to a signed-magnitude s33 ordering key for depth comparison.
 pub fn tu_fp32_order_key(raw: u32) -> s33 {
     let exp = raw[23:31];
     let sign = raw[31:32];
@@ -175,6 +231,7 @@ pub fn tu_fp32_order_key(raw: u32) -> s33 {
     }
 }
 
+// Clamp FP32 depth to [0.0, 1.0] and convert to UNORM24.
 pub fn tu_fp32_to_unorm24(f: u32) -> u24 {
     let clamped = fp_lib::fp32_clamp01(f);
     let scaled = fp_lib::fp32_mul(clamped, u32:0x4B7FFFFF); // * (2^24 - 1 = 16777215.0)
@@ -183,6 +240,7 @@ pub fn tu_fp32_to_unorm24(f: u32) -> u24 {
     if iv >= u32:0x00FFFFFF { u24:0xFFFFFF } else { iv[0:24] }
 }
 
+// Evaluate depth comparison for a single texel (D32F or D24), returning 255 or 0.
 pub fn tu_compare_sample(cmp_op: u3, dref: u32, texel_d: u32, is_d32f: bool) -> u8 {
     let pass = if is_d32f {
         let is_nan = fp_lib::fp32_is_nan(dref) || fp_lib::fp32_is_nan(texel_d);
@@ -197,32 +255,11 @@ pub fn tu_compare_sample(cmp_op: u3, dref: u32, texel_d: u32, is_d32f: bool) -> 
     if pass { u8:255 } else { u8:0 }
 }
 
-// ============================================================================
-// TuSamplerProc
-// ============================================================================
-pub struct TuSampleReq {
-    u: u32,
-    v: u32,
-    dref: u32,
-    width: u16,
-    height: u16,
-    wrap_u: u3,
-    wrap_v: u3,
-    bilinear: bool,
-    compare_en: bool,
-    compare_op: u3,
-    is_d32f: bool,
-    border_color: gpu_types::RgbaU8,
-    // Pre-fetched 2x2 texels (00, 10, 01, 11) from texture cache
-    tex_rgba: gpu_types::RgbaU8[4],
-    tex_depth: u32[4],
-}
+//
+// Sampler Evaluation
+//
 
-pub struct TuSampleRsp {
-    footprint: TuFootprint,
-    color: gpu_types::RgbaF32,
-}
-
+// Evaluate a full texture sample request (footprint, border/compare, and filter).
 pub fn tu_sample_eval(req: TuSampleReq) -> TuSampleRsp {
     let fp = tu_bilinear_footprint(req.u, req.v, req.width, req.height, req.wrap_u, req.wrap_v);
     let b00 = fp.t00.border;
@@ -264,6 +301,15 @@ pub fn tu_sample_eval(req: TuSampleReq) -> TuSampleRsp {
     TuSampleRsp { footprint: fp, color: color }
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// TuSamplerProc
+//
+
+// Texture sampler proc receiving TuSampleReq and emitting TuSampleRsp.
 pub proc TuSamplerProc {
     req_r: chan<TuSampleReq> in;
     rsp_s: chan<TuSampleRsp> out;
@@ -285,6 +331,7 @@ pub proc TuSamplerProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_tu_wrap_modes() {
     // REPEAT on width 8

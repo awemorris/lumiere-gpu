@@ -1,72 +1,123 @@
-// Lumiere GPU - Vertex Fetch (VF) Model (DSLX)
-// Models rtl/gpu/vf/: atg_vf_index, atg_vf_fetch, atg_vf_conv.
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Vertex Fetch (VF) Model (models rtl/gpu/vf/)
 
 import common.gpu_types;
 import common.fp_lib;
 import fmt.fmt;
 
 // ============================================================================
-// Constants & Types
+// Constants
 // ============================================================================
-pub const VF_IDX_NONE: u2 = u2:0;
-pub const VF_IDX_U16: u2 = u2:1;
-pub const VF_IDX_U32: u2 = u2:2;
 
-// Legacy ATTR_DESC[19:16] format codes
-pub const VF_FMT_R32_SFLOAT: u4 = u4:0;
-pub const VF_FMT_R32G32_SFLOAT: u4 = u4:1;
-pub const VF_FMT_R32G32B32_SFLOAT: u4 = u4:2;
-pub const VF_FMT_R32G32B32A32_SFLOAT: u4 = u4:3;
-pub const VF_FMT_R8G8B8A8_UNORM: u4 = u4:4;
-pub const VF_FMT_R8G8B8A8_UINT: u4 = u4:5;
-pub const VF_FMT_R16G16_SFLOAT: u4 = u4:6;
-pub const VF_FMT_R16G16B16A16_SFLOAT: u4 = u4:7;
-pub const VF_FMT_R32_UINT: u4 = u4:8;
-pub const VF_FMT_R32G32_UINT: u4 = u4:9;
+//
+// Index Buffer Formats
+//
 
+pub const VF_IDX_NONE: u2 = u2:0;              // Non-indexed draw
+pub const VF_IDX_U16: u2 = u2:1;               // 16-bit unsigned index buffer
+pub const VF_IDX_U32: u2 = u2:2;               // 32-bit unsigned index buffer
+
+//
+// Legacy Vertex Attribute Formats (ATTR_DESC[19:16])
+//
+
+pub const VF_FMT_R32_SFLOAT: u4 = u4:0;        // 1x FP32 attribute
+pub const VF_FMT_R32G32_SFLOAT: u4 = u4:1;     // 2x FP32 attribute
+pub const VF_FMT_R32G32B32_SFLOAT: u4 = u4:2;  // 3x FP32 attribute
+pub const VF_FMT_R32G32B32A32_SFLOAT: u4 = u4:3; // 4x FP32 attribute
+pub const VF_FMT_R8G8B8A8_UNORM: u4 = u4:4;    // 4x UNORM8 attribute
+pub const VF_FMT_R8G8B8A8_UINT: u4 = u4:5;     // 4x UINT8 attribute
+pub const VF_FMT_R16G16_SFLOAT: u4 = u4:6;     // 2x FP16 attribute
+pub const VF_FMT_R16G16B16A16_SFLOAT: u4 = u4:7; // 4x FP16 attribute
+pub const VF_FMT_R32_UINT: u4 = u4:8;          // 1x UINT32 attribute
+pub const VF_FMT_R32G32_UINT: u4 = u4:9;       // 2x UINT32 attribute
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Vertex Fetch Packet & Address Structures
+//
+
+// Decoded index entry and primitive restart flag.
 pub struct VfIndexItem {
-    index: u32,
-    restart: bool,
+    index: u32,                         // Decoded vertex index
+    restart: bool,                      // True if primitive restart sentinel matched
 }
 
+// Computed vertex attribute byte address and bounds-check result.
 pub struct VfAttrAddr {
-    element: u32,
-    addr: u32,
-    oob: bool,
+    element: u32,                       // Resolved vertex or instance element index
+    addr: u32,                          // Computed attribute byte address
+    oob: bool,                          // True if attribute access exceeds ATTR_LIMIT
 }
 
+// Memory read request emitted by VfFetchProc.
 pub struct VfMemReq {
-    addr: u32,
-    size: u5,
+    addr: u32,                          // 32-byte-aligned or attribute byte address
+    size: u5,                           // Access size in bytes
 }
 
+// Input draw command descriptor for VfFetchProc.
 pub struct VfDrawReq {
-    first: u32,
-    count: u32,
-    index_fmt: u2,
-    prim_restart_en: bool,
-    index_base: u32,
-    vertex_offset: s32,
-    attr_base: u32,
-    attr_stride: u32,
-    attr_fmt: u4,
-    attr_vk_fmt: u8,
-    attr_limit_en: bool,
-    attr_limit: u31,
-    attr_size: u5,
+    first: u32,                         // First vertex or index offset
+    count: u32,                         // Number of vertices/indices to fetch
+    index_fmt: u2,                      // Index format (VF_IDX_*)
+    prim_restart_en: bool,              // Enable primitive restart sentinel check
+    index_base: u32,                    // Base byte address of index buffer
+    vertex_offset: s32,                 // Signed base vertex offset added to index
+    attr_base: u32,                     // Base byte address of vertex attribute buffer
+    attr_stride: u32,                   // Attribute byte stride per element
+    attr_fmt: u4,                       // Legacy attribute format (VF_FMT_*)
+    attr_vk_fmt: u8,                    // GHCI/VkFormat override (0 = use attr_fmt)
+    attr_limit_en: bool,                // Enable 48-bit ATTR_LIMIT bounds check
+    attr_limit: u31,                    // Attribute buffer byte limit
+    attr_size: u5,                      // Attribute element byte size
 }
 
+// Output vertex packet emitted by VfFetchProc.
 pub struct VfVertexOut {
-    vertex_idx: u32,
-    data: gpu_types::RgbaF32,
-    oob: bool,
-    restart: bool,
-    last: bool,
+    vertex_idx: u32,                    // Fetched or sequential vertex index
+    data: gpu_types::RgbaF32,           // Unpacked 4x32-bit vertex attribute data
+    oob: bool,                          // True if attribute was out-of-bounds
+    restart: bool,                      // True if primitive restart was triggered
+    last: bool,                         // True on the final vertex of the draw
+}
+
+//
+// VfFetchProc State Machine Types
+//
+
+// FSM state for VfFetchProc.
+enum VfFsmState : u3 {
+    IDLE = 0,                           // Waiting for VfDrawReq
+    FETCH_IDX = 1,                      // Fetching/decoding index entry
+    CALC_ATTR = 2,                      // Computing attribute address & OOB check
+    FETCH_ATTR = 3,                     // Reading attribute bytes from memory
+    EMIT = 4,                           // Emitting VfVertexOut packet
+}
+
+// Persistent state for VfFetchProc.
+struct VfProcState {
+    fsm: VfFsmState,                    // Current FSM state
+    draw: VfDrawReq,                    // Active draw command descriptor
+    cur_i: u32,                         // Current draw iteration index [0, count)
+    cur_idx: u32,                       // Current decoded vertex index
+    cur_restart: bool,                  // Latched primitive restart flag
+    cur_attr: VfAttrAddr,               // Latched attribute address & OOB flag
+    cur_data: gpu_types::RgbaF32,       // Latched unpacked attribute data
 }
 
 // ============================================================================
-// Index Buffer Decode (16-bit / 32-bit) & Primitive Restart (atg_vf_index)
+// Functions
 // ============================================================================
+
+//
+// Index Buffer Decode (atg_vf_index)
+//
 
 // Compute byte address of index i in the index buffer.
 pub fn vf_index_addr(index_base: u32, first: u32, i: u32, index_fmt: u2) -> u32 {
@@ -95,12 +146,11 @@ pub fn vf_decode_index(
     }
 }
 
-// ============================================================================
-// Vertex Attribute Address Calculation & ATTR_LIMIT Check (atg_vf_fetch)
-// ============================================================================
+//
+// Vertex Attribute Address & Limit Check (atg_vf_fetch)
+//
 
-// Compute element index: per-vertex uses (index + vertex_offset),
-// per-instance uses Vulkan's FIRST_INSTANCE + (inst - FIRST_INSTANCE) / divisor.
+// Compute element index from vertex_offset (per-vertex) or instance divisor (per-instance).
 pub fn vf_calc_element(
     vertex_index: u32,
     vertex_offset: s32,
@@ -136,18 +186,18 @@ pub fn vf_calc_attr_addr(
     VfAttrAddr { element: element, addr: addr, oob: oob }
 }
 
-// ============================================================================
+//
 // Vertex Attribute Format Unpack (atg_vf_conv)
-// ============================================================================
+//
 
+// Return true if legacy ATTR_DESC format code is an integer format.
 fn vf_is_int_legacy(attr_fmt: u4) -> bool {
     attr_fmt == VF_FMT_R8G8B8A8_UINT ||
     attr_fmt == VF_FMT_R32_UINT ||
     attr_fmt == VF_FMT_R32G32_UINT
 }
 
-// Unpack 128-bit raw attribute bytes into 4x32-bit components.
-// If vk_fmt != 0, decodes via fmt::fmt_decode_pixel; otherwise uses legacy ATTR_DESC[19:16].
+// Unpack 128-bit raw attribute bytes into 4x32-bit components (or OOB default).
 pub fn vf_unpack_attr(
     raw: uN[128],
     attr_fmt: u4,
@@ -205,27 +255,11 @@ pub fn vf_unpack_attr(
     }
 }
 
-// ============================================================================
-// VfFetchProc State Machine
-// ============================================================================
-enum VfFsmState : u3 {
-    IDLE = 0,
-    FETCH_IDX = 1,
-    CALC_ATTR = 2,
-    FETCH_ATTR = 3,
-    EMIT = 4,
-}
+//
+// State Machine Helpers
+//
 
-struct VfProcState {
-    fsm: VfFsmState,
-    draw: VfDrawReq,
-    cur_i: u32,
-    cur_idx: u32,
-    cur_restart: bool,
-    cur_attr: VfAttrAddr,
-    cur_data: gpu_types::RgbaF32,
-}
-
+// Return a zero-initialized VfDrawReq for VfFetchProc reset state.
 fn zero_draw_req() -> VfDrawReq {
     VfDrawReq {
         first: u32:0, count: u32:0, index_fmt: u2:0, prim_restart_en: false,
@@ -235,6 +269,15 @@ fn zero_draw_req() -> VfDrawReq {
     }
 }
 
+// ============================================================================
+// Procedures
+// ============================================================================
+
+//
+// VfFetchProc
+//
+
+// Vertex fetch engine proc (fetches indices, checks ATTR_LIMIT, unpacks attributes).
 pub proc VfFetchProc {
     draw_req: chan<VfDrawReq> in;
     mem_req: chan<VfMemReq> out;
@@ -408,6 +451,7 @@ pub proc VfFetchProc {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_vf_index_decode_and_restart() {
     // 16-bit indices at bytes 0..5: [0x0003, 0xFFFF, 0x0007]

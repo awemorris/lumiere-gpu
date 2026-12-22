@@ -1,62 +1,92 @@
-// Lumiere GPU - Display Controller (DC) Model
-// Reference: spec/gpu/dc/atg_dc.md, spec/gpu/dc/atg_dc_tgen.md, rtl/gpu/dc/atg_dc_hdr.v
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Display Controller (DC) CRTC Timing, Scanout, and HDR Pipeline Model
 
 import common.gpu_types;
 
-pub const DC_FIFO_URGENT_WM: u12 = u12:819; // < 40% of 2048-word AFIFO
-pub const DC_FIFO_PANIC_WM: u12 = u12:409;  // < 20% of 2048-word AFIFO
-
 // ============================================================================
-// Data Types
+// Constants
 // ============================================================================
 
+//
+// Pixel AFIFO Watermark Thresholds (2048-word AFIFO)
+//
+
+pub const DC_FIFO_URGENT_WM: u12 = u12:819; // Urgent threshold (< 40% of 2048 words)
+pub const DC_FIFO_PANIC_WM: u12 = u12:409;  // Panic threshold (< 20% of 2048 words)
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// CRTC Timing, Scanout, and HDR Structures
+//
+
+// Programmable CRTC horizontal/vertical timing configuration.
 pub struct CrtcTiming {
-    h_active: u12,
-    h_fp: u12,
-    h_sync: u12,
-    h_bp: u12,
-    v_active: u12,
-    v_fp: u12,
-    v_sync: u12,
-    v_bp: u12,
-    hsync_pol: bool,       // false = active low, true = active high
-    vsync_pol: bool,       // false = active low, true = active high
+    h_active: u12,                      // Active horizontal pixels per line
+    h_fp: u12,                          // Horizontal front porch (pixels)
+    h_sync: u12,                        // Horizontal sync pulse width (pixels)
+    h_bp: u12,                          // Horizontal back porch (pixels)
+    v_active: u12,                      // Active vertical lines per frame
+    v_fp: u12,                          // Vertical front porch (lines)
+    v_sync: u12,                        // Vertical sync pulse width (lines)
+    v_bp: u12,                          // Vertical back porch (lines)
+    hsync_pol: bool,                    // HSYNC polarity (false=active low, true=active high)
+    vsync_pol: bool,                    // VSYNC polarity (false=active low, true=active high)
 }
 
+// Combinational CRTC output signals for a single (h, v) pixel position.
 pub struct CrtcSignals {
-    de: bool,
-    hs: bool,
-    vs: bool,
-    vsync_start: bool,
-    frame_wrap: bool,
+    de: bool,                           // Data enable (active display region)
+    hs: bool,                           // Horizontal sync signal
+    vs: bool,                           // Vertical sync signal
+    vsync_start: bool,                  // Single-cycle pulse at start of VSYNC
+    frame_wrap: bool,                   // True on final pixel of the frame
 }
 
+// Input control packet to DcTimingProc.
 pub struct DcTimingIn {
-    enable: bool,
-    cfg: CrtcTiming,
+    enable: bool,                       // Enable timing generator (false resets counters)
+    cfg: CrtcTiming,                    // CRTC timing configuration
 }
 
+// Output timing packet emitted per pixel clock by DcTimingProc.
 pub struct DcTimingOut {
-    h: u12,
-    v: u12,
-    de: bool,
-    hs: bool,
-    vs: bool,
-    vsync_start: bool,
-    frame_count: u32,
+    h: u12,                             // Current horizontal pixel counter
+    v: u12,                             // Current vertical line counter
+    de: bool,                           // Data enable
+    hs: bool,                           // Horizontal sync
+    vs: bool,                           // Vertical sync
+    vsync_start: bool,                  // VSYNC start pulse
+    frame_count: u32,                   // Cumulative completed frame counter
 }
 
+// 10-bit per channel RGB pixel for HDR/color-space conversion.
 pub struct Rgb10 {
-    r: u10,
-    g: u10,
-    b: u10,
+    r: u10,                             // Red channel (10-bit)
+    g: u10,                             // Green channel (10-bit)
+    b: u10,                             // Blue channel (10-bit)
+}
+
+// Persistent state of DcTimingProc.
+pub struct DcTimingState {
+    h: u12,                             // Current horizontal pixel counter
+    v: u12,                             // Current vertical line counter
+    frame_count: u32,                   // Cumulative completed frame counter
 }
 
 // ============================================================================
-// Combinational Helpers
+// Functions
 // ============================================================================
 
-// Standard VESA DMT 640x480@60Hz timing preset.
+//
+// CRTC Timing Generation (spec/gpu/dc/atg_dc_tgen.md)
+//
+
+// Return standard VESA DMT 640x480@60Hz timing preset.
 pub fn vga_640x480_timing() -> CrtcTiming {
     CrtcTiming {
         h_active: u12:640,
@@ -112,6 +142,10 @@ pub fn advance_crtc_counters(h: u12, v: u12, cfg: CrtcTiming) -> (u12, u12) {
     }
 }
 
+//
+// Scanout Addressing & AFIFO Watermarks (spec/gpu/dc/atg_dc.md)
+//
+
 // Compute byte address for scanout pixel (x, y) given fb_base, stride, and bytes-per-pixel (2 or 4).
 pub fn scanout_pixel_addr(fb_base: u32, fb_stride: u32, x: u12, y: u12, bpp_bytes: u3) -> u32 {
     fb_base + ((y as u32) * fb_stride) + ((x as u32) * (bpp_bytes as u32))
@@ -128,8 +162,11 @@ pub fn dc_watermarks(fifo_count: u12) -> (bool, bool) {
     (fifo_count < DC_FIFO_URGENT_WM, fifo_count < DC_FIFO_PANIC_WM)
 }
 
-// Gamma / PQ LUT linear interpolation: 10-bit input -> 16-bit output.
-// Splits 10-bit input into 6-bit segment index (x[4:10]) and 4-bit fraction (x[0:4]).
+//
+// HDR / PQ LUT & Color Space Conversion (rtl/gpu/dc/atg_dc_hdr.v)
+//
+
+// Linearly interpolate 10-bit input to 16-bit output using 6-bit segment index and 4-bit fraction.
 pub fn pq_lut_interp_10_to_16(x: u10, lut_lo: u16, lut_hi: u16) -> u16 {
     let frac = x[0:4] as u20;
     if lut_hi >= lut_lo {
@@ -153,8 +190,7 @@ pub fn pq_lut_interp_10_to_12(x: u10, lut_lo: u12, lut_hi: u12) -> u12 {
     }
 }
 
-// BT.709 -> BT.2020 10-bit color space conversion matrix (atg_dc_hdr.v).
-// Coefficients are 12-bit fixed-point (/4096).
+// Convert 10-bit RGB from BT.709 to BT.2020 using 12-bit fixed-point (/4096) matrix.
 pub fn bt709_to_bt2020(px: Rgb10) -> Rgb10 {
     let r = px.r as u22;
     let g = px.g as u22;
@@ -172,15 +208,14 @@ pub fn bt709_to_bt2020(px: Rgb10) -> Rgb10 {
 }
 
 // ============================================================================
-// Proc State Machine: DcTimingProc
+// Procedures
 // ============================================================================
 
-pub struct DcTimingState {
-    h: u12,
-    v: u12,
-    frame_count: u32,
-}
+//
+// DcTimingProc
+//
 
+// Programmable CRTC display timing generator proc.
 pub proc DcTimingProc {
     ctrl_in: chan<DcTimingIn> in;
     sig_out: chan<DcTimingOut> out;

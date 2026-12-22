@@ -1,73 +1,118 @@
-// Lumiere GPU - Memory Management Unit (MMU) Model
-// Reference: spec/gpu/mmu/atg_mmu.md, rtl/gpu/mmu/atg_mmu.v, rtl/gpu/mmu/atg_tlb_l1.v
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Memory Management Unit (MMU) Model (Sv32 + 4-Entry L1 TLB)
 
 import common.gpu_types;
 
-pub const MMU_ACC_READ: u2 = u2:0;
-pub const MMU_ACC_WRITE: u2 = u2:1;
-pub const MMU_ACC_EXEC: u2 = u2:2;
-
-pub const MMU_FAULT_NONE: u4 = u4:0;
-pub const MMU_FAULT_PAGE_FAULT: u4 = u4:9;      // FAULT_GPU_PAGE_FAULT
-pub const MMU_FAULT_PERM_VIOLATION: u4 = u4:10; // FAULT_GPU_PERM_VIOLATION
-
-pub const MMU_CMD_TRANSLATE: u2 = u2:0;
-pub const MMU_CMD_REFILL: u2 = u2:1;
-pub const MMU_CMD_FLUSH: u2 = u2:2;
-
 // ============================================================================
-// Data Types
+// Constants
 // ============================================================================
 
+//
+// Memory Access Types (selected by MmuReq.acc_type)
+//
+
+pub const MMU_ACC_READ: u2 = u2:0;              // Read data access
+pub const MMU_ACC_WRITE: u2 = u2:1;             // Write data access
+pub const MMU_ACC_EXEC: u2 = u2:2;              // Instruction fetch / execute access
+
+//
+// MMU Fault Codes (returned in MmuRsp.fault_kind)
+//
+
+pub const MMU_FAULT_NONE: u4 = u4:0;            // No fault
+pub const MMU_FAULT_PAGE_FAULT: u4 = u4:9;      // FAULT_GPU_PAGE_FAULT (TLB miss / invalid PTE)
+pub const MMU_FAULT_PERM_VIOLATION: u4 = u4:10; // FAULT_GPU_PERM_VIOLATION (R/W/X/U check failed)
+
+//
+// MMU Command Opcodes (selected by MmuReq.cmd)
+//
+
+pub const MMU_CMD_TRANSLATE: u2 = u2:0;         // Translate VA -> PA with permission check
+pub const MMU_CMD_REFILL: u2 = u2:1;            // Insert or replace a 4-entry TLB slot
+pub const MMU_CMD_FLUSH: u2 = u2:2;             // Invalidate TLB entries (all, session, or VPN)
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Sv32 & TLB Structures
+//
+
+// Decoded Sv32 virtual address fields.
 pub struct Sv32Va {
-    vpn1: u10,
-    vpn0: u10,
-    offset: u12,
+    vpn1: u10,                          // Level-1 virtual page number (bits [31:22])
+    vpn0: u10,                          // Level-0 virtual page number (bits [21:12])
+    offset: u12,                        // 4 KiB page byte offset (bits [11:0])
 }
 
+// Single 4-entry L1 TLB entry.
 pub struct TlbEntry {
-    valid: bool,
-    session_id: u4,
-    vpn: u20,
-    pfn: u20,
-    perm_r: bool,
-    perm_w: bool,
-    perm_x: bool,
-    perm_u: bool,
+    valid: bool,                        // Entry valid flag
+    session_id: u4,                     // Address-space / session identifier
+    vpn: u20,                           // 20-bit virtual page number
+    pfn: u20,                           // 20-bit physical page frame number
+    perm_r: bool,                       // Read permission
+    perm_w: bool,                       // Write permission
+    perm_x: bool,                       // Execute permission
+    perm_u: bool,                       // User-mode accessible flag
 }
 
+// Result of a 4-entry fully-associative TLB lookup.
 pub struct TlbLookupResult {
-    hit: bool,
-    hit_idx: u2,
-    entry: TlbEntry,
+    hit: bool,                          // True if matching valid entry was found
+    hit_idx: u2,                        // Matched TLB slot index (0..3)
+    entry: TlbEntry,                    // Matched TLB entry (or empty if miss)
 }
 
+//
+// MMU Request, Response, and State Structures
+//
+
+// Input request packet to MmuTlbProc.
 pub struct MmuReq {
-    cmd: u2,               // MMU_CMD_TRANSLATE / REFILL / FLUSH
-    session_id: u4,
-    va: u32,
-    acc_type: u2,          // MMU_ACC_READ / WRITE / EXEC
-    is_user: bool,
-    refill_pfn: u20,
-    refill_r: bool,
-    refill_w: bool,
-    refill_x: bool,
-    refill_u: bool,
-    flush_all: bool,
-    flush_by_range: bool,
+    cmd: u2,                            // Command opcode (MMU_CMD_*)
+    session_id: u4,                     // Session identifier for lookup/refill/flush
+    va: u32,                            // 32-bit virtual address
+    acc_type: u2,                       // Access type (MMU_ACC_*)
+    is_user: bool,                      // True for user-mode access, false for supervisor
+    refill_pfn: u20,                    // Physical frame number for refill
+    refill_r: bool,                     // Read permission for refill
+    refill_w: bool,                     // Write permission for refill
+    refill_x: bool,                     // Execute permission for refill
+    refill_u: bool,                     // User permission for refill
+    flush_all: bool,                    // Flush all sessions when true
+    flush_by_range: bool,               // Flush only matching VPN when true
 }
 
+// Output response packet from MmuTlbProc.
 pub struct MmuRsp {
-    hit: bool,
-    pa: u32,
-    fault: bool,
-    fault_kind: u4,
+    hit: bool,                          // True if translation hit in TLB
+    pa: u32,                            // Translated 32-bit physical address
+    fault: bool,                        // True on page fault or permission violation
+    fault_kind: u4,                     // Fault code (MMU_FAULT_*)
+}
+
+// Persistent state of MmuTlbProc.
+pub struct MmuTlbState {
+    entries: TlbEntry[4],               // 4-entry L1 TLB storage
+    repl_ptr: u2,                       // Round-robin / FIFO replacement pointer
+    hit_count: u32,                     // Cumulative TLB hit counter
+    miss_count: u32,                    // Cumulative TLB miss counter
+    fault_count: u32,                   // Cumulative fault counter
 }
 
 // ============================================================================
-// Combinational Helpers
+// Functions
 // ============================================================================
 
+//
+// TLB Entry & Lookup/Refill/Flush Helpers
+//
+
+// Construct an empty (invalid) TLB entry.
 pub fn empty_tlb_entry() -> TlbEntry {
     TlbEntry {
         valid: false,
@@ -81,6 +126,11 @@ pub fn empty_tlb_entry() -> TlbEntry {
     }
 }
 
+//
+// Sv32 Address Decoding & Permission Checks (spec/gpu/mmu/atg_mmu.md)
+//
+
+// Decode a 32-bit Sv32 virtual address into vpn1, vpn0, and page offset.
 pub fn decode_sv32_va(va: u32) -> Sv32Va {
     Sv32Va {
         offset: va[0:12],
@@ -89,15 +139,13 @@ pub fn decode_sv32_va(va: u32) -> Sv32Va {
     }
 }
 
-// Sv32 Level-1 Page Directory Entry physical address:
-// PDE_ADDR = (root_pt_ppn << 12) + (vpn1 * 4)
+// Compute Sv32 Level-1 Page Directory Entry physical address: (root_pt_ppn << 12) + (vpn1 * 4).
 pub fn sv32_pde_addr(root_pt_ppn: u20, va: u32) -> u32 {
     let dec = decode_sv32_va(va);
     ((root_pt_ppn as u32) << u32:12) + ((dec.vpn1 as u32) << u32:2)
 }
 
-// Sv32 Level-2 Page Table Entry physical address:
-// PTE_ADDR = (pde_pfn << 12) + (vpn0 * 4)
+// Compute Sv32 Level-2 Page Table Entry physical address: (pde_pfn << 12) + (vpn0 * 4).
 pub fn sv32_pte_addr(pde: u32, va: u32) -> u32 {
     let dec = decode_sv32_va(va);
     let pde_pfn = pde[12:32];
@@ -109,8 +157,7 @@ pub fn translate_4k_pa(pfn: u20, va: u32) -> u32 {
     ((pfn as u32) << u32:12) | (va[0:12] as u32)
 }
 
-// Check R/W/X/U permissions for a page table / TLB entry.
-// Returns (allowed, fault_kind).
+// Check R/W/X/U permissions for a page table / TLB entry and return (allowed, fault_kind).
 pub fn check_permissions(
     valid: bool,
     perm_r: bool,
@@ -139,7 +186,7 @@ pub fn check_permissions(
     }
 }
 
-// 4-entry fully-associative TLB lookup.
+// Perform a 4-entry fully-associative TLB lookup by session_id and vpn.
 pub fn tlb_lookup(entries: TlbEntry[4], session_id: u4, vpn: u20) -> TlbLookupResult {
     let (hit, idx, ent) = for (i, (h, hi, e)): (u32, (bool, u2, TlbEntry)) in u32:0..u32:4 {
         let cand = entries[i];
@@ -158,7 +205,7 @@ pub fn tlb_lookup(entries: TlbEntry[4], session_id: u4, vpn: u20) -> TlbLookupRe
     }
 }
 
-// 4-entry TLB refill: prefers first invalid slot, otherwise evicts repl_ptr (FIFO/RR).
+// Refill the 4-entry TLB, preferring the first invalid slot or evicting repl_ptr.
 pub fn tlb_refill(entries: TlbEntry[4], repl_ptr: u2, new_entry: TlbEntry) -> (TlbEntry[4], u2) {
     let (found_inv, inv_idx) = for (i, (f, idx)): (u32, (bool, u2)) in u32:0..u32:4 {
         if !f && !entries[i].valid {
@@ -174,7 +221,7 @@ pub fn tlb_refill(entries: TlbEntry[4], repl_ptr: u2, new_entry: TlbEntry) -> (T
     (updated, next_ptr)
 }
 
-// TLB invalidation supporting flush-all, per-session, and per-VPN range flush.
+// Invalidate TLB entries supporting flush-all, per-session, and per-VPN range flush.
 pub fn tlb_flush(
     entries: TlbEntry[4],
     flush_all: bool,
@@ -195,17 +242,14 @@ pub fn tlb_flush(
 }
 
 // ============================================================================
-// Proc State Machine: MmuTlbProc
+// Procedures
 // ============================================================================
 
-pub struct MmuTlbState {
-    entries: TlbEntry[4],
-    repl_ptr: u2,
-    hit_count: u32,
-    miss_count: u32,
-    fault_count: u32,
-}
+//
+// MmuTlbProc
+//
 
+// 4-entry L1 TLB and Sv32 permission-checking MMU proc.
 pub proc MmuTlbProc {
     req_in: chan<MmuReq> in;
     rsp_out: chan<MmuRsp> out;

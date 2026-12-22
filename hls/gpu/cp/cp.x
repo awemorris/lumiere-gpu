@@ -1,68 +1,92 @@
-// Lumiere GPU - Command Processor (CP) Model
-// Reference: spec/gpu/cp/atg_cp.md, spec/gpu/cp/atg_cp_ring.md, hls/gpu/common/gpu_types.x
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Command Processor (CP) Ring Fetch & Packet Dispatch Model
 
 import common.gpu_types;
 
-// Target execution units for CP dispatch
-pub const CP_UNIT_NONE: u4 = u4:0;
-pub const CP_UNIT_STATE: u4 = u4:1;
-pub const CP_UNIT_BLT: u4 = u4:2;
-pub const CP_UNIT_VF: u4 = u4:3;
-pub const CP_UNIT_SU: u4 = u4:4;
-pub const CP_UNIT_FENCE: u4 = u4:5;
-pub const CP_UNIT_CTL: u4 = u4:6;
-pub const CP_UNIT_CPU: u4 = u4:7;
-pub const CP_UNIT_FAULT: u4 = u4:8;
-
-// CP Fault kinds (atg_cp_ring.md / design §2.2)
-pub const CP_FAULT_NONE: u4 = u4:0;
-pub const CP_FAULT_CLASS_V_NO_CPU: u4 = u4:2;
-pub const CP_FAULT_RING_OVERRUN: u4 = u4:3;
-pub const CP_FAULT_ILLEGAL_OP: u4 = u4:4;
-
 // ============================================================================
-// Data Types
+// Constants
 // ============================================================================
 
+//
+// Target Execution Units (selected by CpDispatchOut.target_unit)
+//
+
+pub const CP_UNIT_NONE: u4 = u4:0;      // No target unit (NOP / PAD / idle)
+pub const CP_UNIT_STATE: u4 = u4:1;     // Render/compute state register file
+pub const CP_UNIT_BLT: u4 = u4:2;       // 2D/3D Blitter engine
+pub const CP_UNIT_VF: u4 = u4:3;        // Vertex Fetch / Graphics draw pipeline
+pub const CP_UNIT_SU: u4 = u4:4;        // Shader Unit / Compute dispatch
+pub const CP_UNIT_FENCE: u4 = u4:5;     // Synchronization fence unit
+pub const CP_UNIT_CTL: u4 = u4:6;       // Pipeline control / WAIT_IDLE
+pub const CP_UNIT_CPU: u4 = u4:7;       // Host/embedded CPU coprocessor (Class V)
+pub const CP_UNIT_FAULT: u4 = u4:8;     // Fault handler sink
+
+//
+// CP Fault Codes (atg_cp_ring.md / design §2.2)
+//
+
+pub const CP_FAULT_NONE: u4 = u4:0;           // No fault
+pub const CP_FAULT_CLASS_V_NO_CPU: u4 = u4:2; // Class V packet when has_cpu=false
+pub const CP_FAULT_RING_OVERRUN: u4 = u4:3;   // Packet spans past ring wptr
+pub const CP_FAULT_ILLEGAL_OP: u4 = u4:4;     // Unsupported opcode or vendor class
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Command Processor Input, Output, and State Structures
+//
+
+// Decoded dispatch signals and ring advancement produced per fetched packet.
 pub struct CpDispatchOut {
-    valid: bool,
-    target_unit: u4,
-    op: u6,
-    tag: u8,
-    total_dwords: u9,      // 1 + payload_dwords
-    kick_blt: bool,
-    kick_draw: bool,
-    kick_cs: bool,
-    write_state: bool,
-    issue_fence: bool,
-    wait_idle: bool,
-    skip_pad: bool,
-    to_cpu: bool,
-    fault: bool,
-    fault_kind: u4,
-    rptr_after: u32,
-    fetch_addr: u32,
+    valid: bool,                        // True when a packet was fetched and decoded
+    target_unit: u4,                    // Target execution unit (CP_UNIT_*)
+    op: u6,                             // GHCI packet opcode
+    tag: u8,                            // Packet sequence/completion tag
+    total_dwords: u9,                   // Total packet length in dwords (1 + payload_dwords)
+    kick_blt: bool,                     // Trigger BLT engine
+    kick_draw: bool,                    // Trigger graphics draw pipeline
+    kick_cs: bool,                      // Trigger compute shader dispatch
+    write_state: bool,                  // Write state register file
+    issue_fence: bool,                  // Issue synchronization fence
+    wait_idle: bool,                    // Stall until pipeline idle
+    skip_pad: bool,                     // Skip padding dwords
+    to_cpu: bool,                       // Forward Class V packet to CPU
+    fault: bool,                        // True if a CP fault occurred
+    fault_kind: u4,                     // Fault code (CP_FAULT_*)
+    rptr_after: u32,                    // Updated ring read pointer (in dwords)
+    fetch_addr: u32,                    // Byte address where dword0 was fetched
 }
 
+// Input stimulus packet to CpFrontEndProc.
 pub struct CpFrontEndIn {
-    ring_base: u32,
-    ring_size: u32,        // Ring size in dwords (e.g. 256, 1024)
-    wptr: u32,             // Host doorbell write pointer (in dwords)
-    dword0: u32,           // Fetched packet header dword
-    has_cpu: bool,         // HAS_CPU parameter (enables class V packets)
-    halt: bool,
+    ring_base: u32,                     // Ring buffer base byte address
+    ring_size: u32,                     // Ring size in dwords (e.g. 256, 1024)
+    wptr: u32,                          // Host doorbell write pointer (in dwords)
+    dword0: u32,                        // Fetched packet header dword
+    has_cpu: bool,                      // HAS_CPU parameter (enables Class V packets)
+    halt: bool,                         // Halt ring fetch when true
 }
 
+// Persistent state of CpFrontEndProc.
 pub struct CpFrontEndState {
-    rptr: u32,
-    retired_pkts: u32,
-    fault_count: u32,
+    rptr: u32,                          // Current ring read pointer (in dwords)
+    retired_pkts: u32,                  // Cumulative non-faulting packets retired
+    fault_count: u32,                   // Cumulative CP faults encountered
 }
 
 // ============================================================================
-// Combinational Helpers
+// Functions
 // ============================================================================
 
+//
+// Circular Ring Buffer Addressing (spec/gpu/cp/atg_cp_ring.md)
+//
+
+// Return true if the circular ring buffer is empty (rptr == wptr).
 pub fn ring_empty(rptr: u32, wptr: u32) -> bool {
     rptr == wptr
 }
@@ -92,6 +116,10 @@ pub fn ring_advance_ptr(ptr: u32, delta: u32, ring_size: u32) -> u32 {
 pub fn ring_fetch_addr(ring_base: u32, rptr: u32) -> u32 {
     ring_base + (rptr << u32:2)
 }
+
+//
+// GHCI Packet Header Decode & Dispatch (spec/gpu/cp/atg_cp.md)
+//
 
 // Decode a 32-bit GHCI packet header and classify dispatch signals.
 pub fn dispatch_ghci_packet(dword0: u32, has_cpu: bool) -> CpDispatchOut {
@@ -194,9 +222,14 @@ pub fn dispatch_ghci_packet(dword0: u32, has_cpu: bool) -> CpDispatchOut {
 }
 
 // ============================================================================
-// Proc State Machine: CpFrontEndProc
+// Procedures
 // ============================================================================
 
+//
+// CpFrontEndProc
+//
+
+// Command Processor ring-fetch and GHCI packet dispatch proc.
 pub proc CpFrontEndProc {
     cmd_in: chan<CpFrontEndIn> in;
     disp_out: chan<CpDispatchOut> out;

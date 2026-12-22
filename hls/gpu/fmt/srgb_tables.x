@@ -1,5 +1,17 @@
-// Generated from include/atg_srgb.vh
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// sRGB <-> Linear FP32 Lookup Tables (generated from include/atg_srgb.vh)
 
+// ============================================================================
+// Constants
+// ============================================================================
+
+//
+// sRGB-to-Linear Decode Table (256-entry FP32 bit patterns)
+//
+
+// Linear FP32 value corresponding to each 8-bit sRGB code [0..255].
 pub const SRGB_DEC: u32[256] = [
     u32:0x00000000, u32:0x399F22B4, u32:0x3A1F22B4, u32:0x3A6EB40E, u32:0x3A9F22B4, u32:0x3AC6EB61, u32:0x3AEEB40E, u32:0x3B0B3E5D,
     u32:0x3B1F22B4, u32:0x3B33070A, u32:0x3B46EB61, u32:0x3B5B518E, u32:0x3B70F18F, u32:0x3B83E1C6, u32:0x3B8FE616, u32:0x3B9C87FD,
@@ -35,6 +47,11 @@ pub const SRGB_DEC: u32[256] = [
     u32:0x3F704DB5, u32:0x3F7282AE, u32:0x3F74BAAB, u32:0x3F76F5AE, u32:0x3F7933B6, u32:0x3F7B74C6, u32:0x3F7DB8DE, u32:0x3F800000
 ];
 
+//
+// Linear-to-sRGB Decision Thresholds (256-entry FP32 bit patterns)
+//
+
+// Midpoint FP32 thresholds separating adjacent 8-bit sRGB codes [0..255].
 pub const SRGB_THR: u32[256] = [
     u32:0x391F22B4, u32:0x39EEB40E, u32:0x3A46EB61, u32:0x3A8B3E5E, u32:0x3AB3070B, u32:0x3ADACFB8, u32:0x3B014C33, u32:0x3B153089,
     u32:0x3B2914DF, u32:0x3B3CF936, u32:0x3B50F2D1, u32:0x3B65FB9B, u32:0x3B7C3403, u32:0x3B89D060, u32:0x3B962333, u32:0x3BA314BD,

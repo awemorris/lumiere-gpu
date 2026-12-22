@@ -1,46 +1,59 @@
-// Lumiere GPU - Floating-Point & Arithmetic Library (DSLX)
-// Models rtl/library/fp/ (am_fp_h2f, am_fp_f2h, am_fp_add, am_fp_mul, am_fp_fma, etc.)
-// and rtl/library/arith/ (am_popcount, am_msb, etc.)
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Floating-Point & Arithmetic Library (models rtl/library/fp/ and rtl/library/arith/)
 
 import float32;
 import std;
 
 // ============================================================================
-// FP32 <-> XLS float32::F32 Helpers
+// Functions
 // ============================================================================
+
+//
+// FP32 <-> XLS float32::F32 Helpers
+//
+
+// Unflatten a raw 32-bit IEEE-754 word into an XLS float32::F32 struct.
 pub fn u32_to_f32(raw: u32) -> float32::F32 {
     float32::unflatten(raw)
 }
 
+// Flatten an XLS float32::F32 struct into a raw 32-bit IEEE-754 word.
 pub fn f32_to_u32(f: float32::F32) -> u32 {
     float32::flatten(f)
 }
 
+// Return true if the raw 32-bit IEEE-754 value is NaN.
 pub fn fp32_is_nan(raw: u32) -> bool {
     (raw[23:31] == u8:0xFF) && (raw[0:23] != u23:0)
 }
 
+// Return true if the raw 32-bit IEEE-754 value is +Inf or -Inf.
 pub fn fp32_is_inf(raw: u32) -> bool {
     (raw[23:31] == u8:0xFF) && (raw[0:23] == u23:0)
 }
 
+// Return true if the raw 32-bit IEEE-754 value is +0.0 or -0.0.
 pub fn fp32_is_zero(raw: u32) -> bool {
     raw[0:31] == u31:0
 }
 
+// Compute the absolute value of a raw 32-bit IEEE-754 float.
 pub fn fp32_abs(raw: u32) -> u32 {
     raw & u32:0x7FFFFFFF
 }
 
+// Negate a raw 32-bit IEEE-754 float by flipping its sign bit.
 pub fn fp32_neg(raw: u32) -> u32 {
     raw ^ u32:0x80000000
 }
 
-// ============================================================================
-// am_fp_h2f: FP16 -> FP32 (matching rtl/library/fp/am_fp_h2f.v)
-// denorm = false: fp16 denormals flushed to zero (SU behavior)
-// denorm = true:  fp16 denormals normalized (FMT/TU behavior)
-// ============================================================================
+//
+// FP16 <-> FP32 Conversions (am_fp_h2f, am_fp_f2h)
+//
+
+// Convert IEEE-754 FP16 to FP32; denormals are normalized if denorm=true, else flushed to 0.
 pub fn fp_h2f(denorm: bool, h: u16) -> u32 {
     let sign = h[15:16];
     let exp = h[10:15];
@@ -67,10 +80,7 @@ pub fn fp_h2f(denorm: bool, h: u16) -> u32 {
     }
 }
 
-// ============================================================================
-// am_fp_f2h: FP32 -> FP16 RNE (matching rtl/library/fp/am_fp_f2h.v)
-// Overflow -> Inf, NaN -> 0x7E00, half denormals exact, fp32 denormals -> 0.
-// ============================================================================
+// Convert IEEE-754 FP32 to FP16 using round-to-nearest-even (overflow -> Inf, NaN -> 0x7E00).
 pub fn fp_f2h(f: u32) -> u16 {
     let sign = f[31:32];
     let exp = f[23:31];
@@ -108,41 +118,51 @@ pub fn fp_f2h(f: u32) -> u16 {
     }
 }
 
-// ============================================================================
+//
 // FP32 Arithmetic (Add, Mul, FMA, Compare, Min/Max, Clamp)
-// ============================================================================
+//
+
+// Compute IEEE-754 FP32 addition (a + b).
 pub fn fp32_add(a: u32, b: u32) -> u32 {
     f32_to_u32(float32::add(u32_to_f32(a), u32_to_f32(b)))
 }
 
+// Compute IEEE-754 FP32 subtraction (a - b).
 pub fn fp32_sub(a: u32, b: u32) -> u32 {
     f32_to_u32(float32::sub(u32_to_f32(a), u32_to_f32(b)))
 }
 
+// Compute IEEE-754 FP32 multiplication (a * b).
 pub fn fp32_mul(a: u32, b: u32) -> u32 {
     f32_to_u32(float32::mul(u32_to_f32(a), u32_to_f32(b)))
 }
 
+// Compute IEEE-754 FP32 fused multiply-add (a * b + c).
 pub fn fp32_fma(a: u32, b: u32, c: u32) -> u32 {
     f32_to_u32(float32::fma(u32_to_f32(a), u32_to_f32(b), u32_to_f32(c)))
 }
 
+// Return true if FP32 a < b.
 pub fn fp32_lt(a: u32, b: u32) -> bool {
     float32::lt_2(u32_to_f32(a), u32_to_f32(b))
 }
 
+// Return true if FP32 a == b.
 pub fn fp32_eq(a: u32, b: u32) -> bool {
     float32::eq_2(u32_to_f32(a), u32_to_f32(b))
 }
 
+// Return true if FP32 a <= b.
 pub fn fp32_le(a: u32, b: u32) -> bool {
     float32::lte_2(u32_to_f32(a), u32_to_f32(b))
 }
 
+// Return true if FP32 a > b.
 pub fn fp32_gt(a: u32, b: u32) -> bool {
     float32::gt_2(u32_to_f32(a), u32_to_f32(b))
 }
 
+// Return the minimum of two FP32 values (propagating non-NaN if one input is NaN).
 pub fn fp32_min(a: u32, b: u32) -> u32 {
     if fp32_is_nan(a) { b }
     else if fp32_is_nan(b) { a }
@@ -150,6 +170,7 @@ pub fn fp32_min(a: u32, b: u32) -> u32 {
     else { b }
 }
 
+// Return the maximum of two FP32 values (propagating non-NaN if one input is NaN).
 pub fn fp32_max(a: u32, b: u32) -> u32 {
     if fp32_is_nan(a) { b }
     else if fp32_is_nan(b) { a }
@@ -157,6 +178,7 @@ pub fn fp32_max(a: u32, b: u32) -> u32 {
     else { b }
 }
 
+// Clamp an FP32 value to [0.0, 1.0]; returns 0.0 for NaN.
 pub fn fp32_clamp01(a: u32) -> u32 {
     let zero = u32:0x00000000;
     let one = u32:0x3F800000;
@@ -164,37 +186,46 @@ pub fn fp32_clamp01(a: u32) -> u32 {
     else { fp32_min(fp32_max(a, zero), one) }
 }
 
-// ============================================================================
+//
 // Integer / UNORM8 <-> FP32 Conversions
-// ============================================================================
+//
+
+// Convert an FP32 value to signed 32-bit integer.
 pub fn fp32_to_s32(a: u32) -> s32 {
     float32::to_int32(u32_to_f32(a))
 }
 
+// Convert a signed 32-bit integer to FP32.
 pub fn s32_to_fp32(v: s32) -> u32 {
     f32_to_u32(float32::from_int32(v))
 }
 
+// Convert an FP32 value to unsigned 32-bit integer.
 pub fn fp32_to_u32(a: u32) -> u32 {
     float32::to_uint32(u32_to_f32(a))
 }
 
+// Convert an unsigned 32-bit integer to FP32.
 pub fn u32_to_fp32(v: u32) -> u32 {
     f32_to_u32(float32::from_uint32(v))
 }
 
+// Compute floor(a) in FP32 (denormals-are-zero).
 pub fn fp32_floor(a: u32) -> u32 {
     f32_to_u32(float32::floor_daz(u32_to_f32(a)))
 }
 
+// Compute ceil(a) in FP32 (denormals-are-zero).
 pub fn fp32_ceil(a: u32) -> u32 {
     f32_to_u32(float32::ceil_daz(u32_to_f32(a)))
 }
 
+// Compute fast reciprocal square root (1 / sqrt(a)) in FP32.
 pub fn fp32_rsqrt(a: u32) -> u32 {
     f32_to_u32(float32::fast_rsqrt(u32_to_f32(a)))
 }
 
+// Convert FP32 in [0.0, 1.0] to 8-bit UNORM with clamping and rounding.
 pub fn fp32_to_unorm8(f: u32) -> u8 {
     let clamped = fp32_clamp01(f);
     // Multiply by 255.0f (0x437F0000) and round to nearest
@@ -206,6 +237,7 @@ pub fn fp32_to_unorm8(f: u32) -> u8 {
     else { iv as u8 }
 }
 
+// Convert an 8-bit UNORM integer [0, 255] to FP32 in [0.0, 1.0].
 pub fn unorm8_to_fp32(v: u8) -> u32 {
     if v == u8:0 {
         u32:0x00000000
@@ -217,9 +249,11 @@ pub fn unorm8_to_fp32(v: u8) -> u32 {
     }
 }
 
-// ============================================================================
+//
 // Bitwise / Integer Arithmetic Helpers (am_popcount, am_msb)
-// ============================================================================
+//
+
+// Count the number of set bits in a 32-bit word.
 pub fn popcount32(x: u32) -> u6 {
     std::popcount(x) as u6
 }
@@ -227,6 +261,7 @@ pub fn popcount32(x: u32) -> u6 {
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_fp_h2f() {
     // +1.0: 0x3C00 -> 0x3F800000

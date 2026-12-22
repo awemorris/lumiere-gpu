@@ -1,69 +1,103 @@
-// Lumiere GPU - Memory Controller (MC) Model
-// Reference: spec/gpu/mc/atg_mc.md, spec/gpu/mc/atg_mc_coalesce.md, rtl/gpu/mc/atg_mc.v
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// Memory Controller (MC) Model
 
 import common.gpu_types;
 
-pub const MC_NUM_CLIENTS: u32 = u32:8;
-pub const MC_DC_CLIENT: u3 = u3:7;
-pub const MC_CP_CLIENT: u3 = u3:0;
-pub const MC_LINE_SHIFT: u32 = u32:5;  // 32-byte AMB line
-pub const MC_LINE_BYTES: u32 = u32:32;
-pub const MC_MAX_BURST: u8 = u8:8;
-
 // ============================================================================
-// Data Types
+// Constants
 // ============================================================================
 
+//
+// Memory Controller Client & Line Geometry Constants (spec/gpu/mc/atg_mc.md)
+//
+
+pub const MC_NUM_CLIENTS: u32 = u32:8;  // Total arbiter client slots
+pub const MC_DC_CLIENT: u3 = u3:7;      // Display Controller client index
+pub const MC_CP_CLIENT: u3 = u3:0;      // Command Processor client index
+pub const MC_LINE_SHIFT: u32 = u32:5;   // Log2 of 32-byte AMB line size
+pub const MC_LINE_BYTES: u32 = u32:32;  // AMB cache/memory line size in bytes
+pub const MC_MAX_BURST: u8 = u8:8;      // Maximum AXI burst beat count
+
+// ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Addressing & Arbiter Structures
+//
+
+// Decoded DRAM physical address fields.
 pub struct DramAddr {
-    row: u16,
-    bank: u3,
-    col: u7,
-    offset: u6,
+    row: u16,                           // DRAM row address (addr[16:32])
+    bank: u3,                           // DRAM bank index (addr[13:16])
+    col: u7,                            // DRAM column address (addr[6:13])
+    offset: u6,                         // Byte offset within 64B column (addr[0:6])
 }
 
+// Input vector to the 8-client MC arbiter.
 pub struct McArbiterIn {
-    req_valid: u8,         // 1 bit per client (client 0 in bit 0)
-    high_mask: u8,         // Priority clients (e.g. CP | DC)
-    dc_urgent: bool,       // DC AFIFO < 40%: hold non-DC clients
-    dc_panic: bool,        // DC AFIFO < 20%: zero-bubble preemption for DC
-    quiesce: bool,         // Hold non-exempt clients
-    quiesce_exempt: u8,    // Exempt mask (e.g. CP | DC)
+    req_valid: u8,                      // Request bitmask (1 bit per client, client 0 in bit 0)
+    high_mask: u8,                      // Priority client bitmask (e.g. CP | DC)
+    dc_urgent: bool,                    // DC AFIFO < 40%: hold non-DC clients
+    dc_panic: bool,                     // DC AFIFO < 20%: zero-bubble preemption for DC
+    quiesce: bool,                      // Hold non-exempt clients during quiesce
+    quiesce_exempt: u8,                 // Exempt client bitmask (e.g. CP | DC)
 }
 
+// Combinational output of the 8-client MC arbiter.
 pub struct McArbiterOut {
-    grant_valid: bool,
-    grant_client: u3,
-    next_rr_ptr: u3,
+    grant_valid: bool,                  // True if a client was granted
+    grant_client: u3,                   // Granted client index (0..7)
+    next_rr_ptr: u3,                    // Updated round-robin pointer
 }
 
+// Incoming memory controller request packet.
 pub struct McReq {
-    req_valid: u8,
-    high_mask: u8,
-    dc_urgent: bool,
-    dc_panic: bool,
-    write: bool,
-    addr: u32,
-    tag: u8,
-    aperture_base: u32,
-    aperture_limit: u32,
-    local_base: u32,
-    local_bytes: u32,
+    req_valid: u8,                      // Pending client request bitmask
+    high_mask: u8,                      // High-priority client bitmask
+    dc_urgent: bool,                    // DC urgent watermark flag
+    dc_panic: bool,                     // DC panic watermark flag
+    write: bool,                        // True for write, false for read
+    addr: u32,                          // 32-bit physical byte address
+    tag: u8,                            // Caller transaction tag
+    aperture_base: u32,                 // Valid address aperture inclusive base
+    aperture_limit: u32,                // Valid address aperture exclusive limit
+    local_base: u32,                    // Local VRAM base address
+    local_bytes: u32,                   // Local VRAM byte size (0 = all local)
 }
 
+// Outgoing memory controller grant packet with decoded address and fault status.
 pub struct McGrant {
-    valid: bool,
-    client: u3,
-    write: bool,
-    aligned_line: u27,     // 32-byte aligned line address (addr >> 5)
-    axi_id: u1,            // 0 = local memory, 1 = host memory
-    dram: DramAddr,
-    fault: bool,           // Aperture violation
-    tag: u8,
+    valid: bool,                        // True if request was granted
+    client: u3,                         // Granted client index
+    write: bool,                        // True for write, false for read
+    aligned_line: u27,                  // 32-byte aligned line address (addr >> 5)
+    axi_id: u1,                         // AXI master ID (0 = local VRAM, 1 = host memory)
+    dram: DramAddr,                     // Decoded DRAM {row, bank, col, offset}
+    fault: bool,                        // True on aperture violation
+    tag: u8,                            // Echoed transaction tag
+}
+
+//
+// Proc State Structure (McArbiterProc)
+//
+
+// Persistent arbiter state maintained across McArbiterProc cycles.
+pub struct McArbiterState {
+    rr_ptr: u3,                         // Current round-robin pointer
+    grant_count: u32,                   // Cumulative non-faulting grant count
+    fault_count: u32,                   // Cumulative aperture fault count
 }
 
 // ============================================================================
-// Combinational Helpers
+// Functions
 // ============================================================================
+
+//
+// Address Alignment, Aperture & DRAM Decode Helpers
+//
 
 // Align byte address down to 32-byte line boundary and return line index.
 pub fn align_line_addr(addr: u32) -> u27 {
@@ -80,7 +114,7 @@ pub fn align_addr_64b(addr: u32) -> u32 {
     addr & u32:0xFFFFFFC0
 }
 
-// Check whether [addr] is within [base, limit) (limit is exclusive).
+// Check whether addr is within [base, limit) (limit is exclusive).
 pub fn aperture_check(addr: u32, base: u32, limit: u32) -> bool {
     (addr >= base) && (addr < limit)
 }
@@ -105,8 +139,11 @@ pub fn decode_dram_addr(addr: u32) -> DramAddr {
     }
 }
 
-// Check if a new line request can coalesce into an active AXI burst.
-// Must match direction, be sequential line, stay within 4 KiB page, and < MAX_BURST.
+//
+// Burst Coalescing & Round-Robin Arbitration (spec/gpu/mc/atg_mc_coalesce.md)
+//
+
+// Check if a new line request can coalesce into an active AXI burst within a 4 KiB page.
 pub fn can_coalesce_burst(
     active_write: bool,
     active_line: u27,
@@ -171,15 +208,14 @@ pub fn arbitrate_mc(arb_in: McArbiterIn, rr_ptr: u3) -> McArbiterOut {
 }
 
 // ============================================================================
-// Proc State Machine: McArbiterProc
+// Procedures
 // ============================================================================
 
-pub struct McArbiterState {
-    rr_ptr: u3,
-    grant_count: u32,
-    fault_count: u32,
-}
+//
+// McArbiterProc
+//
 
+// Stateful MC arbiter proc receiving McReq and emitting McGrant with fault checks.
 pub proc McArbiterProc {
     req_in: chan<McReq> in;
     rsp_out: chan<McGrant> out;

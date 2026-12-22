@@ -1,25 +1,108 @@
-// Lumiere GPU - 2D/3D Blitter & MSAA Resolve Engine Model
-// Models rtl/gpu/blt/atg_blt.v, atg_blt_2d.v, atg_blt_3d.v, atg_blt_rsv.v, atg_blt_avg.v.
-// Reference: spec/gpu/blt/atg_blt.md, atg_blt_2d.md, atg_blt_3d.md, atg_blt_avg.md
+// Lumiere GPU
+// Copyright (c) 2026, Awe Morris.
+//
+// 2D/3D Blitter & MSAA Resolve Engine Model
 
 import common.gpu_types;
 import common.fp_lib;
 
 // ============================================================================
-// Blitter Operation & Pixel Size Constants
+// Constants
 // ============================================================================
-pub const BLT_OP_FILL: u3 = u3:0;
-pub const BLT_OP_COPY_2D: u3 = u3:1;
-pub const BLT_OP_COPY_3D: u3 = u3:2;
-pub const BLT_OP_RESOLVE: u3 = u3:4;
 
-pub const BLT_PX_32B: u5 = u5:4;
-pub const BLT_PX_64B: u5 = u5:8;
-pub const BLT_PX_128B: u5 = u5:16;
+//
+// Blitter Operations (opcode selected by BltCmd.op)
+//
+
+pub const BLT_OP_FILL: u3 = u3:0;     // Solid color fill (32/64/128-bit)
+pub const BLT_OP_COPY_2D: u3 = u3:1;  // 2D rectangular copy with clipping
+pub const BLT_OP_COPY_3D: u3 = u3:2;  // 3D slice-strided copy
+pub const BLT_OP_RESOLVE: u3 = u3:4;  // 4x MSAA sample resolve average
+
+//
+// Pixel Byte Widths (bytes per pixel for 2D/fill addressing)
+//
+
+pub const BLT_PX_32B: u5 = u5:4;      // 32-bit pixel (4 bytes)
+pub const BLT_PX_64B: u5 = u5:8;      // 64-bit pixel (8 bytes)
+pub const BLT_PX_128B: u5 = u5:16;    // 128-bit pixel (16 bytes)
 
 // ============================================================================
+// Structs
+// ============================================================================
+
+//
+// Blitter Command & Output Structures
+//
+
+// Input command packet describing a fill, 2D/3D copy, or MSAA resolve op.
+pub struct BltCmd {
+    op: u3,                             // Operation code (BLT_OP_*)
+    px_bytes: u5,                       // Pixel size in bytes (BLT_PX_*)
+    src_base: u32,                      // Source surface base address
+    dst_base: u32,                      // Destination surface base address
+    src_row_stride: u32,                // Source row stride in bytes
+    dst_row_stride: u32,                // Destination row stride in bytes
+    src_slice_stride: u32,              // Source 3D slice stride in bytes
+    dst_slice_stride: u32,              // Destination 3D slice stride in bytes
+    src_x: u16,                         // Source X coordinate (pixels, or byte offset for 3D)
+    src_y: u16,                         // Source Y coordinate (lines)
+    dst_x: u16,                         // Destination X coordinate (pixels, or byte offset for 3D)
+    dst_y: u16,                         // Destination Y coordinate (lines)
+    z: u16,                             // 3D slice index
+    w: u16,                             // Transfer width in pixels
+    h: u16,                             // Transfer height in lines
+    clip_min_x: u16,                    // Scissor clip inclusive minimum X
+    clip_min_y: u16,                    // Scissor clip inclusive minimum Y
+    clip_max_x: u16,                    // Scissor clip exclusive maximum X (0 = unclamped)
+    clip_max_y: u16,                    // Scissor clip exclusive maximum Y (0 = unclamped)
+    fill_color: u32[4],                 // 128-bit solid fill pattern
+    msaa_samples: gpu_types::RgbaU8[4], // 4x MSAA UNORM8 input samples
+}
+
+// Scissor-clipped destination rectangle.
+pub struct BltRect {
+    x: u16,                             // Clipped origin X
+    y: u16,                             // Clipped origin Y
+    w: u16,                             // Clipped width (0 if culled)
+    h: u16,                             // Clipped height (0 if culled)
+    valid: bool,                        // True if clipped area is non-empty
+}
+
+// Output response packet produced per blitter command.
+pub struct BltRsp {
+    done: bool,                         // Command completion flag
+    clipped_rect: BltRect,              // Resulting clipped destination rectangle
+    src_addr: u32,                      // Computed source start address
+    dst_addr: u32,                      // Computed destination start address
+    fill_data: u32[4],                  // Replicated 128-bit fill word
+    resolved_px: gpu_types::RgbaU8,     // Resolved 4x MSAA UNORM8 pixel
+    ops_completed: u32,                 // Cumulative completed command counter
+}
+
+// Memory request emitted by BltNocProc onto the GPU NoC / MC interface.
+pub struct BltMemReq {
+    write: bool,                        // True for memory write, false for read
+    addr: u32,                          // Target byte address
+    px_bytes: u5,                       // Beat size in bytes (BLT_PX_*)
+    wdata: u32[4],                      // 128-bit write payload
+}
+
+// Memory response returned from the GPU NoC / MC interface.
+pub struct BltMemRsp {
+    ok: bool,                           // True on normal completion, false on fault
+    rdata: u32[4],                      // 128-bit read payload
+}
+
+// ============================================================================
+// Functions
+// ============================================================================
+
+//
 // Solid Fill (32 / 64 / 128-bit)
-// ============================================================================
+//
+
+// Replicate a 32/64/128-bit fill color across a 128-bit beat word.
 pub fn blt_solid_fill_pixel(color128: u32[4], px_bytes: u5) -> u32[4] {
     match px_bytes {
         BLT_PX_32B => [color128[0], color128[0], color128[0], color128[0]],
@@ -29,17 +112,11 @@ pub fn blt_solid_fill_pixel(color128: u32[4], px_bytes: u5) -> u32[4] {
     }
 }
 
-// ============================================================================
-// 2D Copy Address Generation with Clip Rect
-// ============================================================================
-pub struct BltRect {
-    x: u16,
-    y: u16,
-    w: u16,
-    h: u16,
-    valid: bool,
-}
+//
+// 2D Clipping & Address Generation
+//
 
+// Clip a destination rectangle against scissor bounds; valid=false if empty.
 pub fn blt_clip_rect(
     dst_x: u16, dst_y: u16, w: u16, h: u16,
     clip_min_x: u16, clip_min_y: u16, clip_max_x: u16, clip_max_y: u16
@@ -66,13 +143,16 @@ pub fn blt_clip_rect(
     }
 }
 
+// Compute byte address of pixel (x, y) in a 2D surface.
 pub fn blt_2d_addr(base: u32, stride: u32, x: u16, y: u16, px_bytes: u5) -> u32 {
     base + (y as u32) * stride + (x as u32) * (px_bytes as u32)
 }
 
-// ============================================================================
+//
 // 3D Slice Stride Address Generation (spec/gpu/blt/atg_blt_3d.md)
-// ============================================================================
+//
+
+// Compute byte address at (x_byte, y, z) in a 3D slice-strided surface.
 pub fn blt_3d_addr(
     base: u32, row_stride: u32, slice_stride: u32,
     x_byte: u16, y: u16, z: u16
@@ -80,10 +160,11 @@ pub fn blt_3d_addr(
     base + (z as u32) * slice_stride + (y as u32) * row_stride + (x_byte as u32)
 }
 
-// ============================================================================
+//
 // MSAA 4x Resolve Average (spec/gpu/blt/atg_blt_avg.md)
-// ============================================================================
-// Exact RNE (round to nearest, ties to even) of (s0 + s1 + s2 + s3) / 4
+//
+
+// Average 4 UNORM8 channels using round-to-nearest, ties-to-even (RNE).
 pub fn blt_resolve_avg_rne_u8(smp0: u8, smp1: u8, smp2: u8, smp3: u8) -> u8 {
     let sum = (smp0 as u10) + (smp1 as u10) + (smp2 as u10) + (smp3 as u10);
     let q = (sum >> 2) as u8;
@@ -92,6 +173,7 @@ pub fn blt_resolve_avg_rne_u8(smp0: u8, smp1: u8, smp2: u8, smp3: u8) -> u8 {
     if round_up { q + u8:1 } else { q }
 }
 
+// Resolve 4x MSAA RGBA8 samples channel-by-channel with RNE averaging.
 pub fn blt_resolve_unorm8_4x(samples: gpu_types::RgbaU8[4]) -> gpu_types::RgbaU8 {
     gpu_types::RgbaU8 {
         r: blt_resolve_avg_rne_u8(samples[0].r, samples[1].r, samples[2].r, samples[3].r),
@@ -101,6 +183,7 @@ pub fn blt_resolve_unorm8_4x(samples: gpu_types::RgbaU8[4]) -> gpu_types::RgbaU8
     }
 }
 
+// Resolve 4x MSAA IEEE-754 FP32 samples by summing and multiplying by 0.25.
 pub fn blt_resolve_fp32_4x(samples: u32[4]) -> u32 {
     let sum01 = fp_lib::fp32_add(samples[0], samples[1]);
     let sum23 = fp_lib::fp32_add(samples[2], samples[3]);
@@ -109,42 +192,14 @@ pub fn blt_resolve_fp32_4x(samples: u32[4]) -> u32 {
 }
 
 // ============================================================================
-// BltEngineProc
+// Procedures
 // ============================================================================
-pub struct BltCmd {
-    op: u3,
-    px_bytes: u5,
-    src_base: u32,
-    dst_base: u32,
-    src_row_stride: u32,
-    dst_row_stride: u32,
-    src_slice_stride: u32,
-    dst_slice_stride: u32,
-    src_x: u16,
-    src_y: u16,
-    dst_x: u16,
-    dst_y: u16,
-    z: u16,
-    w: u16,
-    h: u16,
-    clip_min_x: u16,
-    clip_min_y: u16,
-    clip_max_x: u16,
-    clip_max_y: u16,
-    fill_color: u32[4],
-    msaa_samples: gpu_types::RgbaU8[4],
-}
 
-pub struct BltRsp {
-    done: bool,
-    clipped_rect: BltRect,
-    src_addr: u32,
-    dst_addr: u32,
-    fill_data: u32[4],
-    resolved_px: gpu_types::RgbaU8,
-    ops_completed: u32,
-}
+//
+// BltEngineProc
+//
 
+// Standalone blitter engine proc (receives BltCmd and emits BltRsp).
 pub proc BltEngineProc {
     cmd_r: chan<BltCmd> in;
     rsp_s: chan<BltRsp> out;
@@ -189,9 +244,81 @@ pub proc BltEngineProc {
     }
 }
 
+//
+// BltNocProc (NoC/MC-connected Blitter engine)
+//
+
+// NoC/MC-connected blitter engine proc (issues BltMemReq/BltMemRsp per valid op).
+pub proc BltNocProc {
+    cmd_r: chan<BltCmd> in;
+    rsp_s: chan<BltRsp> out;
+    mem_req_s: chan<BltMemReq> out;
+    mem_rsp_r: chan<BltMemRsp> in;
+
+    init { u32:0 }
+
+    config(
+        cmd_r: chan<BltCmd> in,
+        rsp_s: chan<BltRsp> out,
+        mem_req_s: chan<BltMemReq> out,
+        mem_rsp_r: chan<BltMemRsp> in
+    ) {
+        (cmd_r, rsp_s, mem_req_s, mem_rsp_r)
+    }
+
+    next(ops_completed: u32) {
+        let (tok, cmd) = recv(join(), cmd_r);
+        let rect = blt_clip_rect(
+            cmd.dst_x, cmd.dst_y, cmd.w, cmd.h,
+            cmd.clip_min_x, cmd.clip_min_y, cmd.clip_max_x, cmd.clip_max_y
+        );
+        let (src_addr, dst_addr) = match cmd.op {
+            BLT_OP_COPY_3D => (
+                blt_3d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_slice_stride, cmd.src_x, cmd.src_y, cmd.z),
+                blt_3d_addr(cmd.dst_base, cmd.dst_row_stride, cmd.dst_slice_stride, rect.x, rect.y, cmd.z)
+            ),
+            _ => (
+                blt_2d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_x, cmd.src_y, cmd.px_bytes),
+                blt_2d_addr(cmd.dst_base, cmd.dst_row_stride, rect.x, rect.y, cmd.px_bytes)
+            ),
+        };
+        let fill_data = blt_solid_fill_pixel(cmd.fill_color, cmd.px_bytes);
+        let resolved_px = blt_resolve_unorm8_4x(cmd.msaa_samples);
+
+        // Emit a NoC memory transaction when the clipped rectangle is valid.
+        let is_read = (cmd.op == BLT_OP_COPY_2D) || (cmd.op == BLT_OP_COPY_3D);
+        let (tok, mem_ok) = if rect.valid {
+            let mreq = BltMemReq {
+                write: !is_read,
+                addr: if is_read { src_addr } else { dst_addr },
+                px_bytes: cmd.px_bytes,
+                wdata: fill_data,
+            };
+            let tok = send(tok, mem_req_s, mreq);
+            let (tok, mrsp) = recv(tok, mem_rsp_r);
+            (tok, mrsp.ok)
+        } else {
+            (tok, true)
+        };
+
+        let next_ops = ops_completed + u32:1;
+        send(tok, rsp_s, BltRsp {
+            done: mem_ok,
+            clipped_rect: rect,
+            src_addr: src_addr,
+            dst_addr: dst_addr,
+            fill_data: fill_data,
+            resolved_px: resolved_px,
+            ops_completed: next_ops,
+        });
+        next_ops
+    }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
+
 #[test]
 fn test_blt_solid_fill() {
     let c = [u32:0x11223344, u32:0x55667788, u32:0x99AABBCC, u32:0xDDEEFF00];
