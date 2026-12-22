@@ -104,7 +104,7 @@ module atg_su_skid #(
 			localparam SL_W = (SL_B + SL_S <= WIDTH) ? SL_S : (WIDTH - SL_B);
 			wire sl_out_ready = out_ready_g[gs];
 			wire sl_in_valid  = in_valid_g[gs];
-			(* shreg_extract = "no" *) reg [SL_W-1:0] out_d_sl;
+			(* shreg_extract = "no", MAX_FANOUT = 8 *) reg [SL_W-1:0] out_d_sl;
 			(* shreg_extract = "no" *) reg [SL_W-1:0] skid_d_sl;
 			reg out_v_sl;
 			reg skid_v_sl;
@@ -1021,7 +1021,7 @@ module atg_su #(
 	am_add #(.W(32)) u_ichi (.a(fet_ic_base_hi), .b(32'd0), .ci(fet_ic_addr_cy), .s(fet_ic_addr_hi), .co(ic_hi_co_unused));
 
 	/* Registered skid buffer + return FF stage decoupling fetch from icache tag/fill compare */
-	atg_su_skid #(.W(WARP_W + 64), .SL_S(8)) u_ic_req_skid (
+	atg_su_skid #(.W(WARP_W + 64), .SL_S(4)) u_ic_req_skid (
 		.clk(clk), .rst_n(rst_n),
 		.in_valid(fet_ic_req), .in_ready(fet_ic_ready), .in_data({fet_ic_warp, fet_ic_addr_hi, fet_ic_addr}),
 		.out_valid(ic_raw_req), .out_ready(ic_raw_ready), .out_data({ic_raw_warp, ic_raw_addr_hi, ic_raw_addr})
