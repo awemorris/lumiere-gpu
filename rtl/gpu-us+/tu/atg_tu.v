@@ -240,7 +240,8 @@ module atg_tu #(
 	reg [7:0] samp_tbl_sz_ge8k [0:1];
 `endif
 
-	reg [3:0]  dt_st;
+	(* MAX_FANOUT = 16 *) reg [3:0]  dt_st;
+	(* MAX_FANOUT = 16 *) reg        dt_req_active_r;
 	reg [7:0]  dt_op;
 	reg [15:0] dt_slot, dt_samp;
 	reg        dt_vs, dt_cs;
@@ -276,7 +277,7 @@ module atg_tu #(
 	wire dt_tex_hit_in   = dt_tex_valid && (dt_tex_cs == tx_cs) && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
 	wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
 
-	wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ);
+	wire dt_req_active = dt_req_active_r;
 	wire [63:0] dt_tex_byte_addr, dt_samp_byte_addr;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	reg [63:0] dt_tbl_va_r, dt_tbl_off_r, dt_fault_addr_r;
@@ -536,7 +537,8 @@ module atg_tu #(
 					samp_tbl_sz_ge8k[dt_bp][dt_s] <= 1'b0;
 `endif
 				end
-			dt_st         <= DT_IDLE;
+			dt_st           <= DT_IDLE;
+			dt_req_active_r <= 1'b0;
 			dt_op         <= 8'd0;
 			dt_slot       <= 16'd0;
 			dt_samp       <= 16'd0;
@@ -660,8 +662,10 @@ module atg_tu #(
 					dt_st <= DT_NULL;
 				else if (!dt_tex_hit_in) begin
 					dt_st <= DT_TEX_REQ;
+					dt_req_active_r <= 1'b1;
 				end else if (!dt_samp_hit_in) begin
 					dt_st <= DT_SAMP_REQ;
+					dt_req_active_r <= 1'b1;
 				end else
 					dt_st <= DT_ISSUE;
 				end
@@ -683,8 +687,10 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				dt_fault_addr_r <= dt_cur_byte_addr;
 `endif
-				if (req_ready)
+				if (req_ready) begin
 					dt_st <= DT_TEX_RSP;
+					dt_req_active_r <= 1'b0;
+				end
 			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				if (rsp_error) begin
@@ -819,6 +825,7 @@ module atg_tu #(
 `endif
 					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp))) begin
 						dt_st <= DT_SAMP_REQ;
+						dt_req_active_r <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_tbl_va_r  <= samp_tbl_va[dt_cs][dt_samp[15:13]];
 						dt_tbl_off_r <= {47'd0, dt_samp[12:0], 4'd0};
@@ -840,8 +847,10 @@ module atg_tu #(
 `endif
 				end
 			end
-			DT_SAMP_REQ: if (req_ready)
+			DT_SAMP_REQ: if (req_ready) begin
 				dt_st <= DT_SAMP_RSP;
+				dt_req_active_r <= 1'b0;
+			end
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
 				if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;

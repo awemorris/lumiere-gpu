@@ -1004,7 +1004,8 @@ module atg_su_opd #(
 			(* shreg_extract = "no" *) reg [8:0] a_cl_l;
 			(* shreg_extract = "no" *) reg [5:0] a_cl_s_l;
 			(* shreg_extract = "no" *) reg [9:0] a_dm_x_s12_l, a_dm_y_s12_l;
-			(* shreg_extract = "no" *) reg [7:0] a_lidx_l, a_dm_x_hi_l, a_lidy_l, a_lidz_l, a_wg_x_l, a_wg_y_l;
+			(* shreg_extract = "no" *) reg [7:0] a_lidx_l, a_dm_x_hi_l, a_lidy_l, a_lidz_l;
+			(* shreg_extract = "no", MAX_FANOUT = 16 *) reg [7:0] a_wg_x_l, a_wg_y_l;
 			(* shreg_extract = "no" *) reg [6:0] a_wg_x3_l, a_wg_y3_l;
 			(* shreg_extract = "no" *) reg       a_wg_z_zero_l, a_wg_y_zero_l;
 			(* shreg_extract = "no" *) reg [31:0] a_vtx_l, a_inst_l;

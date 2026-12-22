@@ -77,7 +77,7 @@ module atg_su_tex #(
 	output wire tx_valid,
 	input wire tx_ready,
 	output reg [7:0] tx_op,
-	output reg [15:0] tx_slot,
+	(* MAX_FANOUT = 16 *) output reg [15:0] tx_slot,
 	output reg [15:0] tx_samp_slot,
 	output reg tx_vs,	/* a vertex warp's request (the vertex stage's slots) */
 	output reg tx_cs,	/* a compute warp's request (compute bind point) */

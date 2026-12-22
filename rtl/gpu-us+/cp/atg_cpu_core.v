@@ -165,7 +165,7 @@ module atg_cpu_core #(
 	reg [7:0] w_wen_ra, w_wen_rb;
 	reg [4:0] w_rd_ra [0:7], w_rd_rb [0:7];
 	reg [31:0] w_val_ra, w_val_rb;
-	reg [31:0] pc_e;	/* address of the instruction in E */
+	(* MAX_FANOUT = 4 *) reg [31:0] pc_e;	/* address of the instruction in E */
 	reg [31:0] pc_e4;
 	reg [4:0] rd_e;
 	reg [4:0] rd_wra0_r, rd_wra1_r, rd_wrb0_r, rd_wrb1_r;
@@ -2340,7 +2340,7 @@ module atg_cpu_core #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
-	reg [31:0] pc_e;	/* address of the instruction in E */
+	(* MAX_FANOUT = 4 *) reg [31:0] pc_e;	/* address of the instruction in E */
 	reg [31:0] pc_e4;
 	reg [4:0] rd_e;
 	reg [2:0] f3_e;

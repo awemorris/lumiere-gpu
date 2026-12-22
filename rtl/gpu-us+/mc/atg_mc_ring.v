@@ -290,7 +290,7 @@ module atg_mc_ring #(
 			end
 
 			always @(posedge clk) begin
-				if (!out_v_r && (take_up || take_loc))
+				if (!out_v_r)
 					out_d_r <= take_up ? up_d : loc_d;
 			end
 
