@@ -396,7 +396,7 @@ module atg_xcku5p_top #(
 	);
 
 `ifdef CFG_BOARD_LOCAL_DRAM
-	am_axi_split #(
+	am_axi_split_usp #(
 		.A_W(64), .D_W(512), .ID_W(1), .BASE0({32'd0, LOCAL_BASE}), .SIZE0({32'd0, LOCAL_BYTES}),
 		.BASE1(64'h00000000_00000000), .SIZE1({32'd0, HOST_LIMIT}), .CNT_W(3), .WQ_LOG2(2)
 	) split (
