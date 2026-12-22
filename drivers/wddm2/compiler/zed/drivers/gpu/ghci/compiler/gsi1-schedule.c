@@ -40,7 +40,7 @@
 #include <stdint.h>
 
 static int movable(const struct drv_gpu_shader_ir *ir, const struct drv_gpu_shader_ir_inst *instruction, const uint8_t *definitions);
-static uint32_t find_place(const struct drv_gpu_shader_ir_inst *list, uint32_t count, uint32_t at);
+static uint32_t find_place(const struct drv_gpu_shader_ir_inst *list, const uint32_t *next, uint32_t at);
 static int reads_value(const struct drv_gpu_shader_ir_inst *instruction, uint32_t value);
 static int defines_value(const struct drv_gpu_shader_ir_inst *instruction, uint32_t value);
 static int opens_block(const struct drv_gpu_shader_ir_inst *instruction);
@@ -59,11 +59,15 @@ gsi1_schedule_sink(
 	struct drv_gpu_shader_ir_inst **instructions)
 {
 	struct drv_gpu_shader_ir_inst *list;
-	struct drv_gpu_shader_ir_inst moved;
 	uint8_t *definitions;
+	uint32_t *next;
+	uint32_t *prev;
+	uint32_t head;
 	uint32_t index;
 	uint32_t at;
 	uint32_t place;
+	uint32_t p;
+	uint32_t cur;
 	uint32_t value;
 	int defines;
 	int can_move;
@@ -76,51 +80,87 @@ gsi1_schedule_sink(
 	if (list == NULL)
 		return ENOMEM;
 
-	/* Allocates the count of each value's definitions. */
+	if (ir->instruction_count == 0U) {
+		*instructions = list;
+		return 0;
+	}
+
+	/* Allocates the count of each value's definitions and the doubly-linked order. */
 	definitions = kern_calloc(ir->value_count + 1U, sizeof(*definitions));
-	if (definitions == NULL) {
+	next = kern_calloc(ir->instruction_count, sizeof(*next));
+	prev = kern_calloc(ir->instruction_count, sizeof(*prev));
+	if (definitions == NULL || next == NULL || prev == NULL) {
+		kern_free(prev);
+		kern_free(next);
+		kern_free(definitions);
 		kern_free(list);
 		return ENOMEM;
 	}
 
-	/* Copies the instructions as the parser ordered them. */
-	if (ir->instruction_count != 0U)
-		kern_memcpy(list, ir->instructions, ir->instruction_count * sizeof(*list));
+	/* Initializes the doubly-linked list in original instruction order. */
+	head = 0U;
+	for (index = 0U; index < ir->instruction_count; index++) {
+		prev[index] = (index == 0U) ? UINT32_MAX : index - 1U;
+		next[index] = (index + 1U < ir->instruction_count) ? index + 1U : UINT32_MAX;
+	}
 
 	/* Counts each value's definitions (two for a loop variable), up to two. */
 	for (index = 0U; index < ir->instruction_count; index++) {
-		defines = gsi1_ir_defines(&list[index]);
+		defines = gsi1_ir_defines(&ir->instructions[index]);
 		for (value = 0U; value < (uint32_t)defines; value++) {
-			if (list[index].dst + value >= ir->value_count)
+			if (ir->instructions[index].dst + value >= ir->value_count)
 				continue;
-			if (definitions[list[index].dst + value] < 2U)
-				definitions[list[index].dst + value]++;
+			if (definitions[ir->instructions[index].dst + value] < 2U)
+				definitions[ir->instructions[index].dst + value]++;
 		}
 
 		/* A MOVE's target is a loop variable even when it is defined once. */
-		if (list[index].op == DRV_GPU_IR_MOVE && list[index].dst < ir->value_count)
-			definitions[list[index].dst] = 2U;
+		if (ir->instructions[index].op == DRV_GPU_IR_MOVE && ir->instructions[index].dst < ir->value_count)
+			definitions[ir->instructions[index].dst] = 2U;
 	}
 
-	/* From the last instruction up: each pure one moves down to its place. */
+	/* From the last instruction up: each pure one moves down to its place in O(1). */
 	for (at = ir->instruction_count; at > 0U; at--) {
 		index = at - 1U;
-		can_move = movable(ir, &list[index], definitions);
+		can_move = movable(ir, &ir->instructions[index], definitions);
 		if (can_move == 0)
 			continue;
 
-		/* The place it goes to: before the instruction now at `place`. */
-		place = find_place(list, ir->instruction_count, index);
-		if (place <= index + 1U)
+		/* The node before which `index` should be inserted (UINT32_MAX or next[index]: stay). */
+		place = find_place(ir->instructions, next, index);
+		if (place == UINT32_MAX || place == next[index])
 			continue;
 
-		/* The instructions between move up by one, and the instruction goes before the place. */
-		moved = list[index];
-		kern_memmove(&list[index], &list[index + 1U], (place - 1U - index) * sizeof(*list));
-		list[place - 1U] = moved;
+		/* Unlink `index`. */
+		if (prev[index] != UINT32_MAX)
+			next[prev[index]] = next[index];
+		else
+			head = next[index];
+		if (next[index] != UINT32_MAX)
+			prev[next[index]] = prev[index];
+
+		/* Insert `index` immediately before `place`. */
+		p = prev[place];
+		prev[index] = p;
+		next[index] = place;
+		prev[place] = index;
+		if (p != UINT32_MAX)
+			next[p] = index;
+		else
+			head = index;
 	}
 
-	/* The counts are only the scheduling's. */
+	/* Materialize the final instruction order. */
+	cur = head;
+	index = 0U;
+	while (cur != UINT32_MAX) {
+		list[index++] = ir->instructions[cur];
+		cur = next[cur];
+	}
+
+	/* The counts and links are only the scheduling's. */
+	kern_free(prev);
+	kern_free(next);
 	kern_free(definitions);
 
 	/* Succeeded: the caller owns the copy. */
@@ -210,6 +250,8 @@ movable(
 	case DRV_GPU_IR_INE:
 	case DRV_GPU_IR_SELECT:
 	case DRV_GPU_IR_LOAD_PUSH:
+	case DRV_GPU_IR_LOAD_UBO:
+	case DRV_GPU_IR_LOAD_UBO_INDIRECT:
 		return 1;
 	case DRV_GPU_IR_LOAD_INPUT:
 		/* Only a fragment program's input moves. */
@@ -223,13 +265,13 @@ movable(
 }
 
 /*
- * Finds where the instruction at `at` goes: the index of the instruction
- * it is put before.  Returns at + 1 when it stays.
+ * Finds the node before which the instruction at `at` goes, following `next[]`.
+ * Returns UINT32_MAX when it stays where it is.
  */
 static uint32_t
 find_place(
 	const struct drv_gpu_shader_ir_inst *list,
-	uint32_t count,
+	const uint32_t *next,
 	uint32_t at)
 {
 	const struct drv_gpu_shader_ir_inst *instruction;
@@ -254,8 +296,8 @@ find_place(
 
 	/* Walks down, following the blocks that start below the instruction. */
 	depth = 0U;
-	block_start = at + 1U;
-	for (index = at + 1U; index < count; index++) {
+	block_start = next[at];
+	for (index = next[at]; index != UINT32_MAX; index = next[index]) {
 		/* The first reader: just before it, or before the block it is in. */
 		reads = reads_value(&list[index], instruction->dst);
 		if (reads != 0) {
@@ -293,7 +335,7 @@ find_place(
 	}
 
 	/* Nothing reads it: it stays (the lowering drops it). */
-	return at + 1U;
+	return UINT32_MAX;
 }
 
 /* Reports whether an instruction reads a value. */

@@ -132,6 +132,8 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    opts->slot_data = ctx;
    opts->has_subgroup = (ext_feat & GHCI_EXT_FEAT_SUBGROUP) != 0;
    opts->has_msaa = (dev_caps & GHCI_DEV_CAP_MSAA) != 0;
+   /* All GHCI shader units include the hardware transcendental unit (XU). */
+   opts->no_transcendental = false;
 }
 
 static VkResult
@@ -527,6 +529,14 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
    }
 
+   uint16_t *hw_sz = cs_bin.info.hardware_size[0] ? cs_bin.info.hardware_size
+                                                 : cs_bin.info.local_size;
+   if (hw_sz[0] > 0x3FFu || hw_sz[1] > 0x3FFu || hw_sz[2] > 0x3FFu) {
+      gsi1_binary_finish(&cs_bin);
+      vk_object_free(&device->vk, pAllocator, pipeline);
+      return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
+   }
+
    uint32_t cs_off = align(sizeof(GhciPipelineState), 64u);
    uint32_t cs_bytes = cs_bin.info.instr_count * sizeof(uint64_t);
    uint32_t total_bytes = cs_off + cs_bytes;
@@ -545,8 +555,6 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
 
    uint32_t cs_regs = cs_bin.info.used_regs ? CLAMP(cs_bin.info.used_regs, 1u, 63u) : 1u;
    pipeline->pso.shader_resource_limits = (cs_regs & 0xFFu) << 16;
-   uint16_t *hw_sz = cs_bin.info.hardware_size[0] ? cs_bin.info.hardware_size
-                                                 : cs_bin.info.local_size;
    pipeline->pso.compute_local_size =
       ((uint32_t)MAX2(hw_sz[0], 1u) & 0x3FFu) |
       (((uint32_t)MAX2(hw_sz[1], 1u) & 0x3FFu) << 10) |

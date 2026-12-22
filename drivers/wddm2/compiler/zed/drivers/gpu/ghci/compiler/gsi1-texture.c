@@ -553,9 +553,12 @@ place_coordinates(
 	if (error != 0)
 		return error;
 
-	/* Copies each value into its place. */
+	/* Copies each value into its place, releasing any transient constant scratch. */
 	for (index = 0U; index < count; index++) {
+		uint32_t mark = gsi1_scratch_mark(lowering);
+
 		error = place_value(lowering, *block + index, values[index]);
+		gsi1_scratch_release(lowering, mark);
 		if (error != 0)
 			return error;
 	}
@@ -586,6 +589,7 @@ gradient_level(
 	uint32_t major;
 	uint32_t operand;
 	uint32_t index;
+	uint32_t mark;
 	int cube;
 	int error;
 
@@ -593,6 +597,12 @@ gradient_level(
 	error = gsi1_need_transcendental(lowering, "explicit gradients need log2 of the transcendental unit, which this GPU lacks");
 	if (error != 0)
 		return error;
+
+	/* Allocate the returned level register first so all intermediate scratch can be released. */
+	error = gsi1_scratch(lowering, &along_x);
+	if (error != 0)
+		return error;
+	mark = gsi1_scratch_mark(lowering);
 
 	/* The image's size at level 0. */
 	error = image_size(lowering, sample, &width, &height, &depth);
@@ -613,14 +623,21 @@ gradient_level(
 
 		/* The direction's largest magnitude. */
 		for (index = 0U; index < 3U; index++) {
-			error = gsi1_source(lowering, sample->coordinate[index], &operand);
-			if (error != 0)
-				return error;
+			uint32_t inner_mark = gsi1_scratch_mark(lowering);
+
+			if (sample->coordinate[index] == GSI1_NO_VALUE) {
+				operand = GSI1_ZERO;
+			} else {
+				error = gsi1_source(lowering, sample->coordinate[index], &operand);
+				if (error != 0)
+					return error;
+			}
 			if (index == 0U) {
 				gsi1_emit_float(lowering, GSI1_F7_FSGNJ, 0U, major, operand, operand, GSI1_W1_A1 | GSI1_W1_A2);
 			} else {
 				gsi1_emit_float(lowering, GSI1_F7_FMINMAX, 1U, major, major, operand, GSI1_W1_A2);
 			}
+			gsi1_scratch_release(lowering, inner_mark);
 		}
 
 		/* Half the face size over it, for every coordinate. */
@@ -634,12 +651,7 @@ gradient_level(
 		scale[2] = major;
 	}
 
-	/* Takes the scratch registers of the two squared lengths. */
-	error = gsi1_scratch(lowering, &along_x);
-	if (error != 0)
-		return error;
-
-	/* Takes the second one. */
+	/* Takes the scratch register for the y gradient sum. */
 	error = gsi1_scratch(lowering, &along_y);
 	if (error != 0)
 		return error;
@@ -658,6 +670,7 @@ gradient_level(
 	gsi1_emit_float(lowering, GSI1_F7_FMINMAX, 1U, along_x, along_x, along_y, 0U);
 	gsi1_emit_transcendental(lowering, GSI1_XU_LOG2, along_x, along_x);
 	gsi1_emit_float(lowering, GSI1_F7_FMUL, GSI1_RM_RNE, along_x, along_x, GSI1_HALF, 0U);
+	gsi1_scratch_release(lowering, mark);
 
 	/* Succeeded: the level of detail is in a scratch register. */
 	*level = along_x;
@@ -678,6 +691,7 @@ add_scaled_square(
 {
 	uint32_t operand;
 	uint32_t scaled;
+	uint32_t mark;
 	int error;
 
 	/* A gradient the message lacks adds nothing. */
@@ -688,6 +702,7 @@ add_scaled_square(
 	}
 
 	/* The gradient. */
+	mark = gsi1_scratch_mark(lowering);
 	error = gsi1_source(lowering, gradient, &operand);
 	if (error != 0)
 		return error;
@@ -704,6 +719,7 @@ add_scaled_square(
 	} else {
 		gsi1_emit_fused(lowering, GSI1_OP_MADD, sum, scaled, scaled, sum, 0U);
 	}
+	gsi1_scratch_release(lowering, mark);
 
 	/* Succeeded: the square is added. */
 	return 0;
@@ -783,10 +799,13 @@ lower_query(
 
 	/* A uniform texel buffer's size is its element count, from its entry. */
 	if ((sample->shape & DRV_GPU_IR_IMAGE_KIND_MASK) == DRV_GPU_IR_IMAGE_BUFFER) {
+		uint32_t mark = gsi1_scratch_mark(lowering);
+
 		error = gsi1_resource_field(lowering, binding, GSI1_FIELD_ELEMENTS, &level);
 		if (error != 0)
 			return error;
 		gsi1_emit_move(lowering, dst, level);
+		gsi1_scratch_release(lowering, mark);
 		gsi1_emit_move(lowering, dst + 1U, GSI1_ONEI);
 		gsi1_emit_move(lowering, dst + 2U, GSI1_ONEI);
 		gsi1_emit_move(lowering, dst + 3U, GSI1_ONEI);
@@ -794,25 +813,30 @@ lower_query(
 	}
 
 	/* The level asked for. */
-	level = GSI1_ZERO;
-	if (sample->level != GSI1_NO_VALUE) {
-		error = gsi1_source(lowering, sample->level, &level);
-		if (error != 0)
-			return error;
-	}
+	{
+		uint32_t mark = gsi1_scratch_mark(lowering);
 
-	/* {height, width}: the height into dst + 1, the width's 16 bits into dst. */
-	emit_texsz(lowering, GSI1_TEXSZ_SIZE, sample->slot, dst, level);
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst + 1U, dst, 16U));
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, dst, 16U));
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, dst, 16U));
+		level = GSI1_ZERO;
+		if (sample->level != GSI1_NO_VALUE) {
+			error = gsi1_source(lowering, sample->level, &level);
+			if (error != 0)
+				return error;
+		}
 
-	/* The depth of a 3D image or the layers of an array, one otherwise. */
-	kind = sample->shape & DRV_GPU_IR_IMAGE_KIND_MASK;
-	if (kind == DRV_GPU_IR_IMAGE_3D || (sample->shape & DRV_GPU_IR_IMAGE_ARRAYED) != 0U) {
-		emit_texsz(lowering, GSI1_TEXSZ_DEPTH, sample->slot, dst + 2U, level);
-	} else {
-		gsi1_emit_move(lowering, dst + 2U, GSI1_ONEI);
+		/* {height, width}: the height into dst + 1, the width's 16 bits into dst. */
+		emit_texsz(lowering, GSI1_TEXSZ_SIZE, sample->slot, dst, level);
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst + 1U, dst, 16U));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, dst, 16U));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, dst, 16U));
+
+		/* The depth of a 3D image or the layers of an array, one otherwise. */
+		kind = sample->shape & DRV_GPU_IR_IMAGE_KIND_MASK;
+		if (kind == DRV_GPU_IR_IMAGE_3D || (sample->shape & DRV_GPU_IR_IMAGE_ARRAYED) != 0U) {
+			emit_texsz(lowering, GSI1_TEXSZ_DEPTH, sample->slot, dst + 2U, level);
+		} else {
+			gsi1_emit_move(lowering, dst + 2U, GSI1_ONEI);
+		}
+		gsi1_scratch_release(lowering, mark);
 	}
 
 	/* The level count. */
@@ -855,26 +879,31 @@ lower_buffer_fetch(
 	if (error != 0)
 		return error;
 
-	/* Takes the run of the coordinates and the register of the clamped index. */
+	/* Takes the run of the coordinates, then transient clamped register. */
 	error = gsi1_scratch_block(lowering, 2U, &block);
 	if (error != 0)
 		return error;
-	error = gsi1_scratch(lowering, &clamped);
-	if (error != 0)
-		return error;
+	{
+		uint32_t mark = gsi1_scratch_mark(lowering);
 
-	/*
-	 * The index the fetch reads: i clamped to the last element (to 0 for
-	 * an empty buffer), so that no fetch reads past the view; a texel
-	 * past the count reads zero below.
-	 */
-	gsi1_emit_alu_immediate(lowering, GSI1_F3_ADD, clamped, count, -1);
-	gsi1_emit_alu(lowering, GSI1_F3_MINU, GSI1_F7_MINMAX, clamped, clamped, count);
-	gsi1_emit_alu(lowering, GSI1_F3_MINU, GSI1_F7_MINMAX, clamped, element, clamped);
+		error = gsi1_scratch(lowering, &clamped);
+		if (error != 0)
+			return error;
 
-	/* x = i & 255, y = i >> 8. */
-	gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, block, clamped, (int32_t)(GSI1_ABI_TEXEL_BUFFER_WIDTH - 1U));
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, block + 1U, clamped, GSI1_ABI_TEXEL_BUFFER_SHIFT));
+		/*
+		 * The index the fetch reads: i clamped to the last element (to 0 for
+		 * an empty buffer), so that no fetch reads past the view; a texel
+		 * past the count reads zero below.
+		 */
+		gsi1_emit_alu_immediate(lowering, GSI1_F3_ADD, clamped, count, -1);
+		gsi1_emit_alu(lowering, GSI1_F3_MINU, GSI1_F7_MINMAX, clamped, clamped, count);
+		gsi1_emit_alu(lowering, GSI1_F3_MINU, GSI1_F7_MINMAX, clamped, element, clamped);
+
+		/* x = i & 255, y = i >> 8. */
+		gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, block, clamped, (int32_t)(GSI1_ABI_TEXEL_BUFFER_WIDTH - 1U));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, block + 1U, clamped, GSI1_ABI_TEXEL_BUFFER_SHIFT));
+		gsi1_scratch_release(lowering, mark);
+	}
 
 	/* The texel of level 0. */
 	sample->three = 0;
@@ -923,10 +952,13 @@ lower_storage_query(
 
 	/* A texel buffer: its elements. */
 	if (binding->kind == GSI1_BINDING_TEXEL_BUFFER) {
+		uint32_t mark = gsi1_scratch_mark(lowering);
+
 		error = gsi1_resource_field(lowering, binding, GSI1_FIELD_ELEMENTS, &word);
 		if (error != 0)
 			return error;
 		gsi1_emit_move(lowering, dst, word);
+		gsi1_scratch_release(lowering, mark);
 		gsi1_emit_move(lowering, dst + 1U, GSI1_ONEI);
 		gsi1_emit_move(lowering, dst + 2U, GSI1_ONEI);
 		gsi1_emit_move(lowering, dst + 3U, GSI1_ONEI);
@@ -934,18 +966,28 @@ lower_storage_query(
 	}
 
 	/* An image: width and height from the packed word. */
-	error = gsi1_resource_field(lowering, binding, GSI1_FIELD_EXTENT, &word);
-	if (error != 0)
-		return error;
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst + 1U, word, 16U));
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, word, 16U));
-	gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, dst, 16U));
+	{
+		uint32_t mark = gsi1_scratch_mark(lowering);
+
+		error = gsi1_resource_field(lowering, binding, GSI1_FIELD_EXTENT, &word);
+		if (error != 0)
+			return error;
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst + 1U, word, 16U));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SLL, GSI1_F7_BASE, dst, word, 16U));
+		gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dst, dst, 16U));
+		gsi1_scratch_release(lowering, mark);
+	}
 
 	/* The layers (or a 3D image's depth). */
-	error = gsi1_resource_field(lowering, binding, GSI1_FIELD_LAYERS, &word);
-	if (error != 0)
-		return error;
-	gsi1_emit_move(lowering, dst + 2U, word);
+	{
+		uint32_t mark = gsi1_scratch_mark(lowering);
+
+		error = gsi1_resource_field(lowering, binding, GSI1_FIELD_LAYERS, &word);
+		if (error != 0)
+			return error;
+		gsi1_emit_move(lowering, dst + 2U, word);
+		gsi1_scratch_release(lowering, mark);
+	}
 
 	/* One level. */
 	gsi1_emit_move(lowering, dst + 3U, GSI1_ONEI);

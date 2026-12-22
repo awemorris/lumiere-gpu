@@ -103,23 +103,102 @@ binding_offset(const struct gsi1_compile_options *o, unsigned set,
    return binding * 16;
 }
 
+struct gsi1_lower_ctx {
+   const struct gsi1_compile_options *o;
+   bool failed;
+};
+
 static bool
-find_resource_index(nir_def *def, unsigned *set_out, unsigned *binding_out)
+resolve_dynamic_offset(nir_def *def, unsigned comp,
+                       const struct gsi1_compile_options *o,
+                       int *dyn_idx_out, nir_instr **visited,
+                       unsigned visited_count)
 {
-   while (def && nir_def_instr(def)->type == nir_instr_type_intrinsic) {
-      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(nir_def_instr(def));
+   if (!def)
+      return false;
+
+   nir_instr *instr = nir_def_instr(def);
+   switch (instr->type) {
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
       if (intr->intrinsic == nir_intrinsic_vulkan_resource_index) {
-         *set_out = nir_intrinsic_desc_set(intr);
-         *binding_out = nir_intrinsic_binding(intr);
+         unsigned set = nir_intrinsic_desc_set(intr);
+         unsigned binding = nir_intrinsic_binding(intr);
+         *dyn_idx_out = o->dynamic_offset_index(o->slot_data, set, binding);
          return true;
       }
-      if (intr->intrinsic == nir_intrinsic_vulkan_resource_reindex) {
-         def = intr->src[0].ssa;
-         continue;
-      }
-      break;
+      if (intr->intrinsic == nir_intrinsic_vulkan_resource_reindex)
+         return resolve_dynamic_offset(intr->src[0].ssa, 0u, o, dyn_idx_out,
+                                       visited, visited_count);
+      return false;
    }
-   return false;
+   case nir_instr_type_alu: {
+      nir_alu_instr *alu = nir_instr_as_alu(instr);
+      if (alu->op == nir_op_mov)
+         return resolve_dynamic_offset(alu->src[0].src.ssa,
+                                       alu->src[0].swizzle[comp],
+                                       o, dyn_idx_out, visited, visited_count);
+      if (alu->op == nir_op_vec2 || alu->op == nir_op_vec3 ||
+          alu->op == nir_op_vec4) {
+         if (comp >= nir_op_infos[alu->op].num_inputs)
+            return false;
+         return resolve_dynamic_offset(alu->src[comp].src.ssa,
+                                       alu->src[comp].swizzle[0],
+                                       o, dyn_idx_out, visited, visited_count);
+      }
+      if (alu->op == nir_op_bcsel) {
+         int idx1 = -2, idx2 = -2;
+         if (!resolve_dynamic_offset(alu->src[1].src.ssa,
+                                     alu->src[1].swizzle[comp],
+                                     o, &idx1, visited, visited_count) ||
+             !resolve_dynamic_offset(alu->src[2].src.ssa,
+                                     alu->src[2].swizzle[comp],
+                                     o, &idx2, visited, visited_count))
+            return false;
+         if (idx1 == -2) {
+            *dyn_idx_out = idx2;
+            return idx2 != -2;
+         }
+         if (idx2 == -2 || idx1 == idx2) {
+            *dyn_idx_out = idx1;
+            return true;
+         }
+         return false;
+      }
+      return false;
+   }
+   case nir_instr_type_phi: {
+      for (unsigned i = 0; i < visited_count; i++) {
+         if (visited[i] == instr) {
+            *dyn_idx_out = -2;
+            return true;
+         }
+      }
+      if (visited_count >= 16u)
+         return false;
+      visited[visited_count] = instr;
+      nir_phi_instr *phi = nir_instr_as_phi(instr);
+      int concrete = -2;
+      nir_foreach_phi_src(psrc, phi) {
+         int idx = -2;
+         if (!resolve_dynamic_offset(psrc->src.ssa, comp, o, &idx,
+                                     visited, visited_count + 1u))
+            return false;
+         if (idx == -2)
+            continue;
+         if (concrete == -2)
+            concrete = idx;
+         else if (concrete != idx)
+            return false;
+      }
+      if (concrete == -2)
+         return false;
+      *dyn_idx_out = concrete;
+      return true;
+   }
+   default:
+      return false;
+   }
 }
 
 static bool
@@ -149,13 +228,17 @@ lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
 static nir_def *
 load_buffer_base(nir_builder *b, nir_def *desc_va,
-                 const struct gsi1_compile_options *o)
+                 struct gsi1_lower_ctx *ctx)
 {
+   const struct gsi1_compile_options *o = ctx->o;
    nir_def *base = nir_load_global(b, 1, 32, desc_va, .align_mul = 4);
-   unsigned set = 0, binding = 0;
-   if (o && o->dynamic_offset_index &&
-       find_resource_index(desc_va, &set, &binding)) {
-      int dyn_idx = o->dynamic_offset_index(o->slot_data, set, binding);
+   if (o && o->dynamic_offset_index) {
+      nir_instr *visited[16];
+      int dyn_idx = -1;
+      if (!resolve_dynamic_offset(desc_va, 0u, o, &dyn_idx, visited, 0u)) {
+         ctx->failed = true;
+         return base;
+      }
       if (dyn_idx >= 0) {
          uint32_t dyn_base = o->dynamic_offset_const_bytes
                                 ? o->dynamic_offset_const_bytes
@@ -229,15 +312,10 @@ resolve_tex_deref(nir_deref_instr *deref, unsigned *set_out,
    return ok;
 }
 
-struct gsi1_tex_lower_ctx {
-   const struct gsi1_compile_options *o;
-   bool failed;
-};
-
 static bool
 lower_tex_derefs(nir_builder *b, nir_tex_instr *tex, void *data)
 {
-   struct gsi1_tex_lower_ctx *ctx = data;
+   struct gsi1_lower_ctx *ctx = data;
    const struct gsi1_compile_options *o = ctx->o;
    bool progress = false;
 
@@ -351,7 +429,7 @@ robust_access_filter(const nir_intrinsic_instr *intr, const void *data)
 static bool
 lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
-   const struct gsi1_compile_options *o = data;
+   struct gsi1_lower_ctx *ctx = data;
    b->cursor = nir_before_instr(&intr->instr);
    nir_def *res = NULL;
 
@@ -364,7 +442,7 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       break;
    case nir_intrinsic_load_ubo:
    case nir_intrinsic_load_ssbo: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, o);
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       uint32_t align = nir_intrinsic_align_mul(intr);
       res = nir_load_global(b, intr->def.num_components, intr->def.bit_size,
@@ -375,7 +453,7 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       break;
    }
    case nir_intrinsic_store_ssbo: {
-      nir_def *base = load_buffer_base(b, intr->src[1].ssa, o);
+      nir_def *base = load_buffer_base(b, intr->src[1].ssa, ctx);
       nir_def *addr = nir_iadd(b, base, intr->src[2].ssa);
       uint32_t align = nir_intrinsic_align_mul(intr);
       nir_store_global(b, intr->src[0].ssa, addr,
@@ -387,14 +465,14 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       return true;
    }
    case nir_intrinsic_ssbo_atomic: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, o);
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       res = nir_global_atomic(b, intr->def.bit_size, addr, intr->src[2].ssa,
                               .atomic_op = nir_intrinsic_atomic_op(intr));
       break;
    }
    case nir_intrinsic_ssbo_atomic_swap: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, o);
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       res = nir_global_atomic_swap(b, intr->def.bit_size, addr,
                                    intr->src[2].ssa, intr->src[3].ssa,
@@ -459,9 +537,9 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
       .lower_txs_cube_array = true,
    };
    NIR_PASS(_, nir, nir_lower_tex, &tex_opts);
-   struct gsi1_tex_lower_ctx tex_ctx = { .o = o, .failed = false };
+   struct gsi1_lower_ctx ctx = { .o = o, .failed = false };
    NIR_PASS(_, nir, nir_shader_instructions_pass, lower_tex_derefs_instr,
-            nir_metadata_control_flow, &tex_ctx);
+            nir_metadata_control_flow, &ctx);
 
    /* Memory. */
    NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_mem_shared,
@@ -471,6 +549,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    NIR_PASS(_, nir, nir_lower_explicit_io,
             nir_var_mem_ubo | nir_var_mem_ssbo,
             nir_address_format_32bit_index_offset);
+   NIR_PASS(_, nir, nir_opt_copy_prop);
    /* Each uniform loaded where it is first used, not all at the start:
     * a shader that loads all of a block first (Zink's fixed-function
     * lighting loads about 50) otherwise keeps them all in registers. */
@@ -479,7 +558,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
             nir_move_comparisons | nir_move_copies | nir_move_alu);
    NIR_PASS(_, nir, nir_lower_robust_access, robust_access_filter, NULL);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_ubo_ssbo_to_global,
-            nir_metadata_control_flow, (void *)o);
+            nir_metadata_control_flow, &ctx);
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_descriptor,
             nir_metadata_control_flow, (void *)o);
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global,
@@ -509,5 +588,5 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_opt_dce);
    nir_index_ssa_defs(nir_shader_get_entrypoint(nir));
-   return !tex_ctx.failed;
+   return !ctx.failed;
 }

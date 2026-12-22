@@ -34,6 +34,7 @@
 struct range {
    int first;
    int last;
+   int first_def;
    int defs;
    int reg;
 };
@@ -45,8 +46,11 @@ touch(struct range *r, int i, bool def)
       r->first = i;
    if (i > r->last)
       r->last = i;
-   if (def)
+   if (def) {
+      if (r->first_def < 0 || i < r->first_def)
+         r->first_def = i;
       r->defs++;
+   }
 }
 
 static bool
@@ -70,7 +74,9 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
       goto fail;
 
    for (unsigned v = 0; v < nv; v++)
-      ranges[v] = (struct range) { .first = -1, .last = -1, .reg = -1 };
+      ranges[v] = (struct range) {
+         .first = -1, .last = -1, .first_def = -1, .reg = -1
+      };
 
    for (unsigned i = 0; i < ni; i++) {
       struct gsi1_instr *in = gsi1_instr_at(p, i);
@@ -117,7 +123,8 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
                r->last = b;
                progress = true;
             }
-            if (r->defs > 1 && (r->first > a || r->last < b)) {
+            if ((r->defs > 1 || (r->first_def >= 0 && r->first < r->first_def)) &&
+                (r->first > a || r->last < b)) {
                r->first = MIN2(r->first, a);
                r->last = MAX2(r->last, b);
                progress = true;

@@ -1237,19 +1237,26 @@ export_channel(
 	uint32_t target)
 {
 	uint32_t operand;
+	uint32_t mark;
 	int error;
+
+	/* Release any constant/spill reload scratch after exporting the channel. */
+	mark = gsi1_scratch_mark(lowering);
 
 	/* The value where it lives, or the channel's register. */
 	if (lowering->output_value[channel] != GSI1_NOT_DEFINED) {
 		error = gsi1_source(lowering, lowering->output_value[channel], &operand);
-		if (error != 0)
+		if (error != 0) {
+			gsi1_scratch_release(lowering, mark);
 			return error;
+		}
 	} else {
 		operand = lowering->output_reg[channel];
 	}
 
 	/* The export. */
 	emit_export(lowering, operand, target);
+	gsi1_scratch_release(lowering, mark);
 
 	/* Succeeded: the channel is exported. */
 	return 0;

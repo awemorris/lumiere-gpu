@@ -1001,11 +1001,21 @@ drv_gpu_spirv_inline_loop_exit(
 	if (returns->loop_left[returns->loop_count] == 0)
 		return 0;
 
-	/* A merge block that heads a loop is named by that loop's back edge, and cannot move. */
+	/* A merge block whose first instruction is OpPhi cannot have a branch inserted after its OpLabel. */
+	{
+		uint32_t next = offset + (inliner->code[offset] >> 16);
+
+		if (next < function->end && (inliner->code[next] & 0xFFFFU) == OP_PHI) {
+			error = drv_gpu_spirv_inline_refuse(inliner, next, "a return inside a loop whose merge block has OpPhi");
+			return error;
+		}
+	}
+
+	/* A merge block that heads or continues a loop is named by that loop's edge, and cannot move. */
 	for (index = 0U; index + 1U < loop_blocks->count; index += 2U) {
-		if (loop_blocks->word[index] == label) {
+		if (loop_blocks->word[index] == label || loop_blocks->word[index + 1U] == label) {
 			/* Records the refusal in the caller's diagnostic. */
-			error = drv_gpu_spirv_inline_refuse(inliner, offset, "a return inside a loop whose merge block heads another loop");
+			error = drv_gpu_spirv_inline_refuse(inliner, offset, "a return inside a loop whose merge block heads or continues another loop");
 			return error;
 		}
 	}

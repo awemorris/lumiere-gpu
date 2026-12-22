@@ -73,6 +73,8 @@ struct ctx {
    uint8_t attr_base[16];
    uint8_t attr_comps[16];
 
+   uint32_t padded_active;
+   uint32_t sample_mask_ref;
    bool wrote_sample_mask;
    char *error;
 };
@@ -227,6 +229,30 @@ emit_mov(struct ctx *c, uint32_t d, uint32_t a)
    emit_i(c, GSI1_OP_OPIMM, GSI1_F3_ADD, d, a, 0, 0);
 }
 
+static bool
+imm_fits(int64_t imm)
+{
+   return imm >= (int64_t)GSI1_IMM_MIN && imm <= (int64_t)GSI1_IMM_MAX;
+}
+
+static uint32_t
+padded_guard_begin(struct ctx *c)
+{
+   if (c->padded_active == GSI1_NONE)
+      return GSI1_NONE;
+   uint32_t saved = new_value(c);
+   emit_c3(c, 1, EXEC_SAVE, saved, GSI1_NONE);
+   emit_exec(c, EXEC_AND, c->padded_active);
+   return saved;
+}
+
+static void
+padded_guard_end(struct ctx *c, uint32_t saved)
+{
+   if (saved != GSI1_NONE)
+      emit_exec(c, EXEC_SET, saved);
+}
+
 static uint32_t
 special_for(uint32_t bits)
 {
@@ -321,18 +347,21 @@ emit_fp(struct ctx *c, unsigned f7, unsigned f3, uint32_t d, uint32_t a,
 static void
 emit_reciprocal(struct ctx *c, uint32_t d, uint32_t a)
 {
+   uint32_t mag0 = new_value(c);
+   uint32_t mag1 = new_value(c);
    uint32_t mag = new_value(c);
    uint32_t bound = imm32(c, GSI1_FLOAT_MIN_NORMAL);
    uint32_t limit = imm32(c, GSI1_FLOAT_RCP_LIMIT);
    uint32_t rcp_guess = imm32(c, GSI1_RCP_GUESS);
 
-   emit_fp(c, GSI1_F7_FSGNJ, 0, mag, a, a, GSI1_W1_A1 | GSI1_W1_A2);
-   emit_fp(c, GSI1_F7_FMINMAX, 1, mag, mag, bound, 0);
-   emit_fp(c, GSI1_F7_FMINMAX, 0, mag, mag, limit, 0);
+   emit_fp(c, GSI1_F7_FSGNJ, 0, mag0, a, a, GSI1_W1_A1 | GSI1_W1_A2);
+   emit_fp(c, GSI1_F7_FMINMAX, 1, mag1, mag0, bound, 0);
+   emit_fp(c, GSI1_F7_FMINMAX, 0, mag, mag1, limit, 0);
 
+   uint32_t guess0 = new_value(c);
    uint32_t guess = new_value(c);
-   emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, guess, rcp_guess, mag);
-   emit_op(c, GSI1_F3_MAX, GSI1_F7_MINMAX, guess, guess, bound);
+   emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, guess0, rcp_guess, mag);
+   emit_op(c, GSI1_F3_MAX, GSI1_F7_MINMAX, guess, guess0, bound);
 
    for (unsigned step = 0; step < GSI1_RCP_STEPS; step++) {
       uint32_t err = new_value(c);
@@ -402,6 +431,144 @@ emit_not(struct ctx *c, uint32_t d, uint32_t a)
    emit_i(c, GSI1_OP_OPIMM, GSI1_F3_XOR, d, a, -1, 0);
 }
 
+static bool
+alu_src_const(const nir_alu_instr *alu, unsigned i, uint32_t *val)
+{
+   if (!nir_src_is_const(alu->src[i].src))
+      return false;
+   unsigned comp = alu->src[i].swizzle[0];
+   if (alu->src[i].src.ssa->bit_size == 1)
+      *val = nir_src_comp_as_bool(alu->src[i].src, comp) ? ~0u : 0u;
+   else
+      *val = nir_src_comp_as_uint(alu->src[i].src, comp);
+   return true;
+}
+
+static void
+emit_shift_imm(struct ctx *c, unsigned f3, unsigned f7, uint32_t d,
+               uint32_t a, uint32_t shamt)
+{
+   emit(c, (struct gsi1_instr) {
+      .form = GSI1_FORM_SHIFT, .opcode = GSI1_OP_OPIMM, .funct3 = f3,
+      .funct7 = f7, .dst = d, .srcs = { a, GSI1_NONE, GSI1_NONE },
+      .imm = (int32_t)(shamt & 0x1fu),
+   });
+}
+
+static bool
+try_emit_alu_imm(struct ctx *c, const nir_alu_instr *alu, uint32_t d)
+{
+   uint32_t cval = 0;
+   unsigned other = 0;
+
+   switch (alu->op) {
+   case nir_op_iadd:
+   case nir_op_iand:
+   case nir_op_ior:
+   case nir_op_ixor: {
+      if (alu_src_const(alu, 1, &cval))
+         other = 0;
+      else if (alu_src_const(alu, 0, &cval))
+         other = 1;
+      else
+         return false;
+      if (!imm_fits((int64_t)(int32_t)cval))
+         return false;
+      unsigned f3 = GSI1_F3_ADD;
+      if (alu->op == nir_op_iand)
+         f3 = GSI1_F3_AND;
+      else if (alu->op == nir_op_ior)
+         f3 = GSI1_F3_OR;
+      else if (alu->op == nir_op_ixor)
+         f3 = GSI1_F3_XOR;
+      emit_i(c, GSI1_OP_OPIMM, f3, d, alu_src(c, alu, other),
+             (int32_t)cval, 0);
+      return true;
+   }
+   case nir_op_isub: {
+      if (!alu_src_const(alu, 1, &cval))
+         return false;
+      int64_t neg = -(int64_t)(int32_t)cval;
+      if (!imm_fits(neg))
+         return false;
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_ADD, d, alu_src(c, alu, 0),
+             (int32_t)neg, 0);
+      return true;
+   }
+   case nir_op_ishl:
+   case nir_op_ishr:
+   case nir_op_ushr: {
+      if (!alu_src_const(alu, 1, &cval))
+         return false;
+      unsigned f3 = (alu->op == nir_op_ishl) ? GSI1_F3_SLL : GSI1_F3_SRL;
+      unsigned f7 = (alu->op == nir_op_ishr) ? GSI1_F7_ALT : 0;
+      emit_shift_imm(c, f3, f7, d, alu_src(c, alu, 0), cval);
+      return true;
+   }
+   case nir_op_imul: {
+      if (alu_src_const(alu, 1, &cval))
+         other = 0;
+      else if (alu_src_const(alu, 0, &cval))
+         other = 1;
+      else
+         return false;
+      if (cval == 0u || (cval & (cval - 1u)) != 0u)
+         return false;
+      unsigned shift = 0;
+      while ((1u << shift) != cval)
+         shift++;
+      emit_shift_imm(c, GSI1_F3_SLL, 0, d, alu_src(c, alu, other), shift);
+      return true;
+   }
+   case nir_op_ilt:
+   case nir_op_ult: {
+      if (!alu_src_const(alu, 1, &cval) || !imm_fits((int64_t)(int32_t)cval))
+         return false;
+      unsigned f3 = (alu->op == nir_op_ilt) ? GSI1_F3_SLT : GSI1_F3_SLTU;
+      emit_i(c, GSI1_OP_OPIMM, f3, d, alu_src(c, alu, 0), (int32_t)cval, 0);
+      return true;
+   }
+   case nir_op_ige:
+   case nir_op_uge: {
+      if (!alu_src_const(alu, 1, &cval) || !imm_fits((int64_t)(int32_t)cval))
+         return false;
+      unsigned f3 = (alu->op == nir_op_ige) ? GSI1_F3_SLT : GSI1_F3_SLTU;
+      uint32_t t = new_value(c);
+      emit_i(c, GSI1_OP_OPIMM, f3, t, alu_src(c, alu, 0), (int32_t)cval, 0);
+      emit_not(c, d, t);
+      return true;
+   }
+   case nir_op_ieq:
+   case nir_op_ine: {
+      if (alu_src_const(alu, 1, &cval))
+         other = 0;
+      else if (alu_src_const(alu, 0, &cval))
+         other = 1;
+      else
+         return false;
+      uint32_t x = alu_src(c, alu, other);
+      if (cval == 0u) {
+         if (alu->op == nir_op_ieq)
+            emit_i(c, GSI1_OP_OPIMM, GSI1_F3_SLTU, d, x, 1, 0);
+         else
+            emit_op(c, GSI1_F3_SLTU, 0, d, GSI1_ZERO, x);
+         return true;
+      }
+      if (!imm_fits((int64_t)(int32_t)cval))
+         return false;
+      uint32_t t = new_value(c);
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_XOR, t, x, (int32_t)cval, 0);
+      if (alu->op == nir_op_ieq)
+         emit_i(c, GSI1_OP_OPIMM, GSI1_F3_SLTU, d, t, 1, 0);
+      else
+         emit_op(c, GSI1_F3_SLTU, 0, d, GSI1_ZERO, t);
+      return true;
+   }
+   default:
+      return false;
+   }
+}
+
 static void
 emit_alu(struct ctx *c, nir_alu_instr *alu)
 {
@@ -460,6 +627,9 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
    uint32_t d = def_value(c, def, 0);
    uint32_t t;
 
+   if (try_emit_alu_imm(c, alu, d))
+      return;
+
    switch (alu->op) {
    case nir_op_iadd: emit_op(c, GSI1_F3_ADD, 0, d, a, b); break;
    case nir_op_isub: emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, d, a, b); break;
@@ -506,14 +676,11 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
       emit_op(c, GSI1_F3_XOR, 0, t, a, b);
       emit_op(c, GSI1_F3_SLTU, 0, d, GSI1_ZERO, t);
       break;
-   case nir_op_ieq: {
+   case nir_op_ieq:
       t = new_value(c);
-      uint32_t ne = new_value(c);
       emit_op(c, GSI1_F3_XOR, 0, t, a, b);
-      emit_op(c, GSI1_F3_SLTU, 0, ne, GSI1_ZERO, t);
-      emit_not(c, d, ne);
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_SLTU, d, t, 1, 0);
       break;
-   }
 
    case nir_op_fadd: emit_fp(c, GSI1_F7_FADD, RM_RNE, d, a, b, 0); break;
    case nir_op_fsub: emit_fp(c, GSI1_F7_FSUB, RM_RNE, d, a, b, 0); break;
@@ -773,8 +940,9 @@ emit_store_output(struct ctx *c, nir_intrinsic_instr *intr)
             target = GSI1_EXP_DEPTH;
             c->info->fs_depth_export = true;
          } else if (sem.location == FRAG_RESULT_SAMPLE_MASK) {
-            target = GSI1_EXP_SAMPLE_MASK;
+            c->sample_mask_ref = v;
             c->wrote_sample_mask = true;
+            continue;
          }
       }
 
@@ -800,8 +968,10 @@ emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
 static void
 emit_store_global(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   uint32_t saved = padded_guard_begin(c);
    emit_s(c, GSI1_OP_STORE, GSI1_F3_SW, src_ref(c, intr->src[1], 0),
           src_ref(c, intr->src[0], 0), 0, SUB(GSI1_SW_PLAIN));
+   padded_guard_end(c, saved);
 }
 
 static void
@@ -842,8 +1012,10 @@ emit_load_shared(struct ctx *c, nir_intrinsic_instr *intr)
 static void
 emit_store_shared(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   uint32_t saved = padded_guard_begin(c);
    emit_s(c, GSI1_OP_CUSTOM0, 1, src_ref(c, intr->src[1], 0),
           src_ref(c, intr->src[0], 0), nir_intrinsic_base(intr), 0);
+   padded_guard_end(c, saved);
 }
 
 static int
@@ -883,8 +1055,10 @@ emit_atomic(struct ctx *c, nir_intrinsic_instr *intr, bool shared, bool swap)
    /* cmpxchg: the new value in rs2, the compare value in rs3. */
    uint32_t data = src_ref(c, intr->src[swap ? 2 : 1], 0);
    uint32_t cmp = swap ? src_ref(c, intr->src[1], 0) : GSI1_NONE;
+   uint32_t saved = padded_guard_begin(c);
    emit_r4(c, GSI1_OP_CUSTOM0, 2, d, addr, data, cmp,
            SUB(sub | (shared ? 16 : 0)));
+   padded_guard_end(c, saved);
 }
 
 /* Intrinsics ------------------------------------------------------------ */
@@ -997,8 +1171,14 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
          w_ref = new_value(c);
          emit_reciprocal(c, w_ref, acc);
       }
+      uint32_t z_ref = fixed_value(c, GSI1_IN_Z);
+      if (nir_def_components_read(&intr->def) & 0x4) {
+         z_ref = new_value(c);
+         emit_fp(c, GSI1_F7_FADD, RM_RNE, z_ref, fixed_value(c, GSI1_IN_Z),
+                 GSI1_ZERO, GSI1_W1_SAT);
+      }
       uint32_t ops[4] = { fixed_value(c, GSI1_IN_X), fixed_value(c, GSI1_IN_Y),
-                          fixed_value(c, GSI1_IN_Z), w_ref };
+                          z_ref, w_ref };
       set_operand(c, intr, ops);
       return;
    }
@@ -1234,18 +1414,27 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
 
    case nir_intrinsic_barrier: {
       unsigned modes = nir_intrinsic_memory_modes(intr);
-      unsigned fence = 0;
-      if (modes & (nir_var_mem_ssbo | nir_var_mem_global | nir_var_image))
-         fence |= 1;
-      if (modes & nir_var_mem_shared)
-         fence |= 2;
-      if (fence && (nir_intrinsic_memory_semantics(intr) & NIR_MEMORY_ACQUIRE))
-         fence |= 4;
-      if (fence)
-         emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE, fence, 0);
-      if (nir_intrinsic_execution_scope(intr) >= SCOPE_WORKGROUP &&
-          stage == MESA_SHADER_COMPUTE)
+      bool has_global =
+         (modes & (nir_var_mem_ssbo | nir_var_mem_global | nir_var_image)) != 0;
+      bool has_shared = (modes & nir_var_mem_shared) != 0;
+      bool has_acq =
+         (nir_intrinsic_memory_semantics(intr) & NIR_MEMORY_ACQUIRE) != 0;
+      bool has_bar = nir_intrinsic_execution_scope(intr) >= SCOPE_WORKGROUP &&
+                     stage == MESA_SHADER_COMPUTE;
+      unsigned fence = (has_global ? GSI1_FENCE_GLOBAL : 0u) |
+                       (has_shared ? GSI1_FENCE_SHARED : 0u);
+      if (has_bar) {
+         if (fence)
+            emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE, fence, 0);
          emit_r(c, GSI1_OP_CUSTOM0, 5, 0, GSI1_NONE, GSI1_NONE, GSI1_NONE, 0);
+         if (has_global && has_acq)
+            emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
+                   GSI1_FENCE_ACQUIRE, 0);
+      } else if (fence) {
+         if (has_acq)
+            fence |= GSI1_FENCE_ACQUIRE;
+         emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE, fence, 0);
+      }
       return;
    }
 
@@ -1313,15 +1502,16 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
             return;
          }
          unsigned nc = tex->src[i].src.ssa->num_components;
-         du = (int8_t)nir_src_comp_as_int(tex->src[i].src, 0);
-         if (nc >= 2)
-            dv = (int8_t)nir_src_comp_as_int(tex->src[i].src, 1);
-         if (nc >= 3)
-            dw = (int8_t)nir_src_comp_as_int(tex->src[i].src, 2);
-         if (du < -8 || du > 7 || dv < -8 || dv > 7 || dw < -8 || dw > 7) {
+         int64_t u = nir_src_comp_as_int(tex->src[i].src, 0);
+         int64_t v = nc >= 2 ? nir_src_comp_as_int(tex->src[i].src, 1) : 0;
+         int64_t w = nc >= 3 ? nir_src_comp_as_int(tex->src[i].src, 2) : 0;
+         if (u < -8 || u > 7 || v < -8 || v > 7 || w < -8 || w > 7) {
             fail(c, "gsi1: texel offset out of range [-8, 7]");
             return;
          }
+         du = (int8_t)u;
+         dv = (int8_t)v;
+         dw = (int8_t)w;
          break;
       }
       case nir_tex_src_min_lod:
@@ -1700,6 +1890,60 @@ emit_cf_list(struct ctx *c, struct exec_list *list)
    }
 }
 
+static bool
+compute_uses_barrier(const nir_shader *nir)
+{
+   nir_foreach_function_impl(impl, nir) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            if (intr->intrinsic == nir_intrinsic_barrier &&
+                nir_intrinsic_execution_scope(intr) >= SCOPE_WORKGROUP)
+               return true;
+         }
+      }
+   }
+   return false;
+}
+
+static bool
+factor_hardware_size(uint32_t need, uint32_t unit, uint16_t hw[3])
+{
+   if (need <= 1023u) {
+      hw[0] = (uint16_t)need;
+      hw[1] = 1;
+      hw[2] = 1;
+      return true;
+   }
+   for (uint32_t lanes = need; lanes <= unit; lanes++) {
+      uint32_t rem = lanes;
+      uint32_t x = 1u, y = 1u;
+      for (uint32_t f = (rem < 1023u ? rem : 1023u); f >= 1u; f--) {
+         if (rem % f == 0u) {
+            x = f;
+            rem /= f;
+            break;
+         }
+      }
+      for (uint32_t f = (rem < 1023u ? rem : 1023u); f >= 1u; f--) {
+         if (rem % f == 0u) {
+            y = f;
+            rem /= f;
+            break;
+         }
+      }
+      if (rem <= 1023u) {
+         hw[0] = (uint16_t)x;
+         hw[1] = (uint16_t)y;
+         hw[2] = (uint16_t)rem;
+         return true;
+      }
+   }
+   return false;
+}
+
 /* The program ----------------------------------------------------------- */
 
 bool
@@ -1711,6 +1955,8 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       .nir = nir,
       .o = options,
       .info = &binary->info,
+      .padded_active = GSI1_NONE,
+      .sample_mask_ref = GSI1_NONE,
    };
    const unsigned max_regs =
       MIN2(options->max_regs ? options->max_regs : 32, GSI1_MAX_REGS);
@@ -1760,22 +2006,32 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       if (lds != 0u && unit > GSI1_UNIT_WARP_LANES && inv > 0u &&
           inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES)) {
          uint32_t keep = new_value(&c);
-         emit_i(&c, GSI1_OP_OPIMM, GSI1_F3_SLTU, keep, GSI1_LIDN,
-                (int32_t)inv, 0);
-         emit_exec(&c, EXEC_AND, keep);
-         binary->info.hardware_size[0] =
-            (uint16_t)(unit - GSI1_UNIT_WARP_LANES + 1u);
-         binary->info.hardware_size[1] = 1;
-         binary->info.hardware_size[2] = 1;
+         if (inv <= (uint64_t)INT32_MAX && imm_fits((int64_t)inv))
+            emit_i(&c, GSI1_OP_OPIMM, GSI1_F3_SLTU, keep, GSI1_LIDN,
+                   (int32_t)inv, 0);
+         else
+            emit_op(&c, GSI1_F3_SLTU, 0, keep, GSI1_LIDN,
+                    imm32(&c, (uint32_t)inv));
+         if (compute_uses_barrier(nir))
+            c.padded_active = keep;
+         else
+            emit_exec(&c, EXEC_AND, keep);
+         if (!factor_hardware_size(unit - GSI1_UNIT_WARP_LANES + 1u, unit,
+                                   binary->info.hardware_size)) {
+            fail(&c, "gsi1: padded workgroup size does not fit hardware 1023x1023x1023 limit");
+            goto out;
+         }
       }
    }
 
    emit_cf_list(&c, &impl->body);
 
-   if (nir->info.stage == MESA_SHADER_FRAGMENT && !c.wrote_sample_mask) {
-      /* Every fragment shader exports a sample mask (ghci.md 12.10.3);
+   if (nir->info.stage == MESA_SHADER_FRAGMENT) {
+      /* Every fragment shader exports a sample mask last (ghci.md 12.10.3);
        * the rasterizer's coverage ANDs it. */
-      emit_exp(&c, imm32(&c, ~0u), GSI1_EXP_SAMPLE_MASK);
+      uint32_t mask = c.wrote_sample_mask ? c.sample_mask_ref
+                                          : imm32(&c, ~0u);
+      emit_exp(&c, mask, GSI1_EXP_SAMPLE_MASK);
    }
    emit_r(&c, GSI1_OP_CUSTOM0, 7, 0, GSI1_NONE, GSI1_NONE, GSI1_NONE, 0);
 
