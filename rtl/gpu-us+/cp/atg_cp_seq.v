@@ -356,7 +356,8 @@ module atg_cp_seq #(
 	wire [7:0] p_n = fn_inc8(p);	/* p + 1 */
 	wire p_co = 1'b0;
 	reg [9:0] sidx;	/* SET_REG: the index of the pair */
-	reg [31:0] a0, a0_hi, a1, a2;	/* fence payload */
+	(* MAX_FANOUT = 16 *) reg [31:0] a0;	/* fence payload */
+	reg [31:0] a0_hi, a1, a2;
 	reg [31:0] fence_flags;
 	reg [39:0] occ_q;
 	reg settle;

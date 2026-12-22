@@ -97,6 +97,8 @@ module atg_rop_wb #(
 	localparam integer N_DRDY = 164;
 `ifdef SYNTH_KINTEX7
 	wire [N_DRDY-1:0] di_ready_rep;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	(* DONT_TOUCH = "true" *) wire [N_DRDY-1:0] di_ready_rep;
 `else
 	wire [N_DRDY-1:0] di_ready_rep;
 `endif
@@ -2233,12 +2235,8 @@ module atg_rop_wb #(
 			rt_wpix_s <= s1_rt_blend;
 		end
 
-		for (l = 0; l < 4; l = l + 1) begin
-			if (str_ce_leaf[l])
-				r_q64_0[16 * l +: 16] <= q64_0[16 * l +: 16];
-			if (str_ce_leaf[4 + l])
-				r_q64_1[16 * l +: 16] <= q64_1[16 * l +: 16];
-		end
+		r_q64_0 <= q64_0;
+		r_q64_1 <= q64_1;
 		if (str_ce_leaf[8])
 			r_str_x21 <= s1_xy[2:1];
 
@@ -2311,12 +2309,8 @@ module atg_rop_wb #(
 			rt_wpix_s <= s1_rt_blend;
 		end
 
-		for (l = 0; l < 4; l = l + 1) begin
-			if (str_ce_leaf[l])
-				r_q64_0[16 * l +: 16] <= q64_0[16 * l +: 16];
-			if (str_ce_leaf[4 + l])
-				r_q64_1[16 * l +: 16] <= q64_1[16 * l +: 16];
-		end
+		r_q64_0 <= q64_0;
+		r_q64_1 <= q64_1;
 		if (str_ce_leaf[8])
 			r_str_x21 <= s1_xy[2:1];
 

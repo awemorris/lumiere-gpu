@@ -461,9 +461,26 @@ module am_fpu_core_usp #(
 		reg [31:0] s1_a, s1_b, s1_c;
 		reg [31:0] s1_a_rint, s1_a_cmp, s1_a_cmp_xf, s1_a_cmp_off, s1_a_cmp_off2, s1_a_cmp_off3, s1_a_cmp_off4, s1_a_cmp_off5, s1_a_neg, s1_a_i2f, s1_b_cmp;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-		reg [31:0] s1_a_rint_st;
 		reg [6:0]  s1_rint_hi_oh_a, s1_rint_hi_oh_b;
-		reg        s1_rint_e_ge150, s1_rint_e_lt126, s1_rint_e_hi011, s1_rint_e_hi100;
+		reg        s1_rint_e_ge150;
+		reg [3:0]  s1_rint_st4;
+		wire       s0r_e_lt126 = !a[30] && !(&a[29:24]);
+		wire       s0r_e_hi011 = (a[30:28] == 3'b011) && (&a[27:24]);
+		wire       s0r_e_hi100 = (a[30:28] == 3'b100);
+		wire [22:0] s0r_st_bits;
+		genvar g_rku0;
+		for (g_rku0 = 0; g_rku0 <= 20; g_rku0 = g_rku0 + 1) begin : g_s0r_st
+			localparam [4:0] MAX_E5_0 = 20 - g_rku0;
+			assign s0r_st_bits[g_rku0] = a[g_rku0] && (s0r_e_hi011 || (s0r_e_hi100 && (a[27:23] <= MAX_E5_0)));
+		end
+		assign s0r_st_bits[21] = a[21] && s0r_e_hi011;
+		assign s0r_st_bits[22] = a[22] && s0r_e_hi011 && !a[23];
+		wire [3:0] s0r_st4 = {
+			(s0r_e_lt126 && (a[30:23] != 8'd0)) || (|s0r_st_bits[22:18]),
+			|s0r_st_bits[17:12],
+			|s0r_st_bits[11:6],
+			|s0r_st_bits[5:0]
+		};
 `endif
 		reg [4:0]  s1_op, s1_op_b, s1_op_d, s1_op_neg, s1_a_i2f_sgn;
 		reg        s1_op_neg_s, s1_op_negu;
@@ -477,13 +494,10 @@ module am_fpu_core_usp #(
 				s1_a         <= 32'd0;
 				s1_a_rint    <= 32'd0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-				s1_a_rint_st <= 32'd0;
 				s1_rint_hi_oh_a <= 7'd0;
 				s1_rint_hi_oh_b <= 7'd0;
 				s1_rint_e_ge150 <= 1'b0;
-				s1_rint_e_lt126 <= 1'b0;
-				s1_rint_e_hi011 <= 1'b0;
-				s1_rint_e_hi100 <= 1'b0;
+				s1_rint_st4     <= 4'd0;
 `endif
 				s1_a_cmp     <= 32'd0;
 				s1_a_cmp_xf   <= 32'd0;
@@ -512,7 +526,6 @@ module am_fpu_core_usp #(
 				s1_a         <= a;
 				s1_a_rint    <= a;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-				s1_a_rint_st <= a;
 				s1_rint_hi_oh_a <= {
 					(a[30:25] == 6'd31), (a[30:25] == 6'd32), (a[30:25] == 6'd33),
 					(a[30:25] == 6'd34), (a[30:25] == 6'd35), (a[30:25] == 6'd36), (a[30:25] == 6'd37)
@@ -522,9 +535,7 @@ module am_fpu_core_usp #(
 					(a[30:25] == 6'd34), (a[30:25] == 6'd35), (a[30:25] == 6'd36), (a[30:25] == 6'd37)
 				};
 				s1_rint_e_ge150 <= a[30] && (|a[29:28] || (a[27] && (a[26] || (a[25] && a[24]))));
-				s1_rint_e_lt126 <= !a[30] && !(&a[29:24]);
-				s1_rint_e_hi011 <= (a[30:28] == 3'b011) && (&a[27:24]);
-				s1_rint_e_hi100 <= (a[30:28] == 3'b100);
+				s1_rint_st4     <= s0r_st4;
 `endif
 				s1_a_cmp     <= a;
 				s1_a_cmp_xf   <= a;
@@ -578,16 +589,8 @@ module am_fpu_core_usp #(
 		wire        s1r_enz    = (s1_a_rint[30:23] != 8'd0);
 		wire        s1r_xs     = s1r_enz && s1_a_rint[31];
 		wire [23:0] s1r_m      = {s1r_enz, s1_a_rint[22:0]};
-		wire [23:0] s1r_m_st   = {1'b1, s1_a_rint_st[22:0]};
-		wire [22:0] s1r_st_bits;
 		genvar g_rku;
-		for (g_rku = 0; g_rku <= 20; g_rku = g_rku + 1) begin : g_s1r_st
-			localparam [4:0] MAX_E5 = 20 - g_rku;
-			assign s1r_st_bits[g_rku] = s1r_m_st[g_rku] && (s1_rint_e_hi011 || (s1_rint_e_hi100 && (s1_a_rint_st[27:23] <= MAX_E5)));
-		end
-		assign s1r_st_bits[21] = s1r_m_st[21] && s1_rint_e_hi011;
-		assign s1r_st_bits[22] = s1r_m_st[22] && s1_rint_e_hi011 && !s1_a_rint_st[23];
-		wire s1r_st = (s1_rint_e_lt126 && (s1_a_rint_st[30:23] != 8'd0)) || (|s1r_st_bits);
+		wire s1r_st = |s1_rint_st4;
 		wire [28:0] s1r_pre_sh = {3'd0, s1r_m, 2'd0};
 		wire [25:0] s1r_s1_sh;
 		wire [49:0] s1r_s1_shp = {24'd0, s1r_s1_sh};
@@ -638,7 +641,6 @@ module am_fpu_core_usp #(
 		end
 		assign s1r_inc_raw[24] = s1r_inc_p4[6];
 		assign s1_n = s1_rint_e_ge150 ? {1'b0, s1r_m} : (s1r_shm ^ ({25{s1r_up}} & s1r_inc_raw));
-		wire unused_s1r_ku = ^s1_a_rint_st[31:28];
 `else
 		am_fp_rint #(.LAT(0)) u_rint1 (
 			.x(s1_a_rint),
@@ -2502,7 +2504,8 @@ module am_fpu_core_usp #(
 		
 `endif
 		reg [36:0] s5_win_blk4;
-		reg [76:0] s5_sum_b_lo, s5_sum_b_hi, s5_sum_ctl, s5_sum_st, s5_sum_thr;
+		(* MAX_FANOUT = 16 *) reg [76:0] s5_sum_b_lo, s5_sum_b_hi;
+		reg [76:0] s5_sum_ctl, s5_sum_st, s5_sum_thr;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 		reg [76:0] s5_sum_thr1;
 `endif
