@@ -668,7 +668,7 @@ module atg_mc_cnt #(
 
 	assign pend_zero = pend_zero_c;
 	assign chk_idle  = chk_idle_c;
-	assign unit_idle = unit_is0_r;
+	assign unit_idle = unit_idle_c;
 	assign ax_zero   = ax_zero_c;
 
 	/* ax: precompute +1 and -1 in parallel with ax_inc/ax_dec control logic. */

@@ -917,6 +917,13 @@ module atg_top #(
 	wire [63:0] mmu_walk_rsp_data;
 	wire any_brg_inflight;
 	wire effective_mc_unit_idle = mc_unit_idle && !any_brg_inflight;
+	reg effective_mc_unit_idle_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			effective_mc_unit_idle_r <= 1'b1;
+		else
+			effective_mc_unit_idle_r <= effective_mc_unit_idle;
+	end
 
 	/* The CP's links to the blocks of design §7.6. */
 	wire draw_kick, cs_kick, cs_mesh, lc_kick, raw_kick;
@@ -1118,7 +1125,7 @@ module atg_top #(
 		.lc_kick(lc_kick),
 		.raw_kick(raw_kick),
 		.inv(cp_inv),
-		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
+		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
 		.vsync(HAS_DISP != 0 ? dc_vsync : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
