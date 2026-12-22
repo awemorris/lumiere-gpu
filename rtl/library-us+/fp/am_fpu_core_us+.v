@@ -487,38 +487,8 @@ module am_fpu_core_usp #(
 		reg        s1_sat;
 		reg [65:0] s1_mo;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s1_a         <= 32'd0;
-				s1_a_rint    <= 32'd0;
-				s1_rint_hi_oh_a <= 7'd0;
-				s1_rint_hi_oh_b <= 7'd0;
-				s1_rint_e_ge150 <= 1'b0;
-				s1_rint_st4     <= 4'd0;
-				s1_a_cmp     <= 32'd0;
-				s1_a_cmp_xf   <= 32'd0;
-				s1_a_cmp_off  <= 32'd0;
-				s1_a_cmp_off2 <= 32'd0;
-				s1_a_cmp_off3 <= 32'd0;
-				s1_a_cmp_off4 <= 32'd0;
-				s1_a_cmp_off5 <= 32'd0;
-				s1_a_neg      <= 32'd0;
-				s1_a_i2f      <= 32'd0;
-				s1_a_i2f_sgn  <= 5'd0;
-				s1_b          <= 32'd0;
-				s1_b_cmp      <= 32'd0;
-				s1_c          <= 32'd0;
-				s1_op         <= 5'd0;
-				s1_op_b       <= 5'd0;
-				s1_op_d       <= 5'd0;
-				s1_op_neg    <= 5'd0;
-				s1_op_neg_s  <= 1'b0;
-				s1_op_negu   <= 1'b0;
-				s1_rm        <= 3'd0;
-				s1_rint_rm   <= 3'd0;
-				s1_sat       <= 1'b0;
-				s1_mo        <= 66'd0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s1_a         <= a;
 				s1_a_rint    <= a;
 				s1_rint_hi_oh_a <= {
@@ -569,10 +539,8 @@ module am_fpu_core_usp #(
 
 		/* Multiplier pipeline register (Stage 4) */
 		reg [65:0] pr_s4;
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n)
-				pr_s4 <= 66'd0;
-			else if (en)
+		always @(posedge clk) begin
+			if (en)
 				pr_s4 <= pr_mul;
 		end
 
@@ -862,122 +830,8 @@ module am_fpu_core_usp #(
 		reg        s2_a_nan,  s2_b_nan,  s2_c_nan;
 		reg        s2_a_inf,  s2_b_inf,  s2_c_inf;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s2_a           <= 32'd0;
-				s2_b           <= 32'd0;
-				s2_c           <= 32'd0;
-				s2_op          <= 5'd0;
-				s2_op_b        <= 5'd0;
-				s2_op_c        <= 5'd0;
-				s2_rm          <= 3'd0;
-				s2_sat         <= 1'b0;
-				s2_sat_b       <= 1'b0;
-				s2_sat_c       <= 1'b0;
-				s2_n           <= 25'd0;
-				s2_n_hi        <= 25'd0;
-				s2_n_hi_b      <= 25'd0;
-				s2_n_hi_ctl    <= 25'd0;
-				s2_n_hi_ctl2   <= 25'd0;
-				s2_n_lo        <= 25'd0;
-				s2_n_lo_b      <= 25'd0;
-				s2_n_f2i       <= 25'd0;
-				s2_n_t50       <= 25'd0;
-				s2_n24_w6      <= 1'b0;
-				s2_n24_oh      <= 1'b0;
-				s2_n24_oh_e    <= 1'b0;
-				s2_n24_oh_m    <= 1'b0;
-				s2_n24_oh_k    <= 1'b0;
-				s2_n24_oh_k2   <= 1'b0;
-				s2_n24_oh_ctl  <= 1'b0;
-				s2_n24_hi_a    <= 1'b0;
-				s2_n24_hi_b    <= 1'b0;
-				s2_i2f_in      <= 32'd0;
-				s2_i2f_nib_nz    <= 8'd0;
-				s2_i2f_nib_nz_s0 <= 8'd0;
-				s2_i2f_nib_nz_s1 <= 8'd0;
-				s2_i2f_nib_nz_hi <= 8'd0;
-				s2_i2f_nib_nz_hi_b <= 8'd0;
-				s2_i2f_nib_nz_lo <= 8'd0;
-				s2_i2f_nib_b1    <= 8'd0;
-				s2_i2f_nib_b1_b  <= 8'd0;
-				s2_i2f_nib_b0    <= 8'd0;
-				s2_i2f_nib_b0_b  <= 8'd0;
-				s2_is_i2f      <= 1'b0;
-				s2_is_i2f_e    <= 1'b0;
-				s2_is_i2f_w    <= 5'd0;
-				s2_s_val       <= 1'b0;
-				s2_fl_nan_v    <= 5'd0;
-				s2_fl_pass_ov_v<= 5'd0;
-				s2_fl_pass_r_v <= 5'd0;
-				s2_fl_exp0_r_v <= 5'd0;
-				s2_fl_pass_fk_v<= 4'd0;
-				s2_fl_exp0_f2i_v<= 4'd0;
-				s2_fl_exp0_fk_v<= 4'd0;
-				s2_fl_nan_r    <= 1'b0;
-				s2_fl_pass_r   <= 1'b0;
-				s2_fl_pass_fk  <= 1'b0;
-				s2_fl_pass_ov  <= 1'b0;
-				s2_fl_exp0_r   <= 1'b0;
-				s2_fl_exp0_zc  <= 1'b0;
-				s2_fl_exp0_cmp_v <= 4'd0;
-				s2_bf_exp0_v   <= 3'd0;
-				s2_eq_b        <= 4'd0; s2_lt_b        <= 4'd0;
-				s2_eq_b1       <= 4'd0; s2_lt_b1       <= 4'd0;
-				s2_eq_b2       <= 4'd0; s2_lt_b2       <= 4'd0;
-				s2_eq_b3       <= 4'd0; s2_lt_b3       <= 4'd0;
-				s2_cmp_na      <= 1'b0; s2_cmp_nb      <= 1'b0; s2_az  <= 1'b0; s2_bz  <= 1'b0; s2_as  <= 1'b0; s2_bs  <= 1'b0;
-				s2_cmp_na1     <= 1'b0; s2_cmp_nb1     <= 1'b0; s2_az1 <= 1'b0; s2_bz1 <= 1'b0; s2_as1 <= 1'b0; s2_bs1 <= 1'b0;
-				s2_cmp_na2     <= 1'b0; s2_cmp_nb2     <= 1'b0; s2_az2 <= 1'b0; s2_bz2 <= 1'b0; s2_as2 <= 1'b0; s2_bs2 <= 1'b0;
-				s2_cmp_na3     <= 1'b0; s2_cmp_nb3     <= 1'b0; s2_az3 <= 1'b0; s2_bz3 <= 1'b0; s2_as3 <= 1'b0; s2_bs3 <= 1'b0;
-				s2_f_off150    <= 12'd0;
-				s2_f_off152    <= 12'd0;
-				s2_f_off101    <= 12'd0;
-				s2_f_z150      <= 12'd0;
-				s2_f_z152      <= 12'd0;
-				s2_f_z101      <= 12'd0;
-				s2_off_msk_e0  <= 8'd0; s2_off_msk_e1  <= 8'd0; s2_off_msk_e2  <= 8'd0; s2_off_msk_e3  <= 8'd0;
-				s2_off_msk_o0  <= 8'd0; s2_off_msk_o1  <= 8'd0; s2_off_msk_o2  <= 8'd0; s2_off_msk_o3  <= 8'd0;
-				s2_koh_d0      <= 10'd0; s2_koh_d1     <= 10'd0; s2_koh_d2     <= 10'd0; s2_koh_d3     <= 10'd0;
-				s2_c3_m        <= 8'd0;
-				s2_t50_bmask   <= 25'd0;
-				s2_fz_kright   <= 1'b0;
-				s2_fma_ab      <= 12'd0;
-				s2_fma_c150    <= 12'd0;
-				s2_fma_c152    <= 12'd0;
-				s2_fma_c101    <= 12'd0;
-				s2_fy_b        <= 1'b0;
-				s2_fz_c        <= 1'b0;
-				s2_fz_c_v      <= 5'd0;
-				s2_is_fract_fz <= 5'd0;
-				s2_is_fract_c  <= 5'd0;
-				s2_is_fract_mc <= 4'd0;
-				s2_fc_sel_fma_v <= 5'd0;
-				s2_fc_sel_xf_v  <= 5'd0;
-				s2_fc_sel_rn_v  <= 5'd0;
-				s2_fmc_sel_fma_v<= 4'd0;
-				s2_fmc_sel_xf_v <= 4'd0;
-				s2_fmc_sel_rn_v <= 4'd0;
-				s2_is_fract_k  <= 2'd0;
-				s2_is_fract_ka <= 2'd0;
-				s2_is_fract_kp <= 2'd0;
-				s2_is_fract_ctl<= 1'b0;
-				s2_fx_neg      <= 1'b0;
-				s2_fz_neg      <= 1'b0;
-				s2_fz_z        <= 1'b0;
-				s2_fz_z_v      <= 4'd0;
-				s2_noc_r       <= 1'b0;
-				s2_rr_z        <= 1'b0;
-				s2_a_exp0      <= 1'b0;
-				s2_b_exp0      <= 1'b0;
-				s2_c_exp0      <= 1'b0;
-				s2_a_nan       <= 1'b0;
-				s2_b_nan       <= 1'b0;
-				s2_c_nan       <= 1'b0;
-				s2_a_inf       <= 1'b0;
-				s2_b_inf       <= 1'b0;
-				s2_c_inf       <= 1'b0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s2_a           <= s1_a;
 				s2_b           <= s1_b;
 				s2_c           <= s1_c;
@@ -1775,97 +1629,8 @@ module am_fpu_core_usp #(
 		reg        s3_other_is_flt;
 		reg        s3_a_nz23, s3_a_nan2, s3_a_ge1_m;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s3_a               <= 32'd0;
-				s3_b               <= 32'd0;
-				s3_c               <= 32'd0;
-				s3_op              <= 5'd0;
-				s3_op_b            <= 5'd0;
-				s3_rm              <= 3'd0;
-				s3_rm_b            <= 3'd0;
-				s3_rm_e            <= 3'd0;
-				s3_sat             <= 1'b0;
-				s3_sat_v           <= 5'd0;
-				s3_is_i2f_r        <= 1'b0;
-				s3_is_i2f_b        <= 1'b0;
-				s3_is_i2f_e        <= 1'b0;
-				s3_s               <= 1'b0;
-				s3_s_b             <= 1'b0;
-				s3_s_e             <= 1'b0;
-				s3_s_rnd           <= 1'b0;
-				s3_s_iv            <= 1'b0;
-				s3_e               <= 12'd0;
-				s3_w               <= 32'd0;
-				s3_w_lo            <= 19'd0;
-				s3_w_hi            <= 12'd0;
-				s3_w_ctl           <= 9'd0;
-				s3_w_e             <= 9'd0;
-				s3_st_lo           <= 1'b0;
-				s3_st_hi           <= 1'b0;
-				s3_st_e            <= 1'b0;
-				s3_nz_v            <= 5'd0;
-				s3_fl_ov_v         <= 5'd0;
-				s3_fl_ov_val       <= 32'd0;
-				s3_fx              <= 32'd0;
-				s3_fy              <= 32'd0;
-				s3_fz              <= 32'd0;
-				s3_rr              <= 3'd0;
-				s3_noc             <= 1'b0;
-				s3_fma_c           <= 32'd0;
-				s3_fma_ab          <= 12'd0;
-				s3_fma_c150        <= 12'd0;
-				s3_fma_c152        <= 12'd0;
-				s3_fma_c101        <= 12'd0;
-				s3_fma_kadj        <= 12'd0;
-				s3_kp2_hi_oh0      <= 10'd0;
-				s3_kp2_hi_oh1      <= 10'd0;
-				s3_kp2_hi_oh2      <= 10'd0;
-				s3_kp2_hi_oh3      <= 10'd0;
-				s3_kp2_hi_oh4      <= 10'd0;
-				s3_kp2_hi_cst      <= 3'd0;
-				s3_kp2_lo0         <= 3'd0;
-				s3_kp2_lo1         <= 3'd0;
-				s3_st_msk8         <= 8'd0;
-				s3_kp2_sgn_cw      <= 6'd0;
-				s3_zc_cw           <= 13'd0;
-				s3_zc_spec         <= 5'd0;
-				s3_zc              <= 1'b0;
-				s3_zc_b            <= 1'b0;
-				s3_zc_c            <= 1'b0;
-				s3_kbig_cw         <= 13'd0;
-				s3_kbig            <= 1'b0;
-				s3_kright          <= 1'b0;
-				s3_kright_b        <= 1'b0;
-				s3_fma_spec_nan_v    <= 5'd0;
-				s3_fma_spec_inf_ab_v <= 5'd0;
-				s3_fma_spec_inf_c_v  <= 5'd0;
-				s3_fma_spec_hit      <= 1'b0;
-				s3_fma_sp            <= 1'b0;
-				s3_fma_sp_b          <= 1'b0;
-				s3_fma_mc            <= 24'd0;
-				s3_fma_sc            <= 1'b0;
-				s3_fma_sc_b          <= 1'b0;
-				s3_fmin              <= 32'd0;
-				s3_fmax              <= 32'd0;
-				s3_oth_fsgnj_v       <= 4'd0;
-				s3_oth_fmin_v        <= 4'd0;
-				s3_oth_fmax_v        <= 4'd0;
-				s3_oth_ri_v          <= 4'd0;
-				s3_oth_cmp_v         <= 4'd0;
-				s3_cmp_bit_v         <= 4'd0;
-				s3_sat_fs_v          <= 5'd0;
-				s3_fm_z_v            <= 2'd0;
-				s3_fm_o_v            <= 2'd0;
-				s3_fm_keep_v         <= 3'd0;
-				s3_fx_z_v            <= 2'd0;
-				s3_fx_o_v            <= 2'd0;
-				s3_fx_keep_v         <= 3'd0;
-				s3_other_is_flt      <= 1'b0;
-				s3_a_nz23            <= 1'b0;
-				s3_a_nan2            <= 1'b0;
-				s3_a_ge1_m           <= 1'b0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s3_a               <= s2_a;
 				s3_b               <= s2_b;
 				s3_c               <= s2_c;
@@ -2235,44 +2000,8 @@ module am_fpu_core_usp #(
 		reg        s4_spec_hit;
 		reg [31:0] s4_spec_res;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s4_op          <= 5'd0;
-				s4_sat         <= 1'b0;
-				s4_sat_spec_v  <= 5'd0;
-				s4_sat_iv_v    <= 5'd0;
-				s4_sat_fl_v    <= 5'd0;
-				s4_sel_iv_v    <= 5'd0;
-				s4_sel_fl_v    <= 5'd0;
-				s4_sel_mlo_v   <= 5'd0;
-				s4_sel_mhi_v   <= 5'd0;
-				s4_fma         <= 1'b0;
-				s4_fx          <= 32'd0;
-				s4_fy          <= 32'd0;
-				s4_fz          <= 32'd0;
-				s4_rr          <= 3'd0;
-				s4_noc         <= 1'b0;
-				s4_other_pre   <= 32'd0;
-				s4_is_flt      <= 1'b0;
-				s4_iv          <= 32'd0;
-				s4_fl          <= 32'd0;
-				s4_cw          <= 77'd0;
-				s4_ab          <= 12'd0;
-				s4_adj         <= 12'd0;
-				s4_same_cw     <= 6'd0;
-				s4_same_s      <= 11'd0;
-				s4_same        <= 1'b0;
-				s4_same_ci     <= 1'b0;
-				s4_sp          <= 1'b0;
-				s4_sc          <= 1'b0;
-				s4_rdn         <= 1'b0;
-				s4_zc_pw       <= 4'd0;
-				s4_kbig_pw     <= 4'd0;
-				s4_zc          <= 1'b0;
-				s4_kbig        <= 1'b0;
-				s4_spec_hit    <= 1'b0;
-				s4_spec_res    <= 32'd0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s4_op          <= s3_op;
 				s4_sat         <= s3_sat;
 				s4_sat_spec_v  <= s3_sat_v;
@@ -2454,7 +2183,7 @@ module am_fpu_core_usp #(
 		reg [31:0] s5_win_blk1;
 		reg [39:0] s5_win_blk2, s5_win_blk3;
 		reg [36:0] s5_win_blk4;
-		(* MAX_FANOUT = 16 *) reg [76:0] s5_sum_b_lo, s5_sum_b_hi;
+		reg [76:0] s5_sum_b_lo, s5_sum_b_hi;
 		reg [76:0] s5_sum_ctl, s5_sum_st, s5_sum_thr;
 		reg [76:0] s5_sum_thr1;
 		reg        s5_sr;
@@ -2467,41 +2196,8 @@ module am_fpu_core_usp #(
 
 		wire [31:0] s4_spec_sat_w = f_sat_sl(s4_spec_res, s4_sat_spec_v);
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s5_rs_other    <= 32'd0;
-				s5_fma         <= 1'b0;
-				s5_fma_v       <= 5'd0;
-				s5_sat         <= 1'b0;
-				s5_sat_b       <= 1'b0;
-				s5_sat_c       <= 1'b0;
-				s5_sat_v       <= 5'd0;
-				s5_flt         <= 1'b0;
-				s5_win_blk0    <= 16'd0;
-				s5_win_blk1    <= 32'd0;
-				s5_win_blk2    <= 40'd0;
-				s5_win_blk3    <= 40'd0;
-				s5_win_blk4    <= 37'd0;
-				s5_sum_b_lo    <= 77'd0;
-				s5_sum_b_hi    <= 77'd0;
-				s5_sum_ctl     <= 77'd0;
-				s5_sum_st      <= 77'd0;
-				s5_sum_thr     <= 77'd0;
-				s5_sum_thr1    <= 77'd0;
-				s5_sr          <= 1'b0;
-				s5_exp_base    <= 8'd0;
-				s5_td_ge1_0    <= 28'd0;
-				s5_td_ge1_1    <= 28'd0;
-				s5_td_ovf_0    <= 28'd0;
-				s5_td_ovf_1    <= 28'd0;
-				s5_td_udf0_p1  <= 28'd0;
-				s5_td_udf1_p1  <= 28'd0;
-				s5_rm          <= 3'd0;
-				s5_rdn         <= 1'b0;
-				s5_spec_hit    <= 1'b0;
-				s5_spec_v      <= 5'd0;
-				s5_spec_res    <= 32'd0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s5_rs_other    <= s4_other;
 				s5_fma         <= s4_fma;
 				s5_fma_v       <= {5{s4_fma}};
@@ -2803,45 +2499,8 @@ module am_fpu_core_usp #(
 		wire s5_nm_0_w = s5_en_nm && !s5_udf_0_w && !s5_hi_0_w;
 		wire s5_nm_1_w = s5_en_nm && !s5_udf_1_w && !s5_hi_1_w;
 
-		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				s6_byp_0v      <= 5'd0;
-				s6_byp_1v      <= 5'd0;
-				s6_bypass_val  <= 32'd0;
-				s6_sat_v       <= 5'd0;
-				s6_m            <= 24'd0;
-				s6_g            <= 1'b0;
-				s6_g_0          <= 1'b0;
-				s6_g_1          <= 1'b0;
-				s6_g_lsb        <= 1'b0;
-				s6_m_lsb        <= 1'b0;
-				s6_top_blk_v0   <= 4'd0;
-				s6_top_blk_v1   <= 4'd0;
-				s6_top_blk_v2   <= 4'd0;
-				s6_top_blk_v3   <= 4'd0;
-				s6_top_blk_v4   <= 4'd0;
-				s6_blk_st_v0    <= 4'd0;
-				s6_blk_st_v1    <= 4'd0;
-				s6_blk_st_v2    <= 4'd0;
-				s6_blk_st_v3    <= 4'd0;
-				s6_blk_st_v4    <= 4'd0;
-				s6_er8          <= 8'd0;
-				s6_er_p1        <= 8'd0;
-				s6_sr_v         <= 5'd0;
-				s6_up_need_gst_v<= 5'd0;
-				s6_up_need_g_v  <= 5'd0;
-				s6_up_rne_v     <= 5'd0;
-				s6_odd_v        <= 5'd0;
-				s6_ovf_inf_v    <= 5'd0;
-				s6_os_c0        <= 5'd0;
-				s6_os_c1        <= 5'd0;
-				s6_on_c0        <= 5'd0;
-				s6_on_c1        <= 5'd0;
-				s6_za_c0        <= 5'd0;
-				s6_za_c1        <= 5'd0;
-				s6_nm_c0        <= 5'd0;
-				s6_nm_c1        <= 5'd0;
-			end else if (en) begin
+		always @(posedge clk) begin
+			if (en) begin
 				s6_byp_0v      <= {5{s5_bypass_rnd}};
 				s6_byp_1v      <= {5{s5_bypass_rnd}};
 				s6_bypass_val  <= s5_bypass_val;

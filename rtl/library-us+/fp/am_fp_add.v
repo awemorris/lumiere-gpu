@@ -474,7 +474,7 @@ module am_fp_add #(
 			reg r_sp1, r_sx1, r_sub1;
 			reg [31:0] r_spv1;
 			reg [7:0] r_ex1, r_d1;
-			(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] r_d1_sh, r_d1_stk;
+			reg [7:0] r_d1_sh, r_d1_stk;
 			reg [23:0] r_mx1, r_my1;
 
 			always @(posedge clk or negedge rst_n) begin
@@ -543,14 +543,14 @@ module am_fp_add #(
 
 			/* Stage 3: Add/Sub & LZA hit mask (split OR tree + replicated sum[27] keeps <= 12 cmos3 & FO <= 16) */
 			reg r_v3;
-			(* keep = "true", equivalent_register_removal = "no" *) reg r_sp3, r_sx3, r_sz3, r_sub3, r_sub3_b, r_sub3_nl, r_sub3_nl2, r_sub3_e0, r_sub3_e1;
-			(* keep = "true", equivalent_register_removal = "no" *) reg r_sum3_27_nl, r_sum3_27_ea, r_sum3_27_eb, r_sum3_27_ec, r_sum3_27_ec2, r_sum3_27_ed, r_sum3_27_ed2, r_sum3_27_na, r_sum3_27_nb, r_sum3_27_nc, r_sum3_27_nd;
+			reg r_sp3, r_sx3, r_sz3, r_sub3, r_sub3_b, r_sub3_nl, r_sub3_nl2, r_sub3_e0, r_sub3_e1;
+			reg r_sum3_27_nl, r_sum3_27_ea, r_sum3_27_eb, r_sum3_27_ec, r_sum3_27_ec2, r_sum3_27_ed, r_sum3_27_ed2, r_sum3_27_na, r_sum3_27_nb, r_sum3_27_nc, r_sum3_27_nd;
 			reg [31:0] r_spv3;
 			reg [7:0] r_ex3;
 			reg [8:0] r_ex3_p1;
 			reg [27:0] r_sum3;
-			(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] r_lza_nw3, r_lza_nw3_b, r_lza_hit3, r_lza_hit3_b;
-			(* keep = "true", equivalent_register_removal = "no" *) reg [4:0] r_lz_est3, r_lz_est3_b, r_lz_est3_e;
+			reg [6:0] r_lza_nw3, r_lza_nw3_b, r_lza_hit3, r_lza_hit3_b;
+			reg [4:0] r_lz_est3, r_lz_est3_b, r_lz_est3_e;
 
 			wire [8:0] ex2_p1_w;
 			wire       ex2_p1_co_unused;
@@ -643,7 +643,7 @@ module am_fp_add #(
 			wire e5_le0_1_w   =  e0_p1_comb5[9] || !(|e0_p1_comb5[8:0]);
 
 			reg r_v4;
-			(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] r_sp4_v, r_sp4_c, r_sx4_v, r_sz4_v, r_sz4_c;
+			reg [3:0] r_sp4_v, r_sp4_c, r_sx4_v, r_sz4_v, r_sz4_c;
 			reg [31:0] r_spv4;
 			reg [26:0] r_n4;
 			reg [7:0]  r_e4_0, r_e4_1;

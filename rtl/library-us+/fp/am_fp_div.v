@@ -15,7 +15,6 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-(* keep_hierarchy = "yes" *)
 module am_fp_div (
 	input wire clk,
 	input wire rst_n,
@@ -45,42 +44,42 @@ module am_fp_div (
 	wire ma_nz_1 = (i_a[11:6]  != 6'd0);
 	wire ma_nz_2 = (i_a[17:12] != 6'd0);
 	wire ma_nz_3 = (i_a[22:18] != 5'd0);
-	(* keep = "true" *) wire ma_nz = ma_nz_0 || ma_nz_1 || ma_nz_2 || ma_nz_3;
+	wire ma_nz = ma_nz_0 || ma_nz_1 || ma_nz_2 || ma_nz_3;
 
 	wire mb_nz_0 = (i_b[5:0]   != 6'd0);
 	wire mb_nz_1 = (i_b[11:6]  != 6'd0);
 	wire mb_nz_2 = (i_b[17:12] != 6'd0);
 	wire mb_nz_3 = (i_b[22:18] != 5'd0);
-	(* keep = "true" *) wire mb_nz = mb_nz_0 || mb_nz_1 || mb_nz_2 || mb_nz_3;
+	wire mb_nz = mb_nz_0 || mb_nz_1 || mb_nz_2 || mb_nz_3;
 
 	wire s = i_a[31] ^ i_b[31];
 	wire [23:0] ma = {1'b1, i_a[22:0]};
 	wire [23:0] mb = {1'b1, i_b[22:0]};
 
-	(* keep = "true" *) reg prep_ctrl_a, prep_ctrl_a0, prep_ctrl_a1, prep_ctrl_b, prep_ctrl_b0, prep_ctrl_b1, prep_ctrl_c, prep_ctrl_c2, prep_ctrl_c2b, prep_ctrl_p, prep_ctrl_p1;
-	(* keep = "true" *) reg run_ctrl_a, run_ctrl_b, run_ctrl_c, run_q0a, run_q0b, run_q1a, run_q1b, run_r0a, run_r0b, run_r1a, run_r1b;
+	reg prep_ctrl_a, prep_ctrl_a0, prep_ctrl_a1, prep_ctrl_b, prep_ctrl_b0, prep_ctrl_b1, prep_ctrl_c, prep_ctrl_c2, prep_ctrl_c2b, prep_ctrl_p, prep_ctrl_p1;
+	reg run_ctrl_a, run_ctrl_b, run_ctrl_c, run_q0a, run_q0b, run_q1a, run_q1b, run_r0a, run_r0b, run_r1a, run_r1b;
 	reg r_last;
-	(* keep = "true" *) reg round_s1_ctrl, round_s1_r, round_s1_a0, round_s1_a1, round_s1_b0, round_s1_b1, round_s1_c, round_s1_c2;
-	(* keep = "true" *) reg round_s2_ctrl, round_s2_ctrl1, round_s2_clr, round_s2_clr2, round_s2_clr2b, round_s2_a0, round_s2_a1, round_s2_b0, round_s2_b1;
+	reg round_s1_ctrl, round_s1_r, round_s1_a0, round_s1_a1, round_s1_b0, round_s1_b1, round_s1_c, round_s1_c2;
+	reg round_s2_ctrl, round_s2_ctrl1, round_s2_clr, round_s2_clr2, round_s2_clr2b, round_s2_a0, round_s2_a1, round_s2_b0, round_s2_b1;
 	reg sgn;
-	(* keep = "true" *) reg r_sp_any, r_sp_any_r0, r_sp_any_r1, r_sp_any_out, r_sp_any_out1, r_sp_any_out2, r_sp_any_out2b, r_sp_nan, r_sp_exp_ff;
-	(* keep = "true" *) reg r_ma_lt_mb_a, r_ma_lt_mb_b;
-	(* keep = "true" *) reg r_last0, r_last1, r_last1_run;
-	(* keep = "true" *) reg r_idle_ctrl, r_idle_p0, r_idle_p1, r_idle_c0, r_idle_c1, r_idle_c2;
-	(* keep = "true" *) reg r_idle_m0a, r_idle_m0b, r_idle_m1a, r_idle_m1b;
-	(* keep = "true" *) reg r_idle_d0a, r_idle_d0b, r_idle_d1a, r_idle_d1b;
-	(* keep = "true" *) reg r_idle_d2a, r_idle_d2b, r_idle_d3a, r_idle_d3b;
-	(* keep = "true" *) reg r_idle_d0c, r_idle_d0d, r_idle_d1c, r_idle_d1d;
-	(* keep = "true" *) reg r_idle_d2c, r_idle_d2d, r_idle_d3c, r_idle_d3d;
-	(* keep = "true" *) reg r_idle_ea, r_idle_eb;
+	reg r_sp_any, r_sp_any_r0, r_sp_any_r1, r_sp_any_out, r_sp_any_out1, r_sp_any_out2, r_sp_any_out2b, r_sp_nan, r_sp_exp_ff;
+	reg r_ma_lt_mb_a, r_ma_lt_mb_b;
+	reg r_last0, r_last1, r_last1_run;
+	reg r_idle_ctrl, r_idle_p0, r_idle_p1, r_idle_c0, r_idle_c1, r_idle_c2;
+	reg r_idle_m0a, r_idle_m0b, r_idle_m1a, r_idle_m1b;
+	reg r_idle_d0a, r_idle_d0b, r_idle_d1a, r_idle_d1b;
+	reg r_idle_d2a, r_idle_d2b, r_idle_d3a, r_idle_d3b;
+	reg r_idle_d0c, r_idle_d0d, r_idle_d1c, r_idle_d1d;
+	reg r_idle_d2c, r_idle_d2d, r_idle_d3c, r_idle_d3d;
+	reg r_idle_ea, r_idle_eb;
 	(* extract_reset = "no" *) reg [9:0] r_eab;
 	(* extract_reset = "no" *) reg [23:0] r_ma;
-	(* keep = "true" *) reg r_round_up_a0, r_round_up_a1, r_round_up_ac0, r_round_up_ac1, r_round_up_be0, r_round_up_be1, r_round_up_bm;
+	reg r_round_up_a0, r_round_up_a1, r_round_up_ac0, r_round_up_ac1, r_round_up_be0, r_round_up_be1, r_round_up_bm;
 	(* extract_reset = "no" *) reg [24:0] r_m0_inc;
-	(* keep = "true" *) reg r_m0_inc_c_e0, r_m0_inc_c_e1, r_m0_inc_c_a0, r_m0_inc_c_a1, r_m0_inc_c_b;
+	reg r_m0_inc_c_e0, r_m0_inc_c_e1, r_m0_inc_c_a0, r_m0_inc_c_a1, r_m0_inc_c_b;
 	(* extract_reset = "no" *) reg [7:0] r_ef_0, r_ef_1;
-	(* keep = "true" *) reg r_mz_0_a, r_mz_0_b;
-	(* keep = "true" *) reg r_mz_1_a, r_mz_1_b;
+	reg r_mz_0_a, r_mz_0_b;
+	reg r_mz_1_a, r_mz_1_b;
 	reg [4:0] cnt;
 	reg [9:0] e;
 	(* extract_reset = "no" *) reg [23:0] d_lo, d_lo_b, d_hi, d_hi_b;
@@ -118,8 +117,8 @@ module am_fp_div (
 
 	wire [24:0] q_n = {q_reg[23:0], !rd_bo_hi_b};
 
-	(* keep = "true" *) wire [12:0] rem_init_lo = r_ma_lt_mb_a ? {r_ma[11:0], 1'b0} : r_ma[12:0];
-	(* keep = "true" *) wire [24:13] rem_init_hi = r_ma_lt_mb_b ? r_ma[23:12] : {1'b0, r_ma[23:13]};
+	wire [12:0] rem_init_lo = r_ma_lt_mb_a ? {r_ma[11:0], 1'b0} : r_ma[12:0];
+	wire [24:13] rem_init_hi = r_ma_lt_mb_b ? r_ma[23:12] : {1'b0, r_ma[23:13]};
 
 	/* round_s1 stage */
 	wire [24:0] m0_inc_w;
@@ -129,10 +128,10 @@ module am_fp_div (
 	am_add #(.W(10)) u_ef (.a(e), .b(10'd1), .ci(1'b0), .s(e_p1_w), .co(ep1_co_unused));
 
 	wire round_up_w = q_reg[0] && (q_reg[1] || (rem[25:1] != 25'd0));
-	(* keep = "true" *) wire ovf_0_w = !e[9] && (e[8] || (&e[7:0]));
-	(* keep = "true" *) wire udf_0_w = e[9] || (e[8:0] == 9'd0);
-	(* keep = "true" *) wire ovf_1_w = !e[9] && (e[8] || (&e[7:1]));
-	(* keep = "true" *) wire udf_1_w = e[9] && (e != 10'h3FF);
+	wire ovf_0_w = !e[9] && (e[8] || (&e[7:0]));
+	wire udf_0_w = e[9] || (e[8:0] == 9'd0);
+	wire ovf_1_w = !e[9] && (e[8] || (&e[7:1]));
+	wire udf_1_w = e[9] && (e != 10'h3FF);
 
 	wire [7:0] ef_0_w = ovf_0_w ? 8'hFF : (udf_0_w ? 8'h00 : e[7:0]);
 	wire [7:0] ef_1_w = ovf_1_w ? 8'hFF : (udf_1_w ? 8'h00 : e_p1_w[7:0]);
@@ -144,67 +143,67 @@ module am_fp_div (
 		rd_bo_lo_b, rd_bo_hi, rd_bo_lo, e_p1_w[9:8],
 		ma_mb_unused, eab_bo_unused, en_co_unused, cm_bo_unused, m0_co_unused, ep1_co_unused};
 
-	(* keep = "true" *) wire sp_nan = (ea_ff && (ma_nz || eb_ff)) || (eb_ff && mb_nz) || (za && zb);
-	(* keep = "true" *) wire sp_exp_ff = ea_ff || zb || (eb_ff && mb_nz);
+	wire sp_nan = (ea_ff && (ma_nz || eb_ff)) || (eb_ff && mb_nz) || (za && zb);
+	wire sp_exp_ff = ea_ff || zb || (eb_ff && mb_nz);
 	wire sp_any = sp_a || sp_b;
-	(* keep = "true" *) wire start_ok_a = i_start && r_idle_ctrl;
-	(* keep = "true" *) wire start_ok_p0 = i_start && r_idle_p0;
-	(* keep = "true" *) wire start_ok_p1 = i_start && r_idle_p1;
-	(* keep = "true" *) wire start_ok_c0 = i_start && r_idle_c0;
-	(* keep = "true" *) wire start_ok_c1 = i_start && r_idle_c1;
-	(* keep = "true" *) wire start_ok_c2 = i_start && r_idle_c2;
+	wire start_ok_a = i_start && r_idle_ctrl;
+	wire start_ok_p0 = i_start && r_idle_p0;
+	wire start_ok_p1 = i_start && r_idle_p1;
+	wire start_ok_c0 = i_start && r_idle_c0;
+	wire start_ok_c1 = i_start && r_idle_c1;
+	wire start_ok_c2 = i_start && r_idle_c2;
 
-	(* keep = "true" *) wire start_d0a = i_start && r_idle_d0a;
-	(* keep = "true" *) wire start_d0b = i_start && r_idle_d0b;
-	(* keep = "true" *) wire start_d1a = i_start && r_idle_d1a;
-	(* keep = "true" *) wire start_d1b = i_start && r_idle_d1b;
-	(* keep = "true" *) wire start_d2a = i_start && r_idle_d2a;
-	(* keep = "true" *) wire start_d2b = i_start && r_idle_d2b;
-	(* keep = "true" *) wire start_d3a = i_start && r_idle_d3a;
-	(* keep = "true" *) wire start_d3b = i_start && r_idle_d3b;
-	(* keep = "true" *) wire start_d0c = i_start && r_idle_d0c;
-	(* keep = "true" *) wire start_d0d = i_start && r_idle_d0d;
-	(* keep = "true" *) wire start_d1c = i_start && r_idle_d1c;
-	(* keep = "true" *) wire start_d1d = i_start && r_idle_d1d;
-	(* keep = "true" *) wire start_d2c = i_start && r_idle_d2c;
-	(* keep = "true" *) wire start_d2d = i_start && r_idle_d2d;
-	(* keep = "true" *) wire start_d3c = i_start && r_idle_d3c;
-	(* keep = "true" *) wire start_d3d = i_start && r_idle_d3d;
-	(* keep = "true" *) wire start_m0a = i_start && r_idle_m0a;
-	(* keep = "true" *) wire start_m0b = i_start && r_idle_m0b;
-	(* keep = "true" *) wire start_m1a = i_start && r_idle_m1a;
-	(* keep = "true" *) wire start_m1b = i_start && r_idle_m1b;
-	(* keep = "true" *) wire start_eab_a = i_start && r_idle_ea;
-	(* keep = "true" *) wire start_eab_b = i_start && r_idle_eb;
+	wire start_d0a = i_start && r_idle_d0a;
+	wire start_d0b = i_start && r_idle_d0b;
+	wire start_d1a = i_start && r_idle_d1a;
+	wire start_d1b = i_start && r_idle_d1b;
+	wire start_d2a = i_start && r_idle_d2a;
+	wire start_d2b = i_start && r_idle_d2b;
+	wire start_d3a = i_start && r_idle_d3a;
+	wire start_d3b = i_start && r_idle_d3b;
+	wire start_d0c = i_start && r_idle_d0c;
+	wire start_d0d = i_start && r_idle_d0d;
+	wire start_d1c = i_start && r_idle_d1c;
+	wire start_d1d = i_start && r_idle_d1d;
+	wire start_d2c = i_start && r_idle_d2c;
+	wire start_d2d = i_start && r_idle_d2d;
+	wire start_d3c = i_start && r_idle_d3c;
+	wire start_d3d = i_start && r_idle_d3d;
+	wire start_m0a = i_start && r_idle_m0a;
+	wire start_m0b = i_start && r_idle_m0b;
+	wire start_m1a = i_start && r_idle_m1a;
+	wire start_m1b = i_start && r_idle_m1b;
+	wire start_eab_a = i_start && r_idle_ea;
+	wire start_eab_b = i_start && r_idle_eb;
 
-	(* keep = "true" *) wire prep_sp_a0 = prep_ctrl_a0 && r_sp_any_out;
-	(* keep = "true" *) wire prep_sp_a1 = prep_ctrl_a1 && r_sp_any_out;
-	(* keep = "true" *) wire prep_sp_b0 = prep_ctrl_b0 && r_sp_any_out;
-	(* keep = "true" *) wire prep_sp_b1 = prep_ctrl_b1 && r_sp_any_out;
-	(* keep = "true" *) wire idle_set0  = (prep_ctrl_c && r_sp_any_out) || round_s2_clr;
-	(* keep = "true" *) wire idle_set1  = (prep_ctrl_p && r_sp_any_out) || round_s2_ctrl;
-	(* keep = "true" *) wire idle_set1b = (prep_ctrl_p1 && r_sp_any_out1) || round_s2_ctrl1;
-	(* keep = "true" *) wire idle_set2  = (prep_ctrl_c2 && r_sp_any_out2) || round_s2_clr2;
-	(* keep = "true" *) wire idle_set2b = (prep_ctrl_c2b && r_sp_any_out2b) || round_s2_clr2b;
+	wire prep_sp_a0 = prep_ctrl_a0 && r_sp_any_out;
+	wire prep_sp_a1 = prep_ctrl_a1 && r_sp_any_out;
+	wire prep_sp_b0 = prep_ctrl_b0 && r_sp_any_out;
+	wire prep_sp_b1 = prep_ctrl_b1 && r_sp_any_out;
+	wire idle_set0  = (prep_ctrl_c && r_sp_any_out) || round_s2_clr;
+	wire idle_set1  = (prep_ctrl_p && r_sp_any_out) || round_s2_ctrl;
+	wire idle_set1b = (prep_ctrl_p1 && r_sp_any_out1) || round_s2_ctrl1;
+	wire idle_set2  = (prep_ctrl_c2 && r_sp_any_out2) || round_s2_clr2;
+	wire idle_set2b = (prep_ctrl_c2b && r_sp_any_out2b) || round_s2_clr2b;
 
-	(* keep = "true" *) wire ce_q0a = run_q0a || prep_ctrl_a0;
-	(* keep = "true" *) wire ce_q0b = run_q0b || prep_ctrl_a1;
-	(* keep = "true" *) wire ce_q1a = run_q1a || prep_ctrl_b0;
-	(* keep = "true" *) wire ce_q1b = run_q1b || prep_ctrl_b1;
-	(* keep = "true" *) wire ce_r0a = run_r0a || prep_ctrl_a0;
-	(* keep = "true" *) wire ce_r0b = run_r0b || prep_ctrl_a1;
-	(* keep = "true" *) wire ce_r1a = run_r1a || prep_ctrl_b0;
-	(* keep = "true" *) wire ce_r1b = run_r1b || prep_ctrl_b1;
+	wire ce_q0a = run_q0a || prep_ctrl_a0;
+	wire ce_q0b = run_q0b || prep_ctrl_a1;
+	wire ce_q1a = run_q1a || prep_ctrl_b0;
+	wire ce_q1b = run_q1b || prep_ctrl_b1;
+	wire ce_r0a = run_r0a || prep_ctrl_a0;
+	wire ce_r0b = run_r0b || prep_ctrl_a1;
+	wire ce_r1a = run_r1a || prep_ctrl_b0;
+	wire ce_r1b = run_r1b || prep_ctrl_b1;
 
 	wire [31:0] sp_or_val = {!r_sp_nan && sgn, {8{r_sp_exp_ff}}, r_sp_nan, 22'd0};
 
 	/* round_s2 stage */
-	(* keep = "true" *) wire use_e1_0 = r_round_up_be0 && r_m0_inc_c_e0;
-	(* keep = "true" *) wire use_e1_1 = r_round_up_be1 && r_m0_inc_c_e1;
+	wire use_e1_0 = r_round_up_be0 && r_m0_inc_c_e0;
+	wire use_e1_1 = r_round_up_be1 && r_m0_inc_c_e1;
 	wire [7:0] s2_e = {use_e1_1 ? r_ef_1[7:4] : r_ef_0[7:4], use_e1_0 ? r_ef_1[3:0] : r_ef_0[3:0]};
-	(* keep = "true" *) wire mz_s2_a0 = (r_round_up_ac0 && r_m0_inc_c_a0) ? r_mz_1_a : r_mz_0_a;
-	(* keep = "true" *) wire mz_s2_a1 = (r_round_up_ac1 && r_m0_inc_c_a1) ? r_mz_1_a : r_mz_0_a;
-	(* keep = "true" *) wire mz_s2_b = (r_round_up_bm && r_m0_inc_c_b) ? r_mz_1_b : r_mz_0_b;
+	wire mz_s2_a0 = (r_round_up_ac0 && r_m0_inc_c_a0) ? r_mz_1_a : r_mz_0_a;
+	wire mz_s2_a1 = (r_round_up_ac1 && r_m0_inc_c_a1) ? r_mz_1_a : r_mz_0_a;
+	wire mz_s2_b = (r_round_up_bm && r_m0_inc_c_b) ? r_mz_1_b : r_mz_0_b;
 	wire [22:0] s2_m;
 	assign s2_m[7:0]   = mz_s2_a0 ? 8'd0 : (r_round_up_a0 ? r_m0_inc[7:0]   : q_reg[8:1]);
 	assign s2_m[15:8]  = mz_s2_a1 ? 8'd0 : (r_round_up_a1 ? r_m0_inc[15:8]  : q_reg[16:9]);

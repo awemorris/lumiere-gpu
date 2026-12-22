@@ -71,7 +71,7 @@ module am_rt_to_amb #(
 	wire sk_v, sk_r, sk_last;
 	wire [FW-1:0] sk_data;
 
-	am_skid #(.WIDTH(FW + 1), .RST_DATA(0)) u_in_skid (
+	am_skid #(.WIDTH(FW + 1), .RST_DATA(0), .SYNC_RST(1)) u_in_skid (
 		.clk(clk), .rst_n(rst_int_n),
 		.in_valid(t_req_valid), .in_ready(t_req_ready),
 		.in_data({t_req_last, t_req_data}),
@@ -96,7 +96,7 @@ module am_rt_to_amb #(
 	wire [6:0] unused_ff_cnt;
 	wire alloc_fire;
 
-	am_fifo #(.W(6), .DEPTH_LOG2(6)) u_free_fifo (
+	am_fifo #(.W(6), .DEPTH_LOG2(6), .SYNC_RST(1)) u_free_fifo (
 		.clk(clk), .rst_n(rst_int_n),
 		.in_valid(m_rsp_valid), .in_ready(unused_ff_in_rdy), .in_data(m_rsp_tag[5:0]),
 		.out_valid(ff_out_v), .out_ready(alloc_fire && seed_done_b), .out_data(ff_out_sid),
@@ -148,7 +148,7 @@ module am_rt_to_amb #(
 		{2'b00, sid_sel}, h_chk, h_tbl, h_slot, h_sess
 	};
 
-	am_skid #(.WIDTH(M_REQ_W), .RST_DATA(0)) u_out_skid (
+	am_skid #(.WIDTH(M_REQ_W), .RST_DATA(0), .SYNC_RST(1)) u_out_skid (
 		.clk(clk), .rst_n(rst_int_n),
 		.in_valid(m_sk_in_v), .in_ready(m_sk_in_r),
 		.in_data(m_sk_in_data),
@@ -167,11 +167,14 @@ module am_rt_to_amb #(
 			mem_meta[alloc_sid] <= {h_route, h_tag};
 	end
 
-	always @(posedge clk or negedge rst_int_n) begin
-		if (!rst_int_n) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			seed_ptr <= 7'd0;
 			hdr_seen <= 1'b0;
-			hdr_r <= {EXTHW{1'b0}};
+			sid_r <= 6'd0;
+		end else if (flush) begin
+			seed_ptr <= 7'd0;
+			hdr_seen <= 1'b0;
 			sid_r <= 6'd0;
 		end else begin
 			if (alloc_fire && !seed_done) begin
@@ -202,14 +205,14 @@ module am_rt_to_amb #(
 	wire unused_rf_in_rdy;
 	wire [6:0] unused_rf_cnt;
 
-	am_fifo #(.W(RFW), .DEPTH_LOG2(6)) u_rsp_fifo (
+	am_fifo #(.W(RFW), .DEPTH_LOG2(6), .SYNC_RST(1)) u_rsp_fifo (
 		.clk(clk), .rst_n(rst_int_n),
 		.in_valid(m_rsp_valid), .in_ready(unused_rf_in_rdy), .in_data(rsp_flit_in),
 		.out_valid(rf_out_v), .out_ready(rf_out_r), .out_data(rf_out_d),
 		.count(unused_rf_cnt)
 	);
 
-	am_skid #(.WIDTH(RFW), .RST_DATA(0)) u_rsp_skid (
+	am_skid #(.WIDTH(RFW), .RST_DATA(0), .SYNC_RST(1)) u_rsp_skid (
 		.clk(clk), .rst_n(rst_int_n),
 		.in_valid(rf_out_v), .in_ready(rf_out_r),
 		.in_data(rf_out_d),
