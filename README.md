@@ -10,21 +10,23 @@ Gonna illuminate the world!
 
 ---
 
-`Lumiere GPU` (ATG1) is an open-source hardware reference implementation (Verilog RTL) and
-accompanying driver software provided strictly for **research, educational, and
-architectural evaluation purposes**, modeling the core paradigms and feature sets of
-Vulkan, DirectX 12, and Metal.  The author does **not** recommend, endorse, or induce
-the synthesis, fabrication, deployment, or commercial use of this RTL.
-
-Lumiere proposes [GHCI 1.0](docs/ghci.md), a standardized set of `GPU
-Host Controller Interface` and `Shader ISA`.
+`Lumiere GPU` is an open-source GPU hardware implementation
+(Verilog RTL) and accompanying driver software for Windows and Linux.
+It features the core paradigms and capability sets of Vulkan,
+DirectX 12, and Metal. Lumiere also proposes [GHCI 1.0](docs/ghci.md),
+a standardized set of `GPU Host Controller Interface` with
+`Shader ISA (GSI1)`.
 
 **Silicon & Microarchitectural Targets:**
-- **5nm ASIC Disciplines:** Designed with a strict **13 FO4** logic-depth budget, **fanout <= 16**, and **SRAM latency = 2** pipelined memory boundaries—targeting **at least 1.7 GHz** with standard automated synthesis (and **higher maximum frequencies** with further physical optimization).
-- **FPGA Timing Closure:** Full-chip **400 MHz** timing closure verified on **Xilinx Kintex UltraScale+ XCKU5P** (`-2`).
-
-The target performance varies from low-end SoC (19.2 GFLOPS) to
-high-end PCIe board (13.9 TFLOPS).
+- **5nm ASIC version**
+    - Targeting at least 1.7 GHz with standard automated synthesis.
+    - Designed with a 13 FO4 logic-depth budget, fanout <= 16, and SRAM latency = 2.
+- **FPGA version**
+    - Targeting Xilinx UltraScale+.
+    - Full-chip 400 MHz timing closure verified on Xilinx Kintex UltraScale+ (`-2`).
+- The target performance varies from:
+    - From low-end SoC (19.2 GFLOPS)
+    - To high-end PCIe board (13.9 TFLOPS)
 
 | Preset Name           | SIMT Lanes   | Shader Units | FLOPS FP32             | Features                      | Description                      |
 |-----------------------|--------------|--------------|------------------------|-------------------------------|----------------------------------|
@@ -39,8 +41,7 @@ high-end PCIe board (13.9 TFLOPS).
 | gfx-vk10-su128        | 32           | 128          | 13.9 TFLOPS @1.7GHz    | Vulkan 1.0 Baseline           | ≈ RTX 5050 - RTX 5060           |
 | compute-node-su4      | 32           | 4            | 64 GFLOPS @500MHz      | QSFP28 RDMA Compute Node      | Xilinx XCKU5P                    |
 | compute-node-su16     | 32           | 16           | 1.7 TFLOPS @1.7GHz     | QSFP28 RDMA Compute Node      | 5nm ASIC                         |
-| gfx-fpga-test         | 4            | 1            | 1.6 GFLOPS @200MHz     | Basic Rendering               | Xilinx KC705                     |
-| compute-fpga-test     | 32           | 1            | 12.8 GFLOPS @200MHz    | Basic Compute                 | Xilinx KC705                     |
+| gfx-fpga-xcku5p       | 4            | 1            | 3.2 GFLOPS @400MHz     | Basic Rendering               | Xilinx KU5P                      |
 
 ### Scalable Compute Cluster
 
@@ -56,13 +57,17 @@ Lumiere GPU can also be configured as a `Scalable Compute Cluster`.
 
 ### Motivation & Scope
 
-This project is an academic and technical exploration of GPU microarchitecture
-and is not intended to replace existing commercial GPUs.  While the author hopes
-this repository contributes to open technical discussion and exploration of GPU
-architectures within the RISC-V ecosystem (or as a reference for parallel compute
-accelerators), any hardware implementation or commercialization—if pursued by third
-parties—must be undertaken solely at their own discretion and responsibility after
-conducting independent patent clearance and obtaining all necessary patent licenses.
+This project is a technical exploration of GPU microarchitecture and
+is not intended to replace existing commercial GPUs due to patent
+issue.
+
+While the author hopes this repository contributes to open
+technical exploration of GPU architectures within the RISC-V ecosystem
+(or as a reference for parallel compute accelerators), any hardware
+implementation or commercialization—if pursued by third parties—must
+be undertaken solely at their own discretion and responsibility after
+conducting independent patent clearance and obtaining all necessary
+patent licenses.
 
 ### Patent & Legal Disclaimer
 
