@@ -1206,13 +1206,19 @@ module atg_mc #(
 		wire [N_NL2_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host};
 		wire [N_NL2_W-1:0] nl2_out_vec;
 		wire [N_NL2_S-1:0] nl2_in_rdy, nl2_out_v;
+		wire [3:0] nl2_rd0_buf, nl2_wr0_buf;
+		genvar g_nl2b;
+		for (g_nl2b = 0; g_nl2b < 4; g_nl2b = g_nl2b + 1) begin : g_nl2_buf
+			(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_rd0b (.I0(ax_rd_ok_0), .O(nl2_rd0_buf[g_nl2b]));
+			(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_wr0b (.I0(ax_wr_ok_0), .O(nl2_wr0_buf[g_nl2b]));
+		end
 		genvar g_nl2;
 		for (g_nl2 = 0; g_nl2 < N_NL2_S; g_nl2 = g_nl2 + 1) begin : g_nl2_sk
 			localparam integer B0 = g_nl2 * NL2_SW;
 			localparam integer BW = (B0 + NL2_SW <= N_NL2_W) ? NL2_SW : (N_NL2_W - B0);
 			wire nl2_out_rdy_s;
-			LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_rdy (
-				.I0(ax_rd_ok_0), .I1(ax_rd_ok_1), .I2(ax_wr_ok_0), .I3(ax_wr_ok_1),
+			(* DONT_TOUCH = "true" *) LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_rdy (
+				.I0(nl2_rd0_buf[g_nl2 >> 2]), .I1(ax_rd_ok_1), .I2(nl2_wr0_buf[g_nl2 >> 2]), .I3(ax_wr_ok_1),
 				.I4(ax_q_id), .I5(axi_req_write),
 				.O(nl2_out_rdy_s)
 			);

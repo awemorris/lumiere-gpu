@@ -654,7 +654,8 @@ module atg_rx_frag #(
 	reg [15:0] r_sq_seq;
 	reg r_front;
 	reg [31:0] r_qbc;
-	assign fl_req = st == S_ALLOC;
+	(* MAX_FANOUT = 4 *) reg fl_req_r;
+	assign fl_req = fl_req_r;
 	assign fl_go = r_fl_go;
 	assign sq_req = r_fl_go;
 	reg [31:0] qmask;
@@ -846,6 +847,7 @@ module atg_rx_frag #(
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			st <= S_COL;
+			fl_req_r <= 1'b0;
 			n <= 4'd0;
 			qcc_lo <= 16'd0; qcc_hi <= 16'd0;
 			r_rv_q <= 3'd0;
@@ -889,19 +891,24 @@ module atg_rx_frag #(
 			S_COL:
 				if (fq_take) begin
 					if (fq_end_eff) begin
-						if (n != 4'd0)
+						if (n != 4'd0) begin
 							st <= S_ALLOC;
+							fl_req_r <= 1'b1;
+						end
 					end else begin
 						if (!n[2]) qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 						else       qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 						n <= n1;
 						n_m1 <= n[2:0];
-						if (n == 4'd7)
+						if (n == 4'd7) begin
 							st <= S_ALLOC;
+							fl_req_r <= 1'b1;
+						end
 					end
 				end
 			S_ALLOC:
 				if (fl_gnt_fsm) begin
+					fl_req_r <= 1'b0;
 					cv <= 2'd0;
 					cw <= 7'd0;
 					pos_phase <= 1'b1;
@@ -990,6 +997,7 @@ module atg_rx_frag #(
 					qcc_lo <= 16'd0;
 					qcc_hi <= 16'd0;
 					st <= S_COL;
+			fl_req_r <= 1'b0;
 				end else begin
 					if (go_cap_en[0]) r_sq_seq <= sq_seq;
 					if (go_cap_en[1]) r_qbc[15:0] <= qbc[15:0];

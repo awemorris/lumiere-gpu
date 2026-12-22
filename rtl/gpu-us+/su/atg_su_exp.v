@@ -1730,18 +1730,27 @@ module atg_su_exp #(
 			am_sub #(.W(4)) u_w_ff_sh (.a(4'd14), .b(w_ff_f_exp), .bi(1'b0), .d(w_ff_sh_raw), .bo(w_fs_bo_unused));
 			am_shift #(.W(16), .SW(4), .DIR(1)) u_w_ff_m (.a({1'b1, w_ff_f_sh[14:0]}), .amt(w_ff_sh), .left(1'b0), .arith(1'b0),
 				.y(w_ff_m));
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* DONT_TOUCH = "true" *) wire [15:0] w_fx_floor =
+`else
 			wire [15:0] w_fx_floor =
+`endif
 				(w_ff_f_cmp[23] || w_ff_f_cmp[22:15] < 8'd127) ? 16'd0 :
 				(w_ff_f_cmp[22:15] > 8'd142) ? 16'hFFFF : w_ff_m;
 			wire [15:0] w_fx_floor_qx, w_fx_floor_qy;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			wire [15:0] w_fx_floor_qx_hi, w_fx_floor_qy_hi;
+`endif
 			genvar gfxb;
 			for (gfxb = 0; gfxb < 16; gfxb = gfxb + 1) begin : g_fxf_buf
 `ifdef SYNTH_KINTEX7
 				LUT1 #(.INIT(2'b10)) u_fxf_x (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx[gfxb]));
 				LUT1 #(.INIT(2'b10)) u_fxf_y (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy[gfxb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_x (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx[gfxb]));
-				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_y (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy[gfxb]));
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_x    (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx[gfxb]));
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_y    (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy[gfxb]));
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_x_hi (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qx_hi[gfxb]));
+				(* DONT_TOUCH = "true" *) LUT1 #(.INIT(2'b10)) u_fxf_y_hi (.I0(w_fx_floor[gfxb]), .O(w_fx_floor_qy_hi[gfxb]));
 `else
 				assign w_fx_floor_qx[gfxb] = w_fx_floor[gfxb] && en_post_ew0[4];
 				assign w_fx_floor_qy[gfxb] = w_fx_floor[gfxb] && en_post_ew0[5];
@@ -2005,10 +2014,17 @@ module atg_su_exp #(
 						else if (dsv_we_s_hi)
 							dsv_sl[15:8] <= fl_pw_data[(gq[0] * 16) + 8 +: 8];
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						if (qx_we_s)
+							qx_sl <= (gq >= 4) ? w_fx_floor_qx_hi : w_fx_floor_qx;
+						if (qy_we_s)
+							qy_sl <= (gq >= 4) ? w_fx_floor_qy_hi : w_fx_floor_qy;
+`else
 						if (qx_we_s)
 							qx_sl <= w_fx_floor_qx;
 						if (qy_we_s)
 							qy_sl <= w_fx_floor_qy;
+`endif
 					end
 				end
 				assign dsv[gw*128 + gq*16 +: 16] = dsv_sl;
