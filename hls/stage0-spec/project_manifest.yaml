@@ -1,0 +1,191 @@
+manifest_version: "1.0"
+project_name: "lumiere-gpu-atg1-xcku5p"
+flow_mode: "fpga_only"
+
+paths:
+  stage0_spec: "hls/stage0-spec"
+  stage1_xls: "hls/stage1-xls"
+  stage2_base_rtl: "hls/stage2-base-rtl"
+  stage3_fpga_rtl: "hls/stage3-fpga-rtl"
+  stage4_fpga_signoff: "hls/stage4-fpga-rtl-signoff"
+  stage5_asic_rtl: "hls/stage5-asic-rtl"
+  stage6_asic_floorplan: "hls/stage6-asic-floorplan"
+  stage7_asic_placement: "hls/stage7-asic-placement"
+  stage8_asic_cts: "hls/stage8-asic-cts"
+  stage9_asic_routing: "hls/stage9-asic-routing"
+  stage10_asic_signoff: "hls/stage10-asic-signoff"
+
+configs:
+  # Profile: XCKU5P (gfx-fpga-xcku5p.mk + atg_xcku5p_top.v overrides + HAS_BLT=1)
+  CFG_TARGET_ASIC: 0
+  CFG_USE_NOC_FABRIC: 0
+  CFG_NSU: 1
+  CFG_HAS_VF: 1
+  CFG_HAS_RX: 1
+  CFG_HAS_TU: 1
+  CFG_HAS_ROP: 1
+  CFG_HAS_DISP: 1
+  CFG_HAS_BLT: 1
+  CFG_HAS_SA: 0
+  CFG_HAS_CPU: 1                  # Unconditional with CP (CP=1 => CPU=1)
+  CFG_HAS_JTAG: 1
+  CFG_GHCI_MINOR: 0               # Trimmed XCKU5P preset (GHCI 1.0 caps + atg1.md §5.12 errata fixes)
+  CFG_VK13_PROFILE: 0
+  CFG_GPU_VA_BITS: 30
+  CFG_HOST_PA_BITS: 40
+  CFG_LINE_BYTES: 64
+  CFG_LINE_SHIFT: 6
+  CFG_DATA_W: 512
+  CFG_S_ID_W: 4
+  CFG_S_LEN_W: 8
+  CFG_BOARD_LOCAL_DRAM: 1
+  CFG_LOCAL_BASE: 0x80000000
+  CFG_LOCAL_BYTES: 0x40000000
+  CFG_WINDOW_BYTES: 0x04000000
+  CFG_HOST_LIMIT: 0x80000000
+  CFG_CP_AUTONOMOUS_MMU: 0
+  CFG_MC_ENABLE_PROT: 0
+  CFG_MC_L2_CACHE_KB: 0
+  CFG_MC_L2_WAYS: 2
+  CFG_SU_NPHYS: 4
+  CFG_SU_NWARPS: 2
+  CFG_SU_NREGS: 32
+  CFG_SU_LDS_KB: 1
+  CFG_SU_VARY_WORDS: 64
+  CFG_SU_ENABLE_FP16: 0
+  CFG_SU_ENABLE_SUBGROUP: 0
+  CFG_SU_ENABLE_SFU: 1
+  CFG_SU_ENABLE_MESH: 0
+  CFG_RX_ENABLE_MSAA: 0
+  CFG_RX_MSAA_SAMPLES: 1
+  CFG_RX_ENABLE_EARLY_Z: 0
+  CFG_RX_COARSE_SCAN: 0
+  CFG_RX_ENABLE_CPOLY: 0          # atg_xcku5p_top.v override for XCKU5P LUT fitting
+  CFG_TU_NEAREST_ONLY: 1          # atg_xcku5p_top.v override
+  CFG_TU_ONE_TAP: 1               # atg_xcku5p_top.v override
+  CFG_TU_L1_BANKS: 4
+  CFG_TU_L1_CACHE_KB: 2
+  CFG_TU_ENABLE_FFILT: 0
+  CFG_FMT_ENABLE_SRGB: 1
+  CFG_FMT_ENABLE_DEPTH24_S8: 1
+  CFG_ROP_STENCIL: 1              # atg_xcku5p_top.v override
+  CFG_ROP_MRT_COUNT: 1
+  CFG_BLT_ENABLE_SCALE: 0
+  CFG_BLT_ENABLE_BLEND: 0
+  CFG_BLT_ENABLE_TILE: 0
+  CFG_VF_CACHE_LINES: 2
+  CFG_DC_FIXED_VGA: 1
+  CFG_DC_VGA_PCLK_KHZ: 25000
+  CFG_DC_HAS_CURSOR: 0
+  CFG_DC_HAS_I2C: 0
+  CFG_DC_FIFO_LOG2: 11
+
+blocks:
+  - name: "cp"
+    spec: "hls/stage0-spec/blocks/cp.md"
+    top_proc: "atg_cp_top"
+    interfaces: ["AXI/RegBus Slave", "Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp)"]
+  - name: "cpu"
+    spec: "hls/stage0-spec/blocks/cpu.md"
+    top_proc: "atg_cpu_top"
+    interfaces: ["CP Sub-Bus", "lumiere_amba_noc (AmbReq/AmbRsp)", "External ROM/RAM"]
+  - name: "vf"
+    spec: "hls/stage0-spec/blocks/vf.md"
+    top_proc: "atg_vf_top"
+    interfaces: ["Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp)"]
+  - name: "rx"
+    spec: "hls/stage0-spec/blocks/rx.md"
+    top_proc: "atg_rx_top"
+    interfaces: ["Class E (valid/ready)", "PT Read (Class F/E)"]
+  - name: "su"
+    spec: "hls/stage0-spec/blocks/su.md"
+    top_proc: "atg_su_top"
+    interfaces: ["Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp x2 + Atom)"]
+  - name: "tu"
+    spec: "hls/stage0-spec/blocks/tu.md"
+    top_proc: "atg_tu_top"
+    interfaces: ["Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp)"]
+  - name: "rop"
+    spec: "hls/stage0-spec/blocks/rop.md"
+    top_proc: "atg_rop_top"
+    interfaces: ["Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp)"]
+  - name: "blt"
+    spec: "hls/stage0-spec/blocks/blt.md"
+    top_proc: "atg_blt_top"
+    interfaces: ["Class E (valid/ready)", "lumiere_amba_noc (AmbReq/AmbRsp)"]
+  - name: "mc"
+    spec: "hls/stage0-spec/blocks/mc.md"
+    top_proc: "atg_mc_top"
+    interfaces: ["lumiere_amba_noc (atg_mc_ring + DC Root)", "AXI4 Master (m_*)"]
+  - name: "dc"
+    spec: "hls/stage0-spec/blocks/dc.md"
+    top_proc: "atg_dc_top"
+    interfaces: ["CP Disp RegBus", "lumiere_amba_noc (ROOT_CLIENT)", "pclk TMDS/RGB"]
+  - name: "top"
+    spec: "hls/stage0-spec/blocks/top.md"
+    top_proc: "atg_top"
+    interfaces: ["AXI4 Slave (s_*)", "AXI4 Master (m_*)", "JTAG", "HDMI/TMDS", "IRQ"]
+
+external_macros:
+  - name: "hw_div"
+    usage: "Integer division/modulo in SU/CPU/BLT/RX"
+    boundary: "Class E req/resp channel"
+  - name: "hw_mul"
+    usage: "Pipelined DSP48E2 multipliers (LAT >= 2) in RX/SU/ROP/BLT"
+    boundary: "Class E or Class F fixed-latency"
+  - name: "hw_fp_add_mul_fma_div"
+    usage: "IEEE-754 FP32 ops and SFU transcendentals in SU/RX/TU"
+    boundary: "Class E req/resp channel"
+  - name: "hw_ram_block"
+    usage: "CPU IMEM/DMEM (32K/16K), TU L1 (2KB), SU LDS (1KB), DC FIFO (2048x64B)"
+    boundary: "SRAM latency=2 (--io_constraints in Stage 2) or external BRAM wrapper"
+
+protocols:
+  inter_block_default: "lumiere_amba_noc"
+  noc_topology: "atg_mc_ring"
+  noc_spec: "hls/stage0-spec/protocols.md"
+  line_bytes: 64
+  max_outstanding: 8
+
+libraries:
+  library_mode: "user_provided"
+  lib_prefix: "hw_"
+  user_lib_paths:
+    common: "workflow/library/common"
+    fpga: "workflow/library/fpga/ultrascale_plus"
+    asic: "workflow/library/asic"
+    dw: "workflow/library/dw"
+  component_map:
+    hw_add: "workflow/library/fpga/ultrascale_plus/arith/hw_add.v"
+    hw_sub: "workflow/library/fpga/ultrascale_plus/arith/hw_sub.v"
+    hw_addsub: "workflow/library/common/arith/hw_addsub.v"
+    hw_shift: "workflow/library/common/arith/hw_shift.v"
+    hw_mul: "workflow/library/fpga/ultrascale_plus/arith/hw_mul.v"
+    hw_div: "workflow/library/common/arith/hw_div.v"
+    hw_msb: "workflow/library/common/arith/hw_msb.v"
+    hw_dot: "workflow/library/fpga/ultrascale_plus/arith/hw_dot.v"
+    hw_skid: "workflow/library/fpga/ultrascale_plus/bus/hw_skid.v"
+    hw_fifo: "workflow/library/common/bus/hw_fifo.v"
+    hw_afifo: "workflow/library/common/bus/hw_afifo.v"
+    hw_sync: "workflow/library/common/bus/hw_sync.v"
+    hw_ram_block: "workflow/library/fpga/ultrascale_plus/mem/hw_ram_block.v"
+    hw_ram_dist: "workflow/library/fpga/ultrascale_plus/mem/hw_ram_dist.v"
+    hw_fp_add: "workflow/library/common/fp/hw_fp_add.v"
+    hw_fp_mul: "workflow/library/common/fp/hw_fp_mul.v"
+    hw_fp_fma: "workflow/library/common/fp/hw_fp_fma.v"
+    hw_fp_div: "workflow/library/common/fp/hw_fp_div.v"
+
+fpga:
+  enabled: true
+  family: "xilinx_ultrascale_plus"
+  board: "xcku5p"
+  part: "xcku5p-ffvb676-2-i"
+  target_clock_mhz: 400.0
+  mode: "single_fpga"
+  multi_fpga_topology:
+    board_count: 1
+    link_type: "none"
+    cut_boundaries: []
+
+asic:
+  enabled: false
