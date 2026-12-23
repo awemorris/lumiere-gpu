@@ -22,7 +22,7 @@ Your mission is to:
 
 ## 2. Mandatory Guardrails
 1. **Strict Verilog-2005** (`docs/style.md`): SystemVerilog constructs (`logic`, `always_ff`, `always_comb`, `enum`, `typedef`) are strictly forbidden. Every file must start with `` `timescale 1ns / 1ps `` and `` `default_nettype none ``, and end with `` `default_nettype wire ``. Strictly 1 file per module (filename == module name). Tabs for indentation, <= 100 columns.
-2. **Complete Arithmetic Operator Isolation** (`plan/tools/arith-lint.py = 0`): Bare `+`, `-`, unary `-`, `*`, `/`, `%`, variable shifts `<<`/`>>`/`>>>`, and arithmetic inside `function` are strictly forbidden. All arithmetic must instantiate `rtl/library/arith/` (`am_add`, `am_sub`, `am_addsub`, `am_shift`, `am_mul`, `am_div`, `am_msb`) and `rtl/library/fp/` (`am_fp_*`, `am_fpu_core`).
+2. **Complete Arithmetic Operator Isolation** (`plan/tools/arith-lint.py = 0`): Bare `+`, `-`, unary `-`, `*`, `/`, `%`, variable shifts `<<`/`>>`/`>>>`, and arithmetic inside `function` are strictly forbidden. All arithmetic must instantiate `hw_add`, `hw_sub`, `hw_addsub`, `hw_shift`, `hw_mul`, `hw_div`, `hw_msb`, `hw_fp_*`, or the mapped modules in `libraries.component_map` (pass `--prefix` to `xls-arith-rewrite.py` / `xls-noc-wrap-gen.py` when `libraries.lib_prefix` overrides `hw_`, e.g. `--prefix am_`).
 3. **No Target-Specific Constructs**: Stage 2 common RTL must NOT contain `` `ifdef SYNTH_ASIC ``, `` `ifdef SYNTH_KINTEX* ``, `DONT_TOUCH`, `keep`, `max_fanout`, `equivalent_register_removal`, `en_post_*`, or direct Xilinx/DW primitives.
 4. **Host Protection and Commits**: Always run `sync` immediately after running linters / `vvp` / `python3` / `verilator`. Limit Python to at most 3 concurrent processes. Always commit with `git commit -m WIP`.
 
@@ -69,9 +69,9 @@ Your mission is to:
      - Assign unique node `id=` values inside `#[ffi_proto]` helper functions across the entire package (`>= existing_max_id + 1`).
      - For `umul`/`smul` where `out_w < a_w + b_w` (e.g., `bits[32] = umul(bits[16], bits[32])`), declare `wire [AW+BW-1:0] {fn}_full`, assign the slice, and tie upper bits into `unused_ok` to avoid Verilator `-Wall` warnings.
      - Keep intermediate files such as `.raw.v` outside `GPU_RTL_DIR` (in `build/xls/`) because `arith-lint.py` reads all `*.v` in the directory and would flag `MODDUP`.
-2. **Multi-Cycle / Iterative Arithmetic (`am_mul LAT>=2`, `am_div`, `am_fp_*`, `am_fpu_core`) and On-Chip SRAM (`latency = 2`)**:
+2. **Multi-Cycle / Iterative Arithmetic (`hw_mul LAT>=2`, `hw_div`, `hw_fp_*`, `hw_fpu_core`) and On-Chip SRAM (`latency = 2`)**:
    - XLS `ForeignFunctionData` supports 0-cycle combinational blocks only, and `--ram_configurations` supports `latency=1` only (`ram_rewrite_pass.cc:933`).
-   - Split these out as **external `proc` request/response channels**, attach `--io_constraints="<req>:send:<resp>:recv:<LAT>:<LAT>"` for fixed-latency units and SRAMs (e.g., `4:4` for `am_fp_add`, `2:2` for ASIC SRAM), and connect `rtl/library/{arith,fp,mem}/` from the top wrapper `atg_<mod>.v`.
+   - Split these out as **external `proc` request/response channels**, attach `--io_constraints="<req>:send:<resp>:recv:<LAT>:<LAT>"` for fixed-latency units and SRAMs (e.g., `4:4` for `hw_fp_add`, `2:2` for ASIC SRAM), and connect `rtl/library/{arith,fp,mem}/` from the top wrapper `atg_<mod>.v`.
    - If `udiv`/`sdiv`, wide `umul`, or 64-bit `add` remains in `.opt.ir`, do NOT proceed to codegen; return to DSLX to externalize via channels or split explicitly.
 
 ### Step 3: XLS Verilog-2005 Codegen (Clean Base RTL Mode)
@@ -89,7 +89,7 @@ Your mission is to:
   --module_name=atg_<mod>_core \
   build/xls/<mod>.ffi.ir > build/xls/atg_<mod>_core.raw.v
 ```
-- **Note**: Compile each block independently. Do NOT use `--multi_proc=true` for chip-wide NoC integration. (If using `--fifo_module=am_fifo_xls_wrap` for small sub-proc composition, note that XLS passes `.rst(rst_n)` and `EnableBypass=1'd1, RegisterPopOutputs=1'd0`, so match those in the wrapper.)
+- **Note**: Compile each block independently. Do NOT use `--multi_proc=true` for chip-wide NoC integration. (If using `--fifo_module=hw_fifo_xls_wrap` for small sub-proc composition, note that XLS passes `.rst(rst_n)` and `EnableBypass=1'd1, RegisterPopOutputs=1'd0`, so match those in the wrapper.)
 
 ### Step 4: Verilog-2005 Post-Processing & Base RTL Cleanup
 Perform the following via `workflow/tools/xls-v2005-post.py` and manual verification:
@@ -100,7 +100,7 @@ Perform the following via `workflow/tools/xls-v2005-post.py` and manual verifica
 5. Where 4-way or wider `one_hot_sel` AND-OR expansions (`{W{s[0]}} & d0 | ...`) hurt readability or MUX synthesis, refactor them into an equivalent `always @(*)` + `case` statement.
 
 ### Step 5: AMBA NoC (`AmbReq` / `AmbRsp`) Wrapper Generation Rules (Mandatory for Memory/NoC Blocks)
-When a DSLX `proc` has `chan<gpu_types::AmbReq>` / `chan<gpu_types::AmbRsp>` (or abstract memory channels), generate top wrapper `atg_<mod>.v` (via `workflow/tools/xls-noc-wrap-gen.py`) to bridge to Lumiere GPU's standard AMB client port (`am_amb_mux` / `am_amb_to_rt` / `atg_mc_amb2rt` / `atg_mc_ring` direct interface).
+When a DSLX `proc` has `chan<gpu_types::AmbReq>` / `chan<gpu_types::AmbRsp>` (or abstract memory channels), generate top wrapper `atg_<mod>.v` (via `workflow/tools/xls-noc-wrap-gen.py`) to bridge to Lumiere GPU's standard AMB client port (`hw_amb_mux` / `hw_amb_to_rt` / `atg_mc_amb2rt` / `atg_mc_ring` direct interface).
 
 1. **Strict Bit Packing (Empirically Verified — Never Guess or Reverse)**:
    - XLS flattens **Structs MSB-first and Arrays LSB-first**. Always cross-check against the slice definitions in the generated `atg_<mod>_core.v`.
@@ -118,21 +118,21 @@ When a DSLX `proc` has `chan<gpu_types::AmbReq>` / `chan<gpu_types::AmbRsp>` (or
      - `error` = `[0]`
 2. **Protection of No-Backpressure RTL Responses (`rsp_valid`, No `rsp_ready`) (Critical)**:
    - Lumiere RTL AMB client response ports have NO `rsp_ready`. To guarantee responses are never lost even when the XLS core stalls (`_amb_rsp_r_rdy == 0`), the wrapper MUST implement:
-     - Response absorption FIFO: `am_fifo #(.W(266), .DEPTH_LOG2(OUTSTANDING_LOG2)) u_rsp_fifo` (`in_valid = rsp_valid`, `out_valid -> _amb_rsp_r_vld`, `out_ready <- _amb_rsp_r_rdy`).
-     - Credit limit counter `inflight_cnt` (using `am_add`/`am_sub` — NO bare `+`/`-`!): `+1` on issue (`req_valid && req_ready`), `-1` on core accept (`_amb_rsp_r_vld && _amb_rsp_r_rdy`). When `inflight_cnt == MAX_OUTSTANDING`, deassert `_amb_req_s_rdy = 0` to halt new issues.
+     - Response absorption FIFO: `hw_fifo #(.W(266), .DEPTH_LOG2(OUTSTANDING_LOG2)) u_rsp_fifo` (`in_valid = rsp_valid`, `out_valid -> _amb_rsp_r_vld`, `out_ready <- _amb_rsp_r_rdy`).
+     - Credit limit counter `inflight_cnt` (using `hw_add`/`hw_sub` — NO bare `+`/`-`!): `+1` on issue (`req_valid && req_ready`), `-1` on core accept (`_amb_rsp_r_vld && _amb_rsp_r_rdy`). When `inflight_cnt == MAX_OUTSTANDING`, deassert `_amb_req_s_rdy = 0` to halt new issues.
 3. **`LINE_BYTES` Parameter Adaptation (32B <-> 64B)**:
    - For `LINE_BYTES == 64` (`LINE_SHIFT == 6`), set `req_line = amb_line[26:1]` and `half_sel = amb_line[0]`, place `req_be` / `req_wdata` into the lower or upper 256 bits of the 512-bit bus, and store `half_sel` in a small tag-indexed table to select and restore the 256-bit slice from `rsp_rdata`.
 4. **Extended NoC Sideband Wiring**:
-   - Wire `req_tbl = 1'b0`, `req_slot = 6'd0`, `req_session`, `req_exec_type`, etc. from wrapper parameters/control input ports to `am_amb_to_rt` / `atg_mc_amb2rt` / `atg_mc_ring`.
+   - Wire `req_tbl = 1'b0`, `req_slot = 6'd0`, `req_session`, `req_exec_type`, etc. from wrapper parameters/control input ports to `hw_amb_to_rt` / `atg_mc_amb2rt` / `atg_mc_ring`.
 
-### Step 6: Conditional Library Auto-Generation (`library_mode: auto_generate`)
-Check `libraries.library_mode` in `hls/stage0-spec/project_manifest.yaml`:
-- **`user_provided` (Lumiere Default)**: Instantiate user-supplied libraries (`rtl/library/{arith,fp,mem,bus}/`, `rtl/library-us+/`, `rtl/library/asic/`, `rtl/library/dw/`). Do not regenerate library primitives.
+### Step 6: Conditional Library Resolution & Auto-Generation (`libraries.component_map` & `library_mode`)
+Check `libraries.library_mode`, `libraries.lib_prefix`, and `libraries.component_map` in `hls/stage0-spec/project_manifest.yaml`:
+- **`user_provided` (with `component_map`)**: Resolve each canonical `hw_*` primitive to the user-supplied path/module in `libraries.component_map` (or `workflow/library/<target>/hw_*.v` fallback); pass `--prefix <libraries.lib_prefix>` (e.g., `--prefix am_`) to `xls-arith-rewrite.py` and `xls-noc-wrap-gen.py` when overriding the default `hw_` prefix. Do not regenerate library primitives.
 - **`auto_generate` (Greenfield / Standalone Projects)**: When no user library RTL exists, generate clean, Verilog-2005, `arith-lint`-compliant library modules under **`hls/stage2-base-rtl/library/`** with identical port/latency contracts across targets:
   1. **Common & FPGA Inference Primitives (`library/common/`, `library/fpga/`)**:
-     - Generate synthesizable integer/control wrappers (`am_add`, `am_sub`, `am_addsub`, `am_shift`, `am_mul`, `am_div`, `am_msb`, `am_skid`, `am_fifo`, `am_ram_1r1w`, `am_ram_1rw`) written to infer target FPGA primitives cleanly in Stage 3 (reset-free datapath registers, registered outputs for BRAM/DSP absorption, `ram_style` hints deferred to Stage 3).
+     - Generate synthesizable integer/control wrappers (`hw_add`, `hw_sub`, `hw_addsub`, `hw_shift`, `hw_mul`, `hw_div`, `hw_msb`, `hw_skid`, `hw_fifo`, `hw_ram_1r1w`, `hw_ram_1rw`) written to infer target FPGA primitives cleanly in Stage 3 (reset-free datapath registers, registered outputs for BRAM/DSP absorption, `ram_style` hints deferred to Stage 3).
   2. **ASIC Generic, Vendor & DesignWare Wrappers (`library/asic/`, `library/dw/`)**:
-     - Generate behavioral/generic ASIC wrappers (supporting `SRAM latency = 2` and `am_icg` clock-gate with `.te(dft_cg_en)` test-bypass) plus Synopsys DesignWare wrappers (`DW01_add`, `DW01_sub`, `DW02_mult`, `DW_div_pipe`, `DW_ram_r_w_s_dff`) gated cleanly by `SYNTH_DW` / `LIB_RTL_DIR` selection.
+     - Generate behavioral/generic ASIC wrappers (supporting `SRAM latency = 2` and `hw_icg` clock-gate with `.te(dft_cg_en)` test-bypass) plus Synopsys DesignWare wrappers (`DW01_add`, `DW01_sub`, `DW02_mult`, `DW_div_pipe`, `DW_ram_r_w_s_dff`) gated cleanly by `SYNTH_DW` / `LIB_RTL_DIR` selection.
   3. **Floating-Point & Complex Math Fallback (`auto_gen_options.fp_strategy`)**:
      - **`dw_or_vendor_ip`**: Generate DesignWare (`DW_fp_add`, `DW_fp_sub`, `DW_fp_mult`, `DW_fp_div`, `DW_fp_cmp`, `DW_fp_sqrt`) or FPGA vendor IP wrappers (e.g., Vivado Floating-Point IP / Intel FP IP) matching the Stage 1 externalized `Class E` or `Class F (LAT=N)` channel contract.
      - **`xls_float_pipeline`**: Compile pure XLS floating-point pipelines (using `xls/dslx/stdlib/float32.x` / `apfloat.x`) into standalone Verilog-2005 modules with `LAT = N` `--pipeline_stages` matching the externalized macro contract, then run `xls-arith-rewrite.py` + `xls-v2005-post.py` so they remain 100% OSS and `arith-lint = 0`.
@@ -165,7 +165,7 @@ Raw XLS Verilog contains `____state_*`, `one_hot_sel_*`, `*_squeezed*`, and gian
 **Never rewrite an entire 500-line XLS file in one blind shot.** Execute the following atomic passes in order, running `iverilog`/`vvp` + `sync` after each pass:
 
 1. **Pass 0 — Baseline Capture & Semantic Mapping**:
-   - Place Base RTL into `hls/stage2-base-rtl/<block>/` (or override `hls/gpu-<ver>-rtl-hr/<block>/`). Fix any stray wrapper parameters (e.g., remove stray `.SYNC_RST(1)` on `am_fifo`) and confirm baseline `arith-lint = 0` and unit TB `PASS`.
+   - Place Base RTL into `hls/stage2-base-rtl/<block>/` (or override `hls/gpu-<ver>-rtl-hr/<block>/`). Fix any stray wrapper parameters (e.g., remove stray `.SYNC_RST(1)` on `hw_fifo`) and confirm baseline `arith-lint = 0` and unit TB `PASS`.
    - Cross-reference `<block>.x` / `gpu_types.x` to map every `____state_k`, packed port `[N-1:0]`, and `ffi_*` instance to its domain name.
 2. **Pass 1 — Dead Assertion Cone & Squeezed-Constant Elimination**:
    - Delete dead invariant-assertion cones (`____state_*__next_value_predicates`, `one_hot_*`, `____state_*__at_most_one_next_value`, `or_* = ~p0_stage_done | ... | ~rst_n`, `reset_active__1`).
@@ -205,7 +205,7 @@ Raw XLS Verilog contains `____state_*`, `one_hot_sel_*`, `*_squeezed*`, and gian
    GPU_RTL_DIR=<stage2_dir> tools/rtl-check.sh -n atg_<mod>
    verilator --lint-only -Wall -Iinclude --top-module atg_<mod> \
      <stage2_dir>/<block>/*.v <required library arith/*.v>
-   # Only -Wno-SYNCASYNCNET -Wno-UNUSEDPARAM allowed if instantiating legacy am_fifo.v;
+   # Only -Wno-SYNCASYNCNET -Wno-UNUSEDPARAM allowed if instantiating legacy hw_fifo.v;
    # zero warnings permitted in the refactored files themselves.
    ```
 4. **Cycle-Exact Functional Equivalence (`iverilog -g2005 -Wall` 0 warnings + `PASS`)**:
@@ -241,7 +241,7 @@ Raw XLS Verilog contains `____state_*`, `one_hot_sel_*`, `*_squeezed*`, and gian
 /*
  * atg_<mod>_amb_wrap: XLS chan<AmbReq>/chan<AmbRsp> <-> Lumiere AMB Client Bridge
  *   - Unpacks XLS MSB-first struct / LSB-first array packing
- *   - Protects no-backpressure RTL rsp_valid via am_fifo + credit counter
+ *   - Protects no-backpressure RTL rsp_valid via hw_fifo + credit counter
  *   - Supports LINE_BYTES=32 (native) and LINE_BYTES=64 (half-line adapter)
  */
 `timescale 1ns / 1ps
@@ -279,12 +279,12 @@ module atg_<mod>_amb_wrap #(
 	/* 1. XLS AmbReq (325b) exact bit unpack:
 	 *    [324]=write, [323:297]=line(27b), [296:265]=be(32b),
 	 *    [264:9]=wdata(256b, wdata[0]=LSB), [8:1]=tag(8b), [0]=chk
-	 * 2. Credit guard (using am_add/am_sub — NO bare +/-):
+	 * 2. Credit guard (using hw_add/hw_sub — NO bare +/-):
 	 *    credit_ok = (inflight_cnt < (1 << OUTSTANDING_LOG2));
 	 *    amb_req_valid   = xls_amb_req_vld && credit_ok;
 	 *    xls_amb_req_rdy = amb_req_ready   && credit_ok;
 	 * 3. No-backpressure response absorption FIFO:
-	 *    am_fifo #(.W(266), .DEPTH_LOG2(OUTSTANDING_LOG2)) u_rsp_fifo (...);
+	 *    hw_fifo #(.W(266), .DEPTH_LOG2(OUTSTANDING_LOG2)) u_rsp_fifo (...);
 	 *    XLS AmbRsp (266b): {rsp_write, rsp_tag, rdata_256b, rsp_error}
 	 */
 endmodule

@@ -746,21 +746,13 @@ pub fn tu_is_null_tex_desc(desc: gpu_types::GhciTextureDescriptor) -> bool {
     desc.dimension == u8:0 && desc.flags == u16:0 && desc.component_swizzle == u32:0
 }
 
-// Compute linear texture row stride in bytes honoring flags[7] (ROW_ALIGN_16_TEXELS) or flags[4:3].
+// Compute linear texture row stride in bytes honoring flags[7] (ROW_ALIGN_16_TEXELS) or flags[4:3] (texels).
 pub fn tu_tex_row_bytes(width: u16, bpe: u8, flags: u16) -> u32 {
     let w = width as u32;
     let b = bpe as u32;
-    if (flags & gpu_types::GHCI_TEX_FLAG_ROW_ALIGN_16_TEXELS) != u16:0 {
-        ((w + u32:15) & u32:0xFFFF_FFF0) * b
-    } else {
-        let raw = w * b;
-        match flags[3:5] {
-            u2:1 => (raw + u32:63) & u32:0xFFFF_FFC0,
-            u2:2 => (raw + u32:127) & u32:0xFFFF_FF80,
-            u2:3 => (raw + u32:255) & u32:0xFFFF_FF00,
-            _ => raw,
-        }
-    }
+    let ra16 = (flags & gpu_types::GHCI_TEX_FLAG_ROW_ALIGN_16_TEXELS) != u16:0;
+    let align_texels = if ra16 { u32:16 } else { u32:1 << (flags[3:5] as u32) };
+    ((w + align_texels - u32:1) & !(align_texels - u32:1)) * b
 }
 
 // Validate GHCI 1.1 baseline texture descriptor rules (null descriptor, flags[7], TILED 2B/4B, slice_pitch).
@@ -782,18 +774,19 @@ pub fn tu_validate_tex_desc_ghci11(
         let rsvd_flags = (desc.flags[8:16] != u8:0) || (desc.flags[1:2] != u1:0);
         let ra16_bad = is_ra16 && (desc.sample_count != u8:1 || is_tiled || is_blk || is_ycbcr || is_tb);
         let tiled_bad = is_tiled && (is_blk || ((bpe != u8:2) && (bpe != u8:4)));
+        let array_dim_bad = is_array && ((desc.dimension == u8:2) || (desc.dimension == u8:3));
         let row_b = if desc.row_pitch_bytes != u32:0 {
             desc.row_pitch_bytes
         } else {
             tu_tex_row_bytes(desc.width, bpe, desc.flags)
         };
-        let layer_bytes = (row_b as u64) * (desc.height as u64);
+        let plane_bytes = ((row_b as u64) * (desc.height as u64) + u64:63) & u64:0xFFFF_FFFF_FFFF_FFC0;
         let slice_bad = if desc.slice_pitch_bytes == u32:0 {
             false
         } else if desc.dimension == u8:2 {
-            (desc.slice_pitch_bytes as u64) != layer_bytes
+            (desc.slice_pitch_bytes as u64) != plane_bytes
         } else if (desc.dimension == u8:3) || is_array {
-            (desc.slice_pitch_bytes[0:6] != u6:0) || ((desc.slice_pitch_bytes as u64) < layer_bytes)
+            (desc.slice_pitch_bytes[0:6] != u6:0) || ((desc.slice_pitch_bytes as u64) < plane_bytes)
         } else {
             false
         };
@@ -801,7 +794,7 @@ pub fn tu_validate_tex_desc_ghci11(
             gpu_types::GHCI_FAULT_KIND_KICK_ABSENT
         } else if is_tiled && !cap_blt_tile {
             gpu_types::GHCI_FAULT_KIND_KICK_ABSENT
-        } else if rsvd_flags || ra16_bad || tiled_bad || slice_bad {
+        } else if rsvd_flags || ra16_bad || tiled_bad || array_dim_bad || slice_bad {
             gpu_types::GHCI_FAULT_KIND_INVALID_OP
         } else {
             gpu_types::GHCI_FAULT_KIND_NONE
@@ -1239,6 +1232,23 @@ proc TuNocSamplerProcTest {
         assert_eq(tu_is_null_tex_desc(null_desc), true);
         assert_eq(tu_validate_tex_desc_ghci11(null_desc, u8:4, false, false, true, true), gpu_types::GHCI_FAULT_KIND_NONE);
         assert_eq(tu_tex_row_bytes(u16:17, u8:4, gpu_types::GHCI_TEX_FLAG_ROW_ALIGN_16_TEXELS), u32:128);
+        assert_eq(tu_tex_row_bytes(u16:3, u8:4, u16:1 << u16:3), u32:16);  // ROW_ALIGN_LOG2=1 -> 2 texels -> 4*4=16B
+        assert_eq(tu_tex_row_bytes(u16:5, u8:4, u16:2 << u16:3), u32:32);  // ROW_ALIGN_LOG2=2 -> 4 texels -> 8*4=32B
+        assert_eq(tu_tex_row_bytes(u16:9, u8:2, u16:3 << u16:3), u32:32);  // ROW_ALIGN_LOG2=3 -> 8 texels -> 16*2=32B
+        let d3_64 = gpu_types::GhciTextureDescriptor {
+            base_address: u64:0x1000, width: u16:4, height: u16:4, depth: u16:2,
+            row_pitch_bytes: u32:8, slice_pitch_bytes: u32:64, format: gpu_types::GHCI_FMT_R16_UNORM,
+            mip_levels: u8:1, sample_count: u8:1, dimension: u8:3,
+            flags: u16:0, component_swizzle: gpu_types::GHCI_SWIZZLE_IDENTITY,
+        };
+        assert_eq(tu_validate_tex_desc_ghci11(d3_64, u8:2, false, false, true, true), gpu_types::GHCI_FAULT_KIND_NONE);
+        let cube_arr = gpu_types::GhciTextureDescriptor {
+            base_address: u64:0x1000, width: u16:8, height: u16:8, depth: u16:1,
+            row_pitch_bytes: u32:32, slice_pitch_bytes: u32:256, format: gpu_types::GHCI_FMT_R8G8B8A8_UNORM,
+            mip_levels: u8:1, sample_count: u8:1, dimension: u8:2,
+            flags: gpu_types::GHCI_TEX_FLAG_ARRAY as u16, component_swizzle: gpu_types::GHCI_SWIZZLE_IDENTITY,
+        };
+        assert_eq(tu_validate_tex_desc_ghci11(cube_arr, u8:4, false, false, true, true), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
         let ra16_bad = gpu_types::GhciTextureDescriptor {
             base_address: u64:0x1000, width: u16:16, height: u16:16, depth: u16:1,
             row_pitch_bytes: u32:0, slice_pitch_bytes: u32:0, format: gpu_types::GHCI_FMT_R8G8B8A8_UNORM,

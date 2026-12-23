@@ -15,7 +15,7 @@ Your mission is to transform raw, potentially incomplete or monolithic user hard
 
 ## 2. Mandatory Guardrails
 1. **No Silent Assumptions (User-Agreement Gate)**: Never guess missing bit widths, reset polarity, error/fault behavior, protocol backpressure semantics, or target clock/device parameters. Surface every ambiguity and obtain explicit user confirmation before finalizing `hls/stage0-spec/`.
-2. **Latency-Insensitive Inter-Block Architecture**: All inter-block boundaries MUST be designed around latency-insensitive `chan<>` interfaces (`valid/ready` elastic channels or explicitly contracted fixed-latency `Class F` macro boundaries) so Stages 1–10 can pipeline, insert `am_skid`, or partition across multiple FPGAs without functional breakage.
+2. **Latency-Insensitive Inter-Block Architecture**: All inter-block boundaries MUST be designed around latency-insensitive `chan<>` interfaces (`valid/ready` elastic channels or explicitly contracted fixed-latency `Class F` macro boundaries) so Stages 1–10 can pipeline, insert `hw_skid`, or partition across multiple FPGAs without functional breakage.
 3. **No Implementation Code in Stage 0**: Do not write DSLX (`.x`) or Verilog (`.v`) in Stage 0; Stage 0 outputs strictly specification and manifest artifacts under `hls/stage0-spec/`.
 4. **Host Protection & Commits**: Run `sync` after writing `hls/stage0-spec/` artifacts and commit clean checkpoints with `git commit -m WIP`.
 
@@ -37,22 +37,22 @@ You MUST walk through all five items below with the user and record explicit agr
 - For each block, define:
   - Responsibilities, internal state, and external memory/IO dependencies.
   - Pure computational sub-functions (`fn` candidates) vs. stateful/streaming boundaries (`proc` candidates).
-  - Externalizable multi-cycle/area-critical units (`am_fp_*`, `am_div`, `am_mul LAT>=2`, large ROMs > 256 entries, `SRAM latency=2`).
+  - Externalizable multi-cycle/area-critical units (`hw_fp_*`, `hw_div`, `hw_mul LAT>=2`, large ROMs > 256 entries, `SRAM latency=2`).
 - If the user's spec is not already split into per-block specs, **explicitly agree on block boundaries** with the user and emit `hls/stage0-spec/blocks/<block>.md` for every block.
 
 ### Item 3: Latency-Insensitive `chan` Design, Protocol & Bit-Packing Lock
 - Enforce **latency-insensitive inter-block `chan` design**:
   - Default to standard elastic `valid/ready` (`Class E`) channels (`chan<T>` in DSLX).
-  - Confirm whether the project uses the **default `valid/ready` handshake** or a **user-specified protocol** (such as **Lumiere AMBA NoC** `AmbReq`/`AmbRsp` with no-backpressure `rsp_valid` absorption via `am_fifo` + credit counter, AXI4/AXI-Stream, etc.).
+  - Confirm whether the project uses the **default `valid/ready` handshake** or a **user-specified protocol** (such as **Lumiere AMBA NoC** `AmbReq`/`AmbRsp` with no-backpressure `rsp_valid` absorption via `hw_fifo` + credit counter, AXI4/AXI-Stream, etc.).
 - **Lock exact bit widths & packing** in `hls/stage0-spec/protocols.md`:
   - Document every field's width, signedness, and exact bit range using XLS flattening conventions (**Structs MSB-first, Arrays LSB-first**).
   - Record `LINE_BYTES` (e.g., 32B / 64B), `MAX_OUTSTANDING`, client IDs, and any `Class F` fixed-latency external macro contracts (`LAT = N`).
 
-### Item 4: Library RTL Availability (`user_provided` vs. `auto_generate`)
-- Check whether the user provides existing arithmetic, floating-point, memory, and skid/FIFO RTL libraries (e.g., Lumiere's `rtl/library/{arith,fp,mem,bus}/`, `rtl/library-us+/`, `rtl/library/asic/`, `rtl/library/dw/`).
-- Confirm `library_mode` in `project_manifest.yaml`:
-  - **`user_provided`**: Use the user-specified library paths and module interfaces (`am_add`, `am_sub`, `am_mul`, `am_div`, `am_fp_*`, `am_fifo`, `am_skid`, `am_icg`, etc.).
-  - **`auto_generate`**: Instruct Stage 2 to automatically generate synthesizable Verilog-2005 library wrappers (FPGA inference-friendly primitives + ASIC generic/vendor/DesignWare wrappers, and DW/vendor IP wrappers or XLS float pipelines for FP/complex math).
+### Item 4: Library RTL Availability (`user_provided` vs. `auto_generate` vs. `workflow/library/`)
+- Check whether the user provides existing arithmetic, floating-point, memory, and skid/FIFO RTL libraries (e.g., Lumiere's `rtl/library/{arith,fp,mem,bus}/`, `rtl/library-us+/`, `rtl/library/asic/`, `rtl/library/dw/`), or uses the workflow's built-in generic library (`workflow/library/{common,fpga,asic,dw}/`, `LIBRARY_SPEC.md`).
+- Confirm `library_mode` and `component_map` in `project_manifest.yaml`:
+  - **`user_provided`**: Use the user-specified library paths and module names (`component_map` maps each canonical `hw_*` primitive to either a `user_provided` module/path such as `am_add` or a `workflow/library/<target>/hw_*.v` fallback).
+  - **`auto_generate`**: Instruct Stage 2 to automatically generate synthesizable Verilog-2005 library wrappers (or select from `workflow/library/<target>/hw_*.v`) for FPGA/ASIC/DesignWare targets.
 
 ### Item 5: Target Flows, Devices, Clocks & Multi-FPGA Topology
 Confirm and lock the physical implementation targets feeding Stages 3, 4, and 5–10:
@@ -103,11 +103,30 @@ protocols:
 
 libraries:
   library_mode: "user_provided"       # "user_provided" | "auto_generate"
+  lib_prefix: "hw_"                   # "hw_" (workflow/library default) | "am_" (user_provided override)
   user_lib_paths:
-    common: "rtl/library"
-    fpga: "rtl/library-us+"
-    asic: "rtl/library/asic"
-    dw: "rtl/library/dw"
+    common: "workflow/library/common" # or user path e.g. "rtl/library"
+    fpga: "workflow/library/fpga/ultrascale_plus"
+    asic: "workflow/library/asic"
+    dw: "workflow/library/dw"
+  component_map:                      # Maps canonical hw_* primitives -> user_provided or workflow/library/<target>/hw_*.v
+    hw_add: "workflow/library/common/arith/hw_add.v"
+    hw_sub: "workflow/library/common/arith/hw_sub.v"
+    hw_addsub: "workflow/library/common/arith/hw_addsub.v"
+    hw_shift: "workflow/library/common/arith/hw_shift.v"
+    hw_mul: "workflow/library/common/arith/hw_mul.v"
+    hw_div: "workflow/library/common/arith/hw_div.v"
+    hw_skid: "workflow/library/common/bus/hw_skid.v"
+    hw_fifo: "workflow/library/common/bus/hw_fifo.v"
+    hw_afifo: "workflow/library/common/bus/hw_afifo.v"
+    hw_sync: "workflow/library/common/bus/hw_sync.v"
+    hw_ram_block: "workflow/library/common/mem/hw_ram_block.v"
+    hw_ram_dist: "workflow/library/common/mem/hw_ram_dist.v"
+    hw_icg: "workflow/library/asic/bus/hw_icg.v"
+    hw_fp_add: "workflow/library/common/fp/hw_fp_add.v"
+    hw_fp_mul: "workflow/library/common/fp/hw_fp_mul.v"
+    hw_fp_fma: "workflow/library/common/fp/hw_fp_fma.v"
+    hw_fp_div: "workflow/library/common/fp/hw_fp_div.v"
   auto_gen_options:                   # Used when library_mode == "auto_generate"
     fp_strategy: "dw_or_vendor_ip"    # "dw_or_vendor_ip" | "xls_float_pipeline"
     generate_icg_wrapper: true

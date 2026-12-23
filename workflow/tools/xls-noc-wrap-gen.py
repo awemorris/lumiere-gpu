@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-xls-noc-wrap-gen.py: Generates Lumiere GPU AMBA NoC wrapper (atg_<mod>_amb_wrap.v)
-for an XLS proc using chan<gpu_types::AmbReq> and chan<gpu_types::AmbRsp>.
+xls-noc-wrap-gen.py: Generates AMBA/NoC client wrapper (<prefix>_amb_wrap.v)
+for an XLS proc using chan<AmbReq> and chan<AmbRsp>.
 - Exact MSB-first struct / LSB-first array bit unpacking (AmbReq 325b, AmbRsp 266b)
-- No-backpressure RTL rsp_valid protection via am_fifo + am_add/am_sub credit counter
+- No-backpressure RTL rsp_valid protection via {lib_prefix}fifo + {lib_prefix}add/{lib_prefix}sub credit counter
 - Supports LINE_BYTES=32 (native) and LINE_BYTES=64 (half-line adapter)
 - Verilog-2005, arith-lint = 0
 """
@@ -66,21 +66,21 @@ module {wrap_name} #(
 \twire [7:0]   xls_tag   = xls_amb_req_dat[8:1];
 \twire         xls_chk   = xls_amb_req_dat[0];
 
-\t/* 2. Credit guard (using am_add/am_sub — NO bare +/-) */
+\t/* 2. Credit guard (using {lib_prefix}add/{lib_prefix}sub — NO bare +/-) */
 \treg [OUTSTANDING_LOG2:0] inflight_cnt;
 \twire [OUTSTANDING_LOG2:0] inc_cnt;
 \twire [OUTSTANDING_LOG2:0] dec_cnt;
 \twire inc_co;
 \twire dec_bo;
 
-\tam_add #(.W(OUTSTANDING_LOG2 + 1)) u_cnt_inc (
+\t{lib_prefix}add #(.W(OUTSTANDING_LOG2 + 1)) u_cnt_inc (
 \t\t.a(inflight_cnt),
 \t\t.b({{{{OUTSTANDING_LOG2{{1'b0}}}}, 1'b1}}),
 \t\t.ci(1'b0),
 \t\t.s(inc_cnt),
 \t\t.co(inc_co)
 \t);
-\tam_sub #(.W(OUTSTANDING_LOG2 + 1)) u_cnt_dec (
+\t{lib_prefix}sub #(.W(OUTSTANDING_LOG2 + 1)) u_cnt_dec (
 \t\t.a(inflight_cnt),
 \t\t.b({{{{OUTSTANDING_LOG2{{1'b0}}}}, 1'b1}}),
 \t\t.bi(1'b0),
@@ -142,7 +142,7 @@ module {wrap_name} #(
 \twire [OUTSTANDING_LOG2:0] fifo_count;
 \twire [265:0] fifo_in_data = {{amb_rsp_write, amb_rsp_tag, rsp_rdata_256, amb_rsp_error}};
 
-\tam_fifo #(
+\t{lib_prefix}fifo #(
 \t\t.W(266),
 \t\t.DEPTH_LOG2(OUTSTANDING_LOG2),
 \t\t.SYNC_RST(1)
@@ -172,6 +172,7 @@ def main():
     ap.add_argument("--line-bytes", type=int, default=64)
     ap.add_argument("--line-shift", type=int, default=6)
     ap.add_argument("--outstanding-log2", type=int, default=4)
+    ap.add_argument("--prefix", default="hw_", help="Library module prefix (default: hw_, or am_)")
     args = ap.parse_args()
 
     wrap_name = f"{args.module_prefix}_amb_wrap"
@@ -184,6 +185,7 @@ def main():
                 line_bytes=args.line_bytes,
                 line_shift=args.line_shift,
                 outstanding_log2=args.outstanding_log2,
+                lib_prefix=args.prefix,
             )
         )
     print(f"xls-noc-wrap-gen: wrote {out_path}")

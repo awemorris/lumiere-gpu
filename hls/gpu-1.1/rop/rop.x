@@ -815,11 +815,13 @@ pub fn rop_blend_rgba8(
 // Tile Pipeline Step
 //
 
-// Return true if early-Z / Hi-Z suppression is permitted for PSO.dw15[20:19] (§8.2, §12.11).
+// Return true if early-Z / Hi-Z suppression is permitted for PSO.dw15[20:17] (§8.2, §12.11).
 pub fn rop_fs_early_z_allowed(pso_dw15: u32) -> bool {
-    let force_early = (pso_dw15 & gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS) != u32:0;
+    let depth_export = (pso_dw15 & gpu_types::GHCI_PSO_DW15_FS_DEPTH_EXPORT) != u32:0;
+    let fs_discard = (pso_dw15 & gpu_types::GHCI_PSO_DW15_FS_DISCARD) != u32:0;
     let side_effects = (pso_dw15 & gpu_types::GHCI_PSO_DW15_FS_SIDE_EFFECTS) != u32:0;
-    force_early || !side_effects
+    let force_early = (pso_dw15 & gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS) != u32:0;
+    (force_early && !depth_export) || (!side_effects && !fs_discard && !depth_export)
 }
 
 // Execute one fragment through dynamic D/S, depth-bounds, alpha blend, and LogicOp against tile state.
@@ -855,16 +857,20 @@ pub fn rop_pipe_step_ext(
     };
 
     let next_c = if ds.pass {
-        let blended = rop_blend_rgba8(req.blend_cfg, src_u8, src1_u8, cur_c);
         if gpu_types::CFG_ROP_LOGICOP && logic_op_en {
-            let src_p = ((blended.a as u32) << u32:24) | ((blended.b as u32) << u32:16) |
-                        ((blended.g as u32) << u32:8) | (blended.r as u32);
+            let src_p = ((src_u8.a as u32) << u32:24) | ((src_u8.b as u32) << u32:16) |
+                        ((src_u8.g as u32) << u32:8) | (src_u8.r as u32);
             let dst_p = ((cur_c.a as u32) << u32:24) | ((cur_c.b as u32) << u32:16) |
                         ((cur_c.g as u32) << u32:8) | (cur_c.r as u32);
             let out_p = rop_logic_op(logic_op, src_p, dst_p);
-            gpu_types::RgbaU8 { r: out_p[0:8], g: out_p[8:16], b: out_p[16:24], a: out_p[24:32] }
+            gpu_types::RgbaU8 {
+                r: if req.blend_cfg.write_mask[0:1] { out_p[0:8] } else { cur_c.r },
+                g: if req.blend_cfg.write_mask[1:2] { out_p[8:16] } else { cur_c.g },
+                b: if req.blend_cfg.write_mask[2:3] { out_p[16:24] } else { cur_c.b },
+                a: if req.blend_cfg.write_mask[3:4] { out_p[24:32] } else { cur_c.a },
+            }
         } else {
-            blended
+            rop_blend_rgba8(req.blend_cfg, src_u8, src1_u8, cur_c)
         }
     } else {
         cur_c
@@ -1368,20 +1374,28 @@ proc RopNocWbProcTest {
         assert_eq(rsp_db.ds_pass, false);
         assert_eq(occ_db, u40:1);
 
-        // 4. Disable depth_bounds, keep LogicOp INVERT persisted -> writes ~dst (0xFFFF_FFFF)
+        // 4. Disable depth_bounds, keep LogicOp INVERT persisted with write_mask=0b0111 -> preserves alpha (0x00)
         let tok = send(tok, dyn_s, (rop_init_dynamic_ds_state(), true, u4:10));
-        let frag2 = RopFragReq { pixel_idx: u4:2, ..frag };
+        let frag2 = RopFragReq {
+            pixel_idx: u4:2,
+            blend_cfg: RopBlendCfg { write_mask: u4:0b0111, ..frag.blend_cfg },
+            ..frag
+        };
         let tok = send(tok, req_s, (u64:0x1000_0000, false, false, false, frag2));
         let (tok, areq2) = recv(tok, amb_req_r);
-        assert_eq(areq2.wdata[2], u32:0xFFFF_FFFF);
+        assert_eq(areq2.wdata[2], u32:0x00FF_FFFF);
         let tok = send(tok, amb_rsp_s, gpu_types::AmbRsp {
             write: true, tag: areq2.tag, rdata: u32[8]:[u32:0, ...], error: false,
         });
         let (tok, (ok2, _, occ2, _)) = recv(tok, rsp_r);
         assert_eq(ok2, true);
         assert_eq(occ2, u40:2);
+        assert_eq(rop_fs_early_z_allowed(u32:0), true);
+        assert_eq(rop_fs_early_z_allowed(gpu_types::GHCI_PSO_DW15_FS_DISCARD), false);
+        assert_eq(rop_fs_early_z_allowed(gpu_types::GHCI_PSO_DW15_FS_DEPTH_EXPORT), false);
         assert_eq(rop_fs_early_z_allowed(gpu_types::GHCI_PSO_DW15_FS_SIDE_EFFECTS), false);
         assert_eq(rop_fs_early_z_allowed(gpu_types::GHCI_PSO_DW15_FS_SIDE_EFFECTS | gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS), true);
+        assert_eq(rop_fs_early_z_allowed(gpu_types::GHCI_PSO_DW15_FS_DEPTH_EXPORT | gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS), false);
 
         // 2. Protected-memory write violation -> rejected without AmbReq
         let tok = send(tok, req_s, (u64:0x1000_0000, false, true, false, frag));

@@ -491,6 +491,7 @@ fn fmt_enc_ufloat11(f: u32) -> u11 {
     }
 }
 
+// Encode non-negative FP32 into unsigned 10-bit float (5e5m).
 fn fmt_enc_ufloat10(f: u32) -> u10 {
     if f[31:32] == u1:1 {
         u10:0
@@ -1035,7 +1036,6 @@ pub fn fmt_query_cap_bits(id: u8) -> u64 {
         let filter_lin = gpu_types::CFG_TU_ENABLE_BILINEAR &&
                          (!is_flt || gpu_types::CFG_TU_ENABLE_FFILT) &&
                          !is_int && (id != gpu_types::GHCI_FMT_S8_UINT) &&
-                         (id != gpu_types::GHCI_FMT_D32_SFLOAT) &&
                          (id != gpu_types::GHCI_FMT_D32_SFLOAT_S8_UINT);
         let color_att = !is_ds && !is_e5 && !is_snorm &&
                         ((!is_int && !is_fp32_col) || gpu_types::CFG_ROP_ENABLE_PACK);
@@ -1373,6 +1373,9 @@ fn test_fmt_ghci_1_1_tables_and_pixels() {
     assert_eq((d16_cap >> u64:6) & u64:1, u64:1);  // BLIT_SRC
     assert_eq((d16_cap >> u64:7) & u64:1, u64:0);  // BLIT_DST
     assert_eq((d32_cap >> u64:6) & u64:1, u64:1);  // BLIT_SRC
+    assert_eq((d32_cap >> u64:1) & u64:1, u64:1);  // D32_SFLOAT FILTER_LINEAR=1
+    let d32s8_cap = fmt_query_cap_bits(gpu_types::GHCI_FMT_D32_SFLOAT_S8_UINT);
+    assert_eq((d32s8_cap >> u64:1) & u64:1, u64:0); // D32_SFLOAT_S8_UINT FILTER_LINEAR=0
     let d24s8_cap = fmt_query_cap_bits(gpu_types::GHCI_FMT_D24_UNORM_S8_UINT);
     assert_eq((d24s8_cap >> u64:6) & u64:1, u64:1);
     let r16u_enc = fmt_encode_pixel(gpu_types::GHCI_FMT_R16_UNORM, gpu_types::RgbaF32 {

@@ -37,7 +37,7 @@ Generate declarative floorplan and power intent before emitting Tcl:
    - Define power domains (`PD_TOP` always-on for `CP`/`MC`, optional switchable `PD_SU0..3` with isolation/retention policies) and verify ICG/DFT supply rails.
    - Specify upper-layer PG rings/stripes (e.g., `M8`/`M9` or `ASAP7` `M8`/`M9` equivalents) with denser stripe pitch over high-power `atg_su` FPU and `atg_rop` regions.
 4. **Initial `.sdc` Constraints**:
-   - Set `clk` period (`588 ps` for 5nm `1.7 GHz`; `~735 ps` scaled for `ASAP7`), clock uncertainty (`70 ps` target), `set_clock_groups -asynchronous` across `am_afifo`/`am_sync`/`atg_dc_fifo` CDC boundaries, and I/O delay budgets.
+   - Set `clk` period (`588 ps` for 5nm `1.7 GHz`; `~735 ps` scaled for `ASAP7`), clock uncertainty (`70 ps` target), `set_clock_groups -asynchronous` across `hw_afifo`/`hw_sync`/`atg_dc_fifo` CDC boundaries, and I/O delay budgets.
 
 ### Step 3: Deterministic EDA Execution (Dual-Track Tcl)
 
@@ -78,8 +78,8 @@ Generate declarative floorplan and power intent before emitting Tcl:
 ### Step 4: Report Diagnosis & Stage 5 RTL Feedback Loop
 If EDA reports show unresolvable macro/channel bottlenecks, emit a structured feedback packet to **Stage 5** rather than forcing fragile floorplan hacks:
 - **Large Single Macro Splitting Core**: Request Stage 5 to split the oversized SRAM into 2 banks + registered address decode stage (`SRAM lat=2` preserved).
-- **Cross-Die Single-Cycle Broadcast (`> 1.5 mm` @ 5nm 1.7 GHz)**: Request Stage 5 to insert an intermediate `am_skid` pipeline repeater stage on `atg_cp -> atg_su` or long `Class E` links.
-- **Static IR-Drop Hotspot**: Tighten PG stripe pitch over the offending block or request Stage 5 clock-gating (`am_icg`) refinement.
+- **Cross-Die Single-Cycle Broadcast (`> 1.5 mm` @ 5nm 1.7 GHz)**: Request Stage 5 to insert an intermediate `hw_skid` pipeline repeater stage on `atg_cp -> atg_su` or long `Class E` links.
+- **Static IR-Drop Hotspot**: Tighten PG stripe pitch over the offending block or request Stage 5 clock-gating (`hw_icg`) refinement.
 
 ## 4. Completion Criteria (Stage 6 Gate)
 1. **Macro & Pin Legality**: `0` macro overlaps, `0` keepout/halo violations, all I/O pins legalized on valid metal tracks.

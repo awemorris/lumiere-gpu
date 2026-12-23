@@ -28,7 +28,7 @@ Stage 5 design rules are parameterized from the target process's worst-corner 1 
 | :--- | :--- | :---: | :--- |
 | **Rule A1** | Combinational Logic Depth (`Depth>12`) | **`cmos3 <= 12`** (13 FO4) | `<= 1` stage before/after 32-bit adders, split 64-bit add into 2 cycles, multiplier `LAT >= 2`, wide MUX/arbitration (e.g., `NWARPS=8`) via parallel tournament tree or pipeline split. |
 | **Rule A2** | Net Fanout (`FO>16`) | **Target `<= 16`** (Hard cap 24) | Avoid gratuitous `(* dont_touch *)` or chaotic `*_rep` sprawl; structurally implement **2-stage reset trees (`core_rst_s0_q -> core_rst_s1_q`)**, slice/bank-aligned register trees, and hierarchical fanout splitting. |
-| **Rule A3** | Module Boundary Feedthrough (`Feedthrough`) | **`0` instances** | Make all submodule boundaries Flop-to-Flop (registered output or registered input). Always break multi-stage combinational `ready` backpressure propagation with `am_skid`. |
+| **Rule A3** | Module Boundary Feedthrough (`Feedthrough`) | **`0` instances** | Make all submodule boundaries Flop-to-Flop (registered output or registered input). Always break multi-stage combinational `ready` backpressure propagation with `hw_skid`. |
 | **Rule A4** | SRAM Boundary (`SRAM latency = 2`) | **`MemRd>0 = 0`**, **`MemIn>2 = 0`** | `<= 2` `cmos3` levels before SRAM address/WE/WDATA inputs (ideally 0 levels directly from FFs). Register read data **directly at FFs (0 combinational levels)**; move bypass MUXes and format conversion to the next cycle. Memory arrays must go through `rtl/library/asic/mem/` macros—eliminate unintended `$mem_v2` exposure. |
 | **Rule A5** | Reset Contamination (`RstInD/EN`) | **`0` pins** | Never mix `rst_n` (or `~rst_n` / `rst_sync`) into FF `D` inputs, `EN` logic cones, or combinational `ready` gates. Isolate reset strictly to the synchronous (or prescribed) reset clause of control FFs, and separate datapath FFs into reset-free `always @(posedge clk)` blocks. |
 | **Rule A6** | Style, Arithmetic Isolation & Zero FPGA Pollution | **`arith-lint = 0`**, **`lint = 0`** | Strict Verilog-2005, 1 file per module. No `` `ifdef SYNTH_KINTEX* ``, `` `ifdef SYNTH_ASIC ``, Xilinx primitives (`LUT*`/`CARRY*`/`DSP48*`/`RAMB*`), or FPGA bit-hacks (write pure ASIC descriptions directly). |
@@ -37,8 +37,8 @@ Stage 5 design rules are parameterized from the target process's worst-corner 1 
 
 Because Stage 5 is the **entry point of the ASIC track**, embed clean, non-invasive ICG and DFT hooks here so downstream Stages 6-10 (Floorplan/UPF, Placement, CTS, Sign-off LEC/ATPG) do not require disruptive RTL rewrites:
 
-1. **ICG Hooks (`am_icg` / Standard Clock-Gating Wrapper)**:
-   - Group coarse unit/bank enables (e.g., `su_fpu_clk_en`, `rop_blend_clk_en`, `tu_pipe_clk_en`) and instantiate technology-neutral library clock gates (`am_icg` in `rtl/library/asic/` & `rtl/library/dw/`) rather than raw `assign gclk = clk & en;` (glitchy clock gating is strictly forbidden).
+1. **ICG Hooks (`hw_icg` / Standard Clock-Gating Wrapper)**:
+   - Group coarse unit/bank enables (e.g., `su_fpu_clk_en`, `rop_blend_clk_en`, `tu_pipe_clk_en`) and instantiate technology-neutral library clock gates (`hw_icg` in `rtl/library/asic/` & `rtl/library/dw/`) rather than raw `assign gclk = clk & en;` (glitchy clock gating is strictly forbidden).
    - Every ICG instance MUST expose a test-bypass port (`.te(dft_cg_en)` / `.scan_en(dft_scan_en)`) so scan shift/capture clocks remain controllable in ATPG.
    - Ensure the `en` input to any ICG comes from a clean control FF or `<= 4 cmos3` cone with **zero `rst_n` contamination** (`RstInD/EN = 0`) so Stage 8 CTS can clone/place ICGs without setup violations.
 2. **DFT Hooks (Scan, Reset Bypass, MBIST & JTAG Readiness)**:
@@ -74,21 +74,21 @@ Before adding pipeline stages (or converting an SRAM to 2-cycle latency), always
 ```bash
 grep -rn "<MOD>" <stage5_dir>/ sim/tb/
 ```
-- **Class E (`valid/ready` elastic boundary)**: When adding internal stages, align the `valid` pipeline and backpressure skid (`am_skid`) so the protocol invariant (`valid` held stable until `ready`) is preserved.
+- **Class E (`valid/ready` elastic boundary)**: When adding internal stages, align the `valid` pipeline and backpressure skid (`hw_skid`) so the protocol invariant (`valid` held stable until `ready`) is preserved.
 - **Class F (fixed-latency contract)**: Update parent sideband delays, scoreboards, and testbench `LAT` parameters simultaneously (never silently break a contract).
 
 ### Step 3: Structural Rule Application (In Priority Order)
 1. **Priority 1 (`RstInD/EN = 0` & `Feedthrough = 0`)**:
    - Completely remove combinational reuse of reset signals (e.g., `wire rst_sync = !rst_n;` feeding `D`/`EN`).
-   - Cut cross-chip combinational round-trips (e.g., `blt <-> mc.tree`, `cp.u_seq -> su/prot/vf`) using `am_skid` or output FFs.
+   - Cut cross-chip combinational round-trips (e.g., `blt <-> mc.tree`, `cp.u_seq -> su/prot/vf`) using `hw_skid` or output FFs.
 2. **Priority 2 (`SRAM latency = 2`: `MemRd>0 = 0`, `MemIn>2 = 0`)**:
    - Drive memory input address/WE/WDATA directly from upstream FFs.
    - Capture memory read data directly in dedicated pipeline FFs (cycle 2), and move HIT comparison, MUXing, and byte extraction to cycle 3.
    - Never place a skid buffer with a combinational bypass on memory read outputs.
 3. **Priority 3 (`Depth <= 12 cmos3` / 13 FO4 Pipeline Re-Splitting)**:
-   - Split 64-bit adders into 2 cycles: 32-bit low + carry FF + 32-bit high (using `am_add #(.W(32))`).
+   - Split 64-bit adders into 2 cycles: 32-bit low + carry FF + 32-bit high (using `hw_add #(.W(32))`).
    - Convert wide comparators, priority encoders, and arbiters (e.g., 8-way) into parallel comparison trees or 2-stage pipelines.
-   - Use `am_mul` (`LAT >= 2`) for multiplication, `am_div` (iterative 1 bit/cycle, width-split for ASIC) for division, and unified `rtl/library/asic/fp/` modules for floating-point.
+   - Use `hw_mul` (`LAT >= 2`) for multiplication, `hw_div` (iterative 1 bit/cycle, width-split for ASIC) for division, and unified `rtl/library/asic/fp/` modules for floating-point.
 4. **Priority 4 (`FO <= 16` Structural Fanout Splitting + ICG/DFT Hooks)**:
    - Insert 2-stage pipeline reset trees (`rst_s0_q -> rst_s1_q`) per hierarchy.
    - Replicate control signals driving wide databuses (`valid`, `sel`, `we`, `opcode`, etc.) into register trees aligned by lane/bank/word slice (e.g., replicate per-bank control FFs across 8 banks x 64-bit for a 512-bit bus).
@@ -105,7 +105,7 @@ GPU_RTL_DIR=<stage5_dir> LIB_RTL_DIR=<asic_lib_dir> \
   verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY \
   -Wno-UNUSED -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
   -I<stage5_dir>/rop -Iinclude --top-module <MOD> \
-  $(find rtl/bsp <asic_lib_dir> <stage5_dir> -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v am_jtag_bscan)
+  $(find rtl/bsp <asic_lib_dir> <stage5_dir> -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v hw_jtag_bscan)
 
 # 3. Unit & parent-block simulation (verify both asic and dw library compatibility)
 GPU_RTL_DIR=<stage5_dir> LIB_RTL_DIR=<asic_lib_dir> ./sim/run.sh <TB1>:asic <PARENT_TB>:asic
@@ -141,7 +141,7 @@ git commit -m WIP
   - `Feedthrough`: `<before>` -> `<after>` (Target: `0`)
   - `MemRd>0` / `MemIn>2`: `<before>` -> `<after>` (Target: `0` / `0`)
   - `RstInD/EN`: `<before>` -> `<after>` (Target: `0`)
-- **ICG & DFT Hooks**: `<am_icg instances + dft_cg_en / dft_rst_bypass / MBIST collar status>`
+- **ICG & DFT Hooks**: `<hw_icg instances + dft_cg_en / dft_rst_bypass / MBIST collar status>`
 - **Interface Latency Contract**: Class E (`valid/ready`) / Class F (`LAT = <N>`, callers updated: `<list>`)
 - **Commit**: `git commit -m WIP` (`<sha>`)
 ```

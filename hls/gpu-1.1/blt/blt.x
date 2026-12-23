@@ -159,7 +159,7 @@ pub fn blt_2d_addr(base: u64, row_stride: u32, x: u16, y: u16, px_bytes: u5) -> 
 // Compute 64-bit byte address at (x_byte, y, z) in a 3D slice-strided surface.
 pub fn blt_3d_addr(
     base: u64, row_stride: u32, slice_stride: u32,
-    x_byte: u16, y: u16, z: u16
+    x_byte: u32, y: u16, z: u16
 ) -> u64 {
     base + (z as u64) * (slice_stride as u64) + (y as u64) * (row_stride as u64) + (x_byte as u64)
 }
@@ -275,14 +275,14 @@ pub fn blt_resolve_dispatch(samples: u32[4], format: u8, mode: u2) -> u32 {
     }
 }
 
-// Validate CMD_COPY_IMAGE (0x41) dw10[13:10] (aspect, samples_log2, src_tiled, dst_tiled) per §7.3 & §16.1.
+// Validate CMD_COPY_IMAGE (0x41) dw10[13:0] (format, src_tiled, dst_tiled, aspect, samples_log2) per §7.3 & §16.1.
 pub fn blt_validate_copy_image_cfg(
     dw10: u32,
-    format: u8,
     cap_blt: bool,
     cap_msaa: bool,
     cap_blt_tile: bool,
 ) -> u4 {
+    let format = dw10[0:8];
     let info = fmt::fmt_get_info(format);
     let src_tiled = dw10[8:9] == u1:1;
     let dst_tiled = dw10[9:10] == u1:1;
@@ -310,9 +310,9 @@ pub fn blt_validate_copy_image_cfg(
 }
 
 // Validate CMD_COPY_IMAGE (0x41) dw10 using compile-time CFG_* flags.
-pub fn blt_validate_copy_image(dw10: u32, format: u8) -> u4 {
+pub fn blt_validate_copy_image(dw10: u32) -> u4 {
     blt_validate_copy_image_cfg(
-        dw10, format, gpu_types::CFG_HAS_BLT, gpu_types::CFG_ENABLE_MSAA, gpu_types::CFG_BLT_ENABLE_TILE,
+        dw10, gpu_types::CFG_HAS_BLT, gpu_types::CFG_ENABLE_MSAA, gpu_types::CFG_BLT_ENABLE_TILE,
     )
 }
 
@@ -410,8 +410,8 @@ pub proc BltEngineProc {
         );
         let (src_addr, dst_addr) = match cmd.op {
             BLT_OP_COPY_3D => (
-                blt_3d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_slice_stride, cmd.src_x, cmd.src_y, cmd.z),
-                blt_3d_addr(cmd.dst_base, cmd.dst_row_stride, cmd.dst_slice_stride, rect.x, rect.y, cmd.z)
+                blt_3d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_slice_stride, (cmd.src_x as u32) * (cmd.px_bytes as u32), cmd.src_y, cmd.z),
+                blt_3d_addr(cmd.dst_base, cmd.dst_row_stride, cmd.dst_slice_stride, (rect.x as u32) * (cmd.px_bytes as u32), rect.y, cmd.z)
             ),
             _ => (
                 blt_2d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_x, cmd.src_y, cmd.px_bytes),
@@ -488,9 +488,9 @@ pub proc BltNocProc {
             let (src_addr, dst_addr) = match cmd.op {
                 BLT_OP_COPY_3D => (
                     blt_3d_addr(cmd.src_base, cmd.src_row_stride, cmd.src_slice_stride,
-                                ((eff_src_x as u32) * (cmd.px_bytes as u32))[0:16], eff_src_y, cmd.z),
+                                (eff_src_x as u32) * (cmd.px_bytes as u32), eff_src_y, cmd.z),
                     blt_3d_addr(cmd.dst_base, cmd.dst_row_stride, cmd.dst_slice_stride,
-                                ((rect.x as u32) * (cmd.px_bytes as u32))[0:16], rect.y, cmd.z)
+                                (rect.x as u32) * (cmd.px_bytes as u32), rect.y, cmd.z)
                 ),
                 BLT_OP_TILE => {
                     let tpr = blt_tiles_per_row(cmd.dst_row_stride, cmd.px_bytes);
@@ -584,7 +584,7 @@ pub proc BltNocProc {
             let px_src = match state.cmd.op {
                 BLT_OP_COPY_3D => blt_3d_addr(
                     state.cmd.src_base, state.cmd.src_row_stride, state.cmd.src_slice_stride,
-                    ((sx as u32) * (state.cmd.px_bytes as u32))[0:16], sy, state.cmd.z
+                    (sx as u32) * (state.cmd.px_bytes as u32), sy, state.cmd.z
                 ),
                 BLT_OP_UNTILE => {
                     let tpr = blt_tiles_per_row(state.cmd.src_row_stride, state.cmd.px_bytes);
@@ -631,7 +631,7 @@ pub proc BltNocProc {
             let px_src = match state.cmd.op {
                 BLT_OP_COPY_3D => blt_3d_addr(
                     state.cmd.src_base, state.cmd.src_row_stride, state.cmd.src_slice_stride,
-                    ((sx as u32) * (state.cmd.px_bytes as u32))[0:16], sy, state.cmd.z
+                    (sx as u32) * (state.cmd.px_bytes as u32), sy, state.cmd.z
                 ),
                 BLT_OP_UNTILE => {
                     let tpr = blt_tiles_per_row(state.cmd.src_row_stride, state.cmd.px_bytes);
@@ -642,7 +642,7 @@ pub proc BltNocProc {
             let px_dst = match state.cmd.op {
                 BLT_OP_COPY_3D => blt_3d_addr(
                     state.cmd.dst_base, state.cmd.dst_row_stride, state.cmd.dst_slice_stride,
-                    ((dx as u32) * (state.cmd.px_bytes as u32))[0:16], dy, state.cmd.z
+                    (dx as u32) * (state.cmd.px_bytes as u32), dy, state.cmd.z
                 ),
                 BLT_OP_TILE => {
                     let tpr = blt_tiles_per_row(state.cmd.dst_row_stride, state.cmd.px_bytes);
@@ -761,7 +761,8 @@ fn test_blt_clip_and_addr() {
     let r = blt_clip_rect(u16:8, u16:8, u16:16, u16:16, u16:10, u16:10, u16:20, u16:20);
     assert_eq(r, BltRect { x: u16:10, y: u16:10, w: u16:10, h: u16:10, valid: true });
     assert_eq(blt_2d_addr(u64:0x1000, u32:256, u16:10, u16:10, BLT_PX_32B), u64:0x1A28);
-    assert_eq(blt_3d_addr(u64:0x10000, u32:128, u32:4096, u16:16, u16:2, u16:3), u64:0x13110);
+    assert_eq(blt_3d_addr(u64:0x10000, u32:128, u32:4096, u32:16, u16:2, u16:3), u64:0x13110);
+    assert_eq(blt_3d_addr(u64:0x10000, u32:131072, u32:0, u32:4096 * u32:16, u16:0, u16:0), u64:0x20000);
     assert_eq(blt_tile_4x4_addr(u64:0x2000, u16:4, u16:5, u16:2, BLT_PX_32B), u64:0x2064);
     assert_eq(blt_mirror_coord(u16:10, u16:10, u16:20, true), u16:19);
 }
@@ -926,10 +927,10 @@ proc BltNocProcTest {
         let tok = send(tok, amb_rsp_s, gpu_types::AmbRsp { write: true, tag: rmin.tag, rdata: u32[8]:[u32:0, ...], error: false });
         let (tok, rsp9) = recv(tok, rsp_r);
         assert_eq(rsp9.resolved_px, u32:0x05102030);
-        assert_eq(blt_validate_copy_image(u32:0x0000_0400, gpu_types::GHCI_FMT_D24_UNORM_S8_UINT), gpu_types::GHCI_FAULT_KIND_NONE);
-        assert_eq(blt_validate_copy_image(u32:0x0000_0400, gpu_types::GHCI_FMT_R8G8B8A8_UNORM), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
-        assert_eq(blt_validate_copy_image(u32:0x0000_1100, gpu_types::GHCI_FMT_R8G8B8A8_UNORM), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
-        assert_eq(blt_validate_copy_image(u32:0x0000_1000, gpu_types::GHCI_FMT_R8G8B8A8_UNORM), gpu_types::GHCI_FAULT_KIND_NONE);
+        assert_eq(blt_validate_copy_image(u32:0x0000_0400 | (gpu_types::GHCI_FMT_D24_UNORM_S8_UINT as u32)), gpu_types::GHCI_FAULT_KIND_NONE);
+        assert_eq(blt_validate_copy_image(u32:0x0000_0400 | (gpu_types::GHCI_FMT_R8G8B8A8_UNORM as u32)), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
+        assert_eq(blt_validate_copy_image(u32:0x0000_1100 | (gpu_types::GHCI_FMT_R8G8B8A8_UNORM as u32)), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
+        assert_eq(blt_validate_copy_image(u32:0x0000_1000 | (gpu_types::GHCI_FMT_R8G8B8A8_UNORM as u32)), gpu_types::GHCI_FAULT_KIND_NONE);
 
         send(tok, terminator, true);
     }

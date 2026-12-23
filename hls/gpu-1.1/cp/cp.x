@@ -1156,11 +1156,12 @@ fn roundup64(x: u32) -> u32 {
     (x + u32:63) & u32:0xFFFF_FFC0
 }
 
-// Validate GhciPipelineState.dw15[20:19] (fs_side_effects, fs_force_early_tests) per §8.2, §12.11, §16.1.
+// Validate GhciPipelineState.dw15[20:17] (fs_depth_export, fs_side_effects, fs_force_early_tests) per §8.2, §12.11, §16.1.
 pub fn cp_validate_pso_dw15(dw15: u32, fs_depth_export: bool) -> u4 {
     let rsvd_hi = dw15[21:32] != u11:0;
     let force_early = (dw15 & gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS) != u32:0;
-    if rsvd_hi || (force_early && fs_depth_export) {
+    let depth_exp = fs_depth_export || ((dw15 & gpu_types::GHCI_PSO_DW15_FS_DEPTH_EXPORT) != u32:0);
+    if rsvd_hi || (force_early && depth_exp) {
         gpu_types::GHCI_FAULT_KIND_INVALID_OP
     } else {
         gpu_types::GHCI_FAULT_KIND_NONE
@@ -1179,6 +1180,13 @@ pub fn cp_validate_render_pass_ext_cfg(
     let rsvd_flags = rp.rp_flags[2:8] != u6:0;
     let layers_bad = rp.layers == u16:0 || rp.layers > g.max_fb_layers;
     let dsr = rp.depth_stencil_resolve;
+    let area_bad = (((rp.render_area_x as u32) + (rp.render_area_w as u32)) > (rp.width as u32)) ||
+                   (((rp.render_area_y as u32) + (rp.render_area_h as u32)) > (rp.height as u32));
+    let col_ops_bad = for (i, acc): (u32, bool) in u32:0..u32:8 {
+        acc || (rp.color_load_op[i] == u2:3) || (rp.color_store_op[i] == u2:3)
+    }(false);
+    let ops_bad = col_ops_bad || (rp.ds_load_op == u2:3) || (rp.ds_store_op == u2:3) ||
+                  (rp.stencil_load_op == u2:3) || (rp.stencil_store_op == u2:3);
 
     if dyn_ren && !g.cap_dynamic_rendering {
         gpu_types::GHCI_FAULT_KIND_KICK_ABSENT
@@ -1189,7 +1197,7 @@ pub fn cp_validate_render_pass_ext_cfg(
     } else if has_ext && rp.view_mask != u32:0 && g.cap_multiview &&
               (rp.layers == u16:0 || (rp.layers < u16:32 && (rp.view_mask >> (rp.layers as u32)) != u32:0)) {
         gpu_types::GHCI_FAULT_KIND_INVALID_OP
-    } else if rsvd_flags || layers_bad || (rp.layers > u16:1 && !has_ext) {
+    } else if rsvd_flags || layers_bad || (rp.layers > u16:1 && !has_ext) || area_bad || ops_bad {
         gpu_types::GHCI_FAULT_KIND_INVALID_OP
     } else if !has_ext {
         gpu_types::GHCI_FAULT_KIND_NONE
@@ -1253,16 +1261,7 @@ pub fn cp_validate_render_pass_ext_cfg(
         } else {
             rp.layers > u16:1
         };
-        let eff_w = if rp.render_area_w == u16:0 { rp.width } else { rp.render_area_w };
-        let eff_h = if rp.render_area_h == u16:0 { rp.height } else { rp.render_area_h };
-        let area_bad = (((rp.render_area_x as u32) + (eff_w as u32)) > (rp.width as u32)) ||
-                       (((rp.render_area_y as u32) + (eff_h as u32)) > (rp.height as u32));
-        let col_ops_bad = for (i, acc): (u32, bool) in u32:0..u32:8 {
-            acc || (rp.color_load_op[i] == u2:3) || (rp.color_store_op[i] == u2:3)
-        }(false);
-        let ops_bad = col_ops_bad || (rp.ds_load_op == u2:3) || (rp.ds_store_op == u2:3) ||
-                      (rp.stencil_load_op == u2:3) || (rp.stencil_store_op == u2:3);
-        if dsr_bad || ds_stride_bad || color_stride_bad || dsr_stride_bad || res_stride_bad || area_bad || ops_bad {
+        if dsr_bad || ds_stride_bad || color_stride_bad || dsr_stride_bad || res_stride_bad {
             gpu_types::GHCI_FAULT_KIND_INVALID_OP
         } else {
             gpu_types::GHCI_FAULT_KIND_NONE
@@ -1831,9 +1830,13 @@ fn test_cp_ghci_1_1_dispatch_base_barrier2_and_rp_ext() {
     };
     assert_eq(cp_validate_render_pass_ext(rp_ok, caps), gpu_types::GHCI_FAULT_KIND_NONE);
     assert_eq(cp_validate_render_pass_ext(gpu_types::GhciRenderPassDescExt { render_area_x: u16:1, ..rp_ok }, caps), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
+    assert_eq(cp_validate_render_pass_ext(gpu_types::GhciRenderPassDescExt { render_area_x: u16:1, render_area_w: u16:0, ..rp_ok }, caps), gpu_types::GHCI_FAULT_KIND_NONE);
     assert_eq(cp_validate_render_pass_ext(gpu_types::GhciRenderPassDescExt { ds_store_op: u2:3, ..rp_ok }, caps), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
+    assert_eq(cp_validate_render_pass_ext(gpu_types::GhciRenderPassDescExt { rp_flags: u8:0, layers: u16:1, view_mask: u32:0, ds_layer_stride_bytes: u32:0, color_layer_stride_bytes: u32[8]:[u32:0, ...], ds_resolve_layer_stride_bytes: u32:0, depth_stencil_resolve: gpu_types::GhciDepthStencilResolveDesc { resolve_va: u64:0, row_pitch_bytes: u32:0, format: u8:0, depth_resolve_mode: u3:0, stencil_resolve_mode: u3:0, resolve_modes_rsvd: u2:0, mip_level: u8:0, base_array_layer: u8:0 }, ..rp_ok }, caps), gpu_types::GHCI_FAULT_KIND_NONE);
+    assert_eq(cp_validate_render_pass_ext(gpu_types::GhciRenderPassDescExt { rp_flags: u8:0, layers: u16:1, ds_store_op: u2:3, ..rp_ok }, caps), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
     assert_eq(cp_validate_pso_dw15(gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS, false), gpu_types::GHCI_FAULT_KIND_NONE);
     assert_eq(cp_validate_pso_dw15(gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS, true), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
+    assert_eq(cp_validate_pso_dw15(gpu_types::GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS | gpu_types::GHCI_PSO_DW15_FS_DEPTH_EXPORT, false), gpu_types::GHCI_FAULT_KIND_INVALID_OP);
 
     // Non-zero view_mask -> KICK_ABSENT
     let rp_mv = gpu_types::GhciRenderPassDescExt { view_mask: u32:0x3, ..rp_ok };

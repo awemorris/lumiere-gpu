@@ -507,6 +507,8 @@ pub const CAP_FEAT2_VULKAN_MEMORY_MODEL: u5 = u5:22;            // Vulkan Memory
 pub const CAP_FEAT2_SUBGROUP_SIZE_CONTROL: u5 = u5:23;          // Fixed subgroup size control (32)
 pub const CAP_FEAT2_DISP_PROTECTED: u5 = u5:24;                 // Display scanout of PROTECTED surfaces
 
+pub const GHCI_PSO_DW15_FS_DEPTH_EXPORT: u32 = u32:1 << u32:17; // PSO.dw15[17] FS depth export
+pub const GHCI_PSO_DW15_FS_DISCARD: u32 = u32:1 << u32:18;      // PSO.dw15[18] FS discard/kill
 pub const GHCI_PSO_DW15_FS_SIDE_EFFECTS: u32 = u32:1 << u32:19; // PSO.dw15[19] FS side-effects (disable early-Z suppress)
 pub const GHCI_PSO_DW15_FS_FORCE_EARLY_TESTS: u32 = u32:1 << u32:20; // PSO.dw15[20] FS force early fragment tests
 

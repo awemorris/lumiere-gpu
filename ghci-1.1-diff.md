@@ -34,7 +34,7 @@
 | `maxColorAttachments` | `>= 4` | `MAX_MRT` (`1..8`) | Vulkan 1.3 プロファイルで `MAX_MRT >= 4` 必須 |
 | `maxComputeSharedMemorySize` | `>= 16 KiB` | `CAP_LDS_SIZE_KB * 1024` | Vulkan 1.3 プロファイルで `CAP_LDS_SIZE_KB >= 16` 必須 |
 | `maxPerSetDescriptors` (1.1) | `>= 1,024` | `8,192` | 適合（超過） |
-| `maxBufferSize` (1.3 Maint4) | `>= 1 GiB` (`2^30`) | 最大 `4 GiB - 1` | 適合（超過；`CAP_VK13_PROFILE` で `VA_BITS >= 32` 必須） |
+| `maxBufferSize` (1.3 Maint4) | `>= 1 GiB` (`2^30`) | 最大 `4 GiB - 1` | 適合（`min(2^32 - 1, largest mappable range) >= 2^30`；`CAP_VK13_PROFILE` で `VA_BITS >= 32` 必須） |
 | `maxTimelineSemaphoreValueDifference` (1.2) | `>= 2^31 - 1` | `2^63 - 1` | 適合（超過） |
 | `maxMemoryAllocationSize` (1.1) / `subgroupSize` (1.1) | `>= 1 GiB` / `>= 1` | `1 GiB..1 TiB` / `32` | 適合 |
 
@@ -42,7 +42,7 @@
 
 ## 2. `ghci.md` → `ghci-1.1.md` 詳細変更ログ
 
-本セクションは `ghci.md`（GHCI 1.0、`0x00010000`）と `ghci-1.1.md`（GHCI 1.1、`0x00010001`）間の全変更点をセクション別・バイナリオフセット/ビット単位で記録する。GHCI 1.1 は GHCI 1.0 に対する厳密なバイナリ上位互換（Strict Binary Superset）であり、新規フラグ・拡張フィールドをすべて `0` とした場合に GHCI 1.0 と完全に同一の挙動を保証する。
+本セクションは `ghci.md`（GHCI 1.0、`0x00010000`）と `ghci-1.1.md`（GHCI 1.1、`0x00010001`）間の全変更点をセクション別・バイナリオフセット/ビット単位で記録する。GHCI 1.1 は GHCI 1.0 に対するバイナリ上位互換であり、新規フラグ・拡張フィールドをすべて `0` とした場合に原則として GHCI 1.0 と同一の挙動を保証する（§16.1 に明記された 5 件の厳格化例外：`dimension == 3 && ARRAY == 1`、`TILED == 1` の非 2B/4B・ブロック形式、`CMD_COPY_IMAGE` `tiled == 1` の非 2B/4B・ブロック形式、§7.2 レンダーパススコープ違反、`CMD_DISPATCH` カウント `> 65535` の `INVALID_OP` 化を除く）。
 
 ### 2.1 ヘッダ・バージョン・ステータス（§1, §3.1, §14, §15.2, Appendix A）
 - **仕様リビジョン & `GHCI_VERSION`（MMIO `0x004`）**:
@@ -66,13 +66,13 @@
   - `[7:4]` `MAX_VIEWPORTS_M1`（新規、`MAX_VIEWPORTS = raw + 1`、`1..16`；GHCI 1.0 では `0` → `1` 互換）。
   - `[15:8]` Reserved (`0`)。
   - `[31:16]` `FMT2_FIRST_REG`（新規、64-bit `FMT2` テーブルの開始偶数 dword インデックス `32 + ((FMT_COUNT + 1) & ~1)`；GHCI 1.0 では `0`）。
-- **Word 5 (`GHCI_CAP_WORD_RESIDENT_WARPS`)**: `[31:24]` `PC_BITS`（最大シェーダ長 `2^PC_BITS` 命令、`0` = 16-bit = 65,536 命令、`CAP_VK13_PROFILE` で `>= 16`）を追加。
+- **Word 5 (`GHCI_CAP_WORD_RESIDENT_WARPS`)**: `[31:24]` `PC_BITS`（最大シェーダ長 `2^PC_BITS` 命令、`0` = 16-bit = 65,536 命令、全デバイスで `raw == 0 || >= 16` 必須）を追加。
 - **Word 18 (`GHCI_CAP_WORD_EXT_CAP_FEATURE2`, 新規 — GHCI 1.0 では Reserved `0`)**:
-  - `[0]` `CAP_VK13_PROFILE`（Vulkan 1.3 必須プロファイル準拠フラグ：`CAP_MSAA`, `CAP_ROP_PACK`, `CAP_TEX_FFILT`, `CAP_SRGB`, `CAP_FFILT_FP16`, `CAP_TU_BILINEAR`, `CAP_BLT_TILE`, `CAP_TEX_ARRAY/3D/CUBE/TRILINEAR`, `CAP_CLIP_POLY`, `CAP_SEPARATE_DS_LAYOUTS`, `CAP_MULTIVIEW`, 少なくとも 1 つの圧縮テクスチャ群 `CAP_BC == 0x7F || CAP_ETC2 != 0 || CAP_ASTC != 0`, `VA_BITS >= 32`, `RESIDENT_WARPS / NUM_SU >= 4`, `effective PC_BITS >= 16`, `MAX_MIP_LEVELS >= 13`, `MAX_ARRAY_LAYERS_M1 >= 255`, `MAX_TEX_EXTENT >= 4096`, `MAX_TEX_DEPTH_3D >= 256`, `MAX_FB_LAYERS >= 256`, `MAX_MRT >= 4`, `CAP_LDS_SIZE_KB >= 16` 等を包含）
+  - `[0]` `CAP_VK13_PROFILE`（Vulkan 1.3 必須プロファイル準拠フラグ：`CAP_MSAA`, `CAP_ROP_PACK`, `CAP_TEX_FFILT`, `CAP_SRGB`, `CAP_FFILT_FP16`, `CAP_TU_BILINEAR`, `CAP_BLT_TILE`, `CAP_TEX_ARRAY/3D/CUBE/TRILINEAR`, `CAP_CLIP_POLY`, `CAP_SEPARATE_DS_LAYOUTS`, `CAP_MULTIVIEW`, 少なくとも 1 つの圧縮テクスチャ群 `CAP_BC == 0x7F || CAP_ETC2 != 0 || CAP_ASTC != 0` で `SAMPLED | FILTER_LINEAR` [BC 時は 3D `0x80..0x8F` 必須], `VA_BITS >= 32`, `RESIDENT_WARPS / NUM_SU >= 4`, `MAX_MIP_LEVELS >= 13` かつ `>= floor(log2(max(MAX_TEX_EXTENT, MAX_TEX_DEPTH_3D))) + 1`, `MAX_ARRAY_LAYERS_M1 >= 255`, `MAX_TEX_EXTENT >= 4096`, `MAX_TEX_DEPTH_3D >= 256`, `MAX_FB_LAYERS >= 256`, `MAX_MRT >= 4`, `CAP_LDS_SIZE_KB >= 16` 等を包含）
   - `[1]` `CAP_SYNC2`（`CMD_BARRIER2` `0x38` 対応）
   - `[2]` `CAP_DEPTH_BOUNDS`（`CMD_SET_DYNAMIC_STATE` `0x05` `depth_bounds_test_enable = 1` 対応）
   - `[3]` `CAP_DYNAMIC_RENDERING`（`rp_flags[1]`、`0` で `rp_flags[1] == 1` は `KICK_ABSENT`；実行セマンティクスは `rp_flags[1] == 0` と同一のためドライバで常時エミュレート可能）
-  - `[4]` `CAP_BUFFER_DEVICE_ADDRESS`（`.a64` 64-bit アドレッシング、`VA_BITS > 32`；`VA_BITS <= 32` 時は 32-bit 短縮形 `lw`/`sw` でコンパイラ対応）
+  - `[4]` `CAP_BUFFER_DEVICE_ADDRESS`（`.a64` 64-bit アドレッシング、`NUM_SU > 0 && VA_BITS > 32`；`VA_BITS <= 32` 時は 32-bit 短縮形 `lw`/`sw` でコンパイラ対応）
   - `[5]` `CAP_DRAW_INDIRECT_COUNT`（`CMD_DRAW_INDIRECT` `0x29` 8-dw カウントバッファ形式；全 GHCI 1.1+ で `== CAP_INDIRECT_DRAW` 必須）
   - `[6]` `CAP_MIRROR_CLAMP_TO_EDGE`（サンプラ `address_mode == 4`；全 GHCI 1.1+ かつ `NUM_SU > 0` で `1` 必須）
   - `[7]` `CAP_SEPARATE_DS_LAYOUTS`（ROP のアスペクト別書込抑止・片側アスペクト同時サンプル保証；全 GHCI 1.1+ かつ `NUM_SU > 0` で `1` 必須）
@@ -92,7 +92,7 @@
     - `[21]` `CAP_PROTECTED_MEMORY`（`CMD_SESSION_OPEN` `flags[0]` + `CMD_VM_MAP` `flags[5]` + MMU/`PROT` 単方向隔離）
     - `[22]` `CAP_VULKAN_MEMORY_MODEL`（`fence` `imm[7:3]` + `.acq`/`.rel`/`.acq_rel`）
     - `[23]` `CAP_SUBGROUP_SIZE_CONTROL`（`NUM_SU > 0` の GHCI 1.1 で `1` 必須）
-    - `[24]` `CAP_DISP_PROTECTED`（Display Controller の `PROTECTED` ページスキャンアウト許可；`0` 時は `CMD_FLIP` キャンセル + 単一 `DISP_ERROR(5)` イベント）
+    - `[24]` `CAP_DISP_PROTECTED`（Display Controller の `PROTECTED` ページスキャンアウト許可；`CAP_DISP == 1 && CAP_PROTECTED_MEMORY == 1` が前提；`0` 時はフリップ取得時に `base` ページを検査し `PROTECTED` なら `CMD_FLIP` キャンセル + 単一 `DISP_ERROR(5)` イベント、その他スキャンアウト/カーソル読取時は黒出力 + `SCANOUT_READ(1)`）
   - `[31:25]` Reserved (`0`)。
 - **Word 26 (`GHCI_CAP_WORD_DESC_LIMITS`)**:
   - `[20] CAP_NON_UNIFORM_TEX_IDX`: GHCI 1.1 オプション能力ビットとして有効化（`1` = `EXEC` レーン間で非均一な `.idx` 動的インデックスに対応）。
@@ -124,9 +124,9 @@
   - GHCI 1.0 `state_id`（`0x01..0x04`, `0x07..0x0E`, `0x10`）を完全維持したまま、Extended Dynamic State 1 & 2 用 `state_id` を追加:
     - `0x05` `GHCI_DYNAMIC_STATE_DEPTH_BOUNDS`: `min_depth_bounds` / `max_depth_bounds` + マスク付き `depth_bounds_test_enable`（`enable = 1` は `CAP_DEPTH_BOUNDS` ガード、`0` は常時許可）および ROP 比較規則（`min <= z_stored <= max` 閉区間、`min > max` / NaN で全棄却、D/S アタッチメント未バインド時は無条件パス）。
     - `0x11` `GHCI_DYNAMIC_STATE_RASTER_EXT`: `update_mask[3:0]` + `values`（`PSO.raster_state` と同一ビット位置で `cull_mode[1:0]`, `front_face[2]`, `depth_bias_enable[5]`, `rasterizer_discard_enable[14]`）。
-    - `0x12` `GHCI_DYNAMIC_STATE_PRIMITIVE_EXT`: `update_mask[1:0]` + `values`（`[2:0]` 非隣接 `topology`、`[3]` `primitive_restart_enable`、`[7:4]` GS 隣接トポロジ `adj_topology` [`6..9`、`CAP_GEOMETRY_SHADER` ガード・`[2:0] == 0` 必須]）。
+    - `0x12` `GHCI_DYNAMIC_STATE_PRIMITIVE_EXT`: `update_mask[1:0]` + `values`（`[2:0]` 非隣接 `topology`、`[3]` `primitive_restart_enable`、`[7:4]` GS 隣接トポロジ `adj_topology` [`6..9`、`CAP_GEOMETRY_SHADER` ガード・`[2:0] == 0` 必須；`adj_topology == 0` かつテッセレーション有効時は `gs_state.input_topology` を保持し `topology == 7` 必須]）。
     - `0x13` `GHCI_DYNAMIC_STATE_DEPTH_EXT`: `update_mask[2:0]` + `values`（`PSO.depth_stencil_state` と同一ビット位置で `depth_test_enable[0]`, `depth_write_enable[1]`, `depth_compare_op[4:2]`）。
-    - `0x14` `GHCI_DYNAMIC_STATE_STENCIL_EXT`: `update_mask[2:0]` + `values`（`stencil_test_enable[5]`, Front Op `[17:6]`, Back Op `[29:18]`；`CMD_BIND_PIPELINE` 時の独立 Front/Back 保持規則を規定）。
+    - `0x14` `GHCI_DYNAMIC_STATE_STENCIL_EXT`: `update_mask[2:0]` + `values`（`stencil_test_enable[5]`, Front Op `[17:6]`, Back Op `[29:18]`；`CMD_BIND_PIPELINE` 時の独立 Front/Back 保持規則を規定）。グラフィックス `CMD_BIND_PIPELINE` は `PSO.dw11` を全 8 ブレンドアタッチメント（`0..7`）へ書き込むことを明記。
     - `0x15` `GHCI_DYNAMIC_STATE_VERTEX_STRIDE`: 動的頂点バッファストライド更新（`binding[3:0]`, `stride_bytes 0..4095`）。
     - `0x16` `GHCI_DYNAMIC_STATE_VIEWPORT_SCISSOR_COUNT`: アクティブ Viewport/Scissor カウント単独更新（`1..MAX_VIEWPORTS`）。
     - `0x17` `GHCI_DYNAMIC_STATE_YCBCR_TABLE`: 16 エントリ × 64B `GhciYcbcrConversionDesc` テーブル（64B アライン、要 `CAP_SAMPLER_YCBCR`）。
@@ -141,8 +141,9 @@
   - `CMD_BARRIER` `flags[7]` および `CMD_BARRIER2` `cache_flags[8]` に `GHCI_BARRIER_FLAG_INVAL_L2`（L2 書き戻し後破棄）を追加（`AUTO_CACHE_OPS` で `HOST_WRITE` から導出；ディスクリートホストメモリは L2 バイパス）。
   - 64-bit `src_stage_mask`（dw1..2）、`dst_stage_mask`（dw3..4）、`src_access_mask`（dw5..6）、`dst_access_mask`（dw7..8）、`cache_flags`（dw9: `[6:0]` 明示キャッシュ操作 + `[7]` `AUTO_CACHE_OPS` + `[8]` `INVAL_L2`）。
   - `GHCI_STAGE2_*`（`0 = NONE`, `[22:0]` + `[23] HOST`、`CMD_BARRIER` 対応表付き）、`GHCI_ACCESS2_*`（`0 = NONE`, `[18:0]`、`[18] INPUT_ATTACHMENT_READ` 追加）、および `AUTO_CACHE_OPS` の規範的キャッシュ操作導出表を定義。`CAP_SYNC2 == 0` では `KICK_ABSENT`、ドライバは `CMD_BARRIER` (`0x31`) へフォールバック。Primary-Ring フォールト帰属規則（§3.3）および `MMU == OFF` 拒否一覧（§6.0, §11.2）へ `0x38` を追加し、予約将来オペコード範囲を `0x39..0x3B` へ更新。
-- **`CMD_COPY_IMAGE` (`0x41`)**: `dword 10` に `[11:10] aspect`（`0` all, `1` depth, `2` stencil）および `[13:12] samples_log2`（`0` 1x, `1` 2x, `2` 4x）を追加し、サイズ互換フォーマットを規定（`tiled == 1` は非ブロック 2B/4B 限定）。
-- **セキュアなセッション切替・レンダーパス・フォールト規則（§7.1, §7.2, §10, §11.2, §11.6）**: デコード検査優先順位、レンダーパス/セカンダリバッファ許容表、`CMD_BIND_SESSION` の暗黙 RP クローズ（発信元クライアントセッションのみフォールト、Session 0 波及防止）+ 全先行作業ドレイン + ユニットキャッシュ無効化、フォールト済みセッションの規範的命令表、フォールト対フェンス順序保証を規定。
+- **`CMD_COPY_BUFFER` (`0x40`)**: `src_va`, `dst_va`, `size_bytes` はバイト粒度とし、4 バイトアラインメント制約は `FILL_PATTERN`（`dst_va`, `size_bytes`）および `CMD_FILL_BUFFER` (`0x43`) のみに適用。
+- **`CMD_COPY_IMAGE` (`0x41`)**: `dword 10` に `[11:10] aspect`（`0` all, `1` depth, `2` stencil；非 0 は `D24S8`/`D32S8` 限定で片側保持）および `[13:12] samples_log2`（`0` 1x, `1` 2x, `2` 4x；`width * 2^n` 要素コピー、`tiled == 0` 必須）を追加し、サイズ互換フォーマットを規定（`tiled == 1` は非ブロック 2B/4B 限定で違反時は `INVALID_OP`）。
+- **セキュアなセッション切替・レンダーパス・フォールト規則・リセット・ディスプレイ（§5, §7.1–§7.3, §10, §11.2, §11.6, §13.2–§13.3）**: デコード検査優先順位（沈黙無視禁止）、§7.3 の厳密なオペコード昇順配置（`0x10..0x57`）、レンダーパス/セカンダリバッファ許容表、`CMD_BIND_SESSION` の暗黙 RP クローズ（発信元クライアントセッションのみフォールト、Session 0 波及防止）+ 全先行作業ドレイン + ユニットキャッシュ無効化、フォールト済みセッションの規範的命令表、フォールト対フェンス順序保証（`gpu-1.0` の非同期 HW フォールト非連動エラッタを含む）、ウォッチドッグ（実行中パケット単位カウント、待機時間含む、発生時バインド中セッション帰属）、`CTRL.RESET` 前の `HOST_FLUSH` / `FLUSH_L2` 境界と `gpu-1.0` L2 フラッシュ非待機エラッタ、イベントリング DMA 書込エラー時のリング無効化（`ENABLE = 0`, `event_status[0] == 0`）、`BOOT_DISP` の EDID 優先モード／固定モード（`640x480@60`）フォールバックを規定。
 
 ### 2.4 メモリ上 PSO・デスクリプタ・RenderPass・フォーマット・上限（§8.2–§8.6）
 - **`GhciPipelineState` (`0x00..0x7F`, §8.2)**:
@@ -152,18 +153,18 @@
   - `0xB4` (`dw45`, 旧 `reserved[0]`) に `tess_state_ext` を追加: `[0] domain_origin`（`0 = UPPER_LEFT` [GHCI 1.0 デフォルト], `1 = LOWER_LEFT` [`VK_KHR_maintenance2`]）、`[31:1]` Reserved `0`（`dw38` `tess_state` の 32-bit 全領域を温存しつつ互換維持）。`0xB8..0xFF` は `reserved[18]`。
 - **`GhciTextureDescriptor`（32B, §8.3）**:
   - `0x14` `slice_pitch_bytes`: 非 0 時は 64B アラインかつ算出値 `>=` を許容（`atg_tu.v` 準拠）。
-  - `0x1A` `flags[6]` に `TEXEL_BUFFER`（1D 型付き `UNIFORM_TEXEL_BUFFER`、`{height, width}` が 32-bit `texel_count >= 1`、`base_address % max(element_bytes, 16) == 0` 等）および `flags[7]` に `ROW_ALIGN_16_TEXELS`（16 テクセル = 64B アラインで 1366/1400/854 等をゼロコピー表示+サンプル両立）を追加。オールゼロ 32B テクスチャデスクリプタを GHCI 1.1 Null Descriptor として規定。
+  - `0x1A` `flags[6]` に `TEXEL_BUFFER`（1D 型付き `UNIFORM_TEXEL_BUFFER`、`{height, width}` が 32-bit `texel_count >= 1`、`base_address % max(element_bytes, 16) == 0` 等）および `flags[7]` に `ROW_ALIGN_64B`（全ミップレベル 64B 行アライン `roundup(w_l * ps, 64)` で 4B 16 テクセル / 2B 32 テクセル / 1B 64 テクセルをゼロコピー表示+サンプル両立；`gpu-1.0` 非対応）を追加。オールゼロ 32B テクスチャデスクリプタを GHCI 1.1 Null Descriptor として規定。
 - **`GhciSamplerDescriptor`（16B, §8.3）**: `address_mode_* == 4` (`MirrorClampToEdge`) を `CAP_MIRROR_CLAMP_TO_EDGE`（Word 18`[6]`）と対応付け。`0x0F` `flags` に `[2:1] reduction_mode`（`1=MIN, 2=MAX`、要 `CAP_SAMPLER_MINMAX`）、`[3] ycbcr_enable`、`[7:4] ycbcr_conv_idx`（要 `CAP_SAMPLER_YCBCR`）を追加。
 - **`GhciBufferDescriptor`（16B）& `GhciYcbcrConversionDesc`（64B, 新規）**: `GhciBufferDescriptor.flags[2]` に `INLINE_CONST`（`c[0..511]` ソフトウェア/コンパイラ ABI）を追加。64B `GhciYcbcrConversionDesc` テーブル（変換モデル・レンジ・クロマオフセット・フィルタ・Disjoint 平面 VA・事前スウィズル）を定義。
 - **`GhciRenderPassDesc`（192B）& `GhciRenderPassDescExt`（256B, 新規, §8.4）**:
-  - `ops` `StoreOp` に `2 = None`（`VK_ATTACHMENT_STORE_OP_NONE`）を追加。`render_area` 制限規則（Clear / DontCare / Resolve を制限、ラスタライズは非制限）および `StoreOp == Store` でのファストクリア実体化を規定。
+  - `ops` `StoreOp` に `2 = None`（`VK_ATTACHMENT_STORE_OP_NONE`；書込済画素は未定義、未書込画素は保持、複合 D/S はアスペクト単位バイト粒度）を追加。`render_area` 制限規則（非 0 必須；Clear / DontCare / Resolve を制限、ラスタライズは非制限）および `StoreOp == Store` でのファストクリア実体化を規定。
   - `0xA7`（旧 `reserved0`）を `rp_flags` に変更: `[0] GHCI_RP_FLAG_HAS_EXT`（`1` で 256B `GhciRenderPassDescExt` を有効化）、`[1] GHCI_RP_FLAG_DYNAMIC_RENDERING`（`CAP_DYNAMIC_RENDERING == 0` で `1` は `KICK_ABSENT`）、`[7:2]` Reserved `0`。
   - `0xC0..0xCF`（16B）: `GhciDepthStencilResolveDesc depth_stencil_resolve`（`resolve_va`, `row_pitch_bytes`, `format`, `resolve_modes` [`[2:0]` depth, `[6:4]` stencil]）。`CAP_MSAA == 1` では `NONE (0)`, `SAMPLE_ZERO (1)`, `MIN (3)`, `MAX (4)` の全モードを必須サポート（`AVERAGE (2)` / `5..7` は `INVALID_OP`）。`resolve_va == 0` 時の他フィールド MBZ、`resolve_va != 0` 時の `format == depth_stencil.format`・単一アスペクト整合チェック・複合 `D24S8`/`D32S8` 片側 `NONE` 時の非解決アスペクト保持規則を規定。
   - `0xD0..0xEF`（32B）: `color_layer_stride_bytes[8]`、`0xF0` `ds_layer_stride_bytes`、`0xF4` `resolve_layer_stride_bytes`、`0xF8` `ds_resolve_layer_stride_bytes`（`layers > 1` 時は `rp_flags[0] == 1` かつバインド済みアタッチメントで非 0・64B アライン・`>= roundup(height * row_pitch_bytes, 64)` 必須、`layers * stride <= 2^32`）。
   - `0xFC..0xFF`（4B）: `view_mask`（`CAP_MULTIVIEW == 0` では `0` 必須・非 `0` は `KICK_ABSENT`、`CAP_MULTIVIEW == 1` では各セットビット `v < layers` のみクリア/描画/解決し `view_idx` を供給）。
   - **Layered Rendering**: `layers` の `1` 固定制約を解除し `1..MAX_FB_LAYERS`（`CAP_VK13_PROFILE` で `>= 256`）へ拡張。シェーダ `LAYER` (`0x005`) 出力のアドレス計算および `L >= layers` の安全破棄規則を規定。
 - **フォーマット表 & 必須要件（§8.5.1, §8.5.2）**: メインフォーマット表の `Buffer / Scanout` 列に `UNIFORM_TEXEL` を反映し、`R32G32B32_*` の `OPTIMAL.STORAGE_IMAGE` 除外を追記。ASTC LDR/HDR（`0xA0..0xCD`, `bw × bh` ブロック）および Y'CbCr（`0xD0..0xD5`）の `GhciFormat` ID とリニアレイアウト規則を追加。`CAP_VK13_PROFILE == 1` 時の Vulkan 1.3 必須フォーマット一覧表を追加し、ストレージ画像のリニア裏打ち（`TILED == 0`）と `FMT`/`FMT2` の `LINEAR >= OPTIMAL` を規範化。
-- **ハードウェア上限表（§8.6）**: `Max framebuffer layers` (`>= 256`)、`Max texel buffer elements` (`>= 65,536`)、`Min texel buffer offset alignment` (`16`B)、`Max storage / buffer size` (`4 GiB - 1`)、`Max per-set descriptors` (`8,192`)、`Max per-stage storage images` (`>= 4`)、`Max viewports / scissors` (`1..16`)、`Max color attachments` (`>= 4`)、`Max compute shared memory` (`>= 16 KiB`)、`Max timeline semaphore value diff` (`2^63 - 1`) を明記。
+- **ハードウェア上限表（§8.6）**: `Max framebuffer layers` (`>= 256`)、`Max framebuffer layer span` (`2^32` bytes)、`Max texel buffer elements` (`>= 65,536`)、`Min texel buffer offset alignment` (`16`B)、`Max storage / buffer size` (`min(2^32 - 1, largest mappable range) >= 2^30`)、`Max per-set descriptors` (`8,192`)、`Max per-stage storage images` (`>= 4`)、`Max viewports / scissors` (`1..16`)、`Max color attachments` (`>= 4`)、`Max compute shared memory` (`>= 16 KiB`)、`Max timeline semaphore value diff` (`2^63 - 1`) を明記。
 
 ### 2.5 GSI1 シェーダ ISA（§12）
 - **`SUBGROUP_BASIC` 必須化（§12.1, §12.5）**: `NUM_SU > 0` 全実装で 32 レーンワープ、`lane` (`102`)、`exec.*`、`fence`、`qd*` を必須保証。`EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`) はオプションの `shfl`/`vote.*`/`ballot` のみをゲート。
@@ -179,6 +180,6 @@
   - **Vulkan Memory Model**: `fence` `imm[7:3]`（scope / avail / vis / non-private）および `LOAD`/`STORE`/`atom`/`lds`/`sts` の `.acq`/`.rel`/`.acq_rel` 修飾子。
 
 ### 2.6 バージョン・Vulkan 1.3 コンプライアンスプロファイル・オプション機能対応表（§16）
-- **§16.1**: GHCI 1.0 (`0x00010000`) ↔ GHCI 1.1 (`0x00010001`) の上位互換規則、ドライバ前方互換規則、GHCI 1.1 ベースライン要件、1.1 ドライバによる 1.0 デバイス解釈規則、および無条件の互換不変条件（全 GHCI 1.1+ で `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW`、`CAP_BUFFER_DEVICE_ADDRESS == (VA_BITS > 32)`、`NUM_SU > 0` で `CAP_MIRROR_CLAMP_TO_EDGE == 1` & `CAP_SEPARATE_DS_LAYOUTS == 1` 等）を明文化。
+- **§16.1**: GHCI 1.0 (`0x00010000`) ↔ GHCI 1.1 (`0x00010001`) の上位互換規則（例外 5 件を明記）、ドライバ前方互換規則、GHCI 1.1 ベースライン要件、1.1 ドライバによる 1.0 デバイス解釈規則（9 項目の必須回避策と `Word 18` 読替）、および無条件の互換不変条件（全 GHCI 1.1+ で `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW`、`CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)`、`NUM_SU > 0` で `CAP_MIRROR_CLAMP_TO_EDGE == 1` & `CAP_SEPARATE_DS_LAYOUTS == 1` 等）を明文化。
 - **§16.2**: `CAP_VK13_PROFILE`（Word 18`[0]`）が保証する Vulkan 1.3 全必須要件・最小上限チェックリストおよびドライバ/コンパイラ提供必須機能一覧（`robustBufferAccess`, `robustImageAccess`, `dynamicRendering`, `synchronization2`, `bufferDeviceAddress`, `vulkanMemoryModel`, `inlineUniformBlock`, `shaderIntegerDotProduct`, `shaderZeroInitializeWorkgroupMemory`, `imagelessFramebuffer`, `hostQueryReset`, `computeFullSubgroups` 等）を定義。
 - **§16.3**: *(Informative)* Vulkan 1.1–1.3 機能・拡張と GHCI 1.1 ハードウェア能力ビットの対応表（ハードウェアエンコーディング、0 時の挙動、ドライバ/コンパイラエミュレーション可否を明記）。

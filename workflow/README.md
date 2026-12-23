@@ -90,7 +90,7 @@ flowchart TD
 | **Stage 2** | XLS → Base RTL + HR Transform + Cond. Lib Gen | [stage2_xls_to_rtl_hr.md](prompts/stage2_xls_to_rtl_hr.md) | `hls/stage1-xls/`, `project_manifest.yaml`, `protocols.md` | `hls/stage2-base-rtl/*.v`, `atg_<mod>_amb_wrap.v`, *(opt. `library/`)* | `check_ir_equivalence_main`, `arith-lint=0`, `Verilator -Wall` 0 warn, `iverilog` cycle-exact, 0 SSA artifacts | XLS codegen + Python tools + LLM refactoring |
 | **Stage 3** | Target-FPGA Arch Optimization & Multi-FPGA Partitioning | [stage3_fpga_lut6_and_partition.md](prompts/stage3_fpga_lut6_and_partition.md) | `hls/stage2-base-rtl/`, `project_manifest.yaml` (`fpga.*`) | `hls/stage3-fpga-rtl/`, Partitioned RTL + TDM/GTY bridges | `tools/rtl-check.sh`, `sim/run.sh :ku`, OOC (`OPT_WNS>0`, `PLACE_WNS>0`), multi-FPGA co-sim | LLM arch opt + hypergraph partition + FPGA OOC |
 | **Stage 4** | FPGA Timing Closure & HW Emulation | [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md) | `hls/stage3-fpga-rtl/`, FPGA lib, `rtl/bsp/`, `boards/` | `hls/stage4-fpga-rtl-signoff/` (`.bit`/`.sof`, 11-report summary, HW logs) | All OOC PASS, Full-Chip `Default` `WNS>=0`/`WHS>=0`, DRC=0, regression + HW emulation PASS | Vendor P&R + `Neon` 11-report strategy loop |
-| **Stage 5** | ASIC Design Rules (5nm 1.7 GHz) + ICG & DFT Hooks | [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md) | `hls/stage2-base-rtl/`, `project_manifest.yaml` (`asic.*`) | `hls/stage5-asic-rtl/` (`asic` & `dw` compatible) | Yosys `cmos3 <= 12` (13 FO4), `FO<=16`, `Feedthrough=0`, `MemRd>0=0`, `MemIn>2=0`, `RstInD/EN=0`, `arith-lint=0`, `am_icg`/DFT hooks | LLM pipeline split + Yosys `cmos3` audit |
+| **Stage 5** | ASIC Design Rules (5nm 1.7 GHz) + ICG & DFT Hooks | [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md) | `hls/stage2-base-rtl/`, `project_manifest.yaml` (`asic.*`) | `hls/stage5-asic-rtl/` (`asic` & `dw` compatible) | Yosys `cmos3 <= 12` (13 FO4), `FO<=16`, `Feedthrough=0`, `MemRd>0=0`, `MemIn>2=0`, `RstInD/EN=0`, `arith-lint=0`, `hw_icg`/DFT hooks | LLM pipeline split + Yosys `cmos3` audit |
 | **Stage 6** | ASIC Floorplan & Power Planning *(EDA + PDK)* | [stage6_asic_floorplan.md](prompts/stage6_asic_floorplan.md) | `hls/stage5-asic-rtl/`, `.lib`/`.lef`, macro list | `hls/stage6-asic-floorplan/` (`.def`, `.upf`, `.sdc`, `.syn.v`, PG mesh, IR-drop) | 0 macro overlap/halo violations, 55–68% util, PDN connectivity & IR-drop within budget, UPF clean | LLM topology/intent + EDA legalize/PDN solver |
 | **Stage 7** | ASIC Placement *(EDA + PDK)* | [stage7_asic_placement.md](prompts/stage7_asic_placement.md) | `hls/stage6-asic-floorplan/`, `.lib`/`.lef` | `hls/stage7-asic-placement/` (Placed `.def`, opt `.v`, congestion/timing) | `check_legality` 0 errors, Well-Tap/Endcap 100%, congestion & pre-CTS timing within budget | EDA analytical placer + LLM congestion/bound control |
 | **Stage 8** | ASIC Clock Tree Synthesis (CTS) *(EDA + PDK)* | [stage8_asic_cts.md](prompts/stage8_asic_cts.md) | `hls/stage7-asic-placement/`, `.sdc`, ICG/CDC list | `hls/stage8-asic-cts/` (CTS `.def`/`.v`, clock QoR, Setup/Hold) | Skew `<= 25 ps` (scaled), uncertainty `<= 70 ps`, max tran/cap 0, Setup/Hold converging | LLM clock intent/diagnosis + EDA DME/CCOpt & OCV |
@@ -108,7 +108,7 @@ All stages emit artifacts to standardized default directories under `hls/` (with
 | **Stage 2** | `hls/stage2-base-rtl/` | `<block>/atg_<mod>_{core,}.v`, `atg_<mod>_amb_wrap.v`, *(opt. `library/`)* |
 | **Stage 3** | `hls/stage3-fpga-rtl/` | Target-FPGA optimized `<block>/*.v`, multi-FPGA partition tops & bridges |
 | **Stage 4** | `hls/stage4-fpga-rtl-signoff/` | Signed-off `.bit`/`.sof`, 11-report summary, HW emulation logs |
-| **Stage 5** | `hls/stage5-asic-rtl/` | ASIC-rule-compliant `<block>/*.v` (`13 FO4`, `FO<=16`, `SRAM lat=2`, `am_icg`/DFT) |
+| **Stage 5** | `hls/stage5-asic-rtl/` | ASIC-rule-compliant `<block>/*.v` (`13 FO4`, `FO<=16`, `SRAM lat=2`, `hw_icg`/DFT) |
 | **Stage 6** | `hls/stage6-asic-floorplan/` | `stage6_fp.def`, `atg_top.upf`, `atg_top.sdc`, `atg_top.syn.v`, `stage6_metrics.json` |
 | **Stage 7** | `hls/stage7-asic-placement/` | `stage7_placed.def`, `stage7_placed.v`, `stage7_metrics.json` |
 | **Stage 8** | `hls/stage8-asic-cts/` | `stage8_cts.def`, `stage8_cts.v`, `stage8_metrics.json` |
@@ -180,7 +180,7 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 
 - **Architectural Discipline (Prerequisites for Stages 2–10)**:
   - Compute submodules are written as pure `fn` without `chan<>`; `proc` and `chan<gpu_types::AmbReq>` / `chan<gpu_types::AmbRsp>` are placed only at inter-block and AMBA NoC boundaries.
-  - Respect XLS constraints (`ForeignFunctionData` is 0-cycle combinational only; `--ram_configurations` supports `latency=1` only): separate `am_fp_*` / `am_fpu_core`, `am_div`, `am_mul (LAT>=2)`, ROMs > 256 entries, and `SRAM latency=2` across external channel boundaries in DSLX (with behavioral stubs in `Unit Tests`).
+  - Respect XLS constraints (`ForeignFunctionData` is 0-cycle combinational only; `--ram_configurations` supports `latency=1` only): separate `hw_fp_*` / `hw_fpu_core`, `hw_div`, `hw_mul (LAT>=2)`, ROMs > 256 entries, and `SRAM latency=2` across external channel boundaries in DSLX (with behavioral stubs in `Unit Tests`).
   - `#[extern_verilog(...)]` and FPGA/ASIC-specific hacks are strictly prohibited in DSLX.
 
 ### 4.2 Stage 2: XLS → Base RTL + Human-Readable Transform + Conditional Library Gen
@@ -197,11 +197,11 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
   - Raw XLS-generated Verilog contains `____state_*`, `one_hot_sel_*`, `*_squeezed*`, and giant packed struct bit-slices, which severely degrade the accuracy and token efficiency of downstream FPGA agents (Stage 3), ASIC agents (Stage 5), and physical-to-RTL feedback (Stages 6–10 → Stage 5/2).
   - Stage 2 therefore executes **Pass 0–Pass 6** (dead assertion cone removal → boundary struct unpacking → pipeline stage alignment & datapath non-reset separation → FSM/`case` recovery → SIMD/RGBA lane `generate` consolidation → style & cycle-equivalence gate), producing clean RTL readable by a senior engineer in under 2 minutes with explicit `Class E (valid/ready)` / `Class F (LAT=N)` contracts.
 - **Post-`opt_main` Arithmetic Separation & NoC Protection**:
-  - `xls-arith-rewrite.py` rewrites only non-constant arithmetic nodes remaining in `.opt.ir` into `#[ffi_proto]` invocations of `rtl/library/arith/` (`am_add`, `am_sub`, `am_shift`, `am_mul`, etc.), guaranteeing `arith-lint = 0` by construction.
-  - `xls-noc-wrap-gen.py` unpacks XLS MSB-first struct / LSB-first array packing (`AmbReq` 325b / `AmbRsp` 266b) and protects Lumiere AMB ports (which lack `rsp_ready` backpressure) using `am_fifo` + credit counters (`am_add`/`am_sub`) for zero-drop operation.
+  - `xls-arith-rewrite.py` rewrites only non-constant arithmetic nodes remaining in `.opt.ir` into `#[ffi_proto]` invocations of `rtl/library/arith/` (`hw_add`, `hw_sub`, `hw_shift`, `hw_mul`, etc.), guaranteeing `arith-lint = 0` by construction.
+  - `xls-noc-wrap-gen.py` unpacks XLS MSB-first struct / LSB-first array packing (`AmbReq` 325b / `AmbRsp` 266b) and protects Lumiere AMB ports (which lack `rsp_ready` backpressure) using `hw_fifo` + credit counters (`hw_add`/`hw_sub`) for zero-drop operation.
 
 - **Conditional Library Auto-Generation (`library_mode: auto_generate`)**:
-  - When `project_manifest.yaml` sets `library_mode: auto_generate`, Stage 2 automatically generates Verilog-2005 `arith-lint`-compliant library wrappers under `hls/stage2-base-rtl/library/{common,fpga,asic,dw}/` (FPGA inference primitives + ASIC generic/vendor/DesignWare wrappers with `am_icg`). For FP/complex math without a user library, it generates DesignWare (`DW_fp_*`) / vendor IP wrappers or pure XLS float pipelines (`xls/dslx/stdlib/float32.x`) per `auto_gen_options.fp_strategy`.
+  - When `project_manifest.yaml` sets `library_mode: auto_generate`, Stage 2 automatically generates Verilog-2005 `arith-lint`-compliant library wrappers under `hls/stage2-base-rtl/library/{common,fpga,asic,dw}/` (FPGA inference primitives + ASIC generic/vendor/DesignWare wrappers with `hw_icg`). For FP/complex math without a user library, it generates DesignWare (`DW_fp_*`) / vendor IP wrappers or pure XLS float pipelines (`xls/dslx/stdlib/float32.x`) per `auto_gen_options.fp_strategy`.
 
 ### 4.3 Stage 3: Target-FPGA Architecture Optimization & Multi-FPGA Partitioning
 
@@ -214,12 +214,12 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 | **Prompt** | [stage3_fpga_lut6_and_partition.md](prompts/stage3_fpga_lut6_and_partition.md) |
 
 - **Target-FPGA Architecture Optimization (Driven by `project_manifest.yaml`)**:
-  - Dispatches native structural optimizations per `fpga.family`: **Xilinx UltraScale+** (`LUT6`+`MUXF7`/`MUXF8`, `CARRY8`, `DSP48E2` `27x18`/`26x17` `PCOUT->PCIN`, `RAM32M16`/`RAM64M8`/`SRL16E`, `RAMB18E2` `DO_REG=1`, `am_skid_usp`), **Xilinx 7-Series** (`LUT6`, `CARRY4`, `DSP48E1`, `RAMB18E1`), **Intel Stratix 10 / Agilex / Arria 10** (`ALM`, `MLAB`, `M20K`, `Variable Precision DSP`, reset-free `HyperFlex` retiming), or generic FPGA inference.
+  - Dispatches native structural optimizations per `fpga.family`: **Xilinx UltraScale+** (`LUT6`+`MUXF7`/`MUXF8`, `CARRY8`, `DSP48E2` `27x18`/`26x17` `PCOUT->PCIN`, `RAM32M16`/`RAM64M8`/`SRL16E`, `RAMB18E2` `DO_REG=1`, `hw_skid_usp`), **Xilinx 7-Series** (`LUT6`, `CARRY4`, `DSP48E1`, `RAMB18E1`), **Intel Stratix 10 / Agilex / Arria 10** (`ALM`, `MLAB`, `M20K`, `Variable Precision DSP`, reset-free `HyperFlex` retiming), or generic FPGA inference.
   - Removes ASIC over-constraints (`DONT_TOUCH`, `keep`, `max_fanout=16`, `shreg_extract="no"`, `en_post_*`) and performs bidirectional pipeline retiming (updating `Class F` callers simultaneously).
 - **Multi-FPGA Partitioning (AI Alternative to Commercial HAPS / ProtoCompiler)**:
   - For full configurations exceeding a single FPGA's CLB/BRAM capacity (e.g., `gfx-all-su4`, ~8.5M Yosys `cmos3` cells), Stage 3 partitions without commercial tools:
     1. **Strict Cut-Boundary Discipline**: Only **`Class E (valid/ready)` elastic NoC boundaries** (`atg_su_fabric_n4` / `atg_mc_ring` router links, `atg_cp` ↔ `atg_su`, `atg_tu`/`atg_rop` ↔ `atg_mc` `AmbReq`/`AmbRsp`) are eligible cut edges—preventing combinational loops and MHz collapse. The LLM combines OOC resource estimates with channel affinity to refine hypergraph min-cut outputs into `partition_plan.json`.
-    2. **Automated TDM & High-Speed Serial Bridges**: Inserts **LVDS Parallel TDM Bridges** (4:1 / 8:1 time-division multiplexing for low-latency control/coherency) or **GTY/GTH Serial Packet Bridges** (virtual channels over 10–25 Gbps lanes with `am_fifo` credit flow control for `atg_mc`/NoC bulk data).
+    2. **Automated TDM & High-Speed Serial Bridges**: Inserts **LVDS Parallel TDM Bridges** (4:1 / 8:1 time-division multiplexing for low-latency control/coherency) or **GTY/GTH Serial Packet Bridges** (virtual channels over 10–25 Gbps lanes with `hw_fifo` credit flow control for `atg_mc`/NoC bulk data).
     3. **Latency-Insensitive vs. Cycle-Exact**: `Class E` boundaries remain functionally invariant under link latency (enabling 100–200 MHz real-driver execution); optional global stall-token gating is generated only when strict cycle-exactness is required.
     4. **Automated Co-Sim**: Verilator runs `tb_multi_fpga.v` (`fpga0_top` + `fpga1_top` + link delay models) to verify bit-exact equivalence against the single-chip RTL before handing off to Stage 4.
 
@@ -244,7 +244,7 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 | :--- | :--- |
 | **Inputs** | Stage 2 Human-Readable RTL (`hls/stage2-base-rtl/`), `hls/stage0-spec/project_manifest.yaml` (default: **5nm / 1.7 GHz / `588 ps`**), ASIC cell libraries (`rtl/library/{asic,dw}/` or `hls/stage2-base-rtl/library/{asic,dw}/`) |
 | **Outputs** | ASIC-optimized Zlib-publishable RTL (`hls/stage5-asic-rtl/` or override `hls/gpu-<ver>-rtl-asic/`), Yosys `cmos3` audit report (Before → After), `Class E`/`Class F` latency contract update table |
-| **Verification Gates** | Yosys 0.52 `cmos3` audit: **`Depth <= 12` (13 FO4)**, **`FO <= 16` (max 24)**, **`Feedthrough = 0`**, **`MemRd>0 = 0` & `MemIn>2 = 0` (SRAM lat=2)**, **`RstInD/EN = 0`**, **`arith-lint = 0`**, `Verilator -Wall` 0 warnings, **100% unit & parent sim PASS on both `rtl/library/asic` and `rtl/library/dw`**, `am_icg` & Scan/MBIST DFT hooks verified |
+| **Verification Gates** | Yosys 0.52 `cmos3` audit: **`Depth <= 12` (13 FO4)**, **`FO <= 16` (max 24)**, **`Feedthrough = 0`**, **`MemRd>0 = 0` & `MemIn>2 = 0` (SRAM lat=2)**, **`RstInD/EN = 0`**, **`arith-lint = 0`**, `Verilator -Wall` 0 warnings, **100% unit & parent sim PASS on both `rtl/library/asic` and `rtl/library/dw`**, `hw_icg` & Scan/MBIST DFT hooks verified |
 | **Tools** | Yosys 0.52 (`abc -fast -g cmos3` audit), `plan/tools/arith-lint.py`, `Verilator`, `iverilog`/`vvp` (`./sim/run.sh <TB>:asic`) |
 | **Prompt** | [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md) |
 
@@ -257,13 +257,13 @@ Stage 5 design rules are derived analytically from the target process 1 FO4 dela
 | **FF Overhead (`T_ck2q + T_setup`)** | `75 ps` | `12.8%` | Fast LVT/ULVT scan FF (`T_ck2q ≈ 45 ps`, `T_setup ≈ 30 ps`). Non-reset datapath FFs minimize `T_setup` and area. |
 | **Clock Uncertainty (Jitter + CTS Skew + IR/Aging)** | `70 ps` | `11.9%` | PLL jitter (`20 ps`) + 5nm H-Tree/Mesh CTS skew (`25 ps`) + dynamic IR/aging margin (`25 ps`). Hard constraint for Stage 8 CTS. |
 | **OCV / POCV Derate & Sign-off Margin** | `55 ps` | `9.4%` | Local variation (POCV 3σ) and crosstalk (SI) delta-delay guardband for 5nm EUV. Refined in Stages 9–10. |
-| **Interconnect RC Delay (Wire + Via)** | `128 ps` | `21.8%` | Guardband for high-resistance lower 5nm metals (M1–M3). **`FO <= 16`** (2-stage reset tree, per-bank control replication) and **`Feedthrough = 0`** (`am_skid` boundary registration) bound wire length and load. |
+| **Interconnect RC Delay (Wire + Via)** | `128 ps` | `21.8%` | Guardband for high-resistance lower 5nm metals (M1–M3). **`FO <= 16`** (2-stage reset tree, per-bank control replication) and **`Feedthrough = 0`** (`hw_skid` boundary registration) bound wire length and load. |
 | **Active Combinational Logic Budget** | **`260 ps`** | **`44.2%`** | **`260 ps / 20.0 ps (1 FO4) = 13.0 FO4`** (Yosys `cmos3 <= 12` levels). At most 1 level around 32-bit adders; 64-bit add split into 2 cycles; multipliers `LAT >= 2`; 8-way arbiters tournament-tree / 2-stage pipelined. |
 | **Total (1.7 GHz Clock Period `T_clk`)** | **`588 ps`** | **`100.0%`** | **`75 + 70 + 55 + 128 + 260 = 588 ps`** |
 
 - **SRAM Boundary Rule (`SRAM latency = 2`)**: Because 5nm high-density 6T SRAM `T_aa` reaches 350–450 ps, address/write-enable generation (`MemIn <= 2 cmos3`) is driven directly from upstream FFs, and read data is latched into pipeline FFs with **zero** combinational logic (`MemRd = 0`), deferring tag compare, hit logic, and format conversion to Cycle 2 → 3.
 - **ICG & DFT Hooks (Mandatory in Stage 5)**:
-  - **ICG (`am_icg`)**: Replace behavioral clock-gating or wide-mux FF recirculations with explicit technology-neutral `am_icg` cells (with `scan_en` bypass input) to enable power-aware CTS in Stage 8.
+  - **ICG (`hw_icg`)**: Replace behavioral clock-gating or wide-mux FF recirculations with explicit technology-neutral `hw_icg` cells (with `scan_en` bypass input) to enable power-aware CTS in Stage 8.
   - **DFT Hooks (Scan / MBIST)**: Preserve scan-ready reset/clock muxing (`scan_mode` / `scan_en` ports) and expose clean SRAM wrapper hooks (`mbist_en`, `mbist_addr`, `mbist_din`, `mbist_dout`, `mbist_we`) so commercial or open DFT insertion in Stages 6–10 requires zero RTL rewrites.
 - **Process / Frequency Scaling Examples**:
   - **5nm 1.5 GHz (`667 ps`)**: Logic budget ≈ `315 ps` (~15.7 FO4; Yosys `cmos3 <= 13..14`, or retain 13 FO4 for extra margin).
@@ -380,7 +380,7 @@ Unified Python Protocol methods:
 - **(B) LLM Agent Transformation & AI-Assisted Path**:
   - Generates **topology-driven `floorplan_intent.json`**: places `atg_mc` + `atg_su_fabric_n4` as the central backbone, arranges `atg_su[0..3]` symmetrically, clusters `atg_tu`/`atg_rop` adjacent to memory channels, isolates `atg_dc` (`pclk`) to a dedicated I/O edge, and groups SRAM macros (`su.dcache`, `su.icache`, `su.lds`, `su.rf`, `tu_cache`) on the periphery with pins facing inward and channel widths sized from bus track estimates.
   - Generates **`power_intent.json`** (UPF isolation/level-shifter/retention policies and denser PG mesh over high-power `atg_su` FPU / `atg_rop`) and **initial SDC** (`Class E` boundaries, `pclk` `set_clock_groups -asynchronous` CDC exclusions).
-  - **Reverse Feedback to Stage 5**: Requests 2-bank SRAM splitting if a single macro bisects the core, or `am_skid` repeater insertion if a single-cycle `atg_cp` → `atg_su` broadcast exceeds 5nm 1.7 GHz reach (> 1.5 mm).
+  - **Reverse Feedback to Stage 5**: Requests 2-bank SRAM splitting if a single macro bisects the core, or `hw_skid` repeater insertion if a single-cycle `atg_cp` → `atg_su` broadcast exceeds 5nm 1.7 GHz reach (> 1.5 mm).
 - **(C) Hard EDA Boundary**: Manufacturing-grid snapping, macro overlap/halo DRC, PG connectivity & static/transient IR-drop linear-system solving, UPF structural verification (VC LP / Conformal LP), and track-legal I/O pin placement.
 - **(D) Track A (`ASAP7`) & Tier 2 Mock**:
   - *Track A*: `ASAP7` + `FakeRAM2.0` + OpenROAD `rtl_macro_placer`/`pdngen`/`analyze_power_grid`, scaled via `area_cell_scale=0.60`, `sram_area_scale=0.68` (~0.78x wire length).
@@ -414,7 +414,7 @@ Unified Python Protocol methods:
   - *OpenROAD (Track A)*: `configure_cts_characterization`, `clock_tree_synthesis -sink_clustering_enable`, `repair_clock_nets`, `set_propagated_clock [all_clocks]`, `repair_timing -setup -hold`.
 - **(B) LLM Agent Transformation & AI-Assisted Path**:
   - Designs **`cts_intent.json`** within the tight `25 ps` skew / `70 ps` uncertainty budget: specifies H-Tree/symmetric spine (M7–M9) + local clusters (M5–M6) for `clk` (1.7 GHz), `Ignore Pin` / separate `Skew Group` for `pclk` and JTAG/PCIe domains, and guarded Useful Skew (±15 ps cap) only where downstream slack permits.
-  - Plans **ICG (`am_icg`) cloning** and placement constraints when enable paths go critical; diagnoses Hold-buffer explosions (> +5% cell area on `am_skid`, shift registers, or SRAM-read FFs) and feeds back ICG hierarchy cleanup or local clustering to Stage 5.
+  - Plans **ICG (`hw_icg`) cloning** and placement constraints when enable paths go critical; diagnoses Hold-buffer explosions (> +5% cell area on `hw_skid`, shift registers, or SRAM-read FFs) and feeds back ICG hierarchy cleanup or local clustering to Stage 5.
 - **(C) Hard EDA Boundary**: DME/H-Tree/CCOpt geometric clock tree synthesis, Propagated Clock MCMM/OCV/POCV/CPPR (Common Path Pessimism Removal) analysis, simultaneous multi-corner Setup/Hold fixing, and NDR/shielded clock routing.
 - **(D) Track A (`ASAP7`) & Tier 2 Mock**:
   - *Track A*: OpenROAD `TritonCTS` + `repair_clock_nets` + `set_propagated_clock` + `repair_timing -hold -setup`, scaled by `delay_gate_scale=0.80` + 5nm OCV penalty against the `25 ps` skew / `70 ps` uncertainty targets.
@@ -468,10 +468,10 @@ Unified Python Protocol methods:
 | **Stage 2** | Human-readable refactoring (SSA removal, struct unpack, FSM/`case` recovery, comments), NoC wiring spec, conditional `auto_generate` library wrappers | XLS `opt_main`/`codegen_main`, `check_ir_equivalence_main` (SMT), `xls-arith-rewrite.py`, `arith-lint.py`, `Verilator`/`iverilog` | Freeze of common RTL `Class E`/`Class F` contracts | Blocked on `arith-lint > 0`, any lint warning, cycle mismatch, or SSA artifacts |
 | **Stage 3** | Target-FPGA arch opt (UltraScale+/7-Series/Intel ALM/HyperFlex), pipeline retiming, Multi-FPGA cut selection & TDM/SerDes bridge generation | `tools/rtl-check.sh`, `sim/run.sh :ku`, FPGA OOC (`mk/ooc-us+.sh`), hypergraph partitioner | Multi-FPGA topology & fixed-latency contract changes | Blocked from Stage 4 if OOC `OPT_WNS <= 0` or `PLACE_WNS <= 0` |
 | **Stage 4** | Cross-report diagnosis across 11 Vivado reports (`Neon` loop), CLB/control-set/BRAM structural fixes | Vivado Full-Chip P&R (`VIVADO_STRATEGY=Default` locked), DRC/Methodology, full regression sim, HW board run | Bitstream release, spec updates for HW-discovered bugs | Forbidden to escape `Default` strategy or report unmeasured numbers |
-| **Stage 5** | Process/clock-linked (5nm 1.7 GHz `588 ps`) pipelining, `FO<=16` replication, `SRAM lat=2`, `RstInD/EN=0`, `am_icg` & DFT hooks | Yosys `cmos3` 5-metric audit, `arith-lint=0`, `Verilator`, dual `rtl/library/{asic,dw}` simulation | Frequency/area/latency trade-off approval (ASIC RTL freeze) | All 5 Yosys metrics + both `asic` and `dw` sims must PASS |
+| **Stage 5** | Process/clock-linked (5nm 1.7 GHz `588 ps`) pipelining, `FO<=16` replication, `SRAM lat=2`, `RstInD/EN=0`, `hw_icg` & DFT hooks | Yosys `cmos3` 5-metric audit, `arith-lint=0`, `Verilator`, dual `rtl/library/{asic,dw}` simulation | Frequency/area/latency trade-off approval (ASIC RTL freeze) | All 5 Yosys metrics + both `asic` and `dw` sims must PASS |
 | **Stage 6** | Dataflow-driven Floorplan Intent, UPF/power intent, initial SDC, Stage 5 SRAM/repeater reverse feedback | Grid snapping, macro legalization & halo DRC, PDN synthesis, IR-drop solver, UPF verification | Die size, aspect ratio, power domains, top-level bus spec | `fidelity_flags` enforced; Mock/ASAP7 metrics never reported as 5nm silicon |
 | **Stage 7** | Congestion hierarchy diagnosis, Density Screen / Cell Padding / Bound tuning, MBFF guide, Stage 6/5 rollback | Analytical global placement, legalization, 5nm Well-Tap/Endcap rules, `place_opt` sizing/buffering | Approval of area-increasing or RTL-changing feedback | `check_legality` 0 errors and raw EDA report attachment mandatory |
-| **Stage 8** | Clock intent (H-Tree/spine, Skew Groups, CDC exclusions), `am_icg` cloning, guarded Useful Skew, Hold diagnosis | DME/CCOpt clock synthesis, Propagated MCMM/OCV/POCV/CPPR, simultaneous Setup/Hold fixing | Target skew, clock power budget, Useful Skew bounds | Ideal-clock pass forbidden; Propagated STA required |
+| **Stage 8** | Clock intent (H-Tree/spine, Skew Groups, CDC exclusions), `hw_icg` cloning, guarded Useful Skew, Hold diagnosis | DME/CCOpt clock synthesis, Propagated MCMM/OCV/POCV/CPPR, simultaneous Setup/Hold fixing | Target skew, clock power budget, Useful Skew bounds | Ideal-clock pass forbidden; Propagated STA required |
 | **Stage 9** | Targeted Layer Promotion / NDR / shielding, PinAccess mitigation, crossbar-split RTL feedback | Global/Detail routing, 5nm EUV multi-patterning DRC, SI timing-window analysis, antenna repair | Major re-floorplan (Stage 6) or bus-width change (Stage 5) | Decisions grounded strictly in `check_routes` DRC count & SI STA |
 | **Stage 10** | Cross-corner MCMM/DRC/EM/IR triage, minimal ECO (VT swap, Decap), LEC mismatch diagnosis, rollback escalation | Metal-Fill ruledecks, 3D SPEF extraction, Golden MCMM/PBA STA, DRC/LVS/Antenna, Dynamic IR/EM, Formal LEC | **Final Tape-out Sign-off Approval (Human accountability)** | LLM-waived sign-off strictly forbidden; Golden EDA 0-violation + LEC Equivalent only |
 
@@ -486,10 +486,17 @@ Unified Python Protocol methods:
 
 ## 7. Directory Layout
 
+### `library/` — Target-Classified Generic `hw_*` Hardware Library
+- [LIBRARY_SPEC.md](library/LIBRARY_SPEC.md): Canonical `hw_*` component catalog (`hw_add`, `hw_sub`, `hw_addsub`, `hw_shift`, `hw_mul`, `hw_div`, `hw_msb`, `hw_dot`, `hw_skid`, `hw_fifo`, `hw_afifo`, `hw_sync`, `hw_ram_block`, `hw_ram_dist`, `hw_icg`, `hw_fp_add`, `hw_fp_mul`, `hw_fp_fma`, `hw_fp_div`) mapped via `libraries.component_map` in `project_manifest.yaml`.
+- `library/common/{arith,bus,mem,fp}/`: Technology-neutral Verilog-2005 baseline.
+- `library/fpga/{ultrascale_plus,xilinx7}/`: Target-FPGA optimized primitives (`DSP48E2`/`CARRY8`/`RAMB36E2`, `DSP48E1`/`CARRY4`/`RAMB36E1`).
+- `library/asic/`: ASIC-rule-compliant primitives (`13 FO4`, `FO<=16`, `SRAM lat=2`, `hw_icg` with `.te(dft_cg_en)`).
+- `library/dw/`: Synopsys DesignWare wrappers (`DW01_*`, `DW02_*`, `DW_div_pipe`, etc.).
+
 ### `tools/` — Stage 2 & Stage 4 Automation Scripts
-- [xls-arith-rewrite.py](tools/xls-arith-rewrite.py): Rewrites non-constant arithmetic nodes remaining in `.opt.ir` after `opt_main` into `#[ffi_proto]` `invoke` calls to `rtl/library/` (`am_add`, `am_sub`, `am_shift`, etc.).
+- [xls-arith-rewrite.py](tools/xls-arith-rewrite.py): Rewrites non-constant arithmetic nodes remaining in `.opt.ir` after `opt_main` into `#[ffi_proto]` `invoke` calls (`hw_add`, `hw_sub`, `hw_shift`, `hw_mul` by default; configurable via `--prefix` for `user_provided` libraries such as `am_*`).
 - [xls-v2005-post.py](tools/xls-v2005-post.py): Formats XLS-generated Verilog to Verilog-2005 conventions (license header, tying unused `one_hot_*`/`or_*` to `unused_ok`, stripping `~rst_n` CE contamination, module splitting).
-- [xls-noc-wrap-gen.py](tools/xls-noc-wrap-gen.py): Generates wrappers bridging XLS `chan<AmbReq>`/`chan<AmbRsp>` to Lumiere standard AMB client ports (no-backpressure `rsp_valid` absorption `am_fifo` + credit control + 32B/64B adaptation).
+- [xls-noc-wrap-gen.py](tools/xls-noc-wrap-gen.py): Generates wrappers bridging XLS `chan<AmbReq>`/`chan<AmbRsp>` to standard AMB client ports (no-backpressure `rsp_valid` absorption `hw_fifo` + credit control + 32B/64B adaptation; configurable via `--prefix`).
 - [build-hls-xcku5p.sh](tools/build-hls-xcku5p.sh): Runs full-chip XCKU5P Vivado synthesis and P&R for HLS-generated RTL.
 
 ### `prompts/` — Canonical 11-Stage LLM Agent Instructions
@@ -498,7 +505,7 @@ Unified Python Protocol methods:
 - [stage2_xls_to_rtl_hr.md](prompts/stage2_xls_to_rtl_hr.md): Stage 2 — XLS → Base RTL + Human-Readable Verilog-2005 Transform + Conditional Library Auto-Gen (`hls/stage2-base-rtl/`) *(100% OSS)*.
 - [stage3_fpga_lut6_and_partition.md](prompts/stage3_fpga_lut6_and_partition.md): Stage 3 — Target-FPGA Architecture Optimization (UltraScale+/7-Series/Intel ALM/HyperFlex) + Multi-FPGA partitioning (`hls/stage3-fpga-rtl/`).
 - [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md): Stage 4 — FPGA Timing Closure (`Default` strategy) + HW emulation verification (`hls/stage4-fpga-rtl-signoff/`).
-- [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md): Stage 5 — ASIC 5nm 1.7 GHz (`588 ps` / 13 FO4 / `FO<=16` / `SRAM lat=2`) + ICG (`am_icg`) & DFT hooks (`hls/stage5-asic-rtl/`, *100% OSS → Publishable Open RTL*).
+- [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md): Stage 5 — ASIC 5nm 1.7 GHz (`588 ps` / 13 FO4 / `FO<=16` / `SRAM lat=2`) + ICG (`hw_icg`) & DFT hooks (`hls/stage5-asic-rtl/`, *100% OSS → Publishable Open RTL*).
 - [stage6_asic_floorplan.md](prompts/stage6_asic_floorplan.md): Stage 6 — ASIC Floorplan & Power Planning (`hls/stage6-asic-floorplan/`, *EDA + PDK*).
 - [stage7_asic_placement.md](prompts/stage7_asic_placement.md): Stage 7 — ASIC Placement (`hls/stage7-asic-placement/`, *EDA + PDK*).
 - [stage8_asic_cts.md](prompts/stage8_asic_cts.md): Stage 8 — ASIC Clock Tree Synthesis (`hls/stage8-asic-cts/`, *EDA + PDK*).

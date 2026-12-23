@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-xls-arith-rewrite.py: Post-opt_main IR-to-FFI rewriter for Lumiere GPU (Stage 2).
+xls-arith-rewrite.py: Post-opt_main IR-to-FFI rewriter (Stage 2).
 Replaces combinational integer arithmetic ops (add, sub, neg, shll, shrl, shra,
-umul, smul) in .opt.ir with #[ffi_proto] helper functions invoking rtl/library*/arith/
-modules (am_add, am_sub, am_shift, am_mul) so codegen_main emits arith-lint=0 RTL.
+umul, smul) in .opt.ir with #[ffi_proto] helper functions invoking library arith
+modules (default: hw_add, hw_sub, hw_shift, hw_mul; configurable via --prefix)
+so codegen_main emits arith-lint=0 RTL.
 """
 import argparse
 import re
@@ -62,7 +63,9 @@ def delay_ps_for(op: str, out_w: int, a_w: int, b_w: int) -> int:
     return 100
 
 
-def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -> tuple[str, str]:
+def make_ffi_func(
+    op: str, out_w: int, a_w: int, b_w: int, next_id: list[int], prefix: str = "hw_"
+) -> tuple[str, str]:
     def alloc_id() -> int:
         val = next_id[0]
         next_id[0] += 1
@@ -70,10 +73,10 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
 
     dly = delay_ps_for(op, out_w, a_w, b_w)
     if op == "add":
-        fn = f"__am_add_{out_w}"
+        fn = f"__{prefix}add_{out_w}"
         id1, id2, id3 = alloc_id(), alloc_id(), alloc_id()
         tpl = (
-            f"am_add #(.W({out_w})) {{fn}} "
+            f"{prefix}add #(.W({out_w})) {{fn}} "
             f"(.a({{a}}), .b({{b}}), .ci(1\\'b0), .s({{return}}), .co())"
         )
         body = (
@@ -85,10 +88,10 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
         return fn, body
 
     if op == "sub":
-        fn = f"__am_sub_{out_w}"
+        fn = f"__{prefix}sub_{out_w}"
         id1, id2, id3 = alloc_id(), alloc_id(), alloc_id()
         tpl = (
-            f"am_sub #(.W({out_w})) {{fn}} "
+            f"{prefix}sub #(.W({out_w})) {{fn}} "
             f"(.a({{a}}), .b({{b}}), .bi(1\\'b0), .d({{return}}), .bo())"
         )
         body = (
@@ -100,10 +103,10 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
         return fn, body
 
     if op == "neg":
-        fn = f"__am_neg_{out_w}"
+        fn = f"__{prefix}neg_{out_w}"
         id1, id2 = alloc_id(), alloc_id()
         tpl = (
-            f"am_sub #(.W({out_w})) {{fn}} "
+            f"{prefix}sub #(.W({out_w})) {{fn}} "
             f"(.a({out_w}\\'d0), .b({{a}}), .bi(1\\'b0), .d({{return}}), .bo())"
         )
         body = (
@@ -115,13 +118,13 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
         return fn, body
 
     if op in ("shll", "shrl", "shra"):
-        fn = f"__am_{op}_{out_w}_{b_w}"
+        fn = f"__{prefix}{op}_{out_w}_{b_w}"
         id1, id2, id3 = alloc_id(), alloc_id(), alloc_id()
         dir_val = 2 if op == "shll" else 1
         left_val = "1\\'b1" if op == "shll" else "1\\'b0"
         arith_val = "1\\'b1" if op == "shra" else "1\\'b0"
         tpl = (
-            f"am_shift #(.W({out_w}), .SW({b_w}), .DIR({dir_val})) {{fn}} "
+            f"{prefix}shift #(.W({out_w}), .SW({b_w}), .DIR({dir_val})) {{fn}} "
             f"(.a({{a}}), .amt({{b}}), .left({left_val}), .arith({arith_val}), .y({{return}}))"
         )
         body = (
@@ -133,19 +136,19 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
         return fn, body
 
     if op in ("umul", "smul"):
-        fn = f"__am_{op}_{out_w}_{a_w}_{b_w}"
+        fn = f"__{prefix}{op}_{out_w}_{a_w}_{b_w}"
         id1, id2, id3 = alloc_id(), alloc_id(), alloc_id()
         is_signed = 1 if op == "smul" else 0
         full_w = a_w + b_w
         if full_w == out_w:
             tpl = (
-                f"am_mul #(.AW({a_w}), .BW({b_w}), .SIGNED({is_signed}), .LAT(0)) {{fn}} "
+                f"{prefix}mul #(.AW({a_w}), .BW({b_w}), .SIGNED({is_signed}), .LAT(0)) {{fn}} "
                 f"(.clk(1\\'b0), .en(1\\'b1), .a({{a}}), .b({{b}}), .p({{return}}))"
             )
         elif full_w > out_w:
             tpl = (
                 f"wire [{full_w-1}:0] {{fn}}_full; "
-                f"am_mul #(.AW({a_w}), .BW({b_w}), .SIGNED({is_signed}), .LAT(0)) {{fn}} "
+                f"{prefix}mul #(.AW({a_w}), .BW({b_w}), .SIGNED({is_signed}), .LAT(0)) {{fn}} "
                 f"(.clk(1\\'b0), .en(1\\'b1), .a({{a}}), .b({{b}}), .p({{fn}}_full)); "
                 f"assign {{return}} = {{fn}}_full[{out_w-1}:0]; "
                 f"wire {{fn}}_unused_ok = &{{{{1\\'b0, {{fn}}_full[{full_w-1}:{out_w}]}}}}"
@@ -163,7 +166,7 @@ def make_ffi_func(op: str, out_w: int, a_w: int, b_w: int, next_id: list[int]) -
     raise ValueError(f"Unhandled op {op}")
 
 
-def rewrite_ir(lines: list[str]) -> tuple[list[str], dict[str, int]]:
+def rewrite_ir(lines: list[str], prefix: str = "hw_") -> tuple[list[str], dict[str, int]]:
     # Pass 1: collect node types inside the top proc/fn and max id across file.
     types: dict[str, str] = {}
     top_idx = None
@@ -248,7 +251,7 @@ def rewrite_ir(lines: list[str]) -> tuple[list[str], dict[str, int]]:
         if a_w is None or b_w is None:
             raise RuntimeError(f"Missing operand width for {line.strip()}")
 
-        fn_name, fn_body = make_ffi_func(op, out_w, a_w, b_w, next_id)
+        fn_name, fn_body = make_ffi_func(op, out_w, a_w, b_w, next_id, prefix=prefix)
         if fn_name not in ffi_defs:
             ffi_defs[fn_name] = fn_body
         counts[fn_name] = counts.get(fn_name, 0) + 1
@@ -295,12 +298,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input_ir")
     ap.add_argument("output_ir")
+    ap.add_argument("--prefix", default="hw_", help="Library module prefix (default: hw_, or am_)")
     args = ap.parse_args()
 
     with open(args.input_ir, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
-    new_lines, counts = rewrite_ir(lines)
+    new_lines, counts = rewrite_ir(lines, prefix=args.prefix)
     with open(args.output_ir, "w", encoding="utf-8") as f:
         f.writelines(new_lines)
 

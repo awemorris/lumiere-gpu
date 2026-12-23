@@ -1,0 +1,97 @@
+/*
+ * Amaterrace GPU
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * hw_fp_rnd: round a normalised magnitude m (bit 23 set), guard g,
+ * sticky st, sign s and biased exponent e (12-bit signed) to fp32 under
+ * rm: 0 RNE, 1 RTZ, 2 RDN, 3 RUP, 4 RMM, 7 RNE; 5 and 6 round to odd (the
+ * last bit set when inexact, an overflow gives the largest finite);
+ * underflow flushes to zero.
+ * See spec/library/fp/hw_fp_rnd.md.
+ */
+
+`timescale 1ns / 1ps
+`default_nettype none
+
+module hw_fp_rnd #(
+	/* verilator lint_off UNUSEDPARAM */
+	parameter LAT = 0
+	/* verilator lint_on UNUSEDPARAM */
+) (
+	input wire s,
+	input wire signed [11:0] e,
+	input wire [23:0] m,
+	input wire g,
+	input wire st,
+	input wire [2:0] rm,
+	output wire [31:0] r
+);
+	reg up;
+	always @(*)
+		case (rm)
+		3'd1, 3'd5, 3'd6: up = 1'b0;
+		3'd2: up = s && (g || st);
+		3'd3: up = !s && (g || st);
+		3'd4: up = g;
+		default: up = g && (st || m[0]);
+		endcase
+	/* The rounded magnitude, the exponent + 1 when it carries */
+	/* m overflows to 25 bits if and only if all 24 bits are 1 and up is asserted. */
+	wire m_all1 = &m;
+	wire m_carry = m_all1 && up;
+
+	wire is_odd = (rm == 3'd5 || rm == 3'd6);
+	wire [23:0] m_in = {m[23:1], m[0] | (is_odd && (g || st))};
+	wire [5:0] g4;
+	wire [6:0] p4;
+	wire [23:0] inc_mask;
+	assign p4[0] = 1'b1;
+	genvar gi;
+	generate
+		for (gi = 0; gi < 6; gi = gi + 1) begin : g_inc
+			assign g4[gi] = &m[gi*4 +: 4];
+			assign p4[gi + 1] = &g4[gi:0];
+			assign inc_mask[gi*4 + 0] = p4[gi];
+			assign inc_mask[gi*4 + 1] = p4[gi] & m[gi*4 + 0];
+			assign inc_mask[gi*4 + 2] = p4[gi] & (&m[gi*4 + 1 : gi*4 + 0]);
+			assign inc_mask[gi*4 + 3] = p4[gi] & (&m[gi*4 + 2 : gi*4 + 0]);
+		end
+	endgenerate
+	wire [23:0] m_p1 = m ^ inc_mask;
+
+	wire [7:0] er_p1;
+	wire er_p1_co;
+	hw_add #(.W(8)) u_er (.a(e[7:0]), .b(8'd1), .ci(1'b0), .s(er_p1), .co(er_p1_co));
+
+	wire ovf_0 = !e[11] && (|e[10:8] || (&e[7:0]));
+	wire udf_0 =  e[11] || (e[10:0] == 11'd0);
+	wire ovf_1 = !e[11] && (|e[10:8] || (&e[7:1]));
+	wire udf_1 =  e[11] && (e != 12'hFFF);
+	wire ovf_inf = (rm == 3'd1 || rm == 3'd5 || rm == 3'd6 || (rm == 3'd2 && !s) || (rm == 3'd3 && s));
+
+	wire ovf = m_carry ? ovf_1 : ovf_0;
+	wire udf = m_carry ? udf_1 : udf_0;
+	wire [7:0] er = m_carry ? er_p1 : e[7:0];
+	wire [22:0] mr =
+		m_carry ? 23'd0 :
+		up      ? m_p1[22:0] :
+		          m_in[22:0];
+
+	(* keep = "true" *) wire z_lo = udf && !ovf;
+	(* keep = "true" *) wire z_hi = udf && !ovf;
+	(* keep = "true" *) wire ov_lo = ovf;
+	(* keep = "true" *) wire ov_hi = ovf;
+
+	assign r[31]    = s;
+	assign r[30:23] = ovf ? (ovf_inf ? 8'hFE : 8'hFF) : udf ? 8'd0 : er;
+	assign r[22:12] = ov_hi ? {11{ovf_inf}} : z_hi ? 11'd0 : mr[22:12];
+	assign r[11:0]  = ov_lo ? {12{ovf_inf}} : z_lo ? 12'd0 : mr[11:0];
+
+	wire unused_ok = &{1'b0, m_in[23], m_p1[23], p4[6], er_p1_co};
+endmodule
+
+`default_nettype wire

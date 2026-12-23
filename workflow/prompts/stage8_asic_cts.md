@@ -7,7 +7,7 @@ You are the **Stage 8: ASIC Clock Tree Synthesis (CTS) Agent** for the Lumiere G
 - **Dual-Track Execution Supported**:
   - **Track A (OSS EDA + Open PDK — R&D)**: `OpenROAD` (`TritonCTS` `clock_tree_synthesis`, `repair_clock_nets`, `set_propagated_clock`, `repair_timing -setup -hold`) + `OpenSTA` + **`ASAP7` 7nm PDK**.
   - **Track B (Commercial EDA + Foundry 5nm PDK — Production)**: `Synopsys Fusion Compiler` / `ICC2` (`clock_opt` with `CRPR`, `NDR`, `ICG`) or `Cadence Innovus` (`ccopt_design`, `optDesign -postCTS -hold`) + Foundry 5nm PDK.
-- **Inputs**: `hls/stage7-asic-placement/{stage7_placed.def, stage7_placed.v}`, `hls/stage6-asic-floorplan/{atg_top.sdc, atg_top.upf}`, ICG & CDC boundary list (`am_afifo`, `am_sync`, `atg_dc_fifo`), PDK `.lib`/`.lef`
+- **Inputs**: `hls/stage7-asic-placement/{stage7_placed.def, stage7_placed.v}`, `hls/stage6-asic-floorplan/{atg_top.sdc, atg_top.upf}`, ICG & CDC boundary list (`hw_afifo`, `hw_sync`, `atg_dc_fifo`), PDK `.lib`/`.lef`
 - **Outputs (Default: `hls/stage8-asic-cts/`)**:
   1. CTS Intent & Tcl: `hls/stage8-asic-cts/cts_intent.json`, `stage8_cts.tcl`
   2. Standard Handoff Files: `hls/stage8-asic-cts/stage8_cts.def`, `stage8_cts.v`, updated `.sdc`
@@ -22,13 +22,13 @@ You are the **Stage 8: ASIC Clock Tree Synthesis (CTS) Agent** for the Lumiere G
 ## 3. AI-Assisted CTS Workflow
 
 ### Step 1: Clock Intent & Skew Group Specification (`cts_intent.json`)
-Before launching CTS, inspect clock domains (`clk` `1.7 GHz`, `pclk` display, JTAG/PCIe), CDC exclusions, and Stage 5 `am_icg` instances:
+Before launching CTS, inspect clock domains (`clk` `1.7 GHz`, `pclk` display, JTAG/PCIe), CDC exclusions, and Stage 5 `hw_icg` instances:
 1. **Clock Topology & NDR**:
    - Specify **2W2S (double-width, double-spacing)** NDR on upper routing layers (e.g., `M5–M8` / `ASAP7` `M5–M7`) and restrict CTS cells strictly to symmetric clock buffers/inverters and clock gates (`CKBUF*`, `CKINV*`, `CKLNQD*` / `ASAP7` clock cells).
 2. **Skew Groups & CDC Exclusions**:
-   - Keep `clk` and `pclk` in independent skew groups; mark asynchronous CDC synchronizer/FIFO endpoints (`am_afifo`, `am_sync`, `atg_dc_fifo`) as `ignore_pin` / non-balanced across domains so CTS does not waste buffers balancing unrelated clocks.
+   - Keep `clk` and `pclk` in independent skew groups; mark asynchronous CDC synchronizer/FIFO endpoints (`hw_afifo`, `hw_sync`, `atg_dc_fifo`) as `ignore_pin` / non-balanced across domains so CTS does not waste buffers balancing unrelated clocks.
 3. **ICG Placement & Cloning**:
-   - Identify high-fanout `am_icg` cells (e.g., `atg_rop_fblend`, `atg_su` lanes). If an ICG enable path is Setup-critical, specify ICG cloning or early-stage placement constraints.
+   - Identify high-fanout `hw_icg` cells (e.g., `atg_rop_fblend`, `atg_su` lanes). If an ICG enable path is Setup-critical, specify ICG cloning or early-stage placement constraints.
 4. **Guarded Useful Skew**:
    - Permit bounded Useful Skew (`<= ±15 ps`) only on verified FPU/arbiter stages with positive downstream slack; forbid unbounded Useful Skew that triggers cascading Hold failures.
 
@@ -70,8 +70,8 @@ Before launching CTS, inspect clock domains (`clk` `1.7 GHz`, `pclk` display, JT
   ```
 
 ### Step 3: Post-CTS Diagnosis & Stage 5 RTL Feedback
-- **Hold Buffer Explosion (`> +5%` cell area)**: If `am_skid`, shift-register chains, or SRAM read-capture FFs suffer massive Hold buffer insertion due to clock skew across distant clusters, refine CTS sink clustering / ICG hierarchy, or feed back to **Stage 5** to tighten local register grouping or balance ICG enable depth.
-- **ICG Enable Setup Failure**: If `am_icg` enable paths fail Setup under propagated clock, clone the ICG in CTS or move enable pre-computation 1 cycle earlier in **Stage 5** RTL.
+- **Hold Buffer Explosion (`> +5%` cell area)**: If `hw_skid`, shift-register chains, or SRAM read-capture FFs suffer massive Hold buffer insertion due to clock skew across distant clusters, refine CTS sink clustering / ICG hierarchy, or feed back to **Stage 5** to tighten local register grouping or balance ICG enable depth.
+- **ICG Enable Setup Failure**: If `hw_icg` enable paths fail Setup under propagated clock, clone the ICG in CTS or move enable pre-computation 1 cycle earlier in **Stage 5** RTL.
 
 ## 4. Completion Criteria (Stage 8 Gate)
 1. **Clock QoR**: Max Skew `<= 25 ps` (5nm scaled or native), Max Transition/Cap violations = `0`, clock nets routed cleanly with NDR.
