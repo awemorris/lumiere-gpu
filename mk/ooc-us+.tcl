@@ -40,7 +40,12 @@ foreach f [rtl_files [file join $root rtl bsp]] {
 	if {[file tail $f] eq "am_jtag_bscan.v"} continue
 	lappend bsp_files $f
 }
-set lib_files [rtl_files [file join $root rtl library]]
+set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/library"]
+set lib_files {}
+foreach f [rtl_files [file join $root $lib_rtl_dir]] {
+	if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
+	lappend lib_files $f
+}
 set gpu_files [rtl_files [file join $root $gpu_rtl_dir]]
 set all_files [concat $bsp_files $lib_files $gpu_files]
 if {[llength $all_files] == 0} {

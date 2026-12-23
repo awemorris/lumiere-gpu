@@ -11,7 +11,20 @@ IR_CONVERTER="${XLS_DIR}/ir_converter_main"
 OPT_MAIN="${XLS_DIR}/opt_main"
 CODEGEN="${XLS_DIR}/codegen_main"
 DSLX_STDLIB="${XLS_DIR}/xls/dslx/stdlib"
-DSLX_PATH="${SCRIPT_DIR}/gpu-1.0:${SCRIPT_DIR}"
+DEFAULT_GPU_VER="${GPU_VER:-gpu-1.0}"
+
+dslx_path_for() {
+  local target="${1:-}"
+  if [[ -n "${GPU_VER:-}" ]]; then
+    echo "${SCRIPT_DIR}/${GPU_VER}:${SCRIPT_DIR}"
+  elif [[ "${target}" == *"gpu-1.1"* ]]; then
+    echo "${SCRIPT_DIR}/gpu-1.1:${SCRIPT_DIR}"
+  elif [[ "${target}" == *"gpu-1.0"* ]]; then
+    echo "${SCRIPT_DIR}/gpu-1.0:${SCRIPT_DIR}"
+  else
+    echo "${SCRIPT_DIR}/${DEFAULT_GPU_VER}:${SCRIPT_DIR}"
+  fi
+}
 
 if [[ ! -x "${INTERPRETER}" ]]; then
   echo "ERROR: XLS interpreter_main not found at ${INTERPRETER}" >&2
@@ -42,7 +55,7 @@ collect_x_files() {
       fi
     done
   else
-    find "${SCRIPT_DIR}/gpu-1.0" -name '*.x' | sort
+    find "${SCRIPT_DIR}/${DEFAULT_GPU_VER}" -name '*.x' | sort
   fi
 }
 
@@ -60,9 +73,10 @@ case "${cmd}" in
     failed=0
     for f in "${files[@]}"; do
       echo "=== Testing ${f} ==="
+      local_dslx_path="$(dslx_path_for "${f}")"
       if "${INTERPRETER}" \
           --dslx_stdlib_path="${DSLX_STDLIB}" \
-          --dslx_path="${DSLX_PATH}" \
+          --dslx_path="${local_dslx_path}" \
           "${f}"; then
         passed=$((passed + 1))
       else
@@ -76,9 +90,10 @@ case "${cmd}" in
     mapfile -t files < <(collect_x_files "$@")
     for f in "${files[@]}"; do
       echo "=== Typechecking ${f} ==="
+      local_dslx_path="$(dslx_path_for "${f}")"
       "${PARSE_TYPECHECK}" \
         --dslx_stdlib_path="${DSLX_STDLIB}" \
-        --dslx_path="${DSLX_PATH}" \
+        --dslx_path="${local_dslx_path}" \
         "${f}" >/dev/null
     done
     echo "Typechecked ${#files[@]} file(s) OK."
@@ -99,9 +114,10 @@ case "${cmd}" in
     opt_file="${build_dir}/${base}.opt.ir"
     v_file="${build_dir}/${base}.v"
 
+    local_dslx_path="$(dslx_path_for "${src}")"
     "${IR_CONVERTER}" \
       --dslx_stdlib_path="${DSLX_STDLIB}" \
-      --dslx_path="${DSLX_PATH}" \
+      --dslx_path="${local_dslx_path}" \
       --top="${top}" \
       "${src}" > "${ir_file}"
 
